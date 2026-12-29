@@ -130,7 +130,7 @@ Proof.
     - destruct i as [d cls op vs| | | | | | | | | | ]; try reflexivity; try discriminate Raw.
       destruct op; reflexivity || discriminate Raw. }
   destruct (Replay Ready Run Valid) as (Fit & _ & Witness).
-  destruct (Witness Valid) as (state & fuel & init & first & _ & _ & Link & [Running _] & [(_ & _ & Point) _]).
+  destruct (Witness Valid) as (state & fuel & init & first & _ & _ & Link & [Running _] & [(_ & _ & Point) _] & _).
   subst fr. destruct Link as [f e st ls why pt cs ds m fuel' D Member Stack Here Names Agree].
   set (ir := mkFrame f e ls why pt).
   change (fr_doomed ir = None) in Good. change (fr_at ir = Exec b (i::rest) j) in At.

@@ -124,7 +124,7 @@ Proof.
   intros Valid (Plain & Reads & All) Built Unique Env Honest Cut Reach State.
   assert (Typed : forall call here, SelectRuntime.ready w md call -> reached md ge call here -> located_operands lo here).
   { intros call here Ready (fuel & init & first & Neg & Start & Path). destruct Env as [Env _].
-    exact (operand_canonical md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Env)
+    exact (SelectTyped.open_operands md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Env)
       (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Start
       (SelectTyped.typed_call w md Valid ge call fuel init first Env Ready Neg Start) here Path). }
   destruct (simulation w md os a ge hs All Built Unique Typed Valid Plain Reads Env Honest) as [Seed Run].
@@ -251,7 +251,7 @@ Proof.
   assert (Program : program_ok md ge) by (exact (conj Valid (conj Plain (conj Reads Env)))).
   constructor; try assumption.
   - destruct Path as (z & init & first & Neg & Begin & Reach). exists z,init,first. split; [exact Neg|].
-    split; [exact Begin|eapply rt_trans; [exact Reach|now apply rt_step]].
+    split; [exact Begin|eapply SelectLiveness.append_core; [exact Reach|now apply rt_step]].
   - exact (replay_one w md ge _ _ _ Program Ready Replay Step eq_refl).
   - refine (resuming w md os a c next resume v rc None Suffix _ Point). split; [exact Control|].
     exists (packet_bytes inner). exact (conj Room (conj Window Pending)).

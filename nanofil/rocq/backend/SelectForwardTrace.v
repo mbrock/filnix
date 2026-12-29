@@ -94,7 +94,7 @@ Lemma prior w md ge c l next p q ptr :
 Proof.
   intros V Plain Reads Env Ready Reach Step Same.
   pose proof (needed_layout md V Plain Reads) as Layout.
-  destruct (reached_live _ _ _ _ _ V Layout Env Ready Reach) as (state & Inv & History & _).
+  destruct (reached_live _ _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & History & _).
   destruct Env as [G _]. subst md. set (lo := layout_of (ge_module ge)) in *.
   destruct Step as [lf ds m fuel s0 d s1 s2 s3 f pm L S Callers During W After| |];
     try solve [cbn [lc_callers] in Same; apply (f_equal (@length _)) in Same; simpl in Same; lia].
@@ -198,7 +198,7 @@ Lemma caller_cut w md ge c fr caller pd cs m fuel :
   vacant (lf_fn caller) (lf_at caller).
 Proof.
   intros V Plain Reads Env Ready Reach.
-  destruct (reached_live _ _ _ _ _ V (needed_layout _ V Plain Reads) Env Ready Reach) as (state & Inv & _).
+  destruct (reached_live _ _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & _).
   destruct caller as [g st ls why pt]. cbn [lf_fn lf_at].
   inversion Inv as [f e s locals bad point cs0 ds mem t D M Stack R Cov A]; subst.
   cbn [callers_of frame_of map fst snd lf_fn lf_at lf_store lf_locals lf_doomed] in Stack.

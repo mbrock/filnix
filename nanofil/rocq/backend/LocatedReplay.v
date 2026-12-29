@@ -21,7 +21,7 @@ From Stdlib Require Import List ZArith Relations Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics Runtime Machine Identity Walk Single Persistence.
 From Backend Require Import Located LocatedAllocation LocatedLive LocatedNeed Gimso SelectRep
   SelectDriver SelectLiveness.
-From Backend Require SelectRuntime.
+From Backend Require SelectRuntime OpenReplay.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -29,12 +29,7 @@ Local Open Scope Z_scope.
     needs the old value to explain a later check. We keep one matching
     IR state and its ordinary reachability proof. Modules without checked
     instructions need no such explanation. *)
-Definition replay md ge c l :=
-  objects_fit (m_regions (lc_mem l)) /\ freed_empty (m_regions (lc_mem l)) /\
-  (checked_module md -> exists state fuel init first,
-    starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel init first /\
-    reachable ge init state /\ LocatedLive.invariant needed (layout_of md) md state l /\
-    sinv ge md state /\ InterpPersistence.I.inv ge md (state,0)).
+Definition replay := OpenReplay.open_replay OpenIR.E_safe.
 
 Definition bases_fit m := forall b r, object_region b (m_regions m) = Some r -> b <= 2^48.
 
@@ -43,15 +38,9 @@ Lemma replay_start w md ge c fuel init l : validated md -> plain_module md -> no
   starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel init l ->
   replay md ge c l /\ (bases_fit (call_memory c) -> bases_fit (lc_mem l)).
 Proof.
-  intros V Plain Reads Ready Start. pose proof Start as (fr & st & Frame & Load & -> & ->).
-  destruct (SelectRuntime.ready_at _ _ _ Ready) as [[M _] _].
-  destruct (SelectRuntime.initial_regions _ _ _ Ready) as [Fit Empty].
-  split; [|auto]. split; [exact Fit|]. split; [exact Empty|]. intro Valid.
-  eexists _, fuel, _, _. split; [exact Start|]. split; [apply rt_refl|]. split.
-  - exact (LocatedLive.initial needed _ _ _ (call_arguments c,call_arguments c) _ _ [] [] _ _
-      (needed_layout md V Plain Reads) V M Frame Load (empty_stack _ _)).
-  - split; [exact (InterpSingle.start_sinv _ _ _ _ _ _ _ Valid M Frame)|].
-    exact (InterpPersistence.start_inv _ _ _ _ _ _ _ 0 Valid M Frame).
+  intros V Plain Reads Ready Start. split.
+  - exact (OpenReplay.open_replay_start _ _ _ _ _ _ _ _ V Plain Reads Ready Start).
+  - destruct Start as (fr & st & _ & _ & _ & ->). auto.
 Qed.
 
 (** Which old checks can we still use after a step? If each object
@@ -62,27 +51,8 @@ Lemma replay_step w md ge c l next : validated md -> plain_module md -> no_dropp
   lstep ge (layout_of md) l next -> persists (lc_mem l) (lc_mem next) ->
   objects_fit (m_regions (lc_mem next)) -> freed_empty (m_regions (lc_mem next)) -> replay md ge c next.
 Proof.
-  intros V Plain Reads [G _] Ready (BeforeFit & _ & Old) Step Keep Fit Empty.
-  split; [exact Fit|]. split; [exact Empty|]. intro Valid.
-  destruct (Old Valid) as (state & fuel & init & first & Start & Run & Link & Inv & Facts).
-  destruct (SelectRuntime.ready_at _ _ _ Ready) as [[M _] _]. subst md.
-  assert (More : forall d, step_rel ge state d -> reachable ge init d)
-    by (intros; eapply rt_trans; [exact Run|now apply rt_step]).
-  assert (History : forall d, step_rel ge state d -> let top := c_frame d in
-    seen (ge_module ge) (fr_fn top) (fr_at top) (fr_env top)).
-  { intros d S. destruct Start as (fr & st & Frame & _ & -> & _).
-    exists ge,(call_function c),(call_arguments c),fr,(call_memory c),fuel,d. repeat split; auto. }
-  destruct (LocatedLive.simulate needed _ ge _ _ _ (needed_layout _ V Plain Reads) V History Link Step)
-    as (d & Move & New). exists d,fuel,init,first. split; [exact Start|]. split; [now apply More|].
-  split; [exact New|].
-  assert (Before : c_mem state = lc_mem l) by (inversion Link; reflexivity).
-  assert (After : c_mem d = lc_mem next) by (inversion New; reflexivity).
-  rewrite <- Before, <- After in Keep. rewrite <- After in Fit.
-  rewrite <- Before in BeforeFit. split.
-  - destruct Move; [eapply InterpSingle.next_sinv | eapply InterpSingle.fresh_sinv]; eauto.
-  - destruct Move as [a d Move|a q k base Move [[Positive _] _]].
-    + exact (InterpPersistence.next_inv_fit _ _ _ _ _ eq_refl Valid BeforeFit Move Facts).
-    + exact (InterpPersistence.alloc_inv_positive _ _ _ _ _ _ _ 0 Move Positive Facts).
+  intros V Plain Reads Env Ready Old Step.
+  exact (OpenReplay.open_replay_step _ _ _ _ _ _ _ V Plain Reads Env Ready Old (OpenLocated.located_core _ _ _ _ _ Step)).
 Qed.
 
 (** A store can change the bytes of an object without changing its

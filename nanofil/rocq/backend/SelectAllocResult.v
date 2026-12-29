@@ -63,7 +63,7 @@ Proof.
   destruct (carry_pointer w md ge c _ _ Valid Plain Reads Env Ready At Step eq_refl) as [_ B].
   assert (Past : reached md ge c (cursor f out locals cs b (locs ++ rest) j mem' fuel)).
   { destruct At as (ticks & init & first & Neg & Init & Run). exists ticks,init,first.
-    split; [exact Neg|]. split; [exact Init|]. eapply rt_trans; [exact Run|now apply rt_step]. }
+    split; [exact Neg|]. split; [exact Init|]. eapply append_core; [exact Run|now apply rt_step]. }
   destruct (carry_path w md ge c _ _ _ Valid Plain Reads Env Ready Past After) as (Last & _ & C).
   split.
   - eapply rt_trans; [exact (local_run _ _ _ _ _ Before)|].

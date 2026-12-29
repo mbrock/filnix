@@ -78,7 +78,7 @@ Proof.
     { rewrite Inventory in Member |- *. intros k I. exact (LocatedCuts.unique_class _ _ _ _ Unique I Member). }
     assert (Last : prepared_insts (trail ++ extra) = []) by (unfold prepared_insts in *; now rewrite flat_map_app,Trail,Extra).
     pose proof Program as (_ & Plain & Reads & Env).
-    destruct (reached_live _ _ _ _ _ Valid (needed_layout md Valid Plain Reads) Env Ready Path) as (state & Rel & _ & History).
+    destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Rel & _ & History).
     destruct Roots as (K & ro & arrays & Heap & [Live _] & Wait & Free). destruct (Origins x X) as (loc & Symbol & Size).
     rewrite Lines in Placed.
     set (curr := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).

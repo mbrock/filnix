@@ -26,7 +26,7 @@ From Backend Require Abi Regs Layout EmitData Amd64Checks Amd64Compiled Amd64Aud
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Nanofil Require Validate.
 From Backend Require Import Located LocatedAllocation.
-From Backend Require LocatedCoverage LocatedMemory SelectTotal SelectNames.
+From Backend Require OpenIR OpenLocated LocatedMemory SelectTotal SelectNames.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -129,12 +129,29 @@ Definition amd64_can_step {runtime assembly} (addrs : line_addresses runtime ass
   forall op suffix args, nth_error assembly pc = Some (Ins op suffix args) ->
     forall h, exists act v, file_step addrs h pc (Ins op suffix args) state = Some (act,v).
 
+(** An IR run may call a function that this file does not define. We
+    model only normal returns from such calls. [OpenIR.E_safe] lets the
+    callee write through the [[capability|capabilities]] it receives from
+    arguments and globals, including those it can read through pointers.
+    It may free only live heap objects it can reach this way, never stack
+    objects. It may also allocate heap objects within the size and address
+    limits. It can return capabilities only for what it received or created.
+
+    If no run reaches an outside call, [closed_ir_runs] shows that the
+    ordinary IR steps reach exactly the same configurations. *)
+Definition ir_runs environment := OpenIR.open_reachable OpenIR.E_safe environment.
+
+Lemma closed_ir_runs ge c c' :
+  (forall d site, reachable ge c d -> ~ ExternalMachine.external_site ge d site) ->
+  (ir_runs ge c c' <-> reachable ge c c').
+Proof. exact (OpenIR.closed_reachable OpenIR.E_safe ge c c'). Qed.
+
 (** A finished call records the memory at the final IR configuration.
     Negative fuel lets the call run without a block limit. *)
 Definition ir_finishes environment (call : function_call) o m :=
   exists frame fuel ir,
     call_frame (call_function call) (call_arguments call) = Some frame /\ fuel < 0 /\
-    reachable environment (mkConfig frame [] (call_memory call) fuel) ir /\
+    ir_runs environment (mkConfig frame [] (call_memory call) fuel) ir /\
     final environment ir o /\ c_mem ir = m.
 
 (** The instruction at a line is [recognised] when the audit knows
@@ -158,7 +175,7 @@ Definition amd64_attempts {runtime assembly} (addrs : line_addresses runtime ass
 Definition ir_reaches (environment : genv) (call : function_call) (ir : config) : Prop :=
   exists frame fuel,
     call_frame (call_function call) (call_arguments call) = Some frame /\
-    reachable environment (mkConfig frame [] (call_memory call) fuel) ir.
+    ir_runs environment (mkConfig frame [] (call_memory call) fuel) ir.
 
 (** A [[capability]] permits an access when the instruction that the
     IR is about to execute reads a pointer whose capability grants
@@ -183,7 +200,7 @@ Proof.
     + rewrite Same by apply Nat.lt_succ_diag_r. exact H0.
 Qed.
 
-(** ## Garbage in, memory safety out
+(** ## What does GIMSO guarantee?
 
     The theorem asks nothing of the C source or the optimizer.
     When we instrument well-formed IR, the result always passes
@@ -248,14 +265,15 @@ Hypothesis covered_allocates : forall program,
   covered program -> plain_module program /\ no_dropped_reads program.
 
 (** The compiler's homes are a sound allocation for every covered
-    program. [LocatedCoverage.allocated_sound] proves it from the
+    program. [OpenLocated.open_allocated_sound] proves it from the
     register allocator's own checks and the layout of the frame. *)
 Lemma allocation : forall program,
-  validated program -> covered program -> allocation_sound program (layout_of program).
+  validated program -> covered program ->
+  OpenLocated.open_allocation_sound OpenIR.E_safe program (layout_of program).
 Proof.
   intros program Valid Covered.
   destruct (covered_allocates program Covered) as (Plain & Reads).
-  exact (LocatedCoverage.allocated_sound program Valid Plain Reads).
+  exact (OpenLocated.open_allocated_sound OpenIR.E_safe program Valid Plain Reads).
 Qed.
 
 (** The emitted lines implement the located program under a runtime
@@ -379,7 +397,7 @@ Proof.
       (mkLConfig (placed fr st) [] (call_memory call) fuel)).
     { exists fr, st. split; [exact Frame|]. split; [exact Loaded|]. split; reflexivity. }
     destruct (allocation program Valid Covered environment _ _ _ _ _ _ (proj1 (environment_base _ _ _ Module)) Member Start last
-      (rt_trans _ _ _ _ _ Prefix Tail)) as (ir & Reach & (_ & _ & Mem & _) & Final).
+      (rt_trans _ _ _ _ _ Prefix (OpenLocated.lift_run _ _ _ _ _ Tail))) as (ir & Reach & (_ & _ & Mem & _) & Final).
     exists fr, fuel, ir. repeat split; try assumption. exact (Final _ Done). }
   destruct why as [reason| | |reason|name stop].
   - destruct reason; [| |right; left; left; reflexivity].

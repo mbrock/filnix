@@ -84,7 +84,7 @@ Proof.
   { eapply rt_trans; [exact (local_run _ _ _ _ _ Goto)|now apply rt_step]. }
   assert (Reached : reached md ge c first).
   { destruct Path as (z & init & start & N & S & Steps). exists z,init,start. split; [exact N|]. split; [exact S|].
-    eapply rt_trans; eassumption. }
+    eapply append_core; eassumption. }
   assert (Strip : local_path ge lo [] first out) by (unfold first;rewrite Insts;now apply local_locations).
   destruct Live as (K & ro & arrays & Kept & [Active _] & Parents & Free).
   destruct (SelectPollPath.follow w md ge c first out K m ro v Valid Plain Reads Env Ready Reached Strip Active)

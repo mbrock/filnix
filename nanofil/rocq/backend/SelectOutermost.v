@@ -37,9 +37,11 @@ Proof.
     rewrite Eq. destruct (cont base) as [[e ls] m]. reflexivity.
 Qed.
 
-Lemma outer_run ge lo l next : lreachable ge lo l next -> outer (config_of lo next) = outer (config_of lo l).
+Lemma outer_run ge lo l next : OpenLocated.open_lreachable OpenIR.E_safe ge lo l next ->
+  outer (config_of lo next) = outer (config_of lo l).
 Proof.
   induction 1; [|reflexivity|congruence].
+  destruct H as [l next H|]; [|reflexivity].
   destruct H as [lf cs m fuel s0 d s1 s2 s3 f pm Loss Step Stack During Write After|
     lf cs m fuel s0 d saved pd st f Loss Step Stack Load|lf caller pd cs m fuel d s1 s2 pm Step Stack Loss Write].
   all: pose proof (outer_step _ _ _ Step) as Eq; unfold outer in Eq; rewrite Stack in Eq; exact Eq.

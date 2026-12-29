@@ -77,7 +77,7 @@ Proof.
     { rewrite Inventory in Member |- *. intros k I. exact (LocatedCuts.unique_class _ _ _ _ Unique I Member). }
     assert (Last : prepared_insts (trail ++ extra) = []) by (unfold prepared_insts in *; now rewrite flat_map_app,Trail,Extra).
     pose proof Program as (_ & Plain & Reads & Env).
-    destruct (reached_live _ _ _ _ _ Valid (needed_layout md Valid Plain Reads) Env Ready Path) as (state & Rel & _ & History).
+    destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Rel & _ & History).
     destruct Roots as (K & ro & arrays & Heap & [Live _] & Wait & Free). rewrite Lines in Placed.
     set (curr := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
     set (rel := rep os md (inv w md os a ge)).
@@ -86,10 +86,10 @@ Proof.
       (i :: (trail ++ extra) ++ rest) (b_jump b) m fuel Lead) as PrefixIR.
     assert (Operands : operand_reads pm st i).
     { destruct Path as (ticks & init & first & Neg' & Start' & Run).
-      pose proof (operand_canonical md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Env)
+      pose proof (SelectTyped.open_operands md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Env)
         (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Start'
         (SelectTyped.typed_call w md Valid ge c ticks init first Env Ready Neg' Start') _
-        (rt_trans _ _ _ _ _ Run (local_run _ _ _ _ _ PrefixIR))) as Typed. exact Typed. }
+        (rt_trans _ _ _ _ _ Run (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ PrefixIR)))) as Typed. exact Typed. }
     assert (Body0 : body pm (context x) entry st u).
     { destruct (here _ _ _ _ _ _ _ _ Active) as (pl & rc & P0 & C0 & Body0).
       cbn [lc_frame lf_fn] in P0,C0. rewrite Plan in P0. injection P0 as <-. rewrite Ctx in C0. now injection C0 as <-. }

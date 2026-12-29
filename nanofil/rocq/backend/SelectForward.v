@@ -180,7 +180,7 @@ Proof.
          + intros out machine next More State' M Local Update.
            replace (S (S (i+17))) with (start os x+21)%nat by (unfold i; lia). rewrite Word in Update.
            pose proof (proj1 (proj2 Update)) as Cell.
-           destruct (reached_live _ _ _ _ _ Valid (needed_layout md Valid Plain Reads) Env Ready Path) as (state & Rel & _ & Trace).
+           destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Rel & _ & Trace).
            destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path) as [_ [D0 Initial]].
            assert (Prior : forall n e, In (n,P) (function_temps (fn x)) -> needed (fn x) (Exec (b_label b) rest (b_jump b)) n ->
              pm_lower pm n = HSlot e -> e <> dest -> needed (fn x) (Exec (b_label b) (lead ++ ins) (b_jump b)) n /\
@@ -201,7 +201,7 @@ Proof.
            assert (All : local_path ge lo [d] first next) by (eapply rt_trans; [exact (local_prefix _ _ _ _ _ Strip)|exact More]).
            rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
            * destruct Path as (ticks & init & initial & Negative & Start & Run). exists ticks,init,initial.
-             split; [exact Negative|]. split; [exact Start|]. eapply rt_trans; [exact Run|exact (local_run _ _ _ _ _ All)].
+             split; [exact Negative|]. split; [exact Start|]. eapply SelectLiveness.append_core; [exact Run|exact (local_run _ _ _ _ _ All)].
            * exact (replay_local _ _ _ _ _ _ _ Program Ready Replay All).
            * unfold backed. rewrite M. exact Map.
            * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
@@ -251,7 +251,7 @@ Proof.
     + intros next out More [_ [last ->]] State' [Mem [Callers [Origin' [Mapping Keep]]]] [Eff [results [Steps Flow]]].
       rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
       * destruct Reach as (ticks & init & first & Negative & Start & Run).
-        exists ticks,init,first. split; [exact Negative|]. split; [exact Start|eapply rt_trans; eassumption].
+        exists ticks,init,first. split; [exact Negative|]. split; [exact Start|eapply SelectLiveness.append_core; eassumption].
       * exact (replay_local _ _ _ _ _ _ _ Program Ready History Steps).
       * unfold backed. rewrite Mapping. exact Map.
       * apply running; [|exists entry; eapply keep_frame; [exact Ready|exact Active|exact State'|exact Eff]|exact Begin].

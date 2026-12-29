@@ -216,7 +216,7 @@ Proof.
     { unfold cur,ins,check. cbn [cursor lf_at lc_frame]. now apply (checked_use pm). }
     pose proof Path as Initial. destruct Path as (ticks & init & first & Negative & Start & Path).
     assert (Reach : reached md ge c cur).
-    { exists ticks,init,first. split; [exact Negative|]. split; [exact Start|]. eapply rt_trans; [exact Path|now apply skip_locations]. }
+    { exists ticks,init,first. split; [exact Negative|]. split; [exact Start|]. eapply SelectLiveness.append_core; [exact Path|now apply skip_locations]. }
     rewrite <- Inventory in PI,Q.
     pose proof (Typed _ _ Ready Reach p P Use PI) as Operand.
     assert (Body : body pm (context x) entry st u).
@@ -251,7 +251,7 @@ Proof.
         (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip)))))
       H Chain Body Room _ Placed Interior _).
     { intros next More. apply (Typed _ _ Ready). exists ticks,init,first. split; [exact Negative|].
-      split; [exact Start|]. eapply rt_trans; [|exact More]. eapply rt_trans; [exact Path|now apply skip_locations]. }
+      split; [exact Start|]. eapply SelectLiveness.append_core; [|exact More]. eapply SelectLiveness.append_core; [exact Path|now apply skip_locations]. }
     intros last v addr val obj next More Saved State Mapping Store Kept Found Alive Low High.
     destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Reach More Current) as [Later Live].
     destruct (store_after x c entry st locals cs (b_label b) lead ins rest (b_jump b) m fuel u v K ro arrays ls last

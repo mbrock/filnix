@@ -7,14 +7,18 @@ From Stdlib Require Import List Bool ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Machine Steps Dominance.
 From Backend Require Import Abi Regs Located LocatedAllocation LocatedLive LocatedNeed LocatedCuts LocatedCoverage
   LocatedSlots LocatedSharedCaps LocatedTyped Gimso SelectRep SelectDriver.
-From Backend Require SelectRuntime.
+From Backend Require SelectRuntime OpenIR OpenLocated.
 Import ListNotations.
 
 (** The starting call gives us the argument values and the assignment
     of those values to registers and stack slots. *)
 Definition reached md ge c l := exists fuel initial first,
   (fuel < 0)%Z /\ starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel initial first /\
-  lreachable ge (layout_of md) first l.
+  OpenLocated.open_lreachable OpenIR.E_safe ge (layout_of md) first l.
+
+Lemma append_core ge lo first l next : OpenLocated.open_lreachable OpenIR.E_safe ge lo first l ->
+  lreachable ge lo l next -> OpenLocated.open_lreachable OpenIR.E_safe ge lo first next.
+Proof. intros Run Tail. eapply rt_trans; [exact Run|now apply OpenLocated.lift_run]. Qed.
 
 Lemma needed_layout md : validated md -> plain_module md -> no_dropped_reads md ->
   live_layout md (layout_of md) needed.
@@ -26,25 +30,20 @@ Proof.
   exact (fun g pl rc dst x y => coexist_overlap md g pl rc dst x y V W).
 Qed.
 
-Lemma reached_live w md ge c l : validated md -> live_layout md (layout_of md) needed ->
+Lemma reached_live w md ge c l : validated md -> plain_module md -> no_dropped_reads md ->
   program_environment md ge -> SelectRuntime.ready w md c -> reached md ge c l ->
   exists state, LocatedLive.invariant needed (layout_of md) md state l /\
-    (forall d, step_rel ge state d -> let fr := c_frame d in seen md (fr_fn fr) (fr_at fr) (fr_env fr)) /\
+    (forall d, step_rel ge state d -> let fr := c_frame d in active_history md (fr_fn fr) (fr_at fr) (fr_env fr)) /\
     exists fuel init first, starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel init first /\
-      reachable ge init state.
+      OpenIR.open_reachable OpenIR.E_safe ge init state.
 Proof.
-  intros V Layout [G _] Ready (z & init & first & _ & (fr & st & Frame & Load & -> & ->) & Path).
-  destruct (SelectRuntime.ready_at _ _ _ Ready) as [[M _] _]. subst md.
-  set (lo := layout_of (ge_module ge)) in *.
-  destruct (LocatedLive.run needed lo ge _ _ _ _ _ _ _ Layout V M Frame Path _ (rt_refl _ _ _)
-    (LocatedLive.initial needed lo _ _ (call_arguments c,call_arguments c) _ _ [] [] (call_memory c) z
-      Layout V M Frame Load (empty_stack _ _))) as (state & Run & Link).
+  intros V Plain Reads [G _] Ready (z & init & first & _ & Start & Path).
+  destruct (SelectRuntime.ready_at _ _ _ Ready) as [[M _] _].
+  destruct (OpenLocated.open_allocated_run _ _ V Plain Reads _ _ _ _ _ _ _ G M Start _ Path) as (state & Run & Link).
   exists state. split; [exact Link|]. split.
-  2: { exists z, (mkConfig fr [] (call_memory c) z), (mkLConfig (placed fr st) [] (call_memory c) z).
-       split; [exists fr,st; auto|exact Run]. }
-  intros d S.
-  exists ge,(call_function c),(call_arguments c),fr,(call_memory c),z,d. repeat split; try assumption.
-  eapply rt_trans; [exact Run|now apply rt_step].
+  2: now exists z,init,first.
+  intros d S. destruct Start as (fr & st & Frame & _ & -> & _).
+  exact (proj2 (track_step _ _ _ _ V Plain G S (OpenLocated.open_history _ _ _ _ _ _ _ _ _ V Plain G M Frame Run))).
 Qed.
 
 Theorem reached_ready w md ge c l : validated md -> plain_module md -> no_dropped_reads md ->
@@ -52,7 +51,7 @@ Theorem reached_ready w md ge c l : validated md -> plain_module md -> no_droppe
   In (IFunc (lf_fn (lc_frame l))) md /\ exists D, LocatedLive.ready (lf_fn (lc_frame l)) D (lf_at (lc_frame l)).
 Proof.
   intros V Plain Reads Env Ready Reach.
-  destruct (reached_live _ _ _ _ _ V (needed_layout md V Plain Reads) Env Ready Reach) as (state & Link & _).
+  destruct (reached_live _ _ _ _ _ V Plain Reads Env Ready Reach) as (state & Link & _).
   inversion Link; subst. split; [assumption|eexists; eassumption].
 Qed.
 
@@ -78,7 +77,7 @@ Theorem carry_pointer w md ge c l next :
 Proof.
   intros lo fr f last V Plain Reads Env Ready Reach Step Same. subst last f fr lo.
   pose proof (needed_layout md V Plain Reads) as Layout.
-  destruct (reached_live _ _ _ _ _ V Layout Env Ready Reach) as (state & Inv & History & _).
+  destruct (reached_live _ _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & History & _).
   destruct Env as [G _]. subst md. set (lo := layout_of (ge_module ge)) in *.
   destruct Step as [lf ds m fuel s0 d s1 s2 s3 f pm L S Callers During W After| |];
     try solve [cbn [lc_callers] in Same; apply (f_equal (@length _)) in Same; simpl in Same; lia].
@@ -97,7 +96,11 @@ Proof.
   split; [exact Prev|].
   pose proof (needed_ready _ _ _ _ V M (Plain g M) Live _ H1) as Bound.
   pose proof (needed_ready _ _ _ _ V M (Plain g M) Prev _ R) as Earlier.
-  pose proof (local_write needed lo _ _ _ _ _ _ _ _ _ _ _ _ _ Layout M R H History H2 H3 H0 During W After) as Done.
+  rewrite Defs in W.
+  assert (Done : agree (kept needed g pt0 (extend D0 defs)) e' (view (lo_place lo g) s3)).
+  { intros a N. rewrite (OpenLocated.tracked_write _ V Plain Reads _ _ _ _ _ _ _ _ _ _ _ M R H History H2 H3 H0 During W a N).
+    symmetry. apply view_kept. intros k I h O. apply After.
+    exact (poll _ _ _ Layout _ _ _ _ _ _ M R H (proj2 N) k I h O). }
   unfold lo. rewrite <- (pointer_view _ _ s3 n V M Class), <- (pointer_view _ _ st n V M Class). fold lo.
   rewrite <- (Done n (conj Bound Live)), <- (A n (conj Earlier Prev)), (Early n (conj Earlier Prev)).
   rewrite (H3 n), (H0 n Old); [reflexivity|]. left. split; [destruct Bound; tauto|exact Prev].
@@ -117,7 +120,7 @@ Theorem return_pointer w md ge c l next :
 Proof.
   intros V Plain Reads Env Ready Reach Step caller pd Same.
   pose proof (needed_layout md V Plain Reads) as Layout.
-  destruct (reached_live _ _ _ _ _ V Layout Env Ready Reach) as (state & Inv & History & _).
+  destruct (reached_live _ _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & History & _).
   destruct Env as [G _]. subst md. set (lo := layout_of (ge_module ge)) in *.
   destruct Step as [| |lf saved result ds m fuel d s1 s2 pm S Callers L W];
     try solve [cbn [lc_callers] in Same; apply (f_equal (@length _)) in Same; simpl in Same; lia].
@@ -131,8 +134,12 @@ Proof.
     try solve [apply (f_equal (@length _)) in Callers; simpl in Callers; lia |
       apply (f_equal (@length _)) in H; simpl in H; apply (f_equal (@length _)) in Callers; simpl in Callers; lia].
   intros n Live Class Old.
-  assert (Done : agree (kept needed fn point0 (extend D0 (Single.result_names (pd_res pd)))) e' (view (lo_place lo fn) s2)).
-  { eapply return_write; eauto. }
+  assert (Done : agree (kept needed fn point0 (extend D0 defs)) e' (view (lo_place lo fn) s2)).
+  { inversion H11; subst.
+    eapply (OpenLocated.tracked_write _ V Plain Reads _ _ _ _ _ _ _ _ _ _ _ H7 H0 (instr _ _ _ _ _) History);
+      try rewrite H; eauto.
+    destruct i; try contradiction; intros h Not; apply L; intro Scratch; apply Not;
+      split; [discriminate|exact Scratch|discriminate|exact Scratch]. }
   pose proof (needed_ready _ _ _ _ V H7 (Plain fn H7) Live _ H13) as Bound.
   unfold lo. rewrite <- (pointer_view _ _ s2 n V H7 Class), <- (pointer_view _ _ store0 n V H7 Class). fold lo.
   rewrite <- (Done n (conj Bound Live)), (H15 n), (H12 n Old); [reflexivity|].
@@ -199,7 +206,7 @@ Proof.
   - destruct (carry_pointer _ _ _ _ _ _ V Plain Reads Env Ready Reach Step Same) as [Fn Keep].
     split.
     + destruct Reach as (fuel & init & first & Neg & Start & Run).
-      exists fuel,init,first. split; [exact Neg|]. split; [exact Start|]. eapply rt_trans; [exact Run|now apply rt_step].
+      exists fuel,init,first. split; [exact Neg|]. split; [exact Start|]. eapply rt_trans; [exact Run|now apply rt_step,OpenLocated.located_core].
     + split; [exact Fn|]. rewrite Fn. intros n Need N Skip d Slot. apply Keep; auto.
       intro Written. exact (Skip (Defs n N Written d Slot)).
   - auto.

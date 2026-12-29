@@ -138,9 +138,11 @@ Proof.
     apply filter_In in Member as [Member _]. apply FreshBase. rewrite <- E. now apply in_map.
 Qed.
 
-Lemma run ge c d : reachable ge c d -> active c -> active d.
+Lemma run ge c d : OpenIR.open_reachable OpenIR.E_safe ge c d -> active c -> active d.
 Proof.
-  induction 1; [destruct H; [eapply next|eapply allocate]; eassumption|auto|auto].
+  induction 1; auto. destruct H as [c d S|c site xs o m e [_ [At _]] Args Eff Bind].
+  - destruct S; [eapply next|eapply allocate]; eassumption.
+  - intros (_ & _ & _ & Point). rewrite At in Point. discriminate.
 Qed.
 
 (** When the last function returns, no caller can inspect the memory
@@ -151,7 +153,7 @@ Theorem release w md ge c l : validated md -> plain_module md -> no_dropped_read
   leaf (call_function c) = true -> exists m', invalidate_locals (lf_locals (lc_frame l)) (lc_mem l) = Some m'.
 Proof.
   intros V Plain Reads Env Ready Path Leaf.
-  destruct (reached_live _ _ _ _ _ V (needed_layout _ V Plain Reads) Env Ready Path)
+  destruct (reached_live _ _ _ _ _ V Plain Reads Env Ready Path)
     as (d & Link & _ & fuel & init & first & (fr & st & Frame & _ & -> & _) & Run).
   assert (Start : active (mkConfig fr [] (call_memory c) fuel)).
   { unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].

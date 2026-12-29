@@ -78,7 +78,7 @@ Proof.
     unfold run,cut. rewrite Cut'. apply leaf. split; [exact Site'|]. destruct Inv as [Ready Outside Origin Path Replay Back _ Roots Program].
     constructor; try assumption.
     - destruct Path as (ticks & init & first & Neg & Start & Path). exists ticks,init,first.
-      split; [exact Neg|]. split; [exact Start|eapply rt_trans; eassumption].
+      split; [exact Neg|]. split; [exact Start|eapply SelectLiveness.append_core; eassumption].
     - destruct Flow as (results & Steps & _). exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Steps).
     - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Back.
     - apply running; [exact Frame|exists entry; eapply keep_frame; eassumption|exact Begin].

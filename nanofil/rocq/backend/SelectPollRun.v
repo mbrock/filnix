@@ -57,7 +57,7 @@ Proof.
   pose proof (local_run _ _ _ _ _ Jump) as Goto.
   assert (At : reached md ge c entry).
   { destruct Path as (z & init & start & Zneg & Start & Steps). exists z,init,start. split; [exact Zneg|]. split; [exact Start|].
-    eapply rt_trans; eassumption. }
+    eapply append_core; eassumption. }
   destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready At) as [_ [D R]].
   set (exec := fun t => at_inst f t locals cs dst (b_insts target) (b_jump target) m (fuel-1)).
   set (test := (pc + List.length (redge_moves rc p (To dst) tag))%nat).
@@ -121,7 +121,7 @@ Proof.
   pose proof (StepAt v st' End) as Step.
   assert (Reach : reached md ge c first).
   { destruct At as (z & init & start & Zneg & Start & Steps). exists z,init,start. split; [exact Zneg|]. split; [exact Start|].
-    eapply rt_trans; [exact Steps|now apply rt_step]. }
+    eapply append_core; [exact Steps|now apply rt_step]. }
   rewrite Name in Catch.
   destruct (resume_poll w md os rt a c s (exec t) y v out pl rc ls loc origin Ready Honest State Map Back eq_refl eq_refl
     Plan Ctx Test Body ltac:(now constructor) Chain Parents Later Catch Bound (history_at _ _ _ _ _ _ _ _ After) ltac:(tauto))

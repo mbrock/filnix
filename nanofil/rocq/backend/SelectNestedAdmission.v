@@ -26,12 +26,14 @@ Lemma reached_bytes w md ge c l : program_ok md ge -> ready w md c -> reached md
   LocatedMemory.canonical_memory (lc_mem l).
 Proof.
   intros (V & Plain & Reads & Env) Ready Path.
-  destruct (reached_live _ _ _ _ _ V (needed_layout md V Plain Reads) Env Ready Path)
+  destruct (reached_live _ _ _ _ _ V Plain Reads Env Ready Path)
     as (state & Inv & _ & fuel & init & first & (fr & st & Frame & Load & -> & _) & Steps).
   assert (Eq : lc_mem l = c_mem state) by (now destruct Inv).
   rewrite Eq. pose proof (initial_bytes _ _ _ Ready) as Bytes. destruct Env as [_ Env].
   change (LocatedMemory.canonical_memory (c_mem (mkConfig fr [] (call_memory c) fuel))) in Bytes.
-  clear -Steps Bytes Env. induction Steps; [eapply LocatedMemory.memory_step; eassumption|assumption|auto].
+  clear -Steps Bytes Env. induction Steps; auto. destruct H as [src dst S|src site xs o m e Site Args Safe Bind].
+  - eapply LocatedMemory.memory_step; eassumption.
+  - destruct Safe as (? & ? & ? & ? & ? & ? & _ & _ & _ & _ & Mem & _). exact Mem.
 Qed.
 
 (** A caller can pass a pointer after freeing its object. We read the

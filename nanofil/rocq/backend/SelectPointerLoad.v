@@ -110,10 +110,10 @@ Proof.
     { eapply checked_use. exact F. }
     pose proof Program as (_ & Plain & Reads & Env).
     destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path) as [_ [D R]].
-    destruct (reached_live _ _ _ _ _ Valid (needed_layout md Valid Plain Reads) Env Ready Path) as (state & Rel & _ & History).
+    destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Rel & _ & History).
     pose proof Path as Initial. destruct Path as (ticks & init & first & Negative & Start & Path).
     assert (Reach : reached md ge c cur).
-    { exists ticks,init,first. split; [exact Negative|]. split; [exact Start|]. eapply rt_trans; [exact Path|now apply skip_locations]. }
+    { exists ticks,init,first. split; [exact Negative|]. split; [exact Start|]. eapply SelectLiveness.append_core; [exact Path|now apply skip_locations]. }
     rewrite <- Inventory in PI,DI,Q.
     pose proof (Typed _ _ Ready Reach p P Use PI) as Operand.
     assert (Body : body pm (context x) entry st u).
@@ -167,7 +167,7 @@ Proof.
     + now apply Site'.
     + constructor; try assumption.
       * exists ticks,init,first. split; [exact Negative|]. split; [exact Start|].
-        eapply rt_trans; [exact Path|exact (local_run _ _ _ _ _ More)].
+        eapply SelectLiveness.append_core; [exact Path|exact (local_run _ _ _ _ _ More)].
       * exact (replay_local _ _ _ _ _ _ _ Program Ready Replay More).
       * unfold backed. rewrite M. exact Map.
       * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|].

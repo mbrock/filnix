@@ -101,7 +101,7 @@ Proof.
     destruct Program as (Valid & Plain & Reads & Env).
     split; [exact (LocatedReuse.current_reuse w md ge c at_check Valid Plain Reads Env (fun _ _ _ => Current))|].
     split; [exact Ready|]. exists ticks,init,first. split; [exact Neg|]. split; [exact Start|].
-    eapply rt_trans; [exact Run|exact (local_run _ _ _ _ _ Reach)]. }
+    eapply append_core; [exact Run|exact (local_run _ _ _ _ _ Reach)]. }
   assert (Agreement : (match side with Some bd => half_agrees bd m addr n cap r al | None => True end) /\
     inst_step ge fr m check = Some (bind_res q (Ops.checked_res result (WPtr (mkPtr addr cap))) (view pm mid) locals m)).
   { destruct side as [bd|].

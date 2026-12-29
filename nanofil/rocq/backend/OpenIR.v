@@ -9,11 +9,17 @@
     need separate rules to compare the ways a program can stop. *)
 
 From Stdlib Require Import List Relations ZArith Lia.
-From Backend Require Import Gimso SelectOutside.
+From Backend Require Import SelectTerms.
 From Backend Require LocatedMemory LocatedTyped.
 From Nanofil Require Import Term Syntax Values Memory Runtime Semantics Identity ExternalCalls ExternalMachine.
 Import ListNotations.
 Local Open Scope Z_scope.
+
+Inductive supplied (xs : list Values.word) (globals : list ptr) (m : Memory.mem) : cap -> Prop :=
+| argument_cap p : In (WPtr p) xs -> supplied xs globals m (ptr_cap p)
+| global_cap p : In p globals -> supplied xs globals m (ptr_cap p)
+| loaded_cap c a : supplied xs globals m c -> access_res m a c 8 Read 8 = Some ok ->
+    supplied xs globals m (m_aux m a).
 
 Definition effect := genv -> call_site -> list word -> Memory.mem -> outcome -> Memory.mem -> Prop.
 

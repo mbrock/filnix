@@ -18,11 +18,7 @@ Local Open Scope Z_scope.
     following only readable pointer slots. A contract may grant less access
     than this closure permits. *)
 
-Inductive supplied (xs : list Values.word) (globals : list ptr) (m : Memory.mem) : cap -> Prop :=
-| argument_cap p : In (WPtr p) xs -> supplied xs globals m (ptr_cap p)
-| global_cap p : In p globals -> supplied xs globals m (ptr_cap p)
-| loaded_cap c a : supplied xs globals m c -> access_res m a c 8 Read 8 = Some ok ->
-    supplied xs globals m (m_aux m a).
+From Backend Require Export OpenIR.
 
 Definition authorized {Wld} (spec : ExternalCalls.contract Wld) xs globals m w :=
   (forall s, In s (contract_sources spec xs m w ++ contract_writes spec xs m w) ->

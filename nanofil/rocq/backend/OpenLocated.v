@@ -7,9 +7,21 @@ From Stdlib Require Import List Relations ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Cfg Values Memory Semantics Validate Machine
   Dominance Walk Steps Invariant Single ExternalMachine.
 From Backend Require Import Abi Regs Amd64StaticUsesLines Located LocatedAllocation LocatedLive LocatedNeed
-  LocatedCuts LocatedCoverage LocatedSlots LocatedSharedCaps Gimso SelectDriver SelectLiveness OpenIR.
+  LocatedCuts LocatedCoverage LocatedSlots LocatedSharedCaps SelectTerms OpenIR.
 Import ListNotations.
 Local Open Scope Z_scope.
+
+Local Abbreviation validated md := (Validate.valid md = Some true).
+Local Definition layout_of md := allocated_layout (Abi.module_symbols md).
+Local Lemma needed_layout md : validated md -> plain_module md -> no_dropped_reads md ->
+  live_layout md (layout_of md) needed.
+Proof.
+  intros V Plain Reads. pose proof (frame_writes md V Plain Reads) as W.
+  apply (allocated_live md V (calls_covered md V Plain Reads) (fun g => valid_function_temps md g V)
+    (writes_covered md V Plain Reads) (slot_aliases_from_cuts md V Plain W)).
+  apply (shared_values_from_overlap md V Plain).
+  exact (fun g pl rc dst x y => coexist_overlap md g pl rc dst x y V W).
+Qed.
 
 Inductive open_lstep (E : effect) (ge : genv) (lo : layout) : lconfig -> lconfig -> Prop :=
 | located_core l next : lstep ge lo l next -> open_lstep E ge lo l next
@@ -25,6 +37,9 @@ Inductive open_lstep (E : effect) (ge : genv) (lo : layout) : lconfig -> lconfig
       (lc_callers l) m' (lc_fuel l)).
 
 Definition open_lreachable E ge lo := clos_refl_trans lconfig (open_lstep E ge lo).
+
+Lemma lift_run E ge lo l next : lreachable ge lo l next -> open_lreachable E ge lo l next.
+Proof. intro Run. unfold open_lreachable. induction Run; eauto using rt_trans, rt_refl, rt_step, located_core. Qed.
 
 Definition open_reached E md ge c l := exists fuel initial first,
   fuel < 0 /\ starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel initial first /\
@@ -271,11 +286,17 @@ Proof.
     (empty_stack _ _))).
 Qed.
 
-Theorem open_allocated_sound E md : validated md -> plain_module md -> no_dropped_reads md ->
+(** Each run through registers and stack slots must match an IR run
+    under the same outside call contract. If the first run finishes,
+    the IR run must give the same result. *)
+Definition open_allocation_sound E md lo :=
   forall ge f xs m fuel init first, ge_module ge = md -> In (IFunc f) md ->
-  starts (layout_of md) f xs m fuel init first -> forall l, open_lreachable E ge (layout_of md) first l ->
-  exists c, open_reachable E ge init c /\ LocatedAllocation.matches (layout_of md) c l /\
-    forall o, lfinal ge (layout_of md) l o -> final ge c o.
+  starts lo f xs m fuel init first -> forall l, open_lreachable E ge lo first l ->
+  exists c, open_reachable E ge init c /\ LocatedAllocation.matches lo c l /\
+    forall o, lfinal ge lo l o -> final ge c o.
+
+Theorem open_allocated_sound E md : validated md -> plain_module md -> no_dropped_reads md ->
+  open_allocation_sound E md (layout_of md).
 Proof.
   intros V Plain Reads ge f xs m fuel init first <- M Start l Path.
   destruct (open_allocated_run _ _ V Plain Reads _ _ _ _ _ _ _ eq_refl M Start _ Path) as (d & Run & Inv).

@@ -179,7 +179,7 @@ Proof.
     { unfold cur,ins,check. cbn [cursor lf_at lc_frame]. now apply (checked_use pm). }
     pose proof Path as Initial. destruct Path as (ticks & init & first & Negative & Start & Path).
     assert (Reach : reached md ge c cur).
-    { exists ticks,init,first. split; [exact Negative|]. split; [exact Start|]. eapply rt_trans; [exact Path|now apply skip_locations]. }
+    { exists ticks,init,first. split; [exact Negative|]. split; [exact Start|]. eapply SelectLiveness.append_core; [exact Path|now apply skip_locations]. }
     rewrite <- Inventory in PI,DI,Q.
     pose proof (Typed _ _ Ready Reach p P Use PI) as Operand.
     assert (Body : body pm (context x) entry st u).
@@ -219,7 +219,7 @@ Proof.
     rewrite End, Cut'. apply leaf. split.
     + now apply Site'.
     + constructor; try assumption.
-      * exists ticks,init,first. split; [exact Negative|]. split; [exact Start|eapply rt_trans; eassumption].
+      * exists ticks,init,first. split; [exact Negative|]. split; [exact Start|eapply SelectLiveness.append_core; eassumption].
       * exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_local _ _ _ _ _ _ _ Program Ready Replay PrefixRun) Steps).
       * unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
       * apply running; [|exists entry; eapply keep_frame; eassumption|exact Begin]. split; [reflexivity|]. split; [exact Objects|].

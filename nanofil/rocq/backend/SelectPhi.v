@@ -26,7 +26,7 @@ Qed.
 
 Lemma incoming_present w md ge c fr fuel state : validated md -> program_environment md ge ->
   SelectRuntime.ready w md c -> call_frame (call_function c) (call_arguments c) = Some fr ->
-  reachable ge (mkConfig fr [] (call_memory c) fuel) state ->
+  OpenIR.open_reachable OpenIR.E_safe ge (mkConfig fr [] (call_memory c) fuel) state ->
   LocatedBindings.bindings (fr_fn (c_frame state)) (fr_env (c_frame state)) /\
   exists D, LocatedLive.ready (fr_fn (c_frame state)) D (fr_at (c_frame state)) /\ LocatedBindings.present (fr_env (c_frame state)) D.
 Proof.
@@ -42,7 +42,7 @@ Proof.
   assert (End : canonical_memory (c_mem state) /\ LocatedBindings.state_form md state).
   { change (canonical_memory (c_mem (mkConfig fr [] (call_memory c) fuel))) in Mem.
     clear Frame. induction Path.
-    - split; [eapply LocatedMemory.memory_step|eapply LocatedBindings.state_step]; eassumption.
+    - eapply SelectTyped.import_step; eassumption.
     - auto.
     - destruct (IHPath1 Init Mem) as [Bytes State]. now apply IHPath2. }
   exact (proj2 (proj2 (proj2 End))).
@@ -56,19 +56,13 @@ Theorem phi_read w md ge c f st locals cs l p m fuel b d k pairs n :
   exists x, lookup n (view (lo_place (layout_of md) f) st) = Some x /\
     forall j, In (n,j) (function_temps f) -> word_at_class j x = Some x.
 Proof.
-  intros V Plain Reads [G Env] Ready (z & init & first & _ & (fr & s & Frame & Load & -> & ->) & Path) B Phi Src.
-  assert (Layout : live_layout md (layout_of md) needed).
-  { pose proof (frame_writes md V Plain Reads) as W.
-    apply (allocated_live md V (calls_covered md V Plain Reads) (fun g => valid_function_temps md g V)
-      (writes_covered md V Plain Reads) (slot_aliases_from_cuts md V Plain W)).
-    apply (shared_values_from_overlap md V Plain).
-    exact (fun g pl rc dst x y => coexist_overlap md g pl rc dst x y V W). }
+  intros V Plain Reads [G Env] Ready (z & init & first & _ & Start & Path) B Phi Src.
   destruct (SelectRuntime.ready_at _ _ _ Ready) as [[M _] _].
-  subst md. set (lo := layout_of (ge_module ge)) in *.
-  destruct (LocatedLive.run needed lo ge _ _ _ _ _ _ _ Layout V M Frame Path _ (rt_refl _ _ _)
-    (LocatedLive.initial needed lo _ _ (call_arguments c,call_arguments c) _ _ [] [] (call_memory c) z
-      Layout V M Frame Load (empty_stack _ _))) as (state & Run & Link).
-  destruct (incoming_present w _ ge c fr z state V (conj eq_refl Env) Ready Frame Run) as (Bound & D & R & Present).
+  destruct (OpenLocated.open_allocated_run _ _ V Plain Reads _ _ _ _ _ _ _ G M Start _ Path) as (state & Run & Link).
+  destruct Start as (fr & s & Frame & Load & -> & ->).
+  change (LocatedLive.invariant needed (layout_of md) md state
+    (mkLConfig (mkLFrame f st locals None (Enter l (Some p))) cs m fuel)) in Link.
+  destruct (incoming_present w _ ge c fr z state V (conj G Env) Ready Frame Run) as (Bound & D & R & Present).
   inversion Link; subst. cbn [fr_fn fr_at fr_env c_frame] in Bound,R,Present.
   match goal with A : agree _ _ _ |- _ => rewrite <- (A n) end.
   - specialize (Present n (incoming_name _ _ _ _ _ _ _ _ _ R B Phi Src)).

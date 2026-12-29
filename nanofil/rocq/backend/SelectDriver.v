@@ -371,7 +371,7 @@ Proof.
       eapply execute; [exact At|exact Permit| |exact Halt|exact Progress].
       intros tick dst t Go. destruct (Next tick dst t Go) as (mid & Path & Tail).
       destruct (IH _ _ _ _ Tail (fun H => H)) as (next & _ & Step & End).
-      exists next. split; [eapply rt_trans; eassumption|exact End]. }
+      exists next. split; [eapply rt_trans; [exact Path|now apply OpenLocated.lift_run]|exact End]. }
   destruct (Lift _ _ _ _ Tree ltac:(discriminate)) as (next & Same & _ & End).
   now rewrite <- (Same eq_refl).
 Qed.

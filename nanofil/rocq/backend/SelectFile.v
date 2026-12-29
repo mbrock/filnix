@@ -5,7 +5,7 @@
 
 From Stdlib Require Import List String ZArith Relations.
 From Nanofil Require Import Syntax Values Memory Semantics.
-From Backend Require SelectFootprint.
+From Backend Require SelectFootprint OpenIR OpenLocated.
 From Backend Require Import Asm Amd64Word Amd64Machine Amd64Flow Amd64Procedure
   Amd64ProcedureLoop Amd64AuditDecode Amd64AuditEffect Located LocatedAllocation SelectTerms Amd64File.
 Import ListNotations.
@@ -85,7 +85,7 @@ Record selected : Type := {
   sel_step : forall s l tick pc u op suffix args v next,
     sel_rep s l pc u -> nth_error code pc = Some (Ins op suffix args) ->
     file_step addrs (hs tick pc) pc (Ins op suffix args) u = Some (Go next,v) ->
-    exists l', lreachable ge lo l l' /\ sel_rep s l' next v;
+    exists l', OpenLocated.open_lreachable OpenIR.E_safe ge lo l l' /\ sel_rep s l' next v;
   sel_access : forall s l pc u op suffix args,
     sel_rep s l pc u -> nth_error code pc = Some (Ins op suffix args) ->
     permitted s l u (Ins op suffix args);
@@ -102,7 +102,7 @@ Lemma arrives_located (sel : selected) s tick pc v :
   ready s -> arrives addrs hs (call_label s) (call_machine s) tick pc v ->
   exists fr st fuel l, call_frame (call_function s) (call_arguments s) = Some fr /\ fuel < 0 /\
     loaded (lo_place lo (call_function s)) (fr_env fr) st /\
-    lreachable ge lo (mkLConfig (placed fr st) [] (call_memory s) fuel) l /\ sel_rep sel s l pc v.
+    OpenLocated.open_lreachable OpenIR.E_safe ge lo (mkLConfig (placed fr st) [] (call_memory s) fuel) l /\ sel_rep sel s l pc v.
 Proof.
   intros Ready Path. induction Path.
   - destruct (sel_entry sel _ _ Ready H) as (fr & st & fuel & F & N & L & R).
@@ -110,7 +110,7 @@ Proof.
     repeat split; try assumption. apply rt_refl.
   - destruct IHPath as (fr & st & fuel & l & F & N & L & Reach & R).
     destruct (sel_label sel _ _ _ _ _ R H) as (next & More & Rep).
-    exists fr, st, fuel, next. repeat split; try assumption. eapply rt_trans; eassumption.
+    exists fr, st, fuel, next. repeat split; try assumption. eapply rt_trans; [exact Reach|now apply OpenLocated.lift_run].
   - destruct IHPath as (fr & st & fuel & l & F & N & L & Reach & R).
     destruct (sel_step sel _ _ _ _ _ _ _ _ _ _ R H H0) as (l' & More & R').
     exists fr, st, fuel, l'. repeat split; try assumption. eapply rt_trans; eassumption.
@@ -131,7 +131,7 @@ Inductive segment (s : function_call) : bool -> lconfig -> nat -> machine -> Pro
 | execute l pc u op suffix args : nth_error code pc = Some (Ins op suffix args) ->
     permitted s l u (Ins op suffix args) ->
     (forall tick next v, file_step addrs (hs tick pc) pc (Ins op suffix args) u = Some (Go next,v) ->
-      exists l', lreachable ge lo l l' /\ segment s (cut next) l' next v) ->
+      exists l', OpenLocated.open_lreachable OpenIR.E_safe ge lo l l' /\ segment s (cut next) l' next v) ->
     (forall tick why v, file_step addrs (hs tick pc) pc (Ins op suffix args) u = Some (Halt why,v) ->
       finished s l why v) ->
     (forall tick, exists act v, file_step addrs (hs tick pc) pc (Ins op suffix args) u = Some (act,v)) ->
@@ -152,7 +152,8 @@ Lemma line_rule s l pc u op suffix args : nth_error code pc = Some (Ins op suffi
     | None => False end) -> segment s false l pc u.
 Proof.
   intros At Access Step. eapply execute; [exact At|exact Access| | |].
-  - intros tick dst v E. specialize (Step (hs tick pc)). now rewrite E in Step.
+  - intros tick dst v E. specialize (Step (hs tick pc)). rewrite E in Step.
+    destruct Step as (next & Path & Tail). exists next. split; [now apply OpenLocated.lift_run|exact Tail].
   - intros tick dst v E. specialize (Step (hs tick pc)). now rewrite E in Step.
   - intro tick. specialize (Step (hs tick pc)).
     destruct (file_step addrs (hs tick pc) pc (Ins op suffix args) u) as [[act v]|].

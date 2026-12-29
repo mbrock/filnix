@@ -584,7 +584,7 @@ Proof.
   - destruct Suffix as (y & Y & InR & _). apply existsb_exists. exists y. split; [exact Y|].
     apply existsb_exists. exists resume. split; [now right|apply Nat.eqb_refl].
   - split; [now exists x|]. constructor; try assumption.
-    + exists n,init,first. split; [exact Neg|]. split; [exact Start|eapply rt_trans; eassumption].
+    + exists n,init,first. split; [exact Neg|]. split; [exact Start|eapply append_core; eassumption].
     + exact (replay_one _ _ _ Program Ready Replay Step (f_equal m_regions (eq_sym Mem))).
     + unfold backed. now rewrite Same.
     + refine (resuming c (mkLConfig (with_store lf st') cs m fuel) resume v caller d Suffix _ Point').
@@ -665,7 +665,7 @@ Proof.
       Valid Plain Keep Env Ready _ Step Chain Parents ltac:(destruct Roots; constructor; assumption) Free Plan Ctx Framed (fun n C _ => Unique n C) Point Head
       (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Tail))) Apart Same Private Bytes _ _).
     + destruct Path as (z & init & first & Neg & Start & Reach). exists z,init,first. split; [exact Neg|].
-      split; [exact Start|eapply rt_trans; eassumption].
+      split; [exact Start|eapply append_core; eassumption].
     + assert (After : exists t, active md parent next t /\ bytes t = bytes v /\ get_reg S64 RBP t = get_reg S64 RBP v).
       { specialize (Pending (hs 0 0)). unfold released in Pending. destruct (packet_bytes inner >? 0)%Z; destruct d as [d|].
         1,3: destruct Pending as [_ [r [_ Post]]]; eexists; split; [exact (Post (hs 0 0))|]; destruct r; split; reflexivity.
@@ -744,10 +744,10 @@ Proof.
       Home Lower Slot Member Only Saved) as (out & Step & Read & Write).
     set (next := mkLConfig (with_store lf out) cs m fuel).
     assert (Reach : reached md ge c ret).
-    { destruct Path as (t & init & first & Neg & Start & Reach). exists t,init,first. split; [exact Neg|]. split; [exact Start|eapply rt_trans; eassumption]. }
+    { destruct Path as (t & init & first & Neg & Start & Reach). exists t,init,first. split; [exact Neg|]. split; [exact Start|eapply append_core; eassumption]. }
     exists next. split; [now apply rt_step|]. split; [reflexivity|]. split; [exact Site|]. constructor; try assumption.
     - destruct Reach as (t & init & first & Neg & Start & Reach). exists t,init,first. split; [exact Neg|].
-      split; [exact Start|eapply rt_trans; [exact Reach|now apply rt_step]].
+      split; [exact Start|eapply append_core; [exact Reach|now apply rt_step]].
     - exact (replay_one _ _ _ Program Ready (replay_local _ _ _ _ Program Ready Replay Local) Step eq_refl).
     - refine (resuming_pointer c next resume v d caller _ Suffix Control Room _ Window (ex_intro _ pl (conj Plan Ctx)) _).
       { destruct Program as (V & Plain & Keep & Env). exact (SelectForwardTrace.caller_cut _ _ _ _ _ _ _ _ _ _ V Plain Keep Env Ready Reach). }
@@ -960,7 +960,7 @@ Proof.
   intros dst next v j Reach [[Next Rep] [Effect Flow]] Dst.
   destruct (Exit dst next j Reach Next Dst) as ([Cut Begin] & Site & Frame).
   split; [exact Cut|]. split; [exact Site|]. constructor; try assumption.
-  - exists fuel,initial,first. split; [exact Neg|]. split; [exact Start|eapply rt_trans; eassumption].
+  - exists fuel,initial,first. split; [exact Neg|]. split; [exact Start|eapply append_core; eassumption].
   - destruct Flow as (results & Local & _). exact (replay_local _ _ _ _ Program Ready Replay Local).
   - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
   - apply running; [exact Frame|exists s; eapply keep_frame; eassumption|exact Begin].
