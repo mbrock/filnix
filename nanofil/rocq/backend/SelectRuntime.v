@@ -797,7 +797,8 @@ Definition caller_roots w K ro s m args :=
   rooted w K s (saved_origin s) m /\
     (forall p, In (WPtr p) args -> consumed K m (ptr_cap p) /\ exists lw, selection_root (function_lower w) m ro lw (ptr_cap p)) /\
     forall b, traced_slot w s (saved_origin s) b -> b <> 0 ->
-      (K b /\ exists obj, object_region b (m_regions m) = Some obj) \/ exists n, function_lower w n = Some b.
+      (K b /\ exists obj, object_region b (m_regions m) = Some obj) \/
+      (exists n, function_lower w n = Some b) \/ (b = singleton w /\ singleton_at s b).
 
 (** Without a linked frame or arguments, only registered globals
     and their descendants can supply roots. *)
