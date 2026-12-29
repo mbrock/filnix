@@ -108,7 +108,27 @@ Proof.
       apply (f_equal (@length _)) in H; simpl in H; apply (f_equal (@length _)) in Callers; simpl in Callers; lia].
   intros (Win & PIn & QIn & [reg Reg] & [off Slot] & Ghost & Out).
   cbn [placed fr_fn fr_at lf_fn lf_at lf_store] in *. fold lo in Win,Reg,Slot,Ghost,Out |- *. set (pl := lo_place lo g) in *.
-  destruct H; try solve [destruct Win as (? & ? & ? & ? & ? & Bad & _); discriminate|now elim (empty_window _ _ _ _ _ _ H Win)].
+  destruct H.
+  1: { inversion R; subst. eapply False_ind. eapply arrival; eassumption. }
+  1,3: left; assert (Carry : forall h, s3 h = st h) by (
+    cbn [lost_before lost_during lost_after point_defs] in L,During,After,W;
+    try (pose proof (block_start _ _ _ [] _ H eq_refl eq_refl _ _ _ Win) as Test;
+      pose proof (proj1 (proj2 (incoming_facts _ _ _ _ _ Test)) _ H) as Empty;
+      rewrite H,Empty in W; rewrite Empty in H0;
+      assert (End : loses nothing s2 s3) by (destruct from; [rewrite (no_poll _ _ _ _ _ _ Test) in After|]; exact After);
+      clear After; rename End into After);
+    intros h; rewrite (loses_nothing _ _ After), (proj2 W h), (loses_nothing _ _ During), (loses_nothing _ _ L);
+    try reflexivity; intros d k Member [Bad|Diff]; [contradiction|elim Diff; apply H0; simpl; tauto]);
+    split; [split; [|unfold read_temp in Out; rewrite !Carry in Out;
+      exact (conj PIn (conj QIn (conj (ex_intro _ reg Reg) (conj (ex_intro _ off Slot) (conj Ghost Out))))) ]|intros; apply Carry].
+  1: { exact (block_start _ _ _ [] _ H eq_refl eq_refl _ _ _ Win). }
+  1: { inversion R as [| |blk k ins Found Reachable Suffix Bound Scope]; subst.
+       pose proof (proj1 (find_block_in _ _ _ Found)) as Member.
+       destruct (proj2 (proj2 (incoming_facts _ _ _ _ _ Win)) blk t Member H eq_refl) as [_ Test].
+       exists blk,(b_insts blk). split; [exact Found|]. split; [now rewrite app_nil_r|].
+       revert Test. generalize (rev (b_insts blk)).
+       intros xs. induction xs as [|i xs IH]; [discriminate|]. cbn [checked_since].
+       destruct (starts_check p q i); [reflexivity|]. rewrite !orb_false_l,!andb_true_iff. tauto. }
   destruct (before_window _ _ _ _ _ _ _ _ _ R Win) as [Start|[Keep Old]].
   - right. pose proof (seed_call _ _ _ Start) as Call.
     destruct (check_form _ _ _ Start) as (o & args & fa & -> & Op & Fact & Name & Src & Pos).

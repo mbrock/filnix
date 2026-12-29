@@ -95,7 +95,9 @@ Proof.
   - apply running; [|exists s0;destruct Frame;now constructor|exact StartItem].
     split; [reflexivity|]. split; [exact Locals|]. split; [change (fuel-1 < 0); lia|intros; discriminate].
   - exists K,ro,arrays. split; [destruct Kept; now constructor|]. split; [|now split].
-    apply SelectRetained.at_cut; [exact (SelectForwardWindow.block_start _ _ _ _ _ Found Insts Skip)|exact Last].
+    apply SelectRetained.at_cut; [|exact Last]. intros pm i j' Win.
+    pose proof (SelectForwardWindow.block_start _ _ _ _ _ Found Insts Skip _ _ _ Win) as Check.
+    rewrite (proj1 (proj2 (SelectForwardWindow.incoming_facts _ _ _ _ _ Check)) _ Found) in Ps. discriminate.
 Qed.
 End Edge.
 

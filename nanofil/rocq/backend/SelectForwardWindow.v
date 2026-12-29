@@ -36,25 +36,33 @@ Proof.
   rewrite !andb_true_iff. intros [[[Op _] _] _]. destruct o; discriminate || reflexivity.
 Qed.
 
-Fixpoint checked_since pm p q revpre := match revpre with
-  | [] => false
-  | i::rest => starts_check p q i || (passes pm p q i && checked_since pm p q rest)
+Fixpoint checked_since pm p q incoming revpre := match revpre with
+  | [] => incoming
+  | i::rest => starts_check p q i || (passes pm p q i && checked_since pm p q incoming rest)
   end.
 
-Definition reads_checked q i := match raw_access i with
-  | Some (d,XLoad _,_,_) | Some (d,XWidth _,_,_) => name_eqb q d
-  | _ => false end.
+Definition points_to l b := existsb (fun t => name_eqb (edge_label t) l) (jump_targets (b_jump b)).
 
-Fixpoint reads_later pm p q xs := match xs with
-  | [] => false
-  | i::rest => reads_checked q i || (passes pm p q i && reads_later pm p q rest)
+(** The target block must have exactly one predecessor block. Its
+    check must survive every instruction up to the jump. A [[poll]]
+    can collect the object and a [[phi]] can overwrite the address,
+    so we stop at either one. *)
+Definition incoming_check pm f l p q :=
+  match fn_blocks f, find_block l (fn_blocks f), filter (points_to l) (fn_blocks f) with
+  | first::_, Some b, [prev] =>
+    match b_phis b with
+    | [] => negb (name_eqb (b_label first) l) && negb (polls_into f (b_label prev) l) &&
+      checked_since pm p q false (rev (b_insts prev))
+    | _ => false end
+  | _,_,_ => false
   end.
 
-(** A block entry has no preceding instructions. A call or a poll
-    breaks the interval even if control stays in the same function. *)
-Definition window pm f pt p q :=
-  exists l tail j b pre, pt = Exec l tail j /\ find_block l (fn_blocks f) = Some b /\
-    b_insts b = pre ++ tail /\ checked_since pm p q (rev pre) = true /\ reads_later pm p q tail = true.
+Definition window pm f pt p q := match pt with
+  | Snapshot _ _ => False
+  | Enter l _ => incoming_check pm f l p q = true
+  | Exec l tail _ => exists b pre, find_block l (fn_blocks f) = Some b /\
+    b_insts b = pre ++ tail /\ checked_since pm p q (incoming_check pm f l p q) (rev pre) = true
+  end.
 
 Definition forward_window md fr p q ptr :=
   let f := lf_fn fr in let pm := lo_place (layout_of md) f in
@@ -66,10 +74,8 @@ Definition forward_roots md (K : Z -> Prop) ro l :=
   forall p q ptr, forward_window md (lc_frame l) p q ptr ->
     exists b, K b /\ native_root (lc_mem l) ro b (ptr_cap ptr).
 
-(** For now we check the address register between the check and its
-    use in one block. An allocation proof that follows the address
-    across blocks can replace this condition without changing which
-    objects we keep. *)
+(** We keep the address through the jump so that a successor can
+    reuse the check even when the pointer itself is dead. *)
 Definition forward_homes md l :=
   let fr := lc_frame l in let pm := lo_place (layout_of md) (lf_fn fr) in
   forall p q ptr, forward_window md fr p q ptr ->
@@ -79,7 +85,7 @@ Lemma before_window pm f l tail j p q i D : ready f D (Exec l (i::tail) j) ->
   window pm f (Exec l tail j) p q ->
   starts_check p q i = true \/ (passes pm p q i = true /\ window pm f (Exec l (i::tail) j) p q).
 Proof.
-  intros R (l' & xs & j' & b & pre & Eq & B & Body & Checked & Later). injection Eq as <- <- <-.
+  intros R (b & pre & B & Body & Checked).
   inversion R as [| |blk k ins Found Reach Suffix Bound Scope]; subst.
   rewrite B in Found. injection Found as <-.
   assert (Split : b_insts b = firstn k (b_insts b) ++ i::tail) by now rewrite <- Suffix,firstn_skipn.
@@ -87,37 +93,53 @@ Proof.
   { apply app_inv_tail with (l:=tail). rewrite <- app_assoc. exact (eq_trans (eq_sym Body) Split). }
   rewrite Prefix,rev_app_distr in Checked. cbn [rev app checked_since] in Checked.
   apply orb_true_iff in Checked as [H|H]; [now left|]. apply andb_true_iff in H as [Keep Prev].
-  right. split; [exact Keep|]. exists (b_label b),(i::tail),(b_jump b),b,(firstn k (b_insts b)).
-  split; [reflexivity|]. split; [exact B|]. split; [exact Split|]. split; [exact Prev|].
-  cbn [reads_later]. now rewrite Keep,Later,orb_true_r.
-Qed.
-
-Lemma empty_window pm f l b p q : find_block l (fn_blocks f) = Some b ->
-  ~ window pm f (Exec l (b_insts b) (b_jump b)) p q.
-Proof.
-  intros B (l' & xs & j & b' & pre & Eq & Found & Body & Checked & _). injection Eq as <- <- <-.
-  rewrite B in Found. injection Found as <-. apply (f_equal (@length _)) in Body.
-  rewrite length_app in Body. destruct pre; [discriminate|cbn in Body; lia].
+  right. split; [exact Keep|]. exists b,(firstn k (b_insts b)). auto.
 Qed.
 
 Definition vacant f pt := forall pm p q, ~ window pm f pt p q.
 
-Lemma arrival f l pred : vacant f (Enter l pred).
-Proof. intros pm p q (? & ? & ? & ? & ? & Bad & _). discriminate. Qed.
+Lemma incoming_facts pm f l p q : incoming_check pm f l p q = true ->
+  (forall first bs, fn_blocks f = first::bs -> b_label first <> l) /\
+  (forall b, find_block l (fn_blocks f) = Some b -> b_phis b = []) /\
+  (forall prev t, In prev (fn_blocks f) -> In t (jump_targets (b_jump prev)) -> edge_label t = l ->
+    polls_into f (b_label prev) l = false /\ checked_since pm p q false (rev (b_insts prev)) = true).
+Proof.
+  unfold incoming_check. destruct (fn_blocks f) as [|a bs]; [discriminate|].
+  destruct (find_block _ _) as [b|]; [|discriminate].
+  destruct (filter _ _) as [|prev [|other more]] eqn:Only; try discriminate.
+  destruct (b_phis b) eqn:Phis; [|discriminate]. rewrite !andb_true_iff,!negb_true_iff.
+  intros [[First Poll] Check]. split; [intros x xs Eq; injection Eq as <- <-; now apply name_eqb_false|].
+  split; [intros x Eq; now injection Eq as <- |]. intros x t Member Edge Label.
+  assert (Hit : In x (filter (points_to l) (a::bs))).
+  { apply filter_In. split; [exact Member|]. apply existsb_exists. exists t. split; [exact Edge|now apply name_eqb_true]. }
+  rewrite Only in Hit. destruct Hit as [<-|[]]. auto.
+Qed.
 
-Lemma skip_markers pm p q xs pre : Fuse.prepared_insts xs = [] ->
-  checked_since pm p q (rev xs ++ pre) = checked_since pm p q pre.
+Lemma no_poll pm f l p q from : incoming_check pm f l p q = true -> polls_into f from l = false.
+Proof.
+  intros Test. destruct (polls_into f from l) eqn:Polled; [|reflexivity]. pose proof Polled as Look.
+  unfold polls_into in Look. destruct (find_block _ _) as [b|] eqn:Found; [|discriminate].
+  destruct (find_block_in _ _ _ Found) as [Member <-]. apply existsb_exists in Look as ([dst|dst] & Edge & Eq); [discriminate|].
+  destruct (proj2 (proj2 (incoming_facts _ _ _ _ _ Test)) b (Poll dst) Member Edge (proj1 (name_eqb_true _ _) Eq)). congruence.
+Qed.
+
+Lemma arrival f b bs pred : fn_blocks f = b::bs -> vacant f (Enter (b_label b) pred).
+Proof. intros Blocks pm p q Test. exact (proj1 (incoming_facts _ _ _ _ _ Test) b bs Blocks eq_refl). Qed.
+
+Lemma skip_markers pm p q start xs pre : Fuse.prepared_insts xs = [] ->
+  checked_since pm p q start (rev xs ++ pre) = checked_since pm p q start pre.
 Proof.
   revert pre. induction xs as [|i xs IH]; intros pre Empty; [reflexivity|]. destruct i; try discriminate.
   cbn [rev]. rewrite <- app_assoc,IH by assumption. reflexivity.
 Qed.
 
 Lemma block_start f l b locs rest : find_block l (fn_blocks f) = Some b ->
-  b_insts b = locs ++ rest -> Fuse.prepared_insts locs = [] -> vacant f (Exec l rest (b_jump b)).
+  b_insts b = locs ++ rest -> Fuse.prepared_insts locs = [] -> forall pm p q,
+  window pm f (Exec l rest (b_jump b)) p q -> incoming_check pm f l p q = true.
 Proof.
-  intros Found Split Empty pm p q (lbl & tail & j & blk & pre & Eq & B & Body & Check & _).
-  injection Eq as <- <- <-. rewrite Found in B. injection B as <-. rewrite Split in Body.
-  apply app_inv_tail in Body. subst pre. rewrite <- (app_nil_r (rev locs)),skip_markers in Check by assumption. discriminate.
+  intros Found Split Empty pm p q (blk & pre & B & Body & Check).
+  rewrite Found in B. injection B as <-. rewrite Split in Body.
+  apply app_inv_tail in Body. subst pre. rewrite <- (app_nil_r (rev locs)),skip_markers in Check by assumption. exact Check.
 Qed.
 
 Lemma helper_cut f D l i rest j : ready f D (Exec l (i::rest) j) -> inst_call i <> RCallNone ->

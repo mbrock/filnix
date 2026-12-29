@@ -100,7 +100,10 @@ Proof.
       * destruct cs; [contradiction|now split].
   - exists K,ro,arrays. split; [exact Heap|]. split.
     + apply SelectRetained.at_cut.
-      * change (SelectForwardWindow.vacant (fr_fn fr) (fr_at fr)). rewrite Entered. apply SelectForwardWindow.arrival.
+      * change (SelectForwardWindow.vacant (fr_fn fr) (fr_at fr)).
+        unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _) eqn:Blocks; [discriminate|].
+        injection Frame as <-. cbn [fr_at] in Entered. destruct (variadic_func _) eqn:Var; [discriminate|].
+        eapply SelectForwardWindow.arrival; exact Blocks.
       * unfold SelectRetained.active_demands. cbn [l lc_frame placed lf_at lc_callers]. rewrite Entered.
         destruct cs; [now elim Nonempty|exact Active].
     + split; [exact Parents|]. now rewrite <- (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))).

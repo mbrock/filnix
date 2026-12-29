@@ -11,7 +11,7 @@ From Backend Require SelectSuspended.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem push_live w md ge c f st locals b lead rest j cs m fuel res name args g first init pl rc s u ls entry :
+Theorem push_live w md ge c f st locals b lead rest j cs m fuel res name args g first bs init pl rc s u ls entry :
   let outer := call_machine c in let sy := Abi.module_symbols md in
   let call := Call res (Global name) args in
   let l := mkLConfig (mkLFrame f st locals None (Exec b (lead ++ call :: rest) j)) cs m fuel in
@@ -19,7 +19,7 @@ Theorem push_live w md ge c f st locals b lead rest j cs m fuel res name args g 
   let callers := (lf,mkPending res None)::cs in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   SelectRuntime.ready w md c -> reached md ge c l -> resident w md c l u -> Fuse.prepared_insts lead = [] ->
-  Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  fn_blocks g = first::bs -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   body (function_placement sy f) rc s st u -> chain md outer cs s u ls ->
   (exists rt, Forall2 (SelectSuspended.caller md rt u) cs ls) ->
   suspended md outer cs s u ls rc entry entry -> chain md outer callers entry entry (frame_link rc s::ls) ->
@@ -29,14 +29,14 @@ Theorem push_live w md ge c f st locals b lead rest j cs m fuel res name args g 
   resident w md c (entry_state g init first callers m fuel) entry.
 Proof.
   intros outer sy call l lf callers V Plain Reads Env Ready Path (K & ro & arrays & Heap & [Active _] & Older & Free)
-    Skip Plan Ctx Body Chain [rt Count] (_ & Intact & Order & Same & Bounds & _) Child Map Change Incoming.
+    Skip Blocks Plan Ctx Body Chain [rt Count] (_ & Intact & Order & Same & Bounds & _) Child Map Change Incoming.
   pose proof (suspended_floor _ _ _ (body_frame _ _ _ _ _ Body) Bounds) as Floor.
   assert (Meta : metadata_kept w u entry).
   { intros x M. apply Change. destruct (proj2 (proj2 (initial_origins _ _ _ Ready)) x M) as [_ Away].
     unfold reserved in Away. unfold outer in *. lia. }
   pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready Heap Map Change) as New.
   exists K,ro,arrays. split; [destruct New; constructor; assumption|].
-  split; [apply at_cut; [apply SelectForwardWindow.arrival|exact (Incoming K ro Active Meta)]|]. split.
+  split; [apply at_cut; [eapply SelectForwardWindow.arrival; exact Blocks|exact (Incoming K ro Active Meta)]|]. split.
   2: { exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ Heap) Change)) Free). }
   exists (frame_link rc s::ls). split.
   2: { pose proof (chain_links _ _ _ _ _ _ Child) as Prefix. unfold top_link in *.

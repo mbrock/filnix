@@ -655,7 +655,8 @@ Proof.
       { intros p Ex. rewrite Bytes,M0. now apply Private. }
       intros K ro Meta [Inputs _] Waiting. split.
       * apply SelectRetained.at_cut.
-        { eapply (SelectForwardWindow.block_start f (b_label b) b locs rest); [rewrite Blocks; cbn [find_block]; now rewrite Walk.name_eqb_refl|exact Insts|exact Empty]. }
+        { intros pm' i' j' Win. eapply (SelectForwardWindow.arrival _ _ _ None Blocks pm' i' j').
+          eapply (SelectForwardWindow.block_start f (b_label b) b locs rest); [rewrite Blocks; cbn [find_block]; now rewrite Walk.name_eqb_refl|exact Insts|exact Empty|exact Win]. }
         destruct Active as (plan & ctx & _ & _ & Body).
         pose proof (proj1 (body_frame _ _ _ _ _ Body)) as BP.
         rewrite <- F in First at 1.
@@ -1404,9 +1405,10 @@ Proof.
          assert (Here : reached md ge c first).
          { destruct Reach as (z & init & start & Neg' & Begin & Run). exists z,init,start.
            split; [exact Neg'|]. split; [exact Begin|]. eapply rt_trans; [exact Run|now apply rt_step]. }
-         apply (SelectRetained.at_cut w md c (at_inst (fn x) st locals cs (edge_label t) rest (b_jump b) m (fuel-1)) v K ro).
-         - exact (SelectForwardWindow.block_start _ _ _ _ _ Found Insts Empty).
-         - exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro v Valid SimpleModule ReadsKept Environment Ready Here Strip Live))). }
+         split; [exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro v Valid SimpleModule ReadsKept Environment Ready Here Strip Live)))|].
+         destruct Old as (_ & Roots & Homes). split; intros p q ptr [Win Data].
+         - apply (Roots p q ptr). split; [exact (SelectForwardWindow.block_start _ _ _ _ _ Found Insts Empty _ _ _ Win)|exact Data].
+         - exact (Homes p q ptr (conj (SelectForwardWindow.block_start _ _ _ _ _ Found Insts Empty _ _ _ Win) Data)). }
     eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
       (c':=mkConfig (Semantics.mkFrame (fn x) e locals None (Exec (edge_label t) (locs ++ rest) (b_jump b))) (callers_of lo cs) m (fuel-1));
       try apply loses_same; try reflexivity.
@@ -1619,16 +1621,17 @@ Proof.
         assert (One : lstep ge lo entry first') by (apply Step,loses_same).
         assert (EnterStep : lreachable ge lo entry first') by now apply rt_step.
         assert (Strip : local_path ge lo [] first' out) by (unfold first'; rewrite Insts; now apply local_locations).
-        destruct Roots' as (K & ro & arrays & Kept & [Active _] & Parents & Free).
-        destruct (SelectPollPath.follow w md ge c first' out K m ro y Valid SimpleModule ReadsKept Environment Ready
-          (Reached first' (rt_trans _ _ _ _ _ Reach EnterStep)) Strip Active) as (Steps & Final & Last).
+        destruct Roots' as (K & ro & arrays & Kept & Active & Parents & Free).
+        pose proof (local_run _ _ _ _ _ Strip) as Steps.
+        destruct (SelectForwardKeep.follow_body w md ge c first' out K ro y Valid SimpleModule ReadsKept Environment Ready
+          (Reached first' (rt_trans _ _ _ _ _ Reach EnterStep)) Strip Active) as (Final & Last).
         exists out. split; [eapply rt_trans; eassumption|]. rewrite Boundary. apply leaf. split; [now apply Next|].
         constructor; try assumption.
         + exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_one _ _ _ _ _ _ Program Ready AtReplay One eq_refl) Strip).
         + apply running; [|exists s0; destruct Frame; now constructor|exact StartItem].
           split; [reflexivity|]. split; [exact Objects|]. split; [change (fuel-1 < 0); lia|intros; discriminate].
         + exists K,ro,arrays. split; [destruct Kept; now constructor|]. split; [|now split].
-          apply SelectRetained.at_cut; [exact (SelectForwardWindow.block_start _ _ _ _ _ Found Insts Skip)|exact Last]. }
+          exact Last. }
     apply andb_true_iff in Moves as [Complete Check].
     eapply SelectRoutes.move_arm; [exact Label|exact Check|exact Inside|apply Fall; exact Label|].
     intros last Same Sim. unfold SelectGoto.checked_moves in Check. apply andb_true_iff in Check as [Check _].

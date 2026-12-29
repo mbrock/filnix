@@ -243,8 +243,8 @@ Proof.
     exists addr,low,p,lw. split; [cbn [entry_state lc_frame lf_fn]; now rewrite SelectWire.register_args|].
     split; [now apply Loaded|]. split; [exact Word|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
-  pose proof (push_live w md ge c f st [] b lead rest j cs m fuel res name args g first (init entry)
-    pl rc s u ls entry Valid Plain Reads Env Ready Path Roots Skip Plan Ctx Body Chain (ex_intro _ rt Count)
+  pose proof (push_live w md ge c f st [] b lead rest j cs m fuel res name args g first bs (init entry)
+    pl rc s u ls entry Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
     Saved Child Map Change Incoming) as NextRoots.
   apply Exit; [exact Reach|exact Back'|exact NextRoots| |exact Args].
   destruct NextRoots as (K & ro & arrays & Heap & _).

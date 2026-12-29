@@ -1,7 +1,7 @@
 (** A load or store can reuse a previous [[check]] without reading
     the header again. We accept the access when the check names the
-    same pointer and some path still needs that pointer. Within a
-    block we can also follow the address register after its last use. *)
+    same pointer and some path still needs that pointer. After its
+    last use, we can follow the address register across one jump. *)
 
 From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Validate Dominance.
@@ -14,7 +14,8 @@ Local Open Scope Z_scope.
 
 Definition held_source x b eb off p q :=
   temp x q A && negb (kept x q) &&
-  SelectForwardWindow.checked_since (allocated_placement (fn x) (lowered x) (context x)) p q
+  let pm := allocated_placement (fn x) (lowered x) (context x) in
+  SelectForwardWindow.checked_since pm p q (SelectForwardWindow.incoming_check pm (fn x) (b_label b) p q)
     (rev (firstn (preceding (firstn off (eb_insts eb))) (filter unlocated (b_insts b)))).
 
 Definition same_source x p := match action x with

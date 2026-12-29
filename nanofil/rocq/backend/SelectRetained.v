@@ -345,8 +345,8 @@ Proof.
   destruct (initial_call _ _ _ Ready) as [[_ (spec & u & _ & _ & Mem & Machine &
     (_ & (K & Heap & _ & (_ & _ & _ & Args & _) & Data & _ & Shadows & Meta) & _) & Var & _)] _].
   exists K, (read_only u), (arrays_of (call_machine c)). split; [constructor|].
-  9: { unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].
-       rewrite Var in Frame. injection Frame as <-. split; [apply at_cut; [apply SelectForwardWindow.arrival|exact Args]|].
+  9: { unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _) eqn:Blocks; [discriminate|].
+       rewrite Var in Frame. injection Frame as <-. split; [apply at_cut; [eapply SelectForwardWindow.arrival; exact Blocks|exact Args]|].
        split; [exists []; split; [constructor|reflexivity]|exact (initial_generation _ _ _ Ready)]. }
   - exact (initial_history _ _ _ Ready).
   - rewrite (initial_generation _ _ _ Ready). split; [constructor|].

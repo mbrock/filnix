@@ -73,8 +73,8 @@ Lemma past_helper f D l lead i locs rest j :
   LocatedLive.ready f D (Exec l (lead ++ i :: locs ++ rest) j) ->
   LocatedAllocation.inst_call i <> Regs.RCallNone -> Fuse.prepared_insts locs = [] -> vacant f (Exec l rest j).
 Proof.
-  intros Ready Call Empty pm p q (lbl & tail & jump & blk & pre & Eq & B & Body & Check & _).
-  injection Eq as <- <- <-. inversion Ready as [| |b k ins Found Reach Suffix Bound Scope]; subst.
+  intros Ready Call Empty pm p q (blk & pre & B & Body & Check).
+  inversion Ready as [| |b k ins Found Reach Suffix Bound Scope]; subst.
   rewrite B in Found. injection Found as <-.
   assert (Split : b_insts blk = firstn k (b_insts blk) ++ lead ++ i :: locs ++ rest) by now rewrite <- Suffix,firstn_skipn.
   assert (Prefix : pre = (firstn k (b_insts blk) ++ lead ++ [i]) ++ locs).

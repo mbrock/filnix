@@ -44,40 +44,38 @@ Proof.
     intros b src Reg. cbn [reinst_lines rpinst_lines access_place access_offset rraw_access]. now rewrite Reg.
 Qed.
 
-Lemma check_filter pm p q xs : checked_since pm p q (filter unlocated xs) = checked_since pm p q xs.
+Lemma check_filter pm p q start xs : checked_since pm p q start (filter unlocated xs) = checked_since pm p q start xs.
 Proof. induction xs as [|i xs IH]; [reflexivity|]. destruct i; cbn [filter unlocated checked_since]; now rewrite IH. Qed.
 
 (** The plan counts instructions without source locations. The
     located frame still includes them, so we put the locations back
     before asking which registers the check protects. *)
-Lemma held_at md x b eb off pre g post lead raw rest st locals why p q ptr reg slot D kind delta r :
+Lemma held_at md x b eb off pre g post lead raw rest st locals why p q ptr reg slot D :
   let pm := lo_place (layout_of md) (fn x) in
   valid md = Some true -> In (IFunc (fn x)) md -> In b (fn_blocks (fn x)) ->
   pm = allocated_placement (fn x) (lowered x) (context x) ->
   aligned (lowered x) b eb (pre ++ g :: post) -> flat_map chosen pre = firstn off (eb_insts eb) ->
   source g ++ flat_map source post ++ residual b (pre ++ g :: post) = lead ++ raw :: rest ->
   prepared_insts lead = [] -> LocatedLive.ready (fn x) D (Exec (b_label b) (raw :: rest) (b_jump b)) ->
-  Validate.raw_access raw = Some (q,kind,delta,r) -> (match kind with XLoad _ | XWidth _ => True | _ => False end) ->
   In (p,P) (function_temps (fn x)) -> pm_home pm p = HReg reg -> pm_lower pm p = HSlot slot ->
   lookup q (view pm st) = Some (WPtr ptr) -> held_source x b eb off p q = true ->
   forward_window md (mkLFrame (fn x) st locals why (Exec (b_label b) (raw :: rest) (b_jump b))) p q ptr.
 Proof.
-  intros pm V M B Pm (_ & _ & Body & _ & _ & _ & Groups) Prefix Tail Lead Ready Raw Kind PI HP LP Read Test.
+  intros pm V M B Pm (_ & _ & Body & _ & _ & _ & Groups) Prefix Tail Lead Ready PI HP LP Read Test.
   unfold held_source in Test. rewrite !andb_true_iff,negb_true_iff in Test. destruct Test as [[QI Ghost] Check].
   apply temp_member in QI. split.
-  - exists (b_label b),(raw::rest),(b_jump b),b,(flat_map source pre ++ lead). split; [reflexivity|].
+  - exists b,(flat_map source pre ++ lead).
     split.
     + inversion Ready as [| |blk k ins Found Reach Suffix Bound Scope]; subst.
       destruct (LocatedLive.facts _ _ V M) as (_ & _ & _ & _ & Unique & _).
       rewrite (find_block_unique _ _ _ _ Unique Found B ltac:(congruence)). exact Found.
     + rewrite flat_map_app in Body. cbn [flat_map] in Body. rewrite <- !app_assoc,Tail in Body.
-      split; [now rewrite <- app_assoc|]. split.
+      split; [now rewrite <- app_assoc|].
       * apply Forall_app in Groups as [Before _].
         assert (Empty : filter unlocated lead = []) by (apply length_zero_iff_nil; now rewrite source_length,Lead).
         rewrite <- Prefix,(preceding_length _ Before),Body,filter_app,firstn_app,firstn_all,Nat.sub_diag,app_nil_r in Check.
-        change (checked_since pm p q (rev (flat_map source pre ++ lead)) = true).
+        change (checked_since pm p q (incoming_check pm (fn x) (b_label b) p q) (rev (flat_map source pre ++ lead)) = true).
         rewrite Pm,<- check_filter,filter_rev,filter_app,Empty,app_nil_r. exact Check.
-      * cbn [reads_later]. unfold reads_checked. rewrite Raw. destruct kind; try contradiction; now rewrite (proj2 (name_eqb_true q q) eq_refl).
   - split; [exact PI|]. split; [exact QI|]. split; [now exists reg|]. split; [now exists slot|]. split.
     + change (pm_home pm q = HGhost q false). rewrite Pm. unfold kept in Ghost. cbn [allocated_placement pm_home]. unfold temp_home. now rewrite Ghost.
     + change (read_temp pm st q A = Some (WPtr ptr)). rewrite <- Read. symmetry. apply LocatedLive.view_read.

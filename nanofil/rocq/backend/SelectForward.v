@@ -108,9 +108,8 @@ Proof.
       split; [exact Address|eexists; exact Root].
     - assert (Win : SelectForwardWindow.forward_window md (lc_frame cur) p q (mkPtr addr cap)).
       { refine (held_at md x b eb off pre g post lead raw ((trail ++ extra) ++ rest) st locals None p q _ src slotP D
-          kind delta need Valid At (nth_error_In _ _ B) Pm Aligned Prefix _ Lead Defined Raw _ PI HP LP Q Held).
-        + rewrite Code,Tail,<- app_assoc. cbn [app]. now rewrite (app_assoc trail extra rest).
-        + destruct Transfer; exact I. }
+          Valid At (nth_error_In _ _ B) Pm Aligned Prefix _ Lead Defined PI HP LP Q Held).
+        rewrite Code,Tail,<- app_assoc. cbn [app]. now rewrite (app_assoc trail extra rest). }
       destruct Current as (_ & Retain & HeldHome). split.
       + pose proof (HeldHome p q _ Win) as Cell. change (st (pm_home pm p) = CWord (WInt addr)) in Cell. rewrite HP in Cell.
         rewrite <- Inventory in PI. destruct (body_homes _ _ _ _ _ Body p P (HReg src) PI (or_introl (eq_sym HP))) as [_ Bits].

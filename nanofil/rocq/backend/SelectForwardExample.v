@@ -52,3 +52,27 @@ Proof. vm_compute. repeat split. Qed.
 Example renew_seed : let md := twice (Renew 0 8 Write 1) in
   valid md = Some true /\ forallb (family md) (items md) = true /\ existsb fam_forward (items md) = true.
 Proof. vm_compute. repeat split. Qed.
+
+(** The first [[poll]] runs before the check. The branch can then
+    reuse the checked address on its left arm. If that arm starts
+    with another poll, the collector may have reclaimed the object.
+    We also refuse a join that needs a search beyond one edge. *)
+Definition diamond left right := [IFunc ir_fn{ "export" "again"(P %"p", W %"b") -> (RClass L) {
+  @"entry": => goto poll "check";
+  @"check": %"q" : A = (Check 0 8 Read 1) %"p";
+    %"x" : L = (RawLoad LdL 0) %"q" => br %"b" ? edge(left) : "no";
+  @"no": => goto edge(right);
+  @"yes": %"v" : L = (RawLoad LdL 0) %"q" => goto "exit";
+  @"exit": => ret %"x"
+} }].
+
+Example branch_seed : let md := diamond (To (TAtom "yes")) (To (TAtom "exit")) in
+  valid md = Some true /\ forallb (family md) (items md) = true /\ existsb fam_forward (items md) = true.
+Proof. vm_compute. repeat split. Qed.
+
+Example poll_cut : existsb fam_forward (items (diamond (Poll (TAtom "yes")) (To (TAtom "exit")))) = false.
+Proof. vm_compute. reflexivity. Qed.
+
+Example join_cut : let md := diamond (To (TAtom "yes")) (To (TAtom "yes")) in
+  valid md = Some true /\ existsb fam_forward (items md) = false.
+Proof. vm_compute. repeat split. Qed.
