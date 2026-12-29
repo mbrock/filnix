@@ -60,6 +60,24 @@ Qed.
 (** The first binding can use several lines. Until its last line
     finishes, each memory operand belongs to the same located state.
     The comparison starts at the very next line, without a cut. *)
+Lemma finish_trace {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :
+  let run := segment FileCall.owned FileCall.result a hs ge lo cut inv c in
+  lines <> [] -> trace a c lo l lines u post -> placed_at code pc lines ->
+  (forall j, (pc < j <= pc + List.length lines)%nat -> cut j = false) ->
+  (forall v, post v -> (amd64_reaches a c pc u -> amd64_reaches a c (pc + List.length lines)%nat v) ->
+    exists next, lreachable ge lo l next /\ run false next (pc + List.length lines)%nat v) -> run false l pc u.
+Proof.
+  intros run. revert pc u. induction lines as [|[| |op suf args|] lines IH]; intros pc u Nonempty Exec Here Open End; try contradiction.
+  destruct (placed_cons _ _ _ _ Here) as [At More]. destruct Exec as [Access Step].
+  eapply line_rule; [exact At|exact Access|]. intro h. destruct (Step h pc) as (v & Next & Rest).
+  rewrite Next. cbn [List.length] in Open,End. rewrite (Open (S pc) ltac:(lia)).
+  destruct lines as [|op' lines].
+  - cbn [List.length] in End. rewrite Nat.add_1_r in End. apply End; [exact Rest|]. intro Start. eapply reaches_step; eassumption.
+  - exists l. split; [apply rt_refl|]. apply (IH _ _ ltac:(discriminate) Rest More); [intros; apply Open; lia|].
+    rewrite Nat.add_succ_r in End. intros last Done Reach. apply End; [exact Done|].
+    intro Start. apply Reach. eapply reaches_step; eassumption.
+Qed.
+
 Lemma run_trace_from {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :
   let run := segment FileCall.owned FileCall.result a hs ge lo cut inv c in
   trace a c lo l lines u post -> placed_at code pc lines ->
@@ -67,14 +85,9 @@ Lemma run_trace_from {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u
   (forall v, post v -> (amd64_reaches a c pc u -> amd64_reaches a c (pc + List.length lines)%nat v) ->
     run false l (pc + List.length lines)%nat v) -> run false l pc u.
 Proof.
-  intros run. revert pc u. induction lines as [|[| |op suf args|] lines IH]; intros pc u Exec Here Open End; try contradiction.
-  - rewrite Nat.add_0_r in End. apply End; auto.
-  - destruct (placed_cons _ _ _ _ Here) as [At More]. destruct Exec as [Access Step].
-    eapply line_rule; [exact At|exact Access|]. intro h. destruct (Step h pc) as (v & Next & Rest).
-    rewrite Next. exists l. split; [apply rt_refl|]. cbn [List.length] in Open,End.
-    rewrite (Open (S pc) ltac:(lia)). apply (IH _ _ Rest More); [intros; apply Open; lia|].
-    rewrite Nat.add_succ_r in End. intros last Done Reach. apply End; [exact Done|].
-    intro Start. apply Reach. eapply reaches_step; eassumption.
+  intros run Trace Here Open End. destruct lines; [rewrite Nat.add_0_r in End; apply End; auto|].
+  eapply finish_trace; [|exact Trace|exact Here|exact Open|]; [discriminate|].
+  intros v Done Reach. exists l. split; [apply rt_refl|exact (End v Done Reach)].
 Qed.
 
 Lemma run_trace {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :
@@ -296,11 +309,7 @@ Proof.
       try discriminate; apply Nat.add_1_r. }
   pose proof (branch_window os md x n eb b gs _ cc suffix t f Built Unique X Listed Act E Aligned Calls Code
     ltac:(intro Nil; rewrite Nil in Len; discriminate) Cond) as Window.
-  rewrite Len,Nat.add_succ_r in Window. split; [|exact (proj2 Window)].
-  intros j Range. destruct (Nat.eq_dec j pc) as [->|N]; [exact (proj1 Window)|].
-  apply (window_interior os md x (start os x) j Built X (Nat.le_refl _)).
-  unfold window. rewrite (external_returns os md x _ (fun name => SelectExternal.runtime_external md os name Built) Calls),Nat.sub_diag. cbn [find skipn].
-  rewrite Code,length_app,Len. unfold pc in *. lia.
+  rewrite Len,Nat.add_succ_r in Window. exact Window.
 Qed.
 
 (** The processor can compute a 64-bit result and compare only its

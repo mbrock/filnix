@@ -255,7 +255,8 @@ Lemma branch_window os md x n eb b gs prefix cc suffix t f :
   In x (items md) -> listing os (index x) (fn x) (lowered x) rc -> action x = Terminator n eb ->
   nth_error (allocated_blocks (lowered x)) n = Some eb -> aligned (lowered x) b eb gs ->
   runtime_only x = true -> emitted x = prefix ++ lines -> prefix <> [] -> cond_code cc = Some suffix ->
-  cuts os md pc = false /\ (forall j, (pc < j < stop)%nat -> cuts os md j = false) /\
+  (forall j, (start os x < j <= pc)%nat -> cuts os md j = false) /\
+  (forall j, (pc < j < stop)%nat -> cuts os md j = false) /\
   forall target j, label_pc (output_lines os) (edge_name rc target) = Some j -> to_next target next = true ->
     cuts os md stop = false /\ nth_error (output_lines os) stop = Some (label (edge_name rc target)) /\ j = S stop.
 Proof.
@@ -270,7 +271,7 @@ Proof.
   assert (Open : forall j, (start os x < j < stop)%nat -> cuts os md j = false).
   { intros j Range. apply (window_interior os md x (start os x) j Built X (Nat.le_refl _)).
     unfold window. rewrite No,Nat.sub_diag. now rewrite End in Range. }
-  split; [apply Open; lia|]. split; [intros; apply Open; lia|]. intros target j Label Fall. rewrite End.
+  split; [intros; apply Open; lia|]. split; [intros; apply Open; lia|]. intros target j Label Fall. rewrite End.
   split; [apply (next_label os md x n eb target Built X Act E Fall); [unfold finish in End; intro Nil; rewrite Nil in End; cbn in End; lia|exact No]|].
   pose proof (SelectEdges.fallthrough _ _ _ _ _ Listed n b eb gs target Unique E Aligned Fall) as Edge.
   pose proof Aligned as (Name & _ & _ & Body & _).

@@ -1,12 +1,12 @@
-(** The compiler omits a jump when the chosen block comes next.
-    Both paths must reach the same located block entry. We handle
-    edges that require neither a poll nor moves for phi nodes. *)
+(** A jump records which block the processor just left. A conditional
+    jump also tests a word. We show how the test picks the same
+    destination as the IR before either arm moves any values. *)
 
 From Stdlib Require Import List String ZArith Relations Bool.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Machine Amd64Step
-  Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64AuditDecodeProof
-  Amd64AllocatedHome SelectHeap
+  Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode
+  Amd64AllocatedHome SelectHeap SelectSpill SelectCompare SelectFlight
   Amd64File Located LocatedAllocation Gimso SelectRep SelectFile SelectFragment SelectCopy SelectMoves.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -55,113 +55,27 @@ Qed.
 
 (** ## Conditional edges
 
-    A branch tests the low word of its operand. When the true
-    destination comes next, the compiler inverts the test and
-    jumps to the false destination instead. *)
-Section Edges.
-Context {rt code} (addrs : addresses rt code) (c : function_call) (ge : genv) (lo : layout)
-  (post : option target -> lconfig -> machine -> Prop).
+    A branch tests the low word of its operand. The processor can
+    test a register directly, but it first loads a constant or a
+    spilled word into EAX. Both paths leave the decision in ZF. *)
 
-Lemma conditional_line pc l u name (zero : bool) tail last :
-  (exists j, label_pc code name = Some j) ->
-  lreachable ge lo l last ->
-  (if Bool.eqb (flags u ZF) zero then post (Some (Named name)) last u
-   else fragment addrs c ge lo post tail (S pc) last u) ->
-  fragment addrs c ge lo post (jump_if (if zero then Eq else Ne) name ++ tail) pc l u.
+Definition test_lines rc src :=
+  let test name := ins "test" "l" [reg name; reg name] in
+  let scratch := rload rc src W "a" ++ [test "eax"] in
+  match src with Tmp n => match nm_find n (rc_reg rc) with
+    | Some r => [test (hreg32 r)] | None => scratch end
+  | _ => scratch end.
+
+Lemma test_prefix md c s {rt code} (a : addresses rt code) ge lo rc f st locals cs b xs t other m fuel u src x :
+  let j := JBranch src t other in let first := at_inst f st locals cs b xs j m fuel in
+  let zero := wrap S32 x =? 0 in let last := enter_at f st locals cs b (if zero then other else t) m fuel in
+  local_path ge lo [] first (at_inst f st locals cs b [] j m fuel) ->
+  input_word true rc s u (view (lo_place lo f) st) src x -> within c s -> active md s first u ->
+  local_path ge lo [] first last /\ test_lines rc src <> [] /\
+  trace a c lo first (test_lines rc src) u (fun v => flags v ZF = zero /\ bytes v = bytes u /\
+    active md s last v /\ private_effect s first u last v).
 Proof.
-  intros [j Label] Reach Case.
-  assert (Run : forall h, file_step addrs h pc (ins0 (if zero then "je" else "jne") [sym name]) u =
-    Some (Go (if Bool.eqb (flags u ZF) zero then j else S pc),u)).
-  { intro h. destruct zero.
-    - change (option_map (fun next => (Go next,u)) (resume_pc code (S pc) (if flags u ZF then Some name else None)) =
-        Some (Go (if Bool.eqb (flags u ZF) true then j else S pc),u)).
-      destruct (flags u ZF); [unfold resume_pc; now rewrite Label|reflexivity].
-    - change (option_map (fun next => (Go next,u)) (resume_pc code (S pc) (if negb (flags u ZF) then Some name else None)) =
-        Some (Go (if Bool.eqb (flags u ZF) false then j else S pc),u)).
-      destruct (flags u ZF); [reflexivity|cbn [negb resume_pc]; now rewrite Label]. }
-  replace (jump_if (if zero then Eq else Ne) name) with [ins0 (if zero then "je" else "jne") [sym name]]
-    by (destruct zero; reflexivity).
-  split.
-  - exists (Basic (Jump (Some (if zero then CondE else CondNE)) name)).
-    split; [destruct zero; reflexivity|].
-    intros p n need Touch. rewrite file_attempted_basic in Touch. discriminate.
-  - intro h. unfold ins0 in Run. rewrite Run. destruct (Bool.eqb (flags u ZF) zero).
-    + exists last. split; [tauto|]. right. exists (Named name). now split.
-    + exists last. split; [exact Reach|]. now left.
-Qed.
-
-Definition branch_exit rc t f next (zero : bool) :=
-  if to_next t next then (if zero then Some (Named (edge_name rc f)) else None)
-  else if zero then (if to_next f next then None else Some (Named (edge_name rc f)))
-       else Some (Named (edge_name rc t)).
-
-Lemma choose_edge rc b next t f pc l u last :
-  redge_moves rc b t "t" = [] -> redge_moves rc b f "f" = [] ->
-  (exists j, label_pc code (edge_name rc t) = Some j) ->
-  (exists j, label_pc code (edge_name rc f) = Some j) ->
-  lreachable ge lo l last -> post (branch_exit rc t f next (flags u ZF)) last u ->
-  fragment addrs c ge lo post (rselected_branch rc Ne t f b next) pc l u.
-Proof.
-  intros T F Yes No Reach Done. unfold rselected_branch. rewrite T,F.
-  unfold branch_exit in Done. destruct (to_next t next).
-  - apply (conditional_line pc l u (edge_name rc f) true [] last No Reach).
-    now destruct (flags u ZF).
-  - apply (conditional_line pc l u (edge_name rc t) false
-      (if to_next f next then [] else [ins0 "jmp" [sym (edge_name rc f)]]) last Yes Reach).
-    destruct (flags u ZF); [|exact Done]. destruct (to_next f next); [exact Done|].
-    eapply jump_line; [exact No|apply rt_refl|exact Done].
-Qed.
-
-Lemma test_word pc l u name r tail :
-  audit_decode (ins "test" "l" [reg name; reg name]) = Some (Ordinary (IBinary BTest S32 (SReg r) r)) ->
-  (forall v, flags v ZF = (get_reg S32 r u =? 0) ->
-    bytes v = bytes u -> mapped v = mapped u ->
-    (forall md s, active md s l u -> active md s l v) ->
-    fragment addrs c ge lo post tail (S pc) l v) ->
-  fragment addrs c ge lo post (ins "test" "l" [reg name; reg name] :: tail) pc l u.
-Proof.
-  intros Decode Continue. split.
-  - exists (Basic (Ordinary (IBinary BTest S32 (SReg r) r))). split.
-    + change (option_map Basic (audit_decode (ins "test" "l" [reg name; reg name])) =
-        Some (Basic (Ordinary (IBinary BTest S32 (SReg r) r)))). now rewrite Decode.
-    + intros p n need Touch. rewrite file_attempted_basic in Touch. discriminate.
-  - intro h. set (v := set_flags h (binary_flags BTest S32 (get_reg S32 r u) (get_reg S32 r u)) u).
-    assert (Step : file_step addrs h pc (ins "test" "l" [reg name; reg name]) u = Some (Go (S pc),v)).
-    { unfold file_step. cbn [ins local_call helper_form is_ret extra_decode].
-      unfold ins in Decode. now rewrite (audit_decode_sound _ _ _ _ _ Decode). }
-    rewrite Step. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
-    apply Continue; try reflexivity.
-    + change ((Z.land (get_reg S32 r u) (get_reg S32 r u) =? 0) = (get_reg S32 r u =? 0)).
-      now rewrite Z.land_diag.
-    + intros md s. assert (Keep : forall entry, active md entry l u -> active md entry l v).
-      { intros entry (pl & rc & Plan & Ctx & State).
-        exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
-        destruct State as [Homes Frame]. constructor; try assumption.
-        }
-      exact (Keep s).
-Qed.
-End Edges.
-
-(** A slot or a constant first moves into EAX. A register operand
-    goes straight to the test. In both cases the IR reads a word,
-    even when the original argument occupies a long register. *)
-Theorem direct_branch md c s {rt code} (addrs : addresses rt code) ge lo rc f st locals cs b xs t other next m fuel u src x :
-  local_path ge lo [] (at_inst f st locals cs b xs (JBranch src t other) m fuel)
-    (at_inst f st locals cs b [] (JBranch src t other) m fuel) ->
-  redge_moves rc b t "t" = [] -> redge_moves rc b other "f" = [] ->
-  (exists j, label_pc code (edge_name rc t) = Some j) ->
-  (exists j, label_pc code (edge_name rc other) = Some j) ->
-  input_word true rc s u (view (lo_place lo f) st) src x ->
-  let zero := wrap S32 x =? 0 in let j := JBranch src t other in
-  private_impl md c s addrs ge lo (rejump_lines rc b next (EJumpPlain (PJump j)))
-    (at_inst f st locals cs b xs j m fuel) u
-    (fun dst l => dst = branch_exit rc t other next zero /\
-      l = enter_at f st locals cs b (if zero then other else t) m fuel).
-Proof.
-  intros Skip T F Yes No Input zero j Bounds Rep post.
-  set (first := at_inst f st locals cs b xs j m fuel).
-  set (last := enter_at f st locals cs b (if zero then other else t) m fuel).
-  assert (Path : local_path ge lo [] first last).
+  intros j first zero last Skip Input Bounds Rep. split.
   { eapply rt_trans; [exact Skip|]. apply rt_step. split; [|split; [reflexivity|intros n _ []]].
     eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
       (c':=mkConfig (Semantics.mkFrame f (view (lo_place lo f) st) locals None
@@ -170,37 +84,34 @@ Proof.
     apply step_next. pose proof (input_value _ _ _ ge _ _ _ true Input) as Value.
     cbn [width] in Value. unfold j. cbn -[value_x view edge_step]. rewrite Value.
     unfold zero. destruct (wrap S32 x =? 0); [destruct other|destruct t]; reflexivity. }
-  pose proof (local_run _ _ _ _ _ Path) as Reach.
-  set (tail := rselected_branch rc Ne t other b next).
-  assert (Test : forall pc v name r, active md s first v ->
-      bytes v = bytes u -> mapped v = mapped u ->
-      get_reg S32 r v = wrap S32 x ->
-      audit_decode (ins "test" "l" [reg name; reg name]) = Some (Ordinary (IBinary BTest S32 (SReg r) r)) ->
-      fragment addrs c ge lo post (ins "test" "l" [reg name;reg name] :: tail) pc first v).
-  { intros pc v name r State B M Bits Decode. eapply test_word; [exact Decode|].
-    intros w Flag Bw Mw Preserve. eapply choose_edge; [exact T|exact F|exact Yes|exact No|exact Reach|].
-    rewrite Flag, Bits. split; [split; [split; reflexivity|exact (Preserve _ _ State)]|].
-    split; [|exists []; split; [exact Path|apply fixed_slots; congruence]].
-    split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At _; now exists h|].
-    split; [congruence|split; [reflexivity|intros p Outside; congruence]]. }
-  assert (Scratch : forall pc, fragment addrs c ge lo post
-      (rload_into rc src true "rax" "eax" ++ ins "test" "l" [reg "eax";reg "eax"] :: tail) pc first u).
-  { intro pc. destruct Rep as (pl & ctx & Plan & Ctx & State).
+  set (post := fun v => flags v ZF = zero /\ bytes v = bytes u /\ active md s last v /\ private_effect s first u last v).
+  assert (Test : forall v name r, active md s first v -> bytes v = bytes u -> mapped v = mapped u ->
+    get_reg S32 r v = wrap S32 x -> audit_decode (ins "test" "l" [reg name;reg name]) = Some (Ordinary (IBinary BTest S32 (SReg r) r)) ->
+    trace a c lo first [ins "test" "l" [reg name;reg name]] v post).
+  { intros v name r (pl & ctx & Plan & Ctx & Body) B M Bits Decode.
+    set (effect := fun h w => set_flags h (binary_flags BTest S32 (get_reg S32 r w) (get_reg S32 r w)) w).
+    assert (Line : register_line a (ins "test" "l" [reg name;reg name]) effect).
+    { apply ordinary_register with (i:=IBinary BTest S32 (SReg r) r); try reflexivity; exact Decode. }
+    split; [apply Line|]. intros h pc. exists (effect h v). split; [exact (proj1 (proj2 Line h pc v))|].
+    split; [change ((Z.land (get_reg S32 r v) (get_reg S32 r v) =? 0) = zero); now rewrite Z.land_diag,Bits|].
+    split; [exact B|]. split.
+    - exists pl,ctx. split; [exact Plan|]. split; [exact Ctx|]. now apply flags_body.
+    - split; [reflexivity|]. split; [reflexivity|]. split; [intros h' cap At _; now exists h'|].
+      split; [exact M|split; [reflexivity|intros p Outside; exact (f_equal (fun bs => bs p) B)]]. }
+  assert (Scratch : let lines := rload_into rc src true "rax" "eax" ++ [ins "test" "l" [reg "eax";reg "eax"]] in
+    lines <> [] /\ trace a c lo first lines u post).
+  { destruct Rep as (pl & ctx & Plan & Ctx & State).
     pose proof (proj1 (body_frame _ _ _ _ _ State)) as BP.
-    destruct (scratch_load addrs c lo s Bounds rc u _ src x true first Input BP) as (op & suf & args & -> & Safe & Step).
-    split; [exact Safe|]. intro h. rewrite Step. exists first. split; [apply rt_refl|].
-    left. split; [reflexivity|]. apply Test with (r:=RAX); try reflexivity.
+    destruct (scratch_load a c lo s Bounds rc u _ src x true first Input BP) as (op & suf & args & -> & Safe & Step).
+    split; [discriminate|]. split; [exact Safe|]. intros h pc. eexists. split; [apply Step|].
+    apply Test with (r:=RAX); try reflexivity.
     - exists pl,ctx. split; [exact Plan|]. split; [exact Ctx|]. apply scratch_body; auto.
-    - rewrite get_set_reg_same by easy. apply wrap_wrap.
-    }
-  unfold j, rejump_lines, rpjump_lines. destruct src as [n|v|]; [| |contradiction].
-  2: { rewrite <- app_assoc. change (rload rc (Const v) W "a") with (rload_into rc (Const v) true "rax" "eax").
-       destruct (rload_into rc (Const v) true "rax" "eax"); intros pc Here; exact (Scratch pc). }
+    - rewrite get_set_reg_same by easy. apply wrap_wrap. }
+  unfold test_lines. destruct src as [n|v|]; [|exact Scratch|contradiction].
   unfold rload_into in Scratch. destruct (nm_find n (rc_reg rc)) as [r|] eqn:At.
-  - destruct Input as [_ Loc]. rewrite At in Loc. intros pc Here. apply Test with (r:=home_register r); try reflexivity.
+  - destruct Input as [_ Loc]. rewrite At in Loc. split; [discriminate|]. apply Test with (r:=home_register r); try reflexivity.
     + exact Rep.
     + rewrite Loc. unfold get_reg. symmetry. apply wrap_narrower. easy.
     + destruct r; reflexivity.
-  - rewrite <- app_assoc. unfold rload. rewrite At. unfold with_slot in Scratch |- *.
-    destruct (slot (rc_cx rc) (KTmp n)); intros pc Here; exact (Scratch pc).
+  - unfold rload. rewrite At. unfold with_slot in Scratch |- *. destruct (slot (rc_cx rc) (KTmp n)); exact Scratch.
 Qed.

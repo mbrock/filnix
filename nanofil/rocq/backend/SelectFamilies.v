@@ -207,13 +207,6 @@ Definition fam_jump x := match action x with
     | _ => false end
   | _ => false end.
 
-Definition fam_branch x := match action x with
-  | Terminator _ eb => match eb_jump eb with
-    | EJumpPlain (PJump (JBranch src t f)) => word_input x W src && simple_edge x eb t "t" &&
-        simple_edge x eb f "f" && plain_lines x
-    | _ => false end
-  | _ => false end.
-
 (** The scheduler must implement every incoming assignment. We
     check the resulting lines against a schedule that reads only
     the low 32 bits of each W source. *)
@@ -235,6 +228,13 @@ Definition checked_edge x eb t tag := simple_edge x eb t tag || match t with
         SelectGoto.checked_moves (SelectPhi.moves_for pm rc p (b_phis b)) (redge_moves rc p t tag)
     | None => false end
   | Poll dst => SelectPollStep.accepts_edge x (eb_label eb) dst tag end.
+
+Definition fam_branch x := match action x with
+  | Terminator _ eb => match eb_jump eb with
+    | EJumpPlain (PJump (JBranch src t f)) => integer_source x W src && checked_edge x eb t "t" &&
+        checked_edge x eb f "f" && SelectFused.runtime_only x
+    | _ => false end
+  | _ => false end.
 
 Definition fused_ok x n eb cc half q y t f :=
   match EmitOps.cond_code cc, nm_find q (rc_reg (context x)), SelectCompare.rhs (context x) half y with
@@ -1363,77 +1363,6 @@ Proof.
     + apply running; [assumption|now exists s0|exact StartItem].
 Qed.
 
-(** A conditional jump either names the destination or falls through
-    its label. Both paths enter the chosen block before the next cut. *)
-Theorem branch_run : run_family w md os a ge hs fam_branch.
-Proof.
-  intros x c l pc u Ok Site Cut Machine Inv. pose proof Site as (X & _ & Listed & _).
-  unfold fam_branch in Ok. destruct (action x) as [| | |n eb|] eqn:Act; try discriminate.
-  destruct (eb_jump eb) as [p| |] eqn:Jump; try discriminate. destruct p; try discriminate.
-  match type of Jump with context [PJump ?j] => destruct j as [|src t f| | | |] end; try discriminate.
-  rewrite !andb_true_iff in Ok. destruct Ok as [[[Input Yes] No] Plain].
-  destruct (plain_facts x c Plain) as (Nonempty & NoCalls & Keep).
-  destruct (jump_start x c l pc u n eb (JBranch src t f) Act Jump I Site Inv)
-    as (s0 & st & locals & cs & xs & m & fuel & b & gs & -> & -> & Neg & Locals & CurrentFrame & Empty & E & Aligned & Here).
-  pose proof (here _ _ _ _ _ _ _ _ CurrentFrame) as State. pose proof (bounds_at _ _ _ _ _ _ _ _ CurrentFrame) as Bounds.
-  destruct (landing x eb t "t" st locals cs m fuel X Listed Yes Neg Locals) as (T & jt & lt & LabelT & LandT).
-  destruct (landing x eb f "f" st locals cs m fuel X Listed No Neg Locals) as (F & jf & lf & LabelF & LandF).
-  pose proof (local_locations ge lo [] (fn x) st locals cs (eb_label eb) xs [] (JBranch src t f) m fuel Empty) as Local.
-  rewrite app_nil_r in Local. pose proof (local_run _ _ _ _ _ Local) as Skip.
-  pose proof Inv as [Ready Outside Origin (z & init & first & Zneg & Start & Path) Map _ Roots Program].
-  destruct (input_at x s0 st locals cs (eb_label eb) [] (JBranch src t f) m fuel u true src X Input
-    (fun v off _ InT Home => free_slot _ _ _ _ _ _ _ _ X CurrentFrame eq_refl InT (or_introl (eq_sym Home)))
-    ltac:(intros v ->; now left) State (Typed c _ Ready ltac:(exists z,init,first; split; [exact Zneg|];
-      split; [exact Start|eapply rt_trans; eassumption]))) as [value Word].
-  pose proof (direct_branch md c s0 a ge lo (context x) (fn x) st locals cs (eb_label eb) xs t f
-    (following (lowered x) n) m fuel u src value Local T F (ex_intro _ jt LabelT) (ex_intro _ jf LabelF) Word Bounds State) as Impl.
-  assert (Code : emitted x = rejump_lines (context x) (eb_label eb) (following (lowered x) n)
-    (EJumpPlain (PJump (JBranch src t f)))) by (unfold emitted; now rewrite Act,Jump).
-  rewrite <- Code in Impl. set (zero := wrap S32 value =? 0) in *.
-  set (chosen := if zero then f else t).
-  set (done := fun dst next v => dst = branch_exit (context x) t f (following (lowered x) n) zero /\
-    exists j, label_pc (output_lines os) (edge_name (context x) chosen) = Some j /\ ordinary_cut os md j /\
-      (exists y, site os md y next j) /\ frame_ready next /\ active_frame w md os a c s0 next v /\
-      SelectRetained.resident w md c next v).
-  assert (Run : fragment a c ge lo done (emitted x) (start os x)
-      (at_inst (fn x) st locals cs (eb_label eb) xs (JBranch src t f) m fuel) u).
-  { unfold plain_lines in Plain. destruct (emitted x) as [|line tail]; [contradiction|].
-    eapply settle; [exact Plain|discriminate| |exact (Impl _ Here)].
-    intros dst last v Taken [[[D ->] Rep] [Eff Flow]].
-    assert (Reached : reached md ge c (enter_at (fn x) st locals cs (eb_label eb) chosen m fuel)).
-    { exists z,init,first. split; [exact Zneg|]. split; [exact Start|]. eapply rt_trans; [exact Path|exact Taken]. }
-    unfold done,chosen in *. destruct zero.
-    - destruct LandF as (Steps & Boundary & Next & Frame & New & Effect). destruct (Steps c Ready Reached) as [Run Transfer]. exists lf. split; [exact Run|].
-      split; [exact D|]. exists jf. refine (conj LabelF (conj Boundary (conj Next (conj Frame (conj (keep_frame _ _ _ _ _ _ _ _ _ _ Ready CurrentFrame (New _ _ Rep) (Effect _ _ _ _ Eff)) _))))).
-      eapply edge_roots; [exact Inv|exact CurrentFrame|discriminate|exact Rep|exact (conj Eff Flow)|now apply New|now apply Effect|exact Frame|exact (fun K ro => Transfer K ro v)].
-    - destruct LandT as (Steps & Boundary & Next & Frame & New & Effect). destruct (Steps c Ready Reached) as [Run Transfer]. exists lt. split; [exact Run|].
-      split; [exact D|]. exists jt. refine (conj LabelT (conj Boundary (conj Next (conj Frame (conj (keep_frame _ _ _ _ _ _ _ _ _ _ Ready CurrentFrame (New _ _ Rep) (Effect _ _ _ _ Eff)) _))))).
-      eapply edge_roots; [exact Inv|exact CurrentFrame|discriminate|exact Rep|exact (conj Eff Flow)|now apply New|now apply Effect|exact Frame|exact (fun K ro => Transfer K ro v)]. }
-  pose proof (fragment_frame FileCall.owned FileCall.result a c ge lo _ _ _ _ _ _ Keep Map Run) as Framed.
-  assert (Root : match emitted x with [] => cuts os md (start os x) | _ => false end = false)
-    by (destruct (emitted x); [contradiction|reflexivity]).
-  rewrite <- Root. refine (placed_continuation FileCall.owned FileCall.result a hs c ge lo (cuts os md)
-    (rep os md rel) _ (finish os x) first _ _ _ _ _ Path Here eq_refl (straight _ _ X eq_refl NoCalls) Framed).
-  intros dst last v j Reach [[-> (target & Label & [Boundary StartItem] & Next & Frame & New & After)] Back] Dst.
-  assert (End : run c (cuts os md target) last target v).
-  { rewrite Boundary. apply leaf. split; [exact Next|]. constructor; try assumption.
-    - now exists z,init,first.
-    - apply running; [assumption|now exists s0|exact StartItem]. }
-  assert (Choice : j = target \/ (j = finish os x /\ to_next chosen (following (lowered x) n) = true)).
-  { unfold chosen in *. unfold branch_exit in Dst.
-    destruct zero, (to_next t (following (lowered x) n)), (to_next f (following (lowered x) n));
-      cbn [destination] in Dst; auto; left; congruence. }
-  destruct Choice as [->|[-> Fall]]; [exact End|].
-  pose proof (SelectEdges.fallthrough _ _ _ _ _ Listed n b eb gs chosen Unique E Aligned Fall) as Edge.
-  pose proof Aligned as (Name & _ & _ & Body & _).
-  unfold jump_pc,group_lines,jump_lines in Edge. rewrite length_app, <- Body,Name in Edge.
-  cbn [List.length] in Edge. rewrite Nat.add_succ_r in Edge.
-  rewrite (SelectBranch.next_label os md x n eb chosen Built X Act E Fall Nonempty NoCalls).
-  unfold finish,start,emitted. rewrite Act. destruct Edge as [At Target].
-  unfold edge_name in Label. rewrite Label in Target. injection Target as Eq. subst target.
-  eapply skip_label; eassumption.
-Qed.
-
 (** A direct arm uses the original store. A scheduled arm first
     changes the homes of its phi results. Both arms hand control to
     the first instruction after the target label. *)
@@ -1540,6 +1469,45 @@ Proof.
         exact (here _ _ _ _ _ _ _ _ CurrentFrame)|exact New|exact Meta|exact (proj1 Eff)|exact Old].
 Qed.
 
+(** A conditional jump either names the destination or falls through
+    its label. Both paths enter the chosen block before the next cut. *)
+Theorem branch_run (Honest : SelectRuntime.honest w rt) : run_family w md os a ge hs fam_branch.
+Proof.
+  intros x c l pc u Ok Site Cut Machine Inv. pose proof Site as (X & _ & Listed & _).
+  unfold fam_branch in Ok. destruct (action x) as [| | |n eb|] eqn:Act; try discriminate.
+  destruct (eb_jump eb) as [p| |] eqn:Jump; try discriminate. destruct p; try discriminate.
+  match type of Jump with context [PJump ?j] => destruct j as [|src t f| | | |] end; try discriminate.
+  rewrite !andb_true_iff in Ok. destruct Ok as [[[Input Yes] No] Plain].
+  destruct (jump_start x c l pc u n eb (JBranch src t f) Act Jump I Site Inv)
+    as (s0 & st & locals & cs & xs & m & fuel & b & gs & -> & -> & Neg & Locals & CurrentFrame & Empty & E & Aligned & Here).
+  pose proof (here _ _ _ _ _ _ _ _ CurrentFrame) as State. pose proof (bounds_at _ _ _ _ _ _ _ _ CurrentFrame) as Bounds.
+  pose proof (local_locations ge lo [] (fn x) st locals cs (eb_label eb) xs [] (JBranch src t f) m fuel Empty) as Local.
+  rewrite app_nil_r in Local. pose proof (local_run _ _ _ _ _ Local) as Skip.
+  pose proof Inv as [Ready Outside Origin (z & init & first & Zneg & Start & Path) Map _ Roots Program].
+  destruct (integer_at x s0 st locals cs (eb_label eb) [] (JBranch src t f) m fuel u true src X Input
+    (fun v k off InT Home => free_slot _ _ _ _ _ _ _ _ X CurrentFrame eq_refl InT (or_introl (eq_sym Home)))
+    ltac:(intros v ->; now left) State (Typed c _ Ready ltac:(exists z,init,first; split; [exact Zneg|];
+      split; [exact Start|eapply rt_trans; eassumption]))) as [value Word].
+  destruct (test_prefix md c s0 a ge lo (context x) (fn x) st locals cs (eb_label eb) xs t f m fuel u src value
+    Local Word Bounds State) as (Steps & Nonempty & Trace).
+  set (prefix := test_lines (context x) src) in *.
+  assert (Code : emitted x = prefix ++ rselected_branch (context x) Ne t f (eb_label eb) (following (lowered x) n)).
+  { unfold emitted. rewrite Act,Jump. destruct src; reflexivity. }
+  destruct (SelectFused.branch_window os md x n eb b gs prefix Ne "ne" t f Built Unique X Listed Act E Aligned Plain Code
+    Nonempty eq_refl) as (Open & Inside & Fall).
+  destruct (checked_arm Honest x eb t "t" _ _ _ _ _ _ _ _ X Listed Yes Inv CurrentFrame Inside (Fall t)) as (jt & T & TrueArm).
+  destruct (checked_arm Honest x eb f "f" _ _ _ _ _ _ _ _ X Listed No Inv CurrentFrame Inside (Fall f)) as (jf & F & FalseArm).
+  rewrite Code in Here. destruct (SelectRoutes.placed_split _ _ _ _ Here) as [Test Branch].
+  eapply SelectPair.finish_trace; [exact Nonempty|exact Trace|exact Test|exact Open|].
+  intros v (Flag & Bytes & Active & Effect) Advance.
+  eexists. split; [exact (local_run _ _ _ _ _ Steps)|].
+  eapply SelectRoutes.route with (cc:=Ne) (suffix:="ne"); [exact (Advance Machine)|exact Unique|reflexivity|exact Branch|exact T|exact F| |];
+    cbn [condition_holds SelectCompare.test_for]; rewrite Flag;
+    destruct (wrap S32 value =? 0); try discriminate; intro.
+  - exact (TrueArm st locals cs m fuel v Neg Locals Steps Bytes ltac:(discriminate) Active Effect).
+  - exact (FalseArm st locals cs m fuel v Neg Locals Steps Bytes ltac:(discriminate) Active Effect).
+Qed.
+
 Lemma fused_form x : fam_fused x = true -> exists n eb cc half q y t f,
   action x = Terminator n eb /\ eb_jump eb = EJumpCmp cc (SelectCompare.int_class half) (Tmp q) y t f /\
   fused_ok x n eb cc half q y t f = true.
@@ -1606,7 +1574,7 @@ Proof.
     assert (Names : NoDup (map fst (pm_temps (lo_place lo (fn x))))) by
       (rewrite Pm; exact (valid_function_temps _ _ Valid (nth_error_In _ _ At))).
     eapply (SelectFused.compare_route md c a hs ge _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ half cc suffix q y u left op src _ jt jf _
-      Machine Skip Unique Empty Cond Left Right Names Member Ghost Body Input Here Open T F).
+      Machine Skip Unique Empty Cond Left Right Names Member Ghost Body Input Here (Open (S (start os x)) ltac:(lia)) T F).
     + intros take last v target Steps New Keep Bytes Map. destruct take; [apply (TrueArm last locals cs m fuel v Neg Objects Steps Bytes ltac:(discriminate))|
         apply (FalseArm last locals cs m fuel v Neg Objects Steps Bytes ltac:(discriminate))].
       all: try (exists (lowered x),(context x); exact (conj Plan (conj Context New))).
@@ -2008,7 +1976,7 @@ Proof.
     + exact (copy_run x c l pc u H Site Cut Machine Inv).
     + exact (SelectAddress.run_address w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (jump_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
-    + exact (branch_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
+    + exact (branch_run Plain Keep (environment_base _ _ _ Env) Honest x c l pc u H Site Cut Machine Inv).
     + exact (phi_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
     + exact (SelectConstPhi.run_const_phi w md os a ge hs jump_start goto_local Valid Plain Keep
         (environment_base _ _ _ Env) Unique Built x c l pc u H Site Cut Machine Inv).
@@ -2260,8 +2228,8 @@ Example coalesced_jump : let file := [IFunc ir_fn{ "export" "pass"(W %"x") -> (R
 Proof. vm_compute. now split. Qed.
 
 Example branch_covered : all_in_family family [IFunc ir_fn{ "export" "choose"() -> (RClass W) {
-  @"start": %"x" : W = Copy #7 => br %"x" ? "yes" : "no";
-  @"yes": => ret #1;
+  @"start": %"x" : W = Copy #7 => br %"x" ? "yes" : poll "no";
+  @"yes" [%"a" : W = phi("start" => #1)]: => ret %"a";
   @"no": => ret #0
 } }] = true.
 Proof. vm_compute. reflexivity. Qed.
