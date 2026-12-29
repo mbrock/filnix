@@ -15,7 +15,7 @@ static bool checked(const Function* f) {
     if (f->dispatch_arg >= 0) return f->name.starts_with("__pz_dispatch<") && !f->blocks.empty();
     return !f->blocks.empty() && !f->fnptr_thunk &&
            (!f->is_runtime || f->user_body || pizlo_callbacks(f->name) ||
-            f->name == "wcsnlen" ||
+            f->name == "wcsnlen" || f->name == "mbsinit" ||
             f->name == "sigdelset" || f->name == "sigaddset" || f->name == "sigismember" ||
             f->name.starts_with("posix_spawn_file_actions_") || f->name == "__ftl_spawn_add" ||
             f->name == "FD_ZERO" || f->name == "FD_SET" || f->name == "FD_CLR" || f->name == "FD_ISSET" ||

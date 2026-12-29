@@ -3520,6 +3520,7 @@ static void __pz_checked_render(const char *fmt, va_list ap) {
             else if (*fmt == '+') flags |= 4;
             else if (*fmt == ' ') flags |= 8;
             else if (*fmt == '#') flags |= 256;
+            else if (*fmt == '\'' || *fmt == 'I') flags |= 1 << 20;
             else break;
         }
         int width = *fmt == '*' ? (++fmt, va_arg(ap, int)) : __pz_checked_decimal(&fmt);
