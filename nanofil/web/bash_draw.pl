@@ -21,7 +21,7 @@ next_row([goal(E, Note)|Rs]) -->
     ( "$ " -> gap ; [] ), expression(E),
     ( comment(C) -> { Note = aside(C) } ; { Note = none } ),
     ( "\n" -> rows(Rs) ; { Rs = [] } ).
-comment(C) --> "#", gap, string_without(`\n`, C).
+comment([0'#|Cs]) --> "#", string_without(`\n`, Cs).
 gap --> [C], { memberchk(C, ` \t`) }, !, gap.
 gap --> "\\\n", !, gap.
 gap --> [].
@@ -67,18 +67,19 @@ name([C|Cs]) --> [C], { code_type(C, csymf) }, name_rest(Cs).
 name_rest([C|Cs]) --> [C], { code_type(C, csym) }, !, name_rest(Cs).
 name_rest([]) --> [].
 
-row(note(C)) --> el(div, note, esc(C)).
-row(goal(E, Note)) --> el(div, goal, ( draw(E), ( { Note = aside(C) } -> el(span, aside, esc(C)) ; [] ) )).
+row(note(C)) --> el(div, "sh-comment", esc(C)).
+row(goal(E, Note)) --> el(div, goal, ( draw(E), ( { Note = aside(C) } -> " ", el(span, "sh-comment", esc(C)) ; [] ) )).
 
 draw(call(F, Args)) -->
-    el(span, c, ['data-d'=args],
+    el(span, "sh-command", ['data-d'=args],
        ( el(span, "f def", draw(F)),
-         ( { Args == [] } -> [] ; el(span, args, args(Args)) ) )).
+         ( { Args == [] } -> [] ; " ", el(span, args, args(Args)) ) )).
+draw(binary("=", A, B)) --> !, draw(A), el(span, op, "="), draw(B).
 draw(binary(Op, A, B)) -->
     el(span, o, ['data-d'=op],
-       ( draw(A), "\u00a0", el(span, "op wide", [title=Op], symbol(Op)), " ", draw(B) )).
-draw(group(E)) --> el(span, paren, draw(E)).
-draw(sub(E)) --> el(span, "o pre", ( el(span, op, "$"), el(span, paren, draw(E)) )).
+       ( draw(A), ( { Op == ";" } -> [] ; " " ), el(span, "op wide", [title=Op], esc(Op)), " ", draw(B) )).
+draw(group(E)) --> el(span, op, "("), draw(E), el(span, op, ")").
+draw(sub(E)) --> el(span, op, "$("), draw(E), el(span, op, ")").
 draw(word(Ps)) --> seq(Ps, draw).
 draw(binding(N)) --> el(span, v, ['data-v'=N], esc(N)).
 draw(ref(N)) --> el(span, v, ['data-v'=N], ( "$", esc(N) )).
@@ -88,13 +89,8 @@ draw(quoted(Ps)) --> el(span, s, ( "\"", seq(Ps, draw), "\"" )).
 draw(text(Cs)) --> esc(Cs).
 
 args([A]) --> !, el(span, arg, argument(A)).
-args([A|As]) --> el(span, arg, ( argument(A), el(span, sep, ",") )), " ", args(As).
+args([A|As]) --> el(span, arg, argument(A)), " ", args(As).
 argument(word([text([0'-|Cs])])) --> !, el(span, a, esc([0'-|Cs])).
 argument(word([text(Cs)])) --> { maplist(code_type_digit, Cs) }, !, el(span, n, esc(Cs)).
 argument(W) --> draw(W).
 code_type_digit(C) :- code_type(C, digit).
-
-symbol("=") --> !, "←".
-symbol("&&") --> !, "∧".
-symbol("||") --> !, "∨".
-symbol(Op) --> esc(Op).

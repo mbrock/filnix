@@ -55,6 +55,7 @@
 .drawing .port-steps { display: table; width: 100%; margin-left: 0 }
 .drawing .port-steps td { font-size: inherit; padding-right: .4em }
 @container (max-width: 26em) {
+  .drawing .dterm-bash { font-size: 14px; --hang: 1.1em; --indent: 1.1em }
   .drawing .binds, .drawing .clause.bind, .drawing .port-steps :is(tr, td) { display: block }
   .drawing .clause.bind:not(.over) {
     display: flex;

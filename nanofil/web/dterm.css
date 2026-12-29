@@ -34,8 +34,23 @@
   text-align: left;
   hyphens: none;
 }
-.dterm-bash .goal + .goal { margin-top: .25em }
-.dterm-bash .op.wide { color: var(--accent) }
+.dterm-bash .sh-command > .args { border: none; padding: 0 }
+.dterm-bash .sh-command > .f { color: var(--atom); font-weight: 750 }
+/* A shell continuation belongs only where the printer split a command.
+   Keep it out of the measured word and out of the copied source. */
+.dterm-bash .arg:has(+ .zbr)::after {
+  content: "\\";
+  position: absolute;
+  margin-left: .35em;
+  color: var(--muted);
+}
+.dterm-bash .goal + .goal { margin-top: .38em }
+.dterm-bash .goal { line-height: 1.55; word-spacing: .08em }
+.dterm-bash .s { word-spacing: normal }
+.dterm-bash .a { color: var(--var); font-weight: 550 }
+.dterm-bash .op { color: var(--accent); font-weight: 600 }
+.dterm-bash .sh-comment { color: var(--note); font-style: italic; font-size: .9em }
+.dterm-bash .goal + .sh-comment { margin-top: .8em }
 
 main.dterm-page {
   display: grid;
