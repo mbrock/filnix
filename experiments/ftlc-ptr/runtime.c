@@ -2405,6 +2405,68 @@ unsigned long __pz_checked_strnlen(const char *s, unsigned long n) {
     return i;
 }
 
+int __pz_checked_wcsncmp(const int *a, const int *b, unsigned long n) {
+    for (unsigned long i = 0; i < n; ++i) {
+        int x = a[i], y = b[i];
+        if (x != y) return x < y ? -1 : 1;
+        if (!x) break;
+    }
+    return 0;
+}
+
+int __pz_checked_wcscmp(const int *a, const int *b) {
+    return __pz_checked_wcsncmp(a, b, ~0UL);
+}
+
+int __pz_checked_wcscoll(const int *a, const int *b) {
+    return __pz_checked_wcscmp(a, b);
+}
+
+int *__pz_checked_wcsncpy(int *d, const int *s, unsigned long n) {
+    unsigned long i = 0;
+    for (; i < n && s[i]; ++i) d[i] = s[i];
+    for (; i < n; ++i) d[i] = 0;
+    return d;
+}
+
+int *__pz_checked_wcschr(const int *s, int c) {
+    while (*s && *s != c) ++s;
+    return *s == c ? (int *)s : 0;
+}
+
+int *__pz_checked_wcsrchr(const int *s, int c) {
+    int *last = 0;
+    do {
+        if (*s == c) last = (int *)s;
+    } while (*s++);
+    return last;
+}
+
+int *__pz_checked_wcstok(int *s, const int *delim, int **save) {
+    if (!s && !(s = *save)) { errno = 22; return 0; }
+    while (*s && __pz_checked_wcschr(delim, *s)) ++s;
+    if (!*s) { *save = 0; return 0; }
+    int *start = s;
+    while (*s && !__pz_checked_wcschr(delim, *s)) ++s;
+    if (*s) { *s = 0; *save = s + 1; }
+    else *save = 0;
+    return start;
+}
+
+int *__pz_checked_wmemchr(const int *s, int c, unsigned long n) {
+    for (unsigned long i = 0; i < n; ++i)
+        if (s[i] == c) return (int *)(s + i);
+    return 0;
+}
+
+int __pz_checked_wmemcmp(const int *a, const int *b, unsigned long n) {
+    for (unsigned long i = 0; i < n; ++i) {
+        int x = a[i], y = b[i];
+        if (x != y) return x < y ? -1 : 1;
+    }
+    return 0;
+}
+
 void *__pz_checked_memchr(const void *p, int c, unsigned long n) {
     const unsigned char *s = p;
     for (unsigned long i = 0; i < n; ++i)

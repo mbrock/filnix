@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <wchar.h>
 
 unsigned long __ftlc_collect(void);
 
@@ -44,6 +45,12 @@ int main(int argc, char **argv) {
         if (strtok_r(text, ":", &cursor) != text || strtok_r(NULL, ":", &cursor) != text + 2) return 11;
         if (strchr(s, 0) != s + 3 || strrchr(s, 'c') != s || memchr(s, 't', 3) != s + 2) return 12;
         if (strstr(s, "at") != s + 1 || strpbrk(s, "st") != s + 2 || strncmp(s, "cab", 2)) return 13;
+        wchar_t wide[] = {300, ':', 300, 0, 9}, copy[5], *next;
+        if (wcsncpy(copy, wide, 5) != copy || copy[4] || wcscmp(copy, wide) ||
+            wcsncmp(copy, wide + 2, 1) || wcscoll(wide, wide + 2) <= 0 ||
+            wmemcmp(copy, wide, 5) >= 0 || wmemchr(wide, 9, 5) != wide + 4 ||
+            wcschr(wide, 0) != wide + 3 || wcsrchr(wide, 300) != wide + 2) return 22;
+        if (wcstok(copy, L":", &next) != copy || *wcstok(NULL, L":", &next) != 300 || next) return 23;
         // Only the parsed suffix keeps the duplicated string alive.
         char **suffix = malloc(sizeof *suffix);
         char *number = strdup("1.25kg");
