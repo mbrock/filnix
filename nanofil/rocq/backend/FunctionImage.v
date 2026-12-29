@@ -7,7 +7,8 @@
     Each caller follows its own listing at the addresses of the copy
     the linker kept. If the getter itself lies in the image, its
     return address cannot tell us which caller's listing to resume.
-    We exclude that case even within one link unit. We also require
+    We exclude that case when two files share the thunk, even within
+    one link unit. We also require
     identical bodies. A weak declaration can add a null test that
     the other caller's thunk lacks. *)
 
@@ -19,10 +20,17 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   SelectContext SelectFramedSafety SelectImport SelectCrossEntry SelectCrossProtect
   SelectCrossEdge SelectCrossLinks Amd64AuditRegisters Amd64AuditTransfer
   SelectFunctionGet.
-From Backend Require LinkedIR LinkedRows SelectFree SelectCrossMap SelectPacket SelectImportPacket Plan Abi EmitThunk.
+From Backend Require LinkedIR LinkedRows SelectFree SelectCrossMap SelectPacket SelectImportPacket Plan Abi EmitThunk LocatedAllocation.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
+
+(** Every file must compile and preserve the reads that allocation
+    needs. Only the functions in a called entry's scope need proofs
+    for their instruction families. *)
+Definition built A := validated (program A) /\
+  (LocatedAllocation.plain_module (program A) /\ LocatedAllocation.no_dropped_reads (program A)) /\
+  compiles_to_amd64 (program A) (code A) /\ environment_of (program A) (rt A) (env A).
 
 Section Image.
 Context {count : nat}.
@@ -153,7 +161,7 @@ Definition external_free := forall i, let A := files i in SelectFree.required (p
     A call to a label on the last line would land outside the file.
     The compiler always ends the listing with a GNU stack directive,
     so every label has a line after it. The compilation clause of
-    [good] guarantees this layout through [EmitModule.end_piece].
+    [built] guarantees this layout through [EmitModule.end_piece].
     The address laws [linked] and [resolve] put that next line in
     the local file before relocation. A caller keeps its own view
     when the linker folds two copies of a library thunk. *)
@@ -295,8 +303,8 @@ Definition entry w i c := let A := files i in honest w (rt A) /\ ready w (progra
     [fast_line], but pushes the address after its own call.
 
     If the caller passed a buffer for the result, the zero argument
-    would move from RSI to RDX. [SelectFamilies.no_buffer] rules out
-    that case. *)
+    would move from RSI to RDX. [SelectFamilies.no_buffer_on] rules
+    out that convention for the callee in its covered scope. *)
 Definition direct_ask w A origin site b xs m p u F thread D name :=
   let n := site_name site in let k := address_of (addr A) (S p) in
   let c := invoke b xs m u k in
@@ -411,7 +419,7 @@ Inductive explains : list event -> list suspended -> id -> id -> footprint -> fu
     The first arm of [FileCall.owned] covers that stack read under the
     caller's invocation, regardless of which file supplies the code. *)
 Definition image_safety : Prop :=
-  (forall i, good (files i)) -> (forall i, needs_dynamic (program (files i)) = false) ->
+  (forall i, built (files i)) -> (forall i, needs_dynamic (program (files i)) = false) ->
   LinkedRows.environments L -> placed -> image_linked -> external_free -> external_data -> direct_services -> image_links -> entry base start first ->
   locate (SelectReturn.caller_pc (call_machine first)) = None ->
   forall log i p u, reaches start first log i p u -> let A := files i in

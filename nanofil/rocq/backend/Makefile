@@ -326,6 +326,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectCrossHeap SelectCrossStack SelectCrossMap SelectCrossCaller SelectCrossEntry SelectCrossProtect SelectCrossArena SelectCrossRestore SelectCrossExit SelectCrossRun SelectCrossImage SelectCrossCut SelectCrossExample SelectCrossGap \
   SelectCrossEdge SelectCrossLinks SelectCrossLeaf SelectCrossPair \
   FunctionImage OverrideExample FoldExample \
+  FileCuts ImageCore ImageAdmission ImageGetter BodyCheck OrdinaryCheck OrdinaryBound UniqueCheck StructureCheck \
   SelectFree SelectFreeHeap SelectFreeStep SelectFreePacket SelectFreeResume SelectFreeExit SelectFreeCall SelectFreeExample \
   SelectBodyShim SelectBodyEntry SelectBodyExample SelectBodyClosed SelectBodyLink SelectVariadicObject SelectVariadicStep \
   SelectPromotion SelectVariadicDepth SelectNamedGetter SelectThunkCell SelectThunkPacket SelectVariadicSave SelectNamedSend SelectVariadicRoute \

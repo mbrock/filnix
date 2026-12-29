@@ -1629,6 +1629,15 @@ SelectCrossPair.v
 FunctionImage.v
 OverrideExample.v
 FoldExample.v
+FileCuts.v
+ImageCore.v
+ImageAdmission.v
+ImageGetter.v
+BodyCheck.v
+OrdinaryCheck.v
+OrdinaryBound.v
+UniqueCheck.v
+StructureCheck.v
 SelectFree.v
 SelectFreeHeap.v
 SelectFreeStep.v

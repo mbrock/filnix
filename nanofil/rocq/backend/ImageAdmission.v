@@ -1,0 +1,120 @@
+(** When a function calls into another file, its return address must
+    lead back to the caller. We check that address and the arguments
+    whether the call goes straight to the function or through a thunk. *)
+From Stdlib Require Import List String ZArith.
+From Stdlib Require Fin.
+From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
+From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+  Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
+  SelectContext SelectFramedSafety SelectImport SelectCrossEntry SelectCrossEdge FunctionImage FileCuts ImageCore.
+From Backend Require Import SelectCrossProtect SelectCrossRestore.
+From Backend Require LinkedIR LinkedRows SelectCrossMap.
+Local Open Scope Z_scope.
+
+Section Calls.
+Context {count : nat}.
+Local Abbreviation id := (Fin.t count).
+Variable files : id -> file.
+Variable locate : Z -> option (id * nat).
+Variable unit_of : id -> nat.
+Variable relocate : id -> string -> option Z.
+Variable base : world.
+Variable L : LinkedIR.links.
+Variable i : id.
+Variable D : footprint.
+Variable c : function_call.
+Let A := files i.
+Let w := rebind base D.
+
+Lemma child j p F thread D' inner :
+  i <> j -> unique_line files locate i (S p) -> honest w (rt A) ->
+  continuation F = address_of (addr A) (S p) -> wire F = args_of (call_function inner) ->
+  valid_context w F inner -> entered F w inner -> SelectCrossMap.provenance w (program A) c F inner ->
+  registered_at w thread inner F D' -> cross_file_entry w (program (files j)) c inner ->
+  honest (rebind w D') (rt (files j)) -> image_sites files locate relocate (rebind w D') j inner ->
+  entry files locate relocate (rebind w D') j inner.
+Proof.
+  intros Ne [_ Apart] Honest Cont Wire Context Enter (Valid & Ready & Base & Loan & Less & Links & Rows & Mapped & Args)
+    Reg Entry Runtime Sites. split; [exact Runtime|]. split.
+  - refine (cross_ready_without_sites w (program A) (program (files j)) c F inner thread D' (rt A)
+      Valid Ready Honest Entry Base Loan Less Wire Enter Links Rows _ Args Reg).
+    split; [exact Mapped|]. destruct Context as (_ & _ & _ & _ & Words). now rewrite Base in Words.
+  - split; [|exact Sites]. change (line_at (addr (files j)) (SelectReturn.caller_pc (call_machine inner)) = None).
+    rewrite (proj1 Enter), Cont. exact (Apart j Ne).
+Qed.
+
+Theorem direct : direct_admission files locate unit_of relocate base L i D c.
+Proof.
+  intros (_ & Links & Start) site b xs m p u F thread D' name j q inner Unique Ask Over.
+  destruct (Links i D c Start) as (_ & _ & _ & _ & Route & _).
+  destruct (Route _ _ _ _ _ _ _ _ _ _ _ _ Ask Over) as (Target & Entry & Runtime & Sites).
+  destruct Ask as (_ & _ & _ & _ & _ & _ & _ & _ & Zero & Cont & Wire & _ & Context & Enter & Source & Reg).
+  split; [exact Target|]. split.
+  - unfold inner, invoke. cbn [call_machine push_address]. unfold push_address.
+    rewrite get_set_reg_other by discriminate. exact Zero.
+  - exact (child j p F thread D' inner (proj1 Over) Unique (proj1 Start) Cont Wire Context Enter Source Reg Entry Runtime Sites).
+Qed.
+
+Theorem thunk : thunk_admission files locate unit_of relocate base L i D c.
+Proof.
+  intros (_ & Links & Start) site b xs m p u F thread D' j q inner Unique Ask Hit.
+  destruct (Links i D c Start) as (_ & _ & _ & _ & _ & _ & Route).
+  destruct (Route _ _ _ _ _ _ _ _ _ Ask) as [(k & r & Ne & Found & Label & _ & Target & Entry & Runtime & Sites & _)|(_ & Miss & _)];
+    [|rewrite Hit in Miss; discriminate].
+  rewrite Hit in Found. inversion Found; subst k r.
+  destruct Ask as [(_ & _ & _ & Cont & _ & Wire & Context & Enter & Source) Reg].
+  split; [exact Target|]. split; [exact Label|].
+  exact (child j p F thread D' inner Ne Unique (proj1 Start) Cont Wire Context Enter Source Reg Entry Runtime Sites).
+Qed.
+
+(** The callee has already freed its locals. We restore the caller's
+    view of the heap and use that same memory for the IR return. *)
+Lemma accept j site b xs m p u F thread D' :
+  let inner := invoke b xs m u (address_of (addr A) (S p)) in
+  LinkedRows.environments L -> stack_space w c -> overflow_backed w c ->
+  L (env A) (site_name site) = Some (env (files j),callee b) ->
+  fn_name (callee b) = site_name site -> find_fn (env (files j)) (site_name site) = Some (Semantics.Defined (callee b)) ->
+  fn_ret (callee b) = Abi.result_ret (site_result site) -> continuation F = address_of (addr A) (S p) ->
+  valid_context w F inner -> entered F w inner -> SelectCrossMap.provenance w (program A) c F inner ->
+  registered_at w thread inner F D' -> returned files base L i D j site b xs m p u F D'.
+Proof.
+  intros inner Envs Space Overflow Link Name Found Sig Cont Context Enter (_ & Ready & Base & Loan & _ & Survive & _)
+    Registered x v o before [_ Report].
+  destruct (Report x eq_refl) as (t & Delivered & Fit & Typed).
+  pose proof (restore (LinkedIR.E_link L) w (program A) c inner F thread D' (env (files j)) x v o t Ready Space Overflow
+    Base Loan Context Enter Survive Registered Delivered) as Whole.
+  pose proof Whole as (fr & fuel & ir & K & ro & arr & Start & Neg & Steps & End & Final & _ & Clean & _ & Address & _).
+  rewrite Cont in Address. subst x. split; [reflexivity|]. exists t. split; [exact Whole|].
+  destruct (Typed (site_result site) Sig) as [ys Packet].
+  assert (Effect : LinkedIR.E_link L (env A) site xs m o t).
+  { refine (LinkedIR.compiled_return _ _ _ _ _ _ _ _ _ Link Name Found _).
+    exists fr,fuel,ir,o. split; [exact Start|]. split; [exact Neg|]. split; [exact Steps|].
+    split; [exact End|]. split; [exact Final|]. split; [exact Clean|].
+    destruct (site_result site),o; try contradiction; reflexivity. }
+  split; [exact Effect|]. intros [_ Empty].
+  destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Canonical & _).
+  exact (LinkedRows.E_link_boundary _ _ _ _ _ _ _ Envs Effect Canonical Empty Fit (ex_intro _ ys Packet)).
+Qed.
+
+Theorem direct_return : direct_acceptance files locate unit_of relocate base L i D c.
+Proof.
+  intros Envs (_ & Links & Start) site b xs m p u F thread D' name j q Ask Over.
+  destruct (Links i D c Start) as ([Imports _] & _ & Space & Overflow & Route & _).
+  destruct (Route _ _ _ _ _ _ _ _ _ _ _ _ Ask Over) as ([Link [Env _]] & _).
+  destruct Ask as (Table & _ & Name & Sig & _ & _ & _ & _ & _ & Cont & _ & _ & Context & Enter & Source & Reg).
+  destruct (Imports _ _ Table) as (_ & _ & _ & _ & _ & _ & Found & _). rewrite Env in Found.
+  exact (accept j site b xs m p u F thread D' Envs Space Overflow Link Name Found Sig Cont Context Enter Source Reg).
+Qed.
+
+Theorem thunk_return : thunk_acceptance files locate unit_of relocate base L i D c.
+Proof.
+  intros Envs (_ & Links & Start) site b xs m p u F thread D' j q Ask Hit.
+  destruct (Links i D c Start) as (_ & _ & Space & Overflow & _ & _ & Route).
+  destruct (Route _ _ _ _ _ _ _ _ _ Ask) as [(k & r & _ & Found & _ & _ & [Link [Env _]] & _)|(_ & Miss & _)];
+    [|rewrite Hit in Miss; discriminate].
+  rewrite Hit in Found. inversion Found; subst k r.
+  destruct Ask as [(Resolve & _ & _ & Cont & _ & _ & Context & Enter & Source) Reg].
+  destruct Resolve as (_ & _ & _ & _ & Name & Target & _ & Sig & _). rewrite Env in Target.
+  exact (accept j site b xs m p u F thread D' Envs Space Overflow Link Name Target Sig Cont Context Enter Source Reg).
+Qed.
+End Calls.
