@@ -1353,9 +1353,34 @@ static void *__pz_pointer_arg_lower(va_list ap, void *al) {
     return __pz_unbox(aux[off / 8]);
 }
 
+// Only Landlock's create and restrict calls have a checked layout here.
+// The ABI query uses a null pointer and a zero size instead of attributes.
+long __pz_os_syscall(long nr, va_list ap, void *al) {
+    if (nr == 444) {
+        if (__pz_room(al, ap, 0) < 20) __builtin_trap();
+        va_list first = ap;
+        const void *attr = va_arg(ap, const void *);
+        unsigned long size = va_arg(ap, unsigned long);
+        unsigned flags = va_arg(ap, unsigned);
+        if (!attr && flags == 1 && !size) return __ftl_sysret(__builtin_syscall(444, 0L, 0L, 1L));
+        unsigned long copy[3];
+        if (!size || size > sizeof copy || flags) { errno = 22; return -1; }
+        __pz_input(__pz_pointer_arg_lower(first, al), attr, copy, size);
+        return __ftl_sysret(__builtin_syscall(444, (long)copy, size, 0L));
+    }
+    if (nr == 446) {
+        if (__pz_room(al, ap, 0) < 12) __builtin_trap();
+        int fd = va_arg(ap, int);
+        unsigned flags = va_arg(ap, unsigned);
+        return __ftl_sysret(__builtin_syscall(446, fd, flags));
+    }
+    errno = 38;
+    return -1;
+}
+
 int __pz_os_prctl(int option, va_list ap, void *al) {
-    // Only PDEATHSIG and CHILD_SUBREAPER have a supported argument layout.
-    if (option == 1 || option == 36) return prctl(option, (long)__pz_int_arg(ap, al), 0L, 0L, 0L);
+    // PDEATHSIG, CHILD_SUBREAPER and NO_NEW_PRIVS take a single integer.
+    if (option == 1 || option == 36 || option == 38) return prctl(option, (long)__pz_int_arg(ap, al), 0L, 0L, 0L);
     if (option == 2 || option == 37) {
         void *lower = __pz_pointer_arg_lower(ap, al);
         int *dest = va_arg(ap, int *), value;
@@ -2569,26 +2594,68 @@ unsigned long __pz_os_strftime(char *out, unsigned long n, const char *fmt, cons
 static volatile int __pz_pending[65];
 static void __pz_note(int sig) { __pz_pending[sig] = 1; }
 
-static int __pz_install(int sig, int kind, int restart) {
+static int __pz_install(int sig, int kind, int restart, unsigned long mask) {
     // Only defer notification signals. In particular, never return from a
     // synchronous fault to the instruction that caused it.
-    if (kind == 2 && sig != 2 && sig != 10 && sig != 12 && sig != 14 && sig != 17) {
+    if (kind == 2 && sig != 1 && sig != 2 && sig != 10 && sig != 12 && sig != 13 && sig != 14 &&
+        sig != 15 && sig != 17 && sig != 20 && sig != 24 && sig != 25) {
         errno = 95;
         return -1;
     }
     __pz_hold(1);
     __sighandler_t handler = kind == 2 ? __pz_note : kind ? SIG_IGN : SIG_DFL;
     __sighandler_t old;
-    if (restart) old = signal(sig, handler);
+    if (restart && !mask) old = signal(sig, handler);
     else {
         struct sigaction action = {0}, previous;
         action.sa_handler = handler;
-        old = sigaction(sig, &action, &previous) ? SIG_ERR : previous.sa_handler;
+        action.sa_mask.__bits[0] = mask;
+        action.sa_flags = restart ? 0x10000000 : 0;
+        old = sigaction(sig, kind < 0 ? 0 : &action, &previous) ? SIG_ERR : previous.sa_handler;
     }
     __pz_hold(0);
     if (old == SIG_ERR) return -1;
-    if (kind != 2) __pz_pending[sig] = 0;
+    if (kind == 0 || kind == 1) __pz_pending[sig] = 0;
     return old == SIG_DFL ? 0 : old == SIG_IGN ? 1 : 2;
+}
+
+char *__pz_os_strsignal(int sig, void **result) {
+    static struct __pz_header *names[65];
+    if ((unsigned)sig >= 65) sig = 0;
+    __pz_hold(1);
+    char *s = __pz_dup_ro(strsignal(sig), &names[sig]);
+    __pz_hold(0);
+    *result = s;
+    return s;
+}
+
+int __pz_os_sigprocmask(int how, const sigset_t *set, sigset_t *old, void *sd, void *od) {
+    sigset_t mask, prev = {0};
+    if (set) __pz_input(sd, set, &mask, sizeof mask);
+    if (old) __pz_output(od, old, sizeof prev);
+    int rc = sigprocmask(how, set ? &mask : 0, old ? &prev : 0);
+    if (!rc && old) __pz_commit(od, old, &prev, sizeof prev);
+    return rc;
+}
+
+int __pz_os_sigtimedwait(const sigset_t *set, siginfo_t *info, const struct timespec *timeout,
+                         void *sd, void *id, void *td) {
+    sigset_t mask;
+    siginfo_t tmp = {0};
+    struct timespec ts;
+    __pz_input(sd, set, &mask, sizeof mask);
+    if (timeout) __pz_input(td, timeout, &ts, sizeof ts);
+    if (info) __pz_output(id, info, sizeof tmp);
+    int rc = sigtimedwait(&mask, &tmp, timeout ? &ts : 0);
+    if (rc > 0 && info) __pz_commit(id, info, &tmp, sizeof tmp);
+    return rc;
+}
+
+int __pz_os_sigfillset(sigset_t *set, void *d) {
+    __pz_output(d, set, sizeof *set);
+    int rc = sigfillset(set);
+    __pz_written(d, set, sizeof *set);
+    return rc;
 }
 
 int __pz_os_sigemptyset(sigset_t *set, void *d) {
@@ -2607,6 +2674,8 @@ static int __pz_take(void) {
 
 static struct {
     __sighandler_t handlers[65];
+    unsigned long masks[65];
+    int flags[65];
     int busy;
 } __pz_signals;
 
@@ -2624,21 +2693,36 @@ static void __pz_checked_deliver(void) {
 __sighandler_t __pz_checked_signal(int sig, __sighandler_t h) {
     __pz_checked_deliver();
     if (h == SIG_ERR) { errno = 22; return SIG_ERR; }
-    int old = __pz_install(sig, h == SIG_DFL ? 0 : h == SIG_IGN ? 1 : 2, 1);
+    int old = __pz_install(sig, h == SIG_DFL ? 0 : h == SIG_IGN ? 1 : 2, 1, 0);
     if (old < 0) return SIG_ERR;
     __sighandler_t prev = __pz_signals.handlers[sig];
     __pz_signals.handlers[sig] = h;
+    __pz_signals.masks[sig] = 0;
+    __pz_signals.flags[sig] = 0x10000000;
     return old == 0 ? SIG_DFL : old == 1 ? SIG_IGN : prev;
 }
 
-// Only unmasked notifications can use the deferred one-argument dispatcher.
+// Return only checked handlers, never the native notification trampoline.
 int __pz_checked_sigaction(int sig, const struct sigaction *act, struct sigaction *old) {
     __pz_checked_deliver();
-    if (!act || old || act->sa_flags || act->sa_mask.__bits[0]) { errno = 95; return -1; }
-    __sighandler_t h = act->sa_handler;
+    int flags = act ? act->sa_flags : 0;
+    if (flags & ~0x10000000) { errno = 95; return -1; }
+    unsigned long mask = act ? act->sa_mask.__bits[0] : 0;
+    __sighandler_t h = act ? act->sa_handler : SIG_DFL;
     if (h == SIG_ERR) { errno = 22; return -1; }
-    if (__pz_install(sig, h == SIG_DFL ? 0 : h == SIG_IGN ? 1 : 2, 0) < 0) return -1;
-    __pz_signals.handlers[sig] = h;
+    int prev = __pz_install(sig, !act ? -1 : h == SIG_DFL ? 0 : h == SIG_IGN ? 1 : 2, flags, mask);
+    if (prev < 0) return -1;
+    if (old) {
+        memset(old, 0, sizeof *old);
+        old->sa_handler = prev == 0 ? SIG_DFL : prev == 1 ? SIG_IGN : __pz_signals.handlers[sig];
+        old->sa_mask.__bits[0] = __pz_signals.masks[sig];
+        old->sa_flags = __pz_signals.flags[sig];
+    }
+    if (act) {
+        __pz_signals.handlers[sig] = h;
+        __pz_signals.masks[sig] = mask;
+        __pz_signals.flags[sig] = flags;
+    }
     return 0;
 }
 

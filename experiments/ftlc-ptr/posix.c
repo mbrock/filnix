@@ -15,6 +15,7 @@
 #include <sys/shm.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <termios.h>
 #include <time.h>
@@ -117,6 +118,8 @@ int main(int argc, char **argv, char **envp) {
     case 40: return getaddrinfo(shortbuf, NULL, NULL, NULL);
     case 41: return inet_pton(AF_INET, "127.0.0.1", shortbuf);
     case 42: return getentropy(shortbuf, 2);
+    case 43: return syscall(SYS_landlock_create_ruleset, shortbuf, 8UL, 0);
+    case 44: return sigfillset((void *)shortbuf);
     }
 
     struct addrinfo hints = {.ai_flags = AI_CANONNAME, .ai_family = AF_INET}, *list;
@@ -185,10 +188,20 @@ int main(int argc, char **argv, char **envp) {
     if (time(&t) <= 0 || !t || clock_gettime(CLOCK_MONOTONIC, &ts) || ts.tv_nsec >= 1000000000) return 5;
     if (clock_getres(CLOCK_MONOTONIC, NULL) || clock_getres(CLOCK_MONOTONIC, &ts) ||
         (!ts.tv_sec && !ts.tv_nsec) || gettid() != getpid()) return 5;
-    struct sigaction action = {0};
+    if (syscall(-1L) != -1 || errno != ENOSYS) return 24;
+    sigset_t mask, prior;
+    siginfo_t info;
+    struct timespec zero = {0};
+    if (sigfillset(&mask) || sigdelset(&mask, SIGUSR2) || sigismember(&mask, SIGUSR2) ||
+        sigemptyset(&mask) || sigaddset(&mask, SIGUSR2) || sigprocmask(SIG_BLOCK, &mask, &prior) ||
+        kill(getpid(), SIGUSR2) || sigtimedwait(&mask, &info, &zero) != SIGUSR2 || info.si_signo != SIGUSR2 ||
+        sigprocmask(SIG_SETMASK, &prior, NULL)) return 25;
+    struct sigaction action = {0}, previous;
     action.sa_handler = handler;
+    action.sa_mask = mask;
     if (signal(SIGSEGV, handler) != SIG_ERR || errno != ENOTSUP ||
-        signal(SIGUSR1, SIG_IGN) == SIG_ERR || sigaction(SIGUSR1, &action, NULL)) return 6;
+        signal(SIGUSR1, SIG_IGN) == SIG_ERR || sigaction(SIGUSR1, &action, &previous) || previous.sa_handler != SIG_IGN ||
+        sigaction(SIGUSR1, NULL, &previous) || previous.sa_handler != handler || !sigismember(&previous.sa_mask, SIGUSR2)) return 6;
     char *live = strdup("live");
     errno = EDOM;
     if (raise(SIGUSR1) || calls != 1 || errno != EDOM || strcmp(message, "delivered") || strcmp(live, "live")) return 13;

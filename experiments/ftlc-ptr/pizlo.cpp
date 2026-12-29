@@ -16,6 +16,8 @@ static bool checked(const Function* f) {
     return !f->blocks.empty() && !f->fnptr_thunk &&
            (!f->is_runtime || f->user_body || pizlo_callbacks(f->name) ||
             f->name == "wcsnlen" ||
+            f->name == "sigdelset" || f->name == "sigaddset" || f->name == "sigismember" ||
+            f->name.starts_with("posix_spawn_file_actions_") || f->name == "__ftl_spawn_add" ||
             f->name == "FD_ZERO" || f->name == "FD_SET" || f->name == "FD_CLR" || f->name == "FD_ISSET" ||
             // C++ prelude methods share the caller's checked ABI. Only the
             // C helpers that never inspect native allocator metadata join it.
@@ -150,7 +152,7 @@ struct Images {
             case 0: case 1: case 17: case 18: case 19: case 20:  // read, write and their variants
             case 35: case 230: case 34: case 130: case 61:       // nanosleep, pause, sigsuspend, wait4
             case 42: case 43: case 44: case 45: case 48:         // connect, accept, sendto, recvfrom, shutdown
-            case 270: case 271: return true;                     // pselect6, ppoll
+            case 128: case 270: case 271: return true;           // rt_sigtimedwait, pselect6, ppoll
             case 72: case 73: case 74: case 75: case 162:        // fcntl, flock, fsync, fdatasync, sync
             case 217: case 257: case 285: return true;           // getdents64, openat, fallocate
             case 221: case 318: return true;                     // fadvise64, getrandom
@@ -1268,6 +1270,7 @@ struct Pass {
                 g->name == "__ftl_put_fmt_ptr" || g->name == "__ftl_put_fmt_char" || g->name == "__ftl_put_fmt_hexf" ||
                 g->name == "__ftl_pad" || g->name == "close" || g->name == "lseek" || g->name == "isatty" ||
                 g->name == "tcflow" || g->name == "tcflush" ||
+                g->name == "setpgid" || g->name == "tcsetpgrp" ||
                 g->name == "socket" || g->name == "listen" || g->name == "shutdown" ||
                 g->name == "__builtin_unreachable" || g->name == "_exit" || g->name == "getpid" || g->name == "getppid" ||
                 g->name == "getuid" || g->name == "geteuid" || g->name == "getgid" || g->name == "getegid" ||
