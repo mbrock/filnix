@@ -2814,7 +2814,7 @@ int __pz_os_ioctl(int fd, unsigned long request, va_list ap, void *al) {
     unsigned long n;
     switch (request) {
     case 0x5413: case 0x5414: n = 8; break; // TIOCGWINSZ, TIOCSWINSZ
-    case 0x541b: n = 4; break;              // FIONREAD
+    case 0x541b: case 0x5421: n = 4; break; // FIONREAD, FIONBIO
     default: errno = 95; return -1;
     }
     void *p;
@@ -2825,7 +2825,7 @@ int __pz_os_ioctl(int fd, unsigned long request, va_list ap, void *al) {
     if (!shadow || off % 8) __builtin_trap();
     void *d = __pz_unbox(shadow[off / 8]);
     unsigned long tmp = 0;
-    if (request == 0x5414) {
+    if (request == 0x5414 || request == 0x5421) {
         __pz_input(d, p, &tmp, n);
         return ioctl(fd, request, (long)&tmp);
     }

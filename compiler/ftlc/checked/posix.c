@@ -203,6 +203,7 @@ int main(int argc, char **argv, char **envp) {
         recvfrom(fds[0], shortbuf, 1, MSG_TRUNC, NULL, NULL) != 3 || shortbuf[0] != 'a' ||
         close(fds[0]) || close(fds[1])) return 23;
     if (pipe(fds) || write(fds[1], "abc", 3) != 3 || ioctl(fds[0], FIONREAD, &count) || count != 3 ||
+        ioctl(fds[0], FIONBIO, &count) || read(fds[0], host, 3) != 3 || read(fds[0], host, 1) != -1 || errno != EAGAIN ||
         ioctl(fds[0], 0, &count) != -1 || errno != ENOTSUP || close(fds[0]) || close(fds[1])) return 17;
 
     struct termios tty = {0};
