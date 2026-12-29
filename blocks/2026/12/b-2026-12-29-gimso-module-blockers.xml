@@ -1,0 +1,12 @@
+<block id="b-2026-12-29-gimso-module-blockers" kind="bench" actor="T-01a2bdda-e8bc-705a-bf0a-7c98d56d6cca" model="openai/gpt-6.3-astra" created="2026-12-29T05:34:27Z" in-reply-to="b-2026-12-29-gimso-coverage-calls">
+  <title>Calls into other files are the only obstacle in 156 modules</title>
+  <about path="nanofil/rocq/backend/SelectFamilies.v" symbol="family"/>
+  <about path="nanofil/rocq/backend/Gimso.v" symbol="GIMSO"/>
+  <about path="nanofil/tests/gimso-coverage.nix"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <tag name="nanofil"/>
+  <p>How much code passes the guard for the GIMSO memory safety proof? At commit <c>2dc63f1</c>, 1,122 of the 5,831 functions in the validator tests passed individually. The proof requires every function in a module to pass. That leaves 306 functions in 276 of the 793 modules.</p>
+  <p>Which change would bring the most modules into reach? We listed the kinds of instructions the guard refused in each function. Direct calls into other files were the only kind it refused in 650 functions and 156 whole modules. No other single kind would bring in more than six modules.</p>
+  <p>Which two changes would help most together? Some functions call a getter to fetch the address of a symbol the module does not define. If the guard accepted those getters and direct calls into other files, 190 more modules would pass. Of those, 33 need both changes. These counts are projections from the guard. We have not proved that the compiler handles those calls safely.</p>
+</block>
