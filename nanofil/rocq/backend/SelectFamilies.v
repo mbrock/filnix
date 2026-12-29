@@ -12,6 +12,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory
   Amd64Compiled Amd64File Amd64EmitSetup Amd64FlightAdd Amd64AuditDecode Located LocatedAllocation LocatedTyped Gimso SelectRep SelectFile
   SelectLayout SelectEdges SelectFragment SelectCopy SelectMoves SelectJump SelectReturn SelectEntry SelectDriver SelectInv SelectWindows.
 From Backend Require Import SelectInstall SelectHomes Amd64NativeHeap.
+From Backend Require Import SelectIdentity.
 From Backend Require SelectRuntime SelectGate SelectSegmentsExample SelectCall SelectFlight SelectAdjust LocatedCuts.
 From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCount SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectDivide SelectFloat SelectTruncate
   SelectTyped SelectBranch SelectGoto SelectPhi SelectLoadForm SelectLoad SelectStoreForm SelectStore.
@@ -181,9 +182,12 @@ Definition silent_word x d k src input := has_temp x d k && has_temp x src input
   match emitted x with [] => true | _ => false end.
 
 Definition fam_silent x := match action x with
-  | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let d (W as k) Copy [Tmp src]))))
-  | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let d (L as k) Copy [Tmp src])))) => silent_word x d k src k
-  | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let d L Ptoi [Tmp src])))) => silent_word x d L src P
+  | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let d W o args)))) =>
+      match same_input true o args with Some src => silent_word x d W src W | None => false end
+  | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let d L o args)))) =>
+      match same_input false o args with
+      | Some src => silent_word x d L src L
+      | None => match o,args with Ptoi,[Tmp src] => silent_word x d L src P | _,_ => false end end
   | _ => false end.
 
 Definition simple_edge x eb t tag :=
@@ -1560,16 +1564,16 @@ Proof.
     + apply name_eqb_false in Eq. destruct Write as [[->|[]]|Changed]; congruence.
 Qed.
 
-Lemma silent_spec x : fam_silent x = true -> exists n eb k idx d (width : option bool) src,
+Lemma silent_spec x : fam_silent x = true -> exists n eb k idx d (width : option bool) src o args,
   let cls := match width with Some true => W | _ => L end in
-  let op := match width with Some _ => Copy | None => Ptoi end in
-  action x = Instruction n eb k (EPlain idx (PInst (FPlain (Let d cls op [Tmp src])))) /\
+  action x = Instruction n eb k (EPlain idx (PInst (FPlain (Let d cls o args)))) /\
+  (match width with Some half => same_input half o args = Some src | None => o = Ptoi /\ args = [Tmp src] end) /\
   silent_word x d cls src (match width with Some _ => cls | None => P end) = true.
 Proof.
   unfold fam_silent. repeat match goal with |- context [match ?t with _ => _ end] =>
     destruct t eqn:?; try discriminate end; intro Test; do 5 eexists;
     [exists (Some true)|exists (Some false)|exists None].
-  all: eexists; split; [reflexivity|exact Test].
+  all: do 3 eexists; split; [reflexivity|split; [|exact Test]]; auto.
 Qed.
 
 Lemma silent_step x c l pc u : site os md x l pc -> rel c l pc u -> fam_silent x = true ->
@@ -1577,7 +1581,7 @@ Lemma silent_step x c l pc u : site os md x l pc -> rel c l pc u -> fam_silent x
     (remaining next < remaining l)%nat.
 Proof.
   intros (X & Fn & List & Match) Inv Ok.
-  destruct (silent_spec x Ok) as (n & eb & k & idx & d & width & src & Act & Test).
+  destruct (silent_spec x Ok) as (n & eb & k & idx & d & width & src & o & args & Act & SameOp & Test).
   unfold silent_word in Test. rewrite !andb_true_iff in Test. destruct Test as [[[D S] Share] Empty].
   destruct (emitted x) eqn:Lines; [|discriminate].
   assert (No : resumes os md x = []) by (unfold resumes; now rewrite Lines).
@@ -1592,8 +1596,8 @@ Proof.
     destruct Match as [[-> At]|[Bad _]]; [|rewrite No in Bad; contradiction].
     destruct At as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & Form).
     set (cls := match width with Some true => W | _ => L end) in *.
-    set (i := Let d cls (match width with Some _ => Copy | None => Ptoi end) [Tmp src]) in *.
-    assert (Src : source g = [i]) by (unfold i,cls; destruct width as [[]|]; exact Form).
+    set (i := Let d cls o args) in *.
+    assert (Src : source g = [i]) by (destruct width as [[]|]; exact Form).
     rewrite Src in Point. injection Point as -> -> ->.
     assert (Al : aligned (lowered x) b eb ((pre ++ [g]) ++ post)) by (rewrite <- app_assoc; exact Aligned).
     destruct (suffix_site os md x X List n b eb (pre ++ [g]) post B E Al) as (_ & locs & rest & Parts & Skip & Next).
@@ -1613,24 +1617,24 @@ Proof.
     assert (Steps : lreachable ge lo here last).
     { eapply rt_trans; [apply rt_step|exact (skip_locations ge lo _ st locals cs _ locs rest _ m fuel Skip)].
       destruct width as [half|].
-      2: { rewrite <- Pm in DI,DK,SI,Dst,From.
+      2: { destruct SameOp as [-> ->]. rewrite <- Pm in DI,DK,SI,Dst,From.
            destruct (Reads src P (or_introl eq_refl) SI) as (v & Value & Read & _).
            eapply ptoi_step; [exact DI|exact DK|congruence|exists v; now split]. }
+      pose proof (proj1 (same_spec half o args src d SameOp)) as Used.
       assert (Input : word_input x cls (Tmp src) = true) by (unfold word_input,register_input; now rewrite From,S).
       destruct (input_at x s0 st locals cs (b_label b) (i :: locs ++ rest) (b_jump b) m fuel u half (Tmp src) X Input
         ltac:(intros t off Eq _ Home; injection Eq as Eq; subst t; congruence)
-        ltac:(intros t Eq; injection Eq as Eq; subst t; now left) State Reads) as [raw [Lookup _]].
+        ltac:(intros t Eq; injection Eq as Eq; subst t; exact Used) State Reads) as [raw [Lookup _]].
       set (z := wrap (width half) raw).
       specialize (Lookup ge).
-      rewrite <- Pm in DI,DK,SI,Dst,From. destruct (Reads src cls (or_introl eq_refl) SI) as (v & Value & Read & Canon).
+      rewrite <- Pm in DI,DK,SI,Dst,From. destruct (Reads src cls Used SI) as (v & Value & Read & Canon).
       change (lookup src (view (lo_place lo (fn x)) st) = Some v) in Value.
       assert (Eq : v = WInt z).
       { unfold value_x in Lookup. rewrite Value in Lookup. change (word_at_class cls v = Some (WInt z)) in Lookup. congruence. }
       subst v.
-      eapply copy_step with (x:=z); [unfold cls; destruct half; auto| |exact DI|exact DK| |intros h _; reflexivity].
-      - exact Lookup.
-      - change (read_temp (lo_place lo (fn x)) st src cls = Some (WInt z)) in Read.
-        unfold cls in *. destruct half; cbn [read_temp] in Read |- *; now rewrite Dst, <- From. }
+      eapply identity_step with (half:=half) (x:=z); [exact SameOp|exact Lookup|apply wrap_wrap|exact DI|exact DK|].
+      change (read_temp (lo_place lo (fn x)) st src cls = Some (WInt z)) in Read.
+      unfold cls in *. destruct half; cbn [SelectCompare.int_class read_temp] in Read |- *; now rewrite Dst, <- From. }
     assert (Site : exists y, site os md y last (start os x)) by (unfold start; rewrite Act; now apply Next).
     destruct Site as [y Site]. exists y,last. split; [exact Steps|]. split; [exact Site|]. split.
     + constructor; try assumption.
@@ -1804,6 +1808,15 @@ Example silent_chain : let file := [IFunc ir_fn{ "export" "chain"() -> (RClass W
   @"start": %"x" : W = Copy #42; %"y" : W = Copy %"x"; %"z" : W = Copy %"y" => ret %"z"
 } }] in List.length (filter fam_silent (items file)) = 2%nat /\ all_in_family family file = true.
 Proof. vm_compute. now split. Qed.
+
+Example silent_arithmetic : let file := [IFunc ir_fn{ "export" "identities"(W %"x") -> (RClass W) {
+  @"start": %"a" : W = Add #0, %"x"; %"b" : W = Sub %"a", #0;
+            %"c" : W = Sar %"b", #32; %"d" : W = Shl %"c", #64;
+            %"e" : W = Shr %"d", #0; %"f" : W = Add %"e", #1 => ret %"f"
+} }] in Validate.valid file = Some true /\
+  match force_pieces (module_code_allocated file) with Some _ => True | None => False end /\
+  List.length (filter fam_silent (items file)) = 5%nat.
+Proof. vm_compute. repeat split. Qed.
 
 Example copy_covered : all_in_family family [IFunc ir_fn{ "export" "copy"() -> (RClass W) {
   @"start": %"d" : W = Copy #42 => ret %"d"
