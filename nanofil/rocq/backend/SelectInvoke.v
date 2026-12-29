@@ -5,7 +5,7 @@
 From Stdlib Require Import List String Bool ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance Steps.
 From Nanofil Require Interval Evidence.
-From Backend Require Import SelectCallee SelectWindows SelectHomes SelectInstall Amd64Survives.
+From Backend Require Import SelectCallee SelectWindows SelectHomes SelectInstall Amd64Survives SelectPacket.
 From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditWorld Amd64AuditInterface
   Amd64AuditCompiler Amd64Compiled Amd64File Amd64StaticUsesLines Amd64LoopGuard
@@ -147,9 +147,9 @@ Theorem invoke_segment hs c s u pc f st b lead rest j cs m fuel pl rc d name sig
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
   result_home pm rc d ->
-  sent rc s u (view pm st) args xs v ->
-  (forall K ro p, SelectRetained.active_demands w md c l u K ro -> xs = [WPtr p] ->
-    SelectRuntime.home_lower w K m ro u (get_reg S64 RCX v) (ptr_cap p)) ->
+  (exists zs, packed rc s u (view pm st)
+    (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
+    args xs zs /\ (List.length zs <= List.length bank)%nat /\ v = SelectPacket.place bank zs u) ->
   find_fn ge name = Some (Semantics.Defined g) ->
   fn_ret g = destination_type rc d -> map fst (fn_params g) = map arg_class args -> fn_blocks g = first::bs -> variadic_func g = false ->
   (forall entry, packet g xs entry ->
@@ -166,7 +166,7 @@ Theorem invoke_segment hs c s u pc f st b lead rest j cs m fuel pl rc d name sig
   segment FileCall.owned FileCall.result a hs ge lo (cuts os md) after c false l pc u.
 Proof.
   intros outer pm res private target call pt l lf callers resume lines Ready Path Back Roots State Neg Skip
-    Member Suffix Plan Ctx Framed Depth Result Input Root Find Ret Params Blocks Fixed Load Label Cut
+    Member Suffix Plan Ctx Framed Depth Result (zs & Given & FitsBank & V) Find Ret Params Blocks Fixed Load Label Cut
     Resume Window Site Len Here Inside Exit.
   pose proof State as [(p & q & P & Q & Body) Area _ [ls [Chain Count]] _ Cont Align Limit _].
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
@@ -183,7 +183,14 @@ Proof.
   pose proof (direct_scalar md outer a parent ge pc f st [] b rest j cs m fuel res name dst args xs v
     g first bs init pl rc u ls off l target Prefix) as Run.
   cbn zeta in Run. rewrite <- Eq in Run.
-  specialize (Run Chain Plan Ctx Body Area Input Find Params Blocks Fixed Load Slot Fits Low Bot Pos Access Label Bound
+  assert (Unique : forall n k, In (k,n) (fn_params g) -> In (P,n) (fn_params g) -> k = P).
+  { pose proof (find_fn_in _ _ _ Find) as G. rewrite (proj1 Env) in G.
+    intros n k A B. apply (LocatedCuts.unique_class _ n k P (valid_function_temps _ _ Valid G));
+      unfold function_temps,Abi.body_params; rewrite Fixed; apply in_or_app; left; apply in_map_iff.
+    - now exists (k,n).
+    - now exists (P,n). }
+  assert (Input : sent rc s u (view pm st) args xs v) by (do 2 eexists; split; [exact Given|now split]).
+  specialize (Run Chain Plan Ctx Body Area Input Find Params Blocks Fixed Unique Load Slot Fits Low Bot Pos Access Label Bound
     Range ltac:(lia) Push ltac:(lia) Limit ltac:(rewrite (proj1 (proj2 Frame)); exact Bounds) ltac:(auto)).
   match type of Run with fragment _ _ _ _ ?post _ _ _ _ => assert (Outer : fragment a c ge lo post lines pc l u) end.
   { destruct Borrow as [->|[Borrow [at' Local]]]; [exact Run|]. rewrite Eq in Chain,Local.
@@ -194,17 +201,19 @@ Proof.
   intros dest next entry where' Reach (-> & -> & [h EqEntry] & Address & SP & [Saved Child] & Args) To.
   change (label_pc (output_lines os) target = Some where') in To. rewrite Label in To. injection To as <-.
   rewrite Framed in Child. split; [exact Cut|].
+  assert (SameV : unchanged u v) by (rewrite V; apply SelectPacket.placed,incl_refl).
+  destruct SameV as (Bytes & Mapped & Regs).
+  assert (Stack : stack v = stack u) by (apply Regs; cbn; intuition discriminate).
   destruct (pushed_entry _ _ _ _ _ _ (prepare private h (tls s) v) (address_of a resume) Chain Back Range Floor Aligned
-    ltac:(destruct Input,private; reflexivity) ltac:(destruct Input,private; reflexivity) ltac:(destruct Input,private; reflexivity))
+    ltac:(destruct private; exact Stack) ltac:(destruct private; exact Bytes) ltac:(destruct private; exact Mapped))
     as (Back' & Map & Change & Same & SP' & Align').
   fold private resume in EqEntry. rewrite <- EqEntry in Back',Map,Change,Same,SP',Align'.
   assert (NoStack : forall i, ~ In (LocStack i) (inputs g)).
-  { unfold inputs. destruct Input as [|half|]; destruct (fn_params g) as [|[k n] [|]]; try discriminate.
-    - intros i [].
-    - injection Params as ->. destruct half; intros i [Bad|[]]; discriminate.
-    - injection Params as ->. intros i [Bad|[Bad|[]]]; discriminate. }
+  { rewrite (packet_inputs _ _ _ _ _ _ _ _ _ Given FitsBank Params).
+    intros i Bad. apply in_map_iff in Bad as (r & Bad & _). discriminate. }
   assert (Size : List.length xs = List.length (fn_params g)).
-  { apply (f_equal (@List.length class)) in Params. rewrite !length_map in Params. destruct Input; exact (eq_sym Params). }
+  { apply (f_equal (@List.length class)) in Params. rewrite !length_map in Params.
+    now rewrite (proj1 (packed_size _ _ _ _ _ _ _ _ Given)),Params. }
   assert (Incoming : forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.metadata_kept w u entry ->
     SelectRetained.incoming_roots w md K m ro entry (lc_frame (entry_state g (init entry) first callers m fuel))).
   { intros K ro Active Meta n Param. change (In (P,n) (fn_params g)) in Param.
@@ -212,16 +221,13 @@ Proof.
     { unfold lo,layout_of. rewrite LocatedNeed.allocated_inventory. unfold function_temps,Abi.body_params. rewrite Fixed.
       apply in_or_app. left. apply in_map_iff. now exists (P,n). }
     pose proof (fun x => Load entry Args n P x Temp) as Loaded.
-    unfold bindings in Loaded. unfold args_of,inputs. cbn [lc_frame lf_fn entry_state].
-    destruct Input as [|half|src x lw cap Pair Val]; destruct (fn_params g) as [|[k nm] [|]]; try discriminate; try contradiction.
-    - injection Params as ->. destruct half; destruct Param as [Bad|[]]; discriminate.
-    - injection Params as ->. destruct Param as [EqN|[]]. injection EqN as ->.
-      specialize (Root K ro _ Active eq_refl).
-      assert (Lookup : forall (A : Type) (y : A), lookup n (put n y []) = Some y).
-      { intros. rewrite lookup_put_name. now rewrite (proj2 (name_eqb_true n n) eq_refl). }
-      exists (LocReg "d"),(LocReg "c"),(mkPtr (wrap S64 x) cap),(get_reg S64 RCX entry).
-      split; [apply Lookup|]. split; [apply Loaded,Lookup|]. split; [reflexivity|].
-      eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [|reflexivity|auto|auto|exact Meta]. rewrite EqEntry. destruct private; exact Root. }
+    set (world := World entry m ro (fun _ => CNone)).
+    pose proof (received _ _ _ _ _ _ _ _ g world Given FitsBank Params Unique
+      ltac:(intros r Lane; unfold world; cbn [initial]; rewrite EqEntry,<- V;
+        destruct Lane as [<-|[<-|[<-|[<-|[]]]]]; destruct private; reflexivity)) as Paired.
+    destruct (packet_root _ _ _ _ _ Paired Param) as (addr & low & p & lw & Src & Val & Word & Root).
+    exists addr,low,p,lw. split; [exact Src|]. split; [now apply Loaded|]. split; [exact Word|].
+    eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
   pose proof (push_live w md ge c f st [] b lead rest j cs m fuel res name args g first (init entry)
     pl rc s u ls entry Valid Plain Reads Env Ready Path Roots Skip Plan Ctx Body Chain (ex_intro _ rt Count)
     Saved Child Map Change Incoming) as NextRoots.
@@ -293,13 +299,7 @@ Definition decode_scalar op := match op with
   | EPlain idx (PAbi [AOrigin; AReserveResult Plan.Registers;
       AInvoke (TImplementation n sig) Plan.Registers ws;
       AResult Plan.Registers (ChSlots slots); AReleaseResult Plan.Registers]) =>
-    let packet := fun d : option name => match ws with
-    | [] => Some (idx,d,n,sig,[])
-    | [Wf W (SrcVal W src)] => Some (idx,d,n,sig,[Arg W src])
-    | [Wf L (SrcVal L src)] => Some (idx,d,n,sig,[Arg L src])
-    | [Wf L (SrcAddr src); Wf L (SrcLower low)] =>
-        if Validate.value_eqb src low then Some (idx,d,n,sig,[Arg P src]) else None
-    | _ => None end in
+    let packet := fun d : option name => option_map (fun args => (idx,d,n,sig,args)) (unpack ws) in
     match slots with [] => packet None | [KTmp d] => packet (Some d) | _ => None end
   | _ => None end.
 
@@ -307,8 +307,8 @@ Lemma decode_spec op idx d n sig args : decode_scalar op = Some (idx,d,n,sig,arg
   op = scalar_op idx d n sig args.
 Proof.
   unfold decode_scalar. repeat match goal with
-  | |- (if Validate.value_eqb ?v ?u then _ else _) = _ -> _ =>
-      destruct (Validate.value_eqb v u) eqn:Same; [apply Evidence.value_eqb_eq in Same; subst u|discriminate]
+  | |- option_map _ (unpack ?ws) = _ -> _ =>
+      destruct (unpack ws) eqn:Same; [apply unpack_spec in Same; subst ws|discriminate]
   | |- match ?v with _ => _ end = _ -> _ => destruct v; cbn beta zeta; try discriminate end.
   all: injection 1; intros; subst; reflexivity.
 Qed.

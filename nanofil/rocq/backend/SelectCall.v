@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout EmitInst Emit Regs Amd64Word Amd64Me
   Amd64AuditDecodeProof Amd64AllocatedHome Amd64StaticUsesLines Amd64EmitStack Amd64NativeHeap Amd64AuditWorld Amd64File.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
 From Backend Require Import Located LocatedAllocation Gimso SelectHeap SelectRep SelectStack SelectFile
-  SelectFragment SelectCopy SelectMoves SelectReturn SelectEntry SelectFlight SelectHomes.
+  SelectFragment SelectCopy SelectMoves SelectReturn SelectEntry SelectFlight SelectHomes SelectPacket.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -23,7 +23,7 @@ Lemma suspend ge lo f st locals b rest j cs m fuel res name args g xs fr init :
   loaded (lo_place lo (fr_fn fr)) (fr_env fr) init ->
   let saved := mkLFrame f st locals None (Exec b rest j) in
   lstep ge lo (mkLConfig (mkLFrame f st locals None (Exec b (Call res (Global name) args :: rest) j)) cs m fuel)
-    (mkLConfig (placed fr init) ((saved,mkPending res None)::cs) m fuel).
+    (mkLConfig (Located.placed fr init) ((saved,mkPending res None)::cs) m fuel).
 Proof.
   intros Args Find Frame Load saved.
   eapply lstep_call with (s0:=st) (suspended:=frame_of lo saved)
@@ -102,17 +102,6 @@ Definition direct_lines rc (private : bool) ws name :=
 
 Definition continuation (private : bool) pc := if private then S (S pc) else S (S (S pc)).
 
-Lemma pointer_lines rc private src target addr low :
-  rload rc src L "d" = [addr] -> rlower_load rc src "rcx" = [low] ->
-  direct_lines rc private (Abi.fast_args [Arg P src]) target = addr :: low :: direct_lines rc private [] target.
-Proof.
-  intros Addr Lower.
-  assert (Loc : typed_locations (Abi.fast_args [Arg P src]) Plan.Registers = ([LocReg "d";LocReg "c"],0,0)) by reflexivity.
-  destruct private; unfold direct_lines,rfast_call,rprivate_call; rewrite Loc;
-    cbn [Abi.fast_args flat_map app rtyped_register_args_acc rword_reg_load];
-    rewrite Addr; change (reg64 "c") with "rcx"; rewrite Lower; reflexivity.
-Qed.
-
 Section Arguments.
 Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout)
   (post : option target -> lconfig -> machine -> Prop).
@@ -159,31 +148,6 @@ Proof.
     eapply invoke; [exact Label|exact Bound|exact SP|exact Room|exact Push|exact (Reach h')|apply Done].
 Qed.
 
-Theorem one_argument pc rc d private name dst u l next e src x (half : bool) :
-  let k := if half then W else L in let v := set_reg S64 RDX (wrap (width half) x) u in
-  input_word half rc s u e src x -> slot (rc_cx rc) KThread = Some d -> fits_signed S32 (-d) = true ->
-  frame rc s u -> 0 <= at_slot s d -> limit s - 16 <= at_slot s d -> 8 <= d ->
-  accessible S64 (at_slot s d) u = true -> label_pc code name = Some dst ->
-  let resume := continuation private (S pc) in
-  (resume < List.length code)%nat -> 8 <= stack u <= stack s -> limit s - 16 <= stack u - 8 ->
-  accessible S64 (stack u - 8) u = true -> (forall h : havoc, lreachable ge lo l (next h)) ->
-  (forall h, post (Some (Named name)) (next h) (push_address (prepare private h (tls s) v) (address_of a resume))) ->
-  fragment a c ge lo post (direct_lines rc private [Wf k (SrcVal k src)] name) pc l u.
-Proof.
-  intros k v Input Slot Fits Frame Low Floor D Map Label resume Bound SP Room Push Reach Done.
-  destruct (return_load a c lo l rc u e src x half Input (proj1 Frame)) as (op & suf & args & Move & Safe & Run).
-  fold k in Move. assert (Lines : direct_lines rc private [Wf k (SrcVal k src)] name =
-    [Ins op suf args] ++ direct_lines rc private [] name).
-  { assert (Loc : typed_locations [Wf k (SrcVal k src)] Plan.Registers = ([LocReg "d"],0,0))
-      by (unfold k; destruct half; reflexivity).
-    destruct private; unfold direct_lines,rfast_call,rprivate_call; rewrite Loc;
-      cbn [rtyped_register_args_acc rword_reg_load]; rewrite Move; reflexivity. }
-  rewrite Lines. split; [exact Safe|]. intro h. rewrite Run. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
-  apply (fast_entry (S pc) rc d private name dst v l next Slot Fits); try assumption.
-  destruct Frame as (BP & Stack & Thread & Regs & Words). split; [exact BP|]. split; [exact Stack|].
-  split; [exact Thread|]. split; [|exact Words]. intros r CS Missing. unfold v.
-  rewrite get_set_reg_other by (destruct r; discriminate). now apply Regs.
-Qed.
 End Arguments.
 
 (** ## Suspending the caller
@@ -268,33 +232,16 @@ Proof.
   eapply chain_above; [exact Chain|]. intros p Range. apply Same; lia.
 Qed.
 
-Definition lower_argument f xs low cap := exists n addr p,
-  In (P,n) (fn_params f) /\ lookup n (args_of f) = Some (SelectInstall.Pointer addr low) /\
-  lookup n (bindings f xs) = Some (WPtr p) /\ cap = ptr_cap p.
-
 Definition packet f xs s := forall world, initial world = s ->
   SelectInstall.paired world (lower_argument f xs) (args_of f) (bindings f xs).
 
-(** The machine passes a pointer in two registers. The second word
-    comes from the caller's slot, even when the collector has changed it. *)
-Inductive sent rc s u e : list arg -> list Values.word -> machine -> Prop :=
-| no_args : sent rc s u e [] [] u
-| integer_arg (half : bool) src x : input_word half rc s u e src x ->
-    sent rc s u e [Arg (if half then W else L) src] [WInt (wrap (width half) x)]
-      (set_reg S64 RDX (wrap (width half) x) u)
-| pointer_arg src x lw cap : pair_input rc s u src x lw ->
-    (forall ge, value_x ge e P src = Some (WPtr (mkPtr (wrap S64 x) cap))) ->
-    sent rc s u e [Arg P src] [WPtr (mkPtr (wrap S64 x) cap)]
-      (set_reg S64 RCX lw (set_reg S64 RDX (wrap S64 x) u)).
+Definition sent rc s u e args xs v := exists R zs, packed rc s u e R args xs zs /\
+  (List.length zs <= List.length bank)%nat /\ v = place bank zs u.
 
 Lemma sent_values ge rc s u e args xs v : sent rc s u e args xs v -> map_option (arg_x ge e) args = Some xs.
 Proof.
-  intros [|half src x Input|src x lw cap Input Read]; [reflexivity| |]; cbn [map_option arg_x].
-  - rewrite (input_value _ _ _ ge _ _ _ half Input). reflexivity.
-  - now rewrite Read.
+  intros (R & zs & Given & _). exact (packed_values _ _ _ _ _ _ _ _ _ Given).
 Qed.
-
-Definition arg_class (a : arg) := match a with Arg k _ => k end.
 
 Lemma packet_frame_at g first bs xs : List.length xs = List.length (fn_params g) ->
   fn_blocks g = first::bs -> variadic_func g = false ->
@@ -304,9 +251,8 @@ Proof.
   intros Len Blocks Fixed. unfold call_frame. rewrite Blocks,Fixed,<- Len,Nat.ltb_irrefl,firstn_all. reflexivity.
 Qed.
 
-(** The caller moves an integer into RDX. For a pointer it also
-    moves the lower bound into RCX. We count both moves when we
-    compute the address where the caller resumes. *)
+(** Each register takes one move, so a pointer contributes two lines
+    to the distance between the call site and its return address. *)
 Theorem direct_scalar md outer {rt code} (a : addresses rt code) c ge pc f st locals b rest j cs m fuel
     res name dst args xs v g first bs init pl rc u links d start :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
@@ -319,6 +265,7 @@ Theorem direct_scalar md outer {rt code} (a : addresses rt code) c ge pc f st lo
   chain md outer cs s u links -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   body (lo_place lo f) rc s st u -> exit_area rc s u -> sent rc s u (view (lo_place lo f) st) args xs v ->
   find_fn ge name = Some (Defined g) -> map fst (fn_params g) = map arg_class args -> fn_blocks g = first::bs -> variadic_func g = false ->
+  (forall n k, In (k,n) (fn_params g) -> In (P,n) (fn_params g) -> k = P) ->
   (forall entry, packet g xs entry ->
     loaded (lo_place lo g) (bindings g xs) (init entry)) ->
   slot (rc_cx rc) KThread = Some d -> fits_signed S32 (-d) = true ->
@@ -337,28 +284,20 @@ Theorem direct_scalar md outer {rt code} (a : addresses rt code) c ge pc f st lo
     packet g xs entry)
     (direct_lines rc private (Abi.fast_args args) target) pc start u.
 Proof.
-  intros sy lo s private target saved callers resume Prefix Chain Plan Ctx State Area Sent Find Params Blocks Fixed Loaded Slot Fits Low Floor D Map
+  intros sy lo s private target saved callers resume Prefix Chain Plan Ctx State Area Sent Find Params Blocks Fixed Unique Loaded Slot Fits Low Floor D Map
     Label Bound Range Room Push Apart Limit Slots Link.
   set (arrive := fun h => push_address (prepare private h (tls s) v) (address_of a resume)).
+  pose proof Sent as (R & zs & Given & FitsBank & V).
+  destruct (packed_size _ _ _ _ _ _ _ _ Given) as [Count Size].
+  assert (Same : unchanged u v) by (rewrite V; apply placed,incl_refl).
+  destruct Same as (B & M & G).
+  assert (Stack : stack v = stack u) by (apply G; cbn; intuition discriminate).
+  assert (Base : get_reg S64 RBP v = get_reg S64 RBP u) by (apply G; cbn; intuition discriminate).
   assert (Len : List.length xs = List.length (fn_params g)).
-  { apply (f_equal (@List.length class)) in Params. rewrite !length_map in Params. destruct Sent; exact (eq_sym Params). }
+  { apply (f_equal (@List.length class)) in Params. rewrite !length_map in Params. lia. }
   assert (Incoming : forall h, packet g xs (arrive h)).
-  { intros h w Initial. unfold lower_argument,args_of,bindings,inputs. destruct Sent as [|half src x Input|src x lw cap Input Read];
-      destruct (fn_params g) as [|[k n] [|]]; try discriminate; [exact (fun _ => I)| |].
-    2: { injection Params as ->. apply SelectInstall.paired_put; [exact (fun _ => I)|]. split.
-         - change (Some (root_word w RDX) = Some (wrap S64 x)). unfold root_word. rewrite Initial.
-           unfold arrive. destruct private; change (Some (wrap S64 (wrap S64 (wrap S64 x))) = Some (wrap S64 x)); now rewrite !wrap_wrap.
-         - exists n,(LocReg "d"),(mkPtr (wrap S64 x) cap). split; [now left|].
-           assert (Same : forall (A : Type) (y : A), lookup n (put n y []) = Some y).
-           { intros. rewrite lookup_put_name. now rewrite (proj2 (name_eqb_true n n) eq_refl). }
-           split; [apply Same|]. split; [apply Same|reflexivity]. }
-    injection Params as ->. set (y := wrap (width half) x) in *. assert (Word : root_word w RDX = y).
-    { unfold root_word. rewrite Initial. transitivity (get_reg S64 RDX (set_reg S64 RDX y u));
-        [unfold arrive; destruct private; reflexivity|].
-      rewrite get_set_reg_same by easy. unfold y. apply wrap_wider. destruct half; cbn; lia. }
-    destruct half; apply SelectInstall.paired_put; try exact (fun _ => I).
-    - change (Some (wrap S32 (root_word w RDX)) = Some y). rewrite Word. unfold y. now rewrite wrap_wrap.
-    - change (Some (root_word w RDX) = Some y). now rewrite Word. }
+  { intros h w Initial. apply (packet_pair _ _ _ R). eapply received; [exact Given|exact FitsBank|exact Params|exact Unique|].
+    intros r Lane. rewrite Initial,<- V. unfold arrive. destruct Lane as [<-|[<-|[<-|[<-|[]]]]]; destruct private; reflexivity. }
   set (next := fun h => entry_state g (init (arrive h)) first callers m fuel).
   assert (Reach : forall h, lreachable ge lo start (next h)).
   { intro h. eapply rt_trans; [exact Prefix|]. apply rt_step. eapply suspend with (g:=g) (xs:=xs)
@@ -368,34 +307,28 @@ Proof.
   match goal with |- fragment _ _ _ _ ?post _ _ _ _ => assert (Done : forall h, post (Some (Named target)) (next h) (arrive h)) end.
   { intro h. split; [reflexivity|]. split; [reflexivity|]. split; [now exists h|]. split; [now apply saved_address|]. split.
     { destruct (body_frame _ _ _ _ _ State) as (BP & SP & _).
-      unfold arrive. rewrite pushed_stack by (destruct Sent,private; exact (proj1 Range)).
-      destruct Sent,private; change (wrap S64 (stack u - 8 + 8) = get_reg S64 RBP u - depth rc);
-        replace (stack u - 8 + 8) with (stack u) by lia; rewrite wrap_small by apply get_reg_range;
-        now rewrite BP,SP. }
+      unfold arrive. rewrite pushed_stack by (destruct private; change (8 <= stack v); lia).
+      destruct private; change (wrap S64 (stack v - 8 + 8) = get_reg S64 RBP v - depth rc);
+        replace (stack v - 8 + 8) with (stack v) by lia; rewrite wrap_small by apply get_reg_range;
+        now rewrite Stack,Base,BP,SP. }
     split.
     + eapply push_frame with (before:=u) (pl:=pl); try eassumption;
-        try solve [destruct Sent,private; reflexivity].
+        try solve [destruct private; first [exact Stack|exact B|exact Base]].
       * destruct private; change (get_reg S64 RDI (set_reg S64 RDI (tls s) v) = tls s);
           rewrite get_set_reg_same by easy; apply wrap_wrap.
-      * intros r CS. destruct Sent,private,r; reflexivity.
+      * intros r CS. destruct private,r; apply G; cbn; intuition discriminate.
     + exact (Incoming h). }
-  unfold arrive,resume in *. destruct Sent as [|half src x Input|src x lw cap Input Read].
-  - cbn [Abi.fast_args flat_map List.length] in *.
-    rewrite Nat.add_0_r in *. exact (fast_entry a c ge lo _ pc rc d private target dst u start next Slot Fits
-      (body_frame _ _ _ _ _ State) Low Floor D Map Label Bound Range Room Push Reach Done).
-  - set (k := if half then W else L) in *.
-    assert (Fast : Abi.fast_args [Arg k src] = [Wf k (SrcVal k src)]) by (unfold k; destruct half; reflexivity).
-    rewrite Fast in *. cbn [List.length] in *. rewrite Nat.add_1_r in *.
-    exact (one_argument a c ge lo _ pc rc d private target dst u start next _ src x half Input Slot Fits
-      (body_frame _ _ _ _ _ State) Low Floor D Map Label Bound Range Room Push Reach Done).
-  - destruct (pair_loads a c lo rc u start src x lw Area (proj1 (body_frame _ _ _ _ _ State)) Input)
-      as [(op & suf & operands & Addr & Safe & Step) (op' & suf' & operands' & Lower & Safe' & Step')].
-    rewrite (pointer_lines _ _ _ _ _ _ Addr Lower). split; [exact Safe|]. intro h. rewrite Step. exists start. split; [apply rt_refl|]. left. split; [reflexivity|].
-    split; [exact Safe'|]. intro h'. rewrite Step'. exists start. split; [apply rt_refl|]. left. split; [reflexivity|].
-    replace (pc + List.length (Abi.fast_args [Arg P src]))%nat with (S (S pc)) in * by (cbn; lia).
-    apply (fast_entry a c ge lo _ (S (S pc)) rc d private target dst _ start next Slot Fits); try assumption.
-    destruct (body_frame _ _ _ _ _ State) as (BP & Stack & Thread & Regs & Words). split; [exact BP|]. split; [exact Stack|].
-    split; [exact Thread|]. split; [|exact Words]. intros r CS Missing. destruct r; apply Regs; assumption.
+  unfold direct_lines. rewrite (packet_lines _ _ _ _ _ _ _ _ target private Given FitsBank).
+  pose proof (body_frame _ _ _ _ _ State) as Frame.
+  eapply run_packet; [exact Area|exact (proj1 Frame)|exact Given|apply incl_refl|repeat split; auto|exact FitsBank|].
+  rewrite <- V,<- Size. apply (fast_entry a c ge lo _ _ rc d private target dst v start next Slot Fits); try assumption.
+  - destruct Frame as (BP & SP & Thread & Regs & Words). rewrite <- Base in BP. rewrite <- Stack in SP.
+    split; [exact BP|]. split; [exact SP|]. split; [exact Thread|]. split; [|now rewrite B].
+    intros r CS Missing. rewrite G by (destruct r; cbn; intuition discriminate). now apply Regs.
+  - unfold accessible. now rewrite M.
+  - now rewrite Stack.
+  - now rewrite Stack.
+  - unfold accessible. now rewrite Stack,M.
 Qed.
 
 (** ## Returning to the caller
