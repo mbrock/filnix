@@ -1117,6 +1117,67 @@ Proof.
   eapply effects_preserve; eauto.
 Qed.
 
+(** A [[capability]] can outlive its object. The region table still
+    records its identity after the object has been freed. *)
+Definition known m i := exists r, object_region i (m_regions m) = Some r.
+Definition named m c := match c with Obj i | Ro i => known m i | _ => True end.
+
+(** The caller supplies the initial sources. An outside call may also
+    copy a shadow slot or use an object it allocated itself. *)
+Definition registered m sources born :=
+  (forall a, named m (m_aux m a)) /\
+  (forall s, In s sources -> named m (ptr_cap (span_ptr s))) /\
+  (forall i, In i born -> known m i).
+
+Lemma available_named m sources born c : registered m sources born ->
+  available_cap sources born m c -> named m c.
+Proof.
+  intros [A [S B]] [->|[(s & I & ->)|[(s & a & _ & _ & _ & _ & ->)|(i & I & [-> | ->])]]];
+    simpl; auto.
+Qed.
+
+Lemma named_mono m t c : ids m t -> named m c -> named t c.
+Proof. destruct c; simpl; auto; intros H [r E]; eapply H; eauto. Qed.
+
+(** A write can copy only an available capability. An allocation
+    registers the new identity before the next effect can use it. *)
+Lemma effects_registered src roots rel req s m born t u born' :
+  effects src roots rel req s m born t u born' -> registered m src born -> registered u src born'.
+Proof.
+  intro Path. induction Path; intros Reg; auto.
+  - apply IHPath. destruct H as [Ids [_ [_ A]]]. destruct Reg as [M [S B]].
+    split; [|split].
+    + intro a. apply (named_mono m _ _ Ids). destruct (A a) as [->|Av]; auto.
+      eapply available_named; [repeat split; eassumption|exact Av].
+    + intros x I. exact (named_mono m _ _ Ids (S x I)).
+    + intros i I. destruct (B i I) as [r L]. exact (Ids i r L).
+  - apply IHPath. destruct Reg as [M [S B]]. set (q := heap_req align size).
+    assert (Ids : ids m (allocated m q base)).
+    { intros i r L. cbn [allocated m_regions object_region r_id].
+      destruct (oid_eqb (new_id m base) i); eauto. }
+    split; [|split].
+    + intro a. exact (named_mono m _ _ Ids (M a)).
+    + intros x I. exact (named_mono m _ _ Ids (S x I)).
+    + intros i [<-|I].
+      * unfold known. cbn [allocated m_regions object_region r_id]. rewrite oid_eqb_refl. eauto.
+      * destruct (B i I) as [r L]. exact (Ids i r L).
+Qed.
+
+(** Every object capability left in shadow memory or returned to the
+    caller names an identity in the final region table. *)
+Theorem invoke_registered world (spec : contract world) r args xs s m w trace ending t u w' :
+  invoke spec r args xs s m w trace ending t u w' ->
+  registered m (contract_sources spec xs m w) [] ->
+  (forall a, named u (m_aux u a)) /\ forall vs, ending = CallReturn vs ->
+    Forall (fun x => match x with WPtr p => named u (ptr_cap p) | WLimit c _ => named u c | _ => True end) vs.
+Proof.
+  intros H Reg. destruct H as [tr e t u w' born _ _ [P _] _ _ Ret _ | why tr t u w' born _ _ [P _] _ _];
+    pose proof (effects_registered _ _ _ _ _ _ _ _ _ _ P Reg) as Final;
+    split; [exact (proj1 Final)| |exact (proj1 Final)|intros ? E; discriminate].
+  intros vs E. destruct (Ret vs E) as [_ A]. eapply Forall_impl; [|exact A].
+  intros x Ax. destruct x; simpl in *; auto; eapply available_named; eauto.
+Qed.
+
 (** The largest legal allocation request asks for one byte less than
     2^48 bytes, and rounding that request up to a 16-byte boundary
     with [heap_req] reserves an extent of 2^48 bytes. *)

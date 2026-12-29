@@ -39,6 +39,27 @@ Proof.
       destruct (object_region _ _) eqn:Found; discriminate.
 Qed.
 
+(** A use slot names the allocation through its [[capability]]. A live
+    object needs its own header. A freed object may instead use the
+    collector's shared empty header. *)
+Lemma use_header K m ro arrays v lw c :
+  heap_on K m ro arrays v -> lower_on K m ro v lw c ->
+  c <> CNone -> (forall f, c <> Fn f) ->
+  exists i obj, c = object_cap i (ro i) /\ object_region i (m_regions m) = Some obj /\
+    ((lw = addr i /\ header_at (set_reg S64 RCX lw v) lw obj (ro i)) \/
+     (r_life obj = Freed /\ r_end obj = addr i /\ lw <> addr i /\ singleton_at v lw)).
+Proof.
+  intros Heap [[[Root Kept]|(b & obj & Found & Dead & End & Cap & Cases)]|(f & -> & _)] Data NotFn.
+  - destruct Root as [|b obj Found]; [contradiction|].
+    destruct Kept as [Bad|(i & EqCap & Kept)]; [contradiction|].
+    assert (i = b) by (unfold object_cap in EqCap; destruct (ro b), (ro i); congruence). subst i.
+    exists b,obj. split; [reflexivity|]. split; [exact Found|]. left. split; [reflexivity|].
+    exact (headers_on _ _ _ _ _ Heap b obj Kept Found).
+  - exists b,obj. split; [exact Cap|]. split; [exact Found|].
+    destruct Cases as [[-> Header]|Other]; [now left|right; tauto].
+  - exfalso. now apply (NotFn f).
+Qed.
+
 (** The collector may redirect a pointer to a shared empty object.
     Both half checks test the free flag, so the singleton and the
     original object give the same answer even when their bounds differ. *)
@@ -50,16 +71,10 @@ Theorem retained_half K m ro arrays v lw c cx u side n r al :
   lw <> 0 /\ exists pass, access_decision (access_res m (get_reg S64 RAX u) c n r al) = Some pass /\
     decides (heap_check cx (HalfCheck side 0 n r al) k) u (check_fail_label cx k) pass.
 Proof.
-  intros Heap [[[Root Kept]|(b & obj & Found & Dead & End & -> & Cases)]|(f & -> & _)] B M L Width [pass [Half Eq]] k.
-  3: discriminate.
-  - destruct Root as [|b obj Found]; [discriminate|].
-    destruct Kept as [Bad|Kept]; [destruct (ro b); discriminate|].
-    destruct Kept as (i & EqCap & Kept). assert (i = b) by (unfold object_cap in EqCap; destruct (ro b), (ro i); congruence). subst i.
-    pose proof (header_reloaded _ _ _ _ _ B M L (headers_on _ _ _ _ _ Heap b obj Kept Found)) as H.
-    split; [pose proof (lower_range _ _ _ _ H); lia|]. exists pass. split; [exact Eq|].
-    destruct (half_check_correct cx u m b obj (ro b) side n r al H Found Width) as (answer & Pass & D).
-    rewrite Half in Pass. now injection Pass as <-.
-  - destruct Cases as [[-> Header]|[_ [Header _]]]; split; try (pose proof (lower_range _ _ _ _ Header); lia).
+  intros Heap Slot B M L Width [pass [Half Eq]] k.
+  destruct (use_header _ _ _ _ _ _ _ Heap Slot ltac:(intros ->; discriminate)
+    ltac:(intros f ->; discriminate)) as (b & obj & -> & Found & Cases).
+  destruct Cases as [[-> Header]|[Dead [End [_ [Header _]]]]]; split; try (pose proof (lower_range _ _ _ _ Header); lia).
     + exists pass. split; [exact Eq|]. destruct (half_check_correct cx u m b obj (ro b) side n r al
         (header_reloaded _ _ _ _ _ B M L Header) Found Width) as (answer & Pass & D).
       rewrite Half in Pass. now injection Pass as <-.
