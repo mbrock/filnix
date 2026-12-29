@@ -196,8 +196,80 @@ let report_blockers () =
     | None -> "no driver plan" | Some ks when Kinds.is_empty ks -> "none (module only)"
     | Some ks -> String.concat ", " (Kinds.elements ks)))
 
-(* The extracted family decides admission. Attribute every failed guard,
-   since removing one restriction may still leave another at the same site. *)
+(* Follow load_item and store_item in pattern and guard order. The
+   histogram counts a site once even if several operands are spilled. *)
+let full_checks = ["check + scalar load"; "flight check + scalar load";
+                   "check + scalar store"; "flight check + scalar store"]
+
+let access_miss x ord eb off op =
+  let rc = x.context in
+  let missing n = Option.is_none (nm_find n rc.rc_reg) in
+  let location n role = role ^ (if spilled x n then " slot" else " without home") in
+  let check p ptr delta n r al a data k z =
+    match a, delta, data with
+    | _ when missing p -> location p "pointer"
+    | ALoad (d,_,_,_,_),_,_ when missing d -> location d "destination"
+    | _ when Option.is_none (slot rc.rc_cx (KLower (KTmp p))) -> "missing lower slot"
+    | _,Some (Const i),_ when Option.is_none (integer_immediate false i) -> "displacement"
+    | _,Some (Tmp i),_ when not (temp x i L) -> "index class"
+    | _,Some (Tmp i),_ when not (kept x i) -> "index not kept"
+    | _,Some (Tmp i),_ when missing i -> location i "index"
+    | _,Some (Global _),_ -> "global index"
+    | _ when not rc.rc_framed -> "frameless"
+    | _ when not (has_kind x n r al) -> "check kind"
+    | _ when Big_int_Z.gt_big_int (operand_size z) n -> "width exceeds check"
+    | _ when not (temp x p P) -> "pointer class"
+    | _ when not (kept x p) -> "base not kept"
+    | _,_,Global _ -> "global value"
+    | _,_,Tmp d when not (temp x d k) -> "data class"
+    | _,_,Tmp d when not (kept x d) -> "data not kept"
+    | _,_,Tmp d when missing d -> location d "value"
+    | _,Some _,_ when not (temp x ptr P) -> "folded pointer class"
+    | _,Some _,_ when kept x ptr -> "folded pointer kept"
+    | _ -> match List.nth_opt x.fn.fn_blocks ord with
+      | None -> "missing block"
+      | Some b when not (original_at true b eb off op) ->
+          let start = preceding (List.take off eb.eb_insts) in
+          let chunk = List.filter unlocated b.b_insts |> List.drop start |> List.take (source_count op) in
+          let reason = match List.find (fun i -> not (source_check true i)) chunk with
+            | Let (_,_,CheckAhead _,_) -> "CheckAhead"
+            | Let (_,_,RenewIf _,_) -> "RenewIf"
+            | Let (_,_,CheckLimit _,_) -> "CheckLimit"
+            | _ -> assert false in
+          "original_at: " ^ reason
+      | Some _ when not (List.for_all no_local (emitted x)) -> "no_local"
+      | Some _ -> failwith "unclassified full-check rejection" in
+  let zero i = Big_int_Z.sign_big_int i = 0 in
+  let access base n r al a =
+    let address use = match base with
+      | None -> use, use, None
+      | Some (p, ptr, delta) -> p, ptr, Some delta in
+    match a with
+    | AStore _ when base = None && r <> Write -> "read-only check"
+    | ALoad (_,_,_,off,_) | AStore (_,off,_,_) when not (zero off) -> "access offset"
+    | ALoad (d,k,t,_,AtValue (Tmp use)) ->
+        let p,ptr,delta = address use in
+        if ptr <> use then "pointer mismatch" else
+        (match integer_load t k with None -> "load type"
+         | Some z -> check p ptr delta n r al a (Tmp d) k z)
+    | AStore (w,_,d,AtValue (Tmp use)) ->
+        let p,ptr,delta = address use in
+        if ptr <> use then "pointer mismatch" else if r <> Write then "read-only check" else
+        (match integer_store_size w, width_value_class w with
+         | Some z, Some k -> check p ptr delta n r al a d k z
+         | _ -> "store type")
+    | _ -> "address form" in
+  match op with
+  | EPlain (_, PInst (FFused (Check (off,n,r,al), a))) ->
+      if not (zero off) then "check offset" else access None n r al a
+  | EFlightFused (_,_,ptr,Add,[FAddress (Tmp p); FValue delta],LowerOf (Tmp base),ck,a) ->
+      if p <> base then "lower mismatch" else
+      access (Some (p,ptr,delta)) ck.ck_size (if ck.ck_write then Write else Read) ck.ck_align a
+  | EFlightFused (_,_,_,Add,_,_,_,_) -> "other address addition"
+  | EFlightFused (_,_,_,o,_,_,_,_) -> "address " ^ operator o
+  | _ -> assert false
+
+(* The extracted family decides admission. *)
 let selection inc blocks rejected (x, ok) =
   let f = x.fn and pl = x.lowered and rc = x.context in
   let tally kind = inc ((if ok then "accepted " else "excluded ") ^ kind) in
@@ -225,6 +297,11 @@ let selection inc blocks rejected (x, ok) =
      | _ -> ());
     if ok then inc ("accepted zero lines: " ^ kind));
   (match x.action0 with
+   | Instruction (_, _, _, EPlain (_, PInst (FPlain (Flight (_, ((Copy | Add) as op), _, lower))))) when not ok ->
+       let donor = match lower with
+         | LowerNone -> "none" | LowerOf (Tmp _) -> "temporary"
+         | LowerOf (Const _) -> "constant" | LowerOf (Global _) -> "global" in
+       inc ("rejected lower: " ^ operator op ^ " " ^ donor)
    | Instruction (_, _, _, EPlain (_, PInst (FPlain (Let (d, ((W | L) as k), Copy, [src]))))) when not ok ->
        if not (has_temp x d k) then inc "copy: destination class";
        if not (writes_reg x d || spilled x d) then inc "copy: destination home";
@@ -251,12 +328,23 @@ let selection inc blocks rejected (x, ok) =
         if not (checked_image f pl rc) then add "prologue image")
   | PrivateEntry -> block "private entry"; tally "private entries"
   | BlockEntry _ -> block "block entry"; tally "block entries"
-  | Instruction (_, _, _, op) -> let k = family ignore rc op in block k; tally ("op " ^ k)
+  | Instruction (ord, eb, off, op) ->
+      let k = family ignore rc op in block k; tally ("op " ^ k);
+      (match op with
+       | EPlain (_, PInst (FPlain (Let (_, ((Single | Double) as dst), IntToFloat (L, Unsigned), _)))) ->
+           tally ("unsigned L to " ^ cls dst)
+       | EPlain (_, PInst (FPlain (Let (_, L, FloatToInt (((Single | Double) as src), Unsigned), _)))) ->
+           tally ("unsigned L from " ^ cls src)
+       | _ -> ());
+      if not ok && List.mem k full_checks then
+        inc ("guard " ^ k ^ ": " ^ access_miss x ord eb off op)
   | Terminator (_, ({eb_jump = EJumpPlain (PJump _) | EJumpCmp _ | EJumpLetCmp _; _} as b)) ->
       if not ok then block (terminator ignore rc b);
       tally "other jumps";
-      (match b.eb_jump with EJumpPlain (PJump (JGoto _)) -> tally "gotos"
-       | EJumpPlain (PJump (JBranch _)) -> tally "plain branches" | _ -> ())
+      (match b.eb_jump with EJumpPlain (PJump (JGoto t)) ->
+           tally "gotos"; (match t with Poll _ -> tally "poll gotos" | To _ -> ())
+       | EJumpPlain (PJump (JBranch _)) -> tally "plain branches"
+       | EJumpPlain (PJump JUnreachable) -> tally "unreachable" | _ -> ())
   | Terminator (_, {eb_jump = EJumpPlain p; _}) ->
       tally "returns";
       if not ok then (
@@ -549,7 +637,8 @@ let () =
   List.iter row ["callers with local result"; "all local register ABI"; "all local register results"];
   let sites kind = row ("accepted " ^ kind); row ("excluded " ^ kind) in
   List.iter sites ["entries"; "private entries"; "returns"; "block entries"; "other jumps";
-    "gotos"; "plain branches"];
+    "gotos"; "poll gotos"; "plain branches"; "unreachable";
+    "unsigned L to S"; "unsigned L to D"; "unsigned L from S"; "unsigned L from D"];
   List.iter row ["plain einst"; "plain integer tmp copies"; "coalesced copies"; "register W"; "register L";
     "slot copies"; "immediate copies"; "variable shifts"; "plain ejump"; "direct goto"; "direct branch";
     "leaf scalar return"];
@@ -570,6 +659,10 @@ let () =
   print_endline "\nA rejected site can fail several guards.";
   histogram "entry: " None; histogram "return: " None;
   histogram "copy: " None;
+  print_endline "\nRejected Flight copies and additions by lower operand:";
+  List.iter (fun op -> histogram ("rejected lower: " ^ op ^ " ") (Some ("excluded op flight " ^ op))) ["copy"; "add"];
+  print_endline "\nEach rejected full-check scalar access appears once, under the first failed pattern or guard.";
+  List.iter (fun k -> histogram ("guard " ^ k ^ ": ") (Some ("excluded op " ^ k))) full_checks;
   print_endline "\nEach missed return appears once by result and source. Register and slot suffixes give the temporary's declared class.";
   histogram "miss " (Some "excluded returns");
   print_endline "\nZero-line sites by kind:";
