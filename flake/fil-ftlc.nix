@@ -111,9 +111,9 @@ import nixpkgs {
       # Some configure scripts accept --enable-shared but ignore the
       # --disable-shared that Nixpkgs appends for static targets.
       staticStdenv = buildPackages.stdenvAdapters.overrideMkDerivationArgs (args: {
-        configureFlags = builtins.filter (flag: flag != "--enable-shared" && flag != "--disable-static") (
-          args.configureFlags or [ ]
-        );
+        configureFlags = builtins.filter (
+          flag: flag != "--enable-shared" && flag != "--disable-static"
+        ) (args.configureFlags or [ ]);
       }) baseStdenv;
       compact = "${buildPackages.python3}/bin/python3 ${../packages/ftlc-compact.py}";
       expectedNeed = if collector == "fugc" then "libpizlo.so" else "libc.so.6";
@@ -257,6 +257,7 @@ import nixpkgs {
           chmod +x "$out/libexec/fil-ftlc"
 
           wrap ftlc "$wrapper" "$out/libexec/fil-ftlc"
+          ln -s ftlc "$out/bin/fil-ftlc-${collector}"
           ln -s ftlc "$out/bin/$named_cc"
           ln -s ftlc "$out/bin/$named_cxx"
           ln -s ftlc "$out/bin/cc"
