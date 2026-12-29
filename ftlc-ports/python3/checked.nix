@@ -15,6 +15,9 @@ with ports;
       zstd
     ];
     postPatch = old.postPatch + ''
+      # Fail the install if the checked interpreter cannot compile the library.
+      substituteInPlace Makefile.pre.in --replace-fail \
+        '-PYTHONPATH=$(DESTDIR)$(LIBDEST)' 'PYTHONPATH=$(DESTDIR)$(LIBDEST)'
       # A contended raw mutex encodes its waiter list as an integer. Use
       # FTLC's zero-initialized pthread mutex for the parking lot instead.
       substituteInPlace Python/parking_lot.c \
