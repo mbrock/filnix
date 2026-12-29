@@ -72,15 +72,14 @@ Definition typed_operands (md : module) (fr : frame) :=
   forall n k, In n (next_uses (fr_at fr)) -> In (n,k) (function_temps (fr_fn fr)) ->
     exists x, lookup n (fr_env fr) = Some x /\ canonical k x.
 
-(** Once a program stops using a value, the compiler can reuse its
-    register. The IR still remembers the old value until the function
-    returns. We therefore compare only the values that the next
-    instruction reads. *)
-Theorem typed_run md ge f xs m fuel c0 :
+(** A [[check]] may need one pointer now and leave others for later
+    instructions. The IR keeps a binding for each of these pointers,
+    even when the processor has not yet read its register. *)
+Theorem bindings_run md ge f xs m fuel c0 :
   Validate.valid md = Some true -> ge_module ge = md -> In (IFunc f) md ->
   canonical_environment ge -> canonical_memory m -> pointer_arguments xs -> canonical_args f xs ->
   (exists fr, call_frame f xs = Some fr /\ c0 = mkConfig fr [] m fuel) ->
-  forall c, reachable ge c0 c -> typed_operands md (c_frame c).
+  forall c, reachable ge c0 c -> LocatedBindings.state_form md c.
 Proof.
   intros V G M Env Mem Ptr Args (fr & Frame & ->) c Run.
   assert (A : Forall2 LocatedResult.form (map fst (fn_params f)) (firstn (List.length (fn_params f)) xs)).
@@ -97,10 +96,30 @@ Proof.
     - split; [eapply LocatedMemory.memory_step|eapply LocatedBindings.state_step]; eassumption.
     - auto.
     - destruct (IHRun1 Mem Initial) as [Bytes State]. now apply IHRun2. }
-  destruct End as (_ & _ & Member & Bound & D & Ready & Present). split; [exact Member|].
+  exact (proj2 End).
+Qed.
+
+Lemma state_operands md c : Validate.valid md = Some true ->
+  LocatedBindings.state_form md c -> typed_operands md (c_frame c).
+Proof.
+  intros V (_ & Member & Bound & D & Ready & Present). split; [exact Member|].
   intros n k Use K. specialize (Present n (operands _ _ _ _ V Member Ready n Use)).
   destruct (lookup _ _) as [x|] eqn:X; [|contradiction]. exists x. split; [reflexivity|].
   specialize (Bound _ _ _ K X). destruct k,x; first [exact Bound|exact I].
+Qed.
+
+(** Once a program stops using a value, the compiler can reuse its
+    register. The IR still remembers the old value until the function
+    returns. We therefore compare only the values that the next
+    instruction reads. *)
+Theorem typed_run md ge f xs m fuel c0 :
+  Validate.valid md = Some true -> ge_module ge = md -> In (IFunc f) md ->
+  canonical_environment ge -> canonical_memory m -> pointer_arguments xs -> canonical_args f xs ->
+  (exists fr, call_frame f xs = Some fr /\ c0 = mkConfig fr [] m fuel) ->
+  forall c, reachable ge c0 c -> typed_operands md (c_frame c).
+Proof.
+  intros V G M Env Mem Ptr Args Start c Run. apply state_operands; [exact V|].
+  exact (bindings_run md ge f xs m fuel c0 V G M Env Mem Ptr Args Start c Run).
 Qed.
 
 Definition located_operands (lo : layout) (l : lconfig) :=
