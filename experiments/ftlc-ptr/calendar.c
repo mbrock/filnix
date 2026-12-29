@@ -37,6 +37,13 @@ int main(int argc, char **argv) {
         fnmatch("a?c", "abc", 0) || !fnmatch("a?c", "ac", 0)) return 8;
     if (mbrlen(buf, 1, 0) != (size_t)-2 || mbrtowc(0, "A", 1, 0) != 1 ||
         mbrlen(buf + 1, 2, 0) != 2) return 9;
+    const wchar_t *w = L"a\u20ac", *start = w;
+    wchar_t decoded[3];
+    const char *p = buf;
+    if (wcsrtombs(0, &w, 0, 0) != 4 || w != start || wcsrtombs(buf, &w, 3, 0) != 1 ||
+        w != start + 1 || wcsrtombs(buf + 1, &w, 4, 0) != 3 || w || strcmp(buf, "a\xe2\x82\xac") ||
+        mbsrtowcs(0, &p, 0, 0) != 2 || p != buf || mbsrtowcs(decoded, &p, 2, 0) != 2 ||
+        p != buf + 4 || mbsrtowcs(decoded + 2, &p, 1, 0) || p || wcscmp(decoded, start)) return 10;
     if (strcmp(ctime(&t), "Thu Feb 29 12:34:56 2024\n")) return 7;
     if (!strftime(buf, sizeof buf, "%F %T %Z", &tm) || strcmp(buf, "2024-02-29 12:34:56 GMT")) return 2;
     if (strcmp(strptime("2024-03-01!", "%F", &tm), "!") || strcmp(tm.tm_zone, "GMT") ||

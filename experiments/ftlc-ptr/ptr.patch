@@ -318,7 +318,7 @@ index 54d8572..df339eb 100644
 +        for (const char* name : {"strlen", "strcmp", "strcoll", "puts", "strncmp", "strnlen", "memchr", "strchr", "strrchr",
 +                                 "__xpg_basename", "dirname", "strcasecmp", "strncasecmp", "wcslen", "wcscpy", "wcscat",
 +                                 "wcscmp", "wcsncmp", "wcscoll", "wcsncpy", "wcschr", "wcsrchr", "wcstol",
-+                                 "wmemchr", "wmemcmp", "wcstok", "wcstombs",
++                                 "wmemchr", "wmemcmp", "wcstok", "wcstombs", "mbsrtowcs", "wcsrtombs",
 +                                 "strstr", "strspn", "strcspn", "strpbrk", "strcpy", "strncpy", "strcat", "strncat",
 +                                 "strdup", "strndup", "strtok", "strtok_r", "fputs", "fgets", "execl",
 +                                 "qsort", "qsort_r", "bsearch", "signal", "sigaction", "raise", "kill", "sleep", "pause",

@@ -2589,6 +2589,58 @@ unsigned long __pz_os_mbrtowc(int *wc, const char *s, unsigned long n, mbstate_t
 
 // These scalar routines go through the same IR pass as application code.
 // They need no knowledge of descriptors and never read past a terminator.
+unsigned long __pz_checked_mbsrtowcs(int *d, const char **src, unsigned long n, mbstate_t *state) {
+    const char *s = *src;
+    mbstate_t tmp = {0};
+    if (!state) state = &tmp;
+    else if (!d) {
+        tmp = *state;
+        state = &tmp;
+    }
+    unsigned long k = 0;
+    while (!d || k < n) {
+        int wc;
+        unsigned long r = mbrtowc(&wc, s, 4, state);
+        if (r == (unsigned long)-1) {
+            if (d) *src = s;
+            return r;
+        }
+        if (d) d[k] = wc;
+        if (!r) {
+            if (d) *src = 0;
+            return k;
+        }
+        s += r;
+        ++k;
+    }
+    *src = s;
+    return k;
+}
+
+unsigned long __pz_checked_wcsrtombs(char *d, const int **src, unsigned long n, mbstate_t *state) {
+    const int *s = *src;
+    unsigned long k = 0;
+    while (!d || k < n) {
+        char bytes[4];
+        int wc = *s;
+        unsigned long r = wcrtomb(bytes, wc, state);
+        if (r == (unsigned long)-1) {
+            if (d) *src = s;
+            return r;
+        }
+        if (d && r > n - k) break;
+        if (d) for (unsigned long i = 0; i < r; ++i) d[k + i] = bytes[i];
+        if (!wc) {
+            if (d) *src = 0;
+            return k;
+        }
+        ++s;
+        k += r;
+    }
+    *src = s;
+    return k;
+}
+
 unsigned long __pz_checked_wcslen(const int *s) {
     unsigned long n = 0;
     while (s[n]) ++n;
