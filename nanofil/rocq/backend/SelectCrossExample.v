@@ -45,13 +45,17 @@ Proof.
   eapply lower_floor; [|exact Shape]. destruct Which as [->| ->]; vm_compute; discriminate.
 Qed.
 
-Lemma actual_offer : offered shared caller_rt caller env table edge row [WInt 0] ArenaEntry.m 166 at_call frame.
+Lemma actual_offer : offered shared caller_rt caller env table md call edge row [WInt 0] ArenaEntry.m 166 at_call frame.
 Proof.
   split.
   - unfold resolved. cbn zeta. do 9 (split; [reflexivity|]). split; [exists 135; now split|].
     repeat split; vm_compute; discriminate.
   - split; [reflexivity|]. split; [eexists; reflexivity|]. split; [reflexivity|].
-    split; [vm_compute; discriminate|]. split; [reflexivity|]. split; [|exact pushed].
+    split; [vm_compute; discriminate|]. split; [reflexivity|]. split.
+    2: { split; [exact pushed|]. split; [exact (proj1 imported_return)|]. split; [exact caller_ready|].
+      split; [reflexivity|]. split; [reflexivity|]. split; [vm_compute; reflexivity|].
+      split; [exact (outer_links start)|]. split; [exact (one_row start (or_introl eq_refl))|].
+      split; [exact (proj1 (slots start (or_introl eq_refl)))|exact sources]. }
     split; [exact (caller_link _ (or_introl eq_refl))|]. split; [intros p cap Bad; contradiction|].
     split; [intros x X; exact X|exact (scan _ (or_introl eq_refl))].
 Qed.
@@ -124,7 +128,7 @@ Qed.
     to the next line, and the first file returns to its own caller. *)
 Theorem two_files : validated md /\ compiles_to_amd64 md code /\ validated dst /\ compiles_to_amd64 dst listing /\
   honest shared caller_rt /\ amd64_reaches caller call 166 at_call /\
-  offered shared caller_rt caller env table edge row [WInt 0] ArenaEntry.m 166 at_call frame /\
+  offered shared caller_rt caller env table md call edge row [WInt 0] ArenaEntry.m 166 at_call frame /\
   registered_at shared input child frame saved_bytes /\ address_of target 5 = word_at at_call (get_reg S64 RSI at_call) /\
   ready_at_link next dst child target /\
   (forall pc v, amd64_reaches target child pc v -> recognised listing pc /\ amd64_can_step target pc v /\

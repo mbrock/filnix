@@ -22,9 +22,9 @@ Definition a := link fallback.
 Definition input := zero.
 Definition call := mkFunctionCall (symbol spec) SelectStubExample.Body.outer [WInt 0] ArenaEntry.m input.
 
-Lemma implementation : honest_imports model (runtime fallback) a env table.
+Lemma implementation : honest_imports model (runtime fallback) a env table md.
 Proof.
-  intros site b xs m pc u F thread D (Resolved & Here & (out & Jump) & K & _ & Wire & Valid & Enter).
+  intros origin site b xs m pc u F thread D (Resolved & Here & (out & Jump) & K & _ & Wire & Valid & Enter & _).
   cbn zeta. intro Reg.
   destruct Resolved as (Row & _ & _ & _ & _ & _ & _ & Result & _).
   unfold table in Row. destruct (name_eqb _ _); [|discriminate]. injection Row as <-.

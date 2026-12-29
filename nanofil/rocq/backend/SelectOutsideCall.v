@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   SelectReturn SelectCall SelectDriver SelectInv SelectMoves SelectResult SelectRetained SelectProjection SelectInvoke SelectPacket
   SelectJump OpenIR OpenLocated OpenReplay SelectImportRoots SelectThunkExit SelectImportFrame SelectImport
   SelectWire SelectImportPacket SelectImportEntry SelectImportResume SelectImportExit SelectReservation SelectImportLane.
-From Backend Require SelectRuntime SelectFramedSafety SelectContext SelectStubRoots.
+From Backend Require SelectRuntime SelectFramedSafety SelectContext SelectStubRoots SelectCrossMap.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -33,7 +33,8 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
   let links := frame_link rc parent :: ls in let F := import_context md c l site b k child links K ro arrays in
   let pop := import_pop (site_args site) in
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached E_safe md ge c l -> open_replay E_safe md ge c l ->
-  frame_ready l -> local_objects (lf_fn (lc_frame l)) = [] -> external_site ge (config_of lo l) site -> honest_imports w rt a ge table ->
+  frame_ready l -> local_objects (lf_fn (lc_frame l)) = [] -> external_site ge (config_of lo l) site -> honest_imports w rt a ge table md ->
+  SelectCrossMap.provenance w md c F inner ->
   resolved w rt a ge table site b u -> nth_error (output_lines os) pc = Some fast_line ->
   nth_error (output_lines os) (S pc) = Some (ins0 "jmp" [sym out]) ->
   label_pc (output_lines os) out = Some exit -> (resume < List.length (output_lines os))%nat ->
@@ -58,7 +59,7 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
   SelectFramedSafety.valid_context w F inner /\ SelectContext.entered F w inner /\
   fragment result a c ge lo (after_import parent rc dest pop resume l site out exit pc) [fast_line] pc l u.
 Proof.
-  intros lf f pm k inner child links F pop Program Ready Reach Replay Control Objects Site Honest Link Here Jump Label Bound Addr Floor
+  intros lf f pm k inner child links F pop Program Ready Reach Replay Control Objects Site Honest Origin Link Here Jump Label Bound Addr Floor
     Plan Ctx Framed NZ Home Res State Map Suspended SP Saves SizeEq CheckRoom Given ExtraWords Regs Align Back Limit TLS Heap Lock Chain Top All Linked Trace Origins Scan.
   set (D := SelectFramedSafety.suspend md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w)).
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High.
@@ -69,7 +70,7 @@ Proof.
   assert (Room : 0 <= pop <= stack_slack - 16).
   { unfold import_room in CheckRoom. apply Z.leb_le in CheckRoom. pose proof (import_alloc_nonnegative (site_args site)). unfold pop. lia. }
   pose proof (admit_import w md a ge table c l site b pc u entry links K ro arrays rc parent before xs zs
-    Program Ready Reach Replay Link Here (ex_intro _ out Jump) Given ExtraWords Fits Depth Regs Low Align Back Limit TLS Heap Lock Chain Top All Linked Trace Scan) as Entry.
+    Program Ready Reach Replay Link Here (ex_intro _ out Jump) Given ExtraWords Fits Depth Regs Low Align Back Limit TLS Heap Lock Chain Top All Linked Trace Scan Origin) as Entry.
   assert (Borrow : forall x, lent inner x -> x < stack entry - 24 \/ tls base <= x < tls base+24 \/ cc base x).
   { intros x [Loan|Loan].
     - left. change (limit child - stack_slack <= x < stack child + 8 + 8 * snd (fst
@@ -85,7 +86,7 @@ Proof.
     exact (proj2 (proj2 (SelectRuntime.initial_cc _ _ _ Ready) x Inline) ltac:(fold base; lia)). }
   destruct (SelectStubRoots.register_call w md c inner l _ entry (frame_link rc parent) ls K ro arrays Ready Heap Chain Top All Trace
     ltac:(fold base child; lia) TLS ltac:(intros x H; destruct (Borrow x H); [left; lia|right; now right]) Away) as ([thread Confined] & Number & Caches).
-  specialize (Honest _ _ _ _ _ _ _ thread D Entry). destruct Entry as (_ & _ & _ & _ & _ & _ & Valid & Enter).
+  specialize (Honest c _ _ _ _ _ _ _ thread D Entry). destruct Entry as (_ & _ & _ & _ & _ & _ & Valid & Enter & _).
   assert (Reg : registered_at w thread inner F D).
   { split; [exact Confined|]. split; [exact Number|]. split; [exact Caches|].
     pose proof Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Current & Space & _).

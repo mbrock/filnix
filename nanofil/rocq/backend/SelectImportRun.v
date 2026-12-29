@@ -10,7 +10,8 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Mem
   SelectInv SelectMoves SelectResult SelectRetained SelectProjection SelectInvoke SelectPacket SelectRoutes
   OpenIR OpenLocated OpenReplay SelectImportRoots SelectImportResult SelectImport SelectImportPacket SelectOutsideCall
   SelectReservation SelectImportSegment SelectStubRoots SelectStubLive SelectOutsideForm SelectWire SelectFreePacket SelectFreeCall SelectImportLane.
-From Backend Require SelectRuntime SelectSuspended SelectStubRun SelectThunkExit SelectSpill SelectTrace SelectLocal SelectTransmit SelectPollPath.
+From Backend Require SelectRuntime SelectSuspended SelectStubRun SelectThunkExit SelectSpill SelectTrace SelectLocal SelectTransmit SelectPollPath
+  SelectCrossCaller SelectCrossMap SelectImportEntry SelectMapOrigin SelectMap.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -51,6 +52,9 @@ Lemma thunk_segment l call sig addr start exit resume pl rc dest parent before l
   stack entry + 8 + pop = get_reg S64 RBP entry - depth rc -> limit base <= stack entry + 8 + pop <= stack base ->
   stack entry mod 16 = 8 -> import_room args = true -> backed c entry ->
   packed rc parent before (view (lo_place lo f) (lf_store (lc_frame l))) (SelectRuntime.home_lower w K (lc_mem l) ro before) args xs zs ->
+  lf_fn (lc_frame initial) = f -> demands w md K (lc_mem l) ro before (lc_frame initial) (get_reg S64 RBP before) [] ->
+  (forall J, demands w md J (lc_mem l) ro before (lc_frame initial) (get_reg S64 RBP before) [] ->
+    packed rc parent before (view (lo_place lo f) (lf_store (lc_frame l))) (SelectRuntime.home_lower w J (lc_mem l) ro before) args xs zs) ->
   Forall (fun word => word_class word = W \/ word_class word = L) (Abi.fast_args args) ->
   (forall r, In r bank -> get_reg S64 (snd r) entry = get_reg S64 (snd r) (place bank zs before)) ->
   overflow_words false entry (skipn 4 zs) -> retained_on w md c l before K ro arrays -> retained_on w md c l entry K ro arrays ->
@@ -61,7 +65,7 @@ Lemma thunk_segment l call sig addr start exit resume pl rc dest parent before l
 Proof.
   intros n args f pop lines fast moves last links Honest [[Lookup _] [Imports [_ Library]]] Inv Reach Replay Control Objects At Route Sig Object
     Getter [Setup Clear] Pair Label End Tail Cut Next Bound Addr Plan Ctx Framed NZ Home Res State Suspended SP Floor Align Room Map
-    Given Types Bank Extra Old Heap Slots Lock Chain Saved Linked All.
+    Given Initial Demands Pack Types Bank Extra Old Heap Slots Lock Chain Saved Linked All.
   pose proof Inv as [Ready _ _ _ _ Back _ _ Program]. pose proof Program as (V & Plain & Reads & Env).
   assert (Outside : SelectRuntime.imported w n = true /\ exists b, SelectRuntime.function_lower w n = Some b).
   { destruct Route as [(b & Row & _)|(-> & _ & _ & Required)].
@@ -155,8 +159,50 @@ Proof.
     { clearbody child. clear -Given Meta. induction Given; [constructor|now apply integer|]. apply pointer; try assumption.
       eapply home_change; [eassumption|reflexivity|auto|auto|exact Meta]. }
     destruct (placed_cons _ _ _ _ (proj1 Pair)) as [Here More]. destruct (placed_cons _ _ _ _ More) as [Jump _].
+    set (F := SelectImportEntry.import_context md c l call b k child links K ro arrays).
+    assert (Origin : SelectCrossMap.provenance w md c F (SelectImport.invoke b xs (lc_mem l) u k)).
+    { pose proof (SelectSuspended.keep_callers _ _ _ _ _ _ _ child Chain Saved ltac:(intros; apply Same; lia)) as Counts.
+      pose proof (metadata_at _ _ _ _ _ _ _ _ Heap') as Images.
+      pose proof (SelectRuntime.linked_origins _ _ Honest) as Origins.
+      fold base in Top,Scan.
+      assert (Eq : SelectRuntime.top child = top_link base child) by
+        (change (top_link child child = top_link base child); unfold top_link; now rewrite TLS).
+      split; [exact V|]. split; [exact Ready|]. split; [reflexivity|]. split; [reflexivity|].
+      split; [change (stack child < stack base); lia|].
+      split; [exact (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Heap'))|]. split.
+      { change (SelectCrossMap.rows w md base child (SelectRuntime.top child)). rewrite Eq,Top.
+        exact (SelectCrossMap.suspended_rows _ _ _ _ _ _ _ _ Ready Origins Images Chain' Counts ltac:(lia)). }
+      split; [change (SelectMap.outer_mapped base child); unfold SelectMap.outer_mapped; rewrite Map'; exact (proj1 Slots)|].
+      destruct (here _ _ _ _ _ _ _ _ State) as (p & q & P & Q & Body).
+      change (Abi.lower_function (Abi.module_symbols md) f = Some p) in P. rewrite Plan in P. injection P as <-.
+      change (allocated_context (Abi.module_symbols md) f pl = Some q) in Q. rewrite Ctx in Q. injection Q as <-.
+      pose proof (body_frame _ _ _ _ _ Body) as Frame.
+      destruct Suspended as (_ & Keep & Order & _ & Bounds & Parent & Head & _).
+      assert (First : SelectRuntime.top child = frame_link rc parent).
+      { rewrite Eq,Top. unfold top_link at 1. rewrite Parent. fold (top_link parent entry).
+        now rewrite Head,(frame_top _ _ _ Frame),Framed. }
+      assert (Nonzero : SelectRuntime.top child <> 0) by congruence.
+      unfold links in Counts. inversion Counts as [|? ? ? ? Caller _].
+      destruct Caller as (Fn & _ & _ & which & Kind & Symbol).
+      change (In (IFunc f) md) in Fn.
+      assert (Loaded : SelectMapOrigin.loaded w child (SelectRuntime.saved_origin child) (Amd64Survives.entry_plan f pl)).
+      { unfold SelectRuntime.saved_origin. rewrite (proj2 (Z.eqb_neq _ _) Nonzero),First.
+        exact (SelectMapOrigin.loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Images Fn Plan Kind Symbol). }
+      assert (Shape : SelectMap.scan_shape w child (tls child) (stack child+8) (SelectRuntime.top child) (SelectRuntime.saved_origin child)).
+      { unfold SelectRuntime.saved_origin. rewrite (proj2 (Z.eqb_neq _ _) Nonzero),Eq,TLS. exact (proj1 Scan). }
+      assert (Held : SelectRep.intact rc parent before child).
+      { intros cell Cell offset Within. rewrite Same; [exact (Keep _ Cell _ Within)|]. right. specialize (Bounds _ Cell). lia. }
+      set (J := SelectCrossMap.live w K child (lc_mem l)).
+      assert (Live : demands w md J (lc_mem l) ro before (lc_frame initial) (get_reg S64 RBP before) []).
+      { eapply SelectCrossCaller.live_demands with (s:=parent) (pl:=pl) (rc:=rc) (K:=K);
+          [exact V|now rewrite Initial|now rewrite Initial|now rewrite Initial|exact First|exact Nonzero|now rewrite Initial|exact Shape|exact Frame|exact Held|exact Demands]. }
+      specialize (Pack J Live).
+      assert (Small : packed rc parent before (view (lo_place lo f) (lf_store (lc_frame l))) (SelectRuntime.home_lower w J (lc_mem l) ro child) args xs zs).
+      { clearbody child. clear -Pack Meta. induction Pack; [constructor|now apply integer|]. apply pointer; try assumption.
+        eapply home_change; [eassumption|reflexivity|auto|auto|exact Meta]. }
+      exact (SelectCrossCaller.sources_from_live w F (SelectImport.invoke b xs (lc_mem l) u k) _ _ _ _ _ _ Small Params Regs Spill). }
     destruct (outside_call_run w md os a ge table c l call b fast u entry parent before pl rc ls K ro arrays dest xs zs (out n sig) exit resume
-      Program Ready Reach Replay Control Objects Site Imports Link Here Jump Label Bound Addr (proj1 Floor) Plan Ctx Framed NZ Home Res State Back
+      Program Ready Reach Replay Control Objects Site Imports Origin Link Here Jump Label Bound Addr (proj1 Floor) Plan Ctx Framed NZ Home Res State Back
       Suspended SP Saves Size Room Packed Spill Regs Al Back' Lim TLS Heap' Free' Chain' Top All' Links Registered
       (SelectRuntime.linked_origins _ _ Honest) Scan) as (_ & _ & Transfer).
     exact (import_return w md os a ge hs c parent rc dest pop resume l call _ exit fast u initial pc before Inv Objects Tail Cut Next End Label Pair Transfer). }
@@ -247,11 +293,14 @@ Proof.
     Plan Ctx Framed Chain Count Saved Map Bytes ltac:(fold base; lia) Heap' Live Older Back Slots Free) as (Scan & New & Lock & Parents & Linked & All).
   refine (thunk_segment l call sig addr start exit resume pl rc d s u ls entry xs zs K ro arrays initial pc Honest Link Inv Reach
     (replay_local w md ge c initial l [] Program Ready Replay Loc) _ Objects Site Route Sig Object Getter Setup Pair Out End Tail Cut Next
-    Bound Address Plan Ctx Framed NZ Home eq_refl State' Saved (eq_trans SP Base) _ Aligned' Room _ _ Types Bank Extra Heap' New Scan Lock Child Parents Linked All).
+    Bound Address Plan Ctx Framed NZ Home eq_refl State' Saved (eq_trans SP Base) _ Aligned' Room _ _ eq_refl Active _ Types Bank Extra Heap' New Scan Lock Child Parents Linked All).
   - split; [reflexivity|]. split; [reflexivity|]. split; [exact Neg|intros; discriminate].
   - change (limit base <= stack entry + 8 + pop <= stack base). lia.
   - unfold backed. now rewrite Map.
   - change (packed rc s u (view (lo_place lo f) st) (SelectRuntime.home_lower w K m ro u) args xs zs).
     clearbody initial. clear -Given Active. induction Given; [constructor|now apply integer|]. apply pointer; auto.
+  - intros J Small. change (active_demands w md c initial u J ro) in Small.
+    change (packed rc s u (view (lo_place lo f) st) (SelectRuntime.home_lower w J m ro u) args xs zs).
+    clearbody initial. clear -Given Small. induction Given; [constructor|now apply integer|]. apply pointer; auto.
 Qed.
 End Import.

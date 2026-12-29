@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Mem
   SelectRep SelectStack SelectInstall SelectHomes SelectPacket SelectCall SelectDriver SelectRuntime
   SelectRetained SelectLiveness SelectEntry SelectInv SelectFramed SelectProjection SelectContext SelectFramedSafety
   OpenIR OpenLocated OpenReplay SelectImport SelectImportRoots SelectImportPacket SelectWire.
-From Backend Require LocatedMemory.
+From Backend Require LocatedMemory SelectCrossMap.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -52,10 +52,10 @@ Theorem admit_import w md {rt code} (a : addresses rt code) ge table c l site b 
   Forall2 (waiting w md K m ro child) (waiting_calls l site) links ->
   callers_linked w base child child -> registered w child links (saved F) ->
   SelectMap.all_slots w K m child (tls base) (stack child+8) (top_link base child) (word_at child (top_link base child+8)) ->
-  offered w rt a ge table site b xs m pc u F.
+  SelectCrossMap.provenance w md c F inner -> offered w rt a ge table md c site b xs m pc u F.
 Proof.
   intros base k m inner child F lf pm Program Ready Reach Replay Resolved Here Jump Given Extra Fits Depth Regs Low Align Back
-    Limit TLS Heap Lock Chain Top All Linked Trace Scan.
+    Limit TLS Heap Lock Chain Top All Linked Trace Scan Origin.
   pose proof Resolved as (_ & _ & _ & _ & _ & _ & Fixed & _ & Params & _).
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as Hi.
   assert (Range : (S pc < length code)%nat) by (apply nth_error_Some; destruct Jump as [out ->]; discriminate).
@@ -63,6 +63,7 @@ Proof.
   split; [exact Resolved|]. split; [exact Here|]. split; [exact Jump|]. split; [reflexivity|].
   split; [exact Depth|]. split; [reflexivity|].
   split; [exact (conj Linked (conj Trace (conj (fun _ H => H) Scan)))|].
+  split; [|exact Origin].
   split; [now apply saved_address|]. split; [exact Low|]. split; [exact Align|]. split; [exact Back|].
   split.
   { right. intros i Stack. change (In (LocStack i) (inputs (callee b))) in Stack.

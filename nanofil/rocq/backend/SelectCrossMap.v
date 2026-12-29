@@ -7,7 +7,7 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Plan Layout Regs Amd64Machine Amd64Word Amd64Memory Amd64Flow
   Amd64File Amd64NativeHeap Amd64Survives Amd64AuditWorld Amd64StaticUsesLines Located SelectHeap Gimso SelectRep SelectRuntime
   SelectStack SelectRetained SelectMap SelectMapStack SelectMapOrigin SelectMapOuter SelectMapBounds
-  SelectMapChain SelectContext SelectCrossHeap SelectFootprint Amd64Checks.
+  SelectMapChain SelectContext SelectFootprint Amd64Checks.
 From Backend Require SelectInv SelectSuspended.
 Local Open Scope Z_scope.
 
@@ -87,6 +87,13 @@ Definition argument_sources w F c := let v := call_machine c in let m := call_me
     forall addr low, lookup n (args_of (call_function c)) = Some (Pointer addr low) ->
     incoming u low = Some b -> ptr_cap p = object_cap b (readonly F b) -> kept F b ->
     traced w (kept F) v (saved_origin v) m b.
+
+(** The collector must be able to walk back through the caller's
+    stack. The caller shows which frames it added and how to reach
+    the older ones. Each call also moves the stack pointer down. *)
+Definition provenance w md o F inner := let base := call_machine o in let v := call_machine inner in
+  validated md /\ ready w md o /\ outer F = base /\ loan F = lent o /\ stack v < stack base /\
+  surviving base v /\ rows w md base v (top v) /\ outer_mapped base v /\ argument_sources w F inner.
 
 Lemma scan_roots w K v m : all_slots w K m v (tls v) (stack v+8) (top v) (saved_origin v) ->
   caller_roots w (live w K v m) v m.

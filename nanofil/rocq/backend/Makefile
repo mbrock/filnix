@@ -309,7 +309,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectImportResume SelectImportEntry SelectImportExit SelectOutsideCall SelectImportExample \
   SelectNine SelectLinkExample SelectStubSave SelectStubFrame SelectStubPrefix SelectStubRun \
   SelectStubRoots SelectStubLive SelectImportSegment SelectOutsideForm SelectImportRun \
-  SelectCrossHeap SelectCrossStack SelectCrossMap SelectCrossEntry SelectCrossRun SelectCrossImage SelectCrossCut SelectCrossExample \
+  SelectCrossHeap SelectCrossStack SelectCrossMap SelectCrossCaller SelectCrossEntry SelectCrossRun SelectCrossImage SelectCrossCut SelectCrossExample \
   SelectFree SelectFreeHeap SelectFreeStep SelectFreePacket SelectFreeResume SelectFreeExit SelectFreeCall SelectFreeExample
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \

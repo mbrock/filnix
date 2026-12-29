@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64Step Amd64Flow Amd64Procedure Amd64File Amd64AuditInterface Gimso SelectRep SelectFile
   SelectRuntime SelectHomes SelectContext SelectFramedSafety SelectPrefix SelectPacket SelectImportPacket OpenIR.
 From Backend Require Import Amd64ProcedureLoop.
-From Backend Require SelectFastSource SelectFree.
+From Backend Require SelectFastSource SelectFree SelectCrossMap.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -48,15 +48,17 @@ Definition resolved site b u :=
   reporter_reason (symbol_name b) = None /\ symbol_name b <> "filc_optimized_access_check_fail".
 
 (** The generic adapter and the import thunk emit the same indirect
-    call, but only the thunk transfers control to an import and jumps
-    to its epilogue on return. *)
-Definition offered site b xs m pc u F :=
+    call, but only the thunk jumps to its epilogue on return. The
+    caller also shows how it built the stack and where the collector
+    can find each pointer argument. *)
+Definition offered md o site b xs m pc u F :=
   let k := address_of a (S pc) in let inner := invoke b xs m u k in
   let child := call_machine inner in let args := site_args site in
   resolved site b u /\ nth_error code pc = Some fast_line /\
   (exists out, nth_error code (S pc) = Some (ins0 "jmp" [sym out])) /\ continuation F = k /\
   limit child <= stack child + 2 * import_pop args + import_alloc args + 40 /\
-  wire F = args_of (callee b) /\ valid_context w F inner /\ entered F w inner.
+  wire F = args_of (callee b) /\ valid_context w F inner /\ entered F w inner /\
+  SelectCrossMap.provenance w md o F inner.
 
 Definition registered_at thread inner F D :=
   confined thread inner D /\ numbered_roots D w (call_machine inner) /\
@@ -74,8 +76,8 @@ Definition registered_at thread inner F D :=
     A normal return advances the caller's IR.
     If the runtime stops instead, it must report an allowed exception.
     The absence of a next step alone does not count as a stop. *)
-Definition honest_imports := forall site b xs m pc u F thread D,
-  offered site b xs m pc u F ->
+Definition honest_imports md := forall origin site b xs m pc u F thread D,
+  offered md origin site b xs m pc u F ->
   let k := address_of a (S pc) in let inner := invoke b xs m u k in
   registered_at thread inner F D ->
   match call_helper rt (symbol_name b) u with
@@ -84,14 +86,14 @@ Definition honest_imports := forall site b xs m pc u F thread D,
       runtime_exception (RuntimeStop (symbol_name b) why) u
   end.
 
-Lemma unresolved : (forall n, table n = None) -> honest_imports.
-Proof. intros Empty site b xs m pc u F thread D [[Link _] _]. now rewrite Empty in Link. Qed.
+Lemma unresolved md : (forall n, table n = None) -> honest_imports md.
+Proof. intros Empty origin site b xs m pc u F thread D [[Link _] _]. now rewrite Empty in Link. Qed.
 
 (** The callee proves what happens at each return. The linker must
     still show that the helper runs that callee and that its IR obeys
     the effect promised to the caller. *)
-Theorem from_callees :
-  (forall site b xs m pc u F thread D, offered site b xs m pc u F ->
+Theorem from_callees md :
+  (forall origin site b xs m pc u F thread D, offered md origin site b xs m pc u F ->
     let k := address_of a (S pc) in let inner := invoke b xs m u k in
     registered_at thread inner F D ->
     match call_helper rt (symbol_name b) u with
@@ -100,10 +102,10 @@ Theorem from_callees :
         forall o m', delivered_with F (rebind w D) (environment b) inner k v o m' -> E_safe ge site xs m o m'
     | None => exists why, helper_stop rt (symbol_name b) u = Some why /\
         runtime_exception (RuntimeStop (symbol_name b) why) u
-    end) -> honest_imports.
+    end) -> honest_imports md.
 Proof.
-  intros Link site b xs m pc u F thread D Entry. cbn zeta. intro Reg.
-  specialize (Link site b xs m pc u F thread D Entry Reg).
+  intros Link origin site b xs m pc u F thread D Entry. cbn zeta. intro Reg.
+  specialize (Link origin site b xs m pc u F thread D Entry Reg).
   destruct (call_helper rt (symbol_name b) u) as [v|]; [|exact Link].
   destruct Link as (other & dst & [_ Return] & Run & Effect).
   destruct (proj2 (Return _ _ Run) _ eq_refl) as (o & m' & Post).
@@ -131,10 +133,10 @@ Definition linked_imports w md {rt code} (a : addresses rt code) ge (table : imp
       function_interface (Abi.module_symbols dst) (callee b) = Some spec /\ symbol spec = symbol_name b /\
       2 * import_pop args + import_alloc args + 24 + Amd64AuditWorld.stack_depth (bounds spec) <= stack_slack.
 
-(** A direct copy of a global already identifies the target. For other
-    calls through temporaries, the linker connects local function
-    pointers to the IR and their generic entries to this file's code.
-    An outside function has no row in the caller's globals. *)
+(** A caller can copy a function's address or receive it as an
+    argument. In the first case we already know which function it
+    calls. In the second case the linker must tell us where each
+    local function starts. *)
 Definition needs_dynamic (md : Syntax.module) := existsb (fun item => match item with
   | IFunc f => existsb (fun block => existsb (fun inst => match inst with
       | Let _ F CheckFunction [Tmp p] => match SelectFastSource.copied_function f p with
@@ -178,7 +180,7 @@ Definition dynamic_links w md {rt code} (a : addresses rt code) ge := needs_dyna
     word_at v (b+8) = address_of a pc).
 
 Definition links w table rt code (a : addresses rt code) md ge :=
-  linked_imports w md a ge table /\ honest_imports w rt a ge table /\ dynamic_links w md a ge /\
+  linked_imports w md a ge table /\ honest_imports w rt a ge table md /\ dynamic_links w md a ge /\
   SelectFree.free_links w a md ge.
 
 Lemma no_imports w rt code (a : addresses rt code) md ge :

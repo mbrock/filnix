@@ -112,11 +112,15 @@ Proof.
   destruct Only as [-> ->]. destruct Which as [->| ->]; change (0 <= i < 0) in I; lia.
 Qed.
 
+Lemma sources : argument_sources shared frame child.
+Proof.
+  intros n p b. cbn [child call_function call_arguments bindings SelectNine.Body.nine fn_params combine fold_left put lookup].
+  destruct (name_eqb _ _); discriminate.
+Qed.
+
 Theorem child_ready : ready_at_link (rebind shared saved_bytes) dst child target.
 Proof.
   eapply cross_ready with (o:=call) (src:=md) (F:=frame) (thread:=input) (caller_rt:=caller_rt);
     [vm_compute; reflexivity|exact caller_ready|apply runtime_ok; now left|exact image_link|reflexivity|reflexivity|
-     vm_compute; easy|reflexivity|exact pushed|apply outer_links|apply one_row; now left|apply slots; now left| |exact registered_stack|apply leaf_sites].
-  intros n p b. cbn [child call_function call_arguments bindings SelectNine.Body.nine fn_params combine fold_left put lookup].
-  destruct (name_eqb _ _); discriminate.
+     vm_compute; easy|reflexivity|exact pushed|apply outer_links|apply one_row; now left|apply slots; now left|exact sources|exact registered_stack|apply leaf_sites].
 Qed.

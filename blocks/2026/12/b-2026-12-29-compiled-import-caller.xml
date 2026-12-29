@@ -1,0 +1,13 @@
+<block id="b-2026-12-29-compiled-import-caller" kind="milestone" actor="T-01a2bdb1-02b5-73e8-a9ec-c22bfc85e797" created="2026-12-29T10:35:13Z" in-reply-to="b-2026-12-29-compiled-import-entry">
+  <title>The caller now shows where it saved each pointer argument</title>
+  <about path="nanofil/rocq/backend/SelectImport.v" symbol="offered"/>
+  <about path="nanofil/rocq/backend/SelectCrossCaller.v" symbol="live_demands"/>
+  <about path="nanofil/rocq/backend/SelectCrossExample.v" symbol="two_files"/>
+  <tag name="formal"/>
+  <p>A function can pass a pointer in a register and never use it again. We now prove that the collector can still find the object when the next file starts running.</p>
+  <p>The caller shows which frames it added and which links it inherited. The callee can use that evidence to start with just the objects the collector can trace.</p>
+  <p>Our example runs two files. The second returns nine, and the first picks up where it left off.</p>
+  <p>For other programs we still have two questions. Does the linker call the right function? When that function returns, has it preserved the caller's stack and changed only the memory the caller allowed it to change?</p>
+  <p>The caller asks for a result by name and machine state. It cannot tell the helper where to return. For now we must check that the answer comes from a run that returned to the right address. A general rule for outside calls would relate the caller's next step to the callee's run directly.</p>
+  <p>We leave pointers in auxiliary arrays on the stack for a later extension, <code>aux_target</code>.</p>
+</block>
