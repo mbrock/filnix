@@ -38,7 +38,7 @@ Definition request := mkFunctionCall (symbol spec) f [] dirty s.
 Example admitted_call : SelectRuntime.ready model md request.
 Proof.
   pose proof ready_function_argument as Old. constructor.
-  - split; [|split; [constructor|]].
+  - apply ready_admitted. split; [|split; [constructor|]].
     2: { intros x i [E|[]] Found. injection E as <-.
          change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }
     split; [now left|].

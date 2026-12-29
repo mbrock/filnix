@@ -41,7 +41,7 @@ Lemma ready_identity k (K : k = Single \/ k = Double) :
   SelectRuntime.ready arena_world (md k) (request k (bits k)).
 Proof.
   pose proof arena_ready as Old. constructor.
-  - split; [|split; [destruct K as [->| ->]; constructor; [reflexivity|constructor|reflexivity|constructor]|]].
+  - apply ready_admitted. split; [|split; [destruct K as [->| ->]; constructor; [reflexivity|constructor|reflexivity|constructor]|]].
     2: { intros f i [E|[]] Found. injection E as <-. destruct K as [->| ->];
          vm_compute in Found; injection Found as <-; vm_compute; easy. }
     split; [now left|].
@@ -99,7 +99,7 @@ Proof. split; [exact arena_honest|]. split; apply ready_identity; auto. Qed.
 (** Truncating the Double to the low word loses bit 32. *)
 Example refused : ~ SelectRuntime.ready arena_world (md Double) (request Double 17).
 Proof.
-  intro Bad. destruct (initial_call _ _ _ Bad) as [[_ (i & w & _ & _ & _ & Init & _ & _ & _ & Args)] _].
+  intro Bad. destruct (initial_call _ _ _ Bad) as [[_ (i & w & _ & _ & _ & Init & _ & _ & Args)] _].
   change (Some (wrap S64 (xmm_bits (initial w) XMM0)) = Some 17 /\ True) in Args.
   rewrite <- Init in Args. destruct Args as [Eq _]. discriminate.
 Qed.

@@ -20,7 +20,7 @@ Proof.
     destruct (Old _ _ Link) as (High & _ & _ & [Inside|Outside] & _).
     - apply protect_reserved. unfold reserved,stack_slack. lia.
     - destruct (initial_call _ _ _ Ready) as
-        [[_ (spec & world & _ & _ & _ & _ & (_ & (keep & _ & _ & (_ & Links & _) & _) & _) & _)] _].
+        [[_ (spec & world & _ & _ & _ & _ & (_ & (keep & _ & _ & _ & (_ & Links & _) & _) & _) & _)] _].
       destruct (Links p o Outside) as (_ & _ & _ & _ & _ & Above & _).
       apply protect_frame. exists p,o. split; [exact Outside|]. split; [exact Above|left; lia]. }
   assert (Lift : forall p o, frame_chain v head (word_at v (head+8)) p o ->

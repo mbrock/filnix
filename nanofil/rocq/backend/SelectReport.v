@@ -30,7 +30,7 @@ Lemma failure_block rc k :
 Proof. reflexivity. Qed.
 
 Lemma report_run {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo pc l u origin address md :
-  FileCall.ready md c -> (limit (call_machine c) <= stack u <= stack (call_machine c))%Z ->
+  FileCall.admitted md c -> (limit (call_machine c) <= stack u <= stack (call_machine c))%Z ->
   label_pc code "filc_optimized_access_check_fail" = None ->
   symbol_address rt origin = Some address ->
   (forall t, bytes t = bytes u -> mapped t = mapped u ->

@@ -321,7 +321,7 @@ Qed.
 Theorem cold_ready : SelectRuntime.ready model Getter.program c.
 Proof.
   constructor.
-  - split; [|split; [constructor|]].
+  - apply ready_admitted. split; [|split; [constructor|]].
     2: { intros g i [E|[E|[]]] Found; [discriminate|injection E as <-].
          change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }
     split; [right; now left|].

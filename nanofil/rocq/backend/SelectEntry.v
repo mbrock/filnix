@@ -196,6 +196,12 @@ Proof.
   split; [exact Lo|]. split; [exact Hi|]. intros x Inside. now destruct (Read x Inside) as [? [? _]].
 Qed.
 
+Lemma admitted_inputs f w K : FileCall.stack_inputs_for f w K -> entry_inputs f (initial w).
+Proof.
+  intros All i At. destruct (All i At) as (Lo & Hi & Read).
+  split; [exact Lo|]. split; [exact Hi|]. intros x Inside. now destruct (Read x Inside) as [? [? _]].
+Qed.
+
 Section Transfers.
 Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout) (l : lconfig)
   (w : world) (rc : rctx) (bound : call_bounds).

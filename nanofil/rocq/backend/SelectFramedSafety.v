@@ -101,7 +101,7 @@ Proof.
     exact Sites|exact Outside| | | |exact Enter].
   - intros j At. exists (fun _ _ _ => false),O. now apply at_entry.
   - split; [exact Member|]. split; [exact Fixed|]. exists spec. split; [exact Plan|]. split; [|left; now split].
-    unfold limit in Room. pose proof (read_at_range S64 (bytes (call_machine c)) (tls (call_machine c))). lia.
+    exact Room.
   - split; [exact (SelectInv.outer_links _ _ _ Ready)|]. split; [intros x cap Bad|intros x Bad]; contradiction.
 Qed.
 

@@ -25,7 +25,7 @@ Definition error_lines msg loc := [ins "lea" "q" [rip msg;reg "rdi"];
   ins "lea" "q" [rip loc;reg "rsi"]; ins0 "call" [plt "filc_error"]].
 
 Lemma error_run {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo pc l u msg loc p q md :
-  FileCall.ready md c -> (limit (call_machine c) <= stack u <= stack (call_machine c))%Z ->
+  FileCall.admitted md c -> (limit (call_machine c) <= stack u <= stack (call_machine c))%Z ->
   label_pc code "filc_error" = None -> symbol_address rt msg = Some p -> symbol_address rt loc = Some q ->
   lfinal ge lo l Unreachable -> fragment (FileCall.result functions) a c ge lo (fun _ _ _ => False) (error_lines msg loc) pc l u.
 Proof.

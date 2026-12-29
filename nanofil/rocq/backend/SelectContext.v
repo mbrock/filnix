@@ -56,10 +56,10 @@ Record outermost w o image floor : Prop := {
     forall x, address g <= x < address g + 16 -> ~ lent o x /\ ~ reserved (call_machine o) x;
   reservation : exists sy spec env, function_interface sy (call_function o) = Some spec /\
     symbol spec = call_label o /\ initial env = call_machine o /\
-    placed_call (function_lower w) (bounds spec) env /\
-    limit (initial env) < Amd64AuditWorld.sp env - stack_depth (bounds spec) + 16 /\
+    FileCall.entry_check (function_lower w) (bounds spec) env /\
+    limit (initial env) - stack_slack + 8 <= Amd64AuditWorld.sp env /\
     backing (limit (initial env) - stack_slack) env /\
-    stack_inputs (call_function o) env /\ Amd64AuditWorld.objects env = call_memory o;
+    (exists K, FileCall.stack_inputs_for (call_function o) env K) /\ Amd64AuditWorld.objects env = call_memory o;
   private_writes : forall v t m, represents_memory w v m -> private_change (call_machine o) v t ->
     represents_memory w t m /\
     lock_state w (bytes t) (tls (call_machine o)) = lock_state w (bytes v) (tls (call_machine o));

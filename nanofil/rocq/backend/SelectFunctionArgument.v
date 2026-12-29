@@ -177,7 +177,7 @@ End Fast.
 Example ready_function_argument : SelectRuntime.ready model pointer_branch c.
 Proof.
   constructor.
-  - split; [|split; [constructor; [reflexivity|constructor]|]].
+  - apply ready_admitted. split; [|split; [constructor; [reflexivity|constructor]|]].
     2: { intros x i [E|[]] Found. injection E as <-.
          change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }
     split; [now left|].

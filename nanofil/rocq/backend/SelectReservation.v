@@ -14,7 +14,7 @@ Local Open Scope Z_scope.
 (** The call and the callee each push one word. Even if the caller
     starts at the limit, the runtime's reserve covers both pushes and
     the subtraction that precedes the check. *)
-Lemma packet_room md c sp0 pop rc : FileCall.ready md c ->
+Lemma packet_room md c sp0 pop rc : FileCall.admitted md c ->
   limit (call_machine c) <= sp0 -> pop + 16 + Z.max 0 (depth rc) <= stack_slack ->
   depth rc + 8 <= sp0 - pop - 8.
 Proof.

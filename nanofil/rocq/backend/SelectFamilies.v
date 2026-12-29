@@ -112,7 +112,7 @@ Proof.
   destruct (shim_load _) as [[d r]|]; [|discriminate]. destruct (_ && _); [exact (IH _ Run os md (S base))|discriminate].
 Qed.
 
-Lemma call_start {table} md c f b bs : FileCall.ready_for table (fun _ _ => True) md c -> call_function c = f -> fn_blocks f = b :: bs ->
+Lemma call_start {table} md c f b bs : FileCall.admitted_for table (fun _ _ => True) md c -> call_function c = f -> fn_blocks f = b :: bs ->
   local_objects f = [] -> variadic_func f = false ->
   call_frame f (call_arguments c) = Some (Semantics.mkFrame f (bindings f (call_arguments c)) [] None (Enter (b_label b) None)).
 Proof.
@@ -399,14 +399,14 @@ Proof.
 Qed.
 
 
-Lemma initial_item {table} c pc : FileCall.ready_for table (fun _ _ => True) md c -> label_pc (output_lines os) (call_label c) = Some pc ->
+Lemma initial_item {table} c pc : FileCall.admitted_for table (fun _ _ => True) md c -> label_pc (output_lines os) (call_label c) = Some pc ->
   exists i pl rc world, let f := call_function c in
-    call_machine c = initial world /\ caller_for table (fun _ _ => True) (bounds (from_plan pl (rc_cx rc))) world /\
+    call_machine c = initial world /\ FileCall.admission table (fun _ _ => True) f (bounds (from_plan pl (rc_cx rc))) world /\
     arguments table world (fn_params f) (call_arguments c) (inputs f) /\
     In (Item i f pl rc Entry) (items md) /\ listing os i f pl rc /\
     entry_ok f pl rc = true /\ pc = start os (Item i f pl rc Entry).
 Proof.
-  intros [(Member & spec & world & Spec & Name & Mem & Machine & Call & _ & _ & Args) _] At.
+  intros [(Member & spec & world & Spec & Name & Mem & Machine & Call & _ & Args) _] At.
   apply In_nth_error in Member as [i Index].
   unfold function_interface,selected_emitter in Spec.
   destruct (Abi.lower_function _ _) as [pl|] eqn:P; [|discriminate].
@@ -503,7 +503,7 @@ Proof.
       apply numbered_in in Ops as (k & op & _ & [Bad|[]]). discriminate. }
   destruct BodyEntry as [BodyEntry|[-> Private]].
   2: { destruct Before as [-> Outer]. destruct (Outer Private) as (-> & -> & ->).
-       pose proof FileReady as [(_ & spec & world & Iface & _ & _ & Machine & Call & _ & Stack & Args) _].
+       pose proof FileReady as [(_ & spec & world & Iface & _ & _ & Machine & (_ & (K & _ & _ & Stack & _) & _) & _ & Args) _].
        rewrite F in Iface,Args. fold sy in Iface. rewrite Spec in Iface. injection Iface as <-.
        set (x := Item i f pl rc Entry) in *.
        set (y := Item i f pl rc PrivateEntry).
@@ -519,7 +519,8 @@ Proof.
        assert (No : resumes os md x = []) by (unfold resumes; rewrite Code; exact (shim_no_calls _ _ _ _ Shim _ _ _)).
        pose proof Shim as S0. rewrite <- F in S0 at 1.
        set (l := mkLConfig (placed (Semantics.mkFrame f (bindings f (call_arguments c)) [] None (Enter (b_label b) None)) st) [] (call_memory c) (-1)).
-       pose proof (shim_correct (functions:=SelectRuntime.function_lower w) rt rc c a ge lo l world _ _ Original rs (start os x) (call_machine c) Machine Call eq_refl Stack
+       pose proof (shim_correct (functions:=SelectRuntime.function_lower w) rt c a ge lo l _ Original rs (start os x) (call_machine c)
+         ltac:(rewrite Machine; exact (admitted_inputs _ _ _ Stack))
          ltac:(repeat split; reflexivity) S0) as Steps.
        pose proof (placed_segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs c ge lo (cuts os md) (rep os md rel)
          (fun dst next v => dst = None /\ next = l /\ before_setup rt c rs v) (start os y) l) as Bridge.
@@ -583,7 +584,7 @@ Proof.
   { unfold root,sources. destruct cs; [exact (sources_correct _ _ _ _ [] [] (proj1 Args) (fun _ => I))|now apply Args]. }
   assert (Sent : delivers rt inner checked root mode).
   { intros loc cap src From Allowed At. unfold root in At. unfold checked in Allowed. unfold mode. destruct cs.
-    - exact (lower_value rt inner world _ loc src cap (eq_sym Machine) (proj2 Args) From Allowed At).
+    - exact (lower_value rt inner world _ loc src cap (eq_sym Machine) (FileCall.entry_roots (proj2 Args)) From Allowed At).
     - exists loc. split; [exact At|now apply location_value]. }
   set (bound := CallBounds (depth rc + 8 + 16) regs).
   assert (Moves : forall u, placed_call (SelectRuntime.function_lower w) bound world ->

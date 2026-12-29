@@ -320,7 +320,7 @@ Qed.
 Lemma pass_ready : SelectRuntime.ready model program c.
 Proof.
   constructor.
-  - destruct caller_ready as (_ & _ & [Member (i & u & Plan & Name & Mem & S &
+  - apply ready_admitted. destruct caller_ready as (_ & _ & [Member (i & u & Plan & Name & Mem & S &
       (Well & (K & Heap & Away & Roots & Data & Loader & Shadows & Meta & _) & Rest) & Args)] & Bounds).
     split; [|exact Bounds]. split; [exact Member|]. exists i,u.
     split; [exact Plan|]. split; [exact Name|]. split; [exact Mem|]. split; [exact S|].

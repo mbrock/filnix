@@ -843,7 +843,7 @@ Definition home_lower w (K : Z -> Prop) m ro v lw cap :=
     occupying any of the retained machine storage. For a function
     pointer the caller supplies the [[lower]] that the linker assigned. *)
 Record ready (w : world) md c : Prop := {
-  initial_call : FileCall.ready_for (function_lower w) (fun K ro =>
+  initial_call : FileCall.admitted_for (function_lower w) (fun K ro =>
     caller_roots w K ro (call_machine c) (call_memory c) (call_arguments c) /\
     cache_state w K (call_memory c) ro (call_machine c) /\
     origin_tables w md (call_machine c) /\
@@ -898,7 +898,7 @@ Record ready (w : world) md c : Prop := {
 Lemma initial_origins w md c : ready w md c -> origin_tables w md (call_machine c).
 Proof.
   intro Ready. destruct (initial_call _ _ _ Ready) as
-    [[_ (spec & u & _ & _ & _ & _ & (_ & (K & _ & _ & _ & _ & Tables & _) & _) & _)] _]. exact Tables.
+    [[_ (spec & u & _ & _ & _ & _ & (_ & (K & _ & _ & _ & _ & _ & Tables & _) & _) & _)] _]. exact Tables.
 Qed.
 
 (** A caller cannot lend the machine a function header as scratch space.
@@ -927,16 +927,16 @@ Proof.
   exists o,info. split; [now exists (Some (n,which))|exact (linked_origins _ _ H _ _ _ _ Entry)].
 Qed.
 
-Lemma ready_at w md c : ready w md c -> FileCall.ready_for (function_lower w) (fun _ _ => True) md c.
+Lemma ready_at w md c : ready w md c -> FileCall.admitted_for (function_lower w) (fun _ _ => True) md c.
 Proof.
   intro Ready. destruct (initial_call _ _ _ Ready) as
-    [(Member & spec & u & Spec & Label & Mem & State & (Place & (K & Heap & Space & _) & Rest) & Args) Typed].
+    [(Member & spec & u & Spec & Label & Mem & State & (Place & (K & Heap & Space & Stack & _) & Rest) & Args) Typed].
   split; [|exact Typed]. split; [exact Member|]. exists spec,u.
   refine (conj Spec (conj Label (conj Mem (conj State (conj _ Args))))).
   split; [exact Place|]. split; [exists K; auto|exact Rest].
 Qed.
 
-Lemma ready_file w md c : ready w md c -> FileCall.ready md c.
+Lemma ready_file w md c : ready w md c -> FileCall.admitted md c.
 Proof. intro Ready. exists (function_lower w). now apply ready_at. Qed.
 
 (** ## A runtime that never collects
@@ -1388,7 +1388,7 @@ Proof.
     rewrite Z.add_0_r. cbn [s mkMachine bytes].
     destruct (Z.eqb_spec x 130), (Z.eqb_spec x 8), (Z.ltb_spec x 128); try lia; reflexivity. }
   constructor.
-  - split; [|split; [constructor|]].
+  - apply ready_admitted. split; [|split; [constructor|]].
     2: { intros g i [E|[]] Found. injection E as <-.
          change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }
     split; [now left|].

@@ -63,7 +63,7 @@ Qed.
 Lemma outer_links w md c : SelectRuntime.ready w md c -> callers_linked w (call_machine c) (call_machine c) (call_machine c).
 Proof.
   intro Ready. destruct (SelectRuntime.initial_call _ _ _ Ready) as
-    [[_ (spec & world & _ & _ & _ & _ & (_ & (K & _ & _ & (_ & Links & _) & _) & _) & _)] _].
+    [[_ (spec & world & _ & _ & _ & _ & (_ & (K & _ & _ & _ & (_ & Links & _) & _) & _) & _)] _].
   set (s := call_machine c) in *. intros p o C.
   change (SelectRuntime.frame_chain s (SelectRuntime.top s) (SelectRuntime.word_at s (SelectRuntime.top s+8)) p o) in C.
   unfold SelectRuntime.saved_origin in Links. destruct (SelectRuntime.top s =? 0) eqn:E.

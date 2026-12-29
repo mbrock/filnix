@@ -74,7 +74,7 @@ Definition admitted w md c := let s := call_machine c in
   static_link w md s (limit s) /\ outermost w c s (limit s) /\
   file_sites w md c /\ In (IFunc (call_function c)) md /\ variadic_func (call_function c) = false /\
   (exists spec, function_interface (module_symbols md) (call_function c) = Some spec /\
-    call_label c = symbol spec /\ limit s < stack s - stack_depth (bounds spec) + 16) /\
+    call_label c = symbol spec /\ stack_depth (bounds spec) <= stack s + 16) /\
   exists K ro, caller_roots w K ro s (call_memory c) (call_arguments c) /\
     entered (initial_context c K ro) w c.
 
@@ -82,8 +82,8 @@ Theorem ready_entered w rt md c : honest w rt -> SelectRuntime.ready w md c -> a
 Proof.
   intros Honest Ready. unfold admitted. cbn zeta.
   destruct (initial_call _ _ _ Ready) as [[Member (spec & u & Interface & Label & Mem & State &
-    (Placed & (K & Heap & Apart & Roots & Data & (Records & Listed & Space) & Shadows & Protect) & Room & Back)
-    & Var & Inputs & Args)] [Classes Depths]].
+    (Placed & (K & Heap & Apart & Inputs & Roots & Data & (Records & Listed & Space) & Shadows & Protect) & Room & Back)
+    & Var & Args)] [Classes Depths]].
   destruct (initial_data _ _ _ Ready) as [Defs Cache].
   split.
   - constructor; [exact (initial_functions _ _ _ Ready)|assumption..].
@@ -94,18 +94,17 @@ Proof.
       * exact (function_space _ _ _ Ready).
       * exists (module_symbols md),spec,u. split; [exact Interface|]. split; [symmetry; exact Label|].
         split; [symmetry; exact State|]. split; [exact Placed|]. split; [exact Room|].
-        split; [exact Back|]. split; [exact Inputs|now symmetry].
+        split; [exact Back|]. split; [now exists K|now symmetry].
       * exact (private_stable _ _ _ Ready).
       * exact (payload_stable _ _ _ Ready).
       * exact (pointer_stable _ _ _ Ready).
     + split; [exact (accepts_site _ _ _ Ready)|]. split; [exact Member|]. split; [exact Var|].
-      split; [exists spec; split; [exact Interface|split; [exact Label|now rewrite State]]|].
+      split; [exists spec; split; [exact Interface|split; [exact Label|rewrite State; exact (FileCall.entry_extent Placed)]]|].
       exists K,(read_only u). split; [exact Roots|].
       unfold entered. cbn [initial_context outer continuation links kept readonly arrays saved].
       split; [reflexivity|]. split.
-      * rewrite State. change (limit (initial u) - stack_slack + 8 <= Amd64AuditWorld.sp u).
-        pose proof (call_extent _ _ Placed). unfold stack_slack. lia.
-      * split; [rewrite State; exact (call_aligned _ _ Placed)|]. split; [intros x Loan; reflexivity|].
+      * rewrite State. exact Room.
+      * split; [rewrite State; exact (FileCall.entry_aligned Placed)|]. split; [intros x Loan; reflexivity|].
         split; [left; split; reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [apply Z.le_refl|].
         split.
         -- constructor; try assumption.
@@ -123,7 +122,7 @@ Proof.
            refine (public_values w rt K u _ _ _ [] [] Honest _ Args _ _ (fun _ => I)).
            ++ rewrite <- State,<- Mem. exact (initial_history _ _ _ Ready).
            ++ intros p InP. rewrite <- Mem. exact (proj1 (proj1 (proj2 (proj2 (proj2 Roots))) p InP)).
-           ++ intros n short r Pair Reg. apply (call_roots _ _ Placed).
+           ++ intros n short r Pair Reg. apply (FileCall.entry_roots Placed).
               unfold function_interface in Interface. destruct (lower_function _ _) as [pl|] eqn:Plan; [|discriminate].
               destruct (pl_return pl) eqn:Mode; try discriminate. destruct (selected_emitter _ _ _) as [em|]; [|discriminate].
               injection Interface as <-. apply incoming_register_spec. exists n,short. split; [|exact Reg].

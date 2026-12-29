@@ -171,12 +171,12 @@ Proof.
   now intros [= -> ->].
 Qed.
 
-Lemma shim_correct {functions : FileCall.table} {code} (a : addresses rt code) ge lo l w bound lines rs last pc u :
-  s = initial w -> caller_for functions (fun _ _ => True) bound w -> stack_depth bound = depth rc + 8 + 16 -> stack_inputs (call_function c) w ->
+Lemma shim_correct {functions : FileCall.table} {code} (a : addresses rt code) ge lo l lines rs last pc u :
+  entry_inputs (call_function c) s ->
   before_setup rs u -> shim_regs (call_function c) rs lines = Some last ->
   fragment (FileCall.result functions) a c ge lo (fun dst next v => dst = None /\ next = l /\ before_setup last v) lines pc l u.
 Proof.
-  clear Depth Range. intros Init Call Size Stack. revert rs pc u. induction lines as [|line tail IH]; intros rs pc u Before Test.
+  clear Depth Range. intros Stack. revert rs pc u. induction lines as [|line tail IH]; intros rs pc u Before Test.
   - injection Test as ->. split; [reflexivity|now split].
   - destruct line as [[|name]| |op [suf|] args|]; try discriminate.
     + now apply IH with rs.
@@ -188,10 +188,13 @@ Proof.
       destruct Before as [(Bytes & Map & SP & BP & DI) [Lanes Regs]].
       assert (Addr : effective_address (mkAddress RSP d) u = stack s + 8 + 8*i).
       { destruct (Stack i Inp) as (Pos & Hi & _). unfold effective_address. cbn [address_base address_displacement].
-        rewrite SP. fold (stack s). unfold Amd64AuditWorld.sp in Hi. rewrite <- Init in Hi. fold (stack s) in Hi.
+        rewrite SP. fold (stack s).
         pose proof (get_reg_range S64 RSP s). fold (stack s) in H. rewrite wrap_small; lia. }
-      destruct (transfer_access c l w rc bound Init (caller_space _ _ Call) Size (outer_inputs _ _ Stack) u S64 _ Read Map
-        ltac:(right; right; exists i; split; [exact Inp|split; [exact Addr|easy]])) as [Own Mapped].
+      assert (Own : FileCall.owned c (lc_mem l) u (effective_address (mkAddress RSP d) u) 8 Read).
+      { right. right. left. split; [reflexivity|]. exists i. split; [exact Inp|]. rewrite Addr. fold s. lia. }
+      assert (Mapped : accessible S64 (effective_address (mkAddress RSP d) u) u = true).
+      { unfold accessible. rewrite Map,Addr. apply all_mapped_spec. intros j J. change (0 <= j < 8) in J.
+        apply (proj2 (proj2 (Stack i Inp))). lia. }
       destruct (decoded_move a c lo l u (set_reg S64 r (read_at S64 (bytes u) (effective_address (mkAddress RSP d) u)) u)
         "mov" "q" args _ (or_introl eq_refl) D ltac:(intros p n req T; injection T as <- <- <-; exact Own)
         ltac:(intro h; cbn [Amd64Step.step]; now rewrite Mapped)) as (op & z & xs & Line & Safe & Step).
@@ -512,14 +515,15 @@ Definition lower_ok roots loc := match from_location loc with
   | Some (OldSlot _) => true
   | _ => false end.
 
-Lemma lower_value {T} rt c w bounds loc src cap : initial w = call_machine c -> placed_call T bounds w ->
+Lemma lower_value {T} rt c w bounds loc src cap : initial w = call_machine c ->
+  (forall r, In r (root_registers bounds) -> SelectFunctionRoot.selection_root T (objects w) (read_only w) (root_word w r) (authority w r)) ->
   from_location loc = Some src -> lower_ok (root_registers bounds) loc = true -> incoming_cap T w loc cap ->
   entry_encoding T (CCap cap) (value_of rt c src).
 Proof.
   intros Init Well. unfold lower_ok. destruct loc as [short|x|i]; cbn [from_location incoming_cap]; try discriminate.
   - destruct (sized_register _ _) as [r|]; [|discriminate]. intros [= <-] Test ->.
     apply existsb_exists in Test as (q & Member & Eq). apply gpr_eqb_eq in Eq as <-.
-    cbn [value_of]. rewrite <- Init. exact (root_bits _ _ _ _ (call_roots _ _ Well _ Member)).
+    cbn [value_of]. rewrite <- Init. exact (root_bits _ _ _ _ (Well _ Member)).
   - intros [= <-] _ Root. change (entry_encoding T (CCap cap)
       (contents (call_machine c) (call_machine c) (-(16 + 8*i)))).
     unfold contents,at_slot,stack. rewrite <- Init. fold (Amd64AuditWorld.sp w).

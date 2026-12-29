@@ -31,7 +31,7 @@ Lemma incoming_present w md ge c fr fuel state : validated md -> program_environ
   exists D, LocatedLive.ready (fr_fn (c_frame state)) D (fr_at (c_frame state)) /\ LocatedBindings.present (fr_env (c_frame state)) D.
 Proof.
   intros V [G Env] Ready Frame Path.
-  destruct (SelectRuntime.ready_at _ _ _ Ready) as [(M & spec & entry & _ & _ & _ & _ & _ & _ & _ & Args) _].
+  destruct (SelectRuntime.ready_at _ _ _ Ready) as [(M & spec & entry & _ & _ & _ & _ & _ & _ & Args) _].
   destruct (argument_bounds _ _ _ _ Args) as [Ptr A].
   assert (Init : LocatedBindings.state_form md (mkConfig fr [] (call_memory c) fuel)).
   { split; [exact I|]. eapply (LocatedBindings.entry_form md _ (call_arguments c,call_arguments c) fr V M); [|exact Frame].

@@ -109,7 +109,7 @@ Proof.
     repeat match goal with |- context [if x =? ?y then _ else _] => destruct (Z.eqb_spec x y); [lia|] end.
     exact (arena_storage _ _ (initial_history _ _ _ arena_ready) x Range). }
   constructor.
-  - split; [|split; [constructor|]].
+  - apply ready_admitted. split; [|split; [constructor|]].
     2: { intros g i [E|[]] Found. injection E as <-.
          change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }
     split; [now left|].

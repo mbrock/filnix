@@ -54,7 +54,7 @@ Theorem bindings_call w md : validated md ->
   forall state, reachable ge init state -> LocatedBindings.state_form md state.
 Proof.
   intros V ge c fuel init first [G Env] Ready Start.
-  destruct (SelectRuntime.ready_at _ _ _ Ready) as [(M & spec & entry & _ & _ & _ & _ & _ & _ & _ & Args) _].
+  destruct (SelectRuntime.ready_at _ _ _ Ready) as [(M & spec & entry & _ & _ & _ & _ & _ & _ & Args) _].
   destruct (argument_bounds _ _ _ _ Args) as [Ptr A].
   apply (bindings_run md ge _ _ _ fuel init V G M Env (SelectRuntime.initial_bytes w md c Ready) Ptr).
   - unfold canonical_args. pose proof (Forall2_length A) as Len. rewrite length_map in Len.

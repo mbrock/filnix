@@ -192,6 +192,54 @@ Definition ready_for T accept md c := entry_for T (caller_for T accept) md (call
 
 Definition ready md c := exists T, ready_for T (fun _ _ => True) md c.
 
+(** The public entry can read its arguments before it checks for
+    overflow. It needs the full frame only if that check succeeds.
+    The subtraction itself must not wrap, even on the failing path. *)
+Record entry_check T a w : Prop := {
+  entry_extent : stack_depth a <= sp w + 16;
+  entry_aligned : sp w mod 16 = 8;
+  entry_top : sp w + 8 <= size_modulus S64;
+  entry_thread_top : thread w + 24 <= size_modulus S64;
+  entry_roots : forall r, In r (root_registers a) ->
+    selection_root T (objects w) (read_only w) (root_word w r) (authority w r);
+  entry_placed : limit (initial w) < sp w - stack_depth a + 16 -> placed_call T a w
+}.
+Arguments entry_extent {T a w} _.
+Arguments entry_aligned {T a w} _.
+Arguments entry_top {T a w} _.
+Arguments entry_thread_top {T a w} _.
+Arguments entry_roots {T a w} _ r _.
+Arguments entry_placed {T a w} _ _.
+
+(** The caller separates the packet from the arrays in the heap it
+    actually lends. A different choice of retained objects need not
+    describe this call. *)
+Definition stack_inputs_for f w (K : Z -> Prop) := forall i, In (LocStack i) (inputs f) ->
+  let a := sp w + 8 + 8*i in
+  0 <= i /\ a + 8 <= size_modulus S64 /\
+  forall x, a <= x < a + 8 -> mapped (initial w) x = true /\
+    ~ reserved (initial w) x /\ forall b obj, K b -> object_region b (m_regions (objects w)) = Some obj ->
+      ~ in_array (arrays_of (initial w)) b obj x.
+
+Definition admission T (accept : (Z -> Prop) -> (Z -> bool) -> Prop) f bounds w :=
+  entry_check T bounds w /\
+  (exists K, private_heap (initial w) K (objects w) (read_only w) (arrays_of (initial w)) (initial w) /\
+    (forall x, reserved (initial w) x -> forall b obj, K b -> object_region b (m_regions (objects w)) = Some obj ->
+      (x < b - 16 \/ Z.max b (r_end obj) <= x) /\ ~ in_array (arrays_of (initial w)) b obj x) /\
+    stack_inputs_for f w K /\ accept K (read_only w)) /\
+  limit (initial w) - stack_slack + 8 <= sp w /\ backing (limit (initial w) - stack_slack) w.
+
+Definition admitted_for T accept md c := let f := call_function c in
+  (In (IFunc f) md /\ exists spec w, function_interface (Abi.module_symbols md) f = Some spec /\
+    call_label c = symbol spec /\ call_memory c = objects w /\ call_machine c = initial w /\
+    admission T accept f (bounds spec) w /\ variadic_func f = false /\
+    arguments T w (fn_params f) (call_arguments c) (inputs f)) /\
+  Forall2 (fun p x => word_at_class (fst p) x = Some x) (fn_params f) (call_arguments c) /\
+  forall g spec, In (IFunc g) md -> function_interface (Abi.module_symbols md) g = Some spec ->
+    stack_depth (bounds spec) <= limit (call_machine c).
+
+Definition admitted md c := exists T, admitted_for T (fun _ _ => True) md c.
+
 (** A check can still read an object's header after free if the header
     survives. If the collector redirects the [[lower]], the check reads
     the runtime's free singleton instead. [singleton_read] covers that case. *)
@@ -250,9 +298,27 @@ Definition result (T : table) c why v o m :=
 
 End FileCall.
 
+Lemma ready_admitted T accept md c : FileCall.ready_for T accept md c -> FileCall.admitted_for T accept md c.
+Proof.
+  intros [(Member & spec & w & Spec & Label & Mem & State &
+    (Place & (K & Heap & Space & Accept) & Room & Back) & Var & Inputs & Args) Typed].
+  split; [|exact Typed]. split; [exact Member|]. exists spec,w.
+  refine (conj Spec (conj Label (conj Mem (conj State (conj _ (conj Var Args)))))).
+  pose proof (call_extent _ _ Place) as Size.
+  split.
+  - constructor; [lia|exact (call_aligned _ _ Place)|exact (call_top _ _ Place)|
+      exact (call_thread_top _ _ Place)|exact (call_roots _ _ Place)|auto].
+  - split; [|split; [unfold stack_slack; lia|exact Back]].
+    exists K. split; [exact Heap|]. split; [exact Space|]. split; [|exact Accept].
+    intros i At. destruct (Inputs i At) as (Pos & High & Read).
+    split; [exact Pos|]. split; [exact High|]. intros x Range.
+    destruct (Read x Range) as (Map & Apart & Clear). split; [exact Map|]. split; [exact Apart|].
+    apply (Clear K (read_only w) (arrays_of (initial w))). apply Heap; [reflexivity|intros; now split].
+Qed.
+
 (** The getter can use two words before calling the initializer.
     The third word still belongs to the caller at that point. *)
-Lemma return_slot T accept md c m v : FileCall.ready_for T accept md c ->
+Lemma return_slot T accept md c m v : FileCall.admitted_for T accept md c ->
   limit (call_machine c) - 16 <= stack v <= stack (call_machine c) ->
   FileCall.owned c m v (wrap S64 (stack v - 8)) 8 Write.
 Proof.
