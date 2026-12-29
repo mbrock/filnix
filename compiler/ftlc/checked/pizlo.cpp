@@ -170,6 +170,7 @@ struct Images {
             case 0: case 1: case 17: case 18: case 19: case 20:  // read, write and their variants
             case 35: case 230: case 34: case 130: case 61:       // nanosleep, pause, sigsuspend, wait4
             case 42: case 43: case 44: case 45: case 48:         // connect, accept, sendto, recvfrom, shutdown
+            case 65: case 69: case 70: case 288:               // semop, msgsnd, msgrcv, accept4
             case 128: case 270: case 271: return true;           // rt_sigtimedwait, pselect6, ppoll
             case 72: case 73: case 74: case 75: case 162:        // fcntl, flock, fsync, fdatasync, sync
             case 217: case 257: case 285: return true;           // getdents64, openat, fallocate
@@ -2053,7 +2054,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
     // safepoints (allocations, collections, aux allocations, loop pollchecks)
     // backwards across the closed checked call graph.
     if ((m.main && m.main->params.size() == 3) || images.helpers.contains("__pz_os_setenv") ||
-        images.helpers.contains("__pz_os_unsetenv"))
+        images.helpers.contains("__pz_os_unsetenv") || images.helpers.contains("__pz_os_clearenv"))
         for (usize j = 0; j < orig_globals; ++j)
             if (m.globals[j].runtime_data && m.globals[j].name == "environ") images.wrap_global(i32(j));
     Vec<Function*> work;

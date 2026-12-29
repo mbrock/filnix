@@ -1815,8 +1815,9 @@ char *__pz_os_getenv(const char *name, void *d, void **result) {
 // Old vectors may still be reachable through main's envp or a saved environ.
 // Publish a new permanent snapshot, sharing all unchanged read-only strings.
 static int __pz_change_env(char *key, char *value, int overwrite) {
-    unsigned long n = strlen(key), count = 0, matches = 0;
-    if (!n || strchr(key, '=')) {
+    // A null key removes every entry for clearenv.
+    unsigned long n = key ? strlen(key) : 0, count = 0, matches = 0;
+    if (key && (!n || strchr(key, '='))) {
         free(key);
         free(value);
         errno = 22;
@@ -1825,7 +1826,7 @@ static int __pz_change_env(char *key, char *value, int overwrite) {
     __pz_hold(1);
     while (environ[count]) {
         char *s = environ[count++];
-        if (!strncmp(s, key, n) && s[n] == '=') ++matches;
+        if (!key || (!strncmp(s, key, n) && s[n] == '=')) ++matches;
     }
     if (matches ? overwrite : value != 0) {
         unsigned long slots = count - matches + (value != 0) + 1;
@@ -1838,7 +1839,7 @@ static int __pz_change_env(char *key, char *value, int overwrite) {
         unsigned long j = 0;
         for (unsigned long i = 0; i < count; ++i) {
             char *s = environ[i];
-            if (!strncmp(s, key, n) && s[n] == '=') continue;
+            if (!key || (!strncmp(s, key, n) && s[n] == '=')) continue;
             v[j] = aux[j] = s;
             ++j;
         }
@@ -1869,6 +1870,10 @@ int __pz_os_setenv(const char *name, const char *value, int overwrite, void *nd,
 
 int __pz_os_unsetenv(const char *name, void *nd) {
     return __pz_change_env(__pz_text(nd, name), 0, 1);
+}
+
+int __pz_os_clearenv(void) {
+    return __pz_change_env(0, 0, 1);
 }
 
 // A vector needs an in-bounds null sentinel and a checked string for
@@ -2028,6 +2033,57 @@ int __pz_os_shmdt(const void *addr, void *d) {
     return -1;
 }
 
+// IPC_RMID takes no buffer. IPC_SET reads a record and IPC_STAT writes
+// one. Other commands can use different layouts and are not supported.
+#define PZ_IPC_CTL(fn, record) \
+int __pz_os_##fn(int id, int cmd, struct record *p, void *d) { \
+    struct record tmp = {0}; \
+    if (!cmd) return fn(id, cmd, 0); \
+    if (cmd == 1) __pz_input(d, p, &tmp, sizeof tmp); \
+    else if (cmd == 2) __pz_output(d, p, sizeof tmp); \
+    else { errno = 95; return -1; } \
+    int r = fn(id, cmd, &tmp); \
+    if (cmd == 2 && r >= 0) __pz_commit(d, p, &tmp, sizeof tmp); \
+    return r; \
+}
+PZ_IPC_CTL(msgctl, msqid_ds)
+PZ_IPC_CTL(shmctl, shmid_ds)
+#undef PZ_IPC_CTL
+
+// The size excludes the leading message type. A receive can block while
+// another worker frees the destination, so commit only after rechecking it.
+long __pz_os_msgrcv(int id, void *p, unsigned long n, long type, int flags, void *d) {
+    if (n > ~0UL - sizeof(long)) __builtin_trap();
+    __pz_output(d, p, sizeof(long) + n);
+    void *tmp = malloc(sizeof(long) + n);
+    if (!tmp) { errno = 12; return -1; }
+    long r = msgrcv(id, tmp, n, type, flags);
+    if (r >= 0) __pz_commit(d, p, tmp, sizeof(long) + r);
+    free(tmp);
+    return r;
+}
+
+int __pz_os_msgsnd(int id, const void *p, unsigned long n, int flags, void *d) {
+    if (n > ~0UL - sizeof(long) || sizeof(long) + n > __pz_room(d, p, 0)) __builtin_trap();
+    void *tmp = malloc(sizeof(long) + n);
+    if (!tmp) { errno = 12; return -1; }
+    __pz_input(d, p, tmp, sizeof(long) + n);
+    int r = msgsnd(id, tmp, n, flags);
+    free(tmp);
+    return r;
+}
+
+int __pz_os_semop(int id, struct sembuf *ops, unsigned long n, void *d) {
+    if (!n) { errno = 22; return -1; }
+    if (n > __pz_room(d, ops, 0) / sizeof *ops) __builtin_trap();
+    struct sembuf *tmp = malloc(n * sizeof *ops);
+    if (!tmp) { errno = 12; return -1; }
+    __pz_input(d, ops, tmp, n * sizeof *ops);
+    int r = semop(id, tmp, n);
+    free(tmp);
+    return r;
+}
+
 // FTLC's resolver returns up to eight addresses with three socket types
 // each. Only the scalar fields and address bytes cross the native boundary.
 struct __pz_answers {
@@ -2136,6 +2192,46 @@ struct hostent *__pz_checked_gethostbyname(const char *name) {
     return h;
 }
 
+char *__pz_checked_strdup(const char *s);
+int __pz_checked_strcmp(const char *a, const char *b);
+
+struct hostent *__pz_checked_gethostbyaddr(const void *addr, unsigned len, int type) {
+    if (!(type == 2 && len == 4) && !(type == 10 && len == 16)) {
+        h_errno = 3;
+        return 0;
+    }
+    struct sockaddr_in6 sa = {0};
+    struct sockaddr_in *v4 = (void *)&sa;
+    sa.sin6_family = type;
+    void *bytes = type == 2 ? (void *)&v4->sin_addr : (void *)&sa.sin6_addr;
+    memcpy(bytes, addr, len);
+    char host[256];
+    if (getnameinfo((void *)&sa, type == 2 ? sizeof *v4 : sizeof sa, host, sizeof host, 0, 0, 8)) {
+        h_errno = 1;
+        return 0;
+    }
+    struct hostent *h = calloc(1, sizeof *h);
+    h->h_name = __pz_checked_strdup(host);
+    h->h_aliases = calloc(1, sizeof(char *));
+    h->h_addrtype = type;
+    h->h_length = len;
+    h->h_addr_list = calloc(2, sizeof(char *));
+    h->h_addr_list[0] = malloc(len);
+    memcpy(h->h_addr_list[0], bytes, len);
+    return h;
+}
+
+struct protoent *__pz_checked_getprotobyname(const char *name) {
+    int n = !__pz_checked_strcmp(name, "ip") ? 0 : !__pz_checked_strcmp(name, "icmp") ? 1 :
+            !__pz_checked_strcmp(name, "tcp") ? 6 : !__pz_checked_strcmp(name, "udp") ? 17 : -1;
+    if (n < 0) return 0;
+    struct protoent *p = calloc(1, sizeof *p);
+    p->p_name = __pz_checked_strdup(name);
+    p->p_proto = n;
+    p->p_aliases = calloc(1, sizeof(char *));
+    return p;
+}
+
 int __pz_os___ftl_find_service(const char *name, int port, const char *proto, char *out, char *type,
                                void *nd, void *pd, void *od, void *td) {
     char *s = name ? __pz_text(nd, name) : 0, *p = proto ? __pz_text(pd, proto) : 0;
@@ -2150,9 +2246,9 @@ int __pz_os___ftl_find_service(const char *name, int port, const char *proto, ch
     return rc;
 }
 
-struct servent *__pz_checked_getservbyname(const char *name, const char *proto) {
+static struct servent *__pz_checked_service(const char *name, int number, const char *proto) {
     char *official = malloc(64), *protocol = malloc(16);
-    int port = __ftl_find_service(name, 0, proto, official, protocol);
+    int port = __ftl_find_service(name, number, proto, official, protocol);
     if (port < 0) return 0;
     struct servent *s = calloc(1, sizeof *s);
     s->s_name = official;
@@ -2160,6 +2256,14 @@ struct servent *__pz_checked_getservbyname(const char *name, const char *proto) 
     s->s_port = htons(port);
     s->s_proto = protocol;
     return s;
+}
+
+struct servent *__pz_checked_getservbyname(const char *name, const char *proto) {
+    return __pz_checked_service(name, 0, proto);
+}
+
+struct servent *__pz_checked_getservbyport(int port, const char *proto) {
+    return __pz_checked_service(0, ntohs(port), proto);
 }
 
 char *__pz_checked_inet_ntoa(struct in_addr addr) {
@@ -2181,6 +2285,15 @@ int __pz_os_getnameinfo(const struct sockaddr *sa, unsigned len, char *host, uns
     if (!rc && host && hl) __pz_commit(hd, host, name, strlen(name) + 1);
     if (!rc && serv && sl) __pz_commit(sd, serv, port, strlen(port) + 1);
     return rc;
+}
+
+const char *__pz_os_hstrerror(int code, void **result) {
+    static struct __pz_header *messages[7];
+    __pz_hold(1);
+    char *s = __pz_dup_ro(hstrerror(code), &messages[code < 0 ? 5 : code < 5 ? code : 6]);
+    __pz_hold(0);
+    *result = s;
+    return s;
 }
 
 const char *__pz_os_gai_strerror(int code, void **result) {
@@ -2255,11 +2368,11 @@ static unsigned __pz_address_capacity(struct sockaddr *addr, unsigned *len, void
     return cap;
 }
 
-static int __pz_socket_output(int fd, struct sockaddr *addr, unsigned *len, void *d, void *l, int op) {
+static int __pz_socket_output(int fd, struct sockaddr *addr, unsigned *len, void *d, void *l, int op, int flags) {
     struct sockaddr_storage tmp = {0};
     unsigned cap = __pz_address_capacity(addr, len, d, l);
     unsigned n = cap;
-    int rc = op == 0 ? accept(fd, (void *)&tmp, &n) : op == 1 ? getsockname(fd, (void *)&tmp, &n) : getpeername(fd, (void *)&tmp, &n);
+    int rc = op == 0 ? accept4(fd, (void *)&tmp, &n, flags) : op == 1 ? getsockname(fd, (void *)&tmp, &n) : getpeername(fd, (void *)&tmp, &n);
     if (rc >= 0) {
         if (cap && n) __pz_commit(d, addr, &tmp, n < cap ? n : cap);
         __pz_commit(l, len, &n, sizeof n);
@@ -2267,16 +2380,20 @@ static int __pz_socket_output(int fd, struct sockaddr *addr, unsigned *len, void
     return rc;
 }
 
+int __pz_os_accept4(int fd, struct sockaddr *addr, unsigned *len, int flags, void *d, void *l) {
+    return addr ? __pz_socket_output(fd, addr, len, d, l, 0, flags) : accept4(fd, 0, 0, flags);
+}
+
 int __pz_os_accept(int fd, struct sockaddr *addr, unsigned *len, void *d, void *l) {
-    return addr ? __pz_socket_output(fd, addr, len, d, l, 0) : accept(fd, 0, 0);
+    return __pz_os_accept4(fd, addr, len, 0, d, l);
 }
 
 int __pz_os_getsockname(int fd, struct sockaddr *addr, unsigned *len, void *d, void *l) {
-    return __pz_socket_output(fd, addr, len, d, l, 1);
+    return __pz_socket_output(fd, addr, len, d, l, 1, 0);
 }
 
 int __pz_os_getpeername(int fd, struct sockaddr *addr, unsigned *len, void *d, void *l) {
-    return __pz_socket_output(fd, addr, len, d, l, 2);
+    return __pz_socket_output(fd, addr, len, d, l, 2, 0);
 }
 
 // Only accept integer options. Some other options embed native pointers.

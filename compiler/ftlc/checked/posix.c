@@ -12,6 +12,7 @@
 #include <string.h>
 #include <strings.h>
 #include <sys/ioctl.h>
+#include <sys/msg.h>
 #include <sys/prctl.h>
 #include <sys/select.h>
 #include <sys/shm.h>
@@ -133,6 +134,9 @@ int main(int argc, char **argv, char **envp) {
     case 45: return syscall(SYS_getrandom, shortbuf, 2UL, 0);
     case 46: return syscall(SYS_getrandom, shortbuf, 1UL);
     case 47: return posix_spawn(NULL, "/missing", (void *)shortbuf, NULL, argv, environ);
+    case 48: return msgsnd(-1, shortbuf, 0, 0);
+    case 49: return msgrcv(-1, shortbuf, ~0UL, 0, 0);
+    case 50: return gethostbyaddr(shortbuf, 4, AF_INET) != NULL;
     }
 
     struct addrinfo hints = {.ai_flags = AI_CANONNAME, .ai_family = AF_INET}, *list;
@@ -151,6 +155,10 @@ int main(int argc, char **argv, char **envp) {
     struct servent *se = getservbyname("https", "tcp");
     if (!he || !se || strcmp(he->h_name, host) || memcmp(he->h_addr_list[0], &address, 4) ||
         strcmp(inet_ntoa(address), host) || ntohs(se->s_port) != 443 || strcmp(se->s_proto, "tcp")) return 22;
+    struct servent *http = getservbyport(htons(80), "tcp");
+    struct protoent *udp = getprotobyname("udp");
+    if (!http || strcmp(http->s_name, "http") || ntohs(se->s_port) != 443 ||
+        !udp || udp->p_proto != 17 || gethostbyaddr(&address, 3, AF_INET) || !*hstrerror(h_errno)) return 25;
     int fds[2], count = 0;
     if (shmget(0, 1, 0) != -1 || errno != ENOTSUP || shmat(0, NULL, 0) != (void *)-1 ||
         errno != ENOTSUP || shmdt(NULL) != -1 || errno != ENOTSUP) return 18;
