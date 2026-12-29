@@ -1,0 +1,72 @@
+#include <stdint.h>
+#include <string.h>
+
+struct node { int *p; struct node *next; };
+static int table[] = {17, 41, 73};
+static struct node root = {table + 1, &root};
+static const char *label = "abc";
+
+__attribute__((noinline)) static int *walk(struct node *n, int steps) {
+    return steps ? walk(n->next, steps - 1) : n->p;
+}
+
+__attribute__((noinline)) static struct node pair(int *a, int *b, int *c, int *d, int *e, int *f,
+                                                  struct node *next, int index) {
+    int *choices[] = {a, b, c, d, e, f};
+    struct node result = {choices[index], next};
+    return result;
+}
+
+__attribute__((noinline)) static int *escape(int **out, int how) {
+    int x = 39, *p = &x;
+    if (how == 1) *out = p;
+    if (how == 2) memcpy(out, &p, sizeof p);
+    return p;
+}
+
+__attribute__((noinline)) static void rewrite(unsigned char *p) {
+    unsigned char same = *p;
+    *p = same;
+}
+
+int main(int argc, char **argv) {
+    int a[] = {3, 9}, b[] = {5, 7, 11, 13};
+    struct node tail = {a, &root};
+    struct node head = pair(a, b, table, a + 1, table + 2, b + 2, &tail, 5);
+    int *v[] = {a, b, table, a, b, table};
+    switch (argc) {
+    case 1: {
+        if (*walk(&head, 0) != 11 || *walk(&head, 1) != 3 || walk(&head, 9)[-1] != 17) return 1;
+        if (label[2] != 'c' || label[3]) return 2;
+        *walk(&head, 2) = 23;
+        if (table[1] != 23) return 3;
+        struct node copy;
+        copy = head;
+        if (walk(&copy, 0)[1] != 13 || walk(&copy, 1)[1] != 9) return 4;
+        int **r = memmove(v + 1, v, 3 * sizeof *v);
+        if (*r[0] != 3 || *r[1] != 5 || *r[2] != 17) return 5;
+        memmove(v, v + 1, 3 * sizeof *v);
+        if (*v[0] != 3 || *v[1] != 5 || *v[2] != 17) return 6;
+        memcpy(v, v + 1, 0);
+        memset(v + 1, 0, sizeof *v);
+        return *v[0] != 3 || v[1] || *v[2] != 17;
+    }
+    case 2: return walk(&head, 0)[2];
+    case 3: return walk(&head, 1)[-1];
+    case 4: return walk(&head, 7)[2];
+    case 5: return label[4];
+    case 6: ((char *)label)[0] = 'x'; return 0;
+    case 7: return *escape(v, 0);
+    case 8: escape(v, 1); return *v[0];
+    case 9: escape(v, 2); return *v[0];
+    case 10: rewrite((unsigned char *)v + 7); return *v[0];
+    case 11: memcpy(v, v + 3, 7); return *v[0];
+    case 12: memcpy(v + 1, v + 5, 9); return 0;
+    case 13: memset(v + 5, 0, 9); return 0;
+    case 14: v[0] = (int *)(uintptr_t)a; return *v[0];
+    case 15: root.p = a; return *root.p;
+    case 16: return **(int **)((char *)v + 1);
+    case 17: memcpy(v, v + 1, 16); return 0;
+    default: return **argv;
+    }
+}

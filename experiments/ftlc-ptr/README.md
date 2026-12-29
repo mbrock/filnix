@@ -1,9 +1,10 @@
-# Pointer types and stack bounds in FTLC
+# Pointer types and capability checks in FTLC
 
-This experiment adds a pass to FTLC that checks accesses to local arrays.
-FTLC's own optimizer and code generator turn those checks into native code.
-The compiler uses neither Nanofil nor the [direct Fil-C emitter](../ftlc-nanofil/README.md).
-It keeps the native ABI and does not provide full Fil-C memory safety.
+With `--pizlo-stack`, FTLC checks accesses to stack objects, globals and
+string literals. The pass adds checks and a private calling convention to
+FTLC's own IR before native optimization. It uses neither Nanofil nor the
+[direct Fil-C emitter](../ftlc-nanofil/README.md). It cannot exchange
+checked pointers with Fil-C binaries and does not provide full memory safety.
 
 Run these commands from the repository root. The [example](stack.c) fills
 two arrays of different sizes. With no arguments it exits successfully.
@@ -20,17 +21,21 @@ cc=$(nix build --impure -f "$exp" --no-link --print-out-paths)/bin/ftlc
 
 ## How the checks work
 
-The [pass](pizlo.cpp) tracks two extra integers for each pointer: the base
-address and size of the allocation. Pointer arithmetic changes only the
-address. Where two paths meet, the pass adds two phis alongside the pointer
-phi so all three values come from the same path. An integer converted to a
-pointer gets a size of zero, even if the integer came from a valid pointer.
+The [pass](pizlo.cpp) pairs each pointer with a capability that identifies
+its allocation. The allocation's descriptor holds its base address, size and
+owner. Pointer arithmetic changes only the address. A second phi alongside
+the pointer phi selects the capability from the same path. Converting an
+integer to a pointer gives it no capability, even if the integer came from
+a valid pointer. Checked compilation rejects static initializers that would
+fold an integer round trip into a pointer relocation.
 
 Before a load or store, the pass checks that the access fits in the object
 and that its offset is at most `size - width`. An offset below the base
 looks large under unsigned comparison. Checking `size >= width` separately
 prevents the subtraction from wrapping and admitting an oversized access.
-The pass then lowers pointers to machine words and runs native optimization.
+When the pass can trace the address back to an allocation through additions
+and subtractions, it uses the known bounds directly. Otherwise it reads the
+descriptor. The pass then lowers pointers to machine words.
 
 To compare the input with the optimized result, use `--emit-ptr-ir` and
 `--pizlo-stack --emit-ir` separately. The former stops after lowering at
@@ -78,17 +83,41 @@ pointer arithmetic and memory accesses into operations on addresses and
 capabilities. The FTLC verifier checks pointer types before and after
 promotion. It has no equivalent of the checked address or call target yet.
 
-## Where types stop helping
+## How a pointer crosses a call
 
-`move_ptr` and `move_word` show why stores need a type. `move_bytes` shows
-why a type alone cannot decide what to copy. Its `memcpy` takes two addresses
-and a byte count. Native FTLC can expand it to an integer load and store.
-A safety pass must handle the copy before that expansion so it can also copy
-or clear the affected shadow entries.
+The caller passes the original arguments, then the callee's stack depth,
+then one capability per pointer argument in parameter order. A function that
+returns a pointer returns the address as usual and writes its capability to
+a slot supplied as the last argument. FTLC still uses its own register
+allocator and stack argument handling. The pass disables register packing
+for aggregates so a struct and its shadow stay together.
 
-The stack pass rejects pointer loads and stores left after promotion, calls
-with pointer arguments or results, global addresses, bulk copies, `setjmp`
-and raw system calls. It leaves FTLC's runtime uninstrumented. Incoming
-pointers such as `argv` carry no bounds. The pass checks the extent of a
-stack allocation, not the lifetime of a local variable or the bounds of a
-field within a struct.
+The [object example](objects.c) builds a list that ends in a self-referential
+global. `walk` can return a pointer into the caller's array or into the global.
+It cannot return a usable pointer into its own frame. A return, store or copy
+clears the capability if the target belongs to a deeper frame than the
+destination. This rule also rules out temporarily borrowing a local through
+a global, even while the local is alive. The pass does not track the end of a
+variable's scope within one frame.
+
+## What a byte copy preserves
+
+A pointer still occupies eight bytes in a C object. If the program accesses
+pointers in memory, each descriptor has a shadow word for every eight bytes
+of the object. A pointer store updates the matching word. An integer store
+clears every word it touches, even if it writes the same bytes back.
+
+The pass checks both ranges before FTLC expands a struct copy or `memcpy`.
+Only complete slots aligned relative to both allocations carry capabilities.
+`memmove` moves the shadow in the same direction as the data when ranges
+overlap. `memset` clears the affected slots. A zero-length operation leaves
+the shadow alone.
+
+## What still needs a runtime
+
+`main` keeps its native signature, so `argv` arrives without a capability.
+The pass leaves FTLC's runtime uninstrumented and rejects other runtime calls,
+including allocation and I/O. It also rejects native callbacks, `setjmp`, raw
+system calls and thread-local addresses. It checks allocation bounds rather
+than field bounds and traps on unaligned pointer slots. There is no heap,
+garbage collector or protocol for concurrent pointer updates in this mode.

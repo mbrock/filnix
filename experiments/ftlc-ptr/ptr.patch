@@ -355,11 +355,12 @@
                  sl[s].val = vt;
 --- a/src/front/parser.h
 +++ b/src/front/parser.h
-@@ -20,6 +20,7 @@
+@@ -20,6 +20,8 @@
      const Vec<u8>* unit_langs = nullptr;
      usize c_lib_begin = 0, c_lib_end = 0;
      bool main_optional = false;
 +    bool keep_ptr = false;
++    bool pizlo_stack = false;
  };
  extern ParseSetup parse_setup;
  
@@ -375,6 +376,18 @@
          } else if (x->ty->is_scalar()) {
              seq = comma(seq, assign(slot, cast(x, long_type)));
          } else if (x->ty->is_struct() && (x->ty->size <= 8 || !cxx())) {
+--- a/src/front/sema_consteval.cpp
++++ b/src/front/sema_consteval.cpp
+@@ -1601,7 +1601,8 @@
+             taint += v != 0;
+             if (from->is_ptr() && from->base->kind == TypeKind::Func) v = fn_block(v);
+             if (from->is_ptr() && blk_of(v) < mem.size() && mem[blk_of(v)].named && depth == 0) {
+-                if (e->ty->size < target_ptr_size) return fail(), 0;
++                // A symbolic relocation would restore the capability lost by this cast.
++                if (parse_setup.pizlo_stack || e->ty->size < target_ptr_size) return fail(), 0;
+                 addr_ints = true;
+             }
+         }
 --- a/src/driver/main.cpp
 +++ b/src/driver/main.cpp
 @@ -275,6 +275,8 @@
@@ -395,15 +408,16 @@
          else if (a.starts_with("-I") && (a.size() > 2 || i + 1 < argc))
              o.include_dirs.push_back(a.size() > 2 ? a.substr(2) : String(argv[++i]));
          else if (a.starts_with("--embed-dir=") || a.starts_with("--embed-directory=")
-@@ -3201,6 +3205,7 @@
+@@ -3201,6 +3205,8 @@
          emitters = Plugin::with_hook(lx.plugins_used, true);
      Plugin::whole_program = !object;
      parse_setup.main_optional = opt.assembly || object || opt.reactor;
 +    parse_setup.keep_ptr = opt.emit_ptr_ir || opt.pizlo_stack;
++    parse_setup.pizlo_stack = opt.pizlo_stack;
      Program prog = parse(lx, user_start, cxx);
      if (opt.test_crash == 1) raise(SIGSEGV);
      if (opt.test_crash == 2) Ftl::fatal("internal: a check failed (--test-crash=internal)");
-@@ -3278,8 +3283,8 @@
+@@ -3278,8 +3284,8 @@
      lo.strict_aliasing = opt.link.strict_aliasing && !lx.may_alias;
      lo.debug = opt.link.debug || !opt.facts.empty();
      lo.debug_vars = opt.link.debug && opt.opt_level == 0;
@@ -414,7 +428,7 @@
      Vec<String> unit_names;
      if (units && units->size() > 1) {
          String cwd = current_dir();
-@@ -3295,7 +3300,22 @@
+@@ -3295,7 +3301,22 @@
      Vec<IR::UndefinedUse> undefined_uses;
      lo.undefined = &undefined_uses;
      lo.link = !opt.assembly;
@@ -437,7 +451,7 @@
      if (opt.pgo != Options::Pgo::None) {
          String path = opt.profile.empty() ? opt.output + ".ftlprof" : opt.profile;
          if (String cwd = current_dir(); !path.starts_with("/") && !cwd.empty()) path = cwd + "/" + path;
-@@ -3354,7 +3374,7 @@
+@@ -3354,7 +3375,7 @@
      if (inline_notes) IR::collect_inline_notes(true);
      bool facts = !opt.facts.empty() && !opt.emit_ir;
      static Backend::FuncMemo memo;
@@ -446,7 +460,7 @@
          && !co.symbols && !debug_env().syms) {
  #if defined(FTL_ARCH_X64)
          exe.copies = true;
-@@ -3569,6 +3589,6 @@
+@@ -3569,6 +3590,6 @@
  bool cache_key(const Options& opt, int argc, char** argv, const Ftl::BuildCache::Config& cfg, Ftl::Hash128& key,
                 Ftl::Hash128& pack) {
 -    if (opt.emit_ir || opt.syntax_only || opt.preprocess || opt.assembly || opt.time_phases

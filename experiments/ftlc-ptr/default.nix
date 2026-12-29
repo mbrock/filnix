@@ -1,4 +1,4 @@
-# This build lets FTLC check stack accesses before native optimization.
+# This build lets FTLC check stack and global accesses before native optimization.
 let
   filnix = builtins.getFlake (toString ../..);
   inherit (filnix.packages.x86_64-linux) ftlc;
@@ -46,27 +46,43 @@ ftlc.overrideAttrs {
     done
 
     ulimit -c 0
-    for opt in -O0 -O3; do
-      FTLC_VERIFY_IR=1 build/ftlc "$opt" --pizlo-stack ${./stack.c} -o stack
-      ./stack
-      args=()
-      for fault in overflow past-end underflow cast oversized; do
+    checked() {
+      local source=$1 fault status
+      local -a args=()
+      shift
+      FTLC_VERIFY_IR=1 build/ftlc "$opt" --pizlo-stack "$source" -o checked
+      ./checked
+      for fault in "$@"; do
         args+=(x)
         status=0
-        ./stack "''${args[@]}" || status=$?
+        ./checked "''${args[@]}" || status=$?
         if [ "$status" != 132 ]; then
-          echo "$opt $fault: expected SIGILL, got $status" >&2
+          echo "$source $opt $fault: expected SIGILL, got $status" >&2
           exit 1
         fi
       done
+    }
+    for opt in -O0 -O3; do
+      checked ${./stack.c} overflow past-end underflow cast oversized
+      checked ${./pointers.c}
+      checked ${./objects.c} returned-end returned-before global-end string-end readonly \
+        escaped-return escaped-store escaped-copy byte-store partial-copy source-end \
+        destination-end cast-store global-escape unaligned overlap argv
     done
-    if build/ftlc --pizlo-stack ${./pointers.c} -o unsupported 2>error; then
-      echo 'Expected the compiler to reject pointer arguments' >&2
+    if build/ftlc --pizlo-stack src/tools/train/hello.c -o unsupported 2>error; then
+      echo 'Expected the compiler to reject unchecked libc calls' >&2
       exit 1
     fi
-    grep -F 'unsupported Call' error
+    grep -F 'unsupported Call @puts' error
+    echo 'static int x; static int *p = (int *)(unsigned long)&x; int main(void) { return *p; }' > cast.c
+    build/ftlc cast.c -o native
+    if build/ftlc --pizlo-stack cast.c -o unsupported 2>error; then
+      echo 'A static integer cast must not become a pointer relocation' >&2
+      exit 1
+    fi
+    grep -F 'global initializer is not a compile-time constant' error
   '';
   meta = ftlc.meta // {
-    description = "Experimental FTLC with pointer-typed IR and opt-in stack bounds checks";
+    description = "Experimental FTLC with pointer-typed IR and opt-in capability checks";
   };
 }
