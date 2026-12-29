@@ -15,7 +15,7 @@ From Backend Require Import SelectInstall SelectHomes Amd64NativeHeap.
 From Backend Require Import SelectIdentity.
 From Backend Require SelectRuntime SelectGate SelectSegmentsExample SelectCall SelectFlight SelectAdjust LocatedCuts SelectLocal.
 From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCount SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectDivide SelectFloat SelectTruncate
-  SelectTyped SelectBranch SelectGoto SelectPhi SelectLoadForm SelectLoad SelectStoreForm SelectStore SelectSpan SelectFence.
+  SelectTyped SelectBranch SelectGoto SelectPhi SelectLoadForm SelectLoad SelectStoreForm SelectStore SelectSpan SelectFence SelectUnreachable.
 From Backend Require SelectRoutes SelectFused SelectPair EmitOps Amd64EmitFusion SelectReport Amd64EmitListing.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -249,7 +249,8 @@ Definition family (_ : Syntax.module) x := fam_entry x || fam_return x || fam_fl
   fam_copy x || fam_jump x || fam_branch x || fam_phi x ||
   SelectCompare.fam_compare x || SelectExtend.fam_extend x || SelectArith.fam_add x || SelectALU.fam_alu x ||
   SelectCount.fam_shift x || SelectMemoryALU.fam_spill x || SelectThree.fam_three x || SelectStaged.fam_staged x || SelectShortcut.fam_shortcut x || SelectDivide.fam_divide x ||
-  SelectFloat.fam_float x || SelectTruncate.fam_truncate x || SelectSpan.fam_span x || SelectFence.fam_fence x || fam_fused x ||
+  SelectFloat.fam_float x || SelectTruncate.fam_truncate x || SelectSpan.fam_span x || SelectFence.fam_fence x ||
+  SelectUnreachable.fam_unreachable x || fam_fused x ||
   SelectPair.fam_pair checked_edge x || SelectLoadForm.fam_load x || SelectStoreForm.fam_store x || fam_silent x.
 
 (** ## Entering the first block
@@ -340,7 +341,7 @@ Proof.
   { pose proof (checked _ _ _ All X) as H. unfold family in H. cbn [fam_entry fam_return fam_flight SelectAdjust.fam_adjust fam_copy fam_jump
       SelectCompare.fam_compare SelectExtend.fam_extend SelectArith.fam_add SelectALU.fam_alu SelectCount.fam_shift
       SelectMemoryALU.fam_spill SelectThree.fam_three SelectStaged.fam_staged SelectShortcut.fam_shortcut SelectDivide.fam_divide
-      SelectFloat.fam_float SelectTruncate.fam_truncate SelectSpan.fam_span SelectFence.fam_fence fam_fused SelectLoadForm.fam_load SelectStoreForm.fam_store
+      SelectFloat.fam_float SelectTruncate.fam_truncate SelectSpan.fam_span SelectFence.fam_fence SelectUnreachable.fam_unreachable fam_fused SelectLoadForm.fam_load SelectStoreForm.fam_store
       SelectPair.fam_pair SelectCompare.let_family action fn lowered context] in H.
     now rewrite !orb_false_r in H. }
   assert (Symbols : symbol_lines (entry_plan f pl) (rc_cx rc) = symbol_lines pl (rc_cx rc)).
@@ -1725,6 +1726,7 @@ Proof.
     + exact (SelectTruncate.run_truncate w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectSpan.run_span w md os a ge hs Valid Plain Keep Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectFence.run_fence w md os a ge hs Built x c l pc u H Site Cut Machine Inv).
+    + exact (SelectUnreachable.run_unreachable w md os a ge hs Built Unique x c l pc u H Site Cut Machine Inv).
     + exact (fused_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
     + exact (pair_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
     + exact (SelectLoad.load_run w md os a ge hs Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
