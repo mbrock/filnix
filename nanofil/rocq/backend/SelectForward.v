@@ -260,7 +260,7 @@ Proof.
   intros pc v PastBase Len Payload SameHomes Exact. rewrite Len in Interior,End. rewrite <- Exact in Pass.
   assert (State : active md entry cur u) by (exists (lowered x),(context x); auto).
   assert (Ghost : SelectAccessStep.only_ghosts st st) by (split; [intros h a' Cell _; now exists h|now split]).
-  clear Lines. destruct Transfer as [d k t z Width Dst DI DH|t d z k Width Class Frame Data].
+  clear Lines. destruct Transfer as [d k t z Width Dst DI DH|t d z k Width Class Link Data].
   - assert (Size : access_size_align (XLoad t) = (operand_size z,1)).
     { destruct t as [| | | |[]], k; try discriminate; injection Width as <-; reflexivity. }
     rewrite Size in Pass. cbn [fst snd] in Pass. apply temp_member in DI.
@@ -309,7 +309,7 @@ Proof.
     destruct (written_live _ _ _ _ _ _ _ _ z Heap Root Pass) as (obj & Kept & Found & Alive & Low & High).
     refine (store_payload md a hs ge (cuts os md) (rep os md (inv w md os a ge)) c (fn x) (context x)
       st st locals cs (b_label b) ins (trail ++ extra) rest (b_jump b) m fuel u v K ro arrays _ cap q addr
-      (operand_size z) 1 q addr delta d t k z pc entry ls Width Class DataOK Chain Body (SelectPanic.framed_link _ Frame) Room
+      (operand_size z) 1 q addr delta d t k z pc entry ls Width Class DataOK Chain Body Link Room
       (proj1 SameHomes) (proj1 (proj2 SameHomes)) _ Heap Root (Doomed.raw_access_uses _ _ _ _ _ Raw) Q (Z.le_refl _) Pass Last (rt_refl _ _ _) Ghost Q
       (eq_sym Exact) (Typed _ _ Ready Reach) Payload Nonempty _ _ _).
     + intros OldBody. eapply preserve_body; eassumption.

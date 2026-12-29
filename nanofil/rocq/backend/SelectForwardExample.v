@@ -266,15 +266,16 @@ Example spilled_byte : let md := [IFunc ir_fn{ "export" "put"(L %"a", L %"b", L 
     | None,None => true | _,_ => false end) (items md) = true.
 Proof. vm_compute. repeat split. eexists. reflexivity. Qed.
 
-(** The two stores take different parts of the same long integer.
-    The second uses the first store's permission to write one byte. *)
+(** This leaf function saves the thread pointer without linking a
+    [[frame]]. Its second store reuses the first store's permission
+    to write the low byte of the same long integer. *)
 Example low_word : let md := [IFunc ir_fn{ "export" "put"(P %"p", L %"long") -> RVoid {
   @"entry": %"q" : A = (Check 0 4 Write 1) %"p";
     store Ww [%"q" + 0] <- %"long";
-    store Wb [%"q" + 0] <- %"long" => goto poll "exit";
-  @"exit": => ret void
+    store Wb [%"q" + 0] <- %"long" => ret void
 } }] in valid md = Some true /\ forallb (family md) (items md) = true /\
-  existsb SelectStoreForm.fam_store (items md) = true /\ existsb fam_forward (items md) = true.
+  existsb SelectStoreForm.fam_store (items md) = true /\
+  existsb (fun x => negb (rc_framed (context x)) && fam_forward x) (items md) = true.
 Proof. vm_compute. repeat split. Qed.
 
 (** Both stores use the same write permission. The second changes

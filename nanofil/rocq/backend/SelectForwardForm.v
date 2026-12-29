@@ -50,7 +50,7 @@ Definition forward_item x e := match e with
     | _,_ => false end
   | EPlain _ (PInst (FReused (AStore w off v (AtValue (Tmp p))))) =>
     match scalar_store_size w, Semantics.width_value_class w with
-    | Some _, Some k => rc_framed (context x) && store_value x v k && forward_base x p off
+    | Some _, Some k => SelectPanic.link_ok (context x) && store_value x v k && forward_base x p off
     | _,_ => false end
   | _ => false end.
 

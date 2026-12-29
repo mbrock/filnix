@@ -19,7 +19,7 @@ Inductive transfer (x : plan_item) (q : name) (off : Z) : inst -> access_type ->
     temp x d k = true -> kept x d = true ->
     transfer x q off (Let d k (RawLoad t off) [Tmp q]) (XLoad t) Read (rraw_load (context x) t k d)
 | writing w v z k : scalar_store_size w = Some z -> Semantics.width_value_class w = Some k ->
-    rc_framed (context x) = true -> store_value x v k = true ->
+    SelectPanic.link_ok (context x) = true -> store_value x v k = true ->
     transfer x q off (RawStore w off v (Tmp q)) (XWidth w) Write (rraw_store (context x) w v).
 
 Lemma forward_shape x e xs : forward_item x e = true -> selected_chunk (prepared_insts xs) e ->
