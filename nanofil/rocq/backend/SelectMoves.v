@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
 From Backend Require Amd64ReadbackByte Amd64EmitOperand.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
 From Backend Require Import Located LocatedAllocation Gimso SelectHeap SelectRep SelectFile
-  SelectFragment SelectCopy.
+  SelectFragment SelectCopy SelectStack.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -28,7 +28,8 @@ Record slot_ok rc s u d : Prop := {
   slot_low : 0 <= at_slot s d;
   slot_limit : limit s - 16 <= at_slot s d;
   slot_backed : accessible S64 (at_slot s d) u = true;
-  slot_clear : forall p x, saved rc s p x -> p+8 <= at_slot s d \/ at_slot s d+8 <= p
+  slot_clear : forall p x, saved rc s p x -> p+8 <= at_slot s d \/ at_slot s d+8 <= p;
+  slot_origin : rc_framed rc = true -> frame_link rc s+16 <= at_slot s d \/ at_slot s d <= frame_link rc s
 }.
 
 Lemma slot_pointer rc s u d : slot_ok rc s u d -> get_reg S64 RBP u = stack s - 8 ->
@@ -272,11 +273,12 @@ Proof.
   - destruct (home_dec h h); congruence.
 Qed.
 
-Lemma private_slot rc s u d x : slot_ok rc s u d ->
+Lemma private_slot rc s u d x : slot_ok rc s u d -> frame rc s u ->
   local_bytes s u (set_bytes (write_at S64 (bytes u) (at_slot s d) x) u).
 Proof.
-  intros [Range _ _ _ Limit _ _] p Outside.
-  apply write_bytes_outside. cbn. unfold at_slot in *. lia.
+  intros [Range _ _ _ Limit _ _ Sep] Frame p Outside.
+  rewrite (frame_top _ _ _ Frame) in Outside. apply write_bytes_outside. cbn.
+  destruct (rc_framed rc); unfold at_slot in *; [specialize (Sep eq_refl)|]; lia.
 Qed.
 
 (** A register destination takes one instruction. A spilled destination
@@ -386,7 +388,7 @@ Proof.
     assert (Done : forall pc, fragment addrs c ge lo post
       (rload_into rc src half "rax" "eax" ++ slot_store (rc_cx rc) "rax" (KTmp d)) pc before u).
     { intro pc. apply (spill_moves addrs c ge lo s Bounds rc u _ src x half d off before post pc Input BP At Slot).
-      exists after. split; [exact Reach|]. apply Finish; [reflexivity|exact (private_slot _ _ _ _ y Slot)|].
+      exists after. split; [exact Reach|]. apply Finish; [reflexivity|exact (private_slot _ _ _ _ y Slot (body_frame _ _ _ _ _ Body))|].
       apply spill with (st:=st); [apply scratch_body; auto|exact Other| |exact (slot_range _ _ _ _ Slot)|
         exact (slot_align _ _ _ _ Slot)|exact (slot_clear _ _ _ _ Slot)].
       change (encodes (st' (HSlot off)) (wrap S64 y)). rewrite Cell. apply Width. }

@@ -130,7 +130,7 @@ Proof.
       split; [reflexivity|split; [reflexivity|intros y _; reflexivity]]. }
     destruct (private_roots _ _ _ _ _ _ _ _ Ready Bounds Roots Same) as (K & ro & arrays & H & Cells & Parents & Free).
     destruct (retained_operand _ _ _ _ _ _ _ Cells Lower Bits) as [Root Live].
-    destruct Active as [_ Area Slots [ls [Chain Callers]] Links Cont].
+    destruct Active as [_ Area Slots [ls [Chain Callers]] Links Cont Align Limit OriginAt].
     pose proof (Area _ _ Plan Ctx) as Room.
     refine (store_segment os md x a hs ge (rep os md (inv w md os a ge)) w c st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta iv cap n al (start os x)
@@ -165,6 +165,15 @@ Proof.
               intros y Range. apply Protected. apply SelectRuntime.protect_reserved. unfold reserved. lia.
            ++ exact (store_links w md c entry u v K m arrays Ready Floor Links Protected).
            ++ exact Cont.
+           ++ exact Align.
+           ++ rewrite <- Limit. apply read_at_agree. intros i I. cbn in I.
+              apply Protected, SelectRuntime.protect_reserved. right.
+              destruct (SelectStack.chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS). lia.
+           ++ intros pl rc f P C Framed. destruct (OriginAt _ _ P C Framed) as (which & Kind' & At').
+              exists which. split; [exact Kind'|]. refine (eq_trans At' _). f_equal. symmetry. apply read_at_agree.
+              intros i I. cbn in I. apply Protected, SelectRuntime.protect_reserved. left.
+              pose proof (Area _ _ P C) as Exit. pose proof (proj1 (exit_link _ _ _ Exit Framed)).
+              pose proof (exit_limit _ _ _ Exit). destruct Bounds. unfold frame_link,at_slot in *. lia.
       * exact (retained_write w md c cur next u v K ro arrays _ obj addr z val Ready H Cells Parents Free
           eq_refl (proj1 Only) eq_refl Kept Found Alive Low High Mapping Store).
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).

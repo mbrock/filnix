@@ -129,7 +129,7 @@ Proof.
     rewrite Cell, Wide. exact Root.
   - change (get_reg S64 (home_register src) t = get_reg S64 (home_register src) u).
     unfold t. apply get_set_reg_other. destruct src; discriminate.
-  - exact (private_slot _ _ _ _ (contents s u from) Dest).
+  - exact (private_slot _ _ _ _ (contents s u from) Dest (body_frame _ _ _ _ _ Body)).
 Qed.
 
 (** The source and destination addresses occupy registers. The lower

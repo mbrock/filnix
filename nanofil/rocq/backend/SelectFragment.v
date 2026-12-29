@@ -193,7 +193,9 @@ Proof.
 Qed.
 
 Definition local_bytes s u v := forall p,
-  (p < limit s - 16 \/ stack s - 8 <= p)%Z -> bytes v p = bytes u p.
+  (p < limit s - 16 \/ stack s - 8 <= p \/
+   (top_link s u <> top_link s s /\ top_link s u + 8 <= p < top_link s u + 16))%Z ->
+  bytes v p = bytes u p.
 
 Definition within c s := (stack s <= stack (call_machine c))%Z /\ limit s = limit (call_machine c).
 

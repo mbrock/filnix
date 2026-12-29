@@ -272,6 +272,10 @@ Qed.
 (** The shape proof checks the destinations of the actual emitted
     moves. It needs no permission, heap preservation or processor
     progress premise. The initial store must also load the parameters. *)
+Definition origin_set rt f rc s v := rc_framed rc = true ->
+  symbol_address rt (origin_label (name_text (fn_name f)) "c") =
+    Some (read_at S64 (bytes v) (frame_link rc s + 8)).
+
 Theorem prologue md c {rt outputs} (a : addresses rt (output_lines outputs)) ge index f pl rc b bs
     st cs fuel pc tail spec pre :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
@@ -284,11 +288,12 @@ Theorem prologue md c {rt outputs} (a : addresses rt (output_lines outputs)) ge 
   rentry_lines rc (entry_plan f pl) = Amd64EmitSetup.setup_lines rc ++ tail ->
   (forall w u, initial w = s -> objects w = call_memory c -> caller (bounds spec) w ->
     arguments w (fn_params f) (call_arguments c) (inputs f) -> opened rc pre u ->
-    installs rt rc c (fun v => frame rc s v /\ homes (lo_place lo f) rc s st v) tail u) ->
+    installs rt rc c (fun v => origin_set rt f rc s v /\ frame rc s v /\ homes (lo_place lo f) rc s st v) tail u) ->
   let end_pc := List.length (head outputs index f pl rc) in
   nth_error (output_lines outputs) end_pc = Some (label (target_name rc b)) /\
   position outputs index f pl rc (lf_at (lc_frame l)) (S end_pc) [] /\
-  fragment a c ge lo (fun dst next v => dst = None /\ next = l /\ mapped v = mapped s /\ untouched s v /\ active md s l v)
+  fragment a c ge lo (fun dst next v => dst = None /\ next = l /\ mapped v = mapped s /\ untouched s v /\
+    origin_set rt f rc s v /\ active md s l v)
     (rentry_lines rc (entry_plan f pl)) pc l pre.
 Proof.
   intros sy lo s l [(_ & spec' & w & Spec & _ & Mem & Machine & Call & _ & Inputs & Args) _]
@@ -310,8 +315,8 @@ Proof.
   apply preserve_caller in Moves; [|exact Low|exact Keep].
   apply (incoming_steps a c ge lo l w rc (bounds spec) Machine Call Size Inputs _ _ _ _ _ Moves).
   - exact Mapped.
-  - intros v [[Frame Homes] Private] Map. split; [reflexivity|]. split; [reflexivity|]. split; [exact (eq_trans Map (f_equal mapped Machine))|].
+  - intros v [[Origin [Frame Homes]] Private] Map. split; [reflexivity|]. split; [reflexivity|]. split; [exact (eq_trans Map (f_equal mapped Machine))|].
     try rewrite <- Machine.
-    split; [exact Private|]. exists pl,rc. split; [exact Plan|]. split; [exact Context|].
+    split; [exact Private|]. split; [exact Origin|]. exists pl,rc. split; [exact Plan|]. split; [exact Context|].
     constructor; assumption.
 Qed.

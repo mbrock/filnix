@@ -195,17 +195,17 @@ Lemma write_slot_result md c entry ge f pl rc st locals cs b locs rest j m fuel 
     active md entry next final) /\ private_effect entry l u next final.
 Proof.
   intros sy lo pm i l Skip Plan Context Width Member Unique Home ([_ Slot] & Address & _) Rep Bytes Map Preserve Range Eval.
+  destruct Rep as (p & ctx & P & C & Body).
+  change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
+  change (allocated_context sy f pl = Some ctx) in C. rewrite Context in C. injection C as <-.
   destruct (replace_cell st (pm_home pm d) (integer_cell k x)) as (st' & Other & Cell).
   rewrite <- Address. exists (cursor f st' locals cs b rest j m fuel). split.
   - exact (scalar_result_step md ge f st locals cs b locs rest j m fuel d k o args x st' Skip Width Member Unique Other Cell Eval).
   - rewrite Home in Other,Cell. split.
     2: { split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|].
          split; [exact Map|]. split; [reflexivity|]. intros p Outside. cbn [set_bytes bytes mapped]. rewrite Bytes.
-         exact (private_slot _ _ _ _ x Slot p Outside). }
+         exact (private_slot _ _ _ _ x Slot (body_frame _ _ _ _ _ Body) p Outside). }
     split; [split; [reflexivity|now exists st']|].
-    destruct Rep as (p & ctx & P & C & Body).
-    change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
-    change (allocated_context sy f pl = Some ctx) in C. rewrite Context in C. injection C as <-.
     exists pl,rc. split; [exact Plan|]. split; [exact Context|].
     refine (spill pm rc _ st v st' off x (Preserve _ Body) Other _ (slot_range _ _ _ _ Slot)
       (slot_align _ _ _ _ Slot) (slot_clear _ _ _ _ Slot)). rewrite Cell. apply integer_write.

@@ -202,7 +202,7 @@ Definition apart d q := (d + 8 <=? q) || (q + 8 <=? d).
 Definition spare rc d := slot_test rc d && fits_signed S32 (-d) &&
   match slot (rc_cx rc) KThread with Some q => apart d q | None => false end &&
   forallb (fun rd => apart d (snd rd)) (rc_saves rc) &&
-  (negb (rc_framed rc) || apart d (cx_base (rc_cx rc))).
+  (negb (rc_framed rc) || (apart d (cx_base (rc_cx rc)) && apart d (cx_base (rc_cx rc) - 8))).
 
 Definition free_home rc k h := match h with
   | HGhost _ _ => true
@@ -227,7 +227,7 @@ Theorem spare_ok rc c w roots u d : spare rc d = true -> 0 <= stack_words (call_
   slot_ok rc (call_machine c) u d.
 Proof.
   unfold spare,slot_test,apart. destruct (slot _ _) as [q|] eqn:Slot; [|now rewrite !andb_false_r].
-  rewrite !andb_true_iff,!orb_true_iff,negb_true_iff,!Z.leb_le,Z.eqb_eq.
+  rewrite !andb_true_iff,!orb_true_iff,andb_true_iff,!orb_true_iff,negb_true_iff,!Z.leb_le,Z.eqb_eq.
   intros [[[[[[D Hi] Align] Fits] Thread] Saves] Link] Words Machine (Layout & _ & Room & Apart & Mapped) Map.
   pose proof (call_extent _ _ Layout) as Extent. cbn [stack_depth] in Extent,Room,Mapped.
   unfold stack_words in Words. constructor; try assumption; try lia.
@@ -245,6 +245,7 @@ Proof.
     + apply forallb_forall with (x:=(r,a)) in Saves; [|assumption]. cbn [snd] in Saves.
       rewrite orb_true_iff,!Z.leb_le in Saves. lia.
     + destruct (rc_framed rc); [destruct Last as [[-> _]|[-> _]]|destruct Last as [-> _]]; intuition discriminate || lia.
+  - intros F. rewrite F in Link. unfold frame_link,at_slot. intuition discriminate || lia.
 Qed.
 
 (** ## Checking the prologue
@@ -259,8 +260,12 @@ Definition transfers f pl rc := skipn 5 (rentry_lines rc (entry_plan f pl)).
 Definition final_image f pl rc := match shim_regs f Original (shim f pl rc) with
   | Some rs => compute rc f (symbolic_labels (allocated_tail f pl rc)) (start_image rs) (transfers f pl rc)
   | None => None end.
+Definition origin_image f rc im :=
+  let d := cx_base (rc_cx rc) - 8 in
+  negb (rc_framed rc) || (String.eqb (cx_name (rc_cx rc)) (name_text (fn_name f)) &&
+    slot_test rc d && same_source (slots im d) (Origin (origin_label (cx_name (rc_cx rc)) "c"%string))).
 Definition checked_image f pl rc := match final_image f pl rc with
-  | Some im => saved_image rc im && parameters im (allocated_placement f pl rc) (args_of f) (incoming_registers pl)
+  | Some im => saved_image rc im && (origin_image f rc im && parameters im (allocated_placement f pl rc) (args_of f) (incoming_registers pl))
   | None => false end.
 
 Definition initial_store rt sy c e : store :=
@@ -338,18 +343,28 @@ Theorem install_image rt rc c f pl im w u rs pre : call_function c = f -> initia
     0 <= i /\ p+8 <= size_modulus S64 /\ forall x, p <= x < p+8 -> ~ reserved (call_machine c) x) ->
   (forall name, In name (symbolic_labels (allocated_tail f pl rc)) -> exists p, symbol_address rt name = Some p) ->
   free_homes rc (allocated_placement f pl rc) = true -> final_image f pl rc = Some im ->
-  saved_image rc im = true -> parameters im (allocated_placement f pl rc) (args_of f) (incoming_registers pl) = true ->
+  saved_image rc im = true -> origin_image f rc im = true ->
+  (exists p, symbol_address rt (origin_label (cx_name (rc_cx rc)) "c"%string) = Some p /\ 0 <= p < size_modulus S64) ->
+  parameters im (allocated_placement f pl rc) (args_of f) (incoming_registers pl) = true ->
   shim_regs f Original (shim f pl rc) = Some rs -> before_setup rt c rs pre -> opened rc pre u ->
   let st := seed rt c im (allocated_placement f pl rc) (args_of f) (bindings f (call_arguments c)) in
-  installs rt rc c (fun v => frame rc (call_machine c) v /\
+  installs rt rc c (fun v => origin_set rt f rc (call_machine c) v /\ frame rc (call_machine c) v /\
     homes (allocated_placement f pl rc) rc (call_machine c) st v) (transfers f pl rc) u.
 Proof.
-  intros Fn Init Pos Well Args Stack Names Free Run Saved Params Shim Before Open st.
+  intros Fn Init Pos Well Args Stack Names Free Run Saved OriginTest (p & Symbol & Bound) Params Shim Before Open st.
   pose proof (image_range rc c w (incoming_registers pl) Init Well) as Range.
   rewrite <- Fn in Stack. refine (compute_correct rt rc c Pos Range Stack _ _ (start_image rs) im u _ Names _ _ _).
   - rewrite Fn. unfold final_image in Run. now rewrite Shim in Run.
   - eapply opened_agrees; eassumption.
-  - intros v A. split.
+  - intros v A. split; [|split].
+    + intro Framed. unfold origin_image,slot_test in OriginTest. rewrite Framed in OriginTest.
+      cbn [negb orb] in OriginTest. rewrite !andb_true_iff,String.eqb_eq,!Z.leb_le,Z.eqb_eq in OriginTest.
+      destruct OriginTest as [[Name [[Lo Hi] Al]] Src]. apply same_source_eq in Src.
+      pose proof (slot_at _ _ _ _ _ A (cx_base (rc_cx rc) - 8) ltac:(lia) Al) as Eq.
+      rewrite Src in Eq. cbn [value_of] in Eq. rewrite Symbol,wrap_small in Eq by assumption.
+      rewrite <- Name,Symbol. unfold contents,at_slot in Eq. unfold frame_link,at_slot.
+      replace (stack (call_machine c) - 8 - cx_base (rc_cx rc) + 8) with
+        (stack (call_machine c) - 8 - (cx_base (rc_cx rc) - 8)) by lia. now rewrite Eq.
     + destruct Range as (Low & High & _ & Sep). exact (proj2 (saved_correct rt rc c im Saved Low High Sep) v A).
     + apply (seed_homes rt c im _ _ _ _ _ Init Well (sources_correct _ _ _ _ [] [] Args (fun _ => I)) Params rc v A).
       intros n k h Member Occ. pose proof (free_at _ _ _ _ _ Free Member Occ) as T.

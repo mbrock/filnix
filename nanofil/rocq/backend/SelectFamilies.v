@@ -15,7 +15,7 @@ From Backend Require Import SelectInstall SelectHomes Amd64NativeHeap.
 From Backend Require SelectRuntime SelectGate SelectSegmentsExample SelectCall SelectFlight LocatedCuts.
 From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCount SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectDivide
   SelectTyped SelectBranch SelectGoto SelectPhi SelectLoadForm SelectLoad SelectStoreForm SelectStore.
-From Backend Require SelectRoutes SelectFused SelectPair EmitOps Amd64EmitFusion.
+From Backend Require SelectRoutes SelectFused SelectPair EmitOps Amd64EmitFusion SelectReport Amd64EmitListing.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -36,12 +36,13 @@ Lemma entry_spec f pl rc : entry_ok f pl rc = true ->
   pl_return pl = Plan.Registers /\ (exists rs, shim_regs f Original (shim f pl rc) = Some rs) /\
   variadic_func f = false /\ 0 <= depth rc /\ fits_signed S32 (depth rc) = true /\ 0 <= stack_words f /\
   free_homes rc (allocated_placement f pl rc) = true /\ final_image f pl rc = Some im /\
-  saved_image rc im = true /\ parameters im (allocated_placement f pl rc) (args_of f) (incoming_registers pl) = true.
+  saved_image rc im = true /\ origin_image f rc im = true /\
+  parameters im (allocated_placement f pl rc) (args_of f) (incoming_registers pl) = true.
 Proof.
   unfold entry_ok,checked_image. destruct (fn_blocks f) as [|[n [|ph ps] ins j] bs]; try discriminate.
   destruct (local_objects f), (pl_return pl); try discriminate.
   rewrite !andb_true_iff,!negb_true_iff,!Z.leb_le. destruct (final_image _ _ _) as [im|] eqn:Image; [|intros [_ Bad]; discriminate].
-  rewrite andb_true_iff. intros [[[[[B C] D] E] F] [G H]]. do 3 eexists. repeat split; try assumption.
+  rewrite !andb_true_iff. intros [[[[[B C] D] E] F] [G [J H]]]. do 3 eexists. repeat split; try assumption.
   unfold final_image in Image. destruct (shim_regs _ _ _) eqn:Shim; [eauto|discriminate].
 Qed.
 
@@ -355,6 +356,30 @@ Proof.
     cbn [start index fn lowered context action]. rewrite Symbols,Pre,length_app. cbn [List.length]. lia.
 Qed.
 
+Lemma origin_address x : In x (items md) ->
+  exists p, symbol_address rt (origin_label (cx_name (rc_cx (context x))) "c") = Some p /\
+    0 <= p < size_modulus S64.
+Proof.
+  intro X. destruct (proj1 (SelectReport.tail_listing os md x Built X)) as [post Lines].
+  assert (Bound : forall pre name l rest, exists pc,
+    label_pc (pre ++ label name :: l :: rest) name = Some pc /\
+    (pc < List.length (pre ++ label name :: l :: rest))%nat).
+  { induction pre as [|line pre IH]; intros name l rest; cbn [label_pc List.length app].
+    - cbn [label seek]. rewrite String.eqb_refl. exists 1%nat. split; auto; lia.
+    - destruct (seek name line).
+      + destruct (IH name l rest) as (pc & Eq & Lt). rewrite Eq. exists (S pc). split; auto; lia.
+      + exists 1%nat. split; auto. rewrite length_app. cbn [List.length]. lia. }
+  unfold Amd64EmitListing.allocated_tail,origins in Lines. cbn zeta in Lines.
+  rewrite <- !app_assoc in Lines.
+  assert (InFile : exists pre l rest, output_lines os = pre ++ label (origin_label (cx_name (rc_cx (context x))) "c") :: l :: rest).
+  { rewrite Lines.
+    match goal with |- context [function_origin ?n ?nm "c" ?roots ?flag ?sites ?locals] =>
+      rewrite <- (firstn_skipn 11 (function_origin n nm "c" roots flag sites locals)) end.
+    rewrite <- !app_assoc. repeat first [solve [eexists; eexists; eexists; reflexivity] | rewrite app_assoc]. }
+  destruct InFile as (pre & l & rest & E). destruct (Bound pre (origin_label (cx_name (rc_cx (context x))) "c") l rest) as (pc & At & Lt).
+  rewrite <- E in At,Lt. exists (address_of a pc). split; [exact (linked _ _ a _ _ At)|now apply address_word].
+Qed.
+
 Theorem entry_run : run_family w md os a ge hs fam_entry.
 Proof.
   intros [i f pl rc act] c l pc u Ok (X & Fn & List & Match) Cut _ Inv.
@@ -383,7 +408,7 @@ Proof.
   { unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _) as [|b bs]; [discriminate|].
     injection Fr as <-. exact Fn. }
   pose proof (SelectRuntime.ready_file _ _ _ Ready) as FileReady.
-  destruct (entry_spec _ _ _ Check) as (b & bs & im & Blocks & Phis & Locals & Ret & [rs Shim] & Var & Pos & Fits & Words & Free & Image & Saved & Params).
+  destruct (entry_spec _ _ _ Check) as (b & bs & im & Blocks & Phis & Locals & Ret & [rs Shim] & Var & Pos & Fits & Words & Free & Image & Saved & OriginTest & Params).
   rewrite F,(call_start _ _ _ _ _ FileReady F Blocks Locals Var) in Fr. injection Fr as <-.
   assert (Spec : function_interface sy f = Some (from_plan pl (rc_cx rc))).
   { unfold function_interface,selected_emitter,sy. rewrite P,Ret,Plain,R. reflexivity. }
@@ -454,11 +479,11 @@ Proof.
   unfold initial_store in Seed. rewrite F,P,R,Image in Seed. cbn [fr_env] in Seed.
   assert (Moves : forall w u, initial w = call_machine c -> objects w = call_memory c ->
     caller (bounds (from_plan pl (rc_cx rc))) w -> arguments w (fn_params f) (call_arguments c) (inputs f) ->
-    opened rc v0 u -> installs rt rc c (fun v => frame rc (call_machine c) v /\
+    opened rc v0 u -> installs rt rc c (fun v => origin_set rt f rc (call_machine c) v /\ frame rc (call_machine c) v /\
       homes (lo_place lo f) rc (call_machine c) st v) (transfers f pl rc) u).
   { intros w' u Init Mem [Placed _] Args Open. rewrite Seed,Pm.
     refine (install_image rt rc c f pl im w' u rs v0 F Init Pos Placed Args _
-      (linked_tail _ _ _ a _ _ _ Built Member Plain P R) Free Image Saved Params Shim Setup Open).
+      (linked_tail _ _ _ a _ _ _ Built Member Plain P R) Free Image Saved OriginTest (origin_address x X) Params Shim Setup Open).
     intros k InK. rewrite Machine. destruct (Stack k InK) as (Nonneg & Bound & Granted).
     split; [exact Nonneg|]. split; [exact Bound|]. intros p Inside. exact (proj1 (proj2 (Granted p Inside))). }
   destruct (prologue md c a ge i f pl rc b bs st [] (-1) (start os x) (transfers f pl rc)
@@ -481,14 +506,14 @@ Proof.
     pose proof (placed_in_piece pre lines more) as H. unfold lines in H. rewrite <- app_assoc in H. exact H. }
   assert (Len : List.length (head os i f pl rc) = (start os x + List.length body)%nat) by (rewrite Head,length_app,Start; reflexivity).
   set (post := fun (last : lconfig) v => last = l /\ mapped v = mapped (call_machine c) /\
-    untouched (call_machine c) v /\ active md (call_machine c) l v).
+    untouched (call_machine c) v /\ origin_set rt f rc (call_machine c) v /\ active md (call_machine c) l v).
   assert (Init : l = mkLConfig (placed (Semantics.mkFrame f (bindings f (call_arguments c)) [] None (Enter (b_label b) None)) st) [] (call_memory c) (-1))
     by (unfold l,entry_state; now rewrite Locals).
   rewrite <- Init in Path |- *.
   refine (placed_segment FileCall.owned FileCall.result a hs c ge lo (cuts os md) (rep os md rel)
     (fun dst last v => dst = None /\ last = next /\ exists prev, post prev v) (S (List.length (head os i f pl rc))) l _ lines
     (start os x) l v0 (rt_refl _ _ _) Here _ _ _).
-  - intros dst last v j Reach [-> [-> (prev & _ & M & Safe & Active)]] Dst.
+  - intros dst last v j Reach [-> [-> (prev & _ & M & Safe & Installed & Active)]] Dst.
     change (j = S (List.length (head os i f pl rc))) in Dst. subst j.
     split; [exact End|]. split; [now apply Site|]. constructor; try assumption.
     + destruct Path as (fuel & init & first & Neg & Starts & Prev). exists fuel,init,first.
@@ -512,6 +537,12 @@ Proof.
         -- intros p Away. split; [apply Safe; lia|now rewrite M].
         -- intros p Above Sep'. apply Safe; lia.
       * reflexivity.
+      * rewrite Machine. exact (call_aligned _ _ Well).
+      * apply read_at_agree. intros i' I. cbn in I. apply Safe; destruct Caller as (_ & _ & _ & Apart & _);
+          rewrite Machine; unfold tls,stack; fold (Amd64AuditWorld.sp world) (Amd64AuditWorld.thread world); lia.
+      * intros plan ctx func Plan Context Framed. change (Abi.lower_function sy f = Some plan) in Plan.
+        rewrite P in Plan. injection Plan as <-. change (allocated_context sy f pl = Some ctx) in Context.
+        rewrite R in Context. injection Context as <-. exists "c". split; [right; now left|now apply Installed].
     + destruct Setup as [(Bytes & M0 & _) _]. eapply change_roots; [exact Ready|exact Roots|].
       split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At; now exists h|].
       split; [congruence|intros p Ex; split; [rewrite Bytes; apply Safe; lia|congruence]].
@@ -1628,7 +1659,7 @@ Proof.
   - intros c pc Ready Outside At.
     destruct (initial_item c pc (SelectRuntime.ready_file _ _ _ Ready) At)
       as (i & pl & rc & world & Machine & [Well _] & Args & X & List & Ok & Start).
-    destruct (entry_spec _ _ _ Ok) as (b & bs & im & Blocks & _ & Locals & _ & _ & Var & _ & _ & _ & _ & Image & _ & Params).
+    destruct (entry_spec _ _ _ Ok) as (b & bs & im & Blocks & _ & Locals & _ & _ & Var & _ & _ & _ & _ & Image & _ & _ & Params).
     pose proof (call_start _ _ _ _ _ (SelectRuntime.ready_file _ _ _ Ready) eq_refl Blocks Locals Var) as Frame.
     set (fr := Semantics.mkFrame (call_function c) (bindings (call_function c) (call_arguments c)) [] None (Enter (b_label b) None)).
     set (st := initial_store rt sy c (fr_env fr)).

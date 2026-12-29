@@ -3,9 +3,9 @@
     will hold it. We use the program counter to tell when that copy
     is pending and when the caller can use the result. *)
 
-From Stdlib Require Import List Bool ZArith Relations Lia.
+From Stdlib Require Import String List Bool ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Machine Steps.
-From Backend Require Import Asm Amd64Step Plan Regs Amd64Memory Amd64Word Amd64Machine Amd64AllocatedHome Amd64Flow Amd64ProcedureLoop
+From Backend Require Import Asm Amd64Step Plan Layout Regs Amd64Memory Amd64Word Amd64Machine Amd64AllocatedHome Amd64Flow Amd64ProcedureLoop
   Amd64StaticUsesLines Amd64AuditCompiler Amd64Compiled Amd64File Located LocatedAllocation Gimso
   SelectLayout SelectFile SelectRep SelectFragment SelectEntry SelectCall SelectDriver
   SelectStack SelectReturn SelectMoves.
@@ -66,6 +66,18 @@ Proof.
   unfold SelectRuntime.saved_origin in Links. destruct (SelectRuntime.top s =? 0) eqn:E.
   - apply Z.eqb_eq in E. exfalso. clear Links. induction C; auto.
   - destruct (Links p o C) as (_ & _ & _ & _ & Listed & Above & [Sep _] & _). split; [exact Above|]. split; [exact Sep|]. split; [exact Listed|]. right. unfold SelectRuntime.saved_origin. now rewrite E.
+Qed.
+
+Lemma limit_apart w md c s u cs ls : SelectRuntime.ready w md c ->
+  chain md (call_machine c) cs s u ls ->
+  tls s + 24 <= limit s - 16 \/ stack s + 8 <= tls s.
+Proof.
+  intros Ready Chain. destruct (chain_bounds _ _ _ _ _ _ Chain) as (Hi & Lo & TLS).
+  destruct (SelectRuntime.ready_file _ _ _ Ready) as
+    [[_ (spec & world & _ & _ & _ & Init & (_ & _ & _ & Apart & _) & _)] _].
+  change (tls (Amd64AuditWorld.initial world) + 24 <= limit (Amd64AuditWorld.initial world) - 16 \/
+    stack (Amd64AuditWorld.initial world) + 8 <= tls (Amd64AuditWorld.initial world)) in Apart.
+  rewrite <- Init in Apart. lia.
 Qed.
 
 Local Open Scope nat_scope.
@@ -130,7 +142,14 @@ Record active_frame c s l u : Prop := {
   suspended_at : exists ls, chain md (call_machine c) (lc_callers l) s u ls /\
     Forall2 (SelectSuspended.caller md rt u) (lc_callers l) ls;
   links : callers_linked w (call_machine c) s u;
-  continuation : returns_to c s (lf_fn (lc_frame l)) (lc_callers l)
+  continuation : returns_to c s (lf_fn (lc_frame l)) (lc_callers l);
+  entry_aligned : (stack s mod 16 = 8)%Z;
+  current_limit : SelectRuntime.word_at u (tls s) = limit s;
+  current_origin : forall pl rc, let f := lf_fn (lc_frame l) in
+    Abi.lower_function (Abi.module_symbols md) f = Some pl ->
+    allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true ->
+    exists which, In which ["n"%string;"c"%string] /\
+      symbol_address rt (origin_label (name_text (fn_name f)) which) = Some (SelectRuntime.word_at u (frame_link rc s + 8))
 }.
 
 Lemma bounds_at c s l u : active_frame c s l u -> within c s.
@@ -147,7 +166,8 @@ Lemma keep_frame c s l u next v : SelectRuntime.ready w md c -> active_frame c s
 Proof.
   intros Ready State Active (_ & CS & _ & Map & Fn & Bytes).
   pose proof (bounds_at _ _ _ _ State) as Bounds.
-  destruct State as [_ Area Slots [ls [Chain Callers]] Links Cont]. constructor; try assumption.
+  destruct State as [(pl0 & rc0 & Plan & Ctx & Body) Area Slots [ls [Chain Callers]] Links Cont Align Limit Origin].
+  constructor; try assumption.
   - rewrite Fn. intros pl rc P C. destruct (Area pl rc P C) as [A B D E F G Access H I].
     constructor; try assumption. intros p Hx. unfold accessible. rewrite Map. now apply Access.
   - rewrite Fn. intros pl rc n k d f pm P C InT Occ. destruct (Slots pl rc n k d P C InT Occ).
@@ -158,6 +178,16 @@ Proof.
   - eapply keep_links; [exact Ready|exact Links|now apply (outer_change c s)|].
     intros. apply Bytes. lia.
   - now rewrite Fn,CS.
+  - rewrite <- Limit. apply read_at_agree. intros i I. cbn in I. apply Bytes.
+    pose proof (limit_apart _ _ _ _ _ _ _ Ready Chain). lia.
+  - rewrite Fn. intros pl rc f P C Frame. unfold f in *. rewrite Plan in P. injection P as <-.
+    rewrite Ctx in C. injection C as <-. destruct (Origin _ _ Plan Ctx Frame) as (which & Kind & At).
+    exists which. split; [exact Kind|]. rewrite At. f_equal. symmetry. apply read_at_agree. intros i I. cbn in I.
+    apply Bytes. right. right. rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Frame.
+    pose proof (Area _ _ Plan Ctx) as Room. pose proof (proj1 (exit_link _ _ _ Room Frame)) as Range.
+    pose proof (exit_low _ _ _ Room) as Low. split; [|lia]. intro Eq.
+    assert (NZ : top_link s s <> 0%Z) by (unfold frame_link,at_slot in Eq; lia).
+    pose proof (proj1 (Links _ _ (SelectRuntime.current u _ _ NZ))). unfold frame_link,at_slot in Eq. lia.
 Qed.
 Inductive phase c : lconfig -> nat -> machine -> Prop :=
 | arriving fr st pc u : call_frame (call_function c) (call_arguments c) = Some fr ->
