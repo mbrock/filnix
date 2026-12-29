@@ -230,6 +230,25 @@ static void test_atoi_roots_pz_string(void) {
     if (atoi("42") != 42) abort();
 }
 
+__attribute__((noinline)) static long spill_val(long x) { return x * 3 + 1; }
+__attribute__((noinline)) static void spill_jump(jmp_buf *env, long s) {
+    if (s > 0) longjmp(*env, 1);
+}
+
+// Values live across setjmp must not share spill slots with values computed
+// only on the initial path before longjmp.
+static void test_ssa_spill_slots_across_setjmp(void) {
+    jmp_buf env;
+    long s =
+        spill_val(1) + (spill_val(2) + (spill_val(3) + (spill_val(4) + (spill_val(5) +
+        (spill_val(6) + (spill_val(7) + (spill_val(8) + (spill_val(9) + (spill_val(10) +
+        (setjmp(env) ? 0L : (spill_jump(&env,
+            spill_val(100) + (spill_val(101) + (spill_val(102) + (spill_val(103) +
+            (spill_val(104) + (spill_val(105) + (spill_val(106) + (spill_val(107) +
+            (spill_val(108) + spill_val(109)))))))))), 0L)))))))))));
+    if (s != 175) abort();
+}
+
 int main(int argc, char **argv) {
     (void)argv;
     int fault = argc - 1;
@@ -239,6 +258,7 @@ int main(int argc, char **argv) {
         test_volatile_ptr_and_reclaim();
         test_heap_and_global_jmp_buf();
         test_atoi_roots_pz_string();
+        test_ssa_spill_slots_across_setjmp();
         return 0;
     }
 
