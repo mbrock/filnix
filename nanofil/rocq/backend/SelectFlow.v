@@ -66,7 +66,7 @@ Proof.
   destruct (Flow n d _ Slot Al Cell) as [[Not Bits]|[(src & ptr & off & Decl & Use & Input & Cap & Lower & Bits)|[Null Zero]]].
   - rewrite Bits. destruct (Carry n Need Class Not d Slot) as [Needed Eq].
     eapply Old; [exact Class|exact Needed|simpl; tauto|now rewrite <- Eq|exact Slot].
-  - rewrite Bits, <- Cap. eapply Old; [|apply operand; exact Use|simpl; tauto|exact Input|exact Lower].
+  - rewrite Bits, <- Cap. eapply Old; [|exact Use|simpl; tauto|exact Input|exact Lower].
     unfold lo,layout_of in Decl. now rewrite allocated_inventory in Decl.
   - rewrite Null. now apply null_home.
 Qed.

@@ -213,7 +213,7 @@ Definition slot_flow lo s l u last v results :=
   let fr := lc_frame l in let pm := lo_place lo (lf_fn fr) in
   forall n d cap, pm_lower pm n = HSlot d -> (d mod 8 = 0)%Z -> last (HSlot d) = CCap cap ->
     (~ In n results /\ contents s v d = contents s u d) \/
-    (exists src ptr off, In (src,P) (pm_temps pm) /\ In src (next_uses (lf_at fr)) /\
+    (exists src ptr off, In (src,P) (pm_temps pm) /\ LocatedNeed.needed (lf_fn fr) (lf_at fr) src /\
       read_temp pm (lf_store fr) src P = Some (WPtr ptr) /\ ptr_cap ptr = cap /\
       pm_lower pm src = HSlot off /\ contents s v d = contents s u off) \/
     (cap = CNone /\ contents s v d = 0%Z).
@@ -247,7 +247,7 @@ Proof.
   change (pm_lower pm n = HSlot e) in Slot. destruct (Z.eq_dec e dest) as [->|Ne].
   - right. left. rewrite Out in Root. injection Root as <-. unfold read_temp in Read. rewrite From,Cell in Read.
     destruct (lf_store fr (pm_home pm src)) as [[x| |]| |] eqn:Addr; try discriminate.
-    exists src,(mkPtr x cap),off. split; [exact Member|]. split; [exact Use|].
+    exists src,(mkPtr x cap),off. split; [exact Member|]. split; [now apply LocatedNeed.operand|].
     split; [change (read_temp pm (lf_store fr) src P = Some (WPtr (mkPtr x cap))); unfold read_temp; now rewrite Addr,From,Cell|auto].
   - left. split; [intros [->|[]]; congruence|]. apply Other; [exact Ne|exact Al|].
     intro Eq. apply (Word k). now rewrite <- Eq.
