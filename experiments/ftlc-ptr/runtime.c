@@ -2826,21 +2826,28 @@ int __pz_os_fork(void) {
     return pid;
 }
 
-static int __pz_pause(void) {
+static int __pz_pause(int replace, unsigned long bits) {
     // Block delivery between checking the flags and entering sigsuspend.
     sigset_t mask, old;
     sigfillset(&mask);
     if (sigprocmask(0, &mask, &old)) return -1;
     int i = 1;
-    while (i <= 64 && !__pz_pending[i]) ++i;
-    if (i > 64) sigsuspend(&old);
+    mask.__bits[0] = replace ? bits : old.__bits[0];
+    while (i <= 64 && (!__pz_pending[i] || (mask.__bits[0] & (1UL << (i - 1))))) ++i;
+    if (i > 64) sigsuspend(&mask);
     sigprocmask(2, &old, 0);
     errno = 4;
     return -1;
 }
 
 int __pz_checked_pause(void) {
-    int status = __pz_pause();
+    int status = __pz_pause(0, 0);
+    __pz_checked_deliver();
+    return status;
+}
+
+int __pz_checked_sigsuspend(const sigset_t *set) {
+    int status = __pz_pause(1, set->__bits[0]);
     __pz_checked_deliver();
     return status;
 }
@@ -3216,6 +3223,13 @@ unsigned long __pz_checked_wcsrtombs(char *d, const int **src, unsigned long n, 
     }
     *src = s;
     return k;
+}
+
+wctype_t __pz_os_wctype(const char *name, void *lower) {
+    char *s = __pz_text(lower, name);
+    wctype_t type = wctype(s);
+    free(s);
+    return type;
 }
 
 unsigned long __pz_checked_wcslen(const int *s) {

@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <getopt.h>
+#include <mntent.h>
 #include <netdb.h>
 #include <poll.h>
 #include <signal.h>
@@ -22,6 +23,7 @@
 #include <time.h>
 #include <unistd.h>
 #include <wchar.h>
+#include <wctype.h>
 
 static int calls;
 static char *message;
@@ -43,6 +45,10 @@ int main(int argc, char **argv, char **envp) {
     if (program_invocation_name != argv[0] ||
         strcmp(program_invocation_short_name, slash ? slash + 1 : argv[0])) return 1;
     wchar_t text[4], wc;
+    wchar_t *word = wcsdup(L"a7");
+    if (!word || wcswidth(word, 2) != 2 || !iswctype(word[1], wctype("digit")) ||
+        iswctype(word[0], wctype("digit")) || wctype("unknown")) return 34;
+    free(word);
     mbstate_t state = {0};
     if (wcslen(wcscat(wcscpy(text, L"a"), L"bc")) != 3 || text[2] != 'c' ||
         mbrtowc(&wc, "x", 6, &state) != 1 || wc != 'x') return 1;
@@ -191,6 +197,13 @@ int main(int argc, char **argv, char **envp) {
         pair[0] != first || *pair[1] != 'b') return 4;
     if (argc == 16) return **pair;
 
+    FILE *mounts = setmntent("test.mnt", "w+");
+    struct mntent mount = {"dev", "/a b", "ext4", "rw,nodev", 2, 3};
+    if (!mounts || addmntent(mounts, &mount) || fseek(mounts, 0, SEEK_SET)) return 31;
+    struct mntent *m = getmntent(mounts);
+    if (!m || strcmp(m->mnt_dir, "/a b") || strcmp(hasmntopt(m, "nodev"), "nodev") ||
+        m->mnt_freq != 2 || m->mnt_passno != 3 || getmntent(mounts) || !endmntent(mounts) ||
+        remove("test.mnt")) return 32;
     FILE *tmp = tmpfile();
     if (!tmp || setvbuf(tmp, shortbuf, _IOFBF, 1)) return 11;
     setbuf(tmp, NULL);
@@ -234,7 +247,11 @@ int main(int argc, char **argv, char **envp) {
         _exit(write(fds[1], value, 3) == 3 ? 42 : 1);
     }
     alarm(5);
-    if (pause() != -1 || errno != EINTR || calls != 3 || signal(SIGUSR1, SIG_DFL) != handler) return 15;
+    if (pause() != -1 || errno != EINTR || calls != 3) return 15;
+    if (sigemptyset(&mask) || sigaddset(&mask, SIGUSR1) || sigprocmask(SIG_BLOCK, &mask, &prior) ||
+        kill(getpid(), SIGUSR1) || calls != 3 || sigsuspend(&prior) != -1 || errno != EINTR || calls != 4 ||
+        sigprocmask(SIG_SETMASK, &prior, &mask) || !sigismember(&mask, SIGUSR1) ||
+        signal(SIGUSR1, SIG_DFL) != handler) return 33;
     alarm(0);
     close(fds[1]);
     FILE *fp = fdopen(fds[0], "r");

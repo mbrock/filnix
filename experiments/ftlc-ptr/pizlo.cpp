@@ -16,7 +16,10 @@ static bool checked(const Function* f) {
     return !f->blocks.empty() && !f->fnptr_thunk &&
            (!f->is_runtime || f->user_body || pizlo_callbacks(f->name) ||
             f->name == "wcsnlen" || f->name == "mbsinit" ||
+            f->name == "wcswidth" || f->name == "wcsdup" ||
             f->name == "sigdelset" || f->name == "sigaddset" || f->name == "sigismember" ||
+            f->name == "setmntent" || f->name == "endmntent" || f->name == "getmntent" || f->name == "getmntent_r" ||
+            f->name == "__ftl_mnt_field" || f->name == "hasmntopt" || f->name == "addmntent" ||
             f->name.starts_with("posix_spawn_file_actions_") || f->name == "__ftl_spawn_add" ||
             f->name == "FD_ZERO" || f->name == "FD_SET" || f->name == "FD_CLR" || f->name == "FD_ISSET" ||
             // C++ prelude methods share the caller's checked ABI. Only the
@@ -233,6 +236,7 @@ struct Images {
     static bool writable(const Global& g) {
         // FTLC lowers simple printf calls to reads of two output counters.
         return !g.readonly && (!g.runtime_data || g.name == "__pz_token" || g.name == "__pz_signals" ||
+                               g.name == "__ftl_mount" || g.name == "__ftl_mount_buf" ||
                                g.name == "__pz_workers" || g.name == "__pz_exits" || errno_cell(g) || g.name == "optind" ||
                                g.name == "optarg" || g.name == "opterr" || g.name == "optopt" ||
                                g.name == "__ftl_getopt_state" || g.name == "error_print_progname" ||
@@ -1279,6 +1283,7 @@ struct Pass {
                 g->name == "socket" || g->name == "listen" || g->name == "shutdown" ||
                 g->name == "__builtin_unreachable" || g->name == "_exit" || g->name == "getpid" || g->name == "getppid" ||
                 g->name == "getuid" || g->name == "geteuid" || g->name == "getgid" || g->name == "getegid" ||
+                g->name == "seteuid" || g->name == "setegid" ||
                 g->name == "dup" || g->name == "dup2" || g->name == "umask" || g->name == "S_ISDIR" ||
                 g->name == "S_ISLNK" || g->name == "alarm" || g->name == "setpriority" ||
                 g->name == "__ftl_flush" || g->name == "__ftl_flush_synced" || g->name == "__ftl_cap_level" ||
@@ -1307,7 +1312,8 @@ struct Pass {
                 g->name == "isspace" || g->name == "isdigit" || g->name == "isalpha" || g->name == "isalnum" ||
                 g->name == "isupper" || g->name == "islower" || g->name == "toupper" || g->name == "tolower" ||
                 g->name == "iswalnum" || g->name == "iswcntrl" || g->name == "iswlower" || g->name == "iswupper" ||
-                g->name == "iswalpha" || g->name == "iswdigit" ||
+                g->name == "iswalpha" || g->name == "iswdigit" || g->name == "iswctype" ||
+                g->name == "iswgraph" || g->name == "iswpunct" || g->name == "iswblank" || g->name == "iswxdigit" ||
                 g->name == "btowc" || g->name == "wctob" ||
                 g->name == "towlower" || g->name == "towupper" || g->name == "wcwidth" ||
                 g->name == "isxdigit" || g->name == "isblank" || g->name == "iscntrl" || g->name == "ispunct" ||

@@ -328,7 +328,7 @@ index 54d8572..df339eb 100644
 +                                 "strstr", "strspn", "strcspn", "strpbrk", "strcpy", "strncpy", "strcat", "strncat",
 +                                 "strdup", "strndup", "strtok", "strtok_r", "fputs", "fgets", "execl",
 +                                 "getaddrinfo", "freeaddrinfo", "gethostbyname", "getservbyname", "inet_ntoa",
-+                                 "qsort", "qsort_r", "bsearch", "signal", "sigaction", "raise", "kill", "sleep", "pause", "poll",
++                                 "qsort", "qsort_r", "bsearch", "signal", "sigaction", "raise", "kill", "sleep", "pause", "sigsuspend", "poll",
 +                                 "pthread_create", "pthread_join", "pthread_self", "pthread_equal", "pthread_mutex_init",
 +                                 "pthread_key_create", "pthread_key_delete", "pthread_setspecific", "pthread_getspecific",
 +                                 "pthread_once", "pthread_attr_init", "pthread_attr_setdetachstate", "pthread_attr_destroy",
@@ -345,7 +345,7 @@ index 54d8572..df339eb 100644
 +                prog_.roots.push_back(rt(pizlo_libc(name)));
 +        drain_lazy();
 +        for (const char* name : {"fstat", "stat", "lstat", "remove", "strerror", "perror", "mkdir", "mkfifo",
-+                                 "flockfile", "funlockfile", "getc_unlocked",
++                                 "flockfile", "funlockfile", "getc_unlocked", "wctype",
 +                                 "shmget", "shmat", "shmdt", "socketpair", "bind", "connect", "accept", "getsockname", "getpeername",
 +                                 "setsockopt", "getsockopt", "send", "recv", "sendto", "recvfrom", "__pz_poll", "select",
 +                                 "__pz_lookup", "__ftl_find_service", "getnameinfo", "gai_strerror", "inet_pton", "inet_ntop", "inet_aton",
@@ -1428,6 +1428,22 @@ index 599a93f..d7b1daa 100644
      char* argv[] = {(char*)"sh", (char*)"-c", (char*)command, 0};
      execve("/bin/sh", argv, environ);
      _exit(127);
+diff --git a/src/rt/runtime/posix_more.c b/src/rt/runtime/posix_more.c
+--- a/src/rt/runtime/posix_more.c
++++ b/src/rt/runtime/posix_more.c
+@@ -157,9 +157,9 @@
+   return 0;
+ }
++static struct mntent __ftl_mount;
++static char __ftl_mount_buf[4096];
+ struct mntent* getmntent(FILE* f) {
+-  static struct mntent m;
+-  static char buf[4096];
+-  return getmntent_r(f, &m, buf, sizeof buf);
++  return getmntent_r(f, &__ftl_mount, __ftl_mount_buf, sizeof __ftl_mount_buf);
+ }
+ int addmntent(FILE* f, const struct mntent* m) {
+   fseek(f, 0, 2);
 diff --git a/src/rt/runtime/printf.c b/src/rt/runtime/printf.c
 index fa825d3..fa36a31 100644
 --- a/src/rt/runtime/printf.c
