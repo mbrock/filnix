@@ -177,6 +177,7 @@
     in
     nixlib.foldl' nixlib.recursiveUpdate { } [
       systemsOut
+      { legacyPackages.x86_64-linux.pkgsFtlc = import ./flake/ftlc.nix { inherit nixpkgs; }; }
       (hostTools "aarch64-darwin")
       (hostTools "x86_64-darwin")
       (perSystem "aarch64-linux")
