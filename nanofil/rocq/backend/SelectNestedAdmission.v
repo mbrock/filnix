@@ -68,19 +68,19 @@ Theorem nested_entered w md os {rt} (a : addresses rt (output_lines os)) ge c in
   program_ok md ge -> honest w rt -> ready w md c -> reached md ge c l -> LocatedReplay.replay md ge c l ->
   variadic_func f = false -> packed rc s u e R args xs zs -> map fst (fn_params f) = map arg_class args ->
   loaded (lo_place (layout_of md) f) (bindings f xs) st ->
-  limit v - 8 <= stack v -> incoming_frame w md os a c inner callers fuel -> backed c v -> resident w md c l v ->
+  incoming_frame w md os a c inner callers fuel -> backed c v -> resident w md c l v ->
   exists resume ls K ro arrays,
     let footprint := projection md callers ls (call_machine c) v in
     let F := Context (call_machine c) (lent c) (address_of a resume) ls footprint K ro arrays (SelectWire.direct_args md f) in
     (resume < length (output_lines os))%nat /\ length callers = length ls /\
     registered w v ls footprint /\ entered F w inner.
 Proof.
-  intros f xs v callers l Program Honest Ready Path Replay Fixed Given Params Load Bound Incoming Back Resident.
+  intros f xs v callers l Program Honest Ready Path Replay Fixed Given Params Load Incoming Back Resident.
   pose proof (reached_bytes _ _ _ _ _ Program Ready Path) as Bytes.
   destruct Program as (V & Plain & Reads & Env). destruct Replay as [Fit [Empty _]].
   destruct (SelectFramedCall.pushed_packet w md os a c inner (lc_frame l) callers fuel
     ltac:(discriminate) (ex_intro _ (b_label first) eq_refl) Incoming Back Resident)
-    as (_ & _ & _ & Align & _ & Args & _ & Ret & _ & Loan & _ & _ & _ &
+    as (_ & _ & Bound & Align & _ & Args & _ & Ret & _ & Loan & _ & _ & _ &
       (ls & Chain & Saves) & K & ro & arrays & Heap & Roots & Parents & Lock).
   change (chain md (call_machine c) callers v v ls) in Chain.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (Below & Limit & TLS).
@@ -105,8 +105,8 @@ Proof.
     split; [intros x cap Slot; exact (proj2 (projected_words _ _ _ _ _ _ _ _ _ _ Chain All x cap Slot))|].
     split.
     + intros x Private b obj Keep Found. change (stack v + 8 <= x < stack (call_machine c) + 8) in Private.
-      change (limit v - 8 <= stack v) in Bound.
-      assert (Space : reserved (call_machine c) x) by (left; unfold stack_slack; lia).
+      change (limit v - stack_slack + 8 <= stack v) in Bound.
+      assert (Space : reserved (call_machine c) x) by (left; lia).
       destruct (protected_at _ _ _ _ _ _ _ _ Heap x (protect_reserved _ _ _ _ _ _ _ Space) b obj Keep Found)
         as [Away Aux]. split; [lia|exact Aux].
     + split; [exact Bytes|]. split; [exact Fit|]. split; [exact Empty|].

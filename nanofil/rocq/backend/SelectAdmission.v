@@ -103,8 +103,8 @@ Proof.
       exists K,(read_only u). split; [exact Roots|].
       unfold entered. cbn [initial_context outer continuation links kept readonly arrays saved].
       split; [reflexivity|]. split.
-      * rewrite State. change (limit (initial u) - 8 <= Amd64AuditWorld.sp u).
-        pose proof (call_extent _ _ Placed). lia.
+      * rewrite State. change (limit (initial u) - stack_slack + 8 <= Amd64AuditWorld.sp u).
+        pose proof (call_extent _ _ Placed). unfold stack_slack. lia.
       * split; [rewrite State; exact (call_aligned _ _ Placed)|]. split; [intros x Loan; reflexivity|].
         split; [left; split; reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [apply Z.le_refl|].
         split.

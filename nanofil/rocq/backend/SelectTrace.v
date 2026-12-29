@@ -41,12 +41,12 @@ Proof.
 Qed.
 
 Lemma stack_word w md c v p : ready w md c -> backed c v ->
-  limit (call_machine c) - 16 <= p -> p <= stack (call_machine c) -> accessible S64 p v = true.
+  limit (call_machine c) - stack_slack <= p -> p <= stack (call_machine c) -> accessible S64 p v = true.
 Proof.
   intros Ready Map Low High. apply all_mapped_spec. intros i I. change (0 <= i < 8) in I.
-  rewrite Map by (apply SelectPoll.lent_stack; unfold stack_slack; lia).
+  rewrite Map by (apply SelectPoll.lent_stack; lia).
   destruct (initial_call _ _ _ Ready) as [[_ (spec & env & _ & _ & _ & Init & (_ & _ & _ & _ & _ & Pages) & _)] _].
-  rewrite Init in Low,High |- *. apply Pages. left. change (limit (initial env) - stack_slack <= p+i < stack (initial env)+8). unfold stack_slack. lia.
+  rewrite Init in Low,High |- *. apply Pages. left. change (limit (initial env) - stack_slack <= p+i < stack (initial env)+8). lia.
 Qed.
 
 (** A call may destroy the registers that once held a pointer. The
@@ -70,7 +70,7 @@ Definition root_word md rt v origin lf n p :=
 Theorem suspended_word w md rt c cs s v ls origin :
   validated md -> plain_module md -> no_dropped_reads md -> ready w md c -> backed c v ->
   chain md (call_machine c) cs s v ls -> Forall2 (SelectSuspended.caller md rt v) cs ls ->
-  limit (call_machine c) - 16 <= stack s ->
+  limit (call_machine c) - stack_slack + 8 <= stack s ->
   (forall q, In q ls -> linked_frame v origin q (word_at v (q+8))) ->
   forall k lf n, nth_error (map fst cs) k = Some lf -> In (n,P) (function_temps (lf_fn lf)) ->
     needed (lf_fn lf) (lf_at lf) n -> exists p, nth_error ls k = Some p /\ root_word md rt v origin lf n p.
@@ -141,5 +141,5 @@ Proof.
     split; [reflexivity|]. split; [exact Bound|].
     split; [|fold f sy; rewrite Place,Slot; exact Bits].
     pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)). destruct Frame as [_ [SP _]].
-    apply (stack_word w md c); try assumption; unfold at_slot in *; lia.
+    apply (stack_word w md c); try assumption; unfold at_slot,stack_slack in *; lia.
 Qed.

@@ -72,7 +72,7 @@ Theorem projected_trace w md rt c l s ls K ro arrays :
   let base := call_machine c in let cs := lc_callers l in
   validated md -> plain_module md -> no_dropped_reads md -> ready w md c -> honest w rt -> backed c s ->
   chain md base cs s s ls -> Forall2 (SelectSuspended.caller md rt s) cs ls ->
-  limit base - 8 <= stack s -> retained_on w md c l s K ro arrays ->
+  limit base - stack_slack + 8 <= stack s -> retained_on w md c l s K ro arrays ->
   Forall2 (waiting w md K (lc_mem l) ro s) cs ls -> registered w s ls (projection md cs ls base s).
 Proof.
   intros base cs Valid Plain Reads Ready Honest Map Chain Callers Low Heap All x cap Slot.

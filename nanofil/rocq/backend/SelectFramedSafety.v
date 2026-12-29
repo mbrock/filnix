@@ -3,7 +3,7 @@
     return instruction and show how it covers a whole program when
     the caller supplies an external return address. *)
 
-From Stdlib Require Import List ZArith.
+From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics Machine Steps.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditInterface Gimso SelectRep SelectRuntime
@@ -13,12 +13,13 @@ From Backend Require SelectWire SelectInv.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-(** The label determines where the callee finds its arguments. The
-    private label skips the moves at the public entry. Neither label
-    tells us how much space remains on the stack. *)
+(** The label determines where the callee finds its arguments. Even
+    when the stack check will fail, subtracting the frame size must
+    not wrap the address before the processor compares it. *)
 Definition target md F c := let f := call_function c in
   In (IFunc f) md /\ variadic_func f = false /\
   exists spec, function_interface (Abi.module_symbols md) f = Some spec /\
+    Amd64AuditWorld.stack_depth (bounds spec) <= stack (call_machine c) + 16 /\
     ((call_label c = symbol spec /\ wire F = args_of f) \/
      (SelectWire.direct_mode md f = true /\ call_label c = private_label (name_text (fn_name f)) /\
       wire F = SelectWire.direct_args md f)).
@@ -30,6 +31,26 @@ Definition valid_context w F c := let s := call_machine c in
   SelectInv.callers_linked w (outer F) s s /\ registered w s (links F) (saved F) /\
   (forall x, private (saved F) x -> stack s + 8 <= x < stack (outer F) + 8).
 
+(** The callee sees all earlier frames as outside its file. To restore
+    the caller's view we need the same links, including those beyond
+    the bytes that the caller saved for its own use. *)
+Lemma returned_links w F c v : let s := call_machine c in
+  valid_context w F c -> SelectInv.callers_linked w s s v ->
+  (forall p o, linked_frame s (saved_origin s) p o -> word_at v p = word_at s p) ->
+  SelectInv.callers_linked w (outer F) s v.
+Proof.
+  intros s [Old _] New Same p o Link.
+  destruct (New p o Link) as (Low & Apart & Info & [Bad|Frame] & Order); [lia|].
+  pose proof (Same p o Frame) as Word.
+  assert (Head : top s <> 0).
+  { clear -Frame. induction Frame; assumption. }
+  unfold saved_origin in Frame. apply Z.eqb_neq in Head.
+  rewrite Head in Frame.
+  destruct (Old p o Frame) as (_ & _ & _ & Region & Next).
+  split; [exact Low|]. split; [exact Apart|]. split; [exact Info|]. split; [exact Region|].
+  now rewrite Word.
+Qed.
+
 (** The IR reports the memory just before the final return. The caller
     sees that memory after the callee has released its own stack objects.
     The retained set may still contain the caller's stack objects. *)
@@ -38,7 +59,8 @@ Definition delivered_with F w ge c pc v o m := exists fr fuel ir K ro arrays,
   reachable ge (mkConfig fr [] (call_memory c) fuel) ir /\ c_callers ir = [] /\ final ge ir o /\
   same_exit (Returned pc) o /\ invalidate_locals (fr_locals (c_frame ir)) (c_mem ir) = Some m /\
   (forall n b, In (n,Some b) (fr_locals (c_frame ir)) -> ~ K b) /\
-  pc = continuation F /\ restored c pc v /\ words_on w K m ro c pc v o /\
+  pc = continuation F /\ restored c pc v /\ SelectInv.callers_linked w (outer F) (call_machine c) v /\
+  words_on w K m ro c pc v o /\
   retained w (outer F) m v K ro arrays /\ lock_state w (bytes v) (tls (outer F)) = released /\
   (forall x, loan F x -> mapped v x = mapped (outer F) x) /\ word_at v (tls (outer F)) = limit (outer F) /\
   unchanged (saved F) (call_machine c) v /\ typed (saved F) w K m ro v /\ separated (saved F) K m arrays.
@@ -73,12 +95,13 @@ Lemma first_call w md rt code (a : addresses rt code) ge c : framed_safety w md 
 Proof.
   intros Safe Honest Env Call. pose proof (proj1 (proj2 Call)) as Ready.
   destruct (prepared_entered _ _ _ _ _ _ Honest Call) as
-    [(Static & Outer & Sites & Member & Fixed & (spec & Plan & Label & _) & K & ro & Roots & Enter) Outside].
+    [(Static & Outer & Sites & Member & Fixed & (spec & Plan & Label & Room) & K & ro & Roots & Enter) Outside].
   exists (initial_context c K ro). split; [exact Outside|].
   eapply Safe; [exact Honest|exact Env|exact Static|exact Outer|reflexivity|reflexivity|now exists K,ro|
     exact Sites|exact Outside| | | |exact Enter].
   - intros j At. exists (fun _ _ _ => false),O. now apply at_entry.
-  - split; [exact Member|]. split; [exact Fixed|]. exists spec. split; [exact Plan|]. left. now split.
+  - split; [exact Member|]. split; [exact Fixed|]. exists spec. split; [exact Plan|]. split; [|left; now split].
+    unfold limit in Room. pose proof (read_at_range S64 (bytes (call_machine c)) (tls (call_machine c))). lia.
   - split; [exact (SelectInv.outer_links _ _ _ Ready)|]. split; [intros x cap Bad|intros x Bad]; contradiction.
 Qed.
 

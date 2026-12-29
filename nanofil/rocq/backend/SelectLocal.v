@@ -102,7 +102,7 @@ Proof.
   rewrite <- Init in Apart. unfold stack_slack in Apart. unfold frame_link,at_slot in *.
   split; [lia|]. split; [lia|]. split.
   - rewrite SP,Zminus_mod,(Zminus_mod (stack s) 8 16),Align,Depth. reflexivity.
-  - split; [eapply SelectTrace.stack_word; [exact Ready|exact Back|lia|lia]|].
+  - split; [eapply SelectTrace.stack_word; [exact Ready|exact Back|unfold stack_slack; lia|lia]|].
     split; [lia|]. split; [lia|]. split; [lia|]. exists d. split; [exact Slot|]. split.
     + pose proof (exit_disp _ _ _ Area) as Fits. unfold fits_signed in *.
       rewrite Bool.andb_true_iff,Z.leb_le,Z.ltb_lt in Fits |- *. lia.

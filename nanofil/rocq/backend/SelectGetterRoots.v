@@ -74,7 +74,8 @@ Proof.
       stack (Amd64AuditWorld.initial env)+8 <= tls (Amd64AuditWorld.initial env)) in Apart.
     rewrite <- Init in Apart. unfold stack_slack in Apart. lia. }
   refine (local_get a c ge _ hs rep l pc u w md _ ro arrays n Built Unique Env H Ready Out Test Kept Entry Reach Line Size
-    Space (proj1 Range) Align Sep _ _ _); [apply (SelectTrace.stack_word w md c); auto; lia|apply (SelectTrace.stack_word w md c); auto; lia|].
+    Space (proj1 Range) Align Sep _ _ _).
+  1,2: apply (SelectTrace.stack_word w md c); auto; unfold stack_slack; lia.
   intros t x cap K' ro' arr Lookup Keep Origin Lock Addr Lower Grow New Root.
   assert (Meta : metadata_kept w u t).
   { intros y Y. destruct (metadata_at _ _ _ _ _ _ _ _ Heap y Y) as [A B].

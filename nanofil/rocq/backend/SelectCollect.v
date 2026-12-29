@@ -94,6 +94,6 @@ Proof.
     replace (get_reg S64 RBP v) with (top v + cx_base (rc_cx rc)); [exact Trace|].
     rewrite Top,(proj1 Frame). unfold frame_link,at_slot. lia.
   - eapply waiting_slots; [exact Ready|exact Honest|exact Kept|exact Suspended|].
-    apply (suspended_word w md rt c _ _ _ _ origin Valid Plain Reads Ready Map Chain All); [lia|].
+    apply (suspended_word w md rt c _ _ _ _ origin Valid Plain Reads Ready Map Chain All); [unfold stack_slack; lia|].
     exact (older_frames _ _ _ _ _ _ _ _ Chain Frame Framed Thread Head).
 Qed.

@@ -127,5 +127,5 @@ Proof.
       * destruct (initial_call _ _ _ Ready) as [[_ (spec & env & _ & _ & _ & Init & (_ & _ & _ & _ & [Apart _]) & _)] _].
         change (tls (initial env)+24 <= limit (initial env)-stack_slack \/ stack (initial env)+8 <= tls (initial env)) in Apart.
         rewrite <- Init in Apart. fold outer in Apart. unfold stack_slack in Apart. lia.
-      * apply (SelectTrace.stack_word w md c); [exact Ready|intros x _; reflexivity|fold outer; lia|fold outer; lia].
+      * apply (SelectTrace.stack_word w md c); [exact Ready|intros x _; reflexivity|fold outer; unfold stack_slack; lia|fold outer; lia].
 Qed.

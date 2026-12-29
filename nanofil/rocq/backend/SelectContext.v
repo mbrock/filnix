@@ -4,7 +4,9 @@
 
     A call into another file can reach a runtime helper that the first
     file never calls. The runtime must accept calls it can reach across
-    both files. The linker must give them one set of static names and
+    both files. Each caller chooses which private bytes the runtime must
+    preserve. The linker must check the runtime contract for every valid
+    choice. It must give both files one set of static names and
     one memory image, or distinguish each module's names and image. *)
 
 From Stdlib Require Import List String ZArith Lia.
@@ -119,7 +121,7 @@ Definition packet_at F w c :=
     including one that the collector redirected to the free singleton. *)
 Definition entered F w c :=
   let s := call_machine c in let m := call_memory c in let base := outer F in
-  caller_pc s = continuation F /\ limit s - 8 <= stack s /\ stack s mod 16 = 8 /\
+  caller_pc s = continuation F /\ limit s - stack_slack + 8 <= stack s /\ stack s mod 16 = 8 /\
   (forall x, loan F x -> mapped s x = mapped base x) /\
   ((s = base /\ lent c = loan F) \/ forall i, In (LocStack i) (inputs (call_function c)) ->
     limit s - stack_slack <= stack s + 8 + 8*i /\ stack s + 16 + 8*i <= stack base) /\
