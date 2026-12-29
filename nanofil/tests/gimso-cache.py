@@ -1,7 +1,7 @@
 """Share work in the single-threaded coverage extraction only.
 
-Each imported thunk checks two spans against the same set of starts and
-return addresses. The extracted searches recompute them for every span.
+Each imported thunk checks several spans against the same function bodies.
+All spans in a file can share the upper bound on their return addresses.
 Keep the family predicates unchanged and index their immutable inputs. Fail
 the build if the definitions behind an index change.
 """
@@ -46,7 +46,7 @@ for name in ("module_symbols", "module_code_allocated", "force_pieces", "output_
              "items", "allocated_blocks", "local_objects", "single_definitions",
              "function_temps", "fn_doms"):
     after(name, f"let {name} = coverage_once {name}")
-for name in ("entry_plan", "materialized", "check"):
+for name in ("entry_plan", "materialized", "check", "item_end"):
     after(name, f"let {name} = twice {name}")
 after("allocated_placement", "let allocated_placement = thrice allocated_placement")
 
@@ -135,31 +135,11 @@ for tail in ("(symbol_lines (entry_plan f p) r.rc_cx)",
     replace(f"List.length\n       (app (output_lines (firstn i outputs))\n         {tail})",
             f"(offsets outputs).(i) + List.length {tail}")
 
-replace("""let entry_at outputs md pc =
-  existsb (fun x ->
-    match x.action0 with
-    | Entry -> (=) pc (start outputs x)
-    | PrivateEntry -> (=) pc (start outputs x)
-    | _ -> false) (items md)""", """
-let positions select = twice (fun outputs md ->
-  let pcs = Hashtbl.create 512 in
-  List.iter (fun x -> List.iter (fun pc -> Hashtbl.replace pcs pc ())
-    (select outputs md x)) (items md);
-  Hashtbl.mem pcs)
-let entry_at = positions (fun outputs _ x -> match x.action0 with
-  | Entry | PrivateEntry -> [start outputs x]
-  | _ -> [])""")
-# SelectOutsideForm.clear_span_eq lets us query the index once per line
-# instead of scanning every start and return address for each short span.
-replace("""let clear_span os md pc size1 =
-  let stop = add pc size1 in
-  forallb (fun x ->
-    forallb (fun j -> (||) (Nat.ltb j pc) ((<=) stop j))
-      ((start os x) :: (resumes os md x)))
-    (items md)""", """
-let cuts = positions (fun outputs md x -> start outputs x :: resumes outputs md x)
-let clear_span os md pc size1 =
-  forallb (fun j -> negb (cuts os md j)) (seq pc size1)
+# Like firstn, stop at the end even for a shorter output list.
+replace("List.length (head os x.index x.fn x.lowered x.context)",
+        "(let a = offsets os in a.(min x.index (Array.length a - 1)) + "
+        "List.length (allocated_head x.fn x.lowered x.context))")
+after("quiet", """
 let lines_by_pc = coverage_once (fun os -> Array.of_list (output_lines os))
 let slice os pc size =
   let a = lines_by_pc os in
