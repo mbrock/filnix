@@ -29,8 +29,9 @@ with the same example compiled by upstream FTLC. It also runs the double
 buffer, ring buffer and line-by-line examples on LZ4's own source file
 and compares each decoded file with the original.
 
-The build compiles `cat`, `echo`, `cmp`, `comm` and `tsort` from [sbase](https://core.suckless.org/sbase/)
-without source changes. When `cat` cannot open a file, it forwards a list
+The build compiles `cat`, `echo`, `cmp`, `comm`, `tsort`, `head`, `seq` and
+`split` from [sbase](https://core.suckless.org/sbase/) without source
+changes. When `cat` cannot open a file, it forwards a list
 of arguments to `vfprintf`, prints the system error and continues with
 the next file. The check compares both the diagnostic and the bytes it
 copies. `tsort` builds a graph on the heap. The test makes `getline` grow
@@ -192,6 +193,14 @@ bounds. `strdup` can trigger collection while its source is still live.
 Use `strtok_r` with a local cursor for stack buffers. The global cursor
 in `strtok` cannot retain permission to access the stack.
 
+The pass checks that the input string ends within its allocation before
+FTLC's native routines parse an integer, float or double. A call such as
+`strtod("1.25kg", &end)` gives the parser a private slot for the address
+of `kg`. The pass then checks the store to `end` and gives the suffix
+the original string's capability. The caller can read `end[-1]` and the
+collector can trace the string through `end`. The caller and parser share
+the same four-byte `errno` cell in this single-threaded runtime.
+
 The [libc example](libc.c) grows an array of pointers with `realloc`.
 The new object inherits only complete shadow slots. If allocation fails,
 the old object stays live. A successful `read` clears the slots the kernel
@@ -242,8 +251,8 @@ skip an assignment. It checks each store, including the zero that follows
 a string. A number can end on a byte that belongs to the next field.
 The scanner puts that byte back before returning the stream to its caller.
 
-The allocator, collector and native I/O routines are trusted. The pass
+The allocator, collector, numeric parsers and native I/O routines are trusted. The pass
 rejects other runtime calls, native callbacks, `setjmp`, raw system calls
-and thread-local addresses. It checks allocation bounds rather
+and thread-local addresses other than `errno`. It checks allocation bounds rather
 than field bounds and traps on unaligned pointer slots. This mode does
 not support concurrent pointer updates.

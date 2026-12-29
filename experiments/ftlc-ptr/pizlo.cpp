@@ -13,6 +13,18 @@ static bool checked(const Function* f) {
            (!f->is_runtime || f->user_body || f->name.starts_with("__pz_checked_"));
 }
 
+static bool parses_number(const Inst* i) {
+    if (i->op != Op::Call || !i->callee->is_runtime || i->callee->user_body) return false;
+    const auto& name = i->callee->name;
+    switch (i->ops.size()) {
+        case 1: return name == "atoi" || name == "atol" || name == "atoll" || name == "atof";
+        case 2: return name == "strtod" || name == "strtof";
+        case 3: return name == "strtol" || name == "strtoll" || name == "strtoimax" ||
+                       name == "strtoul" || name == "strtoull" || name == "strtoumax";
+        default: return false;
+    }
+}
+
 // Match __pz_desc in runtime.c. Stack and global shadows follow the header.
 // A heap shadow can be freed separately while aliases still name the header.
 constexpr i64 base = 0, size = 8, owner = 16, shadow = 24, header = 32;
@@ -34,17 +46,24 @@ struct Images {
         return it->second;
     }
 
+    static bool errno_cell(const Global& g) {
+        return g.runtime_data && g.name == "errno" && g.size == 4;
+    }
+
     static bool writable(const Global& g) {
         // FTLC lowers simple printf calls to reads of two output counters.
-        return !g.readonly && (!g.runtime_data || g.name == "__pz_token");
+        return !g.readonly && (!g.runtime_data || g.name == "__pz_token" || errno_cell(g));
     }
 
     i32 get(bool literal, i32 index) {
         auto& ids = literal ? strings : globals;
         if (usize(index) >= ids.size()) fatal("--pizlo-stack: invalid static address");
         if (!literal) {
-            const auto& g = m.globals[index];
-            if (g.tls || (g.runtime_data && g.name != "__ftl_olen" && g.name != "__ftl_oflushed" &&
+            auto& g = m.globals[index];
+            // The single-threaded backend also lowers errno to ordinary data.
+            // Do it before creating the relocation to its four-byte cell.
+            if (errno_cell(g)) g.tls = false;
+            else if (g.tls || (g.runtime_data && g.name != "__ftl_olen" && g.name != "__ftl_oflushed" &&
                 g.name != "__pz_token" && g.name != "stdin" && g.name != "stdout" && g.name != "stderr"))
                 fatal("--pizlo-stack: unsupported static address %s", g.name.c_str());
         }
@@ -201,6 +220,12 @@ struct Pass {
         b = done;
     }
 
+    void pointer_store(Inst* addr, Inst* off, Inst* value_cap) {
+        guard(out().cmp(Op::Eq, bin(Op::And, off, word(7)), zero));
+        Inst* d = cap[addr];
+        store_cap(d, off, transfer(value_cap, read(d, owner)));
+    }
+
     void access(Inst* i) {
         bool store = i->op == Op::Store;
         Inst* addr = i->ops[0];
@@ -208,13 +233,11 @@ struct Pass {
         u32 n = ty_size(i->mem);
         if (!n) fatal("--pizlo-stack: unknown access width");
         Inst* off = check(addr, word(n), store);
-        if (i->mem == Ty::Ptr) {
+        if (i->mem == Ty::Ptr && store) pointer_store(addr, off, cap[i->ops[1]]);
+        else if (i->mem == Ty::Ptr) {
             guard(out().cmp(Op::Eq, bin(Op::And, off, word(7)), zero));
-            if (store) store_cap(d, off, transfer(cap[i->ops[1]], read(d, owner)));
-            else {
-                Inst* slots = read(d, shadow);
-                cap[i] = read(out().select(out().cmp(Op::Ne, slots, zero), bin(Op::Add, slots, off), empty));
-            }
+            Inst* slots = read(d, shadow);
+            cap[i] = read(out().select(out().cmp(Op::Ne, slots, zero), bin(Op::Add, slots, off), empty));
         } else if (images.slots && store) {
             // A byte store invalidates the entire slot, even if the bytes
             // happen not to change. An unaligned write can span two slots.
@@ -366,6 +389,28 @@ struct Pass {
                 i->callee = images.helper("__pz_collect");
                 add_operand(i, frame);
                 b->append(i);
+                return;
+            }
+            if (parses_number(i)) {
+                // The native parser sees a terminated string and a private
+                // cursor. Only a checked store can export the cursor to C.
+                Inst* s = i->ops[0];
+                Inst* end = i->ops.size() > 1 ? i->ops[1] : nullptr;
+                if (s->ty != Ty::Ptr || (end && end->ty != Ty::Ptr) || i->ops.size() != g->params.size())
+                    fatal("--pizlo-stack: invalid numeric conversion");
+                out().make(Op::Call, Ty::I64, {cap[s], s})->callee = images.helper("__pz_string");
+                if (!end || end->op == Op::Const) { b->append(i); return; }
+                Inst* cursor = local(8);
+                set_operand(i, 1, cursor);
+                b->append(i);
+                Block* store = f.new_block();
+                Block* done = f.new_block();
+                out().branch(out().cmp(Op::Ne, end, zero), store, done);
+                b = store;
+                pointer_store(end, check(end, word(8), true), cap[s]);
+                write(end, 0, read(cursor));
+                out().branch(nullptr, done);
+                b = done;
                 return;
             }
             if (g->is_runtime && ((g->name == "fopen" && i->ops.size() == 2) ||
@@ -623,7 +668,9 @@ static void pizlo_stack(Module& m, bool stress, bool optimize) {
         compute_rpo(*f);
         verify_ptr(*f);
         if (optimize) for (Inst* i : insts_of(*f)) if (i->op == Op::Call) ++uses[i->callee];
-        slots |= any_inst(*f, [](const Inst* i) { return i->mem == Ty::Ptr; });
+        slots |= any_inst(*f, [](const Inst* i) {
+            return i->mem == Ty::Ptr || (Pizlo::parses_number(i) && i->ops.size() > 1 && i->ops[1]->op != Op::Const);
+        });
         // Register packing would separate an aggregate from its shadow.
         f->arg_pieces.clear();
         f->reg_ret = false;

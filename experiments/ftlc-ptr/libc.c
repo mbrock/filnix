@@ -1,3 +1,4 @@
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,6 +39,16 @@ int main(int argc, char **argv) {
         if (strtok_r(text, ":", &cursor) != text || strtok_r(NULL, ":", &cursor) != text + 2) return 11;
         if (strchr(s, 0) != s + 3 || strrchr(s, 'c') != s || memchr(s, 't', 3) != s + 2) return 12;
         if (strstr(s, "at") != s + 1 || strpbrk(s, "st") != s + 2 || strncmp(s, "cab", 2)) return 13;
+        // Only the parsed suffix keeps the duplicated string alive.
+        char **suffix = malloc(sizeof *suffix);
+        char *number = strdup("1.25kg");
+        errno = EDOM;
+        if (strtod(number, suffix) != 1.25 || errno != EDOM) return 15;
+        __ftlc_collect();
+        if ((*suffix)[-4] != '1' || strcmp(*suffix, "kg")) return 16;
+        if (strtol(*suffix, &cursor, 10) || cursor != *suffix || cursor[-1] != '5') return 18;
+        errno = 0;
+        if (strtoul("18446744073709551616", NULL, 10) != ~0UL || errno != ERANGE) return 17;
         if (read(0, pair, 16) != 1 || strcmp(pair[1], "at")) return 3;
         if (write(1, pair[1], 2) != 2) return 4;
         puts(s);
@@ -64,9 +75,19 @@ int main(int argc, char **argv) {
     case 13: strcpy(s, "four"); return 14;
     case 14: s[3] = 'x'; return memchr(s, 'q', 5) != 0;
     case 15: free(s); return *strdup(s);
-    default:
+    case 16:
         pair = realloc(pair, 15);
         pair = realloc(pair, 16);
         return *pair[1];
+    case 17: s[3] = 'x'; return atoi(s);
+    case 18: return strtol("1", (char **)s, 10);
+    case 19: return strtod("1", (char **)(unsigned long)pair);
+    case 20: return strtoll("2", (char **)(void *)"readonly", 10);
+    case 21: return *((char *)&errno + sizeof errno);
+    default: {
+        char text[] = "2kg";
+        strtol(text, pair, 10);
+        return **pair;
+    }
     }
 }

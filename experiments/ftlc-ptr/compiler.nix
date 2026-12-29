@@ -84,7 +84,8 @@ ftlc.overrideAttrs {
       done
       mode=--pizlo-stress checked ${./libc.c} old-realloc interior-realloc unterminated freed-string \
         read-past read-only write-past compare-right compare-left short-read no-shadow \
-        strcpy-overrun memchr-overrun freed-duplicate truncated-slot
+        strcpy-overrun memchr-overrun freed-duplicate truncated-slot unterminated-number \
+        short-endptr forged-endptr readonly-endptr errno-past stack-endptr
       test "$(cat output)" = atcat
       mode=--pizlo-stress checked ${./streams.c} partial-element read-past product-overflow \
         read-only bad-stream null-stream sprintf-overrun snprintf-overrun terminator \
@@ -130,6 +131,9 @@ ftlc.overrideAttrs {
     FTLC_VERIFY_IR=1 "''${util[@]}" $s/cmp.c $s/libutil/fshut.c -o cmp
     FTLC_VERIFY_IR=1 "''${util[@]}" $s/comm.c $s/libutil/{linecmp,fshut}.c -o comm
     FTLC_VERIFY_IR=1 "''${util[@]}" $s/tsort.c $s/libutil/{ealloc,fshut}.c -o tsort
+    FTLC_VERIFY_IR=1 "''${util[@]}" $s/head.c $s/libutil/{strtonum,fshut}.c -o head
+    FTLC_VERIFY_IR=1 "''${util[@]}" $s/seq.c $s/libutil/{strtonum,estrtod,fshut}.c -o seq
+    FTLC_VERIFY_IR=1 "''${util[@]}" $s/split.c $s/libutil/{strtonum,parseoffset,strlcpy,fshut}.c -o split
     ./echo -n one two > words
     printf 'one two' | cmp - words
     printf 'a\0b\377' > bytes
@@ -151,6 +155,15 @@ ftlc.overrideAttrs {
     # A single long line forces getline to grow while the graph is live.
     printf 'a b\nb c %0200d c c d' 0 | ./tsort > output
     printf '%0200d\na\nb\nc\nd\n' 0 | cmp - output
+    ./seq -w 8 0.5 10 > numbers
+    ./head -n 3 numbers > output
+    printf '08.0\n08.5\n09.0\n' | cmp - output
+    ./split -d -b 0xa numbers chunk
+    cat chunk00 chunk01 chunk02 | cmp - numbers
+    status=0
+    ./head -n 9223372036854775808 numbers 2> error || status=$?
+    test "$status" = 1
+    grep -Fx './head: strtonum 9223372036854775808: too large' error
     for source in 'unsigned long __pz_budget = 1; int main(void) { return 0; }' \
       'extern unsigned char *__ftl_cls_map[8192]; int main(void) { __ftl_cls_map[0] = 0; }' \
       'unsigned long *p = &__pz_budget; int main(void) { return *p; }' \
