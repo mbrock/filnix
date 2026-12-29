@@ -16,14 +16,14 @@ Context (m : mem) (p : ptr).
 Let a := align_up (load_bytes m (ptr_addr p) 8) 8.
 Let cap := aux_at m (ptr_addr p).
 
-Lemma advanced k n x next : (k = W \/ k = L \/ k = P) -> va_cell k = Some (n,8) ->
+Lemma advanced k n x next : (k = W \/ (k = L \/ k = Double) \/ k = P) -> va_cell k = Some (n,8) ->
   va_arg_res k p m = Some (RVal x,next) ->
   access_res m a cap n Read 8 = Some ok /\ next = store_bytes m (ptr_addr p) 8 (a+n) /\
   x = if class_eqb k P then WPtr (mkPtr (load_bytes next a n) (aux_at next a)) else WInt (load_bytes next a n).
 Proof.
   intros Kind Size Get. unfold va_arg_res in Get.
   destruct (access_res _ _ _ _ _ _) as [[[]| |]|] eqn:List; try discriminate Get.
-  rewrite Size in Get. destruct Kind as [->|[->| ->]]; injection Size as <-;
+  rewrite Size in Get. destruct Kind as [->|[[->| ->]| ->]]; injection Size as <-;
     cbn [class_width width_bytes ptr_addr ptr_cap store_res] in Get; fold (align_up (load_bytes m (ptr_addr p) 8) 8) in Get; fold a cap in Get;
     destruct (access_res m a cap _ Read 8) as [[[]| |]|] eqn:Cell; try discriminate Get;
     destruct (access_res _ _ _ _ Write _) as [[[]| |]|] eqn:WriteList; try discriminate Get;
@@ -45,7 +45,7 @@ Qed.
 (** The list operand identifies the cursor even when the frame has no
     other pointer to the cell. Its [[capability]] authorizes one read. *)
 Lemma payload e q label rest j d k n x next :
-  lookup q e = Some (WPtr p) -> (k = W \/ k = L \/ k = P) -> va_cell k = Some (n,8) ->
+  lookup q e = Some (WPtr p) -> (k = W \/ (k = L \/ k = Double) \/ k = P) -> va_cell k = Some (n,8) ->
   va_arg_res k p m = Some (RVal x,next) ->
   cursor_read (Exec label (Let d k VaArg [Tmp q] :: rest) j) e m a n Read.
 Proof.
@@ -53,7 +53,7 @@ Proof.
   split; [reflexivity|]. exists label,d,k,q,rest,j,p,x,next.
   split; [reflexivity|]. split; [exact Lookup|]. split; [exact Size|]. split; [exact Get|]. split; [reflexivity|].
   eapply retained_grants; [exact Heap|exact (cursor_root _ _ _ eq_refl Pass)| |exact (cap_access_align_one _ _ _ _ _ _ Pass)].
-  destruct Kind as [->|[->| ->]]; injection Size as <-; vm_compute; easy.
+  destruct Kind as [->|[[->| ->]| ->]]; injection Size as <-; vm_compute; easy.
 Qed.
 
 (** When the packet has an [[aux]] array, the caller reads the word

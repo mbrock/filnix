@@ -78,7 +78,7 @@ Definition fam_consume x := match action x with
       source_ok x q && SelectPollFrame.check (allocated_placement (fn x) (lowered x) (context x)) (context x) &&
       (match k with
        | P => (size =? 8) && result_ok x d
-       | W | L => (size =? (if class_eqb k W then 4 else 8)) && temp x d k && kept x d &&
+       | W | L | Double => (size =? (if class_eqb k W then 4 else 8)) && temp x d k && kept x d &&
            Bool.eqb (temp_is_w (context x) d) (class_eqb k W) && has_location (context x) d
        | _ => false end) && forallb (uninterrupted runtime_name) (emitted x)
   | _ => false end.

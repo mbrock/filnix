@@ -32,7 +32,7 @@ Lemma scalar_tail x c s st locals cs b lead trail rest j m next fuel d q p k pc 
   let n := Z.of_nat (size_bytes (width half)) in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   SelectRuntime.honest w rt -> SelectRuntime.ready w md c -> reached md ge c l -> frame_ready l ->
-  In x (items md) -> (k = W \/ k = L) -> temp x d k = true -> kept x d = true ->
+  In x (items md) -> (k = W \/ k = L \/ k = Double) -> temp x d k = true -> kept x d = true ->
   temp_is_w rc d = half -> has_location rc d = true -> local_objects f = [] ->
   prepared_insts lead = [] -> prepared_insts trail = [] -> lookup q (view pm st) = Some (WPtr p) ->
   cursor_read (lf_at (lc_frame cur)) (view pm st) m addr n Read ->
@@ -49,7 +49,7 @@ Proof.
   intros f pm rc seq l cur after addr half n Valid Plain Reads Env Honest Ready Path Control X Kind Temp Kept Wide Place Objects
     Lead Trail Word Allowed Cap Member AX Get Regions Map Frame Heap Live Wait Scanned Free Here Open Exit.
   destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
-  assert (Size : va_cell k = Some (n,8)) by (unfold n,half; destruct Kind as [->| ->]; reflexivity).
+  assert (Size : va_cell k = Some (n,8)) by (unfold n,half; destruct Kind as [->|[->| ->]]; reflexivity).
   destruct (SelectCursorRead.advanced m p k n _ _ ltac:(tauto) Size Get) as (Pass & Stored & Value).
   pose proof (SelectCursorRead.cursor_root m p K ro base Member Cap n next t Regions Pass) as Authority.
   assert (ReadNext : access_res next addr (aux_at m (ptr_addr p)) n Read 8 = Some ok) by (rewrite Stored; exact Pass).
@@ -57,7 +57,7 @@ Proof.
   set (z := read_at (width half) (bytes t) addr).
   assert (Eq : value = WInt z).
   { rewrite Value. unfold z. change (read_at (width half) (bytes t) addr = load_bytes next addr n) in Data. rewrite Data.
-    destruct Kind as [->| ->]; reflexivity. }
+    destruct Kind as [->|[->| ->]]; reflexivity. }
   rewrite Eq in Get.
   destruct (payload_move a c lo cur t t addr half Allowed Access ltac:(repeat split; auto) AX) as (u & Move & Same & Reg & _).
   change (get_reg S64 RAX u = z) in Reg.
@@ -75,11 +75,11 @@ Proof.
   set (last := cursor f out locals cs b rest j next fuel).
   assert (Short : local_path ge lo [] cur last).
   { eapply rt_trans; [|exact (local_locations ge lo [] f out locals cs b trail rest j next fuel Trail)].
-    eapply scalar_local with (d:=d) (k:=k); [|reflexivity|exact Regions|reflexivity|exact Only|destruct Kind as [->| ->]; discriminate].
+    eapply scalar_local with (d:=d) (k:=k); [|reflexivity|exact Regions|reflexivity|exact Only|destruct Kind as [->|[->| ->]]; discriminate].
     refine (SelectCursorStep.advanced md ge f st locals cs b d q k _ j m fuel p Word t out _ _ Get _). split.
     - intros y r T Write. rewrite lookup_put_name in *. destruct (name_eqb y d) eqn:Test.
       + apply name_eqb_true in Test. subst y. rewrite (Only r T). change (read_temp pm out d k = Some (WInt z)).
-        destruct Kind as [->| ->]; unfold read_temp; now rewrite Cell.
+        destruct Kind as [->|[->| ->]]; unfold read_temp; now rewrite Cell.
       + apply name_eqb_false in Test. destruct Write as [[->|[]]|Changed]; congruence.
     - intros home FreeCell. apply Other. intro Alias. exact (FreeCell d k M (or_introl (or_introl eq_refl)) (or_introl Alias)). }
   assert (Local : local_path ge lo [] l last).
@@ -98,7 +98,7 @@ Proof.
   pose proof (body_frame _ _ _ _ _ Body) as Before. pose proof (preserve_body _ _ _ _ _ _ Same Body) as Current.
   destruct Same as (Bytes & Pages & Same). assert (BP : get_reg S64 RBP u = get_reg S64 RBP t) by (apply Same; [now left|discriminate]).
   assert (Enc : encodes (out (pm_home pm d)) (wrap S64 z)).
-  { rewrite Cell. apply integer_write. unfold z,half. destruct Kind as [->| ->]; apply wrap_small,read_at_range. }
+  { rewrite Cell. apply integer_write. unfold z,half. destruct Kind as [->|[->| ->]]; apply wrap_small,read_at_range. }
   assert (Small : wrap (width half) z = z) by (apply wrap_small,read_at_range).
   assert (Dest : integer_destination pm rc c s m t d).
   { refine (load_destination _ x pm c s m t d Ctx Pm Kept Place _). intros e Home.
@@ -137,7 +137,7 @@ Proof.
     assert (Control' : frame_ready last) by (destruct Control as (_ & Ls & Neg & _); split; [reflexivity|split; [exact Ls|split; [exact Neg|intros; discriminate]]]).
     eapply scalar_roots with (z:=z); [exact Objects|exact Ready|exact Control'|exact Empty|exact Roots|exact Plan|exact Ctx|exact New|exact Before|exact Good| |
       reflexivity|exact Pages|reflexivity| |exact (SelectRuntime.linked_origins _ _ Honest)|exact (conj Valid (conj Plain (conj Reads Env)))|exact At|now exists d].
-    + intro cap. change (out (HSlot e) <> CCap cap). rewrite Cell. destruct Kind as [->| ->]; discriminate.
+    + intro cap. change (out (HSlot e) <> CCap cap). rewrite Cell. destruct Kind as [->|[->| ->]]; discriminate.
     + unfold v. cbn [set_bytes bytes]. now rewrite Bytes.
 Qed.
 End File.

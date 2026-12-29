@@ -29,7 +29,7 @@ Theorem cursor_call_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_con
   SelectPollFrame.check pm rc = true -> active_frame w md os a c s l u -> backed c u -> retained_on w md c l u K ro arrays ->
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
   mapped_slots w outer K m u -> prepared_insts lead = [] ->
-  lookup q (view pm st) = Some (WPtr p) -> (k = W \/ k = L \/ k = P) -> va_cell k = Some (n,8) ->
+  lookup q (view pm st) = Some (WPtr p) -> (k = W \/ (k = L \/ k = Double) \/ k = P) -> va_cell k = Some (n,8) ->
   cursor_input w K m ro arrays v p k ->
   reaches mode c pc v -> nth_error (output_lines os) pc = Some (ins0 "call" [plt helper]) ->
   (forall t base x next, let after := at_inst f (after_poll st t) locals cs b (lead ++ ins) j next fuel in

@@ -22,7 +22,7 @@ Lemma consume_shape x : fam_consume x = true -> exists ord eb pos idx k q n d,
   action x = Instruction ord eb pos (EPlain idx (PAbi [AOrigin; AConsumeVa k (Tmp q) n d])) /\
   source_ok x q = true /\ SelectPollFrame.check (allocated_placement (fn x) (lowered x) (context x)) (context x) = true /\
   forallb (uninterrupted runtime_name) (emitted x) = true /\
-  ((k = P /\ n = 8 /\ result_ok x d = true) \/ ((k = W \/ k = L) /\ n = (if class_eqb k W then 4 else 8) /\
+  ((k = P /\ n = 8 /\ result_ok x d = true) \/ ((k = W \/ k = L \/ k = Double) /\ n = (if class_eqb k W then 4 else 8) /\
     temp x d k = true /\ kept x d = true /\ temp_is_w (context x) d = class_eqb k W /\ has_location (context x) d = true)).
 Proof.
   unfold fam_consume. repeat match goal with |- (match ?v with _ => _ end) = _ -> _ => destruct v eqn:? end; try discriminate.
@@ -72,8 +72,8 @@ Proof.
   rewrite (proj1 (body_frame _ _ _ _ _ Body)) in Root.
   set (lw := contents s u e). change (SelectRuntime.home_lower w K m ro u lw cap) in Root.
   assert (Size : va_cell k = Some (n,8) /\ 0 <= n < two32 /\ Z.max 8 n = 8).
-  { destruct Dest as [(-> & -> & _)|([->| ->] & -> & _)]; vm_compute; easy. }
-  destruct Size as (Size & Fit & Al). assert (Class : k = W \/ k = L \/ k = P) by tauto.
+  { destruct Dest as [(-> & -> & _)|([->|[->| ->]] & -> & _)]; vm_compute; easy. }
+  destruct Size as (Size & Fit & Al). assert (Class : k = W \/ (k = L \/ k = Double) \/ k = P) by tauto.
   set (prefix := rload rc (Tmp q) L "a" ++ rlower_load rc (Tmp q) "rcx" ++ setup n).
   set (tail := rva_arg_load rc (eb_label eb) (decimal idx) k d).
   assert (Code : emitted x = prefix ++ ins0 "call" [plt helper] :: tail).
@@ -114,7 +114,7 @@ Proof.
     pose proof (SelectCursorRead.payload m (mkPtr addr cap) K ro arr u base (retained_heap _ _ _ _ _ _ _ _ Heap) KeptBase Cap
       _ q b (trail ++ rest) j d k n value next Word Class Size Get) as Allowed.
     assert (Unlock : SelectRuntime.lock_state w (bytes t) (tls (call_machine c)) = SelectRuntime.released) by (rewrite Lock; exact Free).
-    destruct Dest as [(-> & -> & Dest)|([Kw|Kl] & N & Temp & Keep & Wide & Place)].
+    destruct Dest as [(-> & -> & Dest)|([Kw|[Kl|Kd]] & N & Temp & Keep & Wide & Place)].
     { assert (Len : List.length tail = 13%nat).
       { change (11 + List.length (rflight_store (context x) d) = 13)%nat. now rewrite (SelectSnapshot.pair_length _ _ Dest). }
       rewrite Len in Open,Exit. rewrite Open by lia.

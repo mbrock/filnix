@@ -9,6 +9,15 @@ From Backend Require SelectLibrary.
 Import ListNotations.
 Local Open Scope string_scope.
 
+Definition next_double := [IFunc ir_fn{ "export" "next_double"(P %"list") -> (RClass Double) {
+  @"entry": %"value" : Double = VaArg %"list" => ret %"value"
+} }].
+
+Example double_selected : Validate.valid next_double = Some true /\
+  match force_pieces (module_code_allocated next_double) with Some _ => True | None => False end /\
+  List.length (filter SelectCursorForm.fam_consume (items next_double)) = 1%nat.
+Proof. vm_compute. repeat split. Qed.
+
 Definition consume := ir_fn{ "local" "consume"(P %"list") -> (RClass P) {
   @"entry": %"cursor" : P = VaArgs #8;
     %"q" : A = (Check 0 8 Write 8) %"list";
