@@ -1198,6 +1198,11 @@ SelectFramedCall.v
 SelectFreedExample.v
 SelectContext.v
 SelectAdmission.v
+SelectProjection.v
+SelectNestedAdmission.v
+SelectPrefix.v
+SelectFramedSafety.v
+SelectRebase.v
 SelectScalar.v
 SelectSuspended.v
 SelectLiveness.v

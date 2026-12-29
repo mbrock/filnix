@@ -57,7 +57,7 @@ End Public.
 (** A thread may already have saved pointers on its stack when it
     starts this program. The loader checks those pointers before the
     program makes its first call. *)
-Definition initial_context c K ro := Context c (caller_pc (call_machine c)) []
+Definition initial_context c K ro := Context (call_machine c) (lent c) (caller_pc (call_machine c)) []
   (Footprint (fun _ => False) (fun _ _ => False)) K ro (arrays_of (call_machine c)) (args_of (call_function c)).
 
 (** The runtime accepts calls that the processor can reach from this
@@ -88,8 +88,7 @@ Proof.
     & Var & Inputs & Args)] [Classes Depths]].
   destruct (initial_data _ _ _ Ready) as [Defs Cache].
   split.
-  - constructor; try assumption. intros rt' H. split; [exact (linked_data _ _ H)|].
-    split; [exact (linked_origins _ _ H)|]. intros n b Pin. exact (proj1 (linked_functions _ _ H n b Pin)).
+  - constructor; [exact (initial_functions _ _ _ Ready)|assumption..].
   - split.
     + constructor; try assumption.
       * reflexivity.
@@ -109,7 +108,7 @@ Proof.
       * rewrite State. change (limit (initial u) - 8 <= Amd64AuditWorld.sp u).
         pose proof (call_extent _ _ Placed). lia.
       * split; [rewrite State; exact (call_aligned _ _ Placed)|]. split; [intros x Loan; reflexivity|].
-        split; [now left|]. split; [reflexivity|]. split; [reflexivity|]. split; [apply Z.le_refl|].
+        split; [left; split; reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [apply Z.le_refl|].
         split.
         -- constructor; try assumption.
            ++ exact (initial_history _ _ _ Ready).
