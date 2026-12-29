@@ -3,6 +3,7 @@
     their instructions. We check the link for every admitted call. *)
 
 From Stdlib Require Import List String ZArith Bool Lia.
+From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Runtime Semantics ExternalMachine.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64File Amd64Machine
   Amd64Word Amd64Memory Amd64Procedure Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64ProcedureLoop
@@ -17,7 +18,17 @@ Local Open Scope Z_scope.
 Definition leaf_env := mkGenv dst [] free_res.
 Definition binding := Binding impl SelectNine.Body.nine leaf_env.
 Definition imports n := if name_eqb n inner then Some binding else None.
-Definition pair (i : bool) := if i then File md code caller_rt caller env imports
+Definition source_id : Fin.t 2 := Fin.F1.
+Definition leaf_id : Fin.t 2 := Fin.FS Fin.F1.
+
+Lemma either_file (i : Fin.t 2) : i = source_id \/ i = leaf_id.
+Proof.
+  refine (Fin.caseS' i (fun j => j = source_id \/ j = leaf_id) (or_introl eq_refl) _).
+  intro k. right. refine (Fin.caseS' k (fun j => Fin.FS j = leaf_id) eq_refl _).
+  apply Fin.case0.
+Qed.
+
+Definition pair (i : Fin.t 2) := if Fin.eq_dec i source_id then File md code caller_rt caller env imports
   else File dst listing callee_rt target leaf_env (fun _ => None).
 Definition lookup : LinkedIR.links := fun _ n => if name_eqb n inner then Some (leaf_env,callee binding) else None.
 
@@ -31,7 +42,7 @@ Qed.
 
 Lemma files_good i : good (pair i).
 Proof.
-  destruct i.
+  destruct (either_file i) as [->| ->].
   - destruct imported_return as (Valid & Built & _ & Env & _).
     split; [exact Valid|]. split; [exact outside_covered|]. split; [exact Built|].
     apply function_environment.
@@ -51,7 +62,8 @@ Proof.
       (seq 0 (List.length listing)) = true) by (vm_compute; reflexivity).
     apply forallb_forall with (x:=p) in All; [|rewrite in_seq; lia].
     change (line_at caller (addr p) = None). destruct (line_at caller (addr p)); [discriminate|reflexivity]. }
-  intros [|] x p E; [|exact (Apart x p E)]. change (line_at target x = None).
+  intros i j Ne x p E. destruct (either_file i) as [->| ->]; destruct (either_file j) as [->| ->];
+    try contradiction; [|exact (Apart x p E)]. change (line_at target x = None).
   destruct (line_at target x) as [q|] eqn:At; [|reflexivity].
   change (line_at caller x = Some p) in E. rewrite (Apart x q At) in E. discriminate.
 Qed.
@@ -70,11 +82,11 @@ Qed.
 
 (** Dispatch runs the leaf for the length of its fast path. The caller
     resumes only if the leaf returns to the instruction after the call. *)
-Lemma dispatched D xs m u : dispatches (rebind shared D) (pair true) (pair false) binding u resume
+Lemma dispatched D xs m u : dispatches (rebind shared D) (pair source_id) (pair leaf_id) binding u resume
   (invoke binding xs m u resume).
 Proof.
   split; [intro Bad; contradiction|].
-  change (call_helper (SelectCrossEdge.rt (pair true)) (symbol_name binding) u) with (dispatch impl u).
+  change (call_helper (SelectCrossEdge.rt (pair source_id)) (symbol_name binding) u) with (dispatch impl u).
   unfold dispatch. rewrite String.eqb_refl.
   destruct (execute target 12 5 (push_address u resume)) as [[[j|[why| | | |]] v]|] eqn:Run; try reflexivity.
   destruct why as [x| | ]; try reflexivity. destruct (Z.eqb_spec x resume); [subst x|reflexivity].
@@ -125,43 +137,45 @@ Proof.
   - intros v m [[Empty _] _] K ro arrays Heap x X. split.
     + intros b obj B Found. rewrite Empty in Found. discriminate.
     + intros lw cap (b & r & a & B & Found & _). rewrite Empty in Found. discriminate.
-  - intros v m H x X. destruct i; destruct (proj1 (proj1 (initial_call _ _ _ Ready))) as [E|[]];
+  - intros v m H x X. destruct (either_file i) as [->| ->]; destruct (proj1 (proj1 (initial_call _ _ _ Ready))) as [E|[]];
       injection E as Eq; unfold stack_end in X; rewrite <- Eq in X; change
         (stack (call_machine origin)+8 <= x < stack (call_machine origin)+8+8*0) in X; lia.
 Qed.
 
 Theorem routed : routing pair shared lookup.
 Proof.
-  intros i D origin A B w [_ [[Ready _] _]]. destruct (stack_laws i D origin Ready) as [Space Overflow].
+  intros i D origin A w [_ [[Ready _] _]]. destruct (stack_laws i D origin Ready) as [Space Overflow].
   split.
-  - destruct i; [exact (rows D)|]. split; [intros; discriminate|].
+  - unfold A. destruct (either_file i) as [->| ->]; [exact (rows D)|]. split; [intros; discriminate|].
     intros n f b d args H. contradiction (closed_leaf _ H).
   - split.
     + intros (_ & _ & _ & _ & f & b & src & Member & Block & Inst & _).
-      destruct i; destruct Member as [E|[]]; injection E as <-.
+      unfold A in *. destruct (either_file i) as [->| ->]; destruct Member as [E|[]]; injection E as <-.
       * destruct Block as [<-|[<-|[<-|[]]]]; try contradiction. destruct Inst as [Bad|[]]. discriminate.
       * destruct Block as [<-|[]]. contradiction.
     + split; [exact Space|]. split; [exact Overflow|].
       intros site b xs m pc u F thread D' k c W [[Resolved [Here [[out Jump] [_ [Room [_ [_ [Enter Source]]]]]]]] Reg].
       destruct Resolved as (Row & _ & _ & _ & _ & _ & _ & _ & Args & _ & _ & _ & _ & _ & Target & _).
-      unfold c,k,W,w,B,A in *. destruct i; [|discriminate].
+      unfold c,k,W,w,A in *. destruct (either_file i) as [->| ->]; [|discriminate].
       change (imports (site_name site) = Some b) in Row. unfold imports in Row.
       destruct (name_eqb (site_name site) inner) eqn:Name; [|discriminate]. injection Row as <-.
       assert (PC : pc = 166%nat).
       { assert (Only : forallb (fun i => match nth_error code i,nth_error code (S i) with
           | Some (Ins "call" _ [OInd _]),Some (Ins "jmp" _ _) => Nat.eqb i 166
           | _,_ => true end) (seq 0 (List.length code)) = true) by (vm_compute; reflexivity).
-        change (SelectCrossEdge.code (pair true)) with code in Here,Jump.
+        change (SelectCrossEdge.code (pair source_id)) with code in Here,Jump.
         apply forallb_forall with (x:=pc) in Only.
         - rewrite Here,Jump in Only. now apply Nat.eqb_eq.
         - rewrite in_seq. split; [lia|]. apply nth_error_Some. rewrite Here. discriminate. }
-      subst pc. left. split; [exists SelectNine.Body.nine; split; [now left|symmetry; now apply term_eqb_eq]|].
+      change (external_at caller (word_at u (get_reg S64 RSI u)) = Some impl) in Target.
+      cbn [caller link external_at] in Target.
+      destruct (Z.eqb_spec (word_at u (get_reg S64 RSI u)) 8193) as [Read|Bad]; [|discriminate].
+      subst pc. left. exists leaf_id. split; [discriminate|].
+      split; [exists 5%nat; rewrite Read; reflexivity|].
+      split; [exists SelectNine.Body.nine; split; [now left|symmetry; now apply term_eqb_eq]|].
       split.
       * split; [unfold lookup; rewrite Name; reflexivity|]. split; [reflexivity|]. exists 5%nat.
-        split; [reflexivity|]. split; [reflexivity|].
-        change (external_at caller (word_at u (get_reg S64 RSI u)) = Some impl) in Target.
-        cbn [caller link external_at] in Target.
-        destruct (Z.eqb_spec (word_at u (get_reg S64 RSI u)) 8193) as [Read|Bad]; [symmetry; exact Read|discriminate].
+        split; [reflexivity|]. split; [reflexivity|]. symmetry. exact Read.
       * assert (Low : 64 <= stack (push_address u resume)).
         { destruct (initial_call _ _ _ Ready) as [[_ (spec & state & _ & _ & _ & Init & (_ & _ & _ & Limit & _) & _)] _].
           rewrite <- Init in Limit. unfold stack_slack in Limit.
@@ -179,7 +193,7 @@ Qed.
 (** The caller reaches the indirect instruction with the same argument
     and return address as in [two_files]. Its only external targets are
     the getter and the leaf, neither of which is a runtime helper. *)
-Lemma first_call : SelectCrossLinks.admitted shared (pair true) call.
+Lemma first_call : SelectCrossLinks.admitted shared (pair source_id) call.
 Proof.
   split; [apply runtime_ok; now left|]. split; [|reflexivity]. split; [exact caller_ready|].
   change (sites_for shared md call caller).
@@ -203,28 +217,29 @@ Proof.
     vm_compute in Kind. intuition discriminate.
 Qed.
 
-Lemma request : ask shared (pair true) call edge binding [WInt 0] ArenaEntry.m 166 at_call frame input saved_bytes.
+Lemma request : ask shared (pair source_id) call edge binding [WInt 0] ArenaEntry.m 166 at_call frame input saved_bytes.
 Proof.
   split; [|exact registered_stack]. split; [|exact (proj2 actual_offer)].
   unfold resolved. cbn zeta. do 9 (split; [reflexivity|]). split; [exists 135; now split|].
   repeat split; vm_compute; discriminate.
 Qed.
 
-Example leaf_reached : linked_reachable pair shared true call false saved_bytes child 5 start.
+Example leaf_reached : linked_reachable pair shared source_id call leaf_id saved_bytes child 5 start.
 Proof.
-  refine (nested pair shared true call true empty_frame call 166 at_call edge binding [WInt 0] ArenaEntry.m
-    frame input saved_bytes 5 start _ _ request _).
+  refine (nested pair shared source_id call source_id leaf_id empty_frame call 166 at_call edge binding [WInt 0] ArenaEntry.m
+    frame input saved_bytes 5 start _ _ _ request _).
   - apply root. destruct two_files as (_ & _ & _ & _ & _ & Reach & _). exact Reach.
+  - exists 5%nat. reflexivity.
   - exists SelectNine.Body.nine. split; [now left|reflexivity].
   - exists quiet,O. apply at_entry. reflexivity.
 Qed.
 
-Example pair_safe i D c pc v : linked_reachable pair shared true call i D c pc v ->
+Example pair_safe i D c pc v : linked_reachable pair shared source_id call i D c pc v ->
   let A := pair i in recognised (SelectCrossEdge.code A) pc /\ amd64_can_step (SelectCrossEdge.addr A) pc v /\
   exists ir, ir_reaches (LinkedIR.E_link lookup) (SelectCrossEdge.env A) c ir /\ forall access,
     amd64_attempts (SelectCrossEdge.addr A) pc v access ->
     owns FileCall.owned (SelectCrossEdge.rt A) (SelectCrossEdge.code A) c ir v access \/ capability_permits ir access.
 Proof.
-  refine (linked_safety pair shared lookup true call files_good _ environments disjoint routed first_call i D c pc v).
-  intros [|]; reflexivity.
+  refine (linked_safety pair shared lookup source_id call files_good _ environments disjoint routed first_call i D c pc v).
+  intro j. destruct (either_file j) as [->| ->]; reflexivity.
 Qed.
