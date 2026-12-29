@@ -342,6 +342,17 @@
  void verify(const Function& f) {
      const char* fn = f.name.c_str();
      usize n = usize(f.next_id);
+--- a/src/ir/mem2reg.cpp
++++ b/src/ir/mem2reg.cpp
+@@ -64,6 +64,8 @@
+                     fine = true;
+                     sl[s].punned |= pun_int(sl[s].mem) == pun_int(i->mem) ? 1 : 2;
+                 }
++                // An oversized access must survive until the stack pass can trap it.
++                if (iops[0]->ty == Ty::Ptr && ty_size(i->mem) > iops[0]->imm) fine = false;
+                 if (ty_size(i->mem) == 8) sl[s].wide8 = 1;
+                 sl[s].mem = i->mem;
+                 sl[s].val = vt;
 --- a/src/front/parser.h
 +++ b/src/front/parser.h
 @@ -20,6 +20,7 @@
@@ -366,36 +377,53 @@
          } else if (x->ty->is_struct() && (x->ty->size <= 8 || !cxx())) {
 --- a/src/driver/main.cpp
 +++ b/src/driver/main.cpp
-@@ -275,6 +275,7 @@
+@@ -275,6 +275,8 @@
      bool dep_phony = false;
      u8 strict_ansi = 0;
      bool emit_ir = false;
 +    bool emit_ptr_ir = false;
++    bool pizlo_stack = false;
      bool time_phases = false;
      bool time_json = false;
      bool strict_std = false;
-@@ -1104,6 +1105,7 @@
+@@ -1104,6 +1106,8 @@
              else if (l == "assembler-with-cpp") o.lang = Options::Lang::AsmCpp;
              else option_error("'-x %s': expected c, c++, assembler or assembler-with-cpp", l.c_str());
          } else if (a == "--emit-ir") o.emit_ir = true;
 +        else if (a == "--emit-ptr-ir") o.emit_ptr_ir = o.emit_ir = true;
++        else if (a == "--pizlo-stack") o.pizlo_stack = true;
          else if (a.starts_with("-I") && (a.size() > 2 || i + 1 < argc))
              o.include_dirs.push_back(a.size() > 2 ? a.substr(2) : String(argv[++i]));
          else if (a.starts_with("--embed-dir=") || a.starts_with("--embed-directory=")
-@@ -3201,6 +3203,7 @@
+@@ -3201,6 +3205,7 @@
          emitters = Plugin::with_hook(lx.plugins_used, true);
      Plugin::whole_program = !object;
      parse_setup.main_optional = opt.assembly || object || opt.reactor;
-+    parse_setup.keep_ptr = opt.emit_ptr_ir;
++    parse_setup.keep_ptr = opt.emit_ptr_ir || opt.pizlo_stack;
      Program prog = parse(lx, user_start, cxx);
      if (opt.test_crash == 1) raise(SIGSEGV);
      if (opt.test_crash == 2) Ftl::fatal("internal: a check failed (--test-crash=internal)");
-@@ -3295,7 +3298,18 @@
+@@ -3278,8 +3283,8 @@
+     lo.strict_aliasing = opt.link.strict_aliasing && !lx.may_alias;
+     lo.debug = opt.link.debug || !opt.facts.empty();
+     lo.debug_vars = opt.link.debug && opt.opt_level == 0;
+-    lo.call_scan = opt.opt_level == 0;
+-    lo.nonnull = opt.opt_level >= 2 && !sanitize.checks && opt.link.delete_null_checks;
++    lo.call_scan = opt.opt_level == 0 && !opt.pizlo_stack;
++    lo.nonnull = !opt.pizlo_stack && opt.opt_level >= 2 && !sanitize.checks && opt.link.delete_null_checks;
+     Vec<String> unit_names;
+     if (units && units->size() > 1) {
+         String cwd = current_dir();
+@@ -3295,7 +3300,22 @@
      Vec<IR::UndefinedUse> undefined_uses;
      lo.undefined = &undefined_uses;
      lo.link = !opt.assembly;
-+    lo.keep_ptr = opt.emit_ptr_ir;
++    lo.keep_ptr = opt.emit_ptr_ir || opt.pizlo_stack;
      IR::Module mod = IR::lower(prog, lo);
++    if (opt.pizlo_stack) {
++        if (opt.emit_ptr_ir) fatal("--pizlo-stack: use --emit-ir to inspect the instrumented program");
++        IR::pizlo_stack(mod);
++    }
 +    if (opt.emit_ptr_ir) {
 +        for (IR::Function* f : mod.funcs) {
 +            if (f->blocks.empty()) continue;
@@ -409,3 +437,30 @@
      if (opt.pgo != Options::Pgo::None) {
          String path = opt.profile.empty() ? opt.output + ".ftlprof" : opt.profile;
          if (String cwd = current_dir(); !path.starts_with("/") && !cwd.empty()) path = cwd + "/" + path;
+@@ -3354,7 +3374,7 @@
+     if (inline_notes) IR::collect_inline_notes(true);
+     bool facts = !opt.facts.empty() && !opt.emit_ir;
+     static Backend::FuncMemo memo;
+-    if (Ftl::target_is_x64 && !opt.emit_ir && !inline_notes && !facts && opt.pgo == Options::Pgo::None && !co.debug
++    if (Ftl::target_is_x64 && !opt.pizlo_stack && !opt.emit_ir && !inline_notes && !facts && opt.pgo == Options::Pgo::None && !co.debug
+         && !co.symbols && !debug_env().syms) {
+ #if defined(FTL_ARCH_X64)
+         exe.copies = true;
+@@ -3569,6 +3589,6 @@
+ bool cache_key(const Options& opt, int argc, char** argv, const Ftl::BuildCache::Config& cfg, Ftl::Hash128& key,
+                Ftl::Hash128& pack) {
+-    if (opt.emit_ir || opt.syntax_only || opt.preprocess || opt.assembly || opt.time_phases
++    if (opt.emit_ir || opt.pizlo_stack || opt.syntax_only || opt.preprocess || opt.assembly || opt.time_phases
+         || opt.time_json || opt.plugin_trace || !opt.facts.empty()
+         || opt.pgo != Options::Pgo::None || !opt.pgo_train.empty()
+         || opt.fix != Ftl::FixMode::Off)
+--- a/src/unity.cpp
++++ b/src/unity.cpp
+@@ -56,6 +56,7 @@
+ #include "ir/lower.cpp"
+ #include "ir/alias.cpp"
+ #include "ir/mem2reg.cpp"
++#include "ir/pizlo.cpp"
+ #include "ir/simplify.cpp"
+ #include "ir/lvn.cpp"
+ #include "ir/licm.cpp"

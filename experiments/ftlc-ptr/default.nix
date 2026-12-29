@@ -1,4 +1,4 @@
-# This build lets us inspect FTLC's pointer types before native optimization.
+# This build lets FTLC check stack accesses before native optimization.
 let
   filnix = builtins.getFlake (toString ../..);
   inherit (filnix.packages.x86_64-linux) ftlc;
@@ -11,6 +11,7 @@ ftlc.overrideAttrs {
   preBuild = ''
     export FTLC_NOCACHE=1
     CXX=${ftlc}/bin/ftlc
+    cp ${./pizlo.cpp} src/ir/pizlo.cpp
   '';
   postCheck = ''
     build/ftlc -O3 ${./pointers.c} -o pointers
@@ -43,8 +44,29 @@ ftlc.overrideAttrs {
     for source in src/tools/train/*.{c,cpp}; do
       build/ftlc --emit-ptr-ir -O3 "$source" >/dev/null
     done
+
+    ulimit -c 0
+    for opt in -O0 -O3; do
+      FTLC_VERIFY_IR=1 build/ftlc "$opt" --pizlo-stack ${./stack.c} -o stack
+      ./stack
+      args=()
+      for fault in overflow past-end underflow cast oversized; do
+        args+=(x)
+        status=0
+        ./stack "''${args[@]}" || status=$?
+        if [ "$status" != 132 ]; then
+          echo "$opt $fault: expected SIGILL, got $status" >&2
+          exit 1
+        fi
+      done
+    done
+    if build/ftlc --pizlo-stack ${./pointers.c} -o unsupported 2>error; then
+      echo 'Expected the compiler to reject pointer arguments' >&2
+      exit 1
+    fi
+    grep -F 'unsupported Call' error
   '';
   meta = ftlc.meta // {
-    description = "Experimental FTLC with opt-in pointer-typed IR dumps";
+    description = "Experimental FTLC with pointer-typed IR and opt-in stack bounds checks";
   };
 }
