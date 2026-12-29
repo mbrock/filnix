@@ -252,7 +252,7 @@ Theorem slow_poll pc l pm rc entry links st K ro arrays v origin :
   effective_address (mkAddress RBP (eight - cx_base cx)) v = p ->
   stack v <= p -> p + 8 <= stack entry -> (stack s + 8 <= tls s \/ tls s + 24 <= stack v) ->
   accessible S64 p s = true ->
-  valid_call w poll_helper v /\ forall t, call_helper rt poll_helper v = Some t ->
+  valid_call w poll_helper v /\ borrows w c poll_helper v /\ forall t, call_helper rt poll_helper v = Some t ->
     let u := restore cx t origin in
     effective_address (mkAddress RBP (eight - cx_base cx)) t = p /\
     FileCall.owned c (lc_mem l) (set_reg S64 RAX origin t) p 8 Write /\ accessible S64 p t = true /\
@@ -266,7 +266,7 @@ Proof.
   { split; [exact Range|]. split; [exact Align|]. split; [now left|]. right. right. right. right. left. reflexivity. }
   destruct (call_loan _ _ _ a _ _ _ _ Ready H Comp Out Reach Here eq_refl
     (history_at _ _ _ _ _ _ _ _ State) Site (locks_at _ _ _ _ _ _ _ _ State)) as [Valid Loan].
-  split; [exact Valid|]. intros t Call u.
+  split; [exact Valid|]. split; [exact Loan|]. intros t Call u.
   destruct (poll_return _ _ _ _ _ _ _ _ _ _ H Valid Loan Call State Roots Map) as (Conv & Next & Maps & Keep).
   destruct (restore_call cx v t origin Conv Addr ltac:(rewrite Thread; unfold p in *; lia)) as [Eq Rest].
   split; [exact Eq|]. split; [left; fold s; lia|]. split.
@@ -332,14 +332,18 @@ Theorem poll_edge {rt code} (a : addresses rt code) hs ge lo cut rep result c l 
     stack v <= p /\ p + 8 <= stack entry /\ (stack s + 8 <= tls s \/ tls s + 24 <= stack v) /\ accessible S64 p s = true) ->
   (forall v st', amd64_reaches a c finish v -> retained_on w md c l v K ro arrays -> backed c v ->
     chain md s (lc_callers l) entry v links -> homes pm rc entry st' v -> frame rc entry v ->
-    (st' = st \/ st' = after_poll st v) -> exists next, lreachable ge lo l next /\ run (cut finish) next finish v) ->
+    (st' = st /\ bytes v = bytes u \/ st' = after_poll st v /\
+      exists h t, let arg := set_reg S64 RSI loc (tested u thread h) in
+        valid_call w poll_helper arg /\ borrows w c poll_helper arg /\
+        call_helper rt poll_helper arg = Some t /\ v = restore cx t origin) ->
+    exists next, lreachable ge lo l next /\ run (cut finish) next finish v) ->
   run false l pc u.
 Proof.
   intros s cx thread saved finish run Ready H Comp Out Reach Here Inside Target Slot Fit Disp Safe Map Word Range State
     Chain Homes Frame Retained Back Slow Next.
   eapply (poll_interval a hs ge lo cut rep result c l w md pc cx block tag d u loc origin); try eassumption.
   - intros h _ Arrive. destruct (setup_frame _ _ _ _ _ h thread loc Homes Frame) as (Home & Fr & _).
-    apply (Next _ st Arrive); [|exact Back|eapply chain_bytes; [exact Chain|reflexivity]|exact Home|exact Fr|now left].
+    apply (Next _ st Arrive); [|exact Back|eapply chain_bytes; [exact Chain|reflexivity]|exact Home|exact Fr|left; split; reflexivity].
     eapply retained_change; [exact Ready|exact Retained|reflexivity|]. intros x _. split; reflexivity.
   - intros Clear. destruct (Slow Clear) as (Normal & Catch & Inputs). split; [exact Normal|]. split; [exact Catch|].
     intros h v At. destruct (Inputs h) as (Bounds & Align & Protect & Roots & Address & Low & High & Sep & Access).
@@ -349,8 +353,9 @@ Proof.
     assert (Keep : retained_on w md c l v K ro arrays).
     { eapply retained_change; [exact Ready|exact Retained|reflexivity|]. intros x _. split; reflexivity. }
     destruct (slow_poll a w md c _ _ _ _ _ _ _ _ _ _ v origin Ready H Comp Out At Call Bounds Align
-      (chain_bytes _ _ _ _ _ _ v Chain eq_refl) Protect Home Fr Keep Roots Back Address Low High Sep Access) as [Valid Return].
+      (chain_bytes _ _ _ _ _ _ v Chain eq_refl) Protect Home Fr Keep Roots Back Address Low High Sep Access) as (Valid & Loan & Return).
     split; [exact Valid|]. intros t E p. destruct (Return t E) as (Eq & WriteOK & Access' & Ret & Maps & Chain' & Home' & Fr').
     unfold p. fold cx in Eq. rewrite Eq. split; [exact WriteOK|]. split; [exact Access'|]. intro Arrive.
-    eapply Next; [exact Arrive|exact Ret|exact Maps|exact Chain'|exact Home'|exact Fr'|now right].
+    eapply Next; [exact Arrive|exact Ret|exact Maps|exact Chain'|exact Home'|exact Fr'|].
+    right. split; [reflexivity|]. exists h, t. split; [exact Valid|]. split; [exact Loan|]. split; [exact E|reflexivity].
 Qed.
