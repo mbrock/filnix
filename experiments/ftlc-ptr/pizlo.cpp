@@ -9,7 +9,8 @@ namespace Pizlo {
 
 static bool checked(const Function* f) {
     // FTLC also synthesizes native dispatchers for runtime-only callbacks.
-    return !f->blocks.empty() && f->dispatch_arg < 0 && !f->fnptr_thunk &&
+    if (f->dispatch_arg >= 0) return f->name.starts_with("__pz_dispatch<") && !f->blocks.empty();
+    return !f->blocks.empty() && !f->fnptr_thunk &&
            (!f->is_runtime || f->user_body || f->name.starts_with("__pz_checked_"));
 }
 
@@ -69,7 +70,8 @@ struct Images {
         }
         if (ids[index] >= 0) return ids[index];
         i32 id = ids[index] = i32(m.globals.size());
-        i64 bytes = literal ? m.strings[index].size() + 1 : m.globals[index].size;
+        bool code = !literal && m.globals[index].code_token;
+        i64 bytes = literal ? m.strings[index].size() + 1 : code ? 0 : m.globals[index].size;
         i64 bytes_needed = header + (slots ? (bytes + 7) & ~7LL : 0);
         if (bytes_needed > 0x7fffffff) fatal("--pizlo-stack: descriptor too large");
         Global d;
@@ -78,9 +80,9 @@ struct Images {
         d.size = u32(bytes_needed);
         d.data.resize(d.size, 0);
         std::memcpy(d.data.data() + size, &bytes, sizeof(bytes));
-        d.data[owner] = !literal && writable(m.globals[index]) ? 2 : 0;
+        d.data[owner] = code ? 3 : !literal && writable(m.globals[index]) ? 2 : 0;
         d.relocs.push_back({0, literal ? index : -1, literal ? -1 : index});
-        if (slots) d.relocs.push_back({shadow, -1, id, header});
+        if (slots && bytes) d.relocs.push_back({shadow, -1, id, header});
         m.globals.push_back(std::move(d));
         if (slots && !literal) {
             // Appending a descriptor can move the module's vector of globals.
@@ -138,8 +140,8 @@ struct Pass {
     // checking the owner of a null pointer that is legal to store or return.
     Inst* descriptor(Inst* c) { return out().select(out().cmp(Op::Ne, c, zero), c, empty); }
     Inst* transfer(Inst* c, Inst* max_depth) {
-        // Heap and global objects may point to each other, never into a stack.
-        max_depth = out().select(out().cmp(Op::Ult, max_depth, word(2)), word(2), max_depth);
+        // Heap and global objects can retain code but never stack storage.
+        max_depth = out().select(out().cmp(Op::Ult, max_depth, word(3)), word(3), max_depth);
         Inst* live = out().cmp(Op::Ule, read(descriptor(c), owner), max_depth);
         return out().select(live, c, zero);
     }
@@ -157,7 +159,7 @@ struct Pass {
             if (store) writable = out().constant(Ty::I32, 0);
         } else if (root->op == Op::GlobalAddr) {
             const Global& g = images.m.globals[root->imm];
-            bytes = word(g.size);
+            bytes = word(g.code_token ? 0 : g.size);
             if (store && !Images::writable(g)) writable = out().constant(Ty::I32, 0);
         } else {
             // Every access here is nonempty. Branch to the cold path rather
@@ -371,6 +373,11 @@ struct Pass {
         Function* g = i->callee;
         if (capture && images.collects.contains(g)) fatal("--pizlo-stack: collection inside format output");
         if (!checked(g)) {
+            if (f.dispatch_arg >= 0 && g == images.helper("__pz_target") && i->ops.size() == 2) {
+                set_operand(i, 1, cap[i->ops[0]]);
+                b->append(i);
+                return;
+            }
             if (g->is_runtime && i->ty == Ty::Ptr &&
                 ((g->name == "malloc" && i->ops.size() == 1) || (g->name == "calloc" && i->ops.size() == 2) ||
                  (g->name == "realloc" && i->ops.size() == 2 && i->ops[0]->ty == Ty::Ptr))) {
@@ -574,7 +581,7 @@ struct Pass {
                     return a;
                 };
                 Inst* caller = collects && &f != images.m.main ? hidden() : zero;
-                depth = &f == images.m.main ? word(3) : hidden();
+                depth = &f == images.m.main ? word(4) : hidden();
                 Vec<Inst*> args(f.params.size(), zero);
                 if (&f != images.m.main) {
                     for (usize j = 0; j < f.params.size(); ++j) if (f.params[j] == Ty::Ptr) args[j] = hidden();
@@ -620,6 +627,7 @@ struct Pass {
                         if (result) write(result, 0, transfer(cap[i->ops[0]], out().offset(depth, -1)));
                         break;
                     case Op::Syscall: case Op::VMem:
+                        if (i->op == Op::Syscall && i->imm == asm_imm(AsmOp::Trap) && i->ops.empty()) break;
                         fatal("--pizlo-stack: %s: unsupported %s", f.name.c_str(), op_name(i->op));
                     default: break;
                 }
@@ -695,7 +703,8 @@ static void pizlo_stack(Module& m, bool stress, bool optimize) {
         for (Inst* i : insts_of(*f)) {
             if (i->op != Op::Call) continue;
             Function* g = i->callee;
-            if (g == f || g == m.main || g->is_runtime || !Pizlo::checked(g) || uses[g] != 1 ||
+            // Keep the target check in its dispatcher until it has a capability.
+            if (g == f || g == m.main || g->dispatch_arg >= 0 || g->is_runtime || !Pizlo::checked(g) || uses[g] != 1 ||
                 g->raises_isa || g->avx512_target || (g->attrs & FnAttr::NoInline) ||
                 i->ops.size() != g->params.size() || g->ret_ty != Ty::None ||
                 any_inst(*g, [](const Inst* v) { return v->op == Op::Alloca || v->ty == Ty::V512; }) ||

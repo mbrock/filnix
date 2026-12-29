@@ -1,0 +1,88 @@
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+unsigned long __ftlc_collect(void);
+typedef int *(*action)(int *, int);
+
+static int *advance(int *p, int n) { return p + n; }
+static int *retreat(int *p, int n) { return p - n; }
+static int *stay(int *p, int n) { return p; }
+static int *twice(int *p, int n) { return p + 2 * n; }
+static int *copy(int *p, int n) {
+    int *q = malloc(sizeof *q);
+    *q = p[n];
+    return q;
+}
+static int *wrong(int *p, long n) { return p; }
+static action table[] = {advance, retreat, stay, twice, copy};
+static void increment(int *p) { ++*p; }
+
+__attribute__((noinline)) static int *apply(action fn, int *p) {
+    return fn(p, 1);
+}
+
+struct row { int *key; char padding[64]; int *value; };
+
+static int compare(const void *a, const void *b) {
+    const struct row *x = a, *y = b;
+    __ftlc_collect();
+    return *x->key - *y->key;
+}
+
+static int order(const void *a, const void *b, void *direction) {
+    return *(int *)direction * compare(a, b);
+}
+
+int main(int argc, char **argv) {
+    int count = 0;
+    void (*update)(int *) = argc == 14 ? NULL : increment;
+    update(&count);
+    if (count != 1) return 6;
+    int *v = malloc(4 * sizeof *v);
+    for (int i = 0; i < 4; i++) v[i] = 11 + i;
+    action *saved = malloc(sizeof table);
+    memcpy(saved, table, sizeof table);
+    int keys[] = {2, 3, 1};
+    struct row rows[] = {{keys, {0}, v + 1}, {keys + 1, {0}, v + 2}, {keys + 2, {0}, v}};
+    switch (argc) {
+    case 1: {
+        int expected[] = {13, 11, 12, 14, 13};
+        for (int i = 0; i < 5; i++) {
+            int *result = apply(saved[i], v + 1);
+            __ftlc_collect();
+            if (*result != expected[i]) return 1;
+        }
+        qsort(rows, 3, sizeof *rows, compare);
+        struct row *hit = bsearch(rows + 1, rows, 3, sizeof *rows, compare);
+        if (hit != rows + 1 || *hit[-1].value != 11 || *hit[1].value != 13) return 2;
+        int reverse = -1;
+        qsort_r(rows, 3, sizeof *rows, order, &reverse);
+        for (int i = 0; i < 3; ++i)
+            if (*rows[i].key != 3 - i || *rows[i].value != 13 - i) return 3;
+        return saved[0] != advance || saved[1] == advance;
+    }
+    case 2: return *apply(NULL, v);
+    case 3: return *apply((action)(uintptr_t)saved[0], v);
+    case 4: return *apply((action)v, v);
+    case 5: {
+        int *(*other)(int *, long) = wrong;
+        memcpy(saved, &other, sizeof other);
+        return *apply(saved[0], v);
+    }
+    case 6: return *apply((action)((char *)saved[0] + 1), v);
+    case 7: return *(unsigned char *)advance;
+    case 8: return *(unsigned char *)saved[1];
+    case 9: return *apply(saved[0], v + 3);
+    case 10: qsort(rows, 4, sizeof *rows, compare); return 4;
+    case 11: qsort(rows, (size_t)-1, sizeof *rows, compare); return 5;
+    case 12: return bsearch(rows, rows, (size_t)-1, sizeof *rows, compare) != NULL;
+    case 13: {
+        unsigned char *byte = (unsigned char *)saved;
+        unsigned char same = *byte;
+        *byte = same;
+        return *apply(saved[0], v);
+    }
+    default: return 7;
+    }
+}

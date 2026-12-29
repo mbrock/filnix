@@ -103,6 +103,8 @@ ftlc.overrideAttrs (
       for opt in -O0 -O3; do
         checked ${./stack.c} overflow past-end underflow cast oversized
         checked ${./pointers.c}
+        mode=--pizlo-stress checked ${./callbacks.c} null-call cast-call data-call signature offset-call \
+          code-load indirect-code-load result-end sort-end sort-overflow search-overflow byte-write void-null
         checked ${./objects.c} returned-end returned-before global-end string-end readonly \
           escaped-return escaped-store escaped-copy byte-store partial-copy source-end \
           destination-end cast-store global-escape unaligned overlap argv-end argument-end inline-escape
@@ -187,13 +189,16 @@ ftlc.overrideAttrs (
         'extern unsigned char *__ftl_cls_map[8192]; int main(void) { __ftl_cls_map[0] = 0; }' \
         'unsigned long *p = &__pz_budget; int main(void) { return *p; }' \
         'int main(void) { return __pz_start(0, 0) != 0; }' \
+        'long __pz_target(void *p, struct __pz_desc *d) { return 3; } int main(void) { return 0; }' \
+        'int main(void) { long (*f)(void *, struct __pz_desc *) = __pz_target; return f(0, 0); }' \
+        'int main(void) { return __pz_target(0, 0); }' \
         'int main(void) { return __pz_collect(0); }'; do
         echo "$source" > private.c
         if build/ftlc --pizlo-stack private.c -o unsupported 2>error; then
           echo "Expected rejection: $source" >&2
           exit 1
         fi
-        grep -E 'reserved runtime data|unsupported static address|unsupported Call' error
+        grep -E 'reserved runtime (data|function)|unsupported static address|unsupported Call' error
       done
       echo 'static int x; static int *p = (int *)(unsigned long)&x; int main(void) { return *p; }' > cast.c
       build/ftlc cast.c -o native

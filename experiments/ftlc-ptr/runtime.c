@@ -3,9 +3,78 @@
 struct __pz_desc {
     void *base;
     unsigned long size;
-    unsigned long owner; // 0: read-only, 1: heap, 2: global, 3 and up: stack depth
+    unsigned long owner; // 0: read-only, 1: heap, 2: global, 3: code, 4 and up: stack depth
     struct __pz_desc **shadow;
 };
+
+// Only a dispatcher may read the private function ID. A code token has
+// zero accessible bytes even when C casts it to an ordinary data pointer.
+long __pz_target(void *p, struct __pz_desc *d) {
+    if (!d || d->owner != 3 || p != d->base) __builtin_trap();
+    return *(const long *)p;
+}
+
+// A heap temporary cannot retain pointers into the caller's stack. Swap
+// whole shadow slots through a small stack buffer, even for large records.
+static void __pz_checked_swap(char *a, char *b, unsigned long width) {
+    unsigned long tmp[8];
+    while (width) {
+        unsigned long n = width < sizeof tmp ? width : sizeof tmp;
+        memcpy(tmp, a, n);
+        memcpy(a, b, n);
+        memcpy(b, tmp, n);
+        a += n;
+        b += n;
+        width -= n;
+    }
+}
+
+// Build a max heap from the last parent up, then move each maximum to
+// the end. The comparator always sees elements in the original array.
+static void __pz_checked_sort(char *base, unsigned long n, unsigned long width,
+        __compar_fn_t cmp, __compar_d_fn_t cmp_r, void *context) {
+    if (n < 2) return;
+    if (!width || n > ~0UL / width) __builtin_trap();
+    unsigned long start = n / 2;
+    while (n > 1) {
+        unsigned long root = 0;
+        if (start) root = --start;
+        else __pz_checked_swap(base, base + --n * width, width);
+        while (root < n / 2) {
+            unsigned long child = 2 * root + 1;
+            char *p = base + root * width, *q = base + child * width;
+            if (child + 1 < n && (cmp ? cmp(q, q + width) : cmp_r(q, q + width, context)) < 0) {
+                ++child;
+                q += width;
+            }
+            if ((cmp ? cmp(p, q) : cmp_r(p, q, context)) >= 0) break;
+            __pz_checked_swap(p, q, width);
+            root = child;
+        }
+    }
+}
+
+void __pz_checked_qsort(void *base, unsigned long n, unsigned long width, __compar_fn_t cmp) {
+    __pz_checked_sort(base, n, width, cmp, 0, 0);
+}
+
+void __pz_checked_qsort_r(void *base, unsigned long n, unsigned long width, __compar_d_fn_t cmp, void *context) {
+    __pz_checked_sort(base, n, width, 0, cmp, context);
+}
+
+void *__pz_checked_bsearch(const void *key, const void *base, unsigned long n, unsigned long width, __compar_fn_t cmp) {
+    if (n && (!width || n > ~0UL / width)) __builtin_trap();
+    unsigned long lo = 0;
+    while (lo < n) {
+        unsigned long mid = lo + (n - lo) / 2;
+        const char *p = (const char *)base + mid * width;
+        int order = cmp(key, p);
+        if (!order) return (void *)p;
+        if (order < 0) n = mid;
+        else lo = mid + 1;
+    }
+    return 0;
+}
 
 struct __pz_object {
     struct __pz_desc d;

@@ -119,7 +119,8 @@ pointers from checked addresses and checked call targets. Its
 class. Its [Pizlonator](../../nanofil/rocq/backend/Pizlonate.v) then turns
 pointer arithmetic and memory accesses into operations on addresses and
 capabilities. The FTLC verifier checks pointer types before and after
-promotion. It has no equivalent of the checked address or call target yet.
+promotion. FTLC emits the checks as branches in ordinary IR. It has no
+separate IR types for checked addresses or call targets.
 
 ## How a pointer crosses a call
 
@@ -146,6 +147,29 @@ clears the capability if the target belongs to a deeper frame than the
 destination. This rule also rules out temporarily borrowing a local through
 a global, even while the local is alive. The pass does not track the end of a
 variable's scope within one frame.
+
+## How an indirect call finds its target
+
+When a program takes a function's address, FTLC gives it a pointer to a
+read-only token. The token holds FTLC's function number. Its capability
+permits no data access, so a cast to `char *` cannot expose the number.
+
+FTLC builds a dispatcher for each function pointer signature. It checks
+that the pointer has a code capability and still points to the start of
+its token. Only then can it read the number. Each switch arm calls a
+function with the matching signature. An unknown number traps. Because
+the arms contain direct calls, the pass can see when a callback might
+allocate and which callers need to keep pointers alive.
+
+The [callback example](callbacks.c) copies a function table to the heap
+and calls through the copy. It also sorts records that hold pointers into
+both the stack and the heap. `qsort` and `qsort_r` swap the records with
+checked copies through a stack buffer, so each pointer keeps its capability.
+`bsearch` returns a pointer with the bounds of the original array.
+
+Checked dispatch requires a fixed prototype. It does not support weak
+function pointers, variadic callbacks or FTLC's native calling convention
+for calls through mismatched function types.
 
 ## What a byte copy preserves
 
