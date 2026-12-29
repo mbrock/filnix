@@ -191,7 +191,9 @@ Proof.
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta amount cap n rights al (start os x)
       ptr q d t k z dst K ro arrays Built Labels X Frame Kind Plan Ctx Width Dst DI (fun j => U _ _ j DI) HD
       (saved_destination _ _ _ _ _ _ Ctx Dst) Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span
-      Reg AtIndex Offset Slot Access Input Lower Root Link H Rep Placed Interior _).
+      Reg AtIndex Offset Slot Access Input Lower Root Link H Rep (SelectRuntime.ready_file _ _ _ Ready)
+      (SelectReturn.frame_stack _ _ _ _ Bounds (body_frame _ _ _ _ _ Body) (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx))
+      Placed Interior _).
     intros next v More [_ [last ->]] State Effect (mid & PrefixRun & Mid & Mem & Eff & results & Steps & Flow).
     rewrite End, Cut'. apply leaf. split.
     + now apply Site'.

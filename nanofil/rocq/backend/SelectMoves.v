@@ -138,7 +138,7 @@ Proof.
     rewrite Addr in Touch. injection Touch as <- <- <-. left.
     destruct Slot as [Range Align Disp LowAddr Limit Backed Clear].
     assert (Bound : operand_size (width half) <= 8) by (destruct half; vm_compute; discriminate).
-    unfold at_slot in *. split; [lia|]. split; [lia|discriminate].
+    unfold at_slot in *. unfold stack_slack. split; [lia|]. split; [lia|discriminate].
   - intro h. cbn [Amd64Step.step]. rewrite Addr, (slot_mapped _ _ _ _ half Slot).
     rewrite (read_at_narrower _ S64) by (destruct half; cbn; lia). now rewrite zero_upper.
 Qed.
@@ -155,7 +155,7 @@ Proof.
   - intros p n need Touch. cbn [attempted touches ordinary_footprint] in Touch.
     rewrite Addr in Touch. injection Touch as <- <- <-. left.
     pose proof (slot_limit _ _ _ _ Slot). pose proof (slot_range _ _ _ _ Slot).
-    change (operand_size S64) with 8. unfold at_slot in *. lia.
+    change (operand_size S64) with 8. unfold at_slot in *. unfold stack_slack. lia.
   - intro h. cbn [Amd64Step.step]. now rewrite Addr, (slot_backed _ _ _ _ Slot).
 Qed.
 
@@ -278,7 +278,7 @@ Lemma private_slot rc s u d x : slot_ok rc s u d -> frame rc s u ->
 Proof.
   intros [Range _ _ _ Limit _ _ Sep] Frame p Outside.
   rewrite (frame_top _ _ _ Frame) in Outside. apply write_bytes_outside. cbn.
-  destruct (rc_framed rc); unfold at_slot in *; [specialize (Sep eq_refl)|]; lia.
+  unfold stack_slack in Outside. destruct (rc_framed rc); unfold at_slot in *; [specialize (Sep eq_refl)|]; lia.
 Qed.
 
 (** A register destination takes one instruction. A spilled destination

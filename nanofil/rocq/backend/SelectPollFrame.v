@@ -89,13 +89,13 @@ Proof.
     pose proof (exit_low _ _ _ Area). rewrite BP,wrap_small; unfold at_slot in *; lia. }
   rewrite Addr. split; [exact At|]. split; [exact Disp|]. split; [exact Fits|].
   pose proof (exit_limit _ _ _ Area) as Low. rewrite Limit in Low. fold outer in Low.
-  split; [left; fold outer; unfold at_slot in *; intuition lia|].
+  split; [left; fold outer; unfold stack_slack; unfold at_slot in *; intuition lia|].
   split; [apply (exit_map _ _ _ Area); left; unfold at_slot; lia|].
   split; [apply Saved; right; right; left; exists d; auto|].
   split; [pose proof (exit_thread _ _ _ Area); unfold thread_state; lia|].
   apply all_mapped_spec. intros i I. change (0 <= i < 1) in I. unfold thread_state.
   rewrite Map by (right; fold outer thread; lia).
-  destruct (initial_call _ _ _ Ready) as [[_ (spec & env & _ & _ & _ & Init & (_ & _ & _ & _ & Pages) & _)] _].
+  destruct (initial_call _ _ _ Ready) as [[_ (spec & env & _ & _ & _ & Init & (_ & _ & _ & _ & _ & Pages) & _)] _].
   unfold thread,outer. rewrite Init. apply Pages. right. change (tls (initial env) <= tls (initial env)+8+i < tls (initial env)+24). lia.
 Qed.
 
@@ -124,8 +124,8 @@ Proof.
     + unfold effective_address. cbn [address_base address_displacement]. pose proof (get_reg_range S64 RBP v).
       unfold eight. rewrite BP,wrap_small; lia.
     + split; [lia|]. split; [lia|]. split.
-      * destruct (initial_call _ _ _ Ready) as [[_ (spec & env & _ & _ & _ & Init & (_ & _ & _ & [Apart _]) & _)] _].
-        change (tls (initial env)+24 <= limit (initial env)-16 \/ stack (initial env)+8 <= tls (initial env)) in Apart.
-        rewrite <- Init in Apart. fold outer in Apart. lia.
+      * destruct (initial_call _ _ _ Ready) as [[_ (spec & env & _ & _ & _ & Init & (_ & _ & _ & _ & [Apart _]) & _)] _].
+        change (tls (initial env)+24 <= limit (initial env)-stack_slack \/ stack (initial env)+8 <= tls (initial env)) in Apart.
+        rewrite <- Init in Apart. fold outer in Apart. unfold stack_slack in Apart. lia.
       * apply (SelectTrace.stack_word w md c); [exact Ready|intros x _; reflexivity|fold outer; lia|fold outer; lia].
 Qed.

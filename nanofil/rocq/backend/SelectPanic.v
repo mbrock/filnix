@@ -32,11 +32,11 @@ Qed.
 Lemma link_run rc s u pc tail origin : link_ok rc = true -> frame rc s u -> exit_area rc s u ->
   within c s -> tls s = tls (call_machine c) ->
   symbol_address rt (origin_label (cx_name (rc_cx rc)) "c") = Some origin ->
-  (forall j v, fragment a c ge lo post tail j l v) ->
+  (forall j v, stack v = stack u -> fragment a c ge lo post tail j l v) ->
   fragment a c ge lo post (rpanic_link rc ++ tail) pc l u.
 Proof.
   intros Ok (BP & _ & _ & _ & Words) Area [High Limit] TLS Origin Next.
-  unfold rpanic_link,link_ok in *. destruct (rc_framed rc); [apply Next|].
+  unfold rpanic_link,link_ok in *. destruct (rc_framed rc); [apply Next; reflexivity|].
   destruct (slot _ KThread) as [d|] eqn:Slot; [|discriminate].
   set (base := cx_base (rc_cx rc)) in *.
   unfold slot_test in Ok. rewrite !andb_true_iff,!Z.leb_le in Ok.
@@ -59,13 +59,13 @@ Proof.
   { intros v off B Map R. eapply decoded_move with (i:=IStore S64 RDX (mkAddress RBP (-off))); [auto| | |].
     - apply decode_stack_store; [apply fits_signed_iff; lia|reflexivity].
     - intros p n need Touch. cbn [attempted touches ordinary_footprint] in Touch. rewrite (Ptr v off B R) in Touch.
-      injection Touch as <- <- <-. left. change (operand_size S64) with 8. unfold at_slot in *. intuition lia.
+      injection Touch as <- <- <-. left. change (operand_size S64) with 8. unfold stack_slack. unfold at_slot in *. intuition lia.
     - intro h. cbn [Amd64Step.step]. rewrite (Ptr v off B R), (Access v (at_slot s off) Map ltac:(left; unfold at_slot; lia)). reflexivity. }
   assert (Load : moves a c lo l u [ins "mov" "q" [Layout.mem (-d) "rbp";reg "rsi"]] (set_reg S64 RSI (tls s) u)).
   { eapply decoded_move with (i:=ILoad S64 (mkAddress RBP (-d)) RSI); [auto| | |].
     - apply decode_stack_load; [apply fits_signed_iff; lia|reflexivity].
     - intros p n need Touch. cbn [attempted touches ordinary_footprint] in Touch. rewrite (Ptr u d BP ltac:(lia)) in Touch.
-      injection Touch as <- <- <-. left. change (operand_size S64) with 8. unfold at_slot in *. intuition lia.
+      injection Touch as <- <- <-. left. change (operand_size S64) with 8. unfold stack_slack. unfold at_slot in *. intuition lia.
     - intro h. cbn [Amd64Step.step]. rewrite (Ptr u d BP ltac:(lia)), (Access u (at_slot s d) eq_refl ltac:(left; unfold at_slot; lia)).
       rewrite (Words (at_slot s d) (tls s) ltac:(right; right; left; now exists d)). reflexivity. }
   unfold slot_load,with_slot. rewrite Slot. change thread_top_frame with 16. change eight with 8.
@@ -101,7 +101,8 @@ Proof.
     unfold ins in Step. rewrite Step. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
     match goal with |- context [set_reg S64 RDX (effective_address _ _) _] =>
       lazymatch goal with |- ?f ?v => set (out := v) end end.
-    eapply before_report; [|apply Next].
+    eapply before_report with (v:=set_bytes (write_at S64 (bytes out) (tls s + 16) (get_reg S64 RDX out)) out);
+      [|apply Next; reflexivity].
     eapply decoded_move with (i:=IStore S64 RDX (mkAddress RSI 16)); [auto|reflexivity| |].
     + intros p n need Touch. cbn [attempted touches ordinary_footprint] in Touch. rewrite (Thread out T) in Touch.
       injection Touch as <- <- <-. right; left. change (operand_size S64) with 8. intuition lia.

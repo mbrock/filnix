@@ -452,7 +452,7 @@ Theorem retained_private w md c l {rt code} (a : addresses rt code) h pc line op
   SelectRuntime.ready w md c -> retained w md c l v ->
   file_decode code line = Some op -> file_step a h pc line v = Some (act,t) -> internal_step a op v ->
   (forall p n, file_attempted a op v p n Write -> forall x, p <= x < p+n ->
-    let s := call_machine c in limit s - 16 <= x < stack s \/ tls s + 16 <= x < tls s + 24) ->
+    let s := call_machine c in limit s - stack_slack <= x < stack s \/ tls s + 16 <= x < tls s + 24) ->
   retained w md c l t.
 Proof.
   intros Ready (K & ro & arrays & H) Decode Step Internal Private.

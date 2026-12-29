@@ -24,11 +24,12 @@ Definition fam_unreachable x := match action x with
 Definition error_lines msg loc := [ins "lea" "q" [rip msg;reg "rdi"];
   ins "lea" "q" [rip loc;reg "rsi"]; ins0 "call" [plt "filc_error"]].
 
-Lemma error_run {rt code} (a : addresses rt code) c ge lo pc l u msg loc p q :
+Lemma error_run {rt code} (a : addresses rt code) c ge lo pc l u msg loc p q md :
+  FileCall.ready md c -> (limit (call_machine c) <= stack u <= stack (call_machine c))%Z ->
   label_pc code "filc_error" = None -> symbol_address rt msg = Some p -> symbol_address rt loc = Some q ->
   lfinal ge lo l Unreachable -> fragment a c ge lo (fun _ _ _ => False) (error_lines msg loc) pc l u.
 Proof.
-  intros External Msg Loc Final. unfold error_lines. cbn [fragment_with].
+  intros Ready Range External Msg Loc Final. unfold error_lines. cbn [fragment_with].
   split; [eexists; split; [reflexivity|intros; discriminate]|]. intro h.
   assert (M : forall v j, file_step a h j (ins "lea" "q" [rip msg;reg "rdi"]) v = Some (Go (S j),set_reg S64 RDI p v))
     by (intros; lazy -[symbol_address set_reg]; now rewrite Msg).
@@ -39,7 +40,11 @@ Proof.
   rewrite N. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
   assert (D : file_decode code (ins0 "call" [plt "filc_error"]) = Some (Extra (Report Unreachable))).
   { unfold file_decode. cbn [local_call helper_form ins0 plt]. now rewrite External. }
-  split; [eexists; split; [exact D|intros; discriminate]|]. intro h''. rewrite (reporter_stop a h'' _ _ _ _ D).
+  split.
+  { eexists. split; [exact D|]. intros addr n need Touch. injection Touch as <- <- <-. left.
+    eapply return_slot; [exact Ready|].
+    change (limit (call_machine c) - 16 <= stack u <= stack (call_machine c))%Z. lia. }
+  intro h''. rewrite (reporter_stop a h'' _ _ _ _ D).
   exists l. split; [apply rt_refl|exact Final].
 Qed.
 
@@ -92,7 +97,7 @@ Theorem run_unreachable w md os {rt} (a : addresses rt (output_lines os)) ge hs 
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   run_family w md os a ge hs fam_unreachable.
 Proof.
-  intros Built Unique x c l pc u Ok (X & Fn & Listing & Match) Cut Machine [_ _ _ _ _ Phase _].
+  intros Built Unique x c l pc u Ok (X & Fn & Listing & Match) Cut Machine [Ready _ _ _ _ Phase _].
   unfold fam_unreachable in Ok. destruct (action x) as [| | |n eb|] eqn:Act; try discriminate.
   destruct (eb_jump eb) as [p| |] eqn:Jump; try discriminate. destruct p; try discriminate.
   match type of Jump with context [PJump ?j] => destruct j end; try discriminate.
@@ -141,7 +146,8 @@ Proof.
     + intros until j. contradiction.
     + intros j Bounds. apply Interior. lia.
     + eapply link_run; [exact Link|exact (body_frame _ _ _ _ _ Active)|exact Area|now split|exact TLS|exact Origin|].
-      intros j v. eapply error_run; [now apply (runtime_external md _ _ Built)|exact Msg|exact Loc|].
+      intros j v SP. eapply error_run; [exact (SelectRuntime.ready_file _ _ _ Ready)| |now apply (runtime_external md _ _ Built)|exact Msg|exact Loc|].
+      { rewrite SP. eapply SelectReturn.frame_stack with (s:=s); [now split|exact (body_frame _ _ _ _ _ Active)|exact Area]. }
       exists st. split; [apply loses_same|]. rewrite Same. reflexivity.
   - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction. destruct Match as [-> _].
     destruct Resume as (other & Y & R & Bound). pose proof (resume_bound os md _ _ R).

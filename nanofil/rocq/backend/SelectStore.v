@@ -145,7 +145,7 @@ Proof.
       ptr q d t k z entry ls K ro arrays Built Labels X Frame Kind Width Class DataOK
       Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span Reg AtIndex Offset Slot Access Input Lower
       Root Link
-      H Chain Body Room _ Placed Interior _).
+      (SelectRuntime.ready_file _ _ _ Ready) H Chain Body Room _ Placed Interior _).
     { intros next More. apply (Typed _ _ Ready). exists ticks,init,first. split; [exact Negative|].
       split; [exact Start|]. eapply rt_trans; [|exact More]. eapply rt_trans; [exact Path|now apply skip_locations]. }
     intros last v addr val obj next More Saved State Mapping Store Kept Found Alive Low High.
@@ -171,7 +171,7 @@ Proof.
               constructor; try assumption. unfold accessible. now rewrite Mapping.
            ++ exists ls. split; [exact Saved|].
               eapply SelectSuspended.keep_callers; [exact Chain|exact Callers|].
-              intros y Range. apply Protected. apply SelectRuntime.protect_reserved. unfold reserved. lia.
+              intros y Range. apply Protected. apply SelectRuntime.protect_reserved. unfold reserved,stack_slack. lia.
            ++ exact (store_links w md c entry u v K m arrays Ready Floor Links Protected).
            ++ exact Cont.
            ++ exact Align.
@@ -182,7 +182,7 @@ Proof.
               exists which. split; [exact Kind'|]. refine (eq_trans At' _). f_equal. symmetry. apply read_at_agree.
               intros i I. cbn in I. apply Protected, SelectRuntime.protect_reserved. left.
               pose proof (Area _ _ P C) as Exit. pose proof (proj1 (exit_link _ _ _ Exit Framed)).
-              pose proof (exit_limit _ _ _ Exit). destruct Bounds. unfold frame_link,at_slot in *. lia.
+              pose proof (exit_limit _ _ _ Exit). destruct Bounds. unfold frame_link,at_slot in *. unfold stack_slack. lia.
       * destruct (retained_write w md c cur next u v K ro arrays _ obj addr z val Ready H
           eq_refl Kept Found Alive Low High Mapping Store) as (New & Lock & Meta).
         exists K,ro,arrays. split; [exact New|]. split.
@@ -199,12 +199,12 @@ Proof.
            ++ eapply home_change; [exact Root'|reflexivity|auto|auto|exact Meta].
            ++ intros i I. cbn in I. apply Protected, SelectRuntime.protect_reserved. left.
               pose proof (slot_range _ _ _ _ SlotOK). pose proof (slot_limit _ _ _ _ SlotOK).
-              destruct Bounds. unfold at_slot in *. lia.
+              destruct Bounds. unfold at_slot in *. unfold stack_slack. lia.
         -- split; [|exact (eq_trans Lock Free)].
            pose proof (waiting_at _ _ _ _ _ _ _ _ _ Chain Rep Callers Parents) as Wait.
            eapply waiting_intro; [exact Saved|exists (lowered x),(context x); exact (conj Plan (conj Ctx State))|].
            eapply waiting_change; [exact Chain|exact Wait|reflexivity|exact Meta|].
-           intros y Range. apply Protected, SelectRuntime.protect_reserved. left. lia.
+           intros y Range. apply Protected, SelectRuntime.protect_reserved. left. unfold stack_slack. lia.
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.

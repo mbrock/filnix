@@ -18,7 +18,7 @@ Proof.
     forall x, p <= x <= p+8 -> word_at v x = word_at u x).
   { intros p o Link x Range. apply read_at_agree. intros i I. cbn in I. apply Same.
     destruct (Old _ _ Link) as (High & _ & _ & [Inside|Outside] & _).
-    - apply protect_reserved. unfold reserved. lia.
+    - apply protect_reserved. unfold reserved,stack_slack. lia.
     - destruct (initial_call _ _ _ Ready) as
         [[_ (spec & world & _ & _ & _ & _ & (_ & (keep & _ & _ & (_ & Links & _) & _) & _) & _)] _].
       destruct (Links p o Outside) as (_ & _ & _ & _ & _ & Above & _).

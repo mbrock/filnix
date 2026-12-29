@@ -110,7 +110,7 @@ Proof.
   2: { exists K,(read_only w),(arrays_of (initial w)). intros t M Change.
        apply Data; [congruence|]. intros p Outside. split; [|now rewrite M,Map].
        rewrite (proj1 (Change p Outside)),Bytes. unfold pushed,write_at.
-       unfold stack in Outside. fold (sp w) in Outside.
+       unfold stack,stack_slack in Outside. fold (sp w) in Outside.
        repeat rewrite write_bytes_outside by (cbn; lia). reflexivity. }
   split; [reflexivity|]. exists pl,rc. split; [exact plan_ok|]. split; [exact context_ok|].
   constructor.

@@ -40,7 +40,7 @@ Theorem store_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge re
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c s m u off S64 Read ->
   lookup p (view pm st) = Some (WPtr (mkPtr (get_reg S64 (home_register src) u) cap)) ->
   st (pm_lower pm p) = CCap cap -> lower_on K m ro u lw cap -> linked_lower rt ro lw cap ->
-  retained_on w md c l u K ro arrays ->
+  FileCall.ready md c -> retained_on w md c l u K ro arrays ->
   chain md (call_machine c) cs s u links -> body pm rc s st u -> exit_area rc s u ->
   (forall next, lreachable ge lo l next -> located_operands lo next) ->
   placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
@@ -52,7 +52,7 @@ Theorem store_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge re
     run (cut (pc + length lines)%nat) next (pc + length lines)%nat t) -> run false first pc u.
 Proof.
   intros f pl rc lo pm cut raw check ins first l run tail lines lw Built Labels X Frame Kind Width Class Operand
-    Lead Gap Skip Trail Fold Q U Ghost N Size Src Index Offset Slot Access Input Lower Rooted Link H
+    Lead Gap Skip Trail Fold Q U Ghost N Size Src Index Offset Slot Access Input Lower Rooted Link Ready H
     Chain Body Area Typed Here Inside Exit.
   pose proof (protected_at _ _ _ _ _ _ _ _ H) as Apart.
   assert (Start : lreachable ge lo first l) by now apply skip_locations.
@@ -67,7 +67,8 @@ Proof.
     - destruct width; try discriminate; cbn [rraw_store EmitInst.width_value_class EmitOps.width_suffix]; try discriminate.
       destruct (integer_immediate false num); [discriminate|]. intro E. apply app_eq_nil in E as [_ E]. discriminate. }
   refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p src off delta amount cap n Write al pc tail
-    Built Labels X Frame Kind H Rooted Link Src Index Slot Access Start N Nonempty Here Inside _ _).
+    Built Labels X Frame Kind Ready (frame_stack _ _ _ _ (proj1 (proj1 Access)) (body_frame _ _ _ _ _ Body) Area)
+    H Rooted Link Src Index Slot Access Start N Nonempty Here Inside _ _).
   - intros why Fail. exact (Path _ Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory Fail).
   - intros i t Pass Placed End Bytes Map Addr _ Keep.
     destruct (Path ok Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory Pass) as (last & Reach & Only & Value).

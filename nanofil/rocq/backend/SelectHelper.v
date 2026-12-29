@@ -14,8 +14,8 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-(** A local label would turn this call into a jump with a stack
-    write. The external case leaves the return slot to the runtime. *)
+(** The helper contract controls the result. The call instruction
+    itself needs permission to save the return address. *)
 Theorem helper_line w md {rt code} (a : addresses rt code) hs ge lo cut rep c l pc v name :
   let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
   SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c ->
@@ -36,7 +36,11 @@ Proof.
       destruct (String.eqb_spec name s); [subst; exfalso; apply Ordinary; unfold reporter; simpl; auto 9|] end.
     reflexivity. }
   eapply line_rule; [exact Here| |].
-  - exists (Basic (Invoke name)). split; [|discriminate]. unfold file_decode.
+  - exists (Basic (Invoke name)). split.
+    2: { intros p n r Touch. injection Touch as <- <- <-. left.
+         eapply return_slot; [exact (initial_call _ _ _ Ready)|].
+         destruct Site as [Range _]. destruct (_ || _)%bool in Range; lia. }
+    unfold file_decode.
     change (local_call _ _) with (label_pc code name). rewrite External.
     change (extra_decode _) with (option_map Report (reporter_reason name)). rewrite No.
     change (audit_decode _) with (Some (if String.eqb name "filc_optimized_access_check_fail" then Fail else Invoke name)).

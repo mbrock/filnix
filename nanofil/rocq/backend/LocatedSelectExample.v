@@ -166,7 +166,7 @@ Lemma permitted w p n r : audit_caller limits w -> allowed limits w p n r ->
 Proof.
   intros (_ & _ & Limit & _) [Low High WriteOK|Low High WriteOK|root obj ReadOnly [<-|[]] Found Low High
          |root obj al [<-|[]] Found Low High Granted].
-  - left. left. split; [lia|auto].
+  - left. left. unfold stack_slack. split; [lia|auto].
   - left. right. left. auto.
   - left. right. right. exists (root_word w RCX), obj. split; [exact Found|now left].
   - right. exists (TAtom "p"), (root_word w RDX), (authority w RCX).
@@ -390,7 +390,7 @@ Proof.
   intros (_ & _ & Limit & Space & _) (ro & Heap & Root) Same Away.
   exists ro. split; [|exact Root]. apply (heap_outside _ _ _ u v Heap Same).
   intros a Inside. assert (Busy : ~ reserved (initial w) a) by (intro R; exact (Inside (Space a R))).
-  unfold reserved in Busy. change (~ (limit (initial w) - 16 <= a < sp w + 8 \/
+  unfold reserved in Busy. change (~ (limit (initial w) - 24 <= a < sp w + 8 \/
     thread w <= a < thread w + 24)) in Busy. cbn [stack_depth limits] in Limit. apply Away; lia.
 Qed.
 
@@ -510,7 +510,7 @@ Proof.
     replace (sp w - 8 - 24) with (sp w - 32) by lia. rewrite Bytes.
     unfold saved_bytes. rewrite read_write_at_same. apply wrap_small, get_reg_range. }
   apply guard_path; [exact (conj Layout (conj Data (conj Limit (conj Space Back))))| | |exact Copy|exact Base].
-  change (forall x, (limit (initial w) - 16 <= x < sp w + 8 \/ thread w <= x < thread w + 24) ->
+  change (forall x, (limit (initial w) - 24 <= x < sp w + 8 \/ thread w <= x < thread w + 24) ->
     outside (objects w) (arrays_of (initial w)) x) in Space.
   { exists (read_only w). split; [|exact (entry_roots _ _ Layout RCX (or_introl eq_refl))].
     apply (heap_outside _ _ _ _ _ Data Map). intros a Inside.
@@ -669,7 +669,7 @@ Proof.
       unfold Amd64Step.effective_address. cbn [Amd64Step.address_base Amd64Step.address_displacement
         stack_depth limits]. fold (sp w). unfold stack. fold (sp w).
       pose proof (proj1 (proj2 (proj2 Call))) as Limit. cbn [limits stack_depth] in Limit.
-      rewrite wrap_small; lia.
+      unfold stack_slack. rewrite wrap_small; lia.
     + destruct audited as (spec & _ & Depth & Name & Safe).
       unfold safe_entry in Safe. rewrite Depth, Name in Safe.
       destruct (proj2 (Safe w rt sched Layout (honest w Layout) n pc u Run) _ _ _ At)
@@ -744,9 +744,9 @@ Proof.
     + intros a _. rewrite Null. reflexivity.
   - split; [vm_compute; reflexivity|]. split.
     + intros x Area b obj Found. destruct (example_region _ _ Found) as [-> ->].
-      change (2048 - 16 <= x < 4104 + 8 \/ 6144 <= x < 6144 + 24) in Area.
+      change (2048 - 24 <= x < 4104 + 8 \/ 6144 <= x < 6144 + 24) in Area.
       split; [left; lia|intros [Nonzero _]; contradiction].
-    + split; [right; vm_compute; discriminate|]. intros x Area.
+    + split; [vm_compute; easy|]. split; [right; vm_compute; discriminate|]. intros x Area.
       change (4104 - 72 <= x < 4104 + 8 \/ 6144 <= x < 6144 + 24) in Area.
       change (((3968 <=? x) && (x <? 4112)) || Amd64ProcedureExamples.read_back_mapped x = true)%bool.
       apply orb_true_iff. destruct Area.

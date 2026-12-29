@@ -53,7 +53,7 @@ Proof.
     change (Some (wrap S64 (get_reg S64 RBP u + 0),8,Read) = Some (p,n,r)) in Touch.
     rewrite Z.add_0_r in Touch. unfold get_reg in Touch. rewrite wrap_wrap in Touch.
     injection Touch as <- <- <-. left. left. fold (get_reg S64 RBP u). fold s. rewrite BP.
-    split; [lia|]. split; [lia|discriminate].
+    unfold stack_slack. split; [lia|]. split; [lia|discriminate].
   - intro h. assert (Step : file_step addrs h pc (ins0 "leave" []) u = Some (Go (S pc),v)).
     { unfold file_step. cbn [ins0 local_call helper_form is_ret extra_decode].
       rewrite (audit_decode_sound _ _ (Ins "leave" None []) Leave _ eq_refl). cbn [audit_step]. rewrite BP, Link, Saved.
@@ -67,7 +67,7 @@ Proof.
       change (Some (wrap S64 (stack v + 0),8,Read) = Some (p,n,r)) in Touch.
       rewrite SP, Z.add_0_r in Touch. unfold stack,get_reg in Touch. rewrite wrap_wrap in Touch.
       injection Touch as <- <- <-. left. left. fold (get_reg S64 RSP s). fold (stack s). fold s.
-      split; [lia|]. split; [lia|discriminate].
+      unfold stack_slack. split; [lia|]. split; [lia|discriminate].
     + intro h'. rewrite pop_address by (rewrite SP; exact RA).
       assert (Back : caller_pc v = caller_pc s) by (unfold caller_pc at 1; rewrite SP; exact Word).
       now rewrite Back, external, SP.
@@ -134,6 +134,15 @@ Record exit_area rc s u : Prop := {
     exists d, slot (rc_cx rc) KThread = Some d /\ 8 <= d <= depth rc
 }.
 
+(** Reporter arguments leave RSP alone. Once the frame fits, the
+    reporter can call the runtime from anywhere in the function. *)
+Lemma frame_stack c rc s u : within c s -> frame rc s u -> exit_area rc s u ->
+  limit (call_machine c) <= stack u <= stack (call_machine c).
+Proof.
+  intros [High Limit] [_ [SP _]] Area. pose proof (exit_limit _ _ _ Area).
+  pose proof (exit_nonneg _ _ _ Area). unfold at_slot in *. lia.
+Qed.
+
 Section Restore.
 Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout)
   (post : option target -> lconfig -> machine -> Prop) (l : lconfig) (rc : rctx) (u : machine).
@@ -152,7 +161,7 @@ Proof.
   - apply decode_stack_load; [|exact Name]. apply fits_signed_iff in Fit. apply fits_signed_iff. lia.
   - intros p n need Touch. cbn [attempted touches ordinary_footprint] in Touch. rewrite Addr in Touch.
     injection Touch as <- <- <-. left. fold s. change (operand_size S64) with 8. unfold at_slot in *.
-    split; [lia|]. split; [lia|discriminate].
+    unfold stack_slack. split; [lia|]. split; [lia|discriminate].
   - intro h. cbn [Amd64Step.step]. rewrite Addr. unfold accessible. rewrite Map.
     specialize (Back (at_slot s d) ltac:(left; unfold at_slot; lia)). unfold accessible in Back. rewrite Back.
     unfold contents in Cell. now rewrite Cell.

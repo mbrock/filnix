@@ -43,6 +43,7 @@ Theorem load_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge rep
   st (pm_lower pm p) = CCap cap -> lower_on K m ro u (SelectRuntime.word_at u (get_reg S64 RBP u-off)) cap ->
   linked_lower rt ro (SelectRuntime.word_at u (get_reg S64 RBP u-off)) cap ->
   retained_on w md c (cursor f st locals cs b ins j m fuel) u K ro arrays -> active md entry first u ->
+  FileCall.ready md c -> limit (call_machine c) <= stack u <= stack (call_machine c) ->
   placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
   (forall next v, lreachable ge lo first next -> after_let f locals cs b rest j m fuel None next ->
     active md entry next v -> private_effect entry first u next v ->
@@ -51,7 +52,7 @@ Theorem load_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge rep
 Proof.
   intros f pl rc lo pm cut raw check ins first run tail lines Built Labels X Frame Kind Plan Ctx Width Reg
     Member Unique Home Saved Lead Gap Skip Trail Fold Q U Ghost N Size Src Index Offset Slot Access Input Lower Root Link
-    H Rep Here Inside Exit.
+    H Rep Ready Range Here Inside Exit.
   set (l := cursor f st locals cs b ins j m fuel).
   assert (Start : lreachable ge lo first l) by now apply skip_locations.
   assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
@@ -61,7 +62,7 @@ Proof.
     n rights al) as Path.
   destruct (load_decode rc d t k z r Width Reg) as (line & op & Lines & _). fold tail in Lines.
   refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p src off delta amount cap n rights al pc tail
-    Built Labels X Frame Kind H Root Link
+    Built Labels X Frame Kind Ready Range H Root Link
     Src Index Slot Access Start N _ Here Inside _ _).
   - now rewrite Lines.
   - intros why Fail. exact (Path _ Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory Fail).

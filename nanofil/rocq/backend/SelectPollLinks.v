@@ -77,10 +77,10 @@ Proof.
     change (x < top u + 8 \/ top u + 8 + 8 <= x). lia. }
   split.
   - eapply SelectSuspended.keep_callers; [exact Chain|exact Callers|]. intros x X. rewrite Same by lia.
-    apply Keep; [apply lent_stack; fold outer; lia|fold outer; lia|].
+    apply Keep; [apply lent_stack; fold outer; unfold stack_slack; lia|fold outer; lia|].
     change (stack u + 0 <= x /\ (x < top u + 8 \/ top u + 8 + 8 <= x) /\ True). intuition lia.
   - eapply poll_links; try eassumption; [|intros; apply Same; lia].
     intros x M. destruct (Meta x M) as [Bytes Map]. split; [|exact Map].
     pose proof (proj2 (proj2 (initial_origins _ _ _ Ready)) x M) as [_ Away].
-    unfold reserved in Away. fold outer in Away. now rewrite Same by lia.
+    unfold reserved,stack_slack in Away. fold outer in Away. now rewrite Same by lia.
 Qed.

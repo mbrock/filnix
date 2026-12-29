@@ -44,9 +44,9 @@ Lemma stack_word w md c v p : ready w md c -> backed c v ->
   limit (call_machine c) - 16 <= p -> p <= stack (call_machine c) -> accessible S64 p v = true.
 Proof.
   intros Ready Map Low High. apply all_mapped_spec. intros i I. change (0 <= i < 8) in I.
-  rewrite Map by (apply SelectPoll.lent_stack; lia).
-  destruct (initial_call _ _ _ Ready) as [[_ (spec & env & _ & _ & _ & Init & (_ & _ & _ & _ & Pages) & _)] _].
-  rewrite Init in Low,High |- *. apply Pages. left. change (limit (initial env) - 16 <= p+i < stack (initial env)+8). lia.
+  rewrite Map by (apply SelectPoll.lent_stack; unfold stack_slack; lia).
+  destruct (initial_call _ _ _ Ready) as [[_ (spec & env & _ & _ & _ & Init & (_ & _ & _ & _ & _ & Pages) & _)] _].
+  rewrite Init in Low,High |- *. apply Pages. left. change (limit (initial env) - stack_slack <= p+i < stack (initial env)+8). unfold stack_slack. lia.
 Qed.
 
 (** A call may destroy the registers that once held a pointer. The

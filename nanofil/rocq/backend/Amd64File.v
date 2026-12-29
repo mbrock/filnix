@@ -368,6 +368,10 @@ Proof.
   - destruct (audit_decode (helper_form l)); discriminate.
 Qed.
 
+(** Every call writes a return address, even when the runtime handles
+    the call in one step or the callee never returns. *)
+Definition push_access u := Some (wrap S64 (get_reg S64 RSP u - 8), 8, Syntax.Write).
+
 (** The two indexed moves transfer a full word. In particular, an
     access to the [[aux]] array needs permission for all eight bytes
     at the indexed address, even if the base alone is in bounds. *)
@@ -375,15 +379,16 @@ Definition attempted o u :=
   match o with
   | Extra (Indirect a) => Some (effective_address a u, 8, Syntax.Read)
   | Extra (Scalar _) | Extra (Btc _ _) | Extra Mfence => None
-  | Extra (LoadLinked _ _ _) | Extra (Payload _ _) | Extra (Report _) | Extra (ShiftCL _ _ _) => None
+  | Extra (LoadLinked _ _ _) | Extra (Payload _ _) | Extra (ShiftCL _ _ _) => None
   | Extra (PopReg _) => Some (get_reg S64 RSP u, 8, Syntax.Read)
-  | Direct _ | Extra (PushReg _) => Some (wrap S64 (get_reg S64 RSP u - 8), 8, Syntax.Write)
+  | Direct _ | Extra (PushReg _) | Extra (Report _) => push_access u
   | Basic op =>
       match touches op with
       | Operand addr n need => Some (effective_address addr u, n, need)
       | IndexedRead addr index => Some (indexed_target addr index u, 8, Syntax.Read)
       | IndexedWrite addr index => Some (indexed_target addr index u, 8, Syntax.Write)
-      | Registers | Helper _ => None
+      | Helper _ => push_access u
+      | Registers => match op with Fail => push_access u | _ => None end
       end
   end.
 
@@ -396,9 +401,7 @@ Definition file_attempted {rt code} (addrs : addresses rt code) o u p n need : P
   | Extra (Indirect a) =>
       let q := effective_address a u in
       attempted o u = Some (p,n,need) \/
-      (accessible S64 q u = true /\
-       exists dst, line_at addrs (read_at S64 (bytes u) q) = Some dst /\
-         attempted (Direct dst) u = Some (p,n,need))
+      (accessible S64 q u = true /\ push_access u = Some (p,n,need))
   | _ => attempted o u = Some (p,n,need)
   end.
 
@@ -486,7 +489,7 @@ Lemma indirect_local {rt code} (addrs : addresses rt code) h pc l a s dst :
      forall q, q < sp \/ sp + 8 <= q -> bytes v q = bytes s q).
 Proof.
   intros D p sp Read Target. split.
-  - right. split; [exact Read|]. exists dst. split; [exact Target|reflexivity].
+  - right. split; [exact Read|reflexivity].
   - intros Next Write. rewrite (extra_decoded addrs h pc l _ s D). cbn [extra_step].
     fold p. rewrite Read, Target. unfold enter_local. fold sp.
     rewrite (proj2 (Nat.ltb_lt _ _) Next), Write. eexists. split; [reflexivity|].
@@ -606,7 +609,7 @@ Proof.
     destruct (line_at _ _) as [dst|] eqn:Target.
     + unfold enter_local. destruct (_ && _); [|discriminate]. intros E. inversion E. subst. intro Changed.
       left. exists (wrap S64 (get_reg S64 RSP s - 8)). split.
-      * right. split; [exact Read|]. exists dst. split; [exact Target|reflexivity].
+      * right. split; [exact Read|reflexivity].
       * eapply changed_word. exact Changed.
     + destruct (external_at _ _) as [name|] eqn:Link; [|discriminate].
       destruct (reporter_reason name); [intros E; inversion E; subst; now intros H|].
@@ -682,7 +685,7 @@ Proof.
         unfold enter_local. destruct (_ && _); [|discriminate]. intro E. inversion E. subst.
         intros _. split; [reflexivity|]. intros q Changed.
         exists (wrap S64 (get_reg S64 RSP u - 8)), 8. split.
-        -- right. split; [exact Read|]. exists dst. split; [exact Target|reflexivity].
+        -- right. split; [exact Read|reflexivity].
         -- eapply changed_word. exact Changed.
       * intro E. inversion E. subst. intros _. split; [reflexivity|now intros q H].
       * destruct kind, half; intro E; inversion E; subst; intros _; split; try reflexivity; now intros q H.

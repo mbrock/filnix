@@ -228,7 +228,7 @@ Proof.
   - exists (Direct dst). split; [unfold file_decode; unfold ins0 in Local; rewrite Local; reflexivity|].
     intros p n r Touch. rewrite file_attempted_direct in Touch.
     change (Some (wrap S64 (stack u - 8),8,Write) = Some (p,n,r)) in Touch.
-    rewrite SP in Touch. injection Touch as <- <- <-. left. left. fold s. intuition lia.
+    rewrite SP in Touch. injection Touch as <- <- <-. left. left. fold s. unfold stack_slack. intuition lia.
   - intro h. assert (Go : file_step a h pc (ins0 "call" [target]) u = Some (Go dst,v)).
     { unfold file_step. rewrite Local. fold (stack u). unfold resume in Bound. apply Nat.ltb_lt in Bound.
       unfold v, push_address. rewrite Bound, SP, Map. reflexivity. }
@@ -357,11 +357,11 @@ Proof.
     - apply write_bytes_outside. change (x < stack u - 8 \/ stack u - 8 + 8 <= x). lia.
     - pose proof (get_reg_range S64 RSP u). unfold stack in *. lia. }
   assert (Private : private_change s u v).
-  { intros x Outside. split; [apply Written; lia|reflexivity]. }
+  { intros x Outside. unfold stack_slack in Outside. split; [apply Written; lia|reflexivity]. }
   assert (Warm' : warm_cache d rt (address g) b v).
   { eapply warm_stable; [exact Warm|reflexivity|]. intros x R. apply Written.
     pose proof (proj2 (proj2 (initial_data _ _ _ Ready) _ _ _ Entry x R)) as Apart.
-    unfold reserved in Apart. fold s in Apart. lia. }
+    unfold reserved,stack_slack in Apart. fold s in Apart. lia. }
   eapply (getter_call a c ge lo hs cut rep FileCall.result l pc _ dst u target Target Here Label Bound Reach Range Low Map).
   intros _ Word. rewrite Interior by lia.
   set (post := fun dst' l' t => dst' = Some (Resume (S pc)) /\ l' = l /\ run (cut (S pc)) l (S pc) t).

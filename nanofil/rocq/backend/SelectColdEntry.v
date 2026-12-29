@@ -289,7 +289,7 @@ Proof.
       * vm_compute. easy.
       * left. vm_compute. easy.
       * intros r Bad. contradiction.
-    + split; [|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]].
+    + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|].
       split.
@@ -302,7 +302,7 @@ Proof.
           intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split.
       * split; [intros o info (key & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy|].
         intros x Meta. split; [reflexivity|].
-        change (~ (176-16 <= x < 328+8 \/ 128 <= x < 128+24)).
+        change (~ (176-24 <= x < 328+8 \/ 128 <= x < 128+24)).
         destruct Meta as [Free|(o & info & (key & Entry) & Range)]; [change (2048 <= x < 2064) in Free; lia|].
         destruct Entry as [E|[E|[]]]; injection E as A B C; subst; unfold sample_address in *; lia.
   - split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|now left].
@@ -314,11 +314,11 @@ Proof.
     + intros n lk align items link flags [Eq|[Bad|[]]] Flags; [|discriminate].
       inversion Eq. subst. injection Flags as X Y. subst. exists pair. reflexivity.
     + intros n g flag Found x. destruct (entry _ _ _ Found) as (-> & -> & ->).
-      change (16 <= x < 16 + 16 -> ~ (176 - 16 <= x < 328 + 8 + 8*0 \/ 128 <= x < 128 + 24) /\
-        ~ (176 - 16 <= x < 328 + 8 \/ 128 <= x < 128 + 24)). lia.
+      change (16 <= x < 16 + 16 -> ~ (176 - 24 <= x < 328 + 8 + 8*0 \/ 128 <= x < 128 + 24) /\
+        ~ (176 - 24 <= x < 328 + 8 \/ 128 <= x < 128 + 24)). lia.
   - intros v t m (Regions & Aux & Array & Hist) Change. split; [|reflexivity].
     assert (Same : forall x, x < 128 \/ 328 <= x -> bytes t x = bytes v x).
-    { intros x R. eapply proj1. apply Change. change (~ (176-16 <= x < 328 \/ 128+16 <= x < 128+24)). lia. }
+    { intros x R. eapply proj1. apply Change. change (~ (176-24 <= x < 328 \/ 128+16 <= x < 128+24)). lia. }
     split; [exact Regions|]. split; [exact Aux|]. split.
     + rewrite <- Array. unfold arrays_of,aux_address. f_equal. apply read_at_agree.
       intros i Bound. apply Same. unfold data_base. lia.

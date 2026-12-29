@@ -99,6 +99,7 @@ Theorem poll_interval w md pc cx block tag d u loc origin :
     symbol_address rt (origin_label (cx_name cx) "c") = Some origin /\
     forall h, let v := set_reg S64 RSI loc (tested u thread h) in
     amd64_reaches a c (pc+4)%nat v -> valid_call w poll_helper v /\
+    FileCall.owned c (lc_mem l) v (wrap S64 (stack v - 8)) 8 Write /\
     forall t, call_helper rt poll_helper v = Some t ->
       let p := effective_address (mkAddress RBP (eight - cx_base cx)) t in
       FileCall.owned c (lc_mem l) (set_reg S64 RAX origin t) p 8 Write /\
@@ -135,10 +136,11 @@ Proof.
     eapply advance with (i:=Rip (origin_label (cx_name cx) "n") RSI); [exact R3|at_line 3%nat|reflexivity|reflexivity|discriminate|].
     intro h3. cbn [audit_step]. rewrite Normal. do 3 eexists. split; [reflexivity|]. split; [reflexivity|].
     intros R4. exists l. split; [apply rt_refl|rewrite Inside by lia].
-    specialize (Call h). rewrite !Nat.add_succ_r, Nat.add_0_r in Call. destruct (Call R4) as [Valid Return].
+    specialize (Call h). rewrite !Nat.add_succ_r, Nat.add_0_r in Call. destruct (Call R4) as (Valid & SlotOK & Return).
     destruct (poll_returns _ _ Honest _ Valid) as [t E]. destruct (Return t E) as (WriteOK & Access & Resume).
-    eapply advance with (i:=Invoke poll_helper); [exact R4|at_line 4%nat| |reflexivity|discriminate|].
+    eapply advance with (i:=Invoke poll_helper); [exact R4|at_line 4%nat| |reflexivity| |].
     { unfold file_decode. change (local_call _ _) with (label_pc code poll_helper). rewrite External. reflexivity. }
+    { intros p n r Touch. injection Touch as <- <- <-. exact SlotOK. }
     intro h4. cbn [audit_step]. rewrite E. do 3 eexists. split; [reflexivity|]. split; [reflexivity|].
     intros R5. exists l. split; [apply rt_refl|rewrite Inside by lia].
     eapply advance with (i:=Rip (origin_label (cx_name cx) "c") RAX); [exact R5|at_line 5%nat|reflexivity|reflexivity|discriminate|].
@@ -166,7 +168,7 @@ End Edge.
     new pages and redirect pointers to freed objects. It must leave
     the callers' saved words and the objects they still need intact. *)
 
-Lemma lent_stack c x : limit (call_machine c) - 16 <= x < stack (call_machine c) + 8 -> lent c x.
+Lemma lent_stack c x : limit (call_machine c) - stack_slack <= x < stack (call_machine c) + 8 -> lent c x.
 Proof.
   assert (Count : forall ks rs r s, s <= snd (fst (bank_locations ks rs r s))).
   { induction ks as [|k ks IH]; intros rs r s; [apply Z.le_refl|].
@@ -207,7 +209,7 @@ Proof.
   { constructor; try assumption; [now apply (Stable c Loan)|exact (cache_unchanged _ _ _ _ _ _ Data Caches)|
       exact (Protect c Loan Meta)|exact (Rules c Loan Shadows)|eapply keep_metadata; eassumption]. }
   split; [intros x L; rewrite Maps by assumption; now apply Map|].
-  intros x Range Bound Hole Outside. apply Keep; [apply lent_stack; lia|assumption|].
+  intros x Range Bound Hole Outside. apply Keep; [apply lent_stack; unfold stack_slack; lia|assumption|].
   change (stack v + 0 <= x /\ (x < top v + 8 \/ top v + 8 + 8 <= x) /\ True). intuition lia.
 Qed.
 
@@ -270,18 +272,18 @@ Proof.
   split; [exact Valid|]. split; [exact Loan|]. intros t Call u.
   destruct (poll_return _ _ _ _ _ _ _ _ _ _ H Valid Loan Call State Roots Map) as (Conv & Next & Maps & Keep).
   destruct (restore_call cx v t origin Conv Addr ltac:(rewrite Thread; unfold p in *; lia)) as [Eq Rest].
-  split; [exact Eq|]. split; [left; fold s; lia|]. split.
+  split; [exact Eq|]. split; [left; fold s; unfold stack_slack; lia|]. split.
   - unfold accessible in *. rewrite all_mapped_spec in Access |- *.
-    intros i R. rewrite Maps; [now apply Access|]. apply lent_stack. fold s. cbn in R. lia.
+    intros i R. rewrite Maps; [now apply Access|]. apply lent_stack. fold s. unfold stack_slack. cbn in R. lia.
   - split.
     + eapply retained_change; [exact Ready|exact Next|reflexivity|].
       intros x Outside. split; [|reflexivity]. unfold u, restore. rewrite Eq. apply write_bytes_outside.
-      fold s in Outside. change (x < p \/ p + 8 <= x). lia.
+      fold s in Outside. unfold stack_slack in Outside. change (x < p \/ p + 8 <= x). lia.
     + split; [exact Maps|]. split; [|now apply (poll_frame _ _ _ _ v)].
       eapply suspended_bytes; [exact Chain|]. intros x R. unfold u, restore. rewrite Eq.
       transitivity (bytes t x).
       * apply write_bytes_outside. change (x < p \/ p + 8 <= x). lia.
-      * apply Keep; fold s; unfold p in *; lia.
+      * apply Keep; fold s; unfold stack_slack; unfold p in *; lia.
 Qed.
 End Slow.
 
@@ -356,7 +358,10 @@ Proof.
     { eapply retained_change; [exact Ready|exact Retained|reflexivity|]. intros x _. split; reflexivity. }
     destruct (slow_poll a w md c _ _ _ _ _ _ _ _ _ _ v origin Ready H Comp Out At Call Bounds Align
       (chain_bytes _ _ _ _ _ _ v Chain eq_refl) Protect Home Fr Keep Roots Back Address Low High Sep Access) as (Valid & Loan & Return).
-    split; [exact Valid|]. intros t E p. destruct (Return t E) as (Eq & WriteOK & Access' & Ret & Maps & Chain' & Home' & Fr').
+    split; [exact Valid|]. split.
+    { eapply return_slot; [exact (initial_call _ _ _ Ready)|].
+      change (limit s <= stack v <= stack s) in Bounds. change (limit s - 16 <= stack v <= stack s). lia. }
+    intros t E p. destruct (Return t E) as (Eq & WriteOK & Access' & Ret & Maps & Chain' & Home' & Fr').
     unfold p. fold cx in Eq. rewrite Eq. split; [now rewrite Mem|]. split; [exact Access'|]. intro Arrive.
     eapply Next; [exact Arrive|exact Ret|exact Maps|exact Chain'|exact Home'|exact Fr'|].
     right. split; [reflexivity|]. exists h, t. split; [exact Valid|]. split; [exact Loan|]. split; [exact E|reflexivity].

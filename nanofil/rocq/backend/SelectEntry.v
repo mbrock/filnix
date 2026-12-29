@@ -52,7 +52,7 @@ Local Ltac run w op :=
     split;
     [exists (Basic op); split; [reflexivity|]; intros addr n need Touch;
       rewrite file_attempted_basic in Touch;
-      first [discriminate Touch | injection Touch as <- <- <-; left; unfold FileCall.owned;
+      first [discriminate Touch | injection Touch as <- <- <-; left; unfold FileCall.owned,stack_slack;
         match goal with H : call_machine c = initial w |- _ => rewrite H end; unfold stack,tls; simplify w;
         first [left; intuition (try discriminate; lia) | right; left; intuition (try discriminate; lia)]]|
      let h := fresh "h" in intro h; unfold file_step; cbn [local_call extra_decode helper_form is_ret];
@@ -74,13 +74,14 @@ Local Ltac stay := exists l; split; [apply rt_refl|]; left; split; [reflexivity|
 Lemma checked_setup rc w post tail pc pre : call_machine c = initial w ->
   depth rc + 8 <= sp w -> limit (initial w) - 8 <= sp w ->
   sp w + 8 <= size_modulus S64 -> thread w + 24 <= size_modulus S64 ->
-  backing (limit (initial w) - 16) w -> 0 <= depth rc -> fits_signed S32 (depth rc) = true ->
+  backing (limit (initial w) - stack_slack) w -> 0 <= depth rc -> fits_signed S32 (depth rc) = true ->
   same_base (initial w) pre ->
   (forall u, limit (initial w) < sp w - 8 - depth rc -> opened rc pre u ->
     fragment a c ge lo post tail (5 + pc) l u) ->
   fragment a c ge lo post (Amd64EmitSetup.setup_lines rc ++ tail) pc l pre.
 Proof.
-  intros Initial Range Room High Top [Apart Map] Positive Fits (Bytes & M & SP & BP & DI) Rest.
+  intros Initial Range Room High Top [_ [Apart Map]] Positive Fits (Bytes & M & SP & BP & DI) Rest.
+  unfold stack_slack in Apart,Map.
   assert (Thread : 0 <= thread w < size_modulus S64) by apply get_reg_range.
   unfold Amd64EmitSetup.setup_lines,ins,ins0. cbn [app]. fold (depth rc).
   run w Push. stay. simplify w.
@@ -172,7 +173,7 @@ Inductive installs (rt : linkage) (rc : rctx) (c : function_call) (done : machin
     check tells us that the callee can use the whole frame. *)
 Definition frame_space bound w := placed_call bound w /\
   limit (initial w) < sp w - stack_depth bound + 16 /\
-  backing (limit (initial w) - 16) w.
+  backing (limit (initial w) - stack_slack) w.
 
 Lemma caller_space bound w : caller bound w -> frame_space bound w.
 Proof. intros (Layout & _ & Space). now split. Qed.
@@ -190,9 +191,9 @@ Lemma transfer_access u z p r : mapped u = mapped s ->
   (match r with Read => readable rc c p (operand_size z) | Write => z = S64 /\ writable rc s p end) ->
   FileCall.owned c (lc_mem l) u p (operand_size z) r /\ accessible z p u = true.
 Proof.
-  intros Map Allowed. destruct Call as (_ & Room & _ & Back).
+  intros Map Allowed. destruct Call as (_ & Room & _ & _ & Back). unfold stack_slack in Back.
   rewrite Size in Room. unfold accessible. rewrite Map,Initial.
-  unfold FileCall.owned. fold s. unfold readable,writable,area,at_slot in Allowed. fold s in Allowed.
+  unfold FileCall.owned,stack_slack. fold s. unfold readable,writable,area,at_slot in Allowed. fold s in Allowed.
   rewrite Initial in Allowed |- *. unfold stack,tls in Allowed |- *. fold (sp w) (thread w) in Allowed |- *.
   destruct r.
   - destruct Allowed as [H|[[-> N]|(i & Inp & -> & N)]].
@@ -275,11 +276,11 @@ Definition entry_state f st b cs m fuel :=
 
 (** A callee may write the thread link even when it has no stack
     arguments. All other writes stay below the return address. *)
-Definition untouched s v := forall p, p < limit s - 16 \/ stack s <= p -> p < tls s + 16 \/ tls s + 24 <= p ->
+Definition untouched s v := forall p, p < limit s - stack_slack \/ stack s <= p -> p < tls s + 16 \/ tls s + 24 <= p ->
   bytes v p = bytes s p.
 
 Lemma preserve_caller rt rc c done lines u : installs rt rc c done lines u ->
-  let s := call_machine c in limit s - 16 <= at_slot s (depth rc) -> untouched s u ->
+  let s := call_machine c in limit s - stack_slack <= at_slot s (depth rc) -> untouched s u ->
   installs rt rc c (fun v => done v /\ untouched s v) lines u.
 Proof.
   intros Steps. induction Steps; intros s Low Keep.
@@ -308,7 +309,7 @@ Theorem prologue md c {rt outputs} (a : addresses rt (output_lines outputs)) ge 
   s = initial w -> stack_inputs (call_function c) w ->
   depth rc + 8 <= sp w -> limit (initial w) - 8 <= sp w ->
   sp w + 8 <= size_modulus S64 -> thread w + 24 <= size_modulus S64 ->
-  backing (limit (initial w) - 16) w ->
+  backing (limit (initial w) - stack_slack) w ->
   (limit (initial w) < sp w - 8 - depth rc -> placed_call bound w) ->
   Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> listing outputs index f pl rc -> fn_blocks f = b :: bs ->
@@ -336,8 +337,8 @@ Proof.
   destruct Base as (Bytes & MapPre & SP & BP & DI).
   assert (Push : bytes u = pushed s) by (rewrite (opened_bytes _ _ _ Open); unfold pushed,stack; now rewrite Bytes,SP,BP).
   assert (Mapped : mapped u = mapped s) by now rewrite (opened_map _ _ _ Open),MapPre.
-  assert (Low : limit s - 16 <= at_slot s (depth rc)).
-  { rewrite Machine. unfold at_slot,stack. fold (sp w). lia. }
+  assert (Low : limit s - stack_slack <= at_slot s (depth rc)).
+  { rewrite Machine. unfold at_slot,stack,stack_slack. fold (sp w). lia. }
   assert (Keep : untouched s u).
   { intros p High _. rewrite Push. unfold pushed. apply write_bytes_outside. cbn. unfold at_slot in Low. lia. }
   apply preserve_caller in Moves; [|exact Low|exact Keep].

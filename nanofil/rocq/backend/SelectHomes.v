@@ -236,15 +236,15 @@ Theorem spare_ok rc c w roots u d : spare rc d = true -> 0 <= stack_words (call_
 Proof.
   unfold spare,slot_test,apart. destruct (slot _ _) as [q|] eqn:Slot; [|now rewrite !andb_false_r].
   rewrite !andb_true_iff,!orb_true_iff,andb_true_iff,!orb_true_iff,negb_true_iff,!Z.leb_le,Z.eqb_eq.
-  intros [[[[[[D Hi] Align] Fits] Thread] Saves] Link] Words Machine (Layout & Room & Apart & Mapped) Map.
+  intros [[[[[[D Hi] Align] Fits] Thread] Saves] Link] Words Machine (Layout & Room & _ & Apart & Mapped) Map.
   pose proof (call_extent _ _ Layout) as Extent. cbn [stack_depth] in Extent,Room,Mapped.
   unfold stack_words in Words. constructor; try assumption; try lia.
   - unfold at_slot,stack. rewrite Machine. fold (Amd64AuditWorld.sp w). lia.
   - unfold at_slot,stack. rewrite Machine. fold (Amd64AuditWorld.sp w). lia.
   - apply all_mapped_spec. intros i I. change (0 <= i < 8) in I. unfold at_slot. rewrite Map.
-    + rewrite Machine. apply Mapped. left. change (limit (initial w) - 16 <=
-        Amd64AuditWorld.sp w - 8 - d + i < Amd64AuditWorld.sp w + 8). lia.
-    + left. rewrite Machine. unfold stack. fold (Amd64AuditWorld.sp w). lia.
+    + rewrite Machine. apply Mapped. left. change (limit (initial w) - stack_slack <=
+        Amd64AuditWorld.sp w - 8 - d + i < Amd64AuditWorld.sp w + 8). unfold stack_slack. lia.
+    + left. rewrite Machine. unfold stack. fold (Amd64AuditWorld.sp w). unfold stack_slack. lia.
   - intros p x Saved. unfold saved in Saved. rewrite Slot in Saved. unfold at_slot in *.
     assert (Sep : tls (call_machine c) + 24 <= stack (call_machine c) - (depth rc + 8 + 16) \/
       stack (call_machine c) + 8 <= tls (call_machine c)) by (rewrite Machine; exact (call_apart _ _ Layout)).
@@ -325,7 +325,7 @@ Lemma exit_image rc c w roots u im : 0 <= depth rc -> fits_signed S32 (depth rc)
   call_machine c = initial w -> frame_space (CallBounds (depth rc + 8 + 16) roots) w -> backed c u ->
   exit_area rc (call_machine c) u.
 Proof.
-  intros Nonneg Fit Image Words Machine (Layout & Room & _ & Mapped) Map.
+  intros Nonneg Fit Image Words Machine (Layout & Room & _ & _ & Mapped) Map.
   pose proof (image_range rc c w roots (eq_sym Machine) Layout) as (Low & High & Thread & Apart).
   change (limit (initial w) < stack (initial w) - (depth rc + 8 + 16) + 16) in Room.
   unfold saved_image in Image. destruct (slot _ _) as [d|] eqn:Slot; [|now rewrite !andb_false_r in Image].
@@ -335,9 +335,9 @@ Proof.
   - unfold at_slot. lia.
   - intros p Range. apply all_mapped_spec. intros i I. change (0 <= i < 8) in I.
     unfold at_slot in Range. rewrite Machine in Range. unfold stack_words in Words. rewrite Map.
-    + rewrite Machine. apply Mapped. change (limit (initial w) - 16 <= p+i < stack (initial w)+8 \/
-        tls (initial w) <= p+i < tls (initial w)+24). lia.
-    + unfold lent. rewrite Machine. lia.
+    + rewrite Machine. apply Mapped. change (limit (initial w) - stack_slack <= p+i < stack (initial w)+8 \/
+        tls (initial w) <= p+i < tls (initial w)+24). unfold stack_slack. lia.
+    + unfold lent. rewrite Machine. unfold stack_slack. lia.
   - intros r off Member. apply forallb_forall with (x:=(r,off)) in Saves; [|exact Member].
     exact (proj1 (saved_slot_spec _ _ _ _ Saves)).
   - intro F. rewrite F in Link. unfold slot_test in Link. rewrite !andb_true_iff,!Z.leb_le in Link.

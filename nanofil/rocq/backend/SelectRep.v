@@ -23,13 +23,19 @@ Definition tls s := get_reg S64 RDI s.
 Definition limit s := read_at S64 (bytes s) (tls s).
 Definition arrays_of s := aux_address (bytes s).
 
-Definition reserved s x := limit s - 16 <= x < stack s + 8 \/ tls s <= x < tls s + 24.
+(** A cold getter needs three words below the stack limit. The call
+    saves its return address, the getter saves RBX, and the initializer
+    call saves another return address. The runtime reserves 32768 bytes
+    there with [stack_slack] in filc_runtime.c. We use only these three
+    words. *)
+Definition stack_slack : Z := 24.
 
-(** The single-procedure audit maps one frame. A whole file can
-    call another function, so it maps down to the stack limit and
-    includes the two words that a call and a push can write there. *)
+Definition reserved s x := limit s - stack_slack <= x < stack s + 8 \/ tls s <= x < tls s + 24.
+
+(** The caller maps the stack down through the scratch space. Its
+    lowest address must not wrap around to the top of memory. *)
 Definition backing low w :=
-  (thread w + 24 <= limit (initial w) - 16 \/ sp w + 8 <= thread w) /\
+  0 <= low /\ (thread w + 24 <= limit (initial w) - stack_slack \/ sp w + 8 <= thread w) /\
   forall x, (low <= x < sp w + 8 \/ thread w <= x < thread w + 24) ->
     mapped (initial w) x = true.
 
@@ -37,7 +43,7 @@ Definition backing low w :=
     substitutes for a freed object. We include unchanged memory as
     the special case in which the callee writes nothing. *)
 Definition private_change s v t := forall a,
-  ~ (limit s - 16 <= a < stack s \/ tls s + 16 <= a < tls s + 24) ->
+  ~ (limit s - stack_slack <= a < stack s \/ tls s + 16 <= a < tls s + 24) ->
   bytes t a = bytes v a /\ mapped t a = mapped v a.
 
 Definition private_heap s K m ro arrays v := forall t, mapped t = mapped v ->
@@ -64,7 +70,7 @@ Definition caller_for (accept : (Z -> Prop) -> (Z -> bool) -> Prop) bounds w := 
       (x < b - 16 \/ Z.max b (r_end obj) <= x) /\ ~ in_array (arrays_of (initial w)) b obj x) /\
     accept K (read_only w)) /\
   limit (initial w) < sp w - stack_depth bounds + 16 /\
-  backing (limit (initial w) - 16) w.
+  backing (limit (initial w) - stack_slack) w.
 
 Definition caller := caller_for (fun _ _ => True).
 
@@ -117,12 +123,12 @@ Definition entry_for (convention : call_bounds -> world -> Prop) md label f xs m
     variadic_func f = false /\ stack_inputs f w /\ arguments w (fn_params f) xs (inputs f).
 
 (** The permission predicate receives no function or program. The
-    entry stack limit bounds the reserved stack, including 16 bytes
+    entry stack limit bounds the reserved stack, including three words
     of scratch space. The return address is read-only. Reading stack
     arguments above it needs the call's argument extent as well.
     The entry array pointers remain valid until a barrier replaces one. *)
 Definition owned (s : machine) (m : mem) (p n : Z) (r : rights) :=
-  (limit s - 16 <= p /\ p + n <= stack s + 8 /\ (r = Write -> p + n <= stack s)) \/
+  (limit s - stack_slack <= p /\ p + n <= stack s + 8 /\ (r = Write -> p + n <= stack s)) \/
   (tls s <= p /\ p + n <= tls s + 24 /\ (r = Write -> p = tls s + 16 /\ n = 8)) \/
   exists b obj, object_region b (m_regions m) = Some obj /\
     ((r = Read /\ b - 16 <= p /\ p + n <= b) \/
@@ -172,7 +178,7 @@ Definition ready := ready_for (fun _ _ => True).
     the runtime's free singleton instead. [singleton_read] covers that case. *)
 Definition owned c m v p n (r : rights) :=
   let s := call_machine c in
-  (limit s - 16 <= p /\ p + n <= stack s + 8 /\ (r = Write -> p + n <= stack s)) \/
+  (limit s - stack_slack <= p /\ p + n <= stack s + 8 /\ (r = Write -> p + n <= stack s)) \/
   (tls s <= p /\ p + n <= tls s + 24 /\ (r = Write -> p = tls s + 16 /\ n = 8)) \/
   (r = Read /\ exists i, In (LocStack i) (inputs (call_function c)) /\
     stack s + 8 + 8*i <= p /\ p+n <= stack s + 16 + 8*i) \/
@@ -199,6 +205,18 @@ Definition result c why v o m :=
   end.
 
 End FileCall.
+
+(** The getter can use two words before calling the initializer.
+    The third word still belongs to the caller at that point. *)
+Lemma return_slot accept md c m v : FileCall.ready_for accept md c ->
+  limit (call_machine c) - 16 <= stack v <= stack (call_machine c) ->
+  FileCall.owned c m v (wrap S64 (stack v - 8)) 8 Write.
+Proof.
+  intros [(_ & spec & w & _ & _ & _ & Init & (_ & _ & _ & Low & _) & _) _] Range.
+  rewrite <- Init in Low. left. unfold stack_slack in *.
+  pose proof (get_reg_range S64 RSP v) as Bound. fold (stack v) in Bound.
+  rewrite wrap_small by lia. lia.
+Qed.
 
 (** The entry conditions separate the borrowed word from every
     writable area. The read remains valid after a register move. *)
@@ -403,7 +421,7 @@ Definition active md s l v :=
 Definition lent c x :=
   let s := call_machine c in
   let words := snd (fst (typed_locations (Abi.fast_params (fn_params (call_function c))) Registers)) in
-  limit s - 16 <= x < stack s + 8 + 8*words \/ tls s <= x < tls s + 24.
+  limit s - stack_slack <= x < stack s + 8 + 8*words \/ tls s <= x < tls s + 24.
 
 Definition backed c v := forall x, lent c x -> mapped v x = mapped (call_machine c) x.
 

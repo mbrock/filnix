@@ -31,11 +31,11 @@ Proof.
   assert (Clear : forall p, at_slot s (depth rc) <= p <= stack s \/ p = tls s + 16 ->
     p+8 <= a \/ a + Z.of_nat (size_bytes z) <= p).
   { intros p Range. destruct (Z_le_dec (p+8) a); [auto|].
-    destruct (Z_le_dec a p); [specialize (Away p ltac:(unfold reserved; lia)); lia|].
-    specialize (Away a ltac:(unfold reserved; lia)). destruct z; cbn in Away; lia. }
+    destruct (Z_le_dec a p); [specialize (Away p ltac:(unfold reserved,stack_slack; lia)); lia|].
+    specialize (Away a ltac:(unfold reserved,stack_slack; lia)). destruct z; cbn in Away; lia. }
   split.
   - eapply chain_above; [exact Chain|]. intros p Range. apply write_bytes_outside.
-    apply Away. unfold reserved,at_slot in *. lia.
+    apply Away. unfold reserved,stack_slack,at_slot in *. lia.
   - constructor.
     + intros n k h Member Here. specialize (Homes _ _ _ Member Here).
       destruct h as [r|d|]; [exact Homes| |exact I].

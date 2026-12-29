@@ -124,7 +124,7 @@ Proof.
       * vm_compute. easy.
       * left. vm_compute. easy.
       * intros r Bad. contradiction.
-    + split; [|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]].
+    + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [exact outer_frame|].
       split; [intros n g flag; discriminate|]. split; [|split; [intros lw b flag (d & r & a & Bad & _); contradiction|intros x Meta b obj Bad; contradiction]].
@@ -135,7 +135,7 @@ Proof.
           intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split.
       * split; [intros o info (key & [E|[E|[E|[E|[E|[]]]]]]); injection E as A B C; subst; vm_compute; easy|].
         intros x Meta. split; [reflexivity|]. pose proof (arena_meta _ Meta).
-        change (~ (176-16 <= x < 328+8 \/ 128 <= x < 128+24)). lia.
+        change (~ (176-24 <= x < 328+8 \/ 128 <= x < 128+24)). lia.
   - exact Hist.
   - exact (initial_bytes _ _ _ arena_ready).
   - reflexivity.

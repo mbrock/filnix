@@ -104,7 +104,7 @@ Local Ltac bounds_of w Call :=
   assert (Thread : 0 <= thread w < size_modulus S64) by apply get_reg_range.
 
 Local Ltac frame_access w :=
-  left; unfold owned, limit, stack, tls; cbv zeta; simplify_regs; fold (sp w) (thread w);
+  left; unfold owned, limit, stack, tls, stack_slack; cbv zeta; simplify_regs; fold (sp w) (thread w);
   cbn [stack_depth limits]; change (operand_size S64) with 8;
   try match goal with F : get_reg S64 RBP _ = _ |- _ => rewrite F end;
   try rewrite (wrap_small S64 (sp w - 8)) by lia;

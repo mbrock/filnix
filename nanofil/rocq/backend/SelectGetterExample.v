@@ -191,16 +191,16 @@ Proof.
       * vm_compute. easy.
       * left. vm_compute. easy.
       * intros r Bad. contradiction.
-    + split; [|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]].
+    + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       assert (Clear : forall x, reserved state x -> outside memory (arrays_of state) x).
       { intros x Range b r Found. destruct (only_object _ _ Found) as [-> ->].
-        change (176 - 16 <= x < 328 + 8 \/ 128 <= x < 128 + 24) in Range.
+        change (176 - 24 <= x < 328 + 8 \/ 128 <= x < 128 + 24) in Range.
         split; [right; change (80 <= x); lia|intros [Bad _]; apply Bad; reflexivity]. }
       exists (fun _ => True). split.
       * intros t Map Change. apply heap_on_all. apply (heap_outside _ _ _ _ _ initial_heap Map).
         intros x Inside. eapply proj1. apply Change. intro Range. apply Inside,Clear.
-        change (176 - 16 <= x < 328 \/ 128+16 <= x < 128+24) in Range.
-        change (176 - 16 <= x < 328 + 8 \/ 128 <= x < 128 + 24). lia.
+        change (176 - 24 <= x < 328 \/ 128+16 <= x < 128+24) in Range.
+        change (176 - 24 <= x < 328 + 8 \/ 128 <= x < 128 + 24). lia.
       * split; [intros x Range b r _; apply Clear; exact Range|].
         split.
         { apply no_frames; [reflexivity|]. intros b r _ Found. destruct (only_object _ _ Found) as [-> ->].
@@ -217,14 +217,14 @@ Proof.
               intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split.
           - split; [intros o info (key' & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy|].
             intros x Meta. split; [reflexivity|]. specialize (High x Meta).
-            change (~ (176-16 <= x < 328+8 \/ 128 <= x < 128+24)). lia. }
+            change (~ (176-24 <= x < 328+8 \/ 128 <= x < 128+24)). lia. }
         split.
         { intros lw b flag (d & r & a & _ & Found & _ & NZ & _).
           destruct (only_object _ _ Found) as [-> ->]. exfalso. apply NZ. reflexivity. }
         intros x Word b r _ Found. destruct (only_object _ _ Found) as [-> ->].
         split; [change (x < 48 \/ 80 <= x)|intros [Bad _]; apply Bad; reflexivity].
         destruct Word as [R|Meta|Frame|n g flag Entry Range|g Bad|u b r a lw Change D F P NZ].
-        -- change (176-16 <= x < 328+8 \/ 128 <= x < 128+24) in R. lia.
+        -- change (176-24 <= x < 328+8 \/ 128 <= x < 128+24) in R. lia.
         -- specialize (High x Meta). lia.
         -- destruct Frame as (p & o & _ & HighP & Range). change (328+8 <= p) in HighP.
            destruct Range as [Range|(i & [Lo _] & Range)]; lia.
@@ -240,7 +240,7 @@ Proof.
     inversion Eq. subst. injection Flags as X Y. subst. exists (Cache 16 64). reflexivity.
   - intros v t m (Regions & Aux & Data) Change. split; [|reflexivity].
     split; [exact Regions|]. split; [exact Aux|]. intros x Range. rewrite <- Data by assumption.
-    eapply proj1. apply Change. change (~ (176-16 <= x < 328 \/ 128+16 <= x < 128+24)). lia.
+    eapply proj1. apply Change. change (~ (176-24 <= x < 328 \/ 128+16 <= x < 128+24)). lia.
   - intros v t m K ro arrays b r a z value (Regions & Aux & Data) _ _ _ _ _ _ _ Write.
     split; [|reflexivity]. split; [exact Regions|]. split; [exact Aux|]. intros x Range.
     rewrite Write, <- write_at_store_bytes. unfold write_at,write_bytes. now rewrite Data by assumption.

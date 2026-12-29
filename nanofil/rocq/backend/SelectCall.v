@@ -56,7 +56,7 @@ Proof.
   - exists (Direct dst). split; [unfold file_decode; now rewrite Local|].
     intros p n r Touch. rewrite file_attempted_direct in Touch.
     change (Some (wrap S64 (stack u - 8),8,Write) = Some (p,n,r)) in Touch.
-    rewrite SP in Touch. injection Touch as <- <- <-. left. left. fold s. intuition lia.
+    rewrite SP in Touch. injection Touch as <- <- <-. left. left. fold s. unfold stack_slack. intuition lia.
   - intro h. unfold file_step. rewrite Local. fold (stack u).
     apply Nat.ltb_lt in Next. rewrite Next, SP, Map. exists next. split; [exact Reach|].
     right. exists (Named name). split; [exact Label|]. unfold push_address in Done. now rewrite SP in Done.
@@ -73,7 +73,7 @@ Proof.
     rewrite file_attempted_basic in Touch.
     change (Some (wrap S64 (stack u + 0),8,Read) = Some (p,n,r)) in Touch.
     rewrite Z.add_0_r, wrap_small in Touch by apply get_reg_range.
-    injection Touch as <- <- <-. left. left. fold s. split; [lia|]. split; [lia|discriminate].
+    injection Touch as <- <- <-. left. left. fold s. unfold stack_slack. split; [lia|]. split; [lia|discriminate].
   - intro h. rewrite pop_address by exact Readable.
     assert (Resolve : line_at a (caller_pc u) = Some resume) by (apply (resolve _ _ a); auto).
     rewrite Resolve, SP. exists next. split; [exact Reach|]. right. exists (Resume resume). now split.
@@ -127,7 +127,7 @@ Proof.
   assert (Load : moves a c lo l u [ins "mov" "q" [Layout.mem (-d) "rbp";reg "rdi"]] t).
   { eapply decoded_move; [auto|exact (decode_stack_load _ "rdi" RDI Fits eq_refl)| |].
     - intros p n r Touch. cbn [attempted touches ordinary_footprint] in Touch.
-      rewrite Addr in Touch. injection Touch as <- <- <-. left. split; [exact Floor|].
+      rewrite Addr in Touch. injection Touch as <- <- <-. left. split; [fold s; unfold stack_slack; lia|].
       split; [change (at_slot s d + 8 <= stack s + 8); unfold at_slot; lia|discriminate].
     - intro h. cbn [Amd64Step.step]. rewrite Addr, Map. unfold contents in Thread. now rewrite Thread. }
   assert (Lines : direct_lines rc private [] name = ins "mov" "q" [Layout.mem (-d) "rbp";reg "rdi"] ::
@@ -499,7 +499,7 @@ Proof.
   - exists (Basic Leave). split; [reflexivity|]. intros p n r Touch. rewrite file_attempted_basic in Touch.
     change (Some (wrap S64 (get_reg S64 RBP t + 0),8,Read) = Some (p,n,r)) in Touch.
     rewrite Z.add_0_r,Base,wrap_small in Touch by (rewrite <- Base; apply get_reg_range).
-    injection Touch as <- <- <-. left. left. fold s. split; [lia|]. split; [lia|discriminate].
+    injection Touch as <- <- <-. left. left. fold s. unfold stack_slack. split; [lia|]. split; [lia|discriminate].
   - intro h. assert (Run : file_step a h j (ins0 "leave" []) t = Some (Go (S j),v)).
     { unfold file_step. cbn [ins0 local_call helper_form is_ret extra_decode].
       rewrite (audit_decode_sound _ _ (Ins "leave" None []) Leave _ eq_refl). cbn [audit_step].

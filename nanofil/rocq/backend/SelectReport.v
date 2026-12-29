@@ -27,7 +27,8 @@ Lemma framed_report rc k : rc_framed rc = true ->
     report_lines (check_origin_label (cx_name (rc_cx rc)) k) ++ [ins0 "ud2" []].
 Proof. intro Frame. unfold rcheck_fail_block, rpanic_link. now rewrite Frame. Qed.
 
-Lemma report_run {rt code} (a : addresses rt code) c ge lo pc l u origin address :
+Lemma report_run {rt code} (a : addresses rt code) c ge lo pc l u origin address md :
+  FileCall.ready md c -> (limit (call_machine c) <= stack u <= stack (call_machine c))%Z ->
   label_pc code "filc_optimized_access_check_fail" = None ->
   symbol_address rt origin = Some address ->
   (forall t, bytes t = bytes u -> mapped t = mapped u ->
@@ -35,7 +36,7 @@ Lemma report_run {rt code} (a : addresses rt code) c ge lo pc l u origin address
     finished FileCall.result ge lo c l (Procedure AccessFailure) t) ->
   fragment a c ge lo (fun _ _ _ => False) (report_lines origin) pc l u.
 Proof.
-  intros External Link End. unfold report_lines. cbn [fragment_with].
+  intros Ready Bounds External Link End. unfold report_lines. cbn [fragment_with].
   split; [eexists; split; [reflexivity|intros; discriminate]|].
   intro h. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
   split; [eexists; split; [reflexivity|intros; discriminate]|].
@@ -46,7 +47,9 @@ Proof.
   { intros t j. lazy -[symbol_address set_reg]. now rewrite Link. }
   rewrite Lea. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
   split.
-  - exists (Basic Fail). split; [unfold file_decode; cbn [local_call helper_form ins0 plt]; now rewrite External|intros; discriminate].
+  - exists (Basic Fail). split; [unfold file_decode; cbn [local_call helper_form ins0 plt]; now rewrite External|].
+    intros p n r Touch. injection Touch as <- <- <-. left. eapply return_slot; [exact Ready|].
+    change (limit (call_machine c) - 16 <= stack u <= stack (call_machine c))%Z. lia.
   - intro h3. unfold file_step. cbn [local_call helper_form ins0 plt]. rewrite External.
     apply End; try reflexivity; rewrite ?get_set_reg_other, get_set_reg_same, wrap_small
       by (try discriminate; apply get_reg_range); reflexivity.
@@ -150,6 +153,7 @@ Theorem failure_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge 
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> rc_framed (context x) = true ->
   let k := mkKind n (rights_write r) al in In k (access_check_kinds (pl_blocks (lowered x))) ->
+  FileCall.ready md c -> (limit (call_machine c) <= stack u <= stack (call_machine c))%Z ->
   retained_on w md c l v K ro arrays -> mapped u = mapped v -> bytes u = bytes v ->
   lower_on K (lc_mem l) ro v (get_reg S64 RCX u) cap ->
   supported_check n al -> access_res (lc_mem l) (get_reg S64 RAX u) cap n r al = Some (RTrap why) ->
@@ -157,7 +161,7 @@ Theorem failure_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge 
   exists pc, label_pc (output_lines os) (check_fail_label (rc_cx (context x)) k) = Some pc /\
     segment FileCall.owned FileCall.result a hs ge lo (cuts os md) rep c (cuts os md pc) l pc u.
 Proof.
-  intros Built Unique X Frame k Kind H Map Same Root Check Fail Path Mem Final.
+  intros Built Unique X Frame k Kind Ready Range H Map Same Root Check Fail Path Mem Final.
   destruct (report_position os md x Built X k Unique Frame Kind) as (pc & d & Target & Label & Here & No).
   exists pc. split; [exact Target|]. rewrite (No pc ltac:(cbn [report_lines List.length]; lia)).
   pose proof (linked _ _ a _ _ Label) as Addr.
@@ -165,7 +169,7 @@ Proof.
     (fun _ _ _ => False) _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl _ _).
   - intros until j. contradiction.
   - intros j Bounds. apply No. lia.
-  - eapply report_run; [now apply (runtime_external md _ _ Built)|exact Addr|]. intros t Bytes M A B.
+  - eapply report_run; [exact Ready|exact Range|now apply (runtime_external md _ _ Built)|exact Addr|]. intros t Bytes M A B.
     exists last,(Semantics.Trap why). split; [exact Path|]. split; [exact Final|]. split; [exact I|].
     rewrite Mem. eapply reported_failure; [exact H|exact Root|exact Check|exact Fail|congruence|congruence|exact A|exact B].
 Qed.

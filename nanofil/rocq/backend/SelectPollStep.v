@@ -143,12 +143,12 @@ Proof.
           cbn [bytes set_reg set_bytes]. rewrite read_write_at_same,wrap_wrap,wrap_small by assumption. exact Catch.
         * specialize (Lock ltac:(simpl; intuition discriminate)).
           assert (Private : private_change outer (restore (rc_cx rc) t origin) t).
-          { intros x Away. split; [|reflexivity]. unfold restore. rewrite Store. symmetry.
+          { intros x Away. unfold stack_slack in Away. split; [|reflexivity]. unfold restore. rewrite Store. symmetry.
             apply write_bytes_outside. change (x < top arg + 8 \/ top arg + 8 + 8 <= x). lia. }
           split; [exact (eq_trans (eq_sym (proj2 (private_stable _ _ _ Ready _ t _ Hist Private))) Lock)|].
           split.
           -- intros x X. unfold restore. rewrite Store. cbn [set_bytes bytes]. unfold write_at. rewrite write_bytes_outside.
-             ++ apply Older; [apply lent_stack; fold outer; lia|fold outer; lia|].
+             ++ apply Older; [apply lent_stack; fold outer; unfold stack_slack; lia|fold outer; lia|].
                 change (stack arg + 0 <= x /\ (x < top arg + 8 \/ top arg + 8 + 8 <= x) /\ True). intuition lia.
              ++ change (x < top arg + 8 \/ top arg + 8 + 8 <= x). lia.
           -- intros n d Class Slot. rewrite (proj1 Saved),(proj1 (body_frame _ _ _ _ _ New)).

@@ -74,12 +74,12 @@ Qed.
 
 Lemma limit_apart w md c s u cs ls : SelectRuntime.ready w md c ->
   chain md (call_machine c) cs s u ls ->
-  tls s + 24 <= limit s - 16 \/ stack s + 8 <= tls s.
+  tls s + 24 <= limit s - stack_slack \/ stack s + 8 <= tls s.
 Proof.
   intros Ready Chain. destruct (chain_bounds _ _ _ _ _ _ Chain) as (Hi & Lo & TLS).
   destruct (SelectRuntime.ready_file _ _ _ Ready) as
-    [[_ (spec & world & _ & _ & _ & Init & (_ & _ & _ & Apart & _) & _)] _].
-  change (tls (Amd64AuditWorld.initial world) + 24 <= limit (Amd64AuditWorld.initial world) - 16 \/
+    [[_ (spec & world & _ & _ & _ & Init & (_ & _ & _ & _ & Apart & _) & _)] _].
+  change (tls (Amd64AuditWorld.initial world) + 24 <= limit (Amd64AuditWorld.initial world) - stack_slack \/
     stack (Amd64AuditWorld.initial world) + 8 <= tls (Amd64AuditWorld.initial world)) in Apart.
   rewrite <- Init in Apart. lia.
 Qed.
@@ -95,7 +95,7 @@ Proof.
   assert (Mapped : forall p, at_slot s (depth rc) <= p <= stack s \/ p = tls s + 16 -> accessible S64 p v = true).
   { intros p Range. specialize (Read p Range). unfold accessible in Read |- *. rewrite all_mapped_spec in Read |- *.
     intros i R. change (0 <= i < 8) in R. assert (L : lent c (p+i)).
-    { destruct Range; [apply SelectPoll.lent_stack; lia|right; lia]. }
+    { destruct Range; [apply SelectPoll.lent_stack; unfold stack_slack; lia|right; lia]. }
     rewrite After, <- Before by exact L. now apply Read. }
   split; [now constructor|]. intros d [Range Align Disp Pos Bound Map Clear].
   constructor; try assumption. apply Mapped. left. unfold at_slot. lia.

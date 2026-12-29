@@ -208,7 +208,7 @@ Proof.
   eapply line_rule; [row 0%nat| |].
   - exists (Extra (PushReg RBX)). split; [reflexivity|]. intros p n r Touch.
     change (Some (wrap S64 (stack u - 8),8,Write) = Some (p,n,r)) in Touch.
-    rewrite SP in Touch. injection Touch as <- <- <-. left. left. fold s. intuition lia.
+    rewrite SP in Touch. injection Touch as <- <- <-. left. left. fold s. unfold stack_slack. intuition lia.
   - intro h. set (t := push_address u (reg64_at u RBX)).
     assert (Go : file_step a h pc (ins "push" "q" [reg "rbx"]) u = Some (Go (S pc),t)).
     { change (extra_step a h pc (PushReg RBX) u = Some (Go (S pc),t)). cbn [extra_step]. fold (stack u). rewrite SP, Map.
@@ -401,7 +401,7 @@ Proof.
   eapply line_rule; [row 0%nat| |].
   - exists (Extra (PopReg RBX)). split; [reflexivity|]. intros p n r Touch.
     change (Some (stack t,8,Read) = Some (p,n,r)) in Touch. injection Touch as <- <- <-.
-    left. left. fold s. split; [lia|]. split; [lia|discriminate].
+    left. left. fold s. unfold stack_slack. split; [lia|]. split; [lia|discriminate].
   - intro h. assert (Go : file_step a h pc (ins "pop" "q" [reg "rbx"]) t = Some (Go (S pc),popped t)).
     { change (extra_step a h pc (PopReg RBX) t = Some (Go (S pc),popped t)). cbn [extra_step]. fold (stack t). now rewrite Map. }
     unfold ins in Go. rewrite Go. exists l. split; [apply rt_refl|rewrite Inside by lia].
@@ -598,7 +598,7 @@ Lemma restore_pair c u v y b :
 Proof.
   intros s z Keep SP Head M B Regs Low High Frame Sep Map.
   assert (P : stack y = stack u-8) by now rewrite (intact_sp _ _ _ Keep).
-  assert (L : forall i, 0 <= i < 8 -> lent c (stack u-8+i)) by (intros; apply lent_stack; fold s; lia).
+  assert (L : forall i, 0 <= i < 8 -> lent c (stack u-8+i)) by (intros; apply lent_stack; fold s; unfold stack_slack; lia).
   assert (Word : word_at y (stack y) = reg64_at u RBX).
   { rewrite P. transitivity (word_at v (stack u-8)).
     - apply read_at_agree. intros i Range. change (0 <= i < 8) in Range.
@@ -653,7 +653,7 @@ Proof.
   - assert (Meta : metadata_kept w u v).
     { intros x M. split; [apply Bytes|now rewrite Map].
       pose proof (proj2 (proj2 (proj2 (initial_origins _ _ _ Ready)) _ M)) as Apart.
-      unfold reserved in Apart. fold s in Apart. lia. }
+      unfold reserved,stack_slack in Apart. fold s in Apart. lia. }
     intros b obj Kept Found. specialize (Roots b obj Kept Found). clear Kept Found obj.
     induction Roots as [b Slot|n g flag Entry Hit|b obj a d target Trace IH Keep Region Pos Cap Other Live].
     + destruct Slot as (p & o & Link & NZ & Entry & i & Range & Read & Value).
@@ -665,7 +665,7 @@ Proof.
       assert (Stable : forall p, p = address g \/ p = address g+8 -> word_at v p = word_at u p).
       { intros p At. apply read_at_agree. intros i R. change (0 <= i < 8) in R. apply Bytes.
         pose proof (proj2 (proj2 (initial_data _ _ _ Ready) _ _ _ Entry (p+i) ltac:(lia))) as Apart.
-        unfold reserved in Apart. fold s in Apart. lia. }
+        unfold reserved,stack_slack in Apart. fold s in Apart. lia. }
       unfold published, cache_pair, accessible in *. rewrite Map, !Stable by auto. exact Hit.
     + eapply through_shadow; eassumption.
 Qed.
@@ -694,7 +694,7 @@ Proof.
     apply Bytes. unfold separate in Sep. fold s in Sep. unfold thread_top_frame. lia. }
   assert (Arg : passed v = passed u).
   { unfold passed. rewrite I, Head. destruct (_ =? 0); [|reflexivity]. apply read_at_agree. intros i R. apply Bytes. right. lia. }
-  assert (Private : private_change s u v) by (intros x Outside; split; [apply Bytes; lia|now rewrite Map]).
+  assert (Private : private_change s u v) by (intros x Outside; unfold stack_slack in Outside; split; [apply Bytes; lia|now rewrite Map]).
   destruct (push_roots _ _ _ _ _ _ _ Ready Low Limit Head Map Bytes Bounds Roots) as [Chain Traced].
   split; [exact Head|]. split; [exact Arg|]. split; [|exact Private]. unfold entry_roots. fold s. rewrite D, Arg, P.
   split; [exact Thread|]. split; [exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ Hist Private)) Free)|].
@@ -766,7 +766,7 @@ Proof.
   { assert (Stable : forall p, p = address g \/ p = address g+8 -> word_at v p = word_at u p).
     { intros p Q. apply read_at_agree. intros i R. change (0 <= i < 8) in R. apply Outside.
       pose proof (proj2 (proj2 (initial_data _ _ _ Ready) _ _ _ Entry (p+i) ltac:(lia))) as Apart.
-      unfold reserved in Apart. fold s in Apart. lia. }
+      unfold reserved,stack_slack in Apart. fold s in Apart. lia. }
     unfold miss. now rewrite !Stable by auto. }
   eapply (initialize a hs ge lo cut rep c l w md Ready H Comp Out d (pc+7)%nat v K ro arrays n g flag Here);
     [intros j J; change (pc+7 < j <= pc+7+8+List.length batch+3)%nat in J; apply Inside; lia|exact Table|exact Fits|exact Object|exact Start|fold s; lia|now rewrite P|

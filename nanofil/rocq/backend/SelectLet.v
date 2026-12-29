@@ -89,7 +89,7 @@ Proof.
   intros [Upper Lower] Slot BP. unfold slot_access. rewrite (slot_pointer _ _ _ _ Slot BP),BP. split; [now split|].
   split; [reflexivity|]. split; [reflexivity|]. split.
   - eapply all_mapped_prefix; [|exact (slot_backed _ _ _ _ Slot)]. destruct z; cbn; lia.
-  - left. pose proof (slot_limit _ _ _ _ Slot). unfold at_slot in *. split; [lia|]. pose proof (slot_range _ _ _ _ Slot).
+  - left. pose proof (slot_limit _ _ _ _ Slot). unfold stack_slack. unfold at_slot in *. split; [lia|]. pose proof (slot_range _ _ _ _ Slot).
     assert (operand_size z <= 8) by (destruct z; vm_compute; discriminate). lia.
 Qed.
 

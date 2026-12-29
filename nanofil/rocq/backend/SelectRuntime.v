@@ -805,10 +805,9 @@ Definition site_helpers := [begin_name; end_name; poll_helper;
   "filc_store_barrier_for_lower_slow"; "filc_allocate"; "filc_allocate_with_alignment"].
 
 (** A getter runs without another limit check. Its return address and
-    saved RBX occupy the caller's sixteen scratch bytes. The runtime
-    must accept the three initializer calls there. It owns the helper's
-    own return slot: [external_plt] invokes the contract without a third
-    push in the file machine. Other calls must stay above the limit. *)
+    saved RBX put RSP two words below the limit before an initializer
+    call. The caller lends a third word for the return address that
+    the call writes. Other calls must start above the limit. *)
 Definition site s name v :=
   (if (String.eqb name begin_name || String.eqb name end_name || String.eqb name "filc_execute_constant_relocations")%bool
    then limit s - 16 else limit s) <= stack v <= stack s /\ stack v mod 16 = 0 /\
@@ -932,7 +931,7 @@ Qed.
 
 Definition arena_valid name (_ : machine) :=
   name = poll_helper \/ name = "filc_allocate" \/ name = "filc_allocate_with_alignment" \/ reporter name.
-Definition above_arena s := 128 <= limit s /\ 128 <= tls s /\ 128 <= stack s.
+Definition above_arena s := 112 + stack_slack <= limit s /\ 128 <= tls s /\ 128 <= stack s.
 (** The examples place successive lines 256 bytes apart so that
     the data under adjacent labels cannot overlap. The anonymous
     origin at 1536 belongs to a caller with one ordinary slot. *)
@@ -1332,7 +1331,7 @@ Proof.
       * vm_compute. easy.
       * left. vm_compute. easy.
       * intros r Bad. contradiction.
-    + split; [|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]].
+    + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|].
       split; [intros n g flag; discriminate|]. split; [|split; [intros lw b flag (d & r & a & Bad & _); contradiction|intros x Meta b obj Bad; contradiction]].
@@ -1344,13 +1343,13 @@ Proof.
       split.
       * intros o info (key & [E|[E|[E|[E|[E|[]]]]]]); injection E as A B C; subst; vm_compute; easy.
       * intros x Meta. split; [reflexivity|]. pose proof (arena_meta _ Meta).
-        change (~ (176-16 <= x < 328+8 \/ 128 <= x < 128+24)). lia.
+        change (~ (176-24 <= x < 328+8 \/ 128 <= x < 128+24)). lia.
   - exact Hist.
   - intro x. exact (proj1 (arena_bytes _ _ Hist x)).
   - reflexivity.
   - split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate].
   - intros v t mem Old Change. split; [|reflexivity]. eapply arena_private; [|exact Old|exact Change].
-    change (above_arena s). unfold above_arena. lia.
+    change (above_arena s). unfold above_arena,stack_slack. lia.
   - intros v t mem K ro arrays b obj a z value Old _ _ Found _ Lo Hi Map Write.
     split; [exact (arena_store _ _ _ _ _ _ _ _ Old Found Lo Hi Map Write)|reflexivity].
   - intros rt code addrs pc l name v mem _ (outputs & Build & Eq & _) Outside Reach Here Actual _ _ _.
@@ -1439,8 +1438,8 @@ Proof.
     + intros n lk a items link flags [Eq|[Bad|[]]] Flags; [|discriminate].
       inversion Eq. subst. injection Flags as X Y. subst. exists (Cache 16 64). reflexivity.
     + intros n g flag Found x. destruct (published_entry _ _ _ Found) as (-> & -> & ->).
-      change (16 <= x < 16 + 16 -> ~ (176 - 16 <= x < 328 + 8 + 8*0 \/ 128 <= x < 128 + 24) /\
-        ~ (176 - 16 <= x < 328 + 8 \/ 128 <= x < 128 + 24)). lia.
+      change (16 <= x < 16 + 16 -> ~ (176 - 24 <= x < 328 + 8 + 8*0 \/ 128 <= x < 128 + 24) /\
+        ~ (176 - 24 <= x < 328 + 8 \/ 128 <= x < 128 + 24)). lia.
   - split.
     + intros n g flag Found. destruct (published_entry _ _ _ Found) as (-> & -> & ->). vm_compute. easy.
     + split.

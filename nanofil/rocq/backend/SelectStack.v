@@ -108,7 +108,7 @@ Qed.
 
 Definition borrowed outer inner := inner = outer \/
   forall i, In (LocStack i) (inputs (call_function inner)) ->
-    limit (call_machine inner) - 16 <= stack (call_machine inner) + 8 + 8*i /\
+    limit (call_machine inner) - stack_slack <= stack (call_machine inner) + 8 + 8*i /\
     stack (call_machine inner) + 16 + 8*i <= stack (call_machine outer).
 
 Theorem local_owned md outer inner cs v links m u p n r :

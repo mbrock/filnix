@@ -19,15 +19,15 @@ Local Open Scope Z_scope.
 Lemma nested_backing md c cs entry links w : FileCall.ready md c ->
   chain md (call_machine c) cs entry entry links -> initial w = entry -> backed c entry ->
   sp w + 8 <= size_modulus S64 /\ thread w + 24 <= size_modulus S64 /\
-  backing (limit (initial w) - 16) w.
+  backing (limit (initial w) - stack_slack) w.
 Proof.
-  intros [(_ & spec & outer & _ & _ & _ & Init & (Layout & _ & _ & Apart & Map) & _) _]
+  intros [(_ & spec & outer & _ & _ & _ & Init & (Layout & _ & _ & Low & Apart & Map) & _) _]
     Chain Start Back.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (Bound & Limit & Thread).
   pose proof (call_top _ _ Layout) as High. pose proof (call_thread_top _ _ Layout) as Top.
-  unfold backing,sp,thread in *. rewrite Start. rewrite <- Init in High,Top,Apart,Map.
+  unfold backing,sp,thread in *. rewrite Start. rewrite <- Init in High,Top,Low,Apart,Map.
   fold (stack entry) (tls entry) in *. fold (stack (call_machine c)) (tls (call_machine c)) in *.
-  split; [lia|]. split; [lia|]. split; [lia|]. intros x X.
+  repeat split; try lia. intros x X.
   rewrite Back; [apply Map; lia|]. destruct X; [apply SelectPoll.lent_stack; lia|right; lia].
 Qed.
 
@@ -41,7 +41,7 @@ Lemma scalar_placement md c cs entry links w f spec rc : FileCall.ready md c ->
   limit entry - 8 <= stack entry -> stack entry mod 16 = 8 ->
   depth rc + 8 <= sp w /\ limit (initial w) - 8 <= sp w /\
   sp w + 8 <= size_modulus S64 /\ thread w + 24 <= size_modulus S64 /\
-  backing (limit (initial w) - 16) w /\
+  backing (limit (initial w) - stack_slack) w /\
   (limit (initial w) < sp w - 8 - depth rc -> placed_call (bounds spec) w).
 Proof.
   intros Ready Chain Start Back Member Spec Size Pos Room Align.
@@ -52,7 +52,7 @@ Proof.
   unfold sp. rewrite Start in Top |- *. fold (stack entry).
   split; [lia|]. split; [exact Room|]. split; [exact Top|]. split; [exact High|].
   rewrite <- Start. split; [exact Map|]. intro Fits. rewrite Size.
-  destruct Map as [Apart _]. unfold sp in Apart. rewrite Start in Apart,Fits.
+  destruct Map as [_ [Apart _]]. unfold sp,stack_slack in Apart. rewrite Start in Apart,Fits.
   constructor; cbn [stack_depth root_registers]; unfold sp; rewrite ?Start; fold (stack entry) in *;
     try assumption; try lia. intros r H. contradiction.
 Qed.
@@ -100,10 +100,10 @@ Proof.
   destruct (exit_link _ _ _ Area Linked) as [Base (d & Slot & Range)].
   pose proof (exit_low _ _ _ Area). pose proof (exit_limit _ _ _ Area).
   destruct (SelectRuntime.ready_file _ _ _ Ready) as
-    [[_ (spec & world & _ & _ & _ & Init & (_ & _ & _ & Apart & _) & _)] _].
-  change (tls (initial world) + 24 <= limit (initial world) - 16 \/
+    [[_ (spec & world & _ & _ & _ & Init & (_ & _ & _ & _ & Apart & _) & _)] _].
+  change (tls (initial world) + 24 <= limit (initial world) - stack_slack \/
     stack (initial world) + 8 <= tls (initial world)) in Apart.
-  rewrite <- Init in Apart. unfold frame_link,at_slot in *.
+  rewrite <- Init in Apart. unfold stack_slack in Apart. unfold frame_link,at_slot in *.
   split; [lia|]. split; [lia|]. split.
   - rewrite SP,Zminus_mod,(Zminus_mod (stack s) 8 16),Align,Depth. reflexivity.
   - split; [eapply SelectTrace.stack_word; [exact Ready|exact Back|lia|lia]|].
@@ -198,7 +198,7 @@ Proof.
     - pose proof (get_reg_range S64 RSP t). unfold stack in *. lia. }
   assert (Mapped : mapped entry = mapped u) by exact Map.
   split; [intros p H; rewrite Mapped; now apply Back|]. split; [exact Mapped|]. split.
-  - intros p Away. split; [apply Same; lia|now rewrite Mapped].
+  - intros p Away. unfold stack_slack in Away. split; [apply Same; lia|now rewrite Mapped].
   - split; [intros; apply Same; lia|]. split; [exact New|]. rewrite New,Zminus_mod,Align. reflexivity.
 Qed.
 
@@ -217,7 +217,7 @@ Theorem entry_domain w md os {rt} (a : addresses rt (output_lines os)) c inner c
   exists env, s = initial env /\ stack_inputs f env /\ arguments env (fn_params f) (call_arguments inner) (inputs f) /\
     depth rc + 8 <= sp env /\ limit (initial env) - 8 <= sp env /\
     sp env + 8 <= size_modulus S64 /\ thread env + 24 <= size_modulus S64 /\
-    backing (limit (initial env) - 16) env /\
+    backing (limit (initial env) - stack_slack) env /\
     (limit (initial env) < sp env - 8 - depth rc -> placed_call (bounds spec) env).
 Proof.
   intros s sy spec Ready Incoming Back F Member Plan Spec Pos. subst s f.
@@ -253,13 +253,14 @@ Lemma setup_chain w md rt c cs s ls v :
 Proof.
   intros outer Ready Chain Callers Links Room Map Safe.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & TLS).
-  assert (Apart : tls s + 24 <= limit s - 16 \/ stack outer + 8 <= tls s).
+  assert (Apart : tls s + 24 <= limit s - stack_slack \/ stack outer + 8 <= tls s).
   { destruct (SelectRuntime.ready_file _ _ _ Ready) as
-      [[_ (spec & world & _ & _ & _ & Init & (_ & _ & _ & Sep & _) & _)] _].
-    change (tls (initial world) + 24 <= limit (initial world) - 16 \/
+      [[_ (spec & world & _ & _ & _ & Init & (_ & _ & _ & _ & Sep & _) & _)] _].
+    change (tls (initial world) + 24 <= limit (initial world) - stack_slack \/
       stack (initial world) + 8 <= tls (initial world)) in Sep.
     rewrite <- Init in Sep. unfold outer in *. lia. }
   assert (Private : private_change outer s v) by (intros p Away; split; [apply Safe; lia|now rewrite Map]).
+  unfold stack_slack in Apart.
   split; [eapply chain_above; [exact Chain|intros; apply Safe; lia]|].
   split; [eapply SelectSuspended.keep_callers; [exact Chain|exact Callers|intros; apply Safe; lia]|].
   split; [eapply keep_links; [exact Ready|exact Links|exact Private|intros; apply Safe; lia]|exact Private].

@@ -557,7 +557,7 @@ Proof.
       * exact Linked.
       * exact Cont.
       * exact Align.
-      * apply read_at_agree. intros i' I. cbn in I. apply Safe; destruct Mapping as [Apart _];
+      * apply read_at_agree. intros i' I. cbn in I. apply Safe; destruct Mapping as [_ [Apart _]];
           rewrite Machine; unfold tls,stack; fold (Amd64AuditWorld.sp world) (Amd64AuditWorld.thread world); lia.
       * intros plan ctx func Plan Context Framed. change (Abi.lower_function sy f = Some plan) in Plan.
         rewrite P in Plan. injection Plan as <-. change (allocated_context sy f pl = Some ctx) in Context.
@@ -594,9 +594,9 @@ Proof.
         eapply SelectRetained.waiting_intro; [exact Older|exact Active|].
         eapply SelectRetained.waiting_change; [exact Chain0|exact Wait|reflexivity|exact Meta|].
         intros addr Range. rewrite Bytes. apply Safe; [lia|].
-        destruct FileReady as [[_ (spec & env & _ & _ & _ & Init0 & (_ & _ & _ & Sep & _) & _)] _].
-        change (tls (initial env) + 24 <= limit (initial env) - 16 \/ stack (initial env) + 8 <= tls (initial env)) in Sep.
-        rewrite <- Init0 in Sep. destruct (SelectStack.chain_bounds _ _ _ _ _ _ Chain) as (_ & Lim & TLS).
+        destruct FileReady as [[_ (spec & env & _ & _ & _ & Init0 & (_ & _ & _ & _ & Sep & _) & _)] _].
+        change (tls (initial env) + 24 <= limit (initial env) - stack_slack \/ stack (initial env) + 8 <= tls (initial env)) in Sep.
+        rewrite <- Init0 in Sep. unfold stack_slack in Sep. destruct (SelectStack.chain_bounds _ _ _ _ _ _ Chain) as (_ & Lim & TLS).
         change (limit (initial world) - 8 <= stack (initial world)) in Room. rewrite <- Machine in Room. lia.
   - unfold lines. rewrite length_app. cbn [List.length]. lia.
   - intros j Range. destruct (Nat.eq_dec j (List.length (head os i f pl rc))) as [->|Ne].
