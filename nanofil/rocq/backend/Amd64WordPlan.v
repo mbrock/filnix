@@ -59,7 +59,7 @@ Proof.
   { unfold signature, word_codes. destruct (proj1 (proj2 Sub)) as [->|[->| ->]].
     all: cbn [map fst class_digit ret_kinds all_some]; rewrite Digits; eexists; reflexivity. }
   split; [exact Code|]. destruct Code as (sig & Code). rewrite Code.
-  destruct (proj1 (proj2 Sub)) as [->|[->| ->]]; eexists; reflexivity.
+  destruct (Z.eqb sig never_signature), (proj1 (proj2 Sub)) as [->|[->| ->]]; eexists; reflexivity.
 Qed.
 
 Theorem fused_plan md f p sy fs :

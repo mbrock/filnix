@@ -64,7 +64,8 @@ Proof.
       split; [exists 8194; repeat split|]. intros. exists Exhausted. split; [reflexivity|now left]. }
     split; [reflexivity|]. split; [now left|]. exists 8194,8193.
     split; [repeat split; discriminate|]. split.
-    + left. split; [reflexivity|]. split; [do 3 eexists; reflexivity|intros v m H; exact H].
+    + left. split; [reflexivity|]. split; [unfold Abi.never_signature; lia|].
+      split; [do 3 eexists; reflexivity|intros v m H; exact H].
     + intros f b q r args Fn B At. destruct (C.shape _ _ _ _ _ Fn B At) as [-> ->]. intros _ Bad. discriminate.
   - intros origin site cfg xs pc u F thread D sig _ _ (f & b & q & Fn & B & At) Args Sig _ _.
     destruct (C.shape _ _ _ _ _ Fn B At) as [Result Arg]. rewrite Arg in Args. rewrite Arg,Result in Sig.

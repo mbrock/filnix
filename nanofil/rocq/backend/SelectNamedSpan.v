@@ -57,7 +57,8 @@ Proof.
   split; [exact Send|]. split; [exact Bound|]. intros mid t drop resume Mid T Size Body.
   assert (Return : Abi.adapter_return (fn_ret g) = Some res).
   { unfold Abi.public_object in Obj. cbn zeta in Obj. destruct (Abi.adapter_return _) as [r|]; [|discriminate].
-    destruct (variadic_func g); [congruence|destruct (Abi.signature _ _); discriminate]. }
+    destruct (variadic_func g); [congruence|]. destruct (Abi.signature _ _) as [sg|]; [|discriminate].
+    destruct (Z.eqb sg Abi.never_signature); congruence. }
   assert (Reg : ar_return res = Registers).
   { destruct Result as [E|[E|[E|[E|[]]]]]; rewrite <- E in Return; injection Return as <-; reflexivity. }
   exists res,srcs,(name ++ ".done")%string,(out n sig),(prefix_name n sig ++ ".retok")%string,

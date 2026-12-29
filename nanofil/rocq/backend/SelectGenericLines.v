@@ -52,6 +52,7 @@ Proof.
   intros Obj Types Fit Result. unfold Abi.public_object in Obj. cbn zeta in Obj.
   destruct (Abi.adapter_return _) as [r|] eqn:Return; [|discriminate].
   destruct (variadic_func f); [discriminate|]. destruct (Abi.signature _ _) as [sg|]; [|discriminate].
+  destruct (Z.eqb sg Abi.never_signature); [discriminate|].
   injection Obj as <- <- <- <-. split; [reflexivity|]. split; [now rewrite Zlength_correct,length_map|]. split; [reflexivity|].
   destruct (short_bank _ Types 0 bank Fit) as [Len Bank].
   split; [exact (eq_ind_r (fun k => (k <= List.length bank)%nat) Fit Len)|]. split; [reflexivity|].

@@ -5,7 +5,7 @@
     explanations and a proof about execution in
     the combined list of AMD64 lines. *)
 
-From Stdlib Require Import List String Bool ZArith.
+From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Validate.
 From Backend Require Import Asm Plan Fuse Abi Layout EmitObject Regs Compile
   Amd64Survives Amd64StaticUsesLines Amd64Compiled
@@ -36,12 +36,23 @@ Proof.
   split; [reflexivity|]. unfold entry_plan, share_param_lowers. now destruct (shared_flights f).
 Qed.
 
-Lemma public_labels cx f init impl :
-  variadic_func f = false -> public_object f = Some (pl_object init) ->
+(** The word subset takes one pointer and at most two integers. Its
+    signature therefore selects the ordinary two-entry object. *)
+Lemma public_labels cx f init impl p :
+  supported_function p f -> public_object f = Some (pl_object init) ->
   labels_obey (owns (cx_name cx)) (function_object_lines cx init impl).
 Proof.
-  intros Fixed Object. unfold public_object in Object. rewrite Fixed in Object.
-  destruct (adapter_return _); [|discriminate]. destruct (signature _ _); [|discriminate].
+  intros Sub Object. unfold public_object in Object. rewrite (proj1 (proj2 (supported_convention _ _ Sub))) in Object.
+  destruct (adapter_return _); [|discriminate]. destruct (signature _ _) as [sig|] eqn:Sig; [|discriminate].
+  assert (Fast : Z.eqb sig never_signature = false).
+  { destruct Sub as ((tail & Args & Kinds & Size) & Ret & _). rewrite Args in Sig.
+    change (List.length tail <= 2) in Size. destruct tail as [|[k x] [|[j y] [|z rest]]]; cbn in Size; try lia.
+    all: repeat match goal with
+         | H : Forall _ (_ :: _) |- _ => inversion H; clear H; subst
+         | H : Amd64EmitArguments.integer_argument (?k,_) |- _ => destruct H as [H|H]; cbn in H; subst k
+         end.
+    all: destruct Ret as [R|[R|R]]; rewrite R in Sig; injection Sig as <-; reflexivity. }
+  rewrite Fast in Object.
   unfold function_object_lines. injection Object as <-. apply object_labels.
 Qed.
 
@@ -59,7 +70,7 @@ Proof.
   - exact (ordinary_frame _ _ _ _ _ _ _ Body).
   - exact (word_function_proofs _ _ _ _ _ _ _ _ Ready).
   - apply tail_labels.
-    exact (public_labels _ _ _ _ (proj1 (proj2 (supported_convention _ _ Sub))) Public).
+    exact (public_labels _ _ _ _ _ Sub Public).
 Qed.
 
 Theorem ordinary_names md sy :

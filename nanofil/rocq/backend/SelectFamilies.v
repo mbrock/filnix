@@ -3058,14 +3058,14 @@ Proof.
   intros Environment' Honest Entries Choose Ok (X & Fn & List & Match) Cut Machine Inv.
   unfold fast_at in Ok. destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
   destruct (SelectFastForm.decode op) as [[[[[[[[[idx d] p] sig] args] size] cells] need] results]|] eqn:Dec; [|discriminate].
-  apply SelectFastForm.decode_spec in Dec. subst op. set (op := SelectFastForm.fast_op idx d p sig args size cells need results) in *.
+  apply SelectFastForm.decode_spec in Dec as [Form HasFast]. subst op. set (op := SelectFastForm.fast_op idx d p sig args size cells need results) in *.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. destruct (local_objects _) eqn:Objects; [|discriminate].
   destruct (choose p sig) as [n|] eqn:Copy; [|discriminate]. specialize (Choose p sig n Copy).
   destruct (slot _ _) as [aux|] eqn:Slot; [|discriminate].
   rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[[[Linked Depth] Dest] Input] Pointer] Aux] Source] Callee] Single].
   destruct (destination_spec _ _ Dest) as [Home Reg].
   set (rc := context x) in *.
-  destruct (SelectFastWindow.emitted_fast _ _ _ _ _ _ _ _ _ _ _ _ _ Act) as [middle Code].
+  destruct (SelectFastWindow.emitted_fast _ _ _ _ _ _ _ _ _ _ _ _ _ Act HasFast) as [middle Code].
   set (invoke := SelectFastWindow.invoke rc (eb_label eb) idx p sig args) in *.
   set (result := rfast_result rc Plan.Registers (SelectResult.result_slots d)) in *.
   set (done := local_label (rc_cx rc) (eb_label eb) (decimal idx) "done") in *.
@@ -3249,7 +3249,7 @@ Proof.
   intros Environment' Honest Links Account Ok Site0 Cut Machine Inv. pose proof Site0 as (X & Fn & List & Match).
   unfold fam_dynamic,SelectDynamicForm.admits in Ok. destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
   destruct (SelectFastForm.decode op) as [[[[[[[[[idx d] p] sig] args] size] cells] need] results]|] eqn:Dec; [|discriminate].
-  pose proof (SelectFastForm.decode_spec _ _ _ _ _ _ _ _ _ _ Dec) as Form. subst op.
+  pose proof (SelectFastForm.decode_spec _ _ _ _ _ _ _ _ _ _ Dec) as [Form HasFast]. subst op.
   set (op := SelectFastForm.fast_op idx d p sig args size cells need results) in *.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. destruct (local_objects _) eqn:Objects; [|discriminate].
   destruct (SelectFastSource.copied_function _ _) eqn:Unknown; [discriminate|].
@@ -3260,7 +3260,7 @@ Proof.
   subst actual. destruct (SelectMemoryALU.same_lines _ _) as [Slow|]; [|discriminate].
   destruct (destination_spec _ _ Dest) as [Home Reg].
   set (rc := context x) in *.
-  destruct (SelectFastWindow.emitted_fast _ _ _ _ _ _ _ _ _ _ _ _ _ Act) as [middle Code].
+  destruct (SelectFastWindow.emitted_fast _ _ _ _ _ _ _ _ _ _ _ _ _ Act HasFast) as [middle Code].
   set (invoke := SelectFastWindow.invoke rc (eb_label eb) idx p sig args) in *.
   set (result := rfast_result rc Plan.Registers (SelectResult.result_slots d)) in *.
   set (done := local_label (rc_cx rc) (eb_label eb) (decimal idx) "done") in *.

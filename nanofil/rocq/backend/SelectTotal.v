@@ -80,7 +80,7 @@ Lemma validated_abi md f : Validate.valid_func md f = true ->
 Proof.
   intro Valid. destruct (validated_signature _ _ Valid) as [sig Sig].
   destruct (signature_result _ _ _ Sig) as ([p P] & [a A] & _).
-  exists sig, p. unfold public_object. rewrite A, Sig. destruct (variadic_func f);
+  exists sig, p. unfold public_object. rewrite A, Sig. destruct (variadic_func f); [|destruct (Z.eqb sig never_signature)];
     eexists; repeat split; assumption.
 Qed.
 

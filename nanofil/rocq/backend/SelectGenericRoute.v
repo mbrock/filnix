@@ -103,7 +103,8 @@ Proof.
   destruct (Nat.lt_ge_cases (List.length args) (List.length ps)) as [Few|Enough].
   { assert (Need : need = 8 * Z.of_nat (List.length ps)).
     { unfold Abi.public_object in Object. cbn zeta in Object. destruct (Abi.adapter_return _); [|discriminate].
-      destruct (variadic_func f); [discriminate|]. destruct (Abi.signature _ _); [|discriminate].
+      destruct (variadic_func f); [discriminate|]. destruct (Abi.signature _ _) as [sg|]; [|discriminate].
+      destruct (Z.eqb sg Abi.never_signature); [discriminate|].
       injection Object as _ <- _ _. now rewrite Zlength_correct,length_map. }
     refine (early_stop w md os a c ge lo hs l u pc name need ws res after Built Unique Ready Back Range Floor Body Inside _
       ltac:(lia) (Short Few)).

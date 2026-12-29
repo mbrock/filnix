@@ -3113,12 +3113,13 @@ Definition rindirect_call (rc : rctx) (b : name) (index : string) (sig : Z) (r :
   let exc := special_label cx "exc" in
   let generic := local_label cx b index "generic" in
   let done := local_label cx b index "done" in
+  (if sig =? Abi.never_signature then [] else
   [ins "movabs" "q" [imm sig; reg "rsi"];
    ins "cmp" "q" [reg "rsi"; mem function_object_signature "rcx"];
    ins0 "jne" [sym generic]]
   ++ rfast_call rc r ws None
   ++ rfast_result rc r c
-  ++ [ins0 "jmp" [sym done]; label generic]
+  ++ [ins0 "jmp" [sym done]; label generic])
   ++ outline_ensure cx size (local_label cx b index "outline")
   ++ flat_map (rgeneric_call_arg rc) cells
   ++ slot_load cx KThread "rdi"

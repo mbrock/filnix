@@ -98,7 +98,7 @@ lower_function(Pools, Module, Func, LiveBlocks,
 %  Ret (a class, void or tuple([K1, K2])) on parameters of classes
 %  ParamKs: 1 + R + 133 * A, R and A the bijective base-11 encodings of
 %  the return and argument word digits, independent of native
-%  locations. More than 16 argument words have no fast signature, and
+%  locations. More than 16 IR arguments have no fast signature, and
 %  get never_signature/1. It names private bodies, pizlonatedFIP<Sig>_F.
 signature(Ret, ParamKs, Sig) :-
     ret_kinds(Ret, RetKs),
@@ -113,11 +113,10 @@ signature(Ret, ParamKs, Sig) :-
 
 %! never_signature(-Sig) is det.
 %
-%  More than 16 words have no fast signature (clang's is generic, 0). A
-%  call site gets one no function object has, the largest 64-bit value
-%  (fast signatures stay below 2^63), so it always goes generic; the
-%  frontend makes such a definition generic-only, and its private body
-%  is named with this one.
+%  The backend counts IR arguments before it splits pointers into words.
+%  Above 16 arguments it uses this marker for private names and sends
+%  indirect calls straight to the generic entry. The public object has
+%  signature zero, even when the function takes a fixed argument list.
 never_signature(18446744073709551615).
 
 class_digit(w, 0).
@@ -407,7 +406,7 @@ call_signature(Res, Args, Sig) :-
     result_ret(Res,Ret), findall(K,member(arg(K,_),Args),Ks), signature(Ret,Ks,Sig).
 
 % call_symbol_signature(+Res, +Args, +Sig0, -Sig): Sig names the weak
-% thunk a direct call goes through. Every call of more than 16 words has
+% thunk a direct call goes through. Every call of more than 16 arguments has
 % the never signature, so its thunk is named never(R-A) by the whole
 % word list instead: two such calls with different words (a variadic
 % callee's, say) must not share one thunk and its packet size.
@@ -471,7 +470,8 @@ public_object(Func, _, Object) :-
        append(Prefix,[wf(l,snapshot),wf(l,snapshot)],Words),
        Object = generic_only(promote_incoming(Need,Words,Result))
     ; signature(Ret,Ks,Sig), generic_params(Ks,Words),
-      Object = fast_and_generic(Sig,adapt(Need,Words,Result)) ).
+      ( never_signature(Sig) -> Object = generic_only(promote_incoming(Need,Words,Result))
+      ; Object = fast_and_generic(Sig,adapt(Need,Words,Result)) ) ).
 
 %! lower_thunks(+Module, -Thunks) is det.
 %

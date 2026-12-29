@@ -232,6 +232,7 @@ Definition indirect_row n base b tag adapter :=
   In (fn_ret g) [RVoid; RClass W; RClass L; RClass P; RClass Single; RClass Double] /\
   exists fast generic, outside_entry generic adapter /\
   ((fast_object w n = Some (tag,fast) /\
+    0 < tag < Abi.never_signature /\
     (exists need ws res, Abi.public_object g = Some (FastAndGeneric tag need ws res)) /\
     (forall v m, represents_memory w v m -> word_at v (base+8) = generic)) \/
    (tag = 0 /\ fast = 0 /\ fast_object w n = None /\

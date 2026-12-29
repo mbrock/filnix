@@ -24,11 +24,6 @@ Local Open Scope list_scope.
 
 (** ## The words a thunk saves *)
 
-(** As `never_signature/1`: the signature no function object has,
-    which a call of more than 16 words is compared with, so that it
-    always goes generic. *)
-Definition thunk_never_signature : Z := 18446744073709551615.
-
 (** The offsets, below `%rbp`, of the first saved word and of the
     callee's function object. *)
 Definition saved_base : Z := -32.
@@ -301,14 +296,8 @@ Definition thunk_generic_return (r : protocol) (c : adapter_channel) (need : Z)
 
 (** ## The thunk *)
 
-(** The value a thunk compares the callee's signature with. *)
-Definition thunk_signature (s : sigref) : Z :=
-  match s with
-  | SigNumber n => n
-  | SigNever _ _ => thunk_never_signature
-  end.
-
-(** As `thunk//1`. *)
+(** A thunk saves the checked object for either entry. Without a fast
+    signature it goes straight to the generic packet setup. *)
 Definition thunk_lines (t : thunk) : list line :=
   let f := name_text (th_name t) in
   let fi := entry_symbol (th_sig t) f in
@@ -343,8 +332,11 @@ Definition thunk_lines (t : thunk) : list line :=
       ++ save_mixed_words ws ls saved
       ++ thunk_getter (th_ref t) getter g
       ++ function_check fail
-      ++ [ins "mov" "q" [reg "rcx"; mem saved_object "rbp"];
-          ins "movabs" "q" [imm (thunk_signature (th_sig t)); reg "rsi"];
+      ++ [ins "mov" "q" [reg "rcx"; mem saved_object "rbp"]]
+      ++ match th_sig t with
+         | SigNever _ _ => []
+         | SigNumber sig =>
+         [ins "movabs" "q" [imm sig; reg "rsi"];
           ins "cmp" "q" [reg "rsi"; mem function_object_signature "rcx"];
           ins0 "jne" [sym generic]]
       ++ reserve_stack pop
@@ -352,6 +344,7 @@ Definition thunk_lines (t : thunk) : list line :=
       ++ adapter_registers saved ls g
       ++ mixed_thunk_call form
       ++ [ins0 "jmp" [sym out]; label generic]
+         end
       ++ thunk_outline_ensure (th_args_size t) g
       ++ saved_generic (th_cells t)
       ++ [ins "mov" "q" [reg "rbx"; reg "rdi"];

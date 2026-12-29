@@ -47,9 +47,9 @@ Fixpoint bijective_value (ds : list Z) : Z :=
   | d :: ds' => d + 1 + 11 * bijective_value ds'
   end.
 
-(** As `never_signature/1`: the signature no function object has,
-    for more than 16 argument words. A call with it always goes
-    generic. *)
+(** The backend marks calls with more than 16 IR arguments before it
+    splits pointers into words. The marker selects the generic entry
+    and never appears in a public function object. *)
 Definition never_signature : Z := 18446744073709551615.
 
 (** As `ret_kinds/2`: the classes a function of the return type r
@@ -414,10 +414,9 @@ Definition generic_result (r : call_result) : Z * list cell :=
 Definition call_signature (r : call_result) (args : list arg) : option Z :=
   signature (result_ret r) (map arg_class args).
 
-(** As `call_symbol_signature/4`: the signature in the name of the
-    weak thunk a direct call goes through. Every call of more than 16
-    words has the never signature, so its thunk is named by the whole
-    word list. *)
+(** Calls with more than 16 arguments share the same marker. The backend
+    uses the full result and argument lists to distinguish their weak
+    thunks, since each thunk must reserve the right amount of space. *)
 Definition call_symbol_signature (r : call_result) (args : list arg) : option sigref :=
   let* s := call_signature r args in
   if s =? never_signature
@@ -585,10 +584,9 @@ Definition adapter_return (r : ret_type) : option adapter_result :=
   Some (mkAdapterResult ret channel (8 * Z.max 1 (Zlength ks)) copies zeros)
   end.
 
-(** As `public_object/3`: the public object of the function f: a
-    fast entry under its signature and a generic adapter, or, for a
-    variadic function, a generic entry that promotes the incoming
-    packet. *)
+(** Variadic functions and fixed functions without a fast signature
+    expose only a generic entry. Both promote the packet, but only a
+    variadic body takes the snapshot as an extra argument. *)
 Definition public_object (f : func) : option object :=
   let ks := map fst (fn_params f) in
   let need := 8 * Zlength ks in
@@ -596,7 +594,8 @@ Definition public_object (f : func) : option object :=
   if variadic_func f
   then Some (GenericOnly need (generic_params ks ++ [Wf L SrcSnapshot; Wf L SrcSnapshot]) res)
   else let* sig := signature (fn_ret f) ks in
-       Some (FastAndGeneric sig need (generic_params ks) res).
+       if sig =? never_signature then Some (GenericOnly need (generic_params ks) res)
+       else Some (FastAndGeneric sig need (generic_params ks) res).
 
 (** ## The plan of a function *)
 

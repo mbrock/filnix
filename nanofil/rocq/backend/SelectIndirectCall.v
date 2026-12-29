@@ -50,7 +50,7 @@ Proof.
   intros n fast p Honest Pin (_ & _ & _ & _ & _ & entry & generic & Outside & Row & Match)
     Hist F B I Width Sig Base.
   pose proof (get_reg_range S64 RSI u) as Range. rewrite Base in Range.
-  destruct Row as [(Row & _ & Word)|(-> & _ & _ & _ & Bound & Read)].
+  destruct Row as [(Row & _ & _ & Word)|(-> & _ & _ & _ & Bound & Read)].
   2: { destruct (Read _ _ Hist) as (_ & _ & Aux & Word).
        unfold p,fast. destruct (Z.eqb_spec sig 0) as [->|_]; [now apply nonzero_signature in Sig|].
        rewrite Word. split; [|now split].

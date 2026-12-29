@@ -220,19 +220,24 @@ also has `DA_g`, a zeroed aux array as large as the payload.
   run arbitrary initialization code, so a call to a getter is a safepoint
   like any other call: everything live must be in the frame first.
 
-**Calling through a function pointer** (`checkFunctionAndGetLower`, and
-the thunk clang emits for each external callee): lower ≠ 0, ptr equal to
-the aux pointer of lower (a function object's aux points to its own
-payload), and special type function, i.e. `aux & 0x0780 << 48 == 0x0080 <<
-48`. Otherwise call `filc_check_function_call_fail(ptr, lower)`. Then, if
-the signature word at lower + 16 is the call site's, call `*(lower + 0)`
-(the fast entry), with RSI = lower. If not, marshal the arguments into
-`thread + 128` (data) and `thread + 384` (lowers), call `*(lower + 8)`
-(the generic entry) with RDX = argument bytes, and if no exception,
-require the returned size to be at least the return's size, calling
-`filc_cc_rets_check_failure(got, want, origin)` otherwise. The inline
-buffers hold 256 bytes each. Larger argument lists use outline buffers,
-which nanofil does not need while calls stay at 16 words or fewer.
+**The caller checks the function pointer first.** The lower bound must
+be nonzero. The object's auxiliary pointer must point to its own payload
+and match the address the caller supplied. Its type bits must identify
+a function: `(aux & (0x0780 << 48)) == (0x0080 << 48)`. If any test
+fails, the caller invokes `filc_check_function_call_fail(ptr, lower)`.
+
+For up to 16 arguments, the caller compares its signature with the word
+at `lower + 16`. If they match, it puts the lower bound in RSI and calls
+the fast entry at `*(lower + 0)`. Longer calls skip the comparison.
+
+All other calls use the generic entry at `*(lower + 8)`. The caller puts
+the argument size in RDX. It stores the data at `thread + 128` and the
+lower bounds at `thread + 384`. Each buffer holds 256 bytes. Larger
+packets continue in separate buffers.
+
+On a normal return the caller checks that the result contains enough
+bytes. If it falls short, the caller invokes
+`filc_cc_rets_check_failure(got, want, origin)`.
 
 When a `void` function returns normally, its generic entry stores one
 integer word of zero (`FilPizlonator.cpp`, lines 14664–14669). A caller
@@ -371,27 +376,37 @@ taking or returning such a pair takes the entry snapshot so it is
 generic-only too, and `progtest.sh`'s `// signatures` mode compares
 every exported `pizlonatedFI<Sig>_` name with clang's.
 
-**More than 16 argument words, or 256 bytes of packet.** A call with
-more than 16 fast words has the generic signature 0. A packet past the
-256 inline bytes continues in the thread's outline buffers:
-`cc_outline_buffer` at thread+640, `cc_outline_aux_buffer` at +648, and
-their size at +656; `storeCC` first calls
-`filc_thread_ensure_cc_outline_buffer_slow(thread, size - 256)` when the
-size is short. nanofil's generic call paths do the same, and its call
-sites with more than 16 words use a signature no object has, so they
-always go generic.
+**The signature counts IR arguments.** A pointer contributes one digit
+to the signature even though it occupies two machine words. When a call
+passes more than 16 arguments, Fil-C skips the signature comparison and
+calls the generic entry. See `FilPizlonator.cpp` at lines 6719, 15022
+and 17812–17816.
 
-**Distinct thunks for distinct word lists.** Every direct call of more
-than 16 words has that one never-matching signature, so the weak thunk
-it goes through cannot be named by signature alone: two calls to one
-callee with different word lists (a variadic one, say, or `printf` with
-18 and then 24 words) would share one thunk, sized for whichever came
-first, and the second call's callee would read past its packet.
-`filc_abi:call_symbol_signature/4` names such a thunk
-`pizlonatedFIN<R>_<A>_<f>` instead, R and A being the bijective
-base-11 values of the whole result and argument digit lists. Only
-nanofil makes these weak hidden thunks; no definition exports such a
-name. `tests/c/prog/wide-varargs.c` is the regression test.
+Nanofil follows this rule for indirect calls and weak thunks. It stores
+zero in both the fast entry and the signature of each such function
+object. The test in `tests/filc/globals.ir` shows why even a function
+with a fixed parameter list needs this rule. Its caller passes 17
+integers and the function expects 17 pointers.
+
+**The inline packet holds 32 arguments.** The caller stores the first
+256 bytes in the thread itself. It puts the rest in two buffers. The
+thread stores their addresses at offsets 640 and 648 and their size at
+offset 656.
+
+If the buffers are too small, Fil-C and Nanofil both ask the runtime
+to grow them before they copy the arguments. The call is
+`filc_thread_ensure_cc_outline_buffer_slow(thread, size - 256)`.
+
+**Two long calls can need different thunks.** Suppose one call to
+`printf` passes 18 arguments and another passes 24. Both calls have
+the same internal marker. If they shared a thunk built for the first
+call, the second call would read past the end of its packet.
+
+Nanofil gives each packet shape its own name. In `pizlonatedFIN<R>_<A>_<f>`,
+the compiler encodes the full result and argument lists as two base-11
+numbers, R and A. Only Nanofil emits these weak hidden thunks. No
+definition exports such a name. The test in `tests/c/prog/wide-varargs.c`
+checks that the two calls use different thunks.
 
 ## x87 long double
 
@@ -961,7 +976,7 @@ nanofil emits no comdat or linkonce section, and nothing else is
 | --- | --- | --- |
 | `pizlonatedFI<Sig>_<f>`, call thunk (callee elsewhere) | hidden, weak | yes, by name and signature, with clang's and nanofil's |
 | `pizlonatedFI<Sig>_<f>`, call thunk for a local `f` (a static variadic one, or an unprototyped call) | local | no: each object's static `f` is its own, as clang's thunk is local too (tests/c/prog/static-thunks.c; potrace's two static `ship`s once merged) |
-| `pizlonatedFIN<R>_<A>_<f>`, thunk for more than 16 words | hidden, weak | among nanofil objects only (clang calls `FI0_<f>`) |
+| `pizlonatedFIN<R>_<A>_<f>`, thunk for more than 16 arguments | hidden, weak | among nanofil objects only (clang calls `FI0_<f>`) |
 | `pizlonatedFI<Sig>_<f>` / `FIP<Sig>_<f>`, definition entries | global or local | no: one definition |
 | `pizlonated_<f>` getter, `pizlonatedFO_<f>` function object | global or local | no |
 | `pizlonatedTP_<x>` thread-local key, init forwarders | global or local | no |
@@ -989,13 +1004,11 @@ thunk now:
 - loads the result as whole words from the thread's return words, or
   copies them whole into a buffer result.
 
-For more than 16 words clang names its call thunk `FI0_<f>` (signature
-0) and the callee's entry `FIP0_<f>`. nanofil names the entry
-`FIP18446744073709551615_<f>` and also exports `FI0_<f>` as the
-definition's generic entry, which overrides a clang caller's weak
-`FI0_<f>`. A function object's signature then differs from clang's
-(`never` against 0), so an indirect call between the two takes the
-generic path. That path is slower but correct.
+When clang calls a Nanofil function with more than 16 arguments,
+the linker sends the call to Nanofil's generic entry. Both compilers
+use the name `FI0_<f>`, and Nanofil's definition overrides clang's weak
+thunk. The private names differ: clang uses `FIP0_<f>` and Nanofil uses
+`FIP18446744073709551615_<f>`.
 
 `tests/c/prog/shared-thunks.c` links a nanofil and a clang object that
 call each other's variadic, mixed and two-word-result functions,

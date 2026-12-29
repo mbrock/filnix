@@ -94,6 +94,36 @@ func(trapcall, export, w, [], [
         call(result(tmp(r), w), tmp(f), [])
     ], ret(tmp(r)))
 ]).
+% The second pointer's address comes from the second packet cell. A
+% mistaken fast call would read the third integer from the third register.
+func(long_fixed, local, l, [
+    param(p,tmp(a)), param(p,tmp(b)), param(p,tmp(c)), param(p,tmp(d)),
+    param(p,tmp(e)), param(p,tmp(f)), param(p,tmp(g)), param(p,tmp(h)),
+    param(p,tmp(i)), param(p,tmp(j)), param(p,tmp(k)), param(p,tmp(l)),
+    param(p,tmp(m)), param(p,tmp(n)), param(p,tmp(o)), param(p,tmp(p)), param(p,tmp(q))
+], [block(s, [], [let(tmp(x), l, ptoi, [tmp(b)])], ret(tmp(x)))]).
+func(long_short, local, l, [
+    param(w,tmp(a)), param(w,tmp(b)), param(w,tmp(c)), param(w,tmp(d)),
+    param(w,tmp(e)), param(w,tmp(f)), param(w,tmp(g)), param(w,tmp(h)),
+    param(w,tmp(i)), param(w,tmp(j)), param(w,tmp(k)), param(w,tmp(l)),
+    param(w,tmp(m)), param(w,tmp(n)), param(w,tmp(o)), param(w,tmp(p)),
+    param(w,tmp(q)), param(w,tmp(r))
+], [block(s, [], [], ret(const(99)))]).
+func(long_call, export, l, [param(w,tmp(short))], [
+    block(s, [], [], branch(tmp(short), few, enough)),
+    block(few, [], [let(tmp(x), p, copy, [global(long_short)])], goto(join)),
+    block(enough, [], [let(tmp(y), p, copy, [global(long_fixed)])], goto(join)),
+    block(join, [phi(tmp(fp), p, [few-tmp(x), enough-tmp(y)])], [
+        call(result(tmp(r), l), tmp(fp), [
+            arg(w,const(1)), arg(w,const(2)), arg(w,const(3)), arg(w,const(4)),
+            arg(w,const(5)), arg(w,const(6)), arg(w,const(7)), arg(w,const(8)),
+            arg(w,const(9)), arg(w,const(10)), arg(w,const(11)), arg(w,const(12)),
+            arg(w,const(13)), arg(w,const(14)), arg(w,const(15)), arg(w,const(16)), arg(w,const(17))
+        ])
+    ], ret(tmp(r)))
+]).
+run(long_call, [0]).
+run(long_call, [1]).
 run(get, [1]).
 run(get, [2]).
 run(get, [3]).

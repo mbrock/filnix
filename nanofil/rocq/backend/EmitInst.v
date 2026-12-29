@@ -9,6 +9,7 @@
 From Stdlib Require Import String ZArith List Bool.
 From Nanofil Require Import Term Syntax Maps.
 From Nanofil Require Validate.
+From Backend Require Abi.
 From Backend Require Import Text Asm Plan Fuse PlanTerm FrameSlots Layout EmitOps.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -723,12 +724,13 @@ Definition indirect_call (cx : ctx) (b : name) (index : string) (sig : Z) (r : p
   let exc := special_label cx "exc" in
   let generic := local_label cx b index "generic" in
   let done := local_label cx b index "done" in
+  (if sig =? Abi.never_signature then [] else
   [ins "movabs" "q" [imm sig; reg "rsi"];
    ins "cmp" "q" [reg "rsi"; mem function_object_signature "rcx"];
    ins0 "jne" [sym generic]]
   ++ fast_call cx r ws None
   ++ fast_result cx r c
-  ++ [ins0 "jmp" [sym done]; label generic]
+  ++ [ins0 "jmp" [sym done]; label generic])
   ++ outline_ensure cx size (local_label cx b index "outline")
   ++ flat_map (generic_call_arg cx) cells
   ++ slot_load cx KThread "rdi"

@@ -165,7 +165,8 @@ Proof.
   apply term_eqb_eq in E. subst n. injection Pin as <-. right. exists row,4,adapter. split.
   - do 4 (split; [reflexivity|]). split; [do 5 right; now left|].
     exists 8194,8193. split; [repeat split; discriminate|]. split.
-    { left. split; [reflexivity|]. split; [do 3 eexists; reflexivity|intros v m (_ & H & _); exact H]. }
+    { left. split; [reflexivity|]. split; [unfold Abi.never_signature; lia|].
+      split; [do 3 eexists; reflexivity|intros v m (_ & H & _); exact H]. }
     intros f b q r args Fn B At. destruct (shape _ _ _ _ _ Fn B At) as [-> ->]. intros _ Bad. discriminate.
   - intros origin site cfg xs pc u F thread D sig _ _ (f & b & q & Fn & B & At) Args Sig _ _.
     destruct (shape _ _ _ _ _ Fn B At) as [Result Arg]. rewrite Arg in Args. rewrite Arg,Result in Sig.

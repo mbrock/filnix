@@ -23,6 +23,7 @@ Definition fast_op idx d p sig args size cells need results :=
 Definition decode op := match op with
   | EPlain idx (PAbi [AOrigin; AReserveResult Registers;
       ADispatch (Tmp p) sig Registers ws (ChSlots slots) size cells need results; AReleaseResult Registers]) =>
+    if Z.eqb sig Abi.never_signature then None else
     let packet := fun d : SelectResult.destination => option_map (fun args => (idx,d,p,sig,args,size,cells,need,results)) (unpack ws) in
     match slots with
     | [] => packet (SelectResult.Plain None)
@@ -32,14 +33,15 @@ Definition decode op := match op with
   | _ => None end.
 
 Lemma decode_spec op idx d p sig args size cells need results : decode op = Some (idx,d,p,sig,args,size,cells,need,results) ->
-  op = fast_op idx d p sig args size cells need results.
+  op = fast_op idx d p sig args size cells need results /\ Z.eqb sig Abi.never_signature = false.
 Proof.
   unfold decode. repeat match goal with
+  | |- (if Z.eqb ?s Abi.never_signature then _ else _) = _ -> _ => destruct (Z.eqb s Abi.never_signature) eqn:Fast; [discriminate|]
   | |- (if name_eqb ?d ?e then _ else _) = _ -> _ => destruct (name_eqb d e) eqn:Eq; [apply name_eqb_true in Eq; subst e|discriminate]
   | |- option_map _ (unpack ?ws) = _ -> _ =>
       destruct (unpack ws) eqn:Same; [apply unpack_spec in Same; subst ws|discriminate]
   | |- match ?v with _ => _ end = _ -> _ => destruct v; cbn beta zeta; try discriminate end.
-  all: injection 1; intros; subst; reflexivity.
+  all: injection 1; intros; subst; split; [reflexivity|assumption].
 Qed.
 
 Definition source_ok xs pm result p args := match xs with

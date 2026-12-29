@@ -37,7 +37,8 @@ Proof.
     rewrite Bank. intros off Bad. apply in_map_iff in Bad as (r & Bad & _). discriminate. }
   assert (Sig : pl_sig pl = tag).
   { clear -Lower Object. unfold Abi.public_object in Object. destruct (Abi.adapter_return _); [|discriminate].
-    destruct (variadic_func g); [discriminate|]. destruct (Abi.signature _ _) eqn:Sig; [|discriminate]. injection Object as <- _ _ _.
+    destruct (variadic_func g); [discriminate|]. destruct (Abi.signature _ _) as [sg|] eqn:Sig; [|discriminate].
+    destruct (Z.eqb sg Abi.never_signature); [discriminate|]. injection Object as <- _ _ _.
     unfold Abi.lower_function in Lower. rewrite Sig in Lower.
     repeat match type of Lower with context [match ?x with Some _ => _ | None => _ end] => destruct x; [|discriminate] end.
     injection Lower as <-. reflexivity. }
