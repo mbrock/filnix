@@ -352,7 +352,7 @@ index 54d8572..df339eb 100644
 +                                 "uname", "utimes", "tcgetattr", "tcsetattr", "cfgetospeed", "cfgetispeed", "ttyname", "fnmatch",
 +                                 "arc4random_buf", "ctime", "sigemptyset", "popen", "pclose", "wcrtomb",
 +                                 "clock_gettime", "time", "utime", "fopen", "fdopen", "fork", "setvbuf", "setbuf",
-+                                 "frexp", "freopen", "tmpnam", "system", "rand", "srand", "fclose", "fflush",
++                                 "frexp", "modf", "freopen", "tmpnam", "system", "rand", "srand", "fclose", "fflush",
 +                                 "feof", "ferror", "fgetc", "getc", "fputc", "putc", "ungetc", "fileno", "clearerr",
 +                                 "rewind", "ftell", "fseek", "ftello", "fseeko", "random", "srandom"})
 +            if (auto it = runtime_.find(name); it != runtime_.end() && it->second->referenced)

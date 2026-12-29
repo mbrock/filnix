@@ -1241,6 +1241,7 @@ struct Pass {
                 g->name == "ftruncate" || g->name == "fsync" || g->name == "sync" || g->name == "flock" ||
                 g->name == "S_ISBLK" || g->name == "S_ISCHR" || g->name == "S_ISSOCK" ||
                 g->name == "WIFEXITED" || g->name == "WEXITSTATUS" || g->name == "WIFSIGNALED" || g->name == "WTERMSIG" ||
+                g->name == "WIFCONTINUED" || g->name == "WIFSTOPPED" || g->name == "WSTOPSIG" || g->name == "sched_yield" ||
                 g->name == "S_ISREG" || g->name == "S_ISFIFO" || g->name == "llabs" ||
                 g->name == "iswspace" || g->name == "iswprint" || g->name == "__ftl_mb_cur_max" ||
                 g->name == "isspace" || g->name == "isdigit" || g->name == "isalpha" || g->name == "isalnum" ||
@@ -1251,6 +1252,7 @@ struct Pass {
                 g->name == "isxdigit" || g->name == "isblank" || g->name == "iscntrl" || g->name == "ispunct" ||
                 g->name == "isprint" || g->name == "isgraph" || g->name == "isascii" || g->name == "toascii" ||
                 g->name == "__builtin_expect" || g->name == "__builtin_clzll" || g->name == "__builtin_ctzll" ||
+                g->name == "__builtin_clzl" || g->name == "__ftl_isinf_sign" ||
                 g->name == "__builtin_clz" || g->name == "__builtin_ctz" || g->name == "exit" || g->name == "abort" ||
                 g->name == "acos" || g->name == "asin" || g->name == "atan" || g->name == "atan2" ||
                 g->name == "ceil" || g->name == "cos" || g->name == "exp" || g->name == "fabs" ||
@@ -1258,6 +1260,10 @@ struct Pass {
                 g->name == "log10" || g->name == "log2" || g->name == "pow" || g->name == "sin" ||
                 g->name == "sqrt" || g->name == "tan" || g->name == "cbrtf" ||
                 g->name == "cosh" || g->name == "sinh" || g->name == "tanh" ||
+                g->name == "acosh" || g->name == "asinh" || g->name == "atanh" || g->name == "cbrt" ||
+                g->name == "copysign" || g->name == "erf" || g->name == "erfc" || g->name == "exp2" ||
+                g->name == "expm1" || g->name == "fma" || g->name == "hypot" || g->name == "log1p" ||
+                g->name == "nextafter" || g->name == "round" ||
                 g->name == "isfinite" || g->name == "isnan" || g->name == "isinf" || g->name == "signbit" ||
                 g->name == "getchar")) {
                 if (i->ty == Ty::Ptr || i->ops.size() != g->params.size())

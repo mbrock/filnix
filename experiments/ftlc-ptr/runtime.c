@@ -2443,6 +2443,14 @@ double __pz_os_frexp(double x, int *exp, void *d) {
     return r;
 }
 
+double __pz_os_modf(double x, double *whole, void *d) {
+    double integral;
+    __pz_output(d, whole, sizeof integral);
+    double fraction = modf(x, &integral);
+    __pz_commit(d, whole, &integral, sizeof integral);
+    return fraction;
+}
+
 FILE *__pz_os_popen(const char *cmd, const char *mode, void *cd, void *md, void **result) {
     char *s = __pz_text(cd, cmd), *m = __pz_text(md, mode);
     *result = 0;

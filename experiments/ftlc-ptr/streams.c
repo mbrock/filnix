@@ -43,6 +43,8 @@ int main(int argc, char **argv) {
         if (sprintf(buf + 1, "%d", 42) != 2 || strcmp(buf, "h42")) return 9;
         int exp = 0;
         if (frexp(6.0, &exp) != 0.75 || exp != 3) return 16;
+        double whole;
+        if (modf(-3.25, &whole) != -0.25 || whole != -3.0 || hypot(whole, 4.0) != 5.0) return 20;
         char name[L_tmpnam];
         char *static_name = tmpnam(NULL);
         if (!static_name || !static_name[0] || tmpnam(name) != name || !name[0]) return 17;
@@ -77,6 +79,7 @@ int main(int argc, char **argv) {
     case 18: return freopen("stream.tmp", "r", (FILE *)257) != NULL;
     case 19: return tmpnam(buf) != NULL;
     case 20: return frexp(2.5, (int *)buf + 1) != 0;
+    case 21: return modf(2.5, (double *)buf) != 0;
     default: buf[3] = 'd'; return system(buf);
     }
 }
