@@ -73,7 +73,7 @@ Proof.
     exact (proj1 (allocated_frame_layout _ _ cm rm Sized)). }
   intros p [(key & off & Slot & ->)|[(y & Saved & Away)|[_ ->]]].
   - specialize (Slots _ _ Slot). unfold at_slot,depth. lia.
-  - pose proof (SelectStoreFrame.saved_position _ _ _ Linked Area _ _ Saved). lia.
+  - pose proof (SelectStoreFrame.saved_position _ _ _ (SelectPanic.framed_link _ Linked) Area _ _ Saved). lia.
   - destruct (exit_link _ _ _ Area Linked) as [Base _]. unfold frame_link,at_slot. lia.
 Qed.
 

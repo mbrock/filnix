@@ -146,7 +146,7 @@ Proof.
     + intros until j. contradiction.
     + intros j Bounds. apply Interior. lia.
     + eapply link_run; [exact Link|exact (body_frame _ _ _ _ _ Active)|exact Area|now split|exact TLS|exact Origin|].
-      intros j v SP. eapply error_run; [exact (SelectRuntime.ready_file _ _ _ Ready)| |now apply (runtime_external md _ _ Built)|exact Msg|exact Loc|].
+      intros j v SP _ _ _ _. eapply error_run; [exact (SelectRuntime.ready_file _ _ _ Ready)| |now apply (runtime_external md _ _ Built)|exact Msg|exact Loc|].
       { rewrite SP. eapply SelectReturn.frame_stack with (s:=s); [now split|exact (body_frame _ _ _ _ _ Active)|exact Area]. }
       exists st. split; [apply loses_same|]. rewrite Same. reflexivity.
   - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction. destruct Match as [-> _].

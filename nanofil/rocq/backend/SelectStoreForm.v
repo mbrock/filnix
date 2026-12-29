@@ -32,7 +32,7 @@ Definition store_ok x p ptr delta n al d w :=
   match integer_store_size w, Semantics.width_value_class w, nm_find p (rc_reg rc),
     slot (rc_cx rc) (KLower (KTmp p)), access_offset_ok x delta with
   | Some z, Some k, Some _, Some _, true =>
-    rc_framed rc && has_kind x n Write al && (operand_size z <=? n) &&
+    SelectPanic.link_ok rc && has_kind x n Write al && (operand_size z <=? n) &&
     temp x p P && kept x p && store_value x d k &&
     match delta with Some _ => temp x ptr P && negb (kept x ptr) | None => name_eqb p ptr end
   | _,_,_,_,_ => false end.

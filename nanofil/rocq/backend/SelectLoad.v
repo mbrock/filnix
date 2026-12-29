@@ -195,8 +195,8 @@ Proof.
       (saved_destination _ _ _ _ _ _ Ctx Dst) Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span
       Reg AtIndex Offset Slot Access Input Lower Root Link (conj Count (fun _ => conj Program (conj Ready
         (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip)))))
-      H Rep (SelectRuntime.ready_file _ _ _ Ready)
-      (SelectReturn.frame_stack _ _ _ _ Bounds (body_frame _ _ _ _ _ Body) (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx))
+      H Rep (report_at w md os a c entry _ u K m ro (lc_frame cur) p _ slotP _ _ _ _
+        Ready Active Plan Ctx Body Current PI Use Bits LP)
       Placed Interior _).
     intros next v More [_ [last ->]] State Effect (mid & PrefixRun & Mid & Mem & Eff & results & Steps & Flow).
     rewrite End, Cut'. apply leaf. split.

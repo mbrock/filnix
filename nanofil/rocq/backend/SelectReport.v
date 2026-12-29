@@ -8,7 +8,9 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64AuditDecode
   Amd64AuditEffect Amd64File Amd64NativeHeap Amd64Checks Located SelectRep SelectFile Gimso EmitInst
   SelectRetained SelectScalar SelectFootprint SelectFragment Emit Amd64Compiled Amd64StaticUsesLines Amd64Survives
-  Amd64Labels Amd64AuditCompiler Amd64EmitListing SelectLayout SelectDriver SelectWindows SelectExternal.
+  Amd64Labels Amd64AuditCompiler Amd64EmitListing SelectLayout SelectDriver SelectWindows SelectExternal
+  SelectPanic SelectReturn.
+From Backend Require SelectHomes SelectRuntime.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -20,12 +22,12 @@ Definition report_lines origin :=
    ins "lea" "q" [rip origin; reg "rdx"];
    ins0 "call" [plt "filc_optimized_access_check_fail"]].
 
-(** A framed function has already linked the frame. The reporter
+(** A leaf function links its [[frame]] only on failure. The reporter
     stops before the processor reaches the invalid opcode. *)
-Lemma framed_report rc k : rc_framed rc = true ->
+Lemma failure_block rc k :
   rcheck_fail_block rc k = label (check_fail_label (rc_cx rc) k) ::
-    report_lines (check_origin_label (cx_name (rc_cx rc)) k) ++ [ins0 "ud2" []].
-Proof. intro Frame. unfold rcheck_fail_block, rpanic_link. now rewrite Frame. Qed.
+    rpanic_link rc ++ report_lines (check_origin_label (cx_name (rc_cx rc)) k) ++ [ins0 "ud2" []].
+Proof. reflexivity. Qed.
 
 Lemma report_run {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo pc l u origin address md :
   FileCall.ready md c -> (limit (call_machine c) <= stack u <= stack (call_machine c))%Z ->
@@ -104,19 +106,20 @@ Qed.
     whose address the reporter receives. Both labels belong to the
     function's own suffix, even if a different function checks the same size. *)
 Lemma report_position k : unique_labels (output_lines os) = true ->
-  rc_framed (context x) = true -> In k (access_check_kinds (pl_blocks (lowered x))) ->
+  In k (access_check_kinds (pl_blocks (lowered x))) ->
   let cx := rc_cx (context x) in let origin := check_origin_label (cx_name cx) k in
+  let text := rpanic_link (context x) ++ report_lines origin in
   exists pc descriptor, label_pc (output_lines os) (check_fail_label cx k) = Some pc /\
     label_pc (output_lines os) origin = Some descriptor /\
-    placed_at (output_lines os) pc (report_lines origin) /\
-    (forall j, pc <= j < pc + List.length (report_lines origin) -> cuts os md j = false).
+    placed_at (output_lines os) pc text /\
+    (forall j, pc <= j < pc + List.length text -> cuts os md j = false).
 Proof.
-  intros Unique Frame Kind cx origin.
+  intros Unique Kind cx origin text.
   destruct (proj1 tail_listing) as [post File]. apply in_split in Kind as (before & after & Kinds).
   assert (Split : exists pre mid rest, tail = pre ++ label (check_fail_label cx k) ::
-    report_lines origin ++ mid ++ label origin :: rest).
+    text ++ mid ++ label origin :: rest).
   { unfold tail, allocated_tail, origins. cbn zeta. rewrite Kinds, !flat_map_app.
-    cbn [flat_map]. rewrite framed_report by exact Frame.
+    cbn [flat_map]. rewrite failure_block.
     rewrite <- !app_assoc.
     match goal with |- exists _ _ _, (?a ++ ?b ++ ?d ++ _) = _ => exists (a ++ b ++ d) end.
     lazymatch goal with |- context [flat_map (rcheck_fail_block _) after ++ ?rest] =>
@@ -124,16 +127,16 @@ Proof.
     assert (Here : In (label origin) suffix).
     { unfold suffix. repeat (apply in_or_app; first [left; right; left; reflexivity | right]). }
     apply in_split in Here as (mid & rest & E). exists (ins0 "ud2" [] :: mid),rest.
-    rewrite E, <- !app_assoc. reflexivity. }
+    unfold text. rewrite E, <- !app_assoc. cbn [app]. now rewrite <- !app_assoc. }
   destruct Split as (pre & mid & rest & Split).
-  set (start := prefix ++ pre). set (text := report_lines origin).
+  set (start := prefix ++ pre).
   set (descriptor := start ++ label (check_fail_label cx k) :: text ++ mid).
   exists (S (List.length start)),(S (List.length descriptor)).
   rewrite Split in File. rewrite <- !app_assoc in File. rewrite (app_assoc prefix pre) in File. fold start in File.
   cbn [app] in File. rewrite <- !app_assoc in File.
   split; [eapply label_pc_at; [exact Unique|exact File]|].
   split.
-  - apply (label_pc_at _ descriptor _ (rest ++ post) Unique). unfold descriptor,text.
+  - apply (label_pc_at _ descriptor _ (rest ++ post) Unique). unfold descriptor.
     rewrite File, <- !app_assoc. cbn [app]. now rewrite <- !app_assoc.
   - split.
     + rewrite File. replace (S (List.length start)) with (List.length (start ++ [label (check_fail_label cx k)]))
@@ -141,7 +144,7 @@ Proof.
       pose proof (placed_in_piece (start ++ [label (check_fail_label cx k)]) text (mid ++ label origin :: rest ++ post)) as Here.
       rewrite <- app_assoc in Here. exact Here.
     + intros j Range. apply tail_interior. rewrite Split. unfold start in Range.
-      unfold text in Range. rewrite !length_app in Range |- *. cbn [List.length report_lines app] in Range |- *. lia.
+      rewrite !length_app in Range |- *. cbn [List.length] in Range |- *. rewrite !length_app. lia.
 Qed.
 End Tail.
 
@@ -149,27 +152,49 @@ End Tail.
     reporter stops. The IR may have stepped past a [[flight]] to reach
     the failing check, but the check itself must produce this trap. *)
 Theorem failure_segment {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
-    w c l last v u K ro arrays cap n r al why :
+    w c l last v u K ro arrays cap n r al why entry :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
-  In x (items md) -> rc_framed (context x) = true ->
+  In x (items md) -> link_ok (context x) = true ->
   let k := mkKind n (rights_write r) al in In k (access_check_kinds (pl_blocks (lowered x))) ->
-  FileCall.ready md c -> (limit (call_machine c) <= stack u <= stack (call_machine c))%Z ->
+  SelectRuntime.ready w md c -> within c entry -> tls entry = tls (call_machine c) ->
+  frame (context x) entry u -> exit_area (context x) entry u ->
   retained_on w md c l v K ro arrays -> mapped u = mapped v -> bytes u = bytes v ->
-  lower_on K (lc_mem l) ro v (get_reg S64 RCX u) cap ->
+  SelectRuntime.home_lower w K (lc_mem l) ro v (get_reg S64 RCX u) cap ->
   supported_check n al -> access_res (lc_mem l) (get_reg S64 RAX u) cap n r al = Some (RTrap why) ->
   lreachable ge lo l last -> lc_mem last = lc_mem l -> lfinal ge lo last (Semantics.Trap why) ->
   exists pc, label_pc (output_lines os) (check_fail_label (rc_cx (context x)) k) = Some pc /\
     segment FileCall.owned (FileCall.result functions) a hs ge lo (cuts os md) rep c (cuts os md pc) l pc u.
 Proof.
-  intros Built Unique X Frame k Kind Ready Range H Map Same Root Check Fail Path Mem Final.
-  destruct (report_position os md x Built X k Unique Frame Kind) as (pc & d & Target & Label & Here & No).
-  exists pc. split; [exact Target|]. rewrite (No pc ltac:(cbn [report_lines List.length]; lia)).
+  intros Built Unique X Link k Kind Ready Bounds TLS Frame Area H Map Same Root Check Fail Path Mem Final.
+  destruct (report_position os md x Built X k Unique Kind) as (pc & d & Target & Label & Here & No).
+  destruct (item_facts _ _ X) as (At & Plain & Plan & Ctx & _). apply nth_error_In in At.
+  assert (Origin : exists p, symbol_address rt (origin_label (cx_name (rc_cx (context x))) "c") = Some p).
+  { apply (SelectHomes.linked_tail _ _ _ a _ _ _ Built At Plain Plan Ctx).
+    unfold allocated_tail,origins. cbn zeta. rewrite !symbolic_labels_app.
+    do 7 (apply in_or_app; right). apply in_or_app. left. apply in_or_app. right.
+    apply in_or_app. left. right. now left. }
+  destruct Origin as [p Origin].
+  set (lines := rpanic_link (context x) ++ report_lines (check_origin_label (cx_name (rc_cx (context x))) k)) in *.
+  assert (Len : 0 < List.length lines) by (unfold lines; rewrite length_app; cbn [report_lines List.length]; lia).
+  exists pc. split; [exact Target|]. rewrite (No pc ltac:(lia)).
+  replace false with (match lines with [] => cuts os md pc | _ => false end) by (destruct lines; [inversion Len|reflexivity]).
   pose proof (linked _ _ a _ _ Label) as Addr.
   refine (placed_segment FileCall.owned (FileCall.result functions) a hs c ge lo (cuts os md) rep
     (fun _ _ _ => False) _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl _ _).
   - intros until j. contradiction.
-  - intros j Bounds. apply No. lia.
-  - eapply report_run; [exact Ready|exact Range|now apply (runtime_external md _ _ Built)|exact Addr|]. intros t Bytes M A B.
+  - intros j Range. apply No. lia.
+  - eapply link_run; [exact Link|exact Frame|exact Area|exact Bounds|exact TLS|exact Origin|].
+    intros j z SP A0 B0 Mapping Private.
+    eapply report_run; [exact (SelectRuntime.ready_file _ _ _ Ready)| |now apply (runtime_external md _ _ Built)|exact Addr|].
+    { rewrite SP. exact (frame_stack _ _ _ _ Bounds Frame Area). }
+    intros t Bytes M A B.
+    assert (Change : private_change (call_machine c) v z).
+    { intros y Out. destruct (Private y Out). split; congruence. }
+    pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready H (eq_trans Mapping Map) Change) as Heap.
+    assert (Meta : SelectRuntime.metadata_kept w v z).
+    { intros y Y. apply Change. destruct (proj2 (proj2 (SelectRuntime.initial_origins _ _ _ Ready)) y Y) as [_ Away].
+      unfold reserved in Away. lia. }
+    pose proof (home_change w K K _ _ ro ro _ _ _ _ Root eq_refl ltac:(auto) ltac:(auto) Meta) as Kept.
     exists last,(Semantics.Trap why). split; [exact Path|]. split; [exact Final|]. split; [exact I|].
-    rewrite Mem. eapply reported_failure; [exact H|exact Root|exact Check|exact Fail|congruence|congruence|exact A|exact B].
+    rewrite Mem. eapply reported_failure; [exact Heap|exact (proj1 (home_evidence _ _ _ _ _ _ _ Kept))|exact Check|exact Fail|exact M|exact Bytes|congruence|congruence].
 Qed.

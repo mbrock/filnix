@@ -31,7 +31,7 @@ Theorem store_segment {functions : FileCall.table} os md x {rt} (a : addresses r
   let tail := rraw_store rc width d in let lines := checked_lines rc p delta side n Write al tail in
   let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
-  In x (items md) -> rc_framed rc = true -> In (mkKind n true al) (access_check_kinds (pl_blocks pl)) ->
+  In x (items md) -> SelectPanic.link_ok rc = true -> In (mkKind n true al) (access_check_kinds (pl_blocks pl)) ->
   integer_store_size width = Some z -> Semantics.width_value_class width = Some k -> store_operand pm rc k d ->
   prepared_insts leading = [] -> prepared_insts gap = [] -> prepared_insts locs = [] -> prepared_insts trailing = [] ->
   folded pm p ptr delta -> In (q,A) (pm_temps pm) -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
@@ -40,7 +40,7 @@ Theorem store_segment {functions : FileCall.table} os md x {rt} (a : addresses r
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c s m u off S64 Read ->
   lookup p (view pm st) = Some (WPtr (mkPtr (get_reg S64 (home_register src) u) cap)) ->
   st (pm_lower pm p) = CCap cap -> lower_on K m ro u lw cap -> linked_lower rt ro lw cap ->
-  FileCall.ready md c -> reuse_at w md ge c l side prior -> retained_on w md c l u K ro arrays ->
+  report_ready w md c rc s u K m ro off cap -> reuse_at w md ge c l side prior -> retained_on w md c l u K ro arrays ->
   chain md (call_machine c) cs s u links -> body pm rc s st u -> exit_area rc s u ->
   (forall next, lreachable ge lo l next -> located_operands lo next) ->
   placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
@@ -68,7 +68,7 @@ Proof.
     - destruct width; try discriminate; cbn [rraw_store EmitInst.width_value_class EmitOps.width_suffix]; try discriminate.
       destruct (integer_immediate false num); [discriminate|]. intro E. apply app_eq_nil in E as [_ E]. discriminate. }
   refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p src off delta amount cap side n Write al pc tail
-    Built Labels X Frame Kind Ready (frame_stack _ _ _ _ (proj1 (proj1 Access)) (body_frame _ _ _ _ _ Body) Area)
+    Built Labels X Frame Kind Ready
     H Rooted Link Src Index Slot Access Start Half N Nonempty Here Inside _ _).
   - intros why Fail. exact (Path _ Fail).
   - intros i t Pass Placed End Bytes Map Addr _ Keep _.

@@ -74,10 +74,9 @@ Proof.
   destruct (access_path ge md f st locals cs b [] locs (raw :: trail ++ rest) j m fuel p p None 0 q addr cap side 8 Write 8 prior
     w c K ro arrays u base Earlier Heap Root eq_refl eq_refl Skip eq_refl
     Input Low Fits ltac:(lia) Q Class Ghost Inventory) as [Half Path].
-  pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Room.
   refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p src d None 0 cap side 8 Write 8 pc tail
-    Built Labels X Frame Kind (SelectRuntime.ready_file _ _ _ Ready)
-    (frame_stack _ _ _ _ (bounds_at _ _ _ _ _ _ _ _ Active) (body_frame _ _ _ _ _ Body) Room)
+    Built Labels X (SelectPanic.framed_link _ Frame) Kind
+    (report_at w md os a c s first u K m ro (lc_frame l) p _ d _ _ _ _ Ready Active Plan Ctx Body LiveNow PI Use Bits LP)
     H Root Link Reg eq_refl Lower Access (skip_locations _ _ _ _ _ _ _ _ _ _ _ _ Lead) Half _ _ Here Inside _ _).
   - unfold supported_check. intuition lia.
   - discriminate.

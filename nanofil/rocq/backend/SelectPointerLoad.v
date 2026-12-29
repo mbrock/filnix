@@ -144,8 +144,8 @@ Proof.
       ptr q d dst dest idx K ro arrays side prior Built Labels X Frame Kind Plan Ctx Dst Wide Dest DI (fun j => U _ _ j DI) HD LD
       (saved_destination _ _ _ _ _ _ Ctx Dst) Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost
       Reg AtIndex Offset Slot Access Input Lower Root Link
-      HereHeap Bounds GoodSlot Rep (SelectRuntime.ready_file _ _ _ Ready)
-      (SelectReturn.frame_stack _ _ _ _ Bounds (body_frame _ _ _ _ _ Body) (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx))
+      HereHeap Bounds GoodSlot Rep (report_at w md os a c entry _ u K m ro (lc_frame cur) p _ slotP _ _ _ _
+        Ready Active Plan Ctx Body Current PI Use Bits LP)
       (conj Count (fun _ => conj Program (conj Ready (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip)))))
       Placed Interior _).
     intros out v more arr lw k next More State M Local Grow Kept New Range Bytes Cell Same.

@@ -2,25 +2,31 @@
     keeps its register and stack values, and the suspended callers
     keep their private words above the current return address. *)
 
-From Stdlib Require Import List ZArith Lia.
+From Stdlib Require Import List ZArith Lia Bool.
 From Nanofil Require Import Syntax Values Memory Semantics.
 From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
-  Located SelectRep SelectReturn SelectStack SelectCall.
+  Located SelectRep SelectReturn SelectStack SelectCall SelectPanic.
 Local Open Scope Z_scope.
 
-Lemma saved_position rc s u : rc_framed rc = true -> exit_area rc s u ->
+Lemma saved_position rc s u : link_ok rc = true -> exit_area rc s u ->
   forall p y, saved rc s p y -> at_slot s (depth rc) <= p <= stack s \/ p = tls s + 16.
 Proof.
   intros Linked Area p y Word. pose proof (exit_nonneg _ _ _ Area).
-  destruct (exit_link _ _ _ Area Linked) as [Base (d & Thread & Range)].
-  unfold saved in Word. rewrite Linked in Word. unfold at_slot in *.
+  assert (Slots : 8 <= cx_base (rc_cx rc) <= depth rc /\
+    exists d, slot (rc_cx rc) KThread = Some d /\ 8 <= d <= depth rc).
+  { unfold link_ok in Linked. destruct (rc_framed rc) eqn:F; [now apply (exit_link _ _ _ Area)|].
+    destruct (slot _ KThread) as [d|]; [|discriminate]. unfold SelectInstall.slot_test in Linked.
+    rewrite !andb_true_iff,!Z.leb_le in Linked. split; [lia|exists d; split; [reflexivity|lia]]. }
+  destruct Slots as [Base (d & Thread & Range)].
+  unfold saved in Word. unfold at_slot in *.
   destruct Word as [[-> _]|[[-> _]|[(e & Slot & -> & _)|[(r & e & Save & -> & _)|Link]]]]; try lia.
   - rewrite Thread in Slot. injection Slot as <-. lia.
   - pose proof (exit_saves _ _ _ Area r e Save). lia.
+  - destruct (rc_framed rc); lia.
 Qed.
 
 Theorem store_frame md outer cs s v links pm rc st u z a value :
-  chain md outer cs s v links -> body pm rc s st v -> rc_framed rc = true -> exit_area rc s u ->
+  chain md outer cs s v links -> body pm rc s st v -> link_ok rc = true -> exit_area rc s u ->
   (forall x, reserved outer x -> x < a \/ a + Z.of_nat (size_bytes z) <= x) ->
   let t := set_bytes (write_at z (bytes v) a value) v in
   chain md outer cs s t links /\ body pm rc s st t.

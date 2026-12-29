@@ -246,7 +246,8 @@ Proof.
       ptr q d t k z entry ls K ro arrays side prior Built Labels X Frame Kind Width Class DataOK
       Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span Reg AtIndex Offset Slot Access Input Lower
       Root Link
-      (SelectRuntime.ready_file _ _ _ Ready) (conj Count (fun _ => conj Program (conj Ready
+      (report_at w md os a c entry _ u K m ro (lc_frame cur) p _ slotP _ _ _ _
+        Ready Active Plan Ctx Body (proj1 Current) PI Use Bits LP) (conj Count (fun _ => conj Program (conj Ready
         (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip)))))
       H Chain Body Room _ Placed Interior _).
     { intros next More. apply (Typed _ _ Ready). exists ticks,init,first. split; [exact Negative|].

@@ -179,7 +179,7 @@ Proof.
     destruct (written_live _ _ _ _ _ _ _ _ z Heap Root Pass) as (obj & Kept & Found & Alive & Low & High).
     refine (store_payload md a hs ge (cuts os md) (rep os md (inv w md os a ge)) c (fn x) (context x)
       st st locals cs (b_label b) ins (trail ++ extra) rest (b_jump b) m fuel u v K ro arrays _ cap q addr
-      (operand_size z) 1 q addr delta d t k z (S (start os x)) entry ls Width Class DataOK Chain Body Frame Room
+      (operand_size z) 1 q addr delta d t k z (S (start os x)) entry ls Width Class DataOK Chain Body (SelectPanic.framed_link _ Frame) Room
       eq_refl eq_refl _ Heap Root (Doomed.raw_access_uses _ _ _ _ _ Raw) Q (Z.le_refl _) Pass Last (rt_refl _ _ _) Ghost Q
       (eq_sym Exact) (Typed _ _ Ready Reach) Payload Nonempty _ _ _).
     + intros OldBody. apply scratch_body; auto.

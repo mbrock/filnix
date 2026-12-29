@@ -34,7 +34,7 @@ Definition load_ok x p ptr delta n r al d k t :=
   match integer_load t k, nm_find p (rc_reg rc), nm_find d (rc_reg rc),
     slot (rc_cx rc) (KLower (KTmp p)), access_offset_ok x delta with
   | Some z, Some _, Some _, Some _, true =>
-    rc_framed rc && has_kind x n r al && (operand_size z <=? n) &&
+    SelectPanic.link_ok rc && has_kind x n r al && (operand_size z <=? n) &&
     temp x p P && kept x p && temp x d k && kept x d &&
     match delta with Some _ => temp x ptr P && negb (kept x ptr) | None => name_eqb p ptr end
   | _,_,_,_,_ => false end.

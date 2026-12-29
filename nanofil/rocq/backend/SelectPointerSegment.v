@@ -32,7 +32,7 @@ Theorem pointer_segment {functions : FileCall.table} os md x {rt} (a : addresses
   let tail := reads ++ rflight_store rc d in let lines := checked_lines rc p delta side 8 Read 8 tail in
   let base := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
-  In x (items md) -> rc_framed rc = true ->
+  In x (items md) -> SelectPanic.link_ok rc = true ->
   In (mkKind 8 false 8) (access_check_kinds (pl_blocks pl)) ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   nm_find d (rc_reg rc) = Some r -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some dest ->
@@ -47,7 +47,7 @@ Theorem pointer_segment {functions : FileCall.table} os md x {rt} (a : addresses
   lookup p (view pm st) = Some (WPtr (mkPtr (get_reg S64 (home_register src) u) cap)) ->
   st (pm_lower pm p) = CCap cap -> lower_on K m ro u base cap -> linked_lower rt ro base cap ->
   retained_on w md c l u K ro arrays -> within c entry -> slot_ok rc entry u dest -> active md entry l u ->
-  FileCall.ready md c -> limit (call_machine c) <= stack u <= stack (call_machine c) ->
+  report_ready w md c rc entry u K m ro off cap ->
   reuse_at w md ge c l side prior -> placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
   (forall out v more arr lw k, let next := cursor f out locals cs b rest j m fuel in
     local_path ge lo [d] first next -> active md entry next v -> mapped v = mapped u -> local_bytes entry u v ->
@@ -58,7 +58,7 @@ Theorem pointer_segment {functions : FileCall.table} os md x {rt} (a : addresses
 Proof.
   intros f pl rc lo pm cut raw check ins first l run reads tail lines base Built Labels X Frame Kind Plan Ctx
     Reg Wide Dest Member Unique Home RootSlot Saved Lead Gap Skip Trail Fold Q U Ghost Src Index Offset Slot Access
-    Input Lower Root Link H Bounds Good Rep Ready Stack Earlier Here Inside Exit.
+    Input Lower Root Link H Bounds Good Rep Report Earlier Here Inside Exit.
   assert (Start : lreachable ge lo first l) by now apply skip_locations.
   assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
   set (v := get_reg S64 (home_register src) u).
@@ -67,7 +67,7 @@ Proof.
     side 8 Read 8 prior w c K ro arrays u base Earlier (retained_heap _ _ _ _ _ _ _ _ H) Root
     Offset Gap Skip Fold Input Lower Fits ltac:(lia) Q U Ghost Inventory) as [Half Path].
   refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p src off delta amount cap side 8 Read 8 pc tail
-    Built Labels X Frame Kind Ready Stack H Root Link Src Index Slot Access Start Half _ _ Here Inside _ _).
+    Built Labels X Frame Kind Report H Root Link Src Index Slot Access Start Half _ _ Here Inside _ _).
   - unfold supported_check. intuition lia.
   - discriminate.
   - intros why Fail. exact (Path _ Fail).

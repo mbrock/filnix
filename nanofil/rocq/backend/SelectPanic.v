@@ -18,6 +18,9 @@ Definition link_ok rc := if rc_framed rc then true else
   | Some d => slot_test rc d && slot_test rc (cx_base (rc_cx rc)) && (16 <=? cx_base (rc_cx rc))
   | None => false end.
 
+Lemma framed_link rc : rc_framed rc = true -> link_ok rc = true.
+Proof. unfold link_ok. now intros ->. Qed.
+
 Section Link.
 Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout)
   (post : option target -> lconfig -> machine -> Prop) (l : lconfig).
@@ -32,11 +35,13 @@ Qed.
 Lemma link_run {functions : FileCall.table} rc s u pc tail origin : link_ok rc = true -> frame rc s u -> exit_area rc s u ->
   within c s -> tls s = tls (call_machine c) ->
   symbol_address rt (origin_label (cx_name (rc_cx rc)) "c") = Some origin ->
-  (forall j v, stack v = stack u -> fragment (FileCall.result functions) a c ge lo post tail j l v) ->
+  (forall j v, stack v = stack u -> get_reg S64 RAX v = get_reg S64 RAX u ->
+    get_reg S64 RCX v = get_reg S64 RCX u -> mapped v = mapped u -> private_change (call_machine c) u v ->
+    fragment (FileCall.result functions) a c ge lo post tail j l v) ->
   fragment (FileCall.result functions) a c ge lo post (rpanic_link rc ++ tail) pc l u.
 Proof.
   intros Ok (BP & _ & _ & _ & Words) Area [High Limit] TLS Origin Next.
-  unfold rpanic_link,link_ok in *. destruct (rc_framed rc); [apply Next; reflexivity|].
+  unfold rpanic_link,link_ok in *. destruct (rc_framed rc); [apply Next; try reflexivity; intros x _; auto|].
   destruct (slot _ KThread) as [d|] eqn:Slot; [|discriminate].
   set (base := cx_base (rc_cx rc)) in *.
   unfold slot_test in Ok. rewrite !andb_true_iff,!Z.leb_le in Ok.
@@ -102,7 +107,10 @@ Proof.
     match goal with |- context [set_reg S64 RDX (effective_address _ _) _] =>
       lazymatch goal with |- ?f ?v => set (out := v) end end.
     eapply before_report with (v:=set_bytes (write_at S64 (bytes out) (tls s + 16) (get_reg S64 RDX out)) out);
-      [|apply Next; reflexivity].
+      [|apply Next; try reflexivity].
+    2: { intros x Away. split; [|reflexivity]. unfold out,t. cbn [bytes set_bytes set_reg].
+         pose proof (exit_limit _ _ _ Area). unfold at_slot,stack_slack in *.
+         unfold write_at. rewrite !write_bytes_outside by (cbn; lia). reflexivity. }
     eapply decoded_move with (i:=IStore S64 RDX (mkAddress RSI 16)); [auto|reflexivity| |].
     + intros p n need Touch. cbn [attempted touches ordinary_footprint] in Touch. rewrite (Thread out T) in Touch.
       injection Touch as <- <- <-. right; left. change (operand_size S64) with 8. intuition lia.

@@ -28,7 +28,7 @@ Definition pointer_ok x p ptr delta d :=
   match nm_find p (rc_reg rc), nm_find d (rc_reg rc), slot (rc_cx rc) (KLower (KTmp p)),
     slot (rc_cx rc) (KLower (KTmp d)), access_offset_ok x delta with
   | Some _, Some _, Some _, Some _, true =>
-    rc_framed rc && has_kind x 8 Read 8 && negb (temp_is_w rc d) &&
+    SelectPanic.link_ok rc && has_kind x 8 Read 8 && negb (temp_is_w rc d) &&
     temp x p P && kept x p && temp x d P && kept x d &&
     match delta with Some _ => temp x ptr P && negb (kept x ptr) | None => name_eqb p ptr end
   | _,_,_,_,_ => false end.
