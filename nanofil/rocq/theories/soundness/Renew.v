@@ -314,7 +314,10 @@ Proof.
   destruct bd; unfold half_bound.
   - (* upper: the address does not wrap, so it lies at or above the base *)
     replace b with (U + e) in * by (rewrite Haddr; apply (Z.mod_unique _ _ 0); lia).
-    replace (base <=? U + e) with true by (symmetry; apply Z.leb_le; lia). reflexivity.
+    replace (base <=? U + e) with true by (symmetry; apply Z.leb_le; lia).
+    destruct life'; [reflexivity|].
+    destruct Hobj as [(_ & Hlife) | (-> & _)]; [specialize (Hlife eq_refl); lia|].
+    symmetry. apply Z.leb_gt. lia.
   - destruct Hobj as [(-> & Hlife) | (-> & ->)].
     + (* lower, the object as it was: live, since a freed object is empty *)
       destruct life'; [|specialize (Hlife eq_refl); lia].

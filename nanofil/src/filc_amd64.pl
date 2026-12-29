@@ -3055,12 +3055,10 @@ or_limit_terms -->
 
 /* half_bounds(+Bound, +Selection, +Size, +Write, +Fail)//: a half check's
    tests (docs/half.md), with ptr in %rax and lower in %rcx, neither
-   null test nor the known bound. upper: split's upper test, then the
-   read-only test for a write as access_check//2 makes it (a freed
-   object has upper = lower, so this fails for it). lower: lower =< ptr
-   compared signed, since an access below a low object may wrap below 0,
-   then the free flag, and for a write the read-only one, as a renew
-   tests them: the upper the earlier check saw holds until a free. %rdx
+   null test nor the known bound. The upper test uses split's comparison.
+   The lower test compares signed, since an address may wrap below 0.
+   Both test FREE because a redirected lower can name a different empty
+   object. A write also tests the read-only bit in the same byte. %rdx
    is scratch. tests/half_smt.py proves both equivalent to Fil-C's check. */
 half_bounds(upper, Selection, Size, Write, Fail) -->
     [ins(mov, q, [mem(-16, rcx), reg(rdx)]),
@@ -3068,7 +3066,7 @@ half_bounds(upper, Selection, Size, Write, Fail) -->
     borrow_check(Selection, Size, Fail),
     [ins(cmp, q, [reg(rdx), reg(rax)]),
      ins(ja, none, [sym(Fail)])],
-    write_check(Write, Fail).
+    flags_check(Write, Fail).
 half_bounds(lower, _, _, Write, Fail) -->
     [ins(cmp, q, [reg(rcx), reg(rax)]),
      ins(jl, none, [sym(Fail)])],

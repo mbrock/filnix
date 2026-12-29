@@ -9,6 +9,42 @@ instructions, and a ranked plan. It is separate from the semantic
 campaign ([campaign.md](campaign.md)): nothing here weakens a check,
 and safety decisions are flagged for review before implementation.
 
+## Upper reads test the free flag
+
+An [upper half check](half.md) now tests the free flag before a read.
+On 29 December 2026 we compared the same `-O` builds with and without
+`testb $4,-2(%rcx); jnz` at 12,400 sites. The five benchmark binaries
+gained 24,800 instructions. Their combined `.text` grew from 16,061,504
+to 16,185,360 bytes (+0.77%). The geometric mean of the ratios of median
+retired user instructions rose 0.68%.
+
+We ran `bench/run.py` on CPU 6 of swa for nine shuffled rounds. Each
+time column gives median task-clock milliseconds and the full range.
+Proof builds kept the machine busy, so we disabled the quiet-core wait
+(`--busy 2`). The geometric mean of the median time ratios rose 1.50%,
+but individual rounds ranged from −4.34% to +6.81%. Every pair of time
+ranges overlaps. These runs do not establish a slowdown.
+
+| Workload | Before (ms) | With FREE (ms) | Instructions |
+|---|---:|---:|---:|
+| zlib -6 text | 421 (398–455) | 419 (374–491) | +0.30% |
+| zlib -d text | 57 (52–62) | 56 (51–62) | +2.00% |
+| bzip2 -9 text | 798 (730–862) | 793 (759–883) | +0.96% |
+| bzip2 -d text | 384 (342–415) | 393 (361–669) | +1.22% |
+| lz4 -1 random | 67 (56–80) | 68 (59–77) | −0.10% |
+| lz4 -9 text | 455 (417–505) | 469 (435–528) | +0.43% |
+| lz4 -d text | 66 (57–81) | 65 (53–74) | +0.04% |
+| Lua int | 139 (130–158) | 147 (139–163) | +0.46% |
+| Lua tab | 110 (106–126) | 118 (106–125) | +0.61% |
+| Lua str | 1381 (1084–1965) | 1406 (1113–1676) | +0.51% |
+| SQLite | 2651 (2445–2966) | 2667 (2503–3234) | +1.03% |
+
+The compression workloads loop over arrays. Among them, zlib
+decompression showed the largest relative increase in instructions.
+SQLite added the most instructions in absolute terms (179 million).
+The counters cover the whole program, so they cannot identify the
+individual reads that ran most often.
+
 ## Slow-call experiment (10 November 2026, based on `960063d78875`)
 
 **Current `-O`: 1.63× filcc `-O2`'s time, 2.18× its instructions.**

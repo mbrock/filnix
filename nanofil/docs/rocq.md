@@ -1190,9 +1190,12 @@ The half check needed three facts that nothing stated before:
   whole check fails. Native addresses are unsigned, so `objects_fit`
   now says each object lies in [0, 2^48], and InterpRuntime's `ready`
   says so of every object below Next.
-- **A freed object is empty.** A lower half check fails on any freed
-  object, while the whole check fails there only if the bounds are
-  empty. Free and the end of an invocation always empty them
+- **A freed object is empty.** Both halves require a live object.
+  The full check rejects every access to a freed object because its
+  bounds are empty. The native upper read tests FREE even if the
+  upper comparison passes. This lets `half_check_correct` use the
+  mapped header without assuming that the address still lies above
+  the base it names. Free and the end of an invocation always empty the bounds
   (`lifetime_step`, `region_step`), but a memory the runtime is ready
   in could hold a freed object with bounds, if a run started in one.
   A new readiness obligation, `freed_bounds`, says it does not

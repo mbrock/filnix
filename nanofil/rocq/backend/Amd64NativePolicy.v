@@ -22,7 +22,8 @@ Local Open Scope Z_scope.
 
     A full check requires a nonzero base and both unsigned
     bounds. An upper [[half_check]] omits the lower comparison.
-    Both paths inspect the flags byte only for a write. *)
+    Both halves inspect the free flag even on a read. A full
+    check needs the flags byte only for a write. *)
 
 Definition native_base s :=
   get_reg S64 RCX s <> 0 /\ get_reg S64 RCX s <= get_reg S64 RAX s.
@@ -48,7 +49,8 @@ Definition native_policy s side n rights al :=
   get_reg S64 RAX s mod al = 0 /\
   match side with
   | None => native_base s /\ native_upper s n (rights_write rights)
-  | Some Upper => native_upper s n (rights_write rights)
+  | Some Upper => native_upper s n (rights_write rights) /\
+                  (rights_write rights = false -> native_flags s 4)
   | Some Lower => native_lower s (rights_write rights)
   end.
 
@@ -245,8 +247,14 @@ Proof.
   pose proof (tests_align al dst A) as Align.
   pose proof (tests_upper k dst N) as UpperTest.
   destruct side as [[|]|]; eapply tests_iff.
-  - exact (tests_app _ _ _ _ UpperTest Align).
-  - intro s. unfold native_policy. tauto.
+  - assert (Free : tests (if ck_write k then [] else
+        [ins "test" "b" [imm 4; mem (-2) "rcx"]; ins0 "jnz" [sym dst]])
+        (fun s => ck_write k = false -> native_flags s 4)).
+    { destruct (ck_write k).
+      - eapply tests_iff; [exact (tests_write false dst)|]. intuition discriminate.
+      - eapply tests_iff; [apply tests_flags; left; reflexivity|]. intuition. }
+    exact (tests_app _ _ _ _ (tests_app _ _ _ _ UpperTest Free) Align).
+  - intro s. unfold native_policy, k. cbn [ck_write ck_size]. tauto.
   - assert (Mask : (if ck_write k then 6 else 4) = 4 \/ (if ck_write k then 6 else 4) = 6).
     { destruct (ck_write k); auto. }
     exact (tests_app _ _ _ _
@@ -312,7 +320,9 @@ Proof.
     { intros [Mapped [End Flags]]. split; [exact Mapped|]. split; [lia|].
       destruct rights, need; try discriminate; auto. }
     destruct side as [[|]|].
-    + exact (UpperBound Bounds).
+    + destruct Bounds as [Upper Free]. split; [exact (UpperBound Upper)|].
+      destruct rights, need; try discriminate; auto.
+      intros _. apply flags_for_read. exact (proj2 (proj2 Upper) eq_refl).
     + destruct Bounds as [Signed Flags]. split; [exact Signed|].
       destruct rights, need; try discriminate; try exact Flags.
       now apply flags_for_read.

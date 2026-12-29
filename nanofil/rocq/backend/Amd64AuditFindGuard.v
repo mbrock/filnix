@@ -189,7 +189,8 @@ Local Definition comparison_offset al := if (al =? 1)%Z then 3 else 5.
 Local Definition comparison_branch side r :=
   match side with
   | Some Lower => "jl"
-  | _ => match r with Read => "jb" | Write => "ja" end
+  | Some Upper => "ja"
+  | None => match r with Read => "jb" | Write => "ja" end
   end.
 
 Local Lemma comparison_code cx g :

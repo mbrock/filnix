@@ -1,7 +1,7 @@
-/* Half checks (docs/half.md): after the call, s->z's check tests only
-   its upper bound, from the check of s->x before it. free sets the
-   object's upper to its lower, so the upper test alone must trap, with
-   the full check's "free object" text, after printing 1. */
+/* The check of s->x establishes the lower bound for s->z. After the
+   call, the upper half check tests the upper bound and the free flag.
+   After printing 1, the program must trap with the full check's
+   "free object" text. */
 // args: 1
 #include <stdio.h>
 #include <stdlib.h>

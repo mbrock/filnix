@@ -622,27 +622,37 @@ Proof.
   - unfold signed_at, sign_bit. rewrite wrap_small by apply get_reg_range. reflexivity.
 Qed.
 
-(** The validator establishes the bound that a half check omits.
-    For the upper half we use the earlier lower bound to rule out
-    a write below the base of a freed object. The lower half tests
-    the free flag itself and needs no such assumption. *)
+(** Both halves test the free flag. Matching the one-sided IR test
+    therefore needs no comparison with the base of a freed object. *)
 Theorem half_check_correct cx s m base r ro side n rights al :
   let k := mkKind n (rights_write rights) al in
   let a := get_reg S64 RAX s in
   header_at s base r ro -> object_region base (m_regions m) = Some r ->
-  supported_check n al -> (side = Upper -> base <= a) ->
+  supported_check n al ->
   exists pass,
     Ops.half_passes side m a n (object_cap base ro) rights al = Some (Some pass) /\
     decides (heap_check cx (HalfCheck side 0 n rights al) k) s (check_fail_label cx k) pass.
 Proof.
-  intros k a H R [N A] B.
+  intros k a H R [N A].
   exists (Ops.half_bound side a n base (r_end r) (r_life r)
           && negb (rights_write rights && ro) && (a mod al =? 0)).
   split.
   - destruct ro, rights; unfold Ops.half_passes, object_cap; rewrite R; reflexivity.
   - unfold heap_check. apply finish_check; [exact A|].
     destruct side.
-    + apply (upper_decides s base r ro k); auto.
+    + assert (E : Ops.half_bound Upper a n base (r_end r) (r_life r) =
+                  ((a + n <=? r_end r) && live_bit r)).
+      { unfold Ops.half_bound, live_bit. destruct (r_life r); now rewrite ?andb_true_r, ?andb_false_r. }
+      rewrite E, <- andb_assoc.
+      pose proof (end_decides s (check_fail_label cx k) n) as D. cbn zeta in D.
+      rewrite (lower_reg _ _ _ _ H), (end_word _ _ _ _ H) in D.
+      specialize (D (proj1 (lower_range _ _ _ _ H)) (end_mapped _ _ _ _ H) N).
+      apply (decides_app _ (write_check (ck_write k) (check_fail_label cx k) ++
+        (if ck_write k then [] else [ins "test" "b" [imm 4; mem (-2) "rcx"];
+                                     ins0 "jnz" [sym (check_fail_label cx k)]])) _ _ _ _ D).
+      intros _ t K. pose proof (lower_flags_decide t base r ro (ck_write k)
+        (check_fail_label cx k) (header_kept _ _ _ _ _ K H)) as Flags.
+      unfold k. unfold k in Flags. destruct rights; exact Flags.
     + destruct (lower_reading _ _ _ _ H) as [L P]. fold a in P.
       assert (E : Ops.half_bound Lower a n base (r_end r) (r_life r) =
                   ((signed_at S64 (get_reg S64 RCX s) <=? signed_at S64 a) && live_bit r)).
@@ -664,30 +674,6 @@ Qed.
     The IR proof [Renew.half_access] allows the object to have died
     since then. We use its conclusion to compare the emitted half
     check directly with a full check in the current memory. *)
-
-(** The validator limits the distance between the two addresses.
-    An upper half check moves forward by less than the distance
-    from a user address to the end of the machine address space. *)
-Lemma known_lower m base ro old span prior align a n delta :
-  access_res m (raw_address old 0) (object_cap base ro) span prior align = Some ok ->
-  Runtime.objects_fit (m_regions m) ->
-  a mod 2 ^ 64 = (old + delta) mod 2 ^ 64 ->
-  0 < span -> Validate.half_known Upper 0 n delta 0 span = true ->
-  base <= raw_address a 0.
-Proof.
-  intros P Fit D S K.
-  rewrite (Renew.half_address _ _ _ 0 0 D).
-  unfold Validate.half_known, Validate.near_offset in K. cbv zeta in K.
-  repeat rewrite andb_true_iff in K.
-  destruct K as [[[[ _ E] _] _] B]. apply Z.leb_le in E, B.
-  unfold access_res, object_cap, cap_access_res in P.
-  destruct ro; destruct (object_region base (m_regions m)) as [reg|] eqn:R;
-    try discriminate P;
-    destruct ((base <=? raw_address old 0) && (raw_address old 0 + span <=? r_end reg)) eqn:L;
-    try discriminate P;
-    apply andb_true_iff in L as [L U]; apply Z.leb_le in L,U;
-    destruct (Fit _ _ R); rewrite Z.mod_small; lia.
-Qed.
 
 (** Once an earlier access covers the omitted bound, the emitted
     half check and a full IR check make the same decision. They may
@@ -711,9 +697,7 @@ Proof.
   intros k a c H R N P Fit Stay Empty D S K.
   assert (W : raw_address a 0 = a).
   { unfold raw_address. rewrite Z.add_0_r. apply Z.mod_small. apply get_reg_range. }
-  assert (B : side = Upper -> base <= a).
-  { intros ->. rewrite <- W. exact (known_lower _ _ _ _ _ _ _ _ _ _ P Fit D S K). }
-  destruct (half_check_correct cx s m base r ro side n rights al H R N B)
+  destruct (half_check_correct cx s m base r ro side n rights al H R N)
     as [pass [T Run]].
   exists pass. split; [|exact Run].
   pose proof (Renew.half_access before m c old a 0 span prior align tt side 0 n rights

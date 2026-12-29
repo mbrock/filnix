@@ -33,7 +33,8 @@ For every bound, selection, size and rights:
 
 which is Fil-C's full check (filc_amd64:access_check//2 without its
 alignment test, which a half check repeats unchanged). No header byte is
-read at a null lower.
+read at a null lower. We also check that a read fails if the collector
+redirects the lower word to a different empty object with FREE set.
 
 Run from nanofil/:  python3 tests/half_smt.py   (needs z3-solver)
 Use --parallel for the full matrix, in independent per-size processes.
@@ -161,6 +162,17 @@ def main():
     freed, readonly = z3.Bools("freed readonly")
     failures = 0
     for (bound, sel, size, write), lines in sorted(emitted().items()):
+        if bound == "upper" and not write:
+            # The original array was below the free singleton. Its old
+            # address can pass the singleton's upper comparison alone.
+            address, singleton = z3.BitVecs("address singleton", 64)
+            accepted, safe = run(lines, address, singleton, singleton, flags_byte)
+            s = z3.Solver()
+            s.add(z3.UGE(singleton, 16), flags_byte & 4 != 0,
+                  z3.Or(accepted, z3.Not(safe)))
+            if s.check() != z3.unsat:
+                print(f"upper {sel} read size {size}: redirected FREE check failed")
+                failures += 1
         # e is E (upper) or -F' (lower), both in [0, 2^62].
         if bound == "upper":
             ptr = ptr1 + e

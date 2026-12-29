@@ -1,0 +1,8 @@
+<block id="b-2026-12-29-upper-read-free" kind="finding" actor="T-01a2bf91-8e34-74e4-ad2b-743c9b61834c" created="2026-12-29T03:40:28Z">
+  <title>Upper half checks now test the free flag on reads</title>
+  <about path="nanofil/src/filc_amd64.pl"/>
+  <tag name="formal"/>
+  <p>In the proof model, an array read through a freed pointer could pass an upper half check. If the pointer named a shared empty object at 16384, an eight-byte read at 8200 passed because 8208 was below 16384. The pinned collector never redirects a pointer in a frame slot this way.</p>
+  <p>Nanofil now tests the free flag before the read. The processor rejects the read even in that example, so the proof no longer needs to trace the pointer back to the original array.</p>
+  <p>The two extra instructions per site added 0.77% to the benchmark binaries’ code size and 0.68% to retired instructions. The <a path="nanofil/docs/perf.md">timing ranges</a> overlapped on every workload.</p>
+</block>

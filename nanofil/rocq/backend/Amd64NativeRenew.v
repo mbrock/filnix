@@ -98,7 +98,7 @@ Proof.
   destruct (half_distance _ _ _ _ Known) as [Near Direction].
   split; [exact Aligned|].
   destruct side.
-  - split; [|exact Tests]. unfold native_base.
+  - split; [|exact (proj1 Tests)]. unfold native_base.
     rewrite Base, Address, wrap_small by lia. lia.
   - destruct Tests as [Signed Flags].
     assert (Low : signed_at S64 (get_reg S64 RCX s) = get_reg S64 RCX old).

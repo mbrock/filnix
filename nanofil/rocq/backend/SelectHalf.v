@@ -11,9 +11,8 @@ From Backend Require Import Layout EmitInst Amd64Word Amd64Memory Amd64Machine
 Import ListNotations.
 Local Open Scope Z_scope.
 
-(** A lower bound check tests the flag on every access. An upper
-    bound check does so only for writes. A read could otherwise
-    pass if the collector moved the upper bound above the address. *)
+(** This proof covers lower bound checks and upper bound checks
+    for writes. The emitter also tests the free flag on upper reads. *)
 Definition tests_free side r := side = Lower \/ r = Write.
 
 Definition half_agrees side m a n c r al := exists pass,
@@ -53,7 +52,7 @@ Lemma upper_write cx u b obj ro n al :
     (((a+n <=? r_end obj) && (live_bit obj && negb ro)) && (a mod al =? 0)).
 Proof.
   intros H [Width Align] k a. unfold heap_check. apply finish_check; [exact Align|].
-  unfold upper_check. apply decides_app.
+  cbn [k ck_write]. rewrite app_nil_r. unfold upper_check. apply decides_app.
   - pose proof (end_decides u (check_fail_label cx k) n) as D. cbn zeta in D.
     rewrite (lower_reg _ _ _ _ H),(end_word _ _ _ _ H) in D.
     apply D; [apply (lower_range _ _ _ _ H)|apply (end_mapped _ _ _ _ H)|exact Width].
@@ -100,8 +99,8 @@ Proof.
       * destruct Test as [Bad| ->]; [discriminate|].
         pose proof (upper_write cx u b obj (ro b) n al H Width) as D.
         unfold live_bit in D. rewrite Life in D. destruct (ro b); cbn [half_passes object_cap] in Half;
-          rewrite Found in Half; injection Half as <-; exact D.
-      * destruct (half_check_correct cx u m b obj (ro b) Lower n r al H Found Width ltac:(discriminate)) as (answer & Pass & D).
+          rewrite Found in Half; unfold half_bound in Half; rewrite Life in Half; injection Half as <-; exact D.
+      * destruct (half_check_correct cx u m b obj (ro b) Lower n r al H Found Width) as (answer & Pass & D).
         rewrite Half in Pass. now injection Pass as <-.
     + rewrite (empty_access _ _ _ _ _ _ _ _ Found (freed_end _ _ _ _ H Life) (proj1 (proj1 Width))) in Eq.
       injection Eq as <-. exact (dead_half _ _ _ _ _ _ _ _ _ H Life Test Width).

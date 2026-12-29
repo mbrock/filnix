@@ -86,7 +86,8 @@ Qed.
 Definition half_lines fail side kind :=
   match side with
   | Lower => lower_only fail (ck_write kind)
-  | Upper => upper_check kind fail
+  | Upper => upper_check kind fail ++
+      (if ck_write kind then [] else [ins "test" "b" [imm 4; mem (-2) "rcx"]; ins0 "jnz" [sym fail]])
   end.
 
 Definition half_rows (k : knowledge) cx side n r al :=
@@ -125,8 +126,14 @@ Proof.
     rewrite length_app, repeat_app.
     eapply segment_join with (mid := k).
     + destruct side.
-      * apply (upper_segment _ _ _ _ _ _ root);
-          [exact (proj1 Supported)|exact Lower|exact Scratch|exact Known|exact Handler].
+      * cbn [half_lines]. rewrite length_app, repeat_app.
+        eapply segment_join with (mid := k).
+        -- apply (upper_segment _ _ _ _ _ _ root);
+             [exact (proj1 Supported)|exact Lower|exact Scratch|exact Known|exact Handler].
+        -- destruct (ck_write kind); [apply segment_nil|].
+           cbn [List.length repeat]. eapply segment_cons with (mid := k).
+           { apply segment_next. exact (test_flags _ _ _ _ _ _ 4 eq_refl Lower Known). }
+           eapply segment_test; [apply explain_local; now destruct k|exact Handler].
       * exact (lower_only_segment _ _ _ _ _ _ _ _ _ Lower Known Handler).
     + apply alignment_segment; [exact (proj2 Supported)|exact Handler].
   - apply grant_learned.

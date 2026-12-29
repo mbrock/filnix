@@ -493,7 +493,7 @@ Proof using Type.
   intros H Hlt E. cbn [op_res op_res_int fmt_of]. rewrite E, cap_eqb_same, (located_access _ _ _ _ _ _ _ H).
   destruct H as [Hc [Hr Hl] Ha H1 H2 Hs H3 Hw]. rewrite Ha, Hc. unfold half_passes, pl_cap.
   assert (Hb : half_bound bd (ptr_addr q + lo) (hi - lo) (pl_base pl) (r_end (pl_reg pl)) (r_life (pl_reg pl)) = true).
-  { destruct bd; cbn [half_bound]; [apply Z.leb_le; lia|]. rewrite Hl.
+  { rewrite Hl. destruct bd; cbn [half_bound]; [apply Z.leb_le; lia|].
     assert ((2 ^ 63 <=? ptr_addr q + lo) = false) as -> by (apply Z.leb_gt; lia). apply Z.leb_le. lia. }
   assert (Hm : ((ptr_addr q + lo) mod al =? 0) = true) by (apply Z.eqb_eq; exact H3).
   destruct (pl_ro pl) eqn:Ero; cbv beta zeta; rewrite Hr; cbv beta iota zeta; rewrite Hb, Hm.

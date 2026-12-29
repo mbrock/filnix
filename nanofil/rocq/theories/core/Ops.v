@@ -213,17 +213,16 @@ Definition renew_res (r : res unit) (p : ptr) (m : mem) : option (res word) :=
 
 (** At run time, a [[half_check|half check]] tests only one end of an
     object's bounds because an earlier check already established the
-    other end. Given the selected bound, the access span, and the
-    object's region, [half_bound] tests `b + size <= end` for an [Upper]
-    check, and tests that the object is [Live] with `base <= b` in
-    signed 64-bit arithmetic for a [Lower] check. *)
+    other end. Both checks require a [Live] object. An [Upper] check
+    tests `b + size <= end`. A [Lower] check compares `base <= b` in
+    signed 64-bit arithmetic. *)
 Definition half_bound (bd : bound) (b size base end_ : Z) (l : life) : bool :=
-  match bd with
-  | Upper => b + size <=? end_
-  | Lower =>
-      match l with
-      | Freed => false
-      | Live => base <=? (if 2 ^ 63 <=? b then b - 2 ^ 64 else b)
+  match l with
+  | Freed => false
+  | Live =>
+      match bd with
+      | Upper => b + size <=? end_
+      | Lower => base <=? (if 2 ^ 63 <=? b then b - 2 ^ 64 else b)
       end
   end.
 

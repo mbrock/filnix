@@ -782,6 +782,8 @@ follows:
 	subq $8, %rdx
 	cmpq %rdx, %rax
 	ja .Lsum..fail.8.0.8
+	testb $4, -2(%rcx)
+	jnz .Lsum..fail.8.0.8
 	testb $7, %al
 	jnz .Lsum..fail.8.0.8
 	movq -8(%rcx), %rdx
@@ -822,10 +824,11 @@ follows:
 reloaded from its frame slot at `-152(%rbp)`, which is a root. The int
 load's check is the same as before, without the borrow test, which
 checks of at most 16 bytes do not need ([docs/perf.md](perf.md) item
-6a). The pointer load's check of `c: n->next` tests only the upper end:
-the int load's check just before proved `n`'s object not null and its
-address at or above lower, so `-O`'s combined checks make it a half
-check ([docs/half.md](half.md)). The pointer load reads the aux word at
+6a). The int load's check proved that `n`'s object was not null and its
+address was at or above the lower bound. The [half check](half.md) for
+`c: n->next` therefore compares only the upper end. It also tests the
+free flag with `testb $4, -2(%rcx)` before checking alignment.
+The pointer load reads the aux word at
 `-8(%rcx)`. If the object
 has an aux array, it takes the loaded pointer's lower from the matching
 aux slot, unboxing it when the low bit says it is boxed. An object

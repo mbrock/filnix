@@ -1138,7 +1138,7 @@ renew_res(trap(Why), ptr(_, Cap), mem(_, Rs, _, _), Res) :-
 % half_passes(+Bound, +Mem, +B, +Size, +Cap, +Rights, +Align, -Passes):
 % Passes is true when a half check's native test passes at address B
 % (filc_amd64's half_bounds//5): upper, B + Size =< upper; lower, B
-% taken signed at or above lower and the object not freed; then not
+% taken signed at or above lower. Both require a live object, not
 % read-only for a write, and aligned. Fails for a capability that is not
 % an object's, whose header no half check may read.
 half_passes(Bound, mem(_, Rs, _, _), B, Size, Cap, Rights, Align, Passes) :-
@@ -1151,9 +1151,8 @@ half_passes(Bound, mem(_, Rs, _, _), B, Size, Cap, Rights, Align, Passes) :-
     ;   Passes = false
     ).
 
-half_bound(upper, B, Size, _, End, _) :- B + Size =< End.
-half_bound(lower, B, _, Base, _, Life) :-
-    Life \== freed,
+half_bound(upper, B, Size, _, End, live) :- B + Size =< End.
+half_bound(lower, B, _, Base, _, live) :-
     ( B >= 1 << 63 -> S is B - (1 << 64) ; S = B ),
     S >= Base.
 

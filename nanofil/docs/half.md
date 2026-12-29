@@ -100,18 +100,20 @@ Strict SSA's `definitions_dominate` makes Q1's definition dominate the
 half check. With rule 2 that is round 4's argument (m7.md, the addendum's
 lemma): at the half check, P1 and Q1 hold the values C1 checked, and P
 is computed from the same base value. There is no dataflow and no kill
-list. Nothing between C1 and C can falsify the facts except a free, and
-each bound's test accounts for that:
-- `upper`: a free sets upper = lower ≤ P + Lo < P + Hi, so the upper
-  test itself fails.
-- `lower`: the FREE flag is tested.
+list. Only a free can invalidate the facts between C1 and C. Both
+halves test the FREE flag. Suppose a collector redirected a freed
+pointer's lower word to an empty object at 16384. An eight-byte read
+at 8200 would pass the upper comparison because 8208 ≤ 16384.
+The flag rejects the read without a proof that the pointer still
+names the original header. The pinned collector leaves frame slots
+alone (see [round 4](m7.md)).
 
 ## Interpreter rule (interp.pl)
 
 `half_check` with operands `[ptr(_, Cap1), ptr(A, Cap)]` and Cap1 ≠ Cap is
 `unchecked(alias)`. Otherwise it runs the check's whole `access_res/7` on
 P, and separately the native one-sided test (`half_passes/8`):
-- `upper`: B + Size ≤ upper.
+- `upper`: B + Size ≤ upper, and the object not freed.
 - `lower`: B taken signed ≥ lower, and the object not freed.
 - Then, for both, not read-only for a write, and aligned.
 
@@ -127,7 +129,7 @@ validator or pass mistake shows in difftest as a changed outcome.
 load of P, `half_bounds//5`, the check's `align_check`, then the access.
 - `upper`: split's upper test (`movq -16(%rcx), %rdx; subq $Size, %rdx;
   jb; cmpq %rdx, %rax; ja`, with local selection's borrow rule), then
-  `write_check` for a write.
+  `testb $4, -2(%rcx); jnz` for a read or the same test with `$6` for a write.
 - `lower`: `cmpq %rcx, %rax; jl`, then `testb $4` or `$6, -2(%rcx); jnz`,
   renewal's flags test.
 
@@ -138,7 +140,7 @@ from which test fired. So a half check that traps prints exactly the full
 check's text. `single_proofs` and the in-block proofs map Q to P, as for a
 check, so a reused access or renew of Q reloads P. The lines are the same
 under every `--bounds` shape. Compared with split's full check, a read
-saves 4 instructions (`upper`: the null and lower tests) or 5 (`lower`:
+saves 2 instructions (`upper`: the flags test replaces the null and lower tests) or 5 (`lower`:
 the null test and the upper's load, adjustment and compare, for one flags
 test). A write saves 4 or 7.
 
@@ -147,7 +149,9 @@ bounds, both selections, reads and writes, and sizes from 1 to 2^31 − 1:
 the emitted lines pass exactly when Fil-C's full check passes at the
 access, given the facts above. It reads them from the compiler, not from
 a transcription. Its assumptions are those of hoist_smt.py, plus the
-earlier check's success and the bounds on E and F.
+earlier check's success and the bounds on E and F. A separate case
+redirects a freed pointer to a higher empty object and checks that
+the emitted code still rejects the read.
 
 ## The pass (half_check.pl)
 
@@ -156,7 +160,7 @@ reachable block, it looks for a source, any heap proof of the forms in
 rule 1, whose pointer reaches one of the check's exact single-definition
 bases. The source must be earlier in the block or in a dominating block,
 shallowest dominator depth first. It takes the first source with a known
-bound: `lower` when F ≤ 0 (for a write that test also covers free), else
+bound: `lower` when F ≤ 0, else
 `upper` when E ≥ 0. As renewal does, it calls the validator's
 `pointer_distance/4` so as to make only what the validator accepts.
 `half_refines/2` accepts only checks replaced in place by half checks of
@@ -181,7 +185,8 @@ yet FREE (m7.md, round 4).
 
 ## Measured
 
-On swa (Ryzen 9 7950X3D) at 65872a9 plus this change. Executed checks
+These measurements predate the [FREE test on upper reads](perf.md#upper-reads-test-the-free-flag).
+We measured the original pass on swa (Ryzen 9 7950X3D) at 65872a9 plus this change. Executed checks
 come from `bench/profile/checks.py` (callgrind, perf.md item 16's
 counting). A half check with a lower test and no upper test is a
 lower-only run there, which is not counted as a check, as for filcc. Each
@@ -319,7 +324,8 @@ Plants, each caught and then restored:
 | emitter: `lower` without the free flag | half_smt.py, renew-trap (`half-free`) |
 | emitter: `lower` tests FREE only for a write | renew-trap (`half-readonly-lower`) |
 | emitter: `upper` without the read-only test | renew-trap (`half-readonly`) |
-| emitter: `upper` without its own upper test | renew-trap (`half-past`, `half-free-upper`) |
+| emitter: `upper` without its own upper test | renew-trap (`half-past`) |
+| emitter: `upper` reads without the free flag | half_smt.py (redirected pointer) |
 | emitter: half_check missing from `inst_check_kind` | renew-trap (link error) |
 | emitter: half proofs not in `single_proofs` | unit (a renew of a half check's proof) |
 | emitter: half proofs not in the block's proofs | unit (a reuse with Q defined twice) |

@@ -117,7 +117,7 @@ Proof.
 Qed.
 
 (** The upper bound occupies eight bytes and the flags occupy one.
-    A write check reads both, but neither line writes the header. *)
+    An upper half check reads both, but neither line writes the header. *)
 Lemma whole_safe w md v s K ro arrays cap cx side size rights al :
   retained_on w md c l s K ro arrays -> bytes v = bytes s -> mapped v = mapped s ->
   let lw := get_reg S64 RCX v in lower_on K (lc_mem l) ro s lw cap ->
@@ -148,7 +148,9 @@ Proof.
   { clearbody target. destruct Align as [->|[->|[->| ->]]]; cbn [align_check];
       repeat first [apply Forall_nil | apply Forall_cons | guard_line]. }
   destruct side as [[]|]; unfold guard_lines; cbn [Amd64Access.aligned_check heap_check]; fold k target.
-  - apply Forall_app. now split.
+  - apply Forall_app. split; [|exact Aligned]. apply Forall_app. split; [exact UpperLines|].
+    clearbody target. unfold k. destruct rights; [|constructor]. cbn [ck_write rights_write].
+    repeat apply Forall_cons; [guard_line..|constructor]. apply Header; [exact State|lia..].
   - apply Forall_app. split; [|exact Aligned]. clearbody target. unfold k. destruct rights; cbn [ck_write rights_write].
     all: repeat apply Forall_cons; [guard_line..|constructor]; apply Header; [exact State|lia..].
   - unfold access_check. apply Forall_app. split; [apply base_safe|]. apply Forall_app. now split.

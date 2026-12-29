@@ -59,14 +59,15 @@ Definition access_check (cx : ctx) (k : check_kind) : list line :=
 
 (** A [[half_check]] of the lower bound compares signed addresses so
     that a negative displacement cannot wrap below zero and pass.
-    The earlier check established the upper bound before a possible
-    free, so even a read must test the free flag here. *)
+    Both halves test the free flag. A redirected pointer can name
+    an empty object whose upper bound exceeds the address. *)
 Definition heap_check (cx : ctx) (c : op) (k : check_kind) : list line :=
   match c with
   | HalfCheck side _ _ _ _ =>
       let fail := check_fail_label cx k in
       match side with
-      | Upper => upper_check k fail
+      | Upper => upper_check k fail ++
+          (if ck_write k then [] else [ins "test" "b" [imm 4; mem (-2) "rcx"]; ins0 "jnz" [sym fail]])
       | Lower =>
           [ins "cmp" "q" [reg "rcx"; reg "rax"]; ins0 "jl" [sym fail];
            ins "test" "b" [imm (if ck_write k then 6 else 4); mem (-2) "rcx"];

@@ -13,7 +13,7 @@
 
     | Term | Tests |
     |---|---|
-    | `half_check(upper, Lo, Hi, Rights, Align)` | upper, then read-only for a write, and alignment |
+    | `half_check(upper, Lo, Hi, Rights, Align)` | upper, the free flag and read-only for a write, and alignment |
     | `half_check(lower, Lo, Hi, Rights, Align)` | lower (signed), the free flag and read-only for a write, and alignment |
 
     reading `[tmp(Q1), P]`, Q1 the earlier proof. It traps exactly where
@@ -113,8 +113,7 @@ half_insts([Inst0|Is0], I, L, Once, Dom, Sources, [Inst|Is]) :-
 /* known_bound(+Distance, +Lo, +Hi, +Lo1, +Hi1, -Bound): a check of
    [Lo, Hi) at P = P1 + Distance (modulo 2^64), after a passed check of
    [Lo1, Hi1) at P1, needs to test only Bound: lower when its end is at
-   or below the earlier end (one test fewer for a write, whose flag test
-   then covers free too), else upper when its start is at or above the
+   or below the earlier end, else upper when its start is at or above the
    earlier start. The distance is taken signed, and both differences
    must be far from 2^63, where an address could wrap. */
 known_bound(Distance, Lo, Hi, Lo1, Hi1, Bound) :-
