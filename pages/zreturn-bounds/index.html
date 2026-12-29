@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finding a missing lower-bound check in zreturn · Filnix</title>
+<meta name="description" content="Proving memory safety for one instruction in nanofil forced a line-by-line check of a Fil-C runtime helper and surfaced an out-of-bounds read in zreturn and zcall.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;display=swap">
+<link rel="stylesheet" href="../style.css">
+<style>
+:root { --cap: #08625f; --bad: #9a3248; --good: #2f6b3a; }
+.explainer { --measure: 70ch; }
+.explainer > h1 { font-size: 2.3rem; margin: 0.3rem 0 0.85rem; }
+.sub { color: #3d4449; font-size: 1.08rem; line-height: 1.45; margin: 0 0 1.4rem; text-align: start; }
+.meta { font: 500 0.82rem/1.5 var(--mono-font); color: var(--muted); text-align: start; }
+.card { background: #fff; border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; margin: 1.4rem 0; }
+.card svg { display: block; width: 100%; height: auto; }
+.card .cap { margin-top: 8px; color: var(--muted); font-size: 0.86rem; line-height: 1.4; text-align: start; }
+.runs { background: #fff; border: 1px solid var(--rule); border-radius: 8px; padding: 14px 16px; margin: 1.4rem 0; text-align: start; }
+.runs .row { display: flex; flex-wrap: wrap; gap: 6px; margin: 0.5rem 0 0.75rem; }
+.runs button { font: 500 0.84rem/1.3 var(--mono-font); padding: 5px 10px; border: 1px solid var(--rule); border-radius: 5px; background: var(--code-bg); color: var(--ink); cursor: pointer; }
+.runs button[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.runs .cmd { font: 500 0.84rem/1.4 var(--mono-font); color: var(--muted); margin: 0 0 0.5rem; }
+.runs pre { margin: 0; font-size: 0.82rem; }
+.runs .note { margin: 0.65rem 0 0; font-size: 0.9rem; color: #3d4449; text-align: start; }
+pre .bad { color: var(--bad); font-weight: 500; }
+pre .good { color: var(--good); font-weight: 500; }
+pre .c { color: var(--muted); }
+.bad { color: var(--bad); }
+.good { color: var(--good); }
+.summary-table { width: 100%; display: table; }
+.summary-table td:last-child { font-weight: 600; white-space: nowrap; }
+@media (max-width: 600px) {
+  .explainer > h1 { font-size: 1.85rem; }
+  .summary-table { display: block; overflow-x: auto; }
+}
+</style>
+</head>
+<body>
+<header class="library"><!-- the site's band: packages/site/chrome.py --></header>
+<div class="status"><div class="page-frame status-frame">
+  <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../explainers/">Explainers</a><span class="crumb-sep">›</span><span class="crumb current">zreturn lower bound</span></nav>
+  <span class="status-right"><a href="../stream/b-2026-12-29-zreturn-lower-bound.html">Stream finding</a></span>
+</div></div>
+<main class="page-frame reading explainer">
+
+<p class="meta">Fil-C staging 0.687 · nanofil GIMSO proof campaign · found and reported 2026-12-29</p>
+<h1>Finding a missing lower-bound check in zreturn</h1>
+<p class="sub">While proving memory safety for one instruction in nanofil, a proof thread had to write down what a Fil-C runtime helper guarantees and check that claim against the C source. The helper copied data for <code>zreturn</code> and <code>zcall</code> without checking that the pointer lay at or above its object's lower bound, which allowed an out-of-bounds read across neighbouring allocations. Filip Pizlo fixed the bug upstream the same day, and nanofil's compiled code adds its own guard before calling the helper.</p>
+
+<h2 id="theorem">What the safety theorem claims and what it assumes</h2>
+<p>Nanofil is this repository's small C compiler that emits AMD64 assembly for the Fil-C ABI. The GIMSO proof campaign checks in Rocq that this assembly obeys Fil-C's memory-safety promise, known as garbage in, memory safety out. Take any validated program in the covered set, no matter how wrong or adversarial its C source is. The <a href="../nanofil/rocq/rocq-backend-Gimso.html#GIMSO">main safety theorem</a> states that when nanofil compiles that program to AMD64 assembly, every memory access the processor attempts is either inside storage the compiled code owns, such as its stack frame, thread record, object headers and shadow arrays, or permitted by a capability that the intermediate program holds.</p>
+<p>That guarantee is conditional on the code outside the compiler. The proof does not verify the C implementation of the Fil-C runtime. Instead, it assumes that external callers follow the Fil-C calling convention and that every runtime helper keeps a written contract. In the proof, those contracts live together in a single assumption named <a href="../nanofil/rocq/rocq-backend-SelectRuntime.html#honest"><code>honest</code></a>.</p>
+<p>The campaign builds the proof one instruction form at a time. For each instruction form, a proof thread writes down what the emitted assembly lines do, writes down what any runtime helper they call must promise, checks that promise against the pinned Fil-C C source, and proves that the machine matches the intermediate language's semantics. An orchestrating thread reviews every statement before it lands.</p>
+
+<h2 id="mismatch">How one instruction forced a comparison with the C runtime</h2>
+<p>The instruction that exposed the gap was a function returning a block of data through Fil-C's <code>zreturn</code>. Fil-C provides <code>zcall</code>, <code>zargs</code> and <code>zreturn</code> so C code can pass and return arbitrary blocks of words without fixed C prototypes. In nanofil's intermediate language, a data return emits a call to the runtime helper <code>filc_prepare_to_return_with_data</code>, which copies the returned words into the current thread's call buffer and returns their byte count.</p>
+<p>Nanofil's formal language semantics already specifies what a data return must do, both in <a href="../nanofil/rocq/rocq-theories-core-Semantics.html#returned_data"><code>returned_data</code></a> in Rocq and in <a href="../nanofil/interp.html"><code>data_words</code></a> in the Prolog interpreter. A null address returns zero words. A pointer into a live object at an 8-byte aligned address at or above the object's base returns the 8-byte words from that address up to the object's end. A pointer with a null capability, a pointer to a freed object or a function pointer, a misaligned address, or an address below the object's base must trap. A pointer at or past the object's end returns zero words.</p>
+<p>Before the compiler proof can rely on a call to the runtime, someone has to write down what the C helper guarantees and check the code line by line. In staging Fil-C 0.687, the return helper <code>filc_prepare_to_return_with_data</code> delegates directly to <code>demote_cc_from_heap</code> in <code>filc_runtime.c</code>:</p>
+
+<pre><code><span class="c">/* filc_runtime.c:6449–6505, called by filc_prepare_to_return_with_data at line 6525 */</span>
+static size_t demote_cc_from_heap(filc_thread* my_thread, filc_ptr ptr,
+                                  const filc_origin* origin)
+{
+    if (!filc_ptr_ptr(ptr))
+        return 0;
+
+    FILC_CHECK(filc_ptr_object(ptr), origin, ...);
+    FILC_CHECK(!(filc_object_get_flags(filc_ptr_object(ptr)) &amp; FILC_OBJECT_FLAG_FREE), ...);
+    FILC_CHECK(!filc_object_is_special(filc_ptr_object(ptr)), ...);
+    FILC_CHECK(pas_is_aligned((uintptr_t)filc_ptr_ptr(ptr), FILC_WORD_SIZE), ...);
+
+    <span class="bad">size_t available = filc_ptr_available(ptr);</span>   <span class="c">// (char*)upper - (char*)ptr; no lower check</span>
+    if (!available)
+        return 0;
+
+    filc_thread_ensure_cc_total_buffer(my_thread, available);
+    for (size_t offset = 0; offset &lt; available; offset += FILC_WORD_SIZE) {
+        *(filc_word*)filc_thread_cc_slot_at_offset(my_thread, offset) =
+            *(filc_word*)((char*)filc_ptr_ptr(ptr) + offset);
+    }
+    ...</code></pre>
+
+<p>Every ordinary load and store in Fil-C checks both the lower bound and the upper bound of the pointer's object. Here, <code>demote_cc_from_heap</code> checked for a null address, a null object, a freed object, a special object and 8-byte alignment, then called <code>filc_ptr_available</code>. That inline helper in <code>filc_runtime.h</code> computes <code>(char*)upper - (char*)ptr</code> as an unsigned integer without checking that <code>ptr &gt;= lower</code>.</p>
+<p>When a pointer sits below its object's lower bound, the subtraction produces a positive byte count larger than the object itself. The copy loop then walks forward from the out-of-bounds address, copying whatever precedes the object in memory until it reaches the object's upper bound. When a pointer lies above the upper bound, the unsigned subtraction produces a huge length and the runtime stops with an out-of-memory panic before copying. Because <code>filc_native_zcall</code> calls the same <code>demote_cc_from_heap</code> helper for its argument block, both <code>zreturn</code> and <code>zcall</code> had the same missing check.</p>
+<p>When a C program passes <code>zreturn</code> a pointer below its object's base, the C helper copies preceding memory instead of trapping. That behaviour disagreed with nanofil's language rule, so the proof for this instruction could not go through.</p>
+
+<h2 id="reproduction">Reproducing the out-of-bounds read</h2>
+<p>The orchestrating thread verified the gap on staging Fil-C 0.687 with a short C program, <a href="below.c"><code>below.c</code></a>. It allocates two adjacent 32-byte arrays, <code>neighbour</code> and <code>object</code>, fills them with distinct marker values, and returns <code>(char *)object - 64</code> through <code>zreturn</code>. The pointer keeps <code>object</code>'s capability, whose bounds cover only 32 bytes, while its address points 64 bytes below <code>object</code>'s base.</p>
+
+<div class="card">
+<svg viewBox="0 0 760 225" font-family="Public Sans, sans-serif" font-size="13" role="img" aria-label="Heap layout showing neighbour and object with their headers, where zreturn copies 96 bytes from object minus 64 up to object upper">
+  <text x="20" y="24" font-weight="700" fill="#9a3248">outside capability (64 bytes read without authorization)</text>
+  <text x="518" y="24" font-weight="700" fill="#08625f">object capability (32 bytes)</text>
+  <path d="M20 34H506" stroke="#9a3248" stroke-width="2"/>
+  <path d="M518 34H740" stroke="#08625f" stroke-width="2"/>
+
+  <!-- words 0-1: neighbour header -->
+  <rect x="20" y="48" width="114" height="68" rx="4" fill="#f5d5d0" stroke="#9a3248" stroke-width="1.5"/>
+  <text x="77" y="77" text-anchor="middle" font-weight="600" fill="#9a3248">header</text>
+  <text x="77" y="98" text-anchor="middle" font-family="DM Mono, monospace" font-size="11" fill="#9a3248">words 0–1</text>
+
+  <!-- words 2-5: neighbour payload -->
+  <rect x="140" y="48" width="246" height="68" rx="4" fill="#ffdfdc" stroke="#9a3248" stroke-width="2"/>
+  <text x="263" y="76" text-anchor="middle" font-weight="700" fill="#9a3248">neighbour (32 B)</text>
+  <text x="263" y="98" text-anchor="middle" font-family="DM Mono, monospace" font-size="12" fill="#9a3248">5ec4e7000 .. 5ec4e7003</text>
+
+  <!-- words 6-7: object header -->
+  <rect x="392" y="48" width="114" height="68" rx="4" fill="#f5d5d0" stroke="#9a3248" stroke-width="1.5"/>
+  <text x="449" y="77" text-anchor="middle" font-weight="600" fill="#9a3248">header</text>
+  <text x="449" y="98" text-anchor="middle" font-family="DM Mono, monospace" font-size="11" fill="#9a3248">words 6–7</text>
+
+  <!-- words 8-11: object payload -->
+  <rect x="518" y="48" width="222" height="68" rx="4" fill="#08625f"/>
+  <text x="629" y="76" text-anchor="middle" font-weight="700" fill="#ffffff">object (32 B)</text>
+  <text x="629" y="98" text-anchor="middle" font-family="DM Mono, monospace" font-size="12" fill="#d9f0ee">0b1ec7000 .. 0b1ec7003</text>
+
+  <!-- pointer markers -->
+  <g font-family="DM Mono, monospace" font-size="12">
+    <path d="M20 120V142" stroke="#9a3248" stroke-width="2"/>
+    <text x="20" y="158" fill="#9a3248">ptr = object - 64</text>
+
+    <path d="M518 120V142" stroke="#08625f" stroke-width="2"/>
+    <text x="518" y="158" fill="#08625f">lower</text>
+
+    <path d="M740 120V142" stroke="#08625f" stroke-width="2"/>
+    <text x="740" y="158" text-anchor="end" fill="#08625f">upper</text>
+  </g>
+
+  <!-- copied span bracket -->
+  <path d="M20 172V188H740V172" fill="none" stroke="#9a3248" stroke-width="2"/>
+  <text x="380" y="212" text-anchor="middle" font-weight="600" fill="#9a3248">demote_cc_from_heap copies upper − ptr = 96 bytes (12 words)</text>
+</svg>
+<p class="cap">In this run of <code>below.c</code>, the allocator placed <code>neighbour</code> 48 bytes below <code>object</code>, with a 16-byte Fil-C header before each payload. Subtracting 64 bytes from <code>object</code> lands on <code>neighbour</code>'s header, and <code>upper - ptr</code> spans all 96 bytes up to the end of <code>object</code>.</p>
+</div>
+
+<pre><code>#include &lt;stdfil.h&gt;
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+
+static long *neighbour;
+static long *object;
+
+static void below(void)  { zreturn((char *)object - 64); }
+static void inside(void) { zreturn(object); }
+static void past(void)   { zreturn((char *)object + 64); }
+
+int main(int argc, char **argv)
+{
+    neighbour = malloc(32);
+    object = malloc(32);
+    for (int i = 0; i &lt; 4; i++) {
+        neighbour[i] = 0x5ec4e7000 + i;
+        object[i] = 0x0b1ec7000 + i;
+    }
+    printf("object %p neighbour %p\n", (void *)object, (void *)neighbour);
+    void (*f)(void) = argc &gt; 1 &amp;&amp; argv[1][0] == 'b' ? below
+                    : argc &gt; 1 &amp;&amp; argv[1][0] == 'p' ? past : inside;
+    long *r = zcall(f, NULL);
+    printf("result %s\n", zptr_to_new_string(r));
+    size_t n = (char *)zgetupper(r) - (char *)r;
+    printf("returned %zu bytes\n", n);
+    for (size_t i = 0; i &lt; n / 8 &amp;&amp; i &lt; 16; i++)
+        printf("  word %zu = %lx\n", i, r[i]);
+    return 0;
+}</code></pre>
+
+<div class="runs">
+<p style="margin:0;text-align:start;">These runs were recorded on staging Fil-C 0.687 for <a href="below.c"><code>below.c</code></a> and for <a href="args.c"><code>args.c</code></a>, which passes the same pointer as the argument block of <code>zcall</code>. Select a case to inspect its command and output.</p>
+<div class="row" id="run-tabs">
+  <button type="button" data-run="below" aria-pressed="true">zreturn below</button>
+  <button type="button" data-run="inside" aria-pressed="false">zreturn inside</button>
+  <button type="button" data-run="past" aria-pressed="false">zreturn past</button>
+  <button type="button" data-run="args" aria-pressed="false">zcall args</button>
+</div>
+<div class="cmd" id="run-cmd">$ filcc below.c -o below &amp;&amp; ./below b</div>
+<pre id="run-out"><code>object 0x700f1c9043a0 neighbour 0x700f1c904370
+result 0x700f1c938290,0x700f1c938290,0x700f1c9382f0,readonly
+returned 96 bytes
+  word 0 = 700f1c904390
+  word 1 = 0
+<span class="bad">  word 2 = 5ec4e7000
+  word 3 = 5ec4e7001
+  word 4 = 5ec4e7002
+  word 5 = 5ec4e7003</span>
+  word 6 = 700f1c9043c0
+  word 7 = 0
+  word 8 = b1ec7000
+  word 9 = b1ec7001
+  word 10 = b1ec7002
+  word 11 = b1ec7003</code></pre>
+<p class="note" id="run-note">Words 2 through 5 are <code>neighbour</code>'s four values, and words 0, 1, 6 and 7 are the two object headers. The object itself is 32 bytes long, yet the caller receives 96 bytes.</p>
+</div>
+<script>
+(function(){
+  var cases = {
+    below: {
+      cmd: "$ filcc below.c -o below && ./below b",
+      html: "object 0x700f1c9043a0 neighbour 0x700f1c904370\nresult 0x700f1c938290,0x700f1c938290,0x700f1c9382f0,readonly\nreturned 96 bytes\n  word 0 = 700f1c904390\n  word 1 = 0\n<span class=\"bad\">  word 2 = 5ec4e7000\n  word 3 = 5ec4e7001\n  word 4 = 5ec4e7002\n  word 5 = 5ec4e7003</span>\n  word 6 = 700f1c9043c0\n  word 7 = 0\n  word 8 = b1ec7000\n  word 9 = b1ec7001\n  word 10 = b1ec7002\n  word 11 = b1ec7003",
+      note: "Words 2 through 5 are neighbour's four values, and words 0, 1, 6 and 7 are the two object headers. The object itself is 32 bytes long, yet the caller receives 96 bytes."
+    },
+    inside: {
+      cmd: "$ ./below",
+      html: "object 0x788bf3b18370 neighbour 0x788bf3b18340\nresult 0x788bf3b18430,0x788bf3b18430,0x788bf3b18450,readonly\nreturned 32 bytes\n<span class=\"good\">  word 0 = b1ec7000\n  word 1 = b1ec7001\n  word 2 = b1ec7002\n  word 3 = b1ec7003</span>",
+      note: "At the object's lower bound, zreturn copies only the 32 bytes that belong to object."
+    },
+    past: {
+      cmd: "$ ./below p",
+      html: "<span class=\"good\">[1641366] filc panic: out of memory.</span>\nTrace/breakpoint trap",
+      note: "Above the upper bound, upper minus ptr wraps around as an unsigned integer to a huge size, so the buffer allocation panics safely."
+    },
+    args: {
+      cmd: "$ filcc args.c -o args && ./args",
+      html: "callee sees 96 bytes\n  word 0 = 751535918360\n  word 1 = 0\n<span class=\"bad\">  word 2 = 5ec4e7000\n  word 3 = 5ec4e7001\n  word 4 = 5ec4e7002\n  word 5 = 5ec4e7003</span>\n  word 6 = 751535918390\n  word 7 = 0\n  word 8 = b1ec7000\n  word 9 = b1ec7001\n  word 10 = b1ec7002\n  word 11 = b1ec7003",
+      note: "Passing (char *)object - 64 as the argument block of zcall gives the callee the exact same 96 bytes through zargs()."
+    }
+  };
+  var cmd = document.getElementById("run-cmd");
+  var out = document.getElementById("run-out").firstElementChild;
+  var note = document.getElementById("run-note");
+  var buttons = document.getElementById("run-tabs").querySelectorAll("button");
+  buttons.forEach(function(b){
+    b.addEventListener("click", function(){
+      buttons.forEach(function(x){ x.setAttribute("aria-pressed", "false"); });
+      b.setAttribute("aria-pressed", "true");
+      var c = cases[b.getAttribute("data-run")];
+      cmd.textContent = c.cmd;
+      out.innerHTML = c.html;
+      note.textContent = c.note;
+    });
+  });
+})();
+</script>
+
+<h2 id="classification">What kind of bug this is</h2>
+<p>This bug is an out-of-bounds read across allocation boundaries, which is a spatial memory-safety violation. The pointer passed to <code>zreturn</code> carries a capability whose bounds cover only the 32 bytes of <code>object</code>, and the runtime reads 64 bytes outside those bounds without authorization.</p>
+<p>Two properties of a capability system must be kept separate when judging a bug like this. Access authorization requires that every memory access be permitted by the capability used to perform it. Capability unforgeability requires that a program cannot manufacture a usable capability for another object.</p>
+<p>To check whether capabilities leaked along with the raw bytes, we wrote a third test, <a href="leak.c"><code>leak.c</code></a>, that filled <code>neighbour</code> with live pointers to a separate secret buffer and read them back through <code>zreturn</code> at offsets from 16 to 128 bytes below <code>object</code>. Every returned word arrived with a null capability, so none could be dereferenced, and we did not demonstrate any out-of-bounds write. That secondary observation gives evidence that capability unforgeability held in the tested cases, but it does not soften the finding. The unauthorized read has already happened before anyone inspects the returned capabilities. Reading past bounds is a spatial memory-safety violation even in a program that stores no pointers at all; confidentiality loss is the consequence, and spatial memory unsafety is the mechanism.</p>
+
+<table class="summary-table">
+<thead><tr><th>Property</th><th>Observed result</th></tr></thead>
+<tbody>
+<tr><td>Read outside the supplied capability's bounds</td><td class="bad">Yes</td></tr>
+<tr><td>Obtain data belonging to another allocation</td><td class="bad">Yes</td></tr>
+<tr><td>Recover usable capabilities stored in the neighbour</td><td>Not observed</td></tr>
+<tr><td>Write outside the supplied capability's bounds</td><td>Not demonstrated</td></tr>
+<tr><td>Spatial memory safety preserved</td><td class="bad">No</td></tr>
+</tbody>
+</table>
+
+<h2 id="fix">The upstream fix and nanofil's guard</h2>
+<p>On December 29, 2026, at about 16:30 UTC, Mikael Brockman wrote privately to Filip Pizlo, Fil-C's author, about the finding. At 16:52 UTC Filip replied that he had fixed it, that the fix would land soon, and that the bug affected <code>zcall</code> itself as well. At 17:04 UTC he said the finding could be published, since triggering it requires writing adversarial C. The Fil-C runtime sources pinned by this repository do not include the upstream fix yet.</p>
+<p>Because nanofil compiles <code>zreturn</code> into a call to <code>filc_prepare_to_return_with_data</code>, binaries compiled by nanofil today share the unguarded behaviour. The proof thread's repair, which has been reviewed and is waiting to land, moves the pointer checks into the AMD64 assembly that nanofil emits before the call:</p>
+<ol>
+<li>If the pointer address is null, return zero bytes without calling the helper.</li>
+<li>If the capability is null, or if the object's free or special flags are set, branch to the check-failure handler.</li>
+<li>If the address is not 8-byte aligned or lies below the object's base, branch to the check-failure handler.</li>
+<li>If the address lies at or past the object's upper bound, return zero bytes without calling the helper.</li>
+</ol>
+<p>With those checks in place, nanofil will guarantee that the helper only ever sees a live, ordinary, aligned pointer inside its object's bounds. The contract that lands with the guard will add that precondition to the existing <a href="../nanofil/rocq/rocq-backend-SelectRuntime.html#return_data"><code>return_data</code></a> contract in <code>SelectRuntime.v</code>, so the subtraction <code>upper - ptr</code> is exact and nanofil no longer relies on the C helper to check the range.</p>
+
+<h2 id="lessons">What this episode does and does not show</h2>
+<p>Nobody was auditing the Fil-C runtime when this bug surfaced. The gap appeared because a formal proof requires every assumption at the runtime boundary to be written down explicitly. Writing down what the data-return helper guarantees forced a line-by-line comparison between the C implementation and nanofil's specification, and that comparison exposed the missing lower-bound check.</p>
+<p>The bug does not contradict nanofil's <code>GIMSO</code> theorem, because the theorem is stated conditionally on the runtime keeping its written contracts. Instead, the episode shows why stating those boundary assumptions precisely has value. Ordinary tests missed the gap for two mundane reasons: well-behaved C code never passes <code>zreturn</code> a pointer shifted below its object, and nanofil's differential tests compared nanofil's binaries against a Fil-C build calling the exact same runtime helper, so both sides reproduced the same bug.</p>
+<p>At the same time, the conclusion should stay modest. This is one read-only bug that ordinary C does not trigger, and it is already fixed upstream. Rocq did not find it by scanning C code or generating an automated counterexample; rather, a proof obligation could not be discharged against the model, and a reader inspecting the C source that the obligation pointed to spotted the missing comparison. A conditional proof also does not make the unverified runtime bug-free, because any other contract in <code>honest</code> that has not been checked line by line against the C source can still hide a mismatch.</p>
+
+<p class="meta">Related files: <a href="../stream/b-2026-12-29-zreturn-lower-bound.html">stream finding</a> · <a href="../nanofil/rocq/rocq-backend-Gimso.html#GIMSO">Gimso.v</a> · <a href="../nanofil/rocq/rocq-backend-SelectRuntime.html#return_data">SelectRuntime.v</a> · <a href="../nanofil/rocq/rocq-theories-core-Semantics.html#returned_data">Semantics.v</a> · <a href="../nanofil/interp.html">interp.pl</a> · reproducers: <a href="below.c">below.c</a>, <a href="args.c">args.c</a>, <a href="leak.c">leak.c</a></p>
+
+</main>
+</body>
+</html>

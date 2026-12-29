@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="720" viewBox="0 0 720 720">
+  <title>zreturn copies 96 bytes from below an object's lower bound across a neighbouring allocation.</title>
+  <rect width="720" height="720" fill="#ece7dc"/>
+  <g font-family="DM Mono, monospace" fill="#192529">
+    <text x="48" y="106" font-size="38">zreturn((char *)obj - 64)</text>
+    <text x="48" y="172" font-size="36" fill="#983348">upper - ptr = 96 bytes</text>
+    <path d="M48 214H672" stroke="#b0aba0" stroke-width="2"/>
+
+    <g font-family="Public Sans, sans-serif" font-weight="600" font-size="28" text-anchor="middle">
+      <text x="206" y="290" fill="#983348">neighbour (32 B)</text>
+      <text x="536" y="290" fill="#08625f">object (32 B)</text>
+    </g>
+
+    <path d="M52 312H360" stroke="#983348" stroke-width="4"/>
+    <path d="M408 312H668" stroke="#08625f" stroke-width="4"/>
+
+    <!-- neighbour hdr -->
+    <rect x="48" y="340" width="76" height="148" rx="6" fill="#f5d5d0" stroke="#983348" stroke-width="3"/>
+    <text x="86" y="422" font-size="22" fill="#983348" text-anchor="middle">hdr</text>
+
+    <!-- neighbour payload -->
+    <rect x="132" y="340" width="228" height="148" rx="6" fill="#ffdfdc" stroke="#983348" stroke-width="4"/>
+    <text x="246" y="408" font-size="27" fill="#983348" text-anchor="middle" font-weight="600">5ec4e7000</text>
+    <text x="246" y="446" font-size="23" fill="#983348" text-anchor="middle">..5ec4e7003</text>
+
+    <!-- object hdr -->
+    <rect x="368" y="340" width="76" height="148" rx="6" fill="#f5d5d0" stroke="#983348" stroke-width="3"/>
+    <text x="406" y="422" font-size="22" fill="#983348" text-anchor="middle">hdr</text>
+
+    <!-- object payload -->
+    <rect x="452" y="340" width="220" height="148" rx="6" fill="#08625f"/>
+    <text x="562" y="408" font-size="27" fill="#ffffff" text-anchor="middle" font-weight="600">0b1ec7000</text>
+    <text x="562" y="446" font-size="23" fill="#d9f0ee" text-anchor="middle">..0b1ec7003</text>
+
+    <!-- brackets below -->
+    <path d="M48 516V544H672V516" fill="none" stroke="#983348" stroke-width="4"/>
+    <text x="360" y="594" font-family="Public Sans, sans-serif" font-weight="700" font-size="30" fill="#983348" text-anchor="middle">copied without checking ptr &gt;= lower</text>
+
+    <g font-size="28" fill="#525d64">
+      <text x="48" y="658" fill="#983348">ptr</text>
+      <text x="452" y="658" fill="#08625f">lower</text>
+      <text x="672" y="658" fill="#08625f" text-anchor="end">upper</text>
+    </g>
+  </g>
+</svg>
