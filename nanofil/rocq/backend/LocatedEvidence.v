@@ -12,7 +12,7 @@ Import ListNotations.
 (** The earlier checks must supply pointers with the same [[capability]]
     as the pointer about to be checked. The validator must also rule out
     an unchecked access if the full check fails. *)
-Definition reuse_evidence w md ge := forall c l b rest j q op ns p ptr,
+Definition reuse_evidence_at w md ge c l := forall b rest j q op ns p ptr,
   let fr := frame_of (layout_of md) (lc_frame l) in
   let i := Let q A op (map Tmp ns ++ [Tmp p]) in
   SelectRuntime.ready w md c -> reached md ge c l ->
@@ -23,6 +23,8 @@ Definition reuse_evidence w md ge := forall c l b rest j q op ns p ptr,
   lookup p (fr_env fr) = Some (WPtr ptr) ->
   (forall why, inst_step ge fr (lc_mem l) i <> Some (IStop (Unchecked why))) /\
   Forall (fun n => exists prev, lookup n (fr_env fr) = Some (WPtr prev) /\ ptr_cap prev = ptr_cap ptr) ns.
+
+Definition reuse_evidence w md ge := forall c l, reuse_evidence_at w md ge c l.
 
 (** The validator recognizes all three shapes that selection uses. *)
 Lemma selected_reuse q op ns p :

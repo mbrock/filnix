@@ -1285,5 +1285,6 @@ SelectPollPath.v
 SelectPollRun.v
 LocatedRegionSites.v
 LocatedRegionRun.v
+LocatedReplay.v
 LocatedReuse.v
 Extract.v

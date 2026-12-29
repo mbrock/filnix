@@ -5,8 +5,8 @@
 From Stdlib Require Import List ZArith Bool Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Validate Runtime
   Machine Evidence Walk Steps Identity Invariant Single Renew.
-From Backend Require Import Located LocatedAllocation LocatedCoverage Gimso SelectRep SelectDriver
-  SelectTyped SelectLiveness LocatedEvidence LocatedRestrictions LocatedRegionSites LocatedRegionRun.
+From Backend Require Import Located LocatedAllocation LocatedNeed Gimso SelectRep SelectDriver
+  SelectTyped SelectLiveness LocatedEvidence LocatedRestrictions LocatedRegionSites LocatedRegionRun LocatedReplay.
 From Backend Require SelectRuntime LocatedLive LocatedBindings.
 Import ListNotations.
 
@@ -102,17 +102,22 @@ Qed.
     reads only live operands, so both frames compute the same failure. *)
 Lemma located_reuse w md ge c l b i rest j :
   let fr := frame_of (layout_of md) (lc_frame l) in
-  validated md -> plain_module md -> no_dropped_reads md -> fixed_regions md ->
-  program_environment md ge -> SelectRuntime.ready w md c -> reached md ge c l ->
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  SelectRuntime.ready w md c -> reached md ge c l -> (checked_module md -> replay md ge c l) ->
   fr_doomed fr = None -> fr_at fr = Exec b (i::rest) j -> reuse_form i ->
   (forall why, inst_step ge fr (lc_mem l) i <> Some (IStop (Unchecked why))) /\
   (forall n, In n (inst_uses i) -> lookup n (fr_env fr) <> None).
 Proof.
-  intros fr V Plain Reads Fixed Env Ready (fuel & init & first & _ & Start & Run) Good At Form.
-  destruct (SelectRuntime.ready_file _ _ _ Ready) as [[M _] _].
-  destruct (allocated_sound md V Plain Reads ge _ _ _ _ _ _ (proj1 Env) M Start l Run)
-    as (state & Steps & ((_ & _ & Doom & Point) & _ & Mem & _ & Equal) & _).
-  destruct (bindings_call w md V ge c fuel init first Env Ready Start state Steps)
+  intros fr V Plain Reads Env Ready Run Replay Good At Form.
+  destruct (reached_ready _ _ _ _ _ V Plain Reads Env Ready Run) as [InFile [Names Site]].
+  change (lf_at (lc_frame l) = Exec b (i::rest) j) in At. rewrite At in Site.
+  pose proof (reuse_checked _ _ _ _ _ _ _ V InFile Site Form) as Valid.
+  destruct (Replay Valid) as (Fit & Empty & Witness).
+  destruct (Witness Valid) as (state & fuel & init & first & Start & Steps & Link & [Inv _]).
+  pose proof (proj1 Env) as G. subst md.
+  destruct (LocatedLive.observe needed _ ge _ _ (needed_layout _ V Plain Reads) V Link)
+    as [((_ & _ & Doom & Point) & _ & Mem & _ & Equal) _].
+  destruct (bindings_call w _ V ge c fuel init first Env Ready Start state Steps)
     as (_ & Member & Bound & D & Here & Present).
   assert (Pos : fr_at (c_frame state) = Exec b (i::rest) j) by (rewrite Point; exact At).
   assert (Agree : LocatedLive.agree (fun n => In n (inst_uses i)) (fr_env fr) (fr_env (c_frame state))).
@@ -120,14 +125,8 @@ Proof.
   split.
   2: { intros n Use. rewrite (Agree n Use). apply Present.
        apply (LocatedLive.operands _ _ _ _ V Member Here n). rewrite Pos. exact Use. }
-  rewrite Pos in Here. pose proof (reuse_checked _ _ _ _ _ _ _ V Member Here Form) as Valid.
-  destruct Start as (initial & st & Frame & _ & -> & _).
-  destruct (SelectRuntime.initial_regions _ _ _ Ready) as [Fit Empty].
-  destruct (fixed_run _ _ _ _ (proj1 Env) Valid Fixed Steps
-    (conj (enter_plain _ _ (call_arguments c,call_arguments c) initial Fixed M Frame) (Forall_nil _))
-    (InterpSingle.start_sinv _ _ _ _ _ _ _ Valid M Frame) Fit) as (_ & [Inv _] & Same).
-  intros why Stop. apply (ir_reuse _ _ _ _ _ _ _ _ why Valid Inv ltac:(now rewrite Same)
-    ltac:(now rewrite Same) ltac:(rewrite Doom; exact Good) Pos Form).
+  intros why Stop. apply (ir_reuse _ _ _ _ _ _ _ _ why Valid Inv ltac:(now rewrite Mem)
+    ltac:(now rewrite Mem) ltac:(rewrite Doom; exact Good) Pos Form).
   destruct (reuse_shape _ _ _ _ _ Form Stop) as (q & op & args & -> & Kind).
   assert (Normal : special_let op = false).
   { destruct Kind as [(? & ? & ? & ? & ? & ? & -> & _) |
@@ -148,13 +147,13 @@ Qed.
 (** The IR reports an alias failure if an earlier check produced a
     different capability. We know that the operands exist, so a missing
     value cannot hide this failure. *)
-Theorem selection_reuse w family md ge : validated md -> SelectDriver.covered family md ->
-  program_environment md ge -> (forall x, family md x = true -> restricted md x) ->
-  reuse_evidence w md ge.
+Theorem current_reuse w md ge c l : validated md -> plain_module md -> no_dropped_reads md ->
+  program_environment md ge -> (SelectRuntime.ready w md c -> reached md ge c l ->
+    checked_module md -> replay md ge c l) -> reuse_evidence_at w md ge c l.
 Proof.
-  intros V (Plain & Reads & All) Env Restrict c l b rest j q op ns p ptr fr i Ready Run Good At Shape Input.
-  destruct (located_reuse w md ge c l b i rest j V Plain Reads (restricted_sites _ _ All Restrict)
-    Env Ready Run Good At (selected_reuse q op ns p ltac:(destruct op; exact Shape))) as [Safe Defined].
+  intros V Plain Reads Env Replay b rest j q op ns p ptr fr i Ready Run Good At Shape Input.
+  destruct (located_reuse w md ge c l b i rest j V Plain Reads Env Ready Run (Replay Ready Run)
+    Good At (selected_reuse q op ns p ltac:(destruct op; exact Shape))) as [Safe Defined].
   split; [exact Safe|]. specialize (Safe Alias). fold fr in Defined, Safe. subst i.
   destruct op; try contradiction; destruct ns as [|n [|h [|k tail]]]; try contradiction.
   all: destruct (lookup n (fr_env fr)) as [x|] eqn:X;
@@ -168,4 +167,32 @@ Proof.
     destruct (cap_eqb a b) eqn:?; cbn [andb] in Safe; try (exfalso; apply Safe; reflexivity) end.
   all: repeat apply Forall_cons; try apply Forall_nil.
   all: eexists; split; [eassumption|apply equal_cap; assumption].
+Qed.
+
+Theorem replay_reuse w md ge : validated md -> plain_module md -> no_dropped_reads md ->
+  program_environment md ge -> (forall c l, SelectRuntime.ready w md c -> reached md ge c l ->
+    checked_module md -> replay md ge c l) -> reuse_evidence w md ge.
+Proof.
+  intros V Plain Reads Env Replay c l. exact (current_reuse _ _ _ _ _ V Plain Reads Env (Replay c l)).
+Qed.
+
+(** When no instruction changes the region table, we can recover the
+    bounds at any point directly from the caller. *)
+Corollary selection_reuse w family md ge : validated md -> SelectDriver.covered family md ->
+  program_environment md ge -> (forall x, family md x = true -> restricted md x) ->
+  reuse_evidence w md ge.
+Proof.
+  intros V (Plain & Reads & All) Env Restrict. apply replay_reuse; try assumption.
+  intros c l Ready Run Valid. pose proof (restricted_sites _ _ All Restrict) as Fixed.
+  destruct (reached_live _ _ _ _ _ V (needed_layout md V Plain Reads) Env Ready Run)
+    as (state & Link & _ & fuel & init & first & Start & Steps).
+  pose proof Start as (initial & st & Frame & _ & -> & _).
+  destruct (SelectRuntime.ready_file _ _ _ Ready) as [[M _] _].
+  destruct (SelectRuntime.initial_regions _ _ _ Ready) as [Fit Empty].
+  destruct (fixed_run _ _ _ _ (proj1 Env) Valid Fixed Steps
+    (conj (enter_plain _ _ (call_arguments c,call_arguments c) initial Fixed M Frame) (Forall_nil _))
+    (InterpSingle.start_sinv _ _ _ _ _ _ _ Valid M Frame) Fit) as (_ & Inv & Same).
+  assert (Mem : c_mem state = lc_mem l) by (inversion Link; reflexivity).
+  rewrite Mem in Same. split; [now rewrite Same|]. split; [now rewrite Same|].
+  intros _. eexists state,fuel,_,first. split; [exact Start|]. auto.
 Qed.
