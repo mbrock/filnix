@@ -52,7 +52,8 @@ Proof.
   { intros x X. pose proof (proj1 (forallb_forall _ _) image_bytes x (fixed_addresses _ X)) as Read.
     rewrite andb_true_iff,!Z.eqb_eq in Read. destruct Which as [->| ->]; split; try reflexivity; tauto. }
   constructor.
-  - split; [reflexivity|]. intros x X. apply Bytes. now left.
+  - split; [split; [reflexivity|intros x X; apply Bytes; now left]|].
+    intros x X. exact (proj1 (Bytes x (or_intror X))).
   - split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
   - intros g Bad. contradiction.
   - intros t Map Change. constructor; intros; contradiction.

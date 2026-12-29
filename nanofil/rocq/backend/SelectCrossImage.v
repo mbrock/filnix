@@ -14,9 +14,14 @@ Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
 Definition origins := [(Some ("inner","c"),896,1024); (Some ("inner","n"),960,1280)] ++ sample_origins "outer" 112.
-Definition shared := SelectRuntime.World (valid_call model) (borrows model) SelectStubExample.history
+Definition image_world history := SelectRuntime.World (valid_call model) (borrows model) history
   (lock_state model) (getter_pair model) (data_cache model) origins 2064 (function_lower model)
   (fast_object model) (imported model) [] empty_frame (0,0).
+
+(** Both files read the same origin records. Even when the caller
+    never inspects the callee's counts, the loader must supply them. *)
+Definition shared := image_world (fun v m => SelectStubExample.history v m /\
+  forall x, metadata (image_world SelectStubExample.history) x -> bytes v x = image x).
 
 Lemma runtime_ok rt : rt = caller_rt \/ rt = callee_rt -> honest shared rt.
 Proof.
@@ -26,15 +31,16 @@ Proof.
   - intros n which o info [E|[E|[E|[E|[]]]]]; inversion E; subst; destruct Which as [->| ->]; split; reflexivity.
   - destruct Which as [->| ->]; reflexivity.
   - intros n b Row. destruct (pin _ _ Row) as [-> ->]. split; [destruct Which as [->| ->]; reflexivity|].
-    exact (proj2 (linked_functions _ _ Old inner 4096 eq_refl)).
+    intros v m [H _]. exact (proj2 (linked_functions _ _ Old inner 4096 eq_refl) v m H).
   - intros n sig e Row. change (fast_object model n = Some (sig,e)) in Row.
     cbn [fast_object model] in Row. destruct (name_eqb n inner) eqn:E; [|discriminate].
     apply term_eqb_eq in E. subst n. injection Row as <- <-.
     destruct (linked_fast _ _ Old inner 135 8193 eq_refl) as (b & g & Pin & _ & Rest).
-    exists b,g. split; [exact Pin|]. split; [destruct Which as [->| ->]; reflexivity|exact Rest].
-  - intros n b v m I Row. destruct (pin _ _ Row) as [-> ->].
-    destruct Which as [->| ->]; exact (external_get _ _ Old inner 4096 v m I Row).
-  - intros v m H. destruct (linked_marking _ _ Old v m H) as (p & Label & Rest).
+    exists b,g. split; [exact Pin|]. split; [destruct Which as [->| ->]; reflexivity|].
+    split; [exact (proj1 Rest)|]. intros v m [H _]. exact (proj2 Rest v m H).
+  - intros n b v m I Row [H _]. destruct (pin _ _ Row) as [-> ->].
+    destruct Which as [->| ->]; exact (external_get _ _ Old inner 4096 v m I Row H).
+  - intros v m [H _]. destruct (linked_marking _ _ Old v m H) as (p & Label & Rest).
     exists p. split; [destruct Which as [->| ->]; exact Label|exact Rest].
 Qed.
 
@@ -69,7 +75,7 @@ Proof.
         exists p,info. split; [right; right; exact Listed|exact Counts]. }
       split; [exact listed_image|]. intros x Meta. split; [reflexivity|].
       change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). pose proof (metadata_span _ Meta). lia.
-  - exact (initial_history _ _ _ Old).
+  - split; [exact (initial_history _ _ _ Old)|intros; reflexivity].
   - exact (function_space _ _ _ Old).
   - exact (initial_bytes _ _ _ Old).
   - exact (initial_regions _ _ _ Old).
@@ -79,11 +85,15 @@ Proof.
   - exact (initial_fast _ _ _ Old).
   - exact (initial_import _ _ _ Old).
   - exact (initial_imported_value _ _ _ Old).
-  - exact (private_stable _ _ _ Old).
-  - exact (payload_stable _ _ _ Old).
-  - exact (pointer_stable _ _ _ Old).
+  - intros v t m [Hist Image] Change. split; [|reflexivity]. split.
+    + exact (proj1 (private_stable _ _ _ Old v t m Hist Change)).
+    + intros x Meta. rewrite <- (Image x Meta). refine (proj1 (Change x _)).
+      change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24 \/ 256 <= x < 768)).
+      pose proof (metadata_span _ Meta). lia.
+  - intros v t m K ro a b obj p z value [[Empty _] _] _ _ Found. rewrite Empty in Found. discriminate.
+  - intros v t m K ro a b obj p ptr lw [[Empty _] _] _ _ Found. rewrite Empty in Found. discriminate.
   - exact (local_room _ _ _ Old).
-  - exact (local_stable _ _ _ Old).
+  - intro Bad. contradiction Bad. reflexivity.
   - exact (initial_cc _ _ _ Old).
   - apply empty_confined.
 Qed.

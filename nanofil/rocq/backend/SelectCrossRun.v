@@ -72,7 +72,7 @@ Definition dispatch name u := if String.eqb name impl then
   | Some (Halt (Procedure (Returned x)),t) => if x =? resume then Some t else None | _ => None end else None.
 Definition caller_rt := mkLinkage (fun name => match label_pc code name with
   | Some pc => Some (sample_address pc) | None => labels name end)
-  (call_helper (runtime dispatch)) (fun _ _ => None).
+  (call_helper (runtime dispatch)) (fun name _ => if String.eqb name impl then Some CallbackExit else None).
 Definition caller : addresses caller_rt code.
 Proof.
   refine (Build_addresses _ code sample_address (line_at (link dispatch)) (address_word _ _ (link dispatch))

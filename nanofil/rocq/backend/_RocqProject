@@ -1569,6 +1569,9 @@ SelectCrossCut.v
 SelectCrossExample.v
 SelectCrossGap.v
 SelectCrossEdge.v
+SelectCrossLinks.v
+SelectCrossLeaf.v
+SelectCrossPair.v
 SelectFree.v
 SelectFreeHeap.v
 SelectFreeStep.v

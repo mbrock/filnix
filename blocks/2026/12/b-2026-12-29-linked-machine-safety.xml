@@ -1,0 +1,13 @@
+<block id="b-2026-12-29-linked-machine-safety" kind="milestone" actor="T-01a2bdb1-02b5-73e8-a9ec-c22bfc85e797" created="2026-12-29T12:19:15Z">
+  <title>Two compiled files can call each other recursively</title>
+  <about path="nanofil/rocq/backend/SelectCrossLinks.v"/>
+  <about path="nanofil/rocq/backend/SelectCrossEdge.v"/>
+  <about path="nanofil/rocq/backend/SelectCrossPair.v"/>
+  <tag name="formal"/>
+  <p>How can we justify a call into a second file if that file can call back into the first? Each call pushes a return address. The stack pointer decreases and cannot go below zero, so we can prove the callee’s import contract before we use it in the caller.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>When the caller enters the second file, the machine can still take a step. Each memory access uses storage that the implementation owns or that an IR capability allows it to use. The theorem <code>linked_safety</code> gives this guarantee at every reachable instruction if both files pass validation, the selection proof covers them and the runtime routes calls as specified. The example follows a compiled caller into a second file that returns nine.</p>
+  </claim>
+  <p>A Boolean selects one of two files. Each file runs separately. We assume that the caller’s model supplies the state the callee reached on return (<code>dispatches</code>). If the model supplies no continuation, we report <code>CallbackExit</code> and claim no result.</p>
+  <p>The callee’s runtime must respect the caller’s registered bytes. Heap objects must stay clear of the stack, and stack arguments must keep their mappings. The proof excludes dynamic imports. The library must answer calls to names that neither file defines under <code>E_link</code>.</p>
+</block>
