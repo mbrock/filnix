@@ -1,5 +1,5 @@
 (** The signature test decides where the other file receives its
-    arguments. A matching call uses only registers. The adapter reads
+    arguments. A matching call uses registers and stack slots. The adapter reads
     the thread buffer, even when the body needs stack arguments. *)
 
 From Stdlib Require Import List ZArith Lia.
@@ -31,21 +31,23 @@ Theorem admit_indirect w md ge {rt code} (a : addresses rt code) c l site b pc l
   let J := SelectCrossMap.live w K entry m in let R := home_lower w J m ro u in
   program_ok md ge -> ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   (S pc < length code)%nat -> nth_error code pc = Some (if fast then fast_line else SelectAdapterCall.generic_line) ->
-  (exists xs, packed rc s u e R args xs zs) -> (length zs <= length bank)%nat ->
+  (exists xs, packed rc s u e R args xs zs) ->
   (if fast then SelectGenericWords.delivered R (fn_params (callee b)) ys zs /\
-     (forall r, In r (firstn (length zs) bank) -> get_reg S64 (snd r) entry = get_reg S64 (snd r) (place bank zs u))
+     SelectMixedWire.packet (Abi.fast_args args) zs entry (stack entry + 8) /\
+     stack entry + 8 + SelectRelease.packet_bytes inner <= stack base
    else (length args <= 32)%nat /\ get_reg S64 RDX v = 8 * Z.of_nat (length args) /\
      SelectGenericSend.packet_at c R v 0 args ys) ->
   chain md base (waiting_calls l site) entry entry links -> limit base - stack_slack + 8 <= stack entry ->
   stack entry mod 16 = 8 -> backed c entry -> retained_on w md c l entry K ro arrays ->
   lock_state w (bytes entry) (tls base) = released -> valid_context w F inner ->
-  registered_generic w thread inner F D -> typed (saved F) w K m ro entry -> separated (saved F) K m arrays ->
+  (if fast then registered_at w thread inner F D else registered_generic w thread inner F D) ->
+  typed (saved F) w K m ro entry -> separated (saved F) K m arrays ->
   metadata_kept w u entry -> stack entry < stack base -> surviving base entry ->
   SelectCrossMap.rows w md base entry (top entry) -> SelectMap.outer_mapped base entry ->
   offered_indirect w md a c site inner pc F fast /\
   (if fast then registered_at w thread inner F D else registered_generic w thread inner F D).
 Proof.
-  intros base k m entry inner F args J R Program Ready Reach Replay Bound Line Given Fits Wire Chain Low Align Back Heap
+  intros base k m entry inner F args J R Program Ready Reach Replay Bound Line Given Wire Chain Low Align Back Heap
     Lock Context Reg Typed Separate Meta Strict Older Rows Pages.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & TLS).
   pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix.
@@ -57,14 +59,9 @@ Proof.
   { intros lw cap Root. eapply home_change; [exact Root|reflexivity|intros b0 [H _]; auto|auto|intros x _; auto]. }
   assert (Common : continuation F = address_of a (S pc)) by reflexivity.
   destruct fast.
-  - destruct Wire as [Params Regs]. destruct Given as [xs Given].
-    destruct (proj2 (SelectGenericWords.locations _ _ _ _ Params) 0 bank Fits) as [Eq Bank].
-    assert (Layout : typed_locations (Abi.fast_params (fn_params (callee b))) Registers =
-      (map loc (firstn (length zs) bank),0,0)).
-    { unfold typed_locations. rewrite Eq. exact Bank. }
-    split.
-    2: { unfold registered_at,registration_valid,confined,lent. change (call_function inner) with (callee b).
-         rewrite Layout. cbn [fst snd]. rewrite Z.add_0_r. exact Reg. }
+  - destruct Wire as (Params & Wire & Room). destruct Given as [xs Given].
+    destruct (SelectIndirectWords.matching_layout _ _ _ _ _ _ _ _ _ _ Given Params) as [_ Layout].
+    split; [|exact Reg].
     set (env := Amd64AuditWorld.World entry m ro (fun _ => CNone)).
     assert (Wide : Forall (fun z => wrap S64 z = z) zs).
     { clear -Given. induction Given; constructor; try assumption.
@@ -72,8 +69,8 @@ Proof.
       - apply wrap_wrap.
       - now constructor. }
     assert (Read : Forall2 (fun l z => incoming env l = Some z) (inputs (callee b)) zs).
-    { unfold inputs. rewrite Layout. eapply placed_words; [apply incl_refl| |exact Fits|exact Wide|exact Regs].
-      repeat constructor; cbn; intuition discriminate. }
+    { change (Forall2 (fun l z => incoming env l = Some z) (SelectMixedWire.locations (Abi.fast_params (fn_params (callee b)))) zs).
+      rewrite Layout. exact (SelectIndirectWords.packet_words env _ _ _ _ _ _ _ _ Given Wire). }
     pose proof (SelectIndirectWords.entry_words env _ _ _ _ _ Params Move Wide Read) as [Classes Paired].
     split; [exact Common|]. split; [exact Bound|]. split; [exact Context|]. split.
     { split; [exact (proj1 Program)|]. split; [exact Ready|]. split; [reflexivity|]. split; [reflexivity|].
@@ -82,7 +79,9 @@ Proof.
     split; [exact Line|]. split; [reflexivity|].
     split; [now apply saved_address|]. split; [exact Low|]. split; [exact Align|]. split; [exact Back|]. split.
     { right. intros i Stack. change (In (LocStack i) (inputs (callee b))) in Stack.
-      unfold inputs in Stack. rewrite Layout in Stack. apply in_map_iff in Stack as [r [Bad _]]. discriminate. }
+      destruct (SelectMixedWire.wire_layout (Abi.fast_params (fn_params (callee b)))) as (_ & _ & _ & _ & Slots).
+      specialize (Slots i Stack). change (SelectReservation.reservation (Abi.fast_params (fn_params (callee b)))) with (SelectRelease.packet_bytes inner) in Slots.
+      change (limit entry - stack_slack <= stack entry + 8 + 8*i /\ stack entry + 16 + 8*i <= stack base). lia. }
     split; [exact Limit|]. split; [exact TLS|]. split; [exact High|]. split; [exact (project_heap _ _ _ _ _ _ _ _ Heap)|].
     split; [exact Lock|]. split; [exact Prefix|]. split; [exact Typed|]. split; [exact Separate|].
     split; [exact (open_bytes _ _ _ _ _ Program Ready Reach)|]. split; [exact (proj1 Replay)|].

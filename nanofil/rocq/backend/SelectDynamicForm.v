@@ -1,6 +1,6 @@
 (** The machine compares the signature before choosing either entry.
     We check both paths without predicting which pointer will reach
-    the call. The fast path uses four argument registers. The other
+    the call. The fast path puts words after the fourth on the stack. The other
     path reads the argument packet through the thread pointer. *)
 
 From Stdlib Require Import List String ZArith Bool.
@@ -10,6 +10,7 @@ From Backend Require Import Asm Text Plan Layout Regs Emit Fuse Amd64Word Amd64M
   SelectInvoke.
 From Backend Require SelectImport SelectResult SelectMemoryALU SelectFastSource SelectFastWindow SelectFastForm
   SelectAuxSlot SelectFunctionGet SelectDirect SelectGenericSetup SelectAdapterCall SelectExternal SelectHomes SelectWire.
+From Backend Require SelectIndirectSetup SelectReservation.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -34,7 +35,12 @@ Definition local_path md sig args result item := match item with
   | IFunc g => let n := fn_name g in let sy := Abi.module_symbols md in
     match Abi.public_object g,Abi.lower_function sy g with
     | Some (FastAndGeneric tag _ _ _),Some pl =>
-      if tag =? sig then SelectFastForm.callee md n sig args result
+      if tag =? sig then SelectFastForm.callee md n sig args result &&
+        (Nat.leb (List.length (Abi.fast_args args)) 4 ||
+         match allocated_context sy g pl with
+         | Some rc => (SelectReservation.reservation (Abi.fast_args args) + 16 + Z.max 0 (depth rc) <=? stack_slack) &&
+           private_inputs md g pl rc
+         | None => false end)
       else match allocated_context sy g pl,local_objects g with
       | Some rc,[] => SelectFunctionGet.function_ok md n &&
         forallb (fun p => match fst p with W | L | P => true | _ => false end) (fn_params g) &&
@@ -74,8 +80,10 @@ Definition admits (destination_ok : plan_item -> SelectResult.destination -> boo
       let rc := context x in let r := SelectResult.result_binding rc d in
       match SelectFastSource.copied_function (fn x) p,slot (rc_cx rc) KAux,Abi.call_signature r args with
       | None,Some aux,Some actual =>
-        let fast := SelectFastWindow.invoke rc (eb_label eb) idx p sig args in
-        let result := rfast_result rc Plan.Registers (SelectResult.result_slots d) in
+        let ws := Abi.fast_args args in
+        let fast := SelectFastWindow.prefix rc (eb_label eb) idx p sig ++ SelectIndirectSetup.fast_send rc ws in
+        let result := SelectReservation.release (SelectReservation.reservation ws) ++
+          rfast_result rc Plan.Registers (SelectResult.result_slots d) in
         let slow := slow_lines rc (eb_label eb) idx args d in
         rc_framed rc && (depth rc mod 16 =? 0) && destination_ok x d && packet_ok x args &&
         pointer_source x (Tmp p) && SelectAuxSlot.aux_slot rc (placement_of x) aux &&
@@ -95,7 +103,10 @@ Lemma local_spec md sig args result n g :
     (List.length args < List.length (fn_params g))%nat /\ need < 2147483648 /\ 40 <= stack_slack) \/
   exists tag need ws res pl, Abi.public_object g = Some (FastAndGeneric tag need ws res) /\
     Abi.lower_function (Abi.module_symbols md) g = Some pl /\
-    if tag =? sig then SelectFastForm.callee md n sig args result = true
+    if tag =? sig then SelectFastForm.callee md n sig args result = true /\
+      ((List.length (Abi.fast_args args) <= 4)%nat \/ exists rc, allocated_context (Abi.module_symbols md) g pl = Some rc /\
+        SelectReservation.reservation (Abi.fast_args args) + 16 + Z.max 0 (depth rc) <= stack_slack /\
+        private_inputs md g pl rc = true)
     else exists rc, allocated_context (Abi.module_symbols md) g pl = Some rc /\ local_objects g = [] /\
       SelectFunctionGet.function_ok md n = true /\
       forallb (fun p => match fst p with W | L | P => true | _ => false end) (fn_params g) = true /\
@@ -119,7 +130,11 @@ Proof.
   right.
   destruct (Abi.lower_function _ _) as [pl|] eqn:Lower; [|discriminate].
   exists tag,need,ws,res,pl. split; [reflexivity|]. split; [reflexivity|].
-  destruct (tag =? sig); [exact All|]. destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate].
+  destruct (tag =? sig).
+  { rewrite andb_true_iff,orb_true_iff,Nat.leb_le in All. destruct All as [C [Few|More]]; [now auto|].
+    destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate]. rewrite andb_true_iff,Z.leb_le in More.
+    split; [exact C|]. right. now exists rc. }
+  destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate].
   destruct (local_objects _) eqn:Local; [|discriminate]. exists rc. split; [reflexivity|]. split; [reflexivity|].
   rewrite !andb_true_iff,orb_true_iff,!andb_true_iff,Nat.ltb_lt,Z.ltb_lt,Nat.leb_le,!Z.leb_le in All. tauto.
 Qed.

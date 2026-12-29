@@ -110,7 +110,7 @@ Proof.
       destruct dest as [d|d].
       * refine (scalar_copy_roots w md os a ge c parent v rc pl (resume_frame_at site lf (lf_store lf)) (lc_callers l)
           m (lc_fuel l) d x cap lw out t Objects Program Ready Origins Member Plan Ctx Control' Empty _ Frame Current Installed).
-        refine (recover_roots w md c l site out m v entry parent pl rc ls K ro arrays [] (fun n A B C => proj2 (Keep n A B C))
+        refine (recover_roots w md c l site out m v entry parent pl rc ls K ro arrays [] 0 (fun n A B C => proj2 (Keep n A B C))
           Objects Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
         intros n Class _. rewrite Res. destruct d as [d|]; [|easy]. intros [Eq|[]]. subst n.
         assert (Temp : In (d,if temp_is_w rc d then W else L) (pm_temps pm)) by
@@ -125,7 +125,7 @@ Proof.
         { destruct Frame as (BP & SP & TP & Rest & Words). split; [exact BP|]. split; [exact SP|]. split; [exact TP|].
           split; [intros r CS Miss; destruct r; now apply Rest|exact Words]. }
         assert (Roots : resident_with [d] w md c next z).
-        { refine (recover_roots w md c l site out m z entry parent pl rc ls K ro arrays [d] (fun n A B C => proj2 (Keep n A B C))
+        { refine (recover_roots w md c l site out m z entry parent pl rc ls K ro arrays [d] 0 (fun n A B C => proj2 (Keep n A B C))
             Objects Plan Ctx Framed Before (chain_above _ _ _ _ _ _ z Chain ltac:(intros; reflexivity)) Size _ _ _ Lock _ _).
           - intros p q Slot. eapply home_change; [exact (Saved _ _ Slot)|reflexivity|auto|auto|intros; now split].
           - exact (retained_change _ _ _ _ _ z _ _ _ Ready World eq_refl ltac:(intros; now split)).

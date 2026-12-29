@@ -12,7 +12,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectImport SelectImportResult SelectImportRoots SelectImportEntry SelectImportSegment SelectStubRoots
   SelectIndirectLink SelectIndirectCall SelectIndirectFrame SelectIndirectEntry SelectIndirectExit SelectIndirectResume SelectIndirectFast.
 From Backend Require SelectGenericSend SelectSuspended SelectFreeFast SelectFreeLocated SelectFree SelectMapLocal
-  SelectGenericWords SelectIndirectWords.
+  SelectGenericWords SelectIndirectWords SelectMixedWire SelectReservation SelectRelease.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -47,16 +47,17 @@ Theorem run_import {result : FileCall.exit_contract} {OutsideStep : OpenIR.effec
   call_home pm rc dest -> site_result call = result_binding rc dest -> indirect_site ge (config_of lo l) call ->
   function_lower w n = Some base -> indirect_row w md a ge n base b tag adapter -> promise OutsideStep w md a ge n base b tag adapter ->
   Abi.call_signature (site_result call) args = Some sig -> packed rc parent u (view pm (lf_store lf)) R args xs zs ->
-  (length zs <= length bank)%nat -> get_reg S64 RSI v = base -> represents_memory w v (lc_mem l) ->
-  mapped v = mapped u -> stack v = stack u -> tls v = tls parent ->
-  (forall x, ~ cc parent x -> bytes v x = bytes u x) -> get_reg S64 RBP v = get_reg S64 RBP u ->
+  let pop := if fast then SelectReservation.reservation (Abi.fast_args args) else 0 in
+  (length args <= 32)%nat -> 0 <= pop <= stack_slack - 16 -> get_reg S64 RSI v = base -> represents_memory w v (lc_mem l) ->
+  mapped v = mapped u -> stack v + pop = stack u -> tls v = tls parent ->
+  (forall x, (if fast then x < stack v \/ stack u <= x else ~ cc parent x) -> bytes v x = bytes u x) -> get_reg S64 RBP v = get_reg S64 RBP u ->
   (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) u) ->
   (S pc < length code)%nat -> nth_error code pc = Some (if fast then fast_line else generic_line) ->
   cuts os md pc = false -> unique_labels code = true ->
-  (fast = true -> bytes v = bytes u) -> (if fast then
-    (forall r, In r (firstn (length zs) bank) -> get_reg S64 (snd r) entry = get_reg S64 (snd r) (place bank zs u)) /\
+  (fast = true -> pop = 0 -> bytes v = bytes u) -> (if fast then
+    SelectMixedWire.packet (Abi.fast_args args) zs entry (stack entry + 8) /\
     resume_suffix md os (S pc) /\ (forall st m, let next := resume_at l call m st in
-      channel_window md os (lc_frame next) (lc_callers next) rc (result_slots dest) 0 (S pc) /\ exists x, SelectDriver.site os md x next (S pc))
+      channel_window md os (lc_frame next) (lc_callers next) rc (result_slots dest) pop (S pc) /\ exists x, SelectDriver.site os md x next (S pc))
    else (length args <= 32)%nat /\ get_reg S64 RDX v = 8 * Z.of_nat (length args) /\
      SelectGenericSend.packet_at c R v 0 args xs /\ placed_at code (S pc) lines /\
      (forall i, (S pc <= i < last)%nat -> cuts os md i = false) /\ channel_exit md os resume (lc_callers l) last) ->
@@ -65,13 +66,8 @@ Theorem run_import {result : FileCall.exit_contract} {OutsideStep : OpenIR.effec
 Proof.
   intros lo outer lf f pm args n fast code k entry symbol lines last resume R Program Ready Honest Reach Replay Outside Origin
     State Back (K & ro & arrays & Heap & _ & [Active _] & Older & Slots & Lock) Control Objects Member Block At Suffix Plan Ctx
-    Framed Depth Home Res Site Pin Row Promise Sig Given Fits Base Hist Map SP Thread Bytes BP Regs Bound Line Open Unique Same Wire.
+    Framed Depth Home Res Site Pin Row Promise Sig Given pop Width Room Base Hist Map SP Thread Bytes BP Regs Bound Line Open Unique Same Wire.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Count).
-  pose proof (proj2 (packed_size _ _ _ _ _ _ _ _ Given)) as Length.
-  assert (Width : (length args <= 32)%nat).
-  { assert (L : (length args <= length (Abi.fast_args args))%nat).
-    { clear. induction args as [|[k z] args IH]; [reflexivity|]. unfold Abi.fast_args in *. destruct k; cbn; lia. }
-    change (length zs <= 4)%nat in Fits. lia. }
   pose proof (object_tag _ _ _ _ _ _ _ _ _ Row) as Tag.
   assert (Match : fast = true -> compatible_result (fn_ret (callee b)) (Abi.result_ret (site_result call)) /\
     Semantics.same_words (map fst (fn_params (callee b))) (map arg_class args) = true).
@@ -85,12 +81,19 @@ Proof.
     destruct (SelectIndirectWords.fast_values _ _ _ _ _ _ _ _ _ _ Given Allowed Ret Params) as (ys & Eq & Sent).
     exists ys. auto. }
   destruct Values as (ys & Conversion & Sent).
-  destruct (protect w md os a ge c l call b pl rc parent u ls K ro arrays v k symbol ys Program Ready Honest Reach
+  set (inner := mkFunctionCall symbol (callee b) ys (lc_mem l) entry).
+  assert (Amount : (if fast then SelectRelease.packet_bytes inner else 0) = pop).
+  { unfold pop. destruct fast; [|reflexivity]. exact (proj1 (SelectIndirectWords.matching_layout _ _ _ _ _ _ _ _ _ _ Given (Sent eq_refl))). }
+  assert (Even : pop mod 16 = 0).
+  { unfold pop. destruct fast; [exact (proj1 (proj2 (proj2 (SelectMixedWire.wire_layout _))))|reflexivity]. }
+  destruct (protect w md os a ge c l call b pl rc parent u ls K ro arrays v k symbol ys fast Program Ready Honest Reach
     (SelectFreeLocated.invocation _ _ _ _ Site) State Member Suffix Plan Ctx Framed Depth Chain Count Heap Active Older Back Slots Lock
-    Map SP Thread Bytes BP Regs) as (Saved & Child & Pos & Align & Low & Back' & Prior & Free & Context & [thread Reg]
+    ltac:(fold entry inner; rewrite Amount; exact Room) ltac:(fold entry inner; rewrite Amount; exact Even)
+    Map ltac:(fold entry inner; rewrite Amount; exact SP) Thread Bytes BP Regs)
+    as (Saved & Child & Pos & Align & Low & Back' & Prior & Free & Context & [thread Reg]
       & Typed & Apart & Meta & Away & Strict & Past & Rows & Pages & All & Live).
   fold entry in Saved,Child,Pos,Align,Low,Back',Prior,Free,Context,Reg,Typed,Meta,Away,Live.
-  pose proof (packed_values _ _ _ _ _ _ _ _ ge Given) as Args.
+  fold inner in Pos. pose proof (packed_values _ _ _ _ _ _ _ _ ge Given) as Args.
   destruct (chain_links _ _ _ _ _ _ Child) as (Head & NZ & _).
   assert (Nonzero : top entry <> 0) by (change (top_link entry entry <> 0); now rewrite Head).
   destruct (Bool.bool_dec (andb fast (is_free_name n)) true) as [Both|Other].
@@ -106,6 +109,8 @@ Proof.
     { destruct Ret as [Ret|[[Bad _]|[Bad _]]]; try discriminate. destruct (site_result call); easy. }
     rewrite Void in Res. destruct dest as [[d|]|d]; try discriminate.
     destruct (SelectFreeFast.packet _ _ _ _ _ _ _ _ v k Params Given Passed) as (p & src & -> & Kind & Data & Root).
+    assert (Zero : pop = 0) by (unfold pop; rewrite Fast,Kind; reflexivity).
+    specialize (Same Zero). rewrite Amount,Zero,Z.add_0_r in Pos. rewrite Zero,Z.add_0_r in SP. rewrite Zero in Window.
     assert (Conv : indirect_call_conv (free_signature n) (site_result call) args [WPtr p] = Some (Converted [WPtr p] None))
       by (rewrite Void,Kind; reflexivity).
     pose proof (retained_change _ _ _ _ _ v _ _ _ Ready Heap Map ltac:(intros x X; now rewrite Same,Map)) as HeapV.
@@ -147,16 +152,23 @@ Proof.
   assert (Packet : packed rc parent u (view pm (lf_store lf)) (home_lower w J (lc_mem l) ro u) args xs zs).
   { clear -Given Live. induction Given; [constructor|now apply integer|]. apply pointer; auto. }
   assert (Input : if fast then SelectGenericWords.delivered (home_lower w J (lc_mem l) ro u) (fn_params (callee b)) ys zs /\
-    (forall r, In r (firstn (length zs) bank) -> get_reg S64 (snd r) entry = get_reg S64 (snd r) (place bank zs u))
+    SelectMixedWire.packet (Abi.fast_args args) zs entry (stack entry + 8) /\ stack entry + 8 + SelectRelease.packet_bytes inner <= stack outer
     else (length args <= 32)%nat /\ get_reg S64 RDX v = 8 * Z.of_nat (length args) /\
       SelectGenericSend.packet_at c (home_lower w J (lc_mem l) ro u) v 0 args ys).
   { destruct fast.
-    - split; [|exact (proj1 Wire)]. specialize (Sent eq_refl). clear -Sent Live.
+    - split.
+      2: { split; [exact (proj1 Wire)|]. pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High.
+           pose proof Saved as (_ & _ & _ & _ & Slots' & _).
+           pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
+           destruct (SelectReturn.exit_link _ _ _ Area Framed) as (_ & d & D & _).
+           specialize (Slots' _ (or_introl (ex_intro _ KThread (ex_intro _ d (conj D eq_refl))))).
+           fold inner in Pos. unfold at_slot in Slots'. unfold outer. lia. }
+      specialize (Sent eq_refl). clear -Sent Live.
       induction Sent; constructor; auto.
     - subst ys. destruct Wire as (Len & Size & Send & _).
     split; [exact Len|]. split; [exact Size|]. exact (relocate _ _ _ _ _ _ _ R (fun lw cap H => H J ro Live) _ _ _ Send). }
   destruct (admit_indirect w md ge a c l call b pc (frame_link rc parent::ls) K ro arrays v symbol ys thread _
-    rc parent u _ zs fast Program Ready Reach Replay Bound Line (ex_intro _ xs Packet) Fits Input Child Low Align Back' Prior Free Context Reg Typed Apart Meta Strict Past Rows Pages)
+    rc parent u _ zs fast Program Ready Reach Replay Bound Line (ex_intro _ xs Packet) Input Child Low Align Back' Prior Free Context Reg Typed Apart Meta Strict Past Rows Pages)
     as [Entered Registered].
   assert (Nonnegative : 0 <= stack entry) by (apply (proj1 (get_reg_range S64 RSP entry))).
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Child)) as High.
@@ -191,8 +203,9 @@ Proof.
         { destruct (site_result call) as [|d ty|]; try exact E. destruct ty; try exact E.
           destruct o as [[x| |]| | | | | | | |]; exact E || discriminate. }
         subst o. exact Root. }
-      destruct (resume_fast w md os a ge c l call xs (observed (site_result call) o) m t entry parent pl rc ls K' ro' arrays' dest k (S pc) Program Ready
-        Reach Replay Outside Origin Control Objects OpenSite Args Safe Plan Ctx Framed Home Res Current Map' Old (Forall2_length Count)
+      fold inner in Current. rewrite Amount in Current.
+      destruct (resume_fast w md os a ge c l call xs (observed (site_result call) o) m t entry parent pl rc ls K' ro' arrays' dest k (S pc) pop Program Ready
+        Reach Replay Outside Origin Control Objects OpenSite Args Safe Plan Ctx Framed Home Res Room Current Map' Old (Forall2_length Count)
         Trace World Scan Free' Read Keep Return (fun st => Window st m)) as (next & Step & Done).
       exists next. split; [now apply rt_step|]. destruct Return as (y & Y & InR & _).
       assert (Cut : cuts os md (S pc) = true).
@@ -201,7 +214,7 @@ Proof.
     + destruct Wire as (_ & _ & _ & Here & Inside & Exit). destruct Words as [body Words].
       exists l. split; [apply rt_refl|].
       refine (resume_generic w md os a ge hs c l call xs o m t entry parent pl rc ls K' ro' arrays' dest _ body (S pc) exc retok finish
-        (rep os md (inv w md os a ge)) Program Ready Reach Replay Control Objects Site Args Safe Plan Ctx Framed Home Res Current
+        (rep os md (inv w md os a ge)) Program Ready Reach Replay Control Objects Site Args Safe Plan Ctx Framed Home Res (Current (fun _ => false))
         Map' Old (Forall2_length Count) Trace World (linked_origins _ _ Honest) Scan Free' _ Words Unique Here Inside _).
       * exact (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Child))).
       * intros st z next Path History Frame Mapped Active' Resumed. apply finish_channel; [exact Exit|].
@@ -230,12 +243,14 @@ Theorem send_import {result : FileCall.exit_contract} (LocalExit : SelectCall.lo
   call_home pm rc dest -> site_result call = result_binding rc dest -> indirect_site ge (config_of lo l) call ->
   function_lower w n = Some base -> indirect_row w md a ge n base b tag adapter -> promise OutsideStep w md a ge n base b tag adapter ->
   Abi.call_signature (site_result call) args = Some sig -> packed rc parent u (view pm (lf_store lf)) R args xs zs ->
-  (length zs <= length bank)%nat -> slot (rc_cx rc) KAux = Some off -> 8 <= off <= depth rc -> contents parent u off = base ->
+  (length args <= 32)%nat -> 0 <= SelectReservation.reservation (Abi.fast_args args) <= stack_slack - 16 ->
+  slot (rc_cx rc) KAux = Some off -> 8 <= off <= depth rc -> contents parent u off = base ->
   wrap S64 base = base -> unique_labels code = true ->
-  (if fast then let packet := rfast_call rc Plan.Registers (Abi.fast_args args) None in let ret := (pc + length packet)%nat in
+  (if fast then let packet := fast_send rc (Abi.fast_args args) in let ret := (pc + length packet)%nat in
     placed_at code pc packet /\ (forall i, (pc < i < ret)%nat -> cuts os md i = false) /\ (ret < length code)%nat /\
     resume_suffix md os ret /\ (forall st m, let next := resume_at l call m st in
-      channel_window md os (lc_frame next) (lc_callers next) rc (result_slots dest) 0 ret /\ exists x, SelectDriver.site os md x next ret)
+      channel_window md os (lc_frame next) (lc_callers next) rc (result_slots dest) (SelectReservation.reservation (Abi.fast_args args)) ret /\
+      exists x, SelectDriver.site os md x next ret)
    else let ret := S (pc + length (setup rc args)) in let last := (ret + length lines)%nat in
      (length args <= 32)%nat /\ placed_at code pc (setup rc args ++ [generic_line]) /\
      (ret < length code)%nat /\ placed_at code ret lines /\
@@ -244,33 +259,28 @@ Theorem send_import {result : FileCall.exit_contract} (LocalExit : SelectCall.lo
     (rep os md (inv_at w md os a ge (pending_names fast dest))) c false l pc u.
 Proof.
   intros lo lf f pm args n fast code lines resume R Program Ready Honest Reach Replay Outside Origin State Back Roots Control Objects
-    Member Block At Suffix Plan Ctx Framed Depth Home Res Site Pin Row Promise Sig Given Fits Aux Range Word Small Unique Wire.
+    Member Block At Suffix Plan Ctx Framed Depth Home Res Site Pin Row Promise Sig Given Fits Room Aux Range Word Small Unique Wire.
   pose proof (fun j v => run_import (result:=result) w md os a ge hs c l call b tag adapter base sig j v block q parent u pl rc dest xs zs exc retok finish
     Program Ready Honest Reach Replay Outside Origin State Back Roots Control Objects Member Block At Suffix Plan Ctx Framed Depth Home Res
     Site Pin Row Promise Sig Given Fits) as Run.
   fold fast in Run. destruct fast.
   - destruct Wire as (Here & Inside & Bound & Return & Window).
-    refine (fast_segment LocalExit w md os a ge hs c parent u l pc pl rc off base _ R args xs zs _ Ready Roots State Plan Ctx Framed
-      Aux Range Word Given Fits Here Inside _).
-    intros j End Hist Line Open. destruct (placed u bank zs (incl_refl _)) as (Bytes & Mapped & Regs).
-    refine (Run j _ _ Hist Mapped _ _ _ _ _ _ Line Open Unique (fun _ => Bytes) _).
-    + unfold prepare_fast. rewrite get_set_reg_same by reflexivity. exact Small.
-    + apply Regs; cbn; intuition discriminate.
-    + change (get_reg S64 RDI (set_reg S64 RDI (tls parent) (place bank zs u)) = tls parent).
+    refine (fast_segment LocalExit w md os a ge hs c parent u l pc pl rc off base _ R args xs zs _ Ready Back Roots State Plan Ctx Framed
+      Aux Range Word Given Room Here Inside _).
+    intros j v t End Hist (_ & Mapped & BP & Regs) SP Bytes Same Packet Line Open.
+    refine (Run j t Room _ Hist Mapped SP _ Bytes BP _ _ Line Open Unique (fun _ => Same) _).
+    + unfold t,prepare_fast. rewrite get_set_reg_same by reflexivity. exact Small.
+    + change (get_reg S64 RDI (set_reg S64 RDI (tls parent) v) = tls parent).
       rewrite get_set_reg_same by easy. apply wrap_wrap.
-    + intros x _. now rewrite <- Bytes.
-    + apply Regs; cbn; intuition discriminate.
-    + intros r _. destruct r; apply Regs; cbn; intuition discriminate.
+    + intros r _. destruct r; apply Regs.
     + now rewrite End.
-    + rewrite End. split; [|now split]. intros r InR.
-      assert (Lane : In r bank) by (rewrite <- (firstn_skipn (length zs) bank); apply in_or_app; now left).
-      destruct Lane as [<-|[<-|[<-|[<-|[]]]]]; reflexivity.
+    + rewrite End. split; [apply Packet|now split].
   - destruct Wire as (Size & Here & Bound & There & Inside & Exit).
     refine (setup_segment LocalExit w md os a ge hs c parent u l pc pl rc off base _ R args xs zs _ Ready Back Roots State Plan Ctx Framed
       Aux Range Word Small Given Size Here ltac:(intros; apply Inside; lia) _).
     intros v (Map & Thread & Base & Count & Bytes & Regs) Packet _ Hist Line.
-    refine (Run _ v Base Hist Map _ Thread Bytes _ _ Bound Line _ Unique ltac:(discriminate) _).
-    + apply Regs. now left.
+    refine (Run _ v ltac:(unfold stack_slack; lia) Base Hist Map _ Thread Bytes _ _ Bound Line _ Unique ltac:(discriminate) _).
+    + rewrite Z.add_0_r. apply Regs. now left.
     + apply Regs. right. now left.
     + intros r [<-|[<-|[<-|[<-|[<-|[]]]]]]; apply Regs; cbn; auto 8.
     + apply Inside. lia.

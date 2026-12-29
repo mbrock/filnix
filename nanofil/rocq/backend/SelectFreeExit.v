@@ -139,7 +139,7 @@ Proof.
   { unfold top_link in Head |- *. unfold SelectRuntime.top in Top. rewrite Thread in Top.
     rewrite Thread',Parent in Head |- *. exact (eq_trans Top Head). }
   pose proof (restored_frame w md os a c l parent before ls pl rc entry u t State Map Mapped Plan Ctx Framed NZ Suspended
-    Bytes Frame Top' Saved Done New (eq_trans TLS (eq_sym Parent))
+    ltac:(intros; apply Bytes; unfold base in *; lia) Frame Top' Saved Done New (eq_trans TLS (eq_sym Parent))
     ltac:(unfold top_link in Head,Link |- *; rewrite Thread',Parent in Head; rewrite Parent in Link |- *; congruence)
     ltac:(unfold limit at 1 in Limit; rewrite TLS in Limit; exact (eq_trans Bound Limit))) as Restored.
   assert (Older : chain md base (lc_callers l) parent t ls) by (eapply chain_above; [exact Tail|intros; apply Bytes; lia]).

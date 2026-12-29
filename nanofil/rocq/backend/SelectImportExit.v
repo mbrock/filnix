@@ -144,7 +144,7 @@ Proof.
   assert (New : callers_linked w base child t) by (eapply keep_links; [exact Ready|exact Child|exact Change|intros; now rewrite B]).
   assert (Mapped : backed c t) by (unfold backed; now rewrite M).
   pose proof (restored_frame w md os a c l parent before ls pl rc entry child t State Map Mapped Plan Ctx Framed NZ Suspended
-    Bytes Frame Top' Saved ltac:(now rewrite Finished,Frame) New (eq_trans TLS (eq_sym Thread'))
+    ltac:(intros; apply Bytes; unfold base in *; lia) Frame Top' Saved ltac:(now rewrite Finished,Frame) New (eq_trans TLS (eq_sym Thread'))
     ltac:(unfold top_link in Head,Link |- *; rewrite Thread,Thread' in Head; rewrite Thread' in Link |- *; congruence)
     ltac:(unfold SelectRuntime.word_at; rewrite B; exact Limit)) as Restored.
   assert (Older : chain md base (lc_callers l) parent t ls) by (eapply chain_above; [exact Tail|intros; apply Bytes; lia]).

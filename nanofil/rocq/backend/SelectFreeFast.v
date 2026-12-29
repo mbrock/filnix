@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   OpenIR OpenLocated OpenReplay SelectImport SelectImportRoots SelectImportResult SelectImportFrame
   SelectFree SelectFreeHeap SelectFreeExit SelectImportLane SelectFragment SelectMoves SelectInvoke
   SelectPacket Amd64AuditDecode Amd64AuditEffect SelectTerms.
-From Backend Require SelectFreeLocated SelectMap.
+From Backend Require SelectFreeLocated SelectMap SelectMixedWire.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -85,7 +85,8 @@ Proof.
   assert (Stack : stack t = get_reg S64 RBP t - depth rc).
   { rewrite BPt,BP,(proj1 Frame). unfold stack at 1. rewrite Regs by (clear; simpl; intuition discriminate).
     rewrite <- SP in Pos. exact (eq_trans SP (proj1 (proj2 Frame))). }
-  pose proof (restored_frame w md os a c l parent before ls pl rc entry entry t State Map Mapped Plan Ctx Framed NZ Saved Bytes BPt
+  pose proof (restored_frame w md os a c l parent before ls pl rc entry entry t State Map Mapped Plan Ctx Framed NZ Saved
+    ltac:(intros; apply Bytes; unfold base in *; lia) BPt
     ltac:(rewrite <- Eq; unfold top_link; rewrite TLS,Parent,<- Thread; exact Top)
     ltac:(intros r InR; destruct r; apply Regs; clear -InR; simpl in *; intuition discriminate) Stack New TLS Link
     ltac:(unfold limit at 1 in Limit; rewrite Thread in Limit; exact (eq_trans Bound Limit))) as Restored.
@@ -113,7 +114,7 @@ Proof.
   - destruct (here _ _ _ _ _ _ _ _ Restored) as (q & r & Q & R & Current).
     change (Abi.lower_function (Abi.module_symbols md) f = Some q) in Q. rewrite Plan in Q. injection Q as <-.
     change (allocated_context (Abi.module_symbols md) f pl = Some r) in R. rewrite Ctx in R. injection R as <-.
-    refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] (fun n A B C => proj2 (Keep n A B C))
+    refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] 0 (fun n A B C => proj2 (Keep n A B C))
       Objects Plan Ctx Framed (body_frame _ _ _ _ _ Current) Older Size _ After Slots (eq_trans Unlocked Lock) _ (at_cut _ _ _ _ _ _ _ Cut)).
     + intros x cap Slot. destruct (projected_words _ _ _ _ _ _ _ _ _ _ Child All x cap Slot) as [X Root].
       replace (word_at t x) with (word_at entry x).
@@ -129,20 +130,18 @@ Local Open Scope string_scope.
 
 Lemma packet rc s u e (R : Z -> cap -> Prop) args xs zs v k :
   [P] = map arg_class args -> packed rc s u e R args xs zs ->
-  (forall r, In r (firstn (length zs) bank) -> get_reg S64 (snd r) (push_address v k) = get_reg S64 (snd r) (place bank zs u)) ->
+  SelectMixedWire.packet (Abi.fast_args args) zs (push_address v k) (stack (push_address v k)+8) ->
   exists p src, xs = [WPtr p] /\ args = [Arg P src] /\ get_reg S64 RDX v = ptr_addr p /\ R (get_reg S64 RCX v) (ptr_cap p).
 Proof.
   intros Params Given Wire. destruct args as [|[ty src] [|a args]]; try discriminate.
   injection Params as <-. inversion Given; subst.
   - destruct half; discriminate.
   - match goal with H : packed _ _ _ _ _ [] _ _ |- _ => inversion H; subst end.
-    pose proof (Wire ("d",RDX) (or_introl eq_refl)) as D.
-    pose proof (Wire ("c",RCX) (or_intror (or_introl eq_refl))) as C.
-    change (get_reg S64 RDX v = get_reg S64 RDX (set_reg S64 RCX lw (set_reg S64 RDX (wrap S64 x) u))) in D.
-    change (get_reg S64 RCX v = get_reg S64 RCX (set_reg S64 RCX lw (set_reg S64 RDX (wrap S64 x) u))) in C.
-    rewrite get_set_reg_other,get_set_reg_same,wrap_wrap in D by discriminate.
-    rewrite get_set_reg_same in C by easy. exists (mkPtr (wrap S64 x) cap),src.
-    split; [reflexivity|]. split; [reflexivity|]. split; [exact D|]. rewrite C. now replace (wrap S64 lw) with lw by auto.
+    inversion Wire as [|? ? ? ? Data Tail]; subst. inversion Tail as [|? ? ? ? Lower _]; subst.
+    destruct Data as (r & [D|[D|[D|[D|[]]]]] & Addr); inversion D; subst r.
+    destruct Lower as (r & [C|[C|[C|[C|[]]]]] & Low); inversion C; subst r.
+    change (get_reg S64 RCX v = lw) in Low. exists (mkPtr (wrap S64 x) cap),src.
+    split; [reflexivity|]. split; [reflexivity|]. split; [exact Addr|now rewrite Low].
 Qed.
 
 (** The fast object and the direct call resolve to the same library

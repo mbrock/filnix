@@ -9,12 +9,13 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64AllocatedHome Amd64StaticUsesLines Located LocatedAllocation Gimso SelectRep SelectFile SelectStack
   SelectCall SelectDriver SelectInv SelectRetained SelectProjection SelectInvoke SelectMoves SelectResult SelectFragment
   OpenIR OpenLocated OpenReplay SelectImportLive SelectImportResult SelectImportRoots SelectImportLane.
-From Backend Require SelectRuntime SelectFramed LocatedCuts LocatedNeed.
+From Backend Require Import SelectRelease.
+From Backend Require SelectRuntime SelectFramed LocatedCuts LocatedNeed SelectStoreHeap.
 Import ListNotations.
 Local Open Scope Z_scope.
 
 Theorem resume_fast {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l call xs o m v entry parent pl rc
-    ls K ro arrays dest k pc :
+    ls K ro arrays dest k pc pop :
   let lo := layout_of md in let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place lo f in
   let fresh := mkLConfig (with_store lf (refresh (lf_store lf) v)) (lc_callers l) (lc_mem l) (lc_fuel l) in
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
@@ -23,7 +24,8 @@ Theorem resume_fast {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt
   map_option (arg_x ge (view pm (lf_store lf))) (site_args call) = Some xs -> LinkedIR.accepted OutsideStep ge call xs (lc_mem l) o m ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> call_home pm rc dest -> site_result call = result_binding rc dest ->
-  active_frame w md os a c parent fresh v -> backed c v -> chain md base (lc_callers l) parent v ls ->
+  0 <= pop <= stack_slack - 16 -> (forall h, active_frame w md os a c parent fresh (released pop h v)) ->
+  backed c v -> chain md base (lc_callers l) parent v ls ->
   length (lc_callers l) = length ls ->
   SelectRuntime.typed (projection md (waiting_calls l call) (frame_link rc parent :: ls) base entry) w K m ro v ->
   SelectFramed.retained_world w md c m v K ro arrays -> SelectMap.mapped_slots w base K m v ->
@@ -31,12 +33,14 @@ Theorem resume_fast {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt
   caller_registers m v K ro (result_type rc dest) k o ->
   (forall p, o = Ret (WPtr p) -> SelectRuntime.home_lower w K m ro v (get_reg S64 RCX v) (ptr_cap p)) ->
   resume_suffix md os pc -> (forall st, let next := resume_at l call m st in
-    channel_window md os (lc_frame next) (lc_callers l) rc (result_slots dest) 0 pc /\ exists x, site os md x next pc) ->
+    channel_window md os (lc_frame next) (lc_callers l) rc (result_slots dest) pop pc /\ exists x, site os md x next pc) ->
   exists next, open_lstep OutsideStep ge lo l next /\ rep os md (inv_at w md os a ge
     (match dest with Plain _ => [] | Pair d => [d] end)) c next pc v.
 Proof.
   intros lo base lf f pm fresh Program Ready Reach Replay Outside Origin Control Objects Site Args Safe Plan Ctx Framed Home Res
-    State Back Chain Size Saved Heap Scan Lock Regs Root Suffix Window.
+    Room States Back Chain Size Saved Heap Scan Lock Regs Root Suffix Window.
+  rename v into raw. set (v := released pop (fun _ => false) raw).
+  pose proof (States (fun _ => false)) as State. fold v in State.
   pose proof Program as (V & PlainOK & Reads & Env).
   assert (Member : In (IFunc f) md).
   { destruct (open_reached_live _ _ _ _ _ _ V PlainOK Reads Env Ready Reach) as (state & Inv & _).
@@ -50,47 +54,81 @@ Proof.
     { change (function_placement (Abi.module_symbols md) f = allocated_placement f pl rc). unfold function_placement. now rewrite Plan,Ctx. }
     rewrite Eq in Class,At. exact (slots _ _ _ _ _ _ _ _ State pl rc d kind off Plan Ctx Class At). }
   pose proof (LinkedIR.packet_ok _ _ _ _ (proj2 Safe (conj (proj1 Replay) (proj1 (proj2 Replay))))) as Packet.
+  assert (Returned : caller_registers m v K ro (result_type rc dest) k o).
+  { unfold v,released. destruct (pop >? 0); [|exact Regs].
+    destruct dest as [[d|]|d]; cbn [result_type destination_type] in Regs |- *; try destruct (temp_is_w rc d);
+      destruct o as [[x|p|]| | | | | | | |]; try exact Regs.
+    all: destruct Regs as [(Clear & Addr & Low)|Bad]; [left; split; [exact Clear|split; [exact Addr|]]|now right];
+      eapply (SelectStoreHeap.lower_same _ m _ raw); [reflexivity|reflexivity|intros; reflexivity|exact Low]. }
+  change (body (function_placement (Abi.module_symbols md) f) rc parent (refresh (lf_store lf) raw) v) in Body.
+  replace (refresh (lf_store lf) raw) with (refresh (lf_store lf) v) in Body by
+    (unfold v,released; destruct (pop >? 0); reflexivity).
   destruct (bind_packet (LinkedIR.accepted OutsideStep) md ge l call xs m v Site Args o c parent pl rc (General dest) K ro k Safe V Member Plan Ctx
-    Bounds Body Slots Home Res Packet Regs) as (st & Move & Pending).
+    Bounds Body Slots Home Res Packet Returned) as (st & Move & Pending).
   destruct (open_replay_import _ _ _ _ _ _ _ _ _ _ V PlainOK Reads Env Ready Replay Move Safe) as (Actual & Step & After).
   destruct (Window st) as [Win Point]. set (next := resume_at l call m st) in *.
   pose proof (import_cut _ _ _ _ _ _ call st m Program Ready Reach (proj2 (site_instruction _ _ _ Site))) as Empty.
   pose proof (proj2 (import_pointer _ _ _ _ _ _ _ _ V PlainOK Reads Env Ready Reach Site Step)) as Keep.
   assert (Control' : frame_ready next).
   { destruct Control as (_ & Locals & Fuel & _). split; [reflexivity|]. split; [exact Locals|]. split; [exact Fuel|intros; discriminate]. }
-  assert (World : retained_on w md c next v K ro arrays).
+  assert (World : retained_on w md c next raw K ro arrays).
   { destruct Heap as (cfg & Eq & Heap). destruct Heap. rewrite Eq in *. constructor; assumption. }
   assert (Restore : forall t, active md parent next t -> mapped t = mapped v -> local_bytes parent v t ->
     active_frame w md os a c parent next t).
   { intros t New Map Local. exact (keep_frame_local _ _ _ _ _ _ _ _ next t Ready State New eq_refl Map eq_refl Local). }
+  assert (RegEq : forall h z r, r <> RSP -> get_reg z r (released pop h raw) = get_reg z r v).
+  { intros. unfold v. now rewrite !released_reg. }
+  assert (GoodAt : forall s off h, slot_ok rc s v off -> slot_ok rc s (released pop h raw) off).
+  { unfold v,released. destruct (pop >? 0); intros s off h G; destruct G; constructor; assumption. }
+  assert (FrameAt : forall s h, frame rc s v -> frame rc s (released pop h raw)).
+  { unfold v,released. destruct (pop >? 0); auto. }
   exists next. split; [exact Actual|]. split; [exact Point|]. constructor; try assumption.
   - destruct Reach as (fuel & init & first & Neg & Start & Path). exists fuel,init,first. split; [exact Neg|].
     split; [exact Start|eapply rt_trans; [exact Path|now apply rt_step]].
   - destruct dest as [d|d].
-    + refine (resuming w md os a c next pc v rc (General (Plain d)) Suffix _ ltac:(intros; discriminate)).
-      split; [exact Control'|]. exists 0. split; [unfold stack_slack; lia|]. split; [exact Win|].
+    + refine (resuming w md os a c next pc raw rc (General (Plain d)) Suffix _ ltac:(intros; discriminate)).
+      split; [exact Control'|]. exists pop. split; [exact Room|]. split; [exact Win|].
       destruct Pending as [P|(n & e & -> & Clear & Dest & At & Good & Cell & Write)].
       * left. intro h. destruct d as [d|].
-        -- destruct P as (Clear & r & Reg & Write). split; [exact Clear|]. exists r. split; [exact Reg|].
-           intro g. exists parent. apply Restore; [apply Write|reflexivity|intros p Away; reflexivity].
-        -- destruct P as [Clear Write]. split; [exact Clear|]. intro g. exists parent.
-           apply Restore; [apply Write|reflexivity|intros p Away; reflexivity].
+        -- destruct P as (Clear & r & Reg & Write). split; [now rewrite RegEq by easy|]. exists r. split; [exact Reg|].
+           intro g. exists parent. apply Restore; [|unfold v,released; destruct (pop >? 0); reflexivity|intros p Away; unfold v,released; destruct (pop >? 0); reflexivity].
+           destruct (Write g) as (p & q & Plan' & Ctx' & [Homes F]). exists p,q. split; [exact Plan'|]. split; [exact Ctx'|].
+           unfold v,released in Homes,F |- *. destruct (pop >? 0); constructor; assumption.
+        -- destruct P as [Clear Write]. split; [now rewrite RegEq by easy|]. intro g. exists parent.
+           apply Restore; [|unfold v,released; destruct (pop >? 0); reflexivity|intros p Away; unfold v,released; destruct (pop >? 0); reflexivity].
+           destruct (Write g) as (p & q & Plan' & Ctx' & [Homes F]). exists p,q. split; [exact Plan'|]. split; [exact Ctx'|].
+           unfold v,released in Homes,F |- *. destruct (pop >? 0); constructor; assumption.
       * right. split; [exact Empty|]. exists n,pl,parent,e. split; [reflexivity|]. split; [exact Plan|]. split; [exact Ctx|].
         split; [exact Dest|]. split; [exact At|]. split; [exact Cell|]. split; [exact Bounds|].
-        intro h. split; [exact Clear|]. split; [exact Frame|]. split; [exact Good|]. intro g.
-        apply Restore; [apply Write|reflexivity|exact (private_slot _ _ _ _ (get_reg S64 RDX v) Good Frame)].
-    + refine (resuming_pointer w md os a c next pc v d rc 0 Objects Suffix Control' ltac:(unfold stack_slack; lia)
+        intro h. split; [now rewrite RegEq by easy|]. split; [now apply FrameAt|]. split; [now apply GoodAt|]. intro g.
+        apply Restore.
+        -- destruct (Write g) as (p & q & Plan' & Ctx' & [Homes F]). exists p,q. split; [exact Plan'|]. split; [exact Ctx'|].
+           unfold v,released in Homes,F |- *. destruct (pop >? 0); constructor; assumption.
+        -- unfold v,released. destruct (pop >? 0); reflexivity.
+        -- pose proof (private_slot _ _ _ _ (get_reg S64 RDX v) Good Frame) as Local.
+           unfold v,released in Local |- *. destruct (pop >? 0); exact Local.
+    + refine (resuming_pointer w md os a c next pc raw d rc pop Objects Suffix Control' Room
         Empty Win (ex_intro _ pl (conj Plan Ctx)) _).
       destruct Pending as [_ [(Clear & s & r & off & Bound & Reg & Wide & Slot & Good & Before & Write)|
         (e & off & Clear & Dest & At & Slot & Low & Good & Ok & Cell & Write)]].
-      * left. intro h. split; [exact Clear|]. exists s,r,off. split; [exact Bound|]. split; [exact Reg|]. split; [exact Wide|].
-        split; [exact Slot|]. split; [exact Good|]. split; [exact Before|]. intro g. destruct (Write g) as [-> [Low Active]].
-        split; [apply Restore; [exact Active|reflexivity|exact (private_slot _ _ _ _ (get_reg S64 RCX v) Good Frame)]|exact Low].
+      * left. intro h. split; [now rewrite RegEq by easy|]. exists s,r,off. split; [exact Bound|]. split; [exact Reg|]. split; [exact Wide|].
+        split; [exact Slot|]. split; [now apply GoodAt|]. split; [now apply FrameAt|]. intro g. destruct (Write g) as [-> [Low Active]].
+        split; [apply Restore|exact Low].
+        -- destruct Active as (p & q & Plan' & Ctx' & [Homes F]). exists p,q. split; [exact Plan'|]. split; [exact Ctx'|].
+           unfold v,released in Homes,F |- *. destruct (pop >? 0); constructor; assumption.
+        -- unfold v,released. destruct (pop >? 0); reflexivity.
+        -- pose proof (private_slot _ _ _ _ (get_reg S64 RCX v) Good Frame) as Local.
+           unfold v,released in Local |- *. destruct (pop >? 0); exact Local.
       * right. exists parent,e,off. split; [exact Dest|]. split; [exact At|]. split; [exact Slot|]. split; [exact Low|].
-        split; [exact Cell|]. split; [exact Bounds|]. intro h. split; [exact Clear|]. split; [exact Frame|].
-        split; [exact Good|]. split; [exact Ok|]. intro g. apply Restore; [apply Write|reflexivity|now apply pair_local with rc].
+        split; [exact Cell|]. split; [exact Bounds|]. intro h. split; [now rewrite RegEq by easy|]. split; [now apply FrameAt|].
+        split; [now apply GoodAt|]. split; [now apply GoodAt|]. intro g. apply Restore.
+        -- destruct (Write g) as (p & q & Plan' & Ctx' & [Homes F]). exists p,q. split; [exact Plan'|]. split; [exact Ctx'|].
+           unfold v,released in Homes,F |- *. destruct (pop >? 0); constructor; assumption.
+        -- unfold v,released. destruct (pop >? 0); reflexivity.
+        -- assert (Local : local_bytes parent v (install_pair parent e off g v)) by now apply pair_local with rc.
+           unfold v,released in Local |- *. destruct (pop >? 0); exact Local.
   - destruct dest as [d|d].
-    + refine (recover_roots w md c l call st m v entry parent pl rc ls K ro arrays [] (fun n A B C => proj2 (Keep n A B C))
+    + refine (recover_roots w md c l call st m raw entry parent pl rc ls K ro arrays [] pop (fun n A B C => proj2 (Keep n A B C))
         Objects Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
       intros n Class _. rewrite Res. destruct d as [d|]; [|easy]. intros [Eq|[]]. subst n.
       assert (Temp : In (d,if temp_is_w rc d then W else L) (pm_temps pm)) by
@@ -98,8 +136,8 @@ Proof.
       unfold pm,lo,layout_of in Temp. rewrite LocatedNeed.allocated_inventory in Temp.
       pose proof (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ V Member) Temp Class).
       destruct (temp_is_w rc d); discriminate.
-    + destruct Pending as [(cap & Ret & Read) _].
-      refine (recover_roots w md c l call st m v entry parent pl rc ls K ro arrays [d] (fun n A B C => proj2 (Keep n A B C))
+    + destruct Pending as [(cap & Ret & Read) _]. unfold v in Read. rewrite released_reg in Read by easy.
+      refine (recover_roots w md c l call st m raw entry parent pl rc ls K ro arrays [d] pop (fun n A B C => proj2 (Keep n A B C))
         Objects Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ _).
       * intros n Class Other. rewrite Res. exact Other.
       * intro Active. split; [exact Active|]. eexists. split; [exact Read|exact (Root _ Ret)].

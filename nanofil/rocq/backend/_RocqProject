@@ -1325,6 +1325,8 @@ SelectIndirectFrame.v
 SelectIndirectResume.v
 SelectIndirectRun.v
 SelectIndirectSetup.v
+SelectIndirectLocal.v
+SelectIndirectExample.v
 SelectDynamicEntry.v
 SelectDynamicForm.v
 SelectDynamicReject.v

@@ -91,7 +91,7 @@ Proof.
   pose proof (bounds_at _ _ _ _ _ _ _ _ State) as Bounds.
   destruct dest as [[d|d]|p d|x y]; cbn [home_of binding_of] in Home,Res; try contradiction.
   - assert (Roots : resident w md c next t).
-    { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] (fun n A B C => proj2 (Keep n A B C)) Objects Plan Ctx
+    { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] 0 (fun n A B C => proj2 (Keep n A B C)) Objects Plan Ctx
         Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
       intros n Class _. rewrite Res. destruct d as [d|]; [|easy]. intros [Eq|[]]. subst n.
       assert (Temp : In (d,if temp_is_w rc d then W else L) (pm_temps pm)) by
@@ -116,7 +116,7 @@ Proof.
     + eapply register_roots; [exact Ready|exact Roots|intros; discriminate|exact Bytes|exact Map|exact BP].
   - destruct Pending as [(cap & Ret & Read) Pending].
     assert (Roots : resident_with [d] w md c next t).
-    { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [d] (fun n A B C => proj2 (Keep n A B C)) Objects Plan Ctx
+    { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [d] 0 (fun n A B C => proj2 (Keep n A B C)) Objects Plan Ctx
         Framed Frame Chain Size Saved World Scan Lock _ _).
       - intros n Class Old. rewrite Res. exact Old.
       - intro Active. split; [exact Active|]. eexists. split; [exact Read|exact (Root _ Ret)]. }
@@ -145,7 +145,7 @@ Proof.
       exact Before|exact Slot|reflexivity|reflexivity|exact Local|exact Bytes|exact Map|exact Origins|exact Program|exact Member|reflexivity|reflexivity].
   - destruct Home as (Temp & Wide & Home). destruct Pending as [Clear Write].
     assert (Roots : resident w md c next t).
-    { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] (fun n A B C => proj2 (Keep n A B C)) Objects Plan Ctx
+    { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] 0 (fun n A B C => proj2 (Keep n A B C)) Objects Plan Ctx
         Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
       intros n Class _. rewrite Res. intros [Eq|[]]. subst n.
       unfold pm,lo,layout_of in Temp. rewrite LocatedNeed.allocated_inventory in Temp.

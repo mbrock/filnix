@@ -39,7 +39,10 @@ Proof.
   eapply SelectForwardWindow.helper_cut; [exact R|destruct Kind as [->|[q ->]]; discriminate].
 Qed.
 
-Theorem recover_roots w md c l site st m t entry parent pl rc ls K ro arrays skip :
+(** The caller can find its saved pointers before it releases the
+    argument slots. Adding the packet size to RSP changes neither the
+    frame pointer nor the saved links. *)
+Theorem recover_roots w md c l site st m t entry parent pl rc ls K ro arrays skip pop :
   let base := call_machine c in let f := lf_fn (lc_frame l) in let next := resume_at l site m st in
   let links := frame_link rc parent :: ls in
   (forall n, needed f (lf_at (lc_frame next)) n -> In (n,P) (function_temps f) ->
@@ -47,7 +50,7 @@ Theorem recover_roots w md c l site st m t entry parent pl rc ls K ro arrays ski
     read_temp (lo_place (layout_of md) f) st n P = read_temp (lo_place (layout_of md) f) (lf_store (lc_frame l)) n P) ->
   local_objects f = [] ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
-  rc_framed rc = true -> frame rc parent t -> chain md base (lc_callers l) parent t ls ->
+  rc_framed rc = true -> frame rc parent (SelectRelease.released pop (fun _ => false) t) -> chain md base (lc_callers l) parent t ls ->
   length (lc_callers l) = length ls -> SelectRuntime.typed (projection md (waiting_calls l site) links base entry) w K m ro t ->
   retained_on w md c next t K ro arrays -> SelectMap.mapped_slots w base K m t ->
   SelectRuntime.lock_state w (bytes t) (tls base) = SelectRuntime.released ->
@@ -62,7 +65,8 @@ Proof.
   - apply Finish. intros n p Class Need Old Read off Low.
     pose proof (Unique n Class Old) as Other.
     pose proof (ReadBack n Need Class Other) as Eq.
-    pose proof (eq_trans (eq_sym Eq) Read) as Prior. rewrite (proj1 Frame).
+    pose proof (eq_trans (eq_sym Eq) Read) as Prior. pose proof (proj1 Frame) as BP.
+    rewrite SelectRelease.released_reg in BP by discriminate. rewrite BP.
     replace (stack parent - 8) with (frame_link rc parent + cx_base (rc_cx rc)) by (unfold frame_link,at_slot; lia).
     exact (First _ _ Plan Ctx n p Class Need Other Prior off Low).
   - exists ls. split; [exact Rest|]. intros _ q r A B. change (Abi.lower_function (Abi.module_symbols md) f = Some q) in A.
@@ -70,6 +74,7 @@ Proof.
     rewrite Ctx in B. injection B as <-. rewrite Framed.
     pose proof (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) as TLS.
     assert (Top : top_link base t = frame_link rc parent).
-    { pose proof (frame_top _ _ _ Frame) as Top. rewrite Framed in Top. unfold top_link in *. now rewrite TLS in Top. }
-    fold base. rewrite Top. unfold SelectRuntime.word_at. rewrite (frame_parent _ _ _ Frame Framed). now apply (chain_links _ _ _ _ _ _ Chain).
+    { pose proof (frame_top _ _ _ Frame) as Top. rewrite Framed in Top. unfold top_link in *. now rewrite TLS,SelectRelease.released_bytes in Top. }
+    pose proof (frame_parent _ _ _ Frame Framed) as Parent. rewrite SelectRelease.released_bytes in Parent.
+    fold base. rewrite Top. unfold SelectRuntime.word_at. rewrite Parent. now apply (chain_links _ _ _ _ _ _ Chain).
 Qed.

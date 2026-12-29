@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64AuditCompiler Amd64AllocatedHome Amd64StaticUsesLines Located LocatedAllocation Gimso SelectRep SelectStack SelectCall SelectDriver SelectInv
   SelectRetained SelectProjection SelectRuntime SelectFramed SelectContext SelectFramedSafety SelectImportRoots
   SelectImport SelectImportEntry SelectImportFrame SelectImportExit SelectStubRoots SelectIndirectLink.
-From Backend Require SelectMapChain SelectMapOuter SelectRebind SelectAuxDelivery.
+From Backend Require SelectMapChain SelectMapOuter SelectRebind SelectAuxDelivery SelectRelease.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -40,22 +40,25 @@ Theorem restore w md os {rt} (a : addresses rt (output_lines os)) c l site b xs 
   let inner := mkFunctionCall symbol (callee b) xs (lc_mem l) entry in
   let links := frame_link rc parent :: ls in let cs := waiting_calls l site in
   let F := import_context md c l site b k entry links K ro arrays in
-  let D := snapshot md cs links c inner (registered_frame w) (reserved entry) K in
+  let pop := if fast then SelectRelease.packet_bytes inner else 0 in
+  let loan := if fast then lent inner else reserved entry in
+  let D := snapshot md cs links c inner (registered_frame w) loan K in
   let fresh := mkLConfig (with_store lf (refresh (lf_store lf) v)) (lc_callers l) (lc_mem l) (lc_fuel l) in
   ready w md c -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true ->
   active_frame w md os a c parent l before -> backed c before ->
-  suspended md base (lc_callers l) parent before ls rc entry entry -> stack entry + 8 = stack before ->
+  suspended md base (lc_callers l) parent before ls rc entry entry -> stack entry + 8 + pop = stack before ->
   chain md base cs entry entry links -> retained_on w md c l entry K ro arrays ->
-  (forall x, stack entry+8 <= x < stack base+8 -> ~ reserved entry x) ->
+  (forall x, stack before <= x < stack base+8 -> ~ loan x) ->
   valid_context w F inner -> returned_at F (rebind w D) inner k v site o m fast ->
-  active_frame w md os a c parent fresh v /\ backed c v /\ chain md base (lc_callers l) parent v ls /\
+  (forall h, active_frame w md os a c parent fresh (SelectRelease.released pop h v)) /\
+  backed c v /\ chain md base (lc_callers l) parent v ls /\
   exists K' ro' arrays', typed (projection md cs links base entry) w K' m ro' v /\
     retained_world w md c m v K' ro' arrays' /\ SelectMap.mapped_slots w base K' m v /\
     lock_state w (bytes v) (tls base) = released /\
     if fast then words_on w K' m ro' inner k v o else exists body, buffer_result w K' m ro' inner v (site_result site) body o.
 Proof.
-  intros base lf f inner links cs F D fresh Ready Plan Ctx Framed State Map Saved SP Chain Prior Away Context Return.
+  intros base lf f inner links cs F pop loan D fresh Ready Plan Ctx Framed State Map Saved SP Chain Prior Away Context Return.
   destruct Return as (K' & ro' & arrays' & (_ & Stack & BP & Regs & Top) & Child & Words & Heap & Lock & Back & Limit & [[Shape Slots] More] & Held).
   change (call_machine inner) with entry in Stack,BP,Regs,Top.
   change (outer F) with base in Limit,Shape,Slots. change (call_machine inner) with entry in Child.
@@ -63,8 +66,8 @@ Proof.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Eq & TLS).
   pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix. unfold links in Prefix.
   pose proof (proj1 (proj2 Prefix)) as NZ.
-  pose proof (older_holds w md c inner cs ls (frame_link rc parent) v _ _ _ _ _ _ _
-    (reserved entry) Ready High (metadata_at _ _ _ _ _ _ _ _ Prior) (outside_at _ _ _ _ _ _ _ _ Prior) Prefix Held) as Old.
+  pose proof (older_holds w md c inner cs ls (frame_link rc parent) v K _ _ _ _ _ _
+    loan Ready High (metadata_at _ _ _ _ _ _ _ _ Prior) (outside_at _ _ _ _ _ _ _ _ Prior) Prefix Held) as Old.
   destruct Held as [Private Typed _ Survive].
   assert (Scan : SelectMap.mapped_slots w base K' m v).
   { split.
@@ -75,16 +78,30 @@ Proof.
       (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Prior)) Prefix Survive _
       (metadata_intact _ _ _ _ _ _ _ Heap) Shape).
     unfold top_link in Top |- *. rewrite TLS in Top at 1. exact Top. }
-  assert (Bytes : forall x, stack entry+8 <= x < stack base+8 -> bytes v x = bytes entry x).
-  { intros x X. apply Private. right. split; [exact X|now apply Away]. }
-  assert (Floor : stack v = get_reg S64 RBP v - depth rc).
-  { rewrite Stack,SP,wrap_small by apply get_reg_range. rewrite BP,Base.
-    destruct (here _ _ _ _ _ _ _ _ State) as (p & z & P0 & A & Body).
-    change (Abi.lower_function (Abi.module_symbols md) f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
-    change (allocated_context (Abi.module_symbols md) f pl = Some z) in A. rewrite Ctx in A. injection A as <-.
-    destruct (body_frame _ _ _ _ _ Body) as (Frame & At & _). now rewrite At,Frame. }
-  split; [exact (restored_frame w md os a c l parent before ls pl rc entry entry v State Map Back Plan Ctx Framed NZ Saved
-    Bytes BP Top Regs Floor Child Thread Head Limit)|]. split; [exact Back|].
+  assert (Bytes : forall x, stack before <= x < stack base+8 -> bytes v x = bytes entry x).
+  { intros x X. apply Private. right. split; [change (stack entry+8 <= x < stack base+8); lia|now apply Away]. }
+  destruct (here _ _ _ _ _ _ _ _ State) as (p & z & P0 & A & Body).
+  change (Abi.lower_function (Abi.module_symbols md) f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
+  change (allocated_context (Abi.module_symbols md) f pl = Some z) in A. rewrite Ctx in A. injection A as <-.
+  pose proof (body_frame _ _ _ _ _ Body) as Frame.
+  pose proof (suspended_floor _ _ _ Frame (proj1 (proj2 (proj2 (proj2 (proj2 Saved)))))) as Floor.
+  split.
+  { intro h. set (t := SelectRelease.released pop h v).
+    assert (B : bytes t = bytes v) by apply SelectRelease.released_bytes.
+    assert (M : mapped t = mapped v) by apply SelectRelease.released_map.
+    assert (New : callers_linked w base entry t).
+    { eapply keep_links; [exact Ready|exact Child|intros x _; now rewrite B,M|intros; now rewrite B]. }
+    replace fresh with (mkLConfig (with_store lf (refresh (lf_store lf) t)) (lc_callers l) (lc_mem l) (lc_fuel l))
+      by (unfold fresh,t,SelectRelease.released; destruct (pop >? 0); reflexivity).
+    refine (restored_frame w md os a c l parent before ls pl rc entry entry t State Map ltac:(unfold backed; now rewrite M)
+      Plan Ctx Framed NZ Saved ltac:(intros; rewrite B; now apply Bytes) _ _ _ _ New Thread Head ltac:(unfold word_at; now rewrite B)).
+    - unfold t. now rewrite SelectRelease.released_reg by easy.
+    - unfold top_link. now rewrite B.
+    - intros r Hr. unfold t. rewrite SelectRelease.released_reg by (destruct r; discriminate). now apply Regs.
+    - unfold t. rewrite (SelectRelease.released_floor pop h v entry (stack before) ltac:(lia) Stack SP (get_reg_range S64 RSP before)).
+      rewrite SelectRelease.released_reg,BP,Base by easy.
+      destruct Frame as (BP0 & At & _). now rewrite At,BP0. }
+  split; [exact Back|].
   split; [eapply chain_above; [exact Tail|intros; apply Bytes; lia]|].
   exists K',ro',arrays'. split; [intros x cap Slot; exact (Typed x cap (or_intror Slot))|].
   split; [|exact (conj Scan (conj Lock Words))].

@@ -5,7 +5,8 @@
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64AuditWorld
-  Located Gimso SelectRep SelectInstall SelectMoves SelectPacket SelectGenericWords SelectImport.
+  Located Gimso SelectRep SelectInstall SelectMoves SelectPacket SelectGenericWords SelectImport
+  SelectReservation SelectMixedWire SelectWire.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -49,6 +50,49 @@ Proof.
   unfold arg_class in Eq. rewrite Eq. cbn beta iota.
   destruct Allowed as [T|[T|[T|[T|[T|[T|[]]]]]]]; rewrite <- T in Ret |- *;
     destruct r as [|d k|]; try destruct k; destruct Ret as [E|[[A B]|[A B]]]; discriminate || reflexivity.
+Qed.
+
+(** Changing an integer's width leaves it in the same place. Both
+    sides count a pointer twice and round the same number of stack
+    words up to a multiple of sixteen bytes. *)
+Lemma matching_layout rc s u e R args xs zs ps ys : packed rc s u e R args xs zs ->
+  delivered R ps ys zs ->
+  reservation (Abi.fast_params ps) = reservation (Abi.fast_args args) /\
+  SelectMixedWire.locations (Abi.fast_params ps) = SelectMixedWire.locations (Abi.fast_args args).
+Proof.
+  intros Given Sent.
+  assert (Left : length (Abi.fast_params ps) = length zs /\
+    Forall (fun w => float_class (Layout.word_class w) = false) (Abi.fast_params ps)).
+  { clear Given. induction Sent; unfold Abi.fast_params in *; cbn; [split; constructor|..].
+    all: destruct IHSent as [Len Rest]; split; [now rewrite Len|repeat constructor; assumption]. }
+  assert (Right : Forall (fun w => float_class (Layout.word_class w) = false) (Abi.fast_args args)).
+  { clear Left Sent. induction Given; [constructor|destruct half|]; unfold Abi.fast_args in *; cbn; repeat constructor; assumption. }
+  destruct Left as [L Types]. pose proof (proj2 (packed_size _ _ _ _ _ _ _ _ Given)) as Len.
+  split.
+  - now rewrite (proj1 (reservation_size _ Types)),(proj1 (reservation_size _ Right)),L,Len.
+  - unfold SelectMixedWire.locations,typed_locations. change (form_short_regs Registers) with (map fst bank).
+    rewrite (wire_locations (map Layout.word_class (Abi.fast_params ps)) zs ltac:(now rewrite length_map,L) ltac:(now apply Forall_map) bank 0).
+    now rewrite (wire_locations (map Layout.word_class (Abi.fast_args args)) zs ltac:(now rewrite length_map,Len) ltac:(now apply Forall_map) bank 0).
+Qed.
+
+(** The caller writes the first stack word just above the return
+    address. The receiver reads the same bytes at that offset. *)
+Lemma packet_words w rc s u e R args xs zs : packed rc s u e R args xs zs ->
+  SelectMixedWire.packet (Abi.fast_args args) zs (initial w) (Amd64AuditWorld.sp w + 8) ->
+  Forall2 (fun l z => incoming w l = Some z) (SelectMixedWire.locations (Abi.fast_args args)) zs.
+Proof.
+  intros Given Packet. pose proof (proj1 (proj2 (wire_layout (Abi.fast_args args)))) as Shape.
+  assert (Types : Forall (fun k => float_class k = false) (map Layout.word_class (Abi.fast_args args))).
+  { clear Packet Shape. induction Given; [constructor|destruct half|]; unfold Abi.fast_args in *; cbn; repeat constructor; assumption. }
+  clear Given. unfold SelectMixedWire.packet in Packet. revert zs Packet Shape Types.
+  generalize (SelectMixedWire.locations (Abi.fast_args args)). generalize (Abi.fast_args args).
+  intros ws. induction ws as [|word ws IH]; intros ls zs Packet Shape Types;
+    inversion Shape as [|? loc ? rest Lane Tail]; subst; inversion Packet as [|? z ? more First Rest]; subst; constructor.
+  inversion Types as [|? ? Int Next]; subst. destruct loc as [name|x|i]; cbn [carried fst snd permitted_lane] in *.
+  - destruct First as (q & [D|[D|[D|[D|[]]]]] & Eq); inversion D; subst; reflexivity.
+  - destruct Lane as [Bad _]. congruence.
+  - cbn [incoming]. now rewrite First.
+  - inversion Types; subst. eapply IH; eassumption.
 Qed.
 
 (** An integer parameter can be narrower than its register. We check

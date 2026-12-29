@@ -405,7 +405,7 @@ Qed.
 Theorem pop_frame md outer lf cs entry v parent rest pl rc before u :
   let sy := Abi.module_symbols md in let f := lf_fn lf in let pm := function_placement sy f in
   suspended md outer cs parent before rest rc entry u ->
-  (forall p, stack entry + 8 <= p < stack outer + 8 -> bytes v p = bytes u p) ->
+  (forall p, stack before <= p < stack outer + 8 -> bytes v p = bytes u p) ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   body pm rc parent (lf_store lf) before ->
   get_reg S64 RBP v = get_reg S64 RBP entry -> top_link entry v = top_link entry entry ->
@@ -415,6 +415,7 @@ Theorem pop_frame md outer lf cs entry v parent rest pl rc before u :
 Proof.
   intros sy f pm (Tail & Private & Low & _ & Slots & TLS & Link & Base & Saved) Bytes Plan Ctx State BP Top Regs SP.
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Tail)) as High.
+  pose proof (suspended_floor _ _ _ (body_frame _ _ _ _ _ State) Slots) as Floor.
   split; [eapply chain_above; [exact Tail|intros; apply Bytes; lia]|].
   assert (Place : pm = allocated_placement f pl rc) by (unfold pm,function_placement; now rewrite Plan,Ctx).
   rewrite Place in State |- *.
@@ -453,7 +454,7 @@ Proof.
     frame rc parent (released pop h v)) as (_ & Homes & Frame) by now constructor.
   refine (pop_frame md outer lf cs entry (released pop h v) parent rest pl rc before entry
     Suspended _ Plan Ctx Body _ _ _ _).
-  - intros. rewrite released_bytes. now apply Bytes.
+  - intros. rewrite released_bytes. apply Bytes. destruct Suspended as (_ & _ & Order & _). lia.
   - now rewrite released_reg by discriminate.
   - unfold top_link. now rewrite released_bytes.
   - intros r Saved. rewrite released_reg by (destruct r; discriminate). now apply Regs.

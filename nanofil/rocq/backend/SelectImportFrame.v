@@ -54,7 +54,7 @@ Theorem restored_frame w md os {rt} (a : addresses rt (output_lines os)) c l par
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> frame_link rc parent <> 0 ->
   suspended md base (lc_callers l) parent before rest rc entry entry ->
-  (forall x, stack entry + 8 <= x < stack base + 8 -> bytes t x = bytes entry x) ->
+  (forall x, stack before <= x < stack base + 8 -> bytes t x = bytes entry x) ->
   get_reg S64 RBP t = get_reg S64 RBP entry -> top_link entry t = top_link entry entry ->
   (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) t = get_reg S64 (home_register r) entry) ->
   stack t = get_reg S64 RBP t - depth rc -> callers_linked w base child t ->

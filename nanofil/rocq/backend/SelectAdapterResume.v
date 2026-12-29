@@ -81,7 +81,8 @@ Proof.
   enough (chain md outer cs parent t ls /\ homes pm caller parent (refresh (lf_store lf) t) t /\ frame caller parent t)
     by (destruct H as (_ & Homes & State); constructor; assumption).
   refine (pop_frame md outer lf cs _ t parent ls pl caller before entry Suspended _ Plan Ctx Old _ _ _ _).
-  - change (forall p, stack entry + 8 <= p < stack outer + 8 -> bytes t p = bytes entry p).
+  - change (forall p, stack before <= p < stack outer + 8 -> bytes t p = bytes entry p).
+    pose proof (proj1 (proj2 Link)) as RangeDrop.
     intros p Range. unfold t. rewrite restored_bytes; [rewrite released_bytes; apply Same; lia|].
     intro In. exact (proj2 (proj2 (SelectRuntime.initial_cc _ _ _ Ready) p In) ltac:(fold outer; lia)).
   - change (get_reg S64 RBP (released drop g v) = get_reg S64 RBP entry). now rewrite released_reg by easy.
