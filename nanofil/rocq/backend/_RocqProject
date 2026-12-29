@@ -1190,6 +1190,7 @@ SelectLoadSegment.v
 SelectLoadForm.v
 SelectLoad.v
 SelectStoreHeap.v
+SelectLiteral.v
 SelectStoreLine.v
 SelectStoreFrame.v
 SelectStoreForm.v

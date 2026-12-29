@@ -12,7 +12,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64Compiled Amd64StaticUsesLines Amd64Labels Amd64EmitListing SelectLayout SelectDriver
   Amd64AuditCompiler Amd64AuditEffect Amd64Survives SelectMoves SelectLoadForm
   SelectWindows SelectAccessSetup SelectAccessRun SelectAccessPath SelectAccessSource
-  SelectLoad SelectReturn SelectStoreForm SelectStoreSegment SelectStoreLinks SelectStoreRetained
+  SelectLoad SelectReturn SelectStoreForm SelectStoreLine SelectStoreSegment SelectStoreLinks SelectStoreRetained
   SelectLet SelectCompare SelectFootprint SelectInv.
 From Backend Require SelectSuspended LocatedCuts LocatedFrameDemand.
 Import ListNotations.
@@ -63,7 +63,7 @@ Proof.
     destruct (suffix_site os md x X Listing ord b eb (pre ++ [g]) post B E Next)
       as (Cut' & extra & rest & Tail & Extra & Site').
     rewrite <- app_assoc in Tail. cbn [app] in Tail. rewrite Code,Tail,<- app_assoc in Point.
-    set (raw := RawStore t 0 (Tmp d) (Tmp q)). set (check := Let q A (Check 0 n Write al) [Tmp ptr]).
+    set (raw := RawStore t 0 d (Tmp q)). set (check := Let q A (Check 0 n Write al) [Tmp ptr]).
     set (ins := prefix_code p ptr delta gap (check :: locs ++ raw :: (trail ++ extra) ++ rest)).
     assert (Pt : pt = Exec (b_label b) (lead ++ ins) (b_jump b)).
     { rewrite Point. unfold ins,check,raw. destruct delta; cbn [prefix_code app];
@@ -77,26 +77,31 @@ Proof.
     assert (Interior : forall j, (start os x < j < start os x + List.length (emitted x))%nat -> cuts os md j = false).
     { intros j Range. apply (window_interior os md x (start os x) j Built X (Nat.le_refl _)).
       unfold window. rewrite Empty,Nat.sub_diag. exact Range. }
-    assert (Eq : emitted x = checked_lines (context x) p delta n Write al (rraw_store (context x) t (Tmp d))).
+    assert (Eq : emitted x = checked_lines (context x) p delta n Write al (rraw_store (context x) t d)).
     { unfold emitted. rewrite Act. apply Lines. }
     rewrite Eq in Interior,End,Placed.
     unfold store_ok in Good. cbn zeta in Good.
     destruct (integer_store_size t) as [z|] eqn:Width; [|discriminate].
     destruct (Semantics.width_value_class t) as [k|] eqn:Class; [|discriminate].
     destruct (nm_find p _) as [src|] eqn:Reg; [|discriminate].
-    destruct (nm_find d _) as [dst|] eqn:Dst; [|discriminate].
     destruct (slot _ _) as [slotP|] eqn:Slot; [|discriminate].
     destruct (integer_immediate _ _) as [iv|] eqn:Imm; [|discriminate].
-    rewrite !andb_true_iff, Z.leb_le in Good. destruct Good as [[[[[[[Frame Kind] Span] PI] PH] DI] DH] Fold].
-    apply temp_member in PI,DI. apply kind_member in Kind.
+    rewrite !andb_true_iff, Z.leb_le in Good. destruct Good as [[[[[[Frame Kind] Span] PI] PH] Data] Fold].
+    apply temp_member in PI. apply kind_member in Kind.
     set (pm := lo_place lo (fn x)).
     assert (Pm : pm = allocated_placement (fn x) (lowered x) (context x)).
     { unfold pm,lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
     assert (Inventory : pm_temps pm = function_temps (fn x)) by now rewrite Pm.
-    assert (Home : pm_home pm p = HReg src /\ pm_lower pm p = HSlot slotP /\ pm_home pm d = HReg dst).
+    assert (Home : pm_home pm p = HReg src /\ pm_lower pm p = HSlot slotP).
     { rewrite Pm. cbn [allocated_placement pm_home pm_lower]. unfold temp_home,lower_home, key_pm_loc.
-      unfold kept in PH,DH. now rewrite PH,DH,Reg,Dst,Slot. }
-    destruct Home as (HP & LP & HD).
+      unfold kept in PH. now rewrite PH,Reg,Slot. }
+    destruct Home as [HP LP].
+    assert (DataOK : store_operand pm (context x) k d).
+    { destruct d as [d| |]; [|exact I|discriminate]. unfold store_value in Data.
+      rewrite !andb_true_iff in Data. destruct Data as [[DI DH] D].
+      destruct (nm_find d _) as [dst|] eqn:Dst; [|discriminate]. exists dst. split; [exact Dst|].
+      split; [rewrite Inventory; now apply temp_member|]. rewrite Pm. cbn [allocated_placement pm_home].
+      unfold temp_home,key_pm_loc. unfold kept in DH. now rewrite DH,Dst. }
     assert (Ghost : pm_home pm q = HGhost q false).
     { rewrite Pm. cbn [allocated_placement pm_home]. unfold temp_home. destruct (has_home _ _ _) eqn:H; [|reflexivity].
       exfalso. exact (LocatedFrameDemand.proof_absent _ (lowered x) _ _ Unique H (or_introl eq_refl) Q). }
@@ -111,7 +116,7 @@ Proof.
     destruct Path as (ticks & init & first & Negative & Start & Path).
     assert (Reach : reached md ge c cur).
     { exists ticks,init,first. split; [exact Negative|]. split; [exact Start|]. eapply rt_trans; [exact Path|now apply skip_locations]. }
-    rewrite <- Inventory in PI,DI,Q.
+    rewrite <- Inventory in PI,Q.
     pose proof (Typed _ _ Ready Reach p P Use PI) as Operand.
     assert (Body : body pm (context x) entry st u).
     { pose proof Rep as (pl & rc & Plan' & Ctx' & Body).
@@ -134,7 +139,7 @@ Proof.
     pose proof (Area _ _ Plan Ctx) as Room.
     refine (store_segment os md x a hs ge (rep os md (inv w md os a ge)) w c st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta iv cap n al (start os x)
-      ptr q d t k z dst entry ls K ro arrays Built Labels X Frame Kind Width Class Dst DI HD
+      ptr q d t k z entry ls K ro arrays Built Labels X Frame Kind Width Class DataOK
       Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span Reg Imm Slot Access Input Lower
       (or_introl (conj Root Live)) (original_lower _ _ _ _ _ Root)
       H Chain Body Room _ Placed Interior _).
