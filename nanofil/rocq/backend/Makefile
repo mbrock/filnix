@@ -288,7 +288,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectPollPath SelectPollRun \
   SelectShadow SelectShadowLine SelectShadowBranch SelectPointerRead SelectPointerWrite SelectPointerForm SelectPointerResult \
   SelectAuxSlot SelectPairWrite SelectShadowWrite SelectClearShadow SelectRootedReload \
-  SelectClearForm SelectClearStep SelectClearTrace SelectClearAfter \
+  SelectClearForm SelectClearStep SelectClearTrace SelectClearAfter SelectClearPayload SelectClearSegment SelectClear \
   SelectShadowKeep SelectPointerLive SelectPointerDemand SelectPointerFrame SelectPointerSegment SelectPointerLoad \
   LocatedReplay LocatedReuse LocatedForward
 

@@ -1,0 +1,89 @@
+(** The collector may return with a smaller set of objects to keep
+    alive. The program still needs the destination pointer, so the
+    processor can write both its field and the matching [[shadow]]
+    word before continuing with the next instruction. *)
+
+From Stdlib Require Import List ZArith Relations Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
+From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Memory Amd64Machine
+  Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt
+  Amd64File Amd64Checks Amd64AuditCompiler Amd64StaticUsesLines Amd64NativeHeap Amd64Published Amd64AllocatedHome
+  Located LocatedAllocation SelectRep SelectFile SelectFragment SelectHeap SelectRetained SelectFootprint
+  SelectAccessStep SelectInv SelectALU SelectSpill SelectCompare SelectDriver SelectRuntimePoll SelectLiveness
+  SelectMoves SelectAuxSlot SelectClearStep SelectClearTrace SelectClearAfter Gimso.
+From Backend Require SelectPollPath.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Theorem clear_payload w md os {rt} (a : addresses rt (output_lines os)) hs ge rep x c s st last locals cs b ins
+    locs rest j m fuel u K ro arrays p src d aux addr base obj q n block index pc :
+  let f := fn x in let rc := context x in let lo := layout_of md in let pm := lo_place lo f in
+  let l := cursor f st locals cs b ins j m fuel in
+  let physical := cursor f (after_poll st u) locals cs b ins j m fuel in
+  let before := cursor f last locals cs b (RawStorePointer 0 (Const n) (Tmp q) Validate.store_effects :: locs ++ rest) j m fuel in
+  let next := cursor f (after_poll last u) locals cs b rest j (store_aux (store_bytes m addr 8 (wrap S64 n)) addr CNone) fuel in
+  let lines := clear_lines rc block index n p in let endpc := (pc + length lines)%nat in
+  let cut := cuts os md in let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+  program_ok md ge -> SelectRuntime.ready w md c -> reached md ge c l ->
+  Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) -> allocated_context (Abi.module_symbols md) f (lowered x) = Some rc ->
+  rc_framed rc = true -> active_frame w md os a c s physical u -> backed c u ->
+  retained_on w md c l u K ro arrays -> demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
+  suspended_demands w md c l u K ro -> SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
+  K base -> object_region base (m_regions m) = Some obj -> r_life obj = Live -> pointer_position base obj addr ->
+  arrays base <> 0 -> ro base = false -> access_res m addr (Obj base) 8 Write 8 = Some ok ->
+  slot (rc_cx rc) KAux = Some aux -> aux_slot rc pm aux = true -> contents s u aux = arrays base ->
+  slot (rc_cx rc) (KLower (KTmp p)) = Some d -> contents s u d = base ->
+  nm_find p (rc_reg rc) = Some src -> hreg_callee_saved src = true ->
+  In (p,P) (pm_temps pm) -> pm_home pm p = HReg src -> pm_lower pm p = HSlot d ->
+  In p (next_uses (lf_at (lc_frame l))) -> lookup p (view pm st) = Some (WPtr (mkPtr addr (Obj base))) ->
+  read_temp pm st p P = Some (WPtr (mkPtr addr (Obj base))) ->
+  prepared_insts locs = [] -> pm_home pm q = HGhost q false -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
+  local_path ge lo [] l before -> only_ghosts st last -> lookup q (view pm last) = Some (WPtr (mkPtr addr (Obj base))) ->
+  raw_address addr 0 = addr -> placed_at (output_lines os) pc lines -> (forall i, (pc <= i < endpc)%nat -> cut i = false) ->
+  (forall t, local_path ge lo [] l next -> backed c t -> active_frame w md os a c s next t -> resident w md c next t ->
+    run (cut endpc) next endpc t) -> run (cut pc) l pc u.
+Proof.
+  intros f rc lo pm l physical before next lines endpc cut run (Valid & Plain & Reads & Env) Ready Reach Plan Ctx
+    Frame Active Back H Live Parents Free Keep Found Alive Pos NZ RW Pass Aux Spare Array Lower Base Reg Saved
+    Member HP LP Use Input Bits Skip Ghost Class Path Only Word Fits Here Inside Exit.
+  assert (Body : body pm rc s (after_poll st u) u).
+  { destruct (here _ _ _ _ _ _ _ _ Active) as (pl & rc' & P & C & Body).
+    change (Abi.lower_function (Abi.module_symbols md) f = Some pl) in P. rewrite Plan in P. injection P as <-.
+    change (allocated_context (Abi.module_symbols md) f (lowered x) = Some rc') in C.
+    rewrite Ctx in C. injection C as <-. exact Body. }
+  assert (Value : get_reg S64 (home_register src) u = addr).
+  { destruct Body as [Homes _]. destruct (Homes p P _ Member (or_introl (eq_sym HP))) as [_ Val].
+    unfold read_temp in Bits. rewrite HP in Bits. destruct (st (HReg src)) as [[z| |]| |] eqn:W; try discriminate.
+    destruct (st (pm_lower pm p)); try discriminate. injection Bits as -> _.
+    destruct src; try discriminate; cbn [after_poll] in Val; now rewrite W in Val. }
+  pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Room.
+  destruct (aux_slot_ok _ _ _ _ _ Spare Room) as [Safe _].
+  assert (Ok : slot_ok rc s u d).
+  { assert (Pm : pm = allocated_placement f (lowered x) rc).
+    { unfold pm,lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
+    rewrite Pm in Member,LP. apply (slots _ _ _ _ _ _ _ _ Active _ _ p P d Plan Ctx);
+      [exact Member|right; exact (conj eq_refl (eq_sym LP))]. }
+  assert (Root : lower_on K m ro u base (Obj base)).
+  { left. split; [|now right]. pose proof (RegionRoot m ro base obj Found) as R. now rewrite RW in R. }
+  pose proof (clear_trace a c lo l w md K ro arrays rc block index n p src s u d aux addr base
+    (bounds_at _ _ _ _ _ _ _ _ Active) (proj1 (body_frame _ _ _ _ _ Body)) Lower Ok Aux Safe Reg Value Base Array
+    H Root Pass NZ Use Input) as Trace.
+  assert (Full : local_path ge lo [] l next).
+  { eapply rt_trans; [exact Path|exact (clear_path ge md f last locals cs b locs rest j m fuel n q addr (Obj base) u
+      Skip Ghost Class Word Fits Pass)]. }
+  destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Reach Full Live) as (More & _ & Roots).
+  set (post := fun (dst : option target) next' t => dst = None /\ run (cut endpc) next' endpc t).
+  assert (Nonempty : lines <> []).
+  { unfold lines,clear_lines. cbn [flat_map]. intro E. apply app_eq_nil in E as [_ E]. discriminate. }
+  assert (Start : match lines with [] => cut pc | _ => false end = false) by (destruct lines; congruence).
+  assert (NoCut : cut pc = false) by (apply Inside; unfold endpc; destruct lines; [contradiction|cbn; lia]).
+  rewrite NoCut,<- Start. refine (placed_continuation FileCall.owned FileCall.result a hs c ge lo cut rep post endpc l
+    _ _ pc l u (rt_refl _ _ _) Here eq_refl (fun i Range => Inside i ltac:(lia)) _).
+  - intros dst next' t i _ [-> Continue] Target. cbn [destination] in Target. now subst i.
+  - refine (trace_fragment a c lo l ge pc _ u _ post Nonempty Trace _).
+    intros t (v & Same & ->). exists next. split; [exact More|]. split; [reflexivity|].
+    assert (Ret : retained_on w md c physical u K ro arrays) by (destruct H; constructor; assumption).
+    destruct (clear_after w md os a x c s st locals cs b ins rest j m fuel u v K ro arrays last addr n base obj
+      Ready Plan Ctx Frame Active Body Only Ret Parents Free Same Keep Found Alive Pos NZ RW Pass Roots) as [After Resident].
+    apply Exit; try assumption. intros y Lent. cbn [set_bytes mapped]. rewrite (proj1 (proj2 Same)). now apply Back.
+Qed.

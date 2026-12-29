@@ -1298,6 +1298,9 @@ SelectClearForm.v
 SelectClearStep.v
 SelectClearTrace.v
 SelectClearAfter.v
+SelectClearPayload.v
+SelectClearSegment.v
+SelectClear.v
 SelectPairWrite.v
 SelectShadowWrite.v
 SelectClearShadow.v
