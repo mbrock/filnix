@@ -28,7 +28,7 @@
     <div>
       <h1>Building with FTLC</h1>
       <p>Fil-C makes ordinary C and C++ memory-safe, but it sits on top of LLVM, so compiling a real program takes seconds instead of tenths of a second. <a href="https://github.com/rysana-os/ftlc">FTLC</a> is the opposite kind of compiler: it compiles C and C++ in a blink with its own standard library and optimizer, and no runtime safety checks at all.</p>
-      <p>In Filnix we package plain FTLC as <code>pkgsFtlc</code> so you can build Nixpkgs software with it, and we have been building a memory-safe variant called checked FTLC (<code>pkgsFilFtlc</code>) that puts Fil-C’s bounds checks and concurrent garbage collector directly inside FTLC. This page shows how to try both, how checked FTLC works without LLVM, what runs checked today, and what it costs.</p>
+      <p>In Filnix we package plain FTLC as <code>pkgsFtlc</code> so you can build Nixpkgs software with it, and we have been building a memory-safe variant called checked FTLC (<code>pkgsFtlcChecked</code>) that puts Fil-C’s bounds checks and concurrent garbage collector directly inside FTLC. This page shows how to try both, how checked FTLC works without LLVM, what runs checked today, and what it costs.</p>
     </div>
     <figure class="hero-media">
       <video controls playsinline preload="none" width="1080" height="1080" poster="poster.jpg" src="pkgsFtlc.mp4" aria-label="How to try a package with FTLC, with 20 builds at actual speed, a GCC comparison and a failed build"></video>
@@ -39,7 +39,7 @@
 
 <section class="page-frame packages" id="try">
   <h2>How to try it</h2>
-  <p>You can run a checked package or compile your own C file on <span class="nowrap">x86-64</span> Linux without cloning Filnix. <code>pkgsFilFtlc</code> builds packages with memory checks and Fil-C’s parallel garbage collector (FUGC). Swap <code>pkgsFilFtlc</code> for <code>pkgsFtlc</code> to get plain unchecked FTLC, or <code>pkgsFilFtlcSmall</code> for a tiny single-threaded collector that links only against <code>libc</code>.</p>
+  <p>You can run a checked package or compile your own C file on <span class="nowrap">x86-64</span> Linux without cloning Filnix. <code>pkgsFtlcChecked</code> builds packages with memory checks and Fil-C’s parallel garbage collector (FUGC). Swap <code>pkgsFtlcChecked</code> for <code>pkgsFtlc</code> to get plain unchecked FTLC, or <code>pkgsFtlcCheckedSmall</code> for a tiny single-threaded collector that links only against <code>libc</code>.</p>
 
   <svg width="0" height="0" aria-hidden="true" style="position:absolute">
     <g id="box" stroke="#13293a" stroke-width="1.6" stroke-linejoin="round">
@@ -58,7 +58,7 @@
       <h3>Build and run a checked package</h3>
       <p>This builds GNU Hello with checked FTLC and FUGC. You can substitute another attribute such as <code>mawk</code>, <code>sqlite</code>, <code>lua5_5_compat</code>, or <code>python3</code>, or download <a href="ring.awk" download>ring.awk</a> and run <code class="nowrap">mawk -f ring.awk</code> to draw the torus from the video.</p>
     </div>
-    <pre data-draw="bash">nix build github:mbrock/filnix#pkgsFilFtlc.hello
+    <pre data-draw="bash">nix build github:mbrock/filnix#pkgsFtlcChecked.hello
 ./result/bin/hello</pre>
   </div>
 
@@ -72,7 +72,7 @@
       <h3>Compile your own C file</h3>
       <p>The checked compiler wrapper runs the safety pass and links FUGC for you, while <code>#ftlc</code> gives you plain unchecked FTLC. If you compile <a href="https://github.com/mbrock/filnix/blob/main/experiments/ftlc-ptr/stack.c"><code>stack.c</code></a> with the checked wrapper and pass an extra argument, the out-of-bounds store traps immediately on <code>ud2</code> with exit status 132.</p>
     </div>
-    <pre data-draw="bash">nix shell github:mbrock/filnix#pkgsFilFtlc.stdenv.cc \
+    <pre data-draw="bash">nix shell github:mbrock/filnix#pkgsFtlcChecked.stdenv.cc \
   -c ftlc hello.c -o checked
 
 nix shell github:mbrock/filnix#ftlc \
@@ -154,7 +154,7 @@ nix shell github:mbrock/filnix#ftlc \
   <div class="page-frame">
     <h2>What runs checked today</h2>
     <div class="prose">
-      <p>Checked FTLC started with six small test targets. Today 33 of the 39 packages in <code>pkgsFtlc</code> build and pass their tests checked, with both <code>pkgsFilFtlc</code> and <code>pkgsFilFtlcSmall</code> on <code>main</code>.</p>
+      <p>Checked FTLC started with six small test targets. Today 33 of the 39 packages in <code>pkgsFtlc</code> build and pass their tests checked, with both <code>pkgsFtlcChecked</code> and <code>pkgsFtlcCheckedSmall</code> on <code>main</code>.</p>
       <p>The passing set includes large C and C++ programs, not just small utilities. CPython 3.14.10 runs checked on FUGC with 77 built-in modules, including sockets, <code>asyncio</code>, <code>curses</code>, SQLite, and compression, and passes more than 1,600 tests in our extended run. Unmodified Lua 5.4.9 and Lua 5.5.1 pass their official suites, and SQLite passes both in-memory and on-disk journal tests. Building the 71 Unix tools in <code>sbase</code> even caught two real four-byte buffer overflows in upstream checksum utilities. Checked C++ support with exceptions and standard containers also passes upstream suites for tools such as <code>lzip</code>, <code>re2c</code>, and <code>expat</code>.</p>
       <p>Five packages from <code>pkgsFtlc</code> remain unfinished: OpenSSL, Coreutils, Perl, Bash, and <code>cmark</code>. OpenSSL gets past its networking and 128-bit arithmetic before stopping at <code>munmap</code> in its secure heap, while <code>cmark</code> builds checked and traps in one API test. Checked-only package fixes live in <a href="https://github.com/mbrock/filnix/tree/main/fil-ftlc-ports"><code>fil-ftlc-ports/</code></a>, layered on top of plain <a href="https://github.com/mbrock/filnix/tree/main/ftlc-ports"><code>ftlc-ports/</code></a> and Fil-C’s patch set.</p>
     </div>
@@ -224,7 +224,7 @@ nix shell github:mbrock/filnix#ftlc \
   <p class="paths-intro">Filnix explores FTLC in four places, and only the second and fourth insert memory checks into the programs they compile.</p>
   <ul class="piece-list">
     <li><a href="https://github.com/mbrock/filnix/blob/main/flake/ftlc.nix"><code>pkgsFtlc</code></a> and <a href="https://github.com/mbrock/filnix/tree/main/ftlc-ports"><code>ftlc-ports/</code></a> build Nixpkgs packages with plain unchecked FTLC 0.5.5 as static native executables.</li>
-    <li><a href="https://github.com/mbrock/filnix/blob/main/flake/fil-ftlc.nix"><code>pkgsFilFtlc</code></a>, <code>pkgsFilFtlcSmall</code>, <a href="https://github.com/mbrock/filnix/tree/main/fil-ftlc-ports"><code>fil-ftlc-ports/</code></a>, and <a href="https://github.com/mbrock/filnix/tree/main/experiments/ftlc-ptr"><code>experiments/ftlc-ptr/</code></a> build checked programs with FUGC or the small collector.</li>
+    <li><a href="https://github.com/mbrock/filnix/blob/main/flake/fil-ftlc.nix"><code>pkgsFtlcChecked</code></a>, <code>pkgsFtlcCheckedSmall</code>, <a href="https://github.com/mbrock/filnix/tree/main/fil-ftlc-ports"><code>fil-ftlc-ports/</code></a>, and <a href="https://github.com/mbrock/filnix/tree/main/experiments/ftlc-ptr"><code>experiments/ftlc-ptr/</code></a> build checked programs with FUGC or the small collector.</li>
     <li><a href="https://github.com/mbrock/filnix/blob/main/packages/ftlc.nix"><code>pkgsFilc.ftlc</code></a> compiles FTLC itself with Fil-C, protecting the compiler process while its output stays ordinary native code.</li>
     <li><a href="https://github.com/mbrock/filnix/tree/main/experiments/ftlc-nanofil"><code>experiments/ftlc-nanofil/</code></a> and <a href="../nanofil/">nanofil</a> explore a separate backend that targets the full Fil-C calling convention directly, alongside our Rocq-verified reference compiler.</li>
   </ul>
