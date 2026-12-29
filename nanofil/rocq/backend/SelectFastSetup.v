@@ -102,7 +102,16 @@ Proof.
   assert (Before : SelectRep.active md s next u) by (exists pl,rc; rewrite Fn; auto).
   destruct (local_demands _ _ _ _ _ _ _ _ _ K ro [] V Plain Reads Env Ready Path Steps
     (fixed_slots _ _ _ _ _ _ eq_refl) (here _ _ _ _ _ _ _ _ State) Before ltac:(intros; now split) Mem Old) as [Live Forward].
-  split; [|exact Forward]. rewrite (proj1 (body_frame _ _ _ _ _ Mid)) in Live.
+  split.
+  2: { split; [|exact (proj2 Forward)]. intros p q ptr Win off Low.
+       pose proof (proj1 Forward _ _ _ Win off Low) as Root. cbn zeta in Root |- *.
+       assert (BP : get_reg S64 RBP t = stack s - 8) by exact (proj1 Frame).
+       rewrite (proj1 (body_frame _ _ _ _ _ Mid)) in Root. rewrite BP.
+       pose proof (proj1 (proj2 Win)) as Class. rewrite Fn in Low,Class.
+       rewrite <- (LocatedNeed.allocated_inventory sy f) in Class.
+       pose proof (Slots p P off Class (or_intror (conj eq_refl (eq_sym Low)))) as Eq.
+       unfold contents,at_slot in Eq. rewrite Eq. exact Root. }
+  rewrite (proj1 (body_frame _ _ _ _ _ Mid)) in Live.
   change (SelectRetained.demands w md K (lc_mem next) ro t (lc_frame next) (get_reg S64 RBP v) []). rewrite (proj1 Frame).
   eapply SelectStoreState.slot_demands with (u:=u); [rewrite Fn; exact Slots|exact Meta|exact Live].
 Qed.

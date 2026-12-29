@@ -1,13 +1,13 @@
 (** When a program reuses a [[check]], the processor first computes
     the address and then transfers the bytes. We identify the original
-    instruction and the register that supplies its pointer. *)
+    instruction and the register or stack slot that supplies its pointer. *)
 
 From Stdlib Require Import List String ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Validate Dominance Invariant.
 From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Machine
   Amd64RawLoad SelectLiteral Amd64AllocatedHome Located LocatedAllocation SelectDriver
   SelectAccessSource SelectLayout SelectWindows SelectLoadForm SelectStoreForm SelectForwardUse SelectForwardForm.
-From Backend Require Import LocatedCuts SelectForwardWindow SelectLoad.
+From Backend Require Import LocatedCuts SelectForwardWindow SelectLoad SelectForwardAddress.
 From Backend Require LocatedLive SelectPointerForm Amd64Reused.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -26,10 +26,9 @@ Lemma forward_shape x e xs : forward_item x e = true -> selected_chunk (prepared
   exists p off lead raw trail q kind need,
     xs = lead ++ raw::trail /\ prepared_insts lead = [] /\ prepared_insts trail = [] /\
     filter unlocated xs = [raw] /\ Validate.raw_access raw = Some (q,kind,off,need) /\
-    forward_base x p off kind = true /\
+    forward_base x p off = true /\
     ((exists tail, transfer x q off raw kind need tail /\
-      forall b src, nm_find p (rc_reg (context x)) = Some src ->
-        reinst_lines (context x) b e = ins "lea" "q" [Layout.mem off (hreg64 src);reg "rax"] :: tail) \/
+      forall b, reinst_lines (context x) b e = scalar_address (context x) p off ++ tail) \/
      exists d dest index, raw = Let d P (RawLoadPointer off load_effects) [Tmp q] /\
        SelectAllocForm.address_ok (context x) d dest = true /\ temp_is_w (context x) d = false /\
        slot (rc_cx (context x)) (KLower (KTmp d)) = Some dest /\ temp x d P = true /\ kept x d = true /\
@@ -43,11 +42,11 @@ Proof.
   - apply load_source in Access. subst raw.
     do 8 eexists. split; [exact Code|]. split; [exact Lead|]. split; [exact Trail|]. split; [exact Only|].
     split; [reflexivity|]. split; [exact Good|]. left. eexists. split; [eapply reading; eassumption|].
-    intros b src Reg. cbn [reinst_lines rpinst_lines access_place access_offset rraw_access]. now rewrite Reg.
+    intro b. reflexivity.
   - apply store_source in Access. subst raw.
     do 8 eexists. split; [exact Code|]. split; [exact Lead|]. split; [exact Trail|]. split; [exact Only|].
     split; [reflexivity|]. split; [exact Good|]. left. eexists. split; [eapply writing; eassumption|].
-    intros b src Reg. cbn [reinst_lines rpinst_lines access_place access_offset rraw_access]. now rewrite Reg.
+    intro b. reflexivity.
   - apply SelectPointerForm.pointer_source in Access. subst raw. destruct Data as [Addr Data]. apply negb_true_iff in Data.
     do 8 eexists. split; [exact Code|]. split; [exact Lead|]. split; [exact Trail|]. split; [exact Only|].
     split; [reflexivity|]. split; [exact Good|]. right. do 3 eexists.
@@ -63,14 +62,14 @@ Proof. induction xs as [|i xs IH]; [reflexivity|]. destruct i; cbn [filter unloc
 (** The plan counts instructions without source locations. The
     located frame still includes them, so we put the locations back
     before asking which registers the check protects. *)
-Lemma held_at md x b eb off pre g post lead raw rest st locals why p q ptr reg slot D :
+Lemma held_at md x b eb off pre g post lead raw rest st locals why p q ptr slot D :
   let pm := lo_place (layout_of md) (fn x) in
   valid md = Some true -> In (IFunc (fn x)) md -> In b (fn_blocks (fn x)) ->
   pm = allocated_placement (fn x) (lowered x) (context x) ->
   aligned (lowered x) b eb (pre ++ g :: post) -> flat_map chosen pre = firstn off (eb_insts eb) ->
   source g ++ flat_map source post ++ residual b (pre ++ g :: post) = lead ++ raw :: rest ->
   prepared_insts lead = [] -> LocatedLive.ready (fn x) D (Exec (b_label b) (raw :: rest) (b_jump b)) ->
-  In (p,P) (function_temps (fn x)) -> pm_home pm p = HReg reg -> pm_lower pm p = HSlot slot ->
+  In (p,P) (function_temps (fn x)) -> pm_home pm p <> HGhost q false -> pm_lower pm p = HSlot slot ->
   lookup q (view pm st) = Some (WPtr ptr) -> held_source x b eb off p q = true ->
   forward_window md (mkLFrame (fn x) st locals why (Exec (b_label b) (raw :: rest) (b_jump b))) p q ptr.
 Proof.
@@ -89,7 +88,7 @@ Proof.
         rewrite <- Prefix,(preceding_length _ Before),Body,filter_app,firstn_app,firstn_all,Nat.sub_diag,app_nil_r in Check.
         change (checked_since pm p q (incoming_check pm (fn x) (b_label b) p q) (rev (flat_map source pre ++ lead)) = true).
         rewrite Pm,<- check_filter,filter_rev,filter_app,Empty,app_nil_r. exact Check.
-  - split; [exact PI|]. split; [exact QI|]. split; [now exists reg|]. split; [now exists slot|]. split.
+  - split; [exact PI|]. split; [exact QI|]. split; [exact HP|]. split; [now exists slot|]. split.
     + change (pm_home pm q = HGhost q false). rewrite Pm. unfold kept in Ghost. cbn [allocated_placement pm_home]. unfold temp_home. now rewrite Ghost.
     + change (read_temp pm st q A = Some (WPtr ptr)). rewrite <- Read. symmetry. apply LocatedLive.view_read.
       * rewrite Pm. exact (in_map fst _ _ QI).

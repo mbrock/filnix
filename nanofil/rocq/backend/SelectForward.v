@@ -58,8 +58,6 @@ Proof.
   unfold forward_base in Base. cbn zeta in Base.
   destruct (slot _ _) as [slotP|] eqn:Slot; [|discriminate].
   rewrite !andb_true_iff in Base. destruct Base as [[[[Fits PI] PH] Same] PlaceP]. apply temp_member in PI.
-  assert (Register : kind <> XPtr -> exists src, nm_find p (rc_reg (context x)) = Some src).
-  { intro Ne. destruct (nm_find p _) as [src|]; [now exists src|]. destruct kind; congruence. }
   destruct (same_source_at _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Act B Aligned Prefix Only Raw Same) as [Source Use].
   assert (Next : aligned (lowered x) b eb ((pre ++ [g]) ++ post)) by (now rewrite <- app_assoc).
   destruct (suffix_site os md x X Listing ord b eb (pre ++ [g]) post B E Next)
@@ -104,36 +102,44 @@ Proof.
   pose proof (LocatedForward.current_forward w md ge c cur Valid Plain Reads Env (fun _ _ _ => History)) as Forward.
   destruct (Forward (b_label b) raw _ (b_jump b) q kind delta need p Ready Reach eq_refl eq_refl Raw Source)
     as ([addr cap] & Q & Input & Pass).
-  assert (OriginAt : st (pm_home pm p) = CWord (WInt addr) /\ exists lw, lower_on K m ro u lw cap /\
-    (kind = XPtr -> lw = SelectRuntime.word_at u (get_reg S64 RBP u-slotP) /\
-      lookup p (view pm st) = Some (WPtr (mkPtr addr cap)) /\ read_temp pm st p P = Some (WPtr (mkPtr addr cap)))).
-  { destruct Use as [Use|[Scalar Held]].
+  assert (OriginAt : read_temp pm st p P = Some (WPtr (mkPtr addr cap)) /\
+    lower_on K m ro u (SelectRuntime.word_at u (get_reg S64 RBP u-slotP)) cap).
+  { destruct Use as [Use|Held].
     - assert (Live : LocatedNeed.needed (fn x) (Exec (b_label b) ins (b_jump b)) p).
       { eapply block_use; [exact Defined|].
         assert (Skip : filter unlocated lead = []) by (apply length_zero_iff_nil; now rewrite source_length,Lead).
         rewrite filter_app,Skip in Use. exact Use. }
-      destruct (forward_home w md K m ro u (lc_frame cur) p (mkPtr addr cap) slotP
-        (proj1 Current) PI (fun k J => LocatedCuts.unique_class _ _ _ _ Unique J PI) Live (Input Live) LP) as [Read Root].
-      split; [|eexists; split; [exact Root|intro; split; [reflexivity|exact (conj (Input Live) Read)]]].
-      change (read_temp pm st p P = Some (WPtr (mkPtr addr cap))) in Read. unfold read_temp in Read.
-      destruct (st (pm_home pm p)) as [[z| |]| |]; try discriminate.
-      destruct (st (pm_lower pm p)); congruence.
-    - destruct (Register Scalar) as [src Reg]. pose proof (Home src Reg) as HP.
+      exact (forward_home w md K m ro u (lc_frame cur) p (mkPtr addr cap) slotP
+        (proj1 Current) PI (fun k J => LocatedCuts.unique_class _ _ _ _ Unique J PI) Live (Input Live) LP).
+    - assert (HP : pm_home pm p <> HGhost q false).
+      { rewrite Pm. cbn [allocated_placement pm_home]. unfold temp_home,key_pm_loc. unfold kept in PH. rewrite PH.
+        destruct (nm_find p _) eqn:Reg; [discriminate|].
+        unfold SelectLet.has_location in PlaceP. rewrite Reg in PlaceP.
+        destruct (slot (rc_cx (context x)) (KTmp p)) eqn:Loc; [discriminate|discriminate PlaceP]. }
       assert (Win : SelectForwardWindow.forward_window md (lc_frame cur) p q (mkPtr addr cap)).
-      { refine (held_at md x b eb off pre g post lead raw ((trail ++ extra) ++ rest) st locals None p q _ src slotP D
+      { refine (held_at md x b eb off pre g post lead raw ((trail ++ extra) ++ rest) st locals None p q _ slotP D
           Valid At (nth_error_In _ _ B) Pm Aligned Prefix _ Lead Defined PI HP LP Q Held).
         rewrite Code,Tail,<- app_assoc. cbn [app]. now rewrite (app_assoc trail extra rest). }
       destruct Current as (_ & Retain & HeldHome). split.
       + exact (HeldHome p q _ Win).
-      + destruct (Retain p q _ Win) as (lw & Kept & Native). exists lw. split; [|contradiction].
+      + destruct (Retain p q _ Win slotP LP) as (Kept & Native & _).
         left. left. split; [exact Native|now right]. }
-  destruct OriginAt as (AddrCell & lw & Root & Physical). cbn [ptr_addr ptr_cap lc_mem cursor] in Pass.
+  destruct OriginAt as [ReadP Root]. cbn [ptr_addr ptr_cap lc_mem cursor] in Pass.
   assert (H : retained_on w md c cur u K ro arrays) by (destruct Ret; constructor; assumption).
   pose proof (retained_heap _ _ _ _ _ _ _ _ H) as Heap.
+  pose proof (eq_trans (SelectLiveness.pointer_view _ _ st _ Valid At PI) ReadP) as Lookup.
+  change (lookup p (view pm st) = Some (WPtr (mkPtr addr cap))) in Lookup.
+  rewrite <- Inventory in PI.
+  destruct (read_base a c lo x pm entry st u p slotP None 0 Pm PH (proj2 (andb_true_iff _ _) (conj PlaceP eq_refl)) PI LP Body
+    (ex_intro _ _ (conj Lookup (conj ReadP eq_refl))) eq_refl Bounds)
+    as (base & tag & Found & _ & _ & Small & Move).
+  { intros ofs Place. eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P ofs Plan Ctx);
+      cbn [lc_frame lf_fn]; rewrite <- Pm; [exact PI|now left]. }
+  rewrite Lookup in Found. injection Found as <- <-.
   destruct Shape as [(tail & Transfer & Lines)|(d & dest & idx & Eq & Dst & Wide & Dest & DI & DH & Lines)].
-  2: { subst raw. injection Raw as <- <-. destruct (Physical eq_refl) as (-> & Lookup & ReadP).
+  2: { subst raw. injection Raw as <- <-.
        rewrite Lines in Placed,Interior,End.
-       apply temp_member in DI. rewrite <- Inventory in DI,PI.
+       apply temp_member in DI. rewrite <- Inventory in DI.
        assert (LD : pm_lower pm d = HSlot dest).
        { rewrite Pm. cbn [allocated_placement pm_lower]. unfold lower_home,kept in *. now rewrite DH,Dest. }
        assert (Output : output_home pm (context x) entry u d /\ pm_home pm d <> HSlot dest).
@@ -154,12 +160,6 @@ Proof.
        fold read tail in Placed,Interior,End.
        set (first := cursor (fn x) st locals cs (b_label b) (lead ++ ins) (b_jump b) m fuel).
        set (adjust := Amd64Reused.offset_lines delta) in *.
-       destruct (read_base a c lo x pm entry st u p slotP None 0 Pm PH (proj2 (andb_true_iff _ _) (conj PlaceP eq_refl)) PI LP Body
-         (ex_intro _ _ (conj Lookup (conj ReadP eq_refl))) eq_refl Bounds)
-         as (base & tag & Found & _ & _ & Small & Move).
-       { intros ofs Place. eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P ofs Plan Ctx);
-           cbn [lc_frame lf_fn]; rewrite <- Pm; [exact PI|now left]. }
-       rewrite Lookup in Found. injection Found as <- <-.
        refine (setup_segment a c lo first entry (context x) p addr None 0 slotP u hs ge (cuts os md)
          (rep os md (inv w md os a ge)) (start os x) (adjust ++ tail) cur
          (Move first) Slot Access (local_run _ _ _ _ _ Strip)
@@ -196,7 +196,6 @@ Proof.
          + apply Interior. unfold i. lia.
          + intros out machine next More State' M Local Update.
            replace (S (S (i+17))) with (start os x + S (S (List.length adjust + 19)))%nat by (unfold i; lia). rewrite Word in Update.
-           pose proof (proj1 (proj2 Update)) as Cell.
            destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Rel & _ & Trace).
            destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path) as [_ [D0 Initial]].
            assert (Prior : forall n e, In (n,P) (function_temps (fn x)) -> needed (fn x) (Exec (b_label b) rest (b_jump b)) n ->
@@ -225,26 +224,24 @@ Proof.
            * destruct Resident as (Ret' & Active' & Parents'). exists more,ro,arr. split; [exact Ret'|]. split; [|exact Parents'].
              split; [exact Active'|]. eapply SelectForwardKeep.keep; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Path|
                exact All|exact Grow|exact Live|exact Retained|exact Homes|].
-             intros y [raw cap'] ofs [<-|[]] _ Low Read. right. exists lower.
-             pose proof (LocatedLive.lower_read _ _ _ _ _ Read) as Value. rewrite Low in Value.
-             change (pm_lower pm d = HSlot ofs) in Low. rewrite LD in Low. injection Low as <-.
-             change (out (HSlot dest) = CCap cap') in Value. rewrite Cell in Value. now injection Value as <-. }
-  destruct (Register ltac:(destruct Transfer; discriminate)) as [src Reg].
-  pose proof (Home src Reg) as HP. rewrite HP in AddrCell.
-  assert (Address : get_reg S64 (home_register src) u = addr).
-  { rewrite <- Inventory in PI. destruct (body_homes _ _ _ _ _ Body p P (HReg src) PI (or_introl (eq_sym HP))) as [_ Bits].
+             exact (SelectPointerDemand.held_update w md more m ro entry u machine (fn x) st out dest lower _ (context x) d next
+               (body_frame _ _ _ _ _ Body) State' eq_refl eq_refl LD New Update). }
+  assert (AddrCell : st (pm_home pm p) = CWord (WInt addr)).
+  { unfold read_temp in ReadP. destruct (st (pm_home pm p)) as [[z| |]| |]; try discriminate.
+    destruct (st (pm_lower pm p)); congruence. }
+  assert (Address : forall src, nm_find p (rc_reg (context x)) = Some src -> get_reg S64 (home_register src) u = addr).
+  { intros src Reg. pose proof (Home src Reg) as HP. rewrite HP in AddrCell.
+    destruct (body_homes _ _ _ _ _ Body p P (HReg src) PI (or_introl (eq_sym HP))) as [_ Bits].
     rewrite AddrCell in Bits. exact Bits. }
-  rewrite (Lines _ _ Reg) in Placed,Interior,End.
+  rewrite Lines in Placed,Interior,End.
   assert (Nonempty : tail <> []).
   { clear -Transfer. destruct Transfer as [d k t z Width Dst _ _|t v z k Width Class Frame Data].
     - destruct (load_decode (context x) d _ _ _ _ Width eq_refl) as (line & op & -> & _). discriminate.
     - exact (store_nonempty _ _ _ _ Width). }
-  cbn [List.length] in Interior,End. rewrite Nat.add_succ_r,<- Nat.add_succ_l in End.
+  rewrite Small in Move.
   refine (forward_move a hs ge lo (cuts os md) (rep os md (inv w md os a ge)) c _ cur u (start os x)
-    src delta tail Fits Placed (local_run _ _ _ _ _ Strip) _ _).
-  { apply Interior. destruct tail; [contradiction|cbn [List.length]; lia]. }
-  set (v := set_reg S64 RAX (raw_address (get_reg S64 (home_register src) u) delta) u).
-  intros Payload Exact. rewrite Address in Exact. rewrite <- Exact in Pass.
+    (context x) p addr delta tail Fits Placed (local_run _ _ _ _ _ Strip) Nonempty Interior Address (Move _) Small _).
+  intros pc v PastBase Len Payload SameHomes Exact. rewrite Len in Interior,End. rewrite <- Exact in Pass.
   assert (State : active md entry cur u) by (exists (lowered x),(context x); auto).
   assert (Ghost : SelectAccessStep.only_ghosts st st) by (split; [intros h a' Cell _; now exists h|now split]).
   clear Lines. destruct Transfer as [d k t z Width Dst DI DH|t d z k Width Class Frame Data].
@@ -258,12 +255,12 @@ Proof.
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ d k ofs Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
     refine (payload_segment md a hs ge (cuts os md) (rep os md (inv w md os a ge)) c entry (fn x) (lowered x)
       (context x) st st locals cs (b_label b) ins (trail ++ extra) rest (b_jump b) m fuel u v K ro arrays _ cap
-      q addr (operand_size z) Read 1 q addr delta d t k z (S (start os x)) Plan Ctx Width HD DI _
-      State eq_refl eq_refl _ Heap Root (or_introl eq_refl) Q
+      q addr (operand_size z) Read 1 q addr delta d t k z pc Plan Ctx Width HD DI _
+      State (proj1 SameHomes) (proj1 (proj2 SameHomes)) _ Heap Root (or_introl eq_refl) Q
       (Z.le_refl _) Pass Last (rt_refl _ _ _) Ghost Q (eq_sym Exact) Payload _ _).
     + intros k' J. change (In (d,k') (pm_temps pm)) in J. rewrite Inventory in DI,J.
       exact (LocatedCuts.unique_class _ _ _ _ Unique J DI).
-    + intros s OldBody. apply scratch_body; auto.
+    + intros s OldBody. eapply preserve_body; eassumption.
     + intro Bound. apply Interior. lia.
     + intros next out More [_ [last ->]] State' [Mem [Callers [Origin' [Mapping Keep]]]] [Eff [results [Steps Flow]]].
       rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
@@ -293,10 +290,10 @@ Proof.
     destruct (written_live _ _ _ _ _ _ _ _ z Heap Root Pass) as (obj & Kept & Found & Alive & Low & High).
     refine (store_payload md a hs ge (cuts os md) (rep os md (inv w md os a ge)) c (fn x) (context x)
       st st locals cs (b_label b) ins (trail ++ extra) rest (b_jump b) m fuel u v K ro arrays _ cap q addr
-      (operand_size z) 1 q addr delta d t k z (S (start os x)) entry ls Width Class DataOK Chain Body (SelectPanic.framed_link _ Frame) Room
-      eq_refl eq_refl _ Heap Root (Doomed.raw_access_uses _ _ _ _ _ Raw) Q (Z.le_refl _) Pass Last (rt_refl _ _ _) Ghost Q
+      (operand_size z) 1 q addr delta d t k z pc entry ls Width Class DataOK Chain Body (SelectPanic.framed_link _ Frame) Room
+      (proj1 SameHomes) (proj1 (proj2 SameHomes)) _ Heap Root (Doomed.raw_access_uses _ _ _ _ _ Raw) Q (Z.le_refl _) Pass Last (rt_refl _ _ _) Ghost Q
       (eq_sym Exact) (Typed _ _ Ready Reach) Payload Nonempty _ _ _).
-    + intros OldBody. apply scratch_body; auto.
+    + intros OldBody. eapply preserve_body; eassumption.
     + intros i Between. apply Interior. lia.
     + intros _ y Reserved. pose proof (protected_at _ _ _ _ _ _ _ _ H y
         (SelectRuntime.protect_reserved _ _ _ _ _ _ _ Reserved) _ _ Kept Found) as [Away _]. unfold operand_size. lia.

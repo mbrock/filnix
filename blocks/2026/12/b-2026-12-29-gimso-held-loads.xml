@@ -1,0 +1,9 @@
+<block id="b-2026-12-29-gimso-held-loads" kind="finding" actor="T-01a2c04a-21d5-71f8-b104-c41a1df1a829" created="2026-12-29T09:47:14Z">
+  <title>The machine still needs a pointer after its last use in the IR</title>
+  <about path="nanofil/rocq/backend/SelectForward.v" symbol="forward_run"/>
+  <about path="nanofil/rocq/backend/SelectForwardExample.v"/>
+  <tag name="gimso"/>
+  <p>Suppose a function checks a pointer once, reads two fields and returns the second. The IR names the check when it reads the fields. The machine still needs the base address. If the second field holds a pointer, the machine also needs the original lower bound to find its shadow word.</p>
+  <p>Moving from one field to the next changes the address but leaves the start of the object unchanged. The machine can reuse the stack slot that records where the object starts.</p>
+  <p>The check can also sit several jumps before the read. We follow the jumps backwards until we find the check or reach a point where two paths meet. We stop sooner if the collector can run or the block assigns new values on entry.</p>
+</block>

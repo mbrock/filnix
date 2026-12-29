@@ -56,7 +56,7 @@ Proof. vm_compute. repeat split. Qed.
 (** The first [[poll]] runs before the check. The branch can then
     reuse the checked address on its left arm. If that arm starts
     with another poll, the collector may have reclaimed the object.
-    We also refuse a join that needs a search beyond one edge. *)
+    We also stop at a join because either arm could reach it. *)
 Definition diamond left right := [IFunc ir_fn{ "export" "again"(P %"p", W %"b") -> (RClass L) {
   @"entry": => goto poll "check";
   @"check": %"q" : A = (Check 0 8 Read 1) %"p";
@@ -76,6 +76,20 @@ Proof. vm_compute. reflexivity. Qed.
 Example join_cut : let md := diamond (To (TAtom "yes")) (To (TAtom "yes")) in
   valid md = Some true /\ existsb fam_forward (items md) = false.
 Proof. vm_compute. repeat split. Qed.
+
+(** The middle block does not touch the pointer. Looking back just
+    one jump misses the check that protects the second read. *)
+Example two_hops : let md := [IFunc ir_fn{ "export" "chain"(P %"p") -> (RClass L) {
+  @"entry": %"q" : A = (Check 0 16 Read 8) %"p";
+    %"first" : L = (RawLoad LdL 0) %"q" => goto "middle";
+  @"middle": => goto "last";
+  @"last": %"second" : L = (RawLoad LdL 8) %"q" => ret %"second"
+} }] in valid md = Some true /\ (exists os, Amd64Compiled.force_pieces (module_code_allocated md) = Some os) /\
+  forallb (family md) (items md) = true /\
+  existsb (fun x => let pm := LocatedAllocation.allocated_placement (fn x) (lowered x) (context x) in
+    fam_forward x && negb (SelectForwardWindow.incoming 1 pm (fn x) (TAtom "last") (TAtom "p") (TAtom "q")))
+    (items md) = true.
+Proof. vm_compute. repeat split. eexists. reflexivity. Qed.
 
 (** One eight-byte check covers a double and a later read of its low
     four bytes as a single. The second load reuses the first check. *)
@@ -145,24 +159,61 @@ Example second_field : let md := fields (Tmp (TAtom "p")) in
   valid md = Some true /\ forallb (family md) (items md) = true /\ existsb fam_forward (items md) = true.
 Proof. vm_compute. repeat split. Qed.
 
-Example last_use : let md := fields (Tmp (TAtom "second")) in
-  valid md = Some true /\ existsb fam_forward (items md) = false.
-Proof. vm_compute. repeat split. Qed.
+(** The function returns the second field and never uses the base
+    pointer again. The machine still needs the pointer's address and
+    [[lower]] to read that field. *)
+Example held_probe : let md := fields (Tmp (TAtom "second")) in
+  valid md = Some true /\ (exists os, Amd64Compiled.force_pieces (module_code_allocated md) = Some os) /\
+  forallb (family md) (items md) = true /\
+  existsb (fun x => fam_forward x && match action x with
+    | Instruction ord eb off _ => match nth_error (fn_blocks (fn x)) ord with
+      | Some b => negb (SelectForwardUse.path_use (fn x) (b_label b) (TAtom "p")
+          (SelectForwardUse.forward_suffix b eb off) (b_jump b))
+      | None => false end
+    | _ => false end) (items md) = true.
+Proof. vm_compute. repeat split. eexists. reflexivity. Qed.
+
+(** The machine adds eight to the address to point at the next field.
+    Both fields belong to the same object, so the [[flight]] writes
+    the same [[lower]] back to the stack. *)
+Example shared_lower : let md := [IFunc ir_fn{ "export" "pair"(P %"p") -> (RClass P) {
+  @"entry": %"q" : A = (Check 0 16 Read 8) %"p";
+    %"first" : L = (RawLoad LdL 0) %"q";
+    (Flight (TAtom "field") Add [FAddress (Tmp (TAtom "p")); FValue (Const 8)] (LowerOf (Tmp (TAtom "p"))));
+    %"second" : L = (RawLoad LdL 8) %"q" => ret %"field"
+} }] in valid md = Some true /\ (exists os, Amd64Compiled.force_pieces (module_code_allocated md) = Some os) /\
+  forallb (family md) (items md) = true /\
+  existsb (fun x => let pm := LocatedAllocation.allocated_placement (fn x) (lowered x) (context x) in
+    fam_forward x && negb (SelectForwardWindow.avoids pm (Located.pm_lower pm (TAtom "p")) (TAtom "field")) &&
+    match action x with
+    | Instruction ord eb off _ => match nth_error (fn_blocks (fn x)) ord with
+      | Some b => negb (SelectForwardUse.path_use (fn x) (b_label b) (TAtom "p")
+          (SelectForwardUse.forward_suffix b eb off) (b_jump b))
+      | None => false end
+    | _ => false end)
+    (items md) = true.
+Proof. vm_compute. repeat split. eexists. reflexivity. Qed.
 
 (** The poll leaves both the pointer and the word in frame slots.
-    The processor must reload the pointer before the check and the
-    word afterwards, then write just one byte. *)
+    The second store reloads the pointer and adds one to the address.
+    The load reads the first byte, so it needs no addition. *)
 Example spilled_byte : let md := [IFunc ir_fn{ "export" "put"(L %"a", L %"b", L %"c", L %"d", L %"e", P %"p", W %"word") -> (RClass L) {
   @"entry": => goto poll "write";
-  @"write": %"q" : A = (Check 0 1 Write 1) %"p";
+  @"write": %"q" : A = (Check 0 2 Write 1) %"p";
     store Wb [%"q" + 0] <- %"word";
+    store Wb [%"q" + 1] <- #1;
+    %"byte" : L = (RawLoad (LdNarrow Ub) 0) %"q";
     %"ab" : L = Add %"a", %"b"; %"cd" : L = Add %"c", %"d";
-    %"sum" : L = Add %"ab", %"cd"; %"v" : L = Add %"sum", %"e" => ret %"v"
-} }] in valid md = Some true /\ forallb (family md) (items md) = true /\
+    %"ae" : L = Add %"a", %"e"; %"bc" : L = Add %"b", %"c";
+    %"de" : L = Add %"d", %"e";
+    %"ab2" : L = Add %"a", %"b"; %"cd2" : L = Add %"c", %"d";
+    %"sum" : L = Add %"ab2", %"cd2"; %"v" : L = Add %"sum", %"e" => ret %"v"
+} }] in valid md = Some true /\ (exists os, Amd64Compiled.force_pieces (module_code_allocated md) = Some os) /\
+  forallb (family md) (items md) = true /\ List.length (filter fam_forward (items md)) = 2%nat /\
   existsb (fun x => SelectStoreForm.fam_store x &&
     match nm_find (TAtom "p") (rc_reg (context x)), nm_find (TAtom "word") (rc_reg (context x)) with
     | None,None => true | _,_ => false end) (items md) = true.
-Proof. vm_compute. repeat split. Qed.
+Proof. vm_compute. repeat split. eexists. reflexivity. Qed.
 
 (** The two stores take different parts of the same long integer.
     The second uses the first store's permission to write one byte. *)

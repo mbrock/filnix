@@ -102,20 +102,21 @@ Proof.
       pose proof (Area _ _ P C) as Exit. pose proof (proj1 (exit_link _ _ _ Exit Framed)).
       pose proof (exit_limit _ _ _ Exit). destruct Bounds. unfold frame_link,at_slot in *. unfold stack_slack. lia.
   - exists K,ro,arrays. split; [exact New|]. split.
-    + split; [|exact Forward]. intros name ptr' Class' Need Not Read' off' Slot'.
-      pose proof (Live name ptr' Class' Need Not Read' off' Slot') as Root'.
-      pose proof (proj1 (body_frame _ _ _ _ _ Body)) as BP.
-      pose proof (proj1 (body_frame _ _ _ _ _ State)) as BP'.
-      rewrite BP in Root'. rewrite BP'.
-      assert (SlotOK : slot_ok rc entry u off').
-      { apply (Slots _ _ name P off' Plan Ctx); [exact Class'|].
-        change (occupies (allocated_placement f (lowered x) rc) name P (HSlot off')).
-        rewrite <- Pm. right. split; [reflexivity|exact (eq_sym Slot')]. }
-      unfold SelectRuntime.word_at. rewrite (read_at_agree S64 (bytes v) (bytes u)).
-      * eapply home_change; [exact Root'|reflexivity|auto|auto|exact Meta].
-      * intros i I. cbn in I. apply Protected, SelectRuntime.protect_reserved. left.
+    + assert (Same : forall name off', In (name,P) (function_temps f) -> pm_lower pm name = HSlot off' ->
+        SelectRuntime.word_at v (get_reg S64 RBP v - off') = SelectRuntime.word_at u (get_reg S64 RBP u - off')).
+      { intros name off' Class' Slot'. rewrite (proj1 (body_frame _ _ _ _ _ Body)),(proj1 (body_frame _ _ _ _ _ State)).
+        assert (SlotOK : slot_ok rc entry u off').
+        { apply (Slots _ _ name P off' Plan Ctx); [exact Class'|].
+          change (occupies (allocated_placement f (lowered x) rc) name P (HSlot off')).
+          rewrite <- Pm. right. split; [reflexivity|exact (eq_sym Slot')]. }
+        apply read_at_agree. intros i I. cbn in I. apply Protected, SelectRuntime.protect_reserved. left.
         pose proof (slot_range _ _ _ _ SlotOK). pose proof (slot_limit _ _ _ _ SlotOK).
-        destruct Bounds. unfold at_slot in *. unfold stack_slack. lia.
+        destruct Bounds. unfold at_slot in *. unfold stack_slack. lia. }
+      split.
+      * intros name ptr' Class' Need Not Read' off' Slot'. rewrite (Same _ _ Class' Slot').
+        eapply home_change; [exact (Live name ptr' Class' Need Not Read' off' Slot')|reflexivity|auto|auto|exact Meta].
+      * split; [|exact (proj2 Forward)]. intros p q ptr Win off Low. cbn zeta.
+        unfold SelectRuntime.word_at in Same. rewrite (Same _ _ (proj1 (proj2 Win)) Low). exact (proj1 Forward _ _ _ Win off Low).
     + split.
       2: { split; [|exact (eq_trans Lock Free)].
            eapply SelectMapActive.store_map; [exact Shape|exact Scanned|exact Mapping|exact Meta|exact Regions|].

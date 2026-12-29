@@ -157,7 +157,6 @@ Proof.
       (conj Count (fun _ => conj Program (conj Ready (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip)))))
       Placed Interior _).
     intros out v more arr lw k next More State M Local Grow Kept New Update.
-    pose proof (proj1 (proj2 Update)) as Cell.
     assert (Prior : forall n e, In (n,P) (function_temps (fn x)) -> needed (fn x) (Exec (b_label b) rest (b_jump b)) n ->
       pm_lower pm n = HSlot e -> e <> dest -> needed (fn x) (Exec (b_label b) (lead ++ ins) (b_jump b)) n /\
         exists ptr, read_temp pm st n P = Some (WPtr ptr)).
@@ -180,10 +179,8 @@ Proof.
       * destruct Resident as (Heap & Active' & Parents'). exists more,ro,arr. split; [exact Heap|]. split; [|exact Parents'].
         split; [exact Active'|]. eapply SelectForwardKeep.keep; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Initial|
           exact More|exact Grow|exact Live|exact Retained|exact Homes|].
-        intros y [addr cap'] ofs [<-|[]] _ Low Read. right. exists lw.
-        pose proof (LocatedLive.lower_read _ _ _ _ _ Read) as Value. rewrite Low in Value.
-        change (pm_lower pm d = HSlot ofs) in Low. rewrite LD in Low. injection Low as <-.
-        change (out (HSlot dest) = CCap cap') in Value. rewrite Cell in Value. now injection Value as <-.
+        exact (SelectPointerDemand.held_update w md more m ro entry u v (fn x) st out dest lw k (context x) d next
+          (body_frame _ _ _ _ _ Body) State eq_refl eq_refl LD New Update).
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.

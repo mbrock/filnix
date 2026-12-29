@@ -1046,7 +1046,7 @@ Proof.
   assert (Links : forall ls tail head, linked_prefix u tail head ls -> linked_prefix v tail head ls).
   { induction ls; intros tail head H; [exact H|]. simpl in *. rewrite Bytes. intuition. }
   enough (SelectRetained.active_demands w md c l v K ro /\ SelectRetained.caller_demands w md c l v K ro)
-    as [Live Older] by exact (conj (conj Live Forward) Older).
+    as [Live Older] by (split; [split; [exact Live|unfold SelectForwardWindow.forward_roots; now rewrite Bytes,BP]|exact Older]).
   unfold SelectRetained.active_demands,SelectRetained.caller_demands,SelectRetained.suspended_demands in *.
   rewrite BP. unfold top_link,SelectRuntime.word_at in *. rewrite Bytes.
   destruct (lf_at _) as [|b [p|]|]; split; try assumption; try now apply Move.

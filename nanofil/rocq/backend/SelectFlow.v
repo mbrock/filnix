@@ -57,13 +57,13 @@ Proof.
   pose proof (proj1 (body_frame _ _ _ _ _ After)) as BP'.
   split.
   2: { eapply SelectForwardKeep.keep with (K:=K); [exact V|exact Plain|exact Reads|exact Env|exact Ready|exact Path|exact Steps|auto|exact Old|exact Roots|exact Homes|].
-       intros n [addr cap] d Def Class Slot Read. rewrite BP in Old.
+       intros n [addr cap] d Class Slot Read. cbn zeta. rewrite BP in Old. rewrite BP,BP'.
        change (body (lo_place lo (lf_fn (lc_frame next))) rc' s (lf_store (lc_frame next)) v) in After. rewrite Fn in After.
        assert (Member : In (n,P) (pm_temps (lo_place lo (lf_fn (lc_frame l))))) by (unfold lo,layout_of; now rewrite allocated_inventory).
        destruct (body_homes _ _ _ _ _ After n P (HSlot d) Member (or_intror (conj eq_refl (eq_sym Slot)))) as (_ & _ & Al & _).
        pose proof (LocatedLive.lower_read _ _ _ _ _ Read) as Cell. rewrite Slot in Cell.
-       destruct (Flow _ _ _ Slot Al Cell) as [[Not _]|[(src & ptr & off & Decl & Use & Input & Cap & Lower & _)|[Null _]]]; [contradiction| |now left].
-       right. cbn [ptr_cap]. rewrite <- Cap. eexists. eapply Old; [|exact Use|simpl; tauto|exact Input|exact Lower].
+       destruct (Flow _ _ _ Slot Al Cell) as [Same|[(src & ptr & off & Decl & Use & Input & Cap & Lower & Bits)|[Null Zero]]]; [now left| |right; rewrite Null; now apply null_home].
+       right. change (home_lower w K (lc_mem l) ro u (contents s v d) cap). rewrite Bits, <- Cap. eapply Old; [|exact Use|simpl; tauto|exact Input|exact Lower].
        unfold lo,layout_of in Decl. now rewrite allocated_inventory in Decl. }
   rewrite BP in Old. rewrite BP',Mem. unfold demands in *. cbn zeta in Old |- *.
   rewrite Fn in Carry |- *. set (f := lf_fn (lc_frame l)) in *.

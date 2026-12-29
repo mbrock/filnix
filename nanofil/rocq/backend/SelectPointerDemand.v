@@ -31,6 +31,30 @@ Definition lower_update rc entry u v (st out : store) off lw cap :=
   forall e k, e <> off -> e mod 8 = 0 -> out (HSlot e) = CCap k ->
     st (HSlot e) = CCap k /\ contents entry v e = contents entry u e.
 
+(** A later read can use the same slot under a different name.
+    We identify the new lower by its offset, even if the name that
+    supplied the checked address is no longer live. *)
+Lemma held_update w md K m ro entry u v f st out off lw cap rc d next :
+  let pm := lo_place (layout_of md) f in
+  frame rc entry u -> SelectRep.active md entry next v -> lf_fn (lc_frame next) = f ->
+  lf_store (lc_frame next) = out -> pm_lower pm d = HSlot off ->
+  home_lower w K m ro u lw cap -> lower_update rc entry u v st out off lw cap ->
+  forall p ptr e, In (p,P) (function_temps f) -> pm_lower pm p = HSlot e ->
+    read_temp pm out p P = Some (WPtr ptr) ->
+    let b := word_at v (get_reg S64 RBP v - e) in
+    (~ In p [d] /\ b = word_at u (get_reg S64 RBP u - e)) \/ home_lower w K m ro u b (ptr_cap ptr).
+Proof.
+  intros pm [BP _] (pl & rc' & _ & _ & Body) Fn St Dest New (Bits & Cell & _ & Other) p [a k] e Class Slot Read.
+  rewrite Fn,St in Body. cbn [ptr_cap]. cbn zeta. rewrite BP,(proj1 (body_frame _ _ _ _ _ Body)).
+  pose proof (LocatedLive.lower_read _ _ _ _ _ Read) as Value. rewrite Slot in Value.
+  destruct (Z.eq_dec e off) as [->|Ne].
+  - right. change (home_lower w K m ro u (contents entry v off) k). rewrite Bits. congruence.
+  - left. split; [intros [Eq|[]]; congruence|].
+    assert (Member : In (p,P) (pm_temps pm)) by (unfold pm,layout_of; now rewrite allocated_inventory).
+    destruct (body_homes _ _ _ _ _ Body p P (HSlot e) Member (or_intror (conj eq_refl (eq_sym Slot)))) as (_ & _ & Al & _).
+    exact (proj2 (Other e k Ne Al Value)).
+Qed.
+
 Theorem pointer_demands w md K (more : Z -> Prop) m ro u v f st out locals before after entry rc off lw cap :
   let pm := lo_place (layout_of md) f in
   let first := mkLFrame f st locals None before in let last := mkLFrame f out locals None after in

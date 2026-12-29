@@ -35,25 +35,6 @@ Proof.
   exact (proj1 (home_evidence _ _ _ _ _ _ _ (Roots n ptr Member Need ltac:(simpl; tauto) Read d Slot))).
 Qed.
 
-(** The processor computes the address in RAX. The next line can
-    read or write the payload without changing any allocated home
-    to account for this addition. *)
-Lemma forward_move {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut rep c l next u pc src off tail :
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
-  let x := raw_address (get_reg S64 (home_register src) u) off in
-  let v := set_reg S64 RAX x u in
-  fits_signed S32 off = true -> placed_at code pc (ins "lea" "q" [Layout.mem off (hreg64 src);reg "rax"] :: tail) ->
-  lreachable ge lo l next -> cut (S pc) = false ->
-  (placed_at code (S pc) tail -> get_reg S64 RAX v = x -> run false next (S pc) v) ->
-  run false l pc u.
-Proof.
-  intros run x v Fits Here Path Inside Next.
-  destruct (displaced_move a c lo l u src off Fits) as (op & suf & args & Line & Permit & Step).
-  injection Line as <- <- <-. destruct (placed_tail _ _ _ _ Here) as [At Rest].
-  eapply line_rule; [exact At|exact Permit|]. intro h. rewrite Step. exists next. split; [exact Path|].
-  rewrite Inside. apply Next; [exact Rest|]. unfold v. rewrite get_set_reg_same by easy. apply wrap_wrap.
-Qed.
-
 (** A pointer load needs the original lower in RCX even when it reads
     a field farther into the object. The addition changes RAX and the
     flags but leaves RCX and all the allocated homes alone. *)
@@ -85,4 +66,43 @@ Proof.
       * cbn [source_value binary_value]. rewrite get_reg_set_flags,get_set_reg_same by reflexivity.
         now rewrite wrap_wrap,wrap_add_r.
       * now rewrite get_reg_set_flags,get_set_reg_other by discriminate.
+Qed.
+
+(** A register supplies the base and the processor adds the offset in
+    one instruction. A spilled base takes a separate load before the
+    addition. Both sequences leave the address in RAX. *)
+Definition scalar_address rc p off := match nm_find p (rc_reg rc) with
+  | Some src => [ins "lea" "q" [Layout.mem off (hreg64 src);reg "rax"]]
+  | None => rload rc (Tmp p) L "a" ++ offset_lines off end.
+
+Lemma forward_move {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut rep c l next u pc rc p base off tail :
+  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+  let lines := scalar_address rc p off ++ tail in
+  fits_signed S32 off = true -> placed_at code pc lines -> lreachable ge lo l next -> tail <> [] ->
+  (forall i, (pc < i < pc + List.length lines)%nat -> cut i = false) ->
+  (forall src, nm_find p (rc_reg rc) = Some src -> get_reg S64 (home_register src) u = base) ->
+  moves a c lo l u (rload rc (Tmp p) L "a") (set_reg S64 RAX base u) -> raw_address base 0 = base ->
+  (forall i v, (pc < i)%nat -> (pc + List.length lines = i + List.length tail)%nat -> placed_at code i tail ->
+    unchanged u v RAX -> get_reg S64 RAX v = raw_address base off -> run false next i v) ->
+  run false l pc u.
+Proof.
+  intros run lines Fits Here Path More Inside Address Move Small Next.
+  assert (Pos : (0 < List.length tail)%nat) by (destruct tail; [contradiction|simpl; lia]).
+  unfold lines,scalar_address in *. destruct (nm_find p _) as [src|] eqn:Reg.
+  - specialize (Address src eq_refl). subst base.
+    destruct (displaced_move a c lo l u src off Fits) as (op & suf & args & Line & Permit & Step).
+    injection Line as <- <- <-. destruct (placed_tail _ _ _ _ Here) as [At Rest].
+    eapply line_rule; [exact At|exact Permit|]. intro h. rewrite Step. exists next. split; [exact Path|].
+    cbn [app List.length] in Inside,Next. rewrite Inside by lia. apply Next; [lia|lia|exact Rest| |].
+    + split; [reflexivity|]. split; [reflexivity|]. intros. now rewrite get_set_reg_other.
+    + rewrite get_set_reg_same by easy. apply wrap_wrap.
+  - destruct Move as (op & suf & args & Line & Permit & Step). rewrite Line in Here,Inside,Next.
+    cbn [app List.length] in Here,Inside,Next. rewrite length_app in Inside,Next.
+    destruct (placed_tail _ _ _ _ Here) as [At Rest].
+    eapply line_rule; [exact At|exact Permit|]. intro h. rewrite Step. exists next. split; [exact Path|].
+    rewrite Inside by lia. refine (adjust_address a hs ge lo cut rep c next _ (S pc) base off tail Fits _ Rest _ _).
+    + rewrite get_set_reg_same by easy. unfold raw_address in Small. now rewrite Z.add_0_r in Small.
+    + apply Inside. lia.
+    + intros v Payload [Bytes [Map Keep]] Exact _. apply Next; [lia|lia|exact Payload| |exact Exact].
+      split; [exact Bytes|]. split; [exact Map|]. intros r Obs Ne. now rewrite Keep,get_set_reg_other.
 Qed.

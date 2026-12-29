@@ -1,12 +1,12 @@
-(** Two stores can share one bounds [[check]] only if they use the
-    same address. We trace the register back to the check and show
-    that no instruction has replaced the address. *)
+(** Two accesses can share a bounds [[check]] even when they read
+    different fields. We trace the base pointer back to the check
+    and show that its address and [[lower]] have stayed the same. *)
 
 From Stdlib Require Import List ZArith Bool Lia Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Validate Walk Dominance Evidence.
 From Nanofil Require Machine Steps Invariant.
 From Backend Require Import Plan Regs Located LocatedAllocation LocatedLive LocatedNeed SelectDriver
-  SelectHomes SelectLiveness SelectForwardWindow Gimso SelectRep LocatedCuts.
+  SelectHomes SelectLiveness SelectForwardWindow Gimso SelectRep LocatedCuts LocatedBindings.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -53,11 +53,32 @@ Qed.
 Lemma same_name (x y : name) : {x=y}+{x<>y}.
 Proof. destruct (name_eqb x y) eqn:E; [left; now apply name_eqb_true|right; now apply name_eqb_false]. Qed.
 
+Lemma flight_result ge f e ls why l tail j cs m fuel d op args src cfg :
+  step_rel ge (mkConfig (Semantics.mkFrame f e ls why
+    (Exec l (Flight d op args (LowerOf (Tmp src)) :: tail) j)) cs m fuel) cfg ->
+  exists a b cap, lookup src e = Some (WPtr (mkPtr a cap)) /\
+    lookup d (fr_env (c_frame cfg)) = Some (WPtr (mkPtr b cap)).
+Proof.
+  intros S. inversion S as [c c' Step|c a k base Step Fresh];
+    cbn [Semantics.step c_frame c_mem fr_at fr_doomed] in Step;
+    destruct why; cbn [ahead_transparent] in Step; try discriminate;
+    cbn [inst_step flight_cap value_x fr_env] in Step;
+    destruct (map_option _ _) as [xs|]; try discriminate;
+    destruct (alu _ _ _) as [[v| |]|]; try discriminate;
+    destruct (lookup src e) as [[|[u cap]|]|]; try discriminate;
+    injection Step as <-; do 3 eexists; (split; [reflexivity|apply lookup_put_same]).
+Qed.
+
 Lemma unchanged pm p q i e e' st last : passes pm p q i = true ->
+  (copies_lower pm (pm_lower pm p) i = true -> last (pm_lower pm p) = st (pm_lower pm p)) ->
   LocatedLive.changes (map fst (inst_temp_defs i)) e e' -> writes pm (map fst (inst_temp_defs i)) e e' st last ->
   forall h, In h [pm_home pm p;pm_lower pm p;pm_home pm q] -> last h = st h.
 Proof.
-  intros Test Change [_ W] h Hit. apply W. intros d k Member Def.
+  intros Test Copy Change [_ W] h Hit.
+  assert (Cases : last h = st h \/ pm_home pm p = h \/ pm_home pm q = h \/
+    (pm_lower pm p = h /\ copies_lower pm (pm_lower pm p) i = false)).
+  { destruct Hit as [E|[<-|[E|[]]]]; auto. destruct (copies_lower _ _ _); auto 6. }
+  destruct Cases as [Done|Cases]; [exact Done|]. apply W. intros d k Member Def.
   assert (InD : In d (map fst (inst_temp_defs i))).
   { destruct Def as [H|Diff]; [exact H|].
     destruct (in_dec same_name d (map fst (inst_temp_defs i))) as [InList|Absent]; [exact InList|].
@@ -65,7 +86,7 @@ Proof.
   apply in_map_iff in InD as ([name cls] & <- & D).
   unfold passes in Test. apply andb_true_iff in Test as [_ Test]. destruct (inst_call i); try discriminate.
   apply forallb_forall with (x:=(name,cls)) in Test; [|exact D]. rewrite !andb_true_iff in Test.
-  apply avoids_cell. destruct Hit as [<-|[<-|[<-|[]]]]; tauto.
+  apply avoids_cell. destruct Cases as [<-|[<-|[<- C]]]; try tauto. rewrite C,orb_false_r in Test. tauto.
 Qed.
 
 Lemma check_form p q i : starts_check p q i = true ->
@@ -106,7 +127,7 @@ Proof.
   inversion Move; subst; cbn [c_callers c_frame c_mem c_fuel fr_env fr_at fr_fn placed lf_fn lf_store lf_at] in *;
     try solve [apply (f_equal (@length _)) in Callers; simpl in Callers; lia |
       apply (f_equal (@length _)) in H; simpl in H; apply (f_equal (@length _)) in Callers; simpl in Callers; lia].
-  intros (Win & PIn & QIn & [reg Reg] & [off Slot] & Ghost & Out).
+  intros (Win & PIn & QIn & Reg & [off Slot] & Ghost & Out).
   cbn [placed fr_fn fr_at lf_fn lf_at lf_store] in *. fold lo in Win,Reg,Slot,Ghost,Out |- *. set (pl := lo_place lo g) in *.
   destruct H.
   1: { inversion R; subst. eapply False_ind. eapply arrival; eassumption. }
@@ -120,15 +141,12 @@ Proof.
     intros h; rewrite (loses_nothing _ _ After), (proj2 W h), (loses_nothing _ _ During), (loses_nothing _ _ L);
     try reflexivity; intros d k Member [Bad|Diff]; [contradiction|elim Diff; apply H0; simpl; tauto]);
     split; [split; [|unfold read_temp in Out; rewrite !Carry in Out;
-      exact (conj PIn (conj QIn (conj (ex_intro _ reg Reg) (conj (ex_intro _ off Slot) (conj Ghost Out))))) ]|intros; apply Carry].
+      exact (conj PIn (conj QIn (conj Reg (conj (ex_intro _ off Slot) (conj Ghost Out))))) ]|intros; apply Carry].
   1: { exact (block_start _ _ _ [] _ H eq_refl eq_refl _ _ _ Win). }
   1: { inversion R as [| |blk k ins Found Reachable Suffix Bound Scope]; subst.
        pose proof (proj1 (find_block_in _ _ _ Found)) as Member.
        destruct (proj2 (proj2 (incoming_facts _ _ _ _ _ Win)) blk t Member H eq_refl) as [_ Test].
-       exists blk,(b_insts blk). split; [exact Found|]. split; [now rewrite app_nil_r|].
-       revert Test. generalize (rev (b_insts blk)).
-       intros xs. induction xs as [|i xs IH]; [discriminate|]. cbn [checked_since].
-       destruct (starts_check p q i); [reflexivity|]. rewrite !orb_false_l,!andb_true_iff. tauto. }
+       exists blk,(b_insts blk). split; [exact Found|]. split; [now rewrite app_nil_r|exact Test]. }
   destruct (before_window _ _ _ _ _ _ _ _ _ R Win) as [Start|[Keep Old]].
   - right. pose proof (seed_call _ _ _ Start) as Call.
     destruct (check_form _ _ _ Start) as (o & args & fa & -> & Op & Fact & Name & Src & Pos).
@@ -143,7 +161,7 @@ Proof.
       unfold read_temp in Input. now rewrite !L in Input by (intros [Bad _]; congruence). }
     split; [split; [apply operand; exact (Invariant.check_fact_uses _ _ _ Fact Src)|split; [exact InputP|]]|].
     { unfold Coverage.check_passes in Pass. do 4 eexists. split; [|exact Pass]. lia. }
-    assert (Saved : forall h, h = HReg reg \/ h = HSlot off -> s3 h = st h).
+    assert (Saved : forall h, h = pm_home pl p \/ h = HSlot off -> s3 h = st h).
     { intros h Hit. rewrite (loses_nothing _ _ After), (proj2 W h), During, L;
         try solve [reflexivity|intros [Bad _]; congruence|intros [Bad _]; now apply Bad].
       intros d k Member Def. assert (Eq : q = d).
@@ -154,11 +172,32 @@ Proof.
       unfold occupies. fold pl. rewrite Ghost. destruct Hit; intuition congruence. }
     unfold read_temp in InputP |- *. now rewrite !Saved by (fold pl; auto).
   - left. assert (Call : inst_call i = RCallNone) by (unfold passes in Keep; destruct (inst_call i); auto; now rewrite andb_false_r in Keep).
+    assert (Copy : copies_lower pl (pm_lower pl p) i = true -> s2 (pm_lower pl p) = s1 (pm_lower pl p)).
+    { intro Test. destruct i; try discriminate. destruct lower as [|v]; try discriminate. destruct v as [src| |]; try discriminate.
+      cbn [copies_lower] in Test. rewrite !andb_true_iff in Test. destruct Test as [[Src Dst] _].
+      apply same_home_eq in Src,Dst.
+      inversion R as [| |blk k ins F Reachable K Bound Scope]; subst.
+      pose proof (proj1 (find_block_in _ _ _ F)) as Block.
+      pose proof (nth_error_In _ _ (proj1 (Invariant.skipn_cons _ _ _ _ _ K))) as Here.
+      pose proof (proj1 (proj2 (block_checks _ _ _ V M Block))) as U.
+      apply forallb_forall with (x:=Flight d o args (LowerOf (Tmp src))) in U; [|exact Here].
+      cbn [valid_inst] in U. apply andb_true_iff in U as [_ U]. cbn [valid_use] in U.
+      destruct (lookup src (temp_defs g)) as [cls|] eqn:Class; try discriminate. destruct cls; try discriminate.
+      assert (DI : In (d,P) (pm_temps pl)).
+      { unfold pl. rewrite (inventory _ _ _ Layout g M). apply inventory_in. apply in_or_app. right.
+        apply in_flat_map. exists blk. split; auto. apply in_or_app. right. apply in_flat_map.
+        exists (Flight d o args (LowerOf (Tmp src))). split; [exact Here|now left]. }
+      destruct (flight_result _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ S) as (a & b & cap & Input & Output).
+      destruct (lookup_some_in _ _ _ _ Class) as (n & Eq & SI). apply name_eqb_true in Eq. subst n.
+      rewrite (pointer_view _ _ _ _ V M (inventory_in g _ SI)) in Input.
+      pose proof (proj1 W d P DI (or_introl (or_introl eq_refl))) as Read. cbn [c_frame fr_env] in Output.
+      rewrite Output in Read. rewrite Dst,(lower_read _ _ _ _ _ Read),<-Dst,Src,During; [symmetry; eapply lower_read; exact Input|].
+      cbn [lost_during lo layout_of allocated_layout lo_during]. intuition congruence. }
     assert (Saved : forall h, In h [pm_home pl p;pm_lower pl p;pm_home pl q] -> s3 h = st h).
-    { intros h Hit. rewrite (loses_nothing _ _ After), (unchanged _ _ _ _ _ _ _ _ Keep H0 W h Hit), During, L;
+    { intros h Hit. rewrite (loses_nothing _ _ After), (unchanged _ _ _ _ _ _ _ _ Keep Copy H0 W h Hit), During, L;
         try reflexivity; cbn [lost_before lost_during lo layout_of allocated_layout lo_before lo_during]; intuition congruence. }
     split; [|intros h [->|[_ ->]]; apply Saved; simpl; auto]. split; [exact Old|]. split; [exact PIn|]. split; [exact QIn|].
-    split; [now exists reg|]. split; [now exists off|]. split; [exact Ghost|].
+    split; [exact Reg|]. split; [now exists off|]. split; [exact Ghost|].
     unfold read_temp in Out |- *. now rewrite Saved in Out by (simpl; auto).
 Qed.
 

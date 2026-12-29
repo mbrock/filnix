@@ -330,7 +330,7 @@ Definition caller_demands w md c l v K ro :=
 Definition current_demands skip w md c l v K ro :=
   match skip with
    | [] => active_demands w md c l v K ro /\
-       SelectForwardWindow.forward_roots md K ro l /\ SelectForwardWindow.forward_homes md l
+       SelectForwardWindow.forward_roots md K ro l v /\ SelectForwardWindow.forward_homes md l
    | [d] => let fr := lc_frame l in let pm := lo_place (layout_of md) (lf_fn fr) in
        demands w md K (lc_mem l) ro v fr (get_reg S64 RBP v) [d] /\
        exists p, read_temp pm (lf_store fr) d P = Some (WPtr p) /\
@@ -352,7 +352,7 @@ Qed.
 
 Definition body_demands w md l u K ro :=
   demands w md K (lc_mem l) ro u (lc_frame l) (get_reg S64 RBP u) [] /\
-  SelectForwardWindow.forward_roots md K ro l /\ SelectForwardWindow.forward_homes md l.
+  SelectForwardWindow.forward_roots md K ro l u /\ SelectForwardWindow.forward_homes md l.
 
 (** ## Entry arguments supply the first roots
 
