@@ -930,6 +930,15 @@ static void __pz_input(void *d, const void *p, void *dst, unsigned long n) {
     memcpy(dst, p, n);
 }
 
+int __pz_os___ftl_ovf(int op, unsigned long a, int as, unsigned long b, int bs,
+                      void *res, int size, int rs, void *d) {
+    if (size != 1 && size != 2 && size != 4 && size != 8) __builtin_trap();
+    unsigned long bits;
+    int overflow = __ftl_ovf(op, a, as, b, bs, &bits, size, rs);
+    __pz_commit(d, res, &bits, size);
+    return overflow;
+}
+
 long __pz_read(int fd, void *p, unsigned long n, void *lower) {
     long got = read(fd, p, n);
     if (got > 0) __pz_written(lower, p, got);
@@ -1644,6 +1653,18 @@ static void __pz_drop_vector(char **v) {
 PZ_EXEC(execv)
 PZ_EXEC(execvp)
 
+int __pz_checked_execl(const char *path, const char *arg, va_list ap) {
+    char *args[256];
+    int n = 0;
+    while (arg) {
+        if (n == 255) { errno = 7; return -1; }
+        args[n++] = (char *)arg;
+        arg = va_arg(ap, char *);
+    }
+    args[n] = 0;
+    return execv(path, args);
+}
+
 #define PZ_EXEC_ENV(fn) int __pz_os_##fn(const char *path, char *const *args, char *const *env, \
     void *pd, void *ad, void *ed) { \
     char *s = __pz_text(pd, path), **a = __pz_vector(args, ad), **e = __pz_vector(env, ed); \
@@ -2122,6 +2143,13 @@ static void __pz_hold_stream(long fp) {
 static void __pz_drop_stream(long fp) { funlockfile((FILE *)fp); }
 static int __pz_next(long fp) { return getc_unlocked((FILE *)fp); }
 
+void __pz_os___ftl_osb_take(void) { __ftl_osb_take(); }
+void __pz_os_flockfile(FILE *fp, void *fd) { __pz_hold_stream((long)fp); }
+void __pz_os_funlockfile(FILE *fp, void *fd) {
+    if ((unsigned long)fp - 1 >= 256) __builtin_trap();
+    __pz_drop_stream((long)fp);
+}
+
 #define PZ_STREAM(type, fn) type __pz_os_##fn(FILE *fp, void *fd) { \
     struct __ftl_flock *l = __pz_claim(fp); type r = fn(fp); __pz_unclaim(fp, l); return r; }
 PZ_STREAM(int, fclose)
@@ -2130,6 +2158,7 @@ PZ_STREAM(int, feof)
 PZ_STREAM(int, ferror)
 PZ_STREAM(int, fgetc)
 PZ_STREAM(int, getc)
+PZ_STREAM(int, getc_unlocked)
 PZ_STREAM(long, ftell)
 PZ_STREAM(long, ftello)
 #undef PZ_STREAM
