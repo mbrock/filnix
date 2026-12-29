@@ -728,6 +728,14 @@ ftlc.overrideAttrs (
       trap 'rm -rf "$work"' EXIT
       cd "$work"
 
+      # CMake probes the C++ linker even for some C-only builds.
+      echo 'int main() { return 0; }' > probe.cpp
+      "$out/bin/ftlc" --pizlo-object probe.cpp -o probe.o
+      for collector in small fugc; do
+        "$out/bin/ftlc-ptr-link" "$collector" probe.o probe
+        ./probe
+      done
+
       for opt in -O0 -O3; do
         "$out/bin/ftlc" --pizlo-object "$opt" ${./threads.c} -o threads.o
         if "$out/bin/ftlc-ptr-link" small threads.o unsupported 2>error; then exit 1; fi

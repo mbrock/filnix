@@ -657,6 +657,15 @@ index 10b9fd1..78fd03b 100644
      if (w == 16) {
          Type* vp = ptr(void_type);
          Expr* at = cast(var_ref(pv, loc), vp);
+@@ -4125,4 +4146,8 @@
+ Expr* Parser::builtin_call(StringView name, SrcLoc loc) {
++    // A C++ link also parses the checked C runtime. Handle its atomics
++    // before user_defined selects the prelude templates.
++    if (parse_setup.pizlo_stack && cxx() && in_runtime() && name.starts_with("__atomic_") && peek(1).kind == Tok::LParen)
++        if (Expr* e = c_atomic(name, loc)) return e;
+     auto user_defined = [&](u32 sym) {
+         const Entry* e = lookup(sym);
+         if (e && e->kind == EntryKind::Template) return !in_runtime() || static_cast<TemplateDef*>(e->p)->runtime;
 diff --git a/src/front/sema_overload.cpp b/src/front/sema_overload.cpp
 index ffbb1e3..add3912 100644
 --- a/src/front/sema_overload.cpp
