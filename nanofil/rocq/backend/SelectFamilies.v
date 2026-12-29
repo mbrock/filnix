@@ -1672,7 +1672,8 @@ Proof.
     { destruct (item_facts _ _ X) as (_ & _ & P & R & _). cbn [fn lowered context] in P,R.
       change (loaded (function_placement (Abi.module_symbols md) (call_function c)) (fr_env fr) st).
       unfold st,initial_store,sy,function_placement. rewrite P,R,Image.
-      exact (seed_loaded rt c im _ _ _ _ _ (eq_sym Machine) Well (sources_correct _ _ _ _ [] [] Args (fun _ => I)) Params). }
+      exact (seed_loaded rt c im _ _ _ _ (bounds (from_plan pl (rc_cx rc))) (eq_sym Machine)
+        (sources_correct _ _ _ _ [] [] Args (fun _ => I)) Params). }
     exists fr,st,(-1). split; [exact Frame|]. split; [lia|]. split; [exact Load|].
     assert (Site : site os md (Item i (call_function c) pl rc Entry) (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc).
     { split; [exact X|]. split; [reflexivity|]. split; [exact List|]. split; [exact Start|]. now exists b,bs. }

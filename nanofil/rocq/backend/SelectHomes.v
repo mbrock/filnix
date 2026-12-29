@@ -110,7 +110,6 @@ Context (rt : Amd64Flow.linkage) (c : function_call) (im : image) (pm : placemen
   (e : env) (w : world) (bounds : call_bounds).
 Let st := seed rt c im pm src e.
 Hypothesis Init : initial w = call_machine c.
-Hypothesis Well : placed_call bounds w.
 Hypothesis Pair : paired w src e.
 Hypothesis Test : parameters im pm src (root_registers bounds) = true.
 
@@ -138,17 +137,17 @@ Proof.
     apply same_source_eq in Sent; unfold encoded; rewrite Cell, <- Sent,low_source; reflexivity.
 Qed.
 
-Lemma delivered_root h loc cap : delivered im h loc = true -> lower_ok (root_registers bounds) loc = true ->
+Lemma delivered_root h loc cap : placed_call bounds w -> delivered im h loc = true -> lower_ok (root_registers bounds) loc = true ->
   incoming_cap w loc cap -> st h = CCap cap -> encoded h.
 Proof.
-  intros Sent Root Inp Cell. destruct h; [| |exact I]; cbn [delivered] in Sent;
+  intros Well Sent Root Inp Cell. destruct h; [| |exact I]; cbn [delivered] in Sent;
     destruct (from_location loc) as [s|] eqn:S; try discriminate;
     apply same_source_eq in Sent; unfold encoded; rewrite Cell,Sent;
     exact (lower_value rt c w bounds loc s cap Init Well S Root Inp).
 Qed.
 
 Lemma parameter_correct n k x : In (n,k) (pm_temps pm) -> lookup n e = Some x ->
-  read_temp pm st n k = Some x /\ forall h, occupies pm n k h -> encoded h.
+  read_temp pm st n k = Some x /\ (placed_call bounds w -> forall h, occupies pm n k h -> encoded h).
 Proof.
   intros Member Read. pose proof Test as T. unfold parameters in T.
   apply forallb_forall with (x:=(n,k)) in T; [|assumption]. unfold check_parameter in T. cbn [fst snd] in T.
@@ -157,24 +156,29 @@ Proof.
   pose proof (assigned_seed rt c im _ _ _ _ _ _ _ Claim Read) as Cell. fold st in Cell.
   rewrite S in Cell. destruct arg as [kind loc|addr low].
   - destruct k,kind; try discriminate; destruct x; try contradiction; split; try (cbn [read_temp]; now rewrite Cell).
-    + intros h [->|[Bad _]]; [eapply delivered_narrow; eassumption|discriminate].
-    + intros h [->|[Bad _]]; [eapply delivered_value; eassumption|discriminate].
+    + intros _ h [->|[Bad _]]; [eapply delivered_narrow; eassumption|discriminate].
+    + intros _ h [->|[Bad _]]; [eapply delivered_value; eassumption|discriminate].
   - destruct k; try discriminate. destruct x as [|p|]; try contradiction. destruct A as [Addr Cap].
     rewrite !andb_true_iff in Check. destruct Check as [[[D Lower] Lw] Root].
     pose proof (assigned_seed rt c im _ _ _ _ _ _ _ Lower Read) as Other. fold st in Other.
     split; [cbn [read_temp]; rewrite Cell,Other; now destruct p|].
-    intros h [->|[_ ->]]; [eapply delivered_value|eapply delivered_root]; eassumption.
+    intros Well h [->|[_ ->]]; [eapply delivered_value|eapply delivered_root]; eassumption.
 Qed.
 
+(** The IR binds the arguments at the call, before the machine
+    checks the stack limit. Only the proof about physical homes
+    needs to know that the frame fits. *)
 Theorem seed_loaded : loaded pm e st.
 Proof. intros n k x Member Read. exact (proj1 (parameter_correct n k x Member Read)). Qed.
+
+Hypothesis Well : placed_call bounds w.
 
 Lemma encoded_home h : encoded h.
 Proof.
   destruct (owner pm src h) as [[n k]|] eqn:E.
   - destruct (claimed _ _ _ _ _ E) as (InT & Occ & arg & Found).
     pose proof (Pair n) as A. rewrite Found in A. destruct (lookup n e) as [x|] eqn:X; [|contradiction].
-    exact (proj2 (parameter_correct n k x InT X) h Occ).
+    exact (proj2 (parameter_correct n k x InT X) Well h Occ).
   - unfold encoded,st,seed. rewrite E. destruct h; easy.
 Qed.
 
@@ -366,7 +370,8 @@ Proof.
       replace (stack (call_machine c) - 8 - cx_base (rc_cx rc) + 8) with
         (stack (call_machine c) - 8 - (cx_base (rc_cx rc) - 8)) by lia. now rewrite Eq.
     + destruct Range as (Low & High & _ & Sep). exact (proj2 (saved_correct rt rc c im Saved Low High Sep) v A).
-    + apply (seed_homes rt c im _ _ _ _ _ Init Well (sources_correct _ _ _ _ [] [] Args (fun _ => I)) Params rc v A).
+    + apply (seed_homes rt c im _ _ _ _ (bounds (from_plan pl (rc_cx rc))) Init
+        (sources_correct _ _ _ _ [] [] Args (fun _ => I)) Params Well rc v A).
       intros n k h Member Occ. pose proof (free_at _ _ _ _ _ Free Member Occ) as T.
       destruct h; [| |exact I]; cbn [free_home] in T; [destruct k; discriminate || auto|].
       apply andb_true_iff in T as [Kind Spare]. split; [destruct k; discriminate || auto 6|].
