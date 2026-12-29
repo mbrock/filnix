@@ -22,6 +22,9 @@ import nixpkgs {
             "strictflexarrays1"
             "pic"
             "fortify"
+            "shadowstack"
+            "stackclashprotection"
+            "trivialautovarinit"
             "zerocallusedregs"
           ];
         };
@@ -44,6 +47,8 @@ import nixpkgs {
           for i in "''${!extraAfter[@]}"; do
             if [[ ''${extraAfter[i]} == -frandom-seed=* ]]; then unset 'extraAfter[i]'; fi
           done
+          # cc-wrapper tests index zero before passing the whole array.
+          extraAfter=("''${extraAfter[@]}")
           EOF
         '';
       };
