@@ -29,7 +29,7 @@ From Backend Require SelectBinaryFloat SelectSign SelectParity.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
 From Backend Require SelectAllocForm SelectAllocRun SelectOutermost SelectWideReturn SelectNumericReturn SelectPointerLane SelectLifetime.
 From Backend Require SelectCursorForm SelectSnapshot SelectConsume.
-From Backend Require SelectBodyEntry SelectBodyShim SelectNamedTarget SelectNamedSpan SelectNamedRun.
+From Backend Require SelectBodyEntry SelectBodyShim SelectNamedTarget SelectNamedSpan SelectNamedRun SelectLibrarySpan.
 From Backend Require SelectLaneReturn SelectLongReturn.
 From Backend Require SelectDataFrame SelectDataExit SelectDataRun SelectExternal SelectPanic.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect SelectReservation SelectImportLane.
@@ -414,7 +414,8 @@ Definition thunk_family (builtin variadic : bool) md x := match action x with
         | General dest => SelectNamedTarget.accepts md name sig args rc dest
         | Lane _ _ | Longs _ _ => false end
       else match Abi.call_signature result args,force_pieces (module_code_allocated md) with
-      | Some actual,Some os => (sig =? actual) && SelectOutsideForm.thunk_spans os md name sig args
+      | Some actual,Some os => (sig =? actual) && SelectOutsideForm.thunk_spans os md name sig args &&
+          (builtin || SelectLibrarySpan.check os md name sig args rc d)
       | _,_ => false end
     | _,_,_ => false end
   | _ => false end.
@@ -3004,7 +3005,7 @@ Proof.
       Objects Home Given Limit Sig Enough Budget Spans Len Here Inside Suffix Window (fun m fuel => ex_intro _ x (Site m fuel))
       Found Params Fixed Width Blocks Empty Ret (Fresh _) Distinct Y eq_refl eq_refl Listed Image Lower Alloc Installed Obj Result Body Permit Read InCode). }
   destruct (Abi.call_signature _ _) as [actual|] eqn:Sig; [|discriminate]. rewrite Built,!andb_true_iff,Z.eqb_eq in Check.
-  destruct Check as [Eq Thunk]. subst actual.
+  destruct Check as [[Eq Thunk] Generic]. subst actual.
   destruct (SelectOutsideForm.thunk_spec _ _ _ _ _ Thunk) as (Getter & entry & exit & Target & NoEntry & Out & Setup & Fast & End).
   destruct (SelectStubGetter.external_spec _ _ _ _ Getter) as (_ & NoGetter & Direct & Alias & Get & Data).
   assert (Route : SelectImportRun.dispatch md table name args d res /\ exists addr, SelectRuntime.fast_object w name = Some (sig,addr)).

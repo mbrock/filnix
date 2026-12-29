@@ -1697,3 +1697,4 @@ SelectNamedSpan.v
 SelectNamedTarget.v
 SelectNamedRun.v
 SelectLibrary.v
+SelectLibrarySpan.v

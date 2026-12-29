@@ -133,7 +133,7 @@ Theorem thunk_result pc v out retok exc dst caller d res srcs x low :
   read_at S64 (bytes v) (tls s + offset false 0)%Z = x ->
   read_at S64 (bytes v) (tls s + offset true 0)%Z = low ->
   (forall t, bytes t = bytes v -> mapped t = mapped v -> get_reg S64 RBP t = get_reg S64 RBP v ->
-    (forall r, In r [R13;R14;R15] -> get_reg S64 r t = get_reg S64 r v) ->
+    (forall r, In r [R13;R14;R15;RBX;R12] -> get_reg S64 r t = get_reg S64 r v) ->
     get_reg S64 RAX t = 0%Z ->
     (match d with SelectResult.Plain None => True
      | SelectResult.Plain (Some _) => get_reg S64 RDX t = wrap S64 x
@@ -145,7 +145,7 @@ Proof.
   destruct d as [[n|]|n].
   - destruct (temp_is_w caller n); injection Res as <-; injection Offsets as <-;
       refine (checked_words pc v out retok dst false x low Unique Here Inside Space Back Base Exit Clear Size Data Shadow _);
-      intros h g k; apply Done; try reflexivity; try solve [intros r [<-|[<-|[<-|[]]]]; reflexivity];
+      intros h g k; apply Done; try reflexivity; try solve [intros r [<-|[<-|[<-|[<-|[<-|[]]]]]]; reflexivity];
       unfold cleared,words; rewrite get_reg_set_flags,get_set_reg_other,get_set_reg_same by easy; reflexivity.
   - injection Res as <-. injection Offsets as <-.
     assert (Run : fragment result a c ge lo
@@ -157,11 +157,11 @@ Proof.
     refine (placed_continuation FileCall.owned result a hs c ge lo cut rep _ _ l _ _ _ _ _
       (rt_refl _ _ _) Here eq_refl _ Run).
     + intros t q u j _ (-> & -> & h & k & ->) Eq. cbn in Eq. rewrite Exit in Eq. injection Eq as <-.
-      apply Done; try reflexivity; try exact I; intros r [<-|[<-|[<-|[]]]]; reflexivity.
+      apply Done; try reflexivity; try exact I; intros r [<-|[<-|[<-|[<-|[<-|[]]]]]]; reflexivity.
     + intros. apply Inside. lia.
   - injection Res as <-. injection Offsets as <-.
     refine (checked_words pc v out retok dst true x low Unique Here Inside Space Back Base Exit Clear Size Data Shadow _).
-    intros h g k. apply Done; try reflexivity; try solve [intros r [<-|[<-|[<-|[]]]]; reflexivity].
+    intros h g k. apply Done; try reflexivity; try solve [intros r [<-|[<-|[<-|[<-|[<-|[]]]]]]; reflexivity].
     unfold cleared,words. split; rewrite get_reg_set_flags; repeat rewrite get_set_reg_other by discriminate;
       now rewrite get_set_reg_same by easy.
 Qed.
