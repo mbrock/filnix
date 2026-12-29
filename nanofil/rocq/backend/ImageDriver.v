@@ -1,0 +1,70 @@
+(** A linked caller follows a file until it reaches a call or a
+    return. At each cut we restart the instruction proof with the
+    actual run of the caller, including any calls it has completed. *)
+From Stdlib Require Import List ZArith Relations.
+From Nanofil Require Import Syntax Memory Semantics.
+From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File
+  Amd64AuditCompiler Amd64Compiled Amd64Labels Located LocatedAllocation Gimso
+  OpenLocated SelectRep SelectFile SelectDriver SelectRouting SelectTrack.
+From Backend Require SelectRuntime SelectRun SelectFamilies SelectFileExit SelectTyped OpenIR Regs LocatedTyped SelectLiveness.
+
+From Backend Require SelectScope.
+
+Section Driver.
+Context (E : OpenIR.effect) (w : SelectRuntime.world) (md : Syntax.module)
+  (ge : genv) {rt : linkage} {code : list line} (a : addresses rt code) (r : SelectRun.policy)
+  (c : function_call).
+Let result := SelectFileExit.file_result E w ge.
+Let branch := SelectRun.tree a E r FileCall.owned result ge (layout_of md) c.
+
+(** The caller may arrive in the middle of a group. A leaf names the
+    next cut. The second clause expands it only when the processor
+    actually reaches that cut. *)
+Definition started := exists cut rep,
+  (forall p, label_pc code (call_label c) = Some p -> exists l,
+    open_reached E md ge c l /\ branch cut rep (cut p) l p (call_machine c)) /\
+  forall l p u, SelectRun.prefix r c p u -> branch cut rep (cut p) l p u ->
+    branch cut rep false l p u.
+
+End Driver.
+
+Section Listing.
+Context (E : OpenIR.effect) (w : SelectRuntime.world) (md : Syntax.module)
+  (ge : genv) {rt : linkage} (os : list (list (list line))) (a : addresses rt (output_lines os))
+  (mode : routing a) (c : function_call) (s : func -> bool).
+Let allowed := fun d => d = c.
+Let task := SelectFamilies.row (OutsideStep:=E) w md os a ge mode allowed.
+
+Theorem start : validated md -> SelectScope.covered_on SelectFamilies.family md s ->
+  force_pieces (Regs.module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
+  environment_of md rt ge -> SelectRuntime.honest w rt -> SelectRuntime.ready w md c -> s (call_function c) = true ->
+  returns_outside a c -> services mode w md c ->
+  SelectFamilies.channel_on (OutsideStep:=E) w md os a ge mode allowed s -> Forall task (SelectFamilies.present_on md s) ->
+  started E w md ge a (policy_of mode) c.
+Proof.
+  intros Valid (Plain & Reads & Closed & All) Built Unique Env Honest Ready Admit Outside Sites Channel Rows.
+  assert (Bound : SelectScope.confined E md ge allowed s).
+  { apply SelectScope.reached_inside; [exact (proj1 (environment_base _ _ _ Env))|exact Closed|].
+    intros d ->. exact (conj (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Admit). }
+  assert (Policy : forall d, d = c -> SelectRuntime.ready w md d /\ allowed d /\ s (call_function d) = true).
+  { intros d ->. exact (conj Ready (conj eq_refl Admit)). }
+  assert (Typed : forall d l, SelectRuntime.ready w md d -> SelectLiveness.reached md ge d l ->
+    LocatedTyped.located_operands (layout_of md) l).
+  { intros d l Ok (fuel & init & first & Neg & Start & Reach). destruct Env as [Base _].
+    exact (SelectTyped.open_operands md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Base)
+      (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ok))) Start
+      (SelectTyped.typed_call w md Valid ge d fuel init first Base Ok Neg Start) l Reach). }
+  destruct (SelectFamilies.simulation_on (OutsideStep:=E) w md os a ge Built Unique Typed Valid
+    mode allowed s (fun _ d => d = c) (SelectFileExit.file_result E w ge) All Bound (fun _ _ _ _ _ h => h)
+    Plain Reads Env Honest Policy (SelectFamilies.complete_channel _ _ _ _ _ _ _ _ Bound Channel)
+    (SelectFamilies.complete_on _ _ _ _ _ _ _ _ Bound Rows)) as [Seed Run].
+  exists (cuts os md), (rep os md (tracking E md ge allowed (SelectFamilies.settled_by w md os a ge (services mode w md)))).
+  split.
+  - intros p At. destruct (Seed c p eq_refl (conj Outside Sites) At) as (fr & st & fuel & _ & _ & _ & Cut & State).
+    rewrite Cut. eexists. split; [|apply SelectRun.leaf; exact State]. exact (proj2 (proj2 (proj2 State))).
+  - intros l p u Prefix Tree. destruct (cuts os md p) eqn:Cut; [|exact Tree].
+    inversion Tree as [l' p' u' [[x Site] State]| | |]; subst.
+    apply as_tree. exact (Run x c l p u (SelectFamilies.checked_site _ _ _ _ _ _ _ _ _ All Bound eq_refl
+      (proj2 (proj2 State)) Site) Site Cut Prefix State).
+Qed.
+End Listing.

@@ -1,0 +1,107 @@
+(** The processor follows the return address in memory. The proof
+    follows all the IR calls that could have put it there. We show
+    that they agree on where to resume and that each caller accepts
+    the result the processor actually delivered. *)
+From Stdlib Require Import List String ZArith.
+From Stdlib Require Fin.
+From Nanofil Require Import Syntax Semantics ExternalMachine.
+From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+  Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
+  SelectImport SelectCrossEdge FunctionImage FileCuts ImageHistory ImagePoint ImageSelection.
+From Backend Require ImagePolicy ImageRoutes ImagePush ImageEnter ImageArms LinkedIR LinkedRows.
+Import ListNotations.
+
+Section Image.
+Context {count : nat}.
+Local Abbreviation id := (Fin.t count).
+Variable files : id -> file.
+Variable locate : Z -> option (id * nat).
+Variable units : id -> nat.
+Variable relocate : id -> string -> option Z.
+Variable base : world.
+Variable L : LinkedIR.links.
+Variable start : id.
+Variable first : function_call.
+Let holds := point files locate units relocate base L first.
+Let live := ImageHistory.stack files locate units relocate base L start first holds.
+
+Lemma execution : (forall i, built (files i)) -> LinkedRows.environments L -> placed files locate units relocate ->
+  image_linked files locate units relocate -> direct_services files locate base -> image_links files locate units relocate base L ->
+  entry files locate relocate base start first -> locate (SelectReturn.caller_pc (call_machine first)) = None ->
+  (forall i D c, entry files locate relocate (rebind base D) i c ->
+    ImageEnter.called files locate units relocate base L start first i D c -> exists inv, cuts files locate units relocate base L i D c inv) ->
+  forall log i p u, reaches files locate relocate start first log i p u -> live log i p u.
+Proof.
+  intros Good Envs Place Linked Services Links Entry Outside Select log i p u Run.
+  induction Run as [p Label|log i p u name Run IH Label|log i p u op suf args h j q change v Run IH At Step].
+  - constructor.
+    + do 4 eexists. apply initial.
+    + intros rest caller D c Why. inversion Why; subst rest caller D c.
+      apply (ImageEnter.begin files locate units relocate base L start first Select); [| | |exact Label].
+      * destruct base. exact Entry.
+      * exists [],[],p. split; [now apply begin_at|]. split; [exact Label|apply initial].
+      * intros x t o m -> _. rewrite Outside. now split.
+    + intros later j q v Same All Return. destruct (All _ _ _ _ (initial _ _ _ _ _ _ _)) as (frame & tail & Eq & _). discriminate.
+  - assert (Replay : replay files locate relocate i p u i (S p) u).
+    { intros s a history n Reach Depth. exists history. split; [eapply skip; eassumption|exact Depth]. }
+    eapply advance; [exact IH|exact Replay|]. inversion IH as [???? _ Cover _]; subst.
+    intros rest caller D c Why. eapply move; [exact (Cover _ _ _ _ Why)|exact Replay|]. left. exists name. now split.
+  - pose proof IH as Before. inversion IH as [???? Seen Cover Resume]; subst.
+    destruct (event_of files locate relocate _ _ _ _ _ _ _ _ _ Step) as [[Eq Evt]|[Evt|Evt]]; subst change.
+    1: subst j.
+    + assert (Replay : replay files locate relocate i p u i q v).
+      { intros s a history n Reach Depth. exists history. split; [|exact Depth].
+        exact (execute files locate relocate s a history i p u op suf args h i q None v Reach At Step). }
+      eapply advance; [exact Before|exact Replay|]. intros rest caller D c Why.
+      eapply move; [exact (Cover _ _ _ _ Why)|exact Replay|]. right. now exists op,suf,args,h.
+    + eapply ImageHistory.enter; [exact Before|exact At|exact Step| |].
+      * exact (ImagePush.chosen files locate units relocate base L start first Good Place Linked Links _ _ _ _ _ _ _ _ _ Cover At Step).
+      * exact (ImageEnter.every files locate units relocate base L start first Good Place Linked Links Envs Services Select
+          _ _ _ _ _ _ _ _ _ Cover At Step
+          (execute files locate relocate start first log i p u op suf args h j q (Some (into i p u j q)) v Run At Step)).
+    + apply Resume; [unfold same; intros; reflexivity| |].
+      * intros rest caller D c Why.
+        destruct (observe _ _ _ _ _ _ _ _ _ _ _ _ _ _ (Cover _ _ _ _ Why)) as (_ & _ & _ & Back & _).
+        exact (Back _ _ _ _ _ _ _ At Step).
+      * intros s a history n Reach Depth. exists (back i j q v :: history). split.
+        -- exact (execute files locate relocate s a history i p u op suf args h j q (Some (back i j q v)) v Reach At Step).
+        -- now apply shallower.
+Qed.
+
+(** This premise is not yet proved for any image. It assumes, for each
+    entry the run calls, the instruction proofs that the single-file
+    theorem derives from [covered]: every row and return in the entry's
+    scope, under the image's choice of local and foreign calls. Those
+    rows contain the access checks. The theorem below adds only the
+    bookkeeping across files. *)
+Definition rows := forall (Linked : image_linked files locate units relocate) (Services : direct_services files locate base),
+  (forall i, built (files i)) -> (forall i, needs_dynamic (program (files i)) = false) ->
+  LinkedRows.environments L -> placed files locate units relocate -> external_free files locate units ->
+  external_data files locate -> image_links files locate units relocate base L ->
+  forall i D c, let A := files i in let w := rebind base D in entry files locate relocate w i c ->
+    ImageEnter.called files locate units relocate base L start first i D c ->
+    supplied (LinkedIR.E_link L) w (program A) (env A) (rt A) c (addr A)
+      (mode files locate units relocate base L i D Linked Services).
+
+Theorem safe : rows -> image_safety files locate units relocate base L start first.
+Proof.
+  intros Rows Good Static Envs Place Linked Free Data Services Links Entry Outside log i p u Run A.
+  assert (Select : forall j D c, entry files locate relocate (rebind base D) j c ->
+      ImageEnter.called files locate units relocate base L start first j D c ->
+      exists inv, cuts files locate units relocate base L j D c inv).
+  { intros j D c Start Called. specialize (Rows Linked Services Good Static Envs Place Free Data Links j D c Start Called).
+    destruct Start as (Honest & Ready & External & Sites). pose proof (Good j) as (Valid & _ & Built & Env).
+    destruct (start_file _ _ _ _ _ _ _ _ _ Rows Valid Built Env Honest Ready External
+      (ImagePolicy.sites files locate relocate (rebind base D) j c Sites)) as (cut & state & Seed & Restart).
+    exists (ImageArms.inv files locate units relocate base L j D c cut state). split.
+    - apply ImageArms.direct; [exact Restart|exact (ImageRoutes.redirect files locate units relocate j Linked)].
+    - split; [now apply ImageArms.thunk|]. split; [now apply ImageArms.getter|]. split.
+      + apply ImageArms.inside; [exact Restart|apply Good|exact Ready|exact Seed].
+      + now apply ImageArms.transfer. }
+  pose proof (execution Good Envs Place Linked Services Links Entry Outside Select _ _ _ _ Run) as Stack.
+  inversion Stack as [???? Seen Cover _]; subst. pose proof Seen as (r & a & d & f & Why).
+  destruct (observe _ _ _ _ _ _ _ _ _ _ _ _ _ _ (Cover _ _ _ _ Why)) as (Rec & Prog & _).
+  split; [exact Rec|]. split; [exact Prog|]. split; [exact Seen|]. intros rest caller D c Account.
+  exact (proj2 (proj2 (observe _ _ _ _ _ _ _ _ _ _ _ _ _ _ (Cover _ _ _ _ Account)))).
+Qed.
+End Image.

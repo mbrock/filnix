@@ -1,0 +1,88 @@
+(** Before the processor leaves the file, the caller records which
+    results it can accept. It needs no prediction about whether the
+    callee returns. A getter supplies an address instead of an IR
+    result, so it has a separate rule. *)
+From Stdlib Require Import List String ZArith Lia.
+From Stdlib Require Fin.
+From Nanofil Require Import Syntax Values Memory Semantics ExternalMachine.
+From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+  Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
+  SelectContext SelectFramedSafety SelectImport SelectCrossEntry SelectCrossEdge FunctionImage FileCuts.
+From Backend Require SelectRun SelectRouting SelectExternal LinkedIR Abi SelectOutsideForm.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+Section Policy.
+Context {count : nat}.
+Local Abbreviation id := (Fin.t count).
+Variable files : id -> file.
+Variable locate : Z -> option (id * nat).
+Variable unit_of : id -> nat.
+Variable relocate : id -> string -> option Z.
+Variable w : world.
+Variable L : LinkedIR.links.
+Variable i : id.
+Let A := files i.
+
+Definition prefix c p u := exists log, reaches files locate relocate i c log i p u /\ depth log O.
+Definition leaves l u := match foreign files locate relocate i l u with Some _ => true | None => false end.
+
+Definition delivery p u site b xs m F D' v :=
+  let k := address_of (addr A) (S p) in let child := invoke b xs m u k in let E := LinkedIR.E_link L in
+  exists o t, delivered_open_with E F (rebind w D') (environment b) child k v o t /\
+    LinkedIR.accepted E (env A) site xs m o t.
+
+Inductive offer (c : function_call) (p : nat) (u : machine) : line -> (machine -> Prop) -> Prop :=
+| public_call name j q site b xs m F thread D' :
+    overrides files unit_of i name j q -> direct_ask w A c site b xs m p u F thread D' name ->
+    offer c p u (ins0 "call" [sym name]) (delivery p u site b xs m F D')
+| getter_call l n j q b m receive :
+    local_call (code A) l = None -> helper_form l = ins0 "call" [plt (getter_symbol (name_text n))] ->
+    foreign files locate relocate i l u = Some (j,q) -> getter_route files locate i j q n ->
+    stack u mod 16 = 0 -> limit u = limit (call_machine c) ->
+    limit u - stack_slack <= stack u - 8 -> stack u <= stack (call_machine c) ->
+    imported w n = true -> function_lower w n = Some b -> represents_memory w u m ->
+    getter_request files w i j n u receive -> offer c p u l receive
+| fast_call site b xs m F thread D' sig :
+    ask w A c site b xs m p u F thread D' ->
+    Abi.call_signature (site_result site) (site_args site) = Some sig ->
+    nth_error (code A) (S p) = Some (ins0 "jmp" [sym (SelectOutsideForm.out (site_name site) sig)]) ->
+    offer c p u fast_line (delivery p u site b xs m F D').
+
+Definition policy := SelectRun.Policy prefix leaves
+  (fun c p l u accept => pushable files i p u /\ offer c p u l accept) (fun _ _ => True).
+
+Lemma extend : SelectRun.extends_here (addr A) policy.
+Proof.
+  split.
+  - intros c p At. exists []. split; [now apply begin_at|constructor].
+  - split.
+    + intros c p u n (log & Run & Depth) At. exists log. split; [eapply skip; eassumption|exact Depth].
+    + intros c p u op suf args h j v l (log & Run & Depth) At Here Step.
+      change (leaves l u = false) in Here. unfold leaves in Here.
+      destruct (foreign files locate relocate i l u) eqn:Route; [discriminate|].
+      exists log. split; [|exact Depth].
+      apply (execute files locate relocate i c log i p u op suf args h i j None v Run At).
+      unfold step. fold l A. now rewrite Route,Step.
+Qed.
+
+(** The runtime contract concerns only calls that this invocation
+    makes itself. A nested caller supplies its own contract. *)
+Lemma sites c : image_sites files locate relocate w i c ->
+  sites_for_by (prefix c) (fun x => locate x = None) w (program A) c (addr A).
+Proof.
+  intros Sites p l name u m Honest Built Outside (log & Run & Depth) At.
+  exact (Sites log i p l name u m Honest Built Outside Run (conj eq_refl Depth) At).
+Qed.
+
+Lemma push p u j q l : foreign files locate relocate i l u = Some (j,q) -> pushable files i p u ->
+  forall h, exists action v, step files locate relocate i p h l u = Some (action,v).
+Proof.
+  intros Route (Bound & Low & Page) h. unfold step. rewrite Route. unfold enter_local.
+  change (8 <= get_reg S64 RSP u) in Low. unfold stack in Page.
+  pose proof (get_reg_range S64 RSP u) as Range.
+  rewrite (wrap_small S64 (get_reg S64 RSP u - 8)) by lia.
+  rewrite (proj2 (Nat.ltb_lt _ _) Bound),Page. eexists. eexists. reflexivity.
+Qed.
+End Policy.

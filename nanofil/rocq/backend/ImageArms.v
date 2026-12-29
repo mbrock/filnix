@@ -1,0 +1,171 @@
+(** A function may run forever. The caller checks how it will use
+    each possible result, but it need not show that any result will
+    arrive. When the processor returns, we use the steps it actually
+    took to justify the caller's next instruction. *)
+From Stdlib Require Import List String ZArith Relations.
+From Stdlib Require Fin.
+From Nanofil Require Import Syntax Values Memory Semantics ExternalMachine.
+From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+  Amd64Procedure Amd64ProcedureLoop Amd64File Located LocatedAllocation Gimso OpenLocated SelectFile
+  SelectRep SelectRuntime SelectDriver SelectTrack SelectContext SelectFramedSafety SelectImport
+  SelectCrossEntry SelectCrossEdge FunctionImage FileCuts ImageDriver ImagePolicy.
+From Backend Require SelectRun SelectFileExit SelectReturn LinkedIR ImageAccess UniqueCheck.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+Section Arms.
+Context {count : nat}.
+Local Abbreviation id := (Fin.t count).
+Variable files : id -> file.
+Variable locate : Z -> option (id * nat).
+Variable unit_of : id -> nat.
+Variable relocate : id -> string -> option Z.
+Variable base : world.
+Variable L : LinkedIR.links.
+Variable i : id.
+Variable D : footprint.
+Variable c : function_call.
+Let A := files i.
+Let w := rebind base D.
+Let E := LinkedIR.E_link L.
+Let r := policy files locate unit_of relocate w L i.
+Let path := open_reached E (program A) (env A) c.
+Let branch := SelectRun.tree (addr A) E r FileCall.owned (SelectFileExit.file_result E w (env A))
+  (env A) (layout_of (program A)) c.
+Variable cut : nat -> bool.
+Variable state : function_call -> lconfig -> nat -> machine -> Prop.
+Hypothesis Restart : forall l p u, SelectRun.prefix r c p u -> branch cut state (cut p) l p u ->
+  branch cut state false l p u.
+
+Definition inv := SelectRun.pending r c (fun p u => exists l, path l /\ branch cut state false l p u).
+
+Lemma resume l p u : path l -> branch cut state (cut p) l p u -> inv p u.
+Proof. intros Path Tree Reach. exists l. split; [exact Path|now apply Restart]. Qed.
+
+(** An instruction that transfers control has already chosen a
+    contract. The caller must resume for every answer it accepts.
+    We do not need a proof that any particular answer will arrive. *)
+Lemma transfer p u line j q : active files locate relocate i c inv p u ->
+  nth_error (code A) p = Some line -> foreign files locate relocate i line u = Some (j,q) ->
+  pushable files i p u /\ exists accept, offer files locate unit_of relocate w L i c p u line accept /\
+    forall v, accept v -> inv (S p) v.
+Proof.
+  intros [Pending Reach] At Away. destruct (Pending Reach) as (l & Path & Tree).
+  inversion Tree as [|l0 m p0 u0 n Label Run Tail|l0 p0 u0 op suf args x Here Access Local Next Halt Progress|
+    l0 p0 u0 op suf args accept x Here Access Leave Ask Resume]; subst.
+  - rewrite Label in At. injection At as <-. discriminate Away.
+  - rewrite Here in At. injection At as <-. change (leaves files locate relocate i x u = false) in Local.
+    unfold leaves in Local. rewrite Away in Local. discriminate.
+  - rewrite Here in At. injection At as <-. destruct Ask as [Room Ask]. split; [exact Room|].
+    exists accept. split; [exact Ask|]. intros v Accept Prefix.
+    destruct (Resume v Accept Prefix) as (m & Run & Tail). exists m. split.
+    + eapply extend_run; eassumption.
+    + now apply Restart.
+Qed.
+
+Lemma direct : (forall l u name j q, helper_form l = ins0 "call" [plt name] ->
+    overrides files unit_of i name j q -> foreign files locate relocate i l u = Some (j,q)) ->
+  direct_cut files locate unit_of relocate base L i D c inv.
+Proof.
+  intros Route p u l name j q Active At Form Override.
+  destruct (transfer _ _ _ _ _ Active At (Route _ u _ _ _ Form Override)) as [Room [accept [Ask Resume]]].
+  split; [exact Room|]. destruct Ask as [s j' q' site b xs m F thread D' Over Args|
+    l n j' q' b m receive Local Getter Rest|]; [| |discriminate Form].
+  - injection Form as Eq. subst s. exists site,b,xs,m,F,thread,D'. now split.
+  - destruct Override as (_ & _ & [a [_ [_ Label]]] & _). unfold local_call in Local.
+    rewrite Form in Local. change (label_pc (code (files i)) name = None) in Local. congruence.
+Qed.
+
+Lemma getter : getter_cut files locate relocate base i D c inv.
+Proof.
+  intros p u l name j q Active At Local Form Away.
+  destruct (transfer _ _ _ _ _ Active At Away) as [Room [accept [Ask Resume]]].
+  split; [exact Room|]. destruct Ask as [s j' q' site b xs m F thread D' Over Args|
+    l n j' q' b m receive NoLabel Getter Route Target Align Limit Low High Import Lower Mem Request|].
+  - destruct Over as (_ & _ & [a [_ [_ Label]]] & _).
+    change (label_pc (code (files i)) s = None) in Local. congruence.
+  - rewrite Away in Route. injection Route as J Q. subst j' q'.
+    rewrite Getter in Form. injection Form as Name. subst name.
+    split; [exact Align|]. split; [exact Limit|]. split; [exact Low|]. split; [exact High|].
+    exists n,b,m,receive. split; [reflexivity|]. split; [exact Target|]. split; [exact Import|].
+    split; [exact Lower|]. split; [exact Mem|]. now split.
+  - discriminate Form.
+Qed.
+
+(** A call through an object uses an address in memory. A direct
+    call or a call to a getter names a symbol instead. The saved
+    offer therefore supplies the jump back to this thunk's exit. *)
+Lemma thunk : thunk_cut files locate relocate base L i D c inv.
+Proof.
+  intros p u l a j q Active At Decode Away.
+  destruct (transfer _ _ _ _ _ Active At Away) as [Room [accept [Ask Resume]]].
+  unfold file_decode in Decode. destruct (local_call _ _) eqn:Here; [discriminate|].
+  destruct (extra_decode l) eqn:Extra; [|destruct (Amd64AuditDecode.audit_decode _); discriminate].
+  injection Decode as Eq. subst.
+  destruct Ask as [s j' q' site b xs m F thread D' Over Args|
+    l n j' q' b m receive NoLabel Getter Rest|site b xs m F thread D' sig Request Sig Jump].
+  - change (option_map Report (reporter_reason s) = Some (Indirect a)) in Extra.
+    destruct (reporter_reason s); discriminate.
+  - destruct (FileCuts.direct_shape _ _ Getter) as [args ->].
+    cbn [extra_decode] in Extra.
+    repeat match type of Extra with
+    | (match ?x with _ => _ end) = _ => destruct x
+    end; try discriminate.
+    all: match type of Extra with option_map _ ?x = _ => destruct x; discriminate end.
+  - split; [reflexivity|]. split; [exact Room|]. exists site,b,xs,m,F,thread,D',sig.
+    split; [exact Request|]. split; [exact Sig|]. now split.
+Qed.
+
+(** For an ordinary step the processor stays in this file. A call
+    that leaves needs room for its return address. In both cases
+    we check all the memory operands before taking the step. *)
+Lemma inside : built A -> ready w (program A) c ->
+  (forall p, label_pc (code A) (call_label c) = Some p -> exists l,
+    path l /\ branch cut state (cut p) l p (call_machine c)) ->
+  inside_cut files locate relocate base L i D c inv.
+Proof.
+  intros [Valid [Covered [_ Env]]] Ready Start. split.
+  - intros p At. destruct (Start p At) as (l & Path & Tree). eapply resume; eassumption.
+  - intros p u [Pending Reach]. destruct (Pending Reach) as (l & Path & Tree).
+    assert (Check : forall last, path last ->
+      (forall op suf args, nth_error (code A) p = Some (Ins op suf args) ->
+       permitted FileCall.owned (addr A) (layout_of (program A)) c last u (Ins op suf args)) ->
+      recognised (code A) p /\ exists ir, ir_reaches E (env A) c ir /\ forall access,
+        amd64_attempts (addr A) p u access -> owns FileCall.owned (rt A) (code A) c ir u access \/ capability_permits ir access).
+    { intros last. exact (ImageAccess.audit E w _ _ (addr A) c p u last Valid Covered Env Ready). }
+    inversion Tree as [|l0 m p0 u0 n Label Run Tail|l0 p0 u0 op suf args x Here Access Local Next Halt Progress|
+      l0 p0 u0 op suf args accept x Here Access Leave Ask Resume]; subst.
+    + destruct (Check l Path) as [Recognised Safe]; [intros op suf args At; congruence|].
+      split; [exact Recognised|]. split; [intros op suf args At; fold A in At; congruence|]. split; [exact Safe|]. split.
+      * intros name At. apply (resume m); [|exact Tail]. eapply extend_run; [exact Path|now apply lift_run].
+      * intros op suf args h y At. fold A in At. unfold y in At. congruence.
+    + unfold x in *. destruct (permission_at _ _ _ _ _ _ _ _ Access) as (last & Run & Permit).
+      destruct (Check last) as [Recognised Safe].
+      { eapply extend_run; [exact Path|now apply lift_run]. }
+      { intros op' suf' args' At. rewrite Here in At. injection At as O Suf Args. now subst. }
+      change (leaves files locate relocate i (Ins op suf args) u = false) in Local.
+      unfold leaves in Local. destruct (foreign files locate relocate i (Ins op suf args) u) eqn:Stay; [discriminate|].
+      split; [exact Recognised|]. split.
+      { intros op' suf' args' At h. fold A in At. rewrite Here in At. injection At as O Suf Args. subst.
+        unfold step. rewrite Stay. fold A. destruct (Progress h I) as ([j|why] & v & Step); rewrite Step.
+        - eexists. eexists. reflexivity.
+        - destruct why as [[k| |]| | | |]; try (eexists; eexists; reflexivity).
+          destruct (locate k) as [[j q]|]; eexists; eexists; reflexivity. }
+      split; [exact Safe|]. split; [intros name At; fold A in At; congruence|].
+      intros op' suf' args' h. cbn zeta. intros At _. fold A in At. rewrite Here in At. injection At as O Suf Args. subst. split.
+      * intros j v Step. destruct (Next h j v I Step) as (m & Move & Tail).
+        apply (resume m); [|exact Tail]. eapply extend_run; eassumption.
+      * intros k v Step. destruct (Halt h _ v I Step) as (last' & o & _ & _ & _ & Result).
+        split; [exact (proj1 (proj2 (proj1 Result)))|]. now exists o,(lc_mem last').
+    + unfold x in *. destruct (Check l Path) as [Recognised Safe].
+      { intros op' suf' args' At. rewrite Here in At. injection At as O Suf Args. now subst. }
+      change (leaves files locate relocate i (Ins op suf args) u = true) in Leave.
+      unfold leaves in Leave. destruct (foreign files locate relocate i (Ins op suf args) u) as [[j q]|] eqn:Away; [|discriminate].
+      split; [exact Recognised|]. split.
+      { intros op' suf' args' At. fold A in At. rewrite Here in At. injection At as O Suf Args. subst.
+        exact (ImagePolicy.push files locate relocate i p u j q _ Away (proj1 Ask)). }
+      split; [exact Safe|]. split; [intros name At; fold A in At; congruence|].
+      intros op' suf' args' h. cbn zeta. intros At Local. fold A in At. rewrite Here in At. injection At as O Suf Args. subst. congruence.
+Qed.
+End Arms.
