@@ -532,7 +532,7 @@ Lemma numeric_exit {functions : FileCall.table} {rt code} (a : addresses rt code
   fragment (FileCall.result functions) a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
 Proof.
   intros s Frame Area Bound Address End. apply unwind; [exact Area|exact Frame|].
-  intros j t Map Bytes Top Base Link RA Saved Word Clear D C Regs.
+  intros j t Map Bytes Top Base Link RA Saved Word Clear D C _ Regs.
   pose proof (exit_limit _ _ _ Area) as Limit. pose proof (exit_nonneg _ _ _ Area). unfold at_slot in Limit.
   set (v := set_reg S64 RSP (stack s) (set_reg S64 RBP (get_reg S64 RBP s) t)).
   split.
@@ -581,7 +581,8 @@ Proof.
   assert (Lines : rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers)) =
     rload rc src k "d" ++ rframe_pop rc ++ rsuccess rc Plan.Registers).
   { unfold k. destruct half; reflexivity. }
-  destruct (return_load a c lo first rc u _ src x half Input BP) as (op & suf & args & Load & Safe & Step).
+  destruct (return_load a c lo first rc u _ src x half "d" RDX (or_introl (conj eq_refl eq_refl)) Input BP)
+    as (op & suf & args & Load & Safe & Step).
   rewrite Lines. fold k in Load. rewrite Load. split; [exact Safe|]. intro h. rewrite Step.
   exists l. split; [exact Skip|]. left. split; [reflexivity|].
   eapply numeric_exit; [| |exact Bound|exact Address|].

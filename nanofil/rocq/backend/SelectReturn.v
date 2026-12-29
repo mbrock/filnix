@@ -83,21 +83,24 @@ Section Scalar.
 Context {rt code} (addrs : addresses rt code) (c : function_call) (lo : layout) (l : lconfig).
 Let s := call_machine c.
 
-Lemma return_load rc u e src x (half : bool) :
+Lemma return_load rc u e src x (half : bool) name r :
+  (name = "d" /\ r = RDX \/ name = "c" /\ r = RCX \/ name = "a" /\ r = RAX) ->
   input_word half rc s u e src x -> get_reg S64 RBP u = stack s - 8 ->
-  moves addrs c lo l u (rload rc src (if half then W else L) "d")
-    (set_reg S64 RDX (wrap (width half) x) u).
+  moves addrs c lo l u (rload rc src (if half then W else L) name)
+    (set_reg S64 r (wrap (width half) x) u).
 Proof.
-  intros Input BP. unfold rload. replace (class_half (if half then W else L)) with (Some half)
+  intros Dest Input BP. unfold rload. replace (class_half (if half then W else L)) with (Some half)
     by (destruct half; reflexivity).
-  destruct src as [n|v|]; [|unfold input_word in Input; subst x; apply constant; reflexivity|contradiction].
+  assert (Full : spells (reg64 name) r) by (destruct Dest as [[-> ->]|[[-> ->]|[-> ->]]]; reflexivity).
+  assert (Low : register (reg32 name) = Some (S32,r)) by (destruct Dest as [[-> ->]|[[-> ->]|[-> ->]]]; reflexivity).
+  destruct src as [n|v|]; [|unfold input_word in Input; subst x; now apply constant|contradiction].
   destruct Input as [_ Loc]. destruct (nm_find n (rc_reg rc)) as [a|].
-  - subst x. eapply decoded_move with (i:=IMov (width half) (SReg (home_register a)) RDX);
-      [auto|destruct a,half; reflexivity|intros; discriminate|].
+  - subst x. eapply decoded_move with (i:=IMov (width half) (SReg (home_register a)) r);
+      [auto|destruct Dest as [[-> ->]|[[-> ->]|[-> ->]]],a,half; reflexivity|intros; discriminate|].
     intro h. unfold get_reg. rewrite wrap_narrower by (destruct half; cbn; lia).
     rewrite <- zero_upper. reflexivity.
   - destruct Loc as (off & At & Slot & ->). unfold with_slot. rewrite At.
-    exact (reload addrs c lo l (call_machine c) (conj (Z.le_refl _) eq_refl) rc u off half "rdx" "edx" RDX Slot BP eq_refl eq_refl).
+    exact (reload addrs c lo l (call_machine c) (conj (Z.le_refl _) eq_refl) rc u off half _ _ r Slot BP Full Low).
 Qed.
 
 Definition cleared h u := set_flags h (binary_flags BXor S32 (get_reg S32 RAX u) (get_reg S32 RAX u))
@@ -174,7 +177,7 @@ Lemma restore_list {functions : FileCall.table} waiting pc v : incl waiting (rc_
     get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
   (forall j t, mapped t = mapped v -> bytes t = bytes v -> get_reg S64 RBP t = stack s - 8 ->
     get_reg S64 RAX t = get_reg S64 RAX v -> get_reg S64 RDX t = get_reg S64 RDX v ->
-    get_reg S64 RCX t = get_reg S64 RCX v ->
+    get_reg S64 RCX t = get_reg S64 RCX v -> xmm_bits t = xmm_bits v ->
     (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) t = get_reg S64 (home_register r) s) ->
     fragment (FileCall.result functions) a c ge lo post leave_ret j l t) ->
   fragment (FileCall.result functions) a c ge lo post (callee_save_restores waiting ++ leave_ret) pc l v.
@@ -192,7 +195,7 @@ Proof.
         rewrite get_set_reg_same by easy. unfold get_reg. apply wrap_wrap.
       * rewrite get_set_reg_other by (destruct q,r; discriminate). apply Regs; [exact Q|].
         intros off [Eq|InQ]; [injection Eq as <-; destruct r; discriminate|now elim (Miss off)].
-    + intros j t M B P A D C Rest. apply End; try assumption; destruct r; assumption.
+    + intros j t M B P A D C X Rest. apply End; try assumption; destruct r; assumption.
 Qed.
 (** The link points at the previous frame after the store. Neither
     the saved registers nor either half of a pointer result can lie
@@ -202,6 +205,7 @@ Lemma unlink {functions : FileCall.table} pc tail : frame rc s u ->
     (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) ->
     top_link s v = top_link s s -> get_reg S64 RBP v = stack s - 8 ->
     get_reg S64 RDX v = get_reg S64 RDX u -> get_reg S64 RCX v = get_reg S64 RCX u ->
+    xmm_bits v = xmm_bits u ->
     (forall r, get_reg S64 (home_register r) v = get_reg S64 (home_register r) u) ->
     fragment (FileCall.result functions) a c ge lo post tail j l v) ->
   fragment (FileCall.result functions) a c ge lo post (rframe_pop rc ++ tail) pc l u.
@@ -257,12 +261,13 @@ Lemma unwind {functions : FileCall.table} pc : frame rc s u ->
     read_at S64 (bytes t) (stack s - 8) = get_reg S64 RBP s ->
     read_at S64 (bytes t) (stack s) = caller_pc s -> get_reg S64 RAX t = 0 ->
     get_reg S64 RDX t = get_reg S64 RDX u -> get_reg S64 RCX t = get_reg S64 RCX u ->
+    xmm_bits t = xmm_bits u ->
     (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) t = get_reg S64 (home_register r) s) ->
     fragment (FileCall.result functions) a c ge lo post leave_ret k l t) ->
   fragment (FileCall.result functions) a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
 Proof.
   intros Frame End. apply unlink; [exact Frame|].
-  intros j v Map Same Top BP D C Registers. destruct Frame as (_ & _ & _ & Rest & Words).
+  intros j v Map Same Top BP D C Lanes Registers. destruct Frame as (_ & _ & _ & Rest & Words).
   pose proof (exit_nonneg _ _ _ Area). pose proof (exit_limit _ _ _ Area).
   assert (Keep : forall p, at_slot s (depth rc) <= p <= stack s ->
     read_at S64 (bytes v) p = read_at S64 (bytes u) p).
@@ -272,11 +277,11 @@ Proof.
     cbn [cleared set_flags set_reg bytes]. rewrite Keep by (unfold at_slot; lia).
     apply Words. right; right; right; left. now exists r,d.
   - intros r CS Miss. rewrite <- (Rest r CS Miss), <- Registers. destruct r; reflexivity.
-  - intros k t M B P A X Y Saved. change (bytes t = bytes v) in B. change (mapped t = mapped v) in M.
+  - intros k t M B P A X Y Lanes' Saved. change (bytes t = bytes v) in B. change (mapped t = mapped v) in M.
     assert (Back : forall p, at_slot s (depth rc) <= p <= stack s -> accessible S64 p t = true).
     { intros p R. unfold accessible. rewrite M,Map. apply (exit_map _ _ _ Area p (or_introl R)). }
     apply End; [congruence|now rewrite B|unfold top_link; now rewrite B|exact P|apply Back; unfold at_slot; lia|
-      apply Back; unfold at_slot; lia| | |exact A|now rewrite <- D|now rewrite <- C|exact Saved].
+      apply Back; unfold at_slot; lia| | |exact A|now rewrite <- D|now rewrite <- C|exact (eq_trans Lanes' Lanes)|exact Saved].
     + rewrite B,Keep by (unfold at_slot; lia). apply Words. right; left; auto.
     + rewrite B,Keep by (unfold at_slot; lia). apply Words. left; auto.
 Qed.
@@ -284,38 +289,29 @@ Qed.
 Lemma epilogue {functions : FileCall.table} pc last o K ro arrays : returns_outside a c -> frame rc s u ->
   lreachable ge lo l last -> lfinal ge lo last o ->
   private_heap s K (lc_mem last) ro arrays u ->
-  (match fn_ret (call_function c) with RClass W | RClass L | RClass P | RVoid => True | _ => False end) ->
-  match o with
-  | RetVoid => True
-  | Ret (WInt x) => get_reg S64 RDX u = x
-  | Ret (WPtr p) => get_reg S64 RDX u = ptr_addr p /\
-      (forall v, private_change s u v -> lower_on K (lc_mem last) ro v (get_reg S64 RCX u) (ptr_cap p)) /\
-      match ptr_cap p with Fn n => functions n = Some (get_reg S64 RCX u) | _ => True end
-  | _ => False end ->
+  SelectTerms.same_exit (Returned (caller_pc s)) o ->
+  (forall v, private_change s u v -> get_reg S64 RAX v = 0 ->
+    get_reg S64 RDX v = get_reg S64 RDX u -> get_reg S64 RCX v = get_reg S64 RCX u ->
+    xmm_bits v = xmm_bits u -> FileCall.registers K ro (lc_mem last) (fn_ret (call_function c)) (caller_pc s) v o) ->
+  (match o with Ret (WPtr p) => match ptr_cap p with Fn n => functions n = Some (get_reg S64 RCX u) | _ => True end
+   | _ => True end) ->
   fragment (FileCall.result functions) a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
 Proof.
-  intros External Frame Path Final Heap Signature Result. apply unwind; [exact Frame|].
-  intros k t Map Same Top BP Link RA Old Word A X Y Saved.
+  intros External Frame Path Final Heap Exit Result Pin. apply unwind; [exact Frame|].
+  intros k t Map Same Top BP Link RA Old Word A X Y Lanes Saved.
   pose proof (exit_nonneg _ _ _ Area). pose proof (exit_limit _ _ _ Area).
   apply leave_file; [exact External|fold s; unfold at_slot in *; lia|exact BP|exact Link|exact RA|exact Old|exact Word|].
   exists last,o. split; [exact Path|]. split; [exact Final|].
-      split; [destruct o; contradiction || exact I|]. split.
+      split; [exact Exit|]. split.
       * exists K,ro,arrays. split.
         -- apply Heap; [exact Map|]. intros p Outside. split; [apply Same; lia|exact (f_equal (fun f => f p) Map)].
-        -- assert (Ordinary : forall target v, FileCall.registers K ro (lc_mem last) (fn_ret (call_function c)) target v o =
-               exit_registers K ro (lc_mem last) (Returned target) v o).
-           { destruct (fn_ret (call_function c)) as [[]| | |]; contradiction || reflexivity. }
-           rewrite Ordinary. destruct o; try contradiction; [destruct x; try contradiction|exact A];
-             split; [exact A| |exact A|];
-             repeat rewrite get_set_reg_other by discriminate; rewrite X,?Y.
-           ++ exact Result.
-           ++ split; [exact (proj1 Result)|]. apply (proj1 (proj2 Result)). intros addr Outside.
-              split; [apply Same; lia|exact (f_equal (fun f => f addr) Map)].
+        -- apply Result; [|exact A|exact X|exact Y|exact Lanes].
+           intros p Outside. split; [apply Same; lia|exact (f_equal (fun f => f p) Map)].
       * split; [reflexivity|]. split; [unfold stack at 1; now rewrite get_set_reg_same by easy|].
         split; [change (wrap S64 (wrap S64 (get_reg S64 RBP s)) = get_reg S64 RBP s); unfold get_reg; now rewrite !wrap_wrap|].
         split; [intros r CS; specialize (Saved r CS); destruct r; exact Saved|].
         split; [exact Top|]. destruct o; try exact I. destruct x; try exact I.
-        repeat rewrite get_set_reg_other by discriminate. rewrite Y. exact (proj2 (proj2 Result)).
+        repeat rewrite get_set_reg_other by discriminate. rewrite Y. exact Pin.
 Qed.
 End Restore.
 
@@ -372,13 +368,16 @@ Lemma pair_exit {functions : FileCall.table} md c {rt code} (a : addresses rt co
     first u (fun _ _ => False).
 Proof.
   intros s pm first last Area Frame Entry RetType Input Value Path External Heap Root Pin _ _ post.
+  assert (Wide : wrap S64 lw = lw).
+  { destruct src; [|destruct Input as [_ ->]; reflexivity|contradiction].
+    destruct Input as [_ (off & _ & _ & ->)]. apply wrap_small,read_at_range. }
   destruct (pair_loads a c lo rc u first src x lw Area (proj1 Frame) Input)
     as [(op & suf & args & Load & Safe & Step) (op' & suf' & args' & Lower & Safe' & Step')].
   cbn [rejump_lines rpjump_lines rret_value]. rewrite Load,Lower. intros pc Here.
   split; [exact Safe|]. intro h. rewrite Step. exists first. split; [apply rt_refl|]. left. split; [reflexivity|].
   split; [exact Safe'|]. intro h'. rewrite Step'. exists last. split; [exact Path|]. left. split; [reflexivity|].
   refine (epilogue a c ge lo post last rc (set_reg S64 RCX lw (set_reg S64 RDX (wrap S64 x) u)) _ _ last (Ret (WPtr (mkPtr (wrap S64 x) cap))) K ro arrays
-    External _ (rt_refl _ _ _) _ Heap ltac:(now rewrite Entry,RetType) _).
+    External _ (rt_refl _ _ _) _ Heap I _ _).
   - destruct Area. constructor; assumption.
   - destruct Frame as (BP & SP & TP & Regs & Words).
     split; [exact BP|]. split; [exact SP|]. split; [exact TP|]. split; [|exact Words].
@@ -387,11 +386,10 @@ Proof.
     change (Semantics.step ge (mkConfig (Semantics.mkFrame f (view pm st) [] None (Exec b [] (JRet src))) [] m fuel) =
       Done (Ret (WPtr (mkPtr (wrap S64 x) cap)))). cbn -[value_x view]. rewrite RetType.
     cbn -[value_x view]. now rewrite Value.
-  - split; [rewrite get_set_reg_other by discriminate; rewrite get_set_reg_same by easy; apply wrap_wrap|].
-    rewrite get_set_reg_same by easy. assert (Wide : wrap S64 lw = lw).
-    { destruct src; [|destruct Input as [_ ->]; reflexivity|contradiction].
-      destruct Input as [_ (off & _ & _ & ->)]. apply wrap_small,read_at_range. }
-    rewrite Wide. exact (conj Root Pin).
+  - intros v Change A X Y _. rewrite Entry,RetType. cbn [FileCall.registers exit_registers]. split; [exact A|]. rewrite X,Y.
+    rewrite get_set_reg_other by discriminate. rewrite !get_set_reg_same by easy.
+    rewrite Wide,wrap_wrap. split; [reflexivity|now apply Root].
+  - cbn [ptr_cap]. rewrite get_set_reg_same by easy. now rewrite Wide.
 Qed.
 
 (** A void return has no move into RDX. The instruction that clears
@@ -412,8 +410,9 @@ Proof.
   unfold rejump_lines,rpjump_lines. destruct (rframe_pop rc ++ rsuccess rc Plan.Registers) eqn:E.
   { apply app_eq_nil in E as [_ Bad]. discriminate. }
   intros pc Here. rewrite <- E.
-  refine (epilogue addrs c ge lo post _ rc u Area pc _ RetVoid K ro arrays External Frame Path _ Heap ltac:(now rewrite Signature) I).
-  exists st. split; [apply loses_same|reflexivity].
+  refine (epilogue addrs c ge lo post _ rc u Area pc _ RetVoid K ro arrays External Frame Path _ Heap I _ I).
+  - exists st. split; [apply loses_same|reflexivity].
+  - intros v _ A _ _ _. rewrite Signature. exact A.
 Qed.
 
 Theorem scalar_return {functions : FileCall.table} md c {rt code} (addrs : addresses rt code) ge lo rc f st b m fuel u src x (half : bool) prefix :
@@ -443,14 +442,15 @@ Proof.
   assert (Lines : rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers)) =
     rload rc src k "d" ++ rframe_pop rc ++ rsuccess rc Plan.Registers).
   { unfold k. destruct half; reflexivity. }
-  rewrite Lines. destruct (return_load addrs c lo (at_inst f st [] [] b prefix (JRet src) m fuel) rc u _ src x half Input BP)
+  rewrite Lines. destruct (return_load addrs c lo (at_inst f st [] [] b prefix (JRet src) m fuel) rc u _ src x half "d" RDX
+    (or_introl (conj eq_refl eq_refl)) Input BP)
     as (op & suf & args & Load & Safe & Step).
   unfold k. rewrite Load. intros pc Here. split; [exact Safe|]. intro h. rewrite Step.
   exists l. split; [exact Path|]. left. split; [reflexivity|].
-  refine (epilogue addrs c ge lo post l rc (set_reg S64 RDX y u) _ _ l _ K ro arrays External _ (rt_refl _ _ _) Final Heap
-    ltac:(rewrite Entry,RetType; unfold k; now destruct half) _).
+  refine (epilogue addrs c ge lo post l rc (set_reg S64 RDX y u) _ _ l _ K ro arrays External _ (rt_refl _ _ _) Final Heap I _ I).
   - destruct Area. constructor; assumption.
   - split; [exact BP|]. split; [exact SP|]. split; [exact TP|]. split; [|exact Words].
     intros r CS Miss. specialize (Rest r CS Miss). destruct r; exact Rest.
-  - change (wrap S64 (wrap S64 y) = y). rewrite wrap_wrap. apply wrap_wider. destruct half; cbn; lia.
+  - intros v _ A X _ _. rewrite Entry,RetType. unfold k. destruct half; split; try exact A;
+      rewrite X; change (wrap S64 (wrap S64 y) = y); rewrite wrap_wrap; apply wrap_wider; cbn; lia.
 Qed.

@@ -7,6 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Nanofil Require IRNotation.
 From Backend Require Import Gimso SelectRep SelectRuntime Amd64Machine Amd64Procedure Amd64Word
   Regs Amd64Compiled Amd64AuditCompiler.
+From Backend Require SelectFamilies SelectDriver.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -55,4 +56,13 @@ Example refused : ~ returns narrow 17 0 0 (Ret (WInt 17)) /\
   ~ returns pair 31 17 0 (Rets [WInt 17;WInt 31]).
 Proof.
   split; [|split]; intros [(K & ro & arr & Heap & Flag & Value) _]; vm_compute in Value; intuition discriminate.
+Qed.
+
+Example results_covered : forall f, In f [narrow;wide;pair] ->
+  SelectDriver.covered SelectFamilies.family [IFunc f].
+Proof.
+  intros f [<-|[<-|[<-|[]]]].
+  all: split; [intros g [E|[]]; injection E as <-; reflexivity|].
+  all: split; [|vm_compute; reflexivity].
+  all: intros g p r bs b i [E|[]]; injection E as <-; intros _ _ _ [B|[]]; subst b; intros [].
 Qed.

@@ -1156,6 +1156,7 @@ SelectFlight.v
 SelectShift.v
 SelectJump.v
 SelectReturn.v
+SelectWideReturn.v
 SelectEntry.v
 SelectInstall.v
 SelectHomes.v

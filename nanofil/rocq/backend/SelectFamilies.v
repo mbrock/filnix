@@ -23,7 +23,7 @@ From Backend Require SelectClearForm SelectClear.
 From Backend Require SelectForwardForm SelectForward.
 From Backend Require SelectBinaryFloat SelectSign SelectParity.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
-From Backend Require SelectAllocForm SelectAllocRun SelectOutermost.
+From Backend Require SelectAllocForm SelectAllocRun SelectOutermost SelectWideReturn.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect.
 From Backend Require SelectResult.
 Import ListNotations.
@@ -154,9 +154,15 @@ Definition exit_ok x p := match p, fn_ret (fn x) with
   | PReturnVoid Plan.Registers, RVoid => true
   | _,_ => false end.
 
+Definition wide_exit x p := match p, fn_ret (fn x) with
+  | PReturnValue (RClass Single) src Plan.Registers, RClass Single => word_input x Single src
+  | PReturnValue (RClass Double) src Plan.Registers, RClass Double => word_input x Double src
+  | PReturnRegisters [v;w], RTuple [L;L] => word_input x L v && word_input x L w
+  | _,_ => false end.
+
 Definition fam_return x := match action x with
   | Terminator _ eb => match eb_jump eb, local_objects (fn x) with
-    | EJumpPlain p, [] => exit_ok x p
+    | EJumpPlain p, [] => exit_ok x p || wide_exit x p
     | _,_ => false end
   | _ => false end.
 
@@ -690,7 +696,7 @@ Proof.
 Qed.
 
 Lemma exit_spec x : fam_return x = true -> exists n eb p, action x = Terminator n eb /\
-  eb_jump eb = EJumpPlain p /\ exit_ok x p = true /\ local_objects (fn x) = [].
+  eb_jump eb = EJumpPlain p /\ (exit_ok x p || wide_exit x p) = true /\ local_objects (fn x) = [].
 Proof.
   unfold fam_return. repeat match goal with |- context [match ?t with _ => _ end] =>
     destruct t eqn:?; try discriminate end. intro H. do 3 eexists. repeat split; eauto.
@@ -711,6 +717,21 @@ Proof.
     destruct t; try discriminate; intro Ok; right;
     first [left; eexists; repeat split; exact Ok|right; exists true; eexists; repeat split; exact Ok|
       right; exists false; eexists; repeat split; exact Ok].
+Qed.
+
+Lemma wide_jump x r p j q : q = Abi.lower_jump r p j -> wide_exit x q = true ->
+  (exists (half : bool) src, let k := if half then Single else Double in
+    q = PReturnValue (RClass k) src Plan.Registers /\ j = JRet src /\ fn_ret (fn x) = RClass k /\
+    word_input x k src = true) \/
+  exists v w, q = PReturnRegisters [v;w] /\ j = JRets [v;w] /\ fn_ret (fn x) = RTuple [L;L] /\
+    word_input x L v = true /\ word_input x L w = true.
+Proof.
+  intros ->. destruct j; try discriminate; destruct r,p; cbn [Abi.lower_jump];
+    repeat match goal with |- context [if ?t then _ else _] => destruct t end; try discriminate.
+  all: unfold wide_exit; repeat match goal with |- (match ?t with _ => _ end = true -> _) => destruct t; try discriminate end.
+  all: intro Ok; first [left; exists true; eexists; repeat split; exact Ok|
+    left; exists false; eexists; repeat split; exact Ok|right; do 2 eexists; split; [reflexivity|];
+      split; [reflexivity|]; split; [reflexivity|now apply andb_true_iff]].
 Qed.
 
 Lemma reg_at x n r : pm_home (placement_of x) n = HReg r -> nm_find n (rc_reg (context x)) = Some r.
@@ -746,16 +767,16 @@ Qed.
 
 Hypothesis Typed : forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l.
 
-Lemma input_at x entry st locals cs b rest j m fuel u (half : bool) src :
-  let l := at_inst (fn x) st locals cs b rest j m fuel in let k := if half then W else L in
-  In x (items md) -> word_input x k src = true ->
+Lemma scalar_at x entry st locals cs b rest j m fuel u (half : bool) k src :
+  let l := at_inst (fn x) st locals cs b rest j m fuel in
+  class_half k = Some half -> In x (items md) -> word_input x k src = true ->
   (forall n d, src = Tmp n -> In (n,k) (pm_temps (placement_of x)) -> pm_home (placement_of x) n = HSlot d ->
     slot_ok (context x) entry u d) ->
   (forall n, src = Tmp n -> In n (next_uses (lf_at (lc_frame l)))) ->
   active md entry l u -> located_operands lo l ->
   exists z, input_word half (context x) entry u (view (lo_place lo (fn x)) st) src z.
 Proof.
-  intros l k X Input Slot Use (pl & rc & Plan & Ctx & Body) Reads.
+  intros l Width X Input Slot Use (pl & rc & Plan & Ctx & Body) Reads.
   destruct src as [n|z|]; [|exists z; reflexivity|discriminate].
   destruct (item_facts _ _ X) as (_ & _ & P & R & _).
   change (Abi.lower_function (Abi.module_symbols md) (fn x) = Some pl) in Plan. rewrite P in Plan. injection Plan as <-.
@@ -770,15 +791,22 @@ Proof.
   pose proof (body_homes _ _ _ _ _ Body) as Homes.
   cbn [l at_inst lc_frame lf_fn lf_store] in Homes. rewrite Pm in Homes.
   specialize (Homes n k _ Member (or_introl eq_refl)).
-  assert (Kind : k = W \/ k = L) by (unfold k; destruct half; auto).
-  pose proof (fun z => integer_read _ _ _ _ _ z Kind Read) as Decode.
+  assert (Kind : SelectLet.scalar_class k) by (unfold SelectLet.scalar_class; destruct k; discriminate || auto).
+  pose proof (fun z => SelectLet.scalar_read _ _ _ _ _ z Kind Read) as Decode.
+  assert (Value : forall z, v = WInt (integer_bits k z) -> forall g,
+      value_x g (view (placement_of x) st) (if half then W else L) (Tmp n) = Some (WInt (wrap (width half) z))).
+  { intros z Eq g. unfold value_x. rewrite Lookup,Eq. destruct k,half; try discriminate; try reflexivity.
+    exact (f_equal (fun z => Some (WInt z)) (wrap_wrap S32 z)). }
   destruct (pm_home _ _) as [r|d|] eqn:Home; try discriminate.
-  - specialize (Decode (get_reg S64 (home_register r) u) (proj2 Homes)). subst v.
-    eexists. split; [intro; apply integer_operand; exact Lookup|]. now rewrite (reg_at _ _ _ Home).
-  - specialize (Decode (contents entry u d) (proj2 (proj2 (proj2 Homes)))). subst v.
-    eexists. split; [intro; apply integer_operand; exact Lookup|]. destruct (spill_at _ _ _ Home) as [No Place]. rewrite No.
+  - specialize (Decode (get_reg S64 (home_register r) u) (proj2 Homes)).
+    eexists. split; [exact (Value _ Decode)|]. now rewrite (reg_at _ _ _ Home).
+  - specialize (Decode (contents entry u d) (proj2 (proj2 (proj2 Homes)))).
+    eexists. split; [exact (Value _ Decode)|]. destruct (spill_at _ _ _ Home) as [No Place]. rewrite No.
     exists d. split; [exact Place|]. split; [exact (Slot n d eq_refl Member Home)|reflexivity].
 Qed.
+
+Definition input_at x entry st locals cs b rest j m fuel u (half : bool) src :=
+  scalar_at x entry st locals cs b rest j m fuel u half (if half then W else L) src ltac:(destruct half; reflexivity).
 
 (** A word result can take its low bits from a long temporary. The
     source home still has the width declared by the temporary. *)
@@ -871,6 +899,14 @@ Proof.
   unfold frame_pop,slot_load,with_slot. destruct (slot _ _); apply (Rest _ (S (S (S (S j))))).
 Qed.
 
+Lemma return_move rc src k name half : class_half k = Some half ->
+  exists line, rload rc src k name = [line] /\ plan_call os md line = false.
+Proof.
+  intro Width. unfold rload. rewrite Width. destruct src; unfold with_slot,load_const_reg;
+    repeat match goal with |- context [match ?t with _ => _ end] => destruct t end;
+    eexists; split; reflexivity.
+Qed.
+
 (** A terminator can follow any number of erased source locations.
     The return proof skips those locations before the IR finishes. *)
 Theorem return_run (V : validated md) (Plain : plain_module md) (Keep : no_dropped_reads md)
@@ -910,6 +946,49 @@ Proof.
     set (xs := flat_map source post ++ residual b (pre ++ post)) in *.
     pose proof (local_locations ge lo [] (fn x) st [] cs (b_label b) xs [] (b_jump b) m fuel Erased) as ReturnPath.
     rewrite app_nil_r in ReturnPath. pose proof (local_run _ _ _ _ _ ReturnPath) as Skip.
+    apply orb_true_iff in Form as [Form|Wide].
+    2: { destruct cs as [|[lf pd] cs].
+         2: { destruct Cont as (inner & caller & d & resume & Eq & Borrow & Apart & Pending & Return & _).
+              cbn [lc_frame lf_fn] in Return. unfold wide_exit in Wide. rewrite Return in Wide.
+              destruct d as [[dest|]|]; cbn [SelectResult.result_type SelectCall.destination_type] in Wide;
+                try destruct (temp_is_w _ _); destruct q; repeat match goal with
+                | Wide : match ?t with _ => _ end = true |- _ => destruct t end; discriminate. }
+         left. change (base = call_machine c) in Cont. subst base.
+         assert (Entry : call_function c = fn x) by (symmetry; exact (SelectOutermost.entry_function _ _ _ _ Path eq_refl)).
+         assert (Heap : exists K ro arrays, private_heap (call_machine c) K m ro arrays u).
+         { destruct Roots as (K & ro & arrays & Kept & _). exists K,ro,arrays. exact (SelectRetained.objects_at _ _ _ _ _ _ _ _ Kept). }
+         pose proof State as (pl & ctx & Plan & Ctx & Body0). cbn [lc_frame lf_fn] in Plan,Ctx.
+         rewrite P in Plan. injection Plan as <-. rewrite R in Ctx. injection Ctx as <-.
+         pose proof (body_frame _ _ _ _ _ Body0) as Frame.
+         assert (Live : reached md ge c (at_inst (fn x) st [] [] (b_label b) [] (b_jump b) m fuel)).
+         { destruct Path as (t & init & first & Neg & Start & Reach). exists t,init,first.
+           split; [exact Neg|]. split; [exact Start|eapply rt_trans; [exact Reach|exact Skip]]. }
+         pose proof (Typed _ _ Ready Live) as Reads.
+         assert (Outer : represents md (call_machine c) (at_inst (fn x) st [] [] (b_label b) xs (b_jump b) m fuel) u)
+           by (split; [reflexivity|exact State]).
+         refine (stop_segment c _ u x X _ _ Here Map Outer _).
+         all: unfold resumes,emitted; rewrite Act,Jump, <- Name;
+           destruct (wide_jump _ _ _ _ _ J Wide) as [(half & src & -> & Ret & Sig & Input)|(v & z & -> & Ret & Sig & A & B0)].
+         - destruct (return_move (context x) src (if half then Single else Double) "a" half
+             ltac:(destruct half; reflexivity)) as (i & Load & No).
+           destruct half; cbn [rejump_lines rpjump_lines rret_value]; rewrite Load; cbn [app numbered]; rewrite No; apply (exit_lines _ (S (S (start os x)))).
+         - destruct (return_move (context x) v L "d" false eq_refl) as (i & Load & No).
+           destruct (return_move (context x) z L "c" false eq_refl) as (j & Load' & No').
+           cbn [rejump_lines rpjump_lines]. rewrite Load,Load'. cbn [app numbered]. rewrite No,No'. apply exit_lines.
+         - destruct half; cbn [rejump_lines rpjump_lines rret_value]; intro Bad; apply app_eq_nil in Bad as [Bad _]; apply app_eq_nil in Bad as [_ Bad]; discriminate.
+         - cbn [rejump_lines rpjump_lines]. intro Bad. repeat apply app_eq_nil in Bad as [_ Bad]. discriminate.
+         - rewrite Ret in Reads,Skip |- *.
+           destruct (scalar_at x (call_machine c) st [] [] (b_label b) [] (JRet src) m fuel u half (if half then Single else Double) src
+             ltac:(destruct half; reflexivity) X Input (fun n d _ => Slot n _ d) ltac:(intros t ->; now left) State Reads) as [y Value].
+           pose proof (SelectWideReturn.floating (functions:=SelectRuntime.function_lower w) md c a ge lo (context x) (fn x) st (b_label b) m fuel u
+             Area Frame Entry Outside Heap xs half src y Sig Value Skip) as Run. destruct half; exact Run.
+         - rewrite Ret in Reads,Skip |- *.
+           destruct (input_at x (call_machine c) st [] [] (b_label b) [] (JRets [v;z]) m fuel u false v X A
+             (fun n d _ => Slot n L d) ltac:(intros t ->; now left) State Reads) as [y Left].
+           destruct (input_at x (call_machine c) st [] [] (b_label b) [] (JRets [v;z]) m fuel u false z X B0
+             (fun n d _ => Slot n L d) ltac:(intros t ->; destruct v; cbn; auto) State Reads) as [y' Right].
+           exact (SelectWideReturn.longs md c a ge lo (context x) (fn x) st (b_label b) m fuel u
+             Area Frame Entry Outside Heap xs v z y y' Sig Left Right Skip). }
     assert (Code : emitted x = rejump_lines (context x) (b_label b) None (EJumpPlain q)).
     { unfold emitted. rewrite Act,Jump, <- Name. destruct (exit_jump _ _ _ _ _ J Form)
         as [[-> _]|[(src & -> & _)|(half & src & -> & _)]]; reflexivity. }
