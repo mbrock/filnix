@@ -383,7 +383,7 @@ Local Ltac solve_lookup :=
     lifts that plain safety proof directly to [poison_safe] and identical
     two-run leakage traces. *)
 
-Module CtTableScan (R : Runtime).
+Module CtTableScan (R : SparingRuntime).
 Module TC := TaintCheckSound R.
 Import TC.PL.
 

@@ -2,7 +2,7 @@
     result. We separate the change in the retained objects from the
     writes to the caller's [[frame]]. *)
 From Stdlib Require Import List ZArith Lia.
-From Nanofil Require Import Term Syntax Values Memory Semantics.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Plan Layout Regs Amd64Machine Amd64AuditCompiler Amd64StaticUsesLines Located LocatedAllocation Gimso SelectRep SelectDriver
   SelectRuntime SelectInv SelectMap SelectMapKeep SelectAuxPrivate SelectLocalKeep SelectFragment SelectLocalHomes SelectMoves SelectRetained.
 Import ListNotations.
@@ -42,7 +42,9 @@ Lemma result_homes w md os rt (a : Amd64File.addresses rt (output_lines os)) c l
   active_frame w md os a c s l u -> SelectLocalState.live w md c l u ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   local_homes w md c l u K ro -> lf_fn (lc_frame next) = f ->
-  lf_locals (lc_frame next) = lf_locals (lc_frame l) -> m_aux (lc_mem next) = m_aux (lc_mem l) ->
+  lf_locals (lc_frame next) = lf_locals (lc_frame l) ->
+  (forall x n b, In (x,n) (local_objects f) -> lookup x (lf_locals (lc_frame l)) = Some (Some b) ->
+    forall i, 0 <= i -> 8*i+8 <= n -> m_aux (lc_mem next) (addr b+8*i) = m_aux (lc_mem l) (addr b+8*i)) ->
   local_words rc (allocated_placement f pl rc) s u t -> untouched_words (lo_place (layout_of md) f) s t v ->
   (forall lw cap, home_lower w K (lc_mem l) ro u lw cap -> home_lower w K' (lc_mem next) ro' v lw cap) ->
   local_homes w md c next v K' ro'.
@@ -51,7 +53,8 @@ Proof.
   destruct (local_objects f) eqn:E; [apply absent; now rewrite Fn|].
   pose proof (continuation _ _ _ _ _ _ _ _ State) as Top.
   rewrite (proj1 (Alive ltac:(fold f; rewrite E; discriminate))) in Top. change (s = call_machine c) in Top.
-  refine (keep_homes _ _ _ _ _ _ _ _ _ _ _ Homes Fn Locals _ _ Move); [|intros; now rewrite Aux].
+  rewrite <- E in Aux.
+  refine (keep_homes _ _ _ _ _ _ _ _ _ _ _ Homes Fn Locals _ Aux Move).
   intros p' r P C _. fold f sy in P,C. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
   rewrite <- Top. split; [exact (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx)|].
   unfold layout_of in After. cbn [allocated_layout lo_place] in After. unfold function_placement in After.

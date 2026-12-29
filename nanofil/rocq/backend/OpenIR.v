@@ -112,7 +112,9 @@ Definition result_packet r o ys := match r, o with
 (** A global function pointer supplies its function identity. It cannot
     authorize a write because [writable_span] requires an object capability.
     A stack object can supply writable bytes, but [local_effect] allows
-    only live heap objects to become empty. *)
+    only live heap objects to become empty. This contract excludes a
+    library that frees an object it did not receive from the caller
+    while the caller still holds a pointer to it. *)
 Definition E_safe : effect := fun ge site xs m o m' =>
   let offered := supplied xs (map snd (ge_globals ge)) m in
   exists born extended sources writes releases ys,
@@ -127,32 +129,48 @@ Definition E_safe : effect := fun ge site xs m o m' =>
 Definition regions_ok m := objects_fit (m_regions m) /\ freed_empty (m_regions m).
 Definition bounded_bases m := forall b r, object_region b (m_regions m) = Some r -> addr b <= 2^48.
 
+(** A retired region ends at its old base. Even if the old bounds were
+    inverted, a collision puts that base within the new grant's limit. *)
+Lemma grant_bounds m q base : regions_ok m -> fresh m q base ->
+  base <= 2^48 -> base + req_extent q <= 2^48 -> regions_ok (allocated m q base).
+Proof.
+  intros [Fit Empty] [[Pos _] _] Bound End. split; intros i r;
+    cbn [allocated m_regions object_region r_id]; destruct (oid_eqb (new_id m base) i) eqn:B.
+  - apply oid_eqb_eq in B. subst i. intros [= <-]. cbn [new_id addr r_end]. lia.
+  - rewrite lookup_retire. destruct (object_region i _) as [s|] eqn:F; [|discriminate].
+    intros [= <-]. unfold retire. destruct (victim q base s) eqn:V; [|exact (Fit _ _ F)].
+    split; [exact (proj1 (Fit _ _ F))|]. cbn [r_end].
+    unfold victim in V. destruct (req_kind q), (r_kind s), (r_life s); try discriminate.
+    unfold collision in V. rewrite Bool.orb_true_iff, Bool.andb_true_iff, Z.eqb_eq, !Z.ltb_lt in V. lia.
+  - intros [= <-]. discriminate.
+  - rewrite lookup_retire. destruct (object_region i _) as [s|] eqn:F; [|discriminate].
+    intros [= <-]. unfold retire. destruct (victim q base s); [|exact (Empty _ _ F)].
+    unfold r_base. now rewrite (object_region_base _ _ _ F).
+Qed.
+
 Lemma grows_memory m born m' : grows m born m' -> regions_ok m -> regions_ok m' /\
-  (bounded_bases m -> bounded_bases m') /\
+  (bounded_bases m -> bounded_bases m') /\ persists m m' /\
   (forall b r, object_region b (m_regions m) = Some r ->
-    object_region b (m_regions m') = Some r /\ ~ In b born) /\
+    ~ In b born /\ (r_kind r <> Heap \/ r_life r = Freed -> object_region b (m_regions m') = Some r)) /\
   (forall b, In b born -> 0 < addr b < 2^64 /\ addr b <= 2^48).
 Proof.
   intro G. induction G as [m|m align size base bs m' q Size Fresh End More IH]; intro Ok.
-  - split; [exact Ok|]. simpl. intuition.
-  - destruct Ok as (Fit & Empty).
-    destruct Fresh as (Range & _ & _ & Free & _).
+  - split; [exact Ok|]. split; [auto|]. split; [apply persists_refl|]. simpl. intuition.
+  - pose proof (proj1 Fresh) as Range.
     assert (Bound : base <= 2^48).
     { unfold q, heap_req in End. cbn [req_extent] in End.
       assert (0 <= (size + 15) / 16) by (apply Z.div_pos; lia). lia. }
-    destruct IH as (Ok & Bases & Keep & New).
-    { split; intros b r;
-        cbn [allocated m_regions object_region r_id]; destruct (oid_eqb (new_id m base) b) eqn:B;
-        try solve [apply Fit|apply Empty]; apply oid_eqb_eq in B; subst b;
-        intros [= <-]; try discriminate; auto. split; [cbn [new_id addr]; lia|exact End]. }
-    split; [exact Ok|]. split.
+    destruct (IH (grant_bounds _ _ _ Ok Fresh Bound End)) as (Final & Bases & P & Keep & New).
+    split; [exact Final|]. split.
     { intro Old. apply Bases. intros b r. cbn [allocated m_regions object_region r_id].
-      destruct (oid_eqb (new_id m base) b) eqn:B; [apply oid_eqb_eq in B; subst b; exact (fun _ => Bound)|apply Old]. }
-    split.
-    + intros b r Found. pose proof (unused_id m base Free). assert (new_id m base <> b) by congruence.
-      specialize (Keep b r). cbn [allocated m_regions object_region r_id] in Keep.
-      destruct (oid_eqb (new_id m base) b) eqn:B; [apply oid_eqb_eq in B; contradiction|].
-      destruct (Keep Found). simpl. intuition.
+      destruct (oid_eqb (new_id m base) b) eqn:B; [apply oid_eqb_eq in B; subst b; exact (fun _ => Bound)|].
+      rewrite lookup_retire. destruct (object_region b _) as [s|] eqn:F; [intros; exact (Old _ _ F)|discriminate]. }
+    split; [eapply persists_trans; [apply allocated_persists|exact P]|]. split.
+    + intros b r Found. destruct (Keep _ _ (lookup_old m q base b r Found)) as [NotIn Same].
+      split; [intros [E|I]; [exact (proj1 (oid_eqb_neq _ _) (new_distinct _ base _ _ Found) E)|auto]|].
+      intro Fixed. assert (U : retire q base r = r).
+      { unfold retire,victim. destruct (req_kind q),(r_kind r),(r_life r); intuition congruence. }
+      rewrite U in Same. auto.
     + intros b [<-|I]; auto.
 Qed.
 
@@ -163,7 +181,7 @@ Theorem E_safe_memory ge site xs m o m' : E_safe ge site xs m o m' -> regions_ok
     r_kind r = Stack \/ r_life r = Freed -> object_region b (m_regions m') = Some r.
 Proof.
   intros (born & extended & src & wr & rel & ys & G & _ & Release & Local & Bytes & _) Ok.
-  destruct (grows_memory _ _ _ G Ok) as ((Fit & Empty) & Bases & Keep & New).
+  destruct (grows_memory _ _ _ G Ok) as ((Fit & Empty) & Bases & P & Keep & New).
   pose proof Local as (Ids & Regions & _). split; [exact Bytes|]. split.
   - split; intros b r Found;
       destruct (Regions _ _ Found) as (old & Was & [->|(Can & _ & _ & ->)]).
@@ -175,13 +193,13 @@ Proof.
     + exact (Empty _ _ Was).
     + reflexivity.
   - split.
-    + eapply persists_trans; [|exact (kept_ids_persists _ _ (local_effect_kept _ _ _ _ _ _ Local) Ids)].
-      intros b r Found. left. exact (proj1 (Keep _ _ Found)).
+    + exact (persists_trans _ _ _ P (kept_ids_persists _ _ (local_effect_kept _ _ _ _ _ _ Local) Ids)).
     + split.
       { intros Old b r Found. destruct (Regions _ _ Found) as (obj & Was & _). exact (Bases Old _ _ Was). }
-      intros b r Found Protected. destruct (Ids _ _ (proj1 (Keep _ _ Found))) as (r' & After).
+      intros b r Found Protected. pose proof (proj2 (Keep _ _ Found) ltac:(intuition congruence)) as Same.
+      destruct (Ids _ _ Same) as (r' & After).
       destruct (Regions _ _ After) as (old & Was & Change).
-      rewrite (proj1 (Keep _ _ Found)) in Was. injection Was as <-.
+      rewrite Same in Was. injection Was as <-.
       destruct Change as [->|(_ & Kind & Life & _)]; [assumption|destruct Protected; congruence].
 Qed.
 

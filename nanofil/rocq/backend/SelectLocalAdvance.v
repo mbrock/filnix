@@ -33,7 +33,7 @@ Proof.
     { intros y k Member At. destruct (All pl rc Plan Context y k Member) as [_ Prior].
       destruct (existsb _ (declarations ins)); [destruct Prior; congruence|].
       destruct Prior as (p & Eq & _ & _ & _ & Region & _). rewrite At in Eq. injection Eq as <-.
-      destruct Fresh as (_ & _ & _ & Free & _). pose proof (unused_id m base Free). congruence. }
+      pose proof (unused_id m base). congruence. }
     intros y k z h p Y Z. rewrite !lookup_put_name. destruct (name_eqb y x) eqn:A, (name_eqb z x) eqn:B.
     - apply name_eqb_true in A,B. congruence.
     - specialize (Absent _ _ Z). congruence.

@@ -353,19 +353,31 @@ Proof.
     + apply IH. exact Hrest.
 Qed.
 
-(** Because a [[fresh]] heap allocation does not overlap any previously
-    registered object, allocating a fresh buffer and filling it with
-    [copy_c_bytes] leaves the primary bytes and shadow capabilities of every
-    pre-existing object unchanged. *)
+(** A startup allocation spares every live object. A freed object has
+    empty bounds, so none of its bytes count as part of an object. *)
+Lemma startup_outside m q base : fresh m q base -> freed_empty (m_regions m) ->
+  (forall i r, object_region i (m_regions m) = Some r -> victim q base r = false) ->
+  forall a, in_object m a -> a < base \/ base + req_extent q <= a.
+Proof.
+  intros (_ & _ & _ & Fresh) Empty Safe a (i & r & E & Range).
+  destruct (r_life r) eqn:L; [|specialize (Empty _ _ E L); lia].
+  specialize (Fresh i r E L). rewrite (Safe _ _ E) in Fresh.
+  unfold collision,r_base in Fresh. rewrite (proj1 (lookup_id _ _ _ E)),orb_true_iff,andb_true_iff,!Z.ltb_lt in Fresh.
+  destruct (Z_lt_ge_dec a base); [now left|]. right. destruct (Z_le_gt_dec (base + req_extent q) a); [assumption|].
+  specialize (Fresh ltac:(right; lia)). discriminate.
+Qed.
+
+(** Copying a string into a separate buffer preserves the old bytes and shadows. *)
 Theorem copied_string_old_object : forall m q base bytes a,
-  fresh m q base -> Z.of_nat (length bytes) + 1 <= req_extent q -> in_object m a ->
+  (forall x, in_object m x -> x < base \/ base + req_extent q <= x) ->
+  Z.of_nat (length bytes) + 1 <= req_extent q -> in_object m a ->
   m_bytes (copy_c_bytes (allocated m q base) base bytes) a = m_bytes m a /\
   m_aux (copy_c_bytes (allocated m q base) base bytes) a = m_aux m a.
 Proof.
-  intros m q base bytes a (_ & _ & _ & _ & Hdis & _) Hsize (old & reg & Hreg & Hrange).
-  specialize (Hdis old reg Hreg). split.
-  - rewrite copy_c_bytes_outside by lia. reflexivity.
-  - rewrite copy_c_bytes_aux. reflexivity.
+  intros m q base bytes a Outside Hsize Hin. specialize (Outside a Hin).
+  rewrite copy_c_bytes_outside by lia. rewrite copy_c_bytes_aux. cbn [allocated m_bytes m_aux].
+  destruct ((base <=? a) && (a <? base + req_extent q)) eqn:E; [|auto].
+  rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in E. lia.
 Qed.
 
 (** While the launcher fills a pointer array between addresses lo and hi,
@@ -383,12 +395,14 @@ Definition startup_frame (m m' : mem) (lo hi : Z) : Prop :=
     [copy_c_bytes] satisfies [startup_frame] for any slot range, because the
     new string lies entirely outside all pre-existing objects. *)
 Lemma copied_string_frame : forall m q base bytes lo hi,
-  fresh m q base -> Z.of_nat (length bytes) + 1 <= req_extent q ->
+  (forall i r, object_region i (m_regions m) = Some r -> victim q base r = false) ->
+  (forall x, in_object m x -> x < base \/ base + req_extent q <= x) ->
+  Z.of_nat (length bytes) + 1 <= req_extent q ->
   startup_frame m (copy_c_bytes (allocated m q base) base bytes) lo hi.
 Proof.
-  intros m q base bytes lo hi Hfresh Hsize. split.
+  intros m q base bytes lo hi Safe Outside Hsize. split.
   - intros b reg H. rewrite copy_c_bytes_regions. eapply allocated_old_region; [|exact H].
-    exact (proj1 (proj2 (proj2 (proj2 Hfresh)))).
+    exact Safe.
   - intros a Hin _. eapply copied_string_old_object; eauto.
 Qed.
 
@@ -597,7 +611,7 @@ Qed.
     external-call [E.effects]. Parameterizing the functor [StartupOn] over an
     existing [ExternalMachineSig] instance M lets callers apply these startup
     theorems directly to their own machine instance. *)
-Module StartupOn (R : Runtime) (M : ExternalMachineSig R).
+Module StartupOn (R : SparingRuntime) (M : ExternalMachineSig R).
 (** The alias [E] re-exports the external-call definitions and effect
     relations from the machine instance M. *)
 Module E := M.E.
@@ -672,7 +686,8 @@ Proof.
       split; [reflexivity|exact Haccess].
     + split.
       * destruct Hfresh as (Hbase & _ & Hend & _). lia.
-      * intros a Hin. eapply copied_string_old_object; eauto.
+      * intros a Hin. eapply copied_string_old_object; [|exact Hfit|exact Hin].
+        exact (startup_outside _ _ _ Hfresh (R.freed_bounds _ _ Hr) (R.no_victim _ _ q _ _ Ha Hr ltac:(simpl; lia))).
 Qed.
 
 (** Because the launcher performs a sequence of allocations and byte copies
@@ -766,6 +781,8 @@ Proof.
     set (m2 := startup_store m1 cursor (mkPtr base (Obj (new_id m base)))).
     assert (Hfit : Z.of_nat (length text) + 1 <= req_extent q) by (apply startup_extent; lia).
     destruct (R.fresh_allocation s m q base s1 Hr ltac:(simpl; lia) ltac:(lia) Ha) as [Hfresh Hready1].
+    pose proof (R.no_victim _ _ q _ _ Ha Hr ltac:(simpl; lia)) as Safe.
+    pose proof (startup_outside _ _ _ Hfresh (R.freed_bounds _ _ Hr) Safe) as Outside.
     assert (Hframe1 : startup_frame m m1 cursor cursor) by (apply copied_string_frame; auto).
     assert (Htable1 : object_region table (m_regions m1) = Some (mkRegion table end_ Heap Live))
       by (apply (proj1 Hframe1); exact Htable).
@@ -812,9 +829,10 @@ Proof.
            ++ split; [|exact Hslots].
               assert (Hdis : forall a, base <= a < base + Z.of_nat (length text) + 1 ->
                 a < cursor \/ end_ <= a).
-              { intros a Hrange. destruct Hfresh as (_ & _ & _ & _ & Hseparate & _).
-                specialize (Hseparate _ _ Htable).
-                change (~ (base < end_ /\ addr table < base + req_extent q)) in Hseparate. lia. }
+              { intros a Hrange. destruct (Z_lt_ge_dec a cursor); [now left|]. right.
+                destruct (Z_le_gt_dec end_ a); [assumption|].
+                assert (InObj : in_object m a) by (eexists; eexists; split; [exact Htable|simpl; lia]).
+                specialize (Outside a InObj). lia. }
               assert (Hstring2 : c_string m2 (mkPtr base (Obj (new_id m base))) text).
               { eapply startup_frame_string; [apply startup_store_frame|exact Hstring|].
                 intros a Hrange. simpl in Hrange. specialize (Hdis a Hrange). lia. }
@@ -851,6 +869,8 @@ Proof.
   assert (Hsize : 0 < size) by (unfold size; lia).
   assert (Hfit : size <= req_extent q) by (apply startup_extent; exact Hsize).
   destruct (R.fresh_allocation s m q base s1 Hr ltac:(simpl; lia) ltac:(lia) Ha) as [Hfresh Hr1].
+  pose proof (R.no_victim _ _ q _ _ Ha Hr ltac:(simpl; lia)) as Safe.
+  pose proof (startup_outside _ _ _ Hfresh (R.freed_bounds _ _ Hr) Safe) as Outside.
   assert (Htable : object_region (new_id m base) (m_regions (allocated m q base)) =
     Some (mkRegion (new_id m base) (base + req_extent q) Heap Live)) by (cbn [allocated m_regions object_region r_id]; rewrite oid_eqb_refl; reflexivity).
   assert (Halign : base mod 8 = 0).
@@ -859,7 +879,9 @@ Proof.
     destruct Halign as [k Hk]. exists (2 * k). lia. }
   assert (Hsent : pointer_slot (allocated m q base)
     (base + 8 * Z.of_nat (length texts)) (mkPtr 0 CNone)).
-  { destruct Hfresh as (_ & _ & _ & _ & _ & Hzero).
+  { assert (Hzero : forall a, base <= a < base + req_extent q ->
+      m_bytes (allocated m q base) a = 0 /\ m_aux (allocated m q base) a = CNone).
+    { intros a [A B]. cbn [allocated m_bytes m_aux]. rewrite (proj2 (Z.leb_le _ _) A),(proj2 (Z.ltb_lt _ _) B). auto. }
     unfold pointer_slot. split; [simpl; lia|]. split.
     - transitivity (load_bytes (mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None))
         (base + 8 * Z.of_nat (length texts)) 8); [|reflexivity].
@@ -876,13 +898,15 @@ Proof.
   split; [exact Heall|]. split; [exact Hr'|]. split; [exact Hpall|]. split.
   - split.
     + intros b reg Hold. apply (proj1 Hframe). eapply allocated_old_region; [|exact Hold].
-      exact (proj1 (proj2 (proj2 (proj2 Hfresh)))).
-    + intros a Hin _. apply (proj2 Hframe a).
-      * destruct Hin as (b & reg & E & Hrange). exists b, reg. split; [|exact Hrange].
-        eapply allocated_old_region; [|exact E]. exact (proj1 (proj2 (proj2 (proj2 Hfresh)))).
-      * destruct Hin as (b & reg & E & Hrange).
-        destruct Hfresh as (_ & _ & _ & _ & Hdis & _). specialize (Hdis _ _ E).
-        unfold size in Hfit. lia.
+      exact Safe.
+    + intros a Hin _. specialize (Outside a Hin).
+      assert (InNew : in_object (allocated m q base) a).
+      { destruct Hin as (b & reg & E & Hrange). exists b, reg. split; [|exact Hrange].
+        eapply allocated_old_region; [exact Safe|exact E]. }
+      destruct (proj2 Hframe a InNew ltac:(unfold size in Hfit; lia)) as [B A].
+      rewrite B,A. cbn [allocated m_bytes m_aux].
+      destruct ((base <=? a) && (a <? base + req_extent q)) eqn:E; [|auto].
+      rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in E. lia.
   - assert (Htable' : object_region (new_id m base) (m_regions m2) =
       Some (mkRegion (new_id m base) (base + req_extent q) Heap Live)) by (apply (proj1 Hframe); exact Htable).
     split.
@@ -979,7 +1003,7 @@ End StartupOn.
 (** For callers that do not already hold an [ExternalMachine] instance, the
     functor [Startup] instantiates [ExternalMachine] over R and includes
     [StartupOn] directly. *)
-Module Startup (R : Runtime).
+Module Startup (R : SparingRuntime).
 Module M := ExternalMachine R.
 Include StartupOn R M.
 End Startup.

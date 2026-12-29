@@ -120,8 +120,8 @@ Lemma allocate n v t K aligned : valid_call w n v -> call_helper rt n v = Some t
   allocation_effect next K (represents_memory next) (loans next n v) aligned v t.
 Proof.
   intros V C [Call A]. split; [exact Call|]. intros m ro a H R Heap. apply roots_same in R.
-  destruct (A m ro a H R Heap) as (Size & Fresh & Fit & T & Keep).
-  exact (conj Size (conj Fresh (conj Fit (conj T (kept _ _ _ _ _ _ _ _ _ _ _ V C H Heap T Keep))))).
+  destruct (A m ro a H R Heap) as (Size & Fresh & Fit & Spare & T & Keep).
+  exact (conj Size (conj Fresh (conj Fit (conj Spare (conj T (kept _ _ _ _ _ _ _ _ _ _ _ V C H Heap T Keep)))))).
 Qed.
 
 (** Each helper still implements the same operation. Only publication
@@ -140,9 +140,11 @@ Proof.
   - intros v t V C. destruct (Promote v t V C) as (Call & Result & P).
     refine (conj Call (conj Result _)). destruct (reg64_at v RSI =? 0).
     + exact (conj (proj1 P) (same_heap _ _ _ V C (proj2 P))).
-    + intros K m ro a xs H Heap Len Words.
-      destruct (P K m ro a xs H Heap Len Words) as (Fresh & Bound & T & array & Keep).
-      split; [exact Fresh|]. split; [exact Bound|]. split; [exact T|]. exists array.
+    + intros K m ro a xs H Heap Len Words Roots.
+      assert (R : packet_roots w K v m xs).
+      { intros i obj Ki At. destruct (Roots i obj Ki At) as [Trace|Path]; [left; now apply traced_same|now right]. }
+      destruct (P K m ro a xs H Heap Len Words R) as (Fresh & Bound & Spare & T & array & Keep).
+      split; [exact Fresh|]. split; [exact Bound|]. split; [exact Spare|]. split; [exact T|]. exists array.
       exact (kept _ _ _ _ _ _ _ _ _ _ _ V C H Heap T Keep).
   - intros v t V C. destruct (Reloc v t V C) as (Call & Origin & S & Rest).
     refine (conj Call (conj Origin (conj _ Rest))). intro K. exact (survive _ _ _ _ _ V C (S K)).

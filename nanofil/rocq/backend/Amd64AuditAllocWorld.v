@@ -113,7 +113,7 @@ Lemma enlarged_headers a w e :
     (initial (enlarged_world w e)).
 Proof.
   intros Layout Before Done b reg Here.
-  destruct (enlarged_cases _ _ _ _ Here) as [[-> ->]|[Other Old]].
+  destruct (enlarged_cases _ _ _ _ _ Done Here) as [[-> ->]|[Other Old]].
   - cbn [enlarged_world read_only]. rewrite oid_eqb_refl.
     destruct (alloc_header _ _ _ Done). constructor; assumption.
   - rewrite (enlarged_read_only _ _ _ Other).
@@ -138,18 +138,18 @@ Proof.
   - exact (stack_top _ _ Layout).
   - exact (thread_top _ _ Layout).
   - exact (distinct_areas _ _ Layout).
-  - intros b obj Here. destruct (enlarged_cases _ _ _ _ Here) as [[-> ->]|[_ Old]].
+  - intros b obj Here. destruct (enlarged_cases _ _ _ _ _ Done Here) as [[-> ->]|[_ Old]].
     + change (Z.max (allocation_base e) (allocation_limit e) <= sp w - stack_depth a \/
         sp w + 8 <= allocation_base e - 16).
       pose proof (alloc_stack _ _ _ Done). lia.
     + exact (frames_apart _ _ Layout _ _ Old).
-  - intros b obj Here. destruct (enlarged_cases _ _ _ _ Here) as [[-> ->]|[_ Old]].
+  - intros b obj Here. destruct (enlarged_cases _ _ _ _ _ Done Here) as [[-> ->]|[_ Old]].
     + change (Z.max (allocation_base e) (allocation_limit e) <= thread w \/
         thread w + 24 <= allocation_base e - 16).
       pose proof (alloc_thread _ _ _ Done). lia.
     + exact (threads_apart _ _ Layout _ _ Old).
   - exact (enlarged_apart _ _ _ Layout Done).
-  - intros b obj Here. destruct (enlarged_cases _ _ _ _ Here) as [[-> ->]|[_ Old]].
+  - intros b obj Here. destruct (enlarged_cases _ _ _ _ _ Done Here) as [[-> ->]|[_ Old]].
     + exact (proj2 (alloc_address _ _ _ Done)).
     + exact (small_objects _ _ Layout _ _ Old).
   - exact (enlarged_headers _ _ _ Layout Before Done).

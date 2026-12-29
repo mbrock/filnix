@@ -68,10 +68,10 @@ Qed.
 (** An imported function inherits older callers from other files.
     We follow the new links down to the old head and read each old
     slot at its original address. *)
-Definition snapshot md cs ls parent c D (loan : Z -> Prop) :=
+Definition snapshot md cs ls parent c D (loan : Z -> Prop) K :=
   let fresh := projection md cs ls (call_machine parent) (call_machine c) in
-  Footprint (fun x => private D x \/ (private fresh x /\ ~ loan x))
-    (fun x cap => SelectRuntime.roots D x cap \/ SelectRuntime.roots fresh x cap).
+  capture (fun x => private D x \/ (private fresh x /\ ~ loan x))
+    (fun x cap => SelectRuntime.roots D x cap \/ SelectRuntime.roots fresh x cap) c K.
 
 Lemma suspend_numbered md cs ls parent c D w K m ro arrays chain_tail (loan : Z -> Prop) :
   let s := call_machine parent in let v := call_machine c in
@@ -79,7 +79,7 @@ Lemma suspend_numbered md cs ls parent c D w K m ro arrays chain_tail (loan : Z 
   top v <> 0 -> linked_prefix v (top s) (word_at v (top v)) chain_tail ->
   registered w v ls (projection md cs ls s v) ->
   (forall p cap, slot_of md cs ls p cap -> forall x, p <= x < p+8 -> ~ loan x) ->
-  numbered_roots (snapshot md cs ls parent c D loan) w v.
+  numbered_roots (snapshot md cs ls parent c D loan K) w v.
 Proof.
   intros s v Old [Same _ _ Links] Meta NZ Tail New Away p cap [Older|Fresh].
   - destruct (Old _ _ Older) as (Span & Access & Find).
@@ -103,7 +103,7 @@ Qed.
     the callee. Older slots lie above this file's entry stack pointer. *)
 Lemma register_call w md c inner l cs entry link ls K ro arrays (loan : Z -> Prop) :
   let base := call_machine c in let child := call_machine inner in
-  let D := snapshot md cs (link::ls) c inner (registered_frame w) loan in
+  let D := snapshot md cs (link::ls) c inner (registered_frame w) loan K in
   ready w md c -> retained_on w md c l child K ro arrays ->
   chain md base cs entry child (link::ls) -> top_link base child = top_link entry entry ->
   Forall2 (waiting w md K (lc_mem l) ro child) cs (link::ls) ->

@@ -15,18 +15,17 @@ Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
 Section Grant.
-Context (m : Memory.mem) (q : alloc_req) (base : Z) (Grant : fresh m q base).
-Context (w : world) (K : oid -> Prop) (ro : oid -> bool) (t : machine).
+Context (m : Memory.mem) (q : alloc_req) (base : Z) (K : oid -> Prop) (Safe : spares K m q base).
+Context (w : world) (ro : oid -> bool) (t : machine).
 Let more := fun x => K x \/ x = new_id m base.
 Let flags := fun x => if oid_eqb x (new_id m base) then false else ro x.
 Let next := allocated m q base.
 
-Lemma old_region b obj : object_region b (m_regions m) = Some obj ->
+Lemma old_region b obj : object_region b (m_regions m) = Some obj -> K b \/ r_life obj = Freed ->
   object_region b (m_regions next) = Some obj /\ flags b = ro b.
 Proof.
-  intro Found. destruct Grant as (_ & _ & _ & Free & _).
-  unfold flags. cbn [next allocated m_regions object_region r_id]. pose proof (unused_id m base Free).
-  destruct (oid_eqb b (new_id m base)) eqn:E, (oid_eqb (new_id m base) b) eqn:F; try apply oid_eqb_eq in E; try apply oid_eqb_eq in F; try congruence; auto.
+  intros Found Keep. destruct (spared_region _ _ _ _ _ _ Safe Found Keep) as [At Eq].
+  split; [exact At|unfold flags; now rewrite Eq].
 Qed.
 
 Lemma old_home lw cap : home_lower w K m ro t lw cap -> home_lower w more next flags t lw cap.
@@ -34,8 +33,9 @@ Proof.
   intros [Data|Function]; [left|now right].
   destruct Data as [([|x obj Found] & Keep)|(x & obj & Found & Life & End & Cap & Ne & Name & Header)].
   - left. split; [constructor|now left].
-  - destruct (old_region _ _ Found) as [At Flag]. left. split; [rewrite <- Flag; econstructor; exact At|right; exists x; rewrite Flag; split; [reflexivity|left; destruct Keep as [Bad|(i & Eq & Kp)]; unfold object_cap in *; [destruct (ro x); discriminate|destruct (ro x),(ro i); congruence]]].
-  - destruct (old_region _ _ Found) as [At Flag]. right. exists x,obj. rewrite Flag. tauto.
+  - assert (Kx : K x) by (destruct Keep as [Bad|(i & Eq & Kp)]; unfold object_cap in *; [destruct (ro x); discriminate|destruct (ro x),(ro i); congruence]).
+    destruct (old_region _ _ Found (or_introl Kx)) as [At Flag]. left. split; [rewrite <- Flag; econstructor; exact At|right; exists x; rewrite Flag; split; [reflexivity|now left]].
+  - destruct (old_region _ _ Found (or_intror Life)) as [At Flag]. right. exists x,obj. rewrite Flag. tauto.
 Qed.
 
 Lemma old_demands md fr bp skip : demands w md K m ro t fr bp skip -> demands w md more next flags t fr bp skip.
@@ -46,7 +46,7 @@ Proof.
   intros Old n g flag Cache a b. destruct (Old _ _ _ Cache) as (A & B & Hit).
   split; [exact A|]. split; [exact B|]. intros X Y.
   destruct (Hit X Y) as (Addr & Lower & Keep & Flag & obj & Found & Kind & Life).
-  destruct (old_region _ _ Found) as [At Eq]. unfold b,more. rewrite Eq. split; [exact Addr|].
+  destruct (old_region _ _ Found (or_introl Keep)) as [At Eq]. unfold b,more. rewrite Eq. split; [exact Addr|].
   split; [exact Lower|]. split; [now left|]. split; [exact Flag|]. exists obj. tauto.
 Qed.
 End Grant.
@@ -102,7 +102,7 @@ Proof.
     assert (Request : heap_req (if aligned then reg64_at u RDX else 8) size = q).
     { destruct aligned; [now rewrite Align|]. unfold q,heap_req. rewrite (Z.max_r al 16) by lia. reflexivity. }
     cbn zeta in Reserve. rewrite Arg,Request in Reserve.
-    destruct Reserve as (Size & Grant & End & Hist & _ & Rules & Protect & Space & Stable).
+    destruct Reserve as (Size & Grant & End & Safe & Hist & _ & Rules & Protect & Space & Stable).
     destruct (Recover Conv) as (Back & After & Suspended & Active & Outer & Slots).
     destruct Before as [_ Lock Apart Private Data Meta Shadows Initial Held].
     destruct Storage as (_ & Stack & Locks & Same & Saved & _ & _ & Caches).
@@ -114,7 +114,7 @@ Proof.
     + destruct After. constructor; assumption.
     + intros d [Old|Eq]; auto.
     + intros Alive Local. exists small. split; [exact (proj2 (Trace Alive Local))|].
-      intros lw cap. apply (old_home m q base Grant).
+      intros lw cap. apply (old_home m q base small Safe).
     + destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
       destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & Thread).
       pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
@@ -131,21 +131,21 @@ Proof.
       cbn zeta in Kept. now rewrite Arg,Request in Kept.
     + constructor; try assumption.
       * exact (Stable c Loan Private).
-      * apply (old_cache m q base Grant). apply (cache_unchanged _ _ _ _ u t Data). destruct aligned; exact Caches.
+      * apply (old_cache m q base small Safe). apply (cache_unchanged _ _ _ _ u t Data). destruct aligned; exact Caches.
       * exact (Protect c Loan Meta).
       * exact (Rules c Loan Shadows).
       * eapply keep_metadata; eassumption.
       * eapply held_helper with (name:=allocator aligned); [exact Ready|exact H|destruct aligned; exact ValidCall|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|].
-        intros lw cap Meta' Lower. apply (old_home m q base Grant).
+        intros lw cap Meta' Lower. apply (old_home m q base small Safe).
         eapply home_change; [exact Lower|reflexivity|auto|auto|exact Meta'].
-    + exact (old_demands m q base Grant _ _ _ _ _ _ _ _ Active).
+    + exact (old_demands m q base small Safe _ _ _ _ _ _ _ Active).
     + destruct Suspended as (ls & All & Links). exists ls. split; [|exact Links].
       change (Forall2 (waiting w md small m ro t) cs ls) in All.
       change (Forall2 (waiting w md more (allocated m q base) flags t) cs ls).
-      clear -All Grant. induction All; constructor; [|assumption]. intros pl rc P C.
-      apply (old_demands m q base Grant). exact (H pl rc P C).
+      clear -All Safe. induction All; constructor; [|assumption]. intros pl rc P C.
+      apply (old_demands m q base small Safe). exact (H pl rc P C).
     + eapply SelectAuxCut.grow; [exact (conj Outer Slots)|].
-      intros x obj Keep Found. split; [now left|]. exists obj. exact (proj1 (old_region m q base Grant ro x obj Found)).
+      intros x obj Keep Found. split; [now left|]. exists obj. exact (proj1 (spared_region _ _ _ _ _ _ Safe Found (or_introl Keep))).
     + unfold outer. rewrite Same; [exact Free|destruct aligned; intros [Bad|[Bad|[Bad|[]]]]; discriminate].
     + left. left. fold base. replace (Obj (new_id m base)) with (object_cap (new_id m base) (flags (new_id m base))) by (unfold flags; now rewrite oid_eqb_refl).
       split; [|right; exists (new_id m base); split; [reflexivity|now right]].

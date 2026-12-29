@@ -18,8 +18,12 @@ Proof.
   intros [Store Data Used Zero Plain] Change. destruct Change as
     [b n Lo Hi Size End Fresh|b e t Lo Hi At Regs Same|b e rs Lo Hi Size End At Repl];
     cbn [fst snd] in *; constructor; try assumption.
+  - intros x Range. cbn [allocated m_bytes local_req req_extent]. rewrite (proj2 (Z.ltb_ge x (b+n)) ltac:(lia)),andb_false_r. now apply Store.
+  - intros x Range. cbn [allocated m_bytes m_aux local_req req_extent]. rewrite (proj2 (Z.ltb_ge x (b+n)) ltac:(lia)),andb_false_r. now apply Data.
   - intros d r. cbn [allocated m_regions object_region r_id].
-    destruct (oid_eqb (new_id m b) d) eqn:E; [apply oid_eqb_eq in E; subst d|apply Used]. intro F. injection F as <-. left.
+    destruct (oid_eqb (new_id m b) d) eqn:E.
+    2: { rewrite lookup_retire. destruct (object_region d (m_regions m)) as [s|] eqn:F; [|discriminate]. intro H. injection H as <-. exact (Used _ _ F). }
+    apply oid_eqb_eq in E; subst d. intro F. injection F as <-. left.
     destruct Fresh as (_ & Al & _). change (b mod 16 = 0) in Al.
     pose proof (Z.div_mod b 16 ltac:(lia)).
     change (b = 16 /\ 16 <= b+n <= 32). lia.
@@ -91,7 +95,7 @@ Proof.
   - intros v t mem K ro arrays b obj a p lw Old Heap Keep Found _ _ NZ.
     contradiction (NZ (arena_no_array _ _ _ _ _ _ _ Old Heap Keep Found)).
   - intros _. split; [vm_compute; easy|]. split; [reflexivity|]. split; [vm_compute; easy|]. split; [vm_compute; easy|].
-    intros x _. split; [intros r H; contradiction|]. split; [intros (b & r & Bad & _); discriminate|now split].
+    intros x _ i r Bad. discriminate.
   - intros _ v m t. apply local_history.
   - apply sample_inline; reflexivity.
   - apply empty_confined.

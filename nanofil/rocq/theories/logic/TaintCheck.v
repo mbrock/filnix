@@ -1438,7 +1438,7 @@ Qed.
     with plain operational safety [plain_safe] establishes [poison_safe] and
     two-run trace equality under [wp_ct_driver_plain]. *)
 
-Module TaintCheckSound (R : Runtime).
+Module TaintCheckSound (R : SparingRuntime).
 Module PL := PoisonLogic R.
 Import PL.
 

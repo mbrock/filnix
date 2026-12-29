@@ -105,7 +105,7 @@ Proof.
   - intros (Safe & earlier & pc & v & _ & (Call & Done & _) & _ & _ & Args & Step).
     destruct (Handler _ _ _ Call Done Args Step) as (_ & Result & Polls).
     split; [|exact Polls].
-    exact (release_layout _ _ _ _ _ Layout
+    exact (release_layout _ _ _ _ _ Done Layout
       (allocation_layout _ _ _ Layout (proj1 Call) Done Free) Safe Result).
 Qed.
 

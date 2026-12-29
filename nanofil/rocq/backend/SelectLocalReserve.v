@@ -28,18 +28,21 @@ Proof.
   { destruct aligned; [exact (aligned_ok _ _ H _ v t Valid Call)|exact (allocate_ok _ _ H _ v t Valid Call)]. }
   destruct Effect as [_ Reserve].
   destruct (Reserve _ (fun _ => false) (fun _ => 0) Alt ltac:(intros b obj Bad; contradiction)
-    ltac:(constructor; intros; contradiction)) as (_ & (_ & _ & _ & Unused & Apart & _) & _).
-  specialize (Apart (new_id m lo) (mkRegion (new_id m lo) (lo+n) Stack Live) ltac:(cbn [allocated m_regions object_region r_id]; now rewrite oid_eqb_refl)).
-  fold base q in Apart. fold base in Unused. simpl in Unused.
-  change (~ (base < lo+n /\ lo < base + req_extent q)) in Apart.
+    ltac:(constructor; intros; contradiction)) as (_ & (_ & _ & _ & Apart) & _).
+  specialize (Apart (new_id m lo) (mkRegion (new_id m lo) (lo+n) Stack Live)
+    ltac:(cbn [allocated m_regions object_region r_id]; now rewrite oid_eqb_refl) eq_refl).
+  fold base q in Apart.
+  change ((base =? lo) || ((base <? lo+n) && (lo <? base + req_extent q)) = true -> false = true)%bool in Apart.
+  rewrite Bool.orb_true_iff,Bool.andb_true_iff,Z.eqb_eq,!Z.ltb_lt in Apart.
+  assert (Separate : ~ (base = lo \/ base < lo+n /\ lo < base + req_extent q)) by (intro Hit; discriminate (Apart Hit)).
   assert (Extent : 0 <= req_extent q).
   { change (0 <= (get_reg S64 RSI v + 15) / 16 * 16). pose proof (get_reg_range S64 RSI v).
     apply Z.mul_nonneg_nonneg; [apply Z.div_pos|]; lia. }
-  assert (lo <> base) by (exact (Unused _ (or_introl eq_refl))).
   split; [assumption|]. split; [assumption|]. split; [assumption|]. split; [assumption|].
-  intros x Range. destruct (Clean x Range) as (Free & Outside & Zero). split.
-  - intros r [<-|Member]; [change (base <> x); lia|exact (Free r Member)].
-  - split; [|exact Zero]. intros (d & r & At & Inside). cbn [allocated m_regions object_region r_id] in At.
-    destruct (oid_eqb (new_id m base) d) eqn:E; [apply oid_eqb_eq in E; subst d; injection At as <-; change (base <= x < base + req_extent q) in Inside; lia|].
-    apply Outside. now exists d,r.
+  intros x Range d r At Life. cbn [allocated m_regions object_region r_id] in At.
+  destruct (oid_eqb (new_id m base) d) eqn:E.
+  - apply oid_eqb_eq in E. subst d. injection At as <-.
+    change (x < base \/ (base < x /\ base + req_extent q <= x)). lia.
+  - rewrite lookup_retire in At. destruct (object_region d _) as [s|] eqn:F; [|discriminate]. injection At as <-.
+    unfold retire in *. destruct (victim q base s); [discriminate|exact (Clean x Range d s F Life)].
 Qed.

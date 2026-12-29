@@ -55,11 +55,12 @@ Proof.
 Qed.
 
 Lemma grow ls rs b q : object_region b rs = None -> distinct ls rs ->
-  distinct ls (mkRegion b (addr b + req_extent q) (req_kind q) Live :: rs) /\ ~ In (Some b) (map snd ls).
+  distinct ls (mkRegion b (addr b + req_extent q) (req_kind q) Live :: map (retire q (addr b)) rs) /\ ~ In (Some b) (map snd ls).
 Proof.
   intros New H. split.
-  - eapply transport; [exact H|]. intros y _ (r & At & K & L). exists r. simpl.
-    destruct (oid_eqb b y) eqn:E; [apply oid_eqb_eq in E; subst; congruence|auto].
+  - eapply transport; [exact H|]. intros y _ (r & At & K & L). exists r. cbn [object_region r_id].
+    destruct (oid_eqb b y) eqn:E; [apply oid_eqb_eq in E; subst; congruence|].
+    rewrite lookup_retire, At. cbn [option_map]. unfold retire,victim. rewrite K. destruct (req_kind q); auto.
   - induction ls as [|[x [y|]] ls IH]; simpl in *; try tauto.
     + destruct H as ((r & At & _) & _ & Tail). intros [Eq|InY]; [injection Eq as ->; congruence|exact (IH Tail InY)].
     + intros [Bad|InB]; [discriminate|exact (IH H InB)].
@@ -141,8 +142,8 @@ Qed.
     alone. A stack allocation also records its base under one name. *)
 Lemma allocate ge c q k base : step ge c = Fresh q k -> fresh (c_mem c) q base -> active c -> active (k base).
 Proof.
-  intros H (_ & _ & _ & New & _) (Stack & Leaf & Names & Live & Point).
-  destruct (grow _ _ _ q (unused_id _ _ New) Live) as [Kept FreshBase].
+  intros H _ (Stack & Leaf & Names & Live & Point).
+  destruct (grow _ _ _ q (unused_id _ base) Live) as [Kept FreshBase].
   unfold active. rewrite (step_fresh_regions _ _ _ _ H). cbn [allocated m_regions].
   destruct (fr_at (c_frame c)) as [xs b|b from|b [|i rest] j] eqn:At.
   - destruct (step_snapshot_fresh _ _ _ _ _ _ At H base) as (S & F & L & _ & A).

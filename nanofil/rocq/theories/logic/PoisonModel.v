@@ -4094,10 +4094,7 @@ Theorem pstep_ct_fresh : forall pol ge c1 c2 ps q k1,
     pstep pol ge c2 ps = PFresh q k2 /\
     forall base,
       snd (k1 base) = snd (k2 base) /\
-      ((forall a, base <= a < base + req_extent q ->
-          m_bytes (c_mem c1) a = m_bytes (c_mem c2) a /\
-          m_aux (c_mem c1) a = m_aux (c_mem c2) a) ->
-       ct_rel (fst (k1 base)) (fst (k2 base)) (snd (k1 base))).
+      ct_rel (fst (k1 base)) (fst (k2 base)) (snd (k1 base)).
 Proof.
   intros pol ge c1 c2 ps q k1 Hcb Hrel Hp1.
   destruct (pstep_fresh_tstep _ _ _ _ _ _ Hp1) as [kt Ht].
@@ -4151,18 +4148,15 @@ Proof.
       rewrite Eop_al2; cbn [op_res_int]; rewrite Ebig; cbn beta iota zeta; rewrite (Ed_al _ _ _ _ Hd2); cbn.
       eexists; split; [reflexivity|].
       intros base; cbn [fst snd]; split; [reflexivity|].
-      intros Hfresh_eq.
       unfold ct_rel; cbn -[put]; unfold new_id; repeat split; auto; try congruence.
       * apply env_rel_put; [exact Henv | cbn; split; intros Hne; congruence].
       * intros a Hne; unfold unpoison_range.
         destruct ((base <=? a) && (a <? base + (sz + 15) / 16 * 16)) eqn:Ein.
-        -- exfalso; apply andb_true_iff in Ein as [E1 E2]; apply Z.leb_le in E1; apply Z.ltb_lt in E2.
-           destruct (Hfresh_eq a (conj E1 E2)) as [Eb _]; exact (Hne Eb).
+        -- contradiction.
         -- exact (Hmem a Hne).
       * intros a Hne; unfold unpoison_aux.
         destruct ((base <=? a) && (a <? base + (sz + 15) / 16 * 16)) eqn:Ein.
-        -- exfalso; apply andb_true_iff in Ein as [E1 E2]; apply Z.leb_le in E1; apply Z.ltb_lt in E2.
-           destruct (Hfresh_eq a (conj E1 E2)) as [_ Ea]; exact (Hne Ea).
+        -- contradiction.
         -- exact (Haux a Hne).
     + (* LocalAlloc x sz *)
       unfold step in Hp1; rewrite Eat1, Hd1 in Hp1; cbn [or_stuck inst_step] in Hp1.
@@ -4174,17 +4168,14 @@ Proof.
       rewrite <- Hloc, Eloc1; cbn; rewrite Hd2; cbn.
       eexists; split; [reflexivity|].
       intros base; cbn [fst snd]; split; [reflexivity|].
-      intros Hfresh_eq.
       unfold ct_rel; cbn -[put]; unfold new_id; repeat split; auto; try congruence.
       * intros a Hne; unfold unpoison_range.
         destruct ((base <=? a) && (a <? base + sz)) eqn:Ein.
-        -- exfalso; apply andb_true_iff in Ein as [E1 E2]; apply Z.leb_le in E1; apply Z.ltb_lt in E2.
-           destruct (Hfresh_eq a (conj E1 E2)) as [Eb _]; exact (Hne Eb).
+        -- contradiction.
         -- exact (Hmem a Hne).
       * intros a Hne; unfold unpoison_aux.
         destruct ((base <=? a) && (a <? base + sz)) eqn:Ein.
-        -- exfalso; apply andb_true_iff in Ein as [E1 E2]; apply Z.leb_le in E1; apply Z.ltb_lt in E2.
-           destruct (Hfresh_eq a (conj E1 E2)) as [_ Ea]; exact (Hne Ea).
+        -- contradiction.
         -- exact (Haux a Hne).
 Qed.
 
@@ -4205,12 +4196,7 @@ Proof.
   intros pol ge c1 c2 ps q k1 base Hcb Hrel Hp1 Hf1 Hf2.
   destruct (pstep_ct_fresh pol ge c1 c2 ps q k1 Hcb Hrel Hp1) as (_ & k2 & Hp2 & Hk).
   destruct (Hk base) as [Hsnd Hrel'].
-  exists k2; split; [exact Hp2 | split; [exact Hsnd | apply Hrel']].
-  intros a Ha.
-  destruct Hf1 as (_ & _ & _ & _ & _ & Hz1).
-  destruct Hf2 as (_ & _ & _ & _ & _ & Hz2).
-  destruct (Hz1 a Ha) as [Eb1 Ea1]; destruct (Hz2 a Ha) as [Eb2 Ea2].
-  split; congruence.
+  exists k2; split; [exact Hp2 | split; assumption].
 Qed.
 
 (** This functor pairs `Run.v`'s deterministic runtime driver with
@@ -4358,14 +4344,7 @@ Proof.
       destruct (R.alloc rt q) as [[base rt']|] eqn:Ealloc.
       * destruct (R.fresh_allocation _ _ _ _ _ Hr1 Halign Eneg Ealloc) as [Hf1 Hra1].
         destruct (R.fresh_allocation _ _ _ _ _ Hr2 Halign Eneg Ealloc) as [Hf2 Hra2].
-        destruct (Hk base) as [Hsnd Hrel_k].
-        assert (Hfeq : forall a, base <= a < base + req_extent q ->
-                  m_bytes (c_mem c1) a = m_bytes (c_mem c2) a /\
-                  m_aux (c_mem c1) a = m_aux (c_mem c2) a).
-        { intros a Ha.
-          destruct Hf1 as (_ & _ & _ & _ & _ & Hz1); destruct Hf2 as (_ & _ & _ & _ & _ & Hz2).
-          destruct (Hz1 a Ha) as [Eb1 Ea1]; destruct (Hz2 a Ha) as [Eb2 Ea2]; split; congruence. }
-        pose proof (Hrel_k Hfeq) as Hrel'.
+        destruct (Hk base) as [Hsnd Hrel'].
         destruct (k1 base) as [c1' ps1'] eqn:Ek1; destruct (k2 base) as [c2' ps2'] eqn:Ek2.
         cbn [fst snd] in Hsnd, Hrel'; subst ps2'.
         assert (Hc1' : c1' = k1_0 base) by (pose proof (Hk1_0 base) as H0; rewrite Ek1 in H0; exact H0).

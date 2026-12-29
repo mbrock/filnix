@@ -41,8 +41,8 @@ Definition adapter_writes v t b := header_write v t b /\
 (** With eager binding, the wrapper makes no other call on success.
     The null path returns immediately. The other path checks the
     object, writes its bound and sets the flag without polling or
-    leaving the runtime. The collector waits for this thread, so it
-    cannot shrink the retained set here. See filc_runtime.c:4074–4084,
+    leaving the runtime. We model an isolated mutator and assume that
+    no concurrent sweep changes its footprint. See filc_runtime.c:4074–4084,
     4030–4041, 3321–3344, 1082–1098 and 1165–1175. *)
 Definition returns w c K m ro arrays v p t := exists m',
   free_res (WPtr p) m = Some (ok,m') /\ thread_call 0 None v t /\

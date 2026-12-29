@@ -40,7 +40,7 @@ Theorem restore w md os {rt} (a : addresses rt (output_lines os)) c l site b xs 
   let inner := mkFunctionCall symbol (callee b) xs (lc_mem l) entry in
   let links := frame_link rc parent :: ls in let cs := waiting_calls l site in
   let F := import_context md c l site b k entry links K ro arrays in
-  let D := snapshot md cs links c inner (registered_frame w) (reserved entry) in
+  let D := snapshot md cs links c inner (registered_frame w) (reserved entry) K in
   let fresh := mkLConfig (with_store lf (refresh (lf_store lf) v)) (lc_callers l) (lc_mem l) (lc_fuel l) in
   ready w md c -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true ->
@@ -63,12 +63,12 @@ Proof.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Eq & TLS).
   pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix. unfold links in Prefix.
   pose proof (proj1 (proj2 Prefix)) as NZ.
-  pose proof (older_holds w md c inner cs ls (frame_link rc parent) v _ _ _ _ _ _ _ _
+  pose proof (older_holds w md c inner cs ls (frame_link rc parent) v _ _ _ _ _ _ _
     (reserved entry) Ready High (metadata_at _ _ _ _ _ _ _ _ Prior) (outside_at _ _ _ _ _ _ _ _ Prior) Prefix Held) as Old.
   destruct Held as [Private Typed _ Survive].
   assert (Scan : SelectMap.mapped_slots w base K' m v).
   { split.
-    2: { split; [exact Slots|]. refine (SelectAuxDelivery.resume_arrays w base entry K (lc_mem l) v K' m TLS High Survive
+    2: { split; [exact Slots|]. refine (SelectAuxDelivery.resume_arrays w base entry K (lc_mem l) v K' m _ TLS High Survive
            (metadata_at _ _ _ _ _ _ _ _ Prior) (metadata_intact _ _ _ _ _ _ _ Heap) (proj2 (proj2 (proj2 Context))) _ More).
          unfold top_link in Top |- *. now rewrite TLS in Top. }
     refine (SelectMapOuter.returned_outer w base entry v (frame_link rc parent) ls (SelectMapChain.initial_shape _ _ _ Ready)

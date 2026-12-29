@@ -46,7 +46,7 @@ Class StoreStable {world : Type} (wi : mem -> world -> gmap piece pval -> Prop) 
 
 (** * Owned memory and the theorem *)
 
-Module AbsSoundOn (R : Runtime) (LG0 : LogicSig R).
+Module AbsSoundOn (R : SparingRuntime) (LG0 : LogicSig R).
 Module ML := MemLogicOn R LG0.
 Import LG0 LG0.L.
 
@@ -255,7 +255,9 @@ Proof using Type* Hfn.
     as (n & Hx & [Hn0 Hn1] & Hpost).
   iApply (wp_alloc registry wi ge f e [] l d k al args rest j n with "[Hown HK]");
     [exact Hx | exact Hn0 | exact Hn1 | |].
-  - intros m wd h base Hf Hwi. by apply wi_alloc.
+  - intros s m wd h base s' Hr Grant _ Hwi. apply wi_alloc; [|exact Hwi].
+    refine (proj1 (R.fresh_allocation _ _ _ _ _ Hr _ _ Grant)); cbn; [lia|].
+    apply Z.mul_nonneg_nonneg; [apply Z.div_pos|]; lia.
   - iNext. iIntros (base) "(%Hb & %Hmod & %Hend) Hobj". cbn [heap_req req_align req_extent] in Hmod, Hend.
     destruct (Hpost base Hb Hmod Hend) as (ρ' & HM'). iApply "HK".
     assert (LX : length X = length (B0 ++ B1)) by (destruct HM as (_ & _ & _ & _ & _ & (_ & L2 & _)); exact L2).

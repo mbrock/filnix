@@ -47,7 +47,7 @@ Proof.
   change (object_region (root_id (enlarged_world w e) r)
     (m_regions (released_heap w e)) = Some reg) in Here.
   unfold root_id in Here. rewrite (enlarged_authority _ _ _ Other) in Here.
-  destruct (released_cases w e (root_id w r) reg Here) as [[Eq _]|[_ Old]].
+  destruct (released_cases a w e (root_id w r) reg Done Here) as [[Eq _]|[_ Old]].
   - exfalso. apply (old_root_distinct _ _ _ _ Layout Done Root). now rewrite <- (root_address _ _ _ Layout Root), Eq.
   - exact Old.
 Qed.

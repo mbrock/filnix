@@ -150,7 +150,7 @@ Proof.
       { split.
         - refine (SelectLocalHeapWrite.exclude_live _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx (proj1 Exclude) _).
           intros h obj Found _ New. destruct (Growth h New) as [Old|Eq]; [exact Old|].
-          destruct Grant as (_ & _ & _ & Fresh & _). pose proof (unused_id m base Fresh). congruence.
+          pose proof (unused_id m base). congruence.
         - assert (Saved : exists J, SelectLocalHomes.local_homes w md c curr u J ro /\
             forall lw cap, SelectRuntime.home_lower w J m ro u lw cap -> SelectRuntime.home_lower w more mem' flags u lw cap).
           { destruct (Trace ltac:(unfold arguments; destruct (al >=? sixteen); exact Locals)
@@ -164,7 +164,14 @@ Proof.
               + intros z Z. unfold arguments. destruct (al >=? sixteen); now split. }
           destruct Saved as (J & Homes & Move).
           eapply SelectAuxCut.result_homes; [exact Active|exact Locals|exact Plan|exact Ctx|exact Homes|reflexivity|reflexivity|
-            reflexivity|exact BeforeWords|exact Words|].
+            |exact BeforeWords|exact Words|].
+          { intros y k h MemberY Lookup j Lo Hi.
+            destruct (Locals ltac:(intro NoLocal; rewrite NoLocal in MemberY; contradiction)) as (_ & _ & _ & _ & _ & All).
+            pose proof (proj2 (All _ _ Plan Ctx y k MemberY)) as Value.
+            destruct (existsb _ _) in Value; [destruct Value as [Bad _]; congruence|].
+            destruct Value as (id & LookupId & _ & _ & _ & Found & Bytes & _).
+            rewrite Lookup in LookupId. injection LookupId as <-.
+            exact (proj2 (proj2 (SelectLocalFrame.old_byte _ _ _ _ _ _ Grant Found eq_refl eq_refl (Bytes (8*j) ltac:(lia))))). }
           intros lw cap Old. eapply home_change; [exact (Move _ _ Old)|reflexivity|auto|auto|].
           intros z Z. destruct (metadata_at _ _ _ _ _ _ _ _ Heap z Z), (metadata_at _ _ _ _ _ _ _ _ Heap' z Z). split; congruence. }
       split; [|exact Parents'].

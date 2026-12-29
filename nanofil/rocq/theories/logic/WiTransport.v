@@ -29,7 +29,7 @@ From Nanofil Require Import Term Syntax Values Memory Runtime Semantics Machine
 
 (** The functor [WiTransport] states the lemma over any Fil-C [[runtime]],
     so that the glibc proofs can apply it to their fixed logic instance. *)
-Module WiTransport (R : Runtime) (LG : LogicSig R).
+Module WiTransport (R : SparingRuntime) (LG : LogicSig R).
 Import LG LG.L.
 
 (** ## Transport between two interpretations

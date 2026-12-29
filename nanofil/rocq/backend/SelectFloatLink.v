@@ -47,7 +47,7 @@ Lemma deliver w F label m s site :
   delivered_generic F (rebind w D) target_env c (continuation F) (answer s) site (Ret (WInt 6442450961)) m.
 Proof.
   intros Stable c Result Args (Links & _ & _ & ((ls & End) & Frames) & Words) (Pc & _ & _ & Back & Limit & TLS & _ & Heap & Lock & _ & _ & _ & _ & _ & _ & _ & _ & _ & Packet)
-    thread D [(_ & _ & _ & Roots & Sep) _].
+    thread D ((_ & _ & _ & Roots & Sep) & _ & _ & Pins).
   rewrite Args in Packet. destruct Packet as [(x & lw & Cell & -> & -> & _) _].
   eexists _,_,_,(-1),_,(Ret (WInt 6442450961)),(kept F),(readonly F),(arrays F).
   split; [rewrite Result,Args; reflexivity|]. split; [reflexivity|]. split; [lia|].
@@ -71,7 +71,7 @@ Proof.
   change (tls s = tls (outer F)) in TLS. split; [rewrite <- TLS; exact Lock|]. split; [exact Back|].
   split; [rewrite <- TLS; exact Limit|]. split.
   { set (h := top_link (outer F) s).
-    split; [|intros p o L idx I; cbn zeta; intros NZ j J id Eq Live obj At; right; left; exists id,obj; auto].
+    split; [|intros b Word id obj Eq Live At; split; [exact Live|now exists obj]].
     destruct (same_chain s (answer s) h (word_at s (h+8)) ls End
       ltac:(intros; split; [reflexivity|intros; reflexivity])) as [Next Lift].
     split; [split; [now exists ls|]|].
@@ -89,6 +89,7 @@ Proof.
       eq_refl (fun _ H => conj H eq_refl) (fun _ _ _ _ => eq_refl) (fun _ _ => conj eq_refl eq_refl)).
   - exact Sep.
   - intros; split; [reflexivity|split; [reflexivity|intros; now split]].
+  - intros i Pin. exact (proj2 (proj1 (Pins i) Pin)).
 Qed.
 
 Definition md := [IFunc caller].

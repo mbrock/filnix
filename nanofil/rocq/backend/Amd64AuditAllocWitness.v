@@ -161,8 +161,9 @@ Example newly_mapped_return hs :
   make_word_run hs 64 = Some (16384,4112,23,true,23).
 Proof. vm_compute. repeat split. Qed.
 
-(** Even a freed object still has an identity and a header.
-    Reusing its base would break the allocator contract. *)
+(** This procedure audit keeps every header, even after free. Its
+    separation condition therefore rules out reusing this address.
+    The selection proof instead tracks which objects remain reachable. *)
 
 Definition stale_world :=
   World make_word_input
@@ -172,6 +173,8 @@ Definition stale_world :=
 Example reused_address_refused name v :
   ~ allocation_result make_word_bounds stale_world (Allocation name v (new_block v)).
 Proof.
-  intro Result. pose proof (allocation_unused _ _ _ Result) as Empty.
-  change (Some (mkRegion (Oid 8192 O) 8192 Heap Freed) = None) in Empty. discriminate.
+  intro Result. set (e := Allocation name v (new_block v)) in *.
+  pose proof (alloc_separate _ _ _ Result (Oid 8192 O) (mkRegion (Oid 8192 O) 8192 Heap Freed) eq_refl) as Apart.
+  pose proof (allocation_extent e). assert (allocation_base e = 8192) by reflexivity.
+  cbn [addr r_end] in Apart. lia.
 Qed.

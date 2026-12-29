@@ -149,6 +149,11 @@ Proof.
     rewrite Ho in Hc; try discriminate Hc; [subst; eapply inst_memory; eassumption|inversion Hc; subst; exact M] end.
 Qed.
 
+Lemma allocated_memory m q b : canonical_memory m -> canonical_memory (allocated m q b).
+Proof.
+  intros M a. cbn [allocated m_bytes]. destruct ((b <=? a) && (a <? b + req_extent q)); [lia|apply M].
+Qed.
+
 Lemma fresh_inst_memory ge fr m i q k b : canonical_memory m ->
   inst_step ge fr m i = Some (IFresh q k) -> canonical_memory (snd (k b)).
 Proof.
@@ -156,8 +161,8 @@ Proof.
   - rewrite (inst_step_let _ _ _ _ _ (Alloc al) _ eq_refl) in H.
     unfold bind_res in H. cases H. inversion H; subst.
     match goal with E : op_res _ _ _ _ = Some (OpAlloc _ _) |- _ =>
-      unfold op_res, op_res_int in E; cases E; inversion E; subst; exact M end.
-  - unfold inst_step in H. cases H; inversion H; subst; exact M.
+      unfold op_res, op_res_int in E; cases E; inversion E; subst; apply allocated_memory; exact M end.
+  - unfold inst_step in H. cases H; inversion H; subst; apply allocated_memory; exact M.
 Qed.
 
 (** The allocator chooses a base outside the deterministic evaluator.
@@ -170,7 +175,7 @@ Proof.
     try (exfalso; exact (jump_step_not_fresh _ _ _ _ _ _ H)).
   all: injection H as Hq Hk; subst q k.
   - match goal with B : fresh _ ?q _, H : fr_at _ = Snapshot ?xs _ |- _ =>
-      exact (snapshot_bound xs (allocated (c_mem c) q b) b M) end.
+      exact (snapshot_bound xs (allocated (c_mem c) q b) b (allocated_memory _ _ _ M)) end.
   - match goal with E : doomed_result _ _ _ _ _ = Some ?od, Hc : fst ?od = IFresh _ _ |- _ =>
       destruct (doomed_result_out _ _ _ _ _ _ E) as [Ho | [(e' & l' & Ho) | (o' & Ho)]];
       rewrite Ho in Hc; try discriminate Hc end.

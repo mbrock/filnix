@@ -201,14 +201,14 @@ Qed.
 Lemma snapshot_ps_agree m xs base q :
   Memory.fresh m q base -> all_agree (snapshot_values xs base (allocated m q base)) (snapshot_ps xs (new_id m base) q).
 Proof.
-  intros (_ & _ & _ & _ & _ & Hz).
+  intros _.
   assert (Hsame : forall i, 0 <= i < req_extent q ->
     m_bytes (snapshot_values xs base (allocated m q base)) (base + i) =
       m_bytes (snapshot_values xs base (allocated empty_mem q base)) (base + i) /\
     m_aux (snapshot_values xs base (allocated m q base)) (base + i) =
       m_aux (snapshot_values xs base (allocated empty_mem q base)) (base + i)).
-  { intros i Hi. destruct (Hz (base + i) ltac:(lia)) as [Hb Ha].
-    apply snapshot_values_pointwise; [exact Hb | exact Ha]. }
+  { intros i Hi. apply snapshot_values_pointwise; cbn [allocated m_bytes m_aux];
+      rewrite (proj2 (Z.leb_le base (base+i)) ltac:(lia)) (proj2 (Z.ltb_lt (base+i) (base+req_extent q)) ltac:(lia)); reflexivity. }
   apply all_agree_intro. intros l v Hin.
   unfold snapshot_ps in Hin. apply list_elem_of_fmap in Hin as ([k u] & Hlv & Hin).
   change (agree_piece (snapshot_values xs base (allocated m q base)) (l, v).1 (l, v).2).
@@ -282,7 +282,7 @@ Definition va_cursor_ps b reg (cursor : ptr) : list (piece * pval) :=
 (** The module [VariadicLogicOn] supplies variadic argument rules for
     the runtime R and its program logic LG0, without choosing a concrete
     allocator. *)
-Module VariadicLogicOn (R : Runtime) (LG0 : LogicSig R).
+Module VariadicLogicOn (R : SparingRuntime) (LG0 : LogicSig R).
 Module LG := LG0.
 Module L := LG.L.
 Import L LG.
@@ -337,7 +337,7 @@ Qed.
 Lemma wp_snapshot f e ls l xs Φ :
   xs <> [] -> forallb snapshot_word xs = true ->
   let q := heap_req 16 (8 * Z.of_nat (length xs)) in
-  (forall m wd h base, Memory.fresh m q base -> wi m wd h ->
+  (forall s m wd h base s', R.ready s m -> R.alloc s q = Some (base,s') -> agrees m h -> wi m wd h ->
     wi (snapshot_values xs base (allocated m q base)) wd (overwrite (snapshot_ps xs (new_id m base) q) h)) ->
   ▷ (∀ base : oid, ⌜0 < addr base /\ addr base mod req_align q = 0 /\ addr base + req_extent q <= 2 ^ 48⌝ -∗
     pts (snapshot_ps xs base q) -∗
@@ -362,7 +362,8 @@ Proof using SafepointStable0.
     iDestruct "Hσ" as (h) "[Hh %Hσ]". destruct Hσ as (Hag & Hd & Hr & Hw).
     cbn [ls_mem ls_rt ls_world] in Hag, Hd, Hr, Hw.
     destruct (R.fresh_allocation _ _ _ _ _ Hr Hal Hex Ha) as [Hf Hr_alloc].
-    pose proof Hf as ([Hpos _] & Hmod & _ & Hn & _). apply unused_id in Hn.
+    pose proof Hf as ([Hpos _] & Hmod & _). pose proof (unused_id m base) as Hn.
+    pose proof (R.no_victim _ _ _ _ _ Ha Hr Hal) as Safe.
     assert (Hd_alloc : live_disjoint (allocated m q base)) by exact (live_disjoint_allocated _ _ _ Hd Hf Hex).
     assert (Hr' : R.ready s' (snapshot_values xs base (allocated m q base))).
     { apply (R.ready_kept _ _ _ Hr_alloc). exact (snapshot_alloc_kept xs m base). }
@@ -379,10 +380,10 @@ Proof using SafepointStable0.
       * intros k v Hk. destruct (lookup_overwrite _ _ _ _ Hk) as [Hin | [Hnot Hold]].
         -- exact (all_agree_elem _ _ _ _ (snapshot_ps_agree _ _ _ _ Hf) Hin).
         -- rewrite snapshot_ps_keys in Hnot.
-           apply (Hframe k v Hnot). exact (agree_piece_allocated _ _ _ _ _ Hn (Hag k v Hold)).
+           apply (Hframe k v Hnot). exact (agree_piece_allocated _ _ _ _ _ Hf Safe (Hag k v Hold)).
       * apply (live_disjoint_regions (allocated m q base)); [apply snapshot_values_regions | exact Hd_alloc].
       * exact Hr'.
-      * exact (Hwi m w h base Hf Hw).
+      * exact (Hwi s m w h base s' Hr Ha Hag Hw).
     + iApply ("HK" $! (new_id m base) with "[%] Hps"). split; [exact Hpos |]. split; [exact Hmod |].
       destruct (R.address_space _ _ Hr' (new_id m base) (mkRegion (new_id m base) (base + req_extent q) (req_kind q) Live))
         as [_ Hend]; [|exact Hend].

@@ -89,7 +89,8 @@ Proof.
   split; [exact valid_stack|]. split.
   - intro x. split; [intro X; right; exact (proj1 valid_stack x X)|].
     intros [Bad|[X _]]; [contradiction|exact X].
-  - intros x cap. change (False <-> False \/ False). tauto.
+  - split; [intros x cap; change (False <-> False \/ False); tauto|].
+    intros i. split; [intros Bad; contradiction|intros [_ [Bad _]]; contradiction].
 Qed.
 
 Lemma one_row v : v = start \/ v = result -> rows shared md input v (top v).

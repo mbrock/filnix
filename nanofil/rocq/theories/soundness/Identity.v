@@ -1,7 +1,6 @@
-(** When a program reuses an earlier bounds check, it assumes the checked
-    memory object still exists at the same base address. If `free` or the
-    garbage collector reassigned that base to a new allocation, an old
-    [[capability]] could access the new object instead of trapping.
+(** A program can reuse a bounds check after the allocator has given
+    the same address to another object. The old [[capability]] must
+    still refer to the original allocation, whose bounds are now empty.
 
     This file proves that every existing object keeps its [[identity]] along
     any [[run]] that starts [[ready]]. Because each object stays in memory
@@ -18,8 +17,8 @@
     runtime axiom [free_keeps_ids] provides that guarantee directly, whereas
     [free_lifetime] only checks that surviving regions existed earlier.
 
-    Second, every [[fresh]] allocation must pick an unused base address so
-    old capabilities never alias new objects. Third, persistence compares
+    Second, every [[fresh]] allocation gets a new generation so that old
+    capabilities never name new objects. Third, persistence compares
     region lists directly rather than memory bytes, because [kept] already
     constrains where steps may write. *)
 
@@ -35,7 +34,7 @@ Open Scope Z_scope.
     step. Each object in the old memory must remain in the new memory either
     unchanged or freed in place with empty bounds. *)
 
-(** A memory transition satisfies [ids] when every base that names a
+(** A memory transition satisfies [ids] when every identity that names a
     [[region]] in m still names a region in m', even if its bounds or
     lifetime state changed. *)
 Definition ids (m m' : Memory.mem) : Prop :=
@@ -46,7 +45,7 @@ Definition ids (m m' : Memory.mem) : Prop :=
     and marks it [Freed] so any later access traps out of bounds. *)
 Definition freed_region (reg : region) : region := mkRegion (r_id reg) (addr (r_id reg)) (r_kind reg) Freed.
 
-(** An object's memory persists from m to m' when no base is ever lost or
+(** An object's memory persists from m to m' when no identity is lost or
     reassigned to another allocation. In [persists], every region in m
     appears in m' either identical or as its [freed_region], which allows
     [persists_access] to replay or trap earlier checks. *)
@@ -54,8 +53,7 @@ Definition persists (m m' : Memory.mem) : Prop :=
   forall b reg, object_region b (m_regions m) = Some reg ->
     object_region b (m_regions m') = Some reg \/ object_region b (m_regions m') = Some (freed_region reg).
 
-(** Looking up base b with [object_region] returns a region whose base
-    field equals b. *)
+(** A successful lookup returns a region with the requested identity. *)
 Lemma object_region_base : forall b rs reg, object_region b rs = Some reg -> r_id reg = b.
 Proof. intros b rs reg E. exact (proj1 (lookup_id _ _ _ E)). Qed.
 
@@ -77,7 +75,7 @@ Lemma persists_same : forall m m', m_regions m' = m_regions m -> persists m m'.
 Proof. intros m m' E b reg H. left. rewrite E. exact H. Qed.
 
 (** When a transition only updates existing regions in place under
-    [region_step] and keeps every base under [ids], the resulting memory
+    [region_step] and keeps every identity under [ids], the resulting memory
     [persists] from the original memory. *)
 Lemma region_ids_persists : forall m m', region_step m m' -> ids m m' -> persists m m'.
 Proof.
@@ -97,15 +95,13 @@ Proof. intros m m' Hl Hi. exact (region_ids_persists _ _ (lifetime_region_step _
 Lemma kept_ids_persists : forall m m', kept m m' -> ids m m' -> persists m m'.
 Proof. intros m m' [Hr _] Hi. exact (region_ids_persists _ _ Hr Hi). Qed.
 
-(** Allocating a new object at a base unused in m leaves all prior objects
-    untouched, so [allocated] persists from m. The [[runtime]]'s [[fresh]]
-    allocator always selects such an unused base. *)
+(** Allocation may retire a heap object, but its [[identity]] still
+    names the same region with empty bounds. *)
 Lemma allocated_persists : forall m q base,
-  (forall r, In r (m_regions m) -> r_base r <> base) -> persists m (allocated m q base).
+  persists m (allocated m q base).
 Proof.
-  intros m q base Hn b reg H. left. cbn [allocated m_regions object_region r_id].
-  destruct (oid_eqb (new_id m base) b) eqn:E; [|exact H].
-  apply oid_eqb_eq in E. subst b. rewrite (unused_id _ _ Hn) in H. discriminate H.
+  intros m q base b reg H. rewrite (lookup_old _ _ _ _ _ H). unfold retire,victim,freed_region,r_base.
+  destruct (req_kind q),(r_kind reg),(r_life reg); auto. destruct (collision q base reg); auto.
 Qed.
 
 (** ### Steps that write keep the regions *)
@@ -274,8 +270,8 @@ Proof.
 Qed.
 
 (** Any allocating operation (`OpAlloc`) produces the exact memory
-    [allocated] for the base chosen by the runtime, leaving every other
-    region untouched. *)
+    [allocated] for the base chosen by the runtime, including any
+    regions that the grant retires. *)
 Lemma op_res_alloc_exact : forall o k xs m q kont,
   op_res o k xs m = Some (OpAlloc q kont) -> forall base, snd (kont base) = allocated m q base.
 Proof.
@@ -285,7 +281,7 @@ Qed.
 
 (** Executing an allocating instruction (`IFresh`) leaves the region list of
     [allocated] for whatever base the runtime picks, preserving all existing
-    objects alongside the new one. *)
+    identities alongside the new one. *)
 Lemma inst_step_fresh_regions : forall ge fr m i q k,
   inst_step ge fr m i = Some (IFresh q k) ->
   forall base, m_regions (snd (k base)) = m_regions (allocated m q base).
@@ -381,9 +377,7 @@ Proof.
   - apply kept_ids_persists.
     + eapply step_next_kept; [rewrite Hge; exact free_kept | exact E].
     + eapply step_next_ids; [rewrite Hge; exact R_free_ids | exact E].
-  - destruct (step_fresh_kept _ _ _ _ E) as [Ha _].
-    destruct (R.fresh_allocation _ _ _ _ _ Hr Ha He Hal) as [(_ & _ & _ & Hnone & _) _].
-    eapply persists_trans; [exact (allocated_persists _ q _ Hnone)|].
+  - eapply persists_trans; [exact (allocated_persists _ q base)|].
     apply persists_same. exact (step_fresh_regions _ _ _ _ E base).
   - apply lifetime_ids_persists; [exact (R.safepoint_lifetime _ _ _ _ Hsp)|].
     intros b reg H. pose proof (R.rooting _ _ _ _ Hsp b) as Hroot.

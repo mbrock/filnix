@@ -172,13 +172,14 @@ Proof.
            exact (conj P (conj Q (conj (or_introl Live) Rest))).
         -- eapply grown_apart; eassumption.
         -- eapply grown_rules; eassumption.
-        -- destruct Held as [Same Slots Space Links]. constructor; try assumption.
+        -- destruct Held as [Same Slots Space Links Pins]. constructor; try assumption.
            ++ intros p cap Root. eapply home_change; [exact (Slots _ _ Root)|reflexivity|auto|auto|intros; split; reflexivity].
            ++ intros x X d r [D|Eq] Region.
               ** specialize (Space x X d r D Region). unfold arrays_of,in_array in *.
                  now rewrite (proj2 (array_on _ _ _ _ _ Objects d r D Region)).
               ** subst d. rewrite Found in Region. injection Region as E. subst r.
                  unfold in_array. lia.
+           ++ intros i Pin. destruct (Pins i Pin) as [Keep R]. split; [now left|exact R].
       * left. left. split; [econstructor; exact Found|right; exists b; split; [reflexivity|now right]].
     + exists K,arrays. split; [auto|]. split; [auto|]. split; [exact State|].
       pose proof (proj1 (proj1 (shadows_at _ _ _ _ _ _ _ _ State) _ _ _ Edge) Ne) as Name.

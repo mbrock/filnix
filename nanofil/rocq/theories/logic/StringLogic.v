@@ -209,7 +209,7 @@ Qed.
 
 (** The module [StringLogicOn] builds string assertions over an existing
     program logic for any [[runtime]] R. *)
-Module StringLogicOn (R : Runtime) (LG0 : LogicSig R).
+Module StringLogicOn (R : SparingRuntime) (LG0 : LogicSig R).
 Module LG := LG0.
 Module L := LG.L.
 Import L LG.
@@ -291,7 +291,7 @@ End StringLogicOn.
 
 (** The module [StringLogic] creates its own program-logic instance,
     then supplies the string assertions from [StringLogicOn]. *)
-Module StringLogic (R : Runtime).
+Module StringLogic (R : SparingRuntime).
 Module LG0 := Logic R.
 Include StringLogicOn R LG0.
 End StringLogic.

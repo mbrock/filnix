@@ -58,24 +58,21 @@ Qed.
 (** Each file adds its own suspended frames to the older registration.
     The callee can use the argument area, so we exclude that loan from
     the bytes it must preserve. *)
-Definition suspend md cs ls parent c D :=
+Definition suspend md cs ls parent c D K :=
   let fresh := projection md cs ls (call_machine parent) (call_machine c) in
-  Footprint (fun x => private D x \/ (private fresh x /\ ~ lent c x))
-    (fun x cap => roots D x cap \/ roots fresh x cap).
+  capture (fun x => private D x \/ (private fresh x /\ ~ lent c x))
+    (fun x cap => roots D x cap \/ roots fresh x cap) c K.
 
 (** The pinned runtime visits every [[lower]] in a nonempty stack array
     in filc_runtime_inlines.h:480–496. A callee must therefore retain
     the objects that these entries name, even if no ordinary slot names
     them. Zero, function addresses and the free singleton need no region. *)
-Definition kept_entries w base s (K : oid -> Prop) m v K' m' := let h := top_link base s in
-  forall p o, frame_chain s h (word_at s (h+8)) p o -> forall i, aux_index s (word_at s o) i ->
-  let a := word_at s (p+16+8*i) in a <> 0 -> forall j, 0 <= j < word_at s a ->
-  let b := word_at s (a+8+8*j) in forall id, addr id = b -> K id -> forall obj, object_region id (m_regions m) = Some obj ->
-  classified w K' m' v b.
+Definition kept_entries w s K m K' m' := forall b,
+  frozen (private (registered_frame w)) s b -> pinned K m b K' m'.
 
 Definition returned_slots w F c v K m := let h := top_link (outer F) v in
   all_slots w K m v (tls (outer F)) (stack v) h (word_at v (h+8)) /\
-  kept_entries w (outer F) (call_machine c) (kept F) (call_memory c) v K m.
+  kept_entries w (call_machine c) (kept F) (call_memory c) K m.
 
 (** The IR reports the memory just before the final return. The caller
     sees that memory after the callee has released its own stack objects.

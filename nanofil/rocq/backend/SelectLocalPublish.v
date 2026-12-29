@@ -11,13 +11,14 @@ Local Open Scope Z_scope.
 Lemma install space rc s u t v m x size base obj root :
   let p := ls_payload obj in let d := ls_aux obj in let pad := ls_padded obj in let n := pad / 8 in
   fst space <= base < snd space -> base + size <= snd space -> fresh m (local_req size) base ->
+  Runtime.freed_empty (m_regions m) ->
   storage rc x = Some (obj,root) -> ls_size obj = size -> 0 <= size <= pad -> pad mod 8 = 0 ->
   d = p + pad + 8 -> (d <= root-8 \/ root <= p-pad) -> immediate_fits S64 n = true ->
   slot_ok rc s u d -> cleared s u t p n -> cleared s t v (d-8) n ->
   installed space rc s (published s v d root n) (allocated m (local_req size) base) x size (new_id m base) /\
   forall i, 0 <= i < pad -> bytes (published s v d root n) (at_slot s d+8+i) mod 256 = 0.
 Proof.
-  intros p d pad n Lo Hi Fresh Storage Size Fits Align D Apart Fit Slot [_ [Payload _]] [_ [Aux Keep]].
+  intros p d pad n Lo Hi Fresh Empty Storage Size Fits Align D Apart Fit Slot [_ [Payload _]] [_ [Aux Keep]].
   unfold storage in Storage. destruct (nm_find _ _) as [o|] eqn:Obj; [|discriminate].
   destruct (slot _ _) as [r|] eqn:Root; [|discriminate]. injection Storage as -> ->.
   assert (Width : pad = 8*n) by (unfold n; pose proof (Z.div_mod pad 8 ltac:(lia)); lia).
@@ -36,22 +37,22 @@ Proof.
   2: { intros i Range. rewrite Unchanged,Aux; [reflexivity| |]; unfold at_slot in *; lia. }
   split; [exact Lo|]. split; [exact Hi|]. split; [exact (proj1 (proj2 Fresh))|].
   split; [cbn [allocated m_regions object_region r_id]; now rewrite Values.oid_eqb_refl|]. split.
-  - intros i Range. apply new_byte; [exact Fresh|change (base <= base+i < base+size); lia].
+  - intros i Range. apply new_byte; [exact Empty|exact Fresh|change (base <= base+i < base+size); lia].
   - exists obj,root. split; [exact Obj|]. split; [exact Size|]. split; [exact Root|].
     split; [unfold contents; cbn [published set_bytes set_reg bytes]; now rewrite read_write_at_same|].
     split.
     + unfold contents. cbn [published set_bytes set_reg bytes]. fold d n.
       rewrite read_write_at_apart,read_write_at_same; [exact Count|]. unfold at_slot. change (Z.of_nat (size_bytes S64)) with 8. lia.
-    + intros i Range. fold p. destruct Fresh as (_ & _ & _ & _ & _ & Clean).
-      destruct (Clean (base+i) ltac:(change (base <= base+i < base+size); lia)) as [Zero Empty].
-      change (bytes (published s v d root n) (at_slot s p+i) mod 256 = m_bytes m (base+i) mod 256). rewrite Zero,Unchanged,Keep,Payload; [reflexivity| | |]; unfold at_slot in *; lia.
+    + intros i Range. fold p. cbn [allocated m_bytes local_req req_extent new_id Values.addr].
+      rewrite (proj2 (Z.leb_le base (base+i)) ltac:(lia)), (proj2 (Z.ltb_lt (base+i) (base+size)) ltac:(lia)).
+      rewrite Unchanged,Keep,Payload; [reflexivity| | |]; unfold at_slot in *; lia.
 Qed.
 
 Lemma initialize_checked {rt code} (a : addresses rt code) c lo l f pl rc b index s u space base x size
     (post : machine -> Prop) :
   within c s -> exit_area rc s u -> get_reg S64 RBP u = stack s - 8 ->
   layout_ok f pl rc x size = true -> fst space <= base < snd space -> base + size <= snd space ->
-  fresh (lc_mem l) (local_req size) base ->
+  fresh (lc_mem l) (local_req size) base -> Runtime.freed_empty (m_regions (lc_mem l)) ->
   (forall obj root t v, let n := ls_padded obj / 8 in
     storage rc x = Some (obj,root) -> cleared s u t (ls_payload obj) n -> cleared s t v (ls_aux obj-8) n ->
     let last := published s v (ls_aux obj) root n in
@@ -59,7 +60,7 @@ Lemma initialize_checked {rt code} (a : addresses rt code) c lo l f pl rc b inde
     (forall i, 0 <= i < ls_padded obj -> bytes last (at_slot s (ls_aux obj)+8+i) mod 256 = 0) -> post last) ->
   trace a c lo l (raction_lines rc b index (AInitializeLocal x)) u post.
 Proof.
-  intros Bounds Area BP Test Lo Hi Fresh Done. pose proof Test as Check. unfold layout_ok in Check.
+  intros Bounds Area BP Test Lo Hi Fresh Empty Done. pose proof Test as Check. unfold layout_ok in Check.
   destruct (storage rc x) as [[obj root]|] eqn:Storage; [|discriminate].
   destruct (checked_slots _ _ _ _ _ _ _ _ _ Test Storage Area) as (D & R & Slots).
   rewrite !andb_true_iff,!Z.leb_le,!Z.eqb_eq in Check.

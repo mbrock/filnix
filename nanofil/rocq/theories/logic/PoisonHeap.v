@@ -189,7 +189,7 @@ Proof. unfold pstep, tstep, inst_tstep, let_tstep. cbn. rewrite /name_eqb term_e
     [[separation-logic]] proof preserves the scratch object's lifetime
     token so that the caller can free the object after the helper returns. *)
 
-Module PoisonHeap (R : Runtime).
+Module PoisonHeap (R : SparingRuntime).
 Module PL := PoisonLogic R.
 Import PL.
 Section proof.

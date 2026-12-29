@@ -27,16 +27,16 @@ Definition back_at {result : FileCall.exit_contract} {OutsideStep : OpenIR.effec
 
 (** An older link survives both calls. The first prefix lets us find
     it in the child's chain, and the child returns both words intact. *)
-Lemma older_holds w md c inner cs ls link v m K ro arrays m' K' ro' arrays' (loan : Z -> Prop) :
+Lemma older_holds w md c inner cs ls link v K ro arrays m' K' ro' arrays' (loan : Z -> Prop) :
   let s := call_machine c in let t := call_machine inner in
-  let D := SelectStubRoots.snapshot md cs (link::ls) c inner (SelectRuntime.registered_frame w) loan in
+  let D := SelectStubRoots.snapshot md cs (link::ls) c inner (SelectRuntime.registered_frame w) loan K in
   SelectRuntime.ready w md c -> stack t <= stack s -> SelectRuntime.metadata_kept w s t ->
-  holds (SelectRuntime.registered_frame w) w c m t K ro arrays ->
+  holds (SelectRuntime.registered_frame w) w c (call_memory inner) t K ro arrays ->
   linked_prefix t (SelectRuntime.top s) (SelectRuntime.top t) (link::ls) ->
   holds D (SelectRuntime.rebind w D) inner m' v K' ro' arrays' ->
   holds (SelectRuntime.registered_frame w) w c m' v K' ro' arrays'.
 Proof.
-  intros s t D Ready Low Meta [Old _ _ Links] [Eq [NZ Tail]] [Bytes Slots Space Survive]. constructor.
+  intros s t D Ready Low Meta [Old _ _ Links Held] [Eq [NZ Tail]] [Bytes Slots Space Survive Returned]. constructor.
   - intros x X. destruct (Old x X) as [A B], (Bytes x (or_introl X)) as [C E].
     exact (conj (eq_trans C A) (eq_trans E B)).
   - intros p cap Root. exact (Slots p cap (or_introl Root)).
@@ -48,6 +48,14 @@ Proof.
     destruct (proj2 (SelectMapChain.initial_shape _ _ _ Ready) _ _ Frame) as (_ & _ & _ & _ & _ & _ & List & _).
     destruct (Before q Q) as [W M], (After q (surviving_storage w s t p o q (stack t+8) Links Meta Frame List ltac:(lia) Q)) as [W' M'].
     exact (conj (eq_trans W' W) (eq_trans M' M)).
+  - intros i Pin. apply Returned. split; [|exact (Held i Pin)].
+    destruct (SelectRuntime.initial_call _ _ _ Ready) as [[_ (spec & u & _ & _ & _ & _ &
+      (_ & (B & _ & _ & _ & Roots & _ & _ & _ & _ & _ & _ & _ & _ & _ & Pins) & _) & _)] _].
+    change (SelectRuntime.top t = link) in Eq. subst link.
+    pose proof (proj2 (frozen_trace _ _ _ _ _ K (call_memory inner) (SelectRuntime.saved_origin t) _ i Roots Meta Links Old
+      (surviving_chain _ _ _ _ _ Links NZ Tail) (proj1 (Pins i Pin))) eq_refl) as (p & o & L & j & Item).
+    exists p,o. split; [exact L|]. exists j. destruct Item as [(I & Span & Word)|A]; [left|now right].
+    split; [exact I|]. split; [intros x X; left; now apply Span|exact Word].
 Qed.
 
 Theorem resume_delivery {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site b xs o m u entry parent before
@@ -56,7 +64,7 @@ Theorem resume_delivery {result : FileCall.exit_contract} {OutsideStep : OpenIR.
   let inner := SelectImport.invoke b xs (lc_mem l) u k in let child := call_machine inner in
   let links := frame_link rc parent :: ls in let F := import_context md c l site b k child links K ro arrays in
   let pop := import_pop (site_args site) in
-  let D := SelectStubRoots.snapshot md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w) loan in
+  let D := SelectStubRoots.snapshot md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w) loan K in
   let W := SelectRuntime.rebind w D in
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   frame_ready l -> local_objects (lf_fn (lc_frame l)) = [] -> external_site ge (config_of (layout_of md) l) site ->
@@ -88,13 +96,13 @@ Proof.
   pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix. rewrite <- Head in Prefix.
   replace (top_link base child) with (top_link child child) in Prefix by (unfold top_link; now rewrite TLS).
   pose proof Saves as (_ & Low & _). pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as Hi.
-  pose proof (older_holds w md c inner (waiting_calls l site) ls (frame_link rc parent) v _ _ _ _ _ _ _ _
+  pose proof (older_holds w md c inner (waiting_calls l site) ls (frame_link rc parent) v K _ _ _ _ _ _
     loan Ready ltac:(change (stack child <= stack base); lia) (metadata_at _ _ _ _ _ _ _ _ Prior)
     (outside_at _ _ _ _ _ _ _ _ Prior) Prefix Held) as Old.
   destruct Held as [Private Typed _ Survive]. fold child in BP,Regs,Top,Child,Private.
   assert (Scan : SelectMap.mapped_slots w base K' m v).
   { split.
-    2: { split; [exact Slots|]. refine (SelectAuxDelivery.resume_arrays w base child K (lc_mem l) v K' m TLS _ Survive
+    2: { split; [exact Slots|]. refine (SelectAuxDelivery.resume_arrays w base child K (lc_mem l) v K' m _ TLS _ Survive
            (metadata_at _ _ _ _ _ _ _ _ Prior) (SelectContext.metadata_intact _ _ _ _ _ _ _ Heap) (proj2 (proj2 (proj2 Context))) _ More).
          - fold base in Hi. lia.
          - unfold top_link in Top |- *. now rewrite TLS in Top. }

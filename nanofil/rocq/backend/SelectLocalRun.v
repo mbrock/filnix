@@ -87,7 +87,7 @@ Proof.
   cbn [at_inst lc_frame lf_fn lf_store] in P,R,Image. rewrite Plan in P. injection P as <-. rewrite Ctx in R. injection R as <-.
   unfold function_placement in Image. rewrite Plan,Ctx in Image.
   rewrite Lines. refine (initialize_checked a c _ curr (fn x) (lowered x) (context x) _ _ (call_machine c) u space base id n done
-    (bounds_at _ _ _ _ _ _ _ _ State) (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) (proj1 (body_frame _ _ _ _ _ Image)) Layout (conj Low Strict) High Fresh _).
+    (bounds_at _ _ _ _ _ _ _ _ State) (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) (proj1 (body_frame _ _ _ _ _ Image)) Layout (conj Low Strict) High Fresh (proj1 (proj2 Replay)) _).
   intros obj root t v count Storage Payload Shadow final [Installed Zero].
   pose proof (SelectLocalApart.writes_inside _ _ _ _ _ _ _ _ _ _ _ Layout Storage Payload Shadow) as Private.
   assert (Shape : final = set_bytes (bytes final) (set_reg S64 RAX (at_slot (call_machine c) (ls_aux obj)) u)).
@@ -96,11 +96,11 @@ Proof.
   destruct Roots as (K & ro & arrays & Heap & [Excluded Homes] & Cells & _ & [Pages Scanned] & Lock).
   assert (Scan : SelectMap.mapped_slots w (call_machine c) (fun d => K d /\ d <> new_id m base) (lc_mem next) u).
   { eapply SelectAuxCut.grow with (K:=K) (m:=m); [exact (conj Pages Scanned)|].
-    intros y ob LiveY Found. destruct (old_region m base n (unused_id m base (proj1 (proj2 (proj2 (proj2 Fresh))))) y ob Found) as [New Ne].
+    intros y ob LiveY Found. destruct (old_region m base n (unused_id m base) y ob Found) as [New Ne].
     split; [now split|now exists ob]. }
   assert (Keep : SelectRetained.retained_on w md c next u (fun d => K d /\ d <> new_id m base) ro arrays).
   { refine (retain_local w md c curr next u K ro arrays base n Ready _ (local_begin space m base n Low Strict Pos High Fresh)
-      eq_refl (unused_id m base (proj1 (proj2 (proj2 (proj2 Fresh))))) Heap). now rewrite <- Fn. }
+      eq_refl (unused_id m base) Fresh (proj1 (proj2 Replay)) Heap). now rewrite <- Fn. }
   assert (Exclude : SelectRetained.excludes_locals (lc_frame next) (fun d => K d /\ d <> new_id m base)).
   { intros y size d InY Eq [InK Different]. cbn [next at_inst lc_frame lf_locals] in Eq. rewrite lookup_put_name in Eq.
     destruct (name_eqb y id); [congruence|exact (Excluded y size d InY Eq InK)]. }
@@ -111,7 +111,7 @@ Proof.
     Keep Exclude (Transfer K ro Cells) Origins Valid At Scan Lock
     (SelectAuxPrivate.live_headers w md c curr _ _ _ _ Live ltac:(reflexivity) ltac:(discriminate) Plan Ctx) Alive
     (fresh_homes w md c (fn x) _ _ st locals (b_label b) ins rest (b_jump b) m fuel u final K ro id n base obj root
-      Plan Ctx Homes Layout Storage Fresh Zero Private)) as [Frame Roots].
+      Plan Ctx Live Homes Layout Storage Fresh Zero Private)) as [Frame Roots].
   unfold done. constructor; try assumption.
   - unfold backed. now rewrite Map.
   - apply running; [|now exists (call_machine c)|exact Begin]. split; [reflexivity|]. split; [intro No; now elim (Has No)|]. split; [exact Neg|intros; discriminate].

@@ -4,8 +4,8 @@
     ([ExternalCalls](../external/ExternalCalls.v)). A [local_effect] step
     writes bytes and [[aux]] capability slots within the address spans the
     call is allowed to touch, and may free heap objects the contract is
-    allowed to release. A fresh allocation step creates a new heap object
-    at an unregistered [[fresh]] address.
+    allowed to release. Each [[fresh]] allocation creates a heap object
+    with a new identity.
 
     In the program logic ([Logic](Logic.v)), a proof tracks the memory
     pieces the caller owns in a side map ([[ghost-state|ghost state]])
@@ -280,18 +280,18 @@ End Local.
 
 (** ## An allocation
 
-    Besides local-effect steps, an external call can allocate new heap
-    objects at [[fresh]] base addresses. Because every object owned by the
-    caller is already registered in memory, a newly allocated object at an
-    unregistered address cannot collide with any object the caller owns. *)
+    An external call can allocate new heap objects. Every object the
+    caller owns already has a registered identity. Each grant chooses a
+    new generation, so the caller cannot own that identity yet. *)
 
-(** Allocating a new heap object leaves every other live object at the same
-    region bounds it had before the allocation. *)
+(** Any other object still live after a grant had the same bounds before it. *)
 Lemma allocated_live_back : forall m q base b reg,
   new_id m base <> b -> live_at (allocated m q base) b reg -> live_at m b reg.
 Proof.
   intros m q base b reg Hne [E L]. rewrite object_region_allocated in E.
-  rewrite (proj2 (oid_eqb_neq _ _) Hne) in E. split; assumption.
+  rewrite (proj2 (oid_eqb_neq _ _) Hne) in E.
+  destruct (object_region b (m_regions m)) eqn:R; [|discriminate].
+  injection E as <-. unfold retire in *. destruct (victim q base r); [discriminate|now split].
 Qed.
 
 (** Because every object tracked by the caller is already registered in
@@ -306,7 +306,7 @@ Proof.
   intros E. apply (agree_piece_registered m l v Hm (Ha l v Hh)). rewrite <- E. exact Hn.
 Qed.
 
-(** An unregistered base address cannot belong to any object the caller
+(** An unregistered identity cannot belong to any object the caller
     already owns, so recording it among the call's newly allocated objects
     preserves disjointness from the caller's identities. *)
 Lemma unregistered_apart : forall m h base bs,

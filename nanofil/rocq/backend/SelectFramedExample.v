@@ -338,7 +338,8 @@ Proof.
     split; [exact Plan|]. split; [exact Name|]. split; [exact Mem|]. split; [exact S|].
     split; [|exact Args]. split; [exact Well|]. split; [|exact Rest]. exists K.
     refine (conj Heap (conj Away (conj Roots (conj _ (conj Data (conj Loader (conj Shadows
-      (conj Meta (conj Out (conj Number (conj Space Slots))))))))))).
+      (conj Meta (conj Out (conj Number (conj Space (conj Slots _)))))))))))).
+    2: { intros id Bad. contradiction. }
     unfold public_packet. cbn zeta. apply paired_one.
     split; [reflexivity|]. exists 0. split; [reflexivity|]. left. left. split; [constructor|now left].
   - split; reflexivity.
@@ -499,7 +500,7 @@ Proof.
   - intros x X. change (131352 <= x < 131360) in X. split; [|intros; discriminate].
     change (~ (131072-stack_slack <= x < 131336+8+8*0 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). lia.
   - split; [intros p cap Bad; contradiction|]. split; [intros x X b obj Bad; contradiction|].
-    intros p cap Bad. contradiction.
+    split; [intros p cap Bad|intros i Bad]; contradiction.
 Qed.
 
 Lemma must_change t : word_at t (top v + 8) = reg64_at v RSI -> ~ frame_unchanged saved v t.

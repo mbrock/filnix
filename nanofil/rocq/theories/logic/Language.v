@@ -42,7 +42,7 @@ From Nanofil Require Import Term Syntax Values Memory Runtime Ops Semantics Run 
 
 (** The module [Language] presents function calls and external contracts
     as an Iris language over the chosen runtime R. *)
-Module Language (R : Runtime).
+Module Language (R : SparingRuntime).
 Module P := Panics R.
 Module RM := P.RM.
 Module M := ExternalMachine R.

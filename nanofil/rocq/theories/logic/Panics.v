@@ -123,7 +123,8 @@ Definition safe_step (inv : config -> Prop) (m : mem) (r : step_result) : Prop :
   match r with
   | Next c' => inv c'
   | Done o => ~ failure o
-  | Fresh q k => 0 <= req_extent q /\ forall base, fresh m q base -> inv (k base)
+  | Fresh q k => 0 <= req_extent q /\ forall base, fresh m q base ->
+      (forall i r, object_region i (m_regions m) = Some r -> victim q base r = false) -> inv (k base)
   | Stuck _ => False
   end.
 
@@ -137,7 +138,7 @@ Definition safe_step (inv : config -> Prop) (m : mem) (r : step_result) : Prop :
 
 (** The functor [Panics] defines [never_panics] and its invariant proof
     rule for any implementation of the Fil-C [Runtime] interface. *)
-Module Panics (R : Runtime).
+Module Panics (R : SparingRuntime).
 Module RM := Machine R.
 
 (** Given a module and its initialized global variables, [program_genv]
@@ -192,7 +193,7 @@ Proof.
     - rewrite E in Hr. exact Hr.
     - rewrite E in Hr. destruct (step_fresh_kept _ _ _ _ E) as [Ha _].
       destruct (R.fresh_allocation _ _ _ _ _ Hr0 Ha He Hal) as [Hfresh _].
-      exact (proj2 Hr base Hfresh).
+      exact (proj2 Hr base Hfresh (R.no_victim _ _ _ _ _ Hal Hr0 Ha)).
     - exact (Hsp c s s' m' H0 Hr0 Hdue Hsp'). }
   destruct (Hgen _ _ Hreach (conj (Hinv fuel) Hready)) as [Hst Hrs].
   unfold fails. pose proof (Hstep _ _ Hst Hrs) as Hr.

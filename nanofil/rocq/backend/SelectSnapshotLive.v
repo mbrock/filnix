@@ -42,12 +42,12 @@ Proof.
   eapply home_change; [exact Root|reflexivity|auto|auto|exact Meta].
 Qed.
 
-Lemma live w md rt c l entry u v t cs ls g first bs st fuel m K ro arrays more flags arr final :
+Lemma live w md rt c l entry u v t cs ls g first bs st fuel m K ro more flags arr final :
   let s := call_machine c in let fr := mkLFrame g st [] None (Enter (b_label first) None) in
   let next := mkLConfig fr cs m fuel in
   ready w md c -> cs <> [] -> fn_blocks g = first::bs -> local_objects g = [] ->
   chain md s cs entry entry ls -> Forall2 (SelectSuspended.caller md rt entry) cs ls ->
-  Forall2 (waiting w md K (lc_mem l) ro entry) cs ls -> retained_on w md c l entry K ro arrays ->
+  Forall2 (waiting w md K (lc_mem l) ro entry) cs ls -> metadata_kept w s entry ->
   chain md s cs t t ls -> (forall p, stack entry <= p < stack s+8 -> bytes t p = bytes entry p) ->
   extends K (lc_mem l) ro more m flags -> (forall d, more d -> final d) ->
   retained_on w md c next v final flags arr -> incoming_roots w md final m flags t fr ->
@@ -62,7 +62,7 @@ Proof.
   destruct (below _ _ _ _ _ _ _ _ _ Ready Thread TLS Low Head Top Links Slots Grow Map Change High) as [Linked Scan].
   pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready Held Map Change) as New.
   assert (Meta : metadata_kept w entry t).
-  { intros x X. destruct (metadata_at _ _ _ _ _ _ _ _ Old _ X) as [A B], (metadata_at _ _ _ _ _ _ _ _ New _ X) as [C D]. now rewrite A,B,C,D. }
+  { intros x X. destruct (Old _ X) as [A B], (metadata_at _ _ _ _ _ _ _ _ New _ X) as [C D]. now rewrite A,B,C,D. }
   split; [|split; [now apply (SelectSuspended.keep_callers _ _ _ _ _ _ _ _ Chain Parents)|exact Linked]].
   exists final,flags,arr. split; [exact New|]. split; [now apply empty_locals|]. split.
   - apply at_cut; [exact (SelectForwardWindow.arrival _ _ _ _ Blocks)|].

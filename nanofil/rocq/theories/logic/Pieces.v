@@ -216,39 +216,41 @@ Proof. split; reflexivity. Qed.
 
 (** ## Allocation
 
-    When the program allocates a new object at a [[fresh]] base address, the
-    memory gains a new live region without disturbing existing objects. This
-    section shows how allocation updates the region table and preserves
-    address disjointness among live objects. *)
+    An allocation can take the address of an older object. The allocator
+    retires any live object that would overlap the new one. *)
 
 (** After allocating a request at a base address, looking up that base
     identity returns the newly created live region, while looking up any
-    other identity returns the region it had before. *)
+    other identity accounts for possible retirement. *)
 Lemma object_region_allocated : forall m q base b,
   object_region b (m_regions (allocated m q base)) =
   if oid_eqb (new_id m base) b then Some (mkRegion (new_id m base) (base + req_extent q) (req_kind q) Live)
-  else object_region b (m_regions m).
-Proof. intros m q base b. reflexivity. Qed.
+  else option_map (retire q base) (object_region b (m_regions m)).
+Proof. intros. cbn [allocated m_regions object_region r_id]. now rewrite lookup_retire. Qed.
 
-(** Because a [[fresh]] base address is chosen so that its byte range does
-    not overlap any existing region, allocating a new object at a fresh base
-    preserves [live_disjoint]. *)
+(** Any old region that is still live lies outside the new object. *)
 Lemma live_disjoint_allocated : forall m q base,
   live_disjoint m -> fresh m q base -> 0 <= req_extent q -> live_disjoint (allocated m q base).
 Proof.
   intros m q base Hd Hf Hq b1 r1 b2 r2 [E1 L1] [E2 L2] Hne.
-  destruct Hf as (_ & _ & _ & _ & Hover & _).
+  destruct Hf as (_ & _ & _ & Hover).
+  assert (Old : forall i r, option_map (retire q base) (object_region i (m_regions m)) = Some r ->
+    r_life r = Live -> live_at m i r /\ (base + req_extent q <= addr i \/ r_end r <= base)).
+  { intros i r. destruct (object_region i (m_regions m)) as [reg|] eqn:R; [|discriminate].
+    intros [= <-]. unfold retire. destruct (victim q base reg) eqn:V; [discriminate|].
+    intro L. split; [now split|]. specialize (Hover i reg R L).
+    unfold collision,r_base in Hover. rewrite (proj1 (lookup_id _ _ _ R)),orb_true_iff,andb_true_iff,!Z.ltb_lt in Hover.
+    destruct (Z_le_gt_dec (base + req_extent q) (addr i)); [now left|]. right.
+    destruct (Z_le_gt_dec (r_end reg) base); [assumption|]. specialize (Hover ltac:(right; lia)). congruence. }
   rewrite object_region_allocated in E1, E2.
   destruct (oid_eqb (new_id m base) b1) eqn:B1, (oid_eqb (new_id m base) b2) eqn:B2;
     try (apply oid_eqb_eq in B1; subst b1); try (apply oid_eqb_eq in B2; subst b2).
   - congruence.
   - injection E1 as <-. cbn [r_end new_id addr].
-    specialize (Hover b2 r2 E2). destruct (Z_le_gt_dec (base + req_extent q) (addr b2)); [left; lia|].
-    destruct (Z_le_gt_dec (r_end r2) base); [right; lia|]. exfalso. apply Hover. lia.
+    exact (proj2 (Old _ _ E2 L2)).
   - injection E2 as <-. cbn [r_end new_id addr].
-    specialize (Hover b1 r1 E1). destruct (Z_le_gt_dec (r_end r1) base); [left; lia|].
-    destruct (Z_le_gt_dec (base + req_extent q) (addr b1)); [right; lia|]. exfalso. apply Hover. lia.
-  - exact (Hd b1 r1 b2 r2 (conj E1 L1) (conj E2 L2) Hne).
+    apply or_comm. exact (proj2 (Old _ _ E1 L1)).
+  - exact (Hd b1 r1 b2 r2 (proj1 (Old _ _ E1 L1)) (proj1 (Old _ _ E2 L2)) Hne).
 Qed.
 
 (** ## Safepoints

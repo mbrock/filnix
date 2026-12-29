@@ -39,7 +39,7 @@ Lemma deliver w F label xs m s :
   delivered_with F (rebind w D) target_env c (continuation F) (answer s) (Ret (WInt 9)) m.
 Proof.
   intros Stable c (Links & _ & _ & ((ls & End) & Frames) & Words) (Pc & _ & _ & Back & _ & Limit & TLS & _ & Heap & Lock & _ & _ & _ & _ & _ & _ & Args & _)
-    thread D [(_ & _ & _ & Roots & Sep) _].
+    thread D ((_ & _ & _ & Roots & Sep) & _ & _ & Pins).
   cbn [c call_function call_arguments nine fn_params] in Args.
   inversion Args as [|p x ps ys Cast Tail]; subst. inversion Tail; subst.
   destruct x as [i| |]; try discriminate.
@@ -62,7 +62,7 @@ Proof.
   change (tls s = tls (outer F)) in TLS. split; [rewrite <- TLS; exact Lock|]. split; [exact Back|].
   split; [rewrite <- TLS; exact Limit|]. split.
   { set (h := top_link (outer F) s).
-    split; [|intros p o L idx I; cbn zeta; intros NZ j J id Eq Live obj At; right; left; exists id,obj; auto].
+    split; [|intros b Word id obj Eq Live At; split; [exact Live|now exists obj]].
     destruct (same_chain s (answer s) h (word_at s (h+8)) ls End
       ltac:(intros; split; [reflexivity|intros; reflexivity])) as [Next Lift].
     split; [split; [now exists ls|]|].
@@ -80,4 +80,5 @@ Proof.
       eq_refl (fun _ H => conj H eq_refl) (fun _ _ _ _ => eq_refl) (fun _ _ => conj eq_refl eq_refl)).
   - exact Sep.
   - intros; split; [reflexivity|split; [reflexivity|intros; now split]].
+  - intros key Pin. exact (proj2 (proj1 (Pins key) Pin)).
 Qed.

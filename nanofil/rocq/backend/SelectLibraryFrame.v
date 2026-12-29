@@ -20,7 +20,7 @@ Theorem protect w md os {rt} (a : addresses rt (output_lines os)) ge c l site b 
   let inner := mkFunctionCall (symbol_name b) (callee b) xs m child in
   let cs := waiting_calls l site in let nodes := frame_link rc s :: ls in
   let F := import_context md c l site b k child nodes K ro arrays in
-  let D := snapshot md cs nodes c inner (registered_frame w) (reserved child) in
+  let D := snapshot md cs nodes c inner (registered_frame w) (reserved child) K in
   program_ok md ge -> ready w md c -> honest w rt -> open_reached LinkedIR.E_boundary md ge c l ->
   open_replay LinkedIR.E_boundary md ge c l -> active_frame w md os a c s l u -> backed c u -> In (IFunc f) md ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
@@ -125,7 +125,8 @@ Proof.
         Trace ltac:(change (limit base - stack_slack <= stack child <= stack entry); lia) TLS
         ltac:(intros x [Loan|Loan]; [left; lia|right; right; unfold cc in Loan; now rewrite TLS in Loan])
         ltac:(intros x X; fold base in X; apply Away; lia)) as ([thread Confined] & Number & Caches).
-      exists thread. split; [|split; intros; reflexivity]. split; [exact Confined|]. split; [exact Number|]. split; [exact Caches|].
+      exists thread. split; [|split; [intros; reflexivity|split; intros; reflexivity]].
+      split; [exact Confined|]. split; [exact Number|]. split; [exact Caches|].
       destruct (outside_at _ _ _ _ _ _ _ _ New) as [_ Prior OldSpace _]. split.
       * intros x cap [A|A]; [exact (Prior x cap A)|exact (Current x cap A)].
       * intros x [A|[A _]]; [exact (OldSpace x A)|exact (Separate x A)].

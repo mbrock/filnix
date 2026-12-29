@@ -106,12 +106,13 @@ Theorem collect_frame w md rt c l s v ls origin which pl rc K ro arrays original
 Proof.
   intros lf f sy m small Valid Plain Reads Ready Honest Map Chain All Range Thread Head Fn Plan Ctx Framed Body Kind Symbol Kept Active Suspended.
   pose proof (body_frame _ _ _ _ _ Body) as Frame.
-  destruct (collecting _ _ _ _ _ _ _ _ origin Kept) as [Retained Roots].
-  { eapply numbered_trace; [exact Ready|exact Kept|exact Head|].
-    pose proof (suspended_prefix _ _ _ _ _ _ _ Chain Frame) as Prefix.
-    rewrite Framed in Prefix.
-    assert (Eq : top v = top_link s v) by (change (top_link v v = top_link s v); unfold top_link; now rewrite Thread).
-    rewrite Eq. exact Prefix. }
+  pose proof (suspended_prefix _ _ _ _ _ _ _ Chain Frame) as Prefix.
+  rewrite Framed in Prefix.
+  assert (Eq : top v = top_link s v) by (change (top_link v v = top_link s v); unfold top_link; now rewrite Thread).
+  rewrite <- Eq in Prefix.
+  destruct (collecting _ _ _ _ _ _ _ _ origin Kept
+    (numbered_trace _ _ _ _ _ _ _ _ _ _ Ready Kept Head Prefix)
+    (pin_at_cut _ _ _ _ _ _ _ _ _ _ Ready Kept Head Prefix)) as [Retained Roots].
   split; [exact Retained|]. split; [exact Roots|]. split.
   - apply SelectRoots.traced_demands; [exact Active|]. intros n d Class Need _ Slot.
     pose proof (active_word w md rt c l s v ls origin pl rc which n d Valid Ready Map Chain Range Thread Head Fn Plan Ctx Framed Body Kind Symbol Class Slot) as Root.

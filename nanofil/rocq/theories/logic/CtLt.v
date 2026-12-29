@@ -131,7 +131,7 @@ Proof.
   left; split; reflexivity.
 Qed.
 
-Module CtLt (R : Runtime).
+Module CtLt (R : SparingRuntime).
 Module PL := PoisonLogic R.
 Import PL.
 Section proof.

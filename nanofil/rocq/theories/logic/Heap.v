@@ -21,7 +21,7 @@
     The map [agrees] with physical memory when every
     recorded value matches what the machine currently stores for that
     object. Because every entry in the map belongs to an object that has
-    already been allocated, a [[fresh]] allocation at an unused base address
+    already been allocated, the new generation of a [[fresh]] allocation
     never collides with any existing entry in the map.
 
     ## Preserving agreement across stores and allocations
@@ -34,7 +34,7 @@
     instruction writes an 8-byte integer or a pointer into a live object,
     the store only changes the byte and capability entries at those offsets
     and leaves every other entry in the map matching physical memory.
-    Likewise, allocating a new object at a fresh address or running a
+    Likewise, allocating without retiring any live object or running a
     garbage-collection [[poll|safepoint]] preserves all existing entries. On
     top of that map, [pts] represents exclusive ownership of a list of
     pieces for reading and writing, while [ptsq] splits ownership into
@@ -564,8 +564,7 @@ Qed.
 Lemma overwrite_app ps qs h : overwrite (ps ++ qs) h = overwrite ps (overwrite qs h).
 Proof. induction ps as [|[l v] ps IH]; cbn; [reflexivity | rewrite IH; reflexivity]. Qed.
 
-(** Every piece created by [obj_ps] for a newly allocated object has that
-    object's base address as its identity. *)
+(** Every piece created by [obj_ps] carries the object's address and generation. *)
 Lemma obj_ps_id base q l v : (l, v) ∈ obj_ps base q -> piece_id l = base.
 Proof.
   unfold obj_ps. intros Hin. apply elem_of_cons in Hin as [[= -> ->] | Hin]; [reflexivity|].
@@ -602,7 +601,10 @@ Qed.
 Lemma obj_ps_agree m q base l v :
   Memory.fresh m q base -> 0 <= req_extent q -> (l, v) ∈ obj_ps (new_id m base) q -> agree_piece (allocated m q base) l v.
 Proof.
-  intros Hf Hq Hin. destruct Hf as (_ & _ & _ & _ & _ & Hz). unfold obj_ps in Hin.
+  intros Hf Hq Hin. unfold obj_ps in Hin.
+  assert (Hz : forall a, base <= a < base + req_extent q ->
+    m_bytes (allocated m q base) a = 0 /\ m_aux (allocated m q base) a = CNone).
+  { intros a [A B]. cbn [allocated m_bytes m_aux]. rewrite (proj2 (Z.leb_le _ _) A) (proj2 (Z.ltb_lt _ _) B). auto. }
   apply elem_of_cons in Hin as [[= -> ->] | Hin].
   - cbn [agree_piece]. unfold live_at. rewrite object_region_allocated oid_eqb_refl. split; reflexivity.
   - apply elem_of_app in Hin as [Hin | Hin]; apply list_elem_of_fmap in Hin as (i & [= -> ->] & Hi);
@@ -614,49 +616,56 @@ Proof.
     + left. exact Ha.
 Qed.
 
-(** Allocating a new object at an unregistered base address leaves all
-    existing regions unchanged, so any capability that pointed to a freed
-    object before the allocation still points to a freed object afterward. *)
+(** A grant leaves every freed region unchanged. An old capability
+    still names that region even if the grant takes its address. *)
 Lemma freed_in_allocated m q base c :
   object_region (new_id m base) (m_regions m) = None -> freed_in (m_regions m) c -> freed_in (m_regions (allocated m q base)) c.
 Proof.
   intros Hn (b & reg & Hc & E & L). exists b, reg. split; [exact Hc|]. split; [|exact L].
-  rewrite object_region_allocated. destruct (oid_eqb (new_id m base) b) eqn:Eq; [apply oid_eqb_eq in Eq; subst b|]; [congruence|exact E].
+  rewrite (lookup_old _ _ _ _ _ E). unfold retire,victim. rewrite L. destruct (req_kind q),(r_kind reg); reflexivity.
 Qed.
 
-(** Likewise, if dereferencing a capability already trapped like a freed
-    object before a new allocation at an unused base address, it continues
-    to trap after the allocation. *)
+(** A grant that retires no object preserves every trap that the caller
+    could already establish for a freed pointer. *)
 Lemma traps_as_freed_allocated m q base c :
-  object_region (new_id m base) (m_regions m) = None -> traps_as_freed (m_regions m) c ->
+  (forall i r, object_region i (m_regions m) = Some r -> victim q base r = false) ->
+  traps_as_freed (m_regions m) c ->
   traps_as_freed (m_regions (allocated m q base)) c.
 Proof.
-  intros Hn H a size r align Hs. rewrite <- (H a size r align Hs). unfold cap_access_res.
-  destruct c as [|b|b|f|n]; try reflexivity;
-    (rewrite object_region_allocated; destruct (oid_eqb (new_id m base) b) eqn:Eq; [apply oid_eqb_eq in Eq; subst b|]; [|reflexivity]);
-    specialize (H a size r align Hs); unfold cap_access_res in H; rewrite Hn in H; discriminate.
+  intros Safe H a size r align Hs. specialize (H a size r align Hs).
+  unfold cap_access_res in *. destruct c as [|b|b|f|n]; try exact H;
+    destruct (object_region b (m_regions m)) eqn:E; try discriminate;
+    rewrite (allocated_old_region m q base _ _ Safe E); exact H.
 Qed.
 
-(** Allocating a new object at an unused base address leaves every
-    previously allocated object's bounds, bytes, and capabilities untouched.
-    Every recorded piece from before the allocation therefore still matches
-    physical memory. *)
+(** When a grant retires no object, every live object's bounds, bytes
+    and capabilities stay intact. Every recorded piece therefore still
+    matches physical memory. *)
 Lemma agree_piece_allocated m q base l v :
-  object_region (new_id m base) (m_regions m) = None -> agree_piece m l v -> agree_piece (allocated m q base) l v.
+  Memory.fresh m q base ->
+  (forall i r, object_region i (m_regions m) = Some r -> victim q base r = false) ->
+  agree_piece m l v -> agree_piece (allocated m q base) l v.
 Proof.
-  intros Hn.
+  intros (_ & _ & _ & Fresh) Safe. pose proof (unused_id m base) as Hn.
+  assert (Outside : forall b reg o, object_region b (m_regions m) = Some reg -> r_life reg = Live ->
+    0 <= o -> addr b + o < r_end reg -> ((base <=? addr b + o) && (addr b + o <? base + req_extent q)) = false).
+  { intros b reg o R L P Q. apply Bool.not_true_iff_false. rewrite Bool.andb_true_iff Z.leb_le Z.ltb_lt.
+    intro H. specialize (Fresh b reg R L). rewrite (Safe _ _ R) in Fresh. apply Bool.diff_true_false. symmetry. apply Fresh.
+    unfold collision,r_base. rewrite (proj1 (lookup_id _ _ _ R)) Bool.orb_true_iff Bool.andb_true_iff !Z.ltb_lt. right. lia. }
   assert (Ho : forall b, object_region b (m_regions m) <> None ->
             object_region b (m_regions (allocated m q base)) = object_region b (m_regions m)).
-  { intros b Hb. rewrite object_region_allocated. destruct (oid_eqb (new_id m base) b) eqn:Eq; [apply oid_eqb_eq in Eq; subst b|]; [contradiction|reflexivity]. }
+  { intros b Hb. destruct (object_region b (m_regions m)) eqn:E; [eapply allocated_old_region; eauto|contradiction]. }
   destruct l as [b|b o|b o|k], v as [reg|x|c| |p t|cd|sq sp|ga gi|op]; cbn [agree_piece]; try tauto;
     unfold live_at, registered, in_live.
   - intros [E L]. rewrite Ho; [|congruence]. auto.
   - intros Hr. rewrite Ho; exact Hr.
-  - intros [Hr Hin]. rewrite Ho; [|exact Hr]. split; [exact Hr | exact Hin].
+  - intros [Hr Hin]. rewrite Ho; [|exact Hr]. split; [exact Hr|]. intros reg E L.
+    destruct (Hin reg E L) as (P & Q & X). cbn [allocated m_bytes]. rewrite (Outside _ _ _ E L P Q). auto.
   - intros [Hr Hin]. rewrite Ho; [|exact Hr]. split; [exact Hr|]. intros reg E L.
     destruct (Hin reg E L) as (Ho' & He & Hx). split; [exact Ho'|]. split; [exact He|].
-    destruct Hx as [Hx | [Hf Ht]]; [left; exact Hx|right].
-    split; [exact (freed_in_allocated _ _ _ _ Hn Hf) | exact (traps_as_freed_allocated _ _ _ _ Hn Ht)].
+    unfold aux_holds. cbn [allocated m_aux]. rewrite (Outside _ _ _ E L Ho' He).
+    destruct Hx as [Hx | [Hf Ht]]; [now left|right].
+    split; [exact (freed_in_allocated _ _ _ _ Hn Hf) | exact (traps_as_freed_allocated _ _ _ _ Safe Ht)].
 Qed.
 
 (** ## Owning pieces

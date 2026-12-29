@@ -112,7 +112,7 @@ Theorem cross_ready w src md o F c thread D caller_rt {rt code} (a : line_addres
   sites_for (rebind w D) md c a -> ready_at_link (rebind w D) md c a.
 Proof.
   intros base v Valid Ready Honest (Static & Fast & Imports & Local & Values & Locals & Member & Fixed & spec & Plan & Label & Range)
-    Base Loan Nested Wire Entry Links Rows Slots Args [(Bound & Numbers & Caches & Typed & Space) _] Sites. split; [|exact Sites].
+    Base Loan Nested Wire Entry Links Rows Slots Args ((Bound & Numbers & Caches & Typed & Space) & _ & _ & Pins) Sites. split; [|exact Sites].
   destruct (ready_entered _ _ _ _ Honest Ready) as (_ & Outer & _).
   pose proof Entry as (_ & Low & _ & Back & _ & Limit & Thread & Depth & State & Free & _ & _ & _ &
     Bytes & Fit & Empty & Classes & Packet).
@@ -123,7 +123,7 @@ Proof.
   fold base in Cover. rewrite <- Base in Cover. pose proof (cross_apart _ _ _ Entry Cover) as Apart.
   pose proof (private_inside_heap _ _ _ Entry) as Private.
   pose proof (Private v eq_refl (fun _ _ => conj eq_refl eq_refl)) as Heap.
-  pose proof (traced_apart _ _ _ _ _ _ _ (saved_origin v) Apart Heap) as Small.
+  pose proof (narrow_apart _ _ _ _ _ _ _ (traced w (kept F) v (saved_origin v) (call_memory c)) Apart Heap) as Small.
   pose proof (initial_cc _ _ _ Ready) as Inline.
   constructor.
   - split.
@@ -131,7 +131,7 @@ Proof.
       refine (conj Plan (conj Label (conj eq_refl (conj eq_refl (conj _ Fixed))))).
       destruct (cross_entry _ _ _ Entry Below _ _ _ Outer Base Loan _ Range) as [Check Map].
       split; [exact Check|]. split; [|rewrite <- Limit in Low; exact (conj Low Map)].
-      exists (live w (kept F) v (call_memory c)). split; [intros t M P; apply traced_heap,Private; assumption|]. split.
+      exists (live w (kept F) v (call_memory c)). split; [intros t M P; apply narrow_heap; [exact (through_shadow w (kept F) v (saved_origin v) (call_memory c))|now apply Private]|]. split.
       * intros x X. exact (Small x (protect_reserved _ _ _ _ _ _ _ X)).
       * split; [exact (cross_inputs _ _ _ Entry Below _ _ _ Outer Base Loan _ Inline (fun _ H => proj1 H))|].
         split.
@@ -146,7 +146,13 @@ Proof.
         split; [exact (cross_origins _ _ _ _ _ Static Outer Base Entry)|]. split.
         { apply rules_same. eapply shadow_transport; [exact (cross_rules _ _ _ Entry Cover)|intros b [B _]; exact B|reflexivity|reflexivity|reflexivity|reflexivity|auto]. }
         split; [apply apart_same; exact Small|]. split; [intros x X; exact (conj (proj2 (Bound x X)) (Caches x X))|].
-        split; [exact Numbers|]. split; [|exact (scan_typed _ _ _ _ _ _ Heap (proj1 Scan) Numbers Typed)].
+        split; [exact Numbers|]. split.
+        2: { split; [exact (scan_typed _ _ _ _ _ _ Heap (proj1 Scan) Numbers Typed)|].
+             intros i Pin. destruct (proj1 (Pins i) Pin) as [Word [I [obj Fnd]]].
+             split; [exact Word|]. split; [split; [exact I|]|now exists obj].
+             pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ I Fnd)).
+             refine (proj1 (frozen_trace w v v _ _ (kept F) (call_memory c) (saved_origin v) (private D) i
+               (scan_roots _ _ _ _ Scan Aux) _ _ _ _ Word) ltac:(lia)); intros; repeat split; try reflexivity; assumption. }
         intros x X b obj [B _] O. unfold in_array,arrays_of. rewrite (proj2 (array_on _ _ _ _ _ (before _ _ _ Entry) b obj B O)).
         exact (Space x X b obj B O).
     + split; [exact Classes|]. intros g i G I. rewrite Limit. exact (depths _ _ _ _ Static g i G I).

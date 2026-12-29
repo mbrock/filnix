@@ -426,16 +426,22 @@ Qed.
 
 Lemma agree_ppiece_allocated m pm paux q base l v :
   Memory.fresh m q base ->
+  (forall i r, object_region i (m_regions m) = Some r -> victim q base r = false) ->
   agree_ppiece m pm paux l v ->
   agree_ppiece (allocated m q base)
     (unpoison_range pm base (req_extent q))
     (unpoison_aux paux base (req_extent q)) l v.
 Proof.
-  intros (_ & _ & _ & Hnone & Hdisj & _) Hag.
+  intros (_ & _ & _ & Fresh) Safe Hag.
+  assert (Hdisj : forall b r, object_region b (m_regions m) = Some r -> r_life r = Live ->
+      ~ (base < r_end r /\ addr b < base + req_extent q)).
+  { intros b r R L H. specialize (Fresh b r R L). rewrite (Safe _ _ R) in Fresh.
+    apply Bool.diff_true_false. symmetry. apply Fresh. unfold collision,r_base.
+    rewrite (proj1 (lookup_id _ _ _ R)) orb_true_iff andb_true_iff !Z.ltb_lt. now right. }
   assert (Ho : forall b, object_region b (m_regions m) <> None ->
             object_region b (m_regions (allocated m q base)) = object_region b (m_regions m)).
-  { intros b Hb. rewrite object_region_allocated.
-    destruct (oid_eqb (new_id m base) b) eqn:E; [apply oid_eqb_eq in E; subst b; exact (False_rect _ (Hb (unused_id _ _ Hnone)))|reflexivity]. }
+  { intros b Hb. destruct (object_region b (m_regions m)) eqn:E; [|contradiction].
+    rewrite (lookup_old m q base _ _ E). unfold retire. now rewrite (Safe _ _ E). }
   destruct l as [b o | b o], v as [pb | tc]; cbn [agree_ppiece] in *; try contradiction;
     destruct Hag as [Hr Hin]; unfold registered, in_live in *; rewrite Ho; [|exact Hr| |exact Hr].
   - split; [exact Hr | intros reg E L].
@@ -444,14 +450,14 @@ Proof.
     unfold unpoison_range.
     destruct ((base <=? addr b + o) && (addr b + o <? base + req_extent q)) eqn:Ein; [|exact Hval].
     exfalso. apply andb_true_iff in Ein as [E1 E2]; apply Z.leb_le in E1; apply Z.ltb_lt in E2.
-    apply (Hdisj b reg E); split; lia.
+    apply (Hdisj b reg E L); split; lia.
   - split; [exact Hr | intros reg E L].
     destruct (Hin reg E L) as (Ho0 & He & Hval).
     split; [exact Ho0 | split; [exact He |]].
     unfold unpoison_aux.
     destruct ((base <=? addr b + o) && (addr b + o <? base + req_extent q)) eqn:Ein; [|exact Hval].
     exfalso. apply andb_true_iff in Ein as [E1 E2]; apply Z.leb_le in E1; apply Z.ltb_lt in E2.
-    apply (Hdisj b reg E); split; lia.
+    apply (Hdisj b reg E L); split; lia.
 Qed.
 
 (** ## Owning poison pieces
@@ -731,7 +737,7 @@ Qed.
     [[runtime]] contract. The logic follows both ordinary values and poison
     restrictions through each instruction and helper call. *)
 
-Module PoisonLogic (R : Runtime).
+Module PoisonLogic (R : SparingRuntime).
 
 Module L := Language R.
 Module SS := SafepointShape R.
@@ -2003,7 +2009,8 @@ Proof using Type.
     iDestruct "Hσ" as (h ph) "(Hh & Hph & %Hσ)".
     destruct Hσ as (Hag & Hpag & Hd & Hr).
     destruct (R.fresh_allocation _ _ _ _ _ Hr Hal Hex Ha) as [Hf Hr'].
-    pose proof Hf as ([Hpos _] & Hmod & _ & Hnone & _). apply unused_id in Hnone.
+    pose proof Hf as ([Hpos _] & Hmod & _). pose proof (unused_id m base) as Hnone.
+    pose proof (R.no_victim _ _ _ _ _ Ha Hr Hal) as Safe.
     iMod (pts_alloc h (obj_ps (new_id m base) q) with "Hh") as "[Hh Hps]".
     { apply obj_ps_nodup. }
     { intros l v Hin. destruct (h !! l) as [v'|] eqn:E; [|reflexivity]. exfalso.
@@ -2019,10 +2026,10 @@ Proof using Type.
       iPureIntro. split; [|split; [|split]].
       * intros l v Hl. destruct (lookup_overwrite _ _ _ _ Hl) as [Hin | [_ Hh]].
         -- exact (obj_ps_agree _ _ _ _ _ Hf Hex Hin).
-        -- exact (agree_piece_allocated _ _ _ _ _ Hnone (Hag l v Hh)).
+        -- exact (agree_piece_allocated _ _ _ _ _ Hf Safe (Hag l v Hh)).
       * intros l v Hl. destruct (lookup_poverwrite _ _ _ _ Hl) as [Hin | [_ Hph]].
         -- exact (pobj_ps_agree _ _ _ _ _ _ _ Hf Hex Hin).
-        -- exact (agree_ppiece_allocated _ _ _ _ _ _ _ Hf (Hpag l v Hph)).
+        -- exact (agree_ppiece_allocated _ _ _ _ _ _ _ Hf Safe (Hpag l v Hph)).
       * exact (live_disjoint_allocated _ _ _ Hd Hf Hex).
       * exact Hr'.
     + iApply ("HK" $! (new_id m base) with "[%] Hps Hpps"). split; [exact Hpos|]. split; [exact Hmod|].

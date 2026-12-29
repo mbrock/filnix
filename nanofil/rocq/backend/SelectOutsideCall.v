@@ -60,7 +60,7 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
 Proof.
   intros lf f pm k inner child links F pop Program Ready Reach Replay Control Objects Site Honest Origin Link Here Jump Label Bound Addr Floor
     Plan Ctx Framed NZ Home Res State Map Suspended SP Saves SizeEq CheckRoom Given Packet Align Back Limit TLS Heap Lock Chain Top All Linked Trace Origins Scan.
-  set (D := SelectFramedSafety.suspend md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w)).
+  set (D := SelectFramedSafety.suspend md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w) K).
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High.
   pose proof Link as (_ & _ & _ & _ & _ & _ & _ & _ & Params & _).
   pose proof (proj1 (import_inputs _ _ _ _ _ _ _ _ _ Given Params)) as Pop.
@@ -88,7 +88,7 @@ Proof.
     ltac:(intros x X; apply Away; fold base in X; lia)) as ([thread Confined] & Number & Caches).
   specialize (Honest _ _ _ _ _ _ _ thread D Entry). destruct Entry as (_ & _ & _ & _ & _ & _ & Valid & Enter & _).
   assert (Reg : registered_at w thread inner F D).
-  { split; [|split; intros; reflexivity].
+  { split; [|split; [intros; reflexivity|split; intros; reflexivity]].
     split; [exact Confined|]. split; [exact Number|]. split; [exact Caches|].
     pose proof Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Current & Space & _).
     destruct (outside_at _ _ _ _ _ _ _ _ Heap) as [_ Prior Old _]. split.

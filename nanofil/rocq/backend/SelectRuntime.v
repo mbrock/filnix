@@ -65,11 +65,14 @@ Definition cache_pair v c x := accessible S64 (address c) v = true /\
 Definition published v c := cache_pair v c (payload_base c).
 
 (** The caller names the bytes it needs after the call and the slots
-    that hold pointers. It need not have an IR function. *)
-Record footprint := Footprint {
+    that hold pointers. It also records which allocation each suspended
+    [[lower]] names, since two allocations can share an address. *)
+Record footprint := RegisteredFrame {
   private : Z -> Prop;
-  roots : Z -> cap -> Prop
+  roots : Z -> cap -> Prop;
+  pins : oid -> Prop
 }.
+Definition Footprint bytes slots := RegisteredFrame bytes slots (fun _ => False).
 Definition empty_frame := Footprint (fun _ => False) (fun _ _ => False).
 Definition frame_unchanged F s v := forall x, private F x ->
   bytes v x = bytes s x /\ mapped v x = mapped s x.
@@ -453,23 +456,39 @@ Definition ensure_effect v t := thread_call 0 None v t /\
   reg64_at t RAX <> 0 /\ history t m /\
   keeps_heap v t m ro arrays K m ro (fun d => if oid_eqb d b then reg64_at t RAX else arrays d).
 
-(** The allocator returns a header. For now [fresh] still excludes
-    every address in the history. Once we allow reuse, [keeps_heap]
-    must restore [shadow_rules] with the new identity in the retained
-    set. The allocator can reuse an address only after the collector
-    has redirected every remaining shadow lower for the former occupant
-    to the free singleton. The collector does this in fugc.h:165–182
-    and 216–234. A direct root still pins the original header. *)
+(** When can the allocator give an old address to a new object? A
+    pointer in a live stack slot keeps the old object at that address.
+    If only a shadow pointer to a freed object remains, the collector
+    can redirect it to the free singleton before reuse. The collector
+    makes this choice in fugc.h:165–182 and 216–234. We check the
+    shadow pointers again after adding the new object.
+
+    We assume that an intact [heap_on] witness describes real storage.
+    This contract alone does not prove that physical reuse is safe for
+    every history the world represents. *)
 Definition allocation_effect (aligned : bool) v t :=
   thread_call 0 None v t /\ forall m ro arrays, history v m ->
   rooted w K v (word_at v (top v + 8)) m -> heap_on K m ro arrays v ->
   let q := heap_req (if aligned then reg64_at v RDX else 8) (reg64_at v RSI) in
   let base := reg64_at t RAX + 16 in
   reg64_at v RSI <= max_allocation_size /\ fresh m q base /\ base + req_extent q <= 2^48 /\
-  history t (allocated m q base) /\
+  spares K m q base /\ history t (allocated m q base) /\
   keeps_heap v t m ro arrays (fun x => K x \/ x = new_id m base) (allocated m q base)
     (fun x => if oid_eqb x (new_id m base) then false else ro x) (fun x => if oid_eqb x (new_id m base) then 0 else arrays x).
 End Footprint.
+
+(** A grant preserves every retained object. It also preserves the
+    empty entry for a pointer that now uses the free singleton. *)
+Lemma spared_region K m q base b obj : spares K m q base ->
+  object_region b (m_regions m) = Some obj -> K b \/ r_life obj = Freed ->
+  object_region b (m_regions (allocated m q base)) = Some obj /\ oid_eqb b (new_id m base) = false.
+Proof.
+  intros Safe F Keep. split.
+  - rewrite (lookup_old _ _ _ _ _ F). unfold retire. destruct (victim _ _ _) eqn:V; [|reflexivity].
+    destruct Keep as [Kp|Dead]; [exact (False_rect _ (Safe _ _ F V Kp))|].
+    unfold victim in V. rewrite Dead in V. destruct (req_kind q),(r_kind obj); discriminate.
+  - apply oid_eqb_neq. exact (not_eq_sym (proj1 (oid_eqb_neq _ _) (new_distinct _ base _ _ F))).
+Qed.
 
 (** ## A generation of global initializers
 
@@ -667,16 +686,34 @@ Definition growth v t := thread_call 0 None v t /\ unchanged "filc_thread_ensure
 
 Definition packet_word K m ro v := FileCall.packet_word K m ro v (reg64_at v RDI).
 
-(** Promotion copies even the unnamed arguments before any exit.
-    Unlike ordinary allocation it returns a read-only payload pair. *)
+(** A caller may pass the last pointer to an object as an unnamed
+    argument. While the runtime copies the arguments, that pointer
+    protects the object if the packet still holds its original [[lower]].
+    A pointer that now names the free singleton no longer protects the
+    old address. The copy runs in filc_runtime.c:6416–6425. *)
+Inductive carried (K : oid -> Prop) v m (xs : list Values.word) : oid -> Prop :=
+| packet_root n p i : nth_error xs n = Some (WPtr p) -> (ptr_cap p = Obj i \/ ptr_cap p = Ro i) ->
+    word_at v (packet v (reg64_at v RDI) (8 * Z.of_nat n) true) = addr i -> carried K v m xs i
+| packet_edge b obj a d target : carried K v m xs b -> K b ->
+    object_region b (m_regions m) = Some obj -> pointer_position (addr b) obj a ->
+    (aux_at m a = Obj d \/ aux_at m a = Ro d) ->
+    object_region d (m_regions m) = Some target -> r_life target = Live -> carried K v m xs d.
+
+Definition packet_roots (K : oid -> Prop) v m xs := forall i obj,
+  K i -> object_region i (m_regions m) = Some obj ->
+  traced w K v (saved_origin v) m i \/ carried K v m xs i.
+
+(** The caller narrows its footprint to the objects the collector
+    traces and those the argument packet keeps alive. *)
 Definition promote v t := thread_call 0 None v t /\
   let size := reg64_at v RSI in let b := reg64_at t RAX in
   reg64_at t RDX = b /\ if size =? 0 then b = 0 /\ unchanged "filc_promote_args_to_heap" v t else
   forall K m ro arrays xs, history v m -> heap_on K m ro arrays v ->
     size = 8 * Z.of_nat (List.length xs) ->
     (forall i x, nth_error xs i = Some x -> packet_word K m ro v i x) ->
+    packet_roots K v m xs ->
     let q := heap_req 16 size in let next := snapshot_values xs b (allocated m q b) in
-    fresh m q b /\ b + req_extent q <= 2^48 /\ history t next /\ exists array,
+    fresh m q b /\ b + req_extent q <= 2^48 /\ spares K m q b /\ history t next /\ exists array,
     keeps_heap w K (loans "filc_promote_args_to_heap" v) v t m ro arrays (fun x => K x \/ x = new_id m b) next
       (fun x => if oid_eqb x (new_id m b) then true else ro x) (fun x => if oid_eqb x (new_id m b) then array else arrays x).
 
@@ -926,6 +963,14 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
     forall K, survives w K history (loans begin_name v) origin v t);
   end_ok : contract rt (valid_call w) end_name (fun v t =>
     thread_call 0 None v t /\ transition view ended v t /\ unchanged end_name v t);
+  (** The collector does not scan the argument packet. Counting a
+      [carried] lower assumes that no [[poll|safepoint]] intervenes
+      between its store and promotion. Both [Regs.rindirect_call] and
+      [EmitThunk.thunk_lines] grow the buffers before writing any cell.
+      They then call the generic entry directly. On the accepting path,
+      [EmitObject.variadic_adapter] checks the size and calls promotion
+      before any other helper. The runtime copies the packet without
+      exiting, as filc_runtime.c:6416–6444 explains. *)
   promote_ok : contract rt (valid_call w) "filc_promote_args_to_heap" promote;
   relocations_ok : contract rt (valid_call w) "filc_execute_constant_relocations" relocation_effect;
   cursor_ok : contract rt (valid_call w) "filc_get_next_ptr_bytes_for_va_arg" advance_cursor;
@@ -938,8 +983,8 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
   barrier_ok : contract rt (valid_call w) "filc_store_barrier_for_lower_slow"
     (fun v t => thread_call 0 None v t /\ forall K,
       survives w K history (loans "filc_store_barrier_for_lower_slow" v) (word_at v (top v + 8)) v t);
-  (** Both contracts assume that the allocator never returns the same base twice in a run,
-      although the real Fil-C allocator [reuses addresses after collection](https://filnix.org/stream/b-2026-12-28-allocation-address-reuse.html). *)
+  (** Both allocators may reuse a base after collection. Each grant must
+      spare the retained objects and restore the caller's shadow rules. *)
   allocate_ok : forall K, contract rt (valid_call w) "filc_allocate"
     (fun v => allocation_effect w K history (loans "filc_allocate" v) false v);
   aligned_ok : forall K, contract rt (valid_call w) "filc_allocate_with_alignment"
@@ -1111,16 +1156,32 @@ Definition numbered_roots D w s := forall p cap, roots D p cap ->
   (word_at s p <> 0 -> exists a o i, linked_frame s (saved_origin s) a o /\
     listed w o (word_at s o) /\ ordinary s (word_at s o) i /\ p = a+16+8*i).
 
-(** A caller keeps its private bytes outside the space it lends to
-    the callee. The collector must find each nonzero [[lower]] in
-    an ordinary slot of a linked frame. *)
+(** The caller may lend an ordinary slot to the callee. We keep only
+    the ordinary words whose eight bytes stay private. The callee must
+    preserve every element of a suspended auxiliary array. *)
+Definition frozen (keep : Z -> Prop) s b := exists p o,
+  linked_frame s (saved_origin s) p o /\ exists i, let q := p+16+8*i in
+  (ordinary s (word_at s o) i /\ (forall x, q <= x < q+8 -> keep x) /\ word_at s q = b) \/
+  (aux_index s (word_at s o) i /\ let a := word_at s q in a <> 0 /\
+    exists j, 0 <= j < word_at s a /\ word_at s (a+8+8*j) = b).
+
+Definition present (K : oid -> Prop) m i := K i /\ exists r, object_region i (m_regions m) = Some r.
+(** A callee may free an object. As long as a suspended word still
+    names it, the return map must retain that same generation. *)
+Definition pinned (K : oid -> Prop) m b J t := forall i r, addr i = b -> K i ->
+  object_region i (m_regions m) = Some r -> present J t i.
+
+Definition capture keep slots c K := RegisteredFrame keep slots
+  (fun i => frozen keep (call_machine c) (addr i) /\ present K (call_memory c) i).
+
 Definition registration D w c K ro := let s := call_machine c in let m := call_memory c in
   (forall x, private D x -> ~ lent c x /\
     forall n g flag, data_cache w n = Some (g,flag) -> x < address g \/ address g+16 <= x) /\
-  numbered_roots D w s /\ separated D K m (arrays_of s) /\ typed D w K m ro s.
+  numbered_roots D w s /\ separated D K m (arrays_of s) /\ typed D w K m ro s /\
+  forall i, pins D i -> frozen (private D) s (addr i) /\ present K m i.
 
 Lemma empty_registration w c K ro : registration empty_frame w c K ro.
-Proof. split; [intros x Bad|split; [intros p cap Bad|split; [intros x Bad|intros p cap Bad]]]; contradiction. Qed.
+Proof. split; [intros x Bad|split; [intros p cap Bad|split; [intros x Bad|split; [intros p cap Bad|intros i Bad]]]]; contradiction. Qed.
 
 (** Suspended callers keep their private bytes above this call on
     the same thread's stack. The outermost call has no such bytes. *)
@@ -1520,28 +1581,48 @@ Proof.
   rewrite Base, Size. assert (Req : heap_req (if aligned then reg64_at v RDX else 8) 16 = mkReq 16 16 Heap).
   { destruct aligned; [rewrite Align by reflexivity|]; reflexivity. }
   rewrite Req. pose proof (arena_used _ _ Hist) as Used.
+  assert (Unused : forall r, In r (m_regions m) -> r_base r <> cursor v).
+  { intros r Member Same. destruct (registered_id _ _ Member) as [s F]. unfold r_base in Same.
+    destruct (Used _ _ F) as [[Eq _]|(_ & Lt & _)]; destruct Slot; lia. }
+  assert (First : new_id m (cursor v) = Oid (cursor v) O).
+  { unfold new_id. f_equal. generalize (m_regions m) Unused. clear. intros rs.
+    induction rs as [|r rs IH]; [reflexivity|]. intros U. cbn [next_at].
+    destruct (Z.eqb_spec (cursor v) (r_base r)); [exfalso; apply (U r (or_introl eq_refl)); auto|].
+    apply IH. intros x I. apply U. now right. }
+  assert (Apart : forall i r, object_region i (m_regions m) = Some r ->
+    collision (mkReq 16 16 Heap) (cursor v) r = false).
+  { intros i r F. unfold collision. rewrite (proj2 (Z.eqb_neq _ _) (not_eq_sym (Unused r (proj2 (lookup_id _ _ _ F))))).
+    rewrite (proj2 (Z.ltb_ge _ _)); [reflexivity|].
+    destruct (Used _ _ F) as [[_ Range]|(Other & Lt & Eq)]; [destruct Slot; lia|]. subst r.
+    cbn [slot_object r_end]. destruct Slot, Other; lia. }
+  assert (Safe : forall i r, object_region i (m_regions m) = Some r ->
+    victim (mkReq 16 16 Heap) (cursor v) r = false).
+  { intros i r F. unfold victim. rewrite (Apart _ _ F). destruct (r_kind r), (r_life r); reflexivity. }
+  assert (OldRows : forall i, object_region i (map (retire (mkReq 16 16 Heap) (cursor v)) (m_regions m)) = object_region i (m_regions m)).
+  { intro i. rewrite lookup_retire. destruct (object_region _ _) as [r|] eqn:F; [|reflexivity].
+    cbn [option_map]. unfold retire. now rewrite (Safe _ _ F). }
   split; [vm_compute; easy|]. split.
   - unfold fresh. cbn [req_align req_extent]. repeat split; try (destruct Slot as [E|E]; rewrite E; vm_compute; easy).
-    + intros r Member Same. destruct (registered_id _ _ Member) as [s F]. unfold r_base in Same.
-      destruct (Used _ _ F) as [[Eq _]|(_ & Lt & _)]; destruct Slot; lia.
-    + intros b obj F. destruct (Used _ _ F) as [[_ Range]|(Other & Lt & Eq)]; [destruct Slot; lia|]. subst obj.
-      cbn [slot_object r_end]. destruct Slot, Other; lia.
-    + destruct (proj2 (proj2 (arena_bytes _ _ Hist a ltac:(destruct Slot; lia)))) as [Zero|(d & Other & Lt & Range)]; [exact Zero|].
-      destruct Slot, Other. all: lia.
-    + exact (proj1 (proj2 (arena_bytes _ _ Hist a ltac:(destruct Slot; lia)))).
+    intros i r F _ Hit. rewrite (Apart _ _ F) in Hit. discriminate.
   - split; [cbn [req_extent]; destruct Slot; lia|].
+    split; [intros i r F Hit; rewrite (Safe _ _ F) in Hit; discriminate|].
+    assert (Same : forall x, m_bytes (allocated m (mkReq 16 16 Heap) (cursor v)) x = m_bytes m x).
+    { intro x. cbn [allocated m_bytes req_extent]. destruct (_ && _) eqn:Inside; [|reflexivity].
+      rewrite Bool.andb_true_iff,Z.leb_le,Z.ltb_lt in Inside.
+      destruct (proj2 (proj2 (arena_bytes _ _ Hist x ltac:(destruct Slot; lia)))) as [Zero|(d & Other & Lt & Range)]; [auto|].
+      destruct Slot, Other; lia. }
     assert (Next : arena_history (bump v (cursor v)) (allocated m (mkReq 16 16 Heap) (cursor v))).
     { constructor.
-      - intros x Range. cbn [bump bytes mapped set_reg set_bytes].
+      - intros x Range. rewrite Same. cbn [bump bytes mapped set_reg set_bytes].
         destruct (Z.eqb_spec x 8); [lia|now apply (arena_storage _ _ Hist)].
       - intros x High. destruct (arena_bytes _ _ Hist x High) as (Bound & Aux & Data).
-        split; [exact Bound|]. split; [exact Aux|]. destruct Data as [Zero|(b & Other & Lt & Range)]; [now left|].
+        rewrite Same. split; [exact Bound|]. split; [cbn [allocated m_aux]; rewrite Aux; destruct (_ && _); reflexivity|]. destruct Data as [Zero|(b & Other & Lt & Range)]; [now left|].
         right. exists b. change (cursor (bump v (cursor v))) with (cursor v + 32). auto with zarith.
       - intros b obj. cbn [allocated m_regions object_region r_id].
         change (cursor (bump v (cursor v))) with (cursor v + 32).
         destruct (oid_eqb (new_id m (cursor v)) b) eqn:B.
-        + apply oid_eqb_eq in B. subst b. intro F. injection F as F. subst obj. cbn [new_id addr]. right. split; [exact Slot|]. split; [lia|reflexivity].
-        + intro F. destruct (Used _ _ F) as [Local|(Other & Lt & Eq)]; [now left|right; split; [exact Other|split; [eapply Z.lt_trans; [exact Lt|lia]|exact Eq]]].
+        + apply oid_eqb_eq in B. subst b. rewrite First. intro F. injection F as F. subst obj. cbn [addr]. right. split; [exact Slot|]. split; [lia|reflexivity].
+        + rewrite OldRows. intro F. destruct (Used _ _ F) as [Local|(Other & Lt & Eq)]; [now left|right; split; [exact Other|split; [eapply Z.lt_trans; [exact Lt|lia]|exact Eq]]].
       - transitivity (word_at v 0); [|exact (arena_zero _ _ Hist)]. apply read_at_agree. intros i Range. change (0 <= i < 8) in Range.
         cbn [bump set_reg set_bytes bytes]. destruct (Z.eqb_spec (0+i) 8); [lia|reflexivity].
       - intros x High. cbn [allocated atomic_address]. rewrite (arena_unboxed _ _ Hist x High).
@@ -1557,7 +1638,8 @@ Proof.
     intros u Store. apply arena_heap; [exact Store|].
     intros b obj Keep. cbn [allocated m_regions object_region r_id].
     destruct (oid_eqb (new_id m (cursor v)) b) eqn:B.
-    { apply oid_eqb_eq in B. subst b. rewrite oid_eqb_refl. cbn [new_id addr]. auto. }
+    { apply oid_eqb_eq in B. subst b. rewrite oid_eqb_refl, First. cbn [addr]. auto. }
+    rewrite OldRows.
     apply oid_eqb_neq in B. rewrite (proj2 (oid_eqb_neq _ _) (not_eq_sym B)).
     intro F. destruct Keep as [Keep|Eq]; [|congruence].
     destruct (arena_retained _ _ _ _ _ Hist Old _ _ Keep F) as (Other & _ & Eq). subst obj. split; [exact Other|].
@@ -1672,13 +1754,13 @@ Proof.
   { apply arena_heap; [exact Start|intros; contradiction]. }
   assert (NoRoots : rooted arena_world (fun _ => False) arena_start (word_at arena_start (top arena_start + 8)) empty).
   { intros b obj F. contradiction. }
-  destruct (A _ _ _ Start NoRoots Init) as (_ & _ & _ & First & H & _).
+  destruct (A _ _ _ Start NoRoots Init) as (_ & _ & _ & _ & First & H & _).
   destruct (aligned_ok _ _ arena_honest (fun b => False \/ b = new_id empty 64) first last
     (or_intror (or_intror (or_introl eq_refl))) eq_refl) as [_ B].
   assert (Roots : rooted arena_world (fun b => False \/ b = new_id empty 64) first (word_at first (top first + 8)) one).
   { intros b obj [F|E] _; [contradiction|]. subst b. now apply direct. }
   assert (Last : arena_history last two).
-  { exact (proj1 (proj2 (proj2 (proj2 (B _ _ _ First Roots H))))). }
+  { exact (proj1 (proj2 (proj2 (proj2 (proj2 (B _ _ _ First Roots H)))))). }
   split; [exact Start|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
   split; [exact Root|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
   split; [exact Last|]. apply arena_heap; [exact Last|auto].

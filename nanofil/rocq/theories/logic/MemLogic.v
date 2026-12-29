@@ -476,7 +476,7 @@ Qed.
 
 (** The module [MemLogicOn] builds buffer ownership and instruction rules
     over an existing program logic for any chosen [[runtime]] R. *)
-Module MemLogicOn (R : Runtime) (LG0 : LogicSig R).
+Module MemLogicOn (R : SparingRuntime) (LG0 : LogicSig R).
 Module SL := StringLogicOn R LG0.
 Module LG := SL.LG.
 Module L := LG.L.
@@ -784,7 +784,7 @@ End MemLogicOn.
 
 (** Clients can use these buffer assertions and instruction rules with a
     standalone program logic, without supplying an existing logic instance. *)
-Module MemLogic (R : Runtime).
+Module MemLogic (R : SparingRuntime).
 Module LG0 := Logic R.
 Include MemLogicOn R LG0.
 End MemLogic.

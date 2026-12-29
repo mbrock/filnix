@@ -22,14 +22,11 @@
     capability that traps on every access, while leaving all object
     [[region|regions]] and data bytes unchanged.
 
-    The Fil-C runtime never frees a live object on its own. An object's
-    lifetime ends only when the program itself calls `c: free`, returns
-    from a function with stack locals, or runs program-installed code
-    such as a signal handler or another thread. Signal handlers run
-    only at pollchecks, and concurrent threads are outside this
-    single-threaded model; for multi-threaded programs, safety rests on
-    Fil-C's hardware-level capability checks and memory [[retention]]
-    of freed objects until collection. *)
+    The collector can reclaim an unreachable heap object even if the
+    program never called `c: free`. The model records that change when
+    an allocation takes the object's storage. The old [[identity]] then
+    has empty bounds. A function return empties the bounds of its stack
+    objects directly. This model excludes concurrent threads. *)
 
 From Stdlib Require Import String ZArith List Bool Lia.
 From Nanofil Require Import Term Syntax Values Memory.
@@ -160,10 +157,8 @@ Module Type Runtime.
       allocation request with positive alignment and non-negative
       extent, the returned base address satisfies [fresh] and the
       updated runtime state remains [ready] in the [allocated] memory.
-      Although native Fil-C can reuse a physical address after the
-      garbage collector proves no capability can reach the old object,
-      the formal model keeps every capability alive forever and gives
-      each allocation a distinct [[identity]]; native test
+      The model keeps the old region entry even when Fil-C reuses its
+      address. Each allocation gets a distinct [[identity]]. The native test
       `axiom-fresh.c` checks that a new allocation never aliases a
       reachable live object. *)
   Axiom fresh_allocation : forall s m q base s',
@@ -301,6 +296,17 @@ Module Type Runtime.
   Axiom safepoint_ready : forall s m s' m', safepoint s m s' m' -> ready s m -> ready s' m'.
 
 End Runtime.
+
+(** The interpreter never reuses an address. Theorems over [SparingRuntime]
+    need only part of that guarantee: the allocator never reuses storage
+    that the IR still marks live. The program logic may still own an object
+    after the program drops its last pointer. These theorems do not compose
+    with GIMSO because its collector can reclaim that object. *)
+Module Type SparingRuntime.
+  Include Runtime.
+  Axiom no_victim : forall s m q b s', alloc s q = Some (b,s') -> ready s m ->
+    0 < req_align q -> forall i r, object_region i (m_regions m) = Some r -> victim q b r = false.
+End SparingRuntime.
 
 (** ## Facts about Memory.v
 
@@ -496,17 +502,31 @@ Module InterpRuntime.
     pose proof (align_up_ge (req_extent q) 16 ltac:(lia)) as Hx.
     set (base := align_up next (req_align q)) in *.
     split.
-    - unfold fresh. split; [lia|]. split; [apply align_up_mod; auto|]. split; [lia|]. split.
-      { intros r I. destruct (registered_id _ _ I) as [reg E].
-        destruct (Hobj _ _ E). unfold r_base. lia. }
-      split.
-      { intros b reg E [H1 H2]. destruct (Hobj _ _ E). lia. }
-      intros a Hr. apply Hbytes. lia.
-    - unfold ready, address_end. cbn [allocated m_regions object_region r_id m_aux m_bytes]. split; [lia|]. split.
-      + intros b reg E. destruct (oid_eqb (new_id m base) b) eqn:Eb.
-        * injection E as <-. apply oid_eqb_eq in Eb. subst b. cbn [new_id addr r_end r_life]. split; [lia|]. split; [lia | discriminate].
-        * destruct (Hobj _ _ E) as (? & ? & Hf). split; [lia|]. split; [lia | exact Hf].
-      + intros a Hr. apply Hbytes. lia.
+    - unfold fresh. split; [lia|]. split; [apply align_up_mod; auto|]. split; [lia|].
+      intros i r E _ C. destruct (Hobj _ _ E) as [B [T _]].
+      unfold collision,r_base in C. rewrite (proj1 (lookup_id _ _ _ E)),orb_true_iff,andb_true_iff,Z.eqb_eq,!Z.ltb_lt in C. lia.
+    - unfold ready, address_end. split; [lia|]. split.
+      + intros b reg E. cbn [allocated m_regions object_region r_id] in E.
+        destruct (oid_eqb (new_id m base) b) eqn:Eb.
+        * injection E as <-. apply oid_eqb_eq in Eb. subst b. cbn [addr new_id fst r_end r_life]. split; [lia|]. split; [lia | discriminate].
+        * rewrite lookup_retire in E. destruct (object_region b (m_regions m)) as [r|] eqn:L; [|discriminate].
+          injection E as <-. destruct (Hobj _ _ L) as (B & T & Hf). unfold retire.
+          destruct (victim q base r); [cbn [r_end r_life]; unfold r_base; rewrite (proj1 (lookup_id _ _ _ L))|]; intuition lia.
+      + intros a Hr. cbn [allocated m_bytes m_aux]. rewrite (proj2 (Z.ltb_ge a (base + req_extent q)) ltac:(lia)),Bool.andb_false_r. apply Hbytes. lia.
+  Qed.
+
+  (** The cursor already lies beyond every registered object. Rounding
+      it up to a positive alignment cannot move it backward. *)
+  Lemma no_victim : forall s m q b s', alloc s q = Some (b,s') -> ready s m ->
+    0 < req_align q -> forall i r, object_region i (m_regions m) = Some r -> victim q b r = false.
+  Proof.
+    intros s m q b s' A [_ [Bounds _]] Pos i r E. unfold alloc in A.
+    destruct (_ <=? address_end) in A; [|discriminate]. injection A as <- <-.
+    pose proof (align_up_ge _ _ Pos : s <= align_up s (req_align q)).
+    destruct (Bounds i r E) as [B [T _]]. unfold victim,collision,r_base. rewrite (proj1 (lookup_id _ _ _ E)).
+    rewrite (proj2 (Z.eqb_neq (align_up s (req_align q)) (addr i)) ltac:(lia)),
+      (proj2 (Z.ltb_ge (align_up s (req_align q)) (r_end r)) ltac:(lia)).
+    destruct (req_kind q),(r_kind r),(r_life r); reflexivity.
   Qed.
 
   (** Because every registered object lies below the cursor and the
@@ -584,3 +604,5 @@ Module InterpRuntime.
   Proof. intros s m s' m' [-> ->]. auto. Qed.
 
 End InterpRuntime.
+
+Module CheckSparing : SparingRuntime := InterpRuntime.

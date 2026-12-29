@@ -47,7 +47,7 @@ Theorem delivered w o F D inner u p v m' args thread :
 Proof.
   intros s base W K ro arr Base Map NZ (Old & _ & _ & Shape & Words & Rows)
     (_ & _ & _ & Back & Limit & TLS & High & Heap & Released & _)
-    [(_ & Number & _ & Typed & Space) _]
+    ((_ & Number & _ & Typed & Space) & _ & _ & Pins)
     (Free & _ & Mapped & (_ & Stack & _ & _ & Top) & _ & _ & _ & _ & Lock & History &
      (_ & Shadow & Protect & Sep & Storage) & Same & Meta & Frames & Bound & Cache).
   fold s base K ro arr in Old,Shape,Words,Rows,Back,Limit,TLS,High,Heap,Stack,Top,Lock,Frames,Bound,Typed.
@@ -78,7 +78,7 @@ Proof.
   split; [intros x X; rewrite Mapped; now apply Back|]. split; [rewrite <- TLS,Bound; exact Limit|].
   split.
   - split.
-    2: { unfold kept_entries. cbn zeta. intros a b Path i I Nonzero j J id EqId Live obj Found. right. left. exists id.
+    2: { intros b _ id obj EqId Live Found. split; [exact Live|].
          destruct (region_after _ _ _ _ _ Free Found) as [R|(_ & _ & R)]; eauto 7. }
     assert (Head : top_link base v = top s) by (unfold top_link; rewrite <- TLS; exact Top).
     fold base. rewrite Head. split; [|exact (proj1 Slots)].
@@ -96,7 +96,7 @@ Proof.
       * rewrite Stack. eapply Z.le_trans; [apply Z.mod_le; [pose proof (get_reg_range S64 RSP s); unfold stack; lia|easy]|].
         rewrite <- (proj1 Origin) in Path. exact (proj1 (New _ _ Path)).
       * exact (proj2 (Map' _ _ Path)).
-  - constructor; [exact Same| |exact (Sep o eq_refl Space)|].
+  - constructor; [exact Same| |exact (Sep o eq_refl Space)| |].
     + intros x cap At. replace (word_at v x) with (word_at s x).
       * exact (lower_after w _ _ _ _ _ _ _ _ _ Free Meta (Typed _ _ At)).
       * symmetry. apply read_at_agree. intros i I. cbn in I. apply Same, (proj1 (Number _ _ At)). lia.
@@ -106,6 +106,8 @@ Proof.
       apply (Arrays a b Path ltac:(pose proof (proj1 (Old _ _ Path)); lia) (proj1 (proj2 (proj2 (Old _ _ Path))))).
       * exists i. split; [exact I|]. split; [eapply SelectAuxKeep.lower_floor; [|exact Valid]; fold s; lia|exact Loc].
       * rewrite TLS. exact (proj1 (proj2 (proj2 (proj1 Rows _ _ Path) i I)) q Loc).
+    + intros i Pin. destruct (proj1 (Pins i) Pin) as [_ [Live [obj Found]]]. split; [exact Live|].
+      destruct (region_after _ _ _ _ _ Free Found) as [R|(_ & _ & R)]; eauto.
 Qed.
 
 (** An integer argument supplies a null lower. A pointer argument

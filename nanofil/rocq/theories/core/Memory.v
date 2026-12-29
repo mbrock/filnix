@@ -23,7 +23,7 @@
     axiomatizes the allocator, deallocator, and garbage-collection
     [[poll|safepoint]] behavior around [mem]. *)
 
-From Stdlib Require Import String ZArith List Bool.
+From Stdlib Require Import String ZArith List Bool Lia.
 From Nanofil Require Import Term Syntax Values.
 Import ListNotations.
 Open Scope Z_scope.
@@ -119,9 +119,14 @@ Record mem : Type := mkMem {
   atomic_address : Z -> option Z
 }.
 
-(** The allocator still requires an unused base address, so each grant
-    starts at generation zero. *)
-Definition new_id (_ : mem) (base : Z) : oid := Oid base O.
+(** The allocator chooses a generation larger than every generation at
+    this address. A freed object still counts, even after its frame returns. *)
+Fixpoint next_at b rs := match rs with
+  | [] => O
+  | r :: tl => if Z.eqb b (r_base r)
+      then Nat.max (S (generation (r_id r))) (next_at b tl) else next_at b tl
+  end.
+Definition new_id m b := Oid b (next_at b (m_regions m)).
 
 (** Given an object's [[identity]] and a region list,
     [object_region] returns the first region with that identity, or
@@ -148,12 +153,26 @@ Proof.
   - intros H; specialize (IH H); tauto.
 Qed.
 
-(** The allocator cannot choose the address of an existing object. *)
-Lemma unused_id m b : (forall r, In r (m_regions m) -> r_base r <> b) ->
-  object_region (new_id m b) (m_regions m) = None.
+(** The new generation also exceeds the generation of any entry that
+    an earlier entry hides from lookup. *)
+Lemma next_above b rs r : In r rs -> r_base r = b -> (generation (r_id r) < next_at b rs)%nat.
 Proof.
-  intro H. destruct (object_region _ _) eqn:E; auto.
-  destruct (lookup_id _ _ _ E) as [Id I]. exfalso. apply (H _ I). unfold r_base. now rewrite Id.
+  induction rs as [|x xs IH]; cbn [In next_at]; [contradiction|]. intros [<-|H] E.
+  - rewrite E,Z.eqb_refl. lia.
+  - specialize (IH H E). destruct (Z.eqb b (r_base x)); lia.
+Qed.
+
+Lemma unused_id m b : object_region (new_id m b) (m_regions m) = None.
+Proof.
+  destruct (object_region _ _) eqn:E; auto.
+  destruct (lookup_id _ _ _ E) as [Id I].
+  pose proof (next_above b _ r I ltac:(unfold r_base; now rewrite Id)) as H.
+  rewrite Id in H. cbn [generation new_id] in H. lia.
+Qed.
+
+Lemma new_distinct m b i r : object_region i (m_regions m) = Some r -> oid_eqb (new_id m b) i = false.
+Proof.
+  intro F. apply oid_eqb_neq. intro E. subst i. now rewrite unused_id in F.
 Qed.
 
 (** Given an object's identity and a region list, [remove_region]
@@ -356,12 +375,10 @@ Definition free_res (x : word) (m : mem) : option (res unit * mem) :=
 
 (** ## Allocation
 
-    When the program allocates a heap block or a named stack local, the
-    allocator chooses a [[fresh]] base address that does not overlap any
-    existing object and whose bytes and shadow capability slots are all
-    zeroed. This section defines allocation requests, the [fresh]
-    predicate, and the helper functions that add a newly allocated
-    region to memory. *)
+    The allocator can return the same address twice. Each grant creates
+    a new [[identity]] and clears the bytes and shadow slots in its range.
+    The [[fresh]] predicate says which existing regions may give up space
+    for the new object. *)
 
 (** An [alloc_req] packages the three parameters of an
     [[alloc|allocation]]: the required byte alignment [req_align], the
@@ -372,35 +389,52 @@ Record alloc_req : Type := mkReq {
   req_kind : kind
 }.
 
-(** The allocator checks [fresh] against all recorded base addresses,
-    including those of freed objects. Even an empty object needs a
-    representable address.
-    The base must be positive, aligned to
-    [req_align], unregistered in [m_regions], disjoint from the current
-    bounds of every existing object, bounded by `2 ^ 64`, and backed by
-    zero bytes and [CNone] capability slots across its entire extent. *)
+(** Even an empty object needs its own base while it lives. The allocator
+    retires a live heap object if a new heap allocation takes its base or
+    overlaps its payload. Neither a stack object nor a global can retire
+    another object this way. *)
+Definition collision q base r := (base =? r_base r) ||
+  ((base <? r_end r) && (r_base r <? base + req_extent q)).
+Definition victim q base r := match req_kind q, r_kind r, r_life r with
+  | Heap, Heap, Live => collision q base r
+  | _, _, _ => false end.
+Definition retire q base r := if victim q base r
+  then mkRegion (r_id r) (r_base r) Heap Freed else r.
+Definition spares (root : oid -> Prop) m q base := forall i r,
+  object_region i (m_regions m) = Some r -> victim q base r = true -> ~ root i.
+
+(** The runtime separately proves that the grant spares its roots. *)
 Definition fresh (m : mem) (q : alloc_req) (base : Z) : Prop :=
   0 < base < 2 ^ 64 /\
   base mod req_align q = 0 /\
   base + req_extent q <= 2 ^ 64 /\
-  (forall r, In r (m_regions m) -> r_base r <> base) /\
-  (forall b reg, object_region b (m_regions m) = Some reg ->
-                 ~ (base < r_end reg /\ addr b < base + req_extent q)) /\
-  (forall a, base <= a < base + req_extent q ->
-             m_bytes m a = 0 /\ m_aux m a = CNone).
+  (forall b reg, object_region b (m_regions m) = Some reg -> r_life reg = Live ->
+     collision q base reg = true -> victim q base reg = true).
 
 (** Given an address and a positive alignment, [align_up] rounds the
     address up to the next multiple of that alignment. *)
 Definition align_up (a align : Z) : Z := (a + align - 1) / align * align.
 
-(** Given a memory state, an allocation request, and a chosen base
-    address, [allocated] prepends the new [Live] region to [m_regions]
-    while keeping all bytes and shadow capabilities unchanged. *)
+(** Each grant starts with zero bytes and empty shadow slots. Old
+    capabilities keep their own entries with empty bounds after retirement. *)
 Definition allocated (m : mem) (q : alloc_req) (base : Z) : mem :=
-  mkMem (m_bytes m)
-        (mkRegion (new_id m base) (base + req_extent q) (req_kind q) Live :: m_regions m)
-        (m_aux m) (fun a => if (base <=? a) && (a <? base + req_extent q)
-                            then None else atomic_address m a).
+  let hi := base + req_extent q in
+  let inside a := (base <=? a) && (a <? hi) in
+  mkMem (fun a => if inside a then 0 else m_bytes m a)
+        (mkRegion (new_id m base) hi (req_kind q) Live :: map (retire q base) (m_regions m))
+        (fun a => if inside a then CNone else m_aux m a)
+        (fun a => if inside a then None else atomic_address m a).
+
+Lemma lookup_retire i q b rs : object_region i (map (retire q b) rs) = option_map (retire q b) (object_region i rs).
+Proof.
+  induction rs as [|x xs IH]; simpl; auto.
+  assert (E : r_id (retire q b x) = r_id x) by (unfold retire; destruct (victim q b x); reflexivity).
+  rewrite E. destruct (oid_eqb (r_id x) i); auto.
+Qed.
+
+Lemma lookup_old m q b i r : object_region i (m_regions m) = Some r ->
+  object_region i (m_regions (allocated m q b)) = Some (retire q b r).
+Proof. intro E. cbn [allocated m_regions object_region r_id]. rewrite (new_distinct m b i r E),lookup_retire,E. reflexivity. Qed.
 
 (** The constant [max_allocation_size] is the maximum byte size
     `2 ^ 48 - 1` that Fil-C permits for a single heap allocation. *)

@@ -117,29 +117,33 @@ Proof.
     + destruct Change as [->|(_ & ->)]; [right; right; repeat split; auto; now exists l,x|rewrite K; auto].
 Qed.
 
-Lemma extend_book m u t q base fs gs : book m u fs -> (forall r, In r (m_regions u) -> r_base r <> base) ->
+Lemma extend_book m u t q base fs gs : book m u fs ->
   m_regions t = m_regions (allocated u q base) ->
   (forall b, mentions b gs -> b = new_id u base \/ mentions b fs) ->
   (forall b, owns b fs -> owns b gs) ->
   (req_kind q = Heap \/ (req_kind q = Stack /\ owns (new_id u base) gs)) -> book m t gs.
 Proof.
-  intros [P E Old New] Free Eq Drop Keep Born. pose proof (unused_id u base Free) as Missing. constructor.
-  - eapply persists_trans; [exact P|]. eapply persists_trans; [exact (allocated_persists _ q _ Free)|now apply persists_same].
-  - rewrite Eq. intros b r At. cbn [allocated m_regions object_region r_id] in At. destruct (oid_eqb (new_id u base) b); [injection At as <-; discriminate|now apply E].
+  intros [P E Old New] Eq Drop Keep Born. pose proof (unused_id u base) as Missing. constructor.
+  - eapply persists_trans; [exact P|]. eapply persists_trans; [exact (allocated_persists u q base)|now apply persists_same].
+  - rewrite Eq. intros b r At. cbn [allocated m_regions object_region r_id] in At. destruct (oid_eqb (new_id u base) b); [injection At as <-; discriminate|].
+    rewrite lookup_retire in At. destruct (object_region b _) as [s|] eqn:F; [|discriminate]. injection At as <-.
+    unfold retire. destruct (victim _ _ _); [cbn [r_end]; unfold r_base; now rewrite (proj1 (lookup_id _ _ _ F))|exact (E _ _ F)].
   - intros b r At K. destruct (Old b r At K) as [Before N]. split.
-    + rewrite Eq. cbn [allocated m_regions object_region r_id]. destruct (oid_eqb (new_id u base) b) eqn:Eqb; [apply oid_eqb_eq in Eqb; congruence|exact Before].
+    + rewrite Eq, (lookup_old _ _ _ _ _ Before). unfold retire,victim.
+      destruct (req_kind q),(r_kind r),(r_life r); intuition congruence.
     + intros M. destruct (Drop b M); congruence.
   - intros b r A Z. rewrite Eq in Z. cbn [allocated m_regions object_region r_id] in Z. destruct (oid_eqb (new_id u base) b) eqn:Eqb.
     + apply oid_eqb_eq in Eqb. subst b. injection Z as <-. cbn [r_kind r_life]. intuition.
-    + destruct (New b r A Z) as [H|[H|[K [L Own]]]]; auto 8.
+    + rewrite lookup_retire in Z. destruct (object_region b (m_regions u)) as [s|] eqn:F; [|discriminate]. injection Z as <-.
+      unfold retire. destruct (victim _ _ _); [now left|]. destruct (New b s A F) as [H|[H|[K [L Own]]]]; auto 8.
 Qed.
 
 Lemma grow_book ge m c q k base : book m (c_mem c) (frames c) -> step ge c = Fresh q k ->
   fresh (c_mem c) q base -> book m (c_mem (k base)) (frames (k base)).
 Proof.
-  intros B Step (_ & _ & _ & Free & _). pose proof (step_fresh_regions _ _ _ _ Step base) as Eq.
+  intros B Step _. pose proof (step_fresh_regions _ _ _ _ Step base) as Eq.
   assert (HeapCase : frames (k base) = frames c -> req_kind q = Heap -> book m (c_mem (k base)) (frames (k base))).
-  { intros Same H. eapply extend_book; [exact B|exact Free|exact Eq|rewrite Same|rewrite Same|]; auto. }
+  { intros Same H. eapply extend_book; [exact B|exact Eq|rewrite Same|rewrite Same|]; auto. }
   destruct (fr_at (c_frame c)) as [xs l|l from|l [|i rest] j] eqn:At.
   - destruct (step_snapshot_fresh _ _ _ _ _ _ At Step base) as (S & _ & L & _).
     apply HeapCase; [unfold frames; now rewrite L,S|]. unfold step in Step. rewrite At in Step.
@@ -157,7 +161,7 @@ Proof.
       match goal with H : op_res _ _ _ _ = Some (OpAlloc _ _) |- _ =>
         unfold op_res,op_res_int in H; cases H; inversion H; reflexivity end.
     + cbn [inst_step] in I. destruct (lookup x (fr_locals (c_frame c))) as [[b|]|] eqn:Unbound; try discriminate.
-      injection I as <- _. eapply extend_book; [exact B|exact Free|exact Eq| | |]; rewrite State; unfold frames; cbn [fr_locals c_frame c_callers].
+      injection I as <- _. eapply extend_book; [exact B|exact Eq| | |]; rewrite State; unfold frames; cbn [fr_locals c_frame c_callers].
       * intros a (l' & [<-|Tail] & Member); [|right; exists l'; auto using in_cons].
         simpl in Member. destruct Member as [Y|Member]; [left; congruence|].
         apply in_map_iff in Member as (z & Y & M). apply filter_In in M as [M _]. right.
@@ -212,7 +216,9 @@ Proof.
   split; [exact Bytes|]. constructor; [assumption| | |].
   - assert (Eu : freed_empty (m_regions u)).
     { clear -Grow Empty. induction Grow; auto. apply IHGrow. intros b0 r At. cbn [allocated m_regions object_region r_id] in At.
-      destruct (oid_eqb (new_id m b) b0); [injection At as <-; discriminate|now apply Empty]. }
+      destruct (oid_eqb (new_id m b) b0); [injection At as <-; discriminate|].
+      rewrite lookup_retire in At. destruct (object_region b0 (m_regions m)) as [z|] eqn:F; [|discriminate]. injection At as <-.
+      unfold retire. destruct (victim _ _ _); [cbn [r_end]; unfold r_base; now rewrite (proj1 (lookup_id _ _ _ F))|exact (Empty _ _ F)]. }
     intros b r At. destruct (proj1 (local_effect_kept _ _ _ _ _ _ Local) _ _ At) as (z & Z & [->|(_ & ->)]);
       [now apply Eu|reflexivity].
   - intros b r At K. split; [auto|intros (? & [] & _)].

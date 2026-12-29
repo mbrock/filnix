@@ -175,7 +175,7 @@ Qed.
 
 (** The module [Logic] supplies memory ownership and instruction rules
     for the chosen runtime R and its language of function calls. *)
-Module Logic (R : Runtime).
+Module Logic (R : SparingRuntime).
 Module L := Language R.
 Module SS := SafepointShape R.
 Module P := L.P.
@@ -1366,7 +1366,8 @@ Qed.
     interpretation; an allocator refusal stalls without requiring a returning continuation. *)
 Lemma wp_alloc f e ls l d k al args rest j size Φ :
   map2_option (value_x ge e) [L] args = Some [WInt size] -> 0 <= size -> size <= max_allocation_size ->
-  (forall m wd h base, fresh m (heap_req al size) base -> wi m wd h ->
+  (forall s m wd h base s', R.ready s m -> R.alloc s (heap_req al size) = Some (base,s') ->
+     agrees m h -> wi m wd h ->
      wi (allocated m (heap_req al size) base) wd (overwrite (obj_ps (new_id m base) (heap_req al size)) h)) ->
   ▷ (∀ base : oid, ⌜0 < addr base /\ addr base mod req_align (heap_req al size) = 0 /\
               addr base + req_extent (heap_req al size) <= 2 ^ 48⌝ -∗ obj base (heap_req al size) -∗
@@ -1390,8 +1391,8 @@ Proof using SafepointStable0.
     iDestruct "Hσ" as (h) "[Hh %Hσ]". destruct Hσ as (Hag & Hd & Hr & Hw).
     cbn [ls_mem ls_rt ls_world] in Hag, Hd, Hr, Hw.
     destruct (R.fresh_allocation _ _ _ _ _ Hr Hal Hex Ha) as [Hf Hr'].
-    pose proof Hf as ([Hpos _] & Hmod & _ & Hn & _).
-    apply unused_id in Hn.
+    pose proof Hf as ([Hpos _] & Hmod & _).
+    pose proof (unused_id m base) as Hn. pose proof (R.no_victim _ _ _ _ _ Ha Hr Hal) as Safe.
     iMod (pts_alloc h (obj_ps (new_id m base) q) with "Hh") as "[Hh Hps]".
     { apply obj_ps_nodup. }
     { intros l' v Hin. destruct (h !! l') as [v'|] eqn:E; [|reflexivity]. exfalso.
@@ -1401,10 +1402,10 @@ Proof using SafepointStable0.
     + iExists _. iFrame "Hh". iPureIntro. cbn [ls_mem ls_rt ls_world]. split; [|split; [|split]].
       * intros l' v Hl. destruct (lookup_overwrite _ _ _ _ Hl) as [Hin | [_ Hh]].
         -- exact (obj_ps_agree _ _ _ _ _ Hf Hex Hin).
-        -- exact (agree_piece_allocated _ _ _ _ _ Hn (Hag l' v Hh)).
+        -- exact (agree_piece_allocated _ _ _ _ _ Hf Safe (Hag l' v Hh)).
       * exact (live_disjoint_allocated _ _ _ Hd Hf Hex).
       * exact Hr'.
-      * exact (Hwi m w h base Hf Hw).
+      * exact (Hwi s m w h base s' Hr Ha Hag Hw).
     + iApply ("HK" with "[%] Hps"). split; [exact Hpos|]. split; [exact Hmod|].
       destruct (R.address_space _ _ Hr' (new_id m base) (mkRegion (new_id m base) (base + req_extent q) (req_kind q) Live))
         as [_ Hend]; [rewrite object_region_allocated oid_eqb_refl; reflexivity|].
@@ -1417,7 +1418,8 @@ Qed.
     ownership, while requests beyond Fil-C's limit require no returning continuation. *)
 Lemma wp_alloc_any f e ls l d k al args rest j size Φ :
   map2_option (value_x ge e) [L] args = Some [WInt size] -> 0 <= size ->
-  (forall m wd h base, fresh m (heap_req al size) base -> wi m wd h ->
+  (forall s m wd h base s', R.ready s m -> R.alloc s (heap_req al size) = Some (base,s') ->
+     agrees m h -> wi m wd h ->
      wi (allocated m (heap_req al size) base) wd (overwrite (obj_ps (new_id m base) (heap_req al size)) h)) ->
   ▷ (∀ base : oid, ⌜0 < addr base /\ addr base mod req_align (heap_req al size) = 0 /\
               addr base + req_extent (heap_req al size) <= 2 ^ 48⌝ -∗ obj base (heap_req al size) -∗
@@ -1749,14 +1751,13 @@ Proof.
     assert (He : 0 <= req_extent (heap_req align size)).
     { cbn. apply Z.mul_nonneg_nonneg; [apply Z.div_pos; lia | lia]. }
     destruct (R.fresh_allocation _ _ _ _ _ Hr Hal He Halloc) as [Hf Hr1].
-    pose proof Hf as (_ & _ & _ & Hn & _).
-    apply unused_id in Hn.
+    pose proof (unused_id m base) as Hn. pose proof (R.no_victim _ _ _ _ _ Halloc Hr Hal) as Safe.
     apply IH.
     + exact Hr1.
     + exact (live_disjoint_allocated _ _ _ Hd Hf He).
-    + intros l v Hh Hk. exact (agree_piece_allocated _ _ _ _ _ Hn (Ha l v Hh Hk)).
+    + intros l v Hh Hk. exact (agree_piece_allocated _ _ _ _ _ Hf Safe (Ha l v Hh Hk)).
     + intros l v Hh Hm.
-      exact (agree_piece_allocated _ _ _ (PLive (piece_id l)) VFreed Hn (Hids l v Hh Hm)).
+      exact (agree_piece_allocated _ _ _ (PLive (piece_id l)) VFreed Hf Safe (Hids l v Hh Hm)).
     + intros sp a Hin Hs (l & v & reg & Hh & Hm & Hlive & Hrr). apply (Hra sp a Hin Hs).
       exists l, v, reg. split; [exact Hh|]. split; [exact Hm|]. split; [|exact Hrr].
       apply (allocated_live_back m (heap_req align size) base); [|exact Hlive].
@@ -1943,6 +1944,6 @@ End Logic.
     their expressions, states, and assertions refer to the same types.
     The signature [LogicSig] lets a program supply that instance rather
     than have each layer construct a distinct one. *)
-Module Type LogicSig (R : Runtime).
+Module Type LogicSig (R : SparingRuntime).
 Include Logic R.
 End LogicSig.

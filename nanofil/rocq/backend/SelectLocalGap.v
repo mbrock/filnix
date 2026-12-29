@@ -1,7 +1,7 @@
 (** A named local needs a [[fresh]] base in the IR. The machine
     initializes its [[frame]] directly, without asking the allocator.
-    This caller meets the former entry conditions but leaves no zero byte
-    for the IR to allocate. *)
+    This caller leaves no zero byte for the IR to allocate. The grant
+    clears the bytes it claims, so the IR can take the same step. *)
 From Stdlib Require Import List String ZArith Bool Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Nanofil Require IRNotation.
@@ -148,23 +148,24 @@ Proof.
       destruct Actual as [[_ Form]|[addr [Decode _]]]; discriminate|]). lia.
 Qed.
 
-Example no_room : forall q base, 0 < req_extent q -> ~ fresh dirty q base.
-Proof.
-  intros q base Size (_ & _ & _ & _ & _ & Zero). destruct (Zero base ltac:(lia)) as [Bad _]. discriminate.
-Qed.
+Example dirty_room : room (64,80) dirty 16.
+Proof. repeat split; try (vm_compute; easy); intros; discriminate. Qed.
 
 (** The IR enters the first block and requests eight bytes for the
-    local variable. It cannot continue because every byte contains one. *)
-Example blocked : validated md /\ compiles_to_amd64 md listing /\
+    local variable. The grant clears the first byte and leaves the
+    byte immediately beyond the object alone. *)
+Example proceeds : validated md /\ compiles_to_amd64 md listing /\
   forall ge, exists fr c k, call_frame f [] = Some fr /\
     Semantics.step ge (mkConfig fr [] dirty (-1)) = Semantics.Next c /\
-    Semantics.step ge c = Fresh (local_req 8) k /\ forall t, ~ step_rel ge c t.
+    Semantics.step ge c = Fresh (local_req 8) k /\ step_rel ge c (k 64) /\
+    m_bytes (c_mem (k 64)) 64 = 0 /\ m_bytes (c_mem (k 64)) 72 = 1.
 Proof.
   split; [vm_compute; reflexivity|]. split.
   - eexists. split; [vm_compute; reflexivity|]. split; vm_compute; reflexivity.
   - intros ge. do 3 eexists. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
-    intros t Move. inversion Move as [u v NextStep|u q k b Req Grant]; subst; [discriminate|].
-    injection Req as <- _. exact (no_room (local_req 8) b ltac:(vm_compute; easy) Grant).
+    split; [|split; reflexivity].
+    match goal with |- step_rel _ ?c _ => refine (step_fresh ge c _ _ 64 eq_refl _) end.
+    exact (clean_fresh _ _ _ _ 8 dirty_room ltac:(lia) ltac:(lia)).
 Qed.
 
 (** The linker puts the function object and its two origin records at
@@ -261,11 +262,17 @@ Proof.
   intros v m b r H Found. destruct (Prior.arena_used _ _ H _ _ Found) as (_ & _ & ->). discriminate.
 Qed.
 
-(** The new condition rules out this memory for every choice of
-    reserved space. There is no first byte for the local. *)
-Example excluded : forall w, ~ SelectRuntime.ready w md request.
+Definition occupied (b e : Z) := mkMem (fun _ => 0) [mkRegion (Oid b O) e Heap Live] (fun _ => CNone) (fun _ => None).
+
+(** Only the last byte of the requested eight bytes is already live. *)
+Example one_byte : ~ fresh (occupied 71 72) (local_req 8) 64.
+Proof. intros (_ & _ & _ & H). specialize (H (Oid 71 O) _ eq_refl eq_refl eq_refl). discriminate. Qed.
+
+(** No byte is live, but the empty object still needs its base. *)
+Example empty_base : ~ fresh (occupied 64 64) (local_req 8) 64.
+Proof. intros (_ & _ & _ & H). specialize (H (Oid 64 O) _ eq_refl eq_refl eq_refl). discriminate. Qed.
+
+Example no_reservation : ~ room (64,80) (occupied 71 72) 16 /\ ~ room (64,80) (occupied 64 64) 16.
 Proof.
-  intros w H. pose proof (local_room _ _ _ H ltac:(discriminate)) as Room.
-  destruct (local_space w) as [lo hi]. change (room (lo,hi) dirty 16) in Room.
-  exact (no_room (local_req 8) lo ltac:(vm_compute; easy) (clean_fresh lo hi dirty 16 8 Room ltac:(lia) ltac:(lia))).
+  split; intro H; [apply one_byte|apply empty_base]; exact (clean_fresh _ _ _ _ 8 H ltac:(lia) ltac:(lia)).
 Qed.

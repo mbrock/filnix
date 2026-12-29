@@ -85,7 +85,8 @@ Definition registered_at thread inner F D :=
   registration_valid thread inner F D /\
   (forall x, private D x <-> private (registered_frame w) x \/
     (stack (call_machine inner) + 8 <= x < stack (outer F) + 8 /\ ~ lent inner x)) /\
-  (forall x cap, roots D x cap <-> roots (registered_frame w) x cap \/ roots (saved F) x cap).
+  (forall x cap, roots D x cap <-> roots (registered_frame w) x cap \/ roots (saved F) x cap) /\
+  (forall i, SelectRuntime.pins D i <-> frozen (private D) (call_machine inner) (Values.addr i) /\ present (kept F) (call_memory inner) i).
 
 (** The collector can scan the caller's stack while an imported function
     runs. The caller must account for every ordinary slot in the linked
@@ -303,7 +304,8 @@ Definition registered_generic thread inner F D :=
   separated D (kept F) (call_memory inner) (arrays F)) /\
   (forall x, private D x <-> private (registered_frame w) x \/
     (stack s + 8 <= x < stack (outer F) + 8 /\ ~ reserved s x)) /\
-  (forall x cap, roots D x cap <-> roots (registered_frame w) x cap \/ roots (saved F) x cap).
+  (forall x cap, roots D x cap <-> roots (registered_frame w) x cap \/ roots (saved F) x cap) /\
+  (forall i, SelectRuntime.pins D i <-> frozen (private D) s (Values.addr i) /\ present (kept F) (call_memory inner) i).
 
 (** The adapter has not installed the body's parameters yet. The caller
     shows that the collector can reach the objects in the thread buffer
@@ -340,7 +342,10 @@ Qed.
 (** The adapter clears the first two buffer slots after free returns.
     It neither publishes cache entries nor writes a frame origin.
     It therefore uses the same frame and cache policy as fast free.
-    We measure the caller's stack before the return address is pushed. *)
+    We measure the caller's stack before the return address is pushed.
+    The adapter calls free without polling or allocating. We model an
+    isolated mutator and assume that no concurrent sweep or scavenger
+    changes the storage in its incoming heap footprint. *)
 Definition adapter_return o F D inner u p v m' :=
   let m := call_memory inner in let K := kept F in let ro := readonly F in let arr := arrays F in
   let s := call_machine inner in

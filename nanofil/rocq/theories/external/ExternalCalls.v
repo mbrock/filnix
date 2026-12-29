@@ -238,24 +238,19 @@ Proof.
     ring.
 Qed.
 
-(** When an external call allocates a fresh heap object at an
-    unregistered base address, existing caller objects and their
-    capabilities must remain valid. Lemma [allocated_old_region] and the
-    two lemmas following it show that [allocated] preserves every
-    previously registered region, every passing [access_res] check, and
-    every [writable_span] from the pre-allocation memory. *)
+(** An allocation that retires no object preserves every previous
+    region, passing access check and writable span. *)
 Lemma allocated_old_region : forall m q base old reg,
-  (forall r, In r (m_regions m) -> r_base r <> base) ->
+  (forall i r, object_region i (m_regions m) = Some r -> victim q base r = false) ->
   object_region old (m_regions m) = Some reg ->
   object_region old (m_regions (allocated m q base)) = Some reg.
 Proof.
-  intros m q base old reg Unused Hold. cbn [allocated m_regions object_region r_id].
-  destruct (oid_eqb (new_id m base) old) eqn:E; [|exact Hold].
-  apply oid_eqb_eq in E. subst old. rewrite (unused_id _ _ Unused) in Hold. discriminate.
+  intros m q base old reg Safe Hold. rewrite (lookup_old _ _ _ _ _ Hold).
+  unfold retire. now rewrite (Safe _ _ Hold).
 Qed.
 
 Lemma allocated_old_access : forall m q base a c size rights align,
-  (forall r, In r (m_regions m) -> r_base r <> base) ->
+  (forall i r, object_region i (m_regions m) = Some r -> victim q base r = false) ->
   access_res m a c size rights align = Some ok ->
   access_res (allocated m q base) a c size rights align = Some ok.
 Proof.
@@ -267,7 +262,7 @@ Proof.
 Qed.
 
 Lemma allocated_old_span : forall m q base s,
-  (forall r, In r (m_regions m) -> r_base r <> base) -> writable_span m s ->
+  (forall i r, object_region i (m_regions m) = Some r -> victim q base r = false) -> writable_span m s ->
   writable_span (allocated m q base) s.
 Proof.
   intros m q base s Hnew [Hsize [old [reg [Hcap [Hr [Hl Ha]]]]]].
@@ -1026,7 +1021,7 @@ Proof.
     { simpl. apply Z.mul_nonneg_nonneg; [apply Z.div_pos; lia | lia]. }
     destruct (R.fresh_allocation _ _ _ _ _ Hr Ha He H1) as [Hf Hr1].
     destruct (IHeffects Hr1) as [Hr' Hp]. split; auto.
-    eapply persists_trans; [apply allocated_persists; exact (proj1 (proj2 (proj2 (proj2 Hf)))) | exact Hp].
+    eapply persists_trans; [apply allocated_persists | exact Hp].
 Qed.
 
 (** Before an external call returns, or while a blocking call is still
@@ -1153,10 +1148,10 @@ Proof.
     + intros i I. destruct (B i I) as [r L]. exact (Ids i r L).
   - apply IHPath. destruct Reg as [M [S B]]. set (q := heap_req align size).
     assert (Ids : ids m (allocated m q base)).
-    { intros i r L. cbn [allocated m_regions object_region r_id].
-      destruct (oid_eqb (new_id m base) i); eauto. }
+    { intros i r L. exists (retire q base r). now apply lookup_old. }
     split; [|split].
-    + intro a. exact (named_mono m _ _ Ids (M a)).
+    + intro a. cbn [allocated m_aux]. destruct ((_ <=? _) && (_ <? _)); [exact I|].
+      exact (named_mono m _ _ Ids (M a)).
     + intros x I. exact (named_mono m _ _ Ids (S x I)).
     + intros i [<-|I].
       * unfold known. cbn [allocated m_regions object_region r_id]. rewrite oid_eqb_refl. eauto.

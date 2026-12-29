@@ -125,9 +125,10 @@ Proof.
 Qed.
 Lemma held_after D w c v ro arr : holds D w c m v K ro arr -> holds D w c t v K ro arr.
 Proof.
-  intros [Same Slots Sep Links]. constructor; try assumption.
+  intros [Same Slots Sep Links Pins]. constructor; try assumption.
   - intros p cap At. apply home. now apply Slots.
   - intros x X b obj B O. rewrite Keep in O by assumption. exact (Sep x X b obj B O).
+  - intros i Pin. destruct (Pins i Pin) as [I [r F]]. split; [exact I|]. exists r. now rewrite Keep.
 Qed.
 
 Lemma slots_after w v thread floor h origin : all_slots w K m v thread floor h origin ->

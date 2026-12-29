@@ -7,10 +7,10 @@ From Backend Require Import Amd64Machine Amd64Word Amd64Memory SelectRep SelectR
   SelectMap SelectMapKeep SelectAuxKeep SelectFramedSafety.
 Local Open Scope Z_scope.
 
-Lemma resume_arrays w base s K m v K' m' :
+Lemma resume_arrays w base s K m v K' m' W :
   tls s = tls base -> stack s <= stack base -> surviving s v -> metadata_kept w base s -> metadata_kept w base v ->
   context_slots w base K m s (stack s+8) -> top_link base v = top_link base s ->
-  kept_entries w base s K m v K' m' ->
+  kept_entries W s K m K' m' ->
   mapped_aux w base K' m' v (top_link base v) (word_at v (top_link base v+8)).
 Proof.
   intros TLS Low Kept Init Done Before Head More. unfold context_slots in Before. unfold kept_entries in More.
@@ -45,7 +45,10 @@ Proof.
   rewrite (proj1 (Keep _ (or_intror (conj NZ (or_intror (ex_intro _ j (conj Range eq_refl))))))).
   destruct (Items NZ j Range) as [Z|[(id & obj & EqId & Live & At)|[Fn|[E Header]]]].
   - now left.
-  - exact (More p o Old i I NZ j Range id EqId Live obj At).
+  - right. left. exists id. assert (Pin : frozen (private (registered_frame W)) s (addr id)).
+    { exists p,o. split; [exact (Same _ _ Old)|]. exists i. right. split; [exact I|]. split; [exact NZ|].
+      exists j. split; [exact Range|now rewrite EqId]. }
+    destruct (More _ Pin id obj eq_refl Live At) as [KeptId [r R]]. exists r. auto.
   - right. right. now left.
   - right. right. right. split; [exact E|]. rewrite E in Header |- *. now apply (keep_singleton w s).
 Qed.

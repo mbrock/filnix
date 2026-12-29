@@ -18,7 +18,7 @@ Theorem protect w md os {rt} (a : addresses rt (output_lines os)) ge c l site b 
   let entry := push_address v k in let inner := mkFunctionCall symbol (callee b) xs m entry in
   let cs := waiting_calls l site in let nodes := frame_link rc s :: ls in
   let F := import_context md c l site b k entry nodes K ro arrays in
-  let D := snapshot md cs nodes c inner (registered_frame w) (reserved entry) in
+  let D := snapshot md cs nodes c inner (registered_frame w) (reserved entry) K in
   program_ok md ge -> ready w md c -> honest w rt -> open_reached LinkedIR.E_boundary md ge c l ->
   invocation_at l site -> active_frame w md os a c s l u -> In (IFunc f) md ->
   SelectSuspended.call_suffix (resume_frame_at site (lc_frame l) (lf_store (lc_frame l))) ->
@@ -108,7 +108,7 @@ Proof.
          exact (SelectMapOrigin.loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Images Member Plan Kind Symbol).
        - unfold saved_origin. rewrite (proj2 (Z.eqb_neq _ _) Nonzero),Eq.
          change (top_link base entry = top entry) in Top. rewrite <- Top. exact (proj1 Shape). }
-  exists thread. split; [|split; intros; reflexivity].
+  exists thread. split; [|split; [intros; reflexivity|split; intros; reflexivity]].
   split; [exact Confined|]. split; [exact Number|]. split; [exact Caches|].
   destruct (outside_at _ _ _ _ _ _ _ _ New) as [_ Prior Old _]. split.
   - intros x cap [A|A]; [exact (Prior x cap A)|exact (Current x cap A)].

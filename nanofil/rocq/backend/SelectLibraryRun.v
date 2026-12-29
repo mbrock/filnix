@@ -157,7 +157,7 @@ Proof.
     set (k := address_of a after).
     set (inner := SelectImport.invoke b xs m t k).
     set (F := import_context md c l call b k child links K ro arrays).
-    set (D := snapshot md (waiting_calls l call) links c inner (registered_frame w) (reserved child)).
+    set (D := snapshot md (waiting_calls l call) links c inner (registered_frame w) (reserved child) K).
     assert (Lim : limit t = limit base).
     { pose proof Enter as (_ & _ & _ & _ & Lim & _). change (limit child = limit base) in Lim.
       rewrite <- Lim. unfold limit. rewrite TLS,ThreadMid. apply read_at_agree. intros i I. change (0 <= i < 8) in I.

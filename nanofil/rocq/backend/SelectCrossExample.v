@@ -79,7 +79,7 @@ Proof.
   split; [reflexivity|]. split; [reflexivity|]. split; [vm_compute; reflexivity|].
   split.
   { destruct (scan _ (or_intror eq_refl)) as (Shape & Words & _). split; [now split|].
-    intros p o L idx I. cbn zeta. intros NZ j J key Eq Live obj At. right. left. exists key,obj. auto. }
+    intros b Word key obj Eq Live At. split; [exact Live|now exists obj]. }
   constructor.
   - exact preserved_bytes.
   - intros p cap Bad. contradiction.
@@ -88,6 +88,7 @@ Proof.
     { induction Path as [NZ|p o Path [-> _] NZ]; [split|exfalso; apply NZ]; vm_compute; reflexivity. }
     destruct Only as [-> ->]. split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|].
     intros q (i & (_ & _ & Range) & _). change (0 <= i < 0) in Range. lia.
+  - intros i Bad. contradiction.
 Qed.
 
 Lemma built : validated dst /\ compiles_to_amd64 dst listing /\ SelectDriver.covered SelectFamilies.family dst.

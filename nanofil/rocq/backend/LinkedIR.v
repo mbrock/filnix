@@ -121,25 +121,21 @@ Proof. intros. eapply open_return; [eassumption|eassumption|eapply compiled_retu
 Lemma library_rows ge s xs m o t : E_safe ge s xs m o t -> rows m t /\ persists m t.
 Proof.
   intros (born & u & src & wr & rel & ys & G & _ & _ & Local & _).
-  assert (Grow : persists m u /\ rows m u /\ forall b r, object_region b (m_regions m) = Some r ->
-    object_region b (m_regions u) = Some r).
-  { clear -G. induction G as [m|m al size b bs u q Size Fresh End G [P [[Old New] Keep]]].
+  assert (Grow : persists m u /\ rows m u).
+  { clear -G. induction G as [m|m al size b bs u q Size Fresh End G [P [Old New]]].
     - split; [apply persists_refl|]. unfold rows. intuition congruence.
-    - destruct Fresh as (_ & _ & _ & Free & _).
-      pose proof (allocated_persists m q b Free) as A.
-      assert (Same : forall d r, object_region d (m_regions m) = Some r ->
-        object_region d (m_regions u) = Some r).
-      { intros d r At. apply Keep. cbn [allocated m_regions object_region r_id]. destruct (oid_eqb (new_id m b) d) eqn:E; [apply oid_eqb_eq in E; pose proof (unused_id m b Free); congruence|exact At]. }
-      split; [eapply persists_trans; eassumption|]. split; [|exact Same].
-      split; [intros d r H _; auto|]. intros d r NoneD At.
+    - split; [eapply persists_trans; [apply allocated_persists|exact P]|]. split.
+      { intros d r At Block. apply Old; [|assumption]. rewrite (lookup_old _ _ _ _ _ At).
+        unfold retire,victim. destruct (req_kind q),(r_kind r),(r_life r); intuition congruence. }
+      intros d r NoneD At.
       destruct (oid_eqb (new_id m b) d) eqn:E.
-      + apply oid_eqb_eq in E. subst d. specialize (Keep (new_id m b) (mkRegion (new_id m b) (b + req_extent q) Heap Live) ltac:(cbn [allocated m_regions object_region r_id]; now rewrite oid_eqb_refl)).
-        rewrite At in Keep. injection Keep as ->. now left.
-      + apply New; [cbn [allocated m_regions object_region r_id]; now rewrite E|assumption]. }
-  destruct Grow as [P [[Old New] Keep]]. pose proof Local as (Ids & Regions & _).
+      + apply oid_eqb_eq in E. subst d. specialize (P (new_id m b) (mkRegion (new_id m b) (b + req_extent q) Heap Live) ltac:(cbn [allocated m_regions object_region r_id]; now rewrite oid_eqb_refl)).
+        rewrite At in P. destruct P as [H|H]; injection H as ->; now left.
+      + apply New; [cbn [allocated m_regions object_region r_id]; now rewrite E, lookup_retire, NoneD|assumption]. }
+  destruct Grow as [P [Old New]]. pose proof Local as (Ids & Regions & _).
   split; [|exact (persists_trans _ _ _ P (kept_ids_persists _ _ (local_effect_kept _ _ _ _ _ _ Local) Ids))].
   split.
-  - intros b r At Block. specialize (Keep b r At). destruct (Ids _ _ Keep) as [z Z].
+  - intros b r At Block. specialize (Old b r At Block). destruct (Ids _ _ Old) as [z Z].
     destruct (Regions _ _ Z) as (y & Y & [->|(_ & Kind & Life & _)]); destruct Block; congruence.
   - intros b r Absent At. destruct (Regions _ _ At) as (y & Y & [->|(_ & _ & _ & ->)]); auto.
 Qed.

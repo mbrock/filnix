@@ -40,7 +40,7 @@ Proof.
   intros Layout Done Free Root Here.
   assert (Other : r <> RAX) by (intros ->; contradiction).
   unfold root_id in Here. rewrite (enlarged_authority _ _ _ Other) in Here.
-  destruct (enlarged_cases w e (root_id w r) obj Here) as [[Eq _]|[_ Old]].
+  destruct (enlarged_cases a w e (root_id w r) obj Done Here) as [[Eq _]|[_ Old]].
   - exfalso. apply (old_root_distinct _ _ _ _ Layout Done Root). now rewrite <- (root_address _ _ _ Layout Root), Eq.
   - exact Old.
 Qed.

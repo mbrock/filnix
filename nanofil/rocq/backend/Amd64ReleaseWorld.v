@@ -26,15 +26,15 @@ Local Open Scope Z_scope.
 Lemma released_lookup w e b :
   object_region b (m_regions (released_heap w e)) =
   if oid_eqb (allocation_id w e) b then Some (released_region w e)
-  else object_region b (m_regions (objects w)).
+  else object_region b (map (retire (allocation_request e) (allocation_base e)) (m_regions (objects w))).
 Proof. reflexivity. Qed.
 
-Lemma released_cases w e b obj :
+Lemma released_cases a w e b obj : allocation_result a w e ->
   object_region b (m_regions (released_heap w e)) = Some obj ->
   (b = allocation_id w e /\ obj = released_region w e) \/
   (b <> allocation_id w e /\ object_region b (m_regions (objects w)) = Some obj).
 Proof.
-  rewrite released_lookup. destruct (oid_eqb (allocation_id w e) b) eqn:Eq.
+  intro Done. rewrite released_lookup, (allocation_tail _ _ _ _ Done). destruct (oid_eqb (allocation_id w e) b) eqn:Eq.
   - apply oid_eqb_eq in Eq. intro Here. injection Here as <-. left. now split.
   - apply oid_eqb_neq in Eq. intro Here. right. split; congruence.
 Qed.
@@ -43,7 +43,7 @@ Lemma released_old a w e b obj :
   allocation_result a w e -> object_region b (m_regions (objects w)) = Some obj ->
   object_region b (m_regions (released_heap w e)) = Some obj.
 Proof.
-  intros Done Here. rewrite released_lookup.
+  intros Done Here. rewrite released_lookup, (allocation_tail _ _ _ _ Done).
   pose proof (older_distinct _ _ _ _ _ Done Here) as Diff.
   now rewrite (proj2 (oid_eqb_neq _ _) (not_eq_sym Diff)).
 Qed.
@@ -113,12 +113,12 @@ Proof.
   - apply RegionRoot with reg. now rewrite released_lookup, Eq.
 Qed.
 
-Theorem release_layout a w e v t :
+Theorem release_layout a w e v t : allocation_result a w e ->
   well_placed a w -> well_placed (enlarged_bounds a) (enlarged_world w e) ->
   extends_intact a w t -> release_result w e v t ->
   well_placed (enlarged_bounds a) (released_world w e t).
 Proof.
-  intros Original Layout Safe Result. constructor.
+  intros Done Original Layout Safe Result. constructor.
   - exact (stack_extent _ _ Layout).
   - exact (stack_top _ _ Layout).
   - exact (thread_top _ _ Layout).
@@ -135,7 +135,7 @@ Proof.
     pose proof (objects_apart _ _ Layout _ _ _ _ Found Found' Apart). lia.
   - intros b reg Here. destruct (released_shrinks _ _ _ _ Here) as (obj & Old & Smaller).
     pose proof (small_objects _ _ Layout _ _ Old). lia.
-  - intros b obj Here. destruct (released_cases _ _ _ _ Here) as [[-> ->]|[Other Old]].
+  - intros b obj Here. destruct (released_cases _ _ _ _ _ Done Here) as [[-> ->]|[Other Old]].
     + change (read_only (released_world w e t)) with (read_only (enlarged_world w e)).
       cbn [enlarged_world read_only]. rewrite oid_eqb_refl.
       destruct (release_header _ _ _ _ Result). constructor; assumption.

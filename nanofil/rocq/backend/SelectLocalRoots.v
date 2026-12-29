@@ -14,11 +14,15 @@ Let kept := fun b => K b /\ b <> new_id m base.
 
 Lemma old_region b obj : object_region b (m_regions m) = Some obj ->
   object_region b (m_regions t) = Some obj /\ b <> new_id m base.
-Proof. intro At. cbn [t allocated m_regions object_region r_id]. destruct (oid_eqb (new_id m base) b) eqn:E; [apply oid_eqb_eq in E|apply oid_eqb_neq in E]; split; congruence. Qed.
+Proof. intro At. split; [exact (lookup_old m (local_req n) base b obj At)|congruence]. Qed.
 
 Lemma known b obj : kept b -> object_region b (m_regions t) = Some obj ->
   object_region b (m_regions m) = Some obj.
-Proof. intros [_ Ne]. cbn [t allocated m_regions object_region r_id]. destruct (oid_eqb (new_id m base) b) eqn:E; [apply oid_eqb_eq in E; congruence|auto]. Qed.
+Proof.
+  intros [_ Ne]. cbn [t allocated m_regions object_region r_id].
+  rewrite (proj2 (oid_eqb_neq _ _) (not_eq_sym Ne)), lookup_retire.
+  destruct (object_region b _) as [r|]; [exact (fun H => H)|discriminate].
+Qed.
 
 Lemma old_root ro lw cap : native_root m ro lw cap -> (cap = CNone \/ exists i, cap = object_cap i (ro i) /\ K i) ->
   native_root t ro lw cap /\ (cap = CNone \/ exists i, cap = object_cap i (ro i) /\ kept i).
@@ -40,6 +44,16 @@ Proof.
   left. right. exists b,obj. split; [now apply old_region|exact Rest].
 Qed.
 
+Context (Fresh : fresh m (local_req n) base) (Empty : Runtime.freed_empty (m_regions m)).
+
+Lemma outside_local b obj x : object_region b (m_regions m) = Some obj -> addr b <= x < r_end obj ->
+  m_bytes t x = m_bytes m x /\ aux_at t x = aux_at m x.
+Proof.
+  intros F Range. destruct (r_life obj) eqn:L; [|specialize (Empty _ _ F L); lia].
+  cbn [t allocated m_bytes aux_at m_aux].
+  rewrite (outside_grant _ _ _ _ _ _ Fresh F L (or_introl eq_refl) Range). now split.
+Qed.
+
 Lemma old_heap ro arrays v : heap_on K m ro arrays v -> heap_on kept t ro arrays v.
 Proof.
   intros [Header Separate Data Map Array Space Shadow Ends Plain]. constructor.
@@ -47,11 +61,12 @@ Proof.
          (known _ _ B At) (known _ _ D There)). }
   all: intros b obj B At; apply (known _ _ B) in At; destruct B as [B _].
   - now apply Header.
-  - exact (Data _ _ B At).
+  - intros x Range. rewrite (proj1 (outside_local _ _ _ At Range)). exact (Data _ _ B At x Range).
   - exact (Map _ _ B At).
   - exact (Array _ _ B At).
   - intros x InA d other D There. exact (Space _ _ B At x InA _ _ (proj1 D) (known _ _ D There)).
   - intros a Pos. specialize (Shadow _ _ B At a Pos). unfold shadow_on in *.
+    rewrite (proj2 (outside_local _ _ a At ltac:(unfold pointer_position in Pos; lia))).
     destruct (arrays b =? 0); [exact Shadow|]. destruct Shadow as (Low & High & Acc & Even & Root).
     split; [exact Low|]. split; [exact High|]. split; [exact Acc|]. split; [exact Even|now apply old_lower].
   - exact (Ends b obj B At).
@@ -81,8 +96,9 @@ Qed.
 
 Lemma old_ref arrays v lw cap : shadow_ref kept t arrays v lw cap -> shadow_ref K m arrays v lw cap.
 Proof.
-  intros (b & obj & a & B & At & Rest). exists b,obj,a. split; [exact (proj1 B)|].
-  split; [exact (known _ _ B At)|exact Rest].
+  intros (b & obj & a & B & At & Pos & NZ & Word & Slot). exists b,obj,a. split; [exact (proj1 B)|].
+  apply (known _ _ B) in At. rewrite (proj2 (outside_local _ _ a At ltac:(unfold pointer_position in Pos; lia))) in Slot.
+  auto 6.
 Qed.
 
 Lemma old_shadows w s arrays v : shadow_rules w s K m arrays v -> shadow_rules w s kept t arrays v.
@@ -108,19 +124,22 @@ Lemma retain_local w md c l next v K ro arrays base n :
   SelectLocalSpace.local_change (local_space w) (lc_mem l) (lc_mem next) ->
   lc_mem next = allocated (lc_mem l) (local_req n) base ->
   object_region (new_id (lc_mem l) base) (m_regions (lc_mem l)) = None ->
+  fresh (lc_mem l) (local_req n) base -> Runtime.freed_empty (m_regions (lc_mem l)) ->
   retained_on w md c l v K ro arrays ->
   retained_on w md c next v (fun b => K b /\ b <> new_id (lc_mem l) base) ro arrays.
 Proof.
-  intros Ready Locals Change Eq Free [History Lock Cache Heap Data Apart Shadows Meta Outside].
+  intros Ready Locals Change Eq Free Fresh Empty [History Lock Cache Heap Data Apart Shadows Meta Outside].
   constructor; try assumption.
   - exact (local_stable _ _ _ Ready Locals v _ _ History Change).
-  - rewrite Eq. intros t Map Private. eapply old_heap; [exact Free|now apply Heap].
+  - rewrite Eq. intros t Map Private. eapply old_heap; [exact Free|exact Fresh|exact Empty|now apply Heap].
   - rewrite Eq. now apply old_cache.
   - rewrite Eq. now apply old_protected.
   - rewrite Eq. now apply old_shadows.
-  - destruct Outside as [Bytes Slots Sep Links]. rewrite Eq. constructor; try assumption.
+  - destruct Outside as [Bytes Slots Sep Links Pins]. rewrite Eq. constructor; try assumption.
     + intros p cap At. apply old_home; [exact Free|now apply Slots].
     + intros x X b obj B Found. exact (Sep x X b obj (proj1 B) (known _ _ n K b obj B Found)).
+    + intros i Pin. destruct (Pins _ Pin) as [I [obj At]]. split; [split; [exact I|congruence]|].
+      exists obj. exact (lookup_old _ (local_req n) base _ _ At).
 Qed.
 
 (** A local write can change the payload and the [[aux]] array.
@@ -173,6 +192,6 @@ Proof.
         [constructor|apply protect_metadata|apply protect_frame|eapply protect_data|eapply protect_pending|contradiction]; eauto.
     + destruct Others as (Sep & Unique & SameRef). split; [intros d cap Other; apply (Sep d cap); now apply Old|].
       split; [exact Unique|]. intros d f H. apply (SameRef d f). now apply Old.
-  - destruct Outside as [Bytes Slots Sep Links]. constructor; try assumption.
+  - destruct Outside as [Bytes Slots Sep Links Pins]. constructor; try assumption.
     intros p cap Root. eapply home_change; [exact (Slots _ _ Root)|reflexivity|auto|auto|intros; now split].
 Qed.

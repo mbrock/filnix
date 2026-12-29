@@ -76,16 +76,16 @@ Lemma replay_grant w md ge c l next q base : validated md -> plain_module md -> 
   m_regions (lc_mem next) = m_regions (allocated (lc_mem l) q base) ->
   replay md ge c next /\ (bases_fit (lc_mem l) -> bases_fit (lc_mem next)).
 Proof.
-  intros V Plain Reads Env Ready Old Step (Range & _ & _ & Free & _) Size End Regions.
-  pose proof Old as [Fit [Empty _]]. split.
+  intros V Plain Reads Env Ready Old Step Fresh Size End Regions.
+  pose proof Old as [Fit [Empty _]].
+  destruct (OpenIR.grant_bounds _ _ _ (conj Fit Empty) Fresh ltac:(lia) End) as [Fit' Empty']. split.
   - apply (replay_step _ _ _ _ _ _ V Plain Reads Env Ready Old Step).
-    + exact (persists_trans _ _ _ (allocated_persists _ q _ Free) (persists_same _ _ Regions)).
-    + rewrite Regions. intros b r. cbn [allocated m_regions object_region r_id].
-      destruct (oid_eqb (new_id (lc_mem l) base) b) eqn:E; [|apply Fit]. apply oid_eqb_eq in E; subst b; cbn [addr new_id]. intros [= <-]. cbn [r_end]. lia.
-    + rewrite Regions. intros b r. cbn [allocated m_regions object_region r_id].
-      destruct (oid_eqb (new_id (lc_mem l) base) b); [intros [= <-]; discriminate|apply Empty].
+    + exact (persists_trans _ _ _ (allocated_persists _ q _) (persists_same _ _ Regions)).
+    + now rewrite Regions.
+    + now rewrite Regions.
   - unfold bases_fit. rewrite Regions. intros Bases b r. cbn [allocated m_regions object_region r_id].
-    destruct (oid_eqb (new_id (lc_mem l) base) b) eqn:E; [apply oid_eqb_eq in E; subst b; cbn [addr new_id]; lia|apply Bases].
+    destruct (oid_eqb (new_id (lc_mem l) base) b) eqn:E; [apply oid_eqb_eq in E; subst b; cbn [addr new_id]; lia|].
+    rewrite lookup_retire. destruct (object_region b _) as [s|] eqn:F; [intros; exact (Bases _ _ F)|discriminate].
 Qed.
 
 (** Returning from a function empties the bounds of its locals.

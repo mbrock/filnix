@@ -54,6 +54,16 @@ Proof.
   cbn [cleared_heap m_bytes m_aux]. now rewrite Miss.
 Qed.
 
+Lemma allocation_misses a w e b old : allocation_result a w e ->
+  object_region b (m_regions (objects w)) = Some old ->
+  collision (allocation_request e) (allocation_base e) old = false.
+Proof.
+  intros Done Here. unfold collision, r_base. rewrite (proj1 (lookup_id _ _ _ Here)).
+  rewrite orb_false_iff, andb_false_iff, Z.eqb_neq, !Z.ltb_ge.
+  pose proof (alloc_separate _ _ _ Done _ _ Here). pose proof (allocation_extent e).
+  unfold allocation_limit in *. lia.
+Qed.
+
 Theorem allocation_fresh a w e :
   allocation_result a w e ->
   fresh (cleared_heap w e) (allocation_request e) (allocation_base e).
@@ -63,15 +73,7 @@ Proof.
   pose proof (allocation_small _ _ _ Done).
   split; [lia|]. split; [exact (alloc_aligned_base _ _ _ Done)|].
   split; [unfold allocation_limit in Bounds; lia|].
-  split.
-  { intros r Member Same. destruct (registered_id _ _ Member) as [s Lookup].
-    pose proof (alloc_separate _ _ _ Done _ _ Lookup). pose proof (allocation_extent e). unfold r_base in Same. lia. }
-  split.
-  - intros b old Here.
-    pose proof (alloc_separate _ _ _ Done _ _ Here). unfold allocation_limit in *. lia.
-  - intros x Range. cbn [cleared_heap m_bytes m_aux]. unfold fresh_byte, allocation_limit.
-    rewrite (proj2 (Z.leb_le _ _) (proj1 Range)), (proj2 (Z.ltb_lt _ _) (proj2 Range)).
-    now split.
+  intros b old Here _ Hit. rewrite (allocation_misses _ _ _ _ _ Done Here) in Hit. discriminate.
 Qed.
 
 (** ## Extending the region table
@@ -83,19 +85,28 @@ Qed.
 Lemma enlarged_lookup w e b :
   object_region b (m_regions (enlarged_heap w e)) =
   if oid_eqb (allocation_id w e) b then Some (allocation_region w e)
-  else object_region b (m_regions (objects w)).
+  else object_region b (map (retire (allocation_request e) (allocation_base e)) (m_regions (objects w))).
 Proof. reflexivity. Qed.
+
+Lemma allocation_tail a w e b : allocation_result a w e ->
+  object_region b (map (retire (allocation_request e) (allocation_base e)) (m_regions (objects w))) =
+  object_region b (m_regions (objects w)).
+Proof.
+  intro Done. rewrite lookup_retire. destruct (object_region _ _) as [r|] eqn:E; [|reflexivity].
+  cbn [option_map]. unfold retire, victim. rewrite (allocation_misses _ _ _ _ _ Done E).
+  destruct (r_kind r), (r_life r); reflexivity.
+Qed.
 
 Lemma enlarged_new w e :
   object_region (allocation_id w e) (m_regions (enlarged_heap w e)) = Some (allocation_region w e).
 Proof. rewrite enlarged_lookup. now rewrite oid_eqb_refl. Qed.
 
-Lemma enlarged_cases w e b obj :
+Lemma enlarged_cases a w e b obj : allocation_result a w e ->
   object_region b (m_regions (enlarged_heap w e)) = Some obj ->
   (b = allocation_id w e /\ obj = allocation_region w e) \/
   (b <> allocation_id w e /\ object_region b (m_regions (objects w)) = Some obj).
 Proof.
-  rewrite enlarged_lookup. destruct (oid_eqb (allocation_id w e) b) eqn:Eq.
+  intro Done. rewrite enlarged_lookup, (allocation_tail _ _ _ _ Done). destruct (oid_eqb (allocation_id w e) b) eqn:Eq.
   - apply oid_eqb_eq in Eq. intro Here. injection Here as <-. left. now split.
   - apply oid_eqb_neq in Eq. intro Here. right. split; congruence.
 Qed.
@@ -111,7 +122,7 @@ Lemma enlarged_old a w e b obj :
   allocation_result a w e -> object_region b (m_regions (objects w)) = Some obj ->
   object_region b (m_regions (enlarged_heap w e)) = Some obj.
 Proof.
-  intros Done Here. rewrite enlarged_lookup.
+  intros Done Here. rewrite enlarged_lookup, (allocation_tail _ _ _ _ Done).
   assert (Ne : allocation_id w e <> b) by
     (apply not_eq_sym; exact (older_distinct _ _ _ _ _ Done Here)).
   now rewrite (proj2 (oid_eqb_neq _ _) Ne).
@@ -121,8 +132,8 @@ Lemma enlarged_apart a w e :
   well_placed a w -> allocation_result a w e -> separate_objects (enlarged_heap w e).
 Proof.
   intros Layout Done b obj other reg Left Right Different.
-  destruct (enlarged_cases _ _ _ _ Left) as [[-> ->]|[_ Old]];
-    destruct (enlarged_cases _ _ _ _ Right) as [[-> ->]|[_ Old']].
+  destruct (enlarged_cases _ _ _ _ _ Done Left) as [[-> ->]|[_ Old]];
+    destruct (enlarged_cases _ _ _ _ _ Done Right) as [[-> ->]|[_ Old']].
   - contradiction.
   - pose proof (alloc_separate _ _ _ Done _ _ Old').
     cbn [allocation_region r_end addr allocation_id new_id]. pose proof (allocation_extent e). lia.

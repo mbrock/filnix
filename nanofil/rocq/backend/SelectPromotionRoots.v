@@ -44,7 +44,7 @@ Proof.
   { change (top_link u v = top_link u u) in Head. unfold top_link in *. now rewrite TLS in Head. }
   assert (More : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
     more b /\ exists r, object_region b (m_regions next) = Some r).
-  { intros b obj Keep At. split; [now apply Grow|exists obj; now apply Regions]. }
+  { intros b obj Keep At. split; [now apply Grow|exists obj; exact (proj1 (Regions _ _ At (or_introl Keep)))]. }
   rewrite Eq in Words. destruct (SelectFreeExit.helper_callers w c u u v K more m next helper TLS ltac:(lia) eq_refl Linked Storage Meta
     (no_hole _ _) More ltac:(eapply Z.le_trans; [exact Range|lia]) Words) as [Links Slots].
   split; [exact Links|]. split.

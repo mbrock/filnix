@@ -43,7 +43,7 @@ Proof.
   - destruct At as (z & init & first & Neg & Initial & Prefix). exists z,init,first.
     split; [exact Neg|]. split; [exact Initial|eapply append_core; [exact Prefix|now apply rt_step]].
   - split.
-    + intros y ptr Member Need Free Read d Slot. eapply old_home; [apply unused_id; exact (proj1 (proj2 (proj2 (proj2 Fresh))))|].
+    + intros y ptr Member Need Free Read d Slot. eapply old_home; [apply unused_id|].
       exact (Roots y ptr Member (LocatedNeed.carry _ _ _ _ _ _ R (LocatedLive.instr _ _ _ _ _) Need ltac:(intros [])) Free Read d Slot).
     + split; intros p q ptr [Win _]; destruct (before_window _ _ _ _ _ _ _ _ _ R Win) as [Bad|[Bad _]]; discriminate.
 Qed.

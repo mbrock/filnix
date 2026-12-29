@@ -77,12 +77,14 @@ Proof.
       destruct (executed _ _ _ _ _ _ Start First) as [k At].
       now exists quiet,k.
     + assert (Hist : arena_history v during).
-      { clear First. constructor; [|intros x _; split; [change (0 <= 0 < 256); lia|split; [reflexivity|now left]]| |exact Zero|].
+      { clear First. assert (Clean : forall x, m_bytes during x = 0 /\ m_aux during x = CNone).
+        { intro x. cbn [during allocated m_bytes m_aux ArenaEntry.m]. repeat destruct (_ && _)%bool; now split. }
+        constructor; [|intros x _; rewrite (proj1 (Clean x)), (proj2 (Clean x)); split; [lia|split; [reflexivity|now left]]| |exact Zero|].
         3: { intros x _. cbn [during allocated atomic_address ArenaEntry.m].
              repeat destruct (_ && _)%bool; reflexivity. }
         - intros x X. apply forallb_forall with (x:=Z.to_nat x) in Bytes; [|apply in_seq; lia].
           rewrite Z2Nat.id, Bool.andb_true_iff, Z.eqb_eq in Bytes by lia.
-          change (bytes v x = arena_byte x + 0 /\ mapped v x = true). now rewrite Z.add_0_r.
+          now rewrite (proj1 (Clean x)), Z.add_0_r.
         - intros b r. change (m_regions during) with ([mkRegion (Oid 16 O) 24 Stack Live;slot_object 64]).
           cbn [object_region slot_object r_id]. destruct (oid_eqb (Oid 16 O) b) eqn:B.
           + apply oid_eqb_eq in B; subst b. intro E. injection E as <-. left. cbn [r_end Values.addr]. lia.

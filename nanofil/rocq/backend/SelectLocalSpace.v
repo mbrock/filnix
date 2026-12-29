@@ -1,7 +1,7 @@
 (** The machine reuses the bytes of a [[frame]] when a function returns.
-    The IR remembers every local's base address, even after the local
-    dies. We reserve space for one invocation and advance through it
-    in the order that the function declares its locals. *)
+    The IR remembers the old local's identity and gives the next local
+    at that address a new one. We reserve space for one invocation and
+    advance through it in the order that the function declares its locals. *)
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Runtime.
 Import ListNotations.
@@ -13,11 +13,16 @@ Fixpoint budget (ls : list (name * Z)) := match ls with
   | [] => 0
   | (_,size)::rest => stride size + budget rest end.
 
+(** We used to require zero bytes and no [[capability|capabilities]]
+    in the reserved interval. Each grant now clears its own bytes and
+    shadow slots. [SelectLocalPublish.install] shows that the emitted
+    stores clear the matching payload and auxiliary array. Even an
+    empty live object still needs its base address. *)
 Definition room (space : Z * Z) m n :=
   let '(lo,hi) := space in
   0 < lo /\ lo mod 16 = 0 /\ lo+n <= hi /\ hi <= 2^48 /\
-  forall x, lo <= x < lo+n -> (forall r, In r (m_regions m) -> r_base r <> x) /\ ~ in_object m x /\
-    m_bytes m x = 0 /\ m_aux m x = CNone.
+  forall x, lo <= x < lo+n -> forall i r, object_region i (m_regions m) = Some r ->
+    r_life r = Live -> x < addr i \/ (addr i < x /\ r_end r <= x).
 
 (** A local can acquire a fresh region, change its contents or end its
     lifetime. The runtime should recognize the same heap after each
@@ -50,13 +55,11 @@ Lemma clean_fresh lo hi m n size : room (lo,hi) m n -> 0 < n -> 0 <= size <= n -
   fresh m (local_req size) lo.
 Proof.
   intros (Pos & Al & End & Fit & Clean) Nonempty Size. unfold fresh. cbn [local_req req_extent req_align].
-  destruct (Clean lo ltac:(lia)) as (Unused & Outside & _).
-  split; [lia|]. split; [assumption|]. split; [lia|]. split; [assumption|]. split.
-  - intros d r At [A B]. destruct (Z_le_dec (addr d) lo).
-    + apply Outside. exists d,r. auto with zarith.
-    + destruct (lookup_id _ _ _ At) as [Id I]. apply (proj1 (Clean (addr d) ltac:(lia)) r I).
-      unfold r_base. now rewrite Id.
-  - intros x Range. exact (proj2 (proj2 (Clean x ltac:(lia)))).
+  split; [lia|]. split; [assumption|]. split; [lia|].
+  intros d r At LiveR Hit. pose proof (Clean lo ltac:(lia) d r At LiveR).
+  unfold collision,r_base in Hit. cbn [local_req req_extent] in Hit.
+  rewrite (proj1 (lookup_id _ _ _ At)), Bool.orb_true_iff, Bool.andb_true_iff, Z.eqb_eq, !Z.ltb_lt in Hit.
+  specialize (Clean (addr d) ltac:(lia) d r At LiveR). lia.
 Qed.
 
 (** Allocating the next object consumes its padded size. No later
@@ -70,10 +73,9 @@ Proof.
   destruct Room as (Pos & Align & End & Fit & Clean). split; [lia|]. split.
   - rewrite Z.add_mod, Align, Al by lia. reflexivity.
   - split; [lia|]. split; [assumption|]. intros a Range.
-    destruct (Clean a ltac:(lia)) as (Unused & Outside & Zero). split.
-    + intros r [<-|I]; [unfold r_base; simpl; lia|auto].
-    + split; [|exact Zero]. intros (d & r & At & Inside). cbn [allocated m_regions object_region r_id] in At.
-      destruct (oid_eqb (new_id m lo) d) eqn:E.
-      { apply oid_eqb_eq in E. subst d. injection At as <-. simpl in Inside. lia. }
-      apply Outside. now exists d,r.
+    intros d r At LiveR. cbn [allocated m_regions object_region r_id] in At.
+    destruct (oid_eqb (new_id m lo) d) eqn:E.
+    + apply oid_eqb_eq in E. subst d. injection At as <-. cbn [addr new_id r_end local_req req_extent]. lia.
+    + rewrite lookup_retire in At. destruct (object_region d (m_regions m)) eqn:F; [|discriminate].
+      injection At as <-. exact (Clean a ltac:(lia) d r0 F LiveR).
 Qed.

@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Memor
   SelectMap SelectLayout SelectWindows SelectInv SelectRuntime SelectPromotion SelectPromotionRoots
   SelectVariadicSave SelectImportFrame SelectSnapshotLayout SelectSnapshotStage SelectSnapshotLines.
 From Backend Require LocatedReplay SelectResult SelectSuspended SelectGenericSend SelectVariadicRoute
-  SelectSnapshotEnter SelectNamedEntry SelectNamedFrame SelectSnapshotLive.
+  SelectSnapshotEnter SelectNamedEntry SelectNamedFrame SelectSnapshotLive SelectMapActive SelectCollect SelectTrace SelectAuxOrigin.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -70,21 +70,65 @@ Proof.
     Back State Framed NZ Apart Plan Ctx Saved Susp Send Adapter Out Size Room Saves Protect Reg Chain Parents Wait Old
     Map Heap Lock Head Limit Prefix Linked Slots Same TLS BX Length Packet Count Path Line Low Range Align Depth
     Pack Find Types Enough Small Fit Blocks Locals Var ResultType Absent Unique Member F EntryAt Listed Image Lower CtxG Inputs
-    Object Ret Link Own Read Bound Labels Here Open Window.
+    Object Ret Link Own Read Bound Labels HerePC Open Window.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & q & P & Q & Body).
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context sy f pl = Some q) in Q. rewrite Ctx in Q. injection Q as <-.
   assert (Floor : limit s - stack_slack <= stack u - 512) by (unfold stack_slack; lia).
+  set (J := fun d => K d /\ traced w K u (saved_origin u) m d).
+  assert (TopU : top u = top_link s u) by (change (top_link u u = top_link s u); unfold top_link; now rewrite TLS).
+  assert (NZU : top u <> 0) by (rewrite TopU; exact (proj1 (proj2 Prefix))).
+  assert (Seen : forall p cap, roots (registered_frame w) p cap -> word_at u p <> 0 ->
+      traced_slot w u (saved_origin u) (word_at u p)).
+  { destruct Prefix as (_ & _ & _ & nodes & L). eapply SelectCollect.numbered_trace;
+      [exact Ready|exact Heap|exact NZU|rewrite TopU; exact L]. }
+  assert (Pins : forall i, pins (registered_frame w) i -> traced w K u (saved_origin u) m i).
+  { destruct Prefix as (_ & _ & _ & nodes & L). eapply pin_at_cut with (l:=l) (ls:=nodes);
+      [exact Ready|exact Heap|exact NZU|rewrite TopU; exact L]. }
+  pose proof (proj1 (collecting _ _ _ _ _ _ _ _ _ Heap Seen Pins)) as Traced.
+  assert (Reduced : retained_on w md c l u (small w K u m xs) ro arrays).
+  { refine (narrow_retained w md c l u K ro arrays (saved_origin u) (visible w K u m xs) _ (fun _ T => or_introl T) Heap Seen Pins).
+    intros owner obj location dest targetObj [Trace|Carry] Ki Found Pos Cap Target Life;
+      [left; eapply through_shadow|right; eapply packet_edge]; eassumption. }
+  pose proof (chain_above _ _ _ _ _ _ u Chain Same) as Here.
+  pose proof (SelectSuspended.keep_callers _ _ _ _ _ _ _ u Chain Parents Same) as Now.
+  assert (LowE : limit s - stack_slack + 8 <= stack entry) by (pose proof (proj1 Protect); lia).
+  assert (OriginU : saved_origin u = word_at u (top u+8)) by (unfold saved_origin; now rewrite (proj2 (Z.eqb_neq _ _) NZU)).
+  assert (TopE : top u = top_link entry entry) by congruence.
+  pose proof Program as (Valid & Plain & Reads & _).
+  assert (ScanU : mapped_slots w s J m u).
+  { destruct Slots as (Outer & Words & Rows & Cover).
+    pose proof (SelectMapActive.caller_shape _ _ _ _ _ _ _ _ Valid Ready (linked_origins _ _ Honest) Map
+      (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Heap)) Outer (metadata_at _ _ _ _ _ _ _ _ Heap) Here Now ltac:(fold s; lia)) as Shape.
+    rewrite <- TopE,(proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) in Shape.
+    rewrite <- TopU in Words,Rows,Cover. unfold mapped_slots,J. rewrite <- TopU,OriginU.
+    split; [exact Outer|]. split; [exact (proj2 (scan_small _ _ _ _ _ _ _ (conj Shape Words)))|].
+    split; [|exact Cover]. eapply SelectAuxOrigin.scan_aux; [|reflexivity|reflexivity|reflexivity|exact Shape|exact Rows].
+    unfold stack. pose proof (get_reg_range S64 RSP s). lia. }
+  pose proof (metadata_at _ _ _ _ _ _ _ _ Old) as OldMeta.
+  assert (MetaU : metadata_kept w entry u).
+  { intros z Z. destruct (OldMeta z Z), (metadata_at _ _ _ _ _ _ _ _ Heap z Z). split; congruence. }
+  assert (WaitU : Forall2 (waiting w md J m ro u) callers links).
+  { refine (SelectCollect.waiting_slots w md rt c l u (saved_origin u) K ro arrays callers links Ready Honest Heap _ _).
+    - eapply waiting_change; [exact Chain|exact Wait|reflexivity|exact MetaU|intros; apply Same; lia].
+    - apply (SelectTrace.suspended_word _ _ _ _ _ _ _ _ (saved_origin u) Valid Plain Reads Ready Map Here Now LowE).
+      pose proof (chain_links _ _ _ _ _ _ Here) as L. rewrite <- TopE in L. unfold links in L |- *.
+      destruct L as [Eq [Nonzero Tail]]. rewrite <- Eq in Tail |- *. intros q [<-|I].
+      + rewrite <- OriginU. now constructor.
+      + eapply SelectTrace.older; [exact (current _ _ _ NZU)|exact Tail|exact I]. }
+  assert (WaitJ : Forall2 (waiting w md J m ro entry) callers links).
+  { eapply waiting_change; [exact Here|exact WaitU|reflexivity| |intros; symmetry; apply Same; lia].
+    intros z Z. destruct (MetaU z Z). split; congruence. }
   refine (SelectPromotion.call w md a hs ge lo cut rel c l pc u args xs K ro arrays Ready Honest Built External Path Line
-    ltac:(fold s; lia) Align TLS Length Count Packet Heap Prefix _).
+    ltac:(fold s; lia) Align TLS Length Count Packet Reduced Prefix _).
   intros v more flags arr b mem Loan Call Pair Words Fresh Extent Empty Root Ext Held At.
   destruct (above _ _ _ _ _ Ready Map ltac:(fold s; lia) Loan Call) as (Stack & BackV & _).
-  destruct (older w md c l u v K ro arrays more mem flags Ready TLS Prefix Linked Heap Slots Lock Loan Call Ext)
+  destruct (older w md c l u v J ro arrays more mem flags Ready TLS Prefix Linked Traced ScanU Lock Loan Call Ext)
     as (Links & Scan & Top & Free). fold s in Links,Scan,Top,Free.
   refine (SelectSnapshotEnter.enter w md a hs ge cut rel c (S pc) v more flags arr f st label tail j cs m fuel r name args g xs first bs b
     rc parent before R raw (lowered x) (context x) im generic need ws res body target Program Replay Extent Ready BackV Held Fresh Empty Root
     eq_refl Pair Words ltac:(fold s; lia) ltac:(fold s; lia) Pack Find Types Enough Small Fit Blocks Locals Var Absent Unique Lower CtxG Inputs
-    Object Ret Link Own (fun h => Read h _) Bound Labels Here Open _).
+    Object Ret Link Own (fun h => Read h _) Bound Labels HerePC Open _).
   intros y last final arrays' zs h inner t init next Steps Past Grow New Typed Load Receive SP Pages Outside Keep Len Bank Last End Clear.
   destruct (SelectNamedFrame.frame w md c parent before cs lf pd ls pl rc entry mid u v y body (address_of a last) k h _ zs outgoing alloc
     Ready Map Loan Call TLS Limit BX Fit ltac:(fold s; lia) ltac:(fold s; lia) Align SP Pages Outside Keep Len Bank Susp Send Adapter
@@ -93,8 +137,8 @@ Proof.
   change (stack t + 8 + pop k = stack u) in Pos. change (limit t = limit s) in Limit'.
   pose proof (pop_size k Fit) as Drop.
   destruct (Receive Change ltac:(lia) ltac:(fold s k; lia)) as (Args & Incoming & Borrow & Index).
-  destruct (SelectSnapshotLive.live w md rt c l entry u v t callers links g first bs init fuel mem K ro arrays more flags arrays' final
-    Ready ltac:(discriminate) Blocks Locals Chain Parents Wait Old Child Older Ext Grow New Incoming TLS ltac:(fold s; lia) Top Head' Links Scan Free Mapped Change Above)
+  destruct (SelectSnapshotLive.live w md rt c l entry u v t callers links g first bs init fuel mem J ro more flags arrays' final
+    Ready ltac:(discriminate) Blocks Locals Chain Parents WaitJ OldMeta Child Older Ext Grow New Incoming TLS ltac:(fold s; lia) Top Head' Links Scan Free Mapped Change Above)
     as (Roots & Stack' & All).
   assert (BackT : backed c t) by (intros p L; change (mapped t = mapped v) in Mapped; rewrite Mapped; now apply BackV).
   assert (Return : caller_pc t = address_of a last) by exact (saved_address a _ _ Last).

@@ -59,9 +59,7 @@ Proof.
   cbn [l at_inst lc_frame lf_fn lf_locals lf_at lc_mem remaining] in *. rewrite <- Decl. split.
   - intros More. destruct (Pending More) as (lo & Bound & A & B & C & D & Room).
     exists lo. split; [exact Bound|]. split; [exact A|]. split; [exact B|]. split; [exact C|]. split; [exact D|].
-    intros a Range. destruct (Room a Range) as (Free & Empty & Zero & None).
-    destruct (Write a ltac:(intro Inside; apply Empty; now exists base,obj)) as [Byte Aux].
-    unfold in_object in *. rewrite Regions,Byte,Aux. tauto.
+    intros a Range. rewrite Regions. exact (Room a Range).
   - intros p r P R x n Member. rewrite Plan in P. injection P as <-. rewrite Ctx in R. injection R as <-.
     destruct (All pl rc Plan Ctx x n Member) as [Layout Init]. split; [exact Layout|].
     destruct (existsb _ _).
