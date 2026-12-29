@@ -13,7 +13,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory
   SelectLayout SelectEdges SelectFragment SelectCopy SelectMoves SelectJump SelectReturn SelectEntry SelectDriver SelectInv SelectWindows.
 From Backend Require Import SelectInstall SelectHomes SelectWire Amd64NativeHeap.
 From Backend Require Import SelectIdentity.
-From Backend Require Import SelectEndLocals SelectTrack.
+From Backend Require Import SelectEndLocals SelectTrack SelectRouting.
 From Backend Require SelectFileExit.
 From Backend Require SelectMapActive SelectMapLocal SelectMapEntry SelectMapFlow SelectMapKeep SelectAuxEntry SelectAuxRow.
 From Backend Require SelectLocalRun SelectLocalForm SelectLocalAccessRun SelectTouch.
@@ -2414,8 +2414,17 @@ Proof.
   all: do 3 eexists; split; [reflexivity|split; [|exact Test]]; auto.
 Qed.
 
-Lemma silent_step (Origins : SelectRuntime.origin_links w rt) x c l pc u : site os md x l pc -> rel c l pc u -> fam_silent x = true ->
-  exists y next, lreachable ge lo l next /\ site os md y next pc /\ rel c next pc u /\
+(** ## Restarting at the same address
+
+    When two temporaries share a register, the compiler can omit a
+    copy. We advance the IR past the copy without moving the program
+    counter or changing which calls the runtime must answer. *)
+Section Restart.
+Context (sites : function_call -> Prop).
+Let current := inv_with w md os a ge sites [].
+
+Lemma silent_step_by (Origins : SelectRuntime.origin_links w rt) x c l pc u : site os md x l pc -> current c l pc u -> fam_silent x = true ->
+  exists y next, lreachable ge lo l next /\ site os md y next pc /\ current c next pc u /\
     (remaining next < remaining l)%nat.
 Proof.
   intros (X & Fn & List & Match) Inv Ok.
@@ -2499,20 +2508,27 @@ Proof.
     destruct Match as [[-> _]|[Bad _]]; [now elim (fresh_cut _ X)|rewrite No in Bad; contradiction].
 Qed.
 
-Definition settled c l pc u :=
-  (rel c l pc u /\ exists x, site os md x l pc /\ fam_silent x = false) \/
-  exists d, inv_at w md os a ge [d] c l pc u.
+Definition settled_by c l pc u :=
+  (current c l pc u /\ exists x, site os md x l pc /\ fam_silent x = false) \/
+  exists d, inv_with w md os a ge sites [d] c l pc u.
 
-Lemma run_silent (Origins : SelectRuntime.origin_links w rt) c l pc u : rep os md rel c l pc u ->
-  exists next, lreachable ge lo l next /\ rep os md settled c next pc u.
+Lemma run_silent_by (Origins : SelectRuntime.origin_links w rt) c l pc u : rep os md current c l pc u ->
+  exists next, lreachable ge lo l next /\ rep os md settled_by c next pc u.
 Proof.
   intros [[x Site] Inv].
-  destruct (normalize_until os md ge lo pc (fun t => rel c t pc u) remaining (fun y => fam_silent y = false)
+  destruct (normalize_until os md ge lo pc (fun t => current c t pc u) remaining (fun y => fam_silent y = false)
     ltac:(intro y; destruct (Bool.bool_dec (fam_silent y) false); auto)
-    ltac:(intros y t At State H; apply (silent_step Origins y c t pc u At State); apply not_false_is_true; exact H)
+    ltac:(intros y t At State H; apply (silent_step_by Origins y c t pc u At State); apply not_false_is_true; exact H)
     x l Site Inv) as (y & next & Steps & At & State & Done).
   exists next. split; [exact Steps|]. split; [now exists y|]. left. split; [exact State|now exists y].
 Qed.
+End Restart.
+
+(** In a single file every schedule gives the same obligations to
+    the runtime, as [file_services] shows. *)
+Definition silent_step := silent_step_by (fun c => SelectRuntime.sites_for w md c a).
+Definition settled := settled_by (fun c => SelectRuntime.sites_for w md c a).
+Definition run_silent := run_silent_by (fun c => SelectRuntime.sites_for w md c a).
 
 (** A polling jump can return with a smaller heap. We use the frame
     links at the jump to find each caller's live pointers and the
@@ -3355,13 +3371,93 @@ Proof.
     + intros Has. exact (False_rect _ (Has Empty)).
 Qed.
 
-Theorem simulation table (admit : Syntax.module -> function_call -> Prop) (target : FileCall.exit_contract) :
-  (forall c why v o m, SelectFileExit.file_result OutsideStep w ge c why v o m -> target c why v o m) -> plain_module md -> no_dropped_reads md -> environment_of md rt ge -> SelectRuntime.honest w rt ->
-  (forall c, admit md c -> SelectRuntime.ready w md c /\ SelectImport.open_links OutsideStep w table rt _ a md ge c) ->
-  family_sound (OutsideStep:=OutsideStep) family admit FileCall.owned target
-    (fun _ _ addr program c => SelectRuntime.sites_for w program c addr) md os a hs ge (tracking OutsideStep md ge (SelectImport.open_links OutsideStep w table rt _ a md ge) settled).
+(** ## Choosing the instruction proof
+
+    The checker identifies which instructions the compiler can emit.
+    Each family needs a proof that follows the same rules for calls
+    as the program that will run the code. *)
+
+(** Each row tells us how to run one family of instructions. If we
+    teach the checker to accept another family without adding a row,
+    Rocq can no longer compile [ordinary_item]. *)
+Definition ordinary_tests : list (plan_item -> bool) :=
+  [fam_entry; fam_body; fam_flight; SelectAdjust.fam_adjust; fam_copy;
+   SelectAddress.fam_address; fam_jump; fam_branch; fam_phi; SelectConstPhi.fam_goto_phi;
+   SelectCompare.fam_compare; SelectPredicate.fam_predicate; SelectExtend.fam_extend;
+   SelectWiden.fam_widen; SelectArith.fam_add; SelectALU.fam_alu; SelectCount.fam_shift;
+   SelectMemoryALU.fam_spill; SelectThree.fam_three; SelectStaged.fam_staged;
+   SelectShortcut.fam_shortcut; SelectDivide.fam_divide; SelectFloat.fam_float;
+   SelectBinaryFloat.fam_binary_float; SelectSign.fam_sign; SelectParity.fam_parity;
+   SelectTruncate.fam_truncate; SelectSpan.fam_span; SelectUnsigned.fam_unsigned;
+   SelectRestore.fam_restore; SelectFence.fam_fence; SelectUnreachable.fam_unreachable;
+   fam_fused; SelectPair.fam_pair checked_edge; SelectLoadForm.fam_load;
+   SelectPointerForm.fam_pointer_load; SelectStoreForm.fam_store; SelectCasForm.fam_cas;
+   SelectTouch.fam_touch; SelectLocalInit.fam_local; SelectLocalForm.fam_local_access;
+   SelectClearForm.fam_clear; SelectClearForm.fam_variable;
+   SelectForwardForm.fam_forward; SelectPollStep.accepts; fam_call md; fam_outside md;
+   fam_free md; fam_variadic md; fam_fast md; SelectGetterForm.fam_get md;
+   SelectAllocForm.fam_alloc; SelectCursorForm.fam_snapshot;
+   SelectCursorForm.fam_consume].
+
+Lemma ordinary_item x : family md x = true -> fam_silent x = false ->
+  (fam_return x || fam_dynamic md x) = false ->
+  exists test, In test ordinary_tests /\ test x = true.
 Proof.
-  intros Project Plain Keep Env Honest Policy.
+  intros H Silent Channel. apply orb_false_iff in Channel as [Return Dynamic].
+  unfold family in H. rewrite Silent,Return,Dynamic,!orb_false_r in H.
+  apply existsb_exists with (f:=fun test => test x).
+  cbn [ordinary_tests existsb]. rewrite orb_false_r, !orb_assoc. exact H.
+Qed.
+
+Section Dispatch.
+Context (mode : routing a) (allowed : function_call -> Prop).
+Let current := inv_by w md os a ge mode.
+Let execute := run_by mode (OutsideStep:=OutsideStep) FileCall.owned
+  (SelectFileExit.file_result OutsideStep w ge) ge lo (cuts os md).
+
+(** Each row must follow the caller's routing rules. The proof can
+    use the caller's link facts and the IR path to this cut. *)
+Definition row (test : plan_item -> bool) := forall x c l pc u,
+  allowed c -> OpenLocated.open_reached OutsideStep md ge c l ->
+  test x = true -> site os md x l pc -> cuts os md pc = true ->
+  reaches mode c pc u -> current c l pc u -> execute (rep os md current) c false l pc u.
+
+(** A module that never uses an instruction needs no proof of how
+    the processor runs it. Every cut names an item in the module. *)
+Lemma absent_row test : (forall x, In x (items md) -> test x = false) -> row test.
+Proof.
+  intros Absent x c l pc u _ _ Pass Site. rewrite (Absent x (proj1 Site)) in Pass. discriminate.
+Qed.
+
+(** For a concrete module, Rocq can try the test on every item. *)
+Lemma absent_row_check test : existsb test (items md) = false -> row test.
+Proof.
+  intro Absent. apply absent_row. intros x Member. destruct (test x) eqn:Pass; [|reflexivity].
+  assert (Found : existsb test (items md) = true) by (apply existsb_exists; now exists x).
+  congruence.
+Qed.
+
+(** A caller that receives a pointer must save its second half before
+    the next instruction can use it. We record the destination here. *)
+Definition channel_row := forall x c l pc u,
+  allowed c -> OpenLocated.open_reached OutsideStep md ge c l ->
+  (fam_return x || fam_dynamic md x) = true -> site os md x l pc -> cuts os md pc = true ->
+  reaches mode c pc u -> current c l pc u ->
+  execute (rep os md current) c false l pc u \/
+  exists d, execute (rep os md (inv_at_by w md os a ge mode [d])) c false l pc u.
+
+(** Two instructions can start at the same address if the first
+    emits no code. We advance the IR until we find the instruction
+    that the processor will execute. *)
+Theorem simulation_by (admit : Syntax.module -> function_call -> Prop) (target : FileCall.exit_contract) :
+  (forall c why v o m, SelectFileExit.file_result OutsideStep w ge c why v o m -> target c why v o m) ->
+  plain_module md -> no_dropped_reads md -> environment_of md rt ge -> SelectRuntime.honest w rt ->
+  (forall c, admit md c -> SelectRuntime.ready w md c /\ allowed c) ->
+  channel_row -> Forall row ordinary_tests ->
+  family_by (OutsideStep:=OutsideStep) family admit FileCall.owned target md os a mode
+    (services mode w md) ge (tracking OutsideStep md ge allowed (settled_by (services mode w md))).
+Proof.
+  intros Project Plain Keep Env Honest Policy Channels Rows.
   pose proof (SelectRuntime.linked_origins _ _ Honest) as Origins.
   constructor.
   - intros c pc Allowed Outside At. destruct (Policy c Allowed) as [Ready Link].
@@ -3381,32 +3477,48 @@ Proof.
     exists fr,st,(-1). split; [exact Frame|]. split; [lia|]. split; [exact Load|].
     assert (Site : site os md (Item i (call_function c) pl rc Entry) (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc).
     { split; [exact X|]. split; [reflexivity|]. split; [exact List|]. split; [exact Start|]. now exists b,bs. }
-    destruct (seed_at w md os a ge c pc fr st (Item i (call_function c) pl rc Entry)
+    destruct (seed_at_by w md os a ge mode c pc fr st (Item i (call_function c) pl rc Entry)
       (conj Valid (conj Plain (conj Keep (environment_base _ _ _ Env)))) Ready Outside At Frame Load eq_refl eq_refl Start Site)
       as (Cut & Point & State). split; [exact Cut|]. split; [exact Point|]. split.
     + left. split; [exact State|]. eexists. split; [exact Site|reflexivity].
     + split; [exact Link|]. exists (-1),(mkConfig fr [] (call_memory c) (-1)),(mkLConfig (placed fr st) [] (call_memory c) (-1)).
       split; [lia|]. split; [exists fr,st; auto|apply rt_refl].
   - intros _x c l pc u _ _ Cut Machine [Current [Link Actual]].
-    eapply track_segment; [exact Project| |exact Link|exact Actual].
+    eapply track_by; [exact Project| |exact Link|exact Actual].
     destruct Current as [[Inv [x [Site Active]]]|[d Pending]].
-    2: { eapply settle_segment with (before:=rep os md rel); [intros last j v _; apply (run_silent Origins)|].
-         exact (finish_pointer w md os a ge hs c l pc u d Origins Pending). }
+    2: { eapply settle_by with (before:=rep os md current); [intros last j v _; apply (run_silent_by (services mode w md) Origins)|].
+         exact (finish_pointer_by w md os a ge mode c l pc u d Origins Pending). }
     destruct (fam_return x || fam_dynamic md x) eqn:Channel.
-    { assert (Result : run c false l pc u \/ exists d, segment FileCall.owned (SelectFileExit.file_result OutsideStep w ge)
-        a hs ge lo (cuts os md) (rep os md (inv_at w md os a ge [d])) c false l pc u).
-      { apply orb_true_iff in Channel as [Return|Dynamic].
-        - exact (return_run Origins Valid Plain Keep (environment_base _ _ _ Env) x c l pc u Return Site Cut Machine Inv Actual).
-        - destruct Link as (_ & _ & [Local Account] & _).
-          exact (dynamic_run x c l pc u Env Honest Local Account Dynamic Site Cut Machine Inv). }
-      destruct Result as [Normal|[d Pair]].
-      - eapply settle_segment; [|exact Normal]. intros last j v _. apply (run_silent Origins).
-      - eapply settle_segment; [|exact Pair]. intros last j v _ [At State]. exists last. split; [apply rt_refl|].
+    { destruct (Channels x c l pc u Link Actual Channel Site Cut Machine Inv) as [Normal|[d Pair]].
+      - eapply settle_by; [|exact Normal]. intros last j v _. apply (run_silent_by (services mode w md) Origins).
+      - eapply settle_by; [|exact Pair]. intros last j v _ [At State]. exists last. split; [apply rt_refl|].
         split; [exact At|]. right. now exists d. }
-    eapply settle_segment with (before:=rep os md rel); [intros last j v _; apply (run_silent Origins)|].
-    apply orb_false_iff in Channel as [Return Dynamic].
-    pose proof (checked family md x All (proj1 Site)) as H. unfold family in H. rewrite Active,Return,Dynamic,!orb_false_r,!orb_true_iff in H.
-    repeat match type of H with _ \/ _ => destruct H as [H|H] end.
+    eapply settle_by with (before:=rep os md current); [intros last j v _; apply (run_silent_by (services mode w md) Origins)|].
+    destruct (ordinary_item x (checked family md x All (proj1 Site)) Active Channel) as (test & Member & Ok).
+    exact (proj1 (Forall_forall _ _) Rows test Member x c l pc u Link Actual Ok Site Cut Machine Inv).
+Qed.
+End Dispatch.
+
+(** In a single file each row uses the file's schedule. The import
+    contract supplies the facts about calls to outside functions. *)
+Theorem simulation table (admit : Syntax.module -> function_call -> Prop) (target : FileCall.exit_contract) :
+  (forall c why v o m, SelectFileExit.file_result OutsideStep w ge c why v o m -> target c why v o m) -> plain_module md -> no_dropped_reads md -> environment_of md rt ge -> SelectRuntime.honest w rt ->
+  (forall c, admit md c -> SelectRuntime.ready w md c /\ SelectImport.open_links OutsideStep w table rt _ a md ge c) ->
+  family_sound (OutsideStep:=OutsideStep) family admit FileCall.owned target
+    (fun _ _ addr program c => SelectRuntime.sites_for w program c addr) md os a hs ge (tracking OutsideStep md ge (SelectImport.open_links OutsideStep w table rt _ a md ge) settled).
+Proof.
+  intros Project Plain Keep Env Honest Policy.
+  pose proof (SelectRuntime.linked_origins _ _ Honest) as Origins.
+  apply file_family.
+  refine (simulation_by (FileRun a hs) (SelectImport.open_links OutsideStep w table rt _ a md ge)
+    admit target Project Plain Keep Env Honest Policy _ _).
+  - intros x c l pc u Link Actual Channel Site Cut Machine Inv.
+    apply orb_true_iff in Channel as [Return|Dynamic].
+    + exact (return_run Origins Valid Plain Keep (environment_base _ _ _ Env) x c l pc u Return Site Cut Machine Inv Actual).
+    + destruct Link as (_ & _ & [Local Account] & _).
+      exact (dynamic_run x c l pc u Env Honest Local Account Dynamic Site Cut Machine Inv).
+  - unfold ordinary_tests. repeat apply Forall_cons; [..|apply Forall_nil].
+    all: intros x c l pc u Link Actual H Site Cut Machine Inv.
     + exact (entry_run Honest x c l pc u H Site Cut Machine Inv).
     + exact (body_run Honest x c l pc u H Site Cut Machine Inv).
     + exact (flight_run Origins x c l pc u H Site Cut Machine Inv).

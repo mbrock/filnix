@@ -232,6 +232,12 @@ Qed.
 End Placement.
 End Routing.
 
+(** A schedule limits which flags a step may choose. It does not
+    change which calls the runtime must answer in a single file. *)
+Lemma file_services {rt code} (a : addresses rt code) hs w md c :
+  services (FileRun a hs) w md c = SelectRuntime.sites_for w md c a.
+Proof. reflexivity. Qed.
+
 Lemma file_stays {rt code} (a : addresses rt code) hs lines : stays_on (FileRun a hs) lines.
 Proof. intros x _ u. reflexivity. Qed.
 
