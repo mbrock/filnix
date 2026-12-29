@@ -460,18 +460,26 @@ Qed.
 
 Definition tested h v := set_flags h (binary_flags BTest S8 0 1) v.
 
+(** The caller tests just the exception bit. A callee that clears the
+    whole register also clears that bit. *)
+Lemma clear_bit v : get_reg S64 RAX v = 0 -> Z.land (get_reg S8 RAX v) 1 = 0.
+Proof.
+  unfold get_reg. intro Zero. rewrite <- (wrap_narrower S8 S64) by discriminate. now rewrite Zero.
+Qed.
+
 Lemma result_test {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo post pc l v exc tail :
-  get_reg S64 RAX v = 0 ->
+  Z.land (get_reg S8 RAX v) 1 = 0 ->
   (forall h, fragment (FileCall.result functions) a c ge lo post tail (S (S pc)) l (tested h v)) ->
   fragment (FileCall.result functions) a c ge lo post (ins "test" "b" [imm 1;reg "al"]::ins0 "jnz" [sym exc]::tail) pc l v.
 Proof.
   intros Clear Done. split.
   - exists (Basic (Ordinary (IBinary BTest S8 (SImm 1) RAX))). split; [reflexivity|].
     intros p n need T. rewrite file_attempted_basic in T. discriminate.
-  - intro h. assert (Byte : get_reg S8 RAX v = 0).
-    { unfold get_reg in *. rewrite <- (wrap_narrower S8 S64) by discriminate. now rewrite Clear. }
+  - intro h.
     assert (Test : file_step a h pc (ins "test" "b" [imm 1;reg "al"]) v = Some (Go (S pc),tested h v)).
-    { unfold tested. rewrite <- Byte at 1. reflexivity. }
+    { change (Some (Go (S pc),set_flags h (logic_flags S8 (Z.land (get_reg S8 RAX v) 1)) v) =
+        Some (Go (S pc),tested h v)).
+      now rewrite Clear. }
     rewrite Test. exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split.
     + exists (Basic (Jump (Some CondNE) exc)). split; [reflexivity|].
       intros p n need T. rewrite file_attempted_basic in T. discriminate.
@@ -530,7 +538,7 @@ Definition destination_type rc (d : option name) := match d with
 
 Definition pending_result (post : machine -> Prop) rc d v := match d with
   | Some n => pending_register post rc n v
-  | None => get_reg S64 RAX v = 0 /\ forall h, post (tested h v) end.
+  | None => Z.land (get_reg S8 RAX v) 1 = 0 /\ forall h, post (tested h v) end.
 
 Theorem resume_register {functions : FileCall.table} post {rt code} (a : addresses rt code) c ge lo pc v rc d l :
   pending_result post rc d v ->
@@ -540,7 +548,7 @@ Theorem resume_register {functions : FileCall.table} post {rt code} (a : address
 Proof.
   destruct d as [d|].
   - intros [Clear (r & Dest & Done)]. unfold rfast_result,channel. cbn [rreg_slot_stores_acc rstore_key]. rewrite Dest.
-    apply result_test; [exact Clear|]. intro h. eapply complete_move with (l':=l)
+    apply result_test; [now apply clear_bit|]. intro h. eapply complete_move with (l':=l)
       (v:=set_reg S64 (home_register r) (get_reg (width (temp_is_w rc d)) RDX v) (tested h v)); [|apply rt_refl|].
     + eapply decoded_move with (i:=IMov (width (temp_is_w rc d)) (SReg RDX) (home_register r)); [auto| |intros; discriminate|].
       * destruct (temp_is_w rc d),r; reflexivity.
@@ -713,7 +721,7 @@ Proof.
   split; [exists st'; auto|]. split; [exact Map|]. split.
   - intros p Away. split; [|now rewrite Map]. destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS).
     apply Bytes. rewrite TLS. lia.
-  - split; [exact Bytes|]. intro h. split; [now rewrite released_reg by discriminate|]. intro h'.
+  - split; [exact Bytes|]. intro h. split; [apply clear_bit; now rewrite released_reg by discriminate|]. intro h'.
     exists pl,caller. split; [exact Plan|]. split; [exact Ctx|]. apply flags_body.
     pose proof (released_body md (call_machine outer) lf cs s v parent rest pl caller before (packet_bytes c) h
       Suspended ltac:(intros p Range; rewrite Bytes by lia; exact (suspended_stack _ _ _ _ _ _ _ _ Chain p Range))

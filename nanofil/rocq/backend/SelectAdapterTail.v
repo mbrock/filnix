@@ -94,6 +94,6 @@ Proof.
     + intros. apply Interior. unfold last,lines. cbn in *. lia.
     + replace (pc + 2 + List.length ([] ++ [label finish])) with last by (unfold last,lines; cbn; lia). apply Done.
   - intros. apply Interior. unfold last,lines. cbn in *. lia.
-  - apply result_test; [exact Clear|]. intro h. split; [reflexivity|]. split; [reflexivity|now exists h].
+  - apply result_test; [now apply clear_bit|]. intro h. split; [reflexivity|]. split; [reflexivity|now exists h].
 Qed.
 End Tail.

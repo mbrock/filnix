@@ -31,7 +31,7 @@ Lemma result_size {functions : FileCall.table} rc parent v pc exc retok dst tail
     ([ins "test" "b" [imm 1;reg "al"];ins0 "jnz" [sym exc]] ++ slot_load (rc_cx rc) KThread "rsi" ++
      ins "cmp" "q" [imm 8;reg "rdx"] :: ins0 "jae" [sym retok] :: tail) pc l v.
 Proof.
-  intros Framed Area [High Limit] [BP [_ [_ [_ Words]]]] TLS Clear Size Label. apply result_test; [exact Clear|]. intro h.
+  intros Framed Area [High Limit] [BP [_ [_ [_ Words]]]] TLS Clear Size Label. apply result_test; [now apply clear_bit|]. intro h.
   destruct (exit_link _ _ _ Area Framed) as [_ (d & Slot & Range)].
   unfold slot_load,with_slot. rewrite Slot.
   assert (Thread : contents parent v d = tls s) by (rewrite <- TLS; apply Words; right; right; left; now exists d).

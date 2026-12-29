@@ -100,7 +100,7 @@ Theorem exit_adapter {functions : FileCall.table} r res done pc v bx last :
     (tl (generic_entry_call res 0 done) ++ [ins "pop" "q" [reg "rbx"]; ins0 "ret" []]) pc l v.
 Proof.
   intros Kind Res Space Back Base Clear Low High Map Map' BX Bound Addr.
-  rewrite (exit_lines r res done Kind Res). apply result_test; [exact Clear|]. intro h.
+  rewrite (exit_lines r res done Kind Res). apply result_test; [now apply clear_bit|]. intro h.
   set (t := tested h v). set (u := set_reg S64 RDX 8 (result_buffer r t)).
   set (z := pop RBX (stack v) bx u).
   assert (SP : stack z = stack v + 8).

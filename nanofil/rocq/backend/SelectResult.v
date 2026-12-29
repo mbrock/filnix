@@ -64,7 +64,7 @@ Proof.
   intros (Clear & s & r & off & Bounds & Dest & Wide & Low & Slot & Frame & Done).
   pose proof (proj1 Frame) as BP.
   unfold rfast_result,pointer_channel. cbn [rreg_slot_stores_acc rstore_key].
-  unfold slot_store,with_slot. rewrite Dest,Wide,Low. apply result_test; [exact Clear|]. intro h.
+  unfold slot_store,with_slot. rewrite Dest,Wide,Low. apply result_test; [now apply clear_bit|]. intro h.
   set (t := set_reg S64 (home_register r) (get_reg S64 RDX v) (tested h v)).
   assert (Move : moves a c lo l (tested h v) [ins "mov" "q" [reg "rdx";reg (hreg64 r)]] t).
   { eapply decoded_move with (i:=IMov S64 (SReg RDX) (home_register r));
@@ -107,7 +107,7 @@ Lemma resume_spilled {functions : FileCall.table} {rt code} (a : addresses rt co
     (rfast_result rc Registers (channel (Some d))) pc l v.
 Proof.
   intros Clear Bounds Frame Dest Slot Ok Done. unfold rfast_result,channel. cbn [rreg_slot_stores_acc].
-  apply result_test; [exact Clear|]. intro h.
+  apply result_test; [now apply clear_bit|]. intro h.
   pose proof (result_spill a c lo l s rc d v e h Bounds Frame Dest Slot Ok) as Move.
   destruct Move as (op & suf & args & Line & Safe & Step). rewrite Line.
   split; [exact Safe|]. intro h'. rewrite Step. exists l. split; [apply rt_refl|]. left. now repeat split.
@@ -123,7 +123,7 @@ Lemma resume_spilled_pointer {functions : FileCall.table} {rt code} (a : address
     (rfast_result rc Registers (pointer_channel d)) pc l v.
 Proof.
   intros Clear Bounds Frame Dest Slot Ok Low Root Done. unfold rfast_result,pointer_channel. cbn [rreg_slot_stores_acc].
-  apply result_test; [exact Clear|]. intro h.
+  apply result_test; [now apply clear_bit|]. intro h.
   destruct (result_spill a c lo l s rc d v e h Bounds Frame Dest Slot Ok) as (op & suf & args & Line & Safe & Step).
   rewrite Line. cbn [app rstore_key]. unfold slot_store,with_slot. rewrite Low.
   split; [exact Safe|]. intro h'. rewrite Step. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].

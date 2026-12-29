@@ -94,7 +94,7 @@ Proof.
       rewrite Cell. apply integer_write. unfold k,z,get_reg. destruct half; apply wrap_wrap.
   - destruct o; try contradiction. exists fresh. split.
     + eapply bind_import with (e:=old); [exact Effect|rewrite Res; reflexivity|rewrite Res]. split; [intros n k T [Bad|Bad]; easy|auto].
-    + split; [exact Regs|]. intro h. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|]. exact (flags_body _ _ _ _ _ _ _ Body).
+    + split; [apply clear_bit; exact Regs|]. intro h. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|]. exact (flags_body _ _ _ _ _ _ _ Body).
   - destruct Home as (r & off & Dest & Wide & Slot & Home & Low & Class).
     destruct o as [[x|[addr cap]|q z]| | | | | | | |]; try contradiction; try solve [destruct Packet as (_ & Bad & _); contradiction].
     destruct Regs as (Clear & Addr & _). cbn [ptr_addr] in Addr. subst addr.

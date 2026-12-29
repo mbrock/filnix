@@ -243,7 +243,7 @@ Proof.
   pose proof (SelectPoll.suspended_bytes _ _ _ _ _ _ _ Chain Same) as After.
   assert (Pending : forall h0, pending_result (fun t => exists base, active_frame w md os a c base next t) rc None
     (released (packet_bytes inner) h0 v)).
-  { intro h0. split; [now rewrite released_reg by discriminate|]. intro h. exists parent.
+  { intro h0. split; [apply clear_bit; now rewrite released_reg by discriminate|]. intro h. exists parent.
     specialize (Restored h0). unfold released in *; destruct (packet_bytes inner >? 0).
     all: refine (restore_parent w md os a c s parent before lf cs m fuel rc pl rest v _ _ pd links
       Ready After Links Limit Apart Suspended Plan Ctx Framed NZ Back _ _ _ Old _);
