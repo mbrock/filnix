@@ -205,11 +205,6 @@
   white-space: pre;
 }
 
-.ftlc-page pre code {
-  font-size: inherit;
-  color: inherit;
-}
-
 /* Band 2: Try it in one command (warm ivory, isometric recipe rows). */
 
 .packages > p {

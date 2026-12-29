@@ -53,25 +53,25 @@ td.n { font-family: var(--mono-font); white-space: nowrap; text-align: right; }
 
 <h2>Try it</h2>
 <p><b>Docker</b> — the image is laid out like ISC's <code>internetsystemsconsortium/bind9</code>: configuration in <code>/etc/bind</code>, working directory <code>/var/cache/bind</code>, <code>named</code> as the <code>bind</code> user, same entrypoint. A configuration that works there should work here:</p>
-<pre><code>docker run --rm -p 53:53/udp -p 53:53/tcp \
-  -v $PWD/named.conf:/etc/bind/named.conf ghcr.io/mbrock/filnix-bind:9.20.30</code></pre>
+<pre data-draw="bash">docker run --rm -p 53:53/udp -p 53:53/tcp \
+  -v $PWD/named.conf:/etc/bind/named.conf ghcr.io/mbrock/filnix-bind:9.20.30</pre>
 <p><b>Tarball</b> — <code>bind-9.20.30-filc-x86_64-linux.tar.xz</code> from the <a href="https://github.com/mbrock/filnix/releases">releases</a> runs on any x86-64 Linux, glibc or musl, without Nix: it carries its own runtime and libraries.</p>
 <p><b>Nix</b> — <code>pkgsFilc</code> is filnix's Fil-C package set, and BIND in it is one flake attribute:</p>
-<pre><code>nix build github:mbrock/filnix#pkgsFilc.bind   <span style="color:#667078"># the package itself</span>
-nix build github:mbrock/filnix#bind-dist       <span style="color:#667078"># the tarball above</span>
-nix build github:mbrock/filnix#bind-docker     <span style="color:#667078"># the image above</span></code></pre>
+<pre data-draw="bash">nix build github:mbrock/filnix#pkgsFilc.bind   # the package itself
+nix build github:mbrock/filnix#bind-dist       # the tarball above
+nix build github:mbrock/filnix#bind-docker     # the image above</pre>
 
 <h2>On NixOS</h2>
 <p>filnix's NixOS is a whole system whose packages are Fil-C builds, so a BIND server there is simply the NixOS BIND module: <code>services.bind</code> takes <code>pkgs.bind</code>, and <code>pkgs</code> is the Fil-C package set. Your zones and options stay exactly as they are:</p>
-<pre><code><span style="color:#667078"># flake.nix</span>
+<pre data-draw="nix"># flake.nix
 inputs.filnix.url = "github:mbrock/filnix";
 nixosConfigurations.ns1 = filnix.lib.nixosSystem { modules = [ ./configuration.nix ]; };
 
-<span style="color:#667078"># configuration.nix</span>
+# configuration.nix
 services.bind = {
   enable = true;
-  zones = { <span style="color:#667078"># …exactly as usual</span> };
-};</code></pre>
+  zones = { }; # …exactly as usual
+};</pre>
 <p>systemd, PAM, OpenSSH and the rest of the machine are Fil-C too; only the kernel, the bootloader, Nix and a short list of exceptions stay native, and <code>filc-ps</code> on the machine checks that nothing else runs native. The Fil-C packages come from filnix's own pinned Nixpkgs and its binary cache, so a rebuild mostly downloads. Nixpkgs' own BIND VM test runs on this system, followed by the same check. To run only <code>named</code> as Fil-C on an ordinary NixOS, set <code>services.bind.package = filnix.legacyPackages.x86_64-linux.pkgsFilc.bind;</code>; the <a href="../docs/nixos.html">NixOS notes</a> say what that leaves out.</p>
 
 <h2>Why now: 37 advisories, 6 of them Fil-C's business</h2>

@@ -52,9 +52,9 @@ pre .del { color: #a8282f; } pre .add { color: #2e7a3a; } pre .c { color: var(--
 
 <h2>The program</h2>
 <p>Nothing exotic: a packed struct with a <code>char</code> and then a pointer, initialized with an address.</p>
-<pre><code>int anchor = 5;
+<pre data-draw="c">int anchor = 5;
 struct __attribute__((packed)) P { char c; int *p; };
-_Thread_local struct P t = { 1, &amp;anchor };   <span class="c">/* or a plain global */</span></code></pre>
+_Thread_local struct P t = { 1, &amp;anchor };   /* or a plain global */</pre>
 <p>In C this is fine: <code>t.p</code> sits at byte 1, and x86-64 can load it there. Packed records that hold pointers turn up in real code, for example systemd's <code>HashmapBase</code>, network headers and serialized formats. Most of them never put a non-null pointer at an odd offset in a static initializer, which is presumably why this has not come up.</p>
 
 <h2>Why Fil-C can't represent it</h2>
@@ -110,9 +110,9 @@ clang-20: error: clang frontend command failed with exit code 134</span></code><
 store ptr %filc_ptr_ptr, ptr %filc_InnerP_struct, align 8</code></pre>
 <p>The capability goes to shadow&nbsp;+&nbsp;1, with an <code>align 8</code> that isn't true. Shadow word 0 now holds the capability shifted left by a byte: a non-null value that is not a capability. Shadow word 1 holds its top byte.</p>
 <p><a href="tls-shadow.c"><code>tls-shadow.c</code></a> shows the effect. It initializes <code>t</code> and then does an ordinary, 8-aligned pointer load of word 0, where the initializer never stored a pointer, and asks whether the result has a valid capability:</p>
-<pre><code>void *volatile *word = (void *volatile *)&amp;t;
+<pre data-draw="c">void *volatile *word = (void *volatile *)&amp;t;
 void *w = *word;
-printf("word0 has valid cap: %d\n", (int)zhasvalidcap(w));</code></pre>
+printf("word0 has valid cap: %d\n", (int)zhasvalidcap(w));</pre>
 <table>
 <tr><th>Build</th><th>Result</th></tr>
 <tr><td>Without <code>packed</code> (control)</td><td>prints <code>word0: 0x1,&lt;null&gt;</code> and <code>0</code>, exits 0</td></tr>

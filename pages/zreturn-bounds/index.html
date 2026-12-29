@@ -60,7 +60,7 @@ pre .c { color: var(--muted); }
 <p>Nanofil's formal language semantics already specifies what a data return must do, both in <a href="../nanofil/rocq/rocq-theories-core-Semantics.html#returned_data"><code>returned_data</code></a> in Rocq and in <a href="../nanofil/interp.html"><code>data_words</code></a> in the Prolog interpreter. A null address returns zero words. A pointer into a live object at an 8-byte aligned address at or above the object's base returns the 8-byte words from that address up to the object's end. A pointer with a null capability, a pointer to a freed object or a function pointer, a misaligned address, or an address below the object's base must trap. A pointer at or past the object's end returns zero words.</p>
 <p>Before the compiler proof can rely on a call to the runtime, someone has to write down what the C helper guarantees and check the code line by line. In staging Fil-C 0.687, the return helper <code>filc_prepare_to_return_with_data</code> delegates directly to <code>demote_cc_from_heap</code> in <code>filc_runtime.c</code>:</p>
 
-<pre><code><span class="c">/* filc_runtime.c:6449–6505, called by filc_prepare_to_return_with_data at line 6525 */</span>
+<pre data-draw="c">/* filc_runtime.c:6449–6505, called by filc_prepare_to_return_with_data at line 6525 */
 static size_t demote_cc_from_heap(filc_thread* my_thread, filc_ptr ptr,
                                   const filc_origin* origin)
 {
@@ -72,7 +72,7 @@ static size_t demote_cc_from_heap(filc_thread* my_thread, filc_ptr ptr,
     FILC_CHECK(!filc_object_is_special(filc_ptr_object(ptr)), ...);
     FILC_CHECK(pas_is_aligned((uintptr_t)filc_ptr_ptr(ptr), FILC_WORD_SIZE), ...);
 
-    <span class="bad">size_t available = filc_ptr_available(ptr);</span>   <span class="c">// (char*)upper - (char*)ptr; no lower check</span>
+    size_t available = filc_ptr_available(ptr);   // (char*)upper - (char*)ptr; no lower check
     if (!available)
         return 0;
 
@@ -81,7 +81,7 @@ static size_t demote_cc_from_heap(filc_thread* my_thread, filc_ptr ptr,
         *(filc_word*)filc_thread_cc_slot_at_offset(my_thread, offset) =
             *(filc_word*)((char*)filc_ptr_ptr(ptr) + offset);
     }
-    ...</code></pre>
+    ...</pre>
 
 <p>Every ordinary load and store in Fil-C checks both the lower bound and the upper bound of the pointer's object. Here, <code>demote_cc_from_heap</code> checked for a null address, a null object, a freed object, a special object and 8-byte alignment, then called <code>filc_ptr_available</code>. That inline helper in <code>filc_runtime.h</code> computes <code>(char*)upper - (char*)ptr</code> as an unsigned integer without checking that <code>ptr &gt;= lower</code>.</p>
 <p>When a pointer sits below its object's lower bound, the subtraction produces a positive byte count larger than the object itself. The copy loop then walks forward from the out-of-bounds address, copying whatever precedes the object in memory until it reaches the object's upper bound. When a pointer lies above the upper bound, the unsigned subtraction produces a huge length and the runtime stops with an out-of-memory panic before copying. Because <code>filc_native_zcall</code> calls the same <code>demote_cc_from_heap</code> helper for its argument block, both <code>zreturn</code> and <code>zcall</code> had the same missing check.</p>
@@ -136,7 +136,7 @@ static size_t demote_cc_from_heap(filc_thread* my_thread, filc_ptr ptr,
 <p class="cap">In this run of <code>below.c</code>, the allocator placed <code>neighbour</code> 48 bytes below <code>object</code>, with a 16-byte Fil-C header before each payload. Subtracting 64 bytes from <code>object</code> lands on <code>neighbour</code>'s header, and <code>upper - ptr</code> spans all 96 bytes up to the end of <code>object</code>.</p>
 </div>
 
-<pre><code>#include &lt;stdfil.h&gt;
+<pre data-draw="c">#include &lt;stdfil.h&gt;
 #include &lt;stdio.h&gt;
 #include &lt;stdlib.h&gt;
 
@@ -165,7 +165,7 @@ int main(int argc, char **argv)
     for (size_t i = 0; i &lt; n / 8 &amp;&amp; i &lt; 16; i++)
         printf("  word %zu = %lx\n", i, r[i]);
     return 0;
-}</code></pre>
+}</pre>
 
 <div class="runs">
 <p style="margin:0;text-align:start;">These runs were recorded on staging Fil-C 0.687 for <a href="below.c"><code>below.c</code></a> and for <a href="args.c"><code>args.c</code></a>, which passes the same pointer as the argument block of <code>zcall</code>. Select a case to inspect its command and output.</p>

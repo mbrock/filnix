@@ -103,13 +103,13 @@ show(0);
 
 <h2 id="try">Try it</h2>
 <p>The base image is a whole Fil-C NixOS that logs <code>demo</code> in on the console and the serial line, with sudo; SSH takes keys only. With Nix on x86-64 Linux:</p>
-<pre><code>nix run github:mbrock/filnix#nixos-vm</code></pre>
+<pre data-draw="bash">nix run github:mbrock/filnix#nixos-vm</pre>
 <p>Without Nix, each <a href="https://github.com/mbrock/filnix/releases">release</a> has it as a compressed qcow2 of about 1.3 GB for QEMU, with <code>-m 2048</code> or more. Its <code>/etc/nixos</code> is a flake pinned to the filnix revision it was built from, with the binary cache configured, so the first <code>sudo nixos-rebuild switch</code> downloads instead of compiling. A check boots that exact file before it ships; this is its console, after <code>sudo filc-ps</code>:</p>
 <div class="card"><img src="console.png" alt="The Fil-C NixOS console: demo logged in automatically, the message of the day, and filc-ps listing only Fil-C processes" style="width:100%;height:auto"></div>
 
 <h2 id="module">One module</h2>
 <p>One small module does it for both systems: <a href="../nix/lib-filc-system.html">lib/filc-system.nix</a>, exported as <code>nixosModules.default</code> and <code>finixModules.default</code> through two thin wrappers. It has no per-service switches and no lists of names. The only knob is the exceptions, written as Nix values, so a typo fails evaluation:</p>
-<pre><code><span class="c"># NixOS, with the NixOS modules of filnix's pinned Nixpkgs</span>
+<pre data-draw="nix"># NixOS, with the NixOS modules of filnix's pinned Nixpkgs
 nixosConfigurations.host = filnix.lib.nixosSystem {
   modules = [
     { filc.native = native: { inherit (native) tailscale; }; }
@@ -117,7 +117,7 @@ nixosConfigurations.host = filnix.lib.nixosSystem {
   ];
 };
 
-<span class="c"># finix</span>
+# finix
 finixConfigurations.host = finix.lib.finixSystem {
   inherit (nixpkgs) lib;
   modules = [
@@ -125,7 +125,7 @@ finixConfigurations.host = finix.lib.finixSystem {
     { filc.enable = true; filc.native = native: { inherit (native) tailscale; }; }
     ./configuration.nix
   ];
-};</code></pre>
+};</pre>
 <pre><code><span class="c"># nix.conf: substitute instead of compiling the Fil-C world</span>
 extra-substituters = https://filc.cachix.org
 extra-trusted-public-keys = filc.cachix.org-1:8rA7kXyu1HaJuMTsAKfA9fU/+r8YtLv5KiZ5hfDNZMk=</code></pre>
@@ -194,7 +194,7 @@ native     4204  /nix/store/…-nix-2.34.8/bin/nix</code></pre>
 
 <h2 id="one-daemon">One Fil-C daemon on a stock NixOS</h2>
 <p>There is no module support for mixing, but a service's package option can still point at a Fil-C build:</p>
-<pre><code>services.tor.package = filnix.legacyPackages.x86_64-linux.pkgsFilc.tor;</code></pre>
+<pre data-draw="nix">services.tor.package = filnix.legacyPackages.x86_64-linux.pkgsFilc.tor;</pre>
 <p>That suits daemons that load nothing from the rest of the system. A Fil-C program can't load the native PAM or NSS modules, so it is not for sshd or anything that authenticates users, and nothing checks it for you.</p>
 
 <h2>Read the modules</h2>

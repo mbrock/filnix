@@ -51,14 +51,14 @@ pre .del { color: #a8282f; } pre .add { color: #2e7a3a; } pre .c { color: var(--
 
 <h2>Closures hide nothing today</h2>
 <p>A Fil-C closure is a function pointer with a data pointer attached. The body reads it with <code>zcallee_closure_data()</code>. But the same data is available to anyone holding the closure:</p>
-<pre><code>void* zclosure_new(void* function, void* data);
-void* zclosure_get_data(void* closure);             <span class="bad">// any caller can read it</span>
-void  zclosure_set_data(void* closure, void* data); <span class="bad">// or swap it</span>
-void* zcallee_closure_data(void);                   <span class="c">// the running body</span></code></pre>
+<pre data-draw="c">void* zclosure_new(void* function, void* data);
+void* zclosure_get_data(void* closure);             // any caller can read it
+void  zclosure_set_data(void* closure, void* data); // or swap it
+void* zcallee_closure_data(void);                   // the running body</pre>
 <p>Worse, <code>zclosure_new(closure, forged)</code> copies the <i>code</i> of an existing closure and pairs it with new data, so a caller can run the body on state it built itself. The runtime only checks that the argument is a closure.</p>
 
 <h2>The API</h2>
-<pre><code>void* zclosure_new_sealed(void* function, void* data);</code></pre>
+<pre data-draw="c">void* zclosure_new_sealed(void* function, void* data);</pre>
 <p>A sealed closure is called like any other, and its body reads its data with <code>zcallee_closure_data()</code> as before. Every other way to reach the data through the closure is a Fil-C safety error. The seal is set at creation and is permanent. Ordinary closures don't change.</p>
 
 <div class="demo">
@@ -119,13 +119,13 @@ wire('kinds','data-k',function(v){k=v;});wire('ops','data-o',function(v){o=v;});
 
 <h2>The bypass review found: inlining moves the read</h2>
 <p><code>zcallee_closure_data()</code> means “the data of the closure the <i>current function</i> was called through”. FilPizlonator reads it from the function's hidden callee argument. But LLVM's inliner runs <i>before</i> FilPizlonator. If a module calls a closure body directly from some other function, the body can be inlined, and its read then uses the <i>other</i> function's callee:</p>
-<pre><code>static int body(void) { return *(int*)zcallee_closure_data(); }
+<pre data-draw="c">static int body(void) { return *(int*)zcallee_closure_data(); }
 
-int helper(void) { return body(); }   <span class="c">// exported, or its pointer leaked</span>
+int helper(void) { return body(); }   // exported, or its pointer leaked
 
-<span class="c">// elsewhere, attacker code:</span>
+// elsewhere, attacker code:
 int (*evil)(void) = zclosure_new(helper, &amp;forged);
-evil();   <span class="bad">// -O2: body's code runs on forged data</span></code></pre>
+evil();   // -O2: body's code runs on forged data</pre>
 <div class="card">
 <svg viewBox="0 0 760 210" font-family="Public Sans, sans-serif" font-size="14" role="img" aria-label="Without the fix, body's read is inlined into helper and reads the attacker's closure; with the fix, body stays a call and its read panics">
   <defs><marker id="ah" markerWidth="9" markerHeight="9" refX="6" refY="4.5" orient="auto"><path d="M0 0 L9 4.5 L0 9 z" fill="#111"/></marker></defs>
@@ -170,18 +170,18 @@ evil();   <span class="bad">// -O2: body's code runs on forged data</span></code
 </table>
 
 <h2>The pattern</h2>
-<pre><code>struct counter { long count; };
+<pre data-draw="c">struct counter { long count; };
 
-static long bump(long by)            <span class="c">// static: only this file can name it</span>
+static long bump(long by)            // static: only this file can name it
 {
     struct counter* c = zcallee_closure_data();
     return c-&gt;count += by;
 }
 
-long (*make_counter(void))(long)     <span class="c">// handed to other chunks</span>
+long (*make_counter(void))(long)     // handed to other chunks
 {
-    return <span class="seal">zclosure_new_sealed</span>(bump, calloc(1, sizeof(struct counter)));
-}</code></pre>
+    return zclosure_new_sealed(bump, calloc(1, sizeof(struct counter)));
+}</pre>
 <p>Each chunk keeps its state in <code>static</code> storage or objects only it points to, and exports sealed closures over that state built from <code>static</code> functions. Shared objects pass as ordinary pointers. For per-instance handles, use sealed closures like this counter, or integers from a private <code>zexact_ptrtable</code>.</p>
 
 <h2>Tests</h2>

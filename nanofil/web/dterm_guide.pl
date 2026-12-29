@@ -48,6 +48,7 @@
 
 %  Rocq in the documents (formal.md) is drawn by dterm-rocq.
 :- use_module(rocq/rocq_draw, [rocq_inline//1, rocq_fence//1, rocq_layout//0]).
+:- use_module(bash_draw, [bash_fence//1]).
 :- use_module(rocq/rocq_syntax, [rocq_read_file/3]).
 :- use_module(concepts).
 %  dterm-c (c/) draws ```c fences and `c: EXPR` from nanofil's own
@@ -401,6 +402,7 @@ gblock(output(Name, Lang, Lines)) -->
 
 %  A C fence is drawn by dterm-c from nanofil's own parse (c/c_draw.pl);
 %  ```c -O asks for its IR links to open with -O ticked.
+gfence(Lang, Lines) --> { memberchk(Lang, ["bash", "sh"]) }, !, bash_fence(Lines).
 gfence("c", Lines) --> c_fence(Lines), !.
 gfence("c -O", Lines) --> ( c_fence([o], Lines) -> [] ; gfence("c", Lines) ), !.
 gfence(Lang, Lines) -->

@@ -63,9 +63,9 @@ th { color: var(--muted); font-weight: 600; }
 
 <h2 id="jit">The LLVM JIT is the path forward</h2>
 <p><code>php85-jit</code> is the experimental PHP 8.5 build to evaluate if you want a JIT. OPcache still identifies hot PHP code; the backend translates its IR into LLVM IR and calls Fil-C's in-process compiler. KillUB and FilPizlonator check the generated code just as they check compiled C. No external compiler process runs, and side traces can link to each other.</p>
-<pre><code>nix build github:mbrock/filnix#php85-jit
+<pre data-draw="bash">nix build github:mbrock/filnix#php85-jit
 result/bin/php -d opcache.enable_cli=1 -d opcache.jit=tracing \
-  -d opcache.jit_buffer_size=64M script.php</code></pre>
+  -d opcache.jit_buffer_size=64M script.php</pre>
 <p><b>This stays on staging.</b> It uses unreleased upstream Fil-C work plus our additions, pinned in <code>lib/filc-staging.json</code>. It cannot move to the released toolchain until a Fil-C release provides the required LLVM API. Making PHP 8.5 the default does not make this experimental toolchain the default.</p>
 <p><b>LLVM is the JIT to try, not a guarantee of faster CMS pages.</b> The earlier 4.7× speedup on CPU-bound <code>Zend/bench.php</code> does not predict website latency. Much of a CMS's work is in checked strings, arrays, PCRE, allocation and the database, not PHP opcodes. Use <code>opcache.jit=tracing</code>; compiling whole functions is much more expensive.</p>
 <p><b>The C-emitting backend is an earlier experiment.</b> Printing C, invoking Fil-C clang and loading the result proved the approach, but has been superseded as the starting point by the LLVM API backend. It remains available with <code>PHP_JIT_BACKEND=c</code>; <code>php-jit</code> still names the historical 8.4 build. Its implementation and older comparisons belong in the <a href="../docs/php-port-notes.html#opcache-jit-through-c">port notes</a>, not the main deployment decision.</p>
@@ -73,13 +73,13 @@ result/bin/php -d opcache.enable_cli=1 -d opcache.jit=tracing \
 
 <h2>Try PHP 8.5</h2>
 <p>The ordinary PHP default uses the released Fil-C toolchain, OPcache and the interpreter. The JIT above is a separate opt-in build.</p>
-<pre><code>nix build github:mbrock/filnix#pkgsFilc.php   # PHP 8.5, default extensions
+<pre data-draw="bash">nix build github:mbrock/filnix#pkgsFilc.php   # PHP 8.5, default extensions
 nix build github:mbrock/filnix#php-dist      # relocatable tarball, no Nix at runtime
-nix build github:mbrock/filnix#php-docker    # OCI image</code></pre>
+nix build github:mbrock/filnix#php-docker    # OCI image</pre>
 <p>The tarball carries <code>php</code>, <code>php-fpm</code>, <code>php-cgi</code>, <code>phpdbg</code>, the runtime and its libraries. Configure a <a href="../docs/binary-caches.html">binary cache</a> before building. Published releases retain their original versions; check the <a href="https://github.com/mbrock/filnix/releases">release assets</a> rather than assuming an old <code>:latest</code> image has changed.</p>
-<pre><code>nix build github:mbrock/filnix#php-docker && docker load &lt; result
+<pre data-draw="bash">nix build github:mbrock/filnix#php-docker &amp;&amp; docker load &lt; result
 docker run --rm -p 9000:9000 -v "$PWD:/var/www/html" \
-  filnix-php:8.5.12 php-fpm</code></pre>
+  filnix-php:8.5.12 php-fpm</pre>
 <p>Port 9000 is <b>FastCGI, not HTTP</b>: put nginx or Caddy in front, as with <code>php:fpm</code>. NixOS users can switch existing pools with <code>filc.phpfpm.enable = true</code>; the <a href="../docs/nixos.html">module guide</a> covers supported web applications and per-pool overrides. <code>withExtensions</code> works as in Nixpkgs; see the <a href="../docs/php-extensions.html">extension list</a>. Binary extensions must also be Fil-C builds. PHP 8.5 currently lacks the pinned igbinary, memcache and Phalcon versions, which do not build on native 8.5 either.</p>
 
 <h2>What protection do you get?</h2>

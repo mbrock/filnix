@@ -108,7 +108,7 @@
   <p>We used Rocq 9.3.0 and OCaml 5.5.2 on Linux with an AMD Ryzen 9 7950X3D. Other jobs shared the machine. The <a href="trials.csv" download>trial data</a> give wall seconds for each invocation, including command startup and replies. The timer excludes writing the file and choosing edits. Both tools used warm imports.</p>
   <p>The <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/scripts/rq-bench.py">backend script</a> uses the same full <code>.vo</code> imports for both processes. It rotates file order and alternates which tool goes first, omitting a warmup pair per file. It counts shutdown in the session totals. The <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/scripts/rq-bench-iris.py">Iris script</a> warms the <code>.vos</code> cache, opens a single worker and times the edits. Neither script charges for building imports.</p>
   <p>Run these commands from a Filnix checkout. For the published timings we used the <a href="https://github.com/mbrock/filnix/tree/bb4077c4a266dcf762bfbcc18894ace065cb610f/nanofil/rocq/backend">backend at bb4077c4</a> and the <a href="https://github.com/mbrock/filnix/tree/433230d50feca792edebeb00050983a27749094d/nanofil/rocq/glibc">glibc tree at 433230d5</a>. The history replay uses the two files at <a href="https://github.com/mbrock/filnix/tree/cf4b864d3400d7912c4ea47d3639fd988dbe4cc2/nanofil/rocq/backend">cf4b864d</a>. The scripts check that the edits still hit the intended proof steps.</p>
-  <pre><code>. nanofil/rocq/scripts/glibc-tools/env.sh
+  <pre data-draw="bash">. nanofil/rocq/scripts/glibc-tools/env.sh
 s=nanofil/rocq/scripts
 out=$(nix build --no-link --print-out-paths \
   .#checks.x86_64-linux.nanofil-backend.backendBuild)
@@ -117,16 +117,16 @@ python3 "$s/rq-bench.py" "$out" --early --output early.json
 python3 "$s/rq-bench.py" "$out" --history --rounds 6 --output edits.json
 python3 "$s/rq-bench-iris.py" --output iris.json
 python3 "$s/rq-bench-results.py" late.json early.json iris.json &gt; trials.csv
-python3 "$s/rq-bench-results.py" edits.json &gt; edits.csv</code></pre>
+python3 "$s/rq-bench-results.py" edits.json &gt; edits.csv</pre>
   <p>To check the agent totals, use the first command below. To replay the submissions, use the <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/scripts/rq-bench-agents.py">replay script</a> with the backend at <a href="https://github.com/mbrock/filnix/tree/cd21f8541905689505de68ac060ca3d85fb07c90/nanofil/rocq/backend">cd21f854</a>. It checks the source hashes, skips one warmup round and checks the verdicts. The live trial times end when the client receives the reply. The replay adds shutdown to the last check.</p>
-  <pre><code>python3 "$s/rq-bench-agents.py" --summary pages/rq/agents.csv pages/rq/replay.csv
+  <pre data-draw="bash">python3 "$s/rq-bench-agents.py" --summary pages/rq/agents.csv pages/rq/replay.csv
 rev=cd21f8541905689505de68ac060ca3d85fb07c90
 out=$(nix build --no-link --print-out-paths \
   "git+file://$PWD?rev=${rev}#checks.x86_64-linux.nanofil-backend.backendBuild")
 python3 "$s/rq-bench-agents.py" "$out" pages/rq/attempts.json --output replay.csv
-python3 "$s/rq-bench-agents.py" --summary pages/rq/agents.csv replay.csv</code></pre>
+python3 "$s/rq-bench-agents.py" --summary pages/rq/agents.csv replay.csv</pre>
   <p>You can also <a href="https://github.com/mbrock/filnix/blob/main/nanofil/rocq/scripts/rq-agent-trial.py">prepare a task</a> for another agent. Choose <code>reuse</code> or <code>restart</code>, edit <code>Trial.v</code> in the new directory and run <code>./check</code>. The command saves each submission under <code>history/</code>. Run <code>./check --stop</code> when you finish.</p>
-  <pre><code>python3 "$s/rq-agent-trial.py" prepare "$out" pages/rq/attempts.json Header reuse trial</code></pre>
+  <pre data-draw="bash">python3 "$s/rq-agent-trial.py" prepare "$out" pages/rq/attempts.json Header reuse trial</pre>
 </article>
 </main>
 </body>

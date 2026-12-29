@@ -3,7 +3,6 @@
   const get = id => document.getElementById(id);
   const put = (id, value) => { get(id).textContent = value; };
   if (!data) return;
-  put("source", data.source.replace("{ ", "{\n    ").replace("; return", ";\n    return").replace("; }", ";\n}"));
   put("before", data.before);
   put("caller", data.caller);
 

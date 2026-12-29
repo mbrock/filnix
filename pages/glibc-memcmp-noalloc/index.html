@@ -57,11 +57,11 @@ pre .del { color: #a8282f; } pre .add { color: #2e7a3a; } pre .c { color: var(--
 
 <h2>The culprit: three lines of perfectly normal C</h2>
 <p>glibc's generic <code>string/memcmp.c</code> compares word at a time. When two words differ, a small helper has to say which byte differs first, and by how much — that difference is <code>memcmp</code>'s return value. The helper re-reads the two words it was just handed, through pointers to its own parameters:</p>
-<pre><code>static int
+<pre data-draw="c">static int
 memcmp_bytes (op_t a, op_t b)
 {
-  long int srcp1 = (long int) <span class="bad">&amp;a</span>;
-  long int srcp2 = (long int) <span class="bad">&amp;b</span>;
+  long int srcp1 = (long int) &amp;a;
+  long int srcp2 = (long int) &amp;b;
   op_t a0, b0;
 
   do
@@ -73,7 +73,7 @@ memcmp_bytes (op_t a, op_t b)
     }
   while (a0 == b0);
   return a0 - b0;
-}</code></pre>
+}</pre>
 <p>In ordinary C this costs nothing: <code>a</code> and <code>b</code> sit in registers or a stack slot, and the loop runs at most eight times. Nothing about it is wrong. It is only expensive once you know what Fil-C does with <code>&amp;a</code>.</p>
 
 <h2>Why <code>&amp;a</code> is expensive under Fil-C</h2>

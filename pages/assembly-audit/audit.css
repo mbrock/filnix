@@ -20,8 +20,6 @@ main.audit {
 .audit a { text-decoration: underline; text-decoration-color: #9a324866; text-underline-offset: .14em; }
 .audit a:hover { text-decoration-color: currentColor; }
 .audit figure { margin: 1.3rem 0 1.55rem; border: 1px solid var(--rule); --pad: clamp(.85rem, 2.6vw, 1.55rem); }
-.audit .source { margin: 0; padding: 1rem var(--pad); font-size: 1rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-.audit .source code { font: inherit; background: none; padding: 0; }
 #edits { margin: 1rem var(--pad) 1.1rem; border: 0; padding: 0; min-width: 0; }
 #edits legend { padding: 0; font-size: .99rem; font-weight: 680; }
 .options { display: flex; flex-wrap: wrap; gap: .55rem; margin-top: .55rem; }
@@ -87,16 +85,12 @@ main.audit {
   .options { display: grid; grid-template-columns: repeat(2, 1fr); gap: .38rem; }
   .options label { padding: .5rem .45rem; gap: .45rem; font-size: .88rem; }
   .options label:last-child { grid-column: span 2; }
-  .audit .source { font-size: .88rem; }
   #result :is(th,td) { font-size: .86rem; padding-inline: .33rem; }
   .instruction strong { font-size: .92rem; }
 }
 @media (max-width: 22.5rem) {
   .options { display: flex; flex-direction: column; }
   .options label { justify-content: start; padding-left: .8rem; }
-}
-@media (min-width: 35.01rem) {
-  .audit .source { white-space: normal; }
 }
 @media (max-width: 24rem) {
   body:has(.audit) .status-right { display: none; }

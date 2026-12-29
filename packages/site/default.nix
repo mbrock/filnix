@@ -113,6 +113,7 @@ let
       ../../nanofil/web/dterm.pl
       ../../nanofil/web/dterm_html.pl
       ../../nanofil/web/dterm_guide.pl
+      ../../nanofil/web/bash_draw.pl
       ../../nanofil/web/dterm_diagram.pl
       ../../nanofil/web/dterm.css
       ../../nanofil/web/dterm.js

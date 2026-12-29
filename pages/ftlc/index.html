@@ -58,8 +58,8 @@
       <h3>Build and run a checked package</h3>
       <p>This builds GNU Hello with checked FTLC and FUGC. You can substitute another attribute such as <code>mawk</code>, <code>sqlite</code>, <code>lua5_5_compat</code>, or <code>python3</code>, or download <a href="ring.awk" download>ring.awk</a> and run <code class="nowrap">mawk -f ring.awk</code> to draw the torus from the video.</p>
     </div>
-    <pre><code class="language-bash">nix build github:mbrock/filnix#pkgsFilFtlc.hello
-./result/bin/hello</code></pre>
+    <pre data-draw="bash">nix build github:mbrock/filnix#pkgsFilFtlc.hello
+./result/bin/hello</pre>
   </div>
 
   <div class="recipe">
@@ -72,11 +72,11 @@
       <h3>Compile your own C file</h3>
       <p>The checked compiler wrapper runs the safety pass and links FUGC for you, while <code>#ftlc</code> gives you plain unchecked FTLC. If you compile <a href="https://github.com/mbrock/filnix/blob/main/experiments/ftlc-ptr/stack.c"><code>stack.c</code></a> with the checked wrapper and pass an extra argument, the out-of-bounds store traps immediately on <code>ud2</code> with exit status 132.</p>
     </div>
-    <pre><code class="language-bash">nix shell github:mbrock/filnix#pkgsFilFtlc.stdenv.cc \
+    <pre data-draw="bash">nix shell github:mbrock/filnix#pkgsFilFtlc.stdenv.cc \
   -c ftlc hello.c -o checked
 
 nix shell github:mbrock/filnix#ftlc \
-  -c ftlc hello.c -o hello</code></pre>
+  -c ftlc hello.c -o hello</pre>
   </div>
 </section>
 

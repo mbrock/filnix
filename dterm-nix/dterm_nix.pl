@@ -30,7 +30,7 @@
 
     Usage: swipl dterm_nix.pl OUT ROOT [--files=LIST] FILE... draws
     ROOT/FILE as OUT/PAGE.html for each FILE (a path under ROOT, such as
-    lib/filc-system.nix), and OUT/index.html. With --examples=HTML it then
+    lib/filc-system.nix), and OUT/index.html. With --examples=SITE it then
     draws the marked examples in place. A path in the code or a comment
     links to the repository's file when there is one: in ROOT, or with
     --files, in LIST, one repository path per line. The pages expect dterm.css and
@@ -62,7 +62,7 @@ main :-
     ),
     ( option_arg('--options=', Args1, Json, Args2) -> true ; Json = none, Args2 = Args1 ),
     ( option_arg('--nixpkgs=', Args2, Nixpkgs, Args3) -> true ; Nixpkgs = none, Args3 = Args2 ),
-    ( option_arg('--examples=', Args3, Home, Files) -> true ; Home = none, Files = Args3 ),
+    ( option_arg('--examples=', Args3, Site, Files) -> true ; Site = none, Files = Args3 ),
     nb_setval(nix_root, Root),
     nb_setval(nix_pages, Files),
     check_page_names(Files),
@@ -85,7 +85,7 @@ main :-
     ),
     directory_file_path(Out, 'index.html', IPath),
     write_page(IPath, index_page),
-    ( Home == none -> true ; draw_home(Root, Home) ).
+    ( Site == none -> true ; draw_examples(Root, Site) ).
 
 option_arg(Prefix, Args0, Value, Args) :-
     select(A, Args0, Args), atom_concat(Prefix, Value, A), !.
@@ -763,7 +763,7 @@ repo_href(Rel, Href) :-
     ).
 
 page_href(Name, Href) :-
-    ( nb_current(nix_example, _) -> atom_concat('nix/', Name, Href) ; Href = Name ).
+    ( nb_current(nix_example, _) -> nb_getval(example_root, Root), atomic_list_concat([Root, 'nix/', Name], Href) ; Href = Name ).
 
 repo_entry(Rel, Kind) :-
     nb_getval(nix_repo, Set),

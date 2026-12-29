@@ -25,11 +25,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,300;0,400;0,500;1,400&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;display=swap">
 <link rel="stylesheet" href="style.css">
-<link rel="stylesheet" href="nanofil/dterm.css">
-<link rel="stylesheet" href="nix/dterm-nix.css">
 <link rel="stylesheet" href="home.css">
-<script defer src="nanofil/dterm.js"></script>
-<script defer src="nix/dterm-nix.js"></script>
 <script defer src="home.js"></script>
 <script type="module" src="runs.js"></script>
 <script type="module" src="course/paint.js"></script>
@@ -198,7 +194,7 @@
         query. Your system’s SQLite stays in place. The
         <a href="docs/binary-caches.html">binary cache</a> can save you a compiler build.</p>
     </div>
-    <pre><code><b>nix shell</b> github:mbrock/filnix#pkgsFilc.sqlite -c sqlite3 :memory: <em>'select sqlite_version();'</em></code></pre>
+    <pre data-draw="bash">nix shell github:mbrock/filnix#pkgsFilc.sqlite -c sqlite3 :memory: 'select sqlite_version();'</pre>
   </div>
   <div class="recipe experiment">
     <a class="qr" href="docs/porting.html"><img src="guide.png" width="111" height="111"
@@ -214,10 +210,10 @@
         built unchanged too.</p>
     </div>
     <div>
-      <pre><code><b>nix build</b> -L .#pkgsFilc.qrencode
-<b>nix shell</b> .#pkgsFilc.qrencode .#pkgsFilc.optipng
+      <pre data-draw="bash">nix build -L .#pkgsFilc.qrencode
+nix shell .#pkgsFilc.qrencode .#pkgsFilc.optipng
 qrencode -o guide.png --foreground=13293a https://filnix.org/docs/porting.html
-optipng -quiet guide.png</code></pre>
+optipng -quiet guide.png</pre>
       <p>These commands made the QR code on this page. Both tools built
         without a Filnix patch or recipe of their own. They picked up
         the existing Fil-C builds of libpng and zlib.
@@ -287,7 +283,7 @@ int main(void) {
   ];
 }</pre>
       <p>You can also boot the base image without writing a configuration.</p>
-      <pre><code><b>nix run</b> github:mbrock/filnix#nixos-vm</code></pre>
+      <pre data-draw="bash">nix run github:mbrock/filnix#nixos-vm</pre>
       <p>In the <a href="docs/nixos.html#trying-it">demo VM</a>, run
         <code>sudo filc-ps</code> to see which processes load the Fil-C runtime.
         In the <a href="docs/nixos-userland.html">boot test</a>,

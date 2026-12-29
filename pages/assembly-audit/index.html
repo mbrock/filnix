@@ -25,7 +25,7 @@
   <p class="lead">Yes. Nanofil’s AMD64 checker asks whether a function has permission to touch each byte. A compiler could store the wrong number in a word it has permission to write.</p>
   <p>Here’s a C function that stores 37 and reads it back. The caller passes a pointer to a writable word containing 95. Try changing one instruction in the assembly.</p>
   <figure id="trial" hidden>
-    <pre class="source"><code id="source"></code></pre>
+    <pre data-draw="c"><!-- audit source --></pre>
     <fieldset id="edits">
       <legend>Which store should Rocq check?</legend>
       <div class="options">

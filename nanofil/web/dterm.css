@@ -28,6 +28,19 @@
   --note: #5c666d;
 }
 
+.dterm-bash {
+  font: 400 .9em/1.55 var(--mono-font);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  text-align: left;
+  hyphens: none;
+}
+.dterm-bash .command { color: var(--atom); font-weight: 500 }
+.dterm-bash .option, .dterm-bash .variable { color: var(--var) }
+.dterm-bash .operator { color: var(--accent) }
+.dterm-bash .str { color: var(--str) }
+.dterm-bash .comment { color: var(--note); font-style: italic }
+
 main.dterm-page {
   display: grid;
   grid-template-columns: 14rem minmax(0, 1fr);

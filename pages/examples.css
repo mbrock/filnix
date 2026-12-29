@@ -1,0 +1,69 @@
+.code-example {
+  position: relative;
+  color: var(--ink);
+  text-align: left;
+  font-family: var(--display-font);
+  min-width: 0;
+  background: #fffefa;
+  border: 1px solid #13293a30;
+  border-radius: .55em;
+  --atom: #106566;
+  --var: #633d93;
+  --str: #396b33;
+  --muted: #596971;
+}
+.code-example > details > summary, .code-example > button {
+  padding: .8em 1.2em;
+  color: var(--muted);
+  cursor: pointer;
+  font: 600 .8em/1.35 var(--display-font);
+}
+.code-example > details > summary { width: fit-content }
+.code-example > details > summary::marker { color: var(--atom); font-size: .85em }
+.code-example > button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  background: none;
+  border: 0;
+}
+.code-example > details > summary:hover, .code-example > button:hover { color: var(--accent) }
+.code-example > details[open] + .drawing { display: none }
+.code-example > details pre {
+  margin: 0;
+  border-radius: 0 0 .55em .55em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  hyphens: none;
+}
+.code-example + :is(.code-example, p), p + .code-example { margin-top: 1em }
+.drawing .c-raw-why { display: none }
+.drawing .dterm-c .c-raw { padding-left: 0; border: 0 }
+.drawing {
+  container-type: inline-size;
+  font-size: clamp(16px, 1.42vw, 24px);
+  padding: .1em 1em .9em;
+  overflow-wrap: anywhere;
+}
+.drawing .clause, .drawing .c-fn > .head, .drawing .port-head { font-size: inherit }
+.drawing .c-fence, .drawing .c-fence .clause.c-item, .drawing .port { margin: 0 }
+.drawing .istr-text { white-space: pre-wrap; font-size: .82em }
+.drawing .sel { white-space: normal }
+.drawing .list-block > .item > .attrs { width: 100% }
+.drawing .clause.bind.wide > .value { flex-basis: auto }
+.drawing .port-steps { display: table; width: 100%; margin-left: 0 }
+.drawing .port-steps td { font-size: inherit; padding-right: .4em }
+@container (max-width: 26em) {
+  .drawing .dterm-bash { font-size: 14px }
+  .drawing .binds, .drawing .clause.bind, .drawing .port-steps :is(tr, td) { display: block }
+  .drawing .clause.bind:not(.over) {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: .6em;
+  }
+  .drawing .clause.bind > .value { padding-left: 0 }
+  .drawing .app-block > .app-args { padding-left: 0 }
+  .drawing .port-steps td:empty { display: none }
+  .drawing .port-steps td.step-verb { border: none; padding-top: .5em }
+  .drawing .port-steps td.step-args { padding: 0 0 .3em .8em }
+}
