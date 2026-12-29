@@ -145,6 +145,10 @@ __attribute__((noinline)) static int check_borrowed_locals(void) {
 int main(int argc, char **argv) {
     (void)argv;
     if (argc == 1) {
+        _Atomic(uintptr_t) flags = 5;
+        if (atomic_fetch_or(&flags, 10) != 5 || atomic_fetch_and(&flags, 6) != 15 ||
+            atomic_fetch_xor(&flags, 3) != 6 || atomic_load(&flags) != 5) abort();
+        atomic_thread_fence(memory_order_seq_cst);
         check_boxes();
         build_cycle();
         descend(20);

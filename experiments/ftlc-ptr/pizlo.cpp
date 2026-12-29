@@ -48,6 +48,16 @@ static bool atomic_pointer_store(const Inst* i) {
            i->ops.size() == 3 && i->ops[2]->ty == Ty::Ptr;
 }
 
+static bool atomic_access(const Inst* i) {
+    if (i->op != Op::Syscall) return false;
+    if (is_asm(i, AsmOp::AtomicLoad)) return i->ops.size() == 2;
+    if (atomic_pointer_store(i)) return true;
+    return i->ops.size() == 3 && i->ty == Ty::I64 && i->ops[2]->ty != Ty::Ptr &&
+           (is_asm(i, AsmOp::AtomicStore) || is_asm(i, AsmOp::AtomicXchg) || is_asm(i, AsmOp::AtomicXadd) ||
+            is_asm(i, AsmOp::AtomicCas) || is_asm(i, AsmOp::AtomicAnd) || is_asm(i, AsmOp::AtomicOr) ||
+            is_asm(i, AsmOp::AtomicXor) || is_asm(i, AsmOp::AtomicNand));
+}
+
 // Match __pz_header / Fil-C struct filc_object in runtime.c. Every checked
 // pointer carries its payload base (lower); the 16-byte header sits directly
 // below it at lower - 16 (upper) and lower - 8 (aux ptr | flags). Ordinary
@@ -1561,9 +1571,8 @@ struct Pass {
                         AsmOp kind = asm_kind(i);
                         if (kind == AsmOp::Trap && i->ops.empty()) break;
                         if (kind == AsmOp::Barrier && i->ty == Ty::I64) break;
-                        if ((kind == AsmOp::AtomicLoad && i->ops.size() == 2) || atomic_pointer_store(i) ||
-                            ((kind == AsmOp::AtomicStore || kind == AsmOp::AtomicXchg || kind == AsmOp::AtomicXadd || kind == AsmOp::AtomicCas) &&
-                             i->ops.size() == 3 && i->ty == Ty::I64)) {
+                        if (kind == AsmOp::Mfence && i->ops.empty() && i->ty == Ty::I64) break;
+                        if (atomic_access(i)) {
                             access(i);
                             continue;
                         }
@@ -1653,9 +1662,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
         for (Inst* i : insts_of(*f)) {
             // The builtin casts its address to a machine word. Recover the
             // pointer before liveness analysis, never through an integer round trip.
-            if ((is_asm(i, AsmOp::AtomicLoad) || is_asm(i, AsmOp::AtomicStore) ||
-                 is_asm(i, AsmOp::AtomicXchg) || is_asm(i, AsmOp::AtomicXadd) || is_asm(i, AsmOp::AtomicCas)) &&
-                i->ops.size() >= 2 && i->ops[1]->op == Op::PtrToInt)
+            if (Pizlo::atomic_access(i) && i->ops[1]->op == Op::PtrToInt)
                 set_operand(i, 1, i->ops[1]->ops[0]);
             if (i->op == Op::Load && i->ops[0]->op == Op::Arg) reads_arg = true;
             if (i->op == Op::Store || i->op == Op::MemCopy || i->op == Op::Call || is_asm(i, AsmOp::AtomicStore))
