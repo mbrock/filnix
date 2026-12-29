@@ -473,16 +473,17 @@ static struct {
         int busy;
     } slots[256];
     void **keys[128];
+    void (*destroy[128])(void *);
 } __pz_workers;
 
 // Keep each key's values in checked memory so collection sees their capabilities.
 int __pz_checked_pthread_key_create(pthread_key_t *key, void (*destroy)(void *)) {
-    if (destroy) return 95;
     __pz_checked_pthread_mutex_lock(&__pz_workers.lock);
     int rc = 11;
     for (unsigned k = 0; k < 128; ++k) {
         if (__pz_workers.keys[k]) continue;
         __pz_workers.keys[k] = calloc(256, sizeof(void *));
+        __pz_workers.destroy[k] = destroy;
         if (__pz_workers.keys[k]) { *key = k; rc = 0; }
         break;
     }
@@ -557,9 +558,24 @@ static void __pz_go_threaded(void) {
 
 void __pz_checked_worker(unsigned long id) {
     __pz_workers.slots[id].value = __pz_workers.slots[id].run(__pz_workers.slots[id].value);
+    // A destructor can set values again. After four rounds, drop what is left
+    // so the next worker with this number starts with empty slots.
     __pz_checked_pthread_mutex_lock(&__pz_workers.lock);
-    for (unsigned k = 0; k < 128; ++k)
-        if (__pz_workers.keys[k]) __pz_workers.keys[k][id] = 0;
+    for (int round = 0, more = 1; more; ++round) {
+        more = 0;
+        for (unsigned k = 0; k < 128; ++k) {
+            void **values = __pz_workers.keys[k];
+            void *value = values ? values[id] : 0;
+            if (!value) continue;
+            void (*destroy)(void *) = __pz_workers.destroy[k];
+            values[id] = 0;
+            more = 1;
+            if (!destroy || round >= 4) continue;
+            __pz_checked_pthread_mutex_unlock(&__pz_workers.lock);
+            destroy(value);
+            __pz_checked_pthread_mutex_lock(&__pz_workers.lock);
+        }
+    }
     __pz_checked_pthread_mutex_unlock(&__pz_workers.lock);
 }
 

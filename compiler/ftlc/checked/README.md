@@ -502,6 +502,7 @@ for n in 1 2 4; do time ./parallel "$n"; done
 
 The runtime supports up to 255 unjoined workers with default attributes,
 ordinary and recursive mutexes, condition variables with timed waits,
+thread-specific keys whose destructors run when a worker returns,
 atomic loads and stores of integers and pointers, and integer fetch-add and
 fetch-subtract. Use heap or global
 storage for shared arguments. The compiler rejects threaded `fork`,

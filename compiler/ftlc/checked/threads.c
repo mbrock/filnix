@@ -23,8 +23,20 @@ static pthread_key_t key;
 static pthread_once_t once = PTHREAD_ONCE_INIT;
 static atomic_int initialized;
 
+static atomic_int released;
+
+// Put the value back once, so the destructor has to run a second time.
+static void release(void *value) {
+    int *p = value;
+    __ftlc_collect();
+    if (p[2] < 1 || p[2] > 4 || pthread_getspecific(key)) abort();
+    if (!p[3]++) {
+        if (pthread_setspecific(key, p)) abort();
+    } else atomic_fetch_add(&released, 1);
+}
+
 static void init_key(void) {
-    if (atomic_fetch_add(&initialized, 1) || pthread_key_create(&key, 0)) abort();
+    if (atomic_fetch_add(&initialized, 1) || pthread_key_create(&key, release)) abort();
 }
 
 static void check_key(void *p) {
@@ -145,6 +157,6 @@ int main(int argc, char **argv) {
         if (pthread_mutex_destroy(&s->lock)) abort();
         free(s);
     }
-    if (pthread_getspecific(key) || pthread_key_delete(key)) abort();
+    if (atomic_load(&released) != 12 || pthread_getspecific(key) || pthread_key_delete(key)) abort();
     return 0;
 }
