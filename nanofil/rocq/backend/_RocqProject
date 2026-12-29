@@ -1192,6 +1192,7 @@ SelectCallee.v
 SelectCallRoots.v
 SelectInvoke.v
 SelectFamilies.v
+SelectFunctionArgument.v
 SelectWindows.v
 SelectReport.v
 SelectHalf.v

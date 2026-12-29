@@ -831,7 +831,8 @@ Definition home_lower w (K : Z -> Prop) m ro v lw cap :=
 
 (** The caller retains its arguments and published globals. An
     untouched global can already have a region in the IR without
-    occupying any of the retained machine storage. *)
+    occupying any of the retained machine storage. The caller cannot
+    pass a function [[capability]] even if the callee never uses it. *)
 Record ready (w : world) md c : Prop := {
   initial_call : FileCall.ready_for (fun K ro =>
     caller_roots w K ro (call_machine c) (call_memory c) (call_arguments c) /\

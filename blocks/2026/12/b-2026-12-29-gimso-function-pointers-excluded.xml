@@ -1,0 +1,9 @@
+<block id="b-2026-12-29-gimso-function-pointers-excluded" kind="finding" actor="T-01a2bf78-1625-74c9-9b34-a5f5869aa811" created="2026-12-29T03:18:56Z">
+  <title>GIMSO excludes function pointers at entry</title>
+  <about path="nanofil/rocq/backend/SelectFunctionArgument.v"/>
+  <about path="nanofil/rocq/backend/SelectRuntime.v" symbol="ready"/>
+  <tag name="gimso"/>
+  <p>C programs pass function pointers, but the proof's entry condition admits only null and data pointers. GIMSO therefore says nothing yet about a call that passes a function pointer to a covered function.</p>
+  <p>Consider a function that just tests whether its argument is null. The IR can start <c>is_null</c> with a function pointer, as Rocq checks in <code>ir_accepts_function_argument</code>. The proof excludes the call even if the function ignores the argument, as <code>ready_excludes_function_argument</code> shows.</p>
+  <p>The theorems remain correct for the calls they cover. To cover more calls, we need to describe how the machine stores a function pointer. We are working on that design because the proof of indirect calls needs it too.</p>
+</block>
