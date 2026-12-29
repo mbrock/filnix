@@ -309,6 +309,10 @@ Proof.
   - change (LocatedMemory.canonical_memory (store_bytes (mkMem (fun _ => 0)
       [mkRegion 65536 65544 GlobalData Live] (fun _ => CNone)) data_base 8 data_base)).
     apply LocatedMemory.store_bound. intro x. change (0 <= 0 < 256). lia.
+  - split; intros b r Found;
+      change (object_region b [mkRegion 65536 65544 GlobalData Live] = Some r) in Found;
+      cbn [object_region r_base] in Found; destruct (Z.eqb_spec 65536 b) as [<-|];
+      try discriminate; injection Found as <-; vm_compute; easy.
   - reflexivity.
   - split.
     + intros n lk align items link flags [Eq|[Bad|[]]] Flags; [|discriminate].

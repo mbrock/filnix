@@ -1178,6 +1178,7 @@ SelectFlow.v
 SelectInv.v
 SelectLocal.v
 SelectDirect.v
+LocatedRestrictions.v
 SelectCallee.v
 SelectCallRoots.v
 SelectFamilies.v

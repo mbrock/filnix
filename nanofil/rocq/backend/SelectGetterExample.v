@@ -234,6 +234,7 @@ Proof.
   - split; [reflexivity|]. split; [reflexivity|]. intros x Range.
     exact (proj1 (payload_on _ _ _ _ _ (heap_on_all _ _ _ _ initial_heap) 64 obj I eq_refl x Range)).
   - intro x. change (0 <= 0 < 256). lia.
+  - split; intros b r Found; destruct (only_object _ _ Found) as [-> ->]; vm_compute; easy.
   - reflexivity.
   - split; [|exact (proj2 (proj1 published_hit))].
     intros n lk align items link flags [Bad|[Eq|[]]] Flags; [discriminate|].

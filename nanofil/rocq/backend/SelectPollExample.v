@@ -138,6 +138,7 @@ Proof.
         change (~ (176-24 <= x < 328+8 \/ 128 <= x < 128+24)). lia.
   - exact Hist.
   - exact (initial_bytes _ _ _ arena_ready).
+  - exact (initial_regions _ _ _ arena_ready).
   - reflexivity.
   - split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate].
   - intros v t mem Old Change. split; [|reflexivity]. eapply arena_private; [exact Above|exact Old|exact Change].

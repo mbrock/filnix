@@ -829,6 +829,11 @@ Record ready (w : world) md c : Prop := {
   (** A load needs a byte bound even at addresses outside the objects
       that the runtime currently represents. *)
   initial_bytes : LocatedMemory.canonical_memory (call_memory c);
+  (** A [[renew]] compares addresses within the 48-bit address space.
+      Every object must fit there, and a freed object must have empty
+      bounds so that even a one-sided check detects the free. *)
+  initial_regions : Runtime.objects_fit (m_regions (call_memory c)) /\
+    Runtime.freed_empty (m_regions (call_memory c));
   (** This theorem excludes a call made from inside a global initializer. *)
   initial_generation : lock_state w (bytes (call_machine c)) (tls (call_machine c)) = released;
   initial_data : data_tables w md c;
@@ -1346,6 +1351,7 @@ Proof.
         change (~ (176-24 <= x < 328+8 \/ 128 <= x < 128+24)). lia.
   - exact Hist.
   - intro x. exact (proj1 (arena_bytes _ _ Hist x)).
+  - split; intros b obj Bad; discriminate.
   - reflexivity.
   - split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate].
   - intros v t mem Old Change. split; [|reflexivity]. eapply arena_private; [|exact Old|exact Change].
