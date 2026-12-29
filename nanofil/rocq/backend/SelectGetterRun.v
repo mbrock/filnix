@@ -33,9 +33,9 @@ Theorem getter_run {result : FileCall.exit_contract} : SelectRuntime.honest w rt
 Proof.
   intros Honest Valid Built Labels Environment Imports Origins x c l pc u Ok Site Cut Machine Inv.
   destruct (getter_shape _ _ Ok) as (ord & eb & off & idx & n & d & remote & Act & Test & Dest & Source).
-  unfold SelectAllocForm.result_ok in Dest. cbn zeta in Dest.
+  apply andb_true_iff in Dest as [Dest Check]. unfold SelectAllocForm.result_ok in Dest. cbn zeta in Dest.
   destruct (slot _ _) as [dest|] eqn:Slot; [|discriminate]. rewrite !andb_true_iff,negb_true_iff in Dest.
-  destruct Dest as [[[[Wide Member] Kept] Check] AddrOk]. apply temp_member in Member.
+  destruct Dest as [[[Wide Member] Kept] AddrOk]. apply temp_member in Member.
   destruct (getter_window os md x _ _ _ _ _ _ _ remote Valid Built Labels Act Test AddrOk Wide Slot Check) as (Lines & Len & Empty).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start os x /\ instruction_at x ord eb off (EPlain idx (PAbi [AOrigin; AGetter (get_kind remote n) d])) (lf_at (lc_frame l))).

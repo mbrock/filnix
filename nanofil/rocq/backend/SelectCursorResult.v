@@ -1,6 +1,7 @@
-(** The processor saves a pointer in two moves. The IR gives the
-    caller the whole pointer at once, so we match that step to the
-    second move. By then the helper has already advanced the list. *)
+(** A function can take the address of its variadic arguments or read
+    a pointer from the list. In either case, the processor saves the
+    address first. The caller can use the pointer only after the second
+    move saves its [[lower]]. *)
 
 From Stdlib Require Import List String ZArith Bool Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Dominance.
@@ -57,7 +58,7 @@ Proof.
   { unfold pm,lo,layout_of,rc. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
   unfold result_ok in Dest. fold rc in Dest. cbn zeta in Dest.
   destruct (slot _ _) as [dest|] eqn:Slot; [|discriminate]. rewrite !andb_true_iff,negb_true_iff in Dest.
-  destruct Dest as [[[[Wide Member] Kept] _] Addr]. apply temp_member in Member.
+  destruct Dest as [[[Wide Member] Kept] Addr]. apply temp_member in Member.
   exists dest. split; [rewrite Pm; exact Member|]. split.
   - rewrite Pm. intros k M. exact (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ Valid At) M Member).
   - split.

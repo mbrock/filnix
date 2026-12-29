@@ -92,7 +92,7 @@ Definition get_operand (remote : bool) n := (if remote then plt else sym) (gette
     Publication leaves the caller's [[frame]] separate from the retained heap. *)
 Definition fam_get md x := match action x with
   | Instruction ord eb off (EPlain _ (PAbi [AOrigin; AGetter kind d])) =>
-      let check := fun n => SelectAllocForm.result_ok x d && match nth_error (fn_blocks (fn x)) ord with
+      let check := fun n => SelectAllocForm.call_result_ok x d && match nth_error (fn_blocks (fn x)) ord with
         | Some b => copy_at b eb off d n
         | None => false end in
       match kind with
@@ -104,7 +104,7 @@ Definition fam_get md x := match action x with
 Lemma getter_shape md x : fam_get md x = true -> exists ord eb off idx n d remote,
   action x = Instruction ord eb off (EPlain idx (PAbi [AOrigin; AGetter (get_kind remote n) d])) /\
   (if remote then imported_ok md n = true else getter_ok md n = true \/ function_ok md n = true) /\
-  SelectAllocForm.result_ok x d = true /\
+  SelectAllocForm.call_result_ok x d = true /\
   forall b, nth_error (fn_blocks (fn x)) ord = Some b -> copy_at b eb off d n = true.
 Proof.
   unfold fam_get,getter_family,fam_function_get. cbv zeta. intro T.

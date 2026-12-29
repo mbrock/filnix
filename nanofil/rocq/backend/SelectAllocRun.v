@@ -25,9 +25,9 @@ Theorem alloc_run {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect
 Proof.
   intros Honest Valid Built Labels x c l pc u Ok Site Cut Machine Inv.
   destruct (alloc_shape _ Ok) as (ord & eb & off & idx & d & al & n & src & Act & Align & Input & Dest & Loc).
-  unfold result_ok in Dest. cbn zeta in Dest.
+  apply andb_true_iff in Dest as [Dest Check]. unfold result_ok in Dest. cbn zeta in Dest.
   destruct (slot _ _) as [dest|] eqn:Slot; [|discriminate]. rewrite !andb_true_iff,negb_true_iff in Dest.
-  destruct Dest as [[[[Wide Member] Kept] Check] Addr]. apply temp_member in Member.
+  destruct Dest as [[[Wide Member] Kept] Addr]. apply temp_member in Member.
   destruct (alloc_window os md x _ _ _ _ _ _ _ _ _ Built Act Loc Addr Wide Slot Check) as (Lines & Len & Empty).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start os x /\ instruction_at x ord eb off (EPlain idx (PInst (FPlain (Let d P (Alloc al) [n])))) (lf_at (lc_frame l))).

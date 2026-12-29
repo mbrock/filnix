@@ -39,21 +39,25 @@ Proof.
     split; [|change (HSlot e <> HSlot dest); congruence]. exists e. split; [reflexivity|]. split; [reflexivity|now apply Slots].
 Qed.
 
+(** A snapshot saves a pointer without calling a helper. Only a call
+    needs a frame where the collector can record a [[poll]]. *)
 Definition result_ok x d := let rc := context x in
   match slot (rc_cx rc) (KLower (KTmp d)) with
-  | Some dest => negb (temp_is_w rc d) && SelectLoadForm.temp x d P && SelectLoadForm.kept x d &&
-      SelectPollFrame.check (allocated_placement (fn x) (lowered x) rc) rc && address_ok rc d dest
+  | Some dest => negb (temp_is_w rc d) && SelectLoadForm.temp x d P && SelectLoadForm.kept x d && address_ok rc d dest
   | None => false end.
+
+Definition call_result_ok x d := let rc := context x in
+  result_ok x d && SelectPollFrame.check (allocated_placement (fn x) (lowered x) rc) rc.
 
 Definition fam_alloc x := match action x with
   | Instruction _ _ _ (EPlain _ (PInst (FPlain (Let d P (Alloc al) [n])))) =>
-      (al <=? 4096) && arg_ok x (FValue n) && result_ok x d &&
+      (al <=? 4096) && arg_ok x (FValue n) && call_result_ok x d &&
       match locate (context x) n with Some _ => true | None => false end
   | _ => false end.
 
 Lemma alloc_shape x : fam_alloc x = true -> exists ord eb off idx d al n src,
   action x = Instruction ord eb off (EPlain idx (PInst (FPlain (Let d P (Alloc al) [n])))) /\
-  al <= 4096 /\ arg_ok x (FValue n) = true /\ result_ok x d = true /\ locate (context x) n = Some src.
+  al <= 4096 /\ arg_ok x (FValue n) = true /\ call_result_ok x d = true /\ locate (context x) n = Some src.
 Proof.
   unfold fam_alloc. repeat match goal with |- (match ?v with _ => _ end) = _ -> _ => destruct v; try discriminate end.
   rewrite !andb_true_iff,Z.leb_le. intros [[[A B] D] Loc].
