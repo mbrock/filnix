@@ -38,6 +38,19 @@ Open Scope Z_scope.
     types and the functions that coerce a word to a target class or
     read its raw address. *)
 
+(** A capability names an object by its [[identity]]. The model currently
+    uses the object's base address as its identity. *)
+Abbreviation oid := Z (only parsing).
+
+(** Address arithmetic uses the first byte of the object. *)
+Definition addr (i : oid) : Z := i.
+
+(** Two capabilities can name the same object even if their access rights differ. *)
+Definition oid_eqb : oid -> oid -> bool := Z.eqb.
+
+(** A global object takes its identity from the address assigned at startup. *)
+Definition global_id (base : Z) : oid := base.
+
 (** A [cap] is the [[capability]] that a pointer carries beside its
     integer address to identify which memory object, if any, the pointer
     may access. An object capability records only the object's
@@ -45,8 +58,8 @@ Open Scope Z_scope.
     object's current bounds in memory rather than in the pointer itself. *)
 Inductive cap : Type :=
 | CNone (* a null or forged pointer with no target object *)
-| Obj (base : Z) (* a writable object identified by its base address *)
-| Ro (base : Z) (* a read-only object identified by its base address *)
+| Obj (base : oid) (* a writable object identified by its base address *)
+| Ro (base : oid) (* a read-only object identified by its base address *)
 | Fn (f : name) (* a function defined in the current module *)
 | External (n : name). (* a symbol defined outside the current module *)
 

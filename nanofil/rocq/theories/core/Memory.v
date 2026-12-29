@@ -102,11 +102,14 @@ Inductive life : Type := Live | Freed.
     base address, its current end address, its storage [kind], and its
     [life] state. *)
 Record region : Type := mkRegion {
-  r_base : Z; (* first byte address of the object, which also serves as its [[identity]] *)
+  r_base : oid; (* first byte address of the object, which also serves as its [[identity]] *)
   r_end : Z; (* address one past the last byte, or equal to r_base once freed *)
   r_kind : kind;
   r_life : life
 }.
+
+(** The region table uses the object's identity as its lookup key. *)
+Definition r_id (r : region) : oid := r_base r.
 
 (** The [mem] record holds the complete memory state: the byte map
     [m_bytes], the list of object regions [m_regions], and the shadow
@@ -117,10 +120,14 @@ Record mem : Type := mkMem {
   m_aux : Z -> cap (* capability stored at each 8-byte-aligned aux slot, or [CNone] elsewhere *)
 }.
 
+(** The allocator chooses a base that no region in memory has used,
+    so that base alone identifies the new object. *)
+Definition new_id (_ : mem) (base : Z) : oid := base.
+
 (** Given an object's base [[identity]] and a region list,
     [object_region] returns the first region with that base address, or
     `None` if no such object is registered. *)
-Fixpoint object_region (base : Z) (rs : list region) : option region :=
+Fixpoint object_region (base : oid) (rs : list region) : option region :=
   match rs with
   | [] => None
   | r :: rs' => if Z.eqb (r_base r) base then Some r else object_region base rs'
@@ -129,7 +136,7 @@ Fixpoint object_region (base : Z) (rs : list region) : option region :=
 (** Given an object's base address and a region list, [remove_region]
     drops the first region with that base address and keeps all other
     regions in order. *)
-Fixpoint remove_region (base : Z) (rs : list region) : list region :=
+Fixpoint remove_region (base : oid) (rs : list region) : list region :=
   match rs with
   | [] => []
   | r' :: rs' => if Z.eqb (r_base r') base then rs' else r' :: remove_region base rs'
@@ -139,7 +146,7 @@ Fixpoint remove_region (base : Z) (rs : list region) : list region :=
     [replace_region] replaces the first region of that base address with
     an updated region at the front of the list, or returns `None` if the
     base address is not registered. *)
-Definition replace_region (base : Z) (r : region) (rs : list region)
+Definition replace_region (base : oid) (r : region) (rs : list region)
   : option (list region) :=
   match object_region base rs with
   | None => None
