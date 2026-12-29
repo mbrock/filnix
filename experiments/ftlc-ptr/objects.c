@@ -37,6 +37,11 @@ static void save_local(int **out) {
     *out = &x;
 }
 
+__attribute__((noinline)) static void save_global(void) {
+    int x = 39;
+    root.p = &x;
+}
+
 int main(int argc, char **argv) {
     int a[] = {3, 9}, b[] = {5, 7, 11, 13};
     struct node tail = {a, &root};
@@ -75,7 +80,7 @@ int main(int argc, char **argv) {
     case 12: memcpy(v + 1, v + 5, 9); return 0;
     case 13: memset(v + 5, 0, 9); return 0;
     case 14: v[0] = (int *)(uintptr_t)a; return *v[0];
-    case 15: root.p = a; return *root.p;
+    case 15: save_global(); return *root.p;
     case 16: return **(int **)((char *)v + 1);
     case 17: memcpy(v, v + 1, 16); return 0;
     case 18: return argv[argc + 1] != 0;

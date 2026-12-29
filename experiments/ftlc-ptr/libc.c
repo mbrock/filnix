@@ -11,6 +11,11 @@ __attribute__((noinline)) static void save(char *slot) {
     memcpy(slot, &p, sizeof p);
 }
 
+__attribute__((noinline)) static void parse_local(char **pair) {
+    char text[] = "2kg";
+    strtol(text, pair, 10);
+}
+
 int main(int argc, char **argv) {
     char *s = realloc(NULL, 4);
     memcpy(s, "cat", 4);
@@ -90,11 +95,9 @@ int main(int argc, char **argv) {
     case 19: return strtod("1", (char **)(unsigned long)pair);
     case 20: return strtoll("2", (char **)(void *)"readonly", 10);
     case 21: return *((char *)&errno + sizeof errno);
-    case 22: {
-        char text[] = "2kg";
-        strtol(text, pair, 10);
+    case 22:
+        parse_local(pair);
         return **pair;
-    }
     case 23: *strerror(ENOENT) = 'x'; return 20;
     case 24: return strerror(0)[sizeof "Success"];
     default: *strerror(-777) = 'x'; return 21;

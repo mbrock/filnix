@@ -79,6 +79,11 @@ __attribute__((noinline)) static int revoke_reuse(int *p, int *alias, int n) {
     return sum;
 }
 
+__attribute__((noinline)) static void store_local(int **box) {
+    int local = 8;
+    *box = &local;
+}
+
 int main(int argc, char **argv) {
     if (argc == 1) {
         cycle();
@@ -101,7 +106,7 @@ int main(int argc, char **argv) {
     case 4: free(p); free(p); break;
     case 5: free(&local); break;
     case 6: free((void *)(uintptr_t)p); break;
-    case 7: *box = &local; return **box;
+    case 7: store_local(box); return **box;
     case 8: return *(char *)malloc(0);
     case 9: free(p); return **box;
     case 11: return walk(p + 2, 6, 0);

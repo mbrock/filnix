@@ -60,9 +60,12 @@ struct __pz_thread {
 
 struct __pz_block {
     struct __pz_block *next, *pending;
-    struct __pz_header header;
+    void *allocation;
+    _Alignas(16) struct __pz_header header;
     unsigned char bytes[];
 };
+_Static_assert(offsetof(struct __pz_block, bytes) == sizeof(struct __pz_block), "bytes must trail block");
+_Static_assert(sizeof(struct __pz_block) % 16 == 0, "block size must keep alignment");
 
 static struct __pz_header __pz_dead;
 static struct __pz_block *__pz_blocks;
@@ -142,22 +145,38 @@ unsigned long __pz_gc_collect(struct __pz_thread *t) {
             *link = b->next;
             reclaimed += size;
             free((void *)(b->header.aux & PZ_ADDR_MASK));
-            free(b);
+            free(b->allocation);
         }
     }
     return reclaimed;
 }
 
-struct __pz_header *__pz_gc_alloc(struct __pz_thread *t, unsigned long size) {
-    unsigned long cost = sizeof(struct __pz_block) + size;
+struct __pz_header *__pz_gc_alloc_aligned(struct __pz_thread *t, unsigned long size,
+                                          unsigned long align) {
+    if (align < 16) align = 16;
+    if (align & (align - 1)) __builtin_trap();
+    unsigned long extra = align > 16 ? align - 1 : 0;
+    unsigned long payload = size ? size : 1;
+    if (extra > ~0UL - sizeof(struct __pz_block) ||
+        payload > ~0UL - sizeof(struct __pz_block) - extra)
+        return 0;
+    unsigned long cost = sizeof(struct __pz_block) + extra + payload;
     if (cost > __pz_budget) __pz_gc_collect(t);
     __pz_budget = cost < __pz_budget ? __pz_budget - cost : 0;
-    struct __pz_block *b = calloc(1, sizeof(struct __pz_block) + (size ? size : 1));
-    if (!b) return 0;
+    void *raw = calloc(1, cost);
+    if (!raw) return 0;
+    unsigned long base = (unsigned long)raw + sizeof(struct __pz_block);
+    unsigned long aligned = (base + align - 1) & ~(align - 1);
+    struct __pz_block *b = (struct __pz_block *)(aligned - sizeof(struct __pz_block));
+    b->allocation = raw;
     b->header.upper = b->bytes + size;
     b->next = __pz_blocks;
     __pz_blocks = b;
     return &b->header;
+}
+
+struct __pz_header *__pz_gc_alloc(struct __pz_thread *t, unsigned long size) {
+    return __pz_gc_alloc_aligned(t, size, 16);
 }
 
 unsigned long __pz_gc_ensure_aux(struct __pz_thread *t, struct __pz_header *h) {

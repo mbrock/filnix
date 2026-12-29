@@ -72,6 +72,7 @@ extern void filc_enter(struct __pz_thread *t);
 extern void filc_exit(struct __pz_thread *t);
 extern int filc_current_marking_state;
 extern struct __pz_header *filc_allocate(struct __pz_thread *t, size_t size);
+extern struct __pz_header *filc_allocate_with_alignment(struct __pz_thread *t, size_t size, size_t alignment);
 extern char *filc_object_ensure_aux_ptr_slow(struct __pz_thread *t, struct __pz_header *h);
 extern void filc_free(struct __pz_header *h);
 extern void filc_store_barrier_for_lower_slow(struct __pz_thread *t, void *lower);
@@ -104,6 +105,12 @@ unsigned long __pz_gc_collect(struct __pz_thread *t) {
     fugc_wait(fugc_request_fresh());
     filc_enter(t);
     return 0;
+}
+
+struct __pz_header *__pz_gc_alloc_aligned(struct __pz_thread *t, unsigned long size,
+                                          unsigned long align) {
+    if (size > PZ_MAX_ALLOC || align < 16 || (align & (align - 1))) return 0;
+    return filc_allocate_with_alignment(t, size, align);
 }
 
 struct __pz_header *__pz_gc_alloc(struct __pz_thread *t, unsigned long size) {

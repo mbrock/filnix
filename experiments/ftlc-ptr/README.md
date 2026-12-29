@@ -92,11 +92,12 @@ db=$(nix build .#ftlc-ptr.sqlite --no-link --print-out-paths)
 "$db/bin/query" 'CREATE TABLE t(x); INSERT INTO t VALUES(6),(7); SELECT sum(x) FROM t;'
 ```
 
-SQLite borrows stack storage while it prepares a query. When it saves a
-stack address on the heap, checked FTLC drops the pointer's bounds. The
-next access stops the query. The [port](sqlite.patch) moves three such
-objects to the heap: the schema arguments, the parser and a temporary
-index that the query planner uses to look up rows by number.
+SQLite temporarily stores pointers to local variables inside its caller's
+query state and on the heap, for example during `GROUP BY ... ORDER BY ...
+LIMIT`. Checked FTLC keeps those variables on the heap while their function
+is active and revokes them when it returns. The only remaining [patch](sqlite.patch)
+selects SQLite's single-threaded fallback for atomic operations, and the build
+checks the results against plain FTLC on both collectors.
 
 The `query` builds disable threads, memory mapping, extension loading and the
 write-ahead log. The driver cannot interrupt a running query. The checked
@@ -116,23 +117,21 @@ The build checks that both programs print `40000`.
 
 ## How to run Lua
 
-The `ftlc-ptr.lua` package builds Lua 5.4.9 in ISO C mode and compares it
-against unmodified Lua built by plain FTLC. The build runs Lua's official test
-suite (`-e"_port=true" all.lua`) on both binaries and checks that both finish
-with `final OK !!!`.
+The `ftlc-ptr.lua` package builds unmodified Lua 5.4.9 in ISO C mode and
+compares it against plain FTLC. The build runs Lua's official test suite
+(`-e"_port=true" all.lua`) on both binaries and checks that both finish with
+`final OK !!!`.
 
 ```sh
 lua=$(nix build .#ftlc-ptr.lua --no-link --print-out-paths)
 "$lua/bin/lua" -e 'print("hello from checked Lua", _VERSION)'
 ```
 
-Lua's parser stores pointers to nested stack structures inside outer parser
-frames. Because checked FTLC clears capabilities when a deeper stack address
-escapes into an outer frame, the [Lua port](lua.patch) allocates `BlockCnt`
-nodes on the heap and keeps nested `FuncState` frames in an array inside
-`luaY_parser`. Lua's error-handling struct `lua_longjmp` needs no source edits
-because the compiler gives local `setjmp` handlers revocable borrowed
-descriptors.
+Lua's parser stores pointers to nested stack structures (`BlockCnt` and
+`FuncState`) in outer parser frames, and its error handler keeps `lua_longjmp`
+on the stack. Checked FTLC gives escaping locals and local `setjmp` handlers
+revocable heap borrows that are invalidated when their function returns or
+unwinds, so Lua needs no source patches.
 
 ## How compression programs lend buffers to a stream
 
@@ -142,14 +141,14 @@ of inline assembly for address selection and disable CPU feature detection,
 intrinsics and prefetching. The build compares the compressed bytes with
 plain FTLC and decodes them with checked FTLC and the system zstd.
 
-The `ftlc-ptr.zlib` package builds zlib's `minigzip` example. For writes
-below 8 KiB, zlib copies the input. At 8 KiB it starts saving the caller's
-address in a heap stream. The checked command gives both I/O buffers
-static storage so the stream can use them. The build compares gzip output
-with plain FTLC and decodes it with both checked `minigzip` and GNU gzip.
+The `ftlc-ptr.zlib` package builds unmodified zlib's `minigzip` example. For
+writes below 8 KiB, zlib copies the input; at 8 KiB it borrows the caller's
+buffer through a heap stream. Revocable borrows let `minigzip` keep its local
+I/O buffers without source edits. The build compares gzip output with plain
+FTLC and decodes it with both checked `minigzip` and GNU gzip.
 
-The `ftlc-ptr.bzip2` package builds `bzip2` and `bzip2recover` with checks.
-The build compares compressed and decompressed bytes with the upstream
+The `ftlc-ptr.bzip2` package builds unmodified `bzip2` and `bzip2recover` with
+checks. The build compares compressed and decompressed bytes with the upstream
 samples and runs the same samples through plain FTLC's build of `bzip2`.
 
 ```sh
@@ -157,11 +156,10 @@ bz=$(nix build .#ftlc-ptr.bzip2 --no-link --print-out-paths)
 "$bz/bin/bzip2" -1c < experiments/ftlc-ptr/runtime.c | "$bz/bin/bzip2" -dc | cmp - experiments/ftlc-ptr/runtime.c
 ```
 
-The original command passes stack buffers to `libbz2`. The library saves
-their addresses in a heap stream, where checked FTLC drops their bounds.
-The command processes one stream at a time, so the checked build gives its
-three buffers static storage. The library and `bzip2recover` need no edits.
-The plain build in `libexec/native` uses the original command too.
+The command passes stack buffers to `libbz2`, which borrows them in a heap
+stream for the duration of the call. Checked FTLC gives those escaping buffers
+revocable heap storage and invalidates them on return, so `bzip2`, `libbz2`,
+and `bzip2recover` need no source edits.
 
 The checked command cannot install its signal handlers. An interrupt can
 therefore leave an incomplete output file. Use a pipe or keep the input

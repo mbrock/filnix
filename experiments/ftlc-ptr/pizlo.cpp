@@ -90,6 +90,7 @@ struct Images {
     bool threaded = false;
     UnorderedMap<String, Function*> helpers;
     UnorderedSet<Function*> collects;
+    UnorderedMap<Function*, UnorderedSet<Inst*>> borrows;
 
     Function* helper(const String& name) {
         auto it = helpers.find(name);
@@ -1152,11 +1153,7 @@ struct Pass {
     void run(bool optimize) {
         // A different worker can revoke an object at a loop poll.
         if (optimize && !images.threaded) find_loop_bounds();
-        if (f.calls_setjmp) {
-            for (Inst* i : insts_of(f))
-                if (i->op == Op::Call && i->callee->is_runtime && i->callee->name == "setjmp" && !i->ops.empty())
-                    if (Inst* a = root_base(i->ops[0]); a->op == Op::Alloca) borrowed.insert(a);
-        }
+        if (auto it = images.borrows.find(&f); it != images.borrows.end()) borrowed = it->second;
         is_loop_header.assign(f.blocks.size(), 0);
         for (usize k = 1; k < f.blocks.size(); ++k)
             if (loop_header(f.blocks[k])) is_loop_header[k] = 1;
@@ -1287,7 +1284,7 @@ struct Pass {
                             def_cap(i, cap[i]);
                 }
 
-                if (f.calls_setjmp) {
+                if (f.calls_setjmp || !borrowed.empty()) {
                     scope = local(24, 8); // struct __pz_scope
                     out().make(Op::Call, Ty::None, {scope, thread, word(i64(borrowed.size())), out().constant(Ty::I32, images.stress)})
                         ->callee = images.helper("__pz_enter");
@@ -1296,14 +1293,18 @@ struct Pass {
 
                 for (auto [a, sz] : allocas) {
                     if (borrowed.contains(a)) {
+                        u64 align = max<u64>(16, a->align());
+                        Inst* slot = out().offset(frame, 16 + 8 * root_slot.at(a));
                         a->set_op(Op::Call);
                         a->imm = 0;
                         a->set_align(1);
                         a->callee = images.helper("__pz_borrow");
                         add_operand(a, thread);
                         add_operand(a, word(sz));
+                        add_operand(a, word(i64(align)));
                         add_operand(a, depth);
                         add_operand(a, scope);
+                        add_operand(a, slot);
                         b->append(a);
                         on_safepoint();
                         def_cap(a, a);
@@ -1550,39 +1551,209 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
         verify_ptr(*f);
     }
 
+    // Trace escaping allocas and capturing pointer parameters across checked
+    // functions. Locals that only flow to non-capturing calls stay on the C
+    // stack; escaping locals use revocable heap borrows via __pz_borrow.
+    UnorderedMap<Function*, Vec<u8>> captures;
+    UnorderedMap<Function*, Vec<Function*>> callers;
+    for (Function* f : m.funcs) {
+        if (!Pizlo::checked(f)) continue;
+        captures[f].assign(f->params.size(), 0);
+        for (Inst* i : insts_of(*f))
+            if (i->op == Op::Call) callers[i->callee].push_back(f);
+    }
+    auto trace_back = [](Inst* start, auto&& hit) {
+        Vec<Inst*> stack{start};
+        UnorderedSet<Inst*> seen;
+        while (!stack.empty()) {
+            Inst* v = take_back(stack);
+            if (!seen.insert(v).second) continue;
+            if (v->op == Op::Alloca || v->op == Op::Arg) {
+                hit(v);
+                continue;
+            }
+            if (v->op == Op::Add || v->op == Op::Sub || v->op == Op::Phi) {
+                for (Inst* op : v->ops)
+                    if (op->ty == Ty::Ptr) stack.push_back(op);
+            } else if (v->op == Op::Select) {
+                for (usize j = 1; j < v->ops.size(); ++j)
+                    if (v->ops[j]->ty == Ty::Ptr) stack.push_back(v->ops[j]);
+            }
+        }
+    };
+    auto runtime_non_capturing = [&](const Inst* i) {
+        const Function* g = i->callee;
+        if (!g->is_runtime || g->user_body) return false;
+        const auto& n = g->name;
+        if (n == "read" || n == "write" || n == "memcmp" || n == "memcpy" || n == "memset" ||
+            n == "memmove" || n == "fread" || n == "fwrite" || n == "free" || n == "realloc" ||
+            n == "setjmp" || n == "longjmp" || n == "__ftl_put_str" ||
+            n == "__ftl_sink_open" || n == "__ftl_sink_close" ||
+            n == "__ftl_fprint_open" || n == "__ftl_fprint_close" ||
+            n == "fclose" || n == "fflush" || n == "feof" || n == "ferror" ||
+            n == "fgetc" || n == "fputc" || n == "ungetc" || n == "getc" || n == "putc" ||
+            n == "fileno" || n == "clearerr" || n == "rewind" || n == "ftell" || n == "fseek")
+            return true;
+        if (i->ty != Ty::Ptr && images.helpers.contains("__pz_os_" + n)) return true;
+        return false;
+    };
+    auto resolve_dispatch = [&](const Inst* i) -> Function* {
+        Function* g = i->callee;
+        if (g->dispatch_arg < 0 || usize(g->dispatch_arg) >= i->ops.size()) return nullptr;
+        const Inst* tok = i->ops[g->dispatch_arg];
+        if (tok->op != Op::GlobalAddr || tok->imm < 0 || usize(tok->imm) >= m.globals.size()) return nullptr;
+        const Global& gl = m.globals[tok->imm];
+        if (!gl.code_token || gl.data.size() < sizeof(i64)) return nullptr;
+        i64 id = 0;
+        std::memcpy(&id, gl.data.data(), sizeof id);
+        auto call_in = [&](Block* tgt) -> Function* {
+            for (Inst* s : tgt->insts) {
+                if (s->op == Op::Call && captures.contains(s->callee) &&
+                    s->callee->params.size() + 1 == i->ops.size())
+                    return s->callee;
+            }
+            return nullptr;
+        };
+        for (Block* blk : g->blocks) {
+            if (blk->insts.empty()) continue;
+            Inst* term = blk->insts.back();
+            if (term->op == Op::Switch) {
+                for (auto [c, end] = switch_cases(*g, term); c != end; ++c) {
+                    if (c->lo != id || c->hi != id || c->succ >= blk->succs.size()) continue;
+                    return call_in(blk->succs[c->succ]);
+                }
+            } else if (term->op == Op::CondBr && blk->succs.size() == 2 && term->ops.size() >= 1) {
+                Inst* cond = term->ops[0];
+                if (cond->op == Op::Eq && cond->ops.size() == 2) {
+                    Inst* a = cond->ops[0];
+                    Inst* b = cond->ops[1];
+                    if (b->op == Op::Arg && a->op == Op::Const) std::swap(a, b);
+                    if (a->op == Op::Arg && a->imm == g->dispatch_arg && b->op == Op::Const && b->imm == id)
+                        return call_in(blk->succs[0]);
+                }
+            }
+        }
+        return nullptr;
+    };
+    // Ensure constant-target dispatchers propagate target capture summaries back to callers.
+    for (Function* f : m.funcs) {
+        if (!Pizlo::checked(f)) continue;
+        for (Inst* i : insts_of(*f))
+            if (i->op == Op::Call)
+                if (Function* t = resolve_dispatch(i))
+                    callers[t].push_back(f);
+    }
+    auto call_arg_captures = [&](const Inst* i, usize k) -> bool {
+        Function* g = i->callee;
+        if (g->dispatch_arg >= 0) {
+            if (Function* t = resolve_dispatch(i)) {
+                if (k == usize(g->dispatch_arg)) return false;
+                usize tk = k < usize(g->dispatch_arg) ? k : k - 1;
+                const auto& tcap = captures[t];
+                return tk >= tcap.size() || tcap[tk];
+            }
+            return true;
+        }
+        auto it = captures.find(g);
+        return (it == captures.end()) || (k >= it->second.size()) || it->second[k];
+    };
+    Vec<Function*> cap_work;
+    UnorderedSet<Function*> in_cap_work;
+    for (Function* f : m.funcs) {
+        if (!Pizlo::checked(f)) continue;
+        cap_work.push_back(f);
+        in_cap_work.insert(f);
+    }
+    while (!cap_work.empty()) {
+        Function* f = take_back(cap_work);
+        in_cap_work.erase(f);
+        auto& fcap = captures[f];
+        bool changed = false;
+        auto mark = [&](Inst* root) {
+            if (root->op == Op::Arg && usize(root->imm) < fcap.size() && !fcap[root->imm]) {
+                fcap[root->imm] = 1;
+                changed = true;
+            }
+        };
+        for (Inst* i : insts_of(*f)) {
+            if (i->op == Op::Store && i->mem == Ty::Ptr && i->ops.size() >= 2)
+                trace_back(i->ops[1], mark);
+            else if (Pizlo::atomic_pointer_store(i))
+                trace_back(i->ops[2], mark);
+            else if (i->op == Op::Ret && !i->ops.empty() && i->ops[0]->ty == Ty::Ptr)
+                trace_back(i->ops[0], mark);
+            else if (i->op == Op::Call) {
+                if (Pizlo::parses_number(i)) {
+                    if (i->ops.size() > 1 && i->ops[1]->op != Op::Const) trace_back(i->ops[0], mark);
+                    continue;
+                }
+                if (runtime_non_capturing(i)) continue;
+                for (usize k = 0; k < i->ops.size(); ++k) {
+                    if (i->ops[k]->ty != Ty::Ptr) continue;
+                    if (call_arg_captures(i, k)) trace_back(i->ops[k], mark);
+                }
+            }
+        }
+        if (changed) {
+            for (Function* caller : callers[f]) {
+                if (in_cap_work.insert(caller).second) cap_work.push_back(caller);
+            }
+        }
+    }
+
     // Wrap every global and string reachable from checked code and propagate
     // safepoints (allocations, collections, aux allocations, loop pollchecks)
     // backwards across the closed checked call graph.
-    UnorderedMap<Function*, Vec<Function*>> callers;
     Vec<Function*> work;
     auto seed = [&](Function* fn) {
         if (images.collects.insert(fn).second) work.push_back(fn);
     };
     for (Function* f : m.funcs) {
         if (!Pizlo::checked(f)) continue;
+        auto& fborrows = images.borrows[f];
+        auto borrow = [&](Inst* root) {
+            if (root->op == Op::Alloca) fborrows.insert(root);
+        };
         if (f->calls_setjmp) seed(f);
         for (usize k = 1; k < f->blocks.size(); ++k)
             if (loop_header(f->blocks[k])) seed(f);
         for (Inst* i : insts_of(*f)) {
             if (i->op == Op::GlobalAddr) images.wrap_global(i32(i->imm));
             else if (i->op == Op::StrAddr) images.wrap_string(i32(i->imm));
-            if ((i->op == Op::Store && i->mem == Ty::Ptr) ||
-                Pizlo::atomic_pointer_store(i) ||
-                (i->op == Op::MemCopy && images.slots))
+            if (i->op == Op::Store && i->mem == Ty::Ptr) {
                 seed(f);
+                if (i->ops.size() >= 2) trace_back(i->ops[1], borrow);
+            } else if (Pizlo::atomic_pointer_store(i)) {
+                seed(f);
+                trace_back(i->ops[2], borrow);
+            } else if (i->op == Op::MemCopy && images.slots) {
+                seed(f);
+            } else if (i->op == Op::Ret && !i->ops.empty() && i->ops[0]->ty == Ty::Ptr) {
+                trace_back(i->ops[0], borrow);
+            }
             if (i->op != Op::Call) continue;
             Function* g = i->callee;
             if (g->is_runtime && !g->user_body) {
                 const auto& name = g->name;
+                if (name == "setjmp" && !i->ops.empty()) trace_back(i->ops[0], borrow);
                 if (images.threaded && (name == "read" || name == "write")) seed(g);
                 if (name == "malloc" || name == "calloc" || name == "realloc" ||
                     name == "__ftlc_collect" || name == "setjmp" || name.starts_with("__pz_fugc_") || Pizlo::collecting_os(name))
                     seed(g);
                 if (images.slots && (name == "memcpy" || name == "memmove")) seed(f);
-                if (Pizlo::parses_number(i) && i->ops.size() > 1 && i->ops[1]->op != Op::Const) seed(f);
+                if (Pizlo::parses_number(i) && i->ops.size() > 1 && i->ops[1]->op != Op::Const) {
+                    seed(f);
+                    trace_back(i->ops[0], borrow);
+                }
             }
-            callers[g].push_back(f);
+            if (!runtime_non_capturing(i) && !Pizlo::parses_number(i)) {
+                for (usize k = 0; k < i->ops.size(); ++k) {
+                    if (i->ops[k]->ty != Ty::Ptr) continue;
+                    if (call_arg_captures(i, k)) trace_back(i->ops[k], borrow);
+                }
+            }
         }
+        if (!fborrows.empty()) seed(f);
     }
     while (!work.empty())
         for (Function* caller : callers[take_back(work)])
@@ -1744,6 +1915,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
         auto is_gc_hook = [](const String& n) {
             return n == "__pz_thread_get" || n == "__pz_gc_marking_ptr" ||
                    n == "__pz_gc_collect" || n == "__pz_gc_alloc" ||
+                   n == "__pz_gc_alloc_aligned" ||
                    n == "__pz_gc_ensure_aux" || n == "__pz_gc_free" ||
                    n == "__pz_gc_realloc" || n == "__pz_gc_store_barrier" ||
                    n == "__pz_gc_poll" || n == "__pz_gc_register_global" ||

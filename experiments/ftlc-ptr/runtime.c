@@ -152,9 +152,12 @@ void *__pz_checked_bsearch(const void *key, const void *base, unsigned long n, u
 
 struct __pz_block {
     struct __pz_block *next, *pending;
-    struct __pz_header header;
+    void *allocation;
+    _Alignas(16) struct __pz_header header;
     unsigned char bytes[];
 };
+_Static_assert(__builtin_offsetof(struct __pz_block, bytes) == sizeof(struct __pz_block), "bytes must trail block");
+_Static_assert(sizeof(struct __pz_block) % 16 == 0, "block size must keep alignment");
 
 static struct __pz_header __pz_dead;
 static struct __pz_block *__pz_blocks;
@@ -236,24 +239,40 @@ __attribute__((noinline)) unsigned long __pz_gc_collect(struct __pz_thread *t) {
             *link = b->next;
             reclaimed += size;
             free((void *)(b->header.aux & PZ_ADDR_MASK));
-            free(b);
+            free(b->allocation);
         }
     }
     return reclaimed;
 }
 
-__attribute__((noinline)) struct __pz_header *__pz_gc_alloc(struct __pz_thread *t, unsigned long size) {
-    unsigned long cost = sizeof(struct __pz_block) + size;
+__attribute__((noinline)) struct __pz_header *__pz_gc_alloc_aligned(struct __pz_thread *t, unsigned long size,
+                                                                    unsigned long align) {
+    if (align < 16) align = 16;
+    if (align & (align - 1)) __builtin_trap();
+    unsigned long extra = align > 16 ? align - 1 : 0;
+    unsigned long payload = size ? size : 1;
+    if (extra > ~0UL - sizeof(struct __pz_block) ||
+        payload > ~0UL - sizeof(struct __pz_block) - extra)
+        return 0;
+    unsigned long cost = sizeof(struct __pz_block) + extra + payload;
     if (cost > __pz_budget) __pz_gc_collect(t);
     __pz_budget = cost < __pz_budget ? __pz_budget - cost : 0;
     // Zero the payload, including recycled storage. Even a zero-size object
     // gets a distinct lower that free can check, but admits no byte access.
-    struct __pz_block *b = calloc(1, sizeof(struct __pz_block) + (size ? size : 1));
-    if (!b) return 0;
+    void *raw = calloc(1, cost);
+    if (!raw) return 0;
+    unsigned long base = (unsigned long)raw + sizeof(struct __pz_block);
+    unsigned long aligned = (base + align - 1) & ~(align - 1);
+    struct __pz_block *b = (struct __pz_block *)(aligned - sizeof(struct __pz_block));
+    b->allocation = raw;
     b->header.upper = b->bytes + size;
     b->next = __pz_blocks;
     __pz_blocks = b;
     return &b->header;
+}
+
+__attribute__((noinline)) struct __pz_header *__pz_gc_alloc(struct __pz_thread *t, unsigned long size) {
+    return __pz_gc_alloc_aligned(t, size, 16);
 }
 
 __attribute__((noinline)) unsigned long __pz_gc_ensure_aux(struct __pz_thread *t, struct __pz_header *h) {
@@ -321,6 +340,7 @@ struct __pz_handler {
     struct __pz_header *header;
     unsigned long depth;
     struct __pz_handler *next;
+    struct __pz_handler *all_prev;
     struct __pz_handler *all_next;
 };
 
@@ -707,16 +727,34 @@ __attribute__((noinline)) void __pz_enter(struct __pz_scope *s, struct __pz_thre
 }
 
 __attribute__((noinline)) void *__pz_borrow(struct __pz_thread *t, unsigned long size,
-                                            unsigned long depth, struct __pz_scope *s) {
-    struct __pz_header *h = __pz_gc_alloc(t, size);
+                                            unsigned long align, unsigned long depth,
+                                            struct __pz_scope *s, void **root) {
+    struct __pz_header *h = align > 16
+        ? __pz_gc_alloc_aligned(t, size, align)
+        : __pz_gc_alloc(t, size);
     if (!h) __builtin_trap();
+    *root = (void *)(h + 1);
+    void *upper = (char *)(h + 1) + size;
+    if (h->upper != upper) {
+        // FUGC rounds allocations up to 16 bytes and derives shadow size from
+        // upper - lower. Allocate and zero the shadow before narrowing bounds
+        // for odd sizes so scanning cannot read stale tail bytes.
+        if (size & 7) {
+            __pz_gc_ensure_aux(t, h);
+            h = (struct __pz_header *)*root - 1;
+            upper = (char *)(h + 1) + size;
+        }
+        h->upper = upper;
+    }
     struct __pz_handler *rec = calloc(1, sizeof *rec);
     if (!rec) __builtin_trap();
     rec->header = h;
     rec->depth = depth;
     rec->next = s->handlers;
     s->handlers = rec;
+    rec->all_prev = 0;
     rec->all_next = __pz_borrowed;
+    if (__pz_borrowed) __pz_borrowed->all_prev = rec;
     __pz_borrowed = rec;
     return (void *)(h + 1);
 }
@@ -727,9 +765,9 @@ __attribute__((noinline)) void __pz_leave(struct __pz_scope *s) {
     while (s->handlers) {
         struct __pz_handler *h = s->handlers;
         s->handlers = h->next;
-        struct __pz_handler **link = &__pz_borrowed;
-        while (*link != h) link = &(*link)->all_next;
-        *link = h->all_next;
+        if (h->all_prev) h->all_prev->all_next = h->all_next;
+        else __pz_borrowed = h->all_next;
+        if (h->all_next) h->all_next->all_prev = h->all_prev;
         __pz_gc_free(h->header);
         free(h);
     }

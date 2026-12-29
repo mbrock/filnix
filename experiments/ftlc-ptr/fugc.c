@@ -61,6 +61,40 @@ __attribute__((noinline)) static int revoke_in_loop(int *p, int *alias, int n) {
     return sum;
 }
 
+__attribute__((noinline)) static void store_local(int **box) {
+    int local = 8;
+    *box = &local;
+}
+
+__attribute__((noinline)) static int borrow_live(int **box) {
+    int local = 42;
+    *box = &local;
+    return **box;
+}
+
+__attribute__((noinline)) static int check_borrowed_locals(void) {
+    _Alignas(64) int a[] = {17, 42}, b[] = {5, 9};
+    unsigned char bytes[10001];
+    int *target = malloc(sizeof *target);
+    *target = 123;
+    int **slot = malloc(sizeof *slot);
+    *slot = target;
+    int *volatile *aligned_box = malloc(2 * sizeof *aligned_box);
+    aligned_box[0] = a;
+    aligned_box[1] = b;
+    if (((uintptr_t)aligned_box[0] & 63) || ((uintptr_t)aligned_box[1] & 63)) return 1;
+    memset(bytes, 0x5a, sizeof bytes);
+    memcpy(bytes + 10000 - 8, slot, sizeof *slot);
+    __ftlc_collect();
+    int *recovered = 0;
+    memcpy(&recovered, bytes + 10000 - 8, sizeof recovered);
+    if (*recovered != 123 || aligned_box[0][1] != 42 || aligned_box[1][0] != 5) return 2;
+    free(target);
+    free(slot);
+    free((void *)aligned_box);
+    return 0;
+}
+
 int main(int argc, char **argv) {
     (void)argv;
     if (argc == 1) {
@@ -85,6 +119,9 @@ int main(int argc, char **argv) {
         free(arr);
         free(s);
         __ftlc_collect();
+        int *live = 0;
+        if (borrow_live(&live) != 42) return 4;
+        if (check_borrowed_locals()) return 5;
         return 0;
     }
 
@@ -98,7 +135,7 @@ int main(int argc, char **argv) {
     case 4: free(p); free(p); break;                // double free
     case 5: free(&local); break;                    // free stack
     case 6: free((void *)(uintptr_t)p); break;      // free forged
-    case 7: *box = &local; return **box;            // stack escape to heap
+    case 7: store_local(box); return **box;         // use-after-return via heap slot
     case 8: return *(char *)malloc(0);              // zero-size deref
     case 9: free(p); __ftlc_collect(); return **box; // UAF via heap slot
     case 10: return walk(p + 4, 5, 0);              // loop OOB past 32 bytes
@@ -113,6 +150,7 @@ int main(int argc, char **argv) {
         return p[3];
     }
     case 13: return revoke_in_loop(p, *box, 2);     // safepoint reload in loop
+    case 14: *box = &local; return (*box)[1];       // padding is outside the local
     default: return 0;
     }
     return 7;

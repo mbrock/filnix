@@ -156,7 +156,6 @@ ftlc.overrideAttrs (
         src/ltablib.c src/lutf8lib.c src/linit.c src/lua.c
       )
       ${ftlc}/bin/ftlc "''${sources[@]}" -o "$out/libexec/native/lua"
-      patch -p1 < ${./lua.patch}
       ${final.finalPackage}/bin/ftlc --pizlo-stack "''${sources[@]}" -o "$out/bin/lua"
       ${final.finalPackage}/bin/ftlc --pizlo-object "''${sources[@]}" -o lua.o
       ${final.finalPackage}/bin/ftlc-ptr-link small lua.o "$out/libexec/small/lua"
@@ -179,8 +178,6 @@ ftlc.overrideAttrs (
         grep -Fx 'final OK !!!' "../$kind.log"
       done
       install -Dm644 -t "$out/share/licenses/lua" doc/readme.html src/lua.h
-      echo 'Filnix heap-allocates parser BlockCnt nodes and stores FuncState frames in luaY_parser.' \
-        > "$out/share/licenses/lua/changes"
       cp -r ${ftlc}/share/licenses/ftlc "$out/share/licenses/"
     '';
     passthru.sqlite = runCommand "ftlc-ptr-sqlite-3.54.0" { } ''
@@ -211,7 +208,10 @@ ftlc.overrideAttrs (
            SELECT id,name FROM t ORDER BY name;
            WITH RECURSIVE x(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM x WHERE i<10000)
              SELECT sum(i) FROM x;
-           SELECT sum(column1) FROM (VALUES(1e16),(1.0),(-1e16));"
+           SELECT sum(column1) FROM (VALUES(1e16),(1.0),(-1e16));
+           CREATE TABLE g(k INT);
+           INSERT INTO g VALUES(1),(2),(1);
+           SELECT k, count(*) c FROM g GROUP BY k ORDER BY c DESC LIMIT 5;"
       "$out/libexec/native/query" "$sql" > native
       "$out/bin/query" "$sql" > checked
       "$out/libexec/small/query" "$sql" > small
@@ -219,7 +219,7 @@ ftlc.overrideAttrs (
       cmp native checked
       cmp native small
       cmp native fugc
-      printf '1|abc\n3|def\n2|ghi\n50005000\n1.0\n' | cmp - checked
+      printf '1|abc\n3|def\n2|ghi\n50005000\n1.0\n1|2\n2|1\n' | cmp - checked
       for bin in "$out/bin/query" "$out/libexec/small/query" "$out/libexec/fugc/query"; do
         if "$bin" 'SELECT * FROM missing' 2> error; then exit 1; fi
         grep -Fx 'no such table: missing' error
@@ -278,10 +278,8 @@ ftlc.overrideAttrs (
       mkdir -p "$out/bin" "$out/libexec/native" "$out/libexec/small" "$out/libexec/fugc"
       sources=(-O3 -I. adler32.c compress.c crc32.c deflate.c gz*.c inf*.c trees.c uncompr.c zutil.c)
       ${ftlc}/bin/ftlc "''${sources[@]}" test/minigzip.c -o "$out/libexec/native/minigzip"
-      # At 8 KiB zlib starts borrowing the buffer through a heap stream.
-      substitute test/minigzip.c checked.c --replace-fail 'local char buf[BUFLEN];' 'static char buf[BUFLEN];'
-      ${final.finalPackage}/bin/ftlc --pizlo-stack "''${sources[@]}" checked.c -o "$out/bin/minigzip"
-      ${final.finalPackage}/bin/ftlc --pizlo-object "''${sources[@]}" checked.c -o minigzip.o
+      ${final.finalPackage}/bin/ftlc --pizlo-stack "''${sources[@]}" test/minigzip.c -o "$out/bin/minigzip"
+      ${final.finalPackage}/bin/ftlc --pizlo-object "''${sources[@]}" test/minigzip.c -o minigzip.o
       ${final.finalPackage}/bin/ftlc-ptr-link small minigzip.o "$out/libexec/small/minigzip"
       ${final.finalPackage}/bin/ftlc-ptr-link fugc minigzip.o "$out/libexec/fugc/minigzip"
       cat *.c > input
@@ -304,7 +302,6 @@ ftlc.overrideAttrs (
       done
       gzip -dc fugc.gz | cmp - input
       install -Dm644 -t "$out/share/licenses/zlib" LICENSE
-      echo 'Filnix gives the two minigzip buffers static storage.' > "$out/share/licenses/zlib/changes"
       cp -r ${ftlc}/share/licenses/ftlc "$out/share/licenses/"
     '';
     passthru.bzip2 = runCommand "ftlc-ptr-bzip2-${bzip2.version}" { } ''
@@ -314,14 +311,9 @@ ftlc.overrideAttrs (
       mkdir -p "$out/bin" "$out/libexec/native" "$out/libexec/small" "$out/libexec/fugc"
       sources=(-O3 blocksort.c huffman.c crctable.c randtable.c compress.c decompress.c bzlib.c)
       ${ftlc}/bin/ftlc "''${sources[@]}" bzip2.c -o "$out/libexec/native/bzip2"
-      # The heap stream borrows the CLI's buffers. Each command processes
-      # one stream at a time, so these buffers can outlive the call.
-      substitute bzip2.c checked.c \
-        --replace-fail 'UChar   ibuf[5000];' 'static UChar ibuf[5000];' \
-        --replace-fail 'UChar   obuf[5000];' 'static UChar obuf[5000];'
-      ${final.finalPackage}/bin/ftlc --pizlo-stack "''${sources[@]}" checked.c -o "$out/bin/bzip2"
+      ${final.finalPackage}/bin/ftlc --pizlo-stack "''${sources[@]}" bzip2.c -o "$out/bin/bzip2"
       ${final.finalPackage}/bin/ftlc --pizlo-stack -O3 bzip2recover.c -o "$out/bin/bzip2recover"
-      ${final.finalPackage}/bin/ftlc --pizlo-object "''${sources[@]}" checked.c -o bzip2.o
+      ${final.finalPackage}/bin/ftlc --pizlo-object "''${sources[@]}" bzip2.c -o bzip2.o
       ${final.finalPackage}/bin/ftlc --pizlo-object -O3 bzip2recover.c -o bzip2recover.o
       for tool in bzip2 bzip2recover; do
         ${final.finalPackage}/bin/ftlc-ptr-link small "$tool.o" "$out/libexec/small/$tool"
@@ -347,7 +339,6 @@ ftlc.overrideAttrs (
         "$bin/bzip2" -dc rec00001sample1.bz2 | cmp - sample1.ref
       done
       install -Dm644 -t "$out/share/licenses/bzip2" LICENSE
-      echo 'Filnix gives the three bzip2 CLI stream buffers static storage.' > "$out/share/licenses/bzip2/changes"
       cp -r ${ftlc}/share/licenses/ftlc "$out/share/licenses/"
     '';
     passthru.sbase = runCommand "ftlc-ptr-sbase-0.1" { } ''
@@ -738,7 +729,7 @@ ftlc.overrideAttrs (
       "$out/bin/ftlc-ptr-link" fugc fugc.o fugc-real
       ./fugc-small
       FUGC_VERIFY=1 FUGC_SCRIBBLE=1 ./fugc-real
-      for n in $(seq 2 13); do
+      for n in $(seq 2 14); do
         args=$(seq 2 "$n")
         for bin in ./fugc-small ./fugc-real; do
           status=0
