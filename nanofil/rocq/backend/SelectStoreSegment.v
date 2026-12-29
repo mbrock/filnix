@@ -1,0 +1,85 @@
+(** The guard reads the destination pointer before the store reads
+    its source. We use the [[capability]] at the first point to justify
+    the write and the source register at the second to determine its bytes. *)
+
+From Stdlib Require Import List ZArith Bool Relations Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
+From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine
+  Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard
+  Amd64File Amd64Checks Amd64AllocatedHome Amd64RawStore Located LocatedAllocation LocatedTyped
+  SelectRuntime SelectStack SelectRep SelectFile Gimso EmitInst SelectRetained SelectScalar SelectFragment Emit
+  Amd64Compiled Amd64StaticUsesLines Amd64Labels Amd64EmitListing SelectLayout SelectDriver
+  Amd64AuditCompiler Amd64AuditEffect Amd64Survives SelectMoves SelectReturn
+  SelectWindows SelectAccessSetup SelectAccessRun SelectAccessPath SelectStoreLine
+  SelectStoreResult SelectLet SelectCompare SelectFootprint SelectInv SelectAccessStep
+  Amd64NativeHeap SelectStoreRetained.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Theorem store_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c
+    st locals cs b leading gap locs trailing rest j m fuel u p src off delta iv cap n al pc
+    ptr q d width k z r s links K ro arrays :
+  let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
+  let pm := lo_place lo f in let cut := cuts os md in
+  let raw := RawStore width 0 (Tmp d) (Tmp q) in
+  let check := Let q A (Check 0 n Write al) [Tmp ptr] in
+  let ins := prefix_code p ptr delta gap (check :: locs ++ raw :: trailing ++ rest) in
+  let first := cursor f st locals cs b (leading ++ ins) j m fuel in
+  let l := cursor f st locals cs b ins j m fuel in
+  let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+  let tail := rraw_store rc width (Tmp d) in let lines := checked_lines rc p delta n Write al tail in
+  let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
+  force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
+  In x (items md) -> rc_framed rc = true -> In (mkKind n true al) (access_check_kinds (pl_blocks pl)) ->
+  integer_store_size width = Some z -> Semantics.width_value_class width = Some k -> nm_find d (rc_reg rc) = Some r ->
+  In (d,k) (pm_temps pm) -> pm_home pm d = HReg r ->
+  prepared_insts leading = [] -> prepared_insts gap = [] -> prepared_insts locs = [] -> prepared_insts trailing = [] ->
+  folded pm p ptr delta -> In (q,A) (pm_temps pm) -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
+  pm_home pm q = HGhost q false -> supported_check n al -> operand_size z <= n ->
+  nm_find p (rc_reg rc) = Some src -> integer_immediate false (displacement delta) = Some iv ->
+  slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c s m u off S64 Read ->
+  lookup p (view pm st) = Some (WPtr (mkPtr (get_reg S64 (home_register src) u) cap)) ->
+  st (pm_lower pm p) = CCap cap -> native_root m ro lw cap -> (cap = CNone \/ K lw) ->
+  retained_on w md c l u K ro arrays ->
+  chain md (call_machine c) cs s u links -> body pm rc s st u -> exit_area rc s u ->
+  (forall next, lreachable ge lo l next -> located_operands lo next) ->
+  placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
+  (forall last t addr val obj, let next := cursor f last locals cs b rest j (store_bytes m addr (operand_size z) val) fuel in
+    lreachable ge lo first next -> only_ghosts st last -> chain md (call_machine c) cs s t links -> body pm rc s last t ->
+    mapped t = mapped u -> (forall y, bytes t y = write_at z (bytes u) addr val y) ->
+    K lw -> object_region lw (m_regions m) = Some obj -> r_life obj = Live ->
+    lw <= addr -> addr + operand_size z <= r_end obj ->
+    run (cut (pc + length lines)%nat) next (pc + length lines)%nat t) -> run false first pc u.
+Proof.
+  intros f pl rc lo pm cut raw check ins first l run tail lines lw Built Labels X Frame Kind Width Class Reg
+    Member Home Lead Gap Skip Trail Fold Q U Ghost N Size Src Imm Slot Access Input Lower Root Live H
+    Chain Body Area Typed Here Inside Exit.
+  pose proof (protected_at _ _ _ _ _ _ _ _ H) as Apart.
+  assert (Start : lreachable ge lo first l) by now apply skip_locations.
+  set (v := get_reg S64 (home_register src) u).
+  assert (Fits : raw_address v 0 = v) by (unfold raw_address; rewrite Z.add_0_r; apply Z.mod_small, get_reg_range).
+  pose proof (access_path ge lo f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta q v cap
+    n Write al) as Path.
+  destruct (store_decode rc d width z r Width Reg) as (line & Lines & _). fold tail in Lines.
+  refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p src off delta iv cap n Write al pc tail
+    Built Labels X Frame Kind H Root Live Src Imm Slot Access Start N _ Here Inside _ _).
+  - now rewrite Lines.
+  - intros why Fail. exact (Path _ Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Fail).
+  - intros i t Pass Placed End Bytes Map Addr _ Keep.
+    destruct (Path ok Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Pass) as (last & Reach & Only & Value).
+    assert (Use : In p (next_uses (lf_at (lc_frame l)))).
+    { unfold l,ins,check. destruct delta; [now left|]. cbn [folded] in Fold. subst ptr. now left. }
+    assert (One : length tail = 1%nat) by now rewrite Lines.
+    rewrite One, Nat.add_1_r in End. unfold v in Value. rewrite <- Addr in Value,Pass.
+    pose proof (retained_heap _ _ _ _ _ _ _ _ H) as Heap.
+    assert (Rooted : lower_on K m ro u lw cap) by now left.
+    pose proof (written_live K m ro arrays u lw cap (get_reg S64 RAX t) z Heap Rooted) as Range.
+    refine (store_payload md a hs ge cut rep c f rc st last locals cs b ins trailing rest j m fuel u t
+      K ro arrays lw cap p v n al q d width k z r i s links Width Class Reg Member Home Chain Body Frame Area
+      Bytes Map (Keep pm s last) Heap Rooted Use Input Size Pass Trail Reach Only Value (Typed _ Reach) Placed _ _).
+    + intros Allowed y Reserved. destruct (Range Allowed) as (obj & Kb & Found & Alive & Lo & Hi).
+      specialize (Apart y (protect_reserved _ _ _ _ _ _ _ Reserved) _ _ Kb Found). unfold operand_size. lia.
+    + intros val out next More Saved State Mapping WriteOK Allowed. rewrite End.
+      destruct (Range Allowed) as (obj & Kb & Found & Alive & Lo & Hi).
+      apply (Exit last out (get_reg S64 RAX t) val obj); try assumption. eapply rt_trans; eassumption.
+Qed.

@@ -1191,6 +1191,10 @@ SelectStoreLine.v
 SelectStoreFrame.v
 SelectStoreForm.v
 SelectStoreResult.v
+SelectStoreRetained.v
+SelectStoreSegment.v
+SelectStoreLinks.v
+SelectStore.v
 SelectBranch.v
 SelectOperands.v
 SelectLet.v
