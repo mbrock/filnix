@@ -323,12 +323,12 @@ Definition fam_call md x := match action x with
 Definition packet_ok x args := Nat.leb (List.length (Abi.fast_args args)) (List.length SelectPacket.bank) &&
   forallb (argument_ok x) args.
 
-Definition fam_fast md x := match action x with
+Definition fast_at md x (choose : name -> Z -> option name) := match action x with
   | Instruction ord eb off op =>
     match SelectFastForm.decode op, nth_error (fn_blocks (fn x)) ord, local_objects (fn x) with
     | Some (idx,d,p,sig,args,_,_,_,_),Some b,[] =>
       let rc := context x in
-      match SelectFastSource.copied_function (fn x) p, slot (rc_cx rc) KAux with
+      match choose p sig, slot (rc_cx rc) KAux with
       | Some n,Some aux =>
         rc_framed rc && (depth rc mod 16 =? 0) && destination_ok x d && packet_ok x args &&
         pointer_source x (Tmp p) && SelectAuxSlot.aux_slot rc (placement_of x) aux &&
@@ -339,6 +339,8 @@ Definition fam_fast md x := match action x with
       | _,_ => false end
     | _,_,_ => false end
   | _ => false end.
+
+Definition fam_fast md x := fast_at md x (fun p _ => SelectFastSource.copied_function (fn x) p).
 
 Definition family (md : Syntax.module) x := fam_entry x || fam_return x || fam_flight x || SelectAdjust.fam_adjust x ||
   fam_copy x || SelectAddress.fam_address x || fam_jump x || fam_branch x || fam_phi x || SelectConstPhi.fam_goto_phi x ||
@@ -2298,14 +2300,22 @@ Proof.
       * exact (conj Valid (conj Plain (conj Reads Env))).
 Qed.
 
-Theorem fast_run : environment_of md rt ge -> SelectRuntime.honest w rt -> run_family w md os a ge hs (fam_fast md).
+Theorem fast_at_run x c l pc u choose :
+  environment_of md rt ge -> SelectRuntime.honest w rt ->
+  (forall i g pl ctx, In (Item i g pl ctx Entry) (items md) -> entry_ok g pl ctx = true) ->
+  (forall p sig n, choose p sig = Some n -> SelectFastSource.copied_function (fn x) p = Some n \/
+    exists base entry, lookup p (view (lo_place lo (fn x)) (lf_store (lc_frame l))) = Some (WPtr (mkPtr base (Fn n))) /\
+      lookup n (ge_globals ge) = Some (mkPtr base (Fn n)) /\ SelectRuntime.function_lower w n = Some base /\
+      SelectRuntime.fast_object w n = Some (sig,entry)) ->
+  fast_at md x choose = true -> site os md x l pc -> cuts os md pc = true -> amd64_reaches a c pc u -> rel c l pc u ->
+  run c false l pc u.
 Proof.
-  intros Environment' Honest x c l pc u Ok (X & Fn & List & Match) Cut Machine Inv.
-  unfold fam_fast in Ok. destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
+  intros Environment' Honest Entries Choose Ok (X & Fn & List & Match) Cut Machine Inv.
+  unfold fast_at in Ok. destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
   destruct (SelectFastForm.decode op) as [[[[[[[[[idx d] p] sig] args] size] cells] need] results]|] eqn:Dec; [|discriminate].
   apply SelectFastForm.decode_spec in Dec. subst op. set (op := SelectFastForm.fast_op idx d p sig args size cells need results) in *.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. destruct (local_objects _) eqn:Objects; [|discriminate].
-  destruct (SelectFastSource.copied_function _ _) as [n|] eqn:Copy; [|discriminate].
+  destruct (choose p sig) as [n|] eqn:Copy; [|discriminate]. specialize (Choose p sig n Copy).
   destruct (slot _ _) as [aux|] eqn:Slot; [|discriminate].
   rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[[[Linked Depth] Dest] Input] Pointer] Aux] Source] Callee] Single].
   destruct (destination_spec _ _ Dest) as [Home Reg].
@@ -2337,7 +2347,7 @@ Proof.
   rewrite Src,<- app_assoc in Point. cbn [app] in Point. rewrite <- Rest in Point. injection Point as -> -> ->.
   pose proof Program as (_ & Plain & Reads & Env).
   destruct (item_facts _ _ X) as (Member & _ & Plan & Ctx & _). apply nth_error_In in Member.
-  destruct (SelectFastForm.callee_spec os md ge _ _ _ _ _ _ (proj1 Env) Built Unique Member Copy Callee)
+  destruct (SelectFastForm.callee_spec os md ge _ _ _ _ (proj1 Env) Built Unique Callee)
     as (g & pl & ctx & i & Fast & Name & Found & Simple & Lower & Alloc & Params & Ret & Y & Listed & Target & Boundary).
   set (body := Item i g pl ctx SelectDriver.Entry) in *.
   set (target := impl_symbol sig (name_text n)) in *.
@@ -2347,11 +2357,21 @@ Proof.
   destruct (carry_path _ _ _ _ _ _ _ Valid Plain Reads Env Ready Path Loc) as [AtCheck _].
   pose proof (replay_local _ _ _ _ _ _ _ Program Ready Replay Loc) as CheckReplay.
   pose proof Roots as (K & ro & arrays & Heap & [Active _] & _).
-  destruct (SelectFunctionGet.function_address md rt ge w c n u m Environment' Honest Ready (proj1 Fast)
-    (SelectRetained.history_at _ _ _ _ _ _ _ _ Heap)) as (base & def & Pin & Header & Link & GlobalOk & _ & Checked).
-  destruct (SelectRuntime.initial_fast _ _ _ Ready _ _ _ Fast) as [entry Row].
-  pose proof (SelectFastSource.checked_copy _ _ _ _ _ _ _ _ _ _ _ _ Valid Plain Reads Env Ready AtCheck CheckReplay eq_refl eq_refl Copy GlobalOk) as Value.
-  change (lookup p (view (lo_place lo (fn x)) st) = Some (WPtr (mkPtr base (Fn n)))) in Value.
+  assert (Resolved : exists base entry, lookup p (view (lo_place lo (fn x)) st) = Some (WPtr (mkPtr base (Fn n))) /\
+    lookup n (ge_globals ge) = Some (mkPtr base (Fn n)) /\ SelectRuntime.function_lower w n = Some base /\
+    SelectRuntime.fast_object w n = Some (sig,entry)).
+  { destruct Choose as [Copied|Dynamic]; [|exact Dynamic].
+    pose proof (SelectFastForm.copied_local _ _ _ _ _ _ _ Member Copied Callee) as Local.
+    destruct (SelectFunctionGet.function_address md rt ge w c n u m Environment' Honest Ready Local
+      (SelectRetained.history_at _ _ _ _ _ _ _ _ Heap)) as (base & def & Pin & _ & _ & GlobalOk & _).
+    destruct (SelectRuntime.initial_fast _ _ _ Ready _ _ _ (Fast Local)) as [entry Row].
+    exists base,entry. split; [|auto].
+    exact (SelectFastSource.checked_copy _ _ _ _ _ _ _ _ _ _ _ _ Valid Plain Reads Env Ready AtCheck CheckReplay eq_refl eq_refl Copied GlobalOk). }
+  destruct Resolved as (base & entry & Value & GlobalOk & Pin & Row).
+  destruct (SelectRuntime.linked_functions _ _ Honest _ _ Pin) as [Link Header].
+  specialize (Header u m (SelectRetained.history_at _ _ _ _ _ _ _ _ Heap)).
+  assert (Checked : function_check_res ge (mkPtr base (Fn n)) = Some ok).
+  { unfold function_check_res. cbn [ptr_cap]. rewrite GlobalOk. cbn [ptr_addr]. now rewrite Z.eqb_refl. }
   destruct (pair_at x s st [] cs (b_label b) (check::call::rest) (b_jump b) m fuel u (Tmp p) X Pointer
     (here _ _ _ _ _ _ _ _ State) (Typed _ _ Ready AtCheck) ltac:(intros z [= <-]; now left))
     as (addr & lw & cap & Pair & Read & Wide & Root).
@@ -2418,14 +2438,14 @@ Proof.
     ltac:(intros z InZ; now right) ltac:(intros; assumption)) as (xs & zs & Given).
   destruct (SelectPacket.packed_size _ _ _ _ _ _ _ _ Given) as [Count Length]. rewrite Length in Fits.
   destruct (SelectAuxSlot.aux_slot_ok _ _ _ _ _ Aux (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx)) as [Safe _].
-  pose proof (checked_entry _ _ _ _ _ (checked _ _ _ All Y) (or_introl eq_refl)) as Good.
+  pose proof (Entries _ _ _ _ Y) as Good.
   destruct (entry_spec _ _ _ Good) as (first & bs & im & Blocks & _ & Empty & Protocol & _ & Fixed & _ & _ & _ & _ & Image & Saves & TargetOrigin & Inputs).
-  pose proof (proj1 (proj2 Fast)) as Find.
+  pose proof (nth_error_In _ _ (proj1 (item_facts _ _ Y))) as InFile.
   assert (Reserve : forall plan r, Abi.lower_function sy g = Some plan -> allocated_context sy g plan = Some r ->
     depth r + 24 <= limit (call_machine c)).
   { intros plan r L A. unfold sy in L,A. rewrite Lower in L. injection L as <-. rewrite Alloc in A. injection A as <-.
     pose proof (proj2 (proj2 (SelectRuntime.ready_at _ _ _ Ready)) g (from_plan pl (rc_cx ctx))
-      (Steps.find_direct_in _ _ _ Find) ltac:(unfold function_interface,selected_emitter; now rewrite Lower,Protocol,Simple,Alloc)) as Space.
+      InFile ltac:(unfold function_interface,selected_emitter; now rewrite Lower,Protocol,Simple,Alloc)) as Space.
     change (depth ctx + 8 + 16 <= limit (call_machine c)) in Space. lia. }
   assert (NoStack : forall i, ~ In (LocStack i) (inputs g)).
   { rewrite (SelectPacket.packet_inputs _ _ _ _ _ _ _ _ _ Given Fits Params).
@@ -2462,6 +2482,14 @@ Proof.
       * exact (register_direct rt md (inner t) (bindings g xs) pl ctx im Fixed NoStack Lower Alloc Shim Image Saves TargetOrigin Inputs).
       * exists body. split; [exact Y|]. split; [reflexivity|]. split; [reflexivity|]. intros H. right.
         split; [discriminate|exact (register_shim _ _ _ _ Fixed NoStack Lower H)].
+Qed.
+
+Theorem fast_run : environment_of md rt ge -> SelectRuntime.honest w rt -> run_family w md os a ge hs (fam_fast md).
+Proof.
+  intros Environment' Honest x c l pc u Ok. unfold fam_fast in Ok.
+  refine (fast_at_run _ _ _ _ _ _ Environment' Honest _ _ Ok).
+  - intros i g pl ctx Y. exact (checked_entry _ _ _ _ _ (checked _ _ _ All Y) (or_introl eq_refl)).
+  - intros p sig n Copy. now left.
 Qed.
 Theorem simulation : plain_module md -> no_dropped_reads md -> environment_of md rt ge -> SelectRuntime.honest w rt ->
   family_sound family (SelectRuntime.ready w) FileCall.owned (FileCall.result (SelectRuntime.function_lower w))

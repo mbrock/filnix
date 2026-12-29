@@ -75,22 +75,30 @@ Definition callee md n sig args result :=
     | _,_ => false end
   | _ => false end.
 
-Lemma callee_spec os md ge f p n sig args result :
+Lemma copied_local md f p n sig args result :
+  In (IFunc f) md -> copied_function f p = Some n -> callee md n sig args result = true -> Gimso.local_value md n.
+Proof.
+  intros Member Copy Test. unfold callee in Test. apply andb_true_iff in Test as [Ok _].
+  destruct (once_position _ _ _ (copied_function_spec _ _ _ Copy)) as (s & Pos & _).
+  destruct (dinst_site _ _ _ _ Pos) as (d & j & ->).
+  destruct (position_inst _ _ _ _ _ Pos) as (b & k & B & _ & At & _).
+  exact (local_copy md n f b p Ok Member B (nth_error_In _ _ At)).
+Qed.
+
+Lemma callee_spec os md ge n sig args result :
   ge_module ge = md -> force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
-  In (IFunc f) md -> copied_function f p = Some n -> callee md n sig args result = true ->
+  callee md n sig args result = true ->
   exists g pl rc i, let x := Item i g pl rc Entry in
-    SelectRuntime.local_fast md n g sig /\ fn_name g = n /\ find_fn ge n = Some (Defined g) /\ setjmp_func g = false /\
+    (Gimso.local_value md n -> SelectRuntime.local_fast md n g sig) /\
+    fn_name g = n /\ find_fn ge n = Some (Defined g) /\ setjmp_func g = false /\
     Abi.lower_function (Abi.module_symbols md) g = Some pl /\ allocated_context (Abi.module_symbols md) g pl = Some rc /\
     map fst (fn_params g) = map arg_class args /\ fn_ret g = result /\ In x (items md) /\ listing os i g pl rc /\
     label_pc (output_lines os) (impl_symbol sig (name_text n)) = Some (start os x) /\ cuts os md (start os x) = true.
 Proof.
-  intros Env Built Unique Member Copy Test. unfold callee in Test. apply andb_true_iff in Test as [Ok Test].
-  destruct (once_position _ _ _ (copied_function_spec _ _ _ Copy)) as (s & Pos & _).
-  destruct (dinst_site _ _ _ _ Pos) as (d & j & ->).
-  destruct (position_inst _ _ _ _ _ Pos) as (b & k & B & _ & At & _).
-  pose proof (local_copy md n f b p Ok Member B (nth_error_In _ _ At)) as Local.
+  intros Env Built Unique Test. unfold callee in Test. apply andb_true_iff in Test as [Ok Test].
   unfold function_ok in Ok. destruct (find_direct n md) as [[g|]|] eqn:Find; try discriminate.
-  rewrite (proj1 (proj2 Local)) in Ok. rewrite andb_true_iff,name_eqb_true,negb_true_iff in Ok. destruct Ok as [Name Simple].
+  destruct (Abi.getter_target _ _) in Ok; try discriminate.
+  rewrite andb_true_iff,name_eqb_true,negb_true_iff in Ok. destruct Ok as [Name Simple].
   destruct (Abi.public_object g) as [[tag need ws res|]|] eqn:Object; try discriminate.
   destruct (Abi.lower_function _ _) as [pl|] eqn:Lower; [|discriminate].
   destruct (allocated_context _ _ _) as [rc|] eqn:Alloc; [|discriminate].
@@ -98,7 +106,7 @@ Proof.
   destruct (In_nth_error _ _ (find_direct_in _ _ _ Find)) as [i AtFn].
   destruct (emitted_listing _ _ _ _ Built AtFn Simple) as (plan & ctx & L & A & Listed).
   rewrite Lower in L. injection L as <-. rewrite Alloc in A. injection A as <-.
-  exists g,pl,rc,i. intros x. split; [split; [exact Local|split; [exact Find|now exists need,ws,res]]|].
+  exists g,pl,rc,i. intros x. split; [intro Local; split; [exact Local|split; [exact Find|now exists need,ws,res]]|].
   split; [exact Name|]. split; [unfold find_fn; now rewrite Env,Find|]. split; [exact Simple|].
   split; [exact Lower|]. split; [exact Alloc|]. split; [now apply same_classes_eq|]. split; [now apply same_return_eq|].
   assert (X : In x (items md)).

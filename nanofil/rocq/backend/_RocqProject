@@ -1328,6 +1328,7 @@ SelectFence.v
 SelectPanic.v
 SelectUnreachable.v
 SelectNotFunction.v
+SelectRejected.v
 SelectCarry.v
 SelectFlightInputs.v
 SelectNoLower.v
