@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mac
   LocatedTyped LocatedNeed Gimso SelectRep SelectFile SelectCompare SelectJump SelectFragment
   SelectMoves SelectLayout SelectEdges SelectWindows SelectDriver SelectRoutes SelectFlight Fuse Amd64AuditCompiler
   SelectFused SelectALU SelectSpill SelectMemoryALU Amd64Compiled SelectLiveness SelectFlags SelectLet Amd64Memory.
-From Backend Require SelectHomes SelectPhi Amd64EmitFusion.
+From Backend Require SelectHomes SelectPhi Amd64EmitFusion SelectCount SelectWiden SelectScratch SelectCarry.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -194,7 +194,7 @@ Lemma pair_route md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn
   In (d,W) (pm_temps pm) -> pm_home pm d = HGhost d false -> body pm rc s st u ->
   inst_step ge (frame_of lo (lc_frame l)) m i = Some (IContinue (put n (WInt value) (view pm st)) locals m) ->
   trace a c lo initial prefix u (delivered u RAX value) ->
-  (forall last v, lreachable ge lo initial (atcmp last) -> body pm rc s last v ->
+  (forall last v, lreachable ge lo initial (atcmp last) -> body pm rc s last v -> mapped v = mapped u ->
     exists p, locate rc y = Some p /\ allowed rc c (lc_mem initial) v (width half) p /\
       value_x ge (view pm last) (int_class half) y = Some (WInt (read_input (width half) p v))) ->
   placed_at code pc (prefix ++ test ++ lines) ->
@@ -220,7 +220,7 @@ Proof.
   { unfold value_x,pm,lo. rewrite Read, <- Result. unfold get_reg.
     destruct half; [exact (f_equal (fun z => Some (WInt z)) (wrap_narrower S32 S64 (regs v RAX) ltac:(cbn; lia)))|
       exact (f_equal (fun z => Some (WInt z)) (wrap_wrap S64 (regs v RAX)))]. }
-  destruct (Input last v (local_run _ _ _ _ _ Reach) Rep) as (p & Loc & Access & Y).
+  destruct (Input last v (local_run _ _ _ _ _ Reach) Rep (proj1 (proj2 Same))) as (p & Loc & Access & Y).
   pose proof (right_trace a c lo initial rc half cc suffix None y p v v Code
     (conj eq_refl (conj eq_refl (fun _ _ _ => eq_refl))) Loc Access) as Flags.
   eapply (compare_run md c a hs ge cut inv _ rc s fn last locals cs b locs d t f m fuel half cc suffix (Tmp n) y v
@@ -273,91 +273,141 @@ Proof.
 Qed.
 End Prefix.
 
-(** The register check ties the emitter's choice to the located
-    home. A comparison of word width can also read the low half
+(** We check that the emitter reads the register or spill slot that
+    holds each input. A word comparison can also read the low half
     of a long temporary. *)
 Definition declares pm n k := existsb (fun nk => name_eqb n (fst nk) && class_eqb k (snd nk)) (pm_temps pm).
-Definition register pm rc n := match nm_find n (rc_reg rc) with
-  | Some r => SelectHomes.same_home (pm_home pm n) (HReg r)
-  | None => false end.
+Definition physical pm rc n := match locate rc (Tmp n) with
+  | Some (FromReg r) => SelectHomes.same_home (pm_home pm n) (HReg r)
+  | Some (FromSlot off) => SelectHomes.same_home (pm_home pm n) (HSlot off)
+  | _ => false end.
 Definition source_ok pm rc half arg := match arg with
-  | Tmp n => register pm rc n && (declares pm n (int_class half) || (half && declares pm n L))
+  | Tmp n => physical pm rc n && (declares pm n (int_class half) || (half && declares pm n L))
   | Const _ => true | _ => false end.
 
-Lemma register_home pm rc n : register pm rc n = true ->
-  exists r, nm_find n (rc_reg rc) = Some r /\ pm_home pm n = HReg r.
+Lemma physical_read pm rc s st u c m n k half : within c s -> free_slots pm rc s u ->
+  body pm rc s st u -> In (n,k) (pm_temps pm) -> physical pm rc n = true ->
+  exists p, locate rc (Tmp n) = Some p /\ allowed rc c m u (width half) p /\
+    encodes (st (pm_home pm n)) (read_input S64 p u) /\
+    read_input (width half) p u = wrap (width half) (read_input S64 p u).
 Proof.
-  unfold register. destruct (nm_find _ _) as [r|]; [|discriminate].
-  intro H. exists r. split; [reflexivity|now apply SelectHomes.same_home_eq].
+  intros Bounds Free Body Decl. unfold physical.
+  pose proof (body_homes _ _ _ _ _ Body n k _ Decl (or_introl eq_refl)) as Bits.
+  destruct (locate _ _) as [[r|off|]|]; try discriminate; intro Home; apply SelectHomes.same_home_eq in Home;
+    rewrite Home in Bits |- *; eexists; split; [reflexivity| |reflexivity|].
+  - split; [exact I|]. split; [exact (proj2 Bits)|]. unfold read_input,get_reg.
+    now rewrite wrap_narrower by (destruct half; cbn; lia).
+  - pose proof (proj1 (body_frame _ _ _ _ _ Body)) as BP.
+    split; [exists s; exact (slot_accessible _ _ _ _ _ _ _ _ Bounds (Free n k off Decl Home) BP)|].
+    unfold read_input. rewrite BP. split; [exact (proj2 (proj2 (proj2 Bits)))|].
+    apply read_at_narrower. destruct half; cbn; lia.
 Qed.
 
-Lemma source_read lo rc s ge fn st locals cs b d k o args rest j m fuel u half arg :
+Lemma source_read lo rc s ge fn st locals cs b d k o args rest j m fuel u half arg c :
   let pm := lo_place lo fn in
+  within c s -> free_slots pm rc s u ->
   source_ok pm rc half arg = true -> In arg args -> body pm rc s st u ->
   located_operands lo (cursor fn st locals cs b (Let d k o args :: rest) j m fuel) ->
-  exists src, locate rc arg = Some src /\ (forall c, allowed rc c m u (width half) src) /\
+  exists src, locate rc arg = Some src /\ allowed rc c m u (width half) src /\
     value_x ge (view pm st) (int_class half) arg = Some (WInt (read_input (width half) src u)).
 Proof.
-  intros pm Test Use Body Reads. destruct arg as [n|z|]; [|exists (Literal z); destruct half; easy|discriminate].
-  apply andb_true_iff in Test as [Reg Kind]. destruct (register_home _ _ _ Reg) as (r & Find & Home).
-  exists (FromReg r). split; [unfold locate; now rewrite Find|]. split; [easy|].
-  assert (Input : forall t, declares pm n t = true -> t = W \/ t = L ->
-    lookup n (view pm st) = Some (WInt (integer_bits t (get_reg S64 (home_register r) u)))).
-  { intros t Test Width. apply SelectPhi.member_class in Test.
-    destruct (Reads n t (proj2 (Amd64EmitFusion.value_names n args) Use) Test) as (v & Lookup & Read & _).
-    pose proof (body_homes _ _ _ _ _ Body n t _ Test (or_introl eq_refl)) as Bits.
-    rewrite Home in Bits.
-    assert (Encoded : encodes (st (pm_home pm n)) (get_reg S64 (home_register r) u)) by (rewrite Home; exact (proj2 Bits)).
-    rewrite (integer_read pm st n t v _ Width Read Encoded) in Lookup. exact Lookup. }
-  apply orb_true_iff in Kind as [Kind|Kind].
-  - unfold int_class. rewrite (integer_operand ge _ n half _ (Input _ Kind ltac:(destruct half; auto))).
-    cbn [read_input]. unfold get_reg,width. rewrite wrap_narrower by (destruct half; cbn; lia). reflexivity.
-  - apply andb_true_iff in Kind as [-> Kind]. unfold value_x. rewrite (Input _ Kind (or_intror eq_refl)).
-    change (Some (WInt (wrap S32 (get_reg S64 (home_register r) u))) = Some (WInt (get_reg S32 (home_register r) u))).
-    unfold get_reg. rewrite wrap_narrower by (cbn; lia). reflexivity.
+  intros pm Bounds Free Test Use Body Reads. destruct arg as [n|z|]; [|exists (Literal z); destruct half; easy|discriminate].
+  apply andb_true_iff in Test as [Reg Kind].
+  assert (Class : exists t, declares pm n t = true /\ (t = int_class half \/ half = true /\ t = L)).
+  { apply orb_true_iff in Kind as [K|K]; [exists (int_class half); auto|].
+    apply andb_true_iff in K as [H K]. exists L. auto. }
+  destruct Class as (t & Decl & Fits). apply SelectPhi.member_class in Decl.
+  destruct (physical_read pm rc s st u c m n t half Bounds Free Body Decl Reg) as (p & Find & Safe & Bits & Narrow).
+  exists p. split; [exact Find|]. split; [exact Safe|]. rewrite Narrow.
+  destruct (Reads n t (proj2 (Amd64EmitFusion.value_names n args) Use) Decl) as (v & Lookup & Read & _).
+  change (lookup n (view pm st) = Some v) in Lookup.
+  assert (Width : t = W \/ t = L) by (destruct half; unfold int_class in Fits; intuition congruence).
+  rewrite (integer_read pm st n t v _ Width Read Bits) in Lookup.
+  destruct Fits as [->|[-> ->]]; [now apply integer_operand|]. unfold value_x. now rewrite Lookup.
 Qed.
 
-(** A mask may use either the word or the long form. The emitter
-    sometimes simplifies a mask, so we also check the particular
-    instruction that it chose before applying the arithmetic rule. *)
-Definition mask_ok pm rc half x y := source_ok pm rc half x && source_ok pm rc half y &&
-  match locate rc y with Some q => check_rhs rc half (Calc Mask) x y None q | None => false end.
+(** The emitter can replace an addition with an address calculation.
+    We check that it chose the ordinary arithmetic instruction before
+    applying the rule that leaves the result in RAX. *)
+Definition binary_ok pm rc half t x y := source_ok pm rc half x && source_ok pm rc half y &&
+  match locate rc y with Some q => check_rhs rc half t x y None q | None => false end.
 
-Definition prefix_ok pm rc k o args := match k,o,args with
-  | L,Ptoi,[Tmp n] => register pm rc n && declares pm n P
-  | W,And,[x;y] => mask_ok pm rc true x y
-  | L,And,[x;y] => mask_ok pm rc false x y
-  | _,_,_ => false end.
+Definition operation_ok pm rc half o args := match args with
+  | [x] => match o,x with
+    | Ptoi,Tmp n => negb half && physical pm rc n && declares pm n P
+    | Copy,_ => source_ok pm rc half x
+    | Ext t,Tmp n => match ext_op t (int_class half) with Some _ => source_ok pm rc true x | _ => false end
+    | _,_ => false end
+  | [x;y] => match SelectCount.chosen_shift o with
+    | Some _ => source_ok pm rc half x && source_ok pm rc true y && SelectCount.active_count half y
+    | None => match math_op o with
+    | Some (Calc Opposite) | None => false
+    | Some t => binary_ok pm rc half t x y end end
+  | _ => false end.
+
+Definition prefix_ok pm rc k o args := match k with
+  | W => operation_ok pm rc true o args | L => operation_ok pm rc false o args | _ => false end.
 
 Lemma prefix_run {rt code} (a : addresses rt code) c ge lo initial rc fn st locals cs b rest j m fuel d u s k o args :
   let pm := lo_place lo fn in
-  prefix_ok pm rc k o args = true -> body pm rc s st u -> lc_mem initial = m ->
+  prefix_ok pm rc k o args = true -> body pm rc s st u -> within c s -> free_slots pm rc s u -> lc_mem initial = m ->
   located_operands lo (cursor fn st locals cs b (Let d k o args :: rest) j m fuel) ->
   computes a c ge lo initial rc fn st locals cs b rest j m fuel d u k o args.
 Proof.
-  intros pm Check Body Mem Reads. subst m.
-  assert (Cases : (exists n, k = L /\ o = Ptoi /\ args = [Tmp n] /\ register pm rc n = true /\ declares pm n P = true) \/
-    (exists half x y, k = int_class half /\ o = And /\ args = [x;y] /\ mask_ok pm rc half x y = true)).
-  { clear Reads. destruct k,o; try discriminate; destruct args as [|x [|y [|]]]; try discriminate.
-    - right. exists true,x,y. auto.
-    - right. exists false,x,y. auto.
-    - destruct x as [n| |]; try discriminate. left. exists n. apply andb_true_iff in Check. tauto.
-    - destruct x; discriminate.
-    - destruct x; discriminate. }
-  destruct Cases as [(n & -> & -> & -> & Reg & Test)|(half & x & y & -> & -> & -> & Masked)].
-  - destruct (register_home _ _ _ Reg) as (r & Find & Home). apply SelectPhi.member_class in Test.
-    destruct (Reads n P (or_introl eq_refl) Test) as (v & Lookup & Read & _).
-    change (read_temp pm st n P = Some v) in Read. unfold read_temp in Read.
-    pose proof (body_homes _ _ _ _ _ Body n P _ Test (or_introl eq_refl)) as Bits. rewrite Home in Bits,Read.
-    destruct (st (HReg r)) as [[addr| |]| |] eqn:Word; try discriminate.
-    destruct (st (pm_lower pm n)) as [| |cap]; try discriminate. injection Read as <-.
-    eapply pointer_prefix with (src:=FromReg r) (cap:=cap); [unfold locate; now rewrite Find|exact I|].
-    cbn [read_input]. rewrite (proj2 Bits). exact Lookup.
-  - unfold mask_ok in Masked. rewrite !andb_true_iff in Masked. destruct Masked as [[X Y] Test].
-    destruct (source_read _ _ _ ge _ _ _ _ _ _ _ _ [x;y] _ _ _ _ _ _ _ X (or_introl eq_refl) Body Reads) as (p & A & Left & First).
-    destruct (source_read _ _ _ ge _ _ _ _ _ _ _ _ [x;y] _ _ _ _ _ _ _ Y (or_intror (or_introl eq_refl)) Body Reads) as (q & B & Right & Second).
-    rewrite B in Test. exact (arithmetic_prefix a c ge lo initial rc fn st locals cs b rest j _ fuel d u half (Calc Mask)
-      x y p q A B ltac:(discriminate) (Left c) (Right c) Test First Second).
+  intros pm Check Body Bounds Free Mem Reads. subst m.
+  assert (Width : exists half, k = int_class half /\ operation_ok pm rc half o args = true).
+  { destruct k; try discriminate; [exists true|exists false]; auto. }
+  clear Check. destruct Width as (half & -> & Check). unfold operation_ok in Check.
+  destruct args as [|x [|y [|]]]; try discriminate.
+  - destruct o; try discriminate.
+    + destruct (source_read _ _ _ ge _ _ _ _ _ _ _ _ [x] _ _ _ _ _ _ _ c Bounds Free Check (or_introl eq_refl) Body Reads)
+        as (p & A & Left & First).
+      exists (read_input (width half) p u). split.
+      * destruct half; cbn -[value_x view lo_place read_input] in First |- *; rewrite First; reflexivity.
+      * pose proof (SelectScratch.stage_operand a c lo initial rc x p half "a" RAX u A Left (or_introl (conj eq_refl eq_refl))) as Load.
+        assert (Lines : rint_op_into rc Copy (int_class half) [x] None "rax" "eax" = rload rc x (int_class half) "a").
+        { destruct half,x; try reflexivity; cbn [rint_op_into int_class class_half rload_into rload];
+            destruct (nm_find _ _) as [[]|]; reflexivity. }
+        rewrite Lines. eapply trace_move; [exact Load|]. split.
+        -- split; [reflexivity|]. split; [reflexivity|]. intros. now apply get_set_reg_other.
+        -- rewrite get_set_reg_same by easy. rewrite <- (input_range (width half) p u) at 1.
+           rewrite wrap_wider by (destruct half; cbn; lia). apply input_range.
+    + destruct x as [n| |],half; try discriminate. rewrite !andb_true_iff in Check.
+      destruct Check as [[_ Reg] Test]. apply SelectPhi.member_class in Test.
+      destruct (physical_read pm rc s st u c (lc_mem initial) n P false Bounds Free Body Test Reg) as (p & Find & Safe & Bits & _).
+      destruct (Reads n P (or_introl eq_refl) Test) as (v & Lookup & Read & _).
+      change (read_temp pm st n P = Some v) in Read. unfold read_temp in Read.
+      destruct (st (pm_home pm n)) as [[addr| |]| |] eqn:Word; try discriminate.
+      destruct (st (pm_lower pm n)) as [| |cap]; try discriminate. injection Read as <-.
+      eapply pointer_prefix with (src:=p) (cap:=cap); [exact Find|exact Safe|].
+      unfold encodes in Bits. now rewrite Bits.
+    + destruct x as [n| |]; try discriminate.
+      match type of Check with context [ext_op ?tag _] => rename tag into ext end.
+      destruct (ext_op ext _) as [[[op suf] to_a]|] eqn:Form; [|discriminate].
+      destruct (source_read _ _ _ ge _ _ _ _ _ _ _ _ [Tmp n] _ _ _ _ _ _ _ c Bounds Free Check (or_introl eq_refl) Body Reads)
+        as (p & A & Left & First).
+      pose proof (proj2 (SelectWiden.widen_trace a c lo initial rc ext half op suf to_a n p None u Form A Left)) as Run.
+      exists (wrap (width half) (extension ext (read_input S32 p u))). split; [|destruct half; exact Run].
+      destruct half; cbn -[value_x view lo_place read_input] in First |- *; rewrite First; reflexivity.
+  - destruct (SelectCount.chosen_shift o) as [kind|] eqn:Shift.
+    + assert (o = SelectCount.shift_op kind) as -> by (destruct o; inversion Shift; reflexivity).
+      rewrite !andb_true_iff in Check. destruct Check as [[X Y] Test].
+      destruct (source_read _ _ _ ge _ _ _ _ _ _ _ _ [x;y] _ _ _ _ _ _ _ c Bounds Free X (or_introl eq_refl) Body Reads) as (p & A & Left & First).
+      destruct (source_read _ _ _ ge _ _ _ _ _ _ _ _ [x;y] _ _ _ _ _ _ _ c Bounds Free Y (or_intror (or_introl eq_refl)) Body Reads) as (q & B & Right & Second).
+      pose proof (proj2 (SelectCount.shift_trace a c lo initial rc kind half x y p q None u A B Test Left Right)) as Run.
+      exists (SelectCount.shifted kind half (read_input (width half) p u) (SelectCount.count half (read_input S32 q u))). split.
+      * destruct kind,half; cbn -[value_x view lo_place read_input] in First,Second |- *; rewrite First,Second; reflexivity.
+      * destruct kind,half; exact Run.
+    + destruct (math_op o) as [t|] eqn:Op; [|discriminate].
+      assert (o = operator t) as -> by (destruct o; inversion Op; reflexivity).
+      assert (Binary : t <> Calc Opposite) by (intro Eq; subst t; discriminate).
+      assert (Checked : binary_ok pm rc half t x y = true) by (destruct t as [|[]]; auto; discriminate).
+      unfold binary_ok in Checked. rewrite !andb_true_iff in Checked. destruct Checked as [[X Y] Test].
+      destruct (source_read _ _ _ ge _ _ _ _ _ _ _ _ [x;y] _ _ _ _ _ _ _ c Bounds Free X (or_introl eq_refl) Body Reads) as (p & A & Left & First).
+      destruct (source_read _ _ _ ge _ _ _ _ _ _ _ _ [x;y] _ _ _ _ _ _ _ c Bounds Free Y (or_intror (or_introl eq_refl)) Body Reads) as (q & B & Right & Second).
+      rewrite B in Test. assert (Args : arguments t x y = [x;y]) by (destruct t as [|[]]; congruence || reflexivity).
+      rewrite <- Args. exact (arithmetic_prefix a c ge lo initial rc fn st locals cs b rest j _ fuel d u half t
+        x y p q A B ltac:(contradiction) Left Right Test First Second).
 Qed.
 
 (** A wide constant can require a load before the comparison.
@@ -407,7 +457,7 @@ Lemma checked_route md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s
   prepared_insts xs = [Let n k o args; Let d W (Cmp cc (int_class half)) [Tmp n;y]] ->
   cond_code cc = Some suffix -> NoDup (map fst (pm_temps pm)) ->
   In (d,W) (pm_temps pm) -> pm_home pm d = HGhost d false -> body pm rc s st u ->
-  (forall l, lreachable ge lo initial l -> located_operands lo l) ->
+  within c s -> free_slots pm rc s u -> (forall l, lreachable ge lo initial l -> located_operands lo l) ->
   placed_at code pc (prefix ++ test ++ lines) ->
   (forall j, (pc < j <= branch)%nat -> cut j = false) ->
   label_pc code (edge_name rc t) = Some jt -> label_pc code (edge_name rc f) = Some jf ->
@@ -419,7 +469,7 @@ Lemma checked_route md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s
       (if take then jt else jf) (to_next target next)) ->
   segment FileCall.owned FileCall.result a hs ge lo cut inv c false initial pc u.
 Proof.
-  intros lo pm jump initial prefix test lines branch dst Machine Ok Unique Pair Cond Names D Hidden Body Typed Here Open T F End.
+  intros lo pm jump initial prefix test lines branch dst Machine Ok Unique Pair Cond Names D Hidden Body Bounds Free Typed Here Open T F End.
   unfold pair_ok in Ok. rewrite !andb_true_iff in Ok. destruct Ok as [[[Ghost N] Check] Y].
   apply SelectHomes.same_home_eq in Ghost. apply SelectPhi.member_class in N.
   assert (Width : k = W \/ k = L) by (destruct k; auto; discriminate).
@@ -427,14 +477,14 @@ Proof.
   set (cmp := Let d W (Cmp cc (int_class half)) [Tmp n;y]). set (rest := mid ++ cmp::tail).
   assert (Skip : local_path ge lo [] initial (cursor fn st locals cs b (Let n k o args :: rest) jump m fuel)).
   { unfold initial. rewrite Eq. now apply local_locations. }
-  destruct (prefix_run a c ge lo initial rc fn st locals cs b rest jump m fuel n u s k o args Check Body eq_refl
+  destruct (prefix_run a c ge lo initial rc fn st locals cs b rest jump m fuel n u s k o args Check Body Bounds Free eq_refl
     (Typed _ (local_run _ _ _ _ _ Skip))) as (value & Eval & Trace).
   refine (pair_route md c a hs ge cut inv pc rc s fn st locals cs b mid tail d t f m fuel half cc suffix n y u next jt jf
     initial k o args value Machine Skip Unique Mid Empty Cond Width Names N Ghost D Hidden Body Eval Trace _ Here Open T F End).
-  intros last v Reach Rep.
-  destruct (source_read lo rc s ge fn last locals cs b d W _ [Tmp n;y] tail jump m fuel v half _ Y
-    (or_intror (or_introl eq_refl)) Rep (Typed _ Reach)) as (p & Loc & Safe & Read).
-  exists p. exact (conj Loc (conj (Safe c) Read)).
+  intros last v Reach Rep Map.
+  exact (source_read lo rc s ge fn last locals cs b d W _ [Tmp n;y] tail jump m fuel v half _ c Bounds
+    (fun name kind off Decl Home => SelectCarry.slot_still _ _ _ _ _ Map (Free name kind off Decl Home)) Y
+    (or_intror (or_introl eq_refl)) Rep (Typed _ Reach)).
 Qed.
 
 (** The two arms use the same checks as a branch that fuses only
@@ -483,6 +533,14 @@ Definition mask_branch := [IFunc ir_fn{ "export" "masked"(W %"p") -> (RClass W) 
   @"no": => ret #0
 } }].
 
-Example recognized : forall md, md = pointer_branch \/ md = mask_branch ->
+(** The processor reads a word count but shifts a long. The following
+    comparison needs another register for its constant. *)
+Definition shifted_branch := [IFunc ir_fn{ "export" "high"(L %"p", W %"n") -> (RClass W) {
+  @"start": %"x" : L = Shr %"p", %"n"; %"test" : W = (Cmp Eq L) %"x", #4294967297 => br %"test" ? "yes" : "no";
+  @"yes": => ret #1;
+  @"no": => ret #0
+} }].
+
+Example recognized : forall md, md = pointer_branch \/ md = mask_branch \/ md = shifted_branch ->
   validated md /\ existsb (fam_pair (fun _ _ _ _ => true)) (items md) = true.
-Proof. intros md [->| ->]; vm_compute; easy. Qed.
+Proof. intros md [->|[->| ->]]; vm_compute; easy. Qed.

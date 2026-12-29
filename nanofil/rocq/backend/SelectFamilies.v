@@ -1584,7 +1584,7 @@ Proof.
   - now elim (fresh_cut _ X).
 Qed.
 
-(** The processor can test a pointer or a masked number without saving
+(** The processor can test a pointer or an arithmetic result without saving
     either intermediate result. We show that the IR can record both
     results without overwriting a value that the chosen branch needs. *)
 Theorem pair_run (Honest : SelectRuntime.honest w rt) : run_family w md os a ge hs (SelectPair.fam_pair checked_edge).
@@ -1619,8 +1619,12 @@ Proof.
       located_operands lo next).
     { intros next Steps. apply (Typed c _ Ready). destruct Reach as (z & init & first & N & Start & Path).
       exists z,init,first. split; [exact N|]. split; [exact Start|]. eapply rt_trans; [exact Path|exact Steps]. }
+    assert (Free : SelectLet.free_slots (lo_place lo (fn x)) (context x) s0 u).
+    { rewrite Pm. intros v kind off InT Home.
+      exact (free_slot _ _ _ _ _ _ _ _ X CurrentFrame eq_refl InT (or_introl (eq_sym Home))). }
     eapply (SelectPair.checked_route md c a hs ge _ _ _ (context x) s0 (fn x) st locals cs (eb_label eb) xs d t f m fuel
-      half cc suffix q y u _ jt jf k o args Machine Pair Unique Prepared Cond Names Member Ghost Body Reads Here Open T F).
+      half cc suffix q y u _ jt jf k o args Machine Pair Unique Prepared Cond Names Member Ghost Body
+      (bounds_at _ _ _ _ _ _ _ _ CurrentFrame) Free Reads Here Open T F).
     + intros take last v target Steps New Keep Bytes Map. destruct take; [apply (TrueArm last locals cs m fuel v Neg Objects Steps Bytes ltac:(discriminate))|
         apply (FalseArm last locals cs m fuel v Neg Objects Steps Bytes ltac:(discriminate))].
       all: try (exists (lowered x),(context x); exact (conj Plan (conj Context New))).
