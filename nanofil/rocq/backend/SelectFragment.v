@@ -223,9 +223,11 @@ Proof. intros Same n d cap _ _ _. left. split; [tauto|unfold contents; now rewri
 
 Lemma spilled_slots lo s l u last v off x k : bytes v = bytes u -> (off mod 8 = 0)%Z ->
   last (HSlot off) = integer_cell k x ->
+  (exists n, let pm := lo_place lo (lf_fn (lc_frame l)) in
+    In (n,k) (pm_temps pm) /\ pm_home pm n = HSlot off) ->
   slot_flow lo s l u last (set_bytes (write_at S64 (bytes v) (at_slot s off) x) v) [].
 Proof.
-  intros Same Al Cell n d cap _ D Root. left. split; [tauto|].
+  intros Same Al Cell Home n d cap _ D Root. left. split; [tauto|].
   destruct (Z.eq_dec d off) as [->|Ne]; [rewrite Cell in Root; destruct k; discriminate|].
   rewrite spill_other by assumption. unfold contents. now rewrite Same.
 Qed.
@@ -237,13 +239,14 @@ Lemma copied_slots lo s l u last v src d off dest cap val :
   In (src,P) (pm_temps pm) -> In src (next_uses (lf_at fr)) ->
   read_temp pm (lf_store fr) src P = Some val ->
   pm_lower pm src = HSlot off -> lf_store fr (HSlot off) = CCap cap ->
+  In (d,P) (pm_temps pm) ->
   pm_lower pm d = HSlot dest -> last (HSlot dest) = CCap cap ->
   (forall k, last (pm_home pm d) <> CCap k) ->
   contents s v dest = contents s u off ->
   (forall e, e <> dest -> (e mod 8 = 0)%Z -> HSlot e <> pm_home pm d -> contents s v e = contents s u e) ->
   slot_flow lo s l u last v [d].
 Proof.
-  intros fr pm Member Use Read From Cell Low Out Word Copy Other n e k Slot Al Root.
+  intros fr pm Member Use Read From Cell Decl Low Out Word Copy Other n e k Slot Al Root.
   change (pm_lower pm n = HSlot e) in Slot. destruct (Z.eq_dec e dest) as [->|Ne].
   - right. left. rewrite Out in Root. injection Root as <-. unfold read_temp in Read. rewrite From,Cell in Read.
     destruct (lf_store fr (pm_home pm src)) as [[x| |]| |] eqn:Addr; try discriminate.

@@ -206,7 +206,10 @@ Proof.
   rewrite <- Address. exists (cursor f st' locals cs b rest j m fuel). split.
   - exact (local_run _ _ _ _ _ Path).
   - rewrite Home in Other,Cell. split.
-    2: { split; [|exists []; split; [exact Path|eapply spilled_slots; [exact Bytes|exact (slot_align _ _ _ _ Slot)|exact Cell]]].
+    2: { split.
+         2: { exists []. split; [exact Path|].
+              eapply spilled_slots; [exact Bytes|exact (slot_align _ _ _ _ Slot)|exact Cell|].
+              exists d. exact (conj Member Home). }
          split; [reflexivity|]. split; [reflexivity|]. split; [exact (integer_inherits _ _ _ _ _ Other Cell)|].
          split; [exact Map|]. split; [reflexivity|]. intros p Outside. cbn [set_bytes bytes mapped]. rewrite Bytes.
          exact (private_slot _ _ _ _ x Slot (body_frame _ _ _ _ _ Body) p Outside). }

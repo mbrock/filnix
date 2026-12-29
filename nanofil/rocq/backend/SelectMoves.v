@@ -392,7 +392,8 @@ Proof.
       (rload_into rc src half "rax" "eax" ++ slot_store (rc_cx rc) "rax" (KTmp d)) pc before u).
     { intro pc. apply (spill_moves addrs c ge lo s Bounds rc u _ src x half d off before post pc Input BP At Slot).
       exists after. split; [exact Reach|]. apply Finish; [reflexivity|exact (private_slot _ _ _ _ y Slot (body_frame _ _ _ _ _ Body))| |].
-      { eapply spilled_slots; [reflexivity|exact (slot_align _ _ _ _ Slot)|exact Cell]. }
+      { eapply spilled_slots; [reflexivity|exact (slot_align _ _ _ _ Slot)|exact Cell|].
+        exists d. exact (conj Member Home). }
       apply spill with (st:=st); [apply scratch_body; auto|exact Other| |exact (slot_range _ _ _ _ Slot)|
         exact (slot_align _ _ _ _ Slot)|exact (slot_clear _ _ _ _ Slot)].
       change (encodes (st' (HSlot off)) (wrap S64 y)). rewrite Cell. apply Width. }

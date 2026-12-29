@@ -139,7 +139,7 @@ Proof.
          destruct (Z.eq_dec e dest) as [->|Ne]; [right;right;split;congruence|].
          left. split; [intros [->|[]]; congruence|]. apply Slots; congruence.
        - rewrite Bits in Same. eapply copied_slots with (src:=src) (off:=from) (dest:=dest) (cap:=cap);
-           [exact InN|exact Use|exact Read|exact Source|exact Cell|exact Low|exact Result| |exact Same|exact Slots].
+           [exact InN|exact Use|exact Read|exact Source|exact Cell|exact Member|exact Low|exact Result| |exact Same|exact Slots].
          intros k Bad. pose proof (eq_trans (eq_sym Word) Bad) as Clash. discriminate. }
     split; [reflexivity|]. split; [reflexivity|]. split; [|exact (conj Map (conj eq_refl Private))].
     change (inherits st last). intros h k At Nonnull. destruct (integer_inherits _ _ _ L _ Write Word h k At Nonnull) as [r E].

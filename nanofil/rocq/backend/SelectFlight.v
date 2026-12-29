@@ -202,7 +202,7 @@ Proof.
       destruct (home_dec q (HSlot dest)) as [->|Ne]; [exists (HSlot from); congruence|exists q; now rewrite <- Other]. }
     assert (Flow : slot_flow lo s before u last v [d]).
     { eapply copied_slots with (src:=p) (off:=from) (dest:=dest) (cap:=cap);
-        [exact PIn|now left|exact Source|exact Lower|exact Root|exact Result|now rewrite Keep by discriminate| |exact Copy|].
+        [exact PIn|now left|exact Source|exact Lower|exact Root|exact DIn|exact Result|now rewrite Keep by discriminate| |exact Copy|].
       - change (forall k, last (pm_home pm d) <> CCap k). rewrite Address,Word. discriminate.
       - intros; now apply Kept. }
     eapply offset_step; [exact Imm|rewrite Same; exact Addr|exact (local_run _ _ _ _ _ Steps)| |].
