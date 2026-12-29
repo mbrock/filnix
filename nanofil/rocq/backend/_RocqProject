@@ -1380,6 +1380,14 @@ SelectPair.v
 SelectRoots.v
 SelectDemand.v
 SelectTrace.v
+SelectMap.v
+SelectMapStack.v
+SelectMapKeep.v
+SelectMapEntry.v
+SelectMapOuter.v
+SelectMapOrigin.v
+SelectMapBounds.v
+SelectMapChain.v
 SelectCollect.v
 SelectPollFrame.v
 SelectStoreHelper.v
