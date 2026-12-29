@@ -25,7 +25,9 @@ int main(int argc, char **argv) {
     case 11: return nanosleep(&ts, (struct timespec *)shortbuf);
     case 12: return gettimeofday((struct timeval *)shortbuf, 0);
     case 13: return setlocale(LC_ALL, shortbuf) != 0;
+    case 14: return ctime((time_t *)shortbuf) != 0;
     }
+    if (strcmp(ctime(&t), "Thu Feb 29 12:34:56 2024\n")) return 7;
     if (!strftime(buf, sizeof buf, "%F %T %Z", &tm) || strcmp(buf, "2024-02-29 12:34:56 GMT")) return 2;
     if (strcmp(strptime("2024-03-01!", "%F", &tm), "!") || strcmp(tm.tm_zone, "GMT") ||
         difftime(timegm(&tm), t) != 86400) return 3;

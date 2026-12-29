@@ -488,11 +488,12 @@ ftlc.overrideAttrs (
               PZ_TEST=Abc mode=--pizlo-stress checked ${./posix.c} env-before env-end env-write env-name \
                 link-target cwd-size stat-size clock-readonly pipe-size wait-size readlink-size fdopen-mode \
                 case-end time-size readlink-shadow missing-fcntl temp-readonly temp-name statat-size symlinkat-target \
-                forged-handler short-setvbuf bad-setbuf environ-string environ-slot short-tcgetattr short-tcsetattr
+                forged-handler short-setvbuf bad-setbuf environ-string environ-slot short-tcgetattr short-tcsetattr \
+                short-random short-sigset
               mode=--pizlo-stress checked ${./directories.c} opaque forged wrong-handle entry-write closed-entry \
                 closed-handle short-read short-write missing-mode unterminated-vector bad-element bad-env
               TZ=UTC mode=--pizlo-stress checked ${./calendar.c} short-time short-tm zone-write zone-end \
-                bad-zone short-format locale-write locale-end short-stamp short-sleep short-clock bad-locale
+                bad-zone short-format locale-write locale-end short-stamp short-sleep short-clock bad-locale short-ctime
               mode=--pizlo-stress checked ${./streams.c} partial-element read-past product-overflow \
                 read-only bad-stream null-stream sprintf-overrun snprintf-overrun terminator \
                 unterminated-path unterminated-mode bad-fgets inflated-capacity string-past stat-short stat-readonly \

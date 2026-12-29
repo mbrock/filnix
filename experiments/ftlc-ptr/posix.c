@@ -80,6 +80,8 @@ int main(int argc, char **argv, char **envp) {
     case 26: *entry = NULL; return 1;
     case 27: return tcgetattr(-1, (struct termios *)shortbuf);
     case 28: return tcsetattr(-1, TCSANOW, (struct termios *)shortbuf);
+    case 29: arc4random_buf(shortbuf, 2); return 1;
+    case 30: return sigemptyset((sigset_t *)shortbuf);
     }
 
     struct termios tty = {0};
@@ -87,6 +89,9 @@ int main(int argc, char **argv, char **envp) {
     if (tcgetattr(-1, &tty) != -1 || cfgetospeed(&tty) != B9600 ||
         cfgetispeed(&tty) != B9600 || tcsetattr(-1, TCSANOW, &tty) != -1) return 14;
 
+    sigset_t set;
+    arc4random_buf(&set, sizeof set);
+    if (sigemptyset(&set) || memcmp(&set, &(sigset_t){0}, sizeof set)) return 17;
     if (readlink(".", (char *)pair, sizeof pair) != -1 || **pair != 'A') return 2;
     if (symlink(".", "sym") || lstat("sym", &st) || !S_ISLNK(st.st_mode) ||
         stat("sym", &st) || !S_ISDIR(st.st_mode)) return 3;
@@ -103,8 +108,10 @@ int main(int argc, char **argv, char **envp) {
 
     time_t t;
     if (time(&t) <= 0 || !t || clock_gettime(CLOCK_MONOTONIC, &ts) || ts.tv_nsec >= 1000000000) return 5;
+    struct sigaction action = {0};
+    action.sa_handler = handler;
     if (signal(SIGSEGV, handler) != SIG_ERR || errno != ENOTSUP ||
-        signal(SIGUSR1, SIG_IGN) == SIG_ERR || signal(SIGUSR1, handler) != SIG_IGN) return 6;
+        signal(SIGUSR1, SIG_IGN) == SIG_ERR || sigaction(SIGUSR1, &action, NULL)) return 6;
     char *live = strdup("live");
     errno = EDOM;
     if (raise(SIGUSR1) || calls != 1 || errno != EDOM || strcmp(message, "delivered") || strcmp(live, "live")) return 13;
@@ -128,5 +135,7 @@ int main(int argc, char **argv, char **envp) {
     char data[4];
     if (!fp || !fgets(data, sizeof data, fp) || strcmp(data, value) || fclose(fp)) return 9;
     if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status) || WEXITSTATUS(status) != 42) return 10;
+    fp = popen("printf abc; exit 7", "r");
+    if (!fp || !fgets(data, sizeof data, fp) || strcmp(data, "abc") || pclose(fp) != 7 << 8) return 16;
     return 0;
 }

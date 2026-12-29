@@ -48,6 +48,7 @@ int main(int argc, char **argv) {
         if (sscanf("", "%d", &n) != EOF || sscanf("!", "%d", &n) != 0) return 11;
         if (scanf("%d", &n) != 0 || getchar() != 'x') return 12;
         if (sscanf("52", "%*d %d", &n) != EOF) return 13;
+        if (sscanf("0x1Fa3", "%5x%c", &u, &last) != 2 || u != 506 || last != '3') return 16;
         return 0;
     }
     case 2: return format(out, sizeof out, "%s", raw);

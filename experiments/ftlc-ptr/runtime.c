@@ -590,6 +590,11 @@ static struct {
 static void *__pz_cal_aux[(sizeof(struct tm) + 7) / 8];
 static struct {
     struct __pz_header h;
+    char buf[sizeof __ftl_asctime_buf];
+} __pz_ctime;
+static void *__pz_ctime_aux[(sizeof(__pz_ctime.buf) + 7) / 8];
+static struct {
+    struct __pz_header h;
     char buf[20];
 } __pz_tmpnam;
 static void *__pz_tmpnam_aux[(sizeof(__pz_tmpnam.buf) + 7) / 8];
@@ -613,6 +618,9 @@ void __pz_init(struct __pz_thread *t, const struct __pz_bss_init *bss, unsigned 
     __pz_cal.h.upper = &__pz_cal.tm + 1;
     __pz_cal.h.aux = (unsigned long)__pz_cal_aux | PZ_FLAG_GLOBAL | PZ_FLAG_GLOB_AUX;
     __pz_gc_register_global(t, &__pz_cal.h);
+    __pz_ctime.h.upper = __pz_ctime.buf + sizeof __pz_ctime.buf;
+    __pz_ctime.h.aux = (unsigned long)__pz_ctime_aux | PZ_FLAG_GLOBAL | PZ_FLAG_GLOB_AUX;
+    __pz_gc_register_global(t, &__pz_ctime.h);
     __pz_tmpnam.h.upper = __pz_tmpnam.buf + sizeof __pz_tmpnam.buf;
     __pz_tmpnam.h.aux = (unsigned long)__pz_tmpnam_aux | PZ_FLAG_GLOBAL | PZ_FLAG_GLOB_AUX;
     __pz_gc_register_global(t, &__pz_tmpnam.h);
@@ -1799,6 +1807,15 @@ struct tm *__pz_os_##fn(const long *t, void *td, void **result) { \
 PZ_CALENDAR(localtime)
 PZ_CALENDAR(gmtime)
 
+char *__pz_os_ctime(const long *t, void *td, void **result) {
+    long when;
+    __pz_input(td, t, &when, sizeof when);
+    char *s = ctime(&when); // FTLC's source buffer is thread-local.
+    if (s) __pz_commit(__pz_ctime.buf, __pz_ctime.buf, s, strlen(s) + 1);
+    *result = s ? __pz_ctime.buf : 0;
+    return *result;
+}
+
 static long __pz_normalize(struct tm *tm, void *d, int utc) {
     __pz_output(d, tm, sizeof *tm);
     struct tm tmp = *tm;
@@ -1856,19 +1873,33 @@ unsigned long __pz_os_strftime(char *out, unsigned long n, const char *fmt, cons
 static volatile int __pz_pending[65];
 static void __pz_note(int sig) { __pz_pending[sig] = 1; }
 
-static int __pz_install(int sig, int kind) {
+static int __pz_install(int sig, int kind, int restart) {
     // Only defer notification signals. In particular, never return from a
     // synchronous fault to the instruction that caused it.
-    if (kind == 2 && sig != 10 && sig != 12 && sig != 14 && sig != 17) {
+    if (kind == 2 && sig != 2 && sig != 10 && sig != 12 && sig != 14 && sig != 17) {
         errno = 95;
         return -1;
     }
     __pz_hold(1);
-    __sighandler_t old = signal(sig, kind == 2 ? __pz_note : kind ? SIG_IGN : SIG_DFL);
+    __sighandler_t handler = kind == 2 ? __pz_note : kind ? SIG_IGN : SIG_DFL;
+    __sighandler_t old;
+    if (restart) old = signal(sig, handler);
+    else {
+        struct sigaction action = {0}, previous;
+        action.sa_handler = handler;
+        old = sigaction(sig, &action, &previous) ? SIG_ERR : previous.sa_handler;
+    }
     __pz_hold(0);
     if (old == SIG_ERR) return -1;
     if (kind != 2) __pz_pending[sig] = 0;
     return old == SIG_DFL ? 0 : old == SIG_IGN ? 1 : 2;
+}
+
+int __pz_os_sigemptyset(sigset_t *set, void *d) {
+    __pz_output(d, set, sizeof *set);
+    int rc = sigemptyset(set);
+    __pz_written(d, set, sizeof *set);
+    return rc;
 }
 
 static int __pz_take(void) {
@@ -1897,11 +1928,22 @@ static void __pz_checked_deliver(void) {
 __sighandler_t __pz_checked_signal(int sig, __sighandler_t h) {
     __pz_checked_deliver();
     if (h == SIG_ERR) { errno = 22; return SIG_ERR; }
-    int old = __pz_install(sig, h == SIG_DFL ? 0 : h == SIG_IGN ? 1 : 2);
+    int old = __pz_install(sig, h == SIG_DFL ? 0 : h == SIG_IGN ? 1 : 2, 1);
     if (old < 0) return SIG_ERR;
     __sighandler_t prev = __pz_signals.handlers[sig];
     __pz_signals.handlers[sig] = h;
     return old == 0 ? SIG_DFL : old == 1 ? SIG_IGN : prev;
+}
+
+// Only unmasked notifications can use the deferred one-argument dispatcher.
+int __pz_checked_sigaction(int sig, const struct sigaction *act, struct sigaction *old) {
+    __pz_checked_deliver();
+    if (!act || old || act->sa_flags || act->sa_mask.__bits[0]) { errno = 95; return -1; }
+    __sighandler_t h = act->sa_handler;
+    if (h == SIG_ERR) { errno = 22; return -1; }
+    if (__pz_install(sig, h == SIG_DFL ? 0 : h == SIG_IGN ? 1 : 2, 0) < 0) return -1;
+    __pz_signals.handlers[sig] = h;
+    return 0;
 }
 
 static int __pz_raise(int sig) { return raise(sig); }
@@ -1986,11 +2028,13 @@ static int __pz_next(long fp) { return getc_unlocked((FILE *)fp); }
 #define PZ_STREAM(type, fn) type __pz_os_##fn(FILE *fp, void *fd) { \
     struct __ftl_flock *l = __pz_claim(fp); type r = fn(fp); __pz_unclaim(fp, l); return r; }
 PZ_STREAM(int, fclose)
+PZ_STREAM(int, pclose)
 PZ_STREAM(int, feof)
 PZ_STREAM(int, ferror)
 PZ_STREAM(int, fgetc)
 PZ_STREAM(int, getc)
 PZ_STREAM(long, ftell)
+PZ_STREAM(long, ftello)
 #undef PZ_STREAM
 
 #define PZ_PUT(fn) int __pz_os_##fn(int c, FILE *fp, void *fd) { \
@@ -2019,6 +2063,9 @@ int __pz_os_fseek(FILE *fp, long off, int whence, void *fd) {
     int r = fseek(fp, off, whence);
     __pz_unclaim(fp, l);
     return r;
+}
+int __pz_os_fseeko(FILE *fp, long off, int whence, void *fd) {
+    return __pz_os_fseek(fp, off, whence, fd);
 }
 int __pz_os_fflush(FILE *fp, void *fd) {
     if (!fp) return fflush(fp); // takes each stream's lock in turn
@@ -2098,6 +2145,15 @@ double __pz_os_frexp(double x, int *exp, void *d) {
     return r;
 }
 
+FILE *__pz_os_popen(const char *cmd, const char *mode, void *cd, void *md, void **result) {
+    char *s = __pz_text(cd, cmd), *m = __pz_text(md, mode);
+    *result = 0;
+    FILE *fp = popen(s, m);
+    free(s);
+    free(m);
+    return fp;
+}
+
 int __pz_os_system(const char *cmd, void *d) {
     char *s = cmd ? __pz_text(d, cmd) : 0;
     int status = system(s);
@@ -2124,6 +2180,13 @@ char *__pz_os_tmpnam(char *buf, void *d, void **result) {
     return __pz_tmpnam.buf;
 }
 
+void __pz_os_arc4random_buf(void *p, unsigned long n, void *d) {
+    if (!n) return;
+    __pz_output(d, p, n);
+    arc4random_buf(p, n);
+    __pz_written(d, p, n);
+}
+
 // FTLC updates its generator without a lock. Nothing in here can wait, so
 // the losers only back off, which also lets the winner draw several numbers.
 static int __pz_dice;
@@ -2144,6 +2207,8 @@ void __pz_os_srand(unsigned seed) {
     srand(seed);
     __atomic_store_n(&__pz_dice, 0, __ATOMIC_RELEASE);
 }
+long __pz_os_random(void) { return __pz_os_rand(); }
+void __pz_os_srandom(unsigned seed) { __pz_os_srand(seed); }
 
 unsigned long __pz_file(void *p, unsigned long width, unsigned long count, FILE *fp,
                         void *d, int input) {
@@ -2562,15 +2627,29 @@ static int __pz_checked_scan(FILE *fp, const char *s, const char *fmt, va_list a
                 in.next = -2;
             }
             if (!skip && c == 's') p[n] = 0;
-        } else if (c == 'd' || c == 'u') {
+        } else if (c == 'd' || c == 'u' || c == 'x' || c == 'X') {
             int neg = in.next == '-';
             if (neg || in.next == '+') { in.next = -2; --width; }
-            if (!width || !isdigit(__pz_checked_peek(&in))) break;
+            int hex = c == 'x' || c == 'X';
+            int digits = 0;
+            if (hex && width && __pz_checked_peek(&in) == '0') {
+                in.next = -2;
+                digits = 1;
+                if (--width && tolower(__pz_checked_peek(&in)) == 'x') {
+                    in.next = -2;
+                    digits = 0;
+                    --width;
+                }
+            }
             unsigned long v = 0;
-            while (width-- && isdigit(__pz_checked_peek(&in))) {
-                v = 10 * v + (in.next - '0');
+            while (width--) {
+                int ch = __pz_checked_peek(&in);
+                if (hex ? !isxdigit(ch) : !isdigit(ch)) break;
+                v = (hex ? 16 : 10) * v + (isdigit(ch) ? ch - '0' : tolower(ch) - 'a' + 10);
+                ++digits;
                 in.next = -2;
             }
+            if (!digits) break;
             if (neg) v = 0UL - v;
             if (!skip) {
                 if (wide && c == 'd') *va_arg(ap, long *) = (long)v;

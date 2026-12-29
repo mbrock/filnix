@@ -110,6 +110,7 @@ struct Images {
             case 35: case 230: case 34: case 130: case 61:       // nanosleep, pause, sigsuspend, wait4
             case 72: case 73: case 74: case 75: case 162:        // fcntl, flock, fsync, fdatasync, sync
             case 217: case 257: case 285: return true;           // getdents64, openat, fallocate
+            case 221: case 318: return true;                     // fadvise64, getrandom
             default: return false;
         }
     }
@@ -1181,7 +1182,7 @@ struct Pass {
                 g->name == "S_ISLNK" || g->name == "alarm" ||
                 g->name == "clock" || g->name == "difftime" || g->name == "sysconf" || g->name == "usleep" ||
                 g->name == "getpgrp" || g->name == "setsid" || g->name == "makedev" || g->name == "fchdir" ||
-                g->name == "fdatasync" || g->name == "posix_fallocate" || g->name == "getpagesize" ||
+                g->name == "fdatasync" || g->name == "posix_fallocate" || g->name == "posix_fadvise" || g->name == "getpagesize" ||
                 (f.is_runtime && (g->name == "__pz_install" || g->name == "__pz_take" ||
                     g->name == "__pz_go_threaded" || g->name == "__pz_hold_stream" || g->name == "__pz_drop_stream" || g->name == "__pz_next" ||
                     g->name == "__pz_raise" || g->name == "__pz_kill" || g->name == "__pz_sleep" || g->name == "__pz_pause")) ||
@@ -1195,6 +1196,7 @@ struct Pass {
                 g->name == "S_ISREG" || g->name == "S_ISFIFO" || g->name == "llabs" ||
                 g->name == "isspace" || g->name == "isdigit" || g->name == "isalpha" || g->name == "isalnum" ||
                 g->name == "isupper" || g->name == "islower" || g->name == "toupper" || g->name == "tolower" ||
+                g->name == "towlower" || g->name == "towupper" || g->name == "wcwidth" ||
                 g->name == "isxdigit" || g->name == "isblank" || g->name == "iscntrl" || g->name == "ispunct" ||
                 g->name == "isprint" || g->name == "isgraph" || g->name == "isascii" || g->name == "toascii" ||
                 g->name == "__builtin_expect" || g->name == "__builtin_clzll" || g->name == "__builtin_ctzll" ||
@@ -1203,7 +1205,9 @@ struct Pass {
                 g->name == "ceil" || g->name == "cos" || g->name == "exp" || g->name == "fabs" ||
                 g->name == "floor" || g->name == "fmod" || g->name == "ldexp" || g->name == "log" ||
                 g->name == "log10" || g->name == "log2" || g->name == "pow" || g->name == "sin" ||
-                g->name == "sqrt" || g->name == "tan" ||
+                g->name == "sqrt" || g->name == "tan" || g->name == "cbrtf" ||
+                g->name == "cosh" || g->name == "sinh" || g->name == "tanh" ||
+                g->name == "isfinite" || g->name == "isnan" || g->name == "isinf" || g->name == "signbit" ||
                 g->name == "getchar")) {
                 if (i->ty == Ty::Ptr || i->ops.size() != g->params.size())
                     fatal("--pizlo-stack: invalid scalar call to %s", g->name.c_str());
