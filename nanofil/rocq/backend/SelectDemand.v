@@ -15,15 +15,25 @@ Local Open Scope Z_scope.
 
 Section Incoming.
 Variable n : name.
+Definition front (xs : list pinst) (last : Prop) := match xs with
+  | [] => last | p::_ => In n (pinst_uses p) end.
+
+(** Only adjacent instructions can fuse. A call therefore starts a
+    fresh interval even if it defines the first name read on return. *)
 Fixpoint early (xs : list pinst) (last : Prop) := match xs with
   | [] => last
-  | p::ps => In n (pinst_uses p) \/ (early ps last /\ ~ In n (pinst_defs p)) end.
+  | p::ps => In n (pinst_uses p) \/ (early ps last /\
+      (front ps last -> pinst_call p = RCallNone -> ~ In n (pinst_defs p))) end.
+
+Definition clear_head es := match es with
+  | EPlain _ p::_ => pinst_call p = RCallNone -> ~ In n (pinst_defs p)
+  | _ => True end.
 
 (** The emitter builds its list backwards. If a comparison reads
-    the incoming name, the prefix already built cannot define it. *)
+    the incoming name, the preceding operation cannot hide its definition. *)
 Definition ordered es := match es with
   | [] => True
-  | e::rest => In n (plain_uses e) -> ~ In n (flat_map einst_defs rest) end.
+  | e::rest => In n (plain_uses e) -> clear_head rest end.
 
 Lemma flight_read reads i p j q e : try_fuse_flight reads i p j q = Some e ->
   In n (pinst_defs p ++ pinst_defs q) -> In n (einst_defs e) \/
@@ -42,21 +52,21 @@ Qed.
 Lemma scan_order reads pis idx acc jump :
   let last := In n (pjump_uses jump) in let es := build_einsts_rev reads idx pis acc in
   ordered acc -> total n pinst_uses pis + cost n (pjump_uses jump) <= 1 ->
-  (early pis last /\ ~ In n (flat_map einst_defs acc) \/ total n pinst_uses pis + cost n (pjump_uses jump) = 0) ->
-  ordered es /\ (last -> ~ In n (flat_map einst_defs es)) /\
+  (early pis last /\ (front pis last -> clear_head acc) \/ total n pinst_uses pis + cost n (pjump_uses jump) = 0) ->
+  ordered es /\ (last -> clear_head es) /\
   (In n (flat_map pinst_defs pis) \/ In n (flat_map einst_defs acc) -> In n (flat_map einst_defs es)).
 Proof.
   intros last. remember (length pis) as fuel. assert (Bound : (length pis <= fuel)%nat) by lia. clear Heqfuel.
   revert pis idx acc Bound. induction fuel as [|fuel IH]; intros [|p ps] idx acc Bound es Ord Size State;
     cbn [length] in Bound; try lia.
-  1,2: split; [exact Ord|]; split; [intro Use; destruct State as [[_ Miss]|Zero]; [exact Miss|];
+  1,2: split; [exact Ord|]; split; [intro Use; destruct State as [[_ Miss]|Zero]; [exact (Miss Use)|];
     cbn [total] in Zero; rewrite (cost_use _ _ Use) in Zero; lia|intros [[]|Here]; exact Here].
   assert (Next : ordered (EPlain idx p::acc) /\ total n pinst_uses ps + cost n (pjump_uses jump) <= 1 /\
-    (early ps last /\ ~ In n (flat_map einst_defs (EPlain idx p::acc)) \/ total n pinst_uses ps + cost n (pjump_uses jump) = 0)).
+    (early ps last /\ (front ps last -> clear_head (EPlain idx p::acc)) \/ total n pinst_uses ps + cost n (pjump_uses jump) = 0)).
   { cbn [total early] in State,Size. pose proof (total_nonnegative n pinst_uses ps).
     pose proof (cost_nonnegative n (pjump_uses jump)). pose proof (cost_nonnegative n (pinst_uses p)).
-    split; [intro Use; change (In n (pinst_uses p)) in Use; rewrite (cost_use _ _ Use) in State; intuition lia|].
-    split; [lia|]. cbn [flat_map einst_defs]. rewrite in_app_iff.
+    split; [intro Use; cbn [plain_uses] in Use; destruct State as [[_ Miss]|Zero]; [exact (Miss Use)|rewrite (cost_use _ _ Use) in Zero; lia]|].
+    split; [lia|]. cbn [clear_head].
     destruct State as [[[Read|[Tail Old]] Miss]|Zero]; [rewrite (cost_use _ _ Read) in Size| |]; intuition lia. }
   destruct Next as (Order & Small & Rest).
   pose proof (IH ps (idx+1) _ ltac:(lia) Order Small Rest) as (A & B & C).
@@ -69,14 +79,17 @@ Proof.
   pose proof (cost_nonnegative n (pjump_uses jump)). pose proof (cost_nonnegative n (pinst_uses q)).
   assert (Survives : In n (pinst_defs p ++ pinst_defs q) -> In n (einst_defs e)).
   { intro Def. destruct (flight_read _ _ _ _ _ _ E Def) as [D|[D Read]]; [exact D|].
-    rewrite (cost_use _ _ Read) in Rest. cbn [flat_map einst_defs] in Rest. rewrite in_app_iff in Rest. intuition lia. }
-  assert (Step : early qs last /\ ~ In n (flat_map einst_defs (e::acc)) \/ total n pinst_uses qs + cost n (pjump_uses jump) = 0).
+    rewrite (cost_use _ _ Read) in Rest. destruct Rest as [[_ Miss]|Zero]; [|lia]. exfalso. apply (Miss Read); [|exact D].
+    unfold try_fuse_flight in E. repeat match type of E with
+    | (match ?v with _ => _ end) = _ => destruct v
+    end; try discriminate; reflexivity. }
+  assert (Step : early qs last /\ (front qs last -> clear_head (e::acc)) \/ total n pinst_uses qs + cost n (pjump_uses jump) = 0).
   { destruct Rest as [[[Read|[Tail Old]] Miss]|Zero]; [rewrite (cost_use _ _ Read) in Small; right; lia| |right; lia].
-    left. split; [exact Tail|]. cbn [flat_map einst_defs] in Miss |- *. rewrite in_app_iff in Miss |- *.
+    left. split; [exact Tail|].
     unfold try_fuse_flight in E. repeat match type of E with
     | (if ?x then _ else _) = _ => destruct x
     | (match ?v with _ => _ end) = _ => destruct v
-    end; try discriminate. injection E as <-. intros [Bad|Bad]; [exact (Old Bad)|tauto]. }
+    end; try discriminate. injection E as <-. intro. exact I. }
   destruct (IH qs (idx+2) (e::acc) ltac:(cbn in Bound; lia) ltac:(intro Use; rewrite Nil in Use; contradiction)
     ltac:(lia) Step) as (F & G & Kept). split; [exact F|]. split; [exact G|].
   cbn [flat_map] in Kept |- *. rewrite in_app_iff in Survives,Kept |- *. tauto.
@@ -92,16 +105,26 @@ Lemma block_order reads pb : charge pb <= 1 ->
 Proof.
   intros Size Case D.
   destruct (scan_order reads (pb_insts pb) 0 [] (pb_jump pb) I Size
-    ltac:(destruct Case as [A|Z]; [left; split; [exact A|auto]|now right])) as (Ord & Jump & Def).
+    ltac:(destruct Case as [A|Z]; [left; split; [exact A|intro; exact I]|now right])) as (Ord & Jump & Def).
   specialize (Def (or_introl D)). pose proof (LocatedBranch.branch_choice reads pb) as Shape.
   unfold after_defs. apply in_flat_map. setoid_rewrite in_rev at 1.
   apply in_flat_map in Def. destruct Shape.
   - destruct Def as (e & I & E). exists e. now split.
   - destruct Def as (e & [<-|I] & E); [|now exists e]. destruct E as [<-|[]].
-    exfalso. apply (Jump (or_introl eq_refl)). now left.
+    exfalso. apply (Jump (or_introl eq_refl) eq_refl). now left.
   - destruct Def as (e & [<-|[<-|I]] & E); [| |now exists e].
-    + destruct E as [<-|[]]. exfalso. apply (Jump (or_introl eq_refl)). now left.
-    + destruct E as [Eq|[]]. cbn in Eq. subst x. exfalso. apply (Ord (or_introl eq_refl)). now left.
+    + destruct E as [<-|[]]. exfalso. apply (Jump (or_introl eq_refl) eq_refl). now left.
+    + destruct E as [Eq|[]]. cbn in Eq. subst x. exfalso. apply (Ord (or_introl eq_refl)); [|now left].
+      destruct h,o; try discriminate; reflexivity.
+Qed.
+
+Lemma early_cost pis ns : early pis (In n ns) -> 1 <= total n pinst_uses pis + cost n ns.
+Proof.
+  pose proof (cost_nonnegative n ns). induction pis as [|i xs IH]; intro Use.
+  - cbn [early] in Use. rewrite (cost_use _ _ Use). cbn [total]. lia.
+  - cbn [total]. destruct Use as [Read|[Next _]].
+    + rewrite (cost_use _ _ Read). pose proof (total_nonnegative n pinst_uses xs). lia.
+    + specialize (IH Next). pose proof (cost_nonnegative n (pinst_uses i)). lia.
 Qed.
 
 (** A phi reads its source before the first instruction. We count
@@ -117,12 +140,7 @@ Proof.
   pose proof (bumps n (pjump_uses (pb_jump pb)) (count_pinsts_reads (pb_insts pb) (count_phis_reads (pb_phis pb) m))).
   pose proof (total_nonnegative n pinst_uses (pb_insts pb)). pose proof (cost_nonnegative n (pjump_uses (pb_jump pb))).
   split; [lia|]. split; [lia|]. intros [Use|(d & k & ps & pred & I & Get)].
-  - split; [|now left]. assert (1 <= total n pinst_uses (pb_insts pb) + cost n (pjump_uses (pb_jump pb))).
-    { clear - Use H3. induction (pb_insts pb) as [|i xs IH].
-      - cbn [early] in Use. rewrite (cost_use _ _ Use). cbn [total]. lia.
-      - cbn [total]. destruct Use as [Read|[Next _]].
-        + rewrite (cost_use _ _ Read). pose proof (total_nonnegative n pinst_uses xs). lia.
-        + specialize (IH Next). pose proof (cost_nonnegative n (pinst_uses i)). lia. } lia.
+  - split; [pose proof (early_cost _ _ Use); lia|now left].
   - assert (name_reads n m < name_reads n (count_phis_reads (pb_phis pb) m)).
     { clear - I Get. revert m. induction (pb_phis pb) as [|[a t xs] rest IH]; intros m; [contradiction|].
       cbn [count_phis_reads]. destruct I as [Eq|Tail].
@@ -156,15 +174,16 @@ Proof.
     intros Small x [<-|X]; [right; lia|apply Early; [lia|exact X]].
 Qed.
 
-Lemma plan_order pl : (exists b, In b (pl_blocks pl) /\ incoming b) ->
+Lemma plan_order pl : (exists b, In b (pl_blocks pl) /\ (charge b <= 1 -> incoming b)) ->
   In n (flat_map before_defs (pl_blocks pl)) -> In n (flat_map after_defs (allocated_blocks pl)).
 Proof.
-  intros Use D. rewrite allocated_blocks_map. set (reads := plan_read_counts_acc (pl_blocks pl) nm_empty).
+  intros (src & Here & Use) D. rewrite allocated_blocks_map. set (reads := plan_read_counts_acc (pl_blocks pl) nm_empty).
   destruct (proj2 (plan_bound n reads (pl_blocks pl) nm_empty) D) as [Kept|[Once _]]; [exact Kept|].
   destruct (unique_read (pl_blocks pl) nm_empty) as (_ & Size & More).
   change (name_reads n nm_empty) with 0 in Size,More. fold reads in Size,More.
+  specialize (More (ex_intro _ src (conj Here (Use ltac:(pose proof (Size src Here); lia))))).
   apply in_flat_map in D as (b & B & Def). apply in_flat_map. exists (build_eblock reads b).
-  split; [now apply in_map|]. apply block_order; [specialize (Size b B); lia|apply (proj2 (More Use)); [lia|exact B]|exact Def].
+  split; [now apply in_map|]. apply block_order; [specialize (Size b B); lia|apply (proj2 More); [lia|exact B]|exact Def].
 Qed.
 
 Lemma abi_early sy payload reads fis pis j r ret :
@@ -180,9 +199,54 @@ Proof.
     cbn [flat_map]. rewrite in_app_iff. destruct Demand as [Read|[Next Old]].
     + split; [tauto|]. left. destruct Choice as [(_ & _ & Use)|(_ & Nil & _)]; [now apply Use|rewrite Nil in Read; contradiction].
     + destruct (IH ps ltac:(intros i I; apply Good; now right) Tail Next) as [Use Early].
-      split; [tauto|]. right. split; [exact Early|]. destruct Choice as [[Eq _]|[-> _]]; [now rewrite <- Eq|auto].
+      split; [tauto|]. right. split; [exact Early|]. intros _ _. destruct Choice as [[Eq _]|[-> _]]; [now rewrite <- Eq|auto].
 Qed.
 End Incoming.
+
+(** A call can absorb a function check. The fused instruction still
+    calls, and fusion starts the remaining instructions with that
+    call at the head of the reverse accumulator. *)
+Lemma call_boundary pm single pre i rest pr acc fis : inst_call i <> RCallNone ->
+  Forall (LocatedFuse.suitable pm) (pre ++ i::rest) ->
+  fused_insts single (pre ++ i::rest) pr acc = Some fis ->
+  exists call before next, LocatedScan.helper (fused_event call) <> RCallNone /\
+    fused_insts single rest next (call::before) = Some fis.
+Proof.
+  intros Call. remember (length pre) as fuel. assert (Bound : (length pre <= fuel)%nat) by lia. clear Heqfuel.
+  revert pre pr acc Bound. induction fuel as [|fuel IH]; intros [|x pre] pr acc Bound Good Done;
+    cbn [length] in Bound; try lia; cbn [app fused_insts] in Done;
+    inversion Good as [|? ? First Tail]; subst;
+    destruct (fused_step _ _ _ _) as [[fi take]|] eqn:Step in Done; try discriminate;
+    destruct (LocatedFuse.step_group _ _ _ _ _ _ _ First Tail Step) as [Reflect|j tail d k Eq Def Proof Silent Read Reflect].
+  1,3: exists fi,acc; eexists; split; [rewrite <- (LocatedFuse.same_helper _ _ _ Reflect); exact Call|exact Done].
+  1,2: contradiction.
+  - eapply (IH pre); [lia|exact Tail|exact Done].
+  - destruct pre as [|y pre]; injection Eq as <- <-; cbn [snd] in Done.
+    + exists fi,acc; eexists; split; [rewrite <- (LocatedFuse.same_helper _ _ _ Reflect); exact Call|exact Done].
+    + inversion Tail; subst. eapply (IH pre); [cbn in Bound; lia|eassumption|exact Done].
+Qed.
+
+Lemma abi_resume n sy payload reads pre call fis pis j r ret :
+  let ns := pjump_uses (lower_jump r ret j) in let all := pre ++ call::fis in
+  LocatedScan.helper (fused_event call) <> RCallNone ->
+  (forall fi, In fi all -> LocatedAbi.covered_fused reads fi) ->
+  all_some (lower_inst sy payload reads) all = Some pis -> FD fis (In n (jump_uses j)) n ->
+  (In n (jump_uses j) \/ In n (flat_map finst_uses all)) /\
+  (total n pinst_uses pis + cost n ns <= 1 -> early n pis (In n ns) /\ ~ front n pis (In n ns)).
+Proof.
+  intro ns. revert pis. induction pre as [|x pre IH]; intros pis all Call Good Run Demand;
+    unfold all in *; cbn [app all_some] in Run;
+    destruct (lower_inst _ _ _ _) as [p|] eqn:Step in Run; try discriminate;
+    destruct (all_some _ _) as [ps|] eqn:Tail in Run; try discriminate; injection Run as <-;
+    cbn [app flat_map total front]; rewrite in_app_iff; pose proof (cost_nonnegative n (pinst_uses p)).
+  - destruct (abi_early n sy payload reads fis ps j r ret ltac:(intros i I; apply Good; now right) Tail Demand) as [Use Next].
+    split; [tauto|]. intro Small. fold ns in Next. pose proof (early_cost _ _ _ Next).
+    split; [right; split; [exact Next|]|intro Read; rewrite (cost_use _ _ Read) in Small; lia].
+    intros _ Silent. destruct (LocatedAbi.lower_covered _ _ _ _ _ (Good call (or_introl eq_refl)) Step) as [(_ & Eq & _)|(_ & _ & Eq)]; congruence.
+  - destruct (IH ps Call ltac:(intros i I; apply Good; now right) Tail Demand) as [Use Next].
+    split; [tauto|]. intro Small. destruct (Next ltac:(lia)) as [Early Miss]. pose proof (early_cost _ _ _ Early).
+    split; [right; split; [exact Early|tauto]|intro Read; rewrite (cost_use _ _ Read) in Small; lia].
+Qed.
 
 (** ## From the located machine to the read count *)
 
@@ -195,11 +259,12 @@ Context (md : module) (f : func) (pl : plan) (rc : rctx)
   (M : In (IFunc f) md) (L : lower_function (module_symbols md) f = Some pl)
   (C : allocated_context (module_symbols md) f pl = Some rc).
 
-Lemma pointer_demand fs b fis n : In (n,P) (function_temps f) -> In b (fn_blocks f) ->
-  fused_blocks (fn_params f) (fn_blocks f) = Some fs -> fuses f b fis ->
-  demand (b_insts b) (In n (jump_uses (b_jump b))) n -> FD fis (In n (jump_uses (b_jump b))) n.
+Lemma suffix_demand fs b fis n xs single pr acc : In (n,P) (function_temps f) -> In b (fn_blocks f) ->
+  fused_blocks (fn_params f) (fn_blocks f) = Some fs -> incl xs (b_insts b) ->
+  fused_insts single (prepared_insts xs) pr acc = Some fis ->
+  demand xs (In n (jump_uses (b_jump b))) n -> exists code, fis = rev acc ++ code /\ FD code (In n (jump_uses (b_jump b))) n.
 Proof.
-  intros N B Fuse Run Use.
+  intros N B Fuse Sub Run Use.
   set (test := mkPlan (pl_name pl) (pl_linkage pl) (pl_ret pl) (pl_sig pl) (pl_frame pl) (pl_return pl)
     (pl_incoming pl) (pl_payload pl) [mkPBlock n [Phi n P []] [] (PJump (b_jump b))]
     (pl_object pl) (pl_nlocals pl) (pl_sites pl)).
@@ -211,10 +276,13 @@ Proof.
       apply lookup_some_in in Look as (q & Eq & Look). apply name_eqb_true in Eq. subst q.
       rewrite (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ V M) Look N). reflexivity. }
   pose proof (probe_home _ _ rc _ K) as Home.
-  destruct (fuse_demand _ _ _ (In n (jump_uses (b_jump b))) _ _ _ _ Home
-    (LocatedFuse.prepared_suitable _ _ _ _ _ V Plain M B) Run) as (code & -> & Follow).
-  apply (entry_demand _ _ _ _ Follow). assert (Sub := incl_refl (b_insts b)).
-  revert Sub Use. generalize (b_insts b) at 1 3 4. intros xs. induction xs as [|i xs IH]; [auto|].
+  assert (Good : Forall (LocatedFuse.suitable (allocated_placement f test (probe rc n))) (prepared_insts xs)).
+  { pose proof (LocatedFuse.prepared_suitable _ _ test (probe rc n) _ V Plain M B) as All.
+    rewrite Forall_forall in *. intros x X. apply All. apply in_flat_map in X as (i & I & J).
+    apply in_flat_map. exists i. split; [now apply Sub|exact J]. }
+  destruct (fuse_demand _ _ _ (In n (jump_uses (b_jump b))) _ _ _ _ Home Good Run) as (code & Eq & Follow).
+  exists code. split; [exact Eq|]. apply (entry_demand _ _ _ _ Follow). clear Good Run Follow.
+  revert Sub Use. induction xs as [|i xs IH]; [auto|].
   intros Sub Use. assert (Here : In i (b_insts b)) by (apply Sub; now left).
   specialize (IH ltac:(intros j I; apply Sub; now right)).
   rewrite Amd64ProofPrefix.prepared_cons. destruct (Amd64ProofPrefix.location i) eqn:Loc.
@@ -223,6 +291,14 @@ Proof.
     + left. exact (LocatedPrepare.prepared_reads _ _ _ _ _ _ _ _ V M (validated_inst _ _ _ _ V M B Here)
         (Reads _ _ _ _ _ _ M L C Fuse B Here) Home Read).
     + right. split; [now apply IH|]. unfold outputs_of. now rewrite Amd64EmitExpand.prepared_definitions.
+Qed.
+
+Lemma pointer_demand fs b fis n : In (n,P) (function_temps f) -> In b (fn_blocks f) ->
+  fused_blocks (fn_params f) (fn_blocks f) = Some fs -> fuses f b fis ->
+  demand (b_insts b) (In n (jump_uses (b_jump b))) n -> FD fis (In n (jump_uses (b_jump b))) n.
+Proof.
+  intros N B Fuse Run Use. destruct (suffix_demand _ _ _ _ _ _ _ [] N B Fuse (incl_refl _) Run Use) as (code & -> & Next).
+  exact Next.
 Qed.
 
 Lemma incoming_pointer b n : In (n,P) (function_temps f) -> In b (fn_blocks f) ->
@@ -242,7 +318,7 @@ Proof.
     + right. left. apply in_flat_map. exists (Phi d k ps). split; [exact I|].
       apply lookup_some_in in Get as (p & _ & Pair). apply in_flat_map. exists (Tmp n).
       split; [exact (in_map snd _ _ Pair)|now left].
-  - destruct Use as [Body|Phi]; [left|now right].
+  - intro Size. destruct Use as [Body|Phi]; [left|now right].
     exact (proj2 (abi_early n _ _ _ _ _ _ (fn_ret f) (pl_return pl) (fused_plain _ _ _ _ _ Plain Reads M L C Fuse _ Here)
       Steps (pointer_demand _ _ _ _ N B Fuse Run Body))).
 Qed.
@@ -276,5 +352,36 @@ Theorem block_pointer b n : In b (fn_blocks f) ->
 Proof.
   intros B Need N. destruct (pointer_path _ _ Need N) as [Kept|Body]; [exact Kept|].
   apply (incoming_pointer b n N B). now left.
+Qed.
+
+(** A suspended frame resumes after the call. Its first read may use
+    the result of that very call, which the caller has not received
+    yet. The result still has a home because no fusion crosses a call. *)
+Theorem resume_pointer b pre i rest n : In b (fn_blocks f) -> b_insts b = pre ++ i::rest ->
+  (match i with Call _ _ _ | RawCall _ _ _ => True | _ => False end) ->
+  needed f (Exec (b_label b) rest (b_jump b)) n -> In (n,P) (function_temps f) ->
+  In n (materialized f (allocated_blocks pl)).
+Proof.
+  intros B Eq Call Need N. destruct (pointer_path _ _ Need N) as [Kept|Body]; [exact Kept|].
+  apply (read_materialized _ _ _ _ _ _ Plain Reads M L C N eq_refl).
+  intros fs payload Fuse All. destruct (LocatedSlots.fused_member _ _ _ Fuse B) as (fis & Run & Here).
+  pose proof (LocatedFuse.prepared_suitable _ _ pl rc _ V Plain M B) as Good.
+  assert (Split : prepared_insts (b_insts b) = prepared_insts pre ++ i::prepared_insts rest).
+  { rewrite Eq. unfold prepared_insts. rewrite flat_map_app. destruct i; try contradiction; reflexivity. }
+  unfold fuses in Run. rewrite Split in Good,Run.
+  destruct (call_boundary _ _ _ i _ _ _ _ ltac:(destruct i; try contradiction; discriminate) Good Run)
+    as (call & before & next & Barrier & Tail).
+  assert (Sub : incl rest (b_insts b)) by (rewrite Eq; intros j J; apply in_or_app; right; now right).
+  destruct (suffix_demand _ _ _ _ _ _ _ _ N B Fuse Sub Tail Body) as (code & Parts & Read).
+  cbn [rev] in Parts. rewrite <- app_assoc in Parts. subst fis.
+  destruct (all_some_in _ _ _ _ All Here) as (pb & Lower & Block).
+  unfold lower_block in Lower. cbn [fb_insts] in Lower.
+  destruct (all_some _ _) as [pis|] eqn:Steps in Lower; [|discriminate]. injection Lower as <-.
+  destruct (abi_resume n _ _ _ (rev before) call code pis (b_jump b) (fn_ret f) (pl_return pl) Barrier
+    (fused_plain _ _ _ _ _ Plain Reads M L C Fuse _ Here) Steps Read) as [Use Early].
+  split.
+  - apply in_flat_map. eexists. split; [exact Here|]. unfold fused_reads. rewrite !in_app_iff.
+    destruct Use; [now left|right; now right].
+  - apply plan_order. eexists. split; [exact Block|]. intro Size. left. exact (proj1 (Early Size)).
 Qed.
 End Source.
