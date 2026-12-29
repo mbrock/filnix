@@ -330,7 +330,7 @@ Hypothesis Unique : unique_labels (output_lines os) = true.
 Lemma target_site x l b : In x (items md) -> listing os (index x) (fn x) (lowered x) (context x) ->
   find_block l (fn_blocks (fn x)) = Some b ->
   exists pc locs rest, label_pc (output_lines os) (block_label (rc_cx (context x)) l) = Some pc /\
-    cuts os md pc = true /\ b_insts b = locs ++ rest /\ prepared_insts locs = [] /\
+    ordinary_cut os md pc /\ b_insts b = locs ++ rest /\ prepared_insts locs = [] /\
     forall st locals cs m fuel, exists y, site os md y (at_inst (fn x) st locals cs l rest (b_jump b) m fuel) pc.
 Proof.
   intros X Listed Found.

@@ -38,7 +38,7 @@ Theorem poll_run x c s u n eb b gs dst st locals cs xs m fuel ls K ro arrays :
   retained_on w md c curr u K ro arrays -> demands w md K m ro u (lc_frame curr) (get_reg S64 RBP u) [] ->
   Forall2 (waiting w md K m ro u) cs ls ->
   (forall next j v small, (exists y, SelectDriver.site os md y next j) -> reached md ge c next -> backed c v ->
-    frame_ready next -> active_frame w md os a c s next v -> chain md (call_machine c) (lc_callers next) s v ls ->
+    frame_ready next -> item_start os md j -> active_frame w md os a c s next v -> chain md (call_machine c) (lc_callers next) s v ls ->
     retained_on w md c next v small ro arrays -> demands w md small (lc_mem next) ro v (lc_frame next) (get_reg S64 RBP v) [] ->
     Forall2 (waiting w md small (lc_mem next) ro v) (lc_callers next) ls ->
     lock_state w (bytes v) (tls (call_machine c)) = lock_state w (bytes u) (tls (call_machine c)) ->
@@ -62,7 +62,7 @@ Proof.
   destruct (SelectPollFrame.flags w md c pm rc s st u m Ready Map Test Area Body High Limit TLS)
     as (d & Slot & Fit & Disp & Safe & Access & Word & Range & Byte).
   destruct (SelectPhi.target_site os md Unique x dst target X Listed Found)
-    as (j & locs & rest & Label & Boundary & Insts & Skip & Next).
+    as (j & locs & rest & Label & [Boundary StartItem] & Insts & Skip & Next).
   destruct (poll_window os md a ge hs Unique Built x n eb b gs dst j d c (rep os md (inv w md os a ge))
     X Listed Act Jump E Aligned Here Moves Slot Label) as (Code & Inside & Local & Tail).
   set (entry := enter_at f st locals cs p (Poll dst) m fuel).
@@ -103,7 +103,7 @@ Proof.
   exists first. split; [eapply rt_trans; [exact Goto|now apply rt_step]|].
   assert (Control : frame_ready out).
   { split; [reflexivity|]. split; [exact Locals|]. split; [change (fuel-1 < 0); lia|intros; discriminate]. }
-  eapply Tail; [exact Steps|]. rewrite Boundary. apply (Done out j v small (Next _ _ _ _ _) Final Back Control Resume Later); [|exact Last| |exact Lock].
+  eapply Tail; [exact Steps|]. rewrite Boundary. apply (Done out j v small (Next _ _ _ _ _) Final Back Control StartItem Resume Later); [|exact Last| |exact Lock].
   - destruct After; now constructor.
   - exact (waiting_change _ _ _ _ _ _ _ _ _ _ _ m Chain Older eq_refl Meta Same).
 Qed.

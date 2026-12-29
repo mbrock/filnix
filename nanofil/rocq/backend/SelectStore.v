@@ -37,7 +37,7 @@ Proof.
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
   pose proof Inv as [Ready Outside Origin Path Map Phase Roots Program].
-  destruct Phase as [inner fr st cs fuel pc u Frame _ _ _ _|l pc u Control [entry Active]|l pc u r z Resume _ _].
+  destruct Phase as [inner fr st cs fuel pc u Frame _ _ _ _|l pc u Control [entry Active] _|l pc u r z Resume _ _].
   - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
     unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
     injection Frame as <-. cbn [lc_frame placed lf_at fr_at] in Point. destruct (variadic_func _); discriminate.
@@ -61,7 +61,7 @@ Proof.
       destruct delta; [right; apply in_or_app; right|]; now left. }
     assert (Next : aligned (lowered x) b eb ((pre ++ [g]) ++ post)) by (now rewrite <- app_assoc).
     destruct (suffix_site os md x X Listing ord b eb (pre ++ [g]) post B E Next)
-      as (Cut' & extra & rest & Tail & Extra & Site').
+      as ([Cut' Begin] & extra & rest & Tail & Extra & Site').
     rewrite <- app_assoc in Tail. cbn [app] in Tail. rewrite Code,Tail,<- app_assoc in Point.
     set (raw := RawStore t 0 d (Tmp q)). set (check := Let q A (Check 0 n Write al) [Tmp ptr]).
     set (ins := prefix_code p ptr delta gap (check :: locs ++ raw :: (trail ++ extra) ++ rest)).
@@ -161,7 +161,7 @@ Proof.
     + now apply Site'.
     + constructor; try assumption.
       * unfold backed. rewrite Mapping. exact Map.
-      * apply running.
+      * apply running; [| |exact Begin].
         -- split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
         -- exists entry. constructor.
            ++ exists (lowered x),(context x). exact (conj Plan (conj Ctx State)).

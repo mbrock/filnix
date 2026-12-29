@@ -156,7 +156,7 @@ Definition result_window lf cs caller d resume :=
   let lines := rfast_result caller Plan.Registers (ChSlots [KTmp d]) in
   let last := resume + List.length lines in
   Amd64LoopGuard.placed_at (output_lines outputs) resume lines /\
-  (forall j, resume < j < last -> cuts outputs md j = false) /\ cuts outputs md last = true /\
+  (forall j, resume < j < last -> cuts outputs md j = false) /\ ordinary_cut outputs md last /\
   forall st m fuel, exists x, site outputs md x (mkLConfig (with_store lf st) cs m fuel) last.
 
 Definition saved_continuation inner lf cs m fuel caller d resume :=
@@ -298,7 +298,7 @@ Inductive phase c : lconfig -> nat -> machine -> Prop :=
           (shim (fn x) (lowered x) (context x)) = Some rs /\ SelectInstall.before_setup rt inner rs u
       | _ => False end) ->
     phase c (mkLConfig (placed fr st) cs (call_memory inner) fuel) pc u
-| running l pc u : frame_ready l -> (exists s, active_frame c s l u) -> phase c l pc u
+| running l pc u : frame_ready l -> (exists s, active_frame c s l u) -> item_start outputs md pc -> phase c l pc u
 | resuming l pc u rc d : resume_suffix pc ->
     (frame_ready l /\ result_window (lc_frame l) (lc_callers l) rc d pc /\
       pending_register (fun v => exists s, active_frame c s l v) rc d u) ->
@@ -631,7 +631,7 @@ Lemma finish_register c l pc u rc d :
   pending_register (fun v => exists s, active_frame c s l v) rc d u ->
   segment FileCall.owned FileCall.result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
 Proof.
-  intros lines last [Ready External Origin Path Map _ Roots Program] Frame (Here & Interior & Cut & Site) Pending.
+  intros lines last [Ready External Origin Path Map _ Roots Program] Frame (Here & Interior & [Cut Start] & Site) Pending.
   pose proof (resume_register _ a c ge lo pc u rc d l Pending) as Run.
   refine (placed_segment FileCall.owned FileCall.result a hs c ge lo (cuts outputs md) (rep outputs md inv)
     _ last l _ lines pc l u (rt_refl _ _ _) Here eq_refl Interior Run).
@@ -658,7 +658,7 @@ Lemma run_position x c s l pc u lines successor :
   (forall j, pc < j < pc + List.length lines -> cuts outputs md j = false) ->
   (forall dst next j, lreachable ge lo l next -> successor dst next ->
     destination (output_lines outputs) (pc + List.length lines) dst j ->
-    cuts outputs md j = true /\ (exists y, site outputs md y next j) /\ frame_ready next) ->
+    ordinary_cut outputs md j /\ (exists y, site outputs md y next j) /\ frame_ready next) ->
   segment FileCall.owned FileCall.result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
 Proof.
   intros (_ & _ & Listing & _) [Ready Outside Origin Path Map _ Roots Program]
@@ -669,11 +669,11 @@ Proof.
   refine (placed_segment FileCall.owned FileCall.result a hs c ge lo (cuts outputs md) (rep outputs md inv)
     _ _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl Interior (Impl pc Here)).
   intros dst next v j Reach [[Next Rep] [Effect Flow]] Dst.
-  destruct (Exit dst next j Reach Next Dst) as (Cut & Site & Frame).
+  destruct (Exit dst next j Reach Next Dst) as ([Cut Begin] & Site & Frame).
   split; [exact Cut|]. split; [exact Site|]. constructor; try assumption.
   - exists fuel,initial,first. split; [exact Neg|]. split; [exact Start|eapply rt_trans; eassumption].
   - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
-  - apply running; [exact Frame|exists s; eapply keep_frame; eassumption].
+  - apply running; [exact Frame|exists s; eapply keep_frame; eassumption|exact Begin].
   - eapply private_roots; [exact Ready|exact State|exact Rep|exact Roots|exact Effect|exact First|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|].
     intros K ro Meta Old. destruct Flow as (results & Local & Slots). destruct Program as (V & Plain & Reads & Env).
     eapply local_demands; [exact V|exact Plain|exact Reads|exact Env|exact Ready|exact Path|exact Local|exact Slots|

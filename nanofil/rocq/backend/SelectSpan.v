@@ -115,12 +115,12 @@ Proof.
   destruct (write_result md entry ge f (lowered x) rc st locals cs b locs rest j m fuel d W (SpanTest low high) [Tmp p] u v dst bit
     Skip Plan Ctx (or_introl eq_refl) Member Unique Place Saved Rep (proj1 Same) (proj1 (proj2 Same))
     (fun s => preserve_body _ _ s _ _ _ Same) Small Eval) as (next & Reach & [Next Active] & Effect & results & Steps & Flow).
-  exists next. split; [exact Reach|]. destruct (Exit None next _ Reach Next eq_refl) as [Cut' [Site' Frame]].
+  exists next. split; [exact Reach|]. destruct (Exit None next _ Reach Next eq_refl) as [[Cut' Begin] [Site' Frame]].
   rewrite Cut'. apply leaf. split; [exact Site'|]. constructor; try assumption.
   - destruct Path as (ticks & init & first & Neg & Start & Path). exists ticks,init,first.
     split; [exact Neg|]. split; [exact Start|eapply rt_trans; eassumption].
   - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
-  - apply running; [exact Frame|exists entry; eapply keep_frame; eassumption].
+  - apply running; [exact Frame|exists entry; eapply keep_frame; eassumption|exact Begin].
   - eapply private_roots; [exact Ready|exact State|exact Active|exact Roots|exact Effect|discriminate|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|].
     intros K' ro' Meta Old. destruct Program as (_ & _ & _ & Env).
     eapply local_demands; [exact Valid|exact Plain|exact Keep|exact Env|exact Ready|exact Path|exact Steps|exact Flow|

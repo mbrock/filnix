@@ -362,7 +362,7 @@ Definition boundaries x l pc lines successor :=
   (forall j, (pc < j < pc + List.length lines)%nat -> cuts outputs md j = false) /\
   (forall dst next j, lreachable ge (layout_of md) l next -> successor dst next ->
     destination (output_lines outputs) (pc + List.length lines)%nat dst j ->
-    cuts outputs md j = true /\ (exists y, site outputs md y next j) /\ frame_ready next).
+    ordinary_cut outputs md j /\ (exists y, site outputs md y next j) /\ frame_ready next).
 
 Definition let_sites accept (use : op -> class -> list value -> name -> class -> Prop) := forall x c l pc u ord eb off idx d k o args,
   action x = Instruction ord eb off (EPlain idx (PInst (FPlain (Let d k o args)))) ->
@@ -401,7 +401,7 @@ Proof.
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
-  destruct Phase as [inner fr st cs fuel pc u Frame _ _ _ _|l pc u Control [entry State]|l pc u r z Resume _ _].
+  destruct Phase as [inner fr st cs fuel pc u Frame _ _ _ _|l pc u Control [entry State] _|l pc u r z Resume _ _].
   - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
     unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].
     injection Frame as <-. cbn [lc_frame placed lf_at fr_at] in Point. destruct (variadic_func _); discriminate.

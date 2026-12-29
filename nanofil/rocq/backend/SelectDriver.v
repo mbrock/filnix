@@ -169,6 +169,11 @@ Definition resumes md x := numbered (fun pc l => if plan_call md l then [S pc] e
 
 Definition cuts md pc := existsb (fun x => existsb (Nat.eqb pc) (start x :: resumes md x)) (items md).
 
+(** A return address can lie inside an instruction. Ordinary control
+    flow must reach the start of an item before it can use the result. *)
+Definition item_start md pc := exists x, In x (items md) /\ pc = start x.
+Definition ordinary_cut md pc := cuts md pc = true /\ item_start md pc.
+
 (** A return address splits the item that contains the call. The
     prefix includes the call, and the suffix starts with the first
     instruction that the caller runs after the return. *)

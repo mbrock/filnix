@@ -501,7 +501,7 @@ Lemma suffix_site n b eb pre post : nth_error (fn_blocks (fn x)) n = Some b ->
   nth_error (allocated_blocks (lowered x)) n = Some eb -> aligned (lowered x) b eb (pre ++ post) ->
   let pc := S (length (before_block outputs (index x) (fn x) (lowered x) (context x) n)) +
     length (flat_map (reinst_lines (context x) (eb_label eb)) (flat_map chosen pre)) in
-  cuts outputs md pc = true /\ exists locs rest,
+  ordinary_cut outputs md pc /\ exists locs rest,
     flat_map source post ++ residual b (pre ++ post) = locs ++ rest /\ prepared_insts locs = [] /\
     forall l, lf_fn (lc_frame l) = fn x -> lf_at (lc_frame l) = Exec (b_label b) rest (b_jump b) ->
       exists y, site outputs md y l pc.
@@ -518,7 +518,7 @@ Proof.
   destruct (flat_map chosen post) as [|op ops] eqn:Chosen.
   - rewrite app_nil_r in Ops. assert (Y : In (make (Terminator n eb)) (items md)) by (apply Member,in_app_iff; right; now left).
     assert (Start : pc = start outputs (make (Terminator n eb))) by (unfold pc; rewrite <- Ops; reflexivity).
-    split; [apply (cut_member _ _ _ _ Y); auto|]. exists [],(flat_map source post ++ residual b (pre ++ post)).
+    split; [split; [apply (cut_member _ _ _ _ Y); auto|eexists; eauto]|]. exists [],(flat_map source post ++ residual b (pre ++ post)).
     split; [reflexivity|]. split; [reflexivity|]. intros l Fn Pt. exists (make (Terminator n eb)).
     split; [exact Y|]. split; [exact Fn|]. split; [exact Listed|]. unfold matches. rewrite Pt.
     split; [exact Start|]. exists b,pre,post. auto 8.
@@ -529,7 +529,7 @@ Proof.
     assert (Prefix : firstn k (eb_insts eb) = flat_map chosen pre).
     { unfold k. rewrite Ops,firstn_app,firstn_all,Nat.sub_diag. now rewrite app_nil_r. }
     assert (Start : pc = start outputs y) by (unfold pc; rewrite <- Prefix; reflexivity).
-    split; [apply (cut_member _ _ _ _ Y); auto|]. pose proof (intervals_cover _ Tail) as Cover. rewrite Chosen in Cover.
+    split; [split; [apply (cut_member _ _ _ _ Y); auto|exists y; auto]|]. pose proof (intervals_cover _ Tail) as Cover. rewrite Chosen in Cover.
     destruct (front_groups _ _ _ Cover) as (locs & front & rest & Src & Empty & One & Shape & More).
     set (before := pre ++ [Group locs []]). set (g := Group front [op]). set (after := [Group rest ops]).
     assert (Re : aligned (lowered x) b eb (before ++ g :: after)).
@@ -561,7 +561,7 @@ Qed.
 Theorem first_site outputs md i f pl rc b bs : In (Item i f pl rc Entry) (items md) ->
   listing outputs i f pl rc -> fn_blocks f = b :: bs ->
   let pc := S (length (head outputs i f pl rc)) in
-  cuts outputs md pc = true /\ exists locs rest, b_insts b = locs ++ rest /\ prepared_insts locs = [] /\
+  ordinary_cut outputs md pc /\ exists locs rest, b_insts b = locs ++ rest /\ prepared_insts locs = [] /\
     forall l, lf_fn (lc_frame l) = f -> lf_at (lc_frame l) = Exec (b_label b) rest (b_jump b) ->
       exists y, site outputs md y l pc.
 Proof.
