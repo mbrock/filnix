@@ -4,6 +4,9 @@ with ports;
   # Native libc cannot call back into the shell's checked getenv.
   (removeConfigureFlag "bash_cv_getenv_redef=yes")
   (configure "bash_cv_getenv_redef=no")
+  # The probe needs putenv. Keep FTLC's mktime for its native strftime;
+  # only the unbuilt strptime loadable calls mktime directly.
+  (configure "ac_cv_func_working_mktime=yes")
   # Checked FTLC compares the signedness of arguments and results across
   # translation units. Match the shared prototypes to the implementations.
   (use (old: {

@@ -20,6 +20,19 @@ static bool checked(const Function* f) {
             f->name == "sigdelset" || f->name == "sigaddset" || f->name == "sigismember" ||
             f->name == "setmntent" || f->name == "endmntent" || f->name == "getmntent" || f->name == "getmntent_r" ||
             f->name == "__ftl_mnt_field" || f->name == "hasmntopt" || f->name == "addmntent" ||
+            // The account parsers store interior pointers in records and member lists.
+            f->name == "__ftl_db_find" || f->name == "__ftl_db_split" || f->name == "__ftl_db_id" ||
+            f->name == "__ftl_pw_fill" || f->name == "__ftl_gr_fill" ||
+            f->name == "__ftl_getpw" || f->name == "__ftl_getgr" || f->name == "__ftl_getpw_r" || f->name == "__ftl_getgr_r" ||
+            f->name == "getpwnam" || f->name == "getpwuid" || f->name == "getgrnam" || f->name == "getgrgid" ||
+            f->name == "getpwnam_r" || f->name == "getpwuid_r" || f->name == "getgrnam_r" || f->name == "getgrgid_r" ||
+            f->name == "getpwent" || f->name == "setpwent" || f->name == "endpwent" ||
+            f->name == "getgrent" || f->name == "setgrent" || f->name == "endgrent" ||
+            // These wrappers forward directly to the corresponding checked stream calls.
+            f->name == "fputs_unlocked" || f->name == "fputc_unlocked" || f->name == "putc_unlocked" ||
+            f->name == "putchar_unlocked" || f->name == "fflush_unlocked" || f->name == "clearerr_unlocked" ||
+            f->name == "ferror_unlocked" || f->name == "feof_unlocked" || f->name == "fileno_unlocked" ||
+            f->name == "fread_unlocked" || f->name == "fwrite_unlocked" || f->name == "getchar_unlocked" ||
             f->name.starts_with("posix_spawn_file_actions_") || f->name == "__ftl_spawn_add" ||
             f->name == "FD_ZERO" || f->name == "FD_SET" || f->name == "FD_CLR" || f->name == "FD_ISSET" ||
             // C++ prelude methods share the caller's checked ABI. Only the
@@ -237,6 +250,8 @@ struct Images {
         // FTLC lowers simple printf calls to reads of two output counters.
         return !g.readonly && (!g.runtime_data || g.name == "__pz_token" || g.name == "__pz_signals" ||
                                g.name == "__ftl_mount" || g.name == "__ftl_mount_buf" ||
+                               g.name == "__ftl_pw" || g.name == "__ftl_gr" || g.name == "__ftl_pw_buf" ||
+                               g.name == "__ftl_gr_buf" || g.name == "__ftl_pw_ent" || g.name == "__ftl_gr_ent" ||
                                g.name == "__pz_workers" || g.name == "__pz_exits" || errno_cell(g) || g.name == "optind" ||
                                g.name == "optarg" || g.name == "opterr" || g.name == "optopt" ||
                                g.name == "__ftl_getopt_state" || g.name == "error_print_progname" ||

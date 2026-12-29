@@ -1610,6 +1610,7 @@ PZ_MODE(mkfifo, unsigned)
 PZ_MODE(chmod, unsigned)
 PZ_MODE(access, int)
 PZ_MODE(creat, int)
+PZ_MODE(truncate, long)
 #undef PZ_MODE
 
 #define PZ_PATHS(fn) int __pz_os_##fn(const char *a, const char *b, void *ad, void *bd) { \
@@ -1619,6 +1620,14 @@ PZ_PATHS(link)
 PZ_PATHS(symlink)
 PZ_PATHS(rename)
 #undef PZ_PATHS
+
+int __pz_os_renameat(int oldfd, const char *a, int newfd, const char *b, void *ad, void *bd) {
+    char *from = __pz_text(ad, a), *into = __pz_text(bd, b);
+    int status = renameat(oldfd, from, newfd, into);
+    free(from);
+    free(into);
+    return status;
+}
 
 int __pz_os_mknodat(int fd, const char *path, unsigned mode, unsigned long dev, void *d) {
     char *s = __pz_text(d, path);
@@ -3534,9 +3543,13 @@ char *__pz_checked_strpbrk(const char *s, const char *set) {
     return *s ? (char *)s : 0;
 }
 
+char *__pz_checked_stpcpy(char *d, const char *s) {
+    while ((*d++ = *s++)) {}
+    return d - 1;
+}
+
 char *__pz_checked_strcpy(char *d, const char *s) {
-    char *p = d;
-    while ((*p++ = *s++)) {}
+    __pz_checked_stpcpy(d, s);
     return d;
 }
 
