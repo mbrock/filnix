@@ -26,7 +26,7 @@ Local Open Scope Z_scope.
 Definition native_lower (symbols : name -> Z) (c : cap) : Z :=
   match c with
   | CNone => 0
-  | Obj base | Ro base => base
+  | Obj base | Ro base => addr base
   | Fn n | External n => symbols n
   end.
 

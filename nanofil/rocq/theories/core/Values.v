@@ -40,16 +40,22 @@ Open Scope Z_scope.
 
 (** A capability names an object by its [[identity]]. The model currently
     uses the object's base address as its identity. *)
-Abbreviation oid := Z (only parsing).
-
-(** Address arithmetic uses the first byte of the object. *)
-Definition addr (i : oid) : Z := i.
+#[projections(primitive)] Record oid := Oid { addr : Z }.
 
 (** Two capabilities can name the same object even if their access rights differ. *)
-Definition oid_eqb : oid -> oid -> bool := Z.eqb.
+Definition oid_eqb (i j : oid) : bool := Z.eqb (addr i) (addr j).
+
+Lemma oid_eqb_eq i j : oid_eqb i j = true <-> i = j.
+Proof. destruct i,j. unfold oid_eqb. rewrite Z.eqb_eq. simpl. intuition congruence. Qed.
+
+Lemma oid_eqb_neq i j : oid_eqb i j = false <-> i <> j.
+Proof. rewrite <- not_true_iff_false, oid_eqb_eq. reflexivity. Qed.
+
+Lemma oid_eqb_refl i : oid_eqb i i = true.
+Proof. apply oid_eqb_eq. reflexivity. Qed.
 
 (** A global object takes its identity from the address assigned at startup. *)
-Definition global_id (base : Z) : oid := base.
+Definition global_id (base : Z) : oid := Oid base.
 
 (** A [cap] is the [[capability]] that a pointer carries beside its
     integer address to identify which memory object, if any, the pointer
@@ -68,7 +74,7 @@ Inductive cap : Type :=
 Definition cap_eqb (c c' : cap) : bool :=
   match c, c' with
   | CNone, CNone => true
-  | Obj b, Obj b' | Ro b, Ro b' => Z.eqb b b'
+  | Obj b, Obj b' | Ro b, Ro b' => oid_eqb b b'
   | Fn f, Fn f' | External f, External f' => name_eqb f f'
   | _, _ => false
   end.

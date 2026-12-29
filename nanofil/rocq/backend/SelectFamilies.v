@@ -3129,7 +3129,7 @@ Proof.
   specialize (Root K ro Current).
   assert (Same : lw = base).
   { destruct Root as [[[Native _]|(z & obj & _ & _ & _ & Bad & _)]|(t & [= <-] & R & _)].
-    - inversion Native. unfold object_cap in *. destruct (ro lw); congruence.
+    - inversion Native as [|key reg F]. unfold object_cap in *. destruct (ro key); congruence.
     - unfold object_cap in Bad. destruct (ro z); discriminate.
     - congruence. }
   subst lw.

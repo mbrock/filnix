@@ -2,7 +2,7 @@
     for locals. We prove this by asking what the same machine call
     would do if the IR had already allocated that part of the [[frame]]. *)
 From Stdlib Require Import List String ZArith Lia.
-From Nanofil Require Import Syntax Memory Runtime.
+From Nanofil Require Import Syntax Values Memory Runtime.
 From Backend Require Import Amd64Word Amd64Machine Amd64Flow SelectFootprint SelectTerms SelectRuntime SelectLocalSpace.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -29,17 +29,17 @@ Proof.
   destruct Effect as [_ Reserve].
   destruct (Reserve _ (fun _ => false) (fun _ => 0) Alt ltac:(intros b obj Bad; contradiction)
     ltac:(constructor; intros; contradiction)) as (_ & (_ & _ & _ & Unused & Apart & _) & _).
-  specialize (Apart lo (mkRegion lo (lo+n) Stack Live) ltac:(simpl; now rewrite Z.eqb_refl)).
+  specialize (Apart (new_id m lo) (mkRegion (new_id m lo) (lo+n) Stack Live) ltac:(cbn [allocated m_regions object_region r_id]; now rewrite oid_eqb_refl)).
   fold base q in Apart. fold base in Unused. simpl in Unused.
   change (~ (base < lo+n /\ lo < base + req_extent q)) in Apart.
   assert (Extent : 0 <= req_extent q).
   { change (0 <= (get_reg S64 RSI v + 15) / 16 * 16). pose proof (get_reg_range S64 RSI v).
     apply Z.mul_nonneg_nonneg; [apply Z.div_pos|]; lia. }
-  destruct (Z.eqb_spec lo base); [discriminate|].
+  assert (lo <> base) by (exact (Unused _ (or_introl eq_refl))).
   split; [assumption|]. split; [assumption|]. split; [assumption|]. split; [assumption|].
   intros x Range. destruct (Clean x Range) as (Free & Outside & Zero). split.
-  - simpl. destruct (Z.eqb_spec base x); [lia|exact Free].
-  - split; [|exact Zero]. intros (d & r & At & Inside). simpl in At.
-    destruct (Z.eqb_spec base d); [injection At as <-; change (d <= x < base + req_extent q) in Inside; lia|].
+  - intros r [<-|Member]; [change (base <> x); lia|exact (Free r Member)].
+  - split; [|exact Zero]. intros (d & r & At & Inside). cbn [allocated m_regions object_region r_id] in At.
+    destruct (oid_eqb (new_id m base) d) eqn:E; [apply oid_eqb_eq in E; subst d; injection At as <-; change (base <= x < base + req_extent q) in Inside; lia|].
     apply Outside. now exists d,r.
 Qed.

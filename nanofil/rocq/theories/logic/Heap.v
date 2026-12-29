@@ -68,6 +68,14 @@ Inductive pval : Type :=
   | VCodec (c : term) | VStream (p : ptr) (pending : option (Z * list Z))
   | VGetopt (optarg : ptr) (optind : Z) | VStreamOpen (p : ptr).
 
+(** Iris needs a decidable comparison and a countable set of keys for
+    the objects whose bytes the proof owns. *)
+Instance oid_eq_dec : EqDecision oid.
+Proof. intros i j. destruct (oid_eqb i j) eqn:E; [left; apply oid_eqb_eq|right; apply oid_eqb_neq]; exact E. Defined.
+
+Instance oid_countable : Countable oid.
+Proof. refine (inj_countable' addr Oid _). by intros []. Qed.
+
 (** To use [piece] as the key type of a finite map, we first show that
     equality on pieces is decidable. *)
 Instance piece_eq_dec : EqDecision piece.
@@ -104,16 +112,16 @@ Qed.
 (** An object identity satisfies [registered] when it has an entry in the
     memory's region table, whether that object is currently live or has
     already been freed. *)
-Definition registered (m : mem) (b : Z) : Prop := object_region b (m_regions m) <> None.
+Definition registered (m : mem) (b : oid) : Prop := object_region b (m_regions m) <> None.
 
 (** When an object is freed in Fil-C, its region bounds collapse so later
     accesses trap, even though assertions may still hold leftover byte or
     capability pieces for it. The helper [in_live] requires a byte offset to
     lie within the object's bounds and satisfy a property only while the
     object remains live. *)
-Definition in_live (m : mem) (b o : Z) (P : Prop) : Prop :=
+Definition in_live (m : mem) (b : oid) (o : Z) (P : Prop) : Prop :=
   forall reg, object_region b (m_regions m) = Some reg -> r_life reg = Live ->
-    0 <= o /\ b + o < r_end reg /\ P.
+    0 <= o /\ addr b + o < r_end reg /\ P.
 
 (** A single piece and its recorded value satisfy [agree_piece] when they
     match physical memory. A live token must name a live object with that
@@ -126,8 +134,8 @@ Definition agree_piece (m : mem) (l : piece) (v : pval) : Prop :=
   match l, v with
   | PLive b, VLive reg => live_at m b reg
   | PLive b, VFreed => registered m b
-  | PByte b o, VByte x => registered m b /\ in_live m b o (m_bytes m (b + o) = x)
-  | PAux b o, VAux c => registered m b /\ in_live m b o (aux_holds m (b + o) c)
+  | PByte b o, VByte x => registered m b /\ in_live m b o (m_bytes m (addr b + o) = x)
+  | PAux b o, VAux c => registered m b /\ in_live m b o (aux_holds m (addr b + o) c)
   | PName _, VName _ _ => True
   | PName _, VCodec _ => True
   | PName _, VStream _ _ => True
@@ -168,7 +176,7 @@ Definition frame_ok (ks : list piece) (m m' : mem) : Prop :=
     object b spans eight consecutive byte pieces. The helper [cell] pairs
     those eight byte keys with the little-endian bytes of the 64-bit integer
     x. *)
-Definition cell (b o x : Z) : list (piece * pval) :=
+Definition cell (b : oid) (o x : Z) : list (piece * pval) :=
   map (fun i => (PByte b (o + i), VByte (byte_of x i))) [0; 1; 2; 3; 4; 5; 6; 7].
 
 (** When a step allocates or updates a list of pieces, [overwrite] inserts
@@ -183,8 +191,8 @@ Fixpoint overwrite (ps : list (piece * pval)) (h : gmap piece pval) : gmap piece
 (** When the allocator creates a new object at a base address, [obj_ps]
     builds its initial piece list: a live token for its region, together
     with a zero byte and an empty capability slot at every byte offset. *)
-Definition obj_ps (base : Z) (q : alloc_req) : list (piece * pval) :=
-  (PLive base, VLive (mkRegion base (base + req_extent q) (req_kind q) Live)) ::
+Definition obj_ps (base : oid) (q : alloc_req) : list (piece * pval) :=
+  (PLive base, VLive (mkRegion base (addr base + req_extent q) (req_kind q) Live)) ::
   ((fun i => (PByte base i, VByte 0)) <$> seqZ 0 (req_extent q)) ++
   ((fun i => (PAux base i, VAux CNone)) <$> seqZ 0 (req_extent q)).
 
@@ -249,12 +257,12 @@ Definition checked_piece (m : mem) (l : piece) (v : pval) : Prop :=
   | PLive b, VLive reg => live_at m b reg
   | PByte b o, VByte x =>
     match object_region b (m_regions m) with
-    | Some reg => r_life reg = Live -> 0 <= o /\ b + o < r_end reg /\ m_bytes m (b + o) = x
+    | Some reg => r_life reg = Live -> 0 <= o /\ addr b + o < r_end reg /\ m_bytes m (addr b + o) = x
     | None => False
     end
   | PAux b o, VAux c =>
     match object_region b (m_regions m) with
-    | Some reg => r_life reg = Live -> 0 <= o /\ b + o < r_end reg /\ m_aux m (b + o) = c
+    | Some reg => r_life reg = Live -> 0 <= o /\ addr b + o < r_end reg /\ m_aux m (addr b + o) = c
     | None => False
     end
   | PName _, VName _ _ | PName _, VCodec _ | PName _, VGetopt _ _ => True
@@ -279,7 +287,7 @@ Qed.
 Instance checked_piece_dec m l v : Decision (checked_piece m l v).
 Proof.
   pose (eqr := (ltac:(intros x y; change ({x = y} + {x <> y});
-    decide equality; try apply Z.eq_dec; decide equality) : EqDecision region)).
+    decide equality; try apply Z.eq_dec; try apply oid_eq_dec; decide equality) : EqDecision region)).
   pose (eql := (ltac:(intros x y; change ({x = y} + {x <> y});
     decide equality) : EqDecision life)).
   pose (eqt := (ltac:(intros x y; change ({x = y} + {x <> y});
@@ -287,7 +295,7 @@ Proof.
       [left; apply term_eqb_eq; exact E |
        right; intros ->; rewrite term_eqb_refl in E; discriminate]) : EqDecision term)).
   pose (eqc := (ltac:(intros x y; change ({x = y} + {x <> y});
-    decide equality; first [apply eqt | apply Z.eq_dec]) : EqDecision cap)).
+    decide equality; first [apply eqt | apply oid_eq_dec]) : EqDecision cap)).
   destruct l, v; cbn [checked_piece]; try apply _;
     destruct (object_region b (m_regions m)); apply _.
 Defined.
@@ -358,7 +366,7 @@ Proof.
   - rewrite Hb. tauto.
   - intros [Hreg Hin]. split; [exact Hreg|]. intros reg E L.
     destruct (Hin reg E L) as (Ho & He & Hx). split; [exact Ho|]. split; [exact He|].
-    exact (aux_holds_moves m m' (b + o) c Hr Ha Hx).
+    exact (aux_holds_moves m m' (addr b + o) c Hr Ha Hx).
 Qed.
 
 (** Because distinct live objects never overlap in memory, an in-bounds byte
@@ -366,7 +374,7 @@ Qed.
     another live object. *)
 Lemma live_apart m b reg b' reg' a a' :
   live_disjoint m -> live_at m b reg -> live_at m b' reg' -> b <> b' ->
-  b <= a < r_end reg -> b' <= a' < r_end reg' -> a <> a'.
+  addr b <= a < r_end reg -> addr b' <= a' < r_end reg' -> a <> a'.
 Proof. intros Hd H H' Hne Ha Ha'. destruct (Hd b reg b' reg' H H' Hne); lia. Qed.
 
 (** Because live objects in Fil-C never overlap, writing an 8-byte integer
@@ -374,7 +382,7 @@ Proof. intros Hd H H' Hne Ha Ha'. destruct (Hd b reg b' reg' H H' Hne); lia. Qed
     piece outside those eight byte keys therefore continues to match
     physical memory after the store. *)
 Lemma frame_store_bytes ks m b reg o a x :
-  live_disjoint m -> live_at m b reg -> 0 <= o -> b + o + 8 <= r_end reg -> a = b + o ->
+  live_disjoint m -> live_at m b reg -> 0 <= o -> addr b + o + 8 <= r_end reg -> a = addr b + o ->
   (forall i, 0 <= i < 8 -> PByte b (o + i) ∈ ks) ->
   frame_ok ks m (store_bytes m a 8 x).
 Proof.
@@ -387,7 +395,7 @@ Proof.
     destruct Ha as [Hr Hin]. split; [exact Hr|]. intros reg' E L.
     destruct (Hin reg' E L) as (Ho' & He' & Hb). split; [exact Ho'|]. split; [exact He'|].
     rewrite store_bytes_other; [exact Hb|]. intros Hin'.
-    destruct (Z.eq_dec b' b) as [->|Hne].
+    destruct (decide (b' = b)) as [->|Hne].
     + apply Hn. replace o' with (o + (o' - o)) by lia. apply Hks. lia.
     + destruct (Hd b reg b' reg' Hl (conj E L)); [congruence| |]; lia.
   - unfold registered, in_live, aux_holds in *. rewrite !regions_store_bytes aux_store_bytes. exact Ha.
@@ -397,7 +405,7 @@ Qed.
     alters that single offset in shadow memory. Every recorded piece outside
     that capability key therefore continues to match physical memory. *)
 Lemma frame_store_aux ks m b reg o a c :
-  live_disjoint m -> live_at m b reg -> 0 <= o -> b + o < r_end reg -> a = b + o -> PAux b o ∈ ks ->
+  live_disjoint m -> live_at m b reg -> 0 <= o -> addr b + o < r_end reg -> a = addr b + o -> PAux b o ∈ ks ->
   frame_ok ks m (store_aux m a c).
 Proof.
   intros Hd Hl Ho He -> Hk l v Hn Ha.
@@ -410,8 +418,8 @@ Proof.
     destruct Ha as [Hr Hin]. split; [exact Hr|]. intros reg' E L.
     destruct (Hin reg' E L) as (Ho' & He' & Hx). split; [exact Ho'|]. split; [exact He'|].
     rewrite aux_store_aux.
-    assert (Hne : (b' + o' =? b + o) = false).
-    { apply Z.eqb_neq. destruct (Z.eq_dec b' b) as [->|Hne].
+    assert (Hne : (addr b' + o' =? addr b + o) = false).
+    { apply Z.eqb_neq. destruct (decide (b' = b)) as [->|Hne].
       - intros Heq. apply Hn. replace o' with o by lia. exact Hk.
       - destruct Hl as [El Ll]. destruct (Hd b reg b' reg' (conj El Ll) (conj E L)); [congruence| |]; lia. }
     rewrite Hne. exact Hx.
@@ -423,15 +431,15 @@ Qed.
     physical memory. *)
 Lemma frame_within ks m m' b reg :
   m_regions m' = m_regions m -> live_disjoint m -> live_at m b reg ->
-  (forall a, (b <= a < r_end reg -> PByte b (a - b) ∉ ks) -> m_bytes m' a = m_bytes m a) ->
-  (forall a, (b <= a < r_end reg -> PAux b (a - b) ∉ ks) -> m_aux m' a = m_aux m a) ->
+  (forall a, (addr b <= a < r_end reg -> PByte b (a - addr b) ∉ ks) -> m_bytes m' a = m_bytes m a) ->
+  (forall a, (addr b <= a < r_end reg -> PAux b (a - addr b) ∉ ks) -> m_aux m' a = m_aux m a) ->
   frame_ok ks m m'.
 Proof.
   intros Hr Hd Hl Hb Hx l v Hn Ha.
-  assert (Hout : forall b' o' reg', live_at m b' reg' -> 0 <= o' -> b' + o' < r_end reg' ->
-            b <= b' + o' < r_end reg -> b' = b /\ b' + o' - b = o').
-  { intros b' o' reg' Hl' Ho He Hin. destruct (Z.eq_dec b' b) as [->|Hne]; [split; [reflexivity|lia]|].
-    exfalso. exact (live_apart m b reg b' reg' (b' + o') (b' + o') Hd Hl Hl' (not_eq_sym Hne) Hin
+  assert (Hout : forall b' o' reg', live_at m b' reg' -> 0 <= o' -> addr b' + o' < r_end reg' ->
+            addr b <= addr b' + o' < r_end reg -> b' = b /\ addr b' + o' - addr b = o').
+  { intros b' o' reg' Hl' Ho He Hin. destruct (decide (b' = b)) as [->|Hne]; [split; [reflexivity|lia]|].
+    exfalso. exact (live_apart m b reg b' reg' (addr b' + o') (addr b' + o') Hd Hl Hl' (not_eq_sym Hne) Hin
                       ltac:(lia) eq_refl). }
   destruct l as [b'|b' o'|b' o'|k], v as [reg'|y|c| |q t|cd|sq sp|ga gi|op]; cbn [agree_piece] in Ha |- *; try contradiction;
     try exact I.
@@ -464,14 +472,14 @@ Proof. intros Hs H l v Hn Ha. apply H; [|exact Ha]. intros Hin. apply Hn, Hs, Hi
     memory, loading 8 bytes from that offset returns the cell's 64-bit
     integer value modulo 2^64. *)
 Lemma cell_load m b reg o x a :
-  live_at m b reg -> all_agree m (cell b o x) -> a = b + o -> load_bytes m a 8 = x mod 2 ^ 64.
+  live_at m b reg -> all_agree m (cell b o x) -> a = addr b + o -> load_bytes m a 8 = x mod 2 ^ 64.
 Proof.
   intros [E L] Hc ->. rewrite all_agree_cell in Hc.
   assert (Hagree : forall i, 0 <= i < 8 ->
-            m_bytes m (b + o + i) = m_bytes (store_bytes m (b + o) 8 x) (b + o + i)).
+            m_bytes m (addr b + o + i) = m_bytes (store_bytes m (addr b + o) 8 x) (addr b + o + i)).
   { intros i Hi. rewrite stored_byte; [|exact Hi]. destruct (Hc i Hi) as [_ Hin].
-    destruct (Hin reg E L) as (_ & _ & Hb). replace (b + o + i) with (b + (o + i)) by lia. exact Hb. }
-  rewrite (load_bytes_agree m (store_bytes m (b + o) 8 x) (b + o) 8); [|lia|exact Hagree].
+    destruct (Hin reg E L) as (_ & _ & Hb). replace (addr b + o + i) with (addr b + (o + i)) by lia. exact Hb. }
+  rewrite (load_bytes_agree m (store_bytes m (addr b + o) 8 x) (addr b + o) 8); [|lia|exact Hagree].
   rewrite stored_bytes_value; [|lia]. reflexivity.
 Qed.
 
@@ -479,28 +487,28 @@ Qed.
     [cell] inside a live object returns the low n bytes of the cell's
     integer value. *)
 Lemma cell_load_low m b reg o x a n :
-  live_at m b reg -> all_agree m (cell b o x) -> a = b + o -> 0 <= n <= 8 ->
+  live_at m b reg -> all_agree m (cell b o x) -> a = addr b + o -> 0 <= n <= 8 ->
   load_bytes m a n = x mod 2 ^ (8 * n).
 Proof.
   intros [E L] Hc -> Hn. rewrite all_agree_cell in Hc.
-  rewrite (load_bytes_agree m (store_bytes m (b + o) n x) (b + o) n); [|lia|].
+  rewrite (load_bytes_agree m (store_bytes m (addr b + o) n x) (addr b + o) n); [|lia|].
   - rewrite stored_bytes_value; [|lia]. rewrite Z.pow_mul_r; [reflexivity|lia|lia].
   - intros i Hi. rewrite stored_byte; [|exact Hi]. destruct (Hc i ltac:(lia)) as [_ Hin].
-    destruct (Hin reg E L) as (_ & _ & Hb). replace (b + o + i) with (b + (o + i)); [exact Hb|lia].
+    destruct (Hin reg E L) as (_ & _ & Hb). replace (addr b + o + i) with (addr b + (o + i)); [exact Hb|lia].
 Qed.
 
 (** Writing an 8-byte integer at an in-bounds offset of a live object makes
     the updated [cell] agree with the new memory while preserving agreement
     for every piece outside those eight byte keys. *)
 Lemma cell_store_ok m b reg o a x :
-  live_disjoint m -> live_at m b reg -> 0 <= o -> b + o + 8 <= r_end reg -> a = b + o ->
+  live_disjoint m -> live_at m b reg -> 0 <= o -> addr b + o + 8 <= r_end reg -> a = addr b + o ->
   all_agree (store_bytes m a 8 x) (cell b o x) /\ frame_ok (cell b o x).*1 m (store_bytes m a 8 x).
 Proof.
   intros Hd Hl Ho He Ha. split.
   - apply all_agree_cell. intros i Hi. cbn [agree_piece]. unfold registered, in_live.
     rewrite regions_store_bytes. destruct Hl as [E L]. split; [congruence|].
     intros reg' E' _. rewrite E in E'. injection E' as <-.
-    split; [lia|]. split; [lia|]. subst a. replace (b + (o + i)) with (b + o + i) by lia.
+    split; [lia|]. split; [lia|]. subst a. replace (addr b + (o + i)) with (addr b + o + i) by lia.
     apply stored_byte. exact Hi.
   - eapply frame_store_bytes; [exact Hd|exact Hl|exact Ho|exact He|exact Ha|].
     intros i Hi. apply cell_keys, Hi.
@@ -512,13 +520,13 @@ Qed.
     and 8-byte cell agree with the new pointer while leaving all other
     pieces unchanged. *)
 Lemma ptr_store_ok m b reg a c x :
-  live_disjoint m -> live_at m b reg -> b + 8 <= r_end reg -> a = b ->
+  live_disjoint m -> live_at m b reg -> addr b + 8 <= r_end reg -> a = addr b ->
   m_regions (store_bytes (store_aux m a c) a 8 x) = m_regions m /\
   all_agree (store_bytes (store_aux m a c) a 8 x) ([(PLive b, VLive reg); (PAux b 0, VAux c)] ++ cell b 0 x) /\
   frame_ok ([(PLive b, VLive reg); (PAux b 0, VAux c)] ++ cell b 0 x).*1 m (store_bytes (store_aux m a c) a 8 x).
 Proof.
-  intros Hd Hl He ->. set (m1 := store_aux m b c).
-  destruct (cell_store_ok m1 b reg 0 b x Hd Hl ltac:(lia) ltac:(lia) ltac:(lia)) as [Hc Hf].
+  intros Hd Hl He ->. set (m1 := store_aux m (addr b) c).
+  destruct (cell_store_ok m1 b reg 0 (addr b) x Hd Hl ltac:(lia) ltac:(lia) ltac:(lia)) as [Hc Hf].
   split; [reflexivity|]. split.
   - apply all_agree_app. split; [|exact Hc]. cbn [all_agree fst snd agree_piece].
     split; [|split; [|exact I]].
@@ -526,7 +534,7 @@ Proof.
     + unfold registered, in_live, aux_holds. rewrite regions_store_bytes aux_store_bytes.
       unfold m1. rewrite regions_store_aux aux_store_aux. destruct Hl as [E L].
       split; [congruence|]. intros reg' E' _. rewrite E in E'. injection E' as <-.
-      split; [lia|]. split; [lia|]. left. replace (b + 0 =? b) with true; [reflexivity|].
+      split; [lia|]. split; [lia|]. left. replace (addr b + 0 =? addr b) with true; [reflexivity|].
       symmetry. apply Z.eqb_eq. lia.
   - apply (frame_ok_trans _ m m1).
     + apply (frame_store_aux _ m b reg 0); [exact Hd|exact Hl|lia|lia|lia|].
@@ -592,15 +600,15 @@ Qed.
 (** When a new object is allocated at a [[fresh]] base address, every
     initial piece in [obj_ps] agrees with the post-allocation memory. *)
 Lemma obj_ps_agree m q base l v :
-  Memory.fresh m q base -> 0 <= req_extent q -> (l, v) ∈ obj_ps base q -> agree_piece (allocated m q base) l v.
+  Memory.fresh m q base -> 0 <= req_extent q -> (l, v) ∈ obj_ps (new_id m base) q -> agree_piece (allocated m q base) l v.
 Proof.
   intros Hf Hq Hin. destruct Hf as (_ & _ & _ & _ & _ & Hz). unfold obj_ps in Hin.
   apply elem_of_cons in Hin as [[= -> ->] | Hin].
-  - cbn [agree_piece]. unfold live_at. rewrite object_region_allocated Z.eqb_refl. split; reflexivity.
+  - cbn [agree_piece]. unfold live_at. rewrite object_region_allocated oid_eqb_refl. split; reflexivity.
   - apply elem_of_app in Hin as [Hin | Hin]; apply list_elem_of_fmap in Hin as (i & [= -> ->] & Hi);
       apply elem_of_seqZ in Hi; cbn [agree_piece]; unfold registered, in_live;
-      rewrite object_region_allocated Z.eqb_refl; (split; [discriminate|]);
-      intros reg' [= <-] _; cbn [r_end]; (split; [lia|]); (split; [lia|]);
+      rewrite object_region_allocated oid_eqb_refl; (split; [discriminate|]);
+      intros reg' [= <-] _; cbn [r_end addr new_id]; (split; [lia|]); (split; [lia|]);
       destruct (Hz (base + i) ltac:(lia)) as [Hb Ha].
     + exact Hb.
     + left. exact Ha.
@@ -610,22 +618,22 @@ Qed.
     existing regions unchanged, so any capability that pointed to a freed
     object before the allocation still points to a freed object afterward. *)
 Lemma freed_in_allocated m q base c :
-  object_region base (m_regions m) = None -> freed_in (m_regions m) c -> freed_in (m_regions (allocated m q base)) c.
+  object_region (new_id m base) (m_regions m) = None -> freed_in (m_regions m) c -> freed_in (m_regions (allocated m q base)) c.
 Proof.
   intros Hn (b & reg & Hc & E & L). exists b, reg. split; [exact Hc|]. split; [|exact L].
-  rewrite object_region_allocated. destruct (Z.eqb_spec base b) as [<-|]; [congruence|exact E].
+  rewrite object_region_allocated. destruct (oid_eqb (new_id m base) b) eqn:Eq; [apply oid_eqb_eq in Eq; subst b|]; [congruence|exact E].
 Qed.
 
 (** Likewise, if dereferencing a capability already trapped like a freed
     object before a new allocation at an unused base address, it continues
     to trap after the allocation. *)
 Lemma traps_as_freed_allocated m q base c :
-  object_region base (m_regions m) = None -> traps_as_freed (m_regions m) c ->
+  object_region (new_id m base) (m_regions m) = None -> traps_as_freed (m_regions m) c ->
   traps_as_freed (m_regions (allocated m q base)) c.
 Proof.
   intros Hn H a size r align Hs. rewrite <- (H a size r align Hs). unfold cap_access_res.
   destruct c as [|b|b|f|n]; try reflexivity;
-    (rewrite object_region_allocated; destruct (Z.eqb_spec base b) as [<-|]; [|reflexivity]);
+    (rewrite object_region_allocated; destruct (oid_eqb (new_id m base) b) eqn:Eq; [apply oid_eqb_eq in Eq; subst b|]; [|reflexivity]);
     specialize (H a size r align Hs); unfold cap_access_res in H; rewrite Hn in H; discriminate.
 Qed.
 
@@ -634,12 +642,12 @@ Qed.
     Every recorded piece from before the allocation therefore still matches
     physical memory. *)
 Lemma agree_piece_allocated m q base l v :
-  object_region base (m_regions m) = None -> agree_piece m l v -> agree_piece (allocated m q base) l v.
+  object_region (new_id m base) (m_regions m) = None -> agree_piece m l v -> agree_piece (allocated m q base) l v.
 Proof.
   intros Hn.
   assert (Ho : forall b, object_region b (m_regions m) <> None ->
             object_region b (m_regions (allocated m q base)) = object_region b (m_regions m)).
-  { intros b Hb. rewrite object_region_allocated. destruct (Z.eqb_spec base b) as [<-|]; [contradiction|reflexivity]. }
+  { intros b Hb. rewrite object_region_allocated. destruct (oid_eqb (new_id m base) b) eqn:Eq; [apply oid_eqb_eq in Eq; subst b|]; [contradiction|reflexivity]. }
   destruct l as [b|b o|b o|k], v as [reg|x|c| |p t|cd|sq sp|ga gi|op]; cbn [agree_piece]; try tauto;
     unfold live_at, registered, in_live.
   - intros [E L]. rewrite Ho; [|congruence]. auto.

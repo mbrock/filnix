@@ -135,7 +135,7 @@ Lemma relocation_return w md rt c l v t K ro arrays :
   rooted w K v (word_at v (top v + 8)) (lc_mem l) ->
   thread_call 0 (Some (top v + 8)) v t /\ word_at t (top v + 8) = word_at v (top v + 8) /\
   active (lock_state w (bytes t) (reg64_at v RDI)) = active (lock_state w (bytes v) (reg64_at v RDI)) /\
-  exists (K' : Z -> Prop) (ro' : Z -> bool) arrays',
+  exists (K' : oid -> Prop) (ro' : oid -> bool) arrays',
     growth (lc_mem l) K K' ro ro' /\ retained_on w md c l t K' ro' arrays'.
 Proof.
   intros Ready Prefix H Valid Loan Call State Roots.
@@ -158,9 +158,9 @@ Lemma end_return w md rt c l v t K ro arrays n g flag :
   stack_word v 0 None (top v + 8) ->
   thread_call 0 None v t /\ word_at t (top v + 8) = word_at v (top v + 8) /\
   lock_state w (bytes t) (reg64_at v RDI) = released /\ published t g /\
-  exists (K' : Z -> Prop) (ro' : Z -> bool) arrays',
+  exists (K' : oid -> Prop) (ro' : oid -> bool) arrays',
     growth (lc_mem l) K K' ro ro' /\ retained_on w md c l t K' ro' arrays' /\
-    K' (payload_base g) /\ native_root (lc_mem l) ro' (payload_base g) (object_cap (payload_base g) flag).
+    K' (global_id (payload_base g)) /\ native_root (lc_mem l) ro' (payload_base g) (object_cap (global_id (payload_base g)) flag).
 Proof.
   intros Ready Prefix H Valid Loan Call State Entry Active Word.
   destruct (end_ok _ _ H v t Valid Call) as (Conv & _ & Same).
@@ -175,7 +175,7 @@ Proof.
   destruct Hit as (_ & _ & Left & Right). pose proof (payload_range _ _ _ _ _ H Entry).
   destruct (data_at _ _ _ _ _ _ _ _ Next _ _ _ Entry) as (_ & _ & Pair).
   destruct (Pair ltac:(lia) ltac:(lia)) as (_ & _ & Kept & RO & obj & Found & _).
-  split; [exact Kept|]. rewrite <- RO. now apply RegionRoot with obj.
+  split; [exact Kept|]. rewrite <- RO. exact (RegionRoot _ _ _ _ Found).
 Qed.
 
 (** In a single file every instruction follows the file machine.

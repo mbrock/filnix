@@ -66,21 +66,21 @@ Record ready (w : world) md c : Prop := {
     represents_memory w t m /\
     lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
   (** A scalar store changes the payload on both machines. *)
-  payload_stable : forall v t m (K : Z -> Prop) ro arrays b obj a z value,
+  payload_stable : forall v t m (K : oid -> Prop) ro arrays b obj a z value,
     represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
-    r_life obj = Live -> b <= a -> a + Z.of_nat (size_bytes z) <= r_end obj -> mapped t = mapped v ->
+    r_life obj = Live -> addr b <= a -> a + Z.of_nat (size_bytes z) <= r_end obj -> mapped t = mapped v ->
     (forall x, bytes t x = write_at z (bytes v) a value x) ->
     represents_memory w t (store_bytes m a (Z.of_nat (size_bytes z)) value) /\
     lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
   (** GIMSO requires the world's memory relation to survive a pointer
       store as well. The processor writes the [[lower]] first and then
       the address. The relation must hold again after both writes. *)
-  pointer_stable : forall v t m (K : Z -> Prop) ro arrays b obj a p lw,
+  pointer_stable : forall v t m (K : oid -> Prop) ro arrays b obj a p lw,
     represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
-    r_life obj = Live -> pointer_position b obj a -> arrays b <> 0 -> ro b = false ->
+    r_life obj = Live -> pointer_position (addr b) obj a -> arrays b <> 0 -> ro b = false ->
     access_res m a (Obj b) 8 Write 8 = Some ok -> home_lower w K m ro v lw (ptr_cap p) ->
     0 <= ptr_addr p < 2^64 -> mapped t = mapped v ->
-    (forall x, bytes t x = write_at S64 (write_at S64 (bytes v) (arrays b + (a-b)) lw) a (ptr_addr p) x) ->
+    (forall x, bytes t x = write_at S64 (write_at S64 (bytes v) (arrays b + (a-addr b)) lw) a (ptr_addr p) x) ->
     represents_memory w t (store_aux (store_bytes m a 8 (ptr_addr p)) a (ptr_cap p)) /\
     lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
   accepts_site : forall rt code (addrs : line_addresses rt code), sites_for w md c addrs
@@ -90,7 +90,7 @@ Record arena_history v m : Prop := {
   arena_bytes : forall x, 0 <= m_bytes m x < 256 /\ m_aux m x = CNone /\
     (m_bytes m x = 0 \/ exists b, slot_base b /\ b < cursor v /\ b <= x < b+16);
   arena_used : forall b obj, object_region b (m_regions m) = Some obj ->
-    slot_base b /\ b < cursor v /\ obj = slot_object b
+    slot_base (addr b) /\ addr b < cursor v /\ obj = slot_object (addr b)
 }.
 End Prior.
 

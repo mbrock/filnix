@@ -56,7 +56,7 @@ Open Scope list_scope.
 (** An integer cell agreeing with a live object's memory occupies eight
     bytes entirely within that object's bounds, as [cell_bounds] proves. *)
 Lemma cell_bounds m b reg o x :
-  live_at m b reg -> all_agree m (cell b o x) -> 0 <= o /\ b + o + 8 <= r_end reg.
+  live_at m b reg -> all_agree m (cell b o x) -> 0 <= o /\ addr b + o + 8 <= r_end reg.
 Proof.
   intros [E L] Hc. rewrite all_agree_cell in Hc.
   destruct (Hc 0 ltac:(lia)) as [_ H0]. destruct (Hc 7 ltac:(lia)) as [_ H7].
@@ -68,13 +68,13 @@ Qed.
     The lemma [aux_piece_holds] relates an owned shadow entry to its
     actual slot through [aux_holds], which allows that restricted replacement. *)
 Lemma aux_piece_holds m b reg o c :
-  live_at m b reg -> agree_piece m (PAux b o) (VAux c) -> aux_holds m (b + o) c.
+  live_at m b reg -> agree_piece m (PAux b o) (VAux c) -> aux_holds m (addr b + o) c.
 Proof. intros [E L] [_ H]. destruct (H reg E L) as (_ & _ & Hx). exact Hx. Qed.
 
 (** Every byte of an eight-byte range bounded by a live object's
     region belongs to an object, as [in_object_live] establishes. *)
 Lemma in_object_live m b reg a :
-  live_at m b reg -> b <= a -> a + 8 <= r_end reg -> forall x, a <= x < a + 8 -> in_object m x.
+  live_at m b reg -> addr b <= a -> a + 8 <= r_end reg -> forall x, a <= x < a + 8 -> in_object m x.
 Proof. intros [E _] H1 H2 x Hx. exists b, reg. split; [exact E | lia]. Qed.
 
 (** Storing a pointer writes its capability slot and eight address
@@ -82,14 +82,14 @@ Proof. intros [E _] H1 H2 x Hx. exists b, reg. split; [exact E | lia]. Qed.
     The lemma [pcell_store_ok] establishes this update at any offset
     whose complete address cell lies inside the live object. *)
 Lemma pcell_store_ok m b reg o a c x :
-  live_disjoint m -> live_at m b reg -> 0 <= o -> b + o + 8 <= r_end reg -> a = b + o ->
+  live_disjoint m -> live_at m b reg -> 0 <= o -> addr b + o + 8 <= r_end reg -> a = addr b + o ->
   all_agree (store_bytes (store_aux m a c) a 8 x) ((PAux b o, VAux c) :: cell b o x) /\
   frame_ok ((PAux b o, VAux c) :: cell b o x).*1 m (store_bytes (store_aux m a c) a 8 x).
 Proof.
-  intros Hd Hl Ho He ->. set (m1 := store_aux m (b + o) c).
+  intros Hd Hl Ho He ->. set (m1 := store_aux m (addr b + o) c).
   assert (Hd1 : live_disjoint m1) by (apply (live_disjoint_regions m); [reflexivity|exact Hd]).
   assert (Hl1 : live_at m1 b reg) by (apply (live_at_regions m); [reflexivity|exact Hl]).
-  destruct (cell_store_ok m1 b reg o (b + o) x Hd1 Hl1 Ho He eq_refl) as [Hc Hf].
+  destruct (cell_store_ok m1 b reg o (addr b + o) x Hd1 Hl1 Ho He eq_refl) as [Hc Hf].
   split.
   - cbn [all_agree fst snd]. split; [|exact Hc]. cbn [agree_piece].
     unfold registered, in_live. rewrite regions_store_bytes regions_store_aux.
@@ -115,13 +115,13 @@ Qed.
     runtime's restriction on ordinary memory updates. *)
 Lemma free_heap_kept m b reg rs :
   live_at m b reg -> r_kind reg = Heap ->
-  replace_region b (mkRegion b b Heap Freed) (m_regions m) = Some rs ->
+  replace_region b (mkRegion b (addr b) Heap Freed) (m_regions m) = Some rs ->
   kept m (mkMem (m_bytes m) rs (m_aux m)).
 Proof.
   intros [E L] Hk Hr. split; [|intros a _; split; reflexivity].
   intros b' reg' E'. cbn [m_regions] in E'. rewrite (object_region_replace _ _ _ _ b' Hr eq_refl) in E'.
-  destruct (Z.eqb_spec b' b) as [->|Hne].
-  - injection E' as <-. exists reg. split; [exact E|]. right. split; [exact L|]. rewrite Hk. reflexivity.
+  destruct (oid_eqb b' b) eqn:Eq.
+  - apply oid_eqb_eq in Eq. subst b'. injection E' as <-. exists reg. split; [exact E|]. right. split; [exact L|]. rewrite Hk. reflexivity.
   - exists reg'. split; [exact E'|]. left. reflexivity.
 Qed.
 
@@ -131,25 +131,25 @@ Qed.
     the object is live, so they remain valid without authorizing further access. *)
 Lemma agree_piece_free m b reg rs l v :
   live_at m b reg -> r_kind reg = Heap ->
-  replace_region b (mkRegion b b Heap Freed) (m_regions m) = Some rs ->
+  replace_region b (mkRegion b (addr b) Heap Freed) (m_regions m) = Some rs ->
   l <> PLive b -> agree_piece m l v -> agree_piece (mkMem (m_bytes m) rs (m_aux m)) l v.
 Proof.
   intros Hl Hk Hr Hn Ha. set (m' := mkMem (m_bytes m) rs (m_aux m)).
   assert (Hs : region_step m m') by exact (proj1 (free_heap_kept m b reg rs Hl Hk Hr)).
   assert (Ho : forall b', object_region b' (m_regions m') =
-                          if Z.eqb b' b then Some (mkRegion b b Heap Freed) else object_region b' (m_regions m))
+                          if oid_eqb b' b then Some (mkRegion b (addr b) Heap Freed) else object_region b' (m_regions m))
     by (intros b'; exact (object_region_replace _ _ _ _ b' Hr eq_refl)).
   assert (Hi : ids m m').
-  { intros b' reg' E. rewrite Ho. destruct (Z.eqb b' b); [eexists; reflexivity | exists reg'; exact E]. }
+  { intros b' reg' E. rewrite Ho. destruct (oid_eqb b' b); [eexists; reflexivity | exists reg'; exact E]. }
   assert (Hreg : forall b', registered m b' -> registered m' b').
-  { unfold registered. intros b' H. rewrite Ho. destruct (Z.eqb b' b); [discriminate | exact H]. }
+  { unfold registered. intros b' H. rewrite Ho. destruct (oid_eqb b' b); [discriminate | exact H]. }
   assert (Hlive : forall b' o P, in_live m b' o P -> in_live m' b' o P).
-  { intros b' o P H reg' E L. rewrite Ho in E. destruct (Z.eqb_spec b' b) as [->|Hne].
+  { intros b' o P H reg' E L. rewrite Ho in E. destruct (oid_eqb b' b).
     - injection E as <-. discriminate L.
     - exact (H reg' E L). }
   destruct l as [b'|b' o|b' o|k], v as [reg'|y|c| |q t|cd|sq sp|ga gi|op]; cbn [agree_piece] in Ha |- *; try contradiction;
     try exact I.
-  - destruct Ha as [E L]. split; [|exact L]. rewrite Ho. destruct (Z.eqb_spec b' b) as [->|]; [congruence|exact E].
+  - destruct Ha as [E L]. split; [|exact L]. rewrite Ho. destruct (oid_eqb b' b) eqn:Eq; [apply oid_eqb_eq in Eq; congruence|exact E].
   - exact (Hreg _ Ha).
   - destruct Ha as [Hr' Hin]. split; [exact (Hreg _ Hr')|]. exact (Hlive _ _ _ Hin).
   - destruct Ha as [Hr' Hin]. split; [exact (Hreg _ Hr')|]. apply Hlive.
@@ -162,14 +162,14 @@ Qed.
 (** Ending one object's lifetime cannot make the remaining live objects
     overlap, as [live_disjoint_free] proves from their previously disjoint regions. *)
 Lemma live_disjoint_free m b rs :
-  replace_region b (mkRegion b b Heap Freed) (m_regions m) = Some rs ->
+  replace_region b (mkRegion b (addr b) Heap Freed) (m_regions m) = Some rs ->
   live_disjoint m -> live_disjoint (mkMem (m_bytes m) rs (m_aux m)).
 Proof.
   intros Hr Hd b1 r1 b2 r2 [E1 L1] [E2 L2]. cbn [m_regions] in E1, E2.
   rewrite (object_region_replace _ _ _ _ b1 Hr eq_refl) in E1.
   rewrite (object_region_replace _ _ _ _ b2 Hr eq_refl) in E2.
-  destruct (Z.eqb b1 b); [injection E1 as <-; discriminate L1|].
-  destruct (Z.eqb b2 b); [injection E2 as <-; discriminate L2|].
+  destruct (oid_eqb b1 b); [injection E1 as <-; discriminate L1|].
+  destruct (oid_eqb b2 b); [injection E2 as <-; discriminate L2|].
   exact (Hd b1 r1 b2 r2 (conj E1 L1) (conj E2 L2)).
 Qed.
 
@@ -223,24 +223,24 @@ Local Instance nanofil_irisGS (ge : genv) : irisGS_gen hlc (nanofil_lang registr
 
 (** An object's [[live|lifetime]] belongs to the assertion [live], which
     records its identity b and the region reg while it remains alive. *)
-Definition live (b : Z) (reg : region) : iProp Σ := pts [(PLive b, VLive reg)].
+Definition live (b : oid) (reg : region) : iProp Σ := pts [(PLive b, VLive reg)].
 
 (** An eight-byte integer cell belongs to [icell], which records its
     little-endian value v at offset o within object b. *)
-Definition icell (b o v : Z) : iProp Σ := pts (cell b o v).
+Definition icell (b : oid) (o v : Z) : iProp Σ := pts (cell b o v).
 
 (** One data byte belongs to [ibyte], which records value x at offset
     o within object b without owning adjacent bytes. *)
-Definition ibyte (b o x : Z) : iProp Σ := pts [(PByte b o, VByte x)].
+Definition ibyte (b : oid) (o x : Z) : iProp Σ := pts [(PByte b o, VByte x)].
 
 (** A stored pointer belongs to [pcell], which owns its eight address
     bytes and the shadow slot holding its [[capability]]. *)
-Definition pcell (b o : Z) (x : ptr) : iProp Σ :=
+Definition pcell (b : oid) (o : Z) (x : ptr) : iProp Σ :=
   pts ((PAux b o, VAux (ptr_cap x)) :: cell b o (ptr_addr x)).
 
 (** A newly allocated object belongs to [obj], including its lifetime,
     zero-initialized bytes, and empty shadow entries at every offset. *)
-Definition obj (b : Z) (q : alloc_req) : iProp Σ := pts (obj_ps b q).
+Definition obj (b : oid) (q : alloc_req) : iProp Σ := pts (obj_ps b q).
 
 (** Loading a pointer exactly requires knowing that its target object
     has not been freed, so collection cannot rewrite its stored capability.
@@ -255,15 +255,15 @@ Definition live_cap (c : cap) (reg : region) : iProp Σ :=
 
 (** Readers can share an object's lifetime through [liveq], whose
     fraction records their permission without granting exclusive authority to free the object. *)
-Definition liveq (dq : dfrac) (b : Z) (reg : region) : iProp Σ := ptsq dq [(PLive b, VLive reg)].
+Definition liveq (dq : dfrac) (b : oid) (reg : region) : iProp Σ := ptsq dq [(PLive b, VLive reg)].
 
 (** Readers can share an eight-byte integer cell through [icellq],
     retaining its little-endian value without requiring exclusive ownership of its bytes. *)
-Definition icellq (dq : dfrac) (b o v : Z) : iProp Σ := ptsq dq (cell b o v).
+Definition icellq (dq : dfrac) (b : oid) (o v : Z) : iProp Σ := ptsq dq (cell b o v).
 
 (** Readers can share a stored pointer through [pcellq], retaining
     fractional ownership of both its address bytes and its shadow capability slot. *)
-Definition pcellq (dq : dfrac) (b o : Z) (x : ptr) : iProp Σ :=
+Definition pcellq (dq : dfrac) (b : oid) (o : Z) (x : ptr) : iProp Σ :=
   ptsq dq ((PAux b o, VAux (ptr_cap x)) :: cell b o (ptr_addr x)).
 
 (** Shared target-lifetime ownership prevents collection from rewriting
@@ -554,7 +554,7 @@ Qed.
 Lemma wp_check f e ls l d lo hi r al args rest j classes p b reg Φ :
   op_arg_classes (Check lo hi r al) A = Some classes ->
   map2_option (value_x ge e) classes args = Some [WPtr p] ->
-  ptr_cap p = Obj b -> b <= raw_address (ptr_addr p) lo ->
+  ptr_cap p = Obj b -> addr b <= raw_address (ptr_addr p) lo ->
   raw_address (ptr_addr p) lo + (hi - lo) <= r_end reg -> raw_address (ptr_addr p) lo mod al = 0 ->
   live b reg -∗
   ▷ (live b reg -∗ WP (ERun (mkFrame f (put d (WPtr p) e) ls None (Exec l rest j)) : lexpr) {{ Φ }}) -∗
@@ -573,7 +573,7 @@ Qed.
 Lemma wp_check_read f e ls l d lo hi al args rest j classes p b reg Φ :
   op_arg_classes (Check lo hi Read al) A = Some classes ->
   map2_option (value_x ge e) classes args = Some [WPtr p] ->
-  ptr_cap p = Obj b \/ ptr_cap p = Ro b -> b <= raw_address (ptr_addr p) lo ->
+  ptr_cap p = Obj b \/ ptr_cap p = Ro b -> addr b <= raw_address (ptr_addr p) lo ->
   raw_address (ptr_addr p) lo + (hi - lo) <= r_end reg -> raw_address (ptr_addr p) lo mod al = 0 ->
   live b reg -∗
   ▷ (live b reg -∗ WP (ERun (mkFrame f (put d (WPtr p) e) ls None (Exec l rest j)) : lexpr) {{ Φ }}) -∗
@@ -593,7 +593,7 @@ Lemma wp_half_check f e ls l d bd lo hi r al args rest j classes p1 p b reg Φ :
   op_arg_classes (HalfCheck bd lo hi r al) A = Some classes ->
   map2_option (value_x ge e) classes args = Some [WPtr p1; WPtr p] ->
   ptr_cap p1 = Obj b -> ptr_cap p = Obj b ->
-  b <= raw_address (ptr_addr p) lo -> raw_address (ptr_addr p) lo + (hi - lo) <= r_end reg ->
+  addr b <= raw_address (ptr_addr p) lo -> raw_address (ptr_addr p) lo + (hi - lo) <= r_end reg ->
   lo < hi -> r_end reg <= 2 ^ 63 -> raw_address (ptr_addr p) lo mod al = 0 ->
   live b reg -∗
   ▷ (live b reg -∗ WP (ERun (mkFrame f (put d (WPtr p) e) ls None (Exec l rest j)) : lexpr) {{ Φ }}) -∗
@@ -615,7 +615,7 @@ Lemma wp_half_check_read f e ls l d bd lo hi al args rest j classes p1 p b reg �
   op_arg_classes (HalfCheck bd lo hi Read al) A = Some classes ->
   map2_option (value_x ge e) classes args = Some [WPtr p1; WPtr p] ->
   ptr_cap p1 = ptr_cap p -> ptr_cap p = Obj b \/ ptr_cap p = Ro b ->
-  b <= raw_address (ptr_addr p) lo -> raw_address (ptr_addr p) lo + (hi - lo) <= r_end reg ->
+  addr b <= raw_address (ptr_addr p) lo -> raw_address (ptr_addr p) lo + (hi - lo) <= r_end reg ->
   lo < hi -> r_end reg <= 2 ^ 63 -> raw_address (ptr_addr p) lo mod al = 0 ->
   live b reg -∗
   ▷ (live b reg -∗ WP (ERun (mkFrame f (put d (WPtr p) e) ls None (Exec l rest j)) : lexpr) {{ Φ }}) -∗
@@ -636,7 +636,7 @@ Qed.
 Lemma wp_renew f e ls l d lo hi r al args rest j classes p1 p b reg Φ :
   op_arg_classes (Renew lo hi r al) A = Some classes ->
   map2_option (value_x ge e) classes args = Some [WPtr p1; WPtr p] ->
-  ptr_cap p1 = ptr_cap p -> ptr_cap p = Obj b -> b <= raw_address (ptr_addr p) lo ->
+  ptr_cap p1 = ptr_cap p -> ptr_cap p = Obj b -> addr b <= raw_address (ptr_addr p) lo ->
   raw_address (ptr_addr p) lo + (hi - lo) <= r_end reg -> raw_address (ptr_addr p) lo mod al = 0 ->
   live b reg -∗
   ▷ (live b reg -∗ WP (ERun (mkFrame f (put d (WPtr p) e) ls None (Exec l rest j)) : lexpr) {{ Φ }}) -∗
@@ -654,7 +654,7 @@ Qed.
 Lemma wp_raw_load f e ls l d k off args rest j classes p b reg o v Φ :
   op_arg_classes (RawLoad LdL off) k = Some classes ->
   map2_option (value_x ge e) classes args = Some [WPtr p] ->
-  ptr_cap p = Obj b -> raw_address (ptr_addr p) off = b + o ->
+  ptr_cap p = Obj b -> raw_address (ptr_addr p) off = addr b + o ->
   live b reg -∗ icell b o v -∗
   ▷ (live b reg -∗ icell b o v -∗
      WP (ERun (mkFrame f (put d (WInt (v mod 2 ^ 64)) e) ls None (Exec l rest j)) : lexpr) {{ Φ }}) -∗
@@ -666,7 +666,7 @@ Proof using SafepointStable0.
     destruct (cell_bounds _ _ _ _ _ Hlv Hcl) as [Ho He].
     apply rule_let with (classes := classes) (xs := [WPtr p]); [reflexivity | exact Hc | exact Hx |].
     rewrite (op_raw_load m k p off).
-    + rewrite Ha (cell_load m b reg o v (b + o) Hlv Hcl eq_refl). reflexivity.
+    + rewrite Ha (cell_load m b reg o v (addr b + o) Hlv Hcl eq_refl). reflexivity.
     + rewrite Hp Ha. apply (access_obj _ _ reg); [exact (proj1 Hlv) | lia | lia | apply Z.mod_1_r].
   - rewrite pts_app. iFrame.
   - iNext. iIntros "H". rewrite pts_app. iDestruct "H" as "[Hl Hc]". iApply ("HK" with "Hl Hc").
@@ -680,7 +680,7 @@ Lemma wp_raw_load_byte f e ls l d k n off args rest j classes p b reg o x y Φ :
   op_arg_classes (RawLoad (LdNarrow n) off) k = Some classes ->
   map2_option (value_x ge e) classes args = Some [WPtr p] ->
   fst (narrow_type n) = 1 -> extended n k x = Some y ->
-  ptr_cap p = Obj b \/ ptr_cap p = Ro b -> raw_address (ptr_addr p) off = b + o ->
+  ptr_cap p = Obj b \/ ptr_cap p = Ro b -> raw_address (ptr_addr p) off = addr b + o ->
   live b reg -∗ ibyte b o x -∗
   ▷ (live b reg -∗ ibyte b o x -∗
      WP (ERun (mkFrame f (put d y e) ls None (Exec l rest j)) : lexpr) {{ Φ }}) -∗
@@ -706,7 +706,7 @@ Qed.
 Lemma wp_raw_load_read f e ls l d k off args rest j classes p b reg o v Φ :
   op_arg_classes (RawLoad LdL off) k = Some classes ->
   map2_option (value_x ge e) classes args = Some [WPtr p] ->
-  ptr_cap p = Obj b \/ ptr_cap p = Ro b -> raw_address (ptr_addr p) off = b + o ->
+  ptr_cap p = Obj b \/ ptr_cap p = Ro b -> raw_address (ptr_addr p) off = addr b + o ->
   live b reg -∗ icell b o v -∗
   ▷ (live b reg -∗ icell b o v -∗
      WP (ERun (mkFrame f (put d (WInt (v mod 2 ^ 64)) e) ls None (Exec l rest j)) : lexpr) {{ Φ }}) -∗
@@ -718,7 +718,7 @@ Proof using SafepointStable0.
     destruct (cell_bounds _ _ _ _ _ Hlv Hcl) as [Ho He].
     apply rule_let with (classes := classes) (xs := [WPtr p]); [reflexivity | exact Hc | exact Hx |].
     rewrite (op_raw_load m k p off).
-    + rewrite Ha (cell_load m b reg o v (b + o) Hlv Hcl eq_refl). reflexivity.
+    + rewrite Ha (cell_load m b reg o v (addr b + o) Hlv Hcl eq_refl). reflexivity.
     + rewrite Ha. apply (access_read _ b reg); [exact Hp | exact (proj1 Hlv) | lia | lia | apply Z.mod_1_r].
   - rewrite pts_app. iFrame.
   - iNext. iIntros "H". rewrite pts_app. iDestruct "H" as "[Hl Hc]". iApply ("HK" with "Hl Hc").
@@ -732,7 +732,7 @@ Lemma wp_raw_load_sub_read f e ls l d k n off args rest j classes p b reg o v y 
   op_arg_classes (RawLoad (LdNarrow n) off) k = Some classes ->
   map2_option (value_x ge e) classes args = Some [WPtr p] ->
   extended n k (v mod 2 ^ (8 * fst (narrow_type n))) = Some y ->
-  ptr_cap p = Obj b \/ ptr_cap p = Ro b -> raw_address (ptr_addr p) off = b + o ->
+  ptr_cap p = Obj b \/ ptr_cap p = Ro b -> raw_address (ptr_addr p) off = addr b + o ->
   live b reg -∗ icell b o v -∗
   ▷ (live b reg -∗ icell b o v -∗
      WP (ERun (mkFrame f (put d y e) ls None (Exec l rest j)) : lexpr) {{ Φ }}) -∗
@@ -746,7 +746,7 @@ Proof using SafepointStable0.
     destruct (cell_bounds _ _ _ _ _ Hlv Hcl) as [Ho He].
     apply rule_let with (classes := classes) (xs := [WPtr p]); [reflexivity | exact Hc | exact Hx |].
     rewrite (op_raw_load_narrow m k n p off).
-    + rewrite Ha (cell_load_low m b reg o v (b + o) _ Hlv Hcl eq_refl Hs) Hy. reflexivity.
+    + rewrite Ha (cell_load_low m b reg o v (addr b + o) _ Hlv Hcl eq_refl Hs) Hy. reflexivity.
     + rewrite Ha. apply (access_read _ b reg); [exact Hp | exact (proj1 Hlv) | lia | lia | apply Z.mod_1_r].
   - rewrite pts_app. iFrame.
   - iNext. iIntros "H". rewrite pts_app. iDestruct "H" as "[Hl Hc]". iApply ("HK" with "Hl Hc").
@@ -781,7 +781,7 @@ Qed.
 Lemma wp_raw_load_pointer f e ls l d off args rest j classes p b reg o x reg' Φ :
   op_arg_classes (RawLoadPointer off [AuxRead; LowerResolve; AddressRead]) P = Some classes ->
   map2_option (value_x ge e) classes args = Some [WPtr p] ->
-  ptr_cap p = Obj b -> raw_address (ptr_addr p) off = b + o -> (b + o) mod 8 = 0 ->
+  ptr_cap p = Obj b -> raw_address (ptr_addr p) off = addr b + o -> (addr b + o) mod 8 = 0 ->
   0 <= ptr_addr x < 2 ^ 64 ->
   live b reg -∗ pcell b o x -∗ live_cap (ptr_cap x) reg' -∗
   ▷ (live b reg -∗ pcell b o x -∗ live_cap (ptr_cap x) reg' -∗
@@ -804,7 +804,7 @@ Proof using SafepointStable0.
     apply rule_let with (classes := classes) (xs := [WPtr p]); [reflexivity | exact Hc | exact Hx |].
     apply op_raw_load_pointer.
     + rewrite Hp Ha. apply (access_obj _ _ reg); [exact (proj1 Hlv) | lia | lia | exact Hal].
-    + rewrite pointer_load_plain Ha (cell_load m b reg o (ptr_addr x) (b + o) Hlv Hcl eq_refl).
+    + rewrite pointer_load_plain Ha (cell_load m b reg o (ptr_addr x) (addr b + o) Hlv Hcl eq_refl).
       rewrite Z.mod_small; [|exact Hrange]. unfold aux_at.
       rewrite (aux_holds_live _ _ _ (aux_piece_holds _ _ _ _ _ Hlv Hax) Hcf).
       destruct x; reflexivity.
@@ -841,7 +841,7 @@ Lemma wp_raw_load_pointer_in f e ls l d off args rest j classes p b reg o x ps �
   op_arg_classes (RawLoadPointer off [AuxRead; LowerResolve; AddressRead]) P = Some classes ->
   map2_option (value_x ge e) classes args = Some [WPtr p] ->
   ptr_cap p = Obj b \/ ptr_cap p = Ro b ->
-  raw_address (ptr_addr p) off = b + o -> (b + o) mod 8 = 0 ->
+  raw_address (ptr_addr p) off = addr b + o -> (addr b + o) mod 8 = 0 ->
   0 <= ptr_addr x < 2 ^ 64 ->
   (forall xb, ptr_cap x = Obj xb \/ ptr_cap x = Ro xb -> exists xr, (PLive xb, VLive xr) ∈ ps) ->
   live b reg -∗ pcell b o x -∗ pts ps -∗
@@ -868,7 +868,7 @@ Proof using SafepointStable0.
     apply rule_let with (classes := classes) (xs := [WPtr p]); [reflexivity | exact Hc | exact Hx |].
     apply op_raw_load_pointer.
     + rewrite Ha. apply (access_read _ b reg); [exact Hp | exact (proj1 Hlv) | lia | lia | exact Hal].
-    + rewrite pointer_load_plain Ha (cell_load m b reg o (ptr_addr x) (b + o) Hlv Hcl eq_refl).
+    + rewrite pointer_load_plain Ha (cell_load m b reg o (ptr_addr x) (addr b + o) Hlv Hcl eq_refl).
       rewrite Z.mod_small; [|exact Hrange]. unfold aux_at.
       rewrite (aux_holds_kept _ _ _ (aux_piece_holds _ _ _ _ _ Hlv Hax) Hkept).
       destruct x; reflexivity.
@@ -901,7 +901,7 @@ Qed.
 Lemma wp_raw_load_read_dq f e ls l d k off args rest j classes p b reg o v dq1 dq2 Φ :
   op_arg_classes (RawLoad LdL off) k = Some classes ->
   map2_option (value_x ge e) classes args = Some [WPtr p] ->
-  ptr_cap p = Obj b \/ ptr_cap p = Ro b -> raw_address (ptr_addr p) off = b + o ->
+  ptr_cap p = Obj b \/ ptr_cap p = Ro b -> raw_address (ptr_addr p) off = addr b + o ->
   liveq dq1 b reg -∗ icellq dq2 b o v -∗
   ▷ (liveq dq1 b reg -∗ icellq dq2 b o v -∗
      WP (ERun (mkFrame f (put d (WInt (v mod 2 ^ 64)) e) ls None (Exec l rest j)) : lexpr) {{ Φ }}) -∗
@@ -916,7 +916,7 @@ Proof using SafepointStable0.
   - intros m fuel (Hlv & Hcl). destruct (cell_bounds _ _ _ _ _ Hlv Hcl) as [Ho He].
     apply rule_let with (classes := classes) (xs := [WPtr p]); [reflexivity | exact Hc | exact Hx |].
     rewrite (op_raw_load m k p off).
-    + rewrite Ha (cell_load m b reg o v (b + o) Hlv Hcl eq_refl). reflexivity.
+    + rewrite Ha (cell_load m b reg o v (addr b + o) Hlv Hcl eq_refl). reflexivity.
     + rewrite Ha. apply (access_read _ b reg); [exact Hp | exact (proj1 Hlv) | lia | lia | apply Z.mod_1_r].
   - iNext. iIntros "[Hl Hc]". iApply ("HK" with "Hl Hc").
 Qed.
@@ -929,7 +929,7 @@ Lemma wp_raw_load_sub_read_dq f e ls l d k n off args rest j classes p b reg o v
   op_arg_classes (RawLoad (LdNarrow n) off) k = Some classes ->
   map2_option (value_x ge e) classes args = Some [WPtr p] ->
   extended n k (v mod 2 ^ (8 * fst (narrow_type n))) = Some y ->
-  ptr_cap p = Obj b \/ ptr_cap p = Ro b -> raw_address (ptr_addr p) off = b + o ->
+  ptr_cap p = Obj b \/ ptr_cap p = Ro b -> raw_address (ptr_addr p) off = addr b + o ->
   liveq dq1 b reg -∗ icellq dq2 b o v -∗
   ▷ (liveq dq1 b reg -∗ icellq dq2 b o v -∗
      WP (ERun (mkFrame f (put d y e) ls None (Exec l rest j)) : lexpr) {{ Φ }}) -∗
@@ -946,7 +946,7 @@ Proof using SafepointStable0.
   - intros m fuel (Hlv & Hcl). destruct (cell_bounds _ _ _ _ _ Hlv Hcl) as [Ho He].
     apply rule_let with (classes := classes) (xs := [WPtr p]); [reflexivity | exact Hc | exact Hx |].
     rewrite (op_raw_load_narrow m k n p off).
-    + rewrite Ha (cell_load_low m b reg o v (b + o) _ Hlv Hcl eq_refl Hs) Hy. reflexivity.
+    + rewrite Ha (cell_load_low m b reg o v (addr b + o) _ Hlv Hcl eq_refl Hs) Hy. reflexivity.
     + rewrite Ha. apply (access_read _ b reg); [exact Hp | exact (proj1 Hlv) | lia | lia | apply Z.mod_1_r].
   - iNext. iIntros "[Hl Hc]". iApply ("HK" with "Hl Hc").
 Qed.
@@ -959,7 +959,7 @@ Lemma wp_raw_load_pointer_dq f e ls l d off args rest j classes p b reg o x reg'
   op_arg_classes (RawLoadPointer off [AuxRead; LowerResolve; AddressRead]) P = Some classes ->
   map2_option (value_x ge e) classes args = Some [WPtr p] ->
   ptr_cap p = Obj b \/ ptr_cap p = Ro b ->
-  raw_address (ptr_addr p) off = b + o -> (b + o) mod 8 = 0 ->
+  raw_address (ptr_addr p) off = addr b + o -> (addr b + o) mod 8 = 0 ->
   0 <= ptr_addr x < 2 ^ 64 ->
   liveq dq1 b reg -∗ pcellq dq2 b o x -∗ live_capq dq3 (ptr_cap x) reg' -∗
   ▷ (liveq dq1 b reg -∗ pcellq dq2 b o x -∗ live_capq dq3 (ptr_cap x) reg' -∗
@@ -981,7 +981,7 @@ Proof using SafepointStable0.
     apply rule_let with (classes := classes) (xs := [WPtr p]); [reflexivity | exact Hc | exact Hx |].
     apply op_raw_load_pointer.
     + rewrite Ha. apply (access_read _ b reg); [exact Hp | exact (proj1 Hlv) | lia | lia | exact Hal].
-    + rewrite pointer_load_plain Ha (cell_load m b reg o (ptr_addr x) (b + o) Hlv Hcl eq_refl).
+    + rewrite pointer_load_plain Ha (cell_load m b reg o (ptr_addr x) (addr b + o) Hlv Hcl eq_refl).
       rewrite Z.mod_small; [|exact Hrange]. unfold aux_at.
       rewrite (aux_holds_kept _ _ _ (aux_piece_holds _ _ _ _ _ Hlv Hax) Hkept).
       destruct x; reflexivity.
@@ -1004,10 +1004,10 @@ Qed.
 Lemma wp_raw_cas_l f e ls l d k off args rest j classes p b reg o v ev nv Φ :
   op_arg_classes (RawCas CasL off) k = Some classes ->
   map2_option (value_x ge e) classes args = Some [WPtr p; WInt ev; WInt nv] ->
-  ptr_cap p = Obj b -> raw_address (ptr_addr p) off = b + o -> (b + o) mod 8 = 0 ->
+  ptr_cap p = Obj b -> raw_address (ptr_addr p) off = addr b + o -> (addr b + o) mod 8 = 0 ->
   (v mod 2 ^ 64 = ev mod 2 ^ 64 -> forall m wd h,
      (forall l v', (l, v') ∈ [(PLive b, VLive reg)] ++ cell b o v -> h !! l = Some v') ->
-     wi m wd h -> wi (store_bytes m (b + o) 8 nv) wd (overwrite ([(PLive b, VLive reg)] ++ cell b o nv) h)) ->
+     wi m wd h -> wi (store_bytes m (addr b + o) 8 nv) wd (overwrite ([(PLive b, VLive reg)] ++ cell b o nv) h)) ->
   live b reg -∗ icell b o v -∗
   ▷ (live b reg -∗ icell b o (if v mod 2 ^ 64 =? ev mod 2 ^ 64 then nv else v) -∗
      WP (ERun (mkFrame f (put d (WInt (v mod 2 ^ 64)) e) ls None (Exec l rest j)) : lexpr) {{ Φ }}) -∗
@@ -1017,23 +1017,23 @@ Proof using SafepointStable0.
   assert (Hop : forall m, live_at m b reg -> all_agree m (cell b o v) ->
     op_res (RawCas CasL off) k [WPtr p; WInt ev; WInt nv] m =
     Some (OpRes (RVal (WInt (v mod 2 ^ 64)))
-      (if v mod 2 ^ 64 =? ev mod 2 ^ 64 then store_bytes m (b + o) 8 nv else m))).
+      (if v mod 2 ^ 64 =? ev mod 2 ^ 64 then store_bytes m (addr b + o) 8 nv else m))).
   { intros m Hlv Hcl. destruct (cell_bounds _ _ _ _ _ Hlv Hcl) as [Ho He].
     rewrite (op_raw_cas_int m CasL k p off ev nv (WInt (v mod 2 ^ 64))); [| discriminate | |].
-    - rewrite Ha (cell_load m b reg o v (b + o) Hlv Hcl eq_refl). reflexivity.
+    - rewrite Ha (cell_load m b reg o v (addr b + o) Hlv Hcl eq_refl). reflexivity.
     - rewrite Hp Ha. apply (access_obj _ _ reg); [exact (proj1 Hlv) | cbn; lia | cbn; lia | exact Hal].
-    - rewrite Ha (cell_load m b reg o v (b + o) Hlv Hcl eq_refl). reflexivity. }
+    - rewrite Ha (cell_load m b reg o v (addr b + o) Hlv Hcl eq_refl). reflexivity. }
   destruct (v mod 2 ^ 64 =? ev mod 2 ^ 64) eqn:Eq.
   - iApply (wp_write ([(PLive b, VLive reg)] ++ cell b o v) ([(PLive b, VLive reg)] ++ cell b o nv)
-              _ _ [] (fun m => store_bytes m (b + o) 8 nv) with "[Hl Hc] [HK]");
+              _ _ [] (fun m => store_bytes m (addr b + o) 8 nv) with "[Hl Hc] [HK]");
       [reflexivity | | exact (Hwi (proj1 (Z.eqb_eq _ _) Eq)) | rewrite pts_app; iFrame |].
     + intros m fuel (Hf & Hd & _). apply all_agree_app in Hf as [[Hlv _] Hcl].
       cbn [agree_piece fst snd] in Hlv. destruct (cell_bounds _ _ _ _ _ Hlv Hcl) as [Ho He].
-      destruct (cell_store_ok m b reg o (b + o) nv Hd Hlv Ho He eq_refl) as [Hcs Hfr].
+      destruct (cell_store_ok m b reg o (addr b + o) nv Hd Hlv Ho He eq_refl) as [Hcs Hfr].
       split; [|split; [reflexivity|split; [|split]]].
       * apply rule_let with (classes := classes) (xs := [WPtr p; WInt ev; WInt nv]);
           [reflexivity | exact Hc | exact Hx |]. rewrite (Hop m Hlv Hcl); rewrite ?Eq; reflexivity.
-      * apply store_bytes_kept. exact (in_object_live _ _ _ (b + o) Hlv ltac:(lia) ltac:(lia)).
+      * apply store_bytes_kept. exact (in_object_live _ _ _ (addr b + o) Hlv ltac:(lia) ltac:(lia)).
       * apply all_agree_app. split; [|exact Hcs]. cbn [all_agree agree_piece fst snd].
         split; [apply (live_at_regions m); [reflexivity|exact Hlv] | exact I].
       * eapply frame_ok_mono; [|exact Hfr]. intros key Hin. rewrite fmap_app. apply elem_of_app. by right.
@@ -1055,13 +1055,13 @@ Qed.
 Lemma wp_raw_cas_ptr f e ls l d off args rest j classes p b reg o x ep np reg' dq Φ :
   op_arg_classes (RawCas CasP off) P = Some classes ->
   map2_option (value_x ge e) classes args = Some [WPtr p; WPtr ep; WPtr np] ->
-  ptr_cap p = Obj b -> raw_address (ptr_addr p) off = b + o -> (b + o) mod 8 = 0 ->
+  ptr_cap p = Obj b -> raw_address (ptr_addr p) off = addr b + o -> (addr b + o) mod 8 = 0 ->
   0 <= ptr_addr x < 2 ^ 64 ->
   (ptr_addr x = ptr_addr ep -> forall m wd h,
      (forall l v, (l, v) ∈ [(PLive b, VLive reg)] ++ (PAux b o, VAux (ptr_cap x)) :: cell b o (ptr_addr x) ->
         h !! l = Some v) ->
      wi m wd h ->
-     wi (store_bytes (store_aux m (b + o) (ptr_cap np)) (b + o) 8 (ptr_addr np)) wd
+     wi (store_bytes (store_aux m (addr b + o) (ptr_cap np)) (addr b + o) 8 (ptr_addr np)) wd
        (overwrite ([(PLive b, VLive reg)] ++ (PAux b o, VAux (ptr_cap np)) :: cell b o (ptr_addr np)) h)) ->
   live b reg -∗ pcell b o x -∗ live_capq dq (ptr_cap x) reg' -∗
   ▷ (live b reg -∗ pcell b o (if ptr_addr x =? ptr_addr ep then np else x) -∗ live_capq dq (ptr_cap x) reg' -∗
@@ -1074,10 +1074,10 @@ Proof using SafepointStable0.
     op_res (RawCas CasP off) P [WPtr p; WPtr ep; WPtr np] m =
     Some (OpRes (RVal (WPtr x))
       (if ptr_addr x =? ptr_addr ep
-       then store_bytes (store_aux m (b + o) (ptr_cap np)) (b + o) 8 (ptr_addr np) else m))).
+       then store_bytes (store_aux m (addr b + o) (ptr_cap np)) (addr b + o) 8 (ptr_addr np) else m))).
   { intros m Hlv Hax Hcl Hkept. destruct (cell_bounds _ _ _ _ _ Hlv Hcl) as [Ho He].
     rewrite op_raw_cas_ptr.
-    - rewrite Ha (cell_load m b reg o (ptr_addr x) (b + o) Hlv Hcl eq_refl) Z.mod_small; [|exact Hrange].
+    - rewrite Ha (cell_load m b reg o (ptr_addr x) (addr b + o) Hlv Hcl eq_refl) Z.mod_small; [|exact Hrange].
       unfold aux_at. rewrite (aux_holds_kept _ _ _ (aux_piece_holds _ _ _ _ _ Hlv Hax) Hkept).
       destruct x; reflexivity.
     - rewrite Hp Ha. apply (access_obj _ _ reg); [exact (proj1 Hlv) | lia | lia | exact Hal]. }
@@ -1085,19 +1085,19 @@ Proof using SafepointStable0.
   - iApply (wp_write_with (live_capq dq (ptr_cap x) reg') (fun m => ~ freed_in (m_regions m) (ptr_cap x))
               ([(PLive b, VLive reg)] ++ (PAux b o, VAux (ptr_cap x)) :: cell b o (ptr_addr x))
               ([(PLive b, VLive reg)] ++ (PAux b o, VAux (ptr_cap np)) :: cell b o (ptr_addr np))
-              _ _ [] (fun m => store_bytes (store_aux m (b + o) (ptr_cap np)) (b + o) 8 (ptr_addr np))
+              _ _ [] (fun m => store_bytes (store_aux m (addr b + o) (ptr_cap np)) (addr b + o) 8 (ptr_addr np))
               with "[Hl Hc] Hcap [HK]");
       [reflexivity | | | exact (Hwi (proj1 (Z.eqb_eq _ _) Eq)) | rewrite pts_app; iFrame |].
     + iIntros (σ) "Hσ Hcap". iApply (live_capq_facts with "Hσ Hcap").
     + intros m fuel (Hf & Hd & _) Hkept. apply all_agree_app in Hf as [[Hlv _] [Hax Hcl]].
       cbn [agree_piece fst snd] in Hlv. destruct (cell_bounds _ _ _ _ _ Hlv Hcl) as [Ho He].
-      destruct (pcell_store_ok m b reg o (b + o) (ptr_cap np) (ptr_addr np) Hd Hlv Ho He eq_refl)
+      destruct (pcell_store_ok m b reg o (addr b + o) (ptr_cap np) (ptr_addr np) Hd Hlv Ho He eq_refl)
         as [Hcs Hfr].
-      assert (Hin := in_object_live _ _ _ (b + o) Hlv ltac:(lia) ltac:(lia)).
+      assert (Hin := in_object_live _ _ _ (addr b + o) Hlv ltac:(lia) ltac:(lia)).
       split; [|split; [reflexivity|split; [|split]]].
       * apply rule_let with (classes := classes) (xs := [WPtr p; WPtr ep; WPtr np]);
           [reflexivity | exact Hc | exact Hx |]. rewrite (Hop m Hlv Hax Hcl Hkept); rewrite ?Eq; reflexivity.
-      * exact (pointer_store_effects_kept _ _ _ _ _ Hin (pointer_store_plain m (b + o) np)).
+      * exact (pointer_store_effects_kept _ _ _ _ _ Hin (pointer_store_plain m (addr b + o) np)).
       * apply all_agree_app. split; [|exact Hcs]. cbn [all_agree agree_piece fst snd].
         split; [apply (live_at_regions m); [reflexivity|exact Hlv] | exact I].
       * eapply frame_ok_mono; [|exact Hfr]. intros key Hin'. rewrite fmap_app. apply elem_of_app. by right.
@@ -1122,25 +1122,25 @@ Qed.
     this update preserves the external-world interpretation. *)
 Lemma wp_raw_store f e ls l off v a rest j p b reg o w w' Φ :
   value_x ge e L v = Some (WInt w') -> value_x ge e A a = Some (WPtr p) ->
-  ptr_cap p = Obj b -> raw_address (ptr_addr p) off = b + o ->
+  ptr_cap p = Obj b -> raw_address (ptr_addr p) off = addr b + o ->
   (forall m wd h, (forall l v, (l, v) ∈ [(PLive b, VLive reg)] ++ cell b o w -> h !! l = Some v) ->
-     wi m wd h -> wi (store_bytes m (b + o) 8 w') wd (overwrite ([(PLive b, VLive reg)] ++ cell b o w') h)) ->
+     wi m wd h -> wi (store_bytes m (addr b + o) 8 w') wd (overwrite ([(PLive b, VLive reg)] ++ cell b o w') h)) ->
   live b reg -∗ icell b o w -∗
   ▷ (live b reg -∗ icell b o w' -∗ WP (ERun (mkFrame f e ls None (Exec l rest j)) : lexpr) {{ Φ }}) -∗
   WP (ERun (mkFrame f e ls None (Exec l (RawStore Wl off v a :: rest) j)) : lexpr) {{ Φ }}.
 Proof using SafepointStable0.
   intros Hv Ha Hp Hoff Hwi. iIntros "Hl Hc HK".
   iApply (wp_write ([(PLive b, VLive reg)] ++ cell b o w) ([(PLive b, VLive reg)] ++ cell b o w')
-            _ _ [] (fun m => store_bytes m (b + o) 8 w') with "[Hl Hc] [HK]");
+            _ _ [] (fun m => store_bytes m (addr b + o) 8 w') with "[Hl Hc] [HK]");
     [reflexivity | | exact Hwi | rewrite pts_app; iFrame |].
   - intros m fuel (Hf & Hd & _). apply all_agree_app in Hf as [[Hlv _] Hcl].
     cbn [agree_piece fst snd] in Hlv. destruct (cell_bounds _ _ _ _ _ Hlv Hcl) as [Ho He].
-    destruct (cell_store_ok m b reg o (b + o) w' Hd Hlv Ho He eq_refl) as [Hcs Hfr].
+    destruct (cell_store_ok m b reg o (addr b + o) w' Hd Hlv Ho He eq_refl) as [Hcs Hfr].
     split; [|split; [reflexivity|split; [|split]]].
     + apply rule_raw_store with (vk := L) (x := WInt w') (p := p); [reflexivity | exact Hv | exact Ha |].
       rewrite Hoff. apply store_res_long. rewrite Hp.
       apply (access_obj _ _ reg); [exact (proj1 Hlv) | lia | lia | apply Z.mod_1_r].
-    + apply store_bytes_kept. exact (in_object_live _ _ _ (b + o) Hlv ltac:(lia) ltac:(lia)).
+    + apply store_bytes_kept. exact (in_object_live _ _ _ (addr b + o) Hlv ltac:(lia) ltac:(lia)).
     + apply all_agree_app. split; [|exact Hcs]. cbn [all_agree agree_piece fst snd].
       split; [apply (live_at_regions m); [reflexivity|exact Hlv] | exact I].
     + eapply frame_ok_mono; [|exact Hfr]. intros k Hin. rewrite fmap_app. apply elem_of_app. by right.
@@ -1153,12 +1153,12 @@ Qed.
     pointer and requires the update to preserve the external-world interpretation. *)
 Lemma wp_raw_store_pointer f e ls l off v a rest j xp p b reg o x Φ :
   value_x ge e P v = Some (WPtr xp) -> value_x ge e A a = Some (WPtr p) ->
-  ptr_cap p = Obj b -> raw_address (ptr_addr p) off = b + o -> (b + o) mod 8 = 0 ->
+  ptr_cap p = Obj b -> raw_address (ptr_addr p) off = addr b + o -> (addr b + o) mod 8 = 0 ->
   (forall m wd h,
      (forall l v, (l, v) ∈ [(PLive b, VLive reg)] ++ (PAux b o, VAux (ptr_cap x)) :: cell b o (ptr_addr x) ->
         h !! l = Some v) ->
      wi m wd h ->
-     wi (store_bytes (store_aux m (b + o) (ptr_cap xp)) (b + o) 8 (ptr_addr xp)) wd
+     wi (store_bytes (store_aux m (addr b + o) (ptr_cap xp)) (addr b + o) 8 (ptr_addr xp)) wd
        (overwrite ([(PLive b, VLive reg)] ++ (PAux b o, VAux (ptr_cap xp)) :: cell b o (ptr_addr xp)) h)) ->
   live b reg -∗ pcell b o x -∗
   ▷ (live b reg -∗ pcell b o xp -∗ WP (ERun (mkFrame f e ls None (Exec l rest j)) : lexpr) {{ Φ }}) -∗
@@ -1169,19 +1169,19 @@ Proof using SafepointStable0.
   intros Hv Ha Hp Hoff Hal Hwi. iIntros "Hl Hc HK".
   iApply (wp_write ([(PLive b, VLive reg)] ++ (PAux b o, VAux (ptr_cap x)) :: cell b o (ptr_addr x))
             ([(PLive b, VLive reg)] ++ (PAux b o, VAux (ptr_cap xp)) :: cell b o (ptr_addr xp))
-            _ _ [] (fun m => store_bytes (store_aux m (b + o) (ptr_cap xp)) (b + o) 8 (ptr_addr xp))
+            _ _ [] (fun m => store_bytes (store_aux m (addr b + o) (ptr_cap xp)) (addr b + o) 8 (ptr_addr xp))
             with "[Hl Hc] [HK]");
     [reflexivity | | exact Hwi | rewrite pts_app; iFrame |].
   - intros m fuel (Hf & Hd & _). apply all_agree_app in Hf as [[Hlv _] [_ Hcl]].
     cbn [agree_piece fst snd] in Hlv. destruct (cell_bounds _ _ _ _ _ Hlv Hcl) as [Ho He].
-    destruct (pcell_store_ok m b reg o (b + o) (ptr_cap xp) (ptr_addr xp) Hd Hlv Ho He eq_refl)
+    destruct (pcell_store_ok m b reg o (addr b + o) (ptr_cap xp) (ptr_addr xp) Hd Hlv Ho He eq_refl)
       as [Hcs Hfr].
-    assert (Hin := in_object_live _ _ _ (b + o) Hlv ltac:(lia) ltac:(lia)).
+    assert (Hin := in_object_live _ _ _ (addr b + o) Hlv ltac:(lia) ltac:(lia)).
     split; [|split; [reflexivity|split; [|split]]].
     + apply rule_raw_store_pointer with (xp := xp) (p := p); [exact Hv | exact Ha | |].
       * rewrite Hoff Hp. apply (access_obj _ _ reg); [exact (proj1 Hlv) | lia | lia | exact Hal].
       * rewrite Hoff. apply pointer_store_plain.
-    + exact (pointer_store_effects_kept _ _ _ _ _ Hin (pointer_store_plain m (b + o) xp)).
+    + exact (pointer_store_effects_kept _ _ _ _ _ Hin (pointer_store_plain m (addr b + o) xp)).
     + apply all_agree_app. split; [|exact Hcs]. cbn [all_agree agree_piece fst snd].
       split; [apply (live_at_regions m); [reflexivity|exact Hlv] | exact I].
     + eapply frame_ok_mono; [|exact Hfr]. intros k Hin'. rewrite fmap_app. apply elem_of_app. by right.
@@ -1211,9 +1211,9 @@ Qed.
 Lemma wp_free_sym fnm f e ls l v rest j b reg Φ :
   is_free_name fnm = true ->
   frees_heap (ge_free ge) -> find_fn ge fnm = None -> lookup fnm (ge_globals ge) = None ->
-  arg_x ge e (Arg P v) = Some (WPtr (mkPtr b (Obj b))) -> r_kind reg = Heap -> b <> 0 ->
+  arg_x ge e (Arg P v) = Some (WPtr (mkPtr (addr b) (Obj b))) -> r_kind reg = Heap -> addr b <> 0 ->
   (forall m wd h rs, h !! PLive b = Some (VLive reg) ->
-     replace_region b (mkRegion b b Heap Freed) (m_regions m) = Some rs -> wi m wd h ->
+     replace_region b (mkRegion b (addr b) Heap Freed) (m_regions m) = Some rs -> wi m wd h ->
      wi (mkMem (m_bytes m) rs (m_aux m)) wd (overwrite [(PLive b, VFreed)] h)) ->
   live b reg -∗ ▷ WP (ERun (mkFrame f e ls None (Exec l rest j)) : lexpr) {{ Φ }} -∗
   WP (ERun (mkFrame f e ls None (Exec l (Call CVoid (Global fnm) [Arg P v] :: rest) j)) : lexpr)
@@ -1242,7 +1242,7 @@ Proof using SafepointStable0.
     iExists _. iFrame "Hh". iPureIntro. cbn [ls_mem ls_rt ls_world]. split; [|split; [|split]].
     + intros l' v' Hl'. destruct (lookup_overwrite _ _ _ _ Hl') as [Hin | [Hn Hh]].
       * apply list_elem_of_singleton in Hin. injection Hin as -> ->. cbn [agree_piece]. unfold registered.
-        cbn [m_regions]. rewrite (object_region_replace _ _ _ _ b Hrs eq_refl) Z.eqb_refl. discriminate.
+        cbn [m_regions]. rewrite (object_region_replace _ _ _ _ b Hrs eq_refl) oid_eqb_refl. discriminate.
       * apply (agree_piece_free m b reg rs); [exact Hlv | exact Hk | exact Hrs | | exact (Ha l' v' Hh)].
         intros ->. apply Hn. cbn. left.
     + exact (live_disjoint_free _ _ _ Hrs Hd).
@@ -1266,9 +1266,9 @@ Proof using SafepointStable0. apply wp_free_null_sym. reflexivity. Qed.
     free symbol, using the more general deallocation rule. *)
 Lemma wp_free f e ls l v rest j b reg Φ :
   frees_heap (ge_free ge) -> find_fn ge free_name = None -> lookup free_name (ge_globals ge) = None ->
-  arg_x ge e (Arg P v) = Some (WPtr (mkPtr b (Obj b))) -> r_kind reg = Heap -> b <> 0 ->
+  arg_x ge e (Arg P v) = Some (WPtr (mkPtr (addr b) (Obj b))) -> r_kind reg = Heap -> addr b <> 0 ->
   (forall m wd h rs, h !! PLive b = Some (VLive reg) ->
-     replace_region b (mkRegion b b Heap Freed) (m_regions m) = Some rs -> wi m wd h ->
+     replace_region b (mkRegion b (addr b) Heap Freed) (m_regions m) = Some rs -> wi m wd h ->
      wi (mkMem (m_bytes m) rs (m_aux m)) wd (overwrite [(PLive b, VFreed)] h)) ->
   live b reg -∗ ▷ WP (ERun (mkFrame f e ls None (Exec l rest j)) : lexpr) {{ Φ }} -∗
   WP (ERun (mkFrame f e ls None (Exec l (Call CVoid (Global free_name) [Arg P v] :: rest) j)) : lexpr)
@@ -1281,17 +1281,17 @@ Proof using SafepointStable0. apply wp_free_sym. reflexivity. Qed.
     this byte preserves the interpretation of external-library state. *)
 Lemma wp_raw_store_byte f e ls l off v a rest j p b reg o x y Φ :
   value_x ge e W v = Some (WInt y) -> value_x ge e A a = Some (WPtr p) ->
-  ptr_cap p = Obj b -> raw_address (ptr_addr p) off = b + o ->
+  ptr_cap p = Obj b -> raw_address (ptr_addr p) off = addr b + o ->
   (forall m wd h, (forall l v, (l, v) ∈ [(PLive b, VLive reg); (PByte b o, VByte x)] -> h !! l = Some v) ->
      wi m wd h ->
-     wi (store_bytes m (b + o) 1 y) wd (overwrite [(PLive b, VLive reg); (PByte b o, VByte (y mod 256))] h)) ->
+     wi (store_bytes m (addr b + o) 1 y) wd (overwrite [(PLive b, VLive reg); (PByte b o, VByte (y mod 256))] h)) ->
   live b reg -∗ ibyte b o x -∗
   ▷ (live b reg -∗ ibyte b o (y mod 256) -∗ WP (ERun (mkFrame f e ls None (Exec l rest j)) : lexpr) {{ Φ }}) -∗
   WP (ERun (mkFrame f e ls None (Exec l (RawStore Wb off v a :: rest) j)) : lexpr) {{ Φ }}.
 Proof using SafepointStable0.
   intros Hv Ha Hp Hoff Hwi. iIntros "Hl Hc HK".
   iApply (wp_write ([(PLive b, VLive reg)] ++ [(PByte b o, VByte x)]) ([(PLive b, VLive reg)] ++ [(PByte b o, VByte (y mod 256))])
-            _ _ [] (fun m => store_bytes m (b + o) 1 y) with "[Hl Hc] [HK]");
+            _ _ [] (fun m => store_bytes m (addr b + o) 1 y) with "[Hl Hc] [HK]");
     [reflexivity | | exact Hwi | rewrite pts_app; iFrame |].
   - intros m fuel (Hf & Hd & _). cbn [all_agree agree_piece fst snd] in Hf.
     destruct Hf as [Hlv [[Hreg Hin] _]]. destruct (Hin reg (proj1 Hlv) (proj2 Hlv)) as (Ho & He & _).
@@ -1303,12 +1303,12 @@ Proof using SafepointStable0.
     + cbn [all_agree agree_piece fst snd]. split; [exact Hlv|]. split; [|exact I].
       split; [exact Hreg|]. intros reg' E L. rewrite regions_store_bytes in E. destruct Hlv as [E' _].
       rewrite E in E'. injection E' as <-. split; [exact Ho|]. split; [exact He|]. cbn.
-      rewrite Z.leb_refl. replace (b + o <? b + o + 1) with true by (symmetry; apply Z.ltb_lt; lia).
+      rewrite Z.leb_refl. replace (addr b + o <? addr b + o + 1) with true by (symmetry; apply Z.ltb_lt; lia).
       unfold byte_of. rewrite Z.sub_diag Z.mul_0_r Z.pow_0_r Z.div_1_r. reflexivity.
     + apply (frame_within _ _ _ b reg); [reflexivity | exact Hd | exact Hlv | |].
-      * intros a' H. cbn. destruct ((b + o <=? a') && (a' <? b + o + 1)) eqn:Hr; [|reflexivity].
+      * intros a' H. cbn. destruct ((addr b + o <=? a') && (a' <? addr b + o + 1)) eqn:Hr; [|reflexivity].
         exfalso. apply andb_true_iff in Hr as [H1 H2]. apply Z.leb_le in H1. apply Z.ltb_lt in H2.
-        apply H; [lia|]. replace (a' - b) with o by lia. cbn. right. left.
+        apply H; [lia|]. replace (a' - addr b) with o by lia. cbn. right. left.
       * intros a' _. reflexivity.
   - iNext. iIntros "H". rewrite pts_app. iDestruct "H" as "[Hl Hc]". iApply ("HK" with "Hl Hc").
 Qed.
@@ -1322,10 +1322,10 @@ Qed.
 Lemma wp_alloc f e ls l d k al args rest j size Φ :
   map2_option (value_x ge e) [L] args = Some [WInt size] -> 0 <= size -> size <= max_allocation_size ->
   (forall m wd h base, fresh m (heap_req al size) base -> wi m wd h ->
-     wi (allocated m (heap_req al size) base) wd (overwrite (obj_ps base (heap_req al size)) h)) ->
-  ▷ (∀ base, ⌜0 < base /\ base mod req_align (heap_req al size) = 0 /\
-              base + req_extent (heap_req al size) <= 2 ^ 48⌝ -∗ obj base (heap_req al size) -∗
-       WP (ERun (mkFrame f (put d (WPtr (mkPtr base (Obj base))) e) ls None (Exec l rest j)) : lexpr)
+     wi (allocated m (heap_req al size) base) wd (overwrite (obj_ps (new_id m base) (heap_req al size)) h)) ->
+  ▷ (∀ base : oid, ⌜0 < addr base /\ addr base mod req_align (heap_req al size) = 0 /\
+              addr base + req_extent (heap_req al size) <= 2 ^ 48⌝ -∗ obj base (heap_req al size) -∗
+       WP (ERun (mkFrame f (put d (WPtr (mkPtr (addr base) (Obj base))) e) ls None (Exec l rest j)) : lexpr)
          {{ Φ }}) -∗
   WP (ERun (mkFrame f e ls None (Exec l (Let d k (Alloc al) args :: rest) j)) : lexpr) {{ Φ }}.
 Proof using SafepointStable0.
@@ -1346,7 +1346,8 @@ Proof using SafepointStable0.
     cbn [ls_mem ls_rt ls_world] in Hag, Hd, Hr, Hw.
     destruct (R.fresh_allocation _ _ _ _ _ Hr Hal Hex Ha) as [Hf Hr'].
     pose proof Hf as ([Hpos _] & Hmod & _ & Hn & _).
-    iMod (pts_alloc h (obj_ps base q) with "Hh") as "[Hh Hps]".
+    apply unused_id in Hn.
+    iMod (pts_alloc h (obj_ps (new_id m base) q) with "Hh") as "[Hh Hps]".
     { apply obj_ps_nodup. }
     { intros l' v Hin. destruct (h !! l') as [v'|] eqn:E; [|reflexivity]. exfalso.
       pose proof (agree_piece_registered _ _ _ (obj_ps_mem _ _ _ _ Hin) (Hag l' v' E)) as Hreg.
@@ -1360,8 +1361,8 @@ Proof using SafepointStable0.
       * exact Hr'.
       * exact (Hwi m w h base Hf Hw).
     + iApply ("HK" with "[%] Hps"). split; [exact Hpos|]. split; [exact Hmod|].
-      destruct (R.address_space _ _ Hr' base (mkRegion base (base + req_extent q) (req_kind q) Live))
-        as [_ Hend]; [rewrite object_region_allocated Z.eqb_refl; reflexivity|].
+      destruct (R.address_space _ _ Hr' (new_id m base) (mkRegion (new_id m base) (base + req_extent q) (req_kind q) Live))
+        as [_ Hend]; [rewrite object_region_allocated oid_eqb_refl; reflexivity|].
       cbn [r_end] in Hend. exact Hend.
 Qed.
 
@@ -1372,10 +1373,10 @@ Qed.
 Lemma wp_alloc_any f e ls l d k al args rest j size Φ :
   map2_option (value_x ge e) [L] args = Some [WInt size] -> 0 <= size ->
   (forall m wd h base, fresh m (heap_req al size) base -> wi m wd h ->
-     wi (allocated m (heap_req al size) base) wd (overwrite (obj_ps base (heap_req al size)) h)) ->
-  ▷ (∀ base, ⌜0 < base /\ base mod req_align (heap_req al size) = 0 /\
-              base + req_extent (heap_req al size) <= 2 ^ 48⌝ -∗ obj base (heap_req al size) -∗
-       WP (ERun (mkFrame f (put d (WPtr (mkPtr base (Obj base))) e) ls None (Exec l rest j)) : lexpr)
+     wi (allocated m (heap_req al size) base) wd (overwrite (obj_ps (new_id m base) (heap_req al size)) h)) ->
+  ▷ (∀ base : oid, ⌜0 < addr base /\ addr base mod req_align (heap_req al size) = 0 /\
+              addr base + req_extent (heap_req al size) <= 2 ^ 48⌝ -∗ obj base (heap_req al size) -∗
+       WP (ERun (mkFrame f (put d (WPtr (mkPtr (addr base) (Obj base))) e) ls None (Exec l rest j)) : lexpr)
          {{ Φ }}) -∗
   WP (ERun (mkFrame f e ls None (Exec l (Let d k (Alloc al) args :: rest) j)) : lexpr) {{ Φ }}.
 Proof using SafepointStable0.
@@ -1704,6 +1705,7 @@ Proof.
     { cbn. apply Z.mul_nonneg_nonneg; [apply Z.div_pos; lia | lia]. }
     destruct (R.fresh_allocation _ _ _ _ _ Hr Hal He Halloc) as [Hf Hr1].
     pose proof Hf as (_ & _ & _ & Hn & _).
+    apply unused_id in Hn.
     apply IH.
     + exact Hr1.
     + exact (live_disjoint_allocated _ _ _ Hd Hf He).
@@ -1716,7 +1718,7 @@ Proof.
       intros E. apply (Hids l v Hh Hm). rewrite <- E. exact Hn.
     + intros l v Hh Hk. pose proof (Hoff l v Hh Hk) as Ho.
       destruct l as [b|b o|b o|k]; try exact I; intros reg Hlive;
-        assert (Hne : base <> b) by (intros E; apply (Hids _ v Hh I); cbn [piece_id]; rewrite <- E; exact Hn);
+        assert (Hne : new_id m base <> b) by (intros E; apply (Hids _ v Hh I); cbn [piece_id]; rewrite <- E; exact Hn);
         exact (Ho reg (allocated_live_back _ _ _ _ _ Hne Hlive)).
     + exact Hrel.
     + intros b l v [<- | Hin] Hh Hm.

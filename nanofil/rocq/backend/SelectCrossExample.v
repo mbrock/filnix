@@ -79,7 +79,7 @@ Proof.
   split; [reflexivity|]. split; [reflexivity|]. split; [vm_compute; reflexivity|].
   split.
   { destruct (scan _ (or_intror eq_refl)) as (Shape & Words & _). split; [now split|].
-    intros p o L idx I. cbn zeta. intros NZ j J Live obj At. right. left. split; [exact Live|now exists obj]. }
+    intros p o L idx I. cbn zeta. intros NZ j J key Eq Live obj At. right. left. exists key,obj. auto. }
   constructor.
   - exact preserved_bytes.
   - intros p cap Bad. contradiction.

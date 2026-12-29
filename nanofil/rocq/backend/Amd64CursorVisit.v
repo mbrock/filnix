@@ -34,7 +34,7 @@ Definition exact_attempt a entry code e :=
   forall tick v, arrives rt hs entry code (initial w) tick pc v ->
     let p := effective_address addr v in
     p = raw_address (proposed_address w h) (evidence_offset e) /\
-    cursor_grant (objects w) (proposed_pointer w h) (proposed_lower w h) p x need /\
+    cursor_grant (objects w) (proposed_pointer w h) (root_id w (hint_root (hint_words h))) p x need /\
     exists l, nth_error code pc = Some l /\
       cursor_payload a w rt (hs tick pc) l v (hint_root (hint_words h))
         (evidence_size e) addr need (snd (access_size_align x)).

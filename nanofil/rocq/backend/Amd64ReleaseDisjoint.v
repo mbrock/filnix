@@ -29,7 +29,7 @@ Definition disjoint_after a entry code :=
   forall tick site before result n pc v,
   release_suffix rt hs entry code (initial w) tick site before result n pc v ->
   exists e, allocation_occurred rt hs entry (release_code code) a w tick e /\
-    release_arguments a w e before /\ release_result e before result /\
+    release_arguments a w e before /\ release_result w e before result /\
     read_at S64 (bytes before) (allocation_base e - 16) = allocation_limit e /\
     forall name suffix args, nth_error code pc = Some (Ins name suffix args) ->
     exists op, audit_decode (release_view (Ins name suffix args)) = Some op /\

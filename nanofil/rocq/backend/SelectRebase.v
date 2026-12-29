@@ -43,7 +43,7 @@ Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
 Example singleton_slot return_address :
   let v := push_address before return_address in
   traced_slot model v (saved_origin v) 2064 /\
-  object_region 2064 (m_regions m) = None /\
+  object_region (global_id 2064) (m_regions m) = None /\
   (forall n, function_lower model n <> Some 2064) /\
   caller_roots model (fun _ => False) v m.
 Proof.
@@ -115,9 +115,9 @@ Qed.
 
 Example redirected_ready : SelectRuntime.ready_all model md c.
 Proof.
-  assert (Only : forall b obj, object_region b (m_regions m) = Some obj -> b = 64 /\ obj = mkRegion 64 64 Heap Freed).
-  { intros b obj Found. cbn [m m_regions object_region r_base] in Found.
-    destruct (Z.eqb_spec 64 b); [injection Found as E; auto|discriminate]. }
+  assert (Only : forall b obj, object_region b (m_regions m) = Some obj -> b = global_id 64 /\ obj = mkRegion (global_id 64) 64 Heap Freed).
+  { intros b obj Found. cbn [m m_regions object_region r_id] in Found.
+    destruct (oid_eqb (global_id 64) b) eqn:E; [apply oid_eqb_eq in E; injection Found as D; auto|discriminate]. }
   split; [constructor; try solve [intro Bad; exfalso; now apply Bad]|].
   - split; [|split; [constructor; [reflexivity|constructor]|]].
     2: { intros g i [E|[]] Found. injection E as <-.
@@ -131,7 +131,7 @@ Proof.
       split; [intros; contradiction|]. split; [intros i [Bad|[Bad|[]]]; discriminate|].
       split; [exact (proj2 (proj2 (proj2 (singleton_slot (sample_address 25)))))|]. split.
       { unfold public_packet. cbn zeta. apply paired_one. split; [reflexivity|].
-        exists 2064. split; [reflexivity|]. left. right. exists 64,(mkRegion 64 64 Heap Freed).
+        exists 2064. split; [reflexivity|]. left. right. exists (global_id 64),(mkRegion (global_id 64) 64 Heap Freed).
         repeat split; try reflexivity; discriminate. }
       split; [intros; discriminate|]. split.
       * split.

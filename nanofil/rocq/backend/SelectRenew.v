@@ -23,11 +23,12 @@ Proof.
   intros Heap [Lower|(f & -> & _)] Pos Access.
   2: { inversion Access. now right. }
   assert (Object : c = CNone \/ exists b obj, c = object_cap b (ro b) /\
-    object_region b (m_regions m) = Some obj /\ (r_life obj = Freed -> r_end obj = b)).
+    object_region b (m_regions m) = Some obj /\ (r_life obj = Freed -> r_end obj = addr b)).
   { destruct Lower as [[Root Kept]|(b & obj & Found & _ & End & Eq & _)].
     - destruct Root as [|b obj Found]; [now left|]. right. exists b,obj.
       split; [reflexivity|]. split; [exact Found|].
       destruct Kept as [Bad|Keep]; [destruct (ro b); discriminate|].
+      destruct Keep as (i & EqCap & Keep). assert (i = b) by (unfold object_cap in EqCap; destruct (ro b), (ro i); congruence). subst i.
       exact (freed_end _ _ _ _ (headers_on _ _ _ _ _ Heap b obj Keep Found)).
     - right. exists b,obj. auto. }
   destruct Object as [->|(b & obj & -> & Found & End)].

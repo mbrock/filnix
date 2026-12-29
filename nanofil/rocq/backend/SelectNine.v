@@ -62,7 +62,7 @@ Proof.
   change (tls s = tls (outer F)) in TLS. split; [rewrite <- TLS; exact Lock|]. split; [exact Back|].
   split; [rewrite <- TLS; exact Limit|]. split.
   { set (h := top_link (outer F) s).
-    split; [|intros p o L idx I; cbn zeta; intros NZ j J Live obj At; right; left; split; [exact Live|now exists obj]].
+    split; [|intros p o L idx I; cbn zeta; intros NZ j J id Eq Live obj At; right; left; exists id,obj; auto].
     destruct (same_chain s (answer s) h (word_at s (h+8)) ls End
       ltac:(intros; split; [reflexivity|intros; reflexivity])) as [Next Lift].
     split; [split; [now exists ls|]|].

@@ -27,21 +27,21 @@ Proof.
   intros Layout Done Root.
   destruct (entry_roots _ _ Layout _ Root) as [|b obj Old].
   - pose proof (allocation_small _ _ _ Done). lia.
-  - exact (older_distinct _ _ _ _ _ Done Old).
+  - pose proof (alloc_separate _ _ _ Done _ _ Old). pose proof (allocation_extent e). lia.
 Qed.
 
 Lemma old_root_region a w e r obj :
   well_placed a w -> allocation_result a w e -> ~ In RAX (root_registers a) ->
   In r (root_registers a) ->
-  object_region (root_word (enlarged_world w e) r)
+  object_region (root_id (enlarged_world w e) r)
     (m_regions (objects (enlarged_world w e))) = Some obj ->
-  object_region (root_word w r) (m_regions (objects w)) = Some obj.
+  object_region (root_id w r) (m_regions (objects w)) = Some obj.
 Proof.
   intros Layout Done Free Root Here.
   assert (Other : r <> RAX) by (intros ->; contradiction).
-  unfold root_word in Here. rewrite (enlarged_input _ _ _ Other) in Here.
-  destruct (enlarged_cases w e (root_word w r) obj Here) as [[Eq _]|[_ Old]].
-  - now destruct (old_root_distinct _ _ _ _ Layout Done Root Eq).
+  unfold root_id in Here. rewrite (enlarged_authority _ _ _ Other) in Here.
+  destruct (enlarged_cases w e (root_id w r) obj Here) as [[Eq _]|[_ Old]].
+  - exfalso. apply (old_root_distinct _ _ _ _ Layout Done Root). now rewrite <- (root_address _ _ _ Layout Root), Eq.
   - exact Old.
 Qed.
 
@@ -51,8 +51,8 @@ Lemma allocation_permission a w e p n need al :
   admitted_payload a w p n need al \/ allocated_access w e p n need al.
 Proof.
   intros Layout Done Free (r & obj & [<-|Root] & Here & Lo & Hi & Access).
-  - rewrite (enlarged_result _ _ _ Done) in Here, Lo.
-    cbn [enlarged_world objects] in Here. rewrite (enlarged_new w e) in Here. injection Here as <-.
+  - rewrite (enlarged_result _ _ _ Done) in Lo.
+    change (object_region (allocation_id w e) (m_regions (enlarged_heap w e)) = Some obj) in Here. rewrite (enlarged_new w e) in Here. injection Here as <-.
     right. exact (conj Lo (conj Hi Access)).
   - left. exists r,obj. split; [exact Root|].
     split; [exact (old_root_region _ _ _ _ _ Layout Done Free Root Here)|].
@@ -100,7 +100,7 @@ Lemma enlarged_protected a w e b obj :
   write_protected (enlarged_bounds a) (enlarged_world w e) b.
 Proof.
   intros Done Free Here Protected r [<-|Root].
-  - change (Obj (allocation_base e) <> Obj b).
+  - change (Obj (allocation_id w e) <> Obj b).
     intro Eq. injection Eq as <-. exact (older_distinct _ _ _ _ _ Done Here eq_refl).
   - assert (Other : r <> RAX) by (intros ->; contradiction).
     rewrite (enlarged_authority _ _ _ Other). now apply Protected.

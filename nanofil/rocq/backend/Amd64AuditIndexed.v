@@ -37,7 +37,7 @@ Definition indexed_permission sy f a w storage v addr index :=
   let p := indexed_target addr index v in
   exists root src,
     parameter_root sy f root /\ base = root_word w root /\ pointer_grant a w root slot /\
-    object_region base (m_regions (objects w)) = Some src /\
+    object_region (root_id w root) (m_regions (objects w)) = Some src /\
     base <= slot /\ slot+8 <= r_end src /\ slot mod 8 = 0 /\
     array_base storage base <> 0 /\ p = shadow_slot storage base slot /\
     0 <= p /\ p+8 <= 2^48 /\
@@ -56,7 +56,7 @@ Proof.
     injection Decode as <-. injection Read as <- <-.
     destruct Authorized as (root & Base & Grant & Array & Slot).
     destruct (pointer_region _ _ _ _ Layout Grant) as (src & Found & Begin & End & Aligned).
-    rewrite <- Base in Found, Begin.
+    rewrite <- Base in Begin.
     exists root,src. split; [exact (incoming_parameter _ _ _ _ Spec (proj1 Grant))|].
     split; [exact Base|]. split; [exact Grant|]. split; [exact Found|].
     split; [exact Begin|]. split; [exact End|]. split; [exact Aligned|].
@@ -108,7 +108,7 @@ Lemma extra_not_indexed rt hs entry code a w storage cx plan n pc l t op addr in
   dereference_reason rt hs entry code a w storage cx plan n pc l t ->
   audit_decode l = Some op -> touches op <> IndexedRead addr index.
 Proof.
-  intros (_ & [[_ [Typed _]]|[_ [Typed _]]]) Decode;
+  intros (_ & [[_ [Typed _]]|[_ (id & Eq & Typed & _)]]) Decode;
     rewrite Decode in Typed; injection Typed as ->; discriminate.
 Qed.
 

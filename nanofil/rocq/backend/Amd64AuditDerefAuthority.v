@@ -34,11 +34,11 @@ Lemma follow_primary form dead address hole v :
   read_at S64 (bytes v) 8192 = wrap S64 address.
 Proof.
   intro Kept.
-  assert (Readonly : write_protected follow_bounds (follow_world form dead address hole) 8192).
+  assert (Readonly : write_protected follow_bounds (follow_world form dead address hole) (global_id 8192)).
   { intros r [<-|[]]. discriminate. }
   transitivity (read_at S64 (follow_bytes form dead address) 8192).
   - apply read_at_agree. intros i Range.
-    apply (keep_unwritable _ _ _ _ Kept 8192 source_object eq_refl Readonly).
+    apply (keep_unwritable _ _ _ _ Kept (global_id 8192) source_object eq_refl Readonly).
     change (8192 <= 8192+i < 8200). cbn [size_bytes] in Range. lia.
   - unfold follow_bytes. repeat rewrite read_write_at_apart by (cbn [size_bytes]; lia).
     apply read_write_at_same.
@@ -122,11 +122,11 @@ Theorem follow_requires form dead address hole hs n t :
 Proof.
   intro Seen.
   destruct (follow_last _ _ _ _ _ _ _ Seen) as (Payload & Address & Lower).
-  destruct Payload as (_ & _ & _ & _ & (obj & Found & Live & Begin & End) & _).
-  rewrite Lower in Found, Begin. rewrite Address in Begin, End.
+  destruct Payload as (id & E & _ & _ & _ & _ & (obj & Found & Live & Begin & End) & _).
+  rewrite Lower in E, Begin. rewrite Address in Begin, End.
   destruct (follow_regions _ _ _ Found) as [[Bad _]|[Target ->]].
-  - destruct form; discriminate Bad.
-  - split; [destruct form; try discriminate; auto|].
+  - rewrite Bad in E; destruct form; discriminate E.
+  - rewrite Target in E. cbn [addr global_id] in E. split; [destruct form; try discriminate; auto|].
     destruct dead; [discriminate|]. split; [reflexivity|].
     change (wrap S64 address + 8 <= 12296) in End. lia.
 Qed.
@@ -152,11 +152,11 @@ Lemma follow_target_word form address hole t :
   read_at S64 (bytes t) 12288 = 91.
 Proof.
   intro Kept.
-  assert (Readonly : write_protected follow_bounds (follow_world form false address hole) 12288).
+  assert (Readonly : write_protected follow_bounds (follow_world form false address hole) (global_id 12288)).
   { intros r [<-|[]]. discriminate. }
   transitivity (read_at S64 (follow_bytes form false address) 12288).
   - apply read_at_agree. intros i Range.
-    apply (keep_unwritable _ _ _ _ Kept 12288 (target_object false) eq_refl Readonly).
+    apply (keep_unwritable _ _ _ _ Kept (global_id 12288) (target_object false) eq_refl Readonly).
     change (12288 <= 12288+i < 12296). cbn [size_bytes] in Range. lia.
   - reflexivity.
 Qed.
@@ -170,7 +170,7 @@ Proof.
   intros s Seen.
   destruct (follow_requires _ _ _ _ _ _ _ Seen) as (_ & -> & Correct).
   destruct (follow_last _ _ _ _ _ _ _ Seen) as (Payload & Address & _).
-  destruct Payload as (_ & _ & _ & _ & _ & _ & _ & Step).
+  destruct Payload as (id & Eq & _ & _ & _ & _ & _ & _ & _ & Step).
   destruct (follow_visits form false address hole hs) as (cx & _ & _ & _ & Visits).
   destruct (Visits _ _ _ Seen) as (Stable & _).
   rewrite Step,Address,Correct, (follow_target_word _ _ _ _ Stable).

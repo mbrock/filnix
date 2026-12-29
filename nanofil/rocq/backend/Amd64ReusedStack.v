@@ -177,8 +177,8 @@ Theorem stack_reused_pointer_load sy pl ge md fr m b q p d delta :
     forall rt hs s base off root symbols,
     frame_encodable cx -> frame_placed cx s -> reused_object cx s m pp base ->
     slot cx (KTmp d) = Some off -> slot cx (KLower (KTmp d)) = Some root -> off <> root ->
-    pointer_slot cx s p (ptr_addr pp) base -> 16 <= base < 2 ^ 48 ->
-    shadow_at s base a (native_lower symbols (aux_at m a)) ->
+    pointer_slot cx s p (ptr_addr pp) (addr base) -> 16 <= addr base < 2 ^ 48 ->
+    shadow_at s (addr base) a (native_lower symbols (aux_at m a)) ->
     inst_step ge fr m raw = Some (IContinue (put d (WPtr x) e) (fr_locals fr) m) /\
     exists u, run_flow rt hs lines s = Some (None,u,[]) /\
       load_result cx s u d off root x symbols).

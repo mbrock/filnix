@@ -84,7 +84,7 @@ Lemma returned_release rt hs entry code a w cx table tick pc v t :
   nth_error code pc = Some release_instruction ->
   call_helper rt release_target v = Some t ->
   exists e, allocation_occurred rt hs entry (release_code code) a w tick e /\
-    release_arguments a w e v /\ release_result e v t /\
+    release_arguments a w e v /\ release_result w e v t /\
     read_at S64 (bytes v) (allocation_base e - 16) = allocation_limit e /\
     release_occurred rt hs entry code a w (S tick) e t /\
     exists pre, retired_row a w e t pre t /\ lifetime_certified a code cx table (S pc) pre.

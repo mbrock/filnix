@@ -38,7 +38,7 @@ Proof.
   intros u (_ & Heap & Addr & Lower & _) Get Apart Thread Room Low High NZ
     (Map & Stack & _ & _ & Meta & Frames & Limit & _) Conv Head.
   destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ Heap Lower ltac:(lia) (list_read _ _ _ _ _ Get))
-    as (obj & Live & Found & Lo & Hi & _).
+    as (id & obj & EqId & Live & Found & Lo & Hi & _).
   assert (Away : forall y, stack v <= y < stack (call_machine c)+8 -> y < reg64_at v RDI \/ reg64_at v RDI + 8 <= y).
   { intros y Range. assert (R : reserved (call_machine c) y) by (left; unfold stack_slack; lia).
     pose proof (proj1 (Apart y (protect_reserved _ _ _ _ _ _ _ R) _ _ Live Found)). lia. }

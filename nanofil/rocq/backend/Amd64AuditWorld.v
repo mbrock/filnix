@@ -32,7 +32,7 @@ Record call_bounds := CallBounds {
 Record world := World {
   initial : machine;
   objects : Memory.mem;
-  read_only : Z -> bool;
+  read_only : oid -> bool;
   authority : gpr -> cap
 }.
 
@@ -46,9 +46,9 @@ Record well_placed (a : call_bounds) (w : world) : Prop := {
   thread_top : thread w + 24 <= size_modulus S64;
   distinct_areas : thread w + 24 <= sp w - stack_depth a \/ sp w + 8 <= thread w;
   frames_apart : forall b obj, object_region b (m_regions (objects w)) = Some obj ->
-    Z.max b (r_end obj) <= sp w - stack_depth a \/ sp w + 8 <= b - 16;
+    Z.max (addr b) (r_end obj) <= sp w - stack_depth a \/ sp w + 8 <= addr b - 16;
   threads_apart : forall b obj, object_region b (m_regions (objects w)) = Some obj ->
-    Z.max b (r_end obj) <= thread w \/ thread w + 24 <= b - 16;
+    Z.max (addr b) (r_end obj) <= thread w \/ thread w + 24 <= addr b - 16;
   objects_apart : separate_objects (objects w);
   small_objects : forall b obj, object_region b (m_regions (objects w)) = Some obj ->
     r_end obj <= 2 ^ 48;
@@ -56,6 +56,18 @@ Record well_placed (a : call_bounds) (w : world) : Prop := {
   entry_roots : forall r, In r (root_registers a) ->
     native_root (objects w) (read_only w) (root_word w r) (authority w r)
 }.
+(** A root takes its identity from its capability. The null root has no
+    header: [header_bounds] excludes every region at address zero. *)
+Definition root_id w r := match authority w r with
+  | Obj i | Ro i => i | _ => global_id 0 end.
+
+Lemma root_address a w r : well_placed a w -> In r (root_registers a) ->
+  addr (root_id w r) = root_word w r.
+Proof.
+  intros Layout Root. unfold root_id. destruct (entry_roots _ _ Layout _ Root) as [|i reg Found]; [reflexivity|].
+  unfold object_cap. now destruct (read_only w i).
+Qed.
+
 
 (** ## Permitted accesses
 
@@ -74,12 +86,12 @@ Inductive allowed a w (p n : Z) (r : rights) : Prop :=
     allowed a w p n r
 | InHeader root reg :
     r = Read -> In root (root_registers a) ->
-    object_region (root_word w root) (m_regions (objects w)) = Some reg ->
+    object_region (root_id w root) (m_regions (objects w)) = Some reg ->
     root_word w root - 16 <= p -> p + n <= root_word w root ->
     allowed a w p n r
 | InPayload root reg al :
     In root (root_registers a) ->
-    object_region (root_word w root) (m_regions (objects w)) = Some reg ->
+    object_region (root_id w root) (m_regions (objects w)) = Some reg ->
     root_word w root <= p -> p + n <= r_end reg ->
     access_res (objects w) p (authority w root) n r al = Some ok ->
     allowed a w p n r.
@@ -87,7 +99,7 @@ Inductive allowed a w (p n : Z) (r : rights) : Prop :=
 Lemma header_bounds a w b reg :
   well_placed a w ->
   object_region b (m_regions (objects w)) = Some reg ->
-  16 <= b < 2 ^ 48.
+  16 <= addr b < 2 ^ 48.
 Proof.
   intros Layout Found. exact (lower_range _ _ _ _ (entry_headers _ _ Layout _ _ Found)).
 Qed.
@@ -98,10 +110,10 @@ Lemma in_address_space a w p n r :
 Proof.
   intros Layout Positive Permission.
   pose proof (stack_extent _ _ Layout). pose proof (stack_top _ _ Layout).
-  destruct Permission as [Lo Hi _|Lo Hi _|root reg _ _ Found Lo Hi|root reg al _ Found Lo Hi _].
+  destruct Permission as [Lo Hi _|Lo Hi _|root reg _ Root Found Lo Hi|root reg al _ Found Lo Hi _].
   - lia.
   - pose proof (thread_top _ _ Layout). assert (0 <= thread w) by apply get_reg_range. lia.
-  - pose proof (header_bounds _ _ _ _ Layout Found). change (size_modulus S64) with (2 ^ 64). lia.
+  - pose proof (header_bounds _ _ _ _ Layout Found). rewrite (root_address _ _ _ Layout Root) in *. change (size_modulus S64) with (2 ^ 64). lia.
   - pose proof (get_reg_range S64 root (initial w)).
     pose proof (small_objects _ _ Layout _ _ Found). unfold root_word in Lo.
     change (size_modulus S64) with (2 ^ 64). lia.
@@ -117,22 +129,22 @@ Lemma allowed_write_headers a w p n :
   well_placed a w -> allowed a w p n Write -> outside_headers (objects w) p n.
 Proof.
   intros Layout Permission.
-  destruct Permission as [Lo Hi _|Lo Hi _|root reg Never|root reg al _ Found Lo Hi _].
+  destruct Permission as [Lo Hi _|Lo Hi _|root reg Never|root reg al Root Found Lo Hi _].
   - intros b reg Obj. specialize (frames_apart _ _ Layout _ _ Obj). lia.
   - intros b reg Obj. specialize (threads_apart _ _ Layout _ _ Obj). lia.
   - discriminate.
-  - exact (payload_misses_headers _ _ _ _ _ (objects_apart _ _ Layout) Found Lo Hi).
+  - rewrite <- (root_address _ _ _ Layout Root) in Lo. exact (payload_misses_headers _ _ _ _ _ (objects_apart _ _ Layout) Found Lo Hi).
 Qed.
 
 Lemma allowed_write_return a w p n :
   well_placed a w -> allowed a w p n Write -> p + n <= sp w \/ sp w + 8 <= p.
 Proof.
   intros Layout Permission.
-  destruct Permission as [Lo Hi Limit|Lo Hi _|root reg Never|root reg al _ Found Lo Hi _].
+  destruct Permission as [Lo Hi Limit|Lo Hi _|root reg Never|root reg al Root Found Lo Hi _].
   - left. exact (Limit eq_refl).
   - pose proof (stack_extent _ _ Layout). pose proof (distinct_areas _ _ Layout). lia.
   - discriminate.
-  - pose proof (stack_extent _ _ Layout). pose proof (frames_apart _ _ Layout _ _ Found). lia.
+  - rewrite <- (root_address _ _ _ Layout Root) in Lo. pose proof (stack_extent _ _ Layout). pose proof (frames_apart _ _ Layout _ _ Found). lia.
 Qed.
 
 Definition write_protected a w b :=
@@ -141,13 +153,13 @@ Definition write_protected a w b :=
 Lemma payload_grant a w root p n al :
   well_placed a w -> In root (root_registers a) ->
   access_res (objects w) p (authority w root) n Write al = Some ok ->
-  authority w root = Obj (root_word w root).
+  authority w root = Obj (root_id w root).
 Proof.
   intros Layout Root.
   pose proof (entry_roots _ _ Layout _ Root) as Grant.
-  generalize Grant. generalize (root_word w root) (authority w root).
+  unfold root_id. generalize Grant. generalize (root_word w root) (authority w root).
   intros base c H. destruct H as [|b reg Found]; [discriminate|].
-  unfold object_cap. destruct (read_only w b); [|reflexivity].
+  unfold object_cap. destruct (read_only w b); [|intros; reflexivity].
   unfold access_res, cap_access_res. rewrite Found.
   destruct ((_ <=? _) && (_ <=? _)); discriminate.
 Qed.
@@ -155,17 +167,17 @@ Qed.
 Lemma allowed_write_apart a w p n b obj :
   well_placed a w -> allowed a w p n Write ->
   object_region b (m_regions (objects w)) = Some obj -> write_protected a w b ->
-  p + n <= b - 16 \/ r_end obj <= p.
+  p + n <= addr b - 16 \/ r_end obj <= p.
 Proof.
   intros Layout Permission Region Outside.
   destruct Permission as [Lo Hi _|Lo Hi _|root reg Never|root reg al Root Found Lo Hi Pass].
   - pose proof (frames_apart _ _ Layout _ _ Region). lia.
   - pose proof (threads_apart _ _ Layout _ _ Region). lia.
   - discriminate.
-  - assert (Different : root_word w root <> b).
+  - assert (Different : root_id w root <> b).
     { intro Same. apply (Outside _ Root). rewrite <- Same.
       exact (payload_grant _ _ _ _ _ _ Layout Root Pass). }
-    pose proof (objects_apart _ _ Layout _ _ _ _ Found Region Different). lia.
+    rewrite <- (root_address _ _ _ Layout Root) in Lo. pose proof (objects_apart _ _ Layout _ _ _ _ Found Region Different). lia.
 Qed.
 
 (** ## Preserving the caller's memory
@@ -179,7 +191,7 @@ Record preserves a w (v t : machine) : Prop := {
   keep_return : forall x, sp w <= x < sp w + 8 -> bytes t x = bytes v x;
   keep_unwritable : forall b obj, object_region b (m_regions (objects w)) = Some obj ->
     write_protected a w b ->
-    forall x, b <= x < r_end obj -> bytes t x = bytes v x
+    forall x, addr b <= x < r_end obj -> bytes t x = bytes v x
 }.
 
 Definition intact a w t := preserves a w (initial w) t.

@@ -44,7 +44,7 @@ Definition ids (m m' : Memory.mem) : Prop :=
 (** Freeing an object or ending its stack frame produces [freed_region],
     which keeps the same base and kind, sets the region's end to its base,
     and marks it [Freed] so any later access traps out of bounds. *)
-Definition freed_region (reg : region) : region := mkRegion (r_base reg) (r_base reg) (r_kind reg) Freed.
+Definition freed_region (reg : region) : region := mkRegion (r_id reg) (addr (r_id reg)) (r_kind reg) Freed.
 
 (** An object's memory persists from m to m' when no base is ever lost or
     reassigned to another allocation. In [persists], every region in m
@@ -56,11 +56,8 @@ Definition persists (m m' : Memory.mem) : Prop :=
 
 (** Looking up base b with [object_region] returns a region whose base
     field equals b. *)
-Lemma object_region_base : forall b rs reg, object_region b rs = Some reg -> r_base reg = b.
-Proof.
-  intros b rs reg. induction rs as [|r rs IH]; simpl; [discriminate|].
-  destruct (Z.eqb (r_base r) b) eqn:E; [intros H; injection H as <-; apply Z.eqb_eq; exact E | exact IH].
-Qed.
+Lemma object_region_base : forall b rs reg, object_region b rs = Some reg -> r_id reg = b.
+Proof. intros b rs reg E. exact (proj1 (lookup_id _ _ _ E)). Qed.
 
 (** Every memory persists from itself. *)
 Lemma persists_refl : forall m, persists m m.
@@ -104,10 +101,11 @@ Proof. intros m m' [Hr _] Hi. exact (region_ids_persists _ _ Hr Hi). Qed.
     untouched, so [allocated] persists from m. The [[runtime]]'s [[fresh]]
     allocator always selects such an unused base. *)
 Lemma allocated_persists : forall m q base,
-  object_region base (m_regions m) = None -> persists m (allocated m q base).
+  (forall r, In r (m_regions m) -> r_base r <> base) -> persists m (allocated m q base).
 Proof.
-  intros m q base Hn b reg H. left. simpl. destruct (Z.eqb base b) eqn:E; [|exact H].
-  apply Z.eqb_eq in E. subst. rewrite Hn in H. discriminate H.
+  intros m q base Hn b reg H. left. cbn [allocated m_regions object_region r_id].
+  destruct (oid_eqb (new_id m base) b) eqn:E; [|exact H].
+  apply oid_eqb_eq in E. subst b. rewrite (unused_id _ _ Hn) in H. discriminate H.
 Qed.
 
 (** ### Steps that write keep the regions *)
@@ -192,7 +190,7 @@ Proof.
     destruct (replace_region base _ (m_regions m)) as [rs|] eqn:Ers; simpl in H;
       [|rewrite fold_left_none in H; discriminate H].
     eapply ids_trans; [|exact (IH _ _ H)]. intros b r0 Hb. simpl.
-    rewrite (object_region_replace _ _ _ _ b Ers eq_refl). destruct (Z.eqb b base); eauto.
+    rewrite (object_region_replace _ _ _ _ b Ers eq_refl). destruct (oid_eqb b base); eauto.
 Qed.
 
 (** ### A step keeps every identity *)
@@ -345,7 +343,7 @@ Proof.
     destruct (object_region base (m_regions m)) as [reg|] eqn:E; try discriminate H;
     destruct (Hp _ _ E) as [E' | E']; rewrite E'; [left; exact H | right | left; exact H | right];
     pose proof (object_region_base _ _ _ E) as Hb; simpl; rewrite Hb;
-    destruct ((base <=? a) && (a + size <=? base)) eqn:Eb; try reflexivity;
+    destruct ((addr base <=? a) && (a + size <=? addr base)) eqn:Eb; try reflexivity;
     apply andb_true_iff in Eb as [E1 E2]; apply Z.leb_le in E1; apply Z.leb_le in E2; lia.
 Qed.
 

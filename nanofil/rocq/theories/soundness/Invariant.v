@@ -431,7 +431,7 @@ Definition point_ok (ge : genv) (md : module) (m : Memory.mem) (fr : frame) : Pr
 (** Every named local the frame has allocated lies above address 0: a
     `check_local`'s fact needs its address not to wrap. *)
 Definition locals_pos (fr : frame) : Prop :=
-  forall x base, lookup x (fr_locals fr) = Some (Some base) -> 0 < base.
+  forall x base, lookup x (fr_locals fr) = Some (Some base) -> 0 < addr base.
 
 (** To stay safe while executing C code, the active call frame must keep
     its stack locals at positive addresses and maintain valid pointer

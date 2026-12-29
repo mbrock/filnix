@@ -11,7 +11,7 @@ Local Open Scope Z_scope.
 
 (** The collector reads a full final word even when the payload ends
     partway through it. No aligned pointer store can reach that word. *)
-Definition local_cap m b n i := if 8*i+8 <=? n then m_aux m (b+8*i) else CNone.
+Definition local_cap m b n i := if 8*i+8 <=? n then m_aux m (addr b+8*i) else CNone.
 
 Definition local_homes w md c l u K ro :=
   let fr := lc_frame l in let f := lf_fn fr in let sy := module_symbols md in
@@ -34,7 +34,7 @@ Lemma keep_homes w md c l u K ro next v K' ro' :
   (forall pl rc, lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
     rc_framed rc = true -> exit_area rc s u /\ local_words rc (allocated_placement f pl rc) s u v) ->
   (forall x n b, In (x,n) (local_objects f) -> lookup x (lf_locals (lc_frame l)) = Some (Some b) ->
-    forall i, 0 <= i -> 8*i+8 <= n -> m_aux (lc_mem next) (b+8*i) = m_aux (lc_mem l) (b+8*i)) ->
+    forall i, 0 <= i -> 8*i+8 <= n -> m_aux (lc_mem next) (addr b+8*i) = m_aux (lc_mem l) (addr b+8*i)) ->
   (forall lw cap, home_lower w K (lc_mem l) ro u lw cap -> home_lower w K' (lc_mem next) ro' v lw cap) ->
   local_homes w md c next v K' ro'.
 Proof.

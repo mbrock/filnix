@@ -249,15 +249,15 @@ Local Definition focused m c :=
 Lemma cursor_fits m base reg c :
   (c = Obj base \/ c = Ro base) ->
   object_region base (m_regions m) = Some reg ->
-  0 <= base -> r_end reg <= 2 ^ 48 ->
+  0 <= addr base -> r_end reg <= 2 ^ 48 ->
   objects_fit (cursor_regions m c).
 Proof.
   intros Choice Lookup Low High.
   pose proof (object_region_base _ _ _ Lookup) as Base.
   destruct Choice as [->| ->]; cbn [cursor_regions]; rewrite Lookup;
     intros b r Here; cbn [object_region] in Here; rewrite Base in Here;
-    destruct (base =? b) eqn:Eq; try discriminate;
-    injection Here as <-; apply Z.eqb_eq in Eq; now subst b.
+    destruct (oid_eqb base b) eqn:Eq; try discriminate;
+    injection Here as <-; apply oid_eqb_eq in Eq; now subst b.
 Qed.
 
 Local Lemma focused_access m c a n r al :
@@ -266,7 +266,7 @@ Proof.
   destruct c as [|base|base| |]; try reflexivity;
     cbn [access_res cap_access_res focused m_regions cursor_regions];
     destruct (object_region base (m_regions m)) as [reg|] eqn:Here; try reflexivity;
-    cbn [object_region]; now rewrite (object_region_base _ _ _ Here), Z.eqb_refl.
+    cbn [object_region]; now rewrite (object_region_base _ _ _ Here), oid_eqb_refl.
 Qed.
 
 Local Lemma focused_tests m pp fa extra :

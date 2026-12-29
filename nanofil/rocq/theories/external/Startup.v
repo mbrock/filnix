@@ -579,12 +579,12 @@ Qed.
     that range through the capability `Obj table`. *)
 Lemma startup_table_access : forall m table end_ a size rights align,
   object_region table (m_regions m) = Some (mkRegion table end_ Heap Live) ->
-  table <= a -> a + size <= end_ -> a mod align = 0 ->
+  addr table <= a -> a + size <= end_ -> a mod align = 0 ->
   access_res m a (Obj table) size rights align = Some ok.
 Proof.
   intros m table end_ a size rights align Hr Hlo Hhi Ha.
   unfold access_res, cap_access_res. rewrite Hr. simpl.
-  assert (((table <=? a) && (a + size <=? end_)) = true) as E.
+  assert (((addr table <=? a) && (a + size <=? end_)) = true) as E.
   { apply andb_true_iff. split; apply Z.leb_le; lia. }
   rewrite E. unfold aligned_res. rewrite Ha. reflexivity.
 Qed.
@@ -634,9 +634,9 @@ Theorem copy_string : forall bytes sources roots releases requests s m born base
   R.alloc s (heap_req 16 (Z.of_nat (length bytes) + 1)) = Some (base, s') ->
   let q := heap_req 16 (Z.of_nat (length bytes) + 1) in
   let m' := copy_c_bytes (allocated m q base) base bytes in
-  E.effects sources roots releases requests s m born s' m' (base :: born) /\
-  R.ready s' m' /\ persists m m' /\ c_string m' (mkPtr base (Obj base)) bytes /\
-  writable_span m' (mkSpan (mkPtr base (Obj base)) (Z.of_nat (length bytes) + 1)) /\
+  E.effects sources roots releases requests s m born s' m' (new_id m base :: born) /\
+  R.ready s' m' /\ persists m m' /\ c_string m' (mkPtr base (Obj (new_id m base))) bytes /\
+  writable_span m' (mkSpan (mkPtr base (Obj (new_id m base))) (Z.of_nat (length bytes) + 1)) /\
   0 <= base < 2 ^ 64 /\
   (forall a, in_object m a -> m_bytes m' a = m_bytes m a /\ m_aux m' a = m_aux m a).
 Proof.
@@ -645,29 +645,29 @@ Proof.
   assert (Hsize : 0 < size) by (unfold size; lia).
   assert (Hfit : size <= req_extent q) by (apply startup_extent; exact Hsize).
   destruct (R.fresh_allocation s m q base s' Hr ltac:(simpl; lia) ltac:(lia) Ha) as [Hfresh Hr1].
-  assert (Hreg : object_region base (m_regions (allocated m q base)) =
-    Some (mkRegion base (base + req_extent q) Heap Live)).
-  { simpl. rewrite Z.eqb_refl. reflexivity. }
+  assert (Hreg : object_region (new_id m base) (m_regions (allocated m q base)) =
+    Some (mkRegion (new_id m base) (base + req_extent q) Heap Live)).
+  { cbn [allocated m_regions object_region r_id]. rewrite oid_eqb_refl. reflexivity. }
   assert (He : E.effects sources roots releases requests s m born s'
-    (copy_c_bytes (allocated m q base) base bytes) (base :: born)).
+    (copy_c_bytes (allocated m q base) base bytes) (new_id m base :: born)).
   { eapply E.effects_alloc with (align := 16) (size := size).
     - exact Hrequest.
     - split; [lia|exact Hmax].
     - exact Ha.
     - apply copy_c_bytes_effects. intros a Hrange. right.
-      exists base, (mkRegion base (base + req_extent q) Heap Live).
+      exists (new_id m base), (mkRegion (new_id m base) (base + req_extent q) Heap Live).
       split; [simpl; auto|]. split; [exact Hreg|]. split; [reflexivity|].
       split; [reflexivity|]. change (base <= a < base + req_extent q).
       unfold size in Hfit. lia. }
   destruct (E.effects_preserve _ _ _ _ _ _ _ _ _ _ He Hr) as [Hr' Hpersist].
   assert (Haccess : access_res (copy_c_bytes (allocated m q base) base bytes)
-    base (Obj base) size Write 1 = Some ok).
+    base (Obj (new_id m base)) size Write 1 = Some ok).
   { eapply startup_table_access;
-      [rewrite copy_c_bytes_regions; exact Hreg|lia|lia|apply Z.mod_1_r]. }
+      [rewrite copy_c_bytes_regions; exact Hreg|cbn [addr new_id]; lia|lia|apply Z.mod_1_r]. }
   split; [exact He|]. split; [exact Hr'|]. split; [exact Hpersist|]. split.
   - split; [exact Haccess|]. apply copied_string_bytes. exact Hbytes.
   - split.
-    + split; [simpl; lia|]. exists base, (mkRegion base (base + req_extent q) Heap Live).
+    + split; [simpl; lia|]. exists (new_id m base), (mkRegion (new_id m base) (base + req_extent q) Heap Live).
       split; [reflexivity|]. split; [rewrite copy_c_bytes_regions; exact Hreg|].
       split; [reflexivity|exact Haccess].
     + split.
@@ -702,7 +702,7 @@ Definition payloads_allowed (requests : Z -> Z -> Prop) (texts : list (list Z)) 
     table with [startup_store]. If any string allocation is refused by the
     runtime, [copy_slots] returns `None`. *)
 Fixpoint copy_slots (texts : list (list Z)) (s : R.state) (m : mem)
-    (born : list Z) (cursor : Z) : option (R.state * mem * list Z) :=
+    (born : list oid) (cursor : Z) : option (R.state * mem * list oid) :=
   match texts with
   | [] => Some (s, m, born)
   | text :: rest =>
@@ -711,8 +711,8 @@ Fixpoint copy_slots (texts : list (list Z)) (s : R.state) (m : mem)
       | Some (base, s1) =>
           let m1 := copy_c_bytes (allocated m (heap_req 16 (Z.of_nat (length text) + 1)) base)
             base text in
-          copy_slots rest s1 (startup_store m1 cursor (mkPtr base (Obj base)))
-            (base :: born) (cursor + 8)
+          copy_slots rest s1 (startup_store m1 cursor (mkPtr base (Obj (new_id m base))))
+            (new_id m base :: born) (cursor + 8)
       end
   end.
 
@@ -721,15 +721,15 @@ Fixpoint copy_slots (texts : list (list Z)) (s : R.state) (m : mem)
     leading slots with [copy_slots]. Because a fresh heap allocation starts
     zero-initialized with [CNone] shadow capabilities, the final slot already
     holds the required null sentinel without an extra store. *)
-Definition copy_vector (texts : list (list Z)) (s : R.state) (m : mem) (born : list Z)
-    : option (ptr * R.state * mem * list Z) :=
+Definition copy_vector (texts : list (list Z)) (s : R.state) (m : mem) (born : list oid)
+    : option (ptr * R.state * mem * list oid) :=
   let size := 8 * (Z.of_nat (length texts) + 1) in
   match R.alloc s (heap_req 16 size) with
   | None => None
   | Some (table, s1) =>
-      match copy_slots texts s1 (allocated m (heap_req 16 size) table) (table :: born) table with
+      match copy_slots texts s1 (allocated m (heap_req 16 size) table) (new_id m table :: born) table with
       | None => None
-      | Some (s2, m2, born2) => Some (mkPtr table (Obj table), s2, m2, born2)
+      | Some (s2, m2, born2) => Some (mkPtr table (Obj (new_id m table)), s2, m2, born2)
       end
   end.
 
@@ -743,7 +743,7 @@ Theorem copy_slots_correct : forall texts s m born cursor s' m' born' sources ro
   copy_slots texts s m born cursor = Some (s', m', born') ->
   R.ready s m -> payloads_allowed requests texts -> In table born ->
   object_region table (m_regions m) = Some (mkRegion table end_ Heap Live) ->
-  table <= cursor -> cursor + 8 * (Z.of_nat (length texts) + 1) <= end_ -> cursor mod 8 = 0 ->
+  addr table <= cursor -> cursor + 8 * (Z.of_nat (length texts) + 1) <= end_ -> cursor mod 8 = 0 ->
   pointer_slot m (cursor + 8 * Z.of_nat (length texts)) (mkPtr 0 CNone) ->
   E.effects sources roots releases requests s m born s' m' born' /\
   R.ready s' m' /\ persists m m' /\
@@ -763,7 +763,7 @@ Proof.
     cbn [length] in Hhi. rewrite Nat2Z.inj_succ in Hhi.
     set (q := heap_req 16 (Z.of_nat (length text) + 1)).
     set (m1 := copy_c_bytes (allocated m q base) base text).
-    set (m2 := startup_store m1 cursor (mkPtr base (Obj base))).
+    set (m2 := startup_store m1 cursor (mkPtr base (Obj (new_id m base)))).
     assert (Hfit : Z.of_nat (length text) + 1 <= req_extent q) by (apply startup_extent; lia).
     destruct (R.fresh_allocation s m q base s1 Hr ltac:(simpl; lia) ltac:(lia) Ha) as [Hfresh Hready1].
     assert (Hframe1 : startup_frame m m1 cursor cursor) by (apply copied_string_frame; auto).
@@ -772,12 +772,12 @@ Proof.
     destruct (copy_string text sources roots releases requests s m born base s1 Hr Hbytes Hmax Hrequest Ha)
       as (He1 & Hr1 & Hp1 & Hstring & Hwrite & Hbase & Hold).
     fold q m1 in He1, Hr1, Hp1, Hstring, Hwrite, Hold.
-    assert (Hstore : local_effect sources roots releases (base :: born) m1 m2).
+    assert (Hstore : local_effect sources roots releases (new_id m base :: born) m1 m2).
     { apply local_store_pointer.
       - intros a Hrange. right. exists table, (mkRegion table end_ Heap Live).
         split; [simpl; auto|]. split; [exact Htable1|].
         repeat split; simpl; try reflexivity; lia.
-      - right. right. right. exists base. simpl. auto. }
+      - right. right. right. exists (new_id m base). simpl. auto. }
     assert (Hr2 : R.ready s1 m2) by (eapply R.ready_kept; [exact Hr1|apply local_effect_kept in Hstore; exact Hstore]).
     assert (Hframe2 : startup_frame m m2 cursor (cursor + 8)).
     { eapply startup_frame_join with (mid := cursor); [lia|exact Hframe1|apply startup_store_frame]. }
@@ -790,7 +790,7 @@ Proof.
       - intros a Hrange. exists table, (mkRegion table end_ Heap Live). split; [exact Htable|].
         simpl. rewrite Nat2Z.inj_succ in Hrange. lia.
       - intros a Hrange. rewrite Nat2Z.inj_succ in Hrange. lia. }
-    destruct (IH s1 m2 (base :: born) (cursor + 8) s' m' born' sources roots releases requests table end_
+    destruct (IH s1 m2 (new_id m base :: born) (cursor + 8) s' m' born' sources roots releases requests table end_
       Hcopy Hr2 Hrest ltac:(simpl; auto) Htable2 ltac:(lia)
       ltac:(lia)
       ltac:(rewrite Z.add_mod by lia; rewrite Halign; reflexivity) Hsent2)
@@ -804,7 +804,7 @@ Proof.
         -- replace (cursor + 8 * Z.of_nat (length (text :: rest))) with
              (cursor + 8 + 8 * Z.of_nat (length rest)) by (simpl length; rewrite Nat2Z.inj_succ; lia).
            eapply startup_frame_join with (mid := cursor + 8); [lia|exact Hframe2|exact Hframe3].
-        -- exists (mkPtr base (Obj base)). split.
+        -- exists (mkPtr base (Obj (new_id m base))). split.
            ++ eapply startup_frame_slot; [exact Hframe3| |intros; lia|].
               ** intros a Hrange. exists table, (mkRegion table end_ Heap Live). split; [exact Htable2|].
                  simpl. lia.
@@ -814,8 +814,8 @@ Proof.
                 a < cursor \/ end_ <= a).
               { intros a Hrange. destruct Hfresh as (_ & _ & _ & _ & Hseparate & _).
                 specialize (Hseparate _ _ Htable).
-                change (~ (base < end_ /\ table < base + req_extent q)) in Hseparate. lia. }
-              assert (Hstring2 : c_string m2 (mkPtr base (Obj base)) text).
+                change (~ (base < end_ /\ addr table < base + req_extent q)) in Hseparate. lia. }
+              assert (Hstring2 : c_string m2 (mkPtr base (Obj (new_id m base))) text).
               { eapply startup_frame_string; [apply startup_store_frame|exact Hstring|].
                 intros a Hrange. simpl in Hrange. specialize (Hdis a Hrange). lia. }
               eapply startup_frame_string; [exact Hframe3|exact Hstring2|].
@@ -845,14 +845,14 @@ Proof.
     [|discriminate Hcopy].
   set (size := 8 * (Z.of_nat (length texts) + 1)) in *.
   set (q := heap_req 16 size) in *.
-  destruct (copy_slots texts s1 (allocated m q base) (base :: born) base)
+  destruct (copy_slots texts s1 (allocated m q base) (new_id m base :: born) base)
     as [[[s2 m2] born2]|] eqn:Hslots; [|discriminate Hcopy].
   injection Hcopy as <- <- <- <-.
   assert (Hsize : 0 < size) by (unfold size; lia).
   assert (Hfit : size <= req_extent q) by (apply startup_extent; exact Hsize).
   destruct (R.fresh_allocation s m q base s1 Hr ltac:(simpl; lia) ltac:(lia) Ha) as [Hfresh Hr1].
-  assert (Htable : object_region base (m_regions (allocated m q base)) =
-    Some (mkRegion base (base + req_extent q) Heap Live)) by (simpl; rewrite Z.eqb_refl; reflexivity).
+  assert (Htable : object_region (new_id m base) (m_regions (allocated m q base)) =
+    Some (mkRegion (new_id m base) (base + req_extent q) Heap Live)) by (cbn [allocated m_regions object_region r_id]; rewrite oid_eqb_refl; reflexivity).
   assert (Halign : base mod 8 = 0).
   { destruct Hfresh as (_ & Halign & _). change (base mod 16 = 0) in Halign.
     apply Z.mod_divide; [lia|]. apply Z.mod_divide in Halign; [|lia].
@@ -866,9 +866,9 @@ Proof.
       apply load_bytes_agree; [lia|]. intros i Hi. simpl.
       apply (proj1 (Hzero (base + 8 * Z.of_nat (length texts) + i) ltac:(unfold size in Hfit; lia))).
     - simpl. apply (proj2 (Hzero (base + 8 * Z.of_nat (length texts)) ltac:(unfold size in Hfit; lia))). }
-  destruct (copy_slots_correct texts s1 (allocated m q base) (base :: born) base s2 m2 born2
-    sources roots releases requests base (base + req_extent q) Hslots Hr1 Hallowed
-    ltac:(simpl; auto) Htable ltac:(lia) ltac:(unfold size in Hfit; lia) Halign Hsent)
+  destruct (copy_slots_correct texts s1 (allocated m q base) (new_id m base :: born) base s2 m2 born2
+    sources roots releases requests (new_id m base) (base + req_extent q) Hslots Hr1 Hallowed
+    ltac:(simpl; auto) Htable ltac:(cbn [addr new_id]; lia) ltac:(unfold size in Hfit; lia) Halign Hsent)
     as (He & Hr2 & Hp & Hframe & Hvector).
   assert (Heall : E.effects sources roots releases requests s m born s2 m2 born2).
   { eapply E.effects_alloc; [exact Hrequest|split; lia|exact Ha|exact He]. }
@@ -883,14 +883,14 @@ Proof.
       * destruct Hin as (b & reg & E & Hrange).
         destruct Hfresh as (_ & _ & _ & _ & Hdis & _). specialize (Hdis _ _ E).
         unfold size in Hfit. lia.
-  - assert (Htable' : object_region base (m_regions m2) =
-      Some (mkRegion base (base + req_extent q) Heap Live)) by (apply (proj1 Hframe); exact Htable).
+  - assert (Htable' : object_region (new_id m base) (m_regions m2) =
+      Some (mkRegion (new_id m base) (base + req_extent q) Heap Live)) by (apply (proj1 Hframe); exact Htable).
     split.
     + split; [|exact Hvector].
-      apply (startup_table_access m2 base (base + req_extent q) base size Read 8 Htable' ltac:(lia) ltac:(lia) Halign).
-    + split; [simpl; unfold size; lia|]. exists base, (mkRegion base (base + req_extent q) Heap Live).
+      apply (startup_table_access m2 (new_id m base) (base + req_extent q) base size Read 8 Htable' ltac:(cbn [addr new_id]; lia) ltac:(lia) Halign).
+    + split; [simpl; unfold size; lia|]. exists (new_id m base), (mkRegion (new_id m base) (base + req_extent q) Heap Live).
       split; [reflexivity|]. split; [exact Htable'|]. split; [reflexivity|].
-      apply (startup_table_access m2 base (base + req_extent q) base size Write 1 Htable' ltac:(lia) ltac:(lia) (Z.mod_1_r base)).
+      apply (startup_table_access m2 (new_id m base) (base + req_extent q) base size Write 1 Htable' ltac:(cbn [addr new_id]; lia) ltac:(lia) (Z.mod_1_r base)).
 Qed.
 
 (** Whenever the byte size `8 * (n + 1)` of an environment pointer table fits

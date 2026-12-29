@@ -21,7 +21,7 @@ Open Scope list_scope.
 
 (** A buffer's shadow storage assigns one capability to each byte offset.
     The piece list records those capabilities from the requested starting offset. *)
-Definition aux_ps (b o : Z) (cs : list cap) : list (piece * pval) :=
+Definition aux_ps (b : oid) (o : Z) (cs : list cap) : list (piece * pval) :=
   zip_with (fun i c => (PAux b i, VAux c)) (seqZ o (Z.of_nat (length cs))) cs.
 
 (** A nonempty shadow-slot list separates into its first capability
@@ -125,12 +125,12 @@ Proof. unfold le_bytes. rewrite length_fmap length_seq. reflexivity. Qed.
     bytes and preserves agreement for every piece outside that range. *)
 Lemma store_after m b reg o xs y :
   live_disjoint m -> live_at m b reg -> all_agree m (byte_ps b o xs) ->
-  all_agree (store_bytes m (b + o) (Z.of_nat (length xs)) y) (byte_ps b o (le_bytes y (length xs))) /\
-  frame_ok (byte_ps b o xs).*1 m (store_bytes m (b + o) (Z.of_nat (length xs)) y).
+  all_agree (store_bytes m (addr b + o) (Z.of_nat (length xs)) y) (byte_ps b o (le_bytes y (length xs))) /\
+  frame_ok (byte_ps b o xs).*1 m (store_bytes m (addr b + o) (Z.of_nat (length xs)) y).
 Proof.
   intros Hd Hl Hx.
   assert (Hbyte : forall i, (i < length xs)%nat ->
-            registered m b /\ 0 <= o + Z.of_nat i /\ b + (o + Z.of_nat i) < r_end reg).
+            registered m b /\ 0 <= o + Z.of_nat i /\ addr b + (o + Z.of_nat i) < r_end reg).
   { intros i Hi. destruct (lookup_lt_is_Some_2 xs i Hi) as [x Hxi].
     destruct (byte_ps_agree _ _ _ _ _ _ _ Hl Hx Hxi) as (_ & H1 & H2).
     split; [destruct Hl as [E _]; unfold registered; congruence | lia]. }
@@ -140,11 +140,11 @@ Proof.
     apply lookup_seq in Hk as [-> Hi]. cbn [Nat.add]. destruct (Hbyte i Hi) as (Hreg & H1 & H2).
     cbn [agree_piece]. split; [exact Hreg|]. intros reg' E L. destruct Hl as [E0 _].
     rewrite regions_store_bytes E0 in E. injection E as <-. split; [exact H1|]. split; [exact H2|].
-    replace (b + (o + Z.of_nat i)) with (b + o + Z.of_nat i) by lia. apply stored_byte. lia.
+    replace (addr b + (o + Z.of_nat i)) with (addr b + o + Z.of_nat i) by lia. apply stored_byte. lia.
   - apply (frame_within _ _ _ b reg); [reflexivity | exact Hd | exact Hl | |].
     + intros a H. apply store_bytes_other. intros Ha.
-      destruct (Hbyte (Z.to_nat (a - b - o)) ltac:(lia)) as (_ & H1 & H2).
-      apply H; [lia|]. replace (a - b) with (o + (a - b - o)) by lia. apply byte_ps_key. lia.
+      destruct (Hbyte (Z.to_nat (a - addr b - o)) ltac:(lia)) as (_ & H1 & H2).
+      apply H; [lia|]. replace (a - addr b) with (o + (a - addr b - o)) by lia. apply byte_ps_key. lia.
     + intros a _. reflexivity.
 Qed.
 
@@ -185,7 +185,7 @@ Qed.
     range returns exactly the little-endian integer represented by the list. *)
 Lemma bytes_load m b reg o xs :
   live_at m b reg -> all_agree m (byte_ps b o xs) ->
-  load_bytes m (b + o) (Z.of_nat (length xs)) = of_bytes xs.
+  load_bytes m (addr b + o) (Z.of_nat (length xs)) = of_bytes xs.
 Proof.
   intros Hl Hx. rewrite load_bytes_of_bytes. f_equal. apply list_eq. intros i.
   rewrite list_lookup_fmap. destruct (decide (i < length xs)%nat) as [Hi|Hi].
@@ -204,7 +204,7 @@ Qed.
 
 (** A block's piece list includes its object lifetime followed by its
     byte and shadow-slot lists, which [block_ps] collects at one offset. *)
-Definition block_ps (b : Z) (reg : region) (o : Z) (xs : list Z) (cs : list cap) : list (piece * pval) :=
+Definition block_ps (b : oid) (reg : region) (o : Z) (xs : list Z) (cs : list cap) : list (piece * pval) :=
   (PLive b, VLive reg) :: byte_ps b o xs ++ aux_ps b o cs.
 
 (** Changing a block's recorded bytes and capabilities leaves its piece
@@ -244,30 +244,30 @@ Qed.
     The lemma [block_frame] supplies this preservation fact to both
     memory filling and copying, which share the same write restriction. *)
 Lemma block_frame m m' b reg o xs cs :
-  live_disjoint m -> live_at m b reg -> b mod 8 = 0 -> o mod 8 = 0 -> length cs = length xs ->
+  live_disjoint m -> live_at m b reg -> addr b mod 8 = 0 -> o mod 8 = 0 -> length cs = length xs ->
   all_agree m (byte_ps b o xs ++ aux_ps b o cs) ->
-  memset_frame m (mkPtr (b + o) (Obj b)) (Z.of_nat (length xs)) m' ->
+  memset_frame m (mkPtr (addr b + o) (Obj b)) (Z.of_nat (length xs)) m' ->
   frame_ok (byte_ps b o xs ++ aux_ps b o cs).*1 m m'.
 Proof.
   intros Hd Hl Hb8 Ho8 Hlen Ha (Hr & Hbytes & Haux). apply all_agree_app in Ha as [Hx Hc].
-  assert (Hbyte : forall i, (i < length xs)%nat -> 0 <= o + Z.of_nat i /\ b + (o + Z.of_nat i) < r_end reg).
+  assert (Hbyte : forall i, (i < length xs)%nat -> 0 <= o + Z.of_nat i /\ addr b + (o + Z.of_nat i) < r_end reg).
   { intros i Hi. destruct (lookup_lt_is_Some_2 xs i Hi) as [x Hxi].
     destruct (byte_ps_agree _ _ _ _ _ _ _ Hl Hx Hxi) as (_ & H1 & H2). lia. }
-  assert (Hmod : forall i, (b + (o + i)) mod 8 = (o + i) mod 8).
+  assert (Hmod : forall i, (addr b + (o + i)) mod 8 = (o + i) mod 8).
   { intros i. rewrite Z.add_mod; [|lia]. rewrite Hb8 Z.add_0_l Z.mod_mod; [reflexivity|lia]. }
   apply (frame_within _ _ _ b reg); [exact Hr | exact Hd | exact Hl | |].
   - intros a H. apply Hbytes. intros Hs. unfold span_contains in Hs. cbn in Hs.
-    destruct (Hbyte (Z.to_nat (a - b - o)) ltac:(lia)) as [H1 H2].
+    destruct (Hbyte (Z.to_nat (a - addr b - o)) ltac:(lia)) as [H1 H2].
     apply H; [lia|]. rewrite fmap_app. apply elem_of_app. left.
-    replace (a - b) with (o + (a - b - o)) by lia. apply byte_ps_key. lia.
+    replace (a - addr b) with (o + (a - addr b - o)) by lia. apply byte_ps_key. lia.
   - intros a H. apply Haux. destruct (memset_touched _ _ _) eqn:Ht; [|reflexivity]. exfalso.
     apply memset_touched_spec in Ht as (Hn & Ha8 & Hhi & Hlo). cbn [ptr_addr] in Hhi, Hlo.
-    assert (Hab : b + o <= a).
-    { pose proof (Z.div_mod a 8 ltac:(lia)). pose proof (Z.div_mod (b + o) 8 ltac:(lia)).
+    assert (Hab : addr b + o <= a).
+    { pose proof (Z.div_mod a 8 ltac:(lia)). pose proof (Z.div_mod (addr b + o) 8 ltac:(lia)).
       pose proof (Hmod 0) as Hm0. rewrite Z.add_0_r in Hm0. rewrite Ho8 in Hm0. lia. }
-    destruct (Hbyte (Z.to_nat (a - b - o)) ltac:(lia)) as [H1 H2].
+    destruct (Hbyte (Z.to_nat (a - addr b - o)) ltac:(lia)) as [H1 H2].
     apply H; [lia|]. rewrite fmap_app. apply elem_of_app. right.
-    replace (a - b) with (o + (a - b - o)) by lia. apply aux_ps_key. lia.
+    replace (a - addr b) with (o + (a - addr b - o)) by lia. apply aux_ps_key. lia.
 Qed.
 
 (** Filling an aligned block replaces every byte with the character's
@@ -275,9 +275,9 @@ Qed.
     The lemma [fill_after] records those updated pieces and preserves
     agreement for every owned piece outside the block. *)
 Lemma fill_after m m' b reg o xs cs c :
-  live_disjoint m -> live_at m b reg -> b mod 8 = 0 -> o mod 8 = 0 -> length cs = length xs ->
+  live_disjoint m -> live_at m b reg -> addr b mod 8 = 0 -> o mod 8 = 0 -> length cs = length xs ->
   all_agree m (byte_ps b o xs ++ aux_ps b o cs) ->
-  memset_result m (mkPtr (b + o) (Obj b)) c (Z.of_nat (length xs)) m' ->
+  memset_result m (mkPtr (addr b + o) (Obj b)) c (Z.of_nat (length xs)) m' ->
   all_agree m' (byte_ps b o (replicate (length xs) (c mod 256)) ++ aux_ps b o (clear_slots o cs)) /\
   frame_ok (byte_ps b o xs ++ aux_ps b o cs).*1 m m'.
 Proof.
@@ -286,18 +286,18 @@ Proof.
   set (n := Z.of_nat (length xs)).
   assert (Hregs : forall b', registered m b' -> registered m' b') by (unfold registered; rewrite Hr; auto).
   (* The i-th byte and slot lie in b's bounds. *)
-  assert (Hbyte : forall i, (i < length xs)%nat -> 0 <= o + Z.of_nat i /\ b + (o + Z.of_nat i) < r_end reg).
+  assert (Hbyte : forall i, (i < length xs)%nat -> 0 <= o + Z.of_nat i /\ addr b + (o + Z.of_nat i) < r_end reg).
   { intros i Hi. destruct (lookup_lt_is_Some_2 xs i Hi) as [x Hxi].
     destruct (byte_ps_agree _ _ _ _ _ _ _ Hl Hx Hxi) as (_ & H1 & H2). lia. }
   assert (Hslot : forall i c0, cs !! i = Some c0 -> registered m b /\ 0 <= o + Z.of_nat i /\
-            b + (o + Z.of_nat i) < r_end reg /\ aux_holds m (b + (o + Z.of_nat i)) c0).
+            addr b + (o + Z.of_nat i) < r_end reg /\ aux_holds m (addr b + (o + Z.of_nat i)) c0).
   { intros i c0 Hci. destruct Hl as [E L].
     assert (Hin : (aux_ps b o cs) !! i = Some (PAux b (o + Z.of_nat i), VAux c0)).
     { unfold aux_ps. apply lookup_zip_with_Some. exists (o + Z.of_nat i), c0. split; [reflexivity|].
       split; [|exact Hci]. apply lookup_seqZ. split; [reflexivity|]. apply lookup_lt_Some in Hci. lia. }
     destruct (all_agree_elem _ _ _ _ Hc (list_elem_of_lookup_2 _ _ _ Hin)) as [Hreg Hin'].
     destruct (Hin' reg E L) as (Ho & He & Hh). auto. }
-  assert (Hmod : forall i, (b + (o + i)) mod 8 = (o + i) mod 8).
+  assert (Hmod : forall i, (addr b + (o + i)) mod 8 = (o + i) mod 8).
   { intros i. rewrite Z.add_mod; [|lia]. rewrite Hb8 Z.add_0_l Z.mod_mod; [reflexivity|lia]. }
   split.
   - apply all_agree_app. split; apply all_agree_intro; intros l v Hin.
@@ -358,19 +358,19 @@ Qed.
     Otherwise, [copy_slot_at] shows that the resulting capability is
     empty, assuming both buffer addresses and the slot offset are aligned. *)
 Lemma copy_slot_at m b o b' o' c' n i :
-  b mod 8 = 0 -> o mod 8 = 0 -> b' mod 8 = 0 -> o' mod 8 = 0 -> 0 <= i -> i mod 8 = 0 ->
-  copy_slot m (mkPtr (b + o) (Obj b)) (mkPtr (b' + o') c') n (b + (o + i)) =
-  if i + 8 <=? n then m_aux m (b' + (o' + i)) else CNone.
+  addr b mod 8 = 0 -> o mod 8 = 0 -> addr b' mod 8 = 0 -> o' mod 8 = 0 -> 0 <= i -> i mod 8 = 0 ->
+  copy_slot m (mkPtr (addr b + o) (Obj b)) (mkPtr (addr b' + o') c') n (addr b + (o + i)) =
+  if i + 8 <=? n then m_aux m (addr b' + (o' + i)) else CNone.
 Proof.
   intros Hb Ho Hb' Ho' Hi Hi8. unfold copy_slot, copy_full_slot. cbn [ptr_addr].
-  replace (b + o <=? b + (o + i)) with true by (symmetry; apply Z.leb_le; lia).
-  replace (b + (o + i) + 8 <=? b + o + n) with (i + 8 <=? n)
-    by (destruct (Z.leb_spec (i + 8) n), (Z.leb_spec (b + (o + i) + 8) (b + o + n)); lia).
-  replace (b' + o' + (b + (o + i) - (b + o))) with (b' + (o' + i)) by lia.
-  replace ((b' + (o' + i)) mod 8 =? 0) with true.
+  replace (addr b + o <=? addr b + (o + i)) with true by (symmetry; apply Z.leb_le; lia).
+  replace (addr b + (o + i) + 8 <=? addr b + o + n) with (i + 8 <=? n)
+    by (destruct (Z.leb_spec (i + 8) n), (Z.leb_spec (addr b + (o + i) + 8) (addr b + o + n)); lia).
+  replace (addr b' + o' + (addr b + (o + i) - (addr b + o))) with (addr b' + (o' + i)) by lia.
+  replace ((addr b' + (o' + i)) mod 8 =? 0) with true.
   - destruct (i + 8 <=? n); reflexivity.
   - symmetry. apply Z.eqb_eq.
-    by rewrite (Z.add_mod b' (o' + i) 8 ltac:(lia)) (Z.add_mod o' i 8 ltac:(lia)) Hb' Ho' Hi8.
+    by rewrite (Z.add_mod (addr b') (o' + i) 8 ltac:(lia)) (Z.add_mod o' i 8 ltac:(lia)) Hb' Ho' Hi8.
 Qed.
 
 (** An aligned block copy installs the source bytes and the shadow
@@ -378,10 +378,10 @@ Qed.
     The lemma [copy_after] records the new destination pieces and
     preserves agreement for every piece outside that destination. *)
 Lemma copy_after m m' b reg o xs cs b' reg' o' ys ds c' :
-  live_disjoint m -> live_at m b reg -> live_at m b' reg' -> b mod 8 = 0 -> o mod 8 = 0 -> b' mod 8 = 0 -> o' mod 8 = 0 ->
+  live_disjoint m -> live_at m b reg -> live_at m b' reg' -> addr b mod 8 = 0 -> o mod 8 = 0 -> addr b' mod 8 = 0 -> o' mod 8 = 0 ->
   length ys = length xs -> length cs = length xs -> length ds = length xs ->
   all_agree m (byte_ps b o xs ++ aux_ps b o cs) -> all_agree m (byte_ps b' o' ys ++ aux_ps b' o' ds) ->
-  copy_result m (mkPtr (b + o) (Obj b)) (mkPtr (b' + o') c') (Z.of_nat (length xs)) m' ->
+  copy_result m (mkPtr (addr b + o) (Obj b)) (mkPtr (addr b' + o') c') (Z.of_nat (length xs)) m' ->
   all_agree m' (byte_ps b o ys ++ aux_ps b o (copy_slots (Z.of_nat (length xs)) ds cs)) /\
   frame_ok (byte_ps b o xs ++ aux_ps b o cs).*1 m m'.
 Proof.
@@ -392,18 +392,18 @@ Proof.
   destruct Hl as [E0 L0].
   assert (Hreg : registered m' b) by (unfold registered; rewrite Hr E0; discriminate).
   (* The i-th byte and slot of the destination lie in b's bounds. *)
-  assert (Hbyte : forall i, (i < length xs)%nat -> 0 <= o + Z.of_nat i /\ b + (o + Z.of_nat i) < r_end reg).
+  assert (Hbyte : forall i, (i < length xs)%nat -> 0 <= o + Z.of_nat i /\ addr b + (o + Z.of_nat i) < r_end reg).
   { intros i Hi. destruct (lookup_lt_is_Some_2 xs i Hi) as [x Hxi].
     destruct (byte_ps_agree _ _ _ _ _ _ _ (conj E0 L0) Hx Hxi) as (_ & H1 & H2). lia. }
   assert (Hslot : forall b0 o0 cs0 i c0, all_agree m (aux_ps b0 o0 cs0) -> cs0 !! i = Some c0 ->
-            forall reg0, live_at m b0 reg0 -> aux_holds m (b0 + (o0 + Z.of_nat i)) c0).
+            forall reg0, live_at m b0 reg0 -> aux_holds m (addr b0 + (o0 + Z.of_nat i)) c0).
   { intros b0 o0 cs0 i c0 Ha Hci reg0 [E L].
     assert (Hin : (aux_ps b0 o0 cs0) !! i = Some (PAux b0 (o0 + Z.of_nat i), VAux c0)).
     { unfold aux_ps. apply lookup_zip_with_Some. exists (o0 + Z.of_nat i), c0. split; [reflexivity|].
       split; [|exact Hci]. apply lookup_seqZ. split; [reflexivity|]. apply lookup_lt_Some in Hci. lia. }
     destruct (all_agree_elem _ _ _ _ Ha (list_elem_of_lookup_2 _ _ _ Hin)) as [_ Hin'].
     destruct (Hin' reg0 E L) as (_ & _ & Hh). exact Hh. }
-  assert (Hmod : forall i, (b + (o + i)) mod 8 = i mod 8).
+  assert (Hmod : forall i, (addr b + (o + i)) mod 8 = i mod 8).
   { intros i. rewrite Z.add_mod; [|lia]. rewrite Hb8 Z.add_0_l Z.mod_mod; [|lia].
     rewrite Z.add_mod; [|lia]. rewrite Ho8 Z.add_0_l Z.mod_mod; [reflexivity|lia]. }
   apply all_agree_app. split; apply all_agree_intro; intros l v Hin.
@@ -412,7 +412,7 @@ Proof.
     destruct (Hbyte i Hi) as [H1 H2]. cbn [agree_piece]. split; [exact Hreg|].
     intros reg0 E L. rewrite Hr E0 in E. injection E as <-. split; [exact H1|]. split; [exact H2|].
     rewrite Hcb; [|unfold span_contains; cbn; lia]. cbn [ptr_addr].
-    replace (b' + o' + (b + (o + Z.of_nat i) - (b + o))) with (b' + (o' + Z.of_nat i)) by lia.
+    replace (addr b' + o' + (addr b + (o + Z.of_nat i) - (addr b + o))) with (addr b' + (o' + Z.of_nat i)) by lia.
     destruct (byte_ps_agree _ _ _ _ _ _ _ Hl' Hy Hyi) as (Hv & _ & _). exact Hv.
   - apply aux_ps_elem in Hin as (i & c & Hci & -> & ->).
     destruct (lookup_copy_slots _ _ _ _ _ Hci) as (d0 & c0 & Hd0 & Hc0 & ->).
@@ -421,7 +421,7 @@ Proof.
     intros reg0 E L. rewrite Hr E0 in E. injection E as <-. split; [exact H1|]. split; [exact H2|].
     unfold aux_holds. rewrite Hr.
     destruct (Z.eqb_spec (Z.of_nat i mod 8) 0) as [Hz|Hz].
-    + assert (Ht : memset_touched (mkPtr (b + o) (Obj b)) (Z.of_nat (length xs)) (b + (o + Z.of_nat i)) = true).
+    + assert (Ht : memset_touched (mkPtr (addr b + o) (Obj b)) (Z.of_nat (length xs)) (addr b + (o + Z.of_nat i)) = true).
       { apply memset_touched_spec. cbn [ptr_addr]. rewrite Hmod. lia. }
       rewrite (Hcs _ Ht) (copy_slot_at _ _ _ _ _ _ _ (Z.of_nat i) Hb8 Ho8 Hb8' Ho8' ltac:(lia) Hz).
       destruct (Z.of_nat i + 8 <=? Z.of_nat (length xs)).
@@ -438,11 +438,11 @@ Qed.
     agreement needed to preserve unrelated ownership. *)
 Lemma frame_other m m' b reg l v :
   m_regions m' = m_regions m -> live_disjoint m -> live_at m b reg ->
-  (forall a, ~ (b <= a < r_end reg) -> m_bytes m' a = m_bytes m a /\ m_aux m' a = m_aux m a) ->
+  (forall a, ~ (addr b <= a < r_end reg) -> m_bytes m' a = m_bytes m a /\ m_aux m' a = m_aux m a) ->
   (mem_piece l -> piece_id l <> b) -> agree_piece m l v -> agree_piece m' l v.
 Proof.
   intros Hr Hd Hl Hout Hid.
-  set (ks := (PByte b <$> seqZ 0 (r_end reg - b)) ++ (PAux b <$> seqZ 0 (r_end reg - b))).
+  set (ks := (PByte b <$> seqZ 0 (r_end reg - addr b)) ++ (PAux b <$> seqZ 0 (r_end reg - addr b))).
   apply (frame_within ks m m' b reg Hr Hd Hl).
   - intros a H. apply Hout. intros Ha. apply (H Ha). apply elem_of_app. left.
     apply list_elem_of_fmap_2. apply elem_of_seqZ. lia.
@@ -458,15 +458,15 @@ Qed.
     the object fits the address space and all listed values are bytes. *)
 Lemma block_readable m b reg o xs c :
   live_at m b reg -> all_agree m (byte_ps b o xs) -> objects_fit (m_regions m) ->
-  c = Obj b \/ c = Ro b -> 0 <= o -> b + o + Z.of_nat (length xs) <= r_end reg ->
+  c = Obj b \/ c = Ro b -> 0 <= o -> addr b + o + Z.of_nat (length xs) <= r_end reg ->
   Forall (fun x => 0 <= x < 256) xs ->
-  readable_bytes m (mkPtr (b + o) c) (Z.of_nat (length xs)) /\
-  forall i x, xs !! i = Some x -> m_bytes m (b + o + Z.of_nat i) = x.
+  readable_bytes m (mkPtr (addr b + o) c) (Z.of_nat (length xs)) /\
+  forall i x, xs !! i = Some x -> m_bytes m (addr b + o + Z.of_nat i) = x.
 Proof.
   intros Hl Hx Hfit Hc Ho Hend Hy. destruct (Hfit b reg (proj1 Hl)) as [Hb0 Hfit'].
-  assert (Hv : forall i x, xs !! i = Some x -> m_bytes m (b + o + Z.of_nat i) = x).
+  assert (Hv : forall i x, xs !! i = Some x -> m_bytes m (addr b + o + Z.of_nat i) = x).
   { intros i x Hi. destruct (byte_ps_agree _ _ _ _ _ _ _ Hl Hx Hi) as (Hv & _ & _).
-    replace (b + o + Z.of_nat i) with (b + (o + Z.of_nat i)) by lia. exact Hv. }
+    replace (addr b + o + Z.of_nat i) with (addr b + (o + Z.of_nat i)) by lia. exact Hv. }
   split; [|exact Hv]. split; [lia|]. split; [exists b, reg; split; [exact Hc | exact Hl]|]. split.
   - apply (access_read _ b reg); [exact Hc | exact (proj1 Hl) | cbn; lia | cbn; lia | apply Z.mod_1_r].
   - intros i Hi. cbn [ptr_addr]. destruct (lookup_lt_is_Some_2 xs (Z.to_nat i) ltac:(lia)) as [x Hxi].
@@ -486,11 +486,11 @@ Context `{!invGS_gen hlc Σ, !gen_heapGS piece pval Σ}.
 
 (** A caller owns consecutive data bytes through [bytes], which records
     the listed values from offset o within object b. *)
-Definition bytes (b o : Z) (xs : list Z) : iProp Σ := pts (byte_ps b o xs).
+Definition bytes (b : oid) (o : Z) (xs : list Z) : iProp Σ := pts (byte_ps b o xs).
 
 (** Shared readers use [bytesq] to own a fraction of the same byte
     range, retaining its recorded values without exclusive write permission. *)
-Definition bytesq (dq : dfrac) (b o : Z) (xs : list Z) : iProp Σ := ptsq dq (byte_ps b o xs).
+Definition bytesq (dq : dfrac) (b : oid) (o : Z) (xs : list Z) : iProp Σ := ptsq dq (byte_ps b o xs).
 
 (** Read-only byte ownership remains available after a proof uses it. *)
 #[global] Instance bytesq_persistent b o xs : Persistent (bytesq DfracDiscarded b o xs).
@@ -500,7 +500,7 @@ Proof using Type. unfold bytesq. apply _. Qed.
     an operation copies or clears the pointers stored in that buffer.
     The assertion [auxes] records those capabilities in consecutive
     shadow entries, beginning at offset o within object b. *)
-Definition auxes (b o : Z) (cs : list cap) : iProp Σ := pts (aux_ps b o cs).
+Definition auxes (b : oid) (o : Z) (cs : list cap) : iProp Σ := pts (aux_ps b o cs).
 
 (** Owning a block's complete piece list equals owning its object
     lifetime, its data bytes, and its shadow slots separately. *)
@@ -539,7 +539,7 @@ Qed.
     and empty shadow capabilities across its full extent, as [obj_zero_block] exposes. *)
 Lemma obj_zero_block b q :
   0 <= req_extent q ->
-  obj b q ⊣⊢ live b (mkRegion b (b + req_extent q) (req_kind q) Live) ∗
+  obj b q ⊣⊢ live b (mkRegion b (addr b + req_extent q) (req_kind q) Live) ∗
     bytes b 0 (replicate (Z.to_nat (req_extent q)) 0) ∗ auxes b 0 (replicate (Z.to_nat (req_extent q)) CNone).
 Proof using Type.
   intros H. rewrite /obj /obj_ps /live /bytes /auxes byte_ps_replicate aux_ps_replicate Z2Nat.id; [|exact H].
@@ -557,11 +557,11 @@ Qed.
 (** An object's lifetime and its terminated byte sequence form string
     ownership once the pointer and contents satisfy the string bounds. *)
 Lemma block_string b reg o ys :
-  string_ok (mkPtr (b + o) (Obj b)) b reg ys ->
-  live b reg -∗ bytes b o (ys ++ [0]) -∗ string (mkPtr (b + o) (Obj b)) b reg ys.
+  string_ok (mkPtr (addr b + o) (Obj b)) b reg ys ->
+  live b reg -∗ bytes b o (ys ++ [0]) -∗ string (mkPtr (addr b + o) (Obj b)) b reg ys.
 Proof using Type.
   intros Hok. rewrite /string /string_ps /live /bytes /pts !big_sepL_cons big_sepL_nil. cbn [ptr_addr].
-  replace (b + o - b) with o by lia. iIntros "[Hl _] Hx". iSplit; [iPureIntro; exact Hok|]. iFrame.
+  replace (addr b + o - addr b) with o by lia. iIntros "[Hl _] Hx". iSplit; [iPureIntro; exact Hok|]. iFrame.
 Qed.
 
 (** A string can lend a byte window before its terminator, together
@@ -571,8 +571,8 @@ Qed.
 Lemma string_window p b reg ys k n :
   (k + n <= length ys)%nat ->
   string p b reg ys -∗
-  ⌜string_ok p b reg ys⌝ ∗ live b reg ∗ bytes b (ptr_addr p - b + Z.of_nat k) (take n (drop k ys)) ∗
-  (live b reg -∗ bytes b (ptr_addr p - b + Z.of_nat k) (take n (drop k ys)) -∗ string p b reg ys).
+  ⌜string_ok p b reg ys⌝ ∗ live b reg ∗ bytes b (ptr_addr p - addr b + Z.of_nat k) (take n (drop k ys)) ∗
+  (live b reg -∗ bytes b (ptr_addr p - addr b + Z.of_nat k) (take n (drop k ys)) -∗ string p b reg ys).
 Proof using Type.
   intros Hk. iIntros "[%Hok Hs]".
   assert (E : ys ++ [0] = take k ys ++ take n (drop k ys) ++ (drop (k + n) ys ++ [0])).
@@ -604,22 +604,22 @@ Local Notation mexpr := (language.expr (nanofil_lang registry ge)).
     proof that updating these bytes preserves the external-world interpretation. *)
 Lemma wp_raw_store_w f e ls l off v a rest j p b reg o xs y Φ :
   value_x ge e W v = Some (WInt y) -> value_x ge e A a = Some (WPtr p) ->
-  ptr_cap p = Obj b -> raw_address (ptr_addr p) off = b + o -> length xs = 4%nat ->
+  ptr_cap p = Obj b -> raw_address (ptr_addr p) off = addr b + o -> length xs = 4%nat ->
   (forall m wd h, (forall l v, (l, v) ∈ (PLive b, VLive reg) :: byte_ps b o xs -> h !! l = Some v) ->
      wi m wd h ->
-     wi (store_bytes m (b + o) 4 y) wd (overwrite ((PLive b, VLive reg) :: byte_ps b o (le_bytes y 4)) h)) ->
+     wi (store_bytes m (addr b + o) 4 y) wd (overwrite ((PLive b, VLive reg) :: byte_ps b o (le_bytes y 4)) h)) ->
   live b reg -∗ bytes b o xs -∗
   ▷ (live b reg -∗ bytes b o (le_bytes y 4) -∗ WP (ERun (mkFrame f e ls None (Exec l rest j)) : mexpr) {{ Φ }}) -∗
   WP (ERun (mkFrame f e ls None (Exec l (RawStore Ww off v a :: rest) j)) : mexpr) {{ Φ }}.
 Proof using SafepointStable0.
   intros Hv Ha Hp Hoff Hlen Hwi. iIntros "Hl Hx HK".
   iApply (wp_write _ _ _ ((PLive b, VLive reg) :: byte_ps b o xs) ((PLive b, VLive reg) :: byte_ps b o (le_bytes y 4))
-            _ _ [] (fun m => store_bytes m (b + o) 4 y) with "[Hl Hx] [HK]");
+            _ _ [] (fun m => store_bytes m (addr b + o) 4 y) with "[Hl Hx] [HK]");
     [cbn [fmap list_fmap fst]; rewrite !byte_ps_keys length_le_bytes Hlen; reflexivity | | exact Hwi |
      rewrite /live /bytes /pts !big_sepL_cons big_sepL_nil; iFrame; iDestruct "Hl" as "[$ _]" |].
   - intros m fuel (Hf & Hd & _). cbn [all_agree agree_piece fst snd] in Hf. destruct Hf as [Hlv Hx].
     destruct (store_after m b reg o xs y Hd Hlv Hx) as [Hag Hfr]. rewrite Hlen in Hag Hfr. cbn in Hag, Hfr.
-    assert (Hb : forall i, (i < 4)%nat -> 0 <= o + Z.of_nat i /\ b + (o + Z.of_nat i) < r_end reg).
+    assert (Hb : forall i, (i < 4)%nat -> 0 <= o + Z.of_nat i /\ addr b + (o + Z.of_nat i) < r_end reg).
     { intros i Hi. rewrite <- Hlen in Hi. destruct (lookup_lt_is_Some_2 xs i Hi) as [x Hxi].
       destruct (byte_ps_agree _ _ _ _ _ _ _ Hlv Hx Hxi) as (_ & H1 & H2). lia. }
     destruct (Hb 0%nat ltac:(lia)) as [H0 _]. destruct (Hb 3%nat ltac:(lia)) as [_ H3]. cbn in H0, H3.
@@ -645,7 +645,7 @@ Lemma wp_raw_load_sub_bytes_dq f e ls l d k n off args rest j classes p b reg o 
   op_arg_classes (RawLoad (LdNarrow n) off) k = Some classes ->
   map2_option (value_x ge e) classes args = Some [WPtr p] ->
   length bs = Z.to_nat (fst (narrow_type n)) -> extended n k (of_bytes bs) = Some y ->
-  ptr_cap p = Obj b \/ ptr_cap p = Ro b -> raw_address (ptr_addr p) off = b + o ->
+  ptr_cap p = Obj b \/ ptr_cap p = Ro b -> raw_address (ptr_addr p) off = addr b + o ->
   liveq dq1 b reg -∗ bytesq dq2 b o bs -∗
   ▷ (liveq dq1 b reg -∗ bytesq dq2 b o bs -∗
      WP (ERun (mkFrame f (put d y e) ls None (Exec l rest j)) : mexpr) {{ Φ }}) -∗
@@ -681,11 +681,11 @@ Lemma wp_raw_cas_int f e ls l d k t off args rest j classes p b reg o bs ev nv o
   t <> CasP -> length bs = Z.to_nat (cas_bytes t) ->
   op_arg_classes (RawCas t off) k = Some classes ->
   map2_option (value_x ge e) classes args = Some [WPtr p; WInt ev; WInt nv] ->
-  ptr_cap p = Obj b -> raw_address (ptr_addr p) off = b + o -> (b + o) mod cas_bytes t = 0 ->
+  ptr_cap p = Obj b -> raw_address (ptr_addr p) off = addr b + o -> (addr b + o) mod cas_bytes t = 0 ->
   cas_old t k (of_bytes bs) = Some old ->
   (of_bytes bs = ev mod 2 ^ (8 * cas_bytes t) -> forall m wd h,
      (forall l v, (l, v) ∈ (PLive b, VLive reg) :: byte_ps b o bs -> h !! l = Some v) -> wi m wd h ->
-     wi (store_bytes m (b + o) (cas_bytes t) nv) wd
+     wi (store_bytes m (addr b + o) (cas_bytes t) nv) wd
        (overwrite ((PLive b, VLive reg) :: byte_ps b o (le_bytes nv (length bs))) h)) ->
   live b reg -∗ bytes b o bs -∗
   ▷ (live b reg -∗
@@ -699,9 +699,9 @@ Proof using SafepointStable0.
   assert (Hop : forall m, live_at m b reg -> all_agree m (byte_ps b o bs) ->
     op_res (RawCas t off) k [WPtr p; WInt ev; WInt nv] m =
     Some (OpRes (RVal old)
-      (if of_bytes bs =? ev mod 2 ^ (8 * cas_bytes t) then store_bytes m (b + o) (cas_bytes t) nv else m))).
+      (if of_bytes bs =? ev mod 2 ^ (8 * cas_bytes t) then store_bytes m (addr b + o) (cas_bytes t) nv else m))).
   { intros m Hlv Hbs.
-    assert (Hld : load_bytes m (b + o) (cas_bytes t) = of_bytes bs)
+    assert (Hld : load_bytes m (addr b + o) (cas_bytes t) = of_bytes bs)
       by (rewrite <- Hn; exact (bytes_load m b reg o bs Hlv Hbs)).
     destruct (lookup_lt_is_Some_2 bs 0 ltac:(lia)) as [x0 H0].
     destruct (lookup_lt_is_Some_2 bs (length bs - 1) ltac:(lia)) as [x1 H1].
@@ -714,7 +714,7 @@ Proof using SafepointStable0.
   destruct (of_bytes bs =? ev mod 2 ^ (8 * cas_bytes t)) eqn:Eq.
   - iApply (wp_write _ _ _ ((PLive b, VLive reg) :: byte_ps b o bs)
               ((PLive b, VLive reg) :: byte_ps b o (le_bytes nv (length bs)))
-              _ _ [] (fun m => store_bytes m (b + o) (cas_bytes t) nv) with "[Hl Hb] [HK]");
+              _ _ [] (fun m => store_bytes m (addr b + o) (cas_bytes t) nv) with "[Hl Hb] [HK]");
       [cbn [fmap list_fmap fst]; rewrite !byte_ps_keys length_le_bytes; reflexivity | |
        exact (Hwi (proj1 (Z.eqb_eq _ _) Eq)) |
        rewrite /live /bytes /pts !big_sepL_cons big_sepL_nil; iFrame; iDestruct "Hl" as "[$ _]" |].
@@ -753,10 +753,10 @@ Lemma wp_raw_cas_w f e ls l d nt off args rest j classes p b reg o bs ev nv Φ :
   nt = Sw \/ nt = Uw -> length bs = 4%nat ->
   op_arg_classes (RawCas (CasNarrow nt) off) W = Some classes ->
   map2_option (value_x ge e) classes args = Some [WPtr p; WInt ev; WInt nv] ->
-  ptr_cap p = Obj b -> raw_address (ptr_addr p) off = b + o -> (b + o) mod 4 = 0 ->
+  ptr_cap p = Obj b -> raw_address (ptr_addr p) off = addr b + o -> (addr b + o) mod 4 = 0 ->
   (of_bytes bs = ev mod 2 ^ 32 -> forall m wd h,
      (forall l v, (l, v) ∈ (PLive b, VLive reg) :: byte_ps b o bs -> h !! l = Some v) -> wi m wd h ->
-     wi (store_bytes m (b + o) 4 nv) wd (overwrite ((PLive b, VLive reg) :: byte_ps b o (le_bytes nv 4)) h)) ->
+     wi (store_bytes m (addr b + o) 4 nv) wd (overwrite ((PLive b, VLive reg) :: byte_ps b o (le_bytes nv 4)) h)) ->
   live b reg -∗ bytes b o bs -∗
   ▷ (live b reg -∗ bytes b o (if of_bytes bs =? ev mod 2 ^ 32 then le_bytes nv 4 else bs) -∗
      WP (ERun (mkFrame f (put d (WInt (of_bytes bs mod 2 ^ 32)) e) ls None (Exec l rest j)) : mexpr) {{ Φ }}) -∗

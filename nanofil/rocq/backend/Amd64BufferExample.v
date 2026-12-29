@@ -20,7 +20,7 @@ Definition sample_bytes x :=
   if sample_range x then x - 8192 else read_back_bytes 2048 x.
 
 Definition sample_memory :=
-  mkMem sample_bytes [mkRegion 8192 8208 Heap Live] (fun _ => CNone).
+  mkMem sample_bytes [mkRegion (global_id 8192) 8208 Heap Live] (fun _ => CNone).
 
 Definition sample_machine p hole :=
   let v := read_back_machine p 2048 in
@@ -29,7 +29,7 @@ Definition sample_machine p hole :=
 
 Definition sample_world p hole :=
   World (sample_machine p hole) sample_memory writable_objects
-    (fun r => match r with RCX => Obj 8192 | _ => CNone end).
+    (fun r => match r with RCX => Obj (global_id 8192) | _ => CNone end).
 
 Definition sample_linkage :=
   mkLinkage (fun name =>
@@ -48,15 +48,15 @@ Proof.
   - rewrite SP. vm_compute. discriminate.
   - rewrite TP. vm_compute. discriminate.
   - rewrite SP,TP. right. lia.
-  - intros b r Here. destruct (example_region _ _ Here) as [-> ->]. rewrite SP. right. lia.
-  - intros b r Here. destruct (example_region _ _ Here) as [-> ->]. rewrite TP. right. lia.
+  - intros b r Here. destruct (example_region _ _ Here) as [-> ->]. rewrite SP. right. cbn [addr global_id]; lia.
+  - intros b r Here. destruct (example_region _ _ Here) as [-> ->]. rewrite TP. right. cbn [addr global_id]; lia.
   - exact (objects_apart _ _ (count_layout (read_back_machine 8192 2048)
       eq_refl eq_refl eq_refl eq_refl eq_refl eq_refl)).
   - intros b r Here. destruct (example_region _ _ Here) as [-> ->]. vm_compute. discriminate.
   - intros b r Here. destruct (example_region _ _ Here) as [-> ->].
-    constructor; try reflexivity; try discriminate; lia.
+    constructor; try reflexivity; try discriminate; cbn [addr global_id]; lia.
   - intros r [<-|[]].
-    exact (RegionRoot sample_memory writable_objects 8192 (mkRegion 8192 8208 Heap Live) eq_refl).
+    exact (RegionRoot sample_memory writable_objects (global_id 8192) (mkRegion (global_id 8192) 8208 Heap Live) eq_refl).
 Qed.
 
 

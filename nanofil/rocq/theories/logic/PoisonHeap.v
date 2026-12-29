@@ -206,12 +206,12 @@ Fixpoint secret_bytes b o (xs : list Z) : iProp Σ :=
   end.
 (** The loop handles every input list whose public length fits in 32 bits. *)
 Lemma loop_spec xs : forall b reg o c creg y pb,
-  0 <= b -> 0 <= o -> b + o + Z.of_nat (length xs) <= 2 ^ 48 ->
-  Z.of_nat (length xs) < 2 ^ 32 -> 0 <= c < 2 ^ 48 -> pb_no_store pb = false ->
+  0 <= addr b -> 0 <= o -> addr b + o + Z.of_nat (length xs) <= 2 ^ 48 ->
+  Z.of_nat (length xs) < 2 ^ 32 -> 0 <= addr c < 2 ^ 48 -> pb_no_store pb = false ->
   find_fn ge (TAtom "loop") = Some (Defined loop_fn) ->
   pts [(PLive b, VLive reg)] -∗ secret_bytes b o xs -∗
   pts [(PLive c, VLive creg); (PByte c 0, VByte y)] -∗ ppts [(PPByte c 0, VPByte pb)] -∗
-  WP (PRun (loop_entry (mkPtr (b + o) (Obj b)) (mkPtr c (Obj c)) (Z.of_nat (length xs))) loop_te : pexprL)
+  WP (PRun (loop_entry (mkPtr (addr b + o) (Obj b)) (mkPtr (addr c) (Obj c)) (Z.of_nat (length xs))) loop_te : pexprL)
     {{ v, ⌜v = (Ret (WInt 0), [WTInt taint_bot])⌝ ∗
       ∃ y' pb', ⌜pb_no_store pb' = false⌝ ∗
         pts [(PLive c, VLive creg); (PByte c 0, VByte y')] ∗ ppts [(PPByte c 0, VPByte pb')] }}.
@@ -240,7 +240,7 @@ Proof using Type.
     { reflexivity. } { reflexivity. } { reflexivity. } { reflexivity. }
     { unfold extended. cbn. rewrite (Z.mod_small (x mod 256) (2 ^ 32) ltac:(pose proof (Z.mod_pos_bound x 256 ltac:(lia)); lia)). reflexivity. }
     { by left. }
-    { change ((b + o + 0) mod 2 ^ 64 = b + o). rewrite Z.add_0_r (Z.mod_small (b + o) (2 ^ 64) ltac:(lia)). reflexivity. }
+    { change ((addr b + o + 0) mod 2 ^ 64 = addr b + o). rewrite Z.add_0_r (Z.mod_small (addr b + o) (2 ^ 64) ltac:(lia)). reflexivity. }
     { reflexivity. } { apply andb_false_r. } { reflexivity. }
     { rewrite /pts /ptsq !big_sepL_cons. iDestruct "Hl" as "[$ _]". iDestruct "Hx" as "[$ _]". done. }
     iNext. iIntros "Hread _".
@@ -259,16 +259,16 @@ Proof using Type.
       (if x mod 256 =? 0 then 17 else 9) pb taint_all taint_bot taint_bot with "Hd Hpd").
     { cbn [value_x lookup put word_at_class]. destruct (x mod 256 =? 0); reflexivity. }
     { reflexivity. } { reflexivity. } { reflexivity. } { reflexivity. }
-    { change ((c + 0) mod 2 ^ 64 = c + 0). rewrite Z.add_0_r (Z.mod_small c (2 ^ 64) ltac:(lia)). reflexivity. }
+    { change ((addr c + 0) mod 2 ^ 64 = addr c + 0). rewrite Z.add_0_r (Z.mod_small (addr c) (2 ^ 64) ltac:(lia)). reflexivity. }
     { reflexivity. } { apply andb_false_r. } { exact Hpb. }
     iNext. iIntros "Hd Hpd".
     iApply (wp_plet pol ge _ _ _ _ _ _ _ _ _ _ _ _ _
-      (WPtr (mkPtr (b + (o + 1)) (Obj b))) (WTPtr taint_bot taint_bot));
+      (WPtr (mkPtr (addr b + (o + 1)) (Obj b))) (WTPtr taint_bot taint_bot));
       [reflexivity|reflexivity|reflexivity| | |].
-    { intros m. change (Some (OpRes (RVal (WPtr (mkPtr ((b + o + 1) mod 2 ^ 64) (Obj b)))) m) =
-        Some (OpRes (RVal (WPtr (mkPtr (b + (o + 1)) (Obj b)))) m)).
-      rewrite (Z.mod_small (b + o + 1) (2 ^ 64) ltac:(rewrite Nat2Z.inj_succ in Hbound; lia)).
-      replace (b + o + 1) with (b + (o + 1)) by lia. reflexivity. }
+    { intros m. change (Some (OpRes (RVal (WPtr (mkPtr ((addr b + o + 1) mod 2 ^ 64) (Obj b)))) m) =
+        Some (OpRes (RVal (WPtr (mkPtr (addr b + (o + 1)) (Obj b)))) m)).
+      rewrite (Z.mod_small (addr b + o + 1) (2 ^ 64) ltac:(rewrite Nat2Z.inj_succ in Hbound; lia)).
+      replace (addr b + o + 1) with (addr b + (o + 1)) by lia. reflexivity. }
     { intros pm paux. reflexivity. }
     iNext.
     iApply (wp_plet pol ge _ _ _ _ _ _ _ _ _ _ _ _
@@ -284,12 +284,12 @@ Proof using Type.
     { intros pm paux. reflexivity. }
     iNext.
     iApply (wp_pcall_bind pol ge _ _ _ _ _ _ _ _ _ _
-      [WPtr (mkPtr (b + (o + 1)) (Obj b)); WPtr (mkPtr c (Obj c)); WInt (Z.of_nat (length xs))]
+      [WPtr (mkPtr (addr b + (o + 1)) (Obj b)); WPtr (mkPtr (addr c) (Obj c)); WInt (Z.of_nat (length xs))]
       [WTPtr taint_bot taint_bot; WTPtr taint_bot taint_bot; WTInt taint_bot]
-      loop_fn (loop_entry (mkPtr (b + (o + 1)) (Obj b)) (mkPtr c (Obj c)) (Z.of_nat (length xs))) loop_te).
-    { change (Some [WPtr (mkPtr (b + (o + 1)) (Obj b)); WPtr (mkPtr c (Obj c));
+      loop_fn (loop_entry (mkPtr (addr b + (o + 1)) (Obj b)) (mkPtr (addr c) (Obj c)) (Z.of_nat (length xs))) loop_te).
+    { change (Some [WPtr (mkPtr (addr b + (o + 1)) (Obj b)); WPtr (mkPtr (addr c) (Obj c));
         WInt (Z.of_nat (length xs) mod 2 ^ 32)] =
-        Some [WPtr (mkPtr (b + (o + 1)) (Obj b)); WPtr (mkPtr c (Obj c)); WInt (Z.of_nat (length xs))]).
+        Some [WPtr (mkPtr (addr b + (o + 1)) (Obj b)); WPtr (mkPtr (addr c) (Obj c)); WInt (Z.of_nat (length xs))]).
       rewrite (Z.mod_small (Z.of_nat (length xs)) (2 ^ 32) ltac:(lia)).
       reflexivity. }
     { reflexivity. } { exact Hfn. } { reflexivity. } { reflexivity. } { reflexivity. }
@@ -318,12 +318,12 @@ Qed.
 
 (** The kernel's proof composes allocation, the helper, and deallocation. *)
 Lemma kernel_spec b reg o xs :
-  0 <= b -> 0 <= o -> b + o + Z.of_nat (length xs) <= 2 ^ 48 ->
+  0 <= addr b -> 0 <= o -> addr b + o + Z.of_nat (length xs) <= 2 ^ 48 ->
   Z.of_nat (length xs) < 2 ^ 32 ->
   find_fn ge (TAtom "loop") = Some (Defined loop_fn) ->
   frees_heap (ge_free ge) -> find_fn ge free_name = None -> lookup free_name (ge_globals ge) = None ->
   pts ((PLive b, VLive reg) :: input_ps b o xs) -∗ ppts (input_pps b o xs) -∗
-  WP (PRun (kernel_entry (mkPtr (b + o) (Obj b)) (Z.of_nat (length xs))) kernel_te : pexprL)
+  WP (PRun (kernel_entry (mkPtr (addr b + o) (Obj b)) (Z.of_nat (length xs))) kernel_te : pexprL)
     {{ v, ⌜v = (Ret (WInt 0), [WTInt taint_bot])⌝ }}.
 Proof using Type.
   intros Hb Ho Hbound Hn Hloop Hfree Hfn Hdata. iIntros "Hv Hp".
@@ -334,21 +334,21 @@ Proof using Type.
   iApply (wp_palloc_heap pol ge _ _ _ _ _ _ _ _ _ _ _ 1);
     [reflexivity|reflexivity|lia|vm_compute; discriminate|].
   iNext. iIntros (c (Hc & Hmod & Hend)) "Hd Hpd".
-  change (c + 16 <= 2 ^ 48) in Hend.
+  change (addr c + 16 <= 2 ^ 48) in Hend.
   iDestruct "Hd" as "(Hlive & Hbyte & _)".
   iDestruct "Hpd" as "(Hpoison & _)".
   iDestruct "Hbyte" as "[Hbyte _]". iDestruct "Hpoison" as "[Hpoison _]".
-  iAssert (pts [(PLive c, VLive (mkRegion c (c + 16) Heap Live)); (PByte c 0, VByte 0)])
+  iAssert (pts [(PLive c, VLive (mkRegion c (addr c + 16) Heap Live)); (PByte c 0, VByte 0)])
     with "[Hlive Hbyte]" as "Hd".
   { rewrite /pts !big_sepL_cons. iFrame. done. }
   iAssert (ppts [(PPByte c 0, VPByte pb_clean)]) with "[Hpoison]" as "Hpd".
   { rewrite /ppts !big_sepL_cons. iFrame. done. }
   iApply (wp_pcall_bind pol ge _ _ _ _ _ _ _ _ _ _
-    [WPtr (mkPtr (b + o) (Obj b)); WPtr (mkPtr c (Obj c)); WInt (Z.of_nat (length xs))]
+    [WPtr (mkPtr (addr b + o) (Obj b)); WPtr (mkPtr (addr c) (Obj c)); WInt (Z.of_nat (length xs))]
     [WTPtr taint_bot taint_bot; WTPtr taint_bot taint_bot; WTInt taint_bot]
-    loop_fn (loop_entry (mkPtr (b + o) (Obj b)) (mkPtr c (Obj c)) (Z.of_nat (length xs))) loop_te).
-  { change (Some [WPtr (mkPtr (b + o) (Obj b)); WPtr (mkPtr c (Obj c)); WInt (Z.of_nat (length xs) mod 2 ^ 32)] =
-      Some [WPtr (mkPtr (b + o) (Obj b)); WPtr (mkPtr c (Obj c)); WInt (Z.of_nat (length xs))]).
+    loop_fn (loop_entry (mkPtr (addr b + o) (Obj b)) (mkPtr (addr c) (Obj c)) (Z.of_nat (length xs))) loop_te).
+  { change (Some [WPtr (mkPtr (addr b + o) (Obj b)); WPtr (mkPtr (addr c) (Obj c)); WInt (Z.of_nat (length xs) mod 2 ^ 32)] =
+      Some [WPtr (mkPtr (addr b + o) (Obj b)); WPtr (mkPtr (addr c) (Obj c)); WInt (Z.of_nat (length xs))]).
     rewrite (Z.mod_small (Z.of_nat (length xs)) (2 ^ 32) ltac:(lia)). reflexivity. }
   { reflexivity. } { exact Hloop. } { reflexivity. } { reflexivity. } { reflexivity. }
   iNext. iApply (wp_wand with "[-]").
@@ -357,7 +357,7 @@ Proof using Type.
   iSplit; [iPureIntro; reflexivity|]. iNext.
   iDestruct "Hout" as (y pb) "(%Hpb & Hd & Hpd)".
   rewrite /pts !big_sepL_cons. iDestruct "Hd" as "(Hl & _ & _)".
-  iApply (wp_pfree_sym pol ge free_name _ _ _ _ _ _ _ _ c (mkRegion c (c + 16) Heap Live) with "[Hl]");
+  iApply (wp_pfree_sym pol ge free_name _ _ _ _ _ _ _ _ c (mkRegion c (addr c + 16) Heap Live) with "[Hl]");
     [reflexivity|exact Hfree|exact Hfn|exact Hdata|reflexivity|reflexivity|reflexivity|lia| |].
   { rewrite /pts. iFrame. done. }
   iNext. iApply wp_pret; [reflexivity|reflexivity|reflexivity|]. iNext. done.
@@ -374,14 +374,14 @@ End proof.
 Theorem kernel_safe Σ {HinvP : invGpreS Σ} {HheapP : gen_heapGpreS piece pval Σ}
     {HpoisonP : gen_heapGpreS ppiece ppval Σ}
     pol ge b reg o xs m pm paux s fuel :
-  0 <= b -> 0 <= o -> b + o + Z.of_nat (length xs) <= 2 ^ 48 ->
+  0 <= addr b -> 0 <= o -> addr b + o + Z.of_nat (length xs) <= 2 ^ 48 ->
   Z.of_nat (length xs) < 2 ^ 32 ->
   find_fn ge (TAtom "loop") = Some (Defined loop_fn) ->
   frees_heap (ge_free ge) -> find_fn ge free_name = None -> lookup free_name (ge_globals ge) = None ->
   R.ready s m -> live_disjoint m ->
   all_agree m ((PLive b, VLive reg) :: input_ps b o xs) -> all_p_agree m pm paux (input_pps b o xs) ->
   NoDup (((PLive b, VLive reg) :: input_ps b o xs).*1) -> NoDup ((input_pps b o xs).*1) ->
-  poison_safe pol ge (kernel_entry (mkPtr (b + o) (Obj b)) (Z.of_nat (length xs))) kernel_te m pm paux s fuel.
+  poison_safe pol ge (kernel_entry (mkPtr (addr b + o) (Obj b)) (Z.of_nat (length xs))) kernel_te m pm paux s fuel.
 Proof.
   intros Hb Ho Hbound Hn Hloop Hfree Hfn Hdata Hr Hd Ha Hpa Hnd Hpnd.
   apply (wp_poison_safe _ _ _ _ _ _ _ _ _ (fun v _ => v = (Ret (WInt 0), [WTInt taint_bot]))).
@@ -396,7 +396,7 @@ Qed.
 Theorem kernel_ct Σ {HinvP : invGpreS Σ} {HheapP : gen_heapGpreS piece pval Σ}
     {HpoisonP : gen_heapGpreS ppiece ppval Σ}
     pol ge b reg o xs m1 m2 pm paux s fuel :
-  0 <= b -> 0 <= o -> b + o + Z.of_nat (length xs) <= 2 ^ 48 ->
+  0 <= addr b -> 0 <= o -> addr b + o + Z.of_nat (length xs) <= 2 ^ 48 ->
   Z.of_nat (length xs) < 2 ^ 32 ->
   pol_check_branches pol = true -> ge_free ge = free_res ->
   find_fn ge (TAtom "loop") = Some (Defined loop_fn) ->
@@ -404,15 +404,15 @@ Theorem kernel_ct Σ {HinvP : invGpreS Σ} {HheapP : gen_heapGpreS piece pval Σ
   R.ready s m1 -> R.ready s m2 -> live_disjoint m1 ->
   all_agree m1 ((PLive b, VLive reg) :: input_ps b o xs) -> all_p_agree m1 pm paux (input_pps b o xs) ->
   NoDup (((PLive b, VLive reg) :: input_ps b o xs).*1) -> NoDup ((input_pps b o xs).*1) ->
-  ct_rel (mkConfig (kernel_entry (mkPtr (b + o) (Obj b)) (Z.of_nat (length xs))) [] m1 fuel)
-    (mkConfig (kernel_entry (mkPtr (b + o) (Obj b)) (Z.of_nat (length xs))) [] m2 fuel)
+  ct_rel (mkConfig (kernel_entry (mkPtr (addr b + o) (Obj b)) (Z.of_nat (length xs))) [] m1 fuel)
+    (mkConfig (kernel_entry (mkPtr (addr b + o) (Obj b)) (Z.of_nat (length xs))) [] m2 fuel)
     (mkPState kernel_te [] pm paux) ->
   forall steps, exists tr,
     PD.pdriver_trace pol ge steps
-      (mkConfig (kernel_entry (mkPtr (b + o) (Obj b)) (Z.of_nat (length xs))) [] m1 fuel)
+      (mkConfig (kernel_entry (mkPtr (addr b + o) (Obj b)) (Z.of_nat (length xs))) [] m1 fuel)
       (mkPState kernel_te [] pm paux) s = Some tr /\
     PD.pdriver_trace pol ge steps
-      (mkConfig (kernel_entry (mkPtr (b + o) (Obj b)) (Z.of_nat (length xs))) [] m2 fuel)
+      (mkConfig (kernel_entry (mkPtr (addr b + o) (Obj b)) (Z.of_nat (length xs))) [] m2 fuel)
       (mkPState kernel_te [] pm paux) s = Some tr.
 Proof.
   intros Hb Ho Hbound Hn Hcb Hfree Hloop Hfn Hdata Hr1 Hr2 Hd Ha Hpa Hnd Hpnd Hrel.
@@ -430,17 +430,17 @@ Theorem kernel_never_panics Σ {HinvP : invGpreS Σ} {HheapP : gen_heapGpreS pie
   find_fn (P.program_genv md globals) (TAtom "kernel") = Some (Defined kernel_fn) ->
   find_fn (P.program_genv md globals) (TAtom "loop") = Some (Defined loop_fn) ->
   find_fn (P.program_genv md globals) free_name = None -> lookup free_name globals = None ->
-  0 <= b -> 0 <= o -> b + o + Z.of_nat (length xs) <= 2 ^ 48 -> Z.of_nat (length xs) < 2 ^ 32 ->
+  0 <= addr b -> 0 <= o -> addr b + o + Z.of_nat (length xs) <= 2 ^ 48 -> Z.of_nat (length xs) < 2 ^ 32 ->
   live_disjoint m -> all_agree m ((PLive b, VLive reg) :: input_ps b o xs) ->
   all_p_agree m pm paux (input_pps b o xs) ->
   NoDup (((PLive b, VLive reg) :: input_ps b o xs).*1) -> NoDup ((input_pps b o xs).*1) ->
   P.never_panics md (TAtom "kernel")
-    (fun args => args = [WPtr (mkPtr (b + o) (Obj b)); WInt (Z.of_nat (length xs))]).
+    (fun args => args = [WPtr (mkPtr (addr b + o) (Obj b)); WInt (Z.of_nat (length xs))]).
 Proof.
   intros Hm Hkernel Hloop Hfn Hdata Hb Ho Hbound Hn Hd Ha Hpa Hnd Hpnd.
   apply (poison_pieces_never_panics Σ pol md (TAtom "kernel") _ globals m kernel_fn
     ((PLive b, VLive reg) :: input_ps b o xs)); try assumption.
-  intros args ->. exists (kernel_entry (mkPtr (b + o) (Obj b)) (Z.of_nat (length xs))),
+  intros args ->. exists (kernel_entry (mkPtr (addr b + o) (Obj b)) (Z.of_nat (length xs))),
     kernel_te, pm, paux, (input_pps b o xs).
   split; [reflexivity|]. split; [exact Hpa|]. split; [exact Hpnd|].
   intros HinvG HheapG HpoisonG. simpl. iIntros "Hv Hp".
@@ -471,7 +471,7 @@ Proof using Type. unfold check_ptr_bounds_taint; destruct (pol_check_branches po
 Lemma alloc_16_cell c :
   pts (obj_ps c (heap_req 16 8)) -∗
   ppts (pobj_ps c (heap_req 16 8)) -∗
-  pts ([(PLive c, VLive (mkRegion c (c + 16) Heap Live))] ++ cell c 0 0) ∗
+  pts ([(PLive c, VLive (mkRegion c (addr c + 16) Heap Live))] ++ cell c 0 0) ∗
   ppts (pcell_ps c 0 pb_clean).
 Proof using Type.
   iIntros "Hv Hp".
@@ -479,8 +479,8 @@ Proof using Type.
   change (req_extent (heap_req 16 8)) with 16; change (req_kind (heap_req 16 8)) with Heap.
   change (seqZ 0 16) with ([0; 1; 2; 3; 4; 5; 6; 7] ++ [8; 9; 10; 11; 12; 13; 14; 15]).
   rewrite !fmap_app.
-  change ((PLive c, VLive (mkRegion c (c + 16) Heap Live)) :: ?xs)
-    with ([(PLive c, VLive (mkRegion c (c + 16) Heap Live))] ++ xs).
+  change ((PLive c, VLive (mkRegion c (addr c + 16) Heap Live)) :: ?xs)
+    with ([(PLive c, VLive (mkRegion c (addr c + 16) Heap Live))] ++ xs).
   rewrite !pts_app !ppts_app.
   iDestruct "Hv" as "(Hl & [[Hc _] _])".
   iDestruct "Hp" as "([Hpc _] & _)".
@@ -491,15 +491,15 @@ Qed.
     the secret byte without branching, updates the 8-byte scratch cell, and
     returns ownership of the source and scratch objects. *)
 Lemma checked_loop_spec xs : forall b reg o c creg y pb,
-  0 <= b -> 0 <= o -> b + o + Z.of_nat (length xs) <= r_end reg ->
+  0 <= addr b -> 0 <= o -> addr b + o + Z.of_nat (length xs) <= r_end reg ->
   r_end reg <= 2 ^ 48 ->
   Z.of_nat (length xs) < 2 ^ 32 ->
-  0 <= c -> c + 8 <= r_end creg -> r_end creg <= 2 ^ 48 -> c mod 8 = 0 ->
+  0 <= addr c -> addr c + 8 <= r_end creg -> r_end creg <= 2 ^ 48 -> addr c mod 8 = 0 ->
   pb_no_load pb = false -> pb_no_store pb = false ->
   find_fn ge (TAtom "checked_loop") = Some (Defined checked_loop_fn) ->
   pts [(PLive b, VLive reg)] -∗ secret_bytes b o xs -∗
   pts ([(PLive c, VLive creg)] ++ cell c 0 y) -∗ ppts (pcell_ps c 0 pb) -∗
-  WP (PRun (checked_loop_entry (mkPtr (b + o) (Obj b)) (mkPtr c (Obj c)) (Z.of_nat (length xs)))
+  WP (PRun (checked_loop_entry (mkPtr (addr b + o) (Obj b)) (mkPtr (addr c) (Obj c)) (Z.of_nat (length xs)))
         loop_te : pexprL)
     {{ v, ⌜v = (RetVoid, [])⌝ ∗
       pts [(PLive b, VLive reg)] ∗
@@ -515,7 +515,7 @@ Proof using Type.
     iFrame "Hl". iSplit; [done|]. iExists y, pb. iFrame. iPureIntro; auto.
   - change (Z.of_nat (length (x :: xs))) with (Z.of_nat (S (length xs))) in *.
     assert (Hlen : 0 < Z.of_nat (S (length xs)) < 2 ^ 32) by lia.
-    assert (Ho_in : b + o + 1 <= r_end reg) by (rewrite Nat2Z.inj_succ in Hrb; lia).
+    assert (Ho_in : addr b + o + 1 <= r_end reg) by (rewrite Nat2Z.inj_succ in Hrb; lia).
     iApply wp_penter; [reflexivity|reflexivity|reflexivity|]. iNext.
     iApply (wp_pbranch pol ge _ _ _ _ _ _ _ _ (Z.of_nat (S (length xs))) taint_bot).
     { change (Some (WInt (Z.of_nat (S (length xs)) mod 2 ^ 32)) = Some (WInt (Z.of_nat (S (length xs))))).
@@ -525,10 +525,10 @@ Proof using Type.
     iApply wp_penter; [reflexivity|reflexivity|reflexivity|]. iNext.
     cbn [b_insts b_jump checked_loop_body].
     iApply (wp_pcheck_read pol ge _ _ _ _ _ _ _ _ _ _ _ _
-      (mkPtr (b + o) (Obj b)) taint_bot taint_bot b reg (DfracOwn 1) with "[Hl]").
+      (mkPtr (addr b + o) (Obj b)) taint_bot taint_bot b reg (DfracOwn 1) with "[Hl]").
     { reflexivity. } { reflexivity. } { exact check_bot_ok. } { by left. }
-    { change (b <= (b + o + 0) mod 2 ^ 64); rewrite Z.add_0_r (Z.mod_small (b + o) (2 ^ 64) ltac:(lia)); lia. }
-    { change ((b + o + 0) mod 2 ^ 64 + (1 - 0) <= r_end reg); rewrite Z.add_0_r (Z.mod_small (b + o) (2 ^ 64) ltac:(lia)); lia. }
+    { change (addr b <= (addr b + o + 0) mod 2 ^ 64); rewrite Z.add_0_r (Z.mod_small (addr b + o) (2 ^ 64) ltac:(lia)); lia. }
+    { change ((addr b + o + 0) mod 2 ^ 64 + (1 - 0) <= r_end reg); rewrite Z.add_0_r (Z.mod_small (addr b + o) (2 ^ 64) ltac:(lia)); lia. }
     { apply Z.mod_1_r. }
     { by rewrite pts_ptsq. }
     iNext; iIntros "Hl"; rewrite -pts_ptsq.
@@ -539,7 +539,7 @@ Proof using Type.
     { reflexivity. } { reflexivity. } { reflexivity. } { reflexivity. }
     { unfold extended; cbn; rewrite (Z.mod_small (x mod 256) (2 ^ 32) ltac:(pose proof (Z.mod_pos_bound x 256 ltac:(lia)); lia)); reflexivity. }
     { by left. }
-    { change ((b + o + 0) mod 2 ^ 64 = b + o); rewrite Z.add_0_r (Z.mod_small (b + o) (2 ^ 64) ltac:(lia)); reflexivity. }
+    { change ((addr b + o + 0) mod 2 ^ 64 = addr b + o); rewrite Z.add_0_r (Z.mod_small (addr b + o) (2 ^ 64) ltac:(lia)); reflexivity. }
     { reflexivity. } { apply andb_false_r. } { reflexivity. }
     { rewrite /pts /ptsq !big_sepL_cons; iDestruct "Hl" as "[$ _]"; iDestruct "Hx" as "[$ _]"; done. }
     iNext; iIntros "Hread _".
@@ -563,11 +563,11 @@ Proof using Type.
     iNext.
     rewrite pts_app; iDestruct "Hd" as "[Hclive Hdcell]".
     iApply (wp_pcheck pol ge _ _ _ _ _ _ _ _ _ _ _ _ _
-      (mkPtr c (Obj c)) taint_bot taint_bot c creg (DfracOwn 1) with "[Hclive]").
+      (mkPtr (addr c) (Obj c)) taint_bot taint_bot c creg (DfracOwn 1) with "[Hclive]").
     { reflexivity. } { reflexivity. } { exact check_bot_ok. } { reflexivity. }
-    { change (c <= (c + 0) mod 2 ^ 64); rewrite Z.add_0_r (Z.mod_small c (2 ^ 64) ltac:(lia)); lia. }
-    { change ((c + 0) mod 2 ^ 64 + (8 - 0) <= r_end creg); rewrite Z.add_0_r (Z.mod_small c (2 ^ 64) ltac:(lia)); lia. }
-    { change (((c + 0) mod 2 ^ 64) mod 8 = 0); rewrite Z.add_0_r (Z.mod_small c (2 ^ 64) ltac:(lia)); exact Hcal. }
+    { change (addr c <= (addr c + 0) mod 2 ^ 64); rewrite Z.add_0_r (Z.mod_small (addr c) (2 ^ 64) ltac:(lia)); lia. }
+    { change ((addr c + 0) mod 2 ^ 64 + (8 - 0) <= r_end creg); rewrite Z.add_0_r (Z.mod_small (addr c) (2 ^ 64) ltac:(lia)); lia. }
+    { change (((addr c + 0) mod 2 ^ 64) mod 8 = 0); rewrite Z.add_0_r (Z.mod_small (addr c) (2 ^ 64) ltac:(lia)); exact Hcal. }
     { by rewrite pts_ptsq. }
     iNext; iIntros "Hclive"; rewrite -pts_ptsq.
     iCombine "Hclive Hdcell" as "Hd"; rewrite -pts_app.
@@ -575,16 +575,16 @@ Proof using Type.
       (if x mod 256 =? 0 then 17 else 9) pb taint_all taint_bot taint_bot with "Hd Hpd").
     { cbn [value_x lookup put word_at_class]; destruct (x mod 256 =? 0); reflexivity. }
     { reflexivity. } { reflexivity. } { reflexivity. } { reflexivity. }
-    { change ((c + 0) mod 2 ^ 64 = c + 0); rewrite Z.add_0_r (Z.mod_small c (2 ^ 64) ltac:(lia)); reflexivity. }
+    { change ((addr c + 0) mod 2 ^ 64 = addr c + 0); rewrite Z.add_0_r (Z.mod_small (addr c) (2 ^ 64) ltac:(lia)); reflexivity. }
     { reflexivity. } { apply andb_false_r. } { exact Hns. }
     iNext; iIntros "Hd Hpd".
     iApply (wp_pflight pol ge _ _ _ _ _ _ _ _ _ _ _
-      [WInt (b + o); WInt 1] [taint_bot; taint_bot] (b + (o + 1)) (Obj b) taint_bot).
-    { change (Some [WInt ((b + o) mod 2 ^ 64); WInt 1] = Some [WInt (b + o); WInt 1]);
-      rewrite (Z.mod_small (b + o) (2 ^ 64) ltac:(lia)); reflexivity. }
+      [WInt (addr b + o); WInt 1] [taint_bot; taint_bot] (addr b + (o + 1)) (Obj b) taint_bot).
+    { change (Some [WInt ((addr b + o) mod 2 ^ 64); WInt 1] = Some [WInt (addr b + o); WInt 1]);
+      rewrite (Z.mod_small (addr b + o) (2 ^ 64) ltac:(lia)); reflexivity. }
     { reflexivity. }
-    { change (Some (WInt ((b + o + 1) mod 2 ^ 64)) = Some (WInt (b + (o + 1)))).
-      rewrite (Z.mod_small (b + o + 1) (2 ^ 64) ltac:(lia)); replace (b + o + 1) with (b + (o + 1)) by lia; reflexivity. }
+    { change (Some (WInt ((addr b + o + 1) mod 2 ^ 64)) = Some (WInt (addr b + (o + 1)))).
+      rewrite (Z.mod_small (addr b + o + 1) (2 ^ 64) ltac:(lia)); replace (addr b + o + 1) with (addr b + (o + 1)) by lia; reflexivity. }
     { reflexivity. } { reflexivity. } { apply andb_false_r. }
     iNext.
     iApply (wp_plet pol ge _ _ _ _ _ _ _ _ _ _ _ _
@@ -600,14 +600,14 @@ Proof using Type.
     { intros pm paux; reflexivity. }
     iNext.
     iApply (wp_pcall_bind pol ge _ _ _ _ _ _ _ _ _ _
-      [WPtr (mkPtr (b + (o + 1)) (Obj b)); WPtr (mkPtr c (Obj c)); WInt (Z.of_nat (length xs))]
+      [WPtr (mkPtr (addr b + (o + 1)) (Obj b)); WPtr (mkPtr (addr c) (Obj c)); WInt (Z.of_nat (length xs))]
       [WTPtr taint_bot taint_bot; WTPtr taint_bot taint_bot; WTInt taint_bot]
       checked_loop_fn
-      (checked_loop_entry (mkPtr (b + (o + 1)) (Obj b)) (mkPtr c (Obj c)) (Z.of_nat (length xs)))
+      (checked_loop_entry (mkPtr (addr b + (o + 1)) (Obj b)) (mkPtr (addr c) (Obj c)) (Z.of_nat (length xs)))
       loop_te).
-    { change (Some [WPtr (mkPtr (b + (o + 1)) (Obj b)); WPtr (mkPtr c (Obj c));
+    { change (Some [WPtr (mkPtr (addr b + (o + 1)) (Obj b)); WPtr (mkPtr (addr c) (Obj c));
         WInt (Z.of_nat (length xs) mod 2 ^ 32)] =
-        Some [WPtr (mkPtr (b + (o + 1)) (Obj b)); WPtr (mkPtr c (Obj c)); WInt (Z.of_nat (length xs))]).
+        Some [WPtr (mkPtr (addr b + (o + 1)) (Obj b)); WPtr (mkPtr (addr c) (Obj c)); WInt (Z.of_nat (length xs))]).
       rewrite (Z.mod_small (Z.of_nat (length xs)) (2 ^ 32) ltac:(lia)); reflexivity. }
     { reflexivity. } { exact Hfn. } { reflexivity. } { reflexivity. } { reflexivity. }
     iNext.
@@ -623,7 +623,7 @@ Qed.
 (** The validated kernel allocates its 8-byte scratch cell, runs the byte
     loop, reads back the tainted 8-byte cell, frees it, and returns zero. *)
 Lemma checked_kernel_spec b reg o xs :
-  0 <= b -> 0 <= o -> b + o + Z.of_nat (length xs) <= r_end reg ->
+  0 <= addr b -> 0 <= o -> addr b + o + Z.of_nat (length xs) <= r_end reg ->
   r_end reg <= 2 ^ 48 ->
   Z.of_nat (length xs) < 2 ^ 32 ->
   find_fn ge (TAtom "checked_loop") = Some (Defined checked_loop_fn) ->
@@ -632,7 +632,7 @@ Lemma checked_kernel_spec b reg o xs :
   lookup free_name (ge_globals ge) = None ->
   pts ((PLive b, VLive reg) :: input_ps b o xs) -∗
   ppts (input_pps b o xs) -∗
-  WP (PRun (checked_kernel_entry (mkPtr (b + o) (Obj b)) (Z.of_nat (length xs))) kernel_te : pexprL)
+  WP (PRun (checked_kernel_entry (mkPtr (addr b + o) (Obj b)) (Z.of_nat (length xs))) kernel_te : pexprL)
     {{ v, ⌜v = (Ret (WInt 0), [WTInt taint_bot])⌝ }}.
 Proof using Type.
   intros Hb Ho Hrb Hrend Hn Hloop Hfree Hfn Hdata.
@@ -644,44 +644,44 @@ Proof using Type.
   iApply (wp_palloc_any pol ge _ _ _ _ _ _ _ _ _ _ _ 8 taint_bot);
     [reflexivity|reflexivity|reflexivity|reflexivity|lia|].
   iNext; iIntros (c (Hc & Hmod & Hend)) "Hd Hpd".
-  change (c mod 16 = 0) in Hmod; change (c + 16 <= 2 ^ 48) in Hend.
-  assert (Hcal : c mod 8 = 0) by (apply Z.mod_divide; [lia|]; transitivity 16; [exists 2; lia | apply Z.mod_divide; [lia | exact Hmod]]).
+  change (addr c mod 16 = 0) in Hmod; change (addr c + 16 <= 2 ^ 48) in Hend.
+  assert (Hcal : addr c mod 8 = 0) by (apply Z.mod_divide; [lia|]; transitivity 16; [exists 2; lia | apply Z.mod_divide; [lia | exact Hmod]]).
   iDestruct (alloc_16_cell c with "Hd Hpd") as "[Hd Hpd]".
   iApply (wp_pcall_bind pol ge _ _ _ _ _ _ _ _ _ _
-    [WPtr (mkPtr (b + o) (Obj b)); WPtr (mkPtr c (Obj c)); WInt (Z.of_nat (length xs))]
+    [WPtr (mkPtr (addr b + o) (Obj b)); WPtr (mkPtr (addr c) (Obj c)); WInt (Z.of_nat (length xs))]
     [WTPtr taint_bot taint_bot; WTPtr taint_bot taint_bot; WTInt taint_bot]
     checked_loop_fn
-    (checked_loop_entry (mkPtr (b + o) (Obj b)) (mkPtr c (Obj c)) (Z.of_nat (length xs)))
+    (checked_loop_entry (mkPtr (addr b + o) (Obj b)) (mkPtr (addr c) (Obj c)) (Z.of_nat (length xs)))
     loop_te).
-  { change (Some [WPtr (mkPtr (b + o) (Obj b)); WPtr (mkPtr c (Obj c)); WInt (Z.of_nat (length xs) mod 2 ^ 32)] =
-      Some [WPtr (mkPtr (b + o) (Obj b)); WPtr (mkPtr c (Obj c)); WInt (Z.of_nat (length xs))]).
+  { change (Some [WPtr (mkPtr (addr b + o) (Obj b)); WPtr (mkPtr (addr c) (Obj c)); WInt (Z.of_nat (length xs) mod 2 ^ 32)] =
+      Some [WPtr (mkPtr (addr b + o) (Obj b)); WPtr (mkPtr (addr c) (Obj c)); WInt (Z.of_nat (length xs))]).
     rewrite (Z.mod_small (Z.of_nat (length xs)) (2 ^ 32) ltac:(lia)); reflexivity. }
   { reflexivity. } { exact Hloop. } { reflexivity. } { reflexivity. } { reflexivity. }
   iNext; iApply (wp_wand with "[-]");
-    [iApply (checked_loop_spec xs b reg o c (mkRegion c (c + 16) Heap Live) 0 pb_clean with "Hl Hxs Hd Hpd");
+    [iApply (checked_loop_spec xs b reg o c (mkRegion c (addr c + 16) Heap Live) 0 pb_clean with "Hl Hxs Hd Hpd");
        cbn [r_end]; try assumption; try reflexivity; lia|].
   iIntros (v) "[%Hv [Hl Hout]]"; subst v.
   iExists _, _; iSplit; [iPureIntro; reflexivity|]; iNext.
   iDestruct "Hout" as (y' pb') "([%Hnl %Hns] & Hd & Hpd)".
   rewrite pts_app; iDestruct "Hd" as "[Hclive Hdcell]".
   iApply (wp_pcheck_read pol ge _ _ _ _ _ _ _ _ _ _ _ _
-    (mkPtr c (Obj c)) taint_bot taint_bot c (mkRegion c (c + 16) Heap Live) (DfracOwn 1) with "[Hclive]").
+    (mkPtr (addr c) (Obj c)) taint_bot taint_bot c (mkRegion c (addr c + 16) Heap Live) (DfracOwn 1) with "[Hclive]").
   { reflexivity. } { reflexivity. } { exact check_bot_ok. } { by left. }
-  { change (c <= (c + 0) mod 2 ^ 64); rewrite Z.add_0_r (Z.mod_small c (2 ^ 64) ltac:(lia)); lia. }
-  { change ((c + 0) mod 2 ^ 64 + (8 - 0) <= c + 16); rewrite Z.add_0_r (Z.mod_small c (2 ^ 64) ltac:(lia)); lia. }
-  { change (((c + 0) mod 2 ^ 64) mod 8 = 0); rewrite Z.add_0_r (Z.mod_small c (2 ^ 64) ltac:(lia)); exact Hcal. }
+  { change (addr c <= (addr c + 0) mod 2 ^ 64); rewrite Z.add_0_r (Z.mod_small (addr c) (2 ^ 64) ltac:(lia)); lia. }
+  { change ((addr c + 0) mod 2 ^ 64 + (8 - 0) <= addr c + 16); rewrite Z.add_0_r (Z.mod_small (addr c) (2 ^ 64) ltac:(lia)); lia. }
+  { change (((addr c + 0) mod 2 ^ 64) mod 8 = 0); rewrite Z.add_0_r (Z.mod_small (addr c) (2 ^ 64) ltac:(lia)); exact Hcal. }
   { by rewrite pts_ptsq. }
   iNext; iIntros "Hclive"; rewrite -pts_ptsq.
   iCombine "Hclive Hdcell" as "Hd"; rewrite -pts_app.
-  iApply (wp_praw_load pol ge _ _ _ _ _ _ _ _ _ _ _ _ c (mkRegion c (c + 16) Heap Live)
+  iApply (wp_praw_load pol ge _ _ _ _ _ _ _ _ _ _ _ _ c (mkRegion c (addr c + 16) Heap Live)
     0 y' pb' taint_bot taint_bot (DfracOwn 1) (DfracOwn 1) with "[Hd] [Hpd]").
   { reflexivity. } { reflexivity. } { reflexivity. } { by left. }
-  { change ((c + 0) mod 2 ^ 64 = c + 0); rewrite Z.add_0_r (Z.mod_small c (2 ^ 64) ltac:(lia)); reflexivity. }
+  { change ((addr c + 0) mod 2 ^ 64 = addr c + 0); rewrite Z.add_0_r (Z.mod_small (addr c) (2 ^ 64) ltac:(lia)); reflexivity. }
   { reflexivity. } { apply andb_false_r. } { exact Hnl. }
   { by rewrite pts_ptsq. } { by rewrite ppts_pptsq. }
   iNext; iIntros "Hd Hpd"; rewrite -pts_ptsq -ppts_pptsq.
   rewrite pts_app; iDestruct "Hd" as "[Hclive _]".
-  iApply (wp_pfree_sym pol ge free_name _ _ _ _ _ _ _ _ c (mkRegion c (c + 16) Heap Live) with "Hclive");
+  iApply (wp_pfree_sym pol ge free_name _ _ _ _ _ _ _ _ c (mkRegion c (addr c + 16) Heap Live) with "Hclive");
     [reflexivity | exact Hfree | exact Hfn | exact Hdata | reflexivity | reflexivity | reflexivity | lia |].
   iNext.
   iApply wp_pret; [reflexivity|reflexivity|reflexivity|]; iNext; done.
@@ -693,7 +693,7 @@ End checked_proof.
 Theorem checked_kernel_ct_ret Σ {HinvP : invGpreS Σ} {HheapP : gen_heapGpreS piece pval Σ}
     {HpoisonP : gen_heapGpreS ppiece ppval Σ}
     pol ge b reg o xs m1 m2 pm paux s fuel :
-  0 <= b -> 0 <= o -> b + o + Z.of_nat (length xs) <= r_end reg ->
+  0 <= addr b -> 0 <= o -> addr b + o + Z.of_nat (length xs) <= r_end reg ->
   r_end reg <= 2 ^ 48 ->
   Z.of_nat (length xs) < 2 ^ 32 ->
   pol_check_branches pol = true -> ge_free ge = free_res ->
@@ -703,29 +703,29 @@ Theorem checked_kernel_ct_ret Σ {HinvP : invGpreS Σ} {HheapP : gen_heapGpreS p
   all_agree m1 ((PLive b, VLive reg) :: input_ps b o xs) ->
   all_p_agree m1 pm paux (input_pps b o xs) ->
   (forall a, ~ in_object m1 a -> m_bytes m2 a = m_bytes m1 a /\ m_aux m2 a = m_aux m1 a) ->
-  ct_rel (mkConfig (checked_kernel_entry (mkPtr (b + o) (Obj b)) (Z.of_nat (length xs))) [] m1 fuel)
-    (mkConfig (checked_kernel_entry (mkPtr (b + o) (Obj b)) (Z.of_nat (length xs))) [] m2 fuel)
+  ct_rel (mkConfig (checked_kernel_entry (mkPtr (addr b + o) (Obj b)) (Z.of_nat (length xs))) [] m1 fuel)
+    (mkConfig (checked_kernel_entry (mkPtr (addr b + o) (Obj b)) (Z.of_nat (length xs))) [] m2 fuel)
     (mkPState kernel_te [] pm paux) ->
   forall steps, exists tr,
     PD.pdriver_trace pol ge steps
-      (mkConfig (checked_kernel_entry (mkPtr (b + o) (Obj b)) (Z.of_nat (length xs))) [] m1 fuel)
+      (mkConfig (checked_kernel_entry (mkPtr (addr b + o) (Obj b)) (Z.of_nat (length xs))) [] m1 fuel)
       (mkPState kernel_te [] pm paux) s = Some tr /\
     PD.pdriver_trace pol ge steps
-      (mkConfig (checked_kernel_entry (mkPtr (b + o) (Obj b)) (Z.of_nat (length xs))) [] m2 fuel)
+      (mkConfig (checked_kernel_entry (mkPtr (addr b + o) (Obj b)) (Z.of_nat (length xs))) [] m2 fuel)
       (mkPState kernel_te [] pm paux) s = Some tr /\
     (forall w1,
        PD.pdriver_run pol ge steps
-         (mkConfig (checked_kernel_entry (mkPtr (b + o) (Obj b)) (Z.of_nat (length xs))) [] m1 fuel)
+         (mkConfig (checked_kernel_entry (mkPtr (addr b + o) (Obj b)) (Z.of_nat (length xs))) [] m1 fuel)
          (mkPState kernel_te [] pm paux) s = PD.PDriverDone (Ret w1) [WTInt taint_bot] ->
        exists o2,
          PD.pdriver_run pol ge steps
-           (mkConfig (checked_kernel_entry (mkPtr (b + o) (Obj b)) (Z.of_nat (length xs))) [] m2 fuel)
+           (mkConfig (checked_kernel_entry (mkPtr (addr b + o) (Obj b)) (Z.of_nat (length xs))) [] m2 fuel)
            (mkPState kernel_te [] pm paux) s = PD.PDriverDone o2 [WTInt taint_bot] /\
          o2 = Ret w1).
 Proof.
   intros Hb Ho Hrb Hrend Hn Hcb Hfree Hloop Hfn Hdata Hr1 Hd Ha Hpa Hout Hrel steps.
   assert (Hsafe : poison_safe pol ge
-    (checked_kernel_entry (mkPtr (b + o) (Obj b)) (Z.of_nat (length xs))) kernel_te m1 pm paux s fuel).
+    (checked_kernel_entry (mkPtr (addr b + o) (Obj b)) (Z.of_nat (length xs))) kernel_te m1 pm paux s fuel).
   { apply (wp_poison_safe _ _ _ _ _ _ _ _ _ (fun v _ => v = (Ret (WInt 0), [WTInt taint_bot]))).
     apply (poison_pieces_adequate Σ pol ge _ _ _ _ _ _ fuel
       ((PLive b, VLive reg) :: input_ps b o xs) (input_pps b o xs)
@@ -739,7 +739,7 @@ Proof.
   exists tr; split; [exact Etr1 | split; [exact Etr2 |]].
   intros w1 Erun1; rewrite Erun1 in Hpost.
   destruct (PD.pdriver_run pol ge steps
-    (mkConfig (checked_kernel_entry (mkPtr (b + o) (Obj b)) (Z.of_nat (length xs))) [] m2 fuel)
+    (mkConfig (checked_kernel_entry (mkPtr (addr b + o) (Obj b)) (Z.of_nat (length xs))) [] m2 fuel)
     (mkPState kernel_te [] pm paux) s) as [|o2 ots2| |] eqn:Erun2; try contradiction Hpost.
   destruct Hpost as (<- & _ & Hret).
   destruct (Hret w1 (WTInt taint_bot) eq_refl eq_refl) as (w2 & -> & Hwr).
@@ -755,19 +755,19 @@ Theorem checked_kernel_never_panics Σ {HinvP : invGpreS Σ} {HheapP : gen_heapG
     (pol : poison_policy) globals m b reg o xs pm paux :
   initial_memory checked_kernel_module = Some (globals, m) ->
   lookup free_name globals = None ->
-  0 <= b -> 0 <= o -> b + o + Z.of_nat (length xs) <= r_end reg ->
+  0 <= addr b -> 0 <= o -> addr b + o + Z.of_nat (length xs) <= r_end reg ->
   r_end reg <= 2 ^ 48 -> Z.of_nat (length xs) < 2 ^ 32 ->
   live_disjoint m -> all_agree m ((PLive b, VLive reg) :: input_ps b o xs) ->
   all_p_agree m pm paux (input_pps b o xs) ->
   P.never_panics checked_kernel_module (TAtom "checked_kernel")
-    (fun args => args = [WPtr (mkPtr (b + o) (Obj b)); WInt (Z.of_nat (length xs))]).
+    (fun args => args = [WPtr (mkPtr (addr b + o) (Obj b)); WInt (Z.of_nat (length xs))]).
 Proof.
   intros Hm Hdata Hb Ho Hrb Hrend Hn Hd Ha Hpa.
   apply (poison_pieces_never_panics Σ pol checked_kernel_module (TAtom "checked_kernel") _ globals m
     checked_kernel_fn ((PLive b, VLive reg) :: input_ps b o xs));
     try assumption; [reflexivity | apply NoDup_input_ps |].
   intros args ->.
-  exists (checked_kernel_entry (mkPtr (b + o) (Obj b)) (Z.of_nat (length xs))),
+  exists (checked_kernel_entry (mkPtr (addr b + o) (Obj b)) (Z.of_nat (length xs))),
     kernel_te, pm, paux, (input_pps b o xs).
   split; [reflexivity | split; [exact Hpa | split; [apply NoDup_input_pps |]]].
   intros HinvG HheapG HpoisonG; simpl; iIntros "Hv Hp".

@@ -50,7 +50,7 @@ Definition rows m t :=
   (forall b r, object_region b (m_regions m) = Some r -> r_kind r <> Heap \/ r_life r = Freed ->
     object_region b (m_regions t) = Some r) /\
   (forall b r, object_region b (m_regions m) = None -> object_region b (m_regions t) = Some r ->
-    r_kind r = Heap \/ r = mkRegion b b Stack Freed).
+    r_kind r = Heap \/ r = mkRegion b (addr b) Stack Freed).
 
 Record boundary s m o t : Prop := {
   bytes_ok : LocatedMemory.canonical_memory t;
@@ -129,13 +129,13 @@ Proof.
       pose proof (allocated_persists m q b Free) as A.
       assert (Same : forall d r, object_region d (m_regions m) = Some r ->
         object_region d (m_regions u) = Some r).
-      { intros d r At. apply Keep. simpl. destruct (Z.eqb_spec b d); congruence. }
+      { intros d r At. apply Keep. cbn [allocated m_regions object_region r_id]. destruct (oid_eqb (new_id m b) d) eqn:E; [apply oid_eqb_eq in E; pose proof (unused_id m b Free); congruence|exact At]. }
       split; [eapply persists_trans; eassumption|]. split; [|exact Same].
       split; [intros d r H _; auto|]. intros d r NoneD At.
-      destruct (Z.eqb_spec b d) as [<-|N].
-      + specialize (Keep b (mkRegion b (b + req_extent q) Heap Live) ltac:(simpl; now rewrite Z.eqb_refl)).
+      destruct (oid_eqb (new_id m b) d) eqn:E.
+      + apply oid_eqb_eq in E. subst d. specialize (Keep (new_id m b) (mkRegion (new_id m b) (b + req_extent q) Heap Live) ltac:(cbn [allocated m_regions object_region r_id]; now rewrite oid_eqb_refl)).
         rewrite At in Keep. injection Keep as ->. now left.
-      + apply New; [simpl; destruct (Z.eqb_spec b d); congruence|assumption]. }
+      + apply New; [cbn [allocated m_regions object_region r_id]; now rewrite E|assumption]. }
   destruct Grow as [P [[Old New] Keep]]. pose proof Local as (Ids & Regions & _).
   split; [|exact (persists_trans _ _ _ P (kept_ids_persists _ _ (local_effect_kept _ _ _ _ _ _ Local) Ids))].
   split.

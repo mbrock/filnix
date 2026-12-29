@@ -57,7 +57,7 @@ Open Scope list_scope.
     live object that the caller tracks in the separation-logic state. *)
 Definition owned_live (h : gmap piece pval) (m : mem) (a : Z) : Prop :=
   exists l v reg, h !! l = Some v /\ mem_piece l /\ live_at m (piece_id l) reg /\
-    piece_id l <= a < r_end reg.
+    addr (piece_id l) <= a < r_end reg.
 
 (** A call's writable spans satisfy [roots_apart] when none of them cover
     an address inside a live object owned by the caller. *)
@@ -66,7 +66,7 @@ Definition roots_apart (roots : list span) (h : gmap piece pval) (m : mem) : Pro
 
 (** A list of object identities satisfies [ids_apart] when none of those
     objects own a memory piece in the caller's state. *)
-Definition ids_apart (bs : list Z) (h : gmap piece pval) : Prop :=
+Definition ids_apart (bs : list oid) (h : gmap piece pval) : Prop :=
   forall b l v, In b bs -> h !! l = Some v -> mem_piece l -> piece_id l <> b.
 
 (** If a call's writable spans and newly allocated objects are both apart
@@ -121,7 +121,7 @@ Proof.
   { intros b. destruct (Z.leb_spec b a); cbn [andb]; [apply Z.leb_gt; lia | reflexivity]. }
   assert (Hreg : forall b reg, object_region b (m_regions m) = Some reg ->
             object_region b (m_regions m') = Some reg \/
-            object_region b (m_regions m') = Some (mkRegion b b (r_kind reg) Freed)).
+            object_region b (m_regions m') = Some (mkRegion b (addr b) (r_kind reg) Freed)).
   { intros b reg E. destruct (Hi b reg E) as [reg' E'].
     destruct (Hs b reg' E') as (reg0 & E0 & [-> | (_ & ->)]); rewrite E in E0; injection E0 as <-; auto. }
   destruct c as [|b|b|f|n]; cbn [cap_access_res] in H |- *; try exact H;
@@ -156,7 +156,7 @@ Definition roots_out (roots : list span) (h : gmap piece pval) (m : mem) (out : 
 Definition pieces_off (ks : list piece) (h : gmap piece pval) (m : mem) (out : Z -> Prop) : Prop :=
   forall l v, h !! l = Some v -> l ∉ ks ->
     match l with
-    | PByte b o | PAux b o => forall reg, live_at m b reg -> 0 <= o -> b + o < r_end reg -> ~ out (b + o)
+    | PByte b o | PAux b o => forall reg, live_at m b reg -> 0 <= o -> addr b + o < r_end reg -> ~ out (addr b + o)
     | _ => True
     end.
 
@@ -179,7 +179,7 @@ Section Local.
 (** The section variables fix the call's readable and writable spans, the
     objects it may free or allocate, and the memory states before and after
     the step. *)
-Variables (sources roots : list span) (releases born : list Z) (m m' : mem) (h : gmap piece pval).
+Variables (sources roots : list span) (releases born : list oid) (m m' : mem) (h : gmap piece pval).
 
 (** The step from the initial memory to the updated memory is a valid
     local effect of the external call. *)
@@ -224,12 +224,12 @@ Proof using Hl.
   pose proof Hl as (Hi & Hr & Hw & _).
   (* Any live address owned in h that does not belong to out keeps both
      its byte value and its aux capability slot across the step. *)
-  assert (Hkeep : forall reg o, mem_piece l -> live_at m (piece_id l) reg -> 0 <= o -> piece_id l + o < r_end reg ->
-            ~ out (piece_id l + o) ->
-            m_bytes m' (piece_id l + o) = m_bytes m (piece_id l + o) /\
-            m_aux m' (piece_id l + o) = m_aux m (piece_id l + o)).
+  assert (Hkeep : forall reg o, mem_piece l -> live_at m (piece_id l) reg -> 0 <= o -> addr (piece_id l) + o < r_end reg ->
+            ~ out (addr (piece_id l) + o) ->
+            m_bytes m' (addr (piece_id l) + o) = m_bytes m (addr (piece_id l) + o) /\
+            m_aux m' (addr (piece_id l) + o) = m_aux m (addr (piece_id l) + o)).
   { intros reg o Hm Hlive Ho He Hout. apply Hw.
-    assert (Hown : owned_live h m (piece_id l + o)).
+    assert (Hown : owned_live h m (addr (piece_id l) + o)).
     { exists l, v, reg. split; [exact Hh|]. split; [exact Hm|]. split; [exact Hlive|lia]. }
     intros [(s & Hin & _ & Hsp) | Hborn].
     - exact (Hout (Hra s _ Hin Hsp Hown)).
@@ -288,17 +288,17 @@ End Local.
 (** Allocating a new heap object leaves every other live object at the same
     region bounds it had before the allocation. *)
 Lemma allocated_live_back : forall m q base b reg,
-  base <> b -> live_at (allocated m q base) b reg -> live_at m b reg.
+  new_id m base <> b -> live_at (allocated m q base) b reg -> live_at m b reg.
 Proof.
   intros m q base b reg Hne [E L]. rewrite object_region_allocated in E.
-  destruct (Z.eqb_spec base b) as [<-|_]; [contradiction | split; assumption].
+  rewrite (proj2 (oid_eqb_neq _ _) Hne) in E. split; assumption.
 Qed.
 
 (** Because every object tracked by the caller is already registered in
     memory, allocating a new object at an unregistered address does not
     add any new caller-owned addresses. *)
 Lemma allocated_owned_back : forall m q base h a,
-  object_region base (m_regions m) = None -> agrees m h ->
+  object_region (new_id m base) (m_regions m) = None -> agrees m h ->
   owned_live h (allocated m q base) a -> owned_live h m a.
 Proof.
   intros m q base h a Hn Ha (l & v & reg & Hh & Hm & Hlive & Hr). exists l, v, reg. split; [exact Hh|].

@@ -89,7 +89,7 @@ Definition primary_attempt rt h a w v :=
   let p := get_reg S64 RAX v in
   let base := get_reg S64 RCX v in
   (exists root obj, base = root_word w root /\ pointer_grant a w root p /\
-    object_region base (m_regions (objects w)) = Some obj /\
+    object_region (root_id w root) (m_regions (objects w)) = Some obj /\
     base <= p /\ p+8 <= r_end obj /\ p mod 8 = 0) /\
   procedure_step rt h (read_instruction AddressPart) v =
     if accessible S64 p v then

@@ -28,9 +28,9 @@ Lemma write_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect
   body pm rc s st u -> SelectALU.unchanged u v RAX -> slot_ok rc s u (ls_aux obj-8-off) ->
   get_reg S64 RAX v = p -> get_reg S64 RDX v = h -> accessible S64 p u = true -> accessible S64 h u = true ->
   (forall t, FileCall.owned c m t p 8 Write) -> (forall t, FileCall.owned c m t h 8 Write) ->
-  access_res m (base+off) (Obj base) 8 Write 8 = Some ok ->
+  access_res m (Values.addr base+off) (Obj base) 8 Write 8 = Some ok ->
   prepared_insts locs = [] -> local_path ge lo [] l before -> only_ghosts st last -> located_operands lo before ->
-  lookup q (view pm last) = Some (WPtr (mkPtr (base+off) (Obj base))) -> raw_address (base+off) 0 = base+off ->
+  lookup q (view pm last) = Some (WPtr (mkPtr (Values.addr base+off) (Obj base))) -> raw_address (Values.addr base+off) 0 = Values.addr base+off ->
   f = call_function c -> declarations ins = [] -> declarations rest = [] ->
   In (id,size) (local_objects f) -> lookup id locals = Some (Some base) -> layout_ok f pl rc id size = true ->
   storage rc id = Some (obj,root) -> installed (SelectRuntime.local_space w) rc s u m id size base ->
@@ -57,7 +57,7 @@ Proof.
   { destruct Area as [A B C D E F G H I]. constructor; try assumption. intros z J. unfold accessible. rewrite Map. now apply G. }
   pose proof (write_pair a c lo l rc v p h src addr lw Frame (proj1 (body_frame _ _ _ _ _ After)) Input Apart PAddr HAddr
     ltac:(unfold accessible; now rewrite Map) ltac:(unfold accessible; now rewrite Map) Own Priv) as Trace.
-  set (value := wrap S64 addr). set (mem := store_aux (store_bytes m (base+off) 8 value) (base+off) tag).
+  set (value := wrap S64 addr). set (mem := store_aux (store_bytes m (Values.addr base+off) 8 value) (Values.addr base+off) tag).
   set (next := cursor f last locals [] b rest j mem fuel).
   assert (Full : local_path ge lo [] l next).
   { eapply rt_trans; [exact Run|]. eapply rt_trans; [|exact (local_locations ge lo [] f last locals [] b locs rest j mem fuel Skip)].
@@ -101,7 +101,7 @@ Proof.
   assert (Kept : retained_on w md c next u K ro arrays).
   { refine (retain_write w md c l next u K ro arrays base size off 8 value (m_aux mem) Ready ltac:(now rewrite <- Fn)
       (proj1 Lo) Hi Region OwnBytes (Exclude id size base Member Lookup) Low High _ eq_refl Heap).
-    intros z Away. unfold mem. cbn [store_aux store_bytes m_aux]. rewrite (proj2 (Z.eqb_neq z (base+off)) ltac:(lia)). reflexivity. }
+    intros z Away. unfold mem. cbn [store_aux store_bytes m_aux]. rewrite (proj2 (Z.eqb_neq z (Values.addr base+off)) ltac:(lia)). reflexivity. }
   rewrite Pm in Image.
   destruct (after_private w md os a c f pl rc l last locals b rest j mem fuel u stored K ro arrays id size obj root
     Ready Plan Ctx eq_refl eq_refl Active Image Layout Storage Map Private

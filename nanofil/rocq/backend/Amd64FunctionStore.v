@@ -41,7 +41,7 @@ Definition store_runtime (atomic : bool) rt rc s m p a base origin thread v lowe
     thread_slot cx s thread /\ atomic_store_helper rt cx a base origin thread addr lower
   else
     (forall trace, store_trace rt s base thread lower marking trace -> calls_preserve rt trace) /\
-    forall r, object_region base (m_regions m) = Some r ->
+    forall id r, base = Values.addr id -> object_region id (m_regions m) = Some r ->
       store_requirements rt cx s m p a base r false v lower thread off marking.
 
 (** A successful store updates the address and its [[capability]].
@@ -57,8 +57,8 @@ Definition store_observation (atomic : bool) rt cx s m a base c origin thread x 
     Ops.pointer_load_effects (stored_mem m a x) a Validate.atomic_load_effects = Some x /\
     atomic_slot cx t (stored_mem m a x) base a symbols
   else
-    store_trace rt s base thread lower marking trace /\ callee_preserved s t /\ c = Obj base /\
-    exists r, object_region base (m_regions m) = Some r /\
+    store_trace rt s base thread lower marking trace /\ callee_preserved s t /\ exists id r, base = Values.addr id /\ c = Obj id /\
+    object_region id (m_regions m) = Some r /\
       store_result cx s t m a base r false (ptr_addr x) symbols (ptr_cap x) off.
 
 (** The IR pair selects exactly the instruction that occurs in

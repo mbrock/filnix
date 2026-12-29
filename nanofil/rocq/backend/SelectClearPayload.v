@@ -127,10 +127,10 @@ Theorem clear_payload_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_c
   retained_on w md c l u K ro arrays -> demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
   suspended_demands w md c l u K ro -> mapped_slots w (call_machine c) K m u ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
-  K base -> object_region base (m_regions m) = Some obj -> r_life obj = Live -> pointer_position base obj addr ->
+  K base -> object_region base (m_regions m) = Some obj -> r_life obj = Live -> pointer_position (Values.addr base) obj addr ->
   arrays base <> 0 -> ro base = false -> access_res m addr (Obj base) 8 Write 8 = Some ok ->
   slot (rc_cx rc) KAux = Some aux -> aux_slot rc pm aux = true -> contents s u aux = arrays base ->
-  slot (rc_cx rc) (KLower (KTmp p)) = Some d -> contents s u d = base ->
+  slot (rc_cx rc) (KLower (KTmp p)) = Some d -> contents s u d = Values.addr base ->
   saved_source x p = true -> In (p,P) (pm_temps pm) -> pm_lower pm p = HSlot d ->
   In p (next_uses (lf_at (lc_frame l))) -> lookup p (view pm st) = Some (WPtr (mkPtr addr (Obj base))) ->
   read_temp pm st p P = Some (WPtr (mkPtr addr (Obj base))) ->
@@ -163,8 +163,8 @@ Proof.
   destruct (stored_words w md ge x s u st last b (locs ++ rest) j locals cs m fuel val q K ro Pm Good
     (Typed There) Only Body Need Slots) as (lw & value & tag & Source & Home & Range & Eval).
   set (next := cursor f (after_poll last u) locals cs b rest j (store_aux (store_bytes m addr 8 value) addr tag) fuel).
-  assert (Root : lower_on K m ro u base (Obj base)).
-  { left. left. split; [|now right]. pose proof (RegionRoot m ro base obj Found) as R. now rewrite RW in R. }
+  assert (Root : lower_on K m ro u (Values.addr base) (Obj base)).
+  { left. left. split; [|right; exists base; rewrite RW; auto]. pose proof (RegionRoot m ro base obj Found) as R. now rewrite RW in R. }
   pose proof (bounds_at _ _ _ _ _ _ _ _ Active) as Bounds.
   destruct (saved_move a c lo l x pm s st u p addr _ Pm Saved Bounds (or_intror Body)
     (fun e E => Slots p e Member (or_introl (eq_sym E))) Bits) as [Move _].

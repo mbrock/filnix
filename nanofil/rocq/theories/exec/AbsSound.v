@@ -41,7 +41,7 @@ Class StoreStable {world : Type} (wi : mem -> world -> gmap piece pval -> Prop) 
     (forall l v, (l, v) ∈ ps -> match l with PLive _ => h !! l = Some v | _ => True end) ->
     wi m w h -> wi m' w (overwrite ps h);
   wi_alloc : forall m w h q base,
-    Memory.fresh m q base -> wi m w h -> wi (allocated m q base) w (overwrite (obj_ps base q) h)
+    Memory.fresh m q base -> wi m w h -> wi (allocated m q base) w (overwrite (obj_ps (new_id m base) q) h)
 }.
 
 (** * Owned memory and the theorem *)
@@ -210,7 +210,7 @@ Qed.
 (** A store changes the contents of one object. The frame gives up
     that object for the step and takes it back with its new contents. *)
 Lemma place_ps_live pl xs cs b v :
-  (PLive b, v) ∈ place_ps pl xs cs -> (PLive b, v) = (PLive (pl_base pl), VLive (pl_reg pl)).
+  (PLive b, v) ∈ place_ps pl xs cs -> (PLive b, v) = (PLive (pl_id pl), VLive (pl_reg pl)).
 Proof using Type.
   rewrite /place_ps /block_ps. intros Hin. apply elem_of_cons in Hin as [Hin|Hin]; [exact Hin|].
   apply elem_of_app in Hin as [Hin|Hin].

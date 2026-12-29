@@ -33,11 +33,11 @@ Definition maps_grow (v t : machine) :=
 Record extends_intact a w t : Prop := {
   old_mappings : maps_grow (initial w) t;
   old_headers : forall b obj, object_region b (m_regions (objects w)) = Some obj ->
-    forall x, b - 16 <= x < b -> bytes t x = bytes (initial w) x;
+    forall x, addr b - 16 <= x < addr b -> bytes t x = bytes (initial w) x;
   old_return : forall x, sp w <= x < sp w + 8 -> bytes t x = bytes (initial w) x;
   old_unwritable : forall b obj, object_region b (m_regions (objects w)) = Some obj ->
     write_protected a w b ->
-    forall x, b <= x < r_end obj -> bytes t x = bytes (initial w) x
+    forall x, addr b <= x < r_end obj -> bytes t x = bytes (initial w) x
 }.
 
 Record extends_restored a w target t : Prop := {
@@ -98,7 +98,8 @@ Definition allocation_request e :=
 Definition allocation_base e := get_reg S64 RAX (after_alloc e) + 16.
 Definition allocation_limit e := allocation_base e + req_extent (allocation_request e).
 Definition allocation_start e := allocation_base e - req_align (allocation_request e).
-Definition allocation_region e := mkRegion (allocation_base e) (allocation_limit e) Heap Live.
+Definition allocation_id w e := new_id (objects w) (allocation_base e).
+Definition allocation_region w e := mkRegion (allocation_id w e) (allocation_limit e) Heap Live.
 
 (** The IR allocation primitive expects the unused bytes
     to have already been cleared. Its memory has a total
@@ -126,8 +127,8 @@ Definition enlarged_initial w e :=
     (flags t) (bytes t) (mapped t) (x87 t) (xmm_bits t).
 Definition enlarged_world w e :=
   World (enlarged_initial w e) (enlarged_heap w e)
-    (fun b => if b =? allocation_base e then false else read_only w b)
-    (fun r => if gpr_eqb r RAX then Obj (allocation_base e) else authority w r).
+    (fun b => if oid_eqb b (allocation_id w e) then false else read_only w b)
+    (fun r => if gpr_eqb r RAX then Obj (allocation_id w e) else authority w r).
 
 (** ## What the runtime must supply
 
@@ -145,9 +146,9 @@ Record allocation_result a w e : Prop := {
   alloc_stack : allocation_limit e <= sp w - stack_depth a \/ sp w + 8 <= allocation_start e;
   alloc_thread : allocation_limit e <= thread w \/ thread w + 24 <= allocation_start e;
   alloc_separate : forall b obj, object_region b (m_regions (objects w)) = Some obj ->
-    allocation_limit e <= b - 16 \/ Z.max b (r_end obj) <= allocation_start e;
+    allocation_limit e <= addr b - 16 \/ Z.max (addr b) (r_end obj) <= allocation_start e;
   alloc_header : header_at (set_reg S64 RCX (allocation_base e) (after_alloc e))
-    (allocation_base e) (allocation_region e) false;
+    (allocation_base e) (allocation_region w e) false;
   alloc_zero : forall x, allocation_base e <= x < allocation_limit e ->
     mapped (after_alloc e) x = true /\ bytes (after_alloc e) x = 0;
   alloc_registers : kept_regs (before_alloc e) (after_alloc e) caller_saved;
@@ -155,7 +156,7 @@ Record allocation_result a w e : Prop := {
   alloc_keep_stack : forall x, sp w - stack_depth a <= x < sp w + 8 ->
     bytes (after_alloc e) x = bytes (before_alloc e) x;
   alloc_keep_objects : forall b obj, object_region b (m_regions (objects w)) = Some obj ->
-    forall x, b - 16 <= x < Z.max b (r_end obj) ->
+    forall x, addr b - 16 <= x < Z.max (addr b) (r_end obj) ->
       bytes (after_alloc e) x = bytes (before_alloc e) x
 }.
 
@@ -178,7 +179,7 @@ Definition allocation_contract a w rt :=
 
 Definition allocated_access w e p n need alignment :=
   allocation_base e <= p /\ p + n <= allocation_limit e /\
-  access_res (enlarged_heap w e) p (Obj (allocation_base e)) n need alignment = Some ok.
+  access_res (enlarged_heap w e) p (Obj (allocation_id w e)) n need alignment = Some ok.
 
 Definition allocated_grant a w p n need alignment :=
   exists e, allocation_result a w e /\ allocated_access w e p n need alignment.

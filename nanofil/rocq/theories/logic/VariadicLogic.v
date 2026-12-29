@@ -119,10 +119,10 @@ Qed.
     gives the actual cells the same zero bytes and empty shadow slots,
     as [snapshot_ps_agree] later proves. *)
 Definition snapshot_piece xs base q (lv : piece * pval) : piece * pval :=
-  let m := snapshot_values xs base (allocated empty_mem q base) in
+  let m := snapshot_values xs (addr base) (allocated empty_mem q (addr base)) in
   match lv.1 with
-  | PByte b o => (lv.1, VByte (m_bytes m (b + o)))
-  | PAux b o => (lv.1, VAux (m_aux m (b + o)))
+  | PByte b o => (lv.1, VByte (m_bytes m (addr b + o)))
+  | PAux b o => (lv.1, VAux (m_aux m (addr b + o)))
   | _ => lv
   end.
 
@@ -152,7 +152,7 @@ Proof.
   { apply list_elem_of_In in Hj. cbn in Hj. repeat destruct Hj as [<- | Hj]; try contradiction; lia. }
   apply list_elem_of_fmap. exists (PByte base (8 * Z.of_nat i + j), VByte 0). split.
   - unfold snapshot_piece. cbn [fst snd].
-    replace (base + (8 * Z.of_nat i + j)) with (base + 8 * Z.of_nat i + j) by lia.
+    replace (addr base + (8 * Z.of_nat i + j)) with (addr base + 8 * Z.of_nat i + j) by lia.
     rewrite (snapshot_byte _ _ _ _ _ _ _ Hnth Hn Hjrange). reflexivity.
   - unfold obj_ps. apply elem_of_cons. right. apply elem_of_app. left.
     apply list_elem_of_fmap. exists (8 * Z.of_nat i + j). split; [reflexivity |].
@@ -199,7 +199,7 @@ Qed.
 (** At a fresh base, [snapshot_ps_agree] shows that the computed pieces
     match the actual allocation after all argument stores have run. *)
 Lemma snapshot_ps_agree m xs base q :
-  Memory.fresh m q base -> all_agree (snapshot_values xs base (allocated m q base)) (snapshot_ps xs base q).
+  Memory.fresh m q base -> all_agree (snapshot_values xs base (allocated m q base)) (snapshot_ps xs (new_id m base) q).
 Proof.
   intros (_ & _ & _ & _ & _ & Hz).
   assert (Hsame : forall i, 0 <= i < req_extent q ->
@@ -214,12 +214,12 @@ Proof.
   change (agree_piece (snapshot_values xs base (allocated m q base)) (l, v).1 (l, v).2).
   rewrite Hlv. unfold obj_ps in Hin. apply elem_of_cons in Hin as [[= -> ->] | Hin].
   - unfold snapshot_piece. cbn [fst snd agree_piece]. unfold live_at.
-    rewrite snapshot_values_regions object_region_allocated Z.eqb_refl. split; reflexivity.
+    rewrite snapshot_values_regions object_region_allocated oid_eqb_refl. split; reflexivity.
   - apply elem_of_app in Hin as [Hin | Hin];
       apply list_elem_of_fmap in Hin as (i & [= -> ->] & Hi);
       apply elem_of_seqZ in Hi; unfold snapshot_piece; cbn [fst snd agree_piece];
-      unfold registered, in_live; rewrite snapshot_values_regions object_region_allocated Z.eqb_refl;
-      (split; [discriminate |]); intros reg [= <-] _; cbn [r_end];
+      unfold registered, in_live; rewrite snapshot_values_regions object_region_allocated oid_eqb_refl;
+      (split; [discriminate |]); intros reg [= <-] _; cbn [r_end new_id addr];
       (split; [lia |]); (split; [lia |]).
     + exact (proj1 (Hsame i ltac:(lia))).
     + left. exact (proj2 (Hsame i ltac:(lia))).
@@ -229,23 +229,23 @@ Qed.
     keys, as [snapshot_frame] proves from the range of its stores. *)
 Lemma snapshot_frame m xs base q :
   live_disjoint (allocated m q base) -> 8 * Z.of_nat (length xs) <= req_extent q ->
-  frame_ok (obj_ps base q).*1 (allocated m q base) (snapshot_values xs base (allocated m q base)).
+  frame_ok (obj_ps (new_id m base) q).*1 (allocated m q base) (snapshot_values xs base (allocated m q base)).
 Proof.
-  intros Hd Hsize. apply (frame_within _ _ _ base (mkRegion base (base + req_extent q) (req_kind q) Live));
+  intros Hd Hsize. apply (frame_within _ _ _ (new_id m base) (mkRegion (new_id m base) (base + req_extent q) (req_kind q) Live));
     [apply snapshot_values_regions | exact Hd | | |].
-  - split; [rewrite object_region_allocated Z.eqb_refl; reflexivity | reflexivity].
+  - split; [rewrite object_region_allocated oid_eqb_refl; reflexivity | reflexivity].
   - intros t Hnot. destruct (Z_le_gt_dec base t) as [Hlo | Hlo];
       destruct (Z_lt_ge_dec t (base + req_extent q)) as [Hhi | Hhi];
       try (apply (proj1 (snapshot_values_outside xs base _ t ltac:(lia)))).
     exfalso. apply (Hnot ltac:(cbn; lia)).
-    apply list_elem_of_fmap. exists (PByte base (t - base), VByte 0). split; [reflexivity |].
+    apply list_elem_of_fmap. exists (PByte (new_id m base) (t - base), VByte 0). split; [reflexivity |].
     unfold obj_ps. apply elem_of_cons. right. apply elem_of_app. left.
     apply list_elem_of_fmap. exists (t - base). split; [reflexivity |]. apply elem_of_seqZ. lia.
   - intros t Hnot. destruct (Z_le_gt_dec base t) as [Hlo | Hlo];
       destruct (Z_lt_ge_dec t (base + req_extent q)) as [Hhi | Hhi];
       try (apply (proj2 (snapshot_values_outside xs base _ t ltac:(lia)))).
     exfalso. apply (Hnot ltac:(cbn; lia)).
-    apply list_elem_of_fmap. exists (PAux base (t - base), VAux CNone). split; [reflexivity |].
+    apply list_elem_of_fmap. exists (PAux (new_id m base) (t - base), VAux CNone). split; [reflexivity |].
     unfold obj_ps. apply elem_of_cons. right. apply elem_of_app. right.
     apply list_elem_of_fmap. exists (t - base). split; [reflexivity |]. apply elem_of_seqZ. lia.
 Qed.
@@ -257,7 +257,7 @@ Lemma rule_snapshot ge f e ls l cs m fuel xs :
   let q := heap_req 16 (8 * Z.of_nat (length xs)) in
   Semantics.step ge (mkConfig (mkFrame f e ls None (Snapshot xs l)) cs m fuel) =
     Fresh q (fun base => mkConfig
-      (mkFrame f (put va_snapshot (WPtr (mkPtr base (Ro base))) e) ls None (Enter l None))
+      (mkFrame f (put va_snapshot (WPtr (mkPtr base (Ro (new_id m base)))) e) ls None (Enter l None))
       cs (snapshot_values xs base (allocated m q base)) fuel).
 Proof.
   intros Hne Hwords q. destruct xs; [contradiction |].
@@ -338,10 +338,10 @@ Lemma wp_snapshot f e ls l xs Φ :
   xs <> [] -> forallb snapshot_word xs = true ->
   let q := heap_req 16 (8 * Z.of_nat (length xs)) in
   (forall m wd h base, Memory.fresh m q base -> wi m wd h ->
-    wi (snapshot_values xs base (allocated m q base)) wd (overwrite (snapshot_ps xs base q) h)) ->
-  ▷ (∀ base, ⌜0 < base /\ base mod req_align q = 0 /\ base + req_extent q <= 2 ^ 48⌝ -∗
+    wi (snapshot_values xs base (allocated m q base)) wd (overwrite (snapshot_ps xs (new_id m base) q) h)) ->
+  ▷ (∀ base : oid, ⌜0 < addr base /\ addr base mod req_align q = 0 /\ addr base + req_extent q <= 2 ^ 48⌝ -∗
     pts (snapshot_ps xs base q) -∗
-    WP (ERun (mkFrame f (put va_snapshot (WPtr (mkPtr base (Ro base))) e)
+    WP (ERun (mkFrame f (put va_snapshot (WPtr (mkPtr (addr base) (Ro base))) e)
       ls None (Enter l None)) : vexpr) {{ Φ }}) -∗
   WP (ERun (mkFrame f e ls None (Snapshot xs l)) : vexpr) {{ Φ }}.
 Proof using SafepointStable0.
@@ -362,13 +362,13 @@ Proof using SafepointStable0.
     iDestruct "Hσ" as (h) "[Hh %Hσ]". destruct Hσ as (Hag & Hd & Hr & Hw).
     cbn [ls_mem ls_rt ls_world] in Hag, Hd, Hr, Hw.
     destruct (R.fresh_allocation _ _ _ _ _ Hr Hal Hex Ha) as [Hf Hr_alloc].
-    pose proof Hf as ([Hpos _] & Hmod & _ & Hn & _).
+    pose proof Hf as ([Hpos _] & Hmod & _ & Hn & _). apply unused_id in Hn.
     assert (Hd_alloc : live_disjoint (allocated m q base)) by exact (live_disjoint_allocated _ _ _ Hd Hf Hex).
     assert (Hr' : R.ready s' (snapshot_values xs base (allocated m q base))).
     { apply (R.ready_kept _ _ _ Hr_alloc). exact (snapshot_alloc_kept xs m base). }
     pose proof (snapshot_frame m xs base q Hd_alloc (heap_req_extent 16 (8 * Z.of_nat (length xs))))
       as Hframe.
-    iMod (pts_alloc h (snapshot_ps xs base q) with "Hh") as "[Hh Hps]".
+    iMod (pts_alloc h (snapshot_ps xs (new_id m base) q) with "Hh") as "[Hh Hps]".
     { rewrite snapshot_ps_keys. apply obj_ps_nodup. }
     { intros k v Hin. destruct (h !! k) as [u|] eqn:E; [|reflexivity]. exfalso.
       pose proof (agree_piece_registered _ _ _ (snapshot_ps_mem _ _ _ _ _ Hin) (Hag k u E)) as Hreg.
@@ -383,10 +383,10 @@ Proof using SafepointStable0.
       * apply (live_disjoint_regions (allocated m q base)); [apply snapshot_values_regions | exact Hd_alloc].
       * exact Hr'.
       * exact (Hwi m w h base Hf Hw).
-    + iApply ("HK" with "[%] Hps"). split; [exact Hpos |]. split; [exact Hmod |].
-      destruct (R.address_space _ _ Hr' base (mkRegion base (base + req_extent q) (req_kind q) Live))
+    + iApply ("HK" $! (new_id m base) with "[%] Hps"). split; [exact Hpos |]. split; [exact Hmod |].
+      destruct (R.address_space _ _ Hr' (new_id m base) (mkRegion (new_id m base) (base + req_extent q) (req_kind q) Live))
         as [_ Hend]; [|exact Hend].
-      rewrite snapshot_values_regions object_region_allocated Z.eqb_refl. reflexivity.
+      rewrite snapshot_values_regions object_region_allocated oid_eqb_refl. reflexivity.
 Qed.
 
 (** A function locates its copied arguments before reading them.
@@ -427,25 +427,25 @@ Qed.
     The cursor and snapshot retain full ownership. The continuation
     receives every source share unchanged and the advanced cursor. *)
 Lemma wp_va_arg_pointer_shared f e ls l d args rest j cb cr sb sr off x dq ps Φ :
-  map2_option (value_x ge e) [P] args = Some [WPtr (mkPtr cb (Obj cb))] ->
-  cb mod 8 = 0 -> 0 < sb -> 0 <= off -> sb + off + 8 <= r_end sr -> r_end sr <= 2 ^ 48 ->
-  (sb + off) mod 8 = 0 -> 0 <= ptr_addr x < 2 ^ 64 ->
+  map2_option (value_x ge e) [P] args = Some [WPtr (mkPtr (addr cb) (Obj cb))] ->
+  addr cb mod 8 = 0 -> 0 < addr sb -> 0 <= off -> addr sb + off + 8 <= r_end sr -> r_end sr <= 2 ^ 48 ->
+  (addr sb + off) mod 8 = 0 -> 0 <= ptr_addr x < 2 ^ 64 ->
   (ptr_cap x = CNone \/ exists xb xr,
     (ptr_cap x = Obj xb \/ ptr_cap x = Ro xb) /\ (PLive xb, VLive xr) ∈ ps) ->
   (forall m w h,
-    (forall k v, (k, v) ∈ va_cursor_ps cb cr (mkPtr (sb + off) (Ro sb)) -> h !! k = Some v) ->
-    wi m w h -> wi (store_bytes m cb 8 (sb + off + 8)) w
-      (overwrite (va_cursor_ps cb cr (mkPtr (sb + off + 8) (Ro sb))) h)) ->
-  pts (va_cursor_ps cb cr (mkPtr (sb + off) (Ro sb))) -∗
+    (forall k v, (k, v) ∈ va_cursor_ps cb cr (mkPtr (addr sb + off) (Ro sb)) -> h !! k = Some v) ->
+    wi m w h -> wi (store_bytes m (addr cb) 8 (addr sb + off + 8)) w
+      (overwrite (va_cursor_ps cb cr (mkPtr (addr sb + off + 8) (Ro sb))) h)) ->
+  pts (va_cursor_ps cb cr (mkPtr (addr sb + off) (Ro sb))) -∗
   live sb sr -∗ pcell sb off x -∗ ptsq dq ps -∗
-  ▷ (pts (va_cursor_ps cb cr (mkPtr (sb + off + 8) (Ro sb))) -∗
+  ▷ (pts (va_cursor_ps cb cr (mkPtr (addr sb + off + 8) (Ro sb))) -∗
     live sb sr -∗ pcell sb off x -∗ ptsq dq ps -∗
     WP (ERun (mkFrame f (put d (WPtr x) e) ls None (Exec l rest j)) : vexpr) {{ Φ }}) -∗
   WP (ERun (mkFrame f e ls None (Exec l (Let d P VaArg args :: rest) j)) : vexpr) {{ Φ }}.
 Proof using SafepointStable0.
   intros Hargs Hcb Hsb Hoff Hsend Hsmax Hal Hrange Htarget Hwi.
-  set (before := va_cursor_ps cb cr (mkPtr (sb + off) (Ro sb))).
-  set (after := va_cursor_ps cb cr (mkPtr (sb + off + 8) (Ro sb))).
+  set (before := va_cursor_ps cb cr (mkPtr (addr sb + off) (Ro sb))).
+  set (after := va_cursor_ps cb cr (mkPtr (addr sb + off + 8) (Ro sb))).
   set (reads := [(PLive sb, VLive sr); (PAux sb off, VAux (ptr_cap x))] ++
     cell sb off (ptr_addr x)).
   iIntros "Hcursor Hsl Hsc Hps HK".
@@ -459,7 +459,7 @@ Proof using SafepointStable0.
   rewrite fmap_app in Hnd. apply NoDup_app in Hnd as (_ & Hseparate & _).
   iApply (wp_write_with registry wi ge (ptsq dq ps) (fun m => all_agree m ps)
     (before ++ reads) (after ++ reads) _ _ []
-    (fun m => store_bytes m cb 8 (sb + off + 8)) with "Hpieces Hps [HK]").
+    (fun m => store_bytes m (addr cb) 8 (addr sb + off + 8)) with "Hpieces Hps [HK]").
   - rewrite !fmap_app. unfold before, after, va_cursor_ps, cell. reflexivity.
   - iIntros (σ) "Hσ Hps". iDestruct (ptsq_facts with "Hσ Hps") as %(Hagree & _).
     done.
@@ -470,9 +470,9 @@ Proof using SafepointStable0.
     unfold reads in Hreads. cbn [all_agree fst snd] in Hreads.
     destruct Hreads as (Hslive & Hsaux & Hsbytes).
     destruct (cell_bounds _ _ _ _ _ Hclive Hcbytes) as [Hc0 Hcend].
-    destruct (cell_store_ok m cb cr 0 cb (sb + off + 8) Hd Hclive Hc0 ltac:(lia) ltac:(lia))
+    destruct (cell_store_ok m cb cr 0 (addr cb) (addr sb + off + 8) Hd Hclive Hc0 ltac:(lia) ltac:(lia))
       as [Hnew Hframe].
-    assert (Hframe_reads : all_agree (store_bytes m cb 8 (sb + off + 8)) reads).
+    assert (Hframe_reads : all_agree (store_bytes m (addr cb) 8 (addr sb + off + 8)) reads).
     { apply all_agree_intro. intros k v Hin. apply Hframe.
       - intros Hkey. apply (Hseparate k).
         + unfold before, va_cursor_ps. rewrite fmap_app. apply elem_of_app. right. exact Hkey.
@@ -481,15 +481,15 @@ Proof using SafepointStable0.
         unfold reads. cbn [all_agree fst snd]. split; [exact Hslive |].
         split; [exact Hsaux | exact Hsbytes]. }
     pose proof Hframe_reads as (Hslive' & Hsaux' & Hsbytes').
-    assert (Hcursor : load_bytes m cb 8 = sb + off).
-    { replace cb with (cb + 0) at 1 by lia.
-      rewrite (cell_load m cb cr 0 (sb + off) (cb + 0) Hclive Hcbytes eq_refl).
+    assert (Hcursor : load_bytes m (addr cb) 8 = addr sb + off).
+    { replace (addr cb) with (addr cb + 0) at 1 by lia.
+      rewrite (cell_load m cb cr 0 (addr sb + off) (addr cb + 0) Hclive Hcbytes eq_refl).
       apply Z.mod_small. lia. }
-    assert (Hcursor_cap : aux_at m cb = Ro sb).
-    { unfold aux_at. replace cb with (cb + 0) at 1 by lia.
-      apply (aux_holds_ro m (cb + 0) sb sr); [|exact Hslive].
+    assert (Hcursor_cap : aux_at m (addr cb) = Ro sb).
+    { unfold aux_at. replace (addr cb) with (addr cb + 0) at 1 by lia.
+      apply (aux_holds_ro m (addr cb + 0) sb sr); [|exact Hslive].
       exact (aux_piece_holds _ _ _ _ _ Hclive Hcaux). }
-    assert (Hresult_cap : aux_at (store_bytes m cb 8 (sb + off + 8)) (sb + off) = ptr_cap x).
+    assert (Hresult_cap : aux_at (store_bytes m (addr cb) 8 (addr sb + off + 8)) (addr sb + off) = ptr_cap x).
     { unfold aux_at. pose proof (aux_piece_holds _ _ _ _ _ Hslive' Hsaux') as Haux.
       (* Target agreement comes from the borrowed share. The cursor store
          leaves regions unchanged, so its lifetime fact still applies. *)
@@ -501,8 +501,8 @@ Proof using SafepointStable0.
         exact (all_agree_elem _ _ _ _ Hps Hmember). }
     split.
     + eapply rule_va_arg; [exact Hargs |].
-      apply (va_arg_pointer m (mkPtr cb (Obj cb)) (sb + off) (Ro sb)
-        (store_bytes m cb 8 (sb + off + 8)) x).
+      apply (va_arg_pointer m (mkPtr (addr cb) (Obj cb)) (addr sb + off) (Ro sb)
+        (store_bytes m (addr cb) 8 (addr sb + off + 8)) x).
       * cbn [ptr_addr ptr_cap]. apply (access_obj _ _ cr); [exact (proj1 Hclive) | lia | lia | exact Hcb].
       * exact Hcursor.
       * exact Hcursor_cap.
@@ -510,11 +510,11 @@ Proof using SafepointStable0.
       * apply (access_ro_read _ _ sr); [exact (proj1 Hslive) | lia | exact Hsend | exact Hal].
       * apply store_res_long. cbn [ptr_addr ptr_cap].
         apply (access_obj _ _ cr); [exact (proj1 Hclive) | lia | lia | apply Z.mod_1_r].
-      * rewrite (cell_load _ sb sr off (ptr_addr x) (sb + off) Hslive' Hsbytes' eq_refl).
+      * rewrite (cell_load _ sb sr off (ptr_addr x) (addr sb + off) Hslive' Hsbytes' eq_refl).
         apply Z.mod_small. exact Hrange.
       * exact Hresult_cap.
     + split; [reflexivity |]. split.
-      * apply store_bytes_kept. exact (in_object_live _ _ _ cb Hclive ltac:(lia) ltac:(lia)).
+      * apply store_bytes_kept. exact (in_object_live _ _ _ (addr cb) Hclive ltac:(lia) ltac:(lia)).
       * split.
         -- apply all_agree_app. split; [|exact Hframe_reads].
            unfold after, va_cursor_ps. cbn [all_agree fst snd]. split; [exact Hclive |].
@@ -540,18 +540,18 @@ Qed.
 
 (** The original full-ownership rule is the full-share instance. *)
 Lemma wp_va_arg_pointer f e ls l d args rest j cb cr sb sr off x ps Φ :
-  map2_option (value_x ge e) [P] args = Some [WPtr (mkPtr cb (Obj cb))] ->
-  cb mod 8 = 0 -> 0 < sb -> 0 <= off -> sb + off + 8 <= r_end sr -> r_end sr <= 2 ^ 48 ->
-  (sb + off) mod 8 = 0 -> 0 <= ptr_addr x < 2 ^ 64 ->
+  map2_option (value_x ge e) [P] args = Some [WPtr (mkPtr (addr cb) (Obj cb))] ->
+  addr cb mod 8 = 0 -> 0 < addr sb -> 0 <= off -> addr sb + off + 8 <= r_end sr -> r_end sr <= 2 ^ 48 ->
+  (addr sb + off) mod 8 = 0 -> 0 <= ptr_addr x < 2 ^ 64 ->
   (ptr_cap x = CNone \/ exists xb xr,
     (ptr_cap x = Obj xb \/ ptr_cap x = Ro xb) /\ (PLive xb, VLive xr) ∈ ps) ->
   (forall m w h,
-    (forall k v, (k, v) ∈ va_cursor_ps cb cr (mkPtr (sb + off) (Ro sb)) -> h !! k = Some v) ->
-    wi m w h -> wi (store_bytes m cb 8 (sb + off + 8)) w
-      (overwrite (va_cursor_ps cb cr (mkPtr (sb + off + 8) (Ro sb))) h)) ->
-  pts (va_cursor_ps cb cr (mkPtr (sb + off) (Ro sb))) -∗
+    (forall k v, (k, v) ∈ va_cursor_ps cb cr (mkPtr (addr sb + off) (Ro sb)) -> h !! k = Some v) ->
+    wi m w h -> wi (store_bytes m (addr cb) 8 (addr sb + off + 8)) w
+      (overwrite (va_cursor_ps cb cr (mkPtr (addr sb + off + 8) (Ro sb))) h)) ->
+  pts (va_cursor_ps cb cr (mkPtr (addr sb + off) (Ro sb))) -∗
   live sb sr -∗ pcell sb off x -∗ pts ps -∗
-  ▷ (pts (va_cursor_ps cb cr (mkPtr (sb + off + 8) (Ro sb))) -∗
+  ▷ (pts (va_cursor_ps cb cr (mkPtr (addr sb + off + 8) (Ro sb))) -∗
     live sb sr -∗ pcell sb off x -∗ pts ps -∗
     WP (ERun (mkFrame f (put d (WPtr x) e) ls None (Exec l rest j)) : vexpr) {{ Φ }}) -∗
   WP (ERun (mkFrame f e ls None (Exec l (Let d P VaArg args :: rest) j)) : vexpr) {{ Φ }}.
@@ -565,15 +565,15 @@ Proof using SafepointStable0. apply (wp_va_arg_pointer_shared f e ls l d args re
     unchanged. *)
 Lemma wp_va_arg_int f e ls l d k n args rest j cb cr cur sb sr off v Φ :
   (k = W /\ n = 4) \/ (k = L /\ n = 8) ->
-  map2_option (value_x ge e) [P] args = Some [WPtr (mkPtr cb (Obj cb))] ->
-  cb mod 8 = 0 -> 0 < sb -> 0 <= off -> sb + off + 8 <= r_end sr -> r_end sr <= 2 ^ 48 ->
-  0 <= cur -> (cur + 8 - 1) / 8 * 8 = sb + off ->
+  map2_option (value_x ge e) [P] args = Some [WPtr (mkPtr (addr cb) (Obj cb))] ->
+  addr cb mod 8 = 0 -> 0 < addr sb -> 0 <= off -> addr sb + off + 8 <= r_end sr -> r_end sr <= 2 ^ 48 ->
+  0 <= cur -> (cur + 8 - 1) / 8 * 8 = addr sb + off ->
   (forall m wd h,
     (forall k' v', (k', v') ∈ va_cursor_ps cb cr (mkPtr cur (Ro sb)) -> h !! k' = Some v') ->
-    wi m wd h -> wi (store_bytes m cb 8 (sb + off + n)) wd
-      (overwrite (va_cursor_ps cb cr (mkPtr (sb + off + n) (Ro sb))) h)) ->
+    wi m wd h -> wi (store_bytes m (addr cb) 8 (addr sb + off + n)) wd
+      (overwrite (va_cursor_ps cb cr (mkPtr (addr sb + off + n) (Ro sb))) h)) ->
   pts (va_cursor_ps cb cr (mkPtr cur (Ro sb))) -∗ live sb sr -∗ icell sb off v -∗
-  ▷ (pts (va_cursor_ps cb cr (mkPtr (sb + off + n) (Ro sb))) -∗ live sb sr -∗ icell sb off v -∗
+  ▷ (pts (va_cursor_ps cb cr (mkPtr (addr sb + off + n) (Ro sb))) -∗ live sb sr -∗ icell sb off v -∗
     WP (ERun (mkFrame f (put d (WInt (v mod 2 ^ (8 * n))) e) ls None (Exec l rest j)) : vexpr) {{ Φ }}) -∗
   WP (ERun (mkFrame f e ls None (Exec l (Let d k VaArg args :: rest) j)) : vexpr) {{ Φ }}.
 Proof using SafepointStable0.
@@ -582,20 +582,20 @@ Proof using SafepointStable0.
     width_bytes w = n /\ 0 < n <= 8)
     by (destruct Hk as [[-> ->] | [-> ->]]; eexists; repeat split; try discriminate; reflexivity || lia).
   destruct Hw as (w & HkP & Hcw & Hcl & Hwn & Hn).
-  assert (Hal : (sb + off) mod 8 = 0) by (rewrite -Hround; apply Z.mod_mul; lia).
-  assert (Hle : cur <= sb + off).
+  assert (Hal : (addr sb + off) mod 8 = 0) by (rewrite -Hround; apply Z.mod_mul; lia).
+  assert (Hle : cur <= addr sb + off).
   { pose proof (Z.div_mod (cur + 8 - 1) 8 ltac:(lia)). pose proof (Z.mod_pos_bound (cur + 8 - 1) 8 ltac:(lia)).
     lia. }
   set (before := va_cursor_ps cb cr (mkPtr cur (Ro sb))).
-  set (after := va_cursor_ps cb cr (mkPtr (sb + off + n) (Ro sb))).
+  set (after := va_cursor_ps cb cr (mkPtr (addr sb + off + n) (Ro sb))).
   set (reads := [(PLive sb, VLive sr)] ++ cell sb off v).
   iIntros "Hcursor Hsl Hsc HK".
   iAssert (pts (before ++ reads)) with "[Hcursor Hsl Hsc]" as "Hpieces".
   { rewrite /reads !pts_app. iFrame. }
   iDestruct (pts_keys_nodup with "Hpieces") as %Hnd.
   rewrite fmap_app in Hnd. apply NoDup_app in Hnd as (_ & Hseparate & _).
-  iApply (wp_va_arg f e ls l d k args rest j (mkPtr cb (Obj cb)) (WInt (v mod 2 ^ (8 * n)))
-    (before ++ reads) (after ++ reads) (fun m => store_bytes m cb 8 (sb + off + n))
+  iApply (wp_va_arg f e ls l d k args rest j (mkPtr (addr cb) (Obj cb)) (WInt (v mod 2 ^ (8 * n)))
+    (before ++ reads) (after ++ reads) (fun m => store_bytes m (addr cb) 8 (addr sb + off + n))
     with "Hpieces [HK]").
   - exact Hargs.
   - rewrite !fmap_app. unfold before, after, va_cursor_ps, cell. reflexivity.
@@ -605,9 +605,9 @@ Proof using SafepointStable0.
     destruct Hcur as (Hclive & Hcaux & Hcbytes).
     unfold reads in Hreads. cbn [all_agree fst snd] in Hreads. destruct Hreads as (Hslive & Hsbytes).
     destruct (cell_bounds _ _ _ _ _ Hclive Hcbytes) as [Hc0 Hcend].
-    destruct (cell_store_ok m cb cr 0 cb (sb + off + n) Hd Hclive Hc0 ltac:(lia) ltac:(lia))
+    destruct (cell_store_ok m cb cr 0 (addr cb) (addr sb + off + n) Hd Hclive Hc0 ltac:(lia) ltac:(lia))
       as [Hnew Hframe].
-    assert (Hframe_reads : all_agree (store_bytes m cb 8 (sb + off + n)) reads).
+    assert (Hframe_reads : all_agree (store_bytes m (addr cb) 8 (addr sb + off + n)) reads).
     { apply all_agree_intro. intros k' v' Hin. apply Hframe.
       - intros Hkey. apply (Hseparate k').
         + unfold before, va_cursor_ps. rewrite fmap_app. apply elem_of_app. right. exact Hkey.
@@ -615,25 +615,25 @@ Proof using SafepointStable0.
       - apply (all_agree_elem _ reads k' v'); [|exact Hin].
         unfold reads. cbn [all_agree fst snd]. split; [exact Hslive | exact Hsbytes]. }
     pose proof Hframe_reads as (_ & Hsbytes').
-    assert (Hcursor : load_bytes m cb 8 = cur).
-    { replace cb with (cb + 0) at 1 by lia.
-      rewrite (cell_load m cb cr 0 cur (cb + 0) Hclive Hcbytes eq_refl). apply Z.mod_small. lia. }
-    assert (Hcursor_cap : aux_at m cb = Ro sb).
-    { unfold aux_at. replace cb with (cb + 0) at 1 by lia.
-      apply (aux_holds_ro m (cb + 0) sb sr); [|exact Hslive].
+    assert (Hcursor : load_bytes m (addr cb) 8 = cur).
+    { replace (addr cb) with (addr cb + 0) at 1 by lia.
+      rewrite (cell_load m cb cr 0 cur (addr cb + 0) Hclive Hcbytes eq_refl). apply Z.mod_small. lia. }
+    assert (Hcursor_cap : aux_at m (addr cb) = Ro sb).
+    { unfold aux_at. replace (addr cb) with (addr cb + 0) at 1 by lia.
+      apply (aux_holds_ro m (addr cb + 0) sb sr); [|exact Hslive].
       exact (aux_piece_holds _ _ _ _ _ Hclive Hcaux). }
     split.
     + replace (v mod 2 ^ (8 * n)) with
-        (load_bytes (store_bytes m cb 8 (sb + off + n)) (sb + off) (width_bytes w)).
-      * apply (va_arg_int m k w n (mkPtr cb (Obj cb)) cur (Ro sb) (sb + off)); try assumption.
+        (load_bytes (store_bytes m (addr cb) 8 (addr sb + off + n)) (addr sb + off) (width_bytes w)).
+      * apply (va_arg_int m k w n (mkPtr (addr cb) (Obj cb)) cur (Ro sb) (addr sb + off)); try assumption.
         -- cbn [ptr_addr ptr_cap]. apply (access_obj _ _ cr); [exact (proj1 Hclive) | lia | lia | exact Hcb].
         -- apply (access_ro_read _ _ sr); [exact (proj1 Hslive) | lia | lia | exact Hal].
         -- apply store_res_long. cbn [ptr_addr ptr_cap].
            apply (access_obj _ _ cr); [exact (proj1 Hclive) | lia | lia | apply Z.mod_1_r].
-      * rewrite Hwn. apply (cell_load_low (store_bytes m cb 8 (sb + off + n)) sb sr off v (sb + off) n
+      * rewrite Hwn. apply (cell_load_low (store_bytes m (addr cb) 8 (addr sb + off + n)) sb sr off v (addr sb + off) n
           Hslive Hsbytes' eq_refl). lia.
     + split; [reflexivity |]. split.
-      * apply store_bytes_kept. exact (in_object_live _ _ _ cb Hclive ltac:(lia) ltac:(lia)).
+      * apply store_bytes_kept. exact (in_object_live _ _ _ (addr cb) Hclive ltac:(lia) ltac:(lia)).
       * split.
         -- apply all_agree_app. split; [|exact Hframe_reads].
            unfold after, va_cursor_ps. cbn [all_agree fst snd]. split; [exact Hclive |].

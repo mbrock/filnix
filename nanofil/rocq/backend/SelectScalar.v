@@ -26,7 +26,8 @@ Proof.
   intros Heap [[[Root Kept]|(b & obj & Found & Dead & End & -> & Cases)]|(f & -> & Range & _)].
   3: { right. split; [exact Range|discriminate]. }
   - destruct Root as [|b obj Found]; [now left|]. right.
-    destruct Kept as [Bad|Kept]; [destruct (ro b); discriminate|].
+    destruct Kept as [Bad|(i & Eq & Kept)]; [destruct (ro b); discriminate|].
+    assert (i = b) by (unfold object_cap in Eq; destruct (ro b), (ro i); congruence). subst i.
     split; [exact (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap b obj Kept Found))|destruct (ro b); discriminate].
   - right. split; [|destruct (ro b); discriminate].
     destruct Cases as [[-> H]|[_ [H _]]]; exact (lower_range _ _ _ _ H).
@@ -35,8 +36,8 @@ Qed.
 (** A redirected lower must point just past the symbol that the
     linker resolved. Matching the contents of an empty header would
     not establish permission to read it. *)
-Definition linked_lower rt (ro : Z -> bool) lw cap := (forall b,
-  cap = object_cap b (ro b) -> lw <> b ->
+Definition linked_lower rt (ro : oid -> bool) lw cap := (forall b,
+  cap = object_cap b (ro b) -> lw <> addr b ->
   Amd64Flow.symbol_address rt "filc_free_singleton"%string = Some (lw - 16)) /\
   forall n, cap = Fn n -> Amd64Flow.symbol_address rt (function_object_symbol (name_text n)) = Some (lw-16).
 
@@ -55,9 +56,9 @@ Proof.
 Qed.
 
 Lemma original_header w md c l v K ro arrays lw cap u a n obj :
-  retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v lw cap ->
+  retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v (addr lw) cap ->
   object_region lw (m_regions (lc_mem l)) = Some obj -> cap = object_cap lw (ro lw) ->
-  bytes u = bytes v -> mapped u = mapped v -> lw - 16 <= a -> a+n <= lw ->
+  bytes u = bytes v -> mapped u = mapped v -> addr lw - 16 <= a -> a+n <= addr lw ->
   FileCall.owned c (lc_mem l) u a n Read.
 Proof.
   intros H Root Found Eq B M Lo Hi. right. right. right. left. split; [reflexivity|]. exists K,ro,arrays,lw,obj. split.
@@ -72,12 +73,12 @@ Lemma header_owned rt w md c l v K ro arrays lw cap u a n :
   FileCall.owned c (lc_mem l) u a n Read \/ singleton_read rt (mkMemoryAccess a n Read).
 Proof.
   intros H Root [Link _] Data NZ B M Pos Lo Hi.
-  assert (Original : forall obj, object_region lw (m_regions (lc_mem l)) = Some obj ->
-    cap = object_cap lw (ro lw) -> FileCall.owned c (lc_mem l) u a n Read).
-  { intros obj Found Eq. eapply original_header; eassumption. }
+  assert (Original : forall i obj, lw = addr i -> object_region i (m_regions (lc_mem l)) = Some obj ->
+    cap = object_cap i (ro i) -> FileCall.owned c (lc_mem l) u a n Read).
+  { intros i obj -> Found Eq. eapply original_header; eassumption. }
   destruct Root as [[[Root _]|(b & obj & Found & _ & _ & Eq & Cases)]|(f & E & _)]; [| |now destruct (Data f E)].
-  - destruct Root as [|b obj Found]; [contradiction|]. left. exact (Original obj Found eq_refl).
-  - destruct Cases as [[-> _]|[Ne _]]; [left; exact (Original obj Found Eq)|].
+  - destruct Root as [|b obj Found]; [contradiction|]. left. exact (Original b obj eq_refl Found eq_refl).
+  - destruct Cases as [[-> _]|[Ne _]]; [left; exact (Original b obj eq_refl Found Eq)|].
     right. split; [reflexivity|]. split; [exact Pos|]. exists (lw-16).
     split; [exact (Link b Eq Ne)|]. cbn. lia.
 Qed.
@@ -87,13 +88,13 @@ Qed.
 Lemma retained_range K m ro arrays v lw c a n r al :
   heap_on K m ro arrays v -> lower_on K m ro v lw c -> 0 < n ->
   access_res m a c n r al = Some ok ->
-  exists obj, K lw /\ object_region lw (m_regions m) = Some obj /\
-    lw <= a /\ a+n <= r_end obj /\ c = object_cap lw (ro lw).
+  exists i obj, lw = addr i /\ K i /\ object_region i (m_regions m) = Some obj /\
+    lw <= a /\ a+n <= r_end obj /\ c = object_cap i (ro i).
 Proof.
   intros _ [[[Root Live]|(b & obj & Found & _ & End & -> & _)]|(f & -> & _)] Positive Pass.
   3: discriminate.
-  - destruct Root as [|b obj Found]; [discriminate|]. exists obj.
-    split; [destruct Live as [E|L]; [destruct (ro b); discriminate|exact L]|].
+  - destruct Root as [|b obj Found]; [discriminate|]. exists b,obj. split; [reflexivity|].
+    split; [destruct Live as [E|(i & Eq & L)]; [destruct (ro b); discriminate|unfold object_cap in Eq; destruct (ro b), (ro i); congruence]|].
     destruct (access_bounds _ _ _ _ _ _ _ _ Found Pass). auto.
   - rewrite (empty_access _ _ _ _ _ _ _ _ Found End Positive) in Pass. discriminate.
 Qed.
@@ -103,8 +104,8 @@ Lemma retained_grants K m ro arrays v lw c a n r :
   access_res m a c n r 1 = Some ok -> grants m a c n r.
 Proof.
   intros Heap Root Pos Pass. split; [exact Pos|]. split; [exact Pass|].
-  destruct (retained_range _ _ _ _ _ _ _ _ _ _ _ Heap Root Pos Pass) as (obj & Keep & Found & Lo & Hi & ->).
-  exists lw,obj. split; [unfold object_cap; destruct (ro lw); auto|]. split; [exact Found|].
+  destruct (retained_range _ _ _ _ _ _ _ _ _ _ _ Heap Root Pos Pass) as (i & obj & -> & Keep & Found & Lo & Hi & ->).
+  exists i,obj. split; [unfold object_cap; destruct (ro i); auto|]. split; [exact Found|].
   destruct (r_life obj) eqn:E; [reflexivity|].
   pose proof (freed_end _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ Keep Found) E). lia.
 Qed.
@@ -117,7 +118,7 @@ Lemma retained_load K m ro arrays v lw c a n r al z :
   accessible z a v = true /\ read_at z (bytes v) a = load_bytes m a (Z.of_nat (size_bytes z)).
 Proof.
   intros H Root Size Pass. assert (Pos : 0 < n) by (destruct z; cbn in Size; lia).
-  destruct (retained_range _ _ _ _ _ _ _ _ _ _ _ H Root Pos Pass) as (obj & Live & Found & Lo & Hi & _).
+  destruct (retained_range _ _ _ _ _ _ _ _ _ _ _ H Root Pos Pass) as (id & obj & -> & Live & Found & Lo & Hi & _).
   split.
   - apply all_mapped_spec. intros i R. apply (mapped_on _ _ _ _ _ H _ _ Live Found). lia.
   - pose proof (payload_on _ _ _ _ _ H _ _ Live Found) as Data.
@@ -141,9 +142,9 @@ Proof.
   exists q,raw,cap. split; [exact Use|]. split; [exact Value|].
   eapply retained_grants; [exact H|exact Root|destruct z; cbn; lia|].
   assert (Pos : 0 < n) by (destruct z; cbn in Size; lia).
-  destruct (retained_range _ _ _ _ _ _ _ _ _ _ _ H Root Pos Pass) as (obj & _ & Found & Lo & Hi & ->).
+  destruct (retained_range _ _ _ _ _ _ _ _ _ _ _ H Root Pos Pass) as (id & obj & -> & _ & Found & Lo & Hi & ->).
   assert (Bound : a + Z.of_nat (size_bytes z) <= r_end obj) by lia.
-  unfold access_res, object_cap. destruct (ro lw); cbn [cap_access_res]; rewrite Found,
+  unfold access_res, object_cap. destruct (ro id); cbn [cap_access_res]; rewrite Found,
     (proj2 (Z.leb_le _ _) Lo), (proj2 (Z.leb_le _ _) Bound);
     unfold readonly_access_res, aligned_res; now rewrite Z.mod_1_r.
 Qed.
@@ -163,7 +164,7 @@ Proof.
     + exists false. split; [reflexivity|now apply null_check_fails].
     + apply (access_check_correct cx u m b obj (ro b) n r al); try assumption.
       apply (header_reloaded _ _ _ _ _ B M L). apply (headers_on _ _ _ _ _ H b obj); [|exact Found].
-      destruct Live as [E|T]; [destruct (ro b); discriminate|exact T].
+      destruct Live as [E|(i & Eq & T)]; [destruct (ro b); discriminate|]. unfold object_cap in Eq. destruct (ro i), (ro b); congruence.
   - exists false. rewrite (empty_access _ _ _ _ _ _ _ _ Found End (proj1 (proj1 N))).
     split; [reflexivity|]. destruct Cases as [[-> Header]|[_ [Header _]]].
     + exact (empty_check cx u _ _ _ n r al (header_reloaded _ _ _ _ _ B M L Header) End N).

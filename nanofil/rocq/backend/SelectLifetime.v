@@ -12,13 +12,13 @@
     leaves every remaining object alive. *)
 
 From Stdlib Require Import List ZArith Relations.
-From Nanofil Require Import Term Maps Syntax Memory Runtime Ops Semantics Machine Steps Identity Walk.
+From Nanofil Require Import Term Maps Syntax Values Memory Runtime Ops Semantics Machine Steps Identity Walk.
 From Backend Require Import Located LocatedAllocation Gimso SelectDriver SelectLiveness.
 Import ListNotations.
 
 Definition here rs b := exists r, object_region b rs = Some r /\ r_kind r = Stack /\ r_life r = Live.
 
-Fixpoint distinct (ls : list (name * option Z)) (rs : list region) : Prop :=
+Fixpoint distinct (ls : list (name * option oid)) (rs : list region) : Prop :=
   match ls with
   | [] => True
   | (_,None)::rest => distinct rest rs
@@ -36,13 +36,13 @@ Lemma ends ls m : distinct ls (m_regions m) -> exists m', invalidate_locals ls m
 Proof.
   revert m. induction ls as [|[x [b|]] ls IH]; intros m H; [now exists m| |now apply IH].
   destruct H as ((r & At & Kind & Life) & New & Rest).
-  set (dead := mkRegion b b Stack Freed).
+  set (dead := mkRegion b (addr b) Stack Freed).
   assert (Eq : replace_region b dead (m_regions m) = Some (dead :: remove_region b (m_regions m)))
     by (unfold replace_region; now rewrite At).
   unfold dead in Eq. unfold invalidate_locals. cbn [fold_left snd]. rewrite At. cbn. rewrite Kind,Life,Eq.
   apply IH. eapply transport; [exact Rest|]. intros y InY (s & Y & K & L).
   exists s. cbn [m_regions]. rewrite (object_region_replace _ _ _ _ _ Eq eq_refl).
-  destruct (Z.eqb_spec y b); [subst; contradiction|auto].
+  destruct (oid_eqb y b) eqn:E; [apply oid_eqb_eq in E; subst; contradiction|auto].
 Qed.
 
 Lemma select_names ls rs p : distinct ls rs -> distinct (filter p ls) rs.
@@ -55,11 +55,11 @@ Proof.
 Qed.
 
 Lemma grow ls rs b q : object_region b rs = None -> distinct ls rs ->
-  distinct ls (mkRegion b (b + req_extent q) (req_kind q) Live :: rs) /\ ~ In (Some b) (map snd ls).
+  distinct ls (mkRegion b (addr b + req_extent q) (req_kind q) Live :: rs) /\ ~ In (Some b) (map snd ls).
 Proof.
   intros New H. split.
   - eapply transport; [exact H|]. intros y _ (r & At & K & L). exists r. simpl.
-    destruct (Z.eqb_spec b y); [subst; congruence|auto].
+    destruct (oid_eqb b y) eqn:E; [apply oid_eqb_eq in E; subst; congruence|auto].
   - induction ls as [|[x [y|]] ls IH]; simpl in *; try tauto.
     + destruct H as ((r & At & _) & _ & Tail). intros [Eq|InY]; [injection Eq as ->; congruence|exact (IH Tail InY)].
     + intros [Bad|InB]; [discriminate|exact (IH H InB)].
@@ -82,10 +82,10 @@ Proof.
           | eapply pointer_store_effects_regions; eassumption].
 Qed.
 
-Definition named f (ls : list (name * option Z)) := forall x value, In (x,value) ls ->
+Definition named f (ls : list (name * option oid)) := forall x value, In (x,value) ls ->
   exists n, In (x,n) (local_objects f) /\ lookup x ls = Some value.
 
-Lemma start_names f : named f (map (fun p => (fst p,@None Z)) (local_objects f)).
+Lemma start_names f : named f (map (fun p => (fst p,@None oid)) (local_objects f)).
 Proof.
   intros x value Member. apply in_map_iff in Member as ([y n] & Eq & Member). injection Eq as -> ->.
   exists n. split; [assumption|]. induction (local_objects f) as [|[z k] rest IH]; [contradiction|].
@@ -97,7 +97,7 @@ Lemma bind_name f ls x base : named f ls -> lookup x ls = Some None -> named f (
 Proof.
   intros Names Found y v Member. rewrite lookup_put_name. destruct Member as [Eq|Old].
   - injection Eq as <- <-. rewrite name_eqb_refl.
-    assert (Here : In (x,@None Z) ls).
+    assert (Here : In (x,@None oid) ls).
     { clear Names. induction ls as [|[z b] rest IH]; [discriminate|]. simpl in *.
       destruct (name_eqb x z) eqn:E; [apply term_eqb_eq in E; subst; left; congruence|auto]. }
     destruct (Names _ _ Here) as (n & M & _). now exists n.
@@ -142,7 +142,7 @@ Qed.
 Lemma allocate ge c q k base : step ge c = Fresh q k -> fresh (c_mem c) q base -> active c -> active (k base).
 Proof.
   intros H (_ & _ & _ & New & _) (Stack & Leaf & Names & Live & Point).
-  destruct (grow _ _ _ q New Live) as [Kept FreshBase].
+  destruct (grow _ _ _ q (unused_id _ _ New) Live) as [Kept FreshBase].
   unfold active. rewrite (step_fresh_regions _ _ _ _ H). cbn [allocated m_regions].
   destruct (fr_at (c_frame c)) as [xs b|b from|b [|i rest] j] eqn:At.
   - destruct (step_snapshot_fresh _ _ _ _ _ _ At H base) as (S & F & L & _ & A).
@@ -158,7 +158,7 @@ Proof.
     destruct (inst_step_fresh_shape _ _ _ _ _ _ I) as [(d & cls & al & args & -> & L)|(x & size & -> & L)];
       specialize (L base); rewrite Result in L; cbn in L; rewrite L; auto.
     cbn [inst_step] in I. cases I; injection I as <- _. split; [now apply bind_name|]. split; [|exact Tail]. unfold put. cbn [distinct].
-    split; [exists (mkRegion base (base + size) Memory.Stack Memory.Live); simpl; now rewrite Z.eqb_refl|].
+    split; [exists (mkRegion (new_id (c_mem c) base) (base + size) Memory.Stack Memory.Live); cbn [allocated m_regions object_region r_id]; now rewrite oid_eqb_refl|].
     split; [|now apply select_names]. intro Bad. apply in_map_iff in Bad as (v & E & Member).
     apply filter_In in Member as [Member _]. apply FreshBase. rewrite <- E. now apply in_map.
 Qed.

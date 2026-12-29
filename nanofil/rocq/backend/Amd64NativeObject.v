@@ -59,10 +59,10 @@ Proof.
   intros N Base Input. destruct Input as [|base reg ro Header Region].
   - split; [intros [_ [[Nonzero _] _]]; contradiction|discriminate].
   - rewrite (header_policy _ _ _ _ _ _ _ Header N).
-    remember ((base <=? get_reg S64 RAX s) && (get_reg S64 RAX s + n <=? r_end reg))
+    remember ((addr base <=? get_reg S64 RAX s) && (get_reg S64 RAX s + n <=? r_end reg))
       as inside eqn:Bounds.
     remember (get_reg S64 RAX s mod al =? 0) as aligned eqn:Align.
-    assert (B : inside = true <-> base <= get_reg S64 RAX s /\
+    assert (B : inside = true <-> addr base <= get_reg S64 RAX s /\
       get_reg S64 RAX s + n <= r_end reg).
     { rewrite Bounds, andb_true_iff, !Z.leb_le. reflexivity. }
     assert (A : aligned = true <-> get_reg S64 RAX s mod al = 0).
@@ -97,9 +97,9 @@ Proof.
     cbn [address_base address_displacement] in Upper, Flags, Aux.
     pose proof (get_reg_range S64 RCX s).
     rewrite Base, wrap_small in Upper, Flags, Aux by lia.
-    change (base + -8) with (base - 8) in Aux.
-    change (base + -16) with (base - 16) in Upper.
-    change (base + -2) with (base - 2) in Flags.
+    change (addr base + -8) with (addr base - 8) in Aux.
+    change (addr base + -16) with (addr base - 16) in Upper.
+    change (addr base + -2) with (addr base - 2) in Flags.
     destruct Keep as [Map _]. destruct Header. constructor; try assumption.
     + congruence.
     + unfold accessible in *. now rewrite Map.
@@ -127,14 +127,14 @@ Qed.
 Theorem native_live s m base c n r al :
   0 < n -> get_reg S64 RCX s = base -> guard_input s m base c ->
   native_policy s None n r al ->
-  exists reg ro, c = object_cap base ro /\ object_region base (m_regions m) = Some reg /\
+  exists i reg ro, addr i = base /\ c = object_cap i ro /\ object_region i (m_regions m) = Some reg /\
     r_life reg = Live /\ (r = Write -> ro = false) /\
     base <= get_reg S64 RAX s /\ get_reg S64 RAX s + n <= r_end reg.
 Proof.
   intros N Base Input Pass. destruct Input as [|base reg ro Header Region].
   - destruct Pass as [_ [[Nonzero _] _]]. contradiction.
   - destruct (proj1 (header_policy _ _ _ _ _ _ _ Header N) Pass) as (_ & L & U & W).
-    exists reg,ro. repeat split; try assumption.
+    exists base,reg,ro. repeat split; try assumption.
     destruct (r_life reg) eqn:Life; [reflexivity|].
     rewrite (freed_end _ _ _ _ Header Life) in U. lia.
 Qed.

@@ -82,7 +82,7 @@ Proof.
     unfold total.
     unfold object_free_res,replace_region. rewrite Found.
     destruct (ptr_addr p =? 0), (negb (kind_eqb (r_kind obj) Heap)),
-      (negb (ptr_addr p =? b)), (r_life obj); eauto. }
+      (negb (ptr_addr p =? addr b)), (r_life obj); eauto. }
   destruct Home as [[[Root _]|(b & obj & Found & _ & _ & E & _)]|(n & E & _)].
   - destruct Root as [|b obj Found].
     + unfold total. cbn [cap_free_res]. destruct (ptr_addr p =? 0); eauto.

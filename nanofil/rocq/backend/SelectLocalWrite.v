@@ -15,7 +15,7 @@ Lemma written space f pl rc s u v m x n b obj root off width val :
   layout_ok f pl rc x n = true -> storage rc x = Some (obj,root) ->
   0 <= off -> off+width <= n ->
   (forall a, bytes v a = write_bytes width (bytes u) (start+off) val a) ->
-  installed space rc s u m x n b -> installed space rc s v (store_bytes m (b+off) width val) x n b.
+  installed space rc s u m x n b -> installed space rc s v (store_bytes m (Values.addr b+off) width val) x n b.
 Proof.
   intros start Test X Low High Store (Lo & Hi & Al & Reg & Ex & o & r & Obj & Size & Root & Ptr & Count & Data).
   unfold layout_ok in Test. rewrite X in Test. unfold storage in X. rewrite Obj,Root in X. injection X as -> ->.
@@ -33,12 +33,12 @@ Proof.
   2: { rewrite andb_false_iff,Z.leb_gt,Z.ltb_ge in Inside. rewrite write_bytes_outside by lia. exact (Data i I). }
   rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in Inside.
   replace (start+i) with (start+off+(i-off)) by lia. rewrite write_bytes_inside by lia.
-  now replace (b+i-(b+off)) with (i-off) by lia.
+  now replace (Values.addr b+i-(Values.addr b+off)) with (i-off) by lia.
 Qed.
 
 Lemma elsewhere space rc s u m x n b base off width val :
-  b <> base -> access_res m (base+off) (Obj base) width Write 1 = Some ok ->
-  installed space rc s u m x n b -> installed space rc s u (store_bytes m (base+off) width val) x n b.
+  b <> base -> access_res m (Values.addr base+off) (Obj base) width Write 1 = Some ok ->
+  installed space rc s u m x n b -> installed space rc s u (store_bytes m (Values.addr base+off) width val) x n b.
 Proof.
   intros Ne Access (Lo & Hi & Al & Reg & Ex & o & r & Obj & Size & Root & Ptr & Count & Data).
   split; [exact Lo|]. split; [exact Hi|]. split; [exact Al|]. split; [exact Reg|]. split; [exact Ex|].
@@ -52,12 +52,12 @@ Qed.
 (** The layout separates the machine ranges of two locals. Freshness
     separates their IR bases, even if both locals have the same size. *)
 Lemma after_write w md c f pl rc st last locals b ins rest j m fuel u v x n base obj root off width val :
-  let s := call_machine c in let next := store_bytes m (base+off) width val in
+  let s := call_machine c in let next := store_bytes m (Values.addr base+off) width val in
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
   live w md c (at_inst f st locals [] b ins j m fuel) u -> declarations ins = [] -> declarations rest = [] ->
   In (x,n) (local_objects f) -> lookup x locals = Some (Some base) ->
   storage rc x = Some (obj,root) -> 0 <= off -> off+width <= n ->
-  access_res m (base+off) (Obj base) width Write 1 = Some ok ->
+  access_res m (Values.addr base+off) (Obj base) width Write 1 = Some ok ->
   (forall a, bytes v a = write_bytes width (bytes u) (at_slot s (ls_payload obj)+off) val a) ->
   live w md c (at_inst f last locals [] b rest j next fuel) v.
 Proof.

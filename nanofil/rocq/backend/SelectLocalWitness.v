@@ -18,16 +18,16 @@ Proof.
   intros [Store Data Used Zero] Change. destruct Change as
     [b n Lo Hi Size End Fresh|b e t Lo Hi At Regs Same|b e rs Lo Hi Size End At Repl];
     cbn [fst snd] in *; constructor; try assumption.
-  - intros d r. cbn [allocated m_regions object_region r_base].
-    destruct (Z.eqb_spec b d); [|apply Used]. intro F. injection F as <-. left.
+  - intros d r. cbn [allocated m_regions object_region r_id].
+    destruct (oid_eqb (new_id m b) d) eqn:E; [apply oid_eqb_eq in E; subst d|apply Used]. intro F. injection F as <-. left.
     destruct Fresh as (_ & Al & _). change (b mod 16 = 0) in Al.
     pose proof (Z.div_mod b 16 ltac:(lia)).
-    change (d = 16 /\ 16 <= b+n <= 32). lia.
+    change (b = 16 /\ 16 <= b+n <= 32). lia.
   - intros x Range. rewrite (proj1 (Same x ltac:(lia))). now apply Store.
   - intros x Range. destruct (Same x ltac:(lia)) as [E A]. rewrite E,A. now apply Data.
   - rewrite Regs. exact Used.
   - intros d r. cbn [m_regions]. rewrite (object_region_replace _ _ _ _ d Repl eq_refl).
-    destruct (Z.eqb_spec d b); [|apply Used]. intro F. injection F as <-.
+    destruct (oid_eqb d b) eqn:E; [apply oid_eqb_eq in E; subst d|apply Used]. intro F. injection F as <-.
     destruct (Used _ _ At) as [[Eq _]|[Slot _]]; [left; cbn [r_end]; lia|destruct Slot; lia].
 Qed.
 
@@ -89,7 +89,7 @@ Proof.
   - intros v t mem K ro arrays b obj a p lw Old Heap Keep Found _ _ NZ.
     contradiction (NZ (arena_no_array _ _ _ _ _ _ _ Old Heap Keep Found)).
   - intros _. split; [vm_compute; easy|]. split; [reflexivity|]. split; [vm_compute; easy|]. split; [vm_compute; easy|].
-    intros x _. split; [reflexivity|]. split; [intros (b & r & Bad & _); discriminate|now split].
+    intros x _. split; [intros r H; contradiction|]. split; [intros (b & r & Bad & _); discriminate|now split].
   - intros _ v m t. apply local_history.
   - apply sample_inline; reflexivity.
   - apply empty_confined.

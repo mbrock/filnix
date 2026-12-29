@@ -564,7 +564,7 @@ Qed.
 
 (** An object capability names its region by its base address.
     A read-only capability uses the same address with fewer [[rights]]. *)
-Definition object_cap (base : Z) (ro : bool) := if ro then Ro base else Obj base.
+Definition object_cap (base : oid) (ro : bool) := if ro then Ro base else Obj base.
 
 (** A successful check returns the unit value. A trap takes the
     failure branch. Any other result lies outside this correspondence. *)
@@ -581,28 +581,28 @@ Definition access_decision (answer : option (res unit)) : option bool :=
 Theorem access_check_correct cx s m base r ro n rights al :
   let k := mkKind n (rights_write rights) al in
   let a := get_reg S64 RAX s in
-  header_at s base r ro -> object_region base (m_regions m) = Some r ->
+  header_at s (addr base) r ro -> object_region base (m_regions m) = Some r ->
   supported_check n al ->
   exists pass,
     access_decision (access_res m a (object_cap base ro) n rights al) = Some pass /\
     decides (access_check cx k) s (check_fail_label cx k) pass.
 Proof.
   intros k a H R [N A].
-  exists ((base <=? a) && (a + n <=? r_end r) &&
+  exists ((addr base <=? a) && (a + n <=? r_end r) &&
           negb (rights_write rights && ro) && (a mod al =? 0)).
   split.
   - destruct ro, rights; unfold access_res, object_cap, cap_access_res; rewrite R;
-      destruct ((base <=? a) && (a + n <=? r_end r)); unfold readonly_access_res, aligned_res;
+      destruct ((addr base <=? a) && (a + n <=? r_end r)); unfold readonly_access_res, aligned_res;
       destruct (a mod al =? 0); reflexivity.
   - unfold access_check. rewrite app_assoc. apply finish_check; [exact A|].
     rewrite <- andb_assoc. apply decides_app.
     + pose proof (base_decides s (check_fail_label cx k)) as D.
-      assert (B : (base =? 0) = false) by (apply Z.eqb_neq; pose proof (lower_range _ _ _ _ H); lia).
+      assert (B : (addr base =? 0) = false) by (apply Z.eqb_neq; pose proof (lower_range _ _ _ _ H); lia).
       rewrite (lower_reg _ _ _ _ H), B in D. exact D.
     + intros E t K. apply Z.leb_le in E.
       assert (P : a = get_reg S64 RAX t) by
         (unfold a, get_reg; rewrite (proj2 (proj2 K)) by discriminate; reflexivity).
-      rewrite P in E |- *. apply (upper_decides t base r ro k); [|assumption|assumption].
+      rewrite P in E |- *. apply (upper_decides t (addr base) r ro k); [|assumption|assumption].
       eapply header_kept; eassumption.
 Qed.
 
@@ -627,20 +627,20 @@ Qed.
 Theorem half_check_correct cx s m base r ro side n rights al :
   let k := mkKind n (rights_write rights) al in
   let a := get_reg S64 RAX s in
-  header_at s base r ro -> object_region base (m_regions m) = Some r ->
+  header_at s (addr base) r ro -> object_region base (m_regions m) = Some r ->
   supported_check n al ->
   exists pass,
     Ops.half_passes side m a n (object_cap base ro) rights al = Some (Some pass) /\
     decides (heap_check cx (HalfCheck side 0 n rights al) k) s (check_fail_label cx k) pass.
 Proof.
   intros k a H R [N A].
-  exists (Ops.half_bound side a n base (r_end r) (r_life r)
+  exists (Ops.half_bound side a n (addr base) (r_end r) (r_life r)
           && negb (rights_write rights && ro) && (a mod al =? 0)).
   split.
   - destruct ro, rights; unfold Ops.half_passes, object_cap; rewrite R; reflexivity.
   - unfold heap_check. apply finish_check; [exact A|].
     destruct side.
-    + assert (E : Ops.half_bound Upper a n base (r_end r) (r_life r) =
+    + assert (E : Ops.half_bound Upper a n (addr base) (r_end r) (r_life r) =
                   ((a + n <=? r_end r) && live_bit r)).
       { unfold Ops.half_bound, live_bit. destruct (r_life r); now rewrite ?andb_true_r, ?andb_false_r. }
       rewrite E, <- andb_assoc.
@@ -650,11 +650,11 @@ Proof.
       apply (decides_app _ (write_check (ck_write k) (check_fail_label cx k) ++
         (if ck_write k then [] else [ins "test" "b" [imm 4; mem (-2) "rcx"];
                                      ins0 "jnz" [sym (check_fail_label cx k)]])) _ _ _ _ D).
-      intros _ t K. pose proof (lower_flags_decide t base r ro (ck_write k)
+      intros _ t K. pose proof (lower_flags_decide t (addr base) r ro (ck_write k)
         (check_fail_label cx k) (header_kept _ _ _ _ _ K H)) as Flags.
       unfold k. unfold k in Flags. destruct rights; exact Flags.
     + destruct (lower_reading _ _ _ _ H) as [L P]. fold a in P.
-      assert (E : Ops.half_bound Lower a n base (r_end r) (r_life r) =
+      assert (E : Ops.half_bound Lower a n (addr base) (r_end r) (r_life r) =
                   ((signed_at S64 (get_reg S64 RCX s) <=? signed_at S64 a) && live_bit r)).
       { rewrite L, P. unfold Ops.half_bound, live_bit.
         destruct (r_life r); [rewrite andb_true_r|rewrite andb_false_r]; reflexivity. }
@@ -664,7 +664,7 @@ Proof.
                          [ins "test" "b" [imm (if ck_write k then 6 else 4); mem (-2) "rcx"];
                           ins0 "jnz" [sym (check_fail_label cx k)]]).
       * apply lower_decides.
-      * intros _ t K. apply (lower_flags_decide t base r ro (ck_write k)).
+      * intros _ t K. apply (lower_flags_decide t (addr base) r ro (ck_write k)).
         eapply header_kept; eassumption.
 Qed.
 
@@ -683,7 +683,7 @@ Theorem half_check_matches_access cx s before m base r ro side n rights al
   let k := mkKind n (rights_write rights) al in
   let a := get_reg S64 RAX s in
   let c := object_cap base ro in
-  header_at s base r ro -> object_region base (m_regions m) = Some r ->
+  header_at s (addr base) r ro -> object_region base (m_regions m) = Some r ->
   supported_check n al ->
   access_res before (raw_address old 0) c span prior align = Some ok ->
   Runtime.objects_fit (m_regions before) -> Identity.persists before m ->

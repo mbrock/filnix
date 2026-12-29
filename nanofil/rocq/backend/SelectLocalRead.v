@@ -32,9 +32,9 @@ Lemma read_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
   pointer_home x d = true -> body pm rc s st u -> SelectALU.unchanged u v RAX ->
   get_reg S64 RAX v = p -> get_reg S64 RDX v = h -> accessible S64 p u = true -> accessible S64 h u = true ->
   (forall t, FileCall.owned c m t p 8 Read) -> FileCall.owned c m v h 8 Read ->
-  read_at S64 (bytes u) p = load_bytes m (base+off) 8 -> access_res m (base+off) (Obj base) 8 Read 8 = Some ok ->
+  read_at S64 (bytes u) p = load_bytes m (Values.addr base+off) 8 -> access_res m (Values.addr base+off) (Obj base) 8 Read 8 = Some ok ->
   prepared_insts lead = [] -> prepared_insts gap = [] -> prepared_insts locs = [] -> local_path ge lo [] l before -> only_ghosts st last ->
-  lookup q (view pm last) = Some (WPtr (mkPtr (base+off) (Obj base))) -> raw_address (base+off) 0 = base+off ->
+  lookup q (view pm last) = Some (WPtr (mkPtr (Values.addr base+off) (Obj base))) -> raw_address (Values.addr base+off) 0 = Values.addr base+off ->
   In (q,A) (function_temps f) -> declarations ins = [] -> declarations rest = [] ->
   In (id,size) (local_objects f) -> lookup id locals = Some (Some base) -> layout_ok f pl rc id size = true ->
   storage rc id = Some (obj,root) -> rc_framed rc = true -> local_pass off size 8 8 = true -> local_parameters off 8 8 ->
@@ -66,7 +66,7 @@ Proof.
   { unfold finish,lines,reads,rflight_store,rstore_key,slot_store,with_slot. rewrite Dest. unfold output_home in Out.
     destruct (nm_find d _); [reflexivity|]. destruct Out as (e & Place & _). now rewrite Place. }
   destruct Roots as (K & ro & arrays & Heap & [Away Homes] & (Current & Retained & Held) & Wait & Scanned & Free).
-  assert (Root : SelectRuntime.home_lower w K m ro u (read_at S64 (bytes u) h) (aux_at m (base+off))).
+  assert (Root : SelectRuntime.home_lower w K m ro u (read_at S64 (bytes u) h) (aux_at m (Values.addr base+off))).
   { apply (local_pass_spec _ _ _ _ Params) in Test as (Low & High & Align).
     pose proof (Z.div_mod off 8 ltac:(lia)). pose proof (Z.div_mod (ls_padded obj) 8 ltac:(lia)).
     pose proof (Homes pl rc Plan Ctx Framed id size base obj root Member Lookup Layout Storage (off/8)) as Cell.
@@ -94,7 +94,7 @@ Proof.
   - intros i Range. change (pc < i <= pc+2)%nat in Range. apply Inside. lia.
   - intros t <- _. exists l. split; [apply rt_refl|].
     set (t := set_reg S64 RAX _ _).
-    refine (pointer_result_segment md a hs ge _ _ c s f pl rc st last locals [] b ins locs rest j m fuel u t (base+off) 0 (base+off) (Obj base) q d dest _
+    refine (pointer_result_segment md a hs ge _ _ c s f pl rc st last locals [] b ins locs rest j m fuel u t (Values.addr base+off) 0 (Values.addr base+off) (Obj base) q d dest _
       [AuxRead;AddressRead] (or_intror eq_refl) Plan Ctx Out Wide Dest DI _ Sep LD (bounds_at _ _ _ _ _ _ _ _ Active) Good (here _ _ _ _ _ _ _ _ Active)
       (proj1 (proj2 Same)) (proj1 Same) _ _ Exact Pass Skip Run Ghost Word WriteAt _ _).
     + intros k J. change (In (d,k) (pm_temps pm)) in J. rewrite Inventory in DI,J.

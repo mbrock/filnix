@@ -142,7 +142,7 @@ Fixpoint exchange_calls (s : machine) (trace : procedure_trace) :=
     computation before either pointer can change. *)
 
 Definition exchange_args dst expected :=
-  [WPtr (mkPtr dst (Obj 8192)); WPtr (mkPtr expected CNone); WPtr (mkPtr 24584 (Obj 24576))].
+  [WPtr (mkPtr dst (Obj (global_id 8192))); WPtr (mkPtr expected CNone); WPtr (mkPtr 24584 (Obj (global_id 24576)))].
 
 Definition exchange_ir dst expected prefix result t :=
   match final_module CMCombined unchecked_exchange with
@@ -188,7 +188,7 @@ Definition exchange_returns hs expected addr lower :=
           map (fun g => get_reg S64 g t) [RAX;RDX;RCX] = [0;28680;28672] /\
           map (fun g => get_reg S64 g t) [RBX;R12;R13;R14;R15] = [17;18;19;20;21] /\
           read_at S64 (bytes t) 32784 = 4624 /\
-          exchange_ir 8200 expected 3%positive (Ret (WPtr (mkPtr 28680 (Obj 28672)))) t
+          exchange_ir 8200 expected 3%positive (Ret (WPtr (mkPtr 28680 (Obj (global_id 28672))))) t
       | _ => False
       end
   | _ => False

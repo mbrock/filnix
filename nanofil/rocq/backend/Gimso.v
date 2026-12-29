@@ -102,13 +102,13 @@ Record environment_of (program : module) (runtime : Amd64Flow.linkage) (environm
     In (IData n lk align items) program -> EmitData.linkage_flags lk = Some (linkage,flags) ->
     symbol_address runtime (Layout.data_object_symbol (Layout.name_text n)) = Some header ->
     lookup n (ge_globals environment) = Some (mkPtr (header + 16)
-      (Amd64Checks.object_cap (header + 16) (EmitData.has_readonly flags)));
+      (Amd64Checks.object_cap (global_id (header + 16)) (EmitData.has_readonly flags)));
   linked_function_value : forall n h, local_value program n ->
     symbol_address runtime (Layout.function_object_symbol (Layout.name_text n)) = Some h ->
     lookup n (ge_globals environment) = Some (mkPtr (h + 16) (Fn n));
   linked_imported_value : forall n b flag, value_only_import program n ->
     linked_data_getter runtime n b flag ->
-    lookup n (ge_globals environment) = Some (mkPtr b (Amd64Checks.object_cap b flag))
+    lookup n (ge_globals environment) = Some (mkPtr b (Amd64Checks.object_cap (global_id b) flag))
 }.
 
 (** The examples define no global data. The linker therefore has

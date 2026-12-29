@@ -48,11 +48,11 @@ Lemma extended_headers a w t :
 Proof.
   intros Layout [Map Same _ _] b reg Here.
   specialize (Same _ _ Here).
-  assert (Upper : read_at S64 (bytes t) (b-16) = read_at S64 (bytes (initial w)) (b-16)).
+  assert (Upper : read_at S64 (bytes t) (addr b-16) = read_at S64 (bytes (initial w)) (addr b-16)).
   { apply read_at_agree. intros i Range. apply Same. cbn in Range. lia. }
-  assert (Flags : read_at S8 (bytes t) (b-2) = read_at S8 (bytes (initial w)) (b-2)).
+  assert (Flags : read_at S8 (bytes t) (addr b-2) = read_at S8 (bytes (initial w)) (addr b-2)).
   { apply read_at_agree. intros i Range. apply Same. cbn in Range. lia. }
-  assert (Aux : read_at S64 (bytes t) (b-8) = read_at S64 (bytes (initial w)) (b-8)).
+  assert (Aux : read_at S64 (bytes t) (addr b-8) = read_at S64 (bytes (initial w)) (addr b-8)).
   { apply read_at_agree. intros i Range. apply Same. cbn in Range. lia. }
   destruct (entry_headers _ _ Layout _ _ Here) as [Lower Range End Value FlagsAt Live Readonly Freed]. constructor; try assumption.
   - exact (access_grows _ _ _ _ Map End).
@@ -93,9 +93,9 @@ Proof.
 Qed.
 
 Lemma enlarged_read_only w e b :
-  b <> allocation_base e -> read_only (enlarged_world w e) b = read_only w b.
+  b <> allocation_id w e -> read_only (enlarged_world w e) b = read_only w b.
 Proof.
-  intro Other. cbn [enlarged_world read_only]. now rewrite (proj2 (Z.eqb_neq _ _) Other).
+  intro Other. cbn [enlarged_world read_only]. now rewrite (proj2 (oid_eqb_neq _ _) Other).
 Qed.
 
 Lemma enlarged_root a w e b c :
@@ -114,7 +114,7 @@ Lemma enlarged_headers a w e :
 Proof.
   intros Layout Before Done b reg Here.
   destruct (enlarged_cases _ _ _ _ Here) as [[-> ->]|[Other Old]].
-  - cbn [enlarged_world read_only]. rewrite Z.eqb_refl.
+  - cbn [enlarged_world read_only]. rewrite oid_eqb_refl.
     destruct (alloc_header _ _ _ Done). constructor; assumption.
   - rewrite (enlarged_read_only _ _ _ Other).
     destruct (extended_headers _ _ _ Layout (allocation_preserves _ _ _ Layout Before Done)
@@ -157,7 +157,7 @@ Proof.
     + rewrite (enlarged_result _ _ _ Done).
       pose proof (RegionRoot _ (read_only (enlarged_world w e)) _ _ (enlarged_new w e))
         as Fresh.
-      cbn [enlarged_world read_only] in Fresh. rewrite Z.eqb_refl in Fresh. exact Fresh.
+      cbn [enlarged_world read_only] in Fresh. rewrite oid_eqb_refl in Fresh. exact Fresh.
     + assert (Other : r <> RAX) by (intros ->; contradiction).
       unfold root_word. rewrite (enlarged_input _ _ _ Other), (enlarged_authority _ _ _ Other).
       exact (enlarged_root _ _ _ _ _ Done (entry_roots _ _ Layout _ Old)).

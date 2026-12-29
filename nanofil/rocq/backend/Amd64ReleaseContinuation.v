@@ -71,7 +71,7 @@ Theorem retired_reached rt hs entry code a w cx table tick site before result n 
   release_caller a w rt -> release_table a code entry cx table = true ->
   release_suffix rt hs entry code (initial w) tick site before result n pc v ->
   exists e, allocation_occurred rt hs entry (release_code code) a w tick e /\
-    release_arguments a w e before /\ release_result e before result /\
+    release_arguments a w e before /\ release_result w e before result /\
     read_at S64 (bytes before) (allocation_base e - 16) = allocation_limit e /\
     release_occurred rt hs entry code a w n e result /\
     exists row, retired_row a w e result row v /\ lifetime_certified a code cx table pc row.
@@ -107,7 +107,7 @@ Theorem no_released_access rt hs entry code a w cx table tick site before result
   release_caller a w rt -> release_table a code entry cx table = true ->
   release_suffix rt hs entry code (initial w) tick site before result n pc v ->
   exists e, allocation_occurred rt hs entry (release_code code) a w tick e /\
-    release_arguments a w e before /\ release_result e before result /\
+    release_arguments a w e before /\ release_result w e before result /\
     read_at S64 (bytes before) (allocation_base e - 16) = allocation_limit e /\
     forall name suffix args, nth_error code pc = Some (Ins name suffix args) ->
     exists op, audit_decode (release_view (Ins name suffix args)) = Some op /\
@@ -132,7 +132,7 @@ Proof.
     destruct Reason as [k stack _ [_ Permission] _ _|helper _ -> _ _|other _ -> _ _ _];
       try discriminate.
     rewrite Touch in Permission. pose proof (proj1 (proj2 Alloc)) as Fresh.
-    exact (released_disjoint _ _ _ _ _ _ Fresh
+    exact (released_disjoint _ _ _ _ _ _ (caller_layout _ _ _ Caller) Fresh
       (released_allowed _ _ _ _ _ _ _ (caller_layout _ _ _ Caller) Fresh
         (caller_fresh _ _ _ Caller) (operand_positive _ _ _ _ Touch) (proj1 Permission))).
 Qed.

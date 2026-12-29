@@ -30,13 +30,13 @@ Proof.
     injection Get as <- <-; repeat split.
 Qed.
 
-Context (K : Z -> Prop) (ro : Z -> bool) (arrays : Z -> Z) (v : machine) (base : Z)
+Context (K : oid -> Prop) (ro : oid -> bool) (arrays : oid -> Z) (v : machine) (base : oid)
   (Heap : heap_on K m ro arrays v) (Kept : K base) (Lower : cap = object_cap base (ro base)).
 
 Lemma cursor_root n t u : m_regions t = m_regions m -> access_res m a cap n Read 8 = Some ok ->
-  lower_on K t ro u base cap.
+  lower_on K t ro u (addr base) cap.
 Proof.
-  intros Regions Pass. rewrite Lower in Pass |- *. left. left. split; [|now right].
+  intros Regions Pass. rewrite Lower in Pass |- *. left. left. split; [|right; now exists base].
   destruct (object_region base (m_regions m)) as [r|] eqn:Found.
   - apply (RegionRoot _ _ _ r). now rewrite Regions.
   - unfold access_res,object_cap in Pass. destruct (ro base); cbn [cap_access_res] in Pass; rewrite Found in Pass; discriminate.
@@ -64,7 +64,7 @@ Lemma pointer_slot c x next t : va_arg_res P p m = Some (RVal x,next) ->
   exists lw, x = WPtr (mkPtr (read_at S64 (bytes t) a) (aux_at next a)) /\
     accessible S64 a t = true /\ lower_on K next ro t lw (aux_at next a) /\
     ((arrays base = 0 /\ lw = 0 /\ aux_at next a = CNone) \/
-     let slot := arrays base + (a-base) in
+     let slot := arrays base + (a-addr base) in
      arrays base <> 0 /\ 0 < slot < size_modulus S64 /\ accessible S64 slot t = true /\
      lw = read_at S64 (bytes t) slot /\ lw mod 2 = 0 /\
      forall u, bytes u = bytes t -> mapped u = mapped t -> FileCall.owned c next u slot 8 Read).
@@ -76,7 +76,8 @@ Proof.
   pose proof (cursor_root 8 after t eq_refl Pass) as Root.
   change (access_res after a cap 8 Read 8 = Some ok) in Pass.
   destruct (retained_load _ _ _ _ _ _ _ _ _ _ _ S64 After Root (Z.le_refl _) Pass) as [Map Data].
-  destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ After Root ltac:(lia) Pass) as (obj & _ & Found & Lo & Hi & _).
+  destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ After Root ltac:(lia) Pass) as (id & obj & Same & _ & Found & Lo & Hi & _).
+  assert (id = base) by (destruct id,base; cbn in Same; congruence). subst id.
   destruct (array_on _ _ _ _ _ After _ _ Kept Found) as [_ Array].
   destruct (retained_shadow _ _ _ _ _ _ _ _ _ _ After Root (Z.le_refl _) Pass) as (lw & Ref & LowerWord & Slot).
   exists lw. split; [now rewrite Data|]. split; [exact Map|]. split; [exact LowerWord|].

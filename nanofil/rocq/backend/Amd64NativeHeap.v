@@ -24,17 +24,17 @@ Definition separate_objects m :=
     object_region base (m_regions m) = Some reg ->
     object_region other (m_regions m) = Some obj ->
     base <> other ->
-    Z.max base (r_end reg) <= other - 16 \/ Z.max other (r_end obj) <= base - 16.
+    Z.max (addr base) (r_end reg) <= addr other - 16 \/ Z.max (addr other) (r_end obj) <= addr base - 16.
 
-Definition represents_headers m (ro : Z -> bool) s :=
+Definition represents_headers m (ro : oid -> bool) s :=
   forall base reg,
     object_region base (m_regions m) = Some reg ->
-    header_at (set_reg S64 RCX base s) base reg (ro base).
+    header_at (set_reg S64 RCX (addr base) s) (addr base) reg (ro base).
 
-Inductive native_root m (ro : Z -> bool) : Z -> cap -> Prop :=
+Inductive native_root m (ro : oid -> bool) : Z -> cap -> Prop :=
 | EmptyRoot : native_root m ro 0 CNone
 | RegionRoot base reg : object_region base (m_regions m) = Some reg ->
-    native_root m ro base (object_cap base (ro base)).
+    native_root m ro (addr base) (object_cap base (ro base)).
 
 Lemma headers_at_operand m ro s v base c :
   represents_headers m ro s -> native_root m ro base c ->
@@ -50,16 +50,16 @@ Qed.
 
 Definition outside_headers m p n :=
   forall b obj, object_region b (m_regions m) = Some obj ->
-    p + n <= b - 16 \/ b <= p.
+    p + n <= addr b - 16 \/ addr b <= p.
 
 Lemma payload_misses_headers m base reg p n :
   separate_objects m ->
   object_region base (m_regions m) = Some reg ->
-  base <= p -> p + n <= r_end reg ->
+  addr base <= p -> p + n <= r_end reg ->
   outside_headers m p n.
 Proof.
   intros Apart Here Lo Hi b obj Found.
-  destruct (Z.eq_dec base b) as [-> | Different]; [now right|].
+  destruct (oid_eqb base b) eqn:E; [apply oid_eqb_eq in E; subst b; now right|apply oid_eqb_neq in E; rename E into Different].
   destruct (Apart _ _ _ _ Here Found Different); [left|right]; lia.
 Qed.
 
@@ -72,7 +72,7 @@ Qed.
 Definition same_headers m s t :=
   mapped t = mapped s /\
   forall b obj, object_region b (m_regions m) = Some obj ->
-    forall a, b - 16 <= a < b -> bytes t a = bytes s a.
+    forall a, addr b - 16 <= a < addr b -> bytes t a = bytes s a.
 
 Lemma header_unchanged s t base reg flag :
   mapped t = mapped s -> (forall a, base - 16 <= a < base -> bytes t a = bytes s a) ->
@@ -99,7 +99,7 @@ Lemma headers_unchanged m ro s t :
   represents_headers m ro s -> same_headers m s t -> represents_headers m ro t.
 Proof.
   intros Headers [Map Unchanged] base reg Region.
-  exact (header_unchanged s t base reg _ Map (Unchanged base reg Region) (Headers _ _ Region)).
+  exact (header_unchanged s t (addr base) reg _ Map (Unchanged base reg Region) (Headers _ _ Region)).
 Qed.
 
 Lemma same_headers_trans m s u t :
@@ -126,8 +126,8 @@ Qed.
     all the objects, and even the payloads of other objects
     keep their original contents. *)
 
-Definition permitted_transfer rt h l v m ro base c z addr r al :=
-  let p := effective_address addr v in
+Definition permitted_transfer rt h l v m ro base c z operand r al :=
+  let p := effective_address operand v in
   let width := Z.of_nat (size_bytes z) in
   access_res m p c width r al = Some ok /\
   outside_headers m p width /\
@@ -137,28 +137,28 @@ Definition permitted_transfer rt h l v m ro base c z addr r al :=
     transfer_effect v t z p r /\
     same_headers m v t /\ represents_headers m ro t /\
     forall other obj, object_region other (m_regions m) = Some obj ->
-      base <> other -> forall a, other - 16 <= a < r_end obj ->
+      base <> addr other -> forall a, addr other - 16 <= a < r_end obj ->
         bytes t a = bytes v a.
 
-Theorem transfer_preserves_objects rt h l w v m ro base c z addr r al :
+Theorem transfer_preserves_objects rt h l w v m ro base c z operand r al :
   separate_objects m -> represents_headers m ro v ->
   native_root m ro base c -> get_reg S64 RCX w = base ->
-  full_transfer rt h l w v z addr r al ->
-  permitted_transfer rt h l v m ro base c z addr r al.
+  full_transfer rt h l w v z operand r al ->
+  permitted_transfer rt h l v m ro base c z operand r al.
 Proof.
   intros Apart Headers Root Base (_ & Address & B & M & Policy & _ & Fault & Step).
   assert (Width : 0 < Z.of_nat (size_bytes z)) by (destruct z; reflexivity).
   pose proof (headers_at_operand _ _ _ _ _ _ Headers Root (eq_sym B) (eq_sym M) Base) as Input.
   pose proof (proj1 (native_permission _ _ _ _ _ _ _ Width Base Input) Policy) as Pass.
   destruct (native_live _ _ _ _ _ _ _ Width Base Input Policy)
-    as (reg & flag & _ & Region & _ & _ & Lo & Hi).
+    as (i & reg & flag & <- & _ & Region & _ & _ & Lo & Hi).
   rewrite <- Address in Pass, Lo, Hi.
   pose proof (payload_misses_headers _ _ _ _ _ Apart Region Lo Hi) as Clear.
   unfold permitted_transfer. split; [exact Pass|]. split; [exact Clear|].
   split; [exact Fault|]. intros action t Run.
   destruct (Step _ _ Run) as (Mapped & ContinueAt & Effect & Bytes & _).
   split; [exact Mapped|]. split; [exact ContinueAt|].
-  assert (Same : transfer_effect v t z (effective_address addr v) r).
+  assert (Same : transfer_effect v t z (effective_address operand v) r).
   { unfold transfer_effect in *. now rewrite B, M. }
   split; [exact Same|].
   assert (Keep : same_headers m v t).
@@ -166,7 +166,7 @@ Proof.
     exact (transfer_outside _ _ _ _ _ Same). }
   split; [exact Keep|]. split; [exact (headers_unchanged _ _ _ _ Headers Keep)|].
   intros other obj Found Different a Range. rewrite B. apply Bytes.
-  specialize (Apart _ _ _ _ Region Found Different). lia.
+  specialize (Apart _ _ _ _ Region Found ltac:(congruence)). lia.
 Qed.
 
 (** A store changes the IR payload too. We can replace the

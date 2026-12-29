@@ -16,9 +16,9 @@ Definition reader := ir_fn{ "export" "reader"(P %"p") -> (RClass L) {
     %"v" : L = (RawLoad LdL 0) %"q" => ret %"v"
 } }.
 Definition ge := mkGenv [IFunc reader] [] InterpRuntime.free.
-Definition p := mkPtr 64 (Obj 64).
+Definition p := mkPtr 64 (Obj (global_id 64)).
 Definition heap life := mkMem (fun x => if x =? 64 then 37 else 0)
-  [mkRegion 64 (match life with Live => 72 | Freed => 64 end) Heap life] (fun _ => CNone).
+  [mkRegion (global_id 64) (match life with Live => 72 | Freed => 64 end) Heap life] (fun _ => CNone).
 Definition entry := mkFunctionCall "reader" reader [WPtr p] (heap Live)
   (mkMachine (fun _ => 0) (fun _ => false) (fun _ => 0) (fun _ => false)).
 Definition site := mkCallSite (TAtom "entry") (CResult (TAtom "r") P) (TAtom "borrow")
@@ -32,16 +32,16 @@ Proof. vm_compute. split; reflexivity. Qed.
     result, even when the result points into freed storage. *)
 Lemma borrow life : E_safe ge site [WPtr p] (heap Live) (Ret (WPtr p)) (heap life).
 Proof.
-  exists [], (heap Live), [mkSpan p 8], [], [64], [WPtr p].
-  assert (Offer : supplied [WPtr p] [] (heap Live) (Obj 64)) by (apply (argument_cap _ _ _ p); now left).
+  exists [], (heap Live), [mkSpan p 8], [], [global_id 64], [WPtr p].
+  assert (Offer : supplied [WPtr p] [] (heap Live) (Obj (global_id 64))) by (apply (argument_cap _ _ _ p); now left).
   split; [constructor|]. split; [intros s [<-|[]]; exact Offer|]. split.
   - intros b [<-|[]]. split; [exact Offer|]. eexists. repeat split; cbn; lia.
   - split.
     + destruct life; [apply local_effect_refl|]. unfold local_effect, ids.
-      cbn [heap m_regions object_region r_base]. split.
-      * intros b r. destruct (64 =? b); [eauto|discriminate].
-      * split; [|split; auto]. intros b r. destruct (64 =? b) eqn:B; [|discriminate].
-        apply Z.eqb_eq in B. subst b. intros [= <-]. eexists. split; [reflexivity|].
+      cbn [heap m_regions object_region r_id]. split.
+      * intros b r. destruct (oid_eqb (global_id 64) b); [eauto|discriminate].
+      * split; [|split; auto]. intros b r. destruct (oid_eqb (global_id 64) b) eqn:B; [|discriminate].
+        apply oid_eqb_eq in B. subst b. intros [= <-]. eexists. split; [reflexivity|].
         right. repeat split. now left.
     + split; [intro a; cbn; destruct (a =? 64); lia|]. split.
       * repeat split; cbn; lia.

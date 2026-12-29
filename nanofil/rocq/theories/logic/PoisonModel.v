@@ -1336,11 +1336,11 @@ Definition implicit_leak_fn : func :=
 (** This global environment holds `implicit_leak` alongside a 128-byte
     read-only table `tbl` at base 4096. *)
 Definition implicit_leak_ge : genv :=
-  mkGenv [IFunc implicit_leak_fn] [(TAtom "tbl", mkPtr 4096 (Ro 4096))] free_res.
+  mkGenv [IFunc implicit_leak_fn] [(TAtom "tbl", mkPtr 4096 (Ro (global_id 4096)))] free_res.
 
 (** Memory containing `tbl` live at `[4096, 4224)`. *)
 Definition implicit_leak_mem : mem :=
-  mkMem (fun _ => 0) [mkRegion 4096 4224 GlobalData Live] (fun _ => CNone).
+  mkMem (fun _ => 0) [mkRegion (global_id 4096) 4224 GlobalData Live] (fun _ => CNone).
 
 (** This helper builds the starting configuration for `implicit_leak(sec)`. *)
 Definition implicit_leak_cfg (sec : Z) : config :=
@@ -1590,7 +1590,7 @@ Proof.
   - rewrite <- Hrg.
     destruct (object_region base (m_regions m1)) as [reg|]; [|rewrite fold_none_opt in Hinv; discriminate Hinv].
     destruct (r_kind reg), (r_life reg); try (rewrite fold_none_opt in Hinv; discriminate Hinv).
-    destruct (replace_region base (mkRegion base base Stack Freed) (m_regions m1)) as [rs|];
+    destruct (replace_region base (mkRegion base (addr base) Stack Freed) (m_regions m1)) as [rs|];
       [|rewrite fold_none_opt in Hinv; discriminate Hinv].
     exact (IH pm paux (mkMem (m_bytes m1) rs (m_aux m1)) (mkMem (m_bytes m2) rs (m_aux m2)) m1' eq_refl Hmb Hma Hinv).
   - exact (IH pm paux m1 m2 m1' Hrg Hmb Hma Hinv).
@@ -1870,9 +1870,9 @@ Proof.
       rewrite <- Hrg;
       destruct (object_region base (m_regions m1)) as [reg|]; try discriminate Hf;
       destruct (negb (kind_eqb (r_kind reg) Heap)); try (injection Hf as <- <-; exists m2; auto);
-      destruct (negb (a =? base)); try (injection Hf as <- <-; exists m2; auto);
+      destruct (negb (a =? addr base)); try (injection Hf as <- <-; exists m2; auto);
       destruct (r_life reg); try (injection Hf as <- <-; exists m2; auto);
-      destruct (replace_region base (mkRegion base base Heap Freed) (m_regions m1)) as [rs|];
+      destruct (replace_region base (mkRegion base (addr base) Heap Freed) (m_regions m1)) as [rs|];
       try discriminate Hf;
       injection Hf as <- <-;
       exists (mkMem (m_bytes m2) rs (m_aux m2)); cbn; auto.
@@ -2078,9 +2078,9 @@ Lemma cap_eq_of_not_all : forall tc (c1 c2 : cap),
 Proof.
   intros tc c1 c2 Himp Hn. destruct (cap_eqb c1 c2) eqn:Ec.
   - destruct c1, c2; cbn in Ec; try discriminate; try reflexivity;
-      try (apply Z.eqb_eq in Ec; congruence); apply term_eqb_eq in Ec; congruence.
+      try (apply oid_eqb_eq in Ec; congruence); apply term_eqb_eq in Ec; congruence.
   - exfalso; apply Hn, Himp; intros ->; destruct c2; cbn in Ec;
-      try rewrite Z.eqb_refl in Ec; try rewrite term_eqb_refl in Ec; discriminate.
+      try rewrite oid_eqb_refl in Ec; try rewrite term_eqb_refl in Ec; discriminate.
 Qed.
 
 (** `map_option` preserves list length. *)
@@ -2806,7 +2806,7 @@ Proof.
               cbn [inst_step] in Hp1.
               destruct (lookup x (fr_locals (c_frame c1))) as [[base|]|] eqn:El1; try discriminate Hp1.
               unfold access_res in Hp1; rewrite Hreg in Hp1.
-              destruct (cap_access_res (Obj base) (m_regions (c_mem c2)) (base + off) bytes r al) as [[[]|why|why]|] eqn:Ecap; cbn in Hp1; rewrite ?Hd1 in Hp1; try discriminate Hp1.
+              destruct (cap_access_res (Obj base) (m_regions (c_mem c2)) (addr base + off) bytes r al) as [[[]|why|why]|] eqn:Ecap; cbn in Hp1; rewrite ?Hd1 in Hp1; try discriminate Hp1.
               cbn in Hp1; injection Hp1 as <- <-.
               split; [unfold leak_of; rewrite Eat1, <- Hat; cbn; reflexivity|].
               unfold tstep, step; rewrite Hd2, <- Hat; cbn [inst_tstep]; unfold let_tstep; rewrite Ezero; cbn [or_stuck inst_step];
@@ -3318,17 +3318,17 @@ Proof.
   destruct (a =? 0); [injection H as <- <-; apply kept_refl|];
   destruct (object_region base (m_regions m)) as [reg|] eqn:Ereg; [|discriminate H];
   destruct (negb (kind_eqb (r_kind reg) Heap)) eqn:Ek; [injection H as <- <-; apply kept_refl|];
-  destruct (negb (a =? base)); [injection H as <- <-; apply kept_refl|];
+  destruct (negb (a =? addr base)); [injection H as <- <-; apply kept_refl|];
   destruct (r_life reg) eqn:El; [|injection H as <- <-; apply kept_refl];
-  destruct (replace_region base (mkRegion base base Heap Freed) (m_regions m)) as [rs|] eqn:Erep;
+  destruct (replace_region base (mkRegion base (addr base) Heap Freed) (m_regions m)) as [rs|] eqn:Erep;
     [|discriminate H];
   injection H as <- <-;
   apply negb_false_iff in Ek; destruct (r_kind reg) eqn:Erk; try discriminate Ek;
   (split; [|intros b _; split; reflexivity]);
   intros b reg' Eb; cbn [m_regions] in Eb;
   rewrite (object_region_replace _ _ _ _ b Erep eq_refl) in Eb;
-  destruct (Z.eqb_spec b base) as [-> | Hne];
-  [injection Eb as <-; exists reg; split; [exact Ereg | right; split; [exact El | rewrite Erk; reflexivity]]
+  destruct (oid_eqb b base) eqn:Eq;
+  [apply oid_eqb_eq in Eq; subst b; injection Eb as <-; exists reg; split; [exact Ereg | right; split; [exact El | rewrite Erk; reflexivity]]
   |exists reg'; split; [exact Eb | left; reflexivity]].
 Qed.
 
@@ -3361,7 +3361,7 @@ Proof.
     destruct c as [|b|b|?|?]; try discriminate H;
     try (injection H as H; discriminate H);
     destruct (object_region b (m_regions m)); try discriminate H;
-    destruct ((b <=? a) && _); try destruct r; try destruct (a mod al =? 0);
+    destruct ((addr b <=? a) && _); try destruct r; try destruct (a mod al =? 0);
     injection H as H; discriminate H.
 Qed.
 
@@ -4143,7 +4143,7 @@ Proof.
       eexists; split; [reflexivity|].
       intros base; cbn [fst snd]; split; [reflexivity|].
       intros Hfresh_eq.
-      unfold ct_rel; cbn -[put]; repeat split; auto; try congruence.
+      unfold ct_rel; cbn -[put]; unfold new_id; repeat split; auto; try congruence.
       * apply env_rel_put; [exact Henv | cbn; split; intros Hne; congruence].
       * intros a Hne; unfold unpoison_range.
         destruct ((base <=? a) && (a <? base + (sz + 15) / 16 * 16)) eqn:Ein.
@@ -4166,7 +4166,7 @@ Proof.
       eexists; split; [reflexivity|].
       intros base; cbn [fst snd]; split; [reflexivity|].
       intros Hfresh_eq.
-      unfold ct_rel; cbn -[put]; repeat split; auto; try congruence.
+      unfold ct_rel; cbn -[put]; unfold new_id; repeat split; auto; try congruence.
       * intros a Hne; unfold unpoison_range.
         destruct ((base <=? a) && (a <? base + sz)) eqn:Ein.
         -- exfalso; apply andb_true_iff in Ein as [E1 E2]; apply Z.leb_le in E1; apply Z.ltb_lt in E2.

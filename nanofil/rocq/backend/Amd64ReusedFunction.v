@@ -189,9 +189,9 @@ Theorem compiled_reused_pointer_load sy pl code ge md fr m b q p d delta :
     forall rt hs s base live tenv l root symbols,
     frame_encodable cx -> frame_placed cx s -> reused_object cx s m pp base ->
     live_state rc names cm rm live tenv e s ->
-    live_pointer rc names live tenv s p (ptr_addr pp) base ->
-    pointer_destination rc d l root -> 16 <= base < 2 ^ 48 ->
-    shadow_at s base a (native_lower symbols (aux_at m a)) ->
+    live_pointer rc names live tenv s p (ptr_addr pp) (addr base) ->
+    pointer_destination rc d l root -> 16 <= addr base < 2 ^ 48 ->
+    shadow_at s (addr base) a (native_lower symbols (aux_at m a)) ->
     inst_step ge fr m raw = Some (IContinue out (fr_locals fr) m) /\
     exists u, run_flow rt hs lines s = Some (None,u,[]) /\
       allocated_load_result rc s u d l root (load_bytes m a 8) (native_lower symbols (aux_at m a))).

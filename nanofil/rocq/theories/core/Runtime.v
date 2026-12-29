@@ -55,7 +55,7 @@ Definition lifetime_step (m m' : mem) : Prop :=
     exists reg,
       object_region b (m_regions m) = Some reg /\
       (reg' = reg \/
-       (r_kind reg = Heap /\ r_life reg = Live /\ reg' = mkRegion b b Heap Freed)).
+       (r_kind reg = Heap /\ r_life reg = Live /\ reg' = mkRegion b (addr b) Heap Freed)).
 
 (** A [[capability]] satisfies [freed_in] for a region list when it
     names an object region whose lifetime state is [Freed]. *)
@@ -78,18 +78,18 @@ Definition traps_as_freed (rs : list region) (c : cap) : Prop :=
     `2 ^ 64`, and a wrapped negative address always fails the signed
     lower-bound test of a [[half_check|half check]]. *)
 Definition objects_fit (rs : list region) : Prop :=
-  forall b reg, object_region b rs = Some reg -> 0 <= b /\ r_end reg <= 2 ^ 48.
+  forall b reg, object_region b rs = Some reg -> 0 <= addr b /\ r_end reg <= 2 ^ 48.
 
 (** A region list satisfies [freed_empty] when every region marked
     [Freed] has its end address equal to its base address, giving it
     zero byte extent. *)
 Definition freed_empty (rs : list region) : Prop :=
-  forall b reg, object_region b rs = Some reg -> r_life reg = Freed -> r_end reg = b.
+  forall b reg, object_region b rs = Some reg -> r_life reg = Freed -> r_end reg = addr b.
 
 (** An address satisfies [in_object] when it falls within the current
     byte bounds of some registered object in memory. *)
 Definition in_object (m : mem) (a : Z) : Prop :=
-  exists b reg, object_region b (m_regions m) = Some reg /\ b <= a < r_end reg.
+  exists b reg, object_region b (m_regions m) = Some reg /\ addr b <= a < r_end reg.
 
 (** A memory transition satisfies [region_step] when every object in the
     new memory existed in the old memory either unchanged or with its
@@ -101,7 +101,7 @@ Definition region_step (m m' : mem) : Prop :=
     object_region b (m_regions m') = Some reg' ->
     exists reg,
       object_region b (m_regions m) = Some reg /\
-      (reg' = reg \/ (r_life reg = Live /\ reg' = mkRegion b b (r_kind reg) Freed)).
+      (reg' = reg \/ (r_life reg = Live /\ reg' = mkRegion b (addr b) (r_kind reg) Freed)).
 
 (** When a program executes ordinary stores and returns between
     allocations, it writes only inside the bounds of existing objects
@@ -120,9 +120,9 @@ Definition kept (m m' : mem) : Prop :=
 Definition frees_heap (free : word -> mem -> option (res unit * mem)) : Prop :=
   (forall m, free (WPtr (mkPtr 0 CNone)) m = Some (ok, m)) /\
   forall m b reg, object_region b (m_regions m) = Some reg /\ r_life reg = Live ->
-    r_kind reg = Heap -> b <> 0 ->
-    exists rs, replace_region b (mkRegion b b Heap Freed) (m_regions m) = Some rs /\
-      free (WPtr (mkPtr b (Obj b))) m = Some (ok, mkMem (m_bytes m) rs (m_aux m)).
+    r_kind reg = Heap -> addr b <> 0 ->
+    exists rs, replace_region b (mkRegion b (addr b) Heap Freed) (m_regions m) = Some rs /\
+      free (WPtr (mkPtr (addr b) (Obj b))) m = Some (ok, mkMem (m_bytes m) rs (m_aux m)).
 
 (** ## The module type
 
@@ -310,10 +310,10 @@ Lemma object_region_remove : forall b base rs,
   b <> base -> object_region b (remove_region base rs) = object_region b rs.
 Proof.
   intros b base rs Hne. induction rs as [|r rs IH]; simpl; auto.
-  destruct (Z.eqb (r_base r) base) eqn:E.
-  - apply Z.eqb_eq in E. destruct (Z.eqb (r_base r) b) eqn:E2; auto.
-    apply Z.eqb_eq in E2. lia.
-  - simpl. destruct (Z.eqb (r_base r) b); auto.
+  destruct (oid_eqb (r_id r) base) eqn:E.
+  - apply oid_eqb_eq in E. destruct (oid_eqb (r_id r) b) eqn:E2; auto.
+    apply oid_eqb_eq in E2. congruence.
+  - simpl. destruct (oid_eqb (r_id r) b); auto.
 Qed.
 
 (** When [replace_region] replaces the region for a base address with a
@@ -321,16 +321,16 @@ Qed.
     the new region and looking up any other base returns its previous
     region. *)
 Lemma object_region_replace : forall base r rs rs' b,
-  replace_region base r rs = Some rs' -> r_base r = base ->
-  object_region b rs' = if Z.eqb b base then Some r else object_region b rs.
+  replace_region base r rs = Some rs' -> r_id r = base ->
+  object_region b rs' = if oid_eqb b base then Some r else object_region b rs.
 Proof.
   unfold replace_region. intros base r rs rs' b H Hr.
   destruct (object_region base rs); inversion H; subst; clear H. simpl.
-  destruct (Z.eqb b (r_base r)) eqn:E.
-  - apply Z.eqb_eq in E. subst. rewrite Z.eqb_refl. reflexivity.
-  - assert (b <> r_base r) by (apply Z.eqb_neq; auto).
-    destruct (Z.eqb (r_base r) b) eqn:E2.
-    + apply Z.eqb_eq in E2. lia.
+  destruct (oid_eqb b (r_id r)) eqn:E.
+  - apply oid_eqb_eq in E. subst. rewrite oid_eqb_refl. reflexivity.
+  - assert (b <> r_id r) by (apply oid_eqb_neq; auto).
+    destruct (oid_eqb (r_id r) b) eqn:E2.
+    + apply oid_eqb_eq in E2. congruence.
     + apply object_region_remove; auto.
 Qed.
 
@@ -343,7 +343,7 @@ Lemma free_res_frees : forall x m r m',
   m' = m \/
   exists base reg,
     object_region base (m_regions m) = Some reg /\ r_kind reg = Heap /\ r_life reg = Live /\
-    replace_region base (mkRegion base base Heap Freed) (m_regions m) = Some (m_regions m') /\
+    replace_region base (mkRegion base (addr base) Heap Freed) (m_regions m) = Some (m_regions m') /\
     m_bytes m' = m_bytes m /\ m_aux m' = m_aux m.
 Proof.
   intros x m r m' H.
@@ -355,9 +355,9 @@ Proof.
       destruct (Z.eqb (ptr_addr p) 0); try (inversion H; auto; fail);
       destruct (object_region base (m_regions m)) as [reg|] eqn:Ereg; try discriminate;
       destruct (kind_eqb (r_kind reg) Heap) eqn:Ek; simpl in H; try (inversion H; auto; fail);
-      destruct (Z.eqb (ptr_addr p) base); simpl in H; try (inversion H; auto; fail);
+      destruct (Z.eqb (ptr_addr p) (addr base)); simpl in H; try (inversion H; auto; fail);
       destruct (r_life reg) eqn:El; try (inversion H; auto; fail);
-      destruct (replace_region base (mkRegion base base Heap Freed) (m_regions m)) as [rs|] eqn:Er;
+      destruct (replace_region base (mkRegion base (addr base) Heap Freed) (m_regions m)) as [rs|] eqn:Er;
       try discriminate; inversion H; subst; right; exists base, reg;
       (split; [auto|]); (split; [destruct (r_kind reg); simpl in Ek; congruence|]);
       simpl; auto.
@@ -372,8 +372,8 @@ Proof.
   intros x m r m' H. destruct (free_res_frees x m r m' H) as [-> | (base & reg & Hreg & Hk & Hl & Hr & _)].
   - intros b reg' Hb. exists reg'. auto.
   - intros b reg' Hb. rewrite (object_region_replace _ _ _ _ b Hr eq_refl) in Hb.
-    destruct (Z.eqb b base) eqn:E.
-    + apply Z.eqb_eq in E. subst. inversion Hb; subst. exists reg. auto.
+    destruct (oid_eqb b base) eqn:E.
+    + apply oid_eqb_eq in E. subst. inversion Hb; subst. exists reg. auto.
     + exists reg'. auto.
 Qed.
 
@@ -384,7 +384,7 @@ Lemma free_res_keeps_ids : forall x m r m',
   forall b, object_region b (m_regions m) <> None -> object_region b (m_regions m') <> None.
 Proof.
   intros x m r m' H b Hb. destruct (free_res_frees x m r m' H) as [-> | (base & reg & _ & _ & _ & Hr & _)]; [exact Hb|].
-  rewrite (object_region_replace _ _ _ _ b Hr eq_refl). destruct (Z.eqb b base); [discriminate | exact Hb].
+  rewrite (object_region_replace _ _ _ _ b Hr eq_refl). destruct (oid_eqb b base); [discriminate | exact Hb].
 Qed.
 
 (** Deallocating a pointer with [free_res] always returns either [ok] or
@@ -413,7 +413,7 @@ Lemma free_res_succeeds : frees_heap free_res.
 Proof.
   split; [reflexivity|]. intros m b reg [Ereg Hlive] Hk Hb.
   unfold replace_region. rewrite Ereg. eexists. split; [reflexivity|].
-  cbn. unfold object_free_res. rewrite (proj2 (Z.eqb_neq b 0) Hb). rewrite Ereg, Hk, Z.eqb_refl, Hlive. cbn.
+  cbn. unfold object_free_res. rewrite (proj2 (Z.eqb_neq (addr b) 0) Hb). rewrite Ereg, Hk, Z.eqb_refl, Hlive. cbn.
   unfold replace_region. rewrite Ereg. reflexivity.
 Qed.
 
@@ -459,7 +459,7 @@ Module InterpRuntime.
   Definition ready (next : state) (m : mem) : Prop :=
     0 < next <= address_end /\
     (forall b reg, object_region b (m_regions m) = Some reg ->
-       0 <= b < next /\ r_end reg <= next /\ (r_life reg = Freed -> r_end reg = b)) /\
+       0 <= addr b < next /\ r_end reg <= next /\ (r_life reg = Freed -> r_end reg = addr b)) /\
     (forall a, next <= a -> m_bytes m a = 0 /\ m_aux m a = CNone).
 
   (** Given the current cursor and an allocation request, [alloc] rounds
@@ -491,14 +491,14 @@ Module InterpRuntime.
     set (base := align_up next (req_align q)) in *.
     split.
     - unfold fresh. split; [lia|]. split; [apply align_up_mod; auto|]. split; [lia|]. split.
-      { destruct (object_region base (m_regions m)) as [reg|] eqn:E; auto.
-        destruct (Hobj _ _ E). lia. }
+      { intros r I. destruct (registered_id _ _ I) as [reg E].
+        destruct (Hobj _ _ E). unfold r_base. lia. }
       split.
       { intros b reg E [H1 H2]. destruct (Hobj _ _ E). lia. }
       intros a Hr. apply Hbytes. lia.
-    - unfold ready, allocated, address_end. simpl. split; [lia|]. split.
-      + intros b reg E. destruct (Z.eqb base b) eqn:Eb.
-        * injection E as <-. simpl. apply Z.eqb_eq in Eb. split; [lia|]. split; [lia | discriminate].
+    - unfold ready, address_end. cbn [allocated m_regions object_region r_id m_aux m_bytes]. split; [lia|]. split.
+      + intros b reg E. destruct (oid_eqb (new_id m base) b) eqn:Eb.
+        * injection E as <-. apply oid_eqb_eq in Eb. subst b. cbn [new_id addr r_end r_life]. split; [lia|]. split; [lia | discriminate].
         * destruct (Hobj _ _ E) as (? & ? & Hf). split; [lia|]. split; [lia | exact Hf].
       + intros a Hr. apply Hbytes. lia.
   Qed.

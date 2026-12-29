@@ -100,7 +100,7 @@ Theorem span_pointer_store_pair ge cfg b rest j e m p q earlier side v rt hs cx 
     e' (stored_mem m a x)
     (fun t trace =>
        store_trace rt s base thread (native_lower symbols (ptr_cap x)) marking trace /\
-       c = Obj base /\ exists r, object_region base (m_regions m) = Some r /\
+       exists id r, base = addr id /\ c = Obj id /\ object_region id (m_regions m) = Some r /\
          store_result cx s t m a base r false (ptr_addr x) symbols (ptr_cap x) off).
 Proof.
   intros N Cover Env L E F Ptr Heap e' Valid.
@@ -112,7 +112,7 @@ Proof.
   - intro Access. destruct (Valid Access) as [Value [V [Enc Req]]].
     destruct (pointer_in_span _ _ _ _ _ _ _ _ _ _ _ Cover Heap Access)
       as [Pass [Word Range]].
-    destruct (writable_destination _ _ _ _ _ _ _ Word Pass) as [Cap [r Region]].
+    destruct (writable_destination _ _ _ _ _ _ _ Word Pass) as (id & Lower & Cap & r & Region).
     split.
     + exact (store_pointer_step ge cfg b rest j e m q a c v Validate.store_effects x
                (stored_mem m a x) (slot_address_exact _ _ _ _ _ Ptr) Pass eq_refl Value).
@@ -122,14 +122,14 @@ Proof.
       assert (BP : regs u RBP = regs s RBP) by (apply G; discriminate).
       pose proof (frame_placed_preserved _ _ _ F BP M) as Placed.
       pose proof (store_requirements_kept _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-        B M BP (Req _ Region)) as Runtime.
+        B M BP (Req id r Lower Region)) as Runtime.
       destruct (store_effects_correct rt (advance hs (prefix_lines_aligned cx p side n rights al))
         cx b (decimal i) u m p a base r false v (ptr_addr x) symbols (ptr_cap x)
         thread off marking L E Placed C Range Dest Val Enc Runtime)
         as [t [trace [Run [Calls Result]]]].
       exists t, trace. split; [exact Run|]. split.
       * eapply store_trace_kept; eassumption.
-      * split; [exact Cap|]. exists r. split; [exact Region|].
+      * exists id,r. split; [exact Lower|]. split; [exact Cap|]. split; [exact Region|].
         eapply store_result_kept; eassumption.
 Qed.
 

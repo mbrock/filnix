@@ -112,7 +112,7 @@ Theorem pointer_store_pair ge cfg b rest j e m p q earlier side v rt hs cx i s
     e' (stored_mem m a x)
     (fun t trace =>
        store_trace rt s base thread (native_lower symbols (ptr_cap x)) marking trace /\
-       c = Obj base /\ exists r, object_region base (m_regions m) = Some r /\
+       exists id r, base = addr id /\ c = Obj id /\ object_region id (m_regions m) = Some r /\
          store_result cx s t m a base r false (ptr_addr x) symbols (ptr_cap x) off).
 Proof.
   intros Env L E F Ptr Heap e' Valid single proofs.

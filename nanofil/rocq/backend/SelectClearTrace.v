@@ -18,13 +18,13 @@ Definition clear_lines rc b index val p := flat_map (rpointer_store_effect rc b 
   [RootedReload;LowerWrite;AddressWrite].
 
 Theorem clear_trace {rt code} (a : addresses rt code) c lo l w md K ro arrays rc b index val p s u d aux x base lw addr :
-  let lf := lc_frame l in let pos := arrays base + (x-base) in
+  let lf := lc_frame l in let pos := arrays base + (x-Values.addr base) in
   within c s -> get_reg S64 RBP u = stack s - 8 ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some d -> slot_ok rc s u d ->
   slot (rc_cx rc) KAux = Some aux -> slot_ok rc s u aux ->
   moves a c lo l u (address_lines rc p None) (set_reg S64 RAX (raw_address x 0) u) -> raw_address x 0 = x ->
-  contents s u d = base -> contents s u aux = arrays base ->
-  retained_on w md c l u K ro arrays -> lower_on K (lc_mem l) ro u base (Obj base) ->
+  contents s u d = Values.addr base -> contents s u aux = arrays base ->
+  retained_on w md c l u K ro arrays -> lower_on K (lc_mem l) ro u (Values.addr base) (Obj base) ->
   access_res (lc_mem l) x (Obj base) 8 Write 8 = Some ok -> arrays base <> 0 ->
   In p (next_uses (lf_at lf)) ->
   lookup p (view (lo_place lo (lf_fn lf)) (lf_store lf)) = Some (WPtr (mkPtr x (Obj base))) ->

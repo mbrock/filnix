@@ -25,9 +25,9 @@ Lemma store_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect
   pm = allocated_placement f pl rc -> scalar_store_size width = Some z -> Semantics.width_value_class width = Some k ->
   store_operand pm rc c s u k d -> body pm rc s st u -> SelectALU.unchanged u v RAX ->
   get_reg S64 RAX v = p -> accessible z p u = true -> grant c lo l p (operand_size z) Write ->
-  operand_size z <= n -> access_res m (base+off) (Obj base) n Write al = Some ok ->
+  operand_size z <= n -> access_res m (Values.addr base+off) (Obj base) n Write al = Some ok ->
   prepared_insts locs = [] -> local_path ge lo [] l before -> only_ghosts st last -> located_operands lo before ->
-  lookup q (view pm last) = Some (WPtr (mkPtr (base+off) (Obj base))) -> raw_address (base+off) 0 = base+off ->
+  lookup q (view pm last) = Some (WPtr (mkPtr (Values.addr base+off) (Obj base))) -> raw_address (Values.addr base+off) 0 = Values.addr base+off ->
   f = call_function c -> declarations ins = [] -> declarations rest = [] ->
   In (id,size) (local_objects f) -> lookup id locals = Some (Some base) -> layout_ok f pl rc id size = true ->
   storage rc id = Some (obj,root) -> installed (SelectRuntime.local_space w) rc s u m id size base ->
@@ -47,9 +47,9 @@ Proof.
   destruct (store_trace a c lo l v rc d width z k pm last s ge u Width Class Operand (preserve_body _ _ _ _ _ _ Same Image)
     ltac:(intros name src E; subst d; exact (Typed name src (or_introl eq_refl))) (proj1 (proj2 Same)) Access Grant)
     as (val & Eval & Trace).
-  pose proof (raw_store_path ge lo f last locals [] b locs rest j m fuel width z d q (base+off) 0 k _ _ val
+  pose proof (raw_store_path ge lo f last locals [] b locs rest j m fuel width z d q (Values.addr base+off) 0 k _ _ val
     Skip Width Class Eval ProofWord Exact Allowed) as Done.
-  set (next := cursor f last locals [] b rest j (store_bytes m (base+off) (operand_size z) val) fuel).
+  set (next := cursor f last locals [] b rest j (store_bytes m (Values.addr base+off) (operand_size z) val) fuel).
   assert (Full : local_path ge lo [] l next) by (eapply rt_trans; [exact Path|exact Done]).
   set (exit := fun (dst : option target) l' t => dst = None /\ l' = next /\ inv w md os a ge c next finish t).
   pose proof (store_nonempty rc width z d Width) as Nonempty.
@@ -94,7 +94,7 @@ Proof.
       - apply Private. eapply SelectLocalApart.apart; [exact Layout|exact Storage|exact Y|now apply name_eqb_false|exact Found|].
         left. unfold at_slot. lia. }
     fold s. rewrite Same. eapply home_change; [exact Homes|reflexivity|auto|auto|exact Meta]. }
-  destruct (after_private w md os a c f pl rc l last locals b rest j (store_bytes m (base+off) (operand_size z) val) fuel u stored K ro arrays id size obj root
+  destruct (after_private w md os a c f pl rc l last locals b rest j (store_bytes m (Values.addr base+off) (operand_size z) val) fuel u stored K ro arrays id size obj root
     Ready Plan Ctx eq_refl eq_refl Active Image Layout Storage M Private
     (fun r => Regs _ (or_intror (or_intror (ex_intro _ r eq_refl))) ltac:(destruct r; discriminate))
     (Regs _ (or_introl eq_refl) ltac:(discriminate)) (Regs _ (or_intror (or_introl eq_refl)) ltac:(discriminate)) Kept Exclude New Origins Valid MemberF Scanned Lock

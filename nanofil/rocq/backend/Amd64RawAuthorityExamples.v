@@ -126,7 +126,7 @@ Proof. reflexivity. Qed.
 Example paired_word :
   mreachable byte_ge (byte_start,16384) (pending_write,16384) /\
   pending_check (b_insts write_block) 1 = Some word_check /\
-  access_res half_memory 8192 (Obj 8192) 8 Write 1 = Some ok /\
+  access_res half_memory 8192 (Obj (global_id 8192)) 8 Write 1 = Some ok /\
   exists live, position_facts byte_module checked_byte write_block 1 = Some (live,Some word_check).
 Proof.
   destruct byte_piece as (ps & outputs & pl & code & _ & _ & _ & _ & Valid & _).
@@ -149,8 +149,8 @@ Local Lemma byte_authority :
   Validate.valid byte_module = Some true ->
   exists v,
     raw_permission byte_ge (c_frame pending_byte) written (TAtom "chk0")
-      (Validate.XLoad (LdNarrow Ub)) 3 Read v (mkPtr 8192 (Obj 8192)) /\
-    reuse_evidence written (mkPtr 8192 (Obj 8192)) load_byte (TAtom "chk0") /\
+      (Validate.XLoad (LdNarrow Ub)) 3 Read v (mkPtr 8192 (Obj (global_id 8192))) /\
+    reuse_evidence written (mkPtr 8192 (Obj (global_id 8192))) load_byte (TAtom "chk0") /\
     (forall pl, lower_function byte_symbols checked_byte = Some pl ->
       reuse_plan_at pl byte_block load_byte (TAtom "chk0") v) /\
     forall pl code, lower_function byte_symbols checked_byte = Some pl ->
@@ -283,8 +283,8 @@ Example compiled_reused_byte hs :
     lookup (TAtom "chk0") (fr_env (c_frame pending_byte)) = Some (half_pointer 8192) /\
     value_x byte_ge (fr_env (c_frame pending_byte)) P (Tmp (TAtom "p")) =
       Some (half_pointer 8192) /\
-    access_res written 8195 (Obj 8192) 1 Read 1 = Some ok /\
-    reuse_evidence written (mkPtr 8192 (Obj 8192)) load_byte (TAtom "chk0") /\
+    access_res written 8195 (Obj (global_id 8192)) 1 Read 1 = Some ok /\
+    reuse_evidence written (mkPtr 8192 (Obj (global_id 8192))) load_byte (TAtom "chk0") /\
     reuse_plan_at pl byte_block load_byte (TAtom "chk0") (Tmp (TAtom "p")) /\
     reused_lines checked_byte pl code byte_block load_byte (TAtom "chk0") (Tmp (TAtom "p")) /\
     step byte_ge pending_byte = Next loaded_byte /\

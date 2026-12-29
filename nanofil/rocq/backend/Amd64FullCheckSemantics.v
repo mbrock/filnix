@@ -27,7 +27,7 @@ Local Lemma freed_access m p a n r al b reg :
 Proof.
   intros Empty Positive Cap Found FreedNow.
   pose proof (Empty _ _ Found FreedNow) as End.
-  assert (Miss : (b <=? a) && (a + n <=? r_end reg) = false).
+  assert (Miss : (addr b <=? a) && (a + n <=? r_end reg) = false).
   { apply andb_false_iff. rewrite !Z.leb_gt. lia. }
   destruct Cap as [->| ->]; unfold access_res, cap_access_res; now rewrite Found, Miss.
 Qed.

@@ -21,11 +21,11 @@ Lemma grant_step md ge f st t mid last locals cs b rest j m fuel d al arg n base
   value_x ge (view pm st) L arg = Some (WInt n) -> n <= max_allocation_size -> fresh m q base ->
   In (d,P) (pm_temps pm) -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
   changes (after_poll st t) mid (pm_home pm d) -> changes mid last (pm_lower pm d) ->
-  read_temp pm last d P = Some (WPtr (mkPtr base (Obj base))) ->
+  read_temp pm last d P = Some (WPtr (mkPtr base (Obj (new_id m base)))) ->
   lstep ge lo (cursor f st locals cs b (i :: rest) j m fuel) (cursor f last locals cs b rest j (allocated m q base) fuel).
 Proof.
   intros lo pm q i Eval Size Grant Member Unique Address Lower Value.
-  set (result := fun x => mkConfig (Semantics.mkFrame f (put d (WPtr (mkPtr x (Obj x))) (view pm st)) locals None (Exec b rest j))
+  set (result := fun x => mkConfig (Semantics.mkFrame f (put d (WPtr (mkPtr x (Obj (new_id m x)))) (view pm st)) locals None (Exec b rest j))
       (callers_of lo cs) (allocated m q x) fuel).
   eapply lstep_local with (s0:=st) (s1:=after_poll st t) (s2:=last) (c':=result base); try apply loses_same; try reflexivity.
   - apply (step_fresh ge _ q result base); [|exact Grant].
@@ -33,7 +33,7 @@ Proof.
       i inst_step op_arg_classes map2_option lf_fn lf_store fr_env].
     fold pm. rewrite Eval. cbn [op_res op_res_int]. apply Z.ltb_ge in Size. now rewrite Size.
   - intros h Keep. apply (poll_loses (Abi.module_symbols md) f st t). intro Scratch. apply Keep. split; [discriminate|exact Scratch].
-  - change (writes pm [d] (view pm st) (put d (WPtr (mkPtr base (Obj base))) (view pm st)) (after_poll st t) last). split.
+  - change (writes pm [d] (view pm st) (put d (WPtr (mkPtr base (Obj (new_id m base)))) (view pm st)) (after_poll st t) last). split.
     + intros x k InT Write. rewrite lookup_put_name in *. destruct (name_eqb x d) eqn:Eq.
       * apply name_eqb_true in Eq. subst x. now rewrite (Unique k InT).
       * apply name_eqb_false in Eq. destruct Write as [[->|[]]|Changed]; congruence.
@@ -102,7 +102,7 @@ Theorem alloc_moves {OutsideStep : OpenIR.effect} {result : FileCall.exit_contra
   (forall out v, let next := cursor f out locals cs b rest j mem' fuel in
     reached md ge c next -> LocatedReplay.replay md ge c next ->
     (forall y e, In (y,P) (function_temps f) -> needed f (Exec b rest j) y -> pm_lower pm y = HSlot e -> y <> d -> needed f (Exec b body_ir j) y) ->
-    active md entry next v -> mapped v = mapped t -> local_bytes entry t v -> lower_update rc entry t v st out off base (Obj base) ->
+    active md entry next v -> mapped v = mapped t -> local_bytes entry t v -> lower_update rc entry t v st out off base (Obj (new_id m base)) ->
     untouched_words pm entry t v ->
     run (cut (S (S (S (S pc))))) next (S (S (S (S pc)))) v) -> run false l pc t.
 Proof.
@@ -124,7 +124,7 @@ Proof.
     assert (X : get_reg S64 RAX addr = base) by (unfold addr; rewrite get_set_reg_same by easy; now rewrite !Range).
     assert (Y : get_reg S64 RCX u = base) by (unfold u; rewrite get_set_reg_same by easy; now rewrite X,Range).
     destruct (replace_cell (after_poll st t) (pm_home pm d) (CWord (WInt base))) as (mid & Address & Word).
-    destruct (replace_cell mid (HSlot off) (CCap (Obj base))) as (out & Root & Cell).
+    destruct (replace_cell mid (HSlot off) (CCap (Obj (new_id m base)))) as (out & Root & Cell).
     set (next := cursor f out locals cs b rest j mem' fuel).
     assert (StepIR : lstep ge lo (cursor f st locals cs b (Let d P (Alloc al) [arg] :: locs ++ rest) j m fuel)
         (cursor f out locals cs b (locs ++ rest) j mem' fuel)).
@@ -138,7 +138,7 @@ Proof.
     { unfold output_home in *. destruct (nm_find d _); [exact Home|]. destruct Home as (e & Slt & At & Valid).
       exists e. split; [exact Slt|]. split; [exact At|destruct Valid; constructor; assumption]. }
     assert (Still : slot_ok rc entry u off) by (destruct Good; constructor; assumption).
-    refine (SelectPointerWrite.save_pair a hs ge lo cut rep c l _ u pm rc entry _ mid out d off (Obj base)
+    refine (SelectPointerWrite.save_pair a hs ge lo cut rep c l _ u pm rc entry _ mid out d off (Obj (new_id m base))
       Member Lower Out Wide Slot Bounds Still Current Address _ Root Cell Tail Last _).
     + unfold u. now rewrite get_set_reg_other, X by discriminate.
     + intros v Rep Map Private Update Words. rewrite Y in Update. exists next. split; [exact Run|].

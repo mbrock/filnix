@@ -113,12 +113,12 @@ Definition forward_window md fr p q ptr :=
   pm_home pm p <> HGhost q false /\ (exists d, pm_lower pm p = HSlot d) /\
   pm_home pm q = HGhost q false /\ read_temp pm (lf_store fr) q A = Some (WPtr ptr).
 
-Definition forward_roots md (K : Z -> Prop) ro l u :=
+Definition forward_roots md (K : oid -> Prop) ro l u :=
   let pm := lo_place (layout_of md) (lf_fn (lc_frame l)) in
   forall p q ptr, forward_window md (lc_frame l) p q ptr ->
     forall d, pm_lower pm p = HSlot d ->
     let b := read_at S64 (bytes u) (get_reg S64 RBP u - d) in
-    K b /\ native_root (lc_mem l) ro b (ptr_cap ptr) /\
+    (exists i, ptr_cap ptr = Amd64Checks.object_cap i (ro i) /\ K i) /\ native_root (lc_mem l) ro b (ptr_cap ptr) /\
     exists a n r al, 0 < n /\ access_res (lc_mem l) a (ptr_cap ptr) n r al = Some ok.
 
 (** We keep the address through the jump so that a successor can

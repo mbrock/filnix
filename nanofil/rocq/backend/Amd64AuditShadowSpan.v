@@ -81,12 +81,12 @@ Qed.
 Lemma pointer_region a w root p :
   well_placed a w -> pointer_grant a w root p ->
   exists obj,
-    object_region (root_word w root) (m_regions (objects w)) = Some obj /\
+    object_region (root_id w root) (m_regions (objects w)) = Some obj /\
     root_word w root <= p /\ p + 8 <= r_end obj /\ p mod 8 = 0.
 Proof.
   intros Layout (Root & Pass). pose proof (access_aligned _ _ _ _ _ _ Pass) as Aligned.
-  destruct (entry_roots _ _ Layout _ Root) as [|base reg Region]; [discriminate|].
-  exists reg. split; [exact Region|].
+  unfold root_id. destruct (entry_roots _ _ Layout _ Root) as [|base reg Region]; [discriminate|].
+  exists reg. split; [unfold object_cap; destruct (read_only w base); exact Region|].
   unfold object_cap in Pass. destruct (read_only w base);
     unfold access_res, cap_access_res in Pass; rewrite Region in Pass;
     destruct ((_ <=? _) && (_ <=? _)) eqn:Inside; try discriminate.

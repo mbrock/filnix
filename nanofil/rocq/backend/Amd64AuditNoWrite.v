@@ -26,8 +26,8 @@ Local Open Scope Z_scope.
 
 Definition no_writable_roots a w :=
   forall root obj, In root (root_registers a) ->
-    authority w root = Obj (root_word w root) ->
-    object_region (root_word w root) (m_regions (objects w)) = Some obj ->
+    authority w root = Obj (root_id w root) ->
+    object_region (root_id w root) (m_regions (objects w)) = Some obj ->
     r_end obj <= root_word w root.
 
 Lemma no_writable_payload a w p n al :

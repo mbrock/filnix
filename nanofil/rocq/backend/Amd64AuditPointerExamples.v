@@ -176,7 +176,8 @@ Theorem stack_word_authorized split need w rt hs tick v :
   exists obj,
     let base := read_at S64 (bytes (initial w)) (sp w + lower_for split) in
     let p := get_reg S64 RAX v in
-    object_region base (m_regions (objects w)) = Some obj /\
+    addr (root_id w (root_for split)) = base /\
+    object_region (root_id w (root_for split)) (m_regions (objects w)) = Some obj /\
     base <= p /\ p + 8 <= r_end obj /\
     access_res (objects w) p (authority w (root_for split)) 8 need 1 = Some ok.
 Proof.
@@ -194,9 +195,10 @@ Proof.
   assert (Address : effective_address (mkAddress RAX 0) v = get_reg S64 RAX v).
   { unfold effective_address. cbn [address_base address_displacement].
     rewrite Z.add_0_r. apply wrap_small, get_reg_range. }
-  rewrite (scratch_word _ _ _ _ _ Slot) in Region,Begin.
+  pose proof (root_address _ _ _ (Amd64AuditIncoming.placed_call _ _ _ Layout) Member) as Lower.
+  rewrite (scratch_word _ _ _ _ _ Slot) in Lower,Begin.
   rewrite Address in Begin,End,Success. rewrite Align in Success.
-  exists obj. exact (conj Region (conj Begin (conj End Success))).
+  exists obj. split; [exact Lower|]. exact (conj Region (conj Begin (conj End Success))).
 Qed.
 
 (** ## Rejected changes

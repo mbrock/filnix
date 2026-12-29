@@ -88,9 +88,9 @@ Lemma classified_more w K K' m m' v t b : metadata_kept w v t ->
     K' x /\ exists next, object_region x (m_regions m') = Some next) ->
   classified w K m v b -> classified w K' m' t b.
 Proof.
-  intros Meta More [Zero|[[Live [obj At]]|[Fn|[-> Header]]]].
+  intros Meta More [Zero|[(i & obj & Eq & Live & At)|[Fn|[-> Header]]]].
   - now left.
-  - right. left. exact (More _ _ Live At).
+  - right. left. destruct (More _ _ Live At) as [Keep [r Found]]. exists i,r. auto.
   - right. right. now left.
   - right. right. right. split; [reflexivity|now apply (keep_singleton w v)].
 Qed.

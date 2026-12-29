@@ -48,13 +48,13 @@ Qed.
 
 Lemma shadow_homes w md c f pl rc st last locals b ins rest j m fuel u v x n base obj root off addr tag lw K ro :
   let s := call_machine c in let h := at_slot s (ls_aux obj)+8+off in let p := at_slot s (ls_payload obj)+off in
-  let next := store_aux (store_bytes m (base+off) 8 addr) (base+off) tag in
+  let next := store_aux (store_bytes m (Values.addr base+off) 8 addr) (Values.addr base+off) tag in
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
   live w md c (at_inst f st locals [] b ins j m fuel) u -> declarations ins = [] ->
   local_homes w md c (at_inst f st locals [] b ins j m fuel) u K ro ->
   In (x,n) (local_objects f) -> lookup x locals = Some (Some base) ->
   layout_ok f pl rc x n = true -> storage rc x = Some (obj,root) -> 0 <= off -> off+8 <= n -> off mod 8 = 0 ->
-  access_res m (base+off) (Obj base) 8 Write 8 = Some ok ->
+  access_res m (Values.addr base+off) (Obj base) 8 Write 8 = Some ok ->
   SelectRuntime.home_lower w K m ro u lw tag -> read_at S64 (bytes v) h = lw ->
   (forall z, (z < h \/ h+8 <= z) -> (z < p \/ p+8 <= z) -> bytes v z = bytes u z) ->
   SelectRuntime.metadata_kept w u v -> local_homes w md c (at_inst f last locals [] b rest j next fuel) v K ro.
@@ -74,7 +74,7 @@ Proof.
     pose proof (apart s _ _ _ _ _ _ _ _ _ _ _ Test X Y Different Found (at_slot s (ls_aux o-8-8*i)+z) ltac:(left; unfold at_slot; lia)).
     unfold layout_ok in Test. rewrite X in Test. rewrite !andb_true_iff,!Z.leb_le,!Z.eqb_eq in Test. apply Same; unfold occupies,p,h,at_slot in *; lia. }
   cbn [at_inst lc_mem]. fold s. unfold local_cap,next. cbn [store_aux store_bytes m_aux].
-  destruct (Z.eqb_spec (d+8*i) (base+off)) as [E|Ne].
+  destruct (Z.eqb_spec (Values.addr d+8*i) (Values.addr base+off)) as [E|Ne].
   - destruct (8*i+8 <=? k) eqn:Full.
     + apply Z.leb_le in Full. pose proof (write_owner _ _ _ _ _ _ _ (Own (8*i) ltac:(lia)) Access ltac:(lia)) as Eq.
       injection Eq as Eq. subst d. specialize (Unique x n y k base Member Y Lookup At). subst y.

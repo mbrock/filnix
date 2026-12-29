@@ -59,7 +59,7 @@ Lemma allocated_local space rc s u m x n b q base :
 Proof.
   intros Fresh (Lo & Hi & Al & Reg & Ex & Rest).
   split; [exact Lo|]. split; [exact Hi|]. split; [exact Al|]. split.
-  - cbn [allocated m_regions object_region r_base]. destruct (Z.eqb_spec base b); [|exact Reg].
-    destruct Fresh as (_ & _ & _ & Free & _). congruence.
+  - cbn [allocated m_regions object_region r_id]. destruct (oid_eqb (new_id m base) b) eqn:Eq; [apply oid_eqb_eq in Eq|exact Reg].
+    destruct Fresh as (_ & _ & _ & Free & _). pose proof (unused_id m base Free). congruence.
   - split; [intros; eapply old_byte; eauto|exact Rest].
 Qed.

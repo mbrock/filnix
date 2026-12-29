@@ -101,8 +101,8 @@ Lemma relay_read_cells w :
 Proof.
   intros Layout Load i Range.
   destruct (root_payload _ _ RCX (buffer_base w) 8 Read 1 Layout (or_introl eq_refl) Load)
-    as (root & reg & _ & Found & Bounds & Last & _).
-  exists (root_word w root),reg. split; [exact Found|]. lia.
+    as (root & reg & Member & Found & Bounds & Last & _).
+  pose proof (root_address _ _ _ Layout Member). exists (root_id w root),reg. split; [exact Found|]. lia.
 Qed.
 
 Lemma relay_shift_ok w d :

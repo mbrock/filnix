@@ -72,10 +72,10 @@ Definition writable_span (m : mem) (s : span) : Prop :=
     modified through a [writable_span] listed in the contract's roots.
     Both data byte stores and [[aux]] capability updates draw their write
     permission from this same set of addresses. *)
-Definition write_authority (roots : list span) (born : list Z) (m : mem) (a : Z) : Prop :=
+Definition write_authority (roots : list span) (born : list oid) (m : mem) (a : Z) : Prop :=
   (exists s, In s roots /\ writable_span m s /\ span_contains s a) \/
   (exists base reg, In base born /\ object_region base (m_regions m) = Some reg /\
-    r_kind reg = Heap /\ r_life reg = Live /\ base <= a < r_end reg).
+    r_kind reg = Heap /\ r_life reg = Live /\ addr base <= a < r_end reg).
 
 (** An external call cannot forge a pointer [[capability]] out of raw
     integer bits or upgrade a read-only [Ro] capability into a writable
@@ -86,7 +86,7 @@ Definition write_authority (roots : list span) (born : list Z) (m : mem) (a : Z)
     capability loaded from an aligned eight-byte slot inside a readable
     source span via [m_aux], or an [Obj] or [Ro] capability for a heap
     object in born that the call allocated itself. *)
-Definition available_cap (sources : list span) (born : list Z) (m : mem) (c : cap) : Prop :=
+Definition available_cap (sources : list span) (born : list oid) (m : mem) (c : cap) : Prop :=
   c = CNone \/
   (exists s, In s sources /\ c = ptr_cap (span_ptr s)) \/
   (exists s a, In s sources /\ span_contains s a /\
@@ -114,12 +114,12 @@ Qed.
     the call has permission to release, leaves all bytes and capability
     slots outside the call's writable addresses untouched, and writes
     only capabilities that the call already holds. *)
-Definition local_effect (sources roots : list span) (releases born : list Z) (m m' : mem) : Prop :=
+Definition local_effect (sources roots : list span) (releases born : list oid) (m m' : mem) : Prop :=
   ids m m' /\
   (forall b reg', object_region b (m_regions m') = Some reg' ->
     exists reg, object_region b (m_regions m) = Some reg /\
       (reg' = reg \/ (In b (releases ++ born) /\ r_kind reg = Heap /\
-        r_life reg = Live /\ reg' = mkRegion b b Heap Freed))) /\
+        r_life reg = Live /\ reg' = mkRegion b (addr b) Heap Freed))) /\
   (forall a, ~ write_authority roots born m a ->
     m_bytes m' a = m_bytes m a /\ m_aux m' a = m_aux m a) /\
   (forall a, m_aux m' a = m_aux m a \/ available_cap sources born m (m_aux m' a)).
@@ -245,18 +245,17 @@ Qed.
     previously registered region, every passing [access_res] check, and
     every [writable_span] from the pre-allocation memory. *)
 Lemma allocated_old_region : forall m q base old reg,
-  object_region base (m_regions m) = None ->
+  (forall r, In r (m_regions m) -> r_base r <> base) ->
   object_region old (m_regions m) = Some reg ->
   object_region old (m_regions (allocated m q base)) = Some reg.
 Proof.
-  intros m q base old reg Hnew Hold. simpl.
-  assert ((base =? old) = false) as E.
-  { apply Z.eqb_neq. intros ->. rewrite Hnew in Hold. discriminate. }
-  rewrite E. exact Hold.
+  intros m q base old reg Unused Hold. cbn [allocated m_regions object_region r_id].
+  destruct (oid_eqb (new_id m base) old) eqn:E; [|exact Hold].
+  apply oid_eqb_eq in E. subst old. rewrite (unused_id _ _ Unused) in Hold. discriminate.
 Qed.
 
 Lemma allocated_old_access : forall m q base a c size rights align,
-  object_region base (m_regions m) = None ->
+  (forall r, In r (m_regions m) -> r_base r <> base) ->
   access_res m a c size rights align = Some ok ->
   access_res (allocated m q base) a c size rights align = Some ok.
 Proof.
@@ -268,7 +267,7 @@ Proof.
 Qed.
 
 Lemma allocated_old_span : forall m q base s,
-  object_region base (m_regions m) = None -> writable_span m s ->
+  (forall r, In r (m_regions m) -> r_base r <> base) -> writable_span m s ->
   writable_span (allocated m q base) s.
 Proof.
   intros m q base s Hnew [Hsize [old [reg [Hcap [Hr [Hl Ha]]]]]].
@@ -333,7 +332,7 @@ Definition return_shape (ty : ret_type) (values : list word) : Prop :=
     sources or newly allocated objects. The predicate [word_authority]
     enforces that check on pointer and limit words while placing no
     restriction on plain integer words. *)
-Definition word_authority (sources : list span) (born : list Z) (m : mem) (x : word) : Prop :=
+Definition word_authority (sources : list span) (born : list oid) (m : mem) (x : word) : Prop :=
   match x with
   | WPtr p => available_cap sources born m (ptr_cap p)
   | WLimit c _ => available_cap sources born m c
@@ -357,10 +356,10 @@ Record contract (world : Type) : Type := mkContract {
   contract_pre : list word -> mem -> world -> Prop;
   contract_sources : list word -> mem -> world -> list span;
   contract_writes : list word -> mem -> world -> list span;
-  contract_releases : list word -> mem -> world -> list Z;
+  contract_releases : list word -> mem -> world -> list oid;
   contract_requests : list word -> mem -> world -> Z -> Z -> Prop;
-  contract_prefix : list word -> mem -> world -> list Z -> list event -> mem -> world -> Prop;
-  contract_post : list word -> mem -> world -> list Z -> list event -> call_end -> mem -> world -> Prop;
+  contract_prefix : list word -> mem -> world -> list oid -> list event -> mem -> world -> Prop;
+  contract_post : list word -> mem -> world -> list oid -> list event -> call_end -> mem -> world -> Prop;
   contract_resource : reason -> Prop;
   contract_panics : reason -> Prop
 }.
@@ -485,7 +484,7 @@ Proof.
   split; [lia|]. split; [exact Hlife|]. split; [|intros i Hi; apply Hbytes; lia].
   destruct Hlife as (base & reg & [Hcap|Hcap] & Hreg & Hlive);
     unfold access_res, cap_access_res in Ha |- *; rewrite Hcap, Hreg in Ha |- *.
-  all: destruct ((base <=? ptr_addr p) && (ptr_addr p + n <=? r_end reg)) eqn:Hbounds;
+  all: destruct ((addr base <=? ptr_addr p) && (ptr_addr p + n <=? r_end reg)) eqn:Hbounds;
     [|discriminate Ha].
   all: apply andb_true_iff in Hbounds as [Hlo Hhi]; apply Z.leb_le in Hhi.
   all: rewrite Hlo, (proj2 (Z.leb_le (ptr_addr p + k) (r_end reg)) ltac:(lia)); exact Ha.
@@ -564,7 +563,7 @@ Definition memset_root (p : ptr) (n : Z) : span :=
     never steps before the start of the object. *)
 Definition memset_domain (m : mem) (p : ptr) (c n : Z) : Prop :=
   0 <= c < 2 ^ 32 /\ 0 <= n < 2 ^ 64 /\ writable_span m (mkSpan p n) /\
-  (n = 0 \/ exists base, ptr_cap p = Obj base /\ base mod 8 = 0).
+  (n = 0 \/ exists base, ptr_cap p = Obj base /\ addr base mod 8 = 0).
 
 (** When `c: memset` fills a positive number of bytes inside an
     eight-byte-aligned object, rounding the destination address down
@@ -584,17 +583,17 @@ Proof.
     destruct Halign as [Hz | (other & Hother & Hmod)]; [contradiction|].
     rewrite Hcap in Hother. injection Hother as <-.
     unfold access_res, cap_access_res in Ha. rewrite Hr in Ha.
-    destruct ((base <=? ptr_addr p) && (ptr_addr p + n <=? r_end reg)) eqn:Hbounds;
+    destruct ((addr base <=? ptr_addr p) && (ptr_addr p + n <=? r_end reg)) eqn:Hbounds;
       [|discriminate].
     apply andb_true_iff in Hbounds as [Hlo Hhi].
     apply Z.leb_le in Hlo. apply Z.leb_le in Hhi.
     pose proof (Z.mod_pos_bound (ptr_addr p) 8 ltac:(lia)) as Hrem.
     pose proof (Z.div_mod (ptr_addr p) 8 ltac:(lia)) as Hp.
-    pose proof (Z.div_mod base 8 ltac:(lia)) as Hb.
+    pose proof (Z.div_mod (addr base) 8 ltac:(lia)) as Hb.
     split; [simpl; lia|]. exists base, reg. split; [exact Hcap|].
     split; [exact Hr|]. split; [exact Hl|].
     unfold access_res, cap_access_res. simpl. rewrite Hr.
-    assert ((base <=? ptr_addr p - ptr_addr p mod 8) = true) as Hstart by (apply Z.leb_le; lia).
+    assert ((addr base <=? ptr_addr p - ptr_addr p mod 8) = true) as Hstart by (apply Z.leb_le; lia).
     assert ((ptr_addr p - ptr_addr p mod 8 + (n + ptr_addr p mod 8) <=? r_end reg) = true)
       as Hend by (apply Z.leb_le; lia).
     rewrite Hstart, Hend. unfold aligned_res. rewrite Z.mod_1_r. reflexivity.
@@ -779,7 +778,7 @@ Definition copy_slot (m : mem) (d s : ptr) (n a : Z) : cap :=
     eight-byte aligned. *)
 Definition copy_domain (overlap : bool) (m : mem) (d s : ptr) (n : Z) : Prop :=
   memset_domain m d 0 n /\ readable_bytes m s n /\
-  (n = 0 \/ exists base, (ptr_cap s = Obj base \/ ptr_cap s = Ro base) /\ base mod 8 = 0) /\
+  (n = 0 \/ exists base, (ptr_cap s = Obj base \/ ptr_cap s = Ro base) /\ addr base mod 8 = 0) /\
   (overlap = true \/ n = 0 \/ ptr_addr d + n <= ptr_addr s \/ ptr_addr s + n <= ptr_addr d).
 
 (** When n bytes starting at pointer p are readable under
@@ -794,10 +793,10 @@ Proof.
   intros m p n a (_ & (base & reg & Hcap & Hr & Hl) & Ha & _) Hlo Hhi Halign.
   unfold access_res, cap_access_res in Ha |- *.
   destruct Hcap as [Hcap|Hcap]; rewrite Hcap in Ha |- *; rewrite Hr in Ha |- *.
-  all: destruct ((base <=? ptr_addr p) && (ptr_addr p + n <=? r_end reg)) eqn:Hbounds;
+  all: destruct ((addr base <=? ptr_addr p) && (ptr_addr p + n <=? r_end reg)) eqn:Hbounds;
     try discriminate.
   all: apply andb_true_iff in Hbounds as [Hb He]; apply Z.leb_le in Hb; apply Z.leb_le in He.
-  all: assert ((base <=? a) = true) as Hstart by (apply Z.leb_le; lia).
+  all: assert ((addr base <=? a) = true) as Hstart by (apply Z.leb_le; lia).
   all: assert ((a + 8 <=? r_end reg) = true) as Hend by (apply Z.leb_le; lia).
   all: rewrite Hstart, Hend; simpl; unfold aligned_res; rewrite Halign; reflexivity.
 Qed.
@@ -987,8 +986,8 @@ Module ExternalCalls (R : Runtime).
     runtime and memory state to a final state, recording each newly
     allocated heap base in born so later steps of the call can
     initialize or free that object without touching caller memory. *)
-Inductive effects (sources roots : list span) (releases : list Z) (requests : Z -> Z -> Prop)
-    : R.state -> mem -> list Z -> R.state -> mem -> list Z -> Prop :=
+Inductive effects (sources roots : list span) (releases : list oid) (requests : Z -> Z -> Prop)
+    : R.state -> mem -> list oid -> R.state -> mem -> list oid -> Prop :=
 | effects_refl : forall s m born, effects sources roots releases requests s m born s m born
 | effects_local : forall s m born m1 s' m' born',
     local_effect sources roots releases born m m1 ->
@@ -997,7 +996,7 @@ Inductive effects (sources roots : list span) (releases : list Z) (requests : Z 
 | effects_alloc : forall s m born align size base s1 s' m' born',
     requests align size -> 0 <= size <= max_allocation_size ->
     R.alloc s (heap_req align size) = Some (base, s1) ->
-    effects sources roots releases requests s1 (allocated m (heap_req align size) base) (base :: born) s' m' born' ->
+    effects sources roots releases requests s1 (allocated m (heap_req align size) base) (new_id m base :: born) s' m' born' ->
     effects sources roots releases requests s m born s' m' born'.
 
 (** Every local memory write and every fresh heap allocation along an
@@ -1125,7 +1124,7 @@ Proof. reflexivity. Qed.
 Example rounded_maximum_allocation : forall s m base s',
   R.alloc s (heap_req 16 max_allocation_size) = Some (base, s') ->
   effects [] [] [] (fun align size => align = 16 /\ size = max_allocation_size)
-    s m [] s' (allocated m (heap_req 16 max_allocation_size) base) [base].
+    s m [] s' (allocated m (heap_req 16 max_allocation_size) base) [new_id m base].
 Proof.
   intros s m base s' Ha. eapply effects_alloc;
     [split; reflexivity | unfold max_allocation_size; lia | exact Ha | constructor].
@@ -1298,13 +1297,13 @@ Qed.
 Theorem copy_endpoint : forall overlap s m d src n,
   R.ready s m -> copy_domain overlap m d src n ->
   exists base reg, ptr_cap d = Obj base /\ object_region base (m_regions m) = Some reg /\
-    base <= ptr_addr d /\ ptr_addr d + n <= r_end reg /\ 0 <= ptr_addr d + n < 2 ^ 64.
+    addr base <= ptr_addr d /\ ptr_addr d + n <= r_end reg /\ 0 <= ptr_addr d + n < 2 ^ 64.
 Proof.
   intros overlap s m d src n Hready ((Hc & Hn & Hw & _) & _).
   destruct Hw as (_ & base & reg & Hcap & Hr & Hl & Ha). cbn in Hcap.
   change (access_res m (ptr_addr d) (Obj base) n Write 1 = Some ok) in Ha.
   unfold access_res, cap_access_res in Ha. rewrite Hr in Ha.
-  destruct ((base <=? ptr_addr d) && (ptr_addr d + n <=? r_end reg)) eqn:E;
+  destruct ((addr base <=? ptr_addr d) && (ptr_addr d + n <=? r_end reg)) eqn:E;
     [|discriminate].
   apply andb_true_iff in E as [Hlo Hhi]. apply Z.leb_le in Hlo. apply Z.leb_le in Hhi.
   destruct (R.address_space _ _ Hready base reg Hr) as (Hb & He).
@@ -1324,7 +1323,7 @@ Proof.
   pose proof (R.address_space s m Hr base reg Hreg) as [Hb Hend].
   unfold access_res in Ha. destruct Hcap as [Hcap | Hcap]; rewrite Hcap in Ha;
     cbn in Ha; rewrite Hreg in Ha.
-  all: destruct ((base <=? ptr_addr p) &&
+  all: destruct ((addr base <=? ptr_addr p) &&
       (ptr_addr p + (k + (if k <? n then 1 else 0)) <=? r_end reg)) eqn:E;
     [|discriminate].
   all: apply andb_true_iff in E; destruct E as [Hlo Hhi];
@@ -1358,7 +1357,7 @@ Proof.
   pose proof (R.address_space s m Hr base reg Hreg) as [Hb Hend].
   unfold access_res in Ha. destruct Hcap as [Hcap | Hcap]; rewrite Hcap in Ha;
     cbn in Ha; rewrite Hreg in Ha.
-  all: destruct ((base <=? ptr_addr p) && (ptr_addr p + n <=? r_end reg)) eqn:E;
+  all: destruct ((addr base <=? ptr_addr p) && (ptr_addr p + n <=? r_end reg)) eqn:E;
     [|discriminate].
   all: apply andb_true_iff in E; destruct E as [Hlo Hhi];
     apply Z.leb_le in Hlo; apply Z.leb_le in Hhi; lia.
@@ -1479,7 +1478,7 @@ Proof.
   unfold access_res, cap_access_res in Ha.
   destruct (ptr_cap p) as [|base|base|f|f] eqn:Hcap; try discriminate.
   all: destruct (object_region base (m_regions m)) as [reg|] eqn:Hreg; try discriminate.
-  all: destruct ((base <=? ptr_addr p) &&
+  all: destruct ((addr base <=? ptr_addr p) &&
       (ptr_addr p + (Z.of_nat (length bytes) + 1) <=? r_end reg)) eqn:Hbounds;
     [|discriminate].
   all: apply andb_true_iff in Hbounds as [Hlo Hhi];

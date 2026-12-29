@@ -368,8 +368,10 @@ Proof.
   { unfold Amd64Step.effective_address. cbn [Amd64Step.address_base Amd64Step.address_displacement].
     rewrite Addr, Z.add_0_r. unfold root_word, get_reg. now rewrite wrap_wrap. }
   pose proof Heap as (ro & Data & Root).
+  assert (Member : authority w RCX = CNone \/ exists i, authority w RCX = object_cap i (ro i) /\ True).
+  { clear -Root. destruct Root as [|i obj Found]; [now left|right; exists i; auto]. }
   pose proof (SelectScalar.retained_grants _ _ _ _ _ _ _ _ 8 Read (heap_on_all _ _ _ _ Data)
-    (or_introl (or_introl (conj Root (or_intror I)))) ltac:(lia) (byte_alignment _ _ _ _ _ _ Pass)) as Grant.
+    (or_introl (or_introl (conj Root Member))) ltac:(lia) (byte_alignment _ _ _ _ _ _ Pass)) as Grant.
   run_line ltac:(cbv zeta; rewrite Address; right; exists (TAtom "p"), (root_word w RDX), (authority w RCX);
     split; [now left|]; split; [change (lookup (TAtom "p") (view pm (homes w)) = Some (argument w));
       unfold view, homes; rewrite temps; cbn [flat_map fst snd];
@@ -472,13 +474,14 @@ Qed.
 Lemma whole_safe w : well_placed limits w -> root_word w RCX <> 0 -> Forall (guard_safe w) guard.
 Proof.
   intros Layout Nonzero. pose proof (entry_roots _ _ Layout RCX (or_introl eq_refl)) as Root.
-  assert (Found : exists obj, object_region (root_word w RCX) (m_regions (objects w)) = Some obj).
-  { revert Nonzero. destruct Root; [congruence|eauto]. }
+  assert (Found : exists obj, object_region (root_id w RCX) (m_regions (objects w)) = Some obj).
+  { revert Nonzero. unfold root_id. destruct Root as [|key reg F]; [congruence|]. unfold object_cap. destruct (read_only w key); eauto. }
   destruct Found as [obj Found].
   pose proof (lower_range _ _ _ _ (entry_headers _ _ Layout _ _ Found)) as Range.
+  pose proof (root_address _ _ _ Layout (or_introl eq_refl)) as EqRoot. rewrite EqRoot in Range.
   let body := eval vm_compute in guard in change (Forall (guard_safe w) body).
   repeat apply Forall_cons; [guard_line..|constructor].
-  left. right. right. exists (root_word w RCX), obj. split; [exact Found|]. left. split; [reflexivity|].
+  left. right. right. exists (root_id w RCX), obj. split; [exact Found|]. left. split; [reflexivity|].
   simplify_regs. rewrite Base. fold (root_word w RCX). change (operand_size S64) with 8.
   rewrite wrap_small by (change (size_modulus S64) with (2^64); lia). lia.
 Qed.

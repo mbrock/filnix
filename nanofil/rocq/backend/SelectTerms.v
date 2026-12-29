@@ -56,8 +56,8 @@ Definition access_through (e : env) (m : mem) (uses : list name)
     starts. It may read one word per named argument and no padding. *)
 Definition snapshot_read f pt e m p n need :=
   need = Read /\ n = 8%Z /\ variadic_func f = true /\ exists label b i,
-    pt = Enter label None /\ lookup va_snapshot e = Some (WPtr (mkPtr b (Ro b))) /\
-    (i < List.length (fn_params f))%nat /\ p = (b + 8 * Z.of_nat i)%Z /\ (p mod 8 = 0)%Z /\
+    pt = Enter label None /\ lookup va_snapshot e = Some (WPtr (mkPtr (addr b) (Ro b))) /\
+    (i < List.length (fn_params f))%nat /\ p = (addr b + 8 * Z.of_nat i)%Z /\ (p mod 8 = 0)%Z /\
     grants m p (Ro b) n need.
 
 (** The next [VaArg] reads the cursor from its named list and checks

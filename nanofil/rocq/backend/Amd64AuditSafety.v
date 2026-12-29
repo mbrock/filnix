@@ -45,7 +45,7 @@ Definition granted_by_argument sy f a w p n need alignment :=
   exists root obj,
     parameter_root sy f root /\
     In root (root_registers a) /\
-    object_region (root_word w root) (m_regions (objects w)) = Some obj /\
+    object_region (root_id w root) (m_regions (objects w)) = Some obj /\
     root_word w root <= p /\ p + n <= r_end obj /\
     access_res (objects w) p (authority w root) n need alignment = Some ok.
 

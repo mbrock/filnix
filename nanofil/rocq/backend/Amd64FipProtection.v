@@ -97,7 +97,7 @@ Lemma forwarded_payload a b w u p n need alignment :
   admitted_payload a w p n need alignment.
 Proof.
   intros Pass (r & obj & Root & Found & Lo & Hi & Access).
-  destruct (Pass _ Root) as [Here Same]. rewrite Same in Found, Lo.
+  destruct (Pass _ Root) as [Here Same]. rewrite Same in Lo.
   exists r,obj. exact (conj Here (conj Found (conj Lo (conj Hi Access)))).
 Qed.
 
@@ -155,20 +155,21 @@ Qed.
 Lemma overlapping_grant a w x n need base obj :
   well_placed a w -> allowed a w x n need ->
   object_region base (m_regions (objects w)) = Some obj ->
-  x < r_end obj -> base < x + n ->
-  exists r al, In r (root_registers a) /\ root_word w r = base /\
-    base <= x /\ x + n <= r_end obj /\
+  x < r_end obj -> addr base < x + n ->
+  exists r al, In r (root_registers a) /\ root_word w r = addr base /\
+    addr base <= x /\ x + n <= r_end obj /\
     access_res (objects w) x (authority w r) n need al = Some ok.
 Proof.
   intros Layout Allowed Region End Start.
-  destruct Allowed as [Lo Hi _|Lo Hi _|r reg _ _ Found Lo Hi|r reg al Root Found Lo Hi Pass].
+  destruct Allowed as [Lo Hi _|Lo Hi _|r reg _ Root Found Lo Hi|r reg al Root Found Lo Hi Pass].
   - pose proof (frames_apart _ _ Layout _ _ Region). lia.
   - pose proof (threads_apart _ _ Layout _ _ Region). lia.
-  - pose proof (objects_apart _ _ Layout _ _ _ _ Found Region ltac:(lia)). lia.
-  - assert (Same : root_word w r = base).
-    { destruct (Z.eq_dec (root_word w r) base) as [Eq|Diff]; [exact Eq|].
-      pose proof (objects_apart _ _ Layout _ _ _ _ Found Region Diff). lia. }
-    rewrite Same in Found, Lo. rewrite Region in Found. injection Found as <-.
+  - pose proof (root_address _ _ _ Layout Root). pose proof (objects_apart _ _ Layout _ _ _ _ Found Region ltac:(intro Eq; rewrite Eq in *; lia)). lia.
+  - pose proof (root_address _ _ _ Layout Root) as Lower.
+    destruct (oid_eqb (root_id w r) base) eqn:Eq.
+    2: { apply oid_eqb_neq in Eq. pose proof (objects_apart _ _ Layout _ _ _ _ Found Region Eq). lia. }
+    apply oid_eqb_eq in Eq. rewrite Eq in Found, Lower. rewrite Region in Found. injection Found as <-.
+    assert (Same : root_word w r = addr base) by auto. rewrite Same in Lo.
     exists r,al. exact (conj Root (conj Same (conj Lo (conj Hi Pass)))).
 Qed.
 
@@ -180,9 +181,9 @@ Theorem profile_overlap area file rt link p w inside u pc v name suffix args op 
   touches op = Operand addr n need ->
   object_region base (m_regions (objects w)) = Some obj ->
   let x := effective_address addr v in
-  x < r_end obj -> base < x + n ->
-  exists r al, In r (root_registers (profile_bounds p)) /\ root_word w r = base /\
-    base <= x /\ x + n <= r_end obj /\
+  x < r_end obj -> Values.addr base < x + n ->
+  exists r al, In r (root_registers (profile_bounds p)) /\ root_word w r = Values.addr base /\
+    Values.addr base <= x /\ x + n <= r_end obj /\
     access_res (objects w) x (authority w r) n need al = Some ok.
 Proof.
   intros Safe At Ordinary Decode Touch Region x End Start.

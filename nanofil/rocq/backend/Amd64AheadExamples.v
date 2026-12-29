@@ -61,8 +61,8 @@ Definition ahead_state :=
     (fun _ => false) ahead_bytes
     (fun x => ((4048 <=? x) && (x <? 4096)) || ((8176 <=? x) && (x <? 8208))).
 Definition ahead_memory :=
-  mkMem ahead_bytes [mkRegion 8192 8208 Heap Live] (fun _ => CNone).
-Definition ahead_pointer := WPtr (mkPtr 8200 (Obj 8192)).
+  mkMem ahead_bytes [mkRegion (global_id 8192) 8208 Heap Live] (fun _ => CNone).
+Definition ahead_pointer := WPtr (mkPtr 8200 (Obj (global_id 8192))).
 Definition ahead_env := [(TAtom "p",ahead_pointer)].
 Definition bound_env := put (TAtom "q") ahead_pointer ahead_env.
 Definition loaded_env := put (TAtom "v") (WInt (34 * 256 + 17)) bound_env.
@@ -81,7 +81,7 @@ Proof.
   intros dst. eexists. eexists.
   refine (allocated_load_pair ge cfg (TAtom "entry") [last_store] ahead_return ahead_env
     ahead_memory (TAtom "p") (TAtom "q") (TAtom "q") None (TAtom "v") no_helpers hs
-    ahead_context 0 ahead_state 8200 8192 (Obj 8192) (fun _ => False) (PmReg HR11)
+    ahead_context 0 ahead_state 8200 8192 (Obj (global_id 8192)) (fun _ => False) (PmReg HR11)
     LdL L S64 16 Write 8 eq_refl _ _ eq_refl _ _ _ _ _ _ _).
   - unfold supported_check. lia.
   - cbn. lia.
@@ -95,11 +95,11 @@ Proof.
     cbn [mapped ahead_state]. apply orb_true_iff. left.
     rewrite andb_true_iff, Z.leb_le, Z.ltb_lt. lia.
   - split; [exists (PmReg HR10)|exists 24]; split; reflexivity.
-  - apply (ObjectOperand _ _ _ _ _ _ (mkRegion 8192 8208 Heap Live) false).
-    + constructor; try reflexivity; try discriminate; lia.
+  - apply (ObjectOperand _ _ _ _ _ (global_id 8192) (mkRegion (global_id 8192) 8208 Heap Live) false).
+    + constructor; try reflexivity; try discriminate; cbn [addr global_id]; lia.
     + reflexivity.
     + split; [right; change (4096 <= 8192); lia|].
-      intros a Range. cbn [r_end] in Range. split.
+      intros a Range. cbn [r_end addr global_id] in Range. split.
       * cbn [mapped ahead_state]. apply orb_true_iff. right.
         rewrite andb_true_iff, Z.leb_le, Z.ltb_lt. lia.
       * split; [reflexivity|]. cbn [m_bytes ahead_memory]. unfold ahead_bytes.
@@ -126,16 +126,16 @@ Proof.
   destruct (ahead_full_check ge cfg hs) as [out [post Pair]].
   pose proof (allocated_scheduled_pair ge cfg (TAtom "entry") [last_store] ahead_return
     ahead_env ahead_memory (TAtom "p") (TAtom "q") 16 Write 8 8 ahead_load
-    no_helpers hs ahead_context 0 ahead_state 8200 (Obj 8192) out ahead_memory
+    no_helpers hs ahead_context 0 ahead_state 8200 (Obj (global_id 8192)) out ahead_memory
     post eq_refl eq_refl ltac:(lia) ltac:(discriminate) Pair
     nm_empty Fuse.proofs_empty) as Scheduled.
   assert (Fit : Runtime.objects_fit (m_regions ahead_memory)).
-  { intros base r Region. cbn [ahead_memory m_regions object_region r_base] in Region.
-    destruct (8192 =? base) eqn:B; [|discriminate]. apply Z.eqb_eq in B.
-    injection Region as <-. cbn [r_end]. lia. }
+  { intros base r Region. cbn [ahead_memory m_regions object_region r_id] in Region.
+    destruct (oid_eqb (global_id 8192) base) eqn:B; [|discriminate]. apply oid_eqb_eq in B. subst base.
+    injection Region as <-. cbn [r_end addr global_id]. lia. }
   destruct (scheduled_forced_trap ge cfg (TAtom "entry") [] last_store [] ahead_return
-    ahead_env ahead_memory (TAtom "p") (TAtom "q") 16 Write 8 8 ahead_load 8200 (Obj 8192)
-    _ _ _ _ _ _ loaded_env ahead_memory (TAtom "q") (mkPtr 8200 (Obj 8192))
+    ahead_env ahead_memory (TAtom "p") (TAtom "q") 16 Write 8 8 ahead_load 8200 (Obj (global_id 8192))
+    _ _ _ _ _ _ loaded_env ahead_memory (TAtom "q") (mkPtr 8200 (Obj (global_id 8192)))
     0 15 (Validate.XWidth Wb) OutOfBounds Scheduled eq_refl eq_refl eq_refl ltac:(lia) Fit
     eq_refl (ForceStore ge loaded_env (TAtom "q") 15 Wb (Const 255) W 255
                ltac:(discriminate) eq_refl eq_refl)

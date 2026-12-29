@@ -160,7 +160,7 @@ Definition loaded (pm : placement) (e : env) (st : store) : Prop :=
 Record lframe : Type := mkLFrame {
   lf_fn : func;
   lf_store : store;
-  lf_locals : list (name * option Z);
+  lf_locals : list (name * option oid);
   lf_doomed : option reason;
   lf_at : point
 }.

@@ -65,7 +65,7 @@ Proof.
   intros n p b Bound addr low At Read Cap _. specialize (Packet n). unfold f in Packet. rewrite At,Bound in Packet.
   destruct Packet as [_ (lw & Word & [Null|Trace])].
   - rewrite Cap in Null. unfold object_cap in Null. destruct (readonly F b); discriminate.
-  - apply SelectRuntime.direct. change (incoming (Amd64AuditWorld.World v m (readonly F) (fun _ => CNone)) low = Some b) in Read.
+  - apply SelectRuntime.direct. change (incoming (Amd64AuditWorld.World v m (readonly F) (fun _ => CNone)) low = Some (Values.addr b)) in Read.
     rewrite Read in Word. injection Word as Eq. now subst lw.
 Qed.
 
@@ -76,8 +76,11 @@ Proof.
   destruct (lookup n (args_of _)) as [[k loc|addr low]|] eqn:L,(lookup n (bindings _ _)) as [[i|p|d]|] eqn:E; try exact Packet.
   destruct Packet as [Addr (lw & Read & Home)]. split; [exact Addr|]. exists lw. split; [exact Read|].
   destruct Home as [[[Root [Null|Keep]]|Redirect]|Fn]; [left; left; auto| |left; now right|now right].
-  left. left. split; [exact Root|]. inversion Root; subst; [now left|].
-  right. split; [exact Keep|]. apply (Sources n p lw E addr low L Read); [congruence|exact Keep].
+  left. left. split; [exact Root|]. destruct Keep as (key & Cap & Kept).
+  right. exists key. split; [exact Cap|]. split; [exact Kept|].
+  assert (AddrKey : lw = Values.addr key).
+  { inversion Root as [|i reg Found]; unfold object_cap in *; destruct (readonly F key); try congruence; destruct (readonly F i); congruence. }
+  apply (Sources n p key E addr low L); [now rewrite <- AddrKey|exact Cap|exact Kept].
 Qed.
 
 (** The caller cannot tell where the other file keeps its globals.
@@ -93,7 +96,7 @@ Definition cross_file_entry w md o c := let s := call_machine o in let f := call
   (forall n, outside_name md n -> imported w n = true /\ exists b, function_lower w n = Some b) /\
   (forall n lk a items, In (IData n lk a items) md -> existsb (name_eqb n) (imported_data_names w) = false) /\
   (forall n, value_only_import md n -> exists g flag obj, imported_data w n = Some (g,flag) /\
-    object_region (payload_base g) (m_regions (call_memory c)) = Some obj /\ r_kind obj = GlobalData /\ r_life obj = Live) /\
+    object_region (global_id (payload_base g)) (m_regions (call_memory c)) = Some obj /\ r_kind obj = GlobalData /\ r_life obj = Live) /\
   (local_objects f <> nil -> room (local_space w) (call_memory c) (budget (local_objects f)) /\
     forall v m t, represents_memory w v m -> local_change (local_space w) m t -> represents_memory w v t) /\
   In (IFunc f) md /\ variadic_func f = false /\

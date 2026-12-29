@@ -21,7 +21,7 @@ Open Scope list_scope.
 
 (** Each expected byte receives its own object-relative location, which
     [byte_ps] lists consecutively from offset o in object b. *)
-Definition byte_ps (b o : Z) (xs : list Z) : list (piece * pval) :=
+Definition byte_ps (b : oid) (o : Z) (xs : list Z) : list (piece * pval) :=
   zip_with (fun i x => (PByte b i, VByte x)) (seqZ o (Z.of_nat (length xs))) xs.
 
 (** A nonempty byte sequence separates into its first byte and the
@@ -47,7 +47,7 @@ Qed.
     byte lies within the object and contains its expected value. *)
 Lemma byte_ps_agree m b reg o xs i x :
   live_at m b reg -> all_agree m (byte_ps b o xs) -> xs !! i = Some x ->
-  m_bytes m (b + (o + Z.of_nat i)) = x /\ 0 <= o + Z.of_nat i /\ b + (o + Z.of_nat i) < r_end reg.
+  m_bytes m (addr b + (o + Z.of_nat i)) = x /\ 0 <= o + Z.of_nat i /\ addr b + (o + Z.of_nat i) < r_end reg.
 Proof.
   intros [E Lv] Ha Hx.
   pose proof (all_agree_elem _ _ _ _ Ha (list_elem_of_lookup_2 _ _ _ (byte_ps_lookup b o xs i x Hx)))
@@ -100,15 +100,15 @@ Qed.
     every nonzero byte followed by the terminating NUL.
     The predicate [string_ok] records these bounds, a positive object
     base, and an object end within the model's address space. *)
-Definition string_ok (p : ptr) (b : Z) (reg : region) (bytes : list Z) : Prop :=
-  (ptr_cap p = Obj b \/ ptr_cap p = Ro b) /\ 0 < b /\ b <= ptr_addr p /\
+Definition string_ok (p : ptr) (b : oid) (reg : region) (bytes : list Z) : Prop :=
+  (ptr_cap p = Obj b \/ ptr_cap p = Ro b) /\ 0 < addr b /\ addr b <= ptr_addr p /\
   ptr_addr p + Z.of_nat (length bytes) + 1 <= r_end reg /\ r_end reg <= 2 ^ 48 /\
   Forall (fun x => 0 < x < 256) bytes.
 
 (** Owning a string requires its enclosing object's lifetime and all
     bytes through the terminator, which [string_ps] collects as pieces. *)
-Definition string_ps (p : ptr) (b : Z) (reg : region) (bytes : list Z) : list (piece * pval) :=
-  (PLive b, VLive reg) :: byte_ps b (ptr_addr p - b) (bytes ++ [0]).
+Definition string_ps (p : ptr) (b : oid) (reg : region) (bytes : list Z) : list (piece * pval) :=
+  (PLive b, VLive reg) :: byte_ps b (ptr_addr p - addr b) (bytes ++ [0]).
 
 (** Agreement between the string's pieces and memory determines each
     byte read from its pointer, including the final NUL byte. *)
@@ -118,7 +118,7 @@ Lemma string_bytes m p b reg bytes :
 Proof.
   intros _ [Hl Ha] i x Hx. cbn [fst snd agree_piece] in Hl.
   destruct (byte_ps_agree _ _ _ _ _ _ _ Hl Ha Hx) as [Hv _].
-  replace (ptr_addr p + Z.of_nat i) with (b + (ptr_addr p - b + Z.of_nat i)) by lia. exact Hv.
+  replace (ptr_addr p + Z.of_nat i) with (addr b + (ptr_addr p - addr b + Z.of_nat i)) by lia. exact Hv.
 Qed.
 
 (** A string with owned, matching bytes satisfies [terminated_length],
@@ -186,14 +186,14 @@ Lemma string_ps_suffix p b reg bytes i :
   (i <= length bytes)%nat ->
   let q := mkPtr (ptr_addr p + Z.of_nat i) (ptr_cap p) in
   string_ps p b reg bytes =
-    (PLive b, VLive reg) :: byte_ps b (ptr_addr p - b) (take i bytes) ++
-      byte_ps b (ptr_addr q - b) (drop i bytes ++ [0]) /\
-  string_ps q b reg (drop i bytes) = (PLive b, VLive reg) :: byte_ps b (ptr_addr q - b) (drop i bytes ++ [0]).
+    (PLive b, VLive reg) :: byte_ps b (ptr_addr p - addr b) (take i bytes) ++
+      byte_ps b (ptr_addr q - addr b) (drop i bytes ++ [0]) /\
+  string_ps q b reg (drop i bytes) = (PLive b, VLive reg) :: byte_ps b (ptr_addr q - addr b) (drop i bytes ++ [0]).
 Proof.
   intros Hi q. split; [|reflexivity]. unfold string_ps. f_equal.
   rewrite <- (take_drop i bytes) at 1. rewrite <- app_assoc, byte_ps_app, length_take.
-  cbn [ptr_addr q]. replace (ptr_addr p - b + Z.of_nat (Nat.min i (length bytes)))
-    with (ptr_addr p + Z.of_nat i - b) by lia. reflexivity.
+  cbn [ptr_addr q]. replace (ptr_addr p - addr b + Z.of_nat (Nat.min i (length bytes)))
+    with (ptr_addr p + Z.of_nat i - addr b) by lia. reflexivity.
 Qed.
 
 (** Advancing within a string, including to its terminator, leaves a
@@ -219,7 +219,7 @@ Context `{!invGS_gen hlc Σ, !gen_heapGS piece pval Σ}.
 
 (** A caller owns a C string through [string], which combines its
     pointer bounds with ownership of the object lifetime and terminated bytes. *)
-Definition string (p : ptr) (b : Z) (reg : region) (bytes : list Z) : iProp Σ :=
+Definition string (p : ptr) (b : oid) (reg : region) (bytes : list Z) : iProp Σ :=
   ⌜string_ok p b reg bytes⌝ ∗ pts (string_ps p b reg bytes).
 
 (** String ownership guarantees that actual memory satisfies both
@@ -239,8 +239,8 @@ Qed.
 Lemma string_byte p b reg bytes i x :
   (bytes ++ [0]) !! i = Some x ->
   string p b reg bytes -∗
-  ⌜string_ok p b reg bytes⌝ ∗ live b reg ∗ ibyte b (ptr_addr p - b + Z.of_nat i) x ∗
-  (live b reg -∗ ibyte b (ptr_addr p - b + Z.of_nat i) x -∗ string p b reg bytes).
+  ⌜string_ok p b reg bytes⌝ ∗ live b reg ∗ ibyte b (ptr_addr p - addr b + Z.of_nat i) x ∗
+  (live b reg -∗ ibyte b (ptr_addr p - addr b + Z.of_nat i) x -∗ string p b reg bytes).
 Proof using Type.
   intros Hx. iIntros "[%Hok [Hl Hs]]". rewrite /live /ibyte /pts /=.
   iDestruct (big_sepL_lookup_acc with "Hs") as "[Hb Hk]"; [exact (byte_ps_lookup _ _ _ _ _ Hx)|].

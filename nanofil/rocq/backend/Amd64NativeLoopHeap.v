@@ -28,7 +28,7 @@ Local Opaque repeat_code.
 Definition count_frame m s :=
   64 <= entry_bp s /\
   (forall base reg, object_region base (m_regions m) = Some reg ->
-     Z.max base (r_end reg) <= entry_bp s - 64 \/ entry_bp s + 8 <= base - 16) /\
+     Z.max (addr base) (r_end reg) <= entry_bp s - 64 \/ entry_bp s + 8 <= addr base - 16) /\
   outside_headers m (effective_address (mkAddress RDI 16) s) 8.
 
 Definition count_runtime rt m s :=
@@ -111,13 +111,13 @@ Qed.
 Definition count_history m s v :=
   same_headers m s v \/ get_reg S64 RCX s = 0 \/ denied_count s v.
 
-Lemma header_flags_agree m ro s reg u v :
+Lemma header_flags_agree m ro s id reg u v :
   represents_headers m ro s ->
-  object_region (get_reg S64 RCX s) (m_regions m) = Some reg ->
+  addr id = get_reg S64 RCX s -> object_region id (m_regions m) = Some reg ->
   same_headers m u v ->
   read_at S8 (bytes u) (count_flags s) = read_at S8 (bytes v) (count_flags s).
 Proof.
-  intros Headers Region [_ Keep].
+  intros Headers Lower Region [_ Keep].
   pose proof (lower_range _ _ _ _ (Headers _ _ Region)).
   pose proof (get_reg_range S64 RCX s).
   symmetry. apply read_at_agree. intros i Range. apply (Keep _ _ Region).
@@ -134,8 +134,8 @@ Proof.
   - right. now left.
   - right. inversion Root as [|base reg Region].
     + left. reflexivity.
-    + right. unfold denied_count in *. rewrite <- (header_flags_agree m ro s reg u v)
-        by assumption. exact Denied.
+    + right. unfold denied_count in *. rewrite <- (header_flags_agree m ro s base reg u v)
+        by (auto; congruence). exact Denied.
 Qed.
 
 Record count_input rt s m ro c : Prop := {
@@ -182,7 +182,7 @@ Proof.
   pose proof (headers_at_operand _ _ _ _ _ _ Present Root eq_refl eq_refl B) as Input.
   pose proof (native_live _ _ _ _ 8 _ _ ltac:(lia) B Input Pass) as LiveNow.
   assert (Apart : separate_count_slot s).
-  { destruct LiveNow as (reg & flag & _ & Region & _ & _ & Lo & Hi).
+  { destruct LiveNow as (id & reg & flag & Lower & _ & Region & _ & _ & Lo & Hi).
     destruct Frame as [Bound [Space _]]. specialize (Space _ _ Region).
     unfold separate_count_slot, saved_count.
     assert (Range : entry_bp s < size_modulus S64) by (unfold entry_bp; apply wrap_range).

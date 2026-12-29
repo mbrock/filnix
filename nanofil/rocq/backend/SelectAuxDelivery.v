@@ -43,9 +43,9 @@ Proof.
   rewrite (proj1 (Keep _ (or_introl eq_refl))). intro NZ.
   rewrite (proj1 (Keep _ (or_intror (conj NZ (or_introl eq_refl))))). intros j Range.
   rewrite (proj1 (Keep _ (or_intror (conj NZ (or_intror (ex_intro _ j (conj Range eq_refl))))))).
-  destruct (Items NZ j Range) as [Z|[[Live [obj At]]|[Fn|[E Header]]]].
+  destruct (Items NZ j Range) as [Z|[(id & obj & EqId & Live & At)|[Fn|[E Header]]]].
   - now left.
-  - exact (More p o Old i I NZ j Range Live obj At).
+  - exact (More p o Old i I NZ j Range id EqId Live obj At).
   - right. right. now left.
   - right. right. right. split; [exact E|]. rewrite E in Header |- *. now apply (keep_singleton w s).
 Qed.

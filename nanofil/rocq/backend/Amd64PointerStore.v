@@ -47,14 +47,14 @@ Qed.
     can pass the write check. *)
 Lemma writable_destination cx s m a base c side :
   heap_operand cx s m a 8 base c side -> access_res m a c 8 Write 8 = Some ok ->
-  c = Obj base /\ exists r, object_region base (m_regions m) = Some r.
+  exists i, base = addr i /\ c = Obj i /\ exists r, object_region i (m_regions m) = Some r.
 Proof.
   intros Obj' Access. destruct Obj' as [|base r ro side H R Payload Prior].
   - discriminate Access.
   - destruct ro.
     + unfold access_res, cap_access_res, object_cap in Access. rewrite R in Access.
-      destruct ((base <=? a) && (a + 8 <=? r_end r)); discriminate.
-    + split; [reflexivity|]. now exists r.
+      destruct ((addr base <=? a) && (a + 8 <=? r_end r)); discriminate.
+    + exists base; repeat split. now exists r.
 Qed.
 
 (** The requirements depend only on the region we find in the IR.
@@ -63,7 +63,7 @@ Qed.
 Definition store_inputs rt cx s m p a base v (x : ptr) symbols thread off marking :=
   stored_pointer cx s v (ptr_addr x) (native_lower symbols (ptr_cap x)) /\
   encodable_cap symbols (ptr_cap x) /\
-  forall r, object_region base (m_regions m) = Some r ->
+  forall i r, base = addr i -> object_region i (m_regions m) = Some r ->
     store_requirements rt cx s m p a base r false v (native_lower symbols (ptr_cap x))
       thread off marking.
 
@@ -86,7 +86,7 @@ Theorem fused_pointer_store_correct rt hs cx b i s m p a base c side v x symbols
         run = Some (None,t,trace) /\
         Ops.pointer_store_effects a x m Validate.store_effects = Some (stored_mem m a x) /\
         store_trace rt s base thread (native_lower symbols (ptr_cap x)) marking trace /\
-        c = Obj base /\ exists r, object_region base (m_regions m) = Some r /\
+        exists id r, base = addr id /\ c = Obj id /\ object_region id (m_regions m) = Some r /\
           store_result cx s t m a base r false (ptr_addr x) symbols (ptr_cap x) off
     | Some (RTrap _) =>
         run = Some (Some (failure_label_aligned cx 8 Write 8),t,trace) /\ trace = [] /\
@@ -106,14 +106,14 @@ Proof.
   destruct (pointer_prefix rt hs cx s m p a base c side Write L E F Ptr Obj')
     as [u [Keep [B [A [C H]]]]].
   destruct (access_res m a c 8 Write 8) as [[[]|why|why]|] eqn:Access; try contradiction.
-  - destruct (writable_destination _ _ _ _ _ _ _ Obj' Access) as [Cap [r Region]].
+  - destruct (writable_destination _ _ _ _ _ _ _ Obj' Access) as (id & Lower & Cap & r & Region).
     destruct (Valid eq_refl) as [V [Enc Req]].
     destruct (store_operands _ _ _ _ _ _ _ _ _ Keep B Ptr V) as [Dest Val].
     destruct Keep as [M G]. destruct H as [Run [_ [Range _]]].
     assert (R : regs u RBP = regs s RBP) by (apply G; discriminate).
     pose proof (frame_placed_preserved cx s u F R M) as Placed.
     pose proof (store_requirements_kept _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-      B M R (Req r Region)) as Runtime.
+      B M R (Req id r Lower Region)) as Runtime.
     destruct (store_effects_correct rt (advance hs xs) cx b (decimal i) u m p a base r
       false v (ptr_addr x) symbols (ptr_cap x) thread off marking L E Placed C Range
       Dest Val Enc Runtime) as [t [trace [Store [Calls Result]]]].
@@ -121,7 +121,7 @@ Proof.
     + exact (flow_continue rt hs xs ys s u t [] trace None Run Store).
     + split; [reflexivity|]. split.
       * eapply store_trace_kept; eassumption.
-      * split; [exact Cap|]. exists r. split; [exact Region|].
+      * exists id,r. split; [exact Lower|]. split; [exact Cap|]. split; [exact Region|].
         eapply store_result_kept; eassumption.
   - exists u, []. split; [|auto]. apply flow_exit; [exact H|].
     apply avoids_raw_access.

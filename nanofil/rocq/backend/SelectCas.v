@@ -218,7 +218,8 @@ Proof.
       H Chain Body Room _ Placed Interior _).
     { intros next More. apply (Typed _ _ Ready). exists ticks,init,first. split; [exact Negative|].
       split; [exact Start|]. eapply SelectLiveness.append_core; [|exact More]. eapply SelectLiveness.append_core; [exact Path|now apply skip_locations]. }
-    intros last preSave mid v addr hit val obj next More Saved State Mapping Store Final Map' Local Keep Kept Found Alive Low High.
+    intros last preSave mid v addr hit val id obj next More Saved State Mapping Store Final Map' Local Keep EqId Kept Found Alive Low High.
+    rewrite EqId in Low.
     destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Reach More Current) as [Later Live].
     assert (Aftermath : active_frame w md os a c entry (cursor (fn x) preSave locals cs (b_label b) rest (b_jump b) (lc_mem next) fuel) mid /\
       resident w md c next mid /\ SelectLocalKeep.local_words (context x) (allocated_placement (fn x) (lowered x) (context x)) entry u mid).

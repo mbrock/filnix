@@ -25,9 +25,9 @@ Theorem imported_return w md rt c l v t K ro arrays n g flag :
   honest w rt -> imported_data w n = Some (g,flag) -> valid_call w name v -> borrows w c name v ->
   call_helper rt name v = Some t -> retained_on w md c l v K ro arrays ->
   rooted w K v o (lc_mem l) -> lock_state w (bytes v) (tls v) = released ->
-  exists (K' : Z -> Prop) (ro' : Z -> bool) arrays',
+  exists (K' : oid -> Prop) (ro' : oid -> bool) arrays',
     growth (lc_mem l) K K' ro ro' /\ retained_on w md c l t K' ro' arrays' /\
-    K' (payload_base g) /\ native_root (lc_mem l) ro' (payload_base g) (object_cap (payload_base g) flag).
+    K' (global_id (payload_base g)) /\ native_root (lc_mem l) ro' (payload_base g) (object_cap (global_id (payload_base g)) flag).
 Proof.
   intros name o Ready Prefix H Row Valid Loan Call State Roots Free.
   destruct (external_data_get _ _ H n g flag Row v t Valid Call) as (_ & _ & Survive & Publish & _).
@@ -43,5 +43,5 @@ Proof.
   destruct (Publish Free) as (_ & _ & Left & Right).
   destruct (data_at _ _ _ _ _ _ _ _ Next _ _ _ Row) as (_ & _ & Pair).
   destruct (Pair ltac:(lia) ltac:(lia)) as (_ & _ & Kept & RO & obj & Found & _).
-  split; [exact Kept|]. rewrite <- RO. now apply RegionRoot with obj.
+  split; [exact Kept|]. rewrite <- RO. exact (RegionRoot _ _ _ _ Found).
 Qed.

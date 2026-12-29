@@ -42,7 +42,7 @@ Proof.
   destruct Target as (_ & Grant & _).
   destruct (write_region _ _ _ _ Layout Grant) as (obj & Found & Start & End & _).
   destruct Zone as (_ & _ & _ & _ & _ & Apart).
-  specialize (Apart _ _ Found). unfold apart_words. lia.
+  specialize (Apart _ _ Found). pose proof (root_address _ _ _ Layout (proj1 Grant)). unfold apart_words. lia.
 Qed.
 
 Lemma shadow_contents v :

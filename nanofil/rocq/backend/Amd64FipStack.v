@@ -43,7 +43,7 @@ Record reserved area depth n w : Prop := {
   room_above : sp w + 8 <= ceiling area;
   thread_outside : thread w + 24 <= floor area \/ ceiling area <= thread w;
   heap_outside : forall b obj, object_region b (m_regions (objects w)) = Some obj ->
-    Z.max b (r_end obj) <= floor area \/ ceiling area <= b - 16
+    Z.max (addr b) (r_end obj) <= floor area \/ ceiling area <= addr b - 16
 }.
 
 Lemma frame_floor area depth n w :
@@ -85,7 +85,7 @@ Definition stack_poll area w rt :=
     kept_regs v t caller_saved /\ same_headers (objects w) v t /\
     (forall x, floor area <= x < ceiling area -> bytes t x = bytes v x) /\
     forall b obj, object_region b (m_regions (objects w)) = Some obj ->
-      forall x, b <= x < r_end obj -> bytes t x = bytes v x.
+      forall x, addr b <= x < r_end obj -> bytes t x = bytes v x.
 
 Theorem rooted_poll area a n w rt :
   reserved area (stack_depth a) n w -> stack_poll area w rt ->
@@ -117,7 +117,7 @@ Proof.
   pose proof (frame_size _ _ _ _ Layout). split.
   - apply caller_byte_outside; [exact Fit|].
     split; [lia|]. split; [pose proof (thread_outside _ _ _ _ Layout); lia|].
-    intros r obj _ _ Found. pose proof (heap_outside _ _ _ _ Layout _ _ Found). lia.
+    intros r obj Root _ Found. pose proof (root_address _ _ _ Fit Root). pose proof (heap_outside _ _ _ _ Layout _ _ Found). lia.
   - intros v t Thread Done. destruct (Contract _ _ Thread Done) as (_ & _ & Frame & _).
     apply Frame. lia.
 Qed.

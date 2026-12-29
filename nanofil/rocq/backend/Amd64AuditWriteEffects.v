@@ -108,7 +108,7 @@ Definition shadow_write_attempt a w storage v :=
   (exists c, Amd64NativeHeap.native_root (objects w) (read_only w) word c) /\
   metadata_zone a w p 8 /\
   exists root, store_address a w storage root v /\
-    isolated_slot w storage (root_word w root) p.
+    isolated_slot w storage (root_id w root) p.
 
 Lemma shadow_write_ready a w storage rt code pc v stack addr index op :
   well_placed a w -> store_layout a w storage ->

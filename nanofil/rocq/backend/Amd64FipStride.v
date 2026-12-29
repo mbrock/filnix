@@ -117,7 +117,7 @@ Definition caller_space file p height w :=
   0 <= base /\ sp w mod 16 = 8 /\
   (thread w + 24 <= base \/ sp w + 8 <= thread w) /\
   forall b obj, object_region b (m_regions (objects w)) = Some obj ->
-    Z.max b (r_end obj) <= base \/ sp w + 8 <= b - 16.
+    Z.max (Values.addr b) (r_end obj) <= base \/ sp w + 8 <= Values.addr b - 16.
 
 Lemma necessary_space area file p height w :
   stride area = required_stride file ->

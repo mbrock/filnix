@@ -32,10 +32,10 @@ Qed.
 
 Section Store.
 Context {rt os} (a : addresses rt (output_lines os)) (w : SelectRuntime.world) (md : Syntax.module)
-  (c : function_call) (s : machine) (l : lconfig) (base : Z) (ro : Z -> bool).
+  (c : function_call) (s : machine) (l : lconfig) (base : oid) (ro : oid -> bool).
 Let pm := function_placement (Abi.module_symbols md) (lf_fn (lc_frame l)).
 
-Record pending_store (K : Z -> Prop) arrays t : Prop := {
+Record pending_store (K : oid -> Prop) arrays t : Prop := {
   running : active_frame w md os a c s (physical l t) t;
   mapped_stack : backed c t;
   retained : retained_on w md c l t K ro arrays;

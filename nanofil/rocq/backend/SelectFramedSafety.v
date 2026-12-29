@@ -67,10 +67,10 @@ Definition suspend md cs ls parent c D :=
     in filc_runtime_inlines.h:480–496. A callee must therefore retain
     the objects that these entries name, even if no ordinary slot names
     them. Zero, function addresses and the free singleton need no region. *)
-Definition kept_entries w base s (K : Z -> Prop) m v K' m' := let h := top_link base s in
+Definition kept_entries w base s (K : oid -> Prop) m v K' m' := let h := top_link base s in
   forall p o, frame_chain s h (word_at s (h+8)) p o -> forall i, aux_index s (word_at s o) i ->
   let a := word_at s (p+16+8*i) in a <> 0 -> forall j, 0 <= j < word_at s a ->
-  let b := word_at s (a+8+8*j) in K b -> forall obj, object_region b (m_regions m) = Some obj ->
+  let b := word_at s (a+8+8*j) in forall id, addr id = b -> K id -> forall obj, object_region id (m_regions m) = Some obj ->
   classified w K' m' v b.
 
 Definition returned_slots w F c v K m := let h := top_link (outer F) v in
@@ -80,7 +80,7 @@ Definition returned_slots w F c v K m := let h := top_link (outer F) v in
 (** The IR reports the memory just before the final return. The caller
     sees that memory after the callee has released its own stack objects.
     The retained set may still contain the caller's stack objects. *)
-Definition delivery (run : genv -> config -> config -> Prop) (scan : (Z -> Prop) -> Prop) F w ge c pc v o m := exists fr fuel ir K ro arrays,
+Definition delivery (run : genv -> config -> config -> Prop) (scan : (oid -> Prop) -> Prop) F w ge c pc v o m := exists fr fuel ir K ro arrays,
   call_frame (call_function c) (call_arguments c) = Some fr /\ fuel < 0 /\
   run ge (mkConfig fr [] (call_memory c) fuel) ir /\ c_callers ir = [] /\ final ge ir o /\
   same_exit (Returned pc) o /\ invalidate_locals (fr_locals (c_frame ir)) (c_mem ir) = Some m /\

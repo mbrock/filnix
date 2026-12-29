@@ -295,7 +295,7 @@ End EmptyObject.
 Example empty_address : Validate.valid [IFunc EmptyObject.f] = Some true /\
   step EmptyObject.ge EmptyObject.initial = Next EmptyObject.at_alloc /\
   forall c, step_rel EmptyObject.ge EmptyObject.at_alloc c ->
-    lookup (TAtom "p") (fr_env (c_frame c)) <> Some (WPtr (mkPtr (2^64) (Obj (2^64)))).
+    lookup (TAtom "p") (fr_env (c_frame c)) <> Some (WPtr (mkPtr (2^64) (Obj (new_id (c_mem EmptyObject.at_alloc) (2^64))))).
 Proof.
   split; [vm_compute; reflexivity|]. split; [reflexivity|]. intros c S.
   inversion S as [a b NextStep|a q k base AllocStep FreshBase]; subst; [discriminate|].

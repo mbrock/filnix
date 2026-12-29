@@ -25,7 +25,7 @@ Proof.
   unfold access_res, cap_access_res.
   destruct c as [|base|base|f|name]; try discriminate;
     destruct (object_region base (m_regions m)) as [r|]; try discriminate;
-    destruct ((base <=? a) && (a + n <=? r_end r)); try discriminate;
+    destruct ((addr base <=? a) && (a + n <=? r_end r)); try discriminate;
     destruct rights; cbn [readonly_access_res]; try discriminate;
     intro H; injection H as H; apply Coverage.aligned_res_mod, H.
 Qed.

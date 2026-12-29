@@ -41,7 +41,7 @@ Proof.
   assert (Headers : represents_headers (objects (empty_root off old))
     (read_only (empty_root off old)) (initial (empty_root off old))).
   { intros b obj Found. destruct (range_object off old _ _ Found) as [-> ->].
-    constructor; try reflexivity; try discriminate; lia. }
+    constructor; try reflexivity; try discriminate; cbv [addr global_id]; lia. }
   destruct Stack as [Scalar Space Size Align Entry Low High Thread Heap].
   destruct Fit as [Extent Top ThreadTop Distinct Frames Threads Apart Small _ Roots].
   split.
@@ -90,7 +90,7 @@ Proof.
   intro Inside. split.
   - constructor.
     + split; [reflexivity|]. intros b obj Found x Span.
-      destruct (range_object off old _ _ Found) as [-> ->]. apply publish_apart. lia.
+      destruct (range_object off old _ _ Found) as [-> ->]. apply publish_apart. cbv [addr global_id] in *; lia.
     + intros x Span. apply publish_apart. change (4104 <= x < 4104+8) in Span. lia.
     + intros b obj Found Protected x Span.
       destruct (range_object off old _ _ Found) as [-> ->].

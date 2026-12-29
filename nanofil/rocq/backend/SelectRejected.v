@@ -30,6 +30,7 @@ Lemma data_header K m ro arrays v lw cap : heap_on K m ro arrays v ->
 Proof.
   intros Heap [[[Root Live]|(b & obj & Found & _ & _ & Eq & Cases)]|(n & Eq & _)] Data NZ.
   - destruct Root as [|b obj Found]; [contradiction|]. destruct Live as [Eq|Keep]; [destruct (ro b); discriminate|].
+    destruct Keep as (i & E & Keep). assert (i = b) by (unfold object_cap in E; destruct (ro i),(ro b); congruence). subst i.
     exists obj,(ro b). now apply (headers_on _ _ _ _ _ Heap).
   - destruct Cases as [[-> H]|[_ [H _]]]; do 2 eexists; exact H.
   - exact (False_rect _ (Data n Eq)).
@@ -42,7 +43,7 @@ Lemma pinned_function w K m ro v lw n : SelectRuntime.home_lower w K m ro v lw (
   SelectRuntime.function_lower w n = Some lw.
 Proof.
   intros [[(Root & _)|(b & obj & _ & _ & _ & Eq & _)]|(g & Eq & Pin & _)].
-  - inversion Root; subst. destruct (ro lw); discriminate.
+  - inversion Root as [|b]; subst. destruct (ro b); discriminate.
   - destruct (ro b); discriminate.
   - now injection Eq as ->.
 Qed.

@@ -91,12 +91,12 @@ Qed.
 (** The object invariant of the IR yields the size bound
     whenever the native header represents that object. *)
 Lemma header_fits_hull s base reg ro rs :
-  header_at s base reg ro -> object_region base rs = Some reg ->
+  header_at s (addr base) reg ro -> object_region base rs = Some reg ->
   objects_fit rs -> upper_word s - get_reg S64 RCX s <= 2 ^ 63.
 Proof.
   intros Header Region Fit. specialize (Fit _ _ Region).
   destruct Header as [Lower Range _ Upper _ _ _ _].
-  assert (Addr : effective_address (mkAddress RCX (-16)) s = base - 16).
+  assert (Addr : effective_address (mkAddress RCX (-16)) s = addr base - 16).
   { rewrite <- Lower. apply (header_displacement s 16). lia. }
   unfold upper_word. rewrite Addr, Lower, Upper. lia.
 Qed.

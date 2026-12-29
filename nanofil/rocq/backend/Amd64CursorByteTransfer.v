@@ -75,7 +75,7 @@ Definition caller_byte a entry code first steps loc root d :=
       inside_frame a w u loc /\ inside_frame a w u (PmSlot root) /\
       disjoint_locations loc root /\
       p = raw_address input d /\
-      cursor_grant (objects w) (mkPtr input (authority w RCX)) base p
+      cursor_grant (objects w) (mkPtr input (authority w RCX)) (root_id w RCX) p
         (XLoad (LdNarrow Ub)) Read /\
       exists l, nth_error code pc = Some l /\
         cursor_payload a w rt (hs tick pc) l v RCX S8 addr Read 1.

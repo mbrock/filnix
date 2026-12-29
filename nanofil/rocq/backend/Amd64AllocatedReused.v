@@ -119,7 +119,7 @@ Proof.
   apply fuse_reused_load in Fuse as [_ Bound].
   destruct (reused_load_step ge fr m pp q d k t delta z W Q Evidence Fit) as [Pass IR].
   fold a in Pass. split; [exact IR|].
-  destruct (allocated_reused_address rt hs rc s p (ptr_addr pp) base false delta L E F Ptr Bound)
+  destruct (allocated_reused_address rt hs rc s p (ptr_addr pp) (addr base) false delta L E F Ptr Bound)
     as [mid [Run [A [_ [B Keep]]]]]. fold a in A.
   destruct (reused_ready cx s mid m pp base a z Read 1 Object Keep B Pass)
     as [Acc [_ Data]]. rewrite <- A in Acc.
@@ -169,7 +169,7 @@ Proof.
   destruct (reused_store_step ge fr m pp q w delta v val k z W K Value Q Evidence Fit)
     as [Pass IR].
   fold a in Pass. split; [exact IR|].
-  destruct (allocated_reused_address rt hs rc s p (ptr_addr pp) base false delta L E F Ptr Bound)
+  destruct (allocated_reused_address rt hs rc s p (ptr_addr pp) (addr base) false delta L E F Ptr Bound)
     as [mid [Run [A [_ [B Keep]]]]]. fold a in A.
   destruct (reused_ready cx s mid m pp base a z Write 1 Object Keep B Pass)
     as [Acc [Apart _]]. rewrite <- A in Acc, Apart.
@@ -207,8 +207,8 @@ Theorem allocated_reused_pointer_load_correct rt hs rc b i single pr rest ge fr 
   Runtime.objects_fit (m_regions m) -> reused_object cx s m pp base ->
   slots_laid_out cx -> frame_encodable cx -> frame_placed cx s ->
   pointer_destination rc d l root ->
-  allocated_pointer rc s p (ptr_addr pp) base -> 16 <= base < 2 ^ 48 ->
-  shadow_at s base a (native_lower symbols (aux_at m a)) ->
+  allocated_pointer rc s p (ptr_addr pp) (addr base) -> 16 <= addr base < 2 ^ 48 ->
+  shadow_at s (addr base) a (native_lower symbols (aux_at m a)) ->
   Semantics.inst_step ge fr m src =
     Some (Semantics.IContinue (put d (WPtr x) e) (Semantics.fr_locals fr) m) /\
   exists u, run_flow rt hs (reinst_lines rc b (EPlain i (PInst op))) s = Some (None,u,[]) /\
@@ -218,14 +218,14 @@ Proof.
   apply fuse_reused_pointer_load in Fuse as [_ Bound].
   destruct (reused_pointer_load_step ge fr m pp q d delta Q Evidence Fit) as [Pass IR].
   fold a in Pass. split; [exact IR|].
-  destruct (allocated_reused_address rt hs rc s p (ptr_addr pp) base true delta L E F Ptr Bound)
+  destruct (allocated_reused_address rt hs rc s p (ptr_addr pp) (addr base) true delta L E F Ptr Bound)
     as [mid [Run [A [C [B Keep]]]]]. fold a in A.
   pose proof (reused_ready cx s mid m pp base a S64 Read 8 Object Keep B Pass) as Ready.
   set (xs := allocated_reused_prefix rc p true delta).
   set (ys := rraw_access rc b (decimal i)
     (ALoadPointer d 0 load_effects (AtValue (Tmp p)))).
   destruct (allocated_raw_pointer_load rt (advance hs xs) rc b (decimal i) s mid m p a
-    base d l root symbols L E F Dest Range Shadow Keep B A (C eq_refl) Ready)
+    (addr base) d l root symbols L E F Dest Range Shadow Keep B A (C eq_refl) Ready)
     as [u [Load Result]].
   exists u. split; [|exact Result].
   exact (flow_continue rt hs xs ys s mid u [] [] None Run Load).

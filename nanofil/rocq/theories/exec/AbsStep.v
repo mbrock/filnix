@@ -376,10 +376,10 @@ Qed.
 Lemma ainst_alloc_sound ρ B st e X d k al args st' :
   M ρ B st e X -> ainst (Let d k (Alloc al) args) st = Some st' ->
   exists n, map2_option (value_x ge e) [L] args = Some [WInt n] /\ 0 <= n <= max_allocation_size /\
-    forall base, 0 < base -> base mod Z.max al 16 = 0 -> base + (n + 15) / 16 * 16 <= 2 ^ 48 ->
+    forall base, 0 < addr base -> addr base mod Z.max al 16 = 0 -> addr base + (n + 15) / 16 * 16 <= 2 ^ 48 ->
       let N := Z.to_nat ((n + 15) / 16 * 16) in
-      let pl := mkPlace base (mkRegion base (base + (n + 15) / 16 * 16) Heap Live) false in
-      exists ρ', M ρ' (B ++ [pl]) st' (put d (WPtr (mkPtr base (Obj base))) e)
+      let pl := mkPlace base (mkRegion base (addr base + (n + 15) / 16 * 16) Heap Live) false in
+      exists ρ', M ρ' (B ++ [pl]) st' (put d (WPtr (mkPtr (addr base) (Obj base))) e)
                    (X ++ [Some (repeat 0 N, repeat CNone N)]).
 Proof using Hfn.
   intros HM. cbn [AbsRun.ainst].

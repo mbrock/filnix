@@ -568,8 +568,8 @@ Definition decode_module (t : term) : option module :=
 Definition ecap (c : cap) : term :=
   match c with
   | CNone => TAtom "none"
-  | Obj b => TApp "obj" [TInt b]
-  | Ro b => TApp "ro" [TInt b]
+  | Obj b => TApp "obj" [TInt (addr b)]
+  | Ro b => TApp "ro" [TInt (addr b)]
   | Fn f => TApp "fn" [f]
   | External n => TApp "ext" [n]
   end.

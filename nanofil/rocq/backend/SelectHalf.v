@@ -54,6 +54,7 @@ Proof.
   3: discriminate.
   - destruct Root as [|b obj Found]; [discriminate|].
     destruct Kept as [Bad|Kept]; [destruct (ro b); discriminate|].
+    destruct Kept as (i & EqCap & Kept). assert (i = b) by (unfold object_cap in EqCap; destruct (ro b), (ro i); congruence). subst i.
     pose proof (header_reloaded _ _ _ _ _ B M L (headers_on _ _ _ _ _ Heap b obj Kept Found)) as H.
     split; [pose proof (lower_range _ _ _ _ H); lia|]. exists pass. split; [exact Eq|].
     destruct (half_check_correct cx u m b obj (ro b) side n r al H Found Width) as (answer & Pass & D).
@@ -63,11 +64,11 @@ Proof.
         (header_reloaded _ _ _ _ _ B M L Header) Found Width) as (answer & Pass & D).
       rewrite Half in Pass. now injection Pass as <-.
     + exists false. split; [now rewrite (empty_access _ _ _ _ _ _ _ _ Found End (proj1 (proj1 Width)))|].
-      set (single := mkRegion lw lw GlobalData Freed).
+      set (single := mkRegion (global_id lw) lw GlobalData Freed).
       set (physical := mkMem (m_bytes m) [single] (m_aux m)).
-      assert (Here : object_region lw (m_regions physical) = Some single) by
-        (unfold physical,single; cbn [object_region m_regions r_base]; now rewrite Z.eqb_refl).
-      destruct (half_check_correct cx u physical lw single true side n r al
+      assert (Here : object_region (global_id lw) (m_regions physical) = Some single) by
+        (unfold physical,single; cbn [object_region m_regions r_id]; now rewrite oid_eqb_refl).
+      destruct (half_check_correct cx u physical (global_id lw) single true side n r al
         (header_reloaded _ _ _ _ _ B M L Header) Here Width) as (answer & Pass & D).
       cbn [half_passes object_cap] in Pass. rewrite Here in Pass. now injection Pass as <-.
 Qed.

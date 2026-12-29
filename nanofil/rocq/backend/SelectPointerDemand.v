@@ -12,7 +12,7 @@ Local Open Scope Z_scope.
 
 (** Adding a header to the retained set cannot invalidate a pointer
     in a suspended caller. Its slot still contains the same word. *)
-Lemma waiting_grow w md K (more : Z -> Prop) m ro u cs ls :
+Lemma waiting_grow w md K (more : Values.oid -> Prop) m ro u cs ls :
   (forall b, K b -> more b) -> Forall2 (waiting w md K m ro u) cs ls ->
   Forall2 (waiting w md more m ro u) cs ls.
 Proof.
@@ -55,7 +55,7 @@ Proof.
     exact (proj2 (Other e k Ne Al Value)).
 Qed.
 
-Theorem pointer_demands w md K (more : Z -> Prop) m ro u v f st out locals before after entry rc off lw cap :
+Theorem pointer_demands w md K (more : Values.oid -> Prop) m ro u v f st out locals before after entry rc off lw cap :
   let pm := lo_place (layout_of md) f in
   let first := mkLFrame f st locals None before in let last := mkLFrame f out locals None after in
   demands w md K m ro u first (get_reg S64 RBP u) [] ->

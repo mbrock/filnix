@@ -21,7 +21,7 @@ Theorem ensure_array_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_co
     w md K ro arrays s f st locals cs b ins j m fuel pl rc base block index v addr :
   let code := output_lines os in let cut := cuts os md in let l := at_inst f st locals cs b ins j m fuel in
   let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) cut rep c in
-  store_site_by a mode w md c f pl rc base m -> pending_store a w md c s l base ro K arrays u -> get_reg S64 RCX u = base ->
+  store_site_by a mode w md c f pl rc base m -> pending_store a w md c s l base ro K arrays u -> get_reg S64 RCX u = Values.addr base ->
   unique_labels code = true -> reaches mode c pc u ->
   placed_at code pc (rpointer_store_effect rc block index v addr AuxEnsure) ->
   (forall i, (pc < i < pc+10)%nat -> cut i = false) ->
@@ -37,10 +37,10 @@ Proof.
   pose proof (destination _ _ _ _ _ _ _ _ _ _ _ Pending K (current_roots _ _ _ _ _ _ _ _ _ _ _ Pending)) as Keep.
   pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap base obj Keep Found)) as Range.
   destruct (array_on _ _ _ _ _ Heap base obj Keep Found) as [Map Eq].
-  assert (Own : FileCall.owned c m u (base-8) 8 Read).
-  { eapply (original_header w md c l u K ro arrays base (object_cap base (ro base)) u (base-8) 8 obj);
+  assert (Own : FileCall.owned c m u (Values.addr base-8) 8 Read).
+  { eapply (original_header w md c l u K ro arrays base (object_cap base (ro base)) u (Values.addr base-8) 8 obj);
       [exact Ret| |exact Found|reflexivity|reflexivity|reflexivity|lia|lia].
-    left. left. split; [exact (RegionRoot _ _ _ _ Found)|now right]. }
+    left. left. split; [exact (RegionRoot _ _ _ _ Found)|right; now exists base]. }
   set (done := local_label (rc_cx rc) block index "haveaux").
   change (placed_at code pc ((aux_of_lower ++ [ins0 "jnz" [sym done]]) ++ slot_load (rc_cx rc) KThread "rdi" ++
     [Layout.ins "lea" "q" [Layout.mem (-16) "rcx";reg "rsi"];ins0 "call" [plt ensure_helper];
@@ -52,7 +52,7 @@ Proof.
   replace (pc+4+1+4)%nat with (pc+9)%nat in Save by lia.
   pose proof (Four 3%nat _ eq_refl) as Label. pose proof (local_target _ _ _ Labels Label) as Target.
   replace (S (pc+4+1+3)) with (pc+9)%nat in Target by lia.
-  eapply (ensure_test_by a mode ge (layout_of md) cut rep c l pc u base done (pc+9)%nat);
+  eapply (ensure_test_by a mode ge (layout_of md) cut rep c l pc u (Values.addr base) done (pc+9)%nat);
     [exact Reach|exact Test|exact Target|intros; apply Inside; lia|exact C|exact Range|exact Map|exact Own|].
   intros i y Route Arrive (B & M & R) D.
   assert (Y : pending_store a w md c s l base ro K arrays y).
@@ -63,21 +63,21 @@ Proof.
     intros Start Lines Arg TLS. rewrite Inside by lia.
     destruct (placed_cons _ _ _ _ Lines) as [Lea Calls]. destruct (placed_cons _ _ _ _ Calls) as [Call Tail].
     destruct (placed_cons _ _ _ _ Tail) as [Mov Last]. destruct (placed_cons _ _ _ _ Last) as [End _].
-    set (p := set_reg S64 RDI (tls s) y). set (q := set_reg S64 RSI (base-16) p).
+    set (p := set_reg S64 RDI (tls s) y). set (q := set_reg S64 RSI (Values.addr base-16) p).
     eapply advance_by with (i:=Amd64AuditDecode.Lea (mkAddress RCX (-16)) RSI);
       [exact Start|exact Lea|apply ordinary_here; discriminate|reflexivity|reflexivity|discriminate|].
     intro h. exists None,(S (S (pc+4))),q. split.
-    { assert (CX : get_reg S64 RCX p = base).
+    { assert (CX : get_reg S64 RCX p = Values.addr base).
       { unfold p. rewrite get_set_reg_other by discriminate. unfold get_reg in *. now rewrite R by discriminate. }
       change (Some (Continue None,set_reg S64 RSI (wrap S64 (get_reg S64 RCX p + -16)) p) = Some (Continue None,q)).
-      rewrite CX,wrap_small; [reflexivity|change (0 <= base + -16 < 2^64); lia]. }
+      rewrite CX,wrap_small; [reflexivity|change (0 <= Values.addr base + -16 < 2^64); lia]. }
     split; [reflexivity|]. intro Go. exists l. split; [apply rt_refl|rewrite Inside by lia].
     assert (Q : pending_store a w md c s l base ro K arrays q).
     { eapply scratch_store; [exact Ready|exact Arg|reflexivity|reflexivity|]. intros. now apply regs_set_reg_other. }
     eapply slow_store_by with (name:=ensure_helper); [exact Site|exact Q| | |exact Go|exact Call|].
     + unfold tls,q. rewrite get_set_reg_other by discriminate. exact TLS.
     + left. split; [reflexivity|]. unfold reg64_at,q. rewrite get_set_reg_same by easy.
-      rewrite wrap_small; [lia|change (0 <= base-16 < 2^64); lia].
+      rewrite wrap_small; [lia|change (0 <= Values.addr base-16 < 2^64); lia].
     + intros z K' arr At After Words Result _. destruct (Result eq_refl) as [Value NZ].
       rewrite Inside by lia. eapply advance_by with (i:=Ordinary (IMov S64 (SReg RAX) RDX));
         [exact At|exact Mov|apply ordinary_here; discriminate|reflexivity|reflexivity|discriminate|].

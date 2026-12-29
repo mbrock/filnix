@@ -72,7 +72,7 @@ Qed.
 Lemma write_region a w root p :
   well_placed a w -> write_grant a w root p ->
   exists obj,
-    object_region (root_word w root) (m_regions (objects w)) = Some obj /\
+    object_region (root_id w root) (m_regions (objects w)) = Some obj /\
     root_word w root <= p /\ p + 8 <= r_end obj /\ p mod 8 = 0.
 Proof.
   intros Layout (Root & Pass). pose proof (access_aligned _ _ _ _ _ _ Pass) as Aligned.
@@ -80,7 +80,7 @@ Proof.
   unfold access_res, cap_access_res in Pass.
   destruct (object_region _ _) as [obj|] eqn:Region; [|discriminate].
   destruct ((_ <=? _) && (_ <=? _)) eqn:Inside; [|discriminate].
-  rewrite andb_true_iff, !Z.leb_le in Inside. exists obj. tauto.
+  rewrite andb_true_iff, !Z.leb_le in Inside. rewrite (root_address _ _ _ Layout Root) in Inside. exists obj. tauto.
 Qed.
 
 (** ## Storage supplied by the caller
@@ -91,11 +91,11 @@ Qed.
     lower words, since an odd word would designate a box. *)
 
 Definition separate_shadow w storage b obj :=
-  let lo := array_base storage b in
-  let hi := lo + shadow_extent b obj in
+  let lo := array_base storage (addr b) in
+  let hi := lo + shadow_extent (addr b) obj in
   (forall c other, object_region c (m_regions (objects w)) = Some other -> b <> c ->
-     array_base storage c <> 0 ->
-     hi <= array_base storage c \/ array_base storage c + shadow_extent c other <= lo) /\
+     array_base storage (addr c) <> 0 ->
+     hi <= array_base storage (addr c) \/ array_base storage (addr c) + shadow_extent (addr c) other <= lo) /\
   (forall box, allocated_box storage box -> hi <= box \/ box + 16 <= lo).
 
 Record store_layout a w storage : Prop := {
@@ -104,8 +104,8 @@ Record store_layout a w storage : Prop := {
   writable_array : forall root p, write_grant a w root p ->
     let b := root_word w root in
     array_base storage b <> 0 /\
-    forall obj, object_region b (m_regions (objects w)) = Some obj ->
-      separate_shadow w storage b obj
+    forall obj, object_region (root_id w root) (m_regions (objects w)) = Some obj ->
+      separate_shadow w storage (root_id w root) obj
 }.
 
 Definition write_lower_input a w l :=
@@ -167,24 +167,26 @@ Proof.
   cbn [address_base address_displacement].
   rewrite Z.add_0_r, wrap_add_l, Index, wrap_add_r, Base, Lower.
   apply wrap_small.
+  rewrite <- (root_address _ _ _ Layout (proj1 Grant)) in Present, Start |- *.
   pose proof (slot_bounds _ _ _ _ _ _ (store_metadata _ _ _ Metadata) Found Present Start End).
   unfold shadow_slot in *. change (size_modulus S64) with (2^64). lia.
 Qed.
 
 Definition isolated_slot w storage b slot :=
   (forall c other, object_region c (m_regions (objects w)) = Some other -> b <> c ->
-     array_base storage c <> 0 ->
-     slot+8 <= array_base storage c \/ array_base storage c + shadow_extent c other <= slot) /\
+     array_base storage (addr c) <> 0 ->
+     slot+8 <= array_base storage (addr c) \/ array_base storage (addr c) + shadow_extent (addr c) other <= slot) /\
   (forall box, allocated_box storage box -> slot+8 <= box \/ box + 16 <= slot).
 
 Lemma shadow_destination_zone a w storage v root :
   well_placed a w -> store_layout a w storage -> store_address a w storage root v ->
   metadata_zone a w (shadow_destination v) 8 /\
-  isolated_slot w storage (root_word w root) (shadow_destination v).
+  isolated_slot w storage (root_id w root) (shadow_destination v).
 Proof.
   intros Layout Metadata (_ & Grant & Present & At).
   destruct (write_region _ _ _ _ Layout Grant) as (obj & Found & Start & End & _).
   destruct (writable_array _ _ _ Metadata _ _ Grant) as [_ Unique].
+  rewrite <- (root_address _ _ _ Layout (proj1 Grant)) in Present, At, Start.
   destruct (Unique _ Found) as [Arrays Boxes].
   destruct (array_zone _ _ _ (store_metadata _ _ _ Metadata) _ _ Found Present)
     as (Lo & Size & Hi & Stack & Thread & Objects).

@@ -36,19 +36,20 @@ Theorem read_pair w md c l u v K ro arrays rt base cap x :
 Proof.
   intros m outer H Ready Before Root Pass Map Private High Addr Base Valid Loan.
   destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ (retained_heap _ _ _ _ _ _ _ _ Before) Root ltac:(lia) Pass)
-    as (obj & Kept & Found & Low & End & Cap).
+    as (id & obj & EqId & Kept & Found & Low & End & Cap).
   pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready Before Map Private) as State.
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
-  assert (Source : lower_on K m ro v base cap).
-  { rewrite Cap. left. left. split; [eapply RegionRoot; exact Found|now right]. }
+  assert (Source : lower_on K m ro v (addr id) cap).
+  { rewrite Cap. left. left. split; [eapply RegionRoot; exact Found|right; now exists id]. }
   pose proof (atomic_read_ok _ _ H c v K m ro arrays Valid Loan (history_at _ _ _ _ _ _ _ _ State) Heap) as Return.
-  cbn zeta in Return. rewrite Addr,Base,<- Cap in Return.
-  destruct (Return Kept Pass) as (t & Call & Mapped & Bytes & AX & DX).
-  pose proof (shadows_on _ _ _ _ _ Heap base obj Kept Found x
+  cbn zeta in Return. specialize (Return id). rewrite Addr,Base,EqId,<- Cap in Return.
+  destruct (Return eq_refl Kept Pass) as (t & Call & Mapped & Bytes & AX & DX).
+  rewrite EqId in Low.
+  pose proof (shadows_on _ _ _ _ _ Heap id obj Kept Found x
     (conj Low (conj End (access_aligned _ _ _ _ _ _ Pass)))) as Shadow.
   assert (Entry : lower_on K m ro v (reg64_at t RDX) (aux_at m x) /\
-    (aux_at m x = CNone \/ arrays base <> 0 /\ read_at S64 (bytes v) (arrays base + (x-base)) = reg64_at t RDX)).
-  { unfold shadow_on in Shadow. fold m in Shadow. rewrite DX. destruct (arrays base =? 0) eqn:Null.
+    (aux_at m x = CNone \/ arrays id <> 0 /\ read_at S64 (bytes v) (arrays id + (x-addr id)) = reg64_at t RDX)).
+  { unfold shadow_on in Shadow. fold m in Shadow. rewrite DX. destruct (arrays id =? 0) eqn:Null.
     - rewrite Shadow. split; [left; left; split; [constructor|now left]|now left].
     - split; [exact (proj2 (proj2 (proj2 (proj2 Shadow))))|right; split; [now apply Z.eqb_neq|reflexivity]]. }
   destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ State Source Pass (proj1 Entry) (proj2 Entry))

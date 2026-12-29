@@ -14,16 +14,16 @@ Definition start := mkFunctionCall (call_label caller) ArenaEntry.f [] memory Ar
 Definition w := SelectRuntime.World (valid_call model) (borrows model) (fun _ m => m = memory)
   (lock_state model) (getter_pair model) table [] 2064 (fun _ => None) (fun _ => None) (fun _ => false) [] slot (0,0).
 
-Lemma only b r : object_region b (m_regions memory) = Some r -> b = 64 /\ r = obj.
+Lemma only b r : object_region b (m_regions memory) = Some r -> b = global_id 64 /\ r = obj.
 Proof.
-  cbn [memory m_regions object_region obj r_base]. destruct (Z.eqb_spec 64 b); [intros E; injection E as <-; auto|discriminate].
+  cbn [memory m_regions object_region obj r_id]. destruct (oid_eqb (global_id 64) b) eqn:E; [apply oid_eqb_eq in E; intuition congruence|discriminate].
 Qed.
 
-Lemma storage ro : ro 64 = false -> private_heap ArenaEntry.s (fun _ => True) memory ro (fun _ => 0) state.
+Lemma storage ro : ro (global_id 64) = false -> private_heap ArenaEntry.s (fun _ => True) memory ro (fun _ => 0) state.
 Proof.
   intros Flag t Map Change. apply heap_on_all. eapply heap_outside; [|exact Map|].
   - destruct published_hit as (_ & _ & _ & _ & Heap). constructor.
-    + intros b r Found. destruct (only _ _ Found) as [-> ->]. rewrite Flag. exact (headers_on _ _ _ _ _ Heap 64 obj I eq_refl).
+    + intros b r Found. destruct (only _ _ Found) as [-> ->]. rewrite Flag. exact (headers_on _ _ _ _ _ Heap (global_id 64) obj I eq_refl).
     + intros b r d other. exact (disjoint_on _ _ _ _ _ Heap b r d other I I).
     + intros b r. exact (payload_on _ _ _ _ _ Heap b r I).
     + intros b r. exact (mapped_on _ _ _ _ _ Heap b r I).
@@ -41,10 +41,10 @@ Qed.
 Lemma publish : cache_effect w start end_name ArenaEntry.s state.
 Proof.
   intros K m ro arrays Eq _ Cold Old Apart Rules. change (m = memory) in Eq. subst m.
-  set (next := fun b => if b =? 64 then false else ro b).
+  set (next := fun b => if oid_eqb b (global_id 64) then false else ro b).
   exists (fun _ => True),next,(fun _ => 0). split.
-  - intros b Keep. split; [exact I|]. unfold next. destruct (Z.eqb_spec b 64) as [->|]; [|reflexivity].
-    exact (readonly_flag _ _ _ _ (headers_on _ _ _ _ _ (Old state eq_refl ltac:(intros x _; split; reflexivity)) 64 obj Keep eq_refl)).
+  - intros b Keep. split; [exact I|]. unfold next. destruct (oid_eqb b (global_id 64)) eqn:E; [apply oid_eqb_eq in E; subst b|reflexivity].
+    exact (readonly_flag _ _ _ _ (headers_on _ _ _ _ _ (Old state eq_refl ltac:(intros x _; split; reflexivity)) (global_id 64) obj Keep eq_refl)).
   - split.
     + intros n g flag Entry. destruct (published_entry _ _ _ Entry) as (-> & -> & ->).
       split; [reflexivity|]. split; [reflexivity|]. intros _ _. repeat split. exists obj. easy.
@@ -68,7 +68,7 @@ Qed.
 
 Example growth : registration slot w start (fun _ => False) (fun _ => false) /\
   frame_unchanged slot ArenaEntry.s state /\ word_at ArenaEntry.s 16 = 0 /\
-  exists K ro arrays, K 64 /\ cache_state w K memory ro state /\ separated slot K memory arrays.
+  exists K ro arrays, K (global_id 64) /\ cache_state w K memory ro state /\ separated slot K memory arrays.
 Proof.
   split.
   - split.

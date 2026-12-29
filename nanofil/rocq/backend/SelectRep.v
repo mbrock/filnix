@@ -21,7 +21,7 @@ Local Open Scope Z_scope.
 Definition stack s := get_reg S64 RSP s.
 Definition tls s := get_reg S64 RDI s.
 Definition limit s := read_at S64 (bytes s) (tls s).
-Definition arrays_of s := aux_address (bytes s).
+Definition arrays_of s i := aux_address (bytes s) (addr i).
 
 (** A cold getter needs three words below the stack limit. The call
     saves its return address, the getter saves RBX, and the initializer
@@ -79,10 +79,10 @@ Arguments call_roots {T} a w _ r _.
 
 (** The caller chooses one footprint. The runtime checks its roots
     and published caches against that same choice through [accept]. *)
-Definition caller_for T (accept : (Z -> Prop) -> (Z -> bool) -> Prop) bounds w := placed_call T bounds w /\
+Definition caller_for T (accept : (oid -> Prop) -> (oid -> bool) -> Prop) bounds w := placed_call T bounds w /\
   (exists K, private_heap (initial w) K (objects w) (read_only w) (arrays_of (initial w)) (initial w) /\
     (forall x, reserved (initial w) x -> forall b obj, K b -> object_region b (m_regions (objects w)) = Some obj ->
-      (x < b - 16 \/ Z.max b (r_end obj) <= x) /\ ~ in_array (arrays_of (initial w)) b obj x) /\
+      (x < addr b - 16 \/ Z.max (addr b) (r_end obj) <= x) /\ ~ in_array (arrays_of (initial w)) b obj x) /\
     accept K (read_only w)) /\
   limit (initial w) < sp w - stack_depth bounds + 16 /\
   backing (limit (initial w) - stack_slack) w.
@@ -185,8 +185,8 @@ Definition owned (s : machine) (m : mem) (p n : Z) (r : rights) :=
   (limit s - stack_slack <= p /\ p + n <= stack s + 8 /\ (r = Write -> p + n <= stack s)) \/
   (tls s <= p /\ p + n <= tls s + 24 /\ (r = Write -> p = tls s + 16 /\ n = 8)) \/
   exists b obj, object_region b (m_regions m) = Some obj /\
-    ((r = Read /\ b - 16 <= p /\ p + n <= b) \/
-     (arrays_of s b <> 0 /\ arrays_of s b <= p /\ p+n <= arrays_of s b + (r_end obj-b))).
+    ((r = Read /\ addr b - 16 <= p /\ p + n <= addr b) \/
+     (arrays_of s b <> 0 /\ arrays_of s b <= p /\ p+n <= arrays_of s b + (r_end obj-addr b))).
 
 (** When a memory check fails, the machine must report the same reason
     as the IR. The reporter receives the address in RDI and the [[lower]]
@@ -251,18 +251,18 @@ Arguments entry_placed {T a w} _ _.
 (** The caller separates the packet from the arrays in the heap it
     actually lends. A different choice of retained objects need not
     describe this call. *)
-Definition stack_inputs_for f w (K : Z -> Prop) := forall i, In (LocStack i) (inputs f) ->
+Definition stack_inputs_for f w (K : oid -> Prop) := forall i, In (LocStack i) (inputs f) ->
   let a := sp w + 8 + 8*i in
   0 <= i /\ a + 8 <= size_modulus S64 /\
   forall x, a <= x < a + 8 -> mapped (initial w) x = true /\
     ~ reserved (initial w) x /\ forall b obj, K b -> object_region b (m_regions (objects w)) = Some obj ->
       ~ in_array (arrays_of (initial w)) b obj x.
 
-Definition admission T (accept : (Z -> Prop) -> (Z -> bool) -> Prop) f bounds w :=
+Definition admission T (accept : (oid -> Prop) -> (oid -> bool) -> Prop) f bounds w :=
   entry_check T bounds w /\
   (exists K, private_heap (initial w) K (objects w) (read_only w) (arrays_of (initial w)) (initial w) /\
     (forall x, reserved (initial w) x -> forall b obj, K b -> object_region b (m_regions (objects w)) = Some obj ->
-      (x < b - 16 \/ Z.max b (r_end obj) <= x) /\ ~ in_array (arrays_of (initial w)) b obj x) /\
+      (x < addr b - 16 \/ Z.max (addr b) (r_end obj) <= x) /\ ~ in_array (arrays_of (initial w)) b obj x) /\
     stack_inputs_for f w K /\ accept K (read_only w)) /\
   limit (initial w) - stack_slack + 8 <= sp w /\ backing (limit (initial w) - stack_slack) w.
 
@@ -290,10 +290,10 @@ Definition owned c m v p n (r : rights) :=
     stack s + 8 + 8*i <= p /\ p+n <= stack s + 16 + 8*i) \/
   (r = Read /\ exists K ro arrays lw obj, heap_on K m ro arrays v /\
     object_region lw (m_regions m) = Some obj /\
-    lower_on K m ro v lw (Amd64Checks.object_cap lw (ro lw)) /\ lw - 16 <= p /\ p+n <= lw) \/
+    lower_on K m ro v (addr lw) (Amd64Checks.object_cap lw (ro lw)) /\ addr lw - 16 <= p /\ p+n <= addr lw) \/
   (exists b obj, object_region b (m_regions m) = Some obj /\
     (exists K ro arrays, heap_on K m ro arrays v /\ K b) /\
-    arrays_of v b <> 0 /\ arrays_of v b <= p /\ p+n <= arrays_of v b + (r_end obj-b)) \/
+    arrays_of v b <> 0 /\ arrays_of v b <= p /\ p+n <= arrays_of v b + (r_end obj-addr b)) \/
   (n = 8 /\ exists i, 0 <= i < 32 /\
     (p = tls s + thread_cc_inline_buffer + 8*i \/ p = tls s + thread_cc_inline_aux_buffer + 8*i)).
 
@@ -441,7 +441,7 @@ Definition encodes (c : cell) x :=
     argument. If the program frees the object, the collector can
     replace that address with a marker for freed objects. *)
 Definition entry_encoding (T : FileCall.table) c x := match c with
-  | CCap cap => match cap with CNone => x = 0 | Obj b | Ro b => x = b | Fn n => T n = Some x | _ => False end
+  | CCap cap => match cap with CNone => x = 0 | Obj b | Ro b => x = addr b | Fn n => T n = Some x | _ => False end
   | _ => encodes c x end.
 
 Example wide_spill : encodes (CNarrow 1) 4294967297.
@@ -695,7 +695,7 @@ Lemma payload_store pm rc s m ro arrays st v lw c a z al x :
     (set_bytes (write_at z (bytes v) a x) v).
 Proof.
   intros Space Saved [Homes Frame] Root Pass.
-  destruct (checked_range _ _ _ _ _ _ _ _ Root Pass) as (obj & Found & Lo & Hi).
+  destruct (checked_range _ _ _ _ _ _ _ _ Root Pass) as (i0 & obj & Eq & Found & Lo & Hi).
   assert (Away : forall p, (forall i, 0 <= i < 8 -> outside m arrays (p+i)) ->
     p + 8 <= a \/ a + Z.of_nat (size_bytes z) <= p).
   { intros p Clear. pose proof (Clear 0 ltac:(lia) _ _ Found) as [First _].

@@ -10,15 +10,15 @@ From Backend Require Import Plan Layout Amd64Word Amd64Machine Amd64Checks Amd64
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Definition actuals g xs b := firstn (length (fn_params g)) xs ++ [hidden xs b].
+Definition actuals m g xs b := firstn (length (fn_params g)) xs ++ [hidden m xs b].
 
-Lemma body_bindings g xs b : variadic_func g = true -> (length (fn_params g) <= length xs)%nat ->
-  bindings (private_body g) (actuals g xs b) =
-    put va_snapshot (hidden xs b) (bindings g (firstn (length (fn_params g)) xs)).
+Lemma body_bindings m g xs b : variadic_func g = true -> (length (fn_params g) <= length xs)%nat ->
+  bindings (private_body g) (actuals m g xs b) =
+    put va_snapshot (hidden m xs b) (bindings g (firstn (length (fn_params g)) xs)).
 Proof.
   intros Var Enough. unfold bindings,actuals,private_body. cbn [fn_params]. unfold Abi.body_params. rewrite Var.
   assert (Join : forall (ps : list (class * name)) (ys : list Values.word), length ps = length ys ->
-    combine (ps ++ [(P,va_snapshot)]) (ys ++ [hidden xs b]) = combine ps ys ++ [((P,va_snapshot),hidden xs b)]).
+    combine (ps ++ [(P,va_snapshot)]) (ys ++ [hidden m xs b]) = combine ps ys ++ [((P,va_snapshot),hidden m xs b)]).
   { induction ps; intros [|x ys] Eq; try discriminate; [reflexivity|]. cbn. f_equal. apply IHps. now injection Eq. }
   rewrite Join,fold_left_app; [reflexivity|rewrite length_firstn; lia].
 Qed.
@@ -38,9 +38,9 @@ Lemma packet w md c l v K ro arrays m xs b rc s u e R args raw g :
   packed rc s u e R args xs raw -> map fst ps = firstn n (map arg_class args) ->
   variadic_func g = true -> (n <= length xs)%nat -> lc_mem l = promoted m xs b ->
   (xs <> [] -> fresh m (packet_request xs) b) -> (xs = [] -> b = 0) ->
-  (xs <> [] -> K b /\ ro b = true) -> retained_on w md c l v K ro arrays ->
+  (xs <> [] -> K (Memory.new_id m b) /\ ro (Memory.new_id m b) = true) -> retained_on w md c l v K ro arrays ->
   exists more arr zs, (forall d, K d -> more d) /\ retained_on w md c l v more ro arr /\
-    delivered (home_lower w more (lc_mem l) ro v) (fn_params body) (actuals g xs b) (zs ++ [b;b]) /\
+    delivered (home_lower w more (lc_mem l) ro v) (fn_params body) (actuals m g xs b) (zs ++ [b;b]) /\
     Forall2 (fetch v b (lc_mem l) n) (params 0 ps) zs.
 Proof.
   intros ps n body Given Classes Var Enough Mem Fresh Empty Root Held.
@@ -57,7 +57,7 @@ Proof.
   destruct xs as [|x xs].
   - specialize (Empty eq_refl). subst b. apply append_pair; [exact Fixed|left; left; split; [constructor|now left]].
   - apply append_pair; [exact Fixed|]. destruct (Root ltac:(discriminate)) as [Keep Flag].
-    left. left. split; [|right; now apply Grow]. cbn [ptr_cap]. rewrite Mem.
-    replace (Ro b) with (object_cap b (ro b)) by now rewrite Flag.
-    econstructor. exact (found m (x::xs) b (Fresh ltac:(discriminate)) ltac:(discriminate)).
+    left. left. split; [|right; exists (new_id m b); rewrite Flag; split; [reflexivity|now apply Grow]]. cbn [ptr_cap]. rewrite Mem.
+    replace (Ro (Memory.new_id m b)) with (object_cap (Memory.new_id m b) (ro (Memory.new_id m b))) by now rewrite Flag.
+    eapply (RegionRoot _ _ (new_id m b)). exact (found m (x::xs) b (Fresh ltac:(discriminate)) ltac:(discriminate)).
 Qed.

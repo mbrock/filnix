@@ -33,7 +33,7 @@ Definition caller_permission s v m c off n r :=
   let p := effective_address (mkAddress RAX 0) v in
   p = get_reg S64 RDX s + off /\
   access_res m p c n r 1 = Some ok /\
-  exists reg ro, c = object_cap base ro /\ object_region base (m_regions m) = Some reg /\
+  exists i reg ro, addr i = base /\ c = object_cap i ro /\ object_region i (m_regions m) = Some reg /\
     r_life reg = Live /\ (r = Write -> ro = false) /\
     base <= p /\ p + n <= r_end reg.
 
@@ -180,16 +180,16 @@ Proof.
     ltac:(intros; discriminate)).
 Qed.
 
-Corollary no_freed_attempt apart entry code site rt hs s m c reg k pc v l :
+Corollary no_freed_attempt apart entry code site rt hs s m c id reg k pc v l :
   caller_safe apart entry code site ->
   user_mapping s -> caller_input apart s m c ->
-  object_region (get_reg S64 RCX s) (m_regions m) = Some reg ->
+  addr id = get_reg S64 RCX s -> object_region id (m_regions m) = Some reg ->
   r_life reg = Freed ->
   nth_error code pc = Some l -> through_rax l = true ->
   ~ arrives rt hs entry code s k pc v.
 Proof.
-  intros Safe User Input Region Dead Line Use At.
+  intros Safe User Input Lower Region Dead Line Use At.
   destruct (Safe rt hs s m c k pc v l User Input At Line Use)
-    as (off & z & r & Site & [_ [_ [obj [ro [_ [Found [LiveNow _]]]]]]] & _).
-  congruence.
+    as (off & z & r & Site & [_ [_ (i & obj & ro & L & C & Found & LiveNow & _)]] & _).
+  destruct id, i. cbn in Lower, L. congruence.
 Qed.

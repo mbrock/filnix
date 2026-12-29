@@ -227,7 +227,7 @@ Theorem repeat_byte_authority w rt hs tick v :
   get_reg S64 R11 v = raw_address (get_reg S64 RDX (initial w)) 3 /\
   get_reg S64 RAX v = get_reg S64 R11 v /\
   cursor_grant (objects w) (mkPtr (get_reg S64 RDX (initial w)) (authority w RCX))
-    (get_reg S64 RCX (initial w)) (get_reg S64 RAX v) (XLoad (LdNarrow Ub)) Read /\
+    (root_id w RCX) (get_reg S64 RAX v) (XLoad (LdNarrow Ub)) Read /\
   cursor_payload repeat_byte_bounds w rt (hs tick 55%nat) repeat_byte_load v RCX S8
     (mkAddress RAX 0) Read 1.
 Proof.

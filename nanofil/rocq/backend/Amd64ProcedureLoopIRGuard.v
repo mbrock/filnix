@@ -179,7 +179,7 @@ Definition guarded_at hs n tr tick out v :=
     guard_executed hs start tr tick /\
     guard_and_store hs start tr tick out /\
     procedure_step count_linkage (hs tick 37%nat) count_store u = Some (Continue None,out) /\
-    authorized (c_mem (checking v)) (Obj 8192) (Validate.XWidth Wl) Write u /\
+    authorized (c_mem (checking v)) (Obj (global_id 8192)) (Validate.XWidth Wl) Write u /\
     get_reg S64 RAX u = 8192 /\ get_reg S64 RBX u = stored v /\
     read_at S64 (bytes out) 8192 = load_bytes (c_mem (after_write v)) 8192 8.
 

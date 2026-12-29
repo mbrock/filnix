@@ -23,9 +23,9 @@ Lemma payload space f pl rc s u m x size base obj off n r al z c :
   exit_area rc s u -> within c s -> get_reg S64 RBP u = stack s - 8 -> canonical_memory m ->
   local_parameters off n al -> local_pass off size n al = true -> operand_size z <= n ->
   let p := at_slot s (ls_payload obj)+off in
-  access_res m (base+off) (Obj base) n r al = Some ok /\
+  access_res m (addr base+off) (Obj base) n r al = Some ok /\
   local_target obj LocalPayload off u = p /\ accessible z p u = true /\
-  (forall v need, FileCall.owned c m v p (operand_size z) need) /\ read_at z (bytes u) p = load_bytes m (base+off) (operand_size z).
+  (forall v need, FileCall.owned c m v p (operand_size z) need) /\ read_at z (bytes u) p = load_bytes m (addr base+off) (operand_size z).
 Proof.
   intros (_ & _ & Al & Region & _ & o & root & Obj & Size & Root & _ & _ & Data)
     Test Found Area [Top Limit] BP Canon Params Pass Width p.
@@ -34,7 +34,7 @@ Proof.
   destruct (checked_slots _ _ _ _ _ _ _ _ _ Test Storage Area) as (_ & _ & Slots).
   unfold layout_ok in Test. rewrite Storage in Test. rewrite !andb_true_iff,!Z.leb_le,!Z.eqb_eq in Test.
   destruct Test as [[[[[[[[[[_ _] Fits] Pad] _] _] _] _] _] _] _].
-  assert (Aligned : base mod al = 0).
+  assert (Aligned : addr base mod al = 0).
   { apply Z.mod_divide in Al; [|lia]. apply Z.mod_divide; [destruct Params as (_ & _ & H); lia|].
     eapply Z.divide_trans; [|exact Al]. destruct Params as (_ & _ & [->|[->|[->|[->| ->]]]]);
       (apply Z.mod_divide; [lia|reflexivity]). }
@@ -57,7 +57,7 @@ Proof.
     unfold p,at_slot,stack in *. lia.
   - split; [apply all_mapped_spec; intros i I; exact (proj2 (proj2 (Each i I)))|]. split.
     + intros v need. left. unfold stack_slack. lia.
-    + transitivity (read_at z (m_bytes m) (base+off)).
+    + transitivity (read_at z (m_bytes m) (addr base+off)).
       * apply bytes_agree. intros i I. unfold p. rewrite <- !Z.add_assoc. apply Data. unfold operand_size in *. lia.
       * apply read_at_load_bytes. intros; apply Canon.
 Qed.

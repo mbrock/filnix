@@ -138,8 +138,8 @@ Proof.
   rewrite Decode in Known. injection Known as <-.
   destruct (local_permissions _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Interface Reason Touch)
     as (_ & Either).
-  destruct (Either Scratch) as [(root & reg & _ & _ & Found & Lo & Hi & _)|[Grant Init]].
-  - pose proof (frames_apart _ _ Layout _ _ Found).
+  destruct (Either Scratch) as [(root & reg & _ & Root & Found & Lo & Hi & _)|[Grant Init]].
+  - pose proof (root_address _ _ _ Layout Root). pose proof (frames_apart _ _ Layout _ _ Found).
     pose proof (operand_positive _ _ _ _ Touch). unfold p in *. lia.
   - split; [exact Init|].
     destruct (local_grant_source _ _ _ _ _ _ _ Grant) as (em & id & obj & area & offset & Decl).

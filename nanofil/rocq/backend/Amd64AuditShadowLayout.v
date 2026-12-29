@@ -37,7 +37,7 @@ Definition metadata_zone a w p n :=
   (p + n <= sp w - stack_depth a \/ sp w + 8 <= p) /\
   (p + n <= thread w \/ thread w + 24 <= p) /\
   forall b obj, object_region b (m_regions (objects w)) = Some obj ->
-    p + n <= b - 16 \/ Z.max b (r_end obj) <= p.
+    p + n <= addr b - 16 \/ Z.max (addr b) (r_end obj) <= p.
 
 Definition shadow_slot storage b p := array_base storage b + (p-b).
 
@@ -46,14 +46,14 @@ Definition initial_entry w storage b p :=
 
 Record shadow_layout a w storage : Prop := {
   initial_array : forall b obj, object_region b (m_regions (objects w)) = Some obj ->
-    aux_address (bytes (initial w)) b = array_base storage b;
+    aux_address (bytes (initial w)) (addr b) = array_base storage (addr b);
   array_zone : forall b obj, object_region b (m_regions (objects w)) = Some obj ->
-    array_base storage b <> 0 ->
-    metadata_zone a w (array_base storage b) (shadow_extent b obj);
+    array_base storage (addr b) <> 0 ->
+    metadata_zone a w (array_base storage (addr b)) (shadow_extent (addr b) obj);
   tagged_slot : forall b obj p,
     object_region b (m_regions (objects w)) = Some obj ->
-    array_base storage b <> 0 -> b <= p -> p + 8 <= r_end obj -> p mod 8 = 0 ->
-    let word := initial_entry w storage b p in
+    array_base storage (addr b) <> 0 -> addr b <= p -> p + 8 <= r_end obj -> p mod 8 = 0 ->
+    let word := initial_entry w storage (addr b) p in
     word mod 2 <> 0 -> allocated_box storage (word-1);
   box_zone : forall box, allocated_box storage box -> metadata_zone a w box 16
 }.
@@ -61,22 +61,22 @@ Record shadow_layout a w storage : Prop := {
 Definition shadow_byte w storage x :=
   (exists b obj,
      object_region b (m_regions (objects w)) = Some obj /\
-     array_base storage b <> 0 /\
-     array_base storage b <= x < array_base storage b + shadow_extent b obj) \/
+     array_base storage (addr b) <> 0 /\
+     array_base storage (addr b) <= x < array_base storage (addr b) + shadow_extent (addr b) obj) \/
   (exists box, allocated_box storage box /\ box <= x < box+16).
 
 Lemma shadow_separate a w storage x :
-  shadow_layout a w storage -> shadow_byte w storage x -> caller_byte a w x.
+  well_placed a w -> shadow_layout a w storage -> shadow_byte w storage x -> caller_byte a w x.
 Proof.
-  intros Layout Byte.
+  intros Fit Layout Byte.
   assert (Zone : exists p n, metadata_zone a w p n /\ p <= x < p+n).
   { destruct Byte as [(b & obj & Found & Present & InArray)|(box & Known & InBox)].
-    - exists (array_base storage b),(shadow_extent b obj).
+    - exists (array_base storage (addr b)),(shadow_extent (addr b) obj).
       exact (conj (array_zone _ _ _ Layout _ _ Found Present) InArray).
     - exists box,16. exact (conj (box_zone _ _ _ Layout _ Known) InBox). }
   destruct Zone as (p & n & (_ & _ & _ & Stack & Thread & Objects) & Inside).
   split; [lia|]. split; [lia|].
-  intros root obj _ _ Found. specialize (Objects _ _ Found). lia.
+  intros root obj Root _ Found. pose proof (root_address _ _ _ Fit Root). specialize (Objects _ _ Found). lia.
 Qed.
 
 (** ## Protecting the shadow bytes
@@ -102,7 +102,7 @@ Lemma shadow_ordinary_step rt h a w storage l v act t :
 Proof.
   intros Layout Metadata Poll Safe Step x Byte.
   exact (step_preserves_byte _ _ _ _ _ _ _ _ _ Safe
-    (caller_byte_outside _ _ _ Layout (shadow_separate _ _ _ _ Metadata Byte))
+    (caller_byte_outside _ _ _ Layout (shadow_separate _ _ _ _ Layout Metadata Byte))
     (Poll x Byte) Step).
 Qed.
 
@@ -127,8 +127,8 @@ Proof. intros Same x _. now rewrite Same. Qed.
 Lemma slot_bounds a w storage b obj p :
   shadow_layout a w storage ->
   object_region b (m_regions (objects w)) = Some obj ->
-  array_base storage b <> 0 -> b <= p -> p+8 <= r_end obj ->
-  0 <= shadow_slot storage b p /\ shadow_slot storage b p + 8 <= 2 ^ 48.
+  array_base storage (addr b) <> 0 -> addr b <= p -> p+8 <= r_end obj ->
+  0 <= shadow_slot storage (addr b) p /\ shadow_slot storage (addr b) p + 8 <= 2 ^ 48.
 Proof.
   intros Layout Found Present Begin End.
   destruct (array_zone _ _ _ Layout _ _ Found Present) as (Lo & _ & Hi & _).
@@ -138,8 +138,8 @@ Qed.
 Lemma slot_preserved w storage t b obj p :
   shadow_intact w storage t ->
   object_region b (m_regions (objects w)) = Some obj ->
-  array_base storage b <> 0 -> b <= p -> p+8 <= r_end obj ->
-  read_at S64 (bytes t) (shadow_slot storage b p) = initial_entry w storage b p.
+  array_base storage (addr b) <> 0 -> addr b <= p -> p+8 <= r_end obj ->
+  read_at S64 (bytes t) (shadow_slot storage (addr b) p) = initial_entry w storage (addr b) p.
 Proof.
   intros Intact Found Present Begin End. apply read_at_agree.
   intros i Inside. apply Intact. left. exists b,obj.

@@ -39,10 +39,10 @@ Proof.
   exact (seed_loaded rt inner im pm src e env (bounds (from_plan pl (rc_cx rc))) eq_refl _ (Args env eq_refl) Test).
 Qed.
 
-Lemma snapshot md g xs b st : let pm := lo_place (layout_of md) g in
+Lemma snapshot m md g xs b st : let pm := lo_place (layout_of md) g in
   variadic_func g = true -> (length (fn_params g) <= length xs)%nat ->
-  loaded pm (bindings (private_body g) (actuals g xs b)) st -> xs <> [] ->
-  lookup va_snapshot (view pm st) = Some (WPtr (mkPtr b (Ro b))).
+  loaded pm (bindings (private_body g) (actuals m g xs b)) st -> xs <> [] ->
+  lookup va_snapshot (view pm st) = Some (WPtr (mkPtr b (Ro (Memory.new_id m b)))).
 Proof.
   intros pm Var Enough Load Ne. apply LocatedLive.view_read.
   - apply in_map_iff. exists (va_snapshot,P). split; [reflexivity|]. unfold pm,layout_of.

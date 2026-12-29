@@ -17,13 +17,13 @@ Lemma stage {rt code} (a : addresses rt code) w md c (lo : layout) l v b k ws zs
   let s := call_machine c in let t := staged k ws zs v b in
   SelectRuntime.ready w md c -> retained_on w md c l v K ro arrays -> backed c v ->
   lc_mem l = promoted m xs b -> (xs <> [] -> fresh m (packet_request xs) b) ->
-  (xs <> [] -> K b /\ ro b = true) -> get_reg S64 RAX v = b ->
+  (xs <> [] -> K (Memory.new_id m b) /\ ro (Memory.new_id m b) = true) -> get_reg S64 RAX v = b ->
   (k <= 64)%nat -> 504 <= stack v <= stack s -> limit s - stack_slack <= stack v - 504 ->
   length ws = length zs -> length zs = spills k -> Forall (fun z => wrap S64 z = z) zs ->
   retained_on w md c l t K ro arrays /\ stack t = stack v - pop k /\ mapped t = mapped v /\
   (forall p, p < stack t \/ stack v <= p -> bytes t p = bytes v p) /\
   stack_values t (stack t) zs /\ get_reg S64 R12 t = b /\
-  (xs <> [] -> get_reg S64 R13 t = arrays_of t b) /\
+  (xs <> [] -> get_reg S64 R13 t = Amd64Aux.aux_address (Amd64Machine.bytes t) b) /\
   forall r, r <> RSP -> r <> RAX -> r <> R12 -> r <> R13 -> get_reg S64 r t = get_reg S64 r v.
 Proof.
   intros s t Ready Held Back Mem Fresh Root A Fit Range Floor Len Count Wide.

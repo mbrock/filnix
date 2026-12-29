@@ -13,13 +13,13 @@ Definition packet_request (xs : list word) := heap_req 16 (8 * Z.of_nat (length 
 Definition promoted m xs base := match xs with
   | [] => m
   | _ => snapshot_values xs base (allocated m (packet_request xs) base) end.
-Definition hidden (xs : list word) base := match xs with
+Definition hidden m (xs : list word) base := match xs with
   | [] => WPtr (mkPtr 0 CNone)
-  | _ => WPtr (mkPtr base (Ro base)) end.
+  | _ => WPtr (mkPtr base (Ro (new_id m base))) end.
 
 Lemma receipt w md c ge f st locals b rest j cs m fuel res name args g xs first bs init base :
   let lo := layout_of md in
-  let pm := lo_place lo g in let ptr := hidden xs base in
+  let pm := lo_place lo g in let ptr := hidden m xs base in
   let fixed := bindings g (firstn (length (fn_params g)) xs) in
   let saved := mkLFrame f st locals None (Exec b rest j) in
   let suspended := (saved,mkPending res None)::cs in
@@ -58,7 +58,7 @@ Proof.
     [apply loses_same| |reflexivity|apply loses_same| |apply loses_same].
   - destruct xs as [|x xs]; [apply step_next; reflexivity|].
     eapply step_fresh with (q:=packet_request (x::xs)) (base:=base)
-      (k:=fun a => next (hidden (x::xs) a) (promoted m (x::xs) a)); [|apply Fresh; discriminate].
+      (k:=fun a => next (hidden m (x::xs) a) (promoted m (x::xs) a)); [|apply Fresh; discriminate].
     cbn -[forallb snapshot_values allocated put view callers_of heap_req]. now rewrite Words.
   - change (writes pm [va_snapshot] e (put va_snapshot ptr e) init init).
     split; [|reflexivity]. intros n k Temp Changed.

@@ -43,17 +43,17 @@ Section Packet.
 Context (m : mem) (xs : list word) (b : Z).
 Let q := packet_request xs.
 Let next := promoted m xs b.
-Let obj := mkRegion b (b + req_extent q) Heap Live.
+Let obj := mkRegion (new_id m b) (b + req_extent q) Heap Live.
 Hypothesis Grant : fresh m q b.
 
-Lemma found : xs <> [] -> object_region b (m_regions next) = Some obj.
+Lemma found : xs <> [] -> object_region (new_id m b) (m_regions next) = Some obj.
 Proof.
   intro Nonempty. unfold next,promoted. destruct xs; [contradiction|].
-  rewrite snapshot_values_regions. cbn [allocated m_regions object_region r_base]. now rewrite Z.eqb_refl.
+  rewrite snapshot_values_regions. cbn [allocated m_regions object_region r_id]. now rewrite oid_eqb_refl.
 Qed.
 
 Lemma bounds i : (i < length xs)%nat -> let p := b+8*Z.of_nat i in
-  b <= p /\ p+8 <= r_end obj /\ p mod 8 = 0 /\ access_res next p (Ro b) 8 Read 8 = Some ok.
+  b <= p /\ p+8 <= r_end obj /\ p mod 8 = 0 /\ access_res next p (Ro (Memory.new_id m b)) 8 Read 8 = Some ok.
 Proof.
   intros I p. pose proof Grant as (_ & Align & _).
   change (b mod 16 = 0) in Align. apply Z.mod_divide in Align as [k Eq]; [|lia].
@@ -64,19 +64,19 @@ Proof.
     pose proof (Z.mod_pos_bound (8*Z.of_nat (length xs)+15) 16 ltac:(lia)). lia. }
   split; [lia|]. split; [exact End|]. split; [exact Aligned|]. unfold access_res. cbn [cap_access_res].
   rewrite found by (intro E; rewrite E in I; cbn in I; lia).
-  rewrite (proj2 (Z.leb_le b p) ltac:(lia)),(proj2 (Z.leb_le _ _) End). cbn [andb readonly_access_res aligned_res].
+  cbn [addr new_id]. rewrite (proj2 (Z.leb_le b p) ltac:(lia)),(proj2 (Z.leb_le _ _) End). cbn [andb readonly_access_res aligned_res].
   unfold aligned_res. now rewrite Aligned.
 Qed.
 
-Lemma prefix f label e i : variadic_func f = true -> lookup va_snapshot e = Some (WPtr (mkPtr b (Ro b))) ->
+Lemma prefix f label e i : variadic_func f = true -> lookup va_snapshot e = Some (WPtr (mkPtr b (Ro (Memory.new_id m b)))) ->
   (i < length (fn_params f) <= length xs)%nat ->
   snapshot_read f (Enter label None) e next (b+8*Z.of_nat i) 8 Read.
 Proof.
   intros Var Word Index. destruct (bounds i ltac:(lia)) as (Low & High & Align & Pass).
-  split; [reflexivity|]. split; [reflexivity|]. split; [exact Var|]. exists label,b,i.
+  split; [reflexivity|]. split; [reflexivity|]. split; [exact Var|]. exists label,(new_id m b),i.
   split; [reflexivity|]. split; [exact Word|]. split; [lia|]. split; [reflexivity|]. split; [exact Align|].
   split; [lia|]. split.
   - exact (cap_access_align_one _ _ _ _ _ _ Pass).
-  - exists b,obj. split; [now right|]. split; [apply found; intro E; rewrite E in Index; cbn in Index; lia|reflexivity].
+  - exists (new_id m b),obj. split; [now right|]. split; [apply found; intro E; rewrite E in Index; cbn in Index; lia|reflexivity].
 Qed.
 End Packet.

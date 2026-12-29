@@ -111,21 +111,21 @@ Qed.
 Example retained_after_poll w K' m ro v st st' locals base obj :
   let pm := lo_place (layout_of program) roundtrip in
   object_region base (m_regions m) = Some obj -> r_life obj = Live ->
-  read_temp pm st p P = Some (WPtr (mkPtr base (Obj base))) ->
+  read_temp pm st p P = Some (WPtr (mkPtr (addr base) (Obj base))) ->
   (st' = st \/ st' = after_poll st v) ->
   demands w program K' m ro v (mkLFrame roundtrip st' locals None reload) (get_reg S64 RBP v) [] ->
-  K' base /\ pm_lower pm p = HSlot 32 /\ word_at v (get_reg S64 RBP v - 32) = base.
+  K' base /\ pm_lower pm p = HSlot 32 /\ word_at v (get_reg S64 RBP v - 32) = addr base.
 Proof.
   intros pm Found Life Read Change After.
   assert (Slot : pm_lower pm p = HSlot 32) by (vm_compute; reflexivity).
   assert (Reg : pm_home pm p = HReg HRbx) by (vm_compute; reflexivity).
-  assert (Still : read_temp pm st' p P = Some (WPtr (mkPtr base (Obj base)))).
+  assert (Still : read_temp pm st' p P = Some (WPtr (mkPtr (addr base) (Obj base)))).
   { unfold read_temp in Read |- *. rewrite Reg,Slot in Read |- *. destruct Change as [->| ->]; exact Read. }
   pose proof (After p _ (or_introl eq_refl) (proj2 across_poll) ltac:(auto) Still 32 Slot) as Root.
   change (home_lower w K' m ro v (word_at v (get_reg S64 RBP v - 32)) (Obj base)) in Root.
   clear -Root Found Life Slot. remember (word_at v (get_reg S64 RBP v - 32)) as lw in Root.
   destruct Root as [[[Root Keep]|(x & other & Lookup & Dead & _ & Cap & _)]|(fn & Bad & _)]; [| |discriminate].
-  - destruct Keep as [Bad|Keep]; [discriminate|]. inversion Root; subst. unfold object_cap in H.
-    destruct (ro (word_at v (get_reg S64 RBP v - 32))); [discriminate H|]. injection H as <-. auto.
+  - destruct Keep as [Bad|(i & Eq & Kept)]; [discriminate|]. unfold object_cap in Eq. destruct (ro i); [discriminate|]. injection Eq as <-.
+    inversion Root as [|key reg F]. unfold object_cap in *. destruct (ro key); intuition congruence.
   - unfold object_cap in Cap. destruct (ro x); [discriminate Cap|]. injection Cap as <-. congruence.
 Qed.

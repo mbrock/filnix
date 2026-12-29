@@ -20,7 +20,7 @@ Open Scope Z_scope.
 (** An object with contents is owned whole: its lifetime, all its
     bytes and all its shadow slots. *)
 Definition place_ps (pl : place) (xs : list Z) (cs : list cap) : list (piece * pval) :=
-  block_ps (pl_base pl) (pl_reg pl) 0 xs cs.
+  block_ps (pl_id pl) (pl_reg pl) 0 xs cs.
 
 (** The pieces of a state are the pieces of every object that has
     contents, each at the place with its number. *)
@@ -43,7 +43,7 @@ Proof.
   - intros j x Hj. rewrite <- lookup_nth_error in Hj.
     destruct (byte_ps_agree m _ _ 0 xs j x Hl Hx Hj) as (H1 & H2 & H3). rewrite Z.add_0_l in *. auto.
   - intros j c Hj. rewrite <- lookup_nth_error in Hj.
-    assert (Hin : (PAux (pl_base pl) (0 + Z.of_nat j), VAux c) ∈ aux_ps (pl_base pl) 0 cs).
+    assert (Hin : (PAux (pl_id pl) (0 + Z.of_nat j), VAux c) ∈ aux_ps (pl_id pl) 0 cs).
     { apply list_elem_of_lookup. exists j. unfold aux_ps. apply lookup_zip_with_Some.
       exists (0 + Z.of_nat j), c. split; [reflexivity|]. split; [|exact Hj]. apply lookup_seqZ.
       split; [reflexivity|]. apply lookup_lt_Some in Hj. lia. }
@@ -54,8 +54,8 @@ Qed.
 Lemma holds_place_ps m pl xs cs : holds m pl xs cs -> all_agree m (place_ps pl xs cs).
 Proof.
   intros (Hl & Hx & Hc). unfold place_ps, block_ps. cbn [all_agree fst snd agree_piece]. split; [exact Hl|].
-  assert (Hreg : registered m (pl_base pl)) by (unfold registered; destruct Hl as [E _]; rewrite E; discriminate).
-  assert (Hreg' : forall reg, object_region (pl_base pl) (m_regions m) = Some reg -> reg = pl_reg pl)
+  assert (Hreg : registered m (pl_id pl)) by (unfold registered; destruct Hl as [E _]; rewrite E; discriminate).
+  assert (Hreg' : forall reg, object_region (pl_id pl) (m_regions m) = Some reg -> reg = pl_reg pl)
     by (intros reg E; destruct Hl as [E' _]; congruence).
   apply all_agree_app. split; apply all_agree_intro; intros l v Hin.
   - apply byte_ps_elem in Hin as (i & x & Hi & -> & ->). rewrite lookup_nth_error in Hi.
@@ -96,18 +96,19 @@ Proof.
   { intros a Ha'. destruct (nth_error cs (Z.to_nat (a - pl_base pl))) as [c|] eqn:E.
     - destruct (Hc _ c E) as [H _]. lia.
     - apply nth_error_None in E. lia. }
+  unfold pl_base in *.
   split; [|split; [exact (holds_place_ps m' pl xs' cs' Hh)|]].
   - split.
     + intros b reg' E. rewrite Hr in E. exists reg'. auto.
     + intros a Hout. split; [apply Hb | apply Ha]; intros Hin; apply Hout;
-        exists (pl_base pl), (pl_reg pl); (split; [exact (proj1 Hl)|]); [specialize (Bx a Hin) | specialize (Bc a Hin)]; lia.
-  - apply (frame_within _ m m' (pl_base pl) (pl_reg pl) Hr Hd Hl).
+        exists (pl_id pl), (pl_reg pl); (split; [exact (proj1 Hl)|]); [specialize (Bx a Hin) | specialize (Bc a Hin)]; lia.
+  - apply (frame_within _ m m' (pl_id pl) (pl_reg pl) Hr Hd Hl).
     + intros a H. apply Hb. intros Hin. apply H; [specialize (Bx a Hin); lia|].
       unfold place_ps, block_ps. cbn [fmap list_fmap fst]. apply elem_of_cons. right. rewrite fmap_app.
-      apply elem_of_app. left. replace (a - pl_base pl) with (0 + (a - pl_base pl)) by lia. apply byte_ps_key. lia.
+      apply elem_of_app. left. replace (a - addr (pl_id pl)) with (0 + (a - addr (pl_id pl))) by lia. apply byte_ps_key. lia.
     + intros a H. apply Ha. intros Hin. apply H; [specialize (Bc a Hin); lia|].
       unfold place_ps, block_ps. cbn [fmap list_fmap fst]. apply elem_of_cons. right. rewrite fmap_app.
-      apply elem_of_app. right. replace (a - pl_base pl) with (0 + (a - pl_base pl)) by lia. apply aux_ps_key. lia.
+      apply elem_of_app. right. replace (a - addr (pl_id pl)) with (0 + (a - addr (pl_id pl))) by lia. apply aux_ps_key. lia.
 Qed.
 
 (** * Allocation
@@ -122,11 +123,11 @@ Proof. induction n as [|n IH]; cbn; [reflexivity | rewrite IH; reflexivity]. Qed
 Lemma alloc_place_ps al n base :
   0 <= n ->
   obj_ps base (heap_req al n) =
-  place_ps (mkPlace base (mkRegion base (base + (n + 15) / 16 * 16) Heap Live) false)
+  place_ps (mkPlace base (mkRegion base (addr base + (n + 15) / 16 * 16) Heap Live) false)
            (repeat 0 (Z.to_nat ((n + 15) / 16 * 16))) (repeat CNone (Z.to_nat ((n + 15) / 16 * 16))).
 Proof.
   intros Hn. assert (Hex : 0 <= (n + 15) / 16 * 16) by (apply Z.mul_nonneg_nonneg; [apply Z.div_pos|]; lia).
-  unfold obj_ps, place_ps, block_ps. cbn [pl_base pl_reg heap_req req_extent req_kind].
+  unfold obj_ps, place_ps, block_ps. cbn [pl_id pl_reg heap_req req_extent req_kind].
   rewrite !repeat_replicate, byte_ps_replicate, aux_ps_replicate, Z2Nat.id by exact Hex. reflexivity.
 Qed.
 

@@ -16,17 +16,17 @@ Local Open Scope Z_scope.
 
 Section Grant.
 Context (m : Memory.mem) (q : alloc_req) (base : Z) (Grant : fresh m q base).
-Context (w : world) (K : Z -> Prop) (ro : Z -> bool) (t : machine).
-Let more := fun x => K x \/ x = base.
-Let flags := fun x => if x =? base then false else ro x.
+Context (w : world) (K : oid -> Prop) (ro : oid -> bool) (t : machine).
+Let more := fun x => K x \/ x = new_id m base.
+Let flags := fun x => if oid_eqb x (new_id m base) then false else ro x.
 Let next := allocated m q base.
 
 Lemma old_region b obj : object_region b (m_regions m) = Some obj ->
   object_region b (m_regions next) = Some obj /\ flags b = ro b.
 Proof.
   intro Found. destruct Grant as (_ & _ & _ & Free & _).
-  unfold flags. cbn [next allocated m_regions object_region r_base]. rewrite (Z.eqb_sym b base).
-  destruct (Z.eqb_spec base b); [congruence|now split].
+  unfold flags. cbn [next allocated m_regions object_region r_id]. pose proof (unused_id m base Free).
+  destruct (oid_eqb b (new_id m base)) eqn:E, (oid_eqb (new_id m base) b) eqn:F; try apply oid_eqb_eq in E; try apply oid_eqb_eq in F; try congruence; auto.
 Qed.
 
 Lemma old_home lw cap : home_lower w K m ro t lw cap -> home_lower w more next flags t lw cap.
@@ -34,7 +34,7 @@ Proof.
   intros [Data|Function]; [left|now right].
   destruct Data as [([|x obj Found] & Keep)|(x & obj & Found & Life & End & Cap & Ne & Name & Header)].
   - left. split; [constructor|now left].
-  - destruct (old_region _ _ Found) as [At Flag]. left. split; [rewrite <- Flag; econstructor; exact At|unfold more; tauto].
+  - destruct (old_region _ _ Found) as [At Flag]. left. split; [rewrite <- Flag; econstructor; exact At|right; exists x; rewrite Flag; split; [reflexivity|left; destruct Keep as [Bad|(i & Eq & Kp)]; unfold object_cap in *; [destruct (ro x); discriminate|destruct (ro x),(ro i); congruence]]].
   - destruct (old_region _ _ Found) as [At Flag]. right. exists x,obj. rewrite Flag. tauto.
 Qed.
 
@@ -73,7 +73,7 @@ Theorem allocate_call_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_c
   (forall t K' flags arr, let base := reg64_at t RAX + 16 in let mem' := allocated m q base in
     let next := at_inst f (after_poll st t) locals cs b ins j mem' fuel in
     0 <= size <= max_allocation_size -> fresh m q base -> base + req_extent q <= 2^48 -> backed c t -> active_frame w md os a c s next t ->
-    (forall d, K' d -> K d \/ d = base) ->
+    (forall d, K' d -> K d \/ d = new_id m base) ->
     (SelectLocalState.live w md c l u -> local_roots w md c l u K ro ->
       exists J, SelectLocalHomes.local_homes w md c l u J ro /\
         forall lw cap, home_lower w J m ro u lw cap -> home_lower w K' mem' flags u lw cap) ->
@@ -82,7 +82,7 @@ Theorem allocate_call_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_c
       SelectLocalSpace.room (low,snd (local_space w)) m n -> SelectLocalSpace.room (low,snd (local_space w)) mem' n) ->
     retained_on w md c next t K' flags arr -> demands w md K' mem' flags t (lc_frame l) (get_reg S64 RBP t) [] ->
     suspended_demands w md c next t K' flags -> mapped_slots w outer K' mem' t -> lock_state w (bytes t) (tls outer) = released ->
-    home_lower w K' mem' flags t base (Obj base) -> run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
+    home_lower w K' mem' flags t base (Obj (new_id m base)) -> run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
 Proof.
   intros outer sy pm l q run Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait Scanned Free TLS Arg Align Big Reach Line Done.
   refine (framed_call_by a c ge mode rep pc u w md K ro arrays s f st st locals cs b ins j m fuel pl rc (allocator aligned)
@@ -107,10 +107,10 @@ Proof.
     destruct Before as [_ Lock Apart Private Data Meta Shadows Initial Held].
     destruct Storage as (_ & Stack & Locks & Same & Saved & _ & _ & Caches).
     destruct (Locks Lock Apart) as [Lock' Apart'].
-    set (base := reg64_at t RAX + 16). set (more := fun x => small x \/ x = base).
-    set (flags := fun x => if x =? base then false else ro x).
+    set (base := reg64_at t RAX + 16). set (more := fun x => small x \/ x = new_id m base).
+    set (flags := fun x => if oid_eqb x (new_id m base) then false else ro x).
     assert (Nonneg : 0 <= size) by (rewrite <- Arg; apply get_reg_range).
-    apply (Done t more flags (fun x => if x =? base then 0 else arrays x) (conj Nonneg Size) Grant End Back).
+    apply (Done t more flags (fun x => if oid_eqb x (new_id m base) then 0 else arrays x) (conj Nonneg Size) Grant End Back).
     + destruct After. constructor; assumption.
     + intros d [Old|Eq]; auto.
     + intros Alive Local. exists small. split; [exact (proj2 (Trace Alive Local))|].
@@ -147,9 +147,9 @@ Proof.
     + eapply SelectAuxCut.grow; [exact (conj Outer Slots)|].
       intros x obj Keep Found. split; [now left|]. exists obj. exact (proj1 (old_region m q base Grant ro x obj Found)).
     + unfold outer. rewrite Same; [exact Free|destruct aligned; intros [Bad|[Bad|[Bad|[]]]]; discriminate].
-    + left. left. split; [|right; now right]. fold base. replace (Obj base) with (object_cap base (flags base))
-        by (unfold flags; now rewrite Z.eqb_refl).
-      econstructor. cbn [allocated m_regions object_region r_base]. now rewrite Z.eqb_refl.
+    + left. left. fold base. replace (Obj (new_id m base)) with (object_cap (new_id m base) (flags (new_id m base))) by (unfold flags; now rewrite oid_eqb_refl).
+      split; [|right; exists (new_id m base); split; [reflexivity|now right]].
+      apply (RegionRoot _ _ (new_id m base) (mkRegion (new_id m base) (base + req_extent q) (req_kind q) Memory.Live)). cbn [allocated m_regions object_region r_id]. now rewrite oid_eqb_refl.
 Qed.
 
 (** In a single file the processor follows the file schedule at each step. *)

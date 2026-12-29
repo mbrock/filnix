@@ -12,7 +12,7 @@ Local Open Scope Z_scope.
 
 (** Every installed local has a live stack region. A heap operation
     may retain other kinds of regions without claiming a local. *)
-Lemma exclude_stack w md c f pl rc st locals cs b ins j m fuel u K (more : Z -> Prop) :
+Lemma exclude_stack w md c f pl rc st locals cs b ins j m fuel u K (more : Values.oid -> Prop) :
   let l := at_inst f st locals cs b ins j m fuel in
   live w md c l u -> lower_function (module_symbols md) f = Some pl ->
   allocated_context (module_symbols md) f pl = Some rc -> excludes_locals (lc_frame l) K ->
@@ -31,7 +31,7 @@ Qed.
 
 (** A pointer read may retain a previously unneeded header for a
     freed object. Every installed local still has a live region. *)
-Lemma exclude_live w md c f pl rc st locals cs b ins j m fuel u K (more : Z -> Prop) :
+Lemma exclude_live w md c f pl rc st locals cs b ins j m fuel u K (more : Values.oid -> Prop) :
   let l := at_inst f st locals cs b ins j m fuel in
   live w md c l u -> lower_function (module_symbols md) f = Some pl ->
   allocated_context (module_symbols md) f pl = Some rc -> excludes_locals (lc_frame l) K ->
@@ -49,7 +49,7 @@ Lemma heap_write w md c f pl rc st last locals cs b ins rest j m t fuel s u v K 
   exit_area rc s u -> local_words rc (allocated_placement f pl rc) s u v ->
   declarations ins = declarations rest -> excludes_locals (lc_frame l) K ->
   K base -> object_region base (m_regions m) = Some obj -> m_regions t = m_regions m ->
-  (forall a, ~ base <= a < r_end obj -> m_bytes t a = m_bytes m a /\ m_aux t a = m_aux m a) ->
+  (forall a, ~ Values.addr base <= a < r_end obj -> m_bytes t a = m_bytes m a /\ m_aux t a = m_aux m a) ->
   live w md c (at_inst f last locals cs b rest j t fuel) v.
 Proof.
   intros l Old Top Plan Ctx Area Words Decl Excluded Kept Found Regions Write Objects.
@@ -73,7 +73,7 @@ Proof.
     split; [unfold exclusive,in_object; rewrite Regions; exact Own|].
     exists o,root. split; [exact Obj|]. split; [exact Size|]. split; [exact Root|]. split; [exact Ptr|].
     split; [exact Count|]. intros i Range.
-    assert (Outside : ~ base <= d+i < r_end obj).
+    assert (Outside : ~ Values.addr base <= Values.addr d+i < r_end obj).
     { intro Inside. apply (Excluded x n d Member Eq). now rewrite <- (proj2 (Own i Range) base obj Found Inside). }
-    rewrite (proj1 (Write (d+i) Outside)). now apply Data.
+    rewrite (proj1 (Write (Values.addr d+i) Outside)). now apply Data.
 Qed.

@@ -17,8 +17,8 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma length_body g xs b R zs : variadic_func g = true ->
-  SelectGenericWords.delivered R (fn_params (private_body g)) (actuals g xs b) (zs ++ [b;b]) ->
+Lemma length_body m g xs b R zs : variadic_func g = true ->
+  SelectGenericWords.delivered R (fn_params (private_body g)) (actuals m g xs b) (zs ++ [b;b]) ->
   List.length zs = List.length (Abi.fast_params (fn_params g)).
 Proof.
   intros Var Given. pose proof (proj1 (expanded _ _ _ _ Given)) as Len.
@@ -33,13 +33,13 @@ Theorem enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w 
   let l := mkLConfig (mkLFrame f st [] None (Exec label (Call r (Global name) args::tail) j)) cs m fuel in
   let saved := mkLFrame f st [] None (Exec label tail j) in let callers := (saved,mkPending r None)::cs in
   let ps := fn_params g in let n := List.length ps in let k := List.length (Abi.fast_params ps) in
-  let mem := promoted m xs b in let ys := actuals g xs b in let fn := private_body g in
+  let mem := promoted m xs b in let ys := actuals m g xs b in let fn := private_body g in
   let run := segment FileCall.owned result a hs ge lo cut rep c in
   let program := rest generic need ws res in
   SelectInv.program_ok md ge -> LocatedReplay.replay md ge c l ->
   (xs <> [] -> b + req_extent (packet_request xs) <= 2^48) ->
   SelectRuntime.ready w md c -> backed c v -> (forall cfg, lc_mem cfg = mem -> retained_on w md c cfg v K ro arrays) ->
-  (xs <> [] -> fresh m (packet_request xs) b) -> (xs = [] -> b = 0) -> (xs <> [] -> K b /\ ro b = true) ->
+  (xs <> [] -> fresh m (packet_request xs) b) -> (xs = [] -> b = 0) -> (xs <> [] -> K (Memory.new_id m b) /\ ro (Memory.new_id m b) = true) ->
   get_reg S64 RAX v = b -> get_reg S64 RDX v = b -> forallb snapshot_word xs = true ->
   504 <= stack v <= stack s-24 -> limit s - stack_slack <= stack v - 504 ->
   packed rc parent before (view (lo_place lo f) st) R args xs raw -> find_fn ge name = Some (Semantics.Defined g) ->
@@ -79,7 +79,7 @@ Proof.
   destruct (SelectSnapshotPacket.packet w md c tmp v K ro arrays m xs b _ _ _ _ _ _ _ g Pack Types Var Enough eq_refl Fresh Empty Root (Held tmp eq_refl))
     as (more & arr & zs & Grow & New & Given & Fetch).
   change (Forall2 (fetch v b mem n) (params 0 ps) zs) in Fetch.
-  pose proof (length_body _ _ _ _ _ Var Given) as Len. fold ps k in Len.
+  pose proof (length_body _ _ _ _ _ _ Var Given) as Len. fold ps k in Len.
   destruct (split_body generic g need ws res _ _ _ _ Var Object Ret Fetch) as (Return & Reg & Form & Split).
   fold program in Split. rewrite Len in Split. rewrite Split in Here,Open. rewrite !length_app in Open.
   destruct (packet_layout _ _ _ _ _ _ generic Fetch) as (_ & _ & _ & Bank & Stack & Slots).
@@ -112,7 +112,7 @@ Proof.
   assert (Start : retained_on w md c next v more ro arr) by (destruct New; constructor; assumption).
   destruct (Read h (history_at _ _ _ _ _ _ _ _ State)) as [Map Word].
   pose proof (after_spill w md c lo next v K ro arrays m xs b (b_label first) Ready (Held next eq_refl) eq_refl Fresh
-    Root Enough Var eq_refl (snapshot md g xs b init Var Enough Load)) as Reads.
+    Root Enough Var eq_refl (snapshot m md g xs b init Var Enough Load)) as Reads.
   exists next. split; [exact Step|]. rewrite Open by (unfold finish; rewrite !length_app; cbn [List.length]; lia).
   refine (execute w md a hs ge lo cut rep c next pc v K ro arrays m xs b generic k ts values ops vals n body target
     Ready (Held next eq_refl) Back eq_refl Fresh Empty Root A D Fit ltac:(fold s; lia) ltac:(fold s; lia) Enough Count

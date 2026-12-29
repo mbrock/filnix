@@ -68,12 +68,12 @@ Qed.
     mapping, which the first move leaves intact. *)
 Theorem pair_write w md v K ro arrays base cap u p raw :
   let x := get_reg S64 RAX u in let lf := lc_frame l in
-  let slot := arrays base + (x-base) in
+  let slot := arrays base + (x-addr base) in
   let mid := set_bytes (write_at S64 (bytes u) slot (get_reg S64 RSI u)) u in
-  retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v base cap ->
+  retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v (addr base) cap ->
   access_res (lc_mem l) x cap 8 Write 8 = Some ok -> arrays base <> 0 ->
   bytes u = bytes v -> mapped u = mapped v -> get_reg S64 RDX u = arrays base ->
-  get_reg S64 R8 u = wrap S64 (x-base) -> In p (next_uses (lf_at lf)) ->
+  get_reg S64 R8 u = wrap S64 (x-addr base) -> In p (next_uses (lf_at lf)) ->
   lookup p (view (lo_place lo (lf_fn lf)) (lf_store lf)) = Some (WPtr (mkPtr raw cap)) ->
   moves a c lo l u [ins "mov" "q" [reg "rsi";mem_index 0 "rdx" "r8"]] mid /\
   moves a c lo l mid [ins "mov" "q" [reg "r9";mem 0 "rax"]]
@@ -82,12 +82,13 @@ Proof.
   intros x lf slot mid State Root Pass NZ Bytes Map Aux Index Use Input.
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
   destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ Heap Root ltac:(lia) Pass)
-    as (obj & Keep & Found & Low & High & _).
-  assert (Pos : pointer_position base obj x) by (split; [exact Low|split; [exact High|exact (access_aligned _ _ _ _ _ _ Pass)]]).
+    as (id & obj & Same & Keep & Found & Low & High & _).
+  assert (id = base) by (destruct id,base; cbn in Same; congruence). subst id.
+  assert (Pos : pointer_position (addr base) obj x) by (split; [exact Low|split; [exact High|exact (access_aligned _ _ _ _ _ _ Pass)]]).
   pose proof (shadows_on _ _ _ _ _ Heap _ _ Keep Found x Pos) as Shadow.
   unfold shadow_on in Shadow. destruct (Z.eqb_spec (arrays base) 0); [contradiction|].
   destruct Shadow as (Lo & Hi & M & _). split.
-  - apply (lower_write u (arrays base) (x-base) Aux Index); [unfold slot; lia|unfold accessible; now rewrite Map|].
+  - apply (lower_write u (arrays base) (x-addr base) Aux Index); [unfold slot; lia|unfold accessible; now rewrite Map|].
     exact (shadow_owned _ _ _ _ _ _ _ _ _ _ _ 8 _ _ u State Root (Z.le_refl _) Pass NZ Bytes Map).
   - apply (address_write mid).
     + change (accessible S64 x u = true). unfold accessible. rewrite Map.

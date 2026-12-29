@@ -16,6 +16,15 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
+Local Lemma getter_member m ro lw i flag (K : oid -> Prop) :
+  native_root m ro lw (object_cap i flag) -> K i ->
+  object_cap i flag = CNone \/ exists j, object_cap i flag = object_cap j (ro j) /\ K j.
+Proof.
+  intros Root Keep. right. exists i. split; [|assumption].
+  remember (object_cap i flag) as c eqn:E in Root. destruct Root as [|j obj Found]; [destruct flag; discriminate|].
+  assert (j = i) by (unfold object_cap in E; destruct flag,(ro j); congruence). now subst j.
+Qed.
+
 (** Taking a function's address and calling it by name can both
     require the same lookup. The [[getter]] returns that address in
     two registers. We check the return jump separately at each use. *)
@@ -65,7 +74,7 @@ Proof.
   destruct remote.
   { destruct Test as [Value External].
     destruct (initial_imported_value _ _ _ Ready n Value) as (g & flag & obj & Row & _).
-    assert (Global : lookup n (ge_globals ge) = Some (mkPtr (payload_base g) (object_cap (payload_base g) flag))).
+    assert (Global : lookup n (ge_globals ge) = Some (mkPtr (payload_base g) (object_cap (global_id (payload_base g)) flag))).
     { apply (linked_imported_value _ _ _ Env n _ _ Value). unfold imported_data in Row.
       destruct (existsb _ _) eqn:Listed; [|discriminate]. pose proof (linked_data _ _ H _ _ _ Row) as Link.
       rewrite Listed in Link. exact (proj2 (proj2 (proj2 Link))). }
@@ -91,7 +100,7 @@ Proof.
         as (K' & ro' & arr & Grow & After & Kept & Root).
       eapply Next; [exact Global|exact Keep|apply Origin; lia| |exact X|exact Y|exact Grow|exact After|].
       + destruct Storage as (_ & _ & _ & Same & _). eapply eq_trans; [apply Same|exact Free]. unfold name; simpl; intuition discriminate.
-      + left. left. split; [exact Root|now right]. }
+      + left. left. split; [exact Root|eapply getter_member; eassumption]. }
   set (v := push_address u (address_of a (S pc))).
   assert (SP : stack v = stack u-8) by (apply pushed_stack; lia).
   assert (B : bytes v = write_at S64 (bytes u) (stack u-8) (address_of a (S pc))).
@@ -173,14 +182,14 @@ Proof.
        unfold separate; fold s; lia|rewrite SP; replace (stack u-8-8) with (stack u-16) by lia; exact Scratch|].
     intros j y K' ro' arr _ Line Keep Saved Free X Y Grow After Live Root.
     eapply (placed_local mode c ge lo cut rep post (j+1)%nat l
-      (Exit _) [ins0 "ret" []] j l y); [intros line Seen t; simpl in Seen; repeat (destruct Seen as [<-|Seen]; [apply ordinary_here; discriminate|]); contradiction|apply rt_refl| |reflexivity|intros; lia|exact (Ret _ _ _ _ _ Keep (or_intror Saved) Free X Y Grow After (or_introl (or_introl (conj Root (or_intror Live)))))].
+      (Exit _) [ins0 "ret" []] j l y); [intros line Seen t; simpl in Seen; repeat (destruct Seen as [<-|Seen]; [apply ordinary_here; discriminate|]); contradiction|apply rt_refl| |reflexivity|intros; lia|exact (Ret _ _ _ _ _ Keep (or_intror Saved) Free X Y Grow After (or_introl (or_introl (conj Root (getter_member _ _ _ _ _ _ Root Live)))))].
     intros [|[|k]] row Eq; try discriminate. injection Eq as Eq. subst row. now rewrite Nat.add_0_r.
   - destruct (warm_hit _ _ _ _ _ _ _ _ _ _ _ _ align items H Kept Entry Local Left Right) as (Hit & Live & Root).
     eapply (placed_local mode c ge lo cut rep post (dst+7)%nat l
       (Exit _) (warm_lines d) dst l v); [intros line Seen t; simpl in Seen; repeat (destruct Seen as [<-|Seen]; [apply ordinary_here; discriminate|]); contradiction|apply rt_refl|exact Warm|reflexivity|intros; apply Interior; lia|].
     eapply (warm_getter a c ge lo post l d _ _ v dst [ins0 "ret" []] _ _ _ _ _ Ready Kept Hit Defined).
     intros y After Bytes Maps X Y Regs. eapply (Ret _ y K ro arrays);
-      [|left; unfold word_at; now rewrite Bytes|rewrite Bytes; exact (proj1 (proj2 Enter))|exact X|exact Y|split; auto|exact After|left; left; split; [exact Root|now right]].
+      [|left; unfold word_at; now rewrite Bytes|rewrite Bytes; exact (proj1 (proj2 Enter))|exact X|exact Y|split; auto|exact After|left; left; split; [exact Root|eapply getter_member; eassumption]].
     eapply intact_prepare; [|exact Bytes|exact Maps|intros r Safe; apply Regs; intro E; subst r; apply Safe; simpl; auto].
     constructor; [intros r _; reflexivity|unfold top; now rewrite (proj1 Enter)|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity|intros; now split|unfold rows_kept; repeat split|unfold SelectAuxGetter.arrays_kept; repeat split].
 Qed.

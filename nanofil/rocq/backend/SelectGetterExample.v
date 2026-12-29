@@ -175,9 +175,9 @@ Proof.
   intro H. eapply (getter_only a inside 47 169 c 50); try reflexivity; [vm_compute; lia|now apply start_path].
 Qed.
 
-Lemma only_object b r : object_region b (m_regions memory) = Some r -> b = 64 /\ r = obj.
+Lemma only_object b r : object_region b (m_regions memory) = Some r -> b = global_id 64 /\ r = obj.
 Proof.
-  cbn [memory m_regions object_region obj r_base]. destruct (Z.eqb_spec 64 b); intuition congruence.
+  cbn [memory m_regions object_region obj r_id]. destruct (oid_eqb (global_id 64) b) eqn:E; [apply oid_eqb_eq in E; intuition congruence|discriminate].
 Qed.
 
 Lemma initial_heap : heap memory (fun _ => false) (arrays_of state) state.
@@ -256,7 +256,7 @@ Proof.
         -- contradiction.
         -- destruct (only_object _ _ F) as [-> ->]. contradiction NZ. reflexivity.
   - do 4 (split; [reflexivity|]). intros x Range.
-    exact (proj1 (payload_on _ _ _ _ _ (heap_on_all _ _ _ _ initial_heap) 64 obj I eq_refl x Range)).
+    exact (proj1 (payload_on _ _ _ _ _ (heap_on_all _ _ _ _ initial_heap) (global_id 64) obj I eq_refl x Range)).
   - intros n b x Bad. discriminate.
   - intro x. change (0 <= 0 < 256). lia.
   - split; intros b r Found; destruct (only_object _ _ Found) as [-> ->]; vm_compute; easy.
@@ -278,7 +278,7 @@ Proof.
     assert (Same : forall x, 56 <= x < 80 -> bytes t x = bytes v x).
     { intros x R. apply (proj1 (Change x ltac:(change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24 \/ 256 <= x < 768)); lia))). }
     split; [exact Regions|]. split; [exact Aux|]. split.
-    + rewrite <- Array. unfold arrays_of,Amd64Aux.aux_address. f_equal. apply read_at_agree. intros i I. cbn in I. apply Same. lia.
+    + rewrite <- Array. unfold arrays_of,Amd64Aux.aux_address. f_equal. apply read_at_agree. intros i I. cbn in I. apply Same. cbn [addr global_id]. lia.
     + intros x Range. rewrite Same by lia. now apply Data.
   - intros v t m K ro arrays b r a z value (Mark & Regions & Aux & Array & Data) _ _ Found _ Lo Hi Map Write.
     rewrite Regions in Found. destruct (only_object _ _ Found) as [-> ->].
@@ -409,7 +409,7 @@ Theorem reached_store : ready_all model md c /\ honest model rt /\ returns_outsi
 Proof.
   split; [exact hit_ready|]. split; [exact linked_runtime|]. split; [reflexivity|]. intro m.
   assert (Trace : match run 42 5 state with
-    | Some (pc,v) => pc = 40%nat /\ bytes v 64 = 1 /\ accessible S32 32 v = true /\ arrays_of v 64 = 0 /\
+    | Some (pc,v) => pc = 40%nat /\ bytes v 64 = 1 /\ accessible S32 32 v = true /\ arrays_of v (global_id 64) = 0 /\
       forallb (fun i => bytes v (Z.of_nat i) =? m_bytes m (Z.of_nat i)) (seq 64 16) = true
     | None => False end) by (vm_compute; easy).
   destruct (run 42 5 state) as [[pc v]|] eqn:Run; [|contradiction]. destruct Trace as (E & Byte & Mark & Array & Data). subst pc.

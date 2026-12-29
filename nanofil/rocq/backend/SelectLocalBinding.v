@@ -33,9 +33,9 @@ Lemma checked_local ge md f pl rc st locals cs b locs rest j m fuel q x off n r 
   let l := cursor f st locals cs b (check::locs ++ rest) j m fuel in
   validated md -> In (IFunc f) md -> pm = allocated_placement f pl rc ->
   In (q,A) (function_temps f) -> prepared_insts locs = [] -> lookup x locals = Some (Some base) ->
-  access_res m (base+off) (Obj base) n r al = Some ok ->
+  access_res m (addr base+off) (Obj base) n r al = Some ok ->
   exists last, local_path ge lo [] l (cursor f last locals cs b rest j m fuel) /\
-    only_ghosts st last /\ lookup q (view pm last) = Some (WPtr (mkPtr (base+off) (Obj base))).
+    only_ghosts st last /\ lookup q (view pm last) = Some (WPtr (mkPtr (addr base+off) (Obj base))).
 Proof.
   intros lo pm check l Valid At Pm Member Skip Local Access.
   pose proof (valid_function_temps _ _ Valid At) as Unique.
@@ -47,7 +47,7 @@ Proof.
     exfalso. exact (LocatedFrameDemand.proof_absent _ pl _ _ Unique H (or_introl eq_refl) Member). }
   rewrite <- Inventory in Member.
   destruct (check_binding ge lo f st locals cs b (locs ++ rest) j m fuel q (CheckLocal x off n r al) []
-    (base+off) (Obj base) ok Member Only Ghost
+    (addr base+off) (Obj base) ok Member Only Ghost
     ltac:(cbn [inst_step frame_of lc_frame cursor fr_locals lf_locals]; now rewrite Local,Access) I)
     as (last & Step & More & Value).
   exists last. split; [|now split]. eapply rt_trans; [|exact (local_locations ge lo [] f last locals cs b locs rest j m fuel Skip)].

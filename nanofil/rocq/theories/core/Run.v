@@ -39,8 +39,8 @@ Definition data_base : Z := 65536.
     unrecognized linkages. *)
 Definition data_cap (lk : linkage) (base : Z) : option cap :=
   match lk with
-  | LExport | LLocal | LWeak | LTls _ => Some (Obj base)
-  | LRo _ | LInit _ _ => Some (Ro base)
+  | LExport | LLocal | LWeak | LTls _ => Some (Obj (global_id base))
+  | LRo _ | LInit _ _ => Some (Ro (global_id base))
   | LExternWeak | LOther _ => None
   end.
 
@@ -64,7 +64,7 @@ Definition layout (st : option (Z * list (name * ptr) * list region)) (it : item
       let end_ := base + (items_size items + 7) / 8 * 8 in
       let* c := data_cap lk base in
       Some (end_ + 16, put n (mkPtr base c) globals,
-            mkRegion base end_ GlobalData Live :: rs)
+            mkRegion (global_id base) end_ GlobalData Live :: rs)
   | IAlias _ _ _ => Some s
   | IFunc f =>
       let base := align_up a0 16 in

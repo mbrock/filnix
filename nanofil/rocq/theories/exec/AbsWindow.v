@@ -38,10 +38,10 @@ Qed.
 
 (** The pieces of a window are its bytes and its shadow slots, and
     their keys depend only on where the window is and how wide it is. *)
-Definition win_ps (b k : Z) (ys : list Z) (ds : list cap) : list (piece * pval) :=
+Definition win_ps (b : oid) (k : Z) (ys : list Z) (ds : list cap) : list (piece * pval) :=
   byte_ps b k ys ++ aux_ps b k ds.
 
-Definition win_keys (b k n : Z) : list piece := (PByte b <$> seqZ k n) ++ (PAux b <$> seqZ k n).
+Definition win_keys (b : oid) (k n : Z) : list piece := (PByte b <$> seqZ k n) ++ (PAux b <$> seqZ k n).
 
 Lemma win_ps_keys b k ys ds n :
   Z.of_nat (length ys) = n -> Z.of_nat (length ds) = n -> (win_ps b k ys ds).*1 = win_keys b k n.
@@ -51,14 +51,14 @@ Proof using Type. intros <- E. rewrite /win_ps /win_keys fmap_app byte_ps_keys a
     window. It holds the lifetime of the object, and the bytes and
     shadow slots that come before and after the window. *)
 Definition rest_ps (pl : place) (k n : nat) (xs : list Z) (cs : list cap) : list (piece * pval) :=
-  (PLive (pl_base pl), VLive (pl_reg pl)) ::
-  (byte_ps (pl_base pl) 0 (take k xs) ++ byte_ps (pl_base pl) (Z.of_nat (k + n)) (drop (k + n) xs)) ++
-  (aux_ps (pl_base pl) 0 (take k cs) ++ aux_ps (pl_base pl) (Z.of_nat (k + n)) (drop (k + n) cs)).
+  (PLive (pl_id pl), VLive (pl_reg pl)) ::
+  (byte_ps (pl_id pl) 0 (take k xs) ++ byte_ps (pl_id pl) (Z.of_nat (k + n)) (drop (k + n) xs)) ++
+  (aux_ps (pl_id pl) 0 (take k cs) ++ aux_ps (pl_id pl) (Z.of_nat (k + n)) (drop (k + n) cs)).
 
 Lemma place_ps_splice pl k xs cs ys ds :
   0 <= k -> k + Z.of_nat (length ys) <= Z.of_nat (length xs) -> length ds = length ys -> length cs = length xs ->
   place_ps pl (splice k ys xs) (splice k ds cs) ≡ₚ
-  win_ps (pl_base pl) k ys ds ++ rest_ps pl (Z.to_nat k) (length ys) xs cs.
+  win_ps (pl_id pl) k ys ds ++ rest_ps pl (Z.to_nat k) (length ys) xs cs.
 Proof using Type.
   intros Hk Hn Ld Lc. rewrite /place_ps /block_ps /splice /win_ps /rest_ps Ld.
   rewrite !byte_ps_app !aux_ps_app !length_take.
@@ -90,9 +90,9 @@ Lemma all_ps_window B X o pl xs cs k n :
   nth_error B o = Some pl -> nth_error X o = Some (Some (xs, cs)) ->
   0 <= k -> k + Z.of_nat n <= Z.of_nat (length xs) -> length cs = length xs ->
   exists R,
-    all_ps B X ≡ₚ win_ps (pl_base pl) k (window k (Z.of_nat n) xs) (window k (Z.of_nat n) cs) ++ R /\
+    all_ps B X ≡ₚ win_ps (pl_id pl) k (window k (Z.of_nat n) xs) (window k (Z.of_nat n) cs) ++ R /\
     forall ys ds, length ys = n -> length ds = n ->
-      all_ps B (list_set o (Some (splice k ys xs, splice k ds cs)) X) ≡ₚ win_ps (pl_base pl) k ys ds ++ R.
+      all_ps B (list_set o (Some (splice k ys xs, splice k ds cs)) X) ≡ₚ win_ps (pl_id pl) k ys ds ++ R.
 Proof using Type.
   intros Hp Hx Hk Hn Lc. exists (rest_ps pl (Z.to_nat k) n xs cs ++ all_ps B (list_set o None X)). split.
   - rewrite (all_ps_take B X o pl xs cs Hp Hx) app_assoc. apply Permutation_app_tail.
@@ -233,10 +233,10 @@ Qed.
 Lemma win_take K B X o pl xs cs k n :
   nth_error B o = Some pl -> nth_error X o = Some (Some (xs, cs)) ->
   0 <= k -> k + Z.of_nat n <= Z.of_nat (length xs) -> length cs = length xs ->
-  NoDup (all_ps B X).*1 -> (forall l, l ∈ win_keys (pl_base pl) k (Z.of_nat n) -> l ∉ K) ->
+  NoDup (all_ps B X).*1 -> (forall l, l ∈ win_keys (pl_id pl) k (Z.of_nat n) -> l ∉ K) ->
   but K (all_ps B X) ≡ₚ
-  win_ps (pl_base pl) k (window k (Z.of_nat n) xs) (window k (Z.of_nat n) cs) ++
-  but (win_keys (pl_base pl) k (Z.of_nat n) ++ K) (all_ps B X).
+  win_ps (pl_id pl) k (window k (Z.of_nat n) xs) (window k (Z.of_nat n) cs) ++
+  but (win_keys (pl_id pl) k (Z.of_nat n) ++ K) (all_ps B X).
 Proof using Type.
   intros Hp Hx Hk Hn Lc Hnd Hd. destruct (all_ps_window B X o pl xs cs k n Hp Hx Hk Hn Lc) as (R & H1 & _).
   apply (but_take K _ _ _ R H1 Hnd); [|exact Hd].
@@ -247,10 +247,10 @@ Lemma win_give K B X o pl xs cs k n ys ds :
   nth_error B o = Some pl -> nth_error X o = Some (Some (xs, cs)) ->
   0 <= k -> k + Z.of_nat n <= Z.of_nat (length xs) -> length cs = length xs ->
   length ys = n -> length ds = n ->
-  NoDup (all_ps B X).*1 -> (forall l, l ∈ win_keys (pl_base pl) k (Z.of_nat n) -> l ∉ K) ->
+  NoDup (all_ps B X).*1 -> (forall l, l ∈ win_keys (pl_id pl) k (Z.of_nat n) -> l ∉ K) ->
   NoDup (all_ps B (list_set o (Some (splice k ys xs, splice k ds cs)) X)).*1 /\
   but K (all_ps B (list_set o (Some (splice k ys xs, splice k ds cs)) X)) ≡ₚ
-  win_ps (pl_base pl) k ys ds ++ but (win_keys (pl_base pl) k (Z.of_nat n) ++ K) (all_ps B X).
+  win_ps (pl_id pl) k ys ds ++ but (win_keys (pl_id pl) k (Z.of_nat n) ++ K) (all_ps B X).
 Proof using Type.
   intros Hp Hx Hk Hn Lc Ly Ld Hnd Hd.
   destruct (all_ps_window B X o pl xs cs k n Hp Hx Hk Hn Lc) as (R & H1 & H2). specialize (H2 ys ds Ly Ld).
@@ -274,7 +274,8 @@ Proof using Type.
   intros Ha H1 H2. unfold win_keys in *.
   apply elem_of_app in H1 as [H1|H1]; apply list_elem_of_fmap in H1 as (i & -> & Hi);
     apply elem_of_app in H2 as [H2|H2]; apply list_elem_of_fmap in H2 as (i' & [=] & Hi');
-    subst; apply elem_of_seqZ in Hi; apply elem_of_seqZ in Hi'; lia.
+    subst; apply elem_of_seqZ in Hi; apply elem_of_seqZ in Hi'.
+  all: destruct Ha as [Hbad|Ha]; [congruence|lia].
 Qed.
 
 (** The lifetime of an object with contents is among the pieces of
@@ -282,7 +283,7 @@ Qed.
 Lemma all_ps_live K B X o pl xs cs kn :
   nth_error B o = Some pl -> nth_error X o = Some (Some (xs, cs)) ->
   (forall l, l ∈ K -> exists b k, l ∈ win_keys b k kn) ->
-  (PLive (pl_base pl), VLive (pl_reg pl)) ∈ but K (all_ps B X).
+  (PLive (pl_id pl), VLive (pl_reg pl)) ∈ but K (all_ps B X).
 Proof using Type.
   intros Hp Hx HK. apply elem_of_but.
   - rewrite (all_ps_take B X o pl xs cs Hp Hx). apply elem_of_app. left. by left.
@@ -295,14 +296,14 @@ Qed.
 Lemma all_ps_bases B X o pl xs cs o' pl' xs' cs' :
   nth_error B o = Some pl -> nth_error X o = Some (Some (xs, cs)) ->
   nth_error B o' = Some pl' -> nth_error X o' = Some (Some (xs', cs')) ->
-  o <> o' -> NoDup (all_ps B X).*1 -> pl_base pl <> pl_base pl'.
+  o <> o' -> NoDup (all_ps B X).*1 -> pl_id pl <> pl_id pl'.
 Proof using Type.
   intros Hp Hx Hp' Hx' Hne Hnd E.
   rewrite (all_ps_take B X o pl xs cs Hp Hx) in Hnd.
   assert (Hx2 : nth_error (list_set o None X) o' = Some (Some (xs', cs'))).
   { rewrite nth_error_list_set. destruct (Nat.eqb_spec o' o); [congruence | exact Hx']. }
   rewrite (all_ps_take B (list_set o None X) o' pl' xs' cs' Hp' Hx2) in Hnd.
-  rewrite fmap_app in Hnd. apply NoDup_app in Hnd as (_ & Hno & _). apply (Hno (PLive (pl_base pl))).
+  rewrite fmap_app in Hnd. apply NoDup_app in Hnd as (_ & Hno & _). apply (Hno (PLive (pl_id pl))).
   - by left.
   - rewrite fmap_app. apply elem_of_app. left. rewrite E. by left.
 Qed.

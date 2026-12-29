@@ -84,7 +84,7 @@ Proof.
       * intro User. left. exact (argument_permission _ _ _ _ _ _ _ _ Spec
           (released_permission _ _ _ _ _ _ _ _ Layout Done Free Width (PayloadOk User))).
       * intros other t Eq. injection Eq as <- <-.
-        exact (released_disjoint _ _ _ _ _ _ Done Allowed).
+        exact (released_disjoint _ _ _ _ _ _ Layout Done Allowed).
 Qed.
 
 (** ## Each step in the procedure

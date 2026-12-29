@@ -66,10 +66,10 @@ Proof.
   intros cx L Home Clear Heap. destruct Heap as [|base r ro side H Region Data Prior].
   - constructor.
   - destruct (flight_home_frame _ _ _ _ _ _ _ _ Home) as [BP M].
-    assert (Header : forall x, base - 16 <= x < base -> bytes t x = bytes s x).
+    assert (Header : forall x, addr base - 16 <= x < addr base -> bytes t x = bytes s x).
     { intros x X. apply (flight_home_outside _ _ _ _ _ _ _ _ _ L Home).
       pose proof (lower_range _ _ _ _ H). unfold header_clear in Clear. fold cx. lia. }
-    assert (Flags : read_at S8 (bytes t) (base - 2) = read_at S8 (bytes s) (base - 2)).
+    assert (Flags : read_at S8 (bytes t) (addr base - 2) = read_at S8 (bytes s) (addr base - 2)).
     { apply read_at_agree. intros j J. apply Header. cbn in J. lia. }
     econstructor; [|exact Region| |exact Prior].
     + destruct H as [Lower Range End Upper Flag Free Readonly Freed].
@@ -80,7 +80,7 @@ Proof.
       * cbn [bytes set_reg]. now rewrite Flags.
       * cbn [bytes set_reg]. now rewrite Flags.
       * unfold accessible. cbn [mapped set_reg]. now rewrite M.
-      * assert (Aux : read_at S64 (bytes t) (base - 8) = read_at S64 (bytes s) (base - 8)).
+      * assert (Aux : read_at S64 (bytes t) (addr base - 8) = read_at S64 (bytes s) (addr base - 8)).
         { apply read_at_agree. intros j J. apply Header. cbn in J. lia. }
         cbn [bytes set_reg]. now rewrite Aux.
     + destruct Data as [Apart Payload]. split; [now rewrite BP|]. intros x X.

@@ -54,15 +54,15 @@ Qed.
     link in the thread record. *)
 
 Definition supply_address s p := set_reg S64 RDX p s.
-Definition writable_objects (_ : Z) := false.
+Definition writable_objects (_ : oid) := false.
 
 Lemma example_region base reg :
   object_region base (m_regions half_memory) = Some reg ->
-  base = 8192 /\ reg = mkRegion 8192 8208 Heap Live.
+  base = global_id 8192 /\ reg = mkRegion (global_id 8192) 8208 Heap Live.
 Proof.
-  cbn [m_regions half_memory object_region r_base].
-  destruct (8192 =? base) eqn:Here; [|discriminate].
-  apply Z.eqb_eq in Here. intro Found. injection Found as <-. auto.
+  cbn [m_regions half_memory object_region r_id].
+  destruct (oid_eqb (global_id 8192) base) eqn:Here; [|discriminate].
+  apply oid_eqb_eq in Here. intro Found. injection Found as <-. auto.
 Qed.
 
 Lemma example_frame s :
@@ -72,7 +72,7 @@ Proof.
   cbn [address_base address_displacement]. rewrite Stack, Thread.
   split; [lia|]. split; intros b reg Region;
     destruct (example_region _ _ Region) as [-> ->].
-  - right. lia.
+  - right. cbn [addr global_id]; lia.
   - left. vm_compute. discriminate.
 Qed.
 
@@ -81,7 +81,7 @@ Lemma example_input rt s :
   read_at S64 (bytes s) 8176 = 8208 -> read_at S8 (bytes s) 8190 = 0 ->
   mapped s = read_back_mapped ->
   count_runtime rt half_memory s ->
-  count_input rt s half_memory writable_objects (Obj 8192).
+  count_input rt s half_memory writable_objects (Obj (global_id 8192)).
 Proof.
   intros Stack Thread Base End Flags Map Runtime.
   constructor.
@@ -91,7 +91,7 @@ Proof.
     destruct (example_region _ _ Other) as [-> _]. contradiction.
   - intros b reg Region. destruct (example_region _ _ Region) as [-> ->].
     constructor; try reflexivity; try discriminate.
-    + lia.
+    + cbn [addr global_id]; lia.
     + unfold accessible. cbn [mapped set_reg]. now rewrite Map.
     + exact End.
     + unfold accessible. cbn [mapped set_reg]. now rewrite Map.
@@ -110,13 +110,13 @@ Proof.
       rewrite Z.testbit_mod_pow2 in Flags by lia.
       change (Z.testbit (read_bytes 2 (bytes s) 8190) 7 = false) in Flags.
       change (8184 + Z.of_nat 6) with 8190 in Tag. rewrite Flags in Tag. discriminate.
-  - rewrite Base. exact (RegionRoot half_memory writable_objects 8192 (mkRegion 8192 8208 Heap Live) eq_refl).
+  - rewrite Base. exact (RegionRoot half_memory writable_objects (global_id 8192) (mkRegion (global_id 8192) 8208 Heap Live) eq_refl).
   - exact Runtime.
 Qed.
 
 Example count_input_clear p n :
   count_input count_linkage (supply_address (repeat_machine n) p)
-    half_memory writable_objects (Obj 8192).
+    half_memory writable_objects (Obj (global_id 8192)).
 Proof.
   apply example_input; try reflexivity. split.
   - apply ordinary_count_poll.
@@ -125,7 +125,7 @@ Qed.
 
 Example count_input_requested volatile flags p n :
   count_input (poll_linkage volatile flags) (supply_address (requested n) p)
-    half_memory writable_objects (Obj 8192).
+    half_memory writable_objects (Obj (global_id 8192)).
 Proof.
   apply example_input; try reflexivity. split.
   - apply protecting_count_poll. change (misses_word 4048 8190). unfold misses_word. lia.
@@ -137,14 +137,14 @@ Qed.
     so even an address one byte past the start can pass. *)
 
 Lemma count_store_range rt hs s k v :
-  count_input rt s half_memory writable_objects (Obj 8192) ->
+  count_input rt s half_memory writable_objects (Obj (global_id 8192)) ->
   arrives rt hs repeat_entry repeat_code s k 37 v ->
   8192 <= get_reg S64 RDX s <= 8200.
 Proof.
   intros Input Seen. destruct (every_count_transfer _ _ _ _ _ _ _ _ Input Seen)
     as (_ & _ & Address & _).
-  destruct Address as (Where & _ & reg & ro & _ & Region & _ & _ & Lo & Hi).
-  destruct (example_region _ _ Region) as [Base ->]. cbn [r_end] in Hi. lia.
+  destruct Address as (Where & _ & i & reg & ro & E & _ & Region & _ & _ & Lo & Hi).
+  destruct (example_region _ _ Region) as [Base ->]. cbn [r_end] in Hi. rewrite Base in E. cbn [addr global_id] in E. lia.
 Qed.
 
 Example no_saved_slot_attempt volatile flags hs n k v :

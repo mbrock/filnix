@@ -54,16 +54,16 @@ Open Scope Z_scope.
     capability slot at an offset, while [PName] names a non-memory ghost
     entry for external world state. *)
 Inductive piece : Type :=
-| PLive (b : Z)
-| PByte (b o : Z)
-| PAux (b o : Z)
+| PLive (b : oid)
+| PByte (b : oid) (o : Z)
+| PAux (b : oid) (o : Z)
 | PName (k : Z).
 
 (** Every memory piece belongs to a specific allocated object. The function
     [piece_id] returns that object's [[identity]], or returns 0 for a
     [PName] ghost key that does not belong to any memory object. *)
-Definition piece_id (p : piece) : Z :=
-  match p with PLive b | PByte b _ | PAux b _ => b | PName _ => 0 end.
+Definition piece_id (p : piece) : oid :=
+  match p with PLive b | PByte b _ | PAux b _ => b | PName _ => global_id 0 end.
 
 (** The predicate [mem_piece] holds when a piece represents actual object
     state in memory rather than a [PName] ghost key. *)
@@ -85,14 +85,14 @@ Definition null : ptr := mkPtr 0 CNone.
 (** An object identity satisfies [live_at] when it is registered in memory
     with the given [[region]] bounds and its lifetime state is currently
     live. *)
-Definition live_at (m : mem) (b : Z) (reg : region) : Prop :=
+Definition live_at (m : mem) (b : oid) (reg : region) : Prop :=
   object_region b (m_regions m) = Some reg /\ r_life reg = Live.
 
 (** A memory state satisfies [live_disjoint] when any two distinct live
     objects occupy non-overlapping byte address intervals. *)
 Definition live_disjoint (m : mem) : Prop :=
   forall b1 r1 b2 r2, live_at m b1 r1 -> live_at m b2 r2 -> b1 <> b2 ->
-    r_end r1 <= b2 \/ r_end r2 <= b1.
+    r_end r1 <= addr b2 \/ r_end r2 <= addr b1.
 
 (** Two memory states satisfy [same_regions] when every object identity has
     the exact same region record in both memories. *)
@@ -226,7 +226,7 @@ Proof. split; reflexivity. Qed.
     other identity returns the region it had before. *)
 Lemma object_region_allocated : forall m q base b,
   object_region b (m_regions (allocated m q base)) =
-  if Z.eqb base b then Some (mkRegion base (base + req_extent q) (req_kind q) Live)
+  if oid_eqb (new_id m base) b then Some (mkRegion (new_id m base) (base + req_extent q) (req_kind q) Live)
   else object_region b (m_regions m).
 Proof. intros m q base b. reflexivity. Qed.
 
@@ -239,14 +239,15 @@ Proof.
   intros m q base Hd Hf Hq b1 r1 b2 r2 [E1 L1] [E2 L2] Hne.
   destruct Hf as (_ & _ & _ & _ & Hover & _).
   rewrite object_region_allocated in E1, E2.
-  destruct (Z.eqb_spec base b1) as [<-|N1]; destruct (Z.eqb_spec base b2) as [<-|N2].
+  destruct (oid_eqb (new_id m base) b1) eqn:B1, (oid_eqb (new_id m base) b2) eqn:B2;
+    try (apply oid_eqb_eq in B1; subst b1); try (apply oid_eqb_eq in B2; subst b2).
   - congruence.
-  - injection E1 as <-. cbn [r_end].
-    specialize (Hover b2 r2 E2). destruct (Z_le_gt_dec (base + req_extent q) b2); [left; lia|].
+  - injection E1 as <-. cbn [r_end new_id addr].
+    specialize (Hover b2 r2 E2). destruct (Z_le_gt_dec (base + req_extent q) (addr b2)); [left; lia|].
     destruct (Z_le_gt_dec (r_end r2) base); [right; lia|]. exfalso. apply Hover. lia.
-  - injection E2 as <-. cbn [r_end].
+  - injection E2 as <-. cbn [r_end new_id addr].
     specialize (Hover b1 r1 E1). destruct (Z_le_gt_dec (r_end r1) base); [left; lia|].
-    destruct (Z_le_gt_dec (base + req_extent q) b1); [right; lia|]. exfalso. apply Hover. lia.
+    destruct (Z_le_gt_dec (base + req_extent q) (addr b1)); [right; lia|]. exfalso. apply Hover. lia.
   - exact (Hd b1 r1 b2 r2 (conj E1 L1) (conj E2 L2) Hne).
 Qed.
 

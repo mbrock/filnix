@@ -79,7 +79,7 @@ Import RM.
 (** Allocating the named local x at a base above 0 keeps every local
     above 0 ([locals_pos]). *)
 Lemma locals_pos_put : forall fr x base,
-  locals_pos fr -> 0 < base ->
+  locals_pos fr -> 0 < addr base ->
   forall fr', fr_locals fr' = put x (Some base) (fr_locals fr) -> locals_pos fr'.
 Proof.
   intros fr x base Hpos Hb fr' Hl y b H. rewrite Hl, lookup_put in H.
@@ -316,12 +316,12 @@ Proof.
   pose proof (inst_step_fresh_shape _ _ _ _ _ _ Hi) as Hshape.
   rewrite Hk. destruct (k0 base) as [[e locals] m'] eqn:Ek. simpl.
   assert (Hlocals : locals = fr_locals (c_frame c) \/
-                    exists x size, i = LocalAlloc x size /\ locals = put x (Some base) (fr_locals (c_frame c))).
+                    exists x size, i = LocalAlloc x size /\ locals = put x (Some (new_id (c_mem c) base)) (fr_locals (c_frame c))).
   { destruct Hshape as [(d & cl & al & args & -> & Hl) | (x & size & -> & Hl)];
       specialize (Hl base); rewrite Ek in Hl; simpl in Hl; eauto. }
   split; [|exact Hcall]. split; [exact Hin|]. split.
   { destruct Hlocals as [-> | (x & size & _ & ->)]; [exact Hpos|].
-    eapply locals_pos_put; [exact Hpos | exact Hb0 | reflexivity]. }
+    eapply locals_pos_put; [exact Hpos | | reflexivity]; exact Hb0. }
   destruct (fr_doomed (c_frame c)) as [w|] eqn:Ew.
   + left. destruct (snd od) eqn:Esd; [discriminate|].
     assert (Hnd : fr_doomed (c_frame c) <> None) by (rewrite Ew; discriminate).

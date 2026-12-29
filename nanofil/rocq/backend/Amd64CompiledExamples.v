@@ -145,7 +145,7 @@ Definition reads_guarded inside rt hs outputs :=
       (ALoad (TAtom "y") L LdL 0 (AtValue (Tmp (TAtom "p")))) in
     nth_error outputs O = Some [code] /\ code = pre ++ guard ++ move ++ post /\
     guarded rt hs (back_registers inside) guard move (failure_label_aligned cx 8 Read 1)
-      half_memory (back_address inside) 8192 (Obj 8192) 8 Read 1 (Validate.XLoad LdL) Read.
+      half_memory (back_address inside) 8192 (Obj (global_id 8192)) 8 Read 1 (Validate.XLoad LdL) Read.
 
 Local Opaque lower_function function_code_allocated.
 
@@ -174,7 +174,7 @@ Proof.
     _ & _ & _ & Lines & setup & i & Split & Execute).
   assert (Address : get_reg S64 RAX (back_registers inside) = back_address inside)
     by (destruct inside; reflexivity).
-  destruct (Execute rt hs (back_registers inside) (back_address inside) 8192 (Obj 8192)
+  destruct (Execute rt hs (back_registers inside) (back_address inside) 8192 (Obj (global_id 8192))
     eq_refl Address eq_refl (Amd64GimsoExamples.header_input inside)) as [Native IR].
   split; [destruct inside; exact IR|].
   exists code, (pre ++ setup), post, rc, (Text.decimal i).

@@ -183,8 +183,8 @@ Qed.
 Theorem other_object_unreachable site w rt hs tick v other obj :
   well_placed reuse_bounds w -> poll_contract reuse_bounds w rt ->
   object_region other (m_regions (objects w)) = Some obj ->
-  root_word w (lower_arg site) <> other ->
-  other <= get_reg S64 (address_arg site) (initial w) < r_end obj ->
+  root_id w (lower_arg site) <> other ->
+  addr other <= get_reg S64 (address_arg site) (initial w) < r_end obj ->
   ~ arrives rt hs (extended_entry true) extended_lines (initial w) tick (long_pc site) v.
 Proof.
   intros Layout Contract Other Different Inside Visit.
@@ -194,7 +194,7 @@ Proof.
   { destruct site; cbn [reuse_bounds root_registers lower_arg In]; auto. }
   rewrite (payload_grant _ _ _ _ _ _ Layout Root Permit) in Permit.
   unfold access_res, cap_access_res in Permit.
-  destruct (object_region (root_word w (lower_arg site)) _) as [reg|] eqn:Here; [|discriminate].
+  destruct (object_region (root_id w (lower_arg site)) _) as [reg|] eqn:Here; [|discriminate].
   destruct (_ && _) eqn:Bounds; [|discriminate].
   rewrite andb_true_iff, !Z.leb_le in Bounds.
   destruct (objects_apart _ _ Layout _ _ _ _ Here Other Different); lia.
@@ -211,8 +211,11 @@ Proof.
   intros Layout Contract Root Different Pass.
   rewrite (payload_grant _ _ _ _ _ _ Layout Root Pass) in Pass.
   unfold access_res, cap_access_res in Pass.
-  destruct (object_region (root_word w other) _) as [reg|] eqn:Found; [|discriminate].
+  destruct (object_region (root_id w other) _) as [reg|] eqn:Found; [|discriminate].
   destruct (_ && _) eqn:Bounds; [|discriminate].
   rewrite andb_true_iff, !Z.leb_le in Bounds.
-  apply (other_object_unreachable _ _ _ _ _ _ _ _ Layout Contract Found Different). lia.
+  assert (InRoot : In (lower_arg site) (root_registers reuse_bounds)) by (destruct site; cbn [reuse_bounds root_registers lower_arg In]; auto).
+  rewrite <- (root_address _ _ _ Layout InRoot), <- (root_address _ _ _ Layout Root) in Different.
+  assert (Diff : root_id w (lower_arg site) <> root_id w other) by congruence.
+  apply (other_object_unreachable _ _ _ _ _ _ _ _ Layout Contract Found Diff). lia.
 Qed.

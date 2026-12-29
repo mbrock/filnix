@@ -24,7 +24,7 @@ Let lo := layout_of md.
 Let run := segment FileCall.owned result a hs ge lo (cuts os md)
   (rep os md (inv w md os a ge)).
 
-Lemma scalar_tail x c s st locals cs b lead trail rest j m next fuel d q p k pc t (K : Z -> Prop) ro arrays base value :
+Lemma scalar_tail x c s st locals cs b lead trail rest j m next fuel d q p k pc t (K : oid -> Prop) ro arrays base value :
   let f := fn x in let pm := lo_place lo f in let rc := context x in let seq := Let d k VaArg [Tmp q] :: trail ++ rest in
   let l := cursor f st locals cs b (lead ++ seq) j m fuel in let cur := cursor f st locals cs b seq j m fuel in
   let after := cursor f (after_poll st t) locals cs b (lead ++ seq) j next fuel in

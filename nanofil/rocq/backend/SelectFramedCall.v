@@ -300,8 +300,8 @@ Definition inner := ir_fn{ "export" "inner"(P %"x") -> RVoid {
   @"entry": => ret void
 } }.
 Definition program := [IFunc outer; IFunc inner].
-Definition m := mkMem (fun _ => 0) [mkRegion 64 64 Heap Freed] (fun _ => CNone).
-Definition xs := [WPtr (mkPtr 64 (Obj 64))].
+Definition m := mkMem (fun _ => 0) [mkRegion (global_id 64) 64 Heap Freed] (fun _ => CNone).
+Definition xs := [WPtr (mkPtr 64 (Obj (global_id 64)))].
 (** The caller subtracts 48 from RBP. Its link is eight bytes above
     RSP and its first saved lower is sixteen bytes above the link. *)
 Definition before := set_reg S64 RSP 131440 (set_reg S64 RBP 131488 (set_reg S64 RDX 64 (set_reg S64 RCX 2064
@@ -347,19 +347,19 @@ Qed.
 
 Example redirected : SelectCall.packet inner xs s /\
   SelectRuntime.home_lower SelectFramedExample.model (fun _ => False) m (fun _ => false) s
-    (get_reg S64 RCX s) (Obj 64) /\
+    (get_reg S64 RCX s) (Obj (global_id 64)) /\
   SelectRuntime.traced_slot SelectFramedExample.model s (SelectRuntime.saved_origin s) 2064.
 Proof.
   split.
   - intros env Eq n. change (match lookup n [(TAtom "x"%string,SelectRep.Pointer (LocReg "d"%string) (LocReg "c"%string))],
-      lookup n [(TAtom "x"%string,WPtr (mkPtr 64 (Obj 64)))] with
+      lookup n [(TAtom "x"%string,WPtr (mkPtr 64 (Obj (global_id 64))))] with
       | None,None => True | Some arg,Some x => SelectRep.describes env (SelectPacket.lower_argument inner xs (SelectRep.args_of inner)) arg x
       | _,_ => False end).
     cbn [lookup]. destruct (name_eqb _ _); [|exact I]. split.
     + change (Some (get_reg S64 RDX (initial env)) = Some 64). now rewrite Eq.
-    + exists (TAtom "x"%string),(LocReg "d"%string),(mkPtr 64 (Obj 64)). split; [now left|]. repeat split.
+    + exists (TAtom "x"%string),(LocReg "d"%string),(mkPtr 64 (Obj (global_id 64))). split; [now left|]. repeat split.
   - split.
-    + left. right. exists 64,(mkRegion 64 64 Heap Freed). repeat split; try reflexivity; discriminate.
+    + left. right. exists (global_id 64),(mkRegion (global_id 64) 64 Heap Freed). repeat split; try reflexivity; discriminate.
     + exists 131448,1536. split; [apply SelectRuntime.current; discriminate|]. split; [discriminate|].
       split; [exists None; now left|]. exists 0. repeat split; reflexivity.
 Qed.
@@ -368,10 +368,10 @@ Example no_fresh_entry : ~ FileCall.ready program (mkFunctionCall (symbol spec) 
 Proof.
   intros [T [[_ (i & env & Found & _ & Mem & State & [Placed _] & _ & _ & _ & Arg & _)] _]].
   change (Some spec = Some i) in Found. injection Found as <-.
-  change (Obj 64 = authority env RCX) in Arg. change (s = initial env) in State. change (m = objects env) in Mem.
+  change (Obj (global_id 64) = authority env RCX) in Arg. change (s = initial env) in State. change (m = objects env) in Mem.
   pose proof (call_roots _ _ Placed RCX (or_introl eq_refl)) as Root.
   unfold root_word in Root. rewrite <- Arg,<- State,<- Mem in Root.
-  change (SelectFunctionRoot.selection_root T m (read_only env) 2064 (Obj 64)) in Root.
-  destruct Root as [Native|(n & Bad & _)]; [inversion Native; subst; discriminate|discriminate].
+  change (SelectFunctionRoot.selection_root T m (read_only env) 2064 (Obj (global_id 64))) in Root.
+  destruct Root as [Native|(n & Bad & _)]; [|discriminate]. inversion Native as [|[d] reg F]. cbn [Values.addr] in *. subst. discriminate.
 Qed.
 End Push.

@@ -122,8 +122,8 @@ Proof.
   destruct c as [|base|base|fn|ext]; try (right; eexists; split; [reflexivity|auto]);
     try exact I.
   all: destruct (object_region base (m_regions m)) as [r|]; [|exact I].
-  all: destruct ((base <=? a) && (a + n <=? r_end r)) eqn:Whole;
-    destruct ((base <=? a) && (a + own <=? r_end r)) eqn:First.
+  all: destruct ((addr base <=? a) && (a + n <=? r_end r)) eqn:Whole;
+    destruct ((addr base <=? a) && (a + own <=? r_end r)) eqn:First.
   all: try solve [rewrite andb_true_iff, !Z.leb_le in Whole;
                   rewrite andb_false_iff, !Z.leb_gt in First; lia].
   all: destruct rights, (a mod al =? 0); first

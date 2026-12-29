@@ -29,7 +29,7 @@ Lemma full_words v b m n ws zs : Forall2 (SelectSnapshotArgs.fetch v b m n) ws z
 Proof.
   intros Given Small. induction Given as [|w z ws zs Word Tail IH]; constructor; [|exact IH].
   destruct Word; [apply wrap_small; apply read_at_range| |exact Small].
-  unfold lower. destruct (arrays_of v b =? 0); [reflexivity|apply wrap_small; apply read_at_range].
+  unfold lower. destruct (Amd64Aux.aux_address (Amd64Machine.bytes v) b =? 0); [reflexivity|apply wrap_small; apply read_at_range].
 Qed.
 
 Lemma received w R f ys zs u : delivered R (fn_params f) ys zs ->

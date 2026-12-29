@@ -32,7 +32,7 @@ Proof.
   destruct (load_case_placed false) as [Stack Top Thread Apart Frames Threads Regions Small _ Roots].
   destruct hole; constructor; try assumption.
   all: intros base obj Here; destruct (example_region _ _ Here) as [-> ->];
-    constructor; try reflexivity; try discriminate; lia.
+    constructor; try reflexivity; try discriminate; cbn [Values.addr Values.global_id]; lia.
 Qed.
 
 Lemma hull_poll hole : poll_contract hull_bounds (hull_world hole) byte_linkage.

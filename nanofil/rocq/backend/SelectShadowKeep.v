@@ -11,31 +11,31 @@ From Backend Require Import Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Ch
 Local Open Scope Z_scope.
 
 Section Keep.
-Context (w : world) (s : machine) (K : Z -> Prop) (m : mem) (ro : Z -> bool)
-  (arrays : Z -> Z) (v : machine) (b : Z) (obj : region).
+Context (w : world) (s : machine) (K : oid -> Prop) (m : mem) (ro : oid -> bool)
+  (arrays : oid -> Z) (v : machine) (b : oid) (obj : region).
 Hypothesis Heap : private_heap s K m ro arrays v.
 Hypothesis Apart : protected_apart w s K m arrays v.
 Hypothesis Rules : shadow_rules w s K m arrays v.
 Hypothesis Found : object_region b (m_regions m) = Some obj.
-Hypothesis End : r_end obj = b.
-Hypothesis Ref : shadow_ref K m arrays v b (object_cap b (ro b)).
-Hypothesis Header : header_at (set_reg S64 RCX b v) b obj (ro b).
+Hypothesis End : r_end obj = addr b.
+Hypothesis Ref : shadow_ref K m arrays v (addr b) (object_cap b (ro b)).
+Hypothesis Header : header_at (set_reg S64 RCX (addr b) v) (addr b) obj (ro b).
 Let More d := K d \/ d = b.
-Let arr := aux_address (bytes v).
+Let arr := arrays_of v.
 Let H := Heap v eq_refl (fun _ _ => conj eq_refl eq_refl).
 
-Lemma header_separate x d other : b-16 <= x < b -> K d ->
+Lemma header_separate x d other : addr b-16 <= x < addr b -> K d ->
   object_region d (m_regions m) = Some other ->
-  (b <> d -> x < d-16 \/ Z.max d (r_end other) <= x) /\ ~ in_array arrays d other x.
+  (b <> d -> x < addr d-16 \/ Z.max (addr d) (r_end other) <= x) /\ ~ in_array arrays d other x.
 Proof.
   intros Range D Region. destruct Ref as (p & r & a & P & R & Pos & NZ & Read & Cap).
-  assert (Outside : ~ K b -> (x < d-16 \/ Z.max d (r_end other) <= x) /\ ~ in_array arrays d other x).
+  assert (Outside : ~ K b -> (x < addr d-16 \/ Z.max (addr d) (r_end other) <= x) /\ ~ in_array arrays d other x).
   { intro Out. apply Apart; [|exact D|exact Region].
-    eapply (protect_shadow _ _ _ _ _ _ _ v p r a b); try eassumption; [intros; now split|symmetry; assumption|tauto]. }
+    eapply (protect_shadow _ _ _ _ _ _ _ v p r a (addr b)); try eassumption; [intros; now split|symmetry; assumption|intros (i & r2 & E & D2 & R2); apply Out; replace b with i by (destruct i,b; cbn in E; congruence); exact D2]. }
   split.
-  - intro Ne. assert (Sep : K b -> x < d-16 \/ Z.max d (r_end other) <= x).
+  - intro Ne. assert (Sep : K b -> x < addr d-16 \/ Z.max (addr d) (r_end other) <= x).
     { intro B. pose proof (disjoint_on _ _ _ _ _ H _ _ _ _ B D Found Region Ne). lia. }
-    destruct (Z_lt_ge_dec x (d-16)); [now left|]. destruct (Z_le_gt_dec (Z.max d (r_end other)) x); [now right|].
+    destruct (Z_lt_ge_dec x (addr d-16)); [now left|]. destruct (Z_le_gt_dec (Z.max (addr d) (r_end other)) x); [now right|].
     assert (N : ~ K b) by (intro B; specialize (Sep B); lia). specialize (Outside N). lia.
   - intro In. enough (~ K b) as N by exact (proj2 (Outside N) In). intro B.
     destruct (space_on _ _ _ _ _ H _ _ D Region x In _ _ B Found). lia.
@@ -45,7 +45,7 @@ Lemma grown_heap : r_life obj = Freed -> private_heap s More m ro arr v.
 Proof.
   intros Dead t Map Change. pose proof (Heap _ Map Change) as T.
   pose proof (proj2 (proj1 Rules _ _ _ Ref) eq_refl) as (Access & Fixed & _).
-  assert (Read : forall z x, b-16 <= x -> x + Z.of_nat (size_bytes z) <= b ->
+  assert (Read : forall z x, addr b-16 <= x -> x + Z.of_nat (size_bytes z) <= addr b ->
     read_at z (bytes t) x = read_at z (bytes v) x).
   { intros z x Low High. apply read_at_agree. intros i R. apply Change. intro Bad.
     apply (Fixed (x+i) ltac:(lia)). apply protect_reserved. unfold reserved,cc,cc_at in *. lia. }
@@ -56,9 +56,9 @@ Proof.
     replace r with obj by congruence. destruct Header. constructor; try assumption;
       unfold accessible in *; cbn [bytes mapped set_reg] in *; rewrite ?Map,?Read by (cbn; lia); assumption.
   - assert (Sep : forall d r, K d -> object_region d (m_regions m) = Some r -> b <> d ->
-      b <= d-16 \/ Z.max d (r_end r) <= b-16).
-    { intros d r D F Ne. destruct (Z_le_gt_dec b (d-16)); [now left|].
-      pose proof (proj1 (header_separate (Z.max (b-16) (d-16)) d r ltac:(lia) D F) Ne). lia. }
+      addr b <= addr d-16 \/ Z.max (addr d) (r_end r) <= addr b-16).
+    { intros d r D F Ne. destruct (Z_le_gt_dec (addr b) (addr d-16)); [now left|].
+      pose proof (proj1 (header_separate (Z.max (addr b-16) (addr d-16)) d r ltac:(lia) D F) Ne). lia. }
     intros d r e q [D| ->] [E| ->] F G Ne.
     + eapply disjoint_on; eassumption.
     + replace q with obj by congruence. specialize (Sep _ _ D F ltac:(congruence)). lia.
@@ -74,13 +74,13 @@ Proof.
     + destruct (space_on _ _ _ _ _ T _ _ D F x In _ _ E G) as [S N].
       split; [exact S|]. unfold in_array. rewrite (Old _ _ E G). exact N.
     + replace q with obj by congruence. split; [|unfold in_array; lia].
-      destruct (Z_lt_ge_dec x (b-16)); [now left|]. destruct (Z_le_gt_dec b x); [right; lia|].
+      destruct (Z_lt_ge_dec x (addr b-16)); [now left|]. destruct (Z_le_gt_dec (addr b) x); [right; lia|].
       exfalso. exact (proj2 (header_separate x d r ltac:(lia) D F) In).
   - intros d r [D| ->] F x Pos; [|replace r with obj in Pos by congruence; unfold pointer_position in Pos; lia].
     rewrite (Old _ _ D F). pose proof (shadows_on _ _ _ _ _ T d r D F x Pos) as Shadow.
     unfold shadow_on in *. destruct (arrays d =? 0); [exact Shadow|].
     destruct Shadow as (L & U & A & E & Root). split; [exact L|]. split; [exact U|].
-    split; [exact A|]. split; [exact E|]. unfold lower_on,More in *. tauto.
+    split; [exact A|]. split; [exact E|]. destruct Root as [[[N [Bad|(i & Eq & D2)]]|D3]|Fn]; [left; left; auto|left; left; split; [exact N|right; exists i; unfold More; auto]|left; now right|now right].
   - intros d r [D| ->] F LiveObj; [exact (ends_aligned _ _ _ _ _ T d r D F LiveObj)|congruence].
 Qed.
 
@@ -90,7 +90,7 @@ Qed.
 Lemma old_shadow lw cap : shadow_ref More m arr v lw cap -> shadow_ref K m arrays v lw cap.
 Proof.
   intros (d & r & a & [D| ->] & F & Pos & NZ & Read & Cap).
-  - unfold arr in *. rewrite (proj2 (array_on _ _ _ _ _ H d r D F)) in NZ,Read.
+  - unfold arr,arrays_of in *. rewrite (proj2 (array_on _ _ _ _ _ H d r D F)) in NZ,Read.
     exists d,r,a. auto 8.
   - replace r with obj in Pos by congruence. unfold pointer_position in Pos. lia.
 Qed.
@@ -111,26 +111,26 @@ Qed.
 Lemma grown_apart : protected_apart w s More m arr v.
 Proof.
   intros x Word.
-  assert (Both : protected_word w s K m arrays v x /\ ~ (b-16 <= x < b)).
+  assert (Both : protected_word w s K m arrays v x /\ ~ (addr b-16 <= x < addr b)).
   { pose proof (proj2 (proj1 Rules _ _ _ Ref) eq_refl) as (_ & Fixed & Other).
     destruct Word as [R|M|Frame|n g flag Entry Pos|g Pending Pos|u d r a lw Change D F Pos NZ Read Out Range].
     all: try solve [split; [eauto using protect_reserved,protect_metadata,protect_frame,protect_data,protect_pending|
       intro Bad; apply (Fixed _ Bad); eauto using protect_reserved,protect_metadata,protect_frame,protect_data,protect_pending]].
     destruct D as [D| ->]; [|replace r with obj in Pos by congruence; unfold pointer_position in Pos; lia].
-    unfold arr in NZ,Read. rewrite (proj2 (array_on _ _ _ _ _ H d r D F)) in NZ,Read.
+    unfold arr,arrays_of in NZ,Read. rewrite (proj2 (array_on _ _ _ _ _ H d r D F)) in NZ,Read.
     split.
-    - eapply (protect_shadow _ _ _ _ _ _ _ u d r a lw); try eassumption. unfold More in Out. tauto.
-    - assert (Ne : b <> lw) by (intro Eq; apply Out; split; [now right|exists obj; now rewrite <- Eq]).
+    - eapply (protect_shadow _ _ _ _ _ _ _ u d r a lw); try eassumption. intros (i & r2 & Eq & D2 & R2). apply Out. exists i,r2. unfold More. auto.
+    - assert (Ne : addr b <> lw) by (intro Eq; apply Out; exists b,obj; split; [exact Eq|split; [now right|exact Found]]).
       assert (E : shadow_ref K m arrays v lw (aux_at m a)).
       { exists d,r,a. split; [exact D|]. split; [exact F|]. split; [exact Pos|]. split; [exact NZ|].
         split; [|reflexivity]. rewrite Read. symmetry. apply read_at_agree. intros i Bound.
         apply Change. intro Bad. change (0 <= i < 8) in Bound. unfold pointer_position in Pos.
-        assert (Res : reserved s (arrays d + (a-d) + i)) by (unfold reserved,cc,cc_at in *; lia).
+        assert (Res : reserved s (arrays d + (a-addr d) + i)) by (unfold reserved,cc,cc_at in *; lia).
         apply (proj2 (Apart _ (protect_reserved _ _ _ _ _ _ _ Res) d r D F)).
         split; [exact NZ|lia]. }
       specialize (Other _ _ E Ne). lia. }
   destruct Both as [Old Outside]. intros d r [D| ->] F.
-  - specialize (Apart _ Old _ _ D F). unfold in_array,arr. now rewrite (proj2 (array_on _ _ _ _ _ H d r D F)).
+  - specialize (Apart _ Old _ _ D F). unfold in_array,arr,arrays_of. now rewrite (proj2 (array_on _ _ _ _ _ H d r D F)).
   - replace r with obj by congruence. unfold in_array. lia.
 Qed.
 End Keep.
@@ -141,7 +141,7 @@ End Keep.
 Theorem retain_lower w md c l v K ro arrays lw cap :
   retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v lw cap ->
   (cap = CNone \/ shadow_ref K (lc_mem l) arrays v lw cap) ->
-  exists (K' : Z -> Prop) arrays', (forall d, K d -> K' d) /\
+  exists (K' : oid -> Prop) arrays', (forall d, K d -> K' d) /\
     (forall d r, object_region d (m_regions (lc_mem l)) = Some r -> r_life r = Live -> K' d -> K d) /\
     retained_on w md c l v K' ro arrays' /\ home_lower w K' (lc_mem l) ro v lw cap.
 Proof.
@@ -152,7 +152,7 @@ Proof.
   - exists K,arrays. split; [auto|]. split; [auto|]. split; [exact State|left; now left].
   - destruct Source as [Bad|Edge]; [unfold object_cap in Bad; destruct (ro b); discriminate|].
     destruct Case as [[-> Header]|[Ne Singleton]].
-    + exists (fun d => K d \/ d = b),(aux_address (bytes v)). split; [auto|]. split.
+    + exists (fun d => K d \/ d = b),(arrays_of v). split; [auto|]. split.
       { intros d r At Alive [Known|Eq]; [exact Known|congruence]. }
       split.
       * pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Objects.
@@ -166,11 +166,11 @@ Proof.
         -- destruct Held as [Same Slots Space Links]. constructor; try assumption.
            ++ intros p cap Root. eapply home_change; [exact (Slots _ _ Root)|reflexivity|auto|auto|intros; split; reflexivity].
            ++ intros x X d r [D|Eq] Region.
-              ** specialize (Space x X d r D Region). unfold in_array in *.
+              ** specialize (Space x X d r D Region). unfold arrays_of,in_array in *.
                  now rewrite (proj2 (array_on _ _ _ _ _ Objects d r D Region)).
               ** subst d. rewrite Found in Region. injection Region as E. subst r.
                  unfold in_array. lia.
-      * left. left. split; [econstructor; exact Found|right; now right].
+      * left. left. split; [econstructor; exact Found|right; exists b; split; [reflexivity|now right]].
     + exists K,arrays. split; [auto|]. split; [auto|]. split; [exact State|].
       pose proof (proj1 (proj1 (shadows_at _ _ _ _ _ _ _ _ State) _ _ _ Edge) Ne) as Name.
       left. right. exists b,obj. auto 9.
@@ -181,17 +181,18 @@ Qed.
     tells us whether the collector still needs the target's header. *)
 Lemma retain_read w md c l v K ro arrays base cap x lw :
   let m := lc_mem l in
-  retained_on w md c l v K ro arrays -> lower_on K m ro v base cap ->
+  retained_on w md c l v K ro arrays -> lower_on K m ro v (addr base) cap ->
   access_res m x cap 8 Read 8 = Some ok -> lower_on K m ro v lw (aux_at m x) ->
-  (aux_at m x = CNone \/ arrays base <> 0 /\ read_at S64 (bytes v) (arrays base + (x-base)) = lw) ->
-  exists (more : Z -> Prop) arr, (forall d, K d -> more d) /\
+  (aux_at m x = CNone \/ arrays base <> 0 /\ read_at S64 (bytes v) (arrays base + (x-addr base)) = lw) ->
+  exists (more : Values.oid -> Prop) arr, (forall d, K d -> more d) /\
     (forall d r, object_region d (m_regions m) = Some r -> r_life r = Live -> more d -> K d) /\
     retained_on w md c l v more ro arr /\ home_lower w more m ro v lw (aux_at m x).
 Proof.
   intros m State Root Pass Lower Source. eapply retain_lower; [exact State|exact Lower|].
   destruct Source as [None|[Some Entry]]; [now left|]. right.
   destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ (retained_heap _ _ _ _ _ _ _ _ State) Root ltac:(lia) Pass)
-    as (obj & Live & Found & Low & High & _).
+    as (i & obj & Eq & Live & Found & Low & High & _).
+  assert (i = base) by (destruct i,base; cbn in Eq; congruence). subst i.
   exists base,obj,x. split; [exact Live|]. split; [exact Found|]. split; [|auto].
   exact (conj Low (conj High (access_aligned _ _ _ _ _ _ Pass))).
 Qed.

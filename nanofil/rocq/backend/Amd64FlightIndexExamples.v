@@ -73,7 +73,7 @@ Definition index_input (sp si : bool) p i :=
 (** A negative byte index moves back from the end of the object.
     All four placements agree with the IR on the loaded word. *)
 Example negative_index ge cfg hs sp si :
-  let e := [(TAtom "p",WPtr (mkPtr 8208 (Obj 8192))); (TAtom "i",WInt (-8))] in
+  let e := [(TAtom "p",WPtr (mkPtr 8208 (Obj (global_id 8192)))); (TAtom "i",WInt (-8))] in
   let result := observe_native hs (index_code sp si) (index_input sp si 8208 (-8)) in
   observe_ir ge cfg at_index e = result /\
   result = Some (Some (WInt (34 * 256 + 17)),34 * 256 + 17).

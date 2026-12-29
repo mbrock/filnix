@@ -67,26 +67,26 @@ Definition follow_machine form dead address hole :=
     | _ => 0 end)
     (fun _ => false) (follow_bytes form dead address) (follow_map hole).
 
-Definition source_object := mkRegion 8192 8200 Heap Live.
+Definition source_object := mkRegion (global_id 8192) 8200 Heap Live.
 Definition target_object dead :=
-  mkRegion 12288 (target_end dead) Heap (if dead then Freed else Live).
+  mkRegion (global_id 12288) (target_end dead) Heap (if dead then Freed else Live).
 
 Definition follow_objects dead :=
   mkMem zero_bytes [source_object;target_object dead] (fun _ => CNone).
 
 Definition follow_world form dead address hole :=
   World (follow_machine form dead address hole) (follow_objects dead)
-    (fun b => b =? 8192) (fun r => match r with RCX => Ro 8192 | _ => CNone end).
+    (fun b => oid_eqb b (global_id 8192)) (fun r => match r with RCX => Ro (global_id 8192) | _ => CNone end).
 
 Lemma follow_regions dead b obj :
   object_region b (m_regions (follow_objects dead)) = Some obj ->
-  (b = 8192 /\ obj = source_object) \/ (b = 12288 /\ obj = target_object dead).
+  (b = global_id 8192 /\ obj = source_object) \/ (b = global_id 12288 /\ obj = target_object dead).
 Proof.
-  cbn [m_regions follow_objects object_region source_object target_object r_base].
-  destruct (8192 =? b) eqn:First.
-  - apply Z.eqb_eq in First. intro Found. injection Found as <-. auto.
-  - destruct (12288 =? b) eqn:Second; [|discriminate].
-    apply Z.eqb_eq in Second. intro Found. injection Found as <-. auto.
+  cbn [m_regions follow_objects object_region source_object target_object r_id].
+  destruct (oid_eqb (global_id 8192) b) eqn:First.
+  - apply oid_eqb_eq in First. intro Found. injection Found as <-. auto.
+  - destruct (oid_eqb (global_id 12288) b) eqn:Second; [|discriminate].
+    apply oid_eqb_eq in Second. intro Found. injection Found as <-. auto.
 Qed.
 
 (** ## Protecting the object headers
@@ -106,20 +106,20 @@ Proof.
   - rewrite TP. vm_compute. discriminate.
   - rewrite SP,TP. right. lia.
   - intros b reg Region. destruct (follow_regions _ _ _ Region) as [[-> ->]|[-> ->]];
-      rewrite SP; right; lia.
+      rewrite SP; right; cbn [addr global_id]; try congruence; lia.
   - intros b reg Region. destruct (follow_regions _ _ _ Region) as [[-> ->]|[-> ->]];
-      rewrite TP; right; lia.
+      rewrite TP; right; cbn [addr global_id]; try congruence; lia.
   - intros b reg d obj Region Other Apart.
     destruct (follow_regions _ _ _ Region) as [[-> ->]|[-> ->]];
       destruct (follow_regions _ _ _ Other) as [[-> ->]|[-> ->]];
-      cbn [source_object target_object target_end r_end]; destruct dead; lia.
+      cbn [source_object target_object target_end r_end]; destruct dead; cbn [addr global_id]; try congruence; lia.
   - intros b reg Region. destruct (follow_regions _ _ _ Region) as [[-> ->]|[-> ->]];
       destruct dead; vm_compute; discriminate.
   - intros b reg Region. destruct (follow_regions _ _ _ Region) as [[-> ->]|[-> ->]].
-    + destruct form; constructor; try reflexivity; try discriminate; lia.
-    + destruct dead; constructor; try reflexivity; try discriminate; lia.
-  - intros r [<-|[]]. exact (RegionRoot (follow_objects dead) (fun b => b =? 8192)
-                            8192 source_object eq_refl).
+    + destruct form; constructor; try reflexivity; try discriminate; cbn [addr global_id]; try congruence; lia.
+    + destruct dead; constructor; try reflexivity; try discriminate; cbn [addr global_id]; try congruence; lia.
+  - intros r [<-|[]]. exact (RegionRoot (follow_objects dead) (fun b => oid_eqb b (global_id 8192))
+                            (global_id 8192) source_object eq_refl).
 Qed.
 (** ## The initial shadow storage
 
@@ -142,7 +142,7 @@ Proof.
   unfold metadata_zone. rewrite SP,TP. split; [lia|]. split; [lia|]. split; [lia|].
   split; [right; lia|]. split; [right; lia|].
   intros b obj Found. destruct (follow_regions _ _ _ Found) as [[-> ->]|[-> ->]];
-    destruct dead; right; cbn [source_object target_object target_end r_end]; lia.
+    destruct dead; right; cbn [source_object target_object target_end r_end addr global_id]; lia.
 Qed.
 
 Lemma follow_shadow form dead address hole :
@@ -157,7 +157,7 @@ Proof.
     + contradiction.
   - intros b obj p Found Array Begin End Aligned.
     destruct (follow_regions _ _ _ Found) as [[-> ->]|[-> ->]]; [|contradiction].
-    change (p+8 <= 8200) in End. replace p with 8192 by lia.
+    cbn [addr global_id] in Begin. change (p+8 <= 8200) in End. replace p with 8192 by lia.
     destruct form; vm_compute; congruence.
   - intros box Box. change (box = 20480) in Box. subst box. apply follow_zone; lia.
 Qed.
@@ -172,10 +172,10 @@ Theorem follow_roots form dead address hole :
 Proof.
   intros b obj p Found Begin End Aligned.
   destruct (follow_regions _ _ _ Found) as [[-> ->]|[-> ->]].
-  - change (p+8 <= 8200) in End. replace p with 8192 by lia. rewrite follow_lower.
+  - cbn [addr global_id] in Begin |- *. change (p+8 <= 8200) in End. replace p with 8192 by lia. rewrite follow_lower.
     destruct form.
-    1,2: eexists; exact (RegionRoot (follow_objects dead) (fun b => b =? 8192)
-                            12288 (target_object dead) eq_refl).
+    1,2: eexists; exact (RegionRoot (follow_objects dead) (fun b => oid_eqb b (global_id 8192))
+                            (global_id 12288) (target_object dead) eq_refl).
     all: exists CNone; apply EmptyRoot.
   - exists CNone. apply EmptyRoot.
 Qed.

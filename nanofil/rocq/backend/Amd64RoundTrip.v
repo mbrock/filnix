@@ -55,11 +55,11 @@ Qed.
 Lemma load_after_pointer_store rt hs cx b i s u m p a base r v x symbols
     thread off marking d dst root :
   slots_laid_out cx -> frame_encodable cx ->
-  pointer_slot cx s p a base ->
+  pointer_slot cx s p a (addr base) ->
   access_res m a (Obj base) 8 Write 8 = Some ok ->
   object_region base (m_regions m) = Some r ->
-  store_inputs rt cx s m p a base v x symbols thread off marking ->
-  store_result cx s u m a base r false (ptr_addr x) symbols (ptr_cap x) off ->
+  store_inputs rt cx s m p a (addr base) v x symbols thread off marking ->
+  store_result cx s u m a (addr base) r false (ptr_addr x) symbols (ptr_cap x) off ->
   slot cx (KTmp d) = Some dst -> slot cx (KLower (KTmp d)) = Some root -> dst <> root ->
   exists t,
     run_flow rt hs (fused_pointer_load cx b i p None d) u = Some (None, t, []) /\
@@ -68,17 +68,17 @@ Lemma load_after_pointer_store rt hs cx b i s u m p a base r v x symbols
 Proof.
   intros L E Ptr WriteOk Region [_ [_ Require]]
     [aux [Frame [_ [Header [Data [Shadow Word]]]]]] D R Apart.
-  destruct (Require r Region) as [Slot _ _ Away].
+  destruct (Require base r eq_refl Region) as [Slot _ _ Away].
   pose proof (store_frame_pointer _ _ _ _ _ _ _ _ L Slot Frame Away Ptr) as Dest.
   pose proof (proj1 (proj2 Frame)) as Placed.
-  assert (Obj' : heap_operand cx u (stored_mem m a x) a 8 base (Obj base) None).
+  assert (Obj' : heap_operand cx u (stored_mem m a x) a 8 (addr base) (Obj base) None).
   { apply (ObjectOperand _ _ _ _ _ _ r false); [exact Header|exact Region|exact Data|exact I]. }
-  destruct (fused_pointer_load_correct rt hs cx b i u (stored_mem m a x) p a base
+  destruct (fused_pointer_load_correct rt hs cx b i u (stored_mem m a x) p a (addr base)
               (Obj base) None d dst root symbols L E Placed Dest Obj'
               (fun _ => conj D (conj R (conj Apart Shadow)))) as [t Load].
   rewrite (read_after_pointer_store m a base x WriteOk) in Load.
   pose proof (access_bounds m base false r a 8 Write 8 Region WriteOk) as Bounds.
-  rewrite (stored_pointer_readback cx u m a base r x Data Bounds Word) in Load.
+  rewrite (stored_pointer_readback cx u m a (addr base) r x Data Bounds Word) in Load.
   now exists t.
 Qed.
 
@@ -127,7 +127,7 @@ Theorem pointer_round_trip_correct rt hs cx b i s m p a base c side v x symbols
         access_res (stored_mem m a x) a c 8 Read 8 = Some ok /\
         Ops.pointer_load_effects (stored_mem m a x) a load_effects = Some x /\
         store_trace rt s base thread (native_lower symbols (ptr_cap x)) marking trace /\
-        exists u r, object_region base (m_regions m) = Some r /\
+        exists u id r, base = addr id /\ object_region id (m_regions m) = Some r /\
           run_flow rt hs (fused_pointer_store cx b i p side v) s = Some (None, u, trace) /\
           run_flow rt (advance hs (fused_pointer_store cx b i p side v))
             (fused_pointer_load cx b (i + 1) p None d) u = Some (None, t, []) /\
@@ -145,16 +145,16 @@ Proof.
     thread off marking L E F Ptr Obj' (fun Ok => proj1 (Valid Ok))) as [u [trace Store]].
   unfold pointer_round_trip.
   destruct (access_res m a c 8 Write 8) as [[[]|why|why]|] eqn:Access; try contradiction.
-  - destruct Store as [Write [IR [Calls [-> [r [Region Result]]]]]].
+  - destruct Store as (Write & IR & Calls & id & r & -> & -> & Region & Result).
     destruct (Valid eq_refl) as [Inputs [D [R Apart]]].
     set (next := advance hs (fused_pointer_store cx b i p side v)).
-    destruct (load_after_pointer_store rt next cx b (i + 1) s u m p a base r v x symbols
+    destruct (load_after_pointer_store rt next cx b (i + 1) s u m p a id r v x symbols
                 thread off marking d dst root L E Ptr Access Region Inputs Result D R Apart)
       as [t [Read [Loaded Pair]]].
     exists t, trace. split.
     + rewrite <- (app_nil_r trace). exact (flow_continue rt hs _ _ _ _ _ _ _ _ Write Read).
     + split; [exact IR|]. split; [exact (read_after_pointer_store _ _ _ _ Access)|].
-      split; [exact Loaded|]. split; [exact Calls|]. exists u, r. auto.
+      split; [exact Loaded|]. split; [exact Calls|]. exists u, id, r. split; [reflexivity|]. auto.
   - destruct Store as [Failed [-> Rest]]. exists u, []. split.
     + eapply flow_exit; [exact Failed|apply store_failure_skips_load].
     + auto.

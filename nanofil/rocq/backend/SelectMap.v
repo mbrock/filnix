@@ -19,8 +19,8 @@ Definition outer_direct s x := exists p o, linked_frame s (saved_origin s) p o /
   (p <= x < p+16 \/ exists i, ordinary s (word_at s o) i /\ p+16+8*i <= x < p+24+8*i).
 Definition outer_mapped s v := forall x, outer_direct s x -> mapped v x = mapped s x.
 
-Definition classified w (K : Z -> Prop) m v b :=
-  b = 0 \/ (K b /\ exists obj, object_region b (m_regions m) = Some obj) \/
+Definition classified w (K : oid -> Prop) m v b :=
+  b = 0 \/ (exists i obj, addr i = b /\ K i /\ object_region i (m_regions m) = Some obj) \/
   (exists n, function_lower w n = Some b) \/ (b = singleton w /\ singleton_at v b).
 
 Definition slot_words w K m v head origin := forall p o, frame_chain v head origin p o ->
@@ -116,8 +116,8 @@ Qed.
 Lemma classify_home w K m ro v b cap : home_lower w K m ro v b cap -> classified w K m v b.
 Proof.
   intros [[[Root Keep]|(x & obj & _ & _ & _ & _ & _ & Pin & Header)]|(n & _ & Pin & _)].
-  - destruct Root as [|d r Found]; [now left|]. right. left. split; [|now exists r].
-    destruct Keep as [Bad|Live]; [destruct (ro d); discriminate|exact Live].
+  - destruct Root as [|d r Found]; [now left|]. right. left. exists d,r. split; [reflexivity|]. split; [|exact Found].
+    destruct Keep as [Bad|(i & Eq & Live)]; [destruct (ro d); discriminate|]. unfold object_cap in Eq. destruct (ro d), (ro i); congruence.
   - right. right. right. now split.
   - right. right. left. now exists n.
 Qed.
@@ -166,9 +166,9 @@ Lemma scan_small w K m v thread floor origin :
   all_slots w (fun b => K b /\ traced w K v origin m b) m v thread floor (top v) origin.
 Proof.
   intros [Shape Words]. split; [exact Shape|]. intros p o Link i I.
-  destruct (Words p o Link i I) as [Zero|[[Keep Obj]|Other]]; [now left| |right; now right].
+  destruct (Words p o Link i I) as [Zero|[(id & obj & Eq & Keep & Obj)|Other]]; [now left| |right; now right].
   destruct (proj2 Shape p o Link) as (_ & _ & _ & _ & NZ & _ & List & _ & _ & _ & _ & Slots).
-  right. left. split; [split; [exact Keep|]|exact Obj]. apply SelectRuntime.direct.
+  right. left. exists id,obj. split; [exact Eq|]. split; [split; [exact Keep|]|exact Obj]. apply SelectRuntime.direct. rewrite Eq.
   exists p,o. split; [exact Link|]. split; [exact NZ|]. split; [exact List|].
   exists i. split; [exact I|]. split; [exact (Slots i I)|reflexivity].
 Qed.

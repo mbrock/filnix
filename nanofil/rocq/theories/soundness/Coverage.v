@@ -108,11 +108,11 @@ Proof.
   destruct c as [| base | base | f | n]; try discriminate H;
     destruct (object_region base rs) as [reg|] eqn:E; try discriminate H;
     pose proof (Hfit _ _ E) as Hend;
-    destruct ((base <=? raw_address a lo) && (raw_address a lo + (hi - lo) <=? r_end reg)) eqn:Eb;
+    destruct ((addr base <=? raw_address a lo) && (raw_address a lo + (hi - lo) <=? r_end reg)) eqn:Eb;
     try discriminate H;
     apply andb_true_iff in Eb as [E1 E2]; apply Z.leb_le in E1; apply Z.leb_le in E2;
     rewrite (raw_address_within a lo off Hlo ltac:(lia));
-    replace ((base <=? raw_address a lo + (off - lo)) &&
+    replace ((addr base <=? raw_address a lo + (off - lo)) &&
              (raw_address a lo + (off - lo) + size <=? r_end reg)) with true
       by (symmetry; apply andb_true_iff; split; apply Z.leb_le; lia).
   2: destruct r; simpl in H; [|discriminate H]; destruct need; simpl in Hr; [|discriminate Hr].
@@ -128,7 +128,7 @@ Proof.
   unfold cap_access_res. intros c rs a size need al H.
   destruct c as [| base | base | f | n]; try exact H;
     destruct (object_region base rs) as [reg|]; try exact H;
-    destruct ((base <=? a) && (a + size <=? r_end reg)); try exact H.
+    destruct ((addr base <=? a) && (a + size <=? r_end reg)); try exact H.
   - f_equal. apply aligned_res_ok, Z.mod_1_r.
   - destruct need; simpl in *; [f_equal; apply aligned_res_ok, Z.mod_1_r | exact H].
 Qed.

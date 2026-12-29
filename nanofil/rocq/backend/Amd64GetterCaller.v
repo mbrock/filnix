@@ -68,11 +68,11 @@ Definition range_link pc := 24576 + Z.of_nat pc.
 
 Lemma range_object offset old b obj :
   object_region b (m_regions (objects (range_caller offset old))) = Some obj ->
-  b = 8192 /\ obj = local_region range_global 8192.
+  b = global_id 8192 /\ obj = local_region range_global 8192.
 Proof.
   cbn [range_caller objects m_regions object_region].
-  destruct (r_base _ =? b) eqn:Base; [|discriminate].
-  apply Z.eqb_eq in Base. injection 1 as <-. split; [symmetry; exact Base|reflexivity].
+  destruct (oid_eqb (r_id _) b) eqn:Base; [|discriminate].
+  apply oid_eqb_eq in Base. injection 1 as <-. split; [symmetry; exact Base|reflexivity].
 Qed.
 
 Lemma range_reserved offset old :
@@ -94,7 +94,7 @@ Proof.
     + intros b obj Found. destruct (range_object _ _ _ _ Found) as [-> ->].
       vm_compute. discriminate.
     + intros b obj Found. destruct (range_object _ _ _ _ Found) as [-> ->].
-      constructor; try reflexivity; try discriminate; lia.
+      constructor; try reflexivity; try discriminate; cbv [addr global_id]; lia.
     + intros r [].
   - split; vm_compute; discriminate.
   - change (24 <= 88 <= 88). lia.

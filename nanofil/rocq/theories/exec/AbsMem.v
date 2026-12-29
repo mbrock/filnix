@@ -329,7 +329,7 @@ Local Notation R := (R guard ge gobjs).
     those shadow slots there. *)
 
 Definition holds (m : mem) (pl : place) (xs : list Z) (cs : list cap) : Prop :=
-  live_at m (pl_base pl) (pl_reg pl) /\
+  live_at m (pl_id pl) (pl_reg pl) /\
   (forall j x, nth_error xs j = Some x ->
      pl_base pl + Z.of_nat j < r_end (pl_reg pl) /\ m_bytes m (pl_base pl + Z.of_nat j) = x) /\
   (forall j c, nth_error cs j = Some c ->
@@ -367,7 +367,7 @@ Qed.
 
 Record located (m : mem) (pl : place) (q : ptr) (lo n al : Z) (r : rights) : Prop := {
   loc_cap : ptr_cap q = pl_cap pl;
-  loc_live : live_at m (pl_base pl) (pl_reg pl);
+  loc_live : live_at m (pl_id pl) (pl_reg pl);
   loc_addr : raw_address (ptr_addr q) lo = ptr_addr q + lo;
   loc_lo : pl_base pl <= ptr_addr q + lo;
   loc_hi : ptr_addr q + lo + n <= r_end (pl_reg pl);
@@ -380,7 +380,7 @@ Lemma located_access m pl q lo n al r :
   located m pl q lo n al r -> access_res m (raw_address (ptr_addr q) lo) (ptr_cap q) n r al = Some ok.
 Proof using Type.
   intros [Hc [Hr Hl] Ha H1 H2 _ H3 Hw]. rewrite Ha, Hc. unfold access_res, pl_cap, cap_access_res.
-  assert (Hb : (pl_base pl <=? ptr_addr q + lo) && (ptr_addr q + lo + n <=? r_end (pl_reg pl)) = true).
+  assert (Hb : (addr (pl_id pl) <=? ptr_addr q + lo) && (ptr_addr q + lo + n <=? r_end (pl_reg pl)) = true).
   { apply andb_true_iff. split; [apply Z.leb_le | apply Z.leb_le]; assumption. }
   assert (Hal : aligned_res (ptr_addr q + lo) al = ok).
   { unfold aligned_res. rewrite H3. reflexivity. }
@@ -409,7 +409,7 @@ Record at_obj (ρ : nat -> Z) (B : list place) (X : cont) (o : nat) (a : aint) (
   ao_word : w = WPtr (mkPtr (pl_base pl + dint ρ a) (pl_cap pl));
   ao_rng : alo <= dint ρ a <= ahi;
   ao_base : 0 <= pl_base pl;
-  ao_loc : forall m, live_at m (pl_base pl) (pl_reg pl) ->
+  ao_loc : forall m, live_at m (pl_id pl) (pl_reg pl) ->
              located m pl (mkPtr (pl_base pl + dint ρ a) (pl_cap pl)) lo n al r }.
 
 (** A pointer into an owned object is located when the checker's
@@ -467,7 +467,7 @@ Proof using Type.
 Qed.
 
 Lemma cap_eqb_same c : cap_eqb c c = true.
-Proof using Type. destruct c; cbn; try reflexivity; try apply Z.eqb_refl; apply term_eqb_refl. Qed.
+Proof using Type. destruct c; cbn; try reflexivity; try apply oid_eqb_refl; apply term_eqb_refl. Qed.
 
 (** A full check, a renewed check and a half check all pass for a
     located pointer and return it. *)
@@ -496,7 +496,7 @@ Proof using Type.
   { rewrite Hl. destruct bd; cbn [half_bound]; [apply Z.leb_le; lia|].
     assert ((2 ^ 63 <=? ptr_addr q + lo) = false) as -> by (apply Z.leb_gt; lia). apply Z.leb_le. lia. }
   assert (Hm : ((ptr_addr q + lo) mod al =? 0) = true) by (apply Z.eqb_eq; exact H3).
-  destruct (pl_ro pl) eqn:Ero; cbv beta zeta; rewrite Hr; cbv beta iota zeta; rewrite Hb, Hm.
+  destruct (pl_ro pl) eqn:Ero; cbv beta zeta; rewrite Hr; cbv beta iota zeta; unfold pl_base in Hb; rewrite Hb, Hm.
   - destruct r; [reflexivity | discriminate (Hw eq_refl)].
   - rewrite andb_false_r. reflexivity.
 Qed.
@@ -978,7 +978,7 @@ Record stored (ρ : nat -> Z) (B : list place) (e : env) (X : cont) (st st' : as
   sd_k : 0 <= k;
   sd_n : k + Z.of_nat n <= Z.of_nat (length xs);
   sd_addr : ptr_addr q + off = pl_base pl + k;
-  sd_loc : forall m, live_at m (pl_base pl) (pl_reg pl) -> located m pl q off (Z.of_nat n) 1 Write;
+  sd_loc : forall m, live_at m (pl_id pl) (pl_reg pl) -> located m pl q off (Z.of_nat n) 1 Write;
   sd_after : exists ρ', M ρ' B st' e (list_set o (Some (splice k (bytes_of z n) xs, cs)) X) /\ step ρ st ρ' st' }.
 
 Lemma astore_sound ρ B st e X w off v p wv wp st' :
@@ -1092,7 +1092,7 @@ Record stored_ptr (ρ : nat -> Z) (B : list place) (e : env) (X : cont) (st' : a
   ps_n : k + 8 <= Z.of_nat (length xs);
   ps_c : k < Z.of_nat (length cs);
   ps_addr : ptr_addr q + off = pl_base pl + k;
-  ps_loc : forall m, live_at m (pl_base pl) (pl_reg pl) -> located m pl q off 8 8 Write;
+  ps_loc : forall m, live_at m (pl_id pl) (pl_reg pl) -> located m pl q off 8 8 Write;
   ps_after : M ρ B st' e (list_set o (Some (splice k (bytes_of (ptr_addr xp) 8) xs, splice k [ptr_cap xp] cs)) X) }.
 
 Lemma ptr_aux_sound ρ B v w ax : ptr_aux v = Some ax -> dval ge ρ B v w -> exists xp, w = WPtr xp /\ daux B ax (ptr_cap xp).
@@ -1192,7 +1192,7 @@ Proof using Type.
     destruct Hc as (pl' & Hpl' & ->). destruct (M_obj _ _ _ _ _ _ _ HM Eo') as (pl2 & xs' & cs' & Hp2 & Hx2 & _).
     rewrite Hpl' in Hp2. injection Hp2 as <-.
     intros m Hm Hf. destruct Hf as (b & reg & Hcb & Hreg & Hfr). destruct (Hm o' pl' xs' cs' Hpl' Hx2) as ([E L] & _).
-    assert (Eb : b = pl_base pl') by (unfold pl_cap in Hcb; destruct (pl_ro pl'), Hcb as [Hcb|Hcb]; congruence).
+    assert (Eb : b = pl_id pl') by (unfold pl_cap in Hcb; destruct (pl_ro pl'), Hcb as [Hcb|Hcb]; congruence).
     subst b. rewrite E in Hreg. injection Hreg as <-. congruence.
   - discriminate.
 Qed.
@@ -1337,17 +1337,17 @@ Qed.
     by the new object's place, and the pointer that the allocation
     returns points to the start of the new object. *)
 Lemma M_alloc ρ B st e X al n base :
-  M ρ B st e X -> 0 <= n -> 0 < base -> base mod Z.max al 16 = 0 -> base + (n + 15) / 16 * 16 <= 2 ^ 48 ->
+  M ρ B st e X -> 0 <= n -> 0 < addr base -> addr base mod Z.max al 16 = 0 -> addr base + (n + 15) / 16 * 16 <= 2 ^ 48 ->
   let N := Z.to_nat ((n + 15) / 16 * 16) in
-  let pl := mkPlace base (mkRegion base (base + (n + 15) / 16 * 16) Heap Live) false in
+  let pl := mkPlace base (mkRegion base (addr base + (n + 15) / 16 * 16) Heap Live) false in
   M ρ (B ++ [pl]) (set_objs st (st_objs st ++ [Some (new_obj al n)])) e (X ++ [Some (repeat 0 N, repeat CNone N)]) /\
-  dval ge ρ (B ++ [pl]) (VP (length (st_objs st)) (K 0)) (WPtr (mkPtr base (Obj base))).
+  dval ge ρ (B ++ [pl]) (VP (length (st_objs st)) (K 0)) (WPtr (mkPtr (addr base) (Obj base))).
 Proof using Type.
   intros HM Hn Hb Hmod Hend N pl.
   assert (Hex : 0 <= (n + 15) / 16 * 16) by (apply Z.mul_nonneg_nonneg; [apply Z.div_pos|]; lia).
   split.
-  - apply M_app_obj; [exact HM | split; cbn [pl pl_base pl_reg r_end]; lia | |].
-    + unfold AbsDen.obj_ok, new_obj. cbn [o_bytes o_aux o_ro o_align pl pl_ro pl_base pl_reg r_end]. fold N.
+  - apply M_app_obj; [exact HM | split; unfold pl_base; cbn [pl pl_id pl_base pl_reg r_end]; lia | |].
+    + unfold AbsDen.obj_ok, new_obj, pl_base. cbn [o_bytes o_aux o_ro o_align pl pl_ro pl_id pl_base pl_reg r_end]. fold N.
       split; [apply Forall2_repeat; split; [unfold is_byte; lia | reflexivity]|].
       split; [apply Forall2_repeat; reflexivity|]. split; [rewrite !repeat_length; reflexivity|].
       split; [reflexivity|]. split; [exact Hmod|]. unfold o_size. cbn [o_bytes]. rewrite repeat_length. lia.
@@ -1355,7 +1355,7 @@ Proof using Type.
       subst b. exact I.
   - cbn [dval dint]. exists pl. destruct HM as (_ & _ & _ & _ & _ & (L1 & _)).
     split; [rewrite nth_error_app2, L1, Nat.sub_diag by lia; reflexivity|].
-    cbn [pl pl_base pl_cap pl_ro]. unfold pl_cap. cbn [pl_ro pl_base]. rewrite Z.add_0_r. reflexivity.
+    cbn [pl pl_id pl_base pl_cap pl_ro]. unfold pl_cap. cbn [pl_ro pl_id pl_base]. rewrite Z.add_0_r. reflexivity.
 Qed.
 
 End mem.

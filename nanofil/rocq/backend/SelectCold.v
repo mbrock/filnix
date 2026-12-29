@@ -369,7 +369,7 @@ Theorem finish_generation_by d pc t w md K ro arrays n g flag :
     thread_call 0 None v y -> word_at y (top v+8) = word_at v (top v+8) ->
     lock_state w (bytes y) (tls s) = released -> published y g ->
     growth (lc_mem l) K K' ro ro' -> retained_on w md c l y K' ro' arr ->
-    K' (payload_base g) -> native_root (lc_mem l) ro' (payload_base g) (object_cap (payload_base g) flag) ->
+    K' (global_id (payload_base g)) -> native_root (lc_mem l) ro' (payload_base g) (object_cap (global_id (payload_base g)) flag) ->
     run false l (pc+3)%nat y) -> run false l pc t.
 Proof.
   intros s v Ready H Comp Out Reach Here Inside Range Align Saved Entry Held Ret Prefix Word Next.
@@ -612,7 +612,7 @@ Theorem initialize_by d pc v K ro arrays n g flag :
   (forall y K' ro' arr, reaches mode c (last+3)%nat y -> intact w c v y ->
     word_at y (top v+8) = passed v -> lock_state w (bytes y) (tls s) = released -> published y g ->
     growth (lc_mem l) K K' ro ro' -> retained_on w md c l y K' ro' arr ->
-    K' (payload_base g) -> native_root (lc_mem l) ro' (payload_base g) (object_cap (payload_base g) flag) ->
+    K' (global_id (payload_base g)) -> native_root (lc_mem l) ro' (payload_base g) (object_cap (global_id (payload_base g)) flag) ->
     run false l (last+3)%nat y) -> run false l (pc+5)%nat v.
 Proof.
   intros rs last Here Inside Table Fits Object Reach Range Align Thread BX Entry Pair Cold Free Ret Frame Prefix Slot Roots Support Bounds Next.
@@ -890,7 +890,7 @@ Theorem cold_getter_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_con
   (forall j z K' ro' arr, reaches mode c j z -> nth_error code j = Some (ins0 "ret" []) ->
     intact w c u z -> word_at z (top u+8) = passed u -> lock_state w (bytes z) (tls s) = released ->
     reg64_at z RAX = b -> reg64_at z RDX = b -> growth (lc_mem l) K K' ro ro' ->
-    retained_on w md c l z K' ro' arr -> K' b -> native_root (lc_mem l) ro' b (object_cap b flag) ->
+    retained_on w md c l z K' ro' arr -> K' (global_id b) -> native_root (lc_mem l) ro' b (object_cap (global_id b) flag) ->
     run false l j z) -> run false l pc u.
 Proof.
   intros d s run rs b Ready H Comp Out Entry Local State Roots Cold Reach Warm Here Inside Table Fits Defined Range Low Align Sep Map Next.

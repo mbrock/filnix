@@ -173,5 +173,8 @@ Proof.
   intros f pm Old Seen n p Class Need Free Read d At.
   destruct (Old _ _ Class Need Free Read d At) as [Data|Function]; [left|now right].
   destruct Data as [[Root [Null|Keep]]|Redirect]; [left; auto| |now right].
-  left. split; [exact Root|]. right. split; [exact Keep|]. apply direct. exact (Seen _ _ Class Need Free At).
+  destruct Keep as (i & Eq & Ki). left. split; [exact Root|]. right. exists i. split; [exact Eq|]. split; [exact Ki|]. apply direct.
+  assert (Addr : addr i = word_at v (bp-d)).
+  { inversion Root; subst; unfold Amd64Checks.object_cap in *; repeat match goal with H : context [if ro ?x then _ else _] |- _ => destruct (ro x) eqn:? end; congruence. }
+  rewrite Addr. exact (Seen _ _ Class Need Free At).
 Qed.

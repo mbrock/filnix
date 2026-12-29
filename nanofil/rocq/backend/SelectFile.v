@@ -33,8 +33,8 @@ Definition runtime_exception why v :=
     [free_res] on the actual pointer to distinguish the two errors. *)
 Definition free_global m v lw b why :=
   SelectFootprint.singleton_at v lw /\ b <> 0 /\ lw <> b /\
-  exists base, object_region base (m_regions m) = Some (mkRegion base base Heap Freed) /\
-    why = (if b =? base then DoubleFree else InvalidFree).
+  exists base, object_region base (m_regions m) = Some (mkRegion base (addr base) Heap Freed) /\
+    why = (if b =? addr base then DoubleFree else InvalidFree).
 
 (** A check can report a freed pointer after the collector redirects
     its [[lower]]. The IR still sees the original object. *)
@@ -61,9 +61,9 @@ Definition list_fault m v stop why cap :=
     the cursor only after it has read the list word successfully. *)
 Definition cursor_fault m v stop why cap :=
   let addr := get_reg S64 RDI v in
-  why = OutOfBounds /\ exists b obj, stop = FailedCheck b None /\ b <> 0 /\
+  why = OutOfBounds /\ exists b obj, stop = FailedCheck (Values.addr b) None /\ Values.addr b <> 0 /\
     object_region b (m_regions m) = Some obj /\ r_life obj = Freed /\
-    ((get_reg S64 RSI v = b /\ (cap = Obj b \/ cap = Ro b) /\ addr mod 8 = 0 /\
+    ((get_reg S64 RSI v = Values.addr b /\ (cap = Obj b \/ cap = Ro b) /\ addr mod 8 = 0 /\
       access_res m addr cap 8 Read 8 = Some (RTrap OutOfBounds)) \/
      (access_res m addr cap 8 Read 8 = Some ok /\ (aux_at m addr = Obj b \/ aux_at m addr = Ro b))).
 

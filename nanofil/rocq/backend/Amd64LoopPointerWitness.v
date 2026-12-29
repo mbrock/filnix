@@ -128,13 +128,13 @@ Local Definition prefix := guard_lines cx None 8 Write 8.
 
 Local Lemma trip_permitted :
   guarded trip_runtime (flags_from choices 24 30) at_check prefix trip_write
-    (failure_label_aligned cx 8 Write 8) (trip_memory 0) 8200 8192 (Obj 8192)
+    (failure_label_aligned cx 8 Write 8) (trip_memory 0) 8200 8192 (Obj (global_id 8192))
     8 Write 8 Validate.XPtr Write.
 Proof.
   apply guarded_registers.
   - unfold supported_check. split; [lia|auto].
   - vm_compute. repeat split; discriminate.
-  - apply (GuardObject _ _ 8192 sample_region false).
+  - apply (GuardObject _ _ (global_id 8192) sample_region false).
     + constructor; vm_compute; try reflexivity; try discriminate. split; [discriminate|reflexivity].
     + vm_compute. reflexivity.
   - vm_compute. reflexivity.
@@ -213,7 +213,7 @@ Example checked_write address :
   exists out,
     nth_error events n = Some ((if address then 70 else 69),out) /\
     stays_inside 43 71 events 38 n /\
-    authorized (trip_memory 0) (Obj 8192) Validate.XPtr Write before /\
+    authorized (trip_memory 0) (Obj (global_id 8192)) Validate.XPtr Write before /\
     ready_to_write 8200 8192 12288 before /\
     write_result address 8200 8192 12288 before out.
 Proof.
@@ -247,7 +247,7 @@ Proof.
   replace (guard_start 37 prefix) with 24%nat in Permit by (vm_compute; reflexivity).
   pose proof trip_permitted as Guard. pose proof trip_root as Root.
   unfold at_check in Guard, Root.
-  specialize (Permit (failure_label_aligned cx 8 Write 8) (trip_memory 0) 8200 8192 (Obj 8192) 16 Guard trip_slots Fits Slot Apart Root
+  specialize (Permit (failure_label_aligned cx 8 Write 8) (trip_memory 0) 8200 8192 (Obj (global_id 8192)) 16 Guard trip_slots Fits Slot Apart Root
     (helpers_keep_destination _ _)).
   rewrite array_at_reload in Permit. exact (proj2 Permit).
 Qed.

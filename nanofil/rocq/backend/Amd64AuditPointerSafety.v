@@ -38,7 +38,7 @@ Definition stack_grant sy f w p n need alignment :=
         (fst (fst (typed_locations (pl_incoming pl) (pl_return pl))))) /\
     named_slot (pointer_offsets f) r = Some (argument_offset i,LowerWord) /\
     let base := read_at S64 (bytes (initial w)) (sp w + argument_offset i) in
-    object_region base (m_regions (objects w)) = Some obj /\
+    object_region (root_id w r) (m_regions (objects w)) = Some obj /\
     base <= p /\ p + n <= r_end obj /\
     access_res (objects w) p (authority w r) n need alignment = Some ok.
 

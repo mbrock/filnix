@@ -102,14 +102,14 @@ Inductive life : Type := Live | Freed.
     base address, its current end address, its storage [kind], and its
     [life] state. *)
 Record region : Type := mkRegion {
-  r_base : oid; (* first byte address of the object, which also serves as its [[identity]] *)
+  r_id : oid; (* object identity *)
   r_end : Z; (* address one past the last byte, or equal to r_base once freed *)
   r_kind : kind;
   r_life : life
 }.
 
-(** The region table uses the object's identity as its lookup key. *)
-Definition r_id (r : region) : oid := r_base r.
+(** The first byte of the region gives its lower bound. *)
+Definition r_base (r : region) : Z := addr (r_id r).
 
 (** The [mem] record holds the complete memory state: the byte map
     [m_bytes], the list of object regions [m_regions], and the shadow
@@ -122,7 +122,7 @@ Record mem : Type := mkMem {
 
 (** The allocator chooses a base that no region in memory has used,
     so that base alone identifies the new object. *)
-Definition new_id (_ : mem) (base : Z) : oid := base.
+Definition new_id (_ : mem) (base : Z) : oid := Oid base.
 
 (** Given an object's base [[identity]] and a region list,
     [object_region] returns the first region with that base address, or
@@ -130,8 +130,32 @@ Definition new_id (_ : mem) (base : Z) : oid := base.
 Fixpoint object_region (base : oid) (rs : list region) : option region :=
   match rs with
   | [] => None
-  | r :: rs' => if Z.eqb (r_base r) base then Some r else object_region base rs'
+  | r :: rs' => if oid_eqb (r_id r) base then Some r else object_region base rs'
   end.
+
+(** Even when two entries share a key, a lookup finds the first one. *)
+Lemma registered_id rs r : In r rs -> exists s, object_region (r_id r) rs = Some s.
+Proof.
+  induction rs as [|s rs IH]; simpl; [contradiction|].
+  destruct (oid_eqb (r_id s) (r_id r)) eqn:E; [eauto|].
+  intros [->|I]; [rewrite oid_eqb_refl in E; discriminate|auto].
+Qed.
+
+(** A successful lookup identifies an entry in the region table. *)
+Lemma lookup_id i rs r : object_region i rs = Some r -> r_id r = i /\ In r rs.
+Proof.
+  induction rs as [|x xs IH]; simpl; [discriminate|]. destruct (oid_eqb (r_id x) i) eqn:E.
+  - intros H; injection H as <-. apply oid_eqb_eq in E; auto.
+  - intros H; specialize (IH H); tauto.
+Qed.
+
+(** The allocator cannot choose the address of an existing object. *)
+Lemma unused_id m b : (forall r, In r (m_regions m) -> r_base r <> b) ->
+  object_region (new_id m b) (m_regions m) = None.
+Proof.
+  intro H. destruct (object_region _ _) eqn:E; auto.
+  destruct (lookup_id _ _ _ E) as [Id I]. exfalso. apply (H _ I). unfold r_base. now rewrite Id.
+Qed.
 
 (** Given an object's base address and a region list, [remove_region]
     drops the first region with that base address and keeps all other
@@ -139,7 +163,7 @@ Fixpoint object_region (base : oid) (rs : list region) : option region :=
 Fixpoint remove_region (base : oid) (rs : list region) : list region :=
   match rs with
   | [] => []
-  | r' :: rs' => if Z.eqb (r_base r') base then rs' else r' :: remove_region base rs'
+  | r' :: rs' => if oid_eqb (r_id r') base then rs' else r' :: remove_region base rs'
   end.
 
 (** When `c: free` or function return ends an object's lifetime,
@@ -196,7 +220,7 @@ Definition cap_access_res (c : cap) (rs : list region) (a size : Z)
       match object_region base rs with
       | None => None
       | Some reg =>
-          Some (if (base <=? a) && (a + size <=? r_end reg)
+          Some (if (addr base <=? a) && (a + size <=? r_end reg)
                 then aligned_res a align
                 else RTrap OutOfBounds)
       end
@@ -204,7 +228,7 @@ Definition cap_access_res (c : cap) (rs : list region) (a size : Z)
       match object_region base rs with
       | None => None
       | Some reg =>
-          Some (if (base <=? a) && (a + size <=? r_end reg)
+          Some (if (addr base <=? a) && (a + size <=? r_end reg)
                 then readonly_access_res r a align
                 else RTrap OutOfBounds)
       end
@@ -281,17 +305,17 @@ Definition aux_at (m : mem) (a : Z) : cap := m_aux m a.
     [Heap] object and the address equals its base, traps with
     [DoubleFree] if the object is already [Freed], and otherwise
     replaces the object's region with an empty [Freed] region. *)
-Definition object_free_res (base a : Z) (m : mem) : option (res unit * mem) :=
+Definition object_free_res (base : oid) (a : Z) (m : mem) : option (res unit * mem) :=
   if Z.eqb a 0 then Some (ok, m) else
   match object_region base (m_regions m) with
   | None => None
   | Some reg =>
       if negb (kind_eqb (r_kind reg) Heap) then Some (RTrap InvalidFree, m)
-      else if negb (Z.eqb a base) then Some (RTrap InvalidFree, m)
+      else if negb (Z.eqb a (addr base)) then Some (RTrap InvalidFree, m)
       else match r_life reg with
            | Freed => Some (RTrap DoubleFree, m)
            | Live =>
-               match replace_region base (mkRegion base base Heap Freed) (m_regions m) with
+               match replace_region base (mkRegion base (addr base) Heap Freed) (m_regions m) with
                | None => None
                | Some rs => Some (ok, mkMem (m_bytes m) rs (m_aux m))
                end
@@ -351,9 +375,9 @@ Definition fresh (m : mem) (q : alloc_req) (base : Z) : Prop :=
   0 < base < 2 ^ 64 /\
   base mod req_align q = 0 /\
   base + req_extent q <= 2 ^ 64 /\
-  object_region base (m_regions m) = None /\
+  (forall r, In r (m_regions m) -> r_base r <> base) /\
   (forall b reg, object_region b (m_regions m) = Some reg ->
-                 ~ (base < r_end reg /\ b < base + req_extent q)) /\
+                 ~ (base < r_end reg /\ addr b < base + req_extent q)) /\
   (forall a, base <= a < base + req_extent q ->
              m_bytes m a = 0 /\ m_aux m a = CNone).
 
@@ -366,7 +390,7 @@ Definition align_up (a align : Z) : Z := (a + align - 1) / align * align.
     while keeping all bytes and shadow capabilities unchanged. *)
 Definition allocated (m : mem) (q : alloc_req) (base : Z) : mem :=
   mkMem (m_bytes m)
-        (mkRegion base (base + req_extent q) (req_kind q) Live :: m_regions m)
+        (mkRegion (new_id m base) (base + req_extent q) (req_kind q) Live :: m_regions m)
         (m_aux m).
 
 (** The constant [max_allocation_size] is the maximum byte size

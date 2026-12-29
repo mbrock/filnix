@@ -73,7 +73,7 @@ Lemma protected_before_result x c entry st locals cs b lead ins rest j m fuel u 
   body_demands w md next u K ro -> local_roots w md c cur u K ro ->
   (local_objects f <> [] -> cs = []) ->
   (forall x n base, In (x,n) (local_objects f) -> lookup x locals = Some (Some base) ->
-    forall i, 0 <= i -> 8*i+8 <= n -> m_aux mem (base+8*i) = m_aux m (base+8*i)) ->
+    forall i, 0 <= i -> 8*i+8 <= n -> m_aux mem (Values.addr base+8*i) = m_aux m (Values.addr base+8*i)) ->
   active_frame w md os a c entry (cursor f represented locals cs b rest j mem fuel) v /\ resident w md c next v /\
   SelectLocalKeep.local_words rc (allocated_placement f (lowered x) rc) entry u v.
 Proof.
@@ -165,7 +165,7 @@ Lemma store_after x c entry st locals cs b lead ins rest j m fuel u v K ro array
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
   chain md (call_machine c) cs entry v ls -> body pm rc entry last v -> mapped v = mapped u ->
   (forall y, bytes v y = write_at z (bytes u) addr val y) -> K base -> object_region base (m_regions m) = Some obj ->
-  r_life obj = Live -> base <= addr -> addr + operand_size z <= r_end obj ->
+  r_life obj = Live -> Values.addr base <= addr -> addr + operand_size z <= r_end obj ->
   body_demands w md next u K ro -> local_roots w md c cur u K ro -> (local_objects f <> [] -> cs = []) ->
   active_frame w md os a c entry next v /\ resident w md c next v /\
   SelectLocalKeep.local_words rc (allocated_placement f (lowered x) rc) entry u v.
@@ -315,10 +315,11 @@ Proof.
       H Chain Body Room _ Placed Interior _).
     { intros next More. apply (Typed _ _ Ready). exists ticks,init,first. split; [exact Negative|].
       split; [exact Start|]. eapply SelectLiveness.append_core; [|exact More]. eapply SelectLiveness.append_core; [exact Path|now apply skip_locations]. }
-    intros last v addr val obj next More Saved State Mapping Store Kept Found Alive Low High.
+    intros last v addr val id obj next More Saved State Mapping Store EqId Kept Found Alive Low High.
+    rewrite EqId in Low.
     destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Reach More Current) as [Later Live].
     destruct (store_after x c entry st locals cs (b_label b) lead ins rest (b_jump b) m fuel u v K ro arrays ls last
-      addr z val _ obj Ready Plan Ctx Active Body Chain Callers H Parents Scanned Shape Free Saved State Mapping Store Kept Found
+      addr z val id obj Ready Plan Ctx Active Body Chain Callers H Parents Scanned Shape Free Saved State Mapping Store Kept Found
       Alive Low High Live Excluded (fun H => proj1 (Locals H))) as (After & Resident & Words).
     rewrite End, Cut'. apply leaf. split.
     + now apply Site'.

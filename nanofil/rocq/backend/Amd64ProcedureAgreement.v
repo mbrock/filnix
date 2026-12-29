@@ -57,7 +57,7 @@ Proof.
 Qed.
 
 Definition permitted_word a :=
-  8192 <= a /\ a + 8 <= 8208 /\ access_res half_memory a (Obj 8192) 8 Read 1 = Some ok.
+  8192 <= a /\ a + 8 <= 8208 /\ access_res half_memory a (Obj (global_id 8192)) 8 Read 1 = Some ok.
 
 Fixpoint checked_reads_from_rax s (trace : procedure_trace) :=
   match trace with
@@ -133,7 +133,7 @@ Definition read_back_agrees hs p :=
           (exists prefix, read_back_code = prefix ++ check_origin "read_back" read_kind) /\
           symbol_address read_back_linkage (check_origin_label "read_back" read_kind) =
             Some (get_reg S64 RDX t) /\
-          access_res half_memory a (Obj base) 8 Read 1 = Some (RTrap OutOfBounds) /\
+          access_res half_memory a (Obj (global_id base)) 8 Read 1 = Some (RTrap OutOfBounds) /\
           read_back_ir p = Some (Trap OutOfBounds)
       | StackOverflow => False
       end

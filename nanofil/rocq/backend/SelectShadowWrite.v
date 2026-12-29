@@ -10,41 +10,41 @@ From Backend Require Import Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Ch
 Local Open Scope Z_scope.
 
 Section Write.
-Context (K : Z -> Prop) (m : mem) (ro : Z -> bool) (arrays : Z -> Z) (v t : machine)
-  (base : Z) (obj : region) (a lw addr : Z).
+Context (K : oid -> Prop) (m : mem) (ro : oid -> bool) (arrays : oid -> Z) (v t : machine)
+  (base : oid) (obj : region) (a lw addr : Z).
 Hypothesis Heap : heap_on K m ro arrays v.
 Hypothesis Keep : K base.
 Hypothesis Found : object_region base (m_regions m) = Some obj.
-Hypothesis Pos : pointer_position base obj a.
+Hypothesis Pos : pointer_position (Values.addr base) obj a.
 Hypothesis NZ : arrays base <> 0.
-Let slot := arrays base + (a-base).
+Let slot := arrays base + (a-Values.addr base).
 Hypothesis Store : forall x, bytes t x = write_at S64 (write_at S64 (bytes v) slot lw) a addr x.
 
 Lemma slot_inside x : slot <= x < slot+8 -> in_array arrays base obj x.
 Proof. unfold slot,in_array,pointer_position in *. lia. Qed.
 
 Lemma shadow_written b r p : K b -> object_region b (m_regions m) = Some r ->
-  pointer_position b r p -> arrays b <> 0 ->
-  read_at S64 (bytes t) (arrays b + (p-b)) =
-    if p =? a then wrap S64 lw else read_at S64 (bytes v) (arrays b + (p-b)).
+  pointer_position (Values.addr b) r p -> arrays b <> 0 ->
+  read_at S64 (bytes t) (arrays b + (p-Values.addr b)) =
+    if p =? a then wrap S64 lw else read_at S64 (bytes v) (arrays b + (p-Values.addr b)).
 Proof.
   intros B R P Array. unfold pointer_position in Pos,P.
-  assert (Data : read_at S64 (bytes t) (arrays b + (p-b)) =
-      read_at S64 (write_at S64 (bytes v) slot lw) (arrays b + (p-b))).
+  assert (Data : read_at S64 (bytes t) (arrays b + (p-Values.addr b)) =
+      read_at S64 (write_at S64 (bytes v) slot lw) (arrays b + (p-Values.addr b))).
   { apply read_at_agree. intros i Bound. change (0 <= i < 8) in Bound. rewrite Store. apply write_bytes_outside.
-    change (arrays b + (p-b) + i < a \/ a+8 <= arrays b + (p-b) + i).
-    pose proof (space_on _ _ _ _ _ Heap b r B R (arrays b + (p-b) + i)
+    change (arrays b + (p-Values.addr b) + i < a \/ a+8 <= arrays b + (p-Values.addr b) + i).
+    pose proof (space_on _ _ _ _ _ Heap b r B R (arrays b + (p-Values.addr b) + i)
       ltac:(unfold in_array; lia) base obj Keep Found). lia. }
-  rewrite Data. destruct (Z.eq_dec b base) as [->|Diff].
+  rewrite Data. destruct (oid_eqb b base) eqn:Diff; [apply oid_eqb_eq in Diff; subst b|apply oid_eqb_neq in Diff].
   - destruct (Z.eqb_spec p a) as [->|Ne]; [apply read_write_at_same|].
     apply read_write_at_apart. unfold slot. cbn. pose proof (Z.div_mod a 8 ltac:(lia)).
     pose proof (Z.div_mod p 8 ltac:(lia)). lia.
   - pose proof (disjoint_on _ _ _ _ _ Heap _ _ _ _ B Keep R Found Diff).
     destruct (Z.eqb_spec p a); [lia|]. apply read_at_agree. intros i Bound. change (0 <= i < 8) in Bound.
-    apply write_bytes_outside. pose proof (proj2 (space_on _ _ _ _ _ Heap b r B R (arrays b + (p-b) + i)
+    apply write_bytes_outside. pose proof (proj2 (space_on _ _ _ _ _ Heap b r B R (arrays b + (p-Values.addr b) + i)
       ltac:(unfold in_array; lia) base obj Keep Found) Diff) as Apart.
-    destruct (Z_lt_ge_dec (arrays b + (p-b) + i) slot); [now left|]. right.
-    change (slot+8 <= arrays b + (p-b) + i). destruct (Z_le_gt_dec (slot+8) (arrays b + (p-b) + i)); [assumption|].
+    destruct (Z_lt_ge_dec (arrays b + (p-Values.addr b) + i) slot); [now left|]. right.
+    change (slot+8 <= arrays b + (p-Values.addr b) + i). destruct (Z_le_gt_dec (slot+8) (arrays b + (p-Values.addr b) + i)); [assumption|].
     exfalso. apply Apart,slot_inside. lia.
 Qed.
 
@@ -60,16 +60,16 @@ Qed.
     names, even if the collector no longer retains that object. *)
 Theorem paired_heap cap : mapped t = mapped v -> wrap S64 lw = lw -> lw mod 2 = 0 ->
   lower_on K m ro t lw cap ->
-  (forall b r, K b -> object_region b (m_regions m) = Some r -> forall p, pointer_position b r p ->
-    arrays b <> 0 -> let d := read_at S64 (bytes v) (arrays b + (p-b)) in
-    forall x, d-16 <= x < d -> (x < base \/ r_end obj <= x) /\ ~ in_array arrays base obj x) ->
+  (forall b r, K b -> object_region b (m_regions m) = Some r -> forall p, pointer_position (Values.addr b) r p ->
+    arrays b <> 0 -> let d := read_at S64 (bytes v) (arrays b + (p-Values.addr b)) in
+    forall x, d-16 <= x < d -> (x < Values.addr base \/ r_end obj <= x) /\ ~ in_array arrays base obj x) ->
   heap_on K (store_aux (store_bytes m a 8 addr) a cap) ro arrays t.
 Proof.
   intros Map Wrap Even Source Away. unfold pointer_position in Pos.
   assert (Heads : forall b r, K b -> object_region b (m_regions m) = Some r ->
-    forall x, b-16 <= x < b -> bytes t x = bytes v x).
+    forall x, Values.addr b-16 <= x < Values.addr b -> bytes t x = bytes v x).
   { intros b r B R x X. apply outside_pair.
-    - destruct (Z.eq_dec b base); [lia|]. pose proof (disjoint_on _ _ _ _ _ Heap _ _ _ _ B Keep R Found n). lia.
+    - destruct (oid_eqb b base) eqn:n; [apply oid_eqb_eq in n; subst; lia|apply oid_eqb_neq in n]. pose proof (disjoint_on _ _ _ _ _ Heap _ _ _ _ B Keep R Found n). lia.
     - intro I. pose proof (space_on _ _ _ _ _ Heap _ _ Keep Found x I b r B R). lia. }
   constructor; cbn [store_aux store_bytes m_regions].
   - intros b r B R. apply (header_same _ _ _ _ _ Map (Heads _ _ B R)). exact (headers_on _ _ _ _ _ Heap _ _ B R).

@@ -27,7 +27,7 @@ Local Open Scope Z_scope.
     protect, even when the object has no payload. *)
 
 Definition withheld a w b :=
-  forall root, In root (root_registers a) -> root_word w root <> b.
+  forall root, In root (root_registers a) -> root_id w root <> b.
 
 Definition excluded a w b need :=
   match need with
@@ -36,17 +36,13 @@ Definition excluded a w b need :=
   end.
 
 Definition misses b obj p n :=
-  p + n <= b - 16 \/ Z.max b (r_end obj) <= p.
+  p + n <= addr b - 16 \/ Z.max (addr b) (r_end obj) <= p.
 
 Lemma withheld_protected a w b :
   well_placed a w -> withheld a w b -> write_protected a w b.
 Proof.
   intros Layout Closed root Member Own.
-  pose proof (entry_roots _ _ Layout _ Member) as Grant.
-  specialize (Closed _ Member).
-  generalize Closed Own Grant. generalize (root_word w root) (authority w root).
-  intros base c Other Equal Input. destruct Input; [discriminate|].
-  unfold Amd64Checks.object_cap in Equal. destruct (read_only w base); congruence.
+  apply (Closed _ Member). unfold root_id. now rewrite Own.
 Qed.
 
 Lemma operand_misses a w p n need b obj :
@@ -60,12 +56,12 @@ Proof.
   - pose proof (frames_apart _ _ Layout _ _ Region). lia.
   - pose proof (threads_apart _ _ Layout _ _ Region). lia.
   - subst need.
-    pose proof (objects_apart _ _ Layout _ _ _ _ Found Region (Closed _ Member)). lia.
-  - assert (Different : root_word w root <> b).
+    pose proof (root_address _ _ _ Layout Member). pose proof (objects_apart _ _ Layout _ _ _ _ Found Region (Closed _ Member)). lia.
+  - assert (Different : root_id w root <> b).
     { destruct need; [exact (Closed _ Member)|].
       intro Same. apply (Closed _ Member). rewrite <- Same.
       exact (payload_grant _ _ _ _ _ _ Layout Member Pass). }
-    pose proof (objects_apart _ _ Layout _ _ _ _ Found Region Different). lia.
+    pose proof (root_address _ _ _ Layout Member). pose proof (objects_apart _ _ Layout _ _ _ _ Found Region Different). lia.
 Qed.
 
 (** ## Before and after each instruction
@@ -78,14 +74,14 @@ Qed.
 Definition protected_bytes a w v :=
   forall b obj, object_region b (m_regions (objects w)) = Some obj ->
   write_protected a w b ->
-  forall x, b - 16 <= x < Z.max b (r_end obj) ->
+  forall x, addr b - 16 <= x < Z.max (addr b) (r_end obj) ->
     bytes v x = bytes (initial w) x.
 
 Lemma intact_protected a w v :
   intact a w v -> protected_bytes a w v.
 Proof.
   intros [[Mapping Headers] Return Kept] b obj Found Protected x Range.
-  destruct (Z_lt_ge_dec x b).
+  destruct (Z_lt_ge_dec x (addr b)).
   - apply (Headers _ _ Found). lia.
   - apply (Kept _ _ Found Protected). lia.
 Qed.
@@ -131,7 +127,7 @@ Corollary no_excluded_byte a code entry b obj x w rt hs n pc v
     name suffix os op addr width need :
   isolates a code entry -> well_placed a w -> poll_contract a w rt ->
   object_region b (m_regions (objects w)) = Some obj ->
-  excluded a w b need -> b - 16 <= x < Z.max b (r_end obj) ->
+  excluded a w b need -> Values.addr b - 16 <= x < Z.max (Values.addr b) (r_end obj) ->
   nth_error code pc = Some (Ins name suffix os) ->
   audit_decode (Ins name suffix os) = Some op ->
   touches op = Operand addr width need ->

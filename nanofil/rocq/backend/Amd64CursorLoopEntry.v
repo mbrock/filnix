@@ -181,7 +181,7 @@ Proof.
   unfold loop_access, access_res, cap_access_res.
   destruct (authority w RCX) as [|base|base| |]; try discriminate; try auto.
   destruct (object_region base (m_regions (objects w))) as [reg|]; [|discriminate].
-  destruct ((base <=? _) && (_ <=? r_end reg)); discriminate.
+  destruct ((addr base <=? _) && (_ <=? r_end reg)); discriminate.
 Qed.
 
 Lemma loop_begin w rt hs :

@@ -113,7 +113,7 @@ Proof.
     destruct (FileCall.returned_pointer o) as [p|]; [|exact I].
     destruct (ptr_cap p) eqn:E; try exact I.
     destruct Root as [[[Native _]|(b & obj & _ & _ & _ & Cap & _)]|(n' & Eq & Pin & _)];
-      [inversion Native; destruct (ro (get_reg S64 RCX t)); discriminate|destruct (ro b); discriminate|congruence].
+      [inversion Native; subst; unfold Amd64Checks.object_cap in *; repeat match goal with H : context [if ?x then _ else _] |- _ => destruct x end; discriminate|destruct (ro b); discriminate|congruence].
 Qed.
 
 Lemma finish_return F w md c m u t K ro arrays o :

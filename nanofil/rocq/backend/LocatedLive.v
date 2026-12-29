@@ -447,7 +447,7 @@ Inductive together (R : config -> config -> Prop) : step_result -> step_result -
 | fresh_pair q k h : (forall base, R (k base) (h base)) -> together R (Fresh q k) (Fresh q h).
 
 Section Eval.
-Context (ge : genv) (f : func) (e v : env) (ls : list (name * option Z))
+Context (ge : genv) (f : func) (e v : env) (ls : list (name * option oid))
         (why : option reason) (cs ds : list (frame * pending)) (m : Memory.mem) (fuel : Z).
 Let md := ge_module ge.
 Let left_at pt := mkConfig (mkFrame f e ls why pt) cs m fuel.

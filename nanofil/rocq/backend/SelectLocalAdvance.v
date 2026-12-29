@@ -22,18 +22,18 @@ Lemma advance w md c f pl rc st locals b ins rest j m fuel u v x n base obj root
   fresh m (local_req n) base -> fst space <= base ->
   room (base+stride n,snd space) next (budget (declarations rest)) ->
   (forall a, ~ occupies s obj root a -> bytes v a = bytes u a) ->
-  installed space rc s v next x n base ->
-  live w md c (at_inst f st (put x (Some base) locals) [] b rest j next fuel) v.
+  installed space rc s v next x n (new_id m base) ->
+  live w md c (at_inst f st (put x (Some (new_id m base)) locals) [] b rest j next fuel) v.
 Proof.
   intros space s next Plan Context Live Decl Last Test X Fresh Lo Room Keep New.
   unfold live in *. cbn [at_inst lc_frame lc_callers lc_mem lf_fn lf_at lf_locals remaining] in *.
   intro Objects. destruct (Live Objects) as (_ & Fn & Once & Unique & _ & All).
   split; [reflexivity|]. split; [exact Fn|]. split; [exact Once|]. split.
-  { assert (Absent : forall y k, In (y,k) (local_objects f) -> lookup y locals <> Some (Some base)).
+  { assert (Absent : forall y k, In (y,k) (local_objects f) -> lookup y locals <> Some (Some (new_id m base))).
     { intros y k Member At. destruct (All pl rc Plan Context y k Member) as [_ Prior].
       destruct (existsb _ (declarations ins)); [destruct Prior; congruence|].
       destruct Prior as (p & Eq & _ & _ & _ & Region & _). rewrite At in Eq. injection Eq as <-.
-      destruct Fresh as (_ & _ & _ & Free & _). congruence. }
+      destruct Fresh as (_ & _ & _ & Free & _). pose proof (unused_id m base Free). congruence. }
     intros y k z h p Y Z. rewrite !lookup_put_name. destruct (name_eqb y x) eqn:A, (name_eqb z x) eqn:B.
     - apply name_eqb_true in A,B. congruence.
     - specialize (Absent _ _ Z). congruence.
@@ -49,7 +49,7 @@ Proof.
       assert (size = n).
       { unfold layout_ok in Test,Layout. rewrite X in Test,Layout.
         rewrite !andb_true_iff,!Z.eqb_eq in Test,Layout. lia. }
-      subst size. exists base. split; [now rewrite lookup_put_name,Walk.name_eqb_refl|exact New].
+      subst size. exists (new_id m base). split; [now rewrite lookup_put_name,Walk.name_eqb_refl|exact New].
     + cbn [orb] in Prior. destruct (existsb (fun p => name_eqb y (fst p)) (declarations rest)).
       { destruct Prior as [At Zero]. split; [now rewrite lookup_put_name,Eq|].
         intros F other d Y. rewrite <- (Zero F other d Y). apply read_at_agree. intros i Range.

@@ -25,7 +25,7 @@ Definition overflow_backed w o := let a := call_machine o in
 Definition stack_space w o := forall v m, represents_memory w v m ->
   forall K ro arr, heap_on K m ro arr v -> forall x, limit (call_machine o) - stack_slack <= x < stack_end o ->
     (forall b obj, K b -> object_region b (m_regions m) = Some obj ->
-       (x < b-16 \/ Z.max b (r_end obj) <= x) /\ ~ in_array arr b obj x) /\
+       (x < addr b-16 \/ Z.max (addr b) (r_end obj) <= x) /\ ~ in_array arr b obj x) /\
     (forall lw cap, shadow_ref K m arr v lw cap -> ~ (lw-16 <= x < lw)).
 
 
@@ -64,7 +64,7 @@ Proof.
   unfold ordinary. now rewrite Eq,(proj1 (Counts 16 ltac:(auto))),(proj1 (Counts 36 ltac:(auto))),(proj1 (Counts 40 ltac:(auto))).
 Qed.
 
-Context (v : machine) (m : mem) (K : Z -> Prop) (ro : Z -> bool) (arr : Z -> Z).
+Context (v : machine) (m : mem) (K : oid -> Prop) (ro : oid -> bool) (arr : oid -> Z).
 Hypothesis State : retained w s m v K ro arr.
 Let Heap := storage _ _ _ _ _ _ _ State v eq_refl (fun _ _ => conj eq_refl eq_refl).
 Lemma bounds x : between s a x -> limit a - stack_slack <= x < stack_end o.
@@ -81,18 +81,18 @@ Proof.
 Qed.
 
 Lemma shadow_bytes u b obj p : private_change a v u -> K b -> object_region b (m_regions m) = Some obj ->
-  pointer_position b obj p -> arr b <> 0 ->
-  read_at S64 (bytes u) (arr b+(p-b)) = read_at S64 (bytes v) (arr b+(p-b)).
+  pointer_position (addr b) obj p -> arr b <> 0 ->
+  read_at S64 (bytes u) (arr b+(p-addr b)) = read_at S64 (bytes v) (arr b+(p-addr b)).
 Proof.
   intros Change B O P NZ. apply read_at_agree. intros i R. cbn in R. apply Change. intro Bad.
-  set (x := arr b+(p-b)+i) in *.
+  set (x := arr b+(p-addr b)+i) in *.
   assert (I : in_array arr b obj x) by (unfold in_array,x,pointer_position in *; lia).
   destruct (above x ltac:(unfold reserved,cc,cc_at,x; unfold cc,cc_at,x in Bad; lia)) as [X|X].
   - exact (proj2 (proj1 (Layout x X) b obj B O) I).
   - exact (proj2 (apart _ _ _ _ _ _ _ State x (protect_reserved _ _ _ _ _ _ _ X) b obj B O) I).
 Qed.
 
-Lemma bigger (L : Z -> Prop) x : (forall b, L b -> K b) -> protected_word w a L m arr v x ->
+Lemma bigger (L : Values.oid -> Prop) x : (forall b, L b -> K b) -> protected_word w a L m arr v x ->
   between s a x \/ protected_word w s L m arr v x.
 Proof.
   intros Sub [R|M|Old|n g flag Row R|g Pending R|u b obj p lw Change B O P NZ Read Missing Range].
@@ -136,7 +136,7 @@ Proof.
   { intros x Out. unfold u. cbn [set_bytes bytes]. destruct (inside x) eqn:I; [|reflexivity].
     unfold inside in I. rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in I. unfold between in Out. lia. }
   assert (Heads : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
-    forall x, b-16 <= x < Z.max b (r_end obj) -> bytes t x = bytes u x).
+    forall x, addr b-16 <= x < Z.max (addr b) (r_end obj) -> bytes t x = bytes u x).
   { intros b obj B O x X. apply Same. intro R. destruct (proj1 (Layout x R) b obj B O). lia. }
   constructor.
   - intros b obj B O. apply (header_same u t _ _ _ eq_refl); [intros; apply (Heads _ _ B O); lia|].
@@ -149,7 +149,7 @@ Proof.
   - exact (space_on _ _ _ _ _ H).
   - intros b obj B O p P. pose proof (shadows_on _ _ _ _ _ H _ _ B O _ P) as Old.
     unfold shadow_on in *. destruct (arr b =? 0) eqn:E; [exact Old|]. apply Z.eqb_neq in E.
-    assert (Array : read_at S64 (bytes t) (arr b+(p-b)) = read_at S64 (bytes u) (arr b+(p-b))).
+    assert (Array : read_at S64 (bytes t) (arr b+(p-addr b)) = read_at S64 (bytes u) (arr b+(p-addr b))).
     { apply read_at_agree. intros i I. cbn in I. apply Same. intro R.
       apply (proj2 (proj1 (Layout _ R) b obj B O)). unfold in_array,pointer_position in *. lia. }
     rewrite Array. destruct Old as (L & U & M & Even & Root).

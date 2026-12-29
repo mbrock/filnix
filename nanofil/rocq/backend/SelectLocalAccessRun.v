@@ -109,7 +109,7 @@ Proof.
     as (Allowed & Addr & Access & Owned & Data).
   pose proof (proj1 (local_pass_spec _ _ _ _ Params) Pass) as Range.
   destruct Range as (Low & High & Align). rewrite Size in High.
-  assert (Exact : raw_address (base+off) 0 = base+off).
+  assert (Exact : raw_address (Values.addr base+off) 0 = Values.addr base+off).
   { destruct (proj1 Replay _ _ Region) as [Lo Hi]. cbn [r_end] in Hi. unfold raw_address. rewrite Z.add_0_r. apply Z.mod_small.
     destruct Params as (_ & Pos & _). lia. }
   destruct (checked_local ge md (fn x) _ _ st locals [] (b_label b) gap (raw::locs ++ rest) (b_jump b) m fuel q id off n r al base
@@ -135,7 +135,7 @@ Proof.
         apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Image))].
         eapply (slots _ _ _ _ _ _ _ _ Active _ _ d cls ofs Plan Ctx); cbn [at_inst lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
       refine (payload_segment md a hs ge _ _ c (call_machine c) (fn x) _ _ st last locals [] (b_label b) ins locs rest (b_jump b)
-        m fuel u v (base+off) (Obj base) n r al q (base+off) 0 d t cls z _ Plan Ctx Load HD DI _ Rep (proj1 Same) (proj1 (proj2 Same))
+        m fuel u v (Values.addr base+off) (Obj base) n r al q (Values.addr base+off) 0 d t cls z _ Plan Ctx Load HD DI _ Rep (proj1 Same) (proj1 (proj2 Same))
         (fun s => preserve_body _ _ _ _ _ _ Same) _ Width Allowed Skip (local_run _ _ _ _ _ Run) Ghost Word Exact Placed _ _).
       * intros j J. change (In (d,j) (pm_temps pm)) in J. rewrite Inventory in DI,J.
         exact (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ Valid At) J DI).

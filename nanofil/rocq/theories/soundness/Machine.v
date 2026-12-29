@@ -102,7 +102,7 @@ Proof.
   unfold access_res, cap_access_res. intros m a c size r align u H b Hb.
   destruct c as [| base | base | f | n]; try discriminate;
     destruct (object_region base (m_regions m)) as [reg|] eqn:E; try discriminate;
-    destruct ((base <=? a) && (a + size <=? r_end reg)) eqn:Eb; try discriminate;
+    destruct ((addr base <=? a) && (a + size <=? r_end reg)) eqn:Eb; try discriminate;
     apply andb_true_iff in Eb as [E1 E2]; apply Z.leb_le in E1; apply Z.leb_le in E2;
     exists base, reg; split; auto; lia.
 Qed.
@@ -281,13 +281,13 @@ Qed.
 Lemma invalidate_locals_kept : forall locals m m', invalidate_locals locals m = Some m' -> kept m m'.
 Proof.
   unfold invalidate_locals. intros locals m m' H.
-  eapply (fold_kept (name * option Z) (fun _ => True)); [exact I| |exact H].
+  eapply (fold_kept (name * option oid) (fun _ => True)); [exact I| |exact H].
   intros m1 [x slot] m2 _ E. split; auto. simpl in E. cases E; inversion E; subst;
     try apply kept_refl.
   match goal with Er : replace_region ?base _ _ = Some _ |- _ => split; [intros b reg' Eb; simpl in Eb;
       rewrite (object_region_replace _ _ _ _ b Er eq_refl) in Eb;
-      destruct (Z.eqb b base) eqn:Ez | intros a _; simpl; auto] end.
-  - apply Z.eqb_eq in Ez. subst. inversion Eb; subst. eexists. split; [eassumption|].
+      destruct (oid_eqb b base) eqn:Ez | intros a _; simpl; auto] end.
+  - apply oid_eqb_eq in Ez. subst. inversion Eb; subst. eexists. split; [eassumption|].
     right. split; [assumption|]. f_equal. symmetry. assumption.
   - exists reg'. auto.
 Qed.
@@ -331,8 +331,8 @@ Qed.
 Lemma in_allocated : forall m q base b,
   base <= b < base + req_extent q -> in_object (allocated m q base) b.
 Proof.
-  intros m q base b Hb. exists base, (mkRegion base (base + req_extent q) (req_kind q) Live).
-  simpl. rewrite Z.eqb_refl. auto.
+  intros m q base b Hb. exists (new_id m base), (mkRegion (new_id m base) (base + req_extent q) (req_kind q) Live).
+  cbn [allocated m_regions object_region r_id]. rewrite oid_eqb_refl. split; [reflexivity|exact Hb].
 Qed.
 
 (** A variadic callee's snapshot is written into its new object. *)

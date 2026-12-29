@@ -86,7 +86,7 @@ Proof.
   - right. change (4104 + 8 <= allocation_start e). lia.
   - right. change (6144 + 24 <= allocation_start e). lia.
   - intros b reg Region. discriminate.
-  - rewrite Base. unfold allocation_region. rewrite Base, Extent.
+  - rewrite Base. unfold allocation_region,allocation_id. rewrite Base, Extent.
     constructor; try reflexivity; try discriminate; lia.
   - intros x Range. rewrite Base, Extent in Range.
     assert (Mapped : new_area x = true).

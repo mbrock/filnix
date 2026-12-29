@@ -53,7 +53,7 @@ Theorem slow_store_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_cont
   let l := at_inst f st locals cs b ins j m fuel in
   let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) (cuts os md) rep c in
   store_site_by a mode w md c f pl rc base m -> pending_store a w md c s l base ro K arrays u -> tls u = tls s ->
-  (name = ensure_helper /\ reg64_at u RSI + 16 = base \/ name = barrier_helper) ->
+  (name = ensure_helper /\ reg64_at u RSI + 16 = addr base \/ name = barrier_helper) ->
   reaches mode c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
   (forall t K' arr, reaches mode c (S pc) t -> pending_store a w md c s l base ro K' arr t -> frame_words rc s u t ->
     (name = ensure_helper -> arr base = reg64_at t RAX /\ arr base <> 0) ->

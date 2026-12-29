@@ -284,7 +284,7 @@ Qed.
 Definition doom_mem (m : Memory.mem) (pn : ptr) (kl hreq : Z) : Prop :=
   exists base reg, (ptr_cap pn = Obj base \/ ptr_cap pn = Ro base) /\
     object_region base (m_regions m) = Some reg /\
-    base <= raw_address (ptr_addr pn) kl <= 2 ^ 48 /\ kl < hreq /\
+    addr base <= raw_address (ptr_addr pn) kl <= 2 ^ 48 /\ kl < hreq /\
     r_end reg < raw_address (ptr_addr pn) kl + (hreq - kl).
 
 (** Because a persistent memory transition leaves every object intact or
@@ -329,11 +329,11 @@ Proof.
   pose proof (Z.mod_pos_bound (b + (k' + off + size - kl) - size) (2 ^ 64) ltac:(lia)).
   rewrite Z.mod_small in Hmod by lia. rewrite <- Hmod in Hdm.
   destruct (Hfit _ _ E) as [_ Hend48].
-  assert (Hout : ~ (base <= a /\ a + size <= r_end reg)) by nia.
+  assert (Hout : ~ (addr base <= a /\ a + size <= r_end reg)) by nia.
   unfold access_res, cap_access_res. rewrite Hcap.
   destruct Hc as [Hc | Hc]; rewrite Hc, E; eexists.
-  all: replace ((base <=? a) && (a + size <=? r_end reg)) with false; [reflexivity|].
-  all: symmetry; apply andb_false_iff; destruct (Z.le_gt_cases base a);
+  all: replace ((addr base <=? a) && (a + size <=? r_end reg)) with false; [reflexivity|].
+  all: symmetry; apply andb_false_iff; destruct (Z.le_gt_cases (addr base) a);
          [right; apply Z.leb_gt | left; apply Z.leb_gt]; lia.
 Qed.
 
@@ -402,17 +402,17 @@ Lemma doom_from_checks : forall m b c s1 s2 r al x1 w,
   access_res m b c s1 r al = Some x1 -> (forall w', x1 <> RTrap w') ->
   access_res m b c s2 r al = Some (RTrap w) ->
   exists base reg, (c = Obj base \/ c = Ro base) /\ object_region base (m_regions m) = Some reg /\
-    base <= b /\ b + s1 <= r_end reg /\ r_end reg < b + s2.
+    addr base <= b /\ b + s1 <= r_end reg /\ r_end reg < b + s2.
 Proof.
   unfold access_res, cap_access_res. intros m b c s1 s2 r al x1 w H1 Hn H2.
   destruct c as [| base | base | g | g];
     try (injection H1 as <-; exfalso; eapply Hn; reflexivity); try discriminate H1.
   all: destruct (object_region base (m_regions m)) as [reg|] eqn:Er; [|discriminate H1].
   all: exists base, reg; split; [auto|]; split; [exact Er|].
-  all: destruct ((base <=? b) && (b + s1 <=? r_end reg)) eqn:E1;
+  all: destruct ((addr base <=? b) && (b + s1 <=? r_end reg)) eqn:E1;
          [|injection H1 as <-; exfalso; eapply Hn; reflexivity].
   all: apply andb_true_iff in E1 as [Eb Ee]; apply Z.leb_le in Eb, Ee.
-  all: destruct ((base <=? b) && (b + s2 <=? r_end reg)) eqn:E2;
+  all: destruct ((addr base <=? b) && (b + s2 <=? r_end reg)) eqn:E2;
          [injection H1 as <-; injection H2 as E; exfalso; eapply Hn; exact E|].
   all: apply andb_false_iff in E2 as [E2 | E2]; apply Z.leb_gt in E2; lia.
 Qed.

@@ -30,17 +30,17 @@ Definition getter_bounds depth := CallBounds depth [RAX].
 
 Definition getter_world d base w :=
   World (set_reg S64 RAX base (initial w)) (objects w) (read_only w)
-    (fun r => if gpr_eqb r RAX then object_cap base (local_readonly d) else authority w r).
+    (fun r => if gpr_eqb r RAX then object_cap (global_id base) (local_readonly d) else authority w r).
 
 Record getter_input area depth n w d rt gp base : Prop := {
   getter_stack : reserved area depth n w;
-  getter_region : object_region base (m_regions (objects w)) = Some (local_region d base);
+  getter_region : object_region (global_id base) (m_regions (objects w)) = Some (local_region d base);
   getter_header : linked_header d base (initial w);
   getter_warm : warm_cache d rt gp base (initial w);
   getter_apart : separate_cache area gp;
   cache_thread : gp + 16 <= thread w \/ thread w + 24 <= gp;
   cache_heap : forall b obj, object_region b (m_regions (objects w)) = Some obj ->
-    gp + 16 <= b - 16 \/ Z.max b (r_end obj) <= gp;
+    gp + 16 <= addr b - 16 \/ Z.max (addr b) (r_end obj) <= gp;
   cache_poll : forall x, gp <= x < gp + 16 -> outside_poll w rt x;
   getter_poll : stack_poll area w rt
 }.
@@ -56,7 +56,7 @@ Proof.
   exact (proj1 (warm_value _ _ _ _ _ (getter_warm _ _ _ _ _ _ _ _ Input))).
 Qed.
 
-Lemma getter_readonly : read_only w base = local_readonly d.
+Lemma getter_readonly : read_only w (global_id base) = local_readonly d.
 Proof.
   destruct Input as [Stack Region Header].
   pose proof (entry_headers _ _ (placed _ _ _ _ Stack) _ _ Region) as At.
@@ -71,8 +71,8 @@ Proof.
   constructor; try assumption.
   - eapply headers_unchanged; [exact Headers|]. split; reflexivity.
   - intros r [<-|[]]. rewrite getter_base.
-    change (native_root (objects w) (read_only w) base (object_cap base (local_readonly d))).
-    rewrite <- getter_readonly. eapply RegionRoot. exact (getter_region _ _ _ _ _ _ _ _ Input).
+    change (native_root (objects w) (read_only w) base (object_cap (global_id base) (local_readonly d))).
+    rewrite <- getter_readonly. apply (RegionRoot _ _ (global_id base) (local_region d base)). exact (getter_region _ _ _ _ _ _ _ _ Input).
 Qed.
 
 Lemma getter_reserved :
@@ -99,15 +99,15 @@ Proof.
   - change (x < sp w - depth \/ sp w <= x). lia.
   - split.
     + change (x < thread w + 16 \/ thread w + 24 <= x). lia.
-    + intros root obj _ _ Found. specialize (Heap _ _ Found). lia.
+    + intros root obj Root _ Found. pose proof (root_address _ _ _ Fit Root). specialize (Heap _ _ Found). lia.
 Qed.
 
 Lemma getter_read_only :
   local_readonly d = true ->
-  write_protected (getter_bounds depth) (getter_world d base w) base.
+  write_protected (getter_bounds depth) (getter_world d base w) (global_id base).
 Proof.
   intros ReadOnly r [<-|[]].
-  change (object_cap base (local_readonly d) <> Obj base). rewrite ReadOnly. discriminate.
+  change (object_cap (global_id base) (local_readonly d) <> Obj (global_id base)). rewrite ReadOnly. discriminate.
 Qed.
 
 Lemma getter_return_preserved v :

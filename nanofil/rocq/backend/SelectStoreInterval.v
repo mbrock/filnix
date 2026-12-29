@@ -35,7 +35,7 @@ Theorem store_interval_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_
   retained_on w md c l u K ro arrays -> demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
   suspended_demands w md c l u K ro -> mapped_slots w (call_machine c) K m u -> lock_state w (bytes u) (tls (call_machine c)) = released ->
   local_roots w md c l u K ro -> SelectLocalState.live w md c l u -> SelectAuxPrivate.headers f pl rc s u ->
-  (forall J, demands w md J m ro u (lc_frame l) (get_reg S64 RBP u) [] -> J base) -> get_reg S64 RCX u = base ->
+  (forall J, demands w md J m ro u (lc_frame l) (get_reg S64 RBP u) [] -> J base) -> get_reg S64 RCX u = Values.addr base ->
   slot (rc_cx rc) KAux = Some aux -> slot_ok rc s u aux ->
   (forall n k, In (n,k) (pm_temps pm) -> ~ occupies pm n k (HSlot aux)) -> lower_form rc s u v ->
   unique_labels code = true -> reaches mode c pc u ->

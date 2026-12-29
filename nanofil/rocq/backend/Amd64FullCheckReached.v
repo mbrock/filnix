@@ -121,7 +121,7 @@ Proof.
 Qed.
 
 Lemma flags_agree m p a n r al b reg ro chk result :
-  0 < n -> (r_life reg = Freed -> r_end reg = b) ->
+  0 < n -> (r_life reg = Freed -> r_end reg = addr b) ->
   object_region b (m_regions m) = Some reg -> ptr_cap p = object_cap b ro ->
   access_res m a (ptr_cap p) n r al = Some chk ->
   renew_res chk p m = Some result -> (forall why, result <> RUnchecked why) ->
@@ -136,7 +136,7 @@ Proof.
     all: injection Renew as <-; exfalso; exact (Safe Span eq_refl). }
   rewrite Cap in Access. destruct ro, r; unfold access_res, cap_access_res, object_cap in Access;
     rewrite Found in Access.
-  all: destruct ((b <=? a) && (a + n <=? r_end reg)) eqn:Bounds; injection Access as <-.
+  all: destruct ((addr b <=? a) && (a + n <=? r_end reg)) eqn:Bounds; injection Access as <-.
   all: try (unfold live_bit; rewrite (Miss (or_introl eq_refl)); reflexivity).
   all: assert (Life : r_life reg = Live) by
     (rewrite andb_true_iff, !Z.leb_le in Bounds; destruct (r_life reg) eqn:E;
@@ -165,7 +165,7 @@ Theorem reached_renewal_agreement md globals main args initial m fuel s0 cfg s l
   inst_step ge fr (c_mem cfg) i = Some out ->
   value_x ge (fr_env fr) P v = Some (WPtr p) ->
   get_reg S64 RAX t = raw_address (ptr_addr p) lo -> ptr_cap p = object_cap base ro ->
-  object_region base (m_regions (c_mem cfg)) = Some reg -> header_at t base reg ro ->
+  object_region base (m_regions (c_mem cfg)) = Some reg -> header_at t (addr base) reg ro ->
   supported_check (hi-lo) al ->
   exists pass,
     access_decision (access_res (c_mem cfg) (get_reg S64 RAX t) (ptr_cap p)

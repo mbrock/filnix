@@ -9,11 +9,11 @@ From Backend Require LocatedMemory SelectLocalFrame SelectLifetime.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Definition slots := list (name * option Z).
+Definition slots := list (name * option oid).
 Definition frames c := fr_locals (c_frame c) :: map (fun p => fr_locals (fst p)) (c_callers c).
 Definition mentions b (fs : list slots) := exists ls, In ls fs /\ In (Some b) (map snd ls).
 Definition owns b (fs : list slots) := exists ls x, In ls fs /\ lookup x ls = Some (Some b).
-Definition dead b := mkRegion b b Stack Freed.
+Definition dead b := mkRegion b (addr b) Stack Freed.
 Record book m t fs : Prop := {
   kept_ids : persists m t;
   empty_rows : freed_empty (m_regions t);
@@ -94,7 +94,7 @@ Proof.
     destruct (replace_region a _ (m_regions u)) as [rs|] eqn:R; simpl in H; [|rewrite fold_left_none in H; discriminate].
     destruct Member as [Eq|InTail]; [|eapply IH; eassumption]. injection Eq as ->.
     pose proof (proj1 (invalidate_locals_kept ls _ _ H) _ _ At) as (y & Y & [->|(_ & ->)]); [|reflexivity].
-    cbn [m_regions] in Y. rewrite (object_region_replace _ _ _ _ _ R eq_refl),Z.eqb_refl in Y. now injection Y as <-.
+    cbn [m_regions] in Y. rewrite (object_region_replace _ _ _ _ _ R eq_refl),oid_eqb_refl in Y. now injection Y as <-.
   - destruct Member as [Bad|Member]; [discriminate|eapply IH; eassumption].
 Qed.
 
@@ -117,20 +117,20 @@ Proof.
     + destruct Change as [->|(_ & ->)]; [right; right; repeat split; auto; now exists l,x|rewrite K; auto].
 Qed.
 
-Lemma extend_book m u t q base fs gs : book m u fs -> object_region base (m_regions u) = None ->
+Lemma extend_book m u t q base fs gs : book m u fs -> (forall r, In r (m_regions u) -> r_base r <> base) ->
   m_regions t = m_regions (allocated u q base) ->
-  (forall b, mentions b gs -> b = base \/ mentions b fs) ->
+  (forall b, mentions b gs -> b = new_id u base \/ mentions b fs) ->
   (forall b, owns b fs -> owns b gs) ->
-  (req_kind q = Heap \/ (req_kind q = Stack /\ owns base gs)) -> book m t gs.
+  (req_kind q = Heap \/ (req_kind q = Stack /\ owns (new_id u base) gs)) -> book m t gs.
 Proof.
-  intros [P E Old New] Free Eq Drop Keep Born. constructor.
+  intros [P E Old New] Free Eq Drop Keep Born. pose proof (unused_id u base Free) as Missing. constructor.
   - eapply persists_trans; [exact P|]. eapply persists_trans; [exact (allocated_persists _ q _ Free)|now apply persists_same].
-  - rewrite Eq. intros b r At. simpl in At. destruct (Z.eqb_spec base b); [injection At as <-; discriminate|now apply E].
+  - rewrite Eq. intros b r At. cbn [allocated m_regions object_region r_id] in At. destruct (oid_eqb (new_id u base) b); [injection At as <-; discriminate|now apply E].
   - intros b r At K. destruct (Old b r At K) as [Before N]. split.
-    + rewrite Eq. simpl. destruct (Z.eqb_spec base b); congruence.
+    + rewrite Eq. cbn [allocated m_regions object_region r_id]. destruct (oid_eqb (new_id u base) b) eqn:Eqb; [apply oid_eqb_eq in Eqb; congruence|exact Before].
     + intros M. destruct (Drop b M); congruence.
-  - intros b r A Z. rewrite Eq in Z. simpl in Z. destruct (Z.eqb_spec base b) as [<-|Ne].
-    + injection Z as <-. cbn [r_kind r_life]. intuition.
+  - intros b r A Z. rewrite Eq in Z. cbn [allocated m_regions object_region r_id] in Z. destruct (oid_eqb (new_id u base) b) eqn:Eqb.
+    + apply oid_eqb_eq in Eqb. subst b. injection Z as <-. cbn [r_kind r_life]. intuition.
     + destruct (New b r A Z) as [H|[H|[K [L Own]]]]; auto 8.
 Qed.
 
@@ -211,8 +211,8 @@ Proof.
   destruct Safe as (born & u & src & wr & rel & ys & Grow & _ & _ & Local & Bytes & _).
   split; [exact Bytes|]. constructor; [assumption| | |].
   - assert (Eu : freed_empty (m_regions u)).
-    { clear -Grow Empty. induction Grow; auto. apply IHGrow. intros b0 r At. simpl in At.
-      destruct (b =? b0); [injection At as <-; discriminate|now apply Empty]. }
+    { clear -Grow Empty. induction Grow; auto. apply IHGrow. intros b0 r At. cbn [allocated m_regions object_region r_id] in At.
+      destruct (oid_eqb (new_id m b) b0); [injection At as <-; discriminate|now apply Empty]. }
     intros b r At. destruct (proj1 (local_effect_kept _ _ _ _ _ _ Local) _ _ At) as (z & Z & [->|(_ & ->)]);
       [now apply Eu|reflexivity].
   - intros b r At K. split; [auto|intros (? & [] & _)].

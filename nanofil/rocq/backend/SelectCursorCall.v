@@ -34,7 +34,7 @@ Theorem cursor_call_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_con
   reaches mode c pc v -> nth_error (output_lines os) pc = Some (ins0 "call" [plt helper]) ->
   (forall t base x next, let after := at_inst f (after_poll st t) locals cs b (lead ++ ins) j next fuel in
     aux_at m (ptr_addr p) = object_cap base (ro base) -> K base ->
-    reg64_at t RAX = addr -> reg64_at t RDX = (if arrays base =? 0 then 0 else arrays base + (addr-base)) ->
+    reg64_at t RAX = addr -> reg64_at t RDX = (if arrays base =? 0 then 0 else arrays base + (addr-Values.addr base)) ->
     va_arg_res k p m = Some (RVal x,next) -> m_regions next = m_regions m ->
     backed c t -> active_frame w md os a c s after t -> retained_on w md c after t K ro arrays ->
     demands w md K next ro t (lc_frame l) (get_reg S64 RBP t) [] -> suspended_demands w md c after t K ro ->

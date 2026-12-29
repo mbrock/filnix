@@ -51,23 +51,23 @@ Definition write_machine dst src mark hole :=
     | _ => 0 end)
     (fun _ => false) (write_bytes mark) (write_map hole).
 
-Definition write_dest := mkRegion 8192 8208 Heap Live.
-Definition write_src := mkRegion 12288 12296 Heap Live.
+Definition write_dest := mkRegion (global_id 8192) 8208 Heap Live.
+Definition write_src := mkRegion (global_id 12288) 12296 Heap Live.
 Definition write_objects := mkMem zero_bytes [write_dest;write_src] (fun _ => CNone).
 
 Definition write_world dst src mark hole :=
   World (write_machine dst src mark hole) write_objects
-    (fun _ => false) (fun r => match r with RCX => Obj 8192 | R9 => Obj 12288 | _ => CNone end).
+    (fun _ => false) (fun r => match r with RCX => Obj (global_id 8192) | R9 => Obj (global_id 12288) | _ => CNone end).
 
 Lemma write_regions b obj :
   object_region b (m_regions write_objects) = Some obj ->
-  (b = 8192 /\ obj = write_dest) \/ (b = 12288 /\ obj = write_src).
+  (b = global_id 8192 /\ obj = write_dest) \/ (b = global_id 12288 /\ obj = write_src).
 Proof.
-  cbn [m_regions write_objects object_region write_dest write_src r_base].
-  destruct (8192 =? b) eqn:First.
-  - apply Z.eqb_eq in First. intro Found. injection Found as <-. auto.
-  - destruct (12288 =? b) eqn:Second; [|discriminate].
-    apply Z.eqb_eq in Second. intro Found. injection Found as <-. auto.
+  cbn [m_regions write_objects object_region write_dest write_src r_id].
+  destruct (oid_eqb (global_id 8192) b) eqn:First.
+  - apply oid_eqb_eq in First. intro Found. injection Found as <-. auto.
+  - destruct (oid_eqb (global_id 12288) b) eqn:Second; [|discriminate].
+    apply oid_eqb_eq in Second. intro Found. injection Found as <-. auto.
 Qed.
 
 Lemma write_placed clear dst src mark hole :
@@ -81,23 +81,23 @@ Proof.
   - rewrite TP. vm_compute. discriminate.
   - rewrite SP,TP. right. lia.
   - intros b reg Region. destruct (write_regions _ _ Region) as [[-> ->]|[-> ->]];
-      rewrite SP; right; lia.
+      rewrite SP; right; cbn [addr global_id]; try congruence; lia.
   - intros b reg Region. destruct (write_regions _ _ Region) as [[-> ->]|[-> ->]];
-      rewrite TP; right; lia.
+      rewrite TP; right; cbn [addr global_id]; try congruence; lia.
   - intros b reg d obj Region Other Apart.
     destruct (write_regions _ _ Region) as [[-> ->]|[-> ->]];
       destruct (write_regions _ _ Other) as [[-> ->]|[-> ->]];
-      cbn [write_dest write_src r_end]; lia.
+      cbn [write_dest write_src r_end]; cbn [addr global_id]; try congruence; lia.
   - intros b reg Region. destruct (write_regions _ _ Region) as [[-> ->]|[-> ->]];
       vm_compute; discriminate.
   - intros b reg Region. destruct (write_regions _ _ Region) as [[-> ->]|[-> ->]];
-      constructor; try reflexivity; try discriminate; lia.
+      constructor; try reflexivity; try discriminate; cbn [addr global_id]; try congruence; lia.
   - intros r Member. destruct clear.
     + destruct Member as [<-|[]]. exact (RegionRoot write_objects (fun _ => false)
-        8192 write_dest eq_refl).
+        (global_id 8192) write_dest eq_refl).
     + destruct Member as [<-|[<-|[]]].
-      * exact (RegionRoot write_objects (fun _ => false) 8192 write_dest eq_refl).
-      * exact (RegionRoot write_objects (fun _ => false) 12288 write_src eq_refl).
+      * exact (RegionRoot write_objects (fun _ => false) (global_id 8192) write_dest eq_refl).
+      * exact (RegionRoot write_objects (fun _ => false) (global_id 12288) write_src eq_refl).
 Qed.
 
 (** ## Two disjoint arrays
@@ -118,7 +118,7 @@ Proof.
   assert (TP : thread (write_world dst src mark hole) = 6144) by reflexivity.
   unfold metadata_zone. rewrite SP, TP. repeat (split; [lia|]).
   intros b obj Found. destruct (write_regions _ _ Found) as [[-> ->]|[-> ->]];
-    cbn [write_dest write_src r_end]; right; lia.
+    cbn [write_dest write_src r_end addr global_id]; right; lia.
 Qed.
 
 Lemma write_shadow clear dst src mark hole :
@@ -129,7 +129,7 @@ Proof.
   - intros b obj Found Array. destruct (write_regions _ _ Found) as [[-> ->]|[-> ->]];
       apply write_zone; vm_compute; discriminate.
   - intros b obj p Found Array Begin End Aligned.
-    destruct (write_regions _ _ Found) as [[-> ->]|[-> ->]].
+    destruct (write_regions _ _ Found) as [[-> ->]|[-> ->]]; cbn [addr global_id] in Begin.
     + change (p+8 <= 8208) in End.
       pose proof (Z.div_mod p 8 ltac:(lia)).
       assert (Cases : p = 8192 \/ p = 8200) by lia.

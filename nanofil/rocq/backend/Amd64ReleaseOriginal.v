@@ -38,17 +38,17 @@ Qed.
 Lemma released_entry a w e t r reg :
   well_placed a w -> allocation_result a w e -> ~ In RAX (root_registers a) ->
   In r (root_registers a) ->
-  object_region (root_word (released_world w e t) r)
+  object_region (root_id (released_world w e t) r)
     (m_regions (objects (released_world w e t))) = Some reg ->
-  object_region (root_word w r) (m_regions (objects w)) = Some reg.
+  object_region (root_id w r) (m_regions (objects w)) = Some reg.
 Proof.
   intros Layout Done Free Root Here.
   assert (Other : r <> RAX) by (intros ->; contradiction).
-  change (object_region (root_word (enlarged_world w e) r)
+  change (object_region (root_id (enlarged_world w e) r)
     (m_regions (released_heap w e)) = Some reg) in Here.
-  unfold root_word in Here. rewrite (enlarged_input _ _ _ Other) in Here.
-  destruct (released_cases w e (root_word w r) reg Here) as [[Eq _]|[_ Old]].
-  - now destruct (old_root_distinct _ _ _ _ Layout Done Root Eq).
+  unfold root_id in Here. rewrite (enlarged_authority _ _ _ Other) in Here.
+  destruct (released_cases w e (root_id w r) reg Here) as [[Eq _]|[_ Old]].
+  - exfalso. apply (old_root_distinct _ _ _ _ Layout Done Root). now rewrite <- (root_address _ _ _ Layout Root), Eq.
   - exact Old.
 Qed.
 
@@ -59,7 +59,7 @@ Theorem released_permission a w e t p n need al :
 Proof.
   intros Layout Done Free Positive (r & obj & [<-|Root] & Here & Lo & Hi & Access).
   - pose proof (proj1 (release_revokes w e p n need al Positive)) as Denied.
-    change (access_res (released_heap w e) p (Obj (allocation_base e)) n need al =
+    change (access_res (released_heap w e) p (Obj (allocation_id w e)) n need al =
        Some ok) in Access. congruence.
   - exists r,obj. split; [exact Root|].
     split; [exact (released_entry _ _ _ _ _ _ Layout Done Free Root Here)|].
@@ -107,17 +107,17 @@ Proof.
 Qed.
 
 Theorem released_disjoint a w e p n need :
-  allocation_result a w e -> after_release a w e p n need ->
+  well_placed a w -> allocation_result a w e -> after_release a w e p n need ->
   p + n <= allocation_base e \/ allocation_limit e <= p.
 Proof.
-  intros Done [Permit|[_ [_ Hi]]]; [|now left].
+  intros Layout Done [Permit|[_ [_ Hi]]]; [|now left].
   pose proof (allocation_extent e).
   destruct Permit as [Lo Hi Limit | Lo Hi Limit | r obj ReadOnly Roots Here Lo Hi |
     r obj al Roots Here Lo Hi Access].
   - pose proof (alloc_stack _ _ _ Done). lia.
   - pose proof (alloc_thread _ _ _ Done). lia.
-  - pose proof (alloc_separate _ _ _ Done _ _ Here). lia.
-  - pose proof (alloc_separate _ _ _ Done _ _ Here). lia.
+  - pose proof (root_address _ _ _ Layout Roots). pose proof (alloc_separate _ _ _ Done _ _ Here). lia.
+  - pose proof (root_address _ _ _ Layout Roots). pose proof (alloc_separate _ _ _ Done _ _ Here). lia.
 Qed.
 
 (** ## Protecting the caller

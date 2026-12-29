@@ -102,7 +102,7 @@ Hypothesis Count : (n <= 32)%nat.
 Hypothesis Unique : unique_labels code = true.
 
 Lemma load pc s w z : reads c lo l s b n -> fetch s b (lc_mem l) n w z ->
-  get_reg S64 R12 s = b -> ((0 < n)%nat -> get_reg S64 R13 s = arrays_of s b) ->
+  get_reg S64 R12 s = b -> ((0 < n)%nat -> get_reg S64 R13 s = Amd64Aux.aux_address (Amd64Machine.bytes s) b) ->
   let last := (pc + List.length (get w g))%nat in
   placed_at code pc (get w g) -> (forall j, (pc < j < last)%nat -> cut j = false) ->
   (forall t, scratch s t -> get_reg S64 RAX t = z -> bare t = bare (loaded_word w z s) ->
@@ -131,12 +131,12 @@ Context (world : SelectRuntime.world) (md : Syntax.module) (v : machine).
 Hypothesis Ready : SelectRuntime.ready world md c.
 Hypothesis Back : backed c v.
 Hypothesis Stable : forall u, mapped u = mapped v -> private_change (call_machine c) v u ->
-  reads c lo l u b n /\ ((0 < n)%nat -> arrays_of u b = arrays_of v b) /\
+  reads c lo l u b n /\ ((0 < n)%nat -> Amd64Aux.aux_address (Amd64Machine.bytes u) b = Amd64Aux.aux_address (Amd64Machine.bytes v) b) /\
   forall op z, fetch v b (lc_mem l) n op z -> fetch u b (lc_mem l) n op z.
 
 Lemma spill ws zs : Forall2 (fetch v b (lc_mem l) n) ws zs ->
   forall pc u i, mapped u = mapped v -> private_change (call_machine c) v u ->
-  get_reg S64 R12 u = b -> ((0 < n)%nat -> get_reg S64 R13 u = arrays_of v b) ->
+  get_reg S64 R12 u = b -> ((0 < n)%nat -> get_reg S64 R13 u = Amd64Aux.aux_address (Amd64Machine.bytes v) b) ->
   0 <= i -> 8*i + 8*Z.of_nat (List.length zs) <= 496 -> limit (call_machine c) - stack_slack <= stack u ->
   stack u + 8*i + 8*Z.of_nat (List.length zs) <= stack (call_machine c) ->
   let lines := adapter_stack (map (adapter_word true) ws) (slots_from i zs) g in

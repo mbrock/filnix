@@ -52,7 +52,7 @@ Proof.
   assert (Keep : forall q, aux_locations s (p+16+8*i) q -> same_word s v q).
   { intros q Q. apply (proj2 (proj2 (Kept _ _ (Same _ _ L)))). exists i. split; [exact I|].
     split; [eapply lower_floor; [|exact (proj1 (proj2 (Rows _ _ L) i I))]; lia|exact Q]. }
-  cbn zeta in Items |- *. rewrite (proj1 (Keep _ (or_introl eq_refl))) in Items. intros NZ j Range _ _ _.
+  cbn zeta in Items |- *. rewrite (proj1 (Keep _ (or_introl eq_refl))) in Items. intros NZ j Range id EqId _ obj _.
   rewrite (proj1 (Keep _ (or_intror (conj NZ (or_introl eq_refl))))) in Items.
   specialize (Items NZ j Range). rewrite (proj1 (Keep _ (or_intror (conj NZ (or_intror (ex_intro _ j (conj Range eq_refl))))))) in Items.
   exact Items.

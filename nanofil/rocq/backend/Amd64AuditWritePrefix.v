@@ -75,9 +75,9 @@ Proof.
   destruct (masked_before _ _ _ _ _ _ _ _ Prefix Seen) as [Value Flag].
   destruct (write_root_sound _ _ _ _ _ Layout Known Root) as [Lower Grant].
   destruct (write_region _ _ _ _ Layout Grant) as (obj & Found & _).
-  rewrite <- Lower in Found.
-  rewrite (know_array _ _ _ _ _ Layout (store_metadata _ _ _ Metadata)
-             (proj1 Known) Found), Lower in Value, Flag.
+  pose proof (root_address _ _ _ Layout (proj1 Grant)) as Eq. rewrite <- Lower in Eq.
+  rewrite (know_array _ _ _ _ _ _ Layout (store_metadata _ _ _ Metadata)
+             (proj1 Known) Eq Found), Lower in Value, Flag.
   split; [exact Value|]. rewrite Flag. apply Z.eqb_neq.
   exact (proj1 (writable_array _ _ _ Metadata _ _ Grant)).
 Qed.

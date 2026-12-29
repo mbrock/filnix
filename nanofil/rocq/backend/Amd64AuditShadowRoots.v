@@ -33,8 +33,8 @@ Definition initial_lower w storage base p :=
 
 Definition shadow_roots w storage :=
   forall base obj p, object_region base (m_regions (objects w)) = Some obj ->
-    base <= p -> p+8 <= r_end obj -> p mod 8 = 0 ->
-    exists c, native_root (objects w) (read_only w) (initial_lower w storage base p) c.
+    addr base <= p -> p+8 <= r_end obj -> p mod 8 = 0 ->
+    exists c, native_root (objects w) (read_only w) (initial_lower w storage (addr base) p) c.
 
 Lemma same_resolved_lower u v :
   load_input v = load_input u -> resolved_lower u = resolved_lower v.
@@ -44,27 +44,27 @@ Proof.
   unfold resolved_lower, direct_entry, box_pointer. now rewrite Array, Word, Bytes.
 Qed.
 
-Lemma lower_from_storage a w storage v obj :
+Lemma lower_from_storage a w storage v i obj :
   let base := get_reg S64 RCX v in
   let p := get_reg S64 RAX v in
   well_placed a w -> shadow_layout a w storage ->
   intact a w v -> shadow_intact w storage v -> saw_header v ->
-  object_region base (m_regions (objects w)) = Some obj ->
+  addr i = base -> object_region i (m_regions (objects w)) = Some obj ->
   base <= p -> p+8 <= r_end obj -> p mod 8 = 0 ->
   resolved_lower v = initial_lower w storage base p.
 Proof.
-  intros base p Layout Metadata Known Stable Header Found Begin End Aligned.
+  intros base p Layout Metadata Known Stable Header Eq Found Begin End Aligned.
   unfold resolved_lower, initial_lower. cbv zeta.
-  pose proof (know_array _ _ _ _ _ Layout Metadata Known Found) as Array.
+  pose proof (know_array _ _ _ _ _ _ Layout Metadata Known Eq Found) as Array.
   rewrite Array. fold base. destruct (array_base storage base =? 0) eqn:Zero.
   - reflexivity.
   - assert (Present : has_array v) by (split; [exact Header|now rewrite Array]).
-    destruct (array_words _ _ _ v v _ Layout Metadata Known Stable eq_refl Present Found Begin End)
+    destruct (array_words _ _ _ v v _ _ Layout Metadata Known Stable eq_refl Present Eq Found Begin End)
       as (Nonzero & _ & Word).
     unfold direct_entry, box_pointer. rewrite Word. fold base p.
     destruct (initial_entry w storage base p mod 2 =? 0) eqn:Tag; [reflexivity|].
     apply Z.eqb_neq in Tag.
-    pose proof (tagged_slot _ _ _ Metadata _ _ _ Found Nonzero Begin End Aligned Tag) as Box.
+    pose proof (tagged_slot _ _ _ Metadata _ _ p Found) as Slot. rewrite Eq in Slot. pose proof (Slot Nonzero Begin End Aligned Tag) as Box.
     rewrite wrap_small.
     + exact (box_preserved _ _ _ _ Stable Box).
     + destruct (box_zone _ _ _ Metadata _ Box) as (Lo & _ & Hi & _).
@@ -96,14 +96,14 @@ Proof.
   intros Layout Metadata Roots (Known & Stable) Ready Input ((Header & _) & Lower).
   destruct (matched_span _ _ _ _ Layout Known Ready) as (root & Base & Grant).
   destruct (pointer_region _ _ _ _ Layout Grant) as (obj & Found & Begin & End & Align).
-  rewrite <- Base in Found, Begin.
+  rewrite <- Base in Begin. pose proof (root_address _ _ _ Layout (proj1 Grant)) as Eq. rewrite <- Base in Eq.
   assert (Read : saw_header v).
   { unfold load_input in Input. injection Input as Address Same Bytes Map.
     unfold saw_header, accessible, aux_field, effective_address.
     cbn [address_base address_displacement]. now rewrite Same, Map. }
-  destruct (Roots _ _ _ Found Begin End Align) as (c & Root).
+  specialize (Roots _ _ (get_reg S64 RAX v) Found) as Init. rewrite Eq in Init. destruct (Init Begin End Align) as (c & Root).
   rewrite (same_resolved_lower _ _ Input),
-    (lower_from_storage _ _ _ _ _ Layout Metadata (proj1 Known) Stable Read Found Begin End Align)
+    (lower_from_storage _ _ _ _ _ _ Layout Metadata (proj1 Known) Stable Read Eq Found Begin End Align)
     in Lower.
   exists root,c. split; [exact Base|]. split; [exact Grant|].
   split; [exact Lower|]. now rewrite Lower.

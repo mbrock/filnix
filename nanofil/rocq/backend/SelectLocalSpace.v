@@ -16,7 +16,7 @@ Fixpoint budget (ls : list (name * Z)) := match ls with
 Definition room (space : Z * Z) m n :=
   let '(lo,hi) := space in
   0 < lo /\ lo mod 16 = 0 /\ lo+n <= hi /\ hi <= 2^48 /\
-  forall x, lo <= x < lo+n -> object_region x (m_regions m) = None /\ ~ in_object m x /\
+  forall x, lo <= x < lo+n -> (forall r, In r (m_regions m) -> r_base r <> x) /\ ~ in_object m x /\
     m_bytes m x = 0 /\ m_aux m x = CNone.
 
 (** A local can acquire a fresh region, change its contents or end its
@@ -25,13 +25,13 @@ Definition room (space : Z * Z) m n :=
 Inductive local_change (space : Z * Z) (m : mem) : mem -> Prop :=
 | local_begin b n : fst space <= b -> b < snd space -> 0 <= n -> b+n <= snd space ->
     fresh m (local_req n) b -> local_change space m (allocated m (local_req n) b)
-| local_write b e t : fst space <= b -> e <= snd space ->
+| local_write b e t : fst space <= addr b -> e <= snd space ->
     object_region b (m_regions m) = Some (mkRegion b e Stack Live) -> m_regions t = m_regions m ->
-    (forall x, ~ b <= x < e -> m_bytes t x = m_bytes m x /\ m_aux t x = m_aux m x) ->
+    (forall x, ~ addr b <= x < e -> m_bytes t x = m_bytes m x /\ m_aux t x = m_aux m x) ->
     local_change space m t
-| local_end b e rs : fst space <= b -> b < snd space -> b <= e -> e <= snd space ->
+| local_end b e rs : fst space <= addr b -> addr b < snd space -> addr b <= e -> e <= snd space ->
     object_region b (m_regions m) = Some (mkRegion b e Stack Live) ->
-    replace_region b (mkRegion b b Stack Freed) (m_regions m) = Some rs ->
+    replace_region b (mkRegion b (addr b) Stack Freed) (m_regions m) = Some rs ->
     local_change space m (mkMem (m_bytes m) rs (m_aux m)).
 
 Lemma stride_spec n : 16 <= stride n /\ n <= stride n /\ stride n mod 16 = 0.
@@ -51,9 +51,10 @@ Proof.
   intros (Pos & Al & End & Fit & Clean) Nonempty Size. unfold fresh. cbn [local_req req_extent req_align].
   destruct (Clean lo ltac:(lia)) as (Unused & Outside & _).
   split; [lia|]. split; [assumption|]. split; [lia|]. split; [assumption|]. split.
-  - intros d r At [A B]. destruct (Z_le_dec d lo).
+  - intros d r At [A B]. destruct (Z_le_dec (addr d) lo).
     + apply Outside. exists d,r. auto with zarith.
-    + rewrite (proj1 (Clean d ltac:(lia))) in At. discriminate.
+    + destruct (lookup_id _ _ _ At) as [Id I]. apply (proj1 (Clean (addr d) ltac:(lia)) r I).
+      unfold r_base. now rewrite Id.
   - intros x Range. exact (proj2 (proj2 (Clean x ltac:(lia)))).
 Qed.
 
@@ -69,8 +70,9 @@ Proof.
   - rewrite Z.add_mod, Align, Al by lia. reflexivity.
   - split; [lia|]. split; [assumption|]. intros a Range.
     destruct (Clean a ltac:(lia)) as (Unused & Outside & Zero). split.
-    + simpl. destruct (Z.eqb_spec lo a); [lia|assumption].
-    + split; [|exact Zero]. intros (d & r & At & Inside). simpl in At.
-      destruct (Z.eqb_spec lo d); [injection At as <-; simpl in Inside; lia|].
+    + intros r [<-|I]; [unfold r_base; simpl; lia|auto].
+    + split; [|exact Zero]. intros (d & r & At & Inside). cbn [allocated m_regions object_region r_id] in At.
+      destruct (oid_eqb (new_id m lo) d) eqn:E.
+      { apply oid_eqb_eq in E. subst d. injection At as <-. simpl in Inside. lia. }
       apply Outside. now exists d,r.
 Qed.

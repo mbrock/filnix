@@ -27,10 +27,11 @@ Open Scope Z_scope.
     the real object behind one number: its base address, its region,
     and whether the program may only read it. *)
 
-Record place : Type := mkPlace { pl_base : Z; pl_reg : region; pl_ro : bool }.
+Record place : Type := mkPlace { pl_id : oid; pl_reg : region; pl_ro : bool }.
+Definition pl_base (p : place) : Z := addr (pl_id p).
 
 (** A pointer into a place carries the capability of its object. *)
-Definition pl_cap (x : place) : cap := if pl_ro x then Ro (pl_base x) else Obj (pl_base x).
+Definition pl_cap (x : place) : cap := if pl_ro x then Ro (pl_id x) else Obj (pl_id x).
 
 (** Address arithmetic on a pointer into a place must not wrap, so a
     place lies below 2^62. *)

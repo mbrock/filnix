@@ -30,13 +30,13 @@ Local Open Scope Z_scope.
 Definition separate_scratch m u :=
   let sp := get_reg S64 RSP u in
   16 <= sp /\ forall b obj, object_region b (m_regions m) = Some obj ->
-    sp - 6 <= b - 16 \/ Z.max b (r_end obj) <= sp - 16.
+    sp - 6 <= addr b - 16 \/ Z.max (addr b) (r_end obj) <= sp - 16.
 
 Lemma scratch_preserves m em ac u v :
   separate_scratch m u -> extended_ready em ac u v ->
   same_headers m u v /\
   forall b obj, object_region b (m_regions m) = Some obj ->
-    forall a, b - 16 <= a < r_end obj -> bytes v a = bytes u a.
+    forall a, addr b - 16 <= a < r_end obj -> bytes v a = bytes u a.
 Proof.
   intros [Enough Apart] Ready.
   pose proof (extended_scratch _ _ _ _ Ready Enough) as Scratch.
@@ -86,7 +86,7 @@ Definition extended_permission rt h m ro base c em ac u v need :=
     extended_result em ac u t p /\
     same_headers m u t /\ represents_headers m ro t /\
     forall other obj, object_region other (m_regions m) = Some obj ->
-      base <> other -> forall a, other - 16 <= a < r_end obj ->
+      base <> addr other -> forall a, addr other - 16 <= a < r_end obj ->
         bytes t a = bytes u a.
 
 Theorem extended_preserves_objects rt h m ro base c w em ac x u v need :
@@ -100,7 +100,7 @@ Proof.
   pose proof (headers_at_operand _ _ _ _ _ _ Headers Root (eq_sym B) (eq_sym M) Base) as Input.
   pose proof (proj1 (native_permission _ _ _ _ 10 need 8 ltac:(reflexivity) Base Input) Policy) as Pass.
   destruct (native_live _ _ _ _ 10 need 8 ltac:(reflexivity) Base Input Policy)
-    as (reg & flag & _ & Found & _ & _ & Lower & Upper).
+    as (i & reg & flag & <- & _ & Found & _ & _ & Lower & Upper).
   rewrite <- P in Pass, Lower, Upper.
   pose proof (payload_misses_headers _ _ _ _ _ Apart Found Lower Upper) as Clear.
   destruct (scratch_preserves _ _ _ _ _ Red Ready) as [Keep Bytes].
@@ -115,5 +115,5 @@ Proof.
   split; [exact Both|]. split; [exact (headers_unchanged _ _ _ _ Headers Both)|].
   intros other obj Region Different a Span.
   rewrite <- (Bytes _ _ Region a Span). apply Frame.
-  specialize (Apart _ _ _ _ Found Region Different). lia.
+  specialize (Apart _ _ _ _ Found Region ltac:(congruence)). lia.
 Qed.

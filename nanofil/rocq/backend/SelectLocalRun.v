@@ -73,7 +73,7 @@ Proof.
   destruct (grant w md ge c (fn x) st locals (b_label b) (b_jump b) lead tail rest m fuel u id n base
     Program Ready Path Replay Lead Skip (proj1 Pending) Pos Room) as (Fresh & Remaining & Run & Reached & Replayed & Transfer).
   set (curr := at_inst (fn x) st locals [] (b_label b) ins (b_jump b) m fuel).
-  set (next := at_inst (fn x) st (put id (Some base) locals) [] (b_label b) rest (b_jump b) (allocated m (local_req n) base) fuel).
+  set (next := at_inst (fn x) st (put id (Some (new_id m base)) locals) [] (b_label b) rest (b_jump b) (allocated m (local_req n) base) fuel).
   set (last := (start os x + length (emitted x))%nat).
   set (done := fun v => inv w md os a ge c next last v).
   set (exit := fun (dst : option target) l' v => dst = None /\ l' = next /\ done v).
@@ -94,14 +94,14 @@ Proof.
   { unfold final,published. rewrite (proj1 Shadow),(proj1 Payload). reflexivity. }
   assert (Map : mapped final = mapped u) by (rewrite Shape; reflexivity).
   destruct Roots as (K & ro & arrays & Heap & [Excluded Homes] & Cells & _ & [Pages Scanned] & Lock).
-  assert (Scan : SelectMap.mapped_slots w (call_machine c) (fun d => K d /\ d <> base) (lc_mem next) u).
+  assert (Scan : SelectMap.mapped_slots w (call_machine c) (fun d => K d /\ d <> new_id m base) (lc_mem next) u).
   { eapply SelectAuxCut.grow with (K:=K) (m:=m); [exact (conj Pages Scanned)|].
-    intros y ob LiveY Found. destruct (old_region m base n (proj1 (proj2 (proj2 (proj2 Fresh)))) y ob Found) as [New Ne].
+    intros y ob LiveY Found. destruct (old_region m base n (unused_id m base (proj1 (proj2 (proj2 (proj2 Fresh))))) y ob Found) as [New Ne].
     split; [now split|now exists ob]. }
-  assert (Keep : SelectRetained.retained_on w md c next u (fun d => K d /\ d <> base) ro arrays).
+  assert (Keep : SelectRetained.retained_on w md c next u (fun d => K d /\ d <> new_id m base) ro arrays).
   { refine (retain_local w md c curr next u K ro arrays base n Ready _ (local_begin space m base n Low Strict Pos High Fresh)
-      eq_refl (proj1 (proj2 (proj2 (proj2 Fresh)))) Heap). now rewrite <- Fn. }
-  assert (Exclude : SelectRetained.excludes_locals (lc_frame next) (fun d => K d /\ d <> base)).
+      eq_refl (unused_id m base (proj1 (proj2 (proj2 (proj2 Fresh))))) Heap). now rewrite <- Fn. }
+  assert (Exclude : SelectRetained.excludes_locals (lc_frame next) (fun d => K d /\ d <> new_id m base)).
   { intros y size d InY Eq [InK Different]. cbn [next at_inst lc_frame lf_locals] in Eq. rewrite lookup_put_name in Eq.
     destruct (name_eqb y id); [congruence|exact (Excluded y size d InY Eq InK)]. }
   assert (Alive : SelectLocalState.live w md c next final) by (eapply advance; eassumption).

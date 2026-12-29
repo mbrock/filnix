@@ -91,10 +91,11 @@ Local Lemma cursor_root_object a w v base c addr :
   well_placed a w -> intact a w v ->
   native_root (objects w) (read_only w) base c ->
   base <> 0 ->
-  cursor_object v (objects w) (mkPtr addr c) base.
+  cursor_object v (objects w) (mkPtr addr c) (match c with Obj i | Ro i => i | _ => global_id 0 end).
 Proof.
   intros Layout Safe Root Nonzero.
   destruct Root as [|base reg Region]; [contradiction|].
+  replace (match object_cap base (read_only w base) with Obj i | Ro i => i | _ => global_id 0 end) with base by (unfold object_cap; now destruct (read_only w base)).
   exists reg,(read_only w base).
   split; [reflexivity|]. split; [exact Region|]. split.
   - exact (small_objects _ _ Layout _ _ Region).
@@ -106,11 +107,13 @@ Theorem measured_cursor f pl rc a w v h k fa extra :
   measured_pointer f pl rc a w v h ->
   holds_all a w k v -> cursor_claims k h fa extra = true ->
   cursor_represents (ReuseAllocated rc) (hint_name h) v
-    (objects w) (proposed_pointer w h) (proposed_lower w h) fa extra.
+    (objects w) (proposed_pointer w h) (root_id w (hint_root (hint_words h))) fa extra.
 Proof.
   intros Layout Measured Holds Claims.
+  assert (RootIn : In (hint_root (hint_words h)) (root_registers a)).
+  { destruct Holds as (_ & _ & _ & All). apply andb_true_iff in Claims as [First _]. apply knows_spec in First. rewrite Forall_forall in All. exact (proj1 (All _ First)). }
   split.
-  - intros rt. exact (measured_words rt _ _ _ _ _ _ _ Layout Measured).
+  - intros rt. rewrite (root_address _ _ _ Layout RootIn). exact (measured_words rt _ _ _ _ _ _ _ Layout Measured).
   - split; [|exact (cursor_claims_sound _ _ _ _ _ _ _ Holds Claims)].
     destruct Holds as (Safe & _ & _ & All).
     apply andb_true_iff in Claims as [First _]. apply knows_spec in First.
@@ -134,7 +137,7 @@ Theorem cursor_at_setup sy f pl rc code table first h fa extra :
   forall n v, arrives rt hs (symbol spec) code (initial w) n first v ->
     intact a w v /\ In (hint_root (hint_words h)) (root_registers a) /\
     cursor_represents (ReuseAllocated rc) (hint_name h) v
-      (objects w) (proposed_pointer w h) (proposed_lower w h) fa extra.
+      (objects w) (proposed_pointer w h) (root_id w (hint_root (hint_words h))) fa extra.
 Proof.
   intros spec a Lower Rows Hint Claims w rt hs Layout Poll n v Seen.
   destruct (Rows _ _ _ Layout Poll _ _ _ Seen) as (k & Index & Holds).
@@ -167,9 +170,9 @@ Lemma cursor_effect a w rt hnd l u v root z addr need x pp :
   let base := root_word w root in
   well_placed a w -> intact a w u -> In root (root_registers a) ->
   ptr_cap pp = authority w root ->
-  cursor_object u (objects w) pp base ->
+  cursor_object u (objects w) pp (root_id w root) ->
   fst (access_size_align x) = Z.of_nat (size_bytes z) ->
-  cursor_grant (objects w) pp base p x need ->
+  cursor_grant (objects w) pp (root_id w root) p x need ->
   full_transfer rt hnd l (cursor_pair u base p) v z addr need (snd (access_size_align x)) ->
   cursor_payload a w rt hnd l v root z addr need (snd (access_size_align x)).
 Proof.
@@ -177,12 +180,13 @@ Proof.
   pose proof Transfer as (_ & _ & B & M & _ & _ & _ & Effect).
   assert (Current : intact a w v).
   { eapply preserves_trans; [exact Safe|]. apply preserves_same; assumption. }
+  pose proof (root_address _ _ _ Layout Root) as Eq. fold base in Eq.
   assert (Lower : get_reg S64 RCX (cursor_pair u base p) = base).
-  { unfold cursor_pair. rewrite reloaded_lower. exact (lower_reg _ _ _ _ Header). }
+  { unfold cursor_pair. rewrite reloaded_lower. rewrite <- Eq; exact (lower_reg _ _ _ _ Header). }
   assert (Permission : allowed a w p (Z.of_nat (size_bytes z)) need).
   { destruct Grant as (Pass & reg & ro & _ & Region & _ & _ & Lo & Hi).
     rewrite <- Width. rewrite Cap in Pass.
-    eapply InPayload; [exact Root|exact Region|exact Lo|exact Hi|exact Pass]. }
+    eapply InPayload; [exact Root|exact Region|unfold base in Eq; rewrite <- Eq; exact Lo|exact Hi|exact Pass]. }
   split; [exact Current|]. split; [exact Permission|]. split.
   - exact (transfer_preserves_objects _ _ _ _ _ _ _ _ _ _ _ _ _
       (objects_apart _ _ Layout) (intact_headers _ _ _ Layout Current)
@@ -201,7 +205,7 @@ Definition measured_payload a w rt hs code first rc ac h x off need z (n : nat) 
   let addr := mkAddress (payload_register ac) 0 in
   let p := effective_address addr v in
   p = raw_address (proposed_address w h) off /\
-  cursor_grant (objects w) (proposed_pointer w h) (proposed_lower w h) p x need /\
+  cursor_grant (objects w) (proposed_pointer w h) (root_id w (hint_root (hint_words h))) p x need /\
   exists l, nth_error code pc = Some l /\
     cursor_payload a w rt (hs n pc) l v (hint_root (hint_words h)) z addr need
       (snd (access_size_align x)).
@@ -226,6 +230,7 @@ Proof.
     w rt hs Layout Poll _ _ Seen) as (Safe & Root & Input).
   destruct (More _ _ _ Input) as (-> & Grant & Transfer).
   split; [exact Address|]. split; [exact Grant|].
+  rewrite (root_address _ _ _ Layout Root) in Transfer.
   exists l. split; [exact Line|].
   eapply cursor_effect; [exact Layout|exact Safe|exact Root| |exact (proj1 (proj2 Input))
     |exact Width|exact Grant|exact Transfer].

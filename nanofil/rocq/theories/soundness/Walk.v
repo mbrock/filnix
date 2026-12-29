@@ -304,12 +304,12 @@ Qed.
 Lemma check_local_step : forall ge fr m q x off bytes r al e1 l1 m1,
   inst_step ge fr m (Let q A (CheckLocal x off bytes r al) []) = Some (IContinue e1 l1 m1) ->
   exists base, lookup x (fr_locals fr) = Some (Some base) /\ m1 = m /\
-    e1 = put q (WPtr (mkPtr (base + off) (Obj base))) (fr_env fr) /\
-    access_res m (base + off) (Obj base) bytes r al = Some ok.
+    e1 = put q (WPtr (mkPtr (addr base + off) (Obj base))) (fr_env fr) /\
+    access_res m (addr base + off) (Obj base) bytes r al = Some ok.
 Proof.
   intros ge fr m q x off bytes r al e1 l1 m1 H. unfold inst_step in H. cbn iota beta zeta in H.
   destruct (lookup x (fr_locals fr)) as [[base|]|]; try discriminate H.
-  destruct (access_res m (base + off) (Obj base) bytes r al) as [[[] | w | w]|] eqn:E;
+  destruct (access_res m (addr base + off) (Obj base) bytes r al) as [[[] | w | w]|] eqn:E;
     try discriminate H.
   injection H as <- <- <-. eauto.
 Qed.
@@ -334,11 +334,11 @@ Qed.
     from base up to its end. *)
 Lemma access_res_obj : forall m a base size r al,
   access_res m a (Obj base) size r al = Some ok ->
-  exists reg, object_region base (m_regions m) = Some reg /\ base <= a /\ a + size <= r_end reg.
+  exists reg, object_region base (m_regions m) = Some reg /\ addr base <= a /\ a + size <= r_end reg.
 Proof.
   unfold access_res, cap_access_res. intros m a base size r al H.
   destruct (object_region base (m_regions m)) as [reg|]; [|discriminate H].
-  destruct ((base <=? a) && (a + size <=? r_end reg)) eqn:E; [|discriminate H].
+  destruct ((addr base <=? a) && (a + size <=? r_end reg)) eqn:E; [|discriminate H].
   apply andb_true_iff in E as [E1 E2]. apply Z.leb_le in E1. apply Z.leb_le in E2. eauto.
 Qed.
 
@@ -379,7 +379,7 @@ Qed.
     following access. *)
 Lemma check_local_fact : forall ge fr m q x off bytes r al e1 l1 m1 access,
   objects_fit (m_regions m) ->
-  (forall y base, lookup y (fr_locals fr) = Some (Some base) -> 0 < base) ->
+  (forall y base, lookup y (fr_locals fr) = Some (Some base) -> 0 < addr base) ->
   covered_access access q 0 bytes r al = true ->
   inst_step ge fr m (Let q A (CheckLocal x off bytes r al) []) = Some (IContinue e1 l1 m1) ->
   m1 = m /\ env_agree q (fr_env fr) e1 /\ fact_holds ge m1 e1 (mkFact q (Tmp q) 0 bytes r al).
@@ -391,7 +391,7 @@ Proof.
   pose proof (Hpos _ _ Hl) as Hbase.
   destruct (access_res_obj _ _ _ _ _ _ Hc) as (reg & Er & H1 & H2).
   pose proof (Hfit _ _ Er) as Hend.
-  exists (mkPtr (base + off) (Obj base)). cbn [f_q f_p f_lo f_hi f_r f_al].
+  exists (mkPtr (addr base + off) (Obj base)). cbn [f_q f_p f_lo f_hi f_r f_al].
   split; [apply lookup_put_same|].
   split; [unfold value_x; rewrite lookup_put_same; reflexivity|].
   unfold check_passes, raw_address. simpl ptr_addr. simpl ptr_cap. rewrite Z.sub_0_r, Z.add_0_r, Z.mod_small by lia. exact Hc.
@@ -493,7 +493,7 @@ Qed.
 (** In a freshly initialized frame, every local variable is mapped to
     `None`, so no local holds an allocated base address yet. *)
 Lemma lookup_unallocated : forall x base (objs : list (name * Z)),
-  lookup x (map (fun xs => (fst xs, @None Z)) objs) <> Some (Some base).
+  lookup x (map (fun xs => (fst xs, @None oid)) objs) <> Some (Some base).
 Proof.
   intros x base. induction objs as [|[y z] objs IH]; simpl; [discriminate|].
   destruct (name_eqb x y); [discriminate | exact IH].

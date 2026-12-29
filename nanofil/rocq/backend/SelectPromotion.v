@@ -62,8 +62,8 @@ Lemma promote_packet w c K m ro arrays v t args xs :
   exists array, let loan := loans w "filc_promote_args_to_heap"%string v in
   match xs with
   | [] => b = 0 /\ keeps_heap w K loan v t m ro arrays K next ro arrays
-  | _ => keeps_heap w K loan v t m ro arrays (fun x => K x \/ x = b) next
-    (fun x => if x =? b then true else ro x) (fun x => if x =? b then array else arrays x)
+  | _ => keeps_heap w K loan v t m ro arrays (fun x => K x \/ x = new_id m b) next
+    (fun x => if oid_eqb x (new_id m b) then true else ro x) (fun x => if oid_eqb x (new_id m b) then array else arrays x)
   end.
 Proof.
   intros b next Thread Size Small Packet Hist Heap [Call [Pair Effect]].
@@ -87,7 +87,7 @@ Definition helper := "filc_promote_args_to_heap"%string.
 (** Promotion adds a read-only region. Old pointers still name the
     same regions, including pointers whose lower the collector has
     redirected to the free singleton. *)
-Definition extends (K : Z -> Prop) m (ro : Z -> bool) (more : Z -> Prop) next (flags : Z -> bool) :=
+Definition extends (K : oid -> Prop) m (ro : oid -> bool) (more : oid -> Prop) next (flags : oid -> bool) :=
   (forall d, K d -> more d) /\ forall d obj, object_region d (m_regions m) = Some obj ->
     object_region d (m_regions next) = Some obj /\ flags d = ro d.
 
@@ -101,7 +101,7 @@ Proof.
   destruct Data as [([|d r Found] & Keep)|(d & r & Found & Life & End & Cap & Ne & Name & Header)].
   - left. split; [constructor|now left].
   - destruct (Old _ _ Found) as [At Flag]. left. split; [rewrite <- Flag; econstructor; exact At|].
-    destruct Keep as [Bad|Kept]; [destruct (ro d); discriminate|right; now apply Grow].
+    destruct Keep as [Bad|Kept]; [destruct (ro d); discriminate|right; exists d; rewrite Flag; split; [reflexivity|apply Grow]; destruct Kept as (i & E & Ki); unfold object_cap in E; destruct (ro d), (ro i); congruence].
   - destruct (Old _ _ Found) as [At Flag]. right. exists d,r. rewrite Flag. tauto.
 Qed.
 
@@ -143,7 +143,7 @@ Theorem call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w m
     borrowed_storage w c helper v t -> thread_call 0 None v t -> reg64_at t RDX = b ->
     forallb snapshot_word xs = true -> (xs <> [] -> fresh m (SelectVariadicStep.packet_request xs) b) ->
     (xs <> [] -> b + req_extent (SelectVariadicStep.packet_request xs) <= 2^48) ->
-    (xs = [] -> b = 0) -> (xs <> [] -> more b /\ flags b = true) -> extends K m ro more next flags ->
+    (xs = [] -> b = 0) -> (xs <> [] -> more (new_id m b) /\ flags (new_id m b) = true) -> extends K m ro more next flags ->
     (forall cfg, lc_mem cfg = next -> retained_on w md c cfg t more flags arr) ->
     amd64_reaches a c (S pc) t -> exists cfg, lreachable ge lo l cfg /\ run (cut (S pc)) cfg (S pc) t) ->
   run false l pc v.
@@ -164,13 +164,13 @@ Proof.
     + destruct Kept as [Zero Same]. assert (Ext : extends K m ro K m ro) by (split; auto).
       exact (Next t K ro arrays Storage Call Pair Words Fresh End (fun _ => Zero) ltac:(contradiction) Ext
         (Keep _ _ _ _ R H State Prefix Valid Loan Run Storage Hist Ext Same) At).
-    + set (b := reg64_at t RAX) in *. set (more := fun d => K d \/ d = b).
-      set (flags := fun d => if d =? b then true else ro d). set (arr := fun d => if d =? b then array else arrays d).
+    + set (b := reg64_at t RAX) in *. set (more := fun d => K d \/ d = new_id m b).
+      set (flags := fun d => if oid_eqb d (new_id m b) then true else ro d). set (arr := fun d => if oid_eqb d (new_id m b) then array else arrays d).
       assert (Ext : extends K m ro more (SelectVariadicStep.promoted m (x::xs) b) flags).
       { split; [intros; now left|]. intros d obj Found. destruct (Fresh ltac:(discriminate)) as (_ & _ & _ & New & _).
-        unfold SelectVariadicStep.promoted,flags. rewrite snapshot_values_regions. cbn [allocated m_regions object_region r_base].
-        rewrite (Z.eqb_sym d b). destruct (Z.eqb_spec b d); [congruence|now split]. }
+        unfold SelectVariadicStep.promoted,flags. rewrite snapshot_values_regions. cbn [allocated m_regions object_region r_id].
+        pose proof (unused_id m b New). destruct (oid_eqb (new_id m b) d) eqn:E, (oid_eqb d (new_id m b)) eqn:F; try apply oid_eqb_eq in E; try apply oid_eqb_eq in F; try congruence; auto. }
       refine (Next t more flags arr Storage Call Pair Words Fresh End ltac:(discriminate) _ Ext
         (Keep _ _ _ _ R H State Prefix Valid Loan Run Storage Hist Ext Kept) At).
-      intro. split; [now right|unfold flags; now rewrite Z.eqb_refl].
+      intro. split; [now right|unfold flags; now rewrite oid_eqb_refl].
 Qed.

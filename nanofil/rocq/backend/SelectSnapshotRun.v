@@ -33,11 +33,11 @@ Theorem execute {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} 
   let resume := (pc + List.length program)%nat in let run := segment FileCall.owned result a hs ge lo cut rep c in
   SelectRuntime.ready w md c -> retained_on w md c l v K ro arrays -> backed c v ->
   lc_mem l = promoted m xs b -> (xs <> [] -> fresh m (packet_request xs) b) -> (xs = [] -> b = 0) ->
-  (xs <> [] -> K b /\ ro b = true) -> get_reg S64 RAX v = b -> get_reg S64 RDX v = b ->
+  (xs <> [] -> K (Memory.new_id m b) /\ ro (Memory.new_id m b) = true) -> get_reg S64 RAX v = b -> get_reg S64 RDX v = b ->
   (k <= 64)%nat -> 504 <= stack v <= stack s -> limit s - stack_slack <= stack v - 504 ->
   (n <= List.length xs)%nat -> (n <= 32)%nat -> (List.length zs <= 4)%nat ->
   (forall u, mapped u = mapped v -> private_change s v u ->
-    reads c lo l u b n /\ ((0 < n)%nat -> arrays_of u b = arrays_of v b) /\
+    reads c lo l u b n /\ ((0 < n)%nat -> Amd64Aux.aux_address (Amd64Machine.bytes u) b = Amd64Aux.aux_address (Amd64Machine.bytes v) b) /\
     forall op z, fetch v b (lc_mem l) n op z -> fetch u b (lc_mem l) n op z) ->
   Forall2 (fetch v b (lc_mem l) n) ws zs -> Forall2 (fetch v b (lc_mem l) n) ops vals ->
   List.length vals = spills k ->
@@ -76,8 +76,8 @@ Proof.
   assert (Private : private_change s v x) by (intros p _; now rewrite Mx,Mu,Bx,Bu).
   assert (Ptr : get_reg S64 R12 x = b).
   { rewrite Saved by (cbn; intuition discriminate). change (get_reg S64 R12 (bare u) = b). now rewrite Image. }
-  assert (Array : (0 < n)%nat -> get_reg S64 R13 x = arrays_of v b).
-  { intro N. rewrite Saved by (cbn; intuition discriminate). change (get_reg S64 R13 (bare u) = arrays_of v b).
+  assert (Array : (0 < n)%nat -> get_reg S64 R13 x = Amd64Aux.aux_address (Amd64Machine.bytes v) b).
+  { intro N. rewrite Saved by (cbn; intuition discriminate). change (get_reg S64 R13 (bare u) = Amd64Aux.aux_address (Amd64Machine.bytes v) b).
     rewrite Image. apply R13a. destruct (Fresh ltac:(intro E; rewrite E in Enough; cbn in Enough; lia)) as [[Low _] _]. lia. }
   refine (spill a c lo l hs ge cut rep b n g Count Unique w md v Ready Back Stable ops vals Stack _ x 0
     (eq_trans Mx Mu) Private Ptr Array ltac:(lia) ltac:(lia) ltac:(fold s; lia) ltac:(fold s; lia) Stores
@@ -88,7 +88,7 @@ Proof.
   - now rewrite <- Y.
   - now rewrite <- Y.
   - change (get_reg S64 R12 (bare y) = b). now rewrite Y.
-  - intro N. change (get_reg S64 R13 (bare y) = arrays_of t b). rewrite Y. apply Aux. intros E. rewrite E in Enough. cbn in Enough. lia.
+  - intro N. change (get_reg S64 R13 (bare y) = Amd64Aux.aux_address (Amd64Machine.bytes t) b). rewrite Y. apply Aux. intros E. rewrite E in Enough. cbn in Enough. lia.
   - intros z (B & P & Regs) Result. rewrite <- (fill_bare bank ws zs y),Y in Result.
     assert (Same : bytes z = bytes t /\ mapped z = mapped t).
     { rewrite <- Y,B,P. destruct zs as [|x0 [|x' [|x'' [|x''' tail]]]]; now split. }

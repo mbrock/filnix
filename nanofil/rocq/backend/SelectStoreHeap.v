@@ -37,18 +37,18 @@ Qed.
     before the lower that the collector put into the array. *)
 Theorem payload_update K m ro arrays v t base obj a z val :
   heap_on K m ro arrays v -> K base -> object_region base (m_regions m) = Some obj ->
-  base <= a -> a + Z.of_nat (size_bytes z) <= r_end obj ->
+  addr base <= a -> a + Z.of_nat (size_bytes z) <= r_end obj ->
   mapped t = mapped v -> (forall x, bytes t x = write_at z (bytes v) a val x) ->
   (forall b other, K b -> object_region b (m_regions m) = Some other -> arrays b <> 0 ->
-    forall p, pointer_position b other p -> let lw := read_at S64 (bytes v) (arrays b + (p-b)) in
-    forall x, lw-16 <= x < lw -> x < base \/ r_end obj <= x) ->
+    forall p, pointer_position (addr b) other p -> let lw := read_at S64 (bytes v) (arrays b + (p-addr b)) in
+    forall x, lw-16 <= x < lw -> x < addr base \/ r_end obj <= x) ->
   heap_on K (store_bytes m a (Z.of_nat (size_bytes z)) val) ro arrays t.
 Proof.
   intros H Live Found Lo Hi Map Store Shadows.
   assert (Heads : forall b other, K b -> object_region b (m_regions m) = Some other ->
-    forall x, b-16 <= x < b -> bytes t x = bytes v x).
+    forall x, addr b-16 <= x < addr b -> bytes t x = bytes v x).
   { intros b other B Region x Range. rewrite Store. apply write_bytes_outside.
-    destruct (Z.eq_dec base b); [lia|].
+    destruct (oid_eqb base b) eqn:n; [apply oid_eqb_eq in n; subst; lia|apply oid_eqb_neq in n].
     pose proof (disjoint_on _ _ _ _ _ H _ _ _ _ Live B Found Region n). lia. }
   constructor; cbn [store_bytes m_regions].
   - intros b other B Region. apply (header_same v _ _ _ _ Map (Heads _ _ B Region)).
@@ -65,9 +65,9 @@ Proof.
   - exact (space_on _ _ _ _ _ H).
   - intros b other B Region p Pos. pose proof (shadows_on _ _ _ _ _ H _ _ B Region _ Pos) as Old.
     unfold shadow_on in *. destruct (arrays b =? 0) eqn:E; [exact Old|]. apply Z.eqb_neq in E.
-    assert (Same : read_at S64 (bytes t) (arrays b + (p-b)) = read_at S64 (bytes v) (arrays b + (p-b))).
+    assert (Same : read_at S64 (bytes t) (arrays b + (p-addr b)) = read_at S64 (bytes v) (arrays b + (p-addr b))).
     { apply read_at_agree. intros i R. cbn in R. rewrite Store. apply write_bytes_outside.
-      destruct (space_on _ _ _ _ _ H _ _ B Region (arrays b + (p-b) + i)
+      destruct (space_on _ _ _ _ _ H _ _ B Region (arrays b + (p-addr b) + i)
         ltac:(unfold in_array,pointer_position in *; lia) _ _ Live Found). lia. }
     unfold accessible. rewrite Same,Map. destruct Old as (L & U & M & Even & Root).
     split; [exact L|]. split; [exact U|]. split; [exact M|]. split; [exact Even|].
@@ -81,12 +81,12 @@ Qed.
     Replaying the scalar write then gives exactly the final bytes. *)
 Theorem private_payload_update s K m ro arrays v t base obj a z val :
   private_heap s K m ro arrays v -> K base -> object_region base (m_regions m) = Some obj ->
-  base <= a -> a + Z.of_nat (size_bytes z) <= r_end obj ->
+  addr base <= a -> a + Z.of_nat (size_bytes z) <= r_end obj ->
   mapped t = mapped v -> (forall x, bytes t x = write_at z (bytes v) a val x) ->
-  (forall x, reserved s x -> x < base \/ r_end obj <= x) ->
+  (forall x, reserved s x -> x < addr base \/ r_end obj <= x) ->
   (forall u, private_change s v u -> forall b other, K b -> object_region b (m_regions m) = Some other ->
-    arrays b <> 0 -> forall p, pointer_position b other p -> let lw := read_at S64 (bytes u) (arrays b + (p-b)) in
-    forall x, lw-16 <= x < lw -> x < base \/ r_end obj <= x) ->
+    arrays b <> 0 -> forall p, pointer_position (addr b) other p -> let lw := read_at S64 (bytes u) (arrays b + (p-addr b)) in
+    forall x, lw-16 <= x < lw -> x < addr base \/ r_end obj <= x) ->
   private_heap s K (store_bytes m a (Z.of_nat (size_bytes z)) val) ro arrays t.
 Proof.
   intros H Live Found Lo Hi Map Store Apart Shadows last M Private.

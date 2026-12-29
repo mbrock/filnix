@@ -31,13 +31,13 @@ Proof.
   intros Floor Top B M [_ Map] Rows p o Link.
   destruct (Rows _ _ Link) as [Sentinel Entries]. split; [exact Sentinel|].
   intros i I. destruct (Entries i I) as (Valid & Away & Items). split; [exact Valid|]. split; [exact Away|].
-  cbn zeta. intros Nonempty j Range. destruct (Items Nonempty j Range) as [Zero|[[Keep Obj]|Other]];
+  cbn zeta. intros Nonempty j Range. destruct (Items Nonempty j Range) as [Zero|[(id & obj & Eq & Keep & Obj)|Other]];
     [now left| |right; now right].
   destruct (Z.eq_dec (word_at u (word_at u (p+16+8*i)+8+8*j)) 0) as [Zero|Nonzero]; [now left|].
-  right. left. split; [split; [exact Keep|]|exact Obj]. apply SelectRuntime.auxiliary.
+  right. left. exists id,obj. split; [exact Eq|]. split; [split; [exact Keep|]|exact Obj]. apply SelectRuntime.auxiliary. rewrite Eq.
   destruct (Map _ _ Link) as (_ & _ & _ & _ & NZ & _ & List & _).
   exists p,o. split.
-  - unfold linked_frame. rewrite Top. clear Entries Items Sentinel Valid Away Nonempty Range Keep Obj Nonzero NZ List I.
+  - unfold linked_frame. rewrite Top. clear Eq Entries Items Sentinel Valid Away Nonempty Range Keep Obj Nonzero NZ List I.
     induction Link as [N|q r Path IH N]; [now constructor|].
     pose proof (parent _ _ _ _ _ IH ltac:(unfold word_at; rewrite B; exact N)) as Next.
     unfold word_at in Next. now rewrite B in Next.

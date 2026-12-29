@@ -31,28 +31,28 @@ Theorem sample_round_trip present mark hs :
     pointer_slot pointer_frame t (TAtom "d") 24584 24576.
 Proof.
   intros s code.
-  set (x := mkPtr 24584 (Obj 24576)).
+  set (x := mkPtr 24584 (Obj (global_id 24576))).
   destruct (sample_operands present mark) as [Dest Value].
   assert (Enc : frame_encodable pointer_frame) by (change (80 <= 2147483648); lia).
   assert (Input : store_inputs pointer_runtime pointer_frame s (sample_memory present)
       (TAtom "p") 8200 8192 (Tmp (TAtom "v")) x (fun _ => 0) 32768 40 20480).
   { split; [exact Value|]. split.
     - change (0 <= 24576 < 2 ^ 48 /\ 24576 mod 2 = 0 /\
-                (24576 = 0 -> Obj 24576 = CNone)).
+                (24576 = 0 -> Obj (global_id 24576) = CNone)).
       split; [lia|]. split; [reflexivity|discriminate].
-    - intros r Region. change (Some sample_region = Some r) in Region.
+    - intros [i] r Lower Region. cbn in Lower; subst i. change (Some sample_region = Some r) in Region.
       injection Region as <-. apply sample_requirements. }
   assert (Slots : slot pointer_frame (KTmp (TAtom "d")) = Some 24 /\
                   slot pointer_frame (KLower (KTmp (TAtom "d"))) = Some 48 /\ 24 <> 48).
   { vm_compute. split; [reflexivity|]. split; [reflexivity|discriminate]. }
   destruct (pointer_round_trip_correct pointer_runtime hs pointer_frame (TAtom "start")
-      0 s (sample_memory present) (TAtom "p") 8200 8192 (Obj 8192) None
+      0 s (sample_memory present) (TAtom "p") 8200 8192 (Obj (global_id 8192)) None
       (Tmp (TAtom "v")) x (fun _ => 0) 32768 40 20480 (TAtom "d") 24 48
       pointer_frame_layout Enc (sample_frame present mark) Dest
       (sample_operand present mark) (fun _ => conj Input Slots))
     as [t [trace Result]].
-  change (access_res (sample_memory present) 8200 (Obj 8192) 8 Write 8) with (Some ok) in Result.
-  destruct Result as [Run [_ [_ [_ [Calls [u [r [_ [_ [_ [_ Pair]]]]]]]]]]].
+  change (access_res (sample_memory present) 8200 (Obj (global_id 8192)) 8 Write 8) with (Some ok) in Result.
+  destruct Result as (Run & _ & _ & _ & Calls & u & id & r & _ & _ & _ & _ & _ & Pair).
   exists t, trace. split; [exact Run|]. split; [now apply sample_trace|].
   destruct Pair as [D A B _ _ _]. exact (conj A (conj B D)).
 Qed.

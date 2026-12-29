@@ -138,7 +138,7 @@ Lemma release_barrier k r o n need al :
 Proof. intros [Never|[]]. discriminate. Qed.
 
 Theorem release_reset_sound a w e k v t :
-  allocation_result a w e -> release_result e v t ->
+  allocation_result a w e -> release_result w e v t ->
   holds_all (enlarged_bounds a) (enlarged_world w e) k v ->
   holds_all (enlarged_bounds a) (released_world w e t) (release_reset k) t.
 Proof.
@@ -147,7 +147,7 @@ Proof.
   { apply (kept_slots_inside _ _ _ _ _ Inside).
     intros x At. apply (release_stack _ _ _ _ _ Done Result).
     change (sp w - stack_depth a <= x < sp w) in At. lia. }
-  pose proof (forget_sound _ _ _ _ _ Known (release_registers _ _ _ Result) Kept) as Saved.
+  pose proof (forget_sound _ _ _ _ _ Known (release_registers _ _ _ _ Result) Kept) as Saved.
   split; [apply preserves_same; reflexivity|]. split.
   - constructor.
     + intros r [base off] Here. exact (holds_reg _ _ _ Saved _ _ Here).

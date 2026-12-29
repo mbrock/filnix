@@ -112,7 +112,7 @@ Definition spill_ir ge cfg :=
   observe_ir ge cfg spill_test
     [(TAtom "a",WInt 1); (TAtom "b",WInt 2); (TAtom "c",WInt 3); (TAtom "d",WInt 4);
      (TAtom "e",WInt 5); (TAtom "f",WInt 6); (TAtom "g",WInt 7);
-     (TAtom "p",WPtr (mkPtr 8200 (Obj 8192))); (TAtom "x",WInt byte_argument)].
+     (TAtom "p",WPtr (mkPtr 8200 (Obj (global_id 8192)))); (TAtom "x",WInt byte_argument)].
 
 (** We inspect the stack slot and the object after the argument
     moves, after the store and after the load. The seven live

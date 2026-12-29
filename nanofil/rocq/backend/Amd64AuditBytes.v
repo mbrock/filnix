@@ -35,8 +35,8 @@ Definition caller_byte a w x :=
   (x < sp w - stack_depth a \/ sp w <= x) /\
   (x < thread w + 16 \/ thread w + 24 <= x) /\
   forall root obj, In root (root_registers a) ->
-    authority w root = Obj (root_word w root) ->
-    object_region (root_word w root) (m_regions (objects w)) = Some obj ->
+    authority w root = Obj (root_id w root) ->
+    object_region (root_id w root) (m_regions (objects w)) = Some obj ->
     x < root_word w root \/ r_end obj <= x.
 
 Lemma caller_byte_outside a w x :

@@ -56,10 +56,10 @@ Proof.
   intros Fits Caller Load Store. pose proof (relay_layout_ok _ _ Caller) as Layout.
   pose proof (relay_granted w d Layout Load Store) as Grant.
   destruct (root_payload _ _ RCX (raw_address (buffer_base w) d) 8 Write 1 Layout
-    (or_introl eq_refl) Store) as (root & reg & _ & Found & Bounds & Last & _).
+    (or_introl eq_refl) Store) as (root & reg & Member & Found & Bounds & Last & _).
   rewrite (relay_shift_ok w d Fits Grant) in Bounds,Last.
   apply all_mapped_spec. intros i Range. change (0 <= i < 8) in Range.
-  apply (relay_has_data _ _ Caller). exists (root_word w root),reg.
+  apply (relay_has_data _ _ Caller). pose proof (root_address _ _ _ Layout Member). exists (root_id w root),reg.
   split; [exact Found|]. unfold move_address. cbn [relay_send displacement]. lia.
 Qed.
 

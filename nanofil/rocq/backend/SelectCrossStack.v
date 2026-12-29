@@ -94,7 +94,7 @@ Proof.
     + intros x X. change (limit s - stack_slack <= x < stack s+8 \/ tls s <= x < tls s+24) in X. apply Map. lia.
 Qed.
 
-Lemma cross_inputs (K : Z -> Prop) : inline_space o -> (forall b, K b -> kept F b) -> FileCall.stack_inputs_for f env K.
+Lemma cross_inputs (K : oid -> Prop) : inline_space o -> (forall b, K b -> kept F b) -> FileCall.stack_inputs_for f env K.
 Proof.
   intros [_ Inline] Sub i I. destruct (below i I) as [Lo Hi]. destruct limits as (SP & _ & _ & Sep & Map).
   pose proof Entry as (_ & Low & _ & _ & _ & Limit & T & _ & State & _).

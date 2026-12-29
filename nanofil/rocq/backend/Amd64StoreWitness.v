@@ -25,12 +25,12 @@ Local Open Scope Z_scope.
     Its old value has an address even when no array exists to
     supply the corresponding [[lower]] bound. *)
 
-Definition sample_region := mkRegion 8192 8208 Heap Live.
+Definition sample_region := mkRegion (global_id 8192) 8208 Heap Live.
 
 Definition sample_memory (present : bool) :=
   mkMem (write_at S64 zero_bytes 8200 28680)
-    [sample_region; mkRegion 24576 24592 Heap Live; mkRegion 28672 28688 Heap Live]
-    (fun x => if present && (x =? 8200) then Obj 28672 else CNone).
+    [sample_region; mkRegion (global_id 24576) 24592 Heap Live; mkRegion (global_id 28672) 28688 Heap Live]
+    (fun x => if present && (x =? 8200) then Obj (global_id 28672) else CNone).
 
 Definition sample_state (present : bool) (mark : Z) :=
   pointer_state 8200 8192 (if present then 12288 else 0)
@@ -108,9 +108,9 @@ Qed.
     particular the successful check needs no installed array. *)
 Lemma sample_operand present mark :
   heap_operand pointer_frame (sample_state present mark) (sample_memory present)
-               8200 8 8192 (Obj 8192) None.
+               8200 8 8192 (Obj (global_id 8192)) None.
 Proof.
-  apply (ObjectOperand _ _ _ _ _ _ sample_region false).
+  apply (ObjectOperand _ _ _ _ _ (global_id 8192) sample_region false).
   - apply sample_header.
   - reflexivity.
   - apply sample_payload.
@@ -302,7 +302,7 @@ Qed.
 Theorem sample_store present mark hs :
   let s := sample_state present mark in
   let m := sample_memory present in
-  let x := mkPtr 24584 (Obj 24576) in
+  let x := mkPtr 24584 (Obj (global_id 24576)) in
   exists t trace,
     run_flow pointer_runtime hs
       (fused_pointer_store pointer_frame (TAtom "start") 0 (TAtom "p") None
@@ -310,7 +310,7 @@ Theorem sample_store present mark hs :
     Ops.pointer_store_effects 8200 x m Validate.store_effects = Some (stored_mem m 8200 x) /\
     observe_calls trace = sample_calls present mark /\
     store_result pointer_frame s t m 8200 8192 sample_region false 24584
-      (fun _ => 0) (Obj 24576) 40.
+      (fun _ => 0) (Obj (global_id 24576)) 40.
 Proof.
   intros s m x.
   destruct (sample_operands present mark) as [Dest Value].
@@ -319,17 +319,17 @@ Proof.
     8192 (Tmp (TAtom "v")) x (fun _ => 0) 32768 40 20480).
   { split; [exact Value|]. split.
     - change (0 <= 24576 < 2 ^ 48 /\ 24576 mod 2 = 0 /\
-                (24576 = 0 -> Obj 24576 = CNone)).
+                (24576 = 0 -> Obj (global_id 24576) = CNone)).
       split; [lia|]. split; [reflexivity|discriminate].
-    - intros r Region. change (Some sample_region = Some r) in Region.
+    - intros [i] r Lower Region. cbn in Lower; subst i. change (Some sample_region = Some r) in Region.
       injection Region as <-. apply sample_requirements. }
   destruct (fused_pointer_store_correct pointer_runtime hs pointer_frame (TAtom "start")
-      0 s m (TAtom "p") 8200 8192 (Obj 8192) None (Tmp (TAtom "v")) x (fun _ => 0)
+      0 s m (TAtom "p") 8200 8192 (Obj (global_id 8192)) None (Tmp (TAtom "v")) x (fun _ => 0)
       32768 40 20480 pointer_frame_layout Enc (sample_frame present mark)
       Dest (sample_operand present mark) (fun _ => Input))
     as [t [trace Result]].
-  change (access_res m 8200 (Obj 8192) 8 Write 8) with (Some ok) in Result.
-  destruct Result as [Run [IR [Calls [_ [r [Region Post]]]]]].
+  change (access_res m 8200 (Obj (global_id 8192)) 8 Write 8) with (Some ok) in Result.
+  destruct Result as (Run & IR & Calls & id & r & _ & Cap & Region & Post). injection Cap as <-.
   change (Some sample_region = Some r) in Region. injection Region as <-.
   exists t, trace. split; [exact Run|]. split; [exact IR|].
   split; [now apply sample_trace|exact Post].

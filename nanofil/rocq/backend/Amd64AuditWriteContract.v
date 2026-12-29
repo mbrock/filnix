@@ -61,7 +61,7 @@ Lemma extra_no_indexed_write rt hs entry code a w storage cx plan n pc l t op ad
   dereference_reason rt hs entry code a w storage cx plan n pc l t ->
   audit_decode l = Some op -> touches op <> IndexedWrite addr index.
 Proof.
-  intros (_ & [[_ [Typed _]]|[_ [Typed _]]]) Decode;
+  intros (_ & [[_ [Typed _]]|[_ (id & Eq & Typed & _)]]) Decode;
     rewrite Decode in Typed; injection Typed as ->; discriminate.
 Qed.
 
@@ -77,7 +77,7 @@ Definition write_arguments sy f a w storage v :=
     exists src, parameter_root sy f src /\ In src (root_registers a) /\
       get_reg S64 RSI v = root_word w src) /\
   exists dst, parameter_root sy f dst /\ store_address a w storage dst v /\
-    isolated_slot w storage (root_word w dst) (shadow_destination v).
+    isolated_slot w storage (root_id w dst) (shadow_destination v).
 
 Lemma write_arguments_sound sy f spec w storage v :
   function_interface sy f = Some spec ->

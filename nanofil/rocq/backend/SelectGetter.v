@@ -74,7 +74,7 @@ Qed.
 (** The collector may have replaced a freed pointer's lower word
     with the free singleton. The old object can leave the retained
     set, but the pointer still carries its original permission. *)
-Definition growth m (K K' : Z -> Prop) (ro ro' : Z -> bool) :=
+Definition growth m (K K' : oid -> Prop) (ro ro' : oid -> bool) :=
   (forall b, K b -> K' b /\ ro' b = ro b) /\
   (forall b obj, object_region b (m_regions m) = Some obj -> r_life obj = Freed -> ro' b = ro b) /\
   (forall b obj, K' b -> object_region b (m_regions m) = Some obj -> r_kind obj = Stack -> K b).
@@ -84,7 +84,7 @@ Theorem publication w md c l K ro arrays v t name rt :
   call_helper rt name v = Some t -> helper_prefix c v -> retained_on w md c l v K ro arrays ->
   may_publish w name = true ->
   represents_memory w t (lc_mem l) -> private_heap (call_machine c) K (lc_mem l) ro arrays t ->
-  exists (K' : Z -> Prop) (ro' : Z -> bool) arrays',
+  exists (K' : oid -> Prop) (ro' : oid -> bool) arrays',
     growth (lc_mem l) K K' ro ro' /\ retained_on w md c l t K' ro' arrays'.
 Proof.
   intros Ready H Valid Loan Call Prefix [Hist Locks Apart Old Data Meta Shadows Initial Held] Kind Next Private.
@@ -109,7 +109,7 @@ Theorem data_addresses md rt ge w c n lk align items linkage flags :
   In (IData n lk align items) md -> linkage_flags lk = Some (linkage,flags) ->
   exists g, data_cache w n = Some (g,has_readonly flags) /\
     existsb (name_eqb n) (imported_data_names w) = false /\
-    lookup n (ge_globals ge) = Some (mkPtr (payload_base g) (object_cap (payload_base g) (has_readonly flags))).
+    lookup n (ge_globals ge) = Some (mkPtr (payload_base g) (object_cap (global_id (payload_base g)) (has_readonly flags))).
 Proof.
   intros Env H Ready Member Flags.
   destruct (proj1 (initial_data _ _ _ Ready) _ _ _ _ _ _ Member Flags) as (g & Entry & Local).
@@ -124,7 +124,7 @@ Lemma warm_hit w md rt c l v K ro arrays n g flag align items :
   honest w rt -> retained_on w md c l v K ro arrays -> data_cache w n = Some (g,flag) ->
   existsb (name_eqb n) (imported_data_names w) = false ->
   word_at v (address g) <> 0 -> word_at v (address g+8) <> 0 ->
-  warm_cache d rt (address g) b v /\ K b /\ native_root (lc_mem l) ro b (object_cap b flag).
+  warm_cache d rt (address g) b v /\ K (global_id b) /\ native_root (lc_mem l) ro b (object_cap (global_id b) flag).
 Proof.
   intros d b H State Entry Local Left Right.
   destruct (data_at _ _ _ _ _ _ _ _ State _ _ _ Entry) as (M & N & Hit).
@@ -133,7 +133,7 @@ Proof.
   unfold linked_word in Link. destruct (symbol_address _ _) as [gp|] eqn:Addr; [|discriminate].
   destruct (_ && _)%bool eqn:Bounds; [|discriminate]. injection Link as E.
   assert (Same : gp = address g) by lia. subst gp. rewrite !Bool.andb_true_iff, !Z.leb_le in Bounds.
-  split; [constructor; try assumption; lia|]. split; [exact Keep|]. rewrite <- RO. now apply RegionRoot with obj.
+  split; [constructor; try assumption; lia|]. split; [exact Keep|]. rewrite <- RO. exact (RegionRoot _ _ _ _ Found).
 Qed.
 
 Section Warm.
@@ -346,8 +346,8 @@ Theorem fam_getter_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_cont
   (S pc < List.length code)%nat -> 8 <= stack u <= stack s -> limit s - 16 <= stack u - 8 ->
   accessible S64 (stack u - 8) u = true ->
   (forall g, data_cache w n = Some (g,has_readonly flags) -> word_at u (address g) <> 0 /\ word_at u (address g+8) <> 0) ->
-  (forall v b, lookup n (ge_globals ge) = Some (mkPtr b (object_cap b (has_readonly flags))) ->
-    K b -> native_root (lc_mem l) ro b (object_cap b (has_readonly flags)) ->
+  (forall v b, lookup n (ge_globals ge) = Some (mkPtr b (object_cap (global_id b) (has_readonly flags))) ->
+    K (global_id b) -> native_root (lc_mem l) ro b (object_cap (global_id b) (has_readonly flags)) ->
     retained_on w md c l v K ro arrays -> backed c v -> stack v = stack u ->
     reg64_at v RAX = b -> reg64_at v RDX = b ->
     (forall x, stack u <= x -> bytes v x = bytes u x) ->

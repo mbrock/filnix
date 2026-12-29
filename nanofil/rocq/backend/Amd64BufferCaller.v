@@ -48,8 +48,8 @@ Lemma buffer_data n w x :
 Proof.
   intros Layout Grant Inside. unfold in_buffer in Inside.
   destruct (root_payload _ _ RCX _ _ _ _ Layout (or_introl eq_refl) Grant)
-    as (root & reg & _ & Found & Bounds & Last & _).
-  exists (root_word w root),reg. split; [exact Found|]. lia.
+    as (root & reg & Root & Found & Bounds & Last & _).
+  pose proof (root_address _ _ _ Layout Root). exists (root_id w root),reg. split; [exact Found|]. lia.
 Qed.
 
 Definition move_after w ms := moved_memory (buffer_base w) (objects w) ms.

@@ -18,7 +18,7 @@ Local Open Scope Z_scope.
     say global, read-only and free. *)
 
 Definition singleton_at v lw :=
-  header_at (set_reg S64 RCX lw v) lw (mkRegion lw lw GlobalData Freed) true /\
+  header_at (set_reg S64 RCX lw v) lw (mkRegion (global_id lw) lw GlobalData Freed) true /\
   accessible S64 (lw - 8) v = true /\ read_at S64 (bytes v) (lw - 8) = 7 * 2^48.
 
 (** A function object has no data payload. Its upper bound equals its
@@ -43,17 +43,17 @@ Example mistagged_data :
     (write_at S64 (write_at S64 (fun _ => 0) 4080 4096) 4088 (4096 + 131 * 2^48)) (fun _ => true) in
   function_header v 4096 /\ Z.testbit (read_at S8 (bytes v) 4094) 2 = false /\
   Z.testbit (read_at S8 (bytes v) 4094) 1 = true /\
-  ~ header_at (set_reg S64 RCX 4096 v) 4096 (mkRegion 4096 4096 GlobalData Live) true.
+  ~ header_at (set_reg S64 RCX 4096 v) 4096 (mkRegion (global_id 4096) 4096 GlobalData Live) true.
 Proof.
   intro v. assert (H : function_header v 4096) by (vm_compute; repeat split; easy).
   split; [exact H|]. split; [reflexivity|]. split; [reflexivity|now apply function_not_data].
 Qed.
 
-Definition lower_on (K : Z -> Prop) m ro v lw c :=
-  ((native_root m ro lw c /\ (c = CNone \/ K lw)) \/
+Definition lower_on (K : oid -> Prop) m ro v lw c :=
+  ((native_root m ro lw c /\ (c = CNone \/ exists i, c = object_cap i (ro i) /\ K i)) \/
   exists b obj, object_region b (m_regions m) = Some obj /\ r_life obj = Freed /\
-    r_end obj = b /\ c = object_cap b (ro b) /\
-    ((lw = b /\ header_at (set_reg S64 RCX lw v) b obj (ro b)) \/ (lw <> b /\ singleton_at v lw))) \/
+    r_end obj = addr b /\ c = object_cap b (ro b) /\
+    ((lw = addr b /\ header_at (set_reg S64 RCX lw v) (addr b) obj (ro b)) \/ (lw <> addr b /\ singleton_at v lw))) \/
   exists n, c = Fn n /\ function_header v lw.
 
 (** Like [shadow_word], this relation assumes even lowers. Tagged
@@ -67,24 +67,24 @@ Definition shadow_on K m ro v array base a :=
 
 (** Only retained objects claim machine storage. The IR region table
     still supplies the lifetime of a capability whose lower changed. *)
-Record heap_on (K : Z -> Prop) m ro arrays v : Prop := {
+Record heap_on (K : oid -> Prop) m ro arrays v : Prop := {
   headers_on : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
-    header_at (set_reg S64 RCX b v) b obj (ro b);
+    header_at (set_reg S64 RCX (addr b) v) (addr b) obj (ro b);
   disjoint_on : forall b obj d other, K b -> K d ->
     object_region b (m_regions m) = Some obj -> object_region d (m_regions m) = Some other ->
-    b <> d -> Z.max b (r_end obj) <= d - 16 \/ Z.max d (r_end other) <= b - 16;
+    b <> d -> Z.max (addr b) (r_end obj) <= addr d - 16 \/ Z.max (addr d) (r_end other) <= addr b - 16;
   payload_on : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
-    forall x, b <= x < r_end obj -> bytes v x = m_bytes m x /\ 0 <= m_bytes m x < 256;
+    forall x, addr b <= x < r_end obj -> bytes v x = m_bytes m x /\ 0 <= m_bytes m x < 256;
   mapped_on : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
-    forall x, b <= x < r_end obj -> mapped v x = true;
+    forall x, addr b <= x < r_end obj -> mapped v x = true;
   array_on : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
-    accessible S64 (b - 8) v = true /\ aux_address (bytes v) b = arrays b;
+    accessible S64 (addr b - 8) v = true /\ aux_address (bytes v) (addr b) = arrays b;
   space_on : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
     forall x, in_array arrays b obj x -> forall d other, K d ->
       object_region d (m_regions m) = Some other ->
-      (x < d - 16 \/ Z.max d (r_end other) <= x) /\ (b <> d -> ~ in_array arrays d other x);
+      (x < addr d - 16 \/ Z.max (addr d) (r_end other) <= x) /\ (b <> d -> ~ in_array arrays d other x);
   shadows_on : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
-    forall a, pointer_position b obj a -> shadow_on K m ro v (arrays b) b a;
+    forall a, pointer_position (addr b) obj a -> shadow_on K m ro v (arrays b) (addr b) a;
   (** The runtime tests the first byte of an aligned word against the
       upper bound. A live native object ends on a word boundary, so
       the remaining seven bytes fit as well. The validator in
@@ -108,13 +108,13 @@ Proof.
   - intros b obj _ Found a Pos. specialize (Shadow b obj Found a Pos).
     unfold shadow_on, shadow_word in *. destruct (arrays b =? 0); [exact Shadow|].
     destruct Shadow as (Lo & Hi & Mapped & Even & Root).
-    exact (conj Lo (conj Hi (conj Mapped (conj Even (or_introl (or_introl (conj Root (or_intror I)))))))).
+    repeat split; try assumption. left; left. split; [exact Root|]. destruct Root; [now left|right; eauto].
   - intros b obj _. apply Aligned.
 Qed.
 
 Lemma native_word K m ro arrays v b obj a : heap_on K m ro arrays v -> K b ->
   object_region b (m_regions m) = Some obj -> r_life obj = Live ->
-  b <= a < r_end obj -> a mod 8 = 0 -> pointer_position b obj a.
+  addr b <= a < r_end obj -> a mod 8 = 0 -> pointer_position (addr b) obj a.
 Proof.
   intros H Keep Found LiveObj Range Aligned.
   pose proof (ends_aligned _ _ _ _ _ H b obj Keep Found LiveObj).
@@ -130,9 +130,9 @@ Qed.
     flag first. A second free can even change which check rejects it. *)
 
 Lemma empty_access m b obj ro a n r al : object_region b (m_regions m) = Some obj ->
-  r_end obj = b -> 0 < n -> access_res m a (object_cap b ro) n r al = Some (RTrap OutOfBounds).
+  r_end obj = addr b -> 0 < n -> access_res m a (object_cap b ro) n r al = Some (RTrap OutOfBounds).
 Proof.
-  intros Found End Positive. assert (Bad : ((b <=? a) && (a + n <=? b)) = false).
+  intros Found End Positive. assert (Bad : ((addr b <=? a) && (a + n <=? addr b)) = false).
   { apply andb_false_iff. rewrite !Z.leb_gt. lia. }
   destruct ro; unfold access_res, cap_access_res, object_cap; now rewrite Found, End, Bad.
 Qed.
@@ -144,14 +144,14 @@ Lemma empty_check cx v lw obj ro n r al : header_at v lw obj ro -> r_end obj = l
   supported_check n al -> let k := mkKind n (rights_write r) al in
   decides (access_check cx k) v (check_fail_label cx k) false.
 Proof.
-  intros H End Supported k. set (o := mkRegion lw lw (r_kind obj) (r_life obj)).
+  intros H End Supported k. set (o := mkRegion (global_id lw) lw (r_kind obj) (r_life obj)).
   assert (Header : header_at v lw o ro).
   { destruct H. constructor; try assumption; [exact (eq_trans end_word End)|reflexivity]. }
   set (m := mkMem (fun _ => 0) (o :: nil) (fun _ => CNone)).
-  assert (Found : object_region lw (m_regions m) = Some o).
-  { cbn [m m_regions object_region o r_base]. now rewrite Z.eqb_refl. }
-  destruct (access_check_correct cx v m lw o ro n r al Header Found Supported) as [pass [E Run]].
-  rewrite (empty_access m lw o ro _ n r al Found eq_refl (proj1 (proj1 Supported))) in E.
+  assert (Found : object_region (global_id lw) (m_regions m) = Some o).
+  { cbn [m m_regions object_region o r_id]. now rewrite oid_eqb_refl. }
+  destruct (access_check_correct cx v m (global_id lw) o ro n r al Header Found Supported) as [pass [E Run]].
+  rewrite (empty_access m (global_id lw) o ro _ n r al Found eq_refl (proj1 (proj1 Supported))) in E.
   injection E as <-. exact Run.
 Qed.
 
@@ -166,14 +166,14 @@ Proof. reflexivity. Qed.
 (** The checked free entry rejects a global object before testing for
     a double free. Substituting the singleton thus changes the reason
     when the address is the original nonzero base. *)
-Theorem free_disagrees m b d : b <> 0 ->
-  object_region b (m_regions m) = Some (mkRegion b b Heap Freed) ->
-  object_free_res b b m = Some (RTrap DoubleFree,m) /\
-  let physical := mkMem (m_bytes m) (mkRegion d d GlobalData Freed :: m_regions m) (m_aux m) in
-  object_free_res d b physical = Some (RTrap InvalidFree,physical).
+Theorem free_disagrees m b d : addr b <> 0 ->
+  object_region b (m_regions m) = Some (mkRegion b (addr b) Heap Freed) ->
+  object_free_res b (addr b) m = Some (RTrap DoubleFree,m) /\
+  let physical := mkMem (m_bytes m) (mkRegion d (addr d) GlobalData Freed :: m_regions m) (m_aux m) in
+  object_free_res d (addr b) physical = Some (RTrap InvalidFree,physical).
 Proof.
   intros Nonzero Found. unfold object_free_res. rewrite (proj2 (Z.eqb_neq _ _) Nonzero), Found.
-  cbn [object_region m_regions r_base]. rewrite !Z.eqb_refl. now split.
+  cbn [object_region m_regions r_id]. rewrite oid_eqb_refl, Z.eqb_refl. now split.
 Qed.
 
 (** A report describes a trap, never a successful return. We classify
@@ -184,13 +184,13 @@ Inductive report := Classified (why : reason) | PointerToFree | CannotFreeGlobal
 Definition trap_matches m ro v lw c why diagnostic :=
   diagnostic = Classified why \/
   (exists b obj, object_region b (m_regions m) = Some obj /\ r_life obj = Freed /\
-    c = object_cap b (ro b) /\ lw <> b /\ singleton_at v lw /\
+    c = object_cap b (ro b) /\ lw <> addr b /\ singleton_at v lw /\
     ((why = OutOfBounds /\ diagnostic = PointerToFree) \/
      (why = DoubleFree /\ diagnostic = CannotFreeGlobal) \/
      (why = InvalidFree /\ diagnostic = CannotFreeGlobal))).
 
 Lemma own_reason m ro v b why diagnostic :
-  trap_matches m ro v b (object_cap b (ro b)) why diagnostic -> diagnostic = Classified why.
+  trap_matches m ro v (addr b) (object_cap b (ro b)) why diagnostic -> diagnostic = Classified why.
 Proof.
   intros [Eq|(d & obj & _ & _ & Same & Other & _)]; [exact Eq|].
   unfold object_cap in Same. destruct (ro b), (ro d); congruence.
@@ -201,10 +201,10 @@ Proof. now destruct ro. Qed.
 
 (** A positive-width access and both forms of invalid free are the
     only exceptions to exact reporting. None can resume execution. *)
-Theorem redirected_reports m (ro : Z -> bool) v b d a n r al :
-  object_region b (m_regions m) = Some (mkRegion b b Heap Freed) ->
-  singleton_at v d -> d <> b -> 0 < n -> a <> 0 ->
-  let c := object_cap b (ro b) in let why := if a =? b then DoubleFree else InvalidFree in
+Theorem redirected_reports m (ro : oid -> bool) v b d a n r al :
+  object_region b (m_regions m) = Some (mkRegion b (addr b) Heap Freed) ->
+  singleton_at v d -> d <> addr b -> 0 < n -> a <> 0 ->
+  let c := object_cap b (ro b) in let why := if a =? addr b then DoubleFree else InvalidFree in
   access_res m a c n r al = Some (RTrap OutOfBounds) /\
   trap_matches m ro v d c OutOfBounds PointerToFree /\
   cap_free_res c a m = Some (RTrap why,m) /\ trap_matches m ro v d c why CannotFreeGlobal.
@@ -212,13 +212,13 @@ Proof.
   intros Found Single Different Positive Nonzero c why.
   split; [exact (empty_access m b _ _ _ _ _ _ Found eq_refl Positive)|].
   split.
-  - right. exists b, (mkRegion b b Heap Freed). split; [exact Found|].
+  - right. exists b, (mkRegion b (addr b) Heap Freed). split; [exact Found|].
     split; [reflexivity|]. split; [reflexivity|]. split; [exact Different|]. split; [exact Single|].
     left. now split.
   - split.
     + unfold c, why, object_cap. destruct (ro b); cbn [cap_free_res]; unfold object_free_res;
-        rewrite (proj2 (Z.eqb_neq _ _) Nonzero), Found; destruct (a =? b); reflexivity.
-    + right. exists b, (mkRegion b b Heap Freed). split; [exact Found|].
+        rewrite (proj2 (Z.eqb_neq _ _) Nonzero), Found; destruct (a =? addr b); reflexivity.
+    + right. exists b, (mkRegion b (addr b) Heap Freed). split; [exact Found|].
       split; [reflexivity|]. split; [reflexivity|]. split; [exact Different|]. split; [exact Single|].
-      right. unfold why. destruct (a =? b); auto.
+      right. unfold why. destruct (a =? addr b); auto.
 Qed.

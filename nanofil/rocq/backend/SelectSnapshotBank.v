@@ -55,7 +55,7 @@ Proof.
 Qed.
 
 Lemma one pc s r w z : In r bank -> fetch v b (lc_mem l) n w z ->
-  bytes s = bytes v -> mapped s = mapped v -> get_reg S64 R12 s = b -> ((0 < n)%nat -> get_reg S64 R13 s = arrays_of v b) ->
+  bytes s = bytes v -> mapped s = mapped v -> get_reg S64 R12 s = b -> ((0 < n)%nat -> get_reg S64 R13 s = Amd64Aux.aux_address (Amd64Machine.bytes v) b) ->
   let lines := line_for w r g in let last := (pc + List.length lines)%nat in
   placed_at code pc lines -> (forall j, (pc < j < last)%nat -> cut j = false) ->
   (forall t, scratch s t -> bare t = bare (via w z s) -> run (cut last) l last (set_reg S64 (snd r) z t)) -> run false l pc s.
@@ -86,7 +86,7 @@ Qed.
 
 Lemma registers ws zs : Forall2 (fetch v b (lc_mem l) n) ws zs ->
   forall rs pc s, incl rs bank -> (List.length zs <= List.length rs)%nat ->
-  bytes s = bytes v -> mapped s = mapped v -> get_reg S64 R12 s = b -> ((0 < n)%nat -> get_reg S64 R13 s = arrays_of v b) ->
+  bytes s = bytes v -> mapped s = mapped v -> get_reg S64 R12 s = b -> ((0 < n)%nat -> get_reg S64 R13 s = Amd64Aux.aux_address (Amd64Machine.bytes v) b) ->
   let lines := adapter_registers (map (adapter_word true) ws) (map loc (firstn (List.length zs) rs)) g in
   let last := (pc + List.length lines)%nat in
   placed_at code pc lines -> (forall j, (pc <= j <= last)%nat -> cut j = false) ->

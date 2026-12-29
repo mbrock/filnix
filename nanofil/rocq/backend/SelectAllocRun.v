@@ -150,7 +150,7 @@ Proof.
       { split.
         - refine (SelectLocalHeapWrite.exclude_live _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx (proj1 Exclude) _).
           intros h obj Found _ New. destruct (Growth h New) as [Old|Eq]; [exact Old|].
-          destruct Grant as (_ & _ & _ & Fresh & _). congruence.
+          destruct Grant as (_ & _ & _ & Fresh & _). pose proof (unused_id m base Fresh). congruence.
         - assert (Saved : exists J, SelectLocalHomes.local_homes w md c curr u J ro /\
             forall lw cap, SelectRuntime.home_lower w J m ro u lw cap -> SelectRuntime.home_lower w more mem' flags u lw cap).
           { destruct (Trace ltac:(unfold arguments; destruct (al >=? sixteen); exact Locals)

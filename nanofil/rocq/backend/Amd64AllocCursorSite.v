@@ -97,7 +97,7 @@ Definition site_event rt hs entry code a w tick v s :=
     forall x, p <= x < p + site_width s -> mapped v x = true.
 
 Lemma allocated_bounds w e p n need alignment :
-  access_res (enlarged_heap w e) p (Obj (allocation_base e)) n need alignment = Some ok ->
+  access_res (enlarged_heap w e) p (Obj (allocation_id w e)) n need alignment = Some ok ->
   allocated_access w e p n need alignment.
 Proof.
   intro Grant. split; [|split; [|exact Grant]].
@@ -129,7 +129,7 @@ Proof.
     now rewrite (enlarged_result _ _ _ Done).
   - change (access_res (enlarged_heap w e)
       (word_of (initial (enlarged_world w e)) (Origin RAX (site_delta s)))
-      (Obj (allocation_base e)) (site_width s) (site_need s) (site_alignment s) = Some ok) in Grant.
+      (Obj (allocation_id w e)) (site_width s) (site_need s) (site_alignment s) = Some ok) in Grant.
     rewrite <- Address in Grant. apply allocated_bounds in Grant.
     split; [exact Grant|]. intros x Inside.
     destruct Grant as [Low [High _]].

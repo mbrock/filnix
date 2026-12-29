@@ -84,7 +84,7 @@ Qed.
     as [[unchecked]]. *)
 Lemma renew_inside : forall m1 m c base reg a size r al p,
   (c = Obj base \/ c = Ro base) -> object_region base (m_regions m1) = Some reg ->
-  base <= a -> a + size <= r_end reg -> 0 < size -> persists m1 m -> ptr_cap p = c ->
+  addr base <= a -> a + size <= r_end reg -> 0 < size -> persists m1 m -> ptr_cap p = c ->
   exists chk, access_res m a c size r al = Some chk /\
     (chk = RTrap Misaligned \/ exists rr, renew_res chk p m = Some rr /\ forall why, rr <> RUnchecked why).
 Proof.
@@ -93,18 +93,18 @@ Proof.
   unfold access_res, cap_access_res, readonly_access_res, aligned_res.
   destruct (Hp _ _ E) as [E' | E']; [destruct Hc as [-> | ->]; rewrite E'|].
   - (* an object as it was: the access is inside *)
-    replace ((base <=? a) && (a + size <=? r_end reg)) with true
+    replace ((addr base <=? a) && (a + size <=? r_end reg)) with true
       by (symmetry; apply andb_true_iff; split; apply Z.leb_le; lia).
     destruct (a mod al =? 0); eexists; (split; [reflexivity|]); [right | left; reflexivity].
     eexists. split; [reflexivity | discriminate].
   - (* a read-only object as it was *)
-    replace ((base <=? a) && (a + size <=? r_end reg)) with true
+    replace ((addr base <=? a) && (a + size <=? r_end reg)) with true
       by (symmetry; apply andb_true_iff; split; apply Z.leb_le; lia).
     destruct r; [destruct (a mod al =? 0)|]; eexists; (split; [reflexivity|]);
       first [left; reflexivity | right; eexists; split; [reflexivity | discriminate]].
   - (* freed since: out of bounds, on a freed object *)
     destruct Hc as [-> | ->]; rewrite E'; simpl; rewrite Hrb.
-    all: replace ((base <=? a) && (a + size <=? base)) with false
+    all: replace ((addr base <=? a) && (a + size <=? addr base)) with false
       by (symmetry; apply andb_false_iff; right; apply Z.leb_gt; lia).
     all: eexists; split; [reflexivity|]; right; unfold renew_res; rewrite Hpc, E'.
     all: eexists; split; [reflexivity | discriminate].
@@ -155,7 +155,7 @@ Lemma span_guard_holds : forall gn glo ghi n0,
     (v <> 0 -> exists pb base reg m1,
        lookup n0 (fr_env fr) = Some (WPtr pb) /\ (ptr_cap pb = Obj base \/ ptr_cap pb = Ro base) /\
        object_region base (m_regions m1) = Some reg /\
-       base <= raw_address (ptr_addr pb) glo /\ raw_address (ptr_addr pb) glo < raw_address (ptr_addr pb) ghi /\
+       addr base <= raw_address (ptr_addr pb) glo /\ raw_address (ptr_addr pb) glo < raw_address (ptr_addr pb) ghi /\
        raw_address (ptr_addr pb) ghi <= r_end reg /\ persists m1 m /\ objects_fit (m_regions m1)).
 Proof using Hpt Hs.
   intros gn glo ghi n0 Hgn Ho Hdom.
@@ -286,7 +286,7 @@ Proof using Hin Hmd Hpt Hr Hs.
   destruct (dinst_site _ _ _ _ Hpos) as (d & j & ->).
   destruct (position_inst _ _ _ _ _ Hpos) as (bg & kg & Hbg & _ & Hkg & _ & _).
   destruct (span_test_ok _ _ _ _ _ _ _ Hmd Hin Hbg (nth_error_In _ _ Hkg)) as (Hgw & Hglo & Hghi).
-  destruct (guard_inside base (r_end reg) (ptr_addr pb) x glo ghi (ptr_addr pp) lo hi
+  destruct (guard_inside (addr base) (r_end reg) (ptr_addr pb) x glo ghi (ptr_addr pp) lo hi
               Hb1 HLH Hend (proj2 (Hfit _ _ E)) Hgw ltac:(lia) Haddr ltac:(lia) ltac:(lia) Hsz) as [Hi1 Hi2].
   (* The renew of an access inside the object. *)
   rewrite Hcap in Hc.

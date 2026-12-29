@@ -36,7 +36,7 @@ Definition setup_runtime area a u file tab d rt gp base link :=
 
 Record setup_environment area depth n w d rt gp base : Prop := {
   setup_layout : rooted_stack area (getter_bounds depth) n (getter_world d base w);
-  setup_region : object_region base (m_regions (objects w)) = Some (local_region d base);
+  setup_region : object_region (global_id base) (m_regions (objects w)) = Some (local_region d base);
   setup_header : linked_header d base (initial w);
   setup_cache : coherent_cache d rt gp base (initial w);
   setup_apart : separate_cache area gp;

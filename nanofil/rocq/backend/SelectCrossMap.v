@@ -92,7 +92,7 @@ Definition argument_sources w F c := let v := call_machine c in let m := call_me
   let u := Amd64AuditWorld.World v m (readonly F) (fun _ => CNone) in
   forall n p b, lookup n (bindings (call_function c) (call_arguments c)) = Some (WPtr p) ->
     forall addr low, lookup n (args_of (call_function c)) = Some (Pointer addr low) ->
-    incoming u low = Some b -> ptr_cap p = object_cap b (readonly F b) -> kept F b ->
+    incoming u low = Some (Values.addr b) -> ptr_cap p = object_cap b (readonly F b) -> kept F b ->
     traced w (kept F) v (saved_origin v) m b.
 
 (** The collector must be able to walk back through the caller's
@@ -125,11 +125,12 @@ Proof.
   left. left. split; [exact Native|].
   destruct (cap_eqb cap CNone) eqn:Null.
   { left. destruct cap; discriminate || reflexivity. }
-  right. split; [exact Keep|].
-  assert (NZ : word_at v p <> 0).
-  { inversion Native as [|b obj Found]; subst; [discriminate|].
-    pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ Keep Found)). lia. }
+  destruct Keep as (id & E & Keep). right. exists id. split; [exact E|]. split; [exact Keep|].
+  assert (A : addr id = word_at v p /\ exists r, object_region id (m_regions m) = Some r).
+  { revert E. inversion Native as [|b obj Found]; intro E; [destruct (ro id); discriminate|].
+    assert (b = id) by (unfold object_cap in E; destruct (ro id),(ro b); congruence). subst b. split; [reflexivity|now exists obj]. }
+  destruct A as [A [obj Found]]. assert (NZ : word_at v p <> 0) by (pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ Keep Found)); lia).
   destruct (Numbers _ _ Root) as (_ & Access & Find). destruct (Find NZ) as (a & o & i & Link & List & I & Eq).
-  apply SelectRuntime.direct. exists a,o. split; [exact Link|]. split; [exact (proj1 (proj2 (proj2 (proj2 (proj2 (Map _ _ Link))))))|].
+  apply SelectRuntime.direct. rewrite A. exists a,o. split; [exact Link|]. split; [exact (proj1 (proj2 (proj2 (proj2 (proj2 (Map _ _ Link))))))|].
   split; [exact List|]. exists i. rewrite <- Eq. auto.
 Qed.

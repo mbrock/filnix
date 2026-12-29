@@ -111,7 +111,7 @@ Proof.
   - right. change (4104 + 8 <= allocation_start e). lia.
   - right. change (6144 + 24 <= allocation_start e). lia.
   - intros b reg Region. discriminate.
-  - rewrite Base. unfold allocation_region. rewrite Base, Extent.
+  - rewrite Base. unfold allocation_region,allocation_id. rewrite Base, Extent.
     constructor; try reflexivity; try discriminate; lia.
   - intros x Range. rewrite Base, Extent in Range.
     assert (Mapped : new_area x = true).
@@ -166,12 +166,12 @@ Proof. vm_compute. repeat split. Qed.
 
 Definition stale_world :=
   World make_word_input
-    (mkMem (fun _ => 0) [mkRegion 8192 8192 Heap Freed] (fun _ => CNone))
+    (mkMem (fun _ => 0) [mkRegion (global_id 8192) 8192 Heap Freed] (fun _ => CNone))
     (fun _ => false) (fun _ => CNone).
 
 Example reused_address_refused name v :
   ~ allocation_result make_word_bounds stale_world (Allocation name v (new_block v)).
 Proof.
   intro Result. pose proof (allocation_unused _ _ _ Result) as Empty.
-  change (Some (mkRegion 8192 8192 Heap Freed) = None) in Empty. discriminate.
+  change (Some (mkRegion (global_id 8192) 8192 Heap Freed) = None) in Empty. discriminate.
 Qed.

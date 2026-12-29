@@ -25,18 +25,18 @@ Local Open Scope Z_scope.
 
 Lemma released_lookup w e b :
   object_region b (m_regions (released_heap w e)) =
-  if allocation_base e =? b then Some (released_region e)
+  if oid_eqb (allocation_id w e) b then Some (released_region w e)
   else object_region b (m_regions (objects w)).
 Proof. reflexivity. Qed.
 
 Lemma released_cases w e b obj :
   object_region b (m_regions (released_heap w e)) = Some obj ->
-  (b = allocation_base e /\ obj = released_region e) \/
-  (b <> allocation_base e /\ object_region b (m_regions (objects w)) = Some obj).
+  (b = allocation_id w e /\ obj = released_region w e) \/
+  (b <> allocation_id w e /\ object_region b (m_regions (objects w)) = Some obj).
 Proof.
-  rewrite released_lookup. destruct (allocation_base e =? b) eqn:Eq.
-  - apply Z.eqb_eq in Eq. intro Here. injection Here as <-. left. now split.
-  - apply Z.eqb_neq in Eq. intro Here. right. split; congruence.
+  rewrite released_lookup. destruct (oid_eqb (allocation_id w e) b) eqn:Eq.
+  - apply oid_eqb_eq in Eq. intro Here. injection Here as <-. left. now split.
+  - apply oid_eqb_neq in Eq. intro Here. right. split; congruence.
 Qed.
 
 Lemma released_old a w e b obj :
@@ -45,7 +45,7 @@ Lemma released_old a w e b obj :
 Proof.
   intros Done Here. rewrite released_lookup.
   pose proof (older_distinct _ _ _ _ _ Done Here) as Diff.
-  now rewrite (proj2 (Z.eqb_neq _ _) (not_eq_sym Diff)).
+  now rewrite (proj2 (oid_eqb_neq _ _) (not_eq_sym Diff)).
 Qed.
 
 Lemma released_shrinks w e b obj :
@@ -53,8 +53,8 @@ Lemma released_shrinks w e b obj :
   exists reg, object_region b (m_regions (enlarged_heap w e)) = Some reg /\ r_end obj <= r_end reg.
 Proof.
   rewrite released_lookup, enlarged_lookup.
-  destruct (allocation_base e =? b) eqn:Eq; intro Here.
-  - injection Here as <-. exists (allocation_region e). split; [reflexivity|].
+  destruct (oid_eqb (allocation_id w e) b) eqn:Eq; intro Here.
+  - injection Here as <-. exists (allocation_region w e). split; [reflexivity|].
     exact (proj2 (allocation_extent e)).
   - exists obj. rewrite Here. split; [reflexivity|lia].
 Qed.
@@ -66,30 +66,30 @@ Qed.
     had already released. *)
 
 Lemma release_stack a w e v t :
-  allocation_result a w e -> release_result e v t ->
+  allocation_result a w e -> release_result w e v t ->
   forall x, sp w - stack_depth a <= x < sp w + 8 -> bytes t x = bytes v x.
 Proof.
-  intros Done Result x Range. apply (release_outside _ _ _ Result).
+  intros Done Result x Range. apply (release_outside _ _ _ _ Result).
   pose proof (alloc_stack _ _ _ Done). pose proof (allocation_extent e). lia.
 Qed.
 
 Lemma release_separate a w e v t :
-  allocation_result a w e -> release_result e v t ->
+  allocation_result a w e -> release_result w e v t ->
   forall b obj, object_region b (m_regions (objects w)) = Some obj ->
-  forall x, b - 16 <= x < Z.max b (r_end obj) -> bytes t x = bytes v x.
+  forall x, addr b - 16 <= x < Z.max (addr b) (r_end obj) -> bytes t x = bytes v x.
 Proof.
-  intros Done Result b obj Region x Range. apply (release_outside _ _ _ Result).
+  intros Done Result b obj Region x Range. apply (release_outside _ _ _ _ Result).
   pose proof (alloc_separate _ _ _ Done _ _ Region). pose proof (allocation_extent e). lia.
 Qed.
 
 Theorem release_intact a w e v t :
   well_placed a w -> allocation_result a w e ->
-  extends_intact a w v -> release_result e v t -> extends_intact a w t.
+  extends_intact a w v -> release_result w e v t -> extends_intact a w t.
 Proof.
   intros Layout Done [Map Headers Ret Safe] Result.
   pose proof (release_separate _ _ _ _ _ Done Result) as Same.
   constructor.
-  - intros x Here. rewrite (release_mapping _ _ _ Result). exact (Map x Here).
+  - intros x Here. rewrite (release_mapping _ _ _ _ Result). exact (Map x Here).
   - intros b reg Here x At. rewrite (Same _ _ Here x ltac:(lia)). exact (Headers _ _ Here _ At).
   - intros x At. pose proof (stack_extent _ _ Layout).
     rewrite (release_stack _ _ _ _ _ Done Result x ltac:(lia)). exact (Ret _ At).
@@ -108,14 +108,14 @@ Lemma released_root w e ro b c :
   native_root (released_heap w e) ro b c.
 Proof.
   intros [|base reg Here]; [constructor|].
-  rewrite enlarged_lookup in Here. destruct (allocation_base e =? base) eqn:Eq.
-  - apply RegionRoot with (released_region e). now rewrite released_lookup, Eq.
+  rewrite enlarged_lookup in Here. destruct (oid_eqb (allocation_id w e) base) eqn:Eq.
+  - apply RegionRoot with (released_region w e). now rewrite released_lookup, Eq.
   - apply RegionRoot with reg. now rewrite released_lookup, Eq.
 Qed.
 
 Theorem release_layout a w e v t :
   well_placed a w -> well_placed (enlarged_bounds a) (enlarged_world w e) ->
-  extends_intact a w t -> release_result e v t ->
+  extends_intact a w t -> release_result w e v t ->
   well_placed (enlarged_bounds a) (released_world w e t).
 Proof.
   intros Original Layout Safe Result. constructor.
@@ -137,8 +137,8 @@ Proof.
     pose proof (small_objects _ _ Layout _ _ Old). lia.
   - intros b obj Here. destruct (released_cases _ _ _ _ Here) as [[-> ->]|[Other Old]].
     + change (read_only (released_world w e t)) with (read_only (enlarged_world w e)).
-      cbn [enlarged_world read_only]. rewrite Z.eqb_refl.
-      destruct (release_header _ _ _ Result). constructor; assumption.
+      cbn [enlarged_world read_only]. rewrite oid_eqb_refl.
+      destruct (release_header _ _ _ _ Result). constructor; assumption.
     + change (read_only (released_world w e t)) with (read_only (enlarged_world w e)).
       rewrite (enlarged_read_only _ _ _ Other).
       destruct (extended_headers _ _ _ Original Safe _ _ Old). constructor; assumption.

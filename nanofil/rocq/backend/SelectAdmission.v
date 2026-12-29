@@ -15,14 +15,14 @@ Lemma original_lower w rt K m ro s lw cap : honest w rt -> represents_memory w s
   selection_root (function_lower w) m ro lw cap -> consumed K m cap -> home_lower w K m ro s lw cap.
 Proof.
   intros Honest History [Root|(n & -> & Pin)] Used.
-  - left. left. split; [exact Root|]. inversion Root; subst; [now left|].
-    right. unfold object_cap in Used. destruct (ro lw); destruct Used as (obj & Found & Keep); exact Keep.
+  - left. left. split; [exact Root|]. destruct Root as [|b r F]; [now left|].
+    right. exists b. split; [reflexivity|]. unfold object_cap in Used. destruct (ro b); destruct Used as (obj & Found & Keep); exact Keep.
   - right. exists n. split; [reflexivity|]. split; [exact Pin|].
     exact (proj2 (linked_functions _ _ Honest _ _ Pin) s m History).
 Qed.
 
 Section Public.
-Context (w : SelectRuntime.world) (rt : linkage) (K : Z -> Prop) (u : Amd64AuditWorld.world).
+Context (w : SelectRuntime.world) (rt : linkage) (K : oid -> Prop) (u : Amd64AuditWorld.world).
 Let env := Amd64AuditWorld.World (initial u) (objects u) (read_only u) (fun _ => CNone).
 Let root := fun low cap => exists lw, incoming env low = Some lw /\
   home_lower w K (objects u) (read_only u) (initial u) lw cap.
@@ -54,11 +54,11 @@ End Public.
 
 (** An ordinary pointer keeps its object in the caller's retained set.
     Only the separate free singleton case can dispense with the object. *)
-Lemma native_consumed (K : Z -> Prop) m ro lw cap : native_root m ro lw cap ->
-  (cap = CNone \/ K lw) -> consumed K m cap.
+Lemma native_consumed (K : oid -> Prop) m ro lw cap : native_root m ro lw cap ->
+  (cap = CNone \/ (exists i, cap = object_cap i (ro i) /\ K i)) -> consumed K m cap.
 Proof.
-  intros [|b obj Found] Keep; [exact I|]. unfold object_cap in *. destruct (ro b);
-    destruct Keep as [Bad|Member]; try discriminate; now exists obj.
+  intros [|b obj Found] Keep; [exact I|]. destruct Keep as [Bad|(i & E & H)]; [destruct (ro b); discriminate|].
+  assert (i = b) by (unfold object_cap in E; destruct (ro i),(ro b); congruence). subst i. unfold object_cap. destruct (ro b); now exists obj.
 Qed.
 
 (** The original loader checked every lower register and each stack

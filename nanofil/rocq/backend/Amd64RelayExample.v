@@ -158,7 +158,7 @@ Proof.
   destruct (letters_run code 1 8192 false 0) as [[[why u] xs]|] eqn:Run; [|discriminate].
   destruct (Only 192%nat why u xs Run) as (_ & -> & _).
   assert (Cell : payload_cell letters_world 8200).
-  { exists 8192,(mkRegion 8192 8208 Heap Live). split; [reflexivity|]. cbn [r_end]. lia. }
+  { exists (global_id 8192),(mkRegion (global_id 8192) 8208 Heap Live). split; [reflexivity|]. cbn [r_end addr global_id]. lia. }
   pose proof (proj1 (Image 8200 Cell)) as Last. rewrite ninth_byte in Last.
   intro Result. injection Result. intros. congruence.
 Qed.

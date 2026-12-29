@@ -13,19 +13,19 @@ Local Open Scope Z_scope.
 (** The IR must free even a zero-size local when the function returns.
     Its base must lie inside the arena even when its payload fills no bytes. *)
 Definition installed space rc s u m x n base :=
-  fst space <= base < snd space /\ base+n <= snd space /\ base mod 16 = 0 /\
-  object_region base (m_regions m) = Some (mkRegion base (base+n) Stack Live) /\
-  (forall i, 0 <= i < n -> exclusive m base (base+i)) /\
+  fst space <= addr base < snd space /\ addr base+n <= snd space /\ addr base mod 16 = 0 /\
+  object_region base (m_regions m) = Some (mkRegion base (addr base+n) Stack Live) /\
+  (forall i, 0 <= i < n -> exclusive m base (addr base+i)) /\
   exists obj root, nm_find x (cx_locals (rc_cx rc)) = Some obj /\ ls_size obj = n /\
     slot (rc_cx rc) (KStackAux x) = Some root /\ contents s u root = at_slot s (ls_aux obj) /\
     contents s u (ls_aux obj) = ls_padded obj / 8 /\
-    (forall i, 0 <= i < n -> bytes u (at_slot s (ls_payload obj) + i) mod 256 = m_bytes m (base+i) mod 256).
+    (forall i, 0 <= i < n -> bytes u (at_slot s (ls_payload obj) + i) mod 256 = m_bytes m (addr base+i) mod 256).
 
 Definition remaining pt := match pt with Exec _ ins _ => declarations ins | _ => [] end.
 
 (** Distinct names have distinct IR bases. A store can therefore
     change only the local that the instruction names. *)
-Definition unique_bases f (locals : list (name * option Z)) := forall x n y k b,
+Definition unique_bases f (locals : list (name * option oid)) := forall x n y k b,
   In (x,n) (local_objects f) -> In (y,k) (local_objects f) ->
   lookup x locals = Some (Some b) -> lookup y locals = Some (Some b) -> x = y.
 

@@ -13,7 +13,7 @@ Local Open Scope Z_scope.
 Lemma regions ge lo results l next : local_path ge lo results l next -> m_regions (lc_mem next) = m_regions (lc_mem l).
 Proof. intro Path. induction Path as [x y (_ & _ & Same & _)|x|x y z _ A _ B]; congruence. Qed.
 
-Lemma keep w md ge c l next results K ro u (more : Z -> Prop) v :
+Lemma keep w md ge c l next results K ro u (more : Values.oid -> Prop) v :
   let pm := lo_place (layout_of md) (lf_fn (lc_frame l)) in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   SelectRuntime.ready w md c -> reached md ge c l -> local_path ge (layout_of md) results l next ->
@@ -46,7 +46,7 @@ Proof.
       as [[Prev Same]|[[mid [Prefix [Need [Read (a & n & r & al & Pos & OK)]]]] _]].
     - destruct (Roots _ _ _ Prev off Slot) as (Ret & Native & Access). split; [|exact Access].
       destruct Update as [[_ Bits]|Home]; [|exact Home]. change (lw = word_at u (get_reg S64 RBP u - off)) in Bits. rewrite Bits.
-      left. left. split; [exact Native|right; now apply Grow].
+      left. left. split; [exact Native|right; destruct Ret as (i & Eq & Keep); exists i; auto].
     - unfold access_res in OK. rewrite (regions _ _ _ _ _ Prefix) in OK.
       split; [|exists a,n,r,al; auto]. destruct Update as [[Other Bits]|Home]; [|exact Home].
       destruct (carry_path _ _ _ _ _ _ _ V Plain Reads Env Ready Reach Prefix) as (_ & Eq & Carry).

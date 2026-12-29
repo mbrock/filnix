@@ -45,13 +45,13 @@ Theorem cas_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contra
   chain md (call_machine c) cs s u links -> body pm rc s st u -> exit_area rc s u ->
   (forall next, lreachable ge lo l next -> located_operands lo next) ->
   placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
-  (forall last priorStore mid t addr (hit : bool) val obj, let next := cursor f last locals cs b rest j
+  (forall last priorStore mid t addr (hit : bool) val id obj, let next := cursor f last locals cs b rest j
     (if hit then store_bytes m addr (operand_size z) val else m) fuel in
     local_path ge lo [] l next -> chain md (call_machine c) cs s mid links -> body pm rc s priorStore mid ->
     mapped mid = mapped u -> (if hit then forall y, bytes mid y = write_at z (bytes u) addr val y else bytes mid = bytes u) ->
     body pm rc s last t -> mapped t = mapped mid -> local_bytes s mid t ->
     (forall off, off mod 8 = 0 -> pm_home pm d <> HSlot off -> contents s t off = contents s mid off) ->
-    K lw -> object_region lw (m_regions m) = Some obj -> r_life obj = Live ->
+    lw = Values.addr id -> K id -> object_region id (m_regions m) = Some obj -> r_life obj = Live ->
     lw <= addr -> addr + operand_size z <= r_end obj ->
     run (cut (pc + length lines)%nat) next (pc + length lines)%nat t) -> run false first pc u.
 Proof.
@@ -78,7 +78,7 @@ Proof.
     pose proof (written_live K m ro arrays u lw cap (get_reg S64 RAX t) z Heap Rooted) as Range.
     rewrite <- Align,<- Size in Pass.
     pose proof (Amd64IntegerPair.integer_access_ok _ _ _ _ Write _ _ Write (Z.le_refl _) eq_refl Pass) as Allowed.
-    destruct (Range Allowed) as (obj & Kb & Found & Alive & Lo & Hi).
+    destruct (Range Allowed) as (id & obj & EqId & Kb & Found & Alive & Lo & Hi).
     refine (cas_payload md a hs ge cut rep c f rc st last locals cs b ins trailing rest j m fuel u t
       K ro arrays lw cap p v q d half kind e new z i s links Width Reg Dest Member Unique E New Chain Body Frame Area
       Bytes Map (Keep pm s last) Heap Rooted Use Input Pass Trail Reach Only Value (Typed _ (local_run _ _ _ _ _ Reach)) Placed Nonempty _ _ _).
@@ -88,5 +88,5 @@ Proof.
     + intros y Reserved.
       specialize (Apart y (protect_reserved _ _ _ _ _ _ _ Reserved) _ _ Kb Found). unfold operand_size. lia.
     + intros out mid t' hit val next More Saved State Mapping WriteOK Final Map' Local KeepSlots. fold k tail. rewrite End.
-      apply (Exit out last mid t' (get_reg S64 RAX t) hit val obj); assumption.
+      apply (Exit out last mid t' (get_reg S64 RAX t) hit val id obj); assumption.
 Qed.

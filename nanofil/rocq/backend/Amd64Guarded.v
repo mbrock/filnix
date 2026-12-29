@@ -189,8 +189,8 @@ Definition guard_lines cx side n rights al :=
 
 Inductive guard_input s m : Z -> cap -> Prop :=
 | GuardNull : guard_input s m 0 CNone
-| GuardObject base r ro : header_at s base r ro ->
-    object_region base (m_regions m) = Some r -> guard_input s m base (object_cap base ro).
+| GuardObject base r ro : header_at s (addr base) r ro ->
+    object_region base (m_regions m) = Some r -> guard_input s m (addr base) (object_cap base ro).
 
 Lemma guard_decides cx s m a base c side n rights al :
   supported_check n al -> guard_input s m base c ->

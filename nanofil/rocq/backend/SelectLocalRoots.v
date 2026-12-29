@@ -8,23 +8,24 @@ From Backend Require Import Amd64Word Amd64Memory Amd64Machine Amd64Checks Amd64
 Local Open Scope Z_scope.
 
 Section Local.
-Context (m : mem) (base n : Z) (Free : object_region base (m_regions m) = None) (K : Z -> Prop).
+Context (m : mem) (base n : Z) (Free : object_region (new_id m base) (m_regions m) = None) (K : oid -> Prop).
 Let t := allocated m (local_req n) base.
-Let kept := fun b => K b /\ b <> base.
+Let kept := fun b => K b /\ b <> new_id m base.
 
 Lemma old_region b obj : object_region b (m_regions m) = Some obj ->
-  object_region b (m_regions t) = Some obj /\ b <> base.
-Proof. intro At. simpl. destruct (Z.eqb_spec base b); split; congruence. Qed.
+  object_region b (m_regions t) = Some obj /\ b <> new_id m base.
+Proof. intro At. cbn [t allocated m_regions object_region r_id]. destruct (oid_eqb (new_id m base) b) eqn:E; [apply oid_eqb_eq in E|apply oid_eqb_neq in E]; split; congruence. Qed.
 
 Lemma known b obj : kept b -> object_region b (m_regions t) = Some obj ->
   object_region b (m_regions m) = Some obj.
-Proof. intros [_ Ne]. simpl. destruct (Z.eqb_spec base b); congruence. Qed.
+Proof. intros [_ Ne]. cbn [t allocated m_regions object_region r_id]. destruct (oid_eqb (new_id m base) b) eqn:E; [apply oid_eqb_eq in E; congruence|auto]. Qed.
 
-Lemma old_root ro lw cap : native_root m ro lw cap -> (cap = CNone \/ K lw) ->
-  native_root t ro lw cap /\ (cap = CNone \/ kept lw).
+Lemma old_root ro lw cap : native_root m ro lw cap -> (cap = CNone \/ exists i, cap = object_cap i (ro i) /\ K i) ->
+  native_root t ro lw cap /\ (cap = CNone \/ exists i, cap = object_cap i (ro i) /\ kept i).
 Proof.
   intros [|b obj At] Keep; [split; [constructor|auto]|].
-  destruct (old_region _ _ At) as [New Ne]. split; [econstructor; eassumption|unfold kept; tauto].
+  destruct (old_region _ _ At) as [New Ne]. split; [econstructor; eassumption|].
+  destruct Keep as [Null|(i & Eq & D)]; [now left|]. right. exists i. split; [exact Eq|]. split; [exact D|]. unfold object_cap in Eq. destruct (ro i), (ro b); congruence.
 Qed.
 
 Lemma old_lower ro v lw cap : lower_on K m ro v lw cap -> lower_on kept t ro v lw cap.
@@ -73,7 +74,7 @@ Proof.
   eapply protect_shadow with (u:=u) (b:=d) (obj:=r) (a:=a) (lw:=lw); try eassumption.
   - exact (proj1 D).
   - exact (known _ _ D Found).
-  - intros [Keep [other Old]]. destruct (old_region _ _ Old) as [New Ne]. apply Out. split; [now split|now exists other].
+  - intros (i & other & Eq & Keep & Old). destruct (old_region _ _ Old) as [New Ne]. apply Out. exists i,other. unfold kept. auto.
 Qed.
 
 Lemma old_ref arrays v lw cap : shadow_ref kept t arrays v lw cap -> shadow_ref K m arrays v lw cap.
@@ -101,9 +102,9 @@ Lemma retain_local w md c l next v K ro arrays base n :
   ready w md c -> local_objects (call_function c) <> nil ->
   SelectLocalSpace.local_change (local_space w) (lc_mem l) (lc_mem next) ->
   lc_mem next = allocated (lc_mem l) (local_req n) base ->
-  object_region base (m_regions (lc_mem l)) = None ->
+  object_region (new_id (lc_mem l) base) (m_regions (lc_mem l)) = None ->
   retained_on w md c l v K ro arrays ->
-  retained_on w md c next v (fun b => K b /\ b <> base) ro arrays.
+  retained_on w md c next v (fun b => K b /\ b <> new_id (lc_mem l) base) ro arrays.
 Proof.
   intros Ready Locals Change Eq Free [History Lock Cache Heap Data Apart Shadows Meta Outside].
   constructor; try assumption.
@@ -122,19 +123,19 @@ Qed.
 Lemma retain_write w md c l next v K ro arrays base n off width val aux :
   let m := lc_mem l in let space := local_space w in
   ready w md c -> local_objects (call_function c) <> nil ->
-  fst space <= base -> base+n <= snd space ->
-  object_region base (m_regions m) = Some (mkRegion base (base+n) Stack Live) ->
-  (forall i, 0 <= i < n -> exclusive m base (base+i)) -> ~ K base ->
+  fst space <= addr base -> addr base+n <= snd space ->
+  object_region base (m_regions m) = Some (mkRegion base (addr base+n) Stack Live) ->
+  (forall i, 0 <= i < n -> exclusive m base (addr base+i)) -> ~ K base ->
   0 <= off -> off+width <= n ->
-  (forall x, ~ base <= x < base+n -> aux x = m_aux m x) ->
-  lc_mem next = mkMem (m_bytes (store_bytes m (base+off) width val)) (m_regions m) aux ->
+  (forall x, ~ addr base <= x < addr base+n -> aux x = m_aux m x) ->
+  lc_mem next = mkMem (m_bytes (store_bytes m (addr base+off) width val)) (m_regions m) aux ->
   retained_on w md c l v K ro arrays -> retained_on w md c next v K ro arrays.
 Proof.
   intros m space Ready Locals Low High At Own Out Start End Same Eq [History Lock Cache Heap Data Apart Shadows Meta Outside].
   assert (Unchanged : forall b obj x, K b -> object_region b (m_regions m) = Some obj ->
-    pointer_position b obj x -> aux x = m_aux m x).
+    pointer_position (addr b) obj x -> aux x = m_aux m x).
   { intros b obj x B Found Inside. apply Same. intro I. unfold pointer_position in Inside.
-    destruct (Own (x-base) ltac:(lia)) as [_ Only]. apply Out. rewrite <- (Only b obj Found ltac:(lia)). exact B. }
+    destruct (Own (x-addr base) ltac:(lia)) as [_ Only]. apply Out. rewrite <- (Only b obj Found ltac:(lia)). exact B. }
   constructor; try assumption; rewrite Eq.
   - apply (local_stable _ _ _ Ready Locals v _ _ History).
     eapply local_write; [exact Low|exact High|exact At|reflexivity|].
@@ -144,7 +145,7 @@ Proof.
     constructor; try assumption.
     + intros b obj B Found x Inside. cbn [store_bytes m_bytes]. destruct (_ && _) eqn:E; [|now apply Bytes with b obj].
       rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in E.
-      destruct (Own (x-base) ltac:(lia)) as [_ Only]. exfalso. apply Out. rewrite <- (Only b obj Found ltac:(lia)). exact B.
+      destruct (Own (x-addr base) ltac:(lia)) as [_ Only]. exfalso. apply Out. rewrite <- (Only b obj Found ltac:(lia)). exact B.
     + intros b obj B Found x Inside. specialize (Shadow _ _ B Found x Inside).
       unfold shadow_on,aux_at in *. cbn [m_aux]. rewrite (Unchanged _ _ _ B Found Inside). destruct (arrays b =? 0); [exact Shadow|].
       destruct Shadow as (Lo & Hi & Acc & Even & Root).

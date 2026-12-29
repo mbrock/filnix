@@ -33,14 +33,15 @@ Proof.
   destruct Root as [[[R [Bad|Kept]]|(b & obj & Found & Dead & End & -> & Cases)]|(f & -> & _ & _ & M & W & _)]; [contradiction| | |].
   3: { split; [auto|]. now rewrite W,empty_span. }
   - inversion R as [|base obj Found]; subst; [contradiction|].
+    destruct Kept as (i & Eq & Kept). assert (i = base) by (unfold object_cap in Eq; destruct (ro base),(ro i); congruence). subst i.
     pose proof (headers_on _ _ _ _ _ Heap _ _ Kept Found) as H.
     split; [intros; exact (end_mapped _ _ _ _ H)|].
     pose proof (end_word _ _ _ _ H) as Upper. cbn [bytes set_reg] in Upper. rewrite Upper.
-    unfold object_cap. destruct (ro lw); cbn -[object_region raw_address]; rewrite Found; reflexivity.
+    unfold object_cap. destruct (ro base); cbn -[object_region raw_address]; rewrite Found; reflexivity.
   - destruct Cases as [[-> H]|[_ [H _]]]; split; try (intros; exact (end_mapped _ _ _ _ H)).
     all: pose proof (end_word _ _ _ _ H) as Upper; cbn [bytes set_reg r_end] in Upper;
       rewrite ?End in Upper; rewrite Upper,empty_span; unfold object_cap; destruct (ro b);
       cbn -[object_region raw_address]; rewrite Found; cbn -[raw_address]; rewrite End;
-      pose proof (empty_span b (raw_address x lo) (raw_address x hi)) as Zero;
+      pose proof (empty_span (addr b) (raw_address x lo) (raw_address x hi)) as Zero;
       unfold span_bit in Zero; now rewrite Zero.
 Qed.

@@ -128,7 +128,7 @@ Variable w : SelectRuntime.world.
 (** A callee may sever the last heap edge to a target. We keep direct
     roots and registered globals across the call, without demanding that
     every object reachable before the call still has a path afterwards. *)
-Definition anchor globals v b := traced_slot w v (saved_origin v) b \/
+Definition anchor globals v b := traced_slot w v (saved_origin v) (addr b) \/
   exists p, In p globals /\ (ptr_cap p = Obj b \/ ptr_cap p = Ro b).
 
 Definition supported ch ty := match ch, ty with
@@ -148,7 +148,7 @@ Definition honest_outside (rt : Amd64Flow.linkage) :=
     contract_abi spec (site_result site) (site_args site) -> contract_pre spec xs m u ->
     authorized spec xs globals m u -> R.ready s m -> reflects v s u ->
     represents_memory w v m -> heap_on K m ro (arrays_of v) v ->
-    (forall b, anchor globals v b -> b <> 0 -> K b /\ exists obj, object_region b (m_regions m) = Some obj) ->
+    (forall b, anchor globals v b -> addr b <> 0 -> K b /\ exists obj, object_region b (m_regions m) = Some obj) ->
     (forall b, K b -> traced w K v (saved_origin v) m b \/ supplied xs globals m (Obj b) \/ supplied xs globals m (Ro b)) ->
     supported ch (contract_returns spec) ->
     inputs_at ch K m ro v (site_args site) xs -> tls v = tls (call_machine outer) ->
@@ -157,7 +157,7 @@ Definition honest_outside (rt : Amd64Flow.linkage) :=
       M.E.invoke spec (site_result site) (site_args site) xs s m u trace (CallReturn ys) s' m' u' /\
       external_env spec site ys (fr_env (c_frame c)) = Some e /\
       reflects t s' u' /\ represents_memory w t m' /\
-      (forall b, anchor globals v b -> b <> 0 -> K' b) /\ heap_on K' m' ro' (arrays_of t) t /\
+      (forall b, anchor globals v b -> addr b <> 0 -> K' b) /\ heap_on K' m' ro' (arrays_of t) t /\
       (forall lw cap, native_root m ro lw cap -> native_root m' ro' lw cap) /\
       outputs_at ch K' m' ro' v t (contract_returns spec) ys /\
       restored outer frames v t /\ apart frames m' t.

@@ -33,11 +33,11 @@ Definition payload (cx : ctx) (s : machine) (m : Memory.mem) (base : Z) (r : reg
 Lemma access_bounds m base ro r a n rights al :
   object_region base (m_regions m) = Some r ->
   access_res m a (object_cap base ro) n rights al = Some ok ->
-  base <= a /\ a + n <= r_end r.
+  addr base <= a /\ a + n <= r_end r.
 Proof.
   intros R H. destruct ro; unfold access_res, cap_access_res, object_cap in H;
     rewrite R in H;
-    destruct ((base <=? a) && (a + n <=? r_end r)) eqn:E; try discriminate.
+    destruct ((addr base <=? a) && (a + n <=? r_end r)) eqn:E; try discriminate.
   all: now rewrite andb_true_iff, !Z.leb_le in E.
 Qed.
 
@@ -92,11 +92,11 @@ Definition prior_access side m a c n : Prop :=
 Inductive heap_operand cx s m a n : Z -> cap -> option bound -> Prop :=
 | NullOperand : heap_operand cx s m a n 0 CNone None
 | ObjectOperand base r ro side :
-    header_at (set_reg S64 RCX base s) base r ro ->
+    header_at (set_reg S64 RCX (addr base) s) (addr base) r ro ->
     object_region base (m_regions m) = Some r ->
-    payload cx s m base r ->
+    payload cx s m (addr base) r ->
     prior_access side m a (object_cap base ro) n ->
-    heap_operand cx s m a n base (object_cap base ro) side.
+    heap_operand cx s m a n (addr base) (object_cap base ro) side.
 
 (** Loading the address and its lower bound leaves the header intact. *)
 Lemma header_reloaded s u base r ro :
@@ -116,7 +116,7 @@ Qed.
 (** Both forms of the bounds check use the size, rights and
     alignment of the following memory instruction. *)
 Lemma aligned_decides cx u m a base r ro side n rights al :
-  get_reg S64 RAX u = a -> header_at u base r ro ->
+  get_reg S64 RAX u = a -> header_at u (addr base) r ro ->
   object_region base (m_regions m) = Some r ->
   supported_check n al -> prior_access side m a (object_cap base ro) n ->
   let k := mkKind n (rights_write rights) al in
@@ -198,7 +198,7 @@ Proof.
     destruct (access_res m a (object_cap base ro) n rights al)
       as [[[]|why|why]|] eqn:Acc; try discriminate C;
       injection C as <-.
-    + split; [exact J|]. intros z Size. apply (payload_ready cx t m base r).
+    + split; [exact J|]. intros z Size. apply (payload_ready cx t m (addr base) r).
       * unfold payload. rewrite T, (proj1 S), (proj2 S RBP) by discriminate. exact Payload.
       * pose proof (access_bounds _ _ _ _ _ _ _ _ R Acc). lia.
     + exact J.

@@ -20,12 +20,12 @@ Local Open Scope Z_scope.
     its highest surviving byte. A negative literal uses
     the same rule for its low bits. *)
 
-Definition last_word := mkPtr 8200 (Obj 8192).
+Definition last_word := mkPtr 8200 (Obj (global_id 8192)).
 Definition high_byte_literal := 2 ^ 64 + 17 * 2 ^ 56.
 
 Lemma byte_example_fit : objects_fit (m_regions half_memory).
 Proof.
-  intros b r Here. destruct (example_region _ _ Here) as [-> ->]. cbn [r_end]. lia.
+  intros b r Here. destruct (example_region _ _ Here) as [-> ->]. cbn [r_end addr global_id]. lia.
 Qed.
 
 Example highest_byte :
@@ -55,9 +55,9 @@ Qed.
 
 Example denied_stores n d :
   0 <= d < 8 ->
-  byte_source_run (byte_source n d) half_memory (mkPtr 8201 (Obj 8192)) half_memory
+  byte_source_run (byte_source n d) half_memory (mkPtr 8201 (Obj (global_id 8192))) half_memory
     (Trap OutOfBounds) /\
-  byte_source_run (byte_source n d) half_memory (mkPtr 8200 (Ro 8192)) half_memory
+  byte_source_run (byte_source n d) half_memory (mkPtr 8200 (Ro (global_id 8192))) half_memory
     (Trap Readonly) /\
   byte_source_run (byte_source n d) half_memory (mkPtr 8200 CNone) half_memory
     (Trap NullCapability).

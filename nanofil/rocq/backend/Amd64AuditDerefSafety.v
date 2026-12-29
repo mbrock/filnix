@@ -65,7 +65,7 @@ Lemma dereference_header sy f rt h a w l v extra :
   fetched_header rt h w l v ->
   exists op, audit_decode l = Some op /\ dereference_access sy f a w v op extra.
 Proof.
-  intros (Decoded & _ & obj & _ & Header & Address & _).
+  intros (Decoded & _ & id & obj & Eq & _ & Header & Address & _).
   exists (Ordinary (ILoad S64 (mkAddress RCX (-16)) RDX)).
   split; [exact Decoded|]. intros addr n need Touch p. unfold p.
   cbn [touches ordinary_footprint] in Touch. injection Touch as <- <- <-.
@@ -86,7 +86,7 @@ Proof.
   intros Spec Layout Plan Pair Payload.
   pose proof (fetched_grant _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
     Spec Layout Plan Pair Payload) as Earlier.
-  destruct Payload as (Decoded & _ & _ & _ & _ & Begin & End & _).
+  destruct Payload as (id & Eq & Decoded & _ & _ & _ & _ & Begin & End & _).
   exists (Ordinary (ILoad z (mkAddress RAX 0) dst)). split; [exact Decoded|].
   intros addr n need Touch p. pose proof (operand_positive _ _ _ _ Touch) as Width.
   unfold p. cbn [touches ordinary_footprint] in Touch. injection Touch as <- <- <-.

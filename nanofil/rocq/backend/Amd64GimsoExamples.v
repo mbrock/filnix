@@ -36,10 +36,10 @@ Proof.
 Qed.
 
 Local Lemma header_input inside :
-  guard_input (back_registers inside) half_memory 8192 (Obj 8192).
+  guard_input (back_registers inside) half_memory 8192 (Obj (global_id 8192)).
 Proof.
-  apply (GuardObject _ _ _ (mkRegion 8192 8208 Heap Live) false); [|reflexivity].
-  constructor; try reflexivity; try discriminate; lia.
+  apply (GuardObject _ _ (global_id 8192) (mkRegion (global_id 8192) 8208 Heap Live) false); [|reflexivity].
+  constructor; try reflexivity; try discriminate; cbn [addr global_id]; lia.
 Qed.
 
 Definition after_guard (inside : bool) :=
@@ -56,7 +56,7 @@ Lemma read_back_guard inside rt hs :
     Some (pre ++ back_guard ++ back_move ++ post)) /\
   step half_ge (half_pending inside) = after_guard inside /\
   guarded rt hs (back_registers inside) back_guard back_move half_failure
-    half_memory (back_address inside) 8192 (Obj 8192) 8 Read 8 (Validate.XLoad LdL) Read.
+    half_memory (back_address inside) 8192 (Obj (global_id 8192)) 8 Read 8 (Validate.XLoad LdL) Read.
 Proof.
   destruct (proj2 (proj2 read_back_compiled)) as [start [finish Emit]].
   pose proof Emit as Compiled.
@@ -85,7 +85,7 @@ Proof.
     rewrite <- !app_assoc in Compiled |- *. exact Compiled.
   - assert (Address : get_reg S64 RAX (back_registers inside) = back_address inside)
       by (destruct inside; reflexivity).
-    destruct (Run rt hs (back_registers inside) (back_address inside) 8192 (Obj 8192)
+    destruct (Run rt hs (back_registers inside) (back_address inside) 8192 (Obj (global_id 8192))
       eq_refl Address eq_refl (header_input inside)) as [Guard IR].
     split; [destruct inside; exact IR|exact Guard].
 Qed.
@@ -101,7 +101,7 @@ Example guard_permits_load rt hs :
   exists u,
     run_flow rt hs back_guard (back_registers true) = Some (None,u,[]) /\
     get_reg S64 RAX u = 8192 /\ get_reg S64 RCX u = 8192 /\
-    authorized half_memory (Obj 8192) (Validate.XLoad LdL) Read u /\
+    authorized half_memory (Obj (global_id 8192)) (Validate.XLoad LdL) Read u /\
     run_flow rt hs (back_guard ++ back_move) (back_registers true) =
       run_flow rt (advance hs back_guard) back_move u.
 Proof.
@@ -124,7 +124,7 @@ Example guard_denies_header rt hs :
 Proof.
   destruct (read_back_guard false rt hs) as [_ [Step Guard]].
   split; [exact Step|].
-  assert (Denied : access_res half_memory 8184 (Obj 8192) 8 Read 1 <> Some ok)
+  assert (Denied : access_res half_memory 8184 (Obj (global_id 8192)) 8 Read 1 <> Some ok)
     by (intro H; discriminate H).
   destruct (denied_skips_access _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Guard Denied)
     as [u [Bytes [Keep [Jump Skip]]]].
@@ -139,7 +139,7 @@ Qed.
 Definition guard_without_lower := skipn 2 back_guard.
 
 Example missing_lower_reads_header hs :
-  access_res half_memory 8184 (Obj 8192) 8 Read 1 = Some (RTrap OutOfBounds) /\
+  access_res half_memory 8184 (Obj (global_id 8192)) 8 Read 1 = Some (RTrap OutOfBounds) /\
   match run_flow no_helpers hs (guard_without_lower ++ back_move) (back_registers false) with
   | Some (None,t,[]) => get_reg S64 R10 t = 0 /\ get_reg S64 RAX t = 8184
   | _ => False
@@ -148,10 +148,10 @@ Proof. split; [reflexivity|]. vm_compute. split; reflexivity. Qed.
 
 Example missing_lower_rejected hs :
   ~ guarded no_helpers hs (back_registers false) guard_without_lower back_move half_failure
-      half_memory 8184 8192 (Obj 8192) 8 Read 8 (Validate.XLoad LdL) Read.
+      half_memory 8184 8192 (Obj (global_id 8192)) 8 Read 8 (Validate.XLoad LdL) Read.
 Proof.
   intro Guard. destruct (missing_lower_reads_header hs) as [Trap Wrong].
-  assert (Denied : access_res half_memory 8184 (Obj 8192) 8 Read 1 <> Some ok).
+  assert (Denied : access_res half_memory 8184 (Obj (global_id 8192)) 8 Read 1 <> Some ok).
   { rewrite Trap. discriminate. }
   destruct (denied_skips_access _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Guard Denied)
     as [u [_ [_ [Jump _]]]].

@@ -509,7 +509,7 @@ Proof.
     destruct (op_arg_classes _ _) as [cs|] eqn:C; [|discriminate].
     pose proof (proj1 (let_checks _ _ _ _ _ _ _ U C)) as OK. destruct k; try discriminate OK.
     destruct (map2_option _ _ _) as [xs|]; [|discriminate]. destruct xs as [|[n| |] [|x xs]]; try discriminate. cbn [op_res op_res_int] in H. destruct (max_allocation_size <? n); [discriminate|]. injection H as <- <-.
-    right. exists d,P,(WPtr (mkPtr base (Obj base))). split; [reflexivity|]. split; [reflexivity|eapply allocated_bound; exact Fresh].
+    right. exists d,P,(WPtr (mkPtr base (Obj (new_id m base)))). split; [reflexivity|]. split; [reflexivity|eapply allocated_bound; exact Fresh].
   - cbn [inst_step] in H. cases H. inversion H; subst. now left.
 Qed.
 

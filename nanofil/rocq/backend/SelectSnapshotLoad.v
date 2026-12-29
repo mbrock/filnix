@@ -60,7 +60,7 @@ Proof.
 Qed.
 
 Lemma shadow pc s g i : (i < n)%nat -> bytes s = bytes v -> mapped s = mapped v ->
-  get_reg S64 R13 s = arrays_of v b -> unique_labels code = true ->
+  get_reg S64 R13 s = Amd64Aux.aux_address (Amd64Machine.bytes v) b -> unique_labels code = true ->
   placed_at code pc (snapshot_load (AoSnapshotLower (8*Z.of_nat i)) g) ->
   (forall j, (pc < j < pc + 5)%nat -> cut j = false) ->
   (forall t, scratch s t -> get_reg S64 RAX t = lower v b i -> bare t = bare (read_aux s (lower v b i)) ->

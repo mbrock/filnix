@@ -63,7 +63,7 @@ Qed.
 
 Lemma read_back_outside a :
   a < 8192 \/ 8200 < a ->
-  access_res half_memory a (Obj 8192) 8 Read 1 = Some (RTrap OutOfBounds).
+  access_res half_memory a (Obj (global_id 8192)) 8 Read 1 = Some (RTrap OutOfBounds).
 Proof.
   intro Outside.
   assert (Bounds : (8192 <=? a) && (a + 8 <=? 8208) = false).
@@ -93,11 +93,11 @@ Proof.
   assert (Entry : step reads_ge start =
     Next (at_code cfg l (flight :: test :: rest) j e half_memory)) by reflexivity.
   pose proof (flight_add_step reads_ge cfg l (test :: rest) j e half_memory
-    (TAtom "p") (TAtom "x") 8 p (Obj 8192) eq_refl) as Add.
-  fold flight a in Add. change (WPtr (mkPtr a (Obj 8192))) with (half_pointer a) in Add.
+    (TAtom "p") (TAtom "x") 8 p (Obj (global_id 8192)) eq_refl) as Add.
+  fold flight a in Add. change (WPtr (mkPtr a (Obj (global_id 8192)))) with (half_pointer a) in Add.
   fold out in Add.
   pose proof (test_step reads_ge cfg l rest j out half_memory
-    (TAtom "x") (TAtom "chk0") (TAtom "x") None a (Obj 8192) 8 Read 1 _
+    (TAtom "x") (TAtom "chk0") (TAtom "x") None a (Obj (global_id 8192)) 8 Read 1 _
     (conj eq_refl I) (flight_add_exact p 8) eq_refl I (read_back_outside _ Outside)) as Denied.
   fold test in Denied.
   destruct combined_reads as (ps & outputs & Build & Forced & Final & _).

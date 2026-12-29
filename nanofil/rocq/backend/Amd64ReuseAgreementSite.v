@@ -54,14 +54,14 @@ Proof.
     Next (at_code cfg entry [word_check;write_word] j e (byte_heap data))) by reflexivity.
   destruct (Amd64ReuseAgreement.ir_success data p Range) as (_ & _ & Permit & _).
   pose proof (test_step byte_ge cfg entry [write_word] j e (byte_heap data)
-    x q q None p (Obj 8192) 8 Write 1 _ (conj eq_refl I) Address eq_refl I Permit) as Check.
+    x q q None p (Obj (global_id 8192)) 8 Write 1 _ (conj eq_refl I) Address eq_refl I Permit) as Check.
   pose proof (integer_store_result Wl S64 _ _ _ 305419896 _ eq_refl Permit) as Written.
   pose proof (store_integer_step byte_ge cfg entry [] j e (byte_heap data) q
-    p (Obj 8192) Wl L (Const 305419896) 305419896 (byte_written data p)
+    p (Obj (global_id 8192)) Wl L (Const 305419896) 305419896 (byte_written data p)
     Address eq_refl Written eq_refl) as Store.
   set (next := mkConfig (c_frame (byte_call data p)) [] (byte_written data p) 0).
   pose proof (flight_add_step byte_ge next (TAtom "next") [load_byte] (b_jump byte_block)
-    (put q (half_pointer p) e) (byte_written data p) x (TAtom "a") 3 p (Obj 8192) eq_refl) as Shift.
+    (put q (half_pointer p) e) (byte_written data p) x (TAtom "a") 3 p (Obj (global_id 8192)) eq_refl) as Shift.
   assert (Delta : raw_address p 3 = p+3) by (apply Z.mod_small; lia).
   rewrite Delta in Shift.
   eapply rt_trans; [eapply rt_step, mstep_next; exact Entry|].
@@ -83,12 +83,12 @@ Definition recovered_site pl data p :=
   let cfg := byte_pending data p in
   let q := TAtom "chk0" in
   let x := Tmp (TAtom "p") in
-  let ptr := mkPtr p (Obj 8192) in
+  let ptr := mkPtr p (Obj (global_id 8192)) in
   mreachable byte_ge (byte_call data p,16384) (cfg,16384) /\
   pending_check (b_insts byte_block) 1 = None /\
   raw_permission byte_ge (c_frame cfg) m q (Validate.XLoad (LdNarrow Ub)) 3 Read x ptr /\
   reuse_evidence m ptr load_byte q /\
-  access_res m (p+3) (Obj 8192) 1 Read 1 = Some ok /\
+  access_res m (p+3) (Obj (global_id 8192)) 1 Read 1 = Some ok /\
   inst_step byte_ge (c_frame cfg) m load_byte =
     Some (IContinue (put (TAtom "y") (WInt 18) (fr_env (c_frame cfg))) [] m) /\
   reuse_plan_at pl byte_block load_byte q x /\
@@ -126,7 +126,7 @@ Proof.
     as [-> Selection].
   pose proof (mreachable_objects_fit byte_ge _ _ eq_refl Run (heap_ready data)) as Fit.
   destruct (reused_load_step byte_ge (c_frame (byte_pending data p)) (byte_written data p)
-    (mkPtr p (Obj 8192)) (TAtom "chk0") (TAtom "y") W (LdNarrow Ub) 3 S8
+    (mkPtr p (Obj (global_id 8192))) (TAtom "chk0") (TAtom "y") W (LdNarrow Ub) 3 S8
     eq_refl (proj1 Permit) Evidence Fit) as [Access Load].
   assert (Delta : raw_address p 3 = p+3) by (apply Z.mod_small; lia).
   cbn [ptr_addr] in Access, Load. rewrite Delta in Access, Load.

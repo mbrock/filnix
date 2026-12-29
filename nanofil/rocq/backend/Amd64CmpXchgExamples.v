@@ -63,7 +63,7 @@ Definition exchange_input x bits :=
 
 Definition exchange_ir ge cfg x :=
   let m := store_bytes input_memory 8200 1 128 in
-  let e := [(TAtom "p",WPtr (mkPtr 8200 (Obj 8192))); (TAtom "x",WInt x)] in
+  let e := [(TAtom "p",WPtr (mkPtr 8200 (Obj (global_id 8192)))); (TAtom "x",WInt x)] in
   match fn_blocks exchange_byte with
   | [b] => observe_steps ge (at_code cfg (b_label b) (b_insts b) (b_jump b) e m) 2
   | _ => None
@@ -174,6 +174,6 @@ Qed.
 
 Example exchange_last_result ge cfg hs :
   let native := observe_native hs last_lines indexed_input in
-  observe_ir ge cfg exchange_last [(TAtom "p",WPtr (mkPtr 8192 (Obj 8192)))] = native /\
+  observe_ir ge cfg exchange_last [(TAtom "p",WPtr (mkPtr 8192 (Obj (global_id 8192))))] = native /\
   native = Some (Some (WInt (34 * 256 + 17)),2 ^ 32 + 1).
 Proof. vm_compute. split; reflexivity. Qed.

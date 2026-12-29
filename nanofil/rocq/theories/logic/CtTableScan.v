@@ -100,8 +100,8 @@ Proof. vm_compute. split; reflexivity. Qed.
 Definition scan_buf_base : Z := 131072.
 Definition scan_tbl_base : Z := 131328.
 
-Definition scan_buf_ptr : ptr := mkPtr scan_buf_base (Ro scan_buf_base).
-Definition scan_tbl_ptr : ptr := mkPtr scan_tbl_base (Ro scan_tbl_base).
+Definition scan_buf_ptr : ptr := mkPtr scan_buf_base (Ro (global_id scan_buf_base)).
+Definition scan_tbl_ptr : ptr := mkPtr scan_tbl_base (Ro (global_id scan_tbl_base)).
 
 (** Deterministic sample table bytes `tbl[0..15]`. *)
 Definition sample_tbl (k : Z) : Z := (17 * k + 5) mod 256.
@@ -124,8 +124,8 @@ Definition scan_mem (buf_fn tbl_fn : Z -> Z) (tbl_size : Z) : mem :=
       else if (scan_tbl_base <=? a) && (a <? scan_tbl_base + tbl_size)
       then tbl_fn (a - scan_tbl_base) mod 256
       else 0)
-    [mkRegion scan_buf_base (scan_buf_base + 24) Heap Live;
-     mkRegion scan_tbl_base (scan_tbl_base + tbl_size) Heap Live]
+    [mkRegion (global_id scan_buf_base) (scan_buf_base + 24) Heap Live;
+     mkRegion (global_id scan_tbl_base) (scan_tbl_base + tbl_size) Heap Live]
     (fun _ => CNone).
 
 (** Entry frame binding the six arguments of `scan_indexed` or `scan_ct`. *)
@@ -253,11 +253,11 @@ Proof. vm_compute. repeat split; reflexivity. Qed.
 
 (** A live, readable memory slice `[ptr_addr p, ptr_addr p + len)`. *)
 Record readable_slice (m : mem) (p : ptr) (len : Z) : Prop := mkReadableSlice {
-  rs_cap : ptr_cap p = Obj (ptr_addr p) \/ ptr_cap p = Ro (ptr_addr p);
+  rs_cap : exists i, addr i = ptr_addr p /\ (ptr_cap p = Obj i \/ ptr_cap p = Ro i);
   rs_addr_nonneg : 0 <= ptr_addr p;
   rs_len_nonneg : 0 <= len;
   rs_no_wrap : ptr_addr p + len < 2 ^ 64;
-  rs_live_bounds : exists r, live_at m (ptr_addr p) r /\ ptr_addr p + len <= r_end r
+  rs_live_bounds : forall i, ptr_cap p = Obj i \/ ptr_cap p = Ro i -> exists r, live_at m i r /\ ptr_addr p + len <= r_end r
 }.
 
 (** Slice validity depends only on the live region map, so garbage-collector
@@ -267,8 +267,9 @@ Lemma readable_slice_regions m1 m2 p len :
   readable_slice m1 p len ->
   readable_slice m2 p len.
 Proof.
-  intros Hreg [Hcap Ha Hl Hwrap [r [[Hobj Hlife] Hbnd]]].
+  intros Hreg [Hcap Ha Hl Hwrap Live].
   refine (mkReadableSlice m2 p len Hcap Ha Hl Hwrap _).
+  intros i Cap. destruct (Live i Cap) as [r [[Hobj Hlife] Hbnd]].
   exists r; split; [split; [rewrite <- Hreg; exact Hobj | exact Hlife] | exact Hbnd].
 Qed.
 
@@ -278,12 +279,12 @@ Lemma readable_slice_byte_access m p len off :
   0 <= off < len ->
   access_res m (raw_address (ptr_addr p + off) 0) (ptr_cap p) 1 Read 1 = Some (RVal tt).
 Proof.
-  intros [Hcap Ha Hl Hwrap [r [[Hobj Hlife] Hbnd]]] Hoff.
+  intros [(i & Lower & Hcap) Ha Hl Hwrap Live] Hoff. destruct (Live i Hcap) as [r [[Hobj Hlife] Hbnd]].
   unfold access_res, raw_address.
   rewrite Z.add_0_r, (Z.mod_small (ptr_addr p + off) (2 ^ 64) ltac:(lia)).
   destruct Hcap as [Hcap | Hcap]; rewrite Hcap;
     unfold cap_access_res, readonly_access_res, aligned_res;
-    rewrite Hobj;
+    rewrite Hobj, Lower;
     replace (ptr_addr p <=? ptr_addr p + off) with true by (symmetry; apply Z.leb_le; lia);
     replace (ptr_addr p + off + 1 <=? r_end r) with true by (symmetry; apply Z.leb_le; lia);
     rewrite Z.mod_1_r; reflexivity.

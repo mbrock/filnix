@@ -91,7 +91,8 @@ Proof.
   - intros i v Pass Placed End Bytes Map Addr C Keep Advance Continue. rewrite Continue by discriminate.
     destruct (Path ok Pass) as (last & Check & Only & Word).
     change (access_res m (raw_address addr 0) cap 8 Write 8 = Some ok) in Pass. rewrite Fits in Pass,Word.
-    destruct (retained_range K m ro arrays u base cap addr 8 Write 8 Heap Root ltac:(lia) Pass) as (obj & Kept & Found & Lo & Hi & Cap).
+    destruct (retained_range K m ro arrays u base cap addr 8 Write 8 Heap Root ltac:(lia) Pass) as (ident & obj & EqBase & Kept & Found & Lo & Hi & Cap).
+    rename base into lw, ident into base. rewrite EqBase in Lo.
     change (cap = object_cap base (ro base)) in Cap. subst cap.
     assert (RW : ro base = false).
     { destruct (ro base) eqn:R; [|reflexivity]. unfold object_cap in Pass.
@@ -100,7 +101,7 @@ Proof.
     unfold object_cap in Input,Bits,Pass,Word. rewrite RW in Input,Bits,Pass,Word.
     assert (Alive : r_life obj = Live).
     { destruct (r_life obj) eqn:E; [reflexivity|]. pose proof (freed_end _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ Kept Found) E). lia. }
-    assert (Pos : pointer_position base obj addr) by (split; [exact Lo|split; [exact Hi|exact (access_aligned _ _ _ _ _ _ Pass)]]).
+    assert (Pos : pointer_position (Values.addr base) obj addr) by (split; [exact Lo|split; [exact Hi|exact (access_aligned _ _ _ _ _ _ Pass)]]).
     assert (Site : store_site_by a mode w md c f (lowered x) rc base m).
     { destruct Program as (Valid & Plain & Reads & Env). constructor; try assumption.
       - exists os. auto.
@@ -124,7 +125,7 @@ Proof.
     assert (Dest : forall J, demands w md J m ro v (lc_frame l) (get_reg S64 RBP v) [] -> J base).
     { intros J Need. destruct (named_operand w md rt J m ro v (lc_frame l) p _ d Honest Need PI Use Bits LP) as [R _].
       unfold SelectRuntime.word_at in R. rewrite Bytes,(proj1 (body_frame _ _ _ _ _ Before)),<- (proj1 (body_frame _ _ _ _ _ Body)) in R.
-      destruct R as [[[_ [Bad|Good]]|(b' & o & F & Dead & _ & Eq & _)]|(fn & Bad & _)]; [discriminate|exact Good| |discriminate].
+      destruct R as [[[_ [Bad|Good]]|(b' & o & F & Dead & _ & Eq & _)]|(fn & Bad & _)]; [discriminate|destruct Good as (key & G & Jk); cbn [ptr_cap] in G; unfold object_cap in G; destruct (ro key); congruence| |discriminate].
       cbn [ptr_cap] in Eq. unfold object_cap in Eq. destruct (ro b'); [discriminate|]. injection Eq as <-.
       change (object_region base (m_regions m) = Some obj) in Found. congruence. }
     destruct (aux_slot_ok _ _ _ _ _ Spare (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx)) as [Safe Apart].
@@ -134,7 +135,7 @@ Proof.
     assert (Order : (pc <= i)%nat).
     { unfold endpc,lines,checked_lines,tail in End. rewrite !length_app,helper_length in End. lia. }
     refine (store_interval_by a c ge mode rep i v w md K ro arrays s f st locals cs b ins j m fuel (lowered x) rc base block index
-      n (Tmp p) aux Site State _ Hv Current Wait (same_words _ _ _ _ _ _ Bytes Map Scanned) _ _ _ _ Dest C Aux Safe Apart _ Labels (Advance Machine) Helpers _ _).
+      n (Tmp p) aux Site State _ Hv Current Wait (same_words _ _ _ _ _ _ Bytes Map Scanned) _ _ _ _ Dest (eq_trans C EqBase) Aux Safe Apart _ Labels (Advance Machine) Helpers _ _).
     + intros y Lent. rewrite Map. now apply Back.
     + now rewrite Bytes.
     + split; [exact (proj1 Excluded)|]. exact (SelectAuxCut.registers _ _ _ _ _ _ _ _ Bytes Map (proj2 Excluded)).
@@ -154,9 +155,9 @@ Proof.
       unfold lower_home. unfold SelectLoadForm.kept in Has. unfold f. now rewrite Has,LowSlot.
     + intros k Range. apply Inside. lia.
     + intros t J arr _ Running Stack Ret Now Older Rows Lock Private Used NZ Array Slots Other.
-      assert (Base : contents s t d = base).
+      assert (Base : contents s t d = Values.addr base).
       { rewrite (Slots p P d Member (or_intror (conj eq_refl (eq_sym LP)))).
-        unfold contents,at_slot,base. rewrite Bytes,(proj1 (body_frame _ _ _ _ _ Body)). reflexivity. }
+        unfold contents,at_slot. rewrite <- EqBase. unfold lw. rewrite Bytes,(proj1 (body_frame _ _ _ _ _ Body)). reflexivity. }
       refine (clear_payload_by w md os a mode ge rep x c s st last locals cs b ins trail rest j m fuel t J ro arr p d aux addr
         base obj q n block index (i+19)%nat Program (SelectRuntime.linked_origins _ _ Honest) Fn Ready Reach Plan Ctx Frame Running Stack Ret Now Older Rows Lock Used Found Alive
         Pos NZ RW Pass Aux Spare Array Lower Base Saved Member LP Use Input Bits Trail Ghost Class Check Only Word Fits Payload _ Source (Typed _) Private _).

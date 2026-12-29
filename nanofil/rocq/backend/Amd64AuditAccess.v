@@ -38,7 +38,7 @@ Definition covers start width need alignment c :=
 Definition admitted_payload a w p n need alignment :=
   exists root reg,
     In root (root_registers a) /\
-    object_region (root_word w root) (m_regions (objects w)) = Some reg /\
+    object_region (root_id w root) (m_regions (objects w)) = Some reg /\
     root_word w root <= p /\ p + n <= r_end reg /\
     access_res (objects w) p (authority w root) n need alignment = Some ok.
 
@@ -55,11 +55,11 @@ Lemma root_payload a w root p n need alignment :
   admitted_payload a w p n need alignment.
 Proof.
   intros Layout Root Pass.
-  exists root. destruct (entry_roots _ _ Layout _ Root) as [ |base reg Region].
+  exists root. unfold root_id. destruct (entry_roots _ _ Layout _ Root) as [ |base reg Region].
   - discriminate Pass.
   - exists reg.
-    split; [exact Root|]. split; [exact Region|].
-    assert (Bounds : base <= p /\ p + n <= r_end reg).
+    split; [exact Root|]. split; [unfold object_cap; destruct (read_only w base); exact Region|].
+    assert (Bounds : addr base <= p /\ p + n <= r_end reg).
     { unfold object_cap in Pass. destruct (read_only w base);
         unfold access_res, cap_access_res in Pass; rewrite Region in Pass;
         destruct ((_ <=? _) && (_ <=? _)) eqn:Inside; try discriminate.
@@ -96,7 +96,7 @@ Lemma payload_apart a w p n need alignment :
   p + n <= sp w - stack_depth a \/ sp w <= p.
 Proof.
   intros Layout (root & reg & Grant & Found & Start & End & Pass).
-  pose proof (frames_apart _ _ Layout _ _ Found). lia.
+  pose proof (frames_apart _ _ Layout _ _ Found). pose proof (root_address _ _ _ Layout Grant). lia.
 Qed.
 
 (** ## Permission for a header
@@ -112,15 +112,15 @@ Lemma known_root_sound a w cs root :
   well_placed a w -> Forall (claim_holds a w) cs ->
   known_root cs root = true ->
   In root (root_registers a) /\
-  exists reg, object_region (root_word w root) (m_regions (objects w)) = Some reg.
+  exists reg, object_region (root_id w root) (m_regions (objects w)) = Some reg.
 Proof.
   intros Layout All Known.
   unfold known_root in Known. apply existsb_exists in Known as (c & Member & Eq).
   apply gpr_eqb_eq in Eq. subst root. rewrite Forall_forall in All.
   destruct (All _ Member) as (Grant & Nonnull & _).
   split; [exact Grant|].
-  destruct (entry_roots _ _ Layout _ Grant) as [|b reg Found]; [contradiction|].
-  now exists reg.
+  unfold root_id. destruct (entry_roots _ _ Layout _ Grant) as [|b reg Found]; [contradiction|].
+  exists reg. unfold object_cap. now destruct (read_only w b).
 Qed.
 
 Lemma header_allowed a w cs root d n :
@@ -130,7 +130,7 @@ Lemma header_allowed a w cs root d n :
 Proof.
   intros Layout All Known Lo Width Hi.
   destruct (known_root_sound _ _ _ _ Layout All Known) as [Root [reg Obj]].
-  pose proof (header_bounds _ _ _ _ Layout Obj) as Range.
+  pose proof (header_bounds _ _ _ _ Layout Obj) as Range. rewrite (root_address _ _ _ Layout Root) in Range.
   change (allowed a w (wrap S64 (root_word w root + d)) n Read).
   assert (Mod : size_modulus S64 = 2 ^ 64) by reflexivity.
   rewrite wrap_small by lia. eapply InHeader; [reflexivity|exact Root|exact Obj|lia|lia].

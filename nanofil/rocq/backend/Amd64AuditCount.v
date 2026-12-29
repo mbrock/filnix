@@ -77,7 +77,7 @@ Qed.
     same IR memory as the proof about individual stores. *)
 
 Definition count_world s :=
-  World s half_memory writable_objects (fun r => match r with RCX => Obj 8192 | _ => CNone end).
+  World s half_memory writable_objects (fun r => match r with RCX => Obj (global_id 8192) | _ => CNone end).
 
 Lemma count_layout s :
   get_reg S64 RSP s = 4104 -> get_reg S64 RDI s = 6144 -> get_reg S64 RCX s = 8192 ->
@@ -86,7 +86,7 @@ Lemma count_layout s :
   well_placed count_bounds (count_world s).
 Proof.
   intros Stack Thread Base End Flags Map.
-  assert (Input : count_input count_linkage s half_memory writable_objects (Obj 8192)).
+  assert (Input : count_input count_linkage s half_memory writable_objects (Obj (global_id 8192))).
   { apply example_input; try assumption.
     - unfold Amd64NativeEntry.entry_bp. rewrite Stack. reflexivity.
     - split; [apply Amd64NativeLoopEntryExamples.ordinary_count_poll|].
@@ -100,9 +100,9 @@ Proof.
   - rewrite TP. vm_compute. discriminate.
   - rewrite SP,TP. right. lia.
   - intros b reg Region. destruct (example_region _ _ Region) as [-> ->].
-    rewrite SP. right. lia.
+    rewrite SP. right. cbn [addr global_id]; lia.
   - intros b reg Region. destruct (example_region _ _ Region) as [-> ->].
-    rewrite TP. right. lia.
+    rewrite TP. right. cbn [addr global_id]; lia.
   - exact Apart.
   - intros b reg Region. destruct (example_region _ _ Region) as [-> ->].
     vm_compute. discriminate.

@@ -27,7 +27,7 @@ Proof.
       [|rewrite fold_left_none in H; discriminate].
     destruct (IH _ ltac:(tauto) H) as (Lookup & Bytes & Aux). split; [|now split].
     rewrite Lookup. cbn [m_regions]. rewrite (object_region_replace _ _ _ _ b Ers eq_refl).
-    destruct (Z.eqb_spec b base); [subst; exfalso; auto|reflexivity].
+    destruct (oid_eqb b base) eqn:Eq; [apply oid_eqb_eq in Eq; subst; exfalso; auto|reflexivity].
   - apply (IH m); tauto.
 Qed.
 
@@ -37,28 +37,28 @@ Proof.
   intros Found Kind Free. destruct (free_res_frees _ _ _ _ Free) as [->|(d & o & At & Heap & _ & Repl & Rest)].
   - repeat split.
   - split; [|exact Rest]. rewrite (object_region_replace _ _ _ _ b Repl eq_refl).
-    destruct (Z.eqb_spec b d); [subst; congruence|reflexivity].
+    destruct (oid_eqb b d) eqn:Eq; [apply oid_eqb_eq in Eq; subst; congruence|reflexivity].
 Qed.
 
 (** An address belongs exclusively to one object when no other visible
     region contains it. The old regions need not be pairwise disjoint. *)
 Definition exclusive m b x := in_object m x /\ forall d r, object_region d (m_regions m) = Some r ->
-  d <= x < r_end r -> d = b.
+  addr d <= x < r_end r -> d = b.
 
-Lemma new_byte m q b x : fresh m q b -> b <= x < b + req_extent q -> exclusive (allocated m q b) b x.
+Lemma new_byte m q b x : fresh m q b -> b <= x < b + req_extent q -> exclusive (allocated m q b) (new_id m b) x.
 Proof.
   intros (_ & _ & _ & _ & Apart & _) Range. split.
-  - exists b, (mkRegion b (b + req_extent q) (req_kind q) Live). simpl. now rewrite Z.eqb_refl.
-  - intros d r Found Inside. simpl in Found. destruct (Z.eqb_spec b d); [auto|].
+  - exists (new_id m b), (mkRegion (new_id m b) (b + req_extent q) (req_kind q) Live). cbn [allocated m_regions object_region r_id]. now rewrite oid_eqb_refl.
+  - intros d r Found Inside. cbn [allocated m_regions object_region r_id] in Found. destruct (oid_eqb (new_id m b) d) eqn:Eq; [apply oid_eqb_eq in Eq; auto|].
     exfalso. apply (Apart _ _ Found). lia.
 Qed.
 
 Lemma old_byte m q d b x : fresh m q d -> exclusive m b x -> exclusive (allocated m q d) b x.
 Proof.
   intros (_ & _ & _ & Free & Apart & _) [(p & obj & At & Inside) Only]. split.
-  - exists p,obj. simpl. destruct (Z.eqb_spec d p); [subst; congruence|auto].
-  - intros a r Found Range. simpl in Found. destruct (Z.eqb_spec d a).
-    + injection Found as <-. simpl in Range. exfalso. apply (Apart _ _ At). lia.
+  - exists p,obj. cbn [allocated m_regions object_region r_id]. destruct (oid_eqb (new_id m d) p) eqn:Eq; [apply oid_eqb_eq in Eq; pose proof (unused_id m d Free); congruence|auto].
+  - intros a r Found Range. cbn [allocated m_regions object_region r_id] in Found. destruct (oid_eqb (new_id m d) a) eqn:Eq.
+    + apply oid_eqb_eq in Eq. subst a. injection Found as <-. cbn [r_end addr new_id] in Range. exfalso. apply (Apart _ _ At). lia.
     + now apply (Only _ _ Found).
 Qed.
 
@@ -89,14 +89,14 @@ Qed.
 (** An import can follow a pointer from an argument or a global into
     another object. Every readable pointer slot of a retained object
     gives it another retained object or a pointer it cannot follow. *)
-Definition visible (K : Z -> Prop) m c := forall d r, (c = Obj d \/ c = Ro d) ->
+Definition visible (K : oid -> Prop) m c := forall d r, (c = Obj d \/ c = Ro d) ->
   object_region d (m_regions m) = Some r -> r_life r = Live -> K d.
 
 Lemma visible_lower K m ro v lw c : lower_on K m ro v lw c -> visible K m c.
 Proof.
   intros [[[Root Keep]|(p & obj & At & Dead & _ & Eq & _)]|(n & Eq & _)] d r Cap Found LiveNow.
-  - destruct Root; [destruct Cap; discriminate|]. destruct Keep as [Bad|Kept];
-      unfold object_cap in *; destruct (ro base); destruct Cap; congruence.
+  - destruct Root; [destruct Cap; discriminate|]. destruct Keep as [Bad|(i & Eq & Kept)];
+      unfold object_cap in *; destruct (ro base); try destruct (ro i); destruct Cap; congruence.
   - unfold object_cap in Eq. destruct (ro p); destruct Cap; congruence.
   - destruct Cap; congruence.
 Qed.
@@ -153,6 +153,6 @@ Proof.
   - pose proof (proj2 Still _ _ At Range) as Eq. subst d.
     assert (Same : object_region b (m_regions extended) = Some r).
     { clear -Grow Found. induction Grow as [m|m al size base ds t q Size Fresh End More IH]; [assumption|].
-      apply IH. simpl. destruct (Z.eqb_spec base b); [subst; destruct Fresh as (_ & _ & _ & Free & _); congruence|assumption]. }
+      apply IH. cbn [allocated m_regions object_region r_id]. destruct (oid_eqb (new_id m base) b) eqn:Eq; [apply oid_eqb_eq in Eq; destruct Fresh as (_ & _ & _ & Free & _); pose proof (unused_id m base Free); congruence|assumption]. }
     congruence.
 Qed.

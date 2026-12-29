@@ -22,7 +22,7 @@ Local Open Scope Z_scope.
     pointers have already given up their stack slots to new values. *)
 
 Lemma home_evidence w K m ro v lw cap : home_lower w K m ro v lw cap ->
-  lower_on K m ro v lw cap /\ (forall b, cap = object_cap b (ro b) -> lw <> b -> lw = singleton w).
+  lower_on K m ro v lw cap /\ (forall b, cap = object_cap b (ro b) -> lw <> addr b -> lw = singleton w).
 Proof.
   intros [Data|(n & -> & Pin & H)].
   2: { split; [right; now exists n|]. intros b E. destruct (ro b); discriminate. }
@@ -44,7 +44,7 @@ Proof.
   unfold function_header. now rewrite U,A,W,B.
 Qed.
 
-Lemma home_change w K (K' : Z -> Prop) m m' ro ro' v t lw cap :
+Lemma home_change w K (K' : oid -> Prop) m m' ro ro' v t lw cap :
   home_lower w K m ro v lw cap -> m_regions m' = m_regions m ->
   (forall b, K b -> K' b /\ ro' b = ro b) ->
   (forall b obj, object_region b (m_regions m) = Some obj -> r_life obj = Freed -> ro' b = ro b) ->
@@ -54,8 +54,8 @@ Proof.
   2: { right. exists n. split; [reflexivity|]. split; [exact Pin|eapply keep_function; eassumption]. }
   left. destruct Data as [([|d r R] & Keep)|(b & obj & Found & Life & End & Cap & Ne & Name & Header)].
   - left. split; [constructor|now left].
-  - destruct Keep as [Bad|D]; [destruct (ro d); discriminate|]. destruct (More _ D) as [D' Eq].
-    left. split; [rewrite <- Eq; econstructor; rewrite Regions; exact R|now right].
+  - destruct Keep as [Bad|(i & Cap & D)]; [destruct (ro d); discriminate|]. assert (i = d) by (unfold object_cap in Cap; destruct (ro i), (ro d); congruence). subst i. destruct (More _ D) as [D' Eq].
+    left. split; [rewrite <- Eq; econstructor; rewrite Regions; exact R|right; exists d; now rewrite Eq].
   - subst lw. right. exists b,obj. rewrite Regions, (Dead _ _ Found Life).
     split; [exact Found|]. split; [exact Life|]. split; [exact End|]. split; [exact Cap|].
     split; [exact Ne|]. split; [reflexivity|now apply (keep_singleton _ v)].
@@ -348,7 +348,7 @@ Definition current_demands skip w md c l v K ro :=
 
 (** The machine stores a local in its own [[frame]]. The collector must
     never rely on finding the same bytes at the base that the IR chose. *)
-Definition excludes_locals fr (K : Z -> Prop) := forall x n b,
+Definition excludes_locals fr (K : oid -> Prop) := forall x n b,
   In (x,n) (local_objects (lf_fn fr)) -> lookup x (lf_locals fr) = Some (Some b) -> ~ K b.
 
 Definition local_roots w md c l v K ro := excludes_locals (lc_frame l) K /\
@@ -483,9 +483,10 @@ Proof.
     destruct Lower as [Lower|Function]; [left|now right].
     remember (aux_at m a) as cap eqn:Cap. revert Cap. destruct Lower as [([|d r Found] & Kept)|Redirect]; intro Cap.
     + left. split; [constructor|now left].
-    + destruct Kept as [Bad|D]; [destruct (ro d); discriminate|].
+    + destruct Kept as [Bad|(i & Eq & D)]; [destruct (ro d); discriminate|].
+      assert (i = d) by (unfold object_cap in Eq; destruct (ro i), (ro d); congruence). subst i.
       destruct (r_life r) eqn:Life.
-      * left. split; [econstructor; exact Found|]. right. split; [exact D|].
+      * left. split; [econstructor; exact Found|]. right. exists d. split; [reflexivity|]. split; [exact D|].
         eapply through_shadow; [exact Trace|exact Keep|exact F|exact Pos| |exact Found|exact Life].
         rewrite <- Cap. unfold object_cap. destruct (ro d); auto.
       * pose proof (headers_on _ _ _ _ _ Heap _ _ D Found) as Header. right. exists d,r.
@@ -508,10 +509,10 @@ Proof.
   - apply Apart; [eapply protect_data; eassumption|exact D|exact F].
   - apply Apart; [eapply protect_pending; eassumption|exact D|exact F].
   - split; [|exact (proj2 (shadow_apart _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Apart Heap Change Keep Found Pos NZ Read Range D F))].
-    destruct (Z_lt_ge_dec x (d-16)), (Z_lt_ge_dec x (Z.max d (r_end other))); try lia.
-    assert (Ne : lw <> d) by (intros ->; apply Out; split; [auto|now exists other]).
-    assert (Missing : ~ (K lw /\ exists r, object_region lw (m_regions m) = Some r)).
-    { intros [L [r R]]. pose proof (disjoint_on _ _ _ _ _ Heap _ _ _ _ L D R F Ne). lia. }
+    destruct (Z_lt_ge_dec x (addr d-16)), (Z_lt_ge_dec x (Z.max (addr d) (r_end other))); try lia.
+    assert (Ne : lw <> addr d) by (intros ->; apply Out; exists d,other; auto).
+    assert (Missing : ~ (exists i r, addr i = lw /\ K i /\ object_region i (m_regions m) = Some r)).
+    { intros (i & r & Lower & L & R). pose proof (disjoint_on _ _ _ _ _ Heap _ _ _ _ L D R F ltac:(congruence)). lia. }
     exact (proj1 (Apart _ (protect_shadow _ _ _ _ _ _ _ u b obj a lw Change Keep Found Pos NZ Read Missing Range) d other D F)).
 Qed.
 
@@ -536,9 +537,10 @@ Proof.
       destruct Word as [[Root [Null|Keep]]|Redirect]; [left; auto| |now right].
       left. split; [exact Root|]. destruct (cap_eqb cap CNone) eqn:Null.
       * left. destruct cap; discriminate || reflexivity.
-      * right. split; [exact Keep|]. apply direct. apply (Seen p cap Slot).
-        inversion Root as [|b obj Found]; subst; [discriminate|].
-        pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ Keep Found)). lia.
+      * destruct Keep as (i & Cap & Keep). right. exists i. split; [exact Cap|]. split; [exact Keep|]. apply direct.
+        inversion Root as [|b obj Found]; subst; [unfold object_cap in *; destruct (ro i); congruence|].
+        assert (i = b) by (unfold object_cap in *; destruct (ro i), (ro b); congruence). subst i.
+        pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ Keep Found)). specialize (Seen _ _ Slot); rewrite H; apply Seen; lia.
   - intros b obj [_ Trace] _. clear obj. induction Trace as [b Slot|b Array|n g flag Entry Hit|b r a d target Trace IH Keep F Pos Cap Found Live].
     + now apply direct.
     + now apply auxiliary.

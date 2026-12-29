@@ -13,13 +13,13 @@ Local Open Scope Z_scope.
 Lemma written_live K m ro arrays v lw cap a z :
   heap_on K m ro arrays v -> lower_on K m ro v lw cap ->
   access_res m a cap (Z.of_nat (size_bytes z)) Write 1 = Some ok ->
-  exists obj, K lw /\ object_region lw (m_regions m) = Some obj /\ r_life obj = Live /\
+  exists i obj, lw = addr i /\ K i /\ object_region i (m_regions m) = Some obj /\ r_life obj = Live /\
     lw <= a /\ a + Z.of_nat (size_bytes z) <= r_end obj.
 Proof.
   intros H Root Pass. assert (Pos : 0 < Z.of_nat (size_bytes z)) by (destruct z; cbn; lia).
   destruct (SelectScalar.retained_range _ _ _ _ _ _ _ _ _ _ _ H Root Pos Pass)
-    as (obj & Live & Found & Lo & Hi & _).
-  exists obj. split; [exact Live|]. split; [exact Found|]. split; [|now split].
+    as (i & obj & -> & Live & Found & Lo & Hi & _).
+  exists i,obj. split; [reflexivity|]. split; [exact Live|]. split; [exact Found|]. split; [|now split].
   destruct (r_life obj) eqn:E; [reflexivity|].
   pose proof (Amd64Checks.freed_end _ _ _ _ (headers_on _ _ _ _ _ H _ _ Live Found) E). lia.
 Qed.
@@ -77,7 +77,7 @@ Theorem retained_write w md c l next v t K ro arrays base obj a z val :
   ready w md c -> retained_on w md c l v K ro arrays ->
   lc_mem next = store_bytes m a (Z.of_nat (size_bytes z)) val ->
   K base -> object_region base (m_regions m) = Some obj -> r_life obj = Live ->
-  base <= a -> a + Z.of_nat (size_bytes z) <= r_end obj -> mapped t = mapped v ->
+  addr base <= a -> a + Z.of_nat (size_bytes z) <= r_end obj -> mapped t = mapped v ->
   (forall x, bytes t x = write_at z (bytes v) a val x) ->
   retained_on w md c next t K ro arrays /\ lock_state w (bytes t) (tls s) = lock_state w (bytes v) (tls s) /\
   metadata_kept w v t.
@@ -108,9 +108,9 @@ Theorem retained_pointer w md c l next v t K ro arrays base obj a addr lw cap :
   ready w md c -> retained_on w md c l v K ro arrays ->
   lc_mem next = store_aux (store_bytes m a 8 addr) a cap -> home_lower w K m ro v lw cap ->
   K base -> object_region base (m_regions m) = Some obj -> r_life obj = Live ->
-  pointer_position base obj a -> arrays base <> 0 -> ro base = false ->
+  pointer_position (Values.addr base) obj a -> arrays base <> 0 -> ro base = false ->
   access_res m a (Obj base) 8 Write 8 = Some ok -> 0 <= addr < 2^64 -> mapped t = mapped v ->
-  (forall x, bytes t x = write_at S64 (write_at S64 (bytes v) (arrays base + (a-base)) lw) a addr x) ->
+  (forall x, bytes t x = write_at S64 (write_at S64 (bytes v) (arrays base + (a-Values.addr base)) lw) a addr x) ->
   retained_on w md c next t K ro arrays /\ lock_state w (bytes t) (tls s) = lock_state w (bytes v) (tls s) /\
   metadata_kept w v t.
 Proof.

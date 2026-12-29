@@ -33,16 +33,16 @@ Proof. intro Done. exact (lower_range _ _ _ _ (alloc_header _ _ _ Done)). Qed.
 
 Lemma allocation_unused a w e :
   allocation_result a w e ->
-  object_region (allocation_base e) (m_regions (objects w)) = None.
+  object_region (allocation_id w e) (m_regions (objects w)) = None.
 Proof.
   intro Done. destruct (object_region _ _) as [old|] eqn:Here; [|reflexivity].
   pose proof (alloc_separate _ _ _ Done _ _ Here).
-  pose proof (allocation_extent e). lia.
+  pose proof (allocation_extent e). cbn [addr allocation_id new_id] in *; lia.
 Qed.
 
 Lemma cleared_unchanged a w e b old x :
   allocation_result a w e -> object_region b (m_regions (objects w)) = Some old ->
-  b - 16 <= x < Z.max b (r_end old) ->
+  addr b - 16 <= x < Z.max (addr b) (r_end old) ->
   m_bytes (cleared_heap w e) x = m_bytes (objects w) x /\
   m_aux (cleared_heap w e) x = m_aux (objects w) x.
 Proof.
@@ -63,7 +63,10 @@ Proof.
   pose proof (allocation_small _ _ _ Done).
   split; [lia|]. split; [exact (alloc_aligned_base _ _ _ Done)|].
   split; [unfold allocation_limit in Bounds; lia|].
-  split; [exact (allocation_unused _ _ _ Done)|]. split.
+  split.
+  { intros r Member Same. destruct (registered_id _ _ Member) as [s Lookup].
+    pose proof (alloc_separate _ _ _ Done _ _ Lookup). pose proof (allocation_extent e). unfold r_base in Same. lia. }
+  split.
   - intros b old Here.
     pose proof (alloc_separate _ _ _ Done _ _ Here). unfold allocation_limit in *. lia.
   - intros x Range. cbn [cleared_heap m_bytes m_aux]. unfold fresh_byte, allocation_limit.
@@ -79,27 +82,27 @@ Qed.
 
 Lemma enlarged_lookup w e b :
   object_region b (m_regions (enlarged_heap w e)) =
-  if allocation_base e =? b then Some (allocation_region e)
+  if oid_eqb (allocation_id w e) b then Some (allocation_region w e)
   else object_region b (m_regions (objects w)).
 Proof. reflexivity. Qed.
 
 Lemma enlarged_new w e :
-  object_region (allocation_base e) (m_regions (enlarged_heap w e)) = Some (allocation_region e).
-Proof. rewrite enlarged_lookup. now rewrite Z.eqb_refl. Qed.
+  object_region (allocation_id w e) (m_regions (enlarged_heap w e)) = Some (allocation_region w e).
+Proof. rewrite enlarged_lookup. now rewrite oid_eqb_refl. Qed.
 
 Lemma enlarged_cases w e b obj :
   object_region b (m_regions (enlarged_heap w e)) = Some obj ->
-  (b = allocation_base e /\ obj = allocation_region e) \/
-  (b <> allocation_base e /\ object_region b (m_regions (objects w)) = Some obj).
+  (b = allocation_id w e /\ obj = allocation_region w e) \/
+  (b <> allocation_id w e /\ object_region b (m_regions (objects w)) = Some obj).
 Proof.
-  rewrite enlarged_lookup. destruct (allocation_base e =? b) eqn:Eq.
-  - apply Z.eqb_eq in Eq. intro Here. injection Here as <-. left. now split.
-  - apply Z.eqb_neq in Eq. intro Here. right. split; congruence.
+  rewrite enlarged_lookup. destruct (oid_eqb (allocation_id w e) b) eqn:Eq.
+  - apply oid_eqb_eq in Eq. intro Here. injection Here as <-. left. now split.
+  - apply oid_eqb_neq in Eq. intro Here. right. split; congruence.
 Qed.
 
 Lemma older_distinct a w e b obj :
   allocation_result a w e -> object_region b (m_regions (objects w)) = Some obj ->
-  b <> allocation_base e.
+  b <> allocation_id w e.
 Proof.
   intros Done Here ->. rewrite (allocation_unused _ _ _ Done) in Here. discriminate.
 Qed.
@@ -109,9 +112,9 @@ Lemma enlarged_old a w e b obj :
   object_region b (m_regions (enlarged_heap w e)) = Some obj.
 Proof.
   intros Done Here. rewrite enlarged_lookup.
-  assert (Ne : allocation_base e <> b) by
+  assert (Ne : allocation_id w e <> b) by
     (apply not_eq_sym; exact (older_distinct _ _ _ _ _ Done Here)).
-  now rewrite (proj2 (Z.eqb_neq _ _) Ne).
+  now rewrite (proj2 (oid_eqb_neq _ _) Ne).
 Qed.
 
 Lemma enlarged_apart a w e :
@@ -122,9 +125,9 @@ Proof.
     destruct (enlarged_cases _ _ _ _ Right) as [[-> ->]|[_ Old']].
   - contradiction.
   - pose proof (alloc_separate _ _ _ Done _ _ Old').
-    cbn [allocation_region r_end]. pose proof (allocation_extent e). lia.
+    cbn [allocation_region r_end addr allocation_id new_id]. pose proof (allocation_extent e). lia.
   - pose proof (alloc_separate _ _ _ Done _ _ Old).
-    cbn [allocation_region r_end]. pose proof (allocation_extent e). lia.
+    cbn [allocation_region r_end addr allocation_id new_id]. pose proof (allocation_extent e). lia.
   - exact (objects_apart _ _ Layout _ _ _ _ Old Old' Different).
 Qed.
 
@@ -154,7 +157,7 @@ Proof.
   intros Layout Done Root Range Positive.
   rewrite (old_access_unchanged _ _ _ _ _ _ _ _ Layout Done Root).
   destruct (entry_roots _ _ Layout _ Root) as [|b obj Old]; [discriminate|].
-  assert (Miss : (b <=? p) && (p + n <=? r_end obj) = false).
+  assert (Miss : (addr b <=? p) && (p + n <=? r_end obj) = false).
   { rewrite andb_false_iff, !Z.leb_gt.
     pose proof (alloc_separate _ _ _ Done _ _ Old). pose proof (allocation_extent e). lia. }
   unfold object_cap. destruct (read_only w b); unfold access_res, cap_access_res;

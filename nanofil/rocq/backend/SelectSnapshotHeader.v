@@ -22,19 +22,19 @@ Definition header g := [ins "mov" "q" [reg "rax";reg "r12"];
 
 Definition saved v b := set_reg S32 R13 0 (set_reg S64 R12 b (bare v)).
 Definition opened v b := let s := saved v b in if b =? 0 then s else
-  set_reg S64 R13 (arrays_of v b) (set_reg S64 RAX aux_pointer_mask
+  set_reg S64 R13 (Amd64Aux.aux_address (Amd64Machine.bytes v) b) (set_reg S64 RAX aux_pointer_mask
     (set_reg S64 R13 (read_at S64 (bytes v) (b-8)) s)).
 
 Lemma fields v b : get_reg S64 RAX v = b ->
   bytes (opened v b) = bytes v /\ mapped (opened v b) = mapped v /\
-  get_reg S64 R12 (opened v b) = b /\ (b <> 0 -> get_reg S64 R13 (opened v b) = arrays_of v b) /\
+  get_reg S64 R12 (opened v b) = b /\ (b <> 0 -> get_reg S64 R13 (opened v b) = Amd64Aux.aux_address (Amd64Machine.bytes v) b) /\
   forall r, r <> RAX -> r <> R12 -> r <> R13 -> get_reg S64 r (opened v b) = get_reg S64 r v.
 Proof.
   intros A. assert (Small : wrap S64 b = b) by (rewrite <- A; apply wrap_small; apply get_reg_range).
   unfold opened,saved. destruct (Z.eqb_spec b 0); split; [reflexivity| |reflexivity|].
   all: split; [reflexivity|]. all: split; [rewrite !get_set_reg_other,get_set_reg_same by discriminate || reflexivity; exact Small|].
   all: split; [intro NZ; try contradiction|intros r X Y Z; now rewrite !get_set_reg_other by assumption].
-  rewrite get_set_reg_same by reflexivity. apply wrap_small. unfold arrays_of,aux_address.
+  rewrite get_set_reg_same by reflexivity. apply wrap_small. unfold aux_address.
   change (0 <= read_at S64 (bytes v) (b-8) mod 2^48 < 2^64).
   pose proof (Z.mod_pos_bound (read_at S64 (bytes v) (b-8)) (2^48) ltac:(lia)). lia.
 Qed.
@@ -44,7 +44,7 @@ Theorem read_header {OutsideStep : OpenIR.effect} {result : FileCall.exit_contra
   let run := segment FileCall.owned result a hs ge lo cut rep c in
   retained_on w md c l v K ro arrays -> lc_mem l = promoted m xs b ->
   (xs <> [] -> fresh m (packet_request xs) b) -> (xs = [] -> b = 0) ->
-  (xs <> [] -> K b /\ ro b = true) -> get_reg S64 RAX v = b -> get_reg S64 RDX v = b ->
+  (xs <> [] -> K (Memory.new_id m b) /\ ro (Memory.new_id m b) = true) -> get_reg S64 RAX v = b -> get_reg S64 RDX v = b ->
   unique_labels code = true -> placed_at code pc (header g) ->
   (forall j, (pc < j < pc+8)%nat -> cut j = false) ->
   (forall t, bare t = opened v b -> run (cut (pc+8)%nat) l (pc+8)%nat t) -> run false l pc v.
@@ -71,15 +71,15 @@ Proof.
   pose proof (packet_root l v ro m xs b Mem Fresh K Member Flag Ne) as Authority.
   pose proof (found m xs b (Fresh Ne) Ne) as Region. rewrite <- Mem in Region.
   pose proof (headers_on _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ Held) _ _ Member Region) as Header.
-  pose proof (lower_range _ _ _ _ Header) as Range.
+  pose proof (lower_range _ _ _ _ Header) as Range. cbv [Values.addr Memory.new_id] in Range.
   assert (Addr : effective_address (mkAddress RDX (-8)) t = b-8).
   { change (wrap S64 (get_reg S64 RDX v + -8) = b-8). rewrite D,wrap_small; [ring|change (0 <= b + -8 < 2^64); lia]. }
   assert (Load : moves a c lo l t [ins "mov" "q" [mem (-8) "rdx";reg "r13"]]
     (set_reg S64 R13 (read_at S64 (bytes v) (b-8)) t)).
   { eapply decoded_move with (i:=ILoad S64 (mkAddress RDX (-8)) R13); [auto|reflexivity| |].
     - intros p n r Touch. injection Touch as <- <- <-. rewrite Addr.
-      eapply (original_header _ _ _ _ _ _ _ _ b (Ro b) t (b-8) 8 _ Held Authority Region);
-        [now rewrite Flag|reflexivity|reflexivity|lia|lia].
+      eapply (original_header _ _ _ _ _ _ _ _ (Memory.new_id m b) (Ro (Memory.new_id m b)) t (b-8) 8 _ Held Authority Region);
+        [now rewrite Flag|reflexivity|reflexivity|cbv [Values.addr Memory.new_id]; lia|cbv [Values.addr Memory.new_id]; lia].
     - intro h3. cbn [step]. rewrite Addr. change (accessible S64 (b-8) t) with (accessible S64 (b-8) v).
       assert (Map : accessible S64 (b-8) v = true) by exact (aux_mapped _ _ _ _ Header). now rewrite Map. }
   destruct Load as (op & suf & args & Eq & Permit & Step). injection Eq as <- <- <-.
@@ -93,7 +93,7 @@ Proof.
   set (out := set_flags h5 (binary_flags BAnd S64 r q) (set_reg S64 R13 (Z.land r q) z)).
   change (run (cut (S (S (S (S (S (S (S pc)))))))) l (S (S (S (S (S (S (S pc))))))) out).
   rewrite Open by lia. eapply skip_label; [eassumption|]. apply Done.
-  assert (Mask : Z.land r q = arrays_of v b).
+  assert (Mask : Z.land r q = Amd64Aux.aux_address (Amd64Machine.bytes v) b).
   { unfold r,q,z. rewrite get_set_reg_other by discriminate. rewrite !get_set_reg_same by reflexivity.
     rewrite (wrap_small S64 word) by apply read_at_range. change (Z.land word aux_pointer_mask = word mod 2^48). apply aux_mask. }
   unfold out,z. rewrite Mask,<- Image. reflexivity.

@@ -242,7 +242,7 @@ Qed.
     but leaves the answer in RAX instead of storing it. *)
 Section Prefix.
 Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout) (initial : lconfig)
-  (rc : rctx) (fn : func) (st : store) (locals : list (name * option Z)) (cs : list (lframe * pending))
+  (rc : rctx) (fn : func) (st : store) (locals : list (name * option oid)) (cs : list (lframe * pending))
   (b : name) (rest : list inst) (j : jump) (m : Memory.mem) (fuel : Z) (d : name) (u : machine).
 Let pm := lo_place lo fn.
 

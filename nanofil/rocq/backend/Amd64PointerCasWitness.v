@@ -79,12 +79,12 @@ Proof.
 Qed.
 
 Local Lemma exchange_operand hs hit :
-  heap_operand cx (exchange_state hs hit) (trip_memory 12288) 8200 8 8192 (Obj 8192) None.
+  heap_operand cx (exchange_state hs hit) (trip_memory 12288) 8200 8 8192 (Obj (global_id 8192)) None.
 Proof.
-  apply (ObjectOperand _ _ _ _ _ _ sample_region false).
+  apply (ObjectOperand _ _ _ _ _ (global_id 8192) sample_region false).
   - constructor; destruct hit; vm_compute; repeat split; discriminate.
   - reflexivity.
-  - split; [right; rewrite exchange_bp; lia|].
+  - split; [right; rewrite exchange_bp; cbn [addr global_id]; lia|].
     apply (Amd64StoreWitness.mapped_bytes _ _ 8192 16). destruct hit; vm_compute; reflexivity.
   - exact I.
 Qed.
@@ -95,8 +95,8 @@ Qed.
     words from the outgoing arguments, so the helper proof never
     assumes that the two incoming stack words survived. *)
 
-Definition original := mkPtr 28680 (Obj 28672).
-Definition replacement := mkPtr 24584 (Obj 24576).
+Definition original := mkPtr 28680 (Obj (global_id 28672)).
+Definition replacement := mkPtr 24584 (Obj (global_id 24576)).
 Definition expected hit := mkPtr (wanted hit) CNone.
 
 Local Definition exchanged_bytes (hit : bool) b :=
@@ -165,11 +165,11 @@ Definition checked_exchange :=
 
 Example exchange_module :
   final_module CMCombined unchecked_exchange = Some [IFunc checked_exchange] /\
-  access_res (trip_memory 12288) 8200 (Obj 8192) 8 Write 8 = Some ok.
+  access_res (trip_memory 12288) 8200 (Obj (global_id 8192)) 8 Write 8 = Some ok.
 Proof. vm_compute. split; reflexivity. Qed.
 
 Definition exchange_env hit :=
-  [(TAtom "dst",WPtr (mkPtr 8200 (Obj 8192)));
+  [(TAtom "dst",WPtr (mkPtr 8200 (Obj (global_id 8192))));
    (TAtom "expected",WPtr (expected hit));
    (TAtom "replacement",WPtr replacement)].
 
@@ -192,7 +192,7 @@ Theorem exchange_pair ge cfg hs hit :
   let m := trip_memory 12288 in
   let env := exchange_env hit in
   let s := exchange_state hs hit in
-  let env' := put (TAtom "chk0") (WPtr (mkPtr 8200 (Obj 8192))) env in
+  let env' := put (TAtom "chk0") (WPtr (mkPtr 8200 (Obj (global_id 8192)))) env in
   allocated_pair_agrees ge cfg (TAtom "entry") [] (JRet (Tmp (TAtom "old")))
     env m exchange_guard exchange_raw exchange_runtime hs exchange_context 0 s
     (Some ok) (failure_label_aligned cx 8 Write 8)
@@ -206,7 +206,7 @@ Proof.
   refine (allocated_pointer_cas_pair ge cfg _ [] _ env m
     (TAtom "dst") (TAtom "chk0") (TAtom "dst") None (TAtom "old")
     (Tmp (TAtom "expected")) (Tmp (TAtom "replacement")) exchange_runtime hs
-    exchange_context 0 s 8200 8192 (Obj 8192) (fun _ => 0) 49152 32768
+    exchange_context 0 s 8200 8192 (Obj (global_id 8192)) (fun _ => 0) 49152 32768
     (PmReg HR10) 48 (expected hit) replacement 8 Write 8
     _ _ _ Layout _ (exchange_frame hs hit) Ptr (exchange_operand hs hit) _).
   - unfold supported_check. lia.

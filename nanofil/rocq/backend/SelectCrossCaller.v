@@ -25,7 +25,8 @@ Proof.
   intros f sy Valid Fn Plan Ctx Top NZ (Nonzero & _ & Listed & _ & Counts) [_ Scan] Frame Intact Old n p N Need Free Read d At.
   destruct (Old n p N Need Free Read d At) as [[[Native [Null|Keep]]|Redirect]|FnPtr];
     [left; left; auto| |left; now right|now right].
-  left. left. split; [exact Native|]. right. split; [exact Keep|]. apply SelectRuntime.direct.
+  left. left. split; [exact Native|]. destruct Keep as (id & Cap & Keep). right. exists id. split; [exact Cap|]. split; [exact Keep|]. apply SelectRuntime.direct.
+  assert (AddrId : addr id = word_at before (get_reg S64 RBP before-d)). { revert Cap. inversion Native as [|b obj Found]; intro Cap; [destruct (ro id); discriminate|]. unfold object_cap in Cap. destruct (ro id),(ro b); congruence. } rewrite AddrId.
   change (pm_lower (function_placement sy f) n = HSlot d) in At.
   unfold function_placement in At. rewrite Plan,Ctx in At. cbn [allocated_placement pm_lower] in At.
   unfold lower_home in At. destruct (has_home _ _ _) eqn:Has; [|discriminate].
@@ -56,9 +57,9 @@ Proof.
   pose proof (import_received _ _ _ _ _ _ _ _ f (Amd64AuditWorld.World v m (readonly F) (fun _ => CNone))
     Given Params Input) as Packet.
   intros n p b Bound addr low At Read Cap _. specialize (Packet n). unfold f in Packet. rewrite At,Bound in Packet.
-  destruct Packet as [_ (lw & Word & Home)]. change (incoming (Amd64AuditWorld.World v m (readonly F) (fun _ => CNone)) low = Some b) in Read.
+  destruct Packet as [_ (lw & Word & Home)]. change (incoming (Amd64AuditWorld.World v m (readonly F) (fun _ => CNone)) low = Some (Values.addr b)) in Read.
   rewrite Read in Word. injection Word as Eq. subst lw. rewrite Cap in Home.
-  destruct Home as [[[_ [Bad|[_ Trace]]]|(d & obj & _ & _ & _ & Eq & Ne & _)]|(name & Bad & _)]; [|exact Trace| |].
+  destruct Home as [[[_ [Bad|(i & E & _ & Trace)]]|(d & obj & _ & _ & _ & Eq & Ne & _)]|(name & Bad & _)]; [|assert (i = b) by (unfold object_cap in E; destruct (readonly F i),(readonly F b); congruence); subst i; exact Trace| |].
   - unfold object_cap in Bad. destruct (readonly F b); discriminate.
   - unfold object_cap in Eq. destruct (readonly F b),(readonly F d); congruence.
   - unfold object_cap in Bad. destruct (readonly F b); discriminate.

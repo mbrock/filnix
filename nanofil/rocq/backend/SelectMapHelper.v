@@ -18,11 +18,11 @@ Lemma scan_argument w K m u v thread floor h origin :
   all_slots w (fun b => K b /\ traced w K v origin m b) m u thread floor h origin.
 Proof.
   intros Top B M [Shape Words]. split; [exact Shape|]. intros p o Link i I.
-  destruct (Words p o Link i I) as [Zero|[[Keep Obj]|Other]]; [now left| |right; now right].
+  destruct (Words p o Link i I) as [Zero|[(id & obj & Eq & Keep & Obj)|Other]]; [now left| |right; now right].
   destruct (proj2 Shape p o Link) as (_ & _ & _ & _ & NZ & _ & Listed & _ & _ & _ & _ & Slots).
-  right. left. split; [split; [exact Keep|]|exact Obj]. apply SelectRuntime.direct.
+  right. left. exists id,obj. split; [exact Eq|]. split; [split; [exact Keep|]|exact Obj]. apply SelectRuntime.direct. rewrite Eq.
   exists p,o. split.
-  - clear I NZ Listed Slots Keep Obj. unfold linked_frame. rewrite Top. induction Link as [N|q r Path IH N]; [now constructor|].
+  - clear I NZ Listed Slots Keep Obj Eq. unfold linked_frame. rewrite Top. induction Link as [N|q r Path IH N]; [now constructor|].
     pose proof (parent _ _ _ _ _ IH ltac:(unfold word_at; rewrite B; exact N)) as Next.
     unfold word_at in Next. now rewrite B in Next.
   - unfold ordinary,accessible,word_at in *. rewrite B. split; [exact NZ|]. split; [exact Listed|].
@@ -76,7 +76,7 @@ Qed.
 
 (** A helper can add objects to the retained set. Its caller still
     needs every older slot, including the ones above the stack loan. *)
-Theorem resume_map w md os rt (a : addresses rt (output_lines os)) c s l u t K ro arrays pl rc next (K' : Z -> Prop) :
+Theorem resume_map w md os rt (a : addresses rt (output_lines os)) c s l u t K ro arrays pl rc next (K' : oid -> Prop) :
   let base := call_machine c in let h := top_link base u in let f := lf_fn (lc_frame l) in
   validated md -> ready w md c -> origin_links w rt -> backed c u -> In (IFunc f) md ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->

@@ -31,7 +31,7 @@ Local Open Scope Z_scope.
     instructions need no such explanation. *)
 Definition replay := OpenReplay.open_replay LinkedIR.E_boundary.
 
-Definition bases_fit m := forall b r, object_region b (m_regions m) = Some r -> b <= 2^48.
+Definition bases_fit m := forall b r, object_region b (m_regions m) = Some r -> addr b <= 2^48.
 
 Lemma replay_start w md ge c fuel init l : validated md -> plain_module md -> no_dropped_reads md ->
   SelectRuntime.ready w md c ->
@@ -80,12 +80,12 @@ Proof.
   pose proof Old as [Fit [Empty _]]. split.
   - apply (replay_step _ _ _ _ _ _ V Plain Reads Env Ready Old Step).
     + exact (persists_trans _ _ _ (allocated_persists _ q _ Free) (persists_same _ _ Regions)).
-    + rewrite Regions. intros b r. cbn [allocated m_regions object_region r_base].
-      destruct (base =? b) eqn:E; [|apply Fit]. apply Z.eqb_eq in E. intros [= <-]. cbn [r_end]. lia.
-    + rewrite Regions. intros b r. cbn [allocated m_regions object_region r_base].
-      destruct (base =? b); [intros [= <-]; discriminate|apply Empty].
-  - unfold bases_fit. rewrite Regions. intros Bases b r. cbn [allocated m_regions object_region r_base].
-    destruct (base =? b) eqn:E; [apply Z.eqb_eq in E; lia|apply Bases].
+    + rewrite Regions. intros b r. cbn [allocated m_regions object_region r_id].
+      destruct (oid_eqb (new_id (lc_mem l) base) b) eqn:E; [|apply Fit]. apply oid_eqb_eq in E; subst b; cbn [addr new_id]. intros [= <-]. cbn [r_end]. lia.
+    + rewrite Regions. intros b r. cbn [allocated m_regions object_region r_id].
+      destruct (oid_eqb (new_id (lc_mem l) base) b); [intros [= <-]; discriminate|apply Empty].
+  - unfold bases_fit. rewrite Regions. intros Bases b r. cbn [allocated m_regions object_region r_id].
+    destruct (oid_eqb (new_id (lc_mem l) base) b) eqn:E; [apply oid_eqb_eq in E; subst b; cbn [addr new_id]; lia|apply Bases].
 Qed.
 
 (** Returning from a function empties the bounds of its locals.

@@ -34,17 +34,17 @@ Definition slot_permission sy f a w storage v p n need alignment :=
   let slot := get_reg S64 RAX v in
   let base := get_reg S64 RCX v in
   let lower := get_reg S64 RSI v in
-  exists root src obj,
+  exists root src id obj,
     parameter_root sy f root /\ In root (root_registers a) /\
     base = root_word w root /\
-    object_region base (m_regions (objects w)) = Some src /\
+    object_region (root_id w root) (m_regions (objects w)) = Some src /\
     base <= slot /\ slot+8 <= r_end src /\ slot mod 8 = 0 /\
     access_res (objects w) slot (authority w root) 8 Read 8 = Some ok /\
     accessible S64 slot v = true /\ p = read_at S64 (bytes v) slot /\
     lower = initial_lower w storage base slot /\
-    object_region lower (m_regions (objects w)) = Some obj /\
+    addr id = lower /\ object_region id (m_regions (objects w)) = Some obj /\
     r_life obj = Live /\ lower <= p /\ p+n <= r_end obj /\ need = Read /\
-    access_res (objects w) p (object_cap lower (read_only w lower)) n need alignment = Some ok.
+    access_res (objects w) p (object_cap id (read_only w id)) n need alignment = Some ok.
 
 Definition dereference_grant sy f a w p n need alignment :=
   exists storage v, shadow_layout a w storage /\ shadow_roots w storage /\
@@ -109,7 +109,7 @@ Theorem fetched_grant sy f spec w storage rt hs code cx plan tick t h l z dst al
 Proof.
   intros Spec Layout Plan
     (k & v & Earlier & Seen & (root & c & Base & Source & Lower & _) & Mapped & Value & Same)
-    (_ & _ & _ & Permit & (obj & Found & Live & Begin & End) & _).
+    (id & Eq & _ & _ & _ & Permit & (obj & Found & Live & Begin & End) & _).
   destruct (pointer_region _ _ _ _ Layout Source) as (src & Region & Lo & Hi & Aligned).
   destruct Source as (Member & Readable).
   exists k,(pointer_pc plan),v. split; [exact Earlier|]. split; [exact Seen|].
@@ -117,12 +117,12 @@ Proof.
   split.
   - rewrite read_instruction_step. unfold pointer_word_step.
     cbn [read_operand read_register]. now rewrite Mapped,Value.
-  - rewrite <- Base in Region,Lo. rewrite Same in Found,Begin,Permit.
-    exists root,src,obj. split; [exact (incoming_parameter _ _ _ _ Spec Member)|].
+  - rewrite <- Base in Lo. rewrite Same in Eq,Begin.
+    exists root,src,id,obj. split; [exact (incoming_parameter _ _ _ _ Spec Member)|].
     split; [exact Member|]. split; [exact Base|]. split; [exact Region|].
     split; [exact Lo|]. split; [exact Hi|]. split; [exact Aligned|].
     split; [exact Readable|]. split; [exact Mapped|]. split; [exact Value|].
-    split; [exact Lower|]. split; [exact Found|]. split; [exact Live|].
+    split; [exact Lower|]. split; [exact Eq|]. split; [exact Found|]. split; [exact Live|].
     split; [exact Begin|]. split; [exact End|]. split; [reflexivity|].
     exact (ordinary_read_alignment _ _ _ _ _ _ Permit).
 Qed.
@@ -136,8 +136,8 @@ Corollary dereference_source sy f a w p n need alignment :
   dereference_grant sy f a w p n need alignment ->
   need = Read /\ exists slot, granted_by_argument sy f a w slot 8 Read 8.
 Proof.
-  intros (storage & v & _ & _ & root & src & obj & Param & Member & Base & Region &
-            Lo & Hi & _ & Readable & _ & _ & _ & _ & _ & _ & _ & ReadOnly & _).
+  intros (storage & v & _ & _ & root & src & id & obj & Param & Member & Base & Region &
+            Lo & Hi & _ & Readable & _ & _ & _ & _ & _ & _ & _ & _ & ReadOnly & _).
   split; [exact ReadOnly|]. exists (get_reg S64 RAX v),root,src.
   rewrite <- Base. exact (conj Param (conj Member (conj Region (conj Lo (conj Hi Readable))))).
 Qed.

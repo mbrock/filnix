@@ -45,10 +45,10 @@ Theorem store_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_cont
   chain md (call_machine c) cs s u links -> body pm rc s st u -> exit_area rc s u ->
   (forall next, lreachable ge lo l next -> located_operands lo next) ->
   placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
-  (forall last t addr val obj, let next := cursor f last locals cs b rest j (store_bytes m addr (operand_size z) val) fuel in
+  (forall last t addr val id obj, let next := cursor f last locals cs b rest j (store_bytes m addr (operand_size z) val) fuel in
     local_path ge lo [] l next -> chain md (call_machine c) cs s t links -> body pm rc s last t ->
     mapped t = mapped u -> (forall y, bytes t y = write_at z (bytes u) addr val y) ->
-    K lw -> object_region lw (m_regions m) = Some obj -> r_life obj = Live ->
+    lw = Values.addr id -> K id -> object_region id (m_regions m) = Some obj -> r_life obj = Live ->
     lw <= addr -> addr + operand_size z <= r_end obj ->
     run (cut (pc + length lines)%nat) next (pc + length lines)%nat t) -> run false first pc u.
 Proof.
@@ -80,9 +80,9 @@ Proof.
     + intros at' Between. apply Inside. change (i < at' < i + length tail)%nat in Between.
       change (i + length tail = pc + length lines)%nat in End.
       unfold lines,checked_lines in End |- *. rewrite !length_app in End |- *. lia.
-    + intros Allowed y Reserved. destruct (Range Allowed) as (obj & Kb & Found & Alive & Lo & Hi).
+    + intros Allowed y Reserved. destruct (Range Allowed) as (id & obj & EqId & Kb & Found & Alive & Lo & Hi).
       specialize (Apart y (protect_reserved _ _ _ _ _ _ _ Reserved) _ _ Kb Found). unfold operand_size. lia.
     + intros val out next More Saved State Mapping WriteOK Allowed. fold tail. rewrite End.
-      destruct (Range Allowed) as (obj & Kb & Found & Alive & Lo & Hi).
-      apply (Exit last out (get_reg S64 RAX t) val obj); assumption.
+      destruct (Range Allowed) as (id & obj & EqId & Kb & Found & Alive & Lo & Hi).
+      apply (Exit last out (get_reg S64 RAX t) val id obj); assumption.
 Qed.

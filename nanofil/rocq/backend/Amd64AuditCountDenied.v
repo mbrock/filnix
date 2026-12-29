@@ -30,8 +30,8 @@ Inductive restriction := MissingGrant | ReadGrant | FreedGrant.
 
 Definition restricted_region kind :=
   match kind with
-  | FreedGrant => mkRegion 8192 8192 Heap Freed
-  | _ => mkRegion 8192 8208 Heap Live
+  | FreedGrant => mkRegion (global_id 8192) 8192 Heap Freed
+  | _ => mkRegion (global_id 8192) 8208 Heap Live
   end.
 
 Definition restricted_memory kind :=
@@ -44,7 +44,7 @@ Definition restricted_flags kind :=
   match kind with MissingGrant => 0 | ReadGrant => 2 | FreedGrant => 4 end.
 
 Definition restricted_cap kind :=
-  match kind with MissingGrant => CNone | ReadGrant => Ro 8192 | FreedGrant => Obj 8192 end.
+  match kind with MissingGrant => CNone | ReadGrant => Ro (global_id 8192) | FreedGrant => Obj (global_id 8192) end.
 
 Definition restricted_machine kind n p :=
   let s := set_reg S64 RCX (restricted_base kind) (supply_address (repeat_machine n) p) in
@@ -57,17 +57,17 @@ Definition restricted_world kind n p :=
     (fun r => match r with RCX => restricted_cap kind | _ => CNone end).
 
 Example actual_free :
-  object_free_res 8192 8192 half_memory = Some (ok,restricted_memory FreedGrant).
+  object_free_res (global_id 8192) 8192 half_memory = Some (ok,restricted_memory FreedGrant).
 Proof. reflexivity. Qed.
 
 Lemma restricted_lookup kind b reg :
   object_region b (m_regions (restricted_memory kind)) = Some reg ->
-  b = 8192 /\ reg = restricted_region kind.
+  b = global_id 8192 /\ reg = restricted_region kind.
 Proof.
   cbn [m_regions restricted_memory object_region].
-  replace (r_base (restricted_region kind)) with 8192 by (destruct kind; reflexivity).
-  destruct (8192 =? b) eqn:Here; [|discriminate].
-  apply Z.eqb_eq in Here. intro Found. injection Found as <-. auto.
+  replace (r_id (restricted_region kind)) with (global_id 8192) by (destruct kind; reflexivity).
+  destruct (oid_eqb (global_id 8192) b) eqn:Here; [|discriminate].
+  apply oid_eqb_eq in Here. intro Found. injection Found as <-. auto.
 Qed.
 
 Lemma restricted_layout kind n p :
@@ -81,22 +81,22 @@ Proof.
   - rewrite TP. vm_compute. discriminate.
   - rewrite SP,TP. right. lia.
   - intros b reg Region. destruct (restricted_lookup kind _ _ Region) as [-> ->].
-    rewrite SP. right. lia.
+    rewrite SP. right. cbn [addr global_id]; lia.
   - intros b reg Region. destruct (restricted_lookup kind _ _ Region) as [-> ->].
-    rewrite TP. right. lia.
+    rewrite TP. right. cbn [addr global_id]; lia.
   - intros b reg d obj Region Other Apart.
     destruct (restricted_lookup kind _ _ Region) as [-> _].
     destruct (restricted_lookup kind _ _ Other) as [-> _]. contradiction.
   - intros b reg Region. destruct (restricted_lookup kind _ _ Region) as [-> ->].
     destruct kind; vm_compute; discriminate.
   - intros b reg Region. destruct (restricted_lookup kind _ _ Region) as [-> ->].
-    destruct kind; constructor; try reflexivity; try discriminate; lia.
+    destruct kind; constructor; try reflexivity; try discriminate; cbn [addr global_id]; lia.
   - intros r [<-|[]]. destruct kind.
     + apply EmptyRoot.
     + exact (RegionRoot (restricted_memory ReadGrant) (fun _ => true)
-        8192 (restricted_region ReadGrant) eq_refl).
+        (global_id 8192) (restricted_region ReadGrant) eq_refl).
     + exact (RegionRoot (restricted_memory FreedGrant) (fun _ => false)
-        8192 (restricted_region FreedGrant) eq_refl).
+        (global_id 8192) (restricted_region FreedGrant) eq_refl).
 Qed.
 
 (** ## Excluding every attempt

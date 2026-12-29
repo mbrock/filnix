@@ -80,7 +80,7 @@ Qed.
 Section Return.
 Context {functions : FileCall.table} {result : FileCall.exit_contract}
   (md : Syntax.module) (c : function_call) {rt code} (a : addresses rt code)
-  (ge : genv) (lo : layout) (rc : rctx) (f : func) (st : store) (locals : list (name * option Z))
+  (ge : genv) (lo : layout) (rc : rctx) (f : func) (st : store) (locals : list (name * option oid))
   (b : name) (m : Memory.mem) (fuel : Z) (u : machine).
 Let s := call_machine c.
 Let e := view (lo_place lo f) st.
@@ -112,7 +112,7 @@ Proof.
 Qed.
 
 Context (Area : exit_area rc s u) (Frame : frame rc s u) (Entry : call_function c = f)
-  (External : returns_outside a c) (K : Z -> Prop) (ro : Z -> bool) (arrays : Z -> Z)
+  (External : returns_outside a c) (K : oid -> Prop) (ro : oid -> bool) (arrays : oid -> Z)
   (Heap : private_heap s K m ro arrays u).
 
 Lemma numbers prefix k h v z x y :

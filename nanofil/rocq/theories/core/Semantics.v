@@ -221,7 +221,7 @@ Inductive point : Type :=
 Record frame : Type := mkFrame {
   fr_fn : func;
   fr_env : env;
-  fr_locals : list (name * option Z);
+  fr_locals : list (name * option oid);
   fr_doomed : option reason;
   fr_at : point
 }.
@@ -345,7 +345,7 @@ Definition phis_env (ge : genv) (phis : list phi) (from : option name) (e0 : env
     data bytes, and shadow capabilities remain in memory, while its
     region bounds become empty and its state becomes [Freed] so any
     later access through a dangling stack pointer traps. *)
-Definition invalidate_locals (locals : list (name * option Z)) (m : mem) : option mem :=
+Definition invalidate_locals (locals : list (name * option oid)) (m : mem) : option mem :=
   fold_left (fun acc l =>
                let* m := acc in
                match snd l with
@@ -354,7 +354,7 @@ Definition invalidate_locals (locals : list (name * option Z)) (m : mem) : optio
                    let* reg := object_region base (m_regions m) in
                    match r_kind reg, r_life reg with
                    | Stack, Live =>
-                       let* rs := replace_region base (mkRegion base base Stack Freed)
+                       let* rs := replace_region base (mkRegion base (addr base) Stack Freed)
                                                  (m_regions m) in
                        Some (mkMem (m_bytes m) rs (m_aux m))
                    | _, _ => None
@@ -582,10 +582,10 @@ Definition returned_env (r : call_result) (o : outcome) (e : env) : option env :
     [[core-subset|core subset]] or on a fixed-register instruction
     whose results only the machine knows. *)
 Inductive inst_out : Type :=
-| IContinue (e : env) (locals : list (name * option Z)) (m : mem)
+| IContinue (e : env) (locals : list (name * option oid)) (m : mem)
 | IStop (o : outcome)
 | ICall (f : func) (xs : list word * list word) (pd : pending)
-| IFresh (q : alloc_req) (k : Z -> env * list (name * option Z) * mem)
+| IFresh (q : alloc_req) (k : Z -> env * list (name * option oid) * mem)
 | ICallOutside (f : name).
 
 (** Given a destination temporary name, a partial operation result
@@ -726,13 +726,13 @@ Definition inst_step (ge : genv) (fr : frame) (m : mem) (i : inst) : option inst
       match lookup x locals with
       | Some None =>
           let q := local_req size in
-          Some (IFresh q (fun base => (e, put x (Some base) locals, allocated m q base)))
+          Some (IFresh q (fun base => (e, put x (Some (new_id m base)) locals, allocated m q base)))
       | _ => None
       end
   | Let d A (CheckLocal x off size r al) [] =>
       let* slot := lookup x locals in
       let* base := slot in
-      let a := base + off in
+      let a := addr base + off in
       let* chk := access_res m a (Obj base) size r al in
       Some (bind_res d (checked_res chk (WPtr (mkPtr a (Obj base)))) e locals m)
   | Flight d o args lw =>
@@ -971,7 +971,7 @@ Definition returned_data (m : mem) (x : word) : option (list word + reason) :=
         | Freed => Some (inr OutOfBounds)
         | Live =>
             if negb (a mod 8 =? 0) then Some (inr Misaligned)
-            else if a <? base then Some (inr OutOfBounds)
+            else if a <? addr base then Some (inr OutOfBounds)
             else Some (inl (data_words m a (Z.to_nat (Z.max 0 (r_end r - a) / 8))))
         end
     | CNone => Some (inr NullCapability)
@@ -1105,7 +1105,7 @@ Definition step (ge : genv) (c : config) : step_result :=
       | _ =>
           if negb (forallb snapshot_word xs) then Stuck "snapshot" else
           let q := heap_req 16 (8 * Z.of_nat (length xs)) in
-          Fresh q (fun base => enter (WPtr (mkPtr base (Ro base)))
+          Fresh q (fun base => enter (WPtr (mkPtr base (Ro (new_id m base))))
                                      (snapshot_values xs base (allocated m q base)))
       end
   | Enter l from =>

@@ -29,7 +29,7 @@ Proof.
 Qed.
 
 Section Consume.
-Context (md : Syntax.module) (ge : genv) (f : func) (st : store) (locals : list (name * option Z))
+Context (md : Syntax.module) (ge : genv) (f : func) (st : store) (locals : list (name * option oid))
   (cs : list (lframe * pending)) (b d q : name) (k : class) (rest : list inst) (j : jump) (m : mem) (fuel : Z) (p : ptr).
 Let lo := layout_of md.
 Let pm := lo_place lo f.

@@ -29,7 +29,7 @@ Definition store_marking_grant a w rt code pc p n need alignment :=
 Lemma marking_outside_objects a w rt code pc p n need alignment b obj :
   store_marking_grant a w rt code pc p n need alignment ->
   object_region b (m_regions (objects w)) = Some obj ->
-  p+n <= b-16 \/ Z.max b (r_end obj) <= p.
+  p+n <= Values.addr b-16 \/ Z.max (Values.addr b) (r_end obj) <= p.
 Proof.
   intros (-> & _ & _ & storage & _ & _ & _ & _ & Zone & _) Found.
   destruct Zone as (_ & _ & _ & _ & _ & Apart). exact (Apart _ _ Found).

@@ -196,7 +196,7 @@ Proof.
   unfold cap_access_res. intros c rs a size r al H.
   destruct c as [| base | base | f | n]; try discriminate H;
     destruct (object_region base rs) as [reg|]; try discriminate H;
-    destruct ((base <=? a) && (a + size <=? r_end reg)); try discriminate H;
+    destruct ((addr base <=? a) && (a + size <=? r_end reg)); try discriminate H;
     injection H as H.
   - exact (aligned_res_mod _ _ H).
   - destruct r; [exact (aligned_res_mod _ _ H) | discriminate H].
@@ -239,13 +239,13 @@ Proof.
   destruct c as [| base | base | f | n]; try discriminate H1.
   all: destruct (object_region base rs) as [reg|] eqn:E; try discriminate H1.
   all: pose proof (Hfit _ _ E) as Hend';
-    destruct ((base <=? raw_address A l1) && (raw_address A l1 + s1 <=? r_end reg)) eqn:B1; [|discriminate H1];
-    destruct ((base <=? raw_address A l2) && (raw_address A l2 + s2 <=? r_end reg)) eqn:B2; [|discriminate H2];
+    destruct ((addr base <=? raw_address A l1) && (raw_address A l1 + s1 <=? r_end reg)) eqn:B1; [|discriminate H1];
+    destruct ((addr base <=? raw_address A l2) && (raw_address A l2 + s2 <=? r_end reg)) eqn:B2; [|discriminate H2];
     apply andb_true_iff in B1 as [B1 B1']; apply andb_true_iff in B2 as [B2 B2'];
     apply Z.leb_le in B1, B1', B2, B2'.
   all: pose proof (Hpos l1); pose proof (Hpos l2); pose proof (Hpos off);
     pose proof (Hdiv l1); pose proof (Hdiv l2); pose proof (Hdiv off).
-  all: replace ((base <=? raw_address A off) && (raw_address A off + size <=? r_end reg)) with true
+  all: replace ((addr base <=? raw_address A off) && (raw_address A off + size <=? r_end reg)) with true
          by (symmetry; apply andb_true_iff; split; apply Z.leb_le; lia).
   - f_equal. apply aligned_res_ok. exact Hal.
   - destruct need; simpl; [f_equal; apply aligned_res_ok; exact Hal|].

@@ -23,15 +23,15 @@ Local Open Scope Z_scope.
 
 Definition trip_memory aux :=
   let m := mkMem zero_bytes
-    [mkRegion 8192 8208 Heap Live; mkRegion 24576 24592 Heap Live;
-     mkRegion 28672 28688 Heap Live]
-    (fun a => if negb (aux =? 0) && (a =? 8200) then Obj 28672 else CNone) in
+    [mkRegion (global_id 8192) 8208 Heap Live; mkRegion (global_id 24576) 24592 Heap Live;
+     mkRegion (global_id 28672) 28688 Heap Live]
+    (fun a => if negb (aux =? 0) && (a =? 8200) then Obj (global_id 28672) else CNone) in
   let m := store_bytes m 8192 8 37 in
   let m := store_bytes m 8200 8 28680 in
   store_bytes m 24584 8 95.
 
 Definition trip_args dst cap slot :=
-  [WPtr (mkPtr dst (Obj 8192)); WPtr (mkPtr 24584 cap); WPtr (mkPtr slot (Obj 8192))].
+  [WPtr (mkPtr dst (Obj (global_id 8192))); WPtr (mkPtr 24584 cap); WPtr (mkPtr slot (Obj (global_id 8192)))].
 
 (** The compiler emits one static description for each access.
     We use the address passed in RDX to find its size, rights
@@ -49,7 +49,7 @@ Qed.
 Definition trip_denial m t why :=
   let address := get_reg S64 RDI t in
   let lower := get_reg S64 RSI t in
-  let c := if lower =? 0 then CNone else Obj lower in
+  let c := if lower =? 0 then CNone else Obj (global_id lower) in
   let matches := fun k =>
     match symbol_address trip_runtime (check_origin_label "round_trip" k) with
     | Some a => a =? get_reg S64 RDX t
@@ -122,26 +122,26 @@ Definition trip_agrees hs dst cap slot aux mark prefix result after :=
 Definition trip_written aux cap := stored_mem (trip_memory aux) 8200 (mkPtr 24584 cap).
 
 Example trip_ir_reuses_array hs :
-  trip_agrees hs 8200 (Obj 24576) 8200 12288 0 7%positive
-    (Ret (WInt 95)) (trip_written 12288 (Obj 24576)).
+  trip_agrees hs 8200 (Obj (global_id 24576)) 8200 12288 0 7%positive
+    (Ret (WInt 95)) (trip_written 12288 (Obj (global_id 24576))).
 Proof. vm_compute. repeat split; discriminate. Qed.
 
 Example trip_ir_calls_both_helpers hs :
-  trip_agrees hs 8200 (Obj 24576) 8200 0 1 7%positive
-    (Ret (WInt 95)) (trip_written 0 (Obj 24576)).
+  trip_agrees hs 8200 (Obj (global_id 24576)) 8200 0 1 7%positive
+    (Ret (WInt 95)) (trip_written 0 (Obj (global_id 24576))).
 Proof. vm_compute. repeat split; discriminate. Qed.
 
 (** The store guard stops the first case before either word
     changes. In the other two cases both words are visible by
     the time the failing load requests its check. *)
 Example trip_ir_past_destination hs :
-  trip_agrees hs 8208 (Obj 24576) 8200 0 1 1%positive
+  trip_agrees hs 8208 (Obj (global_id 24576)) 8200 0 1 1%positive
     (Trap OutOfBounds) (trip_memory 0).
 Proof. vm_compute. repeat split; discriminate. Qed.
 
 Example trip_ir_unaligned_slot hs :
-  trip_agrees hs 8200 (Obj 24576) 8193 0 1 3%positive
-    (Trap Misaligned) (trip_written 0 (Obj 24576)).
+  trip_agrees hs 8200 (Obj (global_id 24576)) 8193 0 1 3%positive
+    (Trap Misaligned) (trip_written 0 (Obj (global_id 24576))).
 Proof. vm_compute. repeat split; discriminate. Qed.
 
 Example trip_ir_missing_lower hs :

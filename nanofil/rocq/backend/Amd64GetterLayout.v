@@ -41,7 +41,7 @@ Definition local_lines d :=
 
 Definition local_extent d := (items_size (local_items d) + 7) / 8 * 8.
 
-Definition local_region d base := mkRegion base (base + local_extent d) GlobalData Live.
+Definition local_region d base := mkRegion (global_id base) (base + local_extent d) GlobalData Live.
 
 Definition local_object d := data_object_symbol (local_symbol d).
 Definition local_cache d := (".LpizlonatedGP_" ++ local_symbol d)%string.
@@ -56,7 +56,7 @@ Lemma local_layout d next globals regions :
   let base := align_up next (Z.max (local_alignment d) 16) in
   Run.layout (Some (next,globals,regions)) (local_item d) =
     Some (base + local_extent d + 16,
-          put (TAtom (local_symbol d)) (mkPtr base (object_cap base (local_readonly d))) globals,
+          put (TAtom (local_symbol d)) (mkPtr base (object_cap (global_id base) (local_readonly d))) globals,
           local_region d base :: regions).
 Proof. destruct d as [name [] al its]; reflexivity. Qed.
 

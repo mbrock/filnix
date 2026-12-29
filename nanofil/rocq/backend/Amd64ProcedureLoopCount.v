@@ -439,7 +439,7 @@ Qed.
 Definition permitted_write (e : write_event) :=
   let '(l,a,n,after) := e in
   l = count_store /\ 8192 <= a /\ a + 8 <= 8208 /\
-  access_res half_memory a (Obj 8192) 8 Write 1 = Some ok /\
+  access_res half_memory a (Obj (global_id 8192)) 8 Write 1 = Some ok /\
   0 <= n < size_modulus S64 /\ after = n.
 
 Lemma visits_permitted k : Forall permitted_write (visit_stores k).

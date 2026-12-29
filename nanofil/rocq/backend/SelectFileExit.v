@@ -54,7 +54,7 @@ Proof. intros c v o m H. split; [exact H|discriminate]. Qed.
 Section Exit.
 Context (E : OpenIR.effect).
 Context (w : world) (md : Syntax.module) (ge : genv) (c : function_call) (rc : rctx) (l : lconfig) (u : machine)
-  (K : Z -> Prop) (ro : Z -> bool) (arr : Z -> Z).
+  (K : oid -> Prop) (ro : oid -> bool) (arr : oid -> Z).
 Let s := call_machine c.
 Let m := lc_mem l.
 Let ls := lf_locals (lc_frame l).

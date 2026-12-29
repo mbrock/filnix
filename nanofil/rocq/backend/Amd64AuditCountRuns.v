@@ -75,7 +75,7 @@ Proof.
   apply (caller_byte_outside _ _ _ (execution_world _ _ _ _ _ _ _ Run)).
   unfold caller_byte, sp, thread, root_word. cbn [count_world initial count_bounds stack_depth].
   rewrite Stack,Thread. split; [exact Frame|]. split; [exact Link|].
-  intros root obj [<-|[]] _ Region. rewrite Base in Region |- *.
+  intros root obj [<-|[]] _ Region. rewrite Base .
   destruct (example_region _ _ Region) as [_ ->]. exact Payload.
 Qed.
 

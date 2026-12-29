@@ -16,14 +16,14 @@ Local Open Scope Z_scope.
     entries only. Boxed entries need separate storage for the box. *)
 Definition payload (m : mem) (b : byte_map) :=
   forall base obj, object_region base (m_regions m) = Some obj ->
-    forall x, base <= x < r_end obj -> b x = m_bytes m x /\ 0 <= m_bytes m x < 256.
+    forall x, addr base <= x < r_end obj -> b x = m_bytes m x /\ 0 <= m_bytes m x < 256.
 
-Definition in_array (arrays : Z -> Z) base obj x :=
-  arrays base <> 0 /\ arrays base <= x < arrays base + (r_end obj - base).
+Definition in_array (arrays : oid -> Z) base obj x :=
+  arrays base <> 0 /\ arrays base <= x < arrays base + (r_end obj - addr base).
 
-Definition outside (m : mem) (arrays : Z -> Z) x :=
+Definition outside (m : mem) (arrays : oid -> Z) x :=
   forall b obj, object_region b (m_regions m) = Some obj ->
-    (x < b - 16 \/ Z.max b (r_end obj) <= x) /\ ~ in_array arrays b obj x.
+    (x < addr b - 16 \/ Z.max (addr b) (r_end obj) <= x) /\ ~ in_array arrays b obj x.
 
 Definition shadow_word m ro (s : machine) array base a :=
   if array =? 0 then aux_at m a = CNone
@@ -40,15 +40,15 @@ Record heap m ro arrays s : Prop := {
   disjoint : separate_objects m;
   data_bytes : payload m (bytes s);
   data_mapped : forall b obj, object_region b (m_regions m) = Some obj ->
-    forall x, b <= x < r_end obj -> mapped s x = true;
+    forall x, addr b <= x < r_end obj -> mapped s x = true;
   array_field : forall b obj, object_region b (m_regions m) = Some obj ->
-    accessible S64 (b - 8) s = true /\ aux_address (bytes s) b = arrays b;
+    accessible S64 (addr b - 8) s = true /\ aux_address (bytes s) (addr b) = arrays b;
   array_space : forall b obj, object_region b (m_regions m) = Some obj ->
     forall x, in_array arrays b obj x -> forall d other,
       object_region d (m_regions m) = Some other ->
-      (x < d - 16 \/ Z.max d (r_end other) <= x) /\ (b <> d -> ~ in_array arrays d other x);
+      (x < addr d - 16 \/ Z.max (addr d) (r_end other) <= x) /\ (b <> d -> ~ in_array arrays d other x);
   shadows : forall b obj, object_region b (m_regions m) = Some obj ->
-    forall a, pointer_position b obj a -> shadow_word m ro s (arrays b) b a;
+    forall a, pointer_position (addr b) obj a -> shadow_word m ro s (arrays b) (addr b) a;
   full_ends_aligned : forall b obj, object_region b (m_regions m) = Some obj ->
     r_life obj = Live -> r_end obj mod 8 = 0
 }.
@@ -56,9 +56,9 @@ Record heap m ro arrays s : Prop := {
 (** The pointer load proofs use [shadow_at]. The same read also
     supplies the root that a later guard will need. *)
 Lemma pointer_shadow m ro arrays s base obj a symbols : heap m ro arrays s ->
-  object_region base (m_regions m) = Some obj -> pointer_position base obj a ->
+  object_region base (m_regions m) = Some obj -> pointer_position (addr base) obj a ->
   let lw := native_lower symbols (aux_at m a) in
-  shadow_at s base a lw /\ native_root m ro lw (aux_at m a).
+  shadow_at s (addr base) a lw /\ native_root m ro lw (aux_at m a).
 Proof.
   intros H Found Pos. destruct (array_field _ _ _ _ H _ _ Found) as [Map Eq].
   pose proof (shadows _ _ _ _ H _ _ Found _ Pos) as Slot.
@@ -96,8 +96,8 @@ Proof.
   - rewrite Regions. exact (array_space _ _ _ _ H).
   - rewrite Regions. intros b obj Found a Pos. pose proof (shadows _ _ _ _ H _ _ Found _ Pos) as Old.
     unfold shadow_word, aux_at in *. rewrite Aux. destruct (arrays b =? 0) eqn:E; [exact Old|].
-    apply Z.eqb_neq in E. assert (Eq : read_at S64 (bytes t) (arrays b + (a-b)) =
-      read_at S64 (bytes s) (arrays b + (a-b))).
+    apply Z.eqb_neq in E. assert (Eq : read_at S64 (bytes t) (arrays b + (a-addr b)) =
+      read_at S64 (bytes s) (arrays b + (a-addr b))).
     { apply read_at_agree. intros i R. cbn in R. apply (Same _ _ Found).
       unfold in_array, pointer_position in *. lia. }
     unfold accessible. rewrite Eq, Map. destruct Old as (L & U & M & Even & Root).
@@ -118,9 +118,9 @@ Qed.
 
 Lemma checked_range m ro lw c a n r al : native_root m ro lw c ->
   access_res m a c n r al = Some ok ->
-  exists obj, object_region lw (m_regions m) = Some obj /\ lw <= a /\ a+n <= r_end obj.
+  exists i obj, lw = addr i /\ object_region i (m_regions m) = Some obj /\ lw <= a /\ a+n <= r_end obj.
 Proof.
-  intros [|b obj Found] Pass; [discriminate|]. exists obj. split; [exact Found|].
+  intros [|b obj Found] Pass; [discriminate|]. exists b, obj. split; [reflexivity|]. split; [exact Found|].
   exact (access_bounds _ _ _ _ _ _ _ _ Found Pass).
 Qed.
 
@@ -128,7 +128,7 @@ Lemma scalar_load m ro arrays s lw c a z al : heap m ro arrays s -> native_root 
   access_res m a c (Z.of_nat (size_bytes z)) Read al = Some ok ->
   accessible z a s = true /\ read_at z (bytes s) a = load_bytes m a (Z.of_nat (size_bytes z)).
 Proof.
-  intros H Root Pass. destruct (checked_range _ _ _ _ _ _ _ _ Root Pass) as (obj & Found & Lo & Hi).
+  intros H Root Pass. destruct (checked_range _ _ _ _ _ _ _ _ Root Pass) as (i0 & obj & -> & Found & Lo & Hi).
   split.
   - apply all_mapped_spec. intros i R. apply (data_mapped _ _ _ _ H _ _ Found). lia.
   - pose proof (data_bytes _ _ _ _ H _ _ Found) as Data. transitivity (read_at z (m_bytes m) a).
@@ -141,7 +141,7 @@ Lemma scalar_store m ro arrays s lw c a z al v : heap m ro arrays s -> native_ro
   accessible z a s = true /\ heap (store_bytes m a (Z.of_nat (size_bytes z)) v) ro arrays
     (set_bytes (write_at z (bytes s) a v) s).
 Proof.
-  intros H Root Pass. destruct (checked_range _ _ _ _ _ _ _ _ Root Pass) as (obj & Found & Lo & Hi).
+  intros H Root Pass. destruct (checked_range _ _ _ _ _ _ _ _ Root Pass) as (i0 & obj & -> & Found & Lo & Hi).
   split; [apply all_mapped_spec; intros i R; apply (data_mapped _ _ _ _ H _ _ Found); lia|].
   apply (heap_update m ro arrays s _ (store_bytes m a (Z.of_nat (size_bytes z)) v) H eq_refl eq_refl).
   - split; [reflexivity|]. intros b other There x R. apply write_bytes_outside.

@@ -202,16 +202,16 @@ Qed.
 Local Open Scope Z_scope.
 
 Theorem local_access_decision m base region extent off n r al :
-  local_parameters off n al -> base mod al = 0 ->
-  object_region base (m_regions m) = Some region -> r_end region = base + extent ->
-  access_decision (access_res m (base+off) (Obj base) n r al) =
+  local_parameters off n al -> addr base mod al = 0 ->
+  object_region base (m_regions m) = Some region -> r_end region = addr base + extent ->
+  access_decision (access_res m (addr base+off) (Obj base) n r al) =
     Some (local_pass off extent n al).
 Proof.
   intros Params Base Region End.
   assert (Positive : 0 < al) by (destruct Params as (_ & _ & Align); lia).
   unfold access_res, cap_access_res. rewrite Region, End.
   unfold aligned_res. rewrite Z.add_mod, Base, Z.add_0_l, Z.mod_mod by lia.
-  destruct ((base <=? base+off) && (base+off+n <=? base+extent)) eqn:Bounds;
+  destruct ((addr base <=? addr base+off) && (addr base+off+n <=? addr base+extent)) eqn:Bounds;
     destruct (off mod al =? 0) eqn:Aligned;
     destruct (local_pass off extent n al) eqn:Pass; try reflexivity.
   all: first [apply andb_true_iff in Bounds; rewrite !Z.leb_le in Bounds
@@ -221,28 +221,29 @@ Proof.
              |rewrite (proj2 (local_pass_spec off extent n al Params) ltac:(lia)) in Pass; discriminate].
 Qed.
 
-Theorem local_guard_agrees rt hs cx b i id obj off n r al x need rest s m region :
+Theorem local_guard_agrees rt hs cx b i id obj off n r al x need rest s m key region :
   let base := local_start obj LocalPayload s in
   let guard := local_guard cx b i id off n r al in
   nm_find id (cx_locals cx) = Some obj ->
   local_bounds obj (cx_size cx) -> 0 <= ls_size obj < 2 ^ 31 ->
   local_parameters off n al -> covers_operand x need n r al ->
   frame_encodable cx -> local_frame cx s ->
-  object_region base (m_regions m) = Some region -> r_end region = base + ls_size obj ->
-  match access_res m (base+off) (Obj base) n r al with
+  addr key = base -> object_region key (m_regions m) = Some region -> r_end region = base + ls_size obj ->
+  match access_res m (base+off) (Obj key) n r al with
   | Some (RVal _) =>
       exists t, run_flow rt hs guard s = Some (None,t,[]) /\
         get_reg S64 RAX t = base + off /\
         get_reg S64 RDX t = local_start obj LocalShadow s + off /\
-        authorized m (Obj base) x need t /\
+        authorized m (Obj key) x need t /\
         run_flow rt hs (guard ++ rest) s = run_flow rt (advance hs guard) rest t
   | Some (RTrap _) => run_flow rt hs (guard ++ rest) s = None
   | _ => False
   end.
 Proof.
-  intros base guard Found Bounds Size Params Covers Enc Frame Region End.
+  intros base guard Found Bounds Size Params Covers Enc Frame Lower Region End.
   pose proof (local_aligned_start _ _ LocalPayload _ _ _ _ Params Bounds Frame) as Align.
-  pose proof (local_access_decision _ _ _ _ _ _ r _ Params Align Region End) as Agree.
+  rewrite <- Lower in End. fold base in Align. rewrite <- Lower in Align.
+  pose proof (local_access_decision m key region _ _ _ r _ Params Align Region End) as Agree. rewrite Lower in Agree.
   fold base in Agree.
   destruct (access_res _ _ _ _ _ _) as [[[]| |]|] eqn:Answer; try discriminate Agree.
   - injection Agree as Passed. symmetry in Passed.

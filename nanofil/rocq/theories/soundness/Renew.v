@@ -133,7 +133,7 @@ Proof.
   unfold access_res, cap_access_res in *.
   destruct c as [| base | base | f | n]; try discriminate H;
     destruct (object_region base (m_regions m1)) as [reg|] eqn:E; try discriminate H;
-    destruct ((base <=? raw_address A lo1) && (raw_address A lo1 + (hi1 - lo1) <=? r_end reg)) eqn:Eb;
+    destruct ((addr base <=? raw_address A lo1) && (raw_address A lo1 + (hi1 - lo1) <=? r_end reg)) eqn:Eb;
     try discriminate H;
     apply andb_true_iff in Eb as [E1 E2]; apply Z.leb_le in E1; apply Z.leb_le in E2;
     pose proof (object_region_base _ _ _ E) as Hbase.
@@ -142,15 +142,15 @@ Proof.
   (* Both capability kinds trap when the object has been freed. *)
   all: destruct (Hp _ _ E) as [E' | E']; [|
     rewrite E'; simpl; rewrite Hbase;
-    replace ((base <=? raw_address A off) && (raw_address A off + size <=? base)) with false
-      by (symmetry; apply andb_false_iff; destruct (Z.le_gt_cases base (raw_address A off));
+    replace ((addr base <=? raw_address A off) && (raw_address A off + size <=? addr base)) with false
+      by (symmetry; apply andb_false_iff; destruct (Z.le_gt_cases (addr base) (raw_address A off));
           [right; apply Z.leb_gt; lia | left; apply Z.leb_gt; lia]);
     exists (RTrap OutOfBounds), (RTrap OutOfBounds); split; [reflexivity|];
     unfold renew_res; rewrite Hc, E'; split; [reflexivity | discriminate]].
   (* If the object is unchanged, the renewed span still fits its bounds. *)
   all: pose proof (Hfit _ _ E') as Hend;
     rewrite E', (raw_address_within A lo1 off Hlo ltac:(lia));
-    replace ((base <=? raw_address A lo1 + (off - lo1)) && (raw_address A lo1 + (off - lo1) + size <=? r_end reg))
+    replace ((addr base <=? raw_address A lo1 + (off - lo1)) && (raw_address A lo1 + (off - lo1) + size <=? r_end reg))
       with true by (symmetry; apply andb_true_iff; split; apply Z.leb_le; lia).
   - injection H as H. rewrite (aligned_res_ok _ _ (Haligned _ (aligned_res_mod _ _ H))).
     exists ok, (RVal (WPtr p)). split; [reflexivity|]. split; [reflexivity | discriminate].
@@ -198,7 +198,7 @@ Qed.
 (** Renewing any pointer whose object has already been freed traps out
     of bounds on the freed object and never produces [[unchecked]]. *)
 Lemma renew_freed : forall m base reg A off size r al p,
-  object_region base (m_regions m) = Some (freed_region reg) -> r_base reg = base -> 0 < size ->
+  object_region base (m_regions m) = Some (freed_region reg) -> r_id reg = base -> 0 < size ->
   ptr_cap p = Obj base \/ ptr_cap p = Ro base ->
   exists chk rr, access_res m (raw_address A off) (ptr_cap p) size r al = Some chk /\
     renew_res chk p m = Some rr /\ forall why, rr <> RUnchecked why.
@@ -207,8 +207,8 @@ Proof.
   exists (RTrap OutOfBounds), (RTrap OutOfBounds).
   unfold access_res, cap_access_res, renew_res.
   destruct Hc as [Hc | Hc]; rewrite Hc, E; simpl; rewrite Hrb.
-  all: replace ((base <=? raw_address A off) && (raw_address A off + size <=? base)) with false
-         by (symmetry; apply andb_false_iff; destruct (Z.le_gt_cases base (raw_address A off));
+  all: replace ((addr base <=? raw_address A off) && (raw_address A off + size <=? addr base)) with false
+         by (symmetry; apply andb_false_iff; destruct (Z.le_gt_cases (addr base) (raw_address A off));
              [right; apply Z.leb_gt; lia | left; apply Z.leb_gt; lia]).
   all: split; [reflexivity | split; [reflexivity | discriminate]].
 Qed.
@@ -236,8 +236,8 @@ Proof.
   all: unfold access_res, cap_access_res in H1, H2.
   all: destruct (object_region base (m_regions ml)) as [regl|] eqn:El; try discriminate H1;
     destruct (object_region base (m_regions mh)) as [regh|] eqn:Eh; try discriminate H2;
-    destruct ((base <=? Ll) && (Ll + (hil - lol) <=? r_end regl)) eqn:Bl; try discriminate H1;
-    destruct ((base <=? Lh) && (Lh + (hih - loh) <=? r_end regh)) eqn:Bh; try discriminate H2;
+    destruct ((addr base <=? Ll) && (Ll + (hil - lol) <=? r_end regl)) eqn:Bl; try discriminate H1;
+    destruct ((addr base <=? Lh) && (Lh + (hih - loh) <=? r_end regh)) eqn:Bh; try discriminate H2;
     apply andb_true_iff in Bl as [Bl Bl']; apply andb_true_iff in Bh as [Bh Bh'];
     apply Z.leb_le in Bl, Bl', Bh, Bh';
     pose proof (object_region_base _ _ _ El) as Hrl; pose proof (object_region_base _ _ _ Eh) as Hrh.
@@ -247,13 +247,13 @@ Proof.
     | rewrite <- Hc; exact (renew_freed m base regl A lo (hi - lo) r al p E Hrl ltac:(lia) ltac:(auto))].
   (* as the low check saw it but freed since the high one: empty, so
      the low check could not have passed *)
-  all: try (subst regl; simpl in Bl'; lia).
+  all: try (subst regl; simpl in Bl'; rewrite Hrh in Bl'; lia).
   (* both as they were: one object, which holds the hull *)
   all: subst regh; destruct (Hfit _ _ E) as [Hb0 Hend].
   all: destruct (hull_address Al Ah A lol loh hih dl dh lo hi HAl HAh ltac:(lia) ltac:(lia) Hh He Hf Hsz)
          as [Xl Xh].
   all: unfold access_res, cap_access_res; rewrite E.
-  all: replace ((base <=? raw_address A lo) && (raw_address A lo + (hi - lo) <=? r_end regl)) with true
+  all: replace ((addr base <=? raw_address A lo) && (raw_address A lo + (hi - lo) <=? r_end regl)) with true
          by (symmetry; apply andb_true_iff; split; apply Z.leb_le; lia).
   (* aligned as the source it is aligned to *)
   all: assert (Ha : forall (aal aah : Z), Ll mod aal = 0 -> Lh mod aah = 0 ->
@@ -374,7 +374,7 @@ Proof.
   unfold access_res, cap_access_res, half_passes in *.
   destruct c as [| base | base | fn | n]; try discriminate H;
     destruct (object_region base (m_regions m1)) as [reg|] eqn:E; try discriminate H;
-    destruct ((base <=? raw_address A1 lo1) && (raw_address A1 lo1 + (hi1 - lo1) <=? r_end reg)) eqn:Ein;
+    destruct ((addr base <=? raw_address A1 lo1) && (raw_address A1 lo1 + (hi1 - lo1) <=? r_end reg)) eqn:Ein;
     try discriminate H;
     apply andb_true_iff in Ein as [Ein1 Ein2]; apply Z.leb_le in Ein1, Ein2;
     destruct (Hfit1 _ _ E) as [Hbase Hend]; pose proof (object_region_base _ _ _ E) as Hrb.
@@ -382,7 +382,7 @@ Proof.
      test's bound says what the check's bounds say. *)
   all: destruct (Hp _ _ E) as [E' | E']; rewrite E'.
   all: do 2 eexists; split; [reflexivity|]; split; [reflexivity|]; intros why.
-  all: rewrite (half_bound_agrees bd base (raw_address A1 lo1) (hi1 - lo1) (r_end reg) _ _ (hi - lo) _ _ _
+  all: rewrite (half_bound_agrees bd (addr base) (raw_address A1 lo1) (hi1 - lo1) (r_end reg) _ _ (hi - lo) _ _ _
                  ltac:(lia) ltac:(lia) ltac:(lia) ltac:(lia) Hf He ltac:(lia) Hb Hbd');
     [ first [exact (half_res_agrees _ false r _ al p why) | exact (half_res_agrees _ true r _ al p why)] | ].
   - (* an object, as it was: empty if freed *)
@@ -600,7 +600,7 @@ Qed.
 
 (** Every [[capability]] equals itself by [cap_eqb]. *)
 Lemma cap_eqb_refl : forall c, cap_eqb c c = true.
-Proof using Type. intros []; simpl; try apply Z.eqb_refl; try apply name_eqb_refl; reflexivity. Qed.
+Proof using Type. intros []; simpl; try apply oid_eqb_refl; try apply name_eqb_refl; reflexivity. Qed.
 
 (** Any [[renew]] accepted by the pass never steps to [[unchecked]] in a
     memory within the address space. Its operands share one capability,

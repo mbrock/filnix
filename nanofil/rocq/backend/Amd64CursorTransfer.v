@@ -131,7 +131,7 @@ Definition cursor_object s m pp base :=
     ptr_cap pp = object_cap base ro /\
     object_region base (m_regions m) = Some reg /\
     (r_end reg <= 2 ^ 48)%Z /\
-    header_at (cursor_lower s base) base reg ro.
+    header_at (cursor_lower s (addr base)) (addr base) reg ro.
 
 Definition cursor_grant m pp base a x need :=
   let sz := access_size_align x in
@@ -139,7 +139,7 @@ Definition cursor_grant m pp base a x need :=
   exists reg ro, ptr_cap pp = object_cap base ro /\
     object_region base (m_regions m) = Some reg /\
     r_life reg = Live /\ (need = Write -> ro = false) /\
-    (base <= a /\ a + fst sz <= r_end reg)%Z.
+    (addr base <= a /\ a + fst sz <= r_end reg)%Z.
 
 (** Only the object's header and the earlier spans connect
     the IR pointer to native memory. A successful test does
@@ -150,8 +150,8 @@ Theorem cursor_operand md f b k raw rest q x off need fa extra s m pp base :
   cursor_witness md f b k = Some (fa,extra) ->
   cursor_object s m pp base -> cursor_accepts m pp fa extra = true ->
   let a := raw_address (ptr_addr pp) off in
-  let pair := cursor_pair s base a in
-  get_reg S64 RCX pair = base /\
+  let pair := cursor_pair s (Values.addr base) a in
+  get_reg S64 RCX pair = addr base /\
   cursor_grant m pp base a x need /\
   operand_tests pair None x need.
 Proof.
@@ -162,10 +162,10 @@ Proof.
   { apply (cursor_fits m base reg); [rewrite Cap; destruct ro; auto|exact Region|lia|exact Fits]. }
   pose proof (cursor_permission_local _ _ _ _ _ _ _ _ _ _ _ _ _ _
     Here Raw Witness Fit Accepted) as Permit.
-  assert (Keep : get_reg S64 RCX pair = get_reg S64 RCX (cursor_lower s base)).
+  assert (Keep : get_reg S64 RCX pair = get_reg S64 RCX (cursor_lower s (Values.addr base))).
   { apply reloaded_lower. }
-  assert (Base : get_reg S64 RCX pair = base) by congruence.
-  assert (Input : guard_input pair m base (ptr_cap pp)).
+  assert (Base : get_reg S64 RCX pair = addr base) by congruence.
+  assert (Input : guard_input pair m (addr base) (ptr_cap pp)).
   { eapply preserved_input; [exact Keep|split; reflexivity|].
     rewrite Cap. exact (GuardObject _ _ _ _ _ Header Region). }
   assert (Address : get_reg S64 RAX pair = a).
@@ -178,7 +178,8 @@ Proof.
   split; [exact Base|]. split; [|exact Test].
   unfold cursor_grant. split; [exact Permit|].
   pose proof (native_live _ _ _ _ _ _ _ Size Base Input Test) as Live.
-  now rewrite Address in Live.
+  rewrite Address in Live. destruct Live as (i & obj & flag & _ & Eq & Rest).
+  assert (i = base) by (unfold object_cap in Eq, Cap; destruct ro,flag; congruence). subst i. now exists obj,flag.
 Qed.
 
 (** ## Finding the same instruction in the output
@@ -246,7 +247,7 @@ Qed.
     at each such visit is a separate obligation. *)
 
 Definition cursor_represents em p u m pp base fa extra :=
-  cursor_words em p u (ptr_addr pp) base /\
+  cursor_words em p u (ptr_addr pp) (addr base) /\
   cursor_object u m pp base /\ cursor_accepts m pp fa extra = true.
 
 Definition cursor_visit rt hs entry code s first em ac p fa extra x off need z n t :=
@@ -262,7 +263,7 @@ Definition cursor_visit rt hs entry code s first em ac p fa extra x off need z n
     forall m pp base, cursor_represents em p u m pp base fa extra ->
       word = ptr_addr pp /\
       cursor_grant m pp base a x need /\
-      full_transfer rt (hs n pc) l (cursor_pair u base a) t z addr need
+      full_transfer rt (hs n pc) l (cursor_pair u (Values.addr base) a) t z addr need
         (snd (access_size_align x)).
 
 (** The type and offset here come from the IR instruction.
@@ -312,7 +313,7 @@ Proof.
     destruct (cursor_operand _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
       Here Original Witness Object Accepted) as (_ & Grant & Tests).
     rewrite Address. split; [exact Grant|].
-    exact (Transfer (cursor_lower u base) Tests).
+    exact (Transfer (cursor_lower u (Values.addr base)) Tests).
 Qed.
 
 (** A proof that follows control flow forward can supply
@@ -330,7 +331,7 @@ Corollary cursor_visit_transfer rt hs entry code s first em ac p fa extra x off 
   a = raw_address (ptr_addr pp) off /\
   cursor_grant m pp base a x need /\
   exists l, nth_error code pc = Some l /\
-    full_transfer rt (hs n pc) l (cursor_pair u base a) t z addr need
+    full_transfer rt (hs n pc) l (cursor_pair u (Values.addr base) a) t z addr need
       (snd (access_size_align x)).
 Proof.
   intros steps pc addr a (_ & v & word & l & Seen & _ & Line & Address & More) At Input.

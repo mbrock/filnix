@@ -100,7 +100,7 @@ Definition byte_input :=
   set_reg S64 R10 8200 (set_reg S32 R11 byte_argument (access_state 8200 0)).
 
 Definition input_memory := mkMem (write_at S64 zero_bytes 8200 (34 * 256 + 17))
-  [mkRegion 8192 8208 Heap Live] (fun _ => CNone).
+  [mkRegion (global_id 8192) 8208 Heap Live] (fun _ => CNone).
 
 (** We start the evaluator at the entry block of the same function.
     The observation records the result temporary and the word
@@ -125,7 +125,7 @@ Definition observe_ir ge cfg f e :=
 
 Definition byte_ir ge cfg :=
   observe_ir ge cfg byte_round_trip
-    [(TAtom "p",WPtr (mkPtr 8200 (Obj 8192))); (TAtom "x",WInt byte_argument)].
+    [(TAtom "p",WPtr (mkPtr 8200 (Obj (global_id 8192)))); (TAtom "x",WInt byte_argument)].
 
 Definition observe_native hs code s :=
   match run_flow no_helpers hs code s with
@@ -197,7 +197,7 @@ Definition indexed_input :=
 (** The addition lands exactly eight bytes before the end of the
     object. The loaded word overwrites the original address. *)
 Example indexed_result ge cfg hs :
-  observe_ir ge cfg indexed_load [(TAtom "p",WPtr (mkPtr 8192 (Obj 8192)))] =
+  observe_ir ge cfg indexed_load [(TAtom "p",WPtr (mkPtr 8192 (Obj (global_id 8192))))] =
     observe_native hs indexed_lines indexed_input /\
   observe_native hs indexed_lines indexed_input =
     Some (Some (WInt (34 * 256 + 17)),34 * 256 + 17).

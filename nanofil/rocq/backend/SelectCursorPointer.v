@@ -23,7 +23,7 @@ Let lo := layout_of md.
 Let run := segment FileCall.owned result a hs ge lo (cuts os md)
   (rep os md (inv w md os a ge)).
 
-Lemma pointer_tail x c s st locals cs b lead trail rest j m next fuel d q p pc t (K : Z -> Prop) ro arrays base value none have :
+Lemma pointer_tail x c s st locals cs b lead trail rest j m next fuel d q p pc t (K : oid -> Prop) ro arrays base value none have :
   let f := fn x in let pm := lo_place lo f in let seq := Let d P VaArg [Tmp q] :: trail ++ rest in
   let l := cursor f st locals cs b (lead ++ seq) j m fuel in let cur := cursor f st locals cs b seq j m fuel in
   let after := cursor f (after_poll st t) locals cs b (lead ++ seq) j next fuel in
@@ -34,7 +34,7 @@ Lemma pointer_tail x c s st locals cs b lead trail rest j m next fuel d q p pc t
   prepared_insts lead = [] -> prepared_insts trail = [] -> lookup q (view pm st) = Some (WPtr p) ->
   cursor_read (lf_at (lc_frame cur)) (view pm st) m addr 8 Read ->
   aux_at m (ptr_addr p) = object_cap base (ro base) -> K base ->
-  get_reg S64 RAX t = addr -> get_reg S64 RDX t = (if arrays base =? 0 then 0 else arrays base + (addr-base)) ->
+  get_reg S64 RAX t = addr -> get_reg S64 RDX t = (if arrays base =? 0 then 0 else arrays base + (addr-Values.addr base)) ->
   va_arg_res P p m = Some (RVal value,next) -> m_regions next = m_regions m ->
   backed c t -> active_frame w md os a c s after t -> retained_on w md c after t K ro arrays ->
   demands w md K next ro t (lc_frame l) (get_reg S64 RBP t) [] -> suspended_demands w md c after t K ro ->

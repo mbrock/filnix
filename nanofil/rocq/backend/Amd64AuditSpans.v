@@ -64,7 +64,7 @@ Proof.
   pose proof (proj2 (native_permission _ _ _ _ _ _ _ Width Base Input) Pass) as Policy.
   split; [exact Policy|].
   destruct (native_live _ _ _ _ _ _ _ Width Base Input Policy)
-    as (obj & _ & _ & Found & _ & _ & _ & End).
+    as (id & obj & _ & _ & _ & Found & _ & _ & _ & End).
   pose proof (small_objects _ _ Layout _ _ Found). rewrite replay_address in End. lia.
 Qed.
 

@@ -51,9 +51,9 @@ Proof.
   unfold access_res, cap_access_res in *.
   destruct c as [|base|base|f|name]; try discriminate;
     destruct (object_region base (m_regions m)) as [r|]; try discriminate;
-    destruct ((base <=? a) && (a + n <=? r_end r)) eqn:Bounds; try discriminate;
+    destruct ((addr base <=? a) && (a + n <=? r_end r)) eqn:Bounds; try discriminate;
     rewrite andb_true_iff, !Z.leb_le in Bounds;
-    replace ((base <=? a) && (a + size <=? r_end r)) with true
+    replace ((addr base <=? a) && (a + size <=? r_end r)) with true
       by (symmetry; rewrite andb_true_iff, !Z.leb_le; lia).
   - now rewrite Aligned.
   - destruct rights, need; try discriminate; cbn [readonly_access_res]; now rewrite Aligned.

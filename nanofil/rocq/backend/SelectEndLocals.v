@@ -36,7 +36,7 @@ Proof.
       destruct (Installed _ _ Plan Ctx _ _ Member) as [Layout Known].
       destruct (existsb _ _) eqn:Later in Known; [destruct Known; congruence|].
       destruct Known as (d & Lookup & Bound & End & _ & Region & _). rewrite Found in Lookup. injection Lookup as <-.
-      split; [exact Bound|]. exists (a+n). split; [|exact Region].
+      split; [exact Bound|]. exists (addr a+n). split; [|exact Region].
       unfold layout_ok in Layout. destruct (storage _ _) as [[obj root]|]; [|discriminate].
       repeat rewrite andb_true_iff in Layout. assert ((0 <=? n) = true) by tauto. apply Z.leb_le in H0. lia.
 Qed.

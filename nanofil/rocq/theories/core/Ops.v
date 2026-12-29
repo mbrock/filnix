@@ -237,7 +237,7 @@ Definition half_passes (bd : bound) (m : mem) (b size : Z) (c : cap)
     (r : rights) (align : Z) : option (option bool) :=
   let test base ro :=
     let* reg := object_region base (m_regions m) in
-    Some (Some (half_bound bd b size base (r_end reg) (r_life reg)
+    Some (Some (half_bound bd b size (addr base) (r_end reg) (r_life reg)
                 && negb (rights_eqb r Write && ro)
                 && (b mod align =? 0))) in
   match c with
@@ -636,7 +636,7 @@ Definition op_res_int (o : op) (k : class) (xs : list word) (m : mem) : option o
       if max_allocation_size <? size then Some (OpRes (RTrap TooBig) m)
       else
         let q := heap_req align size in
-        Some (OpAlloc q (fun base => (WPtr (mkPtr base (Obj base)), allocated m q base)))
+        Some (OpAlloc q (fun base => (WPtr (mkPtr base (Obj (new_id m base))), allocated m q base)))
   | Check lo hi r al, A, [WPtr p] =>
       let* chk := access_res m (raw_address (ptr_addr p) lo) (ptr_cap p) (hi - lo) r al in
       Some (OpRes (checked_res chk (WPtr p)) m)
@@ -689,7 +689,7 @@ Definition op_res_int (o : op) (k : class) (xs : list word) (m : mem) : option o
         let* reg := object_region base (m_regions m) in
         let l := raw_address (ptr_addr p) lo in
         let h := raw_address (ptr_addr p) hi in
-        Some (OpRes (RVal (WInt (if (base <=? l) && (l <? h) && (h <=? r_end reg)
+        Some (OpRes (RVal (WInt (if (addr base <=? l) && (l <? h) && (h <=? r_end reg)
                                  then 1 else 0))) m) in
       match ptr_cap p with
       | Obj base | Ro base => span base

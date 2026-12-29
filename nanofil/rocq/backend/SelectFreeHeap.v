@@ -22,31 +22,31 @@ Proof.
     objects_fit (m_regions m') /\ freed_empty (m_regions m')).
   { intros b obj Found Keep. unfold object_free_res. destruct (ptr_addr p =? 0); [now intros [= ->]|].
     rewrite Found. destruct (negb (kind_eqb (r_kind obj) Heap)); [discriminate|].
-    destruct (negb (ptr_addr p =? b)); [discriminate|].
+    destruct (negb (ptr_addr p =? addr b)); [discriminate|].
     destruct (r_life obj) eqn:Life; try discriminate.
     destruct (replace_region _ _ _) as [rs|] eqn:Change; [|discriminate]. intros [= <-].
     destruct Keep as [Bad|Keep]; [congruence|].
     pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Image b obj Keep Found)) as Range.
     split; intros d r At; cbn [m_regions] in At; rewrite (object_region_replace _ _ _ _ d Change eq_refl) in At;
-      destruct (Z.eqb_spec d b); subst; try solve [exact (Fit _ _ At)|exact (Empty _ _ At)].
+      destruct (oid_eqb d b) eqn:E; try (apply oid_eqb_eq in E; subst d); try solve [exact (Fit _ _ At)|exact (Empty _ _ At)].
     - injection At as <-. cbn [r_end]. lia.
     - injection At as <-. reflexivity. }
   destruct Home as [[[Root Keep]|(b & obj & Found & Life & _ & E & _)]|(n & E & _)].
   - remember (ptr_cap p) as cap. destruct Root as [|b obj Found].
     + cbn [cap_free_res] in Free. destruct (_ =? _) in Free; [injection Free as <-; auto|discriminate].
-    + apply (Obj b obj Found); destruct (ro b); simpl in *; intuition discriminate.
+    + destruct Keep as [Bad|(i & Eq & Ki)]; [destruct (ro b); discriminate|]. assert (i = b) by (unfold object_cap in Eq; destruct (ro b), (ro i); congruence). subst i. apply (Obj b obj Found); destruct (ro b); simpl in *; intuition discriminate.
   - rewrite E in Free. apply (Obj b obj Found); [now left|now destruct (ro b)].
   - rewrite E in Free. cbn [cap_free_res] in Free. destruct (_ =? _) in Free; [injection Free as <-; auto|discriminate].
 Qed.
 
 Lemma region_after p m m' b obj : free_res (WPtr p) m = Some (ok,m') ->
   object_region b (m_regions m) = Some obj -> object_region b (m_regions m') = Some obj \/
-  (r_kind obj = Heap /\ r_life obj = Live /\ object_region b (m_regions m') = Some (mkRegion b b Heap Freed)).
+  (r_kind obj = Heap /\ r_life obj = Live /\ object_region b (m_regions m') = Some (mkRegion b (addr b) Heap Freed)).
 Proof.
   intros Free Found. destruct (free_res_frees _ _ _ _ Free) as [->|(d & r & At & Kind & Life & Change & _)].
   - now left.
-  - rewrite (object_region_replace _ _ _ _ b Change eq_refl). destruct (Z.eqb_spec b d); [|now left].
-    subst d. rewrite Found in At. injection At as <-. now right.
+  - rewrite (object_region_replace _ _ _ _ b Change eq_refl). destruct (oid_eqb b d) eqn:E; [|now left].
+    apply oid_eqb_eq in E. subst d. rewrite Found in At. injection At as <-. now right.
 Qed.
 
 Lemma lower_after w K m m' ro v t lw cap p : free_res (WPtr p) m = Some (ok,m') ->

@@ -79,19 +79,20 @@ Theorem pointer_read_segment {OutsideStep : OpenIR.effect} {result : FileCall.ex
   let lines := flat_map (pointer_load_effect cx b index) [AuxRead;LowerResolve;AddressRead] in
   unique_labels code = true -> placed_at code pc lines ->
   (forall j, (pc < j < pc + List.length lines)%nat -> cut j = false) ->
-  retained_on w md c l u K ro arrays -> lower_on K m ro u base cap ->
-  bytes s = bytes u -> mapped s = mapped u -> get_reg S64 RAX s = x -> get_reg S64 RCX s = base ->
+  retained_on w md c l u K ro arrays -> lower_on K m ro u (addr base) cap ->
+  bytes s = bytes u -> mapped s = mapped u -> get_reg S64 RAX s = x -> get_reg S64 RCX s = addr base ->
   In p (next_uses (lf_at lf)) -> lookup p (view (lo_place lo (lf_fn lf)) (lf_store lf)) = Some (WPtr (mkPtr raw cap)) ->
   access_res m x cap 8 Read 8 = Some ok ->
   (forall t lw, unchanged s t RAX -> get_reg S64 RAX t = load_bytes m x 8 -> get_reg S64 RCX t = lw ->
     lower_on K m ro u lw (aux_at m x) ->
-    (aux_at m x = CNone \/ arrays base <> 0 /\ read_at S64 (bytes u) (arrays base + (x-base)) = lw) ->
+    (aux_at m x = CNone \/ arrays base <> 0 /\ read_at S64 (bytes u) (arrays base + (x-addr base)) = lw) ->
     run (cut (pc + List.length lines)%nat) l (pc + List.length lines)%nat t) -> run false l pc s.
 Proof.
   intros run lf m lines Unique Here Open State Root Bytes Map A C Use Value Pass Done.
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
   destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ Heap Root ltac:(lia) Pass)
-    as (obj & Live & Found & Low & High & Cap).
+    as (id & obj & SameId & Live & Found & Low & High & Cap).
+  assert (id = base) by (destruct id,base; cbn in SameId; congruence). subst id.
   pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap base obj Live Found)) as Range.
   pose proof (proj2 (array_on _ _ _ _ _ Heap base obj Live Found)) as Eq.
   destruct (retained_shadow _ _ _ _ _ _ _ _ 8 _ Heap Root ltac:(lia) Pass) as (lw & Shadow & Lower & Direct).
@@ -100,7 +101,7 @@ Proof.
   change (List.length lines) with 17%nat in Open,Done.
   destruct (placed_split code pc (pointer_load_effect cx b index AuxRead ++ pointer_load_effect cx b index LowerResolve)
     (pointer_load_effect cx b index AddressRead) Here) as [Prefix Tail].
-  refine (shadow_segment a c lo l hs ge cut rep cx b index pc s base x lw Unique Prefix _ A C Range _ _ _ _ _).
+  refine (shadow_segment a c lo l hs ge cut rep cx b index pc s (addr base) x lw Unique Prefix _ A C Range _ _ _ _ _).
   - change (forall j, (pc < j < pc + 15)%nat -> cut j = false). intros. apply Open. lia.
   - eapply shadow_kept; eassumption.
   - rewrite Bytes,Eq. destruct Direct as [Null|(_ & Word & Even)]; [contradiction|auto].

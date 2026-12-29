@@ -27,7 +27,7 @@ Definition in_area a w zone p width need al :=
   | Header =>
       need = Read /\ exists root reg,
         In root (root_registers a) /\
-        object_region (root_word w root) (m_regions (objects w)) = Some reg /\
+        object_region (root_id w root) (m_regions (objects w)) = Some reg /\
         root_word w root - 16 <= p /\ p + width <= root_word w root
   | Payload => admitted_payload a w p width need al
   end.
@@ -84,6 +84,7 @@ Proof.
     pose proof (header_bounds _ _ _ _ Layout Obj) as Range.
     assert (size_modulus S64 = 2 ^ 64) by reflexivity.
     change (word_of _ _) with (wrap S64 (root_word w r + d)).
+    pose proof (root_address _ _ _ Layout Root).
     rewrite wrap_small by lia. split; [reflexivity|]. exists r,reg.
     split; [exact Root|]. split; [exact Obj|]. lia.
   - exact (proj1 (proj2 (origin_permitted _ _ _ Payload (Origin r d) n need al stack
@@ -170,7 +171,7 @@ Qed.
 
 Definition payload_cell w x :=
   exists b obj, object_region b (m_regions (objects w)) = Some obj /\
-    b <= x < r_end obj.
+    Values.addr b <= x < r_end obj.
 
 Lemma payload_area a w zone p width need al x :
   well_placed a w -> in_area a w zone p width need al ->
@@ -181,8 +182,11 @@ Proof.
   destruct zone.
   - destruct Placed as [Lo [Hi _]]. pose proof (frames_apart _ _ Layout b obj Found). lia.
   - destruct Placed as [Lo [Hi _]]. pose proof (threads_apart _ _ Layout b obj Found). lia.
-  - destruct Placed as (_ & r & reg & _ & Obj & Lo & Hi).
-    destruct (Z.eq_dec b (root_word w r)) as [Eq|Other]; [lia|].
+  - destruct Placed as (_ & r & reg & Root & Obj & Lo & Hi).
+    pose proof (root_address _ _ _ Layout Root).
+    destruct (Values.oid_eqb b (root_id w r)) eqn:Eq.
+    { apply Values.oid_eqb_eq in Eq. subst b. lia. }
+    apply Values.oid_eqb_neq in Eq as Other.
     pose proof (objects_apart _ _ Layout b obj _ reg Found Obj Other). lia.
   - exact (conj eq_refl Placed).
 Qed.

@@ -151,7 +151,7 @@ Theorem store_call_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_cont
   mapped_slots w outer K m u -> lock_state w (bytes u) (tls outer) = released -> tls u = tls s ->
   object_region base (m_regions m) = Some obj -> r_life obj = Live ->
   (forall K', demands w md K' m ro u (lc_frame l) (get_reg S64 RBP u) [] -> K' base) ->
-  (name = ensure_helper /\ reg64_at u RSI + 16 = base \/ name = barrier_helper) ->
+  (name = ensure_helper /\ reg64_at u RSI + 16 = addr base \/ name = barrier_helper) ->
   reaches mode c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
   (forall t K' arr, let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
     reaches mode c (S pc) t -> borrowed_storage w c name u t -> (forall d, K' d -> K d) -> K' base ->
@@ -177,9 +177,9 @@ Proof.
     { destruct Args as [[-> Arg]| ->].
       - destruct (ensure_ok _ _ H small u t ValidCall Call) as [Conv Reserve].
         specialize (Reserve m ro arrays obj). cbn zeta in Reserve. rewrite Arg in Reserve.
-        destruct (Reserve Hist Roots Objects Member Found Life) as (Nonzero & New & Stable).
+        destruct (Reserve base eq_refl Hist Roots Objects Member Found Life) as (Nonzero & New & Stable).
         eexists. split; [exact Conv|]. split; [exact New|]. split; [exact Stable|].
-        split; [intro; now rewrite Z.eqb_refl|discriminate].
+        split; [intro; now rewrite oid_eqb_refl|discriminate].
       - destruct (barrier_ok _ _ H u t ValidCall Call) as [Conv Preserve].
         destruct (Preserve small m ro arrays Hist Roots Objects) as [New Stable].
         exists arrays. split; [exact Conv|]. split; [exact New|]. split; [exact Stable|]. split; [discriminate|auto]. }

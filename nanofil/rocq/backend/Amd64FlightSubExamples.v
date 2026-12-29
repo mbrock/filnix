@@ -66,7 +66,7 @@ Proof. vm_compute. repeat split. Qed.
     reaches its last word. The same result holds for all four
     placements of the two operands. *)
 Example subtract_index_result ge cfg hs sp si :
-  let e := [(TAtom "p",WPtr (mkPtr 8208 (Obj 8192))); (TAtom "i",WInt 8)] in
+  let e := [(TAtom "p",WPtr (mkPtr 8208 (Obj (global_id 8192)))); (TAtom "i",WInt 8)] in
   let result := observe_native hs (lines subtract_index (index_context sp si))
                   (index_input sp si 8208 8) in
   observe_ir ge cfg (read_through subtract_index) e = result /\
@@ -74,7 +74,7 @@ Example subtract_index_result ge cfg hs sp si :
 Proof. destruct sp, si; vm_compute; split; reflexivity. Qed.
 
 Example copy_result ge cfg hs :
-  let e := [(TAtom "p",WPtr (mkPtr 8200 (Obj 8192))); (TAtom "i",WInt 8)] in
+  let e := [(TAtom "p",WPtr (mkPtr 8200 (Obj (global_id 8192)))); (TAtom "i",WInt 8)] in
   let s := index_input false true 8200 8 in
   let s := set_bytes (write_at S64 (bytes s) 4048 8192) s in
   let result := observe_native hs (lines CopyPointer copy_context) s in

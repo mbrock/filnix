@@ -8,7 +8,7 @@ From Backend Require SelectRuntime.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Definition pending f := map (fun xn => (fst xn, @None Z)) (local_objects f).
+Definition pending f := map (fun xn => (fst xn, @None Values.oid)) (local_objects f).
 
 Lemma undeclared f x n : In (x,n) (local_objects f) -> lookup x (pending f) = Some None.
 Proof.

@@ -76,7 +76,7 @@ Lemma inst_step_fresh_shape : forall ge fr m i q k,
   (exists d c al args, i = Let d c (Alloc al) args /\
      forall base, snd (fst (k base)) = fr_locals fr) \/
   (exists x size, i = LocalAlloc x size /\
-     forall base, snd (fst (k base)) = put x (Some base) (fr_locals fr)).
+     forall base, snd (fst (k base)) = put x (Some (new_id m base)) (fr_locals fr)).
 Proof.
   intros ge fr m i q k H. destruct i.
   1: destruct (special_let o) eqn:Es;

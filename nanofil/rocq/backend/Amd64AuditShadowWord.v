@@ -27,19 +27,19 @@ Local Open Scope Z_scope.
     protects the header. The additional shadow invariant
     protects the array words that carry box tags. *)
 
-Lemma know_array a w storage v obj :
+Lemma know_array a w storage v i obj :
   well_placed a w -> shadow_layout a w storage -> intact a w v ->
-  object_region (get_reg S64 RCX v) (m_regions (objects w)) = Some obj ->
+  addr i = get_reg S64 RCX v -> object_region i (m_regions (objects w)) = Some obj ->
   array_pointer v = array_base storage (get_reg S64 RCX v).
 Proof.
-  intros Layout Metadata Kept Found.
+  intros Layout Metadata Kept Eq Found. rewrite <- Eq.
   rewrite <- (initial_array _ _ _ Metadata _ _ Found).
   unfold array_pointer, aux_word, aux_field, aux_address, effective_address.
-  cbn [address_base address_displacement].
+  cbn [address_base address_displacement]. rewrite <- Eq.
   pose proof (header_bounds _ _ _ _ Layout Found) as Range.
   rewrite wrap_small by (unfold size_modulus; cbn; lia).
   replace (get_reg S64 RCX v + -8) with (get_reg S64 RCX v - 8) by lia.
-  f_equal. apply read_at_agree. intros i Inside.
+  f_equal. apply read_at_agree. intros off Inside.
   apply (proj2 (keep_headers _ _ _ _ Kept) _ _ Found). cbn in Inside. lia.
 Qed.
 
@@ -54,28 +54,29 @@ Proof.
   now rewrite Address, Base, Bytes.
 Qed.
 
-Lemma array_words a w storage u v obj :
+Lemma array_words a w storage u v i obj :
   let base := get_reg S64 RCX v in
   let p := get_reg S64 RAX v in
   well_placed a w -> shadow_layout a w storage -> intact a w v ->
   shadow_intact w storage v -> load_input v = load_input u -> has_array u ->
-  object_region base (m_regions (objects w)) = Some obj ->
+  addr i = base -> object_region i (m_regions (objects w)) = Some obj ->
   base <= p -> p+8 <= r_end obj ->
   array_base storage base <> 0 /\
   slot_pointer u = shadow_slot storage base p /\
   entry_word u = initial_entry w storage base p.
 Proof.
-  intros base p Layout Metadata Kept Stable Same [_ Present] Found Begin End.
+  intros base p Layout Metadata Kept Stable Same [_ Present] Eq Found Begin End.
   destruct (same_lookup_input _ _ Same) as (Array & Slot & Word).
-  rewrite Array, (know_array _ _ _ _ _ Layout Metadata Kept Found) in Present.
+  rewrite Array, (know_array _ _ _ _ _ _ Layout Metadata Kept Eq Found) in Present.
   apply Z.eqb_neq in Present. split; [exact Present|].
   assert (Exact : slot_pointer v = shadow_slot storage base p).
-  { unfold slot_pointer. rewrite (know_array _ _ _ _ _ Layout Metadata Kept Found).
+  { unfold slot_pointer. rewrite (know_array _ _ _ _ _ _ Layout Metadata Kept Eq Found).
     change (wrap S64 (shadow_slot storage base p) = shadow_slot storage base p).
+    fold base in Present. rewrite <- Eq in Present, Begin |- *.
     apply wrap_small. pose proof (slot_bounds _ _ _ _ _ _ Metadata Found Present Begin End).
     change (size_modulus S64) with (2^64). lia. }
   split; [now rewrite Slot|]. rewrite Word. unfold entry_word. rewrite Exact.
-  exact (slot_preserved _ _ _ _ _ _ Stable Found Present Begin End).
+  fold base in Present. rewrite <- Eq in Present, Begin |- *. exact (slot_preserved _ _ _ _ _ _ Stable Found Present Begin End).
 Qed.
 
 (** ## Two permitted addresses
@@ -111,8 +112,8 @@ Lemma array_authorized a w storage u v root :
 Proof.
   intros Layout Metadata Kept Stable Same Array Root Grant Target.
   destruct (pointer_region _ _ _ _ Layout Grant) as (obj & Found & Begin & End & _).
-  rewrite <- Root in Found, Begin.
-  destruct (array_words _ _ _ _ _ _ Layout Metadata Kept Stable Same Array Found Begin End)
+  rewrite <- Root in Begin. pose proof (root_address _ _ _ Layout (proj1 Grant)) as Eq. rewrite <- Root in Eq.
+  destruct (array_words _ _ _ _ _ _ _ Layout Metadata Kept Stable Same Array Eq Found Begin End)
     as (Present & Slot & _).
   exists root. split; [exact Root|]. split; [exact Grant|]. split; [exact Present|].
   exact (eq_trans Target Slot).
@@ -127,11 +128,11 @@ Lemma box_authorized a w storage u v root :
 Proof.
   intros Layout Metadata Kept Stable Same [[Array _] Tagged] Root Grant Target.
   destruct (pointer_region _ _ _ _ Layout Grant) as (obj & Found & Begin & End & Align).
-  rewrite <- Root in Found, Begin.
-  destruct (array_words _ _ _ _ _ _ Layout Metadata Kept Stable Same Array Found Begin End)
+  rewrite <- Root in Begin. pose proof (root_address _ _ _ Layout (proj1 Grant)) as Eq. rewrite <- Root in Eq.
+  destruct (array_words _ _ _ _ _ _ _ Layout Metadata Kept Stable Same Array Eq Found Begin End)
     as (Present & _ & Word).
   unfold direct_entry in Tagged. rewrite Word in Tagged. apply Z.eqb_neq in Tagged.
-  pose proof (tagged_slot _ _ _ Metadata _ _ _ Found Present Begin End Align Tagged) as Box.
+  specialize (tagged_slot _ _ _ Metadata _ _ (get_reg S64 RAX v) Found) as Tag. rewrite Eq in Tag. pose proof (Tag Present Begin End Align Tagged) as Box.
   exists root. split; [exact Root|]. split; [exact Grant|]. split; [exact Present|].
   split; [exact Tagged|]. split; [exact Box|]. rewrite Target. unfold box_pointer.
   rewrite Word. apply wrap_small.
@@ -148,12 +149,12 @@ Theorem metadata_inside a w storage v part :
 Proof.
   intros target Layout Metadata (root & Base & Grant & Present & Source).
   destruct (pointer_region _ _ _ _ Layout Grant) as (obj & Found & Begin & End & _).
-  rewrite <- Base in Found, Begin. fold target in Source.
+  rewrite <- Base in Begin. fold target in Source. pose proof (root_address _ _ _ Layout (proj1 Grant)) as Eq. rewrite <- Base in Eq. rewrite <- Eq in Present, Begin, Source.
   destruct part; cbn [metadata_source] in Source; try contradiction.
   - rewrite Source.
     destruct (slot_bounds _ _ _ _ _ _ Metadata Found Present Begin End) as (Lo & Hi).
     split; [exact Lo|]. split; [exact Hi|]. intros x Inside.
-    left. exists (get_reg S64 RCX v),obj. split; [exact Found|]. split; [exact Present|].
+    left. exists (root_id w root),obj. split; [exact Found|]. split; [exact Present|].
     unfold shadow_slot in Inside. unfold shadow_extent. lia.
   - destruct Source as (_ & Box & ->).
     destruct (box_zone _ _ _ Metadata _ Box) as (Lo & _ & Hi & _).

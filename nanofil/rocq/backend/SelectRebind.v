@@ -159,8 +159,8 @@ Proof.
     exact (conj Call (conj (same_heap _ _ _ V C U) Rest)).
   - intros K v t V C. destruct (Poll K v t V C) as [Call S]. exact (conj Call (survive _ _ _ _ _ V C S)).
   - intros K v t V C. destruct (Ensure K v t V C) as [Call E]. split; [exact Call|].
-    intros m ro a obj b H R Heap B O Live. apply roots_same in R.
-    destruct (E m ro a obj H R Heap B O Live) as (Nonzero & T & Keep).
+    intros m ro a obj b Eq H R Heap B O Live. apply roots_same in R.
+    destruct (E m ro a obj b Eq H R Heap B O Live) as (Nonzero & T & Keep).
     exact (conj Nonzero (conj T (kept _ _ _ _ _ _ _ _ _ _ _ V C H Heap T Keep))).
   - intros v t V C. destruct (Barrier v t V C) as [Call S]. split; [exact Call|].
     intro K. exact (survive _ _ _ _ _ V C (S K)).

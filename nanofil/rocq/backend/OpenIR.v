@@ -89,12 +89,12 @@ Qed.
     The original [[capability|capabilities]] come from the arguments and
     globals, including pointers loaded through readable slots. *)
 
-Inductive grows : Memory.mem -> list Z -> Memory.mem -> Prop :=
+Inductive grows : Memory.mem -> list oid -> Memory.mem -> Prop :=
 | grow_none m : grows m [] m
 | grow_heap m align size b bs m' :
     let q := heap_req align size in
     0 <= size <= max_allocation_size -> fresh m q b -> b + req_extent q <= 2^48 ->
-    grows (allocated m q b) bs m' -> grows m (b :: bs) m'.
+    grows (allocated m q b) bs m' -> grows m (new_id m b :: bs) m'.
 
 (** A caller that expects a 32-bit integer reads only the low 32 bits.
     The import must return that value with the high bits clear. As for
@@ -119,19 +119,19 @@ Definition E_safe : effect := fun ge site xs m o m' =>
     grows m born extended /\
     (forall s, In s (sources ++ writes) -> offered (ptr_cap (span_ptr s))) /\
     (forall b, In b releases -> offered (Obj b) /\ exists r,
-      object_region b (m_regions m) = Some r /\ r_kind r = Heap /\ r_life r = Live /\ b <= r_end r) /\
+      object_region b (m_regions m) = Some r /\ r_kind r = Heap /\ r_life r = Live /\ addr b <= r_end r) /\
     local_effect sources writes releases born extended m' /\
     LocatedMemory.canonical_memory m' /\ result_packet (site_result site) o ys /\
     Forall (word_authority sources born m) ys.
 
 Definition regions_ok m := objects_fit (m_regions m) /\ freed_empty (m_regions m).
-Definition bounded_bases m := forall b r, object_region b (m_regions m) = Some r -> b <= 2^48.
+Definition bounded_bases m := forall b r, object_region b (m_regions m) = Some r -> addr b <= 2^48.
 
 Lemma grows_memory m born m' : grows m born m' -> regions_ok m -> regions_ok m' /\
   (bounded_bases m -> bounded_bases m') /\
   (forall b r, object_region b (m_regions m) = Some r ->
     object_region b (m_regions m') = Some r /\ ~ In b born) /\
-  (forall b, In b born -> 0 < b < 2^64 /\ b <= 2^48).
+  (forall b, In b born -> 0 < addr b < 2^64 /\ addr b <= 2^48).
 Proof.
   intro G. induction G as [m|m align size base bs m' q Size Fresh End More IH]; intro Ok.
   - split; [exact Ok|]. simpl. intuition.
@@ -142,16 +142,16 @@ Proof.
       assert (0 <= (size + 15) / 16) by (apply Z.div_pos; lia). lia. }
     destruct IH as (Ok & Bases & Keep & New).
     { split; intros b r;
-        cbn [allocated m_regions object_region r_base]; destruct (base =? b) eqn:B;
-        try solve [apply Fit|apply Empty]; apply Z.eqb_eq in B; subst b;
-        intros [= <-]; try discriminate; auto. split; [lia|exact End]. }
+        cbn [allocated m_regions object_region r_id]; destruct (oid_eqb (new_id m base) b) eqn:B;
+        try solve [apply Fit|apply Empty]; apply oid_eqb_eq in B; subst b;
+        intros [= <-]; try discriminate; auto. split; [cbn [new_id addr]; lia|exact End]. }
     split; [exact Ok|]. split.
-    { intro Old. apply Bases. intros b r. cbn [allocated m_regions object_region r_base].
-      destruct (base =? b) eqn:B; [apply Z.eqb_eq in B; congruence|apply Old]. }
+    { intro Old. apply Bases. intros b r. cbn [allocated m_regions object_region r_id].
+      destruct (oid_eqb (new_id m base) b) eqn:B; [apply oid_eqb_eq in B; subst b; exact (fun _ => Bound)|apply Old]. }
     split.
-    + intros b r Found. assert (base <> b) by congruence.
-      specialize (Keep b r). cbn [allocated m_regions object_region r_base] in Keep.
-      destruct (base =? b) eqn:B; [apply Z.eqb_eq in B; contradiction|].
+    + intros b r Found. pose proof (unused_id m base Free). assert (new_id m base <> b) by congruence.
+      specialize (Keep b r). cbn [allocated m_regions object_region r_id] in Keep.
+      destruct (oid_eqb (new_id m base) b) eqn:B; [apply oid_eqb_eq in B; contradiction|].
       destruct (Keep Found). simpl. intuition.
     + intros b [<-|I]; auto.
 Qed.
@@ -189,10 +189,10 @@ Qed.
     lies above its end. Freeing it would move the end past the address
     limit, so we check the order of the bounds before release. *)
 Example inverted_region : let b := 2^48 + 1 in
-  objects_fit [mkRegion b 0 Heap Live] /\ ~ objects_fit [mkRegion b b Heap Freed].
+  objects_fit [mkRegion (global_id b) 0 Heap Live] /\ ~ objects_fit [mkRegion (global_id b) b Heap Freed].
 Proof.
   intros b. split.
-  - intros a r. cbn [object_region r_base]. destruct (b =? a) eqn:B; [|discriminate].
-    apply Z.eqb_eq in B. intros [= <-]. cbn [r_end]. unfold b in B. lia.
-  - intro Fit. specialize (Fit b (mkRegion b b Heap Freed) eq_refl). unfold b in Fit. cbn [r_end] in Fit. lia.
+  - intros a r. cbn [object_region r_id]. destruct (oid_eqb (global_id b) a) eqn:B; [|discriminate].
+    apply oid_eqb_eq in B. subst a. intros [= <-]. cbn [r_end addr global_id]. unfold b. lia.
+  - intro Fit. specialize (Fit (global_id b) (mkRegion (global_id b) b Heap Freed) eq_refl). unfold b in Fit. cbn [r_end] in Fit. lia.
 Qed.

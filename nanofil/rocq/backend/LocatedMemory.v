@@ -14,7 +14,7 @@ Definition canonical_environment ge :=
   (forall s p, In (s,p) (ge_globals ge) -> pointer_bound p) /\
   (forall x m r m', canonical_memory m -> ge_free ge x m = Some (r,m') -> canonical_memory m').
 
-Lemma allocated_bound m q b : fresh m q b -> pointer_bound (mkPtr b (Obj b)).
+Lemma allocated_bound m q b : fresh m q b -> pointer_bound (mkPtr b (Obj (new_id m b))).
 Proof. intros [B _]. unfold pointer_bound. cbn [ptr_addr]. lia. Qed.
 
 Lemma load_bound m a n : canonical_memory m -> 0 <= n -> 0 <= load_bytes m a n < 2^(8*n).

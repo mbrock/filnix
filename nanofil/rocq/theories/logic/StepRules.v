@@ -132,13 +132,13 @@ Lemma rule_alloc : forall ge f e ls l d k al args rest j cs m fuel size,
   step ge cfg{ f env: e locals: ls | at l { Let d k (Alloc al) args :: rest => j };
                stack: cs; mem: m; fuel: fuel } =
   Fresh (heap_req al size)
-        (fun base => cfg{ f env: e.[d := WPtr (mkPtr base (Obj base))] locals: ls | at l { rest => j };
+        (fun base => cfg{ f env: e.[d := WPtr (mkPtr base (Obj (new_id m base)))] locals: ls | at l { rest => j };
                          stack: cs; mem: allocated m (heap_req al size) base; fuel: fuel }).
 Proof.
   intros ge f e ls l d k al args rest j cs m fuel size Hx Hs.
   apply (rule_inst ge f e ls l _ rest j cs m fuel
     (IFresh (heap_req al size) (fun base =>
-      (e.[d := WPtr (mkPtr base (Obj base))], ls, allocated m (heap_req al size) base)))).
+      (e.[d := WPtr (mkPtr base (Obj (new_id m base)))], ls, allocated m (heap_req al size) base)))).
   - destruct k; cbn - [map2_option heap_req allocated max_allocation_size]; rewrite Hx;
       cbn - [heap_req allocated max_allocation_size];
       replace (max_allocation_size <? size) with false by (symmetry; apply Z.ltb_ge; exact Hs);
@@ -398,11 +398,11 @@ Proof. reflexivity. Qed.
     alignment. *)
 Lemma access_obj : forall m b reg a size r al,
   object_region b (m_regions m) = Some reg ->
-  b <= a -> a + size <= r_end reg -> a mod al = 0 ->
+  addr b <= a -> a + size <= r_end reg -> a mod al = 0 ->
   access_res m a (Obj b) size r al = Some ok.
 Proof.
   intros m b reg a size r al Hr H1 H2 H3. unfold access_res, cap_access_res. rewrite Hr.
-  replace ((b <=? a) && (a + size <=? r_end reg)) with true
+  replace ((addr b <=? a) && (a + size <=? r_end reg)) with true
     by (symmetry; apply andb_true_iff; split; [apply Z.leb_le | apply Z.leb_le]; lia).
   unfold aligned_res. rewrite H3. reflexivity.
 Qed.
@@ -413,12 +413,12 @@ Qed.
 Lemma access_read : forall m b reg c a size al,
   c = Obj b \/ c = Ro b ->
   object_region b (m_regions m) = Some reg ->
-  b <= a -> a + size <= r_end reg -> a mod al = 0 ->
+  addr b <= a -> a + size <= r_end reg -> a mod al = 0 ->
   access_res m a c size Read al = Some ok.
 Proof.
   intros m b reg c a size al [->| ->] Hr H1 H2 H3; [exact (access_obj _ _ _ _ _ _ _ Hr H1 H2 H3)|].
   unfold access_res, cap_access_res. rewrite Hr.
-  replace ((b <=? a) && (a + size <=? r_end reg)) with true
+  replace ((addr b <=? a) && (a + size <=? r_end reg)) with true
     by (symmetry; apply andb_true_iff; split; [apply Z.leb_le | apply Z.leb_le]; lia).
   cbn [readonly_access_res]. unfold aligned_res. rewrite H3. reflexivity.
 Qed.
@@ -439,7 +439,7 @@ Proof. intros m p lo hi r al H. cbn - [access_res raw_address]. rewrite H. refle
 Lemma op_half_check : forall m p1 p bd lo hi r al b reg,
   ptr_cap p1 = Obj b -> ptr_cap p = Obj b ->
   object_region b (m_regions m) = Some reg -> r_life reg = Live ->
-  b <= raw_address (ptr_addr p) lo -> raw_address (ptr_addr p) lo + (hi - lo) <= r_end reg ->
+  addr b <= raw_address (ptr_addr p) lo -> raw_address (ptr_addr p) lo + (hi - lo) <= r_end reg ->
   lo < hi -> r_end reg <= 2 ^ 63 -> raw_address (ptr_addr p) lo mod al = 0 ->
   op_res (HalfCheck bd lo hi r al) A [WPtr p1; WPtr p] m = Some (OpRes (RVal (WPtr p)) m).
 Proof.
@@ -447,9 +447,9 @@ Proof.
   assert (Hacc : access_res m (raw_address (ptr_addr p) lo) (Obj b) (hi - lo) r al = Some ok)
     by (eapply access_obj; eauto).
   cbn - [access_res raw_address half_passes]. rewrite H1, H2.
-  cbn [cap_eqb]. rewrite Z.eqb_refl, Hacc.
+  cbn [cap_eqb]. rewrite oid_eqb_refl, Hacc.
   unfold half_passes. rewrite Hr. cbn [option_map].
-  replace (half_bound bd (raw_address (ptr_addr p) lo) (hi - lo) b (r_end reg) (r_life reg)) with true.
+  replace (half_bound bd (raw_address (ptr_addr p) lo) (hi - lo) (addr b) (r_end reg) (r_life reg)) with true.
   - rewrite Hal, Z.eqb_refl. destruct r; reflexivity.
   - symmetry. unfold half_bound. rewrite Hl. destruct bd; [apply Z.leb_le; lia|].
     assert (Hn : 0 <= raw_address (ptr_addr p) lo < 2 ^ 63).
@@ -465,7 +465,7 @@ Qed.
 Lemma op_half_check_read : forall m p1 p bd lo hi al b reg,
   ptr_cap p1 = ptr_cap p -> ptr_cap p = Obj b \/ ptr_cap p = Ro b ->
   object_region b (m_regions m) = Some reg -> r_life reg = Live ->
-  b <= raw_address (ptr_addr p) lo -> raw_address (ptr_addr p) lo + (hi - lo) <= r_end reg ->
+  addr b <= raw_address (ptr_addr p) lo -> raw_address (ptr_addr p) lo + (hi - lo) <= r_end reg ->
   lo < hi -> r_end reg <= 2 ^ 63 -> raw_address (ptr_addr p) lo mod al = 0 ->
   op_res (HalfCheck bd lo hi Read al) A [WPtr p1; WPtr p] m = Some (OpRes (RVal (WPtr p)) m).
 Proof.
@@ -474,9 +474,9 @@ Proof.
   assert (Hacc : access_res m (raw_address (ptr_addr p) lo) (Ro b) (hi - lo) Read al = Some ok)
     by (eapply access_read; eauto).
   cbn - [access_res raw_address half_passes]. rewrite E, Hc.
-  cbn [cap_eqb]. rewrite Z.eqb_refl, Hacc.
+  cbn [cap_eqb]. rewrite oid_eqb_refl, Hacc.
   unfold half_passes. rewrite Hr. cbn [option_map].
-  replace (half_bound bd (raw_address (ptr_addr p) lo) (hi - lo) b (r_end reg) (r_life reg)) with true.
+  replace (half_bound bd (raw_address (ptr_addr p) lo) (hi - lo) (addr b) (r_end reg) (r_life reg)) with true.
   - rewrite Hal, Z.eqb_refl. reflexivity.
   - symmetry. unfold half_bound. rewrite Hl. destruct bd; [apply Z.leb_le; lia|].
     assert (Hn : 0 <= raw_address (ptr_addr p) lo < 2 ^ 63).
@@ -496,7 +496,7 @@ Lemma op_renew : forall m p1 p lo hi r al,
 Proof.
   intros m p1 p lo hi r al E H. cbn - [access_res raw_address cap_eqb]. rewrite E.
   replace (cap_eqb (ptr_cap p) (ptr_cap p)) with true
-    by (symmetry; destruct (ptr_cap p); cbn; try apply Z.eqb_refl; try apply term_eqb_refl; reflexivity).
+    by (symmetry; destruct (ptr_cap p); cbn; try apply oid_eqb_refl; try apply term_eqb_refl; reflexivity).
   rewrite H. reflexivity.
 Qed.
 
@@ -565,7 +565,7 @@ Proof. reflexivity. Qed.
     bounds and the address is aligned. *)
 Lemma access_ro_read : forall m b reg a size al,
   object_region b (m_regions m) = Some reg ->
-  b <= a -> a + size <= r_end reg -> a mod al = 0 ->
+  addr b <= a -> a + size <= r_end reg -> a mod al = 0 ->
   access_res m a (Ro b) size Read al = Some ok.
 Proof. intros. eapply access_read; eauto. Qed.
 

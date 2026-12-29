@@ -78,8 +78,8 @@ Proof.
   split; [intros x X; rewrite Mapped; now apply Back|]. split; [rewrite <- TLS,Bound; exact Limit|].
   split.
   - split.
-    2: { unfold kept_entries. cbn zeta. intros a b Path i I Nonzero j J Live obj Found. right. left. split; [exact Live|].
-         destruct (region_after _ _ _ _ _ Free Found) as [R|(_ & _ & R)]; eauto. }
+    2: { unfold kept_entries. cbn zeta. intros a b Path i I Nonzero j J id EqId Live obj Found. right. left. exists id.
+         destruct (region_after _ _ _ _ _ Free Found) as [R|(_ & _ & R)]; eauto 7. }
     assert (Head : top_link base v = top s) by (unfold top_link; rewrite <- TLS; exact Top).
     fold base. rewrite Head. split; [|exact (proj1 Slots)].
     pose proof (helper_map w o s v K K (call_memory inner) m' (word_at s (top s+8))) as Keep.

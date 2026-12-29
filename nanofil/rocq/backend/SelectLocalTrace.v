@@ -52,7 +52,9 @@ Lemma retain_target w K m ro arrays u v origin lw cap :
 Proof.
   intros Heap [[[Root Keep]|Redirect]|Function] Seen; [|left; now right|now right].
   left. left. split; [exact Root|]. destruct Keep as [Empty|Live]; [now left|].
-  destruct Root as [|b obj At]; [now left|]. right. split; [exact Live|]. apply auxiliary,Seen.
+  destruct Root as [|b obj At]; [now left|]. destruct Live as (i & Eq & Live).
+  assert (b = i) by (unfold Amd64Checks.object_cap in Eq; destruct (ro b), (ro i); congruence). subst i.
+  right. exists b. split; [reflexivity|]. split; [exact Live|]. apply auxiliary,Seen.
   pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ Live At)). lia.
 Qed.
 

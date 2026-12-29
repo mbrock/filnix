@@ -162,7 +162,7 @@ Proof.
   destruct pass_layout as (_ & _ & _ & Lower).
   assert (Member : In (TAtom "p",P) (pm_temps pass_pm)) by (vm_compute; auto).
   pose proof (Homes _ _ Member Lower) as Root. rewrite Cell in Root.
-  assert (Value : contents s v 32 = b).
+  assert (Value : contents s v 32 = addr b).
   { unfold object_cap in Root. destruct (ro b); exact Root. }
   split.
   - clear - Nonzero Origin Entry Count Sites Locals Link Mapped Value.

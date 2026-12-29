@@ -17,7 +17,7 @@ Lemma clear_after w md os {rt} (a : addresses rt (output_lines os)) x c s st loc
   let f := fn x in let pm := lo_place (layout_of md) f in let rc := context x in
   let cur := cursor f (after_poll st u) locals cs b ins j m fuel in
   let next := cursor f (after_poll last u) locals cs b rest j (store_aux (store_bytes m addr 8 value) addr tag) fuel in
-  let pos := arrays base + (addr-base) in
+  let pos := arrays base + (addr-Values.addr base) in
   let t := set_bytes (write_at S64 (write_at S64 (bytes v) pos lw) addr value) v in
   SelectRuntime.ready w md c -> Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) ->
   allocated_context (Abi.module_symbols md) f (lowered x) = Some rc -> rc_framed rc = true ->
@@ -27,7 +27,7 @@ Lemma clear_after w md os {rt} (a : addresses rt (output_lines os)) x c s st loc
   covered_shape w (call_machine c) u (stack u) (top_link (call_machine c) u) (SelectRuntime.word_at u (top_link (call_machine c) u+8)) ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
   unchanged u v RAX -> K base -> object_region base (m_regions m) = Some obj -> r_life obj = Live ->
-  pointer_position base obj addr -> arrays base <> 0 -> ro base = false ->
+  pointer_position (Values.addr base) obj addr -> arrays base <> 0 -> ro base = false ->
   access_res m addr (Obj base) 8 Write 8 = Some ok ->
   SelectRuntime.home_lower w K m ro u lw tag -> 0 <= value < 2^64 -> body_demands w md next u K ro ->
   (local_roots w md c cur u K ro /\ SelectLocalState.live w md c cur u) ->
@@ -62,7 +62,7 @@ Proof.
   - exact (retained_pointer w md c cur next u t K ro arrays base obj addr value lw tag Ready H eq_refl Source Kept
       Found Alive Pos NZ RW Pass Range Map Store).
   - intros y n d Y E i I Fit. cbn [next cursor lc_mem store_aux store_bytes m_aux].
-    destruct (Z.eqb_spec (d+8*i) addr) as [Eq|]; [|reflexivity].
+    destruct (Z.eqb_spec (Values.addr d+8*i) addr) as [Eq|]; [|reflexivity].
     change (In (y,n) (local_objects f)) in Y.
     destruct (Installed ltac:(change (local_objects f <> []); intro Bad; now rewrite Bad in Y)) as (_ & _ & _ & _ & _ & All).
     destruct (All _ _ Plan Ctx y n Y) as [_ Data]. destruct (existsb _ _) in Data.
