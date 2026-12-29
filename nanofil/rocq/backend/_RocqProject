@@ -1269,6 +1269,12 @@ SelectGoto.v
 SelectPhi.v
 SelectPhiLiteral.v
 SelectPhiBindings.v
+SelectMoveLine.v
+SelectMoveSchedule.v
+SelectMoveCells.v
+SelectMoveBindings.v
+SelectPhiMoves.v
+SelectMoveExamples.v
 SelectEdgeState.v
 SelectConstPhi.v
 SelectRoutes.v

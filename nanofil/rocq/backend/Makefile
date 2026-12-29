@@ -279,7 +279,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectOffset SelectCarry SelectFlightInputs SelectNoLower SelectAdjust SelectAddress SelectWiden SelectFlags SelectPredicate \
   SelectSpanBounds SelectSpanEnd SelectSpanGuard SelectSpanBranch SelectSpanRun SelectSpan SelectFence \
   SelectPanic SelectUnreachable \
-  SelectGoto SelectPhi SelectPhiLiteral SelectPhiBindings SelectEdgeState SelectRoutes SelectFused SelectPair SelectConstPhi SelectRoots SelectDemand SelectTrace \
+  SelectGoto SelectPhi SelectPhiLiteral SelectPhiBindings SelectMoveLine SelectMoveSchedule SelectMoveCells \
+  SelectMoveBindings SelectPhiMoves SelectMoveExamples SelectEdgeState SelectRoutes SelectFused SelectPair SelectConstPhi SelectRoots SelectDemand SelectTrace \
   SelectCollect SelectPollFrame SelectStoreHelper SelectStoreState SelectStoreSlow SelectStoreMoves \
   SelectStoreBarrier SelectStoreEnsure SelectStoreInterval SelectPollWindow SelectPollLinks SelectPollStep SelectPollDemand SelectPollRoots \
   SelectPollPath SelectPollRun \
