@@ -8,8 +8,8 @@ From Backend Require Import Text Asm Plan Layout Emit Regs Fuse EmitInst Amd64Wo
   Amd64File Amd64Compiled Amd64StaticUsesLines Amd64EmitListing Located LocatedAllocation Gimso
   SelectRep SelectFile SelectDriver SelectLayout SelectInv SelectCopy SelectFragment SelectSpill SelectWindows
   SelectLocalWindow SelectLocalPrefix SelectLocalInit SelectLocalState SelectLocalSpace SelectLocalGrant
-  SelectLocalZero SelectLocalPublish SelectLocalPrivate SelectLocalRoots SelectLocalSource SelectLocalAdvance.
-From Backend Require SelectRuntime SelectRetained SelectALU SelectLocalApart SelectMap SelectMapKeep.
+  SelectLocalZero SelectLocalPublish SelectLocalPrivate SelectLocalRoots SelectLocalSource SelectLocalAdvance SelectAuxLayout.
+From Backend Require SelectRuntime SelectRetained SelectALU SelectLocalApart SelectMap SelectAuxCut SelectAuxPrivate.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -71,7 +71,7 @@ Proof.
   set (space := SelectRuntime.local_space w) in *.
   assert (High : base+n <= snd space) by lia. assert (Strict : base < snd space) by lia.
   destruct (grant w md ge c (fn x) st locals (b_label b) (b_jump b) lead tail rest m fuel u id n base
-    Program Ready Path Replay Lead Skip Pending Pos Room) as (Fresh & Remaining & Run & Reached & Replayed & Transfer).
+    Program Ready Path Replay Lead Skip (proj1 Pending) Pos Room) as (Fresh & Remaining & Run & Reached & Replayed & Transfer).
   set (curr := at_inst (fn x) st locals [] (b_label b) ins (b_jump b) m fuel).
   set (next := at_inst (fn x) st (put id (Some base) locals) [] (b_label b) rest (b_jump b) (allocated m (local_req n) base) fuel).
   set (last := (start os x + length (emitted x))%nat).
@@ -95,8 +95,7 @@ Proof.
   assert (Map : mapped final = mapped u) by (rewrite Shape; reflexivity).
   destruct Roots as (K & ro & arrays & Heap & Excluded & Cells & _ & [Pages Scanned] & Lock).
   assert (Scan : SelectMap.mapped_slots w (call_machine c) (fun d => K d /\ d <> base) (lc_mem next) u).
-  { split; [exact Pages|]. intros p o Chain i Range.
-    eapply SelectMapKeep.classified_more with (K:=K) (m:=m) (v:=u); [intros; now split| |exact (Scanned p o Chain i Range)].
+  { eapply SelectAuxCut.grow with (K:=K) (m:=m); [exact (conj Pages Scanned)|].
     intros y ob LiveY Found. destruct (old_region m base n (proj1 (proj2 (proj2 (proj2 Fresh)))) y ob Found) as [New Ne].
     split; [now split|now exists ob]. }
   assert (Keep : SelectRetained.retained_on w md c next u (fun d => K d /\ d <> base) ro arrays).
@@ -105,12 +104,13 @@ Proof.
   assert (Exclude : SelectRetained.excludes_locals (lc_frame next) (fun d => K d /\ d <> base)).
   { intros y size d InY Eq [InK Different]. cbn [next at_inst lc_frame lf_locals] in Eq. rewrite lookup_put_name in Eq.
     destruct (name_eqb y id); [congruence|exact (Excluded y size d InY Eq InK)]. }
+  assert (Alive : SelectLocalState.live w md c next final) by (eapply advance; eassumption).
   destruct (after_private w md os a c (fn x) (lowered x) (context x) curr st _ _ _ _ _ _ u final _ _ _ _ _ _ _
     Ready Plan Ctx eq_refl eq_refl State Image Layout Storage Map Private
     ltac:(intros r; rewrite Shape; destruct r; reflexivity) ltac:(rewrite Shape; reflexivity) ltac:(rewrite Shape; reflexivity)
-    Keep Exclude (Transfer K ro Cells) Origins Valid At Scan Lock) as [Frame Roots].
+    Keep Exclude (Transfer K ro Cells) Origins Valid At Scan Lock
+    (SelectAuxPrivate.live_headers w md c curr _ _ _ _ Live ltac:(reflexivity) ltac:(discriminate) Plan Ctx) Alive) as [Frame Roots].
   unfold done. constructor; try assumption.
   - unfold backed. now rewrite Map.
   - apply running; [|now exists (call_machine c)|exact Begin]. split; [reflexivity|]. split; [intro No; now elim (Has No)|]. split; [exact Neg|intros; discriminate].
-  - eapply advance; eassumption.
 Qed.

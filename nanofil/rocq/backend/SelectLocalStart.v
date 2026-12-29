@@ -27,7 +27,8 @@ Lemma start_live w md c f st cs m fuel b bs locs rest u :
   b_insts b = locs ++ rest -> prepared_insts locs = [] ->
   (local_objects f <> [] -> cs = [] /\ f = call_function c /\ m = call_memory c /\ once f = true /\
     forall pl rc, lower_function (module_symbols md) f = Some pl ->
-      Amd64StaticUsesLines.allocated_context (module_symbols md) f pl = Some rc -> locals_ok f pl rc = true) ->
+      Amd64StaticUsesLines.allocated_context (module_symbols md) f pl = Some rc -> locals_ok f pl rc = true /\
+      forall x n, In (x,n) (local_objects f) -> uninstalled rc (call_machine c) u x) ->
   live w md c (at_inst f st (pending f) cs (b_label b) rest (b_jump b) m fuel) u.
 Proof.
   intros Ready Blocks Insts Empty At. unfold live. cbn [at_inst lc_frame lf_fn lc_mem lc_callers lf_at lf_locals remaining].
@@ -43,7 +44,8 @@ Proof.
     split; [lia|]. rewrite <- surjective_pairing. exact (SelectRuntime.local_room _ _ _ Ready Nonempty).
   - intros pl rc Plan Ctx x n Member. assert (Seen : existsb (fun p => name_eqb x (fst p)) (local_objects f) = true).
     { apply existsb_exists. exists (x,n). split; [exact Member|apply Walk.name_eqb_refl]. }
-    rewrite Seen. split; [|now apply (undeclared f x n)].
-    specialize (Layout pl rc Plan Ctx). apply andb_true_iff in Layout as [_ Test].
+    destruct (Layout pl rc Plan Ctx) as [Check Zero].
+    rewrite Seen. split; [|exact (conj (undeclared f x n Member) (Zero x n Member))].
+    apply andb_true_iff in Check as [_ Test].
     apply forallb_forall with (x:=(x,n)) in Test; assumption.
 Qed.

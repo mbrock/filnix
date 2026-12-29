@@ -96,5 +96,5 @@ Proof.
     + destruct (suspended_at _ _ _ _ _ _ _ _ Active) as (links & Later & Saved).
       eapply waiting_intro; [exact Later|exact (here _ _ _ _ _ _ _ _ Active)|].
       eapply waiting_change; [exact Later|exact (waiting_at _ _ _ _ _ _ _ _ _ Later (here _ _ _ _ _ _ _ _ Active) Saved Susp)|exact Regions|intros; now split|auto].
-    + unfold mapped_slots,slot_words,classified. now rewrite Regions.
+    + unfold mapped_slots,slot_words,classified,mapped_aux,aux_rows. now rewrite Regions.
 Qed.

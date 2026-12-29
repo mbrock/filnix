@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditCompiler Amd64StaticUsesLines Amd64Checks Amd64NativeHeap
   Located LocatedAllocation Gimso SelectTerms SelectRep SelectStack SelectInv SelectDriver SelectReturn
   SelectRuntime SelectRetained SelectRuntimePoll SelectCopy SelectFile SelectStoreHelper SelectMap SelectMapKeep.
-From Backend Require SelectPollFrame SelectLocalReserve SelectLocalSpace.
+From Backend Require SelectPollFrame SelectLocalReserve SelectLocalSpace SelectAuxCut.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -129,7 +129,7 @@ Proof.
       * exact (Protect c Loan Meta).
       * exact (Rules c Loan Shadows).
       * eapply keep_metadata; eassumption.
-      * eapply held_helper; [exact Ready|exact H|exact ValidCall|exact Loan|exact Call|exact Prefix|exact Held|apply (Space c Loan)|].
+      * eapply held_helper; [exact Ready|exact H|exact ValidCall|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|].
         intros lw cap Meta' Lower. apply (old_home m q base Grant).
         eapply home_change; [exact Lower|reflexivity|auto|auto|exact Meta'].
     + exact (old_demands m q base Grant _ _ _ _ _ _ _ _ Active).
@@ -138,8 +138,7 @@ Proof.
       change (Forall2 (waiting w md more (allocated m q base) flags t) cs ls).
       clear -All Grant. induction All; constructor; [|assumption]. intros pl rc P C.
       apply (old_demands m q base Grant). exact (H pl rc P C).
-    + split; [exact Outer|]. intros p o Path i I.
-      eapply classified_more; [intros; now split| |exact (Slots p o Path i I)].
+    + eapply SelectAuxCut.grow; [exact (conj Outer Slots)|].
       intros x obj Keep Found. split; [now left|]. exists obj. exact (proj1 (old_region m q base Grant ro x obj Found)).
     + unfold outer. rewrite Same; [exact Free|destruct aligned; intros [Bad|[Bad|[Bad|[]]]]; discriminate].
     + left. left. split; [|right; now right]. fold base. replace (Obj base) with (object_cap base (flags base))

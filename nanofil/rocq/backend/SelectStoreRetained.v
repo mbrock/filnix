@@ -59,12 +59,15 @@ Proof.
   - pose proof (outside_at _ _ _ _ _ _ _ _ H) as Held. rewrite Mem.
     eapply held_change; [exact Ready|exact Held| | | |].
     + intros x X. split; [apply Same; now right|now rewrite Map].
-    + intros p o Link. destruct (links_held _ _ _ _ _ _ _ _ Held _ _ Link) as [A B]. rewrite <- A,<- B.
+    + intros p o Link. destruct (links_held _ _ _ _ _ _ _ _ Held _ _ Link) as (A & B & Arrays). rewrite <- A,<- B.
       destruct (initial_call _ _ _ Ready) as [[_ (spec & u & _ & _ & _ & _ &
         (_ & (k & _ & _ & _ & (_ & Frames & _) & _) & _) & _)] _].
       destruct (Frames _ _ Link) as (_ & _ & _ & _ & _ & High & _).
-      split; apply read_at_agree; intros i I; cbn in I; apply Same; left; apply protect_frame;
-        exists p,o; (split; [exact Link|split; [exact High|left; lia]]).
+      split; [|split]. 1,2: apply read_at_agree; intros i I; cbn in I; apply Same; left; apply protect_frame;
+        exists p,o; (split; [exact Link|split; [exact High|left; left; lia]]).
+      intros q Q. destruct (Arrays _ Q) as [X Y]. split; [rewrite <- X|unfold accessible in *; now rewrite Map].
+      apply read_at_agree. intros j J. cbn in J. apply Same. left. apply protect_frame.
+      exists p,o. split; [exact Link|]. split; [exact High|]. right. exists q. split; [exact Q|lia].
     + unfold separated. rewrite Regions. exact (space_held _ _ _ _ _ _ _ _ Held).
     + intros lw cap Word. eapply home_change; [exact Word|exact Regions|auto|auto|exact Meta].
 Qed.

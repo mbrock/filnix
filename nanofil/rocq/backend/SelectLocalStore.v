@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectRep SelectFile Gimso SelectFragment SelectCompare SelectAccessStep SelectStoreLine SelectDriver
   SelectSpill SelectLiteral SelectScalar SelectInv SelectLiveness SelectLocalPrefix SelectLocalInit
   SelectLocalState SelectLocalPrivate SelectLocalRoots SelectLocalWrite SelectRetained.
-From Backend Require Amd64IntegerPair SelectALU SelectLocalApart SelectRuntime SelectForwardKeep.
+From Backend Require Amd64IntegerPair SelectALU SelectLocalApart SelectRuntime SelectForwardKeep SelectAuxPrivate.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -77,13 +77,15 @@ Proof.
   rewrite Pm in Image.
   assert (Regs : forall r, SelectALU.observed r -> r <> RAX -> get_reg S64 r mid = get_reg S64 r u).
   { intros r Obs Ne. now rewrite Reg,Other. }
+  assert (Alive : SelectLocalState.live w md c next stored).
+  { eapply after_write; [exact Plan|exact Ctx|exact Live|exact Start|exact End|exact Member|exact Lookup|exact Storage|exact Low|lia|exact Allowed|exact Store]. }
   destruct (after_private w md os a c f pl rc l last locals b rest j (store_bytes m (base+off) (operand_size z) val) fuel u stored K ro arrays id size obj root
     Ready Plan Ctx eq_refl eq_refl Active Image Layout Storage M Private
     (fun r => Regs _ (or_intror (or_intror (ex_intro _ r eq_refl))) ltac:(destruct r; discriminate))
-    (Regs _ (or_introl eq_refl) ltac:(discriminate)) (Regs _ (or_intror (or_introl eq_refl)) ltac:(discriminate)) Kept Exclude New Origins Valid MemberF Scanned Lock) as [Frame Resident].
+    (Regs _ (or_introl eq_refl) ltac:(discriminate)) (Regs _ (or_intror (or_introl eq_refl)) ltac:(discriminate)) Kept Exclude New Origins Valid MemberF Scanned Lock
+    (SelectAuxPrivate.live_headers w md c l _ _ _ _ Live ltac:(reflexivity) ltac:(discriminate) Plan Ctx) Alive) as [Frame Resident].
   constructor; try assumption.
     + exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Full).
     + change (backed c mid). unfold backed. now rewrite M.
     + apply running; [|now exists s|exact Begin]. split; [reflexivity|]. split; [intro No; now elim (Has No)|]. split; [exact Neg|intros; discriminate].
-    + eapply after_write; [exact Plan|exact Ctx|exact Live|exact Start|exact End|exact Member|exact Lookup|exact Storage|exact Low|lia|exact Allowed|exact Store].
 Qed.

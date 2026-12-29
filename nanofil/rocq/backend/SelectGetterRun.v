@@ -127,7 +127,8 @@ Proof.
       split; [exact LiveY|exact (needed_pointer _ _ _ _ _ _ _ Valid Plain Env Ready Rel History Class LiveY)]. }
     destruct (pair_frame w md os a c entry (fn x) st (after_poll st t) out locals cs (b_label b) ins rest (b_jump b) m fuel
       t v more more ro' arr dest base _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready Frame Plan Ctx Live' Wait' Lock State M Private (fun _ H => H)
-      Retained Root Update Prior) as [Frame' Resident].
+      Retained Root Update (or_intror (conj (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ _ _ _ Active Locals
+        ltac:(discriminate) Plan Ctx ltac:(intros e Safe _ _; apply KeepWords; destruct Safe; constructor; assumption)) Words)) Prior) as [Frame' Resident].
     rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
     + exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Local).
     + unfold backed. rewrite M. exact Mapped.
@@ -143,11 +144,11 @@ Proof.
       subst cs. eapply SelectLocalState.carry; [exact Locals|reflexivity|reflexivity|reflexivity|discriminate|discriminate| |auto|].
       * symmetry. unfold ins. cbn [SelectLocalState.remaining next cursor lc_frame lf_at].
         rewrite (skip_declarations _ _ Lead). exact (skip_declarations _ _ Last).
-      * intros pl rc f Lower Context y k old Layout Installed. unfold f in Lower,Context,Layout. cbn [lc_frame lf_fn] in Lower,Context,Layout.
+      * intros pl rc f Lower Context y k Layout. unfold f in Lower,Context,Layout. cbn [lc_frame lf_fn] in Lower,Context,Layout.
         rewrite Plan in Lower. injection Lower as <-. rewrite Ctx in Context. injection Context as <-.
         pose proof (continuation _ _ _ _ _ _ _ _ Active) as Top.
-        change (entry = call_machine c) in Top. rewrite <- Top in Installed |- *.
-        eapply SelectLocalKeep.kept_local; [exact Layout|exact (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)| |exact Installed].
+        change (entry = call_machine c) in Top. rewrite <- Top.
+        eapply SelectLocalKeep.kept_binding; [exact Layout|exact (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)|].
         intros e Safe Away _. rewrite (Words e (slot_align _ _ _ _ Safe) ltac:(cbn [lf_fn] in Away; rewrite <- Pm in Away; exact Away)).
         apply KeepWords. destruct Safe. constructor; assumption.
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).

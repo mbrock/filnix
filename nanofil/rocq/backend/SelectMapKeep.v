@@ -6,7 +6,7 @@
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Amd64Machine Amd64Word Amd64Memory Amd64Step Amd64NativeHeap
-  SelectTerms SelectFootprint SelectStack SelectRep SelectRuntime SelectRetained SelectMap.
+  SelectTerms SelectFootprint SelectStack SelectRep SelectRuntime SelectMap.
 Local Open Scope Z_scope.
 
 (** A finite chain cannot visit its first link twice. Each step
@@ -56,6 +56,29 @@ Proof.
   - intros p a Path. induction Path as [NZ|q b Path IH NZ]; [now constructor|].
     rewrite (proj1 (Same _ _ IH)) in NZ |- *. pose proof (parent _ _ _ _ _ IH NZ) as Next.
     rewrite (proj2 (Same _ _ Next) (older _ _ _ _ _ _ End IH)). exact Next.
+Qed.
+
+Lemma metadata_word w v t b : metadata_kept w v t -> (forall x, b-16 <= x < b -> metadata w x) ->
+  forall z x, b-16 <= x -> x + Z.of_nat (size_bytes z) <= b ->
+    read_at z (bytes t) x = read_at z (bytes v) x /\ accessible z x t = accessible z x v.
+Proof.
+  intros Same Meta z x Low High.
+  assert (M : forall i, 0 <= i < Z.of_nat (size_bytes z) -> metadata w (x+i)) by (intros; apply Meta; lia).
+  split.
+  - apply read_at_agree. intros i Range. exact (proj1 (Same _ (M i Range))).
+  - unfold accessible. apply Bool.eq_true_iff_eq. rewrite !all_mapped_spec.
+    split; intros A i R; specialize (A i R); rewrite (proj2 (Same _ (M i R))) in *; exact A.
+Qed.
+
+Lemma keep_singleton w v t : metadata_kept w v t -> singleton_at v (singleton w) -> singleton_at t (singleton w).
+Proof.
+  intros Same [Header [Access Flags]]. set (b := singleton w) in *.
+  pose proof (metadata_word _ _ _ b Same ltac:(intros; now left)) as Word.
+  destruct (Word S64 (b-16) ltac:(lia) ltac:(cbn; lia)) as [U A].
+  destruct (Word S64 (b-8) ltac:(lia) ltac:(cbn; lia)) as [W B].
+  destruct (Word S8 (b-2) ltac:(lia) ltac:(cbn; lia)) as [F C].
+  split; [|now rewrite W,B]. destruct Header. constructor; try assumption;
+    unfold accessible in *; cbn [bytes mapped set_reg] in *; congruence.
 Qed.
 
 (** A helper may add an object or expose a previously unretained

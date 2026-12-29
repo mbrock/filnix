@@ -28,6 +28,7 @@ Lemma fast_prefix {result : FileCall.exit_contract} (LocalExit : SelectCall.loca
   only_ghosts (lf_store (lc_frame l)) (lf_store (lc_frame next)) ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   body pm rc s (lf_store (lc_frame l)) u -> aux_slot rc pm d = true -> slot (rc_cx rc) KAux = Some d ->
+  SelectLocalState.live w md c l u ->
   pair_input rc s u (Tmp p) base base -> function_header u base ->
   symbol_address rt (function_object_symbol (name_text n)) = Some (base-16) ->
   SelectRuntime.function_lower w n = Some base ->
@@ -42,7 +43,7 @@ Lemma fast_prefix {result : FileCall.exit_contract} (LocalExit : SelectCall.loca
   segment FileCall.owned result a hs ge (layout_of md) (cuts os md) after c false l pc u.
 Proof.
   intros f sy pm lines last V Plain Reads Env Honest Ready Path State Back Roots Steps Mem CS Fn Locals First Last Ghost
-    Plan Ctx Body Aux Slot Pair Header Link Lower Row Branch Here Inside Exit.
+    Plan Ctx Body Aux Slot Alive Pair Header Link Lower Row Branch Here Inside Exit.
   pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
   destruct (aux_slot_ok _ _ _ _ _ Aux Area) as [Safe _].
   assert (Read : forall v m, SelectRuntime.represents_memory w v m ->
@@ -62,7 +63,7 @@ Proof.
     specialize (Guard Area (proj1 (body_frame _ _ _ _ _ Body)) Pair Header Link Slot Safe).
     unfold lines,prefix. eapply SelectSpanGuard.prefix_trace; [exact Guard|]. intros t (v & Same & C & ->).
     destruct (saved_guard w md os a ge c s l next u v pl rc d base V Plain Reads Env Ready Path State Back Roots Steps
-      Mem CS Fn Locals First Last Ghost Plan Ctx Body Aux Same (SelectRuntime.linked_origins _ _ Honest) Slot) as (At & Back' & Live & Word).
+      Mem CS Fn Locals First Last Ghost Plan Ctx Body Aux Same (SelectRuntime.linked_origins _ _ Honest) Slot Alive) as (At & Back' & Live & Word).
     set (t := set_bytes (write_at S64 (bytes v) (at_slot s d) base) v) in *.
     pose proof Live as (K & ro & arrays & Heap & _).
     destruct (Read _ _ (SelectRetained.history_at _ _ _ _ _ _ _ _ Heap)) as [Map Tag].

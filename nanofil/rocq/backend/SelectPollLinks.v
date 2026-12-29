@@ -20,7 +20,7 @@ Lemma poll_links w c s rc u t v :
 Proof.
   intros Old Frame Framed TLS Thread Nonzero Low High Storage Meta Same.
   unfold callers_linked in *. set (head := top_link s s) in *.
-  unfold frame_storage in Storage. rewrite <- TLS, <- Thread in Storage.
+  destruct Storage as [Storage _]. rewrite <- TLS, <- Thread in Storage.
   assert (Prev : word_at u (top u) = head).
   { change (read_at S64 (bytes u) (top_link u u) = head).
     replace (top_link u u) with (top_link s u) by (unfold top_link; now rewrite Thread).

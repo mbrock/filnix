@@ -10,7 +10,7 @@ From Backend Require Import Asm Layout EmitData Amd64Word Amd64Memory Amd64Machi
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64AuditDecode Amd64File Amd64Checks
   Amd64NativeHeap Amd64GetterLayout Amd64GetterCache Amd64GetterCold Located Gimso SelectTerms SelectRep SelectFile
   SelectDriver SelectRuntime SelectRetained SelectPoll SelectGetter SelectHelper SelectStack
-  Amd64AuditTransfer Amd64AuditRegisters SelectReturn SelectMapKeep.
+  Amd64AuditTransfer Amd64AuditRegisters SelectReturn SelectMapKeep SelectAuxGetter.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -70,10 +70,12 @@ Theorem begin_roots w c v t u K m :
   borrowed_storage w c begin_name v t -> tls v = tls (call_machine c) ->
   (forall p o, linked_frame v (passed v) p o -> stack v <= p /\ word_at v p <> top v) ->
   bytes u = bytes t -> mapped u = mapped t -> top u = top v -> word_at u (top u + 8) = passed v ->
+  supported w v (tls (call_machine c)) (passed v) ->
   rooted w K v (passed v) m -> rooted w K u (word_at u (top u + 8)) m.
 Proof.
-  intros (_ & _ & _ & _ & Meta & Frames & _ & Caches) Thread Bounds Bytes Map Head Saved Roots.
-  rewrite Saved. unfold frame_storage in Frames. rewrite <- Thread in Frames.
+  intros (_ & _ & _ & _ & Meta & Storage & _ & Caches) Thread Bounds Bytes Map Head Saved Support Roots.
+  pose proof (proj1 Storage) as Frames.
+  rewrite Saved. rewrite <- Thread in Frames.
   assert (Chain : forall p o, linked_frame v (passed v) p o -> linked_frame u (passed v) p o).
   { intros p o Link. induction Link as [N|p o Link IH Nonzero].
     - unfold linked_frame. rewrite Head. now apply current.
@@ -87,7 +89,7 @@ Proof.
       replace (word_at u (word_at v p + 8)) with (word_at v (word_at v p + 8)) in After;
         [exact After|unfold word_at; rewrite Bytes; symmetry; exact Old]. }
   intros b obj Kept Found. specialize (Roots b obj Kept Found). clear Kept Found obj.
-  induction Roots as [b Slot|n g flag Entry Hit|b obj a d target Trace IH Keep Region Pos Cap Other Live].
+  induction Roots as [b Slot|b Array|n g flag Entry Hit|b obj a d target Trace IH Keep Region Pos Cap Other Live].
   - destruct Slot as (p & o & Link & Nonzero & Entry & i & Range & Read & Value).
     destruct (slot_counts _ _ _ _ _ Meta Entry Range) as [Info Count].
     destruct (Frames _ _ _ Link (proj1 (Bounds _ _ Link))) as (_ & _ & Words).
@@ -97,6 +99,12 @@ Proof.
     rewrite Word. split; [exact Entry|]. exists i. split.
     + unfold ordinary. rewrite Bytes, <- Info. exact Count.
     + unfold accessible, word_at in *. rewrite Map,Bytes. now rewrite Access,Same.
+  - apply auxiliary. eapply move_target; [exact Support| |exact Head|exact Chain| |exact Array].
+    + intros x X. rewrite Bytes,Map. now apply Meta.
+    + intros p o Link Hi i Cell q Q. assert (Lo : stack v <= top v).
+      { assert (NZ : top v <> 0) by (clear -Link; induction Link; assumption). exact (proj1 (Bounds _ _ (current _ _ _ NZ))). }
+      unfold same_word,word_at,accessible. rewrite Bytes,Map.
+      exact (helper_arrays _ _ _ _ _ Storage Thread _ Bounds _ _ Link Hi Lo i Cell (proj1 Support) q Q).
   - eapply registered; [exact Entry|].
     assert (Stable : forall p, p = address g \/ p = address g+8 ->
       word_at u p = word_at v p /\ accessible S64 p u = accessible S64 p v).
@@ -315,7 +323,7 @@ Theorem run_batch pc v t u w md K ro arrays g :
   limit s - 16 <= stack u <= stack s -> stack u mod 16 = 0 -> reg64_at u RDI = tls s ->
   helper_prefix c u -> borrowed_storage w c begin_name v t -> reg64_at v RDI = tls s ->
   (forall p o, linked_frame v (passed v) p o -> stack v <= p /\ word_at v p <> top v) ->
-  rooted w K v (passed v) (lc_mem l) -> bytes u = bytes t -> mapped u = mapped t ->
+  supported w v (tls s) (passed v) -> rooted w K v (passed v) (lc_mem l) -> bytes u = bytes t -> mapped u = mapped t ->
   thread_call 0 (Some (top v+8)) v t -> word_at t (top v+8) = passed v ->
   retained_on w md c l t K ro arrays -> lock_state w (bytes t) (tls s) = Generation [g] [g] ->
   (forall y K' ro' arr, amd64_reaches a c (S pc) y -> borrowed_storage w c relocator u y ->
@@ -323,7 +331,7 @@ Theorem run_batch pc v t u w md K ro arrays g :
     active (lock_state w (bytes y) (tls s)) = [g] -> growth (lc_mem l) K K' ro ro' ->
     retained_on w md c l y K' ro' arr -> run (cut (S pc)) l (S pc) y) -> run false l pc u.
 Proof.
-  intros s Ready H Comp Out Reach Here Range Align Thread Prefix Storage Original Bounds Roots Bytes Map Conv Saved Ret Held Next.
+  intros s Ready H Comp Out Reach Here Range Align Thread Prefix Storage Original Bounds Support Roots Bytes Map Conv Saved Ret Held Next.
   assert (Head : top u = top v).
   { unfold top at 1. rewrite Thread, <- Original. unfold word_at. rewrite Bytes. exact (proj2 Conv). }
   assert (Origin : word_at u (top u+8) = passed v) by (rewrite Head; unfold word_at; rewrite Bytes; exact Saved).
@@ -335,7 +343,7 @@ Proof.
   - split; [exact Range|]. split; [exact Align|]. split; [now left|]. right. right. simpl. auto 6.
   - intros why [->| ->]; now left.
   - intros y Valid Loan Call Keep At.
-    pose proof (begin_roots _ _ _ _ _ _ _ Storage Original Bounds Bytes Map Head Origin Roots) as Traced.
+    pose proof (begin_roots _ _ _ _ _ _ _ Storage Original Bounds Bytes Map Head Origin Support Roots) as Traced.
     destruct (relocation_return _ _ _ _ _ _ _ _ _ _ Ready Prefix H Valid Loan Call State Traced)
       as (Preserve & Word & Active & K' & ro' & arr & More & After).
     rewrite Origin, Head in Word. rewrite Thread, Bytes, Held in Active.
@@ -469,7 +477,8 @@ Record intact w c v t : Prop := {
   intact_stack : forall x, lent c x /\ x < stack (call_machine c)+8 -> ~ (tls (call_machine c) <= x < tls (call_machine c)+24) ->
     stack v <= x -> (x < top v+8 \/ top v+16 <= x) -> bytes t x = bytes v x;
   intact_meta : metadata_kept w v t;
-  intact_rows : rows_kept w v t
+  intact_rows : rows_kept w v t;
+  intact_arrays : arrays_kept w (tls (call_machine c)) v t
 }.
 
 (** The getter pushes two words and calls up to three helpers. None
@@ -498,7 +507,7 @@ Proof. intro Keep. apply (intact_regs _ _ _ _ Keep). simpl. intuition discrimina
 Lemma intact_prepare w c v t u : intact w c v t -> bytes u = bytes t -> mapped u = mapped t ->
   kept_regs t u caller_saved -> intact w c v u.
 Proof.
-  intros [Regs Head Limit Links Maps Stack Meta Rows] B M R. constructor.
+  intros [Regs Head Limit Links Maps Stack Meta Rows Arrays] B M R. constructor.
   - intros r Saved. now rewrite R, Regs by assumption.
   - unfold top_link. rewrite B. exact Head.
   - unfold word_at. now rewrite B.
@@ -507,14 +516,16 @@ Proof.
   - intros x L A Low Hole. rewrite B. now apply Stack.
   - intros x X. rewrite B,M. now apply Meta.
   - unfold rows_kept,row_storage,same_word,word_at,accessible in *. now rewrite B,M.
+  - unfold arrays_kept,same_word,word_at,accessible in *. now rewrite B,M.
 Qed.
 
 Lemma intact_helper w c v u y name hole : intact w c v u -> reg64_at u RDI = tls (call_machine c) ->
+  agree w v (word_at u (top v+8)) (word_at v (top v+8)) ->
   (name = begin_name \/ name = relocator \/ name = end_name \/ exists n, name = getter_symbol (name_text n)) ->
   borrowed_storage w c name u y ->
   thread_call 0 hole u y -> intact w c v y.
 Proof.
-  intros Keep Thread Kind (Map & Stack & _ & _ & Meta & Frames & Limit & _) (Conv & Head).
+  intros Keep Thread Match Kind (Map & Stack & _ & _ & Meta & Frames & Limit & _) (Conv & Head).
   assert (Same : top u = top v) by (unfold top at 1; rewrite Thread; exact (intact_top _ _ _ _ Keep)).
   constructor.
   - intros r Saved. rewrite (registers_kept _ _ _ _ Conv _ Saved). exact (intact_regs _ _ _ _ Keep _ Saved).
@@ -523,7 +534,7 @@ Proof.
   - intros origin Bounds p o Link. pose proof (intact_links _ _ _ _ Keep) as Links.
     pose proof (proj1 (follow_links v u origin Links Bounds p o) Link) as Path.
     unfold frame_storage in Frames. rewrite <- Thread in Frames. rewrite <- Same in Path.
-    destruct (Frames _ _ _ Path ltac:(rewrite (intact_sp _ _ _ _ Keep); exact (proj1 (Bounds _ _ Link)))) as [[Next _] [Saved _]].
+    destruct (proj1 Frames _ _ _ Path ltac:(rewrite (intact_sp _ _ _ _ Keep); exact (proj1 (Bounds _ _ Link)))) as [[Next _] [Saved _]].
     rewrite Next. destruct (Links _ Bounds _ _ Link) as [Old Older]. split; [exact Old|].
     intro Apart. rewrite <- Same in Apart. rewrite (proj1 (Saved (or_introl Apart))). apply Older. now rewrite <- Same.
   - intros x L. rewrite Map by assumption. exact (intact_maps _ _ _ _ Keep x L).
@@ -535,7 +546,7 @@ Proof.
   - intros origin Bounds p o Link.
     pose proof (proj1 (follow_links v u origin (intact_links _ _ _ _ Keep) Bounds p o) Link) as Path.
     unfold frame_storage in Frames. rewrite <- Thread in Frames. rewrite <- Same in Path.
-    destruct (Frames _ _ _ Path ltac:(rewrite (intact_sp _ _ _ _ Keep); exact (proj1 (Bounds _ _ Link)))) as [P [Q Slots]].
+    destruct (proj1 Frames _ _ _ Path ltac:(rewrite (intact_sp _ _ _ _ Keep); exact (proj1 (Bounds _ _ Link)))) as [P [Q Slots]].
     destruct (intact_rows _ _ _ _ Keep _ Bounds _ _ Link) as [A [B Old]].
     assert (Join : forall x, same_word v u x -> same_word u y x -> same_word v y x).
     { intros x [E F] [G J]. split; congruence. }
@@ -545,6 +556,15 @@ Proof.
       destruct (counts_kept _ _ _ _ (intact_meta _ _ _ _ Keep) List) as (Eq & _ & Counts).
       apply Slots; [now rewrite Eq|]. unfold ordinary. now rewrite Eq,(proj1 (Counts 16 ltac:(auto))),
         (proj1 (Counts 36 ltac:(auto))),(proj1 (Counts 40 ltac:(auto))).
+  - intros origin Bounds p o Link Hi Lo i Cell Test q Q.
+    pose proof (intact_arrays _ _ _ _ Keep _ Bounds _ _ Link Hi Lo i Cell Test) as Old.
+    pose proof (intact_meta _ _ _ _ Keep) as Init.
+    destruct (move_cell _ _ _ _ _ _ _ _ Init Cell Old) as [New Loc].
+    pose proof (proj1 (follow_links v u origin (intact_links _ _ _ _ Keep) Bounds p o) Link) as Path.
+    rewrite <- Same in Path,New,Hi. rewrite <- Same in Lo. rewrite <- (intact_sp _ _ _ _ Keep) in Lo.
+    pose proof (agree_kept _ _ _ _ _ Init (agree_join _ _ _ _ _ Test Match)) as Eq. rewrite <- Same in Eq.
+    destruct (switch_cell _ _ _ _ _ _ _ _ _ Eq Path New) as (r & Seen & Good).
+    destruct (helper_cell _ _ _ _ _ _ _ _ Frames Thread Lo Hi Seen Good q (Loc q Q)), (Old q Q). split; congruence.
 Qed.
 
 Lemma subrows {code pc xs} k ys : placed_at code pc xs -> firstn (List.length ys) (skipn k xs) = ys ->
@@ -586,6 +606,7 @@ Theorem initialize d pc v K ro arrays n g flag :
   data_cache w n = Some (g,flag) -> begin_pair v = g -> miss v g ->
   lock_state w (bytes v) (tls s) = released -> retained_on w md c l v K ro arrays ->
   top v <> 0 -> helper_prefix c v -> stack_word v 0 None (top v+8) -> rooted w K v (passed v) (lc_mem l) ->
+  supported w v (tls s) (passed v) ->
   (forall p o, linked_frame v (passed v) p o -> stack v <= p /\ word_at v p <> top v) ->
   (forall y K' ro' arr, amd64_reaches a c (last+3)%nat y -> intact w c v y ->
     word_at y (top v+8) = passed v -> lock_state w (bytes y) (tls s) = released -> published y g ->
@@ -593,7 +614,7 @@ Theorem initialize d pc v K ro arrays n g flag :
     K' (payload_base g) -> native_root (lc_mem l) ro' (payload_base g) (object_cap (payload_base g) flag) ->
     run false l (last+3)%nat y) -> run false l (pc+5)%nat v.
 Proof.
-  intros rs last Here Inside Table Fits Object Reach Range Align Thread BX Entry Pair Cold Free Ret Frame Prefix Slot Roots Bounds Next.
+  intros rs last Here Inside Table Fits Object Reach Range Align Thread BX Entry Pair Cold Free Ret Frame Prefix Slot Roots Support Bounds Next.
   assert (Carry : forall u, intact w c v u -> helper_prefix c u).
   { intros u Keep. eapply copy_prefix; [exact Prefix|exact Thread|now rewrite (intact_sp _ _ _ _ Keep)|exact (intact_top _ _ _ _ Keep)|].
     intros p o Link. exact (proj1 (intact_links _ _ _ _ Keep _ Bounds _ _ Link)). }
@@ -618,7 +639,7 @@ Proof.
     - intros y K'' ro'' arr' Arrive Loan Conv Origin Release Hit Grow After Kept Root.
       rewrite Head in Origin. change (word_at y (top v+8) = word_at t (top v+8)) in Origin. rewrite Saved in Origin.
       eapply Next; [exact Arrive| |exact Origin|exact Release|exact Hit| |exact After|exact Kept|exact Root].
-      + eapply intact_helper with (name:=end_name); [exact U|exact T|auto|exact Loan|exact Conv].
+      + eapply intact_helper with (name:=end_name); [exact U|exact T|change (agree w v (word_at t (top v+8)) (word_at v (top v+8))); rewrite Saved; exact (proj1 Support)|auto|exact Loan|exact Conv].
       + split.
         * intros b B. destruct (proj1 More b B) as [B' Eq]. rewrite <- Eq. now apply (proj1 Grow).
         * split.
@@ -630,8 +651,8 @@ Proof.
      exact Entry|exact Pair|exact Cold|exact Free|exact Ret|exact Frame|exact Prefix|exact Roots|].
   intros t h At Storage Conv Saved State Held. replace (pc+5+3)%nat with (pc+8)%nat in At |- * by lia.
   assert (Keep : intact w c v t).
-  { eapply intact_helper; [|exact Thread|now left|exact Storage|exact Conv].
-    constructor; [intros r _; reflexivity|unfold top; now rewrite Thread|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity|intros; now split|unfold rows_kept,row_storage; repeat split]. }
+  { eapply intact_helper; [|exact Thread|now left|now left|exact Storage|exact Conv].
+    constructor; [intros r _; reflexivity|unfold top; now rewrite Thread|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity|intros; now split|unfold rows_kept,row_storage; repeat split|unfold arrays_kept; repeat split]. }
   assert (Flags : intact w c v (init_test h t)).
   { eapply intact_prepare; [exact Keep|reflexivity|reflexivity|]. intros r _. unfold init_test. now rewrite get_reg_set_flags. }
   unfold last in *. destruct rs as [|r rs].
@@ -651,13 +672,13 @@ Proof.
       apply (intact_regs _ _ _ _ Flags). simpl. intuition discriminate. }
     pose proof (intact_sp _ _ _ _ U) as SP.
     eapply (run_batch a hs ge lo cut rep c l _ v t u w md K ro arrays g Ready H Comp Out Batch Call);
-      [now rewrite SP|now rewrite SP|exact T|now apply Carry|exact Storage|exact Thread|exact Bounds|exact Roots|reflexivity|reflexivity|
+      [now rewrite SP|now rewrite SP|exact T|now apply Carry|exact Storage|exact Thread|exact Bounds|exact Support|exact Roots|reflexivity|reflexivity|
        exact Conv|exact Saved|exact State|exact Held|].
     intros y K' ro' arr Arrive Loan Preserve Word Active More After.
     cbn [relocations_call List.length] in End, Inside. rewrite Inside by lia.
     replace (S (pc+8+4)) with (pc+8+5)%nat in Arrive |- * by lia.
     eapply End; [exact Arrive| |exact Word|exact Active|exact More|exact After].
-    eapply intact_helper with (name:=relocator); [exact U|exact T|auto|exact Loan|exact Preserve].
+    eapply intact_helper with (name:=relocator); [exact U|exact T|change (agree w v (word_at t (top v+8)) (word_at v (top v+8))); rewrite Saved; exact (proj1 Support)|auto|exact Loan|exact Preserve].
 Qed.
 End Initialize.
 
@@ -741,6 +762,19 @@ Proof.
       * intros List i I. apply Lift; [unfold ordinary in I; lia|]. destruct (counts_kept _ _ _ _ Meta List) as (Eq & _ & Counts).
         apply Slots; [now rewrite Eq|]. unfold ordinary. now rewrite Eq,(proj1 (Counts 16 ltac:(auto))),
           (proj1 (Counts 36 ltac:(auto))),(proj1 (Counts 40 ltac:(auto))).
+    + intros origin Bounds p o Link Hi Lo i Cell Test q Q.
+      pose proof (follow_links u v origin Push Bounds) as Path. rewrite <- Head in Path.
+      assert (Safe : forall a b, linked_frame v origin a b -> stack v <= a /\ word_at v a <> top v).
+      { intros a b At. destruct (Bounds _ _ (proj2 (Path _ _) At)). rewrite Head,Words by lia. auto with zarith. }
+      assert (Old : forall r, aux_locations u (p+16+8*i) r -> same_word u v r).
+      { intros r R. pose proof (cell_floor _ _ _ _ _ _ _ Hi Cell R).
+        split; [apply Words; lia|unfold accessible; now rewrite M]. }
+      destruct (move_cell _ _ _ _ _ _ _ _ Meta Cell Old) as [New Loc].
+      assert (Match : agree w v origin (word_at v (top v+8))).
+      { rewrite Head,Words by lia. now apply (agree_kept _ u). }
+      rewrite <- Head in New,Hi. destruct (intact_arrays _ _ _ _ Keep _ Safe _ _ (proj1 (Path _ _) Link)
+        Hi ltac:(lia) i New Match q (Loc q Q)) as [A D].
+      destruct (Old q Q) as [E F]. unfold same_word,word_at,accessible in *. rewrite Bytes,Maps. split; congruence.
 Qed.
 
 (** A stack push changes no links or slots above the old stack
@@ -752,10 +786,11 @@ Lemma push_roots w md c u v K m :
   top v = top u -> mapped v = mapped u ->
   (forall x, x < stack v \/ stack u <= x -> bytes v x = bytes u x) ->
   (forall p o, links u p o -> stack u <= p /\ word_at u p <> top u) ->
-  rooted w K u (passed u) m ->
-  (forall p o, links v p o -> stack u <= p /\ word_at v p <> top v) /\ rooted w K v (passed u) m.
+  stack u <= top u -> supported w u (tls s) (passed u) -> rooted w K u (passed u) m ->
+  (forall p o, links v p o -> stack u <= p /\ word_at v p <> top v) /\
+    supported w v (tls s) (passed u) /\ rooted w K v (passed u) m.
 Proof.
-  intros s links Ready Low High Head Map Bytes Bounds Roots.
+  intros s links Ready Low High Head Map Bytes Bounds Frame Support Roots.
   assert (Word : forall p, stack u <= p -> word_at v p = word_at u p).
   { intros p P. apply read_at_agree. intros i Range. apply Bytes. right. lia. }
   assert (Chain : forall p o, links v p o <-> links u p o).
@@ -774,13 +809,26 @@ Proof.
     { intros x M. split; [apply Bytes|now rewrite Map].
       pose proof (proj2 (proj2 (proj2 (initial_origins _ _ _ Ready)) _ M)) as Apart.
       unfold reserved,stack_slack in Apart. fold s in Apart. lia. }
+    assert (KeepArray : forall p o, links u p o -> top u <= p -> forall i, cell w u (tls s) (top u+16) p o i ->
+      forall q, aux_locations u (p+16+8*i) q -> same_word u v q).
+    { intros p o Link Hi i Cell q Q. pose proof (cell_floor _ _ _ _ _ _ _ Hi Cell Q).
+      split; [apply Word; lia|unfold accessible; now rewrite Map]. }
+    split.
+    { split; [rewrite Head,Word by lia; exact (agree_kept _ _ _ _ _ Meta (proj1 Support))|].
+      intros p o Link. apply Chain in Link. destruct (proj2 Support _ _ Link) as (Hi & List & Slots).
+      destruct (counts_kept _ _ _ _ Meta List) as (Eq & _ & C).
+      rewrite Head. split; [exact Hi|]. split; [now rewrite Eq|]. intros i I. unfold aux_index in I.
+      rewrite Eq,(proj1 (C 16 ltac:(auto))),(proj1 (C 36 ltac:(auto))),(proj1 (C 40 ltac:(auto))) in I.
+      exact (proj1 (move_cell _ _ _ _ _ _ _ _ Meta (Slots i I) (KeepArray _ _ Link Hi i (Slots i I)))). }
     intros b obj Kept Found. specialize (Roots b obj Kept Found). clear Kept Found obj.
-    induction Roots as [b Slot|n g flag Entry Hit|b obj a d target Trace IH Keep Region Pos Cap Other Live].
+    induction Roots as [b Slot|b Array|n g flag Entry Hit|b obj a d target Trace IH Keep Region Pos Cap Other Live].
     + destruct Slot as (p & o & Link & NZ & Entry & i & Range & Read & Value).
       destruct (slot_counts _ _ _ _ _ Meta Entry Range) as [Info Count].
       apply direct. exists p,o. split; [now apply Chain|]. split; [exact NZ|]. rewrite Info. split; [exact Entry|].
       exists i. rewrite Info in Count. split; [exact Count|]. unfold accessible in *. rewrite Map, Word; [auto|].
       pose proof (proj1 (Bounds _ _ Link)). unfold ordinary in Range. lia.
+    + apply auxiliary. eapply move_target; [exact Support|exact Meta|exact Head| |exact KeepArray|exact Array].
+      intros p o Link. now apply Chain.
     + eapply registered; [exact Entry|].
       assert (Stable : forall p, p = address g \/ p = address g+8 -> word_at v p = word_at u p).
       { intros p At. apply read_at_agree. intros i R. change (0 <= i < 8) in R. apply Bytes.
@@ -797,7 +845,7 @@ Definition entry_roots w c l K u :=
   reg64_at u RDI = tls s /\ lock_state w (bytes u) (tls s) = released /\
   stack u <= top u /\ top u + 16 <= reg64_at u RBP + 16 /\
   (forall p o, linked_frame u (passed u) p o -> stack u <= p /\ word_at u p <> top u) /\
-  helper_prefix c u /\ rooted w K u (passed u) (lc_mem l).
+  helper_prefix c u /\ supported w u (tls s) (passed u) /\ rooted w K u (passed u) (lc_mem l).
 
 Lemma push_facts w md c l K u v :
   let s := call_machine c in
@@ -807,7 +855,7 @@ Lemma push_facts w md c l K u v :
   mapped v = mapped u -> (forall x, x < stack v \/ stack u <= x -> bytes v x = bytes u x) ->
   top v = top u /\ passed v = passed u /\ entry_roots w c l K v /\ private_change s u v.
 Proof.
-  intros s Ready Hist (Thread & Free & Frame & High & Bounds & Prefix & Roots) Low Range Limit Sep D I P Map Bytes.
+  intros s Ready Hist (Thread & Free & Frame & High & Bounds & Prefix & Support & Roots) Low Range Limit Sep D I P Map Bytes.
   fold s in Thread,Free.
   assert (Head : top v = top u).
   { unfold top. rewrite D, Thread. apply read_at_agree. intros i R. change (0 <= i < 8) in R.
@@ -815,7 +863,7 @@ Proof.
   assert (Arg : passed v = passed u).
   { unfold passed. rewrite I, Head. destruct (_ =? 0); [|reflexivity]. apply read_at_agree. intros i R. apply Bytes. right. lia. }
   assert (Private : private_change s u v) by (intros x Outside; unfold stack_slack in Outside; split; [apply Bytes; lia|now rewrite Map]).
-  destruct (push_roots _ _ _ _ _ _ _ Ready Low Limit Head Map Bytes Bounds Roots) as [Chain Traced].
+  destruct (push_roots _ _ _ _ _ _ _ Ready Low Limit Head Map Bytes Bounds Frame Support Roots) as [Chain Traced].
   split; [exact Head|]. split; [exact Arg|]. split; [|exact Private]. unfold entry_roots. fold s. rewrite D, Arg, P.
   split; [exact Thread|]. split; [exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ Hist Private)) Free)|].
   split; [lia|]. split; [lia|]. split; [intros p o Link; specialize (Chain p o Link); lia|].
@@ -877,7 +925,7 @@ Proof.
   { intros x R. rewrite B. apply write_bytes_outside. change (x < stack u-8 \/ stack u-8+8 <= x). lia. }
   destruct (push_facts w md c l K u v Ready (history_at _ _ _ _ _ _ _ _ State) Roots ltac:(fold s; lia) P (proj2 Range) Sep
     ltac:(apply Keep; discriminate) ltac:(apply Keep; discriminate) ltac:(apply Keep; discriminate) Maps Outside)
-    as (Head & Arg & (Thread & Free & Frame & High & Bounds & Prefix & Traced) & Private).
+    as (Head & Arg & (Thread & Free & Frame & High & Bounds & Prefix & Support & Traced) & Private).
   assert (Pair : begin_pair v = g).
   { unfold begin_pair, v, begin_args, reg64_at. rewrite get_set_reg_other by discriminate.
     rewrite !get_set_reg_same by reflexivity. rewrite wrap_small by exact (proj2 GP).
@@ -894,7 +942,7 @@ Proof.
     unfold miss. now rewrite !Stable by auto. }
   eapply (initialize a hs ge lo cut rep c l w md Ready H Comp Out d (pc+7)%nat v K ro arrays n g flag Here);
     [intros j J; change (pc+7 < j <= pc+7+8+List.length batch+3)%nat in J; apply Inside; lia|exact Table|exact Fits|exact Object|exact Start|fold s; lia|now rewrite P|
-     exact Thread|exact BX|exact Entry|exact Pair|exact Miss|exact Free| | |exact Prefix| |exact Traced|exact Bounds|].
+     exact Thread|exact BX|exact Entry|exact Pair|exact Miss|exact Free| | |exact Prefix| |exact Traced|exact Support|exact Bounds|].
   - eapply retained_change; [exact Ready|exact State|exact Maps|exact Private].
   - rewrite Head. pose proof (proj1 (proj2 (proj2 Roots))). lia.
   - unfold stack_word. change (stack v + 0 <= top v + 8 /\ top v + 8 + 8 <= reg64_at v RBP + 16 /\ True). intuition lia.

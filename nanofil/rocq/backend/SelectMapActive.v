@@ -5,6 +5,7 @@
 From Stdlib Require Import String List ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require SelectCall SelectWire LocatedNeed SelectMapEntry SelectInstall SelectEntry.
+From Backend Require SelectAuxEntry SelectAuxRow SelectAuxKeep.
 From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64StaticUsesLines Amd64File Amd64AuditCompiler Located LocatedAllocation Gimso SelectRep SelectRuntime
   SelectStack SelectReturn SelectRetained SelectInv SelectMap SelectMapChain SelectMapOuter SelectMapOrigin SelectMapKeep
@@ -49,12 +50,18 @@ Lemma push_map w md os rt (a : addresses rt (output_lines os)) c s l u K ro arra
   mapped v = mapped u -> metadata_kept w u v -> top_link s v = top_link s u ->
   (forall p, stack u <= p -> ~ cc base p -> bytes v p = bytes u p) -> mapped_slots w base K (lc_mem l) v.
 Proof.
-  intros base Valid Ready Origins Back Fn State Heap [Pages Words] Map Meta Top Same.
+  intros base Valid Ready Origins Back Fn State Heap (Pages & Words & Arrays) Map Meta Top Same.
   destruct (active_shape _ _ _ _ a _ _ _ _ _ _ _ Valid Ready Origins Back Fn State Heap Pages) as [[End Shape] _].
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & _).
   assert (Head : top_link base v = top_link base u).
   { unfold top_link,base. rewrite <- (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))). exact Top. }
   split; [unfold outer_mapped; now rewrite Map|]. rewrite Head.
+  split.
+  2: { eapply private_aux; [|exact (conj End Shape)|exact Arrays|exact Meta|exact Map|intros; now apply Same].
+       destruct (here _ _ _ _ _ _ _ _ State) as (pl & rc & Plan & Ctx & Body).
+       pose proof (proj1 (proj2 (body_frame _ _ _ _ _ Body))).
+       pose proof (exit_nonneg _ _ _ (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx)).
+       pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)). unfold at_slot,base in *. lia. }
   set (h := top_link base u) in *.
   assert (Row : forall p o, frame_chain u h (word_at u (h+8)) p o ->
     forall x, p <= x <= p+8 -> same_word u v x).
@@ -101,7 +108,7 @@ Lemma store_map w base u v K m m' :
   (forall x, reserved base x \/ outer_word base x -> bytes v x = bytes u x) ->
   mapped_slots w base K m' v.
 Proof.
-  intros h a [[[ls End] Shape] Cover] [Outer Words] Map Meta Regions Same.
+  intros h a [[[ls End] Shape] Cover] (Outer & Words & Arrays) Map Meta Regions Same.
   split; [unfold outer_mapped; now rewrite Map|].
   assert (Top : top_link base v = h).
   { apply read_at_agree. intros i I. cbn in I. apply Same. left. right. lia. }
@@ -110,6 +117,18 @@ Proof.
   { intros p o Link x Range. apply read_at_agree. intros i I. cbn in I. apply Same, (Cover _ _ Link). left. lia. }
   destruct (same_chain u v h a ls End) as [_ Lift].
   { intros p o Link. split; [|intro]. all: apply (Header _ _ Link); lia. }
+  split.
+  2: { destruct (Z.eq_dec h 0) as [Zero|NZ].
+       { rewrite Zero. split; intros p o Link; exfalso; induction Link; auto. }
+       rewrite (Header _ _ (current _ _ _ NZ) (h+8) ltac:(lia)).
+       refine (SelectAuxKeep.keep_rows _ _ _ _ _ _ _ _ _ _ _ (conj (ex_intro _ ls End) Shape) Arrays Meta _ _ _).
+       - intros p o Link. split; [|split].
+         1,2: intros; split; [apply (Header _ _ Link); lia|unfold accessible; now rewrite Map].
+         intros _ i I. split; [|unfold accessible; now rewrite Map]. apply read_at_agree. intros j J. cbn in J.
+         apply Same,(Cover _ _ Link). right. exists i. split; [exact I|lia].
+       - intros p o Link _ _ q (i & I & _ & Q) _. split; [|unfold accessible; now rewrite Map].
+         apply read_at_agree. intros j J. cbn in J. apply Same,(proj2 Arrays _ _ Link i I q Q). lia.
+       - intros x obj Keep At. rewrite Regions. split; [exact Keep|now exists obj]. }
   intros p o Path i I. assert (NZ : h <> 0) by (clear I; induction Path; assumption).
   rewrite (Header _ _ (current _ _ _ NZ) (h+8) ltac:(lia)) in Path. apply Lift in Path.
   destruct (Shape _ _ Path) as (_ & _ & _ & _ & _ & _ & List & _).
@@ -157,18 +176,29 @@ Lemma install_map w md rt c inner cs ls f pl rc im v K ro src :
   Forall2 (SelectSuspended.caller md rt s) cs ls -> limit base - stack_slack <= stack s+8 ->
   mapped_slots w base K m s -> metadata_kept w s v -> mapped v = mapped s -> SelectEntry.untouched s v ->
   In (IFunc f) md -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
-  frame rc s v -> exit_area rc s v -> SelectEntry.origin_set rt f rc s v ->
+  frame rc s v -> exit_area rc s v -> stack s mod 16 = 8 -> SelectEntry.origin_set rt f rc s v ->
   paired env (fun low cap => exists lw, incoming env low = Some lw /\ home_lower w K m ro s lw cap) src (bindings f (call_arguments inner)) ->
   SelectInstall.agrees rt rc inner im v -> SelectMapEntry.check_entry_slots rc pl im src = true -> mapped_slots w base K m v.
 Proof.
-  intros base s m env Valid Ready Origins Back Links Init Chain Count Floor [Pages Words] Meta Map Safe Fn Plan Frame Area Origin Args Image Test.
+  intros base s m env Valid Ready Origins Back Links Init Chain Count Floor (Pages & Words & Arrays) Meta Map Safe Fn Plan Frame Area Align Origin Args Image Test.
   pose proof (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) as TLS.
   assert (NZ : rc_framed rc = true -> frame_link rc s <> 0).
   { intro H. pose proof (proj1 (exit_link _ _ _ Area H)). pose proof (exit_low _ _ _ Area). unfold frame_link,at_slot. lia. }
-  split; [unfold outer_mapped; now rewrite Map|]. apply (frame_words _ _ _ _ _ _ _ _ TLS Frame eq_refl NZ). split.
+  assert (Full : metadata_kept w base v).
+  { intros x X. destruct (Init x X) as [A B], (Meta x X) as [C D]. now rewrite C,D,A,B. }
+  split; [unfold outer_mapped; now rewrite Map|]. split.
+  2: { apply (SelectAuxRow.frame_arrays _ _ _ _ _ _ _ _ TLS Frame eq_refl NZ). split.
+       - intro Framed. destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & _).
+         exact (SelectAuxEntry.entry_arrays _ _ _ _ _ _ _ _ _ _ _ _ _ _ Ready
+           (limit_apart w md c base base [] [] Ready ltac:(constructor)) High Limit Align Area Image Test Framed
+           (loaded_origin _ _ _ _ v _ _ "c"%string _ Ready Origins Full Fn Plan (or_intror (or_introl eq_refl)) (Origin Framed))).
+       - eapply private_aux with (low:=stack s+8) (u:=s); [| | |exact Meta|exact Map|].
+         + pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)). lia.
+         + rewrite <- TLS. exact (caller_shape _ _ _ _ _ _ _ _ Valid Ready Origins Back Links Pages Init Chain Count Floor).
+         + unfold top_link in *. now rewrite TLS.
+         + intros x X Away _. apply Safe; [right; lia|now rewrite TLS]. }
+  apply (frame_words _ _ _ _ _ _ _ _ TLS Frame eq_refl NZ). split.
   - intros Framed i I.
-    assert (Full : metadata_kept w base v).
-    { intros x X. destruct (Init x X) as [A B], (Meta x X) as [C D]. now rewrite C,D,A,B. }
     destruct (loaded_origin _ _ _ _ v _ _ "c"%string _ Ready Origins Full Fn Plan (or_intror (or_introl eq_refl)) (Origin Framed))
       as (_ & _ & _ & _ & Total & _).
     eapply classified_more; [exact Meta| |eapply SelectMapEntry.entry_words; [exact Args|exact Image|exact Test|exact Framed|]].

@@ -45,7 +45,7 @@ Proof.
   unfold frame_storage in Frames.
   assert (Top : top_link (call_machine c) v = top u) by (unfold top_link; rewrite <- Thread; reflexivity).
   cbn zeta in Frames. change (word_at v (tls (call_machine c) + thread_top_frame)) with (top_link (call_machine c) v) in Frames.
-  rewrite Top in Frames.
+  rewrite Top in Frames. destruct Frames as [Frames Aux].
   assert (Chain : forall o b a, linked_frame u o b a -> frame_chain v (top u) o b a).
   { intros o b a Link. induction Link as [N|h g L IH N]; [now apply current|exact (parent _ _ _ _ _ IH N)]. }
   split.
@@ -62,6 +62,10 @@ Proof.
     + exact Meta.
     + intros origin Bounds b o Link. destruct (Frames _ _ _ (Chain _ _ _ Link) (proj1 (Bounds _ _ Link))) as [Next [Origin Row]].
       split; [exact Next|]. split; [intros Ne; apply Origin; now left|exact Row].
+    + intros origin Bounds b o Link Upper Lower' i Cell Match q Q.
+      destruct (SelectAuxGetter.switch_cell _ _ _ _ _ _ _ _ _ Match Link Cell) as (r & Path & Listed & I' & Good & Apart').
+      apply (Aux b r (Chain _ _ _ Path) (proj1 (Bounds _ _ Link)) Listed q); [|exact (Apart' _ Q)].
+      exists i. split; [exact I'|]. split; [|exact Q]. eapply SelectAuxKeep.lower_floor; [|exact Good]. lia.
   - destruct (Frames _ _ _ (current v (top u) 0 NZ) Low) as [_ [Origin _]].
     apply Origin. right. change (Some (reg64_at v RDI) <> Some (top u+8)).
     specialize (Away (top u+8) ltac:(lia)). intro E. injection E. lia.
@@ -88,7 +92,7 @@ Proof.
     + exact (Protect c Loan Meta).
     + exact (Rules c Loan Shadows).
     + eapply keep_metadata; eassumption.
-    + eapply held_helper; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|exact Held|apply (Space c Loan)|].
+    + eapply held_helper; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|].
       intros lw cap Meta' Lower. eapply home_change; [exact Lower|exact Regions|auto|auto|exact Meta'].
   - apply Same. intros [Bad|[Bad|[Bad|[]]]]; discriminate.
 Qed.

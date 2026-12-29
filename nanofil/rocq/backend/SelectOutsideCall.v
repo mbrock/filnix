@@ -54,8 +54,7 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
   chain md base (waiting_calls l site) entry child links -> top_link base child = top_link entry entry ->
   Forall2 (waiting w md K (lc_mem l) ro child) (waiting_calls l site) links ->
   callers_linked w base child child -> registered w child links (SelectContext.saved F) ->
-  SelectRuntime.origin_links w rt -> SelectMap.all_slots w K (lc_mem l) child (tls base) (stack child+8)
-    (top_link base child) (SelectRuntime.word_at child (top_link base child+8)) ->
+  SelectRuntime.origin_links w rt -> SelectFramedSafety.context_slots w base K (lc_mem l) child (stack child+8) ->
   SelectFramedSafety.valid_context w F inner /\ SelectContext.entered F w inner /\
   fragment result a c ge lo (after_import parent rc dest pop resume l site out exit pc) [fast_line] pc l u.
 Proof.
@@ -122,7 +121,7 @@ Proof.
   { pose proof (Forall2_length All) as Eq. unfold waiting_calls,links in Eq. now injection Eq. }
   destruct (resume_delivery (result:=result) w md os a ge c l site b xs o m u entry parent before pl rc ls K ro arrays dest k resume v
     Program Ready Reach Replay Control Objects Site (SelectMixed.mixed_values _ _ _ _ _ _ _ _ _ Given) Safe Plan Ctx Framed NZ Home Res ReturnType
-    State Map Suspended SP Room Saves TLS Top Chain Size Heap Origins Away Delivery) as [Saved Done].
+    State Map Suspended SP Room Saves TLS Top Chain Size Heap Origins Away Valid Delivery) as [Saved Done].
   exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
   apply jump_line with (last:=l); [now exists exit|apply rt_refl|]. split; [reflexivity|]. split; [reflexivity|].
   pose proof (get_reg_range S64 RSP child) as Nonneg. fold (stack child) in Nonneg.

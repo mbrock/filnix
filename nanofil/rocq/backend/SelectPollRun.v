@@ -75,7 +75,7 @@ Proof.
   { destruct (redge_moves rc p (To dst) tag) eqn:Moves in Prefix.
     2: { rewrite <- Moves in Prefix.
       destruct (SelectEdgeState.edge_trace w md os rt a ge c s x st locals cs p dst m fuel target u point _
-        (SelectRuntime.linked_origins _ _ Honest) Program Ready X Found Neg Point Path Jump State Roots Map Prefix) as (post & Trace & End).
+        (SelectRuntime.linked_origins _ _ Honest) Program Ready X Found Neg Point Path Jump State Roots Map LocalState Prefix) as (post & Trace & End).
       destruct (SelectPhi.target_site os md Unique x dst target X Listed Found) as (j & _ & _ & Label & _).
       destruct (slot (rc_cx rc) KThread) as [d|] eqn:Slot.
       2: { unfold SelectPollFrame.check in Test. rewrite Slot in Test. rewrite !andb_true_iff in Test. intuition discriminate. }

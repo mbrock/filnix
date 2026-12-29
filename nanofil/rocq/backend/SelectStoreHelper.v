@@ -23,7 +23,8 @@ Lemma store_intact w c v t name : frame_helper name ->
   intact w c v t /\ word_at t (top v+8) = word_at v (top v+8).
 Proof.
   intros Kind Thread Low NZ (Map & Stack & _ & _ & Meta & Frames & Limit & _) (Conv & Head).
-  unfold frame_storage in Frames. rewrite <- Thread in Frames. fold (top v) in Frames.
+  pose proof (SelectAuxGetter.helper_arrays _ _ _ _ _ Frames Thread) as Aux.
+  apply proj1 in Frames. rewrite <- Thread in Frames. fold (top v) in Frames.
   assert (Saved : hole_at w name v = None) by (destruct Kind as [->|[->|[->| ->]]]; reflexivity).
   split.
   - constructor.
@@ -38,6 +39,7 @@ Proof.
     + exact Meta.
     + intros origin Bounds p o Link. destruct (Frames _ _ _ Link (proj1 (Bounds _ _ Link))) as [Next [Origin Row]].
       split; [exact Next|]. split; [intros Ne; apply Origin; now left|exact Row].
+    + exact Aux.
   - destruct (Frames _ _ _ (current v (top v) 0 NZ) Low) as [_ [Origin _]].
     apply Origin. right. rewrite Saved. discriminate.
 Qed.
@@ -57,7 +59,7 @@ Proof.
     + exact (Protect c Loan Meta).
     + exact (Rules c Loan Shadows).
     + eapply keep_metadata; eassumption.
-    + eapply held_helper; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|exact Held|apply (Space c Loan)|].
+    + eapply held_helper; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|].
       intros lw cap Meta' Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|exact Meta'].
   - apply Same. destruct Kind as [->| ->]; intros [Bad|[Bad|[Bad|[]]]]; discriminate.
 Qed.

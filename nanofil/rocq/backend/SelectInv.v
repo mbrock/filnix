@@ -9,7 +9,7 @@ From Backend Require Import Asm Amd64Step Plan Layout Regs Amd64Memory Amd64Word
   Amd64StaticUsesLines Amd64AuditCompiler Amd64Compiled Amd64File Located LocatedAllocation Gimso
   SelectLayout SelectFile SelectRep SelectFragment SelectEntry SelectCall SelectDriver
   SelectStack SelectReturn SelectMoves SelectReservation SelectRelease SelectMap SelectMapFlow SelectMapMove SelectMapLocal.
-From Backend Require SelectMapOrigin SelectMapKeep.
+From Backend Require SelectMapOrigin SelectMapKeep SelectAuxPrivate SelectAuxRow.
 From Backend Require Import SelectImportLane.
 From Backend Require SelectSuspended SelectRuntime SelectHomes SelectInstall SelectWire SelectRetained SelectPoll LocatedNeed LocatedReplay SelectResult.
 From Backend Require Export SelectLiveness SelectFlow SelectAdapterFrame.
@@ -482,10 +482,11 @@ Lemma local_map c s l u v t pl rc K :
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   active_frame c s l v -> frame rc s t -> bytes t = bytes u -> local_bytes s u v -> mapped v = mapped u ->
   SelectRuntime.metadata_kept w (call_machine c) u -> SelectRuntime.metadata_kept w u v ->
+  SelectAuxPrivate.preserves_arrays w (call_machine c) K (lc_mem l) s f pl rc u v ->
   keeps_ordinary w K (lc_mem l) rc s u v (Amd64Survives.entry_plan f pl) -> mapped_slots w (call_machine c) K (lc_mem l) u ->
   mapped_slots w (call_machine c) K (lc_mem l) v.
 Proof.
-  intros f sy Ready Origins Valid Fn Plan Ctx State Frame Bytes Local Map Init Meta Update [Outer Words].
+  intros f sy Ready Origins Valid Fn Plan Ctx State Frame Bytes Local Map Init Meta Arrays Update (Outer & Words & Scan).
   destruct (suspended_at _ _ _ _ State) as (ls & Chain & _).
   pose proof (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) as TLS.
   destruct (here _ _ _ _ State) as (q & r & Lower & Alloc & Body).
@@ -497,19 +498,27 @@ Proof.
   { eapply keep_links; [exact Ready|exact (links _ _ _ _ State)| |intros; symmetry; apply Local; lia].
     intros x Away. destruct (outer_change _ _ _ _ (bounds_at _ _ _ _ State) Map Local x Away). now split. }
   apply (frame_words _ _ _ _ _ _ _ _ TLS Frame Bytes NZ) in Words as [Row Tail].
-  split; [unfold outer_mapped; now rewrite Map|].
-  apply (frame_words _ _ _ _ _ _ _ _ TLS After eq_refl NZ). split.
-  - intro H. specialize (Row H). unfold row_words in *.
-    assert (Same : SelectRuntime.word_at v (frame_link rc s+8) = SelectRuntime.word_at u (frame_link rc s+8)).
-    { apply read_at_agree. intros i I. cbn in I. apply Local. right. right.
+  apply (SelectAuxRow.frame_arrays _ _ _ _ _ _ _ _ TLS Frame Bytes NZ) in Scan as [Young Older].
+  assert (Same : rc_framed rc = true -> SelectRuntime.word_at v (frame_link rc s+8) = SelectRuntime.word_at u (frame_link rc s+8)).
+    { intro H. apply read_at_agree. intros i I. cbn in I. apply Local. right. right.
       replace (top_link s u) with (top_link s t) by (unfold top_link; now rewrite Bytes).
       rewrite (frame_top _ _ _ Frame),H. split; [|lia]. intro Eq.
       assert (Nonzero : top_link s s <> 0) by (rewrite <- Eq; exact (NZ H)).
       pose proof (proj1 (Links _ _ (SelectRuntime.current u _ _ Nonzero))).
       pose proof (proj1 (exit_link _ _ _ Area H)). unfold frame_link,at_slot in Eq. lia. }
-    destruct (current_origin _ _ _ _ State _ _ Plan Ctx H) as (which & Kind & Addr).
-    rewrite Same in Addr |- *. eapply private_row; [exact Valid|exact Fn|exact Plan|exact Ctx| |exact Meta|exact Update|exact Row].
-    eapply SelectMapOrigin.loaded_origin; eassumption.
+  assert (Loaded : rc_framed rc = true -> SelectMapOrigin.loaded w u (SelectRuntime.word_at u (frame_link rc s+8))
+    (Amd64Survives.entry_plan (lf_fn (lc_frame l)) pl)).
+  { intro H. destruct (current_origin _ _ _ _ State _ _ Plan Ctx H) as (which & Kind & Addr).
+    rewrite (Same H) in Addr. eapply SelectMapOrigin.loaded_origin; eassumption. }
+  split; [unfold outer_mapped; now rewrite Map|]. split.
+  2: { apply (SelectAuxRow.frame_arrays _ _ _ _ _ _ _ _ TLS After eq_refl NZ). split.
+       - intro H. rewrite (Same H). exact (Arrays H _ (Loaded H) (Young H)).
+       - eapply SelectAuxRow.arrays_above with (floor:=stack s+8); [|exact Older| |intros; apply Local; lia|exact Map|exact Meta].
+         + pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)). lia.
+         + intros p o Path. destruct (Links _ _ Path) as (Lo & _ & List & _). auto. }
+  apply (frame_words _ _ _ _ _ _ _ _ TLS After eq_refl NZ). split.
+  - intro H. unfold row_words. rewrite (Same H).
+    exact (private_row _ _ _ _ _ _ _ _ _ _ _ Valid Fn Plan Ctx (Loaded H) Meta Update (Row H)).
   - eapply words_above with (floor:=stack s+8); [exact Tail| |intros; apply Local; lia|exact Meta|].
     + intros p o Path. destruct (Links _ _ Path) as (Lo & _ & List & _). auto.
     + intros x obj Keep At. split; [exact Keep|now exists obj].
@@ -550,11 +559,14 @@ Proof.
   destruct (lf_at _) as [|b [p|]|]; try tauto. now elim (Body b eq_refl).
 Qed.
 
-Lemma private_roots c s l u next v : SelectRuntime.ready w md c -> active_frame c s l u -> active md s next v ->
+Lemma private_roots_except_aux c s l u next v : SelectRuntime.ready w md c -> active_frame c s l u -> active md s next v ->
   SelectRetained.resident w md c l u -> private_effect s l u next v ->
   lf_locals (lc_frame next) = lf_locals (lc_frame l) ->
   (forall b, lf_at (lc_frame l) <> Enter b None) -> (forall b, lf_at (lc_frame next) <> Enter b None) ->
   SelectRuntime.origin_links w rt -> program_ok -> reached md ge c l ->
+  SelectLocalState.live w md c l u ->
+  (forall pl rc, let f := lf_fn (lc_frame l) in Abi.lower_function (Abi.module_symbols md) f = Some pl ->
+    allocated_context (Abi.module_symbols md) f pl = Some rc -> SelectLocalKeep.local_words rc (allocated_placement f pl rc) s u v) ->
   (forall K ro pl rc, let f := lf_fn (lc_frame l) in
     Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
     SelectRuntime.metadata_kept w u v -> get_reg S64 RBP u = (stack s-8)%Z -> SelectRetained.body_demands w md l u K ro ->
@@ -563,17 +575,21 @@ Lemma private_roots c s l u next v : SelectRuntime.ready w md c -> active_frame 
     SelectRetained.body_demands w md l u K ro -> SelectRetained.body_demands w md next v K ro) ->
   SelectRetained.resident w md c next v.
 Proof.
-  intros Ready State After Roots (Mem & CS & _ & Map & Fn & Bytes) Locals First Last Origins (Valid & Plain & Reads & Env) Path Row Update.
+  intros Ready State After Roots (Mem & CS & _ & Map & Fn & Bytes) Locals First Last Origins (Valid & Plain & Reads & Env) Path Alive Kept Row Update.
   eapply change_roots; [exact Ready|exact Roots|exact Mem|exact Map|exact (outer_change _ _ _ _ (bounds_at _ _ _ _ State) Map Bytes)|exact Fn|exact Locals|].
   intros K ro Meta [Active Forward] Waiting Init Words. destruct (in_body c l u K ro First) as [A B]. destruct (in_body c next v K ro Last) as [C D].
   split.
   { destruct (here _ _ _ _ State) as (pl & rc & Plan & Ctx & Body).
     pose proof (body_frame _ _ _ _ _ Body) as Before.
     pose proof (keep_frame_local _ _ _ _ _ _ Ready State After CS Map Fn Bytes) as New.
-    refine (local_map _ _ _ _ _ _ pl rc _ Ready Origins Valid _ _ _ New Before eq_refl Bytes Map Init Meta _ _).
+    refine (local_map _ _ _ _ _ _ pl rc _ Ready Origins Valid _ _ _ New Before eq_refl Bytes Map Init Meta _ _ _).
     - rewrite Fn. exact (proj1 (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path)).
     - now rewrite Fn.
     - now rewrite Fn.
+    - rewrite Fn. eapply SelectAuxPrivate.private_arrays; [exact Valid|exact (proj1 (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path))|exact Plan|exact Ctx|exact Meta|exact Map| |exact (area _ _ _ _ State _ _ Plan Ctx)|].
+      + eapply SelectAuxPrivate.live_headers; [exact Alive| |exact First|exact Plan|exact Ctx].
+        intro Top. pose proof (continuation _ _ _ _ State) as Cont. now rewrite Top in Cont.
+      + exact (Kept pl rc Plan Ctx).
     - rewrite Mem. intros d _. exact (Row K ro _ _ Plan Ctx Meta (proj1 Before) (conj (proj1 A Active) Forward) d).
     - now rewrite Mem. }
   destruct (Update K ro Meta (conj (proj1 A Active) Forward)) as [Live Saved].
@@ -581,6 +597,27 @@ Proof.
   destruct (suspended_at _ _ _ _ State) as (ls & Chain & Count).
   eapply local_callers; [exact Chain|exact Count| |exact (here _ _ _ _ State)|exact After|exact CS|now rewrite Mem|exact Bytes|exact Meta|now apply B].
   eapply higher_chain; [exact Chain|]. intros. apply Bytes. lia.
+Qed.
+
+Lemma private_roots c s l u next v : SelectRuntime.ready w md c -> active_frame c s l u -> active md s next v ->
+  SelectRetained.resident w md c l u -> private_effect s l u next v ->
+  lf_locals (lc_frame next) = lf_locals (lc_frame l) ->
+  (forall b, lf_at (lc_frame l) <> Enter b None) -> (forall b, lf_at (lc_frame next) <> Enter b None) ->
+  SelectRuntime.origin_links w rt -> program_ok -> reached md ge c l ->
+  SelectLocalState.live w md c l u -> untouched_words (lo_place lo (lf_fn (lc_frame l))) s u v ->
+  (forall K ro pl rc, let f := lf_fn (lc_frame l) in
+    Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+    SelectRuntime.metadata_kept w u v -> get_reg S64 RBP u = (stack s-8)%Z -> SelectRetained.body_demands w md l u K ro ->
+    keeps_row w K (lc_mem l) rc s u v) ->
+  (forall K ro, SelectRuntime.metadata_kept w u v ->
+    SelectRetained.body_demands w md l u K ro -> SelectRetained.body_demands w md next v K ro) ->
+  SelectRetained.resident w md c next v.
+Proof.
+  intros Ready State After Roots Effect Locals First Last Origins Program Path Alive Kept.
+  refine (private_roots_except_aux _ _ _ _ _ _ Ready State After Roots Effect Locals First Last Origins Program Path Alive _).
+  intros pl rc f Plan Ctx. unfold lo,layout_of in Kept. cbn [allocated_layout lo_place] in Kept.
+  unfold function_placement in Kept. fold f in Kept. rewrite Plan,Ctx in Kept.
+  intros d Good Free _. exact (Kept _ (slot_align _ _ _ _ Good) Free).
 Qed.
 
 Lemma generation_released c l pc u : inv c l pc u ->
@@ -1096,6 +1133,7 @@ Qed.
     needs intact. The caller writes only to its own frame, so neither
     word of a pointer result can overwrite those pointers. *)
 Lemma result_roots skip c l u v s pl rc t :
+  local_objects (lf_fn (lc_frame l)) = [] ->
   SelectRuntime.ready w md c -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
   SelectRetained.resident_with skip w md c l u ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
@@ -1108,11 +1146,16 @@ Lemma result_roots skip c l u v s pl rc t :
     SelectRetained.demands w md K (lc_mem l) ro v (lc_frame l) (get_reg S64 RBP v) []) ->
   SelectRetained.resident w md c l v.
 Proof.
-  intros Ready (_ & _ & _ & Point) Empty Roots Plan Ctx State Before Same Local Map Origins [V _] Member Row Update.
+  intros Objects Ready (_ & _ & _ & Point) Empty Roots Plan Ctx State Before Same Local Map Origins [V _] Member Row Update.
   eapply change_roots; [exact Ready|exact Roots|reflexivity|exact Map|exact (outer_change _ _ _ _ (bounds_at _ _ _ _ State) Map Local)|reflexivity|reflexivity|].
   intros K ro Meta Old Waiting Init Words. split.
-  { exact (local_map _ _ _ _ _ _ _ _ _ Ready Origins V Member
-      Plan Ctx State Before Same Local Map Init Meta (fun d _ => Row _ _ Meta Old d) Words). }
+  { refine (local_map _ _ _ _ _ _ _ _ _ Ready Origins V Member
+      Plan Ctx State Before Same Local Map Init Meta _ (fun d _ => Row _ _ Meta Old d) Words).
+    intros F o Loaded Young. pose proof Loaded as (_ & _ & List & _).
+    eapply SelectAuxRow.update_row; [exact Meta|exact List|exact Young|].
+    intros i I. destruct (SelectAuxPrivate.array_name _ _ _ _ _ s _ _ _ V Member Plan Ctx
+      ltac:(intros _ x n H; now rewrite Objects in H) F Loaded I) as (x & n & obj & root & H & _).
+    now rewrite Objects in H. }
   destruct (in_body c l v K ro (fun b => Point b None)) as [Now Parents]. split.
   - apply SelectRetained.at_cut; [exact Empty|]. apply Now. now apply Update.
   - apply Parents. destruct (suspended_at _ _ _ _ State) as (ls & Chain & Count).
@@ -1168,6 +1211,7 @@ Qed.
     even if the caller first spills the address. *)
 Lemma pointer_roots c l u v d s off pl rc t mid :
   let pm := lo_place lo (lf_fn (lc_frame l)) in
+  local_objects (lf_fn (lc_frame l)) = [] ->
   SelectRuntime.ready w md c -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
   SelectRetained.resident_with [d] w md c l u ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
@@ -1181,8 +1225,8 @@ Lemma pointer_roots c l u v d s off pl rc t mid :
     pm_lower pm n = HSlot e -> (e mod 8 = 0)%Z -> contents s mid e = contents s t e) ->
   SelectRetained.resident w md c l v.
 Proof.
-  intros pm Ready Frame Empty Roots Plan Ctx State Dest Before Slot Same BP Local Bytes Map Origins Program Fn Payload Other.
-  refine (result_roots [d] _ _ _ _ _ _ _ _ Ready Frame Empty Roots Plan Ctx State Before Same Local Map Origins Program Fn _ _).
+  intros pm Objects Ready Frame Empty Roots Plan Ctx State Dest Before Slot Same BP Local Bytes Map Origins Program Fn Payload Other.
+  refine (result_roots [d] _ _ _ _ _ _ _ _ Objects Ready Frame Empty Roots Plan Ctx State Before Same Local Map Origins Program Fn _ _).
   { intros K ro Meta [_ [ptr [_ Root]]] e Al Away Old. unfold contents. rewrite Bytes.
     eapply SelectMapKeep.classified_more with (K:=K) (m:=lc_mem l); [exact Meta| |].
     - intros x obj Keep At. split; [exact Keep|now exists obj].
@@ -1232,7 +1276,7 @@ Proof.
        apply finish_channel; [exact Exit|]. intros j Start. constructor; try assumption.
        - change (backed c (released pop h u)). unfold backed. rewrite released_map. exact Map.
        - apply running; eauto.
-       - refine (pointer_roots _ _ _ _ _ _ _ _ _ _ (SelectResult.install_slot s e g (released pop h u)) Ready Frame Empty Roots
+       - refine (pointer_roots _ _ _ _ _ _ _ _ _ _ (SelectResult.install_slot s e g (released pop h u)) Objects Ready Frame Empty Roots
            Plan Ctx Write Lower Before Root (released_bytes _ _ _) _ _ _ (released_map pop h u) Origins Program Member _ _).
          + apply released_reg. discriminate.
          + intros p Away. rewrite <- (released_bytes pop h u). apply (pair_local _ _ _ _ _ g Before Good Root).
@@ -1264,7 +1308,7 @@ Proof.
   apply finish_channel; [exact Exit|]. intros j Start. constructor; try assumption.
   - unfold backed. rewrite Effect. exact Map.
   - apply running; eauto.
-  - refine (pointer_roots _ _ _ _ _ _ _ _ _ _ t Ready Frame Empty Roots Plan Ctx Body Dest Before Slot
+  - refine (pointer_roots _ _ _ _ _ _ _ _ _ _ t Objects Ready Frame Empty Roots Plan Ctx Body Dest Before Slot
       (released_bytes _ _ _) _ _ _ Effect Origins Program Member ltac:(reflexivity) ltac:(reflexivity)).
     + apply released_reg. discriminate.
     + intros p Away. rewrite Bytes,<- (released_bytes pop (hs 0 0) u). apply (private_slot _ _ _ _ (get_reg S64 RCX u) Slot Before).
@@ -1304,6 +1348,7 @@ Qed.
 (** A caller may release an argument packet before it saves a result.
     Neither operation changes the words that hold live bounds. *)
 Lemma scalar_roots c l u s pl rc t e v z :
+  local_objects (lf_fn (lc_frame l)) = [] ->
   SelectRuntime.ready w md c -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
   SelectRetained.resident w md c l u ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
@@ -1316,8 +1361,8 @@ Lemma scalar_roots c l u s pl rc t e v z :
   (exists n, slot (rc_cx rc) (KTmp n) = Some e) ->
   SelectRetained.resident w md c l v.
 Proof.
-  intros Ready Frame Empty Roots Plan Ctx Write Before Good Cell Bytes Map BP Stored Origins Program Fn [n Slot].
-  refine (result_roots [] _ _ _ _ _ _ _ _ Ready Frame Empty Roots Plan Ctx Write Before Bytes _ Map Origins Program Fn _ _).
+  intros Objects Ready Frame Empty Roots Plan Ctx Write Before Good Cell Bytes Map BP Stored Origins Program Fn [n Slot].
+  refine (result_roots [] _ _ _ _ _ _ _ _ Objects Ready Frame Empty Roots Plan Ctx Write Before Bytes _ Map Origins Program Fn _ _).
   - intros p Away. rewrite Stored, <- Bytes. apply (private_slot _ _ _ _ z Good Before).
     unfold top_link. now rewrite Bytes.
   - intros K ro Meta _ i Al Away Old.
@@ -1369,7 +1414,7 @@ Proof.
   - apply running; eauto.
   - pose proof Program as (V & Plain & Reads & Env).
     pose proof (proj1 (reached_ready _ _ _ _ _ V Plain Reads Env Ready Path)) as Fn.
-    exact (scalar_roots _ _ _ _ _ _ _ _ _ (get_reg S64 RDX (released pop h u)) Ready Frame Empty Roots Plan Ctx Write Before Good Cell
+    exact (scalar_roots _ _ _ _ _ _ _ _ _ (get_reg S64 RDX (released pop h u)) Objects Ready Frame Empty Roots Plan Ctx Write Before Good Cell
       (released_bytes pop h u) (released_map pop h u) (released_reg pop h u S64 RBP ltac:(discriminate)) eq_refl
       Origins Program Fn (ex_intro _ n Slot)).
   - intro H. contradiction.
@@ -1442,8 +1487,9 @@ Proof.
   - destruct Flow as (results & Local & _). exact (replay_local _ _ _ _ Program Ready Replay Local).
   - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
   - apply running; [exact Frame|exists s; eapply keep_frame; eassumption|exact Begin].
-  - eapply private_roots; [exact Ready|exact State|exact Rep|exact Roots|exact Effect| |exact First|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact Origins|exact Program|exact Path| |].
+  - eapply private_roots; [exact Ready|exact State|exact Rep|exact Roots|exact Effect| |exact First|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact Origins|exact Program|exact Path|exact Live| | |].
     { destruct Flow as (results & Local & [Same _] & _). exact Same. }
+    { destruct Flow as (results & Local & (_ & _ & Words) & _). exact Words. }
     { intros K ro pl rc f Lower Ctx Meta BP [Current _]. destruct Flow as (results & Local & _ & Slots).
       rewrite BP in Current.
       eapply flow_row; eassumption. }

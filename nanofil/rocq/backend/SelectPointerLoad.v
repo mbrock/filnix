@@ -220,7 +220,8 @@ Proof.
               intros e' k Ne Al Read. rewrite <- (proj2 (proj2 Only)). exact (Same e' k Ne Al Read). }
             destruct (pair_frame w md os a c entry (fn x) st (after_poll st t) out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
               t v K more ro arr dest _ _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready FrameT Plan Ctx LiveT Parents Lock State M Private Grow
-              HeapT New Update Prior) as [Frame' Resident].
+              HeapT New Update (or_intror (conj (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ _ _ _ Active Locals
+                ltac:(discriminate) Plan Ctx ltac:(intros e' Safe _ _; apply KeepWords; destruct Safe; constructor; assumption)) Words)) Prior) as [Frame' Resident].
             replace (S (S (S (i+5)))) with (i+8)%nat by lia. rewrite Finish,End,Cut'. apply leaf. split; [now apply Site'|].
             constructor; try assumption.
             -- exists ticks,init,first. split; [exact Negative|]. split; [exact Start|].
@@ -237,11 +238,11 @@ Proof.
             -- intro Nonempty. assert (Outer : cs = []) by exact (proj1 (Locals Nonempty)). revert Nonempty.
                subst cs. eapply SelectLocalState.carry; [exact Locals|reflexivity|reflexivity|reflexivity|discriminate|discriminate| |auto|].
                ++ symmetry. exact (access_declarations lead p ptr delta gap q side 8 Read 8 prior locs raw (trail ++ extra) rest Lead Gap Skip Last I).
-               ++ intros pl rc f Lower' Context LayoutName k prev Layout Installed. unfold f in Lower',Context,Layout. cbn [lc_frame lf_fn] in Lower',Context,Layout.
+               ++ intros pl rc f Lower' Context LayoutName k Layout. unfold f in Lower',Context,Layout. cbn [lc_frame lf_fn] in Lower',Context,Layout.
                   rewrite Plan in Lower'. injection Lower' as <-. rewrite Ctx in Context. injection Context as <-.
                   pose proof (continuation _ _ _ _ _ _ _ _ Active) as Top.
-                  change (entry = call_machine c) in Top. rewrite <- Top in Installed |- *.
-                  eapply SelectLocalKeep.kept_local; [exact Layout|exact (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)| |exact Installed].
+                  change (entry = call_machine c) in Top. rewrite <- Top.
+                  eapply SelectLocalKeep.kept_binding; [exact Layout|exact (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)|].
                   intros e' Safe Away' _. rewrite (Words e' (slot_align _ _ _ _ Safe) ltac:(cbn [lf_fn] in Away'; rewrite <- Pm in Away'; exact Away')).
                   apply KeepWords. destruct Safe. constructor; assumption.
     }
@@ -257,7 +258,8 @@ Proof.
     intros out v more arr lw k next More State M Local Grow OldLive Kept New Update Words.
     destruct (pair_frame w md os a c entry (fn x) st st out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
       u v K more ro arr dest lw k _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Ready Active Plan Ctx Live Wait Free State M Local Grow
-      ltac:(destruct Kept; now constructor) New Update Prior) as [Frame' Resident].
+      ltac:(destruct Kept; now constructor) New Update (or_intror (conj
+        (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ u _ _ Active Locals ltac:(discriminate) Plan Ctx ltac:(intros ? ? ? ?; reflexivity)) Words)) Prior) as [Frame' Resident].
     unfold load_effects in End. rewrite End, Cut'. apply leaf. split.
     + now apply Site'.
     + constructor; try assumption.

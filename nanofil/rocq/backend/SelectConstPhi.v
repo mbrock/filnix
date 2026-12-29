@@ -73,7 +73,7 @@ Proof.
   pose proof (replay_local _ _ _ _ _ _ _ Program Ready Replay Goto) as AtReplay.
   destruct (SelectEdgeState.edge_trace w md os rt a ge c s0 x st locals cs (eb_label eb) dst m fuel target u
     (Exec (eb_label eb) xs (JGoto (To dst))) _ Origins Program Ready X Found Neg ltac:(discriminate) Path Goto
-    CurrentFrame Roots Map Moves) as (post & Run & End).
+    CurrentFrame Roots Map LocalState Moves) as (post & Run & End).
   refine (SelectPhi.edge_prefix os md Unique a ge hs Built x n eb b gs dst j c curr u _ _
     X Listed Act Jump E Aligned Here No Nonempty
     (SelectPair.run_trace a hs ge lo (cuts os md) _ c curr (start os x) u _ _ Run) Label _).

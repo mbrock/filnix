@@ -27,11 +27,13 @@ Definition target md F c := let f := call_function c in
 (** The original runtime loan belongs to the first invocation. Each
     later caller adds only the stack words above the callee's return
     address. The collector can reach every saved [[root]] there. *)
+Definition context_slots w base K m v floor := let h := top_link base v in let a := word_at v (h+8) in
+  scan_shape w v (tls base) floor h a /\ slot_words w K m v h a /\ mapped_aux w base K m v h a.
+
 Definition valid_context w F c := let s := call_machine c in
   SelectInv.callers_linked w (outer F) s s /\ registered w s (links F) (saved F) /\
   (forall x, private (saved F) x -> stack s + 8 <= x < stack (outer F) + 8) /\
-  all_slots w (kept F) (call_memory c) s (tls (outer F)) (stack s+8)
-    (top_link (outer F) s) (word_at s (top_link (outer F) s+8)).
+  context_slots w (outer F) (kept F) (call_memory c) s (stack s+8).
 
 (** The callee sees all earlier frames as outside its file. To restore
     the caller's view we need the same links, including those beyond
@@ -61,10 +63,24 @@ Definition suspend md cs ls parent c D :=
   Footprint (fun x => private D x \/ (private fresh x /\ ~ lent c x))
     (fun x cap => roots D x cap \/ roots fresh x cap).
 
+(** The pinned runtime visits every lower in a nonempty [[stack]] array
+    in filc_runtime_inlines.h:480–496. A callee must therefore retain
+    the objects that these entries name, even if no ordinary slot names
+    them. Zero, function addresses and the free singleton need no region. *)
+Definition kept_entries w base s (K : Z -> Prop) m v K' m' := let h := top_link base s in
+  forall p o, frame_chain s h (word_at s (h+8)) p o -> forall i, aux_index s (word_at s o) i ->
+  let a := word_at s (p+16+8*i) in a <> 0 -> forall j, 0 <= j < word_at s a ->
+  let b := word_at s (a+8+8*j) in K b -> forall obj, object_region b (m_regions m) = Some obj ->
+  classified w K' m' v b.
+
+Definition returned_slots w F c v K m := let h := top_link (outer F) v in
+  all_slots w K m v (tls (outer F)) (stack v) h (word_at v (h+8)) /\
+  kept_entries w (outer F) (call_machine c) (kept F) (call_memory c) v K m.
+
 (** The IR reports the memory just before the final return. The caller
     sees that memory after the callee has released its own stack objects.
     The retained set may still contain the caller's stack objects. *)
-Definition delivered_by (run : genv -> config -> config -> Prop) F w ge c pc v o m := exists fr fuel ir K ro arrays,
+Definition delivery (run : genv -> config -> config -> Prop) (scan : (Z -> Prop) -> Prop) F w ge c pc v o m := exists fr fuel ir K ro arrays,
   call_frame (call_function c) (call_arguments c) = Some fr /\ fuel < 0 /\
   run ge (mkConfig fr [] (call_memory c) fuel) ir /\ c_callers ir = [] /\ final ge ir o /\
   same_exit (Returned pc) o /\ invalidate_locals (fr_locals (c_frame ir)) (c_mem ir) = Some m /\
@@ -73,9 +89,11 @@ Definition delivered_by (run : genv -> config -> config -> Prop) F w ge c pc v o
   words_on w K m ro c pc v o /\
   retained w (outer F) m v K ro arrays /\ lock_state w (bytes v) (tls (outer F)) = released /\
   (forall x, loan F x -> mapped v x = mapped (outer F) x) /\ word_at v (tls (outer F)) = limit (outer F) /\
-  all_slots w K m v (tls (outer F)) (stack v)
-    (top_link (outer F) v) (word_at v (top_link (outer F) v+8)) /\
+  scan K /\
   SelectRetained.holds (registered_frame w) w c m v K ro arrays.
+
+Definition delivered_by run F w ge c pc v o m :=
+  delivery run (fun K => returned_slots w F c v K m) F w ge c pc v o m.
 
 (** An import must use the same result and memory for the caller's IR
     step and the callee's return. A file on its own can hide both. *)
@@ -118,7 +136,8 @@ Proof.
   - split; [exact Member|]. split; [exact Fixed|]. exists spec. split; [exact Plan|]. split; [|left; now split].
     exact Room.
   - split; [exact (SelectInv.outer_links _ _ _ Ready)|]. split; [intros x cap Bad; contradiction|].
-    split; [intros x Bad; contradiction|exact (initial_map _ _ _ _ Roots)].
+    split; [intros x Bad; contradiction|].
+    exact (conj (proj1 (initial_map _ _ _ _ Roots)) (proj2 (initial_slots _ _ _ _ Roots))).
 Qed.
 
 Theorem outer_contract w md code : framed_safety w md code ->

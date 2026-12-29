@@ -34,7 +34,7 @@ Proof.
     + exact (local_stable _ _ _ Ready ltac:(rewrite <- Entry; exact Nonempty) v).
     + intros x a H. split; [exact (Away _ _ H)|]. destruct (Names _ _ H) as (n & Member & Found).
       destruct (Installed _ _ Plan Ctx _ _ Member) as [Layout Known].
-      destruct (existsb _ _) eqn:Later in Known; [congruence|].
+      destruct (existsb _ _) eqn:Later in Known; [destruct Known; congruence|].
       destruct Known as (d & Lookup & Bound & End & _ & Region & _). rewrite Found in Lookup. injection Lookup as <-.
       split; [exact Bound|]. exists (a+n). split; [|exact Region].
       unfold layout_ok in Layout. destruct (storage _ _) as [[obj root]|]; [|discriminate].

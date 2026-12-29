@@ -57,6 +57,18 @@ Proof.
   - rewrite (same_range s u v _ (ls_padded obj/8) (fun k H => proj1 (Both k H)) i ltac:(lia)). now apply Data.
 Qed.
 
+Lemma kept_binding space f pl rc s u v m x n :
+  layout_ok f pl rc x n = true -> exit_area rc s u -> local_words rc (allocated_placement f pl rc) s u v ->
+  (uninstalled rc s u x -> uninstalled rc s v x) /\
+  forall base, installed space rc s u m x n base -> installed space rc s v m x n base.
+Proof.
+  intros Test Area Words. split; [|intros; eapply kept_local; eassumption].
+  intros Zero F obj root X. specialize (Zero F obj root X).
+  unfold layout_ok in Test. rewrite X in Test. rewrite !andb_true_iff in Test.
+  destruct Test as [[[_ R] _] _]. destruct (local_slot_ok _ _ _ _ _ R Area) as [Slot [Free Scratch]].
+  now rewrite (Words root Slot Free Scratch).
+Qed.
+
 Lemma private_live w md c s l u next v : live w md c l u ->
   (lc_callers l = [] -> s = call_machine c) ->
   (forall pl rc, let f := lf_fn (lc_frame l) in lower_function (module_symbols md) f = Some pl ->
@@ -71,9 +83,9 @@ Proof.
   { unfold live. rewrite Fn,E. contradiction. }
   specialize (Top (proj1 (Old ltac:(rewrite E; discriminate)))).
   eapply carry; [exact Old|exact Fn|exact CS|exact Locals|exact A|exact B|exact Later|now rewrite Mem|].
-  intros pl rc f Plan Ctx x n base Check Before. rewrite Mem,<- Top.
-  rewrite <- Top in Before. unfold layout_of in Words. cbn [allocated_layout lo_place] in Words.
+  intros pl rc f Plan Ctx x n Check. rewrite Mem,<- Top.
+  unfold layout_of in Words. cbn [allocated_layout lo_place] in Words.
   unfold function_placement in Words. fold f in Words. rewrite Plan,Ctx in Words.
-  eapply kept_local; [exact Check|exact (Area pl rc Plan Ctx)| |exact Before].
+  eapply kept_binding; [exact Check|exact (Area pl rc Plan Ctx)|].
   intros d Safe Free _. exact (Words d (slot_align _ _ _ _ Safe) Free).
 Qed.

@@ -102,7 +102,9 @@ Record world := World {
   (** A caller registers the private bytes and pointer slots it needs
       in suspended frames after the call and does not lend to the callee.
       The linker must confine these bytes to this thread's stack for
-      all three guarantees about writes, allocation and publication. *)
+      all three guarantees about writes, allocation and publication.
+      The same restriction applies to every counted array reached
+      through a stack auxiliary slot, including its header and padding. *)
   registered_frame : footprint;
   (** The IR assigns named locals addresses in this half-open interval.
       A runtime can choose a range that its heap never uses, such as
@@ -136,18 +138,59 @@ Definition metadata w x := singleton w - 16 <= x < singleton w \/ (exists o info
   (o <= x < o+8 \/ info+16 <= x < info+20 \/ info+36 <= x < info+44)) \/
   exists n b, function_lower w n = Some b /\ function_bytes w n b x.
 
-(** The function origin counts the lower words and two suffixes.
-    Stack auxiliary entries point to counted arrays, not heap objects.
-    We use only ordinary entries before both suffixes as witnesses. *)
+(** The collector reads a [[lower]] directly from each ordinary slot.
+    To find where these slots end, it subtracts the number of array
+    slots and jump buffers from the total slot count. *)
 Definition ordinary v info i :=
   let count off := read_at S32 (bytes v) (info + off) in
   0 <= i < count 16 - count 36 - count 40.
 
-(** The outer caller owns its links and root slots above the return
-    address. We identify them at entry so that a store cannot change
-    the chain and thereby change which words we protect. *)
+(** The last slots hold jump buffers. Immediately before them, each
+    auxiliary slot holds zero or the address of a counted array of
+    [[lower]] words. A caller may place its array below the frame
+    record. Nanofil places its own arrays above the entire row. *)
+Definition aux_index v info i :=
+  let count d := read_at S32 (bytes v) (info+d) in
+  count 16 < 2^32-1 /\ count 36 + count 40 <= count 16 /\
+  count 16 - count 36 - count 40 <= i < count 16 - count 36.
+
+Definition aux_readable v a := 0 <= a /\ a+8 <= 2^64 /\ a mod 8 = 0 /\ accessible S64 a v = true.
+
+Definition valid_aux v floor p info slot :=
+  aux_readable v slot /\ let a := word_at v slot in
+  a = 0 \/ ((floor <= a \/ p+16+8*read_at S32 (bytes v) (info+16) <= a) /\
+    aux_readable v a /\ word_at v a < 2^32-1 /\
+    forall j, 0 <= j < word_at v a -> aux_readable v (a+8+8*j)).
+
+Definition aux_locations v slot q := q = slot \/
+  let a := word_at v slot in a <> 0 /\ (q = a \/ exists j, 0 <= j < word_at v a /\ q = a+8+8*j).
+
+Definition aux_apart thread q := (q+8 <= thread \/ thread+24 <= q) /\
+  forall x, q <= x < q+8 -> ~ cc_at thread x.
+
+Definition aux_storage v floor p o q := exists i, aux_index v (word_at v o) i /\
+  let slot := p+16+8*i in valid_aux v floor p (word_at v o) slot /\ aux_locations v slot q.
+
+(** Restoring the top origin overwrites the second word of the frame.
+    A local array lies above that word. An older array may lie below
+    its own frame, but it still lies above the caller's stack loan. *)
+Lemma storage_floor v floor p o q low : low <= floor -> low <= p+16 ->
+  aux_storage v floor p o q -> low <= q.
+Proof.
+  intros F P (i & (_ & Size & Range) & [_ Array] & Loc).
+  destruct Loc as [->|[NZ Loc]]; [lia|]. cbn zeta in Array.
+  destruct Array as [Zero|[Order _]]; [contradiction|].
+  pose proof (read_at_range S32 (bytes v) (word_at v o+16)).
+  destruct Loc as [->|(j & J & ->)]; lia.
+Qed.
+
+(** The outer caller owns its links, root slots and counted arrays
+    above the return address. We identify them at entry so that a store
+    cannot change which words we protect. The arrays occupy stack words
+    apart from every retained object's header, payload and shadow. *)
 Definition outer_word s x := exists p o, linked_frame s (saved_origin s) p o /\ stack s + 8 <= p /\
-  (p <= x < p+16 \/ exists i, ordinary s (word_at s o) i /\ p+16+8*i <= x < p+24+8*i).
+  ((p <= x < p+16 \/ exists i, ordinary s (word_at s o) i /\ p+16+8*i <= x < p+24+8*i) \/
+   exists q, aux_storage s (stack s+8) p o q /\ q <= x < q+8).
 
 (** A shadow can still point at the header of a freed object after
     the collector drops the object from its root set. The collector
@@ -263,8 +306,18 @@ Definition traced_slot w v origin b :=
   exists i, ordinary v (word_at v o) i /\
     accessible S64 (p + 16 + 8*i) v = true /\ word_at v (p + 16 + 8*i) = b.
 
+(** An array can hold the last pointer to an object across a [[poll]].
+    Only an element can keep the object alive. The array address and
+    count never serve as roots. *)
+Definition aux_target w v origin b :=
+  exists p o, linked_frame v origin p o /\ o <> 0 /\ listed w o (word_at v o) /\
+    exists i, aux_index v (word_at v o) i /\ let slot := p+16+8*i in
+      valid_aux v 0 p (word_at v o) slot /\ let a := word_at v slot in a <> 0 /\
+      exists j, 0 <= j < word_at v a /\ word_at v (a+8+8*j) = b /\ b <> 0.
+
 Inductive traced (w : world) (K : Z -> Prop) v origin m : Z -> Prop :=
 | direct b : traced_slot w v origin b -> traced w K v origin m b
+| auxiliary b : aux_target w v origin b -> traced w K v origin m b
 | registered n g flag : data_cache w n = Some (g,flag) -> published v g ->
     traced w K v origin m (payload_base g)
 | through_shadow b obj a d target : traced w K v origin m b -> K b ->
@@ -719,12 +772,21 @@ Definition private_byte name v x :=
     when RDI holds a cursor. The top origin alone can change at an
     origin-writing helper. Its contract specifies the new value. *)
 Definition same_word v t a := word_at t a = word_at v a /\ accessible S64 a t = accessible S64 a v.
+
+(** Each frame suspended at entry keeps the same array words while
+    this function and its callees run. Neither the pinned Fil-C pass
+    nor Nanofil lets the address of a local with a stack array leave
+    its function. See FilPizlonator.cpp:16451–16746 and the proof
+    classes in Validate.v. *)
 Definition frame_storage c name v t :=
   let head := word_at v (tls (call_machine c) + thread_top_frame) in
-  forall origin p o, frame_chain v head origin p o -> stack v <= p ->
+  (forall origin p o, frame_chain v head origin p o -> stack v <= p ->
     same_word v t p /\
     (p <> head \/ hole_at name v <> Some (head+8) -> same_word v t (p+8)) /\
-    (listed w o (word_at v o) -> forall i, ordinary v (word_at v o) i -> same_word v t (p+16+8*i)).
+    (listed w o (word_at v o) -> forall i, ordinary v (word_at v o) i -> same_word v t (p+16+8*i))) /\
+  (forall p o, frame_chain v head (word_at v (head+8)) p o -> stack v <= p ->
+    listed w o (word_at v o) -> forall q, aux_storage v (stack v) p o q ->
+    aux_apart (tls (call_machine c)) q -> same_word v t q).
 
 Definition metadata_kept v t := forall x, metadata w x -> bytes t x = bytes v x /\ mapped t x = mapped v x.
 
@@ -917,6 +979,22 @@ Definition frame_apart_at thread s p info :=
     forall x, p+16+8*i <= x < p+24+8*i -> ~ cc_at thread x.
 Definition frame_apart s := frame_apart_at (tls s) s.
 
+(** At entry we check every array element, including padding, by the
+    same rule as an ordinary slot. Each word must be zero or name a
+    retained object with a region, a function or the free singleton.
+    The theorem excludes callers that keep other special objects such
+    as thread handles in these arrays. *)
+Definition aux_rows w (K : Z -> Prop) m v thread floor head origin :=
+  forall p o, frame_chain v head origin p o ->
+    let info := word_at v o in let count d := read_at S32 (bytes v) (info+d) in
+    (count 40 <> 0 -> count 16 < 2^32-1) /\
+    forall i, aux_index v info i -> let slot := p+16+8*i in
+      valid_aux v floor p info slot /\ (forall q, aux_locations v slot q -> aux_apart thread q) /\
+      let a := word_at v slot in a <> 0 -> forall j, 0 <= j < word_at v a ->
+        let b := word_at v (a+8+8*j) in
+        b = 0 \/ (K b /\ exists obj, object_region b (m_regions m) = Some obj) \/
+          (exists n, function_lower w n = Some b) \/ (b = singleton w /\ singleton_at v b).
+
 (** A suspended caller leaves a chain of frames. The collector must
     be able to classify each nonzero word in their root slots even
     when the callee receives no arguments. *)
@@ -931,6 +1009,7 @@ Definition caller_roots w K s m :=
     accessible S32 (info+40) s = true /\ count 36 + count 40 <= count 16 /\
     forall i, 0 <= i < count 16 - count 36 - count 40 -> accessible S64 (p+16+8*i) s = true) /\
   rooted w K s (saved_origin s) m /\
+  aux_rows w K m s (tls s) (stack s+8) (top s) (saved_origin s) /\
     forall b, traced_slot w s (saved_origin s) b -> b <> 0 ->
       (K b /\ exists obj, object_region b (m_regions m) = Some obj) \/
       (exists n, function_lower w n = Some b) \/ (b = singleton w /\ singleton_at s b).
@@ -943,6 +1022,7 @@ Proof.
   { intros p o Link. induction Link; [contradiction|assumption]. }
   split; [intros p o Link; contradiction (Empty p o Link)|].
   split; [exact Roots|].
+  split; [intros p o Link; contradiction (Empty p o Link)|].
   intros b (p & o & Link & _). contradiction (Empty p o Link).
 Qed.
 
@@ -1359,7 +1439,8 @@ Proof.
   destruct (arena_retained _ _ _ _ _ Hist Heap _ _ Keep Found) as (Slot & _ & ->). cbn [slot_object r_end]. right.
   destruct Word as [R|Meta|Frame|n g flag Bad|g Bad|u d r a lw Change D F P NZ];
     [unfold reserved,cc,cc_at in R; destruct Slot; lia|pose proof (arena_meta _ Meta); destruct Slot; lia|
-     destruct Frame as (p & o & _ & High & [Range|(i & [Lo _] & Range)]); destruct Slot; lia|
+     destruct Frame as (p & o & _ & High & [[Range|(i & [Lo _] & Range)]|(q & Aux & Range)]);
+       try pose proof (storage_floor s (stack s+8) p o q (stack s+8) ltac:(lia) ltac:(lia) Aux); destruct Slot; lia|
      discriminate|contradiction|contradiction (NZ (Zero _ _ D F))].
 Qed.
 
@@ -1467,11 +1548,14 @@ Proof.
         { intros x Meta. pose proof (arena_meta _ Meta). destruct Effect as [->|[-> _]]; [auto|].
           cbn [bump bytes mapped set_reg set_bytes]. destruct (Z.eqb_spec x 8); [lia|auto]. }
         split.
-        { intros origin p o Link Bound. assert (Same : forall a, p <= a -> same_word v t a).
+        { assert (Same : forall a, stack v <= a -> same_word v t a).
           { intros a Lo. destruct Effect as [->|[-> High]]; [split; reflexivity|].
             split; [|reflexivity]. apply read_at_agree. intros i R. cbn in R.
             cbn [bump bytes set_reg set_bytes]. destruct (Z.eqb_spec (a+i) 8); [lia|reflexivity]. }
-          split; [apply Same; lia|]. split; [intro; apply Same; lia|].
+          split.
+          2: { intros p o Link Bound _ q Aux _. apply Same.
+               exact (storage_floor v (stack v) p o q (stack v) ltac:(lia) ltac:(lia) Aux). }
+          intros origin p o Link Bound. split; [apply Same; lia|]. split; [intro; apply Same; lia|].
           intros _ i [Lo _]. apply Same. lia. }
         split.
         { destruct Effect as [->|[-> _]]; [reflexivity|]. apply read_at_agree. intros i R.
@@ -1727,8 +1811,9 @@ Proof.
       * split; [reflexivity|]. split.
         { intros x Meta. pose proof (arena_meta _ Meta). unfold t. cbn [bytes mapped set_bytes].
           destruct (Z.eqb_spec x 288); [lia|auto]. }
-        split; [|split; [reflexivity|intros; discriminate]]. intros origin p o Link. exfalso.
-        induction Link; [apply H; reflexivity|assumption].
+        split; [|split; [reflexivity|intros; discriminate]].
+        split; [intros origin p o Link|intros p o Link]; exfalso.
+        all: induction Link; [apply H; reflexivity|assumption].
 Qed.
 
 Example arena_loan : borrows arena_world c "filc_allocate" arena_start /\

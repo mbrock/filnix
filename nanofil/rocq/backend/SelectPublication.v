@@ -55,7 +55,9 @@ Proof.
         change (x < 48 \/ 80 <= x). destruct Word as [R|Meta|Frame|n g flag Entry R|g Bad|u d r a lw C D G P Bad].
         -- change (98304 <= x < 131408 \/ 128 <= x < 152 \/ 256 <= x < 768) in R. lia.
         -- destruct Meta as [R|[(o & info & [k Bad] & _)|(n & b & Bad & _)]]; [change (2048 <= x < 2064) in R; lia|contradiction|discriminate].
-        -- destruct Frame as (p & o & _ & High & [Range|(i & [Lo _] & Range)]); change (131408 <= p) in High; lia.
+        -- destruct Frame as (p & o & _ & High & [[Range|(i & [Lo _] & Range)]|(q & Aux & Range)]);
+             change (131408 <= p) in High; try lia.
+           pose proof (storage_floor _ 131408 p o q 131408 (Z.le_refl _) ltac:(lia) Aux). lia.
         -- destruct (published_entry _ _ _ Entry) as (_ & -> & _). change (16 <= x < 32) in R. lia.
         -- contradiction.
         -- contradiction.

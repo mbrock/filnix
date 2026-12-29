@@ -14,7 +14,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectLoad SelectReturn SelectStoreForm SelectStoreLine SelectStore Amd64CmpXchg SelectCasForm SelectCasSegment
   SelectLet SelectCompare SelectFootprint SelectInv SelectLiteral.
 From Backend Require SelectMap SelectMapActive SelectMapOuter SelectMapKeep SelectFlow LocatedSlots SelectStoreRetained.
-From Backend Require SelectSuspended LocatedCuts LocatedFrameDemand SelectLocalKeep SelectLocalHeapWrite.
+From Backend Require SelectSuspended LocatedCuts LocatedFrameDemand SelectLocalKeep SelectLocalHeapWrite SelectAuxCut.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section File.
@@ -36,10 +36,12 @@ Lemma save_old x c s prior last locals cs b rest j m fuel mid v d :
   pm = allocated_placement f (lowered x) rc -> active_frame w md os a c s before mid ->
   resident w md c next mid -> body pm rc s prior mid -> body pm rc s last v ->
   mapped v = mapped mid -> local_bytes s mid v ->
+  SelectAuxPrivate.headers f (lowered x) rc s mid ->
+  SelectLocalKeep.local_words rc (allocated_placement f (lowered x) rc) s mid v ->
   (forall off, off mod 8 = 0 -> pm_home pm d <> HSlot off -> contents s v off = contents s mid off) ->
   active_frame w md os a c s next v /\ resident w md c next v.
 Proof.
-  intros f rc pm before next Ready Origins Valid Fn Plan Ctx Pm State Roots Body Final Map Local Keep.
+  intros f rc pm before next Ready Origins Valid Fn Plan Ctx Pm State Roots Body Final Map Local Heads SameWords Keep.
   assert (Rep : SelectRep.active md s next v) by (exists (lowered x),rc; exact (conj Plan (conj Ctx Final))).
   pose proof (keep_frame_local _ _ _ _ _ _ _ _ _ _ Ready State Rep eq_refl Map eq_refl Local) as After.
   split; [exact After|].
@@ -47,7 +49,9 @@ Proof.
     (outer_change _ _ _ _ (bounds_at _ _ _ _ _ _ _ _ State) Map Local) eq_refl eq_refl _).
   intros K ro Meta [Live [Forward Homes]] Parents Init Words. split.
   { refine (local_map w md os a c s next mid v mid (lowered x) rc K Ready Origins Valid Fn Plan Ctx After
-      (body_frame _ _ _ _ _ Body) eq_refl Local Map Init Meta _ Words).
+      (body_frame _ _ _ _ _ Body) eq_refl Local Map Init Meta _ _ Words).
+    { eapply SelectAuxPrivate.private_arrays; [exact Valid|exact Fn|exact Plan|exact Ctx|exact Meta|exact Map|exact Heads|
+        exact (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx)|exact SameWords]. }
     intros off _ Al Away Old. rewrite Keep by (try assumption; intro H; rewrite Pm in H;
       exact (Away (KTmp d) (or_intror (ex_intro _ d eq_refl)) (LocatedSlots.payload_slot _ _ _ _ _ (eq_sym H)))).
     eapply SelectMapKeep.classified_more; [exact Meta| |exact Old]. intros y obj Kb Found. split; [exact Kb|now exists obj]. }
@@ -220,11 +224,15 @@ Proof.
             destruct H; constructor; assumption.
           * split; [now rewrite Store|intros y _; now rewrite Store,Mapping]. }
     destruct Aftermath as (Before & Held & PriorWords).
-    destruct (save_old x c entry preSave last locals cs (b_label b) rest (b_jump b) (lc_mem next) fuel mid v d Ready
-      (SelectRuntime.linked_origins _ _ Honest) Valid At Plan Ctx Pm Before Held State Final Map' Local Keep) as [After Resident].
-    assert (Words : SelectLocalKeep.local_words (context x) (allocated_placement (fn x) (lowered x) (context x)) entry u v).
-    { intros i Safe FreeSlot Aux. rewrite <- (PriorWords i Safe FreeSlot Aux). apply Keep; [exact (slot_align _ _ _ _ Safe)|].
+    pose proof (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ _ _ _ Active Locals ltac:(discriminate) Plan Ctx PriorWords) as Heads.
+    assert (SavedWords : untouched_words (allocated_placement (fn x) (lowered x) (context x)) entry mid v).
+    { intros i Al FreeSlot. apply Keep; [exact Al|].
       rewrite <- Pm in FreeSlot. intro Home. apply (FreeSlot _ _ DI). now left. }
+    destruct (save_old x c entry preSave last locals cs (b_label b) rest (b_jump b) (lc_mem next) fuel mid v d Ready
+      (SelectRuntime.linked_origins _ _ Honest) Valid At Plan Ctx Pm Before Held State Final Map' Local Heads
+      (fun i Safe F _ => SavedWords i (slot_align _ _ _ _ Safe) F) Keep) as [After Resident].
+    assert (Words : SelectLocalKeep.local_words (context x) (allocated_placement (fn x) (lowered x) (context x)) entry u v).
+    { intros i Safe F Aux. rewrite <- (PriorWords i Safe F Aux). exact (SavedWords i (slot_align _ _ _ _ Safe) F). }
     rewrite End, Cut'. apply leaf. split.
     + now apply Site'.
     + constructor; try assumption.

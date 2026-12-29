@@ -23,7 +23,7 @@ Proof.
   assert (Nonempty : local_objects f <> []) by (intro E; change (In (x,n) (local_objects f)) in Member; now rewrite E in Member).
   destruct (State Nonempty) as (_ & _ & _ & _ & _ & All).
   destruct (All pl rc Plan Ctx x n Member) as [_ Value].
-  destruct (existsb _ _) in Value; [congruence|].
+  destruct (existsb _ _) in Value; [destruct Value; congruence|].
   destruct Value as (base' & Eq & _ & _ & _ & Reg & _).
   assert (base' = base) by congruence. subst base'.
   exact (Old x n base Member At (Prior _ _ Reg eq_refl eq_refl New)).
@@ -64,7 +64,9 @@ Proof.
     unfold in_object in *. rewrite Regions,Byte,Aux. tauto.
   - intros p r P R x n Member. rewrite Plan in P. injection P as <-. rewrite Ctx in R. injection R as <-.
     destruct (All pl rc Plan Ctx x n Member) as [Layout Init]. split; [exact Layout|].
-    destruct (existsb _ _); [exact Init|]. destruct Init as (d & Eq & Before). exists d. split; [exact Eq|].
+    destruct (existsb _ _).
+    { split; [exact (proj1 Init)|]. exact (proj1 (kept_binding (SelectRuntime.local_space w) _ _ _ _ _ _ m _ _ Layout Area Words) (proj2 Init)). }
+    destruct Init as (d & Eq & Before). exists d. split; [exact Eq|].
     destruct (kept_local _ _ _ _ _ _ _ _ _ _ _ Layout Area Words Before)
       as (Low & High & Align & Region & Own & o & root & Obj & Size & Root & Ptr & Count & Aux & Data).
     split; [exact Low|]. split; [exact High|]. split; [exact Align|]. split; [now rewrite Regions|].

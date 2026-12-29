@@ -216,7 +216,8 @@ Proof.
            destruct Old as (Live & Retained & Homes).
            destruct (pair_frame w md os a c entry (fn x) st st out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
              u machine K more ro arr dest lower _ _ _ Valid At Origins Scanned Ready Active Plan Ctx Live Parents Free State' M Local Grow
-             ltac:(destruct State; now constructor) New Update Prior) as [Frame' Resident].
+             ltac:(destruct State; now constructor) New Update (or_intror (conj
+               (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ u _ _ Active Locals ltac:(discriminate) Plan Ctx ltac:(intros ? ? ? ?; reflexivity)) Words)) Prior) as [Frame' Resident].
            assert (All : local_path ge lo [d] first next) by (eapply rt_trans; [exact (local_prefix _ _ _ _ _ Strip)|exact More]).
            rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
            * destruct Path as (ticks & init & initial & Negative & Start & Run). exists ticks,init,initial.
@@ -279,7 +280,7 @@ Proof.
       * unfold backed. rewrite Mapping. exact Map.
       * apply running; [|exists entry; eapply keep_frame; [exact Ready|exact Active|exact State'|exact Eff]|exact Begin].
         split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
-      * eapply private_roots; [exact Ready|exact Active|exact State'|exact Roots|exact Eff|reflexivity|discriminate|discriminate|exact Origins|exact Program|exact Path| |].
+      * eapply private_roots; [exact Ready|exact Active|exact State'|exact Roots|exact Eff|reflexivity|discriminate|discriminate|exact Origins|exact Program|exact Path|exact Locals|exact (proj2 (proj2 Preserved))| |].
         { intros K0 ro0 pl0 rc0 f0 Lower0 Ctx0 Meta BP0 Before.
           destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K0 ro0 u Valid Plain Reads Env Ready Path Strip Before) as [_ [Live0 _]].
           rewrite BP0 in Live0. eapply SelectMapFlow.flow_row with (l:=cur) (md:=md); [exact Lower0|exact Ctx0|exact Flow|exact Meta|exact Live0]. }

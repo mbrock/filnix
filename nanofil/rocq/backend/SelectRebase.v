@@ -61,6 +61,9 @@ Proof.
     split; [apply sample_frame; [reflexivity|lia]|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [change (0+0 <= 1); lia|reflexivity].
   - split; [intros b obj Bad; contradiction|].
+    split.
+    { intros p o Link. destruct (Only _ _ Link) as [-> ->]. split; [intros; change (1 < 2^32-1); lia|].
+      intros i (_ & _ & Range). change (1 <= i < 1) in Range. lia. }
     intros b (p & o & Link & _ & _ & i & Range & _ & Word) Nonzero.
     destruct (Only _ _ Link) as [-> ->]. change (0 <= i < 1) in Range.
     assert (i = 0) by lia. subst i. change (2064 = b) in Word. subst b.

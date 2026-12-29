@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64File Amd64AuditCompiler Amd64StaticUsesLines Located LocatedAllocation LocatedNeed SelectRep SelectFragment
   SelectTerms SelectFile SelectRuntime SelectRetained SelectDriver SelectCompare SelectInv SelectPointerDemand.
-From Backend Require Import SelectMap SelectMapKeep Gimso.
+From Backend Require Import SelectMap SelectMapKeep Gimso SelectAuxCut SelectMoves.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -25,7 +25,7 @@ Theorem pair_frame w md os {rt} (a : addresses rt (output_lines os)) c entry f s
   lock_state w (bytes u) (tls (call_machine c)) = released ->
   SelectRep.active md entry next v -> mapped v = mapped u -> local_bytes entry u v ->
   (forall h, K h -> more h) -> retained_on w md c first u more ro arr -> home_lower w more m ro u lw cap ->
-  lower_update rc entry u v st out off lw cap ->
+  lower_update rc entry u v st out off lw cap -> result_words md f pl rc entry u v ->
   (forall n e, In (n,P) (function_temps f) -> LocatedNeed.needed f (Exec b rest j) n -> pm_lower pm n = HSlot e -> e <> off ->
     LocatedNeed.needed f (Exec b ins j) n /\ exists p, read_temp pm st n P = Some (WPtr p)) ->
   active_frame w md os a c entry next v /\ retained_on w md c next v more ro arr /\
@@ -33,7 +33,7 @@ Theorem pair_frame w md os {rt} (a : addresses rt (output_lines os)) c entry f s
   mapped_slots w (call_machine c) more m v /\
   lock_state w (bytes v) (tls (call_machine c)) = released.
 Proof.
-  intros pm first next Valid Fn Origins Scanned Ready State Plan Ctx Roots Parents Free Active Map Local Grow Heap Root Update Prior.
+  intros pm first next Valid Fn Origins Scanned Ready State Plan Ctx Roots Parents Free Active Map Local Grow Heap Root Update Saved Prior.
   pose proof (outer_change _ _ _ _ (bounds_at _ _ _ _ _ _ _ _ State) Map Local) as Private.
   assert (Meta : metadata_kept w u v).
   { exact (SelectRetained.private_metadata _ _ _ _ _ Ready Private). }
@@ -59,15 +59,24 @@ Proof.
         destruct (here _ _ _ _ _ _ _ _ State) as (pl1 & rc1 & P1 & C1 & Body1).
         cbn [cursor lc_frame lf_fn] in P1,C1. rewrite Plan in P1. injection P1 as <-. rewrite Ctx in C1. injection C1 as <-.
         refine (local_map w md os a c entry next u v u pl rc more Ready Origins Valid Fn Plan Ctx After
-          (body_frame _ _ _ _ _ Body1) eq_refl Local Map (metadata_at _ _ _ _ _ _ _ _ Heap) Meta _ _).
+          (body_frame _ _ _ _ _ Body1) eq_refl Local Map (metadata_at _ _ _ _ _ _ _ _ Heap) Meta _ _ _).
+        -- destruct Saved as [Empty|[Heads Words]].
+           ++ intros F o Loaded Young. pose proof Loaded as (_ & _ & List & _).
+              eapply SelectAuxRow.update_row; [exact Meta|exact List|exact Young|].
+              intros i I. destruct (SelectAuxPrivate.array_name _ _ _ _ _ entry _ _ _ Valid Fn Plan Ctx
+                ltac:(intros _ x n H; now rewrite Empty in H) F Loaded I) as (x & n & obj & root & H & _).
+              now rewrite Empty in H.
+           ++ eapply SelectAuxPrivate.private_arrays; [exact Valid|exact Fn|exact Plan|exact Ctx|exact Meta|exact Map|exact Heads|
+                exact (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx)|].
+              unfold layout_of in Words. cbn [allocated_layout lo_place] in Words. unfold function_placement in Words.
+              rewrite Plan,Ctx in Words. intros d Good FreeSlot _. exact (Words _ (slot_align _ _ _ _ Good) FreeSlot).
         -- intros e _ Al Away Old. destruct Update as (Word & _ & Same & _).
            eapply classified_more with (K:=more) (m:=m); [exact Meta| |].
            ++ intros x obj Keep At. split; [exact Keep|now exists obj].
            ++ destruct (Z.eq_dec e off) as [->|Ne].
               ** rewrite Word. exact (classify_home _ _ _ _ _ _ _ Root).
               ** rewrite (Same e Ne Al (fun n => Away (KTmp n) (or_intror (ex_intro _ n eq_refl)))). exact Old.
-        -- destruct Scanned as [Outer Scan]. split; [exact Outer|]. intros p o Link i I.
-           eapply classified_more; [intros; now split| |exact (Scan _ _ Link i I)].
+        -- eapply SelectAuxCut.grow; [exact Scanned|].
            intros x obj Keep At. split; [now apply Grow|now exists obj].
 Qed.
 
@@ -84,7 +93,7 @@ Corollary pointer_frame w md os {rt} (a : addresses rt (output_lines os)) c entr
   lock_state w (bytes u) (tls (call_machine c)) = released ->
   SelectRep.active md entry next v -> mapped v = mapped u -> local_bytes entry u v ->
   (forall h, K h -> more h) -> retained_on w md c first u more ro arr -> home_lower w more m ro u lw cap ->
-  off mod 8 = 0 -> wrap S64 lw = lw -> bytes v = write_at S64 (bytes u) (at_slot entry off) lw ->
+  result_words md f pl rc entry u v -> off mod 8 = 0 -> wrap S64 lw = lw -> bytes v = write_at S64 (bytes u) (at_slot entry off) lw ->
   out (HSlot off) = CCap cap -> (forall e, e <> off -> out (HSlot e) = st (HSlot e)) ->
   (forall n e, In (n,P) (function_temps f) -> LocatedNeed.needed f (Exec b rest j) n -> pm_lower pm n = HSlot e -> e <> off ->
     LocatedNeed.needed f (Exec b ins j) n /\ exists p, read_temp pm st n P = Some (WPtr p)) ->
@@ -93,9 +102,9 @@ Corollary pointer_frame w md os {rt} (a : addresses rt (output_lines os)) c entr
   mapped_slots w (call_machine c) more m v /\
   lock_state w (bytes v) (tls (call_machine c)) = released.
 Proof.
-  intros pm first next Valid Fn Origins Scanned Ready State Plan Ctx Roots Parents Free Active Map Local Grow Heap Root Align Range Bytes Cell Same.
+  intros pm first next Valid Fn Origins Scanned Ready State Plan Ctx Roots Parents Free Active Map Local Grow Heap Root Saved Align Range Bytes Cell Same.
   apply (pair_frame w md os a c entry f st current out locals cs b ins rest j m fuel u v K more ro arr off lw cap pl rc
-    Valid Fn Origins Scanned Ready State Plan Ctx Roots Parents Free Active Map Local Grow Heap Root).
+    Valid Fn Origins Scanned Ready State Plan Ctx Roots Parents Free Active Map Local Grow Heap Root); [|exact Saved].
   split; [unfold contents; now rewrite Bytes,read_write_at_same,Range|]. split; [exact Cell|].
   split.
   { intros e Ne Al _. unfold contents. rewrite Bytes. exact (spill_other entry u off lw e Ne Al Align). }

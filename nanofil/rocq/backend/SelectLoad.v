@@ -324,7 +324,9 @@ Proof.
       * unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
       * apply running; [|exists entry; eapply keep_frame; eassumption|exact Begin]. split; [reflexivity|]. split; [exact Objects|].
         split; [exact Neg|discriminate].
-      * eapply private_roots; [exact Ready|exact Active|exact State|exact Roots|exact Effect|reflexivity|discriminate|discriminate|exact (SelectRuntime.linked_origins _ _ Honest)|exact Program|exact Initial| |].
+      * eapply private_roots; [exact Ready|exact Active|exact State|exact Roots|exact Effect|reflexivity|discriminate|discriminate|exact (SelectRuntime.linked_origins _ _ Honest)|exact Program|exact Initial|exact Locals| | |].
+        { destruct Eff as (_ & _ & _ & _ & Fn' & _). destruct Preserved as (_ & _ & Words).
+          rewrite <- Fn' in Words. exact Words. }
         { intros K0 ro0 pl0 rc0 f0 Lower0 Ctx0 Meta BP0 Before.
           destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K0 ro0 u Valid Plain Reads Env Ready Initial PrefixRun Before) as [_ [Live0 _]].
           rewrite BP0 in Live0. rewrite <- Mem. eapply SelectMapFlow.flow_row with (l:=mid) (md:=md) (pl:=pl0); [| |exact Flow|exact Meta|exact Live0];

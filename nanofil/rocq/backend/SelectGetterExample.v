@@ -249,7 +249,9 @@ Proof.
         -- change (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768) in R. lia.
         -- specialize (High x Meta). lia.
         -- destruct Frame as (p & o & _ & HighP & Range). change (131400+8 <= p) in HighP.
-           destruct Range as [Range|(i & [Lo _] & Range)]; lia.
+           destruct Range as [[Range|(i & [Lo _] & Range)]|(q & Aux & Range)]; try lia.
+           pose proof (storage_floor _ (131400+8) p o q (131400+8) (Z.le_refl _) ltac:(lia) Aux) as Low.
+           change (131400+8 <= q) in Low. lia.
         -- destruct (published_entry _ _ _ Entry) as (_ & -> & _). cbn [address] in Range. lia.
         -- contradiction.
         -- destruct (only_object _ _ F) as [-> ->]. contradiction NZ. reflexivity.

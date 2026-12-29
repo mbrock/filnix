@@ -26,14 +26,14 @@ Lemma same_roots w K u v o m : bytes v = bytes u -> mapped v = mapped u -> top v
   rooted w K u o m -> rooted w K v o m.
 Proof.
   intros B M Head Old b obj Keep Found. specialize (Old b obj Keep Found). clear Keep Found.
-  induction Old as [b (p & a & Link & NZ & List & i & Index & Map & Word)|n g flag Cache Pub|];
-    [apply direct|eapply registered; [exact Cache|]|eapply through_shadow; eassumption].
-  - exists p,a. split.
-    + clear NZ List Index Map Word. unfold linked_frame in *. rewrite Head. induction Link as [NZ'|q r Path IH Nonzero]; [now apply current|].
-      pose proof (parent _ _ _ _ _ IH ltac:(unfold word_at; rewrite B; exact Nonzero)) as Next.
-      unfold word_at in Next. now rewrite B in Next.
-    + unfold ordinary,accessible,word_at in *. rewrite B. split; [exact NZ|]. split; [exact List|].
-      exists i. now rewrite M.
+  assert (Lift : forall p a, linked_frame u o p a -> linked_frame v o p a).
+  { unfold linked_frame. rewrite Head. intros p a Link. induction Link as [NZ'|q r Path IH Nonzero]; [now apply current|].
+    pose proof (parent _ _ _ _ _ IH ltac:(unfold word_at; rewrite B; exact Nonzero)) as Next.
+    unfold word_at in Next. now rewrite B in Next. }
+  induction Old as [b (p & a & Link & Slot)|b (p & a & Link & Slot)|n g flag Cache Pub|];
+    [apply direct|apply auxiliary|eapply registered; [exact Cache|]|eapply through_shadow; eassumption].
+  1,2: exists p,a; split; [now apply Lift|];
+    unfold ordinary,aux_index,valid_aux,aux_readable,accessible,word_at in *; now rewrite B,M.
   - unfold published,cache_pair,accessible,word_at in *. now rewrite B,M.
 Qed.
 

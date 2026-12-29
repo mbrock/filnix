@@ -32,7 +32,7 @@ Proof.
   destruct (Keep _ _ Path) as [[_ A] [Origin Words]].
   assert (Ne : p <> h) by lia. destruct (Origin Ne) as [_ B].
   assert (Byte : forall a, accessible S64 a s = true -> accessible S64 a t = accessible S64 a v ->
-    (forall y, a <= y < a+8 -> outer_word s y) -> a <= x < a+8 -> mapped t x = mapped s x).
+    (forall y, a <= y < a+8 -> outer_direct s y) -> a <= x < a+8 -> mapped t x = mapped s x).
   { intros a Access Same Outer Range.
     assert (Read : accessible S64 a t = true) by (rewrite Same; apply (mapped_word s); [exact Access|intros; now apply Mapped,Outer]).
     replace x with (a+(x-a)) by lia.
@@ -63,9 +63,9 @@ Proof.
   assert (Lift : forall a b, linked_frame child (saved_origin child) a b ->
     frame_chain v (top child) (word_at v (top child+8)) a b).
   { intros a b Path. induction Path as [Nonzero|q r Path IH Next].
-    - rewrite (proj2 (Kept _ _ (current _ _ _ Nonzero))). unfold saved_origin.
+    - rewrite (proj1 (proj2 (Kept _ _ (current _ _ _ Nonzero)))). unfold saved_origin.
       rewrite (proj2 (Z.eqb_neq _ _) Nonzero). now constructor.
-    - rewrite <- (proj2 (Kept _ _ (parent _ _ _ _ _ Path Next))).
+    - rewrite <- (proj1 (proj2 (Kept _ _ (parent _ _ _ _ _ Path Next)))).
       rewrite <- (proj1 (Kept _ _ Path)) in Next |- *. now apply parent with (o:=r). }
   destruct (Initial _ _ Link) as (_ & A & B & _ & _ & _ & List & _ & _ & _ & _ & Slots).
   destruct (Scan _ _ (Lift _ _ (surviving_chain _ _ _ (saved_origin child) _ Old NZ Tail _ _ Link)))
@@ -111,17 +111,17 @@ Theorem outer_shape w s v :
 Proof.
   intros [[ls End] Shape] Links Map Meta.
   destruct (same_chain s v (top s) (saved_origin s) ls End) as [Later Lift].
-  { intros p o Link. destruct (Links _ _ Link). auto. }
+  { intros p o Link. destruct (Links _ _ Link) as (A & B & _). auto. }
   split; [split; [now exists ls|]|]; intros p o Path;
     assert (Link : linked_frame s (saved_origin s) p o) by
       (apply Lift; destruct (other_origin _ _ (saved_origin s) _ _ _ Path) as [(-> & -> & NZ)|Older]; [|exact Older];
-       rewrite (proj2 (Links _ _ (current _ _ _ NZ))); unfold saved_origin; rewrite (proj2 (Z.eqb_neq _ _) NZ); now constructor);
+       rewrite (proj1 (proj2 (Links _ _ (current _ _ _ NZ)))); unfold saved_origin; rewrite (proj2 (Z.eqb_neq _ _) NZ); now constructor);
     destruct (Shape _ _ Link) as (Floor & P & Q & Apart & NZ & O & List & A & B & C & Size & Slots);
     destruct (counts_kept _ _ _ _ Meta List) as (Eq & Access & Counts);
     destruct (Counts 16 ltac:(auto)) as [X AX]; destruct (Counts 36 ltac:(auto)) as [Y AY];
     destruct (Counts 40 ltac:(auto)) as [Z AZ].
   2: { intros x At. right. exists p,o. split; [exact Link|]. split; [exact Floor|].
-       unfold ordinary in At. now rewrite Eq,X,Y,Z in At. }
+       left. unfold ordinary in At. now rewrite Eq,X,Y,Z in At. }
   unfold frame_map. cbn zeta. rewrite Eq,Access,AX,AY,AZ,X,Y,Z.
   refine (conj Floor (conj _ (conj _ (conj _ (conj NZ (conj O (conj List (conj A (conj B (conj C (conj Size _))))))))))).
   - apply (mapped_word s _ _ P). intros x R. apply Map. exists p,o. split; [exact Link|]. split; [exact Floor|left; lia].

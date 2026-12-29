@@ -33,7 +33,7 @@ Proof.
       pose proof (proj1 (Old _ _ Parent)). lia. }
     split; [apply Words; lia|]. split; [intro; apply Words; lia|].
     intros _ i I. unfold ordinary in I. apply Words; lia. }
-  constructor; [exact Kept| | | |intros; now rewrite Map| | |exact Rows].
+  constructor; [exact Kept| | | |intros; now rewrite Map| | |exact Rows|].
   - change (top_link outer t = top_link u u). unfold top_link. rewrite Thread,TLS. apply read_at_agree. intros i I. cbn in I.
     unfold thread_top_frame. apply Bytes; unfold outer,stack_slack in *; lia.
   - apply read_at_agree. intros i I. cbn in I. apply Bytes; unfold outer,stack_slack in *; lia.
@@ -41,4 +41,6 @@ Proof.
     split; [exact (proj1 Next)|intro Ne; exact (proj1 (Origin Ne))].
   - intros x _ _ Above Away. apply Bytes; [lia|exact Away].
   - eapply private_metadata; [exact Ready|]. intros x Away. split; [apply Bytes; fold outer in Away; unfold stack_slack in *; lia|now rewrite Map].
+  - intros origin Bounds p o Link Hi Lo i Cell Match q Q.
+    pose proof (SelectAuxGetter.cell_floor _ _ _ _ _ _ _ Hi Cell Q). apply Words; unfold h; lia.
 Qed.

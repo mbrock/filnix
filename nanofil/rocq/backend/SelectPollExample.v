@@ -95,6 +95,10 @@ Proof.
     split; [apply sample_frame; [reflexivity|lia]|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [change (0+0 <= 1); lia|reflexivity].
   - split; [intros b obj Bad; contradiction|].
+    split.
+    { intros p o Link. destruct (Only _ _ Link) as [-> ->].
+      split; [intros Bad; contradiction Bad; reflexivity|].
+      intros i (_ & _ & Range). change (1-0-0 <= i < 1-0) in Range. lia. }
     intros b (p & o & Link & _ & _ & i & Range & _ & Word) Nonzero.
     destruct (Only _ _ Link) as [-> ->]. change (0 <= i < 1) in Range.
     assert (i = 0) by lia. subst i. exfalso. apply Nonzero. now rewrite <- Word.
@@ -264,7 +268,7 @@ Proof.
     rewrite Saved in Link. now rewrite Top. }
   split; [exact Link|]. intros t (_ & _ & _ & _ & _ & Frames & _).
   unfold frame_storage in Frames. change (tls (call_machine c)) with 128 in Frames.
-  rewrite <- Thread in Frames. destruct (Frames _ _ _ Link ltac:(lia)) as (Next & Origin & Lower).
+  rewrite <- Thread in Frames. destruct (proj1 Frames _ _ _ Link ltac:(lia)) as (Next & Origin & Lower).
   split; [exact Next|]. split; [apply Origin; left; change (131456 <> top v); lia|].
   rewrite Info in Lower. apply (Lower ltac:(exists None; now left) 0 Slot).
 Qed.

@@ -43,7 +43,7 @@ Proof.
     { apply (linked_imported_value _ _ _ Env n _ _ Value). unfold imported_data in Row.
       destruct (existsb _ _) eqn:Listed; [|discriminate]. pose proof (linked_data _ _ H _ _ _ Row) as Link.
       rewrite Listed in Link. exact (proj2 (proj2 (proj2 Link))). }
-    pose proof Roots as (Thread & Free & Frame & _ & _ & Prefix & Live).
+    pose proof Roots as (Thread & Free & Frame & _ & _ & Prefix & _ & Live).
     set (name := getter_symbol (name_text n)).
     assert (Site : data_getter_site w c name u).
     { split; [exact (classified _ _ _ _ Row)|]. split; [fold s; lia|now split]. }
@@ -58,8 +58,8 @@ Proof.
     - intros t _ _ Call Storage _. exists l. split; [apply rt_refl|].
       destruct (external_data_get _ _ H _ _ _ Row _ _ Valid Call) as (Conv & Origin & _ & _ & X & Y).
       assert (Keep : intact w c u t).
-      { eapply intact_helper; [|exact Thread|right; right; right; now exists n|exact Storage|exact Conv].
-        constructor; [intros r _; reflexivity|unfold top; now rewrite Thread|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity|intros; now split|unfold rows_kept; repeat split]. }
+      { eapply intact_helper; [|exact Thread|now left|right; right; right; now exists n|exact Storage|exact Conv].
+        constructor; [intros r _; reflexivity|unfold top; now rewrite Thread|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity|intros; now split|unfold rows_kept; repeat split|unfold SelectAuxGetter.arrays_kept; repeat split]. }
       assert (Lock : lock_state w (bytes u) (tls u) = released) by (change (tls u) with (reg64_at u RDI); now rewrite Thread).
       destruct (imported_return _ _ _ _ _ _ _ _ _ _ _ _ _ Ready Prefix H Row Valid Loan Call State Live Lock)
         as (K' & ro' & arr & Grow & After & Kept & Root).
@@ -134,7 +134,7 @@ Proof.
     rewrite Move. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
     eapply (Ret b _ Global _ y K ro arrays).
     - eapply intact_prepare with (t:=v); [|reflexivity|reflexivity|].
-      + constructor; [intros r _; reflexivity|unfold top; now rewrite (proj1 Enter)|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity|intros; now split|unfold rows_kept; repeat split].
+      + constructor; [intros r _; reflexivity|unfold top; now rewrite (proj1 Enter)|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity|intros; now split|unfold rows_kept; repeat split|unfold SelectAuxGetter.arrays_kept; repeat split].
       + intros r Safe. unfold y. rewrite !get_set_reg_other by (intro E; subst r; apply Safe; simpl; auto). reflexivity.
     - now left.
     - exact (proj1 (proj2 Enter)).
@@ -170,5 +170,5 @@ Proof.
     intros y After Bytes Maps X Y Regs. eapply (Ret _ y K ro arrays);
       [|left; unfold word_at; now rewrite Bytes|rewrite Bytes; exact (proj1 (proj2 Enter))|exact X|exact Y|split; auto|exact After|left; left; split; [exact Root|now right]].
     eapply intact_prepare; [|exact Bytes|exact Maps|intros r Safe; apply Regs; intro E; subst r; apply Safe; simpl; auto].
-    constructor; [intros r _; reflexivity|unfold top; now rewrite (proj1 Enter)|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity|intros; now split|unfold rows_kept; repeat split].
+    constructor; [intros r _; reflexivity|unfold top; now rewrite (proj1 Enter)|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity|intros; now split|unfold rows_kept; repeat split|unfold SelectAuxGetter.arrays_kept; repeat split].
 Qed.

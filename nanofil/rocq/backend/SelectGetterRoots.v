@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Regs EmitData Amd64Word Amd64Memory 
   Gimso SelectTerms SelectRep SelectRuntime SelectRetained SelectFile SelectFragment SelectReturn SelectCall
   SelectDriver SelectStack SelectGetter SelectHelper SelectCold SelectGetterCall SelectGetterFrame
   SelectInv SelectCopy SelectRuntimePoll SelectCollect SelectPoll SelectFunctionGet SelectGetterForm SelectMap SelectMapHelper SelectMoves.
-From Backend Require SelectTrace SelectPollFrame SelectSuspended.
+From Backend Require SelectTrace SelectPollFrame SelectSuspended SelectAuxGetter SelectAuxKeep SelectAuxOrigin SelectMapActive SelectMapOrigin SelectMapStack.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -71,8 +71,27 @@ Proof.
   { split; [exact (eq_trans TLS Thread)|]. split; [exact Free|]. split; [exact Low|]. split.
     - unfold reg64_at. rewrite (proj1 Frame). lia.
     - split; [eapply bounds; [exact (links _ _ _ _ _ _ _ _ State)|exact High|exact Frame|exact Framed|exact TLS|exact Low|lia]|].
+      split; [eapply active_prefix; [exact Chain|exact Frame|exact Framed|exact (eq_trans TLS Thread)| |exact NZ|]; lia|].
       split; [|exact Roots].
-      eapply active_prefix; [exact Chain|exact Frame|exact Framed|exact (eq_trans TLS Thread)| |exact NZ|]; lia. }
+      pose proof (linked_origins _ _ H) as Origins.
+      pose proof (metadata_at _ _ _ _ _ _ _ _ Heap) as Meta.
+      pose proof (proj1 (SelectMapActive.active_shape w md os rt a c s l u K ro arrays Valid Ready Origins Map Fn State Heap (proj1 Scanned))) as Shape.
+      destruct (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed) as (old & Which & Addr).
+      rewrite <- (proj1 (previous _ _ _ Frame Framed TLS)) in Addr.
+      pose proof (SelectMapOrigin.loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Meta Fn Plan Which Addr) as Old.
+      pose proof (SelectMapOrigin.loaded_origin _ _ _ _ _ _ _ "c"%string _ Ready Origins Meta Fn Plan (or_intror (or_introl eq_refl)) Symbol) as New.
+      split; [exact (SelectAuxGetter.agree_loaded _ _ _ _ _ New Old)|].
+      assert (Head : top_link outer u = top u) by (unfold outer,top_link; rewrite <- Thread,<- TLS; reflexivity).
+      destruct Scanned as (_ & Words & Arrays). fold outer in Shape. rewrite Head in Shape,Words,Arrays.
+      pose proof (proj1 (SelectAuxOrigin.switch_aux _ _ _ _ _ _ _ _ _ Old New Arrays)) as Rows.
+      pose proof (proj2 (proj1 (SelectMapOrigin.switch_origin _ _ _ _ _ _ _ _ _ _ Old New (conj Shape Words)))) as Seen.
+      intros p o Path. split.
+      + apply SelectMapStack.split_chain in Path; [|exact NZ]. destruct Path as [[-> _]|Prior]; [lia|].
+        unfold SelectMapStack.prior_origin in Prior. rewrite (proj2 (previous _ _ _ Frame Framed TLS)) in Prior.
+        pose proof (proj1 (links _ _ _ _ _ _ _ _ State _ _ Prior)). lia.
+      + destruct (Seen _ _ Path) as (_ & _ & _ & _ & _ & _ & Listed & _).
+        split; [exact Listed|]. intros i I. destruct (proj2 (Rows _ _ Path) i I) as (Good & Apart & _).
+        split; [exact Listed|]. split; [exact I|]. split; [eapply SelectAuxKeep.lower_floor; [|exact Good]; unfold outer; lia|exact Apart]. }
   assert (Space : 16 <= stack u <= stack (call_machine c)).
   { pose proof (exit_low _ _ _ Area). pose proof (proj1 (proj2 Frame)). unfold at_slot in *. lia. }
   assert (Sep : stack (call_machine c)+8 <= tls (call_machine c) \/ tls (call_machine c)+24 <= stack u-16).

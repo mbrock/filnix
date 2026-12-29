@@ -16,8 +16,8 @@ Local Abbreviation next := (rebind w D).
 
 Lemma traced_same K v o m b : traced w K v o m b <-> traced next K v o m b.
 Proof.
-  split; intro T; induction T; [apply direct|eapply registered|eapply through_shadow|
-    apply direct|eapply registered|eapply through_shadow]; eassumption.
+  split; intro T; induction T; [apply direct|apply auxiliary|eapply registered|eapply through_shadow|
+    apply direct|apply auxiliary|eapply registered|eapply through_shadow]; eassumption.
 Qed.
 
 Lemma roots_same K v o m : rooted w K v o m <-> rooted next K v o m.

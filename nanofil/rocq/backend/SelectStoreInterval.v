@@ -33,7 +33,7 @@ Theorem store_interval {OutsideStep : OpenIR.effect} {result : FileCall.exit_con
   store_site a w md c f pl rc base m -> active_frame w md os a c s l u -> backed c u ->
   retained_on w md c l u K ro arrays -> demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
   suspended_demands w md c l u K ro -> mapped_slots w (call_machine c) K m u -> lock_state w (bytes u) (tls (call_machine c)) = released ->
-  excludes_locals (lc_frame l) K ->
+  excludes_locals (lc_frame l) K -> SelectAuxPrivate.headers f pl rc s u ->
   (forall J, demands w md J m ro u (lc_frame l) (get_reg S64 RBP u) [] -> J base) -> get_reg S64 RCX u = base ->
   slot (rc_cx rc) KAux = Some aux -> slot_ok rc s u aux ->
   (forall n k, In (n,k) (pm_temps pm) -> ~ occupies pm n k (HSlot aux)) -> lower_form rc s u v ->
@@ -50,7 +50,7 @@ Theorem store_interval {OutsideStep : OpenIR.effect} {result : FileCall.exit_con
       slot_ok rc s t d /\ contents s t d = contents s u d) ->
     run (cut (pc+19)%nat) l (pc+19)%nat t) -> run false l pc u.
 Proof.
-  intros code cut l pm run Site State Back Heap Live Wait Scanned Free Excluded Dest C Slot Ok Apart Form Labels Reach Here Inside Done.
+  intros code cut l pm run Site State Back Heap Live Wait Scanned Free Excluded Heads Dest C Slot Ok Apart Form Labels Reach Here Inside Done.
   pose proof (site_ready _ _ _ _ _ _ _ _ _ Site) as Ready.
   pose proof (site_plan _ _ _ _ _ _ _ _ _ Site) as Plan. pose proof (site_context _ _ _ _ _ _ _ _ _ Site) as Ctx.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
@@ -72,7 +72,8 @@ Proof.
   set (z := set_bytes (write_at S64 (bytes y) (at_slot s aux) (get_reg S64 RDX y)) y).
   destruct (save_aux a w md c s l base ro J arr y pl rc aux (get_reg S64 RDX y) Ready Mid Plan Ctx Safe Apart
     (site_valid _ _ _ _ _ _ _ _ _ Site) (site_function _ _ _ _ _ _ _ _ _ Site)
-    (SelectRuntime.linked_origins _ _ (site_honest _ _ _ _ _ _ _ _ _ Site)) Slot)
+    (SelectRuntime.linked_origins _ _ (site_honest _ _ _ _ _ _ _ _ _ Site)) Slot
+    (SelectAuxPrivate.keep_headers _ _ _ _ _ _ Heads Area (fun d Good _ _ => Words d (slot_range _ _ _ _ Good))))
     as (Saved & Slots & Value).
   change (contents s z aux = wrap S64 (get_reg S64 RDX y)) in Value. rewrite wrap_small in Value by apply get_reg_range.
   unfold slot_store,with_slot in Lines. rewrite Slot in Lines.

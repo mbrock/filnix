@@ -1493,6 +1493,17 @@ SelectMapOuter.v
 SelectMapOrigin.v
 SelectMapBounds.v
 SelectMapChain.v
+SelectAuxLayout.v
+SelectAuxIndex.v
+SelectAuxEntry.v
+SelectAuxKeep.v
+SelectAuxOrigin.v
+SelectAuxRow.v
+SelectAuxPrivate.v
+SelectAuxCut.v
+SelectAuxLocal.v
+SelectAuxGetter.v
+SelectAuxDelivery.v
 SelectMapPayload.v
 SelectMapMove.v
 SelectMapFlow.v

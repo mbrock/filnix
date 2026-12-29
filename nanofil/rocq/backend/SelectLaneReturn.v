@@ -71,7 +71,7 @@ Let lo := layout_of md.
 Lemma save_lane c lf cs m fuel parent caller pl v t p d out :
   let pm := lo_place lo (lf_fn lf) in let next := mkLConfig (with_store lf out) cs m fuel in
   let fresh := mkLConfig (with_store lf (refresh (lf_store lf) t)) cs m fuel in
-  program_ok md ge -> SelectRuntime.ready w md c -> SelectRuntime.origin_links w rt ->
+  local_objects (lf_fn lf) = [] -> program_ok md ge -> SelectRuntime.ready w md c -> SelectRuntime.origin_links w rt ->
   In (IFunc (lf_fn lf)) md -> frame_ready next -> SelectForwardWindow.vacant (lf_fn lf) (lf_at lf) ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl -> allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some caller ->
   active_frame w md os a c parent fresh t -> backed c t -> SelectRetained.resident w md c next v ->
@@ -84,7 +84,7 @@ Lemma save_lane c lf cs m fuel parent caller pl v t p d out :
   forall g, exists u, moves a c lo next (extracted p g t) (rstore_key caller "rax" (KTmp d)) u /\
     backed c u /\ (exists s, active_frame w md os a c s next u) /\ SelectRetained.resident w md c next u.
 Proof.
-  intros pm next fresh Program Ready Origins Member Control Empty Plan Ctx State Back Roots Bytes Map BP Wide Class Home Other Cell g.
+  intros pm next fresh Objects Program Ready Origins Member Control Empty Plan Ctx State Back Roots Bytes Map BP Wide Class Home Other Cell g.
   destruct (here _ _ _ _ _ _ _ _ State) as (q & r & A & B & Body). cbn [fresh lc_frame with_store lf_fn lf_store] in A,B,Body.
   rewrite Plan in A. injection A as <-. rewrite Ctx in B. injection B as <-.
   pose proof (body_frame _ _ _ _ _ Body) as Frame.
@@ -118,7 +118,7 @@ Proof.
           (slot_range _ _ _ _ Good) (slot_align _ _ _ _ Good) (slot_clear _ _ _ _ Good)).
         rewrite Cell,wrap_small by apply get_reg_range. now rewrite extracted_word. }
       split; [now exists parent|]. eapply scalar_roots with (z:=get_reg S64 RAX (extracted p g t));
-        [exact Ready|exact Control|exact Empty|exact Roots|exact Plan|exact Ctx|exact Current|exact Frame|exact Good| |exact Bytes|exact Map|exact BP|reflexivity|exact Origins|exact Program|exact Member|now exists d].
+        [exact Objects|exact Ready|exact Control|exact Empty|exact Roots|exact Plan|exact Ctx|exact Current|exact Frame|exact Good| |exact Bytes|exact Map|exact BP|reflexivity|exact Origins|exact Program|exact Member|now exists d].
       change (forall cap, out (HSlot e) <> CCap cap). rewrite Cell. discriminate.
 Qed.
 
@@ -211,7 +211,7 @@ Proof.
     - unfold backed. now rewrite Same.
     - refine (resuming w md os a c next resume v caller (Lane p d) Suffix _ Point). split; [exact Control|].
       exists (packet_bytes inner). split; [exact Room|]. split; [exact Window|]. intro h. split; [now rewrite released_reg by discriminate|].
-      refine (save_lane c lf cs m fuel parent caller pl v _ p d out Program Ready Origins
+      refine (save_lane c lf cs m fuel parent caller pl v _ p d out Objects Program Ready Origins
         (proj1 (reached_ready _ _ _ _ _ Valid Plain Keep Env Ready Live)) Control Empty Plan Ctx (Fresh h) _ Resident
         (released_bytes _ _ _) (released_map _ _ _) (released_reg _ _ _ S64 RBP ltac:(discriminate)) Wide Class Home _ _).
       + unfold backed. now rewrite released_map,Same.

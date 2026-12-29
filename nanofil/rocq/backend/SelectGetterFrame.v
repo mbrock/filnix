@@ -9,7 +9,7 @@ From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine 
   Amd64File Amd64AuditCompiler Amd64StaticUsesLines Located LocatedAllocation Gimso SelectTerms SelectRep
   SelectStack SelectInv SelectDriver SelectReturn SelectRuntime SelectRetained SelectRuntimePoll
   SelectPoll SelectGetter SelectHelper SelectCold SelectCopy SelectMap SelectMapHelper.
-From Backend Require SelectPollFrame SelectTrace SelectSuspended.
+From Backend Require SelectPollFrame SelectTrace SelectSuspended SelectAuxKeep.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -170,9 +170,20 @@ Proof.
       eapply home_change; [exact Old|reflexivity|exact (proj1 Grow)|exact (proj1 (proj2 Grow))|exact Meta].
     + assert (Head : top_link outer u = top u) by (unfold top_link; rewrite <- TLS,<- Thread; reflexivity).
       eapply (resume_map w md os rt a c s l u t K ro arrays pl rc next K' Valid Ready Origins Map Fn Plan Ctx Framed State Heap Scanned);
-        [|exact Meta| | |reflexivity|exact Resume|intros x X; exact (proj1 (proj1 Grow x X))].
+        [|exact Meta| | | |reflexivity|exact Resume|intros x X; exact (proj1 (proj1 Grow x X))].
       * eapply active_prefix; [exact Chain|exact Frame|exact Framed|exact (eq_trans Thread TLS)| |exact NZ|]; fold outer; lia.
       * fold outer. rewrite Head. apply (intact_rows _ _ _ _ Keep).
         exact (bounds _ _ _ _ _ _ (links _ _ _ _ _ _ _ _ State) High Frame Framed Thread Low Limit).
       * fold outer. rewrite Head. apply (SelectTrace.stack_word w md c _ _ Ready Back); unfold stack_slack; fold outer; lia.
+      * fold outer. rewrite Head. intros p o Path Above Listed q (i & I & Good & Q) Away.
+        assert (Hi : top u <= p).
+        { apply SelectMapStack.split_chain in Path; [|exact NZ]. destruct Path as [[-> _]|Old]; [lia|].
+          unfold SelectMapStack.prior_origin in Old. rewrite (proj2 (previous _ _ _ Frame Framed Thread)) in Old.
+          pose proof (proj1 (links _ _ _ _ _ _ _ _ State _ _ Old)). lia. }
+        refine (intact_arrays _ _ _ _ Keep _ (bounds _ _ _ _ _ _ (links _ _ _ _ _ _ _ _ State)
+          High Frame Framed Thread Low Limit) _ _ Path Hi Low i _ (or_introl eq_refl) q Q).
+        split; [exact Listed|]. split; [exact I|]. split.
+        -- eapply SelectAuxKeep.lower_floor; [|exact Good]. lia.
+        -- pose proof (proj1 (proj2 (proj2 Scanned))) as Rows. fold outer in Rows. rewrite Head in Rows.
+           exact (proj1 (proj2 (proj2 (Rows _ _ Path) _ I))).
 Qed.

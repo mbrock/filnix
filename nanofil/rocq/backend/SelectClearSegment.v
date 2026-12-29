@@ -13,7 +13,7 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Me
   SelectMoves SelectAuxSlot SelectClearTrace SelectClearPayload SelectStoreState SelectStoreSlow SelectStoreInterval
   Emit SelectWindows SelectStoreBarrier SelectScalar SelectAccessPath SelectAccessRun SelectAccessSource SelectReturn SelectLet Gimso SelectMap SelectMapLocal.
 From Backend Require Import LocatedTyped SelectClearForm SelectLoad SelectLoadForm SelectStoreMoves.
-From Backend Require SelectPollFrame Amd64NativeReuseSetup SelectLocalHeapWrite SelectLocalState.
+From Backend Require SelectPollFrame Amd64NativeReuseSetup SelectLocalHeapWrite SelectLocalState SelectAuxCut.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -133,9 +133,11 @@ Proof.
     assert (Order : (pc <= i)%nat).
     { unfold endpc,lines,checked_lines,tail in End. rewrite !length_app,helper_length in End. lia. }
     refine (store_interval a c ge hs rep i v w md K ro arrays s f st locals cs b ins j m fuel (lowered x) rc base block index
-      n (Tmp p) aux Site State _ Hv Current Wait (same_words _ _ _ _ _ _ Bytes Map Scanned) _ Excluded Dest C Aux Safe Apart _ Labels (Advance Machine) Helpers _ _).
+      n (Tmp p) aux Site State _ Hv Current Wait (same_words _ _ _ _ _ _ Bytes Map Scanned) _ Excluded _ Dest C Aux Safe Apart _ Labels (Advance Machine) Helpers _ _).
     + intros y Lent. rewrite Map. now apply Back.
     + now rewrite Bytes.
+    + refine (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ v _ _ Active Locals ltac:(discriminate) Plan Ctx _).
+      intros e Good _ _. unfold contents. now rewrite Bytes.
     + destruct n as [name| |]; [|exact I|contradiction].
       unfold stored_source,saved_source in Source. fold rc in Source. cbn zeta in Source.
       rewrite !andb_true_iff in Source. destruct Source as [[InT Has] Good]. apply temp_member in InT.

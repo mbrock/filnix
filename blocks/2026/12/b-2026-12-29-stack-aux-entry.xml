@@ -1,0 +1,11 @@
+<block id="b-2026-12-29-stack-aux-entry" kind="finding" actor="T-01a2bedd-d1c9-75cf-aa72-bca227e68fea" created="2026-12-29T14:22:32Z">
+  <title>Which stack arrays can a caller leave behind?</title>
+  <about path="nanofil/rocq/backend/SelectRuntime.v"/>
+  <about path="nanofil/rocq/backend/SelectRetained.v"/>
+  <about path="nanofil/rocq/backend/SelectFramedSafety.v"/>
+  <tag name="formal"/>
+  <p>Suppose a caller leaves its only pointer to an object in a local array. The collector must find that pointer while another function runs. We now require the caller to supply aligned, readable arrays of lower bounds. Each word must be zero or name a retained object with a region, a function or the free singleton. A caller that keeps a thread handle there falls outside the theorem.</p>
+  <p>Rocq checked two callers that met the old entry contract and fail the new one. In the first, slot 131480 points to address 1. In the second, the same slot points to an aligned array with count zero at 131576. That word also belongs to the header of object 131584, which an ordinary slot keeps alive. Checking the count and the elements alone misses this overlap. We require the array to lie apart from every retained header, payload and shadow.</p>
+  <p>The proof requires the caller's array words to stay unchanged until the callee returns. If a callee can write through a pointer to a caller's local, we will need to compare the returned array with the updated IR shadow instead.</p>
+  <p>Can a helper promise to leave a word unchanged if the program can write to it? The atomic pointer store, pointer compare-and-swap, global constructor and global destructor can all write to user memory. For them, <c>private_byte</c> checks that a byte lies outside the heap. We still need to add that check to both promises in <c>frame_storage</c>.</p>
+</block>

@@ -136,9 +136,12 @@ Proof.
       split; [exact LiveY|exact (needed_pointer _ _ _ _ _ _ _ Valid Plain Env Ready Rel History Class LiveY)]. }
     assert (Keep : retained_on w md c (cursor (fn x) st locals cs (b_label b) ins (b_jump b) mem' fuel) t more flags arr)
       by (destruct Retained; constructor; assumption).
+    assert (BeforeWords : SelectLocalKeep.local_words (context x) (allocated_placement (fn x) (lowered x) (context x)) entry u t).
+    { intros e Safe _ _. rewrite (KeepWords e (slot_range _ _ _ _ Safe)). unfold arguments. destruct (al >=? sixteen); reflexivity. }
+    pose proof (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ _ _ _ Active Locals ltac:(discriminate) Plan Ctx BeforeWords) as Heads.
     destruct (pair_frame w md os a c entry (fn x) st (after_poll st t) out locals cs (b_label b) ins rest (b_jump b) mem' fuel
       t v more more flags arr dest base _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready Frame Plan Ctx Live' Wait' Lock State M Private (fun _ H => H)
-      Keep Root Update Prior) as [Frame' Resident].
+      Keep Root Update (or_intror (conj Heads Words)) Prior) as [Frame' Resident].
     rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
     + unfold backed. rewrite M. exact Mapped.
     + apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
@@ -160,14 +163,16 @@ Proof.
       * intros pl rc Lower Context y k MemberY. cbn [next cursor lc_frame lf_fn] in Lower,Context.
         rewrite Plan in Lower. injection Lower as <-. rewrite Ctx in Context. injection Context as <-.
         destruct (All _ _ Plan Ctx y k MemberY) as [Layout Value]. split; [exact Layout|].
-        cbn [next cursor lc_frame lf_at SelectLocalState.remaining]. destruct (existsb _ _) in Value |- *; [exact Value|].
-        destruct Value as (old & LookupOld & Installed). exists old. split; [exact LookupOld|].
         change (cs = []) in Outer. subst cs. pose proof (continuation _ _ _ _ _ _ _ _ Active) as Top.
-        change (entry = call_machine c) in Top. rewrite <- Top in Installed |- *.
+        change (entry = call_machine c) in Top. rewrite <- Top in Value |- *.
+        pose proof (SelectLocalKeep.kept_binding (SelectRuntime.local_space w) _ _ _ _ u v m _ _ Layout (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)
+          (fun e Safe Away No => eq_trans (Words e (slot_align _ _ _ _ Safe) ltac:(cbn [lf_fn] in Away; rewrite <- Pm in Away; exact Away))
+            (BeforeWords e Safe Away No))) as Both.
+        cbn [next cursor lc_frame lf_at SelectLocalState.remaining]. destruct (existsb _ _) in Value |- *.
+        { exact (conj (proj1 Value) (proj1 Both (proj2 Value))). }
+        destruct Value as (old & LookupOld & Installed). exists old. split; [exact LookupOld|].
         eapply SelectLocalApart.allocated_local; [exact Grant|].
-        eapply SelectLocalKeep.kept_local; [exact Layout|exact (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)| |exact Installed].
-        intros e Safe Away _. rewrite (Words e (slot_align _ _ _ _ Safe) ltac:(cbn [lf_fn] in Away; rewrite <- Pm in Away; exact Away)).
-        rewrite (KeepWords e (slot_range _ _ _ _ Safe)). unfold arguments. destruct (al >=? sixteen); reflexivity.
+        exact (proj2 Both old Installed).
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.

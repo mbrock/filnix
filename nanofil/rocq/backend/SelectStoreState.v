@@ -120,9 +120,10 @@ Lemma save_aux K arrays u pl rc d x :
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> slot_ok rc s u d ->
   (forall n k, In (n,k) (pm_temps pm) -> ~ occupies pm n k (HSlot d)) ->
   validated md -> In (IFunc f) md -> origin_links w rt -> slot (rc_cx rc) KAux = Some d ->
+  SelectAuxPrivate.headers f pl rc s u ->
   pending_store K arrays t /\ same_slots pm s u t /\ contents s t d = wrap S64 x.
 Proof.
-  intros sy f t Ready State Plan Ctx Slot Apart Valid Fn Origins Aux.
+  intros sy f t Ready State Plan Ctx Slot Apart Valid Fn Origins Aux Heads.
   destruct (here _ _ _ _ _ _ _ _ (running _ _ _ State)) as (pl' & rc' & P & C & Homes & Frame).
   change (Abi.lower_function sy f = Some pl') in P. change (allocated_context sy f pl' = Some rc') in C.
   rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
@@ -134,7 +135,10 @@ Proof.
   eapply local_store; [exact Ready|exact State| |reflexivity|exact Local|exact Slots|].
   2: { intros After Meta.
        refine (local_map w md os a c s (physical l t) u t u pl rc K Ready Origins Valid Fn Plan Ctx After Frame eq_refl
-         Local eq_refl (metadata_at _ _ _ _ _ _ _ _ (retained _ _ _ State)) Meta _ (scanned _ _ _ State)).
+         Local eq_refl (metadata_at _ _ _ _ _ _ _ _ (retained _ _ _ State)) Meta _ _ (scanned _ _ _ State)).
+       { eapply SelectAuxPrivate.private_arrays; [exact Valid|exact Fn|exact Plan|exact Ctx|exact Meta|reflexivity|exact Heads|
+           exact (area _ _ _ _ _ _ _ _ (running _ _ _ State) _ _ Plan Ctx)|].
+         intros e Good _ Ne. unfold t. rewrite spill_other; [reflexivity|congruence|exact (slot_align _ _ _ _ Good)|exact (slot_align _ _ _ _ Slot)]. }
        intros e _ Al Away Old. eapply classified_more with (K:=K) (m:=lc_mem l); [exact Meta| |].
        - intros y obj Keep At. split; [exact Keep|now exists obj].
        - unfold t. rewrite spill_other; [exact Old| |exact Al|exact (slot_align _ _ _ _ Slot)].

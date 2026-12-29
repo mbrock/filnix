@@ -7,7 +7,8 @@ From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64StaticUsesLines Amd64File Amd64AuditCompiler Located LocatedAllocation Gimso SelectRep SelectRuntime
   SelectStack SelectReturn SelectRetained SelectInv SelectMap SelectMapChain SelectMapOuter SelectMapOrigin
-  SelectMapKeep SelectMapActive.
+  SelectMapKeep SelectMapActive SelectAuxOrigin.
+From Backend Require SelectAuxKeep.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -37,7 +38,7 @@ Theorem collect_map w md os rt (a : addresses rt (output_lines os)) c s l u v K 
   In which ["n"%string;"c"%string] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some origin ->
   mapped_slots w base (fun b => K b /\ traced w K v origin (lc_mem l) b) (lc_mem l) u.
 Proof.
-  intros base h f Valid Ready Origins Back Fn Plan Ctx Framed State Heap [Outer Words] Top B M Kind Addr.
+  intros base h f Valid Ready Origins Back Fn Plan Ctx Framed State Heap (Outer & Words & Arrays) Top B M Kind Addr.
   pose proof (proj1 (active_shape _ _ _ _ _ _ _ _ _ _ _ _ Valid Ready Origins Back Fn State Heap Outer)) as Shape.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & _).
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS).
@@ -49,8 +50,13 @@ Proof.
   rewrite <- Link in Symbol. pose proof (metadata_at _ _ _ _ _ _ _ _ Heap) as Meta.
   pose proof (loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Meta Fn Plan Which Symbol) as Old.
   pose proof (loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Meta Fn Plan Kind Addr) as New.
-  split; [exact Outer|]. exact (proj2 (switch_origin _ _ _ _ _ _ _ _ _ _ New Old
-    (scan_argument _ _ _ _ _ _ _ _ _ Top B M (switch_origin _ _ _ _ _ _ _ _ _ _ Old New (conj Shape Words))))).
+  pose proof (switch_origin _ _ _ _ _ _ _ _ _ _ Old New (conj Shape Words)) as Passed.
+  split; [exact Outer|]. split.
+  - exact (proj2 (switch_origin _ _ _ _ _ _ _ _ _ _ New Old (scan_argument _ _ _ _ _ _ _ _ _ Top B M Passed))).
+  - destruct (switch_aux _ _ _ _ _ _ _ _ _ Old New Arrays) as [Rows Cover].
+    eapply switch_aux; [exact New|exact Old|]. split; [|exact Cover].
+    eapply scan_aux; [|exact Top|exact B|exact M|exact (proj1 Passed)|exact Rows].
+    pose proof (get_reg_range S64 RSP base). unfold stack. lia.
 Qed.
 
 (** A helper can add objects to the retained set. Its caller still
@@ -62,11 +68,13 @@ Theorem resume_map w md os rt (a : addresses rt (output_lines os)) c s l u t K r
   rc_framed rc = true -> active_frame w md os a c s l u -> retained_on w md c l u K ro arrays ->
   mapped_slots w base K (lc_mem l) u -> helper_prefix c u -> metadata_kept w u t ->
   row_storage w u t h (word_at u (h+8)) -> accessible S64 (h+8) t = true ->
+  (forall p o, frame_chain u h (word_at u (h+8)) p o -> stack u <= p -> listed w o (word_at u o) ->
+    forall q, aux_storage u (stack base+8) p o q -> aux_apart (tls base) q -> same_word u t q) ->
   lf_fn (lc_frame next) = f -> active_frame w md os a c s next t ->
   (forall b, K b -> K' b) -> mapped_slots w base K' (lc_mem l) t.
 Proof.
-  intros base h f Valid Ready Origins Back Fn Plan Ctx Framed State Heap [Outer Words]
-    (Range & NZ & Low & ls & Prefix) Meta Keep Read Same After Grow.
+  intros base h f Valid Ready Origins Back Fn Plan Ctx Framed State Heap (Outer & Words & Arrays)
+    (Range & NZ & Low & ls & Prefix) Meta Keep Read Kept Same After Grow.
   pose proof (metadata_at _ _ _ _ _ _ _ _ Heap) as Start.
   pose proof (proj1 (active_shape _ _ _ _ _ _ _ _ _ _ _ _ Valid Ready Origins Back Fn State Heap Outer)) as Shape.
   split.
@@ -74,7 +82,7 @@ Proof.
       exact Outer|exact Start|exact Range|exact NZ|exact Low|exact Prefix|exact Keep].
   - assert (Later : all_slots w K' (lc_mem l) t (tls base) (stack u) h (word_at u (h+8))).
     { eapply helper_map; [exact (conj Shape Words)|exact Meta|exact Keep|auto|].
-      intros b obj Kept At. split; [now apply Grow|now exists obj]. }
+      intros b obj Member At. split; [now apply Grow|now exists obj]. }
     destruct (suspended_at _ _ _ _ _ _ _ _ State) as (links & Chain & _).
     destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS).
     assert (Link : forall q v, lf_fn (lc_frame q) = f -> active_frame w md os a c s q v ->
@@ -90,7 +98,10 @@ Proof.
     rewrite End,<- Head. rewrite <- Head in Before,Now.
     assert (Last : metadata_kept w base t).
     { intros x M. destruct (Start x M), (Meta x M). unfold base. split; congruence. }
-    exact (proj2 (switch_origin _ _ _ _ _ _ _ _ _ _
-      (loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Last Fn Plan X Before)
-      (loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Last Fn Plan Y Now) Later)).
+    pose proof (loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Last Fn Plan X Before) as Old.
+    pose proof (loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Last Fn Plan Y Now) as New.
+    split; [exact (proj2 (switch_origin _ _ _ _ _ _ _ _ _ _ Old New Later))|].
+    eapply switch_aux; [exact Old|exact New|].
+    eapply SelectAuxKeep.keep_rows; [exact Shape|exact Arrays|exact Meta|exact Keep|exact Kept|].
+    intros b obj Kept' At. split; [now apply Grow|now exists obj].
 Qed.

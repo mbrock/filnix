@@ -130,7 +130,7 @@ Proof.
         -- unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Back.
         -- apply running; [|exists (call_machine c); eapply keep_frame; eassumption|exact Begin].
            split; [reflexivity|]. split; [intro Bad; now elim (Has Bad)|]. split; [exact Neg|discriminate].
-        -- eapply private_roots; [exact Ready|exact Active|exact State|exact Roots|exact Effect|reflexivity|discriminate|discriminate|exact Origins|exact Program|exact Path| |].
+        -- eapply private_roots; [exact Ready|exact Active|exact State|exact Roots|exact Effect|reflexivity|discriminate|discriminate|exact Origins|exact Program|exact Path|exact Live|exact (proj2 (proj2 Preserved))| |].
            { intros K ro pl rc f Lower Ctx0 Meta BP Before.
              destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Path Run Before) as [_ [Prior _]].
              rewrite BP in Prior. eapply SelectMapFlow.flow_row with (l:=before) (md:=md) (pl:=pl); [exact Lower|exact Ctx0|exact Flow|exact Meta|exact Prior]. }

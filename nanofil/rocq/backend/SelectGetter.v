@@ -93,7 +93,7 @@ Proof.
   destruct (Effect _ _ _ _ Hist Next Data Private Meta Shadows) as (K' & ro' & arrays' & More & Data' & Dead & Shadows' & New & Meta' & Space & StackOld).
   exists K',ro',arrays'. split; [exact (conj More (conj Dead StackOld))|]. constructor; try assumption.
   - eapply keep_metadata; eassumption.
-  - eapply held_helper; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|exact Held|exact Space|].
+  - eapply held_helper; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|exact Space|].
     intros lw cap Same Lower. eapply home_change; [exact Lower|reflexivity|exact More|exact Dead|exact Same].
 Qed.
 

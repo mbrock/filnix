@@ -85,7 +85,7 @@ Proof.
       destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Link & _ & History).
       assert (Kept : retained_on w md c (cursor f st locals cs b (lead ++ seq) j next fuel) t more ro arr) by (destruct Keep; now constructor).
       destruct (pair_frame w md os a c s f st (after_poll st t) final locals cs b (lead ++ seq) rest j next fuel t r K more ro arr dest lw _ _ _
-        Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Ready Frame Plan Ctx Live Wait Free Active M Private Grow Kept Root Update)
+        Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Ready Frame Plan Ctx Live Wait Free Active M Private Grow Kept Root Update (or_introl Objects))
         as [Frame' (H & Current & Susp)].
       * intros n e Class Need SlotN Ne. assert (Other : ~ In n [d]).
         { intros [E|[]]. subst n. change (pm_lower pm d = HSlot dest) in D. change (pm_lower pm d = HSlot e) in SlotN. congruence. }

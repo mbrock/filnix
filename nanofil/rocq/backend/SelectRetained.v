@@ -11,7 +11,7 @@ From Nanofil Require Single.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Checks Amd64NativeHeap Amd64StaticUsesLines Amd64AuditWorld
   Amd64AuditInterface Amd64Aux Amd64Published Amd64File Amd64Procedure Amd64AllocatedHome Located LocatedAllocation
-  LocatedNeed Gimso SelectHeap SelectRep SelectStack SelectFootprint SelectRuntime SelectDriver SelectFunctionRoot SelectMap.
+  LocatedNeed Gimso SelectHeap SelectRep SelectStack SelectFootprint SelectRuntime SelectDriver SelectFunctionRoot SelectMap SelectMapKeep SelectAuxKeep.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -34,18 +34,6 @@ Proof.
   - auto.
 Qed.
 
-Lemma metadata_word w v t b : metadata_kept w v t -> (forall x, b-16 <= x < b -> metadata w x) ->
-  forall z x, b-16 <= x -> x + Z.of_nat (size_bytes z) <= b ->
-    read_at z (bytes t) x = read_at z (bytes v) x /\ accessible z x t = accessible z x v.
-Proof.
-  intros Same Meta z x Low High.
-  assert (M : forall i, 0 <= i < Z.of_nat (size_bytes z) -> metadata w (x+i)) by (intros; apply Meta; lia).
-  split.
-  - apply read_at_agree. intros i Range. exact (proj1 (Same _ (M i Range))).
-  - unfold accessible. apply Bool.eq_true_iff_eq. rewrite !all_mapped_spec.
-    split; intros A i R; specialize (A i R); rewrite (proj2 (Same _ (M i R))) in *; exact A.
-Qed.
-
 Lemma keep_function w v t n b : metadata_kept w v t -> function_lower w n = Some b ->
   function_header v b -> function_header t b.
 Proof.
@@ -54,17 +42,6 @@ Proof.
   destruct (Word S64 (b-16) ltac:(lia) ltac:(cbn; lia)) as [U A].
   destruct (Word S64 (b-8) ltac:(lia) ltac:(cbn; lia)) as [W B].
   unfold function_header. now rewrite U,A,W,B.
-Qed.
-
-Lemma keep_singleton w v t : metadata_kept w v t -> singleton_at v (singleton w) -> singleton_at t (singleton w).
-Proof.
-  intros Same [Header [Access Flags]]. set (b := singleton w) in *.
-  pose proof (metadata_word _ _ _ b Same ltac:(intros; now left)) as Word.
-  destruct (Word S64 (b-16) ltac:(lia) ltac:(cbn; lia)) as [U A].
-  destruct (Word S64 (b-8) ltac:(lia) ltac:(cbn; lia)) as [W B].
-  destruct (Word S8 (b-2) ltac:(lia) ltac:(cbn; lia)) as [F C].
-  split; [|now rewrite W,B]. destruct Header. constructor; try assumption;
-    unfold accessible in *; cbn [bytes mapped set_reg] in *; congruence.
 Qed.
 
 Lemma home_change w K (K' : Z -> Prop) m m' ro ro' v t lw cap :
@@ -183,7 +160,24 @@ Qed.
     another. The collector follows the original links and origins to
     find the pointer. The spill needs no place in the chain. *)
 Definition surviving s v := forall p o, linked_frame s (saved_origin s) p o ->
-  word_at v p = word_at s p /\ word_at v (p+8) = word_at s (p+8).
+  word_at v p = word_at s p /\ word_at v (p+8) = word_at s (p+8) /\
+  forall q, aux_storage s (stack s+8) p o q -> same_word s v q.
+
+(** A deeper call lowers the stack pointer. It still sees the same
+    array because the caller's slot and the count have survived. *)
+Lemma surviving_storage w s v p o q floor : surviving s v -> metadata_kept w s v ->
+  linked_frame s (saved_origin s) p o -> listed w o (word_at s o) -> floor <= stack s+8 ->
+  aux_storage s (stack s+8) p o q -> aux_storage v floor p o q.
+Proof.
+  intros Old Meta Link List Low (i & I & Valid & Loc).
+  destruct (counts_kept _ _ _ _ Meta List) as (Eq & _ & Counts).
+  destruct (array_kept s v _ _ _ _ (proj1 (Counts 16 ltac:(auto))) Valid) as [New Same].
+  { intros r R. apply (proj2 (proj2 (Old _ _ Link))). exists i. auto. }
+  exists i. rewrite Eq. split.
+  - unfold aux_index. now rewrite (proj1 (Counts 16 ltac:(auto))),(proj1 (Counts 36 ltac:(auto))),
+      (proj1 (Counts 40 ltac:(auto))).
+  - split; [eapply lower_floor; eassumption|now apply Same].
+Qed.
 
 Lemma below_prefix v h origin ls q p o : frame_chain v h origin p o ->
   linked_prefix v q (word_at v p) ls -> q <> 0 -> frame_chain v h origin q (word_at v (q+8)).
@@ -199,25 +193,32 @@ Lemma surviving_chain s v h origin ls : surviving s v -> h <> 0 -> linked_prefix
 Proof.
   intros Same Nonzero Prefix p o Link. induction Link as [NZ|p o Link IH NZ].
   - pose proof (below_prefix v h origin ls _ h origin (current _ _ _ Nonzero) Prefix NZ) as First.
-    rewrite (proj2 (Same _ _ (current _ _ _ NZ))) in First.
+    rewrite (proj1 (proj2 (Same _ _ (current _ _ _ NZ)))) in First.
     unfold saved_origin. apply Z.eqb_neq in NZ. now rewrite NZ.
   - pose proof (proj1 (Same _ _ Link)) as Eq.
     pose proof (SelectRuntime.parent _ _ _ _ _ IH ltac:(congruence)) as Next.
-    rewrite Eq,(proj2 (Same _ _ (SelectRuntime.parent _ _ _ _ _ Link NZ))) in Next. exact Next.
+    rewrite Eq,(proj1 (proj2 (Same _ _ (SelectRuntime.parent _ _ _ _ _ Link NZ)))) in Next. exact Next.
 Qed.
 
 Lemma helper_surviving w md c name v t ls : let s := call_machine c in let h := top_link s v in
   ready w md c -> surviving s v -> stack v <= stack s -> h <> 0 -> h < stack s + 8 ->
-  linked_prefix v (top s) (word_at v h) ls -> frame_storage w c name v t -> surviving s t.
+  linked_prefix v (top s) (word_at v h) ls -> frame_storage w c name v t -> metadata_kept w s v -> surviving s t.
 Proof.
-  intros s h Ready Old SP NZ Low Prefix Keep p o Link.
+  intros s h Ready Old SP NZ Low Prefix Keep Meta p o Link.
   destruct (initial_call _ _ _ Ready) as [[_ (spec & world & _ & _ & _ & _ &
-    (_ & (K & _ & _ & _ & (_ & Links & _) & _) & _) & _)] _].
-  destruct (Links p o Link) as (_ & _ & _ & _ & _ & Range & _). fold s in Range.
+    (_ & (K & _ & _ & _ & (_ & Links & _ & Rows & _) & _) & _) & _)] _].
+  destruct (Links p o Link) as (_ & _ & _ & _ & List & Range & _). fold s in Range,List.
   pose proof (surviving_chain _ _ _ 0 _ Old NZ Prefix p o Link) as Seen.
-  destruct (Keep 0 p o Seen ltac:(lia)) as [[A _] [B _]].
-  destruct (Old p o Link) as [C D]. assert (Ne : p <> h) by lia.
-  rewrite A,(proj1 (B (or_introl Ne))). auto.
+  destruct (proj1 Keep 0 p o Seen ltac:(lia)) as [[A _] [B _]].
+  destruct (Old p o Link) as (C & D & Arrays). assert (Ne : p <> h) by lia.
+  rewrite A,(proj1 (B (or_introl Ne))). split; [exact C|]. split; [exact D|].
+  intros q Q. pose proof (Arrays _ Q) as [X Y].
+  assert (Same : same_word v t q).
+  { apply (proj2 Keep p o (surviving_chain _ _ _ _ _ Old NZ Prefix p o Link) ltac:(lia)).
+    - now rewrite (proj1 (counts_kept _ _ _ _ Meta List)).
+    - eapply surviving_storage; [exact Old|exact Meta|exact Link|exact List|lia|exact Q].
+    - destruct Q as (i & I & _ & Loc). exact (proj1 (proj2 (proj2 (Rows _ _ Link) i I)) q Loc). }
+  destruct Same. split; congruence.
 Qed.
 
 Record holds D w c m v K ro arrays : Prop := {
@@ -256,12 +257,13 @@ Definition helper_prefix c v := let s := call_machine c in let h := top_link s v
 Lemma held_helper w md c v t K m ro arrays K' m' ro' arrays' rt name :
   ready w md c -> honest w rt -> valid_call w name v -> borrows w c name v ->
   Amd64Flow.call_helper rt name v = Some t -> helper_prefix c v ->
+  metadata_kept w (call_machine c) v ->
   holds (registered_frame w) w c m v K ro arrays ->
   (separated (registered_frame w) K m arrays -> separated (registered_frame w) K' m' arrays') ->
   (forall lw cap, metadata_kept w v t -> home_lower w K m ro v lw cap -> home_lower w K' m' ro' t lw cap) ->
   holds (registered_frame w) w c m' t K' ro' arrays'.
 Proof.
-  intros Ready H Valid Loan Call (SP & NZ & Low & ls & Prefix) Held Space Move.
+  intros Ready H Valid Loan Call (SP & NZ & Low & ls & Prefix) Initial Held Space Move.
   destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (_ & _ & _ & _ & Meta & Frames & _).
   eapply held_change; [exact Ready|exact Held|apply (registered_ok _ _ H _ _ _ _ Valid Loan Call)| | |].
   - destruct (registered_entry _ _ _ Ready) as (_ & _ & Range & _).
@@ -420,7 +422,7 @@ Proof.
          rewrite (SelectLocalStart.undeclared (call_function c) x n Member) in Eq. discriminate. }
        split; [apply at_cut; [eapply SelectForwardWindow.arrival; exact Blocks|exact Args]|].
        split; [exists []; split; [constructor|reflexivity]|]. split; [|exact (initial_generation _ _ _ Ready)].
-       split; [intros x _; reflexivity|exact (proj2 (initial_map _ _ _ _ Map))]. }
+       exact (initial_slots _ _ _ _ Map). }
   - exact (initial_history _ _ _ Ready).
   - rewrite (initial_generation _ _ _ Ready). split; [constructor|].
     split; [intros x Bad; contradiction|]. split; [auto|constructor].
@@ -430,7 +432,7 @@ Proof.
   - exact Meta.
   - exact Shadows.
   - intros x M. split; reflexivity.
-  - constructor; [intros x X|exact Slots|exact Space|intros p o Link]; split; reflexivity.
+  - constructor; [intros x X|exact Slots|exact Space|intros p o Link]; repeat split; reflexivity.
 Qed.
 
 (** ## Private writes leave the retained objects alone
@@ -523,8 +525,9 @@ Proof.
       * right. split; [exact Keep|]. apply direct. apply (Seen p cap Slot).
         inversion Root as [|b obj Found]; subst; [discriminate|].
         pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ Keep Found)). lia.
-  - intros b obj [_ Trace] _. clear obj. induction Trace as [b Slot|n g flag Entry Hit|b r a d target Trace IH Keep F Pos Cap Found Live].
+  - intros b obj [_ Trace] _. clear obj. induction Trace as [b Slot|b Array|n g flag Entry Hit|b r a d target Trace IH Keep F Pos Cap Found Live].
     + now apply direct.
+    + now apply auxiliary.
     + eapply registered; eassumption.
     + eapply through_shadow; [exact IH|split; eassumption|exact F|exact Pos|exact Cap|exact Found|exact Live].
 Qed.
@@ -589,11 +592,16 @@ Proof.
     + destruct (registered_entry _ _ _ Ready) as (_ & _ & Away & _). intros x X. apply Change.
       intros [R|[R|R]]; apply (proj1 (Away x X)); [apply lent_stack; lia|right; left; lia|right; now right].
     + intros p o Link. destruct (initial_call _ _ _ Ready) as [[_ (i & u & _ & _ & _ & _ &
-        (_ & (k & _ & _ & _ & (_ & Frames & _) & _) & _) & _)] _].
+        (_ & (k & _ & _ & _ & (_ & Frames & _ & Rows & _) & _) & _) & _)] _].
       destruct (Frames _ _ Link) as (_ & _ & _ & _ & _ & High & [[Apart' Buffer] _] & _).
-      destruct (links_held _ _ _ _ _ _ _ _ Held _ _ Link) as [A B]. rewrite <- A,<- B.
-      split; apply read_at_agree; intros i' I; cbn in I; apply Change; intros [R|[R|R]];
+      destruct (links_held _ _ _ _ _ _ _ _ Held _ _ Link) as (A & B & Arrays). rewrite <- A,<- B.
+      split; [|split]. 1,2: apply read_at_agree; intros i' I; cbn in I; apply Change; intros [R|[R|R]];
         try lia; refine (Buffer _ _ R); lia.
+      intros q Q. destruct (Arrays _ Q) as [X Y].
+      pose proof (storage_floor _ _ p _ q (stack (call_machine c)+8) (Z.le_refl _) ltac:(lia) Q) as Low.
+      destruct Q as (idx & I & _ & Loc). destruct (proj1 (proj2 (proj2 (Rows _ _ Link) idx I)) q Loc) as [Sep Away].
+      split; [rewrite <- X|unfold accessible in *; now rewrite Map].
+      apply read_at_agree. intros j J. cbn in J. apply Change. intros [R|[R|R]]; try lia. exact (Away (q+j) ltac:(lia) R).
     + intros lw cap Word. eapply home_change; [exact Word|reflexivity|auto|auto|].
       exact (private_metadata _ _ _ _ _ Ready Change).
 Qed.

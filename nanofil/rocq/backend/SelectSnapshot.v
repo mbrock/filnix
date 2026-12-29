@@ -98,7 +98,7 @@ Proof.
     destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Link & _ & History).
     destruct (pair_frame w md os a c s (fn x) st st out locals cs b (lead ++ seq) rest j m fuel u v K K ro arr dest lw cap _ _
       Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Ready Frame Plan Ctx Live Parents Free State M Local
-      (fun _ H => H) Heap Root Update) as [Frame' (H & Active & Susp)].
+      (fun _ H => H) Heap Root Update (or_introl Objects)) as [Frame' (H & Active & Susp)].
     + intros n h' Class Need SlotN Ne. assert (Other : ~ In n [d]).
       { intros [E|[]]. subst n. change (pm_lower pm d = HSlot dest) in LD. change (pm_lower pm d = HSlot h') in SlotN. congruence. }
       destruct (Carry n Need Class Other h' SlotN) as [Old _].

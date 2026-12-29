@@ -7,7 +7,7 @@ From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64AllocatedHome Located LocatedAllocation Gimso SelectRep SelectFragment SelectMoves
   SelectStack SelectReturn SelectLocalInit Amd64StaticUsesLines Amd64AuditCompiler Amd64File
   SelectDriver SelectInv SelectCopy SelectRetained.
-From Backend Require SelectLocalApart SelectRuntime SelectMap SelectMapKeep SelectLocalRow.
+From Backend Require SelectLocalApart SelectRuntime SelectMap SelectMapKeep SelectLocalRow SelectAuxLocal SelectAuxPrivate SelectLocalState.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -87,9 +87,10 @@ Lemma after_private w md os {rt} (a : addresses rt (output_lines os)) c f pl rc 
   retained_on w md c next u K ro arrays -> excludes_locals (lc_frame next) K -> body_demands w md next u K ro ->
   SelectRuntime.origin_links w rt -> validated md -> In (IFunc f) md -> SelectMap.mapped_slots w s K m u ->
   SelectRuntime.lock_state w (bytes u) (tls s) = SelectRuntime.released ->
+  SelectAuxPrivate.headers f pl rc s u -> SelectLocalState.live w md c next v ->
   active_frame w md os a c s next v /\ resident w md c next v.
 Proof.
-  intros s pm next Ready Plan Ctx Fn CS Active Body Check X Map Bytes Reg BP SP Heap Exclude [Old Forward] Origins Valid MemberF Scanned Lock.
+  intros s pm next Ready Plan Ctx Fn CS Active Body Check X Map Bytes Reg BP SP Heap Exclude [Old Forward] Origins Valid MemberF Scanned Lock Heads Alive.
   pose proof (area _ _ _ _ _ _ _ _ Active) as Area. rewrite Fn in Area.
   destruct (private_update _ _ _ _ _ _ _ _ _ _ _ Check X (Area _ _ Plan Ctx) Body Bytes Reg BP SP) as (New & Private & Home).
   assert (Pm : function_placement (Abi.module_symbols md) f = pm) by (unfold function_placement; now rewrite Plan,Ctx).
@@ -117,10 +118,13 @@ Proof.
       split.
       { pose proof (private_metadata _ _ _ _ _ Ready Change) as Meta.
         refine (local_map w md os a c s next u v u pl rc K Ready Origins Valid MemberF Plan Ctx After
-          (body_frame _ _ _ _ _ Body) eq_refl Private Map (metadata_at _ _ _ _ _ _ _ _ Heap) Meta _ Scanned).
+          (body_frame _ _ _ _ _ Body) eq_refl Private Map (metadata_at _ _ _ _ _ _ _ _ Heap) Meta _ _ Scanned).
+        { exact (SelectAuxLocal.local_arrays w md c K f pl rc st locals b rest j m fuel u v Ready Valid MemberF Plan Ctx
+            (area _ _ _ _ _ _ _ _ After _ _ Plan Ctx) (entry_aligned _ _ _ _ _ _ _ _ Active)
+            (limit_apart _ _ _ _ _ _ _ Ready (chain_nil md s s)) Meta Heads Alive). }
         intros d (i & Range & ->) _ _ OldWord. eapply SelectMapKeep.classified_more with (K:=K) (m:=m); [exact Meta| |].
         - intros y o Live Found. split; [exact Live|now exists o].
         - unfold contents. erewrite read_at_agree; [exact OldWord|]. intros byte J. apply Bytes.
-          exact (SelectLocalRow.outside_row _ _ _ _ _ _ _ _ _ _ Valid MemberF Plan Ctx X Range J). }
+          exact (proj2 (SelectLocalRow.outside_row _ _ _ _ _ _ _ s Valid MemberF Plan Ctx X) i byte Range J). }
       exact (eq_trans (proj2 (SelectRuntime.private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ Heap) Change)) Lock).
 Qed.

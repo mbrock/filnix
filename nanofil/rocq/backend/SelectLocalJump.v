@@ -61,10 +61,11 @@ Proof.
   { unfold live. rewrite Fn,E. contradiction. }
   destruct (Old ltac:(rewrite E; discriminate)) as (Outer & _ & Body).
   pose proof (continuation _ _ _ _ _ _ _ _ State) as Top. rewrite Outer in Top.
+  change (s = call_machine c) in Top.
   eapply carry; [exact Old|exact Fn|exact CS|exact Local|exact A|exact B| |now rewrite Mem|].
   - apply Later. destruct (lf_at (lc_frame l)) as [|b [pred|]|]; try exact (proj1 Body). now elim (A b).
-  - intros pl rc f Plan Ctx x n base Check Before. rewrite Mem,<- Top. rewrite <- Top in Before.
-    exact (kept_local _ _ _ _ _ _ _ _ _ _ _ Check (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) (Words _ _ Plan Ctx) Before).
+  - intros pl rc f Plan Ctx x n Check. rewrite Mem,<- Top.
+    exact (kept_binding _ _ _ _ _ _ _ _ _ _ Check (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) (Words _ _ Plan Ctx)).
 Qed.
 
 Lemma by_moves w md os {rt} (a : addresses rt (output_lines os)) c s l u next v :

@@ -301,6 +301,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectGoto SelectPhi SelectPhiLiteral SelectPhiBindings SelectMoveLine SelectMoveSchedule SelectMoveCells \
   SelectMoveBindings SelectPhiMoves SelectMoveExamples SelectEdgeState SelectRoutes SelectFused SelectPair SelectConstPhi SelectRoots SelectDemand SelectTrace \
   SelectMap SelectMapStack SelectMapKeep SelectMapEntry SelectMapOuter SelectMapOrigin SelectMapBounds SelectMapChain \
+  SelectAuxLayout SelectAuxIndex SelectAuxEntry SelectAuxKeep SelectAuxOrigin SelectAuxRow \
+  SelectAuxPrivate SelectAuxCut SelectAuxLocal SelectAuxGetter SelectAuxDelivery \
   SelectMapPayload SelectMapMove SelectMapFlow SelectMapLocal SelectMapActive SelectMapHelper SelectMapPoll \
   SelectCollect SelectPollFrame SelectStoreHelper SelectStoreState SelectStoreSlow SelectStoreMoves \
   SelectStoreBarrier SelectStoreEnsure SelectStoreInterval SelectPollWindow SelectPollLinks SelectPollStep SelectPollDemand SelectPollRoots \

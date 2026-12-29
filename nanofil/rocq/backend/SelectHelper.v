@@ -120,7 +120,7 @@ Proof.
   split; [exact Conv|]. split; [exact (Origin Frame)|].
   constructor; try assumption; [now apply (Stable c Loan)|exact (cache_unchanged _ _ _ _ _ _ Data Caches)|
     exact (Protect c Loan Meta)|exact (Rules c Loan Shadows)|eapply keep_metadata; eassumption|].
-  eapply held_helper; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|exact Held|apply (Space c Loan)|].
+  eapply held_helper; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|].
   intros lw cap Same Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|exact Same].
 Qed.
 
