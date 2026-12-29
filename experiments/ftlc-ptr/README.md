@@ -89,7 +89,7 @@ promotion. It has no equivalent of the checked address or call target yet.
 ## How a pointer crosses a call
 
 The caller passes the original arguments, a link to its collection roots
-if the program uses the heap, the callee's stack depth and one capability
+if the callee can collect, the callee's stack depth and one capability
 per pointer argument in parameter order. A function that
 returns a pointer returns the address as usual and writes its capability to
 a slot supplied as the last argument. FTLC still uses its own register
@@ -124,6 +124,10 @@ Both return zeroed bytes. `free` checks the original allocation address,
 revokes the bounds and releases both the payload and its shadow. Old
 aliases keep the descriptor alive, even after the allocator gives those
 bytes to another object.
+
+The pass starts at allocation and collection calls and follows the call
+graph backwards. A function that cannot reach the collector needs no root
+frame, even when its caller allocates memory.
 
 The pass works backwards from each pointer use to find which capabilities
 must survive a call. At a branch, it follows each phi input along its own

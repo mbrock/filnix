@@ -14,15 +14,22 @@ __attribute__((noinline)) static void cycle(void) {
     root = a;
 }
 
+static unsigned long descend(int n);
+
+// This function can collect only through its call back into descend.
+__attribute__((noinline)) static unsigned long resume(int *inside, int n) {
+    unsigned long swept = descend(n - 1);
+    if (*inside != n) return 1;
+    free(inside - 3);
+    return swept;
+}
+
 __attribute__((noinline)) static unsigned long descend(int n) {
     if (!n) return __ftlc_collect();
     int *p = malloc(5 * sizeof *p);
     int *inside = p + 3;
     *inside = n;
-    unsigned long swept = descend(n - 1);
-    if (*inside != n) return 1;
-    free(inside - 3);
-    return swept;
+    return resume(inside, n);
 }
 
 __attribute__((noinline)) static int stack_slots(int n) {

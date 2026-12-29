@@ -23,8 +23,9 @@ struct Images {
     Module& m;
     bool slots;
     Vec<i32> globals, strings;
-    bool stress, heap = false;
+    bool stress;
     UnorderedMap<String, Function*> helpers;
+    UnorderedSet<Function*> collects;
 
     Function* helper(const String& name) {
         auto it = helpers.find(name);
@@ -276,7 +277,7 @@ struct Pass {
                             changed |= add(exits[block->preds[n]], i->ops[n]);
                     } else {
                         for (Inst* v : i->ops) add(live, v);
-                        if (i->op == Op::Call) roots[i] = live;
+                        if (i->op == Op::Call && images.collects.contains(i->callee)) roots[i] = live;
                     }
                 }
                 for (Block* pred : block->preds)
@@ -286,6 +287,7 @@ struct Pass {
     }
 
     void publish(Inst* i) {
+        if (!frame || !images.collects.contains(i->callee)) fatal("--pizlo-stack: missing collection edge");
         i64 count = permanent;
         for (Inst* v : roots[i]) write(frame, 16 + 8 * count++, cap[v]);
         write(frame, 8, word(count));
@@ -294,11 +296,6 @@ struct Pass {
 
     void call(Inst* i) {
         Function* g = i->callee;
-        if (g->is_runtime && !g->user_body) {
-            if (g->name == "strlen" || g->name == "strcmp" || g->name == "puts")
-                i->callee = g = images.helper("__pz_checked_" + g->name);
-            else if (g->name == "__ftl_put_fmt_cstr") i->callee = g = images.helper("__pz_checked_format");
-        }
         if (!checked(g)) {
             if (g->is_runtime && i->ty == Ty::Ptr &&
                 ((g->name == "malloc" && i->ops.size() == 1) || (g->name == "calloc" && i->ops.size() == 2) ||
@@ -375,7 +372,7 @@ struct Pass {
         }
         if (g == images.m.main || i->ops.size() != g->params.size())
             fatal("--pizlo-stack: %s: incompatible call to %s", f.name.c_str(), g->name.c_str());
-        if (images.heap) {
+        if (images.collects.contains(g)) {
             publish(i);
             add_operand(i, frame);
         }
@@ -389,7 +386,8 @@ struct Pass {
     }
 
     void run() {
-        if (images.heap) find_roots();
+        bool collects = images.collects.contains(&f);
+        if (collects) find_roots();
         // Preserve the original argument indices. Only main still receives
         // native arguments; its argv has no authority until startup supplies it.
         usize original = f.blocks.size();
@@ -408,7 +406,7 @@ struct Pass {
                     a->imm = next++;
                     return a;
                 };
-                Inst* caller = images.heap && &f != images.m.main ? hidden() : zero;
+                Inst* caller = collects && &f != images.m.main ? hidden() : zero;
                 depth = &f == images.m.main ? word(3) : hidden();
                 Vec<Inst*> args(f.params.size(), zero);
                 if (&f != images.m.main) {
@@ -420,7 +418,7 @@ struct Pass {
                     if (i->op == Op::Arg && i->ty == Ty::Ptr) cap[i] = args[i->imm];
                 }
                 for (Inst* i : old) if (i->op == Op::Alloca) allocation(i);
-                if (images.heap) {
+                if (collects) {
                     frame = local(16);
                     write(frame, 0, caller);
                     if (images.slots) {
@@ -508,25 +506,40 @@ static void pizlo_stack(Module& m, bool stress) {
     }
     // Keep the typed signatures intact until all callers have been rewritten.
     Pizlo::Images images{m, slots, Vec<i32>(m.globals.size(), -1), Vec<i32>(m.strings.size(), -1), stress};
-    for (Function* f : m.funcs) {
+    for (Function* f : m.funcs)
         if (f->is_runtime && !f->user_body && f->name.starts_with("__pz_")) images.helpers[f->name] = f;
-        if (Pizlo::checked(f)) {
-            for (Inst* i : insts_of(*f)) {
-                if (i->op == Op::GlobalAddr) images.get(false, i32(i->imm));
-                if (i->op == Op::Call && i->callee->is_runtime) {
-                    const auto& name = i->callee->name;
-                    if (name == "malloc" || name == "calloc" || name == "realloc" || name == "__ftlc_collect")
-                        images.heap = true;
-                }
+
+    // The checked call graph is closed. Propagate collection backwards from
+    // the runtime entries, including through mutually recursive callers.
+    UnorderedMap<Function*, Vec<Function*>> callers;
+    Vec<Function*> work;
+    for (Function* f : m.funcs) {
+        if (!Pizlo::checked(f)) continue;
+        for (Inst* i : insts_of(*f)) {
+            if (i->op == Op::GlobalAddr) images.get(false, i32(i->imm));
+            if (i->op != Op::Call) continue;
+            Function* g = i->callee;
+            if (g->is_runtime && !g->user_body) {
+                const auto& name = g->name;
+                if (name == "strlen" || name == "strcmp" || name == "puts")
+                    g = i->callee = images.helper("__pz_checked_" + name);
+                else if (name == "__ftl_put_fmt_cstr") g = i->callee = images.helper("__pz_checked_format");
+                else if (name == "malloc" || name == "calloc" || name == "realloc" || name == "__ftlc_collect")
+                    if (images.collects.insert(g).second) work.push_back(g);
             }
+            callers[g].push_back(f);
         }
     }
+    while (!work.empty())
+        for (Function* caller : callers[take_back(work)])
+            if (images.collects.insert(caller).second) work.push_back(caller);
+
     for (Function* f : m.funcs)
         if (Pizlo::checked(f)) Pizlo::Pass{images, *f, InstMap<Inst*>(*f)}.run();
 
     for (Function* f : m.funcs) {
         if (Pizlo::checked(f) && f != m.main) {
-            usize extra = 1 + images.heap + (f->ret_ty == Ty::Ptr);
+            usize extra = 1 + images.collects.contains(f) + (f->ret_ty == Ty::Ptr);
             for (Ty t : f->params) extra += t == Ty::Ptr;
             f->params.resize(f->params.size() + extra, Ty::I64);
         }
