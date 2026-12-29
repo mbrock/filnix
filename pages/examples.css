@@ -12,6 +12,7 @@
   --str: #396b33;
   --muted: #596971;
 }
+.code-example > details { margin: 0; padding: 0; border: none }
 .code-example > details > summary, .code-example > button {
   padding: .8em 1.2em;
   color: var(--muted);
@@ -46,7 +47,7 @@
   overflow-wrap: anywhere;
 }
 .drawing .clause, .drawing .c-fn > .head, .drawing .port-head { font-size: inherit }
-.drawing .c-fence, .drawing .c-fence .clause.c-item, .drawing .port { margin: 0 }
+.drawing .dterm-bash, .drawing .c-fence, .drawing .c-fence .clause.c-item, .drawing .port { margin: 0 }
 .drawing .istr-text { white-space: pre-wrap; font-size: .82em }
 .drawing .sel { white-space: normal }
 .drawing .list-block > .item > .attrs { width: 100% }
@@ -54,7 +55,6 @@
 .drawing .port-steps { display: table; width: 100%; margin-left: 0 }
 .drawing .port-steps td { font-size: inherit; padding-right: .4em }
 @container (max-width: 26em) {
-  .drawing .dterm-bash { font-size: 14px }
   .drawing .binds, .drawing .clause.bind, .drawing .port-steps :is(tr, td) { display: block }
   .drawing .clause.bind:not(.over) {
     display: flex;

@@ -402,7 +402,9 @@ gblock(output(Name, Lang, Lines)) -->
 
 %  A C fence is drawn by dterm-c from nanofil's own parse (c/c_draw.pl);
 %  ```c -O asks for its IR links to open with -O ticked.
-gfence(Lang, Lines) --> { memberchk(Lang, ["bash", "sh"]) }, !, bash_fence(Lines).
+gfence(Lang, Lines) --> { memberchk(Lang, ["bash", "sh"]), atomics_to_string(Lines, "\n", Text) },
+    bash_fence(Lines), !,
+    el(details, none, ( el(summary, none, "Bash source"), el(pre, fence, esc(Text)) )).
 gfence("c", Lines) --> c_fence(Lines), !.
 gfence("c -O", Lines) --> ( c_fence([o], Lines) -> [] ; gfence("c", Lines) ), !.
 gfence(Lang, Lines) -->

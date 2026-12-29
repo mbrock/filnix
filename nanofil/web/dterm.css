@@ -29,17 +29,13 @@
 }
 
 .dterm-bash {
-  font: 400 .9em/1.55 var(--mono-font);
-  white-space: pre-wrap;
+  font-family: var(--display-font);
   overflow-wrap: anywhere;
   text-align: left;
   hyphens: none;
 }
-.dterm-bash .command { color: var(--atom); font-weight: 500 }
-.dterm-bash .option, .dterm-bash .variable { color: var(--var) }
-.dterm-bash .operator { color: var(--accent) }
-.dterm-bash .str { color: var(--str) }
-.dterm-bash .comment { color: var(--note); font-style: italic }
+.dterm-bash .goal + .goal { margin-top: .25em }
+.dterm-bash .op.wide { color: var(--accent) }
 
 main.dterm-page {
   display: grid;
