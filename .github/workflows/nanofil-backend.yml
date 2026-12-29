@@ -124,6 +124,12 @@ jobs:
         with:
           name: backend-assembly
           path: backend-assembly.log
+      - name: Let deliberate traps exit without a crash reporter
+        # The register and shared-object tests expect traps. Ubuntu's apport
+        # processes can still be handling them when the reprints start.
+        run: |
+          echo "core_pattern was: $(cat /proc/sys/kernel/core_pattern)"
+          sudo sysctl -w kernel.core_pattern=core
       - name: Build and compare
         # A job timeout cancels the upload too. Bound this step separately
         # even if the watchdog or the log pipe stops making progress.
