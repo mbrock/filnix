@@ -69,7 +69,7 @@ Definition save_run hs off :=
 
 Definition save_ir off :=
   let ge := mkGenv (save_module off) [] InterpRuntime.free in
-  let heap := mkMem (fun _ => 0) [mkRegion (Oid 8192 O) 8208 Heap Live] (fun _ => CNone) in
+  let heap := mkMem (fun _ => 0) [mkRegion (Oid 8192 O) 8208 Heap Live] (fun _ => CNone) (fun _ => None) in
   match call_frame (save_pointer off) [WPtr (mkPtr 8200 (Obj (Oid 8192 O)))] with
   | Some fr =>
       match Transport.Model.run_steps ge 16%positive (mkConfig fr [] heap 5,16384) with

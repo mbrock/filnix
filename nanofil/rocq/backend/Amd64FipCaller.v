@@ -35,7 +35,7 @@ Definition incoming n :=
     (write_at S64 (write_at S64 (fun _ => 0) 4104 12288) 6144 3072) available.
 
 Definition caller n :=
-  World (incoming n) (mkMem (fun _ => 0) [] (fun _ => CNone))
+  World (incoming n) (mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None))
     (fun _ => false) (fun _ => CNone).
 
 Definition runtime :=

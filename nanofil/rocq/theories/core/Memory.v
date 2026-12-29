@@ -1,8 +1,7 @@
-(** In Fil-C, memory consists of three parts: the primary data bytes at
-    every address, the list of allocated object [[region|regions]] that
-    record each object's bounds and lifetime, and the shadow [[aux]] map
-    that holds a pointer [[capability]] at every 8-byte-aligned address
-    where a pointer was stored. This module defines that memory state
+(** An atomic pointer store writes the address twice. It updates the
+    primary bytes and stores a pair in a box in [[aux]]. A later integer
+    store can change the primary bytes without changing the address or
+    [[capability]] in the box. This module defines that memory state
     [mem], the capability [[access]] check [access_res], little-endian
     byte loads and stores, deallocation via [free_res], and the
     [[fresh]] allocation predicate.
@@ -111,13 +110,13 @@ Record region : Type := mkRegion {
 (** The first byte of the region gives its lower bound. *)
 Definition r_base (r : region) : Z := addr (r_id r).
 
-(** The [mem] record holds the complete memory state: the byte map
-    [m_bytes], the list of object regions [m_regions], and the shadow
-    capability map [m_aux]. *)
+(** A boxed null pointer has a stored address of zero. An unboxed
+    pointer has no separate address, so atomic reads use primary bytes. *)
 Record mem : Type := mkMem {
   m_bytes : Z -> Z; (* byte value at each address, defaulting to 0 in unwritten memory *)
   m_regions : list region; (* registered objects, with one region per object identity *)
-  m_aux : Z -> cap (* capability stored at each 8-byte-aligned aux slot, or [CNone] elsewhere *)
+  m_aux : Z -> cap;
+  atomic_address : Z -> option Z
 }.
 
 (** The allocator still requires an unused base address, so each grant
@@ -274,14 +273,23 @@ Definition load_bytes (m : mem) (a size : Z) : Z :=
 Definition store_bytes (m : mem) (a size x : Z) : mem :=
   let old := m_bytes m in
   mkMem (fun b => if (a <=? b) && (b <? a + size) then byte_of x (b - a) else old b)
-        (m_regions m) (m_aux m).
+        (m_regions m) (m_aux m) (atomic_address m).
+
+Definition atomic_addr (m : mem) (a : Z) :=
+  match atomic_address m a with Some x => x mod 2^64 | None => load_bytes m a 8 end.
+
+Definition store_atomic (m : mem) (a : Z) (p : ptr) :=
+  mkMem (m_bytes (store_bytes m a 8 (ptr_addr p))) (m_regions m)
+    (fun b => if b =? a then ptr_cap p else m_aux m b)
+    (fun b => if b =? a then Some (ptr_addr p mod 2^64) else atomic_address m b).
 
 (** Given a memory state, an address, and a [[capability]], [store_aux]
     updates the shadow [[aux]] slot at that address to hold the new
     capability. *)
 Definition store_aux (m : mem) (a : Z) (c : cap) : mem :=
   let old := m_aux m in
-  mkMem (m_bytes m) (m_regions m) (fun b => if Z.eqb b a then c else old b).
+  mkMem (m_bytes m) (m_regions m) (fun b => if Z.eqb b a then c else old b)
+    (fun b => if b =? a then None else atomic_address m b).
 
 (** Given a memory state and an address, [aux_at] reads the
     [[capability]] stored in the shadow [[aux]] slot at that address,
@@ -317,7 +325,7 @@ Definition object_free_res (base : oid) (a : Z) (m : mem) : option (res unit * m
            | Live =>
                match replace_region base (mkRegion base (addr base) Heap Freed) (m_regions m) with
                | None => None
-               | Some rs => Some (ok, mkMem (m_bytes m) rs (m_aux m))
+               | Some rs => Some (ok, mkMem (m_bytes m) rs (m_aux m) (atomic_address m))
                end
            end
   end.
@@ -391,7 +399,8 @@ Definition align_up (a align : Z) : Z := (a + align - 1) / align * align.
 Definition allocated (m : mem) (q : alloc_req) (base : Z) : mem :=
   mkMem (m_bytes m)
         (mkRegion (new_id m base) (base + req_extent q) (req_kind q) Live :: m_regions m)
-        (m_aux m).
+        (m_aux m) (fun a => if (base <=? a) && (a <? base + req_extent q)
+                            then None else atomic_address m a).
 
 (** The constant [max_allocation_size] is the maximum byte size
     `2 ^ 48 - 1` that Fil-C permits for a single heap allocation. *)

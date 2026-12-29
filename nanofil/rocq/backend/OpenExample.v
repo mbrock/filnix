@@ -18,7 +18,7 @@ Definition reader := ir_fn{ "export" "reader"(P %"p") -> (RClass L) {
 Definition ge := mkGenv [IFunc reader] [] InterpRuntime.free.
 Definition p := mkPtr 64 (Obj (Oid 64 O)).
 Definition heap life := mkMem (fun x => if x =? 64 then 37 else 0)
-  [mkRegion (Oid 64 O) (match life with Live => 72 | Freed => 64 end) Heap life] (fun _ => CNone).
+  [mkRegion (Oid 64 O) (match life with Live => 72 | Freed => 64 end) Heap life] (fun _ => CNone) (fun _ => None).
 Definition entry := mkFunctionCall "reader" reader [WPtr p] (heap Live)
   (mkMachine (fun _ => 0) (fun _ => false) (fun _ => 0) (fun _ => false)).
 Definition site := mkCallSite (TAtom "entry") (CResult (TAtom "r") P) (TAtom "borrow")

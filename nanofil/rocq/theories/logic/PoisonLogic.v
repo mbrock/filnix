@@ -344,7 +344,7 @@ Qed.
 Lemma agree_ppiece_free m base rs pm paux l v :
   replace_region base (mkRegion base (addr base) Heap Freed) (m_regions m) = Some rs ->
   agree_ppiece m pm paux l v ->
-  agree_ppiece (mkMem (m_bytes m) rs (m_aux m)) pm paux l v.
+  agree_ppiece (mkMem (m_bytes m) rs (m_aux m) (atomic_address m)) pm paux l v.
 Proof.
   intros Hrs.
   destruct l as [b o | b o], v as [pb | tc]; cbn [agree_ppiece]; try tauto;
@@ -2324,7 +2324,7 @@ Proof using Type.
     pstep pol ge
       (mkConfig (mkFrame f e ls None (Exec l (Call CVoid (Global fnm) [Arg P v] :: rest) j)) [] m fuel)
       (mkPState te [] pm paux) =
-    PNext (mkConfig (mkFrame f e ls None (Exec l rest j)) [] (mkMem (m_bytes m) rs (m_aux m)) fuel)
+    PNext (mkConfig (mkFrame f e ls None (Exec l rest j)) [] (mkMem (m_bytes m) rs (m_aux m) (atomic_address m)) fuel)
       (mkPState te [] pm paux)).
   { intros m pm paux fuel Hl. destruct (Hfh _ _ _ Hl Hk Hb) as (rs & Hrs & Hfree).
     exists rs. split; [exact Hrs|]. unfold pstep.

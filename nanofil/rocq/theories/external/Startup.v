@@ -861,7 +861,7 @@ Proof.
     (base + 8 * Z.of_nat (length texts)) (mkPtr 0 CNone)).
   { destruct Hfresh as (_ & _ & _ & _ & _ & Hzero).
     unfold pointer_slot. split; [simpl; lia|]. split.
-    - transitivity (load_bytes (mkMem (fun _ => 0) [] (fun _ => CNone))
+    - transitivity (load_bytes (mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None))
         (base + 8 * Z.of_nat (length texts)) 8); [|reflexivity].
       apply load_bytes_agree; [lia|]. intros i Hi. simpl.
       apply (proj1 (Hzero (base + 8 * Z.of_nat (length texts) + i) ltac:(unfold size in Hfit; lia))).

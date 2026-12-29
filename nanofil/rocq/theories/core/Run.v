@@ -137,7 +137,7 @@ Definition contents (globals : list (name * ptr)) (st : option mem) (it : item)
 (** The state [empty_mem] is the blank memory with zero at every byte
     address, no registered regions, and [CNone] at every shadow
     capability slot. *)
-Definition empty_mem : mem := mkMem (fun _ => 0) [] (fun _ => CNone).
+Definition empty_mem : mem := mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None).
 
 (** Given a compiled [module], [initial_memory] runs the three
     initialization passes in order—[layout], [alias_global], and
@@ -148,7 +148,7 @@ Definition initial_memory (md : module) : option (list (name * ptr) * mem) :=
   let '(_, globals0, rs) := l in
   let* globals := fold_left alias_global md (Some globals0) in
   let* m := fold_left (contents globals) md
-                      (Some (mkMem (m_bytes empty_mem) rs (m_aux empty_mem))) in
+                      (Some (mkMem (m_bytes empty_mem) rs (m_aux empty_mem) (atomic_address empty_mem))) in
   Some (globals, m).
 
 (** A [run_result] is the final result of executing a function: either a

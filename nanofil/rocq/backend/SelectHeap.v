@@ -50,7 +50,9 @@ Record heap m ro arrays s : Prop := {
   shadows : forall b obj, object_region b (m_regions m) = Some obj ->
     forall a, pointer_position (addr b) obj a -> shadow_word m ro s (arrays b) (addr b) a;
   full_ends_aligned : forall b obj, object_region b (m_regions m) = Some obj ->
-    r_life obj = Live -> r_end obj mod 8 = 0
+    r_life obj = Live -> r_end obj mod 8 = 0;
+  full_unboxed : forall b obj, object_region b (m_regions m) = Some obj ->
+    forall a, pointer_position (addr b) obj a -> atomic_address m a = None
 }.
 
 (** The pointer load proofs use [shadow_at]. The same read also
@@ -79,12 +81,12 @@ Qed.
     determine every [[lower]] bound. *)
 
 Lemma heap_update m ro arrays s t m' : heap m ro arrays s ->
-  m_regions m' = m_regions m -> m_aux m' = m_aux m -> same_headers m s t ->
+  m_regions m' = m_regions m -> m_aux m' = m_aux m -> atomic_address m' = atomic_address m -> same_headers m s t ->
   (forall b obj, object_region b (m_regions m) = Some obj ->
     forall x, in_array arrays b obj x -> bytes t x = bytes s x) ->
   payload m' (bytes t) -> heap m' ro arrays t.
 Proof.
-  intros H Regions Aux [Map Head] Same Data. constructor.
+  intros H Regions Aux Atomic [Map Head] Same Data. constructor.
   - apply (same_region_headers m _ _ _ Regions). eapply headers_unchanged;
       [exact (headers _ _ _ _ H)|now split].
   - unfold separate_objects. rewrite Regions. exact (disjoint _ _ _ _ H).
@@ -103,12 +105,13 @@ Proof.
     unfold accessible. rewrite Eq, Map. destruct Old as (L & U & M & Even & Root).
     repeat split; try assumption. exact (same_region_root m m' _ _ _ Regions Root).
   - rewrite Regions. exact (full_ends_aligned _ _ _ _ H).
+  - rewrite Regions, Atomic. exact (full_unboxed _ _ _ _ H).
 Qed.
 
 Lemma heap_outside m ro arrays s t : heap m ro arrays s -> mapped t = mapped s ->
   (forall x, ~ outside m arrays x -> bytes t x = bytes s x) -> heap m ro arrays t.
 Proof.
-  intros H Map Keep. apply (heap_update m ro arrays s t m H eq_refl eq_refl).
+  intros H Map Keep. apply (heap_update m ro arrays s t m H eq_refl eq_refl eq_refl).
   - split; [exact Map|]. intros b obj Found x R. apply Keep. intro Out.
     destruct (Out _ _ Found). lia.
   - intros b obj Found x InArray. apply Keep. intro Out. exact (proj2 (Out _ _ Found) InArray).
@@ -143,7 +146,7 @@ Lemma scalar_store m ro arrays s lw c a z al v : heap m ro arrays s -> native_ro
 Proof.
   intros H Root Pass. destruct (checked_range _ _ _ _ _ _ _ _ Root Pass) as (i0 & obj & -> & Found & Lo & Hi).
   split; [apply all_mapped_spec; intros i R; apply (data_mapped _ _ _ _ H _ _ Found); lia|].
-  apply (heap_update m ro arrays s _ (store_bytes m a (Z.of_nat (size_bytes z)) v) H eq_refl eq_refl).
+  apply (heap_update m ro arrays s _ (store_bytes m a (Z.of_nat (size_bytes z)) v) H eq_refl eq_refl eq_refl).
   - split; [reflexivity|]. intros b other There x R. apply write_bytes_outside.
     pose proof (payload_misses_headers _ _ _ _ _ (disjoint _ _ _ _ H) Found Lo Hi _ _ There). lia.
   - intros b other There x InArray. apply write_bytes_outside.

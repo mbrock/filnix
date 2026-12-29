@@ -43,7 +43,7 @@ Definition channel_exit md outputs lf cs last :=
 
 Lemma channel_member md os lf cs last : channel_exit md os lf cs last -> In (IFunc (lf_fn lf)) md.
 Proof.
-  intro Exit. set (m := mkMem (fun _ => 0) [] (fun _ => CNone)).
+  intro Exit. set (m := mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None)).
   assert (Site : exists pc x, site os md x (mkLConfig lf cs m 0) pc).
   { destruct lf as [f st locals doom pt]. destruct Exit as [[_ At]|(n & pc & _ & _ & _ & _ & At)];
       eexists; exact (At st m 0). }

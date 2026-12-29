@@ -130,6 +130,14 @@ Proof.
     apply Z.eqb_eq in E. subst. contradiction.
 Qed.
 
+Lemma store_atomic_kept : forall m a p,
+  (forall b, a <= b < a + 8 -> in_object m b) -> kept m (store_atomic m a p).
+Proof.
+  intros m a p Hin. destruct (store_bytes_kept m a 8 (ptr_addr p) Hin) as [Hr Hout].
+  split; [exact Hr|]. intros b Hn. split; [exact (proj1 (Hout b Hn))|].
+  simpl. destruct (b =? a) eqn:E; auto. apply Z.eqb_eq in E. exfalso. apply Hn, Hin. lia.
+Qed.
+
 (** Writes leave the objects where they were: an address inside an
     object before a byte write is inside one after it. *)
 Lemma in_object_store_bytes : forall m a size x b,
@@ -196,9 +204,7 @@ Proof.
   destruct e; simpl in E; try discriminate; inversion E; subst; split; auto using kept_refl.
   - apply store_aux_kept, Hin1. lia.
   - apply store_bytes_kept. exact Hin1.
-  - eapply kept_trans; [|apply store_bytes_kept].
-    + apply store_aux_kept, Hin1. lia.
-    + intros b Hb. apply in_object_store_aux, Hin1. auto.
+  - apply store_atomic_kept. exact Hin1.
 Qed.
 
 (** Reading a variadic argument (`va_arg_res/4`) is kept: its one
@@ -224,9 +230,7 @@ Proof.
   all: match goal with E : access_res _ _ _ _ _ _ = Some (RVal _) |- _ =>
          pose proof (access_in _ _ _ _ _ _ _ E) as Hin end.
   all: try (split; [apply store_bytes_kept; exact Hin | reflexivity]).
-  match goal with E : pointer_store_effects _ _ _ _ = Some _ |- _ =>
-    split; [exact (pointer_store_effects_kept _ _ _ _ _ Hin E)
-           | cbn in E; injection E as <-; reflexivity] end.
+  split; [apply store_atomic_kept; exact Hin | reflexivity].
 Qed.
 
 (** A store changes bytes and capabilities but never the region list,

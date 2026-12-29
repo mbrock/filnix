@@ -24,7 +24,7 @@ Theorem invoke_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract
   reaches mode c pc v -> nth_error code pc = Some (ins0 "call" [plt atomic_name]) ->
   (forall t more arr, kept_regs v t caller_saved -> mapped t = mapped v ->
     (forall y, ~ (limit outer - stack_slack <= y < stack v) -> bytes t y = bytes v y) ->
-    reg64_at t RAX = load_bytes m x 8 -> (forall h, K h -> more h) ->
+    reg64_at t RAX = atomic_addr m x -> (forall h, K h -> more h) ->
     (forall h r, object_region h (m_regions m) = Some r -> r_life r = Live -> more h -> K h) ->
     retained_on w md c l t more ro arr -> home_lower w more m ro t (reg64_at t RDX) (aux_at m x) ->
     run (cut (S pc)) l (S pc) t) -> run false l pc v.

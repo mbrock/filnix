@@ -60,7 +60,7 @@ Fixpoint run (n pc : nat) (v : machine) : option (nat * machine) :=
     | _ => None end
   end.
 
-Definition before := mkMem (fun _ => 0) [obj] (fun _ => CNone).
+Definition before := mkMem (fun _ => 0) [obj] (fun _ => CNone) (fun _ => None).
 Definition after := store_aux (store_bytes before 64 8 123) 64 (Fn target).
 Definition request := mkFunctionCall "pizlonatedFIP12777_pass" pass
   [WPtr (mkPtr 64 (Obj (Oid 64 O))); WPtr (mkPtr 123 (Fn target))] before start.
@@ -120,6 +120,7 @@ Proof.
     + split; [reflexivity|]. right. exists target. now split.
     + intros i I. apply Bytes. change (0 <= i < 8) in I. lia.
   - reflexivity.
+  - intros a _. cbn [after store_aux before store_bytes atomic_address]. now destruct (a =? 64).
 Qed.
 
 Lemma reached n pc : option_map fst (run n 5 start) = Some pc ->
@@ -219,7 +220,7 @@ Definition run_ir f v m :=
 
 Example use_stored_pointer :
   run_ir through (mkPtr 128 (Obj (Oid 128 O)))
-    (store_bytes (mkMem (fun _ => 0) [obj;mkRegion (Oid 128 O) 136 Heap Live] (fun _ => CNone)) 128 8 37) = Done (Ret (WInt 37)) /\
+    (store_bytes (mkMem (fun _ => 0) [obj;mkRegion (Oid 128 O) 136 Heap Live] (fun _ => CNone) (fun _ => None)) 128 8 37) = Done (Ret (WInt 37)) /\
   run_ir same (mkPtr 123 (Fn target)) before = Done (Ret (WInt 1)).
 Proof. vm_compute; easy. Qed.
 

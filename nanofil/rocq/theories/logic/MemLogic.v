@@ -249,7 +249,7 @@ Lemma block_frame m m' b reg o xs cs :
   memset_frame m (mkPtr (addr b + o) (Obj b)) (Z.of_nat (length xs)) m' ->
   frame_ok (byte_ps b o xs ++ aux_ps b o cs).*1 m m'.
 Proof.
-  intros Hd Hl Hb8 Ho8 Hlen Ha (Hr & Hbytes & Haux). apply all_agree_app in Ha as [Hx Hc].
+  intros Hd Hl Hb8 Ho8 Hlen Ha (Hr & Hbytes & Haux & _). apply all_agree_app in Ha as [Hx Hc].
   assert (Hbyte : forall i, (i < length xs)%nat -> 0 <= o + Z.of_nat i /\ addr b + (o + Z.of_nat i) < r_end reg).
   { intros i Hi. destruct (lookup_lt_is_Some_2 xs i Hi) as [x Hxi].
     destruct (byte_ps_agree _ _ _ _ _ _ _ Hl Hx Hxi) as (_ & H1 & H2). lia. }
@@ -281,7 +281,8 @@ Lemma fill_after m m' b reg o xs cs c :
   all_agree m' (byte_ps b o (replicate (length xs) (c mod 256)) ++ aux_ps b o (clear_slots o cs)) /\
   frame_ok (byte_ps b o xs ++ aux_ps b o cs).*1 m m'.
 Proof.
-  intros Hd Hl Hb8 Ho8 Hlen Ha ((Hr & Hbytes & Haux) & Hfill & Hclear).
+  intros Hd Hl Hb8 Ho8 Hlen Ha (Hframe & Hfill & Hclear).
+  pose proof Hframe as (Hr & Hbytes & Haux & _).
   apply all_agree_app in Ha as [Hx Hc].
   set (n := Z.of_nat (length xs)).
   assert (Hregs : forall b', registered m b' -> registered m' b') by (unfold registered; rewrite Hr; auto).
@@ -323,7 +324,7 @@ Proof.
         destruct (memset_touched _ _ _) eqn:Ht; [|reflexivity].
         apply memset_touched_spec in Ht as (_ & Ht & _). rewrite Hmod in Ht. contradiction.
   - apply (block_frame _ _ _ reg); [exact Hd | exact Hl | exact Hb8 | exact Ho8 | exact Hlen |
-      apply all_agree_app; split; assumption | split; [exact Hr|]; split; assumption].
+      apply all_agree_app; split; assumption | exact Hframe].
 Qed.
 
 (** Copying aligned buffers transfers a pointer capability only when
@@ -386,7 +387,7 @@ Lemma copy_after m m' b reg o xs cs b' reg' o' ys ds c' :
   frame_ok (byte_ps b o xs ++ aux_ps b o cs).*1 m m'.
 Proof.
   intros Hd Hl Hl' Hb8 Ho8 Hb8' Ho8' Hly Hlc Hld Hdst Hsrc Hres.
-  pose proof Hres as (Hfr & Hcb & Hcs). pose proof Hfr as (Hr & _ & Haux).
+  pose proof Hres as (Hfr & Hcb & Hcs). pose proof Hfr as (Hr & _ & Haux & _).
   split; [|exact (block_frame _ _ _ _ _ _ _ Hd Hl Hb8 Ho8 Hlc Hdst Hfr)].
   pose proof Hdst as Hdst'. apply all_agree_app in Hdst' as [Hx Hc]. apply all_agree_app in Hsrc as [Hy Hds].
   destruct Hl as [E0 L0].

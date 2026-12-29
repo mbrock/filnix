@@ -122,7 +122,7 @@ Definition frees_heap (free : word -> mem -> option (res unit * mem)) : Prop :=
   forall m b reg, object_region b (m_regions m) = Some reg /\ r_life reg = Live ->
     r_kind reg = Heap -> addr b <> 0 ->
     exists rs, replace_region b (mkRegion b (addr b) Heap Freed) (m_regions m) = Some rs /\
-      free (WPtr (mkPtr (addr b) (Obj b))) m = Some (ok, mkMem (m_bytes m) rs (m_aux m)).
+      free (WPtr (mkPtr (addr b) (Obj b))) m = Some (ok, mkMem (m_bytes m) rs (m_aux m) (atomic_address m)).
 
 (** ## The module type
 
@@ -269,6 +269,12 @@ Module Type Runtime.
       `axiom-nonmoving.c`. *)
   Axiom non_moving : forall s m s' m',
     safepoint s m s' m' -> m_bytes m' = m_bytes m.
+
+  (** At a safepoint, the collector may redirect a freed [[capability]]
+      to the free singleton. It changes only the lower bound in the
+      box and preserves its address word (fugc.h:178–179). *)
+  Axiom atomic_round_trip : forall s m s' m' a,
+    safepoint s m s' m' -> atomic_address m' a = atomic_address m a.
 
   (** At a safepoint, each stored [[capability]] in [m_aux] either
       remains unchanged or, if it pointed to an already-freed object, is
@@ -557,6 +563,10 @@ Module InterpRuntime.
 
   Lemma non_moving : forall s m s' m', safepoint s m s' m' -> m_bytes m' = m_bytes m.
   Proof. intros s m s' m' [_ ->]. reflexivity. Qed.
+
+  Lemma atomic_round_trip : forall s m s' m' a,
+    safepoint s m s' m' -> atomic_address m' a = atomic_address m a.
+  Proof. intros s m s' m' a [_ ->]. reflexivity. Qed.
 
   Lemma aux_round_trip : forall s m s' m',
     safepoint s m s' m' ->

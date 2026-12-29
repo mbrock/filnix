@@ -31,6 +31,7 @@ Proof.
     + intros b r _ x [Bad _]. contradiction.
     + intros b r _ a _. reflexivity.
     + intros b r. exact (ends_aligned _ _ _ _ _ Heap b r I).
+    + intros b r. exact (unboxed_on _ _ _ _ _ Heap b r I).
   - intros x Inside. apply Change. intro Range. apply Inside. intros b r Found.
     destruct (only _ _ Found) as [-> ->]. split; [|intros [Bad _]; contradiction].
     change (98304 <= x < 131400 \/ 144 <= x < 152 \/ 256 <= x < 768) in Range. right. change (80 <= x). lia.

@@ -126,7 +126,7 @@ Definition scan_mem (buf_fn tbl_fn : Z -> Z) (tbl_size : Z) : mem :=
       else 0)
     [mkRegion (Oid scan_buf_base O) (scan_buf_base + 24) Heap Live;
      mkRegion (Oid scan_tbl_base O) (scan_tbl_base + tbl_size) Heap Live]
-    (fun _ => CNone).
+    (fun _ => CNone) (fun _ => None).
 
 (** Entry frame binding the six arguments of `scan_indexed` or `scan_ct`. *)
 Definition scan_frame (f : func) (len win skip start : Z) : frame :=

@@ -99,9 +99,10 @@ Proof.
   pose proof Installed as (Lo & Hi & _ & Region & OwnBytes & _).
   assert (Has : local_objects f <> []) by (intro Bad; now rewrite Bad in Member).
   assert (Kept : retained_on w md c next u K ro arrays).
-  { refine (retain_write w md c l next u K ro arrays base size off 8 value (m_aux mem) Ready ltac:(now rewrite <- Fn)
+  { refine (retain_write w md c l next u K ro arrays base size off 8 value (m_aux mem) (atomic_address mem) Ready ltac:(now rewrite <- Fn)
       (proj1 Lo) Hi Region OwnBytes (Exclude id size base Member Lookup) Low High _ eq_refl Heap).
-    intros z Away. unfold mem. cbn [store_aux store_bytes m_aux]. rewrite (proj2 (Z.eqb_neq z (Values.addr base+off)) ltac:(lia)). reflexivity. }
+    intros z Away. unfold mem. cbn [store_aux store_bytes m_aux atomic_address].
+    rewrite (proj2 (Z.eqb_neq z (Values.addr base+off)) ltac:(lia)). split; reflexivity. }
   rewrite Pm in Image.
   destruct (after_private w md os a c f pl rc l last locals b rest j mem fuel u stored K ro arrays id size obj root
     Ready Plan Ctx eq_refl eq_refl Active Image Layout Storage Map Private

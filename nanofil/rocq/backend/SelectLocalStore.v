@@ -72,8 +72,8 @@ Proof.
   destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Initial Full Cells) as [Reached New].
   pose proof Installed as (Lo & Hi & _ & Region & Own & _).
   assert (Has : local_objects f <> []) by (intro Bad; now rewrite Bad in Member).
-  pose proof (retain_write w md c l next u K ro arrays base size off (operand_size z) val (m_aux m) Ready ltac:(now rewrite <- Fn)
-    (proj1 Lo) Hi Region Own (Exclude id size base Member Lookup) Low ltac:(lia) (fun _ _ => eq_refl) eq_refl Heap) as Kept.
+  pose proof (retain_write w md c l next u K ro arrays base size off (operand_size z) val (m_aux m) (atomic_address m) Ready ltac:(now rewrite <- Fn)
+    (proj1 Lo) Hi Region Own (Exclude id size base Member Lookup) Low ltac:(lia) (fun _ _ => conj eq_refl eq_refl) eq_refl Heap) as Kept.
   rewrite Pm in Image.
   assert (Regs : forall r, SelectALU.observed r -> r <> RAX -> get_reg S64 r mid = get_reg S64 r u).
   { intros r Obs Ne. now rewrite Reg,Other. }

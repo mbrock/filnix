@@ -123,7 +123,7 @@ Theorem fused_atomic_load_correct rt hs cx b i s m p a base c side d :
         off <> root ->
         let x := mkPtr (load_bytes m a 8) (aux_at m a) in
         let lower := native_lower symbols (ptr_cap x) in
-        atomic_shadow cx s base a (ptr_addr x) lower ->
+        stable_shadow cx s m base a (ptr_addr x) lower ->
         atomic_load_contract rt cx s a base origin ->
         exists call ret t,
           Ops.pointer_load_effects m a Validate.atomic_load_effects = Some x /\
@@ -153,7 +153,7 @@ Proof.
   destruct (pointer_prefix rt hs cx s m p a base c side Read L E F Ptr Obj)
     as [u [Keep [B [A [C H]]]]].
   destruct (access_res m a c 8 Read 8) as [[[]|why|why]|] eqn:Access; try contradiction.
-  - intros symbols origin off root O Res D R N Shadow Helper.
+  - intros symbols origin off root O Res D R N [Same Shadow] Helper.
     set (x := mkPtr (load_bytes m a 8) (aux_at m a)).
     set (lower := native_lower symbols (ptr_cap x)).
     destruct H as [Prefix [Ready [Range [Le Al]]]].
@@ -175,11 +175,11 @@ Proof.
     destruct (Resume ret Return (proj1 (proj2 Frame)))
       as [t [Load [Dest [Bytes [Map Reg]]]]].
     rewrite X, Y in Dest, Bytes.
-    exists call, ret, t. split; [reflexivity|]. split; [exact Args|].
+    exists call, ret, t. split; [exact (stable_read _ _ Same)|]. split; [exact Args|].
     split; [exact Return|]. split; [exact Slots|].
     split; [exact (flow_continue rt hs xs ys s u t [] _ None Prefix Load)|].
     split; [exact Dest|]. split; [exact Bytes|]. split; [exact Map|]. split; [exact Reg|].
-    exact (atomic_pair_kept _ _ _ _ _ _ _
+    split; [exact Same|]. exact (atomic_pair_kept _ _ _ _ _ _ _
       (flight_keeps_words _ _ _ _ _ _ _ _ L D R Reg Map Bytes) After).
   - exists u. split; [|auto]. apply flow_exit with (t := u); [exact H|].
     apply avoids_atomic_load.
@@ -215,7 +215,8 @@ Theorem fused_atomic_store_correct rt hs cx b i s m p a base c side v :
           call_helper rt atomic_store_symbol call = Some t /\
           run = Some (None,t,[(atomic_store_symbol,call)]) /\
           restored_slots cx s t /\
-          Ops.store_res Wp m a c (WPtr x) = Some (ok,m') /\
+          (exists plain, Ops.store_res Wp m a c (WPtr x) = Some (ok,plain) /\
+            m_bytes plain = m_bytes m' /\ m_aux plain = m_aux m') /\
           Ops.pointer_store_effects a x m Validate.atomic_store_effects = Some m' /\
           Ops.pointer_load_effects m' a Validate.atomic_load_effects = Some x /\
           atomic_slot cx t m' base a symbols

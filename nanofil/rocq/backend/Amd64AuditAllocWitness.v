@@ -37,7 +37,7 @@ Definition make_word_input :=
     (fun x => ((4032 <=? x) && (x <? 4112)) || ((6144 <=? x) && (x <? 6168))).
 
 Definition make_word_world :=
-  World make_word_input (mkMem (fun _ => 0) [] (fun _ => CNone))
+  World make_word_input (mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None))
     (fun _ => false) (fun _ => CNone).
 
 Lemma make_word_layout : well_placed make_word_bounds make_word_world.
@@ -166,7 +166,7 @@ Proof. vm_compute. repeat split. Qed.
 
 Definition stale_world :=
   World make_word_input
-    (mkMem (fun _ => 0) [mkRegion (Oid 8192 O) 8192 Heap Freed] (fun _ => CNone))
+    (mkMem (fun _ => 0) [mkRegion (Oid 8192 O) 8192 Heap Freed] (fun _ => CNone) (fun _ => None))
     (fun _ => false) (fun _ => CNone).
 
 Example reused_address_refused name v :

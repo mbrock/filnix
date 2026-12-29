@@ -15,7 +15,7 @@ Local Open Scope Z_scope.
 
 Lemma local_history v m t : arena_history v m -> local_change (16,32) m t -> arena_history v t.
 Proof.
-  intros [Store Data Used Zero] Change. destruct Change as
+  intros [Store Data Used Zero Plain] Change. destruct Change as
     [b n Lo Hi Size End Fresh|b e t Lo Hi At Regs Same|b e rs Lo Hi Size End At Repl];
     cbn [fst snd] in *; constructor; try assumption.
   - intros d r. cbn [allocated m_regions object_region r_id].
@@ -23,9 +23,11 @@ Proof.
     destruct Fresh as (_ & Al & _). change (b mod 16 = 0) in Al.
     pose proof (Z.div_mod b 16 ltac:(lia)).
     change (b = 16 /\ 16 <= b+n <= 32). lia.
+  - intros x Range. cbn [allocated atomic_address]. rewrite (Plain x Range). now destruct (_ && _)%bool.
   - intros x Range. rewrite (proj1 (Same x ltac:(lia))). now apply Store.
-  - intros x Range. destruct (Same x ltac:(lia)) as [E A]. rewrite E,A. now apply Data.
+  - intros x Range. destruct (Same x ltac:(lia)) as (E & A & _). rewrite E,A. now apply Data.
   - rewrite Regs. exact Used.
+  - intros x Range. rewrite (proj2 (proj2 (Same x ltac:(lia)))). now apply Plain.
   - intros d r. cbn [m_regions]. rewrite (object_region_replace _ _ _ _ d Repl eq_refl).
     destruct (oid_eqb d b) eqn:E; [apply oid_eqb_eq in E; subst d|apply Used]. intro F. injection F as <-.
     destruct (Used _ _ At) as [[Eq _]|[Slot _]]; [left; cbn [r_end]; lia|destruct Slot; lia].
@@ -35,7 +37,7 @@ Lemma local_ready : ready_all arena_world program c.
 Proof.
   assert (Above : above_arena s) by (vm_compute; easy).
   assert (Hist : arena_history s ArenaEntry.m).
-  { constructor; [|intros x _; split; [vm_compute; easy|split; [reflexivity|now left]]|discriminate|reflexivity].
+  { constructor; [|intros x _; split; [vm_compute; easy|split; [reflexivity|now left]]|discriminate|reflexivity|reflexivity].
     intros x Range. unfold s. cbn [set_bytes bytes mapped].
     repeat match goal with |- context [x =? ?y] => destruct (Z.eqb_spec x y); [lia|] end.
     exact (arena_storage _ _ (initial_history _ _ _ arena_ready) x Range). }

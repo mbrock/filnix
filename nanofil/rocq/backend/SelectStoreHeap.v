@@ -74,6 +74,7 @@ Proof.
     eapply (lower_same _ m _ v t _ _ _); [reflexivity|exact Map| |exact Root].
     intros x R. rewrite Store. apply write_bytes_outside. specialize (Shadows _ _ B Region E _ Pos x R). lia.
   - exact (ends_aligned _ _ _ _ _ H).
+  - exact (unboxed_on _ _ _ _ _ H).
 Qed.
 
 (** To account for a later spill, restore the old payload in the

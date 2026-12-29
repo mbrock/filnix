@@ -20,7 +20,7 @@ Definition sample_bytes x :=
   if sample_range x then x - 8192 else read_back_bytes 2048 x.
 
 Definition sample_memory :=
-  mkMem sample_bytes [mkRegion (Oid 8192 O) 8208 Heap Live] (fun _ => CNone).
+  mkMem sample_bytes [mkRegion (Oid 8192 O) 8208 Heap Live] (fun _ => CNone) (fun _ => None).
 
 Definition sample_machine p hole :=
   let v := read_back_machine p 2048 in

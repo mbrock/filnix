@@ -30,7 +30,7 @@ Theorem atomic_load_pair ge cfg b rest j e m p q earlier side d rt hs cx i s
   (access_res m a c 8 Read 8 = Some ok ->
     origin_layout cx /\ call_origin rt cx origin /\
     slot cx (KTmp d) = Some off /\ slot cx (KLower (KTmp d)) = Some root /\
-    off <> root /\ atomic_shadow cx s base a (ptr_addr x) lower /\
+    off <> root /\ stable_shadow cx s m base a (ptr_addr x) lower /\
     atomic_load_contract rt cx s a base origin) ->
   let e' := put q (WPtr (mkPtr a c)) e in
   pair_agrees ge cfg b rest j e m (aligned_test p q earlier side 8 Read 8)
@@ -88,14 +88,14 @@ Theorem atomic_store_pair ge cfg b rest j e m p q earlier side v rt hs cx i s
   pair_agrees ge cfg b rest j e m (aligned_test p q earlier side 8 Write 8)
     (RawStorePointer 0 v (Tmp q) Validate.atomic_store_effects) rt hs cx i s
     (access_res m a c 8 Write 8) (failure_label_aligned cx 8 Write 8)
-    e' (stored_mem m a x)
+    e' (store_atomic m a x)
     (fun t trace => exists call,
        trace = [(atomic_store_symbol,call)] /\
        atomic_store_args cx s a base origin thread addr lower call /\
        call_helper rt atomic_store_symbol call = Some t /\
        restored_slots cx s t /\
-       Ops.pointer_load_effects (stored_mem m a x) a Validate.atomic_load_effects = Some x /\
-       atomic_slot cx t (stored_mem m a x) base a symbols).
+       Ops.pointer_load_effects (store_atomic m a x) a Validate.atomic_load_effects = Some x /\
+       atomic_slot cx t (store_atomic m a x) base a symbols).
 Proof.
   intros Env L E F Ptr Heap e' addr lower Valid single proofs.
   unfold emitted_pair. rewrite select_check, fuse_pointer_store by now right.
@@ -109,7 +109,7 @@ Proof.
   - destruct (Valid eq_refl) as [V [O [Link [T [Source Contract]]]]].
     destruct (Run symbols origin thread x O Link T Source Contract)
       as [call [t [m' [Args [Return [Exec [Keep [_ [Store Post]]]]]]]]].
-    change (Some (stored_mem m a x) = Some m') in Store. injection Store as <-.
+    change (Some (store_atomic m a x) = Some m') in Store. injection Store as <-.
     split.
     + exact (store_pointer_step ge cfg b rest j e m q a c v Validate.atomic_store_effects
                x _ W Access eq_refl V).

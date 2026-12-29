@@ -13,6 +13,7 @@ Local Open Scope Z_scope.
 Record released_locals (K : oid -> Prop) m t : Prop := {
   payload : m_bytes t = m_bytes m;
   aux : m_aux t = m_aux m;
+  atomic : atomic_address t = atomic_address m;
   kept_region : forall b, K b -> object_region b (m_regions t) = object_region b (m_regions m);
   dead_region : forall b obj, object_region b (m_regions m) = Some obj -> r_life obj = Freed ->
     object_region b (m_regions t) = Some obj;
@@ -32,7 +33,7 @@ Proof.
     destruct (Known x b (or_introl eq_refl)) as (Out & [Lo Hi] & e & [Start End] & Found).
     set (dead := mkRegion b (addr b) Stack Freed). set (rs := dead :: remove_region b (m_regions m)).
     assert (Repl : replace_region b dead (m_regions m) = Some rs) by (unfold replace_region; now rewrite Found).
-    set (next := mkMem (m_bytes m) rs (m_aux m)).
+    set (next := mkMem (m_bytes m) rs (m_aux m) (atomic_address m)).
     assert (Other : forall d, d <> b -> object_region d (m_regions next) = object_region d (m_regions m)).
     { intros d Ne. unfold next. cbn [m_regions]. rewrite (object_region_replace _ _ _ _ d Repl eq_refl).
       destruct (oid_eqb d b) eqn:E; [apply oid_eqb_eq in E|]; congruence. }
@@ -43,7 +44,7 @@ Proof.
       exact (in_map snd ls (y,Some b) D). }
     exists t. split.
     + unfold invalidate_locals. cbn [fold_left snd]. rewrite Found. cbn [r_kind r_life]. unfold dead in Repl. rewrite Repl. exact Done.
-    + split; [exact Rep|]. destruct After as [Bytes Aux Keep Dead Fit]. constructor; try assumption.
+    + split; [exact Rep|]. destruct After as [Bytes Aux Atomic Keep Dead Fit]. constructor; try assumption.
       * intros d D. rewrite Keep by assumption. apply Other. congruence.
       * intros d obj O Life. apply Dead; [rewrite Other; [exact O|]|exact Life].
         intros ->. rewrite Found in O. injection O as <-. discriminate.
@@ -79,7 +80,7 @@ Qed.
 
 Lemma heap ro arr v : heap_on K m ro arr v -> heap_on K t ro arr v.
 Proof.
-  intros [Header Separate Data Map Array Space Shadow Aligned]. constructor.
+  intros [Header Separate Data Map Array Space Shadow Aligned Plain]. constructor.
   2: { intros b obj d other B D. rewrite !Keep by assumption. now apply Separate. }
   all: intros b obj B At; rewrite Keep in At by assumption.
   - now apply Header.
@@ -91,6 +92,7 @@ Proof.
     destruct (arr b =? 0); [exact Shadow|]. destruct Shadow as (L & U & A & E & Root).
     split; [exact L|]. split; [exact U|]. split; [exact A|]. split; [exact E|now apply lower].
   - exact (Aligned _ _ B At).
+  - rewrite (atomic _ _ _ Gone). exact (Plain _ _ B At).
 Qed.
 
 Lemma earlier arr v lw cap : shadow_ref K t arr v lw cap -> shadow_ref K m arr v lw cap.

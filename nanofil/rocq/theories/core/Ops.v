@@ -307,7 +307,7 @@ Definition pointer_load_effect (m : mem) (a : Z) (st : cap * ptr) (e : effect)
   | LowerResolve => Some (c, mkPtr (ptr_addr p) c)
   | AddressRead => Some (c, mkPtr (load_bytes m a 8) (ptr_cap p))
   | AtomicRead =>
-      let c' := aux_at m a in Some (c', mkPtr (load_bytes m a 8) c')
+      let c' := aux_at m a in Some (c', mkPtr (atomic_addr m a) c')
   | _ => None
   end.
 
@@ -330,7 +330,7 @@ Definition pointer_store_effect (a : Z) (x : ptr) (m : mem) (e : effect) : optio
   | AuxEnsure | LowerBarrier | RootedReload => Some m
   | LowerWrite => Some (store_aux m a (ptr_cap x))
   | AddressWrite => Some (store_bytes m a 8 (ptr_addr x))
-  | AtomicWrite => Some (store_bytes (store_aux m a (ptr_cap x)) a 8 (ptr_addr x))
+  | AtomicWrite => Some (store_atomic m a x)
   | _ => None
   end.
 
@@ -400,18 +400,18 @@ Definition cas_res (t : cas_type) (k : class) (m : mem) (a : Z) (c : cap) (e n :
   | RTrap why => Some (RTrap why, m)
   | RUnchecked why => Some (RUnchecked why, m)
   | RVal _ =>
-      let u := load_bytes m a size in
       match t, e with
       | CasP, WPtr ep =>
+          let u := atomic_addr m a in
           let old := WPtr (mkPtr u (aux_at m a)) in
           if u =? ptr_addr ep then
             match n with
-            | WPtr np => let* m' := pointer_store_effects a np m [LowerWrite; AddressWrite] in
-                         Some (RVal old, m')
+            | WPtr np => Some (RVal old, store_atomic m a np)
             | _ => None
             end
           else Some (RVal old, m)
       | CasL, WInt ev | CasNarrow _, WInt ev =>
+          let u := load_bytes m a size in
           let* old := match t with CasNarrow nt => extended nt k u | _ => Some (WInt u) end in
           if u =? ev mod 2 ^ (8 * size) then
             match n with

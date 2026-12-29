@@ -98,32 +98,34 @@ Definition cas_choice old expected replacement :=
 
 Definition cas_memory m a expected replacement :=
   if ptr_addr (loaded_ptr m a) =? ptr_addr expected
-  then stored_mem m a replacement else m.
+  then store_atomic m a replacement else m.
 
 Lemma cas_ir m a c expected replacement :
+  atomic_addr m a = load_bytes m a 8 ->
   access_res m a c 8 Write 8 = Some ok ->
   Ops.cas_res CasP P m a c (WPtr expected) (WPtr replacement) =
     Some (RVal (WPtr (loaded_ptr m a)),cas_memory m a expected replacement).
 Proof.
-  intro Pass. unfold Ops.cas_res, cas_memory. cbn [cas_bytes loaded_ptr ptr_addr].
-  rewrite Pass. destruct (load_bytes m a 8 =? ptr_addr expected); reflexivity.
+  intros Same Pass. unfold Ops.cas_res, cas_memory. cbn [cas_bytes loaded_ptr ptr_addr].
+  rewrite Pass, Same. destruct (load_bytes m a 8 =? ptr_addr expected); reflexivity.
 Qed.
 
 Lemma cas_readback cx t m base a c expected replacement symbols :
   let x := cas_choice (loaded_ptr m a) expected replacement in
   let m' := cas_memory m a expected replacement in
+  atomic_addr m a = load_bytes m a 8 ->
   access_res m a c 8 Write 8 = Some ok -> 0 <= ptr_addr replacement < size_modulus S64 ->
   atomic_pair cx t base a (ptr_addr x) (native_lower symbols (ptr_cap x)) ->
   Ops.pointer_load_effects m' a Validate.atomic_load_effects = Some x /\
   atomic_slot cx t m' base a symbols.
 Proof.
-  intros x m' Pass Fit. unfold x, m', cas_choice, cas_memory.
+  intros x m' Same Pass Fit. unfold x, m', cas_choice, cas_memory.
   destruct (ptr_addr (loaded_ptr m a) =? ptr_addr expected); intro Pair.
   - destruct (atomic_write_readback cx t m base a c replacement symbols Pass Fit Pair)
       as [after [_ [Store Post]]].
-    change (Some (stored_mem m a replacement) = Some after) in Store.
+    change (Some (store_atomic m a replacement) = Some after) in Store.
     injection Store as <-. exact Post.
-  - exact (conj eq_refl Pair).
+  - exact (conj (stable_read _ _ Same) (conj Same Pair)).
 Qed.
 
 (** The helper receives a complete pointer for each operand and
@@ -196,7 +198,7 @@ Theorem allocated_pointer_cas_pair ge cfg b rest j env m p q earlier side d e v
     pointer_destination rc d l root /\
     origin_layout cx /\ call_origin rt cx origin /\ thread_slot cx s thread /\
     cas_space cx s /\ (a + 8 <= get_reg S64 RSP s - 16 \/ get_reg S64 RSP s <= a) /\
-    atomic_shadow cx (without_arguments s) base a (ptr_addr old) (lower old) /\
+    stable_shadow cx (without_arguments s) m base a (ptr_addr old) (lower old) /\
     cas_contract rt cx s a base origin thread old expected replacement symbols) ->
   allocated_pair_agrees ge cfg b rest j env m (aligned_test p q earlier side n rights al)
     (Let d P (RawCas CasP 0) [Tmp q; e; v]) rt hs rc i s
@@ -211,13 +213,13 @@ Proof.
   - cbn [Fuse.proven_access]. unfold name_eqb. rewrite term_eqb_refl. reflexivity.
   - apply (skips_access _ _ _ p); [exact N|reflexivity].
   - intro Access.
-    destruct (Valid Access) as [Ex [New [X [Y [Dest [O [Link [Thread [Space [Free [Shadow Helper]]]]]]]]]]].
+    destruct (Valid Access) as [Ex [New [X [Y [Dest [O [Link [Thread [Space [Free [[Same Shadow] Helper]]]]]]]]]]].
     destruct (pointer_in_span _ _ _ _ _ _ _ _ _ _ Write Cover Heap Access)
       as [Pass [Word Range]].
     destruct (pointer_bounds _ _ _ _ _ _ _ _ Word Pass) as [_ [Le Al]].
     split.
     + refine (cas_step _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-        (allocated_address_exact _ _ _ _ _ Ptr) _ Ex New (cas_ir _ _ _ _ _ Pass)).
+        (allocated_address_exact _ _ _ _ _ Ptr) _ Ex New (cas_ir _ _ _ _ _ Same Pass)).
       unfold env'. now rewrite lookup_put_name, term_eqb_refl.
     + intros u Keep B A C Ready.
       destruct (checked_location _ _ _ _ _ Keep B A Ready Free) as [Data Addr].
@@ -252,5 +254,5 @@ Proof.
       split; [exact Return|]. split; [exact Slots|]. split.
       * destruct Before as [_ [_ [_ [Homes _]]]]. exact (callee_preserved_trans _ _ _ Homes Callee).
       * split; [exact Restored|]. split; [exact Result|].
-        exact (cas_readback _ _ _ _ _ _ _ _ _ Pass Fit Final).
+        exact (cas_readback _ _ _ _ _ _ _ _ _ Same Pass Fit Final).
 Qed.

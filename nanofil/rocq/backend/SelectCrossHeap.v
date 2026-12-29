@@ -26,6 +26,7 @@ Proof.
   - intros b obj B O. unfold arrays_of. rewrite (proj2 (array_on _ _ _ _ _ Before b obj B O)).
     exact (shadows_on _ _ _ _ _ After b obj B O).
   - exact (ends_aligned _ _ _ _ _ After).
+  - exact (unboxed_on _ _ _ _ _ After).
 Qed.
 
 Section Call.

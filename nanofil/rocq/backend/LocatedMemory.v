@@ -54,6 +54,13 @@ Proof.
     all: clear IH; induction es; [discriminate|exact (IHes E)].
 Qed.
 
+Lemma atomic_bound m a : canonical_memory m -> 0 <= atomic_addr m a < 2^64.
+Proof.
+  intro M. unfold atomic_addr. destruct (atomic_address m a).
+  - apply Z.mod_pos_bound. lia.
+  - exact (load_bound m a 8 M ltac:(lia)).
+Qed.
+
 Lemma pointer_load_bound es a m p : canonical_memory m ->
   pointer_load_effects m a es = Some p -> pointer_bound p.
 Proof.
@@ -63,7 +70,7 @@ Proof.
   induction es as [|op es IH]; intros c x B E.
   - injection E as <-. exact B.
   - cbn [fold_left] in E. destruct op; cbn [pointer_load_effect] in E;
-      try solve [eapply IH; [|exact E]; first [exact B | exact (load_bound m a 8 M ltac:(lia))]].
+      try solve [eapply IH; [|exact E]; first [exact B | exact (atomic_bound m a M) | exact (load_bound m a 8 M ltac:(lia))]].
     all: clear IH; induction es; [discriminate|exact (IHes E)].
 Qed.
 

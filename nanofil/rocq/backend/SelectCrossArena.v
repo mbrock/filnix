@@ -77,7 +77,9 @@ Proof.
       destruct (executed _ _ _ _ _ _ Start First) as [k At].
       now exists quiet,k.
     + assert (Hist : arena_history v during).
-      { clear First. constructor; [|intros x _; split; [change (0 <= 0 < 256); lia|split; [reflexivity|now left]]| |exact Zero].
+      { clear First. constructor; [|intros x _; split; [change (0 <= 0 < 256); lia|split; [reflexivity|now left]]| |exact Zero|].
+        3: { intros x _. cbn [during allocated atomic_address ArenaEntry.m].
+             repeat destruct (_ && _)%bool; reflexivity. }
         - intros x X. apply forallb_forall with (x:=Z.to_nat x) in Bytes; [|apply in_seq; lia].
           rewrite Z2Nat.id, Bool.andb_true_iff, Z.eqb_eq in Bytes by lia.
           change (bytes v x = arena_byte x + 0 /\ mapped v x = true). now rewrite Z.add_0_r.

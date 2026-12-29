@@ -697,14 +697,14 @@ Definition tlet (pol : poison_policy) (sp : tspec)
           end
       | _ => None
       end
-  | RawLoadPointer _ _ =>
+  | RawLoadPointer _ es =>
       match args with
       | [av] =>
           match value_t te A av with
           | Some (WTPtr ta tc) =>
               if t_index ta || t_index tc then None
               else if pol_check_branches pol && (t_branch ta || t_branch tc) then None
-              else Some (put d (WTPtr (ts_mem sp) (ts_aux sp)) te)
+              else Some (put d (WTPtr (pointer_address_taint es (ts_mem sp)) (ts_aux sp)) te)
           | _ => None
           end
       | _ => None
@@ -1425,8 +1425,9 @@ Proof.
     rewrite Eb1, (mem_no_load_admissible _ _ _ _ _ _ _ Hpm).
     repeat split; try reflexivity.
     apply tenv_le_prop_put; [|exact Hte].
-    cbn [wt_le]. rewrite (mem_load_taint_admissible _ _ _ _ _ _ _ Hpm).
-    destruct Hpm as [_ Hpaux]. rewrite (Hpaux _). reflexivity.
+    cbn [wt_le]. unfold pointer_address_taint. destruct (existsb _ _);
+      [rewrite taint_le_refl | rewrite (mem_load_taint_admissible _ _ _ _ _ _ _ Hpm)].
+    all: destruct Hpm as [_ Hpaux]; rewrite (Hpaux _); reflexivity.
 Qed.
 
 (** ## Factoring theorem: plain safety plus taint check yields constant time

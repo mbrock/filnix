@@ -30,7 +30,7 @@ Definition sample_region := mkRegion (Oid 8192 O) 8208 Heap Live.
 Definition sample_memory (present : bool) :=
   mkMem (write_at S64 zero_bytes 8200 28680)
     [sample_region; mkRegion (Oid 24576 O) 24592 Heap Live; mkRegion (Oid 28672 O) 28688 Heap Live]
-    (fun x => if present && (x =? 8200) then Obj (Oid 28672 O) else CNone).
+    (fun x => if present && (x =? 8200) then Obj (Oid 28672 O) else CNone) (fun _ => None).
 
 Definition sample_state (present : bool) (mark : Z) :=
   pointer_state 8200 8192 (if present then 12288 else 0)

@@ -45,7 +45,7 @@ Example image : exists v m, represents_memory model v m.
 Proof.
   exists (mkMachine (fun _ => 0) (fun _ => false)
     (fun x => match x with 137 => 43 | 138 => 1 | 89089 => 165 | _ => 0 end) (fun _ => true)),
-    (mkMem (fun _ => 0) [] (fun _ => CNone)). now repeat split.
+    (mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None)). now repeat split.
 Qed.
 
 Lemma named n f b d args : In (IFunc f) used -> In b (fn_blocks f) ->

@@ -170,7 +170,7 @@ Local Definition source := TAtom "x".
 Local Definition dest := TAtom "d".
 Local Definition high := 4294967297.
 Local Definition cells : store := fun _ => CNarrow 1.
-Local Definition memory := mkMem (fun _ => 0) [] (fun _ => CNone).
+Local Definition memory := mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None).
 Local Definition entry := mkMachine (fun r => match r with RSP => 4096 | _ => 0 end)
   (fun _ => false) (fun _ => 0) (fun _ => true).
 Local Definition current := mkMachine (fun r => match r with

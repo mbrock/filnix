@@ -361,7 +361,7 @@ Proof.
   - split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. left. repeat split.
   - intros n b x Bad. discriminate.
   - change (LocatedMemory.canonical_memory (store_bytes (mkMem (fun _ => 0)
-      [mkRegion (global_id 65536) 65544 GlobalData Live] (fun _ => CNone)) data_base 8 data_base)).
+      [mkRegion (global_id 65536) 65544 GlobalData Live] (fun _ => CNone) (fun _ => None)) data_base 8 data_base)).
     apply LocatedMemory.store_bound. intro x. change (0 <= 0 < 256). lia.
   - split; intros b r Found;
       change (object_region b [mkRegion (global_id 65536) 65544 GlobalData Live] = Some r) in Found;
@@ -466,7 +466,7 @@ Proof.
   - split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. right. split; [repeat split|]. split; [reflexivity|].
     intros x R. destruct (Eight x R) as [->|[->|[->|[->|[->|[->|[->| ->]]]]]]]; reflexivity.
   - constructor; [|intros b obj d other _ _ G H Ne; destruct (node_only _ _ _ eq_refl G) as [-> _];
-      destruct (node_only _ _ _ eq_refl H) as [-> _]; contradiction| | | | | |];
+      destruct (node_only _ _ _ eq_refl H) as [-> _]; contradiction| | | | | | |];
       intros b obj _ F; destruct (node_only _ _ _ eq_refl F) as [-> ->].
     + constructor; vm_compute; easy.
     + intros x R. destruct (Eight x R) as [->|[->|[->|[->|[->|[->|[->| ->]]]]]]]; vm_compute; easy.
@@ -478,6 +478,8 @@ Proof.
       split; [vm_compute; easy|]. split; [vm_compute; easy|]. split; [reflexivity|]. split; [reflexivity|].
       left. left. split; [exact (RegionRoot initialized (fun _ => false) (global_id data_base) node_region eq_refl)|right; eexists; split; [reflexivity|exact I]].
     + reflexivity.
+    + intros a [Lo [Hi _]]. assert (a = data_base) by (change (a+8 <= 65544) in Hi; cbv [global_id Values.addr data_base] in *; lia).
+      now subst a.
   - vm_compute; easy.
   - discriminate.
   - left. left. split; [constructor|now left].

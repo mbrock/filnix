@@ -25,7 +25,7 @@ Definition trip_memory aux :=
   let m := mkMem zero_bytes
     [mkRegion (Oid 8192 O) 8208 Heap Live; mkRegion (Oid 24576 O) 24592 Heap Live;
      mkRegion (Oid 28672 O) 28688 Heap Live]
-    (fun a => if negb (aux =? 0) && (a =? 8200) then Obj (Oid 28672 O) else CNone) in
+    (fun a => if negb (aux =? 0) && (a =? 8200) then Obj (Oid 28672 O) else CNone) (fun _ => None) in
   let m := store_bytes m 8192 8 37 in
   let m := store_bytes m 8200 8 28680 in
   store_bytes m 24584 8 95.

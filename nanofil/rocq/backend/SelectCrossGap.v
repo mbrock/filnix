@@ -19,7 +19,7 @@ Proof.
     apply (proj1 valid_stack). change (131312 <= 131400 < 131408). lia.
 Qed.
 
-Definition addresses_after := mkMem (fun _ => 0) [mkRegion (Oid 131408 O) 131416 Heap Live] (fun _ => CNone).
+Definition addresses_after := mkMem (fun _ => 0) [mkRegion (Oid 131408 O) 131416 Heap Live] (fun _ => CNone) (fun _ => None).
 Definition keep_after b := b = Oid 131408 O.
 Definition no_aux (_ : oid) := 0.
 

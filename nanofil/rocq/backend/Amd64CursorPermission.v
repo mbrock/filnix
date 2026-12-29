@@ -244,7 +244,7 @@ Definition cursor_regions m c :=
   end.
 
 Local Definition focused m c :=
-  mkMem (m_bytes m) (cursor_regions m c) (m_aux m).
+  mkMem (m_bytes m) (cursor_regions m c) (m_aux m) (atomic_address m).
 
 Lemma cursor_fits m base reg c :
   (c = Obj base \/ c = Ro base) ->

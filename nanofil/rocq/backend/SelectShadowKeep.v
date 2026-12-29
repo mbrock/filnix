@@ -85,6 +85,8 @@ Proof.
     destruct Shadow as (L & U & A & E & Root). split; [exact L|]. split; [exact U|].
     split; [exact A|]. split; [exact E|]. destruct Root as [[[N [Bad|(i & Eq & D2)]]|D3]|Fn]; [left; left; auto|left; left; split; [exact N|right; exists i; unfold More; auto]|left; now right|now right].
   - intros d r [D| ->] F LiveObj; [exact (ends_aligned _ _ _ _ _ T d r D F LiveObj)|congruence].
+  - intros d r [D| ->] F x Pos; [exact (unboxed_on _ _ _ _ _ T d r D F x Pos)|].
+    replace r with obj in Pos by congruence. unfold pointer_position in Pos. lia.
 Qed.
 
 (** The collector need not follow any more pointers when we add the

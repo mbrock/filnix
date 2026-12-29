@@ -60,7 +60,7 @@ Definition extended_denial reuse ro m t why :=
 
 Definition extended_memory src_end dst_end :=
   mkMem (extended_data extended_source)
-    [mkRegion (Oid 8192 O) src_end Heap Live; mkRegion (Oid 12288 O) dst_end Heap Live] (fun _ => CNone).
+    [mkRegion (Oid 8192 O) src_end Heap Live; mkRegion (Oid 12288 O) dst_end Heap Live] (fun _ => CNone) (fun _ => None).
 
 Definition extended_start ge reuse ro m :=
   let args := [WPtr (mkPtr 8200 (extended_cap ro 8192)); WPtr (mkPtr 12296 (Obj (Oid 12288 O)))] in

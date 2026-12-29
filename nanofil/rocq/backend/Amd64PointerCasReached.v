@@ -186,7 +186,7 @@ Definition exchange_runtime_ready rt cx u mem a base symbols origin thread x y :
   let old := loaded_ptr mem a in
   call_origin rt cx origin /\ cas_space cx u /\
   (a + 8 <= get_reg S64 RSP u - 16 \/ get_reg S64 RSP u <= a) /\
-  atomic_shadow cx (without_arguments u) base a (ptr_addr old) (native_lower symbols (ptr_cap old)) /\
+  stable_shadow cx (without_arguments u) mem base a (ptr_addr old) (native_lower symbols (ptr_cap old)) /\
   cas_contract rt cx u a base origin thread old x y symbols.
 
 Theorem reached_pointer_cas md globals main args initial m fuel s0 cfg s l rest j

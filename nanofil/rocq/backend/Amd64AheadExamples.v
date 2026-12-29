@@ -61,7 +61,7 @@ Definition ahead_state :=
     (fun _ => false) ahead_bytes
     (fun x => ((4048 <=? x) && (x <? 4096)) || ((8176 <=? x) && (x <? 8208))).
 Definition ahead_memory :=
-  mkMem ahead_bytes [mkRegion (Oid 8192 O) 8208 Heap Live] (fun _ => CNone).
+  mkMem ahead_bytes [mkRegion (Oid 8192 O) 8208 Heap Live] (fun _ => CNone) (fun _ => None).
 Definition ahead_pointer := WPtr (mkPtr 8200 (Obj (Oid 8192 O))).
 Definition ahead_env := [(TAtom "p",ahead_pointer)].
 Definition bound_env := put (TAtom "q") ahead_pointer ahead_env.

@@ -35,7 +35,7 @@ Definition restricted_region kind :=
   end.
 
 Definition restricted_memory kind :=
-  mkMem half_data [restricted_region kind] (fun _ => CNone).
+  mkMem half_data [restricted_region kind] (fun _ => CNone) (fun _ => None).
 
 Definition restricted_base kind :=
   match kind with MissingGrant => 0 | _ => 8192 end.

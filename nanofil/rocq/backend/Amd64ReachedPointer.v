@@ -39,7 +39,7 @@ Definition load_runtime (atomic : bool) rt cx u m a base symbols origin :=
   let x := loaded_ptr m a in
   let lower := native_lower symbols (ptr_cap x) in
   if atomic then
-    call_origin rt cx origin /\ atomic_shadow cx u base a (ptr_addr x) lower /\
+    call_origin rt cx origin /\ stable_shadow cx u m base a (ptr_addr x) lower /\
     atomic_load_contract rt cx u a base origin
   else shadow_at u base a lower.
 
@@ -166,7 +166,7 @@ Theorem reached_pointer_store md globals main args initial m fuel s0 cfg s l res
               store_runtime atomic rt rc t mem p a base origin thread v lower (ptr_addr x) off marking) ->
             agree (access_res mem a c n rights al) (two_steps ge cfg)
               (run_flow rt next store t) t (failure_label_aligned cx n rights al)
-              (at_code cfg l rest j e' (stored_mem mem a x))
+              (at_code cfg l rest j e' (if atomic then store_atomic mem a x else stored_mem mem a x))
               (store_observation atomic rt cx t mem a base c origin thread x symbols off marking).
 Proof.
   intros ge fr e mem test raw pi Md Main Call Ready Run Clear At Lower Emit.

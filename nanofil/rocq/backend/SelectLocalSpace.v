@@ -27,12 +27,13 @@ Inductive local_change (space : Z * Z) (m : mem) : mem -> Prop :=
     fresh m (local_req n) b -> local_change space m (allocated m (local_req n) b)
 | local_write b e t : fst space <= addr b -> e <= snd space ->
     object_region b (m_regions m) = Some (mkRegion b e Stack Live) -> m_regions t = m_regions m ->
-    (forall x, ~ addr b <= x < e -> m_bytes t x = m_bytes m x /\ m_aux t x = m_aux m x) ->
+    (forall x, ~ addr b <= x < e -> m_bytes t x = m_bytes m x /\ m_aux t x = m_aux m x /\
+      atomic_address t x = atomic_address m x) ->
     local_change space m t
 | local_end b e rs : fst space <= addr b -> addr b < snd space -> addr b <= e -> e <= snd space ->
     object_region b (m_regions m) = Some (mkRegion b e Stack Live) ->
     replace_region b (mkRegion b (addr b) Stack Freed) (m_regions m) = Some rs ->
-    local_change space m (mkMem (m_bytes m) rs (m_aux m)).
+    local_change space m (mkMem (m_bytes m) rs (m_aux m) (atomic_address m)).
 
 Lemma stride_spec n : 16 <= stride n /\ n <= stride n /\ stride n mod 16 = 0.
 Proof.

@@ -172,14 +172,14 @@ Theorem allocated_atomic_store_pair ge cfg b rest j e m p q earlier side v rt hs
   allocated_pair_agrees ge cfg b rest j e m (aligned_test p q earlier side n rights al)
     (RawStorePointer 0 v (Tmp q) Validate.atomic_store_effects) rt hs rc i s
     (access_res m a c n rights al) (failure_label_aligned cx n rights al)
-    e' (stored_mem m a x)
+    e' (store_atomic m a x)
     (fun t trace => exists call,
        trace = [(atomic_store_symbol,call)] /\
        call_origin rt cx origin /\ atomic_store_entry cx a base origin thread addr lower call /\
        callee_preserved s call /\ call_helper rt atomic_store_symbol call = Some t /\
        restored_slots cx s t /\
-       Ops.pointer_load_effects (stored_mem m a x) a Validate.atomic_load_effects = Some x /\
-       atomic_slot cx t (stored_mem m a x) base a symbols).
+       Ops.pointer_load_effects (store_atomic m a x) a Validate.atomic_load_effects = Some x /\
+       atomic_slot cx t (store_atomic m a x) base a symbols).
 Proof.
   intros cx N Cover Env L E F Ptr Heap e' addr lower Valid.
   refine (allocated_pair ge cfg b rest j e m p q earlier side _
@@ -194,7 +194,7 @@ Proof.
     destruct (pointer_bounds _ _ _ _ _ _ _ _ Word Pass) as [_ [Le Al]].
     split.
     + exact (store_pointer_step ge cfg b rest j e m q a c v Validate.atomic_store_effects x
-               (stored_mem m a x) (allocated_address_exact _ _ _ _ _ Ptr) Pass eq_refl Value).
+               (store_atomic m a x) (allocated_address_exact _ _ _ _ _ Ptr) Pass eq_refl Value).
     + intros u Keep B A C [Acc [Apart _]].
       pose proof (allocated_source_preserved _ _ _ _ _ _ Keep B Source) as Val.
       destruct Keep as [M G].
@@ -217,7 +217,7 @@ Proof.
       destruct (allocated_source_range _ _ _ _ _ Source) as [Fit _].
       destruct (atomic_write_readback cx t m base a c x symbols Pass Fit Pair)
         as [m' [_ [Store Post]]].
-      change (Some (stored_mem m a x) = Some m') in Store. injection Store as <-.
+      change (Some (store_atomic m a x) = Some m') in Store. injection Store as <-.
       exists t, [(atomic_store_symbol,call)]. split; [exact (Resume t Return)|].
       exists call. split; [reflexivity|]. split; [exact Link|]. split; [exact Args|].
       split.

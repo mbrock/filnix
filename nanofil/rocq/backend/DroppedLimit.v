@@ -52,7 +52,7 @@ Qed.
 Definition ge := mkGenv program [] (fun _ _ => None).
 Definition ptr0 := WPtr (mkPtr 17 CNone).
 Definition start := mkFrame dropped [(TAtom "p",ptr0)] [] None (Enter (TAtom "entry") None).
-Definition init := mkConfig start [] (mkMem (fun _ => 0) [] (fun _ => CNone)) 1.
+Definition init := mkConfig start [] (mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None)) 1.
 Definition advance1 c := match step ge c with Next d => d | _ => c end.
 Definition post := advance1 (advance1 (advance1 init)).
 Definition states := [init; advance1 init; advance1 (advance1 init); post; advance1 post].

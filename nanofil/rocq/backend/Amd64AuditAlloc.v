@@ -110,7 +110,7 @@ Definition fresh_byte e x := (allocation_base e <=? x) && (x <? allocation_limit
 Definition cleared_heap w e :=
   let m := objects w in
   mkMem (fun x => if fresh_byte e x then 0 else m_bytes m x)
-    (m_regions m) (fun x => if fresh_byte e x then CNone else m_aux m x).
+    (m_regions m) (fun x => if fresh_byte e x then CNone else m_aux m x) (atomic_address m).
 Definition enlarged_heap w e :=
   allocated (cleared_heap w e) (allocation_request e) (allocation_base e).
 

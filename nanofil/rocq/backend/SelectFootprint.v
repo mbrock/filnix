@@ -91,14 +91,18 @@ Record heap_on (K : oid -> Prop) m ro arrays v : Prop := {
       filc_runtime.c:4313–4314 checks both ends of every ordinary
       object, including globals that another file publishes. *)
   ends_aligned : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
-    r_life obj = Live -> r_end obj mod 8 = 0
+    r_life obj = Live -> r_end obj mod 8 = 0;
+  (** The machine relation represents only untagged shadow entries. At
+      these positions an atomic read takes its address from primary bytes. *)
+  unboxed_on : forall b obj, K b -> object_region b (m_regions m) = Some obj ->
+    forall a, pointer_position (addr b) obj a -> atomic_address m a = None
 }.
 
 (** The old relation suffices on the full footprint. The converse
     needs exact shadow words because [heap] does not admit redirection. *)
 Theorem heap_on_all m ro arrays v : heap m ro arrays v -> heap_on (fun _ => True) m ro arrays v.
 Proof.
-  intros [Head Apart Data Map Array Space Shadow Aligned]. constructor.
+  intros [Head Apart Data Map Array Space Shadow Aligned Plain]. constructor.
   - intros b obj _. apply Head.
   - intros b obj d other _ _. apply Apart.
   - intros b obj _. apply Data.
@@ -110,6 +114,7 @@ Proof.
     destruct Shadow as (Lo & Hi & Mapped & Even & Root).
     repeat split; try assumption. left; left. split; [exact Root|]. destruct Root; [now left|right; eauto].
   - intros b obj _. apply Aligned.
+  - intros b obj _. apply Plain.
 Qed.
 
 Lemma native_word K m ro arrays v b obj a : heap_on K m ro arrays v -> K b ->
@@ -147,7 +152,7 @@ Proof.
   intros H End Supported k. set (o := mkRegion (global_id lw) lw (r_kind obj) (r_life obj)).
   assert (Header : header_at v lw o ro).
   { destruct H. constructor; try assumption; [exact (eq_trans end_word End)|reflexivity]. }
-  set (m := mkMem (fun _ => 0) (o :: nil) (fun _ => CNone)).
+  set (m := mkMem (fun _ => 0) (o :: nil) (fun _ => CNone) (fun _ => None)).
   assert (Found : object_region (global_id lw) (m_regions m) = Some o).
   { cbn [m m_regions object_region o r_id]. now rewrite oid_eqb_refl. }
   destruct (access_check_correct cx v m (global_id lw) o ro n r al Header Found Supported) as [pass [E Run]].
@@ -169,7 +174,7 @@ Proof. reflexivity. Qed.
 Theorem free_disagrees m b d : addr b <> 0 ->
   object_region b (m_regions m) = Some (mkRegion b (addr b) Heap Freed) ->
   object_free_res b (addr b) m = Some (RTrap DoubleFree,m) /\
-  let physical := mkMem (m_bytes m) (mkRegion d (addr d) GlobalData Freed :: m_regions m) (m_aux m) in
+  let physical := mkMem (m_bytes m) (mkRegion d (addr d) GlobalData Freed :: m_regions m) (m_aux m) (atomic_address m) in
   object_free_res d (addr b) physical = Some (RTrap InvalidFree,physical).
 Proof.
   intros Nonzero Found. unfold object_free_res. rewrite (proj2 (Z.eqb_neq _ _) Nonzero), Found.

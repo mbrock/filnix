@@ -356,7 +356,7 @@ Definition invalidate_locals (locals : list (name * option oid)) (m : mem) : opt
                    | Stack, Live =>
                        let* rs := replace_region base (mkRegion base (addr base) Stack Freed)
                                                  (m_regions m) in
-                       Some (mkMem (m_bytes m) rs (m_aux m))
+                       Some (mkMem (m_bytes m) rs (m_aux m) (atomic_address m))
                    | _, _ => None
                    end
                end) locals (Some m).

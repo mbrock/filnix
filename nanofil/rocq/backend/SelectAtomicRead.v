@@ -29,7 +29,7 @@ Theorem read_pair w md c l u v K ro arrays rt base cap x :
   exists t more arr, call_helper rt atomic_name v = Some t /\ kept_regs v t caller_saved /\
     mapped t = mapped v /\
     (forall y, ~ (limit outer - stack_slack <= y < stack v) -> bytes t y = bytes v y) /\
-    reg64_at t RAX = load_bytes m x 8 /\
+    reg64_at t RAX = atomic_addr m x /\
     (forall h, K h -> more h) /\
     (forall h r, object_region h (m_regions m) = Some r -> r_life r = Live -> more h -> K h) /\
     retained_on w md c l t more ro arr /\ home_lower w more m ro t (reg64_at t RDX) (aux_at m x).
@@ -58,7 +58,9 @@ Proof.
   { intros y Away. split; [apply Bytes; fold outer; lia|now rewrite Mapped]. }
   exists t,more,arr. split; [exact Call|]. split; [exact (partial_ok _ _ H _ atomic_partial _ _ Valid Call)|].
   split; [exact Mapped|]. split; [exact Bytes|]. split.
-  - rewrite AX. exact (proj2 (retained_load _ _ _ _ _ _ _ _ 8 _ _ S64 Heap Source ltac:(cbn; lia) Pass)).
+  - unfold atomic_addr. rewrite AX, (unboxed_on _ m _ _ _ Heap id obj Kept Found x
+      (conj Low (conj End (access_aligned _ _ _ _ _ _ Pass)))).
+    exact (proj2 (retained_load _ _ _ _ _ _ _ _ 8 _ _ S64 Heap Source ltac:(cbn; lia) Pass)).
   - split; [exact Grow|]. split; [exact Old|]. split.
     + exact (retained_change _ _ _ _ _ _ _ _ _ Ready Heap' Mapped Change).
     + eapply home_change; [exact New|reflexivity|auto|auto|exact (private_metadata _ _ _ _ _ Ready Change)].

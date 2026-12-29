@@ -51,7 +51,7 @@ Definition range_machine offset old left right :=
 
 Definition range_caller offset old :=
   World (range_machine offset old 8192 8192)
-    (mkMem (range_bytes 8192 8192) [local_region range_global 8192] (fun _ => CNone))
+    (mkMem (range_bytes 8192 8192) [local_region range_global 8192] (fun _ => CNone) (fun _ => None))
     (fun _ => false) (fun _ => CNone).
 
 Definition range_symbol name :=

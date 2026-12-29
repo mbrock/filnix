@@ -25,7 +25,7 @@ Definition letter_bytes (slow : bool) x :=
   else read_back_bytes 2048 x.
 
 Definition letter_memory slow :=
-  mkMem (letter_bytes slow) [mkRegion (Oid 8192 O) 8208 Heap Live] (fun _ => CNone).
+  mkMem (letter_bytes slow) [mkRegion (Oid 8192 O) 8208 Heap Live] (fun _ => CNone) (fun _ => None).
 
 Definition letter_mapped hole x :=
   if sample_range x then negb (x =? hole)

@@ -161,6 +161,7 @@ Proof.
     destruct Entry as (_ & _ & _ & _ & _ & Limit & T & High & _). rewrite Base in Limit,T,High. fold s in Limit,T,High.
     intros y Out. apply Small. unfold cc,cc_at in *. lia.
   - exact (ends_aligned _ _ _ _ _ H).
+  - exact (unboxed_on _ _ _ _ _ H).
 Qed.
 
 Theorem wide_retained : lock_state w (bytes v) (tls s) = released -> retained w a m v K ro arr.

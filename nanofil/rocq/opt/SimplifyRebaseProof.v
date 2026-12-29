@@ -633,7 +633,7 @@ Lemma numbered_pointer_hit ge e lbl avail op args target d :
 Proof.
   intros A Kind. destruct (numbered_key (TAtom "p") op args lbl) eqn:K; try discriminate.
   intros Hit Run. destruct (numbered_entry _ _ _ _ A (TAtom "p") P _ _ _ _ eq_refl K Hit) as (w & V & All).
-  specialize (All (mkMem (fun _ => 0) [] (fun _ => CNone))).
+  specialize (All (mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None))).
   destruct Kind as [-> | ->]; unfold eval_pure in All; unfold eval_arith in Run;
     cbn [opt_op Syntax.op_arg_classes String.eqb Ascii.eqb Bool.eqb] in All, Run;
     destruct (map2_option (operand ge e) [P;L] args) as [xs|]; try discriminate;

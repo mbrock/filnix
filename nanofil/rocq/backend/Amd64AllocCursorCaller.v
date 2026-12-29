@@ -34,7 +34,7 @@ Definition widths_input (upper : bool) :=
     (fun x => ((4000 <=? x) && (x <? 4112)) || ((6144 <=? x) && (x <? 6168))).
 
 Definition widths_world upper :=
-  World (widths_input upper) (mkMem (fun _ => 0) [] (fun _ => CNone))
+  World (widths_input upper) (mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None))
     (fun _ => false) (fun _ => CNone).
 
 Lemma widths_placed upper : well_placed widths_bounds (widths_world upper).

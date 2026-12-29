@@ -155,7 +155,7 @@ Theorem allocated_atomic_load_pair ge cfg b rest j e m p q earlier side d rt hs 
   let lower := native_lower symbols (ptr_cap x) in
   (access_res m a c n rights al = Some ok ->
     origin_layout cx /\ call_origin rt cx origin /\ pointer_destination rc d l root /\
-    atomic_shadow cx s base a (ptr_addr x) lower /\
+    stable_shadow cx s m base a (ptr_addr x) lower /\
     atomic_load_contract rt cx s a base origin) ->
   let e' := put q (WPtr (mkPtr a c)) e in
   allocated_pair_agrees ge cfg b rest j e m (aligned_test p q earlier side n rights al)
@@ -176,13 +176,13 @@ Proof.
     _ _ _ N (proj1 Cover) Env L E F Ptr Heap _ eq_refl eq_refl _ _).
   - cbn [Fuse.proven_access]. unfold name_eqb. rewrite term_eqb_refl. reflexivity.
   - now apply avoids_allocated_pointer_load.
-  - intro Access. destruct (Valid Access) as [O [Link [Dest [Shadow Helper]]]].
+  - intro Access. destruct (Valid Access) as [O [Link [Dest [[Same Shadow] Helper]]]].
     destruct (pointer_in_span _ _ _ _ _ _ _ _ _ _ _ Cover Heap Access)
       as [Pass [Word Range]].
     destruct (pointer_bounds _ _ _ _ _ _ _ _ Word Pass) as [_ [Le Al]].
     split.
     + exact (load_pointer_step ge cfg b rest j e m q a c d Validate.atomic_load_effects x
-               (allocated_address_exact _ _ _ _ _ Ptr) Pass eq_refl).
+               (allocated_address_exact _ _ _ _ _ Ptr) Pass (stable_read _ _ Same)).
     + intros u Keep B A C [Acc [Apart Addr]].
       destruct Keep as [M G].
       assert (BP : regs u RBP = regs s RBP) by (apply G; discriminate).
@@ -209,6 +209,6 @@ Proof.
       exists t, [(atomic_load_symbol,call)]. split; [exact Run|].
       exists call, ret. split; [reflexivity|]. split; [exact Args|]. split; [exact Homes|].
       split; [exact Return|]. split; [exact Slots|]. split; [exact Result|].
-      exact (atomic_pair_kept _ _ _ _ _ _ _
+      split; [exact Same|]. exact (atomic_pair_kept _ _ _ _ _ _ _
         (allocated_flight_keeps_words _ _ _ _ _ _ _ _ L Result) After).
 Qed.

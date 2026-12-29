@@ -41,7 +41,7 @@ Definition difference_machine x y :=
 
 Definition difference_world x y :=
   World (difference_machine x y)
-    (mkMem (fun _ => 0) [] (fun _ => CNone))
+    (mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None))
     (fun _ => false) (fun _ => CNone).
 
 Definition difference_linkage := no_helpers.

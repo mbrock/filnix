@@ -115,7 +115,7 @@ Definition flight_store_agreement rc b i p d delta atomic side n rights al v :=
     let raw := RawStorePointer 0 v (Tmp q) (store_protocol atomic) in
     separate_agreement ge cfg b rest j e m p d delta first raw rt hs rc s l root addr base
       lines (access_res m addr c n rights al) (failure_label_aligned cx n rights al)
-      (at_code cfg b rest j e2 (stored_mem m addr x))
+      (at_code cfg b rest j e2 (if atomic then store_atomic m addr x else stored_mem m addr x))
       (fun u => store_observation atomic rt cx u m addr base c origin thread x symbols off marking).
 
 Lemma flight_store_correct rc b i p d delta atomic side n rights al v :

@@ -39,7 +39,7 @@ Definition successor_data (a : Z) :=
   if a =? 8200 then 8 else if a =? 8201 then 112 else 0.
 Definition successor_memory :=
   mkMem successor_data [mkRegion (Oid 8192 O) 8208 Heap Live; mkRegion (Oid 28672 O) 28688 Heap Live]
-    (fun a => if a =? 8200 then Obj (Oid 28672 O) else CNone).
+    (fun a => if a =? 8200 then Obj (Oid 28672 O) else CNone) (fun _ => None).
 Definition successor_input := [(TAtom "p",successor_arg)].
 Definition successor_env :=
   put (TAtom "v") (WInt 0) (put (TAtom "q") successor_arg successor_input).

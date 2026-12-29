@@ -124,8 +124,20 @@ Qed.
     relate the single machine slot to those two updates, so the
     next pointer load can start from the same representation. *)
 
+(** The stable-slot proofs apply when the IR's primary bytes still
+    agree with its atomic address. A scalar overwrite can break this
+    agreement even without a second thread. *)
+Definition stable_shadow cx s m base a addr lower :=
+  atomic_addr m a = load_bytes m a 8 /\ atomic_shadow cx s base a addr lower.
+
 Definition atomic_slot cx s m base a symbols :=
+  atomic_addr m a = load_bytes m a 8 /\
   atomic_pair cx s base a (load_bytes m a 8) (native_lower symbols (aux_at m a)).
+
+Lemma stable_read m a : atomic_addr m a = load_bytes m a 8 ->
+  Ops.pointer_load_effects m a Validate.atomic_load_effects =
+    Some (mkPtr (load_bytes m a 8) (aux_at m a)).
+Proof. intro Same. rewrite <- Same. reflexivity. Qed.
 
 (** The address fits a machine word. The eight bytes written by
     [store_bytes] therefore reconstruct it without truncation. *)
@@ -142,28 +154,31 @@ Proof.
     rewrite write_bytes_inside by exact I. apply Z.mod_pos_bound. lia.
 Qed.
 
-(** The single atomic write effect and the IR's checked pointer
-    store leave the same memory. Reading that location retrieves
-    the pointer that was passed to the store helper. *)
+(** Both stores write the same bytes and [[lower]]. Only the atomic
+    store leaves a boxed address for later atomic reads. *)
 Theorem atomic_write_readback cx t m base a c x symbols :
   access_res m a c 8 Write 8 = Some ok ->
   0 <= ptr_addr x < size_modulus S64 ->
   atomic_pair cx t base a (ptr_addr x) (native_lower symbols (ptr_cap x)) ->
   exists m',
-    Ops.store_res Wp m a c (WPtr x) = Some (ok,m') /\
+    (exists plain, Ops.store_res Wp m a c (WPtr x) = Some (ok,plain) /\
+      m_bytes plain = m_bytes m' /\ m_aux plain = m_aux m') /\
     Ops.pointer_store_effects a x m Validate.atomic_store_effects = Some m' /\
     Ops.pointer_load_effects m' a Validate.atomic_load_effects = Some x /\
     atomic_slot cx t m' base a symbols.
 Proof.
   intros Success Range Pair.
-  set (m' := store_bytes (store_aux m a (ptr_cap x)) a 8 (ptr_addr x)).
-  assert (Addr : load_bytes m' a 8 = ptr_addr x) by (apply stored_address; exact Range).
+  set (m' := store_atomic m a x).
+  assert (Addr : load_bytes m' a 8 = ptr_addr x) by (exact (stored_address m a _ Range)).
+  assert (Box : atomic_addr m' a = ptr_addr x).
+  { unfold m', atomic_addr. cbn [store_atomic atomic_address]. rewrite Z.eqb_refl.
+    change (0 <= ptr_addr x < 2^64) in Range. rewrite Z.mod_mod by lia. now apply Z.mod_small. }
   assert (Cap : aux_at m' a = ptr_cap x).
-  { unfold m', aux_at. cbn [store_aux store_bytes m_aux]. now rewrite Z.eqb_refl. }
+  { unfold m', aux_at. cbn [store_atomic m_aux]. now rewrite Z.eqb_refl. }
   exists m'. split.
-  - unfold Ops.store_res. cbn [width_bytes]. rewrite Success. reflexivity.
+  - unfold Ops.store_res. cbn [width_bytes]. rewrite Success. eexists. repeat split; reflexivity.
   - split; [reflexivity|]. split.
-    + change (Some (mkPtr (load_bytes m' a 8) (aux_at m' a)) = Some x).
-      rewrite Addr, Cap. now destruct x.
-    + unfold atomic_slot. now rewrite Addr, Cap.
+    + change (Some (mkPtr (atomic_addr m' a) (aux_at m' a)) = Some x).
+      rewrite Box, Cap. now destruct x.
+    + unfold atomic_slot. rewrite Box, Addr, Cap. now split.
 Qed.

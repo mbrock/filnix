@@ -304,7 +304,7 @@ Definition inner := ir_fn{ "export" "inner"(P %"x") -> RVoid {
   @"entry": => ret void
 } }.
 Definition program := [IFunc outer; IFunc inner].
-Definition m := mkMem (fun _ => 0) [mkRegion (Oid 64 O) 64 Heap Freed] (fun _ => CNone).
+Definition m := mkMem (fun _ => 0) [mkRegion (Oid 64 O) 64 Heap Freed] (fun _ => CNone) (fun _ => None).
 Definition xs := [WPtr (mkPtr 64 (Obj (Oid 64 O)))].
 (** The caller subtracts 48 from RBP. Its link is eight bytes above
     RSP and its first saved lower is sixteen bytes above the link. *)

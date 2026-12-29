@@ -253,7 +253,7 @@ Qed.
 
 (** Free leaves the bytes in place. A second pointer to the same
     object can no longer read them because the object now has size zero. *)
-Definition region end_ life := mkMem (fun _ => 42) [mkRegion (Oid 64 O) end_ Heap life] (fun _ => Obj (Oid 64 O)).
+Definition region end_ life := mkMem (fun _ => 42) [mkRegion (Oid 64 O) end_ Heap life] (fun _ => Obj (Oid 64 O)) (fun _ => None).
 Definition physical upper flags := mkMachine (fun _ => 64) (fun _ => false)
   (fun x => if x =? 48 then upper else if x =? 62 then flags
     else if (48 <=? x) && (x <? 64) then 0 else 42) (fun _ => true).

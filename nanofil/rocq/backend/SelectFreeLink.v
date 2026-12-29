@@ -84,7 +84,7 @@ Qed.
     example checks that the adapter can return zero in that case.
     The model has no live objects, so the example cannot show a
     successful free of a non-null pointer. *)
-Definition empty := mkMem (fun _ => 0) [] (fun _ => CNone).
+Definition empty := mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None).
 Definition before := mkMachine (fun r => match r with RSP => 2048 | RBP => 2112 | RDI => 1024 | RDX => 8 | RSI => 4096 | _ => 0 end)
   (fun _ => false) (fun x => match x with 4104 => 1 | 4105 => 32 | _ => 0 end) (fun _ => true).
 Definition entry := push_address before 777.

@@ -42,7 +42,7 @@ Qed.
 
 Lemma old_heap ro arrays v : heap_on K m ro arrays v -> heap_on kept t ro arrays v.
 Proof.
-  intros [Header Separate Data Map Array Space Shadow Ends]. constructor.
+  intros [Header Separate Data Map Array Space Shadow Ends Plain]. constructor.
   2: { intros b obj d other B D At There. exact (Separate _ _ _ _ (proj1 B) (proj1 D)
          (known _ _ B At) (known _ _ D There)). }
   all: intros b obj B At; apply (known _ _ B) in At; destruct B as [B _].
@@ -55,6 +55,8 @@ Proof.
     destruct (arrays b =? 0); [exact Shadow|]. destruct Shadow as (Low & High & Acc & Even & Root).
     split; [exact Low|]. split; [exact High|]. split; [exact Acc|]. split; [exact Even|now apply old_lower].
   - exact (Ends b obj B At).
+  - intros a Pos. cbn [t allocated atomic_address]. rewrite (Plain b obj B At a Pos).
+    now destruct (_ && _).
 Qed.
 
 Lemma old_cache w ro v : cache_state w K m ro v -> cache_state w kept t ro v.
@@ -123,44 +125,46 @@ Qed.
 
 (** A local write can change the payload and the [[aux]] array.
     Neither range belongs to an object the collector must retain. *)
-Lemma retain_write w md c l next v K ro arrays base n off width val aux :
+Lemma retain_write w md c l next v K ro arrays base n off width val aux boxes :
   let m := lc_mem l in let space := local_space w in
   ready w md c -> local_objects (call_function c) <> nil ->
   fst space <= addr base -> addr base+n <= snd space ->
   object_region base (m_regions m) = Some (mkRegion base (addr base+n) Stack Live) ->
   (forall i, 0 <= i < n -> exclusive m base (addr base+i)) -> ~ K base ->
   0 <= off -> off+width <= n ->
-  (forall x, ~ addr base <= x < addr base+n -> aux x = m_aux m x) ->
-  lc_mem next = mkMem (m_bytes (store_bytes m (addr base+off) width val)) (m_regions m) aux ->
+  (forall x, ~ addr base <= x < addr base+n -> aux x = m_aux m x /\ boxes x = atomic_address m x) ->
+  lc_mem next = mkMem (m_bytes (store_bytes m (addr base+off) width val)) (m_regions m) aux boxes ->
   retained_on w md c l v K ro arrays -> retained_on w md c next v K ro arrays.
 Proof.
   intros m space Ready Locals Low High At Own Out Start End Same Eq [History Lock Cache Heap Data Apart Shadows Meta Outside].
   assert (Unchanged : forall b obj x, K b -> object_region b (m_regions m) = Some obj ->
-    pointer_position (addr b) obj x -> aux x = m_aux m x).
+    pointer_position (addr b) obj x -> aux x = m_aux m x /\ boxes x = atomic_address m x).
   { intros b obj x B Found Inside. apply Same. intro I. unfold pointer_position in Inside.
     destruct (Own (x-addr base) ltac:(lia)) as [_ Only]. apply Out. rewrite <- (Only b obj Found ltac:(lia)). exact B. }
   constructor; try assumption; rewrite Eq.
   - apply (local_stable _ _ _ Ready Locals v _ _ History).
     eapply local_write; [exact Low|exact High|exact At|reflexivity|].
-    intros x Away. split; [|now apply Same]. cbn [store_bytes m_bytes].
+    intros x Away. split; [|exact (Same x Away)]. cbn [store_bytes m_bytes].
     destruct (_ && _) eqn:E; [rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in E; lia|reflexivity].
-  - intros t Map Private. destruct (Heap t Map Private) as [Header Separate Bytes Mapped Array Space Shadow].
+  - intros t Map Private. destruct (Heap t Map Private) as [Header Separate Bytes Mapped Array Space Shadow Ends Plain].
     constructor; try assumption.
     + intros b obj B Found x Inside. cbn [store_bytes m_bytes]. destruct (_ && _) eqn:E; [|now apply Bytes with b obj].
       rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in E.
       destruct (Own (x-addr base) ltac:(lia)) as [_ Only]. exfalso. apply Out. rewrite <- (Only b obj Found ltac:(lia)). exact B.
     + intros b obj B Found x Inside. specialize (Shadow _ _ B Found x Inside).
-      unfold shadow_on,aux_at in *. cbn [m_aux]. rewrite (Unchanged _ _ _ B Found Inside). destruct (arrays b =? 0); [exact Shadow|].
+      unfold shadow_on,aux_at in *. cbn [m_aux]. rewrite (proj1 (Unchanged _ _ _ B Found Inside)). destruct (arrays b =? 0); [exact Shadow|].
       destruct Shadow as (Lo & Hi & Acc & Even & Root).
       split; [exact Lo|]. split; [exact Hi|]. split; [exact Acc|]. split; [exact Even|].
       eapply (lower_same _ m _ t); [reflexivity|reflexivity|intros; reflexivity|exact Root].
+    + intros b obj B Found x Inside. cbn [atomic_address].
+      rewrite (proj2 (Unchanged _ _ _ B Found Inside)). exact (Plain b obj B Found x Inside).
   - exact Data.
   - eapply protected_transport; [exact Apart|reflexivity|reflexivity|intros; reflexivity].
-  - set (t := mkMem _ _ aux).
+  - set (t := mkMem _ _ aux boxes).
     assert (Old : forall lw cap, shadow_ref K t arrays v lw cap -> shadow_ref K m arrays v lw cap).
     { intros lw cap (b & obj & x & B & Found & Pos & NZ & Read & Cap).
       exists b,obj,x. split; [exact B|]. split; [exact Found|]. split; [exact Pos|]. split; [exact NZ|]. split; [exact Read|].
-      unfold aux_at. rewrite <- (Unchanged _ _ _ B Found Pos). exact Cap. }
+      unfold aux_at. rewrite <- (proj1 (Unchanged _ _ _ B Found Pos)). exact Cap. }
     destruct Shadows as [Object Fn]. split; [|intros; apply Fn; now apply Old].
     intros lw b flag Ref. destruct (Object lw b flag (Old _ _ Ref)) as [Singleton Rules].
     split; [exact Singleton|]. intro E. destruct (Rules E) as (Access & Away & Others).

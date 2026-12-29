@@ -21,7 +21,7 @@ Definition released_region w e :=
 
 Definition released_heap w e :=
   let m := enlarged_heap w e in
-  mkMem (m_bytes m) (released_region w e :: m_regions (objects w)) (m_aux m).
+  mkMem (m_bytes m) (released_region w e :: m_regions (objects w)) (m_aux m) (atomic_address m).
 
 Definition release_pointer w e :=
   WPtr (mkPtr (allocation_base e) (Obj (allocation_id w e))).

@@ -72,7 +72,7 @@ Definition target_object dead :=
   mkRegion (Oid 12288 O) (target_end dead) Heap (if dead then Freed else Live).
 
 Definition follow_objects dead :=
-  mkMem zero_bytes [source_object;target_object dead] (fun _ => CNone).
+  mkMem zero_bytes [source_object;target_object dead] (fun _ => CNone) (fun _ => None).
 
 Definition follow_world form dead address hole :=
   World (follow_machine form dead address hole) (follow_objects dead)

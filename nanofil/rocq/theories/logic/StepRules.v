@@ -637,19 +637,18 @@ Qed.
 Lemma op_raw_cas_ptr : forall m k p off ep np,
   access_res m (raw_address (ptr_addr p) off) (ptr_cap p) 8 Write 8 = Some ok ->
   op_res (RawCas CasP off) k [WPtr p; WPtr ep; WPtr np] m =
-  Some (OpRes (RVal (WPtr (mkPtr (load_bytes m (raw_address (ptr_addr p) off) 8)
+  Some (OpRes (RVal (WPtr (mkPtr (atomic_addr m (raw_address (ptr_addr p) off))
                                (aux_at m (raw_address (ptr_addr p) off)))))
-    (if load_bytes m (raw_address (ptr_addr p) off) 8 =? ptr_addr ep
-     then store_bytes (store_aux m (raw_address (ptr_addr p) off) (ptr_cap np))
-            (raw_address (ptr_addr p) off) 8 (ptr_addr np)
+    (if atomic_addr m (raw_address (ptr_addr p) off) =? ptr_addr ep
+     then store_atomic m (raw_address (ptr_addr p) off) np
      else m)).
 Proof.
   intros m k p off ep np H.
   assert (E : op_res (RawCas CasP off) k [WPtr p; WPtr ep; WPtr np] m =
               op_res_int (RawCas CasP off) k [WPtr p; WPtr ep; WPtr np] m) by (destruct k; reflexivity).
-  rewrite E. cbn - [access_res raw_address load_bytes store_bytes store_aux aux_at].
-  unfold cas_res. cbn - [access_res raw_address load_bytes store_bytes store_aux aux_at].
-  rewrite H. cbn - [raw_address load_bytes store_bytes store_aux aux_at].
+  rewrite E. cbn - [access_res raw_address atomic_addr store_atomic aux_at].
+  unfold cas_res. cbn - [access_res raw_address atomic_addr store_atomic aux_at].
+  rewrite H. cbn - [raw_address atomic_addr store_atomic aux_at].
   destruct (_ =? _); reflexivity.
 Qed.
 

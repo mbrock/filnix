@@ -100,7 +100,7 @@ Definition byte_input :=
   set_reg S64 R10 8200 (set_reg S32 R11 byte_argument (access_state 8200 0)).
 
 Definition input_memory := mkMem (write_at S64 zero_bytes 8200 (34 * 256 + 17))
-  [mkRegion (Oid 8192 O) 8208 Heap Live] (fun _ => CNone).
+  [mkRegion (Oid 8192 O) 8208 Heap Live] (fun _ => CNone) (fun _ => None).
 
 (** We start the evaluator at the entry block of the same function.
     The observation records the result temporary and the word

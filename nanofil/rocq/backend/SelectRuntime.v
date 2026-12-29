@@ -1280,7 +1280,8 @@ Record arena_history v m : Prop := {
     (m_bytes m x = 0 \/ exists b, slot_base b /\ b < cursor v /\ b <= x < b+16);
   arena_used : forall b obj, object_region b (m_regions m) = Some obj ->
     (addr b = 16 /\ 16 <= r_end obj <= 32) \/ (slot_base (addr b) /\ addr b < cursor v /\ obj = slot_object (addr b));
-  arena_zero : word_at v 0 = 0
+  arena_zero : word_at v 0 = 0;
+  arena_unboxed : forall x, 32 <= x -> atomic_address m x = None
 }.
 
 Lemma arena_retained v m K ro arrays (Hist : arena_history v m) (Heap : heap_on K m ro arrays v) b obj :
@@ -1296,7 +1297,7 @@ Lemma arena_store v t m b obj a z value : arena_history v m -> slot_base (addr b
   (forall x, bytes t x = write_at z (bytes v) a value x) ->
   arena_history t (store_bytes m a (Z.of_nat (size_bytes z)) value).
 Proof.
-  intros [Store Data Used ZeroWord] Slot Found Lo Hi Map Write.
+  intros [Store Data Used ZeroWord Plain] Slot Found Lo Hi Map Write.
   destruct (Used _ _ Found) as [[Eq _]|(_ & Lt & ->)]; [destruct Slot; lia|].
   cbn [slot_object r_end] in Hi.
   assert (Cursor : cursor t = cursor v).
@@ -1315,6 +1316,7 @@ Proof.
   - intros d r F. rewrite Cursor. now apply Used.
   - transitivity (word_at v 0); [|exact ZeroWord]. apply read_at_agree. intros i Range. rewrite Write. apply write_bytes_outside.
     change (0 <= i < 8) in Range. destruct Slot; lia.
+  - exact Plain.
 Qed.
 
 Definition arena_valid name (_ : machine) :=
@@ -1363,11 +1365,12 @@ Qed.
 
 Lemma arena_private s v t m : above_arena s -> arena_history v m -> private_change s v t -> arena_history t m.
 Proof.
-  intros [Lim [Th _]] [Store Data Used Zero] Change. unfold private_change,cc,cc_at in Change. constructor.
+  intros [Lim [Th _]] [Store Data Used Zero Plain] Change. unfold private_change,cc,cc_at in Change. constructor.
   - intros x Inside. destruct (Change x ltac:(lia)) as [B M]. rewrite B, M. now apply Store.
   - intro x. unfold cursor. rewrite (proj1 (Change 8 ltac:(lia))). apply Data.
   - unfold cursor in *. rewrite (proj1 (Change 8 ltac:(lia))). exact Used.
   - transitivity (word_at v 0); [|exact Zero]. apply read_at_agree. intros i Range. change (0 <= i < 8) in Range. apply Change. lia.
+  - exact Plain.
 Qed.
 Definition bump v b := set_reg S64 RAX (b-16)
   (set_bytes (fun x => if x =? 8 then b+32 else bytes v x) v).
@@ -1442,6 +1445,7 @@ Proof.
   - intros x [Nonzero _]. contradiction.
   - intros a [Low _]. rewrite Arr. exact (proj1 (proj2 (arena_bytes _ _ Hist a ltac:(destruct Slot; lia)))).
   - subst obj. destruct Slot as [->| ->]; reflexivity.
+  - intros a [Low _]. apply (arena_unboxed _ _ Hist). destruct Slot; lia.
 Qed.
 
 Lemma arena_shadows s v m K ro arrays : arena_history v m -> heap_on K m ro arrays v ->
@@ -1516,7 +1520,9 @@ Proof.
         + apply oid_eqb_eq in B. subst b. intro F. injection F as F. subst obj. cbn [new_id addr]. right. split; [exact Slot|]. split; [lia|reflexivity].
         + intro F. destruct (Used _ _ F) as [Local|(Other & Lt & Eq)]; [now left|right; split; [exact Other|split; [eapply Z.lt_trans; [exact Lt|lia]|exact Eq]]].
       - transitivity (word_at v 0); [|exact (arena_zero _ _ Hist)]. apply read_at_agree. intros i Range. change (0 <= i < 8) in Range.
-        cbn [bump set_reg set_bytes bytes]. destruct (Z.eqb_spec (0+i) 8); [lia|reflexivity]. }
+        cbn [bump set_reg set_bytes bytes]. destruct (Z.eqb_spec (0+i) 8); [lia|reflexivity].
+      - intros x High. cbn [allocated atomic_address]. rewrite (arena_unboxed _ _ Hist x High).
+        now destruct (_ && _)%bool. }
     split; [exact Next|]. unfold keeps_heap. enough (All : forall u,
       arena_history u (allocated m (mkReq 16 16 Heap) (cursor v)) ->
       heap_on (fun x => K x \/ x = new_id m (cursor v)) (allocated m (mkReq 16 16 Heap) (cursor v))
@@ -1618,7 +1624,7 @@ Definition arena_start := mkMachine
 
 Example arena_run :
   let first := bump arena_start 64 in let last := bump first 96 in
-  let empty := mkMem (fun _ => 0) [] (fun _ => CNone) in
+  let empty := mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None) in
   let one := allocated empty (heap_req 8 16) 64 in let two := allocated one (heap_req 16 16) 96 in
   arena_history arena_start empty /\
   call_helper arena_link "filc_allocate" arena_start = Some first /\ reg64_at first RAX + 16 = 64 /\
@@ -1630,7 +1636,7 @@ Example arena_run :
 Proof.
   intros first last empty one two.
   assert (Start : arena_history arena_start empty).
-  { constructor; [|intros x _; split; [change (0 <= 0 < 256); lia|split; [reflexivity|now left]]|discriminate|reflexivity].
+  { constructor; [|intros x _; split; [change (0 <= 0 < 256); lia|split; [reflexivity|now left]]|discriminate|reflexivity|reflexivity].
     intros x Range. split; [|reflexivity]. change (bytes arena_start x = arena_byte x + 0).
     rewrite Z.add_0_r. cbn [arena_start mkMachine bytes].
     destruct (Z.eqb_spec x 8), (Z.ltb_spec x 128); try lia; reflexivity. }
@@ -1672,7 +1678,7 @@ Definition s := mkMachine (fun r => match r with RSP => 131400 | RDI => 128 | _ 
   (fun _ => false) (fun x => if x =? 130 then 2 else if x =? 8 then 64 else
     if x <? 128 then arena_byte x else sample_byte x)
   (fun _ => true).
-Definition m := mkMem (fun _ => 0) [] (fun _ => CNone).
+Definition m := mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None).
 Definition spec : interface.
 Proof.
   let value := eval vm_compute in (function_interface (module_symbols md) f) in
@@ -1746,7 +1752,7 @@ Proof.
   assert (Range : limit s = 131072 /\ stack s = 131400 /\ tls s = 128) by (vm_compute; easy).
   destruct Range as (Lim & SP & Th).
   assert (Hist : arena_history s m).
-  { constructor; [|intros x _; split; [change (0 <= 0 < 256); lia|split; [reflexivity|now left]]|discriminate|reflexivity].
+  { constructor; [|intros x _; split; [change (0 <= 0 < 256); lia|split; [reflexivity|now left]]|discriminate|reflexivity|reflexivity].
     intros x Range. split; [|reflexivity]. change (bytes s x = arena_byte x + 0).
     rewrite Z.add_0_r. cbn [s mkMachine bytes].
     destruct (Z.eqb_spec x 130), (Z.eqb_spec x 8), (Z.ltb_spec x 128); try lia; reflexivity. }
@@ -1857,7 +1863,7 @@ Local Open Scope bool_scope.
 Definition key := TAtom "g".
 Definition program := [IData key LLocal 16 [Zero 16]; IFunc ArenaEntry.f].
 Definition obj := mkRegion (global_id 64) 80 GlobalData Live.
-Definition memory := mkMem (fun _ => 0) [obj] (fun _ => CNone).
+Definition memory := mkMem (fun _ => 0) [obj] (fun _ => CNone) (fun _ => None).
 Definition state := set_bytes (fun x => if (x =? 16) || (x =? 24) then 64 else bytes ArenaEntry.s x) ArenaEntry.s.
 Definition caller := mkFunctionCall (call_label ArenaEntry.c) ArenaEntry.f [] memory state.
 Definition table n := if name_eqb n key then Some (Cache 16 64,false) else None.
@@ -1915,6 +1921,7 @@ Proof.
         -- reflexivity.
         -- split; reflexivity.
         -- intros x [Bad _]. contradiction.
+        -- reflexivity.
         -- reflexivity.
         -- reflexivity.
 Qed.

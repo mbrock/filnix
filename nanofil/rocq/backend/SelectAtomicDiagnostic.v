@@ -36,7 +36,7 @@ Qed.
 Example probe_safe w : closed_safe w probe (output_lines output).
 Proof. apply safe_all; [closed_calls|exact valid_probe|exact (proj2 selected)|exact compiled]. Qed.
 
-Definition image hi state := mkMem (fun _ => 0) [mkRegion (Oid 64 O) hi Heap state] (fun _ => CNone).
+Definition image hi state := mkMem (fun _ => 0) [mkRegion (Oid 64 O) hi Heap state] (fun _ => CNone) (fun _ => None).
 
 Definition lower_test m a :=
   let p := WPtr (mkPtr a (Obj (Oid 64 O))) in

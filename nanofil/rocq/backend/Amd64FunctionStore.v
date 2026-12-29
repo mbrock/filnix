@@ -54,8 +54,8 @@ Definition store_observation (atomic : bool) rt cx s m a base c origin thread x 
     call_origin rt cx origin /\ atomic_store_entry cx a base origin thread (ptr_addr x) lower call /\
     callee_preserved s call /\ call_helper rt atomic_store_symbol call = Some t /\
     restored_slots cx s t /\
-    Ops.pointer_load_effects (stored_mem m a x) a Validate.atomic_load_effects = Some x /\
-    atomic_slot cx t (stored_mem m a x) base a symbols
+    Ops.pointer_load_effects (store_atomic m a x) a Validate.atomic_load_effects = Some x /\
+    atomic_slot cx t (store_atomic m a x) base a symbols
   else
     store_trace rt s base thread lower marking trace /\ callee_preserved s t /\ exists id r, base = Values.addr id /\ c = Obj id /\
     object_region id (m_regions m) = Some r /\
@@ -103,7 +103,7 @@ Definition store_agreement atomic rt hs rc b i s p side n rights al v thread ori
     agree (access_res m a c n rights al)
       (two_steps ge (at_code cfg b (first :: raw :: rest) j e m))
       (run_flow rt hs (reinst_lines rc b (EPlain i pi)) s)
-      s (failure_label_aligned cx n rights al) (at_code cfg b rest j e' (stored_mem m a x))
+      s (failure_label_aligned cx n rights al) (at_code cfg b rest j e' (if atomic then store_atomic m a x else stored_mem m a x))
       (store_observation atomic rt cx s m a base c origin thread x symbols off marking).
 
 Lemma agree_at_store atomic rt hs rc b i s p side n rights al v thread origin :

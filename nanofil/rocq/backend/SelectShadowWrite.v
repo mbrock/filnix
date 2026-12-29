@@ -99,5 +99,7 @@ Proof.
       * split; [exact E|]. eapply (lower_same _ m _ v t _ _ _); [reflexivity|exact Map| |exact Root].
         intros x X. destruct (Away _ _ B R _ P Array x X). apply outside_pair; [lia|assumption].
   - exact (ends_aligned _ _ _ _ _ Heap).
+  - intros b r B R p P. cbn [store_aux store_bytes atomic_address].
+    destruct (p =? a); [reflexivity|exact (unboxed_on _ _ _ _ _ Heap b r B R p P)].
 Qed.
 End Write.

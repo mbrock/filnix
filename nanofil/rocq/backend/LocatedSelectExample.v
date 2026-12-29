@@ -732,7 +732,7 @@ Proof.
       (Oid 8192 O) (mkRegion (Oid 8192 O) 8208 Heap Live) eq_refl). }
   assert (Null : arrays_of (initial example_world) (Oid 8192 O) = 0) by (vm_compute; reflexivity).
   split; [exact Layout|]. split.
-  - constructor; [exact (entry_headers _ _ Layout)|exact (objects_apart _ _ Layout)| | | | | |];
+  - constructor; [exact (entry_headers _ _ Layout)|exact (objects_apart _ _ Layout)| | | | | | |];
       intros base obj Found; destruct (example_region _ _ Found) as [-> ->].
     + intros x Range. cbn [r_end addr] in Range.
       cbn [example_world initial objects Amd64HalfReachExamples.half_memory m_bytes].
@@ -747,6 +747,7 @@ Proof.
     + split; reflexivity.
     + intros x [Nonzero _]. contradiction.
     + intros a _. rewrite Null. reflexivity.
+    + reflexivity.
     + reflexivity.
   - split; [vm_compute; reflexivity|]. split.
     + intros x Area b obj Found. destruct (example_region _ _ Found) as [-> ->].

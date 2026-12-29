@@ -22,7 +22,7 @@ Import Body.
 Definition md := [IFunc f].
 Definition listing := Eval vm_compute in match force_pieces (module_code_allocated md) with
   | Some out => output_lines out | None => [] end.
-Definition dirty := mkMem (fun _ => 1) [] (fun _ => CNone).
+Definition dirty := mkMem (fun _ => 1) [] (fun _ => CNone) (fun _ => None).
 Definition spec : interface.
 Proof.
   let value := eval vm_compute in (function_interface (module_symbols md) f) in

@@ -27,7 +27,7 @@ Local Open Scope Z_scope.
 Definition object_byte a := (8192 <=? a) && (a <? 8208).
 Definition byte_heap (data : byte_map) :=
   mkMem (fun a => if object_byte a then data a else 0)
-    [mkRegion (Oid 8192 O) 8208 Heap Live] (fun _ => CNone).
+    [mkRegion (Oid 8192 O) 8208 Heap Live] (fun _ => CNone) (fun _ => None).
 
 Definition snapshot (b : byte_map) :=
   map (fun i => b (8192 + Z.of_nat i)) (seq 0 16).

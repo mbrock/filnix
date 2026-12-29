@@ -191,6 +191,7 @@ Proof.
   - intros b r Found x [Nonzero _]. destruct (only_object _ _ Found) as [-> ->]. contradiction Nonzero. reflexivity.
   - intros b r Found a _. destruct (only_object _ _ Found) as [-> ->]. reflexivity.
   - intros b r. apply (ends_aligned _ _ _ _ _ Heap b r I).
+  - intros b r. apply (unboxed_on _ _ _ _ _ Heap b r I).
 Qed.
 
 Lemma hit_ready : ready_all model md c.

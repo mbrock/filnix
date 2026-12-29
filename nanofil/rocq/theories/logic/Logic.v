@@ -116,7 +116,7 @@ Qed.
 Lemma free_heap_kept m b reg rs :
   live_at m b reg -> r_kind reg = Heap ->
   replace_region b (mkRegion b (addr b) Heap Freed) (m_regions m) = Some rs ->
-  kept m (mkMem (m_bytes m) rs (m_aux m)).
+  kept m (mkMem (m_bytes m) rs (m_aux m) (atomic_address m)).
 Proof.
   intros [E L] Hk Hr. split; [|intros a _; split; reflexivity].
   intros b' reg' E'. cbn [m_regions] in E'. rewrite (object_region_replace _ _ _ _ b' Hr eq_refl) in E'.
@@ -132,9 +132,9 @@ Qed.
 Lemma agree_piece_free m b reg rs l v :
   live_at m b reg -> r_kind reg = Heap ->
   replace_region b (mkRegion b (addr b) Heap Freed) (m_regions m) = Some rs ->
-  l <> PLive b -> agree_piece m l v -> agree_piece (mkMem (m_bytes m) rs (m_aux m)) l v.
+  l <> PLive b -> agree_piece m l v -> agree_piece (mkMem (m_bytes m) rs (m_aux m) (atomic_address m)) l v.
 Proof.
-  intros Hl Hk Hr Hn Ha. set (m' := mkMem (m_bytes m) rs (m_aux m)).
+  intros Hl Hk Hr Hn Ha. set (m' := mkMem (m_bytes m) rs (m_aux m) (atomic_address m)).
   assert (Hs : region_step m m') by exact (proj1 (free_heap_kept m b reg rs Hl Hk Hr)).
   assert (Ho : forall b', object_region b' (m_regions m') =
                           if oid_eqb b' b then Some (mkRegion b (addr b) Heap Freed) else object_region b' (m_regions m))
@@ -163,7 +163,7 @@ Qed.
     overlap, as [live_disjoint_free] proves from their previously disjoint regions. *)
 Lemma live_disjoint_free m b rs :
   replace_region b (mkRegion b (addr b) Heap Freed) (m_regions m) = Some rs ->
-  live_disjoint m -> live_disjoint (mkMem (m_bytes m) rs (m_aux m)).
+  live_disjoint m -> live_disjoint (mkMem (m_bytes m) rs (m_aux m) (atomic_address m)).
 Proof.
   intros Hr Hd b1 r1 b2 r2 [E1 L1] [E2 L2]. cbn [m_regions] in E1, E2.
   rewrite (object_region_replace _ _ _ _ b1 Hr eq_refl) in E1.
@@ -436,15 +436,15 @@ Qed.
 
 (** A write rule replaces the values of owned pieces while preserving
     their locations and leaving unrelated pieces valid.
-    The rule [wp_write_with] also carries an additional assertion Q,
+    The rule [wp_write_owned] also carries an additional assertion Q,
     which can supply memory facts needed to justify the instruction.
     The caller proves the machine update, unchanged regions, agreement
     with the new pieces, and preservation of the external-world interpretation.
     The continuation receives the updated pieces and the additional
     assertion, with any resulting caller stack surrounding the next frame. *)
-Lemma wp_write_with (Q : iProp Σ) (F : mem -> Prop) ps ps' fr fr' cs' (upd : mem -> mem) Φ :
+Lemma wp_write_owned (Q : iProp Σ) (F : mem -> Prop) ps ps' fr fr' cs' (upd : mem -> mem) Φ :
   ps'.*1 = ps.*1 ->
-  (forall σ, heap_interp σ -∗ Q -∗ ⌜F (ls_mem σ)⌝) ->
+  (forall σ, heap_interp σ -∗ pts ps -∗ Q -∗ ⌜F (ls_mem σ)⌝) ->
   (forall m fuel, owned_facts ps m -> F m ->
      Semantics.step ge (mkConfig fr [] m fuel) = Next (mkConfig fr' cs' (upd m) fuel) /\
      m_regions (upd m) = m_regions m /\ kept m (upd m) /\
@@ -457,10 +457,10 @@ Proof using SafepointStable0.
   intros Hk HF Hs Hwi. iIntros "Hps HQ HK". iCombine "Hps HQ HK" as "H".
   iApply (wp_lift_run with "H").
   - iIntros (σ) "Hσ [Hps [HQ _]]". iDestruct (pts_facts with "Hσ Hps") as %Hf.
-    iDestruct (HF with "Hσ HQ") as %HFm. iPureIntro.
+    iDestruct (HF with "Hσ Hps HQ") as %HFm. iPureIntro.
     destruct (Hs _ (ls_fuel σ) Hf HFm) as (E & _). left. unfold fails. rewrite E. auto.
   - iIntros ([m s fuel w]) "Hσ [Hps [HQ HK]]". iDestruct (pts_facts with "Hσ Hps") as %Hf.
-    iDestruct (HF with "Hσ HQ") as %HFm.
+    iDestruct (HF with "Hσ Hps HQ") as %HFm.
     cbn [ls_mem ls_rt ls_fuel ls_world] in *.
     destruct (Hs m fuel Hf HFm) as (E & Hreg & Hkept & Hag & Hfr). iNext. iIntros (e2 σ2 Hm).
     destruct (moves_core _ _ _ _ Hm ltac:(intros ?; cbn [ls_mem ls_fuel]; rewrite E; discriminate))
@@ -481,6 +481,24 @@ Proof using SafepointStable0.
       * exact (R.ready_kept _ _ _ Hr Hkept).
       * exact (Hwi m w h Hl Hw).
     + iApply ("HK" with "Hps HQ").
+Qed.
+
+(** Most writes need no link between the owned pieces and the external
+    world to determine the value read by the instruction. *)
+Lemma wp_write_with (Q : iProp Σ) (F : mem -> Prop) ps ps' fr fr' cs' (upd : mem -> mem) Φ :
+  ps'.*1 = ps.*1 ->
+  (forall σ, heap_interp σ -∗ Q -∗ ⌜F (ls_mem σ)⌝) ->
+  (forall m fuel, owned_facts ps m -> F m ->
+     Semantics.step ge (mkConfig fr [] m fuel) = Next (mkConfig fr' cs' (upd m) fuel) /\
+     m_regions (upd m) = m_regions m /\ kept m (upd m) /\
+     all_agree (upd m) ps' /\ frame_ok ps'.*1 m (upd m)) ->
+  (forall m w h, (forall l v, (l, v) ∈ ps -> h !! l = Some v) -> wi m w h ->
+     wi (upd m) w (overwrite ps' h)) ->
+  pts ps -∗ Q -∗ ▷ (pts ps' -∗ Q -∗ WP (stack_expr (ERun fr') cs' : lexpr) {{ Φ }}) -∗
+  WP (ERun fr : lexpr) {{ Φ }}.
+Proof using SafepointStable0.
+  intros Hk HF. apply (wp_write_owned Q F ps ps' fr fr' cs' upd Φ Hk).
+  iIntros (σ) "Hσ _ HQ". iApply (HF with "Hσ HQ").
 Qed.
 
 (** When the owned pieces alone justify a write, [wp_write] applies the
@@ -1046,73 +1064,100 @@ Proof using SafepointStable0.
     + iNext. iIntros "H". rewrite pts_app. iDestruct "H" as "[Hl Hc]". iApply ("HK" with "Hl Hc").
 Qed.
 
+(** After an integer overwrites the primary bytes, compare-exchange
+    still finds the address that the atomic store put in the box. *)
+Example mixed_pointer_cas :
+  let m := mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None) in
+  let c := Obj (new_id m 64) in
+  let x := mkPtr 16 c in
+  let y := mkPtr 32 CNone in
+  let t := store_bytes (store_atomic (allocated m (mkReq 16 16 Heap) 64) 64 x) 64 8 24 in
+  load_bytes t 64 8 = 24 /\
+  cas_res CasP P t 64 c (WPtr (mkPtr 16 CNone)) (WPtr y) = Some (RVal (WPtr x), store_atomic t 64 y) /\
+  cas_res CasP P t 64 c (WPtr (mkPtr 24 CNone)) (WPtr y) = Some (RVal (WPtr x), t).
+Proof. repeat split; reflexivity. Qed.
+
 (** Pointer compare-exchange compares addresses alone, ignoring capability
     differences, and returns the complete old pointer whether the comparison succeeds or fails.
     On success, [wp_raw_cas_ptr] installs the new address and capability;
     otherwise, it leaves both parts of the old pointer unchanged.
-    The rule needs an aligned owned cell, shared target-lifetime evidence
-    for the old pointer, and preservation of the world on success. *)
+    A scalar write can leave the box unchanged, so the world must
+    establish agreement with the owned address even on failure.
+    The first program proof that needs independent ownership of the
+    atomic address can introduce a separate resource for it. *)
 Lemma wp_raw_cas_ptr f e ls l d off args rest j classes p b reg o x ep np reg' dq Φ :
   op_arg_classes (RawCas CasP off) P = Some classes ->
   map2_option (value_x ge e) classes args = Some [WPtr p; WPtr ep; WPtr np] ->
   ptr_cap p = Obj b -> raw_address (ptr_addr p) off = addr b + o -> (addr b + o) mod 8 = 0 ->
-  0 <= ptr_addr x < 2 ^ 64 ->
-  (ptr_addr x = ptr_addr ep -> forall m wd h,
+  (forall m wd h,
      (forall l v, (l, v) ∈ [(PLive b, VLive reg)] ++ (PAux b o, VAux (ptr_cap x)) :: cell b o (ptr_addr x) ->
         h !! l = Some v) ->
-     wi m wd h ->
-     wi (store_bytes (store_aux m (addr b + o) (ptr_cap np)) (addr b + o) 8 (ptr_addr np)) wd
-       (overwrite ([(PLive b, VLive reg)] ++ (PAux b o, VAux (ptr_cap np)) :: cell b o (ptr_addr np)) h)) ->
+     wi m wd h -> atomic_addr m (addr b + o) = ptr_addr x /\
+     (ptr_addr x = ptr_addr ep -> wi (store_atomic m (addr b + o) np) wd
+       (overwrite ([(PLive b, VLive reg)] ++ (PAux b o, VAux (ptr_cap np)) :: cell b o (ptr_addr np)) h))) ->
   live b reg -∗ pcell b o x -∗ live_capq dq (ptr_cap x) reg' -∗
   ▷ (live b reg -∗ pcell b o (if ptr_addr x =? ptr_addr ep then np else x) -∗ live_capq dq (ptr_cap x) reg' -∗
      WP (ERun (mkFrame f (put d (WPtr x) e) ls None (Exec l rest j)) : lexpr) {{ Φ }}) -∗
   WP (ERun (mkFrame f e ls None (Exec l (Let d P (RawCas CasP off) args :: rest) j)) : lexpr) {{ Φ }}.
 Proof using SafepointStable0.
-  intros Hc Hx Hp Ha Hal Hrange Hwi. iIntros "Hl Hc Hcap HK".
+  intros Hc Hx Hp Ha Hal Hwi. iIntros "Hl Hc Hcap HK".
   assert (Hop : forall m, live_at m b reg -> agree_piece m (PAux b o) (VAux (ptr_cap x)) ->
     all_agree m (cell b o (ptr_addr x)) -> ~ freed_in (m_regions m) (ptr_cap x) ->
+    atomic_addr m (addr b + o) = ptr_addr x ->
     op_res (RawCas CasP off) P [WPtr p; WPtr ep; WPtr np] m =
     Some (OpRes (RVal (WPtr x))
       (if ptr_addr x =? ptr_addr ep
-       then store_bytes (store_aux m (addr b + o) (ptr_cap np)) (addr b + o) 8 (ptr_addr np) else m))).
-  { intros m Hlv Hax Hcl Hkept. destruct (cell_bounds _ _ _ _ _ Hlv Hcl) as [Ho He].
+       then store_atomic m (addr b + o) np else m))).
+  { intros m Hlv Hax Hcl Hkept Haddr. destruct (cell_bounds _ _ _ _ _ Hlv Hcl) as [Ho He].
     rewrite op_raw_cas_ptr.
-    - rewrite Ha (cell_load m b reg o (ptr_addr x) (addr b + o) Hlv Hcl eq_refl) Z.mod_small; [|exact Hrange].
+    - rewrite Ha Haddr.
       unfold aux_at. rewrite (aux_holds_kept _ _ _ (aux_piece_holds _ _ _ _ _ Hlv Hax) Hkept).
       destruct x; reflexivity.
     - rewrite Hp Ha. apply (access_obj _ _ reg); [exact (proj1 Hlv) | lia | lia | exact Hal]. }
   destruct (ptr_addr x =? ptr_addr ep) eqn:Eq.
-  - iApply (wp_write_with (live_capq dq (ptr_cap x) reg') (fun m => ~ freed_in (m_regions m) (ptr_cap x))
+  - iApply (wp_write_owned (live_capq dq (ptr_cap x) reg')
+              (fun m => ~ freed_in (m_regions m) (ptr_cap x) /\ atomic_addr m (addr b + o) = ptr_addr x)
               ([(PLive b, VLive reg)] ++ (PAux b o, VAux (ptr_cap x)) :: cell b o (ptr_addr x))
               ([(PLive b, VLive reg)] ++ (PAux b o, VAux (ptr_cap np)) :: cell b o (ptr_addr np))
-              _ _ [] (fun m => store_bytes (store_aux m (addr b + o) (ptr_cap np)) (addr b + o) 8 (ptr_addr np))
+              _ _ [] (fun m => store_atomic m (addr b + o) np)
               with "[Hl Hc] Hcap [HK]");
-      [reflexivity | | | exact (Hwi (proj1 (Z.eqb_eq _ _) Eq)) | rewrite pts_app; iFrame |].
-    + iIntros (σ) "Hσ Hcap". iApply (live_capq_facts with "Hσ Hcap").
-    + intros m fuel (Hf & Hd & _) Hkept. apply all_agree_app in Hf as [[Hlv _] [Hax Hcl]].
+      [reflexivity | | | | rewrite pts_app; iFrame |].
+    + iIntros (σ) "Hσ Hps Hcap". iDestruct (live_capq_facts with "Hσ Hcap") as %Hkept.
+      iDestruct "Hσ" as (h) "[Hh %Hw]". iDestruct (pts_lookup with "Hh Hps") as %Hl.
+      destruct Hw as (_ & _ & _ & Hw). iPureIntro. exact (conj Hkept (proj1 (Hwi _ _ _ Hl Hw))).
+    + intros m fuel (Hf & Hd & _) [Hkept Haddr]. apply all_agree_app in Hf as [[Hlv _] [Hax Hcl]].
       cbn [agree_piece fst snd] in Hlv. destruct (cell_bounds _ _ _ _ _ Hlv Hcl) as [Ho He].
       destruct (pcell_store_ok m b reg o (addr b + o) (ptr_cap np) (ptr_addr np) Hd Hlv Ho He eq_refl)
         as [Hcs Hfr].
       assert (Hin := in_object_live _ _ _ (addr b + o) Hlv ltac:(lia) ltac:(lia)).
       split; [|split; [reflexivity|split; [|split]]].
       * apply rule_let with (classes := classes) (xs := [WPtr p; WPtr ep; WPtr np]);
-          [reflexivity | exact Hc | exact Hx |]. rewrite (Hop m Hlv Hax Hcl Hkept); rewrite ?Eq; reflexivity.
-      * exact (pointer_store_effects_kept _ _ _ _ _ Hin (pointer_store_plain m (addr b + o) np)).
+          [reflexivity | exact Hc | exact Hx |]. rewrite (Hop m Hlv Hax Hcl Hkept Haddr); rewrite ?Eq; reflexivity.
+      * apply store_atomic_kept. exact Hin.
       * apply all_agree_app. split; [|exact Hcs]. cbn [all_agree agree_piece fst snd].
         split; [apply (live_at_regions m); [reflexivity|exact Hlv] | exact I].
-      * eapply frame_ok_mono; [|exact Hfr]. intros key Hin'. rewrite fmap_app. apply elem_of_app. by right.
+      * intros key v Hout Hv. assert (Hout' : key ∉ ((PAux b o, VAux (ptr_cap np)) :: cell b o (ptr_addr np)).*1).
+        { intros Hin'. apply Hout. rewrite fmap_app. apply elem_of_app. by right. }
+        specialize (Hfr key v Hout' Hv). destruct key, v; exact Hfr.
+    + intros m w h Hl Hw. exact (proj2 (Hwi _ _ _ Hl Hw) (proj1 (Z.eqb_eq _ _) Eq)).
     + iNext. iIntros "H Hcap". rewrite pts_app. iDestruct "H" as "[Hl Hc]". iApply ("HK" with "Hl Hc Hcap").
   - iApply (wp_read_with (live b reg ∗ pcell b o x ∗ live_capq dq (ptr_cap x) reg')
               (fun m => live_at m b reg /\ agree_piece m (PAux b o) (VAux (ptr_cap x)) /\
-                        all_agree m (cell b o (ptr_addr x)) /\ ~ freed_in (m_regions m) (ptr_cap x))
+                        all_agree m (cell b o (ptr_addr x)) /\ ~ freed_in (m_regions m) (ptr_cap x) /\
+                        atomic_addr m (addr b + o) = ptr_addr x)
               _ _ [] with "[$Hl $Hc $Hcap] [HK]").
     + iIntros (σ) "Hσ (Hl & Hc & Hcap)".
       iDestruct (pts_facts with "Hσ Hl") as %([Hlv _] & _).
       iDestruct (pts_facts with "Hσ Hc") as %([Hax Hcl] & _).
-      iDestruct (live_capq_facts with "Hσ Hcap") as %Hkept. iPureIntro. auto.
-    + intros m fuel (Hlv & Hax & Hcl & Hkept).
+      iDestruct (live_capq_facts with "Hσ Hcap") as %Hkept.
+      iAssert (pts ([(PLive b, VLive reg)] ++ (PAux b o, VAux (ptr_cap x)) :: cell b o (ptr_addr x)))
+        with "[Hl Hc]" as "Hps"; [rewrite pts_app; iFrame|].
+      iDestruct "Hσ" as (h) "[Hh %Hw]". iDestruct (pts_lookup with "Hh Hps") as %Hl.
+      destruct Hw as (_ & _ & _ & Hw). iPureIntro.
+      exact (conj Hlv (conj Hax (conj Hcl (conj Hkept (proj1 (Hwi _ _ _ Hl Hw)))))).
+    + intros m fuel (Hlv & Hax & Hcl & Hkept & Haddr).
       apply rule_let with (classes := classes) (xs := [WPtr p; WPtr ep; WPtr np]);
-        [reflexivity | exact Hc | exact Hx |]. rewrite (Hop m Hlv Hax Hcl Hkept); rewrite ?Eq; reflexivity.
+        [reflexivity | exact Hc | exact Hx |]. rewrite (Hop m Hlv Hax Hcl Hkept Haddr); rewrite ?Eq; reflexivity.
     + iNext. iIntros "(Hl & Hc & Hcap)". iApply ("HK" with "Hl Hc Hcap").
 Qed.
 
@@ -1214,7 +1259,7 @@ Lemma wp_free_sym fnm f e ls l v rest j b reg Φ :
   arg_x ge e (Arg P v) = Some (WPtr (mkPtr (addr b) (Obj b))) -> r_kind reg = Heap -> addr b <> 0 ->
   (forall m wd h rs, h !! PLive b = Some (VLive reg) ->
      replace_region b (mkRegion b (addr b) Heap Freed) (m_regions m) = Some rs -> wi m wd h ->
-     wi (mkMem (m_bytes m) rs (m_aux m)) wd (overwrite [(PLive b, VFreed)] h)) ->
+     wi (mkMem (m_bytes m) rs (m_aux m) (atomic_address m)) wd (overwrite [(PLive b, VFreed)] h)) ->
   live b reg -∗ ▷ WP (ERun (mkFrame f e ls None (Exec l rest j)) : lexpr) {{ Φ }} -∗
   WP (ERun (mkFrame f e ls None (Exec l (Call CVoid (Global fnm) [Arg P v] :: rest) j)) : lexpr)
     {{ Φ }}.
@@ -1269,7 +1314,7 @@ Lemma wp_free f e ls l v rest j b reg Φ :
   arg_x ge e (Arg P v) = Some (WPtr (mkPtr (addr b) (Obj b))) -> r_kind reg = Heap -> addr b <> 0 ->
   (forall m wd h rs, h !! PLive b = Some (VLive reg) ->
      replace_region b (mkRegion b (addr b) Heap Freed) (m_regions m) = Some rs -> wi m wd h ->
-     wi (mkMem (m_bytes m) rs (m_aux m)) wd (overwrite [(PLive b, VFreed)] h)) ->
+     wi (mkMem (m_bytes m) rs (m_aux m) (atomic_address m)) wd (overwrite [(PLive b, VFreed)] h)) ->
   live b reg -∗ ▷ WP (ERun (mkFrame f e ls None (Exec l rest j)) : lexpr) {{ Φ }} -∗
   WP (ERun (mkFrame f e ls None (Exec l (Call CVoid (Global free_name) [Arg P v] :: rest) j)) : lexpr)
     {{ Φ }}.

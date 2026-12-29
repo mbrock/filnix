@@ -86,7 +86,7 @@ Qed.
 
 Ltac loaded_form M := first [exact (load_bound _ _ 4 M ltac:(lia)) |
   exact (load_bound _ _ 8 M ltac:(lia)) |exact (load_bound _ _ 10 M ltac:(lia)) |
-  apply Z.mod_pos_bound; lia].
+  exact (atomic_bound _ _ M) | apply Z.mod_pos_bound; lia].
 
 Lemma load_form t off k m a c x : op_result_ok (RawLoad t off) k = true -> canonical_memory m ->
   int_load_res t k m a c = Some (RVal x) -> form k x.

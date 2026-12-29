@@ -532,6 +532,11 @@ Qed.
 Definition memset_touched (p : ptr) (n a : Z) : bool :=
   (0 <? n) && (a mod 8 =? 0) && (a <? ptr_addr p + n) && (ptr_addr p <? a + 8).
 
+(** A fill or copy replaces the lower bound in each touched slot.
+    The slot no longer points to the box that held its old address. *)
+Definition after_range (m : mem) (p : ptr) (n a : Z) :=
+  if memset_touched p n a then None else atomic_address m a.
+
 (** Lemma [memset_touched_spec] rewrites the boolean test
     [memset_touched] into the equivalent arithmetic conjunction: the fill
     count n is positive, the slot address a is eight-byte aligned, and the
@@ -638,7 +643,8 @@ Qed.
 Definition memset_frame (m : mem) (p : ptr) (n : Z) (m' : mem) : Prop :=
   m_regions m' = m_regions m /\
   (forall a, ~ span_contains (mkSpan p n) a -> m_bytes m' a = m_bytes m a) /\
-  (forall a, memset_touched p n a = false -> m_aux m' a = m_aux m a).
+  (forall a, memset_touched p n a = false -> m_aux m' a = m_aux m a) /\
+  (forall a, atomic_address m' a = after_range m p n a).
 
 (** When a `c: memset` call finishes, [memset_result] states that every
     byte in the destination buffer holds the low byte of c, every
@@ -657,7 +663,8 @@ Definition memset_memory (m : mem) (p : ptr) (c n : Z) : mem :=
   if n =? 0 then m else
   mkMem (fun a => if (ptr_addr p <=? a) && (a <? ptr_addr p + n)
                  then c mod 256 else m_bytes m a)
-    (m_regions m) (fun a => if memset_touched p n a then CNone else m_aux m a).
+    (m_regions m) (fun a => if memset_touched p n a then CNone else m_aux m a)
+    (after_range m p n).
 
 (** Lemma [memset_memory_result] proves that the witness memory
     [memset_memory] satisfies all three clauses of [memset_result] for
@@ -674,7 +681,7 @@ Proof.
       * intros a H. simpl. destruct ((ptr_addr p <=? a) && (a <? ptr_addr p + n)) eqn:Hrange;
           [|reflexivity]. exfalso. apply H. apply andb_true_iff in Hrange as [Hlo Hhi].
         unfold span_contains. simpl. apply Z.leb_le in Hlo. apply Z.ltb_lt in Hhi. lia.
-      * intros a H. simpl. rewrite H. reflexivity.
+      * split; [|reflexivity]. intros a H. simpl. rewrite H. reflexivity.
     + split.
       * intros a H. unfold span_contains in H. simpl in H. simpl.
         assert ((ptr_addr p <=? a) && (a <? ptr_addr p + n) = true) as Hr.
@@ -691,7 +698,7 @@ Lemma memset_result_local : forall m p c n m',
   memset_domain m p c n -> memset_result m p c n m' ->
   local_effect [mkSpan p 0] [memset_root p n] [] [] m m'.
 Proof.
-  intros m p c n m' Hdomain ((Hregions & Hbytes & Haux) & Hfill & Hclear).
+  intros m p c n m' Hdomain ((Hregions & Hbytes & Haux & Hatomic) & Hfill & Hclear).
   pose proof (memset_root_writable _ _ _ _ Hdomain) as Hroot.
   assert (Hauthority : forall a, span_contains (memset_root p n) a ->
     write_authority [memset_root p n] [] m a).
@@ -841,7 +848,7 @@ Lemma copy_result_cells : forall m d s n m' a,
     then m_bytes m (ptr_addr s + (a - ptr_addr d)) else m_bytes m a) /\
   m_aux m' a = (if memset_touched d n a then copy_slot m d s n a else m_aux m a).
 Proof.
-  intros m d s n m' a ((Hr & Hb & Ha) & Hbytes & Hslots). split.
+  intros m d s n m' a ((Hr & Hb & Ha & _) & Hbytes & Hslots). split.
   - destruct ((ptr_addr d <=? a) && (a <? ptr_addr d + n)) eqn:H.
     + apply Hbytes. apply andb_true_iff in H as [Hlo Hhi].
       apply Z.leb_le in Hlo. apply Z.ltb_lt in Hhi. unfold span_contains. simpl. lia.
@@ -859,7 +866,8 @@ Definition copy_memory (m : mem) (d s : ptr) (n : Z) : mem :=
   if n =? 0 then m else
   mkMem (fun a => if (ptr_addr d <=? a) && (a <? ptr_addr d + n)
     then m_bytes m (ptr_addr s + (a - ptr_addr d)) else m_bytes m a)
-    (m_regions m) (fun a => if memset_touched d n a then copy_slot m d s n a else m_aux m a).
+    (m_regions m) (fun a => if memset_touched d n a then copy_slot m d s n a else m_aux m a)
+    (after_range m d n).
 
 (** Lemma [copy_memory_result] proves that the explicit snapshot memory
     [copy_memory] satisfies [copy_result] for any initial memory m,
@@ -875,7 +883,7 @@ Proof.
       * intros a H. simpl. destruct ((ptr_addr d <=? a) && (a <? ptr_addr d + n)) eqn:Ha;
           [|reflexivity]. exfalso. apply H. unfold span_contains. simpl.
         apply andb_true_iff in Ha as [Hlo Hhi]. apply Z.leb_le in Hlo. apply Z.ltb_lt in Hhi. lia.
-      * intros a H. simpl. rewrite H. reflexivity.
+      * split; [|reflexivity]. intros a H. simpl. rewrite H. reflexivity.
     + split.
       * intros a H. unfold span_contains in H. simpl in H. simpl.
         assert ((ptr_addr d <=? a) && (a <? ptr_addr d + n) = true) as Ha.
@@ -892,7 +900,7 @@ Lemma copy_result_local : forall overlap m d s n m',
   copy_domain overlap m d s n -> copy_result m d s n m' ->
   local_effect [mkSpan s n; mkSpan d 0] [memset_root d n] [] [] m m'.
 Proof.
-  intros overlap m d s n m' (Hd & Hs & _) ((Hr & Hb & Ha) & Hbytes & Hslots).
+  intros overlap m d s n m' (Hd & Hs & _) ((Hr & Hb & Ha & Hatomic) & Hbytes & Hslots).
   pose proof (memset_root_writable _ _ _ _ Hd) as Hroot.
   assert (Hwrite : forall a, span_contains (memset_root d n) a ->
     write_authority [memset_root d n] [] m a).
@@ -1223,7 +1231,7 @@ Theorem memset_zero_invocation : forall world r args p c s m (w : world) trace e
 Proof.
   intros world r args p c s m w trace ending s' m' w' Hcall.
   destruct (memset_invocation _ _ _ _ _ _ _ _ _ _ _ _ Hcall)
-    as (_ & _ & q & v & n & Hargs & Hdomain & ((Hr & Hb & Ha) & _) & Hend).
+    as (_ & _ & q & v & n & Hargs & Hdomain & ((Hr & Hb & Ha & _) & _) & Hend).
   injection Hargs as <- <- <-. split; [exact Hend|]. split; [exact Hr|].
   intros a. split.
   - apply Hb. unfold span_contains. simpl. lia.

@@ -84,7 +84,7 @@ Example zero_size : let f := ir_fn{ "export" "empty"() -> (RClass L) {
   } } in
   let sy := Abi.module_symbols [IFunc f] in
   let s := mkMachine (fun _ => 128) (fun _ => false) (fun _ => 0) (fun _ => true) in
-  let m := allocated (mkMem (fun _ => 0) [] (fun _ => Values.CNone)) (local_req 0) 16 in
+  let m := allocated (mkMem (fun _ => 0) [] (fun _ => Values.CNone) (fun _ => None)) (local_req 0) 16 in
   let v := published s s 24 32 0 in
   exists pl rc, Abi.lower_function sy f = Some pl /\
     Amd64StaticUsesLines.allocated_context sy f pl = Some rc /\

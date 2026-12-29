@@ -19,7 +19,7 @@ Definition reader := ir_fn{ "export" "reader"(P %"box") -> RVoid {
 Definition ge := mkGenv [IFunc reader; IFunc inner] [] (fun _ _ => None).
 Definition heap := mkMem (fun x => if x =? 128 then 64 else 0)
   [mkRegion (Oid 128 O) 136 Heap Live; mkRegion (Oid 64 O) 64 Heap Freed]
-  (fun x => if x =? 128 then Obj (Oid 64 O) else CNone).
+  (fun x => if x =? 128 then Obj (Oid 64 O) else CNone) (fun _ => None).
 End LoadFreed.
 Import LoadFreed.
 

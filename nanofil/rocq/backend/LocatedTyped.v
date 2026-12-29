@@ -185,7 +185,7 @@ Definition program := [IFunc send; IFunc cp].
 Definition lo := allocated_layout (module_symbols program).
 Definition target_ptr := mkPtr 16 (Fn (TAtom "cp")).
 Definition ge := mkGenv program [(TAtom "cp",target_ptr)] (fun _ _ => None).
-Definition memory := mkMem (fun _ => 0) [] (fun _ => CNone).
+Definition memory := mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None).
 Definition args := [WPtr target_ptr].
 Definition entry := mkFrame send [(TAtom "p",WPtr target_ptr)] [] None (Enter (TAtom "entry") None).
 Definition initial := mkConfig entry [] memory 2.
@@ -288,7 +288,7 @@ Definition f := ir_fn{ "export" "f"() -> (RClass P) {
 } }.
 Definition ge := mkGenv [IFunc f] [] (fun _ _ => None).
 Definition initial := mkConfig (mkFrame f [] [] None (Enter (TAtom "entry") None))
-  [] (mkMem (fun _ => 0) [] (fun _ => CNone)) 1.
+  [] (mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None)) 1.
 Definition at_alloc := match step ge initial with Next c => c | _ => initial end.
 End EmptyObject.
 

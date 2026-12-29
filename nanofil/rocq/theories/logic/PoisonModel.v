@@ -400,6 +400,12 @@ Definition mem_no_store (pm : Z -> poison_byte) (a size : Z) : bool :=
 Definition mem_load_taint (pm : Z -> poison_byte) (a size : Z) : taint :=
   range_taint_nat pm a (Z.to_nat size).
 
+(** An atomic read can return an address from a box even after a
+    public scalar store replaces every primary byte. The byte labels
+    cannot tell us whether the boxed address is public. *)
+Definition pointer_address_taint (es : list effect) (t : taint) :=
+  if existsb (effect_eqb AtomicRead) es then taint_all else t.
+
 (** A store updates restrictions only within the range it writes. *)
 Definition mem_store_taint (pm : Z -> poison_byte) (a size : Z) (t : taint)
   : Z -> poison_byte :=
@@ -786,7 +792,7 @@ Definition let_tstep (pol : poison_policy) (ge : genv) (e : env)
           end
       | _ => TStuck "raw_load"
       end
-  | RawLoadPointer off _ =>
+  | RawLoadPointer off es =>
       match args with
       | [av] =>
           match value_x ge e A av, value_t te A av with
@@ -797,7 +803,7 @@ Definition let_tstep (pol : poison_policy) (ge : genv) (e : env)
               else
                 let addr := raw_address (ptr_addr p) off in
                 if mem_no_load (ps_mem ps) addr 8 then TFault PoisonLoad
-                else bind (WTPtr (mem_load_taint (ps_mem ps) addr 8) (ps_aux ps addr))
+                else bind (WTPtr (pointer_address_taint es (mem_load_taint (ps_mem ps) addr 8)) (ps_aux ps addr))
           | _, _ => TStuck "raw_load_pointer"
           end
       | _ => TStuck "raw_load_pointer"
@@ -1340,7 +1346,7 @@ Definition implicit_leak_ge : genv :=
 
 (** Memory containing `tbl` live at `[4096, 4224)`. *)
 Definition implicit_leak_mem : mem :=
-  mkMem (fun _ => 0) [mkRegion (global_id 4096) 4224 GlobalData Live] (fun _ => CNone).
+  mkMem (fun _ => 0) [mkRegion (global_id 4096) 4224 GlobalData Live] (fun _ => CNone) (fun _ => None).
 
 (** This helper builds the starting configuration for `implicit_leak(sec)`. *)
 Definition implicit_leak_cfg (sec : Z) : config :=
@@ -1592,7 +1598,8 @@ Proof.
     destruct (r_kind reg), (r_life reg); try (rewrite fold_none_opt in Hinv; discriminate Hinv).
     destruct (replace_region base (mkRegion base (addr base) Stack Freed) (m_regions m1)) as [rs|];
       [|rewrite fold_none_opt in Hinv; discriminate Hinv].
-    exact (IH pm paux (mkMem (m_bytes m1) rs (m_aux m1)) (mkMem (m_bytes m2) rs (m_aux m2)) m1' eq_refl Hmb Hma Hinv).
+    exact (IH pm paux (mkMem (m_bytes m1) rs (m_aux m1) (atomic_address m1))
+      (mkMem (m_bytes m2) rs (m_aux m2) (atomic_address m2)) m1' eq_refl Hmb Hma Hinv).
   - exact (IH pm paux m1 m2 m1' Hrg Hmb Hma Hinv).
 Qed.
 
@@ -1802,47 +1809,49 @@ Lemma pointer_load_effects_rel : forall m1 m2 pm paux addr es p1,
   (forall b, m_aux m1 b <> m_aux m2 b -> paux b = taint_all) ->
   pointer_load_effects m1 addr es = Some p1 ->
   exists p2, pointer_load_effects m2 addr es = Some p2 /\
-    word_rel (WTPtr (mem_load_taint pm addr 8) (paux addr)) (WPtr p1) (WPtr p2).
+    word_rel (WTPtr (pointer_address_taint es (mem_load_taint pm addr 8)) (paux addr)) (WPtr p1) (WPtr p2).
 Proof.
   intros m1 m2 pm paux addr es p1 Hmb Hma Hpl.
   unfold pointer_load_effects in *.
+  set (t := pointer_address_taint es (mem_load_taint pm addr 8)).
   assert (Hstep : forall st1 st2,
-    (ptr_addr (snd st1) <> ptr_addr (snd st2) -> mem_load_taint pm addr 8 = taint_all) /\
+    (ptr_addr (snd st1) <> ptr_addr (snd st2) -> t = taint_all) /\
     (fst st1 <> fst st2 -> paux addr = taint_all) /\
     (ptr_cap (snd st1) <> ptr_cap (snd st2) -> paux addr = taint_all) ->
-    forall xs r1,
+    forall xs, (In AtomicRead xs -> t = taint_all) -> forall r1,
       fold_left (fun st e => let* s := st in pointer_load_effect m1 addr s e) xs (Some st1) = Some r1 ->
       exists r2,
         fold_left (fun st e => let* s := st in pointer_load_effect m2 addr s e) xs (Some st2) = Some r2 /\
-        (ptr_addr (snd r1) <> ptr_addr (snd r2) -> mem_load_taint pm addr 8 = taint_all) /\
+        (ptr_addr (snd r1) <> ptr_addr (snd r2) -> t = taint_all) /\
         (fst r1 <> fst r2 -> paux addr = taint_all) /\
         (ptr_cap (snd r1) <> ptr_cap (snd r2) -> paux addr = taint_all)).
   { intros st1 st2 Hst xs. revert st1 st2 Hst.
-    induction xs as [|e xs IH]; intros [c1 q1] [c2 q2] (Ha & Hc & Hqc) r1 H1; cbn in *.
+    induction xs as [|e xs IH]; intros [c1 q1] [c2 q2] (Ha & Hc & Hqc) Hat r1 H1; cbn in *.
     - injection H1 as <-. exists (c2, q2). auto.
-    - destruct e; try (rewrite fold_none_opt in H1; discriminate H1); cbn in *.
+    - assert (Htail : In AtomicRead xs -> t = taint_all) by auto.
+      destruct e; try (rewrite fold_none_opt in H1; discriminate H1); cbn in *.
       + apply (IH (aux_at m1 addr, mkPtr (ptr_addr q1) (aux_at m1 addr))
                   (aux_at m2 addr, mkPtr (ptr_addr q2) (aux_at m2 addr)));
-          [cbn; repeat split; [exact Ha | apply Hma | apply Hma] | exact H1].
+          [cbn; repeat split; [exact Ha | apply Hma | apply Hma] | exact Htail | exact H1].
       + apply (IH (c1, mkPtr (ptr_addr q1) c1)
                   (c2, mkPtr (ptr_addr q2) c2));
-          [cbn; repeat split; [exact Ha | exact Hc | exact Hc] | exact H1].
-      + assert (Hld : load_bytes m1 addr 8 <> load_bytes m2 addr 8 -> mem_load_taint pm addr 8 = taint_all).
-        { intros Hne. destruct (range_load_rel_nat m1 m2 pm 8 addr Hmb) as [Hall | Htall]; [|exact Htall].
+          [cbn; repeat split; [exact Ha | exact Hc | exact Hc] | exact Htail | exact H1].
+      + assert (Hld : load_bytes m1 addr 8 <> load_bytes m2 addr 8 -> t = taint_all).
+        { intros Hne. unfold t, pointer_address_taint. destruct (existsb _ es); [reflexivity|].
+          destruct (range_load_rel_nat m1 m2 pm 8 addr Hmb) as [Hall | Htall]; [|exact Htall].
           exfalso. apply Hne, load_bytes_eq_on. exact Hall. }
         apply (IH (c1, mkPtr (load_bytes m1 addr 8) (ptr_cap q1))
                   (c2, mkPtr (load_bytes m2 addr 8) (ptr_cap q2)));
-          [cbn; repeat split; [exact Hld | exact Hc | exact Hqc] | exact H1].
-      + assert (Hld : load_bytes m1 addr 8 <> load_bytes m2 addr 8 -> mem_load_taint pm addr 8 = taint_all).
-        { intros Hne. destruct (range_load_rel_nat m1 m2 pm 8 addr Hmb) as [Hall | Htall]; [|exact Htall].
-          exfalso. apply Hne, load_bytes_eq_on. exact Hall. }
-        apply (IH (aux_at m1 addr, mkPtr (load_bytes m1 addr 8) (aux_at m1 addr))
-                  (aux_at m2 addr, mkPtr (load_bytes m2 addr 8) (aux_at m2 addr)));
-          [cbn; repeat split; [exact Hld | apply Hma | apply Hma] | exact H1]. }
+          [cbn; repeat split; [exact Hld | exact Hc | exact Hqc] | exact Htail | exact H1].
+      + apply (IH (aux_at m1 addr, mkPtr (atomic_addr m1 addr) (aux_at m1 addr))
+                  (aux_at m2 addr, mkPtr (atomic_addr m2 addr) (aux_at m2 addr)));
+          [cbn; repeat split; [intros _; apply Hat; auto | apply Hma | apply Hma] | exact Htail | exact H1]. }
   destruct (fold_left _ es (Some (CNone, mkPtr 0 CNone))) as [r1|] eqn:Ef1; [|discriminate Hpl].
   injection Hpl as <-.
   destruct (Hstep (CNone, mkPtr 0 CNone) (CNone, mkPtr 0 CNone)
-             ltac:(cbn; repeat split; congruence) es r1 Ef1) as (r2 & -> & Ha & _ & Hqc).
+             ltac:(cbn; repeat split; congruence) es ltac:(intros Hin; unfold t, pointer_address_taint;
+               rewrite (proj2 (existsb_exists _ _) (ex_intro _ AtomicRead (conj Hin eq_refl))); reflexivity)
+             r1 Ef1) as (r2 & -> & Ha & _ & Hqc).
   exists (snd r2). split; [reflexivity | split; assumption].
 Qed.
 
@@ -1875,7 +1884,7 @@ Proof.
       destruct (replace_region base (mkRegion base (addr base) Heap Freed) (m_regions m1)) as [rs|];
       try discriminate Hf;
       injection Hf as <- <-;
-      exists (mkMem (m_bytes m2) rs (m_aux m2)); cbn; auto.
+      exists (mkMem (m_bytes m2) rs (m_aux m2) (atomic_address m2)); cbn; auto.
 Qed.
 
 (** Shape lemma: scalar taints force related word lists to consist of

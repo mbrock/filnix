@@ -36,7 +36,7 @@ Theorem atomic_roots_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_co
   placed_at (output_lines os) pc (pointer_load_effect (rc_cx rc) b index AtomicRead ++ rflight_store rc d) ->
   (forall i, (pc < i <= pc+5)%nat -> cut i = false) ->
   (forall t more arr, let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
-    get_reg S64 RAX t = load_bytes m x 8 -> backed c t -> active_frame w md os a c s next t ->
+    get_reg S64 RAX t = atomic_addr m x -> backed c t -> active_frame w md os a c s next t ->
     retained_on w md c l t more ro arr -> demands w md K m ro t (lc_frame l) (get_reg S64 RBP t) [] ->
     suspended_demands w md c l t K ro -> mapped_slots w outer K m t -> lock_state w (bytes t) (tls outer) = released ->
     home_lower w more m ro t (get_reg S64 RDX t) (aux_at m x) ->

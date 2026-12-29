@@ -512,10 +512,12 @@ inst_result(store(Width, V, A), Ctx, Env, s(Mem0, Fuel), Result) :-
     value_x(AddrClass, A, Ctx, Env, Addr),
     store_res(Mode, Width, Mem0, Addr, X, Res, Mem),
     store_res_result(Res, Env, s(Mem, Fuel), Result).
-% One thread and no atomic boxes: an atomic pointer store is a pointer
-% store, and a fence does nothing observable.
-inst_result(atomic_store(p, V, A), Ctx, Env, S, Result) :- !,
-    inst_result(store(p, V, A), Ctx, Env, S, Result).
+inst_result(atomic_store(p, V, A), Ctx, Env, s(Mem0, Fuel), Result) :- !,
+    value_x(p, V, Ctx, Env, X),
+    value_x(p, A, Ctx, Env, ptr(Addr, Cap)),
+    access_res(Mem0, Addr, Cap, 8, write, 8, Check),
+    ( Check == ok -> pointer_store_effect(Addr, X, atomic_write, Mem0, Mem) ; Mem = Mem0 ),
+    store_res_result(Check, Env, s(Mem, Fuel), Result).
 inst_result(fence, _, Env, S, cont(Env, S)) :- !.
 % A vector's full-width check (docs/vector-access.md): in a Fil-C module
 % the access check of Size bytes, which writes nothing; in a plain one
@@ -895,8 +897,9 @@ kind_res(setjmp, setjmp(_), w, filc, [Buf, _], s(Mem0, Fuel), Res, s(Mem, Fuel))
     checked_res(Res0, 0, Res).
 kind_res(load, load(T), K, Mode, Args, S0, Res, S) :-
     load_op_res(T, K, Mode, Args, S0, Res, S).
-kind_res(atomic_load, atomic_load(p), K, Mode, Args, S0, Res, S) :-
-    load_op_res(p, K, Mode, Args, S0, Res, S).
+kind_res(atomic_load, atomic_load(p), p, filc, [ptr(A, Cap)], s(Mem0, Fuel), Res, s(Mem, Fuel)) :-
+    access_res(Mem0, A, Cap, 8, read, 8, Check),
+    ( Check == ok -> atomic_pointer(Mem0, A, P, Mem), Res = val(P) ; Res = Check, Mem = Mem0 ).
 kind_res(check, check(Lo, Hi, Rights, Align), a, filc, [ptr(A, Cap)],
          s(Mem, Fuel), Res, s(Mem, Fuel)) :-
     raw_address(A, Lo, B),
@@ -1212,14 +1215,26 @@ pointer_load_res(filc, [ptr(A, Cap)], s(Mem0, Fuel), Res, s(Mem, Fuel)) :-
 
 pointer_access_load(ok, Mem0, A, val(ptr(U, C)), Mem) :-
     load_res(filc, Mem0, A, 8, val(U), Mem),
-    Mem = mem(_, _, _, Aux),
-    (   get_assoc(A, Aux, C) -> true ; C = none ).
+    cell_lower(Mem, A, C).
 pointer_access_load(trap(Why), Mem, _, trap(Why), Mem).
 
+cell_lower(mem(_, _, _, Aux), A, C) :-
+    (   get_assoc(A, Aux, Slot)
+    ->  ( Slot = boxed(_, Lower) -> C = Lower ; C = Slot )
+    ;   C = none
+    ).
+
+% An integer store may have changed primary bytes since publication.
+% Only an atomic read or a pointer CAS uses the address in the box.
+atomic_pointer(Mem0, A, ptr(U, C), Mem) :-
+    Mem0 = mem(_, _, _, Aux),
+    (   get_assoc(A, Aux, boxed(Address, Lower))
+    ->  U = Address, C = Lower, Mem = Mem0
+    ;   pointer_access_load(ok, Mem0, A, val(ptr(U, C)), Mem)
+    ).
+
 % Execute the supplied pointer-access protocol. Its local state keeps
-% the aux word separate from the resolved lower and primary address;
-% only the completed load publishes a pointer. Aux contains abstract
-% capability identities, not native boxes, so resolution is identity.
+% the lower and primary address separate until the load completes.
 pointer_load_effects_res(ok, Effects, A, Mem0, val(P), Mem) :-
     foldl(pointer_load_effect(A), Effects,
           loaded(none, ptr(0, none), Mem0), loaded(_, P, Mem)).
@@ -1227,15 +1242,11 @@ pointer_load_effects_res(trap(Why), _, _, Mem, unchecked(Why), Mem).
 
 pointer_load_effect(A, aux_read, loaded(_, ptr(U, _), Mem),
                     loaded(C, ptr(U, C), Mem)) :-
-    Mem = mem(_, _, _, Aux),
-    ( get_assoc(A, Aux, C) -> true ; C = none ).
+    cell_lower(Mem, A, C).
 pointer_load_effect(_, lower_resolve, loaded(C, ptr(U, _), Mem),
                     loaded(C, ptr(U, C), Mem)).
-% Fil-C's helper reads the address and the lower (or the box's pair) as
-% one unit; with one thread that is aux_read then address_read.
-pointer_load_effect(A, atomic_read, L0, L) :-
-    pointer_load_effect(A, aux_read, L0, L1),
-    pointer_load_effect(A, address_read, L1, L).
+pointer_load_effect(A, atomic_read, loaded(_, _, Mem0), loaded(C, ptr(U, C), Mem)) :-
+    atomic_pointer(Mem0, A, ptr(U, C), Mem).
 pointer_load_effect(A, address_read, loaded(C, ptr(_, Lower), Mem0),
                     loaded(C, ptr(U, Lower), Mem)) :-
     load_res(filc, Mem0, A, 8, val(U), Mem).
@@ -1252,9 +1263,12 @@ pointer_store_effects_res(trap(Why), _, _, _, Mem, unchecked(Why), Mem).
 pointer_store_effect(_, _, aux_ensure, Mem, Mem).
 pointer_store_effect(_, _, lower_barrier, Mem, Mem).
 pointer_store_effect(_, _, rooted_reload, Mem, Mem).
-pointer_store_effect(A, P, atomic_write, Mem0, Mem) :-
-    pointer_store_effect(A, P, lower_write, Mem0, Mem1),
-    pointer_store_effect(A, P, address_write, Mem1, Mem).
+pointer_store_effect(A, ptr(U, C), atomic_write, mem(Bytes0, Rs, Next, Aux0),
+                     mem(Bytes, Rs, Next, Aux)) :-
+    int_is(Address, U mod (1 << 64)),
+    put_assoc(A, Aux0, boxed(Address, C), Aux),
+    le_bytes(8, Address, Written),
+    written_bytes(Written, A, Bytes0, Bytes).
 pointer_store_effect(A, ptr(_, C), lower_write,
                      mem(Bytes, Rs, Next, Aux0), mem(Bytes, Rs, Next, Aux)) :-
     stored_aux(cap(C), A, Aux0, Aux).
@@ -1275,10 +1289,9 @@ cas_res(T, K, E, N, A, Cap, s(Mem0, Fuel), Res, s(Mem, Fuel)) :-
 
 cas_checked(trap(Why), _, _, _, _, _, _, Mem, trap(Why), Mem).
 cas_checked(ok, p, _, ptr(EU, _), N, A, _, Mem0, val(ptr(U, C)), Mem) :-
-    pointer_access_load(ok, Mem0, A, val(ptr(U, C)), Mem1),
+    atomic_pointer(Mem0, A, ptr(U, C), Mem1),
     (   U =:= EU
-    ->  pointer_store_effect(A, N, lower_write, Mem1, Mem2),
-        pointer_store_effect(A, N, address_write, Mem2, Mem)
+    ->  pointer_store_effect(A, N, atomic_write, Mem1, Mem)
     ;   Mem = Mem1
     ).
 cas_checked(ok, T, K, E, N, A, Size, Mem0, Res, Mem) :-
@@ -1490,9 +1503,8 @@ extension(uw, X, S) :- int_is(S, X mod 4294967296).
 % to empty. Freed regions remain so zero-sized live objects and double
 % frees are distinguishable. No reclamation or address reuse is modeled.
 %
-% Aux is used in filc mode only: it maps an 8-aligned address to the
-% capability a store(p, ...) left there. An integer store leaves it alone, as
-% Fil-C's aux array does.
+% Aux maps an aligned address to a capability or a boxed address and
+% capability. An integer store leaves this entry alone.
 
 % free_res(+P, +Mem0, -Res, -Mem): the pinned runtime's free_with_checks,
 % object_for_deallocate and free_impl, for objects this interpreter owns.

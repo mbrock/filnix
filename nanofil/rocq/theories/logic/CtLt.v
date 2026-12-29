@@ -258,7 +258,7 @@ Proof. vm_compute. repeat split; reflexivity. Qed.
     and unsigned high-bit boundary cases while keeping every result tagged
     with [taint_all]. *)
 Example lt_masks :
-  let m := mkMem (fun _ => 0) [] (fun _ => CNone) in
+  let m := mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None) in
   let run a b := prun pol_strict ctlt_ge 20 cfg{ (lt_entry a b); mem: m; fuel: 100 }
     (mkPState lt_te [] (fun _ => pb_clean) (fun _ => taint_bot)) in
   run 0 0 = PDone (Ret (WInt 0)) [WTInt taint_all] /\

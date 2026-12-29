@@ -53,7 +53,7 @@ Definition write_machine dst src mark hole :=
 
 Definition write_dest := mkRegion (Oid 8192 O) 8208 Heap Live.
 Definition write_src := mkRegion (Oid 12288 O) 12296 Heap Live.
-Definition write_objects := mkMem zero_bytes [write_dest;write_src] (fun _ => CNone).
+Definition write_objects := mkMem zero_bytes [write_dest;write_src] (fun _ => CNone) (fun _ => None).
 
 Definition write_world dst src mark hole :=
   World (write_machine dst src mark hole) write_objects

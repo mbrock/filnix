@@ -134,7 +134,7 @@ Qed.
 
 Definition back_address (inside : bool) := if inside then 8192 else 8184.
 Definition half_data a := if a =? 8192 then 37 else if a =? 8200 then 95 else 0.
-Definition half_memory := mkMem half_data [mkRegion (Oid 8192 O) 8208 Heap Live] (fun _ => CNone).
+Definition half_memory := mkMem half_data [mkRegion (Oid 8192 O) 8208 Heap Live] (fun _ => CNone) (fun _ => None).
 Definition half_pointer a := WPtr (mkPtr a (Obj (Oid 8192 O))).
 Definition half_input inside := [(TAtom "p",half_pointer (back_address inside))].
 Definition half_initial inside :=

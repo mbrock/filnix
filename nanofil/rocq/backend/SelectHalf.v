@@ -65,7 +65,7 @@ Proof.
       rewrite Half in Pass. now injection Pass as <-.
     + exists false. split; [now rewrite (empty_access _ _ _ _ _ _ _ _ Found End (proj1 (proj1 Width)))|].
       set (single := mkRegion (global_id lw) lw GlobalData Freed).
-      set (physical := mkMem (m_bytes m) [single] (m_aux m)).
+      set (physical := mkMem (m_bytes m) [single] (m_aux m) (atomic_address m)).
       assert (Here : object_region (global_id lw) (m_regions physical) = Some single) by
         (unfold physical,single; cbn [object_region m_regions r_id]; now rewrite oid_eqb_refl).
       destruct (half_check_correct cx u physical (global_id lw) single true side n r al

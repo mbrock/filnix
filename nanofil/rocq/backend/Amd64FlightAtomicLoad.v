@@ -81,11 +81,11 @@ Proof.
   intros u Run Written Env Placed Now Operand.
   assert (Ready : access_res m addr c n rights al = Some ok ->
     origin_layout cx /\ call_origin rt cx origin /\ pointer_destination rc dst out slot /\
-    atomic_shadow cx u base addr (ptr_addr x) lower /\ atomic_load_contract rt cx u addr base origin).
-  { intro Pass. destruct (Valid Pass) as [Link [Dest [Slot Helper]]].
+    stable_shadow cx u m base addr (ptr_addr x) lower /\ atomic_load_contract rt cx u addr base origin).
+  { intro Pass. destruct (Valid Pass) as [Link [Dest [[Same Slot] Helper]]].
     pose proof (flight_home_keeps_words _ _ _ _ _ _ _ _ L Written) as Keep.
     destruct (atomic_pair_kept _ _ _ _ _ _ _ Keep Slot) as [_ [_ Shadow]].
-    exact (conj O (conj Link (conj Dest (conj Shadow (Helper u Run Written))))). }
+    exact (conj O (conj Link (conj Dest (conj (conj Same Shadow) (Helper u Run Written))))). }
   pose proof (allocated_atomic_load_pair ge cfg b rest j e1 m d q earlier side dst rt
     (advance hs (add_lines rc p d delta)) rc (i+1) u addr base c symbols origin out slot
     n rights al N Cover Env L E Placed Now Operand Ready nm_empty Fuse.proofs_empty) as Pair.
