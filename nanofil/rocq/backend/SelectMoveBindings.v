@@ -12,7 +12,7 @@ Import ListNotations.
 
 Definition typed pm n k := existsb (fun nk => name_eqb n (fst nk) && class_eqb k (snd nk)) (pm_temps pm).
 Definition supports pm p ph := let '(Phi d k pairs) := ph in
-  typed pm d k && match k with W | L | P => true | _ => false end &&
+  typed pm d k && match k with W | L | P | Single | Double => true | _ => false end &&
   match lookup p pairs with
   | Some (Tmp n) => (typed pm n k || (class_eqb k W && typed pm n L)) && physical_home (pm_home pm n) &&
       match k with P => match pm_lower pm n with HSlot _ => true | _ => false end | _ => true end
@@ -23,9 +23,9 @@ Definition requests pm p ph := let '(Phi d k pairs) := ph in
   let half := class_eqb k W in
   let pair := fun x y => (pm_home pm d,x) :: match k with P => [(pm_lower pm d,y)] | _ => [] end in
   match lookup p pairs with
-  | Some (Tmp n) => pair (if typed pm n k then Source half (pm_home pm n) else LowWord (pm_home pm n))
+  | Some (Tmp n) => pair (if typed pm n k then primary k (pm_home pm n) else LowWord (pm_home pm n))
       (Source false (pm_lower pm n))
-  | Some (Const z) => pair (Literal (Word half z)) (Literal NullLower)
+  | Some (Const z) => pair (match k with Single => SingleConstant z | _ => Literal (Word half z) end) (Literal NullLower)
   | _ => [] end.
 
 Definition same_request (a b : home * origin) : {a = b} + {a <> b}.
@@ -122,14 +122,15 @@ Proof.
          destruct (long_input _ _ _ Member E Long Real) as (i & Cell & _ & Bits).
          destruct I as [A|[]]. injection A as <- <-. split; [|discriminate].
          intros g. cbn [copied incoming encodes]. now rewrite Cell,Bits,wrap_wrap. }
-    apply member_class in Same. destruct (inputs _ _ _ _ _ Member E Same) as (x & R & V). destruct I as [A|A].
-    + injection A as <- <-. exact (primary_ok _ _ _ _ _ _ _ _ _ Rep Same Real R).
+    apply member_class in Same. destruct (inputs _ _ _ _ _ Member E Same) as (x & R & V & Class). destruct I as [A|A].
+    + injection A as <- <-. exact (primary_ok _ _ _ _ _ _ _ _ _ Rep Same Real R Class).
     + destruct k; try contradiction. destruct A as [A|[]]. injection A as <- <-.
       destruct (pm_lower pm n) as [|off|] eqn:L; try discriminate. pose proof R as Cell. unfold read_temp in Cell. rewrite L in Cell.
       destruct (st (pm_home pm n)) as [[addr| |]| |]; try discriminate. destruct (st (HSlot off)) as [| |cap] eqn:C; try discriminate.
       injection Cell as <-. split; [intros g;cbn [copied];now rewrite C|]. intros b B. cbn [copied] in B. rewrite C in B.
       injection B as <-. right. exists n,(mkPtr addr cap),off. split; [reflexivity|]. split; [exact Same|]. split; [eapply Need;eassumption|auto].
-  - destruct I as [A|A]; [injection A as <- <-;apply literal_ok|]. destruct k;try contradiction.
-    destruct A as [A|[]]. injection A as <- <-. apply literal_ok.
+  - destruct I as [A|A].
+    + injection A as <- <-. destruct k; try apply literal_ok. split; [reflexivity|discriminate].
+    + destruct k;try contradiction. destruct A as [A|[]]. injection A as <- <-. apply literal_ok.
 Qed.
 End Bindings.

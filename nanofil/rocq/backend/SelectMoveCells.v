@@ -11,7 +11,8 @@ Import ListNotations.
 Local Open Scope Z_scope.
 
 Definition copied (st : store) o := match o with
-  | Literal x => result x | Source _ g => st g
+  | Literal x => result x | Source _ g | SingleSource g => st g
+  | SingleConstant n => CWord (WInt (wrap S32 n))
   | LowWord g => CNarrow (wrap S32 (match st g with CWord (WInt i) => i | _ => 0 end)) end.
 
 Definition installed (st last : store) ops :=
@@ -52,16 +53,21 @@ Proof.
   pose proof (fits_cell x) as H. unfold bits in H. rewrite wrap_wider in H by (destruct (narrow x);cbn;lia). exact H.
 Qed.
 
+(** A single-precision number takes 32 bits, but its stack slot holds
+    64 bits. When a [[phi]] copies the number, the processor clears
+    the upper 32 bits so that the whole slot agrees with the value. *)
 Lemma primary_ok pm l rc s st u n k x : body pm rc s st u -> In (n,k) (pm_temps pm) ->
-  physical_home (pm_home pm n) = true -> read_temp pm st n k = Some x ->
-  licensed pm l s st u (Source (class_eqb k W) (pm_home pm n)).
+  physical_home (pm_home pm n) = true -> read_temp pm st n k = Some x -> word_at_class k x = Some x ->
+  licensed pm l s st u (primary k (pm_home pm n)).
 Proof.
-  intros Rep T Real Read. pose proof (encoding _ _ _ _ _ _ _ _ Rep T (or_introl eq_refl) Real) as Enc.
+  intros Rep T Real Read Class. pose proof (encoding _ _ _ _ _ _ _ _ Rep T (or_introl eq_refl) Real) as Enc.
   unfold read_temp in Read. split.
-  - intros h. cbn [copied incoming]. destruct k; cbn [class_eqb andb width]; try (rewrite full; exact Enc).
-    destruct (st (pm_home pm n)); try discriminate. cbn [encodes] in *.
-    destruct (SelectHomes.same_home h (pm_home pm n)); rewrite wrap_narrower by (cbn;lia); exact Enc.
-  - intros cap E. cbn [copied] in E. rewrite E in Read. destruct k; discriminate.
+  - intros h. destruct k; cbn [primary copied incoming class_eqb andb width]; try (rewrite full; exact Enc).
+    + destruct (st (pm_home pm n)); try discriminate. cbn [encodes] in *.
+      destruct (SelectHomes.same_home h (pm_home pm n)); rewrite wrap_narrower by (cbn;lia); exact Enc.
+    + destruct (st (pm_home pm n)) as [[i| |]| |]; try discriminate; try contradiction.
+      injection Read as <-. injection Class as Eq. cbn [encodes] in *. now rewrite Enc.
+  - intros cap E. destruct k; cbn [primary copied] in E; rewrite E in Read; discriminate.
 Qed.
 
 Lemma finish_cells pm lo l rc s st last u v ops results : lo_place lo (lf_fn (lc_frame l)) = pm ->

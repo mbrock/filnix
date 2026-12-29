@@ -15,15 +15,18 @@ Local Open Scope Z_scope.
 (** A [[phi]] that narrows a long integer to a word needs a 32-bit
     move even when the allocator gives the two names the same home.
     Only a word that was already narrow can skip that move. *)
-Inductive origin := Literal (x : literal) | Source (half : bool) (src : home) | LowWord (src : home).
+Inductive origin := Literal (x : literal) | Source (half : bool) (src : home) | LowWord (src : home)
+  | SingleSource (src : home) | SingleConstant (n : Z).
+Definition primary k h := match k with Single => SingleSource h | _ => Source (class_eqb k W) h end.
 Definition loc h := match h with HReg r => PmReg r | HSlot d => PmSlot d | _ => PmCycleTmp end.
 Definition move (op : home * origin) := let '(h,o) := op in match o with
   | Literal x => mkPMove (narrow x) false (loc h) (PsConst (number x))
-  | LowWord src => mkPMove true false (loc h) (PsLoc (loc src))
+  | SingleConstant n => mkPMove true false (loc h) (PsConst n)
+  | LowWord src | SingleSource src => mkPMove true false (loc h) (PsLoc (loc src))
   | Source half src => mkPMove (half && negb (SelectHomes.same_home h src)) false (loc h) (PsLoc (loc src)) end.
 Definition physical_home h := match h with HGhost _ _ => false | _ => true end.
 Definition real (op : home * origin) := physical_home (fst op) &&
-  match snd op with Source _ h | LowWord h => physical_home h | _ => true end.
+  match snd op with Source _ h | LowWord h | SingleSource h => physical_home h | _ => true end.
 
 Definition schedule pm ops lines :=
   let ms := map move ops in
@@ -45,7 +48,7 @@ Proof.
     apply in_map_iff in InM as ([g y] & <- & Member).
     apply Fresh. apply in_map_iff. exists (g,y). split; [|exact Member]. symmetry. apply loc_eq; [exact H|].
     destruct x,y; now symmetry.
-  - destruct h as [r|d|],x as [a|half [q|e|]|[q|e|]]; try discriminate.
+  - destruct h as [r|d|],x as [a|half [q|e|]|[q|e|]|[q|e|]|z]; try discriminate.
     all: cbn [map loc_read_in_pmoves move loc pmv_src pm_loc_eqb]; split; [exact Spare|constructor; [|exact Valid]].
     all: unfold pmove_wf; cbn [move loc pmv_dst pmv_src pmv_src_w]; split; [discriminate|exact I || discriminate].
 Qed.
@@ -53,7 +56,8 @@ Qed.
 Definition aligned h := match h with HSlot d => d mod 8 = 0 | HReg _ => True | _ => False end.
 Definition incoming s u h o := match o with
   | Literal x => bits x
-  | LowWord src => wrap S32 (SelectMoves.bits s u src)
+  | SingleConstant n => wrap S32 n
+  | LowWord src | SingleSource src => wrap S32 (SelectMoves.bits s u src)
   | Source half src => wrap (width (half && negb (SelectHomes.same_home h src))) (SelectMoves.bits s u src) end.
 
 Definition assigned_bits s u v ops :=
@@ -89,7 +93,7 @@ Proof.
     pose proof (find_pmove_dst_in _ _ (proj1 (proj2 Wf)) (in_map move _ _ I)) as Hit.
     replace (pmv_dst (move (h,o))) with (loc h) in Hit by now destruct o. rewrite Hit.
     apply forallb_forall with (x:=(h,o)) in Real; [|exact I].
-    apply andb_true_iff in Real as [_ G]. destruct o as [x|half g|g]; [destruct x as [[|] n|];reflexivity| |].
+    apply andb_true_iff in Real as [_ G]. destruct o as [x|half g|g|g|z]; [destruct x as [[|] n|];reflexivity| | | |reflexivity].
     all: assert (Src : pm_mach_env (snapshot u) (loc g) = SelectMoves.bits s u g) by
       (destruct g; try discriminate; [reflexivity|]; cbn [loc snapshot pm_mach_env pm_slot]; now rewrite (proj1 Frame)).
     all: unfold incoming; rewrite <- Src; cbn [move pmv_half pmv_src]; try reflexivity.

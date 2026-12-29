@@ -32,6 +32,13 @@ Definition truncate := [IFunc ir_fn{ "export" "low"() -> (RClass W) {
   @"entry": %"wide" : L = Add #4294967296, #37 => goto "join";
   @"join" [%"low" : W = phi("entry" => %"wide")]: => ret %"low"
 } }].
+
+Definition lanes := [IFunc ir_fn{ "export" "lanes"() -> RVoid {
+  @"entry": => goto "loop";
+  @"loop" [%"x" : Single = phi("entry" => #2147483648, "loop" => %"x");
+           %"y" : Double = phi("entry" => #4607182418800017408, "loop" => %"z");
+           %"z" : Double = phi("entry" => #0, "loop" => %"y")]: => goto poll "loop"
+} }].
 End MoveExamples.
 
 Definition new_edge md from dst src result cycle := match items md with
@@ -70,6 +77,21 @@ Example self_narrow ge : let md := MoveExamples.truncate in validated md /\
         match phis_env ge (b_phis b) (Some p) [(TAtom "wide",WInt 4294967333)] with
         | Some e => value_x ge e W (Tmp (TAtom "low")) = Some (WInt 37)
         | None => False end
+    | None => False end
+  | _,_ => False end.
+Proof. vm_compute. repeat split. Qed.
+
+(** The loop swaps two doubles and keeps a single-precision negative
+    zero in its slot. Dropping the first two moves would skip the
+    copy that clears the high half of that slot. *)
+Example floating_moves : let md := MoveExamples.lanes in validated md /\
+  match force_pieces (module_code_allocated md), items md with
+  | Some _, x :: _ => let pm := allocated_placement (fn x) (lowered x) (context x) in
+    let rc := context x in let dst := TAtom "loop" in let p := TAtom "entry" in
+    let lines := redge_moves rc dst (To dst) "j" in
+    match find_block dst (fn_blocks (fn x)) with
+    | Some b => edge_ok pm rc p (b_phis b) (redge_moves rc p (To dst) "j") = true /\
+        edge_ok pm rc dst (b_phis b) lines = true /\ edge_ok pm rc dst (b_phis b) (skipn 2 lines) = false
     | None => False end
   | _,_ => False end.
 Proof. vm_compute. repeat split. Qed.
