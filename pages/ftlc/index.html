@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Building Nix packages with FTLC · Filnix</title>
+<link rel="canonical" href="https://filnix.org/ftlc/">
+<meta name="description" content="Run Nixpkgs software built with FTLC, compare compile times and compression speeds, and see how a separate experiment adds Fil-C checks.">
+<meta property="og:title" content="Building Nix packages with FTLC">
+<meta property="og:description" content="How fast can FTLC build a C++ compressor, and how fast does the result run?">
+<meta property="og:image" content="https://filnix.org/ftlc/share.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&amp;family=Public+Sans:wght@100..900&amp;display=swap">
+<link rel="stylesheet" href="../style.css">
+<style>
+.intro, .timings { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 3rem; }
+.intro { align-items: center; }
+.intro h1 { margin-top: 0; }
+.intro pre { font-size: clamp(.72rem, 1.15vw, .89rem); }
+.intro pre code { font-size: inherit; }
+.intro figure { margin: 0; }
+.intro video { display: block; width: 100%; background: #101225; border-radius: 4px; }
+.intro figcaption { margin-top: .5rem; font-size: .85rem; color: var(--muted); }
+.explainer p { text-align: start; max-width: 72ch; }
+.timings { grid-template-columns: repeat(2,minmax(0,1fr)); }
+table { display: table; width: 100%; font-variant-numeric: tabular-nums; }
+caption { font-weight: 700; text-align: start; padding-bottom: .5rem; }
+th, td { border-bottom: 1px solid var(--rule); padding: .5rem .2rem; text-align: end; }
+th:first-child { text-align: start; }
+td:nth-child(2) { font-weight: 700; color: var(--accent); }
+@media (max-width: 850px) {
+  .intro, .timings { grid-template-columns: minmax(0,1fr); gap: 1.4rem; }
+  .intro figure { max-width: 26rem; margin: auto; }
+  .intro h1 { font-size: 1.9rem; }
+  table { font-size: .9rem; }
+}
+</style>
+</head>
+<body>
+<header class="library"><!-- the site's band: packages/site/chrome.py --></header>
+<div class="status"><div class="page-frame status-frame">
+  <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../explainers/">Explainers</a><span class="crumb-sep">›</span><span class="crumb current">FTLC</span></nav>
+  <span class="status-right"><a href="#fil-c">Fil-C experiment</a></span>
+</div></div>
+<main class="page-frame reading wide explainer">
+<div class="intro">
+  <div>
+    <h1>Building Nix packages with FTLC</h1>
+    <p><a href="https://github.com/rysana-os/ftlc">FTLC</a> is a C and C++ compiler with its own standard library and runtime. Filnix lets you use it in place of GCC to build packages from Nixpkgs on x86-64 Linux.</p>
+    <p>For example, <code>mawk</code> is an AWK interpreter written in C. With Nix flakes enabled, you can run the FTLC build without cloning Filnix:</p>
+    <pre><code>nix run github:mbrock/filnix#pkgsFtlc.mawk \
+  -- 'BEGIN { print 6 * 7 }'</code></pre>
+    <p>The interpreter should print <code>42</code>. To see how it drew the ring in the video, download <a href="ring.awk" download>ring.awk</a> and replace the quoted program with <code>-f ring.awk</code>. Each frame takes up 32 lines.</p>
+  </div>
+  <figure>
+    <video controls playsinline preload="none" width="1080" height="1080" poster="poster.jpg" src="pkgsFtlc.mp4" aria-label="An AWK animation and a comparison of FTLC and GCC building lzip"></video>
+    <figcaption><a href="pkgsFtlc.mp4" download>Download the 28-second video</a> (MP4).</figcaption>
+  </figure>
+</div>
+<h2>What changes in the build?</h2>
+<p>Nixpkgs supplies each package with a standard build environment called <code>stdenv</code>. The <a href="https://github.com/mbrock/filnix/blob/main/flake/ftlc.nix">pkgsFtlc package set</a> gives that environment an FTLC compiler for both C and C++. GCC still builds the tools that run during the build.</p>
+<p>FTLC links static executables. Its object files contain source that FTLC reads again when it links the program. A package that expects a shared library or an ordinary object file can fail even if its C code compiles.</p>
+<p>We tried 45 packages, mostly small command-line tools. Of those, 21 built with FTLC 0.5.3. We used <code>figlet</code> to draw text, <code>gifsicle</code> to resize a GIF and <code>cmark</code> to turn Markdown into HTML.</p>
+<p>Even GNU Hello failed. Its configure script rewrites a test source file between compilations, so FTLC rejects the earlier object when it tries to link the test. QuickJS asks for a shared library, and <code>tree</code> calls a function that FTLC’s headers don’t declare, <code>listxattr</code>.</p>
+<h2>How fast is it?</h2>
+<p>FTLC compiled and linked the C++ compressor lzip in 0.16 seconds. GCC took 3.34 seconds. The GCC executable then compressed our test file about 19 milliseconds faster.</p>
+<div class="timings">
+  <table>
+    <caption>Compile and link time (seconds)</caption>
+    <thead><tr><th>Package</th><th>FTLC</th><th>GCC</th><th>Fil-C</th></tr></thead>
+    <tbody>
+      <tr><th>lzip</th><td>0.161</td><td>3.337</td><td>6.332</td></tr>
+      <tr><th>clzip</th><td>0.217</td><td>3.733</td><td>6.560</td></tr>
+      <tr><th>ncompress</th><td>0.058</td><td>0.456</td><td>1.264</td></tr>
+    </tbody>
+  </table>
+  <table>
+    <caption>Compression time (milliseconds)</caption>
+    <thead><tr><th>Package</th><th>FTLC</th><th>GCC</th><th>Fil-C</th></tr></thead>
+    <tbody>
+      <tr><th>lzip</th><td>177</td><td>158</td><td>282</td></tr>
+      <tr><th>clzip</th><td>169</td><td>165</td><td>289</td></tr>
+      <tr><th>ncompress</th><td>110</td><td>100</td><td>186</td></tr>
+    </tbody>
+  </table>
+</div>
+<p>We used <a href="https://github.com/mbrock/filnix/tree/ad099b9922c499c15025c8af4279435f2f17ba43">this Filnix revision</a> with FTLC 0.5.3, GCC 16.2 and Fil-C on an x86-64 Linux VM. We gave Nix four cores and took the median of three fresh builds. We timed compilation and linking together because FTLC does much of its work at link time. We excluded downloads, configuration, tests and installation.</p>
+<p>Each compressor read the same 6.36 MiB GNU Hello 2.12.3 source tar archive. We used <code>-0</code> for lzip and clzip and the default for ncompress. After one warm-up we timed five runs and took the median. For each compressor, all three builds produced identical bytes and restored the original input.</p>
+<h2 id="fil-c">What does the Fil-C experiment change?</h2>
+<p>Programs built with <code>pkgsFtlc</code> run as ordinary native code without Fil-C memory checks. You can also build FTLC itself with Fil-C using <code>pkgsFilc.ftlc</code>. That protects the compiler while it runs. It still produces ordinary native code.</p>
+<p>A separate compiler, <a href="https://github.com/mbrock/filnix/tree/main/experiments/ftlc-nanofil"><code>ftlc-filc</code></a>, puts checks into the program it builds. Its experimental backend compiles C at <code>-O0</code> and emits x86-64 assembly. The staging Fil-C tools assemble and link it with the Fil-C runtime.</p>
+<p>In the <a href="https://github.com/mbrock/filnix/blob/main/experiments/ftlc-nanofil/demo.c">heap example</a>, the program allocates four integers and reads the last one. Give it an extra argument and it tries to read a fifth. The runtime stops the program at that read.</p>
+<p>The project also keeps a second backend built from <a href="../nanofil/">nanofil</a> as a reference for comparison. The direct FTLC backend has no independent safety proof.</p>
+</main>
+</body>
+</html>
