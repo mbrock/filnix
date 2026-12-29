@@ -1,0 +1,196 @@
+(** A named local needs a [[fresh]] base in the IR. The machine
+    initializes its [[frame]] directly, without asking the allocator.
+    This caller meets the entry conditions but leaves no zero byte
+    for the IR to allocate. *)
+From Stdlib Require Import List String ZArith Bool Lia.
+From Nanofil Require Import Term Syntax Values Memory Semantics.
+From Nanofil Require IRNotation.
+From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64File Amd64Compiled
+  Amd64AuditCompiler Amd64AuditInterface Amd64AuditWorld Gimso SelectDriver
+  SelectRuntime Amd64NativeHeap Amd64Machine Amd64Word Amd64Memory Amd64Procedure SelectRep SelectFootprint
+  SelectFunctionArgument Amd64ProcedureLoop Amd64Checks Amd64Step.
+From Backend Require SelectGetterExample.
+Import ListNotations Argument.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+Module Body.
+Import IRNotation.
+Definition f := ir_fn{ "export" "is_null"() -> (RClass L) { @"start": alloca "cell" 8 => ret #2 } }.
+End Body.
+Import Body.
+Definition md := [IFunc f].
+Definition listing := Eval vm_compute in match force_pieces (module_code_allocated md) with
+  | Some out => output_lines out | None => [] end.
+Definition dirty := mkMem (fun _ => 1) [] (fun _ => CNone).
+Definition spec : interface.
+Proof.
+  let value := eval vm_compute in (function_interface (module_symbols md) f) in
+  lazymatch value with Some ?x => exact x end.
+Defined.
+(** Both origin records count one local object. *)
+Definition s := mkMachine (regs Argument.s) (flags Argument.s)
+  (fun x => if x =? 1064 then 1 else if x =? 1320 then 1 else image x) (mapped Argument.s).
+Definition request := mkFunctionCall (symbol spec) f [] dirty s.
+
+(** The caller gives the function no pointers. Its state therefore
+    needs no heap objects, and no object constrains the unused bytes. *)
+Example admitted_call : SelectRuntime.ready model md request.
+Proof.
+  pose proof ready_function_argument as Old. constructor.
+  - split; [|split; [constructor|]].
+    2: { intros x i [E|[]] Found. injection E as <-.
+         change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }
+    split; [now left|].
+    exists spec, (Amd64AuditWorld.World s dirty (fun _ => false) (fun _ => CNone)).
+    split; [vm_compute; reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
+    split; [|split; [reflexivity|split; [intros i []|repeat split]]].
+    split.
+    + constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|left; vm_compute; easy|intros r []].
+    + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
+      exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
+      split; [intros; contradiction|]. split.
+      { destruct (no_frames model (fun _ => False) (fun _ => false) s dirty eq_refl
+          ltac:(intros b r Bad; contradiction)) as (Links & Frames & Roots & _ & Slots).
+        split; [exact Links|]. split; [exact Frames|]. split; [exact Roots|]. split; [intros p []|exact Slots]. }
+      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|intros x Meta b r Bad; contradiction]].
+      split.
+      2: { split; [|exact (proj2 (proj2 (initial_origins _ _ _ Old)))].
+           intros o info (key & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy. }
+      intros x [E|[]] which Kind. injection E as Eq. subst x.
+      destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;
+        [left; reflexivity| |right; left; reflexivity|];
+        intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split.
+  - split; [intros b r Bad; discriminate|]. intros x Fix. split; [|reflexivity].
+    change ((if x =? 1064 then 1 else if x =? 1320 then 1 else image x) = image x).
+    destruct (Z.eqb_spec x 1064), (Z.eqb_spec x 1320); unfold fixed in Fix; try lia; reflexivity.
+  - exact (function_space _ _ _ Old).
+  - intro x. change (0 <= 1 < 256). lia.
+  - split; intros b r Bad; discriminate.
+  - reflexivity.
+  - split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate].
+  - intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-.
+    destruct B as [<-|[]]. destruct I as [Bad|[]]. discriminate.
+  - exact (private_stable _ _ _ Old).
+  - exact (payload_stable _ _ _ Old).
+  - exact (pointer_stable _ _ _ Old).
+  - intros rt code a pc l name v mem _ (outputs & Build & Eq & _) Outside Reach Here Actual _ _ _.
+    assert (Code : code = listing) by (rewrite Eq; vm_compute in Build; injection Build as <-; reflexivity).
+    clear Eq. subst code.
+    assert (Bound : (pc <= 22)%nat).
+    { eapply (SelectGetterExample.getter_only a (fun p => (p <= 22)%nat) 22 22 request 18);
+        try reflexivity; [vm_compute; lia|vm_compute; repeat constructor|exact Outside|exact Reach]. }
+    do 23 (destruct pc as [|pc]; [injection Here as E; subst l;
+      destruct Actual as [[_ Form]|[addr [Decode _]]]; discriminate|]). lia.
+Qed.
+
+Example no_room : forall q base, 0 < req_extent q -> ~ fresh dirty q base.
+Proof.
+  intros q base Size (_ & _ & _ & _ & _ & Zero). destruct (Zero base ltac:(lia)) as [Bad _]. discriminate.
+Qed.
+
+(** Entering the first block succeeds. Its first instruction requests
+    eight bytes, but no choice of base can take the next step. *)
+Example blocked : validated md /\ compiles_to_amd64 md listing /\
+  forall ge, exists fr c k, call_frame f [] = Some fr /\
+    Semantics.step ge (mkConfig fr [] dirty (-1)) = Semantics.Next c /\
+    Semantics.step ge c = Fresh (local_req 8) k /\ forall t, ~ step_rel ge c t.
+Proof.
+  split; [vm_compute; reflexivity|]. split.
+  - eexists. split; [vm_compute; reflexivity|]. split; vm_compute; reflexivity.
+  - intros ge. do 3 eexists. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
+    intros t Move. inversion Move as [u v NextStep|u q k b Req Grant]; subst; [discriminate|].
+    injection Req as <- _. exact (no_room (local_req 8) b ltac:(vm_compute; easy) Grant).
+Qed.
+
+(** The linker puts the function object and its two origin records at
+    the addresses that the caller's runtime uses for them. *)
+Definition addr (pc : nat) := match pc with
+  | 64%nat => 4080 | 87%nat => 512 | 76%nat => 1024 | 102%nat => 768 | 91%nat => 1280
+  | _ => sample_address pc end.
+Definition index_of x := match x with
+  | 4080 => 64%nat | 512 => 87%nat | 1024 => 76%nat | 768 => 102%nat | 1280 => 91%nat
+  | _ => Z.to_nat ((x-4096)/256) end.
+Definition rt := mkLinkage (fun name => match label_pc listing name with
+  | Some pc => Some (addr pc) | None => symbol_address runtime name end)
+  (call_helper runtime) (helper_stop runtime).
+Definition link : addresses rt listing.
+Proof.
+  refine (Build_addresses rt listing addr (fun x => if (Nat.ltb (index_of x) (List.length listing) &&
+    (addr (index_of x) =? x)) then Some (index_of x) else None) _ _ (fun _ => None) _ _).
+  - intros pc Bound. assert (Check : forallb (fun i => (0 <=? addr i) && (addr i <? size_modulus S64))
+      (seq 0 (List.length listing)) = true) by (vm_compute; reflexivity).
+    apply forallb_forall with (x:=pc) in Check; [|apply in_seq; lia].
+    now rewrite andb_true_iff, Z.leb_le, Z.ltb_lt in Check.
+  - intros x pc. split.
+    + destruct (_ && _) eqn:Test; [|discriminate]. rewrite andb_true_iff, Nat.ltb_lt, Z.eqb_eq in Test.
+      intro Eq. injection Eq as E. now subst pc.
+    + intros [Bound <-]. assert (Check : forallb (fun i => Nat.eqb (index_of (addr i)) i)
+        (seq 0 (List.length listing)) = true) by (vm_compute; reflexivity).
+      apply forallb_forall with (x:=pc) in Check; [|apply in_seq; lia].
+      apply Nat.eqb_eq in Check. rewrite Check, Z.eqb_refl. apply Nat.ltb_lt in Bound. now rewrite Bound.
+  - discriminate.
+  - intros name pc At. cbn [rt symbol_address]. now rewrite At.
+Defined.
+
+Example linked : honest model rt.
+Proof.
+  constructor; try (unfold contract; intros; discriminate).
+  - intros n which o info [E|[E|[]]]; inversion E; subst; split; reflexivity.
+  - reflexivity.
+  - intros n b Found. destruct (pin _ _ Found) as [-> ->]. split; [reflexivity|exact fixed_header].
+  - intros v m [_ Keep]. exists 32. split; [reflexivity|]. split; [vm_compute; easy|].
+    apply all_mapped_spec. intros i I. change (0 <= i < 4) in I. apply Keep. unfold fixed. lia.
+  - exact (poll_ok _ _ linked_argument).
+  - exact (barrier_ok _ _ linked_argument).
+  - exact (stops _ _ linked_argument).
+  - exact (partial_ok _ _ linked_argument).
+  - exact (borrowed_ok _ _ linked_argument).
+  - exact (total _ _ linked_argument).
+Qed.
+
+Definition quiet (_ : nat) (_ : nat) : havoc := fun _ => false.
+Fixpoint run (n pc : nat) (v : machine) : option machine :=
+  match n with
+  | O => None
+  | S k => match nth_error listing pc with
+    | Some (Label (LSym _)) => run k (S pc) v
+    | Some (Ins op suf args) => match file_step link (quiet O pc) pc (Ins op suf args) v with
+      | Some (Go j,t) => run k j t
+      | Some (Halt (Procedure (Returned 0)),t) => Some t
+      | _ => None end
+    | _ => None end
+  end.
+
+Lemma executed n pc u tick v : arrives link quiet (call_label request) s tick pc u ->
+  run n pc u = Some v -> amd64_stops link request (Procedure (Returned 0)) v.
+Proof.
+  revert pc u tick. induction n as [|n IH]; intros pc u tick Reach; cbn [run]; [discriminate|].
+  destruct (nth_error listing pc) as [l|] eqn:Here; [|discriminate].
+  destruct l as [label|fixed|op suf args|dir]; try discriminate.
+  - destruct label; try discriminate. eapply IH. eapply at_label; eassumption.
+  - destruct (file_step _ _ _ _ _) as [[[j|why] t]|] eqn:Go; try discriminate.
+    + eapply IH. eapply at_next; eassumption.
+    + destruct why as [why| | | |]; try discriminate. destruct why as [[|p|p]| |]; try discriminate.
+      intro Eq. injection Eq as <-. exists quiet,tick,pc,u,op,suf,args. now repeat split.
+Qed.
+
+(** The processor initializes the local, restores the frame pointer
+    and returns two. The saved return address lies outside the file. *)
+Example machine_returns : returns_outside link request /\
+  exists v, amd64_stops link request (Procedure (Returned 0)) v /\ reg64_at v RDX = 2.
+Proof.
+  split; [reflexivity|].
+  assert (Result : match run 18 5 s with Some v => reg64_at v RDX = 2 | None => False end)
+    by (vm_compute; reflexivity).
+  destruct (run 18 5 s) as [v|] eqn:Run; [|contradiction]. exists v. split; [|exact Result].
+  eapply executed; [apply at_entry; reflexivity|exact Run].
+Qed.
+
+(** The arena records only heap objects. Ending a local's lifetime
+    still leaves a stack entry in the IR's history. *)
+Example no_stack_history : forall v m b r, arena_history v m ->
+  object_region b (m_regions m) = Some r -> r_kind r <> Stack.
+Proof.
+  intros v m b r H Found. destruct (arena_used _ _ H _ _ Found) as (_ & _ & ->). discriminate.
+Qed.

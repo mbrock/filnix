@@ -1,0 +1,11 @@
+<block id="b-2026-12-29-local-allocation-gap" kind="finding" actor="T-01a2bedd-d1c9-75cf-aa72-bca227e68fea" model="openai/gpt-6.3-astra" created="2026-12-29T05:43:59Z">
+  <title>The machine can initialize a local when the IR has no fresh address</title>
+  <about path="nanofil/rocq/backend/SelectLocalGap.v"/>
+  <about path="nanofil/rocq/backend/SelectRuntime.v"/>
+  <about path="nanofil/rocq/theories/core/Memory.v"/>
+  <tag name="formal"/>
+  <p>A function declares an eight-byte local and returns two. The validator accepts it. The AMD64 code clears the local and its shadow slots in the stack frame and returns two. The IR can enter the first block but cannot take its first instruction.</p>
+  <p>The IR needs eight consecutive zero bytes for the local. The caller has no objects and fills every byte with one. The entry checks accept this memory. When the runtime allocates a heap object, it guarantees a <concept ref="fresh">fresh address</concept> with zero bytes. The machine never asks the runtime for space in its own frame.</p>
+  <p>Even with zero bytes, the example arena cannot record the new object. Its history requires every registered object to be a live heap object. A local has kind <c>Stack</c>, even after the function returns.</p>
+  <p>Calling the function repeatedly poses another problem. The machine can reuse the same stack space on each call. The IR remembers every starting address after the function returns and cannot use it again. The current proof excludes functions that allocate named locals.</p>
+</block>

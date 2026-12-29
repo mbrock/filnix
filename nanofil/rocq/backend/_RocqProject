@@ -1224,6 +1224,7 @@ SelectInvoke.v
 SelectFamilies.v
 SelectForwardExample.v
 SelectFunctionArgument.v
+SelectLocalGap.v
 SelectFunctionGetExample.v
 SelectFunctionStore.v
 SelectReturnSize.v
