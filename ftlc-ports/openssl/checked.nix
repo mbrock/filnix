@@ -1,4 +1,9 @@
-{ ports, ... }:
+{
+  ports,
+  final,
+  prev,
+  ...
+}:
 with ports;
 [
   # FTLC's static libc always fails dlopen and dlsym. OpenSSL's no-module
@@ -24,9 +29,24 @@ with ports;
       # the same tag, even when they only include the public header.
       substituteInPlace include/openssl/bio.h.in \
         --replace-fail 'struct bio_addrinfo_st BIO_ADDRINFO;' 'struct addrinfo BIO_ADDRINFO;'
+      # Subtract the misalignment so the aligned address keeps the capability
+      # that rounding through an integer would drop.
+      substituteInPlace crypto/mem.c \
+        --replace-fail 'ret = (void *)((uintptr_t)ret & (uintptr_t)(~(alignment - 1)));' \
+          'ret = (char *)ret - ((uintptr_t)ret & (alignment - 1));'
       # FTLC assigns a different ID to each translation unit's anonymous u128.
       substituteInPlace include/crypto/modes.h \
         --replace-fail 'GCM definitions */ typedef struct {' 'GCM definitions */ typedef struct ossl_gcm_u128 {'
     '';
+    # The command never enables the secure heap, so its suite does not cover
+    # the guarded and locked mapping that holds private keys.
+    preCheck = (old.preCheck or "") + ''
+      make -j$NIX_BUILD_CORES test/secmemtest
+      test/secmemtest
+    '';
   }))
 ]
+# The small collector does not support threads.
+++ prev.lib.optional (prev.lib.hasInfix "fil-ftlc-small" final.stdenv.cc.name) (
+  configure "no-threads"
+)
