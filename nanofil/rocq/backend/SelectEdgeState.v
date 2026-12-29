@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics Dominance Walk.
 From Backend Require Import Asm Plan Layout Regs Amd64Machine Amd64StaticUsesLines Amd64File Amd64AuditCompiler
   Located LocatedAllocation LocatedCuts Gimso SelectRep SelectCopy SelectJump SelectFragment SelectDriver
   SelectInv SelectRetained SelectRuntime SelectFlow SelectLiveness SelectPhiBindings SelectRuntimePoll
-  SelectSpill SelectPhiLiteral SelectMemoryALU SelectFlightInputs SelectWindows.
+  SelectSpill SelectPhiMoves SelectMemoryALU SelectFlightInputs SelectWindows.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -63,13 +63,6 @@ Proof.
     exact Ready|exact Path|exact Steps|exact Flow|exact (here _ _ _ _ _ _ _ _ State)|exact New|exact Meta|reflexivity|exact Old].
 Qed.
 
-(** A constant pointer has no authority over memory. The check
-    requires a separate write of zero to its [[lower]] slot. *)
-Definition literal_edge pm p ps lines :=
-  let ops := flat_map (assignments pm p) ps in
-  forallb (constants pm p) ps && separate (map fst ops) &&
-    (if same_lines lines (flat_map literal_lines ops) then true else false).
-
 (** The trace ends before the processor tests the thread flags or
     jumps to the target. The located step can therefore account for
     either the fast path or the register losses on the slow path. *)
@@ -81,7 +74,7 @@ Lemma edge_trace w md os rt (a : addresses rt (output_lines os)) ge c s x st loc
   program_ok md ge -> SelectRuntime.ready w md c -> In x (items md) -> find_block dst (fn_blocks f) = Some target ->
   fuel < 0 -> (forall b, point <> Enter b None) -> reached md ge c curr -> local_path ge lo [] curr entry ->
   active_frame w md os a c s curr u -> resident w md c curr u -> backed c u ->
-  literal_edge pm p (b_phis target) lines = true ->
+  edge_ok pm (context x) p (b_phis target) lines = true ->
   exists post, trace a c lo curr lines u post /\ forall v, post v -> exists last,
     backed c v /\ active_frame w md os a c s (exec last) v /\ resident w md c (exec last) v /\
     forall out, loses (if polls_into f p dst then lo_poll lo f else nothing) last out -> lstep ge lo entry (exec out).
@@ -90,29 +83,12 @@ Proof.
   destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At. fold f in Plan,Ctx,At.
   assert (Place : lo_place lo f = pm).
   { unfold lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
-  assert (Decl : NoDup (map fst (pm_temps pm))) by (apply (valid_function_temps md _ (proj1 Program) At)).
-  assert (Rep : body pm (context x) s st u).
-  { destruct (here _ _ _ _ _ _ _ _ State) as (pl & rc & P0 & C0 & Body). cbn [curr lc_frame lf_fn lf_store] in P0,C0,Body.
-    rewrite Plan in P0. injection P0 as <-. rewrite Ctx in C0. injection C0 as <-. now rewrite <- Place. }
-  assert (Free : frame_slots pm (context x) s u).
-  { intros d k off T H. exact (slots _ _ _ _ _ _ _ _ State _ _ d k off Plan Ctx T H). }
-  set (ps := b_phis target) in *.
-  assert (Moves : exists post, trace a c lo curr lines u post /\ forall v, post v -> exists last e,
-    body pm (context x) s last v /\ Amd64Machine.mapped v = Amd64Machine.mapped u /\ local_bytes s u v /\ inherits st last /\
-    slot_flow lo s curr u last v (pointers ps) /\ phis_env ge ps (Some p) (view pm st) = Some e /\
-    writes pm (map Single.phi_name ps) (view pm st) e st last).
-  { unfold literal_edge in Check. cbn zeta in Check. rewrite !andb_true_iff in Check. destruct Check as [[All Sep] Eq].
-    destruct (same_lines _ _) as [Code|]; [subst lines|discriminate].
-    eexists. split; [exact (literals a c lo curr pm (context x) s (bounds_at _ _ _ _ _ _ _ _ State) _ st u Rep
-      (proj1 (separate_ok _ Sep)) (literal_homes _ _ _ All _ _ _ _ _ _ Ctx eq_refl Free Sep))|].
-    intros v (last & Frame & Mapped & Private & Done).
-    destruct (constant_flow _ _ _ All lo s curr st last u v Place Done) as [Keep Flow].
-    destruct (constant_writes _ _ _ All ge s st last u v Decl Done) as (e & Phis & Writes).
-    exists last,e. repeat first [assumption | split]. }
-  destruct Moves as (post & Trace & End). exists post. split; [exact Trace|]. intros v Done.
+  destruct (edge_moves w md os rt a ge c s x st locals cs p dst m fuel target u point lines
+    Program Ready X Found Path Jump State Check) as (post & Trace & End).
+  exists post. split; [exact Trace|]. intros v Done.
   destruct (End v Done) as (last & e & Frame & Mapped & Private & Keep & Flow & Phis & Writes).
   exists last. split; [unfold backed; now rewrite Mapped|].
-  rewrite <- Place in Phis,Writes,Frame.
+  fold f pm in Phis,Writes,Frame. rewrite <- Place in Phis,Writes,Frame.
   pose proof (enter_written md ge f st locals cs p dst m fuel target last last e Neg Found Phis Writes (loses_same _ _)) as Step.
   assert (New : SelectRep.active md s (exec last) v) by (exists (lowered x),(context x); exact (conj Plan (conj Ctx Frame))).
   assert (Eff : private_effect s curr u (exec last) v).

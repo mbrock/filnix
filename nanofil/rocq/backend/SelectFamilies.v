@@ -17,7 +17,7 @@ From Backend Require SelectRuntime SelectGate SelectSegmentsExample SelectCall S
 From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCount SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectDivide SelectFloat SelectTruncate
   SelectTyped SelectBranch SelectGoto SelectPhi SelectLoadForm SelectLoad SelectStoreForm SelectStore SelectSpan SelectUnsigned SelectRestore SelectFence SelectUnreachable.
 From Backend Require SelectRoutes SelectFused SelectPair SelectFlags EmitOps Amd64EmitFusion SelectReport Amd64EmitListing.
-From Backend Require SelectPollStep SelectPollRun SelectPollPath SelectPollWindow SelectRetained SelectEdgeState.
+From Backend Require SelectPollStep SelectPollRun SelectPollPath SelectPollWindow SelectRetained SelectEdgeState SelectPhiMoves.
 From Backend Require SelectPointerForm SelectPointerLoad SelectConstPhi SelectAddress SelectWiden SelectPredicate.
 From Backend Require SelectBinaryFloat SelectSign SelectParity.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
@@ -240,7 +240,7 @@ Definition checked_edge x eb t tag := simple_edge x eb t tag || match t with
     | Some b => let pm := placement_of x in let rc := context x in let p := eb_label eb in
         SelectPhi.complete pm rc p (b_phis b) &&
         SelectGoto.checked_moves (SelectPhi.moves_for pm rc p (b_phis b)) (redge_moves rc p t tag) ||
-        SelectEdgeState.literal_edge pm p (b_phis b) (redge_moves rc p t tag)
+        SelectPhiMoves.edge_ok pm rc p (b_phis b) (redge_moves rc p t tag)
     | None => false end
   | Poll dst => SelectPollStep.accepts_edge x (eb_label eb) dst tag end.
 
@@ -2327,6 +2327,17 @@ Example literal_arms : let file := [IFunc ir_fn{ "export" "choose"(W %"x") -> (R
   @"start": => br %"x" ? "yes" : poll "loop";
   @"yes" [%"a" : P = phi("start" => #4294967297)]: => ret %"a";
   @"loop" [%"b" : P = phi("start" => #1, "loop" => #2)]: => goto poll "loop"
+} }] in validated file /\ existsb fam_branch (items file) = true /\ existsb SelectPollStep.accepts (items file) = true.
+Proof. vm_compute. now repeat split. Qed.
+
+(** The first branch copies a pointer and a constant into the loop.
+    Each iteration swaps the two pointers before the processor
+    checks whether the collector needs to run. *)
+Example pointer_arms : let file := [IFunc ir_fn{ "export" "swap"(W %"flag", P %"a") -> RVoid {
+  @"start": => br %"flag" ? "loop" : "exit";
+  @"exit": => ret void;
+  @"loop" [%"x" : P = phi("start" => %"a", "loop" => %"y");
+           %"y" : P = phi("start" => #7, "loop" => %"x")]: => goto poll "loop"
 } }] in validated file /\ existsb fam_branch (items file) = true /\ existsb SelectPollStep.accepts (items file) = true.
 Proof. vm_compute. now repeat split. Qed.
 
