@@ -1,6 +1,9 @@
 { ports, ... }:
 with ports;
 [
+  # Native libc cannot call back into the shell's checked getenv.
+  (removeConfigureFlag "bash_cv_getenv_redef=yes")
+  (configure "bash_cv_getenv_redef=no")
   # Checked FTLC compares the signedness of arguments and results across
   # translation units. Match the shared prototypes to the implementations.
   (use (old: {

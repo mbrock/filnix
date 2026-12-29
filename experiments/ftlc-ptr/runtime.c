@@ -1620,11 +1620,15 @@ PZ_PATHS(symlink)
 PZ_PATHS(rename)
 #undef PZ_PATHS
 
-int __pz_os_mknod(const char *path, unsigned mode, unsigned long dev, void *d) {
+int __pz_os_mknodat(int fd, const char *path, unsigned mode, unsigned long dev, void *d) {
     char *s = __pz_text(d, path);
-    int status = mknod(s, mode, dev);
+    int status = mknodat(fd, s, mode, dev);
     free(s);
     return status;
+}
+
+int __pz_os_mknod(const char *path, unsigned mode, unsigned long dev, void *d) {
+    return __pz_os_mknodat(-100, path, mode, dev, d);
 }
 
 int __pz_os_fchmodat(int fd, const char *path, unsigned mode, int flags, void *d) {
@@ -1915,6 +1919,11 @@ int __pz_os_posix_spawn(int *pid, const char *path, const posix_spawn_file_actio
     __pz_drop_vector(vars);
     if (!rc && pid) __pz_commit(pd, pid, &child, sizeof child);
     return rc;
+}
+
+int __pz_os_setgroups(unsigned long n, const unsigned *groups, void *d) {
+    if (n && n > __pz_room(d, groups, 0) / sizeof *groups) __builtin_trap();
+    return setgroups(n, groups);
 }
 
 int __pz_os_getgroups(int n, unsigned *groups, void *d) {
@@ -2350,12 +2359,16 @@ int __pz_os_select(int n, fd_set *r, fd_set *w, fd_set *e, struct timeval *tv,
     return rc;
 }
 
-int __pz_os_pipe(int *fds, void *d) {
+int __pz_os_pipe2(int *fds, int flags, void *d) {
     int pair[2];
     __pz_output(d, fds, sizeof pair);
-    int status = pipe(pair);
+    int status = pipe2(pair, flags);
     if (!status) __pz_commit(d, fds, pair, sizeof pair);
     return status;
+}
+
+int __pz_os_pipe(int *fds, void *d) {
+    return __pz_os_pipe2(fds, 0, d);
 }
 
 int __pz_os_waitpid(int pid, int *status, int options, void *d) {
@@ -2932,6 +2945,41 @@ void __pz_os_funlockfile(FILE *fp, void *fd) {
     __pz_drop_stream((long)fp);
 }
 
+// Match the plain port's gnulib stream operations without exposing the
+// stream table or its native buffers to checked callers.
+unsigned long __freadahead(FILE *fp) {
+    unsigned fd = fileno(fp);
+    if (!fd) return __ftl_ilen - __ftl_ipos;
+    if (fd < 3 || fd >= 256) return 0;
+    struct __ftl_stream *s = &__ftl_files[fd];
+    long end = s->boff + s->len;
+    return s->boff <= s->pos && s->pos < end ? end - s->pos : 0;
+}
+
+int __freading(FILE *fp) {
+    unsigned fd = fileno(fp);
+    if (fd < 3 || fd >= 256) return fd == 0;
+    struct __ftl_stream *s = &__ftl_files[fd];
+    return s->readable && !s->wn && (s->len || s->eof || (fcntl(fd, 3) & 3) == 0);
+}
+
+void __fseterr(FILE *fp) {
+    unsigned fd = fileno(fp);
+    if (fd < 3) __ftl_std_err |= 1 << fd;
+    else if (fd < 256) __ftl_files[fd].err = 1;
+}
+
+void __fpurge(FILE *fp) {
+    unsigned fd = fileno(fp);
+    if (!fd) __ftl_ipos = __ftl_ilen;
+    else if (fd == 1) __ftl_olen = __ftl_osynced = 0;
+    else if (fd >= 3 && fd < 256) {
+        struct __ftl_stream *s = &__ftl_files[fd];
+        s->pos += __freadahead(fp);
+        s->len = s->wn = s->ungot = 0;
+    }
+}
+
 #define PZ_STREAM(type, fn) type __pz_os_##fn(FILE *fp, void *fd) { \
     struct __ftl_flock *l = __pz_claim(fp); type r = fn(fp); __pz_unclaim(fp, l); return r; }
 PZ_STREAM(int, fclose)
@@ -2942,6 +2990,8 @@ PZ_STREAM(int, fgetc)
 PZ_STREAM(int, getc)
 PZ_STREAM(int, getc_unlocked)
 PZ_STREAM(unsigned long, __fpending)
+PZ_STREAM(unsigned long, __freadahead)
+PZ_STREAM(int, __freading)
 PZ_STREAM(long, ftell)
 PZ_STREAM(long, ftello)
 #undef PZ_STREAM
@@ -2957,11 +3007,12 @@ int __pz_os_fileno(FILE *fp, void *fd) {
     if ((unsigned long)fp - 1 >= 256) __builtin_trap();
     return fileno(fp);
 }
-void __pz_os_clearerr(FILE *fp, void *fd) {
-    struct __ftl_flock *l = __pz_claim(fp);
-    clearerr(fp);
-    __pz_unclaim(fp, l);
-}
+#define PZ_STREAM_VOID(fn) void __pz_os_##fn(FILE *fp, void *fd) { \
+    struct __ftl_flock *l = __pz_claim(fp); fn(fp); __pz_unclaim(fp, l); }
+PZ_STREAM_VOID(clearerr)
+PZ_STREAM_VOID(__fseterr)
+PZ_STREAM_VOID(__fpurge)
+#undef PZ_STREAM_VOID
 void __pz_os_rewind(FILE *fp, void *fd) {
     struct __ftl_flock *l = __pz_claim(fp);
     rewind(fp);
