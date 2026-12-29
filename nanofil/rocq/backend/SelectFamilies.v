@@ -24,7 +24,8 @@ From Backend Require SelectForwardForm SelectForward.
 From Backend Require SelectBinaryFloat SelectSign SelectParity.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
 From Backend Require SelectAllocForm SelectAllocRun SelectOutermost SelectWideReturn SelectLifetime.
-From Backend Require Import SelectInvoke SelectCallee SelectDirect.
+From Backend Require Import SelectInvoke SelectCallee SelectDirect SelectReservation.
+From Backend Require SelectTransmit.
 From Backend Require SelectResult.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -286,9 +287,6 @@ Definition argument_ok x a := match a with
   | Arg P v => pointer_source x v
   | _ => false end.
 
-Definition packet_ok x args := Nat.leb (List.length (Abi.fast_args args)) (List.length SelectPacket.bank) &&
-  forallb (argument_ok x) args.
-
 Definition destination_ok x d := match d with
   | SelectResult.Pair n => match nm_find n (rc_reg (context x)) with
     | Some r => same_home (pm_home (placement_of x) n) (HReg r) && has_temp x n P &&
@@ -306,9 +304,9 @@ Definition fam_call md x := match action x with
     | Some (_,d,name,sig,args),Some b,[] =>
       let rc := context x in
       let target := if private_callee rc name then private_label (name_text name) else impl_symbol sig (name_text name) in
-      rc_framed rc && (depth rc mod 16 =? 0) && destination_ok x d && packet_ok x args &&
+      rc_framed rc && (depth rc mod 16 =? 0) && destination_ok x d && forallb (argument_ok x) args &&
         source_ok (SelectDirect.call_suffix b eb off) (SelectResult.result_binding rc d) name args &&
-        scalar_target md target name args (SelectResult.result_type rc d)
+        scalar_target md (private_callee rc name) target name args (SelectResult.result_type rc d)
     | _,_,_ => false end
   | _ => false end.
 
@@ -2103,7 +2101,6 @@ Proof.
   set (call := Call (SelectResult.result_binding rc d) (Global name) args) in *.
   pose proof (local_locations ge lo [] (fn x) st [] cs (b_label b) lead (call::rest) (b_jump b) m fuel Skip) as Loc.
   destruct (carry_path _ _ _ _ _ _ _ Valid Plain Reads Env Ready Path Loc) as [AtCall _].
-  unfold packet_ok in Input. apply andb_true_iff in Input as [Fits Input]. apply Nat.leb_le in Fits.
   set (roots := fun lw cap => forall K ro, SelectRetained.active_demands w md c
       (at_inst (fn x) st [] cs (b_label b) (lead ++ call::rest) (b_jump b) m fuel) u K ro ->
       SelectRuntime.home_lower w K m ro u lw cap).
@@ -2133,20 +2130,24 @@ Proof.
       Used (here _ _ _ _ _ _ _ _ State) (Typed _ _ Ready AtCall)) as [z Word].
     do 2 eexists. eapply SelectPacket.integer; [exact Word|exact RestArgs]. }
   destruct (Packet args (incl_refl _) Input) as (xs & zs & Given).
-  destruct (SelectPacket.packed_size _ _ _ _ _ _ _ _ Given) as [Count Length]. rewrite Length in Fits.
-  set (prepared := SelectPacket.place SelectPacket.bank zs u).
-  assert (Word : SelectCall.sent rc s u (view (lo_place lo (fn x)) st) args xs prepared)
-    by (exists roots,zs; now split).
-  destruct (target_spec _ _ _ _ _ Callee) as (g & pl & ctx & Find & Simple & Lower & Alloc & Params & Ret & Label & Shim).
+  destruct (SelectPacket.packed_size _ _ _ _ _ _ _ _ Given) as [Count Length].
+  assert (Types : Forall (fun w => word_class w = W \/ word_class w = L) (Abi.fast_args args)).
+  { clearbody roots. clear -Given. induction Given; [constructor|destruct half|]; unfold Abi.fast_args in *; cbn; repeat (apply Forall_cons; [cbn; auto|]); auto. }
+  assert (Kinds : Forall (fun w => float_class (word_class w) = false) (Abi.fast_args args)).
+  { eapply Forall_impl; [|exact Types]. intros w' [->| ->]; reflexivity. }
+  unfold invoke in Code. clear invoke. rewrite SelectTransmit.transmit_lines,<- app_assoc in Code by exact Types.
+  set (invoke := SelectTransmit.transmit rc private (Abi.fast_args args) target) in *.
+  set (pop := reservation (Abi.fast_args args)) in *.
+  destruct (target_spec _ _ _ _ _ _ Callee) as (g & pl & ctx & Find & Simple & Lower & Alloc & Params & Ret & Label & PacketTest).
   destruct (body_target os md ge _ _ _ _ (proj1 Env) Built Unique Find Simple Lower Alloc)
     as (Found & j & Y & Listed & Target & EntryAt & Boundary).
   set (body := Item j g pl ctx (if has_private_entry (entry_plan g pl) then PrivateEntry else SelectDriver.Entry)) in *.
   rewrite Label in Target.
   destruct (exit_link _ _ _ (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) Linked) as (_ & q & Slot & _).
-  destruct (scalar_resume os md x rc private target _ d q args xs _ _ _ _ Word Slot Reg Target EntryAt Code) as [Len Returns].
+  destruct (scalar_resume os md x rc private target _ d q (Abi.fast_args args) Slot Reg Target EntryAt Code) as [Len Returns].
   rewrite Len in Returns. pose proof (position_lines _ _ _ _ _ List _ _ _ Pos) as Placed.
   rewrite Rest in Real.
-  destruct (call_window os md x ord eb b pre group post off op d invoke st [] cs 0 Built X List Act B E Align Prefix Pick Real Code Returns Placed)
+  destruct (call_window os md x ord eb b pre group post off op d invoke st [] cs pop Built X List Act B E Align Prefix Pick Real Code Returns Placed)
     as (Here & Inside & Suffix & Window & Site).
   rewrite <- Rest in Window,Site. fold invoke in Len. rewrite <- Len in Inside,Suffix,Window,Site.
   assert (Older : SelectSuspended.call_suffix (mkLFrame (fn x) st [] None (Exec (b_label b) rest (b_jump b)))).
@@ -2157,29 +2158,48 @@ Proof.
   rewrite <- Pm in Home.
   pose proof (checked_entry _ _ _ _ _ (checked _ _ _ All Y) ltac:(destruct (has_private_entry _); auto)) as Ok.
   destruct (entry_spec _ _ _ Ok) as (first & bs & im & Blocks & _ & Empty & Protocol & _ & Fixed & _ & _ & _ & _ & Image & Saves & TargetOrigin & Inputs).
+  assert (Floor : limit (call_machine c) <= stack u).
+  { rewrite <- (proj2 (bounds_at _ _ _ _ _ _ _ _ State)).
+    destruct (here _ _ _ _ _ _ _ _ State) as (p & r & P & R & StateBody).
+    pose proof (area _ _ _ _ _ _ _ _ State _ _ P R) as Area.
+    rewrite (proj1 (proj2 (body_frame _ _ _ _ _ StateBody))). exact (exit_limit _ _ _ Area). }
+  destruct (reservation_size _ Kinds) as (Formula & _ & Nonneg & _). fold pop in Formula,Nonneg.
+  assert (TargetFacts : ((List.length zs <= 4)%nat \/ private = direct_mode md g) /\
+    0 <= pop <= stack_slack - 16 /\ depth ctx + 8 <= stack u - pop - 8 /\
+    exists image, direct_image g pl ctx = Some image /\ direct_check md g pl ctx image = true).
+  { destruct (packet_target_spec _ _ _ _ _ _ PacketTest) as [[Short Shim]|(Mode & Bound & Direct)].
+    - assert (Zero : pop = 0) by (rewrite Formula; replace (List.length (Abi.fast_args args) - 4)%nat with 0%nat by lia; reflexivity).
+      split; [left; lia|]. split; [unfold stack_slack; lia|]. split.
+      + pose proof (proj2 (proj2 (SelectRuntime.ready_at _ _ _ Ready)) g (from_plan pl (rc_cx ctx))
+          (Steps.find_direct_in _ _ _ Find) ltac:(unfold function_interface,selected_emitter; now rewrite Lower,Protocol,Simple,Alloc)) as Space.
+        change (depth ctx + 8 + 16 <= limit (call_machine c)) in Space. lia.
+      + assert (NoStack : forall i, ~ In (LocStack i) (inputs g)).
+        { rewrite (SelectPacket.packet_inputs _ _ _ _ _ _ _ _ _ Given ltac:(change (List.length zs <= 4)%nat; lia) Params).
+          intros i Bad. apply in_map_iff in Bad as (r & Bad & _). discriminate. }
+        destruct (register_direct rt md (mkFunctionCall target g xs m u) (bindings g xs) pl ctx im Fixed NoStack Lower Alloc Shim Image Saves TargetOrigin Inputs)
+          as (p & r & image & P & R & I & Check & _). cbn [call_function] in P,R,I,Check.
+        rewrite Lower in P. injection P as <-. rewrite Alloc in R. injection R as <-. now exists image.
+    - fold pop in Bound. split; [right; unfold direct_mode; now rewrite Lower|]. split; [lia|].
+      split; [exact (packet_room _ _ _ _ _ (SelectRuntime.ready_file _ _ _ Ready) Floor Bound)|exact Direct]. }
+  destruct TargetFacts as (Mode & Room & Space & image & Direct & Check).
   assert (Reserve : forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r ->
-    depth r + 24 <= limit (call_machine c)).
-  { intros p r L A. unfold sy in L,A. rewrite Lower in L. injection L as <-. rewrite Alloc in A. injection A as <-.
-    pose proof (proj2 (proj2 (SelectRuntime.ready_at _ _ _ Ready)) g (from_plan pl (rc_cx ctx))
-      (Steps.find_direct_in _ _ _ Find) ltac:(unfold function_interface,selected_emitter; now rewrite Lower,Protocol,Simple,Alloc)) as Space.
-    change (depth ctx + 8 + 16 <= limit (call_machine c)) in Space. lia. }
-  assert (NoStack : forall i, ~ In (LocStack i) (inputs g)).
-  { rewrite (SelectPacket.packet_inputs _ _ _ _ _ _ _ _ _ Given Fits Params).
-    intros i Bad. apply in_map_iff in Bad as (r & Bad & _). discriminate. }
+    depth r + 8 <= stack u - pop - 8).
+  { intros p r L A. unfold sy in L,A. rewrite Lower in L. injection L as <-. rewrite Alloc in A. now injection A as <-. }
   assert (Size : List.length xs = List.length (fn_params g)).
   { apply (f_equal (@List.length class)) in Params. rewrite !length_map in Params. lia. }
   set (inner := fun v => mkFunctionCall target g xs m v).
-  set (init := fun v => initial_store rt sy (inner v) (bindings g xs)).
-  assert (Load : forall v, SelectCall.packet g xs v ->
+  set (init := fun v => seed rt (inner v) image (allocated_placement g pl ctx) (direct_args md g) (bindings g xs)).
+  assert (Load : forall v, SelectCall.packet_at g xs (direct_args md g) v ->
     loaded (lo_place lo g) (bindings g xs) (init v)).
   { intros v Args. set (env := World v m (fun _ => false) (fun _ => CNone)).
     pose proof (Args env eq_refl) as Pair.
     change (loaded (function_placement sy g) (bindings g xs) (init v)).
-    unfold init,initial_store,function_placement,sy. cbn [inner call_function]. rewrite Lower,Alloc,Image.
-    exact (seed_loaded rt (inner v) im _ _ _ env (bounds (from_plan pl (rc_cx ctx))) eq_refl _ Pair Inputs). }
+    unfold function_placement,sy. rewrite Lower,Alloc. unfold direct_check in Check. rewrite !andb_true_iff in Check.
+    exact (seed_loaded rt (inner v) image _ _ _ env (CallBounds (depth ctx + 24) (RSI :: RAX :: incoming_registers pl))
+      eq_refl _ Pair (proj2 (proj2 Check))). }
   refine (invoke_segment w md os a ge Valid Honest Plain Reads Env hs c s u (start os x) (fn x) st (b_label b) lead rest
-    (b_jump b) cs m fuel (lowered x) rc d name sig args xs prepared g first bs init (start os body) (rep os md rel)
-    Ready Path Back Roots State Neg Skip Member Older Plan Ctx Linked Depth Home (ex_intro _ zs (conj Given (conj Fits eq_refl))) Found Ret Params Blocks Fixed
+    (b_jump b) cs m fuel (lowered x) rc d name sig args xs zs g first bs init (start os body) (rep os md rel)
+    Ready Path Back Roots State Neg Skip Member Older Plan Ctx Linked Depth Home Given Kinds Mode Room Found Ret Params Blocks Fixed
     Reserve Load Target Boundary Suffix Window (fun mem t => ex_intro _ x (Site mem t)) Len Here Inside _).
   - intros v next Reach Back' Roots' Incoming Args. split.
     + exists body. split; [exact Y|]. split; [reflexivity|]. split; [exact Listed|].
@@ -2192,11 +2212,11 @@ Proof.
         eapply SelectCall.suspend with (g:=g) (xs:=xs)
           (fr:=Semantics.mkFrame g (bindings g xs) (map (fun xs => (fst xs,None)) (local_objects g)) None
             (Enter (b_label first) None)); [|exact Found|exact (SelectCall.packet_frame_at _ _ _ _ Size Blocks Fixed)|exact (Load v Args)].
-        exact (SelectCall.sent_values ge _ _ _ _ _ _ _ Word).
+        exact (SelectPacket.packed_values _ _ _ _ _ _ _ _ ge Given).
       * set (fr := Semantics.mkFrame g (bindings g xs) [] None (Enter (b_label first) None)).
         unfold next,entry_state. rewrite Empty. refine (arriving w md os a c (inner v) fr (init v) _ _ _ _ _ (Load v Args) _ Incoming _).
         -- change (call_frame g xs = Some fr). now rewrite (SelectCall.packet_frame_at _ _ _ _ Size Blocks Fixed),Empty.
-        -- exact (register_direct rt md (inner v) (bindings g xs) pl ctx im Fixed NoStack Lower Alloc Shim Image Saves TargetOrigin Inputs).
+        -- exists pl,ctx,image. split; [exact Lower|]. split; [exact Alloc|]. split; [exact Direct|now split].
         -- exists body. split; [exact Y|]. split; [reflexivity|]. unfold body. destruct (has_private_entry _) eqn:Private.
            ++ unfold before_setup,same_base. repeat split; reflexivity.
            ++ split; [reflexivity|]. cbn [fn lowered]. congruence.

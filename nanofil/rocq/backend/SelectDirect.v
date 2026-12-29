@@ -5,7 +5,7 @@
 From Stdlib Require Import String List Bool Arith ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Semantics.
 From Backend Require Import Asm Plan Layout Fuse Regs SelectLayout SelectWindows SelectAccessSource
-  EmitInst Emit Amd64File Amd64ProcedureLoop SelectMoves SelectPacket SelectCall SelectResult SelectReservation
+  EmitInst Emit Amd64File Amd64ProcedureLoop SelectMoves SelectPacket SelectCall SelectResult SelectReservation SelectOutgoing SelectTransmit
   Amd64LoopGuard Amd64Survives Amd64AuditCompiler Amd64Compiled Located SelectDriver SelectInv SelectRoutes.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -117,26 +117,45 @@ Proof.
       rewrite app_nil_r,<- app_assoc. repeat split; reflexivity.
 Qed.
 
+(** Preparing arguments cannot introduce another return address.
+    This holds for stack stores as well as register loads. *)
+Lemma setup_free rc private ws code :
+  Forall (fun line => uninterrupted (outside_code code) line = true) (setup_lines rc private ws).
+Proof.
+  assert (One : forall src r, Forall (fun line => uninterrupted (outside_code code) line = true) (rword_reg_load rc src r)).
+  { intros src r. destruct src; unfold rword_reg_load,rload,rlower_load,lower_load,slot_load,with_slot,load_const_reg;
+      repeat match goal with
+      | |- context [match ?v with _ => _ end] => destruct v
+      | |- context [if ?v then _ else _] => destruct v
+      end; repeat constructor. }
+  assert (Regs : forall words rs, Forall (fun line => uninterrupted (outside_code code) line = true) (loads rc words rs)).
+  { induction words as [|[k src] words IH]; intros [|r rs]; try constructor.
+    cbn [loads]. apply Forall_app. auto. }
+  unfold setup_lines. rewrite !Forall_app. split; [unfold reserve; destruct (_ >? _)%Z; repeat constructor|].
+  split; [|auto]. generalize (Z.of_nat (holes private)).
+  induction (skipn (holes private) (skipn 4 ws)) as [|[k src] words IH]; intro i; [constructor|].
+  cbn [stack_lines]. apply Forall_app. split; [apply One|now constructor].
+Qed.
+
 (** A private call omits the instruction that clears the closure
     register. In either case only the call creates a resume point. *)
-Lemma scalar_resume os md x rc private target dst d off args xs s u e v :
-  let invoke := direct_lines rc private (Abi.fast_args args) target in
-  let resume := SelectCall.continuation private (start os x + length (Abi.fast_args args)) in
-  sent rc s u e args xs v -> slot (rc_cx rc) KThread = Some off ->
+Lemma scalar_resume os md x rc private target dst d off ws :
+  let invoke := transmit rc private ws target in
+  let resume := SelectCall.continuation private (start os x + length (setup_lines rc private ws)) in
+  slot (rc_cx rc) KThread = Some off ->
   result_regs rc d ->
   label_pc (output_lines os) target = Some dst ->
-  entry_at os md dst = true -> emitted x = invoke ++ rfast_result rc Registers (result_slots d) ->
+  entry_at os md dst = true -> emitted x = invoke ++ release (reservation ws) ++ rfast_result rc Registers (result_slots d) ->
   resume = start os x + length invoke /\ resumes os md x = [resume].
 Proof.
-  intros invoke resume Sent Slot Dest Label Entry Code.
+  intros invoke resume Slot Dest Label Entry Code.
   assert (Call : plan_call os md (ins0 "call" [sym target]) = true).
   { unfold plan_call. change (local_call _ _) with (label_pc (output_lines os) target). now rewrite Label. }
-  destruct Sent as (R & zs & Given & Fits & _).
-  destruct (load_shapes _ _ _ _ _ _ _ _ bank (output_lines os) Given Fits) as [Size No].
-  set (prefix := loads rc (Abi.fast_args args) bank) in *.
+  pose proof (setup_free rc private ws (output_lines os)) as No.
+  set (prefix := setup_lines rc private ws) in *.
   assert (Lines : invoke = prefix ++ ins "mov" "q" [Layout.mem (-off)%Z "rbp";reg "rdi"] ::
     (if private then [ins0 "call" [sym target]] else [ins "xor" "l" [reg "esi";reg "esi"];ins0 "call" [sym target]])).
-  { unfold invoke,direct_lines. rewrite (packet_lines _ _ _ _ _ _ _ _ target private Given Fits).
+  { unfold invoke,transmit,direct_lines.
     destruct private; unfold rprivate_call,rfast_call; cbn [typed_locations map bank_locations];
       unfold entry_call,slot_load,with_slot; rewrite Slot; reflexivity. }
   assert (Skip : forall ls, Forall (fun line => uninterrupted (outside_code (output_lines os)) line = true) ls -> forall pc tail,
@@ -145,9 +164,9 @@ Proof.
   { intros ls Free. induction Free; intros pc tail; [now rewrite Nat.add_0_r|].
     cbn [numbered app length]. rewrite (uninterrupted_line _ md _ H),Nat.add_succ_r. apply IHFree. }
   unfold resumes,resume. rewrite Code,Lines,length_app,<- app_assoc,Skip by exact No.
-  rewrite Size,(proj2 (packed_size _ _ _ _ _ _ _ _ Given)). unfold rfast_result.
-  destruct d as [[d|]|d]; cbn [result_slots channel pointer_channel rreg_slot_stores_acc rstore_key].
+  unfold rfast_result,release.
+  all: destruct d as [[d|]|d]; cbn [result_slots channel pointer_channel rreg_slot_stores_acc rstore_key].
   1: destruct Dest as [r Dest]; rewrite Dest.
   3: destruct Dest as (r & low & Dest & Slot'); unfold slot_store,with_slot; rewrite Dest,Slot'.
-  all: destruct private; split; try (cbn [length SelectCall.continuation]; lia); cbn [numbered app]; rewrite Call; reflexivity.
+  all: destruct (_ >? _)%Z,private; split; try (cbn [length SelectCall.continuation]; lia); cbn [numbered app]; rewrite Call; reflexivity.
 Qed.

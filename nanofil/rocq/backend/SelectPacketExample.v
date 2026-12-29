@@ -1,0 +1,65 @@
+(** Three functions pass a pointer down the call chain. The first
+    caller sends it in registers. The second has used up those
+    registers, so it puts both words on the stack. The last function
+    polls before it reads through the pointer. *)
+
+From Stdlib Require Import List String ZArith.
+From Nanofil Require Import Term Syntax Values Memory Semantics IRNotation.
+From Backend Require Import Asm Plan Layout Regs Amd64AuditCompiler Amd64Compiled SelectDriver SelectFamilies SelectInvoke Gimso.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+
+Definition wide := [
+  IFunc ir_fn{ "export" "outer"(P %"ptr") -> (RClass L) {
+    @"entry": call %"r" : L = $"middle"(W #17, L #39, L #42, W #9, P %"ptr") => ret %"r"
+  } };
+  IFunc ir_fn{ "local" "middle"(W %"a", L %"b", L %"c", W %"d", P %"p") -> (RClass L) {
+    @"entry": call %"r" : L = $"inner"(W %"a", L %"b", L %"c", W %"d", W #11, L #12, W #13, P %"p") => ret %"r"
+  } };
+  IFunc ir_fn{ "local" "inner"(W %"a", L %"b", L %"c", W %"d", W %"e", L %"f", W %"g", P %"arg") -> (RClass L) {
+    @"entry": => goto poll "read";
+    @"read": %"q" : A = (Check 0 8 Read 8) %"arg";
+      %"x" : L = (RawLoad LdL 0) %"q" => ret %"x"
+  } }].
+
+Definition output := Eval vm_compute in
+  match force_pieces (module_code_allocated wide) with Some os => os | None => [] end.
+
+Example compiled : validated wide /\ covered family wide /\ compiles_to_amd64 wide (output_lines output).
+Proof.
+  split; [vm_compute; reflexivity|]. split; [|exists output; vm_compute; now repeat split]. split.
+  - intros g [E|[E|[E|[]]]]; injection E as <-; reflexivity.
+  - split; [|vm_compute; reflexivity].
+    intros g p r bs b i [E|[E|[E|[]]]]; injection E as <-; intros _ _ _.
+    1,2: intros [<-|[]] [<-|[]]; exact I.
+    intros [<-|[<-|[]]]; [intros []|intros [<-|[<-|[]]]; exact I].
+Qed.
+
+Definition widths md := flat_map (fun x => match action x with
+  | Instruction _ _ _ op => match decode_scalar op with
+    | Some (_,_,_,_,args) => [(List.length (Abi.fast_args args),fam_call md x)]
+    | None => [] end
+  | _ => [] end) (items md).
+
+Example accepts : widths wide = [(6%nat,true);(9%nat,true)].
+Proof. vm_compute. reflexivity. Qed.
+
+(** A large local array can push the callee's stack check beyond
+    the reserve. The call must fail the guard even though the
+    argument list is the same as the first one above. *)
+Definition with_array bytes := firstn 1 wide ++ [
+  IFunc ir_fn{ "local" "middle"(W %"a", L %"b", L %"c", W %"d", P %"p") -> (RClass L) {
+    @"entry": alloca "array" bytes => ret %"b"
+  } }].
+
+Definition deep := with_array 32768.
+
+Example refused : validated deep /\ (exists os, force_pieces (module_code_allocated deep) = Some os) /\
+  widths (with_array 8) = [(6%nat,true)] /\ widths deep = [(6%nat,false)].
+Proof.
+  split; [vm_compute; reflexivity|]. split; [|vm_compute; now split].
+  assert (Built : match force_pieces (module_code_allocated deep) with Some _ => true | None => false end = true)
+    by (vm_compute; reflexivity).
+  destruct (force_pieces _) eqn:Build; [eauto|discriminate].
+Qed.

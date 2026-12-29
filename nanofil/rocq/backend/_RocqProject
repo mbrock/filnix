@@ -1167,6 +1167,7 @@ SelectOutgoing.v
 SelectWire.v
 SelectRelease.v
 SelectCall.v
+SelectTransmit.v
 SelectGate.v
 SelectDriver.v
 SelectTyped.v
@@ -1224,6 +1225,7 @@ SelectCallee.v
 SelectCallRoots.v
 SelectInvoke.v
 SelectFamilies.v
+SelectPacketExample.v
 SelectForwardExample.v
 SelectFunctionArgument.v
 SelectLocalGap.v
