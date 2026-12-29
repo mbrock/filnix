@@ -144,6 +144,7 @@ Proof.
   - reflexivity.
   - split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate].
   - intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[<-|[]]]; contradiction.
+  - intros n f sig (((g & b & d & [E|[]] & B & I) & _) & _). injection E as <-. destruct B as [<-|[<-|[]]]; contradiction.
   - intros v t mem Old Change. split; [|reflexivity]. eapply arena_private; [exact Above|exact Old|exact Change].
   - intros v t mem K ro arrays b obj a z value Old _ _ Found _ Lo Hi Map Write.
     split; [exact (arena_store _ _ _ _ _ _ _ _ Old Found Lo Hi Map Write)|reflexivity].

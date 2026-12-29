@@ -41,7 +41,7 @@ Proof.
   - destruct Root as [|b r F]; [now left|]. destruct B as [Bad|B]; [destruct (ro b); discriminate|].
     right. left. split; [assumption|now exists r].
   - right. right. intros. now left.
-  - right. right. intros. right. right. now exists n,src.
+  - right. right. intros. right. right. exists n,src. split; [exact Pin|now left].
 Qed.
 
 (** The old shadow word may name a freed object that the collector

@@ -50,6 +50,23 @@ Proof.
   rewrite P in P'. injection P' as <-. rewrite C in C'. injection C' as <-. rewrite I in I'. now injection I' as <-.
 Qed.
 
+Lemma register_shim sy f pl rc : variadic_func f = false ->
+  (forall i, ~ In (LocStack i) (inputs f)) -> Abi.lower_function sy f = Some pl ->
+  has_private_entry (entry_plan f pl) = true ->
+  shim f pl rc = [label (private_label (cx_name (rc_cx rc)))].
+Proof.
+  intros Fixed No P Private. unfold shim. rewrite Private.
+  unfold has_private_entry in Private. apply andb_true_iff in Private as [_ Ret].
+  destruct (pl_return _) eqn:Protocol; [|discriminate].
+  assert (Params : pl_incoming (entry_plan f pl) = Abi.fast_params (fn_params f)).
+  { pose proof (lowered_words _ _ _ P) as Words. unfold Abi.body_params in Words. rewrite Fixed in Words.
+    unfold entry_plan,share_param_lowers. destruct (shared_flights _); exact Words. }
+  rewrite Params. unfold inputs in No. destruct (typed_locations _ _) as [[ls ns] nx]. cbn [fst] in No.
+  enough (forall ws, private_shim_acc ws ls [] = []) as Empty by (rewrite Empty; reflexivity).
+  induction ls as [|[r|r|i] ls IH]; intros [|w ws]; try reflexivity;
+    try (apply IH; intros j Hit; apply (No j); now right). elim (No i). now left.
+Qed.
+
 Lemma register_seed rt md c e st : variadic_func (call_function c) = false ->
   (forall i, ~ In (LocStack i) (inputs (call_function c))) -> direct_seed rt md c e st ->
   st = initial_store rt (Abi.module_symbols md) c e.
@@ -57,16 +74,9 @@ Proof.
   intros Fixed No (pl & rc & im & P & C & I & _ & ->).
   rewrite register_args by exact No. unfold initial_store. rewrite P,C.
   assert (Shim : shim_regs (call_function c) Original (shim (call_function c) pl rc) = Some Original).
-  { unfold shim. destruct (has_private_entry _) eqn:Private; [|reflexivity].
-    unfold has_private_entry in Private. apply andb_true_iff in Private as [_ Ret].
-    destruct (pl_return _) eqn:Protocol; [|discriminate].
-    assert (Params : pl_incoming (entry_plan (call_function c) pl) = Abi.fast_params (fn_params (call_function c))).
-    { pose proof (lowered_words _ _ _ P) as Words. unfold Abi.body_params in Words. rewrite Fixed in Words.
-      unfold entry_plan,share_param_lowers. destruct (shared_flights _); exact Words. }
-    rewrite Params. unfold inputs in No. destruct (typed_locations _ _) as [[ls ns] nx]. cbn [fst] in No.
-    enough (forall ws, private_shim_acc ws ls [] = []) as Empty by (rewrite Empty; reflexivity).
-    induction ls as [|[r|r|i] ls IH]; intros [|w ws]; try reflexivity;
-      try (apply IH; intros j Hit; apply (No j); now right). elim (No i). now left. }
+  { destruct (has_private_entry (entry_plan (call_function c) pl)) eqn:H.
+    - now rewrite (register_shim _ _ _ _ Fixed No P H).
+    - unfold shim. now rewrite H. }
   unfold final_image. rewrite Shim. unfold direct_image in I. now rewrite I.
 Qed.
 

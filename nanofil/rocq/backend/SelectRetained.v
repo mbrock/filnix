@@ -50,7 +50,7 @@ Lemma keep_function w v t n b : metadata_kept w v t -> function_lower w n = Some
   function_header v b -> function_header t b.
 Proof.
   intros Same Pin Header.
-  pose proof (metadata_word _ _ _ b Same ltac:(intros; right; right; now exists n,b)) as Word.
+  pose proof (metadata_word _ _ _ b Same ltac:(intros; right; right; exists n,b; split; [assumption|now left])) as Word.
   destruct (Word S64 (b-16) ltac:(lia) ltac:(cbn; lia)) as [U A].
   destruct (Word S64 (b-8) ltac:(lia) ltac:(cbn; lia)) as [W B].
   unfold function_header. now rewrite U,A,W,B.

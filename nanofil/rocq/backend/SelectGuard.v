@@ -29,7 +29,7 @@ Lemma decoded_guard v line op : local_call code line = None -> extra_decode line
   is_ret line = false -> helper_form line = line -> audit_decode line = Some op ->
   (forall u, guard_state v u -> forall p n r, attempted (Basic op) u = Some (p,n,r) ->
     FileCall.owned c (lc_mem l) u p n r \/ singleton_read rt (mkMemoryAccess p n r) \/
-    function_bound_read rt (mkMemoryAccess p n r)) ->
+    function_object_read rt (mkMemoryAccess p n r)) ->
   (forall u, guard_state v u -> forall h dst t, audit_step rt h op u = Some (Continue dst,t) -> guard_state v t) ->
   safe_line v line.
 Proof.
@@ -104,9 +104,8 @@ Proof.
   clearbody target. split.
   - apply Forall_app. split; [apply base_safe|].
     repeat apply Forall_cons; [guard_line|now apply subtract_safe|guard_line..|constructor].
-    right. right. split; [reflexivity|]. split; [reflexivity|]. exists name.
-    destruct State as [_ [_ Base]]. rewrite Link. f_equal.
-    unfold b. rewrite <- Base. symmetry. apply (header_displacement u 16). unfold b in Range. lia.
+    right. right. split; [reflexivity|]. split; [reflexivity|]. exists name,(b-16)%Z. split; [exact Link|left].
+    destruct State as [_ [_ Base]]. unfold b. rewrite <- Base. apply (header_displacement u 16). unfold b in Range. lia.
   - pose proof (base_decides v target) as Base.
     refine (eq_ind _ (decides _ v target) _ false (andb_false_r (negb (b =? 0)%Z && (b <=? get_reg S64 RAX v)%Z))).
     apply decides_app; [exact Base|]. intros Pass t [Bytes [Mapped Regs]].
@@ -132,7 +131,7 @@ Proof.
   assert (Header : forall u d z, guard_state v u -> (0 < z)%Z -> (-16 <= d <= 0)%Z -> (d+z <= 0)%Z ->
     let p := effective_address (mkAddress RCX d) u in
     FileCall.owned c (lc_mem l) u p z Read \/ singleton_read rt (mkMemoryAccess p z Read) \/
-    function_bound_read rt (mkMemoryAccess p z Read)).
+    function_object_read rt (mkMemoryAccess p z Read)).
   { intros u d z [Bytes [Map Base]] Pos Lo Hi. cbn zeta. unfold effective_address. cbn [address_base address_displacement].
     rewrite Base. fold lw.
     enough (Own : FileCall.owned c (lc_mem l) u (wrap S64 (lw+d)) z Read \/

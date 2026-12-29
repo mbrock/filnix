@@ -79,8 +79,14 @@ Record world := World {
   (** The symbol names the header. A redirected lower points just
       past it, where the runtime sets the upper bound too. *)
   singleton : Z;
-  function_lower : name -> option Z
+  function_lower : name -> option Z;
+  fast_object : name -> option (Z * Z)
 }.
+
+(** The generic entry lies between the fast address and the signature.
+    The fast path needs neither a loan nor a read of that word. *)
+Definition function_bytes w n b x := b-16 <= x < b \/
+  (exists row, fast_object w n = Some row) /\ (b <= x < b+8 \/ b+16 <= x < b+24).
 
 (** The linker names both origins of each compiled function. An outer
     caller can supply an anonymous record from another file. Only the
@@ -88,7 +94,7 @@ Record world := World {
 Definition listed w o info := exists key, In (key,o,info) (origin_table w).
 Definition metadata w x := singleton w - 16 <= x < singleton w \/ (exists o info, listed w o info /\
   (o <= x < o+8 \/ info+16 <= x < info+20 \/ info+36 <= x < info+44)) \/
-  exists n b, function_lower w n = Some b /\ b-16 <= x < b.
+  exists n b, function_lower w n = Some b /\ function_bytes w n b x.
 
 (** The function origin counts the lower words and two suffixes.
     Stack auxiliary entries point to counted arrays, not heap objects.
@@ -702,6 +708,11 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
   linked_functions : forall n b, function_lower w n = Some b ->
     symbol_address rt (function_object_symbol (name_text n)) = Some (b-16) /\
     forall v m, represents_memory w v m -> function_header v b;
+  linked_fast : forall n sig entry, fast_object w n = Some (sig,entry) -> exists b,
+    function_lower w n = Some b /\ symbol_address rt (impl_symbol sig (name_text n)) = Some entry /\
+    b+24 <= size_modulus S64 /\ forall v m, represents_memory w v m ->
+      accessible S64 b v = true /\ word_at v b = entry /\
+      accessible S64 (b+16) v = true /\ word_at v (b+16) = sig;
   (** The barrier reads four bytes. The collector can change the
       flag between reads, so we require only that the read succeeds. *)
   linked_marking : forall v m, represents_memory w v m -> exists p,
@@ -845,6 +856,9 @@ Definition public_packet w c K ro :=
   paired u (fun low cap => exists lw, incoming u low = Some lw /\ home_lower w K m ro s lw cap)
     (args_of f) (bindings f (call_arguments c)).
 
+Definition local_fast md n g sig := local_value md n /\ find_direct n md = Some (Semantics.Defined g) /\
+  exists need ws res, public_object g = Some (FastAndGeneric sig need ws res).
+
 (** The caller retains its arguments and published globals. An
     untouched global can already have a region in the IR without
     occupying any of the retained machine storage. For a function
@@ -857,7 +871,7 @@ Record ready (w : world) md c : Prop := {
     shadow_rules w (call_machine c) K (call_memory c) (arrays_of (call_machine c)) (call_machine c) /\
     protected_apart w (call_machine c) K (call_memory c) (arrays_of (call_machine c)) (call_machine c)) md c;
   initial_history : represents_memory w (call_machine c) (call_memory c);
-  function_space : forall n b x, function_lower w n = Some b -> b-16 <= x < b -> ~ lent c x;
+  function_space : forall n b x, function_lower w n = Some b -> function_bytes w n b x -> ~ lent c x;
   (** A load needs a byte bound even at addresses outside the objects
       that the runtime currently represents. *)
   initial_bytes : LocatedMemory.canonical_memory (call_memory c);
@@ -870,6 +884,7 @@ Record ready (w : world) md c : Prop := {
   initial_generation : lock_state w (bytes (call_machine c)) (tls (call_machine c)) = released;
   initial_data : data_tables w md c;
   initial_functions : forall n, local_value md n -> exists b, function_lower w n = Some b;
+  initial_fast : forall n g sig, local_fast md n g sig -> exists entry, fast_object w n = Some (sig,entry);
   private_stable : forall v t m, represents_memory w v m -> private_change (call_machine c) v t ->
     represents_memory w t m /\
     lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
@@ -919,8 +934,8 @@ Qed.
 Lemma function_apart w md c n b x : ready w md c -> function_lower w n = Some b ->
   b-16 <= x < b -> ~ lent c x /\ ~ reserved (call_machine c) x.
 Proof.
-  intros Ready Entry Range. split; [exact (function_space _ _ _ Ready n b x Entry Range)|].
-  apply (proj2 (proj2 (initial_origins _ _ _ Ready)) x). right. right. now exists n,b.
+  intros Ready Entry Range. split; [exact (function_space _ _ _ Ready n b x Entry (or_introl Range))|].
+  apply (proj2 (proj2 (initial_origins _ _ _ Ready)) x). right. right. exists n,b. split; [exact Entry|now left].
 Qed.
 
 Lemma linked_not_data w rt n b v m obj ro : honest w rt -> function_lower w n = Some b ->
@@ -1034,7 +1049,7 @@ Definition sample_symbol (table : list (option (string * string) * Z * Z)) s :=
   | None => next end) (@None Z) table.
 
 Definition arena_world := World arena_valid (fun c _ _ => above_arena (call_machine c))
-  arena_history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) arena_origins 2064 (fun _ => None).
+  arena_history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) arena_origins 2064 (fun _ => None) (fun _ => None).
 
 Lemma arena_meta x : metadata arena_world x -> 512 <= x < 98304.
 Proof.
@@ -1437,6 +1452,7 @@ Proof.
   - reflexivity.
   - split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate].
   - intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[]]. contradiction.
+  - intros n g sig (((h & b & d & [E|[]] & B & I) & _) & _). injection E as <-. destruct B as [<-|[]]. contradiction.
   - intros v t mem Old Change. split; [|reflexivity]. eapply arena_private; [|exact Old|exact Change].
     change (above_arena s). unfold above_arena,stack_slack. lia.
   - intros v t mem K ro arrays b obj a z value Old _ _ Found _ Lo Hi Map Write.
@@ -1505,7 +1521,7 @@ Definition model := {| valid_call := fun name _ => name = poll_helper; borrows :
     forall x, 64 <= x < 80 -> bytes v x = m_bytes m x;
   lock_state := fun _ _ => released;
   getter_pair := fun _ => (64,64); data_cache := table; origin_table := sample_origins "f" 121;
-  singleton := 2064; function_lower := fun _ => None |}.
+  singleton := 2064; function_lower := fun _ => None; fast_object := fun _ => None |}.
 Definition runtime := mkLinkage (fun name =>
   if String.eqb name ".LpizlonatedGP_g" then Some 16 else
   if String.eqb name "pizlonatedDO_g" then Some 48 else sample_symbol (origin_table model) name)

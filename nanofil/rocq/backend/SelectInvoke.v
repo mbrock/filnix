@@ -157,6 +157,91 @@ Hypothesis Plain : plain_module md.
 Hypothesis Reads : no_dropped_reads md.
 Hypothesis Env : program_environment md ge.
 
+(** Once the processor pushes the return address, the collector can
+    find the callee's pointers in the argument registers. It can also
+    find the pointers the caller will need after the call returns. *)
+Lemma pushed_call c s u f st b lead rest j cs m fuel pl rc d call args xs zs g first bs init target resume ls entry :
+  let outer := call_machine c in let pm := lo_place lo f in
+  let res := SelectResult.result_binding rc d in let pt := Exec b (lead ++ call::rest) j in
+  let l := mkLConfig (mkLFrame f st [] None pt) cs m fuel in
+  let lf := mkLFrame f st [] None (Exec b rest j) in let callers := (lf,mkPending res None)::cs in
+  let next := entry_state g (init entry) first callers m fuel in
+  map fst (Validate.inst_temp_defs call) = Single.result_names res ->
+  SelectRuntime.ready w md c -> reached md ge c l -> backed c u -> SelectRetained.resident w md c l u ->
+  active_frame w md os a c s l u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
+  In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function sy f = Some pl ->
+  allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 -> result_home pm rc d ->
+  packed rc s u (view pm st)
+    (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
+    args xs zs -> (List.length zs <= List.length bank)%nat ->
+  fn_ret g = SelectResult.result_type rc d -> map fst (fn_params g) = map arg_class args -> fn_blocks g = first::bs -> variadic_func g = false ->
+  (forall n k, In (k,n) (fn_params g) -> In (P,n) (fn_params g) -> k = P) ->
+  (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 24 <= limit outer) ->
+  (forall entry, packet g xs entry -> loaded (lo_place lo g) (bindings g xs) (init entry)) ->
+  resume_suffix md os resume -> channel_window md os lf cs rc (SelectResult.result_slots d) 0 resume ->
+  (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
+  chain md outer cs s u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
+  suspended md outer cs s u ls rc entry entry -> chain md outer callers entry entry (frame_link rc s::ls) ->
+  packet g xs entry -> caller_pc entry = address_of a resume -> wrap S64 (stack entry + 8) = get_reg S64 RBP entry - depth rc ->
+  (exists t, entry = push_address t (address_of a resume) /\ stack t = stack u /\ bytes t = bytes u /\ mapped t = mapped u) ->
+  (forall r, In r bank -> get_reg S64 (snd r) entry = get_reg S64 (snd r) (SelectPacket.place bank zs u)) ->
+  backed c entry /\ SelectRetained.resident w md c next entry /\
+  incoming_frame w md os a c (mkFunctionCall target g xs m entry) callers fuel.
+Proof.
+  intros outer pm res pt l lf callers next Defs Ready Path Back Roots State Neg Skip Member Suffix Plan Ctx Framed Depth
+    Result Given FitsBank Ret Params Blocks Fixed Unique Reserve Load Resume Window Site Chain Count Saved Child Args Address SP
+    (t & EqEntry & Stack & Bytes & Mapped) Lanes.
+  destruct (here _ _ _ _ _ _ _ _ State) as (p & q & P & Q & Body).
+  change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
+  change (allocated_context sy f pl = Some q) in Q. rewrite Ctx in Q. injection Q as <-.
+  destruct (call_space _ _ _ _ _ _ _ _ Ready Back Chain (body_frame _ _ _ _ _ Body)
+    (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) Framed (entry_aligned _ _ _ _ _ _ _ _ State) Depth)
+    as (Range & Floor & Aligned & Push & Apart & NZ & _).
+  destruct (pushed_entry _ _ _ _ _ _ t (address_of a resume) Chain Back Range Floor Aligned Stack Bytes Mapped)
+    as (Back' & Map & Change & Same & SP' & Align').
+  rewrite <- EqEntry in Back',Map,Change,Same,SP',Align'.
+  assert (NoStack : forall i, ~ In (LocStack i) (inputs g)).
+  { rewrite (packet_inputs _ _ _ _ _ _ _ _ _ Given FitsBank Params).
+    intros i Bad. apply in_map_iff in Bad as (r & Bad & _). discriminate. }
+  assert (Size : List.length xs = List.length (fn_params g)).
+  { apply (f_equal (@List.length class)) in Params. rewrite !length_map in Params.
+    now rewrite (proj1 (packed_size _ _ _ _ _ _ _ _ Given)),Params. }
+  assert (Incoming : forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.metadata_kept w u entry ->
+    SelectRetained.incoming_roots w md K m ro entry (lc_frame next)).
+  { intros K ro Active Meta n Param. change (In (P,n) (fn_params g)) in Param.
+    assert (Temp : In (n,P) (pm_temps (lo_place lo g))).
+    { unfold lo,layout_of. rewrite LocatedNeed.allocated_inventory. unfold function_temps,Abi.body_params. rewrite Fixed.
+      apply in_or_app. left. apply in_map_iff. now exists (P,n). }
+    pose proof (fun x => Load entry Args n P x Temp) as Loaded.
+    set (world := World entry m ro (fun _ => CNone)).
+    pose proof (received _ _ _ _ _ _ _ _ g world Given FitsBank Params Unique Lanes) as Paired.
+    destruct (packet_root _ _ _ _ _ Paired Param) as (addr & low & p & lw & Src & Val & Word & Root).
+    exists addr,low,p,lw. split; [cbn [next entry_state lc_frame lf_fn]; now rewrite SelectWire.register_args|].
+    split; [now apply Loaded|]. split; [exact Word|].
+    eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
+  pose proof (push_live w md ge c f st [] b lead rest j cs m fuel res call g first bs (init entry)
+    pl rc s u ls entry Defs Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
+    Saved Child Map Change Incoming) as NextRoots.
+  split; [exact Back'|]. split; [exact NextRoots|].
+  destruct NextRoots as (K & ro & arrays & Heap & _).
+  pose proof (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 Saved)))))) as Thread.
+  assert (Zero : packet_bytes (mkFunctionCall target g xs m entry) = 0).
+  { change (stack_bytes (stack_words g) = 0). unfold stack_words,typed_locations.
+    rewrite (packed_classes _ _ _ _ _ _ _ _ _ Given Params).
+    change (form_short_regs Registers) with (map fst bank). now rewrite (packed_bank _ _ _ _ _ _ _ _ _ Given FitsBank). }
+  refine (push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt target g xs Ready Back Neg State
+    (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(lia) ltac:(unfold stack_slack; lia) Align' Ret Size _ _ _ _
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx (or_introl Result) Resume _ Site Address _ _).
+  - right. intros i At. now elim (NoStack i).
+  - intros i At. now elim (NoStack i).
+  - intros p r Lower Alloc. specialize (Reserve _ _ Lower Alloc). unfold outer in Reserve.
+    rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) in Floor. unfold outer in Floor. lia.
+  - rewrite SelectWire.register_args by exact NoStack. exact Args.
+  - now rewrite Zero.
+  - rewrite Zero. unfold stack_slack. lia.
+  - rewrite Zero,Z.add_0_r. rewrite wrap_small in SP; [exact SP|]. pose proof (get_reg_range S64 RSP u). unfold stack in *. lia.
+Qed.
+
 Theorem invoke_segment {functions : FileCall.table} hs c s u pc f st b lead rest j cs m fuel pl rc d name sig args xs zs
     g first bs init dst (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let outer := call_machine c in let pm := lo_place lo f in
@@ -267,8 +352,8 @@ Proof.
     exists addr,low,p,lw. split; [exact Src|].
     split; [now apply Loaded|]. split; [exact Word|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
-  pose proof (push_live w md ge c f st [] b lead rest j cs m fuel res name args g first bs (init entry)
-    pl rc s u ls entry Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
+  pose proof (push_live w md ge c f st [] b lead rest j cs m fuel res call g first bs (init entry)
+    pl rc s u ls entry (Single.call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
     Saved Child Map Change Incoming) as NextRoots.
   apply Exit; [exact Reach|exact Back'|exact NextRoots| |exact Args].
   destruct NextRoots as (K & ro & arrays & Heap & _).

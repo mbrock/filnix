@@ -78,22 +78,33 @@ Definition listing := Eval vm_compute in
   match force_pieces (module_code_allocated pointer_branch) with
   | Some out => output_lines out | None => [] end.
 Definition obj := mkRegion 64 72 Heap Live.
-Definition image x := match x with
+(** The getter example below also installs a fast address and a signature.
+    The plain argument example leaves those words and the table empty. *)
+Section Image.
+Variable enabled : bool.
+Definition image_for x := match x with
   | 32 => 1 | 48 => 72 | 56 => 96 | 136 => 2 | 1040 | 1296 => 1
-  | 4081 | 4089 => 16 | 4094 => 131 | _ => bytes ArenaEntry.s x end.
-Definition s := mkMachine (fun r => match r with RDX | RCX => 4096 | _ => regs ArenaEntry.s r end)
-  (fun _ => false) image (fun _ => true).
+  | 4081 | 4089 => 16 | 4094 => 131 | 4097 => if enabled then 32 else 0
+  | 4112 => if enabled then 9 else 0 | _ => bytes ArenaEntry.s x end.
+Definition state_for := mkMachine (fun r => match r with RDX | RCX => 4096 | _ => regs ArenaEntry.s r end)
+  (fun _ => false) image_for (fun _ => true).
 Definition arg := WPtr (mkPtr 4096 (Fn target)).
-Definition c := mkFunctionCall (symbol spec) fn [arg] ArenaEntry.m s.
-Definition fixed x := 32 <= x < 36 \/ 56 <= x < 64 \/ 4080 <= x < 4096.
-Definition history v m := (forall b r, object_region b (m_regions m) = Some r -> b = 64 /\ r = obj) /\
-  forall x, fixed x -> bytes v x = image x /\ mapped v x = true.
+Definition call_for := mkFunctionCall (symbol spec) fn [arg] ArenaEntry.m state_for.
+Definition fixed x := 32 <= x < 36 \/ 56 <= x < 64 \/ 4080 <= x < 4104 \/ 4112 <= x < 4120.
+Definition history_for v m := (forall b r, object_region b (m_regions m) = Some r -> b = 64 /\ r = obj) /\
+  forall x, fixed x -> bytes v x = image_for x /\ mapped v x = true.
 Definition barrier := "filc_store_barrier_for_lower_slow".
-Definition model := SelectRuntime.World (fun n _ => n = poll_helper \/ n = barrier) (fun _ _ _ => True)
-  history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None)
-  [(Some ("is_null","c"),512,1024);(Some ("is_null","n"),768,1280)] 2064 table.
+Definition model_for := SelectRuntime.World (fun n _ => n = poll_helper \/ n = barrier) (fun _ _ _ => True)
+  history_for (fun _ _ => released) (fun _ => (0,0)) (fun _ => None)
+  [(Some ("is_null","c"),512,1024);(Some ("is_null","n"),768,1280)] 2064 table
+  (fun n => if (enabled && name_eqb n target)%bool then Some (9,8192) else None).
+End Image.
+Definition model := model_for false.
+Definition s := state_for false.
+Definition c := call_for false.
+Definition image := image_for false.
 Definition runtime := mkLinkage (fun n => if String.eqb n "pizlonatedFO_is_null" then Some 4080 else
-    sample_symbol (origin_table model) n)
+    if String.eqb n (impl_symbol 9 "is_null") then Some 8192 else sample_symbol (origin_table model) n)
   (fun n v => if (String.eqb n poll_helper || String.eqb n barrier)%bool then Some v else None)
   (fun _ _ => None).
 End Argument.
@@ -105,7 +116,14 @@ Proof.
   apply term_eqb_eq in E. intro Eq. now injection Eq as <-.
 Qed.
 
-Lemma fixed_header v m : history v m -> function_header v 4096.
+Section Images.
+Variable enabled : bool.
+Let image := image_for enabled.
+Let model := model_for enabled.
+Let c := call_for enabled.
+Let s := state_for enabled.
+
+Lemma image_header v m : history_for enabled v m -> function_header v 4096.
 Proof.
   intros [_ Keep]. split; [vm_compute; easy|]. split; [reflexivity|].
   split; [apply all_mapped_spec; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|].
@@ -114,12 +132,20 @@ Proof.
   transitivity (read_at S64 image (4096-8)); [apply read_at_agree; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|reflexivity].
 Qed.
 
-Example linked_argument : honest model runtime.
+Lemma linked_image : honest model runtime.
 Proof.
   constructor; try (unfold contract; intros; discriminate).
   - intros n which o info [E|[E|[]]]; inversion E; subst; split; reflexivity.
   - reflexivity.
-  - intros n b Found. destruct (pin _ _ Found) as [-> ->]. split; [reflexivity|exact fixed_header].
+  - intros n b Found. destruct (pin _ _ Found) as [-> ->]. split; [reflexivity|exact image_header].
+  - intros n sig entry Row. change ((if (enabled && name_eqb n target)%bool then Some (9,8192) else None) = Some (sig,entry)) in Row.
+    destruct enabled; [|discriminate]. cbn [andb] in Row. destruct (name_eqb n target) eqn:N; [|discriminate].
+    apply term_eqb_eq in N. subst n. injection Row as <- <-. exists 4096. split; [reflexivity|].
+    split; [reflexivity|]. split; [vm_compute; easy|]. intros v m [_ Keep].
+    split; [apply all_mapped_spec; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|].
+    split; [transitivity (read_at S64 (image_for true) 4096); [apply read_at_agree; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|reflexivity]|].
+    split; [apply all_mapped_spec; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|].
+    transitivity (read_at S64 (image_for true) (4096+16)); [apply read_at_agree; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|reflexivity].
   - intros v m [_ Keep]. exists 32. split; [reflexivity|]. split; [vm_compute; easy|].
     apply all_mapped_spec. intros i I. change (0 <= i < 4) in I. apply Keep. unfold fixed. lia.
   - intros K v t _ Call. injection Call as E. subst t. split.
@@ -130,7 +156,7 @@ Proof.
     + intros K m ro arrays Hist _ Heap. split; [exact Hist|]. split; auto.
   - intros name Report v t [Eq|Eq]; subst name; repeat destruct Report as [Bad|Report]; try discriminate; contradiction.
   - intros name Partial v t [Eq|Eq]; subst name; repeat destruct Partial as [Bad|Partial]; try discriminate; contradiction.
-  - intros c name v t [Eq|Eq] _ Call; subst name; injection Call as E; subst t.
+  - intros caller name v t [Eq|Eq] _ Call; subst name; injection Call as E; subst t.
     all: split; [auto|]; split; [auto|]; split; [auto|]; split; [auto|]; split; [intros x Meta; auto|];
       split; [unfold frame_storage; repeat split|]; split; [reflexivity|]; intros n g flag Entry; discriminate.
   - intros name v [Eq|Eq]; subst name; discriminate.
@@ -174,7 +200,7 @@ Proof.
 Qed.
 End Fast.
 
-Example ready_function_argument : SelectRuntime.ready model pointer_branch c.
+Lemma ready_image : SelectRuntime.ready model pointer_branch c.
 Proof.
   constructor.
   - apply ready_admitted. split; [|split; [constructor; [reflexivity|constructor]|]].
@@ -199,7 +225,7 @@ Proof.
       split.
       { unfold public_packet. cbn zeta. apply paired_one. split; [reflexivity|].
         exists 4096. split; [reflexivity|]. right. exists target. split; [reflexivity|]. split; [reflexivity|].
-        apply (fixed_header _ ArenaEntry.m). split; [intros b r Bad; discriminate|intros; now split]. }
+        apply (image_header _ ArenaEntry.m). split; [intros b r Bad; discriminate|intros; now split]. }
       split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|intros x Meta b r Bad; contradiction]].
       split.
       { intros x [E|[]] which Kind. injection E as Eq. subst x.
@@ -213,15 +239,17 @@ Proof.
         -- change (2064-16 <= x < 2064) in Free. lia.
         -- injection E as A B C. subst. lia.
         -- injection E as A B C. subst. lia.
-        -- destruct (pin _ _ Found) as [_ ->]. lia.
+        -- destruct (pin _ _ Found) as [_ ->]. unfold function_bytes in Range. lia.
   - split; [intros b r Bad; discriminate|intros; now split].
   - intros n b x Found Range. destruct (pin _ _ Found) as [_ ->].
-    change (~ (98304 <= x < 131400+8+8*0 \/ 128 <= x < 128+24)). lia.
+    change (~ (98304 <= x < 131400+8+8*0 \/ 128 <= x < 128+24)). unfold function_bytes in Range. lia.
   - intro x. change (0 <= 0 < 256). lia.
   - split; intros b r Bad; discriminate.
   - reflexivity.
   - split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate].
   - intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-.
+    destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Bad|[Bad|[]]]; discriminate.
+  - intros n f sig (((g & b & d & [E|[]] & B & I) & _) & _). injection E as <-.
     destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Bad|[Bad|[]]]; discriminate.
   - intros v t m [Region Keep] Change. split; [|reflexivity]. split; [exact Region|].
     intros x Fix. destruct (Change x) as [B M].
@@ -248,3 +276,11 @@ Proof.
     do 27 (destruct pc as [|pc]; [injection Here as E; subst l;
       destruct Actual as [[_ Form]|[a [Decode _]]]; discriminate|]). lia.
 Qed.
+End Images.
+
+Lemma fixed_header v m : history_for false v m -> function_header v 4096.
+Proof. apply image_header. Qed.
+Example linked_argument : honest model runtime.
+Proof. exact (linked_image false). Qed.
+Example ready_function_argument : SelectRuntime.ready model pointer_branch c.
+Proof. exact (ready_image false). Qed.

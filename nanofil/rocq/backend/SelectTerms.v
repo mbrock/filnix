@@ -89,27 +89,33 @@ Definition marking_read (rt : Amd64Flow.linkage) (access : memory_access) :=
   access_rights access = Read /\ access_size access = 4%Z /\
   Amd64Flow.symbol_address rt "filc_current_marking_state"%string = Some (access_address access).
 
-(** A data access through a function pointer fails the bounds check.
-    The processor may read the upper bound at the function symbol.
-    It never reaches the flags or the payload. *)
-Definition function_bound_read (rt : Amd64Flow.linkage) (access : memory_access) :=
-  access_rights access = Read /\ access_size access = 8%Z /\ exists n,
-    Amd64Flow.symbol_address rt (function_object_symbol (name_text n)) = Some (access_address access).
+(** A data access checks the upper bound. A fast call reads the flags,
+    entry address and signature. Neither operation reads the generic
+    entry between the fast address and the signature. *)
+Definition function_object_read (rt : Amd64Flow.linkage) (access : memory_access) :=
+  access_rights access = Read /\ access_size access = 8%Z /\ exists n h,
+    Amd64Flow.symbol_address rt (function_object_symbol (name_text n)) = Some h /\
+    (access_address access = h \/ access_address access = (h+8)%Z \/
+     access_address access = (h+16)%Z \/ access_address access = (h+32)%Z).
 
 Local Definition one_function := Amd64Flow.mkLinkage
   (fun s => if String.eqb s "pizlonatedFO_f" then Some 4080%Z else None)
   (fun _ _ => None) Amd64Flow.no_stops.
 
-Example bound_read_allowed : function_bound_read one_function (mkMemoryAccess 4080 8 Read).
-Proof. split; [reflexivity|]. split; [reflexivity|]. now exists (TAtom "f"%string). Qed.
+Example bound_read_allowed : function_object_read one_function (mkMemoryAccess 4080 8 Read).
+Proof. split; [reflexivity|]. split; [reflexivity|]. exists (TAtom "f"%string),4080%Z. split; [reflexivity|now left]. Qed.
 
-Example bound_write_denied : ~ function_bound_read one_function (mkMemoryAccess 4080 8 Write).
+Example function_write_denied rt p z : ~ function_object_read rt (mkMemoryAccess p z Write).
 Proof. intros [Bad _]. discriminate. Qed.
 
-Example function_payload_denied : ~ function_bound_read one_function (mkMemoryAccess 4096 8 Read).
+Example fast_entry_allowed : function_object_read one_function (mkMemoryAccess 4096 8 Read).
+Proof. split; [reflexivity|]. split; [reflexivity|]. exists (TAtom "f"%string),4080%Z. split; [reflexivity|right; right; now left]. Qed.
+
+Example generic_entry_denied : ~ function_object_read one_function (mkMemoryAccess 4104 8 Read).
 Proof.
-  intros (_ & _ & n & Bad). unfold one_function in Bad. cbn [Amd64Flow.symbol_address] in Bad.
-  destruct (String.eqb (function_object_symbol (name_text n)) "pizlonatedFO_f"); discriminate.
+  intros (_ & _ & n & h & Link & Off). unfold one_function in Link. cbn [Amd64Flow.symbol_address] in Link.
+  destruct (String.eqb (function_object_symbol (name_text n)) "pizlonatedFO_f") in Link; [|discriminate].
+  injection Link as <-. destruct Off as [Bad|[Bad|[Bad|Bad]]]; discriminate.
 Qed.
 
 Example marking_write_denied rt p : ~ marking_read rt (mkMemoryAccess p 4 Write).

@@ -244,7 +244,7 @@ Definition owns runtime assembly (call : function_call) (ir : config) (state : m
         (access_address access) (access_size access) (access_rights access) \/
   getter_read runtime assembly
         (access_address access) (access_size access) (access_rights access) \/
-  singleton_read runtime access \/ marking_read runtime access \/ function_bound_read runtime access.
+  singleton_read runtime access \/ marking_read runtime access \/ function_object_read runtime access.
 
 (** A word outside the caller's loan does not become writable when
     the file reserves it for a getter. *)

@@ -1,6 +1,6 @@
 (** This example replaces the null test with a function that returns
-    its own address. We keep the name and the memory image so the
-    same runtime must account for the same function object. *)
+    its own address. The linker now supplies a fast entry as well as
+    the header that the argument example used. *)
 
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
@@ -22,6 +22,8 @@ Definition missing := ir_fn{ "export" "address"() -> (RClass P) {
   @"start": %"p":P = Copy $"is_null" => ret %"p" } }.
 End Body.
 Import Body.
+Definition model := model_for true.
+Definition s := state_for true.
 Definition md := [IFunc self].
 Definition code := Eval vm_compute in match force_pieces (module_code_allocated md) with
   | Some out => output_lines out | None => [] end.
@@ -97,7 +99,7 @@ End Path.
 
 Lemma ready_self : SelectRuntime.ready model md request.
 Proof.
-  pose proof ready_function_argument as Old. constructor.
+  pose proof (ready_image true) as Old. constructor.
   - apply ready_admitted. split; [|split; [constructor|]].
     2: { intros x i [E|[]] Found. injection E as <-.
          change (Some interface_of_self = Some i) in Found. injection Found as <-. vm_compute. easy. }
@@ -124,6 +126,9 @@ Proof.
   - reflexivity.
   - split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate].
   - intros n Local. rewrite (copied _ Local). now exists 4096.
+  - intros n g sig (Local & Find & need & ws & res & Obj).
+    rewrite (copied _ Local) in Find |- *. change (Some (Semantics.Defined self) = Some (Semantics.Defined g)) in Find.
+    injection Find as <-. vm_compute in Obj. injection Obj as <- _ _ _. now exists 8192.
   - exact (private_stable _ _ _ Old).
   - exact (payload_stable _ _ _ Old).
   - exact (pointer_stable _ _ _ Old).
@@ -145,7 +150,7 @@ Proof.
   split; [vm_compute; reflexivity|]. split.
   - split; [intros g [E|[]]; injection E as <-; reflexivity|]. split; [|vm_compute; reflexivity].
     intros g p r bs b i [E|[]]. injection E as <-. intros _ _ _ [<-|[]] [<-|[]]. exact I.
-  - split; [eexists; vm_compute; easy|]. split; [exact linked_argument|]. split; [exact ready_self|]. split.
+  - split; [eexists; vm_compute; easy|]. split; [exact (linked_image true)|]. split; [exact ready_self|]. split.
     + constructor.
       * split; [reflexivity|]. split; [|intros; discriminate]. intros n p [E|[]]. injection E as <- <-. vm_compute. easy.
       * intros n lk align items link flags header [Bad|[]]. discriminate.

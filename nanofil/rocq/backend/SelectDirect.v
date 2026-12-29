@@ -58,8 +58,9 @@ Proof. destruct locs as [|i locs]; [reflexivity|]. destruct i; simpl; tauto || d
 
 (** When the callee returns, the caller tests the exception flag
     and copies any result from RDX. The IR waits at the next instruction. *)
-Lemma call_window os md x n eb b pre g post off op d invoke st locals cs pop :
+Lemma call_window os md x n eb b pre g post off op d invoke extra st locals cs pop :
   let pc := start os x in let resume := pc + length invoke in
+  let last := resume + length (release pop ++ rfast_result (context x) Registers (result_slots d)) in
   let rest := flat_map source post ++ residual b (pre ++ g :: post) in
   let lf := mkLFrame (fn x) st locals None (Exec (b_label b) rest (b_jump b)) in
   force_pieces (module_code_allocated md) = Some os -> In x (items md) ->
@@ -67,13 +68,16 @@ Lemma call_window os md x n eb b pre g post off op d invoke st locals cs pop :
   nth_error (fn_blocks (fn x)) n = Some b -> nth_error (allocated_blocks (lowered x)) n = Some eb ->
   aligned (lowered x) b eb (pre ++ g :: post) -> flat_map chosen pre = firstn off (eb_insts eb) ->
   chosen g = [op] -> real_head rest ->
-  emitted x = invoke ++ release pop ++ rfast_result (context x) Registers (result_slots d) ->
-  resumes os md x = [resume] -> placed_at (output_lines os) pc (emitted x) ->
+  emitted x = invoke ++ (release pop ++ rfast_result (context x) Registers (result_slots d)) ++ extra ->
+  (extra = [] \/ exists name tail, extra = ins0 "jmp" [sym name] :: tail /\
+    label_pc (output_lines os) name = Some (last + length extra)) ->
+  In resume (resumes os md x) -> (forall j, In j (resumes os md x) -> j = resume \/ last < j) ->
+  placed_at (output_lines os) pc (emitted x) ->
   placed_at (output_lines os) pc invoke /\ (forall j, pc < j < resume -> cuts os md j = false) /\
   resume_suffix md os resume /\ channel_window md os lf cs (context x) (result_slots d) pop resume /\
   forall m fuel, site os md x (mkLConfig lf cs m fuel) resume.
 Proof.
-  intros pc resume rest lf Built X Listed Act B E Aligned Prefix Pick Head Code Returns Here.
+  intros pc resume last rest lf Built X Listed Act B E Aligned Prefix Pick Head Code Exit Return Returns Here.
   pose proof Aligned as (Name & _ & _ & Ops & _). rewrite flat_map_app,Prefix in Ops.
   cbn [flat_map] in Ops. rewrite Pick in Ops. cbn [app] in Ops.
   assert (Bound : off < length (eb_insts eb)).
@@ -86,29 +90,37 @@ Proof.
   apply no_prefix in Head; [subst locs|exact Empty]. cbn [app] in Tail. subst tail.
   set (result := release pop ++ rfast_result (context x) Registers (result_slots d)) in *.
   assert (End : S (length (before_block os (index x) (fn x) (lowered x) (context x) n)) +
-    length (flat_map (reinst_lines (context x) (eb_label eb)) (flat_map chosen (pre ++ [g]))) = resume + length result).
-  { unfold resume,pc,start. rewrite Act,flat_map_app,Prefix,flat_map_app,length_app.
+    length (flat_map (reinst_lines (context x) (eb_label eb)) (flat_map chosen (pre ++ [g]))) = last + length extra).
+  { unfold last,resume,pc,start. rewrite Act,flat_map_app,Prefix,flat_map_app,length_app.
     cbn [flat_map]. rewrite Pick,app_nil_r. cbn [flat_map]. rewrite app_nil_r.
-    unfold emitted in Code. rewrite Act in Code. rewrite Code,length_app. lia. }
-  rewrite End in Cut,Site. rewrite Code in Here. destruct (placed_split _ _ _ _ Here) as [Before After].
+    unfold emitted in Code. rewrite Act in Code. rewrite Code,!length_app. lia. }
+  rewrite End in Cut,Site. rewrite Code in Here. destruct (placed_split _ _ _ _ Here) as [Before Both].
+  destruct (placed_split _ _ _ _ Both) as [After Extra].
   assert (Positive : 0 < length result) by (destruct d; unfold result,rfast_result; rewrite length_app; cbn [result_slots channel pointer_channel app length]; lia).
-  assert (Inside : forall j, pc < j < resume + length result -> j <> resume -> cuts os md j = false).
-  { intros j Range Diff. destruct (cuts os md j) eqn:Test; [|reflexivity].
+  assert (Inside : forall j, pc < j < last + length extra -> j <= last -> j <> resume -> cuts os md j = false).
+  { intros j Range Early Diff. destruct (cuts os md j) eqn:Test; [|reflexivity].
     apply existsb_exists in Test as (y & Y & Test). apply existsb_exists in Test as (k & At & Eq).
     apply Nat.eqb_eq in Eq. subst k. assert (InY : start os y <= j <= finish os y).
     { destruct At as [<-|R]; [unfold finish; lia|pose proof (resume_bound os md _ _ R); lia]. }
     pose proof (file_apart os md x y Built X Y) as Apart.
     destruct Apart as [<-|Apart].
-    - rewrite Returns in At. destruct At as [Eq|[Eq|[]]]; unfold pc in *; lia.
-    - unfold finish in Apart,InY. rewrite Code,length_app in Apart. unfold resume,pc in *. lia. }
+    - destruct At as [Eq|R]; [unfold pc in *; lia|specialize (Returns _ R); lia].
+    - unfold finish in Apart,InY. rewrite Code,!length_app in Apart. unfold last,resume,pc in *. lia. }
+  unfold last in *.
   split; [exact Before|]. split; [intros; apply Inside; lia|]. split.
-  - exists x. rewrite Returns,Code,length_app. unfold resume,pc. split; [exact X|]. split; [now left|lia].
+  - exists x. rewrite Code,!length_app. unfold resume,pc. split; [exact X|]. split; [exact Return|lia].
   - split.
     + split; [exact After|]. split.
       * intros j Range. change (resume < j < resume + length result) in Range. apply Inside; lia.
-      * split; [exact Cut|]. intros; apply Site; reflexivity.
+      * destruct Exit as [->|(name & tail & Eq & Target)].
+        -- rewrite Nat.add_0_r in Cut,Site. left. split; [exact Cut|]. intros; apply Site; reflexivity.
+        -- right. exists name,(resume + length result + length extra). split.
+           ++ specialize (Extra 0 _ ltac:(rewrite Eq; reflexivity)). rewrite Nat.add_0_r in Extra. exact Extra.
+           ++ split; [|split; [exact Target|]].
+              { change (cuts os md (resume + length result) = false). apply Inside; subst extra; cbn [length]; lia. }
+              split; [exact Cut|]. intros; apply Site; reflexivity.
     + intros m fuel. split; [exact X|]. split; [reflexivity|]. split; [exact Listed|].
-      unfold matches. rewrite Act. right. split; [rewrite Returns; now left|].
+      unfold matches. rewrite Act. right. split; [exact Return|].
       exists b,(pre ++ [g]),post. split; [exact B|]. split; [exact E|]. split; [exact Next|].
       rewrite flat_map_app. cbn [flat_map]. rewrite Pick,app_nil_r.
       rewrite <- Prefix in Ops. rewrite Ops. replace (S off) with (length (flat_map chosen pre ++ [op])) by (rewrite length_app,Len; cbn; lia).

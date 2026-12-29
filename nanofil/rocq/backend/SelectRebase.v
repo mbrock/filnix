@@ -34,7 +34,8 @@ Import SelectFramedCall.Redirect.
 Definition origins := (None,1536,1792) :: sample_origins "inner" 109.
 Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   (fun v mem => mem = m /\ accessible S32 32 v = true)
-  (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (fun _ => None).
+  (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (fun _ => None)
+  (fun _ => None).
 
 (** The caller saved 2064 at address 131464. Neither an object nor
     a function has that address. We check the frame separately from
@@ -89,6 +90,7 @@ Proof.
   - intros n g flag Bad. discriminate.
   - intros n which o info [E|[E|[E|[]]]]; [discriminate| |]; inversion E; subst; split; reflexivity.
   - intros n b Bad. discriminate.
+  - intros n sig entry Bad. discriminate.
   - intros v mem [_ M]. exists 32. split; [reflexivity|]. split; [vm_compute; easy|exact M].
 Qed.
 
@@ -150,6 +152,7 @@ Proof.
   - reflexivity.
   - split; [intros n lk addr items link flags [Bad|[]]; discriminate|intros; discriminate].
   - intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[]]. contradiction.
+  - intros n g sig (((h & b & d & [E|[]] & B & I) & _) & _). injection E as <-. destruct B as [<-|[]]. contradiction.
   - intros v t mem [-> M] Change. split; [split; [reflexivity|]|reflexivity].
     apply all_mapped_spec. intros i I. destruct (Change (32+i)) as [_ Map].
     + change (0 <= i < 4) in I. change (~ (131072-stack_slack <= 32+i < 131432 \/ 128+16 <= 32+i < 128+24)).

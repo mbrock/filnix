@@ -122,7 +122,7 @@ Proof.
     + constructor; try assumption.
       * reflexivity.
       * intros x M. split; reflexivity.
-      * exact (function_space _ _ _ Ready).
+      * intros n b x Row Range. exact (function_space _ _ _ Ready n b x Row (or_introl Range)).
       * exists (module_symbols md),spec,u. split; [exact Interface|]. split; [symmetry; exact Label|].
         split; [symmetry; exact State|]. split; [exact Placed|]. split; [exact Room|].
         split; [exact Back|]. split; [now exists K|now symmetry].

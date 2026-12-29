@@ -11,12 +11,12 @@ From Backend Require SelectSuspended.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem push_live w md ge c f st locals b lead rest j cs m fuel res name args g first bs init pl rc s u ls entry :
+Theorem push_live w md ge c f st locals b lead rest j cs m fuel res call g first bs init pl rc s u ls entry :
   let outer := call_machine c in let sy := Abi.module_symbols md in
-  let call := Call res (Global name) args in
   let l := mkLConfig (mkLFrame f st locals None (Exec b (lead ++ call :: rest) j)) cs m fuel in
   let lf := mkLFrame f st locals None (Exec b rest j) in
   let callers := (lf,mkPending res None)::cs in
+  map fst (Validate.inst_temp_defs call) = Single.result_names res ->
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   SelectRuntime.ready w md c -> reached md ge c l -> resident w md c l u -> Fuse.prepared_insts lead = [] ->
   fn_blocks g = first::bs -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
@@ -28,7 +28,7 @@ Theorem push_live w md ge c f st locals b lead rest j cs m fuel res name args g 
     incoming_roots w md K m ro entry (lc_frame (entry_state g init first callers m fuel))) ->
   resident w md c (entry_state g init first callers m fuel) entry.
 Proof.
-  intros outer sy call l lf callers V Plain Reads Env Ready Path (K & ro & arrays & Heap & [Active _] & Older & Free)
+  intros outer sy l lf callers Defs V Plain Reads Env Ready Path (K & ro & arrays & Heap & [Active _] & Older & Free)
     Skip Blocks Plan Ctx Body Chain [rt Count] (_ & Intact & Order & Same & Bounds & _) Child Map Change Incoming.
   pose proof (suspended_floor _ _ _ (body_frame _ _ _ _ _ Body) Bounds) as Floor.
   assert (Meta : metadata_kept w u entry).
@@ -52,7 +52,7 @@ Proof.
   destruct (carry_path _ _ _ _ _ _ _ V Plain Reads Env Ready Path Locs) as (At & _ & Back).
   destruct (reached_ready _ _ _ _ _ V Plain Reads Env Ready At) as [_ [D Before]].
   assert (Live : needed f (Exec b (call::rest) j) n).
-  { eapply carry; [exact Before|apply instr|exact Need|]. unfold call. rewrite Single.call_defs. exact SkipResult. }
+  { eapply carry; [exact Before|apply instr|exact Need|]. rewrite Defs. exact SkipResult. }
   pose proof (Active n p Class (proj1 (Back n Live Class ltac:(auto) off Low)) ltac:(auto) Read off Low) as Root.
   change (pm_lower (function_placement sy f) n = HSlot off) in Low.
   unfold function_placement in Low. rewrite Plan,Ctx in Low.
