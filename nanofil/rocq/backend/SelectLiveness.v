@@ -1,0 +1,137 @@
+(** Which pointers must survive a sequence of instructions? If a
+    later instruction needs a pointer that the sequence did not
+    define, the function already needed it at the start. We use the
+    register allocator's proof to show that both reads agree. *)
+
+From Stdlib Require Import List Bool ZArith Relations Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Machine Steps Dominance.
+From Backend Require Import Abi Regs Located LocatedAllocation LocatedLive LocatedNeed LocatedCuts LocatedCoverage
+  LocatedSlots LocatedSharedCaps LocatedTyped Gimso SelectRep SelectDriver.
+From Backend Require SelectRuntime.
+Import ListNotations.
+
+(** The starting call gives us the argument values and the assignment
+    of those values to registers and stack slots. *)
+Definition reached md ge c l := exists fuel initial first,
+  (fuel < 0)%Z /\ starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel initial first /\
+  lreachable ge (layout_of md) first l.
+
+Lemma needed_layout md : validated md -> plain_module md -> no_dropped_reads md ->
+  live_layout md (layout_of md) needed.
+Proof.
+  intros V Plain Reads. pose proof (frame_writes md V Plain Reads) as W.
+  apply (allocated_live md V (calls_covered md V Plain Reads) (fun g => valid_function_temps md g V)
+    (writes_covered md V Plain Reads) (slot_aliases_from_cuts md V Plain W)).
+  apply (shared_values_from_overlap md V Plain).
+  exact (fun g pl rc dst x y => coexist_overlap md g pl rc dst x y V W).
+Qed.
+
+Lemma reached_live w md ge c l : validated md -> live_layout md (layout_of md) needed ->
+  program_environment md ge -> SelectRuntime.ready w md c -> reached md ge c l ->
+  exists state, LocatedLive.invariant needed (layout_of md) md state l /\
+    (forall d, step_rel ge state d -> let fr := c_frame d in seen md (fr_fn fr) (fr_at fr) (fr_env fr)) /\
+    exists fuel init first, starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel init first /\
+      reachable ge init state.
+Proof.
+  intros V Layout [G _] Ready (z & init & first & _ & (fr & st & Frame & Load & -> & ->) & Path).
+  destruct (SelectRuntime.ready_file _ _ _ Ready) as [[M _] _]. subst md.
+  set (lo := layout_of (ge_module ge)) in *.
+  destruct (LocatedLive.run needed lo ge _ _ _ _ _ _ _ Layout V M Frame Path _ (rt_refl _ _ _)
+    (LocatedLive.initial needed lo _ _ (call_arguments c,call_arguments c) _ _ [] [] (call_memory c) z
+      Layout V M Frame Load (empty_stack _ _))) as (state & Run & Link).
+  exists state. split; [exact Link|]. split.
+  2: { exists z, (mkConfig fr [] (call_memory c) z), (mkLConfig (placed fr st) [] (call_memory c) z).
+       split; [exists fr,st; auto|exact Run]. }
+  intros d S.
+  exists ge,(call_function c),(call_arguments c),fr,(call_memory c),z,d. repeat split; try assumption.
+  eapply rt_trans; [exact Run|now apply rt_step].
+Qed.
+
+Theorem reached_ready w md ge c l : validated md -> plain_module md -> no_dropped_reads md ->
+  program_environment md ge -> SelectRuntime.ready w md c -> reached md ge c l ->
+  In (IFunc (lf_fn (lc_frame l))) md /\ exists D, LocatedLive.ready (lf_fn (lc_frame l)) D (lf_at (lc_frame l)).
+Proof.
+  intros V Plain Reads Env Ready Reach.
+  destruct (reached_live _ _ _ _ _ V (needed_layout md V Plain Reads) Env Ready Reach) as (state & Link & _).
+  inversion Link; subst. split; [assumption|eexists; eassumption].
+Qed.
+
+Lemma pointer_view md f st n : validated md -> In (IFunc f) md -> In (n,P) (function_temps f) ->
+  let pm := lo_place (layout_of md) f in lookup n (view pm st) = read_temp pm st n P.
+Proof.
+  intros V Member Class pm. apply view_read.
+  - unfold pm,layout_of. rewrite allocated_inventory. exact (in_map fst _ _ Class).
+  - intros k K. unfold pm,layout_of in K. rewrite allocated_inventory in K.
+    now rewrite (unique_class _ _ _ _ (valid_function_temps _ _ V Member) K Class).
+Qed.
+
+(** An integer can look like a pointer if a stack slot still holds
+    the [[lower]] of an old pointer. We check that the function
+    declared the temporary as a pointer before we follow it. *)
+Theorem carry_pointer w md ge c l next :
+  let lo := layout_of md in let fr := lc_frame l in let f := lf_fn fr in let last := lc_frame next in
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  SelectRuntime.ready w md c -> reached md ge c l -> lstep ge lo l next -> lc_callers next = lc_callers l ->
+  lf_fn last = f /\ forall n, needed f (lf_at last) n -> In (n,P) (function_temps f) ->
+    ~ In n (point_defs f (lf_at fr)) -> needed f (lf_at fr) n /\
+    read_temp (lo_place lo f) (lf_store last) n P = read_temp (lo_place lo f) (lf_store fr) n P.
+Proof.
+  intros lo fr f last V Plain Reads Env Ready Reach Step Same. subst last f fr lo.
+  pose proof (needed_layout md V Plain Reads) as Layout.
+  destruct (reached_live _ _ _ _ _ V Layout Env Ready Reach) as (state & Inv & History & _).
+  destruct Env as [G _]. subst md. set (lo := layout_of (ge_module ge)) in *.
+  destruct Step as [lf ds m fuel s0 d s1 s2 s3 f pm L S Callers During W After| |];
+    try solve [cbn [lc_callers] in Same; apply (f_equal (@length _)) in Same; simpl in Same; lia].
+  inversion Inv as [g e st ls why pt cs ds0 m0 fuel0 D M Stack R Cov A]; subst.
+  cbn [config_of frame_of with_store lc_frame lc_callers lc_mem lc_fuel lf_fn lf_at lf_store lf_doomed lf_locals] in *.
+  unfold pm, f in *. pose proof (before needed lo _ _ _ _ _ _ _ Layout M R L A) as Early.
+  pose proof (evaluate needed ge _ _ _ ls why _ _ m fuel _ _ _ Layout V M Stack Early Cov R) as Eval.
+  destruct (follow _ _ _ _ _ Eval eq_refl S) as (state' & IR & Move). specialize (History _ IR).
+  inversion Move; subst; cbn [c_callers c_frame c_mem c_fuel fr_env fr_at fr_fn placed lf_fn lf_store lf_at] in *;
+    try solve [apply (f_equal (@length _)) in Callers; simpl in Callers; lia |
+      apply (f_equal (@length _)) in H; simpl in H; apply (f_equal (@length _)) in Callers; simpl in Callers; lia].
+  split; [reflexivity|]. intros n Live Class Old.
+  assert (Defs : point_defs g pt = defs) by (destruct H; simpl; try reflexivity; now rewrite H).
+  rewrite Defs in Old.
+  assert (Prev : needed g pt n) by (eapply carry; eassumption).
+  split; [exact Prev|].
+  pose proof (needed_ready _ _ _ _ V M (Plain g M) Live _ H1) as Bound.
+  pose proof (needed_ready _ _ _ _ V M (Plain g M) Prev _ R) as Earlier.
+  pose proof (local_write needed lo _ _ _ _ _ _ _ _ _ _ _ _ _ Layout M R H History H2 H3 H0 During W After) as Done.
+  unfold lo. rewrite <- (pointer_view _ _ s3 n V M Class), <- (pointer_view _ _ st n V M Class). fold lo.
+  rewrite <- (Done n (conj Bound Live)), <- (A n (conj Earlier Prev)), (Early n (conj Earlier Prev)).
+  rewrite (H3 n), (H0 n Old); [reflexivity|]. left. split; [destruct Bound; tauto|exact Prev].
+Qed.
+
+(** A fused instruction can cover several IR steps. The family names
+    the pointer results it supplies itself. For every other pointer,
+    we follow the steps backwards to the start of the fragment. *)
+Definition local_path ge lo (results : list name) := clos_refl_trans lconfig (fun l next =>
+  lstep ge lo l next /\ lc_callers next = lc_callers l /\
+  forall n, In (n,P) (function_temps (lf_fn (lc_frame l))) ->
+    In n (point_defs (lf_fn (lc_frame l)) (lf_at (lc_frame l))) -> In n results).
+
+Theorem carry_path w md ge c l next results :
+  let lo := layout_of md in
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  SelectRuntime.ready w md c -> reached md ge c l -> local_path ge lo results l next ->
+  reached md ge c next /\ lf_fn (lc_frame next) = lf_fn (lc_frame l) /\
+  forall n, needed (lf_fn (lc_frame next)) (lf_at (lc_frame next)) n ->
+    In (n,P) (function_temps (lf_fn (lc_frame next))) -> ~ In n results ->
+    needed (lf_fn (lc_frame l)) (lf_at (lc_frame l)) n /\
+    read_temp (lo_place lo (lf_fn (lc_frame next))) (lf_store (lc_frame next)) n P =
+    read_temp (lo_place lo (lf_fn (lc_frame l))) (lf_store (lc_frame l)) n P.
+Proof.
+  intros lo V Plain Reads Env Ready Reach Path. revert Reach.
+  induction Path as [x y (Step & Same & Defs)|x|x y z _ First _ Last]; intro Reach.
+  - destruct (carry_pointer _ _ _ _ _ _ V Plain Reads Env Ready Reach Step Same) as [Fn Keep].
+    split.
+    + destruct Reach as (fuel & init & first & Neg & Start & Run).
+      exists fuel,init,first. split; [exact Neg|]. split; [exact Start|]. eapply rt_trans; [exact Run|now apply rt_step].
+    + split; [exact Fn|]. rewrite Fn. intros n Need N Skip. apply Keep; auto.
+  - auto.
+  - destruct (First Reach) as (Mid & Fn & A). destruct (Last Mid) as (End & Eq & B).
+    split; [exact End|]. split; [congruence|]. intros n Need N Skip.
+    destruct (B n Need N Skip) as [Earlier Same]. rewrite Eq in N.
+    destruct (A n Earlier N Skip) as [Old Cell]. split; [exact Old|now rewrite Same,Cell].
+Qed.

@@ -10,6 +10,7 @@ From Backend Require Import Asm Amd64Step Plan Layout Regs Amd64Memory Amd64Word
   SelectLayout SelectFile SelectRep SelectFragment SelectEntry SelectCall SelectDriver
   SelectStack SelectReturn SelectMoves.
 From Backend Require SelectSuspended SelectRuntime SelectHomes SelectInstall SelectRetained.
+From Backend Require Export SelectLiveness.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -90,13 +91,6 @@ Let lo := layout_of md.
     A return directly to the next item must already supply its homes. *)
 Definition resume_suffix pc := exists x, In x (items md) /\ In pc (resumes outputs md x) /\
   pc < start outputs x + List.length (emitted x).
-
-(** A located run remembers its start so that an instruction can use
-    typing facts about reachable operands. A suspended caller must
-    have a continuation in the file. *)
-Definition reached c l := exists fuel initial first,
-  (fuel < 0)%Z /\ starts lo (call_function c) (call_arguments c) (call_memory c) fuel initial first /\
-  lreachable ge lo first l.
 
 (** A prologue or jump takes the located block entry step before
     handing control to the next item. Negative fuel stays negative
@@ -220,7 +214,7 @@ Record inv c l pc u : Prop := {
   prepared : SelectRuntime.ready w md c;
   external : returns_outside a c;
   origin : exists entry, label_pc (output_lines outputs) (call_label c) = Some entry;
-  path : reached c l;
+  path : reached md ge c l;
   mapping : backed c u;
   state : phase c l pc u;
   roots : SelectRetained.resident w md c l u
@@ -291,7 +285,7 @@ Lemma resume_segment c pc u line tail resume fr lf pd cs m fuel caller d K ro ar
   let l := mkLConfig fr ((lf,pd)::cs) m fuel in
   SelectRuntime.ready w md c -> returns_outside a c ->
   (exists entry, label_pc (output_lines outputs) (call_label c) = Some entry) ->
-  reached c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
+  reached md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
   (forall f p, In (f,p) ((lf,pd)::cs) -> SelectRetained.lowers K m ro (lf_store f)) ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
   resume_suffix resume ->
@@ -337,7 +331,7 @@ Theorem nested_return c inner pc u resume f st b src prefix lf cs m fuel caller 
   lreachable ge lo l (mkLConfig (mkLFrame f st [] None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel) ->
   SelectRuntime.ready w md c -> returns_outside a c ->
   (exists entry, label_pc (output_lines outputs) (call_label c) = Some entry) ->
-  reached c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
+  reached md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
   (forall f p, In (f,p) ((lf,pd)::cs) -> SelectRetained.lowers K m ro (lf_store f)) ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
   saved_continuation inner lf cs m fuel caller d resume ->
