@@ -1,7 +1,7 @@
-(** A slow [[poll]] may overwrite both scratch registers and change
-    the origin in the top frame. The located step gives up the scratch
-    homes. Selection must show that no saved word or occupied slot
-    overlaps the origin. *)
+(** Which values can a loop still use after it calls the runtime?
+    A [[poll]] can overwrite two registers and one word on the stack.
+    We show that the compiler saves the values the loop still needs
+    elsewhere in the frame. *)
 
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory.
@@ -17,9 +17,9 @@ Local Open Scope Z_scope.
 
 (** ## What the caller keeps
 
-    The helper can change the machine word in either scratch home.
-    We choose the matching integer cell after the call, as permitted
-    by the allocator on polling edges. *)
+    The loop cannot rely on either register keeping its old value.
+    We read both registers after the call and use their new values
+    in the model. *)
 
 Definition after_poll (st : store) t : store := fun h =>
   match h with

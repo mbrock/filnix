@@ -1,7 +1,7 @@
-(** The IR initializes a self-pointer before the first instruction.
-    The assembly leaves both words zero until the first [[getter]]
-    runs. A caller that already represents every IR byte cannot enter
-    with that assembly image. *)
+(** When does a global pointer first point to itself? The interpreter
+    writes the address before the program starts. The compiled program
+    waits until someone asks for the pointer. We show that the first
+    [[getter]] can start while both words in memory still hold zero. *)
 
 From Stdlib Require Import List String ZArith Bool Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics Run.
@@ -28,9 +28,9 @@ Example self_reference : Validate.valid Getter.program = Some true /\
   read_at S64 (m_bytes initialized) data_base = data_base /\ aux_at initialized data_base = Obj data_base.
 Proof. split; [vm_compute; reflexivity|]. split; [eexists; split; reflexivity|split; reflexivity]. Qed.
 
-(** The array starts at 96. The header already contains the end
-    address and both global flags. Neither the payload nor the
-    shadow contains the self-pointer yet. *)
+(** What can the program see before it asks for the pointer? The
+    loader has set the end address and both flags in the header.
+    It has left the pointer and its shadow at zero. *)
 Definition cold := set_bytes (write_at S64 (write_at S64 (bytes ArenaEntry.s) (data_base-16) (data_base+8))
   (data_base-8) (96 + aux_bits [FlGlobal; FlGlobalAux])) ArenaEntry.s.
 
@@ -150,9 +150,9 @@ Qed.
 Definition relocated_node := set_bytes (write_at S64 (write_at S64 (bytes cold) data_base data_base)
   96 data_base) cold.
 
-(** A published pair lets begin return. We exercise both a passed
-    origin and a null origin with a real frame at address 280. The
-    relocation helper sees that same frame with an empty batch. *)
+(** Once another call has filled the cache, the helper can return.
+    We try the call with and without an origin and then ask the
+    runtime to relocate an empty batch using the same frame. *)
 Definition warm origin := set_reg S64 RSI origin (set_reg S64 RDX 16 (set_reg S64 RCX (data_base-16)
   (set_bytes (write_at S64 (write_at S64 (write_at S64 (write_at S64 (bytes relocated_node)
     16 data_base) 24 data_base) 144 280) 288 43520) relocated_node))).
@@ -181,9 +181,9 @@ Proof.
   rewrite Zero in Primary. discriminate.
 Qed.
 
-(** The entry contract quantifies over every honest linkage. In
-    this world, begin cannot acquire the lock because its view stays
-    empty. It cannot return a hit either, since it preserves the cache. *)
+(** Why must the example stop on the first call? The example runtime
+    never takes the lock and cannot fill the empty cache. Neither
+    condition for returning can hold. *)
 Lemma no_return rt v : honest model rt -> begin_pair v = pair -> word_at v 16 = 0 ->
   call_helper rt begin_name v = None.
 Proof.
@@ -199,8 +199,9 @@ Proof.
   change (word_at t 16 = data_base) in Left. rewrite Same,Zero in Left. discriminate.
 Qed.
 
-(** The call at line 75 reaches the getter at line 26. Its first
-    zero test skips directly to the slow path and its call at line 38. *)
+(** To find the first call into the runtime, we follow the program
+    from line 75 into the getter at line 26. The getter finds zero
+    in the cache and calls the runtime at line 38. *)
 Definition inside pc := (58 <= pc <= 75 \/ 26 <= pc <= 38)%nat.
 Section Path.
 Context {rt} (a : addresses rt code).
@@ -265,8 +266,9 @@ Proof.
 Qed.
 End Path.
 
-(** The footprint is empty. The global already has a region in the
-    interpreter, but neither its payload nor its shadow is a root. *)
+(** The caller can start without keeping any objects alive. The
+    interpreter has already created the global, but the program
+    has yet to ask for its address. *)
 Theorem cold_ready : SelectRuntime.ready model Getter.program c.
 Proof.
   constructor.

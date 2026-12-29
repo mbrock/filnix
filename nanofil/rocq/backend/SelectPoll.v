@@ -1,6 +1,7 @@
-(** A polling edge tests the thread flags after the [[phi]] moves.
-    The fast path skips the helper. The slow path must restore the
-    catching [[origin]] before the edge can enter its destination. *)
+(** A loop checks whether the runtime needs its attention before it
+    starts another iteration. If the thread flags are clear, it skips
+    the call. Otherwise we show that the loop restores the caller's
+    [[origin]] after the helper returns. *)
 
 From Stdlib Require Import List String ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
@@ -161,9 +162,9 @@ End Edge.
 
 (** ## Returning from a handshake
 
-    The runtime can acquire pages and change the shadows of dead
-    objects. The stack loan protects suspended callers while the
-    roots at this particular call protect the retained objects. *)
+    What can the collector change while the loop waits? It can map
+    new pages and redirect pointers to freed objects. It must leave
+    the callers' saved words and the objects they still need intact. *)
 
 Lemma lent_stack c x : limit (call_machine c) - 16 <= x < stack (call_machine c) + 8 -> lent c x.
 Proof.
@@ -237,9 +238,9 @@ Section Slow.
 Context {rt code} (a : addresses rt code) (w : world) (md : Syntax.module) (c : function_call).
 Let s := call_machine c.
 
-(** The frame and its homes refer to the store after the parallel
-    moves. The located state still awaits its entry step. It can now
-    choose both scratch words from the restored machine. *)
+(** The loop has already moved the values it needs for the next
+    iteration. We wait until the helper returns before we read the
+    two registers it can overwrite. *)
 Theorem slow_poll pc l pm rc entry links st K ro arrays v origin :
   let cx := rc_cx rc in let p := top v + 8 in
   SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c ->
@@ -303,9 +304,9 @@ Proof.
   split; [exact H|]. split; [exact F|]. apply Preserved; try reflexivity. intros []; reflexivity.
 Qed.
 
-(** Both branches reach the same continuation. The edge proof can
-    bind the phis and choose the scratch losses in a single step.
-    Only the slow branch needs physical roots and origin addresses. *)
+(** The loop resumes at the same instruction whether or not it calls
+    the runtime. Only the branch that makes the call needs to show
+    how the collector finds the pointers on the stack. *)
 Theorem poll_edge {rt code} (a : addresses rt code) hs ge lo cut rep result c l w md
     pc pm rc block tag d u loc origin entry links st K ro arrays :
   let s := call_machine c in let cx := rc_cx rc in let thread := tls s in
