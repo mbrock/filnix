@@ -1288,6 +1288,8 @@ SelectShadow.v
 SelectAuxSlot.v
 SelectPairWrite.v
 SelectShadowWrite.v
+SelectClearShadow.v
+SelectRootedReload.v
 SelectShadowLine.v
 SelectShadowBranch.v
 SelectPointerRead.v
