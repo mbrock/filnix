@@ -1,0 +1,20 @@
+--- a/crypto/sm4/sm4.c
++++ b/crypto/sm4/sm4.c
+@@ -321,6 +321,7 @@
+     return 1;
+ }
+
++#undef B0
+ #define SM4_RNDS(k0, k1, k2, k3, F)         \
+     do {                                    \
+         B0 ^= F(B1 ^ B2 ^ B3 ^ ks->rk[k0]); \
+--- a/include/openssl/types.h
++++ b/include/openssl/types.h
+@@ -168,6 +168,7 @@
+ typedef struct rand_drbg_st RAND_DRBG;
+
+ typedef struct ssl_dane_st SSL_DANE;
++struct stack_st_X509;
+ typedef struct x509_st X509;
+ typedef struct X509_algor_st X509_ALGOR;
+ typedef struct X509_crl_st X509_CRL;
