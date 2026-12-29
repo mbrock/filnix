@@ -1218,6 +1218,7 @@ SelectShortcut.v
 SelectLanes.v
 SelectFloat.v
 SelectTruncate.v
+SelectSticky.v
 SelectOffset.v
 SelectSpanBounds.v
 SelectSpanEnd.v
