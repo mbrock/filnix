@@ -21,10 +21,18 @@ Definition entry_slot rc p im src d :=
   then existsb (from_pointer src (slots im d)) (map fst src)
   else same_source (slots im d) (Low Zero).
 
+(** No local has been allocated yet. Each auxiliary slot must hold
+    zero, even if an argument happens to use the same offset. We
+    count backwards from the first jump buffer. *)
+Definition empty_suffix rc pl im :=
+  let n := Zlength (fr_roots (pl_frame pl)) - Zlength (pl_sites pl) in
+  forallb (fun j => same_source (slots im (cx_base (rc_cx rc)-16-8*(n-1-Z.of_nat j))) (Low Zero))
+    (seq 0 (Z.to_nat (pl_nlocals pl))).
+
 Definition check_entry_slots rc p im src :=
-  negb (rc_framed rc) || forallb (fun i =>
+  negb (rc_framed rc) || (empty_suffix rc p im && forallb (fun i =>
     entry_slot rc p im src (cx_base (rc_cx rc) - 16 - 8 * Z.of_nat i))
-    (seq 0 (length (fr_roots (pl_frame p)))).
+    (seq 0 (length (fr_roots (pl_frame p))))).
 
 Lemma entry_index rc p im src i :
   check_entry_slots rc p im src = true -> rc_framed rc = true ->
@@ -32,6 +40,7 @@ Lemma entry_index rc p im src i :
   entry_slot rc p im src (cx_base (rc_cx rc) - 16 - 8*i) = true.
 Proof.
   unfold check_entry_slots. intros Test Framed Index. rewrite Framed in Test. cbn [negb orb] in Test.
+  apply andb_true_iff in Test as [_ Test].
   rewrite Zlength_correct in Index. rewrite <- (Z2Nat.id i) by lia.
   apply (proj1 (forallb_forall _ _) Test (Z.to_nat i)). apply in_seq. lia.
 Qed.
