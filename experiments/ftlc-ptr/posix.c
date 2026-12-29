@@ -149,6 +149,10 @@ int main(int argc, char **argv, char **envp) {
     if (shmget(0, 1, 0) != -1 || errno != ENOTSUP || shmat(0, NULL, 0) != (void *)-1 ||
         errno != ENOTSUP || shmdt(NULL) != -1 || errno != ENOTSUP) return 18;
     if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) || send(fds[1], "x", 1, 0) != 1) return 19;
+    int protocol = -1;
+    socklen_t size = sizeof protocol;
+    if (getsockopt(fds[0], SOL_SOCKET, SO_PROTOCOL, &protocol, &size) ||
+        size != sizeof protocol || protocol != 0) return 24;
     struct pollfd pfd = {fds[0], POLLIN, 0};
     socklen_t len = 1;
     struct timeval timeout = {0};

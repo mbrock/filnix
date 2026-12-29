@@ -2244,7 +2244,8 @@ int __pz_os_setsockopt(int fd, int level, int name, const void *v, unsigned n, v
 int __pz_os_getsockopt(int fd, int level, int name, void *v, unsigned *len, void *d, void *l) {
     int value = 0;
     unsigned n;
-    if (!__pz_int_option(level, name)) { errno = 95; return -1; }
+    // SO_PROTOCOL returns an integer when a caller adopts an existing socket.
+    if (!__pz_int_option(level, name) && !(level == 1 && name == 38)) { errno = 95; return -1; }
     __pz_input(l, len, &n, sizeof n);
     __pz_output(l, len, sizeof n);
     if (n > sizeof value) n = sizeof value;
