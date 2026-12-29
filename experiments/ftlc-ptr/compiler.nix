@@ -730,7 +730,7 @@ ftlc.overrideAttrs (
         "$out/bin/ftlc-ptr-link" fugc threads.o threads
         FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 30 ./threads
         args=()
-        for fault in worker-overrun freed-result expired-errno atomic-overrun revoked-read free-errno revoked-loop; do
+        for fault in worker-overrun freed-result expired-errno atomic-overrun revoked-read free-errno revoked-loop publish-stack; do
           args+=(x)
           status=0
           FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 10 ./threads "''${args[@]}" || status=$?
@@ -742,6 +742,28 @@ ftlc.overrideAttrs (
       "$out/bin/ftlc-ptr-link" fugc parallel.o parallel
       FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 30 ./parallel 4 > checksum
       grep -Fx 3994369450 checksum
+
+      # The first three modes are correct programs. The others race on a memory
+      # error: FUGC or a check must stop them unless the race never happened.
+      "$out/bin/ftlc" --pizlo-object -O3 ${./races.c} -o races.o
+      "$out/bin/ftlc-ptr-link" fugc races.o races
+      args=()
+      for race in publish print teardown freed-node plain-pointer double-free double-realloc expired-local; do
+        for i in 1 2 3; do
+          status=0
+          FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 60 ./races "''${args[@]}" >races.out || status=$?
+          case "$race:$status" in
+            *:0|freed-node:13[23]|plain-pointer:132|double-*:13[23]|expired-local:132) ;;
+            *) echo "$race: unexpected status $status" >&2; exit 1 ;;
+          esac
+          if [ "$race" = print ]; then test "$(grep -Ecx 'worker [0-3] line [0-9]+' races.out)" = 8000; fi
+        done
+        args+=(x)
+      done
+
+      "$out/bin/ftlc" --pizlo-object -O3 ${./reread.c} -o reread.o
+      "$out/bin/ftlc-ptr-link" fugc reread.o reread
+      timeout 60 ./reread
 
       # Without store barriers in main, FUGC's verifier finds unmarked objects.
       "$out/bin/ftlc" --pizlo-object -O3 ${./barrier.c} -o barrier.o

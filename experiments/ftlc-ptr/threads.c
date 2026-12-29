@@ -2,6 +2,7 @@
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 unsigned long __ftlc_collect(void);
@@ -17,6 +18,20 @@ struct shared {
 static int fault;
 static int fds[2];
 static atomic_int started;
+static int *retained;
+
+static void *retain(void *arg) {
+    retained = *(int **)arg;
+    if (*retained != 0) abort();
+    return 0;
+}
+
+__attribute__((noinline)) static void publish_stack(void) {
+    int x;
+    int *p = memset(&x, 0, sizeof x);
+    pthread_t t;
+    if (pthread_create(&t, 0, retain, &p) || pthread_join(t, 0)) abort();
+}
 
 static void *scan(void *arg) {
     unsigned *p = arg;
@@ -71,6 +86,10 @@ static void *worker(void *arg) {
 
 int main(int argc, char **argv) {
     fault = argc;
+    if (fault == 9) {
+        publish_stack();
+        return *retained;
+    }
     pthread_t sender;
     char *buf = malloc(16);
     if (pipe(fds) || pthread_create(&sender, 0, send_byte, buf)) abort();

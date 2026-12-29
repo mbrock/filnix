@@ -401,21 +401,55 @@ from the box. A copy or `realloc` takes the capability without sharing the
 mutable box. Native stack shadows, frame roots and the small collector
 always use plain capabilities.
 
-Workers can run scalar loops in parallel. A scalar loop can read and write
-numbers through pointers, but it cannot load or store a pointer, copy a
-block of memory, call a function or execute an atomic operation. A numeric
-store can clear a shadow entry. It cannot publish a new capability.
+Workers run checked code in parallel, including pointer loads and stores,
+allocation, `free` and contended mutexes. The rules that keep this safe
+come from Fil-C.
 
-Other checked code takes an exclusive turn. For example, `free` waits for
-each parallel worker to reach a poll or leave its loop. Workers publish
-their roots before waiting and reload capabilities when they resume.
-Joins, contended mutexes and direct calls to `read` and `write` give up
-the exclusive turn. Buffered I/O can still stall all workers.
+An ordinary pointer store writes the address and the capability as two
+separate words, as [Fil-C's does](https://fil-c.org/invisicaps). A racing
+load can therefore pair one pointer's address with another pointer's
+capability. That capability still names a real object with its real bounds,
+so the access either stays inside that object or traps. An atomic pointer
+keeps both words together in its box.
+
+`free` sets the object's upper bound to its lower bound and marks it freed.
+A worker that has already passed its bounds check can still finish the
+access, because FUGC cannot reclaim the object until every worker reaches a
+poll or a runtime call. The compiler never places either one between the
+last check and the access. If a runtime call may let FUGC run, the runtime
+reloads the capability and checks it again. When two workers free the same
+object, `filc_free` uses compare-and-swap to pick one and stops the program
+for the other.
+
+A bounds check only helps if the access uses the value that was checked.
+FTLC's x64 backend normally saves a spill slot by loading a value from
+memory a second time. Another worker could change the value in between, so
+threaded programs only reload private stack storage. The
+[reload test](reread.c) traps if the backend reads the shared value twice.
+
+Two rules are stricter than Fil-C's. A local whose address escapes is
+[revoked](stack.c) when its function returns. Only that function may free
+it, and the runtime finds its record in a table of 256 locked lists. A
+threaded program also traps if it stores the address of an unescaped local
+in shared storage, because only the owning worker can tell which stack
+frame it belongs to.
+
+Calls into FTLC's own C library still run alone. The library keeps
+unlocked state, such as the `stdout` buffer, and reads some strings more than
+once. The compiler looks for calls that reach this state and makes the
+worker wait until no other worker runs checked code. `malloc`, `calloc`,
+`realloc`, `free`, `memcpy`, `memmove`, `memset`, `memcmp`, `read` and
+`write` do not wait. Loops poll one word in memory to see whether a worker
+wants to run alone. Creating and joining a worker also takes this turn.
+
+The [race test](races.c) publishes pointers while FUGC collects, exits
+while workers allocate, and races `free`, `realloc` and a returning
+function against readers. Set `FTLC_SERIAL=1` to run one checked worker at
+a time. Use it to find out whether a failure depends on parallel execution.
 
 The [parallel benchmark](parallel.c) divides four jobs among one, two or
-four workers. Set `FTLC_SERIAL=1` to run the same binary with one checked
-worker at a time. Recompile older threaded objects before linking them
-with this runtime because the loop poll now tells FUGC which mode to use.
+four workers. Recompile older threaded objects before linking them with
+this runtime because the loop poll has changed.
 
 ```sh
 "$ftlc_ptr/bin/ftlc" -O3 --pizlo-object experiments/ftlc-ptr/parallel.c -o parallel.o

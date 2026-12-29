@@ -33,7 +33,7 @@ static void contend(struct __pz_thread *t) {
         if (!(++n % 1024)) filc_pollcheck_slow(t, NULL);
     } while (n < 100000 || !atomic_load(&finished));
     filc_exit(t);
-    acquire(t);
+    enter_gate(t, true);
 }
 
 int __pz_program_main(int argc, char **argv, char **envp) {
@@ -78,7 +78,7 @@ int __pz_program_main(int argc, char **argv, char **envp) {
 
     for (unsigned i = 1; i <= 4; ++i)
         if (__pz_fugc_create(i)) __builtin_trap();
-    while (atomic_load(&ready) != 4) __pz_fugc_yield();
+    while (atomic_load(&ready) != 4) __pz_fugc_poll(t, &orig);
     for (unsigned i = 0; i < 8; ++i) __pz_gc_collect(t);
     atomic_store(&finished, 1);
     for (unsigned i = 1; i <= 4; ++i) __pz_fugc_join(i);

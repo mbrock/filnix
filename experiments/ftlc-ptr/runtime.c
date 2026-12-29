@@ -168,6 +168,9 @@ static unsigned long __pz_global_cap;
 static unsigned long __pz_budget = 65536;
 static const int __pz_zero_marking = 0;
 const int *__pz_marking_ptr = &__pz_zero_marking;
+// Threaded programs poll this word. FUGC's shim sets it when a worker wants
+// to run alone. It stays zero in programs that never create a thread.
+const int *__pz_gate_ptr = &__pz_zero_marking;
 static struct __pz_thread __pz_main_thread;
 static struct __pz_thread *__pz_active_thread = &__pz_main_thread;
 
@@ -344,6 +347,7 @@ struct __pz_handler {
     struct __pz_handler *all_prev;
     struct __pz_handler *all_next;
 };
+_Static_assert(sizeof(struct __pz_handler) == 40, "update the handler slot in pizlo.cpp");
 
 struct __pz_jump {
     jmp_buf state;
@@ -364,8 +368,27 @@ static struct __pz_scope *__pz_top;
 static unsigned long __pz_serial;
 unsigned long __pz_stack_lo;
 unsigned long __pz_stack_size;
-// Scope unwinding is local, but no worker may free another's borrowed object.
-static struct __pz_handler *__pz_borrowed;
+
+// Only a function that owns a borrowed object may revoke it. Its record joins
+// a list before the address can escape and leaves after the object is free.
+// So an empty list proves that a caller's live object is not borrowed.
+struct __pz_shard {
+    _Alignas(64) struct __pz_handler *borrowed;
+    int lock;
+};
+static struct __pz_shard __pz_shards[256];
+static struct __pz_shard *__pz_shard_of(struct __pz_header *h) {
+    unsigned long a = (unsigned long)h;
+    return &__pz_shards[(a >> 4 ^ a >> 12 ^ a >> 20) & 255];
+}
+static void __pz_check_owned(struct __pz_header *h) {
+    struct __pz_shard *shard = __pz_shard_of(h);
+    if (!__atomic_load_n(&shard->borrowed, __ATOMIC_ACQUIRE)) return;
+    __ftl_spin_lock(&shard->lock);
+    for (struct __pz_handler *rec = shard->borrowed; rec; rec = rec->all_next)
+        if (rec->header == h) __builtin_trap();
+    __ftl_spin_unlock(&shard->lock);
+}
 
 // The native bridge only sees slot numbers. Checked stores keep the callback,
 // argument and result in a registered global until join consumes the result.
@@ -379,8 +402,12 @@ static struct {
 int __pz_fugc_create(unsigned long id) { __builtin_trap(); }
 void __pz_fugc_join(unsigned long id) { __builtin_trap(); }
 unsigned long __pz_fugc_self(void) { __builtin_trap(); }
-void __pz_fugc_yield(void) { __builtin_trap(); }
-void __pz_fugc_region(int scalar) { __builtin_trap(); }
+const int *__pz_fugc_gate(void) { __builtin_trap(); }
+void __pz_fugc_exclusive(void) { __builtin_trap(); }
+void __pz_fugc_poll(struct __pz_thread *t, const struct __pz_origin *origin) { __builtin_trap(); }
+void __pz_fugc_wait(unsigned long addr, int value) { __builtin_trap(); }
+void __pz_fugc_wake(unsigned long addr) { __builtin_trap(); }
+void *__pz_fugc_buffer(void *old, unsigned long n) { __builtin_trap(); }
 void *__pz_fugc_tls(unsigned long offset) { __builtin_trap(); }
 long __pz_fugc_io(int fd, void *tmp, unsigned long n, int reading) { __builtin_trap(); }
 
@@ -391,6 +418,7 @@ void __pz_checked_worker(unsigned long id) {
 int __pz_checked_pthread_create(pthread_t *out, const pthread_attr_t *attr,
                                 void *(*run)(void *), void *arg) {
     if (attr) return 95;
+    __pz_fugc_exclusive(); // for the worker table
     for (unsigned long id = 1; id < 256; ++id) {
         if (__pz_workers[id].busy) continue;
         __pz_workers[id].busy = 1;
@@ -409,6 +437,7 @@ int __pz_checked_pthread_create(pthread_t *out, const pthread_attr_t *attr,
 
 int __pz_checked_pthread_join(pthread_t id, void **out) {
     if (id == __pz_fugc_self()) return 35;
+    __pz_fugc_exclusive();
     if (!id || id >= 256 || __pz_workers[id].busy != 1) return 3;
     __pz_workers[id].busy = 2;
     __pz_fugc_join(id);
@@ -428,34 +457,51 @@ int __pz_checked_pthread_mutexattr_settype(pthread_mutexattr_t *a, int kind) {
     return 0;
 }
 int __pz_checked_pthread_mutexattr_destroy(pthread_mutexattr_t *a) { return 0; }
+// The lock word is 0 when free, 1 when held and 2 when a worker may be asleep
+// on it. The program can overwrite a mutex, so nothing here relies on it for
+// memory safety.
 int __pz_checked_pthread_mutex_init(pthread_mutex_t *m, const pthread_mutexattr_t *a) {
     m->__kind = a ? *a : 0;
     m->__lock = 0;
+    m->__owner = 0;
     m->__count = 0;
     return 0;
 }
-int __pz_checked_pthread_mutex_trylock(pthread_mutex_t *m) {
-    long me = __pz_fugc_self();
-    if (m->__lock) {
-        if (m->__kind != 1 || m->__owner != me) return 16;
-        ++m->__count;
-    } else {
-        m->__lock = 1;
-        m->__owner = me;
-        m->__count = 1;
-    }
+static int __pz_checked_mutex_claim(pthread_mutex_t *m, long me) {
+    __atomic_store_n(&m->__owner, me, __ATOMIC_RELAXED);
+    m->__count = 1;
     return 0;
+}
+int __pz_checked_pthread_mutex_trylock(pthread_mutex_t *m) {
+    long me = __pz_fugc_self() + 1;
+    if (__atomic_load_n(&m->__lock, __ATOMIC_RELAXED)) {
+        if (m->__kind != 1 || __atomic_load_n(&m->__owner, __ATOMIC_RELAXED) != me) return 16;
+        ++m->__count;
+        return 0;
+    }
+    int old = __atomic_exchange_n(&m->__lock, 1, __ATOMIC_ACQUIRE);
+    // Restore a waiter's mark. If the owner left meanwhile, the lock is ours.
+    if (old == 2) old = __atomic_exchange_n(&m->__lock, 2, __ATOMIC_ACQUIRE);
+    return old ? 16 : __pz_checked_mutex_claim(m, me);
 }
 int __pz_checked_pthread_mutex_lock(pthread_mutex_t *m) {
-    while (__pz_checked_pthread_mutex_trylock(m)) {
-        if (m->__kind == 2 && m->__owner == __pz_fugc_self()) return 35;
-        __pz_fugc_yield();
+    long me = __pz_fugc_self() + 1;
+    if (!__atomic_exchange_n(&m->__lock, 1, __ATOMIC_ACQUIRE)) return __pz_checked_mutex_claim(m, me);
+    int mine = __atomic_load_n(&m->__owner, __ATOMIC_RELAXED) == me;
+    // Every failed attempt leaves 2 behind, even when this worker owns the
+    // lock, because the exchange above may have erased a waiter's mark.
+    while (__atomic_exchange_n(&m->__lock, 2, __ATOMIC_ACQUIRE)) {
+        if (mine && m->__kind == 1) { ++m->__count; return 0; }
+        if (mine && m->__kind == 2) return 35;
+        __pz_fugc_wait((unsigned long)&m->__lock, 2);
     }
-    return 0;
+    return __pz_checked_mutex_claim(m, me);
 }
 int __pz_checked_pthread_mutex_unlock(pthread_mutex_t *m) {
-    if (!m->__lock || m->__owner != __pz_fugc_self()) return 1;
-    if (!--m->__count) m->__lock = 0;
+    if (__atomic_load_n(&m->__owner, __ATOMIC_RELAXED) != (long)__pz_fugc_self() + 1) return 1;
+    if (--m->__count) return 0;
+    __atomic_store_n(&m->__owner, 0, __ATOMIC_RELAXED);
+    if (__atomic_exchange_n(&m->__lock, 0, __ATOMIC_RELEASE) == 2) __pz_fugc_wake((unsigned long)&m->__lock);
     return 0;
 }
 int __pz_checked_pthread_mutex_destroy(pthread_mutex_t *m) { return m->__lock ? 16 : 0; }
@@ -481,10 +527,11 @@ static void *__pz_tmpnam_aux[(sizeof(__pz_tmpnam.buf) + 7) / 8];
 static int __pz_started;
 
 void __pz_init(struct __pz_thread *t, const struct __pz_bss_init *bss, unsigned long nbss,
-               struct __pz_header *const *roots, unsigned long nroots) {
+               struct __pz_header *const *roots, unsigned long nroots, const int *gate) {
     if (__pz_started) return;
     __pz_started = 1;
     __pz_marking_ptr = __pz_gc_marking_ptr();
+    if (gate) __pz_gate_ptr = gate;
     extern unsigned long *__ftl_envp;
     unsigned long sp = (unsigned long)&t;
     unsigned long top = (unsigned long)__ftl_envp;
@@ -557,12 +604,6 @@ static int __pz_is_stack(void *lower) {
     return (unsigned long)lower - __pz_stack_lo < __pz_stack_size;
 }
 
-static int __pz_is_borrowed(struct __pz_header *h) {
-    for (struct __pz_handler *rec = __pz_borrowed; rec; rec = rec->all_next)
-        if (rec->header == h) return 1;
-    return 0;
-}
-
 __attribute__((noinline)) void *__pz_transfer_stack(void *val_lower, void *dest_lower) {
     unsigned long vdepth = *((unsigned long *)val_lower - 3);
     struct __pz_header *dh = (struct __pz_header *)dest_lower - 1;
@@ -571,7 +612,9 @@ __attribute__((noinline)) void *__pz_transfer_stack(void *val_lower, void *dest_
         unsigned long ddepth = *((unsigned long *)dest_lower - 3);
         return vdepth <= ddepth ? val_lower : 0;
     }
-    if (!__pz_borrowed) return 0;
+    // Another worker can read a borrowed object, but only the owner of a stack
+    // can tell that a lower points into it. Never let one leave its worker.
+    if (__pz_gate_ptr != &__pz_zero_marking) return 0;
     for (struct __pz_scope *s = __pz_top; s; s = s->prev)
         for (struct __pz_handler *h = s->handlers; h; h = h->next)
             if ((void *)(h->header + 1) == dest_lower)
@@ -587,8 +630,8 @@ static void *__pz_transfer_rt(void *val_lower, void *dest_lower) {
     return __pz_transfer_stack(val_lower, dest_lower);
 }
 
-// The gate excludes other writers, but FUGC can still replace a revoked
-// lower in the second word of the box while marking it.
+// FUGC can replace a revoked lower in the second word of the box while
+// marking it, and another worker can store a new pair.
 void *__pz_unbox(void *entry) {
     if ((unsigned long)entry & 1) {
         void **box = (void **)((char *)entry - 1);
@@ -667,7 +710,7 @@ void __pz_free(void *p, void *lower) {
     if (!p || !lower || p != lower) __builtin_trap();
     struct __pz_header *h = (struct __pz_header *)lower - 1;
     if (h->aux & (PZ_FLAG_GLOBAL | PZ_FLAG_FREE)) __builtin_trap();
-    if (__pz_is_borrowed(h)) __builtin_trap();
+    __pz_check_owned(h);
     __pz_gc_free(h);
 }
 
@@ -677,7 +720,7 @@ void *__pz_realloc(void *p, unsigned long n, void *old_lower,
     if (!p || !old_lower || p != old_lower) __builtin_trap();
     struct __pz_header *old = (struct __pz_header *)old_lower - 1;
     if (old->aux & (PZ_FLAG_GLOBAL | PZ_FLAG_FREE)) __builtin_trap();
-    if (__pz_is_borrowed(old)) __builtin_trap();
+    __pz_check_owned(old);
     if (!n) { __pz_gc_free(old); return 0; }
     if (n > 0x7fffffffffffUL) return 0;
     if (stress) __pz_gc_collect(t);
@@ -718,10 +761,11 @@ static unsigned long __pz_room(void *lower, const void *p, int writing) {
     return size - off;
 }
 
-// The kernel never sees a checked buffer while another worker can revoke
-// it. The compiler roots the destination and we check it again on return.
+// The kernel only sees a private buffer. A blocked read must not write to
+// checked memory while another worker relies on running alone. The compiler
+// roots the destination and we check its bounds again on return.
 long __pz_thread_io(int fd, void *p, unsigned long n, void **slot, int reading) {
-    void *tmp = n ? malloc(n) : 0;
+    void *tmp = n ? __pz_fugc_buffer(0, n) : 0;
     if (n && !tmp) { errno = 12; return -1; }
     if (!reading && n) memcpy(tmp, p, n);
     long rc = __pz_fugc_io(fd, tmp, n, reading);
@@ -730,7 +774,7 @@ long __pz_thread_io(int fd, void *p, unsigned long n, void **slot, int reading) 
         memcpy(p, tmp, rc);
         __pz_clear(*slot, p, rc);
     }
-    free(tmp);
+    if (tmp) __pz_fugc_buffer(tmp, 0);
     if (rc < 0) { errno = -rc; return -1; }
     return rc;
 }
@@ -751,7 +795,8 @@ __attribute__((noinline)) void __pz_enter(struct __pz_scope *s, struct __pz_thre
 
 __attribute__((noinline)) void *__pz_borrow(struct __pz_thread *t, unsigned long size,
                                             unsigned long align, unsigned long depth,
-                                            struct __pz_scope *s, void **root) {
+                                            struct __pz_scope *s, void **root,
+                                            struct __pz_handler *rec) {
     struct __pz_header *h = align > 16
         ? __pz_gc_alloc_aligned(t, size, align)
         : __pz_gc_alloc(t, size);
@@ -769,16 +814,17 @@ __attribute__((noinline)) void *__pz_borrow(struct __pz_thread *t, unsigned long
         }
         h->upper = upper;
     }
-    struct __pz_handler *rec = calloc(1, sizeof *rec);
-    if (!rec) __builtin_trap();
     rec->header = h;
     rec->depth = depth;
     rec->next = s->handlers;
     s->handlers = rec;
+    struct __pz_shard *shard = __pz_shard_of(h);
+    __ftl_spin_lock(&shard->lock);
     rec->all_prev = 0;
-    rec->all_next = __pz_borrowed;
-    if (__pz_borrowed) __pz_borrowed->all_prev = rec;
-    __pz_borrowed = rec;
+    rec->all_next = shard->borrowed;
+    if (rec->all_next) rec->all_next->all_prev = rec;
+    __atomic_store_n(&shard->borrowed, rec, __ATOMIC_RELEASE);
+    __ftl_spin_unlock(&shard->lock);
     return (void *)(h + 1);
 }
 
@@ -788,11 +834,13 @@ __attribute__((noinline)) void __pz_leave(struct __pz_scope *s) {
     while (s->handlers) {
         struct __pz_handler *h = s->handlers;
         s->handlers = h->next;
-        if (h->all_prev) h->all_prev->all_next = h->all_next;
-        else __pz_borrowed = h->all_next;
-        if (h->all_next) h->all_next->all_prev = h->all_prev;
         __pz_gc_free(h->header);
-        free(h);
+        struct __pz_shard *shard = __pz_shard_of(h->header);
+        __ftl_spin_lock(&shard->lock);
+        if (h->all_prev) h->all_prev->all_next = h->all_next;
+        else __atomic_store_n(&shard->borrowed, h->all_next, __ATOMIC_RELEASE);
+        if (h->all_next) h->all_next->all_prev = h->all_prev;
+        __ftl_spin_unlock(&shard->lock);
     }
 }
 

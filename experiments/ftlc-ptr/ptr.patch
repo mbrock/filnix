@@ -1,5 +1,5 @@
 diff --git a/src/arch/x64/codegen.cpp b/src/arch/x64/codegen.cpp
-index df71018..aadac13 100644
+index df71018..3f63067 100644
 --- a/src/arch/x64/codegen.cpp
 +++ b/src/arch/x64/codegen.cpp
 @@ -348,7 +348,7 @@ class FuncGen : public FuncAlloc<FuncGen> {
@@ -29,7 +29,26 @@ index df71018..aadac13 100644
          usize n = usize(f_.next_id);
          skip_.assign(n, Fold::None);
          carry_fused_.assign(n, 0);
-@@ -9351,7 +9351,7 @@ void Executable::write(const char* path) {
+@@ -2510,6 +2510,9 @@ class FuncGen : public FuncAlloc<FuncGen> {
+                 Inst* base;
+                 i64 off;
+                 bool st = static_addr(l->ops[0], base, off);
++                // Another thread can change memory after a check used the
++                // first value. Only private stack storage can be read again.
++                if (mod_.shared_memory && !(st && base->op == Op::Alloca)) continue;
+                 if (any_of(uses_[l->id], [&](const Inst* u) {
+                         return u->op == Op::Select
+                             || (is_div(u->op) || u->op == Op::MulHS || u->op == Op::MulHU)
+@@ -8825,7 +8828,7 @@ Hash128 code_key_t(const Function& f, const Module& m, const CodegenOptions& o,
+     key_u64(h, (o.isa & (Avx | Bmi | Bmi2 | Lzcnt)) | prefetchw_bit(m, f));
+     key_u64(h, u64(o.optimize) | u64(o.stack_protector) << 5 | u64(o.frame_pointer) << 9 | u64(o.pie) << 10);
+     key_u64(h, u64(m.avx2) | u64(m.zmm) << 1 | u64(m.popcnt) << 2 | u64(m.fma) << 3 | u64(m.avx512) << 4
+-                   | u64(m.null_checks) << 5 | u64(m.optimize_size) << 6);
++                   | u64(m.null_checks) << 5 | u64(m.optimize_size) << 6 | u64(m.shared_memory) << 7);
+     if (f.raises_isa) key_u64(h, f.target_isa);
+     key_signature(h, f);
+     if constexpr (exact)
+@@ -9351,7 +9354,7 @@ void Executable::write(const char* path) {
      img.a.code.reserve(code);
      prefault(img.a.code.data() + img.a.code.size(), img.a.code.capacity() - img.a.code.size());
      img.link.relocs.reserve(relocs);
@@ -38,7 +57,7 @@ index df71018..aadac13 100644
      img.link.debug = opts_.debug, img.link.input = opts_.input, img.link.cxx = opts_.cxx;
      img.link.symbols = opts_.symbols;
      if (opts_.debug) {
-@@ -9374,9 +9374,10 @@ void Executable::write(const char* path) {
+@@ -9374,9 +9377,10 @@ void Executable::write(const char* path) {
  #if defined(FTL_OS_WINDOWS)
      append_host_thunks(img, m);
  #endif
@@ -247,10 +266,10 @@ index b51d2c2..0904ac1 100644
          g->tls = ds.is_tls;
          g->is_const = cxx() ? decl_const(ty, ds) : c_const;
 diff --git a/src/front/parser.cpp b/src/front/parser.cpp
-index 54d8572..691d8f6 100644
+index 54d8572..11b517a 100644
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -95,6 +95,56 @@ Program Parser::run() {
+@@ -95,6 +95,58 @@ Program Parser::run() {
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
@@ -272,7 +291,9 @@ index 54d8572..691d8f6 100644
 +        if (auto it = runtime_.find("pthread_create"); it != runtime_.end() && it->second->referenced) {
 +            prog_.roots.push_back(rt("__pz_checked_worker"));
 +            prog_.roots.push_back(rt("__pz_fugc_tls"));
-+            prog_.roots.push_back(rt("__pz_fugc_region"));
++            prog_.roots.push_back(rt("__pz_fugc_gate"));
++            prog_.roots.push_back(rt("__pz_fugc_poll"));
++            prog_.roots.push_back(rt("__pz_fugc_exclusive"));
 +            prog_.roots.push_back(rt("__pz_thread_io"));
 +        }
 +        for (const char* name : {"fstat", "stat", "lstat", "remove", "strerror", "perror", "mkdir", "mkfifo",
@@ -612,7 +633,7 @@ index ffbb1e3..add3912 100644
                      && !ty->variadic && !f->ty->variadic && (f->link || f->ty->params.size() != ty->params.size())
                      && !tu_funcs_.contains(f) && same_register_classes(f->ty, ty)) {
 diff --git a/src/ir/ir.h b/src/ir/ir.h
-index 72c9d0f..a088f6c 100644
+index 72c9d0f..e79067f 100644
 --- a/src/ir/ir.h
 +++ b/src/ir/ir.h
 @@ -9,13 +9,14 @@
@@ -649,7 +670,15 @@ index 72c9d0f..a088f6c 100644
      struct Reloc {
          u32 offset;
          i32 string_index;
-@@ -950,6 +954,7 @@ struct JumpTargets {
+@@ -882,6 +886,7 @@ struct Module {
+     bool avx512 = false;
+     u64 isa = 0;
+     bool null_checks = false;
++    bool shared_memory = false;
+     bool optimize_size = false;
+     bool profiled = false;
+     bool switch_hints = false;
+@@ -950,6 +955,7 @@ struct JumpTargets {
  void print(const Module& m, FILE* out);
  void print(const Function& f, FILE* out);
  void verify(const Function& f);

@@ -1,6 +1,8 @@
 // Link-time FUGC (libpizlo.so) runtime shim for ftlc --pizlo-object outputs.
 #include <errno.h>
+#include <linux/futex.h>
 #include <pthread.h>
+#include <sys/syscall.h>
 #include <unistd.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -140,14 +142,18 @@ void __pz_gc_atomic_store(struct __pz_thread *t, void *lower, void *addr,
     filc_store_ptr_atomic_outline(t, (flight){addr, lower}, (flight){value, val_lower});
 }
 
-// A checked program may share &errno, but only its owner may revoke it.
+// A checked program may share &errno, but only its owner may revoke it. The
+// owner publishes the cell before the program can name it and withdraws it
+// after freeing it. The creator raises the limit before a worker starts.
 static struct __pz_header *errors[256];
 static unsigned error_limit;
 static void check_free(struct __pz_header *h) {
-    for (unsigned i = 0; i < error_limit; ++i)
-        if (h == errors[i]) __builtin_trap();
+    for (unsigned i = 0, n = __atomic_load_n(&error_limit, __ATOMIC_RELAXED); i < n; ++i)
+        if (h == __atomic_load_n(&errors[i], __ATOMIC_ACQUIRE)) __builtin_trap();
 }
 
+// Two workers can free the same object. filc_free sets the flag with a
+// compare-and-swap and panics if it loses.
 void __pz_gc_free(struct __pz_header *h) {
     check_free(h);
     filc_free(h);
@@ -242,52 +248,109 @@ static void *handle_shadow[256];
 static _Thread_local unsigned long worker_id, ticks;
 static _Thread_local _Alignas(64) unsigned char runtime_tls[65536];
 
+static _Thread_local struct __pz_header *error;
+static void make_errno(struct __pz_thread *t) {
+    error = filc_allocate_thread_local(t, sizeof(int), 16);
+    __atomic_store_n(&errors[worker_id], error, __ATOMIC_RELEASE);
+}
+
 void *__pz_fugc_tls(unsigned long offset) {
-    if (offset == 16) return errors[worker_id];
-    if (offset == 32) return errors[worker_id] + 1;
+    if (offset == 16) return error;
+    if (offset == 32) return error + 1;
     return runtime_tls + offset;
 }
 
 unsigned long __pz_fugc_self(void) { return worker_id; }
 
-// Consecutive scalar tickets run together. An exclusive ticket stops new
-// admissions until every scalar worker reaches a poll or exits its loop.
-// Waiters leave FUGC with their roots published before taking a ticket.
+// Checked code runs in parallel. Like Fil-C, it never reaches a safepoint
+// between a bounds check and the access, and FUGC cannot reclaim an object
+// until every worker has reached one. A racing free therefore leaves the
+// payload, shadow and header in place for accesses that already passed.
+//
+// FTLC's libc keeps private state and reads strings twice, so a call into it
+// runs alone. Tickets put parallel and exclusive workers in one queue:
+// consecutive parallel tickets run together, and an exclusive ticket waits
+// for them to leave. Workers wait outside FUGC with their roots published.
 static pthread_mutex_t gate = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t turn = PTHREAD_COND_INITIALIZER;
-static unsigned long next_ticket, serving, readers;
+static unsigned long next_ticket, serving, readers, waiting;
 static _Thread_local bool shared;
 static bool serial;
+// Polls read this word inline. It is nonzero while a worker waits for a turn.
+static int wanted;
 
-static void enter_gate(struct __pz_thread *t, bool scalar) {
+static void enter_gate(struct __pz_thread *t, bool parallel) {
+    parallel &= !serial;
     pthread_mutex_lock(&gate);
     unsigned long ticket = next_ticket++;
-    while (ticket != serving || (!scalar && readers)) pthread_cond_wait(&turn, &gate);
-    shared = scalar;
+    if (ticket != serving || (!parallel && readers)) {
+        ++waiting;
+        __atomic_store_n(&wanted, 1, __ATOMIC_RELAXED);
+        do pthread_cond_wait(&turn, &gate);
+        while (ticket != serving || (!parallel && readers));
+        if (!--waiting) __atomic_store_n(&wanted, serial, __ATOMIC_RELAXED);
+    }
+    shared = parallel;
     if (shared) {
         ++readers;
         ++serving;
-        pthread_cond_broadcast(&turn);
+        if (waiting) pthread_cond_broadcast(&turn);
     }
     pthread_mutex_unlock(&gate);
     filc_enter(t);
 }
 
-static void acquire(struct __pz_thread *t) { enter_gate(t, false); }
-
 static void release(void) {
     pthread_mutex_lock(&gate);
     if (shared) --readers;
     else ++serving;
-    pthread_cond_broadcast(&turn);
+    if (waiting) pthread_cond_broadcast(&turn);
     pthread_mutex_unlock(&gate);
 }
 
-void __pz_fugc_yield(void) {
+const int *__pz_fugc_gate(void) { return &wanted; }
+
+// A worker stays exclusive until its next contended poll. One printf makes
+// several calls into libc, and their output must stay together.
+void __pz_fugc_exclusive(void) {
+    if (!shared) return;
     struct __pz_thread *t = filc_get_my_thread();
     filc_exit(t);
     release();
-    acquire(t);
+    enter_gate(t, false);
+}
+
+void __pz_fugc_poll(struct __pz_thread *t, const struct __pz_origin *origin) {
+    if (t->state & 14) filc_pollcheck_slow(t, origin);
+    if (!__atomic_load_n(&wanted, __ATOMIC_RELAXED) || (serial && ++ticks & 1023)) return;
+    filc_exit(t);
+    release();
+    enter_gate(t, true);
+}
+
+// The caller roots the object that holds the lock, so its address stays
+// mapped while the kernel compares it. A stale value only causes a retry.
+void __pz_fugc_wait(unsigned long addr, int value) {
+    for (int i = 0; !serial && i < 100; ++i) {
+        if (__atomic_load_n((int *)addr, __ATOMIC_RELAXED) != value) return;
+        __builtin_ia32_pause();
+    }
+    struct __pz_thread *t = filc_get_my_thread();
+    filc_exit(t);
+    release();
+    syscall(SYS_futex, addr, FUTEX_WAIT_PRIVATE, value, NULL, NULL, 0);
+    enter_gate(t, true);
+}
+
+void __pz_fugc_wake(unsigned long addr) {
+    syscall(SYS_futex, addr, FUTEX_WAKE_PRIVATE, 1, NULL, NULL, 0);
+}
+
+// FTLC's allocator does not know about these threads. Use the host's.
+void *__pz_fugc_buffer(void *old, size_t n) {
+    if (n) return malloc(n);
+    free(old);
+    return NULL;
 }
 
 long __pz_fugc_io(int fd, void *tmp, size_t n, int reading) {
@@ -296,16 +359,8 @@ long __pz_fugc_io(int fd, void *tmp, size_t n, int reading) {
     release();
     long rc = reading ? read(fd, tmp, n) : write(fd, tmp, n);
     if (rc < 0) rc = -errno;
-    acquire(t);
+    enter_gate(t, true);
     return rc;
-}
-
-void __pz_fugc_region(int scalar) {
-    if ((++ticks & 1023) && (!shared || scalar)) return;
-    struct __pz_thread *t = filc_get_my_thread();
-    filc_exit(t);
-    release();
-    enter_gate(t, scalar && !serial);
 }
 
 static cc_result worker(struct __pz_thread *t, void *lower, size_t bytes) {
@@ -313,15 +368,14 @@ static cc_result worker(struct __pz_thread *t, void *lower, size_t bytes) {
     if (bytes != 8 || !t->data[0] || t->data[0] >= 256) __builtin_trap();
     worker_id = t->data[0];
     filc_exit(t);
-    acquire(t);
+    enter_gate(t, true);
     struct filc_stack_limit stack = filc_compute_stack_limit();
     *(unsigned long *)runtime_tls = (unsigned long)stack.stack_limit;
     *(unsigned long *)(runtime_tls + 8) = (unsigned long)stack.stack_top - (unsigned long)stack.stack_limit;
-    errors[worker_id] = filc_allocate_thread_local(t, sizeof(int), 16);
-    if (worker_id >= error_limit) error_limit = worker_id + 1;
+    make_errno(t);
     __pz_program_main(-1, (char **)worker_id, NULL);
-    filc_free(errors[worker_id]);
-    errors[worker_id] = NULL;
+    filc_free(error);
+    __atomic_store_n(&errors[worker_id], NULL, __ATOMIC_RELEASE);
     release();
     t->data[0] = t->shadow[0] = 0;
     return (cc_result){false, 8};
@@ -340,6 +394,7 @@ static cc_result set_error(struct __pz_thread *t, void *lower, size_t bytes) {
 int __pz_fugc_create(unsigned long id) {
     FUNCTION(callback, worker);
     if (!id || id >= 256 || handles.slots[id]) __builtin_trap();
+    if (id >= error_limit) __atomic_store_n(&error_limit, id + 1, __ATOMIC_RELAXED);
     // The generated Fil-C forwarder pushes the native frame that protects
     // the newborn thread until its handle has reached the registered array.
     struct __pz_thread *t = filc_get_my_thread();
@@ -363,7 +418,7 @@ void __pz_fugc_join(unsigned long id) {
     release();
     if (!filc_native_zthread_join(t, handle, (flight){0})) __builtin_trap();
     filc_exit(t);
-    acquire(t);
+    enter_gate(t, false);
     handles.slots[id] = handle_shadow[id] = NULL;
 }
 
@@ -377,10 +432,10 @@ int main(int argc, char **argv, char **envp) {
     handles.header.upper = handles.slots + 256;
     handles.header.aux = (unsigned long)handle_shadow | (17UL << 48);
     __pz_gc_register_global(t, &handles.header);
-    errors[0] = filc_allocate_thread_local(t, sizeof(int), 16);
+    make_errno(t);
     error_limit = 1;
-    serial = getenv("FTLC_SERIAL") != NULL;
-    next_ticket = 1;
+    wanted = serial = getenv("FTLC_SERIAL") != NULL;
+    next_ticket = 1; // main starts alone
     int rc = __pz_program_main(argc, argv, envp);
     filc_exit(t);
     return rc;
