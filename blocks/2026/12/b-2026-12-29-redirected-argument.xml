@@ -3,9 +3,9 @@
   <about path="nanofil/rocq/backend/SelectFreedExample.v" symbol="loaded_argument"/>
   <about path="nanofil/rocq/backend/SelectFramedCall.v" symbol="no_fresh_entry"/>
   <tag name="formal"/>
-  <p>The outer caller in the current safety theorem cannot supply a redirected <concept ref="lower">lower</concept> for a freed object. The entry check expects the original lower to name the object in the IR heap. The collector can instead use the address of a shared header called the free singleton.</p>
+  <p>Can the caller of a compiled function pass it a pointer whose object has been freed? The current safety theorem allows this only while the pointer still carries its original <concept ref="lower">lower</concept>, which names the object in the IR heap. The collector can instead give a freed pointer the address of a shared header called the free singleton, and the theorem's entry premise rejects that pointer.</p>
   <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
     <p>In <a path="nanofil/rocq/backend/SelectFreedExample.v" anchor="loaded_argument">the IR example</a>, the caller gets a live box at address 128. It enters the block, checks the box, reads a pointer to the freed object at 64 and passes that pointer to another function. The caller never dereferences the freed object.</p>
   </claim>
-  <p>The IR has no physical singleton. In a separate <a path="nanofil/rocq/backend/SelectFramedCall.v" anchor="redirected">prepared machine state</a>, RCX and a linked slot both hold the singleton address 2064. The emitted call succeeds, but the outer entry premise rejects that argument for every function table. The example does not prove that an execution from the outer entry reaches those machine bytes.</p>
+  <p>Does a real run ever hand the outer function such a pointer? We do not know yet. The example above describes the program and not the processor, and the program has no shared header. For the processor we built one state by hand, in a separate <a path="nanofil/rocq/backend/SelectFramedCall.v" anchor="redirected">example</a>, where the pointer names the shared header at address 2064. The compiled call works from that state, and the theorem still refuses to start there. No proof shows that a run reaches that state from the start of the outer function.</p>
 </block>
