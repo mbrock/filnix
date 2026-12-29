@@ -205,10 +205,12 @@ Lemma scalar_resume os md x rc private target dst d off ws prefix :
   slot (rc_cx rc) KThread = Some off ->
   label_pc (output_lines os) target = Some dst ->
   emitted x = invoke ++ release (reservation ws) ++ rfast_result rc Registers (channels_of d) ->
-  resume = start os x + length invoke /\ resumes os md x = if entry_at os md dst then [resume] else [].
+  resume = start os x + length invoke /\ resumes os md x =
+    if entry_at os md dst || variadic_thunk md (ins0 "call" [sym target]) then [resume] else [].
 Proof.
   intros invoke resume No Slot Label Code.
-  assert (Call : plan_call os md (ins0 "call" [sym target]) = entry_at os md dst).
+  assert (Call : plan_call os md (ins0 "call" [sym target]) =
+    (entry_at os md dst || variadic_thunk md (ins0 "call" [sym target]))%bool).
   { unfold plan_call. change (local_call _ _) with (label_pc (output_lines os) target). now rewrite Label. }
   assert (Lines : invoke = prefix ++ ins "mov" "q" [Layout.mem (-off)%Z "rbp";reg "rdi"] ::
     (if private then [ins0 "call" [sym target]] else [ins "xor" "l" [reg "esi";reg "esi"];ins0 "call" [sym target]])).
@@ -228,5 +230,5 @@ Proof.
     cbn [forallb] in Free. apply andb_true_iff in Free as [Quiet Rest]. apply negb_true_iff in Quiet.
     cbn [numbered]. rewrite Quiet. now apply IH. }
   destruct private; split; try (cbn [length SelectCall.continuation]; lia); cbn [numbered app];
-    rewrite Call,NoMore; now destruct (entry_at os md dst).
+    rewrite Call,NoMore; now destruct (entry_at os md dst || variadic_thunk md (ins0 "call" [sym target]))%bool.
 Qed.

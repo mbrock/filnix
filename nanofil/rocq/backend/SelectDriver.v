@@ -178,8 +178,24 @@ Definition uninterrupted allow l := negb (fast_indirect l) && match helper_form 
 
 Definition outside_code code name := match label_pc code name with Some _ => false | None => true end.
 
+(** A call to a local variadic function first enters a thunk. The
+    thunk has no IR frame, but the function it calls has one. The
+    caller therefore needs a resume point after the call to the thunk. *)
+Definition variadic_thunk md l := match helper_form l with
+  | Ins "call" None [OPlt (LSym target)] =>
+      if String.prefix "pizlonatedFI" target then
+        existsb (fun call => match Abi.tc_sig call with
+          | SigNumber sig =>
+              let n := Abi.tc_name call in
+              if String.eqb target (entry_symbol (SigNumber sig) (name_text n)) then
+                match find_direct n md with Some (Semantics.Defined f) => variadic_func f | _ => false end
+              else false
+          | _ => false end) (Abi.module_thunk_calls (Abi.module_symbols md) md)
+      else false
+  | _ => false end.
+
 Definition plan_call md l := match local_call (output_lines outputs) l with
-  | Some target => entry_at md target
+  | Some target => entry_at md target || variadic_thunk md l
   | None => fast_indirect l end.
 
 Lemma uninterrupted_outside allow l :

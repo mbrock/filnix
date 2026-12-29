@@ -107,7 +107,7 @@ Proof.
     destruct (action y); try discriminate; apply Nat.eqb_eq in Eq; subst dst;
       pose proof (cut_member os md y _ Y (or_introl eq_refl)); congruence. }
   unfold plan_call. change (local_call _ _) with (label_pc (output_lines os) (getter_symbol (name_text n))).
-  now rewrite Label. }
+  now rewrite Label,NotEntry. }
   assert (Lines : emitted x = rgetter_call rc (get_operand remote n) d).
   { unfold emitted. rewrite Act. destruct remote; cbn [get_kind get_operand reinst_lines rpinst_lines flat_map raction_lines app]; now rewrite app_nil_r. }
   split; [exact Lines|]. unfold SelectPollFrame.check in Check. rewrite !andb_true_iff in Check.

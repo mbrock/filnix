@@ -238,9 +238,9 @@ Qed.
     the IR. The segment proof can follow the call and return directly. *)
 Lemma data_call md i n lk align data line pc : force_pieces (module_code_allocated md) = Some outputs ->
   nth_error md i = Some (IData n lk align data) -> file_offset i < pc < file_offset (S i) ->
-  local_call (output_lines outputs) line = Some pc -> plan_call outputs md line = false.
+  local_call (output_lines outputs) line = Some pc -> variadic_thunk md line = false -> plan_call outputs md line = false.
 Proof.
-  intros Built Data Range Call. unfold plan_call. rewrite Call.
+  intros Built Data Range Call Getter. unfold plan_call. rewrite Call,Getter,orb_false_r.
   pose proof (data_interior _ _ _ _ _ _ _ Built Data Range) as No.
   destruct (entry_at outputs md pc) eqn:Entry; [|reflexivity].
   apply existsb_exists in Entry as (x & X & Test).
