@@ -234,7 +234,7 @@ ftlc.overrideAttrs (
           unterminated-path unterminated-mode bad-fgets inflated-capacity string-past stat-short stat-readonly
         mode=--pizlo-stress checked ${./varargs.c} string-past forged-string exhausted empty \
           unterminated-format open-path missing-mode perror-string remove-path scan-terminator \
-          scan-width scan-readonly scan-source scan-forged scan-shadow
+          scan-width scan-readonly scan-source scan-forged scan-shadow fixed-call variadic-call erased-call
         printf x | cmp - output
         mode=--pizlo-stress checked src/tools/train/memory.c
         checked src/tools/train/hello.c

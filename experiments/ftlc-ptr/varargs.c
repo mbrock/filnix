@@ -16,13 +16,21 @@ static int format(char *out, size_t n, const char *fmt, ...) {
     return len;
 }
 
+// SQLite stores unrelated system calls in one table and casts back at use.
+typedef void (*generic)(void);
+typedef int (*formatter)(char *, size_t, const char *, ...);
+typedef int (*fixed)(char *, size_t, const char *);
+static int plain(char *out, size_t n, const char *s) { return n; }
+static generic table[] = {(generic)format, (generic)plain};
+
 int main(int argc, char **argv) {
     char out[64], raw[3] = {'x', 'y', 'z'};
     switch (argc) {
     case 1: {
         const char *expected = "a   :xyz:0x2a:-1:1.25:%";
-        int n = format(out, sizeof out, "%*s:%.*s:%#x:%hhd:%.2f:%%", -4, strdup("a"), 3, raw, 42, 255, 1.25);
+        int n = ((formatter)table[0])(out, sizeof out, "%*s:%.*s:%#x:%hhd:%.2f:%%", -4, strdup("a"), 3, raw, 42, 255, 1.25);
         if (n != strlen(expected) || strcmp(out, expected)) return 1;
+        if (((fixed)table[1])(out, 19, raw) != 19) return 15;
         if (format(out, 3, "%04u", 42) != 4 || strcmp(out, "00")) return 2;
         if (snprintf(out, sizeof out, "%.*s", argc, raw) != 1 || strcmp(out, "x")) return 6;
         if ((printf)("%s", out) != 1) return 7;
@@ -56,6 +64,9 @@ int main(int argc, char **argv) {
     case 13: return sscanf("x", "%c", (char *)"y");
     case 14: return sscanf(raw, "%s", out);
     case 15: return sscanf("x", "%c", (char *)(unsigned long)raw);
+    case 17: return ((fixed)table[0])(out, sizeof out, "");
+    case 18: return ((formatter)table[1])(out, sizeof out, "%d", 1);
+    case 19: table[0](); return 16;
     default: {
         char *p = raw;
         // Writing the same address bits through a conversion clears the slot.

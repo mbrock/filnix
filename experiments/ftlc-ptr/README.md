@@ -250,10 +250,16 @@ replace the loads of its base and size with constants. It still checks the
 offset of each probe against the actual table size, even if the caller
 passes a larger count to `bsearch`.
 
-Checked dispatch requires a fixed prototype. FTLC rejects conflicting C
-prototypes even when the declarations come from different source files
-and use the same machine registers. Checked mode does not support weak
-function pointers or variadic callbacks.
+An explicit cast can store functions with different signatures in a single
+table of `void (*)(void)` pointers. The cast leaves the token unchanged.
+The caller must cast back to the target's signature before calling it.
+For a variadic function, the dispatcher forwards the argument array and its
+capability. Calling a variadic function through a fixed prototype traps,
+even if the fixed parameters match.
+
+FTLC rejects conflicting C declarations across source files even when the
+prototypes use the same machine registers. Checked mode does not support
+weak function pointers or calls that pass arguments without a prototype.
 
 ## What a byte copy preserves
 

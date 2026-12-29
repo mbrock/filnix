@@ -708,7 +708,7 @@
 -    String key = (wrapper ? "F:" : noproto ? "N:" : "P:") + (wrapper ? wrap_key(fty) : sig_key(fty));
 +    bool checked = parse_setup.pizlo_stack && (!in_runtime() ||
 +        (fn_ && interner().name(fn_->name).starts_with("__pz_checked_")));
-+    if (checked && (wrapper || noproto || fty->variadic)) fatal("--pizlo-stack: unsupported indirect signature");
++    if (checked && (wrapper || noproto)) fatal("--pizlo-stack: unsupported indirect signature");
 +    String key = (checked ? "Z:" : wrapper ? "F:" : noproto ? "N:" : "P:") + (wrapper ? wrap_key(fty) : sig_key(fty));
      auto it = fp_dispatchers_.find(key);
      if (it != fp_dispatchers_.end()) {
@@ -825,3 +825,15 @@
          d->body = outer;
      }
      return changed;
+--- a/src/front/sema_arith_ext.cpp
++++ b/src/front/sema_arith_ext.cpp
+@@ -1150,6 +1150,9 @@
+                     fatal(e->loc, "call to deleted function '{}'", Types::signature(d, true));
+                 }
+         Expr* a = func_address(f, e->loc);
++        // A cast changes the expression's type, not the token or its dispatcher arm.
++        if (parse_setup.pizlo_stack && a->ty != to && a->kind == ExprKind::Cast)
++            return un(ExprKind::Cast, to, a);
+         if (a->kind == ExprKind::Int && a->ty != to) a->ty = to;
+         return a;
+     }
