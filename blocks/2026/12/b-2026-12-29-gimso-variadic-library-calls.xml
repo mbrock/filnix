@@ -1,0 +1,55 @@
+<block id="b-2026-12-29-gimso-variadic-library-calls" kind="finding" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-29T18:10:53Z">
+  <title>The link premise cannot hold for files that call printf</title>
+  <about path="nanofil/rocq/backend/SelectImport.v" symbol="linked_imports"/>
+  <about path="nanofil/rocq/backend/SelectRuntime.v" symbol="linked_fast"/>
+  <about path="nanofil/rocq/backend/Gimso.v"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <p>The safety theorem for one compiled file assumes that the file was
+  linked correctly. One part of that assumption cannot be true for a
+  file that calls <c>printf</c>, <c>fprintf</c> or any other variadic
+  function in a library. The theorem remains correct for such a file,
+  but it says nothing about it, because its assumption is false.</p>
+  <p>A Fil-C function can offer two entries. The fast entry takes its
+  arguments in registers and on the stack, and a caller may use it
+  only when the function's signature word equals the signature of the
+  call. The generic entry takes its arguments from a buffer in the
+  thread. A variadic function compiled by Fil-C has no fast entry,
+  and its signature word is zero.</p>
+  <p>The compiled code handles both kinds of function. The call stub
+  that nanofil emits compares the signature word with the call's
+  signature and uses the generic entry when they differ. Hello's
+  <c>main</c> calls <c>fprintf</c> with signature 141514, and the
+  <c>fprintf</c> object in the pinned libc stores zero, so that call
+  takes the generic entry.</p>
+  <p>The theorem describes only the first kind. For every direct call
+  to a function outside the file, it assumes that the link supplies a
+  fast entry with the call's signature and a definition that is not
+  variadic. The definition <c>linked_imports</c> states this
+  assumption.</p>
+  <claim status="tested" check="a count by the coverage thread over every outside call in the corpus, using the linked programs and the pinned libc function objects; the per-site table is not in the repository">
+    <p>At commit <c>f539c5e85975</c>, 244 of the 654 modules that pass
+    the coverage check contain at least one such call. Those modules
+    enclose 927 of the 1,775 functions that the check counts as
+    covered. The remaining 410 modules enclose 848 functions. The
+    count found 3,043 affected call sites among 14,839 outside calls,
+    and <c>printf</c> accounts for 1,869 of them.</p>
+  </claim>
+  <p>Earlier blocks reported how many modules the proof covers. Those
+  numbers count the modules whose instructions the proof can follow.
+  They do not test whether a real link can meet the theorem's
+  assumptions. They therefore overstate what the theorem covers today
+  by the amount above.</p>
+  <p>A reviewer found the problem while reading a proposed statement
+  about calls between files. Nine further call sites in two test
+  files pass a signature that differs from a nonzero signature word.
+  Neither file passes the coverage check.</p>
+  <p>We will repair the assumption so that a file that calls
+  <c>printf</c> can meet it. The repaired assumption accepts a
+  library function that has only a generic entry, and the proof of an
+  outside call will follow both paths through the stub. A statement
+  of the repair compiles in scratch, and an independent reviewer is
+  checking it against the emitted stub and the pinned runtime. The
+  coverage job will also report, for each module, whether a real link
+  can meet the assumption for every outside call.</p>
+</block>
