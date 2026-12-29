@@ -1165,16 +1165,26 @@ abi_action(consume_va(K,P,Size,D), I,B,Ctx) -->
 abi_action(returns_twice(D,Kind,Buf,Mask,Keys), I,B,Ctx) -->
     setjmp(D, Kind, Buf, Mask, Keys, I, B, Ctx).
 abi_action(return_value(K,V), _, _, Ctx) --> ret_value(K, V, Ctx).
-% zreturn: filc_prepare_to_return_with_data(thread, V, no origin) copies
-% V's words into the thread's call buffer and returns their byte count,
-% which %rdx carries out through pop_frame to the generic entry.
-abi_action(return_data(V), _, _, Ctx) -->
+% The helper copies the remaining words but does not check the lower
+% bound. Check both bounds here and return empty packets directly.
+abi_action(return_data(V), _, B, Ctx) -->
     flight_load(V, Ctx),
-    [ins(mov, q, [reg(rax), reg(rsi)]), ins(mov, q, [reg(rcx), reg(rdx)])],
+    { local_label(Ctx, B, ret, empty, Empty),
+      local_label(Ctx, B, ret, done, Done),
+      check_fail_label(Ctx, k(8, 0, 8), Fail) },
+    [ins(test, q, [reg(rax), reg(rax)]), ins(jz, none, [sym(Empty)]),
+     ins(test, q, [reg(rcx), reg(rcx)]), ins(jz, none, [sym(Fail)]),
+     ins(test, b, [imm(132), mem(-2, rcx)]), ins(jnz, none, [sym(Fail)]),
+     ins(test, b, [imm(7), mem(-1, rcx)]), ins(jnz, none, [sym(Fail)])],
+    align_check(8, Fail),
+    [ins(cmp, q, [reg(rcx), reg(rax)]), ins(jb, none, [sym(Fail)]),
+     ins(cmp, q, [mem(-16, rcx), reg(rax)]), ins(jae, none, [sym(Empty)]),
+     ins(mov, q, [reg(rax), reg(rsi)]), ins(mov, q, [reg(rcx), reg(rdx)])],
     slot_reg_load(thread, rdi, Ctx),
     [ins(xor, l, [reg(ecx), reg(ecx)]),
      ins(call, none, [plt(filc_prepare_to_return_with_data)]),
-     ins(mov, q, [reg(rax), reg(rdx)])].
+     ins(mov, q, [reg(rax), reg(rdx)]), ins(jmp, none, [sym(Done)]),
+     label(Empty), ins(xor, l, [reg(edx), reg(edx)]), label(Done)].
 abi_action(return_typed(Ks,Vs), _, _, Ctx) -->
     { ctx_fn(Ctx, Fn), foldl(typed_return_word, Ks, Vs, KTs, []),
       result_registers(KTs, Rs) },
@@ -3152,9 +3162,10 @@ check_origin_label(Name, k(Size, Write, Align), Label) :-
 % The distinct check kinds the function's accesses need.
 access_check_kinds(Blocks, Kinds) :-
     findall(Kind,
-            (   member(block(_, _, Insts, _), Blocks),
-                member(Inst, Insts),
-                inst_check_kind(Inst, Kind)
+            (   member(block(_, _, Insts, Jump), Blocks),
+                (   member(Inst, Insts), inst_check_kind(Inst, Kind)
+                ;   Jump = abi_return([return_data(_)|_]), Kind = k(8, 0, 8)
+                )
             ),
             Kinds0),
     sort(Kinds0, Kinds).

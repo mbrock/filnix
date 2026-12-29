@@ -3401,16 +3401,9 @@ Definition rpjump_lines (rc : rctx) (from : name) (next : option name) (j : pjum
       rload rc v1 L "d" ++ rload rc v2 L "c" ++ rframe_pop rc ++ rsuccess rc Registers
   | PReturnRegisters _ => todo "return_registers"
   | PReturnVoid p => rframe_pop rc ++ rsuccess rc p
-  (* As abi_action(return_data(V)) with the allocated V (Emit.v's
-     return_data). *)
+  (* The two emitters share the checks after loading the pointer. *)
   | PReturnData v =>
-      rflight_load rc v
-      ++ [ins "mov" "q" [reg "rax"; reg "rsi"]; ins "mov" "q" [reg "rcx"; reg "rdx"]]
-      ++ slot_load cx KThread "rdi"
-      ++ [ins "xor" "l" [reg "ecx"; reg "ecx"];
-          ins0 "call" [plt "filc_prepare_to_return_with_data"];
-          ins "mov" "q" [reg "rax"; reg "rdx"]]
-      ++ rframe_pop rc ++ rsuccess rc Registers
+      rflight_load rc v ++ return_data_tail cx from ++ rframe_pop rc ++ rsuccess rc Registers
   end.
 
 Definition rejump_lines (rc : rctx) (from : name) (next : option name) (ej : ejump)

@@ -1,0 +1,62 @@
+% A data return copies a suffix of an object. An empty suffix succeeds
+% when the caller discards it, but cannot supply even one result word.
+func(suffix, export, data, [param(p, tmp(p))], [
+    block(start, [], [], ret(tmp(p)))
+]).
+
+run(discard_suffix, [-8]).
+run(discard_suffix, [1]).
+run(discard_suffix, [8]).
+run(discard_suffix, [16]).
+run(discard_suffix, [24]).
+func(discard_suffix, export, w, [param(l, tmp(offset))], [
+    block(start, [], [
+        let(tmp(base), p, alloc(8), [const(16)]),
+        let(tmp(p), p, add, [tmp(base), tmp(offset)]),
+        let(tmp(f), p, copy, [global(suffix)]),
+        call(void, tmp(f), [arg(p, tmp(p))])
+    ], ret(const(71)))
+]).
+
+run(read_suffix, [8]).
+run(read_suffix, [16]).
+run(read_suffix, [24]).
+func(read_suffix, export, l, [param(l, tmp(offset))], [
+    block(start, [], [
+        let(tmp(base), p, alloc(8), [const(16)]),
+        let(tmp(second), p, add, [tmp(base), const(8)]),
+        store(l, const(27), tmp(second)),
+        let(tmp(p), p, add, [tmp(base), tmp(offset)]),
+        let(tmp(f), p, copy, [global(suffix)]),
+        call(result(tmp(word), l), tmp(f), [arg(p, tmp(p))])
+    ], ret(tmp(word)))
+]).
+
+% Null returns no words. A non-null address needs a live object.
+run(no_object, [0]).
+run(no_object, [8]).
+func(no_object, export, w, [param(l, tmp(addr))], [
+    block(start, [], [
+        let(tmp(p), p, itop, [tmp(addr)]),
+        let(tmp(f), p, copy, [global(suffix)]),
+        call(void, tmp(f), [arg(p, tmp(p))])
+    ], ret(const(71)))
+]).
+
+run(dead_object, []).
+func(dead_object, export, w, [], [
+    block(start, [], [
+        let(tmp(p), p, alloc(8), [const(16)]),
+        call(void, global(free), [arg(p, tmp(p))]),
+        let(tmp(f), p, copy, [global(suffix)]),
+        call(void, tmp(f), [arg(p, tmp(p))])
+    ], ret(const(71)))
+]).
+
+run(special_object, []).
+func(special_object, export, w, [], [
+    block(start, [], [
+        let(tmp(f), p, copy, [global(suffix)]),
+        call(void, tmp(f), [arg(p, tmp(f))])
+    ], ret(const(71)))
+]).

@@ -63,7 +63,9 @@ Proof.
   intros Block Inst Kind. unfold access_check_kinds.
   eapply kinds_fold with
     (found := fun b => Exists (fun i => inst_check_kind i = Some k) (pb_insts b)).
-  - intros ks blk H. eapply kinds_fold; [|exact H].
+  - intros ks blk H. eapply kinds_fold.
+    2: { unfold jump_kinds. destruct (pb_jump blk); try exact H.
+         rewrite kinds_insert. tauto. }
     intros ks' i Hi. destruct (inst_check_kind i) as [x|] eqn:E.
     + apply kinds_insert. intuition congruence.
     + intuition congruence.

@@ -175,6 +175,8 @@ args_size)`. Arguments arrive in `thread+128` (data) and `thread+384`
 `args_size` and call `filc_cc_args_check_failure(actual, expected,
 origin)` when it is too small.
 
+For `zreturn`, nanofil checks both bounds before calling the runtime because `demote_cc_from_heap` (`filc_runtime.c:6449–6505`) never compares the pointer with its lower bound.
+
 ## Globals, getters and indirect calls (for M4c)
 
 Read in `filc_runtime.{h,c}` and `FilPizlonator.cpp` at the pin, and

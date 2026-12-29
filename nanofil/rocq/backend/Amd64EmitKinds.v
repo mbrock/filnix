@@ -51,12 +51,13 @@ Lemma plan_handler bs b pi k :
   In k (access_check_kinds bs).
 Proof.
   intros Member Site Kind. unfold access_check_kinds.
-  change (In k (fold_left (fun ks b => fold_left record_kind (pb_insts b) ks) bs [])).
   enough (forall acc, In k acc \/ In b bs ->
-    In k (fold_left (fun ks b => fold_left record_kind (pb_insts b) ks) bs acc)) by auto.
+    In k (fold_left (fun ks b => fold_left record_kind (pb_insts b) (jump_kinds b ks)) bs acc))
+    by (apply H; now right).
   clear Member. induction bs as [|head rest IH]; intros acc Here.
   - destruct Here as [Old|[]]. exact Old.
   - cbn [fold_left]. apply IH. destruct Here as [Old|[<-|Later]]; [| |now right].
-    + left. apply instruction_kinds. now left.
+    + left. apply instruction_kinds. left. unfold jump_kinds.
+      destruct (pb_jump head); try exact Old. apply kinds_inserted. now right.
     + left. apply instruction_kinds. right. exists pi. now split.
 Qed.

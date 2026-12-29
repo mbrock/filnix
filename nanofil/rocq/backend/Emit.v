@@ -259,18 +259,28 @@ Fixpoint buffer_words (cx : ctx) (ws : list word) (off : Z) : list line :=
       ++ buffer_words cx ws' (off + eight)
   end.
 
-(** As `abi_action(return_data(V))`: a `zreturn`.
-    `filc_prepare_to_return_with_data(thread, V, no origin)` copies the
-    words of V into the thread's call buffer and returns their byte
-    count, which `%rdx` carries out through the frame pop to the
-    generic entry. *)
-Definition return_data (cx : ctx) (v : value) : list line :=
-  flight_load cx v
-  ++ [ins "mov" "q" [reg "rax"; reg "rsi"]; ins "mov" "q" [reg "rcx"; reg "rdx"]]
+(** A data return passes the remaining words of an object to the caller.
+    The runtime helper does not check the [[lower]] bound, so the code
+    checks the pointer before asking the helper to copy those words.
+    A null address or an aligned address at or beyond the end of a
+    valid object returns zero bytes in %rdx without calling the helper. *)
+Definition return_data_tail (cx : ctx) (from : name) : list line :=
+  let empty := local_label cx from "ret" "empty" in
+  let done := local_label cx from "ret" "done" in
+  let fail := check_fail_label cx (mkKind 8 false 8) in
+  [ins "test" "q" [reg "rax"; reg "rax"]; ins0 "jz" [sym empty];
+   ins "test" "q" [reg "rcx"; reg "rcx"]; ins0 "jz" [sym fail];
+   ins "test" "b" [imm 132; mem (-2) "rcx"]; ins0 "jnz" [sym fail];
+   ins "test" "b" [imm 7; mem (-1) "rcx"]; ins0 "jnz" [sym fail]]
+  ++ align_check 8 fail
+  ++ [ins "cmp" "q" [reg "rcx"; reg "rax"]; ins0 "jb" [sym fail];
+      ins "cmp" "q" [mem (-16) "rcx"; reg "rax"]; ins0 "jae" [sym empty];
+      ins "mov" "q" [reg "rax"; reg "rsi"]; ins "mov" "q" [reg "rcx"; reg "rdx"]]
   ++ slot_load cx KThread "rdi"
   ++ [ins "xor" "l" [reg "ecx"; reg "ecx"];
       ins0 "call" [plt "filc_prepare_to_return_with_data"];
-      ins "mov" "q" [reg "rax"; reg "rdx"]].
+      ins "mov" "q" [reg "rax"; reg "rdx"]; ins0 "jmp" [sym done];
+      label empty; ins "xor" "l" [reg "edx"; reg "edx"]; label done].
 
 (** ## Jumps *)
 
@@ -303,7 +313,7 @@ Definition jump_lines (cx : ctx) (from : name) (j : pjump) : list line :=
       load cx v1 L "d" ++ load cx v2 L "c" ++ frame_pop cx ++ success Registers
   | PReturnRegisters _ => todo "return_registers"
   | PReturnVoid p => frame_pop cx ++ success p
-  | PReturnData v => return_data cx v ++ frame_pop cx ++ success Registers
+  | PReturnData v => flight_load cx v ++ return_data_tail cx from ++ frame_pop cx ++ success Registers
   end.
 
 (** ## Blocks *)
@@ -543,15 +553,21 @@ Definition inst_check_kind (pi : pinst) : option check_kind :=
   | _ => None
   end.
 
-(** As `access_check_kinds/2`: the distinct kinds of a function, in
-    order. *)
+(** A data return shares the handler for an aligned word read. *)
+Definition jump_kinds b ks :=
+  match pb_jump b with
+  | PReturnData _ => kind_insert (mkKind 8 false 8) ks
+  | _ => ks
+  end.
+
+(** The emitter collects the distinct kinds of checks in sorted order. *)
 Definition access_check_kinds (bs : list pblock) : list check_kind :=
   fold_left (fun ks b =>
                fold_left (fun ks pi => match inst_check_kind pi with
                                        | Some k => kind_insert k ks
                                        | None => ks
                                        end)
-                         (pb_insts b) ks)
+                         (pb_insts b) (jump_kinds b ks))
             bs [].
 
 (** As `check_fail_blocks//2`: a failure block for each kind, which
