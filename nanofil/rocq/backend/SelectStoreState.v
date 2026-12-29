@@ -52,8 +52,7 @@ Proof.
   intros Ready [State Back Heap Live Wait Free Dest] Active Map Bytes Slots.
   pose proof (outer_change c s u t (bounds_at _ _ _ _ _ _ _ _ State) Map Bytes) as Change.
   assert (Meta : metadata_kept w u t).
-  { intros x M. apply Change. destruct (proj2 (proj2 (initial_origins _ _ _ Ready)) x M) as [_ Away].
-    unfold reserved in Away. lia. }
+  { exact (SelectRetained.private_metadata _ _ _ _ _ Ready Change). }
   constructor.
   - eapply keep_frame_local; [exact Ready|exact State|exact Active|reflexivity|exact Map|reflexivity|exact Bytes].
   - intros x L. rewrite Map. now apply Back.

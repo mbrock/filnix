@@ -1,0 +1,9 @@
+<block id="b-2026-12-29-gimso-adapter-return" kind="milestone" actor="T-01a2c00d-f776-73f0-81ba-cc74350417e6" model="openai/gpt-6.3-astra" created="2026-12-29T08:25:33Z">
+  <title>The return proof now follows a generic adapter back to its caller</title>
+  <about path="nanofil/rocq/backend/SelectRuntime.v"/>
+  <about path="nanofil/rocq/backend/SelectAdapterReturn.v"/>
+  <tag name="formal"/>
+  <p>When the caller and callee disagree about the signature, the adapter writes the result into the thread’s argument buffer. The caller checks the size before it copies the result.</p>
+  <p>The entry condition now requires the runtime to map the thread’s 64-word argument buffer outside the stack. The proof trusts none of its contents across a call. It uses only the words the adapter writes on return.</p>
+  <p>We still need to prove that the adapter delivers the arguments to the callee. Until then, the compiler proof’s family table excludes generic calls.</p>
+</block>

@@ -77,7 +77,7 @@ Proof.
   intros [k Listed] i Ordinary. specialize (Counts _ _ _ Listed i Ordinary). apply spill_word. lia.
 Qed.
 
-Lemma away x : metadata model x -> 512 <= x < 40000.
+Lemma away x : metadata model x -> 896 <= x < 40000.
 Proof.
   intros [Range|[(o & info & (key & Entry) & Range)|(n & b & Bad & _)]];
     [change (2064-16 <= x < 2064) in Range; lia| |discriminate].
@@ -119,7 +119,7 @@ Proof.
   - intros caller name v t [-> Hand] -> Call. change (Some (spill damage v) = Some t) in Call. injection Call as <-.
     split; [intros; destruct damage; reflexivity|]. split.
     + intros x Loan _ _. destruct damage; [|reflexivity]. cbn [spill bytes set_bytes].
-      change (131072-stack_slack <= x < 131400+8+8*0 \/ 128 <= x < 128+24) in Loan.
+      change (131072-stack_slack <= x < 131400+8+8*0 \/ 128 <= x < 128+24 \/ 256 <= x < 768) in Loan.
       destruct (Z.eqb_spec x 131480); [lia|reflexivity].
     + split; [intros _ Apart; split; [|exact Apart]|].
       * split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
@@ -279,8 +279,7 @@ Proof.
   - intros p o Link. destruct (Only _ _ Link) as [-> ->].
     split; [reflexivity|]. split; [reflexivity|]. split; [discriminate|]. split; [reflexivity|].
     split; [exists None; now left|]. split; [change (131400+8 <= 131456); lia|].
-    split; [split; [right; change (128+24 <= 131456); lia|intros i I; change (0 <= i < 1) in I;
-      right; change (128+24 <= 131456+16+8*i); lia]|].
+    split; [apply sample_frame; [reflexivity|lia]|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [change (0+0 <= 1); lia|reflexivity].
   - split; [intros b obj Bad; contradiction|].
     intros b (p & o & Link & _ & _ & i & Range & _ & Word) Nonzero.
@@ -292,7 +291,7 @@ Lemma caller_ready : frame_ready F model program c.
 Proof.
   split.
   - intros x Range. change (131472 <= x <= 131480) in Range. split; [|intros; discriminate].
-    change (~ (131072-stack_slack <= x < 131400+8+8*0 \/ 128 <= x < 128+24)). lia.
+    change (~ (131072-stack_slack <= x < 131400+8+8*0 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). lia.
   - split; [intros p cap [-> ->]; split; [intros x R; change (131472 <= x <= 131480); lia|split; [reflexivity|intros Bad; elim Bad; reflexivity]]|].
     split; [|split; [constructor; [reflexivity|constructor]|]].
     2: { intros g i [E|[]] Found. injection E as <-.
@@ -318,7 +317,7 @@ Proof.
              intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split.
         -- split; [intros o info (key & [E|[E|[E|[]]]]); injection E as A B C; subst; vm_compute; easy|].
            intros x Meta. split; [reflexivity|]. pose proof (away _ Meta).
-           change (~ (131072-stack_slack <= x < 131400+8 \/ 128 <= x < 128+24)). unfold stack_slack. lia.
+           change (~ (131072-stack_slack <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). unfold stack_slack. lia.
       * split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|].
         split; [intros x Meta b obj Bad; contradiction|]. split; [intros x P b obj Bad; contradiction|].
         intros p cap [-> ->]. left. left. split; [constructor|now left].
@@ -348,11 +347,12 @@ Proof.
   - intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[<-|[]]]; contradiction.
   - intros v t m [-> M] Change. split; [split; [reflexivity|]|reflexivity].
     apply all_mapped_spec. intros i I. destruct (Change (32+i)) as [_ Map].
-    + change (0 <= i < 4) in I. change (~ (131072-stack_slack <= 32+i < 131400 \/ 128+16 <= 32+i < 128+24)).
+    + change (0 <= i < 4) in I. change (~ (131072-stack_slack <= 32+i < 131400 \/ 128+16 <= 32+i < 128+24 \/ 256 <= 32+i < 768)).
       unfold stack_slack. lia.
     + rewrite Map. exact (proj1 (all_mapped_spec _ _ _) M i I).
   - intros v t m K ro arrays b obj addr z value [-> _] _ _ Bad. discriminate.
   - intros v t m K ro arrays b obj addr p lw [-> _] _ _ Bad. discriminate.
+  - apply sample_inline; reflexivity.
   - intros rt listing a pc l name v m H (out & Build & Eq & _) Outside Reach Here Actual _ _ _.
     assert (Compiled : force_pieces (module_code_allocated program) = Some output) by (vm_compute; reflexivity).
     rewrite Compiled in Build. injection Build as E. subst out listing.
@@ -487,7 +487,7 @@ Example child_registers : registration saved model child (fun _ => False) (fun _
 Proof.
   split.
   - intros x X. change (131352 <= x < 131360) in X. split; [|intros; discriminate].
-    change (~ (131072-stack_slack <= x < 131336+8+8*0 \/ 128 <= x < 128+24)). lia.
+    change (~ (131072-stack_slack <= x < 131336+8+8*0 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). lia.
   - split; [intros p cap Bad; contradiction|]. split; [intros x X b obj Bad; contradiction|].
     intros p cap Bad. contradiction.
 Qed.

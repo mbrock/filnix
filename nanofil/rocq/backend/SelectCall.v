@@ -228,7 +228,8 @@ Proof.
     split; [intros p H; specialize (Slots p H); lia|]. split; [unfold entry; now rewrite pushed_tls|].
     split; [exact Top|]. split; [exact BP|]. intros r CS. specialize (Regs r CS). destruct r; exact Regs.
   - eapply chain_cons with (before:=before) (pl:=pl) (parent:=parent); try eassumption; try lia; try solve [intros; reflexivity].
-    unfold limit at 1. rewrite pushed_tls, TLS, <- Limit. apply read_at_agree. intros i Hi. change (0 <= i < 8) in Hi. apply Same. lia.
+    + unfold limit at 1. rewrite pushed_tls, TLS, <- Limit. apply read_at_agree. intros i Hi. change (0 <= i < 8) in Hi. apply Same. lia.
+    + intros r CS. left. now apply Regs.
 Qed.
 
 (** A register call needs no reservation. Its return address sits
@@ -607,7 +608,7 @@ Theorem return_scalar {functions : FileCall.table} {rt code} (a : addresses rt c
     stack v = wrap S64 (stack s + 8) /\ get_reg S64 RBP v = get_reg S64 RBP s /\
     top_link s v = top_link s s /\
     (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
-    exists next, lstep ge lo l next /\ post (Some (Resume resume)) next v) ->
+    exists next, lreachable ge lo l next /\ post (Some (Resume resume)) next v) ->
   fragment (FileCall.result functions) a c ge lo post
     (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers))) pc first u.
 Proof.
@@ -623,11 +624,10 @@ Proof.
   - split; [exact BP|]. split; [exact SP|]. split; [exact TP|]. split; [|exact Words].
     intros r CS Miss. specialize (Regs r CS Miss). destruct r; exact Regs.
   - destruct Area. constructor; assumption.
-  - intros v Map Bytes Clear D C Stack Base Top Saved. destruct (Finish v) as (next & Step' & End).
+  - intros v Map Bytes Clear D C Stack Base Top Saved. apply Finish.
     split; [exact Bytes|]. split; [exact Map|]. split; [exact Clear|]. split; [|auto].
     unfold k. rewrite D,(input_value _ _ _ ge _ _ _ half Input),get_set_reg_same by easy.
     now rewrite wrap_wider by (destruct half; cbn; lia).
-    exists next. split; [now apply rt_step|exact End].
 Qed.
 
 (** The callee restores the caller's physical homes before binding
@@ -668,7 +668,7 @@ Proof.
   destruct (bind_register md ge _ parent pl caller f st locals b src lf cs m m' fuel d r
     Plan Ctx Body Ret ltac:(rewrite released_reg by discriminate; exact Value) Free
     ltac:(rewrite released_reg by discriminate; exact Clear) Dest Home Member Unique Saved) as (st' & Step & Pending).
-  eexists. split; [exact Step|]. split; [reflexivity|]. split; [exists st'; auto|].
+  eexists. split; [apply rt_step; exact Step|]. split; [reflexivity|]. split; [exists st'; auto|].
   split; [exact Map|]. split.
   - intros p Away. split; [|now rewrite Map]. destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS).
     apply Bytes. rewrite TLS. lia.

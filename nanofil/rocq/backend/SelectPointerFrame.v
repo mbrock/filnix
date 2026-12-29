@@ -33,8 +33,7 @@ Proof.
   intros pm first next Ready State Plan Ctx Roots Parents Free Active Map Local Grow Heap Root Update Prior.
   pose proof (outer_change _ _ _ _ (bounds_at _ _ _ _ _ _ _ _ State) Map Local) as Private.
   assert (Meta : metadata_kept w u v).
-  { intros x M. apply Private. destruct (proj2 (proj2 (initial_origins _ _ _ Ready)) x M) as [_ Away].
-    unfold reserved in Away. lia. }
+  { exact (SelectRetained.private_metadata _ _ _ _ _ Ready Private). }
   split; [eapply keep_frame_local; [exact Ready|exact State|exact Active|reflexivity|exact Map|reflexivity|exact Local]|].
   split.
   - destruct (retained_change _ _ _ _ _ _ _ _ _ Ready Heap Map Private). constructor; assumption.

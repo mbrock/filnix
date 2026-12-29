@@ -63,7 +63,7 @@ Proof.
   assert (Current : represents_memory w u m).
   { refine (proj1 (private_stable _ _ _ R entry u m Hist _)). intros p P. fold s in P. fold low in P.
     split; [apply Same; lia|now rewrite Mapped]. }
-  destruct (linked_fast _ _ H _ _ _ Fast) as (b' & Row' & _ & _ & Image). rewrite Row in Row'. injection Row' as <-.
+  destruct (linked_fast _ _ H _ _ _ Fast) as (b' & adapter & Row' & _ & _ & Image). rewrite Row in Row'. injection Row' as <-.
   destruct (Image u m Current) as (Access & Word & _).
   split; [exact Mapped|]. split; [exact Same|]. split; [exact Current|]. rewrite SI. split; [exact Row|].
   split; [exact Access|]. split; [exact Word|]. split; [unfold accessible; rewrite Mapped; apply Map; lia|].

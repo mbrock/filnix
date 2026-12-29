@@ -17,7 +17,7 @@ Lemma private_inside F w c v t : entered F w c -> private_change (call_machine c
   private_change (outer F) v t.
 Proof.
   intros (_ & _ & _ & _ & _ & Limit & TLS & Below & _) Change x Out.
-  apply Change. rewrite Limit,TLS. lia.
+  apply Change. unfold cc in *. rewrite Limit,TLS. lia.
 Qed.
 
 Theorem private_rebased F w c o image floor : outermost w o image floor -> outer F = call_machine o ->
@@ -58,8 +58,7 @@ Proof.
   - intros p o Link. destruct (Only _ _ Link) as [-> ->].
     split; [reflexivity|]. split; [reflexivity|]. split; [discriminate|]. split; [reflexivity|].
     split; [exists None; now left|]. split; [change (131432+8 <= 131448); lia|].
-    split; [split; [right; change (128+24 <= 131448); lia|intros i I; change (0 <= i < 1) in I;
-      right; change (128+24 <= 131448+16+8*i); lia]|].
+    split; [apply sample_frame; [reflexivity|lia]|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [change (0+0 <= 1); lia|reflexivity].
   - split; [intros b obj Bad; contradiction|].
     intros b (p & o & Link & _ & _ & i & Range & _ & Word) Nonzero.
@@ -139,7 +138,7 @@ Proof.
              intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split.
         -- split; [intros o info (key & [E|[E|[E|[]]]]); injection E as A B C; subst; vm_compute; easy|].
            intros x Meta. split; [reflexivity|].
-           change (~ (131072-stack_slack <= x < 131432+8 \/ 128 <= x < 128+24)). unfold stack_slack.
+           change (~ (131072-stack_slack <= x < 131432+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). unfold stack_slack.
            destruct Meta as [Range|[(o & info & (key & Entry) & Range)|(n & b & Bad & _)]];
              [change (2064-16 <= x < 2064) in Range; lia| |discriminate].
            change (In (key,o,info) origins) in Entry.
@@ -158,11 +157,12 @@ Proof.
   - intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[]]. contradiction.
   - intros v t mem [-> M] Change. split; [split; [reflexivity|]|reflexivity].
     apply all_mapped_spec. intros i I. destruct (Change (32+i)) as [_ Map].
-    + change (0 <= i < 4) in I. change (~ (131072-stack_slack <= 32+i < 131432 \/ 128+16 <= 32+i < 128+24)).
+    + change (0 <= i < 4) in I. change (~ (131072-stack_slack <= 32+i < 131432 \/ 128+16 <= 32+i < 128+24 \/ 256 <= 32+i < 768)).
       unfold stack_slack. lia.
     + rewrite Map. exact (proj1 (all_mapped_spec _ _ _) M i I).
   - intros v t mem K ro arrays b obj addr z value [-> _] _ _ Found. destruct (Only _ _ Found) as [_ ->]. discriminate.
   - intros v t mem K ro arrays b obj addr p lw [-> _] _ _ Found. destruct (Only _ _ Found) as [_ ->]. discriminate.
+  - apply sample_inline; reflexivity.
   - intros rt' code' link pc l name v mem _ (out & Build & Eq & _) Outside Reach Here Actual _ _ _.
     assert (Compiled : force_pieces (module_code_allocated md) = Some output) by (vm_compute; reflexivity).
     rewrite Compiled in Build. injection Build as E. subst out code'.

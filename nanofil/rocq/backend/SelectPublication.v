@@ -32,7 +32,7 @@ Proof.
     + intros b r _ a _. reflexivity.
   - intros x Inside. apply Change. intro Range. apply Inside. intros b r Found.
     destruct (only _ _ Found) as [-> ->]. split; [|intros [Bad _]; contradiction].
-    change (98304 <= x < 131400 \/ 144 <= x < 152) in Range. right. change (80 <= x). lia.
+    change (98304 <= x < 131400 \/ 144 <= x < 152 \/ 256 <= x < 768) in Range. right. change (80 <= x). lia.
 Qed.
 
 (** The second cache word completes the pair. Every legal choice of
@@ -52,7 +52,7 @@ Proof.
       split; [apply storage; reflexivity|]. split.
       * intros x Word b r _ Found. destruct (only _ _ Found) as [-> ->]. split; [|intros [Bad _]; contradiction].
         change (x < 48 \/ 80 <= x). destruct Word as [R|Meta|Frame|n g flag Entry R|g Bad|u d r a lw C D G P Bad].
-        -- change (98304 <= x < 131408 \/ 128 <= x < 152) in R. lia.
+        -- change (98304 <= x < 131408 \/ 128 <= x < 152 \/ 256 <= x < 768) in R. lia.
         -- destruct Meta as [R|[(o & info & [k Bad] & _)|(n & b & Bad & _)]]; [change (2048 <= x < 2064) in R; lia|contradiction|discriminate].
         -- destruct Frame as (p & o & _ & High & [Range|(i & [Lo _] & Range)]); change (131408 <= p) in High; lia.
         -- destruct (published_entry _ _ _ Entry) as (_ & -> & _). change (16 <= x < 32) in R. lia.
@@ -69,7 +69,7 @@ Proof.
   split.
   - split.
     + intros x X. change (131472 <= x < 131480) in X. split.
-      * change (~ (98304 <= x < 131408 + 8*0 \/ 128 <= x < 152)). lia.
+      * change (~ (98304 <= x < 131408 + 8*0 \/ 128 <= x < 152 \/ 256 <= x < 768)). lia.
       * intros n g flag Entry. destruct (published_entry _ _ _ Entry) as (_ & -> & _). right. change (32 <= x). lia.
     + split; [intros p cap [-> ->]; split; [intros x X; exact X|split; [reflexivity|intro Bad; elim Bad; reflexivity]]|].
       split; [intros x _ b r Bad; contradiction|]. intros p cap [-> ->]. left. left. split; [constructor|now left].

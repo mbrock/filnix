@@ -93,14 +93,21 @@ Proof.
   assert (Same : ls = ls').
   { eapply prefix_unique; [exact Prefix|exact Linked|]. now rewrite <- (Forall2_length Saves),<- (Forall2_length All). }
   subst ls'.
-  destruct Ret as (child & caller & d & resume & Child & _ & _ & _ & _ & Save & _).
-  destruct (Save (call_memory inner) fuel) as (_ & _ & _ & _ & Range & PC & _).
+  assert (Return : exists resume, (resume < length (output_lines os))%nat /\ SelectReturn.caller_pc v = address_of a resume).
+  { destruct Ret as [(child & caller & d & resume & Child & _ & _ & _ & _ & Save & _)|
+        (child & caller & d & resume & parent & before & rest & _ & _ & _ & _ & _ & _ & Window & _)].
+    - destruct (Save (call_memory inner) fuel) as (_ & _ & _ & _ & Range & PC & _).
+      exists resume. split; [exact Range|unfold v; rewrite Child; exact PC].
+    - unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
+      destruct Window as (res & done & retok & exc & finish & last & _ & _ & _ & Range & PC & _).
+      exists resume. exact (conj Range PC). }
+  destruct Return as (resume & Range & PC).
   exists resume,ls,K,ro,arrays. split; [exact Range|]. split; [exact (Forall2_length Saves)|].
   split.
   - exact (projected_trace w md rt c l v ls K ro arrays V Plain Reads Ready Honest Back Chain Saves
       ltac:(rewrite <- Limit; exact Bound) Heap All).
   - unfold entered. cbn [SelectContext.outer SelectContext.continuation SelectContext.links saved kept readonly SelectContext.arrays].
-    split; [rewrite Child; exact PC|]. split; [exact Bound|]. split; [exact Align|]. split; [exact Back|].
+    split; [exact PC|]. split; [exact Bound|]. split; [exact Align|]. split; [exact Back|].
     split; [destruct Loan as [Eq|Loan]; [left; rewrite Eq; split; reflexivity|now right]|].
     split; [exact Limit|]. split; [exact TLS|]. split; [exact Below|].
     split; [exact (project_heap w md c l v K ro arrays Heap)|]. split; [exact Lock|]. split; [exact Prefix|].

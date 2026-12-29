@@ -201,13 +201,14 @@ Qed.
     Each word still lies inside the stack that the outer caller lent
     to the module, so we can read it without any heap permission. *)
 Lemma borrowed_inputs {T} md c inner cs ls : FileCall.admitted_for T (fun _ _ => True) md c ->
+  inline_space c ->
   chain md (call_machine c) cs (call_machine inner) (call_machine inner) ls ->
   backed c (call_machine inner) -> borrowed c inner ->
   (forall i, In (LocStack i) (inputs (call_function inner)) -> 0 <= i) ->
   entry_inputs (call_function inner) (call_machine inner).
 Proof.
   intros [(_ & spec & env & _ & _ & _ & Init & (Well & (K & _ & _ & Stack & _) & _ & _ & Apart & Map) & _) _]
-    Chain Back [->|Borrow] Index.
+    [_ Inline] Chain Back [->|Borrow] Index.
   - rewrite Init. exact (admitted_inputs _ _ _ Stack).
   - destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & Limit & Thread).
     pose proof (FileCall.entry_top Well) as Top. unfold sp,thread in Top,Apart,Map.
@@ -215,7 +216,8 @@ Proof.
     intros i At. specialize (Borrow i At). specialize (Index i At).
     split; [exact Index|]. split; [lia|]. intros x Inside. split.
     + rewrite Back; [apply Map; left; lia|apply SelectPoll.lent_stack; lia].
-    + unfold reserved. lia.
+    + unfold reserved,cc in *. intros [StackByte|[Header|Buffer]]; try lia.
+      apply (proj2 (Inline x ltac:(lia))). lia.
 Qed.
 
 (** Both kinds of caller leave enough space to push the frame pointer
@@ -255,7 +257,7 @@ Proof.
   - split; [exact Neg|]. split; [right; auto|]. split; [now exists ls|].
     split; [exact Links|]. split; [exact Cont|]. split; [exact Align|].
     exists (World (call_machine inner) (call_memory inner) (fun _ => false) (fun _ => CNone)),[].
-    split; [reflexivity|]. split; [exact (borrowed_inputs _ _ _ _ _ File Chain Back Borrow Index)|]. split; [now destruct cs|].
+    split; [reflexivity|]. split; [exact (borrowed_inputs _ _ _ _ _ File (SelectRuntime.initial_cc _ _ _ Ready) Chain Back Borrow Index)|]. split; [now destruct cs|].
     eapply nested_placement; [exact File|exact Chain|reflexivity|exact Back|exact Pos|exact (Extent _ _ Plan Ctx)|exact Room|exact Align].
 Qed.
 

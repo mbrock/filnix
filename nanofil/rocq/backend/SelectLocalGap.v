@@ -170,10 +170,10 @@ Qed.
 (** The linker puts the function object and its two origin records at
     the addresses that the caller's runtime uses for them. *)
 Definition addr (pc : nat) := match pc with
-  | 64%nat => 4080 | 87%nat => 512 | 76%nat => 1024 | 102%nat => 768 | 91%nat => 1280
+  | 64%nat => 4080 | 87%nat => 896 | 76%nat => 1024 | 102%nat => 960 | 91%nat => 1280
   | _ => sample_address pc end.
 Definition index_of x := match x with
-  | 4080 => 64%nat | 512 => 87%nat | 1024 => 76%nat | 768 => 102%nat | 1280 => 91%nat
+  | 4080 => 64%nat | 896 => 87%nat | 1024 => 76%nat | 960 => 102%nat | 1280 => 91%nat
   | _ => Z.to_nat ((x-4096)/256) end.
 Definition rt := mkLinkage (fun name => match label_pc listing name with
   | Some pc => Some (addr pc) | None => symbol_address runtime name end)

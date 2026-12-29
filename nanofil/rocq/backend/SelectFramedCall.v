@@ -198,7 +198,7 @@ Proof.
   split.
   - refine (SelectRetained.waiting_change _ _ _ _ _ _ _ _ _ _ _ _ Chain Waiting eq_refl _ Same).
     intros x Meta. apply Private. destruct (proj2 (proj2 (SelectRuntime.initial_origins _ _ _ Ready)) x Meta) as [_ Outside].
-    unfold reserved in Outside. unfold outer. lia.
+    unfold reserved,cc in Outside. unfold outer,cc. lia.
   - exact (eq_trans (proj2 (SelectRuntime.private_stable _ _ _ Ready _ _ _
       (SelectRetained.history_at _ _ _ _ _ _ _ _ Kept) Private)) Free).
 Qed.

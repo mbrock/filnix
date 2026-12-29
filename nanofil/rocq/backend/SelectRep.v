@@ -30,7 +30,15 @@ Definition arrays_of s := aux_address (bytes s).
     same reserve as [stack_slack] in filc_runtime.c. *)
 Definition stack_slack : Z := 32768.
 
-Definition reserved s x := limit s - stack_slack <= x < stack s + 8 \/ tls s <= x < tls s + 24.
+(** The thread holds two adjacent arrays of 32 words. The second
+    array holds the [[lower]] for each pointer in the first. *)
+Definition cc s x := tls s + 128 <= x < tls s + 640.
+
+Definition inline_space c := let s := call_machine c in
+  tls s + 640 <= size_modulus S64 /\ forall x, cc s x -> mapped s x = true /\
+    ~ (limit s - stack_slack <= x < stack s + 8).
+
+Definition reserved s x := limit s - stack_slack <= x < stack s + 8 \/ tls s <= x < tls s + 24 \/ cc s x.
 
 (** The caller maps the stack down through the scratch space. Its
     lowest address must not wrap around to the top of memory. *)
@@ -43,7 +51,7 @@ Definition backing low w :=
     substitutes for a freed object. We include unchanged memory as
     the special case in which the callee writes nothing. *)
 Definition private_change s v t := forall a,
-  ~ (limit s - stack_slack <= a < stack s \/ tls s + 16 <= a < tls s + 24) ->
+  ~ (limit s - stack_slack <= a < stack s \/ tls s + 16 <= a < tls s + 24 \/ cc s a) ->
   bytes t a = bytes v a /\ mapped t a = mapped v a.
 
 Definition private_heap s K m ro arrays v := forall t, mapped t = mapped v ->
@@ -269,7 +277,10 @@ Definition admitted md c := exists T, admitted_for T (fun _ _ => True) md c.
 
 (** A check can still read an object's header after free if the header
     survives. If the collector redirects the [[lower]], the check reads
-    the runtime's free singleton instead. [singleton_read] covers that case. *)
+    the runtime's free singleton instead. [singleton_read] covers that case.
+    The thread uses its own scratch buffer to pass arguments and results.
+    Callers never trust its contents across a call. Each pointer carries
+    its [[lower]] in the paired cell. *)
 Definition owned c m v p n (r : rights) :=
   let s := call_machine c in
   (limit s - stack_slack <= p /\ p + n <= stack s + 8 /\ (r = Write -> p + n <= stack s)) \/
@@ -279,9 +290,11 @@ Definition owned c m v p n (r : rights) :=
   (r = Read /\ exists K ro arrays lw obj, heap_on K m ro arrays v /\
     object_region lw (m_regions m) = Some obj /\
     lower_on K m ro v lw (Amd64Checks.object_cap lw (ro lw)) /\ lw - 16 <= p /\ p+n <= lw) \/
-  exists b obj, object_region b (m_regions m) = Some obj /\
+  (exists b obj, object_region b (m_regions m) = Some obj /\
     (exists K ro arrays, heap_on K m ro arrays v /\ K b) /\
-    arrays_of v b <> 0 /\ arrays_of v b <= p /\ p+n <= arrays_of v b + (r_end obj-b).
+    arrays_of v b <> 0 /\ arrays_of v b <= p /\ p+n <= arrays_of v b + (r_end obj-b)) \/
+  (n = 8 /\ exists i, 0 <= i < 32 /\
+    (p = tls s + thread_cc_inline_buffer + 8*i \/ p = tls s + thread_cc_inline_aux_buffer + 8*i)).
 
 Definition table := name -> option Z.
 
@@ -371,12 +384,13 @@ Proof.
     destruct (Word a ltac:(lia)) as (_ & Apart & Clear).
     unfold FileCall.owned. rewrite Mem, Initial. unfold s in *. rewrite Initial in *.
     unfold reserved in Apart. unfold sp in At. unfold stack in *.
-    intros [(_ & Hi & _)|[(Lo & Hi & _)|[[Bad _]|[[Bad _]|(b & obj & Found & (K & ro & arrays & Heap & Kept) & Live & Lo & Hi)]]]].
+    intros [(_ & Hi & _)|[(Lo & Hi & _)|[[Bad _]|[[Bad _]|[(b & obj & Found & (K & ro & arrays & Heap & Kept) & Live & Lo & Hi)|(_ & j & Range & Cell)]]]]].
     + lia.
     + apply Apart. right. lia.
     + discriminate.
     + discriminate.
     + apply (Clear _ _ _ Heap b obj Kept Found). split; [exact Live|lia].
+    + apply Apart. right. right. unfold cc,thread_cc_inline_buffer,thread_cc_inline_aux_buffer in *. lia.
 Qed.
 
 (** ## The body invariant
@@ -505,7 +519,9 @@ Definition intact rc s before v := forall a, private_word rc s a ->
 (** The youngest caller comes first. Only functions with a linked
     frame contribute a node to the collector's list. We compare the
     suspended stack with the bytes at the callee's entry so that a
-    return can recover the same caller that made the call. *)
+    return can recover the same caller that made the call. The generic
+    adapter saves RBX below its return address before it uses RBX for
+    the thread pointer. *)
 Inductive chain md outer : list (lframe * pending) -> machine -> machine -> list Z -> Prop :=
 | chain_nil v : chain md outer [] outer v []
 | chain_cons lf pd cs parent before u addr v links pl rc :
@@ -517,7 +533,10 @@ Inductive chain md outer : list (lframe * pending) -> machine -> machine -> list
     limit (push_address u addr) = limit parent ->
     top_link parent (push_address u addr) = top_link parent before ->
     get_reg S64 RBP u = get_reg S64 RBP before ->
-    (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) u = get_reg S64 (home_register r) before) ->
+    (forall r, In r callee_saved_hregs ->
+      get_reg S64 (home_register r) u = get_reg S64 (home_register r) before \/
+      (r = HRbx /\ get_reg S64 RBX u = tls parent /\ stack u <= stack before - 16 /\
+       read_at S64 (bytes u) (stack before - 16) = get_reg S64 RBX before)) ->
     intact rc parent before v ->
     (forall x, stack u <= x < stack outer + 8 -> bytes v x = bytes (push_address u addr) x) ->
     (forall a, private_word rc parent a -> stack before <= a /\ a <= stack parent) ->
@@ -540,11 +559,13 @@ Definition active md s l v :=
     body (function_placement sy f) rc s (lf_store (lc_frame l)) v.
 
 (** A helper can map new heap pages. It must preserve the mapping
-    of the outer stack, its borrowed arguments and the thread record. *)
+    of the outer stack, its borrowed arguments and the thread record.
+    The caller lends the buffer because any callee may overwrite it.
+    Nothing in the buffer needs to survive a call. *)
 Definition lent c x :=
   let s := call_machine c in
   let words := snd (fst (typed_locations (Abi.fast_params (fn_params (call_function c))) Registers)) in
-  limit s - stack_slack <= x < stack s + 8 + 8*words \/ tls s <= x < tls s + 24.
+  limit s - stack_slack <= x < stack s + 8 + 8*words \/ tls s <= x < tls s + 24 \/ cc s x.
 
 Definition backed c v := forall x, lent c x -> mapped v x = mapped (call_machine c) x.
 

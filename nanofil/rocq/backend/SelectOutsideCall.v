@@ -90,7 +90,10 @@ Proof.
       unfold pop,import_pop,reservation,typed_locations,stack_bytes,sixteen in Fits.
       clear -Loan Fits X. match type of Fits with context [?n / 2] =>
         pose proof (Z.div_mod n 2 ltac:(discriminate)); pose proof (Z.mod_pos_bound n 2 ltac:(lia)) end. lia.
-    - change (tls child <= x < tls child+24) in Loan. fold base in Apart. lia. }
+    - destruct Loan as [Header|Buffer].
+      + change (tls child <= x < tls child+24) in Header. fold base in Apart. lia.
+      + change (cc child x) in Buffer. unfold cc in Buffer. rewrite TLS in Buffer.
+        exact (proj2 (proj2 (SelectRuntime.initial_cc _ _ _ Ready) x Buffer) ltac:(fold base; lia)). }
   split; [exact Valid|]. split; [exact Enter|].
   destruct Link as (_ & _ & _ & _ & _ & _ & _ & Ret & _ & _ & _ & Symbol & Access & Outside & Name & Reporter & Check).
   assert (AddrOf : effective_address (mkAddress RSI 0) u = get_reg S64 RSI u).

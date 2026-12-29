@@ -20,8 +20,8 @@ Lemma fast_target os {rt} (a : addresses rt (output_lines os)) w ge n b sig entr
   line_at a (word_at v b) = Some (start os (Item i g pl rc Entry)).
 Proof.
   intros H Hist Pin Lookup _ _ Row [tail Code] Label.
-  destruct (linked_fast _ _ H _ _ _ Row) as (base & Lower & Link & _ & Read).
-  rewrite Pin in Lower. injection Lower as <-. destruct (Read _ _ Hist) as (_ & Addr & _ & Tag).
+  destruct (linked_fast _ _ H _ _ _ Row) as (base & generic & Lower & Link & _ & Read).
+  rewrite Pin in Lower. injection Lower as <-. destruct (Read _ _ Hist) as (_ & Addr & _ & Tag & _).
   split; [unfold function_check_res; cbn [ptr_cap]; rewrite Lookup; cbn [ptr_addr]; now rewrite Z.eqb_refl|].
   split; [exact Tag|]. rewrite Addr. apply resolve. split.
   - cbn [start index fn lowered context action]. unfold head,allocated_head in Code.
@@ -40,7 +40,7 @@ Example private_entry_denied w rt n b sig entry v m :
   ~ honest w rt.
 Proof.
   intros Lower Row Hist Private Distinct Honest.
-  destruct (linked_fast _ _ Honest _ _ _ Row) as (base & Pin & Public & _ & Read).
+  destruct (linked_fast _ _ Honest _ _ _ Row) as (base & generic & Pin & Public & _ & Read).
   rewrite Lower in Pin. injection Pin as <-. destruct (Read _ _ Hist) as (_ & Word & _).
   apply Distinct. now rewrite Private,Word,Public.
 Qed.

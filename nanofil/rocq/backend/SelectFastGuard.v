@@ -84,19 +84,19 @@ Qed.
 (** The fast and generic paths share the first comparison. When the
     linker supplies the requested signature, the jump falls through
     without looking up the generic entry. *)
-Definition compare_lines sig generic :=
+Definition signature_test sig :=
   [ins "movabs" "q" [imm sig;reg "rsi"];
-   ins "cmp" "q" [reg "rsi";mem function_object_signature "rcx"];
-   ins0 "jne" [sym generic]].
+   ins "cmp" "q" [reg "rsi";mem function_object_signature "rcx"]].
 
-Lemma signature_equal u n b sig generic :
+Definition compare_lines sig generic := signature_test sig ++ [ins0 "jne" [sym generic]].
+
+Lemma signature_flags u n b sig tag :
   symbol_address rt (function_object_symbol (name_text n)) = Some (b-16) ->
   16 <= b < 2^48 -> get_reg S64 RCX u = b -> accessible S64 (b+16) u = true ->
-  read_at S64 (bytes u) (b+16) = sig ->
-  trace a c lo l (compare_lines sig generic) u (fun v => unchanged u v RAX).
+  read_at S64 (bytes u) (b+16) = tag -> 0 <= sig < size_modulus S64 ->
+  trace a c lo l (signature_test sig) u (fun v => flags v ZF = (tag =? sig) /\ unchanged u v RAX).
 Proof.
-  intros Link Range C Map Word. unfold compare_lines.
-  assert (Fits : 0 <= sig < size_modulus S64) by (rewrite <- Word; apply read_at_range).
+  intros Link Range C Map Word Fits. unfold signature_test.
   assert (Wide : wide_immediate_fits sig = true).
   { unfold wide_immediate_fits. rewrite andb_true_iff,Z.leb_le,Z.ltb_lt.
     change (-9223372036854775808 <= sig < size_modulus S64). lia. }
@@ -113,16 +113,32 @@ Proof.
     intros p z r Touch. rewrite file_attempted_basic in Touch. injection Touch as <- <- <-.
     right. left. right. right. right. split; [reflexivity|]. split; [reflexivity|]. exists n,(b-16).
     split; [exact Link|]. right. right. right. cbn [access_address]. lia. }
-  intros h' pc'. exists (set_flags h' (binary_flags BCmp S64 sig (get_reg S64 RSI v)) v). split.
+  intros h' pc'. exists (set_flags h' (binary_flags BCmp S64 tag (get_reg S64 RSI v)) v). split.
   { unfold file_step. cbn [local_call extra_decode helper_form is_ret].
     assert (Decode : audit_decode (ins "cmp" "q" [reg "rsi";mem function_object_signature "rcx"]) =
       Some (CompareMemory (MemoryLeft RSI) (mkAddress RCX 16))) by reflexivity.
     rewrite (audit_decode_sound rt h' _ _ _ Decode). cbn [audit_step compare_size compare_flags].
-    change (accessible S64 (b+16) v = true) in Map. change (read_at S64 (bytes v) (b+16) = sig) in Word.
+    change (accessible S64 (b+16) v = true) in Map. change (read_at S64 (bytes v) (b+16) = tag) in Word.
     now rewrite Addr,Map,Word. }
-  apply equal_branch.
-  - apply compared. unfold v. rewrite get_set_reg_same by reflexivity. now rewrite wrap_wrap,wrap_small.
+  split.
+  - unfold v. rewrite get_set_reg_same by reflexivity. rewrite wrap_wrap,wrap_small by assumption.
+    destruct (Z.eqb_spec tag sig); [now apply compared|].
+    change ((wrap S64 (tag-sig) =? 0) = false). apply Z.eqb_neq. intro E.
+    apply (f_equal (fun x => wrap S64 (x+sig))) in E.
+    assert (Bound : 0 <= tag < size_modulus S64) by (rewrite <- Word; apply read_at_range).
+    rewrite wrap_add_l,Z.sub_simpl_r,Z.add_0_l,!wrap_small in E by assumption. contradiction.
   - split; [reflexivity|split; [reflexivity|]].
     intros r [->|[->|[x ->]]] _; [reflexivity|reflexivity|destruct x; reflexivity].
+Qed.
+
+Lemma signature_equal u n b sig generic :
+  symbol_address rt (function_object_symbol (name_text n)) = Some (b-16) ->
+  16 <= b < 2^48 -> get_reg S64 RCX u = b -> accessible S64 (b+16) u = true ->
+  read_at S64 (bytes u) (b+16) = sig ->
+  trace a c lo l (compare_lines sig generic) u (fun v => unchanged u v RAX).
+Proof.
+  intros Link Range C Map Word. unfold compare_lines.
+  eapply trace_app; [apply (signature_flags _ _ _ _ _ Link Range C Map Word); rewrite <- Word; apply read_at_range|].
+  intros v [Flag Same]. apply equal_branch; [now rewrite Flag,Z.eqb_refl|exact Same].
 Qed.
 End Guard.

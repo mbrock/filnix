@@ -92,7 +92,7 @@ Proof.
   - intros p o Link. destruct (Only _ _ Link) as [-> ->].
     split; [reflexivity|]. split; [reflexivity|]. split; [discriminate|]. split; [reflexivity|].
     split; [exists None; now left|]. split; [change (131400+8 <= 131456); lia|].
-    split; [split; [right; change (128+24 <= 131456); lia|intros i I; change (0 <= i < 1) in I; right; change (128+24 <= 131456+16+8*i); lia]|].
+    split; [apply sample_frame; [reflexivity|lia]|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [change (0+0 <= 1); lia|reflexivity].
   - split; [intros b obj Bad; contradiction|].
     intros b (p & o & Link & _ & _ & i & Range & _ & Word) Nonzero.
@@ -136,7 +136,7 @@ Proof.
           intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split.
       * split; [intros o info (key & [E|[E|[E|[E|[E|[]]]]]]); injection E as A B C; subst; vm_compute; easy|].
         intros x Meta. split; [reflexivity|]. pose proof (arena_meta _ Meta).
-        change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24)). lia.
+        change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). lia.
   - exact Hist.
   - intros n b x Bad. discriminate.
   - exact (initial_bytes _ _ _ arena_ready).
@@ -153,6 +153,7 @@ Proof.
     split; [exact (arena_store _ _ _ _ _ _ _ _ Old Slot Found Lo Hi Map Write)|reflexivity].
   - intros v t mem K ro arrays b obj a p lw Old Heap Keep Found _ _ NZ.
     contradiction (NZ (arena_no_array _ _ _ _ _ _ _ Old Heap Keep Found)).
+  - apply sample_inline; reflexivity.
   - intros rt listing a pc l name v mem _ (out & Build & Eq & _) _ Reach Here Actual _ _ _.
     assert (Compiled : force_pieces (module_code_allocated program) = Some output) by (vm_compute; reflexivity).
     rewrite Compiled in Build. injection Build as E. subst out listing.

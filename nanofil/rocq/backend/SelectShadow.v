@@ -48,7 +48,7 @@ Proof.
   destruct (retained_range _ _ _ _ _ _ _ _ n _ _ Heap Root ltac:(lia) Pass)
     as (obj & Keep & Found & Low & High & _).
   destruct (array_on _ _ _ _ _ Heap _ _ Keep Found) as [_ Eq].
-  right. right. right. right. exists base,obj. split; [exact Found|]. split.
+  right. right. right. right. left. exists base,obj. split; [exact Found|]. split.
   - exists K,ro,arrays. split; [|exact Keep]. apply (objects_at _ _ _ _ _ _ _ _ H u Map).
     intros x _. now rewrite Bytes,Map.
   - unfold arrays_of. rewrite Bytes,Eq. lia.

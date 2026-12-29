@@ -40,7 +40,7 @@ Proof.
     Plan Ctx Body Aux Slot Pair Header Link Lower Row Here Inside Exit.
   pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
   destruct (aux_slot_ok _ _ _ _ _ Aux Area) as [Safe _].
-  destruct (SelectRuntime.linked_fast _ _ Honest _ _ _ Row) as (base' & Pin & _ & _ & Read).
+  destruct (SelectRuntime.linked_fast _ _ Honest _ _ _ Row) as (base' & generic & Pin & _ & _ & Read).
   rewrite Lower in Pin. injection Pin as <-.
   destruct (current_call w md os a c s f (lc_callers l) (SelectInv.continuation _ _ _ _ _ _ _ _ State)) as (parent & Eq & Borrow).
   set (post := fun dst l' v => dst = (@None target) /\ l' = next /\ active_frame w md os a c s next v /\
@@ -57,7 +57,7 @@ Proof.
       Mem CS Fn First Last Ghost Plan Ctx Body Aux Same) as (At & Back' & Live & Word).
     set (t := set_bytes (write_at S64 (bytes v) (at_slot s d) base) v) in *.
     pose proof Live as (K & ro & arrays & Heap & _).
-    destruct (Read _ _ (SelectRetained.history_at _ _ _ _ _ _ _ _ Heap)) as (_ & _ & Map & Tag).
+    destruct (Read _ _ (SelectRetained.history_at _ _ _ _ _ _ _ _ Heap)) as (_ & _ & Map & Tag & _).
     pose proof (signature_equal a parent (layout_of md) l t n base sig (local_label (rc_cx rc) b (decimal idx) "generic")
       Link (proj1 Header) C Map Tag) as Check.
     rewrite <- (app_nil_r (compare_lines _ _)). eapply trace_app; [exact Check|]. intros z Preserve.

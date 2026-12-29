@@ -67,7 +67,7 @@ Proof.
           intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split.
       * split; [intros o info (key & [E|[E|[E|[E|[E|[]]]]]]); injection E as A B C; subst; vm_compute; easy|].
         intros x Meta. split; [reflexivity|]. pose proof (arena_meta _ Meta).
-        change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24)). lia.
+        change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). lia.
   - exact Hist.
   - intros n b x Bad. discriminate.
   - exact (initial_bytes _ _ _ arena_ready).
@@ -91,6 +91,7 @@ Proof.
   - intros _. split; [vm_compute; easy|]. split; [reflexivity|]. split; [vm_compute; easy|]. split; [vm_compute; easy|].
     intros x _. split; [reflexivity|]. split; [intros (b & r & Bad & _); discriminate|now split].
   - intros _ v m t. apply local_history.
+  - apply sample_inline; reflexivity.
   - intros rt listing a pc l name v mem H (out & Build & Eq & _) Outside Reach Here Actual _ _ _.
     assert (Compiled : force_pieces (module_code_allocated program) = Some output) by (vm_compute; reflexivity).
     rewrite Compiled in Build. injection Build as E. subst out listing.

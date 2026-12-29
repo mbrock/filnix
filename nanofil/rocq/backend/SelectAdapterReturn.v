@@ -1,0 +1,92 @@
+(** A body that returns to an adapter follows its own signature.
+    The caller may expect a different type. We defer the IR return
+    until the caller has read the converted value. *)
+
+From Stdlib Require Import List ZArith Relations Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Steps.
+From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step
+  Amd64AllocatedHome Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64Labels Amd64LoopGuard
+  Amd64StaticUsesLines Amd64File Amd64AuditCompiler Located LocatedAllocation Gimso SelectRep
+  SelectStack SelectCall SelectReturn SelectDriver SelectInv SelectFile SelectFragment SelectMoves
+  SelectAdapterStep SelectAdapterExit SelectAdapterFinish.
+From Backend Require SelectResult SelectRetained SelectRuntime LocatedReplay.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Section Return.
+Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
+  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
+Let lo := layout_of md.
+Let code := output_lines os.
+Let cut := cuts os md.
+Let run := segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo cut
+  (rep os md (inv w md os a ge)).
+
+Theorem nested_adapter c s pc u f st b j prefix lf pd cs m fuel rc links q K ro arrays :
+  let l := mkLConfig (mkLFrame f st [] None (Exec b prefix j)) ((lf,pd)::cs) m fuel in
+  let ret := mkLConfig (mkLFrame f st [] None (Exec b [] j)) ((lf,pd)::cs) m fuel in
+  let lines := rejump_lines rc b None (EJumpPlain q) in
+  unique_labels code = true -> program_ok md ge -> local_path ge lo [] l ret ->
+  SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
+  (exists entry, label_pc code (call_label c) = Some entry) -> reached md ge c l ->
+  LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
+  Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
+  SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
+  chain md (call_machine c) ((lf,pd)::cs) s u links -> callers_linked w (call_machine c) s u ->
+  SelectRuntime.word_at u (tls s) = limit s -> fuel < 0 -> frame rc s u -> exit_area rc s u ->
+  adapter_case w md os a c s f lf pd cs (fun parent => returns_to w md os a c parent (lf_fn lf) cs) ->
+  ((q = PReturnVoid Registers /\ j = JRetVoid /\ fn_ret f = RVoid) \/
+   (exists src x lw cap, q = PReturnValue (RClass P) src Registers /\ j = JRet src /\ fn_ret f = RClass P /\
+     pair_input rc s u src x lw /\ value_x ge (view (lo_place lo f) st) P src = Some (WPtr (mkPtr (wrap S64 x) cap)) /\
+     SelectRuntime.home_lower w K m ro u lw cap) \/
+   exists (half : bool) src x, let k := if half then W else L in
+     q = PReturnValue (RClass k) src Registers /\ j = JRet src /\ fn_ret f = RClass k /\
+     input_word half rc s u (view (lo_place lo f) st) src x) ->
+  lines <> [] -> placed_at code pc lines -> (forall i, (pc < i < pc + List.length lines)%nat -> cut i = false) ->
+  run c false l pc u.
+Proof.
+  intros l ret lines Unique Program Local Ready Outside Origin Path Replay Map Roots Waiting Free Chain Child Limit Negative Frame Area
+    (inner & caller & d & resume & parent & before & ls & Eq & Borrow & Apart & Pending & (pl & Plan & Ctx) & Home & Window & Link &
+      Framed & NZ & Back & Normal & Empty & Point & Old) Input Nonempty Here Interior.
+  subst pd s. set (s := call_machine inner) in *.
+  pose proof Window as Wnd. unfold adapter_window in Wnd. destruct (Abi.generic_result _) as [need cells] in Wnd.
+  destruct Wnd as (res & done & retok & exc & finish & last & _ & _ & _ & Bound & Address & _).
+  pose proof (local_run _ _ _ _ _ Local) as Skip.
+  assert (Reach : reached md ge c ret).
+  { destruct Path as (t & init & first & Neg & Init & Reach). exists t,init,first. split; [exact Neg|].
+    split; [exact Init|eapply append_core; eassumption]. }
+  assert (Low : limit (call_machine c) - stack_slack <= stack s + 8).
+  { pose proof (exit_limit _ _ _ Area) as Low. pose proof (exit_nonneg _ _ _ Area).
+    destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & Lim & _). unfold at_slot in Low. unfold stack_slack. lia. }
+  assert (Done : forall v x cap lw, body_value ge (view (lo_place lo f) st) f j x cap -> SelectRuntime.home_lower w K m ro u lw cap ->
+    (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) ->
+    mapped v = mapped u -> get_reg S64 RAX v = 0 ->
+    result_half false (clear_half (fn_ret f) false) v = x -> result_half true (clear_half (fn_ret f) true) v = lw ->
+    stack v = wrap S64 (stack s + 8) -> get_reg S64 RBP v = get_reg S64 RBP s -> top_link s v = top_link s s ->
+    (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
+    run c (cut resume) ret resume v).
+  { intros v x cap lw. refine (finish_adapter w md os a ge hs c s parent before u caller pl lf cs m fuel f st b j d links ls K ro arrays resume v x cap lw
+      Unique Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Free Chain Child Limit Apart Plan Ctx
+      Home Window Link Framed NZ Back (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old m fuel) Low).
+    destruct Roots; constructor; assumption. }
+  assert (Null : SelectRuntime.home_lower w K m ro u 0 CNone) by (apply null_home; reflexivity).
+  assert (Run : fragment (FileCall.result (SelectRuntime.function_lower w)) a inner ge lo
+      (fun dst next v => dst = Some (Resume resume) /\ run c (cut resume) next resume v) lines pc l u).
+  { unfold lines. destruct Input as [(-> & -> & TypeF)|[(src & x & lw & cap & -> & -> & TypeF & Pair & Value & Root)|
+      (half & src & x & -> & -> & TypeF & Word)]].
+    - eapply numeric_exit; [exact Frame|exact Area|exact Bound|exact Address|].
+      intros v Same Bytes Clear D C SP BP Top Regs. exists ret. split; [exact Skip|]. split; [reflexivity|].
+      refine (Done v 0 CNone 0 _ Null Bytes Same Clear _ _ SP BP Top Regs); unfold body_value; rewrite TypeF; auto.
+    - refine (SelectResult.numeric_pair a inner ge lo pc resume rc b src u x lw l ret _ Skip Frame Area Pair Bound Address _).
+      intros v Same Bytes Clear D C SP BP Top Regs. exists ret. split; [apply rt_refl|]. split; [reflexivity|].
+      refine (Done v (wrap S64 x) cap lw _ Root Bytes Same Clear _ _ SP BP Top Regs); unfold body_value; rewrite TypeF; eassumption.
+    - refine (return_scalar a inner ge lo pc resume f st [] b src l lf _ cs m fuel rc u x half _ Skip Frame Area Word Bound Address _).
+      intros v (Bytes & Same & Clear & Value & SP & BP & Top & Regs). exists ret. split; [apply rt_refl|]. split; [reflexivity|].
+      refine (Done v (get_reg S64 RDX v) CNone 0 _ Null Bytes Same Clear _ _ SP BP Top Regs);
+        unfold body_value; rewrite TypeF; destruct half; auto. }
+  pose proof (nested_fragment md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow ltac:(apply (resolve _ _ a); auto) Run) as Whole.
+  destruct lines; [contradiction|]. refine (placed_continuation FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs c ge lo cut
+    (rep os md (inv w md os a ge)) _ _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl Interior Whole).
+  intros dst next v i _ [-> End] Dst. change (i = resume) in Dst. now subst i.
+Qed.
+End Return.

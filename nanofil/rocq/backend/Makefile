@@ -286,6 +286,9 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectOffset SelectCarry SelectFlightInputs SelectNoLower SelectAdjust SelectAddress SelectWiden SelectFlags SelectPredicate \
   SelectSpanBounds SelectSpanEnd SelectSpanGuard SelectSpanBranch SelectSpanRun SelectSpan SelectFence \
   SelectPanic SelectUnreachable SelectNotFunction SelectRejected \
+  SelectMismatch SelectInline SelectAdapterCall SelectAdapterFrame SelectAdapterStep SelectAdapterExit \
+  SelectAdapterRead SelectAdapterTail SelectAdapterBind SelectAdapterCopy SelectAdapterResume \
+  SelectAdapterRoots SelectAdapterFinish SelectAdapterReturn SelectAdapterExample \
   SelectGoto SelectPhi SelectPhiLiteral SelectPhiBindings SelectMoveLine SelectMoveSchedule SelectMoveCells \
   SelectMoveBindings SelectPhiMoves SelectMoveExamples SelectEdgeState SelectRoutes SelectFused SelectPair SelectConstPhi SelectRoots SelectDemand SelectTrace \
   SelectMap SelectMapStack SelectMapKeep SelectMapEntry SelectMapOuter SelectMapOrigin SelectMapBounds SelectMapChain \

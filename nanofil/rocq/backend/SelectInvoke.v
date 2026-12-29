@@ -12,6 +12,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Located LocatedAllocation Gimso SelectRep SelectStack SelectEntry SelectCall SelectReturn SelectMoves
   SelectDriver SelectInv SelectLocal SelectFragment SelectFile SelectCallRoots SelectDirect SelectLiveness.
 From Backend Require Import SelectTransmit.
+From Backend Require Export SelectAdapterFrame.
 From Backend Require SelectSuspended SelectRuntime SelectRetained SelectLet LocatedCuts SelectResult SelectWire SelectTrace.
 Import ListNotations.
 Local Open Scope list_scope.
@@ -24,24 +25,6 @@ Let sy := Abi.module_symbols md.
 Let lo := layout_of md.
 Hypothesis Valid : validated md.
 Hypothesis Honest : SelectRuntime.honest w rt.
-
-Definition result_home pm rc d := match d with
-  | SelectResult.Pair n => exists r off, nm_find n (rc_reg rc) = Some r /\ temp_is_w rc n = false /\
-      slot (rc_cx rc) (KLower (KTmp n)) = Some off /\ pm_home pm n = HReg r /\ pm_lower pm n = HSlot off /\
-      In (n,P) (pm_temps pm)
-  | SelectResult.Plain None => True
-  | SelectResult.Plain (Some n) => exists r, nm_find n (rc_reg rc) = Some r /\ pm_home pm n = HReg r /\
-      In (n,if temp_is_w rc n then W else L) (pm_temps pm) end.
-
-Definition call_home pm rc d := result_home pm rc d \/ match d with
-  | SelectResult.Plain None => False
-  | SelectResult.Plain (Some n) => exists e, nm_find n (rc_reg rc) = None /\
-      slot (rc_cx rc) (KTmp n) = Some e /\ pm_home pm n = HSlot e /\
-      In (n,if temp_is_w rc n then W else L) (pm_temps pm)
-  | SelectResult.Pair n => exists e off, nm_find n (rc_reg rc) = None /\
-      slot (rc_cx rc) (KTmp n) = Some e /\ pm_home pm n = HSlot e /\ temp_is_w rc n = false /\
-      slot (rc_cx rc) (KLower (KTmp n)) = Some off /\ pm_lower pm n = HSlot off /\ e <> off /\
-      In (n,P) (pm_temps pm) end.
 
 Lemma save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume :
   let outer := call_machine c in let lf := mkLFrame f st [] None (Exec b rest j) in
@@ -61,7 +44,7 @@ Lemma save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume
 Proof.
   intros outer lf pd pm Back Machine Borrow Apart Ret State Suspended Linked NZ Member Plan Ctx
     Result Suffix Window Site Address Room SP.
-  exists inner,rc,d,resume. split; [now symmetry|]. split; [exact Borrow|]. split; [exact Apart|].
+  left. exists inner,rc,d,resume. split; [now symmetry|]. split; [exact Borrow|]. split; [exact Apart|].
   split; [reflexivity|]. split; [exact Ret|]. split.
   - intros m' fuel'. split; [exact Suffix|]. split; [exact Window|]. split; [apply Site|].
     split; [intros; discriminate|]. split.
@@ -147,10 +130,15 @@ Lemma current_call c s f cs : returns_to w md os a c s f cs -> exists parent,
 Proof.
   destruct cs as [|[lf pd] cs].
   - intro Same. exists c. split; [exact Same|now left].
-  - intros (parent & rc & d & resume & Eq & Borrow & _ & _ & _ & Saved & _).
-    destruct (Saved (call_memory c) 0) as (_ & _ & _ & _ & Bound & Addr & _).
-    exists parent. split; [exact Eq|]. right. split; [exact Borrow|]. exists resume.
-    apply (resolve _ _ a). rewrite Eq. split; [exact Bound|now symmetry].
+  - intros [(parent & rc & d & resume & Eq & Borrow & _ & _ & _ & Saved & _)|
+      (parent & rc & d & resume & base & before & ls & Eq & Borrow & _ & _ & _ & _ & Window & _)];
+      exists parent; split; [exact Eq| |exact Eq|]; right; split; try exact Borrow;
+      exists resume; apply (resolve _ _ a).
+    + destruct (Saved (call_memory c) 0) as (_ & _ & _ & _ & Bound & Addr & _).
+      rewrite Eq. split; [exact Bound|now symmetry].
+    + unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
+      destruct Window as (res & done & retok & exc & finish & last & _ & _ & _ & Bound & Addr & _).
+      split; [exact Bound|now symmetry].
 Qed.
 
 Hypothesis Plain : plain_module md.

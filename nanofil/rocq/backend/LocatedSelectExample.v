@@ -391,7 +391,7 @@ Proof.
   exists ro. split; [|exact Root]. apply (heap_outside _ _ _ u v Heap Same).
   intros a Inside. assert (Busy : ~ reserved (initial w) a) by (intro R; exact (Inside (Space a R))).
   unfold reserved in Busy. change (~ (limit (initial w) - stack_slack <= a < sp w + 8 \/
-    thread w <= a < thread w + 24)) in Busy. unfold stack_slack in Busy. cbn [stack_depth limits] in Limit. apply Away; lia.
+    thread w <= a < thread w + 24 \/ cc (initial w) a)) in Busy. unfold stack_slack in Busy. cbn [stack_depth limits] in Limit. apply Away; lia.
 Qed.
 
 Local Ltac simplify_regs :=
@@ -510,7 +510,7 @@ Proof.
     replace (sp w - 8 - 24) with (sp w - 32) by lia. rewrite Bytes.
     unfold saved_bytes. rewrite read_write_at_same. apply wrap_small, get_reg_range. }
   apply guard_path; [exact (conj Layout (conj Data (conj Limit (conj Space Back))))| | |exact Copy|exact Base].
-  change (forall x, (limit (initial w) - stack_slack <= x < sp w + 8 \/ thread w <= x < thread w + 24) ->
+  change (forall x, (limit (initial w) - stack_slack <= x < sp w + 8 \/ thread w <= x < thread w + 24 \/ cc (initial w) x) ->
     outside (objects w) (arrays_of (initial w)) x) in Space. unfold stack_slack in Space.
   { exists (read_only w). split; [|exact (entry_roots _ _ Layout RCX (or_introl eq_refl))].
     apply (heap_outside _ _ _ _ _ Data Map). intros a Inside.
@@ -744,7 +744,7 @@ Proof.
     + intros a _. rewrite Null. reflexivity.
   - split; [vm_compute; reflexivity|]. split.
     + intros x Area b obj Found. destruct (example_region _ _ Found) as [-> ->].
-      change (2048 - stack_slack <= x < 4104 + 8 \/ 6144 <= x < 6144 + 24) in Area.
+      change (2048 - stack_slack <= x < 4104 + 8 \/ 6144 <= x < 6144 + 24 \/ 6144+128 <= x < 6144+640) in Area.
       split; [left; lia|intros [Nonzero _]; contradiction].
     + split; [vm_compute; easy|]. split; [right; vm_compute; discriminate|]. intros x Area.
       change (4104 - 72 <= x < 4104 + 8 \/ 6144 <= x < 6144 + 24) in Area.

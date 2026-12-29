@@ -213,20 +213,20 @@ Proof.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       assert (Clear : forall x, reserved state x -> outside memory (arrays_of state) x).
       { intros x Range b r Found. destruct (only_object _ _ Found) as [-> ->].
-        change (98304 <= x < 131400 + 8 \/ 128 <= x < 128 + 24) in Range.
+        change (98304 <= x < 131400 + 8 \/ 128 <= x < 128 + 24 \/ 256 <= x < 768) in Range.
         split; [right; change (80 <= x); lia|intros [Bad _]; apply Bad; reflexivity]. }
       exists (fun _ => True). split.
       * intros t Map Change. apply heap_on_all. apply (heap_outside _ _ _ _ _ initial_heap Map).
         intros x Inside. eapply proj1. apply Change. intro Range. apply Inside,Clear.
-        change (98304 <= x < 131400 \/ 128+16 <= x < 128+24) in Range.
-        change (98304 <= x < 131400 + 8 \/ 128 <= x < 128 + 24). lia.
+        change (98304 <= x < 131400 \/ 128+16 <= x < 128+24 \/ 256 <= x < 768) in Range.
+        change (98304 <= x < 131400 + 8 \/ 128 <= x < 128 + 24 \/ 256 <= x < 768). lia.
       * split; [intros x Range b r _; apply Clear; exact Range|].
         split.
         { apply no_frames; [reflexivity|]. intros b r _ Found. destruct (only_object _ _ Found) as [-> ->].
           exact (registered model _ _ _ _ key (Cache 16 64) false eq_refl (proj1 (proj2 (proj2 (proj2 published_hit))))). }
         split; [intros n; exact I|].
         split; [exact (proj1 (proj2 (proj2 published_hit)))|].
-        assert (High : forall x, metadata model x -> 512 <= x < 98304).
+        assert (High : forall x, metadata model x -> 896 <= x < 98304).
         { intros x [Free|[(o & info & (key' & [E|[E|[]]]) & Range)|(n & d & Bad & _)]];
             [change (2048 <= x < 2064) in Free; lia| | |discriminate];
             injection E as A B C; subst; unfold sample_address in *; lia. }
@@ -238,14 +238,14 @@ Proof.
               intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split.
           - split; [intros o info (key' & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy|].
             intros x Meta. split; [reflexivity|]. specialize (High x Meta).
-            change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24)). lia. }
+            change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). lia. }
         split.
         { split; [intros lw b flag|intros lw name]; intros (d & r & a & _ & Found & _ & NZ & _);
           destruct (only_object _ _ Found) as [-> ->]; exfalso; apply NZ; reflexivity. }
         split; [|apply empty_registration]. intros x Word b r _ Found. destruct (only_object _ _ Found) as [-> ->].
         split; [change (x < 48 \/ 80 <= x)|intros [Bad _]; apply Bad; reflexivity].
         destruct Word as [R|Meta|Frame|n g flag Entry Range|g Bad|u b r a lw Change D F P NZ].
-        -- change (98304 <= x < 131400+8 \/ 128 <= x < 128+24) in R. lia.
+        -- change (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768) in R. lia.
         -- specialize (High x Meta). lia.
         -- destruct Frame as (p & o & _ & HighP & Range). change (131400+8 <= p) in HighP.
            destruct Range as [Range|(i & [Lo _] & Range)]; lia.
@@ -271,9 +271,9 @@ Proof.
     destruct B as [<-|[]]. destruct I as [Eq|[Bad|[Bad|[]]]]; try discriminate. injection Eq as <- <-. discriminate.
   - intros v t m (Mark & Regions & Aux & Array & Data) Change. split; [|reflexivity]. split.
     { unfold accessible in *. rewrite all_mapped_spec in Mark |- *. intros i I. cbn in I.
-      rewrite (proj2 (Change (32+i) ltac:(change (~ (98304 <= 32+i < 131400 \/ 128+16 <= 32+i < 128+24)); lia))). now apply Mark. }
+      rewrite (proj2 (Change (32+i) ltac:(change (~ (98304 <= 32+i < 131400 \/ 128+16 <= 32+i < 128+24 \/ 256 <= 32+i < 768)); lia))). now apply Mark. }
     assert (Same : forall x, 56 <= x < 80 -> bytes t x = bytes v x).
-    { intros x R. apply (proj1 (Change x ltac:(change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24)); lia))). }
+    { intros x R. apply (proj1 (Change x ltac:(change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24 \/ 256 <= x < 768)); lia))). }
     split; [exact Regions|]. split; [exact Aux|]. split.
     + rewrite <- Array. unfold arrays_of,Amd64Aux.aux_address. f_equal. apply read_at_agree. intros i I. cbn in I. apply Same. lia.
     + intros x Range. rewrite Same by lia. now apply Data.
@@ -286,6 +286,7 @@ Proof.
   - intros v t m K ro arrays b r a p lw (_ & Regions & _ & Array & _) Heap Keep Found _ _ NZ.
     exfalso. apply NZ. rewrite <- (proj2 (array_on _ _ _ _ _ Heap b r Keep Found)).
     rewrite Regions in Found. destruct (only_object _ _ Found) as [-> ->]. exact Array.
+  - apply sample_inline; reflexivity.
   - intros rt listing a pc l name v m H (out & Build & Eq & _) Outside Reach Here Actual _ _ _.
     assert (Compiled : force_pieces (module_code_allocated md) = Some output) by (vm_compute; reflexivity).
     rewrite Compiled in Build. injection Build as E. subst out listing.

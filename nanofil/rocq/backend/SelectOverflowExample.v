@@ -85,7 +85,7 @@ Proof.
         intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
       destruct (initial_origins _ _ _ Old) as (Records & Listed & Space).
       split; [exact Records|]. split; [exact Listed|]. intros x Meta. split; [reflexivity|].
-      pose proof (arena_meta _ Meta). change (~ (98304 <= x < 131080+8 \/ 128 <= x < 128+24)). lia.
+      pose proof (arena_meta _ Meta). change (~ (98304 <= x < 131080+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). lia.
   - pose proof (initial_history _ _ _ Old) as Hist. change (arena_history s m) in Hist. destruct Hist. now constructor.
   - intros n b x Bad. discriminate.
   - exact (initial_bytes _ _ _ Old).
@@ -102,6 +102,7 @@ Proof.
   - exact (pointer_stable _ _ _ Old).
   - exact (local_room _ _ _ Old).
   - exact (local_stable _ _ _ Old).
+  - apply sample_inline; reflexivity.
   - intros rt code a pc l name v mem _ (outputs & Build & Eq & _) _ Reach Here Actual _ _ _.
     assert (Code : code = listing).
     { rewrite Eq. unfold listing. change (Amd64AuditCompiler.output_lines outputs =

@@ -26,7 +26,7 @@ From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
 From Backend Require SelectAllocForm SelectAllocRun SelectOutermost SelectWideReturn SelectLifetime.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect SelectReservation.
 From Backend Require SelectTransmit.
-From Backend Require SelectResult SelectImport.
+From Backend Require SelectResult SelectImport SelectAdapterReturn.
 From Backend Require Import Amd64Checks Text.
 From Backend Require SelectFastSource SelectFastForm SelectFastWindow SelectFastTarget SelectFastPrefix SelectFastInvoke
   SelectFastStep SelectFunctionGet SelectAuxSlot.
@@ -1021,7 +1021,14 @@ Proof.
     rewrite app_nil_r in ReturnPath. pose proof (local_run _ _ _ _ _ ReturnPath) as Skip.
     apply orb_true_iff in Form as [Form|Wide].
     2: { destruct cs as [|[lf pd] cs].
-         2: { destruct Cont as (inner & caller & d & resume & Eq & Borrow & Apart & Pending & Return & _).
+         2: { destruct Cont as [(inner & caller & d & resume & Eq & Borrow & Apart & Pending & Return & _)|Adapter].
+              2: { destruct Adapter as (inner & caller & d & resume & parent & before & ls' & _ & _ & _ & _ & _ & _ & Window & _).
+                   unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
+                   destruct Window as (res & done & retok & exc & finish & last & _ & _ & Kind & _).
+                   cbn [lc_frame lf_fn] in Kind. unfold wide_exit in Wide.
+                   destruct Kind as [Ty|[Ty|[Ty|[Ty|[]]]]]; rewrite <- Ty in Wide;
+                     destruct q; repeat match goal with
+                     | Wide : match ?t with _ => _ end = true |- _ => destruct t end; discriminate. }
               cbn [lc_frame lf_fn] in Return. unfold wide_exit in Wide. rewrite Return in Wide.
               destruct d as [[dest|]|]; cbn [SelectResult.result_type SelectCall.destination_type] in Wide;
                 try destruct (temp_is_w _ _); destruct q; repeat match goal with
@@ -1085,13 +1092,30 @@ Proof.
             try discriminate; apply (exit_lines _ (S (start os x))). }
     destruct Roots as (K & ro & arrays & Kept & [Cells _] & Parents & Released).
     destruct cs as [|[lf pd] cs].
-    2: { subst locals. destruct Cont as (inner & caller & d & resume & Eq & Borrow & Apart & Pending & Return & Saved &
-           parent & before & rest & Suspended & Framed & NZ & Back & Normal & EmptyLocals & Old).
-         cbn [lc_frame lf_fn] in Return. subst base pd.
+    2: { subst locals.
          pose proof (straight _ _ X eq_refl (proj1 Lines)) as Interior. rewrite Code in Here,Interior,Lines.
          pose proof (SelectRetained.waiting_at w md c _ u K ro _ ls Chain State Count Parents) as Waiting.
          pose proof State as (pl & ctx & Plan & Ctx & Body0). cbn [lc_frame lf_fn] in Plan,Ctx.
          rewrite P in Plan. injection Plan as <-. rewrite R in Ctx. injection Ctx as <-.
+         destruct Cont as [Direct|Adapter].
+         2: { left. refine (SelectAdapterReturn.nested_adapter w md os a ge hs c base _ u (fn x) st (b_label b) (b_jump b) xs lf pd cs m fuel
+                (context x) ls q K ro arrays Unique (conj V (conj Plain (conj Keep Env))) ReturnPath Ready Outside (ex_intro _ entry At)
+                Path Replay Map Kept Waiting Released Chain Links Limit Negative (body_frame _ _ _ _ _ Body0) Area Adapter _ (proj2 Lines) Here Interior).
+              destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|[(src & -> & Ret & RetType & Input)|(half & src & -> & Ret & RetType & Input)]].
+              - left. split; [reflexivity|]. split; [exact Void|]. unfold exit_ok in Form. destruct (fn_ret (fn x)); discriminate || reflexivity.
+              - rewrite Ret in Path,ReturnPath,Cells |- *.
+                destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u V Plain Keep Env Ready Path ReturnPath Cells) as (_ & Live & Current).
+                destruct (pair_at x base st [] _ (b_label b) [] (JRet src) m fuel u src X Input State
+                  (Typed _ _ Ready Live) ltac:(intros nm ->; now left)) as (addr & lw & cap & Pair & Value & _ & Root).
+                right. left. exists src,addr,lw,cap. exact (conj eq_refl (conj eq_refl (conj RetType (conj Pair (conj (Value ge) (Root K ro Current)))))).
+              - rewrite Ret in Skip,Path |- *. pose proof Path as (t & init & first & Neg & Start & Reach).
+                destruct (integer_at x base st [] _ (b_label b) [] (JRet src) m fuel u half src X Input Slot
+                  ltac:(intros v ->; now left) State (Typed _ _ Ready (ex_intro _ t (ex_intro _ init (ex_intro _ first
+                    (conj Neg (conj Start (append_core _ _ _ _ _ Reach Skip)))))))) as [z Value].
+                right. right. exists half,src,z. exact (conj eq_refl (conj eq_refl (conj RetType Value))). }
+         destruct Direct as (inner & caller & d & resume & Eq & Borrow & Apart & Pending & Return & Saved &
+           parent & before & rest & Suspended & Framed & NZ & Back & Normal & EmptyLocals & Old).
+         cbn [lc_frame lf_fn] in Return. subst base pd.
          destruct d as [d|d].
          2: { right. exists d. change (fn_ret (fn x) = RClass Syntax.P) in Return.
               destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|[(src & -> & Ret & RetType & Input)|(half & src & -> & Ret & RetType & Input)]].
@@ -1154,8 +1178,7 @@ Proof.
              [destruct Root as [|root_base root_obj root_found]; [exact I|]|]; unfold Amd64Checks.object_cap; destruct (ro root_base); exact I. }
       2: { intros v Change. refine (proj1 (SelectRetained.home_evidence w K m ro v lw cap _)).
            eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|].
-           intros y Meta. apply Change. destruct (proj2 (proj2 (SelectRuntime.initial_origins _ _ _ Ready)) y Meta) as [_ Away].
-           unfold reserved in Away. lia. }
+           exact (SelectRetained.private_metadata _ _ _ _ _ Ready Change). }
       destruct State as (pl & rc & Plan & Ctx & Body0).
       change (Abi.lower_function (Abi.module_symbols md) (fn x) = Some pl) in Plan. rewrite P in Plan. injection Plan as <-.
       change (allocated_context (Abi.module_symbols md) (fn x) (lowered x) = Some rc) in Ctx.
@@ -2431,7 +2454,7 @@ Proof.
   pose proof (SelectRetained.history_at _ _ _ _ _ _ _ _ Heap') as Hist.
   destruct (SelectFastTarget.fast_target os a w ge n base sig entry i g pl ctx v m Honest Hist Pin GlobalOk Found Name Row Listed Target)
     as (_ & _ & Addr').
-  destruct (SelectRuntime.linked_fast _ _ Honest _ _ _ Row) as (base' & Pin' & _ & _ & Read').
+  destruct (SelectRuntime.linked_fast _ _ Honest _ _ _ Row) as (base' & generic & Pin' & _ & _ & Read').
   rewrite Pin in Pin'. injection Pin' as <-. destruct (Read' _ _ Hist) as [Map _].
   unfold packet_ok in Input. apply andb_true_iff in Input as [Fits Input]. apply Nat.leb_le in Fits.
   destruct (packet_at_call x c s last cs b [] call rest m fuel v args X Ready At AtCall Input
@@ -2611,27 +2634,28 @@ Proof.
     (fun program => driver _ _ _ _ _ _ _ program (sound w table program)) md code).
 Qed.
 
-(** A program without imports needs no table. If the runtime accepts
-    the calls under every link, we can specialize that promise to the
-    address map of this execution. *)
+(** We exclude outside calls that need an import table and dynamic
+    calls that need the linker to identify local function objects.
+    If the runtime accepts the calls under every link, we can specialize
+    that promise to the address map of this execution. *)
 Definition closed_safe w := memory_safe (SelectRuntime.honest w) (SelectRuntime.ready_all w) FileCall.owned
   (fun _ _ _ _ _ => True) (fun _ _ _ _ _ => True).
 Definition closed_outcomes w := preserves_outcomes (SelectRuntime.honest w) (SelectRuntime.ready_all w)
   (FileCall.result (SelectRuntime.function_lower w)) (fun _ _ _ _ _ => True) (fun _ _ _ _ _ => True).
 
-Corollary safe_all w md code : (forall n, ~ SelectRuntime.outside_name md n) ->
+Corollary safe_all w md code : (forall n, ~ SelectRuntime.outside_name md n) /\ SelectImport.needs_dynamic md = false ->
   validated md -> covered family md -> compiles_to_amd64 md code -> closed_safe w md code.
 Proof.
-  intros Closed V C B rt a ge c pc u Honest Env _ (Member & [Ready All] & Outside) _.
-  exact (safe w _ md code V C B rt a ge c pc u Honest Env (SelectImport.no_imports _ _ _ _ _ _ Closed)
+  intros [Closed Static] V C B rt a ge c pc u Honest Env _ (Member & [Ready All] & Outside) _.
+  exact (safe w _ md code V C B rt a ge c pc u Honest Env (SelectImport.no_imports _ _ _ _ _ _ Closed ltac:(intro; congruence))
     (conj Member (conj Ready Outside)) (All rt code a)).
 Qed.
 
-Corollary outcomes_all w md code : (forall n, ~ SelectRuntime.outside_name md n) ->
+Corollary outcomes_all w md code : (forall n, ~ SelectRuntime.outside_name md n) /\ SelectImport.needs_dynamic md = false ->
   validated md -> covered family md -> compiles_to_amd64 md code -> closed_outcomes w md code.
 Proof.
-  intros Closed V C B rt a ge c why u Honest Env _ (Member & [Ready All] & Outside) _.
-  exact (outcomes w _ md code V C B rt a ge c why u Honest Env (SelectImport.no_imports _ _ _ _ _ _ Closed)
+  intros [Closed Static] V C B rt a ge c why u Honest Env _ (Member & [Ready All] & Outside) _.
+  exact (outcomes w _ md code V C B rt a ge c why u Honest Env (SelectImport.no_imports _ _ _ _ _ _ Closed ltac:(intro; congruence))
     (conj Member (conj Ready Outside)) (All rt code a)).
 Qed.
 
@@ -2828,6 +2852,7 @@ Definition chain_output := Eval vm_compute in
   match force_pieces (module_code_allocated chain_calls) with Some os => os | None => [] end.
 
 Ltac closed_calls :=
+  split; [|reflexivity];
   intros n ((f & b & d & args & Member & Block & Inst) & Missing & _);
   repeat (destruct Member as [Member|Member]; [injection Member as <-|]); try contradiction;
   repeat (destruct Block as [<-|Block]; [|]); try contradiction;

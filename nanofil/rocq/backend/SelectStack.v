@@ -120,7 +120,7 @@ Proof.
   - left. intuition lia.
   - right. left. now rewrite <- TLS.
   - specialize (Args i InArg). left. split; [lia|]. split; [lia|congruence].
-  - right. right. right. assumption.
+  - right. right. right. now rewrite <- TLS.
 Qed.
 
 (** ## The collector's view

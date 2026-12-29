@@ -192,8 +192,7 @@ Proof.
     { intros y Out. destruct (Private y Out). split; congruence. }
     pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready H (eq_trans Mapping Map) Change) as Heap.
     assert (Meta : SelectRuntime.metadata_kept w v z).
-    { intros y Y. apply Change. destruct (proj2 (proj2 (SelectRuntime.initial_origins _ _ _ Ready)) y Y) as [_ Away].
-      unfold reserved in Away. lia. }
+    { exact (SelectRetained.private_metadata _ _ _ _ _ Ready Change). }
     pose proof (home_change w K K _ _ ro ro _ _ _ _ Root eq_refl ltac:(auto) ltac:(auto) Meta) as Kept.
     exists last,(Semantics.Trap why). split; [exact Path|]. split; [exact Final|]. split; [exact I|].
     rewrite Mem. eapply reported_failure; [exact Heap|exact (proj1 (home_evidence _ _ _ _ _ _ _ Kept))|exact Check|exact Fail|exact M|exact Bytes|congruence|congruence].

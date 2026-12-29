@@ -353,7 +353,7 @@ Proof.
           intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split.
       * split; [intros o info (key & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy|].
         intros x Meta. split; [reflexivity|].
-        change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24)).
+        change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)).
         destruct Meta as [Free|[(o & info & (key & Entry) & Range)|(n & b & Bad & _)]];
           [change (2048 <= x < 2064) in Free; lia| |discriminate].
         destruct Entry as [E|[E|[]]]; injection E as A B C; subst; unfold sample_address in *; lia.
@@ -371,8 +371,8 @@ Proof.
     + intros n lk align items link flags [Eq|[Bad|[]]] Flags; [|discriminate].
       inversion Eq. subst. injection Flags as X Y. subst. exists pair. split; reflexivity.
     + intros n g flag Found x. destruct (entry _ _ _ Found) as (-> & -> & ->).
-      change (16 <= x < 16 + 16 -> ~ (98304 <= x < 131400 + 8 + 8*0 \/ 128 <= x < 128 + 24) /\
-        ~ (98304 <= x < 131400 + 8 \/ 128 <= x < 128 + 24)). lia.
+      change (16 <= x < 16 + 16 -> ~ (98304 <= x < 131400 + 8 + 8*0 \/ 128 <= x < 128 + 24 \/ 256 <= x < 768) /\
+        ~ (98304 <= x < 131400 + 8 \/ 128 <= x < 128 + 24 \/ 256 <= x < 768)). lia.
   - intros n ((g & b & d & [E|[E|[]]] & B & I) & _ & h & Found); [discriminate|injection E as <-].
     destruct B as [<-|[]]. destruct I as [Eq|[]]. injection Eq as <- <-. discriminate.
   - intros n f sig (((g & b & d & [E|[E|[]]] & B & I) & _ & h & Found) & _); [discriminate|injection E as <-].
@@ -383,16 +383,16 @@ Proof.
     destruct B as [<-|[]]. destruct I as [Eq|[]]. injection Eq as <- <-. discriminate.
   - intros v t m (Mark & Regions & Array & Hist) Change. split; [|reflexivity]. split.
     { unfold accessible in *. rewrite all_mapped_spec in Mark |- *. intros i I. cbn in I.
-      rewrite (proj2 (Change (32+i) ltac:(change (~ (98304 <= 32+i < 131400 \/ 128+16 <= 32+i < 128+24)); lia))). now apply Mark. }
-    assert (Same : forall x, x < 128 \/ (152 <= x < 98304) \/ 131400 <= x -> bytes t x = bytes v x).
-    { intros x R. eapply proj1. apply Change. change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24)). lia. }
-    assert (Word : forall a, a+8 <= 128 -> word_at t a = word_at v a).
+      rewrite (proj2 (Change (32+i) ltac:(change (~ (98304 <= 32+i < 131400 \/ 128+16 <= 32+i < 128+24 \/ 256 <= 32+i < 768)); lia))). now apply Mark. }
+    assert (Same : forall x, x < 128 \/ 768 <= x < 98304 -> bytes t x = bytes v x).
+    { intros x R. eapply proj1. apply Change. change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24 \/ 256 <= x < 768)). lia. }
+    assert (Word : forall a, a+8 <= 128 \/ (768 <= a /\ a+8 <= 98304) -> word_at t a = word_at v a).
     { intros a A. apply read_at_agree. intros i I. cbn in I. apply Same. lia. }
     split; [exact Regions|]. split.
     + rewrite <- Array. unfold arrays_of,aux_address. f_equal. apply read_at_agree.
       intros i Bound. change (0 <= i < 8) in Bound. apply Same. unfold data_base. lia.
     + rewrite !Word by lia. destruct Hist as [Init|(Cache & Aux & Data)]; [now left|]. right. split.
-      * apply (keep_cache v t Cache). intros x R. apply Change. change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24)). lia.
+      * apply (keep_cache v t Cache). intros x R. apply Change. change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24 \/ 256 <= x < 768)). lia.
       * split; [exact Aux|]. intros x Range. rewrite Same by (unfold data_base in Range; lia). now apply Data.
   - intros v t m K ro arrays b r a z value [Mark Hist] Heap Keep F _ Lo Hi Map Write.
     pose proof Hist as (Regions & Array & _). destruct (node_only _ _ _ Regions F) as [-> ->].
@@ -431,6 +431,7 @@ Proof.
         -- intros x Range. rewrite Write. transitivity (write_at S64 (m_bytes m) data_base (ptr_addr p) x); [|reflexivity].
            unfold write_at,write_bytes. destruct (Z.leb_spec data_base x); [|lia].
            destruct (Z.ltb_spec x (data_base + Z.of_nat (size_bytes S64))); [reflexivity|cbn in *; lia].
+  - apply sample_inline; reflexivity.
   - intros rt listing a pc l name v m H (out & Build & Eq & _) _ Reach Here Actual _ _ _.
     assert (Compiled : force_pieces (module_code_allocated Getter.program) = Some Getter.outputs) by (vm_compute; reflexivity).
     rewrite Compiled in Build. injection Build as E. subst out listing.

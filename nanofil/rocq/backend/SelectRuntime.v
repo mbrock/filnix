@@ -122,10 +122,10 @@ Definition imported_data w n :=
 Definition data_getter w helper := (String.prefix "pizlonated_" helper &&
   existsb (fun n => String.eqb helper (getter_symbol (name_text n))) (imported_data_names w))%bool.
 
-(** The generic entry lies between the fast address and the signature.
-    The fast path needs neither a loan nor a read of that word. *)
+(** A signature mismatch sends the call to the generic entry.
+    The linker must protect both addresses and the signature. *)
 Definition function_bytes w n b x := b-16 <= x < b \/
-  (exists row, fast_object w n = Some row) /\ (b <= x < b+8 \/ b+16 <= x < b+24).
+  (exists row, fast_object w n = Some row) /\ b <= x < b+24.
 
 (** The linker names both origins of each compiled function. An outer
     caller can supply an anonymous record from another file. Only the
@@ -219,7 +219,7 @@ Proof.
       assert (Inside : SelectHeap.in_array arrays b obj (arrays b + (a-b) + i)).
       { unfold pointer_position in Pos. split; [assumption|lia]. }
       rewrite <- (Same b obj Keep Found _ Inside). eapply proj1. apply Change.
-      intro Private. assert (R : reserved s (arrays b + (a-b) + i)) by (unfold reserved; lia).
+      intro Private. assert (R : reserved s (arrays b + (a-b) + i)) by (unfold reserved,cc in *; lia).
       exact (proj2 (Apart _ (protect_reserved _ _ _ _ _ _ _ R) b obj Keep Found) Inside).
 Qed.
 
@@ -764,11 +764,12 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
   linked_functions : forall n b, function_lower w n = Some b ->
     symbol_address rt (function_object_symbol (name_text n)) = Some (b-16) /\
     forall v m, represents_memory w v m -> function_header v b;
-  linked_fast : forall n sig entry, fast_object w n = Some (sig,entry) -> exists b,
+  linked_fast : forall n sig entry, fast_object w n = Some (sig,entry) -> exists b generic,
     function_lower w n = Some b /\ symbol_address rt (impl_symbol sig (name_text n)) = Some entry /\
     b+24 <= size_modulus S64 /\ forall v m, represents_memory w v m ->
       accessible S64 b v = true /\ word_at v b = entry /\
-      accessible S64 (b+16) v = true /\ word_at v (b+16) = sig;
+      accessible S64 (b+16) v = true /\ word_at v (b+16) = sig /\
+      accessible S64 (b+8) v = true /\ word_at v (b+8) = generic;
   (** The linker must bind the function [[getter]] before the call.
       A lazy resolver could write a table entry outside the unused stack.
       The getter returns the same address in both halves of the pointer. *)
@@ -871,10 +872,13 @@ End Calls.
     youngest frame uses its saved origin until our prologue links a
     new frame. A null link ends the chain without an origin read. *)
 
-(** The thread record must miss the caller's frame link, saved origin and ordinary root slots. *)
+(** The compiled code writes both the first three thread words and
+    the argument buffer. Neither may overlap a caller's frame link,
+    saved origin or ordinary root slots. *)
 Definition frame_apart s p info :=
-  (p+16 <= tls s \/ tls s+24 <= p) /\
-  forall i, ordinary s info i -> p+24+8*i <= tls s \/ tls s+24 <= p+16+8*i.
+  ((p+16 <= tls s \/ tls s+24 <= p) /\ (forall x, p <= x < p+16 -> ~ cc s x)) /\
+  forall i, ordinary s info i -> (p+24+8*i <= tls s \/ tls s+24 <= p+16+8*i) /\
+    forall x, p+16+8*i <= x < p+24+8*i -> ~ cc s x.
 
 (** A suspended caller leaves a chain of frames. The collector must
     be able to classify each nonzero word in their root slots even
@@ -1028,7 +1032,8 @@ Record ready (w : world) md c : Prop := {
   local_room : local_objects (call_function c) <> [] ->
     room (local_space w) (call_memory c) (budget (local_objects (call_function c)));
   local_stable : local_objects (call_function c) <> [] -> forall v m t,
-    represents_memory w v m -> local_change (local_space w) m t -> represents_memory w v t
+    represents_memory w v m -> local_change (local_space w) m t -> represents_memory w v t;
+  initial_cc : inline_space c
 }.
 
 (** An imported [[getter]] receives the caller's thread and starts on an aligned stack above the limit. *)
@@ -1178,11 +1183,11 @@ Qed.
 Definition sample_origins (n : string) pc :=
   [(Some (n,"c"),sample_address pc,sample_address (pc-11));
    (Some (n,"n"),sample_address (pc+15),sample_address (pc+4))].
-Definition arena_origins := [(None,1536,1792); (Some ("f","c"),512,1024); (Some ("f","n"),768,1280)] ++
+Definition arena_origins := [(None,1536,1792); (Some ("f","c"),896,1024); (Some ("f","n"),960,1280)] ++
   sample_origins "spin" 95.
 Definition sample_byte x := match x with
   | 2048 => 16 | 2049 => 8 | 2062 => 7
-  | 513 => 4 | 769 => 5 | 1537 => 7 | 1808 => 1
+  | 897 => 4 | 961 => 5 | 1537 => 7 | 1808 => 1
   | 32272 | 36112 | 40720 | 44560 => 1
   | 28417 => 100 | 32257 => 115 | 35073 => 126 | 38913 => 141
   | 43521 => 159 | 47361 => 174 | _ => arena_byte x end.
@@ -1199,7 +1204,7 @@ Definition arena_world := World arena_valid (fun c _ _ => above_arena (call_mach
   arena_history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) arena_origins 2064 (fun _ => None)
   (fun _ => None) (fun _ => false) [] empty_frame (16,32).
 
-Lemma arena_meta x : metadata arena_world x -> 512 <= x < 98304.
+Lemma arena_meta x : metadata arena_world x -> 896 <= x < 98304.
 Proof.
   intros [Free|[(o & info & (key & Entry) & Range)|(n & b & Bad & _)]];
     [change (2048 <= x < 2064) in Free; lia| |discriminate].
@@ -1209,7 +1214,7 @@ Qed.
 
 Lemma arena_private s v t m : above_arena s -> arena_history v m -> private_change s v t -> arena_history t m.
 Proof.
-  intros [Lim [Th _]] [Store Data Used Zero] Change. constructor.
+  intros [Lim [Th _]] [Store Data Used Zero] Change. unfold private_change,cc in Change. constructor.
   - intros x Inside. destruct (Change x ltac:(lia)) as [B M]. rewrite B, M. now apply Store.
   - intro x. unfold cursor. rewrite (proj1 (Change 8 ltac:(lia))). apply Data.
   - unfold cursor in *. rewrite (proj1 (Change 8 ltac:(lia))). exact Used.
@@ -1302,7 +1307,7 @@ Proof.
   split; [|intros [NZ _]; exact (NZ (Zero _ _ Keep Found))].
   destruct (arena_retained _ _ _ _ _ Hist Heap _ _ Keep Found) as (Slot & _ & ->). cbn [slot_object r_end]. right.
   destruct Word as [R|Meta|Frame|n g flag Bad|g Bad|u d r a lw Change D F P NZ];
-    [unfold reserved in R; destruct Slot; lia|pose proof (arena_meta _ Meta); destruct Slot; lia|
+    [unfold reserved,cc in R; destruct Slot; lia|pose proof (arena_meta _ Meta); destruct Slot; lia|
      destruct Frame as (p & o & _ & High & [Range|(i & [Lo _] & Range)]); destruct Slot; lia|
      discriminate|contradiction|contradiction (NZ (Zero _ _ D F))].
 Qed.
@@ -1403,7 +1408,7 @@ Proof.
         match goal with Test : (_ && _)%bool = true |- _ => rewrite !Bool.andb_true_iff, !Z.leb_le in Test; tauto end. }
     split; [destruct Effect as [->|[-> _]]; reflexivity|]. split.
     + intros x Range _ _. destruct Effect as [->|[-> _]]; [reflexivity|].
-      cbn [bump bytes set_reg set_bytes]. unfold lent in Range.
+      cbn [bump bytes set_reg set_bytes]. unfold lent,cc in Range.
       destruct (Z.eqb_spec x 8); [lia|reflexivity].
     + split; [intros _ Apart; split; [|exact Apart]|].
       * split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
@@ -1560,6 +1565,20 @@ Proof.
   destruct Path as [[|fuel] Bound]; [contradiction|exact (proj1 Bound)].
 Qed.
 
+Lemma sample_frame v p info : tls v = 128 -> 131400 <= p -> frame_apart v p info.
+Proof.
+  intros Th High. unfold frame_apart,cc. rewrite Th. split.
+  - split; [lia|intros; lia].
+  - intros i [Lo _]. split; [lia|intros; lia].
+Qed.
+
+Lemma sample_inline request : tls (call_machine request) = 128 -> limit (call_machine request) = 131072 ->
+  (forall x, mapped (call_machine request) x = true) -> inline_space request.
+Proof.
+  intros Th Lim Map. unfold inline_space,cc,stack_slack. rewrite Th,Lim.
+  split; [vm_compute; easy|]. intros x X. split; [apply Map|lia].
+Qed.
+
 Example arena_ready : ready arena_world md c.
 Proof.
   assert (Range : limit s = 131072 /\ stack s = 131400 /\ tls s = 128) by (vm_compute; easy).
@@ -1598,7 +1617,7 @@ Proof.
       split.
       * intros o info (key & [E|[E|[E|[E|[E|[]]]]]]); injection E as A B C; subst; vm_compute; easy.
       * intros x Meta. split; [reflexivity|]. pose proof (arena_meta _ Meta).
-        change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24)). lia.
+        change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 128+128 <= x < 128+640)). lia.
   - exact Hist.
   - intros n b x Bad. discriminate.
   - intro x. change (0 <= 0 < 256). lia.
@@ -1616,6 +1635,7 @@ Proof.
     split; [exact (arena_store _ _ _ _ _ _ _ _ Old Slot Found Lo Hi Map Write)|reflexivity].
   - intros v t mem K ro arrays b obj a p lw Old Heap Keep Found _ _ NZ.
     contradiction (NZ (arena_no_array _ _ _ _ _ _ _ Old Heap Keep Found)).
+  - apply sample_inline; reflexivity.
 Qed.
 
 Lemma arena_all : ready_all arena_world md c.
@@ -1710,8 +1730,8 @@ Proof.
     + intros n lk a items link flags [Eq|[Bad|[]]] Flags; [|discriminate].
       inversion Eq. subst. injection Flags as X Y. subst. exists (Cache 16 64). split; reflexivity.
     + intros n g flag Found x. destruct (published_entry _ _ _ Found) as (-> & -> & ->).
-      change (16 <= x < 16 + 16 -> ~ (98304 <= x < 131400 + 8 + 8*0 \/ 128 <= x < 128 + 24) /\
-        ~ (98304 <= x < 131400 + 8 \/ 128 <= x < 128 + 24)). lia.
+      change (16 <= x < 16 + 16 -> ~ (98304 <= x < 131400 + 8 + 8*0 \/ 128 <= x < 128 + 24 \/ 128+128 <= x < 128+640) /\
+        ~ (98304 <= x < 131400 + 8 \/ 128 <= x < 128 + 24 \/ 128+128 <= x < 128+640)). lia.
   - split.
     + intros n g flag Found. destruct (published_entry _ _ _ Found) as (-> & -> & ->). vm_compute. easy.
     + split.

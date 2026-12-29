@@ -143,7 +143,8 @@ Proof.
     - intros n (g & b & d & [E|[]] & B & I). injection E as <-.
       destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Bad|[]]. discriminate.
     - split; [reflexivity|]. split; [intros n p Bad; contradiction|intros; discriminate]. }
-  split; [exact admitted|]. split; [reflexivity|]. split; [exact (conj linked_table implementation)|exact returned].
+  split; [exact admitted|]. split; [reflexivity|]. split; [|exact returned].
+  split; [exact linked_table|]. split; [exact implementation|discriminate].
 Qed.
 
 (** Moving the caller's code puts its generic adapter at the address

@@ -33,7 +33,7 @@ Proof.
   pose proof (suspended_floor _ _ _ (body_frame _ _ _ _ _ Body) Bounds) as Floor.
   assert (Meta : metadata_kept w u entry).
   { intros x M. apply Change. destruct (proj2 (proj2 (initial_origins _ _ _ Ready)) x M) as [_ Away].
-    unfold reserved in Away. unfold outer in *. lia. }
+    unfold reserved,cc,outer in *. lia. }
   pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready Heap Map Change) as New.
   exists K,ro,arrays. split; [destruct New; constructor; assumption|].
   split; [apply at_cut; [eapply SelectForwardWindow.arrival; exact Blocks|exact (Incoming K ro Active Meta)]|]. split.

@@ -90,13 +90,13 @@ Definition state_for := mkMachine (fun r => match r with RDX | RCX => 4096 | _ =
   (fun _ => false) image_for (fun _ => true).
 Definition arg := WPtr (mkPtr 4096 (Fn target)).
 Definition call_for := mkFunctionCall (symbol spec) fn [arg] ArenaEntry.m state_for.
-Definition fixed x := 32 <= x < 36 \/ 56 <= x < 64 \/ 4080 <= x < 4104 \/ 4112 <= x < 4120.
+Definition fixed x := 32 <= x < 36 \/ 56 <= x < 64 \/ 4080 <= x < 4120.
 Definition history_for v m := (forall b r, object_region b (m_regions m) = Some r -> b = 64 /\ r = obj) /\
   forall x, fixed x -> bytes v x = image_for x /\ mapped v x = true.
 Definition barrier := "filc_store_barrier_for_lower_slow".
 Definition model_for := SelectRuntime.World (fun n _ => n = poll_helper \/ n = barrier) (fun _ _ _ => True)
   history_for (fun _ _ => released) (fun _ => (0,0)) (fun _ => None)
-  [(Some ("is_null","c"),512,1024);(Some ("is_null","n"),768,1280)] 2064 table
+  [(Some ("is_null","c"),896,1024);(Some ("is_null","n"),960,1280)] 2064 table
   (fun n => if (enabled && name_eqb n target)%bool then Some (9,8192) else None) (fun _ => false) [] empty_frame (0,0).
 End Image.
 Definition model := model_for false.
@@ -140,12 +140,14 @@ Proof.
   - intros n b Found. destruct (pin _ _ Found) as [-> ->]. split; [reflexivity|exact image_header].
   - intros n sig entry Row. change ((if (enabled && name_eqb n target)%bool then Some (9,8192) else None) = Some (sig,entry)) in Row.
     destruct enabled; [|discriminate]. cbn [andb] in Row. destruct (name_eqb n target) eqn:N; [|discriminate].
-    apply term_eqb_eq in N. subst n. injection Row as <- <-. exists 4096. split; [reflexivity|].
+    apply term_eqb_eq in N. subst n. injection Row as <- <-. exists 4096,0. split; [reflexivity|].
     split; [reflexivity|]. split; [vm_compute; easy|]. intros v m [_ Keep].
     split; [apply all_mapped_spec; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|].
     split; [transitivity (read_at S64 (image_for true) 4096); [apply read_at_agree; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|reflexivity]|].
     split; [apply all_mapped_spec; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|].
-    transitivity (read_at S64 (image_for true) (4096+16)); [apply read_at_agree; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|reflexivity].
+    split; [transitivity (read_at S64 (image_for true) (4096+16)); [apply read_at_agree; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|reflexivity]|].
+    split; [apply all_mapped_spec; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|].
+    transitivity (read_at S64 (image_for true) (4096+8)); [apply read_at_agree; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|reflexivity].
   - intros v m [_ Keep]. exists 32. split; [reflexivity|]. split; [vm_compute; easy|].
     apply all_mapped_spec. intros i I. change (0 <= i < 4) in I. apply Keep. unfold fixed. lia.
   - intros K v t _ Call. injection Call as E. subst t. split.
@@ -235,7 +237,7 @@ Proof.
           intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split. }
       split.
       * intros o info (key & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy.
-      * intros x Meta. split; [reflexivity|]. change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24)).
+      * intros x Meta. split; [reflexivity|]. change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)).
         destruct Meta as [Free|[(o & info & (key & [E|[E|[]]]) & Range)|(n & b & Found & Range)]].
         -- change (2064-16 <= x < 2064) in Free. lia.
         -- injection E as A B C. subst. lia.
@@ -243,7 +245,7 @@ Proof.
         -- destruct (pin _ _ Found) as [_ ->]. unfold function_bytes in Range. lia.
   - split; [intros b r Bad; discriminate|intros; now split].
   - intros n b x Found Range. destruct (pin _ _ Found) as [_ ->].
-    change (~ (98304 <= x < 131400+8+8*0 \/ 128 <= x < 128+24)). unfold function_bytes in Range. lia.
+    change (~ (98304 <= x < 131400+8+8*0 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). unfold function_bytes in Range. lia.
   - intro x. change (0 <= 0 < 256). lia.
   - split; intros b r Bad; discriminate.
   - reflexivity.
@@ -258,7 +260,7 @@ Proof.
     destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Bad|[Bad|[]]]; discriminate.
   - intros v t m [Region Keep] Change. split; [|reflexivity]. split; [exact Region|].
     intros x Fix. destruct (Change x) as [B M].
-    + change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24)). unfold fixed in Fix. lia.
+    + change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24 \/ 256 <= x < 768)). unfold fixed in Fix. lia.
     + rewrite B,M. exact (Keep x Fix).
   - intros v t m K ro arrays b r a z value [Region Keep] _ _ Found _ Lo Hi Map Write.
     destruct (Region _ _ Found) as [-> ->]. change (a + Z.of_nat (size_bytes z) <= 72) in Hi.
@@ -273,6 +275,7 @@ Proof.
     split; [|reflexivity]. split; [exact Region|]. intros x Fix. rewrite Write,Map,Aux.
     unfold write_at. rewrite !write_bytes_outside by (change (Z.of_nat (size_bytes S64)) with 8; unfold fixed in Fix; lia).
     exact (Keep x Fix).
+  - apply sample_inline; reflexivity.
   - intros rt code addrs pc l name v mem _ (outputs & Build & Eq & _) Outside Reach Here Actual _ _ _.
     assert (Code : code = listing).
     { rewrite Eq. change (output_lines outputs = match force_pieces (module_code_allocated pointer_branch) with

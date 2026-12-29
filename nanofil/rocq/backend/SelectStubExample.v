@@ -91,12 +91,14 @@ Proof.
     split; [apply all_mapped_spec; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|].
     transitivity (read_at S64 image (4096-8)); [apply read_at_agree; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|reflexivity].
   - intros n sig entry Row. cbn [fast_object model] in Row. destruct (name_eqb n inner) eqn:E; [|discriminate].
-    apply term_eqb_eq in E. subst n. injection Row as <- <-. exists 4096. split; [reflexivity|].
+    apply term_eqb_eq in E. subst n. injection Row as <- <-. exists 4096,0. split; [reflexivity|].
     split; [reflexivity|]. split; [vm_compute; easy|]. intros v m [_ Keep].
     split; [apply all_mapped_spec; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|].
     split; [transitivity (read_at S64 image 4096); [apply read_at_agree; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|reflexivity]|].
     split; [apply all_mapped_spec; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|].
-    transitivity (read_at S64 image (4096+16)); [apply read_at_agree; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|reflexivity].
+    split; [transitivity (read_at S64 image (4096+16)); [apply read_at_agree; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|reflexivity]|].
+    split; [apply all_mapped_spec; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|].
+    transitivity (read_at S64 image (4096+8)); [apply read_at_agree; intros i I; apply Keep; unfold fixed; change (0 <= i < 8) in I; lia|reflexivity].
   - intros n b v m _ Row _ _ _ _. destruct (pin _ _ Row) as [-> ->].
     exists (set_reg S64 RDX 4096 (set_reg S64 RAX 4096 v)). repeat split; try reflexivity.
     intros r Other. destruct r; try reflexivity; exfalso; apply Other; cbn; auto.
@@ -158,7 +160,7 @@ Proof.
           intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split. }
       split.
       * intros o info (key & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy.
-      * intros x Meta. split; [reflexivity|]. change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24)).
+      * intros x Meta. split; [reflexivity|]. change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)).
         destruct Meta as [Free|[(o & info & (key & [E|[E|[]]]) & Range)|(n & b & Found & Range)]].
         -- change (2064-16 <= x < 2064) in Free. lia.
         -- injection E as A B C. subst. unfold sample_address in *. lia.
@@ -166,7 +168,7 @@ Proof.
         -- destruct (pin _ _ Found) as [_ ->]. unfold function_bytes in Range. lia.
   - split; [reflexivity|intros; now split].
   - intros n b x Row Range. destruct (pin _ _ Row) as [_ ->].
-    change (~ (98304 <= x < 131400+8+8*0 \/ 128 <= x < 128+24)). unfold function_bytes in Range. lia.
+    change (~ (98304 <= x < 131400+8+8*0 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). unfold function_bytes in Range. lia.
   - exact (initial_bytes _ _ _ arena_ready).
   - exact (initial_regions _ _ _ arena_ready).
   - reflexivity.
@@ -180,12 +182,13 @@ Proof.
     destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Bad|[]]. discriminate.
   - intros v t m [Region Keep] Change. split; [|reflexivity]. split; [exact Region|].
     intros x Fix. destruct (Change x) as [B M].
-    + change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24)). unfold fixed in Fix. lia.
+    + change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24 \/ 256 <= x < 768)). unfold fixed in Fix. lia.
     + rewrite B,M. exact (Keep x Fix).
   - intros v t m K ro arr b obj a z value [Region _] _ _ Found. rewrite Region in Found. discriminate.
   - intros v t m K ro arr b obj a p lw [Region _] _ _ Found. rewrite Region in Found. discriminate.
   - intros Bad. contradiction Bad. reflexivity.
   - intros Bad. contradiction Bad. reflexivity.
+  - apply sample_inline; reflexivity.
 Qed.
 
 Lemma ready_outer : SelectRuntime.ready_all model md request.

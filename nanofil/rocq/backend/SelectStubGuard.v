@@ -35,7 +35,7 @@ Theorem guard w md {rt code} (a : addresses rt code) c lo l n v m b sig entry fa
 Proof.
   intros p H R Row Fast Hist A D Low Limit High Access.
   destruct (linked_functions _ _ H n b Row) as [Link Header]. specialize (Header v m Hist).
-  destruct (linked_fast _ _ H n sig entry Fast) as (x & Eq & _ & _ & Object). rewrite Row in Eq. injection Eq as <-.
+  destruct (linked_fast _ _ H n sig entry Fast) as (x & adapter & Eq & _ & _ & Object). rewrite Row in Eq. injection Eq as <-.
   assert (Fits : wrap S64 b = b) by (apply wrap_small; change (0 <= b < 2^64); pose proof (proj1 Header); lia).
   set (u := set_reg S64 RCX b v).
   unfold checks. eapply trace_app with (mid:=fun t => t = u).
@@ -57,7 +57,7 @@ Proof.
   intros t ->.
   assert (New : represents_memory w z m).
   { refine (proj1 (private_stable _ _ _ R v z m Hist _)). intros q Out. split; [apply write_bytes_outside; cbn; lia|exact (f_equal (fun f => f q) Map)]. }
-  destruct (Object z m New) as (_ & _ & Mapped & Word).
+  destruct (Object z m New) as (_ & _ & Mapped & Word & _).
   rewrite <- (app_nil_r (compare_lines sig generic)). eapply trace_app.
   { eapply signature_equal; [exact Link|exact (proj1 Header)|exact C|exact Mapped|exact Word]. }
   intros t Same. pose proof (preserved _ _ Same) as End. destruct Same as (B & M & _).

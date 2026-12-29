@@ -5,9 +5,12 @@
 
 From Stdlib Require Import List String ZArith.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics ExternalMachine.
+From Nanofil Require IRNotation.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Flow Amd64Procedure Amd64File Amd64AuditInterface Gimso SelectRep SelectFile
   SelectRuntime SelectHomes SelectContext SelectFramedSafety SelectPrefix SelectPacket SelectImportPacket OpenIR.
+From Backend Require Import Amd64ProcedureLoop.
+From Backend Require SelectFastSource.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -124,12 +127,59 @@ Definition linked_imports w md {rt code} (a : addresses rt code) ge (table : imp
       function_interface (Abi.module_symbols dst) (callee b) = Some spec /\ symbol spec = symbol_name b /\
       2 * import_pop args + import_alloc args + 24 + Amd64AuditWorld.stack_depth (bounds spec) <= stack_slack.
 
+(** A direct copy of a global already identifies the target. For other
+    calls through temporaries, the linker connects local function
+    pointers to the IR and their generic entries to this file's code.
+    An outside function has no row in the caller's globals. *)
+Definition needs_dynamic (md : Syntax.module) := existsb (fun item => match item with
+  | IFunc f => existsb (fun block => existsb (fun inst => match inst with
+      | Let _ F CheckFunction [Tmp p] => match SelectFastSource.copied_function f p with
+        | None => true | Some _ => false end
+      | _ => false end) (b_insts block)) (fn_blocks f)
+  | _ => false end) md.
+
+Section DynamicSites.
+Import IRNotation.
+
+Example parameter_target : needs_dynamic [IFunc ir_fn{ "export" "caller"(P %"p") -> RVoid {
+  @"entry": %"q" : F = CheckFunction %"p"; rawcall void %"q"() => ret void
+} }] = true.
+Proof. reflexivity. Qed.
+
+Example copied_target : needs_dynamic [IFunc ir_fn{ "export" "caller"() -> RVoid {
+  @"entry": %"p" : P = Copy $"inner"; %"q" : F = CheckFunction %"p"; rawcall void %"q"() => ret void
+} }] = false.
+Proof. reflexivity. Qed.
+End DynamicSites.
+
+Lemma dynamic_site md f block q p : In (IFunc f) md -> In block (fn_blocks f) ->
+  In (Let q F CheckFunction [Tmp p]) (b_insts block) -> SelectFastSource.copied_function f p = None ->
+  needs_dynamic md = true.
+Proof.
+  intros Member Block Site Unknown. apply existsb_exists. exists (IFunc f). split; [exact Member|].
+  apply existsb_exists. exists block. split; [exact Block|]. apply existsb_exists.
+  exists (Let q F CheckFunction [Tmp p]). split; [exact Site|]. cbn beta iota. now rewrite Unknown.
+Qed.
+
+Definition dynamic_links w md {rt code} (a : addresses rt code) ge := needs_dynamic md = true ->
+  (forall n g b, find_direct n md = Some (Semantics.Defined g) -> function_lower w n = Some b ->
+    lookup n (ge_globals ge) = Some (mkPtr b (Fn n))) /\
+  (forall n g sig need ws res b, find_direct n md = Some (Semantics.Defined g) ->
+    function_lower w n = Some b -> Abi.public_object g = Some (FastAndGeneric sig need ws res) ->
+    exists entry, fast_object w n = Some (sig,entry)) /\
+  (forall n g sig entry b pc v m, find_direct n md = Some (Semantics.Defined g) ->
+    (exists need ws res, Abi.public_object g = Some (FastAndGeneric sig need ws res)) ->
+    fast_object w n = Some (sig,entry) -> function_lower w n = Some b ->
+    label_pc code (".L" ++ name_text n ++ "..generic") = Some pc -> represents_memory w v m ->
+    word_at v (b+8) = address_of a pc).
+
 Definition links w table rt code (a : addresses rt code) md ge :=
-  linked_imports w md a ge table /\ honest_imports w rt a ge table.
+  linked_imports w md a ge table /\ honest_imports w rt a ge table /\ dynamic_links w md a ge.
 
 Lemma no_imports w rt code (a : addresses rt code) md ge :
-  (forall n, ~ outside_name md n) -> links w (fun _ => None) rt code a md ge.
+  (forall n, ~ outside_name md n) -> dynamic_links w md a ge -> links w (fun _ => None) rt code a md ge.
 Proof.
-  intro Closed. split; [split; [discriminate|intros n f block d args Site; exact (False_rect _ (Closed n Site))]|].
+  intros Closed Dynamic. split; [split; [discriminate|intros n f block d args Site; exact (False_rect _ (Closed n Site))]|].
+  split; [|exact Dynamic].
   apply unresolved. reflexivity.
 Qed.

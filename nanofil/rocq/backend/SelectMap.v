@@ -43,23 +43,26 @@ Definition all_slots w K m v thread floor head origin :=
     the caller asks the callee to keep. *)
 Lemma import_map w K s m : caller_roots w K s m <->
   all_slots w K m s (tls s) (stack s+8) (top s) (saved_origin s) /\
-  rooted w K s (saved_origin s) m.
+  rooted w K s (saved_origin s) m /\
+  (forall p o, linked_frame s (saved_origin s) p o -> frame_apart s p (word_at s o)).
 Proof.
   split.
-  - intros (End & Frames & Roots & Values). split; [|exact Roots]. split.
+  - intros (End & Frames & Roots & Values). split.
+    2: { split; [exact Roots|]. intros p o Link. destruct (Frames _ _ Link) as (_ & _ & _ & _ & _ & _ & Apart & _). exact Apart. }
+    split.
     + split; [exact End|]. intros p o Link.
-      destruct (Frames _ _ Link) as (P & Q & NZ & O & List & Floor & [Apart Away] & A & B & C & D & Words).
+      destruct (Frames _ _ Link) as (P & Q & NZ & O & List & Floor & [[Apart _] Away] & A & B & C & D & Words).
       refine (conj Floor (conj P (conj Q (conj Apart (conj NZ (conj O (conj List (conj A (conj B (conj C (conj D _))))))))))).
-      intros i I. exact (conj (Away i I) (Words i I)).
+      intros i I. exact (conj (proj1 (Away i I)) (Words i I)).
     + intros p o Link i I.
       destruct (Frames _ _ Link) as (_ & _ & NZ & _ & List & _ & _ & _ & _ & _ & _ & Words).
       destruct (Z.eq_dec (word_at s (p+16+8*i)) 0) as [Zero|Nonzero]; [now left|].
       right. apply Values; [|exact Nonzero]. exists p,o. split; [exact Link|].
       split; [exact NZ|]. split; [exact List|]. exists i. split; [exact I|]. split; [exact (Words i I)|reflexivity].
-  - intros [[[End Map] Values] Roots]. split; [exact End|]. split.
+  - intros [[[End Map] Values] [Roots Safe]]. split; [exact End|]. split.
     + intros p o Link. destruct (Map p o Link) as (Floor & P & Q & Apart & NZ & O & List & A & B & C & D & Words).
       refine (conj P (conj Q (conj NZ (conj O (conj List (conj Floor (conj _ (conj A (conj B (conj C (conj D _))))))))))).
-      * split; [exact Apart|]. intros i I. exact (proj1 (Words i I)).
+      * exact (Safe p o Link).
       * intros i I. exact (proj2 (Words i I)).
     + split; [exact Roots|]. intros b (p & o & Link & _ & _ & i & I & _ & Eq) Nonzero.
       specialize (Values _ _ Link i I). rewrite Eq in Values. now destruct Values.

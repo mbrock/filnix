@@ -532,6 +532,13 @@ Proof.
   rewrite M, M', W, W'. exact (Old _ _ _ Entry).
 Qed.
 
+Lemma private_metadata w md c v t : SelectRuntime.ready w md c -> private_change (call_machine c) v t ->
+  metadata_kept w v t.
+Proof.
+  intros Ready Change x M. apply Change.
+  destruct (proj2 (proj2 (initial_origins _ _ _ Ready)) x M) as [_ Away]. unfold reserved,cc in *. lia.
+Qed.
+
 Lemma retained_change w md c l v t K ro arrays : SelectRuntime.ready w md c ->
   retained_on w md c l v K ro arrays -> mapped t = mapped v -> private_change (call_machine c) v t ->
   retained_on w md c l t K ro arrays.
@@ -545,36 +552,35 @@ Proof.
     destruct Pending as [[M1 [M2 [B1 B2]]] Nonzero]. split; [|exact Nonzero].
     assert (Keep : forall x, address a <= x -> x + 8 <= address a + 16 -> word_at t x = word_at v x).
     { intros x Lo Hi. apply read_at_agree. intros i R. cbn in R.
-      eapply proj1. apply Change. intro Range. apply (Apart a Member (x+i) ltac:(lia)). unfold reserved. lia. }
+      eapply proj1. apply Change. intro Range. apply (Apart a Member (x+i) ltac:(lia)). unfold reserved,cc in *. lia. }
     unfold cache_pair, accessible in *. rewrite Map, !Keep by lia. auto.
   - now rewrite Eq.
   - intros u Mu Cu. apply Heap; [congruence|]. intros x Outside.
     destruct (Change x Outside), (Cu x Outside). split; congruence.
   - apply (cache_unchanged _ _ _ _ v t Data). intros n g flag Entry x Range.
     apply Change. intro Inside. apply (proj2 (proj2 (initial_data _ _ _ Ready) n g flag Entry x Range)).
-    unfold reserved. lia.
+    unfold reserved,cc in *. lia.
   - eapply protected_transport; [exact Meta|reflexivity|exact Eq|].
     intros b obj Keep Found x Inside. eapply proj1. apply Change. intro Private.
-    assert (R : reserved (call_machine c) x) by (unfold reserved; lia).
+    assert (R : reserved (call_machine c) x) by (unfold reserved,cc in *; lia).
     exact (proj2 (Meta _ (protect_reserved _ _ _ _ _ _ _ R) b obj Keep Found) Inside).
   - eapply shadow_transport; [exact Shadows|auto|reflexivity|reflexivity|exact Map|exact Eq|].
     intros b obj Keep Found x Inside;
     eapply proj1; apply Change; intro Private;
-    assert (R : reserved (call_machine c) x) by (unfold reserved; lia);
+    assert (R : reserved (call_machine c) x) by (unfold reserved,cc in *; lia);
     exact (proj2 (Meta _ (protect_reserved _ _ _ _ _ _ _ R) b obj Keep Found) Inside).
-  - eapply keep_metadata; [exact Saved|]. intros x M. apply Change.
-    destruct (proj2 (proj2 (initial_origins _ _ _ Ready)) x M) as [_ Away]. unfold reserved in Away. lia.
+  - eapply keep_metadata; [exact Saved|exact (private_metadata _ _ _ _ _ Ready Change)].
   - eapply held_change; [exact Ready|exact Held| | |exact (space_held _ _ _ _ _ _ _ _ Held)|].
     + destruct (registered_entry _ _ _ Ready) as (_ & _ & Away & _). intros x X. apply Change.
-      intros [R|R]; apply (proj1 (Away x X)); [apply lent_stack|right]; lia.
+      intros [R|[R|R]]; apply (proj1 (Away x X)); [apply lent_stack; lia|right; left; lia|right; now right].
     + intros p o Link. destruct (initial_call _ _ _ Ready) as [[_ (i & u & _ & _ & _ & _ &
         (_ & (k & _ & _ & _ & (_ & Frames & _) & _) & _) & _)] _].
-      destruct (Frames _ _ Link) as (_ & _ & _ & _ & _ & High & [Apart' _] & _).
+      destruct (Frames _ _ Link) as (_ & _ & _ & _ & _ & High & [[Apart' Buffer] _] & _).
       destruct (links_held _ _ _ _ _ _ _ _ Held _ _ Link) as [A B]. rewrite <- A,<- B.
-      split; apply read_at_agree; intros i' I; cbn in I; apply Change; lia.
+      split; apply read_at_agree; intros i' I; cbn in I; apply Change; intros [R|[R|R]];
+        try lia; refine (Buffer _ _ R); lia.
     + intros lw cap Word. eapply home_change; [exact Word|reflexivity|auto|auto|].
-      intros x M. apply Change. destruct (proj2 (proj2 (initial_origins _ _ _ Ready)) x M) as [_ Away].
-      unfold reserved in Away. lia.
+      exact (private_metadata _ _ _ _ _ Ready Change).
 Qed.
 
 (** This rule covers every internal instruction, including those that
@@ -590,5 +596,6 @@ Proof.
   destruct (file_step_writes a h pc line op v act t Decode Step Internal) as [Map Writes].
   exists K, ro, arrays. eapply retained_change; [exact Ready|exact H|exact Map|].
   intros x Outside. split; [|now rewrite Map]. destruct (Z.eq_dec (bytes t x) (bytes v x)) as [Eq|Ne]; [exact Eq|].
-  destruct (Writes _ Ne) as (p & n & Attempt & Range). exfalso. exact (Outside (Private p n Attempt x Range)).
+  destruct (Writes _ Ne) as (p & n & Attempt & Range). exfalso. apply Outside.
+  destruct (Private p n Attempt x Range) as [Stack|Thread]; [now left|right; now left].
 Qed.

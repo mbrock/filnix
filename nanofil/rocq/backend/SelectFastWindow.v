@@ -56,7 +56,7 @@ Lemma emitted_fast x ord eb off idx d p sig args size cells need results :
   exists middle, emitted x = invoke rc b idx p sig args ++ rfast_result rc Registers (SelectResult.result_slots d) ++
     ins0 "jmp" [sym done] :: middle ++ [label done].
 Proof.
-  intros rc b done Act. unfold emitted. rewrite Act. unfold fast_op,invoke,prefix,guard_lines,compare_lines.
+  intros rc b done Act. unfold emitted. rewrite Act. unfold fast_op,invoke,prefix,guard_lines,compare_lines,signature_test.
   cbn [reinst_lines rpinst_lines flat_map raction_lines app]. rewrite app_nil_r. unfold rindirect_call.
   rewrite <- !app_assoc. eexists. rewrite <- app_assoc, <- app_assoc, <- app_assoc, <- app_assoc.
   do 6 f_equal. rewrite !app_assoc. reflexivity.
