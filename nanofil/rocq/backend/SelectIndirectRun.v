@@ -11,7 +11,8 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectPacket SelectFragment SelectAdapterFrame SelectAdapterCopy SelectAdapterCall OpenIR OpenLocated OpenReplay
   SelectImport SelectImportResult SelectImportRoots SelectImportEntry SelectImportSegment SelectStubRoots
   SelectIndirectLink SelectIndirectCall SelectIndirectFrame SelectIndirectEntry SelectIndirectExit SelectIndirectResume SelectIndirectFast.
-From Backend Require SelectGenericSend SelectSuspended SelectFreeFast SelectFreeLocated SelectFree SelectMapLocal.
+From Backend Require SelectGenericSend SelectSuspended SelectFreeFast SelectFreeLocated SelectFree SelectMapLocal
+  SelectGenericWords SelectIndirectWords.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -66,18 +67,25 @@ Proof.
     State Back (K & ro & arrays & Heap & _ & [Active _] & Older & Slots & Lock) Control Objects Member Block At Suffix Plan Ctx
     Framed Depth Home Res Site Pin Row Promise Sig Given Fits Base Hist Map SP Thread Bytes BP Regs Bound Line Open Unique Same Wire.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Count).
-  destruct (protect w md os a ge c l call b pl rc parent u ls K ro arrays v k symbol xs Program Ready Honest Reach
+  pose proof (proj2 (packed_size _ _ _ _ _ _ _ _ Given)) as Length.
+  assert (Width : (length (Abi.fast_args args) <= 4)%nat) by (rewrite Length; exact Fits).
+  assert (Match : fast = true -> compatible_result (fn_ret (callee b)) (Abi.result_ret (site_result call)) /\
+    Semantics.same_words (map fst (fn_params (callee b))) (map arg_class args) = true).
+  { unfold fast. rewrite Z.eqb_eq. intros <-. destruct Row as (_ & _ & _ & _ & _ & addr & generic & _ & _ & Match).
+    destruct (Match _ _ _ _ _ Member Block At Width Sig) as (_ & _ & _ & Ret & Params).
+    exact (conj Ret Params). }
+  assert (Values : exists ys, (if fast then indirect_call_conv (callee b) (site_result call) args xs =
+    Some (Converted ys None) else ys = xs) /\ (fast = true -> SelectGenericWords.delivered R (fn_params (callee b)) ys zs)).
+  { destruct fast; [|exists xs; split; easy]. destruct (Match eq_refl) as [Ret Params].
+    destruct Row as (_ & _ & _ & _ & Allowed & _).
+    destruct (SelectIndirectWords.fast_values _ _ _ _ _ _ _ _ _ _ Given Allowed Ret Params) as (ys & Eq & Sent).
+    exists ys. auto. }
+  destruct Values as (ys & Conversion & Sent).
+  destruct (protect w md os a ge c l call b pl rc parent u ls K ro arrays v k symbol ys Program Ready Honest Reach
     (SelectFreeLocated.invocation _ _ _ _ Site) State Member Suffix Plan Ctx Framed Depth Chain Count Heap Active Older Back Slots Lock
     Map SP Thread Bytes BP Regs) as (Saved & Child & Pos & Align & Low & Back' & Prior & Free & Context & [thread Reg]
       & Typed & Apart & Meta & Away & Strict & Past & Rows & Pages & All & Live).
   fold entry in Saved,Child,Pos,Align,Low,Back',Prior,Free,Context,Reg,Typed,Meta,Away,Live.
-  pose proof (proj2 (packed_size _ _ _ _ _ _ _ _ Given)) as Length.
-  assert (Width : (length (Abi.fast_args args) <= 4)%nat) by (rewrite Length; exact Fits).
-  assert (Match : fast = true -> compatible_result (fn_ret (callee b)) (Abi.result_ret (site_result call)) /\
-    map fst (fn_params (callee b)) = map arg_class args).
-  { unfold fast. rewrite Z.eqb_eq. intros <-. destruct Row as (_ & _ & _ & _ & _ & addr & generic & _ & _ & Match).
-    destruct (Match _ _ _ _ _ Member Block At Width Sig) as (_ & _ & _ & Ret & Params).
-    exact (conj Ret Params). }
   pose proof (packed_values _ _ _ _ _ _ _ _ ge Given) as Args.
   destruct (chain_links _ _ _ _ _ _ Child) as (Head & NZ & _).
   assert (Nonzero : top entry <> 0) by (change (top_link entry entry <> 0); now rewrite Head).
@@ -85,7 +93,11 @@ Proof.
   { apply Bool.andb_true_iff in Both as [Fast Name]. specialize (Same Fast). specialize (Match Fast).
     rewrite Fast in Wire,Line |- *. destruct Wire as (Passed & Return & Window).
     destruct Row as (_ & _ & Row & _). rewrite Name in Row. destruct Row as (Eq & Fn & _ & _ & Library).
-    rewrite Fn in Match. destruct Match as [Ret Params].
+    rewrite Fn in Match. destruct Match as [Ret Kinds].
+    assert (Params : [P] = map arg_class args).
+    { apply SelectIndirectWords.kinds in Kinds. cbn [free_signature fn_params map fst] in Kinds.
+      destruct (map arg_class args) as [|ty ts]; inversion Kinds as [|? ? ? ? Kind Tail]; subst.
+      inversion Tail; subst. destruct ty; discriminate || reflexivity. }
     assert (Void : site_result call = CVoid).
     { destruct Ret as [Ret|[[Bad _]|[Bad _]]]; try discriminate. destruct (site_result call); easy. }
     rewrite Void in Res. destruct dest as [[d|]|d]; try discriminate.
@@ -130,20 +142,23 @@ Proof.
   set (J := SelectCrossMap.live w K entry (lc_mem l)) in Live.
   assert (Packet : packed rc parent u (view pm (lf_store lf)) (home_lower w J (lc_mem l) ro u) args xs zs).
   { clear -Given Live. induction Given; [constructor|now apply integer|]. apply pointer; auto. }
-  assert (Input : if fast then map fst (fn_params (callee b)) = map arg_class args /\
+  assert (Input : if fast then SelectGenericWords.delivered (home_lower w J (lc_mem l) ro u) (fn_params (callee b)) ys zs /\
     (forall r, In r (firstn (length zs) bank) -> get_reg S64 (snd r) entry = get_reg S64 (snd r) (place bank zs u))
     else (length args <= 32)%nat /\ get_reg S64 RDX v = 8 * Z.of_nat (length args) /\
-      SelectGenericSend.packet_at c (home_lower w J (lc_mem l) ro u) v 0 args xs).
-  { destruct fast; [exact (conj (proj2 (Match eq_refl)) (proj1 Wire))|]. destruct Wire as (Len & Size & Send & _).
+      SelectGenericSend.packet_at c (home_lower w J (lc_mem l) ro u) v 0 args ys).
+  { destruct fast.
+    - split; [|exact (proj1 Wire)]. specialize (Sent eq_refl). clear -Sent Live.
+      induction Sent; constructor; auto.
+    - subst ys. destruct Wire as (Len & Size & Send & _).
     split; [exact Len|]. split; [exact Size|]. exact (relocate _ _ _ _ _ _ _ R (fun lw cap H => H J ro Live) _ _ _ Send). }
-  destruct (admit_indirect w md ge a c l call b pc (frame_link rc parent::ls) K ro arrays v symbol xs thread _
-    rc parent u _ zs fast Program Ready Reach Replay Bound Line Packet Fits Input Child Low Align Back' Prior Free Context Reg Typed Apart Meta Strict Past Rows Pages)
+  destruct (admit_indirect w md ge a c l call b pc (frame_link rc parent::ls) K ro arrays v symbol ys thread _
+    rc parent u _ zs fast Program Ready Reach Replay Bound Line (ex_intro _ xs Packet) Fits Input Child Low Align Back' Prior Free Context Reg Typed Apart Meta Strict Past Rows Pages)
     as [Entered Registered].
   assert (Nonnegative : 0 <= stack entry) by (apply (proj1 (get_reg_range S64 RSP entry))).
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Child)) as High.
   pose proof Saved as (_ & _ & [Above _] & _). pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as OlderHigh.
-  pose proof (outside_step (result:=result) w md a ge c l call xs b tag adapter base sig pc v f block q
-    (import_context md c l call b k entry (frame_link rc parent::ls) K ro arrays) thread _ Honest Pin Row Promise Site
+  pose proof (outside_step (result:=result) w md a ge c l call xs ys b tag adapter base sig pc v f block q
+    (import_context md c l call b k entry (frame_link rc parent::ls) K ro arrays) thread _ Conversion Honest Pin Row Promise Site
     Ordinary ltac:(rewrite Res; destruct dest as [[d|]|d]; discriminate) eq_refl Nonzero
     Hist Member Block At Width Sig Base Args ltac:(lia) ltac:(lia) Entered Registered) as Run.
   set (after := rep os md (inv_at w md os a ge (pending_names fast dest))).
@@ -153,7 +168,7 @@ Proof.
   - intros [|[|i]] op Eq; try discriminate. injection Eq as <-. now rewrite Nat.add_0_r.
   - intros i I. cbn in I. replace i with pc by lia. exact Open.
   - intros dst here t i (-> & -> & o & m & Delivery & Safe) To. change (i = pc + 1)%nat in To. rewrite Nat.add_1_r in To. subst i.
-    destruct (restore w md os a c l call b xs o m parent u pl rc ls K ro arrays k entry symbol t fast Ready Plan Ctx Framed
+    destruct (restore w md os a c l call b ys o m parent u pl rc ls K ro arrays k entry symbol t fast Ready Plan Ctx Framed
       State Back Saved Pos Child Prior Away Context Delivery) as (Current & Map' & Old & K' & ro' & arrays' & Trace & World & Scan & Free' & Words).
     unfold after. fold fast n in Safe. destruct fast.
     + rewrite (Ordinary eq_refl) in Safe.

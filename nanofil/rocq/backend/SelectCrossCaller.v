@@ -47,22 +47,30 @@ Proof.
   rewrite (proj1 Frame). unfold word_at. apply read_at_agree. apply Intact. left. exists (KLower (KTmp n)),d. auto.
 Qed.
 
+Lemma paired_sources w F c :
+  let v := call_machine c in let m := call_memory c in let f := call_function c in
+  let env := Amd64AuditWorld.World v m (readonly F) (fun _ => CNone) in
+  paired env (fun low cap => exists lw, incoming env low = Some lw /\
+    home_lower w (live w (kept F) v m) m (readonly F) v lw cap) (args_of f) (bindings f (call_arguments c)) ->
+  argument_sources w F c.
+Proof.
+  intros v m f env Packet.
+  intros n p b Bound addr low At Read Cap _. specialize (Packet n). unfold f in Packet. rewrite At,Bound in Packet.
+  destruct Packet as [_ (lw & Word & Home)]. change (incoming env low = Some (Values.addr b)) in Read.
+  rewrite Read in Word. injection Word as Eq. subst lw. rewrite Cap in Home.
+  destruct Home as [[[_ [Bad|(i & E & _ & Trace)]]|(d & obj & _ & _ & _ & Eq & Ne & _)]|(name & Bad & _)]; [|assert (i = b) by (unfold object_cap in E; destruct (readonly F i),(readonly F b); congruence); subst i; exact Trace| |].
+  - unfold object_cap in Bad. destruct (readonly F b); discriminate.
+  - unfold object_cap in Eq. destruct (readonly F b),(readonly F d); congruence.
+  - unfold object_cap in Bad. destruct (readonly F b); discriminate.
+Qed.
+
 Lemma sources_from_live w F c rc s before e args zs :
   let v := call_machine c in let m := call_memory c in let f := call_function c in
   SelectMixed.mixed rc s before e (home_lower w (live w (kept F) v m) m (readonly F) v) args (call_arguments c) zs ->
   map fst (fn_params f) = map arg_class args ->
   SelectMixedWire.packet (Abi.fast_args args) zs v (stack v+8) -> argument_sources w F c.
 Proof.
-  intros v m f Given Params Input.
-  pose proof (import_received _ _ _ _ _ _ _ _ f (Amd64AuditWorld.World v m (readonly F) (fun _ => CNone))
-    Given Params Input) as Packet.
-  intros n p b Bound addr low At Read Cap _. specialize (Packet n). unfold f in Packet. rewrite At,Bound in Packet.
-  destruct Packet as [_ (lw & Word & Home)]. change (incoming (Amd64AuditWorld.World v m (readonly F) (fun _ => CNone)) low = Some (Values.addr b)) in Read.
-  rewrite Read in Word. injection Word as Eq. subst lw. rewrite Cap in Home.
-  destruct Home as [[[_ [Bad|(i & E & _ & Trace)]]|(d & obj & _ & _ & _ & Eq & Ne & _)]|(name & Bad & _)]; [|assert (i = b) by (unfold object_cap in E; destruct (readonly F i),(readonly F b); congruence); subst i; exact Trace| |].
-  - unfold object_cap in Bad. destruct (readonly F b); discriminate.
-  - unfold object_cap in Eq. destruct (readonly F b),(readonly F d); congruence.
-  - unfold object_cap in Bad. destruct (readonly F b); discriminate.
+  intros v m f Given Params Input. apply paired_sources. eapply import_received; eassumption.
 Qed.
 
 Lemma smaller_map w F inner md o : let v := call_machine inner in let base := call_machine o in

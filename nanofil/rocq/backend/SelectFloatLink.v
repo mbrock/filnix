@@ -161,7 +161,7 @@ Proof.
          + intros f b q r args Fn B At. destruct (shape _ _ _ _ _ Fn B At) as [-> ->]. intros _ Bad. discriminate.
        - intros origin site cfg xs pc u F thread D sig _ _ (f & b & q & Fn & B & At) Args Sig _ _.
          destruct (shape _ _ _ _ _ Fn B At) as [Result Arg]. rewrite Arg,Result in Sig.
-         change (Some 135 = Some sig) in Sig. injection Sig as <-. cbn zeta. intros _ _. rewrite Arg. now repeat split. }
+         change (Some 135 = Some sig) in Sig. injection Sig as <-. cbn zeta. intros ys -> _ _. rewrite Arg. now repeat split. }
   apply term_eqb_eq in E. subst n. injection Pin as <-. right. exists row,4,adapter. split.
   - do 4 (split; [reflexivity|]). split; [do 5 right; now left|].
     exists 8194,8193. split; [repeat split; discriminate|]. split.
@@ -172,7 +172,7 @@ Proof.
     destruct (shape _ _ _ _ _ Fn B At) as [Result Arg]. rewrite Arg in Args. rewrite Arg,Result in Sig.
     change (Some 135 = Some sig) in Sig. injection Sig as <-.
     change (Some [WInt 6442450961] = Some xs) in Args. injection Args as <-.
-    cbn zeta. intros (K & Bound & Valid & _ & Here & Enter) Reg.
+    cbn zeta. intros ys -> (K & Bound & Valid & _ & Here & Enter) Reg.
     change (nth_error code pc = Some generic_line) in Here.
     assert (Only : forallb (fun i => match nth_error code i with
       | Some (Ins "call" _ [OInd (OMem (LInt 8) _)]) => Nat.eqb i 56

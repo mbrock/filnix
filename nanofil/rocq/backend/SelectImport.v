@@ -260,7 +260,8 @@ Definition indirect_row n base b tag adapter :=
     Abi.call_signature r args = Some tag ->
     (List.length (Abi.fast_params (fn_params g)) <= 4)%nat /\
     symbol_name b = impl_symbol tag (name_text n) /\ outside_entry fast (symbol_name b) /\
-    compatible_result (fn_ret g) (Abi.result_ret r) /\ map fst (fn_params g) = map SelectPacket.arg_class args.
+    compatible_result (fn_ret g) (Abi.result_ret r) /\
+    Semantics.same_words (map fst (fn_params g)) (map SelectPacket.arg_class args) = true.
 
 (** The adapter borrows no incoming stack slots. Using the body's
     fast signature to compute the loan would expose part of the
@@ -350,7 +351,9 @@ Definition promise_at n base b tag adapter o := forall site cfg xs pc u F thread
   Abi.call_signature (site_result site) (site_args site) = Some sig ->
   get_reg S64 RSI u = base -> represents_memory w u (c_mem cfg) ->
   let fast := sig =? tag in let symbol := if fast then symbol_name b else adapter in
-  let k := address_of a (S pc) in let inner := mkFunctionCall symbol (callee b) xs (c_mem cfg) (push_address u k) in
+  forall ys, (if fast then indirect_call_conv (callee b) (site_result site) (site_args site) xs =
+    Some (Converted ys None) else ys = xs) ->
+  let k := address_of a (S pc) in let inner := mkFunctionCall symbol (callee b) ys (c_mem cfg) (push_address u k) in
   offered_indirect o site inner pc F fast ->
   (if fast then registered_at w thread inner F D else registered_generic thread inner F D) ->
   if (List.length (site_args site) <? List.length (fn_params (callee b)))%nat then

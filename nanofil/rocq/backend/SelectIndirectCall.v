@@ -65,10 +65,11 @@ Proof.
     change (wrap S64 (get_reg S64 RSI u + 8) = base+8). rewrite Base. apply wrap_small. lia.
 Qed.
 
-Theorem outside_step {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} l site xs b tag adapter base sig pc u f block q F thread D :
+Theorem outside_step {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} l site xs ys b tag adapter base sig pc u f block q F thread D :
   let cfg := config_of lo l in let n := site_name site in let fast := sig =? tag in
   let symbol := if fast then symbol_name b else adapter in let k := address_of a (S pc) in
-  let inner := mkFunctionCall symbol (callee b) xs (c_mem cfg) (push_address u k) in
+  let inner := mkFunctionCall symbol (callee b) ys (c_mem cfg) (push_address u k) in
+  (if fast then indirect_call_conv (callee b) (site_result site) (site_args site) xs = Some (Converted ys None) else ys = xs) ->
   honest w rt -> function_lower w n = Some base -> indirect_row w md a ge n base b tag adapter ->
   promise OutsideStep w md a ge n base b tag adapter -> indirect_site ge cfg site ->
   (fast = true -> is_free_name n = false) -> (forall ds, site_result site <> CTuple ds) ->
@@ -88,11 +89,11 @@ Theorem outside_step {result : FileCall.exit_contract} {OutsideStep : OpenIR.eff
      else LinkedIR.accepted OutsideStep ge site xs (c_mem cfg) (if fast then observed (site_result site) o else o) m'))
     [if fast then fast_line else generic_line] pc l u.
 Proof.
-  intros cfg n fast symbol k inner H Pin Row Promise Site Ordinary Scalar Parent NZ Hist Fn Block At Width Sig Base Args Range Floor Offer Reg.
+  intros cfg n fast symbol k inner Conversion H Pin Row Promise Site Ordinary Scalar Parent NZ Hist Fn Block At Width Sig Base Args Range Floor Offer Reg.
   destruct (resolved_entry site cfg b tag adapter base sig u f block q H Pin Row Hist Fn Block At Width Sig Base)
     as (Addr & Map & Outside & Link & Reporter & NotCheck).
   specialize (Promise c site cfg xs pc u F thread D sig eq_refl Site
-    (ex_intro _ f (ex_intro _ block (ex_intro _ q (conj Fn (conj Block At))))) Args Sig Base Hist Offer Reg).
+    (ex_intro _ f (ex_intro _ block (ex_intro _ q (conj Fn (conj Block At))))) Args Sig Base Hist ys Conversion Offer Reg).
   fold fast in Addr,Map,Outside,Link,Reporter,NotCheck,Promise. fold symbol in Link,Reporter,NotCheck,Promise.
   fold k inner in Promise. pose proof (proj1 (linked_functions _ _ H _ _ Pin)) as Object.
   set (line := ins "call" "q" [ind (Layout.mem (if fast then 0 else 8) "rsi")]).
@@ -116,7 +117,7 @@ Proof.
     destruct Row as (_ & _ & Row & _). rewrite IsFree in Row.
     destruct Row as (Name & Func & Tag & Adapter & _ & External & Linked & _).
     rewrite <- Name in External.
-    rewrite Generic in Promise,Offer,Reg |- *. destruct Offer as (Cont & _ & Ctx & _ & _ & Entry).
+    rewrite Generic in Conversion,Promise,Offer,Reg |- *. subst ys. destruct Offer as (Cont & _ & Ctx & _ & _ & Entry).
     assert (Sym : symbol = "pizlonated2ET1065") by (unfold symbol; now rewrite Generic).
     assert (Void : fn_ret (call_function inner) = RVoid) by (change (fn_ret (callee b) = RVoid); now rewrite Func).
     destruct Promise as (p & words & Convert & [Data Aux] & Run).

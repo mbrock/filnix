@@ -1315,6 +1315,8 @@ SelectGenericWords.v
 SelectGenericArrive.v
 SelectIndirectLink.v
 SelectIndirectCall.v
+SelectIndirectWords.v
+SelectWidthExample.v
 SelectIndirectEntry.v
 SelectIndirectExit.v
 SelectIndirectFast.v

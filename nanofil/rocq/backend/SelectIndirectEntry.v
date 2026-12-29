@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectPacket SelectInstall SelectHomes SelectRuntime SelectRetained SelectEntry SelectInv SelectProjection
   SelectContext SelectFramedSafety OpenIR OpenLocated OpenReplay SelectImport SelectImportEntry SelectImportPacket
   SelectIndirectLink SelectGenericSetup SelectImportRoots SelectFramed.
-From Backend Require SelectGenericSend SelectAdapterCall SelectMixed SelectWire SelectCrossCaller SelectCrossMap SelectMixedWire SelectImportRun.
+From Backend Require SelectGenericSend SelectAdapterCall SelectCrossCaller SelectCrossMap SelectGenericWords SelectIndirectWords.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -23,19 +23,19 @@ Proof.
   exists data,aux. split; [exact Cell|]. destruct k,x; cbn in *; intuition auto.
 Qed.
 
-Theorem admit_indirect w md ge {rt code} (a : addresses rt code) c l site b pc links K ro arrays v symbol xs thread D
+Theorem admit_indirect w md ge {rt code} (a : addresses rt code) c l site b pc links K ro arrays v symbol ys thread D
     rc s u e zs (fast : bool) :
   let base := call_machine c in let k := address_of a (S pc) in let m := lc_mem l in
-  let entry := push_address v k in let inner := mkFunctionCall symbol (callee b) xs m entry in
+  let entry := push_address v k in let inner := mkFunctionCall symbol (callee b) ys m entry in
   let F := import_context md c l site b k entry links K ro arrays in let args := site_args site in
   let J := SelectCrossMap.live w K entry m in let R := home_lower w J m ro u in
   program_ok md ge -> ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   (S pc < length code)%nat -> nth_error code pc = Some (if fast then fast_line else SelectAdapterCall.generic_line) ->
-  packed rc s u e R args xs zs -> (length zs <= length bank)%nat ->
-  (if fast then map fst (fn_params (callee b)) = map arg_class args /\
+  (exists xs, packed rc s u e R args xs zs) -> (length zs <= length bank)%nat ->
+  (if fast then SelectGenericWords.delivered R (fn_params (callee b)) ys zs /\
      (forall r, In r (firstn (length zs) bank) -> get_reg S64 (snd r) entry = get_reg S64 (snd r) (place bank zs u))
    else (length args <= 32)%nat /\ get_reg S64 RDX v = 8 * Z.of_nat (length args) /\
-     SelectGenericSend.packet_at c R v 0 args xs) ->
+     SelectGenericSend.packet_at c R v 0 args ys) ->
   chain md base (waiting_calls l site) entry entry links -> limit base - stack_slack + 8 <= stack entry ->
   stack entry mod 16 = 8 -> backed c entry -> retained_on w md c l entry K ro arrays ->
   lock_state w (bytes entry) (tls base) = released -> valid_context w F inner ->
@@ -57,53 +57,41 @@ Proof.
   { intros lw cap Root. eapply home_change; [exact Root|reflexivity|intros b0 [H _]; auto|auto|intros x _; auto]. }
   assert (Common : continuation F = address_of a (S pc)) by reflexivity.
   destruct fast.
-  - destruct Wire as [Params Regs].
-    assert (Zero : snd (fst (typed_locations (Abi.fast_params (fn_params (callee b))) Registers)) = 0).
-    { unfold typed_locations. rewrite (packed_classes _ _ _ _ _ _ _ _ _ Given Params).
-      change (form_short_regs Registers) with (map fst bank). now rewrite (packed_bank _ _ _ _ _ _ _ _ _ Given Fits). }
+  - destruct Wire as [Params Regs]. destruct Given as [xs Given].
+    destruct (proj2 (SelectGenericWords.locations _ _ _ _ Params) 0 bank Fits) as [Eq Bank].
+    assert (Layout : typed_locations (Abi.fast_params (fn_params (callee b))) Registers =
+      (map loc (firstn (length zs) bank),0,0)).
+    { unfold typed_locations. rewrite Eq. exact Bank. }
     split.
     2: { unfold registered_at,registration_valid,confined,lent. change (call_function inner) with (callee b).
-         rewrite Zero,Z.mul_0_r,Z.add_0_r. exact Reg. }
+         rewrite Layout. cbn [fst snd]. rewrite Z.add_0_r. exact Reg. }
     set (env := Amd64AuditWorld.World entry m ro (fun _ => CNone)).
-    assert (Mixed : SelectMixed.mixed rc s u e (home_lower w J m ro entry) args xs zs).
-    { clear -Given Move. induction Given; [constructor|eapply SelectMixed.scalar; [destruct half; reflexivity|eassumption|assumption]|].
-      eapply SelectMixed.pointer; eauto. }
-    assert (Passed : SelectMixedWire.packet (Abi.fast_args args) zs entry (stack entry+8)).
-    { pose proof (SelectWire.direct_words false _ _ _ _ _ _ _ _ _ env Given Params Regs
-        ltac:(rewrite skipn_all2 by exact Fits; exact I)) as Words.
-      change (map (SelectWire.direct_location false) (inputs (callee b))) with (map (fun x => x) (inputs (callee b))) in Words.
-      rewrite map_id,(packet_inputs _ _ _ _ _ _ _ _ _ Given Fits Params) in Words.
-      unfold SelectMixedWire.packet,SelectMixedWire.locations,typed_locations.
-      change (form_short_regs Registers) with (map fst bank). rewrite (packed_bank _ _ _ _ _ _ _ _ _ Given Fits).
-      pose proof (proj2 (packed_size _ _ _ _ _ _ _ _ Given)) as Size.
-      change (Forall2 (SelectMixedWire.carried entry (stack entry+8))
-        (combine (Abi.fast_args args) (map loc (firstn (length zs) bank))) zs).
-      assert (Sub : incl (firstn (length zs) bank) bank).
-      { intros r H. rewrite <- (firstn_skipn (length zs) bank). apply in_or_app. now left. }
-      revert Words Sub Size. generalize (firstn (length zs) bank), (Abi.fast_args args). clear -env.
-      induction zs as [|z zs IH]; intros [|r rs] [|q qs] Words Sub Size; try discriminate;
-        inversion Words as [|? ? ? ? H T]; subst; constructor.
-      - exists (snd r). split; [destruct r; apply Sub; now left|].
-        destruct (Sub r (or_introl eq_refl)) as [<-|[<-|[<-|[<-|[]]]]]; now injection H.
-      - apply (IH rs qs); [exact T|intros t I; apply Sub; now right|now injection Size]. }
+    assert (Wide : Forall (fun z => wrap S64 z = z) zs).
+    { clear -Given. induction Given; constructor; try assumption.
+      - apply wrap_wider. destruct half; cbn; lia.
+      - apply wrap_wrap.
+      - now constructor. }
+    assert (Read : Forall2 (fun l z => incoming env l = Some z) (inputs (callee b)) zs).
+    { unfold inputs. rewrite Layout. eapply placed_words; [apply incl_refl| |exact Fits|exact Wide|exact Regs].
+      repeat constructor; cbn; intuition discriminate. }
+    pose proof (SelectIndirectWords.entry_words env _ _ _ _ _ Params Move Wide Read) as [Classes Paired].
     split; [exact Common|]. split; [exact Bound|]. split; [exact Context|]. split.
     { split; [exact (proj1 Program)|]. split; [exact Ready|]. split; [reflexivity|]. split; [reflexivity|].
       split; [exact Strict|]. split; [exact Older|]. split; [exact Rows|]. split; [exact Pages|].
-      exact (SelectCrossCaller.sources_from_live w F inner _ _ _ _ _ _ Mixed Params Passed). }
+      apply SelectCrossCaller.paired_sources. exact Paired. }
     split; [exact Line|]. split; [reflexivity|].
     split; [now apply saved_address|]. split; [exact Low|]. split; [exact Align|]. split; [exact Back|]. split.
     { right. intros i Stack. change (In (LocStack i) (inputs (callee b))) in Stack.
-      rewrite (packet_inputs _ _ _ _ _ _ _ _ _ Given Fits Params) in Stack. apply in_map_iff in Stack as [r [Bad _]]. discriminate. }
+      unfold inputs in Stack. rewrite Layout in Stack. apply in_map_iff in Stack as [r [Bad _]]. discriminate. }
     split; [exact Limit|]. split; [exact TLS|]. split; [exact High|]. split; [exact (project_heap _ _ _ _ _ _ _ _ Heap)|].
     split; [exact Lock|]. split; [exact Prefix|]. split; [exact Typed|]. split; [exact Separate|].
     split; [exact (open_bytes _ _ _ _ _ Program Ready Reach)|]. split; [exact (proj1 Replay)|].
-    split; [exact (proj1 (proj2 Replay))|]. split; [exact (sent_classes _ _ _ _ _ _ _ _ _ Given Params)|].
-    eapply import_received with (w:=env); [|exact Params|exact Passed].
-    eapply SelectImportRun.transfer_mixed; [exact Mixed|exact More].
+    split; [exact (proj1 (proj2 Replay))|]. split; [exact Classes|].
+    exact (proj2 (SelectIndirectWords.entry_words env _ _ _ _ _ Params (fun lw cap H => More lw cap (Move lw cap H)) Wide Read)).
   - destruct Wire as (Len & Size & Packet). split; [|exact Reg].
     pose proof (initial_cc _ _ _ Ready) as Space. unfold inline_space in Space. fold base in Space.
-    assert (Sent : SelectGenericSend.packet_at inner (home_lower w J m ro entry) entry 0 args xs).
-    { refine (move_packet c inner _ v entry TLS _ args xs 0 ltac:(lia) ltac:(lia) (relocate _ _ _ _ _ _ _ _ Move _ _ _ Packet)).
+    assert (Sent : SelectGenericSend.packet_at inner (home_lower w J m ro entry) entry 0 args ys).
+    { refine (move_packet c inner _ v entry TLS _ args ys 0 ltac:(lia) ltac:(lia) (relocate _ _ _ _ _ _ _ _ Move _ _ _ Packet)).
       intros x Hit. pose proof (proj2 (proj2 Space x Hit)) as Away.
       unfold entry,push_address. cbn [bytes set_reg set_bytes]. unfold write_at. apply write_bytes_outside.
       assert (Pos : stack entry = wrap S64 (stack v - 8)).

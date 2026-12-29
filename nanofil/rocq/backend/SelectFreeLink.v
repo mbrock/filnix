@@ -71,7 +71,7 @@ Proof.
     destruct (C.shape _ _ _ _ _ Fn B At) as [Result Arg]. rewrite Arg in Args. rewrite Arg,Result in Sig.
     change (Some 135 = Some sig) in Sig. injection Sig as <-.
     change (Some [WInt 6442450961] = Some xs) in Args. injection Args as <-.
-    cbn zeta. intros (_ & _ & _ & _ & _ & Enter) _. rewrite Arg in Enter |- *.
+    cbn zeta. intros ys -> (_ & _ & _ & _ & _ & Enter) _. rewrite Arg in Enter |- *.
     destruct Enter as (_ & Low & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & [_ Clear] & _ & _ & Packet).
     destruct Packet as [(x & lw & Cell & -> & -> & _) _].
     destruct (first_cell u (address_of a (S pc)) Low Clear Cell) as [Data Aux].
