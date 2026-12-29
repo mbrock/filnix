@@ -176,7 +176,8 @@ Proof.
   destruct imported_return as (V & Built & Honest & Env & [Entry Sites] & Outside & Link & Returned).
   split; [exact Returned|]. intros pc v Reach.
   exact (SelectFamilies.safe OpenIR.E_safe model table md code V outside_covered Built
-    _ a env call pc v Honest Env (SelectLibrary.fast_links _ _ _ _ _ _ _ _ Link) (conj (or_introl eq_refl) (conj Entry Outside)) Sites Reach).
+    _ a env call pc v Honest Env (SelectLibrary.fast_links _ _ _ _ _ _ _ _ Link
+      (SelectLibrary.ordinary_links _ md _ eq_refl)) (conj (or_introl eq_refl) (conj Entry Outside)) Sites Reach).
 Qed.
 
 (** Moving the caller's code puts its generic adapter at the address

@@ -8,7 +8,7 @@ From Nanofil Require Import Term Maps Syntax Values Memory Runtime Semantics Ext
 From Backend Require Import Asm Plan Layout Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditInterface Gimso
   SelectTerms SelectRep SelectRuntime SelectContext SelectFramedSafety SelectIndirectLink SelectImport.
-From Backend Require Abi EmitInst LinkedIR SelectFree SelectPacket SelectImportPacket SelectVariadicDepth SelectInv SelectRetained SelectFramed.
+From Backend Require Abi EmitInst LinkedIR SelectFree SelectPacket SelectImportPacket SelectVariadicDepth SelectInv SelectRetained SelectFramed SelectWeak.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -140,18 +140,18 @@ Definition links E w table rt code (a : addresses rt code) md ge :=
   linked_imports w md a ge table /\
   (honest_imports E w rt a ge table md /\ forall origin, library_imports w md a ge table E origin) /\
   (dynamic_links w md a ge /\ accounts E w md a ge) /\
-  SelectFree.free_links w a md ge /\ variadic_links w md a.
+  SelectFree.free_links w a md ge /\ variadic_links w md a /\ SelectWeak.weak_links w md ge.
 
 Definition open_links E w table rt code (a : addresses rt code) md ge origin :=
   linked_imports w md a ge table /\
   (open_imports E w rt a ge table md origin /\ library_imports w md a ge table E origin) /\
   (dynamic_links w md a ge /\ accounts E w md a ge) /\
-  SelectFree.free_links w a md ge /\ variadic_links w md a.
+  SelectFree.free_links w a md ge /\ variadic_links w md a /\ SelectWeak.weak_links w md ge.
 
 Lemma fast_links E w table rt code (a : addresses rt code) md ge :
-  SelectImport.links E w table rt code a md ge -> links E w table rt code a md ge.
+  SelectImport.links E w table rt code a md ge -> SelectWeak.weak_links w md ge -> links E w table rt code a md ge.
 Proof.
-  intros (Rows & Calls & Rest). split; [now apply fast_table|]. split; [|exact Rest].
+  intros (Rows & Calls & Dynamic & Free & Var) Weak. split; [now apply fast_table|]. split; [|exact (conj Dynamic (conj Free (conj Var Weak)))].
   split; [exact Calls|intro; now apply fast_library].
 Qed.
 
@@ -168,7 +168,29 @@ Proof.
   clear -Run. unfold ir_runs,OpenIR.open_reachable. induction Run; eauto using rt_step, rt_trans, rt_refl, OpenIR.open_core.
 Qed.
 
+(** A closed example needs no link facts for a name that no instruction
+    copies. We check just the copies, including those in unused functions. *)
+Definition ordinary_copies md := forallb (fun item => match item with
+  | IFunc f => forallb (fun b => forallb (fun i => match i with
+    | Let _ P Copy [Global n] => negb (Abi.weak_defined (Abi.module_symbols md) n) &&
+        match find_alias n md with None => true | _ => false end
+    | _ => true end) (b_insts b)) (fn_blocks f)
+  | _ => true end) md.
+
+Lemma ordinary_links w md ge : ordinary_copies md = true -> SelectWeak.weak_links w md ge.
+Proof.
+  unfold ordinary_copies. rewrite forallb_forall. intro Check.
+  assert (Good : forall n, copies_global md n -> Abi.weak_defined (Abi.module_symbols md) n = false /\ find_alias n md = None).
+  { intros n (f & b & d & F & B & I). specialize (Check _ F). cbn beta iota in Check.
+    apply (proj1 (forallb_forall _ _) Check) in B. apply (proj1 (forallb_forall _ _) B) in I.
+    cbn beta iota in I. apply andb_true_iff in I as [Weak Alias]. split; [now apply negb_true_iff|].
+    destruct (find_alias n md); [discriminate|reflexivity]. }
+  split; [intros n Weak Copy|intros n target Alias Copy]; destruct (Good n Copy); congruence.
+Qed.
+
 Lemma no_imports E w rt code (a : addresses rt code) md ge :
   (forall n, ~ outside_name md n) /\ needs_dynamic md = false /\ ~ SelectFree.required md /\
-  (forall n g, ~ variadic_site md n g) -> links E w (fun _ => None) rt code a md ge.
-Proof. intro Closed. apply fast_links. now apply SelectImport.no_imports. Qed.
+  (forall n g, ~ variadic_site md n g) /\ ordinary_copies md = true -> links E w (fun _ => None) rt code a md ge.
+Proof.
+  intros (No & Static & Free & Var & Ordinary). apply fast_links; [apply SelectImport.no_imports; auto|now apply ordinary_links].
+Qed.

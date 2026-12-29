@@ -1114,8 +1114,9 @@ Definition site_helpers := [begin_name; end_name; poll_helper;
 
 (** A getter runs without another limit check. Its return address and
     saved RBX put RSP two words below the limit before an initializer
-    call. The caller lends a third word for the return address that
-    the call writes.
+    call. An alias getter pushes RAX and calls the target's getter,
+    so its cold path reaches the same helpers sixteen bytes lower.
+    The caller lends one more word for the helper's return address.
 
     A named variadic call with pointer, long and pointer arguments
     uses 16 bytes for outgoing words, 48 for the thunk's copy and
@@ -1124,7 +1125,7 @@ Definition site_helpers := [begin_name; end_name; poll_helper;
     runs inside the runtime's 32768-byte stack reserve. *)
 Definition site s name v :=
   (if (String.eqb name begin_name || String.eqb name end_name || String.eqb name "filc_execute_constant_relocations")%bool
-   then limit s - 16 else if String.eqb name "filc_promote_args_to_heap"
+   then limit s - 32 else if String.eqb name "filc_promote_args_to_heap"
    then limit s - 1072 else limit s) <= stack v <= stack s /\ stack v mod 16 = 0 /\
   (reg64_at v RDI = tls s \/ reporter name \/
    In name ["filc_get_next_ptr_bytes_for_va_arg"; "filc_load_ptr_atomic_with_manual_tracking_outline"; "_setjmp"]) /\

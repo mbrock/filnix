@@ -52,7 +52,7 @@ Theorem named_getter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contr
     get_reg S64 RAX t = b -> get_reg S64 RDX t = b -> run (cut (S pc)) l (S pc) t) -> run false l pc u.
 Proof.
   intros code cut s run Built Unique H Pin Test Hist Reach Here Bound Range Floor Map Next.
-  destruct (function_position _ _ _ Built Unique Test) as (dst & Label & Lines & Interior).
+  destruct (function_position _ _ _ Built Unique (local_definition _ _ Test)) as (dst & Label & Lines & Interior).
   destruct (linked_functions _ _ H n b Pin) as [Symbol Header].
   assert (Small : wrap S64 b = b) by (apply wrap_small; change (0 <= b < 2^64); pose proof (proj1 (Header _ _ Hist)); lia).
   eapply (getter_call a c ge lo hs cut rep result l pc _ dst u _ (or_intror eq_refl) Here Label Bound Reach Range Floor Map).

@@ -57,17 +57,16 @@ Theorem getter_call_run_by {OutsideStep : OpenIR.effect} {result : FileCall.exit
   let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   force_pieces (Regs.module_code_allocated md) = Some outputs -> unique_labels code = true ->
   environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c -> returns_outside a c /\ services mode w md c ->
-  (if remote then (value_only_import md n \/ (outside_name md n /\
+  ((remote = true /\ limit s <= stack u /\ (value_only_import md n \/ (outside_name md n /\
       forall b, function_lower w n = Some b -> lookup n (ge_globals ge) = Some (mkPtr b (Fn n)))) /\
-      label_pc code (getter_symbol (name_text n)) = None
-   else getter_ok md n = true \/ (function_ok md n = true /\ local_value md n)) ->
+      label_pc code (getter_symbol (name_text n)) = None) \/ SelectWeak.object_value w md ge n) ->
   retained_on w md c l u K ro arrays -> entry_roots w c l K u ->
   reaches mode c pc u -> nth_error code pc = Some (ins0 "call" [get_operand remote n]) ->
-  (S pc < List.length code)%nat -> 16 <= stack u <= stack s -> limit s <= stack u -> stack u mod 16 = 0 ->
+  (S pc < List.length code)%nat -> 16 <= stack u <= stack s -> limit s - 16 <= stack u -> stack u mod 16 = 0 ->
   (stack s+8 <= tls s \/ tls s+24 <= stack u-16) ->
   accessible S64 (stack u-8) u = true -> accessible S64 (stack u-16) u = true ->
   limit u = limit s ->
-  (forall t, kept_regs u t caller_saved -> mapped t = mapped u ->
+  (label_pc code (getter_symbol (name_text n)) = None -> forall t, kept_regs u t caller_saved -> mapped t = mapped u ->
     (forall x, ~ (limit s - stack_slack <= x < stack u) -> bytes t x = bytes u x) -> intact w c u t) ->
   (forall t b cap K' ro' arr, lookup n (ge_globals ge) = Some (mkPtr b cap) ->
     intact w c u t -> (word_at t (top u+8) = word_at u (top u+8) \/ word_at t (top u+8) = passed u) ->
@@ -77,7 +76,7 @@ Theorem getter_call_run_by {OutsideStep : OpenIR.effect} {result : FileCall.exit
   run false l pc u.
 Proof.
   intros code cut s run Built Unique Env H Ready Out Test State Roots Reach Here Bound Range Low Align Sep Map Scratch Limit Preserve Next.
-  destruct remote.
+  destruct Test as [[-> [Above Test]]|Test].
   { destruct Test as [[Value|[Called Lookup]] External].
     2: { destruct (SelectStubGetter.resolve_getter w md a c lo l n u (lc_mem l) H Ready
            (initial_import _ _ _ Ready n Called) External (history_at _ _ _ _ _ _ _ _ State)
@@ -87,7 +86,7 @@ Proof.
       unfold ins0 in Go. cbn [get_operand] in *. rewrite Go. exists l. split; [apply rt_refl|]. rewrite Limit in Bytes.
       assert (Private : private_change s u t).
       { intros x Away. split; [apply Bytes; lia|now rewrite Mapped]. }
-      refine (Next t b (Fn n) K ro arrays (Lookup b Row) (Preserve t Saved Mapped Bytes) _ _ AX DX _ _ _).
+      refine (Next t b (Fn n) K ro arrays (Lookup b Row) (Preserve External t Saved Mapped Bytes) _ _ AX DX _ _ _).
       - left. apply read_at_agree. intros i I. cbn in I. apply Bytes. pose proof (proj1 (proj2 (proj2 Roots))). lia.
       - exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ State) Private))
           (proj1 (proj2 Roots))).
@@ -162,12 +161,14 @@ Proof.
     - unfold reg64_at. rewrite get_set_reg_other by discriminate. exact X.
     - unfold reg64_at. rewrite get_set_reg_other by discriminate. exact Y.
     - eapply retained_change; [exact Ready|exact After|reflexivity|intros; split; reflexivity]. }
-  destruct Test as [Test|[Test Local]].
+  assert (Operand : forall name, (if remote then plt else sym) name = sym name \/ (if remote then plt else sym) name = plt name)
+    by (destruct remote; auto).
+  destruct Test as [Test|[Test [b [Row Global]]]].
   2: { destruct (function_position _ _ _ Built Unique Test) as (dst & Label & Lines & Interior).
-    destruct (function_address _ _ _ _ _ _ _ _ Env H Ready Local (history_at _ _ _ _ _ _ _ _ Kept))
-      as (b & f & Row & Header & Symbol & Global & _).
+    destruct (linked_functions _ _ H _ _ Row) as [Symbol Header].
+    specialize (Header _ _ (history_at _ _ _ _ _ _ _ _ Kept)).
     assert (Small : wrap S64 b = b) by (apply wrap_small; change (0 <= b < 2^64); pose proof (proj1 Header); lia).
-    eapply (getter_call_by a c ge lo mode cut rep result l pc _ dst u _ Route (or_introl eq_refl)
+    eapply (getter_call_by a c ge lo mode cut rep result l pc _ dst u _ Route (Operand _)
       Here Label Bound Reach ltac:(fold s; lia) ltac:(fold s; unfold stack_slack; lia) Map).
     intros _ _. fold v. fold cut in Interior. rewrite Interior by lia.
     eapply (placed_local mode c ge lo cut rep post (dst+3)%nat l
@@ -191,7 +192,7 @@ Proof.
   fold cut in Interior. destruct (data_addresses _ _ _ _ _ _ _ _ _ _ _ Env H Ready Member Flags) as (g & Entry & Local & Global).
   set (d := LocalData (name_text n) (has_readonly flags) align items) in *.
   set (b := payload_base g). specialize (Ret _ _ Global).
-  eapply (getter_call_by a c ge lo mode cut rep result l pc (local_getter d) dst u _ Route (or_introl eq_refl)
+  eapply (getter_call_by a c ge lo mode cut rep result l pc (local_getter d) dst u _ Route (Operand _)
     Here Label Bound Reach ltac:(fold s; lia) ltac:(fold s; unfold stack_slack; lia) Map).
   intros Arrive _. fold v in Arrive |- *. rewrite Interior by lia.
   assert (Case : miss v g \/ (word_at v (address g) <> 0 /\ word_at v (address g+8) <> 0)).

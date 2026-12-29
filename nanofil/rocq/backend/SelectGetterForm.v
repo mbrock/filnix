@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Ma
   Amd64AllocatedHome Amd64AuditCompiler Located LocatedAllocation SelectDriver SelectAccessSource
   SelectLayout SelectWindows Emit Amd64Survives SelectLoadForm SelectCold SelectGetter Amd64GetterLayout
   Amd64StaticUsesLines Amd64Labels Amd64Compiled Amd64ProcedureLoop SelectFunctionGet.
-From Backend Require SelectPollFrame SelectAllocForm.
+From Backend Require SelectPollFrame SelectAllocForm SelectWeak.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -88,6 +88,8 @@ Qed.
 Definition get_kind (remote : bool) := if remote then GetExternal else GetLocal.
 Definition get_operand (remote : bool) n := (if remote then plt else sym) (getter_symbol (name_text n)).
 
+Definition plt_ok md n := imported_ok md n || SelectWeak.weak_ok md n.
+
 (** A getter can publish globals while the caller has local objects.
     Publication leaves the caller's [[frame]] separate from the retained heap. *)
 Definition fam_get md x := match action x with
@@ -97,13 +99,13 @@ Definition fam_get md x := match action x with
         | None => false end in
       match kind with
       | GetLocal n => (getter_family md x || fam_function_get md x) && check n
-      | GetExternal n => imported_ok md n && check n
+      | GetExternal n => plt_ok md n && check n
       | GetWeak _ => false end
   | _ => false end.
 
 Lemma getter_shape md x : fam_get md x = true -> exists ord eb off idx n d remote,
   action x = Instruction ord eb off (EPlain idx (PAbi [AOrigin; AGetter (get_kind remote n) d])) /\
-  (if remote then imported_ok md n = true else getter_ok md n = true \/ function_ok md n = true) /\
+  (if remote then plt_ok md n = true else getter_ok md n = true \/ function_ok md n = true) /\
   SelectAllocForm.call_result_ok x d = true /\
   forall b, nth_error (fn_blocks (fn x)) ord = Some b -> copy_at b eb off d n = true.
 Proof.
@@ -119,7 +121,7 @@ Qed.
 Lemma getter_window os md x ord eb off idx n d dest remote :
   Gimso.validated md -> force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   action x = Instruction ord eb off (EPlain idx (PAbi [AOrigin; AGetter (get_kind remote n) d])) ->
-  (if remote then imported_ok md n = true else getter_ok md n = true \/ function_ok md n = true) -> let rc := context x in
+  (if remote then plt_ok md n = true else getter_ok md n = true \/ function_ok md n = true) -> let rc := context x in
   SelectAllocForm.address_ok rc d dest = true -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some dest ->
   SelectPollFrame.check (allocated_placement (fn x) (lowered x) rc) rc = true ->
   emitted x = rgetter_call rc (get_operand remote n) d /\
@@ -127,11 +129,22 @@ Lemma getter_window os md x ord eb off idx n d dest remote :
 Proof.
   intros Valid Built Labels Act Test rc Reg Wide Slot Check.
   assert (Call : plan_call os md (ins0 "call" [get_operand remote n]) = false).
-  { destruct remote.
-    { unfold plan_call. change (local_call _ _) with (label_pc (output_lines os) (getter_symbol (name_text n))).
-      now rewrite (proj2 (imported_copy _ _ _ Valid Built Test)). }
+  { assert (TargetCase : label_pc (output_lines os) (getter_symbol (name_text n)) = None \/
+      (exists dst, label_pc (output_lines os) (getter_symbol (name_text n)) = Some dst /\ cuts os md dst = false) \/
+      SelectWeak.object_ok md n = true).
+    { destruct remote.
+      - apply orb_true_iff in Test as [Import|Weak]; [left; exact (proj2 (imported_copy _ _ _ Valid Built Import))|].
+        right. unfold SelectWeak.weak_ok in Weak. destruct (find_alias n md) as [target|]; apply andb_true_iff in Weak as [_ Weak]; [|now right].
+        rewrite Built in Weak. destruct (find_alias target md); [discriminate|]. apply andb_true_iff in Weak as [_ Span].
+        destruct (label_pc _ _) as [dst|] eqn:Label; [|discriminate]. left. exists dst. split; [reflexivity|].
+        apply (proj2 (SelectOutsideForm.span_spec _ _ _ _ Span)). cbn [SelectWeak.alias_body List.length]. lia.
+      - right. right. apply orb_true_iff. destruct Test as [Data|Fn]; [now left|right; now apply local_definition]. }
+  assert (Resolve : local_call (output_lines os) (ins0 "call" [get_operand remote n]) =
+    label_pc (output_lines os) (getter_symbol (name_text n))) by now destruct remote.
+  unfold plan_call. rewrite Resolve.
+  destruct TargetCase as [Missing|Cases]; [now rewrite Missing|].
   assert (Target : exists dst, label_pc (output_lines os) (getter_symbol (name_text n)) = Some dst /\ cuts os md dst = false).
-  { destruct Test as [Data|Function].
+  { destruct Cases as [Alias|Obj]; [exact Alias|]. apply orb_true_iff in Obj as [Data|Function].
     - destruct (checked_getter _ _ Data) as (lk & align & data & link & flags & Member & Flags & _).
       destruct (In_nth_error _ _ Member) as [i At].
       destruct (getter_position _ _ _ _ _ _ _ _ _ Built Labels At Flags) as (dst & Label & _ & _ & Inside & _).
@@ -143,8 +156,7 @@ Proof.
   { destruct (entry_at os md dst) eqn:E; [|reflexivity]. apply existsb_exists in E as (y & Y & Eq).
     destruct (action y); try discriminate; apply Nat.eqb_eq in Eq; subst dst;
       pose proof (cut_member os md y _ Y (or_introl eq_refl)); congruence. }
-  unfold plan_call. change (local_call _ _) with (label_pc (output_lines os) (getter_symbol (name_text n))).
-  now rewrite Label,NotEntry. }
+  rewrite Label,NotEntry. now destruct remote. }
   assert (Lines : emitted x = rgetter_call rc (get_operand remote n) d).
   { unfold emitted. rewrite Act. destruct remote; cbn [get_kind get_operand reinst_lines rpinst_lines flat_map raction_lines app]; now rewrite app_nil_r. }
   split; [exact Lines|]. unfold SelectPollFrame.check in Check. rewrite !andb_true_iff in Check.

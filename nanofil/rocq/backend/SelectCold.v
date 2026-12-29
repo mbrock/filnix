@@ -208,7 +208,7 @@ Lemma save_thread_by d pc g u :
   let s := call_machine c in let v := begin_args g u in
   reaches mode c pc u -> placed_at code pc (firstn 4 (skipn 1 (slow_lines d))) ->
   (forall j, (pc < j <= pc+4)%nat -> cut j = false) ->
-  8 <= stack u <= stack s -> limit s - 16 <= stack u - 8 -> accessible S64 (stack u - 8) u = true ->
+  8 <= stack u <= stack s -> limit s - 32 <= stack u - 8 -> accessible S64 (stack u - 8) u = true ->
   symbol_address rt (local_cache d) = Some (address g) ->
   symbol_address rt (local_object d) = Some (payload_base g - 16) ->
   (reaches mode c (pc+4)%nat v -> run false l (pc+4)%nat v) -> run false l pc u.
@@ -246,7 +246,7 @@ Theorem start_generation_by d pc v w md K ro arrays n g flag :
   SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ services mode w md c ->
   reaches mode c pc v -> placed_at code pc (firstn 3 (skipn 5 (slow_lines d))) ->
   (forall j, (pc < j <= pc+3)%nat -> cut j = false) ->
-  limit s - 16 <= stack v <= stack s -> stack v mod 16 = 0 -> reg64_at v RDI = tls s ->
+  limit s - 32 <= stack v <= stack s -> stack v mod 16 = 0 -> reg64_at v RDI = tls s ->
   data_cache w n = Some (g,flag) -> begin_pair v = g -> miss v g ->
   lock_state w (bytes v) (tls s) = released -> retained_on w md c l v K ro arrays ->
   top v <> 0 -> helper_prefix c v -> rooted w K v (passed v) (lc_mem l) ->
@@ -321,7 +321,7 @@ Theorem run_batch_by pc v t u w md K ro arrays g :
   let s := call_machine c in
   SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ services mode w md c ->
   reaches mode c pc u -> nth_error code pc = Some (ins0 "call" [plt relocator]) ->
-  limit s - 16 <= stack u <= stack s -> stack u mod 16 = 0 -> reg64_at u RDI = tls s ->
+  limit s - 32 <= stack u <= stack s -> stack u mod 16 = 0 -> reg64_at u RDI = tls s ->
   helper_prefix c u -> borrowed_storage w c begin_name v t -> reg64_at v RDI = tls s ->
   (forall p o, linked_frame v (passed v) p o -> stack v <= p /\ word_at v p <> top v) ->
   supported w v (tls s) (passed v) -> rooted w K v (passed v) (lc_mem l) -> bytes u = bytes t -> mapped u = mapped t ->
@@ -362,7 +362,7 @@ Theorem finish_generation_by d pc t w md K ro arrays n g flag :
   SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ services mode w md c ->
   reaches mode c pc t -> placed_at code pc (skipn 8 (slow_lines d)) ->
   (forall j, (pc < j <= pc+3)%nat -> cut j = false) ->
-  limit s - 16 <= stack t <= stack s -> stack t mod 16 = 0 -> reg64_at t RBX = tls s ->
+  limit s - 32 <= stack t <= stack s -> stack t mod 16 = 0 -> reg64_at t RBX = tls s ->
   data_cache w n = Some (g,flag) -> active (lock_state w (bytes t) (tls s)) = [g] ->
   retained_on w md c l t K ro arrays -> helper_prefix c v -> stack_word v 0 None (top v+8) ->
   (forall y K' ro' arr, reaches mode c (pc+3)%nat y -> borrowed_storage w c end_name v y ->
@@ -403,7 +403,7 @@ Theorem result_lines_by d pc t b :
   let s := call_machine c in let v := answer t b in
   reaches mode c pc t -> placed_at code pc (skipn 11 (slow_lines d)) ->
   (forall j, (pc < j <= pc+3)%nat -> cut j = false) ->
-  limit s - 16 <= stack t <= stack s -> accessible S64 (stack t) t = true ->
+  limit s - 32 <= stack t <= stack s -> accessible S64 (stack t) t = true ->
   symbol_address rt (local_object d) = Some (b-16) -> 0 <= b < size_modulus S64 ->
   (reaches mode c (pc+3)%nat v -> nth_error code (pc+3)%nat = Some (ins0 "ret" []) ->
     run false l (pc+3)%nat v) -> run false l pc t.
@@ -602,7 +602,7 @@ Theorem initialize_by d pc v K ro arrays n g flag :
   placed_at code pc (cold_lines d) -> (forall j, (pc < j <= last+3)%nat -> cut j = false) ->
   (rs <> [] -> exists p, label_pc code (table_name d) = Some p) -> immediate_fits S32 (Zlength rs) = true ->
   symbol_address rt (local_object d) = Some (payload_base g-16) ->
-  reaches mode c (pc+5)%nat v -> limit s - 16 <= stack v <= stack s -> stack v mod 16 = 0 ->
+  reaches mode c (pc+5)%nat v -> limit s - 32 <= stack v <= stack s -> stack v mod 16 = 0 ->
   reg64_at v RDI = tls s -> reg64_at v RBX = tls s ->
   data_cache w n = Some (g,flag) -> begin_pair v = g -> miss v g ->
   lock_state w (bytes v) (tls s) = released -> retained_on w md c l v K ro arrays ->
@@ -707,7 +707,7 @@ Lemma restore_word w md c u v y z x :
   SelectRuntime.ready w md c -> intact w c v y -> stack v = stack u-8 -> top v = top u -> mapped v = mapped u ->
   bytes v = write_at S64 (bytes u) (stack u-8) x -> 0 <= x < size_modulus S64 ->
   bytes z = bytes y -> mapped z = mapped y -> (word_at y (stack y) = x -> kept_regs u z caller_saved) ->
-  limit s - 16 <= stack v -> stack u <= stack s -> stack u <= top u -> separate c u ->
+  limit s - 32 <= stack v -> stack u <= stack s -> stack u <= top u -> separate c u ->
   accessible S64 (stack u-8) u = true ->
   word_at y (stack y) = x /\ accessible S64 (stack y) y = true /\ intact w c u z.
 Proof.
@@ -783,7 +783,7 @@ Qed.
     the scratch space, by the origin table at entry. *)
 Lemma push_roots w md c u v K m :
   let s := call_machine c in let links := fun t p o => linked_frame t (passed u) p o in
-  SelectRuntime.ready w md c -> limit s - 16 <= stack v -> stack u <= stack s ->
+  SelectRuntime.ready w md c -> limit s - 32 <= stack v -> stack u <= stack s ->
   top v = top u -> mapped v = mapped u ->
   (forall x, x < stack v \/ stack u <= x -> bytes v x = bytes u x) ->
   (forall p o, links u p o -> stack u <= p /\ word_at u p <> top u) ->
@@ -851,7 +851,7 @@ Definition entry_roots w c l K u :=
 Lemma push_facts w md c l K u v :
   let s := call_machine c in
   SelectRuntime.ready w md c -> represents_memory w u (lc_mem l) -> entry_roots w c l K u ->
-  limit s-16 <= stack v -> stack v = stack u-8 -> stack u <= stack s -> separate c u ->
+  limit s-32 <= stack v -> stack v = stack u-8 -> stack u <= stack s -> separate c u ->
   reg64_at v RDI = reg64_at u RDI -> reg64_at v RSI = reg64_at u RSI -> reg64_at v RBP = reg64_at u RBP ->
   mapped v = mapped u -> (forall x, x < stack v \/ stack u <= x -> bytes v x = bytes u x) ->
   top v = top u /\ passed v = passed u /\ entry_roots w c l K v /\ private_change s u v.
@@ -885,7 +885,7 @@ Theorem cold_getter_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_con
   (rs <> [] -> exists p, label_pc code (table_name d) = Some p) -> immediate_fits S32 (Zlength rs) = true ->
   (exists before after, code = (before ++ Dir (DSection SBss) :: Dir (DP2align (LInt 4)) ::
     Label (LSym (local_cache d)) :: Dir (DZero (LInt 16)) :: after)%list) ->
-  8 <= stack u <= stack s -> limit s-16 <= stack u-8 -> (stack u-8) mod 16 = 0 -> separate c u ->
+  8 <= stack u <= stack s -> limit s-32 <= stack u-8 -> (stack u-8) mod 16 = 0 -> separate c u ->
   accessible S64 (stack u-8) u = true ->
   (forall j z K' ro' arr, reaches mode c j z -> nth_error code j = Some (ins0 "ret" []) ->
     intact w c u z -> word_at z (top u+8) = passed u -> lock_state w (bytes z) (tls s) = released ->

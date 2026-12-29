@@ -53,7 +53,7 @@ Proof.
   pose proof (Header u m History) as (Range & _).
   assert (Small : wrap S64 b = b) by (apply wrap_small; cbn; lia).
   fold B in Label,Test. rewrite Code in Label,Unique.
-  destruct (function_position _ _ _ Built Unique Test) as (dst & At & Lines & _).
+  destruct (function_position _ _ _ Built Unique (local_definition _ _ Test)) as (dst & At & Lines & _).
   rewrite Label in At. inversion At; subst dst. rewrite <- Code in Lines.
   pose proof (Lines 0%nat _ eq_refl) as LeaAt. pose proof (Lines 1%nat _ eq_refl) as MovAt.
   pose proof (Lines 2%nat _ eq_refl) as RetAt. rewrite Nat.add_0_r in LeaAt.

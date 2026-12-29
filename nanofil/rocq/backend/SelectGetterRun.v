@@ -12,7 +12,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64AuditCompiler Amd64AuditEffect Amd64Survives SelectMoves SelectLoadForm SelectRoutes
   SelectWindows SelectLoad SelectLet SelectCompare SelectInv LocatedNeed SelectTyped SelectTerms
   SelectGetterForm SelectGetterSetup SelectGetterRoots SelectGetterResult SelectLiveness SelectRuntimePoll SelectPointerFrame.
-From Backend Require LocatedCuts SelectRuntime SelectAllocForm SelectMapLocal.
+From Backend Require LocatedCuts SelectRuntime SelectAllocForm SelectMapLocal SelectWeak SelectFunctionGet.
 From Backend Require SelectLocalHeapWrite SelectLocalKeep SelectLocalState.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -25,13 +25,13 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
 Let lo := layout_of md.
 
 Theorem getter_run {result : FileCall.exit_contract} : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
-  unique_labels (output_lines os) = true -> environment_of md rt ge ->
+  unique_labels (output_lines os) = true -> environment_of md rt ge -> SelectWeak.weak_links w md ge ->
   (forall n, SelectRuntime.outside_name md n -> copies_global md n -> forall base,
     SelectRuntime.function_lower w n = Some base -> lookup n (ge_globals ge) = Some (mkPtr base (Fn n))) ->
   (forall x, In x (items md) -> exists loc, symbol_address rt (origin_label (cx_name (rc_cx (context x))) "c") = Some loc /\
     0 <= loc < size_modulus S64) -> run_family w md os a ge hs (result:=result) (fam_get md).
 Proof.
-  intros Honest Valid Built Labels Environment Imports Origins x c l pc u Ok Site Cut Machine Inv.
+  intros Honest Valid Built Labels Environment Weak Imports Origins x c l pc u Ok Site Cut Machine Inv.
   destruct (getter_shape _ _ Ok) as (ord & eb & off & idx & n & d & remote & Act & Test & Dest & Source).
   apply andb_true_iff in Dest as [Dest Check]. unfold SelectAllocForm.result_ok in Dest. cbn zeta in Dest.
   destruct (slot _ _) as [dest|] eqn:Slot; [|discriminate]. rewrite !andb_true_iff,negb_true_iff in Dest.
@@ -100,13 +100,18 @@ Proof.
     { assert (Copy : In (Let d P Copy [Global n]) (b_insts b)).
       { rewrite (proj1 (proj2 (proj2 Aligned))). apply in_or_app. left. apply in_flat_map.
         exists g. split; [apply in_or_app; right; now left|rewrite Code; apply in_or_app; right; now left]. }
+      assert (Copied : copies_global md n).
+      { exists (fn x),b,d. split; [exact At|]. split; [exact (nth_error_In _ _ B)|exact Copy]. }
       destruct remote.
-      - destruct (imported_copy _ _ _ Valid Built Test) as [Value External]. split; [|exact External].
-        assert (Copied : copies_global md n).
-        { exists (fn x),b,d. split; [exact At|]. split; [exact (nth_error_In _ _ B)|exact Copy]. }
+      - apply orb_true_iff in Test as [Test|Test].
+        2: { right. destruct (SelectWeak.weak_spec _ _ _ _ _ Built Weak Copied Test) as [Obj|(target & dst & Label & Body & Same & Obj)]; [now left|].
+          right. exists target,dst. split; [exact Label|]. split; [exact Body|]. split; [exact Same|]. now split. }
+        destruct (imported_copy _ _ _ Valid Built Test) as [Value External]. left. split; [reflexivity|]. split; [|exact External].
         destruct (Value Copied) as [Data|Called]; [now left|right; exact (conj Called (Imports n Called Copied))].
-      - destruct Test as [Data|Function]; [now left|]. right. split; [exact Function|].
-        eapply SelectFunctionGet.local_copy; [exact Function|exact At|exact (nth_error_In _ _ B)|exact Copy]. }
+      - right. left. destruct Test as [Data|Function]; [now left|]. right. split; [now apply SelectFunctionGet.local_definition|].
+        pose proof (SelectFunctionGet.local_copy _ _ _ _ _ Function At (nth_error_In _ _ B) Copy) as Local.
+        destruct (SelectFunctionGet.function_address _ _ _ _ _ _ _ _ Environment Honest Ready Local
+          (history_at _ _ _ _ _ _ _ _ Heap)) as (v & g' & Row & _ & _ & Value & _). now exists v. }
     intros t base cap more ro' arr after Lookup AX DX Mapped Frame Retained Live' Wait' Slots Lock Root OldStack Trace KeepWords. rewrite Interior by lia.
     destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & rc & Plan' & Ctx' & Body).
     cbn [after SelectCopy.at_inst lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.

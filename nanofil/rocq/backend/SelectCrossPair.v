@@ -162,6 +162,7 @@ Proof.
         - destruct Block as [<-|[<-|[<-|[]]]]; try contradiction. destruct Inst as [Eq|[]].
           injection Eq as _ <- _. discriminate.
         - destruct Block as [<-|[]]. contradiction. }
+      split; [apply SelectLibrary.ordinary_links; unfold A; destruct (either_file i) as [->| ->]; reflexivity|].
       split; [exact Space|]. split; [exact Overflow|].
       intros site b xs m pc u F thread D' k c W [[Resolved [Here [[out Jump] [_ [Room [_ [_ [Enter Source]]]]]]]] Reg].
       destruct Resolved as (Row & _ & _ & _ & _ & _ & _ & _ & Args & _ & _ & _ & _ & (_ & key & Target & _) & _).

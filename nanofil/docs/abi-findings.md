@@ -1139,10 +1139,10 @@ and addresses as an external symbol's, and a weak declaration's address
 through `weak_getter`. filc_amd64 emits the GOT test in front of the
 getter call and in the weak thunk.
 
-A weak alias is a weak function of its own name that calls the target,
-as nanofil's strong aliases are, so its address seen from another object
-is not the target's. Weak static and weak thread-local names are
-refused.
+A weak alias has its own getter. The getter calls the target's getter
+and returns its pointer, so both names denote the same function or data
+object when the linker keeps these definitions. The frontend rejects
+weak static and weak thread-local names.
 
 `tests/c/prog/weak-symbols.c` links a nanofil and a clang object that
 each have weak definitions used alone and overridden by the other's

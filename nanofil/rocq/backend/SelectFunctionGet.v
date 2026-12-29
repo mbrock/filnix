@@ -49,16 +49,24 @@ Qed.
 Definition getter_lines n := [ins "lea" "q" [ORip (payload_of (function_object_symbol (name_text n))); reg "rax"];
   ins "mov" "q" [reg "rax"; reg "rdx"]; ins0 "ret" []].
 
+(** A weak function emits the same getter as a strong one. Its caller
+    uses the procedure linkage table even when this file defines it. *)
+Definition defined_here md n := match find_direct n md with
+  | Some (Defined g) => name_eqb (fn_name g) n && negb (setjmp_func g)
+  | _ => false end.
+
+Lemma local_definition md n : function_ok md n = true -> defined_here md n = true.
+Proof. unfold function_ok,defined_here. now destruct (Abi.getter_target _ _). Qed.
+
 (** The getter follows the last block. Neither an instruction nor a
     return from a call in that block can resume inside the getter. *)
 Lemma function_position os md n : force_pieces (module_code_allocated md) = Some os ->
-  unique_labels (output_lines os) = true -> function_ok md n = true ->
+  unique_labels (output_lines os) = true -> defined_here md n = true ->
   exists dst, label_pc (output_lines os) (getter_symbol (name_text n)) = Some dst /\
     placed_at (output_lines os) dst (getter_lines n) /\
     forall j, (dst <= j < dst + 3)%nat -> cuts os md j = false.
 Proof.
-  intros Built Unique Test. unfold function_ok in Test.
-  destruct (Abi.getter_target _ _); try discriminate.
+  intros Built Unique Test. unfold defined_here in Test.
   destruct (find_direct n md) as [[f|]|] eqn:Find; try discriminate.
   apply andb_true_iff in Test as [Name Plain]. apply negb_true_iff in Plain. apply term_eqb_eq in Name.
   destruct (In_nth_error _ _ (find_direct_in _ _ _ Find)) as [i At].

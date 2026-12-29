@@ -13,7 +13,7 @@ From Backend Require Import Asm Plan Layout Regs EmitData Amd64Word Amd64Memory 
   SelectInv SelectCopy SelectRuntimePoll SelectCollect SelectPoll SelectFunctionGet SelectGetterForm SelectMap SelectMapHelper SelectMoves.
 From Backend Require SelectTrace SelectPollFrame SelectSuspended SelectAuxGetter SelectAuxKeep SelectAuxOrigin SelectMapActive SelectMapOrigin SelectMapStack.
 From Backend Require Import SelectRouting.
-From Backend Require SelectAtomicFrame.
+From Backend Require SelectAtomicFrame SelectAlias SelectWeak SelectImportSegment.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -26,10 +26,14 @@ Theorem getter_roots_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_co
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c ->
   returns_outside a c /\ services mode w md c ->
-  (if remote then (value_only_import md n \/ (outside_name md n /\
+  ((remote = true /\ (value_only_import md n \/ (outside_name md n /\
       forall x, function_lower w n = Some x -> lookup n (ge_globals ge) = Some (mkPtr x (Fn n)))) /\
-      label_pc (output_lines os) (getter_symbol (name_text n)) = None
-   else getter_ok md n = true \/ (function_ok md n = true /\ local_value md n)) ->
+      label_pc (output_lines os) (getter_symbol (name_text n)) = None) \/
+    SelectWeak.object_value w md ge n \/ exists target dst,
+      label_pc (output_lines os) (getter_symbol (name_text n)) = Some dst /\
+      SelectImportSegment.straight md os dst (SelectWeak.alias_body md target) /\
+      lookup n (ge_globals ge) = lookup target (ge_globals ge) /\ SelectWeak.object_value w md ge target /\
+      forall t, stays mode (ins0 "call" [get_operand (negb (alias_target_local (Abi.module_symbols md) target)) target]) t) ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> SelectPollFrame.check pm rc = true ->
   active_frame w md os a c s l u -> backed c u -> retained_on w md c l u K ro arrays ->
@@ -97,21 +101,34 @@ Proof.
       + destruct (Seen _ _ Path) as (_ & _ & _ & _ & _ & _ & Listed & _).
         split; [exact Listed|]. intros i I. destruct (proj2 (Rows _ _ Path) i I) as (Good & Apart & _).
         split; [exact Listed|]. split; [exact I|]. split; [eapply SelectAuxKeep.lower_floor; [|exact Good]; unfold outer; lia|exact Apart]. }
-  assert (Space : 16 <= stack u <= stack (call_machine c)).
-  { pose proof (exit_low _ _ _ Area). pose proof (proj1 (proj2 Frame)). unfold at_slot in *. lia. }
-  assert (Sep : stack (call_machine c)+8 <= tls (call_machine c) \/ tls (call_machine c)+24 <= stack u-16).
+  assert (Space : 32 <= stack u <= stack (call_machine c)).
+  { destruct (initial_call _ _ _ Ready) as [[_ (spec & env & _ & _ & _ & Init & (_ & _ & _ & Floor & _) & _)] _].
+    rewrite <- Init in Floor. unfold stack_slack in Floor. lia. }
+  assert (Sep : stack (call_machine c)+8 <= tls (call_machine c) \/ tls (call_machine c)+24 <= stack u-32).
   { destruct (initial_call _ _ _ Ready) as [[_ (spec & env & _ & _ & _ & Init & (_ & _ & _ & _ & [Apart _]) & _)] _].
     change (tls (Amd64AuditWorld.initial env)+24 <= limit (Amd64AuditWorld.initial env)-stack_slack \/
       stack (Amd64AuditWorld.initial env)+8 <= tls (Amd64AuditWorld.initial env)) in Apart.
     rewrite <- Init in Apart. unfold stack_slack in Apart. lia. }
-  refine (getter_call_run_by a c ge _ mode rep l pc u w md _ ro arrays n remote Route Built Unique Env H Ready Out Test Kept Entry Reach Line Size
-    Space (proj1 Range) Align Sep _ _ _ _ _).
-  1,2: apply (SelectTrace.stack_word w md c); auto; unfold stack_slack; lia.
+  assert (LimitNow : limit u = limit (call_machine c)).
   { unfold limit at 1. rewrite TLS. exact (eq_trans (current_limit _ _ _ _ _ _ _ _ State) Limit). }
-  { intros t Saved Mapped Bytes. refine (SelectAtomicFrame.atomic_intact w md c s u t rc Ready
+  enough (Continue : forall t x cap K' ro' arr, lookup n (ge_globals ge) = Some (mkPtr x cap) ->
+    intact w c u t -> (word_at t (top u+8) = word_at u (top u+8) \/ word_at t (top u+8) = passed u) ->
+    lock_state w (bytes t) (tls outer) = released -> reg64_at t RAX = x -> reg64_at t RDX = x ->
+    growth m (fun i => K i /\ traced w K u (passed u) m i) K' ro ro' -> retained_on w md c l t K' ro' arr ->
+    home_lower w K' m ro' t x cap -> run (cuts os md (S pc)) l (S pc) t).
+  { destruct Test as [External|[Local|(target & dst & Label & Body' & Same & Obj & Inner)]].
+    3: { refine (SelectAlias.alias_run_by a c ge _ mode rep l pc u w md _ ro arrays n remote target dst Built Unique Env H Ready Out
+           Label Body' Same Obj Route Inner Kept Entry Reach Line Size Space (proj1 Range) Align Sep _ _ _ _ LimitNow Continue);
+           apply (SelectTrace.stack_word w md c); auto; unfold stack_slack; lia. }
+    all: refine (getter_call_run_by a c ge _ mode rep l pc u w md _ ro arrays n remote Route Built Unique Env H Ready Out _ Kept Entry Reach Line Size
+      ltac:(lia) ltac:(lia) Align ltac:(lia) _ _ LimitNow _ Continue).
+    1: left; exact (conj (proj1 External) (conj (proj1 Range) (proj2 External))).
+    4: now right.
+    all: try (apply (SelectTrace.stack_word w md c); auto; unfold stack_slack; lia).
+    all: intros _ t Saved Mapped Bytes; refine (SelectAtomicFrame.atomic_intact w md c s u t rc Ready
       (links _ _ _ _ _ _ _ _ State) Frame Framed TLS Thread (proj1 Range) Low _ High Saved Mapped (fun x Away _ => Bytes x Away)).
-    rewrite (proj1 (previous _ _ _ Frame Framed TLS)). pose proof (proj1 (exit_link _ _ _ Area Framed)).
-    unfold frame_link,at_slot in *. lia. }
+    all: rewrite (proj1 (previous _ _ _ Frame Framed TLS)); pose proof (proj1 (exit_link _ _ _ Area Framed));
+      unfold frame_link,at_slot in *; lia. }
   intros t x cap K' ro' arr Lookup Keep Origin Lock Addr Lower Grow New Root.
   assert (Meta : metadata_kept w u t).
   { intros y Y. destruct (metadata_at _ _ _ _ _ _ _ _ Heap y Y) as [A B].

@@ -3062,7 +3062,7 @@ Proof.
     rewrite <- Rest in Window,Site. rewrite <- Len in Inside,Suffix,Window,Site.
     assert (Direct : SelectImport.variadic_site md name g).
     { split; [exact Find|]. split; [exact Var|]. exists (fn x),b,res,args. auto. }
-    pose proof (proj2 (proj2 (proj2 (proj2 Link)))) as Links.
+    pose proof (proj1 (proj2 (proj2 (proj2 (proj2 Link))))) as Links.
     destruct (SelectNamedTarget.target os md a w name g pl ctx need ws out Built Unique Links Direct Get Lower Alloc KindOf)
       as (i & body & Y & Listed & Body & Permit & Read & InCode).
     pose proof (SelectScope.direct _ _ _ _ _ _ _ _ Calls InBlock InCall Find) as Chosen.
@@ -4181,9 +4181,10 @@ Proof.
     + exact (thunk_run s Checks table false true Honest x c l pc u (Calls _ _ _ _ Allowed Actual Site)
         (proj2 (proj2 (Policy c Allowed))) H Site Cut Machine Inv).
     + exact (fast_run s Checks Env Honest x c l pc u (Calls _ _ _ _ Allowed Actual Site) H Site Cut Machine Inv).
-    + refine (SelectGetterRun.getter_run w md os a ge hs Honest Valid Built Unique Env _
+    + destruct (Policy c Allowed) as (_ & _ & [Rows Direct] & _ & _ & _ & _ & Weak).
+      refine (SelectGetterRun.getter_run w md os a ge hs Honest Valid Built Unique Env Weak _
         (fun y Y => origin_address y "c" Y (or_introl eq_refl)) x c l pc u H Site Cut Machine Inv).
-      intros n Outside. destruct (Policy c Allowed) as (_ & _ & [Rows Direct] & _).
+      intros n Outside.
       destruct (proj1 Outside) as (f & block & d & args & F & B & I).
       destruct (Direct n f block d args Outside F B I) as (b & sig & Row & _).
       exact (proj1 (proj2 (proj2 (proj2 (Rows n b Row))))).
@@ -4345,7 +4346,8 @@ End Application.
 
 (** We exclude outside calls that need an import table, dynamic and
     variadic calls that need the linker to identify local function
-    objects, and calls to the C library's free that need its runtime contract.
+    objects, copies of weak definitions or aliases, and calls to the
+    C library's free that need its runtime contract.
     If the runtime accepts the calls under every link, we can specialize
     that promise to the address map of this execution. *)
 Definition closed_safe w := memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready_all w) FileCall.owned
@@ -4354,7 +4356,7 @@ Definition closed_outcomes w := preserves_outcomes OpenIR.E_safe (SelectRuntime.
   (FileCall.result (SelectRuntime.function_lower w)) (fun _ _ _ _ _ => True) (fun _ _ _ _ _ => True).
 
 Corollary safe_all w md code : (forall n, ~ SelectRuntime.outside_name md n) /\ SelectImport.needs_dynamic md = false /\ ~ SelectFree.required md /\
-  (forall n g, ~ SelectImport.variadic_site md n g) ->
+  (forall n g, ~ SelectImport.variadic_site md n g) /\ SelectLibrary.ordinary_copies md = true ->
   validated md -> covered family md -> compiles_to_amd64 md code -> closed_safe w md code.
 Proof.
   intros Closed V C B rt a ge c pc u Honest Env _ (Member & [Ready All] & Outside) _.
@@ -4363,7 +4365,7 @@ Proof.
 Qed.
 
 Corollary outcomes_all w md code : (forall n, ~ SelectRuntime.outside_name md n) /\ SelectImport.needs_dynamic md = false /\ ~ SelectFree.required md /\
-  (forall n g, ~ SelectImport.variadic_site md n g) ->
+  (forall n g, ~ SelectImport.variadic_site md n g) /\ SelectLibrary.ordinary_copies md = true ->
   validated md -> covered family md -> compiles_to_amd64 md code -> closed_outcomes w md code.
 Proof.
   intros Closed V C B rt a ge c why u Honest Env _ (Member & [Ready All] & Outside) _.
@@ -4587,7 +4589,7 @@ Definition chain_output := Eval vm_compute in
   match force_pieces (module_code_allocated chain_calls) with Some os => os | None => [] end.
 
 Ltac closed_calls :=
-  split; [|split; [reflexivity|split]];
+  split; [|split; [reflexivity|split; [|split; [|reflexivity]]]];
   first [intros n ((f & b & d & args & Member & Block & Inst) & Missing & _)
         |intros (_ & _ & _ & _ & f & b & src & Member & Block & Inst & _)
         |intros n g (Find & Var & f & b & d & args & Member & Block & Inst)];

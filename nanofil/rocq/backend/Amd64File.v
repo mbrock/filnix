@@ -34,6 +34,17 @@ Record addresses (rt : linkage) (code : list line) := {
       call the entry for memset by its private name __GI_memset. *)
   external_linked : forall a name, external_at a = Some name ->
     symbol_address rt name = Some a /\ label_pc code name = None;
+  (** We assume that every label of this file is the definition that the
+      static linker and the loader chose for its name. This matters for
+      the getters and entries that the file marks global or weak, and
+      for its hidden weak call thunks. Two ordinary links break the
+      assumption, and the theorems say nothing about them. Another
+      object can replace a weak getter with a strong definition or an
+      earlier weak one. A function defined in the same static link with
+      the call's signature exports its entry under the thunk's name, so
+      the linker binds this file's direct call to that entry and never
+      runs this file's thunk. A name defined with `.set` has no label,
+      so this field says nothing about it. *)
   linked : forall name pc, label_pc code name = Some pc ->
     symbol_address rt name = Some (address_of pc)
 }.
@@ -63,6 +74,10 @@ Definition helper_form l :=
   | _ => l
   end.
 
+(** A direct call or a call through the procedure linkage table to a
+    name that this file labels always enters this file's line. The
+    step never consults the link map. The field [linked] keeps the
+    map consistent with this choice. *)
 Definition local_call code l :=
   match helper_form l with
   | Ins "call" None [OPlt (LSym name)] => label_pc code name
