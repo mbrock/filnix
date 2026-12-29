@@ -96,7 +96,8 @@ Proof.
     - intros x [A|[A _]]; [exact (Old x A)|exact (Space x A)]. }
   specialize (Honest Reg).
   split; [exact Valid|]. split; [exact Enter|].
-  destruct Link as (_ & _ & _ & _ & _ & _ & _ & Ret & _ & _ & _ & Symbol & Access & Outside & Name & Reporter & Check).
+  destruct Link as (_ & _ & _ & _ & _ & _ & _ & Ret & _ & _ & _ & Symbol & Access &
+    (Outside & key & Name & Reporter & Check & Same) & _).
   assert (AddrOf : effective_address (mkAddress RSI 0) u = get_reg S64 RSI u).
   { unfold effective_address. cbn [address_base address_displacement]. rewrite Z.add_0_r. apply wrap_small,get_reg_range. }
   split.
@@ -109,11 +110,11 @@ Proof.
         unfold stack,push_address. rewrite get_set_reg_same by easy. apply wrap_wrap. }
       rewrite <- Push in Write. injection Write as <- <- <-. left. left. fold base. intuition lia. }
   intro h.
-  rewrite (indirect_external a h pc fast_line (mkAddress RSI 0) u (symbol_name b) eq_refl
+  rewrite (indirect_external a h pc fast_line (mkAddress RSI 0) u key eq_refl
     ltac:(now rewrite AddrOf) ltac:(now rewrite AddrOf) ltac:(now rewrite AddrOf)),Reporter.
-  apply String.eqb_neq in Check. rewrite Check. unfold helper_result.
+  apply String.eqb_neq in Check. rewrite Check. unfold helper_result. rewrite (proj1 (Same u)).
   destruct (call_helper rt (symbol_name b) u) as [v|].
-  2: { destruct Honest as (why & Stop & Allowed). unfold runtime_stop. rewrite Stop. now left. }
+  2: { destruct Honest as (why & Stop & Allowed). unfold runtime_stop. rewrite (proj2 (Same u)),Stop. now left. }
   destruct Honest as (o & m & Delivery & Safe).
   assert (ReturnType : fn_ret (callee b) = type_of rc dest).
   { rewrite Ret,Res. destruct dest as [[[d|]|d]|p d|x y]; reflexivity. }

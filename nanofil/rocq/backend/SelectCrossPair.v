@@ -73,7 +73,8 @@ Proof.
   split.
   - intros n b. unfold imports. destruct (name_eqb n inner) eqn:E; [|discriminate].
     apply term_eqb_eq in E. subst n. intros [= <-]. split; [exact (proj1 (proj1 linked_table inner row eq_refl))|].
-    repeat split; try discriminate. exists 135,8193. repeat split.
+    repeat split; try discriminate. exists 135,8193. split; [reflexivity|]. split; [reflexivity|].
+    apply same_entry. repeat split; discriminate.
   - intros n f b d args _ [E|[]] B I. injection E as <-.
     destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Eq|[]]. injection Eq as <- <- <-.
     exists binding,135,8193. repeat split; [now left|].
@@ -161,7 +162,7 @@ Proof.
         - destruct Block as [<-|[]]. contradiction. }
       split; [exact Space|]. split; [exact Overflow|].
       intros site b xs m pc u F thread D' k c W [[Resolved [Here [[out Jump] [_ [Room [_ [_ [Enter Source]]]]]]]] Reg].
-      destruct Resolved as (Row & _ & _ & _ & _ & _ & _ & _ & Args & _ & _ & _ & _ & _ & Target & _).
+      destruct Resolved as (Row & _ & _ & _ & _ & _ & _ & _ & Args & _ & _ & _ & _ & (_ & key & Target & _) & _).
       unfold c,k,W,w,A in *. destruct (either_file i) as [->| ->]; [|discriminate].
       change (imports (site_name site) = Some b) in Row. unfold imports in Row.
       destruct (name_eqb (site_name site) inner) eqn:Name; [|discriminate]. injection Row as <-.
@@ -173,7 +174,7 @@ Proof.
         apply forallb_forall with (x:=pc) in Only.
         - rewrite Here,Jump in Only. now apply Nat.eqb_eq.
         - rewrite in_seq. split; [lia|]. apply nth_error_Some. rewrite Here. discriminate. }
-      change (external_at caller (word_at u (get_reg S64 RSI u)) = Some impl) in Target.
+      change (external_at caller (word_at u (get_reg S64 RSI u)) = Some key) in Target.
       cbn [caller link external_at] in Target.
       destruct (Z.eqb_spec (word_at u (get_reg S64 RSI u)) 8193) as [Read|Bad]; [|discriminate].
       subst pc. left. exists leaf_id. split; [discriminate|].
@@ -227,7 +228,7 @@ Lemma request : ask shared (pair source_id) call edge binding [WInt 0] ArenaEntr
 Proof.
   split; [|exact registered_stack]. split; [|exact (proj2 actual_offer)].
   unfold resolved. cbn zeta. do 9 (split; [reflexivity|]). split; [exists 135; now split|].
-  repeat split; vm_compute; discriminate.
+  do 3 (split; [reflexivity|]). split; [apply same_entry|]; repeat split; vm_compute; discriminate.
 Qed.
 
 Example leaf_reached : linked_reachable pair shared source_id call leaf_id saved_bytes child 5 start.

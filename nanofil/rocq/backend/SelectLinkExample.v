@@ -126,7 +126,8 @@ Proof.
     + refine (proj1 (SelectStubGetter.outside md code RefStrong inner SelectStubExample.Body.outer
         _ (CResult (TAtom "y") W) [Arg W (Tmp (TAtom "x"))] eq_refl (or_introl eq_refl)
         (or_intror (or_intror (or_introl eq_refl))) (or_introl eq_refl))).
-    + repeat split; try discriminate. exists 135,8193. repeat split.
+    + repeat split; try discriminate. exists 135,8193. split; [reflexivity|]. split; [reflexivity|].
+      apply same_entry. repeat split; discriminate.
   - intros n f b d args _ [E|[]] B I. injection E as <-.
     destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Eq|[]]. injection Eq as <- <- <-.
     exists row,135,8193. repeat split; [now left|].
@@ -200,6 +201,77 @@ Proof.
   destruct Rows as (_ & _ & _ & _ & _ & _ & _ & _ & _ & sig & entry & Fast & _ & Outside & _).
   change (Some (135,8193) = Some (sig,entry)) in Fast. injection Fast as <- <-. discriminate.
 Qed.
+
+(** The getters for getc and fgetc in glibc return one object. This
+    example models their shared address and gives both names the same
+    helper. It does not model the bytes that the helper reads. *)
+Module Aliases.
+Definition first := impl_symbol 1066 "getc".
+Definition second := impl_symbol 1066 "fgetc".
+Definition shared := mkLinkage (fun s => if String.eqb s first || String.eqb s second then Some 6924080 else None)
+  (fun _ u => Some u) no_stops.
+
+Definition targets : addresses shared [].
+Proof.
+  refine (Build_addresses shared [] Z.of_nat (fun _ => None) _ _
+    (fun x => if x =? 6924080 then Some first else None) _ _).
+  - cbn. lia.
+  - cbn. split; [discriminate|lia].
+  - intros x s. destruct (x =? 6924080) eqn:E; [|discriminate].
+    apply Z.eqb_eq in E. subst x. intros [= <-]. now split.
+  - discriminate.
+Defined.
+
+Import IRNotation.
+Definition caller := ir_fn{ "export" "read2"(P %"stream") -> (RClass W) {
+  @"start": call %"a" : W = $"getc"(P %"stream");
+    call %"b" : W = $"fgetc"(P %"stream") => ret %"b"
+} }.
+Definition one := ir_fn{ "export" "getc"(P %"stream") -> (RClass W) { @"start": => ret #9 } }.
+Definition two := ir_fn{ "export" "fgetc"(P %"stream") -> (RClass W) { @"start": => ret #9 } }.
+Definition file := [IFunc caller].
+Definition library := mkGenv [IFunc one; IFunc two] [] (fun _ _ => None).
+Definition rows n := if name_eqb n (TAtom "getc") then Some (Binding first one library)
+  else if name_eqb n (TAtom "fgetc") then Some (Binding second two library) else None.
+Definition image := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
+  history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) [] 2064
+  (fun n => option_map (fun _ => 13570752) (rows n))
+  (fun n => option_map (fun _ => (1066,6924080)) (rows n))
+  (fun n => match rows n with Some _ => true | None => false end) [] empty_frame (0,0).
+End Aliases.
+
+Section SharedEntry.
+Import Aliases.
+
+Example two_names : outside_entry targets 6924080 first /\ ~ outside_entry targets 6924080 second /\
+  entry_for targets 6924080 first /\ entry_for targets 6924080 second.
+Proof.
+  assert (One : outside_entry targets 6924080 first) by (repeat split; discriminate).
+  split; [exact One|]. split; [intros [_ [Bad _]]; discriminate|]. split; [now apply same_entry|].
+  split; [reflexivity|]. exists first. repeat split; discriminate.
+Qed.
+
+Example shared_imports : linked_imports image file targets (mkGenv file [] (fun _ _ => None)) rows.
+Proof.
+  split.
+  - intros n b. unfold rows. destruct (name_eqb n (TAtom "getc")) eqn:E.
+    + apply term_eqb_eq in E. subst n. intros [= <-]. split.
+      * split; [exists caller; do 3 eexists; split; [now left|]; split; [left; reflexivity|left; reflexivity]|].
+        repeat split. intros lk align items [Bad|[]]. discriminate.
+      * repeat split; try discriminate. exists 1066,6924080. split; [reflexivity|]. split; [reflexivity|exact (proj1 (proj2 (proj2 two_names)))].
+    + destruct (name_eqb n (TAtom "fgetc")) eqn:G; [|discriminate].
+      apply term_eqb_eq in G. subst n. intros [= <-]. split.
+      * split; [exists caller; do 3 eexists; split; [now left|]; split; [left; reflexivity|right; left; reflexivity]|].
+        repeat split. intros lk align items [Bad|[]]. discriminate.
+      * repeat split; try discriminate. exists 1066,6924080. split; [reflexivity|]. split; [reflexivity|exact (proj2 (proj2 (proj2 two_names)))].
+  - intros n f block d args _ [E|[]] B I. injection E as <-. destruct B as [<-|[]].
+    destruct I as [Eq|[Eq|[]]]; injection Eq as <- <- <-.
+    + exists (Binding first one library),1066,6924080. repeat split; [now left|].
+      eexists. split; [vm_compute; reflexivity|]. split; [reflexivity|vm_compute; easy].
+    + exists (Binding second two library),1066,6924080. repeat split; [right; now left|].
+      eexists. split; [vm_compute; reflexivity|]. split; [reflexivity|vm_compute; easy].
+Qed.
+End SharedEntry.
 
 (** Six arguments stay live across four calls. The caller saves a
     pointer and an integer on the stack, then passes both to the last

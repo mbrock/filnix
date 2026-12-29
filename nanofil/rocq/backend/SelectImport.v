@@ -33,6 +33,15 @@ Context (OutsideStep : OpenIR.effect).
 Context (w : SelectRuntime.world) (rt : linkage) {code : list line}
   (a : addresses rt code) (ge : genv) (table : imports).
 
+(** Two getters can return the same object. The machine chooses one
+    helper at its fast address. That helper must return and stop just
+    as the imported name promises in every machine state. *)
+Definition entry_for addr logical := line_at a addr = None /\ exists key,
+  external_at a addr = Some key /\ reporter_reason key = None /\
+  key <> "filc_optimized_access_check_fail" /\
+  forall u, call_helper rt key u = call_helper rt logical u /\
+            helper_stop rt key u = helper_stop rt logical u.
+
 (** The thunk can use the fast entry only when the signature agrees.
     The link must resolve the word it actually reads from the function
     object to the public implementation in the other file. *)
@@ -46,7 +55,7 @@ Definition resolved site b u :=
   (exists sig, Abi.call_signature (site_result site) (site_args site) = Some sig /\
     symbol_name b = impl_symbol sig (name_text n)) /\
   function_lower w n = Some base /\ symbol_address rt (function_object_symbol (name_text n)) = Some (base - 16) /\
-  accessible S64 base u = true /\ line_at a target = None /\ external_at a target = Some (symbol_name b) /\
+  accessible S64 base u = true /\ entry_for target (symbol_name b) /\
   reporter_reason (symbol_name b) = None /\ symbol_name b <> "filc_optimized_access_check_fail".
 
 (** The generic adapter and the import thunk emit the same indirect
@@ -131,6 +140,8 @@ Proof.
 Qed.
 End Link.
 
+Arguments entry_for {rt code} a addr logical.
+
 (** Each row names a function that the caller cannot resolve locally.
     Its fast entry lies outside the caller's address map. All calls to
     that name must agree with the callee on the signature and leave
@@ -142,7 +153,7 @@ Definition linked_imports w md {rt code} (a : addresses rt code) ge (table : imp
     find_fn (environment b) n = Some (Semantics.Defined (callee b)) /\ variadic_func (callee b) = false /\
     reporter_reason (symbol_name b) = None /\ symbol_name b <> "filc_optimized_access_check_fail" /\
     exists sig entry, fast_object w n = Some (sig,entry) /\ symbol_name b = impl_symbol sig (name_text n) /\
-      line_at a entry = None /\ external_at a entry = Some (symbol_name b)) /\
+      entry_for a entry (symbol_name b)) /\
   forall n f block d args, outside_name md n -> In (IFunc f) md -> In block (fn_blocks f) ->
     In (Call d (Global n) args) (b_insts block) -> exists b sig entry,
     table n = Some b /\ Abi.call_signature d args = Some sig /\ fast_object w n = Some (sig,entry) /\
@@ -210,6 +221,12 @@ Context (w : SelectRuntime.world) (md : Syntax.module) {rt code} (a : addresses 
 Definition outside_entry addr symbol := line_at a addr = None /\ external_at a addr = Some symbol /\
   reporter_reason symbol = None /\ symbol <> "filc_optimized_access_check_fail".
 
+Lemma same_entry addr s : outside_entry addr s -> entry_for a addr s.
+Proof.
+  intros (Local & Key & Ordinary & Check). split; [exact Local|].
+  exists s. repeat split; assumption.
+Qed.
+
 Definition compatible_result src dst := src = dst \/ (src = RClass L /\ dst = RClass W) \/
   (src = RClass W /\ dst = RClass L).
 
@@ -221,7 +238,8 @@ Definition observed r body := match r,body with
 
 (** The signature counts both integer widths as one class. For a fast
     call we also compare the IR classes. This comparison concerns all
-    matching call shapes in the file, regardless of the pointer value. *)
+    matching call shapes in the file, regardless of the pointer value.
+    A matching indirect call still requires the exact fast key. *)
 Definition indirect_row n base b tag adapter :=
   let g := callee b in
   lookup n (ge_globals ge) = Some (mkPtr base (Fn n)) /\ find_fn ge n = None /\

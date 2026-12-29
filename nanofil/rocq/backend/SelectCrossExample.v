@@ -48,7 +48,7 @@ Lemma actual_offer : offered shared caller_rt caller env table md call edge row 
 Proof.
   split.
   - unfold resolved. cbn zeta. do 9 (split; [reflexivity|]). split; [exists 135; now split|].
-    repeat split; vm_compute; discriminate.
+    do 3 (split; [reflexivity|]). split; [apply same_entry|]; repeat split; vm_compute; discriminate.
   - split; [reflexivity|]. split; [eexists; reflexivity|]. split; [reflexivity|].
     split; [vm_compute; discriminate|]. split; [reflexivity|]. split.
     2: { split; [exact pushed|]. split; [exact (proj1 imported_return)|]. split; [exact caller_ready|].
