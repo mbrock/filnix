@@ -13,22 +13,22 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64AuditCompiler Amd64AuditEffect Amd64Survives SelectMoves SelectReturn
   SelectWindows SelectAccessSetup SelectAccessRun SelectAccessPath SelectStoreLine
   SelectStoreResult SelectLet SelectCompare SelectFootprint SelectInv SelectAccessStep
-  Amd64NativeHeap SelectStoreRetained SelectRenew.
+  Amd64NativeHeap SelectStoreRetained SelectAccessSource SelectHalf.
 Import ListNotations.
 Local Open Scope Z_scope.
 
 Theorem store_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c
     st locals cs b leading gap locs trailing rest j m fuel u p src off delta amount cap n al pc
-    ptr q d width k z s links K ro arrays prior :
+    ptr q d width k z s links K ro arrays side prior :
   let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
   let pm := lo_place lo f in let cut := cuts os md in
   let raw := RawStore width 0 d (Tmp q) in
-  let check := renewed q ptr n Write al prior in
+  let check := original_guard q ptr side n Write al prior in
   let ins := prefix_code p ptr delta gap (check :: locs ++ raw :: trailing ++ rest) in
   let first := cursor f st locals cs b (leading ++ ins) j m fuel in
   let l := cursor f st locals cs b ins j m fuel in
   let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
-  let tail := rraw_store rc width d in let lines := checked_lines rc p delta n Write al tail in
+  let tail := rraw_store rc width d in let lines := checked_lines rc p delta side n Write al tail in
   let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> rc_framed rc = true -> In (mkKind n true al) (access_check_kinds (pl_blocks pl)) ->
@@ -40,7 +40,7 @@ Theorem store_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge re
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c s m u off S64 Read ->
   lookup p (view pm st) = Some (WPtr (mkPtr (get_reg S64 (home_register src) u) cap)) ->
   st (pm_lower pm p) = CCap cap -> lower_on K m ro u lw cap -> linked_lower rt ro lw cap ->
-  FileCall.ready md c -> reuse_at w md ge c l prior -> retained_on w md c l u K ro arrays ->
+  FileCall.ready md c -> reuse_at w md ge c l side prior -> retained_on w md c l u K ro arrays ->
   chain md (call_machine c) cs s u links -> body pm rc s st u -> exit_area rc s u ->
   (forall next, lreachable ge lo l next -> located_operands lo next) ->
   placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
@@ -60,18 +60,20 @@ Proof.
   set (v := get_reg S64 (home_register src) u).
   assert (Fits : raw_address v 0 = v) by (unfold raw_address; rewrite Z.add_0_r; apply Z.mod_small, get_reg_range).
   pose proof (access_path ge md f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
-    n Write al prior w c K ro arrays u lw Earlier (retained_heap _ _ _ _ _ _ _ _ H) Rooted) as Path.
+    side n Write al prior w c K ro arrays u lw Earlier (retained_heap _ _ _ _ _ _ _ _ H) Rooted
+    Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory) as [Half Path].
   assert (Nonempty : tail <> []).
   { unfold tail. destruct d as [d|num|]; [| |contradiction].
     - destruct Operand as (r & Reg & _). destruct (store_decode rc d width z r Width Reg) as (line & -> & _). discriminate.
     - destruct width; try discriminate; cbn [rraw_store EmitInst.width_value_class EmitOps.width_suffix]; try discriminate.
       destruct (integer_immediate false num); [discriminate|]. intro E. apply app_eq_nil in E as [_ E]. discriminate. }
-  refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p src off delta amount cap n Write al pc tail
+  refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p src off delta amount cap side n Write al pc tail
     Built Labels X Frame Kind Ready (frame_stack _ _ _ _ (proj1 (proj1 Access)) (body_frame _ _ _ _ _ Body) Area)
-    H Rooted Link Src Index Slot Access Start N Nonempty Here Inside _ _).
-  - intros why Fail. exact (Path _ Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory Fail).
+    H Rooted Link Src Index Slot Access Start _ N Nonempty Here Inside _ _).
+  - destruct side; [split; [now right|exact Half]|exact I].
+  - intros why Fail. exact (Path _ Fail).
   - intros i t Pass Placed End Bytes Map Addr _ Keep.
-    destruct (Path ok Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory Pass) as (last & Reach & Only & Value).
+    destruct (Path ok Pass) as (last & Reach & Only & Value).
     assert (Use : In p (next_uses (lf_at (lc_frame l)))).
     { unfold l,ins,check. cbn [cursor lf_at lc_frame]. now apply (checked_use pm). }
     unfold v in Value. rewrite <- Addr in Value,Pass.

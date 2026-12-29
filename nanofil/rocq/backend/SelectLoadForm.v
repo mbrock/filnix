@@ -8,7 +8,7 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
 From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Machine
   Amd64Asm Amd64Flow Amd64File Amd64FlightAdd Amd64RawLoad Amd64AuditEffect Amd64Guarded
   Amd64AllocatedHome Amd64AuditCompiler Located LocatedAllocation SelectDriver SelectAccessSource
-  SelectAccessSetup SelectAccessRun SelectAccessPath SelectALU SelectLayout SelectWindows Emit Amd64Survives SelectRenew.
+  SelectAccessSetup SelectAccessRun SelectAccessPath SelectALU SelectLayout SelectWindows Emit Amd64Survives SelectHalf.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -41,6 +41,9 @@ Definition load_ok x p ptr delta n r al d k t :=
   | _,_,_,_,_ => false end.
 
 Definition load_item x e := match e with
+  | EPlain _ (PInst (FFused (HalfCheck Upper 0 n Write al) (ALoad d k t 0 (AtValue (Tmp p))))) =>
+      load_ok x p p None n Write al d k t
+  | EPlain _ (PInst (FFused (HalfCheck Lower 0 n r al) (ALoad d k t 0 (AtValue (Tmp p)))))
   | EPlain _ (PInst (FFused (Check 0 n r al) (ALoad d k t 0 (AtValue (Tmp p))))) =>
       load_ok x p p None n r al d k t
   | EFlightFused _ _ ptr Add [FAddress (Tmp p); FValue delta] (LowerOf (Tmp base)) ck
@@ -63,22 +66,24 @@ Definition prefix p ptr delta := match delta with
 
 (** The two shapes give the same address setup and payload, once
     we account for the displacement in the folded case. *)
-Lemma load_shape x e : load_item x e = true -> exists p ptr delta n r al d k t,
+Lemma load_shape x e : load_item x e = true -> exists p ptr delta side n r al d k t,
+  (match side with None => True | Some bd => tests_free bd r end) /\
   load_ok x p ptr delta n r al d k t = true /\
-  (forall b, reinst_lines (context x) b e = checked_lines (context x) p delta n r al (rraw_load (context x) t k d)) /\
-  forall xs, selected_chunk xs e -> exists q, xs = prefix p ptr delta ++
-    [Let q A (Check 0 n r al) [Tmp ptr]; Let d k (RawLoad t 0) [Tmp q]] /\ Amd64Checks.supported_check n al.
+  (forall b, reinst_lines (context x) b e = checked_lines (context x) p delta side n r al (rraw_load (context x) t k d)) /\
+  forall xs, selected_chunk xs e -> exists q old, xs = prefix p ptr delta ++
+    [prepared_guard q (Tmp ptr) side n r al old; Let d k (RawLoad t 0) [Tmp q]] /\ Amd64Checks.supported_check n al.
 Proof.
   unfold load_item. repeat match goal with |- (match ?v with _ => _ end) = _ -> _ => destruct v; try discriminate end.
   all: try match goal with ck : check_kind |- _ => destruct ck as [width [] alignment]; cbn [ck_size ck_write ck_align] end.
   all: try (rewrite !andb_true_iff, !name_eqb_true; intros [[-> ->] Good]).
   all: try intro Good.
-  all: match type of Good with load_ok _ ?p ?ptr ?delta ?n ?r ?al ?d ?k ?t = true =>
-    exists p,ptr,delta,n,r,al,d,k,t; split; [exact Good|]; split;
+  all: lazymatch type of Good with load_ok _ ?p ?ptr ?delta ?n ?r ?al ?d ?k ?t = true =>
+    let side := match goal with |- context [FFused (HalfCheck ?bd _ _ _ _) _] => constr:(Some bd) | _ => constr:(@None bound) end in
+    exists p,ptr,delta,side,n,r,al,d,k,t; split; [unfold tests_free; auto|]; split; [exact Good|]; split;
     [intro b; try reflexivity; unfold checked_lines; cbn [reinst_lines rpinst_lines access_place rflight_load]; rewrite ?app_assoc; reflexivity|];
-    intros xs Pick; destruct (selected_check xs _ (prefix p ptr delta) (Tmp ptr) n r al
+    intros xs Pick; destruct (selected_check xs _ (prefix p ptr delta) (Tmp ptr) side n r al
       (ALoad d k t 0 (AtValue (Tmp ptr))) Pick eq_refl ltac:(repeat split; try congruence))
-      as (q & raw & Eq & Access & Size & _); rewrite (load_source _ _ _ _ _ _ Access) in Eq; now exists q
+      as (q & old & raw & Eq & Access & Size & _); rewrite (load_source _ _ _ _ _ _ Access) in Eq; now exists q,old
   end.
 Qed.
 
@@ -96,20 +101,20 @@ Qed.
 
 (** Location annotations can precede each instruction and can also
     follow the raw access before the next group begins. *)
-Lemma access_interval allow xs p ptr delta q n r al raw :
-  let check := Let q A (Check 0 n r al) [Tmp ptr] in
+Lemma access_interval allow xs p ptr delta q side n r al old raw :
+  let check := prepared_guard q (Tmp ptr) side n r al old in
   forallb (source_check allow) xs = true -> prepared_insts xs = prefix p ptr delta ++ [check;raw] ->
   (match raw with Let _ A (Check _ _ _ _) _ => False | _ => True end) ->
-  exists prior lead gap locs trail, xs = lead ++ prefix_code p ptr delta gap (renewed q ptr n r al prior :: locs ++ raw :: trail) /\
+  exists prior lead gap locs trail, xs = lead ++ prefix_code p ptr delta gap (original_guard q ptr side n r al prior :: locs ++ raw :: trail) /\
     prepared_insts lead = [] /\ prepared_insts gap = [] /\ prepared_insts locs = [] /\ prepared_insts trail = [] /\
-    (List.length prior <= 2)%nat /\ (prior <> [] -> allow = true).
+    prior_count side prior /\ (side = None -> prior <> [] -> allow = true).
 Proof.
   intros check All Src Raw. destruct delta as [z|]; cbn [prefix app] in Src.
   - destruct (original_head _ _ _ _ All Src I) as (lead & ys & -> & L & A1 & S1).
-    destruct (renewal_head _ _ _ _ _ _ _ _ A1 S1) as (prior & gap & zs & -> & G & A2 & S2 & Count & Used).
+    destruct (renewal_head _ _ _ _ _ _ _ _ _ _ A1 S1) as (prior & gap & zs & -> & G & A2 & S2 & Count & Used).
     destruct (original_head _ _ _ _ A2 S2 Raw) as (locs & trail & -> & H & _ & T).
     exists prior,lead,gap,locs,trail. repeat split; assumption.
-  - destruct (renewal_head _ _ _ _ _ _ _ _ All Src) as (prior & lead & ys & -> & L & A1 & S1 & Count & Used).
+  - destruct (renewal_head _ _ _ _ _ _ _ _ _ _ All Src) as (prior & lead & ys & -> & L & A1 & S1 & Count & Used).
     destruct (original_head _ _ _ _ A1 S1 Raw) as (locs & trail & -> & H & _ & T).
     exists prior,lead,[],locs,trail. repeat split; assumption.
 Qed.

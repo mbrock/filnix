@@ -47,7 +47,7 @@ Definition fam_pointer_load := access_family false pointer_item.
     compiler folds an earlier address calculation into the check. *)
 Lemma pointer_shape x e : pointer_item x e = true -> exists p ptr delta d index,
   pointer_ok x p ptr delta d = true /\
-  (forall b, reinst_lines (context x) b e = checked_lines (context x) p delta 8 Read 8
+  (forall b, reinst_lines (context x) b e = checked_lines (context x) p delta None 8 Read 8
     (flat_map (pointer_load_effect (rc_cx (context x)) b index) load_effects ++ rflight_store (context x) d)) /\
   forall xs, selected_chunk xs e -> exists q, xs = prefix p ptr delta ++
     [Let q A (Check 0 8 Read 8) [Tmp ptr]; Let d P (RawLoadPointer 0 load_effects) [Tmp q]].
@@ -58,8 +58,8 @@ Proof.
   all: lazymatch type of Good with pointer_ok _ ?p ?ptr ?delta ?d = true =>
     exists p,ptr,delta,d; eexists; split; [exact Good|]; split;
     [intro b; unfold checked_lines; cbn [reinst_lines rpinst_lines access_place rflight_load rraw_access]; rewrite ?app_assoc; reflexivity|];
-    intros xs Pick; destruct (selected_check xs _ (prefix p ptr delta) (Tmp ptr) 8 Read 8
+    intros xs Pick; destruct (selected_check xs _ (prefix p ptr delta) (Tmp ptr) None 8 Read 8
       (ALoadPointer d 0 load_effects (AtValue (Tmp ptr))) Pick eq_refl ltac:(repeat split; try congruence))
-      as (q & raw & Eq & Access & _); rewrite (pointer_source _ _ _ _ Access) in Eq; now exists q
+      as (q & old & raw & Eq & Access & _); rewrite (pointer_source _ _ _ _ Access) in Eq; now exists q
   end.
 Qed.

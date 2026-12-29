@@ -42,12 +42,14 @@ Qed.
     To read an element between them, it can use both checks together
     if they refer to the same array. The list records which earlier
     checks the program uses. *)
-Definition renewed q p n r al (prior : list name) :=
-  let op := match prior with
+Definition renewal_op n r al (prior : list name) :=
+  match prior with
     | [] => Check 0 n r al
     | [_] => Renew 0 n r al
     | _ => RenewHull 0 n r al
-    end in Let q A op (map Tmp prior ++ [Tmp p]).
+  end.
+
+Definition renewed q p n r al prior := Let q A (renewal_op n r al prior) (map Tmp prior ++ [Tmp p]).
 
 Lemma renewal_instruction ge fr m q p n r al prior x c result K ro arrays v lw :
   heap_on K m ro arrays v -> lower_on K m ro v lw c -> 0 < n ->
@@ -60,12 +62,12 @@ Lemma renewal_instruction ge fr m q p n r al prior x c result K ro arrays v lw :
 Proof.
   intros Heap Lower Pos Input Exact Access Count Previous.
   destruct prior as [|i tail].
-  - cbn [renewed map app inst_step op_arg_classes map2_option value_x]. rewrite Input.
+  - cbn [renewed renewal_op map app inst_step op_arg_classes map2_option value_x]. rewrite Input.
     cbn [word_at_class op_res op_res_int ptr_addr ptr_cap]. now rewrite Z.sub_0_r,Exact,Access.
   - destruct (Previous ltac:(discriminate)) as [Safe Earlier]. specialize (Safe Span).
     apply Forall_cons_iff in Earlier as [([a cap] & First & Eq) Earlier]. cbn in Eq. subst cap.
     destruct tail as [|j [|k tail]]; [|apply Forall_cons_iff in Earlier as [([b cap] & Second & Eq) _]; cbn in Eq; subst cap|repeat apply le_S_n in Count; inversion Count].
-    all: cbn [renewed map app inst_step op_arg_classes map2_option value_x] in Safe |- *;
+    all: cbn [renewed renewal_op map app inst_step op_arg_classes map2_option value_x] in Safe |- *;
       rewrite First, ?Second, Input in Safe |- *;
       cbn [word_at_class op_res op_res_int ptr_addr ptr_cap] in Safe |- *;
       rewrite Renew.cap_eqb_refl in Safe |- *; cbn [andb] in Safe |- *;

@@ -48,10 +48,10 @@ Proof.
     destruct Site as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & _).
     destruct (original_interval false _ _ _ _ _ _ _ _ Aligned Prefix Pick (Original _ B)) as [Chunk All].
     destruct (Source _ Chunk) as (q & Src).
-    destruct (access_interval false _ _ _ _ _ _ _ _ _ All Src I)
+    destruct (access_interval false _ p ptr delta q None 8 Read 8 q _ All Src I)
       as (prior & lead & gap & locs & trail & Code & Lead & Gap & Skip & Trail & _ & Used).
-    assert (prior = []) by (destruct prior; [reflexivity|specialize (Used ltac:(discriminate)); discriminate]).
-    subst prior. cbn [SelectRenew.renewed map app] in Code.
+    assert (prior = []) by (destruct prior; [reflexivity|specialize (Used eq_refl ltac:(discriminate)); discriminate]).
+    subst prior. cbn [original_guard map app] in Code.
     destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
     pose proof (valid_function_temps _ _ Valid At) as Unique.
     assert (Q : In (q,A) (function_temps (fn x))).
@@ -79,7 +79,7 @@ Proof.
     assert (Interior : forall j, (start os x < j < start os x + List.length (emitted x))%nat -> cuts os md j = false).
     { intros j Range. apply (window_interior os md x (start os x) j Built X (Nat.le_refl _)).
       unfold window. rewrite Empty,Nat.sub_diag. exact Range. }
-    assert (Eq : emitted x = checked_lines (context x) p delta 8 Read 8
+    assert (Eq : emitted x = checked_lines (context x) p delta None 8 Read 8
       (flat_map (pointer_load_effect (rc_cx (context x)) (b_label b) idx) [AuxRead;LowerResolve;AddressRead] ++
         rflight_store (context x) d)).
     { unfold emitted. rewrite Act,(proj1 Aligned). apply Lines. }

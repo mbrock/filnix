@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout EmitInst Amd64Word Amd64Memory Amd64
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt
   Amd64AuditDecode Amd64AuditDecodeProof Amd64AuditEffect Amd64File Amd64NativeHeap Amd64Checks
   Amd64Guarded Amd64ProcedureFlow Amd64AuditGuardArrival Located SelectRep SelectFile
-  SelectFootprint SelectRetained SelectScalar Gimso.
+  SelectFootprint SelectRetained SelectScalar SelectHalf Gimso.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -76,11 +76,11 @@ Qed.
 
 (** The upper bound occupies eight bytes and the flags occupy one.
     A write check reads both, but neither line writes the header. *)
-Lemma whole_safe w md v s K ro arrays cap cx size rights al :
+Lemma whole_safe w md v s K ro arrays cap cx side size rights al :
   retained_on w md c l s K ro arrays -> bytes v = bytes s -> mapped v = mapped s ->
   let lw := get_reg S64 RCX v in lower_on K (lc_mem l) ro s lw cap ->
   linked_lower rt ro lw cap -> lw <> 0%Z -> supported_check size al ->
-  Forall (safe_line v) (guard_lines cx None size rights al).
+  Forall (safe_line v) (guard_lines cx side size rights al).
 Proof.
   intros H B M lw Root Link NZ [Width Align].
   destruct (lower_range_on _ _ _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ H) Root) as [[Zero _]|[Range _]]; [contradiction|].
@@ -91,16 +91,22 @@ Proof.
     rewrite Base. fold lw.
     apply (header_owned _ _ _ _ _ _ _ _ _ _ _ _ _ _ H Root Link NZ); try congruence.
     all: rewrite wrap_small by (change (size_modulus S64) with (2^64)%Z; lia); lia. }
-  unfold guard_lines. cbn [Amd64Access.aligned_check heap_check]. unfold access_check.
-  generalize (check_fail_label cx (mkKind size (rights_write rights) al)). intro target.
-  apply Forall_app. split; [apply base_safe|]. apply Forall_app. split.
-  - unfold upper_check. apply Forall_app. split.
+  set (k := mkKind size (rights_write rights) al).
+  set (target := check_fail_label cx k).
+  assert (UpperLines : Forall (safe_line v) (upper_check k target)).
+  { clearbody target. unfold upper_check,k. apply Forall_app. split.
     + cbn [ck_size]. repeat apply Forall_cons; [guard_line|now apply subtract_safe|guard_line..|constructor].
       apply Header; [exact State|cbn; lia..].
     + destruct rights; [constructor|]. cbn [write_check ck_write rights_write].
-      repeat apply Forall_cons; [guard_line..|constructor]. apply Header; [exact State|lia..].
-  - destruct Align as [->|[->|[->| ->]]]; cbn [ck_align align_check];
-      repeat first [apply Forall_nil | apply Forall_cons | guard_line].
+      repeat apply Forall_cons; [guard_line..|constructor]. apply Header; [exact State|lia..]. }
+  assert (Aligned : Forall (safe_line v) (align_check al target)).
+  { clearbody target. destruct Align as [->|[->|[->| ->]]]; cbn [align_check];
+      repeat first [apply Forall_nil | apply Forall_cons | guard_line]. }
+  destruct side as [[]|]; unfold guard_lines; cbn [Amd64Access.aligned_check heap_check]; fold k target.
+  - apply Forall_app. now split.
+  - apply Forall_app. split; [|exact Aligned]. clearbody target. unfold k. destruct rights; cbn [ck_write rights_write].
+    all: repeat apply Forall_cons; [guard_line..|constructor]; apply Header; [exact State|lia..].
+  - unfold access_check. apply Forall_app. split; [apply base_safe|]. apply Forall_app. now split.
 Qed.
 
 Context (hs : nat -> nat -> havoc) (ge : genv) (cut : nat -> bool)
@@ -146,10 +152,11 @@ Qed.
 (** A null [[lower]] takes the first branch. We use just the prefix
     in that case, since the remaining instructions would read an
     object header that does not exist. *)
-Theorem guard_segment w md s K ro arrays v cap cx n r al pc :
+Theorem guard_segment w md s K ro arrays v cap cx side n r al pc :
   retained_on w md c l s K ro arrays -> bytes v = bytes s -> mapped v = mapped s ->
   let lw := get_reg S64 RCX v in lower_on K (lc_mem l) ro s lw cap -> linked_lower rt ro lw cap -> supported_check n al ->
-  let lines := guard_lines cx None n r al in
+  (match side with None => True | Some bd => tests_free bd r /\ half_agrees bd (lc_mem l) (get_reg S64 RAX v) n cap r al end) ->
+  let lines := guard_lines cx side n r al in
   let target := check_fail_label cx (mkKind n (rights_write r) al) in
   let answer := access_res (lc_mem l) (get_reg S64 RAX v) cap n r al in
   let after := pc + List.length lines in
@@ -159,18 +166,23 @@ Theorem guard_segment w md s K ro arrays v cap cx n r al pc :
     exists j, label_pc code target = Some j /\ run (cut j) l j t) ->
   run false l pc v.
 Proof.
-  intros H B M lw Root Link Width lines target answer after Here Inside Pass Fail.
+  intros H B M lw Root Link Width Evidence lines target answer after Here Inside Pass Fail.
   assert (Body : exists body pass, (body = lines \/ body = firstn 4 lines /\ pass = false) /\
     Forall (safe_line v) body /\ access_decision answer = Some pass /\ decides body v target pass).
-  { destruct (Z.eq_dec lw 0) as [Zero|NZ].
-    - exists (firstn 4 lines), false. split; [right; auto|]. split; [apply base_safe|]. split.
-      + unfold answer. destruct (lower_range_on _ _ _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ H) Root)
+  { destruct side as [bd|].
+    - destruct Evidence as [Test Match].
+      destruct (retained_half _ _ _ _ _ _ _ cx v bd n r al (retained_heap _ _ _ _ _ _ _ _ H)
+        Root B M eq_refl Width Test Match) as (NZ & pass & Eq & D).
+      exists lines,pass. split; [now left|]. split; [|now split]. unfold lines. eapply whole_safe; eassumption.
+    - destruct (Z.eq_dec lw 0) as [Zero|NZ].
+      + exists (firstn 4 lines), false. split; [right; auto|]. split; [apply base_safe|]. split.
+        * unfold answer. destruct (lower_range_on _ _ _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ H) Root)
           as [[_ ->]|[Range _]]; [reflexivity|lia].
-      + pose proof (base_decides v target) as D. fold lw in D. rewrite Zero in D. exact D.
-    - destruct (retained_check _ _ _ _ _ _ _ cx v n r al (retained_heap _ _ _ _ _ _ _ _ H)
-        Root B M eq_refl Width) as (pass & Eq & D).
-      exists lines, pass. split; [now left|]. split; [|now split].
-      eapply whole_safe; eassumption. }
+        * pose proof (base_decides v target) as D. fold lw in D. rewrite Zero in D. exact D.
+      + destruct (retained_check _ _ _ _ _ _ _ cx v n r al (retained_heap _ _ _ _ _ _ _ _ H)
+          Root B M eq_refl Width) as (pass & Eq & D).
+        exists lines, pass. split; [now left|]. split; [|now split].
+        unfold lines. eapply whole_safe; eassumption. }
   destruct Body as (body & pass & Shape & Safe & Eq & D).
   assert (Prefix : exists rest, lines = body ++ rest).
   { destruct Shape as [->|[-> _]]; [exists []; now rewrite app_nil_r|exists (skipn 4 lines); now rewrite firstn_skipn]. }
@@ -178,7 +190,7 @@ Proof.
   assert (Part : forall P : line -> Prop, Forall P lines -> Forall P body).
   { intros P All. rewrite Prefix in All. now apply Forall_app in All as [All _]. }
   assert (Start : match body with [] => cut pc | _ => false end = false).
-  { destruct Shape as [->|[-> _]]; reflexivity. }
+  { destruct Shape as [->|[-> _]]; destruct side as [[]|]; reflexivity. }
   rewrite <- Start. apply (check_tree v body); [|apply Part, guard_instructions|apply Part, shared_guard|exact Safe|repeat split| |].
   - intros i line At. apply Here. rewrite Prefix, nth_error_app1; [exact At|].
     apply nth_error_Some. congruence.

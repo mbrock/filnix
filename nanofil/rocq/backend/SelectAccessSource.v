@@ -9,16 +9,20 @@ From Backend Require Import Plan Layout Fuse EmitInst Regs SelectLayout SelectWi
 Import ListNotations.
 Local Open Scope Z_scope.
 
-(** Fusion accepts a full heap check only when the next instruction
+Definition prepared_guard q p side n r al old := match side with
+  | None => Let q A (Check 0 n r al) [p]
+  | Some bd => Let q A (HalfCheck bd 0 n r al) [Tmp old;p] end.
+
+(** Fusion accepts a heap check only when the next instruction
     uses its proof, the offset is zero and the processor can encode
     the size and alignment. *)
-Lemma planned_check xs p n r al ac :
-  planned xs (PInst (FFused (Check 0 n r al) ac)) -> access_place ac = AtValue p ->
-  exists q raw, xs = [Let q A (Check 0 n r al) [p];raw] /\
+Lemma planned_check xs p side n r al ac :
+  planned xs (PInst (FFused (Amd64Access.aligned_check side n r al) ac)) -> access_place ac = AtValue p ->
+  exists q old raw, xs = [prepared_guard q p side n r al old;raw] /\
     proven_access Heap raw q (AtValue p) = Some ac /\ supported_check n al /\ access_offset ac = 0.
 Proof.
   intros (fi & sy & payload & reads & F & L) Place.
-  assert (Fi : fi = FFused (Check 0 n r al) ac).
+  assert (Fi : fi = FFused (Amd64Access.aligned_check side n r al) ac).
   { unfold Abi.lower_inst in L. repeat match type of L with
     | (match ?v with _ => _ end) = _ => destruct v
     end; try discriminate; injection L as <- <-; reflexivity. }
@@ -26,42 +30,45 @@ Proof.
   unfold fused_step in Step. match type of Step with
   | (match ?found with _ => _ end) = _ => destruct found as [[[q offset] ptr]|] end.
   - destruct (_ && _) in Step; [|discriminate]. destruct (proven_access _ _ _ _) in Step; discriminate.
-  - unfold fused_inst in Step. repeat match type of Step with
+  - destruct side; cbn [Amd64Access.aligned_check] in Step; unfold fused_inst in Step; repeat match type of Step with
     | (match proven_access ?st ?raw ?q ?ptr with _ => _ end) = _ => destruct (proven_access st raw q ptr) eqn:Access
     | (if ?a && ?b then _ else _) = _ => destruct (a && b) eqn:Good
     | (match ?v with _ => _ end) = _ => destruct v
     end; try discriminate; injection Step; intros; subst.
-    pose proof (proven_place _ _ _ _ Access) as Same. rewrite Place in Same. injection Same as <-.
-    eexists _,_. split; [reflexivity|]. split; [exact Access|].
-    apply andb_true_iff in Good as [Emit Zero]. split; [|now apply Z.eqb_eq].
-    cbn [emitted_check] in Emit. rewrite !andb_true_iff,!orb_true_iff,Z.ltb_lt,Z.leb_le,!Z.eqb_eq in Emit.
-    unfold supported_check. lia.
+    all: pose proof (proven_place _ _ _ _ Access) as Same; rewrite Place in Same; injection Same as <-.
+    all: match goal with
+      | |- context [Let ?q A (Check _ _ _ _) _] => exists q,q
+      | |- context [Let ?q A (HalfCheck _ _ _ _ _) [Tmp ?old;_]] => exists q,old end.
+    all: eexists; split; [reflexivity|]; split; [exact Access|];
+      apply andb_true_iff in Good as [Emit Zero]; split; [|now apply Z.eqb_eq];
+      cbn [emitted_check] in Emit; rewrite !andb_true_iff,!orb_true_iff,Z.ltb_lt,Z.leb_le,!Z.eqb_eq in Emit;
+      unfold supported_check; lia.
 Qed.
 
 (** An ordinary access starts at the check itself. A fused flight
     starts one instruction earlier and uses its own result as the
     checked pointer. Both forms keep the same raw operation. *)
-Lemma selected_check xs e prefix p n r al ac :
+Lemma selected_check xs e prefix p side n r al ac :
   selected_chunk xs e -> access_place ac = AtValue p ->
   (match e with
-   | EPlain _ pi => prefix = [] /\ pi = PInst (FFused (Check 0 n r al) ac)
-   | EFlightFused _ _ d o args lw k a => prefix = [Flight d o args lw] /\
+   | EPlain _ pi => prefix = [] /\ pi = PInst (FFused (Amd64Access.aligned_check side n r al) ac)
+   | EFlightFused _ _ d o args lw k a => side = None /\ prefix = [Flight d o args lw] /\
        k = mkKind n (rights_write r) al /\ a = ac
    end) ->
-  exists q raw, xs = prefix ++ [Let q A (Check 0 n r al) [p];raw] /\
+  exists q old raw, xs = prefix ++ [prepared_guard q p side n r al old;raw] /\
     proven_access Heap raw q (AtValue p) = Some ac /\ supported_check n al /\ access_offset ac = 0.
 Proof.
   intros Pick Place Shape. destruct Pick as [ys i pi Plan|ys zs reads i pi qi e First Second FlightOK].
-  - destruct Shape as [-> ->]. exact (planned_check _ _ _ _ _ _ Plan Place).
+  - destruct Shape as [-> ->]. exact (planned_check _ _ _ _ _ _ _ Plan Place).
   - unfold try_fuse_flight in FlightOK. repeat match type of FlightOK with
     | (match ?v with _ => _ end) = _ => destruct v
     end; try discriminate. injection FlightOK as <-.
-    destruct Shape as (-> & Kind & ->). injection Kind as -> Rights ->.
+    destruct Shape as (-> & -> & Kind & ->). injection Kind as -> Rights ->.
     assert (R : forall s, rights_write s = rights_write r -> s = r) by (intro s; destruct r,s; cbn; congruence).
     apply R in Rights. subst.
     rewrite (plain_chunk _ _ _ (ordinary _ i _ First)).
-    destruct (planned_check _ _ _ _ _ _ Second Place) as (q & raw & -> & Rest).
-    exists q,raw. now split.
+    destruct (planned_check _ _ None _ _ _ _ Second Place) as (q & old & raw & -> & Rest).
+    exists q,old,raw. now split.
 Qed.
 
 (** How do we know that the load uses the pointer we just checked?
@@ -111,13 +118,25 @@ Proof.
   rewrite Eq in Other. contradiction.
 Qed.
 
-Lemma renewal_head allow xs q d n r al tail : forallb (source_check allow) xs = true ->
-  prepared_insts xs = Let q A (Check 0 n r al) [Tmp d] :: tail ->
-  exists prior locs rest, xs = locs ++ renewed q d n r al prior :: rest /\ prepared_insts locs = [] /\
+Definition original_guard q d side n r al prior :=
+  let op := match side with
+    | Some bd => HalfCheck bd 0 n r al
+    | None => renewal_op n r al prior
+    end in Let q A op (map Tmp prior ++ [Tmp d]).
+
+Definition prior_count (side : option bound) (prior : list name) :=
+  match side with Some _ => length prior = 1%nat | None => (length prior <= 2)%nat end.
+
+Lemma renewal_head allow xs q d side n r al old tail : forallb (source_check allow) xs = true ->
+  prepared_insts xs = prepared_guard q (Tmp d) side n r al old :: tail ->
+  exists prior locs rest, xs = locs ++ original_guard q d side n r al prior :: rest /\ prepared_insts locs = [] /\
     forallb (source_check allow) rest = true /\ prepared_insts rest = tail /\
-    (length prior <= 2)%nat /\ (prior <> [] -> allow = true).
+    prior_count side prior /\ (side = None -> prior <> [] -> allow = true).
 Proof.
-  intros All Prep. destruct (source_head _ _ _ _ All Prep) as (locs & j & rest & -> & Empty & More & Tail & Keep & Eq).
+  intros All Prep. destruct side as [bd|].
+  { destruct (original_head _ _ _ _ All Prep I) as (locs & rest & -> & Empty & More & Tail).
+    exists [old],locs,rest. repeat split; auto; discriminate. }
+  cbn [prepared_guard] in Prep. unfold prior_count. destruct (source_head _ _ _ _ All Prep) as (locs & j & rest & -> & Empty & More & Tail & Keep & Eq).
   destruct (prepared_cases j) as [Same|(q' & lo & hi & rights & align & args & Full & Change)].
   - rewrite Same in Eq. subst j. exists [],locs,rest. repeat split; auto; try lia; congruence.
   - rewrite Full in Eq. injection Eq; intros; subst. inversion Change; subst; try discriminate.

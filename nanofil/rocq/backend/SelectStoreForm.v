@@ -38,6 +38,7 @@ Definition store_ok x p ptr delta n al d w :=
   | _,_,_,_,_ => false end.
 
 Definition store_item x e := match e with
+  | EPlain _ (PInst (FFused (HalfCheck _ 0 n Write al) (AStore w 0 d (AtValue (Tmp p)))))
   | EPlain _ (PInst (FFused (Check 0 n Write al) (AStore w 0 d (AtValue (Tmp p))))) =>
       store_ok x p p None n al d w
   | EFlightFused _ _ ptr Add [FAddress (Tmp p); FValue delta] (LowerOf (Tmp base)) ck
@@ -48,21 +49,22 @@ Definition store_item x e := match e with
 
 Definition fam_store := access_family true store_item.
 
-Lemma store_shape x e : store_item x e = true -> exists p ptr delta n al d w,
+Lemma store_shape x e : store_item x e = true -> exists p ptr delta side n al d w,
   store_ok x p ptr delta n al d w = true /\
-  (forall b, reinst_lines (context x) b e = checked_lines (context x) p delta n Write al (rraw_store (context x) w d)) /\
-  forall xs, selected_chunk xs e -> exists q, xs = prefix p ptr delta ++
-    [Let q A (Check 0 n Write al) [Tmp ptr]; RawStore w 0 d (Tmp q)] /\ Amd64Checks.supported_check n al.
+  (forall b, reinst_lines (context x) b e = checked_lines (context x) p delta side n Write al (rraw_store (context x) w d)) /\
+  forall xs, selected_chunk xs e -> exists q old, xs = prefix p ptr delta ++
+    [prepared_guard q (Tmp ptr) side n Write al old; RawStore w 0 d (Tmp q)] /\ Amd64Checks.supported_check n al.
 Proof.
   unfold store_item. repeat match goal with |- (match ?v with _ => _ end) = _ -> _ => destruct v; try discriminate end.
   all: try match goal with ck : check_kind |- _ => destruct ck as [width [] alignment]; cbn [ck_size ck_write ck_align] end.
   all: try (rewrite !andb_true_iff, !name_eqb_true; intros [[[-> ->] WriteOK] Good]; try discriminate WriteOK).
   all: try intro Good.
   all: lazymatch type of Good with store_ok _ ?p ?ptr ?delta ?n ?al ?d ?w = true =>
-    exists p,ptr,delta,n,al,d,w; split; [exact Good|]; split;
-    [intro b; try reflexivity; unfold checked_lines; cbn [reinst_lines rpinst_lines access_place rflight_load]; rewrite ?app_assoc; reflexivity|];
-    intros xs Pick; destruct (selected_check xs _ (prefix p ptr delta) (Tmp ptr) n Write al
+    let side := match goal with |- context [FFused (HalfCheck ?bd _ _ _ _) _] => constr:(Some bd) | _ => constr:(@None bound) end in
+    exists p,ptr,delta,side,n,al,d,w; split; [exact Good|]; split;
+    [intro block_name; try reflexivity; unfold checked_lines; cbn [reinst_lines rpinst_lines access_place rflight_load]; rewrite ?app_assoc; reflexivity|];
+    intros xs Pick; destruct (selected_check xs _ (prefix p ptr delta) (Tmp ptr) side n Write al
       (AStore w 0 d (AtValue (Tmp ptr))) Pick eq_refl ltac:(repeat split; try congruence))
-      as (q & raw & Eq & Access & Size & _); rewrite (store_source _ _ _ _ _ Access) in Eq; now exists q
+      as (q & old & raw & Eq & Access & Size & _); rewrite (store_source _ _ _ _ _ Access) in Eq; now exists q,old
   end.
 Qed.

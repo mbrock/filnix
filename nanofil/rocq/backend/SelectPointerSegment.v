@@ -29,7 +29,7 @@ Theorem pointer_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge 
   let l := cursor f st locals cs b ins j m fuel in
   let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
   let reads := flat_map (pointer_load_effect (rc_cx rc) b index) [AuxRead;LowerResolve;AddressRead] in
-  let tail := reads ++ rflight_store rc d in let lines := checked_lines rc p delta 8 Read 8 tail in
+  let tail := reads ++ rflight_store rc d in let lines := checked_lines rc p delta None 8 Read 8 tail in
   let base := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> rc_framed rc = true ->
@@ -64,14 +64,15 @@ Proof.
   set (v := get_reg S64 (home_register src) u).
   assert (Fits : raw_address v 0 = v) by (unfold raw_address; rewrite Z.add_0_r; apply Z.mod_small, get_reg_range).
   pose proof (access_path ge md f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
-    8 Read 8 [] w c K ro arrays u base ltac:(split; [cbn; lia|contradiction]) (retained_heap _ _ _ _ _ _ _ _ H) Root) as Path.
-  refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p src off delta amount cap 8 Read 8 pc tail
-    Built Labels X Frame Kind Ready Stack H Root Link Src Index Slot Access Start _ _ Here Inside _ _).
+    None 8 Read 8 [] w c K ro arrays u base ltac:(split; [cbn; lia|contradiction]) (retained_heap _ _ _ _ _ _ _ _ H) Root
+    Offset Gap Skip Fold Input Lower Fits ltac:(lia) Q U Ghost Inventory) as [_ Path].
+  refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p src off delta amount cap None 8 Read 8 pc tail
+    Built Labels X Frame Kind Ready Stack H Root Link Src Index Slot Access Start I _ _ Here Inside _ _).
   - unfold supported_check. intuition lia.
   - discriminate.
-  - intros why Fail. exact (Path _ Offset Gap Skip Fold Input Lower Fits ltac:(lia) Q U Ghost Inventory Fail).
+  - intros why Fail. exact (Path _ Fail).
   - intros i s Pass Placed End Bytes Map Addr Base Keep.
-    destruct (Path ok Offset Gap Skip Fold Input Lower Fits ltac:(lia) Q U Ghost Inventory Pass) as (last & Reach & Only & Value).
+    destruct (Path ok Pass) as (last & Reach & Only & Value).
     assert (Use : In p (next_uses (lf_at (lc_frame l)))).
     { unfold l,ins,check. destruct delta; [now left|]. cbn [folded] in Fold. subst ptr. now left. }
     assert (Len : length tail = 19%nat).

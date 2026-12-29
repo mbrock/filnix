@@ -10,18 +10,18 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectRep SelectFile Gimso EmitInst SelectRetained SelectScalar SelectFragment SelectFootprint Emit
   Amd64Compiled Amd64StaticUsesLines Amd64Survives Amd64Labels Amd64AuditCompiler
   Amd64EmitListing SelectLayout SelectDriver SelectWindows SelectReport SelectGuard
-  SelectAccessSetup SelectMoves SelectLet.
+  SelectAccessSetup SelectMoves SelectLet SelectHalf.
 From Backend Require Amd64NativeReuseSetup.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope nat_scope.
 
-Definition checked_lines rc p delta n r al tail :=
+Definition checked_lines rc p delta side n r al tail :=
   address_lines rc p delta ++ rlower_load rc (Tmp p) "rcx"%string ++
-  guard_lines (rc_cx rc) None n r al ++ tail.
+  guard_lines (rc_cx rc) side n r al ++ tail.
 
 Theorem checked_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
-    w c entry first l u K ro arrays p src off delta amount cap n r al pc tail :
+    w c entry first l u K ro arrays p src off delta amount cap side n r al pc tail :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> rc_framed (context x) = true ->
   In (mkKind n (rights_write r) al) (access_check_kinds (pl_blocks (lowered x))) ->
@@ -29,13 +29,14 @@ Theorem checked_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge 
   let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
   let addr := raw_address (get_reg S64 (home_register src) u) amount in
   let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
-  let lines := checked_lines rc p delta n r al tail in
+  let lines := checked_lines rc p delta side n r al tail in
   let answer := access_res (lc_mem l) addr cap n r al in
   FileCall.ready md c -> (limit (call_machine c) <= stack u <= stack (call_machine c))%Z ->
   retained_on w md c l u K ro arrays -> lower_on K (lc_mem l) ro u lw cap -> linked_lower rt ro lw cap ->
   nm_find p (rc_reg rc) = Some src -> offset_at rc u delta amount ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry (lc_mem first) u off S64 Read ->
   lreachable ge lo first l ->
+  (match side with None => True | Some bd => tests_free bd r /\ half_agrees bd (lc_mem l) addr n cap r al end) ->
   supported_check n al -> tail <> [] -> placed_at (output_lines os) pc lines ->
   (forall j, pc < j < pc + List.length lines -> cut j = false) ->
   (forall why, answer = Some (RTrap why) -> exists last, lreachable ge lo l last /\
@@ -46,17 +47,17 @@ Theorem checked_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge 
     (forall pm s st, body pm rc s st u -> body pm rc s st t) -> run false l j t) ->
   run false first pc u.
 Proof.
-  intros Built Unique X Frame Kind rc cut run addr lw lines answer Ready Range H Root Link Reg Imm Slot Access Start N Nonempty Here Inside Fail Pass.
-  set (guard := guard_lines (rc_cx rc) None n r al).
+  intros Built Unique X Frame Kind rc cut run addr lw lines answer Ready Range H Root Link Reg Imm Slot Access Start Evidence N Nonempty Here Inside Fail Pass.
+  set (guard := guard_lines (rc_cx rc) side n r al).
   refine (setup_segment a c lo first entry rc p src delta amount off u hs ge cut rep pc (guard ++ tail) l
-    Reg Imm Slot Access Start Here _ Inside _); [discriminate|].
+    Reg Imm Slot Access Start Here _ Inside _); [destruct side as [[]|]; discriminate|].
   intros Len Placed A B. destruct (Amd64NativeReuseSetup.placed_split _ _ _ _ Placed) as [Guard Payload].
   set (v := set_reg S64 RCX lw (set_reg S64 RAX addr u)).
   change (get_reg S64 RAX v = addr) in A. change (get_reg S64 RCX v = lw) in B.
   change (List.length lines = S (S (List.length (guard ++ tail)))) in Len. rewrite length_app in Len.
-  rewrite <- B in Root,Link. unfold answer in Pass,Fail. rewrite <- A in Pass,Fail.
-  refine (guard_segment a c lo l hs ge cut rep w md u K ro arrays v cap (rc_cx rc) n r al _
-    H eq_refl eq_refl Root Link N Guard _ _ _).
+  rewrite <- B in Root,Link. unfold answer in Pass,Fail. rewrite <- A in Pass,Fail,Evidence.
+  refine (guard_segment a c lo l hs ge cut rep w md u K ro arrays v cap (rc_cx rc) side n r al _
+    H eq_refl eq_refl Root Link N Evidence Guard _ _ _).
   - intros j Bounds. apply Inside. fold guard in Bounds. lia.
   - intros t Keep Ok. fold guard. rewrite Inside by (assert (0 < List.length tail) by (destruct tail; [contradiction|cbn; lia]); lia).
     pose proof Keep as (Bytes & Map & Regs).
