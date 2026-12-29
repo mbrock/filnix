@@ -12,18 +12,85 @@ let
   certirocq = import ./certirocq-anf.nix { inherit pkgs; };
   inherit (certirocq) rocq ocamlPackages;
   inherit (pkgs.lib) fileset;
+  # Only the executable compiler modules imported by Drive.v, Tap.v and
+  # anf-lower belong in this fileset, so proof-only edits under
+  # rocq/backend/ or rocq/theories/ do not invalidate backend.wasm.
+  coreFiles = map (f: ../rocq/theories/core/${f}.v) [
+    "Cfg"
+    "IRNotation"
+    "Ieee"
+    "IndexedEvidence"
+    "Maps"
+    "Memory"
+    "Ops"
+    "Run"
+    "Runtime"
+    "Semantics"
+    "Syntax"
+    "Term"
+    "Transport"
+    "ValidFast"
+    "Validate"
+    "Values"
+  ];
+  backendFiles = map (f: ../rocq/backend/${f}.v) [
+    "Abi"
+    "Amd64Machine"
+    "Amd64Memory"
+    "Amd64Step"
+    "Amd64Word"
+    "Asm"
+    "CheckGuard"
+    "CheckHoist"
+    "CheckRenew"
+    "CheckReuse"
+    "Checks"
+    "Compile"
+    "Copy"
+    "Elf"
+    "Emit"
+    "EmitData"
+    "EmitInst"
+    "EmitModule"
+    "EmitObject"
+    "EmitOps"
+    "EmitThunk"
+    "Encode"
+    "Escape"
+    "FrameSlots"
+    "FreshChecks"
+    "Fuse"
+    "HalfCheck"
+    "IrTerm"
+    "IrText"
+    "Layout"
+    "Liveness"
+    "Nfb"
+    "NfbTerm"
+    "Order"
+    "Pizlonate"
+    "Plan"
+    "PlanTerm"
+    "Promote"
+    "Regs"
+    "Schedule"
+    "TermCfg"
+    "Text"
+  ];
   src = fileset.toSource {
     root = ../.;
     fileset =
       fileset.difference
-        (fileset.unions [
-          ../anf/lower
-          ../anf/rx
-          ../anf/backend/Drive.v
-          ../anf/backend/Tap.v
-          ../rocq/theories
-          ../rocq/backend
-        ])
+        (fileset.unions (
+          [
+            ../anf/lower
+            ../anf/rx
+            ../anf/backend/Drive.v
+            ../anf/backend/Tap.v
+          ]
+          ++ coreFiles
+          ++ backendFiles
+        ))
         (
           fileset.unions [
             ../anf/lower/tests
@@ -32,15 +99,13 @@ let
             ../anf/lower/wasm
             ../anf/lower/shell.nix
             ../anf/lower/README.md
-            ../rocq/theories/logic
-            ../rocq/backend/tests
-            ../rocq/backend/crane
           ]
         );
   };
 in
 pkgs.runCommandCC "nanofil-anf-backend-wasm"
   {
+    passthru = { inherit certirocq; };
     nativeBuildInputs = [
       rocq.rocq-core
       ocamlPackages.ocaml
@@ -58,6 +123,19 @@ pkgs.runCommandCC "nanofil-anf-backend-wasm"
     cp -r ${src} nanofil
     chmod -R u+w nanofil
     cd nanofil
+
+    # Keep rocq/backend/Makefile and _RocqProject out of src: they change on
+    # every new proof module, while this build only needs the compiler files.
+    printf '%s\n' \
+      'FLAGS = -R ../theories Nanofil -R . Backend' \
+      'SOURCES = $(wildcard *.v)' \
+      'MODEL = $(wildcard ../theories/core/*.v)' \
+      '.deps: $(SOURCES) $(MODEL)' \
+      $'\trocq dep $(FLAGS) $(MODEL) $(SOURCES) >$@ 2>/dev/null' \
+      '%.vo: %.v' \
+      $'\trocq compile $(FLAGS) $<' \
+      '-include .deps' \
+      > rocq/backend/Makefile
 
     export ROCQPATH=${certirocq}/lib/coq/9.3/user-contrib:${rocq.stdlib}/lib/coq/9.3/user-contrib''${COQPATH:+:$COQPATH}''${ROCQPATH:+:$ROCQPATH}
     unset COQPATH
