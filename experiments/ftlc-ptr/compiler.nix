@@ -405,6 +405,8 @@ ftlc.overrideAttrs (
     preBuild = ''
       export FTLC_NOCACHE=1
       CXX=${ftlc}/bin/ftlc
+      substituteInPlace src/driver/main.cpp --replace-fail 'o.quote_count = u32(o.quote_dirs.size());' \
+        'o.quote_count = u32(o.quote_dirs.size()); o.system_dirs.push_back("${./include}");'
       cp ${./pizlo.cpp} src/ir/pizlo.cpp
       cp ${./runtime.c} src/rt/runtime/pizlo.c
       cp ${./cxx.c} src/rt/runtime/pizlo_cxx.c
@@ -472,6 +474,7 @@ ftlc.overrideAttrs (
             done
             for opt in -O0 -O3; do
               checked ${./stack.c} overflow past-end underflow cast oversized
+              checked ${./stdfil.c} overrun forged readonly overflow freed free-table
               checked ${./pointers.c}
               mode=--pizlo-stress checked ${./callbacks.c} null-call cast-call data-call signature offset-call \
                 code-load indirect-code-load result-end sort-end sort-overflow search-overflow byte-write void-null \
@@ -850,7 +853,7 @@ ftlc.overrideAttrs (
       for pair in "jumps:${./jumps.c}" "pointers:${./pointers.c}" "callbacks:${./callbacks.c}" \
                   "objects:${./objects.c}" "stack:${./stack.c}" "libc:${./libc.c}" \
                   "posix:${./posix.c}" "directories:${./directories.c}" "calendar:${./calendar.c}" \
-                  "varargs:${./varargs.c}"; do
+                  "varargs:${./varargs.c}" "stdfil:${./stdfil.c}"; do
         name=''${pair%%:*}
         src=''${pair#*:}
         "$out/bin/ftlc" --pizlo-object -O3 "$src" -o "$name.o"
@@ -864,9 +867,11 @@ ftlc.overrideAttrs (
           case "$name" in
             libc|varargs) (cd "$run" && printf x | "$bin" >/dev/null) ;;
             posix)        (cd "$run" && PZ_TEST=Abc "$bin" >/dev/null) ;;
-            jumps)
+            jumps|stdfil)
               (cd "$run" && "$bin" >/dev/null)
-              for n in $(seq 1 25); do
+              faults=25
+              if [ "$name" = stdfil ]; then faults=6; fi
+              for n in $(seq 1 "$faults"); do
                 args=()
                 for _ in $(seq 1 "$n"); do args+=(x); done
                 status=0

@@ -21,9 +21,9 @@ import nixpkgs {
   crossOverlays = [
     (final: prev: {
       ftlc = final.stdenv.cc.cc;
-      # Keep upstream Nixpkgs recipes for the three packages that Fil-C's
-      # ports.nix replaces with filcc-glibc-only builds (zptrtable / -yolo-assembler)
-      # so ftlc-ports can layer FTLC's ports cleanly on top.
+      # Fil-C's OpenSSL recipe uses native assembly. The checked Python
+      # patches target 3.14 rather than Fil-C's 3.12. Keep the Nixpkgs
+      # Perl version until Fil-C's 5.40 port passes the static build.
       _filFtlcUpstream = {
         inherit (prev)
           openssl

@@ -344,7 +344,7 @@ index 54d8572..df339eb 100644
 +            if (auto it = runtime_.find(name); it != runtime_.end() && it->second->referenced)
 +                prog_.roots.push_back(rt(pizlo_libc(name)));
 +        drain_lazy();
-+        for (const char* name : {"fstat", "stat", "lstat", "remove", "strerror", "perror", "mkdir", "mkfifo",
++        for (const char* name : {"__ftlc_bound", "__ftlc_flags", "fstat", "stat", "lstat", "remove", "strerror", "perror", "mkdir", "mkfifo",
 +                                 "flockfile", "funlockfile", "getc_unlocked", "wctype",
 +                                 "shmget", "shmat", "shmdt", "socketpair", "bind", "connect", "accept", "getsockname", "getpeername",
 +                                 "setsockopt", "getsockopt", "send", "recv", "sendto", "recvfrom", "__pz_poll", "select",

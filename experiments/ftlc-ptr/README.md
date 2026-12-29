@@ -166,6 +166,26 @@ The checked command cannot install its signal handlers. An interrupt can
 therefore leave an incomplete output file. Use a pipe or keep the input
 with `-k` when trying the file commands.
 
+## Which parts of stdfil.h work?
+
+Checked FTLC supplies its own [stdfil.h](include/stdfil.h) for both collectors.
+For example, `zmkptr(p, address)` pairs the new address with the capability
+of `p`. It cannot grant access to another allocation, even if the address
+points into that allocation. `zhasvalidcap` tests whether the capability is
+live. `zinbounds` also checks whether the address names a byte in the object.
+
+The [test program](stdfil.c) shows how to tag pointers, check buffers and
+keep pointers alive across collection. A `zptrtable` assigns an integer
+handle to a pointer. A `zexact_ptrtable` uses the address itself. After a
+free, the former returns null and the latter returns the address without a
+capability. Both tables store checked pointers and scan entries on insertion.
+
+This is a source compatibility subset. Assertions trap without Fil-C's
+formatted diagnostics. FTLC copies pointer shadows in `zmemmove` but makes
+no separate guarantee against dead copy elimination. Weak tables and
+finalizers need collector support. Fil-C's native assembly calls and
+closures use a calling convention FTLC does not implement.
+
 ## How the checks work
 
 The [pass](pizlo.cpp) pairs each pointer with a capability that identifies

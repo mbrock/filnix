@@ -984,6 +984,25 @@ unsigned long __pz_collect(struct __pz_thread *t) {
 // Checked calls acquire a hidden thread and target __pz_collect instead.
 unsigned long __ftlc_collect(void) { return 0; }
 
+// Checked calls use the ordinary OS wrapper ABI. Only the hidden lower
+// selects a header. The supplied address never changes the capability.
+void *__ftlc_bound(void *p, unsigned long address, int which) { __builtin_trap(); }
+int __ftlc_flags(void *p) { __builtin_trap(); }
+
+void *__pz_os___ftlc_bound(void *p, unsigned long address, int which, void *lower, void **result) {
+    *result = lower;
+    if (!which) return (void *)address;
+    if (!lower || which < 0) return lower;
+    return ((struct __pz_header *)lower - 1)->upper;
+}
+
+int __pz_os___ftlc_flags(void *p, void *lower) {
+    if (!lower) return 0;
+    unsigned long aux = ((struct __pz_header *)lower - 1)->aux;
+    if (aux & PZ_FLAG_FREE) return 0;
+    return 1 | ((aux & PZ_FLAG_READONLY) && !(aux & PZ_FLAG_FUNC) ? 2 : 0);
+}
+
 // A short read invalidates only the slots it actually overwrote.
 static void __pz_clear(void *lower, void *p, unsigned long n) {
     if (!n || !lower) return;
