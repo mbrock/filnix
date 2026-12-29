@@ -4,7 +4,6 @@
   --accent: #993b24;
   --mint: #98ebd0;
   --gold: #ffcb79;
-  --coral: #ff9f86;
   --sage: #e2f1e9;
   --sand: #f3ead9;
   --gutter: clamp(20px, 6.5vw, 108px);
@@ -70,12 +69,13 @@
   line-height: 1.5;
 }
 
-.ftlc-page p {
+.ftlc-page p,
+.ftlc-page li {
   text-align: left;
   hyphens: none;
   text-wrap: pretty;
   font-size: inherit;
-  line-height: 1.48;
+  line-height: 1.5;
 }
 
 .ftlc-page h2, .ftlc-page h3 {
@@ -114,6 +114,14 @@
   margin: 0;
 }
 
+.prose {
+  max-width: 68ch;
+}
+
+.prose p:last-child {
+  margin-bottom: 0;
+}
+
 /* Band spacing. */
 
 .split,
@@ -122,7 +130,7 @@
 .checked-packages .page-frame,
 .benchmarks .page-frame,
 .paths {
-  padding-block: clamp(48px, 5.6vw, 92px);
+  padding-block: clamp(44px, 5vw, 84px);
 }
 
 /* Opening band. */
@@ -132,7 +140,7 @@
   grid-template-columns: minmax(0, 44fr) minmax(0, 50fr);
   gap: clamp(28px, 4.5vw, 72px);
   align-items: center;
-  font-size: clamp(19px, 1.58vw, 27px);
+  font-size: clamp(19px, 1.52vw, 26px);
   padding-top: 1.8vw;
 }
 
@@ -141,6 +149,10 @@
   font-size: clamp(42px, 5.4vw, 88px);
   line-height: 1.06;
   letter-spacing: -.05em;
+}
+
+.split p:last-child {
+  margin-bottom: 0;
 }
 
 .split a {
@@ -153,11 +165,6 @@
 
 .split a code {
   color: inherit;
-}
-
-.split .jump-links {
-  margin-bottom: 0;
-  font-size: .85em;
 }
 
 .hero-media {
@@ -194,8 +201,8 @@
   font-size: clamp(14px, 1.22vw, 20px);
   line-height: 1.58;
   margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-x: auto;
+  white-space: pre;
 }
 
 .ftlc-page pre code {
@@ -203,25 +210,7 @@
   color: inherit;
 }
 
-.ftlc-page pre b {
-  color: var(--mint);
-  font-weight: 500;
-}
-
-.ftlc-page pre em {
-  color: var(--gold);
-  font-style: normal;
-}
-
-.ftlc-page pre span {
-  color: #9cb5c2;
-}
-
-.ftlc-page pre + p {
-  margin-top: 1em;
-}
-
-/* Band 2: Try packages (warm ivory, isometric recipe rows). */
+/* Band 2: Try it in one command (warm ivory, isometric recipe rows). */
 
 .packages > p {
   max-width: 68ch;
@@ -230,7 +219,7 @@
 
 .recipe {
   display: grid;
-  grid-template-columns: 7fr 34fr 52fr;
+  grid-template-columns: 7fr 36fr 50fr;
   align-items: center;
   border-top: 1px solid #13293a36;
   padding-block: 1.45em;
@@ -274,30 +263,7 @@
   --right: #d97742;
 }
 
-.coral-box {
-  --top: #ffc2b0;
-  --left: #ee8a71;
-  --right: #b94a28;
-}
-
-/* Shared two-column pair layout. */
-
-.pair {
-  display: grid;
-  grid-template-columns: minmax(0, 44fr) minmax(0, 51fr);
-  column-gap: 5%;
-  align-items: start;
-}
-
-.pair > * {
-  min-width: 0;
-}
-
-.pair p:last-child {
-  margin-bottom: 0;
-}
-
-/* Band 3: Checked FTLC architecture (soft mint-sage). */
+/* Band 3: How checked FTLC works (soft mint-sage). */
 
 .checked-arch {
   background: var(--sage);
@@ -308,8 +274,15 @@
   margin-bottom: 1.7em;
 }
 
-.checked-arch .pair {
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 46fr) minmax(0, 49fr);
+  column-gap: 5%;
   align-items: start;
+}
+
+.pair > * {
+  min-width: 0;
 }
 
 .arch-figure {
@@ -361,81 +334,20 @@
   text-align: left;
 }
 
-.bundles {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.8em 5%;
-  margin-top: 2.2em;
+.caveat {
+  max-width: 68ch;
+  margin: 1.8em 0 0;
+  padding-top: 1.3em;
+  border-top: 1px solid #13293a30;
 }
 
-.bundles > div {
-  border-top: 1px solid #13293a36;
-  padding-top: 1.25em;
-  min-width: 0;
-}
-
-.bundles h3 {
-  margin-bottom: .35em;
-}
-
-.bundles p:last-child {
-  margin-bottom: 0;
-}
-
-/* Band 4: Checked packages & work in progress (warm sand). */
+/* Band 4: What runs checked today (warm sand). */
 
 .checked-packages {
   background: var(--sand);
 }
 
-.checked-packages .lead {
-  max-width: 68ch;
-}
-
-.pkg-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1.8em 3.5%;
-  margin-top: 2em;
-}
-
-.pkg-card {
-  border-top: 1px solid #13293a40;
-  padding-top: 1.15em;
-  min-width: 0;
-}
-
-.pkg-card h3 {
-  margin-bottom: .3em;
-}
-
-.pkg-card p {
-  font-size: .94em;
-  margin-bottom: 0;
-}
-
-.in-progress {
-  margin-top: 2.4em;
-  padding-top: 1.6em;
-  border-top: 1px solid #13293a40;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  gap: 1.6em 5%;
-}
-
-.in-progress > div {
-  min-width: 0;
-}
-
-.in-progress h3 {
-  margin-bottom: .35em;
-}
-
-.in-progress p:last-child {
-  margin-bottom: 0;
-}
-
-/* Band 5: Benchmarks (deep ink, matching .campaigns). */
+/* Band 5: How fast is it? (deep ink, matching .campaigns). */
 
 .benchmarks {
   background: var(--ink);
@@ -450,29 +362,10 @@
   color: var(--gold);
 }
 
-.benchmarks .lead {
-  max-width: 68ch;
-  margin-bottom: 2em;
-}
-
-.bench-block + .bench-block {
-  margin-top: 2.8em;
-  padding-top: 2.4em;
-  border-top: 1px solid #ffffff2e;
-}
-
-.bench-block h3 {
-  font-size: clamp(22px, 2.1vw, 32px);
-  margin-bottom: .45em;
-}
-
-.bench-block > p {
-  max-width: 68ch;
-}
-
 .table-scroll {
   overflow-x: auto;
-  margin: 1.2em 0 1.4em;
+  margin: 1.8em 0 1.4em;
+  max-width: 52rem;
 }
 
 .benchmarks table {
@@ -494,7 +387,7 @@
 
 .benchmarks th, .benchmarks td {
   border-bottom: 1px solid #ffffff29;
-  padding: .6em .7em .6em 0;
+  padding: .62em .75em .62em 0;
   text-align: end;
   color: var(--paper);
   vertical-align: middle;
@@ -522,115 +415,28 @@
   font-weight: 650;
 }
 
-.benchmarks td.dim {
-  color: #8ca5b2;
-}
-
-.bar-cell {
-  min-width: 9rem;
-}
-
-.bar-track {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: .55em;
-}
-
-.bar {
-  display: inline-block;
-  height: .52em;
-  border-radius: 3px;
-  background: var(--mint);
-}
-
-.bar.gold {
-  background: var(--gold);
-}
-
-.bar.muted {
-  background: #61899c;
-}
-
-.bench-notes {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 1.6em 5%;
-  margin-top: 1.6em;
-}
-
-.bench-notes > div {
-  border-top: 1px solid #ffffff38;
-  padding-top: 1.1em;
-  min-width: 0;
-}
-
-.bench-notes h4 {
-  margin: 0 0 .35em;
-  font-size: 1.08em;
-  color: var(--gold);
-}
-
-.bench-notes p {
-  font-size: .92em;
-  margin-bottom: 0;
-}
-
-.timings {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2.2em 5%;
-  margin: 1.2em 0 1.4em;
-}
-
-.timings > div {
-  min-width: 0;
-  overflow-x: auto;
-}
-
 .method-note {
   font-size: .88em !important;
   color: #c2d4dc;
   max-width: 72ch;
-}
-
-/* Band 6: Four paths (warm ivory, matching .parts). */
-
-.paths-intro {
-  max-width: 68ch;
-  margin-bottom: 1.8em;
-}
-
-.parts {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 2.2em 5%;
-  align-items: start;
-}
-
-.parts > div {
-  border-top: 1px solid #13293a36;
-  padding-top: 1.2em;
-  min-width: 0;
-}
-
-.parts h3 {
-  font-size: clamp(22px, 2vw, 32px);
-  margin-bottom: .35em;
-}
-
-.parts p {
-  margin-bottom: .7em;
-}
-
-.parts .links {
-  font-size: .92em;
   margin-bottom: 0;
 }
 
-.parts .links a {
-  display: inline-block;
-  margin-right: .95em;
+/* Band 6: Where the pieces live (warm ivory). */
+
+.paths-intro {
+  max-width: 68ch;
+  margin-bottom: 1.2em;
+}
+
+.piece-list {
+  max-width: 68ch;
+  margin: 0;
+  padding-left: 1.25em;
+}
+
+.piece-list li + li {
+  margin-top: .75em;
 }
 
 /* Footer harmony on warm paper. */
@@ -660,13 +466,9 @@
   .recipe > div:first-of-type {
     padding-right: 0;
   }
-  .pair,
-  .timings {
+  .pair {
     grid-template-columns: minmax(0, 1fr);
     gap: 1.8em;
-  }
-  .pkg-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -720,20 +522,6 @@
   .ftlc-page pre {
     padding: .9em;
   }
-  .bundles,
-  .pkg-grid,
-  .in-progress,
-  .bench-notes,
-  .parts {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 1.5em;
-  }
-  .bar-cell {
-    min-width: auto;
-  }
-  .bar {
-    display: none;
-  }
   .benchmarks table {
     font-size: 13px;
   }
@@ -741,7 +529,7 @@
     padding: .55em .55em .55em 0;
   }
   .benchmarks th:first-child {
-    min-width: 7.5em;
+    min-width: 8em;
     padding-right: .75em;
   }
 }
