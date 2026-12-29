@@ -13,10 +13,34 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+(** To check that no proof starts inside a thunk, we can ask about
+    each machine instruction in turn. That makes us compute the same
+    return addresses for every instruction. Instead we compute the
+    addresses once and check each against the whole interval. *)
+Definition clear_span os md pc size :=
+  let stop := (pc + size)%nat in
+  forallb (fun x => forallb (fun j => (j <? pc)%nat || (stop <=? j)%nat)
+    (start os x :: resumes os md x)) (items md).
+
+Lemma clear_span_eq os md pc size : clear_span os md pc size =
+  forallb (fun j => negb (cuts os md j)) (seq pc size).
+Proof.
+  unfold clear_span. apply eq_true_iff_eq. rewrite !forallb_forall. split.
+  - intros All j J. apply in_seq in J. apply negb_true_iff. destruct (cuts os md j) eqn:Cut; [|reflexivity].
+    unfold cuts in Cut. apply existsb_exists in Cut as (x & X & Hit).
+    apply existsb_exists in Hit as (k & K & Eq). apply Nat.eqb_eq in Eq.
+    specialize (All x X). apply forallb_forall with (x:=k) in All; [|exact K].
+    rewrite orb_true_iff,Nat.ltb_lt,Nat.leb_le in All. lia.
+  - intros All x X. apply forallb_forall. intros j J. rewrite orb_true_iff,Nat.ltb_lt,Nat.leb_le.
+    destruct (in_dec Nat.eq_dec j (seq pc size)) as [Inside|Away].
+    + specialize (All j Inside). rewrite (cut_member os md x j X ltac:(destruct J; [left; now symmetry|now right])) in All. discriminate.
+    + assert (~ (pc <= j < pc + size)%nat) by (intro H; apply Away; now apply in_seq). lia.
+Qed.
+
 Definition span os md pc lines :=
   let size := List.length lines in
   if SelectMemoryALU.same_lines (firstn size (skipn pc (output_lines os))) lines
-  then forallb (fun j => negb (cuts os md j)) (seq pc size) else false.
+  then clear_span os md pc size else false.
 
 Definition thunk_spans os md name sig args :=
   let code := output_lines os in let target := entry_symbol (SigNumber sig) (name_text name) in
@@ -33,7 +57,7 @@ Local Open Scope nat_scope.
 Lemma span_spec os md pc lines : span os md pc lines = true -> straight md os pc lines.
 Proof.
   unfold span. destruct (SelectMemoryALU.same_lines _ _) as [Same|]; [|discriminate].
-  intro Clear. split.
+  rewrite clear_span_eq. intro Clear. split.
   - exact (SelectCold.subrows (pc:=0) (xs:=output_lines os) pc lines
       ltac:(intros k line At; exact At) Same).
   - intros j J. apply forallb_forall with (x:=j) in Clear; [now apply negb_true_iff|now apply in_seq].
