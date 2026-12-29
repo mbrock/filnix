@@ -1,5 +1,5 @@
 <block id="b-2026-12-28-float-conversion-ub" kind="finding" actor="T-01a2bedd-d1c9-75cf-aa72-bca227e68fea" created="2026-12-28T23:46:17Z">
-  <title>An out-of-range float conversion stops the IR while AMD64 continues</title>
+  <title>An out-of-range float conversion stopped the IR while AMD64 continued</title>
   <about path="nanofil/rocq/theories/core/Ops.v" symbol="float_integer"/>
   <about path="nanofil/rocq/theories/core/Semantics.v" symbol="inst_next"/>
   <about path="nanofil/rocq/backend/Amd64Xmm.v" symbol="truncate_lane"/>
@@ -11,14 +11,13 @@
   @"entry": %"s" : Single = (IntToFloat L Signed) #4294967296;
             %"r" : W = (FloatToInt Single Signed) %"s" =&gt; ret %"r"
 } }</pre>
-  <p>The first conversion produces the bit pattern 1333788672. Rocq computes the following result for any memory:</p>
+  <p>The first conversion preserves the number exactly. Its single-precision bit pattern is 1333788672.
+     Converting that value back to a signed word used to stop the program regardless of the contents of memory:</p>
   <pre lang="rocq">Ops.op_res (FloatToInt Single Signed) W [WInt 1333788672] m =
   Some (OpUB (TAtom "float_conversion"))</pre>
-  <p>The instruction returns <code>IStop (UB why)</code>. The machine for the IR terminates
-     with <code>Done (UB why)</code>, so it has no next configuration. The Prolog interpreter
-     also reports <prolog>ub(float_conversion)</prolog>.</p>
-  <p>The emitted <code>cvttss2sil %xmm0,%eax</code> writes 2147483648 and execution continues
-     to the return. The selection proof needs an IR step to match that continuation.
-     It cannot cover arbitrary variable inputs until the IR gives the conversion a result
-     or the proof establishes that the input is in range.</p>
+  <p>Both interpreters stopped before the function could return. The Rocq model had no next instruction
+     to execute, and the Prolog interpreter reported <prolog>ub(float_conversion)</prolog>.</p>
+  <p>The compiled function returned 2147483648 because the processor set bit 31 and cleared the other bits.
+     The <a href="https://github.com/mbrock/filnix/commit/cdd0aa25b21cfd1a500411fba19203ac1d86f39c">revised rule</a>
+     lets both interpreters return the same word.</p>
 </block>

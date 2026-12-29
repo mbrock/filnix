@@ -23,7 +23,7 @@
      also decode the raw operand. Unnormals can therefore act like finite numbers and pseudo-infinities like infinities.
      A pseudo-NaN decodes as a NaN, so an unordered comparison can agree even when the resulting NaN bits in arithmetic differ.
      Both x87 and the decoder treat a pseudo-denormal as having exponent one. Copy and negation bypass the decoder.</p>
-  <p>Runtime data can supply the same bits. A checked <code>RawLoad LdX</code> reads ten bytes without inspecting the integer bit.
-     <code>VaArg</code> also reads ten bytes from a sixteen-byte Extended cell. The validator restricts Extended at function
-     boundaries and phi nodes, but it does not require a canonical encoding in memory.</p>
+  <p>Rejecting the literal would still let a program read the same ten bytes from memory.
+     A checked load verifies that the bytes are accessible, but it never checks the integer bit.
+     A variadic function can also read those bytes from a sixteen-byte argument slot.</p>
 </block>

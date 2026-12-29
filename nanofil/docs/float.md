@@ -161,10 +161,12 @@ semantics allow:
   float conditions, `load(x)` and store width `x` (a 10-byte access,
   8-aligned), `va_arg` at x, and data items `item(x, const(Bits))`
   (10 bytes; the frontend pads with `zero(6)`).
-- **Conversions:** `ext(s)` and `ext(d)` to x (exact), `truncx` from x
-  to s or d (rounded), `xtosi`/`xtoui` to w or l (truncated toward zero;
-  a nonfinite input or an out-of-range integer gives `ub(float_conversion)`), and `swtof uwtof sltof
-  ultof` to x (exact for every 64-bit integer).
+- **Conversions:** `ext(s)` and `ext(d)` preserve the value exactly.
+  `truncx` rounds it to single or double precision. `xtosi` and `xtoui`
+  truncate toward zero. Only conversions from Extended to an integer give
+  `ub(float_conversion)` for a nonfinite input or an out-of-range result.
+  `swtof`, `uwtof`, `sltof` and `ultof` convert every 32-bit or 64-bit
+  integer to Extended exactly.
 - **Interpreter:** ieee.pl has the x format with its explicit integer
   bit; results round to nearest even with full 64-bit precision, the
   x87's default control word on Linux. Of two NaN operands the x87

@@ -1,6 +1,7 @@
-(** A shift stages its count in RCX. Division also stages the dividend
-    in RAX. Neither register holds an allocated temporary, so each move
-    leaves the other operand and its [[capability]] available. *)
+(** Loading one operand must leave the other available. The compiler
+    reserves two registers for this purpose. A shift puts its count in
+    RCX, and a division puts its dividend in RAX and divisor in RCX.
+    Neither move overwrites a temporary or its [[capability]]. *)
 
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
