@@ -45,6 +45,8 @@ let
         cat ${./gimso-coverage.v.in} >> Coverage.v
         rocq compile -R "$tree/theories" Nanofil -R "$tree/backend" Backend Coverage.v
         cd extraction
+        mv nanofil_backend.ml original.ml
+        ${pkgs.python3}/bin/python3 ${./gimso-cache.py} < original.ml > nanofil_backend.ml
         sed '/^let report =/,$d' "$tree/backend/extraction/main.ml" > count.ml
         cat ${./gimso-coverage.ml} >> count.ml
         ocamlfind ocamlopt -w -a -package zarith -linkpkg nanofil_backend.mli nanofil_backend.ml count.ml -o $out
