@@ -1184,6 +1184,7 @@ SelectFamilies.v
 SelectWindows.v
 SelectReport.v
 SelectGuard.v
+SelectRenew.v
 SelectAccessSource.v
 SelectAccessStep.v
 SelectLoadLine.v
