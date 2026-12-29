@@ -180,8 +180,9 @@ Qed.
 
 Theorem seed_homes rc u : agrees rt rc c im u ->
   (forall n k h, In (n,k) (pm_temps pm) -> occupies pm n k h ->
-    match h with HGhost _ _ => True | _ => (k = P \/ k = W \/ k = L) /\
-      match h with HSlot d => 8 <= d <= depth rc /\ d mod 8 = 0 | _ => True end end) ->
+    match h with HGhost _ _ => True | HReg _ => k = P \/ k = W \/ k = L
+    | HSlot d => (k = P \/ k = W \/ k = L \/ k = Single \/ k = Double) /\
+      8 <= d <= depth rc /\ d mod 8 = 0 end) ->
   homes pm rc (call_machine c) st u.
 Proof.
   intros A Valid n k h Member Occ. specialize (Valid _ _ _ Member Occ). pose proof (encoded_home h) as Enc.
@@ -205,8 +206,8 @@ Definition spare rc d := slot_test rc d && fits_signed S32 (-d) &&
 
 Definition free_home rc k h := match h with
   | HGhost _ _ => true
-  | _ => match k with W | L | P => true | _ => false end &&
-      match h with HSlot d => spare rc d | _ => true end end.
+  | HReg _ => match k with W | L | P => true | _ => false end
+  | HSlot d => match k with W | L | P | Single | Double => true | _ => false end && spare rc d end.
 
 Definition free_homes rc pm := forallb (fun nk => let '(n,k) := nk in
   free_home rc k (pm_home pm n) && match k with
@@ -352,7 +353,7 @@ Proof.
     + destruct Range as (Low & High & _ & Sep). exact (proj2 (saved_correct rt rc c im Saved Low High Sep) v A).
     + apply (seed_homes rt c im _ _ _ _ _ Init Well (sources_correct _ _ _ _ [] [] Args (fun _ => I)) Params rc v A).
       intros n k h Member Occ. pose proof (free_at _ _ _ _ _ Free Member Occ) as T.
-      destruct h; [| |exact I]; cbn [free_home] in T; apply andb_true_iff in T as [Kind Spare];
-        split; try solve [destruct k; try discriminate; auto].
+      destruct h; [| |exact I]; cbn [free_home] in T; [destruct k; discriminate || auto|].
+      apply andb_true_iff in T as [Kind Spare]. split; [destruct k; discriminate || auto 6|].
       unfold spare,slot_test in Spare. rewrite !andb_true_iff,!Z.leb_le,Z.eqb_eq in Spare. tauto.
 Qed.

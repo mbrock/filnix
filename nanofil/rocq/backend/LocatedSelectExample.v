@@ -532,7 +532,7 @@ Proof.
   - unfold SelectRep.homes. rewrite temps. intros n k h [E|[E|[E|[]]]] Hocc; injection E as <- <-;
       destruct Hocc as [->|[Eq ->]]; try discriminate Eq.
     + change ((P = P \/ P = W \/ P = L) /\ get_reg S64 R10 u = root_word w RDX). auto.
-    + change ((P = P \/ P = W \/ P = L) /\ 8 <= 24 <= depth rc /\ 24 mod 8 = 0 /\
+    + change ((P = P \/ P = W \/ P = L \/ P = Single \/ P = Double) /\ 8 <= 24 <= depth rc /\ 24 mod 8 = 0 /\
         encodes (CCap (authority w RCX)) (SelectRep.contents (initial w) u 24)).
       rewrite Lower, Size. split; [auto|]. split; [lia|]. split; [reflexivity|].
       exact (root_bits _ _ _ _ (entry_roots _ _ Layout RCX (or_introl eq_refl))).

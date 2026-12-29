@@ -221,10 +221,10 @@ Qed.
 
 (** ## The body invariant
 
-    The located store describes physical cells, including cells shared
-    by successive temporaries. A ghost has no physical encoding. We
-    exclude limits, floating point classes and unsplit pointers from
-    physical homes until their representations have separate rules. *)
+    When two temporaries share a stack slot, a write must replace the
+    bits that the next instruction will read. The compiler stores a
+    full word for both Single and Double results. It clears the high
+    half of a Single result before storing it. *)
 
 Definition encodes (c : cell) x :=
   match c with
@@ -291,7 +291,7 @@ Definition homes pm rc s (st : store) v :=
     match h with
     | HGhost _ _ => True
     | HReg r => (k = P \/ k = W \/ k = L) /\ encodes (st h) (get_reg S64 (home_register r) v)
-    | HSlot d => (k = P \/ k = W \/ k = L) /\ 8 <= d <= depth rc /\ d mod 8 = 0 /\
+    | HSlot d => (k = P \/ k = W \/ k = L \/ k = Single \/ k = Double) /\ 8 <= d <= depth rc /\ d mod 8 = 0 /\
         encodes (st h) (contents s v d)
     end.
 

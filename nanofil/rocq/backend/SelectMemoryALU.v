@@ -222,21 +222,21 @@ Proof.
   intros Form Run V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.
     destruct (spill_shape check _ _ _ _ _ Ok) as (half & t & x & y & p & q & -> & -> & -> & _ & _ & _ & _ & Check).
-    split; [destruct half; auto|]. apply no_resumes. unfold emitted. rewrite Act,spill_lines. apply Forall_app. split.
+    split; [left; destruct half; auto|]. apply no_resumes. unfold emitted. rewrite Act,spill_lines. apply Forall_app. split.
     + exact (proj2 (Form _ _ _ _ _ _ _ _ Check)).
     + unfold write_back,slot_store,with_slot. destruct (nm_find d _); [|destruct (slot _ _)]; repeat constructor.
   - intros c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
     destruct (spill_shape check _ _ _ _ _ Ok) as (half & t & x & y & p & q & -> & -> & -> & Unary & Loc & X & Y & Check).
     assert (K : int_class half = W \/ int_class half = L) by (destruct half; auto).
     destruct (operand_value rc x p ge pm st c entry m u half X) as [Left A].
-    { intros n ->. destruct t as [|[]],half; (eapply Input; [reflexivity|now left|exact K]). }
+    { intros n ->. destruct t as [|[]],half; (eapply Input; [reflexivity|now left|now left]). }
     destruct (operand_value rc y q ge pm st c entry m u half Y) as [Right B].
     { intros n ->. destruct t as [|[]],half; try (specialize (Unary eq_refl); discriminate);
-        (eapply Input; [reflexivity|right; now left|exact K]). }
+        (eapply Input; [reflexivity|right; now left|now left]). }
     pose proof (proj1 (Form _ _ _ _ _ _ _ _ Check)) as Nonempty.
     cbn zeta. rewrite spill_lines. split; [intro E; apply app_eq_nil in E; exact (Nonempty (proj1 E))|].
     refine (finish_trace md c entry a ge pl rc f st locals cs b locs rest j m fuel d (int_class half) _ _ u _ _
-      Skip Plan Context K Member Unique (Home Loc) _ _ Nonempty
+      Skip Plan Context (or_introl K) Member Unique (Home Loc) _ _ Nonempty
       (Run c lo (cursor f st locals cs b (Let d (int_class half) (operator t) (arguments t x y)::locs ++ rest) j m fuel)
         rc half t x y _ p q u X Y Unary Left Right Check)).
     + replace (integer_size (int_class half)) with (width half) by (destruct half; reflexivity).

@@ -187,7 +187,7 @@ Proof.
   intros V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.
     destruct (shift_shape _ _ _ _ _ Ok) as (half & kind & x & y & p & q & -> & -> & -> & _).
-    split; [destruct half; auto|]. apply no_resumes. unfold emitted. rewrite Act,shift_lines. apply Forall_app. split.
+    split; [left; destruct half; auto|]. apply no_resumes. unfold emitted. rewrite Act,shift_lines. apply Forall_app. split.
     + apply shift_form.
     + unfold write_back,slot_store,with_slot. destruct (nm_find d _); [|destruct (slot _ _)]; repeat constructor.
   - intros c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
@@ -196,14 +196,14 @@ Proof.
     assert (Classes : op_arg_classes (shift_op kind) (int_class half) = Some [int_class half;W]) by (destruct kind; reflexivity).
     assert (K : int_class half = W \/ int_class half = L) by (destruct half; auto).
     destruct (operand_value rc x p ge pm st c entry m u half X) as [Left A].
-    { intros n E. subst x. exact (Input n _ Classes (or_introl eq_refl) K). }
+    { intros n E. subst x. exact (Input n _ Classes (or_introl eq_refl) (or_introl K)). }
     destruct (operand_value rc y q ge pm st c entry m u true Y) as [Right B].
-    { intros n E. subst y. exact (Input n W Classes (or_intror (or_introl eq_refl)) (or_introl eq_refl)). }
+    { intros n E. subst y. exact (Input n W Classes (or_intror (or_introl eq_refl)) (or_introl (or_introl eq_refl))). }
     destruct (shift_trace a c lo (cursor f st locals cs b (Let d (int_class half) (shift_op kind) [x;y]::locs ++ rest) j m fuel)
       rc kind half x y p q (nm_find d (rc_reg rc)) u X Y Active Left Right) as [Nonempty Run].
     cbn zeta. rewrite shift_lines. split; [intro E; apply app_eq_nil in E; exact (Nonempty (proj1 E))|].
     refine (finish_trace md c entry a ge pl rc f st locals cs b locs rest j m fuel d (int_class half) _ _ u _ _
-      Skip Plan Context K Member Unique (Home Loc) _ _ Nonempty Run).
+      Skip Plan Context (or_introl K) Member Unique (Home Loc) _ _ Nonempty Run).
     + replace (integer_size (int_class half)) with (width half) by (destruct half; reflexivity).
       apply shift_range; [apply input_range|apply count_small].
     + unfold pm,lo in *. destruct kind,half;

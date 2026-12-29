@@ -424,7 +424,7 @@ Proof.
     split; [reflexivity|]. split; assumption.
 Qed.
 
-Lemma single_source xs d k o args : real_head xs -> (k = W \/ k = L) ->
+Lemma scalar_source xs d k o args : real_head xs -> (k = W \/ k = L \/ k = Single \/ k = Double) ->
   prepared_insts xs = [Let d k o args] -> exists tail, xs = Let d k o args :: tail /\ prepared_insts tail = [].
 Proof.
   destruct xs as [|i xs]; [discriminate|]. intros Head Kind E.
@@ -432,11 +432,17 @@ Proof.
   rewrite Step in E. injection E as First Rest. exists xs. split; [|exact Rest].
   unfold prepared_check in First. repeat match type of First with
   | (match ?v with _ => _ end) = _ => destruct v
-  end; try discriminate; injection First as <- <- <- <-; try reflexivity; destruct Kind; discriminate.
+  end; try discriminate; injection First as <- <- <- <-; try reflexivity; destruct Kind as [|[|[]]]; discriminate.
 Qed.
+
+Lemma single_source xs d k o args : real_head xs -> (k = W \/ k = L) ->
+  prepared_insts xs = [Let d k o args] -> exists tail, xs = Let d k o args :: tail /\ prepared_insts tail = [].
+Proof. intros Head Kind. apply scalar_source; tauto. Qed.
 
 Definition source_shape op xs := match op with
   | EPlain _ (PInst (FPlain (Let d (W as k) o args)))
+  | EPlain _ (PInst (FPlain (Let d (Single as k) o args)))
+  | EPlain _ (PInst (FPlain (Let d (Double as k) o args)))
   | EPlain _ (PInst (FPlain (Let d (L as k) o args))) => xs = [Let d k o args]
   | EPlain _ (PInst (FPlain (Flight d o args lw))) => xs = [Flight d o args lw]
   | _ => True end.
@@ -457,7 +463,7 @@ Proof.
        end; try discriminate; injection First as <- <- <- <-; reflexivity. }
   destruct k; try solve [exists xs,[]; now rewrite app_nil_r].
   all: match type of Pick with context [Let _ ?kind _ _] =>
-    destruct (single_source _ d kind o args Head ltac:(auto) (plain_chunk _ _ _ Pick)) as (tail & -> & Empty);
+    destruct (scalar_source _ d kind o args Head ltac:(auto) (plain_chunk _ _ _ Pick)) as (tail & -> & Empty);
     exists [Let d kind o args],tail; split; [reflexivity|now split] end.
 Qed.
 

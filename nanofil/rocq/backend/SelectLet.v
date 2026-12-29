@@ -24,9 +24,11 @@ Proof.
   apply in_map_iff in H as ([s off] & Eq & H). cbn in Eq. subst s. now exists off.
 Qed.
 
-Lemma integer_home md f pl rc n k : validated md -> In (IFunc f) md ->
+Definition scalar_class k := (k = W \/ k = L) \/ (k = Single \/ k = Double).
+
+Lemma scalar_home md f pl rc n k : validated md -> In (IFunc f) md ->
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
-  In (n,k) (function_temps f) -> (k = W \/ k = L) -> In n (materialized f (allocated_blocks pl)) ->
+  In (n,k) (function_temps f) -> scalar_class k -> In n (materialized f (allocated_blocks pl)) ->
   match nm_find n (rc_reg rc) with
   | Some r => pm_home (lo_place (layout_of md) f) n = HReg r
   | None => forall off, slot (rc_cx rc) (KTmp n) = Some off -> pm_home (lo_place (layout_of md) f) n = HSlot off end.
@@ -38,28 +40,34 @@ Proof.
   rewrite Present. destruct (lookup n (function_temps f)) as [t|] eqn:E.
   - destruct (lookup_some_in _ _ _ _ E) as (x & Eq & I). apply name_eqb_true in Eq. subst x.
     pose proof (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ V M) I D) as ->.
-    destruct Kind as [->| ->]; cbn [key_pm_loc]; destruct (nm_find _ _); [reflexivity|intros off ->; reflexivity|reflexivity|intros off ->; reflexivity].
+    destruct Kind as [[->| ->]|[->| ->]]; cbn [key_pm_loc]; destruct (nm_find _ _);
+      try reflexivity; intros off ->; reflexivity.
   - cbn [key_pm_loc]. destruct (nm_find _ _); [reflexivity|intros off ->; reflexivity].
 Qed.
 
 (** A word operand may name a long temporary. The validator rejects
     the reverse conversion and all pointer and proof operands. *)
-Definition readable_as t k := (t = W /\ k = W) \/ (t = L /\ (k = W \/ k = L)).
+Definition readable_as t k := (t = W /\ k = W) \/ (t = L /\ (k = W \/ k = L)) \/
+  (t = Single /\ k = Single) \/ (t = Double /\ k = Double).
 
-Lemma integer_use f n k : (k = W \/ k = L) -> valid_use (temp_defs f) k (Tmp n) = true ->
+Lemma scalar_use f n k : scalar_class k -> valid_use (temp_defs f) k (Tmp n) = true ->
   exists t, In (n,t) (function_temps f) /\ readable_as t k.
 Proof.
   intros Kind. unfold valid_use. destruct (lookup _ _) as [t|] eqn:E; [|discriminate].
-  intro Ok. exists t. split; [|unfold readable_as; destruct Kind as [->| ->]; destruct t; try discriminate; auto].
+  intro Ok. exists t. split; [|unfold readable_as; destruct Kind as [[->| ->]|[->| ->]]; destruct t; try discriminate; auto 6].
   destruct (lookup_some_in _ _ _ _ E) as (x & Eq & I). apply name_eqb_true in Eq. subst x.
   unfold temp_defs in I. unfold function_temps,body_params. destruct (variadic_func f); [|exact I].
   rewrite map_app, <- app_assoc. apply in_app_iff in I. repeat rewrite in_app_iff. tauto.
 Qed.
 
+Lemma integer_use f n k : (k = W \/ k = L) -> valid_use (temp_defs f) k (Tmp n) = true ->
+  exists t, In (n,t) (function_temps f) /\ readable_as t k.
+Proof. intro K. exact (scalar_use f n k (or_introl K)). Qed.
+
 (** Comparisons read both inputs at the comparison width. Extensions
     always start from a W operand, even when their result is long. *)
 Definition operand_class o k := match op_arg_classes o k with Some (t::_) => t | _ => k end.
-Definition integer_size k := match k with W => S32 | _ => S64 end.
+Definition integer_size k := match k with W | Single => S32 | _ => S64 end.
 
 Definition integer_args md d k o args := forall f, valid_inst md (temp_defs f) (Let d k o args) = true ->
   forall n, In (Tmp n) args -> exists t, In (n,t) (function_temps f) /\ readable_as t (operand_class o k).
@@ -116,21 +124,29 @@ Definition free_slots pm rc s u := forall n t off, In (n,t) (pm_temps pm) -> pm_
     Pairing the arguments with their classes also handles a temporary
     that appears at both widths in one instruction. *)
 Definition typed_use o k args n t := exists classes, op_arg_classes o k = Some classes /\
-  In (Tmp n,t) (combine args classes) /\ (t = W \/ t = L).
+  In (Tmp n,t) (combine args classes) /\ scalar_class t.
 
-Lemma typed_arg md f d k o args n t : (k = W \/ k = L) ->
+Lemma typed_arg md f d k o args n t : scalar_class k ->
   valid_inst md (temp_defs f) (Let d k o args) = true -> typed_use o k args n t ->
   In (Tmp n) args /\ exists j, In (n,j) (function_temps f) /\ readable_as j t.
 Proof.
   intros Width Valid (classes & Classes & Pair & Kind).
   assert (Uses : forallb (fun ca => valid_use (temp_defs f) (fst ca) (snd ca)) (combine classes args) = true).
-  { destruct Width as [->| ->]; cbn [valid_inst] in Valid; rewrite Classes in Valid;
+  { destruct Width as [[->| ->]|[->| ->]]; cbn [valid_inst] in Valid; rewrite Classes in Valid;
       apply andb_true_iff in Valid as [_ V]; now apply andb_true_iff in V as [_ V']. }
   clear -Pair Kind Uses. revert classes Pair Uses. induction args as [|v vs IH]; intros [|j js] Pair Uses; try contradiction.
   cbn [combine forallb fst snd] in Uses. apply andb_true_iff in Uses as [First Rest].
   destruct Pair as [Eq|More].
-  - injection Eq as -> ->. split; [now left|now apply integer_use].
+  - injection Eq as -> ->. split; [now left|now apply scalar_use].
   - destruct (IH js More Rest) as [Use Bound]. split; [now right|exact Bound].
+Qed.
+
+Lemma scalar_read pm st n t v x : scalar_class t -> read_temp pm st n t = Some v ->
+  encodes (st (pm_home pm n)) x -> v = WInt (integer_bits t x).
+Proof.
+  intros [K|[->| ->]]; [exact (integer_read _ _ _ _ _ _ K)| |];
+    unfold read_temp; destruct (st _) as [[i| |]|i|]; try discriminate;
+    cbn [encodes integer_bits]; intros [= <-] E; try contradiction; now rewrite E.
 Qed.
 
 Lemma read_home md f pl rc st locals cs b i rest j m fuel c s u eb idx n t ge k :
@@ -144,10 +160,10 @@ Lemma read_home md f pl rc st locals cs b i rest j m fuel c s u eb idx n t ge k 
   has_location rc n = true -> (nm_find n (rc_reg rc) = None -> free_slots pm rc s u) -> integer_input ge pm rc c s m st u n k.
 Proof.
   intros l pm V Plain Keep M P C Block Inst Use Def Compatible Bounds (p & ctx & Plan & Context & Body) Reads Loc Free.
-  assert (Kind : t = W \/ t = L) by (unfold readable_as in Compatible; tauto).
+  assert (Kind : scalar_class t) by (unfold scalar_class; unfold readable_as in Compatible; tauto).
   pose proof (operand_materialized _ _ _ _ _ _ _ _ _ Plain Keep M P C Block Inst Use Def
-    ltac:(destruct Kind as [->| ->]; reflexivity)) as Kept.
-  pose proof (integer_home _ _ _ _ _ _ V M P C Def Kind Kept) as Home.
+    ltac:(destruct Kind as [[->| ->]|[->| ->]]; reflexivity)) as Kept.
+  pose proof (scalar_home _ _ _ _ _ _ V M P C Def Kind Kept) as Home.
   assert (Member : In (n,t) (pm_temps pm)) by (unfold pm,layout_of; rewrite allocated_inventory; exact Def).
   destruct (Reads n t Use Member) as (v & Lookup & Read & _).
   change (read_temp pm st n t = Some v) in Read. fold pm in Home.
@@ -160,21 +176,23 @@ Proof.
     split; [apply slot_accessible; [exact Bounds|exact (Free eq_refl n t off Member Home)|exact BP]|].
     pose proof (body_homes _ _ _ _ _ Body n t (HSlot off) Member (or_introl (eq_sym Home))) as (_ & _ & _ & Bits).
     change (encodes (st (HSlot off)) (contents s u off)) in Bits. rewrite <- Home in Bits.
-    pose proof (integer_read _ _ _ _ _ _ Kind Read Bits) as Eq. subst v.
+    pose proof (scalar_read _ _ _ _ _ _ Kind Read Bits) as Eq. subst v.
     change (lookup n (view pm st) = Some (WInt (integer_bits t (contents s u off)))) in Lookup.
     unfold value_x. rewrite Lookup,BP. unfold contents,at_slot.
     rewrite (read_at_narrower (integer_size k) S64) by (destruct k; cbn; lia).
-    destruct Compatible as [[-> ->]|[-> [->| ->]]]; try reflexivity.
+    destruct Compatible as [[-> ->]|[[-> [->| ->]]|[[-> ->]|[-> ->]]]]; try reflexivity.
     set (x := read_at S64 (bytes u) (stack s - 8 - off)).
     change (Some (WInt (wrap S32 (wrap S32 x))) = Some (WInt (wrap S32 x))). now rewrite wrap_wrap. }
   pose proof (body_homes _ _ _ _ _ Body n t (HReg r) Member (or_introl (eq_sym Home))) as [_ Bits].
   change (encodes (st (HReg r)) (get_reg S64 (home_register r) u)) in Bits.
-  rewrite <- Home in Bits. pose proof (integer_read _ _ _ _ _ _ Kind Read Bits) as Eq. subst v.
+  rewrite <- Home in Bits. pose proof (scalar_read _ _ _ _ _ _ Kind Read Bits) as Eq. subst v.
   change (lookup n (view pm st) = Some (WInt (integer_bits t (get_reg S64 (home_register r) u)))) in Lookup.
   unfold value_x. rewrite Lookup. set (x := regs u (home_register r)).
-  destruct Compatible as [[-> ->]|[-> [->| ->]]].
+  destruct Compatible as [[-> ->]|[[-> [->| ->]]|[[-> ->]|[-> ->]]]].
   - change (Some (WInt (wrap S32 (wrap S32 (wrap S64 x)))) = Some (WInt (wrap S32 x))).
     rewrite wrap_wrap, wrap_narrower by (cbn; lia). reflexivity.
+  - exact (f_equal (fun z => Some (WInt z)) (wrap_narrower S32 S64 x ltac:(cbn; lia))).
+  - exact (f_equal (fun z => Some (WInt z)) (wrap_wrap S64 x)).
   - exact (f_equal (fun z => Some (WInt z)) (wrap_narrower S32 S64 x ltac:(cbn; lia))).
   - exact (f_equal (fun z => Some (WInt z)) (wrap_wrap S64 x)).
 Qed.

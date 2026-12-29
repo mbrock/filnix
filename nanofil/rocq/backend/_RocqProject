@@ -1212,6 +1212,7 @@ SelectThree.v
 SelectStaged.v
 SelectShortcut.v
 SelectLanes.v
+SelectFloat.v
 SelectGoto.v
 SelectPhi.v
 SelectRoutes.v

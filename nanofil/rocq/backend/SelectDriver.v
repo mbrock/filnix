@@ -193,6 +193,8 @@ Definition instruction_at x n eb k op pt := exists b pre g post,
   match op with
   | EPlain _ (PInst (FPlain (Let d (W as k) o args))) => source g = [Let d k o args]
   | EPlain _ (PInst (FPlain (Let d (L as k) o args))) => source g = [Let d k o args]
+  | EPlain _ (PInst (FPlain (Let d (Single as k) o args)))
+  | EPlain _ (PInst (FPlain (Let d (Double as k) o args))) => source g = [Let d k o args]
   | EPlain _ (PInst (FPlain (Flight d o args lw))) => source g = [Flight d o args lw]
   | _ => True end.
 

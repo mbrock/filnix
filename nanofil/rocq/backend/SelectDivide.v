@@ -71,6 +71,25 @@ Definition from_rax half dst := match dst with
   | None => []
   | Some r => [ins "mov" (class_suffix half) [reg (reg_name "a" half);reg (hreg_at r half)]] end.
 
+Lemma deliver_rax {rt code} (a : addresses rt code) c lo l half dst u w result :
+  wrap (width half) result = result -> unchanged u w RAX /\ regs w RAX = result ->
+  trace a c lo l (from_rax half dst) w (delivered u (target_reg dst) result).
+Proof.
+  intros Small [(Bytes & Map & Other) Value].
+  assert (Wide : wrap S64 result = result).
+  { rewrite <- Small. apply wrap_wider. destruct half; cbn; lia. }
+  destruct dst as [r|].
+  - eapply trace_move with (v:=set_reg S64 (home_register r) result w).
+    + rewrite <- Small, <- zero_upper. eapply decoded_move with (i:=IMov (width half) (SReg RAX) (home_register r));
+        [auto|destruct half,r; reflexivity|intros; discriminate|].
+      intro h. cbn [Amd64Step.step source_value]. unfold get_reg. now rewrite Value.
+    + split.
+      * split; [exact Bytes|]. split; [exact Map|]. intros g Obs Ne. rewrite get_set_reg_other by assumption.
+        apply Other; [exact Obs|]. destruct Obs as [->|[->|[h ->]]]; try discriminate. destruct h; discriminate.
+      * cbn [target_reg]. now rewrite get_set_reg_same by easy.
+  - split; [exact (conj Bytes (conj Map Other))|]. unfold get_reg. cbn [target_reg]. now rewrite Value.
+Qed.
+
 Definition divide_core rc sg rem half x y dst :=
   rload rc x (int_class half) "a" ++ rload rc y (int_class half) "c" ++
   division_lines sg rem (int_class half) ++ from_rax half dst.
@@ -105,8 +124,6 @@ Proof.
   fold v in Same. unfold z in Same. rewrite Same in Second.
   eapply trace_app with (mid:=eq s); [eapply trace_move; [exact Second|reflexivity]|]. intros mid <-.
   destruct (division_value sg rem half p q u) as [Eval Small]. fold z result in Eval,Small.
-  assert (Wide : wrap S64 result = result).
-  { rewrite <- Small. apply wrap_wider. destruct half; cbn; lia. }
   eapply trace_app with (mid:=fun w => unchanged u w RAX /\ regs w RAX = result).
   - eapply trace_ordinary; [exact (ordinary_division code sg rem half)|]. intros out Run.
     assert (Size : class_size (int_class half) = Some z) by (destruct half; reflexivity).
@@ -119,16 +136,7 @@ Proof.
     + unfold s,v in Value. rewrite get_set_reg_other in Value by discriminate.
       rewrite !get_set_reg_same,!input_range in Value by (destruct half; cbn; lia).
       rewrite Eval in Value. now injection Value.
-  - intros w [(Bytes & Map & Other) Value]. destruct dst as [r|].
-    + eapply trace_move with (v:=set_reg S64 (home_register r) result w).
-      * rewrite <- Small. unfold z. rewrite <- zero_upper. eapply decoded_move with (i:=IMov (width half) (SReg RAX) (home_register r));
-          [auto|destruct half,r; reflexivity|intros; discriminate|].
-        intro h. cbn [Amd64Step.step source_value]. unfold get_reg. now rewrite Value.
-      * split.
-        -- split; [exact Bytes|]. split; [exact Map|]. intros g Obs Ne. rewrite get_set_reg_other by assumption.
-           apply Other; [exact Obs|]. destruct Obs as [->|[->|[h ->]]]; try discriminate. destruct h; discriminate.
-        -- cbn [target_reg]. now rewrite get_set_reg_same by easy.
-    + split; [exact (conj Bytes (conj Map Other))|]. unfold get_reg. cbn [target_reg]. now rewrite Value.
+  - intros w. apply deliver_rax. exact Small.
 Qed.
 
 (** Both operands reach scratch registers before the first divide
@@ -166,7 +174,7 @@ Proof.
   intros V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.
     destruct (divide_shape _ _ _ _ _ Ok) as (half & sg & rem & x & y & p & q & -> & -> & -> & _).
-    split; [destruct half; auto|]. apply no_resumes. unfold emitted. rewrite Act,divide_lines.
+    split; [left; destruct half; auto|]. apply no_resumes. unfold emitted. rewrite Act,divide_lines.
     unfold divide_core. repeat rewrite Forall_app. repeat split; try apply stage_form.
     + destruct sg,rem,half; repeat constructor.
     + destruct (nm_find d _); repeat constructor.
@@ -178,15 +186,15 @@ Proof.
       by (destruct sg,rem,half; reflexivity).
     assert (K : int_class half = W \/ int_class half = L) by (destruct half; auto).
     destruct (operand_value rc x p ge pm st c entry m u half X) as [Left A].
-    { intros n E. subst x. exact (Input n _ Classes (or_introl eq_refl) K). }
+    { intros n E. subst x. exact (Input n _ Classes (or_introl eq_refl) (or_introl K)). }
     destruct (operand_value rc y q ge pm st c entry m u half Y) as [Right B].
-    { intros n E. subst y. exact (Input n _ Classes (or_intror (or_introl eq_refl)) K). }
+    { intros n E. subst y. exact (Input n _ Classes (or_intror (or_introl eq_refl)) (or_introl K)). }
     destruct (divide_trace a c lo (cursor f st locals cs b (Let d (int_class half) (division_op sg rem) [x;y]::locs ++ rest) j m fuel)
       rc sg rem half x y p q (nm_find d (rc_reg rc)) u X Y Left Right) as [Nonempty Run].
     cbn zeta. rewrite divide_lines. split; [intro E; apply app_eq_nil in E; exact (Nonempty (proj1 E))|].
     destruct (division_value sg rem half p q u) as [Eval Small].
     refine (finish_trace md c entry a ge pl rc f st locals cs b locs rest j m fuel d (int_class half) _ _ u _ _
-      Skip Plan Context K Member Unique (Home Loc) _ _ Nonempty Run).
+      Skip Plan Context (or_introl K) Member Unique (Home Loc) _ _ Nonempty Run).
     + replace (integer_size (int_class half)) with (width half) by (destruct half; reflexivity). exact Small.
     + unfold pm,lo in *. destruct sg,rem,half;
         cbn -[value_x view lo_place read_input Ops.alu] in A,B,Eval |- *; rewrite A,B,Eval; reflexivity.

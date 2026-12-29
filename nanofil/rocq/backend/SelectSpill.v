@@ -113,7 +113,8 @@ Lemma finish_trace md c entry {rt code} (a : addresses rt code) ge pl rc f st lo
   let i := Let d k o args in let l := cursor f st locals cs b (i::locs ++ rest) j m fuel in
   let dst := nm_find d (rc_reg rc) in
   prepared_insts locs = [] -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  (k = W \/ k = L) -> In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
+  ((k = W \/ k = L) \/ ((k = Single \/ k = Double) /\ dst = None)) ->
+  In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
   integer_destination pm rc c entry m u d -> wrap (integer_size k) x = x ->
   inst_step ge (frame_of lo (lc_frame l)) m i = Some (IContinue (put d (WInt x) (view pm st)) locals m) ->
   lines <> [] -> trace a c lo l lines u (delivered u (target_reg dst) x) ->
@@ -122,7 +123,7 @@ Proof.
   intros sy lo pm i l dst Skip P C K M U Home Range Eval Nonempty Run _ Rep post.
   unfold integer_destination in Home. fold dst in Home. destruct lines as [|head tail]; [contradiction|].
   intros pc _. destruct dst as [r|].
-  - cbn [write_back]. rewrite app_nil_r. destruct Home as [Place Saved].
+  - destruct K as [K|[_ Bad]]; [|discriminate]. cbn [write_back]. rewrite app_nil_r. destruct Home as [Place Saved].
     eapply trace_fragment; [exact Nonempty|exact Run|]. intros v Done.
     destruct (write_result md entry ge f pl rc st locals cs b locs rest j m fuel d k o args u u r x
       Skip P C K M U Place Saved Rep eq_refl eq_refl (fun _ B => B) Range Eval)
@@ -140,7 +141,8 @@ Proof.
     pose proof (store_result a c lo l rc entry off v (slot_access_after rc c entry m u v off S64 Write Access Bytes Map BP)) as Store.
     cbn [target_reg] in Value. rewrite BP,Value in Store. eapply trace_move; [exact Store|].
     exact (write_slot_result md c entry ge f pl rc st locals cs b locs rest j m fuel d k o args u v off x
-      Skip P C K M U Place Access Rep Bytes Map (fun s => preserve_body _ _ s _ _ _ (conj Bytes (conj Map Other))) Range Eval).
+      Skip P C ltac:(unfold scalar_class; tauto) M U Place Access Rep Bytes Map
+      (fun s => preserve_body _ _ s _ _ _ (conj Bytes (conj Map Other))) Range Eval).
 Qed.
 
 (** A word operand may come from a long temporary. We read exactly
@@ -160,18 +162,26 @@ Definition allowed rc c m u z src := match src with
 Lemma input_range z src u : wrap z (read_input z src u) = read_input z src u.
 Proof. destruct src; [apply wrap_wrap|apply wrap_small,read_at_range|apply wrap_wrap]. Qed.
 
+Lemma scalar_operand rc arg src ge pm st c entry m u k : scalar_class k -> locate rc arg = Some src ->
+  (forall n, arg = Tmp n -> has_location rc n = true -> integer_input ge pm rc c entry m st u n k) ->
+  allowed rc c m u (integer_size k) src /\ value_x ge (view pm st) k arg =
+    Some (WInt (read_input (integer_size k) src u)).
+Proof.
+  intro K. unfold locate. destruct arg as [n|i|]; try discriminate; intros Eq Input.
+  - specialize (Input n eq_refl). unfold has_location,integer_input in Input.
+    destruct (nm_find n _) as [r|]; [injection Eq as <-; split; [exact I|exact (Input eq_refl)]|].
+    destruct (slot _ _) as [off|]; try discriminate. injection Eq as <-.
+    destruct (Input eq_refl) as (addr & E & _ & Access & Value). injection E as <-. split; [now exists entry|exact Value].
+  - injection Eq as <-. split; [easy|destruct K as [[->| ->]|[->| ->]]; reflexivity].
+Qed.
+
 Lemma operand_value rc arg src ge pm st c entry m u half : locate rc arg = Some src ->
   (forall n, arg = Tmp n -> has_location rc n = true -> integer_input ge pm rc c entry m st u n (int_class half)) ->
   allowed rc c m u (width half) src /\ value_x ge (view pm st) (int_class half) arg =
     Some (WInt (read_input (width half) src u)).
 Proof.
-  unfold locate. destruct arg as [n|i|]; try discriminate; intros Eq Input.
-  - specialize (Input n eq_refl). unfold has_location,integer_input in Input.
-    replace (integer_size (int_class half)) with (width half) in Input by (destruct half; reflexivity).
-    destruct (nm_find n _) as [r|]; [injection Eq as <-; split; [exact I|exact (Input eq_refl)]|].
-    destruct (slot _ _) as [off|]; try discriminate. injection Eq as <-.
-    destruct (Input eq_refl) as (addr & E & _ & Access & Value). injection E as <-. split; [now exists entry|exact Value].
-  - injection Eq as <-. split; [easy|destruct half; reflexivity].
+  replace (width half) with (integer_size (int_class half)) by (destruct half; reflexivity).
+  apply scalar_operand. left. destruct half; auto.
 Qed.
 
 Definition loaded z u r x v := unchanged u v r /\ get_reg z r v = x /\
