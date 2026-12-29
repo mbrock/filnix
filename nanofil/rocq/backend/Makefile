@@ -265,7 +265,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   LocatedFloat LocatedResult LocatedBindings LocatedTyped LocatedSelectExample \
   SelectSegments SelectLayout SelectEdges SelectSegmentsExample Amd64File SelectFile SelectFileExample \
   SelectFailures SelectTotal SelectNames SelectExternal SelectRuntime SelectRuntimePoll SelectPollExample \
-  SelectFragment SelectCopy SelectMoves SelectFlight SelectShift SelectJump SelectReturn SelectEntry SelectInstall SelectHomes SelectCall SelectGate \
+  SelectFragment SelectCopy SelectMoves SelectFlight SelectShift SelectJump SelectReturn SelectEntry SelectInstall SelectHomes SelectPacket SelectCall SelectGate \
   SelectDriver SelectTyped SelectDriverExample SelectRetained SelectPoll SelectEnsure SelectBarrier SelectGetter SelectGetterExample SelectColdEntry SelectHelper SelectCold SelectGetterCall \
   SelectGetterFrame SelectGetterResult SelectGetterRoots SelectGetterForm SelectGetterSetup SelectGetterRun \
   SelectScalar SelectSuspended SelectLiveness LocatedEvidence SelectFlow SelectInv SelectLocal SelectDirect SelectCallee SelectCallRoots SelectInvoke \
