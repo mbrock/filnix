@@ -535,15 +535,6 @@ index 48a27f2..cb3482d 100644
          if (open) {
              if (fp_cands_.size() != func_by_id_.size()) {
                  usize from = fp_cands_.size();
-@@ -1721,7 +1739,7 @@ bool Parser::build_fn_dispatchers() {
-             }
-         }
-         Vec<Func*> merged;
--        if (unit_langs_ && !open && via_base.empty()) {
-+        if (!checked && unit_langs_ && !open && via_base.empty()) {
-             if (info.c_key.empty()) {
-                 Type c_view = plain();
-                 info.c_key = bare(&c_view);
 @@ -1743,7 +1761,7 @@ bool Parser::build_fn_dispatchers() {
              return upcast(v, cls);
          };
@@ -572,7 +563,7 @@ index 48a27f2..cb3482d 100644
          }
          d->rare.own().fp_table.clear();
          auto unknown = [](const Func* f) { return !f->body && f->ty->noproto; };
-@@ -1955,6 +1974,15 @@ bool Parser::build_fn_dispatchers() {
+@@ -1955,6 +1974,24 @@ bool Parser::build_fn_dispatchers() {
          };
          if (table) d->rare.own().fp_table.push_back({0, arm_of(nullptr)});
          for (Func* f : *all) {
@@ -580,9 +571,18 @@ index 48a27f2..cb3482d 100644
 +                Func* def = f;
 +                while (def->link) def = def->link;
 +                if (checked) {
++                    auto matches = [&](Func* target) {
++                        String sig = vt_key(visible_func_type(target));
++                        if (sig == sk) return true;
++                        // C drops pointee qualifiers that C++ retains. Do not
++                        // accept the broader enum conversions of bare().
++                        if (!unit_langs_ || target->cls || info.wrapper) return false;
++                        for (const char* cv : {"~kv", "~k", "~v"})
++                            for (usize a; (a = sig.find(cv)) != String::npos;) sig.erase(a, std::strlen(cv));
++                        return sig == sk;
++                    };
 +                    if (!pizlo_tokens_.contains(func_ids_[f]) || unknown(f) || unknown(def) ||
-+                        interner().name(def->name).starts_with("__pz_") ||
-+                        vt_key(visible_func_type(f)) != sk || vt_key(visible_func_type(def)) != sk) continue;
++                        interner().name(def->name).starts_with("__pz_") || !matches(f) || !matches(def)) continue;
 +                } else if (!def->runtime || def->user_def) continue;
 +            }
              if (table && (open || data_arms || cxx() || f->ty->params.size() - f->hidden == args_end - first)) {

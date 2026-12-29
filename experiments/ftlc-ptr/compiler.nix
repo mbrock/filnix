@@ -732,9 +732,18 @@ ftlc.overrideAttrs (
       # CMake probes the C++ linker even for some C-only builds.
       echo 'int main() { return 0; }' > probe.cpp
       "$out/bin/ftlc" --pizlo-object probe.cpp -o probe.o
+      echo 'int invoke(int (*fn)(const char *)) { return fn("abc"); }' > invoke.c
+      cat > callback.cpp <<'EOF'
+      extern "C" int invoke(int (*fn)(const char *));
+      static int match(const char *p) { return *p != 'a'; }
+      int main() { return invoke(match); }
+      EOF
+      "$out/bin/ftlc" --pizlo-object invoke.c callback.cpp -o callback.o
       for collector in small fugc; do
         "$out/bin/ftlc-ptr-link" "$collector" probe.o probe
         ./probe
+        "$out/bin/ftlc-ptr-link" "$collector" callback.o callback
+        ./callback
       done
 
       for opt in -O0 -O3; do
