@@ -1,6 +1,7 @@
-(** At entry two names can already share a register. Only a bound
-    parameter claims its contents. If no parameter claims a home,
-    the located store takes the bits that the prologue leaves there. *)
+(** A function can reuse an argument register for a temporary. We
+    check which registers and stack slots hold arguments when the
+    function starts. For every other location we keep the bits that
+    the machine left there. *)
 From Stdlib Require Import String List Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64AllocatedHome

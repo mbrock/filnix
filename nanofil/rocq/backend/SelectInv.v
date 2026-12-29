@@ -1,7 +1,7 @@
-(** Each family proves one part of the same simulation. A call starts
-    before the prologue saves any words. A return reaches the caller
-    before the result moves from RDX to its assigned home. The program
-    counter distinguishes these states from ordinary instructions. *)
+(** When a function returns an integer, it leaves the result in RDX.
+    The caller still has to copy it to the register that
+    will hold it. We use the program counter to tell when that copy
+    is pending and when the caller can use the result. *)
 
 From Stdlib Require Import List Bool ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Machine Steps.

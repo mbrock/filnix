@@ -1,8 +1,7 @@
-(** At an instruction boundary the processor has already built the
-    frame and put the arguments in their homes. We relate those homes,
-    the frame and the heap to a located configuration. Entry, exit
-    and the lines inside one instruction need their own intermediate
-    assertions because a move may still be in progress. *)
+(** The compiler assigns each temporary to a register or stack slot.
+    We check that the processor can find each value there when the
+    next instruction needs it. A call must also preserve the words
+    that let the caller recover its stack frame. *)
 
 From Stdlib Require Import List String Bool ZArith Lia.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine

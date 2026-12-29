@@ -1,6 +1,7 @@
-(** The coverage check admits a family only after its entry and every
-    instruction can restore the shared invariant. A constant return
-    exercises both the frame setup and the external return address. *)
+(** We check each function from its first instruction to each return.
+    For every operation the check accepts, we prove that the emitted
+    code accesses only permitted memory and leaves the machine ready
+    to run the next operation. *)
 
 From Stdlib Require Import List Bool String ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
