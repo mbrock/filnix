@@ -156,7 +156,7 @@ Proof.
     rewrite !map_map. apply orb_true_iff in Params as [P|P]; apply andb_true_iff in P as [L Q]; [|exact Q].
     apply equal_prefix; [now apply Nat.eqb_eq|exact Q].
   - cbn [valid_inst] in U. apply andb_true_iff in U as [_ Values].
-    unfold inst_step in E. cases E. injection E as -> <- <-.
+    unfold inst_step, indirect_free, free_return in E. cases E. injection E as -> <- <-.
     match goal with R : indirect_call_conv _ _ _ _ = Some _ |- _ => rename R into Conv end.
     unfold indirect_call_conv in Conv. destruct (Nat.ltb _ _) eqn:Len; [discriminate|].
     destruct (map2_option _ _ _) eqn:Map; [|discriminate].
@@ -472,6 +472,22 @@ Definition write_form i e e' :=
   (inst_temp_defs i = [] /\ e' = e) \/
   exists d k x, inst_temp_defs i = [(d,k)] /\ e' = put d x e /\ form k x.
 
+(** A caller that expects a result from the [[fast-generic-convention|generic entry]]
+    of a void function can read one zero word. A larger result cannot
+    pass the return size check. *)
+Lemma free_form ge g r v args xs e ls m e' ls' m' :
+  indirect_free ge g r args xs e ls m = Some (IContinue e' ls' m') ->
+  write_form (RawCall r v args) e e'.
+Proof.
+  unfold indirect_free. intro H. cases H.
+  match goal with C : indirect_call_conv _ _ _ _ = Some _ |- _ =>
+    unfold indirect_call_conv in C; destruct (Nat.ltb _ _); [discriminate|];
+    destruct (map2_option _ _ _); [|discriminate]; injection C as _ <- end.
+  destruct (same_words _ []); destruct r as [|d k|[|[d k] [|z zs]]]; try destruct k;
+    cbn in H; try discriminate H; injection H as <- <- <-; unfold write_form; cbn; try solve [left; auto].
+  all: right; do 3 eexists; split; [reflexivity|]; split; [reflexivity|]; cbn; try unfold pointer_bound; cbn; lia.
+Qed.
+
 Lemma continue_form ge fr m i e ls m' : canonical_environment ge -> canonical_memory m ->
   bindings (fr_fn fr) (fr_env fr) -> valid_inst (ge_module ge) (temp_defs (fr_fn fr)) i = true ->
   inst_step ge fr m i = Some (IContinue e ls m') -> write_form i (fr_env fr) e.
@@ -479,6 +495,7 @@ Proof.
   intros G M B U H. destruct i.
   1: { destruct (let_form _ _ _ _ _ _ _ _ _ _ G M B U H) as (x & -> & F). right. exists d,k,x. auto. }
   1: { destruct (flight_form _ _ _ _ _ _ _ _ _ _ B U H) as (x & -> & F). right. exists d,P,x. auto. }
+  4: { unfold inst_step in H. cases H. eapply free_form; eassumption. }
   all: unfold inst_step, external_call, store_out in H; cases H; inversion H; subst; left; split; try reflexivity.
   all: destruct outs; try reflexivity; cbn [valid_inst valid_fixed valid_fixed_by fixed_regs] in U;
     repeat rewrite andb_true_iff in U; intuition discriminate.

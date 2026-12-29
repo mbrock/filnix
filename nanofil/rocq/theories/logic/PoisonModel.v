@@ -3144,7 +3144,7 @@ Proof.
   intros ge fr m i o H. destruct i.
   1: destruct (special_let o0) eqn:Es;
        [destruct o0; try discriminate Es | rewrite (inst_step_let _ _ _ _ _ _ _ Es) in H].
-  all: unfold inst_step, external_call, bind_res, store_out in H;
+  all: unfold inst_step, external_call, indirect_free, free_return, bind_res, store_out in H;
     cases H; inversion H; subst;
     intros [Hbad|[Hbad|[retword Hbad]]]; discriminate Hbad.
 Qed.
@@ -3973,7 +3973,7 @@ Proof.
       destruct i.
       1: destruct (special_let o) eqn:Esl;
            [destruct o; try discriminate Esl | rewrite (inst_step_let _ _ _ _ _ _ _ Esl) in Eis].
-      all: unfold inst_step, external_call, bind_res, store_out in Eis;
+      all: unfold inst_step, external_call, indirect_free, free_return, bind_res, store_out in Eis;
         cases Eis; discriminate Eis.
   - left; reflexivity.
   - (* Trap r: ~ ~ refusal r -> r = OutOfMemory \/ r = TooBig *)
@@ -4036,7 +4036,7 @@ Proof.
       destruct i.
       1: destruct (special_let o) eqn:Esl;
            [destruct o; try discriminate Esl | rewrite (inst_step_let _ _ _ _ _ _ _ Esl) in Eis].
-      all: unfold inst_step, external_call, bind_res, store_out in Eis;
+      all: unfold inst_step, external_call, indirect_free, free_return, bind_res, store_out in Eis;
         cases Eis; discriminate Eis.
 Qed.
 

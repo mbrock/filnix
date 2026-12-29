@@ -41,7 +41,7 @@ Proof.
         + destruct (walks_cons _ _ _ _ _ Walk) as (tail & next & Check & _).
           rewrite raw_call_alone in Check. discriminate.
         + injection Eq as <- _. destruct Pair as [(fa & pre & [Cover|Eq] & _) | (_ & r' & q & xs & p & Eq & Q & Pass)];
-            try discriminate. injection Eq as -> -> ->. exact (raw_call_checked _ _ _ _ _ _ _ _ Q Pass). }
+            try discriminate. injection Eq as -> -> ->. exact (raw_call_checked _ _ _ _ _ _ _ _ Free Q Pass). }
     destruct (inst_unchecked_source _ _ _ _ _ Fail)
       as [(q & kc & o & args & -> & Ho) | [(wd & off & v & a & ->) | [(off & v & a & es & ->) |
           [(r & cl & args & ->) | (r & g & args & x & m' & -> & _ & Hf)]]]].

@@ -54,7 +54,7 @@ Proof.
   intros ge fr m i e l m' H. destruct i.
   1: destruct (special_let o) eqn:Es;
        [destruct o; try discriminate Es | rewrite (inst_step_let _ _ _ _ _ _ _ Es) in H].
-  all: unfold inst_step, external_call, bind_res, store_out in H; cases H; inversion H; subst;
+  all: unfold inst_step, external_call, indirect_free, free_return, bind_res, store_out in H; cases H; inversion H; subst;
     reflexivity.
 Qed.
 
@@ -81,7 +81,7 @@ Proof.
   intros ge fr m i q k H. destruct i.
   1: destruct (special_let o) eqn:Es;
        [destruct o; try discriminate Es | rewrite (inst_step_let _ _ _ _ _ _ _ Es) in H].
-  all: unfold inst_step, external_call, bind_res, store_out in H; cases H; inversion H; subst.
+  all: unfold inst_step, external_call, indirect_free, free_return, bind_res, store_out in H; cases H; inversion H; subst.
   - match goal with E : op_res _ _ _ _ = Some (OpAlloc _ _) |- _ =>
       destruct (op_res_alloc_op _ _ _ _ _ _ E) as [al ->] end.
     left. eexists; eexists; eexists; eexists. split; [reflexivity|]. intros base. simpl.
@@ -99,7 +99,7 @@ Proof.
   intros ge fr m i g xs pd H. destruct i.
   1: destruct (special_let o) eqn:Es;
        [destruct o; try discriminate Es | rewrite (inst_step_let _ _ _ _ _ _ _ Es) in H].
-  all: unfold inst_step, external_call, bind_res, store_out in H; cases H; inversion H; subst.
+  all: unfold inst_step, external_call, indirect_free, free_return, bind_res, store_out in H; cases H; inversion H; subst.
   all: split; [eapply find_fn_in; eassumption | eauto].
 Qed.
 
@@ -295,13 +295,15 @@ Proof.
   cases H; injection H as <-; eauto 8.
 Qed.
 
-(** A raw call through a pointer that already passed
-    [function_check_res] cannot fail with an [[unchecked]] error. *)
+(** Once the pointer passes the function check, only the runtime
+    deallocator could report an [[unchecked]] error. *)
 Lemma raw_call_checked : forall ge fr m r q args p why,
+  (forall x m w m', ge_free ge x m <> Some (RUnchecked w,m')) ->
   lookup q (fr_env fr) = Some (WPtr p) -> function_check_res ge p = Some ok ->
   inst_step ge fr m (RawCall r (Tmp q) args) <> Some (IStop (Unchecked why)).
 Proof.
-  intros ge fr m r q args p why Hq Hc H. unfold inst_step, value_x in H. rewrite Hq in H.
+  intros ge fr m r q args p why Free Hq Hc H. unfold inst_step, value_x, indirect_free, free_return in H. rewrite Hq in H.
   cbn [word_at_class] in H. destruct (map_option _ args); [|discriminate H]. cbv beta iota zeta in H.
   rewrite Hc in H. cbn [raw_res] in H. cases H.
+  injection H as <-. eapply Free; eassumption.
 Qed.

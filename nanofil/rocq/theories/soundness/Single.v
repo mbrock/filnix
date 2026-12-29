@@ -241,20 +241,6 @@ Proof.
   apply name_eqb_true in E. subst. exfalso. apply H. left. reflexivity.
 Qed.
 
-(** Executing an ordinary instruction updates only the temporaries
-    listed in [inst_temp_defs], leaving every other variable in the
-    environment unchanged. *)
-Lemma inst_step_env : forall ge fr m i e1 l1 m1,
-  inst_step ge fr m i = Some (IContinue e1 l1 m1) ->
-  forall a, ~ In a (map fst (inst_temp_defs i)) -> lookup a e1 = lookup a (fr_env fr).
-Proof.
-  intros ge fr m i e1 l1 m1 H a Ha. destruct i.
-  1: destruct (special_let o) eqn:Es;
-       [destruct o; try discriminate Es | rewrite (inst_step_let _ _ _ _ _ _ _ Es) in H].
-  all: simpl in Ha; unfold inst_step, external_call, bind_res, store_out in H; cases H; inversion H; subst;
-    first [ reflexivity | exact (lookup_put_not _ _ _ _ [] _ Ha) ].
-Qed.
-
 (** An allocation's continuation changes only the names it defines. *)
 Lemma inst_step_fresh_env : forall ge fr m i q k,
   inst_step ge fr m i = Some (IFresh q k) ->
@@ -263,7 +249,7 @@ Proof.
   intros ge fr m i q k H base a Ha. destruct i.
   1: destruct (special_let o) eqn:Es;
        [destruct o; try discriminate Es | rewrite (inst_step_let _ _ _ _ _ _ _ Es) in H].
-  all: simpl in Ha; unfold inst_step, external_call, bind_res, store_out in H; cases H; inversion H; subst.
+  all: simpl in Ha; unfold inst_step, external_call, indirect_free, free_return, bind_res, store_out in H; cases H; inversion H; subst.
   all: first
     [ reflexivity
     | match goal with |- ?g => match g with context [match ?t with pair _ _ => _ end] => destruct t as [x m'] end end;
@@ -337,6 +323,21 @@ Proof. intros r cl args. destruct r; reflexivity. Qed.
 Lemma raw_call_defs : forall r cl args, map fst (inst_temp_defs (RawCall r cl args)) = result_names r.
 Proof. intros r cl args. destruct r; reflexivity. Qed.
 
+(** Executing an ordinary instruction updates only the temporaries
+    listed in [inst_temp_defs], leaving every other variable in the
+    environment unchanged. *)
+Lemma inst_step_env : forall ge fr m i e1 l1 m1,
+  inst_step ge fr m i = Some (IContinue e1 l1 m1) ->
+  forall a, ~ In a (map fst (inst_temp_defs i)) -> lookup a e1 = lookup a (fr_env fr).
+Proof.
+  intros ge fr m i e1 l1 m1 H a Ha. destruct i.
+  1: destruct (special_let o) eqn:Es;
+       [destruct o; try discriminate Es | rewrite (inst_step_let _ _ _ _ _ _ _ Es) in H].
+  all: rewrite ?raw_call_defs in Ha; unfold inst_step, external_call, indirect_free, free_return, bind_res, store_out in H;
+    cases H; inversion H; subst;
+    first [ reflexivity | exact (lookup_put_not _ _ _ _ [] _ Ha) | eapply returned_env_other; eassumption ].
+Qed.
+
 (** A call's pending result is the call's. *)
 Lemma inst_step_call_pending : forall ge fr m i g xs pd,
   inst_step ge fr m i = Some (ICall g xs pd) ->
@@ -345,7 +346,7 @@ Proof.
   intros ge fr m i g xs pd H. destruct i.
   1: destruct (special_let o) eqn:Es;
        [destruct o; try discriminate Es | rewrite (inst_step_let _ _ _ _ _ _ _ Es) in H].
-  all: unfold inst_step, external_call, bind_res, store_out in H; cases H; inversion H; subst; simpl; eauto.
+  all: unfold inst_step, external_call, indirect_free, free_return, bind_res, store_out in H; cases H; inversion H; subst; simpl; eauto.
 Qed.
 
 (** ## Points

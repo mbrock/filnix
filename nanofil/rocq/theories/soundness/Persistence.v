@@ -458,13 +458,14 @@ Qed.
     state satisfying [inv], an undoomed frame never hits an
     [[unchecked]] raw access or raw call outside [hull_case]. *)
 Theorem access_not_unchecked : forall ge md c s l i rest j why,
+  ge_free ge = R.free ->
   inv ge md (c, s) -> ready_state (c, s) ->
   fr_doomed (c_frame c) = None -> fr_at (c_frame c) = Exec l (i :: rest) j ->
   (raw_access i <> None \/ exists r cl args, i = RawCall r cl args) ->
   inst_step ge (c_frame c) (c_mem c) i <> Some (IStop (Unchecked why)) \/
   hull_case ge md c l i rest.
 Proof.
-  intros ge md c s l i rest j why [(_ & Hpos & Hpt) _] Hr Hd Ha Hi. simpl in *.
+  intros ge md c s l i rest j why Free [(_ & Hpos & Hpt) _] Hr Hd Ha Hi. simpl in *.
   assert (Hfit : objects_fit (m_regions (c_mem c))) by exact (R.address_space _ _ Hr).
   destruct Hpt as [Hd0 | Hp]; [congruence|].
   destruct (point_ok_exec_inv _ _ _ _ _ _ _ Hp Ha) as (E & b & out & k & _ & Hb & _ & _ & Hk & Hat).
@@ -484,7 +485,7 @@ Proof.
     + destruct Hcov as [Hcov | ->]; [|cbn; discriminate].
       destruct (Hh fb (or_introl eq_refl)) as (p & Eq & _ & Hpass).
       exact (covered_access_not_unchecked _ _ _ _ _ _ _ _ _ _ _ Hfit Hcov Eq Hpass).
-    + exact (raw_call_checked _ _ _ _ _ _ _ _ Hq Hc).
+    + eapply raw_call_checked; [rewrite Free; exact R.free_checked | exact Hq | exact Hc].
 Qed.
 
 (** Combining [mreachable_inv] with [access_not_unchecked], every state
@@ -500,7 +501,7 @@ Theorem run_access_not_unchecked : forall ge md f xs fr m fuel s0 c s l i rest j
   hull_case ge md c l i rest.
 Proof.
   intros ge md f xs fr m fuel s0 c s l i rest j why Hmd Hge Hfree Hin Hcf H0 Hreach.
-  eapply access_not_unchecked.
+  eapply access_not_unchecked; [exact Hfree| |].
   - eapply mreachable_inv; eauto. exact (start_inv _ _ _ _ _ _ _ s0 Hmd Hin Hcf).
   - exact (mreachable_ready _ _ _ Hfree Hreach H0).
 Qed.

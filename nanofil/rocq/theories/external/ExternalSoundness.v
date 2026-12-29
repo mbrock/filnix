@@ -82,11 +82,12 @@ Hypothesis Ha : fr_at (c_frame c) = Exec l (i :: rest) j.
 (** For a raw access the evidence either suffices on its own or names
     two bounds whose hull covers the access. *)
 Local Lemma access_checked why :
+  ge_free ge = R.free ->
   (raw_access i <> None \/ exists r cl args, i = RawCall r cl args) ->
   inst_step ge (c_frame c) (c_mem c) i <> Some (IStop (Unchecked why)).
 Proof.
-  intros Hi.
-  destruct (M.P.access_not_unchecked _ _ _ _ _ _ _ _ why Hinv Hrdy Hd Ha Hi)
+  intros Free Hi.
+  destruct (M.P.access_not_unchecked _ _ _ _ _ _ _ _ why Free Hinv Hrdy Hd Ha Hi)
     as [Hn | (b & k & live & fa & q & Hb & Hk & Hl & Hdom & Hfa & Hh)]; [exact Hn|].
   destruct Hsingle as [[Hsh Hsc] _]. destruct Hsc as [Hsc | Hsc]; [congruence|].
   destruct Hsh as [Hinf Hsh]. rewrite Ha in Hsh. destruct Hsh as [Hr _].
@@ -194,7 +195,7 @@ Proof.
     assert (Hii : In i (b_insts b)).
     { rewrite <- (firstn_skipn k (b_insts b)). apply in_or_app. right. rewrite <- Hk. left. reflexivity. }
     pose proof (raw_tmp _ _ _ _ Hmd Hinf (proj1 (find_block_in _ _ _ Hb)) Hii) as Hraw.
-    pose proof (access_checked c s Hmd Hr Hi Hs Ed l i rest j Ha why) as Hacc.
+    pose proof (access_checked c s Hmd Hr Hi Hs Ed l i rest j Ha why Hfree) as Hacc.
     pose proof (reuse_checked c s Hmd Hr Hi Hs Ed l i rest j Ha why) as Hreuse.
     pose proof (guard_checked c s Hmd Hi Hs Ed l i rest j Ha why) as Hguard.
     destruct (inst_unchecked_source _ _ _ _ _ Hstop)

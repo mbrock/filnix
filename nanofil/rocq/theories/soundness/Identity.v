@@ -213,7 +213,7 @@ Proof.
   intros ge fr m i e l m' Hfree H. destruct i.
   1: destruct (special_let o) eqn:Es;
        [destruct o; try discriminate Es | rewrite (inst_step_let _ _ _ _ _ _ _ Es) in H].
-  all: unfold inst_step, external_call, bind_res, store_out in H; cases H; inversion H; subst;
+  all: unfold inst_step, external_call, indirect_free, free_return, bind_res, store_out in H; cases H; inversion H; subst;
     first [ apply ids_refl
           | match goal with E : op_res _ _ _ _ = Some (OpRes _ _) |- _ =>
               exact (ids_same _ _ (op_res_regions _ _ _ _ _ _ E)) end
@@ -295,7 +295,7 @@ Proof.
   intros ge fr m i q k H. destruct i.
   1: destruct (special_let o) eqn:Es;
        [destruct o; try discriminate Es | rewrite (inst_step_let _ _ _ _ _ _ _ Es) in H].
-  all: unfold inst_step, external_call, bind_res, store_out in H; cases H; inversion H; subst; intros base.
+  all: unfold inst_step, external_call, indirect_free, free_return, bind_res, store_out in H; cases H; inversion H; subst; intros base.
   all: first
     [ reflexivity
     | match goal with E : op_res _ _ _ _ = Some (OpAlloc _ ?kont) |- _ =>

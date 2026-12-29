@@ -313,6 +313,12 @@ Proof.
     unfold external_call. finish_out.
   - cbn [inst_step fr_env fr_locals]. rewrite (arguments ge _ _ _ _ U), (values ge _ _ _ U _ (or_introl eq_refl)).
     finish_out.
+    unfold indirect_free, free_return, after. rewrite raw_call_defs.
+    repeat first [exact I | solve [constructor] | match goal with
+      | |- context [match returned_env _ ?o e with _ => _ end] =>
+          pose proof (results r o _ _ _ A) as R;
+          destruct (returned_env r o e), (returned_env r o v); [now constructor|contradiction|contradiction|exact I]
+      | |- context [match ?x with _ => _ end] => destruct x end].
   - cbn [inst_step fr_env fr_locals]. destruct (lookup x ls) as [[|]|]; try exact I.
     constructor. intros base. split; [intros n [N|[]]; auto|auto].
   - constructor. intros n [N|[]]. auto.

@@ -21,9 +21,11 @@ Local Open Scope nat_scope.
 Definition block_frame f b locals ins e :=
   mkFrame f e locals None (Exec (b_label b) ins (b_jump b)).
 
+(** We exclude both kinds of call to keep the same prefixes now that
+    an indirect call to `c: free` can change the region table and continue. *)
 Definition local_step ge fr m i :=
   match i with
-  | Call _ _ _ => None
+  | Call _ _ _ | RawCall _ _ _ => None
   | _ => match inst_step ge fr m i with
          | Some (IContinue e _ m') => Some (e,m')
          | _ => None

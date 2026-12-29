@@ -667,6 +667,40 @@ Definition external_call (ge : genv) (f : name) (r : call_result) (args : list a
            end
   else Some (IStop (Trap NotAFunction)).
 
+(** The [[fast-generic-convention|generic entry]] needs the parameter
+    and return classes of `c: free` even when the module has no body
+    for it. The runtime takes one pointer and returns no value. *)
+Definition free_signature (g : name) := mkFunc g (TAtom "export") RVoid [(P, TAtom "p")] [].
+
+(** The caller checks the size of the return packet only after the
+    deallocator succeeds. A caller expecting one word reads zero. *)
+Definition free_return r words e locals m : option inst_out :=
+  if short_fixed (mkPending r words) RetVoid then Some (IStop (Trap ReturnSize)) else
+  let* o := match words with
+            | None => Some RetVoid
+            | Some (cw, kw) => converted_outcome cw kw RetVoid
+            end in
+  let* e' := returned_env r o e in
+  Some (IContinue e' locals m).
+
+(** A call through a function pointer converts its arguments before
+    the [[runtime]] inspects the pointer. A trap at either stage stops
+    the caller before it can read the return packet. *)
+Definition indirect_free ge g r args xs e locals m : option inst_out :=
+  let* cv := indirect_call_conv (free_signature g) r args xs in
+  match cv with
+  | ConvTrap why => Some (IStop (Trap why))
+  | Converted [x] words =>
+      let* rm := ge_free ge x m in
+      let (res, m') := rm in
+      match res with
+      | RVal _ => free_return r words e locals m'
+      | RTrap why => Some (IStop (Trap why))
+      | RUnchecked why => Some (IStop (Unchecked why))
+      end
+  | Converted _ _ => None
+  end.
+
 (** Given the global environment, the active [frame], the current
     memory state, and an instruction in the
     [[core-subset|core subset]], [inst_step] evaluates the instruction
@@ -791,7 +825,8 @@ Definition inst_step (ge : genv) (fr : frame) (m : mem) (i : inst) : option inst
                       | Converted ys words => Some (ICall gf (ys, xs) (mkPending r words))
                       end
                   | Some (Outside g') => Some (ICallOutside g')
-                  | None => None
+                  | None => if is_free_name g && external_target ge g
+                            then indirect_free ge g r args xs e locals m else None
                   end
               | _ => None
               end

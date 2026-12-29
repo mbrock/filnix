@@ -10,11 +10,12 @@ Import ListNotations.
 
 Lemma open_stuck ge state site : open_site ge state site -> Semantics.step ge state = Stuck "instruction"%string.
 Proof.
-  intros [Direct|(D & q & b & At & Value & _ & Check & Find & _)].
+  intros [Direct|(D & q & b & At & Value & _ & Check & Find & NotFree)].
   - exact (external_site_stuck _ _ _ Direct).
   - unfold Semantics.step. rewrite At,D. unfold inst_step. rewrite Value.
     destruct (map_option (arg_x ge (fr_env (c_frame state))) (site_args site)); [|reflexivity].
-    cbn -[function_check_res find_fn]. rewrite Check. cbn -[find_fn]. now rewrite Find.
+    cbn -[function_check_res find_fn is_free_name]. rewrite Check.
+    cbn -[find_fn is_free_name]. now rewrite Find,NotFree.
 Qed.
 
 Lemma source_site ge md state l site : validated md -> plain_module md -> no_dropped_reads md ->

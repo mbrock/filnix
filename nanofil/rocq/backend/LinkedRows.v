@@ -77,11 +77,11 @@ Proof.
   intros Free Step Empty. destruct (SelectLifetime.internal i) eqn:Internal.
   - pose proof (SelectLifetime.continues _ _ _ _ _ _ _ Internal Step) as Eq.
     apply lifetime_book; [intros b r At; rewrite Eq in At; exists r; auto|now apply ids_same|assumption].
-  - destruct i; try discriminate Internal. all: unfold inst_step,external_call in Step; rewrite ?Free in Step;
+  - destruct i; try discriminate Internal. all: unfold inst_step, external_call, indirect_free, free_return in Step; rewrite ?Free in Step;
       cases Step; inversion Step; subst; try solve [apply begin_book; [assumption|intros b (? & [] & _)]].
     all: match goal with H : free_res _ _ = Some (_,_) |- _ =>
       apply lifetime_book; [exact (free_res_lifetime _ _ _ _ H)| |assumption];
-      intros b r At; pose proof (free_res_keeps_ids _ _ _ _ H b ltac:(congruence));
+      intros b region_at_b At; pose proof (free_res_keeps_ids _ _ _ _ H b ltac:(congruence));
       destruct (object_region b (m_regions t)); [eauto|contradiction] end.
 Qed.
 
