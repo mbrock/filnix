@@ -40,15 +40,16 @@ Theorem recover_roots w md c l site st m t entry parent pl rc ls K ro arrays ski
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> frame rc parent t -> chain md base (lc_callers l) parent t ls ->
   length (lc_callers l) = length ls -> SelectRuntime.typed (projection md (waiting_calls l site) links base entry) w K m ro t ->
-  retained_on w md c next t K ro arrays -> SelectRuntime.lock_state w (bytes t) (tls base) = SelectRuntime.released ->
+  retained_on w md c next t K ro arrays -> SelectMap.mapped_slots w base K m t ->
+  SelectRuntime.lock_state w (bytes t) (tls base) = SelectRuntime.released ->
   (forall n, In (n,P) (function_temps f) -> ~ In n skip -> ~ In n (result_names (site_result site))) ->
   (demands w md K m ro t (lc_frame next) (get_reg S64 RBP t) skip -> current_demands skip w md c next t K ro) ->
   resident_with skip w md c next t.
 Proof.
-  intros base f next links ReadBack Plan Ctx Framed Frame Chain Size Saved Heap Lock Unique Finish.
+  intros base f next links ReadBack Plan Ctx Framed Frame Chain Size Saved Heap Slots Lock Unique Finish.
   pose proof (recover_words w md (waiting_calls l site) links K m ro t (f_equal S Size) Saved) as All.
   unfold waiting_calls,links in All. inversion All as [|? ? ? ? First Rest]; subst.
-  exists K,ro,arrays. split; [exact Heap|]. split; [|split; [|exact Lock]].
+  exists K,ro,arrays. split; [exact Heap|]. split; [|split; [|exact (conj Slots Lock)]].
   - apply Finish. intros n p Class Need Old Read off Low.
     pose proof (Unique n Class Old) as Other.
     pose proof (ReadBack n Need Class Other) as Eq.

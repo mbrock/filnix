@@ -39,13 +39,13 @@ Lemma edge_state w md os rt (a : addresses rt (output_lines os)) ge c s f st loc
   let lo := layout_of md in let curr := mkLConfig (mkLFrame f st locals None point) cs m fuel in
   let entry := enter_at f st locals cs p (To dst) m fuel in
   let next := at_inst f last locals cs dst (b_insts target) (b_jump target) m (fuel-1) in
-  program_ok md ge -> SelectRuntime.ready w md c -> In (IFunc f) md -> find_block dst (fn_blocks f) = Some target ->
+  SelectRuntime.origin_links w rt -> program_ok md ge -> SelectRuntime.ready w md c -> In (IFunc f) md -> find_block dst (fn_blocks f) = Some target ->
   (forall b, point <> Enter b None) -> reached md ge c curr -> local_path ge lo [] curr entry -> lstep ge lo entry next ->
   active_frame w md os a c s curr u -> resident w md c curr u -> SelectRep.active md s next v ->
   private_effect s curr u next v -> slot_flow lo s curr u last v (pointers (b_phis target)) ->
   active_frame w md os a c s next v /\ resident w md c next v.
 Proof.
-  intros lo curr entry next (Valid & Plain & Reads & Env) Ready Fn Found Point Path Jump Step State Roots New Effect Flow.
+  intros lo curr entry next Origins (Valid & Plain & Reads & Env) Ready Fn Found Point Path Jump Step State Roots New Effect Flow.
   assert (Steps : local_path ge lo (pointers (b_phis target)) curr next).
   { eapply rt_trans with (y:=entry).
     - now apply local_prefix.
@@ -58,7 +58,9 @@ Proof.
       rewrite (unique_class _ _ _ _ (valid_function_temps _ _ Valid Fn) Class T) in Member.
       apply in_flat_map. exists (Phi n P pairs). split; [exact Member|now left]. }
   split; [eapply keep_frame; eassumption|].
-  eapply private_roots; [exact Ready|exact State|exact New|exact Roots|exact Effect|exact Point|discriminate|].
+  eapply private_roots; [exact Ready|exact State|exact New|exact Roots|exact Effect|exact Point|discriminate|exact Origins|exact (conj Valid (conj Plain (conj Reads Env)))|exact Path| |].
+  { intros K ro pl rc f0 Lower Ctx Meta BP [Live _]. rewrite BP in Live.
+    eapply SelectMapFlow.flow_row with (l:=curr) (md:=md) (pl:=pl); eassumption. }
   intros K ro Meta Old. eapply local_demands with (u:=u); [exact Valid|exact Plain|exact Reads|exact Env|
     exact Ready|exact Path|exact Steps|exact Flow|exact (here _ _ _ _ _ _ _ _ State)|exact New|exact Meta|reflexivity|exact Old].
 Qed.
@@ -71,7 +73,7 @@ Lemma edge_trace w md os rt (a : addresses rt (output_lines os)) ge c s x st loc
   let curr := mkLConfig (mkLFrame f st locals None point) cs m fuel in
   let entry := enter_at f st locals cs p (To dst) m fuel in
   let exec := fun t => at_inst f t locals cs dst (b_insts target) (b_jump target) m (fuel-1) in
-  program_ok md ge -> SelectRuntime.ready w md c -> In x (items md) -> find_block dst (fn_blocks f) = Some target ->
+  SelectRuntime.origin_links w rt -> program_ok md ge -> SelectRuntime.ready w md c -> In x (items md) -> find_block dst (fn_blocks f) = Some target ->
   fuel < 0 -> (forall b, point <> Enter b None) -> reached md ge c curr -> local_path ge lo [] curr entry ->
   active_frame w md os a c s curr u -> resident w md c curr u -> backed c u ->
   edge_ok pm (context x) p (b_phis target) lines = true ->
@@ -79,7 +81,7 @@ Lemma edge_trace w md os rt (a : addresses rt (output_lines os)) ge c s x st loc
     backed c v /\ active_frame w md os a c s (exec last) v /\ resident w md c (exec last) v /\
     forall out, loses (if polls_into f p dst then lo_poll lo f else nothing) last out -> lstep ge lo entry (exec out).
 Proof.
-  intros lo f pm curr entry exec Program Ready X Found Neg Point Path Jump State Roots Map Check.
+  intros lo f pm curr entry exec Origins Program Ready X Found Neg Point Path Jump State Roots Map Check.
   destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At. fold f in Plan,Ctx,At.
   assert (Place : lo_place lo f = pm).
   { unfold lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
@@ -93,6 +95,6 @@ Proof.
   assert (New : SelectRep.active md s (exec last) v) by (exists (lowered x),(context x); exact (conj Plan (conj Ctx Frame))).
   assert (Eff : private_effect s curr u (exec last) v).
   { split; [reflexivity|]. split; [reflexivity|]. exact (conj Keep (conj Mapped (conj eq_refl Private))). }
-  destruct (edge_state w md os rt a ge c s f st locals cs p dst m fuel target last u v point Program Ready At Found Point Path Jump Step State Roots New Eff Flow) as [After Live].
+  destruct (edge_state w md os rt a ge c s f st locals cs p dst m fuel target last u v point Origins Program Ready At Found Point Path Jump Step State Roots New Eff Flow) as [After Live].
   split; [exact After|]. split; [exact Live|]. intros out Lost. eapply enter_written; eassumption.
 Qed.

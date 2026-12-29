@@ -51,7 +51,7 @@ Lemma local_demands w md ge c s l u next v K ro results :
   SelectRep.active md s l u -> SelectRep.active md s next v -> metadata_kept w u v -> lc_mem next = lc_mem l ->
   body_demands w md l u K ro -> body_demands w md next v K ro.
 Proof.
-  intros lo V Plain Reads Env Ready Path Steps Flow (pl & rc & _ & _ & Before) (pl' & rc' & _ & _ & After) Meta Mem (Old & Roots & Homes).
+  intros lo V Plain Reads Env Ready Path Steps [_ Flow] (pl & rc & _ & _ & Before) (pl' & rc' & _ & _ & After) Meta Mem (Old & Roots & Homes).
   destruct (carry_path _ _ _ _ _ _ _ V Plain Reads Env Ready Path Steps) as (_ & Fn & Carry).
   pose proof (proj1 (body_frame _ _ _ _ _ Before)) as BP.
   pose proof (proj1 (body_frame _ _ _ _ _ After)) as BP'.
@@ -82,7 +82,7 @@ Proof.
   - rewrite Bits. destruct (Carry n Need Class Not d Slot) as [Needed Eq].
     eapply Old; [exact Class|exact Needed|simpl; tauto|now rewrite <- Eq|exact Slot].
   - rewrite Bits, <- Cap. eapply Old; [|exact Use|simpl; tauto|exact Input|exact Lower].
-    unfold lo,layout_of in Decl. now rewrite allocated_inventory in Decl.
+    unfold pm,lo,layout_of in Decl. now rewrite allocated_inventory in Decl.
   - rewrite Null. now apply null_home.
 Qed.
 

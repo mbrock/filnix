@@ -38,6 +38,7 @@ Theorem finish_adapter K ro arrays resume v x cap lw :
   (exists entry, label_pc code (call_label c) = Some entry) -> reached md ge c l ->
   LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
   Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
+  SelectRuntime.origin_links w rt -> SelectMapLocal.return_map w K m outer s u ->
   SelectRuntime.lock_state w (bytes u) (tls outer) = SelectRuntime.released ->
   chain md outer ((lf,pd)::cs) s u links -> callers_linked w outer s u -> SelectRuntime.word_at u (tls s) = limit s ->
   stack outer + 8 <= tls s \/ tls s + 24 <= stack s ->
@@ -56,7 +57,7 @@ Theorem finish_adapter K ro arrays resume v x cap lw :
   (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
   run (cut resume) l resume v.
 Proof.
-  intros Unique Program Ready Outside Origin Path Replay Map Roots Waiting Free Chain Child Limit Apart Plan Ctx Home
+  intros Unique Program Ready Outside Origin Path Replay Map Roots Waiting Origins [Pages Slots] Free Chain Child Limit Apart Plan Ctx Home
     Window Link Framed NZ Back Control Old Low Value Root Bytes Same Clear Data Shadow SP BP Top Regs.
   pose proof Program as (Valid & Plain & Keep & Env).
   pose proof (here w md rt _ _ _ _ _ Old) as (p & q & P0 & Q0 & Body).
@@ -98,7 +99,7 @@ Proof.
   { refine (restore_frame w md os a c s parent before lf cs m fuel caller pl ls u z _ pd links _ Chain _ _ Susp
       eq_refl eq_refl eq_refl Plan Ctx Framed NZ Back BackV Stack Old _).
     - exact (inline_links _ _ _ _ _ _ Ready Child Private Low Agree).
-    - rewrite <- Limit. apply read_at_agree. intros i I. cbn in I. apply Agree; [lia|unfold cc; lia].
+    - rewrite <- Limit. apply read_at_agree. intros i I. cbn in I. apply Agree; [lia|unfold cc,cc_at; lia].
     - exists pl,caller. exact (conj Plan (conj Ctx Fresh)). }
   pose proof (channel_member _ _ _ _ _ Exit) as Member.
   assert (Size : forall sh, wrap S64 (result_half sh (clear_half (fn_ret f) sh) v) = result_half sh (clear_half (fn_ret f) sh) v).
@@ -127,7 +128,10 @@ Proof.
     + unfold backed. rewrite Map'. exact BackV.
     + apply running; [exact Control|now exists parent|exact StartAt].
     + refine (installed_roots w md os a ge c s parent u z caller pl lf cs m fuel fr dest links K ro arrays x cap lw out t
-        Valid Plain Keep Env Ready Path Step Chain Waiting Roots Free Member Home Plan Ctx Framed Control _ Parent Apart Same Private Stack Before State Root LW Writes).
+        Valid Plain Keep Env Ready Path Step Chain Waiting Roots Origins _ Free Member Home Plan Ctx Framed Control _ Parent Apart Same Private Stack Before State Root LW Writes).
+      { intros Head' Meta. split; [unfold SelectMap.outer_mapped; change (mapped z) with (mapped v); now rewrite Same|].
+        rewrite Head'. eapply SelectMapLocal.saved_map; [exact Slots|exact Meta|].
+        intros p _ Away Buffer. apply Agree; [exact Away|]. unfold cc in *. now rewrite Thread in Buffer. }
       change (tls s = tls parent) in TLS. unfold top_link at 1. rewrite TLS.
       rewrite (frame_top _ _ _ Frame),Framed in Head. exact Head.
 Qed.

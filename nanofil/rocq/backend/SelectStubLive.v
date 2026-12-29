@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64StaticUsesLines Located LocatedAllocation LocatedNeed LocatedLive Gimso SelectRep SelectStack SelectEntry
   SelectCall SelectRuntime SelectDriver SelectRetained SelectLiveness SelectInv SelectLocal OpenIR OpenLocated
   Amd64AuditCompiler OpenReplay SelectImportResult SelectImportRoots.
-From Backend Require SelectSuspended.
+From Backend Require SelectSuspended SelectMapActive.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -37,22 +37,25 @@ Theorem stub_live E w md os {rt} (a : addresses rt (output_lines os)) ge c l sit
   (forall p, p < stack entry \/ stack u <= p -> bytes entry p = bytes u p) ->
   limit outer - stack_slack <= stack entry ->
   retained_on w md c l u K ro arrays -> active_demands w md c l u K ro -> caller_demands w md c l u K ro ->
-  lock_state w (bytes u) (tls outer) = released ->
+  backed c u -> SelectMap.mapped_slots w outer K (lc_mem l) u -> lock_state w (bytes u) (tls outer) = released ->
+  SelectMap.mapped_slots w outer K (lc_mem l) entry /\
   retained_on w md c l entry K ro arrays /\ lock_state w (bytes entry) (tls outer) = released /\
   Forall2 (SelectSuspended.caller md rt entry) cs links /\ callers_linked w outer entry entry /\
   Forall2 (waiting w md K (lc_mem l) ro entry) cs links.
 Proof.
   intros outer sy fr f lf cs nodes Program Ready Honest Path Site State Member Suffix Plan Ctx Framed Chain Count
-    Saved Map Bytes Low Heap Active Older Free.
+    Saved Map Bytes Low Heap Active Older Back Slots Free.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & q & P & Q & Body).
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context sy f pl = Some q) in Q. rewrite Ctx in Q. injection Q as <-.
-  pose proof Saved as (_ & Intact & Order & Same & Bounds & Thread & _).
+  pose proof Saved as (_ & Intact & Order & Same & Bounds & Thread & Top & _).
   pose proof (body_frame _ _ _ _ _ Body) as Frame.
   pose proof (suspended_floor _ _ _ Frame Bounds) as Floor.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (Hi & Limit & TLS).
   assert (Change : private_change outer u entry) by (intros x X; split; [apply Bytes; lia|now rewrite Map]).
   pose proof (private_metadata _ _ _ _ _ Ready Change) as Meta.
+  split; [exact (SelectMapActive.push_map _ _ _ _ a _ _ _ _ _ _ _ _ (proj1 Program) Ready (linked_origins _ _ Honest)
+    Back Member State Heap Slots Map Meta Top (fun p H => Bytes p (or_intror H)))|].
   pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready Heap Map Change) as New.
   pose proof (limit_apart _ _ _ _ _ _ _ Ready (chain_nil md outer outer)) as Apart.
   destruct (suspend_links w md rt c _ s u ls lf (mkPending (site_result site) None) pl rc entry Ready Honest

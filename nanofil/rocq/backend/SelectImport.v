@@ -65,9 +65,13 @@ Definition registered_at thread inner F D :=
   typed D w (kept F) (call_memory inner) (readonly F) (call_machine inner) /\
   separated D (kept F) (call_memory inner) (arrays F).
 
-(** Each call can save different words, so we ask the callee to protect
-    just the words this thread's suspended callers registered outside
-    the space they lent it. A normal return advances the caller's IR.
+(** The collector can scan the caller's stack while an imported function
+    runs. The caller must account for every ordinary slot in the linked
+    frames at entry. The callee must do the same when it returns. It
+    also protects the words that suspended callers registered outside
+    the space they lent it.
+
+    A normal return advances the caller's IR.
     If the runtime stops instead, it must report an allowed exception.
     The absence of a next step alone does not count as a stop. *)
 Definition honest_imports := forall site b xs m pc u F thread D,

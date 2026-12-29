@@ -4,9 +4,10 @@
 
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
-From Backend Require Import Asm Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
+From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64File Amd64AuditCompiler Amd64StaticUsesLines Located LocatedAllocation LocatedNeed SelectRep SelectFragment
   SelectTerms SelectFile SelectRuntime SelectRetained SelectDriver SelectCompare SelectInv SelectPointerDemand.
+From Backend Require Import SelectMap SelectMapKeep Gimso.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -17,24 +18,28 @@ Theorem pair_frame w md os {rt} (a : addresses rt (output_lines os)) c entry f s
     u v K (more : Z -> Prop) ro arr off lw cap pl rc :
   let pm := lo_place (layout_of md) f in
   let first := cursor f st locals cs b ins j m fuel in let next := cursor f out locals cs b rest j m fuel in
+  validated md -> In (IFunc f) md -> origin_links w rt -> mapped_slots w (call_machine c) K m u ->
   SelectRuntime.ready w md c -> active_frame w md os a c entry (cursor f current locals cs b ins j m fuel) u ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   demands w md K m ro u (lc_frame first) (get_reg S64 RBP u) [] -> suspended_demands w md c first u K ro ->
   lock_state w (bytes u) (tls (call_machine c)) = released ->
   SelectRep.active md entry next v -> mapped v = mapped u -> local_bytes entry u v ->
   (forall h, K h -> more h) -> retained_on w md c first u more ro arr -> home_lower w more m ro u lw cap ->
-  lower_update entry u v st out off lw cap ->
+  lower_update rc entry u v st out off lw cap ->
   (forall n e, In (n,P) (function_temps f) -> LocatedNeed.needed f (Exec b rest j) n -> pm_lower pm n = HSlot e -> e <> off ->
     LocatedNeed.needed f (Exec b ins j) n /\ exists p, read_temp pm st n P = Some (WPtr p)) ->
   active_frame w md os a c entry next v /\ retained_on w md c next v more ro arr /\
   demands w md more m ro v (lc_frame next) (get_reg S64 RBP v) [] /\ suspended_demands w md c next v more ro /\
+  mapped_slots w (call_machine c) more m v /\
   lock_state w (bytes v) (tls (call_machine c)) = released.
 Proof.
-  intros pm first next Ready State Plan Ctx Roots Parents Free Active Map Local Grow Heap Root Update Prior.
+  intros pm first next Valid Fn Origins Scanned Ready State Plan Ctx Roots Parents Free Active Map Local Grow Heap Root Update Prior.
   pose proof (outer_change _ _ _ _ (bounds_at _ _ _ _ _ _ _ _ State) Map Local) as Private.
   assert (Meta : metadata_kept w u v).
   { exact (SelectRetained.private_metadata _ _ _ _ _ Ready Private). }
-  split; [eapply keep_frame_local; [exact Ready|exact State|exact Active|reflexivity|exact Map|reflexivity|exact Local]|].
+  assert (After : active_frame w md os a c entry next v).
+  { eapply keep_frame_local; [exact Ready|exact State|exact Active|reflexivity|exact Map|reflexivity|exact Local]. }
+  split; [exact After|].
   split.
   - destruct (retained_change _ _ _ _ _ _ _ _ _ Ready Heap Map Private). constructor; assumption.
   - split.
@@ -50,7 +55,20 @@ Proof.
         eapply waiting_intro; [eapply higher_chain; [exact Chain|intros; apply Local; lia]|exact Active|].
         eapply waiting_change; [exact Chain|eapply waiting_grow; eassumption|reflexivity|exact Meta|].
         intros. apply Local. lia.
-      * exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ Heap) Private)) Free).
+      * split; [|exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ Heap) Private)) Free)].
+        destruct (here _ _ _ _ _ _ _ _ State) as (pl1 & rc1 & P1 & C1 & Body1).
+        cbn [cursor lc_frame lf_fn] in P1,C1. rewrite Plan in P1. injection P1 as <-. rewrite Ctx in C1. injection C1 as <-.
+        refine (local_map w md os a c entry next u v u pl rc more Ready Origins Valid Fn Plan Ctx After
+          (body_frame _ _ _ _ _ Body1) eq_refl Local Map (metadata_at _ _ _ _ _ _ _ _ Heap) Meta _ _).
+        -- intros e Al Away Old. destruct Update as (Word & _ & Same & _).
+           eapply classified_more with (K:=more) (m:=m); [exact Meta| |].
+           ++ intros x obj Keep At. split; [exact Keep|now exists obj].
+           ++ destruct (Z.eq_dec e off) as [->|Ne].
+              ** rewrite Word. exact (classify_home _ _ _ _ _ _ _ Root).
+              ** rewrite (Same e Ne Al (fun n => Away (KTmp n) (or_intror (ex_intro _ n eq_refl)))). exact Old.
+        -- destruct Scanned as [Outer Scan]. split; [exact Outer|]. intros p o Link i I.
+           eapply classified_more; [intros; now split| |exact (Scan _ _ Link i I)].
+           intros x obj Keep At. split; [now apply Grow|now exists obj].
 Qed.
 
 (** When a register holds the address, the processor writes only the
@@ -59,6 +77,7 @@ Corollary pointer_frame w md os {rt} (a : addresses rt (output_lines os)) c entr
     u v K (more : Z -> Prop) ro arr off lw cap pl rc :
   let pm := lo_place (layout_of md) f in
   let first := cursor f st locals cs b ins j m fuel in let next := cursor f out locals cs b rest j m fuel in
+  validated md -> In (IFunc f) md -> origin_links w rt -> mapped_slots w (call_machine c) K m u ->
   SelectRuntime.ready w md c -> active_frame w md os a c entry (cursor f current locals cs b ins j m fuel) u ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   demands w md K m ro u (lc_frame first) (get_reg S64 RBP u) [] -> suspended_demands w md c first u K ro ->
@@ -71,12 +90,15 @@ Corollary pointer_frame w md os {rt} (a : addresses rt (output_lines os)) c entr
     LocatedNeed.needed f (Exec b ins j) n /\ exists p, read_temp pm st n P = Some (WPtr p)) ->
   active_frame w md os a c entry next v /\ retained_on w md c next v more ro arr /\
   demands w md more m ro v (lc_frame next) (get_reg S64 RBP v) [] /\ suspended_demands w md c next v more ro /\
+  mapped_slots w (call_machine c) more m v /\
   lock_state w (bytes v) (tls (call_machine c)) = released.
 Proof.
-  intros pm first next Ready State Plan Ctx Roots Parents Free Active Map Local Grow Heap Root Align Range Bytes Cell Same.
+  intros pm first next Valid Fn Origins Scanned Ready State Plan Ctx Roots Parents Free Active Map Local Grow Heap Root Align Range Bytes Cell Same.
   apply (pair_frame w md os a c entry f st current out locals cs b ins rest j m fuel u v K more ro arr off lw cap pl rc
-    Ready State Plan Ctx Roots Parents Free Active Map Local Grow Heap Root).
+    Valid Fn Origins Scanned Ready State Plan Ctx Roots Parents Free Active Map Local Grow Heap Root).
   split; [unfold contents; now rewrite Bytes,read_write_at_same,Range|]. split; [exact Cell|].
+  split.
+  { intros e Ne Al _. unfold contents. rewrite Bytes. exact (spill_other entry u off lw e Ne Al Align). }
   intros e k Ne Al Read. rewrite Same in Read by assumption. split; [exact Read|].
   unfold contents. rewrite Bytes. exact (spill_other entry u off lw e Ne Al Align).
 Qed.

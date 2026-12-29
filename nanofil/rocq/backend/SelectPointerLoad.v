@@ -142,7 +142,7 @@ Proof.
     { apply (SelectAllocForm.address_home _ x _ _ _ _ _ Ctx Pm DH Addr). intros ofs Place.
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ d P ofs Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
     destruct Output as [Out Sep].
-    destruct Roots as (K & ro & arrays & H & (Live & Retained & Homes) & Wait & Free).
+    destruct Roots as (K & ro & arrays & H & (Live & Retained & Homes) & Wait & Scanned & Free).
     pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) lead ins (b_jump b) m fuel Lead) as Strip.
     destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Initial Strip Live) as (_ & _ & Current).
     rewrite Inventory in PI. destruct (named_operand w md rt K m ro u (lc_frame cur) p _ slotP Honest Current PI Use Bits LP) as [Root Link].
@@ -166,7 +166,7 @@ Proof.
         q d n h dest D side prior Valid At R Lead Gap Skip Last F Q LD Class Later SlotN Ne) as Earlier.
       split; [exact Earlier|exact (needed_pointer _ _ _ _ _ _ _ Valid Plain Env Ready Rel History Class Earlier)]. }
     destruct (pair_frame w md os a c entry (fn x) st st out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
-      u v K more ro arr dest lw k _ _ Ready Active Plan Ctx Live Wait Free State M Local Grow
+      u v K more ro arr dest lw k _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Ready Active Plan Ctx Live Wait Free State M Local Grow
       ltac:(destruct Kept; now constructor) New Update Prior) as [Frame' Resident].
     rewrite End, Cut'. apply leaf. split.
     + now apply Site'.

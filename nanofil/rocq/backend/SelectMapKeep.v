@@ -93,13 +93,17 @@ Proof.
   right. left. exists o,(word_at v o). split; [exact List|]. right. unfold x. cbn in I. lia.
 Qed.
 
+Definition row_storage w v t h origin := forall p o, frame_chain v h origin p o ->
+  same_word v t p /\ (p <> h -> same_word v t (p+8)) /\
+  (listed w o (word_at v o) -> forall i, ordinary v (word_at v o) i -> same_word v t (p+16+8*i)).
+
 (** A helper may write the top origin, but the call must still leave
     that word mapped. The other words come from the runtime's promise
     to preserve the storage of every linked frame. *)
-Theorem helper_map w c name v t K K' m m' origin :
+Theorem helper_map w c v t K K' m m' origin :
   let thread := tls (call_machine c) in let h := top_link (call_machine c) v in
   all_slots w K m v thread (stack v) h origin ->
-  metadata_kept w v t -> frame_storage w c name v t ->
+  metadata_kept w v t -> row_storage w v t h origin ->
   (h <> 0 -> accessible S64 (h+8) t = true) ->
   (forall x obj, K x -> object_region x (m_regions m) = Some obj ->
     K' x /\ exists next, object_region x (m_regions m') = Some next) ->
@@ -110,8 +114,8 @@ Proof.
     same_word v t p /\ (p <> h -> same_word v t (p+8)) /\
     forall i, ordinary v (word_at v o) i -> same_word v t (p+16+8*i)).
   { intros p o Link. destruct (Map _ _ Link) as (Lo & _ & _ & _ & _ & _ & List & _).
-    destruct (Keep _ _ _ Link Lo) as [P [Q Slots]]. split; [exact P|].
-    split; [intros Ne; apply Q; now left|exact (Slots List)]. }
+    destruct (Keep _ _ Link) as [P [Q Slots]]. split; [exact P|].
+    split; [exact Q|exact (Slots List)]. }
   destruct (same_chain v t h origin ls End) as [End' Lift].
   { intros p o Link. destruct (Storage p o Link) as [P [Q _]]. split; [exact (proj1 P)|].
     intros Ne. exact (proj1 (Q Ne)). }
@@ -128,8 +132,9 @@ Proof.
     destruct (Cnt 16 ltac:(auto)) as [X AX]. destruct (Cnt 36 ltac:(auto)) as [Y BY].
     destruct (Cnt 40 ltac:(auto)) as [Z CZ].
     unfold frame_map. cbn zeta. rewrite P',O',Eq,AX,BY,CZ,X,Y,Z.
-    refine (conj Lo (conj P (conj _ (conj Apart (conj NZ (conj O (conj List (conj A (conj B (conj C (conj Size _))))))))))).
+    refine (conj Lo (conj P (conj _ (conj _ (conj NZ (conj O (conj List (conj A (conj B (conj C (conj Size _))))))))))).
     + destruct (Z.eq_dec p h) as [->|Ne]; [apply Head; destruct Link; assumption|now rewrite (proj2 (Q' Ne))].
+    + split; [exact (proj1 Apart)|]. intros i I. apply (proj2 Apart). unfold ordinary in I. now rewrite X,Y,Z in I.
     + intros i I. rewrite <- Eq in I. specialize (Counts _ _ Link i I). rewrite (proj2 (Same _ Counts)). now apply Slots.
   - intros p o Path i I. pose proof (Lift _ _ Path) as Link. specialize (Counts _ _ Link i I).
     rewrite (proj1 (proj2 (proj2 (Storage _ _ Link)) i Counts)).

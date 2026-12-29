@@ -46,7 +46,8 @@ Theorem resume_import l site xs o m t entry parent pl rc ls K ro arrays dest k p
   active_frame w md os a c parent fresh t -> backed c t -> chain md base (lc_callers l) parent t ls ->
   length (lc_callers l) = length ls ->
   SelectRuntime.typed (projection md (waiting_calls l site) (frame_link rc parent :: ls) base entry) w K m ro t ->
-  SelectFramed.retained_world w md c m t K ro arrays -> SelectRuntime.lock_state w (bytes t) (tls base) = SelectRuntime.released ->
+  SelectFramed.retained_world w md c m t K ro arrays -> SelectRuntime.origin_links w rt ->
+  SelectMap.mapped_slots w base K m t -> SelectRuntime.lock_state w (bytes t) (tls base) = SelectRuntime.released ->
   FileCall.registers K ro m (result_type rc dest) k t o ->
   (forall p, o = Ret (WPtr p) -> SelectRuntime.home_lower w K m ro t (get_reg S64 RCX t) (ptr_cap p)) ->
   exists st, let next := resume_at l site m st in
@@ -54,7 +55,7 @@ Theorem resume_import l site xs o m t entry parent pl rc ls K ro arrays dest k p
     frame_ready next /\ fragment (FileCall.result (SelectRuntime.function_lower w)) a c ge lo (resumed parent next)
       (rfast_result rc Registers (result_slots dest)) pc next t.
 Proof.
-  intros lf f pm fresh Program Ready Reach Replay Control Site Args Safe Plan Ctx Framed Home Res State Back Chain Size Saved Heap Lock Regs Root.
+  intros lf f pm fresh Program Ready Reach Replay Control Site Args Safe Plan Ctx Framed Home Res State Back Chain Size Saved Heap Origins Scan Lock Regs Root.
   pose proof Program as (V & PlainOK & Reads & Env).
   assert (Member : In (IFunc f) md).
   { destruct (open_reached_live _ _ _ _ _ _ V PlainOK Reads Env Ready Reach) as (state & Inv & _).
@@ -87,7 +88,7 @@ Proof.
   destruct dest as [d|d].
   - assert (Roots : resident w md c next t).
     { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] (fun n A B C => proj2 (Keep n A B C)) Plan Ctx
-        Framed Frame Chain Size Saved World Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
+        Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
       intros n Class _. rewrite Res. destruct d as [d|]; [|easy]. intros [Eq|[]]. subst n.
       assert (Temp : In (d,if temp_is_w rc d then W else L) (pm_temps pm)) by
         (destruct Home as [(r & _ & _ & A)|(e & _ & _ & _ & A)]; exact A).
@@ -103,7 +104,7 @@ Proof.
            exact (private_slot _ _ _ _ (get_reg S64 RDX t) Good Frame). }
          split; [reflexivity|]. split; [reflexivity|]. split; [exact Back|]. split; [exact Current|].
          eapply scalar_roots; [exact Ready|exact Control'|exact Empty|exact Roots|exact Plan|exact Ctx|exact Current|
-           exact Frame|exact Good|exact Cell|reflexivity|reflexivity|reflexivity]. }
+           exact Frame|exact Good|exact Cell|reflexivity|reflexivity|reflexivity|exact Origins|exact Program|exact Member|now exists n]. }
     eapply conclude; [exact (resume_register _ a c ge lo pc t rc d next Pending)|].
     intros dst last v (-> & -> & Active & Bytes & Map & BP). split; [reflexivity|]. split; [reflexivity|].
     split; [unfold backed; rewrite Map; exact Back|]. split.
@@ -112,7 +113,7 @@ Proof.
   - destruct Pending as [(cap & Ret & Read) Pending].
     assert (Roots : resident_with [d] w md c next t).
     { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [d] (fun n A B C => proj2 (Keep n A B C)) Plan Ctx
-        Framed Frame Chain Size Saved World Lock _ _).
+        Framed Frame Chain Size Saved World Scan Lock _ _).
       - intros n Class Old. rewrite Res. exact Old.
       - intro Active. split; [exact Active|]. eexists. split; [exact Read|exact (Root _ Ret)]. }
     destruct Pending as [Pending|(e & off & Clear & Dest & At & Slot & Low & Good & Ok & Cell & Write)].
@@ -124,7 +125,10 @@ Proof.
          { eapply keep_frame_local; [exact Ready|exact State|exact (Write h)|reflexivity|reflexivity|reflexivity|exact Local]. }
          split; [reflexivity|]. split; [reflexivity|]. split; [exact Back|]. split; [exact Current|].
          eapply pointer_roots with (mid:=install_slot parent e h t); [exact Ready|exact Control'|exact Empty|exact Roots|
-           exact Plan|exact Ctx|exact Current|exact Low|exact Frame|exact Ok|reflexivity|reflexivity|exact Local|reflexivity|reflexivity|].
+           exact Plan|exact Ctx|exact Current|exact Low|exact Frame|exact Ok|reflexivity|reflexivity|exact Local|reflexivity|reflexivity|
+           exact Origins|exact Program|exact Member| |].
+         { intros i Al Away. refine (spill_other parent t e (get_reg S64 RDX t) i _ Al (slot_align _ _ _ _ Good)).
+           intro Eq. subst i. now apply (Away d). }
          exact (fun n x k q => SelectInv.result_word md next parent rc t h e n x k q Good Cell). }
     eapply conclude; [exact (resume_pointer _ a c ge lo pc t rc d next Pending)|].
     intros dst last v (-> & -> & (s & off & [-> [Low Active]] & Before & Slot & Bytes) & Map).
@@ -134,6 +138,6 @@ Proof.
     { eapply keep_frame_local; [exact Ready|exact State|exact Active|reflexivity|exact Map|reflexivity|exact Local]. }
     split; [reflexivity|]. split; [reflexivity|]. split; [unfold backed; rewrite Map; exact Back|]. split; [exact Current|].
     eapply pointer_roots with (mid:=t); [exact Ready|exact Control'|exact Empty|exact Roots|exact Plan|exact Ctx|exact Current|exact Low|
-      exact Before|exact Slot|reflexivity|reflexivity|exact Local|exact Bytes|exact Map|reflexivity].
+      exact Before|exact Slot|reflexivity|reflexivity|exact Local|exact Bytes|exact Map|exact Origins|exact Program|exact Member|reflexivity|reflexivity].
 Qed.
 End Resume.

@@ -23,7 +23,7 @@ Lemma inline_word c v shadow i : inline_space c -> backed c v -> 0 <= i < 32 ->
 Proof.
   intros [High Map] Back Index s p.
   assert (In : forall x, p <= x < p+8 -> cc s x).
-  { unfold p,offset,cc,thread_cc_inline_aux_buffer,thread_cc_inline_buffer. destruct shadow; lia. }
+  { unfold p,offset,cc,cc_at,thread_cc_inline_aux_buffer,thread_cc_inline_buffer. destruct shadow; lia. }
   assert (Bound : 0 <= p /\ p+8 <= size_modulus S64).
   { pose proof (get_reg_range S64 RDI s). fold s in High. unfold p,offset,tls,thread_cc_inline_aux_buffer,
       thread_cc_inline_buffer in *. destruct shadow; lia. }

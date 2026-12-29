@@ -45,7 +45,7 @@ Qed.
 Theorem run_address w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  run_family w md os a ge hs fam_address.
+  linked_family w md os a ge hs fam_address.
 Proof.
   intros V Plain Keep Built Typed.
   assert (Sites : let_sites w md os a ge address_ok (fun _ _ _ _ _ => False)).
@@ -60,7 +60,7 @@ Proof.
       | |- context [match slot ?cx ?key with _ => _ end] => destruct (slot cx key)
       end; repeat constructor.
     - unfold write_back,slot_store,with_slot. destruct (nm_find d _); [|destruct (slot _ _)]; repeat constructor. }
-  intros x c l pc u Ok Site Cut _ Inv. unfold fam_address,let_family in Ok. apply andb_true_iff in Ok as [Ok Src].
+  intros Origins x c l pc u Ok Site Cut _ Inv. unfold fam_address,let_family in Ok. apply andb_true_iff in Ok as [Ok Src].
   destruct (action x) as [| |ord eb off ei| |] eqn:Act; try discriminate.
   destruct ei as [idx pi|]; try discriminate. destruct pi as [fi|]; try discriminate.
   destruct fi as [i| | |]; try discriminate. destruct i as [d k o args| | | | | | | | | |]; try discriminate.
@@ -69,7 +69,7 @@ Proof.
   destruct (Sites x c l pc u _ _ _ _ _ _ _ _ Act Ok Site Cut Inv) as
     (entry & st & locals & cs & locs & rest & j & m & fuel & -> & Skip & State & Plan & Ctx & Member & Unique & Home & _ & Pos & Interior & Exit).
   unfold emitted in Pos,Interior,Exit. rewrite Act,address_code in Pos,Interior,Exit.
-  refine (run_position w md os a ge hs x c entry _ pc u _ _ Site Inv Pos _ State ltac:(discriminate) _ Interior Exit).
+  refine (run_position w md os a ge hs x c entry _ pc u _ _ Origins Site Inv Pos _ State ltac:(discriminate) _ Interior Exit).
   - intro E. apply app_eq_nil in E. exact (NE (proj1 E)).
   - pose proof (bounds_at _ _ _ _ _ _ _ _ State) as Bounds.
     destruct (here _ _ _ _ _ _ _ _ State) as (pl & rc & P0 & C0 & Body).

@@ -120,7 +120,7 @@ Theorem run_restore w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  run_family w md os a ge hs fam_restore.
+  linked_family w md os a ge hs fam_restore.
 Proof.
   intros V Plain Keep Built Labels Typed. apply (run_split_let w md os a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.

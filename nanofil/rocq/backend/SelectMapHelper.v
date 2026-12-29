@@ -1,0 +1,96 @@
+(** A helper can collect the heap using an [[origin]] passed in a
+    register. The caller can resume with a different origin in its
+    frame. Both records describe the same ordinary slots. *)
+
+From Stdlib Require Import List String ZArith Lia.
+From Nanofil Require Import Term Syntax Values Memory Semantics.
+From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+  Amd64StaticUsesLines Amd64File Amd64AuditCompiler Located LocatedAllocation Gimso SelectRep SelectRuntime
+  SelectStack SelectReturn SelectRetained SelectInv SelectMap SelectMapChain SelectMapOuter SelectMapOrigin
+  SelectMapKeep SelectMapActive.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Lemma scan_argument w K m u v thread floor h origin :
+  top v = h -> bytes v = bytes u -> mapped v = mapped u ->
+  all_slots w K m u thread floor h origin ->
+  all_slots w (fun b => K b /\ traced w K v origin m b) m u thread floor h origin.
+Proof.
+  intros Top B M [Shape Words]. split; [exact Shape|]. intros p o Link i I.
+  destruct (Words p o Link i I) as [Zero|[[Keep Obj]|Other]]; [now left| |right; now right].
+  destruct (proj2 Shape p o Link) as (_ & _ & _ & _ & NZ & _ & Listed & _ & _ & _ & _ & Slots).
+  right. left. split; [split; [exact Keep|]|exact Obj]. apply SelectRuntime.direct.
+  exists p,o. split.
+  - clear I NZ Listed Slots Keep Obj. unfold linked_frame. rewrite Top. induction Link as [N|q r Path IH N]; [now constructor|].
+    pose proof (parent _ _ _ _ _ IH ltac:(unfold word_at; rewrite B; exact N)) as Next.
+    unfold word_at in Next. now rewrite B in Next.
+  - unfold ordinary,accessible,word_at in *. rewrite B. split; [exact NZ|]. split; [exact Listed|].
+    exists i. rewrite M. split; [exact I|split; [now apply Slots|reflexivity]].
+Qed.
+
+Theorem collect_map w md os rt (a : addresses rt (output_lines os)) c s l u v K ro arrays pl rc which origin :
+  let base := call_machine c in let h := top_link base u in let f := lf_fn (lc_frame l) in
+  validated md -> ready w md c -> origin_links w rt -> backed c u -> In (IFunc f) md ->
+  Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+  rc_framed rc = true -> active_frame w md os a c s l u -> retained_on w md c l u K ro arrays ->
+  mapped_slots w base K (lc_mem l) u -> top v = h -> bytes v = bytes u -> mapped v = mapped u ->
+  In which ["n"%string;"c"%string] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some origin ->
+  mapped_slots w base (fun b => K b /\ traced w K v origin (lc_mem l) b) (lc_mem l) u.
+Proof.
+  intros base h f Valid Ready Origins Back Fn Plan Ctx Framed State Heap [Outer Words] Top B M Kind Addr.
+  pose proof (proj1 (active_shape _ _ _ _ _ _ _ _ _ _ _ _ Valid Ready Origins Back Fn State Heap Outer)) as Shape.
+  destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & _).
+  destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS).
+  destruct (here _ _ _ _ _ _ _ _ State) as (p & r & P & C & Body).
+  unfold f in *. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
+  destruct (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed) as (old & Which & Symbol).
+  assert (Link : h = frame_link rc s).
+  { unfold h,base,top_link. rewrite <- TLS. fold (top_link s u). now rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed. }
+  rewrite <- Link in Symbol. pose proof (metadata_at _ _ _ _ _ _ _ _ Heap) as Meta.
+  pose proof (loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Meta Fn Plan Which Symbol) as Old.
+  pose proof (loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Meta Fn Plan Kind Addr) as New.
+  split; [exact Outer|]. exact (proj2 (switch_origin _ _ _ _ _ _ _ _ _ _ New Old
+    (scan_argument _ _ _ _ _ _ _ _ _ Top B M (switch_origin _ _ _ _ _ _ _ _ _ _ Old New (conj Shape Words))))).
+Qed.
+
+(** A helper can add objects to the retained set. Its caller still
+    needs every older slot, including the ones above the stack loan. *)
+Theorem resume_map w md os rt (a : addresses rt (output_lines os)) c s l u t K ro arrays pl rc next (K' : Z -> Prop) :
+  let base := call_machine c in let h := top_link base u in let f := lf_fn (lc_frame l) in
+  validated md -> ready w md c -> origin_links w rt -> backed c u -> In (IFunc f) md ->
+  Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+  rc_framed rc = true -> active_frame w md os a c s l u -> retained_on w md c l u K ro arrays ->
+  mapped_slots w base K (lc_mem l) u -> helper_prefix c u -> metadata_kept w u t ->
+  row_storage w u t h (word_at u (h+8)) -> accessible S64 (h+8) t = true ->
+  lf_fn (lc_frame next) = f -> active_frame w md os a c s next t ->
+  (forall b, K b -> K' b) -> mapped_slots w base K' (lc_mem l) t.
+Proof.
+  intros base h f Valid Ready Origins Back Fn Plan Ctx Framed State Heap [Outer Words]
+    (Range & NZ & Low & ls & Prefix) Meta Keep Read Same After Grow.
+  pose proof (metadata_at _ _ _ _ _ _ _ _ Heap) as Start.
+  pose proof (proj1 (active_shape _ _ _ _ _ _ _ _ _ _ _ _ Valid Ready Origins Back Fn State Heap Outer)) as Shape.
+  split.
+  - eapply helper_outer; [exact (initial_shape _ _ _ Ready)|exact (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Heap))|
+      exact Outer|exact Start|exact Range|exact NZ|exact Low|exact Prefix|exact Keep].
+  - assert (Later : all_slots w K' (lc_mem l) t (tls base) (stack u) h (word_at u (h+8))).
+    { eapply helper_map; [exact (conj Shape Words)|exact Meta|exact Keep|auto|].
+      intros b obj Kept At. split; [now apply Grow|now exists obj]. }
+    destruct (suspended_at _ _ _ _ _ _ _ _ State) as (links & Chain & _).
+    destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS).
+    assert (Link : forall q v, lf_fn (lc_frame q) = f -> active_frame w md os a c s q v ->
+      top_link base v = frame_link rc s /\ exists which, In which ["n"%string;"c"%string] /\
+        symbol_address rt (origin_label (name_text (fn_name f)) which) = Some (word_at v (frame_link rc s+8))).
+    { intros q v Eq Active. rewrite <- Eq in Plan,Ctx |- *. split.
+      - destruct (here _ _ _ _ _ _ _ _ Active) as (p & r & P & C & Body).
+        rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
+        unfold base,top_link. rewrite <- TLS. fold (top_link s v). now rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed.
+      - exact (current_origin _ _ _ _ _ _ _ _ Active _ _ Plan Ctx Framed). }
+    destruct (Link _ _ eq_refl State) as [Head (old & X & Before)].
+    destruct (Link _ _ Same After) as [End (new & Y & Now)].
+    rewrite End,<- Head. rewrite <- Head in Before,Now.
+    assert (Last : metadata_kept w base t).
+    { intros x M. destruct (Start x M), (Meta x M). unfold base. split; congruence. }
+    exact (proj2 (switch_origin _ _ _ _ _ _ _ _ _ _
+      (loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Last Fn Plan X Before)
+      (loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Last Fn Plan Y Now) Later)).
+Qed.

@@ -109,6 +109,22 @@ Proof.
       all: destruct I as [A|A]; [injection A as <- <-;now left|destruct k;try contradiction;destruct A as [A|[]]; injection A as <- <-;now right].
 Qed.
 
+Lemma request_target h o : In (h,o) ops -> (exists n k, In (n,k) (pm_temps pm) /\ pm_home pm n = h) \/
+  exists n cap, pm_lower pm n = h /\ copied st o = CCap cap.
+Proof.
+  intro I. apply request_in in I as ([d k pairs] & Member & I).
+  pose proof (proj1 (forallb_forall _ _) All _ Member) as Ok.
+  unfold supports in Ok. rewrite !andb_true_iff in Ok. destruct Ok as [[D _] Src]. apply member_class in D.
+  unfold requests in I. destruct (lookup p pairs) as [[n|z|]|] eqn:E; try contradiction.
+  all: destruct I as [A|A]; [injection A as <- <-; left; now exists d,k|].
+  all: destruct k; try contradiction; destruct A as [A|[]]; injection A as <- <-; right.
+  - rewrite !andb_true_iff in Src. destruct Src as [[T _] _]. cbn [class_eqb andb] in T. rewrite orb_false_r in T.
+    destruct (inputs _ _ _ _ _ Member E (member_class _ _ _ T)) as (x & Read & _).
+    unfold read_temp in Read. destruct (st (pm_home pm n)) as [[addr| |]| |]; try discriminate.
+    destruct (st (pm_lower pm n)) as [| |cap] eqn:C; try discriminate. exists d,cap. now split.
+  - now exists d,CNone.
+Qed.
+
 Lemma licensed_inputs l :
   (forall d pairs n off, In (Phi d P pairs) ps -> lookup p pairs = Some (Tmp n) -> In (n,P) (pm_temps pm) ->
     pm_lower pm n = HSlot off -> needed (lf_fn (lc_frame l)) (lf_at (lc_frame l)) n) ->

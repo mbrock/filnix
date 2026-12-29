@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics Dominance.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64StaticUsesLines
   Located LocatedAllocation LocatedNeed LocatedLive Gimso SelectRep SelectStack SelectEntry SelectCall
   SelectRuntime SelectDriver SelectRetained SelectLiveness.
-From Backend Require SelectSuspended.
+From Backend Require SelectSuspended SelectMapActive SelectMapMove SelectInv.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -24,20 +24,28 @@ Theorem push_live w md ge c f st locals b lead rest j cs m fuel res call g first
   (exists rt, Forall2 (SelectSuspended.caller md rt u) cs ls) ->
   suspended md outer cs s u ls rc entry entry -> chain md outer callers entry entry (frame_link rc s::ls) ->
   mapped entry = mapped u -> private_change outer u entry ->
+  (forall p, stack s <= p -> bytes entry p = bytes u p) ->
+  (exists os rt (a : Amd64File.addresses rt (Amd64AuditCompiler.output_lines os)),
+    origin_links w rt /\ backed c u /\ In (IFunc f) md /\ SelectInv.active_frame w md os a c s l u) ->
   (forall K ro, active_demands w md c l u K ro -> metadata_kept w u entry ->
     incoming_roots w md K m ro entry (lc_frame (entry_state g init first callers m fuel))) ->
   resident w md c (entry_state g init first callers m fuel) entry.
 Proof.
-  intros outer sy l lf callers Defs V Plain Reads Env Ready Path (K & ro & arrays & Heap & [Active _] & Older & Free)
-    Skip Blocks Plan Ctx Body Chain [rt Count] (_ & Intact & Order & Same & Bounds & _) Child Map Change Incoming.
+  intros outer sy l lf callers Defs V Plain Reads Env Ready Path (K & ro & arrays & Heap & [Active _] & Older & [Pages Words] & Free)
+    Skip Blocks Plan Ctx Body Chain [rt Count] (_ & Intact & Order & Same & Bounds & _ & Top & _) Child Map Change Above
+    (os & link & a & Origins & Backed & Fn & Frame) Incoming.
   pose proof (suspended_floor _ _ _ (body_frame _ _ _ _ _ Body) Bounds) as Floor.
   assert (Meta : metadata_kept w u entry).
   { intros x M. apply Change. destruct (proj2 (proj2 (initial_origins _ _ _ Ready)) x M) as [_ Away].
-    unfold reserved,cc,outer in *. lia. }
+    unfold reserved,cc,cc_at,outer in *. lia. }
   pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready Heap Map Change) as New.
   exists K,ro,arrays. split; [destruct New; constructor; assumption|].
   split; [apply at_cut; [eapply SelectForwardWindow.arrival; exact Blocks|exact (Incoming K ro Active Meta)]|]. split.
-  2: { exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ Heap) Change)) Free). }
+  2: { split; [|exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ Heap) Change)) Free)].
+       refine (SelectMapActive.push_map w md os link a c s l u K ro arrays entry V Ready Origins Backed Fn Frame Heap
+         (conj Pages Words) Map Meta Top _).
+       intros p P. destruct (Z_le_dec (stack s) p); [now apply Above|].
+       pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)). apply Same. lia. }
   exists (frame_link rc s::ls). split.
   2: { pose proof (chain_links _ _ _ _ _ _ Child) as Prefix. unfold top_link in *.
        now rewrite (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Child))) in Prefix. }

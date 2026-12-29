@@ -12,7 +12,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64AuditCompiler Amd64AuditEffect Amd64Survives SelectMoves SelectLoadForm SelectRoutes
   SelectWindows SelectLoad SelectLet SelectCompare SelectInv LocatedNeed SelectTyped SelectTerms
   SelectGetterForm SelectGetterSetup SelectGetterRoots SelectGetterResult SelectLiveness SelectRuntimePoll SelectPointerFrame.
-From Backend Require LocatedCuts SelectRuntime SelectAllocForm.
+From Backend Require LocatedCuts SelectRuntime SelectAllocForm SelectMapLocal.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -78,7 +78,7 @@ Proof.
     assert (Last : prepared_insts (trail ++ extra) = []) by (unfold prepared_insts in *; now rewrite flat_map_app,Trail,Extra).
     pose proof Program as (_ & Plain & Reads & Env).
     destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Rel & _ & History).
-    destruct Roots as (K & ro & arrays & Heap & [Live _] & Wait & Free). destruct (Origins x X) as (loc & Symbol & Size).
+    destruct Roots as (K & ro & arrays & Heap & [Live _] & Wait & Scanned & Free). destruct (Origins x X) as (loc & Symbol & Size).
     rewrite Lines in Placed.
     set (curr := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
     set (rel := rep os md (inv w md os a ge)).
@@ -90,7 +90,8 @@ Proof.
     assert (Room : (S (S (S (start os x))) < List.length (output_lines os))%nat).
     { apply nth_error_Some. rewrite (proj1 (placed_cons _ _ _ _ TailLines)). discriminate. }
     refine (getter_roots a c ge hs rel (S (S (start os x))) _ w md K ro arrays n remote entry (fn x) st locals cs (b_label b) ins (b_jump b) m fuel (lowered x) (context x)
-      Valid Plain Reads Built Labels Environment Honest Ready Outside _ At Plan Ctx Check Prepared Back Before Current Parents Free TLS Addr Reach Call Room _).
+      Valid Plain Reads Built Labels Environment Honest Ready Outside _ At Plan Ctx Check Prepared Back Before Current Parents
+      ltac:(eapply SelectMapLocal.same_words; [| |exact Scanned]; reflexivity) Free TLS Addr Reach Call Room _).
     { assert (Copy : In (Let d P Copy [Global n]) (b_insts b)).
       { rewrite (proj1 (proj2 (proj2 Aligned))). apply in_or_app. left. apply in_flat_map.
         exists g. split; [apply in_or_app; right; now left|rewrite Code; apply in_or_app; right; now left]. }
@@ -99,7 +100,7 @@ Proof.
         exists (fn x),b,d. split; [exact At|]. split; [exact (nth_error_In _ _ B)|exact Copy].
       - destruct Test as [Data|Function]; [now left|]. right. split; [exact Function|].
         eapply SelectFunctionGet.local_copy; [exact Function|exact At|exact (nth_error_In _ _ B)|exact Copy]. }
-    intros t base cap more ro' arr after Lookup AX DX Mapped Frame Retained Live' Wait' Lock Root. rewrite Interior by lia.
+    intros t base cap more ro' arr after Lookup AX DX Mapped Frame Retained Live' Wait' Slots Lock Root. rewrite Interior by lia.
     destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & rc & Plan' & Ctx' & Body).
     cbn [after SelectCopy.at_inst lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
     rewrite Ctx in Ctx'. injection Ctx' as <-.
@@ -122,7 +123,7 @@ Proof.
       pose proof (proj1 (Earlier y Need Class Other e SlotY)) as LiveY.
       split; [exact LiveY|exact (needed_pointer _ _ _ _ _ _ _ Valid Plain Env Ready Rel History Class LiveY)]. }
     destruct (pair_frame w md os a c entry (fn x) st (after_poll st t) out locals cs (b_label b) ins rest (b_jump b) m fuel
-      t v more more ro' arr dest base _ _ _ Ready Frame Plan Ctx Live' Wait' Lock State M Private (fun _ H => H)
+      t v more more ro' arr dest base _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready Frame Plan Ctx Live' Wait' Lock State M Private (fun _ H => H)
       Retained Root Update Prior) as [Frame' Resident].
     rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
     + exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Local).

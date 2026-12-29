@@ -85,7 +85,7 @@ Proof.
   intros [(Mem & CS & Roots & Map & Fn & Private) (ds & Steps & Flow)] B M. split.
   - split; [exact Mem|]. split; [exact CS|]. split; [exact Roots|]. split; [congruence|].
     split; [exact Fn|intros p Outside; rewrite B; now apply Private].
-  - exists ds. split; [exact Steps|]. unfold slot_flow, contents in *. now rewrite B.
+  - exists ds. split; [exact Steps|]. unfold slot_flow, writes_lower, contents in *. now rewrite B.
 Qed.
 
 Lemma finish_sequence {functions : FileCall.table} md c entry ge pl rc f st locals cs b locs rest j m fuel d k o args u dst x lines :
@@ -400,7 +400,7 @@ Theorem run_alu w md outputs {rt} (a : addresses rt (output_lines outputs)) ge h
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  run_family w md outputs a ge hs fam_alu.
+  linked_family w md outputs a ge hs fam_alu.
 Proof.
   intros V Plain Keep Built Typed. apply run_let.
   - apply (integer_sites w md outputs a ge _ V Plain Keep Built Typed).

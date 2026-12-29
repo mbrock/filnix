@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory
   Amd64AuditCompiler Amd64Survives Amd64StaticUsesLines Amd64Compiled Amd64File Located LocatedAllocation
   Gimso SelectRep SelectStack SelectFile SelectLayout SelectEdges SelectCopy SelectJump SelectReturn SelectDriver SelectInv SelectWindows
   SelectRetained SelectRuntime SelectRuntimePoll SelectPoll SelectPollWindow SelectPollStep SelectPollDemand
-  SelectPollRoots SelectPollPath SelectLiveness.
+  SelectPollRoots SelectPollPath SelectLiveness SelectMap SelectMapHelper SelectMapPoll SelectMapLocal.
 From Backend Require SelectPhi SelectSuspended SelectPollFrame SelectPair SelectEdgeState.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -67,7 +67,7 @@ Proof.
   { destruct (redge_moves rc p (To dst) tag) eqn:Moves in Prefix.
     2: { rewrite <- Moves in Prefix.
       destruct (SelectEdgeState.edge_trace w md os rt a ge c s x st locals cs p dst m fuel target u point _
-        Program Ready X Found Neg Point Path Jump State Roots Map Prefix) as (post & Trace & End).
+        (SelectRuntime.linked_origins _ _ Honest) Program Ready X Found Neg Point Path Jump State Roots Map Prefix) as (post & Trace & End).
       destruct (SelectPhi.target_site os md Unique x dst target X Listed Found) as (j & _ & _ & Label & _).
       destruct (slot (rc_cx rc) KThread) as [d|] eqn:Slot.
       2: { unfold SelectPollFrame.check in Test. rewrite Slot in Test. rewrite !andb_true_iff in Test. intuition discriminate. }
@@ -91,7 +91,7 @@ Proof.
     - intros v t' End. exact (enter_poll w md ge c f st locals cs p dst m fuel target v t' Valid Plain Reads Env Ready Member At Neg Found Polls Silent End). }
   clear Machine Map State Roots. intros t y Machine Map State Roots StepAt.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
-  destruct Roots as (K & ro & arrays & Kept & [Active _] & OlderRoots & Free).
+  destruct Roots as (K & ro & arrays & Kept & [Active _] & OlderRoots & Scanned & Free).
   pose proof (waiting_at _ _ _ _ _ _ _ _ _ Chain (here _ _ _ _ _ _ _ _ State) Parents OlderRoots) as Wait.
   destruct (here _ _ _ _ _ _ _ _ State) as (pl' & rc' & Plan' & Ctx' & Body).
   change (Abi.lower_function sy f = Some pl') in Plan'. change (allocated_context sy f pl' = Some rc') in Ctx'.
@@ -109,7 +109,13 @@ Proof.
   destruct (prepare_poll w md rt c (exec t) s y ls loc "n" pl rc K ro arrays Valid Plain Reads Ready Honest Map
     Chain Parents Member Plan Ctx Test Area Body (entry_aligned _ _ _ _ _ _ _ _ State)
     ltac:(now left) ltac:(rewrite Name in Normal; exact Normal) Size Kept Active Wait)
-    as (small & Retained & Current & Older & Slow).
+    as (Retained & Current & Older & Slow).
+  set (arg := set_reg S64 RSI loc (tested y (tls (call_machine c)) (fun _ => false))).
+  set (small := fun b => K b /\ traced w K arg loc m b).
+  assert (Framed : rc_framed rc = true) by (unfold SelectPollFrame.check in Test; rewrite !andb_true_iff in Test; tauto).
+  pose proof (collect_map w md os rt a c s (exec t) y arg K ro arrays pl rc "n" loc Valid Ready
+    (SelectRuntime.linked_origins _ _ Honest) Map Member Plan Ctx Framed State Kept Scanned
+    (proj2 (argument_top _ _ _ _)) eq_refl eq_refl ltac:(now left) ltac:(rewrite Name in Normal; exact Normal)) as Rows.
   refine (poll_edge a hs ge lo (cuts os md) (rep os md (inv w md os a ge)) (FileCall.result (SelectRuntime.function_lower w)) c curr (exec t) w md
     test pm rc p tag d y loc origin s ls t small ro arrays eq_refl Ready Honest
     (ex_intro _ os (conj Built (conj eq_refl Unique))) Outside Machine Code ltac:(intros; apply Inside; unfold test in *; lia) Local Slot Fit Disp Safe Access Word Range Byte
@@ -143,7 +149,12 @@ Proof.
     { apply at_cut; [|exact Last]. intros pm' i j' Win.
       pose proof (SelectForwardWindow.block_start _ _ _ _ _ Found Insts Skip _ _ _ Win) as TestEntry.
       rewrite (SelectForwardWindow.no_poll _ _ _ _ _ p TestEntry) in Polls. discriminate. }
-    split; [|now rewrite Lock].
+    split; [|split; [|now rewrite Lock]].
+    2: { destruct Way as [[_ [B M]]|[_ (flags & z & Call & Loan & Run & ->)]].
+         - exact (same_words _ _ _ _ _ _ B M Rows).
+         - destruct (Slow flags) as (Bounds & _ & _ & _ & NZ & _ & Addr & _ & HighSlot & Sep & _).
+           exact (slow_map w md os rt a c s (exec t) y small ro arrays pl rc ls out loc flags z origin Valid Ready Honest
+             Map Member Plan Ctx State Retained Rows Chain (body_frame _ _ _ _ _ Body) Framed Call Loan Run Bounds NZ Addr HighSlot Sep Meta Back eq_refl Resume). }
     eapply waiting_intro; [exact Later|exact (here _ _ _ _ _ _ _ _ Resume)|].
     exact (waiting_change _ _ _ _ _ _ _ _ _ _ _ m Chain Older eq_refl Meta Same).
 Qed.

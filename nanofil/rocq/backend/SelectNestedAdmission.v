@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Mem
   Amd64File Amd64Procedure Amd64AuditWorld Amd64AuditCompiler Amd64Survives Located LocatedAllocation Gimso
   SelectRep SelectStack SelectInstall SelectHomes SelectPacket SelectCall SelectDriver SelectRuntime
   SelectRetained SelectLiveness SelectEntry SelectInv SelectFramed SelectContext SelectProjection.
-From Backend Require LocatedMemory LocatedReplay LocatedNeed SelectWire SelectFramedCall.
+From Backend Require LocatedMemory LocatedReplay LocatedNeed SelectWire SelectFramedCall SelectMapActive.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -24,30 +24,6 @@ Proof.
   clear -Steps Bytes Env. induction Steps; auto. destruct H as [src dst S|src site xs o m e Site Args Safe Bind].
   - eapply LocatedMemory.memory_step; eassumption.
   - destruct Safe as (? & ? & ? & ? & ? & ? & _ & _ & _ & _ & Mem & _). exact Mem.
-Qed.
-
-(** A caller can pass a pointer after freeing its object. We read the
-    [[lower]] that the caller sent because the collector may have
-    replaced the object's address with a marker. *)
-Lemma nested_values w md K ro s m f xs st locals atp : variadic_func f = false ->
-  SelectCall.packet_at f xs (SelectWire.direct_args md f) s ->
-  loaded (lo_place (layout_of md) f) (bindings f xs) st ->
-  incoming_roots w md K m ro s (mkLFrame f st locals None atp) ->
-  let env := Amd64AuditWorld.World s m ro (fun _ => CNone) in
-  paired env (fun low cap => exists lw, incoming env low = Some lw /\ home_lower w K m ro s lw cap)
-    (SelectWire.direct_args md f) (bindings f xs).
-Proof.
-  intros Fixed Args Load Roots env n. specialize (Args env eq_refl n).
-  destruct (lookup n (SelectWire.direct_args md f)) as [[k loc|addr low]|], (lookup n (bindings f xs)) as [[z|p|d]|];
-    try contradiction; try exact I; try solve [destruct k; exact Args].
-  destruct Args as [Addr (y & a & q & Param & Src & Val & Eq)]. split; [exact Addr|].
-  destruct (Roots y Param) as (a' & low' & p' & lw & Src' & Read & Word & Root).
-  cbn [lf_fn lf_store] in Src',Read. rewrite Src in Src'. injection Src' as _ <-.
-  assert (Temp : In (y,P) (pm_temps (lo_place (layout_of md) f))).
-  { unfold layout_of. rewrite LocatedNeed.allocated_inventory. unfold function_temps,Abi.body_params.
-    rewrite Fixed. apply in_or_app. left. apply in_map_iff. now exists (P,y). }
-  specialize (Load y P _ Temp Val).
-  rewrite Load in Read. injection Read as <-. rewrite Eq. now exists lw.
 Qed.
 
 (** The caller records the line after the call and the locations that
@@ -73,7 +49,7 @@ Proof.
   destruct (SelectFramedCall.pushed_packet w md os a c inner (lc_frame l) callers fuel
     ltac:(discriminate) (ex_intro _ (b_label first) eq_refl) Incoming Back Resident)
     as (_ & _ & Bound & Align & _ & Args & _ & Ret & _ & Loan & _ & _ & _ &
-      (ls & Chain & Saves) & K & ro & arrays & Heap & Roots & Parents & Lock).
+      (ls & Chain & Saves) & K & ro & arrays & Heap & Roots & Parents & Slots & Lock).
   change (chain md (call_machine c) callers v v ls) in Chain.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (Below & Limit & TLS).
   pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix.
@@ -112,5 +88,5 @@ Proof.
     + split; [exact Bytes|]. split; [exact Fit|]. split; [exact Empty|].
       split; [exact (sent_classes _ _ _ _ _ _ _ _ _ Given Params)|].
       unfold packet_at. cbn [wire kept readonly].
-      exact (nested_values w md K ro v (call_memory inner) f xs st _ _ Fixed Args Load Roots).
+      exact (SelectMapActive.nested_values w md K ro v (call_memory inner) f xs st _ _ Fixed Args Load Roots).
 Qed.

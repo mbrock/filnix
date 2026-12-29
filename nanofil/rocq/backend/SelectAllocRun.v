@@ -13,7 +13,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectWindows SelectLoad SelectLet SelectCompare SelectInv LocatedNeed SelectTyped SelectTerms
   SelectGetterForm SelectAllocate SelectAllocForm SelectAllocResult SelectLiveness SelectRuntimePoll SelectPointerFrame
   SelectSpill SelectFlightInputs SelectAccessStep.
-From Backend Require LocatedCuts SelectRuntime.
+From Backend Require LocatedCuts SelectRuntime SelectMapLocal.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -78,7 +78,7 @@ Proof.
     assert (Last : prepared_insts (trail ++ extra) = []) by (unfold prepared_insts in *; now rewrite flat_map_app,Trail,Extra).
     pose proof Program as (_ & Plain & Reads & Env).
     destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Rel & _ & History).
-    destruct Roots as (K & ro & arrays & Heap & [Live _] & Wait & Free). rewrite Lines in Placed.
+    destruct Roots as (K & ro & arrays & Heap & [Live _] & Wait & Scanned & Free). rewrite Lines in Placed.
     set (curr := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
     set (rel := rep os md (inv w md os a ge)).
     set (i := Let d P (Alloc al) [n]).
@@ -106,13 +106,14 @@ Proof.
     assert (Compiled : compiles_to_amd64 md (output_lines os)) by (exists os; auto).
     refine (allocate_call a c ge hs rel (call_at al (start os x)) _ w md K ro arrays entry (fn x) st locals cs (b_label b) ins (b_jump b)
       m fuel (lowered x) (context x) (read_input S64 src u) al (al >=? sixteen) Valid Plain Reads Compiled Honest Ready Outside At Plan Ctx Check
-      Prepared Back Before Current Parents _ TLS Arg AlignedArg _ Reach Call _).
+      Prepared Back Before Current Parents _ _ TLS Arg AlignedArg _ Reach Call _).
+    { eapply SelectMapLocal.same_words with (u:=u); [| |exact Scanned]; unfold arguments; destruct (al >=? sixteen); reflexivity. }
     { unfold arguments. destruct (al >=? sixteen); exact Free. }
     { intro Big. eexists. split; [exact (local_run _ _ _ _ _ PrefixIR)|]. exists st. split; [apply loses_same|].
       unfold Semantics.final. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem lc_frame lc_mem lf_at lf_doomed
         i inst_step op_arg_classes map2_option lf_fn lf_store fr_env]. fold pm. rewrite Eval.
       cbn [op_res op_res_int]. apply Z.ltb_lt in Big. now rewrite Big. }
-    intros t more flags arr base mem' after Size Grant Fit Mapped Frame Retained Live' Wait' Lock Root. rewrite Interior by lia.
+    intros t more flags arr base mem' after Size Grant Fit Mapped Frame Retained Live' Wait' Slots Lock Root. rewrite Interior by lia.
     destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & rc & Plan' & Ctx' & Body).
     cbn [after SelectCopy.at_inst lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
     rewrite Ctx in Ctx'. injection Ctx' as <-.
@@ -136,7 +137,7 @@ Proof.
     assert (Keep : retained_on w md c (cursor (fn x) st locals cs (b_label b) ins (b_jump b) mem' fuel) t more flags arr)
       by (destruct Retained; constructor; assumption).
     destruct (pair_frame w md os a c entry (fn x) st (after_poll st t) out locals cs (b_label b) ins rest (b_jump b) mem' fuel
-      t v more more flags arr dest base _ _ _ Ready Frame Plan Ctx Live' Wait' Lock State M Private (fun _ H => H)
+      t v more more flags arr dest base _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready Frame Plan Ctx Live' Wait' Lock State M Private (fun _ H => H)
       Keep Root Update Prior) as [Frame' Resident].
     rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
     + unfold backed. rewrite M. exact Mapped.

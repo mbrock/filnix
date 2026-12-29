@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64Labels Amd64AuditInterface Amd64AuditWorld Amd64NativeHeap Amd64Survives Located LocatedAllocation
   LocatedTyped SelectTerms Gimso SelectRep SelectFile SelectStack SelectCall SelectDriver
   SelectFlight SelectReturn SelectFragment SelectInv SelectFamilies SelectRelease.
-From Backend Require SelectRuntime SelectRetained SelectFramed SelectFramedExample
+From Backend Require SelectRuntime SelectRetained SelectFramed SelectFramedExample SelectMap SelectMapLocal
   SelectInstall SelectHomes SelectTyped LocatedReplay SelectResult SelectSuspended SelectForwardWindow
   SelectForwardTrace SelectPoll SelectWire SelectImport.
 Import ListNotations.
@@ -41,6 +41,7 @@ Definition packet c inner l :=
   exists K ro arrays, SelectRetained.retained_on w md c l s K ro arrays /\
     SelectRetained.incoming_roots w md K m ro s (lc_frame l) /\
     SelectRetained.caller_demands w md c l s K ro /\
+    SelectMap.mapped_slots w (call_machine c) K m s /\
     SelectRuntime.lock_state w (bytes s) (tls s) = SelectRuntime.released.
 
 Lemma pushed_packet c inner fr cs fuel :
@@ -50,7 +51,7 @@ Lemma pushed_packet c inner fr cs fuel :
   SelectRetained.resident w md c l s -> packet c inner l.
 Proof.
   intros l s Nonempty [b At] [(Eq & Bad & _)|(Neg & Loan & PC & (ls & Chain & Saves) & Links & Ret & Bound & Align & Space & Args & _ & Size)] Back
-    (K & ro & arrays & Heap & [Active _] & Parents & Lock); [contradiction|].
+    (K & ro & arrays & Heap & [Active _] & Parents & Slots & Lock); [contradiction|].
   split; [reflexivity|]. split; [exact Nonempty|]. split; [exact Bound|]. split; [exact Align|].
   split; [exact Back|]. split; [exact Args|]. split; [exact PC|]. split; [exact Ret|].
   split; [exact Neg|]. split; [exact Loan|]. split; [exact Links|]. split; [exact Space|].
@@ -58,7 +59,7 @@ Proof.
   exists K,ro,arrays. split; [exact Heap|]. split.
   - unfold SelectRetained.active_demands in Active. cbn [l lc_frame lc_callers] in Active.
     rewrite At in Active. destruct cs; [contradiction|exact Active].
-  - split; [exact Parents|]. rewrite (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))). exact Lock.
+  - split; [exact Parents|]. split; [exact Slots|]. rewrite (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))). exact Lock.
 Qed.
 
 (** The caller supplies a path through the original program. This is
@@ -81,7 +82,7 @@ Lemma reenter c inner fr st cs fuel pc x :
 Proof.
   intros l s Ready Outside Start Path Replay Program Frame Load Seed Site [b Entered] Kind
     (_ & Nonempty & Bound & Align & Back & Args & PC & Ret & Neg & Loan & Links & Space & Size &
-      (ls & Chain & Saves) & K & ro & arrays & Heap & Active & Parents & Lock).
+      (ls & Chain & Saves) & K & ro & arrays & Heap & Active & Parents & Slots & Lock).
   assert (Here : pc = start os x).
   { destruct Site as (_ & _ & _ & Match). unfold matches in Match.
     change (matches os md x (fr_at fr) pc) in Match. rewrite Entered in Match.
@@ -106,7 +107,7 @@ Proof.
         eapply SelectForwardWindow.arrival; exact Blocks.
       * unfold SelectRetained.active_demands. cbn [l lc_frame placed lf_at lc_callers]. rewrite Entered.
         destruct cs; [now elim Nonempty|exact Active].
-    + split; [exact Parents|]. now rewrite <- (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))).
+    + split; [exact Parents|]. split; [exact Slots|]. now rewrite <- (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))).
 Qed.
 
 (** The same simulation can start at a nested entry and follow the
@@ -161,6 +162,7 @@ Definition returned_void c inner l links v :=
   get_reg S64 RAX v = 0 /\ exists K ro arrays,
     SelectRetained.retained_on w md c l v K ro arrays /\
     Forall2 (SelectRetained.waiting w md K (lc_mem l) ro v) (lc_callers l) links /\
+    SelectMap.mapped_slots w outer K (lc_mem l) v /\
     SelectRuntime.lock_state w (bytes v) (tls outer) = SelectRuntime.released.
 
 (** The epilogue removes the callee's link and pops its return address.
@@ -174,6 +176,7 @@ Lemma export_void c inner fr lf pd cs m fuel links u K ro arrays rc pc resume :
   (stack outer + 8 <= tls s \/ tls s + 24 <= stack s) ->
   SelectRetained.retained_on w md c l u K ro arrays ->
   Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
+  SelectMapLocal.return_map w K m outer s u ->
   SelectRuntime.lock_state w (bytes u) (tls outer) = SelectRuntime.released ->
   frame rc s u -> exit_area rc s u -> (resume < List.length (output_lines os))%nat ->
   caller_pc s = address_of a resume ->
@@ -181,7 +184,7 @@ Lemma export_void c inner fr lf pd cs m fuel links u K ro arrays rc pc resume :
     (fun dst next v => dst = Some (Resume resume) /\ next = l /\ returned_void c inner l links v)
     (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
 Proof.
-  intros s outer l Ready Back Chain Links Limit Apart Kept Waiting Free Frame Area Bound Addr.
+  intros s outer l Ready Back Chain Links Limit Apart Kept Waiting Slots Free Frame Area Bound Addr.
   eapply numeric_exit; [exact Frame|exact Area|exact Bound|exact Addr|].
   intros v Map Bytes Clear _ _ SP BP Top Saved. fold s in Bytes.
   pose proof (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) as TLS.
@@ -196,10 +199,13 @@ Proof.
   split; [eapply keep_links; [exact Ready|exact Links|exact Private|intros; now apply Bytes]|].
   split; [intros x H; rewrite Same by assumption; exact (suspended_stack _ _ _ _ _ _ _ _ Chain x H)|].
   split; [exact Clear|]. exists K,ro,arrays. split; [eapply SelectRetained.retained_change; eassumption|].
+  assert (Meta : SelectRuntime.metadata_kept w u v).
+  { intros x H. apply Private. destruct (proj2 (proj2 (SelectRuntime.initial_origins _ _ _ Ready)) x H) as [_ Outside].
+    unfold reserved,cc,cc_at in Outside. unfold outer,cc,cc_at. lia. }
+  split; [exact (SelectRetained.waiting_change _ _ _ _ _ _ _ _ _ _ _ _ Chain Waiting eq_refl Meta Same)|].
   split.
-  - refine (SelectRetained.waiting_change _ _ _ _ _ _ _ _ _ _ _ _ Chain Waiting eq_refl _ Same).
-    intros x Meta. apply Private. destruct (proj2 (proj2 (SelectRuntime.initial_origins _ _ _ Ready)) x Meta) as [_ Outside].
-    unfold reserved,cc in Outside. unfold outer,cc. lia.
+  - refine (SelectMapLocal.unlink_map _ _ _ _ _ _ _ Slots _ Meta Map Bytes).
+    unfold top_link at 1. rewrite <- TLS. exact Top.
   - exact (eq_trans (proj2 (SelectRuntime.private_stable _ _ _ Ready _ _ _
       (SelectRetained.history_at _ _ _ _ _ _ _ _ Kept) Private)) Free).
 Qed.
@@ -227,7 +233,7 @@ Proof.
   intros s pd l next [Valid [Plain [Reads Env]]] Ready Outside Start Path Replay Ret
     (Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & _)
     Suspended Framed NZ Back Old Control Chain Apart
-    ([_ [SP [BP [Regs Top]]]] & Map & Limit & Links & Same & Clear & K & ro & arrays & Heap & Waiting & Free).
+    ([_ [SP [BP [Regs Top]]]] & Map & Limit & Links & Same & Clear & K & ro & arrays & Heap & Waiting & Slots & Free).
   pose proof Old as [(p & q & P & Q & Body) _ _ _ _ _ _ _ _].
   cbn [lc_frame lf_fn] in P,Q. rewrite Plan in P. injection P as <-. rewrite Ctx in Q. injection Q as <-.
   assert (Restored : forall h, body (function_placement (Abi.module_symbols md) (lf_fn lf)) rc parent
@@ -260,7 +266,7 @@ Proof.
     assert (Head : top_link s s = frame_link rc parent).
     { unfold top_link at 1. rewrite TLS. rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed in Link. exact Link. }
     refine (return_roots w md ge c s parent v v rc pl pd [] lf cs m fuel _ (lc_frame l) K ro arrays links
-      Valid Plain Reads Env Ready Path Step After Waiting Heap Free Plan Ctx Framed _ Point Head
+      Valid Plain Reads Env Ready Path Step After Waiting Heap (fun _ _ => Slots) Free Plan Ctx Framed _ Point Head
       (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Tail))) Apart eq_refl _ _ _ _).
     + intros n Class _ [].
     + intros; split; reflexivity.

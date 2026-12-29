@@ -53,14 +53,14 @@ Lemma thunk_segment l call sig addr start exit resume pl rc dest parent before l
   Forall (fun word => word_class word = W \/ word_class word = L) (Abi.fast_args args) ->
   (forall r, In r bank -> get_reg S64 (snd r) entry = get_reg S64 (snd r) (place bank zs before)) ->
   overflow_words false entry (skipn 4 zs) -> retained_on w md c l before K ro arrays -> retained_on w md c l entry K ro arrays ->
-  SelectRuntime.lock_state w (bytes entry) (tls base) = SelectRuntime.released ->
+  SelectMap.mapped_slots w base K (lc_mem l) entry -> SelectRuntime.lock_state w (bytes entry) (tls base) = SelectRuntime.released ->
   chain md base (waiting_calls l call) entry entry links ->
   Forall2 (SelectSuspended.caller md rt entry) (waiting_calls l call) links -> callers_linked w base entry entry ->
   Forall2 (waiting w md K (lc_mem l) ro entry) (waiting_calls l call) links -> run (cut start) l start entry.
 Proof.
   intros n args f pop lines fast moves last links Honest [[Lookup _] [Imports [_ Library]]] Inv Reach Replay Control At Route Sig Object
     Getter [Setup Clear] Pair Label End Tail Cut Next Bound Addr Plan Ctx Framed NZ Home Res State Suspended SP Floor Align Room Map
-    Given Types Bank Extra Old Heap Lock Chain Saved Linked All.
+    Given Types Bank Extra Old Heap Slots Lock Chain Saved Linked All.
   pose proof Inv as [Ready _ _ _ _ Back _ _ Program]. pose proof Program as (V & Plain & Reads & Env).
   assert (Outside : SelectRuntime.imported w n = true /\ exists b, SelectRuntime.function_lower w n = Some b).
   { destruct Route as [(b & Row & _)|(-> & _ & _ & Required)].
@@ -98,8 +98,8 @@ Proof.
       pose proof (before_push entry u k Space ltac:(lia) Saves) as SavedU.
       assert (Range : limit base - stack_slack + 8 <= stack u <= stack entry) by (unfold stack_slack; lia).
       assert (ThreadU : tls u = tls base) by exact TLS.
-      destruct (thunk_roots w md rt c l entry u _ _ K ro arrays V Plain Reads Ready Honest Chain Saved Linked Map Heap Lock All
-        Range ThreadU MapU SameU) as (ChainU & Top & Links & BackU & HeapU & FreeU & AllU & _).
+      destruct (thunk_roots w md rt c l entry u _ _ K ro arrays V Plain Reads Ready Honest Chain Saved Linked Map Heap Slots Lock All
+        Range ThreadU MapU SameU) as (ChainU & Top & Links & BackU & HeapU & FreeU & AllU & _ & ScanU).
       assert (Meta : SelectRuntime.metadata_kept w before u).
       { intros x X. destruct (metadata_at _ _ _ _ _ _ _ _ HeapU x X) as [A B], (metadata_at _ _ _ _ _ _ _ _ Old x X) as [C D].
         now rewrite A,B,C,D. }
@@ -126,9 +126,11 @@ Proof.
           split; [exact (protected_at _ _ _ _ _ _ _ _ HeapU)|]. split.
           + exact (space_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ HeapU)).
           + destruct (registered_entry _ _ _ Ready) as (_ & _ & Away & _). intros x X. exact (proj1 (Away x X)). }
+      assert (Classified : SelectMap.mapped_slots w base K (lc_mem l) u).
+      { split; [unfold SelectMap.outer_mapped; rewrite MapU; exact (proj1 Slots)|exact (proj2 ScanU)]. }
       pose proof (free_call_run w md os a ge c l call src p fast u entry parent before pl rc ls K ro arrays (out n sig) exit resume target'
         Program Ready Reach Replay Control At Res Site Honest Access Word Local External Label Bound Addr Plan Ctx Framed NZ State Back
-        Suspended ltac:(lia) SavedU ThreadU Top ChainU Links BackU AllU HeapU FreeU Offer (Lib _ _ _ _ _ _ _ Offer)) as Transfer.
+        Suspended ltac:(lia) SavedU ThreadU Top ChainU Links BackU AllU HeapU Classified FreeU Offer (Lib _ _ _ _ _ _ _ Offer)) as Transfer.
       unfold last,moves in Cut,Next. unfold moves in Tail. rewrite Pop in Tail,Cut,Next.
       exact (import_return w md os a ge hs c parent rc (SelectResult.Plain None) 0 resume l call _ exit fast u initial pc before Inv Tail Cut Next End Label Pair Transfer). }
     destruct (Lookup n b Row) as (_ & Find & Global & Free & Name & Found & Fixed & Reporter & Check & i & p & Obj & Sym & Local & External).
@@ -142,8 +144,8 @@ Proof.
       auto. }
     pose proof (proj1 (import_inputs _ _ _ _ _ _ _ _ _ Given Params)) as Pos.
     destruct (import_bounds _ _ _ _ _ Room Pos (proj1 Floor) eq_refl Size) as (_ & LowChild & Fits & _).
-    destruct (thunk_roots w md rt c l entry child _ _ K ro arrays V Plain Reads Ready Honest Chain Saved Linked Map Heap Lock All
-      ltac:(fold base; lia) TLS Map' Same) as (Chain' & Top & Links & Back' & Heap' & Free' & All' & Registered).
+    destruct (thunk_roots w md rt c l entry child _ _ K ro arrays V Plain Reads Ready Honest Chain Saved Linked Map Heap Slots Lock All
+      ltac:(fold base; lia) TLS Map' Same) as (Chain' & Top & Links & Back' & Heap' & Free' & All' & Registered & Scan).
     assert (Meta : SelectRuntime.metadata_kept w before child).
     { intros x X. destruct (metadata_at _ _ _ _ _ _ _ _ Heap' x X) as [A B], (metadata_at _ _ _ _ _ _ _ _ Old x X) as [C D].
       now rewrite A,B,C,D. }
@@ -154,7 +156,8 @@ Proof.
     destruct (placed_cons _ _ _ _ (proj1 Pair)) as [Here More]. destruct (placed_cons _ _ _ _ More) as [Jump _].
     destruct (outside_call_run w md os a ge table c l call b fast u entry parent before pl rc ls K ro arrays dest xs zs (out n sig) exit resume
       Program Ready Reach Replay Control Site Imports Link Here Jump Label Bound Addr (proj1 Floor) Plan Ctx Framed NZ Home Res State Back
-      Suspended SP Saves Size Room Packed Spill Regs Al Back' Lim TLS Heap' Free' Chain' Top All' Links Registered) as (_ & _ & Transfer).
+      Suspended SP Saves Size Room Packed Spill Regs Al Back' Lim TLS Heap' Free' Chain' Top All' Links Registered
+      (SelectRuntime.linked_origins _ _ Honest) Scan) as (_ & _ & Transfer).
     exact (import_return w md os a ge hs c parent rc dest pop resume l call _ exit fast u initial pc before Inv Tail Cut Next End Label Pair Transfer). }
   rewrite Clear by lia. unfold run.
   refine (placed_continuation FileCall.owned result a hs c ge lo cut rel _ fast l _ lines start l entry
@@ -192,7 +195,7 @@ Theorem import_segment s u pc f st label lead rest j cs m fuel pl rc d n sig arg
 Proof.
   intros res call insts initial l lf ws pop lines resume moves last Honest Link Inv State Neg Skip Member Suffix Plan Ctx Framed Depth
     Home Room Given Types Route Sig Object Getter Label Setup Pair Out End Len Here Inside Tail Cut Next.
-  pose proof Inv as [Ready _ _ Path Replay Back _ (K & ro & arrays & Heap & [Active _] & Older & Free) Program].
+  pose proof Inv as [Ready _ _ Path Replay Back _ (K & ro & arrays & Heap & [Active _] & Older & Slots & Free) Program].
   pose proof Program as (V & Plain & Reads & Env).
   pose proof State as [(p & q & P & Q & Body) Area _ [ls [Chain Count]] _ Cont Align Limit _].
   change (Abi.lower_function (Abi.module_symbols md) f = Some p) in P. rewrite Plan in P. injection P as <-.
@@ -240,10 +243,10 @@ Proof.
   assert (Heap' : retained_on w md c l u K ro arrays) by (destruct Heap; constructor; eassumption).
   assert (Site : call_at l call) by reflexivity.
   destruct (stub_live E_safe w md os a ge c l call pl rc s u ls entry K ro arrays Program Ready Honest Reach Site State' Member Suffix
-    Plan Ctx Framed Chain Count Saved Map Bytes ltac:(fold base; lia) Heap' Live Older Free) as (New & Lock & Parents & Linked & All).
+    Plan Ctx Framed Chain Count Saved Map Bytes ltac:(fold base; lia) Heap' Live Older Back Slots Free) as (Scan & New & Lock & Parents & Linked & All).
   refine (thunk_segment l call sig addr start exit resume pl rc d s u ls entry xs zs K ro arrays initial pc Honest Link Inv Reach
     (replay_local w md ge c initial l [] Program Ready Replay Loc) _ Site Route Sig Object Getter Setup Pair Out End Tail Cut Next
-    Bound Address Plan Ctx Framed NZ Home eq_refl State' Saved (eq_trans SP Base) _ Aligned' Room _ _ Types Bank Extra Heap' New Lock Child Parents Linked All).
+    Bound Address Plan Ctx Framed NZ Home eq_refl State' Saved (eq_trans SP Base) _ Aligned' Room _ _ Types Bank Extra Heap' New Scan Lock Child Parents Linked All).
   - split; [reflexivity|]. split; [reflexivity|]. split; [exact Neg|intros; discriminate].
   - change (limit base <= stack entry + 8 + pop <= stack base). lia.
   - unfold backed. now rewrite Map.

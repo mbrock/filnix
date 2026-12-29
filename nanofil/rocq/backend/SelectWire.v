@@ -36,7 +36,8 @@ Definition direct_image f pl rc := compute rc f (symbolic_labels (allocated_tail
   (start_image Original) (transfers f pl rc).
 
 Definition direct_check md f pl rc im := saved_image rc im && (origin_image f rc im &&
-  parameters im (allocated_placement f pl rc) (direct_args md f) (RSI :: RAX :: incoming_registers pl)).
+  (SelectMapEntry.check_entry_slots rc pl im (direct_args md f) &&
+  parameters im (allocated_placement f pl rc) (direct_args md f) (RSI :: RAX :: incoming_registers pl))).
 
 Definition direct_seed rt md c e st :=
   let sy := Abi.module_symbols md in let f := call_function c in
@@ -86,16 +87,17 @@ Lemma register_direct rt md c e pl rc im :
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   shim_regs f Original (shim f pl rc) = Some Original -> final_image f pl rc = Some im ->
   saved_image rc im = true -> origin_image f rc im = true ->
+  SelectMapEntry.check_entry_slots rc pl im (args_of f) = true ->
   parameters im (allocated_placement f pl rc) (args_of f) (incoming_registers pl) = true ->
   direct_seed rt md c e (initial_store rt sy c e).
 Proof.
-  intros f sy Fixed No Plan Ctx Shim Image Saved Origin Params.
+  intros f sy Fixed No Plan Ctx Shim Image Saved Origin Slots Params.
   set (st := seed rt c im (allocated_placement f pl rc) (direct_args md f) e).
   assert (Seed : direct_seed rt md c e st).
   { exists pl,rc,im. split; [exact Plan|]. split; [exact Ctx|]. split.
     - unfold final_image in Image. now rewrite Shim in Image.
     - split; [|reflexivity]. fold f. unfold direct_check. rewrite Saved,Origin,register_args by exact No.
-      unfold parameters in *. apply forallb_forall. intros [n k] Member.
+      rewrite Slots. unfold parameters in *. apply forallb_forall. intros [n k] Member.
       apply forallb_forall with (x:=(n,k)) in Params; [|exact Member].
       cbn [fst snd] in Params |- *. unfold check_parameter in *.
       destruct (lookup n (args_of f)) as [[t loc|addr low]|]; try exact Params.

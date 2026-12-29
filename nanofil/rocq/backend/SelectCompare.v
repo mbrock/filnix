@@ -497,9 +497,9 @@ Lemma run_let hs accept : let_sites accept uniform_use ->
     let i := Let d k o args in let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
     lines <> [] /\ private_impl (SelectRuntime.function_lower w) md c entry a ge lo lines
       (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel)) ->
-  run_family w md outputs a ge hs (let_family accept).
+  linked_family w md outputs a ge hs (let_family accept).
 Proof.
-  intros Sites Local x c l pc u Ok Site Cut _ Inv. unfold let_family in Ok.
+  intros Sites Local Origins x c l pc u Ok Site Cut _ Inv. unfold let_family in Ok.
   destruct (action x) as [| |ord eb off ei| |] eqn:Act; try discriminate.
   destruct ei as [idx pi|]; try discriminate. destruct pi as [fi|]; try discriminate.
   destruct fi as [i| | |]; try discriminate. destruct i as [d k o args| | | | | | | | | |]; try discriminate.
@@ -511,7 +511,7 @@ Proof.
     ltac:(intros n Use r Reg; specialize (Input n _ (conj Use eq_refl)); unfold has_location,integer_input in Input;
       rewrite Reg in Input; apply Input; reflexivity))
     as (Nonempty & Impl).
-  exact (run_position w md outputs a ge hs x c entry _ pc u _ _ Site Inv Pos Nonempty Rep ltac:(discriminate) Impl Interior Exit).
+  exact (run_position w md outputs a ge hs x c entry _ pc u _ _ Origins Site Inv Pos Nonempty Rep ltac:(discriminate) Impl Interior Exit).
 Qed.
 
 (** The caller supplies the frame certificate once for the family.
@@ -533,14 +533,14 @@ Lemma run_let_homes hs accept : validated md -> plain_module md -> no_dropped_re
     let i := Let d k o args in let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
     lines <> [] /\ private_impl (SelectRuntime.function_lower w) md c entry a ge lo lines
       (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel)) ->
-  run_family w md outputs a ge hs (let_family accept).
+  linked_family w md outputs a ge hs (let_family accept).
 Proof.
   intros V Plain Keep Built Typed Form Local.
   assert (Sites : let_sites accept typed_use).
   { apply (home_sites _ _ V Plain Keep Built Typed). intros x ord eb off idx d k o args Act Ok.
     destruct (Form _ _ _ _ _ _ _ _ _ Act Ok) as [Kind Empty]. split; [exact Kind|]. split; [|exact Empty].
     intros f Valid n t. exact (typed_arg _ _ _ _ _ _ _ _ Kind Valid). }
-  intros x c l pc u Ok Site Cut _ Inv. unfold let_family in Ok.
+  intros Origins x c l pc u Ok Site Cut _ Inv. unfold let_family in Ok.
   destruct (action x) as [| |ord eb off ei| |] eqn:Act; try discriminate.
   destruct ei as [idx pi|]; try discriminate. destruct pi as [fi|]; try discriminate.
   destruct fi as [i| | |]; try discriminate. destruct i as [d k o args| | | | | | | | | |]; try discriminate.
@@ -551,7 +551,7 @@ Proof.
     (fun Loc => Home Loc)
     (fun classes n t Classes Pair Kind Loc => Input n t (ex_intro _ classes (conj Classes (conj Pair Kind))) Loc))
     as (Nonempty & Impl).
-  exact (run_position w md outputs a ge hs x c entry _ pc u _ _ Site Inv Pos Nonempty Rep ltac:(discriminate) Impl Interior Exit).
+  exact (run_position w md outputs a ge hs x c entry _ pc u _ _ Origins Site Inv Pos Nonempty Rep ltac:(discriminate) Impl Interior Exit).
 Qed.
 
 Lemma compare_form x ord eb off idx d k o args :
@@ -579,7 +579,7 @@ Qed.
 Theorem run_compare hs : validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  run_family w md outputs a ge hs fam_compare.
+  linked_family w md outputs a ge hs fam_compare.
 Proof.
   intros V Plain Keep Built Typed. apply run_let; [exact (integer_sites _ V Plain Keep Built Typed compare_form)|].
   intros c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.

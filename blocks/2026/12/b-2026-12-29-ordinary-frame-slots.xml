@@ -1,0 +1,12 @@
+<block id="b-2026-12-29-ordinary-frame-slots" kind="milestone" actor="T-01a2bdb1-02b5-73e8-a9ec-c22bfc85e797" created="2026-12-29T09:23:31Z">
+  <title>The selection proof now tracks every ordinary slot in linked frames</title>
+  <about path="nanofil/rocq/backend/SelectMap.v"/>
+  <about path="nanofil/rocq/backend/SelectRetained.v"/>
+  <about path="nanofil/rocq/backend/SelectFramedSafety.v"/>
+  <tag name="formal"/>
+  <p>A function can stop using a pointer long before the collector stops reading its stack slot. The proof now accounts for every ordinary slot the collector can reach and tracks which pages of the outer caller's stack stay mapped.</p>
+  <p>The collector should never mistake an arbitrary number for a pointer. At each point where the proof checks the stack, each slot holds zero or the address of a retained object, a known function or the singleton.</p>
+  <p>At an import, the caller supplies a readable chain with those slots classified. The callee must return the chain with the same guarantee for the heap it returns.</p>
+  <p>The proof covers ordinary slots only. It leaves out the space for jump buffers and local arrays.</p>
+  <p>We still cannot say how long named local objects survive in general. The entry check rules out nested calls to functions that have them.</p>
+</block>

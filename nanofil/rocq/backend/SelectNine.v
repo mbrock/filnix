@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalCalls Ex
 From Nanofil Require IRNotation.
 From Backend Require Import Asm Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64File Gimso SelectRep SelectRuntime SelectFramed SelectContext SelectFramedSafety
-  OpenIR SelectImport.
+  OpenIR SelectImport SelectMap SelectMapKeep.
 From Backend Require SelectInv SelectRetained.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -38,7 +38,7 @@ Lemma deliver w F label xs m s :
   valid_context w F c -> entered F w c -> forall thread D, registered_at w thread c F D ->
   delivered_with F (rebind w D) target_env c (continuation F) (answer s) (Ret (WInt 9)) m.
 Proof.
-  intros Stable c [Links _] (Pc & _ & _ & Back & _ & Limit & TLS & _ & Heap & Lock & _ & _ & _ & _ & _ & _ & Args & _)
+  intros Stable c (Links & _ & _ & ((ls & End) & Frames) & Words) (Pc & _ & _ & Back & _ & Limit & TLS & _ & Heap & Lock & _ & _ & _ & _ & _ & _ & Args & _)
     thread D (_ & _ & _ & Roots & Sep).
   cbn [c call_function call_arguments nine fn_params] in Args.
   inversion Args as [|p x ps ys Cast Tail]; subst. inversion Tail; subst.
@@ -60,7 +60,19 @@ Proof.
     - intros x H b obj K Found. rewrite Empty in Found. discriminate.
     - split; [intros lw b flag|intros lw n]; intros (d & r & a & _ & Found & _); rewrite Empty in Found; discriminate. }
   change (tls s = tls (outer F)) in TLS. split; [rewrite <- TLS; exact Lock|]. split; [exact Back|].
-  split; [rewrite <- TLS; exact Limit|]. constructor.
+  split; [rewrite <- TLS; exact Limit|]. split.
+  { set (h := top_link (outer F) s).
+    destruct (same_chain s (answer s) h (word_at s (h+8)) ls End
+      ltac:(intros; split; [reflexivity|intros; reflexivity])) as [Next Lift].
+    split; [split; [now exists ls|]|].
+    - intros p o Path. destruct (Frames _ _ (Lift _ _ Path)) as [Low Map]. split; [|exact Map].
+      unfold answer,stack. rewrite !get_set_reg_other by easy. rewrite get_set_reg_same by easy.
+      eapply Z.le_trans; [apply Z.mod_le; [pose proof (get_reg_range S64 RSP s); lia|easy]|exact Low].
+    - intros p o Path j J. eapply classified_more with (v:=s) (K:=kept F) (m:=m).
+      + intros; now split.
+      + intros b obj Keep At. split; [exact Keep|now exists obj].
+      + exact (Words _ _ (Lift _ _ Path) j J). }
+  constructor.
   - intros; now split.
   - intros p cap Root. exact (SelectRetained.home_change w _ _ _ _ _ _ s (answer s) _ _ (Roots p cap Root)
       eq_refl (fun _ H => conj H eq_refl) (fun _ _ _ _ => eq_refl) (fun _ _ => conj eq_refl eq_refl)).

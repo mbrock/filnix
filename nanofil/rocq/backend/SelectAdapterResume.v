@@ -16,7 +16,7 @@ Local Open Scope Z_scope.
 Lemma restored_bytes c r v bx h x : ~ cc (call_machine c) x ->
   bytes (restored c r v bx h) x = bytes v x.
 Proof.
-  unfold restored,pop,result_buffer,save_half,cc. cbn [bytes set_reg set_bytes].
+  unfold restored,pop,result_buffer,save_half,cc,cc_at. cbn [bytes set_reg set_bytes].
   intro Away. unfold write_at. rewrite write_bytes_outside; [apply write_bytes_outside|];
     change (Z.of_nat (size_bytes S64)) with 8; change (offset true 0) with 384;
     change (offset false 0) with 128; lia.
@@ -84,7 +84,7 @@ Proof.
     intro In. exact (proj2 (proj2 (SelectRuntime.initial_cc _ _ _ Ready) p In) ltac:(fold outer; lia)).
   - exact BP.
   - change (top_link entry t = top_link entry entry). rewrite <- Top. apply read_at_agree.
-    intros i I. cbn in I. apply restored_bytes. unfold cc. fold outer. lia.
+    intros i I. cbn in I. apply restored_bytes. unfold cc,cc_at. fold outer. lia.
   - intros reg CS. specialize (Regs reg CS). destruct reg; try exact Regs. reflexivity.
   - change (stack t = get_reg S64 RBP v - depth caller). rewrite BP.
     destruct Frame as (Base & Stack & _). destruct Suspended as (_ & _ & _ & _ & _ & _ & _ & Saved & _).

@@ -108,7 +108,16 @@ Proof.
     + apply in_map_iff in InH as ([g x] & Eq & I). cbn [fst] in Eq. subst h. rewrite (proj1 (Hit _ _ I)) in Cell.
       destruct x as [[|] z|]; try discriminate. injection Cell as <-. contradiction.
     + exists h. now rewrite <- (proj1 (Miss h Free)).
-  - intros n d cap Lower Al Cell. rewrite Place in Lower. destruct (in_dec home_dec (HSlot d) (map fst ops)) as [InH|Free].
+  - split.
+    { intros d Al Away. rewrite Place in Away |- *.
+      destruct (in_dec home_dec (HSlot d) (map fst ops)) as [InH|Free]; [|left; exact (proj2 (Miss _ Free) d Al eq_refl)].
+      apply in_map_iff in InH as ([h x] & Eq & I). cbn [fst] in Eq. subst h.
+      pose proof (proj1 (Hit _ _ I)) as Cell.
+      apply in_flat_map in I as ([dst kind xs] & M & Op). destruct (declared _ _ _ M) as (z & E & _ & Decl & _).
+      unfold assignments in Op. rewrite E in Op. destruct Op as [A|A].
+      - injection A as A _. now elim (Away dst kind Decl A).
+      - destruct kind; try contradiction. destruct A as [A|[]]. injection A as A <-. right. now exists dst,CNone. }
+    intros n d cap Lower Al Cell. rewrite Place in Lower. destruct (in_dec home_dec (HSlot d) (map fst ops)) as [InH|Free].
     + apply in_map_iff in InH as ([g x] & Eq & I). cbn [fst] in Eq. subst g.
       destruct (Hit _ _ I) as [Read Bytes]. rewrite Read in Cell. destruct x as [[|] z|]; try discriminate.
       injection Cell as <-. right. right. split; [reflexivity|exact (Bytes d Al eq_refl)].

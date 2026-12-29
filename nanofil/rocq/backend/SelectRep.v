@@ -32,7 +32,8 @@ Definition stack_slack : Z := 32768.
 
 (** The thread holds two adjacent arrays of 32 words. The second
     array holds the [[lower]] for each pointer in the first. *)
-Definition cc s x := tls s + 128 <= x < tls s + 640.
+Definition cc_at thread x := thread + 128 <= x < thread + 640.
+Definition cc s := cc_at (tls s).
 
 Definition inline_space c := let s := call_machine c in
   tls s + 640 <= size_modulus S64 /\ forall x, cc s x -> mapped s x = true /\
@@ -390,7 +391,7 @@ Proof.
     + discriminate.
     + discriminate.
     + apply (Clear _ _ _ Heap b obj Kept Found). split; [exact Live|lia].
-    + apply Apart. right. right. unfold cc,thread_cc_inline_buffer,thread_cc_inline_aux_buffer in *. lia.
+    + apply Apart. right. right. unfold cc,cc_at,thread_cc_inline_buffer,thread_cc_inline_aux_buffer in *. lia.
 Qed.
 
 (** ## The body invariant

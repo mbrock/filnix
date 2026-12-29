@@ -31,6 +31,7 @@ Theorem nested_adapter c s pc u f st b j prefix lf pd cs m fuel rc links q K ro 
   (exists entry, label_pc code (call_label c) = Some entry) -> reached md ge c l ->
   LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
   Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
+  SelectRuntime.origin_links w rt -> SelectMapLocal.return_map w K m (call_machine c) s u ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
   chain md (call_machine c) ((lf,pd)::cs) s u links -> callers_linked w (call_machine c) s u ->
   SelectRuntime.word_at u (tls s) = limit s -> fuel < 0 -> frame rc s u -> exit_area rc s u ->
@@ -45,7 +46,7 @@ Theorem nested_adapter c s pc u f st b j prefix lf pd cs m fuel rc links q K ro 
   lines <> [] -> placed_at code pc lines -> (forall i, (pc < i < pc + List.length lines)%nat -> cut i = false) ->
   run c false l pc u.
 Proof.
-  intros l ret lines Unique Program Local Ready Outside Origin Path Replay Map Roots Waiting Free Chain Child Limit Negative Frame Area
+  intros l ret lines Unique Program Local Ready Outside Origin Path Replay Map Roots Waiting Origins Slots Free Chain Child Limit Negative Frame Area
     (inner & caller & d & resume & parent & before & ls & Eq & Borrow & Apart & Pending & (pl & Plan & Ctx) & Home & Window & Link &
       Framed & NZ & Back & Normal & Empty & Point & Old) Input Nonempty Here Interior.
   subst pd s. set (s := call_machine inner) in *.
@@ -66,7 +67,7 @@ Proof.
     (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
     run c (cut resume) ret resume v).
   { intros v x cap lw. refine (finish_adapter w md os a ge hs c s parent before u caller pl lf cs m fuel f st b j d links ls K ro arrays resume v x cap lw
-      Unique Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Free Chain Child Limit Apart Plan Ctx
+      Unique Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Origins Slots Free Chain Child Limit Apart Plan Ctx
       Home Window Link Framed NZ Back (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old m fuel) Low).
     destruct Roots; constructor; assumption. }
   assert (Null : SelectRuntime.home_lower w K m ro u 0 CNone) by (apply null_home; reflexivity).

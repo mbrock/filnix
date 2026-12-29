@@ -23,13 +23,12 @@ Definition slot_words w K m v head origin := forall p o, frame_chain v head orig
 
 Definition frame_map w v thread floor p o :=
   floor <= p /\ accessible S64 p v = true /\ accessible S64 (p+8) v = true /\
-  (p+16 <= thread \/ thread+thread_reserve <= p) /\ o <> 0 /\ accessible S64 o v = true /\
+  frame_apart_at thread v p (word_at v o) /\ o <> 0 /\ accessible S64 o v = true /\
   let info := word_at v o in let count off := read_at S32 (bytes v) (info+off) in
   listed w o info /\ accessible S32 (info+16) v = true /\
   accessible S32 (info+36) v = true /\ accessible S32 (info+40) v = true /\
   count 36 + count 40 <= count 16 /\
-  forall i, ordinary v info i -> let x := p+16+8*i in
-    (p+24+8*i <= thread \/ thread+thread_reserve <= x) /\ accessible S64 x v = true.
+  forall i, ordinary v info i -> accessible S64 (p+16+8*i) v = true.
 
 Definition scan_shape w v thread floor head origin :=
   (exists ls, linked_prefix v 0 head ls) /\
@@ -38,34 +37,49 @@ Definition scan_shape w v thread floor head origin :=
 Definition all_slots w K m v thread floor head origin :=
   scan_shape w v thread floor head origin /\ slot_words w K m v head origin.
 
+(** At an instruction boundary we keep the classification of every
+    ordinary slot. The outer caller also needs its pages to stay mapped
+    when a helper changes the heap. *)
+Definition mapped_slots w s K m v := outer_mapped s v /\
+  slot_words w K m v (top_link s v) (word_at v (top_link s v+8)).
+
 (** At entry, the caller supplies a map of the frames above the return
     address. It also shows that the collector can reach every object
     the caller asks the callee to keep. *)
 Lemma import_map w K s m : caller_roots w K s m <->
   all_slots w K m s (tls s) (stack s+8) (top s) (saved_origin s) /\
-  rooted w K s (saved_origin s) m /\
-  (forall p o, linked_frame s (saved_origin s) p o -> frame_apart s p (word_at s o)).
+  rooted w K s (saved_origin s) m.
 Proof.
   split.
-  - intros (End & Frames & Roots & Values). split.
-    2: { split; [exact Roots|]. intros p o Link. destruct (Frames _ _ Link) as (_ & _ & _ & _ & _ & _ & Apart & _). exact Apart. }
-    split.
+  - intros (End & Frames & Roots & Values). split; [|exact Roots]. split.
     + split; [exact End|]. intros p o Link.
-      destruct (Frames _ _ Link) as (P & Q & NZ & O & List & Floor & [[Apart _] Away] & A & B & C & D & Words).
+      destruct (Frames _ _ Link) as (P & Q & NZ & O & List & Floor & Apart & A & B & C & D & Words).
       refine (conj Floor (conj P (conj Q (conj Apart (conj NZ (conj O (conj List (conj A (conj B (conj C (conj D _))))))))))).
-      intros i I. exact (conj (proj1 (Away i I)) (Words i I)).
+      exact Words.
     + intros p o Link i I.
       destruct (Frames _ _ Link) as (_ & _ & NZ & _ & List & _ & _ & _ & _ & _ & _ & Words).
       destruct (Z.eq_dec (word_at s (p+16+8*i)) 0) as [Zero|Nonzero]; [now left|].
       right. apply Values; [|exact Nonzero]. exists p,o. split; [exact Link|].
       split; [exact NZ|]. split; [exact List|]. exists i. split; [exact I|]. split; [exact (Words i I)|reflexivity].
-  - intros [[[End Map] Values] [Roots Safe]]. split; [exact End|]. split.
+  - intros [[[End Map] Values] Roots]. split; [exact End|]. split.
     + intros p o Link. destruct (Map p o Link) as (Floor & P & Q & Apart & NZ & O & List & A & B & C & D & Words).
       refine (conj P (conj Q (conj NZ (conj O (conj List (conj Floor (conj _ (conj A (conj B (conj C (conj D _))))))))))).
-      * exact (Safe p o Link).
-      * intros i I. exact (proj2 (Words i I)).
+      * exact Apart.
+      * exact Words.
     + split; [exact Roots|]. intros b (p & o & Link & _ & _ & i & I & _ & Eq) Nonzero.
       specialize (Values _ _ Link i I). rewrite Eq in Values. now destruct Values.
+Qed.
+
+Lemma initial_map w K s m : caller_roots w K s m ->
+  all_slots w K m s (tls s) (stack s+8) (top_link s s) (word_at s (top_link s s+8)).
+Proof.
+  intro H. destruct (proj1 (import_map _ _ _ _) H) as [[[End Frames] Words] _].
+  change (all_slots w K m s (tls s) (stack s+8) (top s) (word_at s (top s+8))).
+  assert (Same : forall p o, frame_chain s (top s) (word_at s (top s+8)) p o -> linked_frame s (saved_origin s) p o).
+  { intros p o Link. assert (NZ : top s <> 0) by (induction Link; assumption).
+    unfold linked_frame,saved_origin.
+    destruct (top s =? 0) eqn:E; [apply Z.eqb_eq in E; contradiction|exact Link]. }
+  split; [split; [exact End|]|]; intros p o Link; [apply Frames|apply Words]; now apply Same.
 Qed.
 
 (** The collector sees the stored word. If a [[lower]] points at the
@@ -106,7 +120,8 @@ Proof.
   - split; [exact End|]. intros p o Link.
     destruct (other_origin _ _ old _ _ _ Link) as [(-> & -> & Nonzero)|Earlier]; [|now apply Map].
     destruct (Map _ _ (current _ _ _ Nonzero)) as (Lo & P & Q & Away & _ & _ & _ & _ & _ & _ & Size & Slots).
-    refine (conj Lo (conj P (conj Q (conj Away (conj NZ (conj O (conj List (conj A (conj B (conj C (conj _ _))))))))))).
+    refine (conj Lo (conj P (conj Q (conj _ (conj NZ (conj O (conj List (conj A (conj B (conj C (conj _ _))))))))))).
+    + split; [exact (proj1 Away)|]. intros i I. exact (proj2 Away i (Index i I)).
     + fold b. now rewrite E,F,G.
     + intros i I. exact (Slots i (Index i I)).
   - intros p o Link i I. destruct (other_origin _ _ old _ _ _ Link) as [(-> & -> & Nonzero)|Earlier].
@@ -126,5 +141,5 @@ Proof.
   destruct (proj2 Shape p o Link) as (_ & _ & _ & _ & NZ & _ & List & _ & _ & _ & _ & Slots).
   right. left. split; [split; [exact Keep|]|exact Obj]. apply SelectRuntime.direct.
   exists p,o. split; [exact Link|]. split; [exact NZ|]. split; [exact List|].
-  exists i. split; [exact I|]. split; [exact (proj2 (Slots i I))|reflexivity].
+  exists i. split; [exact I|]. split; [exact (Slots i I)|reflexivity].
 Qed.

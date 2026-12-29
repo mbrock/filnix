@@ -17,7 +17,7 @@ Definition loaded w v o p :=
   origin_counts v info p.
 
 Lemma loaded_origin w md rt c v f pl which o :
-  ready w md c -> honest w rt -> metadata_kept w (call_machine c) v ->
+  ready w md c -> origin_links w rt -> metadata_kept w (call_machine c) v ->
   In (IFunc f) md -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   In which ["n"%string;"c"%string] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some o ->
   loaded w v o (entry_plan f pl).
@@ -25,7 +25,7 @@ Proof.
   intros Ready Honest Meta Fn Plan Kind Symbol.
   destruct (initial_origins _ _ _ Ready) as (Origins & Records & Pages).
   destruct (Origins _ Fn which ltac:(simpl in Kind |- *; tauto)) as (addr & info & Entry & Counts).
-  destruct (linked_origins _ _ Honest _ _ _ _ Entry) as [Addr _]. rewrite Symbol in Addr. injection Addr as <-.
+  destruct (Honest _ _ _ _ Entry) as [Addr _]. rewrite Symbol in Addr. injection Addr as <-.
   assert (Listed : listed w o info) by (eexists; exact Entry).
   destruct (Records _ _ Listed) as [NZ Value]. specialize (Counts _ Plan).
   rewrite <- Value in Listed,Counts. destruct (counts_kept _ _ _ _ Meta Listed) as (Eq & _ & Keep).
@@ -56,9 +56,9 @@ Lemma loaded_frame w v thread floor h o sy f pl :
   let p := entry_plan f pl in
   Abi.lower_function sy f = Some pl -> loaded w v o p ->
   floor <= h -> accessible S64 h v = true -> accessible S64 (h+8) v = true ->
-  (h+16 <= thread \/ thread+thread_reserve <= h) ->
+  frame_apart_at thread v h (word_at v o) ->
   (forall i, 0 <= i < SelectRoots.count p ->
-    (h+24+8*i <= thread \/ thread+thread_reserve <= h+16+8*i) /\ accessible S64 (h+16+8*i) v = true) ->
+    accessible S64 (h+16+8*i) v = true) ->
   frame_map w v thread floor h o.
 Proof.
   intros p Plan (NZ & O & List & Read & Total & Sites & Locals) Lo P Q Apart Words.

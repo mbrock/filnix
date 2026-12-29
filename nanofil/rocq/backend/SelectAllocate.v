@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditCompiler Amd64StaticUsesLines Amd64Checks Amd64NativeHeap
   Located LocatedAllocation Gimso SelectTerms SelectRep SelectStack SelectInv SelectDriver SelectReturn
-  SelectRuntime SelectRetained SelectRuntimePoll SelectCopy SelectFile SelectStoreHelper.
+  SelectRuntime SelectRetained SelectRuntimePoll SelectCopy SelectFile SelectStoreHelper SelectMap SelectMapKeep.
 From Backend Require SelectPollFrame.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -65,7 +65,7 @@ Theorem allocate_call {functions : FileCall.table} {rt os} (a : addresses rt (ou
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   SelectPollFrame.check pm rc = true -> active_frame w md os a c s l u -> backed c u -> retained_on w md c l u K ro arrays ->
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
-  lock_state w (bytes u) (tls outer) = released -> tls u = tls s -> reg64_at u RSI = size ->
+  mapped_slots w outer K m u -> lock_state w (bytes u) (tls outer) = released -> tls u = tls s -> reg64_at u RSI = size ->
   (if aligned then reg64_at u RDX = al else al < 16) ->
   (max_allocation_size < size -> exists last, lreachable ge (layout_of md) l last /\ lfinal ge (layout_of md) last (Trap TooBig)) ->
   amd64_reaches a c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt (allocator aligned)]) ->
@@ -73,12 +73,12 @@ Theorem allocate_call {functions : FileCall.table} {rt os} (a : addresses rt (ou
     let next := at_inst f (after_poll st t) locals cs b ins j mem' fuel in
     0 <= size <= max_allocation_size -> fresh m q base -> base + req_extent q <= 2^48 -> backed c t -> active_frame w md os a c s next t ->
     retained_on w md c next t K' flags arr -> demands w md K' mem' flags t (lc_frame l) (get_reg S64 RBP t) [] ->
-    suspended_demands w md c next t K' flags -> lock_state w (bytes t) (tls outer) = released ->
+    suspended_demands w md c next t K' flags -> mapped_slots w outer K' mem' t -> lock_state w (bytes t) (tls outer) = released ->
     home_lower w K' mem' flags t base (Obj base) -> run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
 Proof.
-  intros outer sy pm l q run Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait Free TLS Arg Align Big Reach Line Done.
+  intros outer sy pm l q run Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait Scanned Free TLS Arg Align Big Reach Line Done.
   refine (framed_call a c ge hs rep pc u w md K ro arrays s f st st locals cs b ins j m fuel pl rc (allocator aligned)
-    Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait TLS _ _ Reach Line _).
+    Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait Scanned TLS _ _ Reach Line _).
   - destruct aligned; unfold frame_helper,allocator; tauto.
   - intros why Stop. assert (Cases : why = Exhausted \/ (why = SizePanic /\ max_allocation_size < reg64_at u RSI) \/
         (why = AlignmentPanic /\ 262144 < reg64_at u RDX)).
@@ -94,7 +94,7 @@ Proof.
     { destruct aligned; [now rewrite Align|]. unfold q,heap_req. rewrite (Z.max_r al 16) by lia. reflexivity. }
     cbn zeta in Reserve. rewrite Arg,Request in Reserve.
     destruct Reserve as (Size & Grant & End & Hist & _ & Rules & Protect & Space & Stable).
-    destruct (Recover Conv) as (Back & After & Suspended & Active).
+    destruct (Recover Conv) as (Back & After & Suspended & Active & Outer & Slots).
     destruct Before as [_ Lock Apart Private Data Meta Shadows Initial Held].
     destruct Storage as (_ & _ & Locks & Same & Saved & _ & _ & Caches).
     destruct (Locks Lock Apart) as [Lock' Apart'].
@@ -118,6 +118,9 @@ Proof.
       change (Forall2 (waiting w md more (allocated m q base) flags t) cs ls).
       clear -All Grant. induction All; constructor; [|assumption]. intros pl rc P C.
       apply (old_demands m q base Grant). exact (H pl rc P C).
+    + split; [exact Outer|]. intros p o Path i I.
+      eapply classified_more; [intros; now split| |exact (Slots p o Path i I)].
+      intros x obj Keep Found. split; [now left|]. exists obj. exact (proj1 (old_region m q base Grant ro x obj Found)).
     + unfold outer. rewrite Same; [exact Free|destruct aligned; intros [Bad|[Bad|[Bad|[]]]]; discriminate].
     + left. left. split; [|right; now right]. fold base. replace (Obj base) with (object_cap base (flags base))
         by (unfold flags; now rewrite Z.eqb_refl).

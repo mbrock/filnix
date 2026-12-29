@@ -52,9 +52,9 @@ Hypothesis goto_local : forall f st locals cs b xs t m fuel, prepared_insts xs =
 
 Theorem run_goto_phi : validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   unique_labels (output_lines os) = true -> force_pieces (module_code_allocated md) = Some os ->
-  run_family w md os a ge hs fam_goto_phi.
+  linked_family w md os a ge hs fam_goto_phi.
 Proof.
-  intros Valid Plain Reads Env Unique Built x c l pc u Ok Site Cut Machine Inv. pose proof Site as (X & _ & Listed & _).
+  intros Valid Plain Reads Env Unique Built Origins x c l pc u Ok Site Cut Machine Inv. pose proof Site as (X & _ & Listed & _).
   unfold fam_goto_phi in Ok. destruct (action x) as [| | |n eb|] eqn:Act; try discriminate.
   destruct (eb_jump eb) as [p| |] eqn:Jump; try discriminate. destruct p; try discriminate.
   match type of Jump with context [PJump ?j] => destruct j as [[dst|]| | | | |] end; try discriminate.
@@ -71,7 +71,7 @@ Proof.
   pose proof (goto_local (fn x) st locals cs (eb_label eb) xs (To dst) m fuel Empty) as Goto.
   pose proof (replay_local _ _ _ _ _ _ _ Program Ready Replay Goto) as AtReplay.
   destruct (SelectEdgeState.edge_trace w md os rt a ge c s0 x st locals cs (eb_label eb) dst m fuel target u
-    (Exec (eb_label eb) xs (JGoto (To dst))) _ Program Ready X Found Neg ltac:(discriminate) Path Goto
+    (Exec (eb_label eb) xs (JGoto (To dst))) _ Origins Program Ready X Found Neg ltac:(discriminate) Path Goto
     CurrentFrame Roots Map Moves) as (post & Run & End).
   refine (SelectPhi.edge_prefix os md Unique a ge hs Built x n eb b gs dst j c curr u _ _
     X Listed Act Jump E Aligned Here No Nonempty
@@ -86,7 +86,7 @@ Proof.
   { destruct Path as (z & init & start & N & S & Steps). exists z,init,start. split; [exact N|]. split; [exact S|].
     eapply append_core; eassumption. }
   assert (Strip : local_path ge lo [] first out) by (unfold first;rewrite Insts;now apply local_locations).
-  destruct Live as (K & ro & arrays & Kept & [Active _] & Parents & Free).
+  destruct Live as (K & ro & arrays & Kept & [Active _] & Parents & Words & Free).
   destruct (SelectPollPath.follow w md ge c first out K m ro v Valid Plain Reads Env Ready Reached Strip Active)
     as (Steps & Final & Last).
   exists out. split; [eapply rt_trans; eassumption|]. rewrite Boundary. apply leaf. split; [now apply Next|].
@@ -94,7 +94,7 @@ Proof.
   - exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_one _ _ _ _ _ _ Program Ready AtReplay One eq_refl) Strip).
   - apply running; [|exists s0;destruct Frame;now constructor|exact StartItem].
     split; [reflexivity|]. split; [exact Locals|]. split; [change (fuel-1 < 0); lia|intros; discriminate].
-  - exists K,ro,arrays. split; [destruct Kept; now constructor|]. split; [|now split].
+  - exists K,ro,arrays. split; [destruct Kept; now constructor|]. split; [|exact (conj Parents (conj Words Free))].
     apply SelectRetained.at_cut; [|exact Last]. intros pm i j' Win.
     pose proof (SelectForwardWindow.block_start _ _ _ _ _ Found Insts Skip _ _ _ Win) as Check.
     rewrite (proj1 (proj2 (SelectForwardWindow.incoming_facts _ _ _ _ _ Check)) _ Found) in Ps. discriminate.

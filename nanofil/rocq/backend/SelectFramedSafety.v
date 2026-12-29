@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics Machine Steps.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditInterface Gimso SelectRep SelectRuntime
   SelectFile SelectDriver SelectHomes SelectFramed SelectContext SelectAdmission
-  SelectProjection SelectPrefix.
+  SelectProjection SelectPrefix SelectMap.
 From Backend Require SelectWire SelectInv SelectRetained.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -29,7 +29,9 @@ Definition target md F c := let f := call_function c in
     address. The collector can reach every saved [[root]] there. *)
 Definition valid_context w F c := let s := call_machine c in
   SelectInv.callers_linked w (outer F) s s /\ registered w s (links F) (saved F) /\
-  (forall x, private (saved F) x -> stack s + 8 <= x < stack (outer F) + 8).
+  (forall x, private (saved F) x -> stack s + 8 <= x < stack (outer F) + 8) /\
+  all_slots w (kept F) (call_memory c) s (tls (outer F)) (stack s+8)
+    (top_link (outer F) s) (word_at s (top_link (outer F) s+8)).
 
 (** The callee sees all earlier frames as outside its file. To restore
     the caller's view we need the same links, including those beyond
@@ -71,6 +73,8 @@ Definition delivered_with F w ge c pc v o m := exists fr fuel ir K ro arrays,
   words_on w K m ro c pc v o /\
   retained w (outer F) m v K ro arrays /\ lock_state w (bytes v) (tls (outer F)) = released /\
   (forall x, loan F x -> mapped v x = mapped (outer F) x) /\ word_at v (tls (outer F)) = limit (outer F) /\
+  all_slots w K m v (tls (outer F)) (stack v)
+    (top_link (outer F) v) (word_at v (top_link (outer F) v+8)) /\
   SelectRetained.holds (registered_frame w) w c m v K ro arrays.
 
 (** An import must use the same result and memory for the caller's IR
@@ -110,7 +114,8 @@ Proof.
   - intros j At. exists (fun _ _ _ => false),O. now apply at_entry.
   - split; [exact Member|]. split; [exact Fixed|]. exists spec. split; [exact Plan|]. split; [|left; now split].
     exact Room.
-  - split; [exact (SelectInv.outer_links _ _ _ Ready)|]. split; [intros x cap Bad|intros x Bad]; contradiction.
+  - split; [exact (SelectInv.outer_links _ _ _ Ready)|]. split; [intros x cap Bad; contradiction|].
+    split; [intros x Bad; contradiction|exact (initial_map _ _ _ _ Roots)].
 Qed.
 
 Theorem outer_contract w md code : framed_safety w md code ->

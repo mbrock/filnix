@@ -8,6 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64AuditWorld Located Gimso SelectRep SelectInstall Amd64Flow Amd64ProcedureLoop Amd64Labels
   Amd64Survives Amd64StaticUsesLines Amd64EmitListing Amd64EmitSetup Amd64AuditInterface
   Amd64File Amd64Compiled Amd64AuditCompiler LocatedAllocation SelectEntry SelectMoves SelectNames SelectDriver SelectReturn.
+From Backend Require SelectMapEntry.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -313,7 +314,8 @@ Definition origin_image f rc im :=
   negb (rc_framed rc) || (String.eqb (cx_name (rc_cx rc)) (name_text (fn_name f)) &&
     slot_test rc d && same_source (slots im d) (Origin (origin_label (cx_name (rc_cx rc)) "c"%string))).
 Definition checked_image f pl rc := match final_image f pl rc with
-  | Some im => saved_image rc im && (origin_image f rc im && parameters im (allocated_placement f pl rc) (args_of f) (incoming_registers pl))
+  | Some im => saved_image rc im && (origin_image f rc im && (SelectMapEntry.check_entry_slots rc pl im (args_of f) &&
+      parameters im (allocated_placement f pl rc) (args_of f) (incoming_registers pl)))
   | None => false end.
 
 Definition initial_store rt sy c e : store :=
@@ -400,7 +402,7 @@ Theorem install_image {table} rt rc c f pl im w u rs pre roots root R src checke
   let st := seed rt c im (allocated_placement f pl rc) src (bindings f (call_arguments c)) in
   installs rt rc c (fun v => origin_set rt f rc (call_machine c) v /\ frame rc (call_machine c) v /\
     homes (allocated_placement f pl rc) rc (call_machine c) st v /\
-    installed_bits R (allocated_placement f pl rc) (call_machine c) st v) (transfers f pl rc) u.
+    (installed_bits R (allocated_placement f pl rc) (call_machine c) st v /\ agrees rt rc c im v)) (transfers f pl rc) u.
 Proof.
   intros Fn Init Pos Well Args Sent Stack Names Free Run Saved OriginTest (p & Symbol & Bound) Params Before Open st.
   pose proof (image_range rc c w roots Init Well) as Range.
@@ -417,8 +419,8 @@ Proof.
       replace (stack (call_machine c) - 8 - cx_base (rc_cx rc) + 8) with
         (stack (call_machine c) - 8 - (cx_base (rc_cx rc) - 8)) by lia. now rewrite Eq.
     + destruct Range as (Low & High & _ & Sep). exact (proj2 (saved_correct rt rc c im Saved Low High Sep) v A).
-    + apply (seed_homes rt c im _ _ _ _ checked Init
-        root Args Params R Sent rc v A).
+    + destruct (seed_homes rt c im _ _ _ _ checked Init root Args Params R Sent rc v A) as [Homes Bits].
+      2: { exact (conj Homes (conj Bits A)). }
       intros n k h Member Occ. pose proof (free_at _ _ _ _ _ Free Member Occ) as T.
       destruct h; [| |exact I]; cbn [free_home] in T; [destruct k; discriminate || auto|].
       apply andb_true_iff in T as [Kind Spare]. split; [destruct k; discriminate || auto 6|].

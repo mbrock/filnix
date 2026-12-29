@@ -96,7 +96,7 @@ Qed.
 Theorem run_widen w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  run_family w md os a ge hs fam_widen.
+  linked_family w md os a ge hs fam_widen.
 Proof.
   intros V Plain Keep Built Typed. apply (run_let_homes w md os a ge hs _ V Plain Keep Built Typed).
   - intros x ord eb off idx d k o args Act Ok.

@@ -51,17 +51,18 @@ Theorem admit_import w md {rt code} (a : addresses rt code) ge table c l site b 
   chain md base (waiting_calls l site) entry child links -> top_link base child = top_link entry entry ->
   Forall2 (waiting w md K m ro child) (waiting_calls l site) links ->
   callers_linked w base child child -> registered w child links (saved F) ->
+  SelectMap.all_slots w K m child (tls base) (stack child+8) (top_link base child) (word_at child (top_link base child+8)) ->
   offered w rt a ge table site b xs m pc u F.
 Proof.
   intros base k m inner child F lf pm Program Ready Reach Replay Resolved Here Jump Given Extra Fits Depth Regs Low Align Back
-    Limit TLS Heap Lock Chain Top All Linked Trace.
+    Limit TLS Heap Lock Chain Top All Linked Trace Scan.
   pose proof Resolved as (_ & _ & _ & _ & _ & _ & Fixed & _ & Params & _).
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as Hi.
   assert (Range : (S pc < length code)%nat) by (apply nth_error_Some; destruct Jump as [out ->]; discriminate).
   destruct (import_inputs _ _ _ _ _ _ _ _ _ Given Params) as [Pop Slots].
   split; [exact Resolved|]. split; [exact Here|]. split; [exact Jump|]. split; [reflexivity|].
   split; [exact Depth|]. split; [reflexivity|].
-  split; [exact (conj Linked (conj Trace (fun _ H => H)))|].
+  split; [exact (conj Linked (conj Trace (conj (fun _ H => H) Scan)))|].
   split; [now apply saved_address|]. split; [exact Low|]. split; [exact Align|]. split; [exact Back|].
   split.
   { right. intros i Stack. change (In (LocStack i) (inputs (callee b))) in Stack.

@@ -216,7 +216,7 @@ Proof.
     intros i At. specialize (Borrow i At). specialize (Index i At).
     split; [exact Index|]. split; [lia|]. intros x Inside. split.
     + rewrite Back; [apply Map; left; lia|apply SelectPoll.lent_stack; lia].
-    + unfold reserved,cc in *. intros [StackByte|[Header|Buffer]]; try lia.
+    + unfold reserved,cc,cc_at in *. intros [StackByte|[Header|Buffer]]; try lia.
       apply (proj2 (Inline x ltac:(lia))). lia.
 Qed.
 

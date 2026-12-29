@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Flo
   SelectStack SelectFlight SelectCall SelectDriver SelectInv SelectResult SelectRetained SelectProjection SelectLiveness
   OpenIR OpenLocated OpenReplay SelectImportRoots SelectImportResult SelectImportResume SelectImportExit
   SelectFreeStep SelectFreeHeap.
-From Backend Require SelectRuntime.
+From Backend Require SelectRuntime SelectMap.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -23,11 +23,11 @@ Theorem resume_free w md os {rt} (a : addresses rt (output_lines os)) ge c l sit
   rc_framed rc = true -> active_frame w md os a c parent (mkLConfig (with_store lf st) (lc_callers l) (lc_mem l) (lc_fuel l)) t ->
   backed c t -> chain md base (lc_callers l) parent t ls -> length (lc_callers l) = length ls ->
   SelectRuntime.typed (projection md (waiting_calls l site) links base entry) w K m ro t ->
-  retained_on w md c next t K ro arrays -> SelectRuntime.lock_state w (bytes t) (tls base) = SelectRuntime.released ->
+  retained_on w md c next t K ro arrays -> SelectMap.mapped_slots w base K m t -> SelectRuntime.lock_state w (bytes t) (tls base) = SelectRuntime.released ->
   Z.land (get_reg S8 RAX t) 1 = 0 -> back_at w md os a ge c parent rc (Plain None) 0 pc l site t.
 Proof.
   intros base lf f st next links Program Ready Reach Replay Control At Void Site Free Fit Empty Plan Ctx Framed State Back
-    Chain Size Saved Heap Lock Clear.
+    Chain Size Saved Heap Slots Lock Clear.
   pose proof Program as (V & Normal & Reads & Env).
   pose proof (continued _ _ _ _ _ _ t m Site Free) as Step. fold lf st next in Step.
   pose proof (located_core E_safe _ _ _ _ Step) as Open.
@@ -46,7 +46,7 @@ Proof.
   pose proof (import_cut _ _ _ _ _ _ site st m Program Ready Reach At) as Cut.
   assert (Roots : resident w md c next t).
   { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] _ Plan Ctx Framed
-      (body_frame _ _ _ _ _ Body) Chain Size Saved Heap Lock _ (at_cut _ _ _ _ _ _ _ Cut)).
+      (body_frame _ _ _ _ _ Body) Chain Size Saved Heap Slots Lock _ (at_cut _ _ _ _ _ _ _ Cut)).
     - intros n Need Class Other. apply (proj2 (carry_pointer w md ge c l next V Normal Reads Env Ready Reach Step eq_refl) n Need Class).
       unfold call_at in At. rewrite At,Void. easy.
     - intros. rewrite Void. easy. }

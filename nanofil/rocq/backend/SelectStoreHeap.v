@@ -101,6 +101,6 @@ Proof.
   destruct (inside x) eqn:In; [|reflexivity].
   assert (Out : ~ reserved s x).
   { intro R. specialize (Apart _ R). unfold inside in In. rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in In. lia. }
-  rewrite (proj1 (Private x ltac:(unfold reserved,cc in *; lia))), Store. unfold write_at,write_bytes.
+  rewrite (proj1 (Private x ltac:(unfold reserved,cc,cc_at in *; lia))), Store. unfold write_at,write_bytes.
   unfold inside in In. now rewrite In.
 Qed.

@@ -28,6 +28,9 @@ Lemma installed_roots K ro arrays x cap lw out t :
   chain md (call_machine c) ((lf,pd)::cs) s u links ->
   Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
   SelectRetained.retained_on w md c l u K ro arrays ->
+  SelectRuntime.origin_links w rt ->
+  (top_link (call_machine c) v = top_link s s -> SelectRuntime.metadata_kept w u v ->
+    SelectMap.mapped_slots w (call_machine c) K m v) ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
   In (IFunc (lf_fn lf)) md -> call_home pm caller dest ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl ->
@@ -40,7 +43,7 @@ Lemma installed_roots K ro arrays x cap lw out t :
   SelectRuntime.home_lower w K m ro u lw cap -> wrap S64 lw = lw ->
   installed pm caller parent v dest x cap lw out t -> SelectRetained.resident w md c next t.
 Proof.
-  intros next Valid Plain Keep Env Ready Path Step Chain Waiting Roots Free Member Home Plan Ctx Framed
+  intros next Valid Plain Keep Env Ready Path Step Chain Waiting Roots Origins Slots Free Member Home Plan Ctx Framed
     Control Head TLS Apart Map Private Same Frame State Root LW (Body & Local & Map' & Writes).
   pose proof (proj2 (proj2 (proj2 Control))) as Point.
   pose proof (SelectForwardTrace.caller_cut _ _ _ _ _ _ _ _ _ _ Valid Plain Keep Env Ready Path) as Empty.
@@ -58,11 +61,15 @@ Proof.
       destruct (temp_is_w caller d); discriminate. }
     assert (Prior : SelectRetained.resident w md c next v).
     { refine (return_roots w md ge c s parent u v caller pl pd [] lf cs m fuel out fr K ro arrays links
-        Valid Plain Keep Env Ready Path Step Chain Waiting Roots Free Plan Ctx Framed (fun n C _ => Unique n C)
+        Valid Plain Keep Env Ready Path Step Chain Waiting Roots Slots Free Plan Ctx Framed (fun n C _ => Unique n C)
         Point Head TLS Apart Map Private Same (ex_intro _ v (conj Frame (conj eq_refl eq_refl))) _).
       intros _ Active. apply SelectRetained.at_cut; [exact Empty|].
       apply (in_body w md c next v K ro (fun n => Point n None)). exact Active. }
-    refine (result_roots w md os addr [] c next v t parent pl caller v Ready Control Empty Prior Plan Ctx State Frame eq_refl Local Map' _).
+    destruct Writes as [Writes Payload].
+    refine (result_roots w md os addr ge [] c next v t parent pl caller v Ready Control Empty Prior Plan Ctx State Frame eq_refl Local Map'
+      Origins (conj Valid (conj Plain (conj Keep Env))) Member _ _).
+    { intros K' ro' Meta _ e Al Away Old. rewrite (Payload e Al (fun n => Away (KTmp n) (or_intror (ex_intro _ n eq_refl)))).
+      eapply SelectMapKeep.classified_more; [exact Meta| |exact Old]. intros y obj Live At. split; [exact Live|now exists obj]. }
     intros K' ro' Meta [Old _] n [a k] Class Need Not Read off Low.
     apply (proj1 (proj1 (in_body w md c next v K' ro' (fun n => Point n None)))) in Old.
     specialize (Old n (mkPtr a k) Class Need Not Read off Low).
@@ -71,16 +78,17 @@ Proof.
     rewrite (proj1 Frame) in Old. rewrite (proj1 (body_frame _ _ _ _ _ Body)). unfold SelectRuntime.word_at.
     pose proof (Keeps t Writes n a k off Read Low Al) as Eq. unfold contents,at_slot in Eq. rewrite Eq.
     eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|exact Meta].
-  - destruct Writes as (off & mid & Low & Good & Read & Bytes & Old).
+  - destruct Writes as (off & mid & Low & Good & Read & Bytes & Old & Payload).
     set (z := set_reg S64 RCX lw v).
     assert (Word : get_reg S64 RCX z = lw) by (unfold z; rewrite get_set_reg_same by easy; exact LW).
     assert (Prior : SelectRetained.resident_with [d] w md c next z).
     { refine (return_roots w md ge c s parent u z caller pl pd [d] lf cs m fuel out fr K ro arrays links
-        Valid Plain Keep Env Ready Path Step Chain Waiting Roots Free Plan Ctx Framed (fun _ _ N => N)
+        Valid Plain Keep Env Ready Path Step Chain Waiting Roots
+        (fun Head Meta => SelectMapLocal.same_words _ _ _ _ v z eq_refl eq_refl (Slots Head Meta)) Free Plan Ctx Framed (fun _ _ N => N)
         Point Head TLS Apart Map Private Same (ex_intro _ v (conj Frame (conj eq_refl eq_refl))) _).
       intros Meta Active. split; [exact Active|]. eexists. split; [exact Read|]. rewrite Word.
       eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|exact Meta]. }
-    refine (pointer_roots w md os addr c next z t d parent off pl caller v mid Ready Control Empty Prior Plan Ctx State Low
-      Frame Good eq_refl eq_refl Local _ Map' (Keeps mid Old)). now rewrite Word.
+    refine (pointer_roots w md os addr ge c next z t d parent off pl caller v mid Ready Control Empty Prior Plan Ctx State Low
+      Frame Good eq_refl eq_refl Local _ Map' Origins (conj Valid (conj Plain (conj Keep Env))) Member Payload (Keeps mid Old)). now rewrite Word.
 Qed.
 End Roots.

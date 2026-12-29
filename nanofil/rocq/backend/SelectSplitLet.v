@@ -39,14 +39,14 @@ Lemma run_split_let accept : validated md -> plain_module md -> no_dropped_reads
       forall pc, let last := (pc + List.length lines)%nat in placed_at (output_lines os) pc lines ->
         (forall j, (pc < j < last)%nat -> cut j = false) ->
         (forall v, delivered u RAX y v -> run c (cut last) l last v) -> run c false l pc u) ->
-  run_family w md os a ge hs (let_family accept).
+  linked_family w md os a ge hs (let_family accept).
 Proof.
   intros V Plain Keep Built Typed Form Local.
   assert (Sites : let_sites w md os a ge accept typed_use).
   { apply (home_sites _ _ _ _ _ _ _ V Plain Keep Built Typed). intros x ord eb off idx d k o args Act Ok.
     destruct (Form _ _ _ _ _ _ _ _ _ Act Ok) as [Kind Empty]. split; [exact Kind|]. split; [|exact Empty].
     intros f Valid n t. exact (typed_arg _ _ _ _ _ _ _ _ Kind Valid). }
-  intros x c l pc u Ok Site Cut _ Inv. unfold let_family in Ok.
+  intros Origins x c l pc u Ok Site Cut _ Inv. unfold let_family in Ok.
   destruct (action x) as [| |ord eb off ei| |] eqn:Act; try discriminate.
   destruct ei as [idx pi|]; try discriminate. destruct pi as [fi|]; try discriminate.
   destruct fi as [i| | |]; try discriminate. destruct i as [d k o args| | | | | | | | | |]; try discriminate.
@@ -82,7 +82,9 @@ Proof.
     - destruct Flow as (results & Steps & _). exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Steps).
     - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Back.
     - apply running; [exact Frame|exists entry; eapply keep_frame; eassumption|exact Begin].
-    - eapply private_roots; [exact Ready|exact State|exact Active|exact Roots|exact Effect|discriminate|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|].
+    - eapply private_roots; [exact Ready|exact State|exact Active|exact Roots|exact Effect|discriminate|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact Origins|exact Program|exact Path| |].
+      { intros K0 ro0 pl0 rc0 f0 Lower0 Ctx0 Meta BP0 [Live0 _]. rewrite BP0 in Live0.
+        destruct Flow as (results0 & Steps0 & Slots0). eapply SelectMapFlow.flow_row; eassumption. }
       intros K ro Meta Old. destruct Program as (_ & _ & _ & Env). destruct Flow as (results & Steps & Slots).
       eapply local_demands; [exact V|exact Plain|exact Keep|exact Env|exact Ready|exact Path|exact Steps|exact Slots|
         exact Rep|exact Active|exact Meta|exact (proj1 Effect)|exact Old]. }

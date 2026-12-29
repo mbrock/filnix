@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64File Amd64AuditCompiler Amd64StaticUsesLines Located LocatedAllocation LocatedNeed Gimso SelectTerms SelectRep
   SelectStack SelectInv SelectDriver SelectReturn SelectRuntime SelectRetained SelectRuntimePoll
-  SelectPoll SelectCopy SelectFragment SelectMoves SelectFlow Amd64AllocatedHome.
+  SelectPoll SelectCopy SelectFragment SelectMoves SelectFlow Amd64AllocatedHome SelectMap SelectMapKeep SelectMapLocal.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -41,20 +41,23 @@ Record pending_store (K : Z -> Prop) arrays t : Prop := {
   retained : retained_on w md c l t K ro arrays;
   current_roots : demands w md K (lc_mem l) ro t (lc_frame l) (stack s - 8) [];
   older_roots : suspended_demands w md c l t K ro;
+  scanned : mapped_slots w (call_machine c) K (lc_mem l) t;
   unlocked : lock_state w (bytes t) (tls (call_machine c)) = released;
   destination : forall K', demands w md K' (lc_mem l) ro t (lc_frame l) (stack s - 8) [] -> K' base
 }.
 
 Lemma local_store K arrays u t : SelectRuntime.ready w md c -> pending_store K arrays u ->
   SelectRep.active md s (physical l t) t -> mapped t = mapped u -> local_bytes s u t -> same_slots pm s u t ->
+  (active_frame w md os a c s (physical l t) t -> metadata_kept w u t -> mapped_slots w (call_machine c) K (lc_mem l) t) ->
   pending_store K arrays t.
 Proof.
-  intros Ready [State Back Heap Live Wait Free Dest] Active Map Bytes Slots.
+  intros Ready [State Back Heap Live Wait Scanned Free Dest] Active Map Bytes Slots Scan.
   pose proof (outer_change c s u t (bounds_at _ _ _ _ _ _ _ _ State) Map Bytes) as Change.
   assert (Meta : metadata_kept w u t).
   { exact (SelectRetained.private_metadata _ _ _ _ _ Ready Change). }
-  constructor.
-  - eapply keep_frame_local; [exact Ready|exact State|exact Active|reflexivity|exact Map|reflexivity|exact Bytes].
+  assert (After : active_frame w md os a c s (physical l t) t).
+  { eapply keep_frame_local; [exact Ready|exact State|exact Active|reflexivity|exact Map|reflexivity|exact Bytes]. }
+  constructor; [exact After| | | | |exact (Scan After Meta)| |].
   - intros x L. rewrite Map. now apply Back.
   - eapply retained_change; eassumption.
   - eapply slot_demands; eassumption.
@@ -92,7 +95,8 @@ Lemma scratch_store K arrays u t : SelectRuntime.ready w md c -> pending_store K
   pending_store K arrays t.
 Proof.
   intros Ready State Bytes Map Regs.
-  eapply local_store; [exact Ready|exact State| |exact Map|unfold local_bytes; intros; now rewrite Bytes|unfold same_slots,contents; intros; now rewrite Bytes].
+  eapply local_store; [exact Ready|exact State| |exact Map|unfold local_bytes; intros; now rewrite Bytes|unfold same_slots,contents; intros; now rewrite Bytes|].
+  2: { intros. exact (same_words _ _ _ _ _ _ Bytes Map (scanned _ _ _ State)). }
   destruct (here _ _ _ _ _ _ _ _ (running _ _ _ State)) as (pl & rc & P & C & Homes & BP & SP & TP & Saved & Words).
   assert (Same : forall r, get_reg S64 (home_register r) t = get_reg S64 (home_register r) u).
   { intro r. unfold get_reg. rewrite Regs by (destruct r; discriminate). reflexivity. }
@@ -113,9 +117,10 @@ Lemma save_aux K arrays u pl rc d x :
   SelectRuntime.ready w md c -> pending_store K arrays u ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> slot_ok rc s u d ->
   (forall n k, In (n,k) (pm_temps pm) -> ~ occupies pm n k (HSlot d)) ->
+  validated md -> In (IFunc f) md -> origin_links w rt -> slot (rc_cx rc) KAux = Some d ->
   pending_store K arrays t /\ same_slots pm s u t /\ contents s t d = wrap S64 x.
 Proof.
-  intros sy f t Ready State Plan Ctx Slot Apart.
+  intros sy f t Ready State Plan Ctx Slot Apart Valid Fn Origins Aux.
   destruct (here _ _ _ _ _ _ _ _ (running _ _ _ State)) as (pl' & rc' & P & C & Homes & Frame).
   change (Abi.lower_function sy f = Some pl') in P. change (allocated_context sy f pl' = Some rc') in C.
   rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
@@ -123,7 +128,15 @@ Proof.
   { intros n k e M O. apply spill_other; [intro E; subst e; exact (Apart n k M O)| |exact (slot_align _ _ _ _ Slot)].
     exact (proj1 (proj2 (proj2 (Homes n k _ M O)))). }
   split; [|split; [exact Slots|apply read_write_at_same]].
-  eapply local_store; [exact Ready|exact State| |reflexivity|exact (private_slot _ _ _ _ _ Slot Frame)|exact Slots].
+  pose proof (private_slot _ _ _ _ x Slot Frame) as Local.
+  eapply local_store; [exact Ready|exact State| |reflexivity|exact Local|exact Slots|].
+  2: { intros After Meta.
+       refine (local_map w md os a c s (physical l t) u t u pl rc K Ready Origins Valid Fn Plan Ctx After Frame eq_refl
+         Local eq_refl (metadata_at _ _ _ _ _ _ _ _ (retained _ _ _ State)) Meta _ (scanned _ _ _ State)).
+       intros e Al Away Old. eapply classified_more with (K:=K) (m:=lc_mem l); [exact Meta| |].
+       - intros y obj Keep At. split; [exact Keep|now exists obj].
+       - unfold t. rewrite spill_other; [exact Old| |exact Al|exact (slot_align _ _ _ _ Slot)].
+         intro Eq. subst e. exact (Away KAux (or_introl eq_refl) Aux). }
   exists pl,rc. split; [exact Plan|]. split; [exact Ctx|]. constructor.
   - intros n k h M O. specialize (Homes _ _ _ M O). destruct h as [r|e|]; try exact Homes.
     rewrite (Slots n k e M O). exact Homes.

@@ -77,7 +77,7 @@ Proof.
   assert (Move : forall lw cap, home_lower w K (lc_mem l) ro u lw cap -> home_lower w K (lc_mem l) ro t lw cap).
   { intros lw cap Root. eapply home_change; [exact Root|reflexivity|auto|auto|].
     intros x Meta. apply Change. destruct (proj2 (proj2 (initial_origins _ _ _ Ready)) x Meta) as [_ Out].
-    unfold reserved,cc in *. lia. }
+    unfold reserved,cc,cc_at in *. lia. }
   assert (Keep : unchanged F u t).
   { intros x P. split; [apply Eq|now rewrite Map]. destruct (Away x P) as [Out _]. unfold lent in Out. lia. }
   split; [constructor|exact Move].

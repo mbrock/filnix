@@ -11,7 +11,7 @@ From Nanofil Require Single.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Checks Amd64NativeHeap Amd64StaticUsesLines Amd64AuditWorld
   Amd64AuditInterface Amd64Aux Amd64Published Amd64File Amd64Procedure Amd64AllocatedHome Located LocatedAllocation
-  LocatedNeed Gimso SelectHeap SelectRep SelectStack SelectFootprint SelectRuntime SelectDriver SelectFunctionRoot.
+  LocatedNeed Gimso SelectHeap SelectRep SelectStack SelectFootprint SelectRuntime SelectDriver SelectFunctionRoot SelectMap.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -339,6 +339,7 @@ Definition current_demands skip w md c l v K ro :=
 
 Definition resident_with skip w md c l v := exists K ro arrays, retained_on w md c l v K ro arrays /\
   current_demands skip w md c l v K ro /\ caller_demands w md c l v K ro /\
+  mapped_slots w (call_machine c) K (lc_mem l) v /\
   lock_state w (bytes v) (tls (call_machine c)) = released.
 
 Definition resident := resident_with [].
@@ -402,11 +403,12 @@ Theorem retained_entry w md c fr st fuel : SelectRuntime.ready w md c ->
 Proof.
   intros Ready Frame.
   destruct (initial_call _ _ _ Ready) as [[_ (spec & u & _ & _ & Mem & Machine &
-    (_ & (K & Heap & _ & _ & _ & Args & Data & _ & Shadows & Meta & _ & _ & Space & Slots) & _) & Var)] _].
+    (_ & (K & Heap & _ & _ & Map & Args & Data & _ & Shadows & Meta & _ & _ & Space & Slots) & _) & Var)] _].
   exists K, (read_only u), (arrays_of (call_machine c)). split; [constructor|].
   10: { unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _) eqn:Blocks; [discriminate|].
        rewrite Var in Frame. injection Frame as <-. split; [apply at_cut; [eapply SelectForwardWindow.arrival; exact Blocks|exact Args]|].
-       split; [exists []; split; [constructor|reflexivity]|exact (initial_generation _ _ _ Ready)]. }
+       split; [exists []; split; [constructor|reflexivity]|]. split; [|exact (initial_generation _ _ _ Ready)].
+       split; [intros x _; reflexivity|exact (proj2 (initial_map _ _ _ _ Map))]. }
   - exact (initial_history _ _ _ Ready).
   - rewrite (initial_generation _ _ _ Ready). split; [constructor|].
     split; [intros x Bad; contradiction|]. split; [auto|constructor].
@@ -536,7 +538,7 @@ Lemma private_metadata w md c v t : SelectRuntime.ready w md c -> private_change
   metadata_kept w v t.
 Proof.
   intros Ready Change x M. apply Change.
-  destruct (proj2 (proj2 (initial_origins _ _ _ Ready)) x M) as [_ Away]. unfold reserved,cc in *. lia.
+  destruct (proj2 (proj2 (initial_origins _ _ _ Ready)) x M) as [_ Away]. unfold reserved,cc,cc_at in *. lia.
 Qed.
 
 Lemma retained_change w md c l v t K ro arrays : SelectRuntime.ready w md c ->
@@ -552,22 +554,22 @@ Proof.
     destruct Pending as [[M1 [M2 [B1 B2]]] Nonzero]. split; [|exact Nonzero].
     assert (Keep : forall x, address a <= x -> x + 8 <= address a + 16 -> word_at t x = word_at v x).
     { intros x Lo Hi. apply read_at_agree. intros i R. cbn in R.
-      eapply proj1. apply Change. intro Range. apply (Apart a Member (x+i) ltac:(lia)). unfold reserved,cc in *. lia. }
+      eapply proj1. apply Change. intro Range. apply (Apart a Member (x+i) ltac:(lia)). unfold reserved,cc,cc_at in *. lia. }
     unfold cache_pair, accessible in *. rewrite Map, !Keep by lia. auto.
   - now rewrite Eq.
   - intros u Mu Cu. apply Heap; [congruence|]. intros x Outside.
     destruct (Change x Outside), (Cu x Outside). split; congruence.
   - apply (cache_unchanged _ _ _ _ v t Data). intros n g flag Entry x Range.
     apply Change. intro Inside. apply (proj2 (proj2 (initial_data _ _ _ Ready) n g flag Entry x Range)).
-    unfold reserved,cc in *. lia.
+    unfold reserved,cc,cc_at in *. lia.
   - eapply protected_transport; [exact Meta|reflexivity|exact Eq|].
     intros b obj Keep Found x Inside. eapply proj1. apply Change. intro Private.
-    assert (R : reserved (call_machine c) x) by (unfold reserved,cc in *; lia).
+    assert (R : reserved (call_machine c) x) by (unfold reserved,cc,cc_at in *; lia).
     exact (proj2 (Meta _ (protect_reserved _ _ _ _ _ _ _ R) b obj Keep Found) Inside).
   - eapply shadow_transport; [exact Shadows|auto|reflexivity|reflexivity|exact Map|exact Eq|].
     intros b obj Keep Found x Inside;
     eapply proj1; apply Change; intro Private;
-    assert (R : reserved (call_machine c) x) by (unfold reserved,cc in *; lia);
+    assert (R : reserved (call_machine c) x) by (unfold reserved,cc,cc_at in *; lia);
     exact (proj2 (Meta _ (protect_reserved _ _ _ _ _ _ _ R) b obj Keep Found) Inside).
   - eapply keep_metadata; [exact Saved|exact (private_metadata _ _ _ _ _ Ready Change)].
   - eapply held_change; [exact Ready|exact Held| | |exact (space_held _ _ _ _ _ _ _ _ Held)|].

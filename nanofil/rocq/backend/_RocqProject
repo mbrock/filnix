@@ -1406,6 +1406,10 @@ SelectMapChain.v
 SelectMapPayload.v
 SelectMapMove.v
 SelectMapFlow.v
+SelectMapLocal.v
+SelectMapActive.v
+SelectMapHelper.v
+SelectMapPoll.v
 SelectCollect.v
 SelectPollFrame.v
 SelectStoreHelper.v

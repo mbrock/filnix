@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64Step Amd64Flow Amd64File Amd64Checks Amd64StaticUsesLines Amd64NativeHeap Amd64AuditCompiler Amd64Published
   Located LocatedAllocation SelectRep SelectFile SelectFragment SelectHeap SelectRetained
   SelectStoreFrame SelectShadowWrite SelectStoreRetained SelectStore SelectInv SelectALU SelectSpill
-  SelectAccessStep SelectCompare SelectDriver SelectRuntimePoll Gimso.
+  SelectAccessStep SelectCompare SelectDriver SelectRuntimePoll Gimso SelectMap SelectMapOuter.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -23,6 +23,8 @@ Lemma clear_after w md os {rt} (a : addresses rt (output_lines os)) x c s st loc
   allocated_context (Abi.module_symbols md) f (lowered x) = Some rc -> rc_framed rc = true ->
   active_frame w md os a c s cur u -> body pm rc s (after_poll st u) u -> only_ghosts st last ->
   retained_on w md c cur u K ro arrays -> suspended_demands w md c cur u K ro ->
+  mapped_slots w (call_machine c) K m u ->
+  covered_shape w (call_machine c) u (stack u) (top_link (call_machine c) u) (SelectRuntime.word_at u (top_link (call_machine c) u+8)) ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
   unchanged u v RAX -> K base -> object_region base (m_regions m) = Some obj -> r_life obj = Live ->
   pointer_position base obj addr -> arrays base <> 0 -> ro base = false ->
@@ -30,7 +32,7 @@ Lemma clear_after w md os {rt} (a : addresses rt (output_lines os)) x c s st loc
   SelectRuntime.home_lower w K m ro u lw tag -> 0 <= value < 2^64 -> body_demands w md next u K ro ->
   active_frame w md os a c s next t /\ resident w md c next t.
 Proof.
-  intros f pm rc cur next pos t Ready Plan Ctx Framed Active Body Ghost H Parents Free Same Kept Found Alive Pos NZ RW Pass Source Range Live.
+  intros f pm rc cur next pos t Ready Plan Ctx Framed Active Body Ghost H Parents Scanned Shape Free Same Kept Found Alive Pos NZ RW Pass Source Range Live.
   destruct (suspended_at _ _ _ _ _ _ _ _ Active) as [ls [Chain Callers]].
   pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Room.
   assert (FinalBody : body pm rc s (after_poll last u) u).
@@ -52,7 +54,7 @@ Proof.
   destruct (store_frame md (call_machine c) cs s _ ls pm rc (after_poll last u) u S64 addr value
     Links State (SelectPanic.framed_link _ Framed) Room (fun y R => proj1 (Away y (SelectRuntime.protect_reserved _ _ _ _ _ _ _ R)))) as [Saved Final].
   refine (protected_after w md os a x c s (after_poll st u) locals cs b [] ins rest j m fuel u t K ro arrays ls (after_poll last u) (lc_mem next)
-    Ready Plan Ctx Active Body Chain Callers Parents Free Saved Final Map eq_refl _ _ Live).
+    Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved Final Map eq_refl _ _ Live).
   - intros y Word. destruct (Away y Word) as [Data Shadow]. rewrite Store. unfold write_at.
     rewrite !write_bytes_outside; assumption || reflexivity.
   - exact (retained_pointer w md c cur next u t K ro arrays base obj addr value lw tag Ready H eq_refl Source Kept

@@ -93,7 +93,7 @@ Theorem run_sign w md outputs {rt} (a : addresses rt (output_lines outputs)) ge 
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  run_family w md outputs a ge hs fam_sign.
+  linked_family w md outputs a ge hs fam_sign.
 Proof.
   intros V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k op args Act Ok.

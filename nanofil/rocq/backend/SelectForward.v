@@ -29,9 +29,9 @@ Theorem forward_run :
   validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge hs fam_forward.
+  linked_family w md os a ge hs fam_forward.
 Proof.
-  intros Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
+  intros Valid Built Labels Typed Origins x c l pc u Ok Site Cut _ Inv.
   destruct (access_site true forward_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start os x /\ instruction_at x ord eb off e (lf_at (lc_frame l))).
@@ -95,7 +95,8 @@ Proof.
     rewrite Ctx in Ctx'. injection Ctx' as <-. exact Body. }
   assert (Last : prepared_insts (trail ++ extra) = []) by (unfold prepared_insts in *; now rewrite flat_map_app,Trail,Extra).
   set (cur := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
-  pose proof Roots as (K & ro & arrays & Ret & Old & Parents & Free). pose proof Program as (_ & Plain & Reads & Env).
+  pose proof Roots as (K & ro & arrays & Ret & Old & Parents & Scanned & Free). pose proof Program as (_ & Plain & Reads & Env).
+  pose proof (SelectMapActive.active_shape _ _ _ _ a c entry (cursor (fn x) st locals cs (b_label b) (lead ++ ins) (b_jump b) m fuel) u K ro arrays Valid Ready Origins Map At Active Ret (proj1 Scanned)) as CoverMap.
   pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) lead ins (b_jump b) m fuel Lead) as Strip.
   destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Path Strip Old) as [Reach Current].
   destruct (reached_ready _ _ _ _ cur Valid Plain Reads Env Ready Reach) as [_ [D Defined]].
@@ -212,7 +213,7 @@ Proof.
              cbn [flat_map]. rewrite (EmptyDefs _ Last). simpl. intuition congruence. }
            destruct Old as (Live & Retained & Homes).
            destruct (pair_frame w md os a c entry (fn x) st st out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
-             u machine K more ro arr dest lower _ _ _ Ready Active Plan Ctx Live Parents Free State' M Local Grow
+             u machine K more ro arr dest lower _ _ _ Valid At Origins Scanned Ready Active Plan Ctx Live Parents Free State' M Local Grow
              ltac:(destruct State; now constructor) New Update Prior) as [Frame' Resident].
            assert (All : local_path ge lo [d] first next) by (eapply rt_trans; [exact (local_prefix _ _ _ _ _ Strip)|exact More]).
            rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
@@ -272,7 +273,10 @@ Proof.
       * unfold backed. rewrite Mapping. exact Map.
       * apply running; [|exists entry; eapply keep_frame; [exact Ready|exact Active|exact State'|exact Eff]|exact Begin].
         split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
-      * eapply private_roots; [exact Ready|exact Active|exact State'|exact Roots|exact Eff|discriminate|discriminate|].
+      * eapply private_roots; [exact Ready|exact Active|exact State'|exact Roots|exact Eff|discriminate|discriminate|exact Origins|exact Program|exact Path| |].
+        { intros K0 ro0 pl0 rc0 f0 Lower0 Ctx0 Meta BP0 Before.
+          destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K0 ro0 u Valid Plain Reads Env Ready Path Strip Before) as [_ [Live0 _]].
+          rewrite BP0 in Live0. eapply SelectMapFlow.flow_row with (l:=cur) (md:=md); [exact Lower0|exact Ctx0|exact Flow|exact Meta|exact Live0]. }
         intros K' ro' Meta Before.
         destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K' ro' u Valid Plain Reads Env Ready Path Strip Before) as [_ Current'].
         eapply local_demands; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Reach|exact Steps|exact Flow|
@@ -299,7 +303,7 @@ Proof.
     + intros val out next More Saved State' Mapping Store Allowed.
       destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Reach More Current) as [Later Now].
       destruct (store_after w md os a x c entry st locals cs (b_label b) lead ins rest (b_jump b) m fuel u out K ro arrays ls st
-        (get_reg S64 RAX v) z val _ obj Ready Plan Ctx Active Body Chain Callers H Parents Free Saved State' Mapping
+        (get_reg S64 RAX v) z val _ obj Ready Plan Ctx Active Body Chain Callers H Parents Scanned CoverMap Free Saved State' Mapping
         Store Kept Found Alive Low High Now) as [After Resident].
       rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
       * exact (replay_local _ _ _ _ _ _ _ Program Ready History More).

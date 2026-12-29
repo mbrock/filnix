@@ -72,6 +72,6 @@ Proof.
       intros d pairs n off Member E T L. assert (Slot : pm_lower (lo_place lo f) n = HSlot off) by now rewrite Place.
       exact (proj1 (Carry n (LocatedNeed.source _ _ _ _ _ _ _ _ Found Member E) T ltac:(tauto) off Slot)). }
     destruct (finish_cells pm lo curr (context x) s st last u v _ (pointers ps) Place eq_refl Rep Frame Cells Bits
-      Good (pointer_results pm p ps All)) as (Body & Keep & Flow).
+      Good (pointer_results pm p ps All) (request_target pm p ps All st Inputs)) as (Body & Keep & Flow).
     exists last,e. repeat first [assumption | split].
 Qed.

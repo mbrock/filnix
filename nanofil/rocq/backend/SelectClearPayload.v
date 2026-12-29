@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Me
   Located LocatedAllocation SelectRep SelectFile SelectFragment SelectHeap SelectRetained SelectFootprint
   SelectAccessStep SelectInv SelectALU SelectSpill SelectCompare SelectDriver SelectRuntimePoll SelectLiveness
   SelectMoves SelectAuxSlot SelectClearStep SelectClearTrace SelectClearAfter Gimso SelectAccessSetup
-  SelectRootedReload SelectLoadForm SelectLoad SelectClearForm LocatedTyped LocatedNeed.
+  SelectRootedReload SelectLoadForm SelectLoad SelectClearForm LocatedTyped LocatedNeed SelectMap SelectMapActive.
 From Backend Require SelectPollPath.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -120,11 +120,12 @@ Theorem clear_payload {functions : FileCall.table} w md os {rt} (a : addresses r
   let before := cursor f last locals cs b (RawStorePointer 0 val (Tmp q) Validate.store_effects :: locs ++ rest) j m fuel in
   let lines := clear_lines rc block index val p in let endpc := (pc + length lines)%nat in
   let cut := cuts os md in let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
-  program_ok md ge -> SelectRuntime.ready w md c -> reached md ge c l ->
+  program_ok md ge -> SelectRuntime.origin_links w rt -> In (IFunc f) md -> SelectRuntime.ready w md c -> reached md ge c l ->
   Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) -> allocated_context (Abi.module_symbols md) f (lowered x) = Some rc ->
   rc_framed rc = true -> active_frame w md os a c s physical u -> backed c u ->
   retained_on w md c l u K ro arrays -> demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
-  suspended_demands w md c l u K ro -> SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
+  suspended_demands w md c l u K ro -> mapped_slots w (call_machine c) K m u ->
+  SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
   K base -> object_region base (m_regions m) = Some obj -> r_life obj = Live -> pointer_position base obj addr ->
   arrays base <> 0 -> ro base = false -> access_res m addr (Obj base) 8 Write 8 = Some ok ->
   slot (rc_cx rc) KAux = Some aux -> aux_slot rc pm aux = true -> contents s u aux = arrays base ->
@@ -140,8 +141,8 @@ Theorem clear_payload {functions : FileCall.table} w md os {rt} (a : addresses r
     local_path ge lo [] l next -> backed c t -> active_frame w md os a c s next t -> resident w md c next t ->
     run (cut endpc) next endpc t) -> run (cut pc) l pc u.
 Proof.
-  intros f rc lo pm l physical before lines endpc cut run (Valid & Plain & Reads & Env) Ready Reach Plan Ctx
-    Frame Active Back H Live Parents Free Keep Found Alive Pos NZ RW Pass Aux Spare Array Lower Base Saved
+  intros f rc lo pm l physical before lines endpc cut run (Valid & Plain & Reads & Env) Origins Fn Ready Reach Plan Ctx
+    Frame Active Back H Live Parents Scanned Free Keep Found Alive Pos NZ RW Pass Aux Spare Array Lower Base Saved
     Member LP Use Input Bits Skip Ghost Class Path Only Word Fits Here Inside Good Typed Exit.
   assert (Body : body pm rc s (after_poll st u) u).
   { destruct (here _ _ _ _ _ _ _ _ Active) as (pl & rc' & P & C & Body).
@@ -190,6 +191,7 @@ Proof.
     intros t (v & Same & ->). exists next. split; [exact More|]. split; [reflexivity|].
     assert (Ret : retained_on w md c physical u K ro arrays) by (destruct H; constructor; assumption).
     destruct (clear_after w md os a x c s st locals cs b ins rest j m fuel u v K ro arrays last addr value lw tag base obj
-      Ready Plan Ctx Frame Active Body Only Ret Parents Free Same Keep Found Alive Pos NZ RW Pass Home Range AfterStore) as [After Resident].
+      Ready Plan Ctx Frame Active Body Only Ret Parents Scanned (active_shape w md os rt a c s physical u K ro arrays Valid Ready Origins Back Fn Active Ret (proj1 Scanned))
+      Free Same Keep Found Alive Pos NZ RW Pass Home Range AfterStore) as [After Resident].
     apply Exit; try assumption. intros y Lent. cbn [set_bytes mapped]. rewrite (proj1 (proj2 Same)). now apply Back.
 Qed.

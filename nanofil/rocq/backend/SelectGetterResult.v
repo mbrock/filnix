@@ -61,7 +61,7 @@ Theorem getter_moves {functions : FileCall.table} md {rt code} (a : addresses rt
   cut (S pc) = false -> cut (S (S pc)) = false ->
   (forall out v, let next := cursor f out locals cs b rest j m fuel in
     local_path ge lo [d] l next -> active md entry next v -> mapped v = mapped t ->
-    local_bytes entry t v -> lower_update entry t v (after_poll st t) out off x cap ->
+    local_bytes entry t v -> lower_update rc entry t v (after_poll st t) out off x cap ->
     run (cut (S (S (S pc)))) next (S (S (S pc))) v) -> run false l pc t.
 Proof.
   intros lo pm l run Plan Ctx Home Wide Slot Member Unique Sep Lower Bounds Good Body Lead Skip GlobalAt Addr Low Here Open More Exit.

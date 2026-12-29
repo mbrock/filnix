@@ -102,7 +102,7 @@ Theorem alloc_moves {functions : FileCall.table} w md {rt code} (a : addresses r
   (forall out v, let next := cursor f out locals cs b rest j mem' fuel in
     reached md ge c next -> LocatedReplay.replay md ge c next ->
     (forall y e, In (y,P) (function_temps f) -> needed f (Exec b rest j) y -> pm_lower pm y = HSlot e -> y <> d -> needed f (Exec b body_ir j) y) ->
-    active md entry next v -> mapped v = mapped t -> local_bytes entry t v -> lower_update entry t v st out off base (Obj base) ->
+    active md entry next v -> mapped v = mapped t -> local_bytes entry t v -> lower_update rc entry t v st out off base (Obj base) ->
     run (cut (S (S (S (S pc))))) next (S (S (S (S pc)))) v) -> run false l pc t.
 Proof.
   intros lo pm base q mem' body_ir l run Program Ready Path Replay Plan Ctx Home Wide Slot Member Unique Sep Lower

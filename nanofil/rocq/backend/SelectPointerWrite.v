@@ -119,7 +119,7 @@ Lemma save_pair {functions : FileCall.table} {rt code} (a : addresses rt code) h
   changes mid out (HSlot off) -> out (HSlot off) = CCap cap ->
   placed_at code pc (rflight_store rc d) -> cut (S pc) = false ->
   (forall v, body pm rc entry out v -> mapped v = mapped u -> local_bytes entry u v ->
-    lower_update entry u v st out off lw cap ->
+    lower_update rc entry u v st out off lw cap ->
     exists next, lreachable ge lo l next /\ run (cut (S (S pc))) next (S (S pc)) v) -> run false l pc u.
 Proof.
   intros run lw Home Wide Slot Bounds Good Body Address Word Root Cell Tail Open Exit.
@@ -138,6 +138,10 @@ Proof.
   - intros p Outside. rewrite (SelectStack.frame_top _ _ _ (body_frame _ _ _ _ _ Body)) in Outside.
     rewrite (private_slot _ _ _ _ lw Still Frame p), (Private p); [reflexivity|now rewrite (SelectStack.frame_top _ _ _ (body_frame _ _ _ _ _ Body))|now rewrite (SelectStack.frame_top _ _ _ Frame)].
   - split; [unfold contents; cbn [set_bytes bytes]; rewrite read_write_at_same; apply wrap_small,get_reg_range|]. split; [exact Cell|].
+    split.
+    { intros e Ne Al Away. rewrite (spill_other entry v off lw e Ne Al (slot_align _ _ _ _ Good)).
+      apply Same; [|exact Al]. unfold output_home in Home. destruct (nm_find d _); [rewrite (proj1 Home); discriminate|].
+      destruct Home as (i & Key & Eq & _). rewrite Eq. intros E. injection E as ->. now apply (Away d). }
     intros e k Ne Al Read. rewrite Root in Read by congruence.
     assert (Diff : HSlot e <> pm_home pm d) by congruence. rewrite Address in Read by assumption.
     split; [exact Read|]. rewrite (spill_other entry v off lw e Ne Al (slot_align _ _ _ _ Good)). exact (Same e Diff Al).

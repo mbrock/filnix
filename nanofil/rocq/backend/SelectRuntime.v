@@ -219,7 +219,7 @@ Proof.
       assert (Inside : SelectHeap.in_array arrays b obj (arrays b + (a-b) + i)).
       { unfold pointer_position in Pos. split; [assumption|lia]. }
       rewrite <- (Same b obj Keep Found _ Inside). eapply proj1. apply Change.
-      intro Private. assert (R : reserved s (arrays b + (a-b) + i)) by (unfold reserved,cc in *; lia).
+      intro Private. assert (R : reserved s (arrays b + (a-b) + i)) by (unfold reserved,cc,cc_at in *; lia).
       exact (proj2 (Apart _ (protect_reserved _ _ _ _ _ _ _ R) b obj Keep Found) Inside).
 Qed.
 
@@ -875,10 +875,11 @@ End Calls.
 (** The compiled code writes both the first three thread words and
     the argument buffer. Neither may overlap a caller's frame link,
     saved origin or ordinary root slots. *)
-Definition frame_apart s p info :=
-  ((p+16 <= tls s \/ tls s+24 <= p) /\ (forall x, p <= x < p+16 -> ~ cc s x)) /\
-  forall i, ordinary s info i -> (p+24+8*i <= tls s \/ tls s+24 <= p+16+8*i) /\
-    forall x, p+16+8*i <= x < p+24+8*i -> ~ cc s x.
+Definition frame_apart_at thread s p info :=
+  ((p+16 <= thread \/ thread+24 <= p) /\ (forall x, p <= x < p+16 -> ~ cc_at thread x)) /\
+  forall i, ordinary s info i -> (p+24+8*i <= thread \/ thread+24 <= p+16+8*i) /\
+    forall x, p+16+8*i <= x < p+24+8*i -> ~ cc_at thread x.
+Definition frame_apart s := frame_apart_at (tls s) s.
 
 (** A suspended caller leaves a chain of frames. The collector must
     be able to classify each nonzero word in their root slots even
@@ -1223,7 +1224,7 @@ Qed.
 
 Lemma arena_private s v t m : above_arena s -> arena_history v m -> private_change s v t -> arena_history t m.
 Proof.
-  intros [Lim [Th _]] [Store Data Used Zero] Change. unfold private_change,cc in Change. constructor.
+  intros [Lim [Th _]] [Store Data Used Zero] Change. unfold private_change,cc,cc_at in Change. constructor.
   - intros x Inside. destruct (Change x ltac:(lia)) as [B M]. rewrite B, M. now apply Store.
   - intro x. unfold cursor. rewrite (proj1 (Change 8 ltac:(lia))). apply Data.
   - unfold cursor in *. rewrite (proj1 (Change 8 ltac:(lia))). exact Used.
@@ -1316,7 +1317,7 @@ Proof.
   split; [|intros [NZ _]; exact (NZ (Zero _ _ Keep Found))].
   destruct (arena_retained _ _ _ _ _ Hist Heap _ _ Keep Found) as (Slot & _ & ->). cbn [slot_object r_end]. right.
   destruct Word as [R|Meta|Frame|n g flag Bad|g Bad|u d r a lw Change D F P NZ];
-    [unfold reserved,cc in R; destruct Slot; lia|pose proof (arena_meta _ Meta); destruct Slot; lia|
+    [unfold reserved,cc,cc_at in R; destruct Slot; lia|pose proof (arena_meta _ Meta); destruct Slot; lia|
      destruct Frame as (p & o & _ & High & [Range|(i & [Lo _] & Range)]); destruct Slot; lia|
      discriminate|contradiction|contradiction (NZ (Zero _ _ D F))].
 Qed.
@@ -1417,7 +1418,7 @@ Proof.
         match goal with Test : (_ && _)%bool = true |- _ => rewrite !Bool.andb_true_iff, !Z.leb_le in Test; tauto end. }
     split; [destruct Effect as [->|[-> _]]; reflexivity|]. split.
     + intros x Range _ _. destruct Effect as [->|[-> _]]; [reflexivity|].
-      cbn [bump bytes set_reg set_bytes]. unfold lent,cc in Range.
+      cbn [bump bytes set_reg set_bytes]. unfold lent,cc,cc_at in Range.
       destruct (Z.eqb_spec x 8); [lia|reflexivity].
     + split; [intros _ Apart; split; [|exact Apart]|].
       * split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor].
@@ -1576,7 +1577,7 @@ Qed.
 
 Lemma sample_frame v p info : tls v = 128 -> 131400 <= p -> frame_apart v p info.
 Proof.
-  intros Th High. unfold frame_apart,cc. rewrite Th. split.
+  intros Th High. unfold frame_apart,frame_apart_at,cc,cc_at. rewrite Th. split.
   - split; [lia|intros; lia].
   - intros i [Lo _]. split; [lia|intros; lia].
 Qed.
@@ -1584,7 +1585,7 @@ Qed.
 Lemma sample_inline request : tls (call_machine request) = 128 -> limit (call_machine request) = 131072 ->
   (forall x, mapped (call_machine request) x = true) -> inline_space request.
 Proof.
-  intros Th Lim Map. unfold inline_space,cc,stack_slack. rewrite Th,Lim.
+  intros Th Lim Map. unfold inline_space,cc,cc_at,stack_slack. rewrite Th,Lim.
   split; [vm_compute; easy|]. intros x X. split; [apply Map|lia].
 Qed.
 

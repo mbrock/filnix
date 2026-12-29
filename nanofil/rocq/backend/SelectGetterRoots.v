@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Regs EmitData Amd64Word Amd64Memory 
   Amd64AuditRegisters Amd64Labels Amd64AuditCompiler Amd64Compiled Amd64StaticUsesLines Located LocatedAllocation
   Gimso SelectTerms SelectRep SelectRuntime SelectRetained SelectFile SelectFragment SelectReturn SelectCall
   SelectDriver SelectStack SelectGetter SelectHelper SelectCold SelectGetterCall SelectGetterFrame
-  SelectInv SelectCopy SelectRuntimePoll SelectCollect SelectPoll SelectFunctionGet SelectGetterForm.
+  SelectInv SelectCopy SelectRuntimePoll SelectCollect SelectPoll SelectFunctionGet SelectGetterForm SelectMap SelectMapHelper.
 From Backend Require SelectTrace SelectPollFrame SelectSuspended.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -30,7 +30,7 @@ Theorem getter_roots {functions : FileCall.table} {rt os} (a : addresses rt (out
   allocated_context sy f pl = Some rc -> SelectPollFrame.check pm rc = true ->
   active_frame w md os a c s l u -> backed c u -> retained_on w md c l u K ro arrays ->
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
-  lock_state w (bytes u) (tls outer) = released -> tls u = tls s ->
+  mapped_slots w outer K m u -> lock_state w (bytes u) (tls outer) = released -> tls u = tls s ->
   symbol_address rt (origin_label (name_text (fn_name f)) "c") = Some (reg64_at u RSI) ->
   amd64_reaches a c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [get_operand remote n]) ->
   (S pc < List.length (output_lines os))%nat ->
@@ -38,10 +38,10 @@ Theorem getter_roots {functions : FileCall.table} {rt os} (a : addresses rt (out
     lookup n (ge_globals ge) = Some (mkPtr x cap) ->
     get_reg S64 RAX t = x -> get_reg S64 RDX t = x -> backed c t -> active_frame w md os a c s next t ->
     retained_on w md c l t K' ro' arr -> demands w md K' m ro' t (lc_frame l) (get_reg S64 RBP t) [] ->
-    suspended_demands w md c l t K' ro' -> lock_state w (bytes t) (tls outer) = released ->
+    suspended_demands w md c l t K' ro' -> mapped_slots w outer K' m t -> lock_state w (bytes t) (tls outer) = released ->
     home_lower w K' m ro' t x cap -> run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
 Proof.
-  intros outer sy pm l run Valid Plain Reads Built Unique Env H Ready Out Test Fn Plan Ctx Check State Map Heap Live Wait Free TLS Symbol Reach Line Size Done.
+  intros outer sy pm l run Valid Plain Reads Built Unique Env H Ready Out Test Fn Plan Ctx Check State Map Heap Live Wait Scanned Free TLS Symbol Reach Line Size Done.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
   pose proof (waiting_at _ _ _ _ _ _ _ _ _ Chain (here _ _ _ _ _ _ _ _ State) Parents Wait) as All.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & Thread).
@@ -84,9 +84,12 @@ Proof.
   assert (Meta : metadata_kept w u t).
   { intros y Y. destruct (metadata_at _ _ _ _ _ _ _ _ Heap y Y) as [A B].
     rewrite A,B. exact (metadata_at _ _ _ _ _ _ _ _ New y Y). }
-  destruct (returned w md os rt a c s f st locals cs b ins j m fuel u t pl rc ls _ ro K' ro' st State Map Chain Parents
+  pose proof (linked_origins _ _ H) as Origins.
+  pose proof (collect_map w md os rt a c s l u u K ro arrays pl rc "c" (passed u) Valid Ready Origins Map Fn Plan Ctx Framed State Heap Scanned
+    ltac:(unfold top_link; rewrite <- Thread,<- TLS; reflexivity) eq_refl eq_refl ltac:(right; now left) Symbol) as Small.
+  destruct (returned w md os rt a c s f st locals cs b ins j m fuel u t pl rc ls _ ro K' ro' st arrays Valid Ready Origins Fn Kept Small State Map Chain Parents
     Plan Ctx Framed Body Protect NZ Low ltac:(lia) (proj1 Range) ltac:(unfold outer; lia) Keep
     ltac:(destruct Origin as [Same|Changed]; [now left|right; now rewrite Changed]) Meta Grow Now Older)
-    as (Back & After & Suspended & Active).
+    as (Back & After & Suspended & Active & Slots).
   apply (Done t x cap K' ro' arr); assumption.
 Qed.

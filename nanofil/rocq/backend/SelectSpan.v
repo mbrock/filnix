@@ -122,7 +122,9 @@ Proof.
   - exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Steps).
   - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
   - apply running; [exact Frame|exists entry; eapply keep_frame; eassumption|exact Begin].
-  - eapply private_roots; [exact Ready|exact State|exact Active|exact Roots|exact Effect|discriminate|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|].
+  - eapply private_roots; [exact Ready|exact State|exact Active|exact Roots|exact Effect|discriminate|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact (SelectRuntime.linked_origins _ _ Honest)|exact Program|exact Path| |].
+    { intros K0 ro0 pl0 rc0 f0 Lower0 Ctx0 Meta BP0 [Live0 _]. rewrite BP0 in Live0.
+      eapply SelectMapFlow.flow_row; eassumption. }
     intros K' ro' Meta Old. destruct Program as (_ & _ & _ & Env).
     eapply local_demands; [exact Valid|exact Plain|exact Keep|exact Env|exact Ready|exact Path|exact Steps|exact Flow|
       exact Rep|exact Active|exact Meta|exact (proj1 Effect)|exact Old].

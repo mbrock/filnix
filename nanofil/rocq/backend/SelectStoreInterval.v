@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Amd64Word Amd64Memory 
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditCompiler Amd64StaticUsesLines Amd64LoopGuard Amd64Labels
   Located LocatedAllocation Gimso SelectTerms SelectRep SelectStack SelectInv SelectDriver SelectReturn
   SelectRuntime SelectRetained SelectRuntimePoll SelectPoll SelectCopy SelectFile SelectFragment SelectMoves
-  SelectStoreState SelectStoreSlow SelectStoreMoves SelectRoutes SelectStoreBarrier SelectStoreEnsure.
+  SelectStoreState SelectStoreSlow SelectStoreMoves SelectRoutes SelectStoreBarrier SelectStoreEnsure SelectMap.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -32,7 +32,7 @@ Theorem store_interval {functions : FileCall.table} {rt os} (a : addresses rt (o
   let run := segment FileCall.owned (FileCall.result functions) a hs ge (layout_of md) cut rep c in
   store_site a w md c f pl rc base m -> active_frame w md os a c s l u -> backed c u ->
   retained_on w md c l u K ro arrays -> demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
-  suspended_demands w md c l u K ro -> lock_state w (bytes u) (tls (call_machine c)) = released ->
+  suspended_demands w md c l u K ro -> mapped_slots w (call_machine c) K m u -> lock_state w (bytes u) (tls (call_machine c)) = released ->
   (forall J, demands w md J m ro u (lc_frame l) (get_reg S64 RBP u) [] -> J base) -> get_reg S64 RCX u = base ->
   slot (rc_cx rc) KAux = Some aux -> slot_ok rc s u aux ->
   (forall n k, In (n,k) (pm_temps pm) -> ~ occupies pm n k (HSlot aux)) -> lower_form rc s u v ->
@@ -42,11 +42,11 @@ Theorem store_interval {functions : FileCall.table} {rt os} (a : addresses rt (o
   (forall t K' arr, amd64_reaches a c (pc+19)%nat t ->
     active_frame w md os a c s (at_inst f (after_poll st t) locals cs b ins j m fuel) t -> backed c t ->
     retained_on w md c l t K' ro arr -> demands w md K' m ro t (lc_frame l) (get_reg S64 RBP t) [] ->
-    suspended_demands w md c l t K' ro -> lock_state w (bytes t) (tls (call_machine c)) = released ->
+    suspended_demands w md c l t K' ro -> mapped_slots w (call_machine c) K' m t -> lock_state w (bytes t) (tls (call_machine c)) = released ->
     K' base -> arr base <> 0 -> contents s t aux = arr base -> same_slots pm s u t ->
     run (cut (pc+19)%nat) l (pc+19)%nat t) -> run false l pc u.
 Proof.
-  intros code cut l pm run Site State Back Heap Live Wait Free Dest C Slot Ok Apart Form Labels Reach Here Inside Done.
+  intros code cut l pm run Site State Back Heap Live Wait Scanned Free Dest C Slot Ok Apart Form Labels Reach Here Inside Done.
   pose proof (site_ready _ _ _ _ _ _ _ _ _ Site) as Ready.
   pose proof (site_plan _ _ _ _ _ _ _ _ _ Site) as Plan. pose proof (site_context _ _ _ _ _ _ _ _ _ Site) as Ctx.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
@@ -66,7 +66,9 @@ Proof.
   pose proof (Transport y (mapped_stack _ _ _ _ _ _ _ _ _ _ _ Mid) aux Ok) as Safe.
   pose proof (pending_body _ _ _ _ _ _ _ _ _ _ _ _ _ Mid Plan Ctx) as Body.
   set (z := set_bytes (write_at S64 (bytes y) (at_slot s aux) (get_reg S64 RDX y)) y).
-  destruct (save_aux a w md c s l base ro J arr y pl rc aux (get_reg S64 RDX y) Ready Mid Plan Ctx Safe Apart)
+  destruct (save_aux a w md c s l base ro J arr y pl rc aux (get_reg S64 RDX y) Ready Mid Plan Ctx Safe Apart
+    (site_valid _ _ _ _ _ _ _ _ _ Site) (site_function _ _ _ _ _ _ _ _ _ Site)
+    (SelectRuntime.linked_origins _ _ (site_honest _ _ _ _ _ _ _ _ _ Site)) Slot)
     as (Saved & Slots & Value).
   change (contents s z aux = wrap S64 (get_reg S64 RDX y)) in Value. rewrite wrap_small in Value by apply get_reg_range.
   unfold slot_store,with_slot in Lines. rewrite Slot in Lines.
@@ -79,8 +81,8 @@ Proof.
   eapply lower_barrier; [exact Site|exact Saved|exact Lower|exact Labels|exact Next|exact Barrier|intros; apply Inside; lia|].
   replace (pc+10+9)%nat with (pc+19)%nat by lia. intros t K' Finish Final Kept.
   pose proof (pending_body _ _ _ _ _ _ _ _ _ _ _ _ _ Final Plan Ctx) as End.
-  destruct Final as [Active M Ret Roots Older Released Base].
-  apply (Done t K' arr Finish Active M Ret); [now rewrite (proj1 (body_frame _ _ _ _ _ End))|exact Older|exact Released|
+  destruct Final as [Active M Ret Roots Older Rows Released Base].
+  apply (Done t K' arr Finish Active M Ret); [now rewrite (proj1 (body_frame _ _ _ _ _ End))|exact Older|exact Rows|exact Released|
     exact (Base K' Roots)|exact NZ| |].
   - rewrite (Kept aux (slot_range _ _ _ _ Ok)). exact (eq_trans Value D).
   - intros n k d Member Occ. pose proof (proj1 (proj2 (body_homes _ _ _ _ _ Before n k _ Member Occ))) as Bound.

@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64Procedure Amd64ProcedureLoop Amd64Barrier Amd64Ensure Amd64File Amd64AuditCompiler Amd64StaticUsesLines
   Located LocatedAllocation Gimso SelectTerms SelectRep SelectStack SelectInv SelectDriver SelectReturn
   SelectRuntime SelectRetained SelectRuntimePoll SelectPoll SelectGetter SelectHelper SelectCold SelectCopy
-  SelectGetterFrame SelectFile SelectCollect.
+  SelectGetterFrame SelectFile SelectCollect SelectMap SelectMapHelper.
 From Backend Require SelectPollFrame SelectTrace SelectSuspended.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -20,9 +20,9 @@ Definition frame_helper name := name = ensure_helper \/ name = barrier_helper \/
 Lemma store_intact w c v t name : frame_helper name ->
   tls v = tls (call_machine c) -> stack v <= top v -> top v <> 0 ->
   borrowed_storage w c name v t -> thread_call 0 None v t ->
-  intact c v t /\ word_at t (top v+8) = word_at v (top v+8).
+  intact w c v t /\ word_at t (top v+8) = word_at v (top v+8).
 Proof.
-  intros Kind Thread Low NZ (Map & Stack & _ & _ & _ & Frames & Limit & _) (Conv & Head).
+  intros Kind Thread Low NZ (Map & Stack & _ & _ & Meta & Frames & Limit & _) (Conv & Head).
   unfold frame_storage in Frames. rewrite <- Thread in Frames. fold (top v) in Frames.
   assert (Saved : hole_at w name v = None) by (destruct Kind as [->|[->|[->| ->]]]; reflexivity).
   split.
@@ -35,6 +35,9 @@ Proof.
     + exact Map.
     + intros x L Away Above _. apply Stack; [exact L|exact Away|].
       destruct Kind as [->|[->|[->| ->]]]; change (stack v + 0 <= x /\ True /\ True); intuition lia.
+    + exact Meta.
+    + intros origin Bounds p o Link. destruct (Frames _ _ _ Link (proj1 (Bounds _ _ Link))) as [Next [Origin Row]].
+      split; [exact Next|]. split; [intros Ne; apply Origin; now left|exact Row].
   - destruct (Frames _ _ _ (current v (top v) 0 NZ) Low) as [_ [Origin _]].
     apply Origin. right. rewrite Saved. discriminate.
 Qed.
@@ -72,7 +75,7 @@ Theorem framed_call {functions : FileCall.table} {rt os} (a : addresses rt (outp
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   SelectPollFrame.check pm rc = true -> active_frame w md os a c s curr u -> backed c u -> retained_on w md c l u K ro arrays ->
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
-  tls u = tls s -> frame_helper name ->
+  mapped_slots w outer K m u -> tls u = tls s -> frame_helper name ->
   (forall why, allowed_stop w name u why -> finished (FileCall.result functions) ge (layout_of md) c l (RuntimeStop name why) u) ->
   amd64_reaches a c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
   (forall t K', let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
@@ -81,10 +84,11 @@ Theorem framed_call {functions : FileCall.table} {rt os} (a : addresses rt (outp
     retained_on w md c l u K' ro arrays -> rooted w K' u (word_at u (top u+8)) m ->
     demands w md K' m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
     (thread_call 0 None u t -> backed c t /\ active_frame w md os a c s next t /\
-      suspended_demands w md c next t K' ro /\ demands w md K' m ro t (lc_frame l) (get_reg S64 RBP t) []) ->
+      suspended_demands w md c next t K' ro /\ demands w md K' m ro t (lc_frame l) (get_reg S64 RBP t) [] /\
+      mapped_slots w outer K' m t) ->
     run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
 Proof.
-  intros outer sy pm l curr run Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait TLS Kind Stops Reach Line Done.
+  intros outer sy pm l curr run Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait Scanned TLS Kind Stops Reach Line Done.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
   pose proof (waiting_at _ _ _ _ _ _ _ _ _ Chain (here _ _ _ _ _ _ _ _ State) Parents Wait) as All.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & Thread).
@@ -118,7 +122,10 @@ Proof.
     { eapply active_prefix; [exact Chain|exact Frame|exact Framed|exact (eq_trans TLS Thread)| |exact NZ|]; lia. }
     exists l. split; [apply rt_refl|]. apply (Done t small ValidCall Loan Call Storage Prefix At Before Roots Now). intro Conv.
     destruct (store_intact _ _ _ _ _ Kind (eq_trans TLS Thread) Low NZ Storage Conv) as [Keep Origin].
-    exact (returned w md os rt a c s f st locals cs b ins j m fuel u t pl rc ls small ro small ro original State Map Chain Parents
+    pose proof (SelectRuntime.linked_origins _ _ H) as Origins.
+    pose proof (collect_map w md os rt a c s curr u u K ro arrays pl rc which _ Valid Ready Origins Map Fn Plan Ctx Framed State Current Scanned
+      ltac:(unfold top_link; rewrite <- Thread,<- TLS; reflexivity) eq_refl eq_refl Either Symbol) as Small.
+    exact (returned w md os rt a c s f st locals cs b ins j m fuel u t pl rc ls small ro small ro original arrays Valid Ready Origins Fn Kept Small State Map Chain Parents
       Plan Ctx Framed Body Protect NZ Low ltac:(lia) (proj1 Range) Sep Keep (or_introl Origin)
       (proj1 (proj2 (proj2 (proj2 (proj2 Storage))))) ltac:(split; auto) Now Older).
 Qed.
@@ -136,7 +143,7 @@ Theorem store_call {functions : FileCall.table} {rt os} (a : addresses rt (outpu
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   SelectPollFrame.check pm rc = true -> active_frame w md os a c s curr u -> backed c u -> retained_on w md c l u K ro arrays ->
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
-  lock_state w (bytes u) (tls outer) = released -> tls u = tls s ->
+  mapped_slots w outer K m u -> lock_state w (bytes u) (tls outer) = released -> tls u = tls s ->
   object_region base (m_regions m) = Some obj -> r_life obj = Live ->
   (forall K', demands w md K' m ro u (lc_frame l) (get_reg S64 RBP u) [] -> K' base) ->
   (name = ensure_helper /\ reg64_at u RSI + 16 = base \/ name = barrier_helper) ->
@@ -146,13 +153,13 @@ Theorem store_call {functions : FileCall.table} {rt os} (a : addresses rt (outpu
     (name = ensure_helper -> arr base = reg64_at t RAX /\ arr base <> 0) ->
     (name = barrier_helper -> arr = arrays) -> backed c t -> active_frame w md os a c s next t ->
     retained_on w md c l t K' ro arr -> demands w md K' m ro t (lc_frame l) (get_reg S64 RBP t) [] ->
-    suspended_demands w md c l t K' ro -> lock_state w (bytes t) (tls outer) = released ->
+    suspended_demands w md c l t K' ro -> mapped_slots w outer K' m t -> lock_state w (bytes t) (tls outer) = released ->
     run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
 Proof.
-  intros outer sy pm l curr run Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait Free TLS Found Life Dest Args Reach Line Done.
+  intros outer sy pm l curr run Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait Scanned Free TLS Found Life Dest Args Reach Line Done.
   assert (Kind : name = ensure_helper \/ name = barrier_helper) by tauto.
   refine (framed_call a c ge hs rep pc u w md K ro arrays s f original st locals cs b ins j m fuel pl rc name
-    Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait TLS _ _ Reach Line _).
+    Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait Scanned TLS _ _ Reach Line _).
   - unfold frame_helper. tauto.
   - intros why Stop. destruct Kind as [->| ->]; [change (why = Exhausted) in Stop; subst why; now left|contradiction].
   - intros t small next ValidCall Loan Call Storage Prefix At Before Roots Now Recover.
@@ -172,6 +179,6 @@ Proof.
         exists arrays. split; [exact Conv|]. split; [exact New|]. split; [exact Stable|]. split; [discriminate|auto]. }
     destruct Effect as (arr & Conv & New & Stable & Result & Same).
     destruct (store_retained w md c l u t name small ro arrays arr rt Kind Ready H ValidCall Call Prefix Before Loan Storage New Stable) as [Ret Lock].
-    destruct (Recover Conv) as (Back & After & Suspended & Active).
+    destruct (Recover Conv) as (Back & After & Suspended & Active & Slots).
     apply (Done t small arr); try assumption. exact (eq_trans Lock Free).
 Qed.

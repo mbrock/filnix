@@ -18,14 +18,27 @@ Local Open Scope Z_scope.
 Definition preserved_lowers parent v t (out : store) :=
   forall e q, out (HSlot e) = CCap q -> e mod 8 = 0 -> contents parent t e = contents parent v e.
 
+Definition outside_data rc parent v t := forall e, e mod 8 = 0 ->
+  (forall n, slot (rc_cx rc) (KTmp n) <> Some e) -> contents parent t e = contents parent v e.
+
+Lemma data_only c rc parent d v :
+  (nm_find d (rc_reg rc) = None -> exists off, slot (rc_cx rc) (KTmp d) = Some off /\ slot_ok rc parent v off) ->
+  outside_data rc parent v (save_data c rc parent d v).
+Proof.
+  intros Spill e Al Away. unfold save_data. destruct (nm_find _ _) as [r|]; [reflexivity|].
+  destruct (Spill eq_refl) as (off & At & Good). rewrite At.
+  refine (spill_other parent (fetch c v false) off _ e _ Al (slot_align _ _ _ _ Good)).
+  specialize (Away d). congruence.
+Qed.
+
 Definition installed pm rc parent v dest x cap lw out t :=
   body pm rc parent out t /\ local_bytes parent v t /\ mapped t = mapped v /\
   match dest with
-  | SelectResult.Plain _ => preserved_lowers parent v t out
+  | SelectResult.Plain _ => preserved_lowers parent v t out /\ outside_data rc parent v t
   | SelectResult.Pair d => exists off mid,
       pm_lower pm d = HSlot off /\ slot_ok rc parent v off /\
       read_temp pm out d P = Some (WPtr (mkPtr x cap)) /\
-      bytes t = write_at S64 (bytes mid) (at_slot parent off) lw /\ preserved_lowers parent v mid out
+      bytes t = write_at S64 (bytes mid) (at_slot parent off) lw /\ preserved_lowers parent v mid out /\ outside_data rc parent v mid
   end.
 
 Definition copy_lines rc dest exc retok finish :=
@@ -81,7 +94,8 @@ Proof.
   2: { refine (discard_result a hs c ge lo cut rep functions _ pc v exc finish Here Interior Clear _).
        intro h. pose proof (discard_converted ge sy f st b j lf cs m fuel x cap v Value) as Step.
        eexists. split; [apply rt_step; exact Step|]. apply End; [exact Step|].
-       split; [exact (flags_body _ _ _ _ _ _ _ Body)|]. split; [unfold local_bytes; reflexivity|]. split; [reflexivity|unfold preserved_lowers; reflexivity]. }
+       split; [exact (flags_body _ _ _ _ _ _ _ Body)|]. split; [unfold local_bytes; reflexivity|]. split; [reflexivity|].
+       split; unfold preserved_lowers,outside_data; reflexivity. }
   - set (k := if temp_is_w rc d then W else L).
     assert (Dest : data_home pm rc parent v d /\ In (d,k) (pm_temps pm)).
     { destruct Home as [(r & Dest & H & Class)|(e & Dest & At & H & Class)]; split; try assumption.
@@ -101,7 +115,8 @@ Proof.
     exists (save_data c rc parent d z). split.
     + exact (copy_cell a c lo (start (SelectResult.Plain (Some d))) rc parent d z k None Space Back Bounds (Base h h') (proj1 Frame) Spill ltac:(discriminate)).
     + destruct (bind_integer c sy ge f st b j lf cs m fuel x cap parent z rc pl Value Ctx (checked_body _ _ _ _ _ _ _ _ Body) Data Only d Home' Class)
-        as (out & Step & Writes). eexists. split; [apply rt_step; exact Step|]. apply End; [exact Step|exact Writes].
+        as (out & Step & State & Local & Map & Writes). eexists. split; [apply rt_step; exact Step|]. apply End; [exact Step|].
+      exact (conj State (conj Local (conj Map (conj Writes (data_only c rc parent d z Spill))))).
   - assert (Dest : exists off, data_home pm rc parent v d /\ In (d,P) (pm_temps pm) /\
       temp_is_w rc d = false /\ slot (rc_cx rc) (KLower (KTmp d)) = Some off /\
       pm_lower pm d = HSlot off /\ pm_home pm d <> HSlot off).
@@ -132,7 +147,7 @@ Proof.
         as (out & Step & Result & State & Local & Map & Keeps).
       eexists. split; [apply rt_step; exact Step|]. apply End; [exact Step|].
       split; [exact State|]. split; [exact Local|]. split; [exact Map|]. exists off,mid.
-      split; [exact Low|]. split; [exact Good|]. split; [exact Result|]. split; [|exact Keeps].
+      split; [exact Low|]. split; [exact Good|]. split; [exact Result|]. split; [|exact (conj Keeps (data_only c rc parent d z Spill))].
       unfold save_lower,fetch. rewrite bytes_set_bytes,get_set_reg_same by easy. now rewrite Read,LW.
 Qed.
 End Copy.

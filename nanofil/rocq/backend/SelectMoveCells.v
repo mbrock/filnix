@@ -74,9 +74,11 @@ Lemma finish_cells pm lo l rc s st last u v ops results : lo_place lo (lf_fn (lc
   lf_store (lc_frame l) = st -> body pm rc s st u -> frame rc s v -> installed st last ops ->
   assigned_bits s u v ops -> (forall h o, In (h,o) ops -> licensed pm l s st u o) ->
   (forall n, In n results -> In (pm_lower pm n) (map fst ops)) ->
+  (forall h o, In (h,o) ops -> (exists n k, In (n,k) (pm_temps pm) /\ pm_home pm n = h) \/
+    exists n cap, pm_lower pm n = h /\ copied st o = CCap cap) ->
   body pm rc s last v /\ inherits st last /\ slot_flow lo s l u last v results.
 Proof.
-  intros Place Store Rep Frame [Hit Miss] [Bits Same] Good Defined.
+  intros Place Store Rep Frame [Hit Miss] [Bits Same] Good Defined Target.
   assert (Enc : forall h, aligned h -> encodes (st h) (SelectMoves.bits s u h) -> encodes (last h) (SelectMoves.bits s v h)).
   { intros h Al Old. destruct (in_dec home_dec h (map fst ops)) as [InH|Free].
     - apply in_map_iff in InH as ([g o] & Eq & I). cbn [fst] in Eq. subst h.
@@ -91,7 +93,12 @@ Proof.
       * apply in_map_iff in InH as ([g o] & Eq & I). cbn [fst] in Eq. subst h. rewrite (Hit _ _ I) in Cell.
         destruct (proj2 (Good _ _ I) cap Cell) as [->|(n & ptr & off & -> & _)]; [now injection Cell as <- |now exists (HSlot off)].
       * exists h. now rewrite <- (Miss _ Free).
-    + intros n d cap Lower Al Cell. rewrite Place in Lower. destruct (in_dec home_dec (HSlot d) (map fst ops)) as [InH|Free].
+    + split.
+      { intros d Al Away. rewrite Place in Away |- *.
+        destruct (in_dec home_dec (HSlot d) (map fst ops)) as [InH|Free]; [|left; exact (Same _ Free Al)].
+        apply in_map_iff in InH as ([g o] & Eq & I). cbn [fst] in Eq. subst g.
+        rewrite (Hit _ _ I). destruct (Target _ _ I) as [(n & k & T & Addr)|Low]; [now elim (Away n k T Addr)|now right]. }
+      intros n d cap Lower Al Cell. rewrite Place in Lower. destruct (in_dec home_dec (HSlot d) (map fst ops)) as [InH|Free].
       * apply in_map_iff in InH as ([g o] & Eq & I). cbn [fst] in Eq. subst g. rewrite (Hit _ _ I) in Cell.
         pose proof (Bits _ _ I Al) as Value. right. rewrite Place,Store.
         destruct (proj2 (Good _ _ I) cap Cell) as [->|(src & ptr & off & -> & T & Need & R & C & L)].

@@ -10,17 +10,20 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Located LocatedAllocation Gimso SelectRep SelectFile SelectStack SelectCall SelectDriver SelectInv SelectResult
   SelectRetained SelectProjection SelectRuntime SelectLiveness OpenIR OpenLocated OpenReplay SelectImportRoots
   SelectImportResult SelectImportExit SelectImportFrame SelectThunkExit SelectFree SelectFreeStep SelectFreeHeap SelectFreeResume.
+From Backend Require SelectMap SelectMapKeep SelectMapLocal.
 Import ListNotations.
 Local Open Scope Z_scope.
 
 Lemma no_hole w u : hole_at w implementation u = None.
 Proof. vm_compute. reflexivity. Qed.
 
-Lemma free_callers w c u v : tls u = tls (call_machine c) ->
+Lemma free_callers w c u v K m m' ptr : tls u = tls (call_machine c) ->
   callers_linked w (call_machine c) u u -> frame_storage w c implementation u v -> metadata_kept w u v ->
-  callers_linked w (call_machine c) u v.
+  free_res (WPtr ptr) m = Some (ok,m') ->
+  SelectMap.slot_words w K m u (top_link u u) (word_at u (top_link u u+8)) ->
+  callers_linked w (call_machine c) u v /\ SelectMap.slot_words w K m' v (top_link u u) (word_at v (top_link u u+8)).
 Proof.
-  intros TLS Old Storage Meta. unfold callers_linked in *. set (head := top_link u u) in *.
+  intros TLS Old Storage Meta Free Words. unfold callers_linked in *. set (head := top_link u u) in *.
   unfold frame_storage in Storage. rewrite <- TLS in Storage.
   assert (Word : forall p o, frame_chain u head (word_at u (head+8)) p o ->
     word_at v p = word_at u p /\ word_at v (p+8) = word_at u (p+8)).
@@ -35,11 +38,16 @@ Proof.
       rewrite (proj2 (Word _ _ First)). exact First.
     - rewrite (proj1 (Word _ _ IH)) in NZ. pose proof (parent _ _ _ _ _ IH NZ) as Next.
       rewrite (proj1 (Word _ _ IH)), (proj2 (Word _ _ Next)). exact Next. }
-  intros p o Path. destruct (Old _ _ (Lift _ _ Path)) as (Above & Away & Listed & Node).
-  split; [exact Above|]. split; [exact Away|]. split; [|rewrite (proj1 (Word _ _ (Lift _ _ Path))); exact Node].
-  replace (word_at v o) with (word_at u o); [exact Listed|].
-  symmetry. apply read_at_agree. intros i I. cbn in I. apply Meta.
-  right. left. exists o,(word_at u o). split; [exact Listed|left; lia].
+  split; intros p o Path; pose proof (Lift _ _ Path) as Prior;
+    destruct (Old _ _ Prior) as (Above & Away & Listed & Node);
+    destruct (SelectMapKeep.counts_kept _ _ _ _ Meta Listed) as (Eq & _ & Counts).
+  - split; [exact Above|]. split; [exact Away|]. split; [now rewrite Eq|now rewrite (proj1 (Word _ _ Prior))].
+  - intros i I. unfold ordinary in I. rewrite Eq,(proj1 (Counts 16 ltac:(auto))),
+      (proj1 (Counts 36 ltac:(auto))),(proj1 (Counts 40 ltac:(auto))) in I.
+    rewrite (proj1 (proj2 (proj2 (Storage _ _ _ Prior ltac:(lia))) Listed i I)).
+    eapply SelectMapKeep.classified_more; [exact Meta| |exact (Words _ _ Prior i I)].
+    intros b obj Keep Found. split; [exact Keep|].
+    destruct (region_after _ _ _ _ _ Free Found) as [Same|(_ & _ & Changed)]; eauto.
 Qed.
 
 Theorem free_exit w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p u v entry parent before
@@ -53,12 +61,13 @@ Theorem free_exit w md os {rt} (a : addresses rt (output_lines os)) ge c l site 
   thunk_saves entry u -> tls u = tls base -> top_link base u = top_link entry entry ->
   chain md base (waiting_calls l site) entry u links -> callers_linked w base u u -> backed c u ->
   Forall2 (waiting w md K (lc_mem l) ro u) (waiting_calls l site) links -> retained_on w md c l u K ro arrays ->
+  SelectMap.mapped_slots w base K (lc_mem l) u ->
   lock_state w (bytes u) (tls base) = released -> offered w c K (lc_mem l) ro arrays u p ->
   returns w c K (lc_mem l) ro arrays u p v ->
   saved_words entry v /\ back_at w md os a ge c parent rc (Plain None) 0 pc l site (unwind entry v).
 Proof.
   intros base f links Program Ready Reach Replay Control At Void Site Plan Ctx Framed NZ State Map Suspended SP Saves
-    TLS Head Chain Linked Back All Heap Lock Offer (m & Free & [Conv Top] & Clear & Map' & Writes & Loan & Held & Hist & Kept).
+    TLS Head Chain Linked Back All Heap [Pages Words] Lock Offer (m & Free & [Conv Top] & Clear & Map' & Writes & Loan & Held & Hist & Kept).
   pose proof Offer as (Range & _ & Thread & Limit & _ & _ & _ & Home & _ & Image & _).
   pose proof Loan as (_ & Private & _ & _ & Meta & Storage & Bound & _).
   pose proof Suspended as (Tail & _ & Order & _ & Bounds & Thread' & Link & BP & _).
@@ -84,8 +93,16 @@ Proof.
   destruct (body_frame _ _ _ _ _ Body) as (Base & Floor & _).
   assert (Done : stack t = get_reg S64 RBP t - depth rc).
   { rewrite Stack,Frame,SP. apply wrap_small. rewrite BP,Base. unfold at_slot in Floor. rewrite <- Floor. apply get_reg_range. }
+  assert (ThreadHead : top_link base u = top_link u u) by (unfold top_link; now rewrite TLS).
+  rewrite ThreadHead in Words.
+  destruct (free_callers w c u v K _ _ _ TLS Linked Storage Meta Free Words) as [Still Scan].
+  assert (Slots : SelectMap.mapped_slots w base K m t).
+  { refine (SelectMapLocal.same_words w K m base v t eq_refl eq_refl _). split.
+    - unfold SelectMap.outer_mapped. now rewrite Map'.
+    - unfold SelectRuntime.top in Top. rewrite Thread in Top. change (top_link base v = top_link base u) in Top.
+      now rewrite Top,ThreadHead. }
   assert (New : callers_linked w base u t).
-  { eapply keep_links; [exact Ready|exact (free_callers w c u v TLS Linked Storage Meta)|intros; now split|intros; reflexivity]. }
+  { eapply keep_links; [exact Ready|exact Still|intros; now split|intros; reflexivity]. }
   assert (Top' : top_link entry t = top_link entry entry).
   { unfold top_link in Head |- *. unfold SelectRuntime.top in Top. rewrite Thread in Top.
     rewrite Thread',Parent in Head |- *. exact (eq_trans Top Head). }
@@ -105,7 +122,7 @@ Proof.
   destruct (bounds_after _ _ _ _ _ _ _ _ _ Home Image Free (proj1 Replay) (proj1 (proj2 Replay))) as [Fit Empty].
   refine (resume_free w md os a ge c l site src p m t entry parent pl rc ls K ro arrays pc Program Ready Reach Replay Control
     At Void Site Free Fit Empty Plan Ctx Framed Restored Mapped Older Size _
-    (retained_change _ _ _ _ _ t _ _ _ Ready After eq_refl ltac:(intros; now split)) (eq_trans Unlocked Lock) Clear).
+    (retained_change _ _ _ _ _ t _ _ _ Ready After eq_refl ltac:(intros; now split)) Slots (eq_trans Unlocked Lock) Clear).
   intros x cap Slot. destruct (projected_words _ _ _ _ _ _ _ _ _ _ Chain All x cap Slot) as [X Root].
   change (home_lower w K m ro t (word_at v x) cap). replace (word_at v x) with (word_at u x).
   - exact (lower_after _ _ _ _ _ u t _ _ p Free Meta Root).

@@ -113,7 +113,7 @@ Theorem run_extend w md outputs {rt} (a : addresses rt (output_lines outputs)) g
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  run_family w md outputs a ge hs fam_extend.
+  linked_family w md outputs a ge hs fam_extend.
 Proof.
   intros V Plain Keep Built Typed. apply run_let;
     [exact (integer_sites w md outputs a ge _ V Plain Keep Built Typed (extend_form md outputs))|].

@@ -17,7 +17,7 @@ Lemma private_inside F w c v t : entered F w c -> private_change (call_machine c
   private_change (outer F) v t.
 Proof.
   intros (_ & _ & _ & _ & _ & Limit & TLS & Below & _) Change x Out.
-  apply Change. unfold cc in *. rewrite Limit,TLS. lia.
+  apply Change. unfold cc,cc_at in *. rewrite Limit,TLS. lia.
 Qed.
 
 Theorem private_rebased F w c o image floor : outermost w o image floor -> outer F = call_machine o ->

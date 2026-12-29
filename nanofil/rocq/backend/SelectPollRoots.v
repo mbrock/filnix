@@ -48,7 +48,8 @@ Theorem prepare_poll w md rt c l s u ls loc which pl rc K ro arrays :
   In which ["n";"c"] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some loc -> 0 <= loc < size_modulus S64 ->
   retained_on w md c l u K ro arrays -> demands w md K m ro u lf (get_reg S64 RBP u) [] ->
   Forall2 (waiting w md K m ro u) (lc_callers l) ls ->
-  exists small, retained_on w md c l u small ro arrays /\
+  let small := fun b => K b /\ traced w K (arg (fun _ => false)) loc m b in
+    retained_on w md c l u small ro arrays /\
     demands w md small m ro u lf (get_reg S64 RBP u) [] /\ Forall2 (waiting w md small m ro u) (lc_callers l) ls /\
     forall h, let v := arg h in let p := top v + 8 in
     limit outer <= stack v <= stack outer /\ stack v mod 16 = 0 /\ protected pm rc s v /\
@@ -77,7 +78,7 @@ Proof.
     (same_demands _ _ _ _ _ u v _ eq_refl eq_refl eq_refl Active)
     (waiting_change _ _ _ _ _ u _ _ _ _ v m Chain Wait eq_refl ltac:(intros; split; reflexivity) ltac:(intros; reflexivity)))
     as (Kept & Roots & Now & Older).
-  eexists. split; [exact (retained_change _ _ _ _ _ u _ _ _ Ready Kept eq_refl ltac:(intros; split; reflexivity))|].
+  split; [exact (retained_change _ _ _ _ _ u _ _ _ Ready Kept eq_refl ltac:(intros; split; reflexivity))|].
   split; [exact (same_demands _ _ _ _ _ v u _ eq_refl eq_refl eq_refl Now)|].
   split; [exact (waiting_change _ _ _ _ _ v _ _ _ _ u m Later Older eq_refl ltac:(intros; split; reflexivity) ltac:(intros; reflexivity))|].
   intros h t p. split; [change (limit outer <= stack v <= stack outer); fold outer in Bounds; lia|].

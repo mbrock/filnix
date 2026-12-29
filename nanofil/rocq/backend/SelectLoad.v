@@ -323,7 +323,11 @@ Proof.
       * unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
       * apply running; [|exists entry; eapply keep_frame; eassumption|exact Begin]. split; [reflexivity|]. split; [exact Objects|].
         split; [exact Neg|discriminate].
-      * eapply private_roots; [exact Ready|exact Active|exact State|exact Roots|exact Effect|discriminate|discriminate|].
+      * eapply private_roots; [exact Ready|exact Active|exact State|exact Roots|exact Effect|discriminate|discriminate|exact (SelectRuntime.linked_origins _ _ Honest)|exact Program|exact Initial| |].
+        { intros K0 ro0 pl0 rc0 f0 Lower0 Ctx0 Meta BP0 Before.
+          destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K0 ro0 u Valid Plain Reads Env Ready Initial PrefixRun Before) as [_ [Live0 _]].
+          rewrite BP0 in Live0. rewrite <- Mem. eapply SelectMapFlow.flow_row with (l:=mid) (md:=md) (pl:=pl0); [| |exact Flow|exact Meta|exact Live0];
+            rewrite (proj1 (proj2 (SelectLiveness.carry_path _ _ _ _ _ _ _ Valid Plain Reads Env Ready Initial PrefixRun))); [exact Lower0|exact Ctx0]. }
         intros K' ro' Meta Before.
         destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K' ro' u Valid Plain Reads Env Ready Initial PrefixRun Before) as [Reached Live].
         eapply local_demands; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Reached|exact Steps|exact Flow|

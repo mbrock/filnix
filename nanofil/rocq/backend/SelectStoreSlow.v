@@ -55,16 +55,16 @@ Theorem slow_store {functions : FileCall.table} {rt os} (a : addresses rt (outpu
 Proof.
   intros l run [Valid Plain Reads Built Honest Ready Out Fn Plan Ctx Check [obj [Found Life]]] Pending TLS Args Reach Line Done.
   pose proof (pending_body _ _ _ _ _ _ _ _ _ _ _ _ _ Pending Plan Ctx) as Body.
-  destruct Pending as [State Back Heap Roots Older Free Dest].
+  destruct Pending as [State Back Heap Roots Older Scanned Free Dest].
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & Thread).
   pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
   pose proof (body_frame _ _ _ _ _ Body) as Frame. pose proof (proj1 Frame) as BP.
   eapply (store_call a c ge hs rep pc u w md K ro arrays s f st (after_poll st u) locals cs b ins j m fuel pl rc name base obj);
     [exact Valid|exact Plain|exact Reads|exact Built|exact Honest|exact Ready|exact Out|exact Fn|exact Plan|exact Ctx|exact Check|
-     exact State|exact Back|exact Heap|now rewrite BP|exact Older|exact Free|exact TLS|exact Found|exact Life|now rewrite BP|
+     exact State|exact Back|exact Heap|now rewrite BP|exact Older|exact Scanned|exact Free|exact TLS|exact Found|exact Life|now rewrite BP|
      exact Args|exact Reach|exact Line|].
-  intros t K' arr next At Storage Member Result Same Map Active Ret Live Wait Release.
+  intros t K' arr next At Storage Member Result Same Map Active Ret Live Wait Rows Release.
   destruct Storage as (_ & Stack & _ & _ & Meta & _).
   assert (Words : frame_words rc s u t).
   { intros d Range. apply read_at_agree. intros i I. cbn in I. pose proof (exit_apart _ _ _ Area).

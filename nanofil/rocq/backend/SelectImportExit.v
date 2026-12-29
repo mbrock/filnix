@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Gimso SelectRep SelectFile SelectFragment SelectStack SelectCall SelectDriver SelectInv SelectMoves SelectResult
   SelectRetained SelectProjection SelectInvoke OpenIR OpenLocated OpenReplay SelectImportRoots SelectThunkExit
   SelectImportFrame SelectImport SelectImportEntry SelectImportResume SelectImportResult SelectReservation SelectRelease SelectImportPacket.
-From Backend Require SelectRuntime SelectFramed SelectContext SelectFramedSafety SelectRebind.
+From Backend Require SelectRuntime SelectFramed SelectContext SelectFramedSafety SelectRebind SelectMapChain SelectMapOuter SelectMapLocal.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -63,7 +63,7 @@ Theorem resume_delivery w md os {rt} (a : addresses rt (output_lines os)) ge c l
   stack entry + 8 + pop = get_reg S64 RBP entry - depth rc -> 0 <= pop <= stack_slack - 16 ->
   thunk_saves entry child -> tls child = tls base -> top_link base child = top_link entry entry ->
   chain md base (waiting_calls l site) entry child links -> length (lc_callers l) = length ls ->
-  retained_on w md c l child K ro arrays ->
+  retained_on w md c l child K ro arrays -> SelectRuntime.origin_links w rt ->
   (forall x, stack entry - 24 <= x < stack base + 8 -> ~ lent inner x) ->
   SelectFramedSafety.delivered_with F (SelectRuntime.rebind w
     (SelectFramedSafety.suspend md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w)))
@@ -71,14 +71,20 @@ Theorem resume_delivery w md os {rt} (a : addresses rt (output_lines os)) ge c l
   saved_words entry v /\ back_at w md os a ge c parent rc dest pop pc l site (unwind entry v).
 Proof.
   intros base lf f pm inner child links F pop Program Ready Reach Replay Control Site Args Safe Plan Ctx Framed NZ Home Res Ret
-    State Map Suspended SP Room Saves TLS Head Chain Size Prior Away
+    State Map Suspended SP Room Saves TLS Head Chain Size Prior Origins Away
     (fr & fuel & ir & K' & ro' & arrays' & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & BP & Regs & Top) &
-      Child & (Words & Root) & Heap & Lock & Back & Limit & Held).
+      Child & (Words & Root) & Heap & Lock & Back & Limit & [Shape Slots] & Held).
   pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix. rewrite <- Head in Prefix.
   replace (top_link base child) with (top_link child child) in Prefix by (unfold top_link; now rewrite TLS).
   pose proof (older_holds w md c inner (waiting_calls l site) ls (frame_link rc parent) v _ _ _ _ _ _ _ _
     (outside_at _ _ _ _ _ _ _ _ Prior) Prefix Held) as Old.
-  destruct Held as [Private Typed _ _]. fold child in BP,Regs,Top,Child,Private.
+  destruct Held as [Private Typed _ Survive]. fold child in BP,Regs,Top,Child,Private.
+  assert (Scan : SelectMap.mapped_slots w base K' m v).
+  { split; [|exact Slots].
+    refine (SelectMapOuter.returned_outer w base child v (frame_link rc parent) ls (SelectMapChain.initial_shape _ _ _ Ready)
+      (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Prior)) Prefix Survive _
+      (SelectContext.metadata_intact _ _ _ _ _ _ _ Heap) Shape).
+    unfold top_link in Top |- *. rewrite TLS in Top at 1. exact Top. }
   pose proof Saves as (_ & Low & _). pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as Hi.
   assert (Same : forall x, stack entry - 24 <= x < stack base + 8 -> bytes v x = bytes child x /\ mapped v x = mapped child x).
   { intros x X. apply Private. right. split; [change (stack child + 8 <= x < stack base + 8); lia|now apply Away]. }
@@ -120,7 +126,8 @@ Proof.
   assert (Older : chain md base (lc_callers l) parent t ls) by (eapply chain_above; [exact Tail|intros; apply Bytes; lia]).
   exists m.
   refine (resume_import w md os a ge c l site xs o m t child parent pl rc ls K' ro' arrays' dest k _ Program Ready Reach Replay
-    Control Site Args Safe Plan Ctx Framed Home Res Restored Mapped Older Size _ _ ltac:(rewrite B; exact Lock) _ _).
+    Control Site Args Safe Plan Ctx Framed Home Res Restored Mapped Older Size _ _ Origins
+    (SelectMapLocal.same_words _ _ _ _ _ _ B M Scan) ltac:(rewrite B; exact Lock) _ _).
   - intros x cap Slot. unfold SelectRuntime.word_at. rewrite B.
     eapply home_change; [exact (Typed x cap (or_intror Slot))|reflexivity|auto|auto|exact Meta].
   - set (last := mkLConfig lf (lc_callers l) m (lc_fuel l)).

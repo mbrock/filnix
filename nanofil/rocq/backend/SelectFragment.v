@@ -206,11 +206,22 @@ Definition private_effect s l u next v :=
   inherits (lf_store (lc_frame l)) (lf_store (lc_frame next)) /\
   mapped v = mapped u /\ lf_fn (lc_frame next) = lf_fn (lc_frame l) /\ local_bytes s u v.
 
+(** A private move can change a slot outside the payload homes only
+    when it installs a [[lower]] there. The collector scans that word
+    even if the function never reads it again. *)
+Definition writes_lower lo s l u last v :=
+  let pm := lo_place lo (lf_fn (lc_frame l)) in
+  forall d, (d mod 8 = 0)%Z ->
+    (forall n k, In (n,k) (pm_temps pm) -> pm_home pm n <> HSlot d) ->
+    contents s v d = contents s u d \/
+    exists n cap, pm_lower pm n = HSlot d /\ last (HSlot d) = CCap cap.
+
 (** The machine can leave a pointer's [[lower]] in place, copy it
     from an input, or write zero for a null pointer. Several names
     can share the slot that receives the zero. *)
 Definition slot_flow lo s l u last v results :=
   let fr := lc_frame l in let pm := lo_place lo (lf_fn fr) in
+  writes_lower lo s l u last v /\
   forall n d cap, pm_lower pm n = HSlot d -> (d mod 8 = 0)%Z -> last (HSlot d) = CCap cap ->
     (~ In n results /\ contents s v d = contents s u d) \/
     (exists src ptr off, In (src,P) (pm_temps pm) /\ LocatedNeed.needed (lf_fn fr) (lf_at fr) src /\
@@ -219,7 +230,11 @@ Definition slot_flow lo s l u last v results :=
     (cap = CNone /\ contents s v d = 0%Z).
 
 Lemma fixed_slots lo s l u last v : bytes v = bytes u -> slot_flow lo s l u last v [].
-Proof. intros Same n d cap _ _ _. left. split; [tauto|unfold contents; now rewrite Same]. Qed.
+Proof.
+  intro Same. split.
+  - intros d _ _. left. unfold contents. now rewrite Same.
+  - intros n d cap _ _ _. left. split; [tauto|unfold contents; now rewrite Same].
+Qed.
 
 Lemma spilled_slots lo s l u last v off x k : bytes v = bytes u -> (off mod 8 = 0)%Z ->
   last (HSlot off) = integer_cell k x ->
@@ -227,7 +242,10 @@ Lemma spilled_slots lo s l u last v off x k : bytes v = bytes u -> (off mod 8 = 
     In (n,k) (pm_temps pm) /\ pm_home pm n = HSlot off) ->
   slot_flow lo s l u last (set_bytes (write_at S64 (bytes v) (at_slot s off) x) v) [].
 Proof.
-  intros Same Al Cell Home n d cap _ D Root. left. split; [tauto|].
+  intros Same Al Cell (src & Decl & Home). split.
+  { intros d D Away. left. rewrite spill_other by (try assumption; intro Eq; subst; now apply (Away src k Decl)).
+    unfold contents. now rewrite Same. }
+  intros n d cap _ D Root. left. split; [tauto|].
   destruct (Z.eq_dec d off) as [->|Ne]; [rewrite Cell in Root; destruct k; discriminate|].
   rewrite spill_other by assumption. unfold contents. now rewrite Same.
 Qed.
@@ -246,7 +264,11 @@ Lemma copied_slots lo s l u last v src d off dest cap val :
   (forall e, e <> dest -> (e mod 8 = 0)%Z -> HSlot e <> pm_home pm d -> contents s v e = contents s u e) ->
   slot_flow lo s l u last v [d].
 Proof.
-  intros fr pm Member Use Read From Cell Decl Low Out Word Copy Other n e k Slot Al Root.
+  intros fr pm Member Use Read From Cell Decl Low Out Word Copy Other. split.
+  { intros e Al Away. destruct (Z.eq_dec e dest) as [->|Ne].
+    - right. now exists d,cap.
+    - left. apply Other; [exact Ne|exact Al|]. intro Eq. exact (Away d P Decl (eq_sym Eq)). }
+  intros n e k Slot Al Root.
   change (pm_lower pm n = HSlot e) in Slot. destruct (Z.eq_dec e dest) as [->|Ne].
   - right. left. rewrite Out in Root. injection Root as <-. unfold read_temp in Read. rewrite From,Cell in Read.
     destruct (lf_store fr (pm_home pm src)) as [[x| |]| |] eqn:Addr; try discriminate.

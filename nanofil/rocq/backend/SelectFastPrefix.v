@@ -54,7 +54,7 @@ Proof.
     2: { intros v End. exists next. split; [exact (local_run _ _ _ _ _ Steps)|exact End]. }
     unfold lines,prefix. eapply trace_app; [exact Guard|]. intros t (v & Same & C & ->).
     destruct (saved_guard w md os a ge c s l next u v pl rc d base V Plain Reads Env Ready Path State Back Roots Steps
-      Mem CS Fn First Last Ghost Plan Ctx Body Aux Same) as (At & Back' & Live & Word).
+      Mem CS Fn First Last Ghost Plan Ctx Body Aux Same (SelectRuntime.linked_origins _ _ Honest) Slot) as (At & Back' & Live & Word).
     set (t := set_bytes (write_at S64 (bytes v) (at_slot s d) base) v) in *.
     pose proof Live as (K & ro & arrays & Heap & _).
     destruct (Read _ _ (SelectRetained.history_at _ _ _ _ _ _ _ _ Heap)) as (_ & _ & Map & Tag & _).

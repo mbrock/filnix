@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics Dominance.
-From Backend Require Import Layout Regs Amd64Word Amd64Memory Amd64Machine Located
+From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Located
   LocatedAllocation LocatedNeed SelectRep SelectDriver SelectRuntime SelectRetained.
 From Backend Require LocatedLive.
 Import ListNotations.
@@ -24,8 +24,10 @@ Qed.
 
 (** The address may go to a second slot. That slot contains an integer
     after the move, so no pointer can read it as a [[lower]]. *)
-Definition lower_update entry u v (st out : store) off lw cap :=
+Definition lower_update rc entry u v (st out : store) off lw cap :=
   contents entry v off = lw /\ out (HSlot off) = CCap cap /\
+  (forall e, e <> off -> e mod 8 = 0 -> (forall n, slot (rc_cx rc) (KTmp n) <> Some e) ->
+    contents entry v e = contents entry u e) /\
   forall e k, e <> off -> e mod 8 = 0 -> out (HSlot e) = CCap k ->
     st (HSlot e) = CCap k /\ contents entry v e = contents entry u e.
 
@@ -34,12 +36,12 @@ Theorem pointer_demands w md K (more : Z -> Prop) m ro u v f st out locals befor
   let first := mkLFrame f st locals None before in let last := mkLFrame f out locals None after in
   demands w md K m ro u first (get_reg S64 RBP u) [] ->
   (forall b, K b -> more b) -> metadata_kept w u v -> home_lower w more m ro u lw cap ->
-  frame rc entry u -> body pm rc entry out v -> lower_update entry u v st out off lw cap ->
+  frame rc entry u -> body pm rc entry out v -> lower_update rc entry u v st out off lw cap ->
   (forall n e, In (n,P) (function_temps f) -> needed f after n -> pm_lower pm n = HSlot e -> e <> off ->
     needed f before n /\ exists p, read_temp pm st n P = Some (WPtr p)) ->
   demands w md more m ro v last (get_reg S64 RBP v) [].
 Proof.
-  intros pm first last Old Grow Meta Root Frame Body (Word & Cell & Same) Prior n [a k] Class Need _ Read e Slot.
+  intros pm first last Old Grow Meta Root Frame Body (Word & Cell & _ & Same) Prior n [a k] Class Need _ Read e Slot.
   change (pm_lower pm n = HSlot e) in Slot.
   pose proof (LocatedLive.lower_read pm out n a k Read) as Lower. rewrite Slot in Lower.
   rewrite (proj1 (body_frame _ _ _ _ _ Body)). change (home_lower w more m ro v (contents entry v e) k).

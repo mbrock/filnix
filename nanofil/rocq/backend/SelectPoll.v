@@ -351,7 +351,7 @@ Theorem poll_edge {rt code} (a : addresses rt code) hs ge lo cut rep result c st
     stack v <= p /\ p + 8 <= stack entry /\ (stack s + 8 <= tls s \/ tls s + 24 <= stack v) /\ accessible S64 p s = true) ->
   (forall v st', amd64_reaches a c finish v -> retained_on w md c l v K ro arrays -> backed c v ->
     chain md s (lc_callers l) entry v links -> homes pm rc entry st' v -> frame rc entry v ->
-    (st' = st /\ bytes v = bytes u \/ st' = after_poll st v /\
+    (st' = st /\ bytes v = bytes u /\ mapped v = mapped u \/ st' = after_poll st v /\
       exists h t, let arg := set_reg S64 RSI loc (tested u thread h) in
         valid_call w poll_helper arg /\ borrows w c poll_helper arg /\
         call_helper rt poll_helper arg = Some t /\ v = restore cx t origin) ->
@@ -362,7 +362,7 @@ Proof.
     Chain Homes Frame Retained Back Slow Next.
   eapply (poll_interval a hs ge lo cut rep result c start w md pc cx block tag d u loc origin); try eassumption.
   - intros h _ Arrive. destruct (setup_frame _ _ _ _ _ h thread loc Homes Frame) as (Home & Fr & _).
-    apply (Next _ st Arrive); [|exact Back|eapply chain_bytes; [exact Chain|reflexivity]|exact Home|exact Fr|left; split; reflexivity].
+    apply (Next _ st Arrive); [|exact Back|eapply chain_bytes; [exact Chain|reflexivity]|exact Home|exact Fr|left; repeat split].
     eapply retained_change; [exact Ready|exact Retained|reflexivity|]. intros x _. split; reflexivity.
   - intros Clear. destruct (Slow Clear) as (Normal & Catch & Inputs). split; [exact Normal|]. split; [exact Catch|].
     intros h v At. destruct (Inputs h) as (Bounds & Align & Protect & Framed & NZ & Roots & Address & Low & High & Sep & Access).

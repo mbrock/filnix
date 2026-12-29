@@ -5,7 +5,7 @@
 From Stdlib Require Import List Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Plan Layout Regs Amd64Word Amd64Machine Amd64Memory Amd64AuditWorld
-  Located SelectTerms SelectRep SelectInstall SelectRuntime SelectMap SelectMapKeep.
+  Located SelectTerms SelectRep SelectInstall SelectRuntime SelectMap.
 Local Open Scope Z_scope.
 
 Definition from_pointer (src : list (name * argument)) value n :=
@@ -75,17 +75,19 @@ Qed.
 (** The collector counts forward from the frame link. The prologue
     counts backward from the base pointer. Both calculations address
     the same word after the argument moves. *)
-Theorem entry_words w K ro rt rc c p im v :
-  let s := call_machine c in let src := args_of (call_function c) in
-  public_packet w c K ro -> metadata_kept w s v -> agrees rt rc c im v ->
+Theorem entry_words w K ro rt rc c p im v src e :
+  let s := call_machine c in let m := call_memory c in
+  let u := Amd64AuditWorld.World s m ro (fun _ => CNone) in
+  paired u (fun low cap => exists lw, incoming u low = Some lw /\ home_lower w K m ro s lw cap) src e ->
+  agrees rt rc c im v ->
   check_entry_slots rc p im src = true -> rc_framed rc = true ->
   forall i, 0 <= i < Zlength (fr_roots (pl_frame p)) ->
-    classified w K (call_memory c) v (word_at v (frame_link rc s+16+8*i)).
+    classified w K (call_memory c) s (word_at v (frame_link rc s+16+8*i)).
 Proof.
-  intros s src Args Meta Image Test Linked i I.
-  pose proof (installed_slot w K ro rt rc c p im src (bindings (call_function c) (call_arguments c))
+  intros s m u Args Image Test Linked i I.
+  pose proof (installed_slot w K ro rt rc c p im src e
     v _ Args Image (entry_index _ _ _ _ _ Test Linked I)) as Word.
   unfold frame_link,at_slot. replace (stack s - 8 - cx_base (rc_cx rc)+16+8*i)
     with (at_slot s (cx_base (rc_cx rc)-16-8*i)) by (unfold at_slot; lia).
-  eapply classified_more; [exact Meta| |exact Word]. intros x obj Live At. split; [exact Live|now exists obj].
+  exact Word.
 Qed.

@@ -52,7 +52,7 @@ Theorem pointer_segment {functions : FileCall.table} os md x {rt} (a : addresses
   (forall out v more arr lw k, let next := cursor f out locals cs b rest j m fuel in
     local_path ge lo [d] first next -> active md entry next v -> mapped v = mapped u -> local_bytes entry u v ->
     (forall h, K h -> more h) -> retained_on w md c l u more ro arr -> SelectRuntime.home_lower w more m ro u lw k ->
-    lower_update entry u v st out dest lw k ->
+    lower_update rc entry u v st out dest lw k ->
     run (cut (pc + length lines)%nat) next (pc + length lines)%nat v) -> run false first pc u.
 Proof.
   intros f pl rc lo pm cut raw check ins first l run reads tail lines base Built Labels X Frame Kind Plan Ctx

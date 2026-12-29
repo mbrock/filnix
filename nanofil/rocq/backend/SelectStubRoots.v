@@ -6,7 +6,7 @@ From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics Machine Steps Dominance.
 From Backend Require Import Amd64Word Amd64Machine Amd64Memory Amd64Flow Amd64File Located LocatedAllocation Gimso
   SelectRep SelectStack SelectRuntime SelectRetained SelectInv SelectProjection.
-From Backend Require SelectSuspended SelectCold SelectFramedSafety.
+From Backend Require SelectSuspended SelectCold SelectFramedSafety SelectMapActive SelectMapMove SelectMapStack.
 Local Open Scope Z_scope.
 
 Theorem thunk_roots w md rt c l entry child cs ls K ro arrays :
@@ -14,15 +14,17 @@ Theorem thunk_roots w md rt c l entry child cs ls K ro arrays :
   validated md -> plain_module md -> no_dropped_reads md -> ready w md c -> honest w rt ->
   chain md base cs entry entry ls -> Forall2 (SelectSuspended.caller md rt entry) cs ls ->
   callers_linked w base entry entry -> backed c entry -> retained_on w md c l entry K ro arrays ->
+  SelectMap.mapped_slots w base K (lc_mem l) entry ->
   lock_state w (bytes entry) (tls base) = released -> Forall2 (waiting w md K (lc_mem l) ro entry) cs ls ->
   low + 8 <= stack child <= stack entry -> tls child = tls base -> mapped child = mapped entry ->
   (forall p, p < low \/ stack entry <= p -> bytes child p = bytes entry p) ->
   chain md base cs entry child ls /\ top_link base child = top_link entry entry /\
   callers_linked w base child child /\ backed c child /\ retained_on w md c l child K ro arrays /\
   lock_state w (bytes child) (tls base) = released /\ Forall2 (waiting w md K (lc_mem l) ro child) cs ls /\
-  registered w child ls (projection md cs ls base child).
+  registered w child ls (projection md cs ls base child) /\
+  SelectMap.all_slots w K (lc_mem l) child (tls base) (stack child+8) (top_link base child) (word_at child (top_link base child+8)).
 Proof.
-  intros base low Valid Plain Reads Ready Honest Chain Saved Linked Back Heap Free Roots Range Thread Map Same.
+  intros base low Valid Plain Reads Ready Honest Chain Saved Linked Back Heap [Pages Words] Free Roots Range Thread Map Same.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (Upper & Bound & TLS).
   pose proof (limit_apart _ _ _ _ _ _ _ Ready Chain) as Apart.
   assert (Change : private_change base entry child).
@@ -45,8 +47,20 @@ Proof.
     ltac:(intros; apply Same; lia)) as All.
   refine (conj New (conj Head (conj Linked' (conj Map' (conj Heap' (conj _ (conj All _))))))).
   - exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ Heap) Change)) Free).
-  - exact (projected_trace w md rt c l cs entry child ls K ro arrays Valid Plain Reads Ready Honest Map'
-      New (proj2 Range) Eq Callers (proj1 Range) Heap' All).
+  - split; [exact (projected_trace w md rt c l cs entry child ls K ro arrays Valid Plain Reads Ready Honest Map'
+      New (proj2 Range) Eq Callers (proj1 Range) Heap' All)|].
+    assert (Floor : limit base - stack_slack <= stack entry+8) by (unfold low in Range; lia).
+    rewrite Head. split.
+    + pose proof (SelectMapActive.caller_shape _ _ _ _ _ _ _ _ Valid Ready (linked_origins _ _ Honest) Map'
+        (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Heap'))
+        ltac:(unfold SelectMap.outer_mapped; now rewrite Map) (metadata_at _ _ _ _ _ _ _ _ Heap') New Callers Floor) as Scan.
+      rewrite TLS in Scan. eapply SelectMapStack.lower_floor; [|exact Scan]. lia.
+    + destruct (SelectMapActive.caller_shape _ _ _ _ _ _ _ _ Valid Ready (linked_origins _ _ Honest) Back
+        (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Heap)) Pages (metadata_at _ _ _ _ _ _ _ _ Heap) Chain Saved Floor) as [_ Scan].
+      unfold top_link in Words. rewrite <- TLS in Words.
+      eapply SelectMapMove.words_above with (floor:=stack entry+8); [exact Words| |intros; apply Same; lia|exact Meta|].
+      * intros p o Path. destruct (Scan _ _ Path) as (Lo & _ & _ & _ & _ & _ & List & _). auto.
+      * intros x obj Keep At. split; [exact Keep|now exists obj].
 Qed.
 
 (** An imported function inherits older callers from other files.

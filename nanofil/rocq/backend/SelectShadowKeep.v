@@ -48,7 +48,7 @@ Proof.
   assert (Read : forall z x, b-16 <= x -> x + Z.of_nat (size_bytes z) <= b ->
     read_at z (bytes t) x = read_at z (bytes v) x).
   { intros z x Low High. apply read_at_agree. intros i R. apply Change. intro Bad.
-    apply (Fixed (x+i) ltac:(lia)). apply protect_reserved. unfold reserved,cc in *. lia. }
+    apply (Fixed (x+i) ltac:(lia)). apply protect_reserved. unfold reserved,cc,cc_at in *. lia. }
   assert (Old : forall d r, K d -> object_region d (m_regions m) = Some r -> arr d = arrays d).
   { intros d r D F. exact (proj2 (array_on _ _ _ _ _ H d r D F)). }
   constructor.
@@ -124,7 +124,7 @@ Proof.
       { exists d,r,a. split; [exact D|]. split; [exact F|]. split; [exact Pos|]. split; [exact NZ|].
         split; [|reflexivity]. rewrite Read. symmetry. apply read_at_agree. intros i Bound.
         apply Change. intro Bad. change (0 <= i < 8) in Bound. unfold pointer_position in Pos.
-        assert (Res : reserved s (arrays d + (a-d) + i)) by (unfold reserved,cc in *; lia).
+        assert (Res : reserved s (arrays d + (a-d) + i)) by (unfold reserved,cc,cc_at in *; lia).
         apply (proj2 (Apart _ (protect_reserved _ _ _ _ _ _ _ Res) d r D F)).
         split; [exact NZ|lia]. }
       specialize (Other _ _ E Ne). lia. }

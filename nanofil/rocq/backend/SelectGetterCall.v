@@ -29,7 +29,7 @@ Theorem getter_call_run {functions : FileCall.table} {rt outputs} (a : addresses
   (stack s+8 <= tls s \/ tls s+24 <= stack u-16) ->
   accessible S64 (stack u-8) u = true -> accessible S64 (stack u-16) u = true ->
   (forall t b cap K' ro' arr, lookup n (ge_globals ge) = Some (mkPtr b cap) ->
-    intact c u t -> (word_at t (top u+8) = word_at u (top u+8) \/ word_at t (top u+8) = passed u) ->
+    intact w c u t -> (word_at t (top u+8) = word_at u (top u+8) \/ word_at t (top u+8) = passed u) ->
     lock_state w (bytes t) (tls s) = released -> reg64_at t RAX = b -> reg64_at t RDX = b ->
     growth (lc_mem l) K K' ro ro' -> retained_on w md c l t K' ro' arr ->
     home_lower w K' (lc_mem l) ro' t b cap -> run (cut (S pc)) l (S pc) t) ->
@@ -57,9 +57,9 @@ Proof.
       unfold name in Halt. rewrite (classified _ _ _ _ Row) in Halt. destruct Halt as [-> | ->]; left; exact I.
     - intros t _ _ Call Storage _. exists l. split; [apply rt_refl|].
       destruct (external_data_get _ _ H _ _ _ Row _ _ Valid Call) as (Conv & Origin & _ & _ & X & Y).
-      assert (Keep : intact c u t).
+      assert (Keep : intact w c u t).
       { eapply intact_helper; [|exact Thread|right; right; right; now exists n|exact Storage|exact Conv].
-        constructor; [intros r _; reflexivity|unfold top; now rewrite Thread|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity]. }
+        constructor; [intros r _; reflexivity|unfold top; now rewrite Thread|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity|intros; now split|unfold rows_kept; repeat split]. }
       assert (Lock : lock_state w (bytes u) (tls u) = released) by (change (tls u) with (reg64_at u RDI); now rewrite Thread).
       destruct (imported_return _ _ _ _ _ _ _ _ _ _ _ _ _ Ready Prefix H Row Valid Loan Call State Live Lock)
         as (K' & ro' & arr & Grow & After & Kept & Root).
@@ -80,7 +80,7 @@ Proof.
   assert (Exit : forall last dst' l' t j, lreachable ge lo l l' -> post dst' l' t ->
     destination code last dst' j -> run (cut j) l' j t).
   { intros last dst' l' t j _ (-> & -> & ResumeAt) Eq. change (j = S pc) in Eq. now subst j. }
-  assert (Ret : forall b cap, lookup n (ge_globals ge) = Some (mkPtr b cap) -> forall j y K' ro' arr, intact c v y ->
+  assert (Ret : forall b cap, lookup n (ge_globals ge) = Some (mkPtr b cap) -> forall j y K' ro' arr, intact w c v y ->
     (word_at y (top v+8) = word_at v (top v+8) \/ word_at y (top v+8) = passed v) ->
     lock_state w (bytes y) (tls s) = released -> reg64_at y RAX = b -> reg64_at y RDX = b ->
     growth (lc_mem l) K K' ro ro' -> retained_on w md c l y K' ro' arr ->
@@ -90,14 +90,14 @@ Proof.
     set (t := set_reg S64 RSP (stack y+8) y).
     assert (Regs : kept_regs u t caller_saved).
     { intros r Safe. unfold t. assert (Dec : {r = RSP} + {r <> RSP}) by decide equality. destruct Dec as [->|Other].
-      - rewrite get_set_reg_same by easy. rewrite (intact_sp _ _ _ Keep),SP,Z.sub_add. apply wrap_small,get_reg_range.
-      - rewrite get_set_reg_other by assumption. rewrite (intact_regs _ _ _ Keep _ Safe). unfold v,push_address.
+      - rewrite get_set_reg_same by easy. rewrite (intact_sp _ _ _ _ Keep),SP,Z.sub_add. apply wrap_small,get_reg_range.
+      - rewrite get_set_reg_other by assumption. rewrite (intact_regs _ _ _ _ Keep _ Safe). unfold v,push_address.
         now rewrite get_set_reg_other by assumption. }
     pose proof (proj1 (proj2 (proj2 Roots))) as Frame.
-    destruct (restore_word c u v y t _ Keep SP Head eq_refl B (address_word _ _ a _ Bound) eq_refl eq_refl
+    destruct (restore_word w md c u v y t _ Ready Keep SP Head eq_refl B (address_word _ _ a _ Bound) eq_refl eq_refl
       (fun _ => Regs) ltac:(fold s; lia) (proj2 Range) Frame Away Map) as (Word & Access & Restored).
     eapply return_inside with (entry:=y) (resume:=S pc) (next:=l);
-      [exact Bound|exact Word|exact Access|reflexivity|rewrite (intact_sp _ _ _ Keep); fold s; unfold stack_slack; lia|apply rt_refl|].
+      [exact Bound|exact Word|exact Access|reflexivity|rewrite (intact_sp _ _ _ _ Keep); fold s; unfold stack_slack; lia|apply rt_refl|].
     split; [reflexivity|]. split; [reflexivity|]. eapply Next;
       [exact Global|exact Restored| |exact Free| | |exact Grow| |exact Root].
     - rewrite Head,Arg in Origin. destruct Origin as [Same|Same]; [left|now right].
@@ -134,7 +134,7 @@ Proof.
     rewrite Move. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
     eapply (Ret b _ Global _ y K ro arrays).
     - eapply intact_prepare with (t:=v); [|reflexivity|reflexivity|].
-      + constructor; [intros r _; reflexivity|unfold top; now rewrite (proj1 Enter)|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity].
+      + constructor; [intros r _; reflexivity|unfold top; now rewrite (proj1 Enter)|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity|intros; now split|unfold rows_kept; repeat split].
       + intros r Safe. unfold y. rewrite !get_set_reg_other by (intro E; subst r; apply Safe; simpl; auto). reflexivity.
     - now left.
     - exact (proj1 (proj2 Enter)).
@@ -170,5 +170,5 @@ Proof.
     intros y After Bytes Maps X Y Regs. eapply (Ret _ y K ro arrays);
       [|left; unfold word_at; now rewrite Bytes|rewrite Bytes; exact (proj1 (proj2 Enter))|exact X|exact Y|split; auto|exact After|left; left; split; [exact Root|now right]].
     eapply intact_prepare; [|exact Bytes|exact Maps|intros r Safe; apply Regs; intro E; subst r; apply Safe; simpl; auto].
-    constructor; [intros r _; reflexivity|unfold top; now rewrite (proj1 Enter)|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity].
+    constructor; [intros r _; reflexivity|unfold top; now rewrite (proj1 Enter)|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity|intros; now split|unfold rows_kept; repeat split].
 Qed.

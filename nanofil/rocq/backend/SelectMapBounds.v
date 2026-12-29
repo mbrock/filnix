@@ -6,7 +6,7 @@ From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Maps.
 From Nanofil Require Validate.
 From Backend Require Import Plan Layout Regs Amd64Layout Amd64Lowering Amd64Survives Amd64StaticUsesLines
-  Amd64Machine Amd64Word Amd64Memory Amd64Step SelectTerms SelectRep SelectRuntime SelectMap SelectMapOrigin.
+  Amd64Machine Amd64Word Amd64Memory Amd64Step SelectTerms SelectRep SelectRuntime SelectMap SelectMapOrigin SelectMapOuter.
 From Backend Require RegsProof SelectRoots SelectTrace.
 Local Open Scope Z_scope.
 
@@ -54,14 +54,26 @@ Theorem linked_row w md c v f pl rc s floor o :
   ready w md c -> backed c v -> loaded w v o (entry_plan f pl) ->
   limit base - stack_slack <= floor <= at_slot s (depth rc) -> stack s <= stack base ->
   (stack base+8 <= tls base \/ tls base+thread_reserve <= floor) ->
-  frame_map w v (tls base) floor (frame_link rc s) o.
+  frame_map w v (tls base) floor (frame_link rc s) o /\ covered_row base v (frame_link rc s) o.
 Proof.
   intros base sy Valid Fn Plan Ctx Ready Map Origin Range High Apart.
   destruct (row_bounds _ _ _ _ Valid Fn Plan Ctx) as [[Size Depth] _].
   destruct (SelectRoots.root_prefix _ _ _ Plan) as (pre & post & _ & Len & _). rewrite Zlength_correct in Len.
+  split.
+  2: { intros x At. left. left. destruct Origin as (_ & _ & _ & _ & Total & Sites & Locals).
+       destruct At as [Header|(i & I & At)]; unfold frame_link,at_slot in *; [lia|].
+       unfold ordinary in I. rewrite Total,Sites,Locals in I.
+       change (0 <= i < SelectRoots.count (entry_plan f pl)) in I. lia. }
   pose proof (SelectTrace.stack_word _ _ _ _ (frame_link rc s) Ready Map) as P.
   pose proof (SelectTrace.stack_word _ _ _ _ (frame_link rc s+8) Ready Map) as Q.
   eapply loaded_frame; [exact Plan|exact Origin| |apply P|apply Q| |].
-  all: unfold frame_link,at_slot in *; fold base; try lia.
-  intros i I. split; [lia|]. apply (SelectTrace.stack_word _ _ _ _ _ Ready Map); fold base; lia.
+  all: unfold frame_link,at_slot,thread_reserve in *; fold base; try lia.
+  - pose proof (proj2 (initial_cc _ _ _ Ready)) as Buffer.
+    destruct Origin as (_ & _ & _ & _ & Total & Sites & Locals).
+    split.
+    + split; [lia|]. intros x X InBuffer. apply (proj2 (Buffer x InBuffer)). fold base. lia.
+    + intros i I. unfold ordinary in I. rewrite Total,Sites,Locals in I.
+      change (0 <= i < SelectRoots.count (entry_plan f pl)) in I.
+      split; [lia|]. intros x X InBuffer. apply (proj2 (Buffer x InBuffer)). fold base. lia.
+  - intros i I. apply (SelectTrace.stack_word _ _ _ _ _ Ready Map); fold base; lia.
 Qed.

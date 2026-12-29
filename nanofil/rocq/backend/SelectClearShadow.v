@@ -71,7 +71,7 @@ Proof.
   - rewrite Lock in Pending. apply Apart; [eapply protect_pending; eassumption|exact D|exact F].
   - assert (Same : read_at S64 (bytes u) (arrays b + (p-b)) = read_at S64 (bytes t) (arrays b + (p-b))).
     { apply read_at_agree. intros i I. change (0 <= i < 8) in I. eapply proj1. apply Change.
-      intro Private. assert (Reserved : reserved s (arrays b + (p-b) + i)) by (unfold reserved,cc in *; lia).
+      intro Private. assert (Reserved : reserved s (arrays b + (p-b) + i)) by (unfold reserved,cc,cc_at in *; lia).
       apply (proj2 (Apart _ (protect_reserved _ _ _ _ _ _ _ Reserved) b r B R)).
       unfold pointer_position in P. split; [exact Array|lia]. }
     rewrite Same,(shadow_written _ _ _ _ _ _ _ _ _ _ _ Heap Keep Found Pos NZ Store b r p B R P Array) in Read.
@@ -165,12 +165,12 @@ Proof.
         unfold inside in In. rewrite orb_true_iff,!andb_true_iff,!Z.leb_le,!Z.ltb_lt in In.
         destruct In; [unfold pointer_position in Pos; lia|]. apply Outside. unfold slot in *. split; [exact NZ|].
         unfold pointer_position in Pos. lia. }
-      rewrite (proj1 (Change x ltac:(unfold reserved,cc in *; lia))),Store. reflexivity.
+      rewrite (proj1 (Change x ltac:(unfold reserved,cc,cc_at in *; lia))),Store. reflexivity.
     + apply orb_false_iff in In as [A B]. now rewrite A,B.
   - refine (proj1 (home_evidence w K m ro last src tag _)).
     eapply home_change; [exact Source|reflexivity|auto|auto|]. intros x X.
     specialize (Meta x X). unfold reserved in Meta. rewrite M,Map. split; [|reflexivity].
-    rewrite (proj1 (Change x ltac:(unfold cc in *; lia))). destruct (Apart _ (protect_metadata _ _ _ _ _ _ _ X) _ _ Keep Found) as [Away Outside].
+    rewrite (proj1 (Change x ltac:(unfold cc,cc_at in *; lia))). destruct (Apart _ (protect_metadata _ _ _ _ _ _ _ X) _ _ Keep Found) as [Away Outside].
     apply (outside_pair _ _ _ _ _ _ _ _ Pos NZ Store x); [unfold pointer_position in Pos; lia|exact Outside].
   - intros b r B R p P Array lw x Range.
     exact (shadow_apart _ _ _ _ _ _ _ _ _ _ _ lw _ _ _ Apart Heap Old B R P Array eq_refl Range Keep Found).

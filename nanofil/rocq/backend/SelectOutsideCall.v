@@ -53,11 +53,13 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
   chain md base (waiting_calls l site) entry child links -> top_link base child = top_link entry entry ->
   Forall2 (waiting w md K (lc_mem l) ro child) (waiting_calls l site) links ->
   callers_linked w base child child -> registered w child links (SelectContext.saved F) ->
+  SelectRuntime.origin_links w rt -> SelectMap.all_slots w K (lc_mem l) child (tls base) (stack child+8)
+    (top_link base child) (SelectRuntime.word_at child (top_link base child+8)) ->
   SelectFramedSafety.valid_context w F inner /\ SelectContext.entered F w inner /\
   fragment result a c ge lo (after_import parent rc dest pop resume l site out exit pc) [fast_line] pc l u.
 Proof.
   intros lf f pm k inner child links F pop Program Ready Reach Replay Control Site Honest Link Here Jump Label Bound Addr Floor
-    Plan Ctx Framed NZ Home Res State Map Suspended SP Saves SizeEq CheckRoom Given ExtraWords Regs Align Back Limit TLS Heap Lock Chain Top All Linked Trace.
+    Plan Ctx Framed NZ Home Res State Map Suspended SP Saves SizeEq CheckRoom Given ExtraWords Regs Align Back Limit TLS Heap Lock Chain Top All Linked Trace Origins Scan.
   set (D := SelectFramedSafety.suspend md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w)).
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High.
   pose proof Link as (_ & _ & _ & _ & _ & _ & _ & _ & Params & _).
@@ -67,7 +69,7 @@ Proof.
   assert (Room : 0 <= pop <= stack_slack - 16).
   { unfold import_room in CheckRoom. apply Z.leb_le in CheckRoom. pose proof (import_alloc_nonnegative (site_args site)). unfold pop. lia. }
   pose proof (admit_import w md a ge table c l site b pc u entry links K ro arrays rc parent before xs zs
-    Program Ready Reach Replay Link Here (ex_intro _ out Jump) Given ExtraWords Fits Depth Regs Low Align Back Limit TLS Heap Lock Chain Top All Linked Trace) as Entry.
+    Program Ready Reach Replay Link Here (ex_intro _ out Jump) Given ExtraWords Fits Depth Regs Low Align Back Limit TLS Heap Lock Chain Top All Linked Trace Scan) as Entry.
   assert (Borrow : forall x, lent inner x -> x < stack entry - 24 \/ tls base <= x < tls base+24 \/ cc base x).
   { intros x [Loan|Loan].
     - left. change (limit child - stack_slack <= x < stack child + 8 + 8 * snd (fst
@@ -117,7 +119,7 @@ Proof.
   { pose proof (Forall2_length All) as Eq. unfold waiting_calls,links in Eq. now injection Eq. }
   destruct (resume_delivery w md os a ge c l site b xs o m u entry parent before pl rc ls K ro arrays dest k resume v
     Program Ready Reach Replay Control Site (packed_values _ _ _ _ _ _ _ _ _ Given) Safe Plan Ctx Framed NZ Home Res ReturnType
-    State Map Suspended SP Room Saves TLS Top Chain Size Heap Away Delivery) as [Saved Done].
+    State Map Suspended SP Room Saves TLS Top Chain Size Heap Origins Away Delivery) as [Saved Done].
   exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
   apply jump_line with (last:=l); [now exists exit|apply rt_refl|]. split; [reflexivity|]. split; [reflexivity|].
   pose proof (get_reg_range S64 RSP child) as Nonneg. fold (stack child) in Nonneg.
