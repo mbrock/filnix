@@ -1165,6 +1165,7 @@ SelectJump.v
 SelectReturn.v
 SelectWideReturn.v
 SelectNumericReturn.v
+SelectPointerLane.v
 SelectEntry.v
 SelectInstall.v
 SelectHomes.v

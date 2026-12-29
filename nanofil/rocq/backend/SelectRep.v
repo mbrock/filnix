@@ -210,10 +210,10 @@ Definition result (why : procedure_exit) (v : machine) (o : outcome) (m : mem) :
 
 (** ## Whole-file calls
 
-    The entry signature tells us which stack words the caller lends
-    to the callee. A barrier can install an [[aux]] array after entry,
-    so we read its address from the current header. The caller still
-    determines the stack limit and the thread record. *)
+    The caller sets the stack limit and supplies the thread record.
+    The function signature tells us how many arguments the callee can
+    read from the stack. A write barrier can replace an [[aux]] array
+    during the call, so we look up its address in the object header. *)
 Module FileCall.
 
 (** The callee subtracts its frame size from RSP before it checks
@@ -314,6 +314,18 @@ Definition numeric_word k v g lane x :=
   | _ => False
   end.
 
+Definition pointer_lane K ro m v p k x :=
+  get_reg S64 RAX v = 0 /\ get_reg S64 RDX v = ptr_addr p /\
+  lower_on K m ro v (get_reg S64 RCX v) (ptr_cap p) /\
+  match k with
+  | Single => wrap S32 (xmm_bits v XMM0) = x
+  | Double => wrap S64 (xmm_bits v XMM0) = x
+  | _ => False end.
+
+Definition returned_pointer o := match o with
+  | Ret (WPtr p) | Rets [WPtr p;WInt _] | Rets [WInt _;WPtr p] => Some p
+  | _ => None end.
+
 Definition registers K ro m signature target v o :=
   match signature with
   | RClass Single | RClass Double =>
@@ -326,6 +338,8 @@ Definition registers K ro m signature target v o :=
       | Rets [WInt x; WInt y] => get_reg S64 RAX v = 0 /\
           numeric_word k v RDX XMM0 x /\
           match k with L => numeric_word h v RCX XMM0 y | _ => numeric_word h v RDX XMM1 y end
+      | Rets [WPtr p; WInt y] => k = P /\ pointer_lane K ro m v p h y
+      | Rets [WInt x; WPtr p] => h = P /\ pointer_lane K ro m v p k x
       | _ => False end
   | _ => exit_registers K ro m (Returned target) v o
   end.
@@ -346,8 +360,8 @@ Definition result (T : table) c why v o m :=
       get_reg S64 RBP v = get_reg S64 RBP s /\
       (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) /\
       read_at S64 (bytes v) (tls s + 16) = read_at S64 (bytes s) (tls s + 16) /\
-      match o with
-      | Ret (WPtr p) => match ptr_cap p with Fn n => T n = Some (get_reg S64 RCX v) | _ => True end
+      match returned_pointer o with
+      | Some p => match ptr_cap p with Fn n => T n = Some (get_reg S64 RCX v) | _ => True end
       | _ => True end
   end.
 
@@ -608,9 +622,10 @@ Definition represents md s l v :=
 
 (** ## Updating one location
 
-    A write replaces one physical home, even if several names use it.
-    A spill must also miss the words that restore the caller's state.
-    A successful payload check supplies that separation for a store. *)
+    When two names share a register, a write to either changes both.
+    When the compiler spills a value to the stack, it must leave the
+    caller's saved registers alone. For a store into an object, the
+    bounds check keeps the write away from those saved registers. *)
 
 Definition changes (st st' : store) target := forall h, h <> target -> st' h = st h.
 

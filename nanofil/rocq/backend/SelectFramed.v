@@ -49,8 +49,8 @@ Definition restored c pc v := let s := call_machine c in
 
 Definition words_on w K m ro c pc v o :=
   FileCall.registers K ro m (fn_ret (call_function c)) pc v o /\
-  match o with
-  | Ret (WPtr p) => home_lower w K m ro v (get_reg S64 RCX v) (ptr_cap p)
+  match FileCall.returned_pointer o with
+  | Some p => home_lower w K m ro v (get_reg S64 RCX v) (ptr_cap p)
   | _ => True end.
 
 Record preserved F w md c m v K ro arrays : Prop := {
@@ -110,7 +110,7 @@ Proof.
   split.
   - exists K,ro,arrays. split; [eapply retained_heap; exact Kept|exact Words].
   - split; [exact Addr|]. split; [exact SP|]. split; [exact BP|]. split; [exact Saved|]. split; [exact Top|].
-    destruct o; try exact I. destruct x; try exact I.
+    destruct (FileCall.returned_pointer o) as [p|]; [|exact I].
     destruct (ptr_cap p) eqn:E; try exact I.
     destruct Root as [[[Native _]|(b & obj & _ & _ & _ & Cap & _)]|(n' & Eq & Pin & _)];
       [inversion Native; destruct (ro (get_reg S64 RCX t)); discriminate|destruct (ro b); discriminate|congruence].
@@ -124,8 +124,8 @@ Lemma finish_return F w md c m u t K ro arrays o :
   top_link s t = top_link s s -> get_reg S64 RCX t = get_reg S64 RCX u ->
   (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) t = get_reg S64 (home_register r) s) ->
   FileCall.registers K ro m (fn_ret (call_function c)) (caller_pc s) t o ->
-  match o with
-  | Ret (WPtr p) => home_lower w K m ro u (get_reg S64 RCX u) (ptr_cap p)
+  match FileCall.returned_pointer o with
+  | Some p => home_lower w K m ro u (get_reg S64 RCX u) (ptr_cap p)
   | _ => True end ->
   framed_result F w md c (Returned (caller_pc s)) v o m.
 Proof.
@@ -135,13 +135,15 @@ Proof.
   - split; [reflexivity|]. split; [unfold stack at 1,v; now rewrite get_set_reg_same by easy|].
     split; [change (wrap S64 (wrap S64 (get_reg S64 RBP s)) = get_reg S64 RBP s); unfold get_reg; now rewrite !wrap_wrap|].
     split; [intros r CS; specialize (Saved r CS); destruct r; exact Saved|exact Top].
-  - assert (Pin : match o with
-      | Ret (WPtr p) => home_lower w K m ro v (get_reg S64 RCX v) (ptr_cap p)
+  - assert (Pin : match FileCall.returned_pointer o with
+      | Some p => home_lower w K m ro v (get_reg S64 RCX v) (ptr_cap p)
       | _ => True end).
-    { destruct o; try exact I. destruct x; try exact I.
+    { destruct (FileCall.returned_pointer o) as [p|]; [|exact I].
       change (home_lower w K m ro v (get_reg S64 RCX t) (ptr_cap p)). rewrite Y. now apply Move. }
     exists K,ro,arrays. split; [|exact After]. split; [|exact Pin].
     unfold FileCall.registers,exit_registers in Words |- *. repeat match goal with
     | |- context [match ?x with _ => _ end] => destruct x end; try exact Words.
+    all: try solve [destruct Words as (Kind & Flag & Addr & _ & Lane); split; [exact Kind|]; split; [exact Flag|];
+      split; [exact Addr|]; split; [exact (proj1 (home_evidence _ _ _ _ _ _ _ Pin))|exact Lane]].
     all: split; [exact (proj1 Words)|split; [exact (proj1 (proj2 Words))|exact (proj1 (home_evidence _ _ _ _ _ _ _ Pin))]].
 Qed.

@@ -146,16 +146,16 @@ Proof.
   pose proof (exit_nonneg _ _ _ Area). unfold at_slot in *. lia.
 Qed.
 
-(** The file proof supplies the last step of the return. It needs the
-    same heap and result words that the epilogue used, along with
-    the bytes that survived the frame pop. *)
+(** After the callee removes its frame, the caller must still see the
+    heap and result words that the callee left behind. The proof for
+    the whole file uses these facts to finish the return. *)
 Definition reports functions (result : FileCall.exit_contract)
     ge lo c last u K ro o lw := let s := call_machine c in forall v,
   lfinal ge lo last o -> SelectTerms.same_exit (Returned (caller_pc s)) o -> mapped v = mapped u ->
   (forall p, p < tls s+16 \/ tls s+24 <= p -> bytes v p = bytes u p) ->
   FileCall.result functions c (Returned (caller_pc s)) v o (lc_mem last) ->
   FileCall.registers K ro (lc_mem last) (fn_ret (call_function c)) (caller_pc s) v o ->
-  (match o with Ret (WPtr _) => get_reg S64 RCX v = lw | _ => True end) ->
+  (match FileCall.returned_pointer o with Some _ => get_reg S64 RCX v = lw | _ => True end) ->
   result c (Returned (caller_pc s)) v o (lc_mem last).
 
 Section Restore.
@@ -305,7 +305,7 @@ Lemma epilogue {functions : FileCall.table} {result} pc last o K ro arrays : ret
   (forall v, private_change s u v -> get_reg S64 RAX v = 0 ->
     get_reg S64 RDX v = get_reg S64 RDX u -> get_reg S64 RCX v = get_reg S64 RCX u ->
     xmm_bits v = xmm_bits u -> FileCall.registers K ro (lc_mem last) (fn_ret (call_function c)) (caller_pc s) v o) ->
-  (match o with Ret (WPtr p) => match ptr_cap p with Fn n => functions n = Some (get_reg S64 RCX u) | _ => True end
+  (match FileCall.returned_pointer o with Some p => match ptr_cap p with Fn n => functions n = Some (get_reg S64 RCX u) | _ => True end
    | _ => True end) ->
   reports functions result ge lo c last u K ro o (get_reg S64 RCX u) ->
   fragment result a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
@@ -316,7 +316,7 @@ Proof.
   apply leave_file; [exact External|fold s; unfold at_slot in *; lia|exact BP|exact Link|exact RA|exact Old|exact Word|].
   exists last,o. split; [exact Path|]. split; [exact Final|].
   split; [exact Exit|]. apply Report; [exact Final|exact Exit|exact Map|exact Same| | |].
-  3: { destruct o; try exact I. destruct x; try exact I. exact Y. }
+  3: { destruct (FileCall.returned_pointer o); [exact Y|exact I]. }
   2: { apply Result; [|exact A|exact X|exact Y|exact Lanes].
        intros p Outside. split; [apply Same; lia|exact (f_equal (fun f => f p) Map)]. }
   split.
@@ -327,7 +327,7 @@ Proof.
       * split; [reflexivity|]. split; [unfold stack at 1; now rewrite get_set_reg_same by easy|].
         split; [change (wrap S64 (wrap S64 (get_reg S64 RBP s)) = get_reg S64 RBP s); unfold get_reg; now rewrite !wrap_wrap|].
         split; [intros r CS; specialize (Saved r CS); destruct r; exact Saved|].
-        split; [exact Top|]. destruct o; try exact I. destruct x; try exact I.
+        split; [exact Top|]. destruct (FileCall.returned_pointer o); [|exact I].
         repeat rewrite get_set_reg_other by discriminate. rewrite Y. exact Pin.
 Qed.
 End Restore.

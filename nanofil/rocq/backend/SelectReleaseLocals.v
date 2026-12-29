@@ -140,7 +140,9 @@ Proof.
     { destruct o; try exact (fun H => H). destruct x; try exact (fun H => H).
       intros (A & D & C). split; [exact A|]. split; [exact D|now apply lower]. }
     unfold FileCall.registers in *. repeat match goal with |- context [match ?x with _ => _ end] =>
-      destruct x end; exact Regs || now apply Simple.
-  - destruct o; try exact I. destruct x; try exact I. now apply home.
+      destruct x end; try exact Regs; try now apply Simple.
+    all: destruct Regs as (Kind & Flag & Addr & Low & Lane); split; [exact Kind|];
+      split; [exact Flag|]; split; [exact Addr|]; split; [now apply lower|exact Lane].
+  - destruct (FileCall.returned_pointer o); [now apply home|exact I].
 Qed.
 End After.

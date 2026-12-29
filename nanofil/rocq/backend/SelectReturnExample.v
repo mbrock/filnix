@@ -21,6 +21,10 @@ Definition doubles := ir_fn{ "export" "doubles"() -> (RTuple [Double;Double]) {
   @"start": => (JRets [Const 4294967313; Const 31]) } }.
 Definition mixed := ir_fn{ "export" "mixed"() -> (RTuple [Double;L]) {
   @"start": => (JRets [Const 4294967313; Const 31]) } }.
+Definition pointer_first := ir_fn{ "export" "pointer_first"(P %"p") -> (RTuple [P;Double]) {
+  @"start": => (JRets [Tmp (TAtom "p"); Const 4294967313]) } }.
+Definition pointer_last := ir_fn{ "export" "pointer_last"(P %"p") -> (RTuple [Double;P]) {
+  @"start": => (JRets [Const 4294967313; Tmp (TAtom "p")]) } }.
 Definition small := ir_fn{ "export" "small"() -> (RTuple [Double;W]) {
   @"start": => (JRets [Const 4294967313; Const 31]) } }.
 Definition local_pair := ir_fn{ "export" "local_pair"() -> (RTuple [L;L]) {
@@ -36,10 +40,10 @@ Definition returns f d c lane o := FileCall.result (fun _ => None)
   (mkFunctionCall "test"%string f [] ArenaEntry.m (machine_at 256 0 0 0))
   (Returned 0) (machine_at 264 d c lane) o ArenaEntry.m.
 
-Example examples_compile : forall f, In f [narrow;wide;pair;local_pair;doubles;mixed] ->
+Example examples_compile : forall f, In f [narrow;wide;pair;local_pair;doubles;mixed;pointer_first;pointer_last] ->
   validated [IFunc f] /\ exists code, compiles_to_amd64 [IFunc f] code.
 Proof.
-  intros f [<-|[<-|[<-|[<-|[<-|[<-|[]]]]]]].
+  intros f Member. repeat destruct Member as [<-|Member]; try contradiction.
   all: split; [vm_compute; reflexivity|];
     match goal with |- exists code, compiles_to_amd64 ?md code =>
       let os := eval vm_compute in (match force_pieces (module_code_allocated md) with Some xs => xs | None => [] end) in
@@ -73,10 +77,10 @@ Example small_refused : existsb SelectFamilies.fam_return (SelectDriver.items [I
   List.length (SelectDriver.items [IFunc small]) = 2%nat.
 Proof. vm_compute. now split. Qed.
 
-Example results_covered : forall f, In f [narrow;wide;pair;doubles;mixed] ->
+Example results_covered : forall f, In f [narrow;wide;pair;doubles;mixed;pointer_first;pointer_last] ->
   SelectDriver.covered SelectFamilies.family [IFunc f].
 Proof.
-  intros f [<-|[<-|[<-|[<-|[<-|[]]]]]].
+  intros f Member. repeat destruct Member as [<-|Member]; try contradiction.
   all: split; [intros g [E|[]]; injection E as <-; reflexivity|].
   all: split; [|vm_compute; reflexivity].
   all: intros g p r bs b i [E|[]]; injection E as <-; intros _ _ _ [B|[]]; subst b; intros [].

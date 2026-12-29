@@ -27,7 +27,7 @@ From Backend Require SelectClearForm SelectClear.
 From Backend Require SelectForwardForm SelectForward.
 From Backend Require SelectBinaryFloat SelectSign SelectParity.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
-From Backend Require SelectAllocForm SelectAllocRun SelectOutermost SelectWideReturn SelectNumericReturn SelectLifetime.
+From Backend Require SelectAllocForm SelectAllocRun SelectOutermost SelectWideReturn SelectNumericReturn SelectPointerLane SelectLifetime.
 From Backend Require SelectCursorForm SelectSnapshot SelectConsume.
 From Backend Require SelectBodyEntry SelectBodyShim SelectNamedTarget SelectNamedSpan SelectNamedRun.
 From Backend Require SelectLaneReturn.
@@ -176,13 +176,19 @@ Definition exit_ok x p := match p, fn_ret (fn x) with
   | PReturnVoid Plan.Registers, RVoid => true
   | _,_ => false end.
 
+Definition pointer_lane x k h v z := match k,h with
+  | P,Single | P,Double => pointer_source x v && word_input x h z
+  | Single,P | Double,P => pointer_source x z && word_input x k v
+  | _,_ => false end.
+
 Definition wide_exit x p := match p, fn_ret (fn x) with
   | PReturnValue (RClass Single) src Plan.Registers, RClass Single => word_input x Single src
   | PReturnValue (RClass Double) src Plan.Registers, RClass Double => word_input x Double src
   | PReturnRegisters [v;w], RTuple [L;L] => word_input x L v && word_input x L w
   | PReturnTyped [k;h] [v;z], RTuple [k';h'] =>
-      class_eqb k k' && class_eqb h h' && SelectNumericReturn.numeric k && SelectNumericReturn.numeric h &&
-      word_input x k v && word_input x h z
+      class_eqb k k' && class_eqb h h' &&
+      ((SelectNumericReturn.numeric k && SelectNumericReturn.numeric h && word_input x k v && word_input x h z) ||
+        pointer_lane x k h v z)
   | _,_ => false end.
 
 Definition return_locals f := match local_objects f with [] => true | _ => SelectLifetime.leaf f end.
@@ -1078,10 +1084,14 @@ Lemma wide_jump x r p j q : q = Abi.lower_jump r p j -> wide_exit x q = true ->
   (exists (half : bool) src, let k := if half then Single else Double in
     q = PReturnValue (RClass k) src Plan.Registers /\ j = JRet src /\ fn_ret (fn x) = RClass k /\
     word_input x k src = true) \/
-  exists v z k h, (q = PReturnTyped [k;h] [v;z] \/ (q = PReturnRegisters [v;z] /\ k = L /\ h = L)) /\
+  (exists v z k h, (q = PReturnTyped [k;h] [v;z] \/ (q = PReturnRegisters [v;z] /\ k = L /\ h = L)) /\
     j = JRets [v;z] /\ fn_ret (fn x) = RTuple [k;h] /\
     SelectNumericReturn.numeric k = true /\ SelectNumericReturn.numeric h = true /\
-    word_input x k v = true /\ word_input x h z = true.
+    word_input x k v = true /\ word_input x h z = true) \/
+  exists front half src z, let k := SelectPointerLane.kind half in
+    q = PReturnTyped (SelectPointerLane.order front P k) (SelectPointerLane.order front src z) /\
+    j = JRets (SelectPointerLane.order front src z) /\ fn_ret (fn x) = RTuple (SelectPointerLane.order front P k) /\
+    pointer_source x src = true /\ word_input x k z = true.
 Proof.
   intros ->. destruct j; try discriminate; destruct r,p; cbn [Abi.lower_jump];
     repeat match goal with |- context [if ?t then _ else _] => destruct t end; try discriminate.
@@ -1089,9 +1099,15 @@ Proof.
   all: intro Ok; try solve [left; exists true; eexists; repeat split; exact Ok|
     left; exists false; eexists; repeat split; exact Ok].
   all: right; rewrite !andb_true_iff in Ok.
-  all: try solve [do 2 eexists; exists L,L; split; [right; now repeat split|]; repeat split; tauto].
-  destruct Ok as [[[[[E F] K] H] A] B]. apply Interval.class_eqb_true in E,F. subst.
-  do 4 eexists. split; [now left|]. repeat split; assumption.
+  all: try solve [left; do 2 eexists; exists L,L; split; [right; now repeat split|]; repeat split; tauto].
+  destruct Ok as [[E F] Ok]. apply Interval.class_eqb_true in E,F. subst. apply orb_true_iff in Ok as [Ok|Ok].
+  - left. rewrite !andb_true_iff in Ok. do 4 eexists. split; [now left|]. repeat split; tauto.
+  - right. unfold pointer_lane in Ok. repeat match goal with Ok : match ?t with _ => _ end = true |- _ => destruct t end;
+      try discriminate; apply andb_true_iff in Ok as [Ptr Float];
+      first [exists true,true; do 2 eexists; repeat split; assumption|
+        exists true,false; do 2 eexists; repeat split; assumption|
+        exists false,true; do 2 eexists; repeat split; assumption|
+        exists false,false; do 2 eexists; repeat split; assumption].
 Qed.
 
 Lemma reg_at x n r : pm_home (placement_of x) n = HReg r -> nm_find n (rc_reg (context x)) = Some r.
@@ -1287,6 +1303,16 @@ Proof.
     split; try discriminate; first [apply (End (S j))|apply (End (S (S j)))].
 Qed.
 
+Lemma pointer_lines rc src tail :
+  (forall j, numbered (fun pc line => if plan_call os md line then [S pc] else []) j tail = []) ->
+  forall j, let ls := SelectPointerLane.pointer rc src ++ tail in
+  numbered (fun pc line => if plan_call os md line then [S pc] else []) j ls = [] /\ ls <> [].
+Proof.
+  intros End j. unfold SelectPointerLane.pointer. destruct (return_move rc src L "d" false eq_refl) as (i & Load & No).
+  rewrite Load. cbn [app numbered]. rewrite No. unfold rlower_load,lower_load,slot_load,with_slot.
+  destruct src; try destruct (slot _ _); split; try discriminate; exact (End (S (S j))).
+Qed.
+
 Lemma numeric_packet k y : SelectNumericReturn.numeric k = true ->
   OpenIR.result_word k (WInt (SelectNumericReturn.bits k y)).
 Proof.
@@ -1337,19 +1363,22 @@ Proof.
     apply orb_true_iff in Form.
     assert (Code : emitted x = rejump_lines (context x) (b_label b) None (EJumpPlain q)).
     { unfold emitted. rewrite Act,Jump, <- Name. destruct Form as [Form|Wide].
-      2: { destruct (wide_jump _ _ _ _ _ J Wide) as [(half & src & -> & _)|(v & z & k & h & [->|[-> _]] & _)]; reflexivity. }
+      2: { destruct (wide_jump _ _ _ _ _ J Wide) as [(half & src & -> & _)|[(v & z & k & h & [->|[-> _]] & _)|(front & half & src & z & -> & _)]]; reflexivity. }
       destruct (exit_jump _ _ _ _ _ J Form)
         as [[-> _]|[(src & -> & _)|(half & src & -> & _)]]; reflexivity. }
     assert (Lines : resumes os md x = [] /\ emitted x <> []).
     { unfold resumes. rewrite Code.
       destruct Form as [Form|Wide].
-      2: { destruct (wide_jump _ _ _ _ _ J Wide) as [(half & src & -> & _)|(v & z & k & h & Q & _ & _ & K & H & _)].
+      2: { destruct (wide_jump _ _ _ _ _ J Wide) as [(half & src & -> & _)|[(v & z & k & h & Q & _ & _ & K & H & _)|(front & half & src & z & -> & _)]].
            - unfold rejump_lines,rpjump_lines. destruct (return_move (context x) src (if half then Single else Double) "a" half
                ltac:(destruct half; reflexivity)) as (i & Load & No).
              destruct half; cbn [rret_value]; rewrite Load; cbn [app numbered]; rewrite No; split;
                try discriminate; apply (exit_lines _ (S (S (start os x)))).
            - rewrite (numeric_code _ _ _ _ _ _ _ K H Q),SelectNumericReturn.emitted by assumption.
-             apply numeric_lines; [exact K|]. intro i. exact (proj1 (numeric_lines _ _ _ _ _ _ H (exit_lines _) i)). }
+             apply numeric_lines; [exact K|]. intro i. exact (proj1 (numeric_lines _ _ _ _ _ _ H (exit_lines _) i)).
+           - rewrite SelectPointerLane.emitted. destruct front.
+             + apply pointer_lines. intro i. exact (proj1 (numeric_lines _ (SelectPointerLane.kind half) _ _ _ _ ltac:(destruct half; reflexivity) (exit_lines _) i)).
+             + apply numeric_lines; [destruct half; reflexivity|]. intro i. exact (proj1 (pointer_lines _ _ _ (exit_lines _) i)). }
       unfold rejump_lines,rpjump_lines.
       destruct (exit_jump _ _ _ _ _ J Form) as [[-> _]|[(src & -> & _ & _ & Input)|(half & src & -> & _ & _ & Input)]].
       - split; [apply exit_lines|intro Bad; apply app_eq_nil in Bad as [_ Bad]; discriminate].
@@ -1433,7 +1462,8 @@ Proof.
                 - unfold exit_ok in Form. now rewrite Q,Return in Form.
                 - rewrite Return in Ty. destruct p; discriminate.
                 - rewrite Return in Ty. destruct p,half; discriminate. }
-              destruct (wide_jump _ _ _ _ _ J Wide) as [(half & src & Q & Ret & Sig & Input)|(v & z & k & h & _ & _ & Sig & _)]; [rewrite Q in Here,Interior,Lines|congruence].
+              destruct (wide_jump _ _ _ _ _ J Wide) as [(half & src & Q & Ret & Sig & Input)|[(v & z & k & h & _ & _ & Sig & _)|(front & half & src & z & _ & _ & Sig & _)]]; try congruence.
+              rewrite Q in Here,Interior,Lines.
               assert (Half : half = SelectLanes.short p) by (destruct half,p; try reflexivity; rewrite Return in Sig; discriminate).
               subst half. rewrite Ret in Path,Skip,ReturnPath,Replay,Kept |- *.
               pose proof Path as (t & init & first & Neg & Start & Reach).
@@ -1502,13 +1532,13 @@ Proof.
     { destruct Path as (t & init & first & Neg & Start & Reach). exists t,init,first.
            split; [exact Neg|]. split; [exact Start|eapply append_core; [exact Reach|exact Skip]]. }
     assert (Report : forall o lw, SelectFileExit.packet (fn_ret (fn x)) o ->
-      (match o with Ret (WPtr p) => SelectRuntime.home_lower w K m ro u lw (ptr_cap p) | _ => True end) ->
+      (match FileCall.returned_pointer o with Some p => SelectRuntime.home_lower w K m ro u lw (ptr_cap p) | _ => True end) ->
       reports (SelectRuntime.function_lower w) (SelectFileExit.file_result OutsideStep w ge) ge lo c (at_inst (fn x) st locals [] (b_label b) [] (b_jump b) m fuel) u K ro o lw).
     { intros o lw Packet Root v Final Exit M Same Old Regs Low.
       rewrite <- Entry in Packet.
       refine (SelectFileExit.finish OutsideStep w md ge c (context x) _ u K ro arrays Ready Program (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ Skip)) eq_refl _ Release Away Frame Area Pages Links Limit Released Map o v (proj1 Replay) Packet Final Exit M Same Old _).
       - destruct Kept. constructor; assumption.
-      - split; [exact Regs|]. destruct o; try exact I. destruct x0; try exact I. rewrite Low.
+      - split; [exact Regs|]. destruct (FileCall.returned_pointer o); [|exact I]. rewrite Low.
         eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|].
         eapply SelectRetained.private_metadata; [exact Ready|]. intros byte Outside0. split; [apply Same; lia|now rewrite M]. }
     clear Body0. destruct Form as [Form|Wide].
@@ -1517,7 +1547,7 @@ Proof.
            by (split; [reflexivity|exact State]).
          refine (stop_segment c _ u x X (proj1 Lines) (proj2 Lines) Here Map Outer _).
          rewrite Code.
-         destruct (wide_jump _ _ _ _ _ J Wide) as [(half & src & -> & Ret & Sig & Input)|(v & z & k & h & Q & Ret & Sig & Nk & Nh & A & B0)].
+         destruct (wide_jump _ _ _ _ _ J Wide) as [(half & src & -> & Ret & Sig & Input)|[(v & z & k & h & Q & Ret & Sig & Nk & Nh & A & B0)|(front & half & src & z & -> & Ret & Sig & Input & Float)]].
          - rewrite Ret in Reads,Skip,Report |- *.
            destruct (scalar_at x (call_machine c) st locals [] (b_label b) [] (JRet src) m fuel u half (if half then Single else Double) src
              ltac:(destruct half; reflexivity) X Input (fun n d _ => Slot n _ d) ltac:(intros t ->; now left) State Reads) as [y Value].
@@ -1535,7 +1565,29 @@ Proof.
            exact (SelectNumericReturn.numbers md c a ge lo (context x) (fn x) st locals (b_label b) m fuel u
              Area Frame Entry (proj1 Outside) K ro arrays Heap xs k h v z y y' Free Nk Nh Sig Left Right Skip
                (Report (Rets [WInt (SelectNumericReturn.bits k y);WInt (SelectNumericReturn.bits h y')]) 0
-                 ltac:(rewrite Sig; apply SelectFileExit.pair; now apply numeric_packet) I)). }
+                 ltac:(rewrite Sig; apply SelectFileExit.pair; now apply numeric_packet) I)).
+         - rewrite Ret in Path,Skip,Reads,Report,Cells |- *.
+           set (j := JRets (SelectPointerLane.order front src z)) in *.
+           set (k := SelectPointerLane.kind half) in *.
+           pose proof (local_locations ge lo [] (fn x) st locals [] (b_label b) xs [] j m fuel Erased) as Strip.
+           rewrite app_nil_r in Strip.
+           destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u V Plain Keep Env Ready Path Strip Cells) as (_ & _ & Current).
+           destruct (pair_at x (call_machine c) st locals [] (b_label b) [] j m fuel u src X Input State Reads
+             ltac:(intros nm ->; destruct front,z; cbn; auto)) as (addr & lw & cap & Pair & Value & Bound & Root).
+           specialize (Root K ro Current).
+           destruct (scalar_at x (call_machine c) st locals [] (b_label b) [] j m fuel u (SelectNumericReturn.short k) k z
+             ltac:(destruct half; reflexivity) X Float (fun n d _ => Slot n k d)
+             ltac:(intros nm ->; destruct front,src; cbn; auto) State Reads) as [y Number].
+           refine (SelectPointerLane.pointer_lane (functions:=SelectRuntime.function_lower w) md c a ge lo (context x) (fn x) st locals (b_label b) m fuel u
+             Area Frame Entry (proj1 Outside) K ro arrays Heap xs front half src z addr lw cap y Free Sig Pair (Value ge) Bound Number Skip _ _ _).
+           + intros v Change. refine (proj1 (SelectRetained.home_evidence w K m ro v lw cap _)).
+             eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|].
+             exact (SelectRetained.private_metadata _ _ _ _ _ Ready Change).
+           + destruct Root as [Root|(name & -> & Pin & _)]; [|exact Pin].
+             destruct Root as [[Root _]|(root_base & root_obj & _ & _ & _ & -> & _)];
+               [destruct Root as [|root_base root_obj root_found]; [exact I|]|]; unfold Amd64Checks.object_cap; destruct (ro root_base); exact I.
+           + apply Report; [|destruct front; exact Root]. rewrite Sig. destruct front; apply SelectFileExit.pair;
+               first [apply numeric_packet; destruct half; reflexivity|split; [exact I|split; [exact (wrap_range S64 addr)|exact I]]]. }
     assert (Outer : represents md (call_machine c) (at_inst (fn x) st locals [] (b_label b) xs (b_jump b) m fuel) u)
       by (split; [reflexivity|exact State]).
     refine (stop_segment c _ u x X (proj1 Lines) (proj2 Lines) Here Map Outer _). rewrite Code.
