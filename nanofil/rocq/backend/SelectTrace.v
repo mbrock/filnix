@@ -3,7 +3,7 @@
     to find the pointers each caller will need when it resumes. *)
 
 From Stdlib Require Import List String ZArith Lia.
-From Nanofil Require Import Term Syntax Values Memory Semantics.
+From Nanofil Require Import Term Syntax Values Memory Semantics Dominance.
 From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64Step Amd64AuditWorld Amd64Survives
   Amd64StaticUsesLines Located LocatedAllocation LocatedNeed Gimso SelectRep SelectStack SelectRuntime.
@@ -106,33 +106,33 @@ Proof.
     intros q Q. apply Links. now right.
 Qed.
 
-(** The processor may poll just after it copies the incoming values
-    for a block. The proof can account for those copies on either
-    side of the block entry, before the first instruction runs. *)
-Theorem poll_words w md rt c l s v ls origin pl rc :
+(** A getter can call the collector in the middle of a block. The
+    slot itself tells us that the compiler kept this pointer. We
+    need no information about the instructions before the call. *)
+Theorem active_word w md rt c l s v ls origin pl rc which n d :
   let lf := lc_frame l in let f := lf_fn lf in let sy := Abi.module_symbols md in
-  validated md -> plain_module md -> no_dropped_reads md -> ready w md c -> backed c v ->
-  chain md (call_machine c) (lc_callers l) s v ls -> Forall2 (SelectSuspended.caller md rt v) (lc_callers l) ls ->
+  validated md -> ready w md c -> backed c v ->
+  chain md (call_machine c) (lc_callers l) s v ls ->
   limit (call_machine c) - 16 <= stack v <= stack s -> tls v = tls s -> top v <> 0 ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   rc_framed rc = true -> body (function_placement sy f) rc s (lf_store lf) v ->
-  symbol_address rt (origin_label (name_text (fn_name f)) "n") = Some origin ->
-  ((exists label pred, lf_at lf = Enter label pred) \/
-    exists b, In b (fn_blocks f) /\ lf_at lf = Exec (b_label b) (b_insts b) (b_jump b)) ->
-  forall k fr n, nth_error (lf :: map fst (lc_callers l)) k = Some fr -> In (n,P) (function_temps (lf_fn fr)) ->
-    needed (lf_fn fr) (lf_at fr) n -> exists p, nth_error (top v :: ls) k = Some p /\ root_word md rt v origin fr n p.
+  In which ["n";"c"] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some origin ->
+  In (n,P) (function_temps f) -> pm_lower (function_placement sy f) n = HSlot d ->
+  root_word md rt v origin lf n (top v).
 Proof.
-  intros lf f sy Valid Plain Reads Ready Map Chain All Range Thread Head Fn Plan Ctx Framed [Homes Frame] Origin At [|k] fr n AtFrame N Need.
-  - injection AtFrame as <-. assert (Live : In n (materialized f (allocated_blocks pl))).
-    { destruct At as [(label & pred & Point)|(b & B & Point)]; rewrite Point in Need.
-      - exact (SelectDemand.enter_pointer md f pl rc Valid Plain Reads Fn Plan Ctx label pred n Need N).
-      - exact (SelectDemand.block_pointer md f pl rc Valid Plain Reads Fn Plan Ctx b n B Need N). }
-    destruct (SelectRoots.ordinary_lower md f pl rc n Valid Fn Plan Ctx N Live) as (d & Slot & j & Bound & Off).
+    intros lf f sy Valid Ready Map Chain Range Thread Head Fn Plan Ctx Framed [Homes Frame] Kind Origin N Physical.
     assert (Place : function_placement sy f = allocated_placement f pl rc) by (unfold function_placement; now rewrite Plan,Ctx).
+    assert (Live : In n (materialized f (allocated_blocks pl))).
+    { rewrite Place in Physical. cbn [pm_lower allocated_placement] in Physical. unfold lower_home in Physical.
+      destruct (has_home _ _ _) eqn:Has; [|discriminate]. unfold has_home in Has.
+      apply Bool.andb_true_iff in Has as [Kept _]. apply existsb_exists in Kept as (q & Member & Eq).
+      apply name_eqb_true in Eq. now subst q. }
+    destruct (SelectRoots.ordinary_lower md f pl rc n Valid Fn Plan Ctx N Live) as (off & Slot & j & Bound & Off).
+    rewrite Place,Slot in Physical. injection Physical as Eq. subst off.
     rewrite Place in Homes. destruct (Homes n P (HSlot d) N (or_intror (conj eq_refl (eq_sym Slot)))) as (_ & Depth & _ & Bits).
-    exists (top v). split; [reflexivity|]. exists pl,rc,origin,"n",j,s,d.
+    exists pl,rc,origin,which,j,s,d.
     split; [exact Fn|]. split; [exact Plan|]. split; [exact Ctx|].
-    split; [now apply current|]. split; [now left|]. split; [exact Origin|].
+    split; [now apply current|]. split; [exact Kind|]. split; [exact Origin|].
     assert (Top : top v = frame_link rc s).
     { change (top_link v v = frame_link rc s). unfold top_link. rewrite Thread. fold (top_link s v).
       now rewrite (frame_top _ _ _ Frame),Framed. }
@@ -142,7 +142,4 @@ Proof.
     split; [|fold f sy; rewrite Place,Slot; exact Bits].
     pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)). destruct Frame as [_ [SP _]].
     apply (stack_word w md c); try assumption; unfold at_slot in *; lia.
-  - cbn [nth_error] in AtFrame |- *.
-    eapply (suspended_word w md rt c _ _ _ _ origin Valid Plain Reads Ready Map Chain All); try eassumption; [lia|].
-    exact (older_frames _ _ _ _ _ _ _ _ Chain Frame Framed Thread Head).
 Qed.

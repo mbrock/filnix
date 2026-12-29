@@ -72,9 +72,9 @@ Proof.
   destruct (Origins "c" ltac:(simpl; tauto)) as (origin & Catch & Bound).
   pose proof (context_name _ _ _ _ Plan Ctx) as Name.
   assert (Keep : retained_on w md c entry u K ro arrays) by (destruct Kept; now constructor).
-  destruct (prepare_poll w md rt c entry s u ls loc pl rc K ro arrays Valid Plain Reads Ready Honest Map
+  destruct (prepare_poll w md rt c entry s u ls loc "n" pl rc K ro arrays Valid Plain Reads Ready Honest Map
     Chain Parents Member Plan Ctx Test Area Body (entry_aligned _ _ _ _ _ _ _ _ State)
-    ltac:(rewrite Name in Normal; exact Normal) Size ltac:(do 2 eexists; reflexivity) Keep Demand Wait)
+    ltac:(now left) ltac:(rewrite Name in Normal; exact Normal) Size Keep Demand Wait)
     as (small & Retained & Current & Older & Slow).
   refine (poll_edge a hs ge lo (cuts os md) (rep os md (inv w md os a ge)) FileCall.result c curr entry w md
     (start os x) pm rc p "j" d u loc origin s ls st small ro arrays eq_refl Ready Honest

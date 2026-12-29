@@ -64,7 +64,7 @@ Proof.
   - apply IH. intros k. exact (Words (S k)).
 Qed.
 
-Theorem collect_poll w md rt c l s v ls origin pl rc K ro arrays :
+Theorem collect_frame w md rt c l s v ls origin which pl rc K ro arrays :
   let lf := lc_frame l in let f := lf_fn lf in let sy := Abi.module_symbols md in
   let m := lc_mem l in let small := fun b => K b /\ traced w K v origin m b in
   validated md -> plain_module md -> no_dropped_reads md -> ready w md c -> honest w rt -> backed c v ->
@@ -72,26 +72,25 @@ Theorem collect_poll w md rt c l s v ls origin pl rc K ro arrays :
   limit (call_machine c) - 16 <= stack v <= stack s -> tls v = tls s -> top v <> 0 ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   rc_framed rc = true -> body (function_placement sy f) rc s (lf_store lf) v ->
-  symbol_address rt (origin_label (name_text (fn_name f)) "n") = Some origin ->
-  ((exists label pred, lf_at lf = Enter label pred) \/
-    exists b, In b (fn_blocks f) /\ lf_at lf = Exec (b_label b) (b_insts b) (b_jump b)) ->
+  In which ["n";"c"] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some origin ->
   retained_on w md c l v K ro arrays -> demands w md K m ro v lf (get_reg S64 RBP v) [] ->
   Forall2 (waiting w md K m ro v) (lc_callers l) ls ->
   retained_on w md c l v small ro arrays /\ rooted w small v origin m /\
   demands w md small m ro v lf (get_reg S64 RBP v) [] /\ Forall2 (waiting w md small m ro v) (lc_callers l) ls.
 Proof.
-  intros lf f sy m small Valid Plain Reads Ready Honest Map Chain All Range Thread Head Fn Plan Ctx Framed Body Symbol Point Kept Active Suspended.
-  pose proof (poll_words _ _ _ _ _ _ _ _ _ _ _ Valid Plain Reads Ready Map Chain All Range Thread Head Fn Plan Ctx Framed Body Symbol Point) as Words.
+  intros lf f sy m small Valid Plain Reads Ready Honest Map Chain All Range Thread Head Fn Plan Ctx Framed Body Kind Symbol Kept Active Suspended.
+  pose proof (body_frame _ _ _ _ _ Body) as Frame.
   destruct (collecting _ _ _ _ _ _ _ _ origin Kept) as [Retained Roots].
   split; [exact Retained|]. split; [exact Roots|]. split.
   - apply SelectRoots.traced_demands; [exact Active|]. intros n d Class Need _ Slot.
-    destruct (Words O _ n eq_refl Class Need) as (p & Position & Root). injection Position as <-.
+    pose proof (active_word w md rt c l s v ls origin pl rc which n d Valid Ready Map Chain Range Thread Head Fn Plan Ctx Framed Body Kind Symbol Class Slot) as Root.
     pose proof (traced_word _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Ready Honest Kept Root Plan Ctx Slot) as Trace.
-    pose proof (body_frame _ _ _ _ _ Body) as Frame.
     assert (Top : top v = frame_link rc s).
     { change (top_link v v = frame_link rc s). unfold top_link. rewrite Thread. fold (top_link s v).
       now rewrite (frame_top _ _ _ Frame),Framed. }
     replace (get_reg S64 RBP v) with (top v + cx_base (rc_cx rc)); [exact Trace|].
     rewrite Top,(proj1 Frame). unfold frame_link,at_slot. lia.
-  - eapply waiting_slots; [exact Ready|exact Honest|exact Kept|exact Suspended|]. intros k. exact (Words (S k)).
+  - eapply waiting_slots; [exact Ready|exact Honest|exact Kept|exact Suspended|].
+    apply (suspended_word w md rt c _ _ _ _ origin Valid Plain Reads Ready Map Chain All); [lia|].
+    exact (older_frames _ _ _ _ _ _ _ _ Chain Frame Framed Thread Head).
 Qed.

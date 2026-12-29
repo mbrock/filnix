@@ -37,7 +37,7 @@ Proof.
   - unfold published,cache_pair,accessible,word_at in *. now rewrite B,M.
 Qed.
 
-Theorem prepare_poll w md rt c l s u ls loc pl rc K ro arrays :
+Theorem prepare_poll w md rt c l s u ls loc which pl rc K ro arrays :
   let outer := call_machine c in let lf := lc_frame l in let f := lf_fn lf in let sy := Abi.module_symbols md in
   let pm := function_placement sy f in let m := lc_mem l in
   let arg := fun h => set_reg S64 RSI loc (tested u (tls outer) h) in
@@ -45,8 +45,7 @@ Theorem prepare_poll w md rt c l s u ls loc pl rc K ro arrays :
   chain md outer (lc_callers l) s u ls -> Forall2 (SelectSuspended.caller md rt u) (lc_callers l) ls ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   SelectPollFrame.check pm rc = true -> exit_area rc s u -> body pm rc s (lf_store lf) u -> stack s mod 16 = 8 ->
-  symbol_address rt (origin_label (name_text (fn_name f)) "n") = Some loc -> 0 <= loc < size_modulus S64 ->
-  (exists label pred, lf_at lf = Enter label pred) ->
+  In which ["n";"c"] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some loc -> 0 <= loc < size_modulus S64 ->
   retained_on w md c l u K ro arrays -> demands w md K m ro u lf (get_reg S64 RBP u) [] ->
   Forall2 (waiting w md K m ro u) (lc_callers l) ls ->
   exists small, retained_on w md c l u small ro arrays /\
@@ -56,7 +55,7 @@ Theorem prepare_poll w md rt c l s u ls loc pl rc K ro arrays :
     rooted w small v (reg64_at v RSI) m /\ effective_address (mkAddress RBP (eight - cx_base (rc_cx rc))) v = p /\
     stack v <= p /\ p + 8 <= stack s /\ (stack outer + 8 <= tls outer \/ tls outer + 24 <= stack v) /\ accessible S64 p outer = true.
 Proof.
-  intros outer lf f sy pm m arg Valid Plain Reads Ready Honest Map Chain Parents Fn Plan Ctx Test Area Body Align Symbol Range At Keep Active Wait.
+  intros outer lf f sy pm m arg Valid Plain Reads Ready Honest Map Chain Parents Fn Plan Ctx Test Area Body Align Kind Symbol Range Keep Active Wait.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & TLS).
   set (v := arg (fun _ => false)).
   assert (Frame : forall h, body pm rc s (lf_store lf) (arg h)).
@@ -71,8 +70,8 @@ Proof.
   assert (All : Forall2 (SelectSuspended.caller md rt v) (lc_callers l) ls).
   { eapply SelectSuspended.keep_callers; [exact Chain|exact Parents|intros; reflexivity]. }
   assert (Framed : rc_framed rc = true) by (unfold SelectPollFrame.check in Test; rewrite !andb_true_iff in Test; tauto).
-  destruct (collect_poll w md rt c l s v ls loc pl rc K ro arrays Valid Plain Reads Ready Honest Map Later All
-    ltac:(lia) Thread NZ Fn Plan Ctx Framed (Frame _) Symbol (or_introl At)
+  destruct (collect_frame w md rt c l s v ls loc which pl rc K ro arrays Valid Plain Reads Ready Honest Map Later All
+    ltac:(lia) Thread NZ Fn Plan Ctx Framed (Frame _) Kind Symbol
     (retained_change _ _ _ _ _ v _ _ _ Ready Keep eq_refl ltac:(intros; split; reflexivity))
     (same_demands _ _ _ _ _ u v _ eq_refl eq_refl eq_refl Active)
     (waiting_change _ _ _ _ _ u _ _ _ _ v m Chain Wait eq_refl ltac:(intros; split; reflexivity) ltac:(intros; reflexivity)))
