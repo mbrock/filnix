@@ -138,7 +138,7 @@ Proof.
     apply filter_In in Member as [Member _]. apply FreshBase. rewrite <- E. now apply in_map.
 Qed.
 
-Lemma run ge c d : OpenIR.open_reachable OpenIR.E_safe ge c d -> active c -> active d.
+Lemma run ge c d : OpenIR.open_reachable LinkedIR.E_boundary ge c d -> active c -> active d.
 Proof.
   induction 1; auto. destruct H as [c d S|c site xs o m e Site Args Eff Bind].
   - destruct S; [eapply next|eapply allocate]; eassumption.

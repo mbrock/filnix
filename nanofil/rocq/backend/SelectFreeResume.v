@@ -13,10 +13,10 @@ From Backend Require SelectRuntime SelectMap.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem resume_free w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p m t entry parent pl rc ls K ro arrays pc :
+Theorem resume_free {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p m t entry parent pl rc ls K ro arrays pc :
   let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in
   let st := refresh (lf_store lf) t in let next := resume_at l site m st in let links := frame_link rc parent :: ls in
-  program_ok md ge -> SelectRuntime.ready w md c -> reached md ge c l -> open_replay E_safe md ge c l ->
+  program_ok md ge -> SelectRuntime.ready w md c -> reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   frame_ready l -> local_objects f = [] -> call_at l site -> site_result site = CVoid -> invocation md ge l site src p ->
   free_res (WPtr p) (lc_mem l) = Some (ok,m) -> objects_fit (m_regions m) -> freed_empty (m_regions m) ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
@@ -30,8 +30,8 @@ Proof.
     Chain Size Saved Heap Slots Lock Clear.
   pose proof Program as (V & Normal & Reads & Env).
   pose proof (continued _ _ _ _ _ _ t m Site Free) as Step. fold lf st next in Step.
-  pose proof (located_core E_safe _ _ _ _ Step) as Open.
-  split; [reflexivity|]. split; [reflexivity|]. exists m,st. split; [exact Open|]. split.
+  pose proof (located_core LinkedIR.E_boundary _ _ _ _ Step) as Open.
+  split; [reflexivity|]. split; [reflexivity|]. exists m,st. split; [now apply located_core|]. split.
   { destruct Reach as (fuel & init & first & Neg & Start & Path). exists fuel,init,first. split; [exact Neg|].
     split; [exact Start|eapply rt_trans; [exact Path|now apply rt_step]]. }
   split.

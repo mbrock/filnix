@@ -14,7 +14,7 @@ From Backend Require Amd64IntegerPair.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem store_payload {functions : FileCall.table} md {rt code} (a : addresses rt code) hs ge cut rep c f rc st last locals cs b ins
+Theorem store_payload {OutsideStep : OpenIR.effect} {functions : FileCall.table} md {rt code} (a : addresses rt code) hs ge cut rep c f rc st last locals cs b ins
     locs rest j m fuel u v K ro arrays lw cap p raw n al q base off d w k z pc s links :
   let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b ins j m fuel in

@@ -112,7 +112,7 @@ Proof.
     exact (reload a c lo l s Bounds rc u e false "rax"%string "eax"%string RAX (Slots e HP) BP eq_refl eq_refl).
 Qed.
 
-Theorem clear_payload {functions : FileCall.table} w md os {rt} (a : addresses rt (output_lines os)) hs ge rep x c s st last locals cs b ins
+Theorem clear_payload {OutsideStep : OpenIR.effect} {functions : FileCall.table} w md os {rt} (a : addresses rt (output_lines os)) hs ge rep x c s st last locals cs b ins
     locs rest j m fuel u K ro arrays p d aux addr base obj q val block index pc :
   let f := fn x in let rc := context x in let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b ins j m fuel in

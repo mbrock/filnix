@@ -46,6 +46,7 @@ Definition copy_lines rc dest exc retok finish :=
   [ins "test" "b" [imm 1;reg "al"];ins0 "jnz" [sym exc]] ++ rgeneric_results rc need cells retok ++ [label finish].
 
 Section Copy.
+Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (c : function_call)
   (ge : genv) (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop)
   (functions : FileCall.table) (md : Syntax.module) (f : func) (st : store) (b : name) (j : jump)

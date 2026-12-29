@@ -15,7 +15,7 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma fast_prefix w md os {rt} (a : addresses rt (output_lines os)) ge hs c s l next u pl rc d p n base sig entry
+Lemma fast_prefix {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s l next u pl rc d p n base sig entry
     pc b idx (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let f := lf_fn (lc_frame l) in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let lines := prefix rc b idx p sig in let last := (pc + List.length lines)%nat in

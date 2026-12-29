@@ -23,7 +23,7 @@ Proof.
   change (LocatedMemory.canonical_memory (c_mem (mkConfig fr [] (call_memory c) fuel))) in Bytes.
   clear -Steps Bytes Env. induction Steps; auto. destruct H as [src dst S|src site xs o m e Site Args Safe Bind].
   - eapply LocatedMemory.memory_step; eassumption.
-  - destruct Safe as (? & ? & ? & ? & ? & ? & _ & _ & _ & _ & Mem & _). exact Mem.
+  - exact (LinkedIR.bytes_ok _ _ _ _ Safe).
 Qed.
 
 (** The caller records the line after the call and the locations that

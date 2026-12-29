@@ -151,7 +151,7 @@ End Tail.
 (** The failure branch stays inside the current segment until the
     reporter stops. The IR may have stepped past a [[flight]] to reach
     the failing check, but the check itself must produce this trap. *)
-Theorem failure_segment {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
+Theorem failure_segment {OutsideStep : OpenIR.effect} {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
     w c l last v u K ro arrays cap n r al why entry :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> link_ok (context x) = true ->

@@ -117,6 +117,7 @@ Qed.
     changing any register that the initializer needs. *)
 
 Section Cold.
+Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (ge : genv) (lo : layout)
   (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop)
   (c : function_call) (l : lconfig).
@@ -560,6 +561,7 @@ Proof.
 Qed.
 
 Section Initialize.
+Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (ge : genv) (lo : layout)
   (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop)
   (c : function_call) (l : lconfig) (w : world) (md : Syntax.module).
@@ -822,7 +824,7 @@ Proof.
   - intros p o Link. apply read_at_agree. intros i R. apply Bytes. right. specialize (Bounds _ _ Link). lia.
 Qed.
 
-Theorem cold_getter {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut rep c l w md K ro arrays n g flag align items pc u :
+Theorem cold_getter {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut rep c l w md K ro arrays n g flag align items pc u :
   let d := LocalData (name_text n) flag align items in let s := call_machine c in
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   let rs := rev' (snd (payload_items items 0 [])) in let b := payload_base g in

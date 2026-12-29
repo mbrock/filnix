@@ -304,7 +304,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectAuxSlot SelectPairWrite SelectShadowWrite SelectClearShadow SelectRootedReload \
   SelectClearForm SelectClearStep SelectClearTrace SelectClearAfter SelectClearPayload SelectClearSegment SelectClear \
   SelectShadowKeep SelectPointerLive SelectPointerDemand SelectPointerFrame SelectPointerSegment SelectPointerLoad \
-  LocatedReplay LocatedReuse LocatedForward OpenIR SelectLocalFrame OpenLocated OpenReplay OpenSoundness OpenExample \
+  LocatedReplay LocatedReuse LocatedForward OpenIR LinkedIR LinkedRows SelectLocalFrame OpenLocated OpenReplay OpenSoundness OpenExample \
   SelectImportPacket SelectWideImport SelectImport SelectThunkExit SelectImportFrame SelectImportLive SelectImportResult SelectImportRoots \
   SelectImportResume SelectImportEntry SelectImportExit SelectOutsideCall SelectImportExample \
   SelectNine SelectLinkExample SelectStubSave SelectStubFrame SelectStubPrefix SelectStubRun \

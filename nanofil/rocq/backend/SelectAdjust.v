@@ -159,7 +159,7 @@ Qed.
 (** No instruction in the address calculation calls a helper. The
     next cut therefore follows the last move, even when the source
     contains location markers between the two instructions. *)
-Theorem run_adjust w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_adjust {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   validated md -> force_pieces (module_code_allocated md) = Some os ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
   linked_family w md os a ge hs fam_adjust.

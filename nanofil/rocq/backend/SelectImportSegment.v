@@ -14,11 +14,12 @@ Import ListNotations.
 Local Open Scope nat_scope.
 
 Section Segment.
+Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (c : function_call) (ge : genv) (lo : layout)
   (cut : nat -> bool) (rel : function_call -> lconfig -> nat -> machine -> Prop)
   (result : function_call -> procedure_exit -> machine -> outcome -> Memory.mem -> Prop).
 
-Definition advance l pc v := exists next, open_lreachable E_safe ge lo l next /\
+Definition advance l pc v := exists next, open_lreachable OutsideStep ge lo l next /\
   segment FileCall.owned result a hs ge lo cut rel c (cut pc) next pc v.
 
 Lemma before_result lines pc l v post :
@@ -51,6 +52,7 @@ Qed.
 End Segment.
 
 Section Return.
+Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc) (c : function_call).
 Let result := FileCall.result (SelectRuntime.function_lower w).

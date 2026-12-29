@@ -26,7 +26,7 @@ From Backend Require Abi Regs Layout EmitData Amd64Checks Amd64Compiled Amd64Aud
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Nanofil Require Validate.
 From Backend Require Import Located LocatedAllocation.
-From Backend Require OpenIR OpenLocated LocatedMemory SelectTotal SelectNames.
+From Backend Require LinkedIR OpenIR OpenLocated LocatedMemory SelectTotal SelectNames.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -153,6 +153,15 @@ Definition amd64_can_step {runtime assembly} (addrs : line_addresses runtime ass
   forall op suffix args, nth_error assembly pc = Some (Ins op suffix args) ->
     forall h, exists act v, file_step addrs h pc (Ins op suffix args) state = Some (act,v).
 
+(** The outside relation describes how a function that this file does
+    not define can change the IR state. The safety guarantee depends on
+    that choice because the caller can use any [[capability]] the relation
+    lets it receive. [OpenIR.E_safe] describes a library by its contract,
+    while [LinkedIR.E_link] follows actual runs in other files when the
+    linker supplies their validated definitions. *)
+Section Outside.
+Context (E : OpenIR.effect).
+
 (** An IR run may call a function that this file does not define.
     The caller may also reach that function through a pointer that
     passed its function check. We model only normal returns from such
@@ -165,12 +174,12 @@ Definition amd64_can_step {runtime assembly} (addrs : line_addresses runtime ass
 
     If no run reaches an outside call, [closed_ir_runs] shows that the
     ordinary IR steps reach exactly the same configurations. *)
-Definition ir_runs environment := OpenIR.open_reachable OpenIR.E_safe environment.
+Definition ir_runs environment := OpenIR.open_reachable E environment.
 
 Lemma closed_ir_runs ge c c' :
   (forall d site, reachable ge c d -> ~ OpenIR.open_site ge d site) ->
   (ir_runs ge c c' <-> reachable ge c c').
-Proof. exact (OpenIR.closed_reachable OpenIR.E_safe ge c c'). Qed.
+Proof. exact (OpenIR.closed_reachable E ge c c'). Qed.
 
 (** A finished call records the memory at the final IR configuration.
     Negative fuel lets the call run without a block limit. *)
@@ -304,11 +313,11 @@ Hypothesis covered_allocates : forall program,
     register allocator's own checks and the layout of the frame. *)
 Lemma allocation : forall program,
   validated program -> covered program ->
-  OpenLocated.open_allocation_sound OpenIR.E_safe program (layout_of program).
+  OpenLocated.open_allocation_sound E program (layout_of program).
 Proof.
   intros program Valid Covered.
   destruct (covered_allocates program Covered) as (Plain & Reads).
-  exact (OpenLocated.open_allocated_sound OpenIR.E_safe program Valid Plain Reads).
+  exact (OpenLocated.open_allocated_sound E program Valid Plain Reads).
 Qed.
 
 (** The emitted lines implement the located program under a runtime
@@ -317,7 +326,7 @@ Hypothesis selection : forall program assembly runtime (addrs : line_addresses r
     clobbers environment,
   validated program -> covered program -> compiles_to_amd64 program assembly ->
   environment_of program runtime environment -> honest runtime -> linked runtime assembly addrs program environment ->
-  inhabited (SelectFile.selected (fun call => ready program call /\ returns_outside addrs call /\
+  inhabited (SelectFile.selected (OutsideStep:=E) (fun call => ready program call /\ returns_outside addrs call /\
                sites runtime assembly addrs program call)
                owned result addrs clobbers environment (layout_of program)).
 
@@ -452,6 +461,13 @@ Proof.
 Qed.
 
 End Gimso.
+End Outside.
+
+(** A library without a compiled body uses the capability contract. *)
+Definition GIMSO_library := GIMSO OpenIR.E_safe.
+
+(** The same contract determines which library outcomes the caller can observe. *)
+Definition partial_correctness_library := partial_correctness OpenIR.E_safe.
 
 (** Validation alone cannot guarantee that the backend accepts each
     instruction or gives distinct labels to distinct blocks. These

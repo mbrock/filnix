@@ -14,6 +14,7 @@ Local Open Scope list_scope.
 Local Open Scope nat_scope.
 
 Section Tail.
+Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (c : function_call)
   (ge : genv) (lo : layout) (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop)
   (functions : FileCall.table) (l : lconfig).

@@ -27,7 +27,7 @@ Proof.
   unfold rlower_load,lower_load,slot_load,with_slot. destruct (slot _ _); reflexivity.
 Qed.
 
-Theorem clear_segment {functions : FileCall.table} w md os {rt} (a : addresses rt (output_lines os)) hs ge rep x c s st locals cs b lead locs
+Theorem clear_segment {OutsideStep : OpenIR.effect} {functions : FileCall.table} w md os {rt} (a : addresses rt (output_lines os)) hs ge rep x c s st locals cs b lead locs
     trail rest j m fuel u K ro arrays p addr d aux cap q n block index pc side prior :
   let f := fn x in let rc := context x in let lo := layout_of md in let pm := lo_place lo f in
   let raw := RawStorePointer 0 n (Tmp q) Validate.store_effects in

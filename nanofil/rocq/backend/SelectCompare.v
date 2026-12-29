@@ -359,6 +359,7 @@ Qed.
     The site proof must identify the pending instruction, supply the
     values of its live inputs and locate its successor in the file. *)
 Section Sites.
+Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (outputs : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines outputs)) (ge : genv).
 

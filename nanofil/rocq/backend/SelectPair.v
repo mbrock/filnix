@@ -60,7 +60,7 @@ Qed.
 (** The first binding can use several lines. Until its last line
     finishes, each memory operand belongs to the same located state.
     The comparison starts at the very next line, without a cut. *)
-Lemma finish_trace {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :
+Lemma finish_trace {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut inv c in
   lines <> [] -> trace a c lo l lines u post -> placed_at code pc lines ->
   (forall j, (pc < j <= pc + List.length lines)%nat -> cut j = false) ->
@@ -78,7 +78,7 @@ Proof.
     intro Start. apply Reach. eapply reaches_step; eassumption.
 Qed.
 
-Lemma run_trace_from {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :
+Lemma run_trace_from {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut inv c in
   trace a c lo l lines u post -> placed_at code pc lines ->
   (forall j, (pc < j <= pc + List.length lines)%nat -> cut j = false) ->
@@ -90,7 +90,7 @@ Proof.
   intros v Done Reach. exists l. split; [apply rt_refl|exact (End v Done Reach)].
 Qed.
 
-Lemma run_trace {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :
+Lemma run_trace {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut inv c in
   trace a c lo l lines u post -> placed_at code pc lines ->
   (forall j, (pc < j <= pc + List.length lines)%nat -> cut j = false) ->
@@ -131,7 +131,7 @@ Qed.
 (** The processor can reload either operand before setting the flags.
     Only the final flags decide the branch. The located machine records
     the comparison result and consumes it before either edge runs. *)
-Lemma compare_run {functions : FileCall.table} md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn st locals cs b locs d t f m fuel
+Lemma compare_run {OutsideStep : OpenIR.effect} {functions : FileCall.table} md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn st locals cs b locs d t f m fuel
     half cc suffix x y u vx vy next jt jf initial prefix :
   let lo := layout_of md in let pm := lo_place lo fn in
   let i := Let d W (Cmp cc (int_class half)) [x;y] in
@@ -178,7 +178,7 @@ Qed.
 (** RAX holds the first result, even when the comparison reads only
     its low word. The located machine reads the other operand after
     the first binding, just as it would without fusion. *)
-Lemma pair_route {functions : FileCall.table} md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn st locals cs b mid locs d t f m fuel
+Lemma pair_route {OutsideStep : OpenIR.effect} {functions : FileCall.table} md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn st locals cs b mid locs d t f m fuel
     half cc suffix n y u next jt jf initial k o args value :
   let lo := layout_of md in let pm := lo_place lo fn in
   let i := Let n k o args in let cmp := Let d W (Cmp cc (int_class half)) [Tmp n;y] in
@@ -460,7 +460,7 @@ Definition pair_ok pm rc q k o args half y :=
   SelectHomes.same_home (pm_home pm q) (HGhost q false) && declares pm q k &&
   prefix_ok pm rc k o args && source_ok pm rc half y.
 
-Lemma checked_route {functions : FileCall.table} md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn st locals cs b xs d t f m fuel
+Lemma checked_route {OutsideStep : OpenIR.effect} {functions : FileCall.table} md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn st locals cs b xs d t f m fuel
     half cc suffix n y u next jt jf k o args :
   let lo := layout_of md in let pm := lo_place lo fn in
   let jump := JBranch (Tmp d) t f in let initial := cursor fn st locals cs b xs jump m fuel in

@@ -17,7 +17,7 @@ From Backend Require Amd64NativeReuseSetup.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem pointer_segment {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c entry
+Theorem pointer_segment {OutsideStep : OpenIR.effect} {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c entry
     st locals cs b leading gap locs trailing rest j m fuel u p v off delta amount cap pc
     ptr q d dest index K ro arrays side prior :
   let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in

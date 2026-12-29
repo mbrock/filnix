@@ -52,7 +52,7 @@ Proof.
   exists cap,K,ro,arrays. auto.
 Qed.
 
-Theorem run_span w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_span {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   SelectRuntime.honest w rt ->
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->

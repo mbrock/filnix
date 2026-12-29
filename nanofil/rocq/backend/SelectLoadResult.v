@@ -59,7 +59,7 @@ Proof.
   split; [now right|exact Data].
 Qed.
 
-Theorem payload_segment {functions : FileCall.table} md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st last locals cs b ins
+Theorem payload_segment {OutsideStep : OpenIR.effect} {functions : FileCall.table} md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st last locals cs b ins
     locs rest j m fuel u v x cap n rights al q base off d t k z pc :
   let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b ins j m fuel in

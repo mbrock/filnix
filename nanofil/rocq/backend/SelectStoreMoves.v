@@ -22,6 +22,7 @@ Definition lower_form rc s u v := match v with
   | Global _ => False end.
 
 Section Steps.
+Context {OutsideStep : OpenIR.effect}.
 Context {rt os} (a : addresses rt (output_lines os)) (hs : nat -> nat -> havoc) (ge : genv)
   (md : Syntax.module) (rep : function_call -> lconfig -> nat -> machine -> Prop) (c : function_call) (l : lconfig).
 Let code := output_lines os.

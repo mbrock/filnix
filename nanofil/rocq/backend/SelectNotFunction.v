@@ -162,7 +162,7 @@ End Guard.
 
 (** The three branches reach the same reporter. No jump passes a
     return point, and the reporter cannot resume the caller. *)
-Theorem rejected_call {functions : FileCall.table} md os x {rt} (a : addresses rt (output_lines os))
+Theorem rejected_call {OutsideStep : OpenIR.effect} {functions : FileCall.table} md os x {rt} (a : addresses rt (output_lines os))
     hs c ge lo l u pc after :
   let fail := special_label (rc_cx (context x)) "notfn" in let lines := function_check fail in
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->

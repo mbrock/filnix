@@ -32,6 +32,7 @@ Definition destination code last (dst : option target) j :=
   end.
 
 Section Contracts.
+Context {OutsideStep : OpenIR.effect}.
 Context (owned : function_call -> mem -> machine -> Z -> Z -> rights -> Prop)
   (result : function_call -> procedure_exit -> machine -> outcome -> mem -> Prop).
 Section Run.
@@ -172,7 +173,7 @@ End Contracts.
 
 Notation fragment := (fragment_with FileCall.owned).
 Notation implements := (implements_with FileCall.owned).
-Definition position_segment := position_segment_with FileCall.owned.
+Definition position_segment {OutsideStep : OpenIR.effect} := position_segment_with FileCall.owned.
 
 (** Pointer arithmetic can copy a [[capability]] to another slot.
     It cannot grant access to a new object. A null pointer grants

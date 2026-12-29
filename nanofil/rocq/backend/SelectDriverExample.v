@@ -12,6 +12,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
 From Backend Require SelectGate SelectSegmentsExample SelectFileExample Fuse SelectHomes.
 From Nanofil Require IRNotation.
 Import ListNotations.
+#[local] Existing Instance OpenIR.E_safe.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -188,15 +189,15 @@ Proof.
   - destruct (covered_allocates md eq_refl) as [P R]. refine (conj P (conj R _)). vm_compute. reflexivity.
 Qed.
 
-Theorem gate_safe : memory_safe honest FileCall.ready FileCall.owned closed_link closed_sites md code.
+Theorem gate_safe : memory_safe OpenIR.E_safe honest FileCall.ready FileCall.owned closed_link closed_sites md code.
 Proof.
-  exact (GIMSO SelectGate.covered honest FileCall.ready FileCall.owned (FileCall.result (fun _ => None))
+  exact (GIMSO_library SelectGate.covered honest FileCall.ready FileCall.owned (FileCall.result (fun _ => None))
     closed_link closed_sites covered_allocates gate_selection md code SelectGate.validated eq_refl builds).
 Qed.
 
-Theorem gate_outcomes : preserves_outcomes honest FileCall.ready (FileCall.result (fun _ => None)) closed_link closed_sites md code.
+Theorem gate_outcomes : preserves_outcomes OpenIR.E_safe honest FileCall.ready (FileCall.result (fun _ => None)) closed_link closed_sites md code.
 Proof.
-  exact (partial_correctness SelectGate.covered honest FileCall.ready FileCall.owned (FileCall.result (fun _ => None))
+  exact (partial_correctness_library SelectGate.covered honest FileCall.ready FileCall.owned (FileCall.result (fun _ => None))
     closed_link closed_sites covered_allocates gate_selection md code SelectGate.validated eq_refl builds).
 Qed.
 
@@ -309,13 +310,13 @@ Proof.
            split; [reflexivity|]. split; [now left|reflexivity].
 Qed.
 
-Theorem loop_safe : memory_safe honest FileCall.ready FileCall.owned closed_link closed_sites program assembly.
+Theorem loop_safe : memory_safe OpenIR.E_safe honest FileCall.ready FileCall.owned closed_link closed_sites program assembly.
 Proof.
   assert (Alloc : forall m, m = program -> plain_module m /\ no_dropped_reads m).
   { intros m ->. split.
     - intros g [E|[]]. injection E as <-. reflexivity.
     - intros g p r bs b i [E|[]]. injection E as <-. intros _ _ _ [<-|[<-|[]]]; intros []. }
-  refine (GIMSO (fun m => m = program) honest FileCall.ready FileCall.owned (FileCall.result (fun _ => None))
+  refine (GIMSO_library (fun m => m = program) honest FileCall.ready FileCall.owned (FileCall.result (fun _ => None))
     closed_link closed_sites Alloc _ program assembly valid_spin eq_refl _).
   - intros m text rt a hs ge V -> Built Env Honest Link.
     refine (driver branches honest FileCall.ready FileCall.owned (FileCall.result (fun _ => None)) closed_link closed_sites program _ text rt a hs ge V _ Built Env Honest Link).

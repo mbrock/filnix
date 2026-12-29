@@ -45,7 +45,7 @@ Qed.
 
 (** The getter returns the lower bound in RDX. The ordinary pointer
     moves expect it in RCX, so the caller copies it there first. *)
-Theorem getter_moves {functions : FileCall.table} md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st
+Theorem getter_moves {OutsideStep : OpenIR.effect} {functions : FileCall.table} md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st
     locals cs b lead locs rest j m fuel t d n off pc x cap :
   let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b (lead ++ Let d P Copy [Global n] :: locs ++ rest) j m fuel in

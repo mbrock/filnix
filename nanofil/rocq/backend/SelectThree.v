@@ -124,7 +124,7 @@ Proof.
   - rewrite Z.mul_comm. apply (multiply a c lo l half dst (FromSlot off') _ _ u Imm Fit). intros i H. injection H as <-. now exists rc.
 Qed.
 
-Theorem run_three w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Theorem run_three {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->

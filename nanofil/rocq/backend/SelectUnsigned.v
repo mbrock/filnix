@@ -37,6 +37,7 @@ Definition lane_ready u p y v := unchanged u v RAX /\ read_lane p XMM0 v = y.
 Definition signed_ready u x v := unchanged u v RAX /\ signed_at S64 (regs v RAX) = x.
 
 Section Convert.
+Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (c : function_call) (lo : layout) (l : lconfig).
 
 Lemma halve_trace u v x : delivered u RAX x v -> 2^63 <= x < 2^64 ->
@@ -145,7 +146,7 @@ Lemma unsigned_emitted rc b idx p arg d :
     unsigned_lines rc b (Text.decimal idx) p arg ++ rstore_key rc "rax" (KTmp d).
 Proof. destruct p; reflexivity. Qed.
 
-Theorem run_unsigned w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_unsigned {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->

@@ -15,7 +15,7 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Theorem getter_call_run {functions : FileCall.table} {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo hs rep l pc u
+Theorem getter_call_run {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo hs rep l pc u
     w md K ro arrays n (remote : bool) :
   let code := output_lines outputs in let cut := cuts outputs md in let s := call_machine c in
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in

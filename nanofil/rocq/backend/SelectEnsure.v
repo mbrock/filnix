@@ -12,6 +12,7 @@ Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
 Section Ensure.
+Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (ge : genv) (lo : layout)
   (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop)
   (c : function_call) (l : lconfig).

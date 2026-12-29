@@ -17,6 +17,7 @@ Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
 Section Branch.
+Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (c : function_call) (lo : layout) (l : lconfig)
   (hs : nat -> nat -> havoc) (ge : genv) (cut : nat -> bool)
   (rep : function_call -> lconfig -> nat -> machine -> Prop).

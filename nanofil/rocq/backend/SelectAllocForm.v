@@ -127,7 +127,7 @@ Definition arguments al v := if al >=? sixteen then set_reg S64 RDX al v else v.
 
 (** The aligned allocator takes its third argument in EDX. The validator
     limits alignment to 4096 bytes, so the move preserves the full value. *)
-Lemma alignment_move {functions : FileCall.table} {rt code} (a : addresses rt code) c lo ge hs cut rep l pc v al tail :
+Lemma alignment_move {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt code} (a : addresses rt code) c lo ge hs cut rep l pc v al tail :
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   al <= 4096 -> amd64_reaches a c (S (S pc)) v -> cut (S (S (S pc))) = false ->
   placed_at code (S (S pc)) ((if al >=? sixteen then [ins "mov" "l" [imm al; reg "edx"]] else []) ++ tail) ->
@@ -147,7 +147,7 @@ Qed.
 
 (** The first move does not change the stack address of the second
     move's source. Neither argument register holds a temporary. *)
-Theorem alloc_setup {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) ge hs rep c pc u
+Theorem alloc_setup {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) ge hs rep c pc u
     w md K ro arrays s l pl rc n src d al :
   let sy := Abi.module_symbols md in let f := lf_fn (lc_frame l) in let pm := function_placement sy f in
   let thread := tls (call_machine c) in let t := set_reg S64 RDI thread (set_reg S64 RSI (read_input S64 src u) u) in

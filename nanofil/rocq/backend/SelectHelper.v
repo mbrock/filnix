@@ -16,7 +16,7 @@ Local Open Scope Z_scope.
 
 (** The helper contract controls the result. The call instruction
     itself needs permission to save the return address. *)
-Theorem borrowed_line {functions : FileCall.table} w md {rt code} (a : addresses rt code) hs ge lo cut rep c l pc v name :
+Theorem borrowed_line {OutsideStep : OpenIR.effect} {functions : FileCall.table} w md {rt code} (a : addresses rt code) hs ge lo cut rep c l pc v name :
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   SelectRuntime.ready w md c -> honest w rt ->
   amd64_reaches a c pc v -> nth_error code pc = Some (ins0 "call" [plt name]) ->
@@ -50,7 +50,7 @@ Proof.
       unfold runtime_stop in Step. rewrite Halt in Step. rewrite Step. apply Stop. eapply stop_ok; eassumption.
 Qed.
 
-Theorem helper_line {functions : FileCall.table} w md {rt code} (a : addresses rt code) hs ge lo cut rep c l pc v name :
+Theorem helper_line {OutsideStep : OpenIR.effect} {functions : FileCall.table} w md {rt code} (a : addresses rt code) hs ge lo cut rep c l pc v name :
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
   amd64_reaches a c pc v -> nth_error code pc = Some (ins0 "call" [plt name]) ->

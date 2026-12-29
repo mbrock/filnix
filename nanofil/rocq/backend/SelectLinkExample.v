@@ -22,7 +22,7 @@ Definition a := link fallback.
 Definition input := zero.
 Definition call := mkFunctionCall (symbol spec) SelectStubExample.Body.outer [WInt 0] ArenaEntry.m input.
 
-Lemma implementation : honest_imports model (runtime fallback) a env table md.
+Lemma implementation : honest_imports OpenIR.E_safe model (runtime fallback) a env table md.
 Proof.
   intros origin site b xs m pc u F thread D (Resolved & Here & (out & Jump) & K & _ & Wire & Valid & Enter & _).
   cbn zeta. intro Reg.
@@ -40,7 +40,7 @@ Proof.
   - pose proof (deliver model F impl xs m (push_address u (sample_address 167))
       ltac:(intros v t m0 [Empty Keep] B M; split; [split; [exact Empty|intros x H; rewrite B,M; now apply Keep]|exact Empty])
       Valid Enter thread D Reg) as Return. rewrite K in Return. exact Return.
-  - apply effect_nine; [|symmetry; exact Result].
+  - apply LinkedIR.accept_library, effect_nine; [|symmetry; exact Result].
     destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Canon & _). exact Canon.
 Qed.
 
@@ -135,7 +135,7 @@ Qed.
 
 Theorem imported_return : validated md /\ compiles_to_amd64 md code /\ honest model (runtime fallback) /\
   environment_of md (runtime fallback) env /\
-  ready_at_link model md call a /\ returns_outside a call /\ SelectImport.links model table (runtime fallback) code a md env /\
+  ready_at_link model md call a /\ returns_outside a call /\ SelectImport.links OpenIR.E_safe model table (runtime fallback) code a md env /\
   exists t, amd64_stops a call (Procedure (Returned 0)) t /\ get_reg S64 RDX t = 9.
 Proof.
   split; [vm_compute; reflexivity|]. split; [eexists; vm_compute; easy|]. split; [apply linked|].
@@ -163,12 +163,12 @@ Qed.
 Example imported_safe :
   (exists t, amd64_stops a call (Procedure (Returned 0)) t /\ get_reg S64 RDX t = 9) /\
   forall pc v, amd64_reaches a call pc v -> recognised code pc /\ amd64_can_step a pc v /\
-    exists ir, ir_reaches env call ir /\ forall access, amd64_attempts a pc v access ->
+    exists ir, ir_reaches OpenIR.E_safe env call ir /\ forall access, amd64_attempts a pc v access ->
       owns FileCall.owned (runtime fallback) code call ir v access \/ capability_permits ir access.
 Proof.
   destruct imported_return as (V & Built & Honest & Env & [Entry Sites] & Outside & Link & Returned).
   split; [exact Returned|]. intros pc v Reach.
-  exact (SelectFamilies.safe model table md code V outside_covered Built
+  exact (SelectFamilies.safe OpenIR.E_safe model table md code V outside_covered Built
     _ a env call pc v Honest Env Link (conj (or_introl eq_refl) (conj Entry Outside)) Sites Reach).
 Qed.
 
@@ -248,8 +248,8 @@ Definition copies := [IFunc ir_fn{ "export" "both"(P %"dest", P %"src") -> (RCla
 } }].
 
 Example copies_safe : validated copies /\ exists lines, compiles_to_amd64 copies lines /\
-  forall w imports, memory_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
-    (SelectImport.links w imports) (SelectFamilies.sites w) copies lines.
+  forall w imports, memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
+    (SelectImport.links OpenIR.E_safe w imports) (SelectFamilies.sites w) copies lines.
 Proof.
   assert (V : validated copies) by (vm_compute; reflexivity).
   assert (Covered : SelectDriver.covered SelectFamilies.family copies).
@@ -260,7 +260,7 @@ Proof.
   split; [exact V|].
   set (lines := match force_pieces (module_code_allocated copies) with Some os => output_lines os | None => [] end).
   assert (Built : compiles_to_amd64 copies lines) by (eexists; vm_compute; easy).
-  exists lines. split; [exact Built|]. intros w imports. exact (SelectFamilies.safe w imports copies lines V Covered Built).
+  exists lines. split; [exact Built|]. intros w imports. exact (SelectFamilies.safe OpenIR.E_safe w imports copies lines V Covered Built).
 Qed.
 
 (** The pointer takes two integer registers. Both register banks fill up,
@@ -271,8 +271,8 @@ Definition mixed_arguments := [IFunc ir_fn{ "export" "both"(P %"p", Double %"d",
 } }].
 
 Example mixed_arguments_safe : validated mixed_arguments /\ exists lines, compiles_to_amd64 mixed_arguments lines /\
-  forall w imports, memory_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
-    (SelectImport.links w imports) (SelectFamilies.sites w) mixed_arguments lines.
+  forall w imports, memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
+    (SelectImport.links OpenIR.E_safe w imports) (SelectFamilies.sites w) mixed_arguments lines.
 Proof.
   assert (V : validated mixed_arguments) by (vm_compute; reflexivity).
   assert (Covered : SelectDriver.covered SelectFamilies.family mixed_arguments).
@@ -283,5 +283,5 @@ Proof.
   split; [exact V|].
   set (lines := match force_pieces (module_code_allocated mixed_arguments) with Some os => output_lines os | None => [] end).
   assert (Built : compiles_to_amd64 mixed_arguments lines) by (eexists; vm_compute; easy).
-  exists lines. split; [exact Built|]. intros w imports. exact (SelectFamilies.safe w imports mixed_arguments lines V Covered Built).
+  exists lines. split; [exact Built|]. intros w imports. exact (SelectFamilies.safe OpenIR.E_safe w imports mixed_arguments lines V Covered Built).
 Qed.

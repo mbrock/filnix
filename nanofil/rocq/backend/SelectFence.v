@@ -49,7 +49,7 @@ Proof.
   - apply writes_same.
 Qed.
 
-Theorem run_fence w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_fence {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   force_pieces (module_code_allocated md) = Some os -> linked_family w md os a ge hs fam_fence.
 Proof.
   intros Built Origins x c l pc u Ok Site Cut Machine Inv. unfold fam_fence in Ok.

@@ -16,7 +16,7 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Theorem ensure_array {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
+Theorem ensure_array {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
     w md K ro arrays s f st locals cs b ins j m fuel pl rc base block index v addr :
   let code := output_lines os in let cut := cuts os md in let l := at_inst f st locals cs b ins j m fuel in
   let run := segment FileCall.owned (FileCall.result functions) a hs ge (layout_of md) cut rep c in

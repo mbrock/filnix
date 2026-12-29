@@ -603,6 +603,7 @@ Proof.
 Qed.
 
 Section Families.
+Context {OutsideStep : OpenIR.effect}.
 Context (hs : nat -> nat -> havoc).
 
 (** The callee preserves the bytes above its return address. These
@@ -1426,7 +1427,7 @@ Proof.
   change (LocatedMemory.canonical_memory (c_mem (mkConfig fr [] (call_memory c) fuel))) in Bytes.
   clear -Steps Bytes Env. induction Steps; auto. destruct H as [src dst S|src site xs o m e Site Args Safe Bind].
   - eapply LocatedMemory.memory_step; eassumption.
-  - destruct Safe as (? & ? & ? & ? & ? & ? & _ & _ & _ & _ & Mem & _). exact Mem.
+  - exact (LinkedIR.bytes_ok _ _ _ _ Safe).
 Qed.
 
 Arguments path w md outputs {rt} a ge {skip} c l pc u _.

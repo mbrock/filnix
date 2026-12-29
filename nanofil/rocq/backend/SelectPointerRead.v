@@ -28,7 +28,7 @@ Qed.
 
 (** The address is the last word the processor reads. It overwrites
     RAX with that word and copies the lower from RSI into RCX. *)
-Lemma address_segment {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut rep c l pc s u cx b index x lw :
+Lemma address_segment {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut rep c l pc s u cx b index x lw :
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   let lf := lc_frame l in
   get_reg S64 RAX s = x -> shadow_keeps s u -> get_reg S64 RSI u = lw ->
@@ -71,7 +71,7 @@ Qed.
     pointer to justify the payload read and the object's header to
     justify the array read. A [[flight]] may have changed the address
     between the two IR instructions. *)
-Theorem pointer_read_segment {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut rep c l pc s u cx b index
+Theorem pointer_read_segment {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut rep c l pc s u cx b index
     w md K ro arrays base cap p raw x :
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   let lf := lc_frame l in let m := lc_mem l in

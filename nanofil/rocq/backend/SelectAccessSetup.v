@@ -28,6 +28,7 @@ Definition offset_at rc u delta amount := match delta with
   | Some (Global _) => False end.
 
 Section Setup.
+Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (c : function_call) (lo : layout) (l : lconfig).
 
 (** When a later access reuses an earlier [[check]], the processor

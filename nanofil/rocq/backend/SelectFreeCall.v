@@ -15,11 +15,11 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Theorem free_call_run w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p pc u entry parent before
+Theorem free_call_run {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p pc u entry parent before
     pl rc ls K ro arrays out exit resume addr :
   let base := call_machine c in let lo := layout_of md in let f := lf_fn (lc_frame l) in
   let links := frame_link rc parent :: ls in
-  program_ok md ge -> SelectRuntime.ready w md c -> open_reached E_safe md ge c l -> open_replay E_safe md ge c l ->
+  program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   frame_ready l -> local_objects f = [] -> call_at l site -> site_result site = CVoid -> invocation md ge l site src p ->
   SelectRuntime.honest w rt -> accessible S64 (get_reg S64 RSI u) u = true ->
   SelectRuntime.word_at u (get_reg S64 RSI u) = addr -> line_at a addr = None -> external_at a addr = Some implementation ->

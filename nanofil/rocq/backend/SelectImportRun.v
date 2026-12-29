@@ -22,6 +22,7 @@ Lemma transfer_mixed rc s u e R (S : Z -> cap -> Prop) args xs zs : mixed rc s u
 Proof. intros Given Transfer. induction Given; [constructor|eapply scalar|apply pointer]; auto. Qed.
 
 Section Import.
+Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc)
   (table : imports) (c : function_call).
@@ -42,8 +43,8 @@ Lemma thunk_segment l call sig addr start exit resume pl rc dest parent before l
   let pop := import_pop args in let lines := setup n sig args in let fast := (start + List.length lines)%nat in
   let moves := (release pop ++ rfast_result rc Registers (channels_of dest))%list in let last := (resume + List.length moves)%nat in
   let links := frame_link rc parent :: ls in
-  SelectRuntime.honest w rt -> SelectImport.links w table rt _ a md ge ->
-  inv w md os a ge c initial pc before -> reached md ge c l -> open_replay E_safe md ge c l -> frame_ready l ->
+  SelectRuntime.honest w rt -> SelectImport.links OutsideStep w table rt _ a md ge ->
+  inv w md os a ge c initial pc before -> reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l -> frame_ready l ->
   local_objects f = [] ->
   call_at l call -> dispatch n args dest (site_result call) -> Abi.call_signature (site_result call) args = Some sig ->
   SelectRuntime.fast_object w n = Some (sig,addr) -> label_pc (output_lines os) (getter_symbol (name_text n)) = None ->
@@ -220,7 +221,7 @@ Theorem import_segment s u pc f st label lead rest j cs m fuel pl rc d n sig arg
   let pop := import_pop args in let lines := SelectMixedCaller.invoke rc ws (target n sig) in
   let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
   let moves := (release pop ++ rfast_result rc Registers (channels_of d))%list in let last := (resume + List.length moves)%nat in
-  SelectRuntime.honest w rt -> SelectImport.links w table rt _ a md ge ->
+  SelectRuntime.honest w rt -> SelectImport.links OutsideStep w table rt _ a md ge ->
   inv w md os a ge c initial pc u -> active_frame w md os a c s initial u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
@@ -282,7 +283,7 @@ Proof.
   { eapply keep_frame_local; [exact Ready|exact State|exact (here _ _ _ _ _ _ _ _ State)|reflexivity|reflexivity|reflexivity|intros p Away; reflexivity]. }
   assert (Heap' : retained_on w md c l u K ro arrays) by (destruct Heap; constructor; eassumption).
   assert (Site : call_at l call) by reflexivity.
-  destruct (stub_live E_safe w md os a ge c l call pl rc s u ls entry K ro arrays Program Ready Honest Reach Site State' Member Suffix
+  destruct (stub_live LinkedIR.E_boundary w md os a ge c l call pl rc s u ls entry K ro arrays Program Ready Honest Reach Site State' Member Suffix
     Plan Ctx Framed Chain Count Saved Map Bytes ltac:(fold base; lia) Heap' Live Older Back Slots Free) as (Scan & New & Lock & Parents & Linked & All).
   refine (thunk_segment l call sig addr start exit resume pl rc d s u ls entry xs zs K ro arrays initial pc Honest Link Inv Reach
     (replay_local w md ge c initial l [] Program Ready Replay Loc) _ Objects Site Route Sig Object Getter Setup Pair Out End Tail Cut Next

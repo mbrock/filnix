@@ -11,6 +11,7 @@ From Backend Require Import Asm Amd64Word Amd64Memory Amd64Machine Amd64Flow
   SelectTerms Amd64File SelectFile.
 From Backend Require Abi Regs Amd64Step.
 Import ListNotations.
+#[local] Existing Instance OpenIR.E_safe.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
@@ -214,7 +215,7 @@ Local Ltac access :=
   first [left; intuition (try discriminate; lia) | right; intuition (try discriminate; lia)].
 
 Local Ltac run :=
-  lazymatch goal with |- @segment ?own ?res _ ?text ?ad ?hs ?ge ?lo ?cuts ?rep ?c _ ?l ?pc ?u =>
+  lazymatch goal with |- @segment _ ?own ?res _ ?text ?ad ?hs ?ge ?lo ?cuts ?rep ?c _ ?l ?pc ?u =>
     let line := eval vm_compute in (nth_error text pc) in
     lazymatch line with
     | Some (Label (LSym ?name)) => apply (skip_label own res ad hs ge lo cuts rep c l pc u name eq_refl)

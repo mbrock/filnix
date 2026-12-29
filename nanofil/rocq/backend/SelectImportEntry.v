@@ -14,7 +14,7 @@ From Backend Require LocatedMemory SelectCrossMap SelectMixed SelectMixedWire.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Lemma open_bytes w md ge c l : program_ok md ge -> ready w md c -> open_reached E_safe md ge c l ->
+Lemma open_bytes w md ge c l : program_ok md ge -> ready w md c -> open_reached LinkedIR.E_boundary md ge c l ->
   LocatedMemory.canonical_memory (lc_mem l).
 Proof.
   intros (V & Plain & Reads & Env) Ready Reach.
@@ -24,7 +24,7 @@ Proof.
   change (LocatedMemory.canonical_memory (c_mem (mkConfig fr [] (call_memory c) fuel))) in Bytes.
   clear -Steps Bytes Env. induction Steps; [|exact Bytes|auto]. destruct H.
   - eapply LocatedMemory.memory_step; eassumption.
-  - destruct H1 as (? & ? & ? & ? & ? & ? & _ & _ & _ & _ & Canon & _). exact Canon.
+  - exact (LinkedIR.bytes_ok _ _ _ _ H1).
 Qed.
 
 Definition import_context md c l site b k child links K ro arrays :=
@@ -37,7 +37,7 @@ Theorem admit_import w md {rt code} (a : addresses rt code) ge table c l site b 
   let inner := SelectImport.invoke b xs m u k in let child := call_machine inner in
   let F := import_context md c l site b k child links K ro arrays in
   let lf := lc_frame l in let pm := lo_place (layout_of md) (lf_fn lf) in
-  program_ok md ge -> ready w md c -> open_reached E_safe md ge c l -> open_replay E_safe md ge c l ->
+  program_ok md ge -> ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   resolved w rt a ge table site b u -> nth_error code pc = Some fast_line ->
   (exists out, nth_error code (S pc) = Some (ins0 "jmp"%string [sym out])) ->
   SelectMixed.mixed rc parent before (view pm (lf_store lf)) (home_lower w K m ro child) (site_args site) xs zs ->

@@ -12,7 +12,7 @@ From Backend Require Import Asm Plan Layout EmitInst Regs Fuse Amd64Word Amd64Me
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem pointer_result_segment {functions : FileCall.table} md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st last
+Theorem pointer_result_segment {OutsideStep : OpenIR.effect} {functions : FileCall.table} md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st last
     locals cs b ins locs rest j m fuel u t base delta x cap q d off pc :
   let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b ins j m fuel in

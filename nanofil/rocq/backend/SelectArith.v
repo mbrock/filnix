@@ -162,7 +162,7 @@ Proof.
 Qed.
 End Lines.
 
-Theorem run_add w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Theorem run_add {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->

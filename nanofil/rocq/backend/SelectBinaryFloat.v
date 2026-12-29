@@ -80,7 +80,7 @@ Proof.
     exists o,x,y,s,t; repeat split; assumption.
 Qed.
 
-Theorem run_binary_float w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Theorem run_binary_float {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->

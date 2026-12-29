@@ -15,6 +15,7 @@ Local Open Scope list_scope.
 Local Open Scope nat_scope.
 
 Section Guard.
+Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (c : function_call) (lo : layout) (l : lconfig).
 
 Definition guard_state v u := bytes u = bytes v /\ mapped u = mapped v /\

@@ -206,7 +206,7 @@ Proof.
     end; repeat constructor.
 Qed.
 
-Lemma run_arithmetic w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs check :
+Lemma run_arithmetic {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs check :
   (forall rc half t x y dst p q, check rc half t x y dst p q = true ->
     core rc half t x y dst <> [] /\ Forall (fun line => uninterrupted (outside_code (output_lines outputs)) line = true) (core rc half t x y dst)) ->
   (forall c lo l rc half t x y dst p q u, locate rc x = Some p -> locate rc y = Some q ->
@@ -245,7 +245,7 @@ Proof.
         cbn -[value_x view lo_place read_input] in A,B |- *; rewrite A,?B; reflexivity.
 Qed.
 
-Theorem run_spill w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Theorem run_spill {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->

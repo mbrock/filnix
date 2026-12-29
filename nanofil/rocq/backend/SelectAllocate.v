@@ -55,7 +55,7 @@ Definition allocator (aligned : bool) := if aligned then "filc_allocate_with_ali
 (** The allocator returns the header address. The compiler adds
     sixteen to reach the first payload byte. A new object starts
     writable and has no array of pointer bounds yet. *)
-Theorem allocate_call {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
+Theorem allocate_call {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
     w md K ro arrays s f st locals cs b ins j m fuel pl rc size al (aligned : bool) :
   let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let l := at_inst f st locals cs b ins j m fuel in let q := heap_req al size in

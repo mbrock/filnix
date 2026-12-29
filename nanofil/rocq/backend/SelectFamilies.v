@@ -451,6 +451,7 @@ Proof.
 Qed.
 
 Section Simulation.
+Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let sy := Abi.module_symbols md.
@@ -2371,7 +2372,7 @@ Proof.
   exists e. split; [exact (proj2 (spill_at _ _ _ Home))|reflexivity].
 Qed.
 
-Theorem outside_run table builtin : SelectRuntime.honest w rt -> SelectImport.links w table rt _ a md ge ->
+Theorem outside_run table builtin : SelectRuntime.honest w rt -> SelectImport.links OutsideStep w table rt _ a md ge ->
   run_family w md os a ge hs (thunk_family builtin md).
 Proof.
   intros Honest Link x c l pc u Ok (X & Fn & List & Match) Cut Machine Inv.
@@ -2795,7 +2796,7 @@ Proof.
   - intros p sig n Copy. now left.
 Qed.
 Theorem simulation table : plain_module md -> no_dropped_reads md -> environment_of md rt ge -> SelectRuntime.honest w rt ->
-  SelectImport.links w table rt _ a md ge ->
+  SelectImport.links OutsideStep w table rt _ a md ge ->
   family_sound family (SelectRuntime.ready w) FileCall.owned (FileCall.result (SelectRuntime.function_lower w))
     (fun _ _ addr program c => SelectRuntime.sites_for w program c addr) md os a hs ge settled.
 Proof.
@@ -2892,8 +2893,11 @@ End Simulation.
     leaving dead names free to share a register with the result. *)
 Definition sites w rt code (a : addresses rt code) md c := SelectRuntime.sites_for w md c a.
 
+Section Application.
+Context (OutsideStep : OpenIR.effect).
+
 Theorem sound w table md : SelectDriver.sound family (SelectRuntime.honest w) (SelectRuntime.ready w)
-  FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) (SelectImport.links w table) (sites w) md.
+  FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) (SelectImport.links OutsideStep w table) (sites w) md.
 Proof.
   intros os rt a hs ge Valid (Plain & Reads & All) Built Unique Env Honest Link. exists (settled w md os a ge).
   refine (simulation w md os a ge hs All Built Unique _ Valid table Plain Reads Env Honest Link).
@@ -2905,7 +2909,7 @@ Proof.
 Qed.
 
 Theorem safe w table md code : validated md -> covered family md -> compiles_to_amd64 md code ->
-  memory_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned (SelectImport.links w table) (sites w) md code.
+  memory_safe OutsideStep (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned (SelectImport.links OutsideStep w table) (sites w) md code.
 Proof.
   exact (SelectDriver.safe _ _ _ _ _ _ _ (sound w table) md code).
 Qed.
@@ -2913,30 +2917,32 @@ Qed.
 (** When the IR returns a function pointer, the processor must return
     the lower that the caller's table assigns to that same function. *)
 Theorem outcomes w table md code : validated md -> covered family md -> compiles_to_amd64 md code ->
-  preserves_outcomes (SelectRuntime.honest w) (SelectRuntime.ready w) (FileCall.result (SelectRuntime.function_lower w))
-    (SelectImport.links w table) (sites w) md code.
+  preserves_outcomes OutsideStep (SelectRuntime.honest w) (SelectRuntime.ready w) (FileCall.result (SelectRuntime.function_lower w))
+    (SelectImport.links OutsideStep w table) (sites w) md code.
 Proof.
-  exact (partial_correctness (covered family) (SelectRuntime.honest w) (SelectRuntime.ready w)
-    FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) (SelectImport.links w table) (sites w)
+  exact (partial_correctness OutsideStep (covered family) (SelectRuntime.honest w) (SelectRuntime.ready w)
+    FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) (SelectImport.links OutsideStep w table) (sites w)
     (fun _ H => conj (proj1 H) (proj1 (proj2 H)))
     (fun program => driver _ _ _ _ _ _ _ program (sound w table program)) md code).
 Qed.
+
+End Application.
 
 (** We exclude outside calls that need an import table, dynamic
     calls that need the linker to identify local function objects,
     and calls to the C library's free that need its runtime contract.
     If the runtime accepts the calls under every link, we can specialize
     that promise to the address map of this execution. *)
-Definition closed_safe w := memory_safe (SelectRuntime.honest w) (SelectRuntime.ready_all w) FileCall.owned
+Definition closed_safe w := memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready_all w) FileCall.owned
   (fun _ _ _ _ _ => True) (fun _ _ _ _ _ => True).
-Definition closed_outcomes w := preserves_outcomes (SelectRuntime.honest w) (SelectRuntime.ready_all w)
+Definition closed_outcomes w := preserves_outcomes OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready_all w)
   (FileCall.result (SelectRuntime.function_lower w)) (fun _ _ _ _ _ => True) (fun _ _ _ _ _ => True).
 
 Corollary safe_all w md code : (forall n, ~ SelectRuntime.outside_name md n) /\ SelectImport.needs_dynamic md = false /\ ~ SelectFree.required md ->
   validated md -> covered family md -> compiles_to_amd64 md code -> closed_safe w md code.
 Proof.
   intros Closed V C B rt a ge c pc u Honest Env _ (Member & [Ready All] & Outside) _.
-  exact (safe w _ md code V C B rt a ge c pc u Honest Env (SelectImport.no_imports _ _ _ _ _ _ Closed)
+  exact (safe OpenIR.E_safe w _ md code V C B rt a ge c pc u Honest Env (SelectImport.no_imports OpenIR.E_safe _ _ _ _ _ _ Closed)
     (conj Member (conj Ready Outside)) (All rt code a)).
 Qed.
 
@@ -2944,7 +2950,7 @@ Corollary outcomes_all w md code : (forall n, ~ SelectRuntime.outside_name md n)
   validated md -> covered family md -> compiles_to_amd64 md code -> closed_outcomes w md code.
 Proof.
   intros Closed V C B rt a ge c why u Honest Env _ (Member & [Ready All] & Outside) _.
-  exact (outcomes w _ md code V C B rt a ge c why u Honest Env (SelectImport.no_imports _ _ _ _ _ _ Closed)
+  exact (outcomes OpenIR.E_safe w _ md code V C B rt a ge c why u Honest Env (SelectImport.no_imports OpenIR.E_safe _ _ _ _ _ _ Closed)
     (conj Member (conj Ready Outside)) (All rt code a)).
 Qed.
 

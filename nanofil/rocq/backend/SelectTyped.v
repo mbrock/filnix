@@ -115,12 +115,12 @@ Proof.
 Qed.
 
 Lemma import_step md ge c d : validated md -> ge_module ge = md -> canonical_environment ge ->
-  canonical_memory (c_mem c) -> state_form md c -> open_step E_safe ge c d ->
+  canonical_memory (c_mem c) -> state_form md c -> open_step LinkedIR.E_boundary ge c d ->
   canonical_memory (c_mem d) /\ state_form md d.
 Proof.
   intros V G Env Bytes Old Step. destruct Step as [c d S|c site xs o m' e Site Args Safe Bind].
   - split; [eapply LocatedMemory.memory_step|eapply LocatedBindings.state_step]; eassumption.
-  - destruct Safe as (born & ext & src & wr & rel & ys & _ & _ & _ & _ & Mem & Packet & _).
+  - destruct Safe as [Mem [ys Packet] _ _ _].
     split; [exact Mem|]. destruct Old as (Stack & M & B & D & R & Pr).
     destruct (site_instruction _ _ _ Site) as (_ & i & At & Kind).
     split; [exact Stack|]. rewrite At in R.
@@ -141,7 +141,7 @@ Theorem bindings_call w md : validated md ->
   forall ge c fuel init first,
   program_environment md ge -> SelectRuntime.ready w md c ->
   starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel init first ->
-  forall state, open_reachable E_safe ge init state -> LocatedBindings.state_form md state.
+  forall state, open_reachable LinkedIR.E_boundary ge init state -> LocatedBindings.state_form md state.
 Proof.
   intros V ge c fuel init first [G Env] Ready Start.
   destruct (argument_bounds _ _ _ V Ready) as (M & Ptr & A).
@@ -164,7 +164,7 @@ Theorem typed_call w md : validated md ->
   forall ge c fuel init first,
   program_environment md ge -> SelectRuntime.ready w md c -> fuel < 0 ->
   starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel init first ->
-  forall state, open_reachable E_safe ge init state -> typed_operands md (c_frame state).
+  forall state, open_reachable LinkedIR.E_boundary ge init state -> typed_operands md (c_frame state).
 Proof.
   intros V ge c fuel init first Env Ready _ Start state Run. apply state_operands; [exact V|].
   exact (bindings_call w md V ge c fuel init first Env Ready Start state Run).
@@ -174,8 +174,8 @@ Theorem open_operands md ge f xs m fuel c0 start :
   let lo := layout_of md in
   validated md -> plain_module md -> no_dropped_reads md ->
   ge_module ge = md -> In (IFunc f) md -> starts lo f xs m fuel c0 start ->
-  (forall c, open_reachable E_safe ge c0 c -> typed_operands md (c_frame c)) ->
-  forall l, open_lreachable E_safe ge lo start l -> located_operands lo l.
+  (forall c, open_reachable LinkedIR.E_boundary ge c0 c -> typed_operands md (c_frame c)) ->
+  forall l, open_lreachable LinkedIR.E_boundary ge lo start l -> located_operands lo l.
 Proof.
   intros lo V Plain Reads G M Start Typed l Reach.
   destruct (open_allocated_sound _ md V Plain Reads ge f xs m fuel c0 start G M Start l Reach)
@@ -200,7 +200,7 @@ Theorem needed_pointer w md ge c l state n :
   validated md -> plain_module md -> program_environment md ge -> SelectRuntime.ready w md c ->
   LocatedLive.invariant needed (layout_of md) md state l ->
   (exists fuel init first, starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel init first /\
-    open_reachable E_safe ge init state) ->
+    open_reachable LinkedIR.E_boundary ge init state) ->
   In (n,P) (function_temps f) -> needed f (lf_at fr) n ->
   exists p, read_temp (lo_place (layout_of md) f) (lf_store fr) n P = Some (WPtr p).
 Proof.

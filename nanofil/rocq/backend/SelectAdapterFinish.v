@@ -16,6 +16,7 @@ Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
 Section Finish.
+Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : Amd64Flow.linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc)
   (c : function_call) (s parent before u : machine) (caller : rctx) (pl : plan)

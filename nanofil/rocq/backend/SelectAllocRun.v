@@ -19,7 +19,7 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Theorem alloc_run w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem alloc_run {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> run_family w md os a ge hs fam_alloc.
 Proof.

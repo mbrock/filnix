@@ -39,7 +39,13 @@ Definition runtime_trap m v (stop : stop_reason) (why : Memory.reason) :=
   | _ => False
   end.
 
+(** Every segment in a file uses the same rule for outside calls. Rocq
+    takes that rule from the surrounding proof, so even a segment that
+    makes no calls can pass control to one that does. *)
+Existing Class OpenIR.effect.
+
 Section File.
+Context {OutsideStep : OpenIR.effect}.
 Context (ready : function_call -> Prop)
         (owned : function_call -> mem -> machine -> Z -> Z -> rights -> Prop)
         (result : function_call -> procedure_exit -> machine -> outcome -> mem -> Prop)
@@ -88,7 +94,7 @@ Record selected : Type := {
   sel_step : forall s l tick pc u op suffix args v next,
     sel_rep s l pc u -> nth_error code pc = Some (Ins op suffix args) ->
     file_step addrs (hs tick pc) pc (Ins op suffix args) u = Some (Go next,v) ->
-    exists l', OpenLocated.open_lreachable OpenIR.E_safe ge lo l l' /\ sel_rep s l' next v;
+    exists l', OpenLocated.open_lreachable OutsideStep ge lo l l' /\ sel_rep s l' next v;
   sel_access : forall s l pc u op suffix args,
     sel_rep s l pc u -> nth_error code pc = Some (Ins op suffix args) ->
     permitted s l u (Ins op suffix args);
@@ -105,7 +111,7 @@ Lemma arrives_located (sel : selected) s tick pc v :
   ready s -> arrives addrs hs (call_label s) (call_machine s) tick pc v ->
   exists fr st fuel l, call_frame (call_function s) (call_arguments s) = Some fr /\ fuel < 0 /\
     loaded (lo_place lo (call_function s)) (fr_env fr) st /\
-    OpenLocated.open_lreachable OpenIR.E_safe ge lo (mkLConfig (placed fr st) [] (call_memory s) fuel) l /\ sel_rep sel s l pc v.
+    OpenLocated.open_lreachable OutsideStep ge lo (mkLConfig (placed fr st) [] (call_memory s) fuel) l /\ sel_rep sel s l pc v.
 Proof.
   intros Ready Path. induction Path.
   - destruct (sel_entry sel _ _ Ready H) as (fr & st & fuel & F & N & L & R).
@@ -134,7 +140,7 @@ Inductive segment (s : function_call) : bool -> lconfig -> nat -> machine -> Pro
 | execute l pc u op suffix args : nth_error code pc = Some (Ins op suffix args) ->
     permitted s l u (Ins op suffix args) ->
     (forall tick next v, file_step addrs (hs tick pc) pc (Ins op suffix args) u = Some (Go next,v) ->
-      exists l', OpenLocated.open_lreachable OpenIR.E_safe ge lo l l' /\ segment s (cut next) l' next v) ->
+      exists l', OpenLocated.open_lreachable OutsideStep ge lo l l' /\ segment s (cut next) l' next v) ->
     (forall tick why v, file_step addrs (hs tick pc) pc (Ins op suffix args) u = Some (Halt why,v) ->
       finished s l why v) ->
     (forall tick, exists act v, file_step addrs (hs tick pc) pc (Ins op suffix args) u = Some (act,v)) ->

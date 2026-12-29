@@ -39,7 +39,7 @@ Proof.
     exists z. split; [exact Size|]. right. exists width,d,k. now auto 8.
 Qed.
 
-Theorem run_local_access w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_local_access {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
   linked_family w md os a ge hs fam_local_access.

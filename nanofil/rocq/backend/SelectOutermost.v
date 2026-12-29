@@ -37,7 +37,7 @@ Proof.
     rewrite Eq. destruct (cont base) as [[e ls] m]. reflexivity.
 Qed.
 
-Lemma outer_run ge lo l next : OpenLocated.open_lreachable OpenIR.E_safe ge lo l next ->
+Lemma outer_run ge lo l next : OpenLocated.open_lreachable LinkedIR.E_boundary ge lo l next ->
   outer (config_of lo next) = outer (config_of lo l).
 Proof.
   induction 1; [|reflexivity|congruence].

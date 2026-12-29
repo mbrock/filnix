@@ -14,10 +14,10 @@ Import ListNotations.
     of those values to registers and stack slots. *)
 Definition reached md ge c l := exists fuel initial first,
   (fuel < 0)%Z /\ starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel initial first /\
-  OpenLocated.open_lreachable OpenIR.E_safe ge (layout_of md) first l.
+  OpenLocated.open_lreachable LinkedIR.E_boundary ge (layout_of md) first l.
 
-Lemma append_core ge lo first l next : OpenLocated.open_lreachable OpenIR.E_safe ge lo first l ->
-  lreachable ge lo l next -> OpenLocated.open_lreachable OpenIR.E_safe ge lo first next.
+Lemma append_core ge lo first l next : OpenLocated.open_lreachable LinkedIR.E_boundary ge lo first l ->
+  lreachable ge lo l next -> OpenLocated.open_lreachable LinkedIR.E_boundary ge lo first next.
 Proof. intros Run Tail. eapply rt_trans; [exact Run|now apply OpenLocated.lift_run]. Qed.
 
 Lemma needed_layout md : validated md -> plain_module md -> no_dropped_reads md ->
@@ -35,7 +35,7 @@ Lemma reached_live w md ge c l : validated md -> plain_module md -> no_dropped_r
   exists state, LocatedLive.invariant needed (layout_of md) md state l /\
     (forall d, step_rel ge state d -> let fr := c_frame d in active_history md (fr_fn fr) (fr_at fr) (fr_env fr)) /\
     exists fuel init first, starts (layout_of md) (call_function c) (call_arguments c) (call_memory c) fuel init first /\
-      OpenIR.open_reachable OpenIR.E_safe ge init state.
+      OpenIR.open_reachable LinkedIR.E_boundary ge init state.
 Proof.
   intros V Plain Reads [G _] Ready (z & init & first & _ & Start & Path).
   destruct (SelectRuntime.ready_at _ _ _ Ready) as [[M _] _].

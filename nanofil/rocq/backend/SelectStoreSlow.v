@@ -42,7 +42,7 @@ Record store_site {rt os} (a : addresses rt (output_lines os)) w md c f pl rc ba
   site_object : exists obj, object_region base (m_regions m) = Some obj /\ r_life obj = Live
 }.
 
-Theorem slow_store {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
+Theorem slow_store {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
     w md K ro arrays s f st locals cs b ins j m fuel pl rc name base :
   let l := at_inst f st locals cs b ins j m fuel in
   let run := segment FileCall.owned (FileCall.result functions) a hs ge (layout_of md) (cuts os md) rep c in

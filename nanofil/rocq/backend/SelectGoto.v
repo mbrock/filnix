@@ -164,6 +164,7 @@ Definition checked_moves ms lines := independent ms && forallb move_ok lines && 
 (** The located step waits until the jump or the fallthrough label.
     The intermediate registers may hold only part of a permutation. *)
 Section Moves.
+Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (ge : genv) (lo : layout)
   (cut : nat -> bool) (inv : function_call -> lconfig -> nat -> machine -> Prop) (c : function_call) (l : lconfig).
 Context {functions : FileCall.table}.

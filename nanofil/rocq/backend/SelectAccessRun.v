@@ -68,7 +68,7 @@ Qed.
 (** A touch emits no payload instruction. Its [[check]] ends at the
     next instruction boundary, while a load or store continues inside
     the current group of lines. *)
-Theorem checked_segment {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
+Theorem checked_segment {OutsideStep : OpenIR.effect} {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
     w c entry first l u K ro arrays p base off delta amount cap side n r al pc tail :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> SelectPanic.link_ok (context x) = true ->

@@ -17,10 +17,10 @@ Local Open Scope Z_scope.
 (** The caller reclaims its packet before it tests the exception flag.
     The addition changes only the stack pointer and flags, so the
     result still describes the same IR step. *)
-Definition back_at w md os {rt} (a : addresses rt (output_lines os)) ge c parent rc dest pop resume l site t :=
+Definition back_at {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c parent rc dest pop resume l site t :=
   let result := FileCall.result (SelectRuntime.function_lower w) in let lo := layout_of md in
   fragment result a c ge lo (fun dst here v => dst = None /\ here = l /\ exists m st, let next := resume_at l site m st in
-    open_lstep E_safe ge lo l next /\ open_reached E_safe md ge c next /\ open_replay E_safe md ge c next /\
+    open_lstep OutsideStep ge lo l next /\ open_reached LinkedIR.E_boundary md ge c next /\ open_replay LinkedIR.E_boundary md ge c next /\
     frame_ready next /\ fragment result a c ge lo (resumed w md os a c parent next)
       (rfast_result rc Registers (channels_of dest)) (resume + length (release pop))%nat next v)
     (release pop) resume l t.
@@ -46,15 +46,15 @@ Proof.
     exact (conj (eq_trans A C) (eq_trans B E)).
 Qed.
 
-Theorem resume_delivery w md os {rt} (a : addresses rt (output_lines os)) ge c l site b xs o m u entry parent before
+Theorem resume_delivery {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site b xs o m u entry parent before
     pl rc ls K ro arrays dest k pc v :
   let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place (layout_of md) f in
   let inner := SelectImport.invoke b xs (lc_mem l) u k in let child := call_machine inner in
   let links := frame_link rc parent :: ls in let F := import_context md c l site b k child links K ro arrays in
   let pop := import_pop (site_args site) in
-  program_ok md ge -> SelectRuntime.ready w md c -> open_reached E_safe md ge c l -> open_replay E_safe md ge c l ->
+  program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   frame_ready l -> local_objects (lf_fn (lc_frame l)) = [] -> external_site ge (config_of (layout_of md) l) site ->
-  map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs -> E_safe ge site xs (lc_mem l) o m ->
+  map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs -> LinkedIR.accepted OutsideStep ge site xs (lc_mem l) o m ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> frame_link rc parent <> 0 -> home_of pm rc dest ->
   site_result site = binding_of rc dest -> fn_ret (callee b) = type_of rc dest ->

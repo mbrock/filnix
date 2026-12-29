@@ -329,6 +329,7 @@ End Listing.
     and on the stack. We then follow each path until the processor
     stops or reaches another instruction whose proof can take over. *)
 Section Driver.
+Context {OutsideStep : OpenIR.effect}.
 Context (family : Syntax.module -> plan_item -> bool) (honest : linkage -> Prop)
   (ready : Syntax.module -> function_call -> Prop)
   (owned : function_call -> Memory.mem -> machine -> Z -> Z -> rights -> Prop)
@@ -438,9 +439,9 @@ Proof.
 Qed.
 
 Theorem safe (proofs : forall md, sound md) md code : validated md -> covered md -> compiles_to_amd64 md code ->
-  memory_safe honest ready owned linked sites md code.
+  memory_safe OutsideStep honest ready owned linked sites md code.
 Proof.
-  exact (GIMSO covered honest ready owned result linked sites (fun _ H => conj (proj1 H) (proj1 (proj2 H)))
+  exact (GIMSO OutsideStep covered honest ready owned result linked sites (fun _ H => conj (proj1 H) (proj1 (proj2 H)))
     (fun program => driver program (proofs program)) md code).
 Qed.
 End Driver.

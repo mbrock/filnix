@@ -17,6 +17,7 @@ Import ListNotations.
 Local Open Scope Z_scope.
 
 Section Nested.
+Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
@@ -118,7 +119,7 @@ Qed.
 Theorem from_cut table c l pc u :
   validated md -> covered family md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> environment_of md rt ge -> SelectRuntime.honest w rt ->
-  SelectImport.links w table rt _ a md ge ->
+  SelectImport.links OutsideStep w table rt _ a md ge ->
   cuts os md pc = true -> amd64_reaches a c pc u -> rep os md (settled w md os a ge) c l pc u ->
   exists sel : selected (fun call => SelectRuntime.ready w md call /\ returns_outside a call /\ SelectRuntime.sites_for w md call a)
     FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo,

@@ -95,11 +95,11 @@ Proof.
 Qed.
 
 Lemma leaf_safe pc v : amd64_reaches target child pc v -> recognised listing pc /\ amd64_can_step target pc v /\
-  exists ir, ir_reaches target_env child ir /\ forall access, amd64_attempts target pc v access ->
+  exists ir, ir_reaches OpenIR.E_safe target_env child ir /\ forall access, amd64_attempts target pc v access ->
     owns FileCall.owned callee_rt listing child ir v access \/ capability_permits ir access.
 Proof.
   intro Reach. destruct built as (Valid & Compiled & Family).
-  refine (SelectFamilies.safe next (fun _ => None) dst listing Valid Family Compiled _ target target_env child pc v
+  refine (SelectFamilies.safe OpenIR.E_safe next (fun _ => None) dst listing Valid Family Compiled _ target target_env child pc v
     _ _ _ (conj (or_introl eq_refl) (conj (proj1 child_ready) _)) (proj2 child_ready) Reach).
   - unfold next. apply honest_rebind; [constructor; intros; contradiction|apply runtime_ok; now right].
   - apply function_environment; [exact no_data|]. split; [reflexivity|]. split; [intros n p Bad; contradiction|intros; discriminate].
@@ -132,7 +132,7 @@ Theorem two_files : validated md /\ compiles_to_amd64 md code /\ validated dst /
   registered_at shared input child frame saved_bytes /\ address_of target 5 = word_at at_call (get_reg S64 RSI at_call) /\
   ready_at_link next dst child target /\
   (forall pc v, amd64_reaches target child pc v -> recognised listing pc /\ amd64_can_step target pc v /\
-    exists ir, ir_reaches target_env child ir /\ forall access, amd64_attempts target pc v access ->
+    exists ir, ir_reaches OpenIR.E_safe target_env child ir /\ forall access, amd64_attempts target pc v access ->
       owns FileCall.owned callee_rt listing child ir v access \/ capability_permits ir access) /\
   amd64_stops target child (Procedure (Returned resume)) result /\ call_helper caller_rt impl at_call = Some result /\
   delivered_with frame next target_env child resume result (Ret (WInt 9)) ArenaEntry.m /\
@@ -149,7 +149,7 @@ Proof.
   { refine (executed target child 12 5 start 0 (Halt (Procedure (Returned resume))) result _ _);
       [apply at_entry; reflexivity|exact (proj1 from_leaf)]. }
   split; [exact (proj2 from_leaf)|]. split; [exact delivered_nine|].
-  split; [apply effect_nine; [exact (initial_bytes _ _ _ caller_ready)|reflexivity]|].
+  split; [apply LinkedIR.accept_library, effect_nine; [exact (initial_bytes _ _ _ caller_ready)|reflexivity]|].
   assert (Next : exists k, arrives caller quiet (call_label call) input k 167 result).
   { exists (S tick). eapply at_next; [exact At|exact (proj1 (proj2 actual_offer))|].
     change (file_step caller (quiet tick 166) 166 fast_line at_call = Some (Go 167,result)).

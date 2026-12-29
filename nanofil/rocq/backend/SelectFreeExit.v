@@ -50,10 +50,10 @@ Proof.
     destruct (region_after _ _ _ _ _ Free Found) as [Same|(_ & _ & Changed)]; eauto.
 Qed.
 
-Theorem free_exit w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p u v entry parent before
+Theorem free_exit {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p u v entry parent before
     pl rc ls K ro arrays pc :
   let base := call_machine c in let f := lf_fn (lc_frame l) in let links := frame_link rc parent :: ls in
-  program_ok md ge -> SelectRuntime.ready w md c -> reached md ge c l -> open_replay E_safe md ge c l ->
+  program_ok md ge -> SelectRuntime.ready w md c -> reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   frame_ready l -> local_objects f = [] -> call_at l site -> site_result site = CVoid -> invocation md ge l site src p ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> frame_link rc parent <> 0 -> active_frame w md os a c parent l before -> backed c before ->

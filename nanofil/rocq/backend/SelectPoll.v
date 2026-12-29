@@ -34,6 +34,7 @@ Proof.
 Qed.
 
 Section Edge.
+Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (ge : genv) (lo : layout)
   (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop)
   (result : function_call -> procedure_exit -> machine -> Semantics.outcome -> Memory.mem -> Prop)
@@ -324,7 +325,7 @@ Qed.
 (** The loop resumes at the same instruction whether or not it calls
     the runtime. Only the branch that makes the call needs to show
     how the collector finds the pointers on the stack. *)
-Theorem poll_edge {rt code} (a : addresses rt code) hs ge lo cut rep result c start l w md
+Theorem poll_edge {OutsideStep : OpenIR.effect} {rt code} (a : addresses rt code) hs ge lo cut rep result c start l w md
     pc pm rc block tag d u loc origin entry links st K ro arrays :
   let s := call_machine c in let cx := rc_cx rc in let thread := tls s in
   let saved := effective_address (mkAddress RBP (-d)) u in

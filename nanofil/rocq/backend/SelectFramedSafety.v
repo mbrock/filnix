@@ -84,10 +84,10 @@ Definition delivered F w ge c pc v := exists o m, delivered_with F w ge c pc v o
 Definition protects {rt code} (a : addresses rt code) F w ge c :=
   (forall hs tick pc v, prefix a F c hs tick pc v ->
     recognised code pc /\ amd64_can_step a pc v /\
-    exists ir, ir_reaches ge c ir /\ forall access, amd64_attempts a pc v access ->
+    exists ir, ir_reaches OpenIR.E_safe ge c ir /\ forall access, amd64_attempts a pc v access ->
       owns FileCall.owned rt code c ir v access \/ capability_permits ir access) /\
   (forall why v, ends a F c why v ->
-    (ir_outcome (FileCall.result (function_lower w)) ge c why v \/ processor_exception why \/ runtime_exception why v) /\
+    (ir_outcome OpenIR.E_safe (FileCall.result (function_lower w)) ge c why v \/ processor_exception why \/ runtime_exception why v) /\
     forall pc, why = Procedure (Returned pc) -> delivered F w ge c pc v).
 
 (** The runtime accepts helper calls along the outer execution. We
@@ -119,8 +119,8 @@ Proof.
 Qed.
 
 Theorem outer_contract w md code : framed_safety w md code ->
-  memory_safe (honest w) (ready w) FileCall.owned (fun _ _ _ _ _ => True) (fun _ _ a md c => sites_for w md c a) md code /\
-  preserves_outcomes (honest w) (ready w) (FileCall.result (function_lower w))
+  memory_safe OpenIR.E_safe (honest w) (ready w) FileCall.owned (fun _ _ _ _ _ => True) (fun _ _ a md c => sites_for w md c a) md code /\
+  preserves_outcomes OpenIR.E_safe (honest w) (ready w) (FileCall.result (function_lower w))
     (fun _ _ _ _ _ => True) (fun _ _ a md c => sites_for w md c a) md code.
 Proof.
   intro Safe. split.

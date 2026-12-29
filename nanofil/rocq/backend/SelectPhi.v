@@ -26,7 +26,7 @@ Qed.
 
 Lemma incoming_present w md ge c fr fuel state : validated md -> program_environment md ge ->
   SelectRuntime.ready w md c -> call_frame (call_function c) (call_arguments c) = Some fr ->
-  OpenIR.open_reachable OpenIR.E_safe ge (mkConfig fr [] (call_memory c) fuel) state ->
+  OpenIR.open_reachable LinkedIR.E_boundary ge (mkConfig fr [] (call_memory c) fuel) state ->
   LocatedBindings.bindings (fr_fn (c_frame state)) (fr_env (c_frame state)) /\
   exists D, LocatedLive.ready (fr_fn (c_frame state)) D (fr_at (c_frame state)) /\ LocatedBindings.present (fr_env (c_frame state)) D.
 Proof.
@@ -317,6 +317,7 @@ Qed.
     We take the corresponding IR step at the jump or, if the blocks
     are adjacent, at the next block's label. *)
 Section Edge.
+Context {OutsideStep : OpenIR.effect}.
 Context (os : list (list (list line))) (md : Syntax.module).
 Hypothesis Unique : unique_labels (output_lines os) = true.
 

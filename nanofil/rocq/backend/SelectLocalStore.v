@@ -13,7 +13,7 @@ From Backend Require Amd64IntegerPair SelectALU SelectLocalApart SelectRuntime S
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Lemma store_local w md os {rt} (a : addresses rt (output_lines os)) hs ge c f pl rc st last locals b ins
+Lemma store_local {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) hs ge c f pl rc st last locals b ins
     locs rest j m fuel u v q id size base obj root off d width k z pc n al :
   let lo := layout_of md in let pm := lo_place lo f in let s := call_machine c in
   let l := cursor f st locals [] b ins j m fuel in

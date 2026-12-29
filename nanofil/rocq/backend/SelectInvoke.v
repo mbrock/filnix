@@ -19,6 +19,7 @@ Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
 Section Call.
+Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv).
 Let sy := Abi.module_symbols md.

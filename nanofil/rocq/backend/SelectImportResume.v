@@ -30,6 +30,7 @@ Proof.
 Qed.
 
 Section Resume.
+Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (c : function_call).
 Let lo := layout_of md.
@@ -40,9 +41,9 @@ Definition resumed parent next (dst : option target) last v := dst = None /\ las
 Theorem resume_import l site xs o m t entry parent pl rc ls K ro arrays dest k pc :
   let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place lo f in
   let fresh := mkLConfig (with_store lf (refresh (lf_store lf) t)) (lc_callers l) (lc_mem l) (lc_fuel l) in
-  program_ok md ge -> SelectRuntime.ready w md c -> open_reached E_safe md ge c l -> open_replay E_safe md ge c l ->
+  program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   frame_ready l -> local_objects (lf_fn (lc_frame l)) = [] -> external_site ge (config_of lo l) site ->
-  map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs -> E_safe ge site xs (lc_mem l) o m ->
+  map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs -> LinkedIR.accepted OutsideStep ge site xs (lc_mem l) o m ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> home_of pm rc dest -> site_result site = binding_of rc dest ->
   active_frame w md os a c parent fresh t -> backed c t -> chain md base (lc_callers l) parent t ls ->
@@ -53,7 +54,7 @@ Theorem resume_import l site xs o m t entry parent pl rc ls K ro arrays dest k p
   FileCall.registers K ro m (type_of rc dest) k t o ->
   (forall p, o = Ret (WPtr p) -> SelectRuntime.home_lower w K m ro t (get_reg S64 RCX t) (ptr_cap p)) ->
   exists st, let next := resume_at l site m st in
-    open_lstep E_safe ge lo l next /\ open_reached E_safe md ge c next /\ open_replay E_safe md ge c next /\
+    open_lstep OutsideStep ge lo l next /\ open_reached LinkedIR.E_boundary md ge c next /\ open_replay LinkedIR.E_boundary md ge c next /\
     frame_ready next /\ fragment (FileCall.result (SelectRuntime.function_lower w)) a c ge lo (resumed parent next)
       (rfast_result rc Registers (channels_of dest)) pc next t.
 Proof.
@@ -69,19 +70,19 @@ Proof.
   { intros d kind off Class At. assert (Eq : pm = allocated_placement f pl rc).
     { change (function_placement (Abi.module_symbols md) f = allocated_placement f pl rc). unfold function_placement. now rewrite Plan,Ctx. }
     rewrite Eq in Class,At. exact (SelectInv.slots _ _ _ _ _ _ _ _ State pl rc d kind off Plan Ctx Class At). }
-  assert (Packet : exists ys, result_packet (site_result site) o ys).
-  { destruct Safe as (? & ? & ? & ? & ? & ys & _ & _ & _ & _ & _ & Result & _). now exists ys. }
-  destruct (bind_packet E_safe md ge l site xs m t Site Args o c parent pl rc dest K ro k Safe V Member Plan Ctx
-    (bounds_at _ _ _ _ _ _ _ _ State) Body Slots Home Res Packet Regs) as (st & Step & Pending).
+  pose proof (LinkedIR.packet_ok _ _ _ _ (proj2 Safe (conj (proj1 Replay) (proj1 (proj2 Replay))))) as Packet.
+  destruct (bind_packet (LinkedIR.accepted OutsideStep) md ge l site xs m t Site Args o c parent pl rc dest K ro k Safe V Member Plan Ctx
+    (bounds_at _ _ _ _ _ _ _ _ State) Body Slots Home Res Packet Regs) as (st & Move & Pending).
+  destruct (open_replay_import _ _ _ _ _ _ _ _ _ _ V PlainOK Reads Env Ready Replay Move Safe) as (Actual & Step & After).
   set (next := resume_at l site m st) in *.
   pose proof (import_cut _ _ _ _ _ _ site st m Program Ready Reach (proj1 (proj2 Site))) as Empty. fold next in Empty.
   pose proof (proj2 (import_pointer _ _ _ _ _ _ _ _ V PlainOK Reads Env Ready Reach Site Step)) as Keep.
   assert (Control' : frame_ready next).
   { destruct Control as (_ & Locals & Fuel & _). split; [reflexivity|]. split; [exact Locals|]. split; [exact Fuel|intros; discriminate]. }
-  exists st. split; [exact Step|]. split.
+  exists st. split; [exact Actual|]. split.
   { destruct Reach as (fuel & init & first & Neg & Start & Path). exists fuel,init,first. split; [exact Neg|].
     split; [exact Start|eapply rt_trans; [exact Path|now apply rt_step]]. }
-  split; [exact (open_replay_import _ _ _ _ _ _ _ _ _ _ V PlainOK Reads Env Ready Replay Step Safe)|].
+  split; [exact After|].
   split; [exact Control'|].
   assert (World : retained_on w md c next t K ro arrays).
   { destruct Heap as (last & Eq & Heap). destruct Heap. rewrite Eq in *. constructor; assumption. }

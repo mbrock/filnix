@@ -283,7 +283,7 @@ From Backend Require SelectFamilies SelectDriver SelectImport.
 (** The caller needs no import table. The library contract supplies
     the one external function that its thunk invokes. *)
 Example covered_call : SelectDriver.covered SelectFamilies.family md /\
-  SelectImport.links model (fun _ => None) (runtime fallback) code (link fallback) md env.
+  SelectImport.links OpenIR.E_safe model (fun _ => None) (runtime fallback) code (link fallback) md env.
 Proof.
   split.
   - split; [intros g [E|[]]; injection E as <-; reflexivity|].

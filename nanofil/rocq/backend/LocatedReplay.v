@@ -29,7 +29,7 @@ Local Open Scope Z_scope.
     needs the old value to explain a later check. We keep one matching
     IR state and its ordinary reachability proof. Modules without checked
     instructions need no such explanation. *)
-Definition replay := OpenReplay.open_replay OpenIR.E_safe.
+Definition replay := OpenReplay.open_replay LinkedIR.E_boundary.
 
 Definition bases_fit m := forall b r, object_region b (m_regions m) = Some r -> b <= 2^48.
 

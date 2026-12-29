@@ -221,7 +221,7 @@ End Warm.
 (** A getter is not an IR call. The return address leads back into
     the same instruction, before the caller stores the two words.
     A PLT reference can take this path only if the file defines it. *)
-Theorem getter_call {rt code} (a : addresses rt code) c ge lo hs cut rep result l pc name dst u target :
+Theorem getter_call {OutsideStep : OpenIR.effect} {rt code} (a : addresses rt code) c ge lo hs cut rep result l pc name dst u target :
   let s := call_machine c in let resume := S pc in let v := push_address u (address_of a resume) in
   let run := segment FileCall.owned result a hs ge lo cut rep c in
   (target = sym name \/ target = plt name) -> nth_error code pc = Some (ins0 "call" [target]) ->
@@ -331,7 +331,7 @@ Qed.
 (** The caller receives the global and its lower in RAX and RDX.
     The only write was the return address below its stack pointer.
     No frame root is needed because a hit never calls the runtime. *)
-Theorem fam_getter {functions : FileCall.table} {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo hs rep l pc u target
+Theorem fam_getter {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo hs rep l pc u target
     w md K ro arrays n lk align items linkage flags :
   let code := output_lines outputs in let cut := cuts outputs md in
   let s := call_machine c in let d := LocalData (name_text n) (has_readonly flags) align items in

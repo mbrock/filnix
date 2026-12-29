@@ -14,7 +14,7 @@ Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Theorem fast_invoke w md os {rt} (a : addresses rt (output_lines os)) ge {functions : FileCall.table}
+Theorem fast_invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge {functions : FileCall.table}
     hs c s u pc f st b rest j cs m fuel pl rc d q n base off args xs zs g first bs init dst target
     (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let sy := Abi.module_symbols md in let lo := layout_of md in let outer := call_machine c in let pm := lo_place lo f in

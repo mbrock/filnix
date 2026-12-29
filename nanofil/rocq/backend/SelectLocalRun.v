@@ -32,7 +32,7 @@ Proof.
     intro Nil. apply app_eq_nil in Nil as [_ Nil]. apply app_eq_nil in Nil as [_ Nil]. discriminate.
 Qed.
 
-Theorem run_local w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_local {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   force_pieces (module_code_allocated md) = Some os -> linked_family w md os a ge hs fam_local.
 Proof.
   intros Built Origins x c l pc u Ok Site Cut Machine Inv.

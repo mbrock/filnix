@@ -26,6 +26,7 @@ Proof.
 Qed.
 
 Section Run.
+Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout) (l : lconfig)
   (hs : nat -> nat -> havoc) (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop).
 Context {functions : FileCall.table}.

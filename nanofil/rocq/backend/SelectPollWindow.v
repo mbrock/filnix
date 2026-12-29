@@ -13,6 +13,7 @@ Import ListNotations.
 Local Open Scope list_scope.
 
 Section Window.
+Context {OutsideStep : OpenIR.effect}.
 Context (os : list (list (list line))) (md : Syntax.module).
 Context {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Hypothesis Unique : unique_labels (output_lines os) = true.

@@ -82,7 +82,7 @@ Qed.
 
 (** The first two instructions turn the header into a pair of equal
     payload addresses. The next two put the pair in its final homes. *)
-Theorem alloc_moves {functions : FileCall.table} w md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st
+Theorem alloc_moves {OutsideStep : OpenIR.effect} {functions : FileCall.table} w md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st
     locals cs b lead locs rest j m fuel t d al arg n off pc :
   let lo := layout_of md in let pm := lo_place lo f in let base := get_reg S64 RAX t + 16 in
   let q := heap_req al n in let mem' := allocated m q base in

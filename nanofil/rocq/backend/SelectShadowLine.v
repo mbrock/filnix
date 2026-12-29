@@ -15,6 +15,7 @@ Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
 Section Shadow.
+Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (c : function_call) (lo : layout) (l : lconfig).
 
 Lemma indexed_move u aux delta :

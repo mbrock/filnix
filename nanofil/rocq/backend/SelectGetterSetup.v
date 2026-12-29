@@ -15,7 +15,7 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Theorem getter_setup {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) ge hs rep c pc u
+Theorem getter_setup {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) ge hs rep c pc u
     w md K ro arrays s l pl rc loc target d :
   let sy := Abi.module_symbols md in let f := lf_fn (lc_frame l) in let pm := function_placement sy f in
   let thread := tls (call_machine c) in let v := set_reg S64 RSI loc (set_reg S64 RDI thread u) in

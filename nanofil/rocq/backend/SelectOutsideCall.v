@@ -16,6 +16,7 @@ Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
 Section Outside.
+Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (table : imports) (c : function_call).
 Let lo := layout_of md.
@@ -32,8 +33,8 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
   let k := address_of a (S pc) in let inner := SelectImport.invoke b xs (lc_mem l) u k in let child := call_machine inner in
   let links := frame_link rc parent :: ls in let F := import_context md c l site b k child links K ro arrays in
   let pop := import_pop (site_args site) in
-  program_ok md ge -> SelectRuntime.ready w md c -> open_reached E_safe md ge c l -> open_replay E_safe md ge c l ->
-  frame_ready l -> local_objects (lf_fn (lc_frame l)) = [] -> external_site ge (config_of lo l) site -> honest_imports w rt a ge table md ->
+  program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
+  frame_ready l -> local_objects (lf_fn (lc_frame l)) = [] -> external_site ge (config_of lo l) site -> honest_imports OutsideStep w rt a ge table md ->
   SelectCrossMap.provenance w md c F inner ->
   resolved w rt a ge table site b u -> nth_error (output_lines os) pc = Some fast_line ->
   nth_error (output_lines os) (S pc) = Some (ins0 "jmp" [sym out]) ->

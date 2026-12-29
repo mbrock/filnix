@@ -25,7 +25,7 @@ Qed.
 (** The collector sees the operands of the original check even when
     the first call has changed the registers. Each return can shrink
     the set of objects that the program still holds. *)
-Theorem store_interval {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
+Theorem store_interval {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
     w md K ro arrays s f st locals cs b ins j m fuel pl rc base block index v addr aux :
   let code := output_lines os in let cut := cuts os md in let l := at_inst f st locals cs b ins j m fuel in
   let pm := function_placement (Abi.module_symbols md) f in

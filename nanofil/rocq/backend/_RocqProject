@@ -1461,6 +1461,8 @@ LocatedReplay.v
 LocatedReuse.v
 LocatedForward.v
 OpenIR.v
+LinkedIR.v
+LinkedRows.v
 SelectLocalFrame.v
 OpenLocated.v
 OpenReplay.v

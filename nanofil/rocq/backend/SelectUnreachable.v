@@ -93,7 +93,7 @@ Proof.
 Qed.
 End File.
 
-Theorem run_unreachable w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_unreachable {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   run_family w md os a ge hs fam_unreachable.
 Proof.

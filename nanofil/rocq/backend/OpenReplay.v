@@ -151,16 +151,27 @@ Proof.
   eapply (justified_step _ _ _ _ _ Valid eq_refl Move); rewrite ?A,?B; assumption.
 Qed.
 
-(** A callee may promise more than safety. As long as its effects stay
-    within [E_safe], the caller gets the memory facts it needs to resume. *)
+(** The file proof records the actual return. The invariant keeps just
+    the facts that subsequent instructions need about the same step. *)
 Corollary open_replay_import E w md ge c l next site xs o :
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  SelectRuntime.ready w md c -> open_replay E md ge c l -> open_lstep E ge (layout_of md) l next ->
-  E_safe ge site xs (lc_mem l) o (lc_mem next) -> open_replay E md ge c next.
+  SelectRuntime.ready w md c -> open_replay LinkedIR.E_boundary md ge c l ->
+  open_lstep (LinkedIR.accepted E) ge (layout_of md) l next ->
+  LinkedIR.accepted E ge site xs (lc_mem l) o (lc_mem next) ->
+  open_lstep E ge (layout_of md) l next /\ open_lstep LinkedIR.E_boundary ge (layout_of md) l next /\
+  open_replay LinkedIR.E_boundary md ge c next.
 Proof.
-  intros V Plain Reads Env Ready Old Move Safe.
-  destruct (E_safe_memory _ _ _ _ _ _ Safe (conj (proj1 Old) (proj1 (proj2 Old)))) as (_ & [Fit Empty] & Keep & _).
-  exact (open_replay_step _ _ _ _ _ _ _ V Plain Reads Env Ready Old Move Keep Fit Empty).
+  intros V Plain Reads Env Ready Old Move [_ Safe].
+  assert (Ok : regions_ok (lc_mem l)) by exact (conj (proj1 Old) (proj1 (proj2 Old))).
+  assert (Project : forall F : OpenIR.effect,
+    (forall s args r m, LinkedIR.accepted E ge s args (lc_mem l) r m -> F ge s args (lc_mem l) r m) ->
+    open_lstep F ge (layout_of md) l next).
+  { intros F Sub. destruct Move; [now apply located_core|].
+    eapply located_import; [eassumption|eassumption|eassumption|apply Sub; eassumption|eassumption..]. }
+  split; [exact (Project E (fun _ _ _ _ h => proj1 h))|].
+  pose proof (Project LinkedIR.E_boundary (fun _ _ _ _ h => proj2 h Ok)) as Step.
+  destruct (Safe Ok) as [_ _ [Fit Empty] Keep _]. split; [exact Step|].
+  exact (open_replay_step _ _ _ _ _ _ _ V Plain Reads Env Ready Old Step Keep Fit Empty).
 Qed.
 
 Lemma open_reached_live E w md ge c l : validated md -> plain_module md -> no_dropped_reads md ->

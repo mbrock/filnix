@@ -70,7 +70,7 @@ Qed.
 (** Where should the IR stop when the processor loads the [[lower]]?
     If the pointer passes, we can already skip the touch. Otherwise
     we stop at the check so that the reporter can match its trap. *)
-Theorem run_touch w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_touch {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->

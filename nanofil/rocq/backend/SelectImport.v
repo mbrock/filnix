@@ -28,6 +28,7 @@ Definition fast_line := ins "call" "q" [ind (Layout.mem function_object_fast_ent
 Definition invoke b xs m u k := mkFunctionCall (symbol_name b) (callee b) xs m (push_address u k).
 
 Section Link.
+Context (OutsideStep : OpenIR.effect).
 Context (w : SelectRuntime.world) (rt : linkage) {code : list line}
   (a : addresses rt code) (ge : genv) (table : imports).
 
@@ -90,7 +91,7 @@ Definition honest_imports md := forall origin site b xs m pc u F thread D,
   let k := address_of a (S pc) in let inner := invoke b xs m u k in
   registered_at thread inner F D ->
   match call_helper rt (symbol_name b) u with
-  | Some v => exists o m', delivered_with F (rebind w D) (environment b) inner k v o m' /\ E_safe ge site xs m o m'
+  | Some v => exists o m', delivered_with F (rebind w D) (environment b) inner k v o m' /\ LinkedIR.accepted OutsideStep ge site xs m o m'
   | None => exists why, helper_stop rt (symbol_name b) u = Some why /\
       runtime_exception (RuntimeStop (symbol_name b) why) u
   end.
@@ -108,7 +109,7 @@ Theorem from_callees md :
     match call_helper rt (symbol_name b) u with
     | Some v => exists other (dst : addresses rt other),
         protects dst F (rebind w D) (environment b) inner /\ ends dst F inner (Procedure (Returned k)) v /\
-        forall o m', delivered_with F (rebind w D) (environment b) inner k v o m' -> E_safe ge site xs m o m'
+        forall o m', delivered_with F (rebind w D) (environment b) inner k v o m' -> LinkedIR.accepted OutsideStep ge site xs m o m'
     | None => exists why, helper_stop rt (symbol_name b) u = Some why /\
         runtime_exception (RuntimeStop (symbol_name b) why) u
     end) -> honest_imports md.
@@ -188,13 +189,13 @@ Definition dynamic_links w md {rt code} (a : addresses rt code) ge := needs_dyna
     label_pc code (".L" ++ name_text n ++ "..generic") = Some pc -> represents_memory w v m ->
     word_at v (b+8) = address_of a pc).
 
-Definition links w table rt code (a : addresses rt code) md ge :=
-  linked_imports w md a ge table /\ honest_imports w rt a ge table md /\ dynamic_links w md a ge /\
+Definition links OutsideStep w table rt code (a : addresses rt code) md ge :=
+  linked_imports w md a ge table /\ honest_imports OutsideStep w rt a ge table md /\ dynamic_links w md a ge /\
   SelectFree.free_links w a md ge.
 
-Lemma no_imports w rt code (a : addresses rt code) md ge :
+Lemma no_imports OutsideStep w rt code (a : addresses rt code) md ge :
   (forall n, ~ outside_name md n) /\ needs_dynamic md = false /\ ~ SelectFree.required md ->
-  links w (fun _ => None) rt code a md ge.
+  links OutsideStep w (fun _ => None) rt code a md ge.
 Proof.
   intros (Closed & Static & Free). split; [split; [discriminate|intros n f block d args Site; exact (False_rect _ (Closed n Site))]|].
   split; [|split; [intro; congruence|intro; contradiction]].
