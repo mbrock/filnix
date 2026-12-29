@@ -1226,6 +1226,8 @@ SelectSpanBranch.v
 SelectSpanRun.v
 SelectSpan.v
 SelectFence.v
+SelectPanic.v
+SelectUnreachable.v
 SelectCarry.v
 SelectFlightInputs.v
 SelectAdjust.v
