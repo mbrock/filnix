@@ -1241,7 +1241,8 @@ struct Pass {
                 g->name == "ftruncate" || g->name == "fsync" || g->name == "sync" || g->name == "flock" ||
                 g->name == "S_ISBLK" || g->name == "S_ISCHR" || g->name == "S_ISSOCK" ||
                 g->name == "WIFEXITED" || g->name == "WEXITSTATUS" || g->name == "WIFSIGNALED" || g->name == "WTERMSIG" ||
-                g->name == "WIFCONTINUED" || g->name == "WIFSTOPPED" || g->name == "WSTOPSIG" || g->name == "sched_yield" ||
+                g->name == "WIFCONTINUED" || g->name == "WIFSTOPPED" || g->name == "WSTOPSIG" ||
+                g->name == "sched_yield" || g->name == "gettid" ||
                 g->name == "S_ISREG" || g->name == "S_ISFIFO" || g->name == "llabs" ||
                 g->name == "iswspace" || g->name == "iswprint" || g->name == "__ftl_mb_cur_max" ||
                 g->name == "isspace" || g->name == "isdigit" || g->name == "isalpha" || g->name == "isalnum" ||

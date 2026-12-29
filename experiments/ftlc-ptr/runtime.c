@@ -1871,6 +1871,14 @@ int __pz_os_clock_gettime(int id, struct timespec *out, void *d) {
     return status;
 }
 
+int __pz_os_clock_getres(int id, struct timespec *out, void *d) {
+    struct timespec ts;
+    if (out) __pz_output(d, out, sizeof ts);
+    int status = clock_getres(id, out ? &ts : 0);
+    if (out && !status) __pz_commit(d, out, &ts, sizeof ts);
+    return status;
+}
+
 int __pz_os_nanosleep(const long *req, long *rem, void *rd, void *md) {
     long time[2], left[2];
     __pz_input(rd, req, time, sizeof time);
@@ -2623,6 +2631,42 @@ unsigned long __pz_checked_strnlen(const char *s, unsigned long n) {
     unsigned long i = 0;
     while (i < n && s[i]) ++i;
     return i;
+}
+
+unsigned long __pz_checked_wcstombs(char *dst, const int *src, unsigned long n) {
+    unsigned long used = 0;
+    while (!dst || used < n) {
+        char bytes[4];
+        int c = *src++;
+        unsigned long len = wcrtomb(bytes, c, 0);
+        if (len == ~0UL) return len;
+        if (dst) {
+            if (len > n - used) break;
+            for (unsigned long i = 0; i < len; ++i) dst[used + i] = bytes[i];
+        }
+        if (!c) break;
+        used += len;
+    }
+    return used;
+}
+
+// FTLC parses wide integers as ASCII. Map the checked byte cursor back
+// into the original string so the caller keeps its capability.
+long __pz_checked_wcstol(const int *s, int **end, int base) {
+    unsigned long n = 0;
+    while (s[n] && (unsigned)s[n] < 128) ++n;
+    char local[64], *buf = n < sizeof local ? local : malloc(n + 1), *cursor;
+    if (!buf) {
+        if (end) *end = (int *)s;
+        errno = 12;
+        return 0;
+    }
+    for (unsigned long i = 0; i < n; ++i) buf[i] = (char)s[i];
+    buf[n] = 0;
+    long value = strtol(buf, &cursor, base);
+    if (end) *end = (int *)s + (cursor - buf);
+    if (buf != local) free(buf);
+    return value;
 }
 
 int __pz_checked_wcsncmp(const int *a, const int *b, unsigned long n) {

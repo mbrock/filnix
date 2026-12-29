@@ -134,6 +134,8 @@ int main(int argc, char **argv, char **envp) {
 
     time_t t;
     if (time(&t) <= 0 || !t || clock_gettime(CLOCK_MONOTONIC, &ts) || ts.tv_nsec >= 1000000000) return 5;
+    if (clock_getres(CLOCK_MONOTONIC, NULL) || clock_getres(CLOCK_MONOTONIC, &ts) ||
+        (!ts.tv_sec && !ts.tv_nsec) || gettid() != getpid()) return 5;
     struct sigaction action = {0};
     action.sa_handler = handler;
     if (signal(SIGSEGV, handler) != SIG_ERR || errno != ENOTSUP ||

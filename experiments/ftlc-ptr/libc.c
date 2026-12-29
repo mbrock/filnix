@@ -51,6 +51,11 @@ int main(int argc, char **argv) {
             wmemcmp(copy, wide, 5) >= 0 || wmemchr(wide, 9, 5) != wide + 4 ||
             wcschr(wide, 0) != wide + 3 || wcsrchr(wide, 300) != wide + 2) return 22;
         if (wcstok(copy, L":", &next) != copy || *wcstok(NULL, L":", &next) != 300 || next) return 23;
+        wchar_t hex[] = {' ', '-', 'A', '2', 300, 0};
+        if (wcstol(hex, &next, 16) != -162 || next != hex + 4 || *next != 300) return 24;
+        char narrow[3] = "..";
+        if (wcstombs(NULL, L"abc", 0) != 3 || wcstombs(narrow, L"xy", 1) != 1 ||
+            strcmp(narrow, "x.") || wcstombs(narrow, L"a", 3) != 1 || strcmp(narrow, "a")) return 25;
         // Only the parsed suffix keeps the duplicated string alive.
         char **suffix = malloc(sizeof *suffix);
         char *number = strdup("1.25kg");
