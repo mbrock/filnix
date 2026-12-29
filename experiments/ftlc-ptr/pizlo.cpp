@@ -356,8 +356,17 @@ struct Pass {
                 b->append(i);
                 return;
             }
+            // These runtime routines take only scalars and cannot call back
+            // into checked code. Keep pointer-bearing intrinsics out of here.
             if (g->is_runtime && (g->name == "__ftl_put_char" || g->name == "__ftl_put_i32" ||
-                                  g->name == "__ftl_put_i64" || g->name == "putchar")) {
+                g->name == "__ftl_put_i64" || g->name == "__ftl_put_u64" || g->name == "putchar" ||
+                g->name == "__ftl_put_fmt_f64" || g->name == "__ftl_put_fmt_int" || g->name == "__ftl_put_fmt_i32" ||
+                g->name == "__builtin_expect" || g->name == "__builtin_clzll" || g->name == "__builtin_ctzll" ||
+                g->name == "__builtin_clz" || g->name == "__builtin_ctz" || g->name == "exit" || g->name == "abort")) {
+                if (i->ty == Ty::Ptr || i->ops.size() != g->params.size())
+                    fatal("--pizlo-stack: invalid scalar call to %s", g->name.c_str());
+                for (Inst* arg : i->ops) if (arg->ty == Ty::Ptr)
+                    fatal("--pizlo-stack: pointer argument to %s", g->name.c_str());
                 b->append(i);
                 return;
             }

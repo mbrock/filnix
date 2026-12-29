@@ -16,11 +16,16 @@ which has room for two. The third store triggers `ud2` and Linux sends `SIGILL`.
 
 ```sh
 exp=experiments/ftlc-ptr
-cc=$(nix build --impure -f "$exp" --no-link --print-out-paths)/bin/ftlc
+cc=$(nix build .#ftlc-ptr --no-link --print-out-paths)/bin/ftlc
 "$cc" -O3 --pizlo-stack "$exp/stack.c" -o stack
 ./stack
 (ulimit -c 0; ./stack overflow)
 ```
+
+The build also compiles LZ4 and its `simple_buffer.c` example together.
+The example compresses a string, resizes the buffer and checks each byte
+after decompression. The build compares its output under forced collection
+with the same example compiled by upstream FTLC.
 
 ## How the checks work
 
@@ -160,7 +165,7 @@ after confirming that the new object has exactly the same address.
 
 FTLC instruments the scalar bodies of `strlen`, `strcmp`, `puts` and the
 string output helper just like application code. This covers simple
-`printf` calls that FTLC lowers to string, character and signed integer
+`printf` calls that FTLC lowers to string, character, integer and double
 output. The pass rejects a call that still needs the general formatter.
 
 The [libc example](libc.c) grows an array of pointers with `realloc`.
