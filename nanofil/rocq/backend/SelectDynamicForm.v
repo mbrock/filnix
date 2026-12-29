@@ -9,11 +9,20 @@ From Backend Require Import Asm Text Plan Layout Regs Emit Fuse Amd64Word Amd64M
   Amd64AllocatedHome Amd64StaticUsesLines Amd64Compiled Located Gimso SelectRep SelectDriver SelectLayout
   SelectInvoke.
 From Backend Require SelectImport SelectResult SelectMemoryALU SelectFastSource SelectFastWindow SelectFastForm
-  SelectAuxSlot SelectFunctionGet SelectDirect SelectGenericSetup SelectAdapterCall SelectExternal.
+  SelectAuxSlot SelectFunctionGet SelectDirect SelectGenericSetup SelectAdapterCall SelectExternal SelectHomes SelectWire.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
+
+(** A private entry starts after the shim. When the shim loads stack
+    arguments, we check the body's transfers from those registers. *)
+Definition private_inputs md g pl rc :=
+  if (0 <? SelectHomes.stack_words g) && has_private_entry (Amd64Survives.entry_plan g pl) then
+    match SelectWire.direct_image g pl rc with
+    | Some im => SelectWire.direct_check md g pl rc im
+    | None => false end
+  else true.
 
 (** If the caller supplies too few arguments, the adapter reports the
     error before it reserves any stack slots. The byte count must still
@@ -31,7 +40,10 @@ Definition local_path md sig args result item := match item with
         match fn_ret g with RVoid | RClass (W | L | P) => true | _ => false end &&
         ((Nat.ltb (List.length args) (List.length (fn_params g)) &&
           (8 * Z.of_nat (List.length (fn_params g)) <? 2147483648)) ||
-         Nat.leb (List.length (Abi.fast_params (fn_params g))) 4) && (32 + Z.max 0 (depth rc) <=? stack_slack)
+         (Nat.leb (List.length (fn_params g)) 32 &&
+          (Layout.stack_bytes (SelectHomes.stack_words g) + 32 + Z.max 0 (depth rc) <=? stack_slack) &&
+          private_inputs md g pl rc)) &&
+        (32 + Z.max 0 (depth rc) <=? stack_slack)
       | _,_ => false end
     | _,_ => false end
   | _ => true end.
@@ -81,7 +93,10 @@ Lemma local_spec md sig args result n g :
       forallb (fun p => match fst p with W | L | P => true | _ => false end) (fn_params g) = true /\
       (match fn_ret g with RVoid | RClass (W | L | P) => true | _ => false end) = true /\
       (((List.length args < List.length (fn_params g))%nat /\ 8 * Z.of_nat (List.length (fn_params g)) < 2147483648) \/
-       (List.length (Abi.fast_params (fn_params g)) <= 4)%nat) /\ 32 + Z.max 0 (depth rc) <= stack_slack.
+       ((List.length (fn_params g) <= 32)%nat /\
+        Layout.stack_bytes (SelectHomes.stack_words g) + 32 + Z.max 0 (depth rc) <= stack_slack /\
+        private_inputs md g pl rc = true)) /\
+      32 + Z.max 0 (depth rc) <= stack_slack.
 Proof.
   intros All Find. rewrite forallb_forall in All. specialize (All _ (find_direct_in _ _ _ Find)).
   assert (Name : fn_name g = n).
@@ -94,5 +109,5 @@ Proof.
   exists tag,need,ws,res,pl. split; [reflexivity|]. split; [reflexivity|].
   destruct (tag =? sig); [exact All|]. destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate].
   destruct (local_objects _) eqn:Local; [|discriminate]. exists rc. split; [reflexivity|]. split; [reflexivity|].
-  rewrite !andb_true_iff,orb_true_iff,andb_true_iff,Nat.ltb_lt,Z.ltb_lt,Nat.leb_le,Z.leb_le in All. tauto.
+  rewrite !andb_true_iff,orb_true_iff,!andb_true_iff,Nat.ltb_lt,Z.ltb_lt,Nat.leb_le,!Z.leb_le in All. tauto.
 Qed.

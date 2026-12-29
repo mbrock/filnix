@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64AuditWorld Amd64AuditCompiler Amd64File Amd64StaticUsesLines Amd64Flow Amd64ProcedureLoop
   Located LocatedAllocation Gimso SelectRep SelectStack SelectCall SelectDriver SelectEntry SelectInv
   SelectLocal SelectCallRoots SelectPacket SelectGenericWords SelectGenericStep.
-From Backend Require SelectResult SelectRetained SelectRuntime SelectWire SelectSuspended LocatedNeed.
+From Backend Require SelectResult SelectRetained SelectRuntime SelectWire SelectSuspended LocatedNeed SelectMixedWire.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -33,36 +33,35 @@ Theorem enter_body c s u f st b lead rest j cs m fuel pl rc d q args g first bs 
   allocated_context sy f pl = Some rc -> rc_framed rc = true -> frame_link rc s <> 0 -> local_objects f = [] -> call_home pm rc d ->
   delivered (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro ->
     SelectRuntime.home_lower w K m ro u lw cap) (fn_params g) ys zs ->
-  Forall2 (fetch outer v) (params 0 (fn_params g)) zs -> (length zs <= length bank)%nat ->
+  Forall2 (fetch outer v) (params 0 (fn_params g)) zs ->
+  SelectWire.overflow_words (SelectWire.direct_mode md g) entry (skipn 4 zs) ->
   fn_blocks g = first::bs -> variadic_func g = false ->
   (forall n k, In (k,n) (fn_params g) -> In (P,n) (fn_params g) -> k = P) ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 8 <= stack entry) ->
-  (packet g ys entry -> loaded (lo_place lo g) (bindings g ys) init) ->
+  (packet_at g ys (SelectWire.direct_args md g) entry -> loaded (lo_place lo g) (bindings g ys) init) ->
   chain md outer cs s u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
   adapter_link md outer cs s u ls rc entry (stack_bytes (SelectHomes.stack_words g)) -> chain md outer callers entry entry (frame_link rc s::ls) ->
   adapter_window md os a lf cs rc d g entry resume ->
   (stack outer + 8 <= tls entry \/ tls entry + 24 <= stack entry) ->
-  limit outer - stack_slack + 8 <= stack entry -> stack entry mod 16 = 8 ->
+  stack u <= stack outer -> limit outer - stack_slack + 8 <= stack entry -> stack entry mod 16 = 8 ->
   mapped entry = mapped u -> private_change outer u entry ->
   (forall x, stack s <= x -> ~ cc outer x -> bytes entry x = bytes u x) ->
   (forall r, In r bank -> get_reg S64 (snd r) entry = get_reg S64 (snd r) (place bank zs t)) ->
   backed c entry /\ SelectRetained.resident w md c next entry /\
-  incoming_frame w md os a c inner callers fuel /\ packet g ys entry.
+  incoming_frame w md os a c inner callers fuel /\ packet_at g ys (SelectWire.direct_args md g) entry.
 Proof.
   intros outer pm res pt l lf pd callers next inner Valid Plain Reads Env Honest Ready Path Back Roots State Neg Skip
     Member Suffix Plan Ctx Framed NZ Objects Home Given Fetch Fits Blocks Fixed Unique Depth Load Chain Count Link Child Window
-    Apart Floor Align Map Change Same Lanes.
+    Apart HighStack Floor Align Map Change Same Lanes.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & r & P0 & C & Body).
   change (Abi.lower_function sy f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
   change (allocated_context sy f pl = Some r) in C. rewrite Ctx in C. injection C as <-.
-  destruct (locations _ _ _ _ Given) as [Len Loc]. destruct (Loc 0 bank Fits) as [Classes Bank].
-  assert (No : forall i, ~ In (LocStack i) (inputs g)).
-  { unfold inputs,typed_locations. rewrite Classes. change (form_short_regs Registers) with (map fst bank).
-    rewrite Bank. intros i At. apply in_map_iff in At as (r & Bad & _). discriminate. }
-  pose proof (fun world (E : initial world = entry) => SelectGenericWords.received world _ g ys zs outer v t
-    Given Fetch Fits Unique ltac:(intros r R; rewrite E; apply Lanes; rewrite <- (firstn_skipn (length zs) bank);
+  destruct (locations _ _ _ _ Given) as [Len _].
+  destruct (SelectMixedWire.wire_layout (Abi.fast_params (fn_params g))) as (_ & _ & _ & _ & Slots).
+  pose proof (fun world (E : initial world = entry) => SelectGenericWords.received md world _ g ys zs outer v t
+    Given Fetch ltac:(now rewrite E) Unique ltac:(intros r R; rewrite E; apply Lanes; rewrite <- (firstn_skipn (length zs) bank);
       apply in_or_app; now left)) as Pair.
-  assert (Args : packet g ys entry) by (intros world E; exact (packet_pair _ _ _ _ (Pair world E))).
+  assert (Args : packet_at g ys (SelectWire.direct_args md g) entry) by (intros world E; exact (packet_pair _ _ _ _ (Pair world E))).
   specialize (Load Args).
   assert (Incoming : forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.metadata_kept w u entry ->
     SelectRetained.incoming_roots w md K m ro entry (lc_frame next)).
@@ -73,7 +72,7 @@ Proof.
       apply in_or_app. left. apply in_map_iff. now exists (P,n). }
     pose proof (Pair (World entry m ro (fun _ => CNone)) eq_refl) as Paired.
     destruct (packet_root _ _ _ _ _ Paired Param) as (addr & low & p & lw & Src & Val & Word & Root).
-    exists addr,low,p,lw. split; [cbn [next entry_state lc_frame lf_fn]; now rewrite SelectWire.register_args|].
+    exists addr,low,p,lw. split; [exact Src|].
     split; [exact (Load n P _ Temp Val)|]. split; [exact Word|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
   pose proof (push_live w md ge c f st [] b lead rest j cs m fuel res (pd_conv pd) (RawCall res (Tmp q) args) g first bs init
@@ -95,7 +94,12 @@ Proof.
   destruct (suspend_links w md rt c cs s u ls lf pd pl rc _ entry Ready Honest (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap)
     Chain Count Old Member Suffix Plan Ctx Framed (body_frame _ _ _ _ _ Body) (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx)
     (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed) (proj1 Link) eq_refl eq_refl eq_refl Apart) as [Parents Links].
-  assert (Borrow : borrowed c inner) by (right; intros i At; now elim (No i)).
+  assert (Borrow : borrowed c inner).
+  { right. intros i At. specialize (Slots i At).
+    destruct (chain_bounds _ _ _ _ _ _ Child) as (_ & Lim & _).
+    pose proof (proj1 (proj2 (proj2 (proj2 Link)))) as Pos.
+    change (0 <= i /\ 8*i+8 <= stack_bytes (SelectHomes.stack_words g)) in Slots.
+    cbn [inner call_machine]. fold outer. lia. }
   right. split; [exact Neg|]. split; [exact Borrow|]. split.
   - exists resume. apply (resolve _ _ a). unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
     destruct Window as (_ & _ & res' & done & retok & exc & finish & last & _ & _ & _ & Bound & Addr & _). split; [exact Bound|now symmetry].
@@ -103,8 +107,8 @@ Proof.
     + exact (save_adapter w md os a c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume
         Back eq_refl Borrow Apart State Link Framed NZ Plan Ctx Home Objects Window).
     + split; [change (limit entry - stack_slack + 8 <= stack entry); now rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child)))|].
-      split; [exact Align|]. split; [split; [intros i At; now elim (No i)|exact Depth]|]. split.
-      * change (packet_at g ys (SelectWire.direct_args md g) entry). now rewrite SelectWire.register_args.
+      split; [exact Align|]. split; [split; [intros i At; exact (proj1 (Slots i At))|exact Depth]|]. split.
+      * exact Args.
       * split; [discriminate|exact Len].
 Qed.
 End Body.

@@ -5,7 +5,7 @@
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout EmitObject Regs Amd64Word Amd64Memory Amd64Machine
-  Amd64AuditWorld Located Gimso SelectRep SelectPacket SelectInline SelectGenericSend.
+  Amd64AuditWorld Located Gimso SelectRep SelectPacket SelectInline SelectGenericSend SelectWire.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -28,6 +28,12 @@ Definition fetch s v w z := exists i shadow, 0 <= i < 32 /\
 Definition params i ps := flat_map (fun ik => match snd ik with
   | P => [Wf L (SrcData (fst ik)); Wf L (SrcAux (fst ik))]
   | k => [Wf k (SrcData (fst ik))] end) (Abi.indexed i (map (@fst class name) ps)).
+
+Lemma classes ps i : map word_class (Abi.fast_params ps) = map word_class (params i ps).
+Proof.
+  revert i. induction ps as [|[k n] ps IH]; [reflexivity|].
+  intros i. specialize (IH (i+1)). unfold Abi.fast_params,params in *. destruct k; cbn; now rewrite IH.
+Qed.
 
 Definition convert ps args xs := map2_option (fun ft x => generic_word (fst ft) (snd ft) x)
   (combine (map arg_class (firstn (List.length ps) args)) (map (@fst class name) ps))
@@ -110,20 +116,28 @@ Proof.
   unfold Abi.fast_params,params in *. cbn. now rewrite Eq,Bank.
 Qed.
 
-Theorem received w R f ys zs s v u : delivered R (fn_params f) ys zs ->
-  Forall2 (fetch s v) (params 0 (fn_params f)) zs -> (List.length zs <= List.length bank)%nat ->
+Theorem received md w R f ys zs s v u : delivered R (fn_params f) ys zs ->
+  Forall2 (fetch s v) (params 0 (fn_params f)) zs -> overflow_words (direct_mode md f) (initial w) (skipn 4 zs) ->
   (forall n k, In (k,n) (fn_params f) -> In (P,n) (fn_params f) -> k = P) ->
   (forall r, In r (firstn (List.length zs) bank) ->
     get_reg S64 (snd r) (initial w) = get_reg S64 (snd r) (place bank zs u)) ->
-  paired_at w R (fn_params f) [] (args_of f) (bindings f ys).
+  paired_at w R (fn_params f) [] (direct_args md f) (bindings f ys).
 Proof.
-  intros Given Fetch Fit Unique Read. unfold args_of,bindings.
+  intros Given Fetch Extra Unique Read. unfold direct_args,bindings.
   eapply bind_received; [exact Given|apply incl_refl|exact Unique| |now intros n].
-  destruct (proj2 (locations _ _ _ _ Given) 0 bank Fit) as [Eq Bank].
-  unfold inputs,typed_locations. rewrite Eq. change (form_short_regs Registers) with (map fst bank). rewrite Bank.
-  eapply placed_words; [apply incl_refl| |exact Fit| |exact Read].
-  - repeat constructor; cbn; intuition discriminate.
-  - clear Read Given Fit Eq Bank. induction Fetch as [|x z rest zs (i & shadow & _ & _ & _ & <-) Tail IH]; constructor.
-    + apply wrap_small,read_at_range.
-    + exact IH.
+  assert (Int : Forall (fun k => float_class k = false) (map word_class (params 0 (fn_params f)))).
+  { clear -Fetch. induction Fetch as [|op z xs zs (_ & _ & _ & K & _) Tail IH]; constructor; [destruct K as [->| ->]; reflexivity|exact IH]. }
+  assert (Wide : Forall (fun z => wrap S64 z = z) zs).
+  { clear -Fetch. induction Fetch as [|op z xs zs (i & shadow & _ & _ & _ & <-) Tail IH]; constructor; [apply wrap_small,read_at_range|exact IH]. }
+  unfold inputs,typed_locations. rewrite (classes _ 0). change (form_short_regs Registers) with (map fst bank).
+  rewrite (wire_locations (map word_class (params 0 (fn_params f))) zs ltac:(rewrite length_map; exact (Forall2_length Fetch)) Int bank 0),map_app,map_map.
+  replace (fun r => direct_location (direct_mode md f) (loc r)) with loc by (destruct (direct_mode md f); reflexivity).
+  rewrite <- (firstn_skipn 4 zs) at 3. apply Forall2_app; [|now apply overflow_received].
+  assert (First : firstn (List.length (firstn 4 zs)) bank = firstn (List.length zs) bank).
+  { rewrite length_firstn. destruct (List.length zs) as [|[|[|[|[|n]]]]]; reflexivity. }
+  pose proof (placed_words bank (firstn 4 zs) u w) as Registers. rewrite First in Registers.
+  apply Registers; [apply incl_refl|repeat constructor; cbn; intuition discriminate| | |].
+  - rewrite length_firstn. apply Nat.le_min_l.
+  - rewrite <- (firstn_skipn 4 zs) in Wide. now apply Forall_app in Wide as [Left Right].
+  - intros r H. rewrite Read by assumption. destruct zs as [|x [|y [|z [|t [|q tail]]]]]; reflexivity.
 Qed.

@@ -62,17 +62,13 @@ Proof.
 Qed.
 
 
-Lemma arity ps : (List.length ps <= List.length (Abi.fast_params ps))%nat.
-Proof.
-  unfold Abi.fast_params. induction ps as [|[k n] ps IH]; [reflexivity|]. destruct k; cbn; lia.
-Qed.
-
 Theorem route {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) c ge lo hs l u pc f args xs R n base tag entry target
     need ws res (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let s := call_machine c in let ps := fn_params f in let code := output_lines os in
   let name := (".L" ++ name_text n ++ "..generic")%string in let impl := impl_symbol tag (name_text n) in
-  let lines := prologue name need ws in let resume := (pc + List.length lines)%nat in
-  let tail := epilogue name res in let cut := cuts os md in
+  let pop := stack_bytes (SelectHomes.stack_words f) in
+  let lines := prologue name need ws pop in let resume := (pc + List.length lines)%nat in
+  let tail := epilogue name res pop in let cut := cuts os md in
   force_pieces (module_code_allocated md) = Some os -> unique_labels code = true ->
   SelectRuntime.ready w md c -> SelectRuntime.honest w rt -> SelectRuntime.function_lower w n = Some base ->
   SelectRuntime.fast_object w n = Some (tag,entry) -> SelectFunctionGet.function_ok md n = true ->
@@ -80,23 +76,23 @@ Theorem route {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w 
   R 0 CNone -> Forall (fun p => In (fst p) [W;L;P]) ps -> In (fn_ret f) [RVoid;RClass W;RClass L;RClass P] ->
   (List.length args <= 32)%nat ->
   (((List.length args < List.length ps)%nat /\ 8 * Z.of_nat (List.length ps) < 2147483648) \/
-    (List.length (Abi.fast_params ps) <= List.length bank)%nat) ->
+    ((List.length ps <= 32)%nat /\ 0 <= pop /\ pop + 16 <= stack u /\ limit s - stack_slack <= stack u - pop - 16)) ->
   inline_space c -> backed c u -> SelectGenericSend.packet_at c R u 0 args xs ->
   tls u = tls s -> get_reg S64 RDX u = 8 * Z.of_nat (List.length args) -> get_reg S64 RSI u = base ->
   16 <= stack u <= stack s -> limit s - stack_slack <= stack u - 16 ->
   label_pc code name = Some pc -> label_pc code impl = Some target -> cut target = true ->
   accessible S64 base u = true -> line_at a (read_at S64 (bytes u) base) = Some target ->
   ((List.length args < List.length ps)%nat -> lfinal ge lo l (Semantics.Trap ArgumentSize)) ->
-  (forall h ys zs, (List.length ps <= List.length args)%nat -> variadic_func f = false ->
+  (forall h ys zs t, (List.length ps <= List.length args)%nat -> variadic_func f = false ->
     Abi.adapter_return (fn_ret f) = Some res -> ar_return res = Plan.Registers ->
     convert ps args xs = Some ys -> delivered R ps ys zs -> Forall2 (fetch s u) (params 0 ps) zs ->
-    (List.length zs <= List.length bank)%nat -> (resume < List.length code)%nat -> placed_at code resume tail ->
+    SelectGenericRead.installed (ready_bank c u need h) t pop zs -> (resume < List.length code)%nat -> placed_at code resume tail ->
     (forall j, (resume <= j < resume + List.length tail)%nat -> cut j = false) ->
     exists next, lreachable ge lo l next /\ after c next target
-      (push_address (place bank zs (ready_bank c u need h)) (address_of a resume))) ->
+      (push_address (place bank zs t) (address_of a resume))) ->
   segment FileCall.owned result a hs ge lo cut after c (cut pc) l pc u.
 Proof.
-  intros s ps code name impl lines resume tail cut Built Unique Ready Honest Pin Row Ok Find Object Zero Types Result
+  intros s ps code name impl pop lines resume tail cut Built Unique Ready Honest Pin Row Ok Find Object Zero Types Result
     Len Fit Space Back Packet TLS Size Base Range Floor Label Target Cut Map Addr Short Next.
   destruct (position _ _ _ _ _ _ _ _ Built Unique Ok Find Object) as (index & At & Body & Inside).
   fold name code in At. rewrite Label in At. injection At as <-.
@@ -108,10 +104,10 @@ Proof.
       injection Object as _ <- _ _. now rewrite Zlength_correct,length_map. }
     refine (early_stop w md os a c ge lo hs l u pc name need ws res after Built Unique Ready Back Range Floor Body Inside _
       ltac:(lia) (Short Few)).
-    destruct Fit as [[_ Small]|Fit]; [lia|]. pose proof (arity ps). change (List.length (Abi.fast_params ps) <= 4)%nat in Fit. lia. }
-  destruct Fit as [[Few _]|Fit]; [lia|].
-  destruct (split_entry name _ _ _ _ _ Object Types Fit Result) as (Fixed & Need & Words & Width & Return & Reg & Split).
-  fold name code cut in Body,Inside. rewrite Split in Body,Inside. fold lines tail in Body,Inside.
+    destruct Fit as [[_ Small]|[Width _]]; lia. }
+  destruct Fit as [[Few _]|(_ & Pos & Room & Safe)]; [lia|].
+  destruct (split_entry name _ _ _ _ _ Object Result) as (Fixed & Need & Words & Return & Reg & Split).
+  fold name code cut in Body,Inside. rewrite Split in Body,Inside. fold pop lines tail in Body,Inside.
   set (fail := (name ++ ".short")%string) in *. set (dst := S (resume + List.length tail)) in *.
   destruct (placed_split _ _ _ _ Body) as [Prefix Both]. fold resume in Both.
   destruct (placed_split _ _ _ _ Both) as [Exit Report]. destruct (placed_cons _ _ _ _ Report) as [Mark Reporter].
@@ -126,9 +122,9 @@ Proof.
     + intros jump next v j _ [-> End] To. change (label_pc code impl = Some j) in To.
       rewrite Target in To. injection To as <-. now split.
     + subst need ws. refine (invoke w md a c ge lo l u pc name dst f args xs R n base tag entry target post
-        Ready Honest Pin Row Zero Types (conj Enough Len) Width Space Back Packet TLS Size Base Range Floor Fail
+        Ready Honest Pin Row Zero Types (conj Enough Len) Pos Space Back Packet TLS Size Base (conj Room (proj2 Range)) Safe Fail
         Target Map Addr Bound _).
-      intros h ys zs Conv Given Fetch Fits. destruct (Next h ys zs Enough Fixed Return Reg Conv Given Fetch Fits Bound Exit
+      intros h ys zs t Conv Given Fetch Fits. destruct (Next h ys zs t Enough Fixed Return Reg Conv Given Fetch Fits Bound Exit
         ltac:(unfold resume; intros; apply Inside; lia)) as (next & Reach & End).
       exists next. split; [exact Reach|now split].
 Qed.

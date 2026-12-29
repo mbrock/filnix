@@ -527,6 +527,14 @@ Definition pending_moves c l u rc pop d := match d with
       backed c v /\ (exists s, active_frame c s l v) /\ SelectRetained.resident w md c l v
   end.
 
+(** At a nested private entry, the shim may load RSI and RAX after
+    the call pushes its return address. We compare the resulting
+    machine with one that received those words before the push.
+    [SelectInstall.before_setup] with [SelectInstall.Original] fixes
+    the bytes, mapping, XMM bits and every 64-bit register value.
+    It leaves flags, the x87 stack and bits above the low 64 bits of
+    each integer register unconstrained. The site fixes the program
+    counter separately. *)
 Inductive phase c : lconfig -> nat -> machine -> Prop :=
 | arriving inner fr st cs fuel pc u : call_frame (call_function inner) (call_arguments inner) = Some fr ->
     loaded (lo_place lo (call_function inner)) (fr_env fr) st ->
@@ -542,7 +550,7 @@ Inductive phase c : lconfig -> nat -> machine -> Prop :=
       | PrivateEntry => match cs with
         | [] => exists rs, SelectInstall.shim_regs (fn x) SelectInstall.Original
           (shim (fn x) (lowered x) (context x)) = Some rs /\ SelectInstall.before_setup rt inner rs u
-        | _::_ => u = call_machine inner /\ SelectInstall.before_setup rt inner SelectInstall.Original u end
+        | _::_ => SelectInstall.before_setup rt inner SelectInstall.Original u end
       | _ => False end) ->
     phase c (mkLConfig (placed fr st) cs (call_memory inner) fuel) pc u
 | running l pc u : frame_ready l -> (exists s, active_frame c s l u) -> item_start outputs md pc -> phase c l pc u

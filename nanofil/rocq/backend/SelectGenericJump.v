@@ -19,7 +19,8 @@ Theorem jump {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w m
     need ws res (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let s := call_machine c in let ps := fn_params f in let code := output_lines os in
   let name := (".L" ++ name_text n ++ "..generic")%string in let impl := impl_symbol tag (name_text n) in
-  let lines := prologue name need ws in let tail := epilogue name res in let cut := cuts os md in
+  let pop := stack_bytes (SelectHomes.stack_words f) in
+  let lines := prologue name need ws pop in let tail := epilogue name res pop in let cut := cuts os md in
   let u := push_address v (address_of a (S pc)) in
   force_pieces (module_code_allocated md) = Some os -> unique_labels code = true ->
   SelectRuntime.ready w md c -> SelectRuntime.honest w rt -> SelectRuntime.function_lower w n = Some base ->
@@ -29,23 +30,23 @@ Theorem jump {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w m
   R 0 CNone -> Forall (fun p => In (fst p) [W;L;P]) ps -> In (fn_ret f) [RVoid;RClass W;RClass L;RClass P] ->
   (List.length args <= 32)%nat ->
   (((List.length args < List.length ps)%nat /\ 8 * Z.of_nat (List.length ps) < 2147483648) \/
-    (List.length (Abi.fast_params ps) <= List.length bank)%nat) ->
+    ((List.length ps <= 32)%nat /\ 0 <= pop /\ pop + 24 <= stack v /\ limit s - stack_slack <= stack v - pop - 24)) ->
   backed c v -> SelectGenericSend.packet_at c R v 0 args xs -> SelectRuntime.represents_memory w v (lc_mem l) ->
   tls v = tls s -> get_reg S64 RDX v = 8 * Z.of_nat (List.length args) -> get_reg S64 RSI v = base ->
   24 <= stack v <= stack s -> limit s - stack_slack <= stack v - 24 ->
   nth_error code pc = Some generic_line -> (S pc < List.length code)%nat ->
   label_pc code impl = Some target -> (target < List.length code)%nat -> cut target = true ->
   ((List.length args < List.length ps)%nat -> lfinal ge lo l (Semantics.Trap ArgumentSize)) ->
-  (forall resume h ys zs, (List.length ps <= List.length args)%nat -> variadic_func f = false ->
+  (forall resume h ys zs t, (List.length ps <= List.length args)%nat -> variadic_func f = false ->
     Abi.adapter_return (fn_ret f) = Some res -> ar_return res = Plan.Registers ->
     convert ps args xs = Some ys -> delivered R ps ys zs -> Forall2 (fetch s u) (params 0 ps) zs ->
-    (List.length zs <= List.length bank)%nat -> (resume < List.length code)%nat -> placed_at code resume tail ->
+    SelectGenericRead.installed (ready_bank c u need h) t pop zs -> (resume < List.length code)%nat -> placed_at code resume tail ->
     (forall j, (resume <= j < resume + List.length tail)%nat -> cut j = false) ->
     exists next, lreachable ge lo l next /\ after c next target
-      (push_address (place bank zs (ready_bank c u need h)) (address_of a resume))) ->
+      (push_address (place bank zs t) (address_of a resume))) ->
   segment FileCall.owned result a hs ge lo cut after c false l pc v.
 Proof.
-  intros s ps code name impl lines tail cut u Built Unique Ready Honest Pin Links Dynamic Row Ok Find Object Zero Types Result
+  intros s ps code name impl pop lines tail cut u Built Unique Ready Honest Pin Links Dynamic Row Ok Find Object Zero Types Result
     Len Fit Back Packet Hist TLS Size Base Range Floor Here Last Target Bound Cut Short Next.
   destruct (position _ _ _ _ _ _ _ _ Built Unique Ok Find Object) as (index & At & Body & Inside).
   fold name code in At,Body.
@@ -75,7 +76,7 @@ Proof.
   { apply resolve. split; [exact Bound|]. fold impl in Link. rewrite (linked _ _ a _ _ Target) in Link.
     change (address_of a target = SelectRuntime.word_at u base). congruence. }
   refine (SelectGenericRoute.route w md os a c ge lo hs l u index f args xs R n base tag entry target need ws res after Built Unique Ready
-    Honest Pin Row Ok Find Object Zero Types Result Len Fit Space Back _ TLS Size Base ltac:(fold s; lia) ltac:(fold s; lia)
+    Honest Pin Row Ok Find Object Zero Types Result Len ltac:(fold s ps pop; lia) Space Back _ TLS Size Base ltac:(fold s; lia) ltac:(fold s; lia)
     At Target Cut Map Resolved Short (Next _)).
   eapply move_packet with (c:=c) (u:=v); [reflexivity| |lia|lia|exact Packet].
   intros x Cell. apply Same. pose proof (proj2 (proj2 Space _ Cell)) as Away. fold s in Away. lia.

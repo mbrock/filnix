@@ -9,25 +9,26 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem adapter_chain md c cs parent before links lf pd pl rc u addr :
+Theorem adapter_chain md c cs parent before links lf pd pl rc u addr pop :
   let outer := call_machine c in let sy := Abi.module_symbols md in let f := lf_fn lf in
   let entry := push_address u addr in
   chain md outer cs parent before links -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   body (function_placement sy f) rc parent (lf_store lf) before ->
   inline_space c -> limit outer - stack_slack <= stack u - 8 ->
-  stack before <= stack parent -> 8 <= stack u -> stack u = stack before - 16 -> tls u = tls parent ->
+  0 <= pop <= 480 -> pop mod 16 = 0 ->
+  stack before <= stack parent -> 8 <= stack u -> stack u + pop = stack before - 16 -> tls u = tls parent ->
   (forall p, (p < stack u \/ stack before <= p) -> ~ cc outer p -> bytes u p = bytes before p) ->
   get_reg S64 RBP u = get_reg S64 RBP before -> get_reg S64 RBX u = tls parent ->
-  read_at S64 (bytes u) (stack u) = get_reg S64 RBX before ->
+  read_at S64 (bytes u) (stack u+pop) = get_reg S64 RBX before ->
   (forall r, In r callee_saved_hregs -> r <> HRbx -> get_reg S64 (home_register r) u = get_reg S64 (home_register r) before) ->
   (stack outer + 8 <= tls parent \/ tls parent + 24 <= stack u - 8) ->
   read_at S64 (bytes before) (tls parent) = limit parent ->
   (forall a, private_word rc parent a -> stack before <= a /\ a <= stack parent) ->
   (rc_framed rc = true -> frame_link rc parent <> 0 /\ frame_link rc parent <> tls parent + 16) ->
-  adapter_link md outer cs parent before links rc entry 0 /\
+  adapter_link md outer cs parent before links rc entry pop /\
   chain md outer ((lf,pd)::cs) entry entry (if rc_framed rc then frame_link rc parent :: links else links).
 Proof.
-  intros outer sy f entry Chain Plan Ctx State Space Low Range SP Pos TLS Bytes BP BX Saved Regs Apart Limit Slots Link.
+  intros outer sy f entry Chain Plan Ctx State Space Low Size Align Range SP Pos TLS Bytes BP BX Saved Regs Apart Limit Slots Link.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & _ & Thread).
   assert (Small : wrap S64 (stack u - 8) = stack u - 8).
   { apply wrap_small. pose proof (get_reg_range S64 RSP u). unfold stack in *. lia. }
@@ -53,8 +54,8 @@ Proof.
       * exact (Regs HR13 ltac:(cbn; auto) ltac:(discriminate)).
       * exact (Regs HR14 ltac:(cbn; auto) ltac:(discriminate)).
       * exact (Regs HR15 ltac:(cbn; auto 6) ltac:(discriminate)).
-    + split; [lia|]. split; [reflexivity|]. split; [lia|]. split; [exact BX|].
-      rewrite Z.add_0_r,Floor. replace (stack u-8+8) with (stack u) by lia.
+    + split; [exact Size|]. split; [exact Align|]. split; [lia|]. split; [exact BX|].
+      rewrite Floor. replace (stack u-8+pop+8) with (stack u+pop) by lia.
       unfold entry,push_address. rewrite Small. cbn [bytes set_reg set_bytes].
       rewrite read_write_at_apart; [exact Saved|cbn; lia].
   - eapply chain_cons with (before:=before) (pl:=pl) (parent:=parent); try eassumption; try lia; try solve [intros; reflexivity].

@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectRep SelectStack SelectEntry SelectCall SelectReturn SelectDriver SelectInv SelectLocal
   SelectFragment SelectFile SelectInvoke SelectPacket SelectInstall SelectHomes SelectAdapterFrame
   SelectGenericWords SelectGenericStep SelectGenericSetup SelectGenericShort SelectGenericCaller
-  SelectGenericJump SelectGenericArrive SelectDynamicForm.
+  SelectGenericJump SelectGenericArrive SelectDynamicForm SelectGenericStack.
 From Backend Require SelectSuspended SelectRuntime SelectRetained SelectResult SelectImport SelectFlow
   SelectFunctionGet SelectAdapterCall.
 Import ListNotations.
@@ -26,6 +26,7 @@ Theorem local_call {result : FileCall.exit_contract} (LocalExit : SelectCall.loc
   let lf := mkLFrame f st [] None (Exec b rest j) in let pd := converted_pending r (fn_ret g) in
   let callers := (lf,pd)::cs in let code := output_lines os in let target := impl_symbol tag (name_text n) in
   let lines := setup rc args in let last := S (pc + List.length lines)%nat in let tail := return_lines rc block idx d in
+  let pop := stack_bytes (stack_words g) in
   let R := fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap in
   force_pieces (module_code_allocated md) = Some os -> unique_labels code = true ->
   validated md -> SelectRuntime.honest w rt -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
@@ -41,18 +42,23 @@ Theorem local_call {result : FileCall.exit_contract} (LocalExit : SelectCall.loc
   fn_blocks g = first::bs -> Forall (fun p => In (fst p) [W;L;P]) (fn_params g) -> In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] ->
   (List.length args <= 32)%nat ->
   (((List.length args < List.length (fn_params g))%nat /\ 8 * Z.of_nat (List.length (fn_params g)) < 2147483648) \/
-    (List.length (Abi.fast_params (fn_params g)) <= List.length bank)%nat) ->
-  (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> 32 + Z.max 0 (depth r) <= stack_slack) ->
-  (forall ys e, packet g ys e -> loaded (lo_place lo g) (bindings g ys) (init ys e)) ->
+    ((List.length (fn_params g) <= 32)%nat /\ pop + 32 <= stack_slack)) ->
+  ((List.length (fn_params g) <= List.length args)%nat -> forall p r, Abi.lower_function sy g = Some p ->
+    allocated_context sy g p = Some r -> pop + 32 + Z.max 0 (depth r) <= stack_slack) ->
+  ((List.length (fn_params g) <= List.length args)%nat -> forall ys e,
+    packet_at g ys (SelectWire.direct_args md g) e -> loaded (lo_place lo g) (bindings g ys) (init ys e)) ->
   label_pc code target = Some dst -> (dst < List.length code)%nat -> cuts os md dst = true ->
   placed_at code pc (lines ++ [SelectAdapterCall.generic_line]) -> (last < List.length code)%nat -> placed_at code last tail ->
   (forall i, (pc <= i < last + List.length tail)%nat -> cuts os md i = false) -> channel_exit md os lf cs (last + List.length tail)%nat ->
-  ((List.length (fn_params g) <= List.length args)%nat -> forall ys entry, let next := entry_state g (init ys entry) first callers m fuel in
+  ((List.length (fn_params g) <= List.length args)%nat -> forall ys pre ret,
+    let entry := push_address (preload md g pre) ret in let next := entry_state g (init ys entry) first callers m fuel in
     List.length ys = List.length (fn_params g) -> lstep ge lo l next -> backed c entry -> SelectRetained.resident w md c next entry ->
-    incoming_frame w md os a c (mkFunctionCall target g ys m entry) callers fuel -> packet g ys entry -> after c next dst entry) ->
+    incoming_frame w md os a c (mkFunctionCall target g ys m entry) callers fuel -> packet_at g ys (SelectWire.direct_args md g) entry ->
+    8 <= stack (preload md g pre) -> limit outer - stack_slack <= stack entry -> stack entry + 24 <= stack outer ->
+    after c next dst (push_address pre ret)) ->
   segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
 Proof.
-  intros sy lo outer pm r call l lf pd callers code target lines last tail R Built Unique Valid Honest Plain Reads Env Ready Path
+  intros sy lo outer pm r call l lf pd callers code target lines last tail pop R Built Unique Valid Honest Plain Reads Env Ready Path
     Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Home Q Checked Given Aux Off Word Small Pin Links Dynamic Row
     Ok Find Object Blocks Types Ret Len Fit Reserve Load Label Bound Cut Here Last There Free Exit End.
   refine (setup_segment LocalExit w md os a ge hs c s u l pc pl rc off base _ R args xs zs after Ready Back Roots State Plan Ctx Framed
@@ -74,16 +80,19 @@ Proof.
   assert (Found : find_fn ge n = Some (Semantics.Defined g)) by (unfold find_fn; now rewrite (proj1 Env),Find).
   pose proof (packed_values _ _ _ _ _ _ _ _ ge Given) as Sent.
   refine (SelectGenericJump.jump w md os a c ge lo hs l v _ g args xs R n base tag addr dst need ws res after Built Unique
-    Ready Honest Pin Links Dynamic Row Ok Find Object _ Types Ret Len Fit Mapped Packet Hist (eq_trans Thread TLS) Size Base
+    Ready Honest Pin Links Dynamic Row Ok Find Object _ Types Ret Len _ Mapped Packet Hist (eq_trans Thread TLS) Size Base
     ltac:(fold outer; unfold stack_slack in Low; lia) ltac:(fold outer; unfold stack_slack; lia) Line Last Label Bound Cut _ _).
   - intros K ro _. apply SelectFlow.null_home. reflexivity.
+  - destruct Fit as [Short|[Full Space]]; [now left|]. right. split; [exact Full|].
+    pose proof (SelectMixedWire.wire_layout (Abi.fast_params (fn_params g))) as (_ & _ & _ & Nonneg & _).
+    change (0 <= pop) in Nonneg. fold pop outer. lia.
   - exact (short_call ge lo f st [] b rest j cs m fuel r q n base args g xs Q Checked Sent Found).
-  - intros resume h ys words Enough Fixed Return Protocol Conv Delivered Fetch Fits Index At Inside.
+  - intros resume h ys words t Enough Fixed Return Protocol Conv Delivered Fetch Stores Index At Inside.
     destruct (arrive w md os a ge c s u f st b rest j cs m fuel pl rc d q n base args xs g first bs (init ys) target last
-      resume v need h ys words res (".L" ++ name_text n ++ "..generic")%string block idx Valid Honest Plain Reads Env Ready Path
+      resume v need h ys words t res (".L" ++ name_text n ++ "..generic")%string block idx Valid Honest Plain Reads Env Ready Path
       Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Home Prep Q Checked Sent Found Blocks Fixed Enough Ret Conv
-      Delivered Fetch Fits ltac:(intros p z P0 A; specialize (Reserve p z P0 A); fold outer; lia) (Load ys) Return Protocol Index At Inside Last
-      There ltac:(intros i I; apply Free; fold tail in I; unfold last; split; [lia|exact (proj2 I)]) Exit) as (Step & Back' & Live & Incoming & Args).
+      Delivered Fetch Len Stores ltac:(intros p z P0 A; specialize (Reserve Enough p z P0 A); fold outer pop; lia) (Load Enough ys) Return Protocol Index At Inside Last
+      There ltac:(intros i I; apply Free; fold tail in I; unfold last; split; [lia|exact (proj2 I)]) Exit) as (Step & Back' & Live & Incoming & Args & Room & Bot & Top).
     eexists. split; [exact (rt_step _ _ _ _ Step)|].
-    exact (End Enough ys _ (proj1 (locations _ _ _ _ Delivered)) Step Back' Live Incoming Args).
+    exact (End Enough ys (place bank words t) (address_of a resume) (proj1 (locations _ _ _ _ Delivered)) Step Back' Live Incoming Args Room Bot Top).
 Qed.

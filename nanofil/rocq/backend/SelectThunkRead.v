@@ -62,11 +62,11 @@ Lemma read_words pc v out dst (pair : bool) x low :
     (thunk_reg_loads (if pair then [128;384] else [128]) ["rdx";"rcx"] ++ finish out) pc l v.
 Proof.
   intros Space Back Base Label Data Shadow.
-  pose proof (fetch_lane a c lo l Space v v 0 false x ("d",RDX) ltac:(now left)
+  pose proof (fetch_lane a c lo l Space v v 0 false x ("d",RDX) ltac:(right; now left)
     Back Base ltac:(reflexivity) ltac:(lia) Data) as Load.
   destruct pair; eapply before_report; [exact Load| |exact Load|now apply (finish_jump _ _ _ dst)].
   eapply before_report; [|apply (finish_jump _ _ _ dst Label)].
-  exact (fetch_lane a c lo l Space v (set_reg S64 RDX x v) 0 true low ("c",RCX) ltac:(right; now left)
+  exact (fetch_lane a c lo l Space v (set_reg S64 RDX x v) 0 true low ("c",RCX) ltac:(right; right; now left)
     Back Base ltac:(reflexivity) ltac:(lia) Shadow).
 Qed.
 End Read.

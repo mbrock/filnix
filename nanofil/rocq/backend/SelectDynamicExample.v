@@ -1,9 +1,9 @@
 (** This caller receives a pointer from outside the module. The compiler
     cannot recover the function name from a copy instruction. *)
 From Stdlib Require Import List String Bool ZArith.
-From Nanofil Require Import Term Syntax IRNotation.
+From Nanofil Require Import Term Syntax IRNotation Values Semantics.
 From Backend Require Import Regs Amd64Compiled Amd64AuditCompiler Gimso SelectRep SelectDriver SelectFamilies.
-From Backend Require SelectLibrary SelectRuntime.
+From Backend Require SelectLibrary SelectRuntime SelectInstall SelectHomes SelectWire SelectDynamicForm Amd64Machine Amd64StaticUsesLines.
 Import ListNotations.
 Local Open Scope string_scope.
 Module Source.
@@ -49,3 +49,68 @@ Definition pressure := [IFunc ir_fn{ "export" "pressure"(P %"p", L %"a", L %"b",
 Example spilled_answer : validated pressure /\
   existsb (fun x => fam_dynamic pressure x && spilled x (TAtom "x")) (items pressure) = true.
 Proof. vm_compute. now split. Qed.
+
+(** The caller passes four machine words. The adapter expands the two
+    integers into pointers when the target expects them. Both bodies
+    take a [[poll]] before they read through the first pointer. *)
+Module Wide.
+Definition caller := ir_fn{ "export" "apply"(P %"fn", P %"p") -> (RClass L) {
+  @"entry": %"q" : F = CheckFunction %"fn";
+    rawcall %"r" : L = %"q"(P %"p", W #23, W #37) => ret %"r"
+} }.
+Definition five := ir_fn{ "local" "five"(P %"a", P %"b", W %"c") -> (RClass L) {
+  @"entry": => goto poll "read";
+  @"read": %"addr" : A = (Check 0 8 Read 1) %"a";
+    %"x" : L = (RawLoad LdL 0) %"addr" => ret %"x"
+} }.
+Definition six := ir_fn{ "local" "six"(P %"a", P %"b", P %"c") -> (RClass L) {
+  @"entry": => goto poll "read";
+  @"read": %"addr" : A = (Check 0 8 Read 1) %"a";
+    %"x" : L = (RawLoad LdL 0) %"addr" => ret %"x"
+} }.
+Definition four := ir_fn{ "local" "four"(P %"a", P %"b", P %"c", W %"d") -> (RClass L) {
+  @"entry": => ret #1
+} }.
+Definition md := [IFunc caller;IFunc five;IFunc six;IFunc four].
+End Wide.
+Import Wide.
+
+Example dispatch : validated md /\ existsb (fam_dynamic md) (items md) = true.
+Proof. vm_compute. now split. Qed.
+
+(** The shim loads the fifth word from the stack. The body starts with
+    that word in RSI. Checking the public image against the private
+    inputs would reject this call. *)
+Example fifth_word :
+  let sy := Abi.module_symbols md in
+  match Abi.lower_function sy five with
+  | Some pl => match Amd64StaticUsesLines.allocated_context sy five pl with
+    | Some rc => match SelectHomes.final_image five pl rc, SelectWire.direct_image five pl rc with
+      | Some public, Some private =>
+        Some (SelectInstall.registers public Amd64Machine.RSI, SelectInstall.registers private Amd64Machine.RSI,
+          SelectWire.direct_check md five pl rc public, SelectDynamicForm.private_inputs md five pl rc)
+      | _,_ => None end
+    | None => None end
+  | None => None end = Some (SelectInstall.OldSlot (-16), SelectInstall.Original Amd64Machine.RSI, false, true).
+Proof. vm_compute. reflexivity. Qed.
+
+(** The fourth target expects one more argument than the caller sends.
+    The adapter checks the byte count before it reads the packet. *)
+Example short p : indirect_call_conv four (CResult (TAtom "r") L)
+  [Arg P (Tmp (TAtom "p"));Arg W (Const 23);Arg W (Const 37)] [WPtr p;WInt 23;WInt 37] = Some (ConvTrap Memory.ArgumentSize).
+Proof. reflexivity. Qed.
+
+Example wide_safe : exists lines, compiles_to_amd64 md lines /\
+  forall w imports, memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
+    (SelectLibrary.links OpenIR.E_safe w imports) (SelectFamilies.sites w) md lines.
+Proof.
+  assert (Covered : covered family md).
+  { split.
+    - intros g [E|[E|[E|[E|[]]]]]; injection E as <-; reflexivity.
+    - split; [|vm_compute; reflexivity]. intros g pl rc bs b i [E|[E|[E|[E|[]]]]]; injection E as <-;
+        intros _ _ _ B I; cbn [fn_blocks caller five six four b_insts In] in B;
+        repeat destruct B as [<-|B]; try contradiction; cbn [b_insts In] in I; repeat destruct I as [<-|I]; contradiction || exact Logic.I. }
+  set (lines := match force_pieces (module_code_allocated md) with Some os => output_lines os | None => [] end).
+  assert (Built : compiles_to_amd64 md lines) by (eexists; vm_compute; easy).
+  exists lines. split; [exact Built|]. intros w imports. exact (SelectFamilies.safe OpenIR.E_safe w imports md lines (proj1 dispatch) Covered Built).
+Qed.

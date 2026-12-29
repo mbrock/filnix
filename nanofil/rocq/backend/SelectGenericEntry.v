@@ -60,27 +60,27 @@ Qed.
 
 Definition ready_bank u need h := set_reg S64 RBX (tls s) (compared u need h).
 
-Theorem adapter_prefix {result : FileCall.exit_contract} u pc name dst f args xs R tail post :
+Theorem adapter_prefix {result : FileCall.exit_contract} w md u pc name dst f args xs R tail post :
   let ps := fn_params f in let ws := Abi.generic_params (map fst ps) in
   let need := 8 * Z.of_nat (List.length ps) in let ts := map (adapter_word false) ws in
   let ls := fst (fst (typed_locations ws Plan.Registers)) in
-  let loads := adapter_stack ts ls name ++ adapter_registers ts ls name in
+  let pop := stack_bytes (SelectHomes.stack_words f) in
+  let loads := reserve_stack pop ++ adapter_stack ts ls name ++ adapter_registers ts ls name in
   let short := (name ++ ".short")%string in
   R 0 CNone -> Forall (fun p => In (fst p) [W;L;P]) ps ->
-  (List.length ps <= List.length args <= 32)%nat -> (List.length ws <= List.length bank)%nat ->
+  (List.length ps <= List.length args <= 32)%nat -> SelectRuntime.ready w md c ->
   inline_space c -> backed c u -> SelectGenericSend.packet_at c R u 0 args xs ->
   tls u = tls s -> get_reg S64 RDX u = 8 * Z.of_nat (List.length args) ->
-  8 <= stack u <= stack s -> limit s - stack_slack <= stack u - 8 ->
+  0 <= pop -> pop + 8 <= stack u <= stack s -> limit s - stack_slack <= stack u - pop - 8 ->
   accessible S64 (stack u - 8) u = true -> label_pc code short = Some dst ->
-  (forall h ys zs, convert ps args xs = Some ys -> delivered R ps ys zs ->
-    Forall2 (fetch s u) ws zs -> (List.length zs <= List.length bank)%nat ->
-    fragment result a c ge lo post tail (pc + 4 + List.length loads)%nat l
-      (place bank zs (ready_bank u need h))) ->
+  (forall h ys zs t, convert ps args xs = Some ys -> delivered R ps ys zs ->
+    Forall2 (fetch s u) ws zs -> installed (ready_bank u need h) t pop zs ->
+    fragment result a c ge lo post tail (pc + 4 + List.length loads)%nat l (place bank zs t)) ->
   fragment result a c ge lo post
     (start short need ++ ins "mov" "q" [reg "rdi";reg "rbx"] :: loads ++ tail) pc l u.
 Proof.
-  intros ps ws need ts ls loads short Zero Types Len Fit Space Back Sent Thread Size Bound Floor Map Label Next.
-  eapply size_test; [unfold need; lia|exact Bound|exact Floor|exact Map|exact Label|].
+  intros ps ws need ts ls pop loads short Zero Types Len Ready Space Back Sent Thread Size Pos Bound Floor Map Label Next.
+  eapply size_test; [unfold need; lia|lia|lia|exact Map|exact Label|].
   intro h. rewrite (proj2 (Z.ltb_ge (get_reg S64 RDX u) need) ltac:(unfold need; lia)).
   set (t := ready_bank u need h).
   assert (Move : moves a c lo l (compared u need h) [ins "mov" "q" [reg "rdi";reg "rbx"]] t).
@@ -92,13 +92,14 @@ Proof.
   { intros x X. pose proof (proj2 (proj2 Space x X)) as Away. fold s in Away.
     change (write_bytes 8 (bytes u) (stack u-8) (get_reg S64 RBX u) x = bytes u x).
     apply write_bytes_outside. lia. }
-  destruct (read_packet a c lo l Space u t R f args xs name Zero Types Len Fit Sent Back BX Same)
-    as (ys & zs & Eq & Given & Fetch & Fits & _ & Stack & Read).
-  fold ps ws ts ls in Stack,Read.
-  assert (Run : trace a c lo l loads t (eq (place bank zs t))) by (unfold loads; now rewrite Stack).
+  assert (SP : stack t = stack u-8).
+  { change (wrap S64 (wrap S64 (stack u - 8)) = stack u - 8).
+    rewrite wrap_wrap. apply wrap_small. pose proof (get_reg_range S64 RSP u). unfold stack in *. lia. }
+  destruct (read_packet a c lo l Space w md u t R f args xs name Zero Types Len Ready
+    ltac:(fold s pop; lia) ltac:(fold s pop; lia) Sent Back BX Same) as (ys & zs & Eq & Given & Fetch & Run).
   eapply prefix_trace with (lines:=[ins "mov" "q" [reg "rdi";reg "rbx"]]) (tail:=loads ++ tail)
     (mid:=eq t); [eapply trace_move; [exact Move|reflexivity]|]. intros v <-.
-  eapply prefix_trace; [exact Run|]. intros v <-. cbn [List.length].
-  replace (S (S (S pc)) + 1)%nat with (pc+4)%nat by lia. exact (Next h ys zs Eq Given Fetch Fits).
+  eapply prefix_trace; [exact Run|]. intros v (b & Init & ->). cbn [List.length].
+  replace (S (S (S pc)) + 1)%nat with (pc+4)%nat by lia. exact (Next h ys zs b Eq Given Fetch Init).
 Qed.
 End Adapter.

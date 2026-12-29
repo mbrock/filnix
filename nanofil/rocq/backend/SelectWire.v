@@ -81,6 +81,22 @@ Proof.
   unfold final_image. rewrite Shim. unfold direct_image in I. now rewrite I.
 Qed.
 
+Lemma unchanged_inputs md f pl rc im : direct_args md f = args_of f ->
+  saved_image rc im = true -> origin_image f rc im = true ->
+  SelectMapEntry.check_entry_slots rc pl im (args_of f) = true ->
+  parameters im (allocated_placement f pl rc) (args_of f) (incoming_registers pl) = true ->
+  direct_check md f pl rc im = true.
+Proof.
+  intros Same Saved Origin Slots Params. unfold direct_check. rewrite Saved,Origin,Same,Slots.
+  unfold parameters in *. apply forallb_forall. intros [n k] Member.
+  apply forallb_forall with (x:=(n,k)) in Params; [|exact Member].
+  cbn [fst snd] in Params |- *. unfold check_parameter in *.
+  destruct (lookup n (args_of f)) as [[t loc|addr low]|]; try exact Params.
+  destruct k; try exact Params. rewrite !andb_true_iff in Params |- *.
+  unfold lower_ok in *. destruct (from_location low) as [[]|]; try tauto.
+  cbn [existsb]. rewrite !orb_true_iff. tauto.
+Qed.
+
 Lemma register_direct rt md c e pl rc im :
   let f := call_function c in let sy := Abi.module_symbols md in
   variadic_func f = false -> (forall i, ~ In (LocStack i) (inputs f)) ->
@@ -96,14 +112,7 @@ Proof.
   assert (Seed : direct_seed rt md c e st).
   { exists pl,rc,im. split; [exact Plan|]. split; [exact Ctx|]. split.
     - unfold final_image in Image. now rewrite Shim in Image.
-    - split; [|reflexivity]. fold f. unfold direct_check. rewrite Saved,Origin,register_args by exact No.
-      rewrite Slots. unfold parameters in *. apply forallb_forall. intros [n k] Member.
-      apply forallb_forall with (x:=(n,k)) in Params; [|exact Member].
-      cbn [fst snd] in Params |- *. unfold check_parameter in *.
-      destruct (lookup n (args_of f)) as [[t loc|addr low]|]; try exact Params.
-      destruct k; try exact Params. rewrite !andb_true_iff in Params |- *.
-      unfold lower_ok in *. destruct (from_location low) as [[]|]; try tauto.
-      cbn [existsb]. rewrite !orb_true_iff. tauto. }
+    - split; [|reflexivity]. exact (unchanged_inputs md f pl rc im (register_args md f No) Saved Origin Slots Params). }
   unfold sy. now rewrite <- (register_seed _ _ _ _ _ Fixed No Seed).
 Qed.
 

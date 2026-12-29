@@ -28,10 +28,11 @@ Proof.
     eexists. vm_compute. easy.
 Qed.
 
-(** Three integer arguments fit the caller's registers. The adapter
-    would have to pass three pointers to the body, so the same check
-    must refuse this call when the argument count matches. *)
+(** Three integers fit in the caller's registers. When the count
+    matches, the adapter passes three pointers to the body. It needs
+    two stack slots for the last pointer. *)
 Example full_packet : let args := [Arg L (Const 1); Arg L (Const 2); Arg L (Const 3)] in
   exists sig, Abi.call_signature CVoid args = Some sig /\
-    SelectDynamicForm.local_path md sig args RVoid (IFunc target) = false.
-Proof. eexists. split; [reflexivity|vm_compute; reflexivity]. Qed.
+    SelectDynamicForm.local_path md sig args RVoid (IFunc target) = true /\
+    Layout.stack_bytes (SelectHomes.stack_words target) = 16%Z.
+Proof. eexists. split; [reflexivity|vm_compute; now split]. Qed.
