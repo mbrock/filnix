@@ -416,7 +416,12 @@ Record header_at (s : machine) (base : Z) (r : region) (ro : bool) : Prop := {
   flags_mapped : accessible S8 (base - 2) s = true;
   free_flag : Z.testbit (read_at S8 (bytes s) (base - 2)) 2 = negb (live_bit r);
   readonly_flag : Z.testbit (read_at S8 (bytes s) (base - 2)) 1 = ro;
-  freed_end : r_life r = Freed -> r_end r = base
+  freed_end : r_life r = Freed -> r_end r = base;
+  (** The runtime aligns every object. A shadow slot uses an odd word
+      to mark a tagged box, so a direct [[lower]] must be even. This
+      strengthens both [ready] for the caller's objects and [honest]
+      for the headers that runtime calls supply. *)
+  lower_even : base mod 2 = 0
 }.
 
 (** Testing a one-bit mask for zero tells us whether that bit

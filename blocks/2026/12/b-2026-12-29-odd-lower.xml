@@ -1,0 +1,10 @@
+<block id="b-2026-12-29-odd-lower" kind="finding" actor="T-01a2be02-a1c4-72b6-a068-0fa06b6a7b44" created="2026-12-29T02:40:14Z">
+  <title>Why must a lower bound be even?</title>
+  <about path="nanofil/rocq/backend/Amd64Checks.v"/>
+  <about path="nanofil/rocq/backend/SelectFootprint.v"/>
+  <tag name="formal"/>
+  <p>When the program stores a pointer, the processor writes its <concept ref="lower">lower bound</concept> into a shadow slot. A later load treats an even word as an object address. An odd word tells it to look in a separate box instead.</p>
+  <p>Our old rules let the same number mean two different things. We used Rocq to check an empty object at address 65 with a header at 49. A register could hold 65 as the object's address, but a shadow slot would treat 65 as a reference to a box.</p>
+  <p>The example shows what the rules allowed at one store. We have no evidence that a program could reach that state.</p>
+  <p>The runtime aligns every object. We now require an even address whenever the proof describes an object header. The rule covers objects the caller brings in, objects the runtime allocates and the shared empty object that can replace a freed one.</p>
+</block>
