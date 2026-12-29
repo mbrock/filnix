@@ -48,6 +48,7 @@ for name in ("module_symbols", "module_code_allocated", "force_pieces", "output_
     after(name, f"let {name} = coverage_once {name}")
 for name in ("entry_plan", "materialized", "check", "item_end"):
     after(name, f"let {name} = twice {name}")
+replace("fold_right Nat.max 0", "fold_right Stdlib.Int.max 0")
 after("allocated_placement", "let allocated_placement = thrice allocated_placement")
 
 # A call can revisit a callee long after the counter measured its body.
