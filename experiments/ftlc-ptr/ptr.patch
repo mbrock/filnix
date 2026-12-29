@@ -343,7 +343,7 @@ index 54d8572..df339eb 100644
 +                                 "fstatat", "faccessat", "unlinkat", "linkat", "symlinkat", "creat", "mkstemp",
 +                                 "mkdtemp", "tmpfile", "open", "fcntl", "ioctl", "prctl", "mbrtowc", "mbrlen", "__ftl_assert_fail",
 +                                 "unlink", "rmdir", "chdir", "chmod", "access", "link", "symlink", "rename",
-+                                 "readlink", "realpath", "getcwd", "getenv", "pipe", "wait", "waitpid",
++                                 "readlink", "realpath", "getcwd", "getenv", "setenv", "unsetenv", "pipe", "wait", "waitpid",
 +                                 "gmtime", "gmtime_r", "localtime", "localtime_r", "timegm", "mktime",
 +                                 "strptime", "strftime", "localeconv", "setlocale", "nl_langinfo", "utimensat", "futimens",
 +                                 "gettimeofday", "nanosleep", "times", "execv", "execvp", "execve", "execvpe",

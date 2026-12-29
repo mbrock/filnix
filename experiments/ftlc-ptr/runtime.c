@@ -798,6 +798,14 @@ void __pz_checked___ftl_progname_init(void) {
 
 // Native getenv and execvp still walk environ without checks. Keep both the
 // vector and its strings immutable so their terminators cannot disappear.
+static void __pz_publish_env(char **v) {
+    static char **lower;
+    ((struct __pz_header *)v - 1)->aux |= PZ_FLAG_READONLY;
+    lower = environ = v;
+    ((struct __pz_header *)&environ - 1)->aux = (unsigned long)&lower | PZ_FLAG_GLOBAL |
+                                               PZ_FLAG_GLOB_AUX | PZ_FLAG_READONLY;
+}
+
 char **__pz_environment(struct __pz_thread *t) {
     // Standalone startup writes at offset zero, before the wrapped payload.
     extern unsigned long *__ftl_envp;
@@ -807,11 +815,7 @@ char **__pz_environment(struct __pz_thread *t) {
     char **v = __pz_start(t, n, raw);
     for (int i = 0; i < n; ++i)
         ((struct __pz_header *)v[i] - 1)->aux |= PZ_FLAG_READONLY;
-    ((struct __pz_header *)v - 1)->aux |= PZ_FLAG_READONLY;
-    static char **lower;
-    lower = environ = v;
-    ((struct __pz_header *)&environ - 1)->aux = (unsigned long)&lower | PZ_FLAG_GLOBAL |
-                                               PZ_FLAG_GLOB_AUX | PZ_FLAG_READONLY;
+    __pz_publish_env(v);
     return v;
 }
 
@@ -1674,28 +1678,86 @@ char *__pz_os_realpath(const char *path, char *buf, void *pd, void *d, void **re
     return buf;
 }
 
-// Checked code cannot change environ. Give each value a stable read-only
-// inline-header copy, excluding the name and '=' even when two lookups overlap.
+// Exclude the name and '=' from the bounds returned by getenv.
+static struct __pz_header **__pz_env_values;
 char *__pz_os_getenv(const char *name, void *d, void **result) {
-    static struct __pz_header **values;
     char *key = __pz_text(d, name), *dst = 0;
     unsigned long n = strlen(key);
     __pz_hold(1);
-    if (environ && !values) {
+    if (environ && !__pz_env_values) {
         unsigned long count = 0;
         while (environ[count]) ++count;
-        values = calloc(count + 1, sizeof *values);
-        if (!values) __builtin_trap();
+        __pz_env_values = calloc(count + 1, sizeof *__pz_env_values);
+        if (!__pz_env_values) __builtin_trap();
     }
     if (environ && n && !strchr(key, '='))
         for (unsigned long i = 0; environ[i] && !dst; ++i) {
             char *s = environ[i];
-            if (!strncmp(s, key, n) && s[n] == '=') dst = __pz_dup_ro(s + n + 1, &values[i]);
+            if (!strncmp(s, key, n) && s[n] == '=') dst = __pz_dup_ro(s + n + 1, &__pz_env_values[i]);
         }
     __pz_hold(0);
     free(key);
     *result = dst;
     return dst;
+}
+
+// Old vectors may still be reachable through main's envp or a saved environ.
+// Publish a new permanent snapshot, sharing all unchanged read-only strings.
+static int __pz_change_env(char *key, char *value, int overwrite) {
+    unsigned long n = strlen(key), count = 0, matches = 0;
+    if (!n || strchr(key, '=')) {
+        free(key);
+        free(value);
+        errno = 22;
+        return -1;
+    }
+    __pz_hold(1);
+    while (environ[count]) {
+        char *s = environ[count++];
+        if (!strncmp(s, key, n) && s[n] == '=') ++matches;
+    }
+    if (matches ? overwrite : value != 0) {
+        unsigned long slots = count - matches + (value != 0) + 1;
+        struct __pz_header *h = calloc(1, sizeof *h + slots * sizeof(char *));
+        char **aux = calloc(slots, sizeof *aux);
+        if (!h || !aux) __builtin_trap();
+        char **v = (char **)(h + 1);
+        h->upper = (char *)(v + slots);
+        h->aux = (unsigned long)aux | PZ_FLAG_GLOBAL | PZ_FLAG_GLOB_AUX;
+        unsigned long j = 0;
+        for (unsigned long i = 0; i < count; ++i) {
+            char *s = environ[i];
+            if (!strncmp(s, key, n) && s[n] == '=') continue;
+            v[j] = aux[j] = s;
+            ++j;
+        }
+        if (value) {
+            unsigned long len = strlen(value) + 1;
+            char *s = malloc(n + 1 + len);
+            if (!s) __builtin_trap();
+            memcpy(s, key, n);
+            s[n] = '=';
+            memcpy(s + n + 1, value, len);
+            struct __pz_header *entry = 0;
+            v[j] = aux[j] = __pz_dup_ro(s, &entry);
+            free(s);
+        }
+        __pz_publish_env(v);
+        free(__pz_env_values);
+        __pz_env_values = 0;
+    }
+    __pz_hold(0);
+    free(key);
+    free(value);
+    return 0;
+}
+
+int __pz_os_setenv(const char *name, const char *value, int overwrite, void *nd, void *vd) {
+    return __pz_change_env(__pz_text(nd, name), __pz_text(vd, value), overwrite);
+}
+
+int __pz_os_unsetenv(const char *name, void *nd) {
+    return __pz_change_env(__pz_text(nd, name), 0, 1);
 }
 
 // A vector needs an in-bounds null sentinel and a checked string for

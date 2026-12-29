@@ -53,6 +53,12 @@ int main(int argc, char **argv, char **envp) {
     char *value = getenv("PZ_TEST");
     if (!value || strcmp(value, "Abc") || getenv("PZ_ABSENT") ||
         strcasecmp(value, "abc") || strncasecmp(shortbuf, "Xy", 1)) return 1;
+    if (setenv("PZ_TEST", "ignored", 0) || strcmp(getenv("PZ_TEST"), "Abc") ||
+        setenv("PZ_TEST", "new", 1) || strcmp(getenv("PZ_TEST"), "new") ||
+        strcmp(*entry, "PZ_TEST=Abc") || strcmp(value, "Abc") ||
+        unsetenv("PZ_TEST") || getenv("PZ_TEST") || unsetenv("PZ_TEST") ||
+        setenv("PZ_TEST", value, 0) || strcmp(getenv("PZ_TEST"), "Abc") ||
+        unsetenv("bad=name") != -1 || errno != EINVAL) return 1;
     // Choose an address whose low byte is already the link target '.'.
     // Only losing the capability can make the later dereference trap.
     char bytes[256];

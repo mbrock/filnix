@@ -1955,7 +1955,8 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
     // Wrap every global and string reachable from checked code and propagate
     // safepoints (allocations, collections, aux allocations, loop pollchecks)
     // backwards across the closed checked call graph.
-    if (m.main && m.main->params.size() == 3)
+    if ((m.main && m.main->params.size() == 3) || images.helpers.contains("__pz_os_setenv") ||
+        images.helpers.contains("__pz_os_unsetenv"))
         for (usize j = 0; j < orig_globals; ++j)
             if (m.globals[j].runtime_data && m.globals[j].name == "environ") images.wrap_global(i32(j));
     Vec<Function*> work;
