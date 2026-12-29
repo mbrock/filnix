@@ -1,9 +1,11 @@
+#include <fnmatch.h>
 #include <langinfo.h>
 #include <locale.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <time.h>
+#include <wchar.h>
 
 int main(int argc, char **argv) {
     time_t t = 1709210096;
@@ -27,7 +29,14 @@ int main(int argc, char **argv) {
     case 12: return gettimeofday((struct timeval *)shortbuf, 0);
     case 13: return setlocale(LC_ALL, shortbuf) != 0;
     case 14: return ctime((time_t *)shortbuf) != 0;
+    case 15: setlocale(LC_CTYPE, "C.UTF-8"); return wcrtomb(shortbuf, 0x20ac, 0);
+    case 16: return fnmatch("*", shortbuf, 0);
     }
+    if (!setlocale(LC_CTYPE, "C.UTF-8") || wcrtomb(buf, 0x20ac, 0) != 3 ||
+        memcmp(buf, "\xe2\x82\xac", 3) || wcrtomb(shortbuf, 'a', 0) != 1 || shortbuf[0] != 'a' ||
+        fnmatch("a?c", "abc", 0) || !fnmatch("a?c", "ac", 0)) return 8;
+    if (mbrlen(buf, 1, 0) != (size_t)-2 || mbrtowc(0, "A", 1, 0) != 1 ||
+        mbrlen(buf + 1, 2, 0) != 2) return 9;
     if (strcmp(ctime(&t), "Thu Feb 29 12:34:56 2024\n")) return 7;
     if (!strftime(buf, sizeof buf, "%F %T %Z", &tm) || strcmp(buf, "2024-02-29 12:34:56 GMT")) return 2;
     if (strcmp(strptime("2024-03-01!", "%F", &tm), "!") || strcmp(tm.tm_zone, "GMT") ||

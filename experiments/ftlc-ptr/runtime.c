@@ -1845,6 +1845,23 @@ int __pz_os_ioctl(int fd, unsigned long request, va_list ap, void *al) {
     return status;
 }
 
+char *__pz_os_ttyname(int fd, void **result) {
+    static struct {
+        struct __pz_header h;
+        char buf[128];
+    } out;
+    __pz_hold(1);
+    char *s = ttyname(fd);
+    if (s) {
+        out.h.upper = out.buf + sizeof out.buf;
+        out.h.aux = PZ_FLAG_GLOBAL | PZ_FLAG_READONLY;
+        memcpy(out.buf, s, strlen(s) + 1);
+    }
+    __pz_hold(0);
+    *result = s ? out.buf : 0;
+    return *result;
+}
+
 int __pz_os_tcgetattr(int fd, struct termios *t, void *d) {
     struct termios tmp = {0};
     __pz_output(d, t, sizeof tmp);
@@ -1921,6 +1938,23 @@ static char *__pz_literal(const char *s) {
         return __pz_dup_ro(s, &strings[i].h);
     }
     __builtin_trap();
+}
+
+int __pz_os_fnmatch(const char *pattern, const char *name, int flags, void *pd, void *nd) {
+    char *p = __pz_text(pd, pattern), *s = __pz_text(nd, name);
+    int status = fnmatch(p, s, flags);
+    free(p);
+    free(s);
+    return status;
+}
+
+// FTLC's C and UTF-8 encoders have no shift state. Only the bytes that
+// represent this character need space in the caller's buffer.
+unsigned long __pz_os_wcrtomb(char *s, int wc, mbstate_t *state, void *d, void *sd) {
+    char tmp[4];
+    unsigned long n = wcrtomb(s ? tmp : 0, wc, 0);
+    if (s && n != (unsigned long)-1) __pz_commit(d, s, tmp, n);
+    return n;
 }
 
 char *__pz_os_nl_langinfo(int item, void **result) {
@@ -2447,19 +2481,30 @@ int __pz_finish(struct __ftl_fprint_save *save, char *p, unsigned long n, void *
 
 // FTLC's decoder consumes at most four bytes, even when the caller passes
 // MB_CUR_MAX for the last character in a shorter string.
-unsigned long __pz_os_mbrtowc(int *wc, const char *s, unsigned long n, mbstate_t *state,
-                             void *wd, void *sd, void *md) {
+static unsigned long __pz_decode(int *value, const char *s, unsigned long n, mbstate_t *state,
+                                 void *sd, void *md) {
     mbstate_t tmp;
-    int value = 0;
     if (state) __pz_input(md, state, &tmp, sizeof tmp);
     unsigned long len = n < 4 ? n : 4;
     if (s && len) {
         unsigned long room = __pz_room(sd, s, 0);
         if (len > room) len = room;
     }
-    unsigned long r = mbrtowc(&value, s, len, state ? &tmp : 0);
+    // The two libc functions have separate implicit conversion states.
+    unsigned long r = value ? mbrtowc(value, s, len, state ? &tmp : 0) : mbrlen(s, len, state ? &tmp : 0);
     if (r == (unsigned long)-2 && len < n) __builtin_trap();
     if (state) __pz_commit(md, state, &tmp, sizeof tmp);
+    return r;
+}
+
+unsigned long __pz_os_mbrlen(const char *s, unsigned long n, mbstate_t *state, void *sd, void *md) {
+    return __pz_decode(0, s, n, state, sd, md);
+}
+
+unsigned long __pz_os_mbrtowc(int *wc, const char *s, unsigned long n, mbstate_t *state,
+                             void *wd, void *sd, void *md) {
+    int value = 0;
+    unsigned long r = __pz_decode(&value, s, n, state, sd, md);
     if (s && wc && r < (unsigned long)-2) __pz_commit(wd, wc, &value, sizeof value);
     return r;
 }

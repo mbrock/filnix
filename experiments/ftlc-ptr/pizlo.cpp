@@ -1245,6 +1245,8 @@ struct Pass {
                 g->name == "iswspace" || g->name == "iswprint" || g->name == "__ftl_mb_cur_max" ||
                 g->name == "isspace" || g->name == "isdigit" || g->name == "isalpha" || g->name == "isalnum" ||
                 g->name == "isupper" || g->name == "islower" || g->name == "toupper" || g->name == "tolower" ||
+                g->name == "iswalnum" || g->name == "iswcntrl" || g->name == "iswlower" || g->name == "iswupper" ||
+                g->name == "btowc" || g->name == "wctob" ||
                 g->name == "towlower" || g->name == "towupper" || g->name == "wcwidth" ||
                 g->name == "isxdigit" || g->name == "isblank" || g->name == "iscntrl" || g->name == "ispunct" ||
                 g->name == "isprint" || g->name == "isgraph" || g->name == "isascii" || g->name == "toascii" ||
