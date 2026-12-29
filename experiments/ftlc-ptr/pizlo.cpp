@@ -1,6 +1,7 @@
 // FTLC keeps the address in the C object. A second SSA value identifies the
 // allocation that authorizes access. The native optimizer sees ordinary IR.
 #include "front/ast.h"
+#include "ir/cfg.h"
 #include "ir/passes.h"
 #include "ir/util.h"
 
@@ -114,6 +115,8 @@ struct Pass {
     Function& f;
     InstMap<Inst*> cap;
     UnorderedMap<Inst*, Inst*> targets;
+    struct LoopAccess { Inst *origin, *entry; };
+    UnorderedMap<Inst*, LoopAccess> invariant;
     Inst* args_end = nullptr;
     Vec<Inst*> joins;
     Block *b, *trap = nullptr;
@@ -151,19 +154,57 @@ struct Pass {
 
     // A zero shadow word means no authority. Never dereference it, even when
     // checking the owner of a null pointer that is legal to store or return.
-    Inst* descriptor(Inst* c) { return out().select(out().cmp(Op::Ne, c, zero), c, empty); }
+    Inst* descriptor(IRBuilder at, Inst* c) { return at.select(at.cmp(Op::Ne, c, zero), c, empty); }
     Inst* transfer(Inst* c, Inst* max_depth) {
         // Heap and global objects can retain code but never stack storage.
         max_depth = out().select(out().cmp(Op::Ult, max_depth, word(3)), word(3), max_depth);
-        Inst* live = out().cmp(Op::Ule, read(descriptor(c), owner), max_depth);
+        Inst* live = out().cmp(Op::Ule, read(descriptor(out(), c), owner), max_depth);
         return out().select(live, c, zero);
     }
 
-    Inst* check(Inst* addr, Inst* width, bool store) {
+    static Inst* origin(Inst* p) {
+        while (p->op == Op::Add || p->op == Op::Sub) p = p->ops[0];
+        return p;
+    }
+
+    // Analyze the original graph before guards split its blocks. A call can
+    // free an alias, resize a buffer or collect. A plain store can change a
+    // shadow slot, but never the bounds of the descriptor itself.
+    void find_loop_bounds() {
+        compute_dominators(f);
+        Vec<Block*> latches, outside, body;
+        Vec<u8> inside(f.blocks.size(), 0);
+        for (Block* h : f.blocks) {
+            loop_entries(h, latches, outside);
+            if (latches.empty() || outside.size() != 1) continue;
+            loop_body(h, latches, body, inside);
+            bool calls = false;
+            for (Block* x : body) {
+                inside[x->id] = 0;
+                for (Inst* i : x->insts) calls |= i->op == Op::Call;
+            }
+            if (calls) continue;
+            Block* pre = outside[0];
+            for (Block* x : body) for (Inst* i : x->insts) {
+                if (i->op != Op::Load && i->op != Op::Store) continue;
+                Inst* p = origin(i->ops[0]);
+                // A cursor can advance on the backedge without changing
+                // allocation. Never follow a reload or a cast through a phi.
+                if (p->op == Op::Phi && p->block == h && p->ops.size() == 2) {
+                    usize entry = h->preds[0] == pre ? 0 : 1;
+                    if (origin(p->ops[1 - entry]) == p) p = origin(p->ops[entry]);
+                }
+                if (dominates(p->block, pre))
+                    invariant.try_emplace(i, LoopAccess{p, pre->terminator()});
+            }
+        }
+    }
+
+    Inst* check(Inst* addr, Inst* width, bool store, Inst* access = nullptr) {
         // Keep known bounds in SSA. Only a join, a load or a call needs the
         // header in memory. Never follow a cast back to its original object.
-        Inst* root = addr;
-        while (root->op == Op::Add || root->op == Op::Sub) root = root->ops[0];
+        auto loop = width->is_const() && width->imm > 0 ? invariant.find(access) : invariant.end();
+        Inst* root = loop == invariant.end() ? origin(addr) : loop->second.origin;
         Inst* bytes;
         Inst* writable = nullptr;
         if (root->op == Op::Alloca) bytes = word(root->imm);
@@ -174,6 +215,27 @@ struct Pass {
             const Global& g = images.m.globals[root->imm];
             bytes = word(g.code_token ? 0 : g.size);
             if (store && !Images::writable(g)) writable = out().constant(Ty::I32, 0);
+        } else if (loop != invariant.end()) {
+            // The terminator follows any guards inserted in the predecessor.
+            // A skipped access must not trap. Give a missing capability zero
+            // bytes and keep the nonempty range test at the access itself.
+            auto at = out().before_terminator(loop->second.entry->block);
+            Inst* d = descriptor(at, cap[root]);
+            root = at.load(Ty::I64, Ty::I64, d);
+            bytes = at.load(Ty::I64, Ty::I64, at.offset(d, size));
+            // Count valid starting offsets once. A short object or a denied
+            // store admits none, so one unsigned comparison covers all cases.
+            if (!width->is_const(1)) {
+                Inst* fits = at.cmp(Op::Uge, bytes, at.constant(Ty::I64, width->imm));
+                bytes = at.select(fits, at.offset(bytes, 1 - width->imm), zero);
+            }
+            if (store) {
+                Inst* permit = at.load(Ty::I64, Ty::I64, at.offset(d, owner));
+                bytes = at.select(at.cmp(Op::Ne, permit, zero), bytes, zero);
+            }
+            Inst* off = bin(Op::Sub, addr, root);
+            guard(out().cmp(Op::Ult, off, bytes));
+            return off;
         } else {
             // Every access here is nonempty. Branch to the cold path rather
             // than making both header loads wait for a conditional move.
@@ -255,7 +317,7 @@ struct Pass {
         Inst* d = cap[addr];
         u32 n = ty_size(i->mem);
         if (!n) fatal("--pizlo-stack: unknown access width");
-        Inst* off = check(addr, word(n), store);
+        Inst* off = check(addr, word(n), store, i);
         if (i->mem == Ty::Ptr && store) pointer_store(addr, off, cap[i->ops[1]]);
         else if (i->mem == Ty::Ptr) {
             guard(out().cmp(Op::Eq, bin(Op::And, off, word(7)), zero));
@@ -601,7 +663,8 @@ struct Pass {
         if (ret) cap[i] = read(ret);
     }
 
-    void run() {
+    void run(bool optimize) {
+        if (optimize) find_loop_bounds();
         bool collects = images.collects.contains(&f);
         if (collects) find_roots();
         // Preserve the original argument indices. Only the native entry can
@@ -805,7 +868,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize) {
             if (images.collects.insert(caller).second) work.push_back(caller);
 
     for (Function* f : m.funcs)
-        if (Pizlo::checked(f)) Pizlo::Pass{images, *f, InstMap<Inst*>(*f)}.run();
+        if (Pizlo::checked(f)) Pizlo::Pass{images, *f, InstMap<Inst*>(*f)}.run(optimize);
 
     for (Function* f : m.funcs) {
         if (Pizlo::checked(f) && f != m.main) {

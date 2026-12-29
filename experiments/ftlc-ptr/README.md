@@ -116,6 +116,17 @@ both values the same type on x86-64. The [patch](ptr.patch) gives the cursor
 its own type without making instructions larger. Each instruction still fits
 in one 64-byte cache line. Ordinary compilation never creates the extra casts.
 
+At `-O2` and `-O3`, FTLC can read the allocation bounds once before a loop
+that makes no calls. It follows a cursor if each iteration only adds or
+subtracts an offset. A loop that reloads the pointer can switch allocations,
+and a call can free the object through another pointer.
+
+For a four-byte load from a seven-byte object, the valid starting offsets
+are 0 through 3. FTLC computes that count before the loop and compares the
+unsigned offset with it at each load. A missing capability, a short object
+or a store to read-only memory gives a count of zero. Passing a null pointer
+to a loop that runs zero times still works.
+
 ## Where the Rocq design fits
 
 | Operation | FTLC with `--emit-ptr-ir` | Nanofil in Fil-C mode |
@@ -254,8 +265,8 @@ returns unmarked objects to the allocator. It never moves a live object.
 The normal mode collects when an allocation exceeds the remaining budget.
 `--pizlo-stress` collects before every valid allocation. The
 [heap example](heap.c) also calls `__ftlc_collect()` to count how many
-payload bytes the sweep reclaimed. Its last fault case uses an old alias
-after confirming that the new object has exactly the same address.
+payload bytes the sweep reclaimed. With nine arguments, the program uses
+an old alias after confirming that the new object has the same address.
 
 ```sh
 "$cc" -O3 --pizlo-stress "$exp/heap.c" -o heap

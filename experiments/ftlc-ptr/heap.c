@@ -42,6 +42,25 @@ __attribute__((noinline)) static int stack_slots(int n) {
     return *slots[n];
 }
 
+__attribute__((noinline)) static int walk(int *p, int n, int write) {
+    int sum = 0;
+    for (int i = 0; i < n; ++i, ++p) {
+        if (write) *p = i + 1;
+        sum += *p;
+    }
+    return sum;
+}
+
+// A call on the backedge can revoke the cursor's bounds through an alias.
+__attribute__((noinline)) static int revoke(int *p, int *alias, int n) {
+    int sum = 0;
+    for (int i = 0; i < n; ++i) {
+        sum += *p++;
+        if (!i) free(alias);
+    }
+    return sum;
+}
+
 int main(int argc, char **argv) {
     if (argc == 1) {
         cycle();
@@ -67,7 +86,13 @@ int main(int argc, char **argv) {
     case 7: *box = &local; return **box;
     case 8: return *(char *)malloc(0);
     case 9: free(p); return **box;
+    case 11: return walk(p + 2, 6, 0);
+    case 12: return walk(malloc(sizeof(int) - 1), 1, 1);
+    case 13: return walk((int *)"readonly", 1, 1);
+    case 14: return revoke(p, *box, 2);
+    case 15: return walk((int *)(uintptr_t)p, 1, 0);
     default: {
+        if (walk(NULL, 0, 1) || walk(p + 2, 5, 1) != 15 || walk(p + 4, 3, 0) != 12) return 8;
         uintptr_t old = (uintptr_t)p;
         free(p);
         __ftlc_collect();

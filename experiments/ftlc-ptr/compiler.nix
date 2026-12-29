@@ -123,7 +123,7 @@ ftlc.overrideAttrs (
           destination-end cast-store global-escape unaligned overlap argv-end argument-end shadowless-copy inline-escape
         for flag in --pizlo-stack --pizlo-stress; do
           mode=$flag checked ${./heap.c} overrun interior-free double-free stack-free forged-free \
-            stack-escape empty freed-alias reused-address
+            stack-escape empty freed-alias reused-address loop-end loop-short loop-readonly loop-free loop-cast
         done
         mode=--pizlo-stress checked ${./libc.c} old-realloc interior-realloc unterminated freed-string \
           read-past read-only write-past compare-right compare-left short-read no-shadow \
