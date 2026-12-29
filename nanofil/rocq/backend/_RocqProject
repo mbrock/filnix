@@ -1223,6 +1223,7 @@ SelectShadowBranch.v
 SelectPointerRead.v
 SelectPointerWrite.v
 SelectPointerForm.v
+SelectPointerResult.v
 SelectFused.v
 SelectPair.v
 SelectRoots.v
