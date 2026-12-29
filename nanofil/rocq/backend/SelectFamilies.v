@@ -2276,7 +2276,7 @@ Proof.
     + exact (SelectStore.store_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectClear.clear_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectClear.variable_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
-    + exact (SelectForward.forward_run w md os a ge hs Valid Built Typed x c l pc u H Site Cut Machine Inv).
+    + exact (SelectForward.forward_run w md os a ge hs Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (polling Plain Keep (environment_base _ _ _ Env) Honest x c l pc u H Site Cut Machine Inv).
     + exact (call_run Honest x c l pc u H Site Cut Machine Inv).
     + exact (SelectGetterRun.getter_run w md os a ge hs Honest Valid Built Unique Env

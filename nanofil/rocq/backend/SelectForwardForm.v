@@ -22,8 +22,9 @@ Definition same_source x p := match action x with
   | Instruction ord eb off _ => match nth_error (fn_blocks (fn x)) ord with
     | Some b => match forward_suffix b eb off with
       | i::rest => match Validate.raw_access i with
-        | Some (q,_,_,_) => LocatedForward.source (fn x) q p &&
-            (path_use (fn x) (b_label b) p (i::rest) (b_jump b) || held_source x b eb off p q)
+        | Some (q,k,_,_) => LocatedForward.source (fn x) q p &&
+            (path_use (fn x) (b_label b) p (i::rest) (b_jump b) ||
+             match k with XPtr => false | _ => held_source x b eb off p q end)
         | None => false end
       | [] => false end
     | None => false end
@@ -34,7 +35,13 @@ Definition forward_base x p off := let rc := context x in
   | Some _, Some _ => fits_signed S32 off && temp x p P && kept x p && same_source x p
   | _,_ => false end.
 
+(** A pointer load reads the [[lower]] from its slot to find the shadow
+    array. Keeping the address alone suffices only for scalar accesses. *)
 Definition forward_item x e := match e with
+  | EPlain _ (PInst (FReused (ALoadPointer d 0 [AuxRead;LowerResolve;AddressRead] (AtValue (Tmp p))))) =>
+    match nm_find d (rc_reg (context x)), slot (rc_cx (context x)) (KLower (KTmp d)) with
+    | Some _, Some _ => negb (temp_is_w (context x) d) && (temp x d P && kept x d) && forward_base x p 0
+    | _,_ => false end
   | EPlain _ (PInst (FReused (ALoad d k t off (AtValue (Tmp p))))) =>
     match integer_load t k, nm_find d (rc_reg (context x)) with
     | Some _, Some _ => temp x d k && kept x d && forward_base x p off
@@ -57,9 +64,9 @@ Lemma same_source_at x ord eb off e b pre g post p i q kind delta rights :
   same_source x p = true -> LocatedForward.source (fn x) q p = true /\
   (path_use (fn x) (b_label b) p
     (filter unlocated (source g ++ flat_map source post ++ residual b (pre ++ g :: post))) (b_jump b) = true \/
-   held_source x b eb off p q = true).
+   kind <> XPtr /\ held_source x b eb off p q = true).
 Proof.
   intros Act Found Aligned Prefix Only Raw. unfold same_source.
   rewrite Act,Found,(forward_tail _ _ _ _ _ _ _ Aligned Prefix),filter_app,Only. cbn [app].
-  now rewrite Raw,andb_true_iff,orb_true_iff.
+  rewrite Raw,andb_true_iff,orb_true_iff. destruct kind; intuition congruence.
 Qed.
