@@ -289,6 +289,20 @@ Example low_word : let md := [IFunc ir_fn{ "export" "put"(P %"p", L %"long") -> 
   existsb (fun x => negb (rc_framed (context x)) && fam_forward x) (items md) = true.
 Proof. vm_compute. repeat split. Qed.
 
+(** Checking a local does not disturb the earlier heap [[check]].
+    The next store and load both use the original heap address. *)
+Example across_local : let md := [IFunc ir_fn{ "export" "apart"(P %"p") -> (RClass W) {
+  @"entry": alloca "cell" 4;
+    %"q" : A = (Check 0 4 Write 1) %"p";
+    store Ww [%"q" + 0] <- #1;
+    %"here" : A = (CheckLocal (TAtom "cell") 0 4 Write 1);
+    store Ww [%"here" + 0] <- #2;
+    store Ww [%"q" + 0] <- #3;
+    %"v" : W = (RawLoad (LdNarrow Sw) 0) %"q" => ret %"v"
+} }] in valid md = Some true /\ forallb (family md) (items md) = true /\
+  List.length (filter fam_forward (items md)) = 2%nat.
+Proof. vm_compute. repeat split. Qed.
+
 (** Both stores use the same write permission. The second changes
     only the low four bytes of the double. *)
 Example float_stores : let md := [IFunc ir_fn{ "export" "put"(P %"p", Double %"d", Single %"s") -> RVoid {

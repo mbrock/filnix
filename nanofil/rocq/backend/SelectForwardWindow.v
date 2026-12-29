@@ -20,7 +20,10 @@ Definition copies_lower pm h i := match i with
       same_home h (pm_lower pm src) && same_home h (pm_lower pm d) && negb (same_home h (pm_home pm d))
   | _ => false end.
 
-Definition passes pm p q i := evidence_preserving i &&
+(** A local [[check]] introduces a separate address without changing the
+    heap. We still check that its destination spares the saved homes. *)
+Definition passes pm p q i :=
+  (match i with Let _ A (CheckLocal _ _ _ _ _) _ => true | _ => evidence_preserving i end) &&
   match inst_call i with
   | RCallNone => forallb (fun dk => let d := fst dk in
       avoids pm (pm_home pm p) d && (avoids pm (pm_lower pm p) d || copies_lower pm (pm_lower pm p) i) &&
