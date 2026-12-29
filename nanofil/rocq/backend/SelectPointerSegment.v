@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectRep SelectFile Gimso EmitInst SelectRetained SelectScalar SelectFragment Emit
   Amd64Compiled Amd64StaticUsesLines Amd64Labels Amd64EmitListing SelectLayout SelectDriver
   Amd64AuditCompiler Amd64AuditEffect Amd64Survives SelectMoves SelectWindows SelectAccessSetup
-  SelectAccessRun SelectAccessPath SelectLet SelectCompare SelectFootprint SelectInv
+  SelectAccessRun SelectAccessPath SelectAccessSource SelectLet SelectCompare SelectFootprint SelectInv
   SelectPointerRead SelectPointerResult SelectShadowKeep SelectSpill.
 From Backend Require Amd64NativeReuseSetup.
 Import ListNotations.
@@ -19,17 +19,17 @@ Local Open Scope Z_scope.
 
 Theorem pointer_segment {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c entry
     st locals cs b leading gap locs trailing rest j m fuel u p src off delta amount cap pc
-    ptr q d r dest index K ro arrays :
+    ptr q d r dest index K ro arrays side prior :
   let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
   let pm := lo_place lo f in let cut := cuts os md in
   let raw := Let d P (RawLoadPointer 0 [AuxRead;LowerResolve;AddressRead]) [Tmp q] in
-  let check := Let q A (Check 0 8 Read 8) [Tmp ptr] in
+  let check := original_guard q ptr side 8 Read 8 prior in
   let ins := prefix_code p ptr delta gap (check :: locs ++ raw :: trailing ++ rest) in
   let first := cursor f st locals cs b (leading ++ ins) j m fuel in
   let l := cursor f st locals cs b ins j m fuel in
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   let reads := flat_map (pointer_load_effect (rc_cx rc) b index) [AuxRead;LowerResolve;AddressRead] in
-  let tail := reads ++ rflight_store rc d in let lines := checked_lines rc p delta None 8 Read 8 tail in
+  let tail := reads ++ rflight_store rc d in let lines := checked_lines rc p delta side 8 Read 8 tail in
   let base := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> rc_framed rc = true ->
@@ -48,7 +48,7 @@ Theorem pointer_segment {functions : FileCall.table} os md x {rt} (a : addresses
   st (pm_lower pm p) = CCap cap -> lower_on K m ro u base cap -> linked_lower rt ro base cap ->
   retained_on w md c l u K ro arrays -> within c entry -> slot_ok rc entry u dest -> active md entry l u ->
   FileCall.ready md c -> limit (call_machine c) <= stack u <= stack (call_machine c) ->
-  placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
+  reuse_at w md ge c l side prior -> placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
   (forall out v more arr lw k, let next := cursor f out locals cs b rest j m fuel in
     local_path ge lo [d] first next -> active md entry next v -> mapped v = mapped u -> local_bytes entry u v ->
     (forall h, K h -> more h) -> retained_on w md c l u more ro arr -> SelectRuntime.home_lower w more m ro u lw k ->
@@ -58,31 +58,31 @@ Theorem pointer_segment {functions : FileCall.table} os md x {rt} (a : addresses
 Proof.
   intros f pl rc lo pm cut raw check ins first l run reads tail lines base Built Labels X Frame Kind Plan Ctx
     Reg Wide Dest Member Unique Home RootSlot Saved Lead Gap Skip Trail Fold Q U Ghost Src Index Offset Slot Access
-    Input Lower Root Link H Bounds Good Rep Ready Stack Here Inside Exit.
+    Input Lower Root Link H Bounds Good Rep Ready Stack Earlier Here Inside Exit.
   assert (Start : lreachable ge lo first l) by now apply skip_locations.
   assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
   set (v := get_reg S64 (home_register src) u).
   assert (Fits : raw_address v 0 = v) by (unfold raw_address; rewrite Z.add_0_r; apply Z.mod_small, get_reg_range).
   pose proof (access_path ge md f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
-    None 8 Read 8 [] w c K ro arrays u base ltac:(split; [cbn; lia|contradiction]) (retained_heap _ _ _ _ _ _ _ _ H) Root
-    Offset Gap Skip Fold Input Lower Fits ltac:(lia) Q U Ghost Inventory) as [_ Path].
-  refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p src off delta amount cap None 8 Read 8 pc tail
-    Built Labels X Frame Kind Ready Stack H Root Link Src Index Slot Access Start I _ _ Here Inside _ _).
+    side 8 Read 8 prior w c K ro arrays u base Earlier (retained_heap _ _ _ _ _ _ _ _ H) Root
+    Offset Gap Skip Fold Input Lower Fits ltac:(lia) Q U Ghost Inventory) as [Half Path].
+  refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p src off delta amount cap side 8 Read 8 pc tail
+    Built Labels X Frame Kind Ready Stack H Root Link Src Index Slot Access Start Half _ _ Here Inside _ _).
   - unfold supported_check. intuition lia.
   - discriminate.
   - intros why Fail. exact (Path _ Fail).
   - intros i s Pass Placed End Bytes Map Addr Base Keep _.
     destruct (Path ok Pass) as (last & Reach & Only & Value).
     assert (Use : In p (next_uses (lf_at (lc_frame l)))).
-    { unfold l,ins,check. destruct delta; [now left|]. cbn [folded] in Fold. subst ptr. now left. }
+    { exact (checked_use pm p ptr delta gap q side 8 Read 8 prior _ b j Fold). }
     assert (Len : length tail = 19%nat).
     { unfold tail,rflight_store,rstore_key,slot_store,with_slot. now rewrite Reg,Wide,Dest. }
     rewrite Len in End. change (i + 19 = pc + length lines)%nat in End.
     assert (Range : (pc < i)%nat).
     { assert (L : (19 < length lines)%nat).
       { unfold lines,checked_lines. rewrite !length_app,Len.
-        assert (N : guard_lines (rc_cx rc) None 8 Read 8 <> []) by discriminate.
-        destruct (guard_lines (rc_cx rc) None 8 Read 8); [contradiction|cbn [length]; lia]. } lia. }
+        assert (N : guard_lines (rc_cx rc) side 8 Read 8 <> []) by (destruct side as [[]|]; discriminate).
+        destruct (guard_lines (rc_cx rc) side 8 Read 8); [contradiction|cbn [length]; lia]. } lia. }
     destruct (Amd64NativeReuseSetup.placed_split _ _ reads (rflight_store rc d) Placed) as [ReadAt WriteAt].
     refine (pointer_read_segment a hs ge lo cut rep c l i s u (rc_cx rc) b index w md K ro arrays base cap p v
       (raw_address v amount) Labels ReadAt _ H Root Bytes Map Addr Base Use Input Pass _).

@@ -28,15 +28,15 @@ Proof.
 Qed.
 
 Theorem clear_segment {functions : FileCall.table} w md os {rt} (a : addresses rt (output_lines os)) hs ge rep x c s st locals cs b lead locs
-    trail rest j m fuel u K ro arrays p src d aux cap q n block index pc :
+    trail rest j m fuel u K ro arrays p src d aux cap q n block index pc side prior :
   let f := fn x in let rc := context x in let lo := layout_of md in let pm := lo_place lo f in
   let raw := RawStorePointer 0 n (Tmp q) Validate.store_effects in
-  let ins := Let q A (Check 0 8 Write 8) [Tmp p] :: locs ++ raw :: trail ++ rest in
+  let ins := original_guard q p side 8 Write 8 prior :: locs ++ raw :: trail ++ rest in
   let first := cursor f st locals cs b (lead ++ ins) j m fuel in
   let l := cursor f st locals cs b ins j m fuel in
   let addr := get_reg S64 (home_register src) u in let base := read_at S64 (bytes u) (get_reg S64 RBP u - d) in
   let tail := helper_lines rc block index n p ++ clear_lines rc block index n p in
-  let lines := checked_lines rc p None None 8 Write 8 tail in let endpc := (pc + length lines)%nat in
+  let lines := checked_lines rc p None side 8 Write 8 tail in let endpc := (pc + length lines)%nat in
   let cut := cuts os md in let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   program_ok md ge -> SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> In x (items md) -> In (IFunc f) md ->
@@ -54,7 +54,7 @@ Theorem clear_segment {functions : FileCall.table} w md os {rt} (a : addresses r
   read_temp pm st p P = Some (WPtr (mkPtr addr cap)) ->
   prepared_insts lead = [] -> prepared_insts locs = [] -> prepared_insts trail = [] ->
   In (q,A) (pm_temps pm) -> pm_home pm q = HGhost q false -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
-  placed_at (output_lines os) pc lines -> (forall i, (pc < i < endpc)%nat -> cut i = false) ->
+  reuse_at w md ge c l side prior -> placed_at (output_lines os) pc lines -> (forall i, (pc < i < endpc)%nat -> cut i = false) ->
   stored_source x n -> (forall z, reached md ge c z -> located_operands lo z) ->
   (forall last t value tag, let next := cursor f last locals cs b rest j (store_aux (store_bytes m addr 8 value) addr tag) fuel in
     local_path ge lo [] l next -> backed c t -> active_frame w md os a c s next t -> resident w md c next t ->
@@ -62,22 +62,23 @@ Theorem clear_segment {functions : FileCall.table} w md os {rt} (a : addresses r
 Proof.
   intros f rc lo pm raw ins first l addr base tail lines endpc cut run Program Honest Built Labels X Fn Ready Outside Reach Machine
     Plan Ctx Poll Kind Active Body Back H LiveNow Parents Free Aux Spare Lower Access Reg Saved Member HP LP Input Low Bits
-    Lead Skip Trail Q Ghost Class Here Inside Source Typed Exit.
+    Lead Skip Trail Q Ghost Class Earlier Here Inside Source Typed Exit.
   assert (Frame : rc_framed rc = true) by (unfold SelectPollFrame.check in Poll; repeat apply andb_prop in Poll as [Poll _]; exact Poll).
   assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
-  assert (Use : In p (next_uses (lf_at (lc_frame l)))) by now left.
+  assert (Use : In p (next_uses (lf_at (lc_frame l)))) by
+    exact (checked_use pm p p None [] q side 8 Write 8 prior (locs ++ raw :: trail ++ rest) b j eq_refl).
   pose proof Member as PI. rewrite Inventory in PI.
   destruct (named_operand w md rt K m ro u (lc_frame l) p _ d Honest LiveNow PI Use Bits LP) as [Root Link].
   assert (Fits : raw_address addr 0 = addr) by (unfold raw_address; rewrite Z.add_0_r; apply Z.mod_small,get_reg_range).
   pose proof (retained_heap _ _ _ _ _ _ _ _ H) as Heap.
-  destruct (access_path ge md f st locals cs b [] locs (raw :: trail ++ rest) j m fuel p p None 0 q addr cap None 8 Write 8 []
-    w c K ro arrays u base ltac:(split; [apply Nat.le_0_l|intros Bad; exfalso; apply Bad; reflexivity]) Heap Root eq_refl eq_refl Skip eq_refl
-    Input Low Fits ltac:(lia) Q Class Ghost Inventory) as [_ Path].
+  destruct (access_path ge md f st locals cs b [] locs (raw :: trail ++ rest) j m fuel p p None 0 q addr cap side 8 Write 8 prior
+    w c K ro arrays u base Earlier Heap Root eq_refl eq_refl Skip eq_refl
+    Input Low Fits ltac:(lia) Q Class Ghost Inventory) as [Half Path].
   pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Room.
-  refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p src d None 0 cap None 8 Write 8 pc tail
+  refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p src d None 0 cap side 8 Write 8 pc tail
     Built Labels X Frame Kind (SelectRuntime.ready_file _ _ _ Ready)
     (frame_stack _ _ _ _ (bounds_at _ _ _ _ _ _ _ _ Active) (body_frame _ _ _ _ _ Body) Room)
-    H Root Link Reg eq_refl Lower Access (skip_locations _ _ _ _ _ _ _ _ _ _ _ _ Lead) I _ _ Here Inside _ _).
+    H Root Link Reg eq_refl Lower Access (skip_locations _ _ _ _ _ _ _ _ _ _ _ _ Lead) Half _ _ Here Inside _ _).
   - unfold supported_check. intuition lia.
   - discriminate.
   - intros why Fail. exact (Path _ Fail).

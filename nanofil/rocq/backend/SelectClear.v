@@ -30,7 +30,7 @@ Theorem pointer_store_run (accept : plan_item -> value -> bool) :
   run_family w md os a ge hs (fun x => pointer_store_form (accept x) x).
 Proof.
   intros Accept Honest Valid Built Labels Typed x c l pc u Ok Site Cut Machine Inv.
-  destruct (clear_site os md x _ Built Ok) as (ord & eb & off & e & p & n & idx & Act & Good & Accepted & Empty & Original & Lines & Source).
+  destruct (clear_site os md x _ Built Ok) as (ord & eb & off & e & p & n & idx & side & Act & Good & Accepted & Empty & Original & Lines & Source).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start os x /\ instruction_at x ord eb off e (lf_at (lc_frame l))).
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
@@ -48,17 +48,16 @@ Proof.
     pose proof (instruction_position os _ _ _ _ _ _ Act Site) as Pos.
     pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Placed.
     destruct Site as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & _).
-    destruct (original_interval false _ _ _ _ _ _ _ _ Aligned Prefix Pick (Original _ B)) as [Chunk All].
-    destruct (Source _ Chunk) as (q & Src).
-    destruct (access_interval false _ p p None q None 8 Write 8 q (RawStorePointer 0 n (Tmp q) Validate.store_effects) All Src I)
-      as (prior & lead & gap & locs & trail & Code & Lead & Gap & Skip & Trail & _ & Used).
-    assert (prior = []) by (destruct prior; [reflexivity|specialize (Used eq_refl ltac:(discriminate)); discriminate]).
-    subst prior. cbn [prefix_code original_guard map app] in Code.
+    destruct (original_interval true _ _ _ _ _ _ _ _ Aligned Prefix Pick (Original _ B)) as [Chunk All].
+    destruct (Source _ Chunk) as (q & old & Src).
+    destruct (access_interval true _ p p None q side 8 Write 8 old (RawStorePointer 0 n (Tmp q) Validate.store_effects) All Src I)
+      as (prior & lead & gap & locs & trail & Code & Lead & Gap & Skip & Trail & Count & _).
+    cbn [prefix_code] in Code.
     destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
     pose proof (valid_function_temps _ _ Valid At) as Unique.
     assert (Q : In (q,A) (function_temps (fn x))).
     { apply in_or_app. right. apply in_flat_map. exists b. split; [now apply nth_error_In in B|]. apply in_or_app. right.
-      apply in_flat_map. exists (Let q A (Check 0 8 Write 8) [Tmp p]). split; [|now left].
+      apply in_flat_map. exists (original_guard q p side 8 Write 8 prior). split; [|now left].
       rewrite (proj1 (proj2 (proj2 Aligned))),flat_map_app. apply in_or_app. left. apply in_or_app. right.
       cbn [flat_map]. rewrite Code. apply in_or_app. left. apply in_or_app. right.
       now left. }
@@ -67,7 +66,7 @@ Proof.
       as ([Cut' Begin] & extra & rest & Tail & Extra & Site').
     rewrite <- app_assoc in Tail. cbn [app] in Tail. rewrite Code,Tail,<- app_assoc in Point.
     set (raw := RawStorePointer 0 n (Tmp q) Validate.store_effects).
-    set (check := Let q A (Check 0 8 Write 8) [Tmp p]).
+    set (check := original_guard q p side 8 Write 8 prior).
     set (ins := check :: locs ++ raw :: (trail ++ extra) ++ rest).
     assert (Pt : pt = Exec (b_label b) (lead ++ ins) (b_jump b)).
     { rewrite Point. unfold ins,check,raw.
@@ -81,7 +80,7 @@ Proof.
     assert (Interior : forall j, (start os x < j < start os x + List.length (emitted x))%nat -> cuts os md j = false).
     { intros j Range. apply (window_interior os md x (start os x) j Built X (Nat.le_refl _)).
       unfold window. rewrite Empty,Nat.sub_diag. exact Range. }
-    assert (Eq : emitted x = checked_lines (context x) p None None 8 Write 8
+    assert (Eq : emitted x = checked_lines (context x) p None side 8 Write 8
       (helper_lines (context x) (b_label b) idx n p ++ clear_lines (context x) (b_label b) idx n p)).
     { unfold emitted. rewrite Act,(proj1 Aligned),Lines. unfold helper_lines,clear_lines. rewrite <- flat_map_app. reflexivity. }
     rewrite Eq in Interior,End,Placed.
@@ -103,7 +102,8 @@ Proof.
     { rewrite Pm. cbn [allocated_placement pm_home]. unfold temp_home. destruct (has_home _ _ _) eqn:H; [|reflexivity].
       exfalso. exact (LocatedFrameDemand.proof_absent _ (lowered x) _ _ Unique H (or_introl eq_refl) Q). }
     set (cur := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
-    assert (Use : In p (next_uses (lf_at (lc_frame cur)))) by now left.
+    assert (Use : In p (next_uses (lf_at (lc_frame cur)))) by
+      exact (checked_use pm p p None [] q side 8 Write 8 prior (locs ++ raw :: (trail ++ extra) ++ rest) (b_label b) (b_jump b) eq_refl).
     pose proof Program as (_ & Plain & Reads & Env).
     destruct Roots as (K & ro & arrays & H & [Live _] & Wait & Free).
     pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) lead ins (b_jump b) m fuel Lead) as Strip.
@@ -124,9 +124,10 @@ Proof.
     { unfold prepared_insts in *. now rewrite flat_map_app,Trail,Extra. }
     assert (HereHeap : retained_on w md c cur u K ro arrays) by (destruct H; now constructor).
     refine (clear_segment w md os a hs ge (rep os md (inv w md os a ge)) x c entry st locals cs (b_label b)
-      lead locs (trail ++ extra) rest (b_jump b) m fuel u K ro arrays p src slotP aux cap q n (b_label b) idx (start os x)
+      lead locs (trail ++ extra) rest (b_jump b) m fuel u K ro arrays p src slotP aux cap q n (b_label b) idx (start os x) side prior
       Program Honest Built Labels X At Ready Outside Reach Machine Plan Ctx Poll Kind Active Body Map HereHeap Current Wait Free
-      Aux Spare Slot Access Reg Saved PI HP LP Input Lower Bits Lead Skip Last Q Ghost (fun k => U _ _ k Q) Placed Interior
+      Aux Spare Slot Access Reg Saved PI HP LP Input Lower Bits Lead Skip Last Q Ghost (fun k => U _ _ k Q)
+      (conj Count (fun _ => conj Program (conj Ready (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip))))) Placed Interior
       (Accept _ _ Accepted) (fun z => Typed c z Ready) _).
     intros last t value tag next More Back State Resident.
     destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Reach More Current) as (_ & Later & _).

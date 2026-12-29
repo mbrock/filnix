@@ -27,8 +27,8 @@ Theorem pointer_load_run : SelectRuntime.honest w rt -> validated md -> force_pi
   run_family w md os a ge hs fam_pointer_load.
 Proof.
   intros Honest Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
-  destruct (access_site false pointer_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
-  destruct (pointer_shape x e Test) as (p & ptr & delta & d & idx & Good & Lines & Source).
+  destruct (access_site true pointer_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
+  destruct (pointer_shape x e Test) as (p & ptr & delta & side & d & idx & Good & Lines & Source).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start os x /\ instruction_at x ord eb off e (lf_at (lc_frame l))).
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
@@ -46,17 +46,15 @@ Proof.
     pose proof (instruction_position os _ _ _ _ _ _ Act Site) as Pos.
     pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Placed.
     destruct Site as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & _).
-    destruct (original_interval false _ _ _ _ _ _ _ _ Aligned Prefix Pick (Original _ B)) as [Chunk All].
-    destruct (Source _ Chunk) as (q & Src).
-    destruct (access_interval false _ p ptr delta q None 8 Read 8 q _ All Src I)
-      as (prior & lead & gap & locs & trail & Code & Lead & Gap & Skip & Trail & _ & Used).
-    assert (prior = []) by (destruct prior; [reflexivity|specialize (Used eq_refl ltac:(discriminate)); discriminate]).
-    subst prior. cbn [original_guard map app] in Code.
+    destruct (original_interval true _ _ _ _ _ _ _ _ Aligned Prefix Pick (Original _ B)) as [Chunk All].
+    destruct (Source _ Chunk) as (q & old & Src).
+    destruct (access_interval true _ p ptr delta q side 8 Read 8 old _ All Src I)
+      as (prior & lead & gap & locs & trail & Code & Lead & Gap & Skip & Trail & Count & _).
     destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
     pose proof (valid_function_temps _ _ Valid At) as Unique.
     assert (Q : In (q,A) (function_temps (fn x))).
     { apply in_or_app. right. apply in_flat_map. exists b. split; [now apply nth_error_In in B|]. apply in_or_app. right.
-      apply in_flat_map. exists (Let q A (Check 0 8 Read 8) [Tmp ptr]). split; [|now left].
+      apply in_flat_map. exists (original_guard q ptr side 8 Read 8 prior). split; [|now left].
       rewrite (proj1 (proj2 (proj2 Aligned))),flat_map_app. apply in_or_app. left. apply in_or_app. right.
       cbn [flat_map]. rewrite Code. apply in_or_app. left. apply in_or_app. right.
       destruct delta; [right; apply in_or_app; right|]; now left. }
@@ -65,7 +63,7 @@ Proof.
       as ([Cut' Begin] & extra & rest & Tail & Extra & Site').
     rewrite <- app_assoc in Tail. cbn [app] in Tail. rewrite Code,Tail,<- app_assoc in Point.
     set (raw := Let d P (RawLoadPointer 0 [AuxRead;LowerResolve;AddressRead]) [Tmp q]).
-    set (check := Let q A (Check 0 8 Read 8) [Tmp ptr]).
+    set (check := original_guard q ptr side 8 Read 8 prior).
     set (ins := prefix_code p ptr delta gap (check :: locs ++ raw :: (trail ++ extra) ++ rest)).
     assert (Pt : pt = Exec (b_label b) (lead ++ ins) (b_jump b)).
     { rewrite Point. unfold ins,check,raw. destruct delta; cbn [prefix_code app];
@@ -79,7 +77,7 @@ Proof.
     assert (Interior : forall j, (start os x < j < start os x + List.length (emitted x))%nat -> cuts os md j = false).
     { intros j Range. apply (window_interior os md x (start os x) j Built X (Nat.le_refl _)).
       unfold window. rewrite Empty,Nat.sub_diag. exact Range. }
-    assert (Eq : emitted x = checked_lines (context x) p delta None 8 Read 8
+    assert (Eq : emitted x = checked_lines (context x) p delta side 8 Read 8
       (flat_map (pointer_load_effect (rc_cx (context x)) (b_label b) idx) [AuxRead;LowerResolve;AddressRead] ++
         rflight_store (context x) d)).
     { unfold emitted. rewrite Act,(proj1 Aligned). apply Lines. }
@@ -110,7 +108,7 @@ Proof.
       rewrite Pm. cbn [allocated_placement pm_home pm_lower]. unfold temp_home,lower_home. now rewrite H. }
     set (cur := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
     assert (Use : In p (next_uses (lf_at (lc_frame cur)))).
-    { unfold cur,ins,check. destruct delta; [now left|]. cbn [folded] in F. subst ptr. now left. }
+    { eapply checked_use. exact F. }
     pose proof Program as (_ & Plain & Reads & Env).
     destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path) as [_ [D R]].
     destruct (reached_live _ _ _ _ _ Valid (needed_layout md Valid Plain Reads) Env Ready Path) as (state & Rel & _ & History).
@@ -143,11 +141,12 @@ Proof.
     assert (HereHeap : retained_on w md c cur u K ro arrays) by (destruct H; now constructor).
     refine (pointer_segment os md x a hs ge (rep os md (inv w md os a ge)) w c entry st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta amount cap (start os x)
-      ptr q d dst dest idx K ro arrays Built Labels X Frame Kind Plan Ctx Dst Wide Dest DI (fun j => U _ _ j DI) HD LD
+      ptr q d dst dest idx K ro arrays side prior Built Labels X Frame Kind Plan Ctx Dst Wide Dest DI (fun j => U _ _ j DI) HD LD
       (saved_destination _ _ _ _ _ _ Ctx Dst) Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost
       Reg AtIndex Offset Slot Access Input Lower Root Link
       HereHeap Bounds GoodSlot Rep (SelectRuntime.ready_file _ _ _ Ready)
       (SelectReturn.frame_stack _ _ _ _ Bounds (body_frame _ _ _ _ _ Body) (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx))
+      (conj Count (fun _ => conj Program (conj Ready (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip)))))
       Placed Interior _).
     intros out v more arr lw k next More State M Local Grow Kept New Range Bytes Cell Same.
     assert (Prior : forall n e, In (n,P) (function_temps (fn x)) -> needed (fn x) (Exec (b_label b) rest (b_jump b)) n ->
@@ -155,7 +154,7 @@ Proof.
         exists ptr, read_temp pm st n P = Some (WPtr ptr)).
     { intros n h Class Later SlotN Ne. rewrite Inventory in Q.
       pose proof (pointer_earlier md (fn x) pm (b_label b) p ptr delta lead gap locs (trail ++ extra) rest (b_jump b)
-        q d n h dest D Valid At R Lead Gap Skip Last F Q LD Class Later SlotN Ne) as Earlier.
+        q d n h dest D side prior Valid At R Lead Gap Skip Last F Q LD Class Later SlotN Ne) as Earlier.
       split; [exact Earlier|exact (needed_pointer _ _ _ _ _ _ _ Valid Plain Env Ready Rel History Class Earlier)]. }
     destruct (pointer_frame w md os a c entry (fn x) st st out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
       u v K more ro arr dest lw k _ _ Ready Active Plan Ctx Live Wait Free State M Local Grow

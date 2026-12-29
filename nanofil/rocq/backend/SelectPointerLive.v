@@ -6,7 +6,7 @@
 From Stdlib Require Import List ZArith.
 From Nanofil Require Import Term Syntax Semantics Validate Dominance.
 From Backend Require Import Plan Fuse Located LocatedAllocation LocatedLive
-  LocatedNeed LocatedCuts LocatedSharedCaps SelectAccessPath.
+  LocatedNeed LocatedCuts LocatedSharedCaps SelectAccessPath SelectAccessSource.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -24,9 +24,9 @@ Qed.
 (** The compiler can combine three instructions into one load. The
     first computes an address without saving it in a slot. The second
     checks that address. Only the last one saves a pointer. *)
-Theorem pointer_earlier md f pm b p ptr delta lead gap locs trail rest j q d n e off D :
+Theorem pointer_earlier md f pm b p ptr delta lead gap locs trail rest j q d n e off D side prior :
   let raw := Let d P (RawLoadPointer 0 [AuxRead;LowerResolve;AddressRead]) [Tmp q] in
-  let check := Let q A (Check 0 8 Read 8) [Tmp ptr] in
+  let check := original_guard q ptr side 8 Read 8 prior in
   let ins := lead ++ prefix_code p ptr delta gap (check :: locs ++ raw :: trail ++ rest) in
   valid md = Some true -> In (IFunc f) md -> ready f D (Exec b ins j) ->
   prepared_insts lead = [] -> prepared_insts gap = [] -> prepared_insts locs = [] -> prepared_insts trail = [] ->
