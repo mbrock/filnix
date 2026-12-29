@@ -109,7 +109,7 @@ Qed.
 (** The getter can overwrite the scratch registers before the caller
     saves the result. We account for those registers in the store,
     and keep the old pointer evidence until the IR binds the result. *)
-Theorem returned w md os rt (a : addresses rt (output_lines os)) c s f st locals cs b ins j m fuel u t pl rc ls K ro K' ro' :
+Theorem returned w md os rt (a : addresses rt (output_lines os)) c s f st locals cs b ins j m fuel u t pl rc ls K ro K' ro' original :
   let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let l := at_inst f st locals cs b ins j m fuel in
   let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
@@ -118,14 +118,14 @@ Theorem returned w md os rt (a : addresses rt (output_lines os)) c s f st locals
   rc_framed rc = true -> body pm rc s st u -> protected pm rc s u -> top u <> 0 ->
   stack u <= top u -> top u+16 <= stack s -> limit outer <= stack u ->
   (stack outer+8 <= tls outer \/ tls outer+24 <= stack u) ->
-  symbol_address rt (origin_label (name_text (fn_name f)) "c") = Some (passed u) ->
-  intact c u t -> (word_at t (top u+8) = word_at u (top u+8) \/ word_at t (top u+8) = passed u) ->
+  intact c u t -> (word_at t (top u+8) = word_at u (top u+8) \/
+    symbol_address rt (origin_label (name_text (fn_name f)) "c") = Some (word_at t (top u+8))) ->
   metadata_kept w u t -> growth m K K' ro ro' ->
-  demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> Forall2 (waiting w md K m ro u) cs ls ->
+  demands w md K m ro u (with_store (lc_frame l) original) (get_reg S64 RBP u) [] -> Forall2 (waiting w md K m ro u) cs ls ->
   backed c t /\ active_frame w md os a c s next t /\ suspended_demands w md c next t K' ro' /\
-  demands w md K' m ro' t (lc_frame l) (get_reg S64 RBP t) [].
+  demands w md K' m ro' t (with_store (lc_frame l) original) (get_reg S64 RBP t) [].
 Proof.
-  intros outer sy pm l next State Map Chain Parents Plan Ctx Framed Body Protect NZ Low Limit Room Sep Symbol Keep Origin Meta Grow Active Wait.
+  intros outer sy pm l next State Map Chain Parents Plan Ctx Framed Body Protect NZ Low Limit Room Sep Keep Origin Meta Grow Active Wait.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Bound & TLS).
   assert (Back : backed c t) by (intros x L; rewrite (intact_maps _ _ _ Keep _ L); now apply Map).
   pose proof (body_frame _ _ _ _ _ Body) as Frame. pose proof (proj1 Protect) as Thread.
@@ -152,7 +152,7 @@ Proof.
     + intros pl' rc' P C _. unfold sy in Plan,Ctx. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
       rewrite Top in Origin. destruct Origin as [Same|Changed].
       * rewrite Same. exact (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed).
-      * rewrite Changed. exists "c". split; [right; now left|exact Symbol].
+      * exists "c". split; [right; now left|exact Changed].
   - split.
     + eapply waiting_intro; [exact Later|exact After|].
       eapply waiting_change; [exact Chain|exact (grow_waiting _ _ _ _ _ _ _ _ _ _ Grow Wait)|reflexivity|exact Meta|intros; apply Bytes; lia].

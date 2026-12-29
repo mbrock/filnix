@@ -70,7 +70,7 @@ Proof.
   assert (All : Forall2 (SelectSuspended.caller md rt v) (lc_callers l) ls).
   { eapply SelectSuspended.keep_callers; [exact Chain|exact Parents|intros; reflexivity]. }
   assert (Framed : rc_framed rc = true) by (unfold SelectPollFrame.check in Test; rewrite !andb_true_iff in Test; tauto).
-  destruct (collect_frame w md rt c l s v ls loc which pl rc K ro arrays Valid Plain Reads Ready Honest Map Later All
+  destruct (collect_frame w md rt c l s v ls loc which pl rc K ro arrays (lf_store lf) Valid Plain Reads Ready Honest Map Later All
     ltac:(lia) Thread NZ Fn Plan Ctx Framed (Frame _) Kind Symbol
     (retained_change _ _ _ _ _ v _ _ _ Ready Keep eq_refl ltac:(intros; split; reflexivity))
     (same_demands _ _ _ _ _ u v _ eq_refl eq_refl eq_refl Active)

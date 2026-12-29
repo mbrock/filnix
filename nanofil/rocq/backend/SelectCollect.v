@@ -64,7 +64,10 @@ Proof.
   - apply IH. intros k. exact (Words (S k)).
 Qed.
 
-Theorem collect_frame w md rt c l s v ls origin which pl rc K ro arrays :
+(** A store can call two helpers before the IR takes a step. The
+    first helper can overwrite scratch registers. We still trace the
+    pointer slots for the values the IR had before either call. *)
+Theorem collect_frame w md rt c l s v ls origin which pl rc K ro arrays original :
   let lf := lc_frame l in let f := lf_fn lf in let sy := Abi.module_symbols md in
   let m := lc_mem l in let small := fun b => K b /\ traced w K v origin m b in
   validated md -> plain_module md -> no_dropped_reads md -> ready w md c -> honest w rt -> backed c v ->
@@ -73,10 +76,10 @@ Theorem collect_frame w md rt c l s v ls origin which pl rc K ro arrays :
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   rc_framed rc = true -> body (function_placement sy f) rc s (lf_store lf) v ->
   In which ["n";"c"] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some origin ->
-  retained_on w md c l v K ro arrays -> demands w md K m ro v lf (get_reg S64 RBP v) [] ->
+  retained_on w md c l v K ro arrays -> demands w md K m ro v (with_store lf original) (get_reg S64 RBP v) [] ->
   Forall2 (waiting w md K m ro v) (lc_callers l) ls ->
   retained_on w md c l v small ro arrays /\ rooted w small v origin m /\
-  demands w md small m ro v lf (get_reg S64 RBP v) [] /\ Forall2 (waiting w md small m ro v) (lc_callers l) ls.
+  demands w md small m ro v (with_store lf original) (get_reg S64 RBP v) [] /\ Forall2 (waiting w md small m ro v) (lc_callers l) ls.
 Proof.
   intros lf f sy m small Valid Plain Reads Ready Honest Map Chain All Range Thread Head Fn Plan Ctx Framed Body Kind Symbol Kept Active Suspended.
   pose proof (body_frame _ _ _ _ _ Body) as Frame.

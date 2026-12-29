@@ -219,14 +219,14 @@ Theorem reached_loan : ready arena_world program c /\ honest arena_world rt /\
       same_word v t 384 /\ same_word v t 392 /\ same_word v t 400.
 Proof.
   assert (H : honest arena_world rt).
-  { apply arena_honest_with; [|reflexivity]. intros n which o info [E|[E|[E|[E|[E|[]]]]]];
+  { apply arena_honest_with; [|reflexivity|reflexivity]. intros n which o info [E|[E|[E|[E|[E|[]]]]]];
       [discriminate| | | |]; inversion E; subst; split; reflexivity. }
   split; [exact loop_ready|]. split; [exact H|].
   assert (Trace : match run 18 5 s with
     | Some (pc,v) => pc = 23%nat /\ stack v = 288 /\ tls v = 128 /\ top v = 288 /\
         word_at v 288 = 384 /\ word_at v 392 = 1536 /\ word_at v 1536 = 1792 /\ ordinary v 1792 0 /\
         mapped v = (fun _ => true) /\
-        forallb (fun i => bytes v (Z.of_nat i) =? arena_byte (Z.of_nat i)) (seq 48 64) = true
+        forallb (fun i => bytes v (Z.of_nat i) =? arena_byte (Z.of_nat i)) (seq 32 80) = true
     | None => False end) by (vm_compute; easy).
   destruct (run 18 5 s) as [[pc v]|] eqn:Run; [|contradiction].
   destruct Trace as (E & Stack & Thread & Top & Parent & Saved & Info & Slot & Map & Bytes). subst pc.

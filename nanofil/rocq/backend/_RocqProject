@@ -1165,6 +1165,8 @@ SelectTyped.v
 SelectDriverExample.v
 SelectRetained.v
 SelectPoll.v
+SelectEnsure.v
+SelectBarrier.v
 SelectGetter.v
 SelectGetterExample.v
 SelectColdEntry.v
@@ -1289,6 +1291,7 @@ SelectDemand.v
 SelectTrace.v
 SelectCollect.v
 SelectPollFrame.v
+SelectStoreHelper.v
 SelectPollWindow.v
 SelectPollLinks.v
 SelectPollStep.v

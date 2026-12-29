@@ -36,7 +36,7 @@ Proof.
   intros u State. split.
   - exists (Basic op). split; [unfold file_decode; now rewrite Call,Extra,Form,Decode|].
     intros p n r A. rewrite file_attempted_basic in A.
-    destruct (Access u State p n r A) as [Own|Singleton]; [now left|right; left; now right].
+    destruct (Access u State p n r A) as [Own|Singleton]; [now left|right; left; right; now left].
   - intros h dst t Run. rewrite (audit_decode_sound _ _ _ _ _ Decode) in Run. eapply Keep; eassumption.
 Qed.
 

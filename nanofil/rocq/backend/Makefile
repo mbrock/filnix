@@ -266,7 +266,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectSegments SelectLayout SelectEdges SelectSegmentsExample Amd64File SelectFile SelectFileExample \
   SelectFailures SelectTotal SelectNames SelectExternal SelectRuntime SelectRuntimePoll SelectPollExample \
   SelectFragment SelectCopy SelectMoves SelectFlight SelectShift SelectJump SelectReturn SelectEntry SelectInstall SelectHomes SelectCall SelectGate \
-  SelectDriver SelectTyped SelectDriverExample SelectRetained SelectPoll SelectGetter SelectGetterExample SelectColdEntry SelectHelper SelectCold SelectGetterCall \
+  SelectDriver SelectTyped SelectDriverExample SelectRetained SelectPoll SelectEnsure SelectBarrier SelectGetter SelectGetterExample SelectColdEntry SelectHelper SelectCold SelectGetterCall \
   SelectGetterFrame SelectGetterResult SelectGetterRoots SelectGetterForm SelectGetterSetup SelectGetterRun \
   SelectScalar SelectSuspended SelectLiveness LocatedEvidence SelectFlow SelectInv SelectLocal SelectDirect LocatedRestrictions SelectCallee SelectCallRoots SelectInvoke \
   SelectFamilies SelectWindows SelectReport SelectHalf SelectGuard SelectRenew SelectAccessSource SelectAccessStep SelectLoadLine \
@@ -280,7 +280,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectSpanBounds SelectSpanEnd SelectSpanGuard SelectSpanBranch SelectSpanRun SelectSpan SelectFence \
   SelectPanic SelectUnreachable \
   SelectGoto SelectPhi SelectPhiLiteral SelectPhiBindings SelectRoutes SelectFused SelectPair SelectConstPhi SelectRoots SelectDemand SelectTrace \
-  SelectCollect SelectPollFrame SelectPollWindow SelectPollLinks SelectPollStep SelectPollDemand SelectPollRoots \
+  SelectCollect SelectPollFrame SelectStoreHelper SelectPollWindow SelectPollLinks SelectPollStep SelectPollDemand SelectPollRoots \
   SelectPollPath SelectPollRun \
   SelectShadow SelectShadowLine SelectShadowBranch SelectPointerRead SelectPointerWrite SelectPointerForm SelectPointerResult \
   SelectShadowKeep SelectPointerLive SelectPointerDemand SelectPointerFrame SelectPointerSegment SelectPointerLoad \

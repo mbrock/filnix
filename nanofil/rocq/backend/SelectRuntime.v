@@ -694,6 +694,11 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
   linked_data : data_links w rt;
   linked_origins : origin_links w rt;
   linked_singleton : symbol_address rt "filc_free_singleton" = Some (singleton w - 16);
+  (** The barrier reads four bytes. The collector can change the
+      flag between reads, so we require only that the read succeeds. *)
+  linked_marking : forall v m, represents_memory w v m -> exists p,
+    symbol_address rt "filc_current_marking_state" = Some p /\
+    0 <= p < size_modulus S64 /\ accessible S32 p v = true;
   (** Begin installs the passed origin only when it is nonzero
       (filc_runtime.c, lines 6726–6727). A nested getter therefore
       keeps the origin that its caller installed. *)
@@ -922,7 +927,7 @@ Definition cursor v := bytes v 8.
     image. Only a payload behind the cursor can have a nonzero IR byte,
     so neither header changes when the program stores a scalar. *)
 Record arena_history v m : Prop := {
-  arena_storage : forall x, 48 <= x < 112 -> bytes v x = arena_byte x + m_bytes m x /\ mapped v x = true;
+  arena_storage : forall x, 32 <= x < 112 -> bytes v x = arena_byte x + m_bytes m x /\ mapped v x = true;
   arena_bytes : forall x, 0 <= m_bytes m x < 256 /\ m_aux m x = CNone /\
     (m_bytes m x = 0 \/ exists b, slot_base b /\ b < cursor v /\ b <= x < b+16);
   arena_used : forall b obj, object_region b (m_regions m) = Some obj ->
@@ -977,6 +982,7 @@ Definition sample_byte x := match x with
   | 43521 => 159 | 47361 => 174 | _ => arena_byte x end.
 Definition sample_symbol (table : list (option (string * string) * Z * Z)) s :=
   if String.eqb s "filc_free_singleton" then Some 2048 else
+  if String.eqb s "filc_current_marking_state" then Some 32 else
   fold_right (fun (row : option (string * string) * Z * Z) next =>
   let '(key,o,info) := row in match key with
   | Some (n,which) => if String.eqb s (origin_label n which) then Some o else
@@ -1058,7 +1064,7 @@ Proof.
     destruct (Maps b obj Keep Found) as [RO Arr].
   - rewrite RO, E. exact (proj1 (arena_slot v m b Hist Slot)).
   - subst obj. intros x Range. cbn [slot_object r_end] in Range.
-    assert (Inside : 48 <= x < 112) by (destruct Slot; lia).
+    assert (Inside : 32 <= x < 112) by (destruct Slot; lia).
     split; [|exact (proj1 (arena_bytes _ _ Hist x))]. rewrite (proj1 (arena_storage _ _ Hist x Inside)).
     unfold arena_byte. destruct (Z.eqb_spec x 48), (Z.eqb_spec x 80); destruct Slot; lia.
   - subst obj. intros x Range. cbn [slot_object r_end] in Range. apply (arena_storage _ _ Hist). destruct Slot; lia.
@@ -1156,10 +1162,12 @@ Proof.
 Qed.
 
 Theorem arena_honest_with symbols : origin_links arena_world (arena_runtime symbols) ->
-  symbols "filc_free_singleton" = Some 2048 ->
+  symbols "filc_free_singleton" = Some 2048 -> symbols "filc_current_marking_state" = Some 32 ->
   honest arena_world (arena_runtime symbols).
 Proof.
-  intros Links Free. constructor; try (unfold contract; intros; discriminate); try exact Links; try exact Free.
+  intros Links Free Mark. constructor; try (unfold contract; intros; discriminate); try exact Links; try exact Free.
+  - intros v m Hist. exists 32. split; [exact Mark|]. split; [vm_compute; easy|].
+    apply all_mapped_spec. intros i I. change (0 <= i < 4) in I. apply (arena_storage _ _ Hist). lia.
   - intros K v t _ E. change (Some v = Some t) in E. injection E as E. subst t.
     split.
     + split; [constructor; unfold kept_regs; auto|reflexivity].
@@ -1212,7 +1220,7 @@ Qed.
 
 Theorem arena_honest : honest arena_world arena_link.
 Proof.
-  apply arena_honest_with; [|reflexivity]. intros n which o info [E|[E|[E|[E|[E|[]]]]]];
+  apply arena_honest_with; [|reflexivity|reflexivity]. intros n which o info [E|[E|[E|[E|[E|[]]]]]];
     [discriminate| | | |]; inversion E; subst; split; reflexivity.
 Qed.
 
@@ -1442,7 +1450,8 @@ Definition state := set_bytes (fun x => if (x =? 16) || (x =? 24) then 64 else b
 Definition caller := mkFunctionCall (call_label ArenaEntry.c) ArenaEntry.f [] memory state.
 Definition table n := if name_eqb n key then Some (Cache 16 64,false) else None.
 Definition model := {| valid_call := fun name _ => name = poll_helper; borrows := fun _ _ _ => True;
-  represents_memory := fun v m => m_regions m = [obj] /\ m_aux m = m_aux memory /\ arrays_of v 64 = 0 /\
+  represents_memory := fun v m => accessible S32 32 v = true /\
+    m_regions m = [obj] /\ m_aux m = m_aux memory /\ arrays_of v 64 = 0 /\
     forall x, 64 <= x < 80 -> bytes v x = m_bytes m x;
   lock_state := fun _ _ => released;
   getter_pair := fun _ => (64,64); data_cache := table; origin_table := sample_origins "f" 121; singleton := 2064 |}.
@@ -1503,6 +1512,7 @@ Proof.
   - exact (proj1 (proj2 published_hit)).
   - intros n which o info [E|[E|[]]]; inversion E; subst; split; reflexivity.
   - reflexivity.
+  - intros v m [Map _]. exists 32. split; [reflexivity|]. split; [vm_compute; easy|exact Map].
   - intros K v t _ Call. injection Call as E. subst t. split.
     + split; [constructor; unfold kept_regs; auto|reflexivity].
     + intros m ro arrays Hist _ Heap. split; [exact Hist|]. split; auto.

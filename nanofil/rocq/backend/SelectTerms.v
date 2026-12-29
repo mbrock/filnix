@@ -81,3 +81,16 @@ Definition singleton_read (rt : Amd64Flow.linkage) (access : memory_access) :=
   access_rights access = Read /\ (0 < access_size access)%Z /\ exists base,
     Amd64Flow.symbol_address rt "filc_free_singleton"%string = Some base /\
     (base <= access_address access /\ access_address access + access_size access <= base + 16)%Z.
+
+(** Before the processor stores a pointer, it may check whether the
+    collector is marking. The comparison reads exactly four bytes at
+    the address that the linker gives the flag. *)
+Definition marking_read (rt : Amd64Flow.linkage) (access : memory_access) :=
+  access_rights access = Read /\ access_size access = 4%Z /\
+  Amd64Flow.symbol_address rt "filc_current_marking_state"%string = Some (access_address access).
+
+Example marking_write_denied rt p : ~ marking_read rt (mkMemoryAccess p 4 Write).
+Proof. intros [Bad _]. discriminate. Qed.
+
+Example marking_word_denied rt p : ~ marking_read rt (mkMemoryAccess p 8 Read).
+Proof. intros [_ [Bad _]]. discriminate. Qed.

@@ -90,7 +90,7 @@ Definition node_history v m := m_regions m = m_regions initialized /\ arrays_of 
 
 Definition model := {| valid_call := fun name v => name = begin_name \/ (name = relocate /\ reg64_at v RCX = 0);
   borrows := fun _ _ _ => True;
-  represents_memory := node_history;
+  represents_memory := fun v m => accessible S32 32 v = true /\ node_history v m;
   lock_state := fun _ _ => released;
   getter_pair := fun _ => (data_base,data_base);
   data_cache := fun n => if name_eqb n node then Some (pair,false) else None;
@@ -123,6 +123,7 @@ Proof.
   - intros n g flag Found. destruct (entry _ _ _ Found) as (-> & -> & ->). vm_compute. easy.
   - intros n which o info [E|[E|[]]]; inversion E; subst; split; reflexivity.
   - reflexivity.
+  - intros v m [Map _]. exists 32. split; [reflexivity|]. split; [vm_compute; easy|exact Map].
   - intros v t _ Call. change ((if installed v then Some v else None) = Some t) in Call.
     destruct (installed v) eqn:Ok; [|discriminate]. injection Call as E. subst t.
     unfold installed in Ok. rewrite !andb_true_iff, orb_true_iff, !Z.eqb_eq in Ok.
@@ -181,7 +182,7 @@ Theorem history_words v m : represents_memory model v m -> word_at v 16 = 0 -> w
   word_at relocated_node data_base = read_at S64 (m_bytes m) data_base /\
   aux_at m data_base = Obj (word_at relocated_node 96).
 Proof.
-  intros (_ & _ & [(-> & _)|[(_ & _ & Done & _) _]]) Zero _; [split; reflexivity|].
+  intros (_ & _ & _ & [(-> & _)|[(_ & _ & Done & _) _]]) Zero _; [split; reflexivity|].
   change (word_at v 16 = data_base) in Done. rewrite Zero in Done. discriminate.
 Qed.
 
@@ -351,7 +352,7 @@ Proof.
         change (~ (176-24 <= x < 328+8 \/ 128 <= x < 128+24)).
         destruct Meta as [Free|(o & info & (key & Entry) & Range)]; [change (2048 <= x < 2064) in Free; lia|].
         destruct Entry as [E|[E|[]]]; injection E as A B C; subst; unfold sample_address in *; lia.
-  - split; [reflexivity|]. split; [reflexivity|]. left. repeat split.
+  - split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. left. repeat split.
   - change (LocatedMemory.canonical_memory (store_bytes (mkMem (fun _ => 0)
       [mkRegion 65536 65544 GlobalData Live] (fun _ => CNone)) data_base 8 data_base)).
     apply LocatedMemory.store_bound. intro x. change (0 <= 0 < 256). lia.
@@ -366,7 +367,9 @@ Proof.
     + intros n g flag Found x. destruct (entry _ _ _ Found) as (-> & -> & ->).
       change (16 <= x < 16 + 16 -> ~ (176 - 24 <= x < 328 + 8 + 8*0 \/ 128 <= x < 128 + 24) /\
         ~ (176 - 24 <= x < 328 + 8 \/ 128 <= x < 128 + 24)). lia.
-  - intros v t m (Regions & Array & Hist) Change. split; [|reflexivity].
+  - intros v t m (Mark & Regions & Array & Hist) Change. split; [|reflexivity]. split.
+    { unfold accessible in *. rewrite all_mapped_spec in Mark |- *. intros i I. cbn in I.
+      rewrite (proj2 (Change (32+i) ltac:(change (~ (176-24 <= 32+i < 328 \/ 128+16 <= 32+i < 128+24)); lia))). now apply Mark. }
     assert (Same : forall x, x < 128 \/ 328 <= x -> bytes t x = bytes v x).
     { intros x R. eapply proj1. apply Change. change (~ (176-24 <= x < 328 \/ 128+16 <= x < 128+24)). lia. }
     assert (Word : forall a, a+8 <= 128 -> word_at t a = word_at v a).
@@ -377,10 +380,10 @@ Proof.
     + rewrite !Word by lia. destruct Hist as [Init|(Cache & Aux & Data)]; [now left|]. right. split.
       * apply (keep_cache v t Cache). intros x R. apply Change. change (~ (176-24 <= x < 328 \/ 128+16 <= x < 128+24)). lia.
       * split; [exact Aux|]. intros x Range. rewrite Same by (unfold data_base in Range; lia). now apply Data.
-  - intros v t m K ro arrays b r a z value Hist Heap Keep F _ Lo Hi Map Write.
+  - intros v t m K ro arrays b r a z value [Mark Hist] Heap Keep F _ Lo Hi Map Write.
     pose proof Hist as (Regions & Array & _). destruct (node_only _ _ _ Regions F) as [-> ->].
     destruct (retained_node _ _ _ _ _ Hist Heap Keep) as [Cache Aux].
-    split; [|reflexivity]. split; [exact Regions|]. split.
+    split; [|reflexivity]. split; [unfold accessible; now rewrite Map|]. split; [exact Regions|]. split.
     + rewrite <- Array. unfold arrays_of,aux_address. f_equal. apply read_at_agree.
       intros i Bound. change (0 <= i < 8) in Bound. rewrite Write. apply write_bytes_outside. lia.
     + right. split.
@@ -389,7 +392,7 @@ Proof.
         { apply read_at_agree. intros i R. cbn in R. rewrite Write. apply write_bytes_outside. unfold data_base in Lo. lia. }
         rewrite Same. split; [exact Aux|]. intros x Range. rewrite Write, <- write_at_store_bytes. unfold write_at,write_bytes.
         now rewrite (proj1 (payload_on _ _ _ _ _ Heap data_base node_region Keep F x Range)).
-  - intros v t m K ro arrays b r a p lw Hist Heap Keep F _ [Lo [Hi _]] _ Writable _ Lower _ Map Write.
+  - intros v t m K ro arrays b r a p lw [Mark Hist] Heap Keep F _ [Lo [Hi _]] _ Writable _ Lower _ Map Write.
     pose proof Hist as (Regions & Array & _). destruct (node_only _ _ _ Regions F) as [-> ->].
     destruct (retained_node _ _ _ _ _ Hist Heap Keep) as [Cache _].
     assert (a = data_base) by (change (a+8 <= 65544) in Hi; unfold data_base in *; lia). subst a.
@@ -397,7 +400,7 @@ Proof.
     unfold arrays_of in Array. rewrite Array, Z.sub_diag, Z.add_0_r in Write.
     assert (Same : forall x, (x < 96 \/ 104 <= x) -> x < data_base -> bytes t x = bytes v x).
     { intros x Out Below. rewrite Write. unfold write_at. rewrite !write_bytes_outside by (cbn; lia). reflexivity. }
-    split; [|reflexivity]. split; [exact Regions|]. split.
+    split; [|reflexivity]. split; [unfold accessible; now rewrite Map|]. split; [exact Regions|]. split.
     + rewrite <- Array. unfold arrays_of,aux_address. f_equal. apply read_at_agree.
       intros i Bound. change (0 <= i < 8) in Bound. apply Same; unfold data_base; lia.
     + right. split.
@@ -442,7 +445,7 @@ Proof.
   refine (proj1 (pointer_stable _ _ _ cold_ready (warm 0) cleared initialized (fun _ => True)
     (fun _ => false) (fun _ => 96) data_base node_region data_base (mkPtr 0 CNone) 0
     _ _ I eq_refl eq_refl _ _ eq_refl eq_refl _ _ eq_refl ltac:(intros; reflexivity))).
-  - split; [reflexivity|]. split; [reflexivity|]. right. split; [repeat split|]. split; [reflexivity|].
+  - split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. right. split; [repeat split|]. split; [reflexivity|].
     intros x R. destruct (Eight x R) as [->|[->|[->|[->|[->|[->|[->| ->]]]]]]]; reflexivity.
   - constructor; [|intros b obj d other _ _ G H Ne; destruct (node_only _ _ _ eq_refl G) as [-> _];
       destruct (node_only _ _ _ eq_refl H) as [-> _]; contradiction| | | | |];

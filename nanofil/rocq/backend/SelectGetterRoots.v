@@ -59,7 +59,7 @@ Proof.
     pose proof (proj1 (proj1 (proj2 (initial_origins _ _ _ Ready)) _ _ Listed)) as Nonzero.
     apply Z.eqb_neq in Nonzero. now rewrite Nonzero. }
   rewrite <- Passed in Symbol.
-  destruct (collect_frame w md rt c l s u ls (passed u) "c" pl rc K ro arrays Valid Plain Reads Ready H Map Chain Parents
+  destruct (collect_frame w md rt c l s u ls (passed u) "c" pl rc K ro arrays st Valid Plain Reads Ready H Map Chain Parents
     ltac:(lia) TLS NZ Fn Plan Ctx Framed Body ltac:(right; now left) Symbol Heap Live All) as (Kept & Roots & Now & Older).
   assert (Entry : entry_roots w c l (fun x => K x /\ traced w K u (passed u) m x) u).
   { split; [exact (eq_trans TLS Thread)|]. split; [exact Free|]. split; [exact Low|]. split.
@@ -78,8 +78,9 @@ Proof.
   assert (Meta : metadata_kept w u t).
   { intros y Y. destruct (metadata_at _ _ _ _ _ _ _ _ Heap y Y) as [A B].
     rewrite A,B. exact (metadata_at _ _ _ _ _ _ _ _ New y Y). }
-  destruct (returned w md os rt a c s f st locals cs b ins j m fuel u t pl rc ls _ ro K' ro' State Map Chain Parents
-    Plan Ctx Framed Body Protect NZ Low ltac:(lia) (proj1 Range) ltac:(unfold outer; lia) Symbol Keep Origin Meta Grow Now Older)
+  destruct (returned w md os rt a c s f st locals cs b ins j m fuel u t pl rc ls _ ro K' ro' st State Map Chain Parents
+    Plan Ctx Framed Body Protect NZ Low ltac:(lia) (proj1 Range) ltac:(unfold outer; lia) Keep
+    ltac:(destruct Origin as [Same|Changed]; [now left|right; now rewrite Changed]) Meta Grow Now Older)
     as (Back & After & Suspended & Active).
   apply (Done t x flag K' ro' arr); try assumption. left. split; [exact Root|now right].
 Qed.
