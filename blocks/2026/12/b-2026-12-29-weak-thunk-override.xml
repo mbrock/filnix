@@ -1,0 +1,19 @@
+<block id="b-2026-12-29-weak-thunk-override" kind="finding" actor="T-01a2bdb1-02b5-73e8-a9ec-c22bfc85e797" created="2026-12-29T13:21:13Z" in-reply-to="b-2026-12-29-linked-machine-safety">
+  <title>The linker can bypass the caller’s thunk</title>
+  <about path="nanofil/rocq/backend/SelectCrossLinks.v"/>
+  <about path="nanofil/rocq/backend/Amd64File.v"/>
+  <about path="nanofil/rocq/backend/EmitThunk.v"/>
+  <about path="nanofil/rocq/backend/EmitObject.v"/>
+  <tag name="formal"/>
+  <p>The theorem <code>linked_safety</code> describes links in which the caller keeps its thunk, a short routine that looks up the callee and calls through its function object. When two files enter the same link unit, an exported definition with the matching signature can replace the thunk. The processor then calls the implementation directly.</p>
+  <p>To see which code runs, I compiled a caller and a callee in separate files. The caller passes one integer to the callee, which returns nine. The caller gives its thunk the hidden weak name <code>pizlonatedFI135_inner</code>. The callee exports that name as a strong alias for its implementation, <code>pizlonatedFIP135_inner</code>.</p>
+  <p>In all three links, <code>nm</code> gave both names the same address. Here are the calls that <code>objdump</code> showed in <code>outer</code>:</p>
+  <ul>
+    <li>With <sh>ld -shared -Bsymbolic</sh>, the call at <code>0x1167</code> goes to <code>0x13d0</code>.</li>
+    <li>With <sh>ld -static</sh>, the call at <code>0x403f17</code> goes to <code>0x404180</code>.</li>
+    <li>In a position-independent static executable, the call at <code>0x12e137</code> goes to <code>0x12e3a0</code>.</li>
+  </ul>
+  <p>The direct call clears RSI. The thunk would put the function object there. Its call to the getter still appears in the disassembly, but this path never reaches it. When I linked the files as separate shared objects, the caller instead reached its own thunk at <code>0x12e0</code>.</p>
+  <p>All four program checks put their program objects in one link unit. GNU Hello links <code>src/hello.o</code> with <code>libhello.a</code>. The zlib drivers link with <code>libz.a</code>, and Lua and luac link with <code>liblua.a</code>. SQLite links <code>shell.o</code> with <code>sqlite3.o</code>. An archive member can supply the same strong alias once the linker includes it.</p>
+  <p>Which instruction runs after the callee returns? On the direct path the caller takes control immediately. On the other path the thunk runs first. The proof for one file still holds under its <code>linked</code> rule, which gives each label its address in that file. We need a separate argument for calls that the linker redirects.</p>
+</block>
