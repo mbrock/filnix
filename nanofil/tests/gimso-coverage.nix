@@ -1,6 +1,10 @@
 # Count allocation exclusions and decoded allocated instructions on the -O gate.
 # nix build -L --impure --no-link --print-out-paths -f nanofil/tests/gimso-coverage.nix
 # The output is a text report. Append `corpus` to build just the corpus terms.
+# Append `counter` to run the checker locally on five directories of terms:
+# GIMSO_CACHE=$HOME/.gimso-cache "$counter" "$corpus" "$hello" "$zlib" "$lua" "$sqlite"
+# Use a private directory for the trusted OCaml results. The checker reuses
+# them only when its executable and the module input match byte for byte.
 let
   flake = builtins.getFlake ("git+file://" + toString ../..);
   checks = flake.checks.x86_64-linux;
@@ -50,7 +54,7 @@ let
         sed '/^let report =/,$d' "$tree/backend/extraction/main.ml" > count.ml
         echo 'let provider_file = "${./gimso-coverage.providers}"' >> count.ml
         cat ${./gimso-coverage.ml} >> count.ml
-        ocamlfind ocamlopt -w -a -package zarith -linkpkg nanofil_backend.mli nanofil_backend.ml count.ml -o $out
+        ocamlfind ocamlopt -w -a -package zarith,unix -linkpkg nanofil_backend.mli nanofil_backend.ml count.ml -o $out
       '';
 in
 pkgs.runCommand "gimso-coverage" { passthru = { inherit corpus counter; }; }

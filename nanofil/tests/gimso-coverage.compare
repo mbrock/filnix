@@ -1,0 +1,32 @@
+#!/bin/sh
+# For a proof-only change, compare the checker before replaying the corpus.
+# Run with Rocq on PATH and two compiled backendBuild outputs, or two
+# directories containing backend/ and theories/. Keep the same coverage
+# harness and inputs on both sides. This does not check proofs.
+set -eu
+if [ "$#" != 2 ]; then
+  echo "usage: $0 BEFORE AFTER" >&2
+  exit 2
+fi
+here=$(dirname "$(realpath "$0")")
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+extract() (
+  tree=$(realpath "$1")
+  if [ -d "$tree/tree/rocq" ]; then tree=$tree/tree/rocq; fi
+  mkdir -p "$tmp/$2/extraction"
+  cd "$tmp/$2"
+  sed '/^Set Extraction Output Directory/,$d' "$tree/backend/Extract.v" > Coverage.v
+  cat "$here/gimso-coverage.v.in" >> Coverage.v
+  rocq c -q -vok -R "$tree/theories" Nanofil -R "$tree/backend" Backend Coverage.v
+  sed '/^let report =/,$d' "$tree/backend/extraction/main.ml" > reader.ml
+)
+extract "$1" before
+extract "$2" after
+for file in extraction/nanofil_backend.ml extraction/nanofil_backend.mli reader.ml; do
+  if ! cmp "$tmp/before/$file" "$tmp/after/$file"; then
+    echo "The checker changed. Replay the corpus." >&2
+    exit 1
+  fi
+done
+echo 'The extracted checker, interface and reader are byte-identical. No replay needed.'

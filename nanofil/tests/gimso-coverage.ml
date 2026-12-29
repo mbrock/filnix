@@ -410,10 +410,23 @@ let outside_calls md sy =
       | _ -> None) b.b_insts) f.fn_blocks
     | _ -> []) md
 
-let measure index dir =
+type measurement = {
+  counts : (string, int) Hashtbl.t;
+  names : (string, unit) Hashtbl.t;
+  calls : (string, int) Hashtbl.t;
+  definitions : (string, string * string * string) Hashtbl.t;
+  outside : (string * string option * string * string * bool) list;
+  selected : int; public : int; whole : bool;
+  leaves : (int * int * int * string * string) list;
+  misses : (string * Kinds.t option) list;
+  blocked : (Kinds.t * int) list;
+}
+
+let measure index file text =
+  let candidates = ref [] and blockers = ref [] and module_blocks = ref [] in
   let stats = Hashtbl.create 128 in
   let exports = Hashtbl.create 128 and pending = Hashtbl.create 128 in
-  let package = Hashtbl.create 128 and imports = ref [] in
+  let package = Hashtbl.create 128 in
   let add k n = Hashtbl.replace stats k (count stats k + n) in
   let inc k = add k 1 in
   let lines decode ls =
@@ -449,15 +462,9 @@ let measure index dir =
             inc ((if Option.is_none op then "reject " else "no rule ") ^ key);
             rejected := key :: !rejected)) ls;
     !structural, (!structural && !with_runtime), List.sort_uniq compare !rejected in
-  Printf.eprintf "Measuring %s\n%!" dir;
-  Sys.readdir dir |> Array.iter (fun file -> if Filename.check_suffix file ".terms" then (
-    let text = In_channel.with_open_bin (Filename.concat dir file) In_channel.input_all in
+  begin
     let md = Option.get (decode_module (Option.get (reader text ()))) in
     let sy = module_symbols md in
-    let scope = if index <> 0 then file else
-      let path = In_channel.with_open_text (Filename.concat dir (Filename.chop_extension file ^ ".source"))
-        (fun ic -> String.trim (In_channel.input_all ic)) in
-      Filename.concat (Filename.basename (Filename.dirname path)) (Filename.basename path) in
     inc "modules";
     let outputs = List.map (fun piece -> Option.get (piece ())) (module_code_allocated md) in
     (* Only direct calls consult the file in file_decode. Supply the matching
@@ -651,7 +658,6 @@ let measure index dir =
     let public = Hashtbl.fold (fun _ f n -> if f.fn_linkage = TAtom "export" then n+1 else n) entries 0 in
     let whole = !all_plain && !retained && selected = !functions in
     add "covered entries" selected; add "covered exports" public;
-    imports := (scope, outside_calls md sy, selected, public, whole) :: !imports;
     if whole then (
       let record prefix =
         inc (prefix ^ " modules");
@@ -664,7 +670,26 @@ let measure index dir =
         if not !indirect then record "GIMSO no indirect"))
     else blockers := List.rev_append !local !blockers;
     if !all_plain then (inc "plain modules";
-      Hashtbl.replace stats "ceiling in plain modules" (count stats "ceiling in plain modules" + !eligible))));
+      Hashtbl.replace stats "ceiling in plain modules" (count stats "ceiling in plain modules" + !eligible));
+    { counts = stats; names = exports; calls = pending; definitions = package;
+      outside = outside_calls md sy; selected; public; whole; leaves = !candidates;
+      misses = !blockers; blocked = !module_blocks }
+  end
+
+let summarize index results =
+  let stats = Hashtbl.create 128 and exports = Hashtbl.create 128 in
+  let pending = Hashtbl.create 128 and package = Hashtbl.create 128 and imports = ref [] in
+  let add k n = Hashtbl.replace stats k (count stats k + n) in
+  let inc k = add k 1 in
+  List.iter (fun (scope, m) ->
+    Hashtbl.iter add m.counts;
+    Hashtbl.iter (Hashtbl.replace exports) m.names;
+    Hashtbl.iter (fun k n -> Hashtbl.replace pending k (count pending k + n)) m.calls;
+    Hashtbl.iter (Hashtbl.add package) m.definitions;
+    imports := (scope, m.outside, m.selected, m.public, m.whole) :: !imports;
+    candidates := m.leaves @ !candidates;
+    blockers := m.misses @ !blockers;
+    module_blocks := m.blocked @ !module_blocks) results;
   (* Delay classification until later modules have supplied their exports. *)
   List.iter (fun (scope,calls,selected,public,whole) ->
     let fast = ref true and compatible = ref true in
@@ -701,8 +726,73 @@ let measure index dir =
   Hashtbl.iter (fun k n -> Hashtbl.replace total k (count total k + n)) stats;
   stats
 
+(* The extracted indexes keep mutable state. Give each module its own
+   process and start the largest inputs first, across package boundaries.
+   Only the parent combines definitions and resolves imports. *)
+let replay dirs =
+  (* Marshal files must come from this executable in a trusted, private
+     directory. The Nix check uses only temporary files. Local replays can
+     retain module results; provider checks always run against today's rows. *)
+  let module Hash = Digest.BLAKE256 in
+  let cache = Sys.getenv_opt "GIMSO_CACHE" in
+  Option.iter (fun dir ->
+    (try Unix.mkdir dir 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
+    let st = Unix.lstat dir in
+    if st.st_kind <> Unix.S_DIR || st.st_uid <> Unix.geteuid () || st.st_perm land 0o077 <> 0
+    then failwith "GIMSO_CACHE must be a private directory owned by this user") cache;
+  let checker = lazy (Hash.file Sys.executable_name) in
+  let jobs = List.mapi (fun index dir ->
+    Printf.eprintf "Measuring %s\n%!" dir;
+    Sys.readdir dir |> Array.to_list |> List.filter_map (fun file ->
+      if Filename.check_suffix file ".terms" then
+        Some ((Unix.stat (Filename.concat dir file)).st_size, index, dir, file)
+      else None)) dirs |> List.concat |> List.sort (fun a b -> compare b a) in
+  let results = Array.make (List.length dirs) [] in
+  let read index scope path =
+    let result = In_channel.with_open_bin path Marshal.from_channel in
+    results.(index) <- (scope, result) :: results.(index) in
+  let active = Hashtbl.create 4 in
+  (* A bad input must not leave a long SQLite check running in the background. *)
+  let parent = Unix.getpid () in
+  at_exit (fun () -> if Unix.getpid () = parent then
+    Hashtbl.iter (fun pid (_, _, path, _) ->
+      Unix.kill pid Sys.sigkill;
+      ignore (Unix.waitpid [] pid);
+      Sys.remove path) active);
+  let collect () =
+    let pid, status = Unix.wait () in
+    let index, scope, path, target = Hashtbl.find active pid in
+    Hashtbl.remove active pid;
+    if status <> Unix.WEXITED 0 then (Sys.remove path; failwith ("Failed measuring " ^ scope));
+    read index scope path;
+    match target with None -> Sys.remove path | Some dest -> Sys.rename path dest in
+  let hits = ref 0 in
+  List.iter (fun (_, index, dir, file) ->
+    let scope = if index <> 0 then file else
+      let path = In_channel.with_open_text (Filename.concat dir (Filename.chop_extension file ^ ".source"))
+        (fun ic -> String.trim (In_channel.input_all ic)) in
+      Filename.concat (Filename.basename (Filename.dirname path)) (Filename.basename path) in
+    let text = In_channel.with_open_bin (Filename.concat dir file) In_channel.input_all in
+    let target = Option.map (fun root ->
+      let key = Lazy.force checker ^ Hash.string text ^ string_of_int index ^ ":" ^ file in
+      Filename.concat root (Hash.to_hex (Hash.string key))) cache in
+    match target with
+    | Some path when Sys.file_exists path -> incr hits; read index scope path
+    | _ ->
+        if Hashtbl.length active = 4 then collect ();
+        let path = Filename.temp_file ?temp_dir:cache "gimso" ".result" in
+        match Unix.fork () with
+        | 0 ->
+            let result = measure index file text in
+            Out_channel.with_open_bin path (fun oc -> Marshal.to_channel oc result []);
+            Unix._exit 0
+        | pid -> Hashtbl.add active pid (index, scope, path, target)) jobs;
+  while Hashtbl.length active > 0 do collect () done;
+  if Option.is_some cache then Printf.eprintf "Reused %d of %d modules\n%!" !hits (List.length jobs);
+  List.mapi summarize (Array.to_list results)
+
 let () =
-  let sets = List.mapi measure (List.tl (Array.to_list Sys.argv)) @ [total] in
+  let sets = replay (List.tl (Array.to_list Sys.argv)) @ [total] in
   let row k = Printf.printf "%-32s" k;
     List.iter (fun t -> Printf.printf " %10d" (count t k)) sets; print_newline () in
   print_endline "Steppable counts instruction rules, assuming mapped operands and linked data.";
