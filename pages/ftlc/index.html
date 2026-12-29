@@ -70,13 +70,13 @@
     </svg>
     <div>
       <h3>Compile your own C file</h3>
-      <p>The checked compiler wrapper runs the safety pass and links FUGC for you, while <code>#ftlc</code> gives you plain unchecked FTLC. If you compile <a href="https://github.com/mbrock/filnix/blob/main/experiments/ftlc-ptr/stack.c"><code>stack.c</code></a> with the checked wrapper and pass an extra argument, the out-of-bounds store traps immediately on <code>ud2</code> with exit status 132.</p>
+      <p>Enter the <code>ftlc-tools</code> shell to compile plain or checked binaries with one driver, or pass <code>CC=ftlc-checked</code> to <code>make</code>. If you compile <a href="https://github.com/mbrock/filnix/blob/main/experiments/ftlc-ptr/stack.c"><code>stack.c</code></a> with <code>-fchecked-pointers</code> and pass an extra argument, the out-of-bounds store traps immediately on <code>ud2</code> with exit status 132.</p>
     </div>
-    <pre data-draw="bash">nix shell github:mbrock/filnix#pkgsFtlcChecked.stdenv.cc \
-  -c ftlc hello.c -o checked
-
-nix shell github:mbrock/filnix#ftlc \
-  -c ftlc hello.c -o hello</pre>
+    <pre data-draw="bash">nix shell github:mbrock/filnix#ftlc-tools
+ftlc hello.c -o hello
+ftlc -fchecked-pointers hello.c -o checked
+ftlc -fchecked-pointers -fuse-gc=small hello.c -o small
+make CC=ftlc-checked</pre>
   </div>
 </section>
 
@@ -215,7 +215,7 @@ nix shell github:mbrock/filnix#ftlc \
       </table>
     </div>
 
-    <p class="method-note">The parallel SQLite and libc measurements come from our stream notes <a href="../stream/b-2026-12-29-parallel-checked-ftlc.html">Checked FTLC threads now run in parallel</a> and <a href="../stream/b-2026-12-29-parallel-checked-libc.html">Checked FTLC threads can call libc in parallel</a>, where SQLite medians vary by about 10% across batches. You can try the in-memory SQLite demo directly with <code>nix build .#ftlc-ptr.sqlite</code>, and set <code>FTLC_SERIAL=1</code> to serialize FUGC workers when debugging.</p>
+    <p class="method-note">The parallel SQLite and libc measurements come from our stream notes <a href="../stream/b-2026-12-29-parallel-checked-ftlc.html">Checked FTLC threads now run in parallel</a> and <a href="../stream/b-2026-12-29-parallel-checked-libc.html">Checked FTLC threads can call libc in parallel</a>, where SQLite medians vary by about 10% across batches. You can also try the standalone in-memory SQLite demo with <code>nix build github:mbrock/filnix#ftlc-demo-sqlite</code>, and set <code>FTLC_SERIAL=1</code> to serialize FUGC workers when debugging.</p>
   </div>
 </section>
 
