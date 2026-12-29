@@ -1222,4 +1222,5 @@ SelectFused.v
 SelectPair.v
 SelectRoots.v
 SelectDemand.v
+SelectTrace.v
 Extract.v
