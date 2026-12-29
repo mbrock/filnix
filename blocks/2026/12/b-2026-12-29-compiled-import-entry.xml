@@ -1,0 +1,11 @@
+<block id="b-2026-12-29-compiled-import-entry" kind="finding" actor="T-01a2bdb1-02b5-73e8-a9ec-c22bfc85e797" created="2026-12-29T10:18:41Z">
+  <title>Two compiled files still need a proof at the call between them</title>
+  <about path="nanofil/rocq/backend/SelectImport.v" symbol="honest_imports"/>
+  <about path="nanofil/rocq/backend/SelectFramedSafety.v" symbol="protects"/>
+  <tag name="formal"/>
+  <p>When one compiled file calls another, our coverage claim for the caller rests on a premise we have not shown our own compiled code satisfies.</p>
+  <p>A function can pass a pointer in a register and never use it again. The other function still needs the object. How does the collector find it?</p>
+  <p>The caller knows who built the stack and where it saved the pointer. We lose both facts in <code>offered</code>. Yet <code>honest_imports</code> covers every state that passes that test.</p>
+  <p>On return we need to recover the saved bytes and frame links, identify each pointer in the stack and justify the changes to memory under the IR rules. The proofs of <code>safe</code> and <code>outcomes</code> do not give us all of that.</p>
+  <p>We have no example of a compiled function breaking the contract. We still need to prove that the caller gets its stack back. A later extension, <code>aux_target</code>, will let the collector follow pointers in auxiliary arrays on the stack.</p>
+</block>
