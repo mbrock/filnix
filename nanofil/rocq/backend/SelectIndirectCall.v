@@ -62,7 +62,8 @@ Proof.
   intros cfg n fast symbol k inner H Pin Row Promise Site Hist Fn Block At Width Sig Base Args Range Floor Offer Reg.
   destruct (resolved_entry site cfg b tag adapter base sig u f block q H Pin Row Hist Fn Block At Width Sig Base)
     as (Addr & Map & Outside & Link & Reporter & NotCheck).
-  specialize (Promise c site cfg xs pc u F thread D sig eq_refl Site Args Sig Base Hist Offer Reg).
+  specialize (Promise c site cfg xs pc u F thread D sig eq_refl Site
+    (ex_intro _ f (ex_intro _ block (ex_intro _ q (conj Fn (conj Block At))))) Args Sig Base Hist Offer Reg).
   fold fast in Addr,Map,Outside,Link,Reporter,NotCheck,Promise. fold symbol in Link,Reporter,NotCheck,Promise.
   fold k inner in Promise. pose proof (proj1 (linked_functions _ _ H _ _ Pin)) as Object.
   set (line := ins "call" "q" [ind (Layout.mem (if fast then 0 else 8) "rsi")]).

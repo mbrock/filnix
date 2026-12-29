@@ -247,11 +247,14 @@ Definition offered_indirect o site c pc F (fast : bool) :=
   if fast then nth_error code pc = Some fast_line /\ wire F = args_of (call_function c) /\ entered F w c
   else nth_error code pc = Some generic_line /\ entered_generic F w c (site_args site).
 
-(** The adapter checks the byte count before calling the body. When
+(** The promise covers only call shapes that occur in this file.
+    The adapter checks the byte count before calling the body. When
     the packet is short, the link records the argument-size failure.
     The caller observes only that the outside function ended the run. *)
 Definition promise_at n base b tag adapter o := forall site cfg xs pc u F thread D sig,
   site_name site = n -> checked_indirect_site ge cfg site ->
+  (exists f block q, In (IFunc f) md /\ In block (fn_blocks f) /\
+    In (RawCall (site_result site) (Tmp q) (site_args site)) (b_insts block)) ->
   map_option (arg_x ge (fr_env (c_frame cfg))) (site_args site) = Some xs ->
   Abi.call_signature (site_result site) (site_args site) = Some sig ->
   get_reg S64 RSI u = base -> represents_memory w u (c_mem cfg) ->
