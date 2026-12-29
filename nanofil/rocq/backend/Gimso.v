@@ -166,13 +166,17 @@ Proof.
     + rewrite Same by apply Nat.lt_succ_diag_r. exact H0.
 Qed.
 
-(** ## What the safety proof assumes
+(** ## Garbage in, memory safety out
 
-    The proof starts when the validator accepts the IR. We need no
-    assumptions about the original C program or how the optimizer
-    transformed it. The proofs [PizlonateProof.pizlonate_module_valid]
-    and [ChecksProof.checks_module_preserves_valid] explain why the
-    validator accepts the output in each check mode for well-formed input.
+    The theorem asks nothing of the C source or the optimizer.
+    When we instrument well-formed IR, the result always passes
+    validation. Removing redundant checks from that result keeps it valid.
+
+    For example, a program can try to read past the end of an array.
+    The validator need not decide whether the index is in bounds.
+    It checks that the IR requires permission for the read. The two
+    proofs are [PizlonateProof.pizlonate_module_valid] for inserting
+    checks and [ChecksProof.checks_module_preserves_valid] for removing them.
 
     We can prove safety for one group of programs at a time. We name
     that group [covered]. We assume that runtime helpers keep their
