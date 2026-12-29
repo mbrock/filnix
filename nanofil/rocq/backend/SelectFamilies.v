@@ -3538,12 +3538,14 @@ Proof.
   rename lw into base.
   pose proof (raw_entries _ _ _ _ _ Calls InBlock (proj2 Both)) as Entries.
   assert (Remaining : ((tag <> sig /\ exists g need ws res, find_direct n md = Some (Semantics.Defined g) /\
-    Abi.public_object g = Some (FastAndGeneric tag need ws res)) \/
+    (Abi.public_object g = Some (FastAndGeneric tag need ws res) \/
+      (tag = 0 /\ 0 < sig /\ Abi.public_object g = Some (GenericOnly need ws res)))) \/
     (exists binding adapter, SelectImport.indirect_row w md a ge n base binding tag adapter /\ SelectImport.promise OutsideStep w md a ge n base binding tag adapter)) \/
     run c false (at_inst (fn x) st [] cs (b_label b) (lead ++ check::call::rest) (b_jump b) m fuel) (start os x) u).
   { destruct Target as [Local|External]; [|left; now right]. destruct (Z.eq_dec tag sig) as [->|Ne]; [|left; left; now split].
-    destruct Local as (g & need' & ws & res & Find & Obj).
-    destruct (SelectDynamicForm.local_spec _ _ _ _ _ _ Paths Find) as (tag & sz & params & ret & plan & Obj' & _ & Callee).
+    destruct Local as (g & need' & ws & res & Find & [Obj|(ZeroTag & PositiveSig & _)]); [|lia].
+    destruct (SelectDynamicForm.local_spec _ _ _ _ _ _ Paths Find) as [(sz & params & ret & Other & _)|
+      (tag & sz & params & ret & plan & Obj' & _ & Callee)]; [congruence|].
     rewrite Obj in Obj'. injection Obj' as <- _ _ _. rewrite Z.eqb_refl in Callee.
     right. refine (fast_at_run x c _ _ u (fun z t => if name_eqb z p && (t =? sig) then Some n else None)
       Environment' Honest Calls _ _ Site0 Cut Machine Inv).
@@ -3638,9 +3640,17 @@ Proof.
              destruct Window as (W & I & D). split; [exact W|]. split; [exact I|exact D].
          + split; [exact Len|]. split; [exact Setup|]. split; [exact Bound|]. split; [exact TailAt|].
            split; [intros i I; apply Open; split; [unfold ret in *; lia|exact (proj2 I)]|exact Exit]. }
+  destruct (SelectDynamicForm.local_spec _ _ _ _ _ _ Paths Find) as [(sz & params & out & Obj' & _ & Strong & Ok & Few & FitsSize & Room)|
+    (t & sz & params & out & pl & Obj' & Lower & Spec)].
+  { rewrite (proj2 (Z.eqb_neq _ _) Ne). unfold skip. rewrite Z.eqb_sym,(proj2 (Z.eqb_neq _ _) Ne).
+    refine (SelectGenericLocal.only_short (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c s v dst (fn x) last (b_label b) rest (b_jump b) cs m fuel (lowered x)
+      rc (SelectResult.result_binding rc d) q n base aux args xs zs _ g sz params out (rep os md (finish_call []))
+      Built Unique Honest Env Ready Back' Live At Plan Ctx Linked Depth Q Checked Given Slot (slot_range _ _ _ _ Safe) Word Small
+      Pin Links Dynamic Strong Ok Find Obj' Len Few FitsSize Room Setup Bound _).
+    intros i I. apply Open. unfold ret. lia. }
+  destruct Obj as [Obj|(_ & _ & Other)]; [|congruence].
   destruct Row as [Row|(_ & Missing & _)].
   2: { destruct (proj1 (proj2 (Links Dynamic)) _ _ _ _ _ _ _ Find Pin Obj) as [addr Present]. congruence. }
-  destruct (SelectDynamicForm.local_spec _ _ _ _ _ _ Paths Find) as (t & sz & params & out & pl & Obj' & Lower & Spec).
   rewrite Obj in Obj'. injection Obj' as <- _ _ _. rewrite (proj2 (Z.eqb_neq _ _) Ne) in Spec |- *.
   unfold skip. rewrite Z.eqb_sym,(proj2 (Z.eqb_neq _ _) Ne).
   destruct Spec as (ctx & Alloc & Empty & Ok & Kinds & Result & Fit & Space).

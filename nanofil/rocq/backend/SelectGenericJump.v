@@ -15,6 +15,48 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+(** A generic-only object has no fast entry. Its second word points to
+    the size check, even when no caller names this function directly. *)
+Lemma short_jump {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) c ge lo hs l v pc f n base
+    need ws res (after : function_call -> lconfig -> nat -> machine -> Prop) :
+  let s := call_machine c in let code := output_lines os in let cut := cuts os md in
+  let name := impl_symbol 0 (name_text n) in let u := push_address v (address_of a (S pc)) in
+  force_pieces (module_code_allocated md) = Some os -> unique_labels code = true ->
+  SelectRuntime.ready w md c -> SelectRuntime.honest w rt -> SelectRuntime.function_lower w n = Some base ->
+  SelectImport.dynamic_links w md a ge -> SelectImport.needs_dynamic md = true ->
+  Abi.weak_defined (Abi.module_symbols md) n = false -> SelectFunctionGet.function_ok md n = true ->
+  find_direct n md = Some (Semantics.Defined f) -> Abi.public_object f = Some (GenericOnly need ws res) ->
+  backed c v -> SelectRuntime.represents_memory w v (lc_mem l) -> get_reg S64 RSI v = base ->
+  get_reg S64 RDX v < need -> need < 2147483648 ->
+  40 <= stack v <= stack s -> limit s - stack_slack <= stack v - 40 ->
+  nth_error code pc = Some generic_line -> (S pc < List.length code)%nat ->
+  lfinal ge lo l (Semantics.Trap ArgumentSize) ->
+  segment FileCall.owned result a hs ge lo cut after c false l pc v.
+Proof.
+  intros s code cut name u Built Unique Ready Honest Pin Links Dynamic Strong Ok Find Object Back Hist Base Few Small Range Floor Here Last Short.
+  destruct (variadic_position _ _ _ _ _ _ _ Built Unique Ok Find Object) as (index & At & Body & Inside).
+  fold name code in At,Body.
+  assert (Index : (index < List.length code)%nat).
+  { unfold variadic_adapter in Body. cbn zeta in Body. destruct (typed_locations _ _) as [[ls ns] nx].
+    destruct (placed_cons _ _ _ _ Body) as [First _]. apply nth_error_Some. congruence. }
+  destruct (Links Dynamic) as (_ & _ & _ & Only).
+  destruct (Only _ _ _ _ _ _ Strong Find Pin Object) as (addr & _ & [Top Read] & Target).
+  destruct (Read _ _ Hist) as (_ & _ & Map & Word). rewrite (Target _ At) in Word.
+  set (post := fun dest cfg t => dest = Some (Named name) /\ cfg = l /\ t = u).
+  assert (Push : accessible S64 (stack v-8) v = true) by (apply (SelectTrace.stack_word _ _ _ _ _ Ready Back); fold s; lia).
+  pose proof (enter_generic w a c ge lo result post pc n name base index v l Honest Pin Top Map Word Base At Index Last
+    ltac:(fold s; lia) ltac:(fold s; lia) Push ltac:(repeat split)) as Run.
+  assert (Line : placed_at code pc [generic_line]).
+  { intros [|[|k]] op E; try discriminate. injection E as <-. now rewrite Nat.add_0_r. }
+  refine (placed_continuation FileCall.owned _ a hs c ge lo cut after post (S pc) l _ [generic_line] pc l v
+    (rt_refl _ _ _) Line ltac:(cbn; lia) ltac:(intros; lia) Run).
+  intros dst cfg t i _ (-> & -> & ->) To. change (label_pc code name = Some i) in To. rewrite At in To. injection To as <-.
+  assert (Pos : stack u = stack v-8) by (apply pushed_stack; lia).
+  pose proof (get_reg_range S64 RDX v).
+  refine (SelectGenericRoute.early_stop w md os a c ge lo hs l u index name need ws res true after Built Unique Ready Back
+    _ _ Body Inside _ Few Short); fold s; lia.
+Qed.
+
 Theorem jump {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) c ge lo hs l v pc f args xs R n base tag entry target
     need ws res (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let s := call_machine c in let ps := fn_params f in let code := output_lines os in

@@ -36,3 +36,39 @@ Example full_packet : let args := [Arg L (Const 1); Arg L (Const 2); Arg L (Cons
     SelectDynamicForm.local_path md sig args RVoid (IFunc target) = true /\
     Layout.stack_bytes (SelectHomes.stack_words target) = 16%Z.
 Proof. eexists. split; [reflexivity|vm_compute; now split]. Qed.
+
+(** One argument is too few for either function. With two arguments,
+    the first function can ask the runtime to copy them into a
+    [[snapshot]]. The second still needs fifteen more arguments. *)
+Module Only.
+Definition variadic := ir_fn{ "local" "format"(W %"a", W %"b") -> RVoid {
+  @"entry": %"cursor" : P = VaArgs #16 => ret void
+} }.
+Definition fixed := ir_fn{ "local" "long"(W %"a", W %"b", W %"c", W %"d", W %"e", W %"f",
+    W %"g", W %"h", W %"i", W %"j", W %"k", W %"l", W %"m", W %"n", W %"o", W %"p", W %"q") -> RVoid {
+  @"entry": => ret void
+} }.
+Definition one := ir_fn{ "export" "apply"(P %"fn") -> RVoid {
+  @"entry": %"q" : F = CheckFunction %"fn"; rawcall void %"q"(W #7) => ret void
+} }.
+Definition two := ir_fn{ "export" "apply"(P %"fn") -> RVoid {
+  @"entry": %"q" : F = CheckFunction %"fn"; rawcall void %"q"(W #7, W #9) => ret void
+} }.
+Definition program f := [IFunc f; IFunc variadic; IFunc fixed].
+End Only.
+
+Example generic_only_short : let m := Only.program Only.one in
+  validated m /\ existsb (fam_dynamic m) (items m) = true /\ exists lines, compiles_to_amd64 m lines.
+Proof.
+  intro m. split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|].
+  exists (match force_pieces (module_code_allocated m) with Some os => output_lines os | None => [] end).
+  eexists. vm_compute. easy.
+Qed.
+
+Example generic_only_full : let m := Only.program Only.two in
+  validated m /\ existsb (fam_dynamic m) (items m) = false /\
+  let args := [Arg W (Const 7); Arg W (Const 9)] in
+  exists sig, Abi.call_signature CVoid args = Some sig /\
+    SelectDynamicForm.local_path m sig args RVoid (IFunc Only.variadic) = false /\
+    SelectDynamicForm.local_path m sig args RVoid (IFunc Only.fixed) = true.
+Proof. intro m. split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|]. eexists. now repeat split. Qed.

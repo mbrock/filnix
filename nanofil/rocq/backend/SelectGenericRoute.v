@@ -9,47 +9,55 @@ From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Memor
   Amd64StaticUsesLines Amd64AuditCompiler Amd64Compiled Located Gimso SelectRep SelectFile SelectDriver
   SelectFragment SelectPacket SelectFastCall SelectGenericWords SelectGenericEntry SelectGenericLines
   SelectGenericPosition SelectGenericShort SelectGenericInvoke SelectRoutes SelectExternal.
-From Backend Require SelectFunctionGet SelectGenericSend SelectTrace SelectRuntime.
+From Backend Require SelectFunctionGet SelectGenericSend SelectTrace SelectRuntime SelectVariadicSave SelectSpanGuard.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 (** A short call skips every instruction between the size comparison
     and the error label. Even a function with many stack arguments
-    needs space only for the saved register and the reporter's call. *)
+    needs space only for the saved registers and the reporter's call.
+    A generic-only adapter saves three registers instead of one. *)
 Lemma early_stop {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) c ge lo hs l u pc name need ws res
-    (after : function_call -> lconfig -> nat -> machine -> Prop) :
+    (only : bool) (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let s := call_machine c in let code := output_lines os in let cut := cuts os md in
-  let body := tl (tl (generic_entry name need ws res)) in
+  let saved := if only then 24 else 8 in
+  let body := if only then tl (tl (tl (variadic_adapter name (name ++ ".body")%string need ws res)))
+              else tl (tl (generic_entry name need ws res)) in
   force_pieces (module_code_allocated md) = Some os -> unique_labels code = true ->
-  SelectRuntime.ready w md c -> backed c u -> 16 <= stack u <= stack s -> limit s - stack_slack <= stack u - 16 ->
+  SelectRuntime.ready w md c -> backed c u -> saved + 8 <= stack u <= stack s -> limit s - stack_slack <= stack u - (saved + 8) ->
   placed_at code pc body -> (forall j, (pc <= j < pc + List.length body)%nat -> cut j = false) ->
   0 <= need < 2147483648 -> get_reg S64 RDX u < need -> lfinal ge lo l (Semantics.Trap ArgumentSize) ->
   segment FileCall.owned result a hs ge lo cut after c (cut pc) l pc u.
 Proof.
-  intros s code cut body Built Unique Ready Back Range Floor Body Inside Small Few Short.
+  intros s code cut saved body Built Unique Ready Back Range Floor Body Inside Small Few Short.
   set (fail := (name ++ ".short")%string).
-  assert (Split : exists mid, body = (start fail need ++ mid) ++ short_args fail need).
-  { unfold body,generic_entry. cbn zeta. destruct (typed_locations _ _) as [[ls ns] nx].
-    exists (ins "mov" "q" [reg "rdi";reg "rbx"] ::
-      ret_buffer_reservation (ar_return res) ++ reserve_stack (stack_bytes ns) ++
-      adapter_stack (map (adapter_word false) ws) ls name ++ adapter_registers (map (adapter_word false) ws) ls name ++
-      generic_entry_call res (stack_bytes ns) (name ++ ".done") ++ [ins "pop" "q" [reg "rbx"];ins0 "ret" []]).
-    unfold start. cbn [tl app]. now rewrite <- !app_assoc. }
-  destruct Split as [mid Split]. set (lines := start fail need ++ mid) in *.
+  set (head := if only then SelectVariadicSave.check fail need else start fail need).
+  assert (Split : exists mid, body = (head ++ mid) ++ short_args fail need).
+  { unfold body,head,variadic_adapter,generic_entry. cbn zeta. destruct (typed_locations _ _) as [[ls ns] nx].
+    destruct only; rewrite !app_assoc; cbn [tl app SelectVariadicSave.check SelectVariadicSave.saves start];
+      unfold fail; repeat rewrite app_comm_cons; eexists; reflexivity. }
+  destruct Split as [mid Split]. set (lines := head ++ mid) in *.
   rewrite Split in Body,Inside. set (resume := (pc + List.length lines)%nat). set (dst := S resume).
   destruct (placed_split _ _ _ _ Body) as [Prefix Report]. fold resume in Report.
   destruct (placed_cons _ _ _ _ Report) as [Mark Reporter].
   pose proof (local_target _ _ _ Unique Mark) as Fail. fold dst in Fail,Reporter.
   rewrite length_app in Inside. cbn [short_args List.length] in Inside.
   rewrite Inside by lia.
-  set (post := fun jump next v => jump = Some (Named fail) /\ next = l /\ stack v = stack u-8).
+  set (post := fun jump next v => jump = Some (Named fail) /\ next = l /\ stack v = stack u-saved).
   assert (Run : fragment result a c ge lo post lines pc l u).
-  { unfold lines. eapply size_test; [exact Small|fold s; lia|fold s; lia| |exact Fail|].
+  { unfold lines,head,post,saved in *. destruct only.
+    { unfold SelectVariadicSave.check. rewrite <- app_assoc.
+      eapply SelectSpanGuard.prefix_trace; [eapply SelectVariadicSave.save; [fold s; lia|fold s; lia|]|].
+      - intros. apply (SelectTrace.stack_word _ _ _ _ _ Ready Back); fold s; lia.
+      - intros x ([SP _] & _ & Count). eapply compare_size; [exact Small|exact Fail|].
+        intro h. cbn zeta. rewrite Count,(proj2 (Z.ltb_lt _ _) Few). now repeat split. }
+    eapply size_test; [exact Small|fold s; lia|fold s; lia| |exact Fail|].
     - apply (SelectTrace.stack_word _ _ _ _ _ Ready Back); fold s; lia.
     - intro h. rewrite (proj2 (Z.ltb_lt _ _) Few). split; [reflexivity|]. split; [reflexivity|].
       change (wrap S64 (wrap S64 (stack u - 8)) = stack u - 8). rewrite wrap_wrap.
       apply wrap_small. pose proof (get_reg_range S64 RSP u). unfold stack in *. lia. }
+  replace false with (match lines with [] => cut pc | _ => false end) by (now destruct only).
   refine (placed_continuation FileCall.owned result a hs c ge lo cut after post resume l _ lines pc l u
     (rt_refl _ _ _) Prefix eq_refl ltac:(unfold resume; intros; apply Inside; lia) Run).
   intros jump next v j _ (-> & -> & SP) To. change (label_pc code fail = Some j) in To. rewrite Fail in To. injection To as <-.
@@ -58,7 +66,8 @@ Proof.
     (tl (short_args fail need)) dst l v (rt_refl _ _ _) Reporter eq_refl _ _).
   - intros until j. contradiction.
   - intros j J. apply Inside. unfold dst,resume in J. cbn [short_args tl List.length] in J. lia.
-  - apply report_short; [exact Small|fold s; lia|fold s; lia|now apply (runtime_external md _ _ Built)|exact Short].
+  - assert (0 <= saved) by (unfold saved; destruct only; lia).
+    apply report_short; [exact Small|fold s; lia|fold s; lia|now apply (runtime_external md _ _ Built)|exact Short].
 Qed.
 
 
@@ -102,7 +111,7 @@ Proof.
       destruct (variadic_func f); [discriminate|]. destruct (Abi.signature _ _) as [sg|]; [|discriminate].
       destruct (Z.eqb sg Abi.never_signature); [discriminate|].
       injection Object as _ <- _ _. now rewrite Zlength_correct,length_map. }
-    refine (early_stop w md os a c ge lo hs l u pc name need ws res after Built Unique Ready Back Range Floor Body Inside _
+    refine (early_stop w md os a c ge lo hs l u pc name need ws res false after Built Unique Ready Back Range Floor Body Inside _
       ltac:(lia) (Short Few)).
     destruct Fit as [[_ Small]|[Width _]]; lia. }
   destruct Fit as [[Few _]|(_ & Pos & Room & Safe)]; [lia|].

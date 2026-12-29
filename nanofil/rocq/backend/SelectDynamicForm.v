@@ -15,8 +15,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-(** A private entry starts after the shim. When the shim loads stack
-    arguments, we check the body's transfers from those registers. *)
+(** The caller can leave arguments on the stack. If the public entry
+    loads them into registers, we check that the function body reads
+    those registers when it starts at the private entry. *)
 Definition private_inputs md g pl rc :=
   if (0 <? SelectHomes.stack_words g) && has_private_entry (Amd64Survives.entry_plan g pl) then
     match SelectWire.direct_image g pl rc with
@@ -45,6 +46,10 @@ Definition local_path md sig args result item := match item with
           private_inputs md g pl rc)) &&
         (32 + Z.max 0 (depth rc) <=? stack_slack)
       | _,_ => false end
+    | Some (GenericOnly need _ _),Some _ =>
+      (0 <? sig) && negb (Abi.weak_defined sy n) && SelectFunctionGet.function_ok md n &&
+      Nat.ltb (List.length args) (List.length (fn_params g)) &&
+      (need <? 2147483648) && (40 <=? stack_slack)
     | _,_ => false end
   | _ => true end.
 
@@ -85,6 +90,9 @@ Definition admits (destination_ok : plan_item -> SelectResult.destination -> boo
 
 Lemma local_spec md sig args result n g :
   forallb (local_path md sig args result) md = true -> find_direct n md = Some (Semantics.Defined g) ->
+  (exists need ws res, Abi.public_object g = Some (GenericOnly need ws res) /\
+    0 < sig /\ Abi.weak_defined (Abi.module_symbols md) n = false /\ SelectFunctionGet.function_ok md n = true /\
+    (List.length args < List.length (fn_params g))%nat /\ need < 2147483648 /\ 40 <= stack_slack) \/
   exists tag need ws res pl, Abi.public_object g = Some (FastAndGeneric tag need ws res) /\
     Abi.lower_function (Abi.module_symbols md) g = Some pl /\
     if tag =? sig then SelectFastForm.callee md n sig args result = true
@@ -104,7 +112,11 @@ Proof.
       try (now apply IH); destruct (name_eqb _ _) eqn:E; try (now apply IH); try discriminate.
     injection Find as ->. now apply name_eqb_true. }
   unfold local_path in All. rewrite Name in All.
-  destruct (Abi.public_object g) as [[tag need ws res|]|] eqn:Obj; try discriminate.
+  destruct (Abi.public_object g) as [[tag need ws res|need ws res]|] eqn:Obj; try discriminate.
+  2: { destruct (Abi.lower_function _ _) as [pl|]; [|discriminate].
+       left. exists need,ws,res. split; [reflexivity|].
+       rewrite !andb_true_iff,negb_true_iff,Nat.ltb_lt,!Z.ltb_lt,Z.leb_le in All. tauto. }
+  right.
   destruct (Abi.lower_function _ _) as [pl|] eqn:Lower; [|discriminate].
   exists tag,need,ws,res,pl. split; [reflexivity|]. split; [reflexivity|].
   destruct (tag =? sig); [exact All|]. destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate].

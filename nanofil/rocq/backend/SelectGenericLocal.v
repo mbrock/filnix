@@ -18,6 +18,69 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+(** Both adapters start at the caller's stack pointer. The inline
+    argument stores leave the full reserve below that pointer. *)
+Lemma adapter_room w md os {rt} (a : addresses rt (output_lines os)) c s l u pl rc :
+  let outer := call_machine c in let sy := Abi.module_symbols md in let f := lf_fn (lc_frame l) in
+  SelectRuntime.ready w md c -> backed c u -> active_frame w md os a c s l u ->
+  Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
+  tls s = tls outer /\ 0 <= limit outer - stack_slack /\ limit outer <= stack u <= stack outer.
+Proof.
+  intros outer sy f Ready Back State Plan Ctx Framed Depth.
+  destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & _).
+  destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Same & TLS). fold outer in High,Same,TLS.
+  split; [exact TLS|]. split.
+  { destruct (SelectRuntime.ready_at _ _ _ Ready) as
+      [[_ (spec & world & _ & _ & _ & Init & (_ & _ & _ & Low & _) & _)] _]. unfold outer. now rewrite Init. }
+  pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
+  destruct (here _ _ _ _ _ _ _ _ State) as (p & z & P0 & A & Body).
+  change (Abi.lower_function sy f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
+  change (allocated_context sy f pl = Some z) in A. rewrite Ctx in A. injection A as <-.
+  destruct (call_space _ _ _ _ _ _ _ _ Ready Back Chain (body_frame _ _ _ _ _ Body) Area Framed
+    (entry_aligned _ _ _ _ _ _ _ _ State) Depth) as (Range & Floor & _). lia.
+Qed.
+
+(** A short packet cannot reach the instruction that promotes the
+    arguments. The caller needs no address for the private body. *)
+Lemma only_short {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s u pc f st b rest j cs m fuel pl rc r q n base off
+    args xs zs R g need ws res (after : function_call -> lconfig -> nat -> machine -> Prop) :
+  let sy := Abi.module_symbols md in let lo := layout_of md in let pm := lo_place lo f in
+  let l := mkLConfig (mkLFrame f st [] None (Exec b (RawCall r (Tmp q) args::rest) j)) cs m fuel in
+  let code := output_lines os in let lines := setup rc args in let last := (pc + List.length lines)%nat in
+  force_pieces (module_code_allocated md) = Some os -> unique_labels code = true ->
+  SelectRuntime.honest w rt -> program_environment md ge -> SelectRuntime.ready w md c ->
+  backed c u -> SelectRetained.resident w md c l u -> active_frame w md os a c s l u ->
+  Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
+  lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
+  function_check_res ge (mkPtr base (Fn n)) = Some ok -> packed rc s u (view pm st) R args xs zs ->
+  slot (rc_cx rc) KAux = Some off -> 8 <= off <= depth rc -> contents s u off = base -> wrap S64 base = base ->
+  SelectRuntime.function_lower w n = Some base -> SelectImport.dynamic_links w md a ge -> SelectImport.needs_dynamic md = true ->
+  Abi.weak_defined sy n = false -> SelectFunctionGet.function_ok md n = true ->
+  find_direct n md = Some (Semantics.Defined g) -> Abi.public_object g = Some (GenericOnly need ws res) ->
+  (List.length args <= 32)%nat -> (List.length args < List.length (fn_params g))%nat -> need < 2147483648 -> 40 <= stack_slack ->
+  placed_at code pc (lines ++ [SelectAdapterCall.generic_line]) -> (S last < List.length code)%nat ->
+  (forall i, (pc < i <= last)%nat -> cuts os md i = false) ->
+  segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
+Proof.
+  intros sy lo pm l code lines last Built Unique Honest Env Ready Back Roots State Plan Ctx Framed Depth Q Checked Given
+    Aux Off Word Small Pin Links Dynamic Strong Ok Find Object Len Few Fits Room Here Last Free.
+  refine (setup_segment LocalExit w md os a ge hs c s u l pc pl rc off base _ R args xs zs after Ready Back Roots State Plan Ctx Framed
+    Aux Off Word Small Given Len Here Free _).
+  intros v (_ & _ & Base & Size & _ & Regs) _ Mapped Hist Line.
+  assert (SP : stack v = stack u) by (apply Regs; now left).
+  destruct (adapter_room _ _ _ _ _ _ _ _ _ _ Ready Back State Plan Ctx Framed Depth) as (_ & Low & Range).
+  assert (Need : need = 8 * Z.of_nat (List.length (fn_params g))).
+  { unfold Abi.public_object in Object. cbn zeta in Object. destruct (Abi.adapter_return _); [|discriminate].
+    destruct (variadic_func g).
+    - injection Object as <- _ _. now rewrite Zlength_correct,length_map.
+    - destruct (Abi.signature _ _) as [sg|]; [|discriminate]. destruct (Z.eqb sg Abi.never_signature); [|discriminate].
+      injection Object as <- _ _. now rewrite Zlength_correct,length_map. }
+  refine (short_jump w md os a c ge lo hs l v last g n base need ws res after Built Unique Ready Honest Pin Links Dynamic
+    Strong Ok Find Object Mapped Hist Base _ Fits _ _ Line Last _); try lia.
+  assert (Found : find_fn ge n = Some (Semantics.Defined g)) by (unfold find_fn; now rewrite (proj1 Env),Find).
+  exact (short_call ge lo f st [] b rest j cs m fuel r q n base args g xs Q Checked (packed_values _ _ _ _ _ _ _ _ ge Given) Found Few).
+Qed.
+
 Theorem local_call {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s u pc f st b rest j cs m fuel pl rc d q n base off
     args xs zs g first bs init dst tag addr need ws res block idx (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let sy := Abi.module_symbols md in let lo := layout_of md in let outer := call_machine c in let pm := lo_place lo f in
@@ -65,18 +128,8 @@ Proof.
     Aux Off Word Small Given Len Here ltac:(intros; apply Free; unfold last,lines; lia) _).
   intros v Prep Packet Mapped Hist Line. pose proof Prep as (_ & Thread & Base & Size & _ & Regs).
   assert (SP : stack v = stack u) by (apply Regs; now left).
-  destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & _).
-  destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Same & TLS). fold outer in High,Same,TLS.
-  pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
-  assert (Floor : stack u <= stack s /\ limit s <= stack u).
-  { destruct (here _ _ _ _ _ _ _ _ State) as (p & z & P0 & A & Body).
-    change (Abi.lower_function sy f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
-    change (allocated_context sy f pl = Some z) in A. rewrite Ctx in A. injection A as <-.
-    destruct (call_space _ _ _ _ _ _ _ _ Ready Back Chain (body_frame _ _ _ _ _ Body) Area Framed
-      (entry_aligned _ _ _ _ _ _ _ _ State) Depth) as (Range & Floor & _). lia. }
-  assert (Low : 0 <= limit outer - stack_slack).
-  { destruct (SelectRuntime.ready_at _ _ _ Ready) as
-      [[_ (spec & world & _ & _ & _ & Init & (_ & _ & _ & Low & _) & _)] _]. unfold outer. now rewrite Init. }
+  destruct (adapter_room _ _ _ _ _ _ _ _ _ _ Ready Back State Plan Ctx Framed Depth) as (TLS & Low & Floor).
+  fold outer in TLS,Low,Floor.
   assert (Found : find_fn ge n = Some (Semantics.Defined g)) by (unfold find_fn; now rewrite (proj1 Env),Find).
   pose proof (packed_values _ _ _ _ _ _ _ _ ge Given) as Sent.
   refine (SelectGenericJump.jump w md os a c ge lo hs l v _ g args xs R n base tag addr dst need ws res after Built Unique

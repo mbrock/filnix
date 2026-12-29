@@ -22,7 +22,8 @@ Lemma classify {OutsideStep : OpenIR.effect} K m ro u lw cap addr sig args resul
     lookup n (ge_globals ge) = Some (mkPtr lw (Fn n)) /\
     (fast_object w n = Some (tag,entry) \/ (tag = 0 /\ fast_object w n = None /\ exists generic, generic_header w lw generic)) /\
     ((exists g need ws res, find_direct n md = Some (Semantics.Defined g) /\
-       Abi.public_object g = Some (FastAndGeneric tag need ws res)) \/
+       (Abi.public_object g = Some (FastAndGeneric tag need ws res) \/
+        (tag = 0 /\ 0 < sig /\ Abi.public_object g = Some (GenericOnly need ws res)))) \/
      exists b adapter, indirect_row w md a ge n lw b tag adapter /\ promise OutsideStep w md a ge n lw b tag adapter).
 Proof.
   intros Dynamic Links Account All Root. destruct cap as [|b|b|n|ext];
@@ -31,13 +32,18 @@ Proof.
        - inversion Native as [|id]; subst. destruct (ro id); discriminate.
        - destruct (ro b); discriminate. }
   pose proof (SelectRejected.pinned_function _ _ _ _ _ _ _ Root) as Pin.
-  destruct (Links Dynamic) as [Globals [Fast _]].
+  destruct (Links Dynamic) as (Globals & Fast & _ & Generic).
   destruct (Account Dynamic n lw Pin) as [[g Find]|(b & tag & adapter & Row & Promise)].
   - pose proof (Globals _ _ _ Find Pin) as Global.
     destruct (Z.eqb_spec lw addr) as [<-|Diff].
-    + destruct (local_spec _ _ _ _ _ _ All Find) as (tag & need & ws & res & _ & Object & _).
+    + destruct (local_spec _ _ _ _ _ _ All Find) as [(need & ws & res & Object & Pos & Strong & _)|
+        (tag & need & ws & res & _ & Object & _)].
+      { destruct (Generic _ _ _ _ _ _ Strong Find Pin Object) as (addr & NoneFound & Header & _).
+        right. exists n,0,addr. repeat split; try assumption.
+        - right. split; [reflexivity|]. split; [exact NoneFound|now exists addr].
+        - left. exists g,need,ws,res. split; [exact Find|]. right. auto. }
       destruct (Fast _ _ _ _ _ _ _ Find Pin Object) as [entry Table].
-      right. exists n,tag,entry. repeat split; try assumption; [now left|]. left. now exists g,need,ws,res.
+      right. exists n,tag,entry. repeat split; try assumption; [now left|]. left. exists g,need,ws,res. auto.
     + left. split; [|intros t [= <-]; exact Global]. unfold function_check_res. cbn [ptr_cap].
       rewrite Global. cbn [ptr_addr]. now rewrite (proj2 (Z.eqb_neq _ _) Diff).
   - pose proof Row as (Global & _ & _ & _ & _ & entry & generic & _ & Table & _).
