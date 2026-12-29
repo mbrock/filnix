@@ -37,6 +37,24 @@ the next file. The check compares both the diagnostic and the bytes it
 copies. `tsort` builds a graph on the heap. The test makes `getline` grow
 its buffer while the collector must keep the graph alive.
 
+## Run the checked utilities
+
+The `ftlc-ptr.sbase` package puts the checked programs in `bin` and the
+same programs built by upstream FTLC in `libexec/native`. Both builds use
+`-O3`. The checked programs collect when they exhaust the allocation budget.
+
+```sh
+tools=$(nix build .#ftlc-ptr.sbase --no-link --print-out-paths)
+"$tools/bin/seq" -w 8 0.5 10 | "$tools/bin/head" -n 3
+python3 experiments/ftlc-ptr/bench.py "$tools"
+```
+
+The [benchmark](bench.py) alternates the two builds and reports median
+wall times over eleven runs each. Each measurement includes process startup
+and I/O. The script checks the output after stopping the clock. `head` and
+`split` read 4 MiB of text, `seq` prints 100,000 numbers and `tsort` orders
+a chain of 1,100 edges.
+
 ## How the checks work
 
 The [pass](pizlo.cpp) pairs each pointer with a capability that identifies
