@@ -17,6 +17,12 @@ Definition narrow := ir_fn{ "export" "narrow"() -> (RClass Single) { @"start": =
 Definition wide := ir_fn{ "export" "wide"() -> (RClass Double) { @"start": => ret #4294967313 } }.
 Definition pair := ir_fn{ "export" "pair"() -> (RTuple [L;L]) {
   @"start": => (JRets [Const 17; Const 31]) } }.
+Definition doubles := ir_fn{ "export" "doubles"() -> (RTuple [Double;Double]) {
+  @"start": => (JRets [Const 4294967313; Const 31]) } }.
+Definition mixed := ir_fn{ "export" "mixed"() -> (RTuple [Double;L]) {
+  @"start": => (JRets [Const 4294967313; Const 31]) } }.
+Definition small := ir_fn{ "export" "small"() -> (RTuple [Double;W]) {
+  @"start": => (JRets [Const 4294967313; Const 31]) } }.
 Definition local_pair := ir_fn{ "export" "local_pair"() -> (RTuple [L;L]) {
   @"start": alloca "first" 8; alloca "second" 24 => (JRets [Const 17; Const 31]) } }.
 End Returns.
@@ -30,10 +36,10 @@ Definition returns f d c lane o := FileCall.result (fun _ => None)
   (mkFunctionCall "test"%string f [] ArenaEntry.m (machine_at 256 0 0 0))
   (Returned 0) (machine_at 264 d c lane) o ArenaEntry.m.
 
-Example examples_compile : forall f, In f [narrow;wide;pair;local_pair] ->
+Example examples_compile : forall f, In f [narrow;wide;pair;local_pair;doubles;mixed] ->
   validated [IFunc f] /\ exists code, compiles_to_amd64 [IFunc f] code.
 Proof.
-  intros f [<-|[<-|[<-|[<-|[]]]]].
+  intros f [<-|[<-|[<-|[<-|[<-|[<-|[]]]]]]].
   all: split; [vm_compute; reflexivity|];
     match goal with |- exists code, compiles_to_amd64 ?md code =>
       let os := eval vm_compute in (match force_pieces (module_code_allocated md) with Some xs => xs | None => [] end) in
@@ -63,10 +69,14 @@ Qed.
 Example local_pair_return : existsb SelectFamilies.fam_return (SelectDriver.items [IFunc local_pair]) = true.
 Proof. vm_compute. reflexivity. Qed.
 
-Example results_covered : forall f, In f [narrow;wide;pair] ->
+Example small_refused : existsb SelectFamilies.fam_return (SelectDriver.items [IFunc small]) = false /\
+  List.length (SelectDriver.items [IFunc small]) = 2%nat.
+Proof. vm_compute. now split. Qed.
+
+Example results_covered : forall f, In f [narrow;wide;pair;doubles;mixed] ->
   SelectDriver.covered SelectFamilies.family [IFunc f].
 Proof.
-  intros f [<-|[<-|[<-|[]]]].
+  intros f [<-|[<-|[<-|[<-|[<-|[]]]]]].
   all: split; [intros g [E|[]]; injection E as <-; reflexivity|].
   all: split; [|vm_compute; reflexivity].
   all: intros g p r bs b i [E|[]]; injection E as <-; intros _ _ _ [B|[]]; subst b; intros [].

@@ -25,11 +25,12 @@ Proof.
   intros Word [|n t|ds] Eq; try discriminate. injection Eq as <-. exists [x]. now split.
 Qed.
 
-Lemma pair x y : packet (RTuple [L;L]) (Rets [WInt (wrap S64 x); WInt (wrap S64 y)]).
+Lemma pair k h x y : OpenIR.result_word k x -> OpenIR.result_word h y ->
+  packet (RTuple [k;h]) (Rets [x;y]).
 Proof.
-  intros [|n k|ds] Eq; try discriminate. injection Eq as Eq.
+  intros Left Right [|n t|ds] Eq; try discriminate. injection Eq as Eq.
   eexists. split; [reflexivity|]. rewrite <- Eq. constructor; [|constructor; [|constructor]].
-  all: split; [apply (wrap_range S64)|split; exact I].
+  all: assumption.
 Qed.
 
 Definition compiled_delivery E w ge c j v o t :=

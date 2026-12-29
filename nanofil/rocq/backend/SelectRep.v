@@ -176,11 +176,11 @@ Definition entry_for T (convention : call_bounds -> world -> Prop) md label f xs
     label = symbol spec /\ m = objects w /\ s = initial w /\ convention (bounds spec) w /\
     variadic_func f = false /\ stack_inputs f w /\ arguments T w (fn_params f) xs (inputs f).
 
-(** The permission predicate receives no function or program. The
-    entry stack limit bounds the reserved stack, including three words
-    of scratch space. The return address is read-only. Reading stack
-    arguments above it needs the call's argument extent as well.
-    The entry array pointers remain valid until a barrier replaces one. *)
+(** The callee may read its return address but must not overwrite it.
+    The stack limit at entry and three scratch words bound the space
+    below it. To read arguments above it, the callee needs a separate
+    bound on the argument area. A barrier can replace an array pointer
+    that the callee received at entry. *)
 Definition owned (s : machine) (m : mem) (p n : Z) (r : rights) :=
   (limit s - stack_slack <= p /\ p + n <= stack s + 8 /\ (r = Write -> p + n <= stack s)) \/
   (tls s <= p /\ p + n <= tls s + 24 /\ (r = Write -> p = tls s + 16 /\ n = 8)) \/
@@ -188,10 +188,10 @@ Definition owned (s : machine) (m : mem) (p n : Z) (r : rights) :=
     ((r = Read /\ b - 16 <= p /\ p + n <= b) \/
      (arrays_of s b <> 0 /\ arrays_of s b <= p /\ p+n <= arrays_of s b + (r_end obj-b))).
 
-(** The reporter receives the address and lower in RDI and RSI.
-    Its descriptor supplies the width, rights and alignment. The
-    current stop does not expose the descriptor's contents, so the
-    relation asks for a check that produces the exact IR reason. *)
+(** When a memory check fails, the machine must report the same reason
+    as the IR. The reporter receives the address in RDI and the [[lower]]
+    in RSI. The machine stops without showing us the descriptor, so we
+    ask which width, permissions and alignment could explain the failure. *)
 Definition exit_registers K ro m (why : procedure_exit) (v : machine) (o : outcome) :=
   match why, o with
   | Returned _, Ret (WInt x) => get_reg S64 RAX v = 0 /\ get_reg S64 RDX v = x
@@ -304,7 +304,16 @@ Definition accepts_failure (result : exit_contract) := forall c v o m,
 
 (** The IR represents both integers and floating-point values as bit
     patterns. Only the function's signature tells the caller whether
-    to read RDX or XMM0. A pair of longs occupies RDX and RCX in order. *)
+    to read RDX or XMM0. The two register banks advance independently,
+    so a long uses RDX even when it follows a floating-point value. *)
+Definition numeric_word k v g lane x :=
+  match k with
+  | L => get_reg S64 g v = x
+  | Single => wrap S32 (xmm_bits v lane) = x
+  | Double => wrap S64 (xmm_bits v lane) = x
+  | _ => False
+  end.
+
 Definition registers K ro m signature target v o :=
   match signature with
   | RClass Single | RClass Double =>
@@ -312,9 +321,11 @@ Definition registers K ro m signature target v o :=
       | Ret (WInt x) => get_reg S64 RAX v = 0 /\
           wrap (match signature with RClass Single => S32 | _ => S64 end) (xmm_bits v XMM0) = x
       | _ => False end
-  | RTuple [L;L] =>
+  | RTuple [k;h] =>
       match o with
-      | Rets [WInt x; WInt y] => get_reg S64 RAX v = 0 /\ get_reg S64 RDX v = x /\ get_reg S64 RCX v = y
+      | Rets [WInt x; WInt y] => get_reg S64 RAX v = 0 /\
+          numeric_word k v RDX XMM0 x /\
+          match k with L => numeric_word h v RCX XMM0 y | _ => numeric_word h v RDX XMM1 y end
       | _ => False end
   | _ => exit_registers K ro m (Returned target) v o
   end.

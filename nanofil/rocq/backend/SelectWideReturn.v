@@ -1,6 +1,5 @@
-(** A function can return a pair of longs or one floating-point value
-    without a buffer. Both sequences take two moves before the callee
-    restores the caller's [[frame]]. No home uses a result register. *)
+(** A function that returns one floating-point value moves its bits
+    through RAX into XMM0 before it restores the caller's [[frame]]. *)
 
 From Stdlib Require Import List String ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
@@ -22,46 +21,6 @@ Let e := view (lo_place lo f) st.
 Context (Area : exit_area rc s u) (Frame : frame rc s u) (Entry : call_function c = f)
   (External : returns_outside a c) (K : Z -> Prop) (ro : Z -> bool) (arrays : Z -> Z)
   (Heap : private_heap s K m ro arrays u).
-
-(** The first load writes RDX. Even if both operands name the same
-    temporary, the second load still reads the original value. *)
-Lemma longs prefix left right x y :
-  let j := JRets [left;right] in let first := at_inst f st locals [] b prefix j m fuel in
-  let last := at_inst f st locals [] b [] j m fuel in
-  (exists m', invalidate_locals locals m = Some m') ->
-  fn_ret f = RTuple [L;L] -> input_word false rc s u e left x -> input_word false rc s u e right y ->
-  lreachable ge lo first last ->
-  reports functions result ge lo c last u K ro (Rets [WInt (wrap S64 x);WInt (wrap S64 y)]) (wrap S64 (wrap S64 y)) ->
-  implements result md c a ge lo (rejump_lines rc b None (EJumpPlain (PReturnRegisters [left;right])))
-    first u (fun _ _ => False).
-Proof.
-  intros j first last [after Free] Sig Left Right Path Report _ _ post.
-  set (v := set_reg S64 RDX (wrap S64 x) u).
-  assert (Still : input_word false rc s v e right y).
-  { destruct right as [n| |]; [|exact Right|exact Right]. destruct Right as [Value Loc]. split; [exact Value|].
-    destruct (nm_find n _) as [r|]; [destruct r; exact Loc|].
-    destruct Loc as (off & Slot & Ok & ->). exists off. split; [exact Slot|]. split; [destruct Ok; constructor; assumption|reflexivity]. }
-  destruct (return_load a c lo first rc u e left x false "d" RDX (or_introl (conj eq_refl eq_refl)) Left (proj1 Frame))
-    as (op & suf & args & Load & Safe & Step).
-  destruct (return_load a c lo first rc v e right y false "c" RCX (or_intror (or_introl (conj eq_refl eq_refl))) Still (proj1 Frame))
-    as (op' & suf' & args' & Load' & Safe' & Step').
-  cbn [rejump_lines rpjump_lines]. rewrite Load,Load'. intros pc Here.
-  split; [exact Safe|]. intro h. rewrite Step. exists first. split; [apply rt_refl|]. left. split; [reflexivity|].
-  split; [exact Safe'|]. intro h'. fold v. rewrite Step'. exists last. split; [exact Path|]. left. split; [reflexivity|].
-  refine (epilogue a c ge lo post last rc (set_reg S64 RCX (wrap S64 y) v) _ _ last
-    (Rets [WInt (wrap S64 x);WInt (wrap S64 y)]) K ro arrays External _ (rt_refl _ _ _) _ Heap I _ I Report).
-  - destruct Area. constructor; assumption.
-  - destruct Frame as (BP & SP & TP & Regs & Words). split; [exact BP|]. split; [exact SP|]. split; [exact TP|].
-    split; [|exact Words]. intros r CS Miss. specialize (Regs r CS Miss). destruct r; exact Regs.
-  - exists st. split; [apply loses_same|].
-    change (Semantics.step ge (mkConfig (Semantics.mkFrame f e locals None (Exec b [] j)) [] m fuel) =
-      Done (Rets [WInt (wrap S64 x); WInt (wrap S64 y)])).
-    pose proof (input_value _ _ _ ge _ _ _ false Left) as A. pose proof (input_value _ _ _ ge _ _ _ false Right) as B.
-    cbn -[value_x e] in A,B |- *. rewrite Sig. cbn -[value_x e]. rewrite A,B.
-    unfold return_step. cbn -[invalidate_locals]. now rewrite Free.
-  - intros t _ Flag D C _. rewrite Entry,Sig. cbn [FileCall.registers]. rewrite D,C. split; [exact Flag|].
-    unfold v. rewrite get_set_reg_other by discriminate. rewrite !get_set_reg_same by easy. now rewrite !wrap_wrap.
-Qed.
 
 (** The caller reads only the low lane of XMM0. Clearing the exception
     flag overwrites the scratch copy in RAX after the transfer. *)
