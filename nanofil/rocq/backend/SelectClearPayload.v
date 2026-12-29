@@ -10,19 +10,77 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Me
   Amd64File Amd64Checks Amd64AuditCompiler Amd64StaticUsesLines Amd64NativeHeap Amd64Published Amd64AllocatedHome
   Located LocatedAllocation SelectRep SelectFile SelectFragment SelectHeap SelectRetained SelectFootprint
   SelectAccessStep SelectInv SelectALU SelectSpill SelectCompare SelectDriver SelectRuntimePoll SelectLiveness
-  SelectMoves SelectAuxSlot SelectClearStep SelectClearTrace SelectClearAfter Gimso.
+  SelectMoves SelectAuxSlot SelectClearStep SelectClearTrace SelectClearAfter Gimso
+  SelectRootedReload SelectLoadForm SelectLoad SelectClearForm LocatedTyped LocatedNeed.
 From Backend Require SelectPollPath.
 Import ListNotations.
 Local Open Scope Z_scope.
 
+Definition stored_source x val := match val with
+  | Const _ => True | Tmp n => saved_source x n = true | Global _ => False end.
+
+(** The collector can discard objects that the program no longer
+    needs. The store still needs the pointer it is about to write,
+    so we can recover both words of that pointer after the check. *)
+Lemma stored_words w md ge x s u st last b rest j locals cs m fuel val q K ro :
+  let f := fn x in let rc := context x in let pm := lo_place (layout_of md) f in
+  let before := cursor f last locals cs b (RawStorePointer 0 val (Tmp q) Validate.store_effects :: rest) j m fuel in
+  pm = allocated_placement f (lowered x) rc -> stored_source x val ->
+  located_operands (layout_of md) before -> only_ghosts st last -> body pm rc s (after_poll st u) u ->
+  demands w md K m ro u (lc_frame before) (get_reg S64 RBP u) [] ->
+  (forall n d, In (n,P) (pm_temps pm) -> occupies pm n P (HSlot d) -> slot_ok rc s u d) ->
+  exists lw addr tag, source_at rc s u val lw addr /\ SelectRuntime.home_lower w K m ro u lw tag /\
+    0 <= addr < 2^64 /\ value_x ge (view pm (after_poll last u)) P val = Some (WPtr (mkPtr addr tag)).
+Proof.
+  intros f rc pm before Pm Good Typed (_ & Reg & Slot) [Homes Frame] Live Slots.
+  destruct val as [n|num|]; [| |contradiction].
+  2: { exists 0,(wrap S64 num),CNone. split; [now split|]. split; [left; left; split; [constructor|now left]|].
+       split; [apply wrap_range|reflexivity]. }
+  unfold stored_source,saved_source in Good. fold rc in Good. cbn zeta in Good.
+  rewrite !Bool.andb_true_iff in Good. destruct Good as [[InT Kept] Good]. apply temp_member in InT.
+  destruct (slot (rc_cx rc) (KLower (KTmp n))) as [off|] eqn:Low; [|discriminate].
+  assert (Member : In (n,P) (pm_temps pm)) by (rewrite Pm; exact InT).
+  assert (LP : pm_lower pm n = HSlot off).
+  { rewrite Pm. cbn [allocated_placement pm_lower]. unfold lower_home. unfold SelectLoadForm.kept in Kept. unfold f. now rewrite Kept,Low. }
+  assert (Use : In n (next_uses (lf_at (lc_frame before)))) by now left.
+  destruct (Typed n P Use Member) as (word & Lookup & Read & _).
+  change (read_temp pm last n P = Some word) in Read.
+  pose proof Read as Bits. unfold read_temp in Bits. rewrite LP in Bits.
+  destruct (last (pm_home pm n)) as [[num| |]| |] eqn:Val; try discriminate.
+  destruct (last (HSlot off)) as [| |tag] eqn:Cap; try discriminate. injection Bits as <-.
+  assert (Root := Live n _ InT (operand _ _ _ Use) ltac:(auto) Read off LP).
+  rewrite (proj1 Frame) in Root.
+  assert (HP : pm_home pm n = match key_pm_loc rc (KTmp n) with
+    | Some (PmReg r) => HReg r | Some (PmSlot d) => HSlot d | _ => HGhost n false end).
+  { rewrite Pm. cbn [allocated_placement pm_home]. unfold temp_home. unfold SelectLoadForm.kept in Kept. unfold f. now rewrite Kept. }
+  assert (Physical : (match nm_find n (rc_reg rc) with
+    | Some r => hreg_callee_saved r = true /\ get_reg S64 (home_register r) u = num
+    | None => exists d, slot (rc_cx rc) (KTmp n) = Some d /\ slot_ok rc s u d /\ contents s u d = num end) /\
+    0 <= num < 2^64 /\ after_poll last u (pm_home pm n) = last (pm_home pm n)).
+  { unfold key_pm_loc in HP. destruct (nm_find n (rc_reg rc)) as [r|] eqn:R.
+    - destruct (Homes n P _ Member (or_introl (eq_sym HP))) as [_ V]. rewrite HP,Reg in Val.
+      assert (A : get_reg S64 (home_register r) u = num) by (destruct r; try discriminate; cbn [after_poll] in V; now rewrite Val in V).
+      split; [auto|]. split; [rewrite <- A; apply get_reg_range|]. rewrite HP. destruct r; discriminate || reflexivity.
+    - destruct (slot (rc_cx rc) (KTmp n)) as [d|] eqn:S; [|discriminate]. change (pm_home pm n = HSlot d) in HP.
+      destruct (Homes n P _ Member (or_introl (eq_sym HP))) as (_ & _ & _ & V). rewrite HP,Slot in Val.
+      cbn [after_poll] in V. rewrite Val in V. change (contents s u d = num) in V.
+      split; [exists d; split; [reflexivity|]; split; [apply (Slots n d Member); now left|exact V]|].
+      split; [rewrite <- V; apply read_at_range|now rewrite HP]. }
+  destruct Physical as (Place & Range & Same). exists (contents s u off),num,tag. split.
+  - exists off. split; [exact Low|]. split; [apply (Slots n off Member); now right|now split].
+  - split; [exact Root|]. split; [exact Range|]. cbn [value_x].
+    assert (L : lookup n (view pm (after_poll last u)) = lookup n (view pm last)).
+    { apply LocatedLive.view_kept. intros k I h [->|[_ ->]]; [exact Same|now rewrite LP]. }
+    rewrite L. change (lookup n (view pm last) = Some (WPtr (mkPtr num tag))) in Lookup. now rewrite Lookup.
+Qed.
+
 Theorem clear_payload {functions : FileCall.table} w md os {rt} (a : addresses rt (output_lines os)) hs ge rep x c s st last locals cs b ins
-    locs rest j m fuel u K ro arrays p src d aux addr base obj q n block index pc :
+    locs rest j m fuel u K ro arrays p src d aux addr base obj q val block index pc :
   let f := fn x in let rc := context x in let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b ins j m fuel in
   let physical := cursor f (after_poll st u) locals cs b ins j m fuel in
-  let before := cursor f last locals cs b (RawStorePointer 0 (Const n) (Tmp q) Validate.store_effects :: locs ++ rest) j m fuel in
-  let next := cursor f (after_poll last u) locals cs b rest j (store_aux (store_bytes m addr 8 (wrap S64 n)) addr CNone) fuel in
-  let lines := clear_lines rc block index n p in let endpc := (pc + length lines)%nat in
+  let before := cursor f last locals cs b (RawStorePointer 0 val (Tmp q) Validate.store_effects :: locs ++ rest) j m fuel in
+  let lines := clear_lines rc block index val p in let endpc := (pc + length lines)%nat in
   let cut := cuts os md in let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   program_ok md ge -> SelectRuntime.ready w md c -> reached md ge c l ->
   Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) -> allocated_context (Abi.module_symbols md) f (lowered x) = Some rc ->
@@ -40,12 +98,14 @@ Theorem clear_payload {functions : FileCall.table} w md os {rt} (a : addresses r
   prepared_insts locs = [] -> pm_home pm q = HGhost q false -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
   local_path ge lo [] l before -> only_ghosts st last -> lookup q (view pm last) = Some (WPtr (mkPtr addr (Obj base))) ->
   raw_address addr 0 = addr -> placed_at (output_lines os) pc lines -> (forall i, (pc <= i < endpc)%nat -> cut i = false) ->
-  (forall t, local_path ge lo [] l next -> backed c t -> active_frame w md os a c s next t -> resident w md c next t ->
+  stored_source x val -> (reached md ge c before -> located_operands lo before) ->
+  (forall t value tag, let next := cursor f (after_poll last u) locals cs b rest j (store_aux (store_bytes m addr 8 value) addr tag) fuel in
+    local_path ge lo [] l next -> backed c t -> active_frame w md os a c s next t -> resident w md c next t ->
     run (cut endpc) next endpc t) -> run (cut pc) l pc u.
 Proof.
-  intros f rc lo pm l physical before next lines endpc cut run (Valid & Plain & Reads & Env) Ready Reach Plan Ctx
+  intros f rc lo pm l physical before lines endpc cut run (Valid & Plain & Reads & Env) Ready Reach Plan Ctx
     Frame Active Back H Live Parents Free Keep Found Alive Pos NZ RW Pass Aux Spare Array Lower Base Reg Saved
-    Member HP LP Use Input Bits Skip Ghost Class Path Only Word Fits Here Inside Exit.
+    Member HP LP Use Input Bits Skip Ghost Class Path Only Word Fits Here Inside Good Typed Exit.
   assert (Body : body pm rc s (after_poll st u) u).
   { destruct (here _ _ _ _ _ _ _ _ Active) as (pl & rc' & P & C & Body).
     change (Abi.lower_function (Abi.module_symbols md) f = Some pl) in P. rewrite Plan in P. injection P as <-.
@@ -58,28 +118,31 @@ Proof.
     destruct src; try discriminate; cbn [after_poll] in Val; now rewrite W in Val. }
   pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Room.
   destruct (aux_slot_ok _ _ _ _ _ Spare Room) as [Safe _].
-  assert (Ok : slot_ok rc s u d).
-  { assert (Pm : pm = allocated_placement f (lowered x) rc).
-    { unfold pm,lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
-    rewrite Pm in Member,LP. apply (slots _ _ _ _ _ _ _ _ Active _ _ p P d Plan Ctx);
-      [exact Member|right; exact (conj eq_refl (eq_sym LP))]. }
+  assert (Pm : pm = allocated_placement f (lowered x) rc).
+  { unfold pm,lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
+  assert (Slots : forall n off, In (n,P) (pm_temps pm) -> occupies pm n P (HSlot off) -> slot_ok rc s u off).
+  { rewrite Pm. intros n off. exact (slots _ _ _ _ _ _ _ _ Active _ _ n P off Plan Ctx). }
+  pose proof (Slots p d Member (or_intror (conj eq_refl (eq_sym LP)))) as Ok.
+  destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Reach Path Live) as (_ & There & Need).
+  destruct (stored_words w md ge x s u st last b (locs ++ rest) j locals cs m fuel val q K ro Pm Good
+    (Typed There) Only Body Need Slots) as (lw & value & tag & Source & Home & Range & Eval).
+  set (next := cursor f (after_poll last u) locals cs b rest j (store_aux (store_bytes m addr 8 value) addr tag) fuel).
   assert (Root : lower_on K m ro u base (Obj base)).
   { left. left. split; [|now right]. pose proof (RegionRoot m ro base obj Found) as R. now rewrite RW in R. }
-  pose proof (clear_trace a c lo l w md K ro arrays rc block index n p src s u d aux addr base
+  pose proof (clear_trace a c lo l w md K ro arrays rc block index val p src s u d aux addr base lw value
     (bounds_at _ _ _ _ _ _ _ _ Active) (proj1 (body_frame _ _ _ _ _ Body)) Lower Ok Aux Safe Reg Value Base Array
-    H Root Pass NZ Use Input) as Trace.
+    H Root Pass NZ Use Input Source) as Trace.
   assert (Full : local_path ge lo [] l next).
-  { eapply rt_trans; [exact Path|exact (clear_path ge md f last locals cs b locs rest j m fuel n q addr (Obj base) u
-      Skip Ghost Class Word Fits Pass)]. }
+  { eapply rt_trans; [exact Path|exact (clear_path ge md f last locals cs b locs rest j m fuel val q addr (Obj base) u value tag
+      Skip Ghost Class Word Fits Eval Pass)]. }
   destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Reach Full Live) as (More & _ & Roots).
   assert (AfterStore : body_demands w md next u K ro).
   { apply (at_cut w md c next u K ro).
-    2: { intros name ptr InT Need Not Read off Slot.
-         eapply SelectRetained.home_change; [exact (Roots name ptr InT Need Not Read off Slot)|reflexivity|auto|auto|].
+    2: { intros name ptr InT Needed Not Read off Slot.
+         eapply SelectRetained.home_change; [exact (Roots name ptr InT Needed Not Read off Slot)|reflexivity|auto|auto|].
          intros y Meta. split; reflexivity. }
-    destruct (carry_path _ _ _ _ _ _ _ Valid Plain Reads Env Ready Reach Path) as [There _].
     destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready There) as [_ [D R]].
-    exact (SelectForwardKeep.past_helper f D b [] (RawStorePointer 0 (Const n) (Tmp q) Validate.store_effects) locs rest j R ltac:(discriminate) Skip). }
+    exact (SelectForwardKeep.past_helper f D b [] (RawStorePointer 0 val (Tmp q) Validate.store_effects) locs rest j R ltac:(discriminate) Skip). }
   set (post := fun (dst : option target) next' t => dst = None /\ run (cut endpc) next' endpc t).
   assert (Nonempty : lines <> []).
   { unfold lines,clear_lines. cbn [flat_map]. intro E. apply app_eq_nil in E as [_ E]. discriminate. }
@@ -91,7 +154,7 @@ Proof.
   - refine (trace_fragment a c lo l ge pc _ u _ post Nonempty Trace _).
     intros t (v & Same & ->). exists next. split; [exact More|]. split; [reflexivity|].
     assert (Ret : retained_on w md c physical u K ro arrays) by (destruct H; constructor; assumption).
-    destruct (clear_after w md os a x c s st locals cs b ins rest j m fuel u v K ro arrays last addr n base obj
-      Ready Plan Ctx Frame Active Body Only Ret Parents Free Same Keep Found Alive Pos NZ RW Pass AfterStore) as [After Resident].
+    destruct (clear_after w md os a x c s st locals cs b ins rest j m fuel u v K ro arrays last addr value lw tag base obj
+      Ready Plan Ctx Frame Active Body Only Ret Parents Free Same Keep Found Alive Pos NZ RW Pass Home Range AfterStore) as [After Resident].
     apply Exit; try assumption. intros y Lent. cbn [set_bytes mapped]. rewrite (proj1 (proj2 Same)). now apply Back.
 Qed.

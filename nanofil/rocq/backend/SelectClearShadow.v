@@ -1,25 +1,64 @@
-(** Clearing a pointer removes a reference from the collector's
-    [[aux]] array. A later load can still recover a freed object's
-    header through another field. We show that the store leaves
-    the storage for every such header alone. *)
+(** Storing a pointer replaces a reference in the collector's [[aux]]
+    array. A later load may still find a freed object through another
+    field. We show that the new reference leaves room for every header
+    that a later load can read. *)
 
 From Stdlib Require Import ZArith Lia Bool.
 From Nanofil Require Import Values Memory.
 From Backend Require Import Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Checks Amd64Aux
-  Amd64Published Amd64NativeHeap SelectHeap SelectFootprint SelectRep SelectRuntime SelectShadowWrite SelectScalar.
+  Amd64Published Amd64NativeHeap SelectHeap SelectFootprint SelectRep SelectRuntime SelectShadowWrite SelectScalar SelectRetained.
 Local Open Scope Z_scope.
 
 Section Clear.
 Context (w : world) (s : machine) (K : Z -> Prop) (m : mem) (ro : Z -> bool)
-  (arrays : Z -> Z) (v t : machine) (base : Z) (obj : region) (a addr : Z).
-Let next := store_aux (store_bytes m a 8 addr) a CNone.
+  (arrays : Z -> Z) (v t : machine) (base : Z) (obj : region) (a addr src : Z) (tag : cap).
+Let next := store_aux (store_bytes m a 8 addr) a tag.
 Hypothesis Heap : heap_on K m ro arrays v.
+Hypothesis Source : home_lower w K m ro v src tag.
 Hypothesis Keep : K base.
 Hypothesis Found : object_region base (m_regions m) = Some obj.
 Hypothesis Pos : pointer_position base obj a.
 Hypothesis NZ : arrays base <> 0.
-Hypothesis Store : forall x, bytes t x = write_at S64 (write_at S64 (bytes v) (arrays base + (a-base)) 0) a addr x.
+Hypothesis Store : forall x, bytes t x = write_at S64 (write_at S64 (bytes v) (arrays base + (a-base)) src) a addr x.
 Hypothesis Lock : lock_state w (bytes t) (tls s) = lock_state w (bytes v) (tls s).
+
+Lemma source_word : wrap S64 src = src /\ src mod 2 = 0.
+Proof.
+  split.
+  - apply wrap_small. change (0 <= src < 2^64).
+    destruct (lower_range_on _ _ _ _ _ _ _ Heap (proj1 (home_evidence _ _ _ _ _ _ _ Source))); lia.
+  - destruct Source as [[[Root B]|(b & r & F & _ & _ & _ & _ & _ & H & _)]|(n & _ & _ & _ & Even & _)].
+    + destruct Root as [|b r F]; [reflexivity|]. destruct B as [Bad|B]; [destruct (ro b); discriminate|].
+      exact (lower_even _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ B F)).
+    + exact (lower_even _ _ _ _ H).
+    + apply Z.mod_divide; [lia|]. exists (8 * (src / 16)). pose proof (Z.div_mod src 16 ltac:(lia)). lia.
+Qed.
+
+Lemma source_kind : src = 0 \/ (K src /\ exists r, object_region src (m_regions m) = Some r) \/
+  forall x, src-16 <= x < src -> metadata w x.
+Proof.
+  destruct Source as [[[Root B]|(b & r & F & _ & _ & _ & _ & -> & _)]|(n & _ & Pin & _)].
+  - destruct Root as [|b r F]; [now left|]. destruct B as [Bad|B]; [destruct (ro b); discriminate|].
+    right. left. split; [assumption|now exists r].
+  - right. right. intros. now left.
+  - right. right. intros. right. right. now exists n,src.
+Qed.
+
+(** The old shadow word may name a freed object that the collector
+    no longer retains. If its header overlapped a retained header,
+    heap separation would exclude it from the retained set. The
+    runtime then protects that header as an external reference. *)
+Lemma shadow_distance d r lw c : protected_apart w s K m arrays v -> K d ->
+  object_region d (m_regions m) = Some r -> shadow_ref K m arrays v lw c ->
+  d <> lw -> d <= lw-16 \/ lw <= d-16.
+Proof.
+  intros Apart D R (b & obj' & p & B & F & P & Array & Read & _) Diff.
+  destruct (Z_le_gt_dec d (lw-16)); [now left|]. right. destruct (Z_le_gt_dec lw (d-16)); [assumption|].
+  exfalso. assert (Out : ~ (K lw /\ exists other, object_region lw (m_regions m) = Some other)).
+  { intros [L [other Found']]. pose proof (disjoint_on _ _ _ _ _ Heap _ _ _ _ D L R Found' Diff). lia. }
+  pose proof (Apart (Z.min d lw-1) (protect_shadow w s K m arrays v (Z.min d lw-1) v b obj' p lw
+    ltac:(intros y _; split; reflexivity) B F P Array (eq_sym Read) Out ltac:(lia)) d r D R). lia.
+Qed.
 
 Lemma clear_apart : protected_apart w s K m arrays v -> protected_apart w s K next arrays t.
 Proof.
@@ -37,50 +76,76 @@ Proof.
       unfold pointer_position in P. split; [exact Array|lia]. }
     rewrite Same,(shadow_written _ _ _ _ _ _ _ _ _ _ _ Heap Keep Found Pos NZ Store b r p B R P Array) in Read.
     destruct (p =? a) eqn:Equal.
-    + change (lw = 0) in Read. pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap d other D F)).
+    + rewrite (proj1 source_word) in Read. subst lw. destruct source_kind as [Zero|[InK|Meta]]; [|contradiction|].
+      2: { apply Apart; [apply protect_metadata; now apply Meta|exact D|exact F]. }
+      pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap d other D F)).
       split; [lia|]. intros [_ Bounds]. rewrite <- (proj2 (array_on _ _ _ _ _ Heap _ _ D F)) in Bounds.
       unfold aux_address in Bounds. pose proof (Z.mod_pos_bound (read_at S64 (bytes v) (d-8)) (2^48) ltac:(lia)). lia.
     + apply Apart; try assumption. eapply protect_shadow with (u:=v) (b:=b) (obj:=r) (a:=p) (lw:=lw); try assumption.
       intros y _. split; reflexivity.
 Qed.
 
-Lemma clear_rules : shadow_rules w s K m arrays v -> mapped t = mapped v -> shadow_rules w s K next arrays t.
+Lemma clear_rules : protected_apart w s K m arrays v -> shadow_rules w s K m arrays v -> mapped t = mapped v -> shadow_rules w s K next arrays t.
 Proof.
-  intros Rules Map.
+  intros Safe Rules Map.
   assert (Old : forall lw cap, shadow_ref K next arrays t lw cap ->
-    (lw = 0 /\ cap = CNone) \/ shadow_ref K m arrays v lw cap).
+    (lw = src /\ cap = tag) \/ shadow_ref K m arrays v lw cap).
   { intros lw cap (b & r & p & B & R & P & Array & Read & Cap).
     rewrite (shadow_written _ _ _ _ _ _ _ _ _ _ _ Heap Keep Found Pos NZ Store b r p B R P Array) in Read.
     unfold next,aux_at in Cap. cbn [store_aux store_bytes m_aux] in Cap. destruct (p =? a).
-    - left. split; symmetry; assumption.
+    - rewrite (proj1 source_word) in Read. left. split; symmetry; assumption.
     - right. exists b,r,p. auto 8. }
-  destruct Rules as [Rules Pin]. split.
-  2: { intros lw n Ref. destruct (Old _ _ Ref) as [[_ Bad]|Before]; [discriminate|now apply Pin]. }
-  intros lw b flag Ref. destruct (Old _ _ Ref) as [[_ Bad]|Before]; [destruct flag; discriminate|].
-  destruct (Rules _ _ _ Before) as [Name Full]. split; [exact Name|]. intro Eq.
-  destruct (Full Eq) as (Access & Apart & Other). split; [unfold accessible; now rewrite Map|]. split.
-  - intros x Range Word. apply (Apart x Range).
+  assert (Fixed : forall x J, protected_word w s (fun _ => False) next arrays t x -> protected_word w s J m arrays v x).
+  { intros x J Word.
     destruct Word as [R|M|Frame|n g flag' Entry Pos'|g Pending Pos'|u d r p word Change Bad].
     + now apply protect_reserved.
     + now apply protect_metadata.
     + now apply protect_frame.
     + eapply protect_data; eassumption.
     + rewrite Lock in Pending. eapply protect_pending; eassumption.
-    + contradiction.
-  - intros d cap New Diff. destruct (Old _ _ New) as [[-> _]|Previous]; [|eapply Other; eassumption].
-    destruct Before as (b' & r & p & B & R & P & Array & Read & Cap).
-    pose proof (shadows_on _ _ _ _ _ Heap _ _ B R p P) as Shadow. unfold shadow_on in Shadow.
-    destruct (Z.eqb_spec (arrays b') 0); [contradiction|]. destruct Shadow as (_ & _ & _ & _ & Root).
-    rewrite Read,Cap in Root. destruct (SelectScalar.lower_range_on _ _ _ _ _ _ _ Heap Root) as [[Zero _]|[Range _]]; lia.
+    + contradiction. }
+  destruct Rules as [Rules Pin]. split.
+  2: { intros lw n Ref. destruct (Old _ _ Ref) as [[-> Eq]|Before]; [|now apply Pin].
+       destruct Source as [[[Root _]|(b & obj' & _ & _ & _ & E & _)]|(f & E & Link & _)].
+       - exfalso. revert Eq. destruct Root as [|d r R]; [discriminate|]. destruct (ro d); discriminate.
+       - unfold object_cap in E. destruct (ro b); congruence.
+       - congruence. }
+  intros lw b flag Ref. destruct (Old _ _ Ref) as [[-> Eq]|Before].
+  - destruct Source as [[[Root D]|(d & r & R & _ & _ & E & Diff & Link & _)]|(f & E & _) ].
+    + assert (Direct : b = src /\ exists r, object_region src (m_regions m) = Some r).
+      { revert Eq. destruct Root as [|d r R]; [destruct flag; discriminate|].
+        intro Eq. split; [unfold object_cap in Eq; destruct flag,(ro d); congruence|now exists r]. }
+      destruct Direct as [-> [r R]]. destruct D as [Bad|D]; [unfold object_cap in Eq; destruct flag; congruence|].
+      split; [congruence|]. intro. split.
+      * unfold accessible. rewrite Map. exact (aux_mapped _ _ _ _ (headers_on _ _ _ _ _ Heap src r D R)).
+      * split.
+        -- intros x Range Word. specialize (Safe x (Fixed _ K Word) src r D R). lia.
+        -- intros other cap New Diff. destruct (Old _ _ New) as [[E _]|Prev]; [congruence|eapply shadow_distance; eassumption].
+    + assert (b = d) by (unfold object_cap in Eq,E; destruct flag,(ro d); congruence).
+      split; [now intros|congruence].
+    + unfold object_cap in Eq. destruct flag; congruence.
+  - destruct (Rules _ _ _ Before) as [Name Full]. split; [exact Name|]. intros Eq. subst lw.
+    destruct (Full eq_refl) as (Access & Apart & Other). split; [unfold accessible; now rewrite Map|]. split.
+    + intros x Range Word. apply (Apart x Range). now apply Fixed.
+    + intros d cap New Diff. destruct (Old _ _ New) as [[-> _]|Previous]; [|eapply Other; eassumption].
+      destruct source_kind as [Zero|[[D [r R]]|Meta]].
+      * destruct Before as (b' & r & p & B & R & P & Array & Read & Cap).
+        pose proof (shadows_on _ _ _ _ _ Heap _ _ B R p P) as Shadow. unfold shadow_on in Shadow.
+        destruct (Z.eqb_spec (arrays b') 0); [contradiction|]. destruct Shadow as (_ & _ & _ & _ & Root).
+        rewrite Read,Cap in Root. destruct (lower_range_on _ _ _ _ _ _ _ Heap Root) as [[_ Bad]|[Range _]]; [destruct flag; discriminate|lia].
+      * pose proof (shadow_distance _ _ _ _ Safe D R Before (not_eq_sym Diff)). lia.
+      * destruct (Z_le_gt_dec b (src-16)); [now left|]. right. destruct (Z_le_gt_dec src (b-16)); [assumption|].
+        exfalso. apply (Apart (Z.min b src-1) ltac:(lia)),protect_metadata,Meta. lia.
 Qed.
 
 (** To account for a later spill, restore both old words while keeping
     the spill. Neither word lies on the stack, so repeating the pointer
     store in that machine gives the final bytes. *)
-Lemma clear_private : private_heap s K m ro arrays v -> protected_apart w s K m arrays v ->
+Lemma clear_private : (forall x, metadata w x -> ~ reserved s x) ->
+  private_heap s K m ro arrays v -> protected_apart w s K m arrays v ->
   mapped t = mapped v -> private_heap s K next ro arrays t.
 Proof.
-  intros Private Apart Map last M Change.
+  intros Meta Private Apart Map last M Change.
   set (slot := arrays base + (a-base)).
   set (inside := fun y x => (y <=? x) && (x <? y+8)).
   set (u := set_bytes (fun x => if inside a x || inside slot x then bytes v x else bytes last x) last).
@@ -90,8 +155,8 @@ Proof.
     destruct (inside a x || inside slot x) eqn:In; [reflexivity|].
     rewrite (proj1 (Change x Out)),Store. apply orb_false_iff in In as [A B].
     unfold write_at,write_bytes. change (Z.of_nat (size_bytes S64)) with 8. fold slot. unfold inside in *. now rewrite A,B. }
-  refine (paired_heap _ _ _ _ u last _ _ a 0 addr (Private _ Same Old) Keep Found Pos NZ _ CNone
-    eq_refl eq_refl eq_refl _ _).
+  refine (paired_heap _ _ _ _ u last _ _ a src addr (Private _ Same Old) Keep Found Pos NZ _ tag
+    eq_refl (proj1 source_word) (proj2 source_word) _ _).
   - intros x. unfold u,write_at,write_bytes. cbn [bytes set_bytes]. change (Z.of_nat (size_bytes S64)) with 8.
     fold slot. fold (inside a x) (inside slot x).
     destruct (inside a x || inside slot x) eqn:In.
@@ -102,7 +167,11 @@ Proof.
         unfold pointer_position in Pos. lia. }
       rewrite (proj1 (Change x ltac:(unfold reserved in Out; lia))),Store. reflexivity.
     + apply orb_false_iff in In as [A B]. now rewrite A,B.
-  - left. left. split; [constructor|now left].
+  - refine (proj1 (home_evidence w K m ro last src tag _)).
+    eapply home_change; [exact Source|reflexivity|auto|auto|]. intros x X.
+    specialize (Meta x X). unfold reserved in Meta. rewrite M,Map. split; [|reflexivity].
+    rewrite (proj1 (Change x ltac:(lia))). destruct (Apart _ (protect_metadata _ _ _ _ _ _ _ X) _ _ Keep Found) as [Away Outside].
+    apply (outside_pair _ _ _ _ _ _ _ _ Pos NZ Store x); [unfold pointer_position in Pos; lia|exact Outside].
   - intros b r B R p P Array lw x Range.
     exact (shadow_apart _ _ _ _ _ _ _ _ _ _ _ lw _ _ _ Apart Heap Old B R P Array eq_refl Range Keep Found).
 Qed.

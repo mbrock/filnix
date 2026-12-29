@@ -88,27 +88,28 @@ Proof.
     pose proof (proj1 (space_on _ _ _ _ _ Heap d other D F x Inside base obj Live Found)). lia.
 Qed.
 
-Theorem retained_clear w md c l next v t K ro arrays base obj a addr :
+Theorem retained_pointer w md c l next v t K ro arrays base obj a addr lw cap :
   let s := call_machine c in let m := lc_mem l in
   ready w md c -> retained_on w md c l v K ro arrays ->
-  lc_mem next = store_aux (store_bytes m a 8 addr) a CNone ->
+  lc_mem next = store_aux (store_bytes m a 8 addr) a cap -> home_lower w K m ro v lw cap ->
   K base -> object_region base (m_regions m) = Some obj -> r_life obj = Live ->
   pointer_position base obj a -> arrays base <> 0 -> ro base = false ->
   access_res m a (Obj base) 8 Write 8 = Some ok -> 0 <= addr < 2^64 -> mapped t = mapped v ->
-  (forall x, bytes t x = write_at S64 (write_at S64 (bytes v) (arrays base + (a-base)) 0) a addr x) ->
+  (forall x, bytes t x = write_at S64 (write_at S64 (bytes v) (arrays base + (a-base)) lw) a addr x) ->
   retained_on w md c next t K ro arrays /\ lock_state w (bytes t) (tls s) = lock_state w (bytes v) (tls s) /\
   metadata_kept w v t.
 Proof.
-  intros s m Ready H Mem Keep Found Alive Pos NZ RW Pass Range Map Store.
+  intros s m Ready H Mem Source Keep Found Alive Pos NZ RW Pass Range Map Store.
   pose proof (retained_heap _ _ _ _ _ _ _ _ H) as Heap.
   pose proof (protected_at _ _ _ _ _ _ _ _ H) as Apart.
-  destruct (pointer_stable _ _ _ Ready v t m K ro arrays base obj a (mkPtr addr CNone) 0
-    (history_at _ _ _ _ _ _ _ _ H) Heap Keep Found Alive Pos NZ RW Pass
-    (or_introl (or_introl (conj (EmptyRoot _ _) (or_introl eq_refl)))) Range Map Store) as [Hist Lock].
+  destruct (pointer_stable _ _ _ Ready v t m K ro arrays base obj a (mkPtr addr cap) lw
+    (history_at _ _ _ _ _ _ _ _ H) Heap Keep Found Alive Pos NZ RW Pass Source Range Map Store) as [Hist Lock].
   refine (store_survives _ _ _ _ _ _ _ _ _ _ _ H Mem eq_refl Map Hist Lock _ _ _ _).
   - intros x Word. destruct (Apart x Word _ _ Keep Found) as [Outside Array].
     apply (outside_pair _ _ _ _ _ _ _ _ Pos NZ Store x); [unfold pointer_position in Pos; lia|exact Array].
-  - eapply clear_private; try eassumption. exact (objects_at _ _ _ _ _ _ _ _ H).
+  - eapply clear_private; try eassumption.
+    + intros x X. exact (proj2 (proj2 (proj2 (initial_origins _ _ _ Ready)) x X)).
+    + exact (objects_at _ _ _ _ _ _ _ _ H).
   - eapply clear_apart; eassumption.
   - eapply clear_rules; try eassumption. exact (shadows_at _ _ _ _ _ _ _ _ H).
 Qed.

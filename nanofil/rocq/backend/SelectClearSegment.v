@@ -12,23 +12,25 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Me
   SelectRetained SelectFootprint SelectInv SelectFlow SelectCompare SelectDriver SelectRuntimePoll SelectLiveness
   SelectMoves SelectAuxSlot SelectClearTrace SelectClearPayload SelectStoreState SelectStoreSlow SelectStoreInterval
   Emit SelectWindows SelectStoreBarrier SelectScalar SelectAccessPath SelectAccessRun SelectAccessSource SelectReturn SelectLet Gimso.
+From Backend Require Import LocatedTyped SelectClearForm SelectLoad SelectLoadForm SelectStoreMoves.
 From Backend Require SelectPollFrame Amd64NativeReuseSetup.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Definition helper_lines rc b index n p := flat_map (rpointer_store_effect rc b index (Const n) (Tmp p))
+Definition helper_lines rc b index n p := flat_map (rpointer_store_effect rc b index n (Tmp p))
   [AuxEnsure;LowerBarrier].
 
 Lemma helper_length rc b index n p : length (helper_lines rc b index n p) = 19%nat.
 Proof.
   unfold helper_lines. cbn [flat_map]. rewrite app_nil_r,length_app,ensure_length.
-  cbn [rpointer_store_effect]. rewrite !length_app,thread_length. reflexivity.
+  cbn [rpointer_store_effect]. rewrite !length_app,thread_length. destruct n; try reflexivity.
+  unfold rlower_load,lower_load,slot_load,with_slot. destruct (slot _ _); reflexivity.
 Qed.
 
 Theorem clear_segment {functions : FileCall.table} w md os {rt} (a : addresses rt (output_lines os)) hs ge rep x c s st locals cs b lead locs
     trail rest j m fuel u K ro arrays p src d aux cap q n block index pc :
   let f := fn x in let rc := context x in let lo := layout_of md in let pm := lo_place lo f in
-  let raw := RawStorePointer 0 (Const n) (Tmp q) Validate.store_effects in
+  let raw := RawStorePointer 0 n (Tmp q) Validate.store_effects in
   let ins := Let q A (Check 0 8 Write 8) [Tmp p] :: locs ++ raw :: trail ++ rest in
   let first := cursor f st locals cs b (lead ++ ins) j m fuel in
   let l := cursor f st locals cs b ins j m fuel in
@@ -53,13 +55,14 @@ Theorem clear_segment {functions : FileCall.table} w md os {rt} (a : addresses r
   prepared_insts lead = [] -> prepared_insts locs = [] -> prepared_insts trail = [] ->
   In (q,A) (pm_temps pm) -> pm_home pm q = HGhost q false -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
   placed_at (output_lines os) pc lines -> (forall i, (pc < i < endpc)%nat -> cut i = false) ->
-  (forall last t, let next := cursor f last locals cs b rest j (store_aux (store_bytes m addr 8 (wrap S64 n)) addr CNone) fuel in
+  stored_source x n -> (forall z, reached md ge c z -> located_operands lo z) ->
+  (forall last t value tag, let next := cursor f last locals cs b rest j (store_aux (store_bytes m addr 8 value) addr tag) fuel in
     local_path ge lo [] l next -> backed c t -> active_frame w md os a c s next t -> resident w md c next t ->
     run (cut endpc) next endpc t) -> run false first pc u.
 Proof.
   intros f rc lo pm raw ins first l addr base tail lines endpc cut run Program Honest Built Labels X Fn Ready Outside Reach Machine
     Plan Ctx Poll Kind Active Body Back H LiveNow Parents Free Aux Spare Lower Access Reg Saved Member HP LP Input Low Bits
-    Lead Skip Trail Q Ghost Class Here Inside Exit.
+    Lead Skip Trail Q Ghost Class Here Inside Source Typed Exit.
   assert (Frame : rc_framed rc = true) by (unfold SelectPollFrame.check in Poll; repeat apply andb_prop in Poll as [Poll _]; exact Poll).
   assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
   assert (Use : In p (next_uses (lf_at (lc_frame l)))) by now left.
@@ -124,9 +127,18 @@ Proof.
     assert (Order : (pc <= i)%nat).
     { unfold endpc,lines,checked_lines,tail in End. rewrite !length_app,helper_length in End. lia. }
     refine (store_interval a c ge hs rep i v w md K ro arrays s f st locals cs b ins j m fuel (lowered x) rc base block index
-      (Const n) (Tmp p) aux Site State _ Hv Current Wait _ Dest C Aux Safe Apart I Labels (Advance Machine) Helpers _ _).
+      n (Tmp p) aux Site State _ Hv Current Wait _ Dest C Aux Safe Apart _ Labels (Advance Machine) Helpers _ _).
     + intros y Lent. rewrite Map. now apply Back.
     + now rewrite Bytes.
+    + destruct n as [name| |]; [|exact I|contradiction].
+      unfold stored_source,saved_source in Source. fold rc in Source. cbn zeta in Source.
+      rewrite !andb_true_iff in Source. destruct Source as [[InT Has] Good]. apply temp_member in InT.
+      destruct (slot (rc_cx rc) (KLower (KTmp name))) as [off|] eqn:LowSlot; [|discriminate].
+      exists off. split; [exact LowSlot|].
+      eapply (slots _ _ _ _ _ _ _ _ State _ _ name P off Plan Ctx); [exact InT|].
+      right. split; [reflexivity|]. change (HSlot off = pm_lower (allocated_placement f (lowered x) rc) name).
+      cbn [allocated_placement pm_lower].
+      unfold lower_home. unfold SelectLoadForm.kept in Has. unfold f. now rewrite Has,LowSlot.
     + intros k Range. apply Inside. lia.
     + intros t J arr _ Running Stack Ret Now Older Lock Used NZ Array Slots.
       assert (Base : contents s t d = base).
@@ -134,7 +146,8 @@ Proof.
         unfold contents,at_slot,base. rewrite Bytes,(proj1 (body_frame _ _ _ _ _ Body)). reflexivity. }
       refine (clear_payload w md os a hs ge rep x c s st last locals cs b ins trail rest j m fuel t J ro arr p src d aux addr
         base obj q n block index (i+19)%nat Program Ready Reach Plan Ctx Frame Running Stack Ret Now Older Lock Used Found Alive
-        Pos NZ RW Pass Aux Spare Array Lower Base Reg Saved Member HP LP Use Input Bits Trail Ghost Class Check Only Word Fits Payload _ _).
+        Pos NZ RW Pass Aux Spare Array Lower Base Reg Saved Member HP LP Use Input Bits Trail Ghost Class Check Only Word Fits Payload _ Source (Typed _) _).
       * intros k Range. apply Inside. change (i+19 <= k < i+19+length (clear_lines rc block index n p))%nat in Range. lia.
-      * intros out More Backed After Resident. rewrite <- End,Nat.add_assoc in Exit. exact (Exit _ out More Backed After Resident).
+      * intros out value tag next More Backed After Resident. rewrite <- End,Nat.add_assoc in Exit.
+        exact (Exit _ out value tag More Backed After Resident).
 Qed.

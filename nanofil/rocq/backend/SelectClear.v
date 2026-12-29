@@ -1,5 +1,6 @@
-(** Clearing a pointer can call the collector between the [[check]]
-    and the write. We show that the program either reports a failed
+(** A pointer store can call the collector between the [[check]] and
+    the write. When the source is a temporary, the processor reloads
+    its [[lower]] after the call. The program either reports a failed
     check or resumes with the field and its shadow updated together. *)
 
 From Stdlib Require Import List ZArith Bool Relations Lia.
@@ -12,7 +13,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64AuditCompiler Amd64AuditEffect Amd64Survives SelectMoves SelectLoadForm
   SelectWindows SelectAccessSetup SelectAccessRun SelectAccessPath SelectAccessSource
   SelectLoad SelectLet SelectCompare SelectFootprint SelectInv SelectTerms
-  SelectClearForm SelectClearTrace SelectClearSegment.
+  SelectClearForm SelectClearTrace SelectClearSegment SelectClearPayload.
 From Backend Require LocatedCuts LocatedFrameDemand SelectPollPath.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -21,15 +22,15 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 
-Theorem clear_run : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
+Theorem pointer_store_run (accept : plan_item -> value -> bool) :
+  (forall x val, accept x val = true -> stored_source x val) ->
+  SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge hs fam_clear.
+  run_family w md os a ge hs (fun x => pointer_store_form (accept x) x).
 Proof.
-  intros Honest Valid Built Labels Typed x c l pc u Ok Site Cut Machine Inv.
-  unfold fam_clear in Ok.
-  destruct (clear_site os md x _ Built Ok) as (ord & eb & off & e & p & src & idx & Act & Good & Accepted & Empty & Original & Lines & Source).
-  destruct src as [|n|]; try discriminate.
+  intros Accept Honest Valid Built Labels Typed x c l pc u Ok Site Cut Machine Inv.
+  destruct (clear_site os md x _ Built Ok) as (ord & eb & off & e & p & n & idx & Act & Good & Accepted & Empty & Original & Lines & Source).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start os x /\ instruction_at x ord eb off e (lf_at (lc_frame l))).
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
@@ -49,7 +50,7 @@ Proof.
     destruct Site as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & _).
     destruct (original_interval false _ _ _ _ _ _ _ _ Aligned Prefix Pick (Original _ B)) as [Chunk All].
     destruct (Source _ Chunk) as (q & Src).
-    destruct (access_interval false _ p p None q None 8 Write 8 q (RawStorePointer 0 (Const n) (Tmp q) Validate.store_effects) All Src I)
+    destruct (access_interval false _ p p None q None 8 Write 8 q (RawStorePointer 0 n (Tmp q) Validate.store_effects) All Src I)
       as (prior & lead & gap & locs & trail & Code & Lead & Gap & Skip & Trail & _ & Used).
     assert (prior = []) by (destruct prior; [reflexivity|specialize (Used eq_refl ltac:(discriminate)); discriminate]).
     subst prior. cbn [prefix_code original_guard map app] in Code.
@@ -65,7 +66,7 @@ Proof.
     destruct (suffix_site os md x X Listing ord b eb (pre ++ [g]) post B E Next)
       as ([Cut' Begin] & extra & rest & Tail & Extra & Site').
     rewrite <- app_assoc in Tail. cbn [app] in Tail. rewrite Code,Tail,<- app_assoc in Point.
-    set (raw := RawStorePointer 0 (Const n) (Tmp q) Validate.store_effects).
+    set (raw := RawStorePointer 0 n (Tmp q) Validate.store_effects).
     set (check := Let q A (Check 0 8 Write 8) [Tmp p]).
     set (ins := check :: locs ++ raw :: (trail ++ extra) ++ rest).
     assert (Pt : pt = Exec (b_label b) (lead ++ ins) (b_jump b)).
@@ -125,8 +126,9 @@ Proof.
     refine (clear_segment w md os a hs ge (rep os md (inv w md os a ge)) x c entry st locals cs (b_label b)
       lead locs (trail ++ extra) rest (b_jump b) m fuel u K ro arrays p src slotP aux cap q n (b_label b) idx (start os x)
       Program Honest Built Labels X At Ready Outside Reach Machine Plan Ctx Poll Kind Active Body Map HereHeap Current Wait Free
-      Aux Spare Slot Access Reg Saved PI HP LP Input Lower Bits Lead Skip Last Q Ghost (fun k => U _ _ k Q) Placed Interior _).
-    intros last t next More Back State Resident.
+      Aux Spare Slot Access Reg Saved PI HP LP Input Lower Bits Lead Skip Last Q Ghost (fun k => U _ _ k Q) Placed Interior
+      (Accept _ _ Accepted) (fun z => Typed c z Ready) _).
+    intros last t value tag next More Back State Resident.
     destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Reach More Current) as (_ & Later & _).
     rewrite End, Cut'. apply leaf. split.
     + now apply Site'.
@@ -136,5 +138,22 @@ Proof.
         split; [exact Neg|discriminate].
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
+Qed.
+Theorem clear_run : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
+  unique_labels (output_lines os) = true ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
+  run_family w md os a ge hs fam_clear.
+Proof.
+  apply (pointer_store_run (fun _ v => match v with Const _ => true | _ => false end)).
+  intros x [| |]; easy.
+Qed.
+
+Theorem variable_run : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
+  unique_labels (output_lines os) = true ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
+  run_family w md os a ge hs fam_variable.
+Proof.
+  apply (pointer_store_run (fun x v => match v with Tmp n => saved_source x n | _ => false end)).
+  intros x [| |]; easy.
 Qed.
 End File.
