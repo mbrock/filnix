@@ -292,7 +292,7 @@ Definition fam_call md x := match action x with
   | _ => false end.
 
 Definition family (md : Syntax.module) x := fam_entry x || fam_return x || fam_flight x || SelectAdjust.fam_adjust x ||
-  fam_copy x || SelectAddress.fam_address x || fam_jump x || fam_branch x || fam_phi x || SelectConstPhi.fam_const_phi x ||
+  fam_copy x || SelectAddress.fam_address x || fam_jump x || fam_branch x || fam_phi x || SelectConstPhi.fam_goto_phi x ||
   SelectCompare.fam_compare x || SelectPredicate.fam_predicate x || SelectExtend.fam_extend x || SelectWiden.fam_widen x ||
   SelectArith.fam_add x || SelectALU.fam_alu x ||
   SelectCount.fam_shift x || SelectMemoryALU.fam_spill x || SelectThree.fam_three x || SelectStaged.fam_staged x || SelectShortcut.fam_shortcut x || SelectDivide.fam_divide x ||
@@ -2048,7 +2048,7 @@ Proof.
     + exact (jump_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
     + exact (branch_run Plain Keep (environment_base _ _ _ Env) Honest x c l pc u H Site Cut Machine Inv).
     + exact (phi_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
-    + exact (SelectConstPhi.run_const_phi w md os a ge hs jump_start goto_local Valid Plain Keep
+    + exact (SelectConstPhi.run_goto_phi w md os a ge hs jump_start goto_local Valid Plain Keep
         (environment_base _ _ _ Env) Unique Built x c l pc u H Site Cut Machine Inv).
     + exact (SelectCompare.run_compare w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectPredicate.run_predicate w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
