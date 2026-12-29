@@ -1,5 +1,5 @@
-(** Once a pointer passes its [[check]], the processor reads an integer
-    into a register. We show that the register holds the value the IR
+(** Once a pointer passes its [[check]], the processor reads the bits
+    into a register. We show that the destination holds the value the IR
     expects and that the other values the program needs remain intact. *)
 
 From Stdlib Require Import List ZArith Bool Relations Lia.
@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64File Amd64AuditEffect Amd64AllocatedHome Amd64RawLoad Located LocatedAllocation
   SelectRep SelectFile Gimso SelectFootprint SelectFragment SelectCompare SelectLet
   SelectAccessStep SelectLoadLine SelectDriver Amd64StaticUsesLines SelectMoves SelectSpill.
-From Backend Require Amd64IntegerPair Amd64EmitIntegerLoad.
+From Backend Require Amd64IntegerPair.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -28,6 +28,22 @@ Proof.
   now apply Keep.
 Qed.
 
+(** The IR reads floating-point values as bit patterns. Unlike a narrow
+    integer load, neither width needs a sign extension. *)
+Lemma scalar_result ge fr m q base off x cap t k z d :
+  lookup q (fr_env fr) = Some (WPtr (mkPtr base cap)) -> raw_address base off = x ->
+  scalar_load t k = Some z -> access_res m x cap (Z.of_nat (size_bytes z)) Read 1 = Some ok ->
+  let val := loaded_integer t k (load_bytes m x (Z.of_nat (size_bytes z))) in
+  inst_step ge fr m (Let d k (RawLoad t off) [Tmp q]) =
+    Some (IContinue (put d (WInt val) (fr_env fr)) (fr_locals fr) m).
+Proof.
+  intros Input Exact Width Pass. destruct t as [| | | |[]], k; try discriminate Width;
+    try solve [eapply raw_result; eassumption].
+  all: injection Width as <-; cbn [inst_step op_arg_classes map2_option value_x]; rewrite Input;
+    cbn [word_at_class Ops.op_res Ops.op_res_int ptr_addr ptr_cap];
+    rewrite Exact; unfold Ops.int_load_res; cbn in Pass; rewrite Pass; reflexivity.
+Qed.
+
 Theorem payload_segment {functions : FileCall.table} md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st last locals cs b ins
     locs rest j m fuel u v K ro arrays lw cap p raw n rights al q base off d t k z pc :
   let lo := layout_of md in let pm := lo_place lo f in
@@ -37,7 +53,7 @@ Theorem payload_segment {functions : FileCall.table} md {rt code} (a : addresses
   let x := get_reg S64 RAX v in
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
-  integer_load t k = Some z -> integer_destination pm rc c entry m u d ->
+  scalar_load t k = Some z -> integer_destination pm rc c entry m u d ->
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
   active md entry l u -> bytes v = bytes u -> mapped v = mapped u ->
   (forall s, body pm rc s last u -> body pm rc s last v) ->
@@ -61,8 +77,8 @@ Proof.
   eapply line_rule; [exact At|exact Permit|]. intro h. rewrite Step.
   pose proof (Amd64IntegerPair.integer_access_ok _ _ _ _ rights _ _ Read Size
     ltac:(destruct rights; reflexivity) Pass) as Allowed.
-  pose proof (raw_result ge (frame_of lo (lc_frame before)) m q base off x cap t k z d ProofWord Exact Width Allowed) as Eval.
-  assert (Kind : k = W \/ k = L) by (apply (Amd64EmitIntegerLoad.integer_class t k); unfold Amd64EmitIntegerLoad.reads_integer; now rewrite Width).
+  pose proof (scalar_result ge (frame_of lo (lc_frame before)) m q base off x cap t k z d ProofWord Exact Width Allowed) as Eval.
+  assert (Kind : scalar_class k) by (destruct t as [| | | |[]], k; try discriminate Width; unfold scalar_class; auto).
   assert (Done : forall next w, lreachable ge lo before next -> after_let f locals cs b rest j m fuel None next ->
     active md entry next w -> private_step ge lo entry before u next w ->
     exists after, lreachable ge lo l after /\ run (cut finish) after finish w).
@@ -74,8 +90,12 @@ Proof.
   assert (Before : active md entry before u) by (eapply ghost_rep; eassumption).
   unfold finish in Done. rewrite Lines in Done. unfold integer_destination in Dest. destruct (nm_find d _) as [r|].
   - destruct Dest as [Home Saved]. cbn [length write_back] in Done. rewrite Nat.add_1_r in Done.
+    assert (Reg : k = W \/ k = L).
+    { destruct Before as (pl' & rc' & _ & _ & Homes & _).
+      destruct (Homes d k (HReg r) Member (or_introl (eq_sym Home))) as [Classes _].
+      unfold scalar_class in Kind. intuition congruence. }
     destruct (write_result md entry ge f pl rc last locals cs b locs rest j m fuel d k (RawLoad t off) [Tmp q] u v r _
-      Skip Plan Ctx Kind Member Unique Home Saved Before Bytes Map Keep Range Eval) as (next & Reach & [After State] & Result).
+      Skip Plan Ctx Reg Member Unique Home Saved Before Bytes Map Keep Range Eval) as (next & Reach & [After State] & Result).
     exact (Done next _ Reach After State Result).
   - destruct Dest as (e & Slot & Home & Access). unfold write_back,slot_store,with_slot in Tail,Done,Open.
     rewrite Slot in Tail,Done,Open. cbn [length] in Done,Open. replace (pc+2)%nat with (S (S pc)) in Done by lia.
@@ -94,7 +114,7 @@ Proof.
     rewrite BP,Value in Store. destruct Store as (o & suf & ops & E & Safe & Run). injection E as <- <- <-.
     destruct (placed_tail _ _ _ _ Tail) as [Save _]. eapply line_rule; [exact Save|exact Safe|]. intro h'. rewrite Run.
     destruct (write_slot_result md c entry ge f pl rc last locals cs b locs rest j m fuel d k (RawLoad t off) [Tmp q] u s e val
-      Skip Plan Ctx ltac:(unfold scalar_class; tauto) Member Unique Home Access (ex_intro _ pl' (ex_intro _ rc' (conj P (conj C B))))
+      Skip Plan Ctx Kind Member Unique Home Access (ex_intro _ pl' (ex_intro _ rc' (conj P (conj C B))))
       Bytes Map Body Range Eval) as (next & Reach & [After State] & Result).
     exact (Done next _ Reach After State Result).
 Qed.

@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Ma
   Amd64Asm Amd64Flow Amd64File Amd64FlightAdd Amd64RawLoad Amd64AuditEffect Amd64Guarded
   Amd64AllocatedHome Amd64AuditCompiler Located LocatedAllocation SelectDriver SelectAccessSource
   SelectAccessSetup SelectAccessRun SelectAccessPath SelectALU SelectLayout SelectWindows Emit Amd64Survives SelectHalf.
-From Backend Require SelectLet.
+From Backend Require SelectLet SelectLoadLine.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -32,7 +32,7 @@ Definition access_offset_ok x delta := match delta with
 
 Definition load_ok x p ptr delta n r al d k t :=
   let rc := context x in
-  match integer_load t k, nm_find p (rc_reg rc), SelectLet.has_location rc d,
+  match SelectLoadLine.scalar_load t k, nm_find p (rc_reg rc), SelectLet.has_location rc d,
     slot (rc_cx rc) (KLower (KTmp p)), access_offset_ok x delta with
   | Some z, Some _, true, Some _, true =>
     SelectPanic.link_ok rc && has_kind x n r al && (operand_size z <=? n) &&

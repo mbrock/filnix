@@ -11,29 +11,43 @@ From Backend Require Import Asm Plan Layout EmitInst Regs Amd64Word Amd64Memory 
 Import ListNotations.
 Local Open Scope Z_scope.
 
+(** Loading a floating-point number copies its bits without rounding.
+    The processor uses an ordinary word move, so the same proof also
+    covers a NaN with a nonzero payload. *)
+Definition scalar_load t k := match t,k with
+  | LdS,Single => Some S32
+  | LdD,Double => Some S64
+  | _,_ => integer_load t k end.
+
+Definition scalar_target t k := match t with LdD => S64 | _ => load_target t k end.
+
 (** The processor clears the high half of a 32-bit destination.
     Some unsigned loads can use that instruction even at class L. *)
-Lemma register_result t k z x r u : integer_load t k = Some z -> 0 <= x < size_modulus z ->
+Lemma register_result t k z x r u : scalar_load t k = Some z -> 0 <= x < size_modulus z ->
   let val := loaded_integer t k x in
   wrap (integer_size k) val = val /\
-  set_reg (load_target t k) r (load_source t k z x) u = set_reg S64 r val u.
+  set_reg (scalar_target t k) r (load_source t k z x) u = set_reg S64 r val u.
 Proof.
-  intros Width Range val. unfold val. rewrite <- (load_result _ _ _ _ Width Range).
+  intros Width Range val. unfold val.
+  assert (Bits : wrap (scalar_target t k) (load_source t k z x) = loaded_integer t k x).
+  { destruct t as [| | | |[]], k; try discriminate Width;
+      first [apply load_result; assumption | injection Width as <-; now apply wrap_small]. }
+  rewrite <- Bits.
   destruct t as [| | | |[]], k; try discriminate Width;
-    cbn [load_target integer_size]; unfold set_reg; cbn [merge_reg];
+    cbn [scalar_target load_target integer_size]; unfold set_reg; cbn [merge_reg];
     rewrite ?wrap_wrap, ?(wrap_wider S32 S64) by (cbn; lia); split; reflexivity.
 Qed.
 
 (** The file decoder must identify the same byte range that the
     processor reads. We state the access before assuming it succeeds. *)
-Lemma load_decode rc d t k z r : integer_load t k = Some z -> nm_find d (rc_reg rc) = r ->
+Lemma load_decode rc d t k z r : scalar_load t k = Some z -> nm_find d (rc_reg rc) = r ->
   exists line op, rraw_load rc t k d = line :: write_back rc d r /\ audit_decode line = Some (Ordinary op) /\
     (forall code, local_call code line = None) /\ extra_decode line = None /\ is_ret line = false /\
     helper_form line = line /\ instruction_only line /\
     forall u, let x := effective_address (mkAddress RAX 0) u in
       attempted (Basic (Ordinary op)) u = Some (x,operand_size z,Read) /\
       forall h, Amd64Step.step h op u =
-        if accessible z x u then Amd64Step.Next (set_reg (load_target t k) (target_reg r)
+        if accessible z x u then Amd64Step.Next (set_reg (scalar_target t k) (target_reg r)
           (load_source t k z (read_at z (bytes u) x)) u) else Amd64Step.Fault MemoryFault.
 Proof.
   intros Width Home. unfold rraw_load. rewrite Home.
@@ -46,7 +60,7 @@ Qed.
     the payload at the address the guard actually checked. *)
 Theorem load_line {rt code} (a : addresses rt code) c lo l u rc d t k z r
     K ro arrays v lw cap p raw n rights al :
-  integer_load t k = Some z -> nm_find d (rc_reg rc) = r ->
+  scalar_load t k = Some z -> nm_find d (rc_reg rc) = r ->
   let x := get_reg S64 RAX u in let lf := lc_frame l in
   heap_on K (lc_mem l) ro arrays v -> lower_on K (lc_mem l) ro v lw cap ->
   mapped u = mapped v -> bytes u = bytes v -> In p (next_uses (lf_at lf)) ->

@@ -31,7 +31,7 @@ Theorem load_segment {functions : FileCall.table} os md x {rt} (a : addresses rt
   In x (items md) -> SelectPanic.link_ok rc = true ->
   In (mkKind n (rights_write rights) al) (access_check_kinds (pl_blocks pl)) ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
-  integer_load t k = Some z -> integer_destination pm rc c entry m u d ->
+  scalar_load t k = Some z -> integer_destination pm rc c entry m u d ->
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
   prepared_insts leading = [] -> prepared_insts gap = [] -> prepared_insts locs = [] -> prepared_insts trailing = [] ->
   folded pm p ptr delta -> In (q,A) (pm_temps pm) -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->

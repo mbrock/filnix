@@ -76,3 +76,13 @@ Proof. vm_compute. reflexivity. Qed.
 Example join_cut : let md := diamond (To (TAtom "yes")) (To (TAtom "yes")) in
   valid md = Some true /\ existsb fam_forward (items md) = false.
 Proof. vm_compute. repeat split. Qed.
+
+(** One eight-byte check covers a double and a later read of its low
+    four bytes as a single. The second load reuses the first check. *)
+Example two_widths : let md := [IFunc ir_fn{ "export" "low"(P %"p") -> (RClass Single) {
+  @"entry": %"q" : A = (Check 0 8 Read 1) %"p";
+    %"wide" : Double = (RawLoad LdD 0) %"q";
+    %"low" : Single = (RawLoad LdS 0) %"q" => ret %"low"
+} }] in valid md = Some true /\ forallb (family md) (items md) = true /\
+  existsb SelectLoadForm.fam_load (items md) = true /\ existsb fam_forward (items md) = true.
+Proof. vm_compute. repeat split. Qed.

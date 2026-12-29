@@ -1,7 +1,7 @@
 (** A load can overwrite the register that held the pointer. To see
     why the read was safe, we look up the pointer before the processor
     checks it. We then follow the code until it reports an error or
-    puts the integer in its register or frame slot. *)
+    puts the value in its register or frame slot. *)
 
 From Stdlib Require Import List ZArith Bool Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
@@ -151,7 +151,7 @@ Proof.
     { unfold emitted. rewrite Act. apply Lines. }
     rewrite Eq in Interior,End,Placed.
     unfold load_ok in Good. cbn zeta in Good.
-    destruct (integer_load t k) as [z|] eqn:Width; [|discriminate].
+    destruct (SelectLoadLine.scalar_load t k) as [z|] eqn:Width; [|discriminate].
     destruct (nm_find p _) as [src|] eqn:Reg; [|discriminate].
     destruct (has_location (context x) d) eqn:Dst; [|discriminate].
     destruct (slot _ _) as [slotP|] eqn:Slot; [|discriminate].
