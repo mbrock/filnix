@@ -773,7 +773,7 @@ Lemma pair_at x c st b m fuel u src K ro :
   SelectRetained.demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
   exists addr lw cap, pair_input (context x) (call_machine c) u src addr lw /\
     value_x ge (view (lo_place lo (fn x)) st) P src = Some (WPtr (mkPtr (wrap S64 addr) cap)) /\
-    SelectRetained.home_lower w K m ro u lw cap.
+    SelectRuntime.home_lower w K m ro u lw cap.
 Proof.
   intros l X Input (_ & pl & rc & Plan & Ctx & Body) Reads Roots.
   destruct src as [n|z|]; [|exists z,0,CNone; repeat split; left; split; [constructor|now left]|discriminate].

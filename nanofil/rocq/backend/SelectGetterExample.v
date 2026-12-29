@@ -231,7 +231,7 @@ Proof.
         -- destruct (published_entry _ _ _ Entry) as (_ & -> & _). cbn [address] in Range. lia.
         -- contradiction.
         -- destruct (only_object _ _ F) as [-> ->]. contradiction NZ. reflexivity.
-  - split; [reflexivity|]. split; [reflexivity|]. intros x Range.
+  - split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. intros x Range.
     exact (proj1 (payload_on _ _ _ _ _ (heap_on_all _ _ _ _ initial_heap) 64 obj I eq_refl x Range)).
   - intro x. change (0 <= 0 < 256). lia.
   - split; intros b r Found; destruct (only_object _ _ Found) as [-> ->]; vm_compute; easy.
@@ -239,12 +239,21 @@ Proof.
   - split; [|exact (proj2 (proj1 published_hit))].
     intros n lk align items link flags [Bad|[Eq|[]]] Flags; [discriminate|].
     inversion Eq. subst. injection Flags as X Y. subst. exists (Cache 16 64). reflexivity.
-  - intros v t m (Regions & Aux & Data) Change. split; [|reflexivity].
-    split; [exact Regions|]. split; [exact Aux|]. intros x Range. rewrite <- Data by assumption.
-    eapply proj1. apply Change. change (~ (176-24 <= x < 328 \/ 128+16 <= x < 128+24)). lia.
-  - intros v t m K ro arrays b r a z value (Regions & Aux & Data) _ _ _ _ _ _ _ Write.
-    split; [|reflexivity]. split; [exact Regions|]. split; [exact Aux|]. intros x Range.
-    rewrite Write, <- write_at_store_bytes. unfold write_at,write_bytes. now rewrite Data by assumption.
+  - intros v t m (Regions & Aux & Array & Data) Change. split; [|reflexivity].
+    assert (Same : forall x, 56 <= x < 80 -> bytes t x = bytes v x).
+    { intros x R. apply (proj1 (Change x ltac:(change (~ (176-24 <= x < 328 \/ 128+16 <= x < 128+24)); lia))). }
+    split; [exact Regions|]. split; [exact Aux|]. split.
+    + rewrite <- Array. unfold arrays_of,Amd64Aux.aux_address. f_equal. apply read_at_agree. intros i I. cbn in I. apply Same. lia.
+    + intros x Range. rewrite Same by lia. now apply Data.
+  - intros v t m K ro arrays b r a z value (Regions & Aux & Array & Data) _ _ Found _ Lo Hi _ Write.
+    rewrite Regions in Found. destruct (only_object _ _ Found) as [-> ->].
+    split; [|reflexivity]. split; [exact Regions|]. split; [exact Aux|]. split.
+    + rewrite <- Array. unfold arrays_of,Amd64Aux.aux_address. f_equal. apply read_at_agree.
+      intros i I. cbn in I. rewrite Write. apply write_bytes_outside. lia.
+    + intros x Range. rewrite Write, <- write_at_store_bytes. unfold write_at,write_bytes. now rewrite Data by assumption.
+  - intros v t m K ro arrays b r a p lw (Regions & _ & Array & _) Heap Keep Found _ _ NZ.
+    exfalso. apply NZ. rewrite <- (proj2 (array_on _ _ _ _ _ Heap b r Keep Found)).
+    rewrite Regions in Found. destruct (only_object _ _ Found) as [-> ->]. exact Array.
   - intros rt listing a pc l name v m H (out & Build & Eq & _) Outside Reach Here Actual _ _ _.
     assert (Compiled : force_pieces (module_code_allocated md) = Some output) by (vm_compute; reflexivity).
     rewrite Compiled in Build. injection Build as E. subst out listing.
@@ -361,15 +370,15 @@ Theorem reached_store : ready model md c /\ honest model rt /\ returns_outside l
 Proof.
   split; [exact hit_ready|]. split; [exact linked_runtime|]. split; [reflexivity|]. intro m.
   assert (Trace : match run 42 5 state with
-    | Some (pc,v) => pc = 40%nat /\ bytes v 64 = 1 /\
+    | Some (pc,v) => pc = 40%nat /\ bytes v 64 = 1 /\ arrays_of v 64 = 0 /\
       forallb (fun i => bytes v (Z.of_nat i) =? m_bytes m (Z.of_nat i)) (seq 64 16) = true
     | None => False end) by (vm_compute; easy).
-  destruct (run 42 5 state) as [[pc v]|] eqn:Run; [|contradiction]. destruct Trace as (E & Byte & Data). subst pc.
+  destruct (run 42 5 state) as [[pc v]|] eqn:Run; [|contradiction]. destruct Trace as (E & Byte & Array & Data). subst pc.
   exists v. split.
   - exists quiet. eapply run_reaches with (tick:=O); [apply at_entry; reflexivity|exact Run].
   - split; [reflexivity|]. split; [exact Byte|]. split.
-    + split; [reflexivity|]. split; [reflexivity|]. intros x Range.
+    + split; [reflexivity|]. split; [reflexivity|]. split; [exact Array|]. intros x Range.
       apply forallb_forall with (x:=Z.to_nat x) in Data; [|apply in_seq; lia].
       rewrite Z2Nat.id in Data by lia. now apply Z.eqb_eq.
-    + intros (_ & _ & Old). specialize (Old 64 ltac:(lia)). rewrite Byte in Old. discriminate.
+    + intros (_ & _ & _ & Old). specialize (Old 64 ltac:(lia)). rewrite Byte in Old. discriminate.
 Qed.

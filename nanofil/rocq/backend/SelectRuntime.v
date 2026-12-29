@@ -815,6 +815,15 @@ Definition site s name v :=
    In name ["filc_get_next_ptr_bytes_for_va_arg"; "filc_load_ptr_atomic_with_manual_tracking_outline"; "_setjmp"]) /\
   (reporter name \/ partial name \/ In name site_helpers).
 
+(** A physical lower is either an original root or the address of the
+    free singleton. A direct slot keeps an original alive even after
+    free. The collector can ignore a slot that already names the
+    singleton, since the linker keeps its header in fixed storage. *)
+Definition home_lower w (K : Z -> Prop) m ro v lw cap :=
+  (native_root m ro lw cap /\ (cap = CNone \/ K lw)) \/
+  exists b obj, object_region b (m_regions m) = Some obj /\ r_life obj = Freed /\
+    r_end obj = b /\ cap = object_cap b (ro b) /\ lw <> b /\ lw = singleton w /\ singleton_at v lw.
+
 (** The caller retains its arguments and published globals. An
     untouched global can already have a region in the IR without
     occupying any of the retained machine storage. *)
@@ -840,14 +849,23 @@ Record ready (w : world) md c : Prop := {
   private_stable : forall v t m, represents_memory w v m -> private_change (call_machine c) v t ->
     represents_memory w t m /\
     lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
-  (** A scalar store changes the payload on both machines. A pointer
-      store will also need to pair the shadow write after its barrier
-      with the update to the IR capability. *)
+  (** A scalar store changes the payload on both machines. *)
   payload_stable : forall v t m (K : Z -> Prop) ro arrays b obj a z value,
     represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
     r_life obj = Live -> b <= a -> a + Z.of_nat (size_bytes z) <= r_end obj -> mapped t = mapped v ->
     (forall x, bytes t x = write_at z (bytes v) a value x) ->
     represents_memory w t (store_bytes m a (Z.of_nat (size_bytes z)) value) /\
+    lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
+  (** GIMSO requires the world's memory relation to survive a pointer
+      store as well. The processor writes the [[lower]] first and then
+      the address. The relation must hold again after both writes. *)
+  pointer_stable : forall v t m (K : Z -> Prop) ro arrays b obj a p lw,
+    represents_memory w v m -> heap_on K m ro arrays v -> K b -> object_region b (m_regions m) = Some obj ->
+    r_life obj = Live -> pointer_position b obj a -> arrays b <> 0 -> ro b = false ->
+    access_res m a (Obj b) 8 Write 8 = Some ok -> home_lower w K m ro v lw (ptr_cap p) ->
+    0 <= ptr_addr p < 2^64 -> mapped t = mapped v ->
+    (forall x, bytes t x = write_at S64 (write_at S64 (bytes v) (arrays b + (a-b)) lw) a (ptr_addr p) x) ->
+    represents_memory w t (store_aux (store_bytes m a 8 (ptr_addr p)) a (ptr_cap p)) /\
     lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
   accepts_site : forall rt code (addrs : line_addresses rt code) pc l name v m,
     honest w rt -> compiles_to_amd64 md code -> returns_outside addrs c ->
@@ -1017,6 +1035,13 @@ Proof.
   destruct Slot as [E|E]; subst b; unfold aux_address; split; [constructor|split|constructor|split];
     cbn [bytes mapped set_reg r_life slot_object]; try reflexivity; try discriminate;
     try (apply Map; vm_compute; easy); try (rewrite Read; vm_compute; easy); vm_compute; easy.
+Qed.
+
+Lemma arena_no_array v m K ro arrays b obj : arena_history v m -> heap_on K m ro arrays v ->
+  K b -> object_region b (m_regions m) = Some obj -> arrays b = 0.
+Proof.
+  intros Hist Heap Keep Found. rewrite <- (proj2 (array_on _ _ _ _ _ Heap b obj Keep Found)).
+  exact (proj2 (proj2 (arena_slot v m b Hist (proj1 (arena_used _ _ Hist b obj Found))))).
 Qed.
 
 (** An old retained header fixes the caller's read-only bit and its
@@ -1358,6 +1383,8 @@ Proof.
     change (above_arena s). unfold above_arena,stack_slack. lia.
   - intros v t mem K ro arrays b obj a z value Old _ _ Found _ Lo Hi Map Write.
     split; [exact (arena_store _ _ _ _ _ _ _ _ Old Found Lo Hi Map Write)|reflexivity].
+  - intros v t mem K ro arrays b obj a p lw Old Heap Keep Found _ _ NZ.
+    contradiction (NZ (arena_no_array _ _ _ _ _ _ _ Old Heap Keep Found)).
   - intros rt code addrs pc l name v mem _ (outputs & Build & Eq & _) Outside Reach Here Actual _ _ _.
     assert (Code : code = listing).
     { rewrite Eq. change (Amd64AuditCompiler.output_lines outputs =
@@ -1415,7 +1442,7 @@ Definition state := set_bytes (fun x => if (x =? 16) || (x =? 24) then 64 else b
 Definition caller := mkFunctionCall (call_label ArenaEntry.c) ArenaEntry.f [] memory state.
 Definition table n := if name_eqb n key then Some (Cache 16 64,false) else None.
 Definition model := {| valid_call := fun name _ => name = poll_helper; borrows := fun _ _ _ => True;
-  represents_memory := fun v m => m_regions m = [obj] /\ m_aux m = m_aux memory /\
+  represents_memory := fun v m => m_regions m = [obj] /\ m_aux m = m_aux memory /\ arrays_of v 64 = 0 /\
     forall x, 64 <= x < 80 -> bytes v x = m_bytes m x;
   lock_state := fun _ _ => released;
   getter_pair := fun _ => (64,64); data_cache := table; origin_table := sample_origins "f" 121; singleton := 2064 |}.

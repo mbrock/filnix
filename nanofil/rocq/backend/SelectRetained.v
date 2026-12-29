@@ -20,15 +20,6 @@ Local Open Scope Z_scope.
     The function can still use some pointers when it resumes. Other
     pointers have already given up their stack slots to new values. *)
 
-(** A physical lower is either an original root or the address of the
-    free singleton. A direct slot keeps an original alive even after
-    free. The collector can ignore a slot that already names the
-    singleton, since the linker keeps its header in fixed storage. *)
-Definition home_lower w (K : Z -> Prop) m ro v lw cap :=
-  (native_root m ro lw cap /\ (cap = CNone \/ K lw)) \/
-  exists b obj, object_region b (m_regions m) = Some obj /\ r_life obj = Freed /\
-    r_end obj = b /\ cap = object_cap b (ro b) /\ lw <> b /\ lw = singleton w /\ singleton_at v lw.
-
 Lemma home_evidence w K m ro v lw cap : home_lower w K m ro v lw cap ->
   lower_on K m ro v lw cap /\ (forall b, cap = object_cap b (ro b) -> lw <> b -> lw = singleton w).
 Proof.

@@ -144,6 +144,8 @@ Proof.
   - intros v t mem Old Change. split; [|reflexivity]. eapply arena_private; [exact Above|exact Old|exact Change].
   - intros v t mem K ro arrays b obj a z value Old _ _ Found _ Lo Hi Map Write.
     split; [exact (arena_store _ _ _ _ _ _ _ _ Old Found Lo Hi Map Write)|reflexivity].
+  - intros v t mem K ro arrays b obj a p lw Old Heap Keep Found _ _ NZ.
+    contradiction (NZ (arena_no_array _ _ _ _ _ _ _ Old Heap Keep Found)).
   - intros rt listing a pc l name v mem _ (out & Build & Eq & _) _ Reach Here Actual _ _ _.
     assert (Compiled : force_pieces (module_code_allocated program) = Some output) by (vm_compute; reflexivity).
     rewrite Compiled in Build. injection Build as E. subst out listing.

@@ -51,7 +51,7 @@ Theorem pointer_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge 
   placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
   (forall out v more arr lw k, let next := cursor f out locals cs b rest j m fuel in
     lreachable ge lo first next -> active md entry next v -> mapped v = mapped u -> local_bytes entry u v ->
-    (forall h, K h -> more h) -> retained_on w md c l u more ro arr -> home_lower w more m ro u lw k ->
+    (forall h, K h -> more h) -> retained_on w md c l u more ro arr -> SelectRuntime.home_lower w more m ro u lw k ->
     wrap S64 lw = lw -> bytes v = write_at S64 (bytes u) (at_slot entry dest) lw ->
     out (HSlot dest) = CCap k -> (forall e, e <> dest -> out (HSlot e) = st (HSlot e)) ->
     run (cut (pc + length lines)%nat) next (pc + length lines)%nat v) -> run false first pc u.

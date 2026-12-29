@@ -80,11 +80,17 @@ Definition c := mkFunctionCall (symbol spec) f [] initialized cold.
 Definition code := Eval vm_compute in output_lines Getter.outputs.
 Definition pair := Cache 16 data_base.
 Definition relocate := "filc_execute_constant_relocations".
+(** A null store can clear both words of a published pointer. We
+    distinguish the cold image by its empty cache. After publication,
+    the address and shadow must agree with the current IR memory. *)
+Definition node_history v m := m_regions m = m_regions initialized /\ arrays_of v data_base = 96 /\
+  ((m = initialized /\ word_at v 16 = 0 /\ word_at v 96 = 0) \/
+   (published v pair /\ aux_at m data_base = (if word_at v 96 =? 0 then CNone else Obj (word_at v 96)) /\
+    forall x, data_base <= x < data_base+8 -> bytes v x = m_bytes m x)).
+
 Definition model := {| valid_call := fun name v => name = begin_name \/ (name = relocate /\ reg64_at v RCX = 0);
   borrows := fun _ _ _ => True;
-  represents_memory := fun v m => m_regions m = m_regions initialized /\ m_aux m = m_aux initialized /\
-    arrays_of v data_base = 96 /\ (m = initialized \/ (word_at v 96 = data_base /\
-      forall x, data_base <= x < data_base+8 -> bytes v x = m_bytes m x));
+  represents_memory := node_history;
   lock_state := fun _ _ => released;
   getter_pair := fun _ => (data_base,data_base);
   data_cache := fun n => if name_eqb n node then Some (pair,false) else None;
@@ -171,15 +177,19 @@ Proof.
   - split; [right; split; reflexivity|split; reflexivity].
 Qed.
 
-Theorem history_words v m : represents_memory model v m -> word_at v 96 = 0 ->
+Theorem history_words v m : represents_memory model v m -> word_at v 16 = 0 -> word_at v 96 = 0 ->
   word_at relocated_node data_base = read_at S64 (m_bytes m) data_base /\
   aux_at m data_base = Obj (word_at relocated_node 96).
-Proof. intros (_ & _ & _ & [->|[Done _]]) Zero; [split; reflexivity|rewrite Zero in Done; discriminate]. Qed.
+Proof.
+  intros (_ & _ & [(-> & _)|[(_ & _ & Done & _) _]]) Zero _; [split; reflexivity|].
+  change (word_at v 16 = data_base) in Done. rewrite Zero in Done. discriminate.
+Qed.
 
-Example zero_rejected u : word_at (call_machine u) 96 = 0 -> read_at S64 (m_bytes (call_memory u)) data_base = 0 ->
+Example zero_rejected u : word_at (call_machine u) 16 = 0 -> word_at (call_machine u) 96 = 0 ->
+  read_at S64 (m_bytes (call_memory u)) data_base = 0 ->
   ~ SelectRuntime.ready model Getter.program u.
 Proof.
-  intros Cold Zero R. destruct (history_words _ _ (initial_history _ _ _ R) Cold) as [Primary _].
+  intros Empty Cold Zero R. destruct (history_words _ _ (initial_history _ _ _ R) Empty Cold) as [Primary _].
   rewrite Zero in Primary. discriminate.
 Qed.
 
@@ -268,6 +278,42 @@ Proof.
 Qed.
 End Path.
 
+Definition node_region := mkRegion 65536 65544 GlobalData Live.
+
+Lemma node_only m b r : m_regions m = m_regions initialized -> object_region b (m_regions m) = Some r ->
+  b = data_base /\ r = node_region.
+Proof.
+  intros Regions F. rewrite Regions in F. change (object_region b [node_region] = Some r) in F.
+  cbn [object_region r_base node_region] in F. destruct (Z.eqb_spec 65536 b) as [<-|]; [|discriminate].
+  injection F as <-. now split.
+Qed.
+
+(** When can the collector follow the pointer back to the global
+    itself? The getter must first replace the zero in the shadow
+    array with the address of the global. *)
+Lemma retained_node v m K ro arrays : node_history v m -> heap_on K m ro arrays v -> K data_base ->
+  published v pair /\ aux_at m data_base = (if word_at v 96 =? 0 then CNone else Obj (word_at v 96)).
+Proof.
+  intros (_ & Array & [(-> & _ & Zero)|(Cache & Aux & _)]) Heap Keep; [|now split].
+  pose proof (shadows_on _ _ _ _ _ Heap data_base node_region Keep eq_refl data_base ltac:(vm_compute; easy)) as Shadow.
+  rewrite <- (proj2 (array_on _ _ _ _ _ Heap data_base node_region Keep eq_refl)) in Shadow.
+  unfold arrays_of in Array. rewrite Array in Shadow. destruct Shadow as (_ & _ & _ & _ & Lower).
+  change (lower_on K initialized ro v (word_at v 96) (Obj data_base)) in Lower. rewrite Zero in Lower.
+  destruct Lower as [[Root _]|(d & obj & There & Dead & _)]; [inversion Root; discriminate|].
+  destruct (node_only _ _ _ eq_refl There) as [_ ->]. discriminate.
+Qed.
+
+Lemma keep_cache v t : published v pair ->
+  (forall x, 16 <= x < 32 -> bytes t x = bytes v x /\ mapped t x = mapped v x) -> published t pair.
+Proof.
+  intros (A & B & C & D) Same. unfold published,cache_pair,pair in *. cbn [address payload_base] in *.
+  unfold accessible in *. rewrite all_mapped_spec in A,B. repeat split.
+  - apply all_mapped_spec. intros i I. rewrite (proj2 (Same (16+i) ltac:(cbn in I; lia))). now apply A.
+  - apply all_mapped_spec. intros i I. rewrite (proj2 (Same (16+8+i) ltac:(cbn in I; lia))). now apply B.
+  - rewrite <- C. apply read_at_agree. intros i I. apply Same. cbn in I. lia.
+  - rewrite <- D. apply read_at_agree. intros i I. apply Same. cbn in I. lia.
+Qed.
+
 (** The caller can start without keeping any objects alive. The
     interpreter has already created the global, but the program
     has yet to ask for its address. *)
@@ -305,7 +351,7 @@ Proof.
         change (~ (176-24 <= x < 328+8 \/ 128 <= x < 128+24)).
         destruct Meta as [Free|(o & info & (key & Entry) & Range)]; [change (2048 <= x < 2064) in Free; lia|].
         destruct Entry as [E|[E|[]]]; injection E as A B C; subst; unfold sample_address in *; lia.
-  - split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|now left].
+  - split; [reflexivity|]. split; [reflexivity|]. left. repeat split.
   - change (LocatedMemory.canonical_memory (store_bytes (mkMem (fun _ => 0)
       [mkRegion 65536 65544 GlobalData Live] (fun _ => CNone)) data_base 8 data_base)).
     apply LocatedMemory.store_bound. intro x. change (0 <= 0 < 256). lia.
@@ -320,38 +366,53 @@ Proof.
     + intros n g flag Found x. destruct (entry _ _ _ Found) as (-> & -> & ->).
       change (16 <= x < 16 + 16 -> ~ (176 - 24 <= x < 328 + 8 + 8*0 \/ 128 <= x < 128 + 24) /\
         ~ (176 - 24 <= x < 328 + 8 \/ 128 <= x < 128 + 24)). lia.
-  - intros v t m (Regions & Aux & Array & Hist) Change. split; [|reflexivity].
+  - intros v t m (Regions & Array & Hist) Change. split; [|reflexivity].
     assert (Same : forall x, x < 128 \/ 328 <= x -> bytes t x = bytes v x).
     { intros x R. eapply proj1. apply Change. change (~ (176-24 <= x < 328 \/ 128+16 <= x < 128+24)). lia. }
-    split; [exact Regions|]. split; [exact Aux|]. split.
+    assert (Word : forall a, a+8 <= 128 -> word_at t a = word_at v a).
+    { intros a A. apply read_at_agree. intros i I. cbn in I. apply Same. lia. }
+    split; [exact Regions|]. split.
     + rewrite <- Array. unfold arrays_of,aux_address. f_equal. apply read_at_agree.
       intros i Bound. apply Same. unfold data_base. lia.
-    + destruct Hist as [Init|[Lower Data]]; [now left|]. right. split.
-      * rewrite <- Lower. apply read_at_agree. intros i R. change (0 <= i < 8) in R. apply Same. lia.
-      * intros x Range. rewrite Same by (unfold data_base in Range; lia). now apply Data.
-  - intros v t m K ro arrays b r a z value (Regions & Aux & Array & Hist) Heap Keep F _ Lo Hi Map Write.
-    rewrite Regions in F. change (object_region b [mkRegion 65536 65544 GlobalData Live] = Some r) in F.
-    cbn [object_region r_base] in F. destruct (Z.eqb_spec 65536 b) as [<-|]; [|discriminate].
-    injection F as E. subst r. set (node_region := mkRegion 65536 65544 GlobalData Live).
-    assert (Found : object_region data_base (m_regions m) = Some node_region) by (rewrite Regions; reflexivity).
-    split; [|reflexivity]. split; [exact Regions|]. split; [exact Aux|]. split.
+    + rewrite !Word by lia. destruct Hist as [Init|(Cache & Aux & Data)]; [now left|]. right. split.
+      * apply (keep_cache v t Cache). intros x R. apply Change. change (~ (176-24 <= x < 328 \/ 128+16 <= x < 128+24)). lia.
+      * split; [exact Aux|]. intros x Range. rewrite Same by (unfold data_base in Range; lia). now apply Data.
+  - intros v t m K ro arrays b r a z value Hist Heap Keep F _ Lo Hi Map Write.
+    pose proof Hist as (Regions & Array & _). destruct (node_only _ _ _ Regions F) as [-> ->].
+    destruct (retained_node _ _ _ _ _ Hist Heap Keep) as [Cache Aux].
+    split; [|reflexivity]. split; [exact Regions|]. split.
     + rewrite <- Array. unfold arrays_of,aux_address. f_equal. apply read_at_agree.
-      intros i Bound. change (0 <= i < 8) in Bound. rewrite Write. apply write_bytes_outside. unfold data_base. lia.
+      intros i Bound. change (0 <= i < 8) in Bound. rewrite Write. apply write_bytes_outside. lia.
     + right. split.
-      * assert (Lower : word_at v 96 = data_base).
-        { destruct Hist as [Init|[Done _]]; [subst m|exact Done].
-          pose proof (shadows_on _ _ _ _ _ Heap data_base node_region Keep Found data_base ltac:(vm_compute; easy)) as Shadow.
-          rewrite <- (proj2 (array_on _ _ _ _ _ Heap data_base node_region Keep Found)) in Shadow.
-          unfold arrays_of in Array. rewrite Array in Shadow.
-          destruct Shadow as (_ & _ & _ & _ & Lower).
-          change (lower_on K initialized ro v (word_at v 96) (Obj data_base)) in Lower.
-          destruct Lower as [[Root _]|(d & obj & There & Dead & _ & Cap & _)].
-          - inversion Root; subst. unfold object_cap in *. destruct (ro (word_at v 96)); congruence.
-          - unfold object_cap in Cap. destruct (ro d); [discriminate|]. injection Cap as E. subst d.
-            rewrite Found in There. injection There as E. subst obj. discriminate. }
-        rewrite <- Lower. apply read_at_agree. intros i R. change (0 <= i < 8) in R. rewrite Write. apply write_bytes_outside. lia.
-      * intros x Range. rewrite Write, <- write_at_store_bytes. unfold write_at,write_bytes.
-        now rewrite (proj1 (payload_on _ _ _ _ _ Heap data_base node_region Keep Found x Range)).
+      * apply (keep_cache v t Cache). intros x R. rewrite Map,Write. unfold write_at. rewrite write_bytes_outside by (unfold data_base in Lo; lia). now split.
+      * assert (Same : word_at t 96 = word_at v 96).
+        { apply read_at_agree. intros i R. cbn in R. rewrite Write. apply write_bytes_outside. unfold data_base in Lo. lia. }
+        rewrite Same. split; [exact Aux|]. intros x Range. rewrite Write, <- write_at_store_bytes. unfold write_at,write_bytes.
+        now rewrite (proj1 (payload_on _ _ _ _ _ Heap data_base node_region Keep F x Range)).
+  - intros v t m K ro arrays b r a p lw Hist Heap Keep F _ [Lo [Hi _]] _ Writable _ Lower _ Map Write.
+    pose proof Hist as (Regions & Array & _). destruct (node_only _ _ _ Regions F) as [-> ->].
+    destruct (retained_node _ _ _ _ _ Hist Heap Keep) as [Cache _].
+    assert (a = data_base) by (change (a+8 <= 65544) in Hi; unfold data_base in *; lia). subst a.
+    rewrite <- (proj2 (array_on _ _ _ _ _ Heap data_base node_region Keep F)) in Write.
+    unfold arrays_of in Array. rewrite Array, Z.sub_diag, Z.add_0_r in Write.
+    assert (Same : forall x, (x < 96 \/ 104 <= x) -> x < data_base -> bytes t x = bytes v x).
+    { intros x Out Below. rewrite Write. unfold write_at. rewrite !write_bytes_outside by (cbn; lia). reflexivity. }
+    split; [|reflexivity]. split; [exact Regions|]. split.
+    + rewrite <- Array. unfold arrays_of,aux_address. f_equal. apply read_at_agree.
+      intros i Bound. change (0 <= i < 8) in Bound. apply Same; unfold data_base; lia.
+    + right. split.
+      * apply (keep_cache v t Cache). intros x R. rewrite Map, Same by (unfold data_base; lia). now split.
+      * assert (Shadow : word_at t 96 = wrap S64 lw).
+        { rewrite <- (read_write_at_same S64 (bytes v) 96 lw). apply read_at_agree.
+          intros i I. rewrite Write. apply write_bytes_outside. cbn in I. unfold data_base. lia. }
+        rewrite Shadow. split.
+        -- change (ptr_cap p = (if wrap S64 lw =? 0 then CNone else Obj (wrap S64 lw))).
+           destruct Lower as [[Root _]|(d & obj & There & Dead & _)]; [|destruct (node_only _ _ _ Regions There) as [_ ->]; discriminate].
+           inversion Root as [|base obj There]; [reflexivity|].
+           destruct (node_only _ _ _ Regions There) as [Eq _]. subst. rewrite Writable. reflexivity.
+        -- intros x Range. rewrite Write. transitivity (write_at S64 (m_bytes m) data_base (ptr_addr p) x); [|reflexivity].
+           unfold write_at,write_bytes. destruct (Z.leb_spec data_base x); [|lia].
+           destruct (Z.ltb_spec x (data_base + Z.of_nat (size_bytes S64))); [reflexivity|cbn in *; lia].
   - intros rt listing a pc l name v m H (out & Build & Eq & _) _ Reach Here Actual _ _ _.
     assert (Compiled : force_pieces (module_code_allocated Getter.program) = Some Getter.outputs) by (vm_compute; reflexivity).
     rewrite Compiled in Build. injection Build as E. subst out listing.
@@ -366,6 +427,39 @@ Proof.
     destruct Actual as [[Local Form]|[arg [Decode _]]].
     + change (local_call code l = None) in Local. rewrite Local,Form in F. left. now apply String.eqb_eq.
     + change (file_decode code l = Some (Extra (Indirect arg))) in Decode. rewrite Decode in D. discriminate.
+Qed.
+
+(** The warm node points to itself. Storing null replaces both its
+    address and its shadow, but the cache still names the node. *)
+Definition cleared := set_bytes (write_at S64 (write_at S64 (bytes (warm 0)) 96 0) data_base 0) (warm 0).
+
+Example clear_published : represents_memory model cleared (store_aux (store_bytes initialized data_base 8 0) data_base CNone) /\
+  word_at cleared data_base = 0 /\ word_at cleared 96 = 0 /\ published cleared pair.
+Proof.
+  split; [|repeat split].
+  assert (Eight : forall x : Z, 65536 <= x < 65544 -> x = 65536 \/ x = 65537 \/ x = 65538 \/ x = 65539 \/
+    x = 65540 \/ x = 65541 \/ x = 65542 \/ x = 65543) by lia.
+  refine (proj1 (pointer_stable _ _ _ cold_ready (warm 0) cleared initialized (fun _ => True)
+    (fun _ => false) (fun _ => 96) data_base node_region data_base (mkPtr 0 CNone) 0
+    _ _ I eq_refl eq_refl _ _ eq_refl eq_refl _ _ eq_refl ltac:(intros; reflexivity))).
+  - split; [reflexivity|]. split; [reflexivity|]. right. split; [repeat split|]. split; [reflexivity|].
+    intros x R. destruct (Eight x R) as [->|[->|[->|[->|[->|[->|[->| ->]]]]]]]; reflexivity.
+  - constructor; [|intros b obj d other _ _ G H Ne; destruct (node_only _ _ _ eq_refl G) as [-> _];
+      destruct (node_only _ _ _ eq_refl H) as [-> _]; contradiction| | | | |];
+      intros b obj _ F; destruct (node_only _ _ _ eq_refl F) as [-> ->].
+    + constructor; vm_compute; easy.
+    + intros x R. destruct (Eight x R) as [->|[->|[->|[->|[->|[->|[->| ->]]]]]]]; vm_compute; easy.
+    + intros x R. destruct (Eight x R) as [->|[->|[->|[->|[->|[->|[->| ->]]]]]]]; reflexivity.
+    + now split.
+    + intros x [_ R] d other _ G. destruct (node_only _ _ _ eq_refl G) as [-> ->].
+      change (96 <= x < 96 + (65544-65536)) in R. split; [left; unfold data_base; lia|contradiction].
+    + intros a [Lo [Hi _]]. assert (a = data_base) by (change (a+8 <= 65544) in Hi; unfold data_base in *; lia). subst a.
+      split; [vm_compute; easy|]. split; [vm_compute; easy|]. split; [reflexivity|]. split; [reflexivity|].
+      left. split; [exact (RegionRoot initialized (fun _ => false) data_base node_region eq_refl)|now right].
+  - vm_compute; easy.
+  - discriminate.
+  - left. split; [constructor|now left].
+  - vm_compute; easy.
 Qed.
 
 (** ## The first request
