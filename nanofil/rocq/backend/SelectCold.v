@@ -233,7 +233,7 @@ Qed.
     falls through the conditional jump with the generation held. *)
 Theorem start_generation d pc v w md K ro arrays n g flag :
   let s := call_machine c in
-  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c ->
+  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
   amd64_reaches a c pc v -> placed_at code pc (firstn 3 (skipn 5 (slow_lines d))) ->
   (forall j, (pc < j <= pc+3)%nat -> cut j = false) ->
   limit s - 16 <= stack v <= stack s -> stack v mod 16 = 0 -> reg64_at v RDI = tls s ->
@@ -309,7 +309,7 @@ Qed.
     the new arguments overwrite all the registers that held it. *)
 Theorem run_batch pc v t u w md K ro arrays g :
   let s := call_machine c in
-  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c ->
+  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
   amd64_reaches a c pc u -> nth_error code pc = Some (ins0 "call" [plt relocator]) ->
   limit s - 16 <= stack u <= stack s -> stack u mod 16 = 0 -> reg64_at u RDI = tls s ->
   helper_prefix c u -> borrowed_storage w c begin_name v t -> reg64_at v RDI = tls s ->
@@ -349,7 +349,7 @@ Qed.
 
 Theorem finish_generation d pc t w md K ro arrays n g flag :
   let s := call_machine c in let v := pass_thread t in
-  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c ->
+  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
   amd64_reaches a c pc t -> placed_at code pc (skipn 8 (slow_lines d)) ->
   (forall j, (pc < j <= pc+3)%nat -> cut j = false) ->
   limit s - 16 <= stack t <= stack s -> stack t mod 16 = 0 -> reg64_at t RBX = tls s ->
@@ -543,7 +543,7 @@ Let s := call_machine c.
 Hypothesis Ready : SelectRuntime.ready w md c.
 Hypothesis H : honest w rt.
 Hypothesis Comp : compiles_to_amd64 md code.
-Hypothesis Out : returns_outside a c.
+Hypothesis Out : returns_outside a c /\ sites_for w md c a.
 
 (** Both paths arrive at end with the same saved register and
     return address. Only the set of published objects can grow. *)
@@ -779,7 +779,7 @@ Theorem cold_getter {functions : FileCall.table} {rt code} (a : addresses rt cod
   let d := LocalData (name_text n) flag align items in let s := call_machine c in
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   let rs := rev' (snd (payload_items items 0 [])) in let b := payload_base g in
-  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c ->
+  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
   data_cache w n = Some (g,flag) -> retained_on w md c l u K ro arrays -> entry_roots w c l K u -> miss u g ->
   amd64_reaches a c pc u -> placed_at code pc (warm_lines d) -> placed_at code (pc+7)%nat (cold_lines d) ->
   (forall j, (pc <= j < pc+7+List.length (cold_lines d))%nat -> cut j = false) ->

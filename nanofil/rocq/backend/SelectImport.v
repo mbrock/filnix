@@ -1,0 +1,135 @@
+(** The file runner calls an outside function without pushing a return
+    address. The callee's proof starts after that push. We give it the
+    address of the next instruction in the thunk, where the runner will
+    resume if the function returns. *)
+
+From Stdlib Require Import List String ZArith.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics ExternalMachine.
+From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
+  Amd64Step Amd64Flow Amd64Procedure Amd64File Amd64AuditInterface Gimso SelectRep SelectFile
+  SelectRuntime SelectHomes SelectContext SelectFramedSafety SelectPrefix SelectPacket SelectImportPacket OpenIR.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+Record binding := Binding {
+  symbol_name : string;
+  callee : func;
+  environment : genv
+}.
+
+Definition imports := name -> option binding.
+
+Definition fast_line := ins "call" "q" [ind (Layout.mem function_object_fast_entry "rsi")].
+
+Definition invoke b xs m u k := mkFunctionCall (symbol_name b) (callee b) xs m (push_address u k).
+
+Section Link.
+Context (w : SelectRuntime.world) (rt : linkage) {code : list line}
+  (a : addresses rt code) (ge : genv) (table : imports).
+
+(** The thunk can use the fast entry only when the signature agrees.
+    The link must resolve the word it actually reads from the function
+    object to the public implementation in the other file. *)
+Definition resolved site b u :=
+  let n := site_name site in let g := callee b in let base := get_reg S64 RSI u in
+  let target := read_at S64 (bytes u) base in
+  table n = Some b /\ find_fn ge n = None /\ lookup n (ge_globals ge) = None /\
+  is_free_name n = false /\ fn_name g = n /\ find_fn (environment b) n = Some (Semantics.Defined g) /\
+  variadic_func g = false /\ fn_ret g = Abi.result_ret (site_result site) /\
+  map fst (fn_params g) = map arg_class (site_args site) /\
+  (exists sig, Abi.call_signature (site_result site) (site_args site) = Some sig /\
+    symbol_name b = impl_symbol sig (name_text n)) /\
+  function_lower w n = Some base /\ symbol_address rt (function_object_symbol (name_text n)) = Some (base - 16) /\
+  accessible S64 base u = true /\ line_at a target = None /\ external_at a target = Some (symbol_name b) /\
+  reporter_reason (symbol_name b) = None /\ symbol_name b <> "filc_optimized_access_check_fail".
+
+(** The generic adapter and the import thunk emit the same indirect
+    call, but only the thunk transfers control to an import and jumps
+    to its epilogue on return. *)
+Definition offered site b xs m pc u F :=
+  let k := address_of a (S pc) in let inner := invoke b xs m u k in
+  let child := call_machine inner in let args := site_args site in
+  resolved site b u /\ nth_error code pc = Some fast_line /\
+  (exists out, nth_error code (S pc) = Some (ins0 "jmp" [sym out])) /\ continuation F = k /\
+  limit child <= stack child + 2 * import_pop args + import_alloc args + 40 /\
+  wire F = args_of (callee b) /\ valid_context w F inner /\ entered F w inner.
+
+Definition registered_at thread inner F D :=
+  confined thread inner D /\ numbered_roots D w (call_machine inner) /\
+  (forall x, private D x -> forall n g flag, data_cache w n = Some (g,flag) ->
+    x < address g \/ address g+16 <= x) /\
+  typed D w (kept F) (call_memory inner) (readonly F) (call_machine inner) /\
+  separated D (kept F) (call_memory inner) (arrays F).
+
+(** Each call can save different words, so we ask the callee to protect
+    just the words this thread's suspended callers registered outside
+    the space they lent it. A normal return advances the caller's IR.
+    If the runtime stops instead, it must report an allowed exception.
+    The absence of a next step alone does not count as a stop. *)
+Definition honest_imports := forall site b xs m pc u F thread D,
+  offered site b xs m pc u F ->
+  let k := address_of a (S pc) in let inner := invoke b xs m u k in
+  registered_at thread inner F D ->
+  match call_helper rt (symbol_name b) u with
+  | Some v => exists o m', delivered_with F (rebind w D) (environment b) inner k v o m' /\ E_safe ge site xs m o m'
+  | None => exists why, helper_stop rt (symbol_name b) u = Some why /\
+      runtime_exception (RuntimeStop (symbol_name b) why) u
+  end.
+
+Lemma unresolved : (forall n, table n = None) -> honest_imports.
+Proof. intros Empty site b xs m pc u F thread D [[Link _] _]. now rewrite Empty in Link. Qed.
+
+(** The callee proves what happens at each return. The linker must
+    still show that the helper runs that callee and that its IR obeys
+    the effect promised to the caller. *)
+Theorem from_callees :
+  (forall site b xs m pc u F thread D, offered site b xs m pc u F ->
+    let k := address_of a (S pc) in let inner := invoke b xs m u k in
+    registered_at thread inner F D ->
+    match call_helper rt (symbol_name b) u with
+    | Some v => exists other (dst : addresses rt other),
+        protects dst F (rebind w D) (environment b) inner /\ ends dst F inner (Procedure (Returned k)) v /\
+        forall o m', delivered_with F (rebind w D) (environment b) inner k v o m' -> E_safe ge site xs m o m'
+    | None => exists why, helper_stop rt (symbol_name b) u = Some why /\
+        runtime_exception (RuntimeStop (symbol_name b) why) u
+    end) -> honest_imports.
+Proof.
+  intros Link site b xs m pc u F thread D Entry. cbn zeta. intro Reg.
+  specialize (Link site b xs m pc u F thread D Entry Reg).
+  destruct (call_helper rt (symbol_name b) u) as [v|]; [|exact Link].
+  destruct Link as (other & dst & [_ Return] & Run & Effect).
+  destruct (proj2 (Return _ _ Run) _ eq_refl) as (o & m' & Post).
+  exists o,m'. split; [exact Post|now apply Effect].
+Qed.
+End Link.
+
+(** Each row names a function that the caller cannot resolve locally.
+    Its fast entry lies outside the caller's address map. All calls to
+    that name must agree with the callee on the signature and leave
+    enough stack for both argument packets and the callee's first check. *)
+Definition linked_imports w md {rt code} (a : addresses rt code) ge (table : imports) :=
+  (forall n b, table n = Some b ->
+    outside_name md n /\ find_fn ge n = None /\ lookup n (ge_globals ge) = None /\
+    is_free_name n = false /\ fn_name (callee b) = n /\
+    find_fn (environment b) n = Some (Semantics.Defined (callee b)) /\ variadic_func (callee b) = false /\
+    reporter_reason (symbol_name b) = None /\ symbol_name b <> "filc_optimized_access_check_fail" /\
+    exists sig entry, fast_object w n = Some (sig,entry) /\ symbol_name b = impl_symbol sig (name_text n) /\
+      line_at a entry = None /\ external_at a entry = Some (symbol_name b)) /\
+  forall n f block d args, outside_name md n -> In (IFunc f) md -> In block (fn_blocks f) ->
+    In (Call d (Global n) args) (b_insts block) -> exists b sig entry,
+    table n = Some b /\ Abi.call_signature d args = Some sig /\ fast_object w n = Some (sig,entry) /\
+    fn_ret (callee b) = Abi.result_ret d /\ map fst (fn_params (callee b)) = map arg_class args /\
+    let dst := ge_module (environment b) in In (IFunc (callee b)) dst /\ exists spec,
+      function_interface (Abi.module_symbols dst) (callee b) = Some spec /\ symbol spec = symbol_name b /\
+      2 * import_pop args + import_alloc args + 24 + Amd64AuditWorld.stack_depth (bounds spec) <= stack_slack.
+
+Definition links w table rt code (a : addresses rt code) md ge :=
+  linked_imports w md a ge table /\ honest_imports w rt a ge table.
+
+Lemma no_imports w rt code (a : addresses rt code) md ge :
+  (forall n, ~ outside_name md n) -> links w (fun _ => None) rt code a md ge.
+Proof.
+  intro Closed. split; [split; [discriminate|intros n f block d args Site; exact (False_rect _ (Closed n Site))]|].
+  apply unresolved. reflexivity.
+Qed.

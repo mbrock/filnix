@@ -979,8 +979,13 @@ Record ready (w : world) md c : Prop := {
     0 <= ptr_addr p < 2^64 -> mapped t = mapped v ->
     (forall x, bytes t x = write_at S64 (write_at S64 (bytes v) (arrays b + (a-b)) lw) a (ptr_addr p) x) ->
     represents_memory w t (store_aux (store_bytes m a 8 (ptr_addr p)) a (ptr_cap p)) /\
-    lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
-  accepts_site : forall rt code (addrs : line_addresses rt code) pc l name v m,
+    lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c))
+}.
+
+(** The runtime chooses which calls it accepts. Each helper call that
+    the processor reaches under this link must meet that contract and
+    borrow only storage that the caller holds. *)
+Definition sites_for w md c {rt code} (addrs : line_addresses rt code) := forall pc l name v m,
     honest w rt -> compiles_to_amd64 md code -> returns_outside addrs c ->
     amd64_reaches addrs c pc v -> nth_error code pc = Some l ->
     ((local_call code l = None /\ helper_form l = ins0 "call" [plt name]) \/
@@ -988,8 +993,10 @@ Record ready (w : world) md c : Prop := {
         let p := effective_address a v in accessible S64 p v = true /\
         line_at addrs (word_at v p) = None /\ external_at addrs (word_at v p) = Some name)) ->
     represents_memory w v m -> site (call_machine c) name v ->
-    coherent v (lock_state w (bytes v) (tls (call_machine c))) -> valid_call w name v /\ borrows w c name v
-}.
+    coherent v (lock_state w (bytes v) (tls (call_machine c))) -> valid_call w name v /\ borrows w c name v.
+
+Definition ready_at_link w md c {rt code} (a : line_addresses rt code) := ready w md c /\ sites_for w md c a.
+Definition ready_all w md c := ready w md c /\ forall rt code (a : line_addresses rt code), sites_for w md c a.
 
 Lemma initial_packet w md c : ready w md c -> exists K ro, public_packet w c K ro.
 Proof.
@@ -1537,6 +1544,11 @@ Proof.
     split; [exact (arena_store _ _ _ _ _ _ _ _ Old Found Lo Hi Map Write)|reflexivity].
   - intros v t mem K ro arrays b obj a p lw Old Heap Keep Found _ _ NZ.
     contradiction (NZ (arena_no_array _ _ _ _ _ _ _ Old Heap Keep Found)).
+Qed.
+
+Lemma arena_all : ready_all arena_world md c.
+Proof.
+  split; [exact arena_ready|].
   - intros rt code addrs pc l name v mem _ (outputs & Build & Eq & _) Outside Reach Here Actual _ _ _.
     assert (Code : code = listing).
     { rewrite Eq. change (Amd64AuditCompiler.output_lines outputs =

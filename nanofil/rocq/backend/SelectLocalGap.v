@@ -35,9 +35,9 @@ Definition request := mkFunctionCall (symbol spec) f [] dirty s.
 
 (** The caller gives the function no pointers. Its state therefore
     needs no heap objects, and no object constrains the unused bytes. *)
-Example admitted_call : SelectRuntime.ready model md request.
+Example admitted_call : SelectRuntime.ready_all model md request.
 Proof.
-  pose proof ready_function_argument as Old. constructor.
+  pose proof (proj1 ready_function_argument) as Old. split; [constructor|].
   - apply ready_admitted. split; [|split; [constructor|]].
     2: { intros x i [E|[]] Found. injection E as <-.
          change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }

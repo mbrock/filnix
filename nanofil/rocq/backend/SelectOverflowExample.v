@@ -67,9 +67,9 @@ Qed.
 
 (** To make the stack check fail, we move the caller's stack pointer
     closer to the limit. We leave the heap and the thread record alone. *)
-Example admitted_now : SelectRuntime.ready arena_world md request.
+Example admitted_now : SelectRuntime.ready_all arena_world md request.
 Proof.
-  pose proof arena_ready as Old. constructor.
+  pose proof arena_ready as Old. split; [constructor|].
   - split; [|exact (proj2 (initial_call _ _ _ Old))].
     split; [now left|]. exists spec,(Amd64AuditWorld.World short_stack m (fun _ => false) (fun _ => CNone)).
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].

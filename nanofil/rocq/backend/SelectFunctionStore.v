@@ -234,13 +234,13 @@ Qed.
 
 Example stores_correct w f : In f [pass;through;same] ->
   let md := [IFunc f] in exists asm, compiles_to_amd64 md asm /\
-    memory_safe (honest w) (ready w) FileCall.owned md asm /\
-    preserves_outcomes (honest w) (ready w) (FileCall.result (function_lower w)) md asm.
+    SelectFamilies.closed_safe w md asm /\ SelectFamilies.closed_outcomes w md asm.
 Proof.
   intros Cases md. destruct (stores_covered f Cases) as (Valid & _ & Covered).
   set (os := match force_pieces (module_code_allocated md) with Some pieces => pieces | None => [] end).
   assert (Built : compiles_to_amd64 md (output_lines os)).
   { exists os. destruct Cases as [<-|[<-|[<-|[]]]]; vm_compute; now repeat split. }
   exists (output_lines os). split; [exact Built|].
-  split; [apply SelectFamilies.safe|apply SelectFamilies.outcomes]; assumption.
+  split; [apply SelectFamilies.safe_all|apply SelectFamilies.outcomes_all]; try assumption;
+    destruct Cases as [<-|[<-|[<-|[]]]]; SelectFamilies.closed_calls.
 Qed.

@@ -18,7 +18,7 @@ Local Open Scope Z_scope.
     itself needs permission to save the return address. *)
 Theorem helper_line {functions : FileCall.table} w md {rt code} (a : addresses rt code) hs ge lo cut rep c l pc v name :
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
-  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c ->
+  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
   amd64_reaches a c pc v -> nth_error code pc = Some (ins0 "call" [plt name]) ->
   SelectExternal.runtime_name name = true -> ~ reporter name -> SelectRuntime.site (call_machine c) name v ->
   represents_memory w v (lc_mem l) -> coherent v (lock_state w (bytes v) (tls (call_machine c))) ->
@@ -29,7 +29,7 @@ Theorem helper_line {functions : FileCall.table} w md {rt code} (a : addresses r
 Proof.
   intros run Ready H Comp Out Reach Here Runtime Ordinary Site Hist Lock Stop Return.
   pose proof (SelectExternal.compiled_external md code name Comp Runtime) as External.
-  destruct (call_loan _ _ _ a _ _ _ _ Ready H Comp Out Reach Here Runtime Hist Site Lock) as [Valid Loan].
+  destruct (call_loan _ _ _ a _ _ _ _ H Comp Out Reach Here Runtime Hist Site Lock) as [Valid Loan].
   assert (Other : name <> "filc_optimized_access_check_fail") by (intro E; apply Ordinary; subst; unfold reporter; simpl; auto).
   assert (No : reporter_reason name = None).
   { unfold reporter_reason. repeat match goal with |- context [if String.eqb name ?s then _ else _] =>

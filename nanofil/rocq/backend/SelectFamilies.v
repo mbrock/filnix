@@ -26,7 +26,7 @@ From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
 From Backend Require SelectAllocForm SelectAllocRun SelectOutermost SelectWideReturn SelectLifetime.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect SelectReservation.
 From Backend Require SelectTransmit.
-From Backend Require SelectResult.
+From Backend Require SelectResult SelectImport.
 From Backend Require Import Amd64Checks Text.
 From Backend Require SelectFastSource SelectFastForm SelectFastWindow SelectFastTarget SelectFastPrefix SelectFastInvoke
   SelectFastStep SelectFunctionGet SelectAuxSlot.
@@ -1052,14 +1052,14 @@ Proof.
            destruct (scalar_at x (call_machine c) st locals [] (b_label b) [] (JRet src) m fuel u half (if half then Single else Double) src
              ltac:(destruct half; reflexivity) X Input (fun n d _ => Slot n _ d) ltac:(intros t ->; now left) State Reads) as [y Value].
            pose proof (SelectWideReturn.floating (functions:=SelectRuntime.function_lower w) md c a ge lo (context x) (fn x) st locals (b_label b) m fuel u
-             Area Frame Entry Outside Heap xs half src y Free Sig Value Skip) as Run. destruct half; exact Run.
+             Area Frame Entry (proj1 Outside) Heap xs half src y Free Sig Value Skip) as Run. destruct half; exact Run.
          - rewrite Ret in Reads,Skip |- *.
            destruct (input_at x (call_machine c) st locals [] (b_label b) [] (JRets [v;z]) m fuel u false v X A
              (fun n d _ => Slot n L d) ltac:(intros t ->; now left) State Reads) as [y Left].
            destruct (input_at x (call_machine c) st locals [] (b_label b) [] (JRets [v;z]) m fuel u false z X B0
              (fun n d _ => Slot n L d) ltac:(intros t ->; destruct v; cbn; auto) State Reads) as [y' Right].
            exact (SelectWideReturn.longs md c a ge lo (context x) (fn x) st locals (b_label b) m fuel u
-             Area Frame Entry Outside Heap xs v z y y' Free Sig Left Right Skip). }
+             Area Frame Entry (proj1 Outside) Heap xs v z y y' Free Sig Left Right Skip). }
     assert (Code : emitted x = rejump_lines (context x) (b_label b) None (EJumpPlain q)).
     { unfold emitted. rewrite Act,Jump, <- Name. destruct (exit_jump _ _ _ _ _ J Form)
         as [[-> _]|[(src & -> & _)|(half & src & -> & _)]]; reflexivity. }
@@ -1134,7 +1134,7 @@ Proof.
     + assert (Signature : fn_ret (call_function c) = RVoid).
       { rewrite Entry. unfold exit_ok in Form. destruct (fn_ret (fn x)); discriminate || reflexivity. }
       rewrite Void in Skip |- *. exact (void_return md c a ge lo (context x) (fn x) st locals (b_label b) m fuel u xs Free
-        (ex_intro _ _ (conj P R)) Area Signature Outside Skip Heap).
+        (ex_intro _ _ (conj P R)) Area Signature (proj1 Outside) Skip Heap).
     + rewrite Ret in Path,Skip |- *.
       assert (Live : reached md ge c (at_inst (fn x) st locals [] (b_label b) [] (JRet src) m fuel)).
       { destruct Path as (t & init & first & Neg & Start & Reach). exists t,init,first.
@@ -1146,7 +1146,7 @@ Proof.
         (Typed _ _ Ready Live) ltac:(intros nm ->; now left)) as (addr & lw & cap & Pair & Value & _ & Root).
       specialize (Value ge). specialize (Root K ro Current).
       refine (pair_exit md c a ge lo (context x) (fn x) st locals (b_label b) m fuel u src addr lw cap xs K ro arrays Free
-        Area _ Entry RetType Pair Value Skip Outside (SelectRetained.objects_at _ _ _ _ _ _ _ _ Kept) _ _).
+        Area _ Entry RetType Pair Value Skip (proj1 Outside) (SelectRetained.objects_at _ _ _ _ _ _ _ _ Kept) _ _).
       3: { destruct Root as [Root|(name & -> & Pin & _)]; [|exact Pin].
            destruct Root as [[Root _]|(root_base & root_obj & _ & _ & _ & -> & _)];
              [destruct Root as [|root_base root_obj root_found]; [exact I|]|]; unfold Amd64Checks.object_cap; destruct (ro root_base); exact I. }
@@ -1165,7 +1165,7 @@ Proof.
       destruct (integer_at x (call_machine c) st locals [] (b_label b) [] (JRet src) m fuel u half src X Input Slot
         ltac:(intros v ->; now left) State (Typed _ _ Ready Live)) as [z Value].
       exact (scalar_return md c a ge lo (context x) (fn x) st locals (b_label b) m fuel u src z half xs Free
-        (ex_intro _ _ (conj P R)) Area Entry RetType Outside Value Skip Heap).
+        (ex_intro _ _ (conj P R)) Area Entry RetType (proj1 Outside) Value Skip Heap).
   - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction. destruct Match as [-> _]. now elim (fresh_cut _ X).
 Qed.
 
@@ -2464,7 +2464,8 @@ Proof.
         split; [discriminate|exact (register_shim _ _ _ _ Fixed NoStack Lower H)].
 Qed.
 Theorem simulation : plain_module md -> no_dropped_reads md -> environment_of md rt ge -> SelectRuntime.honest w rt ->
-  family_sound family (SelectRuntime.ready w) FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) md os a hs ge settled.
+  family_sound family (SelectRuntime.ready w) FileCall.owned (FileCall.result (SelectRuntime.function_lower w))
+    (fun _ _ addr program c => SelectRuntime.sites_for w program c addr) md os a hs ge settled.
 Proof.
   intros Plain Keep Env Honest.
   constructor.
@@ -2551,10 +2552,12 @@ End Simulation.
 (** The entry conditions give the IR its initial argument bounds.
     Typing along the original run then constrains only live operands,
     leaving dead names free to share a register with the result. *)
-Theorem sound w md : SelectDriver.sound family (SelectRuntime.honest w) (SelectRuntime.ready w)
-  FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) md.
+Definition sites w rt code (a : addresses rt code) md c := SelectRuntime.sites_for w md c a.
+
+Theorem sound w table md : SelectDriver.sound family (SelectRuntime.honest w) (SelectRuntime.ready w)
+  FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) (SelectImport.links w table) (sites w) md.
 Proof.
-  intros os rt a hs ge Valid (Plain & Reads & All) Built Unique Env Honest. exists (settled w md os a ge).
+  intros os rt a hs ge Valid (Plain & Reads & All) Built Unique Env Honest Link. exists (settled w md os a ge).
   apply simulation; try assumption. intros c l Ready (fuel & init & first & Neg & Start & Reach).
   destruct Env as [Env _].
   exact (SelectTyped.open_operands md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Env)
@@ -2562,20 +2565,46 @@ Proof.
     (SelectTyped.typed_call w md Valid ge c fuel init first Env Ready Neg Start) l Reach).
 Qed.
 
-Theorem safe w md code : validated md -> covered family md -> compiles_to_amd64 md code ->
-  memory_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned md code.
+Theorem safe w table md code : validated md -> covered family md -> compiles_to_amd64 md code ->
+  memory_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned (SelectImport.links w table) (sites w) md code.
 Proof.
-  exact (SelectDriver.safe _ _ _ _ _ (sound w) md code).
+  exact (SelectDriver.safe _ _ _ _ _ _ _ (sound w table) md code).
 Qed.
 
 (** When the IR returns a function pointer, the processor must return
     the lower that the caller's table assigns to that same function. *)
-Theorem outcomes w md code : validated md -> covered family md -> compiles_to_amd64 md code ->
-  preserves_outcomes (SelectRuntime.honest w) (SelectRuntime.ready w) (FileCall.result (SelectRuntime.function_lower w)) md code.
+Theorem outcomes w table md code : validated md -> covered family md -> compiles_to_amd64 md code ->
+  preserves_outcomes (SelectRuntime.honest w) (SelectRuntime.ready w) (FileCall.result (SelectRuntime.function_lower w))
+    (SelectImport.links w table) (sites w) md code.
 Proof.
   exact (partial_correctness (covered family) (SelectRuntime.honest w) (SelectRuntime.ready w)
-    FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) (fun _ H => conj (proj1 H) (proj1 (proj2 H)))
-    (fun program => driver _ _ _ _ _ program (sound w program)) md code).
+    FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) (SelectImport.links w table) (sites w)
+    (fun _ H => conj (proj1 H) (proj1 (proj2 H)))
+    (fun program => driver _ _ _ _ _ _ _ program (sound w table program)) md code).
+Qed.
+
+(** A program without imports needs no table. If the runtime accepts
+    the calls under every link, we can specialize that promise to the
+    address map of this execution. *)
+Definition closed_safe w := memory_safe (SelectRuntime.honest w) (SelectRuntime.ready_all w) FileCall.owned
+  (fun _ _ _ _ _ => True) (fun _ _ _ _ _ => True).
+Definition closed_outcomes w := preserves_outcomes (SelectRuntime.honest w) (SelectRuntime.ready_all w)
+  (FileCall.result (SelectRuntime.function_lower w)) (fun _ _ _ _ _ => True) (fun _ _ _ _ _ => True).
+
+Corollary safe_all w md code : (forall n, ~ SelectRuntime.outside_name md n) ->
+  validated md -> covered family md -> compiles_to_amd64 md code -> closed_safe w md code.
+Proof.
+  intros Closed V C B rt a ge c pc u Honest Env _ (Member & [Ready All] & Outside) _.
+  exact (safe w _ md code V C B rt a ge c pc u Honest Env (SelectImport.no_imports _ _ _ _ _ _ Closed)
+    (conj Member (conj Ready Outside)) (All rt code a)).
+Qed.
+
+Corollary outcomes_all w md code : (forall n, ~ SelectRuntime.outside_name md n) ->
+  validated md -> covered family md -> compiles_to_amd64 md code -> closed_outcomes w md code.
+Proof.
+  intros Closed V C B rt a ge c why u Honest Env _ (Member & [Ready All] & Outside) _.
+  exact (outcomes w _ md code V C B rt a ge c why u Honest Env (SelectImport.no_imports _ _ _ _ _ _ Closed)
+    (conj Member (conj Ready Outside)) (All rt code a)).
 Qed.
 
 Example gate_covered : covered family SelectGate.md.
@@ -2770,14 +2799,19 @@ Qed.
 Definition chain_output := Eval vm_compute in
   match force_pieces (module_code_allocated chain_calls) with Some os => os | None => [] end.
 
-Example chain_correct w :
-  memory_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned chain_calls (output_lines chain_output) /\
-  preserves_outcomes (SelectRuntime.honest w) (SelectRuntime.ready w) (FileCall.result (SelectRuntime.function_lower w)) chain_calls (output_lines chain_output).
+Ltac closed_calls :=
+  intros n ((f & b & d & args & Member & Block & Inst) & Missing & _);
+  repeat (destruct Member as [Member|Member]; [injection Member as <-|]); try contradiction;
+  repeat (destruct Block as [<-|Block]; [|]); try contradiction;
+  repeat (destruct Inst as [Eq|Inst]; [try discriminate; injection Eq as _ <- _; discriminate|]); contradiction.
+
+Example chain_correct w : closed_safe w chain_calls (output_lines chain_output) /\
+  closed_outcomes w chain_calls (output_lines chain_output).
 Proof.
   assert (Valid : validated chain_calls) by (vm_compute; reflexivity).
   assert (Built : compiles_to_amd64 chain_calls (output_lines chain_output)).
   { exists chain_output. vm_compute. now repeat split. }
-  split; [apply safe|apply outcomes]; try assumption; exact (proj2 chain_covered).
+  split; [apply safe_all|apply outcomes_all]; try assumption; [closed_calls|exact (proj2 chain_covered)|closed_calls|exact (proj2 chain_covered)].
 Qed.
 
 (** Clearing a pointer writes zero to the address and clears its
@@ -2798,14 +2832,13 @@ Qed.
 Definition clear_output := Eval vm_compute in
   match force_pieces (module_code_allocated clear_pointer) with Some os => os | None => [] end.
 
-Example clear_correct w :
-  memory_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned clear_pointer (output_lines clear_output) /\
-  preserves_outcomes (SelectRuntime.honest w) (SelectRuntime.ready w) (FileCall.result (SelectRuntime.function_lower w)) clear_pointer (output_lines clear_output).
+Example clear_correct w : closed_safe w clear_pointer (output_lines clear_output) /\
+  closed_outcomes w clear_pointer (output_lines clear_output).
 Proof.
   assert (Valid : validated clear_pointer) by (vm_compute; reflexivity).
   assert (Built : compiles_to_amd64 clear_pointer (output_lines clear_output)).
   { exists clear_output. vm_compute. now repeat split. }
-  split; [apply safe|apply outcomes]; try assumption; exact (proj2 clear_covered).
+  split; [apply safe_all|apply outcomes_all]; try assumption; [closed_calls|exact (proj2 clear_covered)|closed_calls|exact (proj2 clear_covered)].
 Qed.
 
 (** Every iteration needs the pointer that the caller supplied.
@@ -2827,9 +2860,9 @@ Qed.
 Definition hold_output := Eval vm_compute in
   match force_pieces (module_code_allocated hold) with Some os => os | None => [] end.
 
-Example hold_safe w : memory_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned hold (output_lines hold_output).
+Example hold_safe w : closed_safe w hold (output_lines hold_output).
 Proof.
-  apply safe.
+  apply safe_all; [closed_calls| | |].
   - vm_compute. reflexivity.
   - exact (proj2 hold_covered).
   - exists hold_output. vm_compute. now repeat split.
@@ -2915,10 +2948,9 @@ Qed.
 Definition diamond_output := Eval vm_compute in
   match force_pieces (module_code_allocated diamond) with Some os => os | None => [] end.
 
-Example diamond_safe w :
-  memory_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned diamond (output_lines diamond_output).
+Example diamond_safe w : closed_safe w diamond (output_lines diamond_output).
 Proof.
-  apply safe.
+  apply safe_all; [closed_calls| | |].
   - vm_compute. reflexivity.
   - exact (proj2 diamond_covered).
   - exists diamond_output. vm_compute. now repeat split.
@@ -2945,10 +2977,9 @@ Qed.
 Definition fork_output := Eval vm_compute in
   match force_pieces (module_code_allocated fork) with Some os => os | None => [] end.
 
-Example fork_safe w :
-  memory_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned fork (output_lines fork_output).
+Example fork_safe w : closed_safe w fork (output_lines fork_output).
 Proof.
-  apply safe; [exact (proj1 fork_covered)|exact (proj2 (proj2 fork_covered))|].
+  apply safe_all; [closed_calls|exact (proj1 fork_covered)|exact (proj2 (proj2 fork_covered))|].
   exists fork_output. vm_compute. now repeat split.
 Qed.
 
@@ -2980,10 +3011,9 @@ Qed.
 Definition empty_output := Eval vm_compute in
   match force_pieces (module_code_allocated empty_entry) with Some os => os | None => [] end.
 
-Example empty_entry_safe w :
-  memory_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned empty_entry (output_lines empty_output).
+Example empty_entry_safe w : closed_safe w empty_entry (output_lines empty_output).
 Proof.
-  apply safe.
+  apply safe_all; [closed_calls| | |].
   - vm_compute. reflexivity.
   - exact empty_entry_covered.
   - exists empty_output. vm_compute. now repeat split.

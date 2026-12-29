@@ -39,8 +39,9 @@ Definition env := mkGenv md [] (fun _ _ => None).
 Definition image x := match x with
   | 4081 | 4089 => 16 | 4094 => 131 | 4096 => 1 | 4097 => 32 | 4112 => 135
   | 32769 => 117 | 36609 => 132 | _ => bytes ArenaEntry.s x end.
-Definition s := mkMachine (fun r => match r with RDX => 7 | _ => regs ArenaEntry.s r end)
+Definition state x := mkMachine (fun r => match r with RDX => x | _ => regs ArenaEntry.s r end)
   (fun _ => false) image (fun _ => true).
+Definition s := state 7.
 Definition request := mkFunctionCall (symbol spec) outer [WInt 7] ArenaEntry.m s.
 Definition fixed x := 32 <= x < 36 \/ 4080 <= x < 4120.
 Definition history v m := m_regions m = [] /\ forall x, fixed x -> bytes v x = image x /\ mapped v x = true.
@@ -130,22 +131,25 @@ Proof.
   destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Bad|[]]. discriminate.
 Qed.
 
-Lemma ready_outer : SelectRuntime.ready model md request.
+Definition zero := state 0.
+
+Lemma outer_entry (invoke : bool) : SelectRuntime.ready model md
+  (mkFunctionCall (symbol spec) outer [WInt (if invoke then 0 else 7)] ArenaEntry.m (state (if invoke then 0 else 7))).
 Proof.
   constructor.
-  - apply ready_admitted. split; [|split; [constructor; [reflexivity|constructor]|]].
+  - apply ready_admitted. split; [|split; [constructor; [destruct invoke; reflexivity|constructor]|]].
     2: { intros g i [E|[]] Found. injection E as <-.
          change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }
-    split; [now left|]. exists spec,(Amd64AuditWorld.World s ArenaEntry.m (fun _ => false) (fun _ => CNone)).
+    split; [now left|]. exists spec,(Amd64AuditWorld.World (state (if invoke then 0 else 7)) ArenaEntry.m (fun _ => false) (fun _ => CNone)).
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
-    split; [|split; [reflexivity|split; [intros i [Bad|[]]; discriminate|now split]]].
+    split; [|split; [reflexivity|split; [intros i [Bad|[]]; discriminate|destruct invoke; now split]]].
     split.
     + constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|left; vm_compute; easy|intros r Bad; contradiction].
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split.
       { apply no_frames; [reflexivity|intros b obj Bad; contradiction]. }
-      split; [unfold public_packet; cbn zeta; apply paired_one; reflexivity|].
+      split; [unfold public_packet; cbn zeta; apply paired_one; destruct invoke; reflexivity|].
       split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
       split.
       { intros f [E|[]] which Kind. injection E as Eq. subst f.
@@ -178,6 +182,11 @@ Proof.
     + rewrite B,M. exact (Keep x Fix).
   - intros v t m K ro arr b obj a z value [Region _] _ _ Found. rewrite Region in Found. discriminate.
   - intros v t m K ro arr b obj a p lw [Region _] _ _ Found. rewrite Region in Found. discriminate.
+Qed.
+
+Lemma ready_outer : SelectRuntime.ready_all model md request.
+Proof.
+  split; [exact (outer_entry false)|].
   - intros r listing a pc l name v mem _ (outputs & Build & Eq & _) Outside Reach Here Actual _ _ _.
     assert (Code : listing = code).
     { rewrite Eq. change (output_lines outputs = match force_pieces (module_code_allocated md) with
@@ -194,7 +203,6 @@ From Backend Require SelectStubGetter.
 (** Zero takes the branch that saves the argument across the getter.
     The thunk must reload that argument and the function object before
     it can transfer control to the address in the object. *)
-Definition zero := set_reg S64 RDX 0 s.
 Definition fallback (_ : string) (_ : machine) : option machine := None.
 Fixpoint run (n pc : nat) (v : machine) : option (nat * machine) :=
   match n with
@@ -207,7 +215,7 @@ Fixpoint run (n pc : nat) (v : machine) : option (nat * machine) :=
   end.
 
 Definition before := match run 29 5 zero with Some (_,v) => v | None => zero end.
-Example transfer : SelectRuntime.ready model md request /\ honest model (runtime fallback) /\
+Example transfer : SelectRuntime.ready_all model md request /\ honest model (runtime fallback) /\
   ge_globals env = [] /\ SelectStubGetter.accepts md code RefStrong inner = true /\
   option_map fst (run 29 5 zero) = Some 145%nat /\ imported model inner = true /\ function_lower model inner = Some 4096 /\
   represents_memory model before ArenaEntry.m /\ stack before mod 16 = 0 /\ 8 <= stack before /\

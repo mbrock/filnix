@@ -1,0 +1,13 @@
+<block id="b-2026-12-29-gimso-import-link" kind="milestone" actor="T-01a2bcf6-1e64-7455-8a0d-cf263d4874d1" created="2026-12-29T07:31:15Z">
+  <title>Moving the caller can turn an imported call into a local one</title>
+  <about path="nanofil/rocq/backend/SelectLinkExample.v" symbol="imported_return"/>
+  <about path="nanofil/rocq/backend/SelectImport.v" symbol="linked_imports"/>
+  <tag name="formal"/>
+  <tag name="nanofil"/>
+  <p>In a small AMD64 example, <code>outer(0)</code> calls <code>inner</code> in another file. The caller looks up a function object and reads the address 8193 from it. Where will the processor go?</p>
+  <p>The answer depends on where the loader put the caller. If the caller starts at 8125, address 8193 names line 68 of its own code. The processor would jump to a local adapter. The import contract therefore checks the address against the same map the processor uses to fetch instructions.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>At its original address, <code>outer</code> calls the other file and returns 9. At 8125, the check rejects the call because the two addresses collide.</p>
+  </claim>
+  <p>This example follows one execution. We still have to prove that the compiler saves the right arguments and resumes the right caller for every such call.</p>
+</block>

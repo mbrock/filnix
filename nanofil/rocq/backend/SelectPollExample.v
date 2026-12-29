@@ -100,7 +100,7 @@ Proof.
     assert (i = 0) by lia. subst i. exfalso. apply Nonzero. now rewrite <- Word.
 Qed.
 
-Lemma loop_ready : ready arena_world program c.
+Lemma loop_ready : ready_all arena_world program c.
 Proof.
   assert (Above : above_arena s) by (vm_compute; easy).
   assert (Hist : arena_history s ArenaEntry.m).
@@ -108,7 +108,7 @@ Proof.
     intros x Range. unfold s. cbn [set_bytes bytes mapped].
     repeat match goal with |- context [if x =? ?y then _ else _] => destruct (Z.eqb_spec x y); [lia|] end.
     exact (arena_storage _ _ (initial_history _ _ _ arena_ready) x Range). }
-  constructor.
+  split; [constructor|].
   - apply ready_admitted. split; [|split; [constructor|]].
     2: { intros g i [E|[]] Found. injection E as <-.
          change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }
@@ -215,7 +215,7 @@ Qed.
 (** The frame starts at 131360, above the thread at 128. We inspect the
     whole arena after the prologue rather than assuming that the
     prologue's stores missed it. *)
-Theorem reached_loan : ready arena_world program c /\ honest arena_world rt /\
+Theorem reached_loan : ready_all arena_world program c /\ honest arena_world rt /\
   exists v, amd64_reaches link c 23 v /\ nth_error code 23 = Some (ins0 "call" [plt poll_helper]) /\
     top v = 131360 /\ valid_call arena_world poll_helper v /\ borrows arena_world c poll_helper v /\
     call_helper rt poll_helper v = Some v /\ borrowed_storage arena_world c poll_helper v v /\
@@ -247,7 +247,7 @@ Proof.
     split; [left; exact Thread|]. right. right. right. right. left. reflexivity. }
   assert (Lock : coherent v released).
   { split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor]. }
-  destruct (accepts_site _ _ _ loop_ready rt code link 23 (ins0 "call" [plt poll_helper]) poll_helper v
+  destruct (proj2 loop_ready rt code link 23%nat (ins0 "call" [plt poll_helper]) poll_helper v
     ArenaEntry.m H compiled eq_refl Reach eq_refl (or_introl (conj eq_refl eq_refl)) Hist Site Lock) as [Valid Loan].
   exists v. split; [exact Reach|]. split; [reflexivity|]. split; [exact Top|].
   split; [exact Valid|]. split; [exact Loan|]. split; [reflexivity|].

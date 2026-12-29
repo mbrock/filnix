@@ -201,9 +201,9 @@ Proof.
 Qed.
 End Fast.
 
-Lemma ready_image : SelectRuntime.ready model pointer_branch c.
+Lemma ready_image : SelectRuntime.ready_all model pointer_branch c.
 Proof.
-  constructor.
+  split; [constructor|].
   - apply ready_admitted. split; [|split; [constructor; [reflexivity|constructor]|]].
     2: { intros x i [E|[]] Found. injection E as <-.
          change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }
@@ -285,5 +285,5 @@ Lemma fixed_header v m : history_for false v m -> function_header v 4096.
 Proof. apply image_header. Qed.
 Example linked_argument : honest model runtime.
 Proof. exact (linked_image false). Qed.
-Example ready_function_argument : SelectRuntime.ready model pointer_branch c.
+Example ready_function_argument : SelectRuntime.ready_all model pointer_branch c.
 Proof. exact (ready_image false). Qed.

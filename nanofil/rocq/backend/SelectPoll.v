@@ -172,14 +172,14 @@ Lemma lent_stack c x : limit (call_machine c) - stack_slack <= x < stack (call_m
 Proof. apply SelectRetained.lent_stack. Qed.
 
 Lemma call_loan w md c {rt code} (a : addresses rt code) pc name v m :
-  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c ->
+  honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
   amd64_reaches a c pc v -> nth_error code pc = Some (ins0 "call" [plt name]) ->
   SelectExternal.runtime_name name = true -> represents_memory w v m -> SelectRuntime.site (call_machine c) name v ->
   coherent v (lock_state w (bytes v) (tls (call_machine c))) -> valid_call w name v /\ borrows w c name v.
 Proof.
-  intros Ready H Comp Out Reach Here Runtime Hist Site Lock.
+  intros H Comp [Out Sites] Reach Here Runtime Hist Site Lock.
   pose proof (SelectExternal.compiled_external md code name Comp Runtime) as External.
-  eapply (accepts_site _ _ _ Ready); try eassumption. left. split; [exact External|reflexivity].
+  eapply Sites; try eassumption. left. split; [exact External|reflexivity].
 Qed.
 
 (** The active frame contributes the head. The suspended frames
@@ -257,7 +257,7 @@ Let s := call_machine c.
     two registers it can overwrite. *)
 Theorem slow_poll pc l pm rc entry links st K ro arrays v origin :
   let cx := rc_cx rc in let p := top v + 8 in
-  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c ->
+  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
   amd64_reaches a c pc v -> nth_error code pc = Some (ins0 "call" [plt poll_helper]) ->
   limit s <= stack v <= stack s -> stack v mod 16 = 0 ->
   chain md s (lc_callers l) entry v links -> protected pm rc entry v ->
@@ -279,7 +279,7 @@ Proof.
   assert (Thread : reg64_at v RDI = tls s) by (rewrite <- TLS; exact (proj1 Protect)).
   assert (Site : SelectRuntime.site s poll_helper v).
   { split; [exact Range|]. split; [exact Align|]. split; [now left|]. right. right. right. right. left. reflexivity. }
-  destruct (call_loan _ _ _ a _ _ _ _ Ready H Comp Out Reach Here eq_refl
+  destruct (call_loan _ _ _ a _ _ _ _ H Comp Out Reach Here eq_refl
     (history_at _ _ _ _ _ _ _ _ State) Site (locks_at _ _ _ _ _ _ _ _ State)) as [Valid Loan].
   split; [exact Valid|]. split; [exact Loan|]. intros t Call u.
   assert (Prefix : helper_prefix c v).
@@ -331,7 +331,7 @@ Theorem poll_edge {rt code} (a : addresses rt code) hs ge lo cut rep result c st
   let finish := (pc + List.length (rpollcheck cx block tag))%nat in
   let run := segment FileCall.owned result a hs ge lo cut rep c in
   lc_mem start = lc_mem l ->
-  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c ->
+  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
   amd64_reaches a c pc u -> placed_at code pc (rpollcheck cx block tag) ->
   (forall j, (pc < j < finish)%nat -> cut j = false) -> label_pc code (local_label cx block tag "poll") = Some finish ->
   slot cx KThread = Some d ->

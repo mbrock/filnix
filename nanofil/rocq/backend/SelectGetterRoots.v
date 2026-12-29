@@ -23,7 +23,7 @@ Theorem getter_roots {functions : FileCall.table} {rt os} (a : addresses rt (out
   let run := segment FileCall.owned (FileCall.result functions) a hs ge (layout_of md) (cuts os md) rep c in
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c ->
-  returns_outside a c -> (getter_ok md n = true \/ (function_ok md n = true /\ local_value md n)) ->
+  returns_outside a c /\ SelectRuntime.sites_for w md c a -> (getter_ok md n = true \/ (function_ok md n = true /\ local_value md n)) ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> SelectPollFrame.check pm rc = true ->
   active_frame w md os a c s l u -> backed c u -> retained_on w md c l u K ro arrays ->

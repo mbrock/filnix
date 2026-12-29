@@ -64,7 +64,7 @@ Qed.
 
 Lemma return_inside {functions : FileCall.table} pc resume entry u l next : (resume < List.length code)%nat ->
   caller_pc u = address_of a resume -> accessible S64 (stack u) u = true ->
-  stack u = stack entry -> limit s - 16 <= stack entry <= stack s ->
+  stack u = stack entry -> limit s - stack_slack <= stack entry <= stack s ->
   lreachable ge lo l next -> post (Some (Resume resume)) next (set_reg S64 RSP (stack entry + 8) u) ->
   fragment (FileCall.result functions) a c ge lo post [ins0 "ret" []] pc l u.
 Proof.
@@ -73,7 +73,7 @@ Proof.
     rewrite file_attempted_basic in Touch.
     change (Some (wrap S64 (stack u + 0),8,Read) = Some (p,n,r)) in Touch.
     rewrite Z.add_0_r, wrap_small in Touch by apply get_reg_range.
-    injection Touch as <- <- <-. left. left. fold s. unfold stack_slack. split; [lia|]. split; [lia|discriminate].
+    injection Touch as <- <- <-. left. left. fold s. split; [lia|]. split; [lia|discriminate].
   - intro h. rewrite pop_address by exact Readable.
     assert (Resolve : line_at a (caller_pc u) = Some resume) by (apply (resolve _ _ a); auto).
     rewrite Resolve, SP. exists next. split; [exact Reach|]. right. exists (Resume resume). now split.
@@ -586,7 +586,7 @@ Proof.
     + exact Top.
     + intros r CS. specialize (Regs r CS). destruct r; exact Regs.
     + eapply return_inside with (entry:=s) (next:=next) (resume:=resume);
-        [exact Bound| | |exact SP|fold s; lia|exact Return|exact Done].
+        [exact Bound| | |exact SP|fold s; unfold stack_slack; lia|exact Return|exact Done].
       * unfold caller_pc at 1. rewrite SP, <- Address. exact Word.
       * rewrite SP. exact RA.
 Qed.

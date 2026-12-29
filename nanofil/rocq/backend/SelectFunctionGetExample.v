@@ -97,9 +97,9 @@ Proof.
 Qed.
 End Path.
 
-Lemma ready_self : SelectRuntime.ready model md request.
+Lemma ready_self : SelectRuntime.ready_all model md request.
 Proof.
-  pose proof (ready_image true) as Old. constructor.
+  pose proof (proj1 (ready_image true)) as Old. split; [constructor|].
   - apply ready_admitted. split; [|split; [constructor|]].
     2: { intros x i [E|[]] Found. injection E as <-.
          change (Some interface_of_self = Some i) in Found. injection Found as <-. vm_compute. easy. }
@@ -146,7 +146,7 @@ Proof.
 Qed.
 
 Example linked_self : validated md /\ covered family md /\ compiles_to_amd64 md code /\
-  honest model runtime /\ SelectRuntime.ready model md request /\ environment_of md runtime env /\
+  honest model runtime /\ SelectRuntime.ready_all model md request /\ environment_of md runtime env /\
   local_value md target /\ function_check_res env (mkPtr 4096 (Fn target)) = Some ok.
 Proof.
   split; [vm_compute; reflexivity|]. split.

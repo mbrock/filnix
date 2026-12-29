@@ -81,12 +81,11 @@ Proof.
 Qed.
 
 Example roundtrip_correct w :
-  memory_safe (honest w) (SelectRuntime.ready w) FileCall.owned program (output_lines output) /\
-  preserves_outcomes (honest w) (SelectRuntime.ready w) (FileCall.result (SelectRuntime.function_lower w)) program (output_lines output).
+  closed_safe w program (output_lines output) /\ closed_outcomes w program (output_lines output).
 Proof.
   destruct roundtrip_covered as (Valid & Covered & _).
   assert (Built : compiles_to_amd64 program (output_lines output)) by (exists output; vm_compute; now repeat split).
-  split; [apply safe|apply outcomes]; assumption.
+  split; [apply safe_all|apply outcomes_all]; try assumption; closed_calls.
 Qed.
 
 Definition p := TAtom "p".

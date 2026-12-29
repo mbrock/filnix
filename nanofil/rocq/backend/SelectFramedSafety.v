@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditInterface Gimso SelectRep SelectRuntime
   SelectFile SelectDriver SelectHomes SelectFramed SelectContext SelectAdmission
   SelectProjection SelectPrefix.
-From Backend Require SelectWire SelectInv.
+From Backend Require SelectWire SelectInv SelectRetained.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -51,6 +51,17 @@ Proof.
   now rewrite Word.
 Qed.
 
+(** Each file adds its own suspended frames to the older registration.
+    The callee can use the argument area, so we exclude that loan from
+    the bytes it must preserve. *)
+Definition confined base c D := forall x, private D x ->
+  stack (call_machine c)+8 <= x < stack base+8 /\ ~ lent c x.
+
+Definition suspend md cs ls parent c D :=
+  let fresh := projection md cs ls (call_machine parent) (call_machine c) in
+  Footprint (fun x => private D x \/ (private fresh x /\ ~ lent c x))
+    (fun x cap => roots D x cap \/ roots fresh x cap).
+
 (** The IR reports the memory just before the final return. The caller
     sees that memory after the callee has released its own stack objects.
     The retained set may still contain the caller's stack objects. *)
@@ -63,7 +74,7 @@ Definition delivered_with F w ge c pc v o m := exists fr fuel ir K ro arrays,
   words_on w K m ro c pc v o /\
   retained w (outer F) m v K ro arrays /\ lock_state w (bytes v) (tls (outer F)) = released /\
   (forall x, loan F x -> mapped v x = mapped (outer F) x) /\ word_at v (tls (outer F)) = limit (outer F) /\
-  unchanged (saved F) (call_machine c) v /\ typed (saved F) w K m ro v /\ separated (saved F) K m arrays.
+  SelectRetained.holds (registered_frame w) w c m v K ro arrays.
 
 (** An import must use the same result and memory for the caller's IR
     step and the callee's return. A file on its own can hide both. *)
@@ -85,17 +96,17 @@ Definition framed_safety w md code := forall rt (a : addresses rt code) ge o ima
   honest w rt -> environment_of md rt ge -> static_link w md image floor -> outermost w o image floor ->
   outer F = call_machine o -> loan F = lent o ->
   (exists K, caller_roots w K (call_machine o) (call_memory o)) ->
-  file_sites w md o -> returns_outside a o ->
+  sites_for w md o a -> returns_outside a o ->
   (forall j, label_pc code (call_label c) = Some j -> amd64_reaches a o j (call_machine c)) ->
   target md F c -> valid_context w F c -> entered F w c -> protects a F w ge c.
 
 Lemma first_call w md rt code (a : addresses rt code) ge c : framed_safety w md code ->
-  honest w rt -> environment_of md rt ge -> prepared (ready w) md a c ->
+  honest w rt -> environment_of md rt ge -> prepared (ready w) md a c -> sites_for w md c a ->
   exists F, line_at a (continuation F) = None /\ protects a F w ge c.
 Proof.
-  intros Safe Honest Env Call. pose proof (proj1 (proj2 Call)) as Ready.
+  intros Safe Honest Env Call Sites. pose proof (proj1 (proj2 Call)) as Ready.
   destruct (prepared_entered _ _ _ _ _ _ Honest Call) as
-    [(Static & Outer & Sites & Member & Fixed & (spec & Plan & Label & Room) & K & ro & Roots & Enter) Outside].
+    [(Static & Outer & Member & Fixed & (spec & Plan & Label & Room) & K & ro & Roots & Enter) Outside].
   exists (initial_context c K ro). split; [exact Outside|].
   eapply Safe; [exact Honest|exact Env|exact Static|exact Outer|reflexivity|reflexivity|now exists K|
     exact Sites|exact Outside| | | |exact Enter].
@@ -106,14 +117,15 @@ Proof.
 Qed.
 
 Theorem outer_contract w md code : framed_safety w md code ->
-  memory_safe (honest w) (ready w) FileCall.owned md code /\
-  preserves_outcomes (honest w) (ready w) (FileCall.result (function_lower w)) md code.
+  memory_safe (honest w) (ready w) FileCall.owned (fun _ _ _ _ _ => True) (fun _ _ a md c => sites_for w md c a) md code /\
+  preserves_outcomes (honest w) (ready w) (FileCall.result (function_lower w))
+    (fun _ _ _ _ _ => True) (fun _ _ a md c => sites_for w md c a) md code.
 Proof.
   intro Safe. split.
-  - intros rt a ge c pc v Honest Env Call (hs & tick & Run).
-    destruct (first_call _ _ _ _ _ _ _ Safe Honest Env Call) as (F & Outside & Access & _).
+  - intros rt a ge c pc v Honest Env _ Call Sites (hs & tick & Run).
+    destruct (first_call _ _ _ _ _ _ _ Safe Honest Env Call Sites) as (F & Outside & Access & _).
     exact (Access hs tick pc v (external_prefix a F c Outside hs tick pc v Run)).
-  - intros rt a ge c why v Honest Env Call Stop.
-    destruct (first_call _ _ _ _ _ _ _ Safe Honest Env Call) as (F & Outside & _ & End).
+  - intros rt a ge c why v Honest Env _ Call Sites Stop.
+    destruct (first_call _ _ _ _ _ _ _ Safe Honest Env Call Sites) as (F & Outside & _ & End).
     exact (proj1 (End why v (proj2 (external_ends a F c Outside why v) Stop))).
 Qed.

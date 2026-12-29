@@ -1,0 +1,119 @@
+(** The imported function returns its result in registers. We bind
+    that value in the caller's IR and check the moves that install it
+    in the caller's own registers and stack slots. *)
+
+From Stdlib Require Import List ZArith Lia Relations.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance Steps Single ExternalMachine.
+From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine
+  Amd64Step Amd64Flow Amd64Procedure Amd64Asm Amd64File Amd64AllocatedHome Amd64StaticUsesLines
+  Located LocatedAllocation Gimso SelectRep SelectFragment SelectMoves SelectReturn SelectCall SelectStack
+  SelectFlight SelectResult SelectDriver SelectInvoke OpenIR OpenLocated.
+From Backend Require SelectLet LocatedCuts LocatedNeed.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Definition resume_frame_at site lf st := mkLFrame (lf_fn lf) st (lf_locals lf) None
+  (Exec (site_label site) (site_rest site) (site_jump site)).
+
+Section ImportResult.
+Context (E : effect) (md : Syntax.module) (ge : genv) (l : lconfig) (site : call_site)
+  (xs : list Values.word) (m : Memory.mem) (v : machine).
+Let lo := layout_of md.
+Let lf := lc_frame l.
+Let pm := lo_place lo (lf_fn lf).
+Let old := view pm (lf_store lf).
+Let fresh := refresh (lf_store lf) v.
+Definition resume_at st := mkLConfig (resume_frame_at site lf st) (lc_callers l) m (lc_fuel l).
+Hypothesis Site : external_site ge (config_of lo l) site.
+Hypothesis Args : map_option (arg_x ge old) (site_args site) = Some xs.
+Lemma bind_import o st e : E ge site xs (lc_mem l) o m -> returned_env (site_result site) o old = Some e ->
+  writes pm (result_names (site_result site)) old e fresh st -> open_lstep E ge lo l (resume_at st).
+Proof.
+  intros Effect Return Write. refine (located_import E ge lo l site xs o m e (lf_store lf) fresh st
+    (loses_same _ _) (or_introl Site) Args Effect Return _ Write).
+  intros h Keep. apply (refresh_loses (Abi.module_symbols md) (lf_fn lf)). intro Lost. apply Keep.
+  destruct Site as (_ & At & _). cbn [config_of frame_of c_frame fr_at] in At. unfold lf. rewrite At. split; [discriminate|exact Lost].
+Qed.
+
+Lemma bind_one st d k x y : site_result site = CResult d k -> E ge site xs (lc_mem l) (Ret x) m -> word_at_class k x = Some y ->
+  In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
+  read_temp pm st d k = Some y -> (forall h, ~ occupies pm d k h -> st h = fresh h) ->
+  open_lstep E ge lo l (resume_at st).
+Proof.
+  intros Res Effect Cast Member Only Read Other. eapply bind_import with (e:=put d y old); [exact Effect|rewrite Res|rewrite Res].
+  - cbn -[word_at_class]. now rewrite Cast.
+  - split; [|intros h Free; apply Other; exact (Free d k Member (or_introl (or_introl eq_refl)))].
+    intros n t InT Write. rewrite lookup_put_name in *.
+    destruct (name_eqb n d) eqn:Eq.
+    + apply name_eqb_true in Eq. subst n. now rewrite (Only t InT).
+    + apply name_eqb_false in Eq. destruct Write as [[->|[]]|Changed]; congruence.
+Qed.
+
+(** The pending move depends on the result type. A pointer needs
+    a second move to save its [[lower]] from RCX. *)
+Theorem bind_packet o c parent pl rc dest K ro pc : E ge site xs (lc_mem l) o m ->
+  validated md -> In (IFunc (lf_fn lf)) md ->
+  Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl ->
+  allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some rc ->
+  within c parent -> body pm rc parent fresh v ->
+  (forall d off, In (d,P) (pm_temps pm) -> pm_lower pm d = HSlot off -> slot_ok rc parent v off) ->
+  result_home pm rc dest -> site_result site = result_binding rc dest ->
+  (exists ys, result_packet (site_result site) o ys) -> FileCall.registers K ro m (result_type rc dest) pc v o ->
+  exists st, let next := resume_at st in open_lstep E ge lo l next /\
+    match dest with
+    | Plain d => pending_result (active md parent next) rc d v
+    | Pair d => (exists cap, o = Ret (WPtr (mkPtr (get_reg S64 RDX v) cap)) /\
+        read_temp pm st d P = Some (WPtr (mkPtr (get_reg S64 RDX v) cap))) /\
+        pending_pointer (fun s off t => s = parent /\ pm_lower pm d = HSlot off /\ active md parent next t) c rc d v
+    end.
+Proof.
+  intros Effect V Member Plan Ctx Bounds Body Slots Home Res (ys & Packet) Regs. rewrite Res in Packet.
+  assert (Only : forall n k, In (n,k) (pm_temps pm) -> forall t, In (n,t) (pm_temps pm) -> t = k).
+  { intros n k Class t Temp. unfold pm,lo,layout_of in Class,Temp. rewrite LocatedNeed.allocated_inventory in Class,Temp.
+    eapply LocatedCuts.unique_class; [exact (valid_function_temps _ _ V Member)|exact Temp|exact Class]. }
+  destruct dest as [[d|]|d].
+  - destruct Home as (r & Dest & Home & Class). destruct o as [[x|p|q z]| | | | | | | |]; try contradiction.
+    2,3: cbn [result_binding destination_result] in Packet; destruct (temp_is_w rc d);
+      destruct Packet as (_ & Bad & _ & Limit); contradiction.
+    assert (Reg : get_reg S64 RAX v = 0 /\ get_reg S64 RDX v = x).
+    { cbn [result_type destination_type] in Regs. destruct (temp_is_w rc d); exact Regs. }
+    destruct Reg as [Clear <-]. set (half := temp_is_w rc d). set (k := if half then W else L).
+    set (z := get_reg (width half) RDX v).
+    destruct (replace_cell fresh (HReg r) (integer_cell k z)) as (out & Other & Cell).
+    exists out. split.
+    + eapply bind_one with (k:=k) (x:=WInt (get_reg S64 RDX v)) (y:=WInt z);
+        [exact Res|exact Effect| |exact Class|exact (Only _ _ Class)| |].
+      * transitivity (Some (WInt (wrap (width half) (get_reg S64 RDX v)))).
+        -- unfold k. destruct half; reflexivity.
+        -- unfold z,get_reg. now rewrite wrap_narrower by (destruct half; cbn; lia).
+      * unfold k. destruct half; unfold read_temp; now rewrite Home,Cell.
+      * intros h Free. apply Other. intro Eq. apply Free. left. exact (eq_trans Eq (eq_sym Home)).
+    + split; [exact Clear|]. exists r. split; [exact Dest|]. intro h. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
+      refine (register_write pm rc parent _ (tested h v) out r z (flags_body _ _ _ _ _ _ _ Body) Other _
+        (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest)).
+      rewrite Cell. apply integer_write. unfold k,z,get_reg. destruct half; apply wrap_wrap.
+  - destruct o; try contradiction. exists fresh. split.
+    + eapply bind_import with (e:=old); [exact Effect|rewrite Res; reflexivity|rewrite Res]. split; [intros n k T [Bad|Bad]; easy|auto].
+    + split; [exact Regs|]. intro h. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|]. exact (flags_body _ _ _ _ _ _ _ Body).
+  - destruct Home as (r & off & Dest & Wide & Slot & Home & Low & Class).
+    destruct o as [[x|[addr cap]|q z]| | | | | | | |]; try contradiction; try solve [destruct Packet as (_ & Bad & _); contradiction].
+    destruct Regs as (Clear & Addr & _). cbn [ptr_addr] in Addr. subst addr.
+    pose proof (Slots _ _ Class Low) as Ok. set (z := get_reg S64 RDX v).
+    destruct (replace_cell fresh (HReg r) (CWord (WInt z))) as (mid & Other & Word).
+    destruct (replace_cell mid (HSlot off) (CCap cap)) as (out & Lower & Cell).
+    assert (Read : read_temp pm out d P = Some (WPtr (mkPtr z cap))).
+    { unfold read_temp. rewrite Home,Low,Cell,Lower,Word by discriminate. reflexivity. }
+    exists out. split.
+    + refine (bind_one out d P _ _ Res Effect eq_refl Class (Only _ _ Class) Read _).
+      intros h Free. unfold occupies in Free. rewrite Home,Low in Free. rewrite Lower,Other by tauto. reflexivity.
+    + split; [now exists cap|]. split; [exact Clear|]. exists parent,r,off. split; [exact Bounds|]. split; [exact Dest|].
+      split; [exact Wide|]. split; [exact Slot|]. split; [exact Ok|]. split; [exact (body_frame _ _ _ _ _ Body)|].
+      intro h. split; [reflexivity|]. split; [exact Low|]. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
+      refine (spill pm rc parent mid _ out off (get_reg S64 RCX v)
+        (register_write pm rc parent _ (tested h v) mid r z (flags_body _ _ _ _ _ _ _ Body) Other _
+          (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest))
+        Lower _ (slot_range _ _ _ _ Ok) (slot_align _ _ _ _ Ok) (slot_clear _ _ _ _ Ok)).
+      * rewrite Word. apply wrap_small,get_reg_range.
+      * now rewrite Cell.
+Qed.
+End ImportResult.

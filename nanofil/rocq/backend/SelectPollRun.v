@@ -38,7 +38,7 @@ Theorem poll_run x c s u pc p tag dst st locals cs point m fuel :
     symbol_address rt (origin_label (cx_name (rc_cx rc)) which) = Some addr /\ 0 <= addr < size_modulus S64) ->
   fuel < 0 -> (local_objects f = [] -> locals = []) -> (forall b, point <> Enter b None) ->
   local_path ge lo [] curr (enter_at f st locals cs p (Poll dst) m fuel) ->
-  ready w md c -> returns_outside a c -> (exists entry, label_pc (output_lines os) (call_label c) = Some entry) ->
+  ready w md c -> returns_outside a c /\ sites_for w md c a -> (exists entry, label_pc (output_lines os) (call_label c) = Some entry) ->
   reached md ge c curr -> LocatedReplay.replay md ge c curr -> amd64_reaches a c pc u ->
   backed c u -> active_frame w md os a c s curr u ->
   resident w md c curr u -> run c false curr pc u.

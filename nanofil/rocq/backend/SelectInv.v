@@ -379,7 +379,7 @@ Definition phase_at skip c l pc u := match skip with
 
 Record inv_at skip c l pc u : Prop := {
   prepared : SelectRuntime.ready w md c;
-  external : returns_outside a c;
+  external : returns_outside a c /\ SelectRuntime.sites_for w md c a;
   origin : exists entry, label_pc (output_lines outputs) (call_label c) = Some entry;
   path : reached md ge c l;
   replay_state : LocatedReplay.replay md ge c l;
@@ -463,7 +463,7 @@ Proof. intros [_ _ _ _ _ _ _ (K & ro & arrays & _ & _ & _ & Free)]. exact Free. 
 
 (** The first cut precedes the prologue. The entry item executes
     [SelectEntry.prologue] and establishes the first running frame. *)
-Lemma seed_at c pc fr st x : program_ok -> SelectRuntime.ready w md c -> returns_outside a c ->
+Lemma seed_at c pc fr st x : program_ok -> SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
   label_pc (output_lines outputs) (call_label c) = Some pc ->
   call_frame (call_function c) (call_arguments c) = Some fr ->
   loaded (lo_place lo (call_function c)) (fr_env fr) st ->
@@ -608,7 +608,7 @@ Definition scalar_returned c parent next caller d pop v :=
     return. Older callers still need the same objects. *)
 Lemma resume_segment c pc u line tail resume fr lf pd cs m fuel caller d s parent ret pop :
   let l := mkLConfig fr ((lf,pd)::cs) m fuel in
-  program_ok -> SelectRuntime.ready w md c -> returns_outside a c ->
+  program_ok -> SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
   (exists entry, label_pc (output_lines outputs) (call_label c) = Some entry) ->
   reached md ge c l -> LocatedReplay.replay md ge c ret -> lc_mem ret = m -> backed c u ->
   (forall st v, let next := mkLConfig (with_store lf st) cs m fuel in
@@ -667,7 +667,7 @@ Theorem nested_return c inner pc u resume f st b jump prefix lf cs m fuel caller
   let lines := rejump_lines rc b None (EJumpPlain op) in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   local_path ge lo [] l ret ->
-  SelectRuntime.ready w md c -> returns_outside a c ->
+  SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
   (exists entry, label_pc (output_lines outputs) (call_label c) = Some entry) ->
   reached md ge c l -> LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
   Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
@@ -785,7 +785,7 @@ Theorem nested_pair c inner pc u resume f st b src prefix lf cs m fuel caller d 
   let l := mkLConfig fr ((lf,pd)::cs) m fuel in
   let ret := mkLConfig (mkLFrame f st [] None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel in
   let lines := rejump_lines rc b None (EJumpPlain (PReturnValue (RClass P) src Plan.Registers)) in
-  program_ok -> local_path ge lo [] l ret -> SelectRuntime.ready w md c -> returns_outside a c ->
+  program_ok -> local_path ge lo [] l ret -> SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
   (exists entry, label_pc (output_lines outputs) (call_label c) = Some entry) ->
   reached md ge c l -> LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
   Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->

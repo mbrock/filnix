@@ -16,6 +16,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Definition closed_link (rt : linkage) code (_ : addresses rt code) (_ : Syntax.module) (_ : genv) := True.
+Definition closed_sites (rt : linkage) code (_ : addresses rt code) (_ : Syntax.module) (_ : function_call) := True.
+
 Definition prefix name := setup_lines SelectGate.rc ++
   [ins "mov" "q" [reg "rdi"; mem (-8) "rbp"]; label name].
 
@@ -134,11 +137,11 @@ Proof.
   constructor; try assumption. intros r [].
 Qed.
 
-Lemma gate_family : family_sound constants FileCall.ready FileCall.owned (FileCall.result (fun _ => None)) md outputs a hs ge
+Lemma gate_family : family_sound constants FileCall.ready FileCall.owned (FileCall.result (fun _ => None)) closed_sites md outputs a hs ge
   (fun c l _ => invariant c l).
 Proof.
   constructor.
-  - intros [name fn args m s] pc [T [[Member (i & w & Spec & Name & Mem & Machine & Call & _ & _ & Args)] _]] Outside At.
+  - intros [name fn args m s] pc [T [[Member (i & w & Spec & Name & Mem & Machine & Call & _ & _ & Args)] _]] [Outside _] At.
     change (In (IFunc fn) [IFunc f]) in Member. destruct Member as [E|[]]. injection E as <-.
     change (function_interface sy f = Some i) in Spec. rewrite interface_ok in Spec. injection Spec as <-.
     change (name = "pizlonatedFIP2_f") in Name. change (m = objects w) in Mem.
@@ -174,27 +177,27 @@ End Gate.
 
 Lemma gate_selection program assembly rt (a : line_addresses rt assembly) hs ge :
   Gimso.validated program -> SelectGate.covered program -> compiles_to_amd64 program assembly ->
-  environment_of program rt ge -> honest rt ->
-  inhabited (SelectFile.selected (fun c => FileCall.ready program c /\ returns_outside a c)
+  environment_of program rt ge -> honest rt -> closed_link rt assembly a program ge ->
+  inhabited (SelectFile.selected (fun c => FileCall.ready program c /\ returns_outside a c /\ closed_sites rt assembly a program c)
     FileCall.owned (FileCall.result (fun _ => None)) a hs ge (layout_of program)).
 Proof.
-  intros V Eq Built Env Honest. unfold SelectGate.covered in Eq. subst program.
-  refine (driver constants honest FileCall.ready FileCall.owned (FileCall.result (fun _ => None)) md _ assembly rt a hs ge V _ Built Env Honest).
-  - intros os runtime addr choices env _ _ Done _ _ _. rewrite compiled in Done. injection Done as <-.
+  intros V Eq Built Env Honest Link. unfold SelectGate.covered in Eq. subst program.
+  refine (driver constants honest FileCall.ready FileCall.owned (FileCall.result (fun _ => None)) closed_link closed_sites md _ assembly rt a hs ge V _ Built Env Honest Link).
+  - intros os runtime addr choices env _ _ Done _ _ _ _. rewrite compiled in Done. injection Done as <-.
     eexists. apply gate_family.
   - destruct (covered_allocates md eq_refl) as [P R]. refine (conj P (conj R _)). vm_compute. reflexivity.
 Qed.
 
-Theorem gate_safe : memory_safe honest FileCall.ready FileCall.owned md code.
+Theorem gate_safe : memory_safe honest FileCall.ready FileCall.owned closed_link closed_sites md code.
 Proof.
   exact (GIMSO SelectGate.covered honest FileCall.ready FileCall.owned (FileCall.result (fun _ => None))
-    covered_allocates gate_selection md code SelectGate.validated eq_refl builds).
+    closed_link closed_sites covered_allocates gate_selection md code SelectGate.validated eq_refl builds).
 Qed.
 
-Theorem gate_outcomes : preserves_outcomes honest FileCall.ready (FileCall.result (fun _ => None)) md code.
+Theorem gate_outcomes : preserves_outcomes honest FileCall.ready (FileCall.result (fun _ => None)) closed_link closed_sites md code.
 Proof.
   exact (partial_correctness SelectGate.covered honest FileCall.ready FileCall.owned (FileCall.result (fun _ => None))
-    covered_allocates gate_selection md code SelectGate.validated eq_refl builds).
+    closed_link closed_sites covered_allocates gate_selection md code SelectGate.validated eq_refl builds).
 Qed.
 
 (** ## A back edge
@@ -255,7 +258,7 @@ Proof.
 Qed.
 
 Lemma loop_family {rt} (a : addresses rt (output_lines spin_outputs)) hs ge :
-  family_sound branches FileCall.ready FileCall.owned (FileCall.result (fun _ => None)) program spin_outputs a hs ge loop_inv.
+  family_sound branches FileCall.ready FileCall.owned (FileCall.result (fun _ => None)) closed_sites program spin_outputs a hs ge loop_inv.
 Proof.
   constructor.
   - intros [name fn args m s] pc [T [[Member (i & w & Spec & Name & Mem & Machine & Call & _ & _ & Args)] _]] _ At.
@@ -306,17 +309,17 @@ Proof.
            split; [reflexivity|]. split; [now left|reflexivity].
 Qed.
 
-Theorem loop_safe : memory_safe honest FileCall.ready FileCall.owned program assembly.
+Theorem loop_safe : memory_safe honest FileCall.ready FileCall.owned closed_link closed_sites program assembly.
 Proof.
   assert (Alloc : forall m, m = program -> plain_module m /\ no_dropped_reads m).
   { intros m ->. split.
     - intros g [E|[]]. injection E as <-. reflexivity.
     - intros g p r bs b i [E|[]]. injection E as <-. intros _ _ _ [<-|[<-|[]]]; intros []. }
   refine (GIMSO (fun m => m = program) honest FileCall.ready FileCall.owned (FileCall.result (fun _ => None))
-    Alloc _ program assembly valid_spin eq_refl _).
-  - intros m text rt a hs ge V -> Built Env Honest.
-    refine (driver branches honest FileCall.ready FileCall.owned (FileCall.result (fun _ => None)) program _ text rt a hs ge V _ Built Env Honest).
-    + intros os runtime addr choices env _ _ Done _ _ _. rewrite loop_built in Done. injection Done as <-.
+    closed_link closed_sites Alloc _ program assembly valid_spin eq_refl _).
+  - intros m text rt a hs ge V -> Built Env Honest Link.
+    refine (driver branches honest FileCall.ready FileCall.owned (FileCall.result (fun _ => None)) closed_link closed_sites program _ text rt a hs ge V _ Built Env Honest Link).
+    + intros os runtime addr choices env _ _ Done _ _ _ _. rewrite loop_built in Done. injection Done as <-.
       eexists. apply loop_family.
     + destruct (Alloc program eq_refl) as [P R]. refine (conj P (conj R _)). vm_compute. reflexivity.
   - exists spin_outputs. split; [exact loop_built|]. split; [reflexivity|vm_compute; reflexivity].

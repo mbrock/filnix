@@ -323,9 +323,9 @@ Proof.
         intros p cap [-> ->]. left. left. split; [constructor|now left].
 Qed.
 
-Lemma pass_ready : SelectRuntime.ready model program c.
+Lemma pass_ready : SelectRuntime.ready_all model program c.
 Proof.
-  constructor.
+  split; [constructor|].
   - apply ready_admitted. destruct caller_ready as (Out & Number & [Member (i & u & Plan & Name & Mem & S &
       (Well & (K & Heap & Away & Roots & Data & Loader & Shadows & Meta & Space & Slots) & Rest) & Args)] & Bounds).
     split; [|exact Bounds]. split; [exact Member|]. exists i,u.
@@ -429,7 +429,7 @@ Theorem returned damage : environment_of program (runtime damage) ge /\
     word_at t 131472 = 0 /\ bytes t 131480 = (if damage then 1 else 0).
 Proof.
   split; [apply linked_program|].
-  split; [split; [now left|split; [exact pass_ready|reflexivity]]|]. split; [exact caller_ready|].
+  split; [split; [now left|split; [exact (proj1 pass_ready)|reflexivity]]|]. split; [exact caller_ready|].
   assert (Result : match run damage 34 5 s with Some t => word_at t 131472 = 0 /\
     bytes t 131480 = (if damage then 1 else 0) | None => False end) by (destruct damage; vm_compute; easy).
   destruct (run damage 34 5 s) as [t|] eqn:Run; [|contradiction]. exists t. split; [|exact Result].
@@ -443,7 +443,7 @@ Proof.
 Qed.
 
 Example registered_poll : honest model (runtime false) /\ SelectRuntime.ready model program c.
-Proof. split; [exact (accepted false F ltac:(discriminate))|exact pass_ready]. Qed.
+Proof. split; [exact (accepted false F ltac:(discriminate))|exact (proj1 pass_ready)]. Qed.
 
 Example lost_spill : honest (rebind model empty_frame) (runtime true) /\ ~ honest model (runtime true) /\
   exists t, amd64_stops (link true) c (Procedure (Returned 0)) t /\

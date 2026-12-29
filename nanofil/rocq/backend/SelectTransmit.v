@@ -231,7 +231,9 @@ Proof.
     set (arrive := fun h => push_address (prepare private h (tls s) v) (address_of a resume)).
     assert (Incoming : forall h w, initial w = arrive h -> paired_at w R (fn_params g) [] (direct_args md g) (bindings g xs)).
     { intros h w Init. eapply direct_received; [exact Given|exact Params|exact Unique| |].
-      - intros r Lane. rewrite Init,<- Bank by exact Lane. unfold arrive.
+      - intros r Used. assert (Lane : In r bank).
+        { rewrite <- (firstn_skipn (List.length zs) bank). apply in_or_app. left. exact Used. }
+        rewrite Init,<- Bank by exact Lane. unfold arrive.
         destruct Lane as [<-|[<-|[<-|[<-|[]]]]]; destruct private; reflexivity.
       - rewrite Init. destruct Mode as [Short|Mode].
         + rewrite skipn_all2 by lia. destruct (direct_mode md g); repeat split.

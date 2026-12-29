@@ -1,0 +1,127 @@
+(** A fast thunk reads a function address and calls into another file.
+    On a normal return, it jumps to its own epilogue before the caller
+    can install the result. Only the imported call advances the IR. *)
+
+From Stdlib Require Import List String ZArith Lia Relations.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Machine Steps Dominance ExternalMachine.
+From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm
+  Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditCompiler Amd64AllocatedHome Amd64StaticUsesLines
+  Amd64AuditDecode Amd64AuditEffect Located LocatedAllocation Gimso SelectTerms SelectRep SelectFile SelectFragment SelectStack
+  SelectReturn SelectCall SelectDriver SelectInv SelectMoves SelectResult SelectRetained SelectProjection SelectInvoke SelectPacket
+  SelectJump OpenIR OpenLocated OpenReplay SelectImportRoots SelectThunkExit SelectImportFrame SelectImport
+  SelectWire SelectImportPacket SelectImportEntry SelectImportResume SelectImportExit SelectReservation.
+From Backend Require SelectRuntime SelectFramedSafety SelectContext.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+Section Outside.
+Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
+  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (table : imports) (c : function_call).
+Let lo := layout_of md.
+Let base := call_machine c.
+Let result := FileCall.result (SelectRuntime.function_lower w).
+
+Definition after_import parent rc dest pop resume l out exit pc (dst : option target) last v :=
+  dst = None /\ last = l /\ fragment result a c ge lo (fun jmp here u => jmp = Some (Named out) /\ here = l /\
+    fragment result a c ge lo (fun ret at_ret t => ret = Some (Resume resume) /\ at_ret = l /\
+      back_at w md os a ge c parent rc dest pop resume l t) epilogue exit here u) [ins0 "jmp" [sym out]] (S pc) last v.
+
+Theorem outside_call_run thread l site b pc u entry parent before pl rc ls K ro arrays dest xs zs out exit resume :
+  let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place lo f in
+  let k := address_of a (S pc) in let inner := SelectImport.invoke b xs (lc_mem l) u k in let child := call_machine inner in
+  let links := frame_link rc parent :: ls in let F := import_context md c l site b k child links K ro arrays in
+  let D := SelectFramedSafety.suspend md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w) in
+  let pop := import_pop (site_args site) in
+  program_ok md ge -> SelectRuntime.ready w md c -> open_reached E_safe md ge c l -> open_replay E_safe md ge c l ->
+  frame_ready l -> external_site ge (config_of lo l) site -> honest_imports w rt a ge table ->
+  resolved w rt a ge table site b u -> nth_error (output_lines os) pc = Some fast_line ->
+  nth_error (output_lines os) (S pc) = Some (ins0 "jmp" [sym out]) ->
+  label_pc (output_lines os) out = Some exit -> (resume < List.length (output_lines os))%nat ->
+  caller_pc entry = address_of a resume -> limit base <= stack entry + 8 + pop ->
+  Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+  rc_framed rc = true -> frame_link rc parent <> 0 -> result_home pm rc dest -> site_result site = result_binding rc dest ->
+  active_frame w md os a c parent l before -> backed c before ->
+  suspended md base (lc_callers l) parent before ls rc entry entry ->
+  stack entry + 8 + pop = get_reg S64 RBP entry - depth rc -> thunk_saves entry child ->
+  stack child + 8 + pop + import_alloc (site_args site) + 24 = stack entry -> import_room (site_args site) = true ->
+  packed rc parent before (view pm (lf_store lf)) (SelectRuntime.home_lower w K (lc_mem l) ro child) (site_args site) xs zs ->
+  overflow_words false child (skipn 4 zs) ->
+  (forall n j, In (j,n) (fn_params (callee b)) -> In (P,n) (fn_params (callee b)) -> j = P) ->
+  (forall r, In r (firstn (List.length zs) bank) -> get_reg S64 (snd r) child = get_reg S64 (snd r) (place bank zs before)) ->
+  stack child mod 16 = 8 -> backed c child ->
+  limit child = limit base -> tls child = tls base ->
+  retained_on w md c l child K ro arrays -> SelectRuntime.lock_state w (bytes child) (tls base) = SelectRuntime.released ->
+  chain md base (waiting_calls l site) entry child links -> top_link base child = top_link entry entry ->
+  Forall2 (waiting w md K (lc_mem l) ro child) (waiting_calls l site) links ->
+  callers_linked w base child child -> registered w child links (SelectContext.saved F) ->
+  SelectFramedSafety.confined thread inner D -> SelectRuntime.numbered_roots D w child ->
+  (forall x, SelectRuntime.private D x -> forall n g flag, SelectRuntime.data_cache w n = Some (g,flag) ->
+    x < SelectRuntime.address g \/ SelectRuntime.address g+16 <= x) ->
+  SelectFramedSafety.valid_context w F inner /\ SelectContext.entered F w inner /\
+  fragment result a c ge lo (after_import parent rc dest pop resume l out exit pc) [fast_line] pc l u.
+Proof.
+  intros lf f pm k inner child links F D pop Program Ready Reach Replay Control Site Honest Link Here Jump Label Bound Addr Floor
+    Plan Ctx Framed NZ Home Res State Map Suspended SP Saves SizeEq CheckRoom Given ExtraWords Unique Regs Align Back Limit TLS Heap Lock Chain Top All Linked Trace
+    Confined Number Caches.
+  pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High.
+  pose proof Link as (_ & _ & _ & _ & _ & _ & _ & _ & Params & _).
+  pose proof (proj1 (import_inputs _ _ _ _ _ _ _ _ _ Given Params)) as Pop.
+  destruct (import_bounds _ _ _ _ _ CheckRoom Pop Floor eq_refl SizeEq) as (EntryLow & Low & Fits & Depth).
+  rewrite <- Limit in Low,Depth.
+  assert (Room : 0 <= pop <= stack_slack - 16).
+  { unfold import_room in CheckRoom. apply Z.leb_le in CheckRoom. pose proof (import_alloc_nonnegative (site_args site)). unfold pop. lia. }
+  pose proof (admit_import w md a ge table c l site b pc u entry links K ro arrays rc parent before xs zs
+    Program Ready Reach Replay Link Here (ex_intro _ out Jump) Given ExtraWords Fits Depth Unique Regs Low Align Back Limit TLS Heap Lock Chain Top All Linked Trace) as Entry.
+  specialize (Honest _ _ _ _ _ _ _ thread D Entry). destruct Entry as (_ & _ & _ & _ & _ & _ & Valid & Enter).
+  assert (Reg : registered_at w thread inner F D).
+  { split; [exact Confined|]. split; [exact Number|]. split; [exact Caches|].
+    pose proof Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Current & Space & _).
+    destruct (outside_at _ _ _ _ _ _ _ _ Heap) as [_ Prior Old _]. split.
+    - intros x cap [A|A]; [exact (Prior x cap A)|exact (Current x cap A)].
+    - intros x [A|[A _]]; [exact (Old x A)|exact (Space x A)]. }
+  specialize (Honest Reg).
+  assert (Away : forall x, stack entry - 24 <= x < stack base + 8 -> ~ lent inner x).
+  { pose proof (limit_apart w md c base base [] [] Ready (chain_nil _ _ _)) as Apart.
+    intros x X [Loan|Loan].
+    - change (limit child - stack_slack <= x < stack child + 8 + 8 * snd (fst
+        (typed_locations (Abi.fast_params (fn_params (callee b))) Plan.Registers))) in Loan.
+      unfold typed_locations in Loan. rewrite (packed_classes _ _ _ _ _ _ _ _ _ Given Params) in Loan.
+      unfold pop,import_pop,reservation,typed_locations,stack_bytes,sixteen in Fits.
+      clear -Loan Fits X. match type of Fits with context [?n / 2] =>
+        pose proof (Z.div_mod n 2 ltac:(discriminate)); pose proof (Z.mod_pos_bound n 2 ltac:(lia)) end. lia.
+    - change (tls child <= x < tls child+24) in Loan. fold base in Apart. lia. }
+  split; [exact Valid|]. split; [exact Enter|].
+  destruct Link as (_ & _ & _ & _ & _ & _ & _ & Ret & _ & _ & _ & Symbol & Access & Outside & Name & Reporter & Check).
+  assert (AddrOf : effective_address (mkAddress RSI 0) u = get_reg S64 RSI u).
+  { unfold effective_address. cbn [address_base address_displacement]. rewrite Z.add_0_r. apply wrap_small,get_reg_range. }
+  split.
+  { exists (Extra (Indirect (mkAddress RSI 0))). split; [reflexivity|]. intros p z r [Read|[_ Write]].
+    - injection Read as <- <- <-. right. left. right. right. right. split; [reflexivity|]. split; [reflexivity|].
+      exists (site_name site),(get_reg S64 RSI u - 16). split; [exact Symbol|]. right. right. left. cbn [access_address]. lia.
+    - change (Some (wrap S64 (stack u - 8),8,Syntax.Write) = Some (p,z,r)) in Write.
+      assert (Push : stack child = wrap S64 (stack u - 8)).
+      { change (stack (push_address u k) = wrap S64 (stack u - 8)).
+        unfold stack,push_address. rewrite get_set_reg_same by easy. apply wrap_wrap. }
+      rewrite <- Push in Write. injection Write as <- <- <-. left. left. fold base. intuition lia. }
+  intro h.
+  rewrite (indirect_external a h pc fast_line (mkAddress RSI 0) u (symbol_name b) eq_refl
+    ltac:(now rewrite AddrOf) ltac:(now rewrite AddrOf) ltac:(now rewrite AddrOf)),Reporter.
+  apply String.eqb_neq in Check. rewrite Check. unfold helper_result.
+  destruct (call_helper rt (symbol_name b) u) as [v|].
+  2: { destruct Honest as (why & Stop & Allowed). unfold runtime_stop. rewrite Stop. now left. }
+  destruct Honest as (o & m & Delivery & Safe).
+  assert (ReturnType : fn_ret (callee b) = result_type rc dest).
+  { rewrite Ret,Res. destruct dest as [[d|]|d]; reflexivity. }
+  assert (Size : List.length (lc_callers l) = List.length ls).
+  { pose proof (Forall2_length All) as Eq. unfold waiting_calls,links in Eq. now injection Eq. }
+  destruct (resume_delivery w md os a ge c l site b xs o m u entry parent before pl rc ls K ro arrays dest k resume v
+    Program Ready Reach Replay Control Site (packed_values _ _ _ _ _ _ _ _ _ Given) Safe Plan Ctx Framed NZ Home Res ReturnType
+    State Map Suspended SP Room Saves TLS Top Chain Size Heap Away Delivery) as [Saved Done].
+  exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
+  apply jump_line with (last:=l); [now exists exit|apply rt_refl|]. split; [reflexivity|]. split; [reflexivity|].
+  pose proof (get_reg_range S64 RSP child) as Nonneg. fold (stack child) in Nonneg.
+  eapply conclude; [exact (return_to_caller a c ge lo l exit resume entry v ltac:(lia) ltac:(fold base; lia) Saved Bound Addr)|].
+  intros dst last t (-> & -> & ->). split; [reflexivity|]. split; [reflexivity|exact Done].
+Qed.
+End Outside.

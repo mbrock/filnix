@@ -158,14 +158,14 @@ Proof.
   - intro Words. apply stack_received; [now left|]. rewrite Z.mul_0_r,Z.add_0_r. exact Words.
 Qed.
 
-Lemma direct_received md rc s u e R args xs zs f w : packed rc s u e R args xs zs ->
+Lemma direct_received private rc s u e R args xs zs f w : packed rc s u e R args xs zs ->
   map fst (fn_params f) = map arg_class args ->
   (forall n k, In (k,n) (fn_params f) -> In (P,n) (fn_params f) -> k = P) ->
-  (forall r, In r bank -> get_reg S64 (snd r) (initial w) = get_reg S64 (snd r) (place bank zs u)) ->
-  overflow_words (direct_mode md f) (initial w) (skipn 4 zs) ->
-  paired_at w R (fn_params f) [] (direct_args md f) (bindings f xs).
+  (forall r, In r (firstn (List.length zs) bank) -> get_reg S64 (snd r) (initial w) = get_reg S64 (snd r) (place bank zs u)) ->
+  overflow_words private (initial w) (skipn 4 zs) ->
+  paired_at w R (fn_params f) [] (sources (fn_params f) (map (direct_location private) (inputs f)) []) (bindings f xs).
 Proof.
-  intros Given Params Unique Read Extra. unfold direct_args,bindings.
+  intros Given Params Unique Read Extra. unfold bindings.
   eapply packed_bind; [exact Given|exact Params|apply incl_refl|exact Unique| |now intros n].
   assert (Types : Forall (fun k => float_class k = false) (map word_class (Abi.fast_args args))).
   { clear Params Read Extra. induction Given; [constructor|destruct half|]; unfold Abi.fast_args in *;
@@ -179,7 +179,7 @@ Proof.
   unfold inputs,typed_locations. rewrite (packed_classes _ _ _ _ _ _ _ _ _ Given Params).
   change (form_short_regs Registers) with (map fst bank).
   rewrite (wire_locations (map word_class (Abi.fast_args args)) zs ltac:(now rewrite length_map) Types bank 0),map_app.
-  rewrite map_map. replace (fun r => direct_location (direct_mode md f) (loc r)) with loc by (destruct (direct_mode md f); reflexivity).
+  rewrite map_map. replace (fun r => direct_location private (loc r)) with loc by (destruct private; reflexivity).
   rewrite <- (firstn_skipn 4 zs) at 3. apply Forall2_app; [|now apply overflow_received].
   assert (First : firstn (List.length (firstn 4 zs)) bank = firstn (List.length zs) bank).
   { rewrite length_firstn. destruct (List.length zs) as [|[|[|[|[|n]]]]]; reflexivity. }

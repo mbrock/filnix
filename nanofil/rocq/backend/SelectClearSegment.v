@@ -40,7 +40,7 @@ Theorem clear_segment {functions : FileCall.table} w md os {rt} (a : addresses r
   let cut := cuts os md in let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   program_ok md ge -> SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> In x (items md) -> In (IFunc f) md ->
-  SelectRuntime.ready w md c -> returns_outside a c -> reached md ge c l -> amd64_reaches a c pc u ->
+  SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a -> reached md ge c l -> amd64_reaches a c pc u ->
   Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) -> allocated_context (Abi.module_symbols md) f (lowered x) = Some rc ->
   SelectPollFrame.check pm rc = true -> In (mkKind 8 true 8) (access_check_kinds (pl_blocks (lowered x))) ->
   active_frame w md os a c s first u -> body pm rc s st u -> backed c u ->

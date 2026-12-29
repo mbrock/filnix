@@ -163,7 +163,7 @@ Qed.
 
 Lemma placed_words rs zs u w : incl rs bank -> NoDup (map snd rs) ->
   (List.length zs <= List.length rs)%nat -> Forall (fun z => wrap S64 z = z) zs ->
-  (forall r, In r rs -> get_reg S64 (snd r) (initial w) = get_reg S64 (snd r) (place rs zs u)) ->
+  (forall r, In r (firstn (List.length zs) rs) -> get_reg S64 (snd r) (initial w) = get_reg S64 (snd r) (place rs zs u)) ->
   Forall2 (fun l z => incoming w l = Some z) (map loc (firstn (List.length zs) rs)) zs.
 Proof.
   revert rs u. induction zs as [|z zs IH]; intros [|r rs] u Sub Unique Len Wide Read; try constructor; try (cbn in Len; lia).
@@ -193,12 +193,13 @@ Proof.
   intros Given Fits Params Unique Read. unfold args_of,bindings.
   eapply packed_bind; [exact Given|exact Params|apply incl_refl|exact Unique| |now intros n].
   rewrite (packet_inputs _ _ _ _ _ _ _ _ _ Given Fits Params).
-  eapply placed_words; [apply incl_refl| |exact Fits| |exact Read].
+  eapply placed_words; [apply incl_refl| |exact Fits| |].
   - repeat constructor; cbn; intuition discriminate.
   - clear Fits Params Read. induction Given; constructor; try assumption.
     + apply wrap_wider. destruct half; cbn; lia.
     + apply wrap_wrap.
     + now constructor.
+  - intros r Lane. apply Read. rewrite <- (firstn_skipn (List.length zs) bank). apply in_or_app. left. exact Lane.
 Qed.
 
 Definition lower_argument f xs src low cap := exists n addr p,

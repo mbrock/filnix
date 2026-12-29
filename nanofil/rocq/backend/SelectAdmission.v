@@ -89,21 +89,9 @@ Qed.
 Definition initial_context c K ro := Context (call_machine c) (lent c) (caller_pc (call_machine c)) []
   (Footprint (fun _ => False) (fun _ _ => False)) K ro (arrays_of (call_machine c)) (args_of (call_function c)).
 
-(** The runtime accepts calls that the processor can reach from this
-    entry in this file. The same promise need not hold in a second file. *)
-Definition file_sites w md c := forall rt code (addrs : line_addresses rt code) pc l name v m,
-  honest w rt -> compiles_to_amd64 md code -> returns_outside addrs c ->
-  amd64_reaches addrs c pc v -> nth_error code pc = Some l ->
-  ((local_call code l = None /\ helper_form l = ins0 "call" [plt name]) \/
-   (exists a, file_decode code l = Some (Extra (Indirect a)) /\
-      let p := effective_address a v in accessible S64 p v = true /\
-      line_at addrs (word_at v p) = None /\ external_at addrs (word_at v p) = Some name)) ->
-  represents_memory w v m -> site (call_machine c) name v ->
-  coherent v (lock_state w (bytes v) (tls (call_machine c))) -> valid_call w name v /\ borrows w c name v.
-
 Definition admitted w md c := let s := call_machine c in
   static_link w md s (limit s) /\ outermost w c s (limit s) /\
-  file_sites w md c /\ In (IFunc (call_function c)) md /\ variadic_func (call_function c) = false /\
+  In (IFunc (call_function c)) md /\ variadic_func (call_function c) = false /\
   (exists spec, function_interface (module_symbols md) (call_function c) = Some spec /\
     call_label c = symbol spec /\ stack_depth (bounds spec) <= stack s + 16) /\
   exists K ro, caller_roots w K s (call_memory c) /\
@@ -129,7 +117,7 @@ Proof.
       * exact (private_stable _ _ _ Ready).
       * exact (payload_stable _ _ _ Ready).
       * exact (pointer_stable _ _ _ Ready).
-    + split; [exact (accepts_site _ _ _ Ready)|]. split; [exact Member|]. split; [exact Var|].
+    + split; [exact Member|]. split; [exact Var|].
       split; [exists spec; split; [exact Interface|split; [exact Label|rewrite State; exact (FileCall.entry_extent Placed)]]|].
       exists K,(read_only u). split; [exact Roots|].
       unfold entered. cbn [initial_context outer continuation links kept readonly arrays saved].

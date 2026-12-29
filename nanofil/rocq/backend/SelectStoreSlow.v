@@ -34,7 +34,7 @@ Record store_site {rt os} (a : addresses rt (output_lines os)) w md c f pl rc ba
   site_built : compiles_to_amd64 md (output_lines os);
   site_honest : honest w rt;
   site_ready : SelectRuntime.ready w md c;
-  site_outside : returns_outside a c;
+  site_outside : returns_outside a c /\ SelectRuntime.sites_for w md c a;
   site_function : In (IFunc f) md;
   site_plan : Abi.lower_function (Abi.module_symbols md) f = Some pl;
   site_context : allocated_context (Abi.module_symbols md) f pl = Some rc;

@@ -66,7 +66,7 @@ Qed.
     The stack check itself needs no such change. *)
 Lemma reenter c inner fr st cs fuel pc x :
   let l := mkLConfig (placed fr st) cs (call_memory inner) fuel in let s := call_machine inner in
-  SelectRuntime.ready w md c -> returns_outside a c ->
+  SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
   (exists j, label_pc (output_lines os) (call_label c) = Some j) ->
   reached md ge c l -> LocatedReplay.replay md ge c l -> program_ok md ge ->
   call_frame (call_function inner) (call_arguments inner) = Some fr ->
@@ -117,7 +117,7 @@ Theorem from_cut c l pc u :
   validated md -> covered family md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> environment_of md rt ge -> SelectRuntime.honest w rt ->
   cuts os md pc = true -> amd64_reaches a c pc u -> rep os md (settled w md os a ge) c l pc u ->
-  exists sel : selected (fun call => SelectRuntime.ready w md call /\ returns_outside a call)
+  exists sel : selected (fun call => SelectRuntime.ready w md call /\ returns_outside a call /\ SelectRuntime.sites_for w md call a)
     FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo,
     sel_rep _ _ _ _ _ _ _ sel c l pc u.
 Proof.
@@ -210,7 +210,7 @@ Theorem resume_void c inner lf cs m fuel rc resume parent before rest links f st
   let s := call_machine inner in let pd := mkPending CVoid None in
   let l := mkLConfig (mkLFrame f st [] None (Exec b [] JRetVoid)) ((lf,pd)::cs) m fuel in
   let next := mkLConfig (with_store lf (refresh (lf_store lf) v)) cs m fuel in
-  program_ok md ge -> SelectRuntime.ready w md c -> returns_outside a c ->
+  program_ok md ge -> SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
   (exists j, label_pc (output_lines os) (call_label c) = Some j) ->
   reached md ge c l -> LocatedReplay.replay md ge c l -> fn_ret f = RVoid ->
   saved_continuation md os a inner lf cs m fuel rc (SelectResult.Plain None) resume ->

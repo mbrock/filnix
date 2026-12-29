@@ -1,0 +1,142 @@
+(** The callee and the caller must agree on which return took place.
+    The callee supplies one memory after releasing its local objects.
+    We use that memory both to recover the saved [[root]] words and
+    to advance the caller's IR. *)
+
+From Stdlib Require Import List ZArith Lia Relations.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Machine Steps Dominance Single ExternalMachine.
+From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine Amd64Step
+  Amd64Flow Amd64Procedure Amd64File Amd64AuditCompiler Amd64AllocatedHome Amd64StaticUsesLines Located LocatedAllocation
+  Gimso SelectRep SelectFile SelectFragment SelectStack SelectCall SelectDriver SelectInv SelectMoves SelectResult
+  SelectRetained SelectProjection SelectInvoke OpenIR OpenLocated OpenReplay SelectImportRoots SelectThunkExit
+  SelectImportFrame SelectImport SelectImportEntry SelectImportResume SelectReservation SelectRelease SelectImportPacket.
+From Backend Require SelectRuntime SelectFramed SelectContext SelectFramedSafety SelectRebind.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+(** The caller reclaims its packet before it tests the exception flag.
+    The addition changes only the stack pointer and flags, so the
+    result still describes the same IR step. *)
+Definition back_at w md os {rt} (a : addresses rt (output_lines os)) ge c parent rc dest pop resume l t :=
+  let result := FileCall.result (SelectRuntime.function_lower w) in let lo := layout_of md in
+  fragment result a c ge lo (fun dst here v => dst = None /\ here = l /\ exists next,
+    open_lstep E_safe ge lo l next /\ open_reached E_safe md ge c next /\ open_replay E_safe md ge c next /\
+    frame_ready next /\ fragment result a c ge lo (resumed w md os a c parent next)
+      (rfast_result rc Registers (result_slots dest)) (resume + length (release pop))%nat next v)
+    (release pop) resume l t.
+
+(** An older link survives both calls. The first prefix lets us find
+    it in the child's chain, and the child returns both words intact. *)
+Lemma older_holds w md c inner cs ls link v m K ro arrays m' K' ro' arrays' :
+  let s := call_machine c in let t := call_machine inner in
+  let D := SelectFramedSafety.suspend md cs (link::ls) c inner (SelectRuntime.registered_frame w) in
+  holds (SelectRuntime.registered_frame w) w c m t K ro arrays ->
+  linked_prefix t (SelectRuntime.top s) (SelectRuntime.top t) (link::ls) ->
+  holds D (SelectRuntime.rebind w D) inner m' v K' ro' arrays' ->
+  holds (SelectRuntime.registered_frame w) w c m' v K' ro' arrays'.
+Proof.
+  intros s t D [Old _ _ Links] [Eq [NZ Tail]] [Bytes Slots Space Survive]. constructor.
+  - intros x X. destruct (Old x X) as [A B], (Bytes x (or_introl X)) as [C E].
+    exact (conj (eq_trans C A) (eq_trans E B)).
+  - intros p cap Root. exact (Slots p cap (or_introl Root)).
+  - intros x X. exact (Space x (or_introl X)).
+  - intros p o Frame. change (SelectRuntime.top t = link) in Eq. subst link.
+    pose proof (surviving_chain _ _ _ (SelectRuntime.saved_origin t) _ Links NZ Tail p o Frame) as Seen.
+    destruct (Survive _ _ Seen) as [A B], (Links _ _ Frame) as [C E].
+    exact (conj (eq_trans A C) (eq_trans B E)).
+Qed.
+
+Theorem resume_delivery w md os {rt} (a : addresses rt (output_lines os)) ge c l site b xs o m u entry parent before
+    pl rc ls K ro arrays dest k pc v :
+  let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place (layout_of md) f in
+  let inner := SelectImport.invoke b xs (lc_mem l) u k in let child := call_machine inner in
+  let links := frame_link rc parent :: ls in let F := import_context md c l site b k child links K ro arrays in
+  let pop := import_pop (site_args site) in
+  program_ok md ge -> SelectRuntime.ready w md c -> open_reached E_safe md ge c l -> open_replay E_safe md ge c l ->
+  frame_ready l -> external_site ge (config_of (layout_of md) l) site ->
+  map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs -> E_safe ge site xs (lc_mem l) o m ->
+  Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+  rc_framed rc = true -> frame_link rc parent <> 0 -> result_home pm rc dest ->
+  site_result site = result_binding rc dest -> fn_ret (callee b) = result_type rc dest ->
+  active_frame w md os a c parent l before -> backed c before ->
+  suspended md base (lc_callers l) parent before ls rc entry entry ->
+  stack entry + 8 + pop = get_reg S64 RBP entry - depth rc -> 0 <= pop <= stack_slack - 16 ->
+  thunk_saves entry child -> tls child = tls base -> top_link base child = top_link entry entry ->
+  chain md base (waiting_calls l site) entry child links -> length (lc_callers l) = length ls ->
+  retained_on w md c l child K ro arrays ->
+  (forall x, stack entry - 24 <= x < stack base + 8 -> ~ lent inner x) ->
+  SelectFramedSafety.delivered_with F (SelectRuntime.rebind w
+    (SelectFramedSafety.suspend md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w)))
+    (environment b) inner k v o m ->
+  saved_words entry v /\ back_at w md os a ge c parent rc dest pop pc l (unwind entry v).
+Proof.
+  intros base lf f pm inner child links F pop Program Ready Reach Replay Control Site Args Safe Plan Ctx Framed NZ Home Res Ret
+    State Map Suspended SP Room Saves TLS Head Chain Size Prior Away
+    (fr & fuel & ir & K' & ro' & arrays' & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & BP & Regs & Top) &
+      Child & (Words & Root) & Heap & Lock & Back & Limit & Held).
+  pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix. rewrite <- Head in Prefix.
+  replace (top_link base child) with (top_link child child) in Prefix by (unfold top_link; now rewrite TLS).
+  pose proof (older_holds w md c inner (waiting_calls l site) ls (frame_link rc parent) v _ _ _ _ _ _ _ _
+    (outside_at _ _ _ _ _ _ _ _ Prior) Prefix Held) as Old.
+  destruct Held as [Private Typed _ _]. fold child in BP,Regs,Top,Child,Private.
+  pose proof Saves as (_ & Low & _). pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as Hi.
+  assert (Same : forall x, stack entry - 24 <= x < stack base + 8 -> bytes v x = bytes child x /\ mapped v x = mapped child x).
+  { intros x X. apply Private. right. split; [change (stack child + 8 <= x < stack base + 8); lia|now apply Away]. }
+  split; [apply (saved_after _ _ _ Saves BP); intros; apply Same; lia|].
+  unfold back_at. match goal with |- fragment _ _ _ _ _ ?post _ _ _ _ => set (done := post) end.
+  rewrite <- (app_nil_r (release pop)).
+  apply release_step; [exact Room|]. intro h. split; [reflexivity|]. split; [reflexivity|].
+  set (t := released pop h (unwind entry v)).
+  destruct (unwind_saved _ _ _ Saves Regs) as (Base & Kept & Stack).
+  assert (Floor : 0 <= get_reg S64 RBP entry - depth rc < size_modulus S64).
+  { destruct (here _ _ _ _ _ _ _ _ State) as (q & r & A & B & Body).
+    change (Abi.lower_function (Abi.module_symbols md) f = Some q) in A. rewrite Plan in A. injection A as <-.
+    change (allocated_context (Abi.module_symbols md) f pl = Some r) in B. rewrite Ctx in B. injection B as <-.
+    pose proof Suspended as (_ & _ & _ & _ & _ & _ & _ & Base' & _).
+    destruct (body_frame _ _ _ _ _ Body) as (Frame & At & _).
+    rewrite Base',Frame. unfold at_slot in At. rewrite <- At. apply get_reg_range. }
+  pose proof (released_floor _ h _ _ _ (proj1 Room) Stack SP Floor) as Finished. fold t in Finished.
+  assert (Image : bytes t = bytes v /\ mapped t = mapped v /\ forall r, r <> RSP -> get_reg S64 r t = get_reg S64 r (unwind entry v)).
+  { unfold t. rewrite released_bytes,released_map. split; [reflexivity|]. split; [reflexivity|]. intros. now apply released_reg. }
+  destruct Image as (B & M & Read).
+  assert (Frame : get_reg S64 RBP t = get_reg S64 RBP entry) by (now rewrite Read by discriminate).
+  assert (Saved : forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) t = get_reg S64 (home_register r) entry).
+  { intros r InR. rewrite Read by (destruct r; discriminate). now apply Kept. }
+  assert (Bytes : forall x, stack entry + 8 <= x < stack base + 8 -> bytes t x = bytes entry x).
+  { intros x X. rewrite B,(proj1 (Same x ltac:(lia))).
+    exact (suspended_stack _ _ _ _ _ _ _ _ Chain x X). }
+  pose proof Suspended as (Tail & _ & LowEntry & _ & _ & Thread & Link & _).
+  destruct (chain_bounds _ _ _ _ _ _ Tail) as (High & _ & Thread').
+  assert (Top' : top_link entry t = top_link entry entry).
+  { unfold top_link in Top,Head |- *. rewrite B. rewrite TLS in Top. rewrite Thread,Thread' in Head |- *. exact (eq_trans Top Head). }
+  assert (Change : private_change base v t) by (intros x _; now rewrite B,M).
+  assert (Meta : SelectRuntime.metadata_kept w v t) by (intros x _; now rewrite B,M).
+  assert (New : callers_linked w base child t) by (eapply keep_links; [exact Ready|exact Child|exact Change|intros; now rewrite B]).
+  assert (Mapped : backed c t) by (unfold backed; now rewrite M).
+  pose proof (restored_frame w md os a c l parent before ls pl rc entry child t State Map Mapped Plan Ctx Framed NZ Suspended
+    Bytes Frame Top' Saved ltac:(now rewrite Finished,Frame) New (eq_trans TLS (eq_sym Thread'))
+    ltac:(unfold top_link in Head,Link |- *; rewrite Thread,Thread' in Head; rewrite Thread' in Link |- *; congruence)
+    ltac:(unfold SelectRuntime.word_at; rewrite B; exact Limit)) as Restored.
+  assert (Older : chain md base (lc_callers l) parent t ls) by (eapply chain_above; [exact Tail|intros; apply Bytes; lia]).
+  refine (resume_import w md os a ge c l site xs o m t child parent pl rc ls K' ro' arrays' dest k _ Program Ready Reach Replay
+    Control Site Args Safe Plan Ctx Framed Home Res Restored Mapped Older Size _ _ ltac:(rewrite B; exact Lock) _ _).
+  - intros x cap Slot. unfold SelectRuntime.word_at. rewrite B.
+    eapply home_change; [exact (Typed x cap (or_intror Slot))|reflexivity|auto|auto|exact Meta].
+  - set (last := mkLConfig lf (lc_callers l) m (lc_fuel l)).
+    assert (World : retained_on w md c last v K' ro' arrays').
+    { destruct Heap as [Hist Locks Caches Storage Data Apart Shadows Info].
+      constructor; [exact Hist|exact Locks|exact Caches|exact Storage|exact Data| | |exact Info|exact Old].
+      - exact (proj2 (SelectRebind.apart_same w _ _ _ _ _ _) Apart).
+      - exact (proj2 (SelectRebind.rules_same w _ _ _ _ _ _) Shadows). }
+    exists last. split; [reflexivity|exact (retained_change _ _ _ _ _ t _ _ _ Ready World M Change)].
+  - change (FileCall.registers K' ro' m (fn_ret (callee b)) k v o) in Words. rewrite Ret in Words.
+    assert (Normal : exit_registers K' ro' m (Returned k) v o).
+    { destruct dest as [[d|]|d]; cbn [result_type destination_type] in Words; try destruct (temp_is_w rc d); exact Words. }
+    assert (After : exit_registers K' ro' m (Returned k) t o).
+    { destruct o as [[x|p|q z]| | | | | | | |]; cbn [exit_registers]; repeat rewrite Read by discriminate; try exact Normal.
+      destruct Normal as (Clear & Addr & _). split; [exact Clear|]. split; [exact Addr|].
+      refine (proj1 (home_evidence w K' m ro' t (get_reg S64 RCX v) (ptr_cap p) _)).
+      eapply home_change; [exact Root|reflexivity|auto|auto|exact Meta]. }
+    destruct dest as [[d|]|d]; cbn [result_type destination_type]; try destruct (temp_is_w rc d); exact After.
+  - intros p Eq. subst o. rewrite Read by discriminate. eapply home_change; [exact Root|reflexivity|auto|auto|exact Meta].
+Qed.

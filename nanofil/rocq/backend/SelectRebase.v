@@ -111,12 +111,12 @@ Proof.
     try reflexivity; [vm_compute; lia|vm_compute; repeat constructor].
 Qed.
 
-Example redirected_ready : SelectRuntime.ready model md c.
+Example redirected_ready : SelectRuntime.ready_all model md c.
 Proof.
   assert (Only : forall b obj, object_region b (m_regions m) = Some obj -> b = 64 /\ obj = mkRegion 64 64 Heap Freed).
   { intros b obj Found. cbn [m m_regions object_region r_base] in Found.
     destruct (Z.eqb_spec 64 b); [injection Found as E; auto|discriminate]. }
-  constructor.
+  split; [constructor|].
   - split; [|split; [constructor; [reflexivity|constructor]|]].
     2: { intros g i [E|[]] Found. injection E as <-.
          change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }

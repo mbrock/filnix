@@ -20,7 +20,7 @@ Theorem local_get {functions : FileCall.table} {rt outputs} (a : addresses rt (o
   let code := output_lines outputs in let cut := cuts outputs md in let s := call_machine c in
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   force_pieces (Regs.module_code_allocated md) = Some outputs -> unique_labels code = true ->
-  environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c -> returns_outside a c ->
+  environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c -> returns_outside a c /\ sites_for w md c a ->
   (getter_ok md n = true \/ (function_ok md n = true /\ local_value md n)) ->
   retained_on w md c l u K ro arrays -> entry_roots w c l K u ->
   amd64_reaches a c pc u -> nth_error code pc = Some (ins0 "call" [sym (getter_symbol (name_text n))]) ->
@@ -66,7 +66,7 @@ Proof.
     destruct (restore_word c u v y t _ Keep SP Head eq_refl B (address_word _ _ a _ Bound) eq_refl eq_refl
       (fun _ => Regs) ltac:(fold s; lia) (proj2 Range) Frame Away Map) as (Word & Access & Restored).
     eapply return_inside with (entry:=y) (resume:=S pc) (next:=l);
-      [exact Bound|exact Word|exact Access|reflexivity|rewrite (intact_sp _ _ _ Keep); fold s; lia|apply rt_refl|].
+      [exact Bound|exact Word|exact Access|reflexivity|rewrite (intact_sp _ _ _ Keep); fold s; unfold stack_slack; lia|apply rt_refl|].
     split; [reflexivity|]. split; [reflexivity|]. eapply Next;
       [exact Global|exact Restored| |exact Free| | |exact Grow| |exact Root].
     - rewrite Head,Arg in Origin. destruct Origin as [Same|Same]; [left|now right].

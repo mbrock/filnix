@@ -321,9 +321,9 @@ Qed.
 (** The caller can start without keeping any objects alive. The
     interpreter has already created the global, but the program
     has yet to ask for its address. *)
-Theorem cold_ready : SelectRuntime.ready model Getter.program c.
+Theorem cold_ready : SelectRuntime.ready_all model Getter.program c.
 Proof.
-  constructor.
+  split; [constructor|].
   - apply ready_admitted. split; [|split; [constructor|]].
     2: { intros g i [E|[E|[]]] Found; [discriminate|injection E as <-].
          change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }
@@ -455,7 +455,7 @@ Proof.
   split; [|repeat split].
   assert (Eight : forall x : Z, 65536 <= x < 65544 -> x = 65536 \/ x = 65537 \/ x = 65538 \/ x = 65539 \/
     x = 65540 \/ x = 65541 \/ x = 65542 \/ x = 65543) by lia.
-  refine (proj1 (pointer_stable _ _ _ cold_ready (warm 0) cleared initialized (fun _ => True)
+  refine (proj1 (pointer_stable _ _ _ (proj1 cold_ready) (warm 0) cleared initialized (fun _ => True)
     (fun _ => false) (fun _ => 96) data_base node_region data_base (mkPtr 0 CNone) 0
     _ _ I eq_refl eq_refl _ _ eq_refl eq_refl _ _ eq_refl ltac:(intros; reflexivity))).
   - split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. right. split; [repeat split|]. split; [reflexivity|].
@@ -531,7 +531,7 @@ Fixpoint reaches_request (n pc : nat) (v : machine) : Prop :=
     | _ => False end
   end.
 
-Theorem reached_begin : SelectRuntime.ready model Getter.program c /\ honest model runtime /\
+Theorem reached_begin : SelectRuntime.ready_all model Getter.program c /\ honest model runtime /\
   returns_outside link c /\ nth_error code 38 = Some (ins0 "call" [plt begin_name]) /\
   exists v, amd64_reaches link c 38 v /\ request v.
 Proof.

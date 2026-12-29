@@ -38,9 +38,9 @@ Qed.
 
 Definition bits k := match k with Single => 17 | _ => 4294967313 end.
 Lemma ready_identity k (K : k = Single \/ k = Double) :
-  SelectRuntime.ready arena_world (md k) (request k (bits k)).
+  SelectRuntime.ready_all arena_world (md k) (request k (bits k)).
 Proof.
-  pose proof arena_ready as Old. constructor.
+  pose proof arena_ready as Old. split; [constructor|].
   - apply ready_admitted. split; [|split; [destruct K as [->| ->]; constructor; [reflexivity|constructor|reflexivity|constructor]|]].
     2: { intros f i [E|[]] Found. injection E as <-. destruct K as [->| ->];
          vm_compute in Found; injection Found as <-; vm_compute; easy. }
@@ -92,8 +92,8 @@ Proof.
 Qed.
 
 Example both_precisions : honest arena_world arena_link /\
-  SelectRuntime.ready arena_world (md Single) (request Single 17) /\
-  SelectRuntime.ready arena_world (md Double) (request Double 4294967313).
+  SelectRuntime.ready_all arena_world (md Single) (request Single 17) /\
+  SelectRuntime.ready_all arena_world (md Double) (request Double 4294967313).
 Proof. split; [exact arena_honest|]. split; apply ready_identity; auto. Qed.
 
 (** Truncating the Double to the low word loses bit 32. *)

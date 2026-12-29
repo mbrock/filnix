@@ -192,9 +192,9 @@ Proof.
   - intros b r Found a _. destruct (only_object _ _ Found) as [-> ->]. reflexivity.
 Qed.
 
-Lemma hit_ready : ready model md c.
+Lemma hit_ready : ready_all model md c.
 Proof.
-  constructor.
+  split; [constructor|].
   - apply ready_admitted. split; [|split; [constructor|]].
     2: { intros g i [E|[E|[]]] Found; [injection E as <-|discriminate].
          change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }
@@ -371,7 +371,7 @@ Proof.
       eapply IH. eapply at_next; eassumption.
 Qed.
 
-Theorem reached_hit : ready model md c /\ honest model rt /\ returns_outside link c /\
+Theorem reached_hit : ready_all model md c /\ honest model rt /\ returns_outside link c /\
   exists u v, amd64_reaches link c 163 u /\ published u (Cache 16 64) /\
     run 7 163 u = Some (23%nat,v) /\ amd64_reaches link c 23 v /\
     reg64_at v RAX = 64 /\ reg64_at v RDX = 64.
@@ -395,7 +395,7 @@ Qed.
 (** The byte store at line 39 changes the value from zero to one.
     The history follows all sixteen bytes, so the new state cannot
     represent the old memory. *)
-Theorem reached_store : ready model md c /\ honest model rt /\ returns_outside link c /\
+Theorem reached_store : ready_all model md c /\ honest model rt /\ returns_outside link c /\
   let m := store_bytes memory 64 1 1 in
   exists v, amd64_reaches link c 40 v /\ bytes state 64 = 0 /\ bytes v 64 = 1 /\
     represents_memory model v m /\ ~ represents_memory model v memory.

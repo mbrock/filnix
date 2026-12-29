@@ -385,7 +385,7 @@ Proof.
   - unfold caller_pc. rewrite Bytes, Stack. exact Word.
   - unfold accessible. rewrite Stack, SP, Maps. exact Map.
   - reflexivity.
-  - rewrite Stack. fold s. lia.
+  - rewrite Stack. fold s. unfold stack_slack. lia.
   - apply rt_refl.
   - split; [reflexivity|]. split; [reflexivity|].
     apply (Next _ b Global Kept Root).

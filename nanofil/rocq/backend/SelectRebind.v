@@ -48,9 +48,9 @@ Qed.
 Theorem ready_rebind md c : ready w md c ->
   (forall K ro, public_packet w c K ro -> registration (registered_frame w) w c K ro ->
     registration D w c K ro) ->
-  (forall rt, honest next rt -> honest w rt) -> ready next md c.
+  ready next md c.
 Proof.
-  intros R Reg Old. destruct R as [Init Hist Space Bytes Regions Gen Data Fn Fast Imports Stable Store Pointer Site].
+  intros R Reg. destruct R as [Init Hist Space Bytes Regions Gen Data Fn Fast Imports Stable Store Pointer].
   constructor; try assumption.
   - destruct Init as [(Member & spec & u & Spec & Label & Mem & State &
       (Place & (K & Heap & Apart & Stack & (Links & Frames & Roots & Slots) & Packet & Cache & Tables & Rules & Protect & Before) & Rest) & Args) Typed].
@@ -60,7 +60,6 @@ Proof.
     refine (conj Heap (conj Apart (conj Stack (conj _ (conj Packet (conj Cache (conj Tables _))))))).
     + refine (conj Links (conj Frames (conj _ Slots))). now apply roots_same.
     + split; [now apply rules_same|]. split; [now apply apart_same|]. exact (Reg _ _ Packet Before).
-  - intros rt code a pc l name v m H. exact (Site rt code a pc l name v m (Old rt H)).
 Qed.
 
 (** A runtime helper must leave the caller's bytes alone. It must

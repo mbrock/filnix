@@ -1,0 +1,172 @@
+(** Passing zero makes the caller enter the thunk. The thunk asks the
+    [[getter]] for the function object and calls the address it reads
+    there. The caller returns the imported function's answer. *)
+
+From Stdlib Require Import List String ZArith Bool Lia.
+From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
+From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64ProcedureLoop
+  Amd64AuditDecode Amd64File Amd64Compiled Amd64AuditCompiler Amd64AuditInterface
+  Gimso SelectRuntime Amd64Machine Amd64Word Amd64Memory Amd64Procedure SelectRep SelectTerms
+  SelectImport SelectNine SelectStubExample.
+From Backend Require SelectContext SelectStubGetter.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+Definition row := Binding impl SelectNine.Body.nine target_env.
+Definition table n := if name_eqb n inner then Some row else None.
+Definition fallback name v := if String.eqb name impl
+  then Some (answer (push_address v (sample_address 167))) else None.
+Definition a := link fallback.
+Definition input := zero.
+Definition call := mkFunctionCall (symbol spec) SelectStubExample.Body.outer [WInt 0] ArenaEntry.m input.
+
+Lemma implementation : honest_imports model (runtime fallback) a env table.
+Proof.
+  intros site b xs m pc u F thread D (Resolved & Here & (out & Jump) & K & _ & Wire & Valid & Enter).
+  cbn zeta. intro Reg.
+  destruct Resolved as (Row & _ & _ & _ & _ & _ & _ & Result & _).
+  unfold table in Row. destruct (name_eqb _ _); [|discriminate]. injection Row as <-.
+  assert (PC : pc = 166%nat).
+  { assert (Only : forallb (fun i => match nth_error code i,nth_error code (S i) with
+      | Some (Ins "call" _ [OInd _]),Some (Ins "jmp" _ _) => Nat.eqb i 166
+      | _,_ => true end) (seq 0 (List.length code)) = true) by (vm_compute; reflexivity).
+    apply forallb_forall with (x:=pc) in Only.
+    - rewrite Here,Jump in Only. now apply Nat.eqb_eq.
+    - rewrite in_seq. split; [lia|]. apply nth_error_Some. rewrite Here. discriminate. }
+  subst pc. change (SelectContext.continuation F = sample_address 167) in K.
+  exists (Ret (WInt 9)),m. split.
+  - pose proof (deliver model F impl xs m (push_address u (sample_address 167))
+      ltac:(intros v t m0 [Empty Keep] B M; split; [split; [exact Empty|intros x H; rewrite B,M; now apply Keep]|exact Empty])
+      Valid Enter thread D Reg) as Return. rewrite K in Return. exact Return.
+  - apply effect_nine; [|symmetry; exact Result].
+    destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Canon & _). exact Canon.
+Qed.
+
+(** The same sequence of lines executes for every choice of undefined
+    flags. In particular the call in the generic adapter at line 68
+    never executes. *)
+Definition route := (seq 5 16 ++ seq 30 4 ++ seq 136 32 ++ seq 195 5 ++ seq 34 10)%list.
+Fixpoint follows (pcs : list nat) (pc : nat) (u : machine) : Prop := match pcs with
+  | [] => False
+  | i :: rest => i = pc /\ match nth_error code pc with
+    | Some (Label (LSym _)) => follows rest (S pc) u
+    | Some (Ins op suf args) => forall h, match file_step a h pc (Ins op suf args) u with
+      | Some (Go j,v) => follows rest j v
+      | Some (Halt (Procedure (Returned x)),v) => rest = [] /\ x = 0 /\ get_reg S64 RDX v = 9
+      | _ => False end
+    | _ => False end end.
+
+Lemma trace : follows route 5 input.
+Proof. vm_compute. repeat constructor. Qed.
+
+Lemma on_route pc v : amd64_reaches a call pc v -> In pc route.
+Proof.
+  intros (hs & tick & Run).
+  assert (Path : exists pcs, incl pcs route /\ follows pcs pc v).
+  { induction Run as [pc Start|n pc u name _ (pcs & Sub & Path) Here|n pc u op suf args t j _ (pcs & Sub & Path) Here Step].
+    - change (Some 5%nat = Some pc) in Start. injection Start as <-. exists route. split; [apply incl_refl|exact trace].
+    - destruct pcs; [contradiction|]. cbn [follows] in Path. rewrite Here in Path.
+      exists pcs. split; [intros i H; apply Sub; now right|exact (proj2 Path)].
+    - destruct pcs; [contradiction|]. cbn [follows] in Path. rewrite Here in Path.
+      specialize (proj2 Path (hs n pc)) as Next. rewrite Step in Next.
+      exists pcs. split; [intros i H; apply Sub; now right|exact Next]. }
+  destruct Path as ([|i pcs] & Sub & Path); [contradiction|]. apply Sub. left. exact (proj1 Path).
+Qed.
+
+Theorem returned : exists t, amd64_stops a call (Procedure (Returned 0)) t /\ get_reg S64 RDX t = 9.
+Proof.
+  set (hs := fun (_ _ : nat) (_ : flag) => false).
+  enough (Run : forall pcs pc tick v, arrives a hs (call_label call) input tick pc v -> follows pcs pc v ->
+    exists t, amd64_stops a call (Procedure (Returned 0)) t /\ get_reg S64 RDX t = 9).
+  { eapply Run; [apply at_entry; reflexivity|exact trace]. }
+  induction pcs as [|i pcs IH]; intros pc tick v Reach Path; [contradiction|].
+  cbn [follows] in Path. destruct Path as [_ Step].
+  destruct (nth_error code pc) as [[name|fixed|op suf args|dir]|] eqn:Here; try contradiction.
+  - destruct name; try contradiction. eapply IH; [eapply at_label; eassumption|exact Step].
+  - specialize (Step (hs tick pc)). destruct (file_step _ _ _ _ _) as [[[j|why] t]|] eqn:Go; try contradiction.
+    + eapply IH; [eapply at_next; eassumption|exact Step].
+    + destruct why; try contradiction. destruct why as [x| |]; try contradiction. destruct Step as [_ [-> Result]].
+      exists t. split; [exists hs,tick,pc,v,op,suf,args; exact (conj Reach (conj Here Go))|exact Result].
+Qed.
+
+Lemma no_helpers pc l name v : amd64_reaches a call pc v -> nth_error code pc = Some l ->
+  ((local_call code l = None /\ helper_form l = ins0 "call" [plt name]) \/
+   (exists addr, file_decode code l = Some (Extra (Indirect addr)) /\
+     let p := effective_address addr v in accessible S64 p v = true /\
+     line_at a (word_at v p) = None /\ external_at a (word_at v p) = Some name)) ->
+  ~ site input name v.
+Proof.
+  intros Reach Here [[Local Form]|(addr & _ & _ & _ & Target)] (_ & _ & _ & Kind).
+  - assert (Only : forallb (fun i => match nth_error code i with
+      | Some line => match local_call code line,helper_form line with
+        | None,Ins "call" None [OPlt (LSym n)] => String.eqb n "pizlonated_inner"
+        | _,_ => true end
+      | None => false end) route = true) by (vm_compute; reflexivity).
+    apply forallb_forall with (x:=pc) in Only; [|exact (on_route _ _ Reach)].
+    rewrite Here,Local,Form in Only. apply String.eqb_eq in Only. subst name.
+    vm_compute in Kind. intuition discriminate.
+  - cbn [a link external_at] in Target. destruct (_ =? _); [|discriminate]. injection Target as <-.
+    vm_compute in Kind. intuition discriminate.
+Qed.
+
+Lemma admitted : ready_at_link model md call a.
+Proof.
+  split; [exact (outer_entry true)|]. intros pc l name v m _ _ _ Reach Here Actual _ Site.
+  contradiction (no_helpers _ _ _ _ Reach Here Actual Site).
+Qed.
+
+Lemma linked_table : linked_imports model md a env table.
+Proof.
+  split.
+  - intros n b. unfold table. destruct (name_eqb n inner) eqn:E; [|discriminate].
+    apply term_eqb_eq in E. subst n. intros [= <-]. split.
+    + refine (proj1 (SelectStubGetter.outside md code RefStrong inner SelectStubExample.Body.outer
+        _ (CResult (TAtom "y") W) [Arg W (Tmp (TAtom "x"))] eq_refl (or_introl eq_refl)
+        (or_intror (or_intror (or_introl eq_refl))) (or_introl eq_refl))).
+    + repeat split; try discriminate. exists 135,8193. repeat split.
+  - intros n f b d args _ [E|[]] B I. injection E as <-.
+    destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Eq|[]]. injection Eq as <- <- <-.
+    exists row,135,8193. repeat split; [now left|].
+    eexists. split; [vm_compute; reflexivity|]. split; [reflexivity|vm_compute; easy].
+Qed.
+
+Theorem imported_return : validated md /\ compiles_to_amd64 md code /\ honest model (runtime fallback) /\
+  environment_of md (runtime fallback) env /\
+  ready_at_link model md call a /\ returns_outside a call /\ SelectImport.links model table (runtime fallback) code a md env /\
+  exists t, amd64_stops a call (Procedure (Returned 0)) t /\ get_reg S64 RDX t = 9.
+Proof.
+  split; [vm_compute; reflexivity|]. split; [eexists; vm_compute; easy|]. split; [apply linked|].
+  split.
+  { apply function_environment.
+    - intros n (g & b & d & [E|[]] & B & I). injection E as <-.
+      destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Bad|[]]. discriminate.
+    - split; [reflexivity|]. split; [intros n p Bad; contradiction|intros; discriminate]. }
+  split; [exact admitted|]. split; [reflexivity|]. split; [exact (conj linked_table implementation)|exact returned].
+Qed.
+
+(** Moving the caller's code puts its generic adapter at the address
+    the object names. The same import table must now fail to link. *)
+Definition shifted := mkLinkage (fun name => match label_pc code name with
+  | Some pc => Some (8125 + Z.of_nat pc) | None => symbol_address (runtime fallback) name end)
+  (call_helper (runtime fallback)) no_stops.
+
+Definition collision_link : addresses shifted code.
+Proof.
+  refine (Build_addresses shifted code (fun pc => 8125 + Z.of_nat pc)
+    (fun x => if (8125 <=? x) && (x <? 8327) then Some (Z.to_nat (x-8125)) else None)
+    _ _ (fun _ => None) _ _).
+  - intros pc Bound. change (pc < 202)%nat in Bound. change (0 <= 8125 + Z.of_nat pc < 18446744073709551616). lia.
+  - intros x pc. change (List.length code) with 202%nat. destruct (_ && _) eqn:Test.
+    + rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in Test. split; [intros [= <-]|intros [_ <-]]; f_equal; lia.
+    + rewrite andb_false_iff,Z.leb_gt,Z.ltb_ge in Test. split; [discriminate|intros [Bound <-]; lia].
+  - discriminate.
+  - intros name pc Here. cbn [shifted symbol_address]. now rewrite Here.
+Defined.
+
+Example local_refused : line_at collision_link 8193 = Some 68%nat /\ ~ linked_imports model md collision_link env table.
+Proof.
+  split; [reflexivity|]. intros [Rows _]. specialize (Rows inner row eq_refl).
+  destruct Rows as (_ & _ & _ & _ & _ & _ & _ & _ & _ & sig & entry & Fast & _ & Outside & _).
+  change (Some (135,8193) = Some (sig,entry)) in Fast. injection Fast as <- <-. discriminate.
+Qed.

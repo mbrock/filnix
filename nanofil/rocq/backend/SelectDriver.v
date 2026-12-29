@@ -332,13 +332,16 @@ Section Driver.
 Context (family : Syntax.module -> plan_item -> bool) (honest : linkage -> Prop)
   (ready : Syntax.module -> function_call -> Prop)
   (owned : function_call -> Memory.mem -> machine -> Z -> Z -> rights -> Prop)
-  (result : function_call -> procedure_exit -> machine -> outcome -> Memory.mem -> Prop).
+  (result : function_call -> procedure_exit -> machine -> outcome -> Memory.mem -> Prop)
+  (linked : forall rt code, addresses rt code -> Syntax.module -> genv -> Prop)
+  (sites : forall rt code, addresses rt code -> Syntax.module -> function_call -> Prop).
 
 Definition layout_of md := allocated_layout (Abi.module_symbols md).
 
 Record family_sound md outputs {rt} (a : addresses rt (output_lines outputs)) hs ge
     (inv : function_call -> lconfig -> nat -> machine -> Prop) : Prop := {
-  seed : forall c pc, ready md c -> returns_outside a c -> label_pc (output_lines outputs) (call_label c) = Some pc ->
+  seed : forall c pc, ready md c -> returns_outside a c /\ sites rt (output_lines outputs) a md c ->
+    label_pc (output_lines outputs) (call_label c) = Some pc ->
     exists fr st fuel, call_frame (call_function c) (call_arguments c) = Some fr /\ (fuel < 0)%Z /\
       loaded (lo_place (layout_of md) (call_function c)) (fr_env fr) st /\ cuts outputs md pc = true /\
       rep outputs md inv c (mkLConfig (placed fr st) [] (call_memory c) fuel) pc (call_machine c);
@@ -412,14 +415,17 @@ Definition covered md := plain_module md /\ no_dropped_reads md /\ all_in_family
 Definition sound md := forall outputs rt (a : addresses rt (output_lines outputs)) hs ge,
   validated md -> covered md -> force_pieces (module_code_allocated md) = Some outputs ->
   Amd64Labels.unique_labels (output_lines outputs) = true -> environment_of md rt ge -> honest rt ->
+  linked rt (output_lines outputs) a md ge ->
   exists inv, family_sound md outputs a hs ge inv.
 
 Theorem driver md (proofs : sound md) assembly rt (a : line_addresses rt assembly) hs ge :
   validated md -> covered md -> compiles_to_amd64 md assembly -> environment_of md rt ge -> honest rt ->
-  inhabited (SelectFile.selected (fun c => ready md c /\ returns_outside a c) owned result a hs ge (layout_of md)).
+  linked rt assembly a md ge ->
+  inhabited (SelectFile.selected (fun c => ready md c /\ returns_outside a c /\ sites rt assembly a md c)
+    owned result a hs ge (layout_of md)).
 Proof.
-  intros Valid Covered (outputs & Built & -> & Unique) Env Honest.
-  destruct (proofs outputs rt a hs ge Valid Covered Built Unique Env Honest) as (inv & Seed & Run).
+  intros Valid Covered (outputs & Built & -> & Unique) Env Honest Link.
+  destruct (proofs outputs rt a hs ge Valid Covered Built Unique Env Honest Link) as (inv & Seed & Run).
   constructor. apply (compose _ _ _ _ _ _ _ (cuts outputs md)
     (fun c l pc u => rep outputs md inv c l pc u /\ amd64_reaches a c pc u)).
   - intros c l pc u Cut [[[x Site] State] Reach]. apply reached_segment; [|exact Reach].
@@ -432,9 +438,9 @@ Proof.
 Qed.
 
 Theorem safe (proofs : forall md, sound md) md code : validated md -> covered md -> compiles_to_amd64 md code ->
-  memory_safe honest ready owned md code.
+  memory_safe honest ready owned linked sites md code.
 Proof.
-  exact (GIMSO covered honest ready owned result (fun _ H => conj (proj1 H) (proj1 (proj2 H)))
+  exact (GIMSO covered honest ready owned result linked sites (fun _ H => conj (proj1 H) (proj1 (proj2 H)))
     (fun program => driver program (proofs program)) md code).
 Qed.
 End Driver.

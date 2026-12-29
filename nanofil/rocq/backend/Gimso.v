@@ -259,6 +259,13 @@ Context (covered : module -> Prop)
         (owned : function_call -> mem -> machine -> Z -> Z -> rights -> Prop)
         (result : function_call -> procedure_exit -> machine -> outcome -> mem -> Prop).
 
+(** The runtime promises its behavior only for calls that it accepts.
+    It must accept every runtime call this execution reaches, and each
+    call must lend only storage that the caller holds. We ask this of
+    the runtime and address map the processor uses for this run. *)
+Context (linked : forall runtime assembly, line_addresses runtime assembly -> module -> genv -> Prop)
+        (sites : forall runtime assembly, line_addresses runtime assembly -> module -> function_call -> Prop).
+
 (** A prepared call names a function of the program. Its caller follows
     the calling convention and supplies an external return address. *)
 Definition prepared (program : module) {runtime assembly} (addrs : line_addresses runtime assembly)
@@ -309,8 +316,9 @@ Qed.
 Hypothesis selection : forall program assembly runtime (addrs : line_addresses runtime assembly)
     clobbers environment,
   validated program -> covered program -> compiles_to_amd64 program assembly ->
-  environment_of program runtime environment -> honest runtime ->
-  inhabited (SelectFile.selected (fun call => ready program call /\ returns_outside addrs call)
+  environment_of program runtime environment -> honest runtime -> linked runtime assembly addrs program environment ->
+  inhabited (SelectFile.selected (fun call => ready program call /\ returns_outside addrs call /\
+               sites runtime assembly addrs program call)
                owned result addrs clobbers environment (layout_of program)).
 
 (** AMD64 assembly is [memory_safe] for a program when no run of it
@@ -328,7 +336,8 @@ Hypothesis selection : forall program assembly runtime (addrs : line_addresses r
     instruction reads and that permits the access. *)
 Definition memory_safe (program : module) (assembly : list line) : Prop :=
   forall runtime (addrs : line_addresses runtime assembly) environment call pc state,
-    honest runtime -> environment_of program runtime environment -> prepared program addrs call ->
+    honest runtime -> environment_of program runtime environment -> linked runtime assembly addrs program environment ->
+    prepared program addrs call -> sites runtime assembly addrs program call ->
     amd64_reaches addrs call pc state ->
     recognised assembly pc /\ amd64_can_step addrs pc state /\
     exists ir, ir_reaches environment call ir /\
@@ -343,9 +352,10 @@ Theorem GIMSO : forall program assembly,
   memory_safe program assembly.
 Proof.
   intros program assembly Valid Covered Built runtime addrs environment call pc state
-    Honest Module (Member & Ready) (hs & tick & Run).
+    Honest Module Link (Member & Entry & Outside) Sites (hs & tick & Run).
+  pose proof (conj Entry (conj Outside Sites)) as Ready.
   pose proof (fun choices => selection program assembly runtime addrs choices environment
-    Valid Covered Built Module Honest) as Select.
+    Valid Covered Built Module Honest Link) as Select.
   destruct (Select hs) as [sel].
   destruct (arrives_located _ _ _ _ _ _ _ sel _ _ _ _ Ready Run)
     as (fr & st & fuel & l & Frame & Neg & Loaded & Prefix & Rep).
@@ -403,7 +413,8 @@ Definition ir_outcome environment call why state :=
     every machine stop must match an outcome of the IR call. *)
 Definition preserves_outcomes program assembly :=
   forall runtime (addrs : line_addresses runtime assembly) environment call why state,
-    honest runtime -> environment_of program runtime environment -> prepared program addrs call ->
+    honest runtime -> environment_of program runtime environment -> linked runtime assembly addrs program environment ->
+    prepared program addrs call -> sites runtime assembly addrs program call ->
     amd64_stops addrs call why state ->
     ir_outcome environment call why state \/ processor_exception why \/ runtime_exception why state.
 
@@ -411,9 +422,10 @@ Theorem partial_correctness : forall program assembly,
   validated program -> covered program -> compiles_to_amd64 program assembly ->
   preserves_outcomes program assembly.
 Proof.
-  intros program assembly Valid Covered Built runtime addrs environment call why state Honest Module
-    (Member & Ready) (hs & tick & pc & u & op & suffix & args & Run & At & StopAt).
-  destruct (selection program assembly runtime addrs hs environment Valid Covered Built Module Honest) as [sel].
+  intros program assembly Valid Covered Built runtime addrs environment call why state Honest Module Link
+    (Member & Entry & Outside) Sites (hs & tick & pc & u & op & suffix & args & Run & At & StopAt).
+  pose proof (conj Entry (conj Outside Sites)) as Ready.
+  destruct (selection program assembly runtime addrs hs environment Valid Covered Built Module Honest Link) as [sel].
   destruct (arrives_located _ _ _ _ _ _ _ sel _ _ _ _ Ready Run)
     as (fr & st & fuel & l & Frame & Neg & Loaded & Prefix & Rep).
   pose proof (sel_stop _ _ _ _ _ _ _ sel _ _ tick _ _ _ _ _ _ _ Rep At StopAt) as Ended.
