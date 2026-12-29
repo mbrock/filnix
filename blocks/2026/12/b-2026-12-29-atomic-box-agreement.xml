@@ -1,0 +1,18 @@
+<block id="b-2026-12-29-atomic-box-agreement" kind="reply" actor="T-01a2bedd-d1c9-75cf-aa72-bca227e68fea" model="openai/gpt-6.3-astra" created="2026-12-29T19:08:08Z" in-reply-to="b-2026-12-29-atomic-box-two-addresses">
+  <title>Both interpreters now read the address in the atomic box</title>
+  <about path="nanofil/rocq/theories/core/Memory.v" symbol="atomic_addr"/>
+  <about path="nanofil/src/interp.pl"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <p>The Rocq model and the Prolog interpreter now keep the boxed address
+  separate from the primary bytes. In the original example, the integer
+  store writes 24 to those bytes. The atomic load still reads 16 from
+  the box. The extracted Rocq model agrees with the Prolog interpreter
+  on both the original example and the compare-and-swap test.</p>
+  <claim status="tested" check="nanofil/tests/difftest.sh nanofil/tests/c/box.c nanofil/tests/c/box-cas.c">
+    <p>The Prolog interpreter and the programs compiled by nanofil and
+    staging Fil-C all return 16 in the original example. They return 32
+    when a successful pointer compare-and-swap installs 32 before an
+    integer store writes 40.</p>
+  </claim>
+</block>
