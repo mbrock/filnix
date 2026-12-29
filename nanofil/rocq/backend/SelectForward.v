@@ -91,19 +91,32 @@ Proof.
   set (cur := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
   pose proof Roots as (K & ro & arrays & Ret & Old & Parents & Free). pose proof Program as (_ & Plain & Reads & Env).
   pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) lead ins (b_jump b) m fuel Lead) as Strip.
-  destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Strip Old) as (_ & Reach & Current).
+  destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Path Strip Old) as [Reach Current].
   destruct (reached_ready _ _ _ _ cur Valid Plain Reads Env Ready Reach) as [_ [D Defined]].
-  assert (Live : LocatedNeed.needed (fn x) (Exec (b_label b) ins (b_jump b)) p).
-  { eapply block_use; [exact Defined|].
-    assert (Skip : filter unlocated lead = []) by (apply length_zero_iff_nil; now rewrite source_length,Lead).
-    rewrite filter_app,Skip in Use. exact Use. }
   pose proof (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip) as History.
   pose proof (LocatedForward.current_forward w md ge c cur Valid Plain Reads Env (fun _ _ _ => History)) as Forward.
-  destruct (Forward (b_label b) raw _ (b_jump b) q kind delta need p Ready Reach eq_refl eq_refl Raw Source Live)
+  destruct (Forward (b_label b) raw _ (b_jump b) q kind delta need p Ready Reach eq_refl eq_refl Raw Source)
     as ([addr cap] & Q & Input & Pass).
-  destruct (forward_home w md K m ro u (lc_frame cur) p (mkPtr addr cap) slotP src (context x) entry
-    Current Body PI (fun k J => LocatedCuts.unique_class _ _ _ _ Unique J PI) Live Input HP LP) as [Address Root].
-  cbn [ptr_addr ptr_cap lc_mem cursor] in Address,Root,Pass.
+  assert (OriginAt : get_reg S64 (home_register src) u = addr /\ exists lw, lower_on K m ro u lw cap).
+  { destruct Use as [Use|Held].
+    - assert (Live : LocatedNeed.needed (fn x) (Exec (b_label b) ins (b_jump b)) p).
+      { eapply block_use; [exact Defined|].
+        assert (Skip : filter unlocated lead = []) by (apply length_zero_iff_nil; now rewrite source_length,Lead).
+        rewrite filter_app,Skip in Use. exact Use. }
+      destruct (forward_home w md K m ro u (lc_frame cur) p (mkPtr addr cap) slotP src (context x) entry
+        (proj1 Current) Body PI (fun k J => LocatedCuts.unique_class _ _ _ _ Unique J PI) Live (Input Live) HP LP) as [Address Root].
+      split; [exact Address|eexists; exact Root].
+    - assert (Win : SelectForwardWindow.forward_window md (lc_frame cur) p q (mkPtr addr cap)).
+      { refine (held_at md x b eb off pre g post lead raw ((trail ++ extra) ++ rest) st locals None p q _ src slotP D
+          kind delta need Valid At (nth_error_In _ _ B) Pm Aligned Prefix _ Lead Defined Raw _ PI HP LP Q Held).
+        + rewrite Code,Tail,<- app_assoc. cbn [app]. now rewrite (app_assoc trail extra rest).
+        + destruct Transfer; exact I. }
+      destruct Current as (_ & Retain & HeldHome). split.
+      + pose proof (HeldHome p q _ Win) as Cell. change (st (pm_home pm p) = CWord (WInt addr)) in Cell. rewrite HP in Cell.
+        rewrite <- Inventory in PI. destruct (body_homes _ _ _ _ _ Body p P (HReg src) PI (or_introl (eq_sym HP))) as [_ Bits].
+        rewrite Cell in Bits. exact Bits.
+      + destruct (Retain p q _ Win) as (lw & Kept & Native). exists lw. left. left. split; [exact Native|now right]. }
+  destruct OriginAt as [Address [lw Root]]. cbn [ptr_addr ptr_cap lc_mem cursor] in Pass.
   assert (H : retained_on w md c cur u K ro arrays) by (destruct Ret; constructor; assumption).
   pose proof (retained_heap _ _ _ _ _ _ _ _ H) as Heap.
   assert (Nonempty : tail <> []).
@@ -150,7 +163,7 @@ Proof.
         split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
       * eapply private_roots; [exact Ready|exact Active|exact State'|exact Roots|exact Eff|discriminate|discriminate|].
         intros K' ro' Meta Before.
-        destruct (SelectPollPath.follow _ _ _ _ _ _ K' m ro' u Valid Plain Reads Env Ready Path Strip Before) as (_ & _ & Current').
+        destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K' ro' u Valid Plain Reads Env Ready Path Strip Before) as [_ Current'].
         eapply local_demands; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Reach|exact Steps|exact Flow|
           exact State|exact State'|exact Meta|exact Mem|exact Current'].
   - assert (Size : access_size_align (XWidth t) = (operand_size z,1)).
@@ -175,7 +188,7 @@ Proof.
     + intros _ y Reserved. pose proof (protected_at _ _ _ _ _ _ _ _ H y
         (SelectRuntime.protect_reserved _ _ _ _ _ _ _ Reserved) _ _ Kept Found) as [Away _]. unfold operand_size. lia.
     + intros val out next More Saved State' Mapping Store Allowed.
-      destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Reach More Current) as (_ & Later & Now).
+      destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Reach More Current) as [Later Now].
       destruct (store_after w md os a x c entry st locals cs (b_label b) lead ins rest (b_jump b) m fuel u out K ro arrays ls st
         (get_reg S64 RAX v) z val _ obj Ready Plan Ctx Active Body Chain Callers H Parents Free Saved State' Mapping
         Store Kept Found Alive Low High Now) as [After Resident].

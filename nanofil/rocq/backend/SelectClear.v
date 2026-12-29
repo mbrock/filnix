@@ -102,7 +102,7 @@ Proof.
     set (cur := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
     assert (Use : In p (next_uses (lf_at (lc_frame cur)))) by now left.
     pose proof Program as (_ & Plain & Reads & Env).
-    destruct Roots as (K & ro & arrays & H & Live & Wait & Free).
+    destruct Roots as (K & ro & arrays & H & [Live _] & Wait & Free).
     pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) lead ins (b_jump b) m fuel Lead) as Strip.
     destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Strip Live) as (_ & Reach & Current).
     rewrite <- Inventory in PI,Q.

@@ -72,6 +72,14 @@ Proof.
   { eapply rt_trans; [exact Path|exact (clear_path ge md f last locals cs b locs rest j m fuel n q addr (Obj base) u
       Skip Ghost Class Word Fits Pass)]. }
   destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Reach Full Live) as (More & _ & Roots).
+  assert (AfterStore : body_demands w md next u K ro).
+  { apply (at_cut w md c next u K ro).
+    2: { intros name ptr InT Need Not Read off Slot.
+         eapply SelectRetained.home_change; [exact (Roots name ptr InT Need Not Read off Slot)|reflexivity|auto|auto|].
+         intros y Meta. split; reflexivity. }
+    destruct (carry_path _ _ _ _ _ _ _ Valid Plain Reads Env Ready Reach Path) as [There _].
+    destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready There) as [_ [D R]].
+    exact (SelectForwardKeep.past_helper f D b [] (RawStorePointer 0 (Const n) (Tmp q) Validate.store_effects) locs rest j R ltac:(discriminate) Skip). }
   set (post := fun (dst : option target) next' t => dst = None /\ run (cut endpc) next' endpc t).
   assert (Nonempty : lines <> []).
   { unfold lines,clear_lines. cbn [flat_map]. intro E. apply app_eq_nil in E as [_ E]. discriminate. }
@@ -84,6 +92,6 @@ Proof.
     intros t (v & Same & ->). exists next. split; [exact More|]. split; [reflexivity|].
     assert (Ret : retained_on w md c physical u K ro arrays) by (destruct H; constructor; assumption).
     destruct (clear_after w md os a x c s st locals cs b ins rest j m fuel u v K ro arrays last addr n base obj
-      Ready Plan Ctx Frame Active Body Only Ret Parents Free Same Keep Found Alive Pos NZ RW Pass Roots) as [After Resident].
+      Ready Plan Ctx Frame Active Body Only Ret Parents Free Same Keep Found Alive Pos NZ RW Pass AfterStore) as [After Resident].
     apply Exit; try assumption. intros y Lent. cbn [set_bytes mapped]. rewrite (proj1 (proj2 Same)). now apply Back.
 Qed.

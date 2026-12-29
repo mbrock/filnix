@@ -11,6 +11,7 @@ From Backend Require Import Asm Amd64Step Plan Layout Regs Amd64Memory Amd64Word
   SelectStack SelectReturn SelectMoves.
 From Backend Require SelectSuspended SelectRuntime SelectHomes SelectInstall SelectRetained SelectPoll LocatedNeed LocatedReplay SelectResult.
 From Backend Require Export SelectLiveness SelectFlow.
+From Backend Require SelectForwardWindow SelectForwardTrace.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -318,6 +319,7 @@ Definition program_ok := validated md /\ plain_module md /\ no_dropped_reads md 
     install it before it reaches an ordinary instruction boundary. *)
 Inductive pointer_phase c l pc u d : Prop :=
 | resuming_pointer rc : resume_suffix pc -> frame_ready l ->
+    SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
     channel_window (lc_frame l) (lc_callers l) rc (SelectResult.pointer_channel d) pc ->
     (exists pl, Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl /\
       allocated_context (Abi.module_symbols md) (lf_fn (lc_frame l)) pl = Some rc) ->
@@ -367,7 +369,7 @@ Qed.
 Lemma change_roots skip c l u next v : SelectRuntime.ready w md c ->
   SelectRetained.resident_with skip w md c l u -> lc_mem next = lc_mem l -> mapped v = mapped u -> private_change (call_machine c) u v ->
   (forall K ro, SelectRuntime.metadata_kept w u v -> SelectRetained.current_demands skip w md c l u K ro ->
-    SelectRetained.caller_demands w md c l u K ro -> SelectRetained.active_demands w md c next v K ro /\
+    SelectRetained.caller_demands w md c l u K ro -> SelectRetained.current_demands [] w md c next v K ro /\
     SelectRetained.caller_demands w md c next v K ro) ->
   SelectRetained.resident w md c next v.
 Proof.
@@ -396,14 +398,14 @@ Lemma private_roots c s l u next v : SelectRuntime.ready w md c -> active_frame 
   SelectRetained.resident w md c l u -> private_effect s l u next v ->
   (forall b, lf_at (lc_frame l) <> Enter b None) -> (forall b, lf_at (lc_frame next) <> Enter b None) ->
   (forall K ro, SelectRuntime.metadata_kept w u v ->
-    SelectRetained.demands w md K (lc_mem l) ro u (lc_frame l) (get_reg S64 RBP u) [] ->
-    SelectRetained.demands w md K (lc_mem next) ro v (lc_frame next) (get_reg S64 RBP v) []) ->
+    SelectRetained.body_demands w md l u K ro -> SelectRetained.body_demands w md next v K ro) ->
   SelectRetained.resident w md c next v.
 Proof.
   intros Ready State After Roots (Mem & CS & _ & Map & Fn & Bytes) First Last Update.
   eapply change_roots; [exact Ready|exact Roots|exact Mem|exact Map|exact (outer_change _ _ _ _ (bounds_at _ _ _ _ State) Map Bytes)|].
-  intros K ro Meta Active Waiting. destruct (in_body c l u K ro First) as [A B]. destruct (in_body c next v K ro Last) as [C D].
-  split; [apply C,Update; [exact Meta|now apply A]|apply D].
+  intros K ro Meta [Active Forward] Waiting. destruct (in_body c l u K ro First) as [A B]. destruct (in_body c next v K ro Last) as [C D].
+  destruct (Update K ro Meta (conj (proj1 A Active) Forward)) as [Live Saved].
+  split; [exact (conj (proj2 C Live) Saved)|apply D].
   destruct (suspended_at _ _ _ _ State) as (ls & Chain & Count).
   eapply local_callers; [exact Chain|exact Count| |exact (here _ _ _ _ State)|exact After|exact CS|now rewrite Mem|exact Bytes|exact Meta|now apply B].
   eapply higher_chain; [exact Chain|]. intros. apply Bytes. lia.
@@ -663,7 +665,9 @@ Proof.
         - destruct Pending as [_ Post]. eexists. split; [exact (Post (hs 0 0))|]. split; reflexivity. }
       destruct After as (t & (p & q & A & B & Body') & Rest). unfold next in A,B. cbn [lc_frame lf_fn with_store] in A,B.
       rewrite Plan in A. injection A as <-. rewrite Ctx in B. injection B as <-. exists t. exact (conj (body_frame _ _ _ _ _ Body') Rest).
-    + intros _ Active. apply (in_body c next v K ro (fun n => Point n None)). exact Active.
+    + intros _ Active. apply SelectRetained.at_cut.
+      * exact (SelectForwardTrace.caller_cut _ _ _ _ _ _ _ _ _ _ Valid Plain Keep Env Ready Path).
+      * apply (in_body c next v K ro (fun n => Point n None)). exact Active.
   - intros st' v Maps Private Bytes. exact (restore_parent c s parent before lf cs m fuel caller pl rest u v st' pd links
       Ready Chain Child Limit Apart Suspended Plan Ctx Framed NZ Back Maps Private Bytes Old).
 Qed.
@@ -732,7 +736,8 @@ Proof.
     - destruct Reach as (t & init & first & Neg & Start & Reach). exists t,init,first. split; [exact Neg|].
       split; [exact Start|eapply rt_trans; [exact Reach|now apply rt_step]].
     - exact (replay_one _ _ _ Program Ready (replay_local _ _ _ _ Program Ready Replay Local) Step eq_refl).
-    - refine (resuming_pointer c next resume v d caller Suffix Control Window (ex_intro _ pl (conj Plan Ctx)) _).
+    - refine (resuming_pointer c next resume v d caller Suffix Control _ Window (ex_intro _ pl (conj Plan Ctx)) _).
+      { destruct Program as (V & Plain & Keep & Env). exact (SelectForwardTrace.caller_cut _ _ _ _ _ _ _ _ _ _ V Plain Keep Env Ready Reach). }
       split; [exact Clear|]. exists parent,r,off. split; [exact (bounds_at _ _ _ _ Current)|]. split; [exact Dest|].
       split; [exact Wide|]. split; [exact Low|]. split; [exact Slot|]. split; [exact Restored|]. intro h. split; [|exact Lower].
       eapply keep_frame_local; [exact Ready|exact Current|exact (Write h)|reflexivity|reflexivity|reflexivity|].
@@ -763,7 +768,7 @@ Lemma register_roots c l u v : SelectRuntime.ready w md c -> SelectRetained.resi
   SelectRetained.resident w md c l v.
 Proof.
   intros Ready Roots Outside Bytes Map BP. eapply change_roots; [exact Ready|exact Roots|reflexivity|exact Map|intros x _; now rewrite Bytes,Map|].
-  intros K ro Meta Current Parents.
+  intros K ro Meta [Current Forward] Parents.
   assert (Move : forall fr bp skip, SelectRetained.demands w md K (lc_mem l) ro u fr bp skip ->
     SelectRetained.demands w md K (lc_mem l) ro v fr bp skip).
   { intros fr bp skip Old n p Class Need Not Read off Slot. unfold SelectRuntime.word_at. rewrite Bytes.
@@ -773,7 +778,8 @@ Proof.
   { intros cs ls All. induction All; constructor; auto. intros pl rc Plan Ctx. apply Move. now apply (H pl rc). }
   assert (Links : forall ls tail head, linked_prefix u tail head ls -> linked_prefix v tail head ls).
   { induction ls; intros tail head H; [exact H|]. simpl in *. rewrite Bytes. intuition. }
-  cbn [SelectRetained.current_demands] in *.
+  enough (SelectRetained.active_demands w md c l v K ro /\ SelectRetained.caller_demands w md c l v K ro)
+    as [Live Older] by exact (conj (conj Live Forward) Older).
   unfold SelectRetained.active_demands,SelectRetained.caller_demands,SelectRetained.suspended_demands in *.
   rewrite BP. unfold top_link,SelectRuntime.word_at in *. rewrite Bytes.
   destruct (lf_at _) as [|b [p|]|]; split; try assumption; try now apply Move.
@@ -785,7 +791,8 @@ Qed.
 (** If two names share the result slot, the located store gives both
     pointers the same capability. Every other slot keeps its word. *)
 Lemma pointer_roots c l u v d s off pl rc :
-  SelectRuntime.ready w md c -> frame_ready l -> SelectRetained.resident_with [d] w md c l u ->
+  SelectRuntime.ready w md c -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
+  SelectRetained.resident_with [d] w md c l u ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
   allocated_context (Abi.module_symbols md) (lf_fn (lc_frame l)) pl = Some rc ->
   active_frame c s l v -> pm_lower (lo_place lo (lf_fn (lc_frame l))) d = HSlot off ->
@@ -793,14 +800,14 @@ Lemma pointer_roots c l u v d s off pl rc :
   bytes v = write_at S64 (bytes u) (at_slot s off) (get_reg S64 RCX u) -> mapped v = mapped u ->
   SelectRetained.resident w md c l v.
 Proof.
-  intros Ready (_ & _ & _ & Point) Roots Plan Ctx State Dest Before Slot Bytes Map.
+  intros Ready (_ & _ & _ & Point) Empty Roots Plan Ctx State Dest Before Slot Bytes Map.
   assert (Local : local_bytes s u v).
   { intros p Away. rewrite Bytes. exact (private_slot _ _ _ _ (get_reg S64 RCX u) Slot Before p Away). }
   eapply change_roots; [exact Ready|exact Roots|reflexivity|exact Map|exact (outer_change _ _ _ _ (bounds_at _ _ _ _ State) Map Local)|].
   intros K ro Meta [Old [[addr cap] [Value Root]]] Waiting.
   destruct (here _ _ _ _ State) as (p & q & A & B & Body). rewrite Plan in A. injection A as <-. rewrite Ctx in B. injection B as <-.
   destruct (in_body c l v K ro (fun b => Point b None)) as [Now Parents]. split.
-  - apply Now. intros n [x k] Class Need _ Read e Low.
+  - apply SelectRetained.at_cut; [exact Empty|]. apply Now. intros n [x k] Class Need _ Read e Low.
     set (pm := lo_place lo (lf_fn (lc_frame l))) in *.
     change (pm_lower pm n = HSlot e) in Low. change (pm_lower pm d = HSlot off) in Dest.
     rewrite (proj1 (body_frame _ _ _ _ _ Body)). unfold SelectRuntime.word_at. rewrite Bytes.
@@ -831,7 +838,7 @@ Lemma finish_pointer c l pc u d : inv_at [d] c l pc u ->
   segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
 Proof.
   intros [Ready External Origin Path Replay Map Phase Roots Program].
-  destruct Phase as [rc Suffix Frame (Here & Interior & [Cut Start] & Site) (pl & Plan & Ctx) Pending].
+  destruct Phase as [rc Suffix Frame Empty (Here & Interior & [Cut Start] & Site) (pl & Plan & Ctx) Pending].
   pose proof (SelectResult.resume_pointer (functions:=SelectRuntime.function_lower w) _ a c ge lo pc u rc d l Pending) as Run.
   set (lines := rfast_result rc Plan.Registers (SelectResult.pointer_channel d)) in *.
   set (last := pc + List.length lines) in *.
@@ -841,7 +848,7 @@ Proof.
   split; [exact Cut|]. split; [destruct l as [[] cs m fuel]; apply Site|]. constructor; try assumption.
   - unfold backed. rewrite Effect. exact Map.
   - apply running; eauto.
-  - exact (pointer_roots _ _ _ _ _ _ _ _ _ Ready Frame Roots Plan Ctx Body Dest Before Slot Bytes Effect).
+  - exact (pointer_roots _ _ _ _ _ _ _ _ _ Ready Frame Empty Roots Plan Ctx Body Dest Before Slot Bytes Effect).
 Qed.
 
 Lemma finish_register c l pc u rc d :

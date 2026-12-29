@@ -80,15 +80,16 @@ Proof.
     rename Prefix into Silent. rewrite <- Place in Silent. unfold test in Suffix. rewrite Moves,Nat.add_0_r in Suffix.
     refine (Suffix st u Machine Map _ _ _).
     - destruct State. now constructor.
-    - destruct Roots as (K & ro & arrays & Kept & Active & OlderRoots & Free).
+    - destruct Roots as (K & ro & arrays & Kept & [Active _] & OlderRoots & Free).
       destruct (in_body w md c curr u K ro Point) as [A B]. apply A in Active. apply B in OlderRoots.
       destruct (follow w md ge c curr entry K m ro u Valid Plain Reads Env Ready Path Jump Active) as (_ & _ & Demand).
       exists K,ro,arrays. split; [destruct Kept; now constructor|]. split; [|now split].
+      apply at_cut; [intros pm' i j; exact (SelectForwardWindow.empty_window pm' _ _ _ i j Found)|].
       exact (phi_demands w md K m ro u f st locals dst p target D Valid Member R Found Silent Demand).
     - intros v t' End. exact (enter_poll w md ge c f st locals cs p dst m fuel target v t' Valid Plain Reads Env Ready Member At Neg Found Polls Silent End). }
   clear Machine Map State Roots. intros t y Machine Map State Roots StepAt.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
-  destruct Roots as (K & ro & arrays & Kept & Active & OlderRoots & Free).
+  destruct Roots as (K & ro & arrays & Kept & [Active _] & OlderRoots & Free).
   pose proof (waiting_at _ _ _ _ _ _ _ _ _ Chain (here _ _ _ _ _ _ _ _ State) Parents OlderRoots) as Wait.
   destruct (here _ _ _ _ _ _ _ _ State) as (pl' & rc' & Plan' & Ctx' & Body).
   change (Abi.lower_function sy f = Some pl') in Plan'. change (allocated_context sy f pl' = Some rc') in Ctx'.
@@ -136,7 +137,9 @@ Proof.
   - pose proof (replay_local _ _ _ _ _ _ _ Program Ready Replay Jump) as Entry.
     exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_one _ _ _ _ _ _ Program Ready Entry Step eq_refl) Strip).
   - apply running; [exact Control|now exists s|exact StartItem].
-  - exists small,ro,arrays. split; [destruct After; now constructor|]. split; [exact Last|]. split; [|now rewrite Lock].
+  - exists small,ro,arrays. split; [destruct After; now constructor|]. split.
+    { apply at_cut; [exact (SelectForwardWindow.block_start _ _ _ _ _ Found Insts Skip)|exact Last]. }
+    split; [|now rewrite Lock].
     eapply waiting_intro; [exact Later|exact (here _ _ _ _ _ _ _ _ Resume)|].
     exact (waiting_change _ _ _ _ _ _ _ _ _ _ _ m Chain Older eq_refl Meta Same).
 Qed.

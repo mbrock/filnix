@@ -105,8 +105,9 @@ Definition forward_at w md ge c l := forall b i rest j q x off need p,
   let fr := frame_of (layout_of md) (lc_frame l) in
   SelectRuntime.ready w md c -> reached md ge c l -> fr_doomed fr = None ->
   fr_at fr = Exec b (i::rest) j -> raw_access i = Some (q,x,off,need) ->
-  source (fr_fn fr) q p = true -> needed (fr_fn fr) (fr_at fr) p ->
-  exists ptr, lookup q (fr_env fr) = Some (WPtr ptr) /\ lookup p (fr_env fr) = Some (WPtr ptr) /\
+  source (fr_fn fr) q p = true ->
+  exists ptr, lookup q (fr_env fr) = Some (WPtr ptr) /\
+    (needed (fr_fn fr) (fr_at fr) p -> lookup p (fr_env fr) = Some (WPtr ptr)) /\
     access_res (lc_mem l) (raw_address (ptr_addr ptr) off) (ptr_cap ptr)
       (fst (access_size_align x)) need (snd (access_size_align x)) = Some ok.
 
@@ -117,7 +118,7 @@ Theorem current_forward w md ge c l : validated md -> plain_module md -> no_drop
   program_environment md ge -> (SelectRuntime.ready w md c -> reached md ge c l ->
     checked_module md -> replay md ge c l) -> forward_at w md ge c l.
 Proof.
-  intros V Plain Reads Env Replay b i rest j q x off need p fr Ready Run Good At Raw Test Live.
+  intros V Plain Reads Env Replay b i rest j q x off need p fr Ready Run Good At Raw Test.
   destruct (reached_ready _ _ _ _ _ V Plain Reads Env Ready Run) as [InFile [Defined Site]].
   assert (Valid : checked_module md).
   { split; [exact V|]. change (lf_at (lc_frame l) = Exec b (i::rest) j) in At. rewrite At in Site.
@@ -143,5 +144,5 @@ Proof.
   assert (Use : needed f pt q).
   { apply operand. change (In q (next_uses (fr_at ir))). rewrite At. exact (raw_access_uses _ _ _ _ _ Raw). }
   exists ptr. split; [exact (eq_trans (eq_sym (Agree q (conj Dq Use))) Q)|].
-  split; [exact (eq_trans (eq_sym (Agree p (conj Dp Live))) Pval)|exact Permit].
+  split; [intro Live; exact (eq_trans (eq_sym (Agree p (conj Dp Live))) Pval)|exact Permit].
 Qed.

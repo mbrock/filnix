@@ -6,7 +6,7 @@
 
 From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Walk Dominance.
-From Backend Require SelectHomes SelectInstall.
+From Backend Require SelectHomes SelectInstall SelectForwardWindow.
 From Nanofil Require Single.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Checks Amd64NativeHeap Amd64StaticUsesLines Amd64AuditWorld
@@ -226,7 +226,8 @@ Definition caller_demands w md c l v K ro :=
     of the slot, using the same heap and the same suspended callers. *)
 Definition current_demands skip w md c l v K ro :=
   match skip with
-   | [] => active_demands w md c l v K ro
+   | [] => active_demands w md c l v K ro /\
+       SelectForwardWindow.forward_roots md K ro l /\ SelectForwardWindow.forward_homes md l
    | [d] => let fr := lc_frame l in let pm := lo_place (layout_of md) (lf_fn fr) in
        demands w md K (lc_mem l) ro v fr (get_reg S64 RBP v) [d] /\
        exists p, read_temp pm (lf_store fr) d P = Some (WPtr p) /\
@@ -238,6 +239,16 @@ Definition resident_with skip w md c l v := exists K ro arrays, retained_on w md
   lock_state w (bytes v) (tls (call_machine c)) = released.
 
 Definition resident := resident_with [].
+
+Lemma at_cut w md c l v K ro : SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
+  active_demands w md c l v K ro -> current_demands [] w md c l v K ro.
+Proof.
+  intros Empty Live. split; [exact Live|]. split; intros p q ptr [Win _]; now elim (Empty _ _ _ Win).
+Qed.
+
+Definition body_demands w md l u K ro :=
+  demands w md K (lc_mem l) ro u (lc_frame l) (get_reg S64 RBP u) [] /\
+  SelectForwardWindow.forward_roots md K ro l /\ SelectForwardWindow.forward_homes md l.
 
 (** ## Entry arguments supply the first roots
 
@@ -332,7 +343,7 @@ Proof.
     (_ & (K & Heap & _ & (_ & _ & _ & Args & _) & Data & _ & Shadows & Meta) & _) & Var & _)] _].
   exists K, (read_only u), (arrays_of (call_machine c)). split; [constructor|].
   9: { unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].
-       rewrite Var in Frame. injection Frame as <-. split; [exact Args|].
+       rewrite Var in Frame. injection Frame as <-. split; [apply at_cut; [apply SelectForwardWindow.arrival|exact Args]|].
        split; [exists []; split; [constructor|reflexivity]|exact (initial_generation _ _ _ Ready)]. }
   - exact (initial_history _ _ _ Ready).
   - rewrite (initial_generation _ _ _ Ready). split; [constructor|].

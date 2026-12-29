@@ -136,7 +136,7 @@ Proof.
     { unfold prepared_insts in *. now rewrite flat_map_app,Trail,Extra. }
     assert (GoodSlot : slot_ok (context x) entry u dest).
     { eapply (slots _ _ _ _ _ _ _ _ Active _ _ d P dest Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact DI|now right]. }
-    destruct Roots as (K & ro & arrays & H & Live & Wait & Free).
+    destruct Roots as (K & ro & arrays & H & (Live & Retained & Homes) & Wait & Free).
     pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) lead ins (b_jump b) m fuel Lead) as Strip.
     destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Initial Strip Live) as (_ & _ & Current).
     rewrite Inventory in PI. destruct (named_operand w md rt K m ro u (lc_frame cur) p _ slotP Honest Current PI Use Bits LP) as [Root Link].
@@ -169,7 +169,13 @@ Proof.
       * unfold backed. rewrite M. exact Map.
       * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|].
         split; [exact Neg|discriminate].
-      * now exists more,ro,arr.
+      * destruct Resident as (Heap & Active' & Parents'). exists more,ro,arr. split; [exact Heap|]. split; [|exact Parents'].
+        split; [exact Active'|]. eapply SelectForwardKeep.keep; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Initial|
+          exact More|exact Grow|exact Live|exact Retained|exact Homes|].
+        intros y [addr cap'] ofs [<-|[]] _ Low Read. right. exists lw.
+        pose proof (LocatedLive.lower_read _ _ _ _ _ Read) as Value. rewrite Low in Value.
+        change (pm_lower pm d = HSlot ofs) in Low. rewrite LD in Low. injection Low as <-.
+        change (out (HSlot dest) = CCap cap') in Value. rewrite Cell in Value. now injection Value as <-.
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.

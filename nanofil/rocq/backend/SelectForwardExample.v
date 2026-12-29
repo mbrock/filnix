@@ -1,0 +1,54 @@
+(** The first store checks the pointer. The addition and both later
+    accesses use other names, but the machine still needs the address
+    in the pointer's register. *)
+
+From Stdlib Require Import List String ZArith Bool.
+From Nanofil Require Import Term Maps Syntax Validate IRNotation.
+From Backend Require Import Asm Plan Layout Regs SelectDriver SelectFamilies SelectForwardForm.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+Definition again := [IFunc ir_fn{ "export" "again"(P %"p", L %"x") -> (RClass L) {
+  @"entry": %"q" : A = (Check 0 8 Write 1) %"p";
+    store Wl [%"q" + 0] <- %"x";
+    %"y" : L = Add %"x", #1;
+    store Wl [%"q" + 0] <- %"y";
+    %"v" : L = (RawLoad LdL 0) %"q" => goto poll "exit";
+  @"exit": => ret %"v"
+} }].
+
+Example held : valid again = Some true /\ forallb (family again) (items again) = true /\
+  List.length (filter fam_forward (items again)) = 2%nat.
+Proof. vm_compute. repeat split. Qed.
+
+(** The allocator gives the sum its own register. We change the plan
+    to put the sum in the pointer's register instead. Both later
+    accesses must now fail the reuse test. *)
+Definition clobber x := let rc := context x in
+  Item (index x) (fn x) (lowered x)
+    (mkRCtx (rc_cx rc) (nm_add (TAtom "y") HR10 (rc_reg rc)) (rc_class rc)
+      (rc_saves rc) (rc_framed rc) (rc_sy rc)) (action x).
+
+Example overwritten : existsb fam_forward (map clobber (items again)) = false.
+Proof. vm_compute. reflexivity. Qed.
+
+(** This function writes the same field twice and reads it back.
+    The processor must use the address it checked for the second
+    store when it reads the field. *)
+Definition twice (op : Syntax.op) := [IFunc ir_fn{ "export" "twice"(P %"p", L %"x") -> (RClass L) {
+  @"entry": %"first" : A = (Check 0 8 Write 1) %"p";
+    store Wl [%"first" + 0] <- %"x";
+    %"second" : A = (op) %"first", %"p";
+    store Wl [%"second" + 0] <- %"x";
+    %"v" : L = (RawLoad LdL 0) %"second" => goto poll "exit";
+  @"exit": => ret %"v"
+} }].
+
+Example half_seed : let md := twice (HalfCheck Lower 0 8 Write 1) in
+  valid md = Some true /\ forallb (family md) (items md) = true /\ existsb fam_forward (items md) = true.
+Proof. vm_compute. repeat split. Qed.
+
+Example renew_seed : let md := twice (Renew 0 8 Write 1) in
+  valid md = Some true /\ forallb (family md) (items md) = true /\ existsb fam_forward (items md) = true.
+Proof. vm_compute. repeat split. Qed.

@@ -184,7 +184,7 @@ Proof.
     { rewrite Inventory. intros name cls j I J. exact (LocatedCuts.unique_class _ _ _ _ Unique J I). }
     assert (Last : prepared_insts (trail ++ extra) = []).
     { unfold prepared_insts in *. now rewrite flat_map_app,Trail,Extra. }
-    pose proof Roots as (K & ro & arrays & Ret & Old & _). pose proof Program as (_ & Plain & Reads & Env).
+    pose proof Roots as (K & ro & arrays & Ret & [Old _] & _). pose proof Program as (_ & Plain & Reads & Env).
     pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) lead ins (b_jump b) m fuel Lead) as Strip.
     destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Initial Strip Old) as (_ & _ & Current).
     rewrite Inventory in PI. destruct (named_operand w md rt K m ro u (lc_frame cur) p _ slotP Honest Current PI Use Bits LP) as [Root Link].
@@ -209,9 +209,9 @@ Proof.
         split; [exact Neg|discriminate].
       * eapply private_roots; [exact Ready|exact Active|exact State|exact Roots|exact Effect|discriminate|discriminate|].
         intros K' ro' Meta Before.
-        destruct (SelectPollPath.follow _ _ _ _ _ _ K' m ro' u Valid Plain Reads Env Ready Initial PrefixRun Before) as (_ & Reached & Live).
+        destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K' ro' u Valid Plain Reads Env Ready Initial PrefixRun Before) as [Reached Live].
         eapply local_demands; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Reached|exact Steps|exact Flow|
-          exact Mid|exact State|exact Meta|exact (proj1 Eff)|now rewrite Mem].
+          exact Mid|exact State|exact Meta|exact (proj1 Eff)|exact Live].
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.

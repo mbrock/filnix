@@ -76,7 +76,7 @@ Proof.
     assert (Last : prepared_insts (trail ++ extra) = []) by (unfold prepared_insts in *; now rewrite flat_map_app,Trail,Extra).
     pose proof Program as (_ & Plain & Reads & Env).
     destruct (reached_live _ _ _ _ _ Valid (needed_layout md Valid Plain Reads) Env Ready Path) as (state & Rel & _ & History).
-    destruct Roots as (K & ro & arrays & Heap & Live & Wait & Free). rewrite Lines in Placed.
+    destruct Roots as (K & ro & arrays & Heap & [Live _] & Wait & Free). rewrite Lines in Placed.
     set (curr := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
     set (rel := rep os md (inv w md os a ge)).
     set (i := Let d P (Alloc al) [n]).
@@ -143,7 +143,9 @@ Proof.
     rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
     + unfold backed. rewrite M. exact Mapped.
     + apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
-    + now exists more,flags,arr.
+    + destruct Resident as (Heap' & Active' & Parents'). exists more,flags,arr. split; [exact Heap'|]. split; [|exact Parents'].
+      apply at_cut; [|exact Active']. destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path) as [_ [D R]].
+      exact (SelectForwardKeep.past_helper (fn x) D (b_label b) lead (Let d P (Alloc al) [n]) (trail ++ extra) rest (b_jump b) R ltac:(discriminate) Last).
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.

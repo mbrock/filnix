@@ -1,21 +1,28 @@
 (** A load or store can reuse a previous [[check]] without reading
     the header again. We accept the access when the check names the
-    same pointer and some path still needs that pointer. *)
+    same pointer and some path still needs that pointer. Within a
+    block we can also follow the address register after its last use. *)
 
 From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Validate Dominance.
 From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Machine
   Amd64RawLoad Amd64RawStore Amd64AllocatedHome Located LocatedAllocation SelectDriver
   SelectAccessSource SelectLayout SelectWindows SelectLoadForm SelectStoreForm SelectForwardUse.
-From Backend Require LocatedForward.
+From Backend Require LocatedForward SelectForwardWindow.
 Import ListNotations.
 Local Open Scope Z_scope.
+
+Definition held_source x b eb off p q :=
+  temp x q A && negb (kept x q) &&
+  SelectForwardWindow.checked_since (allocated_placement (fn x) (lowered x) (context x)) p q
+    (rev (firstn (preceding (firstn off (eb_insts eb))) (filter unlocated (b_insts b)))).
 
 Definition same_source x p := match action x with
   | Instruction ord eb off _ => match nth_error (fn_blocks (fn x)) ord with
     | Some b => match forward_suffix b eb off with
       | i::rest => match Validate.raw_access i with
-        | Some (q,_,_,_) => LocatedForward.source (fn x) q p && path_use (fn x) (b_label b) p (i::rest) (b_jump b)
+        | Some (q,_,_,_) => LocatedForward.source (fn x) q p &&
+            (path_use (fn x) (b_label b) p (i::rest) (b_jump b) || held_source x b eb off p q)
         | None => false end
       | [] => false end
     | None => false end
@@ -47,10 +54,11 @@ Lemma same_source_at x ord eb off e b pre g post p i q kind delta rights :
   aligned (lowered x) b eb (pre ++ g :: post) -> flat_map chosen pre = firstn off (eb_insts eb) ->
   filter unlocated (source g) = [i] -> Validate.raw_access i = Some (q,kind,delta,rights) ->
   same_source x p = true -> LocatedForward.source (fn x) q p = true /\
-  path_use (fn x) (b_label b) p
-    (filter unlocated (source g ++ flat_map source post ++ residual b (pre ++ g :: post))) (b_jump b) = true.
+  (path_use (fn x) (b_label b) p
+    (filter unlocated (source g ++ flat_map source post ++ residual b (pre ++ g :: post))) (b_jump b) = true \/
+   held_source x b eb off p q = true).
 Proof.
   intros Act Found Aligned Prefix Only Raw. unfold same_source.
   rewrite Act,Found,(forward_tail _ _ _ _ _ _ _ Aligned Prefix),filter_app,Only. cbn [app].
-  now rewrite Raw,andb_true_iff.
+  now rewrite Raw,andb_true_iff,orb_true_iff.
 Qed.

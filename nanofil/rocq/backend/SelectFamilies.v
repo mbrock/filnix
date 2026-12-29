@@ -630,8 +630,10 @@ Proof.
         rewrite R in Context. injection Context as <-. exists "c". split; [right; now left|now apply Installed].
     + destruct Setup as [(Bytes & M0 & _) _]. eapply change_roots; [exact Ready|exact Roots|reflexivity|congruence| |].
       { intros p Ex. rewrite Bytes,M0. now apply Private. }
-      intros K ro Meta Inputs Waiting. split.
-      * destruct Active as (plan & ctx & _ & _ & Body).
+      intros K ro Meta [Inputs _] Waiting. split.
+      * apply SelectRetained.at_cut.
+        { eapply (SelectForwardWindow.block_start f (b_label b) b locs rest); [rewrite Blocks; cbn [find_block]; now rewrite Walk.name_eqb_refl|exact Insts|exact Empty]. }
+        destruct Active as (plan & ctx & _ & _ & Body).
         pose proof (proj1 (body_frame _ _ _ _ _ Body)) as BP.
         rewrite <- F in First at 1.
         change (SelectRetained.demands w md K (call_memory inner) ro v
@@ -924,7 +926,7 @@ Proof.
         + destruct half; cbn [rret_value rload class_half]; unfold load_const_reg;
             repeat match goal with |- context [if ?t then _ else _] => destruct t end; split;
             try discriminate; apply (exit_lines _ (S (start os x))). }
-    destruct Roots as (K & ro & arrays & Kept & Cells & Parents & Released).
+    destruct Roots as (K & ro & arrays & Kept & [Cells _] & Parents & Released).
     destruct cs as [|[lf pd] cs].
     2: { destruct Cont as (inner & caller & d & resume & Eq & Borrow & Apart & Pending & Return & Saved &
            parent & before & rest & Suspended & Framed & NZ & Back & Normal & EmptyLocals & Old).
@@ -1244,7 +1246,7 @@ Proof.
     try apply loses_same; try reflexivity; [apply step_next; destruct t; reflexivity|apply writes_same].
 Qed.
 
-Let needs K ro l v := SelectRetained.demands w md K (lc_mem l) ro v (lc_frame l) (get_reg S64 RBP v) [].
+Let needs K ro l v := SelectRetained.body_demands w md l v K ro.
 
 (** A jump can rename a pointer without moving its lower word. We
     first follow the instructions up to the label, then use the
@@ -1293,11 +1295,13 @@ Proof.
            exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_one _ _ _ _ _ _ Program Ready Old Step eq_refl) Strip). }
          intros K ro v Old. destruct (reached_ready _ _ _ _ _ Valid SimpleModule ReadsKept Environment Ready Reach) as (Member & D & R).
          pose proof (SelectPollDemand.phi_demands w md K m ro v (fn x) st locals (edge_label t) (eb_label eb) b D
-           Valid Member R Found Test Old) as Live. rewrite Insts in Live.
+           Valid Member R Found Test (proj1 Old)) as Live. rewrite Insts in Live.
          assert (Here : reached md ge c first).
          { destruct Reach as (z & init & start & Neg' & Begin & Run). exists z,init,start.
            split; [exact Neg'|]. split; [exact Begin|]. eapply rt_trans; [exact Run|now apply rt_step]. }
-         exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro v Valid SimpleModule ReadsKept Environment Ready Here Strip Live))). }
+         apply (SelectRetained.at_cut w md c (at_inst (fn x) st locals cs (edge_label t) rest (b_jump b) m (fuel-1)) v K ro).
+         - exact (SelectForwardWindow.block_start _ _ _ _ _ Found Insts Empty).
+         - exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro v Valid SimpleModule ReadsKept Environment Ready Here Strip Live))). }
     eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
       (c':=mkConfig (Semantics.mkFrame (fn x) e locals None (Exec (edge_label t) (locs ++ rest) (b_jump b))) (callers_of lo cs) m (fuel-1));
       try apply loses_same; try reflexivity.
@@ -1510,7 +1514,7 @@ Proof.
         assert (One : lstep ge lo entry first') by (apply Step,loses_same).
         assert (EnterStep : lreachable ge lo entry first') by now apply rt_step.
         assert (Strip : local_path ge lo [] first' out) by (unfold first'; rewrite Insts; now apply local_locations).
-        destruct Roots' as (K & ro & arrays & Kept & Active & Parents & Free).
+        destruct Roots' as (K & ro & arrays & Kept & [Active _] & Parents & Free).
         destruct (SelectPollPath.follow w md ge c first' out K m ro y Valid SimpleModule ReadsKept Environment Ready
           (Reached first' (rt_trans _ _ _ _ _ Reach EnterStep)) Strip Active) as (Steps & Final & Last).
         exists out. split; [eapply rt_trans; eassumption|]. rewrite Boundary. apply leaf. split; [now apply Next|].
@@ -1518,7 +1522,8 @@ Proof.
         + exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_one _ _ _ _ _ _ Program Ready AtReplay One eq_refl) Strip).
         + apply running; [|exists s0; destruct Frame; now constructor|exact StartItem].
           split; [reflexivity|]. split; [exact Objects|]. split; [change (fuel-1 < 0); lia|intros; discriminate].
-        + exists K,ro,arrays. split; [destruct Kept; now constructor|]. split; [exact Last|now split]. }
+        + exists K,ro,arrays. split; [destruct Kept; now constructor|]. split; [|now split].
+          apply SelectRetained.at_cut; [exact (SelectForwardWindow.block_start _ _ _ _ _ Found Insts Skip)|exact Last]. }
     apply andb_true_iff in Moves as [Complete Check].
     eapply SelectRoutes.move_arm; [exact Label|exact Check|exact Inside|apply Fall; exact Label|].
     intros last Same Sim. unfold SelectGoto.checked_moves in Check. apply andb_true_iff in Check as [Check _].
@@ -1879,7 +1884,7 @@ Proof.
         -- split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At' _; now exists h|].
            split; [reflexivity|split; [reflexivity|intros p Away; reflexivity]].
         -- intros K ro Meta Old. destruct Program as (_ & Plain & Keep & Env).
-           exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Keep Env Ready Path Local Old))).
+           exact (proj2 (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Keep Env Ready Path Local Old)).
     + cbn [remaining last at_inst lf_at lc_frame List.length]. rewrite length_app. lia.
   - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction.
     destruct Match as [[-> _]|[Bad _]]; [now elim (fresh_cut _ X)|rewrite No in Bad; contradiction].

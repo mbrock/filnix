@@ -44,7 +44,7 @@ Lemma span_operand w md c l u pm rc entry st p src off rt :
   exists cap K ro arrays, retained_on w md c l u K ro arrays /\ lower_on K (lc_mem l) ro u lw cap /\
     linked_lower rt ro lw cap /\ lookup p (view pm st) = Some (WPtr (mkPtr (get_reg S64 (home_register src) u) cap)).
 Proof.
-  intros Honest -> Point Use (K & ro & arrays & H & Roots & _) <- Member Home Lower Body Read lw.
+  intros Honest -> Point Use (K & ro & arrays & H & [Roots _] & _) <- Member Home Lower Body Read lw.
   destruct (read_pointer _ _ _ _ _ _ _ _ Member Home Lower Body Read) as (cap & Input & Cell & Bits).
   unfold layout_of in Member. rewrite LocatedNeed.allocated_inventory in Member.
   apply (proj1 (in_body w md c l u K ro Point)) in Roots.

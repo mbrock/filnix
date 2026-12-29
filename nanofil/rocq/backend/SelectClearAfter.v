@@ -27,7 +27,7 @@ Lemma clear_after w md os {rt} (a : addresses rt (output_lines os)) x c s st loc
   unchanged u v RAX -> K base -> object_region base (m_regions m) = Some obj -> r_life obj = Live ->
   pointer_position base obj addr -> arrays base <> 0 -> ro base = false ->
   access_res m addr (Obj base) 8 Write 8 = Some ok ->
-  demands w md K m ro u (lc_frame next) (get_reg S64 RBP u) [] ->
+  body_demands w md next u K ro ->
   active_frame w md os a c s next t /\ resident w md c next t.
 Proof.
   intros f pm rc cur next pos t Ready Plan Ctx Framed Active Body Ghost H Parents Free Same Kept Found Alive Pos NZ RW Pass Live.

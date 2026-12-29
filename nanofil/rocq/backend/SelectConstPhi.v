@@ -86,7 +86,7 @@ Proof.
   { destruct Path as (z & init & start & N & S & Steps). exists z,init,start. split; [exact N|]. split; [exact S|].
     eapply rt_trans; eassumption. }
   assert (Strip : local_path ge lo [] first out) by (unfold first;rewrite Insts;now apply local_locations).
-  destruct Live as (K & ro & arrays & Kept & Active & Parents & Free).
+  destruct Live as (K & ro & arrays & Kept & [Active _] & Parents & Free).
   destruct (SelectPollPath.follow w md ge c first out K m ro v Valid Plain Reads Env Ready Reached Strip Active)
     as (Steps & Final & Last).
   exists out. split; [eapply rt_trans; eassumption|]. rewrite Boundary. apply leaf. split; [now apply Next|].
@@ -94,7 +94,8 @@ Proof.
   - exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_one _ _ _ _ _ _ Program Ready AtReplay One eq_refl) Strip).
   - apply running; [|exists s0;destruct Frame;now constructor|exact StartItem].
     split; [reflexivity|]. split; [exact Locals|]. split; [change (fuel-1 < 0); lia|intros; discriminate].
-  - exists K,ro,arrays. split; [destruct Kept; now constructor|]. split; [exact Last|now split].
+  - exists K,ro,arrays. split; [destruct Kept; now constructor|]. split; [|now split].
+    apply SelectRetained.at_cut; [exact (SelectForwardWindow.block_start _ _ _ _ _ Found Insts Skip)|exact Last].
 Qed.
 End Edge.
 

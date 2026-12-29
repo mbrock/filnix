@@ -7,7 +7,7 @@ From Stdlib Require Import List ZArith Relations Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Amd64Word Amd64Machine Amd64Memory Amd64Flow Amd64StaticUsesLines
   Located LocatedAllocation LocatedNeed Gimso SelectRep SelectDriver SelectFragment SelectRetained SelectRuntime
-  SelectScalar SelectFootprint.
+  SelectScalar SelectFootprint SelectForwardKeep.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -49,13 +49,22 @@ Lemma local_demands w md ge c s l u next v K ro results :
   SelectRuntime.ready w md c -> reached md ge c l -> local_path ge lo results l next ->
   slot_flow lo s l u (lf_store (lc_frame next)) v results ->
   SelectRep.active md s l u -> SelectRep.active md s next v -> metadata_kept w u v -> lc_mem next = lc_mem l ->
-  demands w md K (lc_mem l) ro u (lc_frame l) (get_reg S64 RBP u) [] ->
-  demands w md K (lc_mem next) ro v (lc_frame next) (get_reg S64 RBP v) [].
+  body_demands w md l u K ro -> body_demands w md next v K ro.
 Proof.
-  intros lo V Plain Reads Env Ready Path Steps Flow (pl & rc & _ & _ & Before) (pl' & rc' & _ & _ & After) Meta Mem Old.
+  intros lo V Plain Reads Env Ready Path Steps Flow (pl & rc & _ & _ & Before) (pl' & rc' & _ & _ & After) Meta Mem (Old & Roots & Homes).
   destruct (carry_path _ _ _ _ _ _ _ V Plain Reads Env Ready Path Steps) as (_ & Fn & Carry).
   pose proof (proj1 (body_frame _ _ _ _ _ Before)) as BP.
   pose proof (proj1 (body_frame _ _ _ _ _ After)) as BP'.
+  split.
+  2: { eapply SelectForwardKeep.keep with (K:=K); [exact V|exact Plain|exact Reads|exact Env|exact Ready|exact Path|exact Steps|auto|exact Old|exact Roots|exact Homes|].
+       intros n [addr cap] d Def Class Slot Read. rewrite BP in Old.
+       change (body (lo_place lo (lf_fn (lc_frame next))) rc' s (lf_store (lc_frame next)) v) in After. rewrite Fn in After.
+       assert (Member : In (n,P) (pm_temps (lo_place lo (lf_fn (lc_frame l))))) by (unfold lo,layout_of; now rewrite allocated_inventory).
+       destruct (body_homes _ _ _ _ _ After n P (HSlot d) Member (or_intror (conj eq_refl (eq_sym Slot)))) as (_ & _ & Al & _).
+       pose proof (LocatedLive.lower_read _ _ _ _ _ Read) as Cell. rewrite Slot in Cell.
+       destruct (Flow _ _ _ Slot Al Cell) as [[Not _]|[(src & ptr & off & Decl & Use & Input & Cap & Lower & _)|[Null _]]]; [contradiction| |now left].
+       right. cbn [ptr_cap]. rewrite <- Cap. eexists. eapply Old; [|exact Use|simpl; tauto|exact Input|exact Lower].
+       unfold lo,layout_of in Decl. now rewrite allocated_inventory in Decl. }
   rewrite BP in Old. rewrite BP',Mem. unfold demands in *. cbn zeta in Old |- *.
   rewrite Fn in Carry |- *. set (f := lf_fn (lc_frame l)) in *.
   fold lo in Old,Carry |- *. set (pm := lo_place lo f) in *. intros n p Class Need _ Read d Slot.
