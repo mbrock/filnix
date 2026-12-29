@@ -1,6 +1,6 @@
 (** A load or store can reuse a previous [[check]] without reading
     the header again. We accept the access when the check names the
-    same pointer and the block still needs that pointer. *)
+    same pointer and some path still needs that pointer. *)
 
 From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Validate Dominance.
@@ -15,7 +15,7 @@ Definition same_source x p := match action x with
   | Instruction ord eb off _ => match nth_error (fn_blocks (fn x)) ord with
     | Some b => match forward_suffix b eb off with
       | i::rest => match Validate.raw_access i with
-        | Some (q,_,_,_) => LocatedForward.source (fn x) q p && reads_before p (i::rest) (b_jump b)
+        | Some (q,_,_,_) => LocatedForward.source (fn x) q p && path_use (fn x) (b_label b) p (i::rest) (b_jump b)
         | None => false end
       | [] => false end
     | None => false end
@@ -47,7 +47,8 @@ Lemma same_source_at x ord eb off e b pre g post p i q kind delta rights :
   aligned (lowered x) b eb (pre ++ g :: post) -> flat_map chosen pre = firstn off (eb_insts eb) ->
   filter unlocated (source g) = [i] -> Validate.raw_access i = Some (q,kind,delta,rights) ->
   same_source x p = true -> LocatedForward.source (fn x) q p = true /\
-  reads_before p (filter unlocated (source g ++ flat_map source post ++ residual b (pre ++ g :: post))) (b_jump b) = true.
+  path_use (fn x) (b_label b) p
+    (filter unlocated (source g ++ flat_map source post ++ residual b (pre ++ g :: post))) (b_jump b) = true.
 Proof.
   intros Act Found Aligned Prefix Only Raw. unfold same_source.
   rewrite Act,Found,(forward_tail _ _ _ _ _ _ _ Aligned Prefix),filter_app,Only. cbn [app].
