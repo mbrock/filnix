@@ -79,7 +79,7 @@ Theorem publication w md c l K ro arrays v t name :
   exists (K' : Z -> Prop) (ro' : Z -> bool) arrays',
     (forall b, K b -> K' b /\ ro' b = ro b) /\ retained_on w md c l t K' ro' arrays'.
 Proof.
-  intros [Hist Locks Apart Old Data Meta Need] (_ & _ & Preserve & _ & _ & _ & Effect) Kind Next Private.
+  intros [Hist Locks Apart Old Data Meta Need] (_ & _ & Preserve & _ & _ & _ & _ & Effect) Kind Next Private.
   destruct (Preserve Locks Apart) as [Locks' Apart'].
   assert (Publish : (String.eqb name end_name || String.eqb name "filc_execute_constant_relocations")%bool = true)
     by (destruct Kind as [->| ->]; reflexivity).

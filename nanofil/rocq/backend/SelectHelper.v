@@ -63,7 +63,7 @@ Lemma first_owner w rt c v t n g flag : honest w rt -> valid_call w begin_name v
   lock_state w (bytes v) (reg64_at v RDI) = released ->
   init_completed t = false /\ lock_state w (bytes t) (reg64_at v RDI) = Generation [g] [g].
 Proof.
-  intros H Valid (_ & _ & _ & _ & _ & _ & Keep) Call Entry Pair Cold Free.
+  intros H Valid (_ & _ & _ & _ & _ & _ & _ & Keep) Call Entry Pair Cold Free.
   pose proof (begin_branch _ _ _ _ H Valid Call) as Branch. cbv zeta in Branch. rewrite Free,Pair in Branch.
   destruct (init_completed t); [|now split].
   destruct Branch as (_ & _ & Hit). destruct (Hit eq_refl) as (_ & _ & Left & Right).
@@ -86,7 +86,7 @@ Lemma begin_return w md rt c l v t K ro arrays :
 Proof.
   intros H Valid Loan Call State Roots Frame.
   destruct (start_ok _ _ H v t Valid Call) as (Conv & _ & Origin & Survive).
-  destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (_ & _ & Locks & _ & _ & _ & Caches).
+  destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (_ & _ & Locks & _ & _ & _ & _ & Caches).
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
   destruct State as [Hist Lock Apart Private Data Meta Need].
   destruct (Survive K _ _ _ Hist Roots Heap) as (Next & _ & Protect & Stable).

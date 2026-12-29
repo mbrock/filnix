@@ -573,7 +573,17 @@ Definition metadata_kept v t := forall x, metadata w x -> bytes t x = bytes v x 
 (** A native callee owns scratch space below its arguments, never
     the private words that restore its callers. A single mutator
     runs here, so only initialization and nested getters can change
-    the lock. A signal handler that ran a getter would break this rule. *)
+    the lock. A signal handler that ran a getter would break this rule.
+
+    The compiler reads the stack limit from the first word of the
+    thread record (filc_runtime.h:738). The runtime calls [set_stack_limit]
+    when it initializes the process and when it starts a new thread.
+    See filc_runtime.c:482, 489, 847 and 15427.
+
+    A helper that runs user code may switch fibers. A normal return
+    takes the caller back to the same stack, and the switch back
+    restores its limit in [finish_switch_to_fiber_context] at
+    filc_runtime.c:8494. *)
 Definition borrowed_storage c name v t :=
   let s := call_machine c in let g := view (bytes v) (tls s) in let g' := view (bytes t) (tls s) in
   (forall x, lent c x -> mapped t x = mapped v x) /\
@@ -581,6 +591,7 @@ Definition borrowed_storage c name v t :=
   (coherent v g -> caches_apart s g -> coherent t g' /\ caches_apart s g') /\
   (~ In name [begin_name; end_name; "filc_execute_constant_relocations"] -> g' = g) /\
   metadata_kept v t /\ frame_storage c name v t /\
+  word_at t (tls s) = word_at v (tls s) /\
   cache_effect w c name v t.
 
 (** A relocation calls getters, which can in turn begin initialization
@@ -1075,6 +1086,9 @@ Proof.
             cbn [bump bytes set_reg set_bytes]. destruct (Z.eqb_spec (a+i) 8); [lia|reflexivity]. }
           split; [apply Same; lia|]. split; [intro; apply Same; lia|].
           intros _ i [Lo _]. apply Same. lia. }
+        split.
+        { destruct Effect as [->|[-> _]]; [reflexivity|]. apply read_at_agree. intros i R.
+          cbn [bump bytes set_reg set_bytes]. destruct (Z.eqb_spec (tls (call_machine c)+i) 8); [lia|reflexivity]. }
         unfold cache_effect. destruct (_ || _)%bool; [|intros; discriminate].
         intros K m ro arrays Hist Next _ Old Meta. exists K,ro,arrays. split; [auto|]. split; [intros; discriminate|].
         split; [exact Old|]. exact (arena_apart _ _ _ _ _ _ (conj Lim (conj Th Stack)) Next (Old t eq_refl ltac:(intros x _; split; reflexivity))).
@@ -1287,7 +1301,7 @@ Proof.
       * split; [reflexivity|]. split.
         { intros x Meta. pose proof (arena_meta _ Meta). unfold t. cbn [bytes mapped set_bytes].
           destruct (Z.eqb_spec x 288); [lia|auto]. }
-        split; [|intros; discriminate]. intros origin p o Link. exfalso.
+        split; [|split; [reflexivity|intros; discriminate]]. intros origin p o Link. exfalso.
         induction Link; [apply H; reflexivity|assumption].
 Qed.
 
@@ -1382,6 +1396,7 @@ Proof.
   - intros c name v t Eq _ Call. change (name = poll_helper) in Eq. subst name.
     injection Call as E. subst t. split; [auto|]. split; [auto|]. split; [auto|].
     split; [auto|]. split; [intros x Meta; auto|]. split; [unfold frame_storage; repeat split|].
+    split; [reflexivity|].
     intros n g flag Entry x Range. split; reflexivity.
   - intros name v Eq. change (name = poll_helper) in Eq. subst name. discriminate.
 Qed.

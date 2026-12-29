@@ -135,7 +135,7 @@ Proof.
   - intros u name v t Valid _ Call. unfold runtime,call_helper in Call.
     match type of Call with context [if ?b then _ else _] => destruct b end; [|discriminate]. injection Call as E. subst t.
     split; [auto|]. split; [auto|]. split; [auto|]. split; [auto|].
-    split; [intros x Meta; auto|]. split; [unfold frame_storage; repeat split|].
+    split; [intros x Meta; auto|]. split; [unfold frame_storage; repeat split|]. split; [reflexivity|].
     destruct Valid as [->|[-> _]].
     + intros. split; reflexivity.
     + intros K m ro arrays _ _ Data Heap Meta. exists K,ro,arrays. auto 7.
@@ -192,7 +192,7 @@ Proof.
   pose proof (begin_branch model rt v t H Valid Call) as Branch.
   cbn [model lock_state] in Branch. rewrite Pair in Branch. destruct (init_completed t); [|discriminate].
   destruct Branch as (_ & _ & Hit). destruct (Hit eq_refl) as (_ & _ & Left & _).
-  destruct (borrowed_ok _ _ H c begin_name v t Valid I Call) as (_ & _ & _ & _ & _ & _ & Keep).
+  destruct (borrowed_ok _ _ H c begin_name v t Valid I Call) as (_ & _ & _ & _ & _ & _ & _ & Keep).
   assert (Same : word_at t 16 = word_at v 16).
   { apply read_at_agree. intros i Range. change (0 <= i < 8) in Range.
     exact (proj1 (Keep node pair false eq_refl (16+i) ltac:(change (16 <= 16+i < 16+16); lia))). }

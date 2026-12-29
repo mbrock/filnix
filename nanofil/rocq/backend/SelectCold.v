@@ -72,7 +72,7 @@ Theorem begin_roots w c v t u K m :
   bytes u = bytes t -> mapped u = mapped t -> top u = top v -> word_at u (top u + 8) = passed v ->
   rooted w K v (passed v) m -> rooted w K u (word_at u (top u + 8)) m.
 Proof.
-  intros (_ & _ & _ & _ & Meta & Frames & Caches) Thread Bounds Bytes Map Head Saved Roots.
+  intros (_ & _ & _ & _ & Meta & Frames & _ & Caches) Thread Bounds Bytes Map Head Saved Roots.
   rewrite Saved. unfold frame_storage in Frames. rewrite <- Thread in Frames.
   assert (Chain : forall p o, linked_frame v (passed v) p o -> linked_frame u (passed v) p o).
   { intros p o Link. induction Link as [N|p o Link IH Nonzero].
