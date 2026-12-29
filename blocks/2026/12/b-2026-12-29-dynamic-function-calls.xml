@@ -1,0 +1,24 @@
+<block id="b-2026-12-29-dynamic-function-calls" kind="milestone" actor="T-01a2c00d-f776-73f0-81ba-cc74350417e6" model="openai/gpt-6.3-astra" created="2026-12-29T10:53:47Z">
+  <title>The caller can receive a function pointer as an argument</title>
+  <about path="nanofil/rocq/backend/SelectFamilies.v" symbol="dynamic_run"/>
+  <about path="nanofil/rocq/backend/SelectImport.v" symbol="accounts"/>
+  <about path="nanofil/rocq/backend/SelectDynamicExample.v" symbol="parameter_safe"/>
+  <tag name="formal"/>
+  <p>The caller checks the pointer before it reads the signature. A bad pointer reaches the error reporter. A matching signature selects the fast entry. Otherwise the caller writes the arguments into the thread buffer and calls the adapter. The linker must account for each function object, including functions in other files.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>The example validates and compiles a caller whose only argument is a pointer. The proof applies <c>SelectFamilies.safe</c> without choosing a target for that pointer.</p>
+  </claim>
+  <p>The new check accepts 28 of 1,347 indirect call sites in the survey. They occur in 24 callers across 20 files. The old check for a copied function name accepts none of those 28 sites.</p>
+  <p>These counts measure the caller alone. For every function object the runtime knows that this module does not define, <c>accounts</c> requires both a fast entry and a generic entry. The function must return void, an integer or a pointer. A linked program cannot meet this condition if even one such function is variadic, returns a floating-point value or has only a generic entry.</p>
+  <p>The indirect call contract still asks the callee to handle states without evidence of how the caller built its stack and saved its pointers. We need to supply that evidence before a compiled callee can discharge the contract.</p>
+  <p>An earlier screen found 642 candidates. The new check accepts 23 of those and five others. The table counts the first reason each of the other 619 candidates failed.</p>
+  <table>
+    <tr><th>Why the check refused the call</th><th>Sites</th></tr>
+    <tr><td>A target with a different signature needs more than four register words.</td><td>474</td></tr>
+    <tr><td>A target has only a generic entry.</td><td>72</td></tr>
+    <tr><td>The signatures match but the IR return types differ.</td><td>71</td></tr>
+    <tr><td>The check cannot resolve a getter.</td><td>1</td></tr>
+    <tr><td>A target fails the type or frame check.</td><td>1</td></tr>
+  </table>
+  <p>In 472 of the 474 wide cases the caller supplies too few arguments. The adapter can report the size error before it needs to move any argument onto the stack. We plan to cover that error path first, then targets with only a generic entry, then floating-point results.</p>
+</block>

@@ -266,7 +266,7 @@ Proof.
         -- split; [|apply Incoming]. eapply push_packet_frame with (before:=u) (pl:=pl); try eassumption; try lia.
            ++ destruct private; change (get_reg S64 RDI (set_reg S64 RDI (tls s) v) = tls s);
                 rewrite get_set_reg_same by easy; apply wrap_wrap.
-           ++ destruct private; exact Bytes.
+           ++ intros p H _. destruct private; now apply Bytes.
            ++ destruct private; exact Base.
            ++ intros r CS. destruct private,r; apply Reg.
 Qed.

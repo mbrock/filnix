@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Semantics.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64Labels Amd64LoopGuard Amd64StaticUsesLines Amd64File
   Located Gimso SelectRep SelectFile SelectStack SelectFragment SelectMoves SelectReturn SelectCall
-  SelectSpill SelectRoutes SelectAdapterRead.
+  SelectSpill SelectRoutes SelectAdapterRead OpenIR OpenLocated SelectImportSegment.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -21,42 +21,45 @@ Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (c : functi
 Let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c.
 
 Lemma finish_copy pc lines v t finish :
+  lines <> [] ->
   placed_at code pc (lines ++ [label finish]) ->
   (forall j, pc <= j < pc + List.length (lines ++ [label finish]) -> cut j = false) ->
   trace a c lo l lines v (fun u => u = t) ->
-  (exists next, lreachable ge lo l next /\ run (cut (pc + List.length (lines ++ [label finish]))) next
+  (exists next, open_lreachable OutsideStep ge lo l next /\ run (cut (pc + List.length (lines ++ [label finish]))) next
     (pc + List.length (lines ++ [label finish])) t) -> run (cut pc) l pc v.
 Proof.
-  intros Here Interior Trace (next & Path & End).
+  intros Nonempty Here Interior Trace (next & Path & End).
   destruct (placed_split _ _ _ _ Here) as [Copy Label].
   destruct (placed_cons _ _ _ _ Label) as [At _].
   rewrite length_app in End,Interior. cbn [List.length] in End,Interior.
   rewrite Nat.add_1_r,Nat.add_succ_r in End.
-  assert (Done : run (cut (pc + List.length lines)) l (pc + List.length lines) t).
-  { rewrite Interior by lia. exact (cross_label _ _ _ _ _ _ _ _ _ _ _ _ _ _ At Path End). }
-  destruct lines as [|line lines].
-  - cbn in Trace. subst t. now rewrite Nat.add_0_r in Done.
-  - rewrite Interior by lia.
-    refine (placed_continuation FileCall.owned (FileCall.result functions) a hs c ge lo cut rep
-      (fun dst next u => dst = None /\ next = l /\ u = t) _ l _ _ _ _ _ (rt_refl _ _ _) Copy eq_refl _ _).
-    + intros dst q u j _ (-> & -> & ->) Eq. cbn in Eq. now subst j.
-    + intros. apply Interior. lia.
-    + eapply trace_fragment; [discriminate|exact Trace|]. intros u ->. exists l. split; [apply rt_refl|auto].
+  assert (Only : Forall (fun line => match line with Ins _ _ _ => True | _ => False end) lines).
+  { clear -Trace hs. revert v Trace. induction lines as [|[| |op suf args|] rest IH]; intros v Trace; try contradiction; constructor.
+    - exact I.
+    - destruct (proj2 Trace (hs 0 0) 0) as (u & _ & More). now apply (IH u). }
+  pose proof (before_result a hs c ge lo cut rep (FileCall.result functions) lines pc l v
+    (fun dst q u => dst = None /\ q = l /\ u = t) Only Copy ltac:(intros; apply Interior; lia)
+    (trace_fragment a c lo l ge pc lines v _ (fun dst q u => dst = None /\ q = l /\ u = t) Nonempty Trace
+      ltac:(intros u ->; exists l; split; [apply rt_refl|repeat split]))) as Run.
+  assert (Last : advance a hs c ge lo cut rep (FileCall.result functions) l (pc + List.length lines) t).
+  { exists next. split; [exact Path|]. rewrite Interior by lia. eapply skip_label; eassumption. }
+  specialize (Run ltac:(intros dst q u j (-> & -> & ->) Eq; cbn in Eq; now subst j)).
+  destruct lines; [contradiction|exact Run].
 Qed.
 
 Lemma take_result pc rc parent v exc retok failure lines finish :
   let prefix := [ins "test" "b" [imm 1;reg "al"];ins0 "jnz" [sym exc]] ++ slot_load (rc_cx rc) KThread "rsi" ++
     ins "cmp" "q" [imm 8;reg "rdx"] :: ins0 "jae" [sym retok] :: failure ++ [label retok] in
   let tail := lines ++ [label finish] in let last := pc + List.length (prefix ++ tail) in
-  unique_labels code = true -> placed_at code pc (prefix ++ tail) ->
+  lines <> [] -> unique_labels code = true -> placed_at code pc (prefix ++ tail) ->
   (forall j, pc <= j < last -> cut j = false) ->
   rc_framed rc = true -> exit_area rc parent v -> within c parent ->
   frame rc parent v -> tls parent = tls (call_machine c) ->
   get_reg S64 RAX v = 0%Z -> get_reg S64 RDX v = 8%Z ->
   (forall h h', exists t, trace a c lo l lines (checked c v h h') (fun u => u = t) /\
-    exists next, lreachable ge lo l next /\ run (cut last) next last t) -> run (cut pc) l pc v.
+    exists next, open_lreachable OutsideStep ge lo l next /\ run (cut last) next last t) -> run (cut pc) l pc v.
 Proof.
-  intros prefix tail last Unique Here Interior Slot Good Bounds BP Thread Clear Size Done.
+  intros prefix tail last Nonempty Unique Here Interior Slot Good Bounds BP Thread Clear Size Done.
   destruct (placed_split _ _ _ _ Here) as [First Rest].
   assert (Label : label_pc code retok = Some (pc + List.length prefix)).
   { assert (E : exists pre, prefix = pre ++ [label retok]).
@@ -73,7 +76,7 @@ Proof.
     _ _ l _ _ _ _ _ (rt_refl _ _ _) First eq_refl _
     (result_size a c ge lo l rc parent v pc exc retok _ (failure ++ [label retok]) Slot Good Bounds BP Thread Clear Size Label)).
   - intros dst q u j _ (-> & -> & h & h' & ->) Eq. cbn in Eq. rewrite Label in Eq. injection Eq as <-.
-    destruct (Done h h') as (t & Trace & End). eapply finish_copy; [exact Rest| |exact Trace|exact End].
+    destruct (Done h h') as (t & Trace & End). eapply finish_copy; [exact Nonempty|exact Rest| |exact Trace|exact End].
     intros. apply Interior. unfold tail,prefix in *. cbn [app List.length]. lia.
   - intros. apply Interior. lia.
 Qed.
@@ -83,18 +86,19 @@ Lemma discard_result pc v exc finish :
   let last := pc + List.length lines in
   placed_at code pc lines -> (forall j, pc <= j < last -> cut j = false) ->
   get_reg S64 RAX v = 0%Z ->
-  (forall h, exists next, lreachable ge lo l next /\ run (cut last) next last (tested h v)) -> run (cut pc) l pc v.
+  (forall h, exists next, open_lreachable OutsideStep ge lo l next /\ run (cut last) next last (tested h v)) -> run (cut pc) l pc v.
 Proof.
-  intros lines last Here Interior Clear Done. rewrite Interior by (unfold last,lines; cbn; lia).
+  intros lines last Here Interior Clear Done.
   destruct (placed_split code pc [ins "test" "b" [imm 1;reg "al"];ins0 "jnz" [sym exc]] [label finish] Here)
     as [First Rest].
-  refine (placed_continuation FileCall.owned (FileCall.result functions) a hs c ge lo cut rep
-    (fun dst q u => dst = None /\ q = l /\ exists h, u = tested h v) _ l _ _ _ _ _ (rt_refl _ _ _) First eq_refl _ _).
-  - intros dst q u j _ (-> & -> & h & ->) Eq. cbn in Eq. subst j.
-    refine (finish_copy (pc+2) [] _ (tested h v) finish Rest _ eq_refl _).
-    + intros. apply Interior. unfold last,lines. cbn in *. lia.
-    + replace (pc + 2 + List.length ([] ++ [label finish])) with last by (unfold last,lines; cbn; lia). apply Done.
+  refine (before_result a hs c ge lo cut rep (FileCall.result functions) _ pc l v
+    (fun dst q u => dst = None /\ q = l /\ exists h, u = tested h v) _ First _ _ _).
+  - repeat constructor.
   - intros. apply Interior. unfold last,lines. cbn in *. lia.
   - apply result_test; [now apply clear_bit|]. intro h. split; [reflexivity|]. split; [reflexivity|now exists h].
+  - intros dst q u j (-> & -> & h & ->) Eq. cbn in Eq. subst j.
+    destruct (Done h) as (next & Path & End). exists next. split; [exact Path|].
+    rewrite Interior by (unfold last,lines; cbn; lia). eapply skip_label; [exact (proj1 (placed_cons _ _ _ _ Rest))|].
+    now replace (S (pc + 2)) with last by (unfold last,lines; cbn; lia).
 Qed.
 End Tail.

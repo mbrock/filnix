@@ -1,0 +1,80 @@
+(** A signature mismatch sends the caller through the second address
+    in the function object. Pushing the return address leaves both the
+    inline argument cells and the function object available to the adapter. *)
+
+From Stdlib Require Import List String ZArith Relations Lia.
+From Nanofil Require Import Term Syntax Values Memory Semantics.
+From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Memory Amd64Machine
+  Amd64Step Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Amd64Labels Amd64LoopGuard
+  Amd64StaticUsesLines Amd64AuditCompiler Amd64Compiled Located Gimso SelectRep SelectFile SelectDriver
+  SelectFragment SelectPacket SelectFastCall SelectGenericWords SelectGenericEntry SelectGenericLines
+  SelectGenericPosition SelectGenericRoute SelectGenericSetup SelectStack SelectAdapterCall SelectRoutes.
+From Backend Require SelectFunctionGet SelectGenericSend SelectTrace SelectRuntime SelectImport.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+
+Theorem jump {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) c ge lo hs l v pc f args xs R n base tag entry target
+    need ws res (after : function_call -> lconfig -> nat -> machine -> Prop) :
+  let s := call_machine c in let ps := fn_params f in let code := output_lines os in
+  let name := (".L" ++ name_text n ++ "..generic")%string in let impl := impl_symbol tag (name_text n) in
+  let lines := prologue name need ws in let tail := epilogue name res in let cut := cuts os md in
+  let u := push_address v (address_of a (S pc)) in
+  force_pieces (module_code_allocated md) = Some os -> unique_labels code = true ->
+  SelectRuntime.ready w md c -> SelectRuntime.honest w rt -> SelectRuntime.function_lower w n = Some base ->
+  SelectImport.dynamic_links w md a ge -> SelectImport.needs_dynamic md = true ->
+  SelectRuntime.fast_object w n = Some (tag,entry) -> SelectFunctionGet.function_ok md n = true ->
+  find_direct n md = Some (Semantics.Defined f) -> Abi.public_object f = Some (FastAndGeneric tag need ws res) ->
+  R 0 CNone -> Forall (fun p => In (fst p) [W;L;P]) ps -> In (fn_ret f) [RVoid;RClass W;RClass L;RClass P] ->
+  (List.length args <= 32)%nat -> (List.length (Abi.fast_params ps) <= List.length bank)%nat ->
+  backed c v -> SelectGenericSend.packet_at c R v 0 args xs -> SelectRuntime.represents_memory w v (lc_mem l) ->
+  tls v = tls s -> get_reg S64 RDX v = 8 * Z.of_nat (List.length args) -> get_reg S64 RSI v = base ->
+  24 <= stack v <= stack s -> limit s - stack_slack <= stack v - 24 ->
+  nth_error code pc = Some generic_line -> (S pc < List.length code)%nat ->
+  label_pc code impl = Some target -> (target < List.length code)%nat -> cut target = true ->
+  ((List.length args < List.length ps)%nat -> lfinal ge lo l (Semantics.Trap ArgumentSize)) ->
+  (forall resume h ys zs, (List.length ps <= List.length args)%nat -> variadic_func f = false ->
+    Abi.adapter_return (fn_ret f) = Some res -> ar_return res = Plan.Registers ->
+    convert ps args xs = Some ys -> delivered R ps ys zs -> Forall2 (fetch s u) (params 0 ps) zs ->
+    (List.length zs <= List.length bank)%nat -> (resume < List.length code)%nat -> placed_at code resume tail ->
+    (forall j, (resume <= j < resume + List.length tail)%nat -> cut j = false) ->
+    exists next, lreachable ge lo l next /\ after c next target
+      (push_address (place bank zs (ready_bank c u need h)) (address_of a resume))) ->
+  segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo cut after c false l pc v.
+Proof.
+  intros s ps code name impl lines tail cut u Built Unique Ready Honest Pin Links Dynamic Row Ok Find Object Zero Types Result
+    Len Fit Back Packet Hist TLS Size Base Range Floor Here Last Target Bound Cut Short Next.
+  destruct (position _ _ _ _ _ _ _ _ Built Unique Ok Find Object) as (index & At & Body & Inside).
+  destruct (split_entry name _ _ _ _ _ Object Types Fit Result) as (_ & _ & _ & _ & _ & _ & Split).
+  fold name code in At,Body. rewrite Split in Body.
+  assert (Index : (index < List.length code)%nat).
+  { destruct (placed_cons _ _ _ _ Body) as [First _]. apply nth_error_Some. congruence. }
+  set (post := fun dest cfg t => dest = Some (Named name) /\ cfg = l /\ t = u).
+  assert (Push : accessible S64 (stack v-8) v = true) by (apply (SelectTrace.stack_word _ _ _ _ _ Ready Back); fold s; lia).
+  pose proof (enter_adapter w md a c ge lo (SelectRuntime.function_lower w) post pc n f tag need ws res base index v l
+    Honest Links Dynamic Find Pin Object Hist Base At Index Last ltac:(fold s; lia) ltac:(fold s; lia) Push ltac:(repeat split)) as Run.
+  assert (Line : placed_at code pc [generic_line]).
+  { intros [|[|k]] op E; try discriminate. injection E as <-. now rewrite Nat.add_0_r. }
+  refine (placed_continuation FileCall.owned _ a hs c ge lo cut after post (S pc) l _ [generic_line] pc l v
+    (rt_refl _ _ _) Line ltac:(cbn; lia) ltac:(intros; lia) Run).
+  intros dst cfg t i _ (-> & -> & ->) To. change (label_pc code name = Some i) in To. rewrite At in To. injection To as <-.
+  pose proof (SelectRuntime.initial_cc _ _ _ Ready) as Space.
+  assert (Pos : stack u = stack v-8) by (apply pushed_stack; lia).
+  assert (Same : forall x, (x < stack v-8 \/ stack v <= x) -> bytes u x = bytes v x).
+  { intros x Away. unfold u,push_address. cbn [bytes set_reg set_bytes].
+    rewrite wrap_small by (pose proof (get_reg_range S64 RSP v); fold (stack v) in *; lia).
+    apply write_bytes_outside. cbn. lia. }
+  assert (Private : private_change s v u) by (intros x Away; split; [apply Same; lia|reflexivity]).
+  pose proof (proj1 (SelectRuntime.private_stable _ _ _ Ready _ _ _ Hist Private)) as History.
+  destruct (SelectRuntime.linked_fast _ _ Honest _ _ _ Row) as (b & generic & Pin' & Link & _ & Read).
+  rewrite Pin in Pin'. injection Pin' as <-. destruct (Read _ _ History) as (Map & Addr & _).
+  assert (Resolved : line_at a (read_at S64 (bytes u) base) = Some target).
+  { apply resolve. split; [exact Bound|]. fold impl in Link. rewrite (linked _ _ a _ _ Target) in Link.
+    change (address_of a target = SelectRuntime.word_at u base). congruence. }
+  refine (SelectGenericRoute.route w md os a c ge lo hs l u index f args xs R n base tag entry target need ws res after Built Unique Ready
+    Honest Pin Row Ok Find Object Zero Types Result Len Fit Space Back _ TLS Size Base ltac:(fold s; lia) ltac:(fold s; lia)
+    At Target Cut Map Resolved Short (Next _)).
+  eapply move_packet with (c:=c) (u:=v); [reflexivity| |lia|lia|exact Packet].
+  intros x Cell. apply Same. pose proof (proj2 (proj2 Space _ Cell)) as Away. fold s in Away. lia.
+Qed.

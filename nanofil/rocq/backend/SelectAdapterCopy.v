@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64AllocatedHome Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64Labels Amd64LoopGuard
   Amd64StaticUsesLines Amd64File Located LocatedAllocation LocatedLive Gimso SelectRep SelectFragment
   SelectFile SelectMoves SelectReturn SelectStack SelectCall SelectFlight SelectSpill SelectInline
-  SelectAdapterFrame SelectAdapterRead SelectAdapterStep SelectAdapterBind SelectAdapterTail.
+  SelectAdapterFrame SelectAdapterRead SelectAdapterStep SelectAdapterBind SelectAdapterTail OpenIR OpenLocated.
 From Backend Require SelectResult LocatedCuts LocatedNeed.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -45,18 +45,26 @@ Definition copy_lines rc dest exc retok finish :=
   let '(need,cells) := Abi.generic_result (SelectResult.result_binding rc dest) in
   [ins "test" "b" [imm 1;reg "al"];ins0 "jnz" [sym exc]] ++ rgeneric_results rc need cells retok ++ [label finish].
 
+(** A caller copies the result in the same way whether the function
+    lives in this file or another one. Only the IR step differs. *)
+Definition copied pm st v x cap r out := match r with
+  | CVoid => out = refresh st v
+  | CResult d k => In k [W;L;P] /\ In (d,k) (pm_temps pm) /\
+      (forall t, In (d,t) (pm_temps pm) -> t = k) /\ read_temp pm out d k = Some (receive k x cap) /\
+      (forall h, ~ occupies pm d k h -> out h = refresh st v h)
+  | _ => False end.
+
 Section Copy.
 Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (c : function_call)
   (ge : genv) (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop)
-  (functions : FileCall.table) (md : Syntax.module) (f : func) (st : store) (b : name) (j : jump)
-  (lf : lframe) (cs : list (lframe * pending)) (m : Memory.mem) (fuel x lw : Z) (cap : Values.cap)
+  (functions : FileCall.table) (md : Syntax.module) (start : lconfig)
+  (lf : lframe) (x lw : Z) (cap : Values.cap)
   (parent v : machine) (rc : rctx) (pl : plan).
 Let sy := Abi.module_symbols md.
 Let lo := allocated_layout sy.
 Let pm := lo_place lo (lf_fn lf).
-Let start dest := mkLConfig (mkLFrame f st [] None (Exec b [] j))
-  ((lf,converted_pending (SelectResult.result_binding rc dest) (fn_ret f))::cs) m fuel.
+Let bind := copied pm (lf_store lf) v x cap.
 Let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c.
 Let failure := [ins "mov" "q" [reg "rdx";reg "rdi"];ins "mov" "l" [imm 8;reg "esi"];
   ins "xor" "l" [reg "edx";reg "edx"];ins0 "call" [plt "filc_cc_rets_check_failure"];ins0 "ud2" []].
@@ -69,15 +77,19 @@ Theorem copy_result dest pc exc retok finish :
   inline_space c -> backed c v -> within c parent -> tls parent = tls (call_machine c) ->
   rc_framed rc = true -> exit_area rc parent v -> body pm rc parent (refresh (lf_store lf) v) v ->
   (forall d k e, In (d,k) (pm_temps pm) -> occupies pm d k (HSlot e) -> slot_ok rc parent v e) ->
-  call_home pm rc dest -> body_value ge (view (lo_place lo f) st) f j x cap ->
+  call_home pm rc dest ->
   get_reg S64 RAX v = 0 -> get_reg S64 RDX v = 8 -> wrap S64 x = x -> wrap S64 lw = lw ->
   read_at S64 (bytes v) (tls (call_machine c) + offset false 0) = x ->
   read_at S64 (bytes v) (tls (call_machine c) + offset true 0) = lw ->
-  (forall out t, let next := mkLConfig (with_store lf out) cs m fuel in
-    lstep ge lo (start dest) next -> installed pm rc parent v dest x cap lw out t -> run (cut last) next last t) ->
-  run (cut pc) (start dest) pc v.
+  (forall out t, bind (SelectResult.result_binding rc dest) out -> installed pm rc parent v dest x cap lw out t ->
+    exists next, open_lreachable OutsideStep ge lo start next /\ run (cut last) next last t) ->
+  run (cut pc) start pc v.
 Proof.
-  intros lines last Unique Here Interior Valid Member Ctx Space Back Bounds TLS Framed Area Body Slots Home Value Clear Size X LW Data Shadow End.
+  intros lines last Unique Here Interior Valid Member Ctx Space Back Bounds TLS Framed Area Body Slots Home Clear Size X LW Data Shadow End.
+  assert (Bind : forall h h' d k out, In k [W;L;P] -> In (d,k) (pm_temps pm) ->
+    (forall t, In (d,t) (pm_temps pm) -> t = k) -> read_temp pm out d k = Some (receive k x cap) ->
+    (forall r, ~ occupies pm d k r -> out r = refresh (lf_store lf) (checked c v h h') r) -> bind (CResult d k) out).
+  { intros h h' d k out Kind Temp Only Read Other. repeat split; assumption. }
   pose proof (body_frame _ _ _ _ _ Body) as Frame.
   assert (Only : forall n k, In (n,k) (pm_temps pm) -> forall t, In (n,t) (pm_temps pm) -> t = k).
   { intros n k Class t Temp. unfold pm,lo in Class,Temp. rewrite LocatedNeed.allocated_inventory in Class,Temp.
@@ -92,9 +104,8 @@ Proof.
     - assert (G : slot_ok rc parent z e) by (destruct Good; constructor; assumption).
       split; [right; exists e; auto|intro; exists e; auto]. }
   destruct dest as [[d|]|d].
-  2: { refine (discard_result a hs c ge lo cut rep functions _ pc v exc finish Here Interior Clear _).
-       intro h. pose proof (discard_converted ge sy f st b j lf cs m fuel x cap v Value) as Step.
-       eexists. split; [apply rt_step; exact Step|]. apply End; [exact Step|].
+  2: { refine (discard_result a hs c ge lo cut rep functions start pc v exc finish Here Interior Clear _).
+       intro h. apply (End (refresh (lf_store lf) v)); [reflexivity|].
        split; [exact (flags_body _ _ _ _ _ _ _ Body)|]. split; [unfold local_bytes; reflexivity|]. split; [reflexivity|].
        split; unfold preserved_lowers,outside_data; reflexivity. }
   - set (k := if temp_is_w rc d then W else L).
@@ -110,13 +121,13 @@ Proof.
     { unfold lines,copy_lines,SelectResult.result_binding,destination_result,cell,k. destruct (temp_is_w rc d);
         unfold rgeneric_results,Abi.generic_result; cbn [Abi.result_tos Abi.indexed map fst snd flat_map]; rewrite app_nil_r, <- !app_assoc; reflexivity. }
     unfold last in *. rewrite Shape in Here,Interior,End.
-    refine (take_result a hs c ge lo cut rep functions _ pc rc parent v exc retok failure _ finish Unique Here Interior Framed Area Bounds Frame TLS Clear Size _).
+    refine (take_result a hs c ge lo cut rep functions start pc rc parent v exc retok failure (rgeneric_slot_copy rc cell) finish ltac:(discriminate) Unique Here Interior Framed Area Bounds Frame TLS Clear Size _).
     intros h h'. set (z := checked c v h h').
     destruct (Move h h' d Dest) as [Home' Spill].
     exists (save_data c rc parent d z). split.
-    + exact (copy_cell a c lo (start (SelectResult.Plain (Some d))) rc parent d z k None Space Back Bounds (Base h h') (proj1 Frame) Spill ltac:(discriminate)).
-    + destruct (bind_integer c sy ge f st b j lf cs m fuel x cap parent z rc pl Value Ctx (checked_body _ _ _ _ _ _ _ _ Body) Data Only d Home' Class)
-        as (out & Step & State & Local & Map & Writes). eexists. split; [apply rt_step; exact Step|]. apply End; [exact Step|].
+    + exact (copy_cell a c lo start rc parent d z k None Space Back Bounds (Base h h') (proj1 Frame) Spill ltac:(discriminate)).
+    + destruct (bind_integer c sy lf x cap parent z rc pl bind (Bind h h') Ctx (checked_body _ _ _ _ _ _ _ _ Body) Data Only d Home' Class)
+        as (out & Step & State & Local & Map & Writes). apply (End out); [exact Step|].
       exact (conj State (conj Local (conj Map (conj Writes (data_only c rc parent d z Spill))))).
   - assert (Dest : exists off, data_home pm rc parent v d /\ In (d,P) (pm_temps pm) /\
       temp_is_w rc d = false /\ slot (rc_cx rc) (KLower (KTmp d)) = Some off /\
@@ -134,19 +145,19 @@ Proof.
     { unfold lines,copy_lines,SelectResult.result_binding,destination_result,cell,rgeneric_results,Abi.generic_result.
       cbn [Abi.result_tos Abi.indexed map fst snd flat_map]. rewrite app_nil_r, <- !app_assoc. reflexivity. }
     unfold last in *. rewrite Shape in Here,Interior,End.
-    refine (take_result a hs c ge lo cut rep functions _ pc rc parent v exc retok failure _ finish Unique Here Interior Framed Area Bounds Frame TLS Clear Size _).
+    refine (take_result a hs c ge lo cut rep functions start pc rc parent v exc retok failure (rgeneric_slot_copy rc cell) finish ltac:(discriminate) Unique Here Interior Framed Area Bounds Frame TLS Clear Size _).
     intros h h'. set (z := checked c v h h'). set (mid := save_data c rc parent d z).
     destruct (Move h h' d Dest) as [Home' Spill].
     assert (Good' : slot_ok rc parent z off) by (destruct Good; constructor; assumption).
     exists (save_lower c parent off mid). split.
-    + refine (copy_cell a c lo (start (SelectResult.Pair d)) rc parent d z P (Some off) Space Back Bounds (Base h h') (proj1 Frame) Spill _).
+    + refine (copy_cell a c lo start rc parent d z P (Some off) Space Back Bounds (Base h h') (proj1 Frame) Spill _).
       intros e E. inversion E; subst. auto.
-    + destruct (copy_data a c lo (start (SelectResult.Pair d)) rc parent d z Space Back Bounds (Base h h') (proj1 Frame) Spill)
+    + destruct (copy_data a c lo start rc parent d z Space Back Bounds (Base h h') (proj1 Frame) Spill)
         as (_ & _ & _ & _ & Same).
       assert (Read : read_at S64 (bytes mid) (tls (call_machine c) + offset true 0) = lw) by (rewrite <- Shadow; exact Same).
-      destruct (bind_pair c sy ge f st b j lf cs m fuel x cap parent z rc pl Value Ctx (checked_body _ _ _ _ _ _ _ _ Body) Data Only d off lw Home' Class Wide Low Ne Good' X Read)
+      destruct (bind_pair c sy lf x cap parent z rc pl bind (Bind h h') Ctx (checked_body _ _ _ _ _ _ _ _ Body) Data Only d off lw Home' Class Wide Low Ne Good' X Read)
         as (out & Step & Result & State & Local & Map & Keeps).
-      eexists. split; [apply rt_step; exact Step|]. apply End; [exact Step|].
+      apply (End out); [exact Step|].
       split; [exact State|]. split; [exact Local|]. split; [exact Map|]. exists off,mid.
       split; [exact Low|]. split; [exact Good|]. split; [exact Result|]. split; [|exact (conj Keeps (data_only c rc parent d z Spill))].
       unfold save_lower,fetch. rewrite bytes_set_bytes,get_set_reg_same by easy. now rewrite Read,LW.

@@ -12,17 +12,20 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma mismatch {rt code} (a : addresses rt code) c ge lo l (functions : FileCall.table)
-  u n b sig tag generic dst pc tail :
+Lemma dispatch {rt code} (a : addresses rt code) c ge lo l (functions : FileCall.table)
+  u n b sig tag generic dst pc next (post : option target -> lconfig -> machine -> Prop) :
   symbol_address rt (function_object_symbol (name_text n)) = Some (b-16) ->
   16 <= b < 2^48 -> get_reg S64 RCX u = b -> accessible S64 (b+16) u = true ->
-  read_at S64 (bytes u) (b+16) = tag -> 0 <= sig < size_modulus S64 -> tag <> sig ->
-  label_pc code generic = Some dst ->
-  fragment (FileCall.result functions) a c ge lo
-    (fun t next v => t = Some (Named generic) /\ next = l /\ unchanged u v RAX)
-    (compare_lines sig generic ++ tail) pc l u.
+  read_at S64 (bytes u) (b+16) = tag ->
+  (tag <> sig -> 0 <= sig < size_modulus S64 /\ label_pc code generic = Some dst) ->
+  lreachable ge lo l next ->
+  (forall v, unchanged u v RAX -> post (if tag =? sig then None else Some (Named generic)) next v) ->
+  fragment (FileCall.result functions) a c ge lo post (compare_lines sig generic) pc l u.
 Proof.
-  intros Link Range C Map Word Fits Diff Target. unfold compare_lines. rewrite <- app_assoc.
+  intros Link Range C Map Word Branch Steps End. destruct (Z.eqb_spec tag sig) as [->|Diff].
+  { eapply trace_fragment; [discriminate|exact (signature_equal a c lo l u n b sig generic Link Range C Map Word)|].
+    intros v Same. exists next. split; [exact Steps|now apply End]. }
+  destruct (Branch Diff) as [Fits Target]. unfold compare_lines.
   eapply prefix_trace; [exact (signature_flags a c lo l _ _ _ _ _ Link Range C Map Word Fits)|].
   intros v [Flag Same]. apply Z.eqb_neq in Diff. rewrite Diff in Flag. split.
   - exists (Basic (Jump (Some CondNE) generic)). split; [reflexivity|].
@@ -32,5 +35,5 @@ Proof.
     { change (option_map (fun k => (Go k,v)) (resume_pc code (S j)
         (if negb (flags v ZF) then Some generic else None)) = Some (Go dst,v)).
       rewrite Flag. cbn [negb resume_pc]. now rewrite Target. }
-    rewrite Step. exists l. split; [apply rt_refl|]. right. exists (Named generic). split; [exact Target|auto].
+    rewrite Step. exists next. split; [exact Steps|]. right. exists (Named generic). split; [exact Target|now apply End].
 Qed.

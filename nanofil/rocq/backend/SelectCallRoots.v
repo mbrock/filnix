@@ -12,20 +12,21 @@ From Backend Require SelectSuspended SelectMapActive SelectMapMove SelectInv.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem push_live w md ge c f st locals b lead rest j cs m fuel res call g first bs init pl rc s u ls entry :
+Theorem push_live w md ge c f st locals b lead rest j cs m fuel res conv call g first bs init pl rc s u ls snapshot entry :
   let outer := call_machine c in let sy := Abi.module_symbols md in
   let l := mkLConfig (mkLFrame f st locals None (Exec b (lead ++ call :: rest) j)) cs m fuel in
   let lf := mkLFrame f st locals None (Exec b rest j) in
-  let callers := (lf,mkPending res None)::cs in
+  let callers := (lf,mkPending res conv)::cs in
   map fst (Validate.inst_temp_defs call) = Single.result_names res ->
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   SelectRuntime.ready w md c -> reached md ge c l -> resident w md c l u -> Fuse.prepared_insts lead = [] ->
   fn_blocks g = first::bs -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   body (function_placement sy f) rc s st u -> chain md outer cs s u ls ->
   (exists rt, Forall2 (SelectSuspended.caller md rt u) cs ls) ->
-  suspended md outer cs s u ls rc entry entry -> chain md outer callers entry entry (frame_link rc s::ls) ->
+  suspended md outer cs s u ls rc snapshot entry -> bytes snapshot = bytes entry ->
+  chain md outer callers entry entry (frame_link rc s::ls) ->
   mapped entry = mapped u -> private_change outer u entry ->
-  (forall p, stack s <= p -> bytes entry p = bytes u p) ->
+  (forall p, stack s <= p -> ~ cc outer p -> bytes entry p = bytes u p) ->
   (exists os rt (a : Amd64File.addresses rt (Amd64AuditCompiler.output_lines os)),
     origin_links w rt /\ backed c u /\ In (IFunc f) md /\ SelectInv.active_frame w md os a c s l u) ->
   (forall K ro, active_demands w md c l u K ro -> metadata_kept w u entry ->
@@ -33,8 +34,9 @@ Theorem push_live w md ge c f st locals b lead rest j cs m fuel res call g first
   resident w md c (entry_state g init first callers m fuel) entry.
 Proof.
   intros outer sy l lf callers Defs V Plain Reads Env Ready Path (K & ro & arrays & Heap & _ & [Active _] & Older & [Pages Words] & Free)
-    Skip Blocks Plan Ctx Body Chain [rt Count] (_ & Intact & Order & Same & Bounds & _ & Top & _) Child Map Change Above
+    Skip Blocks Plan Ctx Body Chain [rt Count] (_ & Intact & Order & Same & Bounds & _ & Top & _) Bytes Child Map Change Above
     (os & link & a & Origins & Backed & Fn & Frame) Incoming.
+  unfold top_link in Top. rewrite Bytes in Same,Top.
   pose proof (suspended_floor _ _ _ (body_frame _ _ _ _ _ Body) Bounds) as Floor.
   assert (Meta : metadata_kept w u entry).
   { intros x M. apply Change. destruct (proj2 (proj2 (initial_origins _ _ _ Ready)) x M) as [_ Away].
@@ -48,7 +50,7 @@ Proof.
   2: { split; [|exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ Heap) Change)) Free)].
        refine (SelectMapActive.push_map w md os link a c s l u K ro arrays entry V Ready Origins Backed Fn Frame Heap
          (conj Pages Words) Map Meta Top _).
-       intros p P. destruct (Z_le_dec (stack s) p); [now apply Above|].
+       intros p P Away. destruct (Z_le_dec (stack s) p); [now apply Above|].
        pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)). apply Same. lia. }
   exists (frame_link rc s::ls). split.
   2: { pose proof (chain_links _ _ _ _ _ _ Child) as Prefix. unfold top_link in *.

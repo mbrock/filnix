@@ -1,0 +1,90 @@
+(** The machine compares the signature before choosing either entry.
+    We check both paths without predicting which pointer will reach
+    the call. The fast path uses four argument registers. The other
+    path reads the argument packet through the thread pointer. *)
+
+From Stdlib Require Import List String ZArith Bool.
+From Nanofil Require Import Term Syntax Semantics Steps Dominance.
+From Backend Require Import Asm Text Plan Layout Regs Emit Fuse Amd64Word Amd64Machine Amd64AuditCompiler
+  Amd64AllocatedHome Amd64StaticUsesLines Amd64Compiled Located Gimso SelectRep SelectDriver SelectLayout
+  SelectInvoke.
+From Backend Require SelectImport SelectResult SelectMemoryALU SelectFastSource SelectFastWindow SelectFastForm
+  SelectAuxSlot SelectFunctionGet SelectDirect SelectGenericSetup SelectAdapterCall SelectExternal.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+
+Definition local_path md sig args result item := match item with
+  | IFunc g => let n := fn_name g in let sy := Abi.module_symbols md in
+    match Abi.public_object g,Abi.lower_function sy g with
+    | Some (FastAndGeneric tag _ _ _),Some pl =>
+      if tag =? sig then SelectFastForm.callee md n sig args result
+      else match allocated_context sy g pl,local_objects g with
+      | Some rc,[] => SelectFunctionGet.function_ok md n &&
+        forallb (fun p => match fst p with W | L | P => true | _ => false end) (fn_params g) &&
+        match fn_ret g with RVoid | RClass (W | L | P) => true | _ => false end &&
+        Nat.leb (List.length (Abi.fast_params (fn_params g))) 4 && (32 + Z.max 0 (depth rc) <=? stack_slack)
+      | _,_ => false end
+    | _,_ => false end
+  | _ => true end.
+
+Definition return_lines rc b idx d :=
+  let '(need,out) := Abi.generic_result (SelectResult.result_binding rc d) in
+  let cx := rc_cx rc in
+  [ins "test" "b" [imm 1;reg "al"]; ins0 "jnz" [sym (special_label cx "exc")]] ++
+  rgeneric_results rc need out (local_label cx b (decimal idx) "retok") ++
+  [label (local_label cx b (decimal idx) "done")].
+
+Definition slow_lines rc b idx args d :=
+  [ins0 "jmp" [sym (local_label (rc_cx rc) b (decimal idx) "done")];
+   label (local_label (rc_cx rc) b (decimal idx) "generic")] ++
+  SelectGenericSetup.setup rc args ++ SelectAdapterCall.generic_line :: return_lines rc b idx d.
+
+Definition admits (destination_ok : plan_item -> SelectResult.destination -> bool)
+    (packet_ok : plan_item -> list arg -> bool) (pointer_source : plan_item -> value -> bool)
+    (placement_of : plan_item -> placement) md x := match action x with
+  | Instruction ord eb off op =>
+    match SelectFastForm.decode op,nth_error (fn_blocks (fn x)) ord,local_objects (fn x) with
+    | Some (idx,d,p,sig,args,size,cells,need,results),Some b,[] =>
+      let rc := context x in let r := SelectResult.result_binding rc d in
+      match SelectFastSource.copied_function (fn x) p,slot (rc_cx rc) KAux,Abi.call_signature r args with
+      | None,Some aux,Some actual =>
+        let fast := SelectFastWindow.invoke rc (eb_label eb) idx p sig args in
+        let result := rfast_result rc Plan.Registers (SelectResult.result_slots d) in
+        let slow := slow_lines rc (eb_label eb) idx args d in
+        rc_framed rc && (depth rc mod 16 =? 0) && destination_ok x d && packet_ok x args &&
+        pointer_source x (Tmp p) && SelectAuxSlot.aux_slot rc (placement_of x) aux &&
+        SelectFastForm.source_ok (SelectDirect.call_suffix b eb off) (placement_of x) r p args &&
+        (sig =? actual) && (0 <=? sig) && (sig <? size_modulus S64) && has_dispatch (pl_blocks (lowered x)) &&
+        (if SelectMemoryALU.same_lines (emitted x) (fast ++ result ++ slow) then true else false) &&
+        forallb (uninterrupted SelectExternal.runtime_name) slow && SelectFastWindow.single_resume fast result &&
+        forallb (local_path md sig args (SelectResult.result_type rc d)) md
+      | _,_,_ => false end
+    | _,_,_ => false end
+  | _ => false end.
+
+Lemma local_spec md sig args result n g :
+  forallb (local_path md sig args result) md = true -> find_direct n md = Some (Semantics.Defined g) ->
+  exists tag need ws res pl, Abi.public_object g = Some (FastAndGeneric tag need ws res) /\
+    Abi.lower_function (Abi.module_symbols md) g = Some pl /\
+    if tag =? sig then SelectFastForm.callee md n sig args result = true
+    else exists rc, allocated_context (Abi.module_symbols md) g pl = Some rc /\ local_objects g = [] /\
+      SelectFunctionGet.function_ok md n = true /\
+      forallb (fun p => match fst p with W | L | P => true | _ => false end) (fn_params g) = true /\
+      (match fn_ret g with RVoid | RClass (W | L | P) => true | _ => false end) = true /\
+      (List.length (Abi.fast_params (fn_params g)) <= 4)%nat /\ 32 + Z.max 0 (depth rc) <= stack_slack.
+Proof.
+  intros All Find. rewrite forallb_forall in All. specialize (All _ (find_direct_in _ _ _ Find)).
+  assert (Name : fn_name g = n).
+  { clear All. induction md as [|item md IH]; [discriminate|]. destruct item; cbn [find_direct] in Find;
+      try (now apply IH); destruct (name_eqb _ _) eqn:E; try (now apply IH); try discriminate.
+    injection Find as ->. now apply name_eqb_true. }
+  unfold local_path in All. rewrite Name in All.
+  destruct (Abi.public_object g) as [[tag need ws res|]|] eqn:Obj; try discriminate.
+  destruct (Abi.lower_function _ _) as [pl|] eqn:Lower; [|discriminate].
+  exists tag,need,ws,res,pl. split; [reflexivity|]. split; [reflexivity|].
+  destruct (tag =? sig); [exact All|]. destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate].
+  destruct (local_objects _) eqn:Local; [|discriminate]. exists rc. split; [reflexivity|]. split; [reflexivity|].
+  rewrite !andb_true_iff,Nat.leb_le,Z.leb_le in All. tauto.
+Qed.

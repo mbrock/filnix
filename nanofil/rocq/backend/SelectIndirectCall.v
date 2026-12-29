@@ -1,0 +1,88 @@
+(** An indirect call reads the selected entry from the function object.
+    If that entry belongs to another file, the file runner applies
+    the helper at the resolved address. The return must satisfy both
+    the machine contract and the caller's IR effect. *)
+
+From Stdlib Require Import List String ZArith Relations Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics ExternalMachine.
+From Backend Require Import Asm Plan Layout Amd64Word Amd64Memory Amd64Machine Amd64Step
+  Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64File Located Gimso
+  SelectTerms SelectRep SelectFile SelectFragment SelectRuntime SelectImport SelectAdapterCall
+  SelectFramedSafety OpenIR SelectIndirectLink.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+Section Transfer.
+Context (w : SelectRuntime.world) (md : Syntax.module) {rt code} (a : addresses rt code)
+  (ge : genv) (c : function_call) (lo : layout).
+
+Lemma resolved_entry site cfg b tag adapter base sig u f block q :
+  let n := site_name site in let fast := sig =? tag in let p := if fast then base else base+8 in
+  honest w rt -> function_lower w n = Some base -> indirect_row w md a ge n base b tag adapter ->
+  represents_memory w u (c_mem cfg) -> In (IFunc f) md -> In block (fn_blocks f) ->
+  In (RawCall (site_result site) (Tmp q) (site_args site)) (b_insts block) ->
+  (List.length (Abi.fast_args (site_args site)) <= 4)%nat ->
+  Abi.call_signature (site_result site) (site_args site) = Some sig -> get_reg S64 RSI u = base ->
+  effective_address (mkAddress RSI (if fast then 0 else 8)) u = p /\ accessible S64 p u = true /\
+  outside_entry a (word_at u p) (if fast then symbol_name b else adapter).
+Proof.
+  intros n fast p Honest Pin (_ & _ & _ & _ & _ & _ & _ & entry & generic & Row & Outside & Word & Match)
+    Hist F B I Width Sig Base. destruct (linked_fast _ _ Honest _ _ _ Row) as (addr & other & Lower & _ & Bound & Read).
+  rewrite Pin in Lower. injection Lower as <-. destruct (Read _ _ Hist) as (Map & Fast & _ & _ & Aux & _).
+  pose proof (get_reg_range S64 RSI u) as Range. rewrite Base in Range.
+  unfold p,fast. destruct (sig =? tag) eqn:E.
+  - apply Z.eqb_eq in E. subst sig. rewrite Fast. split.
+    + change (wrap S64 (get_reg S64 RSI u + 0) = base). rewrite Base,Z.add_0_r. now apply wrap_small.
+    + split; [exact Map|]. exact (proj1 (proj2 (proj2 (Match _ _ _ _ _ F B I Width Sig)))).
+  - rewrite (Word _ _ Hist). split; [|now split].
+    change (wrap S64 (get_reg S64 RSI u + 8) = base+8). rewrite Base. apply wrap_small. lia.
+Qed.
+
+Theorem outside_step {OutsideStep : OpenIR.effect} l site xs b tag adapter base sig pc u f block q F thread D :
+  let cfg := config_of lo l in let n := site_name site in let fast := sig =? tag in
+  let symbol := if fast then symbol_name b else adapter in let k := address_of a (S pc) in
+  let inner := mkFunctionCall symbol (callee b) xs (c_mem cfg) (push_address u k) in
+  honest w rt -> function_lower w n = Some base -> indirect_row w md a ge n base b tag adapter ->
+  promise OutsideStep w a ge n base b tag adapter -> checked_indirect_site ge cfg site ->
+  represents_memory w u (c_mem cfg) -> In (IFunc f) md -> In block (fn_blocks f) ->
+  In (RawCall (site_result site) (Tmp q) (site_args site)) (b_insts block) ->
+  (List.length (Abi.fast_args (site_args site)) <= 4)%nat ->
+  Abi.call_signature (site_result site) (site_args site) = Some sig -> get_reg S64 RSI u = base ->
+  map_option (arg_x ge (fr_env (c_frame cfg))) (site_args site) = Some xs ->
+  8 <= stack u <= stack (call_machine c) -> limit (call_machine c) - stack_slack <= stack u - 8 ->
+  offered_indirect w a site inner pc F fast ->
+  (if fast then registered_at w thread inner F D else registered_generic w thread inner F D) ->
+  fragment (FileCall.result (function_lower w)) a c ge lo (fun dst last v =>
+    dst = None /\ last = l /\ exists o m',
+    (if fast then delivered_with F (rebind w D) (environment b) inner k v o m'
+     else delivered_generic F (rebind w D) (environment b) inner k v site o m') /\ LinkedIR.accepted OutsideStep ge site xs (c_mem cfg) o m')
+    [if fast then fast_line else generic_line] pc l u.
+Proof.
+  intros cfg n fast symbol k inner H Pin Row Promise Site Hist Fn Block At Width Sig Base Args Range Floor Offer Reg.
+  destruct (resolved_entry site cfg b tag adapter base sig u f block q H Pin Row Hist Fn Block At Width Sig Base)
+    as (Addr & Map & Outside & Link & Reporter & NotCheck).
+  specialize (Promise site cfg xs pc u F thread D sig eq_refl Site Args Sig Base Hist Offer Reg).
+  fold fast in Addr,Map,Outside,Link,Reporter,NotCheck,Promise. fold symbol in Link,Reporter,NotCheck,Promise.
+  fold k inner in Promise. pose proof (proj1 (linked_functions _ _ H _ _ Pin)) as Object.
+  set (line := ins "call" "q" [ind (Layout.mem (if fast then 0 else 8) "rsi")]).
+  replace (if fast then fast_line else generic_line) with line by (unfold line; destruct fast; reflexivity).
+  set (op := mkAddress RSI (if fast then 0 else 8)).
+  assert (Decode : file_decode code line = Some (Extra (Indirect op))) by (unfold line,op; destruct fast; reflexivity).
+  assert (Push : wrap S64 (stack u-8) = stack u-8).
+  { apply wrap_small. pose proof (get_reg_range S64 RSP u). unfold stack in *. lia. }
+  fold op in Addr. split.
+  { eexists. split; [exact Decode|]. intros p z r [Read|[_ Write]].
+    - injection Read as <- <- <-. right. left. right. right. right. split; [reflexivity|]. split; [reflexivity|].
+      exists n,(base-16). split; [exact Object|]. cbn [access_address]. rewrite Addr. destruct fast; intuition lia.
+    - change (Some (wrap S64 (stack u-8),8,Syntax.Write) = Some (p,z,r)) in Write.
+      rewrite Push in Write. injection Write as <- <- <-. left. left. intuition lia. }
+  intro h. rewrite (indirect_external a h pc _ _ u symbol Decode ltac:(now rewrite Addr)
+    ltac:(now rewrite Addr) ltac:(now rewrite Addr)),Reporter. apply String.eqb_neq in NotCheck. rewrite NotCheck.
+  unfold helper_result. destruct (Nat.ltb _ _) eqn:Short in Promise.
+  { destruct Promise as (_ & No & Stop & _). rewrite No. unfold runtime_stop. rewrite Stop. now left. }
+  destruct (call_helper rt symbol u) as [v|] eqn:Run.
+  - exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [reflexivity|]. now split.
+  - destruct Promise as (why & Stop & Allowed). unfold runtime_stop. rewrite Stop. now left.
+Qed.
+End Transfer.

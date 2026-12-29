@@ -24,15 +24,17 @@ Let pm := lo_place lo (lf_fn lf).
 Let old := view pm (lf_store lf).
 Let fresh := refresh (lf_store lf) v.
 Definition resume_at st := mkLConfig (resume_frame_at site lf st) (lc_callers l) m (lc_fuel l).
-Hypothesis Site : external_site ge (config_of lo l) site.
+Hypothesis Site : open_site ge (config_of lo l) site.
 Hypothesis Args : map_option (arg_x ge old) (site_args site) = Some xs.
 Lemma bind_import o st e : E ge site xs (lc_mem l) o m -> returned_env (site_result site) o old = Some e ->
   writes pm (result_names (site_result site)) old e fresh st -> open_lstep E ge lo l (resume_at st).
 Proof.
   intros Effect Return Write. refine (located_import E ge lo l site xs o m e (lf_store lf) fresh st
-    (loses_same _ _) (or_introl Site) Args Effect Return _ Write).
+    (loses_same _ _) Site Args Effect Return _ Write).
   intros h Keep. apply (refresh_loses (Abi.module_symbols md) (lf_fn lf)). intro Lost. apply Keep.
-  destruct Site as (_ & At & _). cbn [config_of frame_of c_frame fr_at] in At. unfold lf. rewrite At. split; [discriminate|exact Lost].
+  destruct (site_instruction _ _ _ Site) as (_ & i & At & Kind).
+  cbn [config_of frame_of c_frame fr_at] in At. unfold lf. rewrite At.
+  destruct Kind as [->|[q ->]]; split; first [discriminate|exact Lost].
 Qed.
 
 Lemma bind_one st d k x y : site_result site = CResult d k -> E ge site xs (lc_mem l) (Ret x) m -> word_at_class k x = Some y ->

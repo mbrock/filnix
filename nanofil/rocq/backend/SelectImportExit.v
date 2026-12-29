@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Gimso SelectRep SelectFile SelectFragment SelectStack SelectCall SelectDriver SelectInv SelectMoves SelectResult
   SelectRetained SelectProjection SelectInvoke OpenIR OpenLocated OpenReplay SelectImportRoots SelectThunkExit
   SelectImportFrame SelectImport SelectImportEntry SelectImportResume SelectImportResult SelectReservation SelectRelease SelectImportPacket SelectImportLane.
-From Backend Require SelectRuntime SelectFramed SelectContext SelectFramedSafety SelectRebind SelectMapChain SelectMapOuter SelectMapLocal.
+From Backend Require SelectRuntime SelectFramed SelectContext SelectFramedSafety SelectRebind SelectMapChain SelectMapOuter SelectMapLocal SelectStubRoots.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -27,9 +27,9 @@ Definition back_at {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt 
 
 (** An older link survives both calls. The first prefix lets us find
     it in the child's chain, and the child returns both words intact. *)
-Lemma older_holds w md c inner cs ls link v m K ro arrays m' K' ro' arrays' :
+Lemma older_holds w md c inner cs ls link v m K ro arrays m' K' ro' arrays' (loan : Z -> Prop) :
   let s := call_machine c in let t := call_machine inner in
-  let D := SelectFramedSafety.suspend md cs (link::ls) c inner (SelectRuntime.registered_frame w) in
+  let D := SelectStubRoots.snapshot md cs (link::ls) c inner (SelectRuntime.registered_frame w) loan in
   holds (SelectRuntime.registered_frame w) w c m t K ro arrays ->
   linked_prefix t (SelectRuntime.top s) (SelectRuntime.top t) (link::ls) ->
   holds D (SelectRuntime.rebind w D) inner m' v K' ro' arrays' ->
@@ -77,7 +77,7 @@ Proof.
   pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix. rewrite <- Head in Prefix.
   replace (top_link base child) with (top_link child child) in Prefix by (unfold top_link; now rewrite TLS).
   pose proof (older_holds w md c inner (waiting_calls l site) ls (frame_link rc parent) v _ _ _ _ _ _ _ _
-    (outside_at _ _ _ _ _ _ _ _ Prior) Prefix Held) as Old.
+    (lent inner) (outside_at _ _ _ _ _ _ _ _ Prior) Prefix Held) as Old.
   destruct Held as [Private Typed _ Survive]. fold child in BP,Regs,Top,Child,Private.
   assert (Scan : SelectMap.mapped_slots w base K' m v).
   { split; [|exact Slots].
@@ -126,7 +126,7 @@ Proof.
   assert (Older : chain md base (lc_callers l) parent t ls) by (eapply chain_above; [exact Tail|intros; apply Bytes; lia]).
   exists m.
   refine (resume_import w md os a ge c l site xs o m t child parent pl rc ls K' ro' arrays' dest k _ Program Ready Reach Replay
-    Control Objects Site Args Safe Plan Ctx Framed Home Res Restored Mapped Older Size _ _ Origins
+    Control Objects (or_introl Site) Args Safe Plan Ctx Framed Home Res Restored Mapped Older Size _ _ Origins
     (SelectMapLocal.same_words _ _ _ _ _ _ B M Scan) ltac:(rewrite B; exact Lock) _ _).
   - intros x cap Slot. unfold SelectRuntime.word_at. rewrite B.
     eapply home_change; [exact (Typed x cap (or_intror Slot))|reflexivity|auto|auto|exact Meta].

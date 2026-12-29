@@ -84,8 +84,9 @@ Proof.
   { pose proof (limit_apart w md c base base [] [] Ready (chain_nil _ _ _)) as Apart.
     intros x X Loan. fold base in Apart. destruct (Borrow x Loan) as [LowX|[TLSX|Inline]]; try lia.
     exact (proj2 (proj2 (SelectRuntime.initial_cc _ _ _ Ready) x Inline) ltac:(fold base; lia)). }
-  destruct (SelectStubRoots.register_call w md c inner l _ entry (frame_link rc parent) ls K ro arrays Ready Heap Chain Top All Trace
-    ltac:(fold base child; lia) TLS ltac:(intros x H; destruct (Borrow x H); [left; lia|right; now right]) Away) as ([thread Confined] & Number & Caches).
+  destruct (SelectStubRoots.register_call w md c inner l _ entry (frame_link rc parent) ls K ro arrays (lent inner) Ready Heap Chain Top All Trace
+    ltac:(fold base child; lia) TLS ltac:(intros x H; destruct (Borrow x H); [left; lia|right; now right])
+    ltac:(intros x X; apply Away; fold base in X; lia)) as ([thread Confined] & Number & Caches).
   specialize (Honest c _ _ _ _ _ _ _ thread D Entry). destruct Entry as (_ & _ & _ & _ & _ & _ & Valid & Enter & _).
   assert (Reg : registered_at w thread inner F D).
   { split; [|split; intros; reflexivity].

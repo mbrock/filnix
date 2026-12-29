@@ -112,24 +112,26 @@ Qed.
 (** A poll can change the caller's [[origin]]. When the collector
     walks back through the callers, it must find the current origin
     in each frame, even after a new call pushes a return address. *)
-Theorem suspend_links w md rt c cs s u ls lf pd pl rc entry :
+Theorem suspend_links w md rt c cs s u ls lf pd pl rc snapshot entry :
   let outer := call_machine c in let sy := Abi.module_symbols md in let f := lf_fn lf in
   SelectRuntime.ready w md c -> SelectRuntime.honest w rt -> SelectRuntime.metadata_kept w outer entry ->
   chain md outer cs s u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
-  callers_linked w outer s u -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
+  callers_linked w outer s entry -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   rc_framed rc = true -> frame rc s u -> exit_area rc s u ->
   (exists which, In which ["n"%string;"c"%string] /\
     symbol_address rt (origin_label (name_text (fn_name f)) which) = Some (SelectRuntime.word_at u (frame_link rc s + 8))) ->
-  suspended md outer cs s u ls rc entry entry -> private_change outer u entry ->
-  (forall p, stack s <= p -> bytes entry p = bytes u p) ->
+  suspended md outer cs s u ls rc snapshot entry ->
+  stack snapshot = stack entry -> tls snapshot = tls entry -> bytes snapshot = bytes entry ->
   (stack outer + 8 <= tls entry \/ tls entry + 24 <= stack entry) ->
   Forall2 (SelectSuspended.caller md rt entry) ((lf,pd)::cs) (frame_link rc s::ls) /\
   callers_linked w outer entry entry.
 Proof.
-  intros outer sy f Ready Honest Meta Chain Callers Links Member Suffix Plan Context Linked Frame Area
-    (which & Kind & Origin) (_ & Intact & Order & _ & Slots & TLS & Top & _) Private Same Apart.
-  pose proof (keep_links _ _ _ _ _ _ Ready Links Private ltac:(intros; apply Same; lia)) as Older.
+  intros outer sy f Ready Honest Meta Chain Callers Older Member Suffix Plan Context Linked Frame Area
+    (which & Kind & Origin) (_ & Intact & Order & Same & Slots & TLS & Top & _) SP Thread Bytes Apart.
+  rewrite SP in Order. rewrite Thread in TLS. unfold top_link in Top. rewrite Bytes in Same,Top.
+  fold (top_link s u) in Top.
+  pose proof (suspended_floor _ _ _ Frame Slots) as Floor.
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High. fold outer in High,Older.
   set (p := frame_link rc s) in *.
   assert (Link : private_word rc s p).

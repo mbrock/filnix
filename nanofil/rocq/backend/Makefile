@@ -279,6 +279,10 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectProjection SelectNestedAdmission SelectPrefix SelectFramedSafety SelectRebase \
   SelectScalar SelectSuspended SelectLiveness SelectOutermost SelectLifetime SelectReturnExample SelectFloatEntry SelectForwardTrace SelectForwardKeep LocatedEvidence SelectFlow SelectResult SelectInv SelectLocal SelectImportLane SelectDirect SelectCallee SelectCallRoots SelectInvoke \
   SelectSignature SelectFastSource SelectFastStep SelectFastTarget SelectFastCall SelectFastGuard SelectFastSetup SelectFastInvoke SelectFastForm SelectFastWindow SelectFastPrefix \
+  SelectGenericSend SelectGenericSetup SelectGenericCaller SelectGenericEntry SelectGenericFrame SelectGenericInvoke SelectGenericJump SelectGenericLines \
+  SelectGenericLive SelectGenericLocal SelectGenericPosition SelectGenericRead SelectGenericRoute SelectGenericShort SelectGenericStack SelectGenericStep SelectGenericWords SelectGenericArrive \
+  SelectIndirectCall SelectIndirectEntry SelectIndirectExit SelectIndirectFast SelectIndirectFrame SelectIndirectResume SelectIndirectRun SelectIndirectSetup \
+  SelectDynamicEntry SelectDynamicForm SelectDynamicReject SelectDynamicTarget SelectDynamicWindow SelectDynamicExample \
   SelectFamilies SelectPacketExample SelectLongPacket SelectFastExample SelectForwardExample SelectFunctionArgument SelectLocalGap SelectFunctionGetExample SelectFunctionStore SelectReturnSize SelectWindows SelectReport SelectHalf SelectGuard SelectRenew SelectAccessSource SelectAccessStep SelectLoadLine \
   SelectAccessSetup SelectAccessRun SelectAccessPath SelectLoadResult SelectLoadSegment SelectLoadForm SelectLoad SelectBranch SelectOperands \
   SelectStoreHeap SelectLiteral SelectStoreLine SelectStoreFrame SelectStoreForm SelectStoreResult \
@@ -323,8 +327,8 @@ REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveS
 PIZLONATE = PizlonatePollProof PizlonateEvidenceProof PizlonateProof PizlonateSoundness
 CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoistProof ScheduleProof ChecksProof
 
-# SelectOutside states a contract. It has no theorems for closed.sh yet.
-PROOFS = $(REGS:=.vo) NfbProof.vo NfbTotal.vo $(PIZLONATE:=.vo) $(CHECKS:=.vo) $(AMD64:=.vo) SelectOutside.vo
+# These two contracts have no theorems for closed.sh.
+PROOFS = $(REGS:=.vo) NfbProof.vo NfbTotal.vo $(PIZLONATE:=.vo) $(CHECKS:=.vo) $(AMD64:=.vo) SelectOutside.vo SelectIndirectLink.vo
 
 all: nanofil-backend RegsProof.vo SelectOutside.vo .regs-assumptions .pizlonate-assumptions .checks-assumptions .amd64-assumptions
 

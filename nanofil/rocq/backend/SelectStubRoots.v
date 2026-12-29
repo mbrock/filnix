@@ -66,13 +66,18 @@ Qed.
 (** An imported function inherits older callers from other files.
     We follow the new links down to the old head and read each old
     slot at its original address. *)
-Lemma suspend_numbered md cs ls parent c D w K m ro arrays chain_tail :
+Definition snapshot md cs ls parent c D (loan : Z -> Prop) :=
+  let fresh := projection md cs ls (call_machine parent) (call_machine c) in
+  Footprint (fun x => private D x \/ (private fresh x /\ ~ loan x))
+    (fun x cap => SelectRuntime.roots D x cap \/ SelectRuntime.roots fresh x cap).
+
+Lemma suspend_numbered md cs ls parent c D w K m ro arrays chain_tail (loan : Z -> Prop) :
   let s := call_machine parent in let v := call_machine c in
   numbered_roots D w s -> holds D w parent m v K ro arrays -> metadata_kept w s v ->
   top v <> 0 -> linked_prefix v (top s) (word_at v (top v)) chain_tail ->
   registered w v ls (projection md cs ls s v) ->
-  (forall p cap, slot_of md cs ls p cap -> forall x, p <= x < p+8 -> ~ lent c x) ->
-  numbered_roots (SelectFramedSafety.suspend md cs ls parent c D) w v.
+  (forall p cap, slot_of md cs ls p cap -> forall x, p <= x < p+8 -> ~ loan x) ->
+  numbered_roots (snapshot md cs ls parent c D loan) w v.
 Proof.
   intros s v Old [Same _ _ Links] Meta NZ Tail New Away p cap [Older|Fresh].
   - destruct (Old _ _ Older) as (Span & Access & Find).
@@ -94,17 +99,17 @@ Qed.
 
 (** The new slots all lie above the space that the thunk lends to
     the callee. Older slots lie above this file's entry stack pointer. *)
-Lemma register_call w md c inner l cs entry link ls K ro arrays :
+Lemma register_call w md c inner l cs entry link ls K ro arrays (loan : Z -> Prop) :
   let base := call_machine c in let child := call_machine inner in
-  let D := SelectFramedSafety.suspend md cs (link::ls) c inner (registered_frame w) in
+  let D := snapshot md cs (link::ls) c inner (registered_frame w) loan in
   ready w md c -> retained_on w md c l child K ro arrays ->
   chain md base cs entry child (link::ls) -> top_link base child = top_link entry entry ->
   Forall2 (waiting w md K (lc_mem l) ro child) cs (link::ls) ->
   registered w child (link::ls) (projection md cs (link::ls) base child) ->
   limit base - stack_slack <= stack child <= stack entry -> tls child = tls base ->
-  (forall x, lent inner x -> x < stack entry \/ lent c x) ->
-  (forall x, stack entry - 24 <= x < stack base + 8 -> ~ lent inner x) ->
-  (exists thread, confined thread inner D) /\ numbered_roots D w child /\
+  (forall x, loan x -> x < stack entry + 8 \/ lent c x) ->
+  (forall x, stack entry + 8 <= x < stack base + 8 -> ~ loan x) ->
+  (exists thread, forall x, private D x -> stack child+8 <= x < stack thread+8 /\ ~ loan x) /\ numbered_roots D w child /\
   (forall x, private D x -> forall n g flag, data_cache w n = Some (g,flag) ->
     x < address g \/ address g+16 <= x).
 Proof.
@@ -121,7 +126,7 @@ Proof.
   - pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix. rewrite <- Top in Prefix.
     replace (top_link base child) with (top_link child child) in Prefix by (unfold top_link; now rewrite TLS).
     destruct Prefix as [Eq [NZ Tail]]. change (top child = link) in Eq. subst link.
-    refine (suspend_numbered md cs _ c inner _ w K _ ro arrays ls Numbers
+    refine (suspend_numbered md cs _ c inner _ w K _ ro arrays ls loan Numbers
       (outside_at _ _ _ _ _ _ _ _ Heap) (metadata_at _ _ _ _ _ _ _ _ Heap) NZ Tail New _).
     intros p cap Fresh x X. apply Away.
     pose proof (proj1 (projected_words _ _ _ _ _ _ _ _ _ _ Chain All p cap Fresh)) as Slot. lia.

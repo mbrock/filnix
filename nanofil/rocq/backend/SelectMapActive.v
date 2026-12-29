@@ -38,24 +38,40 @@ Proof.
   - pose proof (limit_apart w md c base base [] [] Ready ltac:(constructor)). unfold base,thread_reserve,stack_slack in *. lia.
 Qed.
 
-(** The caller writes the outgoing packet below its own slots. Both
-    an import and a local call leave the same row at the top. *)
+(** The caller writes arguments below its own slots or into the
+    thread's inline buffer. Neither write can reach a link, a saved
+    origin or an ordinary slot in the collector's map. *)
 Lemma push_map w md os rt (a : addresses rt (output_lines os)) c s l u K ro arrays v :
   let base := call_machine c in
   validated md -> ready w md c -> origin_links w rt -> backed c u ->
   In (IFunc (lf_fn (lc_frame l))) md -> active_frame w md os a c s l u ->
   retained_on w md c l u K ro arrays -> mapped_slots w base K (lc_mem l) u ->
   mapped v = mapped u -> metadata_kept w u v -> top_link s v = top_link s u ->
-  (forall p, stack u <= p -> bytes v p = bytes u p) -> mapped_slots w base K (lc_mem l) v.
+  (forall p, stack u <= p -> ~ cc base p -> bytes v p = bytes u p) -> mapped_slots w base K (lc_mem l) v.
 Proof.
   intros base Valid Ready Origins Back Fn State Heap [Pages Words] Map Meta Top Same.
-  destruct (active_shape _ _ _ _ a _ _ _ _ _ _ _ Valid Ready Origins Back Fn State Heap Pages) as [[_ Shape] _].
+  destruct (active_shape _ _ _ _ a _ _ _ _ _ _ _ Valid Ready Origins Back Fn State Heap Pages) as [[End Shape] _].
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & _).
   assert (Head : top_link base v = top_link base u).
   { unfold top_link,base. rewrite <- (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))). exact Top. }
   split; [unfold outer_mapped; now rewrite Map|]. rewrite Head.
-  eapply words_above with (floor:=stack u); [exact Words| |exact Same|exact Meta|].
-  - intros p o Link. destruct (Shape _ _ Link) as (Lo & _ & _ & _ & _ & _ & List & _). auto.
+  set (h := top_link base u) in *.
+  assert (Row : forall p o, frame_chain u h (word_at u (h+8)) p o ->
+    forall x, p <= x <= p+8 -> same_word u v x).
+  { intros p o Link x X. destruct (Shape _ _ Link) as (Lo & _ & _ & [[_ Away] _] & _).
+    split; [|unfold accessible; now rewrite Map]. apply read_at_agree. intros i I. cbn in I.
+    apply Same; [lia|apply Away; lia]. }
+  destruct (Z.eq_dec h 0) as [Zero|NZ].
+  { subst h. rewrite Zero. intros p o Link. exfalso. induction Link; auto. }
+  pose proof (current u h (word_at u (h+8)) NZ) as First.
+  rewrite (proj1 (Row _ _ First (h+8) ltac:(lia))).
+  refine (proj2 (helper_map w c u v K K _ (lc_mem l) _ (conj (conj End Shape) Words) Meta _ _ _)).
+  - intros p o Link. split; [apply (Row _ _ Link); lia|]. split; [intros; apply (Row _ _ Link); lia|].
+    intros _ i I. destruct (Shape _ _ Link) as (Lo & _ & _ & [_ Slots] & _).
+    destruct (Slots i I) as [_ Away]. split; [|unfold accessible; now rewrite Map].
+    apply read_at_agree. intros j J. cbn in J. apply Same; [destruct I; lia|apply Away; lia].
+  - intros _. change (accessible S64 (h+8) v = true). rewrite (proj2 (Row _ _ First (h+8) ltac:(lia))).
+    exact (proj1 (proj2 (proj2 (Shape _ _ First)))).
   - intros x obj Keep At. split; [exact Keep|now exists obj].
 Qed.
 

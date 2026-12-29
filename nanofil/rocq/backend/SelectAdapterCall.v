@@ -11,7 +11,7 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Definition generic_line := ins "call" "q" [ind (Layout.mem function_object_generic_entry "rsi")].
+Definition generic_line := SelectIndirectLink.generic_line.
 
 Lemma enter_adapter w md {rt code} (a : addresses rt code) c ge lo (functions : FileCall.table)
   (post : option target -> lconfig -> machine -> Prop) pc n g sig need ws res b dst u l :

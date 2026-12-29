@@ -21,6 +21,34 @@ Let pm := lo_place lo (lf_fn lf).
 Let pd := converted_pending (SelectResult.result_binding caller dest) (fn_ret (lf_fn fr)).
 Let l := mkLConfig fr ((lf,pd)::cs) m fuel.
 
+(** A scalar result may overwrite a spill slot. The copy preserves
+    every slot that still holds a pointer lower in the new store. *)
+Lemma scalar_copy_roots d x cap lw out t :
+  let next := mkLConfig (with_store lf out) cs m fuel in
+  program_ok md ge -> SelectRuntime.ready w md c -> SelectRuntime.origin_links w rt ->
+  In (IFunc (lf_fn lf)) md -> Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl ->
+  allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some caller -> frame_ready next ->
+  SelectForwardWindow.vacant (lf_fn lf) (lf_at lf) -> SelectRetained.resident w md c next v ->
+  frame caller parent v -> active_frame w md os addr c parent next t ->
+  installed pm caller parent v (SelectResult.Plain d) x cap lw out t -> SelectRetained.resident w md c next t.
+Proof.
+  intros next Program Ready Origins Member Plan Ctx Control Empty Prior Frame State (Body & Local & Map' & Writes & Payload).
+  pose proof (proj2 (proj2 (proj2 Control))) as Point.
+  refine (result_roots w md os addr ge [] c next v t parent pl caller v Ready Control Empty Prior Plan Ctx State Frame eq_refl Local Map'
+    Origins Program Member _ _).
+  { intros K' ro' Meta _ e Al Away Old. rewrite (Payload e Al (fun n => Away (KTmp n) (or_intror (ex_intro _ n eq_refl)))).
+    eapply SelectMapKeep.classified_more; [exact Meta| |exact Old]. intros y obj Live At. split; [exact Live|now exists obj]. }
+  intros K' ro' Meta [Old _] n [a k] Class Need Not Read off Low.
+  apply (proj1 (proj1 (in_body w md c next v K' ro' (fun n => Point n None)))) in Old.
+  specialize (Old n (mkPtr a k) Class Need Not Read off Low).
+  assert (Temp : In (n,P) (pm_temps pm)) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
+  destruct (body_homes _ _ _ _ _ Body n P (HSlot off) Temp (or_intror (conj eq_refl (eq_sym Low)))) as (_ & _ & Al & _).
+  rewrite (proj1 Frame) in Old. rewrite (proj1 (body_frame _ _ _ _ _ Body)). unfold SelectRuntime.word_at.
+  assert (Cell : out (HSlot off) = CCap k) by (rewrite <- Low; now apply (LocatedLive.lower_read _ _ _ a)).
+  pose proof (Writes off k Cell Al) as Eq. unfold contents,at_slot in Eq. rewrite Eq.
+  eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|exact Meta].
+Qed.
+
 Lemma installed_roots K ro arrays x cap lw out t :
   let next := mkLConfig (with_store lf out) cs m fuel in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
@@ -65,19 +93,8 @@ Proof.
         Point Head TLS Apart Map Private Same (ex_intro _ v (conj Frame (conj eq_refl eq_refl))) _).
       intros _ Active. apply SelectRetained.at_cut; [exact Empty|].
       apply (in_body w md c next v K ro (fun n => Point n None)). exact Active. }
-    destruct Writes as [Writes Payload].
-    refine (result_roots w md os addr ge [] c next v t parent pl caller v Ready Control Empty Prior Plan Ctx State Frame eq_refl Local Map'
-      Origins (conj Valid (conj Plain (conj Keep Env))) Member _ _).
-    { intros K' ro' Meta _ e Al Away Old. rewrite (Payload e Al (fun n => Away (KTmp n) (or_intror (ex_intro _ n eq_refl)))).
-      eapply SelectMapKeep.classified_more; [exact Meta| |exact Old]. intros y obj Live At. split; [exact Live|now exists obj]. }
-    intros K' ro' Meta [Old _] n [a k] Class Need Not Read off Low.
-    apply (proj1 (proj1 (in_body w md c next v K' ro' (fun n => Point n None)))) in Old.
-    specialize (Old n (mkPtr a k) Class Need Not Read off Low).
-    assert (Temp : In (n,P) (pm_temps pm)) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
-    destruct (body_homes _ _ _ _ _ Body n P (HSlot off) Temp (or_intror (conj eq_refl (eq_sym Low)))) as (_ & _ & Al & _).
-    rewrite (proj1 Frame) in Old. rewrite (proj1 (body_frame _ _ _ _ _ Body)). unfold SelectRuntime.word_at.
-    pose proof (Keeps t Writes n a k off Read Low Al) as Eq. unfold contents,at_slot in Eq. rewrite Eq.
-    eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|exact Meta].
+    exact (scalar_copy_roots d x cap lw out t (conj Valid (conj Plain (conj Keep Env))) Ready Origins Member Plan Ctx
+      Control Empty Prior Frame State (conj Body (conj Local (conj Map' Writes)))).
   - destruct Writes as (off & mid & Low & Good & Read & Bytes & Old & Payload).
     set (z := set_reg S64 RCX lw v).
     assert (Word : get_reg S64 RCX z = lw) by (unfold z; rewrite get_set_reg_same by easy; exact LW).

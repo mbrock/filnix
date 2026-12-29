@@ -131,6 +131,7 @@ Proof.
               eapply push_packet_frame with (before:=u) (pl:=pl); try eassumption; try lia.
               ** change (get_reg S64 RDI (set_reg S64 RDI (tls s) v) = tls s).
                  rewrite get_set_reg_same by easy. apply wrap_wrap.
+              ** intros p Outside _. now apply Bytes.
               ** intros r CS. destruct r; apply Reg.
            ++ replace (stack (prepare false h (tls s) v) - 8 + 8) with (stack v) by lia.
               eapply packet_change; [exact Packet| |reflexivity|].

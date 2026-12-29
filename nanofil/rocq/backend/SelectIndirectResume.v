@@ -1,0 +1,125 @@
+(** A caller can expect a pointer even when the function in another
+    file returns an integer. We show that the machine and the IR
+    interpret the returned word in the same way. *)
+
+From Stdlib Require Import List ZArith Lia Relations.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Machine Steps Dominance Single ExternalMachine.
+From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step
+  Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Amd64Labels Amd64LoopGuard Amd64AuditCompiler
+  Amd64AllocatedHome Amd64StaticUsesLines Located LocatedAllocation Gimso SelectRep SelectFile SelectStack
+  SelectCall SelectDriver SelectRuntime SelectFramed SelectInv SelectRetained SelectProjection SelectInvoke
+  OpenIR OpenLocated OpenReplay SelectImportLive SelectImportResult SelectImportRoots SelectAdapterFrame
+  SelectAdapterStep SelectAdapterCopy SelectAdapterRoots SelectIndirectLink SelectMoves.
+From Backend Require SelectResult LocatedLive LocatedCuts LocatedNeed LocatedTyped.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Lemma copied_import {OutsideStep : OpenIR.effect} md ge l site xs m v x cap out o :
+  let lo := layout_of md in let lf := lc_frame l in let pm := lo_place lo (lf_fn lf) in
+  open_site ge (config_of lo l) site -> map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs ->
+  LinkedIR.accepted OutsideStep ge site xs (lc_mem l) o m ->
+  (exists ys, result_packet (site_result site) o ys) ->
+  (match site_result site with CVoid => o = RetVoid | CResult _ k => o = Ret (receive k x cap) | _ => False end) ->
+  copied pm (lf_store lf) v x cap (site_result site) out -> open_lstep (LinkedIR.accepted OutsideStep) ge lo l (resume_at l site m out).
+Proof.
+  intros lo lf pm Site Args Effect [ys Packet] Result Copy. destruct (site_result site) as [|d k|ds] eqn:Res; try contradiction; subst o.
+  - change (out = refresh (lf_store lf) v) in Copy. subst out.
+    refine (bind_import (LinkedIR.accepted OutsideStep) md ge l site xs m v Site Args RetVoid _ (view pm (lf_store lf)) Effect _ _);
+      rewrite Res; [reflexivity|]. split; [intros n t C [Bad|Bad]; easy|auto].
+  - destruct Copy as (Kind & Temp & Only & Read & Other).
+    refine (bind_one (LinkedIR.accepted OutsideStep) md ge l site xs m v Site Args out d k _ _ Res Effect _ Temp Only Read Other).
+    exact (LocatedTyped.canonical_at_class _ _ (proj1 (proj2 Packet))).
+Qed.
+
+Theorem resume_generic {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c l site xs o m v entry parent pl rc
+    ls K ro arrays dest inner body pc exc retok finish (after : function_call -> lconfig -> nat -> machine -> Prop) :
+  let lo := layout_of md in let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place lo f in
+  let fresh := mkLConfig (with_store lf (refresh (lf_store lf) v)) (lc_callers l) (lc_mem l) (lc_fuel l) in
+  let lines := copy_lines rc dest exc retok finish in let last := (pc + length lines)%nat in
+  program_ok md ge -> ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
+  frame_ready l -> local_objects f = [] -> open_site ge (config_of lo l) site ->
+  map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs -> LinkedIR.accepted OutsideStep ge site xs (lc_mem l) o m ->
+  Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+  rc_framed rc = true -> call_home pm rc dest -> site_result site = SelectResult.result_binding rc dest ->
+  active_frame w md os a c parent fresh v -> backed c v -> chain md base (lc_callers l) parent v ls ->
+  length (lc_callers l) = length ls ->
+  typed (projection md (waiting_calls l site) (frame_link rc parent :: ls) base entry) w K m ro v ->
+  retained_world w md c m v K ro arrays -> origin_links w rt -> SelectMap.mapped_slots w base K m v ->
+  lock_state w (bytes v) (tls base) = released -> tls (call_machine inner) = tls base ->
+  buffer_result w K m ro inner v (site_result site) body o -> unique_labels (output_lines os) = true ->
+  placed_at (output_lines os) pc lines -> (forall i, (pc <= i < last)%nat -> cuts os md i = false) ->
+  (forall st t, let next := resume_at l site m st in open_reached LinkedIR.E_boundary md ge c next -> open_replay LinkedIR.E_boundary md ge c next ->
+    frame_ready next -> backed c t -> active_frame w md os a c parent next t -> resident w md c next t ->
+    segment FileCall.owned (FileCall.result (function_lower w)) a hs ge lo (cuts os md) after c (cuts os md last) next last t) ->
+  segment FileCall.owned (FileCall.result (function_lower w)) a hs ge lo (cuts os md) after c (cuts os md pc) l pc v.
+Proof.
+  intros lo base lf f pm fresh lines last Program Ready Reach Replay Control Objects Site Args Safe Plan Ctx Framed Home Res
+    State Back Chain Size Saved Heap Origins Scan Lock TLS (Clear & Len & x & lw & cap & [Data Shadow] & Root & _ & Result)
+    Unique Here Inside End.
+  pose proof Program as (V & Plain & Reads & Env).
+  assert (Member : In (IFunc f) md).
+  { destruct (open_reached_live _ _ _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & _).
+    unfold f,lf. inversion Inv; assumption. }
+  destruct (here _ _ _ _ _ _ _ _ State) as (q & r & A & B & Body).
+  change (Abi.lower_function (Abi.module_symbols md) f = Some q) in A. rewrite Plan in A. injection A as <-.
+  change (allocated_context (Abi.module_symbols md) f pl = Some r) in B. rewrite Ctx in B. injection B as <-.
+  pose proof (body_frame _ _ _ _ _ Body) as Frame.
+  rewrite TLS in Data,Shadow. assert (LW : wrap S64 lw = lw) by (rewrite <- Shadow; apply wrap_small,read_at_range).
+  refine (copy_result a hs c ge (cuts os md) after (function_lower w) md l lf x lw cap parent v rc pl dest pc exc retok finish
+    Unique Here Inside V Member Ctx (initial_cc _ _ _ Ready) Back (bounds_at _ _ _ _ _ _ _ _ State)
+    (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) Framed (area _ _ _ _ _ _ _ _ State pl rc Plan Ctx)
+    Body _ Home Clear Len _ LW Data Shadow _).
+  - assert (Eq : pm = allocated_placement f pl rc).
+    { change (function_placement (Abi.module_symbols md) f = allocated_placement f pl rc). unfold function_placement. now rewrite Plan,Ctx. }
+    change (forall d k e, In (d,k) (pm_temps pm) -> occupies pm d k (HSlot e) -> slot_ok rc parent v e).
+    rewrite Eq. intros. eapply (slots _ _ _ _ _ _ _ _ State pl rc); eassumption.
+  - rewrite <- Data. apply wrap_small,read_at_range.
+  - intros out t Copy Installed. rewrite <- Res in Copy.
+    pose proof (LinkedIR.packet_ok _ _ _ _ (proj2 Safe (conj (proj1 Replay) (proj1 (proj2 Replay))))) as Packet.
+    pose proof (copied_import md ge l site xs m v x cap out o Site Args Safe Packet Result Copy) as Move.
+    destruct (open_replay_import _ _ _ _ _ _ _ _ _ _ V Plain Reads Env Ready Replay Move Safe) as (Actual & Step & After).
+    set (next := resume_at l site m out) in *. exists next. split; [now apply rt_step|].
+    pose proof Installed as (New & Local & Map & Writes).
+    assert (Current : active_frame w md os a c parent next t).
+    { refine (keep_frame_local w md os a _ _ _ _ next t Ready State _ eq_refl Map eq_refl Local).
+      exists pl,rc. exact (conj Plan (conj Ctx New)). }
+    assert (Control' : frame_ready next).
+    { destruct Control as (_ & Locals & Fuel & _). split; [reflexivity|]. split; [exact Locals|]. split; [exact Fuel|intros; discriminate]. }
+    apply (End out t); try assumption.
+    + destruct Reach as (fuel & init & first & Neg & Start & Path). exists fuel,init,first. split; [exact Neg|].
+      split; [exact Start|eapply rt_trans; [exact Path|now apply rt_step]].
+    + unfold backed. now rewrite Map.
+    + pose proof (import_cut _ _ _ _ _ _ site out m Program Ready Reach (proj2 (site_instruction _ _ _ Site))) as Empty.
+      pose proof (proj2 (import_pointer _ _ _ _ _ _ _ _ V Plain Reads Env Ready Reach Site Step)) as Keep.
+      assert (World : retained_on w md c next v K ro arrays).
+      { destruct Heap as (cfg & Eq & Heap). destruct Heap. rewrite Eq in *. constructor; assumption. }
+      destruct dest as [d|d].
+      * refine (scalar_copy_roots w md os a ge c parent v rc pl (resume_frame_at site lf (lf_store lf)) (lc_callers l)
+          m (lc_fuel l) d x cap lw out t Program Ready Origins Member Plan Ctx Control' Empty _ Frame Current Installed).
+        refine (recover_roots w md c l site out m v entry parent pl rc ls K ro arrays [] (fun n A B C => proj2 (Keep n A B C))
+          Objects Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
+        intros n Class _. rewrite Res. destruct d as [d|]; [|easy]. intros [Eq|[]]. subst n.
+        assert (Temp : In (d,if temp_is_w rc d then W else L) (pm_temps pm)) by
+          (destruct Home as [(r & _ & _ & H)|(e & _ & _ & _ & H)]; exact H).
+        unfold pm,lo,layout_of in Temp. rewrite LocatedNeed.allocated_inventory in Temp.
+        pose proof (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ V Member) Temp Class).
+        destruct (temp_is_w rc d); discriminate.
+      * destruct Writes as (off & mid & Low & Good & Read & Bytes & Old & Payload).
+        set (z := set_reg S64 RCX lw v).
+        assert (Word : get_reg S64 RCX z = lw) by (unfold z; rewrite get_set_reg_same by easy; exact LW).
+        assert (Before : frame rc parent z).
+        { destruct Frame as (BP & SP & TP & Rest & Words). split; [exact BP|]. split; [exact SP|]. split; [exact TP|].
+          split; [intros r CS Miss; destruct r; now apply Rest|exact Words]. }
+        assert (Roots : resident_with [d] w md c next z).
+        { refine (recover_roots w md c l site out m z entry parent pl rc ls K ro arrays [d] (fun n A B C => proj2 (Keep n A B C))
+            Objects Plan Ctx Framed Before (chain_above _ _ _ _ _ _ z Chain ltac:(intros; reflexivity)) Size _ _ _ Lock _ _).
+          - intros p q Slot. eapply home_change; [exact (Saved _ _ Slot)|reflexivity|auto|auto|intros; now split].
+          - exact (retained_change _ _ _ _ _ z _ _ _ Ready World eq_refl ltac:(intros; now split)).
+          - exact (SelectMapLocal.same_words _ _ _ _ v z eq_refl eq_refl Scan).
+          - intros n Class Other. rewrite Res. exact Other.
+          - intro Active. split; [exact Active|]. eexists. split; [exact Read|]. rewrite Word.
+            eapply home_change; [exact Root|reflexivity|auto|auto|intros; now split]. }
+        refine (pointer_roots w md os a ge c next z t d parent off pl rc v mid Ready Control' Empty Roots Plan Ctx Current Low
+          Frame Good eq_refl eq_refl Local _ Map Origins Program Member Payload _); [now rewrite Word|].
+        intros n y k e R L. apply (Old e k). rewrite <- L. now apply (LocatedLive.lower_read _ _ _ y).
+Qed.

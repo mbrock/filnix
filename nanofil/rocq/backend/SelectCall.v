@@ -202,7 +202,8 @@ Theorem push_packet_frame md outer cs parent before links lf pd pl rc u addr :
   chain md outer cs parent before links -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   body (function_placement sy f) rc parent (lf_store lf) before ->
   stack before <= stack parent -> 8 <= stack u <= stack before -> tls u = tls parent ->
-  (forall p, p < stack u \/ stack before <= p -> bytes u p = bytes before p) ->
+  (forall p, p < stack u \/ stack before <= p ->
+    stack before <= p < stack outer + 8 \/ tls parent <= p < tls parent + 24 -> bytes u p = bytes before p) ->
   get_reg S64 RBP u = get_reg S64 RBP before ->
   (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) u = get_reg S64 (home_register r) before) ->
   (stack parent + 8 <= tls parent \/ tls parent + 24 <= stack u - 8) ->
@@ -213,7 +214,8 @@ Theorem push_packet_frame md outer cs parent before links lf pd pl rc u addr :
   chain md outer ((lf,pd)::cs) entry entry (if rc_framed rc then frame_link rc parent :: links else links).
 Proof.
   intros sy f entry Chain Plan Ctx State Range SP TLS Bytes BP Regs Apart Limit Slots Link.
-  assert (Same : forall p, p < stack u - 8 \/ stack before <= p -> bytes entry p = bytes before p).
+  pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High.
+  assert (Same : forall p, stack before <= p < stack outer + 8 \/ tls parent <= p < tls parent + 24 -> bytes entry p = bytes before p).
   { intros p Outside. rewrite <- Bytes by lia. unfold entry,push_address. rewrite wrap_small.
     - apply write_bytes_outside. cbn. lia.
     - pose proof (get_reg_range S64 RSP u). unfold stack in *. lia. }

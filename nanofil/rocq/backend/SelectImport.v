@@ -9,7 +9,7 @@ From Nanofil Require IRNotation.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Flow Amd64Procedure Amd64File Amd64AuditInterface Gimso SelectRep SelectFile
   SelectRuntime SelectHomes SelectContext SelectFramedSafety SelectPrefix SelectPacket SelectImportPacket OpenIR.
-From Backend Require Import Amd64ProcedureLoop.
+From Backend Require Import Amd64ProcedureLoop SelectIndirectLink.
 From Backend Require SelectFastSource SelectFree SelectCrossMap.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -189,8 +189,80 @@ Definition dynamic_links w md {rt code} (a : addresses rt code) ge := needs_dyna
     label_pc code (".L" ++ name_text n ++ "..generic") = Some pc -> represents_memory w v m ->
     word_at v (b+8) = address_of a pc).
 
+Section Indirect.
+Context (OutsideStep : OpenIR.effect).
+Context (w : SelectRuntime.world) (md : Syntax.module) {rt code} (a : addresses rt code) (ge : genv).
+
+Definition outside_entry addr symbol := line_at a addr = None /\ external_at a addr = Some symbol /\
+  reporter_reason symbol = None /\ symbol <> "filc_optimized_access_check_fail".
+
+(** The signature counts both integer widths as one class. For a fast
+    call we also compare the IR classes. This comparison concerns all
+    matching call shapes in the file, regardless of the pointer value. *)
+Definition indirect_row n base b tag adapter :=
+  let g := callee b in
+  lookup n (ge_globals ge) = Some (mkPtr base (Fn n)) /\ find_fn ge n = None /\ is_free_name n = false /\
+  fn_name g = n /\ find_fn (environment b) n = Some (Semantics.Defined g) /\
+  In (fn_ret g) [RVoid; RClass W; RClass L; RClass P] /\
+  (exists need ws res, Abi.public_object g = Some (FastAndGeneric tag need ws res)) /\
+  exists fast generic, fast_object w n = Some (tag,fast) /\ outside_entry generic adapter /\
+  (forall v m, represents_memory w v m -> word_at v (base+8) = generic) /\
+  forall f block q r args, In (IFunc f) md -> In block (fn_blocks f) ->
+    In (RawCall r (Tmp q) args) (b_insts block) -> (List.length (Abi.fast_args args) <= 4)%nat ->
+    Abi.call_signature r args = Some tag ->
+    (List.length (Abi.fast_params (fn_params g)) <= 4)%nat /\
+    symbol_name b = impl_symbol tag (name_text n) /\ outside_entry fast (symbol_name b) /\
+    fn_ret g = Abi.result_ret r /\ map fst (fn_params g) = map SelectPacket.arg_class args.
+
+(** The adapter borrows no incoming stack slots. Using the body's
+    fast signature to compute the loan would expose part of the
+    caller's frame when the body has a long parameter list. *)
+Definition registered_generic thread inner F D :=
+  let s := call_machine inner in
+  ((forall x, private D x -> stack s+8 <= x < stack thread+8 /\ ~ reserved s x) /\
+  numbered_roots D w s /\
+  (forall x, private D x -> forall n g flag, data_cache w n = Some (g,flag) ->
+    x < address g \/ address g+16 <= x) /\
+  typed D w (kept F) (call_memory inner) (readonly F) s /\
+  separated D (kept F) (call_memory inner) (arrays F)) /\
+  (forall x, private D x <-> private (registered_frame w) x \/
+    (stack s + 8 <= x < stack (outer F) + 8 /\ ~ reserved s x)) /\
+  (forall x cap, roots D x cap <-> roots (registered_frame w) x cap \/ roots (saved F) x cap).
+
+Definition offered_indirect site c pc F (fast : bool) :=
+  continuation F = address_of a (S pc) /\ (S pc < List.length code)%nat /\ valid_context w F c /\
+  if fast then nth_error code pc = Some fast_line /\ wire F = args_of (call_function c) /\ entered F w c
+  else nth_error code pc = Some generic_line /\ entered_generic F w c (site_args site).
+
+(** The adapter checks the byte count before calling the body. When
+    the packet is short, the link records the argument-size failure.
+    The caller observes only that the outside function ended the run. *)
+Definition promise n base b tag adapter := forall site cfg xs pc u F thread D sig,
+  site_name site = n -> checked_indirect_site ge cfg site ->
+  map_option (arg_x ge (fr_env (c_frame cfg))) (site_args site) = Some xs ->
+  Abi.call_signature (site_result site) (site_args site) = Some sig ->
+  get_reg S64 RSI u = base -> represents_memory w u (c_mem cfg) ->
+  let fast := sig =? tag in let symbol := if fast then symbol_name b else adapter in
+  let k := address_of a (S pc) in let inner := mkFunctionCall symbol (callee b) xs (c_mem cfg) (push_address u k) in
+  offered_indirect site inner pc F fast ->
+  (if fast then registered_at w thread inner F D else registered_generic thread inner F D) ->
+  if (List.length (site_args site) <? List.length (fn_params (callee b)))%nat then
+    fast = false /\ call_helper rt symbol u = None /\ helper_stop rt symbol u = Some CallbackExit /\
+    indirect_call_conv (callee b) (site_result site) (site_args site) xs = Some (ConvTrap ArgumentSize)
+  else match call_helper rt symbol u with
+  | Some v => exists o m', (if fast then delivered_with F (rebind w D) (environment b) inner k v o m'
+      else delivered_generic F (rebind w D) (environment b) inner k v site o m') /\ LinkedIR.accepted OutsideStep ge site xs (c_mem cfg) o m'
+  | None => exists why, helper_stop rt symbol u = Some why /\ runtime_exception (RuntimeStop symbol why) u
+  end.
+
+Definition accounts := needs_dynamic md = true -> forall n base, function_lower w n = Some base ->
+  (exists g, find_direct n md = Some (Semantics.Defined g)) \/
+  exists b tag adapter, indirect_row n base b tag adapter /\ promise n base b tag adapter.
+End Indirect.
+
 Definition links OutsideStep w table rt code (a : addresses rt code) md ge :=
-  linked_imports w md a ge table /\ honest_imports OutsideStep w rt a ge table md /\ dynamic_links w md a ge /\
+  linked_imports w md a ge table /\ honest_imports OutsideStep w rt a ge table md /\
+  (dynamic_links w md a ge /\ accounts OutsideStep w md a ge) /\
   SelectFree.free_links w a md ge.
 
 Lemma no_imports OutsideStep w rt code (a : addresses rt code) md ge :
@@ -198,6 +270,6 @@ Lemma no_imports OutsideStep w rt code (a : addresses rt code) md ge :
   links OutsideStep w (fun _ => None) rt code a md ge.
 Proof.
   intros (Closed & Static & Free). split; [split; [discriminate|intros n f block d args Site; exact (False_rect _ (Closed n Site))]|].
-  split; [|split; [intro; congruence|intro; contradiction]].
+  split; [|split; [split; intro; congruence|intro; contradiction]].
   apply unresolved. reflexivity.
 Qed.

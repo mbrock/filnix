@@ -80,15 +80,15 @@ Proof.
 Qed.
 
 Section Install.
-Context (c : function_call) (sy : Abi.symbols) (ge : genv) (f : func) (st : store) (b : name) (j : jump)
-  (lf : lframe) (cs : list (lframe * pending)) (m : Memory.mem) (fuel x : Z) (cap : Values.cap)
+Context (c : function_call) (sy : Abi.symbols) (lf : lframe) (x : Z) (cap : Values.cap)
   (parent v : machine) (rc : rctx) (pl : plan).
 Let lo := allocated_layout sy.
 Let pm := lo_place lo (lf_fn lf).
-Let start r := mkLConfig (mkLFrame f st [] None (Exec b [] j))
-  ((lf,converted_pending r (fn_ret f))::cs) m fuel.
 Let fresh := refresh (lf_store lf) v.
-Hypothesis Value : body_value ge (view (lo_place lo f) st) f j x cap.
+Context (bind : call_result -> store -> Prop).
+Hypothesis Bind : forall d k out, In k [W;L;P] -> In (d,k) (pm_temps pm) ->
+  (forall t, In (d,t) (pm_temps pm) -> t = k) -> read_temp pm out d k = Some (receive k x cap) ->
+  (forall h, ~ occupies pm d k h -> out h = fresh h) -> bind (CResult d k) out.
 Hypothesis Ctx : allocated_context sy (lf_fn lf) pl = Some rc.
 Hypothesis Body : body pm rc parent fresh v.
 Hypothesis Read : read_at S64 (bytes v) (tls (call_machine c) + offset false 0) = x.
@@ -97,14 +97,14 @@ Hypothesis Only : forall n k, In (n,k) (pm_temps pm) -> forall t, In (n,t) (pm_t
 Lemma bind_integer d : let k := if temp_is_w rc d then W else L in
   data_home pm rc parent v d -> In (d,k) (pm_temps pm) ->
   let t := save_data c rc parent d v in
-  exists out, lstep ge lo (start (CResult d k)) (mkLConfig (with_store lf out) cs m fuel) /\
+  exists out, bind (CResult d k) out /\
     body pm rc parent out t /\ local_bytes parent v t /\ mapped t = mapped v /\
     forall e q, out (HSlot e) = CCap q -> e mod 8 = 0 -> contents parent t e = contents parent v e.
 Proof.
   intros k Home Member t. destruct (write_data c _ _ _ _ _ _ _ _ _ _ Ctx Body Home Read)
     as (out & Other & Cell & State & Local & Map & Slots).
   exists out. split.
-  - refine (bind_converted ge sy f st b j lf cs m fuel x cap d k v out Value _ Member (Only _ _ Member) _ _).
+  - refine (Bind d k out _ Member (Only _ _ Member) _ _).
     + unfold k. destruct (temp_is_w rc d); cbn; auto.
     + fold lo pm. unfold k. destruct (temp_is_w rc d); unfold read_temp; now rewrite Cell.
     + intros h Free. apply Other. intro E. apply Free. now left.
@@ -118,7 +118,7 @@ Lemma bind_pair d off lw : data_home pm rc parent v d -> In (d,P) (pm_temps pm) 
   let mid := save_data c rc parent d v in
   read_at S64 (bytes mid) (tls (call_machine c) + offset true 0) = lw ->
   let t := save_lower c parent off mid in
-  exists out, lstep ge lo (start (CResult d P)) (mkLConfig (with_store lf out) cs m fuel) /\
+  exists out, bind (CResult d P) out /\
     read_temp pm out d P = Some (WPtr (mkPtr x cap)) /\
     body pm rc parent out t /\ local_bytes parent v t /\ mapped t = mapped v /\
     forall e q, out (HSlot e) = CCap q -> e mod 8 = 0 -> contents parent mid e = contents parent v e.
@@ -132,7 +132,7 @@ Proof.
   assert (Result : read_temp pm out d P = Some (WPtr (mkPtr x cap))).
   { unfold read_temp. now rewrite Low,Lower,Word,Cell by assumption. }
   exists out. split.
-  - refine (bind_converted ge sy f st b j lf cs m fuel x cap d P v out Value ltac:(cbn; auto) Member (Only _ _ Member) Result _).
+  - refine (Bind d P out ltac:(cbn; auto) Member (Only _ _ Member) Result _).
     intros h Free. unfold occupies in Free. fold lo pm in Free. rewrite Low in Free. rewrite Lower,Other by tauto. reflexivity.
   - split; [exact Result|]. split; [exact Final|]. split.
     + intros p Away. rewrite Last; [now apply Local|].

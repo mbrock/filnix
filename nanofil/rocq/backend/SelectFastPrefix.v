@@ -9,13 +9,13 @@ From Backend Require Import Asm Text Plan Layout EmitInst Regs Amd64Word Amd64Me
   Located LocatedAllocation Gimso SelectRep SelectFile SelectFragment SelectMoves SelectReturn SelectALU SelectSpill
   SelectFootprint SelectFastGuard SelectFastSetup SelectFastWindow SelectAccessStep SelectDriver SelectInv SelectFlow
   SelectLiveness SelectAuxSlot SelectCall SelectInvoke.
-From Backend Require SelectRuntime SelectRetained.
+From Backend Require SelectRuntime SelectRetained SelectSpanGuard SelectMismatch.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma fast_prefix {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s l next u pl rc d p n base sig entry
+Lemma fast_prefix {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s l next u pl rc d p n base sig tag entry dst
     pc b idx (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let f := lf_fn (lc_frame l) in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let lines := prefix rc b idx p sig in let last := (pc + List.length lines)%nat in
@@ -31,37 +31,40 @@ Lemma fast_prefix {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (
   body pm rc s (lf_store (lc_frame l)) u -> aux_slot rc pm d = true -> slot (rc_cx rc) KAux = Some d ->
   pair_input rc s u (Tmp p) base base -> function_header u base ->
   symbol_address rt (function_object_symbol (name_text n)) = Some (base-16) ->
-  SelectRuntime.function_lower w n = Some base -> SelectRuntime.fast_object w n = Some (sig,entry) ->
+  SelectRuntime.function_lower w n = Some base -> SelectRuntime.fast_object w n = Some (tag,entry) ->
+  (tag <> sig -> 0 <= sig < size_modulus S64 /\
+    label_pc (output_lines os) (local_label (rc_cx rc) b (decimal idx) "generic") = Some dst /\ cuts os md dst = false) ->
   placed_at (output_lines os) pc lines -> (forall j, (pc < j <= last)%nat -> cuts os md j = false) ->
   (forall v, active_frame w md os a c s next v -> backed c v -> SelectRetained.resident w md c next v ->
-    contents s v d = base -> segment FileCall.owned result a hs ge (layout_of md) (cuts os md) after c false next last v) ->
+    contents s v d = base -> segment FileCall.owned result a hs ge (layout_of md) (cuts os md) after c false next
+      (if tag =? sig then last else dst) v) ->
   segment FileCall.owned result a hs ge (layout_of md) (cuts os md) after c false l pc u.
 Proof.
   intros f sy pm lines last result V Plain Reads Env Honest Ready Path State Back Roots Steps Mem CS Fn Locals First Last Ghost
-    Plan Ctx Body Aux Slot Pair Header Link Lower Row Here Inside Exit.
+    Plan Ctx Body Aux Slot Pair Header Link Lower Row Branch Here Inside Exit.
   pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
   destruct (aux_slot_ok _ _ _ _ _ Aux Area) as [Safe _].
   destruct (SelectRuntime.linked_fast _ _ Honest _ _ _ Row) as (base' & generic & Pin & _ & _ & Read).
   rewrite Lower in Pin. injection Pin as <-.
   destruct (current_call w md os a c s f (lc_callers l) (SelectInv.continuation _ _ _ _ _ _ _ _ State)) as (parent & Eq & Borrow).
-  set (post := fun dst l' v => dst = (@None target) /\ l' = next /\ active_frame w md os a c s next v /\
+  set (label := local_label (rc_cx rc) b (decimal idx) "generic") in *.
+  set (post := fun dest l' v => dest = (if tag =? sig then None else Some (Named label)) /\ l' = next /\ active_frame w md os a c s next v /\
     backed c v /\ SelectRetained.resident w md c next v /\ contents s v d = base).
   assert (Nonempty : lines <> []).
   { unfold lines,prefix,guard_lines. intros E. apply app_eq_nil in E as [_ E]. discriminate. }
   assert (Run : fragment result a parent ge (layout_of md) post lines pc l u).
   { pose proof (guard a parent (layout_of md) l rc u p n base d) as Guard. cbn zeta in Guard. rewrite <- Eq in Guard.
     specialize (Guard Area (proj1 (body_frame _ _ _ _ _ Body)) Pair Header Link Slot Safe).
-    eapply trace_fragment with (post:=fun v => post None next v); [exact Nonempty| |].
-    2: { intros v End. exists next. split; [exact (local_run _ _ _ _ _ Steps)|exact End]. }
-    unfold lines,prefix. eapply trace_app; [exact Guard|]. intros t (v & Same & C & ->).
+    unfold lines,prefix. eapply SelectSpanGuard.prefix_trace; [exact Guard|]. intros t (v & Same & C & ->).
     destruct (saved_guard w md os a ge c s l next u v pl rc d base V Plain Reads Env Ready Path State Back Roots Steps
       Mem CS Fn Locals First Last Ghost Plan Ctx Body Aux Same (SelectRuntime.linked_origins _ _ Honest) Slot) as (At & Back' & Live & Word).
     set (t := set_bytes (write_at S64 (bytes v) (at_slot s d) base) v) in *.
     pose proof Live as (K & ro & arrays & Heap & _).
     destruct (Read _ _ (SelectRetained.history_at _ _ _ _ _ _ _ _ Heap)) as (_ & _ & Map & Tag & _).
-    pose proof (signature_equal a parent (layout_of md) l t n base sig (local_label (rc_cx rc) b (decimal idx) "generic")
-      Link (proj1 Header) C Map Tag) as Check.
-    rewrite <- (app_nil_r (compare_lines _ _)). eapply trace_app; [exact Check|]. intros z Preserve.
+    refine (SelectMismatch.dispatch a parent ge (layout_of md) l _ t n base sig tag label dst _ next post
+      Link (proj1 Header) C Map Tag _ (local_run _ _ _ _ _ Steps) _).
+    { intro Diff. destruct (Branch Diff) as [Fits [Target _]]. auto. }
+    intros z Preserve.
     split; [reflexivity|]. split; [reflexivity|]. pose proof Preserve as (Bytes & Mapped & Reg).
     split.
     - eapply keep_frame_local; [exact Ready|exact At| |reflexivity|exact Mapped|reflexivity|intros x _; now rewrite Bytes].
@@ -80,5 +83,9 @@ Proof.
   destruct lines; [contradiction|].
   refine (placed_continuation FileCall.owned result a hs c ge (layout_of md) (cuts os md) after _ last l _ _ _ _ _
     (rt_refl _ _ _) Here eq_refl ltac:(intros; apply Inside; lia) Outer).
-  intros dest l' t j _ (-> & -> & At & B & R & Word) To. change (j = last) in To. subst j. rewrite Open. now apply Exit.
+  intros dest l' t j _ (-> & -> & At & B & R & Word) To. specialize (Exit t At B R Word).
+  destruct (Z.eqb_spec tag sig) as [Same|Diff].
+  - change (j = last) in To. now rewrite To,Open.
+  - change (label_pc (output_lines os) label = Some j) in To.
+    destruct (Branch Diff) as [_ [Target Interior]]. rewrite Target in To. injection To as <-. now rewrite Interior.
 Qed.

@@ -36,13 +36,15 @@ Qed.
 Definition put s v shadow i := set_bytes (write_at S64 (bytes v) (tls s + offset shadow i)
   (get_reg S64 (if shadow then RCX else RAX) v)) v.
 
-Lemma write_inline {rt code} (a : addresses rt code) c lo l v (shadow : bool) i :
-  inline_space c -> backed c v -> 0 <= i < 32 -> get_reg S64 RDX v = tls (call_machine c) ->
+Lemma write_inline {rt code} (a : addresses rt code) c lo l v (shadow : bool) i outer :
+  tls (call_machine c) = tls (call_machine outer) -> inline_space outer -> backed outer v ->
+  0 <= i < 32 -> get_reg S64 RDX v = tls (call_machine c) ->
   moves a c lo l v [ins "mov" "q" [reg (if shadow then "rcx" else "rax"); mem (offset shadow i) "rdx"]]
     (put (call_machine c) v shadow i).
 Proof.
-  intros Space Back Index Base. set (s := call_machine c).
+  intros TLS Space Back Index Base. set (s := call_machine c).
   destruct (inline_word _ _ shadow _ Space Back Index) as (Low & High & Map & _).
+  rewrite <- TLS in Low,High,Map.
   assert (Fits : fits_signed S32 (offset shadow i) = true).
   { apply fits_signed_iff. change (-2147483648 <= offset shadow i < 2147483648).
     unfold offset,thread_cc_inline_buffer,thread_cc_inline_aux_buffer. destruct shadow; lia. }
@@ -59,8 +61,9 @@ Qed.
 (** Both stores finish before the caller advances to the next argument.
     A later store can therefore reuse RAX and RCX without changing any
     earlier argument or the stack slots that supply the next one. *)
-Lemma store_cell {rt code} (a : addresses rt code) c lo l v i :
-  inline_space c -> backed c v -> 0 <= i < 32 -> get_reg S64 RDX v = tls (call_machine c) ->
+Lemma store_cell {rt code} (a : addresses rt code) c lo l v i outer :
+  tls (call_machine c) = tls (call_machine outer) -> inline_space outer -> backed outer v ->
+  0 <= i < 32 -> get_reg S64 RDX v = tls (call_machine c) ->
   let s := call_machine c in
   trace a c lo l (cell_stores i "rdx") v (fun t =>
     (forall r, get_reg S64 r t = get_reg S64 r v) /\ mapped t = mapped v /\
@@ -69,10 +72,10 @@ Lemma store_cell {rt code} (a : addresses rt code) c lo l v i :
     forall x, (forall shadow, x < tls s + offset shadow i \/ tls s + offset shadow i + 8 <= x) ->
       bytes t x = bytes v x).
 Proof.
-  intros Space Back Index Base s. unfold cell_stores,inline_cells. rewrite (proj2 (Z.ltb_lt i 32) (proj2 Index)).
-  destruct (write_inline a c lo l v false i Space Back Index Base) as (op & suf & args & Eq & Safe & Next).
+  intros TLS Space Back Index Base s. unfold cell_stores,inline_cells. rewrite (proj2 (Z.ltb_lt i 32) (proj2 Index)).
+  destruct (write_inline a c lo l v false i outer TLS Space Back Index Base) as (op & suf & args & Eq & Safe & Next).
   injection Eq as <- <- <-. split; [exact Safe|]. intros h pc. exists (put s v false i). split; [apply Next|].
-  eapply trace_move; [exact (write_inline a c lo l (put s v false i) true i Space Back Index Base)|].
+  eapply trace_move; [exact (write_inline a c lo l (put s v false i) true i outer TLS Space Back Index Base)|].
   split; [intros; reflexivity|]. split; [reflexivity|]. unfold put. rewrite !bytes_set_bytes,get_reg_set_bytes.
   split.
   - rewrite read_write_at_apart.

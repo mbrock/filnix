@@ -103,10 +103,11 @@ Proof.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & q & P & Q & Body).
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context sy f pl = Some q) in Q. rewrite Ctx in Q. injection Q as <-.
-  destruct (suspend_links w md rt c cs s u ls lf pd pl rc entry Ready Honest Meta Chain Count
-    (links _ _ _ _ _ _ _ _ State) Member Suffix Plan Ctx Framed (body_frame _ _ _ _ _ Body)
+  destruct (suspend_links w md rt c cs s u ls lf pd pl rc entry entry Ready Honest Meta Chain Count
+    (keep_links _ _ _ _ _ _ Ready (links _ _ _ _ _ _ _ _ State) Change ltac:(intros; apply Same; lia))
+    Member Suffix Plan Ctx Framed (body_frame _ _ _ _ _ Body)
     (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed)
-    Saved Change Same Apart) as [Parents Links].
+    Saved eq_refl eq_refl eq_refl Apart) as [Parents Links].
   right. split; [exact Neg|]. split; [exact Borrow|]. split.
   - exists resume. apply (resolve _ _ a). split; [|now symmetry].
     destruct Window as [Here _]. unfold release in Here. destruct (packet_bytes inner >? 0),d; specialize (Here 0%nat _ eq_refl); rewrite Nat.add_0_r in Here;
@@ -208,9 +209,9 @@ Proof.
     exists addr,low,p,lw. split; [cbn [next entry_state lc_frame lf_fn]; now rewrite SelectWire.register_args|].
     split; [now apply Loaded|]. split; [exact Word|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
-  pose proof (push_live w md ge c f st [] b lead rest j cs m fuel res call g first bs (init entry)
-    pl rc s u ls entry Defs Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
-    Saved Child Map Change Same (ex_intro _ os (ex_intro _ rt (ex_intro _ a
+  pose proof (push_live w md ge c f st [] b lead rest j cs m fuel res None call g first bs (init entry)
+    pl rc s u ls entry entry Defs Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
+    Saved eq_refl Child Map Change (fun p P _ => Same p P) (ex_intro _ os (ex_intro _ rt (ex_intro _ a
       (conj (SelectRuntime.linked_origins _ _ Honest) (conj Back (conj Member State)))))) Incoming) as NextRoots.
   split; [exact Back'|]. split; [exact NextRoots|].
   destruct NextRoots as (K & ro & arrays & Heap & _).
@@ -342,9 +343,9 @@ Proof.
     exists addr,low,p,lw. split; [exact Src|].
     split; [now apply Loaded|]. split; [exact Word|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
-  pose proof (push_live w md ge c f st [] b lead rest j cs m fuel res call g first bs (init entry)
-    pl rc s u ls entry (Single.call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
-    Saved Child Map Change Same (ex_intro _ os (ex_intro _ rt (ex_intro _ a
+  pose proof (push_live w md ge c f st [] b lead rest j cs m fuel res None call g first bs (init entry)
+    pl rc s u ls entry entry (Single.call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
+    Saved eq_refl Child Map Change (fun p P _ => Same p P) (ex_intro _ os (ex_intro _ rt (ex_intro _ a
       (conj (SelectRuntime.linked_origins _ _ Honest) (conj Back (conj Member State)))))) Incoming) as NextRoots.
   apply Exit; [exact Reach|exact Back'|exact NextRoots| |exact Args].
   destruct NextRoots as (K & ro & arrays & Heap & _).

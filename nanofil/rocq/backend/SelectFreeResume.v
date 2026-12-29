@@ -43,7 +43,7 @@ Proof.
   destruct (here _ _ _ _ _ _ _ _ State) as (q & r & A & B & Body).
   change (Abi.lower_function (Abi.module_symbols md) f = Some q) in A. rewrite Plan in A. injection A as <-.
   change (allocated_context (Abi.module_symbols md) f pl = Some r) in B. rewrite Ctx in B. injection B as <-.
-  pose proof (import_cut _ _ _ _ _ _ site st m Program Ready Reach At) as Cut.
+  pose proof (import_cut _ _ _ _ _ _ site st m Program Ready Reach (direct_at _ _ At)) as Cut.
   assert (Roots : resident w md c next t).
   { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] _ Objects Plan Ctx Framed
       (body_frame _ _ _ _ _ Body) Chain Size Saved Heap Slots Lock _ (at_cut _ _ _ _ _ _ _ Cut)).

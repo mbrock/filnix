@@ -42,7 +42,7 @@ Theorem resume_import l site xs o m t entry parent pl rc ls K ro arrays dest k p
   let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place lo f in
   let fresh := mkLConfig (with_store lf (refresh (lf_store lf) t)) (lc_callers l) (lc_mem l) (lc_fuel l) in
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
-  frame_ready l -> local_objects (lf_fn (lc_frame l)) = [] -> external_site ge (config_of lo l) site ->
+  frame_ready l -> local_objects (lf_fn (lc_frame l)) = [] -> open_site ge (config_of lo l) site ->
   map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs -> LinkedIR.accepted OutsideStep ge site xs (lc_mem l) o m ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> home_of pm rc dest -> site_result site = binding_of rc dest ->
@@ -75,7 +75,7 @@ Proof.
     (bounds_at _ _ _ _ _ _ _ _ State) Body Slots Home Res Packet Regs) as (st & Move & Pending).
   destruct (open_replay_import _ _ _ _ _ _ _ _ _ _ V PlainOK Reads Env Ready Replay Move Safe) as (Actual & Step & After).
   set (next := resume_at l site m st) in *.
-  pose proof (import_cut _ _ _ _ _ _ site st m Program Ready Reach (proj1 (proj2 Site))) as Empty. fold next in Empty.
+  pose proof (import_cut _ _ _ _ _ _ site st m Program Ready Reach (proj2 (site_instruction _ _ _ Site))) as Empty. fold next in Empty.
   pose proof (proj2 (import_pointer _ _ _ _ _ _ _ _ V PlainOK Reads Env Ready Reach Site Step)) as Keep.
   assert (Control' : frame_ready next).
   { destruct Control as (_ & Locals & Fuel & _). split; [reflexivity|]. split; [exact Locals|]. split; [exact Fuel|intros; discriminate]. }

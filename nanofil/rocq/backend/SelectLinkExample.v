@@ -145,7 +145,7 @@ Proof.
       destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Bad|[]]. discriminate.
     - split; [reflexivity|]. split; [intros n p Bad; contradiction|intros; discriminate]. }
   split; [exact admitted|]. split; [reflexivity|]. split; [|exact returned].
-  split; [exact linked_table|]. split; [exact implementation|]. split; [discriminate|].
+  split; [exact linked_table|]. split; [exact implementation|]. split; [split; discriminate|].
   intros (_ & _ & _ & _ & f & b & src & [E|[]] & B & I & _). injection E as <-.
   destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Bad|[]]. discriminate.
 Qed.

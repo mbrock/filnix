@@ -1,0 +1,109 @@
+(** The adapter can turn an integer into a pointer. The corresponding
+    lower is zero because the caller cleared the second word. For a
+    pointer argument the lower comes from the caller's live roots. *)
+
+From Stdlib Require Import List ZArith Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
+From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
+  Amd64AuditWorld Amd64AuditCompiler Amd64File Amd64StaticUsesLines Amd64Flow Amd64ProcedureLoop
+  Located LocatedAllocation Gimso SelectRep SelectStack SelectCall SelectDriver SelectEntry SelectInv
+  SelectLocal SelectCallRoots SelectPacket SelectGenericWords SelectGenericStep.
+From Backend Require SelectResult SelectRetained SelectRuntime SelectWire SelectSuspended LocatedNeed.
+Import ListNotations.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+
+Section Body.
+Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
+  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv).
+Let sy := Abi.module_symbols md.
+Let lo := layout_of md.
+
+Theorem enter_body c s u f st b lead rest j cs m fuel pl rc d q args g first bs init target resume ls entry ys zs v t :
+  let outer := call_machine c in let pm := lo_place lo f in
+  let res := SelectResult.result_binding rc d in let pt := Exec b (lead ++ RawCall res (Tmp q) args :: rest) j in
+  let l := mkLConfig (mkLFrame f st [] None pt) cs m fuel in
+  let lf := mkLFrame f st [] None (Exec b rest j) in let pd := converted_pending res (fn_ret g) in
+  let callers := (lf,pd)::cs in let next := entry_state g init first callers m fuel in
+  let inner := mkFunctionCall target g ys m entry in
+  validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  SelectRuntime.honest w rt -> SelectRuntime.ready w md c -> reached md ge c l -> backed c u ->
+  SelectRetained.resident w md c l u -> active_frame w md os a c s l u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
+  In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function sy f = Some pl ->
+  allocated_context sy f pl = Some rc -> rc_framed rc = true -> frame_link rc s <> 0 -> local_objects f = [] -> call_home pm rc d ->
+  delivered (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro ->
+    SelectRuntime.home_lower w K m ro u lw cap) (fn_params g) ys zs ->
+  Forall2 (fetch outer v) (params 0 (fn_params g)) zs -> (length zs <= length bank)%nat ->
+  fn_blocks g = first::bs -> variadic_func g = false ->
+  (forall n k, In (k,n) (fn_params g) -> In (P,n) (fn_params g) -> k = P) ->
+  (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 8 <= stack entry) ->
+  (packet g ys entry -> loaded (lo_place lo g) (bindings g ys) init) ->
+  chain md outer cs s u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
+  adapter_link md outer cs s u ls rc entry -> chain md outer callers entry entry (frame_link rc s::ls) ->
+  adapter_window md os a lf cs rc d g entry resume ->
+  (stack outer + 8 <= tls entry \/ tls entry + 24 <= stack entry) ->
+  limit outer - stack_slack + 8 <= stack entry -> stack entry mod 16 = 8 ->
+  mapped entry = mapped u -> private_change outer u entry ->
+  (forall x, stack s <= x -> ~ cc outer x -> bytes entry x = bytes u x) ->
+  (forall r, In r bank -> get_reg S64 (snd r) entry = get_reg S64 (snd r) (place bank zs t)) ->
+  backed c entry /\ SelectRetained.resident w md c next entry /\
+  incoming_frame w md os a c inner callers fuel /\ packet g ys entry.
+Proof.
+  intros outer pm res pt l lf pd callers next inner Valid Plain Reads Env Honest Ready Path Back Roots State Neg Skip
+    Member Suffix Plan Ctx Framed NZ Objects Home Given Fetch Fits Blocks Fixed Unique Depth Load Chain Count Link Child Window
+    Apart Floor Align Map Change Same Lanes.
+  destruct (here _ _ _ _ _ _ _ _ State) as (p & r & P0 & C & Body).
+  change (Abi.lower_function sy f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
+  change (allocated_context sy f pl = Some r) in C. rewrite Ctx in C. injection C as <-.
+  destruct (locations _ _ _ _ Given) as [Len Loc]. destruct (Loc 0 bank Fits) as [Classes Bank].
+  assert (No : forall i, ~ In (LocStack i) (inputs g)).
+  { unfold inputs,typed_locations. rewrite Classes. change (form_short_regs Registers) with (map fst bank).
+    rewrite Bank. intros i At. apply in_map_iff in At as (r & Bad & _). discriminate. }
+  pose proof (fun world (E : initial world = entry) => SelectGenericWords.received world _ g ys zs outer v t
+    Given Fetch Fits Unique ltac:(intros r R; rewrite E; apply Lanes; rewrite <- (firstn_skipn (length zs) bank);
+      apply in_or_app; now left)) as Pair.
+  assert (Args : packet g ys entry) by (intros world E; exact (packet_pair _ _ _ _ (Pair world E))).
+  specialize (Load Args).
+  assert (Incoming : forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.metadata_kept w u entry ->
+    SelectRetained.incoming_roots w md K m ro entry (lc_frame next)).
+  { intros K ro Active Meta n Param. change (In (P,n) (fn_params g)) in Param.
+    assert (Temp : In (n,P) (pm_temps (lo_place lo g))).
+    { unfold lo,layout_of. rewrite LocatedNeed.allocated_inventory. unfold function_temps,Abi.body_params. rewrite Fixed.
+      apply in_or_app. left. apply in_map_iff. now exists (P,n). }
+    pose proof (Pair (World entry m ro (fun _ => CNone)) eq_refl) as Paired.
+    destruct (packet_root _ _ _ _ _ Paired Param) as (addr & low & p & lw & Src & Val & Word & Root).
+    exists addr,low,p,lw. split; [cbn [next entry_state lc_frame lf_fn]; now rewrite SelectWire.register_args|].
+    split; [exact (Load n P _ Temp Val)|]. split; [exact Word|].
+    eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
+  pose proof (push_live w md ge c f st [] b lead rest j cs m fuel res (pd_conv pd) (RawCall res (Tmp q) args) g first bs init
+    pl rc s u ls _ entry (Single.raw_call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain
+    (ex_intro _ rt Count) (proj1 Link) eq_refl Child Map Change Same (ex_intro _ os (ex_intro _ rt (ex_intro _ a
+      (conj (SelectRuntime.linked_origins _ _ Honest) (conj Back (conj Member State)))))) Incoming) as NextRoots.
+  split; [intros x X; rewrite Map; now apply Back|]. split; [exact NextRoots|]. split; [|exact Args].
+  destruct NextRoots as (K & ro & arrays & Heap & _).
+  assert (Old : callers_linked w outer s entry).
+  { apply (keep_nodes _ _ _ _ _ _ Ready (links _ _ _ _ _ _ _ _ State) Change).
+    intros p o x Node X. destruct (links _ _ _ _ _ _ _ _ State _ _ Node) as (Hi & _ & _ & Where & _).
+    apply Same; [lia|]. destruct Where as [Inside|Outside].
+    - intro Hit. apply (proj2 (proj2 (SelectRuntime.initial_cc _ _ _ Ready) x Hit)). fold outer in Inside |- *.
+      pose proof (proj1 (proj1 (proj2 (proj2 (proj1 Link))))) as Order.
+      change (stack entry + 8 <= stack s) in Order. lia.
+    - destruct (SelectRuntime.initial_call _ _ _ Ready) as
+        [[_ (spec & world & _ & _ & _ & _ & (_ & (K' & _ & _ & _ & (_ & Links & _) & _) & _) & _)] _].
+      destruct (Links p o Outside) as (_ & _ & _ & _ & _ & _ & [[_ Away] _] & _). exact (Away x X). }
+  destruct (suspend_links w md rt c cs s u ls lf pd pl rc _ entry Ready Honest (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap)
+    Chain Count Old Member Suffix Plan Ctx Framed (body_frame _ _ _ _ _ Body) (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx)
+    (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed) (proj1 Link) eq_refl eq_refl eq_refl Apart) as [Parents Links].
+  assert (Borrow : borrowed c inner) by (right; intros i At; now elim (No i)).
+  right. split; [exact Neg|]. split; [exact Borrow|]. split.
+  - exists resume. apply (resolve _ _ a). unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
+    destruct Window as (res' & done & retok & exc & finish & last & _ & _ & _ & Bound & Addr & _). split; [exact Bound|now symmetry].
+  - split; [eexists; split; [exact Child|exact Parents]|]. split; [exact Links|]. split.
+    + exact (save_adapter w md os a c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume
+        Back eq_refl Borrow Apart State Link Framed NZ Plan Ctx Home Objects Window).
+    + split; [change (limit entry - stack_slack + 8 <= stack entry); now rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child)))|].
+      split; [exact Align|]. split; [split; [intros i At; now elim (No i)|exact Depth]|]. split.
+      * change (packet_at g ys (SelectWire.direct_args md g) entry). now rewrite SelectWire.register_args.
+      * split; [discriminate|exact Len].
+Qed.
+End Body.

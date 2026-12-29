@@ -106,9 +106,9 @@ Proof.
   assert (Size : forall sh, wrap S64 (result_half sh (clear_half (fn_ret f) sh) v) = result_half sh (clear_half (fn_ret f) sh) v).
   { intro sh. unfold result_half. destruct (clear_half (fn_ret f) sh); [reflexivity|apply wrap_small,get_reg_range]. }
   assert (LW : wrap S64 lw = lw) by (rewrite <- Shadow; apply Size).
-  refine (copy_result a hs c ge cut (rep os md (inv w md os a ge)) (SelectRuntime.function_lower w) md f st b j lf cs m fuel x lw cap
+  refine (copy_result a hs c ge cut (rep os md (inv w md os a ge)) (SelectRuntime.function_lower w) md l lf x lw cap
     parent z caller pl dest last exc retok finish Unique _ _ Valid Member Ctx Space BackV (bounds_at w md os a _ _ _ _ Current) Parent
-    Framed (area w md rt _ _ _ _ _ Current pl caller Plan Ctx) Fresh _ Home Value Clear eq_refl _ LW _ _ _).
+    Framed (area w md rt _ _ _ _ _ Current pl caller Plan Ctx) Fresh _ Home Clear eq_refl _ LW _ _ _).
   - unfold copy_lines. rewrite <- Pair. exact TailAt.
   - unfold copy_lines. rewrite <- Pair. exact Rest.
   - assert (Eq : pm = allocated_placement (lf_fn lf) pl caller).
@@ -118,7 +118,15 @@ Proof.
   - rewrite <- Data. apply Size.
   - unfold z. now rewrite restored_word.
   - unfold z. now rewrite restored_word.
-  - intros out t next Step Writes. pose proof Writes as (New & Local & Map' & _).
+  - intros out t Copy Writes. pose proof Writes as (New & Local & Map' & _).
+    set (next := mkLConfig (with_store lf out) cs m fuel).
+    assert (Step : lstep ge lo l next).
+    { unfold l,pd. destruct (SelectResult.result_binding caller dest) as [|d k|ds]; try contradiction.
+      - change (out = refresh (lf_store lf) z) in Copy. unfold next. rewrite Copy.
+        exact (discard_converted ge _ f st b j lf cs m fuel x cap z Value).
+      - destruct Copy as (Kind' & Temp & Only & Read & Other).
+        exact (bind_converted ge _ f st b j lf cs m fuel x cap d k z out Value Kind' Temp Only Read Other). }
+    exists next. split; [apply rt_step; now apply OpenLocated.located_core|].
     assert (State : active_frame w md os a c parent next t).
     { refine (keep_frame_local w md os a _ _ _ _ next t Ready Current _ eq_refl Map' eq_refl Local).
       exists pl,caller. exact (conj Plan (conj Ctx New)). }

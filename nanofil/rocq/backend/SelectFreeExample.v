@@ -292,5 +292,5 @@ Proof.
   - split.
     + split; [discriminate|]. intros n f b d args (_ & _ & _ & _ & _ & Other) [E|[]] B I. injection E as <-.
       destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Eq|[]]. injection Eq as _ <- _. discriminate.
-    + split; [apply SelectImport.unresolved; reflexivity|]. split; [discriminate|exact library].
+    + split; [apply SelectImport.unresolved; reflexivity|]. split; [split; discriminate|exact library].
 Qed.

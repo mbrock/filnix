@@ -1,0 +1,48 @@
+(** A retained pointer supplies the name of its function object, if it
+    has one. The linker accounts for that name before the processor
+    chooses between the fast entry and the adapter. An interior address
+    fails the check even when its lower names a function. *)
+
+From Stdlib Require Import List ZArith Bool.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
+From Backend Require Import Plan Amd64Flow Amd64ProcedureLoop Amd64NativeHeap Amd64File
+  SelectRuntime SelectImport SelectIndirectLink SelectDynamicForm.
+From Backend Require SelectRejected.
+Local Open Scope Z_scope.
+
+Section Targets.
+Context (w : SelectRuntime.world) (md : Syntax.module) {rt code} (a : addresses rt code) (ge : genv).
+
+Lemma classify {OutsideStep : OpenIR.effect} K m ro u lw cap addr sig args result :
+  needs_dynamic md = true -> dynamic_links w md a ge -> accounts OutsideStep w md a ge ->
+  forallb (local_path md sig args result) md = true -> home_lower w K m ro u lw cap ->
+  (function_check_res ge (mkPtr addr cap) = Some (RTrap NotAFunction) /\
+    (forall n, cap = Fn n -> lookup n (ge_globals ge) = Some (mkPtr lw (Fn n)))) \/
+  exists n tag entry, cap = Fn n /\ addr = lw /\ function_lower w n = Some lw /\
+    lookup n (ge_globals ge) = Some (mkPtr lw (Fn n)) /\ fast_object w n = Some (tag,entry) /\
+    ((exists g need ws res, find_direct n md = Some (Semantics.Defined g) /\
+       Abi.public_object g = Some (FastAndGeneric tag need ws res)) \/
+     exists b adapter, indirect_row w md a ge n lw b tag adapter /\ promise OutsideStep w a ge n lw b tag adapter).
+Proof.
+  intros Dynamic Links Account All Root. destruct cap as [|b|b|n|ext];
+    try (left; split; [reflexivity|intros; discriminate]).
+  2: { destruct Root as [[[Native _]|(b & obj & _ & _ & _ & Eq & _)]|(n & Eq & _)]; try discriminate.
+       - inversion Native; subst. destruct (ro lw); discriminate.
+       - destruct (ro b); discriminate. }
+  pose proof (SelectRejected.pinned_function _ _ _ _ _ _ _ Root) as Pin.
+  destruct (Links Dynamic) as [Globals [Fast _]].
+  destruct (Account Dynamic n lw Pin) as [[g Find]|(b & tag & adapter & Row & Promise)].
+  - pose proof (Globals _ _ _ Find Pin) as Global.
+    destruct (Z.eqb_spec lw addr) as [<-|Diff].
+    + destruct (local_spec _ _ _ _ _ _ All Find) as (tag & need & ws & res & _ & Object & _).
+      destruct (Fast _ _ _ _ _ _ _ Find Pin Object) as [entry Table].
+      right. exists n,tag,entry. repeat split; try assumption. left. now exists g,need,ws,res.
+    + left. split; [|intros t [= <-]; exact Global]. unfold function_check_res. cbn [ptr_cap].
+      rewrite Global. cbn [ptr_addr]. now rewrite (proj2 (Z.eqb_neq _ _) Diff).
+  - pose proof Row as (Global & _ & _ & _ & _ & _ & _ & entry & generic & Table & _).
+    destruct (Z.eqb_spec lw addr) as [<-|Diff].
+    + right. exists n,tag,entry. repeat split; try assumption. right. now exists b,adapter.
+    + left. split; [|intros t [= <-]; exact Global]. unfold function_check_res. cbn [ptr_cap].
+      rewrite Global. cbn [ptr_addr]. now rewrite (proj2 (Z.eqb_neq _ _) Diff).
+Qed.
+End Targets.

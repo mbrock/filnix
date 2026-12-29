@@ -19,16 +19,24 @@ Definition waiting_calls l site := (resume_frame_at site (lc_frame l) (lf_store 
 Definition call_at l site := lf_at (lc_frame l) = Exec (site_label site)
   (Call (site_result site) (Global (site_name site)) (site_args site) :: site_rest site) (site_jump site).
 
+Definition invocation_at l site := exists i,
+  lf_at (lc_frame l) = Exec (site_label site) (i :: site_rest site) (site_jump site) /\
+  (i = Call (site_result site) (Global (site_name site)) (site_args site) \/
+   exists q, i = RawCall (site_result site) (Tmp q) (site_args site)).
+
+Lemma direct_at l site : call_at l site -> invocation_at l site.
+Proof. intro At. eexists. split; [exact At|now left]. Qed.
+
 Lemma import_cut E w md ge c l site st m :
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached E md ge c l ->
-  call_at l site ->
+  invocation_at l site ->
   let fr := lc_frame (resume_at l site m st) in SelectForwardWindow.vacant (lf_fn fr) (lf_at fr).
 Proof.
-  intros (V & Plain & Reads & Env) Ready Reach At fr. unfold call_at in At.
+  intros (V & Plain & Reads & Env) Ready Reach (i & At & Kind) fr.
   destruct (open_reached_live _ _ _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & _).
   subst fr. destruct Inv as [g old src ls why pt cs ds mem fuel D M Stack R Cov A].
   cbn [config_of frame_of lc_frame c_frame lf_at fr_at] in At. subst pt.
-  eapply SelectForwardWindow.helper_cut; [exact R|discriminate].
+  eapply SelectForwardWindow.helper_cut; [exact R|destruct Kind as [->|[q ->]]; discriminate].
 Qed.
 
 Theorem recover_roots w md c l site st m t entry parent pl rc ls K ro arrays skip :
