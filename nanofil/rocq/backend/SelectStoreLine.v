@@ -2,18 +2,20 @@
     its width. The guard may have checked a larger span, but it must
     grant write access through the source pointer's [[capability]]. *)
 
-From Stdlib Require Import List ZArith Relations Lia.
+From Stdlib Require Import String List ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
-From Backend Require Import Asm Plan Layout EmitInst Regs Amd64Word Amd64Memory Amd64Machine
+From Backend Require Import Asm Plan Layout Emit EmitOps EmitInst Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64AuditDecodeProof
   Amd64AuditEffect Amd64AllocatedHome Amd64File Amd64LoopGuard Amd64RawStore Located LocatedAllocation
-  SelectTerms SelectRep SelectFile SelectLet SelectFootprint SelectScalar Gimso
+  SelectTerms SelectRep SelectFile SelectLet SelectFootprint SelectScalar SelectFragment Gimso
   Fuse SelectCompare SelectWindows LocatedTyped SelectSpill SelectLiteral SelectMoves SelectLiveness.
 From Backend Require Amd64IntegerPair.
 Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma store_decode rc d w z r : integer_store_size w = Some z -> nm_find d (rc_reg rc) = Some r ->
+Lemma store_decode rc d w z r : scalar_store_size w = Some z -> nm_find d (rc_reg rc) = Some r ->
   let op := IStore z (home_register r) (mkAddress RAX 0) in
   exists line, rraw_store rc w (Tmp d) = [line] /\ audit_decode line = Some (Ordinary op) /\
     (forall code, local_call code line = None) /\ extra_decode line = None /\ is_ret line = false /\
@@ -25,7 +27,7 @@ Qed.
 
 Theorem store_line {rt code} (a : addresses rt code) c lo l u rc d w z r
     K ro arrays v lw cap p raw n al :
-  integer_store_size w = Some z -> nm_find d (rc_reg rc) = Some r ->
+  scalar_store_size w = Some z -> nm_find d (rc_reg rc) = Some r ->
   let x := get_reg S64 RAX u in let lf := lc_frame l in
   heap_on K (lc_mem l) ro arrays v -> lower_on K (lc_mem l) ro v lw cap ->
   mapped u = mapped v -> In p (next_uses (lf_at lf)) ->
@@ -56,18 +58,45 @@ Proof.
     cbn [audit_step Amd64Step.step]. now rewrite Addr,Access.
 Qed.
 
-Definition store_operand pm rc k value := match value with
-  | Tmp d => exists r, nm_find d (rc_reg rc) = Some r /\ In (d,k) (pm_temps pm) /\ pm_home pm d = HReg r
+Definition store_operand pm rc c s u k value := match value with
+  | Tmp d => In (d,k) (pm_temps pm) /\ match nm_find d (rc_reg rc) with
+      | Some r => pm_home pm d = HReg r
+      | None => exists off, slot (rc_cx rc) (KTmp d) = Some off /\ pm_home pm d = HSlot off /\
+          within c s /\ slot_ok rc s u off end
   | Const _ => True
   | Global _ => False end.
 
-(** A constant needs no home. A temporary must still have a readable
-    register after the check has bound its proof. In either case the
-    machine writes the low bytes of the value that the IR reads. *)
+(** The processor reloads a spilled value into RDX after it checks the
+    address. For a byte or halfword store it reloads four bytes, then
+    writes only the low byte or the low two bytes. *)
+Lemma spill_bits pm st d k w z word bits : scalar_store_size w = Some z ->
+  Semantics.width_value_class w = Some k -> read_temp pm st d k = Some word ->
+  encodes (st (pm_home pm d)) bits -> exists val half, word = WInt val /\ class_half k = Some half /\
+    wrap z (wrap (SelectMoves.width half) bits) = wrap z val.
+Proof.
+  intros Width Kind. destruct w; try discriminate; injection Width as <-; injection Kind as <-;
+    unfold read_temp; destruct (st _) as [[i| |]|i|]; try discriminate; cbn [encodes];
+    intros [= <-] E; try contradiction; eexists _,_; repeat split; try reflexivity.
+  all: rewrite <- E; cbn [SelectMoves.width]; now rewrite !wrap_narrower by (cbn; lia).
+Qed.
+
+Lemma store_nonempty rc w z d : scalar_store_size w = Some z -> rraw_store rc w d <> [].
+Proof.
+  intro Size. destruct d as [n|num|g].
+  - destruct (nm_find n (rc_reg rc)) as [r|] eqn:R.
+    + destruct (store_decode _ _ _ _ _ Size R) as (line & -> & _). discriminate.
+    + unfold rraw_store. rewrite R. destruct w; try discriminate; intro E; apply app_eq_nil in E as [_ E]; discriminate.
+  - destruct w; try discriminate; cbn [rraw_store EmitInst.width_value_class width_suffix]; try discriminate;
+      try destruct (integer_immediate false num); try discriminate; intro E; apply app_eq_nil in E as [_ E]; discriminate.
+  - destruct w; try discriminate; intro E; apply app_eq_nil in E as [_ E]; discriminate.
+Qed.
+
+(** The store must write the same bytes whether its operand comes
+    from a register, a frame slot or the instruction itself. *)
 Lemma store_trace {rt code} (a : addresses rt code) c lo l u rc d w z k pm st s ge
     K ro arrays v lw cap p raw n al :
   let x := get_reg S64 RAX u in let lf := lc_frame l in
-  integer_store_size w = Some z -> Semantics.width_value_class w = Some k -> store_operand pm rc k d ->
+  scalar_store_size w = Some z -> Semantics.width_value_class w = Some k -> store_operand pm rc c s v k d ->
   body pm rc s st u -> (forall name, d = Tmp name -> In (name,k) (pm_temps pm) -> exists v,
     lookup name (view pm st) = Some v /\ read_temp pm st name k = Some v /\ word_at_class k v = Some v) ->
   heap_on K (lc_mem l) ro arrays v -> lower_on K (lc_mem l) ro v lw cap ->
@@ -80,12 +109,26 @@ Lemma store_trace {rt code} (a : addresses rt code) c lo l u rc d w z k pm st s 
 Proof.
   intros x lf Width Kind Operand Body Read Heap Root Map Use Input Size Pass.
   destruct d as [d|num|]; [| |contradiction].
-  - destruct Operand as (r & Reg & Member & Home).
+  - destruct Operand as [Member Home]. destruct (Read d eq_refl Member) as (word & Lookup & Readback & Class).
+    destruct Body as [Homes [BP _]]. destruct (nm_find d (rc_reg rc)) as [r|] eqn:Reg.
+    2: { destruct Home as (off & Slot & Place & Bounds & Good).
+         destruct (Homes d k (HSlot off) Member (or_introl (eq_sym Place))) as (_ & _ & _ & Bits).
+         rewrite <- Place in Bits.
+         destruct (spill_bits _ _ _ _ _ _ _ _ Width Kind Readback Bits) as (val & half & -> & Half & Eq).
+         pose proof (Amd64IntegerPair.integer_access_ok _ _ _ _ Write _ _ Write Size eq_refl Pass) as Allowed.
+         destruct (retained_load _ _ _ _ _ _ _ _ _ _ _ z Heap Root Size Pass) as [Access _].
+         unfold accessible in Access. rewrite <- Map in Access.
+         split; [exact Allowed|]. exists val. split; [cbn [value_x]; now rewrite Lookup,Class|].
+         assert (Valid : slot_ok rc s u off) by (destruct Good; constructor; try assumption; unfold accessible; now rewrite Map).
+         pose proof (reload a c lo l s Bounds rc u off half "rdx" "edx" RDX Valid BP eq_refl eq_refl) as Move.
+         assert (Lines : rraw_store rc w (Tmp d) = rload rc (Tmp d) k "d" ++ store_insn w "d").
+         { unfold rraw_store. rewrite Reg. destruct w; try discriminate; injection Kind as <-; reflexivity. }
+         rewrite Lines. unfold rload. rewrite Half,Reg. unfold with_slot. rewrite Slot.
+         exact (via_rdx a c lo l p raw cap u z w _ _ val Width Move Eq Use Input Access Allowed). }
     destruct (store_line a c lo l u rc d w z r K ro arrays v lw cap p raw n al Width Reg Heap Root Map Use Input Size Pass)
       as (Allowed & line & Lines & Inst & Permit & Step).
-    destruct (Read d eq_refl Member) as (word & Lookup & Readback & Class).
-    destruct Body as [Homes _]. destruct (Homes d k (HReg r) Member (or_introl (eq_sym Home))) as [_ Bits].
-    rewrite <- Home in Bits. assert (Int : k = W \/ k = L) by (destruct w; try discriminate; injection Kind as <-; auto).
+    destruct (Homes d k (HReg r) Member (or_introl (eq_sym Home))) as [Bank Bits].
+    rewrite <- Home in Bits. assert (Int : k = W \/ k = L) by (destruct w; try discriminate; injection Kind as <-; intuition discriminate).
     pose proof (integer_read _ _ _ _ _ _ Int Readback Bits) as E. subst word.
     set (val := integer_bits k (get_reg S64 (home_register r) u)).
     split; [exact Allowed|]. exists val. split; [cbn [value_x]; now rewrite Lookup,Class|].
@@ -106,7 +149,7 @@ Lemma raw_store_path ge lo f st locals cs b locs rest j m fuel w z d q base off 
   let pm := lo_place lo f in let x := get_reg S64 RAX u in
   let i := RawStore w off d (Tmp q) in
   let l := cursor f st locals cs b (i :: locs ++ rest) j m fuel in
-  prepared_insts locs = [] -> integer_store_size w = Some z -> Semantics.width_value_class w = Some k ->
+  prepared_insts locs = [] -> scalar_store_size w = Some z -> Semantics.width_value_class w = Some k ->
   value_x ge (view pm st) k d = Some (WInt val) ->
   lookup q (view pm st) = Some (WPtr (mkPtr base cap)) -> raw_address base off = x ->
   access_res m x cap (operand_size z) Write 1 = Some ok ->
@@ -120,6 +163,8 @@ Proof.
     + apply step_next. unfold l,i,cursor. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem
         lc_frame lc_mem lf_at lf_doomed inst_step fr_env value_x lf_store lf_fn].
       fold pm. rewrite K,Eval,ProofWord. cbn [word_at_class ptr_addr ptr_cap].
-      rewrite Exact,(integer_store_result _ _ _ _ _ _ _ Width Access). reflexivity.
+      rewrite Exact. assert (Size : operand_size z = width_bytes w) by
+        (destruct w; try discriminate; injection Width as <-; reflexivity).
+      rewrite Size in Access |- *. destruct w; try discriminate; unfold Ops.store_res; now rewrite Access.
     + apply writes_same.
 Qed.

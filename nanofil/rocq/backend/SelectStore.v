@@ -13,10 +13,28 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64AuditCompiler Amd64AuditEffect Amd64Survives SelectMoves SelectLoadForm
   SelectWindows SelectAccessSetup SelectAccessRun SelectAccessPath SelectAccessSource
   SelectLoad SelectReturn SelectStoreForm SelectStoreLine SelectStoreSegment SelectStoreLinks SelectStoreRetained
-  SelectLet SelectCompare SelectFootprint SelectInv.
+  SelectLet SelectCompare SelectFootprint SelectInv SelectLiteral.
 From Backend Require SelectSuspended LocatedCuts LocatedFrameDemand.
 Import ListNotations.
 Local Open Scope Z_scope.
+
+(** A temporary can share a frame slot with an earlier value. We use
+    its current home and the active frame to justify a reload. *)
+Lemma store_home x pm c s u k d :
+  pm = allocated_placement (fn x) (lowered x) (context x) -> within c s ->
+  store_value x d k = true ->
+  (forall n off, In (n,k) (pm_temps pm) -> pm_home pm n = HSlot off -> slot_ok (context x) s u off) ->
+  store_operand pm (context x) c s u k d.
+Proof.
+  intros -> Bounds Data Slots. destruct d as [d| |]; [|exact I|discriminate].
+  unfold store_value in Data. rewrite !andb_true_iff in Data. destruct Data as [[Member Kept] Place].
+  apply temp_member in Member. split; [exact Member|]. unfold has_location in Place.
+  cbn [allocated_placement pm_home]. unfold temp_home,key_pm_loc,kept in *. rewrite Kept.
+  destruct (nm_find d _) as [r|] eqn:R; [reflexivity|].
+  destruct (slot _ _) as [off|] eqn:Slot; [|discriminate]. exists off. split; [reflexivity|].
+  split; [reflexivity|]. split; [exact Bounds|]. apply (Slots d off Member).
+  cbn [allocated_placement pm_home]. unfold temp_home,key_pm_loc. now rewrite Kept,R,Slot.
+Qed.
 
 Section File.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
@@ -182,9 +200,9 @@ Proof.
     { unfold emitted. rewrite Act. apply Lines. }
     rewrite Eq in Interior,End,Placed.
     unfold store_ok in Good. cbn zeta in Good.
-    destruct (integer_store_size t) as [z|] eqn:Width; [|discriminate].
+    destruct (scalar_store_size t) as [z|] eqn:Width; [|discriminate].
     destruct (Semantics.width_value_class t) as [k|] eqn:Class; [|discriminate].
-    destruct (nm_find p _) as [src|] eqn:Reg; [|discriminate].
+    destruct (base_ok (context x) p delta) eqn:Base; [|discriminate].
     destruct (slot _ _) as [slotP|] eqn:Slot; [|discriminate].
     destruct (access_offset_ok x delta) eqn:Index; [|discriminate].
     rewrite !andb_true_iff, Z.leb_le in Good. destruct Good as [[[[[[Frame Kind] Span] PI] PH] Data] Fold].
@@ -193,16 +211,13 @@ Proof.
     assert (Pm : pm = allocated_placement (fn x) (lowered x) (context x)).
     { unfold pm,lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
     assert (Inventory : pm_temps pm = function_temps (fn x)) by now rewrite Pm.
-    assert (Home : pm_home pm p = HReg src /\ pm_lower pm p = HSlot slotP).
-    { rewrite Pm. cbn [allocated_placement pm_home pm_lower]. unfold temp_home,lower_home, key_pm_loc.
-      unfold kept in PH. now rewrite PH,Reg,Slot. }
-    destruct Home as [HP LP].
-    assert (DataOK : store_operand pm (context x) k d).
-    { destruct d as [d| |]; [|exact I|discriminate]. unfold store_value in Data.
-      rewrite !andb_true_iff in Data. destruct Data as [[DI DH] D].
-      destruct (nm_find d _) as [dst|] eqn:Dst; [|discriminate]. exists dst. split; [exact Dst|].
-      split; [rewrite Inventory; now apply temp_member|]. rewrite Pm. cbn [allocated_placement pm_home].
-      unfold temp_home,key_pm_loc. unfold kept in DH. now rewrite DH,Dst. }
+    assert (LP : pm_lower pm p = HSlot slotP).
+    { rewrite Pm. cbn [allocated_placement pm_lower]. unfold lower_home,key_pm_loc.
+      unfold kept in PH. now rewrite PH,Slot. }
+    assert (DataOK : store_operand pm (context x) c entry u k d).
+    { apply (store_home x pm c entry u k d Pm Bounds Data). intros name ofs Member Place.
+      eapply (slots _ _ _ _ _ _ _ _ Active _ _ name k ofs Plan Ctx); cbn [lc_frame lf_fn];
+        rewrite <- Pm; [exact Member|now left]. }
     assert (Ghost : pm_home pm q = HGhost q false).
     { rewrite Pm. cbn [allocated_placement pm_home]. unfold temp_home. destruct (has_home _ _ _) eqn:H; [|reflexivity].
       exfalso. exact (LocatedFrameDemand.proof_absent _ (lowered x) _ _ Unique H (or_introl eq_refl) Q). }
@@ -223,10 +238,13 @@ Proof.
     { pose proof Rep as (pl & rc & Plan' & Ctx' & Body).
       cbn [lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
       rewrite Ctx in Ctx'. injection Ctx' as <-. exact Body. }
-    destruct (read_pointer pm _ _ st u p src slotP PI HP LP Body Operand) as (cap & Input & Lower & Bits).
     destruct (read_offset ge x pm st entry u delta Pm Body Index
       ltac:(intros name IsIndex; subst delta; exact (Typed _ _ Ready Reach name L (or_intror (or_introl eq_refl)))))
       as (amount & AtIndex & Offset).
+    destruct (read_base a c lo x pm entry st u p slotP delta amount Pm PH Base PI LP Body Operand AtIndex Bounds)
+      as (baseAddr & cap & Input & Lower & Bits & Fits & Move).
+    { intros ofs Place. eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P ofs Plan Ctx);
+        cbn [lc_frame lf_fn]; rewrite <- Pm; [exact PI|now left]. }
     assert (Access : slot_access (context x) c entry m u slotP S64 Read).
     { apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P slotP Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact PI|now right]. }
@@ -242,9 +260,9 @@ Proof.
     destruct (suspended_at _ _ _ _ _ _ _ _ Active) as [ls [Chain Callers]].
     pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Room.
     refine (store_segment os md x a hs ge (rep os md (inv w md os a ge)) w c st locals cs (b_label b)
-      lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta amount cap n al (start os x)
+      lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p baseAddr slotP delta amount cap n al (start os x)
       ptr q d t k z entry ls K ro arrays side prior Built Labels X Frame Kind Width Class DataOK
-      Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span Reg AtIndex Offset Slot Access Input Lower
+      Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span (Move _) Fits Offset Slot Access Input Lower
       Root Link
       (report_at w md os a c entry _ u K m ro (lc_frame cur) p _ slotP _ _ _ _
         Ready Active Plan Ctx Body (proj1 Current) PI Use Bits LP) (conj Count (fun _ => conj Program (conj Ready

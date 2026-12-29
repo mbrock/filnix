@@ -6,7 +6,7 @@
 From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Validate Dominance.
 From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Machine
-  Amd64RawLoad Amd64RawStore Amd64AllocatedHome Located LocatedAllocation SelectDriver
+  Amd64RawLoad SelectLiteral Amd64AllocatedHome Located LocatedAllocation SelectDriver
   SelectAccessSource SelectLayout SelectWindows SelectLoadForm SelectStoreForm SelectForwardUse.
 From Backend Require LocatedForward SelectForwardWindow SelectAllocForm.
 Import ListNotations.
@@ -50,7 +50,7 @@ Definition forward_item x e := match e with
     | Some _, true => temp x d k && kept x d && forward_base x p off (XLoad t)
     | _,_ => false end
   | EPlain _ (PInst (FReused (AStore w off v (AtValue (Tmp p))))) =>
-    match integer_store_size w, Semantics.width_value_class w with
+    match scalar_store_size w, Semantics.width_value_class w with
     | Some _, Some k => rc_framed (context x) && store_value x v k && forward_base x p off (XWidth w)
     | _,_ => false end
   | _ => false end.

@@ -118,3 +118,29 @@ Proof. vm_compute. repeat split. Qed.
 Example last_use : let md := fields (Tmp (TAtom "second")) in
   valid md = Some true /\ existsb fam_forward (items md) = false.
 Proof. vm_compute. repeat split. Qed.
+
+(** The poll leaves both the pointer and the word in frame slots.
+    The processor must reload the pointer before the check and the
+    word afterwards, then write just one byte. *)
+Example spilled_byte : let md := [IFunc ir_fn{ "export" "put"(L %"a", L %"b", L %"c", L %"d", L %"e", P %"p", W %"word") -> (RClass L) {
+  @"entry": => goto poll "write";
+  @"write": %"q" : A = (Check 0 1 Write 1) %"p";
+    store Wb [%"q" + 0] <- %"word";
+    %"ab" : L = Add %"a", %"b"; %"cd" : L = Add %"c", %"d";
+    %"sum" : L = Add %"ab", %"cd"; %"v" : L = Add %"sum", %"e" => ret %"v"
+} }] in valid md = Some true /\ forallb (family md) (items md) = true /\
+  existsb (fun x => SelectStoreForm.fam_store x &&
+    match nm_find (TAtom "p") (rc_reg (context x)), nm_find (TAtom "word") (rc_reg (context x)) with
+    | None,None => true | _,_ => false end) (items md) = true.
+Proof. vm_compute. repeat split. Qed.
+
+(** Both stores use the same write permission. The second changes
+    only the low four bytes of the double. *)
+Example float_stores : let md := [IFunc ir_fn{ "export" "put"(P %"p", Double %"d", Single %"s") -> RVoid {
+  @"entry": %"q" : A = (Check 0 8 Write 1) %"p";
+    store Wd [%"q" + 0] <- %"d";
+    store Ws [%"q" + 0] <- %"s" => goto poll "exit";
+  @"exit": => ret void
+} }] in valid md = Some true /\ forallb (family md) (items md) = true /\
+  existsb SelectStoreForm.fam_store (items md) = true /\ existsb fam_forward (items md) = true.
+Proof. vm_compute. repeat split. Qed.

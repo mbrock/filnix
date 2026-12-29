@@ -237,12 +237,7 @@ Proof.
   assert (Nonempty : tail <> []).
   { clear -Transfer. destruct Transfer as [d k t z Width Dst _ _|t v z k Width Class Frame Data].
     - destruct (load_decode (context x) d _ _ _ _ Width eq_refl) as (line & op & -> & _). discriminate.
-    - destruct v as [d|num|]; [| |discriminate].
-      + cbn [store_value] in Data. apply andb_true_iff in Data as [_ Reg].
-        destruct (nm_find _ _) as [r|] eqn:R; [|discriminate].
-        destruct (store_decode _ _ _ _ _ Width R) as (line & -> & _). discriminate.
-      + destruct t; try discriminate; cbn [rraw_store EmitInst.width_value_class EmitOps.width_suffix]; try discriminate.
-        destruct (integer_immediate false num); [discriminate|]. intro Bad. apply app_eq_nil in Bad as [_ Bad]. discriminate. }
+    - exact (store_nonempty _ _ _ _ Width). }
   cbn [List.length] in Interior,End. rewrite Nat.add_succ_r,<- Nat.add_succ_l in End.
   refine (forward_move a hs ge lo (cuts os md) (rep os md (inv w md os a ge)) c _ cur u (start os x)
     src delta tail Fits Placed (local_run _ _ _ _ _ Strip) _ _).
@@ -285,12 +280,10 @@ Proof.
   - assert (Size : access_size_align (XWidth t) = (operand_size z,1)).
     { destruct t; try discriminate; injection Width as <-; reflexivity. }
     rewrite Size in Pass. cbn [fst snd] in Pass.
-    assert (DataOK : store_operand pm (context x) k d).
-    { destruct d as [d| |]; [|exact I|discriminate]. unfold store_value in Data.
-      rewrite !andb_true_iff in Data. destruct Data as [[DI DH] Dreg].
-      destruct (nm_find d _) as [dst|] eqn:Dst; [|discriminate]. exists dst. split; [exact Dst|].
-      split; [rewrite Inventory; now apply temp_member|]. rewrite Pm. cbn [allocated_placement pm_home].
-      unfold temp_home,key_pm_loc. unfold kept in DH. now rewrite DH,Dst. }
+    assert (DataOK : store_operand pm (context x) c entry u k d).
+    { apply (store_home x pm c entry u k d Pm Bounds Data). intros name ofs Member Place.
+      eapply (slots _ _ _ _ _ _ _ _ Active _ _ name k ofs Plan Ctx); cbn [lc_frame lf_fn];
+        rewrite <- Pm; [exact Member|now left]. }
     destruct (suspended_at _ _ _ _ _ _ _ _ Active) as [ls [Chain Callers]].
     pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Room.
     destruct (written_live _ _ _ _ _ _ _ _ z Heap Root Pass) as (obj & Kept & Found & Alive & Low & High).

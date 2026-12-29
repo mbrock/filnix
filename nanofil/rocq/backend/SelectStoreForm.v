@@ -1,10 +1,10 @@
-(** Permission to read an integer does not imply permission to change
+(** Permission to read a value does not imply permission to change
     it. We accept a store only when we can trace it
     back to a [[check]] that asks for write access. *)
 
 From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
-From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Machine
+From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Machine SelectLiteral
   Amd64Asm Amd64Flow Amd64File Amd64FlightAdd Amd64RawStore Amd64AuditEffect Amd64Guarded
   Amd64AllocatedHome Amd64AuditCompiler Located LocatedAllocation SelectDriver SelectAccessSource
   SelectAccessSetup SelectAccessRun SelectAccessPath SelectALU SelectLayout SelectWindows Emit Amd64Survives SelectLoadForm.
@@ -22,16 +22,15 @@ Proof.
 Qed.
 
 Definition store_value x d k := match d with
-  | Tmp name => temp x name k && kept x name &&
-      match nm_find name (rc_reg (context x)) with Some _ => true | None => false end
+  | Tmp name => temp x name k && kept x name && SelectLet.has_location (context x) name
   | Const _ => true
   | Global _ => false end.
 
 Definition store_ok x p ptr delta n al d w :=
   let rc := context x in
-  match integer_store_size w, Semantics.width_value_class w, nm_find p (rc_reg rc),
+  match scalar_store_size w, Semantics.width_value_class w, base_ok rc p delta,
     slot (rc_cx rc) (KLower (KTmp p)), access_offset_ok x delta with
-  | Some z, Some k, Some _, Some _, true =>
+  | Some z, Some k, true, Some _, true =>
     SelectPanic.link_ok rc && has_kind x n Write al && (operand_size z <=? n) &&
     temp x p P && kept x p && store_value x d k &&
     match delta with Some _ => temp x ptr P && negb (kept x ptr) | None => name_eqb p ptr end

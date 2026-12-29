@@ -5,7 +5,7 @@
 From Stdlib Require Import List String ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Validate Dominance Invariant.
 From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Machine
-  Amd64RawLoad Amd64RawStore Amd64AllocatedHome Located LocatedAllocation SelectDriver
+  Amd64RawLoad SelectLiteral Amd64AllocatedHome Located LocatedAllocation SelectDriver
   SelectAccessSource SelectLayout SelectWindows SelectLoadForm SelectStoreForm SelectForwardUse SelectForwardForm.
 From Backend Require Import LocatedCuts SelectForwardWindow SelectLoad.
 From Backend Require LocatedLive SelectPointerForm Amd64Reused.
@@ -18,7 +18,7 @@ Inductive transfer (x : plan_item) (q : name) (off : Z) : inst -> access_type ->
 | reading d k t z : SelectLoadLine.scalar_load t k = Some z -> SelectLet.has_location (context x) d = true ->
     temp x d k = true -> kept x d = true ->
     transfer x q off (Let d k (RawLoad t off) [Tmp q]) (XLoad t) Read (rraw_load (context x) t k d)
-| writing w v z k : integer_store_size w = Some z -> Semantics.width_value_class w = Some k ->
+| writing w v z k : scalar_store_size w = Some z -> Semantics.width_value_class w = Some k ->
     rc_framed (context x) = true -> store_value x v k = true ->
     transfer x q off (RawStore w off v (Tmp q)) (XWidth w) Write (rraw_store (context x) w v).
 

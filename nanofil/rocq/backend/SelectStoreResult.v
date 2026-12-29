@@ -1,5 +1,5 @@
 (** A successful [[check]] leaves the destination address in RAX.
-    The store takes its bytes from a register or a constant. We compare
+    The store takes its bytes from a register, slot or constant. We compare
     each byte with the IR store, since the machine operand can contain
     high bits that the source value lacks. *)
 
@@ -22,7 +22,7 @@ Theorem store_payload {functions : FileCall.table} md {rt code} (a : addresses r
   let x := get_reg S64 RAX v in
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   let endpc := (pc + length (rraw_store rc w d))%nat in
-  integer_store_size w = Some z -> Semantics.width_value_class w = Some k -> store_operand pm rc k d ->
+  scalar_store_size w = Some z -> Semantics.width_value_class w = Some k -> store_operand pm rc c s u k d ->
   chain md (call_machine c) cs s u links -> body pm rc s st u -> SelectPanic.link_ok rc = true -> exit_area rc s u ->
   bytes v = bytes u -> mapped v = mapped u -> (body pm rc s last u -> body pm rc s last v) ->
   heap_on K m ro arrays u -> lower_on K m ro u lw cap -> In p (next_uses (lf_at (lc_frame l))) ->
