@@ -186,6 +186,12 @@ An element smaller than a pointer cannot hold a complete shadow slot.
 The sort swaps those elements one byte at a time and skips the buffer.
 `bsearch` returns a pointer with the bounds of the original array.
 
+At `-O2` and `-O3`, the pass can inline `bsearch` when the caller names
+the comparator directly. For example, `wc` searches one table of Unicode
+ranges and another of single characters. Each search has a known function
+number, so FTLC can reduce the switch to the matching comparator or a
+trap. The comparator still checks each read from the table.
+
 Checked dispatch requires a fixed prototype. FTLC rejects conflicting C
 prototypes even when the declarations come from different source files
 and use the same machine registers. Checked mode does not support weak

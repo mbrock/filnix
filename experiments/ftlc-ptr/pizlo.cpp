@@ -703,7 +703,10 @@ struct Pass {
 static void pizlo_stack(Module& m, bool stress, bool optimize) {
     // The lowerer's cached load locations point into blocks we split below.
     m.global_uses_ready = false;
-    bool slots = false;
+    Pizlo::Images images{m, false, Vec<i32>(m.globals.size(), -1), Vec<i32>(m.strings.size(), -1), stress};
+    for (Function* f : m.funcs)
+        if (f->is_runtime && !f->user_body && f->name.starts_with("__pz_")) images.helpers[f->name] = f;
+
     UnorderedMap<Function*, usize> uses;
     for (Function* f : m.funcs) {
         if (!Pizlo::checked(f)) {
@@ -719,9 +722,17 @@ static void pizlo_stack(Module& m, bool stress, bool optimize) {
         verify_ptr(*f);
         promote_allocas(*f);
         compute_rpo(*f);
+        for (Inst* i : insts_of(*f)) {
+            if (i->op != Op::Call) continue;
+            Function* g = i->callee;
+            if (g->is_runtime && !g->user_body) {
+                auto it = images.helpers.find(pizlo_libc(g->name));
+                if (it != images.helpers.end()) i->callee = it->second;
+            }
+            if (optimize && !i->callee->is_runtime) ++uses[i->callee];
+        }
         verify_ptr(*f);
-        if (optimize) for (Inst* i : insts_of(*f)) if (i->op == Op::Call) ++uses[i->callee];
-        slots |= any_inst(*f, [](const Inst* i) {
+        images.slots |= any_inst(*f, [](const Inst* i) {
             return i->mem == Ty::Ptr || (Pizlo::parses_number(i) && i->ops.size() > 1 && i->ops[1]->op != Op::Const);
         });
         // Register packing would separate an aggregate from its shadow.
@@ -740,16 +751,18 @@ static void pizlo_stack(Module& m, bool stress, bool optimize) {
         for (Inst* i : insts_of(*f)) {
             if (i->op != Op::Call) continue;
             Function* g = i->callee;
+            // Expose a constant comparator before lowering the search loop.
+            // The signature switch still decides which IDs match.
+            bool search = g->is_runtime && g->name == "__pz_checked_bsearch" && i->ops.size() == 5 &&
+                          i->ops.back()->op == Op::GlobalAddr && m.globals[i->ops.back()->imm].code_token;
+            if (!search && (g->is_runtime || uses[g] != 1 || g->ret_ty != Ty::None)) continue;
             // Keep dispatcher calls intact until their targets are decoded.
-            if (g == f || g == m.main || g->dispatch_arg >= 0 || g->is_runtime || !Pizlo::checked(g) || uses[g] != 1 ||
+            if (g == f || g == m.main || g->dispatch_arg >= 0 || !Pizlo::checked(g) ||
                 g->raises_isa || g->avx512_target || (g->attrs & FnAttr::NoInline) ||
-                i->ops.size() != g->params.size() || g->ret_ty != Ty::None ||
+                i->ops.size() != g->params.size() ||
                 any_inst(*g, [](const Inst* v) { return v->op == Op::Alloca || v->ty == Ty::V512; }) ||
                 !any_inst(*g, [](const Inst* v) { return v->op == Op::Ret; })) continue;
-            for (Inst* arg : i->ops) if (arg->op == Op::Alloca) {
-                calls.push_back(i);
-                break;
-            }
+            if (search || any_of(i->ops, [](Inst* arg) { return arg->op == Op::Alloca; })) calls.push_back(i);
         }
         if (calls.empty()) continue;
         inline_call_sites(*f, calls);
@@ -757,11 +770,6 @@ static void pizlo_stack(Module& m, bool stress, bool optimize) {
         promote_allocas(*f);
         verify_ptr(*f);
     }
-    // Keep the typed signatures intact until all callers have been rewritten.
-    Pizlo::Images images{m, slots, Vec<i32>(m.globals.size(), -1), Vec<i32>(m.strings.size(), -1), stress};
-    for (Function* f : m.funcs)
-        if (f->is_runtime && !f->user_body && f->name.starts_with("__pz_")) images.helpers[f->name] = f;
-
     // The checked call graph is closed. Propagate collection backwards from
     // the runtime entries, including through mutually recursive callers.
     UnorderedMap<Function*, Vec<Function*>> callers;
@@ -774,9 +782,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize) {
             Function* g = i->callee;
             if (g->is_runtime && !g->user_body) {
                 const auto& name = g->name;
-                if (auto it = images.helpers.find(pizlo_libc(name)); it != images.helpers.end())
-                    g = i->callee = it->second;
-                else if (name == "malloc" || name == "calloc" || name == "realloc" || name == "__ftlc_collect")
+                if (name == "malloc" || name == "calloc" || name == "realloc" || name == "__ftlc_collect")
                     if (images.collects.insert(g).second) work.push_back(g);
             }
             callers[g].push_back(f);

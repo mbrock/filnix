@@ -116,7 +116,8 @@ ftlc.overrideAttrs (
         checked ${./stack.c} overflow past-end underflow cast oversized
         checked ${./pointers.c}
         mode=--pizlo-stress checked ${./callbacks.c} null-call cast-call data-call signature offset-call \
-          code-load indirect-code-load result-end sort-end sort-overflow search-overflow byte-write void-null changed-call
+          code-load indirect-code-load result-end sort-end sort-overflow search-overflow byte-write void-null \
+          changed-call search-signature
         checked ${./objects.c} returned-end returned-before global-end string-end readonly \
           escaped-return escaped-store escaped-copy byte-store partial-copy source-end \
           destination-end cast-store global-escape unaligned overlap argv-end argument-end inline-escape

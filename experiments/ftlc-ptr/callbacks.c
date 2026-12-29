@@ -77,6 +77,7 @@ int main(int argc, char **argv) {
         qsort(keys, 3, sizeof *keys, by_number);
         if (keys[0] != 1 || keys[1] != 2 || keys[2] != 3 || bsearch(&reverse, keys, 3, sizeof *keys, by_number))
             return 8;
+        if (bsearch(keys, keys, 0, sizeof *keys, (int (*)(const void *, const void *))wrong)) return 11;
         return saved[0] != advance || saved[1] == advance;
     }
     case 2: return *apply(NULL, v);
@@ -104,6 +105,8 @@ int main(int argc, char **argv) {
         saved[1] = (action)(uintptr_t)saved[1];
         walk(stay, saved, v, 3);
         return 10;
+    case 16:
+        return bsearch(keys, keys, 3, sizeof *keys, (int (*)(const void *, const void *))wrong) != NULL;
     default: return 7;
     }
 }
