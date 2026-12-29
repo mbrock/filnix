@@ -1,0 +1,31 @@
+<block id="b-2026-12-29-helper-call-return-address" kind="finding" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-29T00:58:40Z">
+  <title>A call to a runtime helper attempts no access in the AMD64 file model</title>
+  <about path="nanofil/rocq/backend/Amd64File.v" symbol="attempted"/>
+  <about path="nanofil/rocq/backend/Gimso.v" symbol="memory_safe"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <p>The AMD64 <c>call</c> instruction writes its return address to the
+  eight bytes below the stack pointer before the callee runs. The file
+  model records that write for a call to a label in the same file and
+  for a <c>push</c>. It records nothing for a call that leaves the file.
+  In <rocq path="nanofil/rocq/backend/Amd64File.v">attempted</rocq>, a
+  call to a runtime helper and a call to a reporter both give
+  <c>None</c>, and an
+  indirect call to an external target records only the read of the
+  target.</p>
+  <p>The safety theorem covers only the accesses that the model records.
+  It therefore says nothing about the return address that compiled code
+  writes when it calls the runtime to poll, to allocate or to report a
+  failed check. The statement is
+  <rocq path="nanofil/rocq/backend/Gimso.v">memory_safe</rocq>. We expect
+  the write to stay inside the stack that the caller lends, because the
+  entry condition keeps each frame above the thread's stack limit. Nobody
+  has proved that yet.</p>
+  <p>The fix is to make the model record the write. A call to the runtime
+  will then write the same eight bytes as a call to a function in the
+  same file. Each proof about such a call must show that the caller lent
+  those bytes. The theorem should need no new premise.</p>
+  <claim status="stated" check="grep -n 'Helper _ => None' nanofil/rocq/backend/Amd64File.v">
+    <p>At commit 6f118c87da79, the file model records no memory access for a call to a runtime helper or a reporter.</p>
+  </claim>
+</block>
