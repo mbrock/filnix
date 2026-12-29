@@ -1179,6 +1179,7 @@ SelectGetterExample.v
 SelectColdEntry.v
 SelectHelper.v
 SelectCold.v
+SelectFunctionGet.v
 SelectGetterCall.v
 SelectGetterFrame.v
 SelectGetterResult.v
@@ -1214,6 +1215,7 @@ SelectInvoke.v
 SelectFamilies.v
 SelectForwardExample.v
 SelectFunctionArgument.v
+SelectFunctionGetExample.v
 SelectFunctionStore.v
 SelectReturnSize.v
 SelectWindows.v

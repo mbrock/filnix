@@ -90,9 +90,14 @@ Proof.
     destruct (placed_cons _ _ _ _ Here) as [Call TailLines].
     assert (Room : (S (S (S (start os x))) < List.length (output_lines os))%nat).
     { apply nth_error_Some. rewrite (proj1 (placed_cons _ _ _ _ TailLines)). discriminate. }
+    assert (Local : SelectCold.getter_ok md n = true \/ (SelectFunctionGet.function_ok md n = true /\ local_value md n)).
+    { destruct Test as [Data|Function]; [now left|]. right. split; [exact Function|].
+      eapply SelectFunctionGet.local_copy; [exact Function|exact At|exact (nth_error_In _ _ B)|].
+      rewrite (proj1 (proj2 (proj2 Aligned))). apply in_or_app. left. apply in_flat_map.
+      exists g. split; [apply in_or_app; right; now left|rewrite Code; apply in_or_app; right; now left]. }
     refine (getter_roots a c ge hs rel (S (S (start os x))) _ w md K ro arrays n entry (fn x) st locals cs (b_label b) ins (b_jump b) m fuel (lowered x) (context x)
-      Valid Plain Reads Built Labels Environment Honest Ready Outside Test At Plan Ctx Check Prepared Back Before Current Parents Free TLS Addr Reach Call Room _).
-    intros t base flag more ro' arr after Lookup AX DX Mapped Frame Retained Live' Wait' Lock Root. rewrite Interior by lia.
+      Valid Plain Reads Built Labels Environment Honest Ready Outside Local At Plan Ctx Check Prepared Back Before Current Parents Free TLS Addr Reach Call Room _).
+    clear Local. intros t base cap more ro' arr after Lookup AX DX Mapped Frame Retained Live' Wait' Lock Root. rewrite Interior by lia.
     destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & rc & Plan' & Ctx' & Body).
     cbn [after SelectCopy.at_inst lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
     rewrite Ctx in Ctx'. injection Ctx' as <-.

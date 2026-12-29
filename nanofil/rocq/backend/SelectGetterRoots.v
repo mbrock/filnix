@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Regs EmitData Amd64Word Amd64Memory 
   Amd64AuditRegisters Amd64Labels Amd64AuditCompiler Amd64Compiled Amd64StaticUsesLines Located LocatedAllocation
   Gimso SelectTerms SelectRep SelectRuntime SelectRetained SelectFile SelectFragment SelectReturn SelectCall
   SelectDriver SelectStack SelectGetter SelectHelper SelectCold SelectGetterCall SelectGetterFrame
-  SelectInv SelectCopy SelectRuntimePoll SelectCollect SelectPoll.
+  SelectInv SelectCopy SelectRuntimePoll SelectCollect SelectPoll SelectFunctionGet.
 From Backend Require SelectTrace SelectPollFrame SelectSuspended.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -23,7 +23,8 @@ Theorem getter_roots {functions : FileCall.table} {rt os} (a : addresses rt (out
   let run := segment FileCall.owned (FileCall.result functions) a hs ge (layout_of md) (cuts os md) rep c in
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c ->
-  returns_outside a c -> getter_ok md n = true -> In (IFunc f) md -> Abi.lower_function sy f = Some pl ->
+  returns_outside a c -> (getter_ok md n = true \/ (function_ok md n = true /\ local_value md n)) ->
+  In (IFunc f) md -> Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> SelectPollFrame.check pm rc = true ->
   active_frame w md os a c s l u -> backed c u -> retained_on w md c l u K ro arrays ->
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
@@ -31,12 +32,12 @@ Theorem getter_roots {functions : FileCall.table} {rt os} (a : addresses rt (out
   symbol_address rt (origin_label (name_text (fn_name f)) "c") = Some (reg64_at u RSI) ->
   amd64_reaches a c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [sym (getter_symbol (name_text n))]) ->
   (S pc < List.length (output_lines os))%nat ->
-  (forall t x flag K' ro' arr, let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
-    lookup n (ge_globals ge) = Some (mkPtr x (object_cap x flag)) ->
+  (forall t x cap K' ro' arr, let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
+    lookup n (ge_globals ge) = Some (mkPtr x cap) ->
     get_reg S64 RAX t = x -> get_reg S64 RDX t = x -> backed c t -> active_frame w md os a c s next t ->
     retained_on w md c l t K' ro' arr -> demands w md K' m ro' t (lc_frame l) (get_reg S64 RBP t) [] ->
     suspended_demands w md c l t K' ro' -> lock_state w (bytes t) (tls outer) = released ->
-    home_lower w K' m ro' t x (object_cap x flag) -> run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
+    home_lower w K' m ro' t x cap -> run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
 Proof.
   intros outer sy pm l run Valid Plain Reads Built Unique Env H Ready Out Test Fn Plan Ctx Check State Map Heap Live Wait Free TLS Symbol Reach Line Size Done.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
@@ -74,7 +75,7 @@ Proof.
     rewrite <- Init in Apart. unfold stack_slack in Apart. lia. }
   refine (local_get a c ge _ hs rep l pc u w md _ ro arrays n Built Unique Env H Ready Out Test Kept Entry Reach Line Size
     Space (proj1 Range) Align Sep _ _ _); [apply (SelectTrace.stack_word w md c); auto; lia|apply (SelectTrace.stack_word w md c); auto; lia|].
-  intros t x flag K' ro' arr Lookup Keep Origin Lock Addr Lower Grow New Member Root.
+  intros t x cap K' ro' arr Lookup Keep Origin Lock Addr Lower Grow New Root.
   assert (Meta : metadata_kept w u t).
   { intros y Y. destruct (metadata_at _ _ _ _ _ _ _ _ Heap y Y) as [A B].
     rewrite A,B. exact (metadata_at _ _ _ _ _ _ _ _ New y Y). }
@@ -82,5 +83,5 @@ Proof.
     Plan Ctx Framed Body Protect NZ Low ltac:(lia) (proj1 Range) ltac:(unfold outer; lia) Keep
     ltac:(destruct Origin as [Same|Changed]; [now left|right; now rewrite Changed]) Meta Grow Now Older)
     as (Back & After & Suspended & Active).
-  apply (Done t x flag K' ro' arr); try assumption. left. left. split; [exact Root|now right].
+  apply (Done t x cap K' ro' arr); assumption.
 Qed.

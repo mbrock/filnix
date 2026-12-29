@@ -332,6 +332,7 @@ Proof.
   - exact (initial_regions _ _ _ arena_ready).
   - reflexivity.
   - split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate].
+  - intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[<-|[]]]; contradiction.
   - intros v t m [-> M] Change. split; [split; [reflexivity|]|reflexivity].
     apply all_mapped_spec. intros i I. destruct (Change (32+i)) as [_ Map].
     + change (0 <= i < 4) in I. change (~ (131072-stack_slack <= 32+i < 131400 \/ 128+16 <= 32+i < 128+24)).
@@ -362,7 +363,9 @@ Qed.
 Definition ge := mkGenv program [] (fun _ _ => None).
 Lemma linked_program damage : environment_of program (runtime damage) ge.
 Proof.
-  apply function_environment. split; [reflexivity|]. split; [intros n p Bad; contradiction|intros; discriminate].
+  apply function_environment.
+  { intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[<-|[]]]; contradiction. }
+  split; [reflexivity|]. split; [intros n p Bad; contradiction|intros; discriminate].
 Qed.
 
 Section Run.

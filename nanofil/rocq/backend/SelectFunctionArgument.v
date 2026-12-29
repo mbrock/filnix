@@ -220,6 +220,8 @@ Proof.
   - split; intros b r Bad; discriminate.
   - reflexivity.
   - split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate].
+  - intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-.
+    destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Bad|[Bad|[]]]; discriminate.
   - intros v t m [Region Keep] Change. split; [|reflexivity]. split; [exact Region|].
     intros x Fix. destruct (Change x) as [B M].
     + change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24)). unfold fixed in Fix. lia.

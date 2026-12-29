@@ -41,22 +41,27 @@ Proof. exists output. vm_compute. easy. Qed.
 Definition inside pc := (5 <= pc <= 47 \/ 163 <= pc <= 169)%nat.
 Lemma in_getter pc : ((163 <=? pc) && (pc <=? 169))%nat = true -> inside pc.
 Proof. rewrite andb_true_iff, !Nat.leb_le. now right. Qed.
-Section Path.
-Context {rt} (a : addresses rt code).
-Fixpoint path (fuel pc : nat) (v : machine) : Prop :=
+Section Returns.
+Context {rt listing} (a : addresses rt listing) (allowed : nat -> Prop) (outer inner : nat).
+Fixpoint follows (fuel pc : nat) (v : machine) : Prop :=
   match fuel with
   | O => False
-  | S n => inside pc /\
-    if Nat.eqb pc 47 then word_at v (stack v) = 0 else
-    if Nat.eqb pc 169 then word_at v (stack v) = address_of a 23 /\
-      path n 23 (set_reg S64 RSP (stack v + 8) v) else
-    match nth_error code pc with
-    | Some (Label _) => path n (S pc) v
+  | S n => allowed pc /\
+    if Nat.eqb pc outer then word_at v (stack v) = 0 else
+    if Nat.eqb pc inner then word_at v (stack v) = address_of a 23 /\
+      follows n 23 (set_reg S64 RSP (stack v + 8) v) else
+    match nth_error listing pc with
+    | Some (Label _) => follows n (S pc) v
     | Some l => forall h, match file_step a h pc l v with
-      | Some (Go j,t) => path n j t
+      | Some (Go j,t) => follows n j t
       | _ => True end
     | None => False end
   end.
+End Returns.
+
+Section Path.
+Context {rt} (a : addresses rt code).
+Local Abbreviation path := (follows a inside 47 169).
 
 Lemma instruction n pc v op suf args : inside pc -> Nat.eqb pc 47 = false -> Nat.eqb pc 169 = false ->
   nth_error code pc = Some (Ins op suf args) ->
@@ -130,31 +135,45 @@ Proof.
   - intros first second. vm_compute. repeat constructor.
 Qed.
 
-Lemma hit_only pc v : honest model rt -> returns_outside a c -> amd64_reaches a c pc v -> inside pc.
+End Path.
+
+Lemma getter_only {rt listing} (a : addresses rt listing) allowed outer inner call fuel0 pc v :
+  label_pc listing (call_label call) = Some 5%nat ->
+  nth_error listing outer = Some (ins0 "ret" []) -> nth_error listing inner = Some (ins0 "ret" []) ->
+  (23 < List.length listing)%nat -> word_at (call_machine call) (stack (call_machine call)) = 0 ->
+  follows a allowed outer inner fuel0 5 (call_machine call) ->
+  returns_outside a call -> amd64_reaches a call pc v -> allowed pc.
 Proof.
-  intros H Outside (hs & tick & Reach).
-  assert (Path : exists fuel, path fuel pc v).
+  intros Entry Outer Inner Room Zero Init Outside (hs & tick & Reach).
+  unfold returns_outside in Outside. change (line_at a (word_at (call_machine call) (stack (call_machine call))) = None) in Outside.
+  rewrite Zero in Outside.
+  assert (Path : exists fuel, follows a allowed outer inner fuel pc v).
   { induction Reach as [pc Start|n pc u name _ [fuel IH] Here|n pc u op suf args t j _ [fuel IH] Here Go].
-    - change (Some 5%nat = Some pc) in Start. injection Start as E. subst pc. exists 50%nat. now apply start_path.
-    - destruct fuel; [contradiction|]. cbn [path] in IH.
-      destruct (Nat.eqb_spec pc 47), (Nat.eqb_spec pc 169); try (subst pc; discriminate).
+    - rewrite Entry in Start. injection Start as <-. now exists fuel0.
+    - destruct fuel; [contradiction|]. cbn [follows] in IH.
+      destruct (Nat.eqb_spec pc outer); [subst pc; rewrite Outer in Here; discriminate|].
+      destruct (Nat.eqb_spec pc inner); [subst pc; rewrite Inner in Here; discriminate|].
       rewrite Here in IH. exists fuel. exact (proj2 IH).
-    - destruct fuel; [contradiction|]. cbn [path] in IH. destruct IH as [_ Step].
-      destruct (Nat.eqb_spec pc 47).
-      + subst pc. injection Here as E F G. subst op suf args. change (line_at a 0 = None) in Outside.
+    - destruct fuel; [contradiction|]. cbn [follows] in IH. destruct IH as [_ Step].
+      destruct (Nat.eqb_spec pc outer).
+      + subst pc. rewrite Outer in Here. injection Here as E F G. subst op suf args.
         cbn [file_step local_call helper_form extra_decode is_ret procedure_step] in Go.
         destruct (accessible S64 (get_reg S64 RSP u) u); [|discriminate].
         unfold word_at, stack in Step. rewrite Step, Outside in Go. discriminate.
-      + destruct (Nat.eqb_spec pc 169).
-        * subst pc. injection Here as E F G. subst op suf args. destruct Step as [Word Rest].
-          assert (Return : line_at a (address_of a 23) = Some 23%nat) by (apply resolve; split; [vm_compute; lia|reflexivity]).
+      + destruct (Nat.eqb_spec pc inner).
+        * subst pc. rewrite Inner in Here. injection Here as E F G. subst op suf args. destruct Step as [Word Rest].
+          assert (Return : line_at a (address_of a 23) = Some 23%nat) by (apply resolve; now split).
           cbn [file_step local_call helper_form extra_decode is_ret procedure_step] in Go.
           destruct (accessible S64 (get_reg S64 RSP u) u); [|discriminate].
           unfold word_at, stack in Word. rewrite Word, Return in Go. injection Go as E F. subst j t. now exists fuel.
         * rewrite Here in Step. specialize (Step (hs n pc)). rewrite Go in Step. now exists fuel. }
   destruct Path as [[|fuel] Bound]; [contradiction|exact (proj1 Bound)].
 Qed.
-End Path.
+
+Lemma hit_only {rt} (a : addresses rt code) pc v : honest model rt -> returns_outside a c -> amd64_reaches a c pc v -> inside pc.
+Proof.
+  intro H. eapply (getter_only a inside 47 169 c 50); try reflexivity; [vm_compute; lia|now apply start_path].
+Qed.
 
 Lemma only_object b r : object_region b (m_regions memory) = Some r -> b = 64 /\ r = obj.
 Proof.
@@ -241,6 +260,8 @@ Proof.
   - split; [|exact (proj2 (proj1 published_hit))].
     intros n lk align items link flags [Bad|[Eq|[]]] Flags; [discriminate|].
     inversion Eq. subst. injection Flags as X Y. subst. exists (Cache 16 64). reflexivity.
+  - intros n ((g & b & d & [E|[E|[]]] & B & I) & _ & h & Found); [injection E as <-|discriminate].
+    destruct B as [<-|[]]. destruct I as [Eq|[Bad|[Bad|[]]]]; try discriminate. injection Eq as <- <-. discriminate.
   - intros v t m (Mark & Regions & Aux & Array & Data) Change. split; [|reflexivity]. split.
     { unfold accessible in *. rewrite all_mapped_spec in Mark |- *. intros i I. cbn in I.
       rewrite (proj2 (Change (32+i) ltac:(change (~ (98304 <= 32+i < 131400 \/ 128+16 <= 32+i < 128+24)); lia))). now apply Mark. }

@@ -266,12 +266,12 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectSegments SelectLayout SelectEdges SelectSegmentsExample Amd64File SelectFile SelectFileExample \
   SelectFailures SelectTotal SelectNames SelectExternal SelectRuntime SelectRuntimePoll SelectPollExample \
   SelectFragment SelectCopy SelectMoves SelectFlight SelectShift SelectJump SelectReturn SelectWideReturn SelectEntry SelectInstall SelectHomes SelectReservation SelectPacket SelectOutgoing SelectWire SelectCall SelectGate \
-  SelectDriver SelectTyped SelectDriverExample SelectForwardWindow SelectRetained SelectPoll SelectEnsure SelectBarrier SelectGetter SelectGetterExample SelectColdEntry SelectHelper SelectCold SelectGetterCall \
+  SelectDriver SelectTyped SelectDriverExample SelectForwardWindow SelectRetained SelectPoll SelectEnsure SelectBarrier SelectGetter SelectGetterExample SelectColdEntry SelectHelper SelectCold SelectFunctionGet SelectGetterCall \
   SelectGetterFrame SelectGetterResult SelectGetterRoots SelectGetterForm SelectGetterSetup SelectGetterRun \
   SelectAllocate SelectAllocForm SelectAllocResult SelectAllocRun SelectAllocExample \
   SelectFramed SelectFramedExample SelectFramedCall SelectFreedExample \
   SelectScalar SelectSuspended SelectLiveness SelectOutermost SelectReturnExample SelectForwardTrace SelectForwardKeep LocatedEvidence SelectFlow SelectResult SelectInv SelectLocal SelectDirect SelectCallee SelectCallRoots SelectInvoke \
-  SelectFamilies SelectForwardExample SelectFunctionArgument SelectFunctionStore SelectReturnSize SelectWindows SelectReport SelectHalf SelectGuard SelectRenew SelectAccessSource SelectAccessStep SelectLoadLine \
+  SelectFamilies SelectForwardExample SelectFunctionArgument SelectFunctionGetExample SelectFunctionStore SelectReturnSize SelectWindows SelectReport SelectHalf SelectGuard SelectRenew SelectAccessSource SelectAccessStep SelectLoadLine \
   SelectAccessSetup SelectAccessRun SelectAccessPath SelectLoadResult SelectLoadSegment SelectLoadForm SelectLoad SelectBranch SelectOperands \
   SelectStoreHeap SelectLiteral SelectStoreLine SelectStoreFrame SelectStoreForm SelectStoreResult \
   SelectStoreRetained SelectStoreSegment SelectStoreLinks SelectStore \

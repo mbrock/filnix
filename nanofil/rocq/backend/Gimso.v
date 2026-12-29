@@ -60,22 +60,39 @@ Definition compiles_to_amd64 (program : module) (assembly : list line) : Prop :=
 Definition program_environment (program : module) (environment : genv) : Prop :=
   ge_module environment = program /\ LocatedMemory.canonical_environment environment.
 
+(** A direct call can name its callee without ever taking its address.
+    A copy needs the function object that the local [[getter]] returns. *)
+Definition local_value (md : module) n :=
+  (exists f b d, In (IFunc f) md /\ In b (fn_blocks f) /\
+    In (Let d P Copy [Global n]) (b_insts b)) /\
+  Abi.getter_target (Abi.module_symbols md) n = Plan.GetLocal n /\
+  exists g, find_direct n md = Some (Defined g).
+
 (** The environment describes the program as this linkage places it.
     A global pointer addresses the payload after the two header words.
-    Its [[capability]] records whether the object is read-only. *)
+    Its [[capability]] records whether the object is read-only.
+    A function pointer carries the name of the definition at that address. *)
 Record environment_of (program : module) (runtime : Amd64Flow.linkage) (environment : genv) : Prop := {
   environment_base : program_environment program environment;
   linked_global : forall n lk align items linkage flags header,
     In (IData n lk align items) program -> EmitData.linkage_flags lk = Some (linkage,flags) ->
     symbol_address runtime (Layout.data_object_symbol (Layout.name_text n)) = Some header ->
     lookup n (ge_globals environment) = Some (mkPtr (header + 16)
-      (Amd64Checks.object_cap (header + 16) (EmitData.has_readonly flags)))
+      (Amd64Checks.object_cap (header + 16) (EmitData.has_readonly flags)));
+  linked_function_value : forall n h, local_value program n ->
+    symbol_address runtime (Layout.function_object_symbol (Layout.name_text n)) = Some h ->
+    lookup n (ge_globals environment) = Some (mkPtr (h + 16) (Fn n))
 }.
 
 (** The examples define no global data. The linker therefore has
     no data addresses to compare with those in the IR. *)
-Example function_environment f rt ge : program_environment [IFunc f] ge -> environment_of [IFunc f] rt ge.
-Proof. intro Env. constructor; [exact Env|]. intros n lk align items link flags header [Bad|[]]. discriminate. Qed.
+Example function_environment f rt ge : (forall n, ~ local_value [IFunc f] n) ->
+  program_environment [IFunc f] ge -> environment_of [IFunc f] rt ge.
+Proof.
+  intros NoCopy Env. constructor; [exact Env| |].
+  - intros n lk align items link flags header [Bad|[]]. discriminate.
+  - intros n h Copy. contradiction (NoCopy n).
+Qed.
 
 (** The assembler and linker choose the addresses of the assembly lines. *)
 Definition line_addresses runtime assembly := addresses runtime assembly.

@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Ma
   Amd64Asm Amd64Flow Amd64File Amd64FlightAdd Amd64AuditEffect Amd64Guarded
   Amd64AllocatedHome Amd64AuditCompiler Located LocatedAllocation SelectDriver SelectAccessSource
   SelectLayout SelectWindows Emit Amd64Survives SelectLoadForm SelectCold SelectGetter Amd64GetterLayout
-  Amd64StaticUsesLines Amd64Labels Amd64Compiled Amd64ProcedureLoop.
+  Amd64StaticUsesLines Amd64Labels Amd64Compiled Amd64ProcedureLoop SelectFunctionGet.
 From Backend Require SelectPollFrame.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -27,7 +27,11 @@ Definition copy_at b eb off d n :=
   | Some (Let x P Copy [Global y]) => name_eqb x d && name_eqb y n
   | _ => false end.
 
-Definition fam_get md x := getter_family md x && match action x with
+Definition fam_function_get md x := match action x with
+  | Instruction _ _ _ (EPlain _ (PAbi [AOrigin; AGetter (GetLocal n) _])) => function_ok md n
+  | _ => false end.
+
+Definition fam_get md x := (getter_family md x || fam_function_get md x) && match action x with
   | Instruction ord eb off (EPlain _ (PAbi [AOrigin; AGetter (GetLocal n) d])) =>
       destination x d && match nth_error (fn_blocks (fn x)) ord with
       | Some b => copy_at b eb off d n
@@ -36,34 +40,40 @@ Definition fam_get md x := getter_family md x && match action x with
 
 Lemma getter_shape md x : fam_get md x = true -> exists ord eb off idx n d,
   action x = Instruction ord eb off (EPlain idx (PAbi [AOrigin; AGetter (GetLocal n) d])) /\
-  getter_ok md n = true /\ destination x d = true /\
+  (getter_ok md n = true \/ function_ok md n = true) /\ destination x d = true /\
   forall b, nth_error (fn_blocks (fn x)) ord = Some b -> copy_at b eb off d n = true.
 Proof.
-  unfold fam_get,getter_family. rewrite andb_true_iff. intros [H T].
-  repeat match type of H with (match ?v with _ => _ end) = _ => destruct v; try discriminate end.
-  apply andb_true_iff in T as [Dest Source]. do 6 eexists. split; [reflexivity|]. split; [exact H|].
+  unfold fam_get,getter_family,fam_function_get. rewrite andb_true_iff. intros [H T].
+  repeat match type of T with (match ?v with _ => _ end) = _ => destruct v; try discriminate end.
+  apply andb_true_iff in T as [Dest Source]. do 6 eexists. split; [reflexivity|]. split; [now apply orb_true_iff|].
   split; [exact Dest|]. intros b At. now rewrite At in Source.
 Qed.
 
 (** The call returns inside the copy. Its target lies in a data
-    definition, so it cannot also be a function entry. *)
+    definition or after a function's last block, away from either entry. *)
 Lemma getter_window os md x ord eb off idx n d r dest :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   action x = Instruction ord eb off (EPlain idx (PAbi [AOrigin; AGetter (GetLocal n) d])) ->
-  getter_ok md n = true -> let rc := context x in
+  (getter_ok md n = true \/ function_ok md n = true) -> let rc := context x in
   nm_find d (rc_reg rc) = Some r -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some dest ->
   SelectPollFrame.check (allocated_placement (fn x) (lowered x) rc) rc = true ->
   emitted x = rgetter_call rc (sym (getter_symbol (name_text n))) d /\
   List.length (emitted x) = 6%nat /\ resumes os md x = [].
 Proof.
   intros Built Labels Act Test rc Reg Wide Slot Check.
-  destruct (checked_getter _ _ Test) as (lk & align & data & link & flags & Member & Flags & _).
-  destruct (In_nth_error _ _ Member) as [i At].
-  destruct (getter_position _ _ _ _ _ _ _ _ _ Built Labels At Flags) as (dst & Label & _ & _ & Inside & _).
+  assert (Target : exists dst, label_pc (output_lines os) (getter_symbol (name_text n)) = Some dst /\ cuts os md dst = false).
+  { destruct Test as [Data|Function].
+    - destruct (checked_getter _ _ Data) as (lk & align & data & link & flags & Member & Flags & _).
+      destruct (In_nth_error _ _ Member) as [i At].
+      destruct (getter_position _ _ _ _ _ _ _ _ _ Built Labels At Flags) as (dst & Label & _ & _ & Inside & _).
+      exists dst. split; [exact Label|apply Inside; lia].
+    - destruct (function_position _ _ _ Built Labels Function) as (dst & Label & _ & Inside).
+      exists dst. split; [exact Label|apply Inside; lia]. }
+  destruct Target as (dst & Label & Inside).
   assert (NotEntry : entry_at os md dst = false).
   { destruct (entry_at os md dst) eqn:E; [|reflexivity]. apply existsb_exists in E as (y & Y & Eq).
     destruct (action y); try discriminate; apply Nat.eqb_eq in Eq; subst dst;
-      pose proof (cut_member os md y _ Y (or_introl eq_refl)); rewrite Inside in H by lia; discriminate. }
+      pose proof (cut_member os md y _ Y (or_introl eq_refl)); congruence. }
   assert (Lines : emitted x = rgetter_call rc (sym (getter_symbol (name_text n))) d).
   { unfold emitted. rewrite Act. cbn [reinst_lines rpinst_lines flat_map raction_lines app]. now rewrite app_nil_r. }
   split; [exact Lines|]. unfold SelectPollFrame.check in Check. rewrite !andb_true_iff in Check.

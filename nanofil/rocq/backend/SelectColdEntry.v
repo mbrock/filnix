@@ -369,6 +369,8 @@ Proof.
     + intros n g flag Found x. destruct (entry _ _ _ Found) as (-> & -> & ->).
       change (16 <= x < 16 + 16 -> ~ (98304 <= x < 131400 + 8 + 8*0 \/ 128 <= x < 128 + 24) /\
         ~ (98304 <= x < 131400 + 8 \/ 128 <= x < 128 + 24)). lia.
+  - intros n ((g & b & d & [E|[E|[]]] & B & I) & _ & h & Found); [discriminate|injection E as <-].
+    destruct B as [<-|[]]. destruct I as [Eq|[]]. injection Eq as <- <-. discriminate.
   - intros v t m (Mark & Regions & Array & Hist) Change. split; [|reflexivity]. split.
     { unfold accessible in *. rewrite all_mapped_spec in Mark |- *. intros i I. cbn in I.
       rewrite (proj2 (Change (32+i) ltac:(change (~ (98304 <= 32+i < 131400 \/ 128+16 <= 32+i < 128+24)); lia))). now apply Mark. }

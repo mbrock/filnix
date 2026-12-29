@@ -170,7 +170,9 @@ Example free_environment : exists ge,
 Proof.
   exists (mkGenv SelectRuntime.ArenaEntry.md [] InterpRuntime.free).
   split; [exact SelectRuntime.arena_honest|]. split; [exact SelectRuntime.arena_ready|].
-  split; [apply function_environment|apply reference_free]. split; [reflexivity|].
+  split; [apply function_environment|apply reference_free].
+  { intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[]]. contradiction. }
+  split; [reflexivity|].
   split; [contradiction|]. intros x m r m' Bytes Free. unfold LocatedMemory.canonical_memory.
   rewrite (proj1 (InterpRuntime.retention _ _ _ _ Free)). exact Bytes.
 Qed.

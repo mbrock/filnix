@@ -861,6 +861,7 @@ Record ready (w : world) md c : Prop := {
   (** This theorem excludes a call made from inside a global initializer. *)
   initial_generation : lock_state w (bytes (call_machine c)) (tls (call_machine c)) = released;
   initial_data : data_tables w md c;
+  initial_functions : forall n, local_value md n -> exists b, function_lower w n = Some b;
   private_stable : forall v t m, represents_memory w v m -> private_change (call_machine c) v t ->
     represents_memory w t m /\
     lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
@@ -1420,6 +1421,7 @@ Proof.
   - split; intros b obj Bad; discriminate.
   - reflexivity.
   - split; [intros n lk a items link flags [Bad|[]]; discriminate|intros; discriminate].
+  - intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[]]. contradiction.
   - intros v t mem Old Change. split; [|reflexivity]. eapply arena_private; [|exact Old|exact Change].
     change (above_arena s). unfold above_arena,stack_slack. lia.
   - intros v t mem K ro arrays b obj a z value Old _ _ Found _ Lo Hi Map Write.
