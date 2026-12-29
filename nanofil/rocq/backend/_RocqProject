@@ -1196,6 +1196,8 @@ SelectFramed.v
 SelectFramedExample.v
 SelectFramedCall.v
 SelectFreedExample.v
+SelectContext.v
+SelectAdmission.v
 SelectScalar.v
 SelectSuspended.v
 SelectLiveness.v
