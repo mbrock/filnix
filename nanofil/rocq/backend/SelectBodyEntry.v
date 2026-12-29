@@ -26,7 +26,7 @@ Definition body_ok f pl rc :=
   match fn_blocks f, local_objects f, pl_return pl, body_image f pl rc,
         shim_regs (private_body f) Original (shim f pl rc) with
   | mkBlock _ [] _ _ :: _, [], Registers, Some im, Some rs =>
-      variadic_func f && Nat.leb (List.length (Abi.fast_params (fn_params f))) 4 &&
+      variadic_func f &&
       (0 <=? depth rc) && fits_signed S32 (depth rc) && (0 <=? stack_words (private_body f)) &&
       free_homes rc (allocated_placement f pl rc) && saved_image rc im && origin_image f rc im &&
       SelectMapEntry.check_entry_slots rc pl im (SelectRetained.body_sources f) &&
@@ -47,6 +47,6 @@ Proof.
   unfold body_ok. destruct (fn_blocks f) as [|[n [|ph ps] ins j] bs]; try discriminate.
   destruct (local_objects f), (pl_return pl), (body_image f pl rc) as [im|],
     (shim_regs _ _ _) as [rs|]; try discriminate.
-  rewrite !andb_true_iff,!Z.leb_le. intros [[[[[[[[[[Var _] Pos] Fits] Words] Free] Saved] Origin] Slots] Params] Test].
+  rewrite !andb_true_iff,!Z.leb_le. intros [[[[[[[[[Var Pos] Fits] Words] Free] Saved] Origin] Slots] Params] Test].
   do 4 eexists. repeat split; assumption.
 Qed.

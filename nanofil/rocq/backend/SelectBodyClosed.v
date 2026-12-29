@@ -15,9 +15,17 @@ Definition consume := ir_fn{ "local" "consume"(P %"list") -> (RClass P) {
     %"a" : L = VaArg %"list";
     %"b" : P = VaArg %"list" => ret %"b"
 } }.
+
+(** Five pointers occupy ten words. The adapter puts the last three
+    pointers and the hidden [[snapshot]] pointer on the stack. *)
+Definition five := ir_fn{ "local" "five"(P %"a", P %"b", P %"c", P %"d", P %"e") -> (RClass P) {
+  @"entry": %"cursor" : P = VaArgs #40;
+    %"q" : A = (Check 0 8 Write 8) %"a";
+    (RawStorePointer 0 (Tmp (TAtom "cursor")) (Tmp (TAtom "q")) Validate.store_effects) => ret %"e"
+} }.
 Definition unused := [IFunc ir_fn{ "export" "main"(L %"x") -> (RClass L) {
   @"entry": => ret %"x"
-} }; IFunc consume].
+} }; IFunc five].
 Definition output := Eval vm_compute in
   match force_pieces (module_code_allocated unused) with Some os => os | None => [] end.
 
