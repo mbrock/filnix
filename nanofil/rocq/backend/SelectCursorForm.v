@@ -13,9 +13,11 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Definition source_ok x n := SelectInvoke.no_local_objects (fn x) && kept x n && temp x n P &&
+Definition cursor_home x n := kept x n && temp x n P &&
   match locate (context x) (Tmp n), slot (rc_cx (context x)) (KLower (KTmp n)) with
   | Some _,Some _ => true | _,_ => false end.
+
+Definition source_ok x n := SelectInvoke.no_local_objects (fn x) && cursor_home x n.
 
 Definition cursor_op actions := match actions with
   | [ASnapshotCursor off d] => Some (Let d P VaArgs [Const off])
@@ -68,9 +70,12 @@ Proof.
     try discriminate; now rewrite <- First.
 Qed.
 
+(** Taking the address of the [[snapshot]] needs no helper call.
+    A function with locals can reach this arm in the selection proof
+    only once we admit variadic entries with locals. *)
 Definition fam_snapshot x := match action x with
   | Instruction _ _ _ (EPlain _ (PAbi [ASnapshotCursor _ d])) =>
-      source_ok x va_snapshot && result_ok x d && forallb (uninterrupted runtime_name) (emitted x)
+      cursor_home x va_snapshot && result_ok x d && forallb (uninterrupted runtime_name) (emitted x)
   | _ => false end.
 
 Definition fam_consume x := match action x with

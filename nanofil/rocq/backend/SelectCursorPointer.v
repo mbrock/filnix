@@ -78,7 +78,7 @@ Proof.
       (aux_at next addr) Valid X Dest _ Stable eq_refl Trail Regions _ Save ltac:(cbn [List.length]; apply Open; lia) _).
     + destruct Frame; now constructor.
     + intros final Wrote. rewrite Value in Wrote. exact (SelectCursorStep.advanced md ge f st locals cs b d q P _ j m fuel p Word t final _ _ Get Wrote).
-    + intros final r dest last D More Active M Private Update. rewrite Reg,C in Update.
+    + intros final r dest last D More Active M Private Update _. rewrite Reg,C in Update.
       assert (Local : local_path ge lo [d] l last).
       { eapply rt_trans; [exact (local_locations ge lo [d] f st locals cs b lead seq j m fuel Lead)|exact More]. }
       destruct (carry_path _ _ _ _ _ _ _ Valid Plain Reads Env Ready Path Local) as (_ & _ & Carry).

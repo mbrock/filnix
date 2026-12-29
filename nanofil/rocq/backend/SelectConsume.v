@@ -39,9 +39,9 @@ Proof.
   intros Honest Built Labels x c l pc u Ok Site Cut Machine Inv.
   destruct (consume_shape _ Ok) as (ord & eb & pos & idx & k & q & n & d & Act & Source & Check & No & Dest).
   pose proof (proj1 Site) as X. destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
-  unfold source_ok in Source. rewrite !andb_true_iff in Source. destruct Source as [[[Empty Kept] Kind] Loc].
+  unfold source_ok,cursor_home in Source. rewrite !andb_true_iff in Source. destruct Source as [Empty [[Kept Kind] Loc]].
   unfold SelectInvoke.no_local_objects in Empty. destruct (local_objects _) eqn:Objects; [|discriminate].
-  refine (window_at w md os a ge hs x c l pc u _ _ _ _ _ (Let d k VaArg [Tmp q]) Built Objects Act eq_refl No Site Inv _).
+  refine (window_at w md os a ge hs x c l pc u _ _ _ _ _ (Let d k VaArg [Tmp q]) Built Act eq_refl No Site Inv _).
   intros s st locals cs b lead trail rest j m fuel Eq Lead Trail Control Frame Here Open Exit. subst l.
   destruct Inv as [Ready Outside Origin Path Replay Map Phase Roots (Valid & Plain & Reads & Env)].
   destruct Roots as (K & ro & arr & Heap & Exclude & (Live & Retained & Homes) & Parents & Scanned & Free).
@@ -123,7 +123,7 @@ Proof.
         Valid Plain Reads Env Honest Ready Path X Dest Objects Lead Trail Word Allowed Cap KeptBase AX DX Get Regions Back Active World Demands Wait Scan Unlock Labels Lines
         ltac:(intros; apply Open; lia) _).
       intros out r last Local. replace (S (pc + List.length prefix) + 13)%nat with (pc + (List.length prefix + S 13))%nat by lia.
-      exact (Exit out r next Local). }
+      intros Final Backed. exact (Exit out r next Local Final Backed (fun Has => False_rect _ (Has Objects))). }
     all: subst k; subst n; assert (Len : List.length tail = 2%nat) by
       (unfold tail,rva_arg_load,rstore_key,slot_store,with_slot; unfold has_location in Place; fold rc in Place;
         destruct (nm_find d (rc_reg rc)); [reflexivity|destruct (slot (rc_cx rc) (KTmp d)); [reflexivity|discriminate]]).
@@ -132,5 +132,5 @@ Proof.
         Valid Plain Reads Env Honest Ready Path Control X ltac:(auto) Temp Keep Wide Place Objects Lead Trail Word Allowed Cap KeptBase AX Get Regions Back Active World Demands Wait Scan Unlock Lines
         ltac:(apply Open; lia) _).
     all: intros out r last Local; replace (S (S (S (pc + List.length prefix)))) with (pc + (List.length prefix + S 2))%nat by lia;
-      exact (Exit out r next Local).
+      intros Final Backed; exact (Exit out r next Local Final Backed (fun Has => False_rect _ (Has Objects))).
 Qed.

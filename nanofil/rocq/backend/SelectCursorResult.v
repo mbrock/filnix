@@ -85,6 +85,7 @@ Lemma write_pair x c s st src current locals cs b lead trail rest j m next fuel 
   (forall out z dest, let last := cursor f out locals cs b rest j next fuel in
     pm_lower pm d = HSlot dest -> local_path ge lo [d] l last -> active md s last z ->
     mapped z = mapped u -> local_bytes s u z -> lower_update rc s u z current out dest (get_reg S64 RCX t) cap ->
+    untouched_words pm s u z ->
     run c (cuts os md (S (S pc))) last (S (S pc)) z) -> run c false l pc t.
 Proof.
   intros f rc pm i ins l physical v Valid X Dest Frame Same Lead Trail Regions Step Here Open Exit.
@@ -111,11 +112,12 @@ Proof.
   refine (save_pair a hs ge lo (cuts os md) _ c l pc t pm rc s current mid out d dest cap
     Member' LD Out Wide Slot (bounds_at _ _ _ _ _ _ _ _ Frame) (Slots dest (or_intror (conj eq_refl (eq_sym LD))))
     Current Address Word Root Cell Here Open _).
-  intros z Final M Local (Written & Cap & Away & Keep) _. exists last. split; [exact (local_run _ _ _ _ _ Reach)|].
-  apply (Exit _ _ dest LD Reach); [exists (lowered x),rc; auto|congruence| |].
+  intros z Final M Local (Written & Cap & Away & Keep) Words. exists last. split; [exact (local_run _ _ _ _ _ Reach)|].
+  apply (Exit _ _ dest LD Reach); [exists (lowered x),rc; auto|congruence| | |].
   - intros y Outside. rewrite <- Bytes. apply Local. unfold top_link in *. now rewrite Bytes.
   - split; [exact Written|]. split; [exact Cap|]. split.
     + intros e Ne Al Free. specialize (Away e Ne Al Free). unfold contents in *. now rewrite Bytes in Away.
     + intros e k Ne Al Read. specialize (Keep e k Ne Al Read). unfold contents in *. now rewrite Bytes in Keep.
+  - intros e Al Free. rewrite (Words e Al Free). unfold contents. now rewrite Bytes.
 Qed.
 End File.

@@ -27,7 +27,7 @@ Let rel := inv w md os a ge.
 Let run := segment FileCall.owned result a hs ge lo (cuts os md) (rep os md rel).
 
 Lemma window_at x c l pc u ord eb off idx actions i :
-  force_pieces (module_code_allocated md) = Some os -> local_objects (fn x) = [] ->
+  force_pieces (module_code_allocated md) = Some os ->
   action x = Instruction ord eb off (EPlain idx (PAbi actions)) -> cursor_op actions = Some i ->
   forallb (uninterrupted runtime_name) (emitted x) = true ->
   site os md x l pc -> rel c l pc u ->
@@ -39,10 +39,10 @@ Lemma window_at x c l pc u ord eb off idx actions i :
     (forall h, (pc < h < pc + List.length (emitted x))%nat -> cuts os md h = false) ->
     (forall out v next, let last := cursor (fn x) out locals cs b rest j next fuel in
       local_path ge lo (map fst (Validate.inst_temp_defs i)) l last -> active_frame w md os a c s last v ->
-      backed c v -> resident w md c last v -> run c (cuts os md (pc + List.length (emitted x))%nat)
+      backed c v -> SelectLocalState.live w md c last v -> resident w md c last v -> run c (cuts os md (pc + List.length (emitted x))%nat)
         last (pc + List.length (emitted x))%nat v) -> run c false l pc u) -> run c false l pc u.
 Proof.
-  intros Built EmptyLocals Act Op No (X & Fn & Listing & Match) Inv Body.
+  intros Built Act Op No (X & Fn & Listing & Match) Inv Body.
   assert (Empty : resumes os md x = []).
   { apply no_resumes. apply Forall_forall. intros line InL. apply forallb_forall with (x:=line) in No; [|exact InL].
     exact (uninterrupted_outside _ _ _ (fun name => runtime_external _ _ name Built) No). }
@@ -80,12 +80,11 @@ Proof.
     + unfold prepared_insts in *. now rewrite flat_map_app,Trail,Extra.
     + intros h Range. apply (window_interior os md x (start os x) h Built X (Nat.le_refl _)).
       unfold window. rewrite Empty,Nat.sub_diag. cbn [skipn find]. lia.
-    + intros out v next last Steps Frame Back Resident. rewrite End,Cut. apply leaf. split; [now apply Site'|].
+    + intros out v next last Steps Frame Back Alive Resident. rewrite End,Cut. apply leaf. split; [now apply Site'|].
       constructor; try assumption.
       * destruct Program as (V & Plain & Reads & Env). exact (proj1 (carry_path _ _ _ _ _ _ _ V Plain Reads Env Ready Path Steps)).
       * exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Steps).
       * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
-      * intros Has. exact (False_rect _ (Has EmptyLocals)).
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.

@@ -20,7 +20,7 @@ Local Open Scope Z_scope.
 
 Lemma snapshot_shape x : fam_snapshot x = true -> exists ord eb pos idx off d,
   action x = Instruction ord eb pos (EPlain idx (PAbi [ASnapshotCursor off d])) /\
-  source_ok x va_snapshot = true /\ result_ok x d = true /\ forallb (uninterrupted runtime_name) (emitted x) = true.
+  cursor_home x va_snapshot = true /\ result_ok x d = true /\ forallb (uninterrupted runtime_name) (emitted x) = true.
 Proof.
   unfold fam_snapshot. repeat match goal with |- (match ?v with _ => _ end) = _ -> _ => destruct v eqn:? end;
     try discriminate. rewrite !andb_true_iff. intros [[A B] C]. do 6 eexists. auto.
@@ -45,11 +45,10 @@ Proof.
   intros Honest Built x c l pc u Ok Site Cut _ Inv.
   destruct (snapshot_shape _ Ok) as (ord & eb & pos & idx & off & d & Act & Source & Dest & No).
   pose proof (proj1 Site) as X. destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
-  unfold source_ok in Source. rewrite !andb_true_iff in Source. destruct Source as [[[Empty Kept] Kind] Loc].
-  unfold SelectInvoke.no_local_objects in Empty. destruct (local_objects _) eqn:Objects; [|discriminate].
-  refine (window_at w md os a ge hs x c l pc u _ _ _ _ _ (Let d P VaArgs [Const off]) Built Objects Act eq_refl No Site Inv _).
+  unfold cursor_home in Source. rewrite !andb_true_iff in Source. destruct Source as [[Kept Kind] Loc].
+  refine (window_at w md os a ge hs x c l pc u _ _ _ _ _ (Let d P VaArgs [Const off]) Built Act eq_refl No Site Inv _).
   intros s st locals cs b lead trail rest j m fuel Eq Lead Trail Control Frame Here Open Exit. subst l.
-  destruct Inv as [Ready Outside Origin Path Replay Map Phase Roots (Valid & Plain & Reads & Env)].
+  destruct Inv as [Ready Outside Origin Path Replay Map Phase Roots (Valid & Plain & Reads & Env) Locals].
   destruct Roots as (K & ro & arr & Heap & Exclude & (Live & Retained & Homes) & Parents & Scanned & Free).
   set (seq := Let d P VaArgs [Const off] :: trail ++ rest) in *.
   set (l := cursor (fn x) st locals cs b (lead ++ seq) j m fuel) in *.
@@ -93,19 +92,32 @@ Proof.
   refine (write_pair w md os a ge hs x c s st [Const off] st locals cs b lead trail rest j m m fuel VaArgs d _ u t cap
     Valid X Dest Frame Same Lead Trail eq_refl _ Tail ltac:(apply Open; lia) _).
   - intros out Write. rewrite Value in Write. exact (address md ge _ _ _ _ _ _ _ _ _ _ _ _ _ Word Write).
-  - intros out v dest last LD More State M Local Update. rewrite Lower in Update.
+  - intros out v dest last LD More State M Local Update Words. rewrite Lower in Update.
     destruct (carry_path _ _ _ _ _ _ _ Valid Plain Reads Env Ready Path More) as (_ & _ & Carry).
     destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Link & _ & History).
     destruct (pair_frame w md os a c s (fn x) st st out locals cs b (lead ++ seq) rest j m fuel u v K K ro arr dest lw cap _ _
       Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Ready Frame Plan Ctx Live Parents Free State M Local
-      (fun _ H => H) Heap Root Update (or_introl Objects)) as [Frame' (H & Active & Susp)].
+      (fun _ H => H) Heap Root Update (or_intror (conj
+        (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ u _ _ Frame Locals ltac:(discriminate) Plan Ctx ltac:(intros ? ? ? ?; reflexivity)) Words))) as [Frame' (H & Active & Susp)].
     + intros n h' Class Need SlotN Ne. assert (Other : ~ In n [d]).
       { intros [E|[]]. subst n. change (pm_lower pm d = HSlot dest) in LD. change (pm_lower pm d = HSlot h') in SlotN. congruence. }
       destruct (Carry n Need Class Other h' SlotN) as [Old _].
       split; [exact Old|exact (needed_pointer _ _ _ _ _ _ _ Valid Plain Env Ready Link History Class Old)].
     + replace (S (S (pc + List.length prefix))) with (pc + (List.length prefix + 2))%nat by lia.
-      apply (Exit out v m More Frame'); [unfold backed; now rewrite M|]. exists K,ro,arr. split; [exact H|].
-      split; [apply empty_locals; exact Objects|]. split; [|exact Susp].
+      apply (Exit out v m More Frame'); [unfold backed; now rewrite M| |].
+      { eapply SelectLocalKeep.private_live; [exact Locals| |exact (area _ _ _ _ _ _ _ _ Frame)|discriminate|discriminate|reflexivity|reflexivity|reflexivity|].
+        - intro Top. change (cs = []) in Top. pose proof (continuation _ _ _ _ _ _ _ _ Frame) as Cont. subst cs. exact Cont.
+        - split; [reflexivity|]. split; [|exact Words]. symmetry.
+          change (SelectLocalPrefix.declarations (lead ++ seq) = SelectLocalPrefix.declarations rest).
+          rewrite (skip_declarations _ _ Lead). exact (skip_declarations _ _ Trail). }
+      exists K,ro,arr. split; [exact H|]. split.
+      { split; [exact (proj1 Exclude)|].
+        eapply SelectAuxCut.result_homes; [exact Frame|exact Locals|exact Plan|exact Ctx|exact (proj2 Exclude)|
+          reflexivity|reflexivity|reflexivity| |exact Words|].
+        - intros ? ? ? ?. reflexivity.
+        - intros lw' cap' Old. eapply home_change; [exact Old|reflexivity|auto|auto|].
+          intros y Y. destruct (metadata_at _ _ _ _ _ _ _ _ Heap y Y), (metadata_at _ _ _ _ _ _ _ _ H y Y). split; congruence. }
+      split; [|exact Susp].
       split; [exact Active|]. eapply SelectForwardKeep.keep; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Path|
         exact More|exact (fun _ H => H)|exact Live|exact Retained|exact Homes|].
       exact (held_update w md K m ro s u v (fn x) st out dest lw cap rc d last
