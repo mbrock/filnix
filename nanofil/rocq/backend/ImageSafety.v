@@ -22,22 +22,25 @@ Variable base : world.
 Variable L : LinkedIR.links.
 Variable start : id.
 Variable first : function_call.
-Let holds := point files locate units relocate base L first.
+Section Scope.
+Variable scope : id -> bool.
+Let holds := scoped_point files locate units relocate base L first scope.
 Let live := ImageHistory.stack files locate units relocate base L start first holds.
 
-Lemma execution : (forall i, built (files i)) -> LinkedRows.environments L -> placed files locate units relocate ->
-  image_linked files locate units relocate -> direct_services files locate base -> image_links files locate units relocate base L ->
+Lemma execution : closed_scope files locate units start scope ->
+  (forall i, scope i = true -> built (files i)) -> LinkedRows.environments L -> placed files locate units relocate ->
+  image_linked files locate units relocate -> direct_services_on files locate base scope -> image_links_on files locate units relocate base L scope ->
   entry files locate relocate base start first -> locate (SelectReturn.caller_pc (call_machine first)) = None ->
-  (forall i D c, entry files locate relocate (rebind base D) i c ->
+  (forall i D c, scope i = true -> entry files locate relocate (rebind base D) i c ->
     ImageEnter.called files locate units relocate base L start first i D c -> exists inv, cuts files locate units relocate base L i D c inv) ->
   forall log i p u, reaches files locate relocate start first log i p u -> live log i p u.
 Proof.
-  intros Good Envs Place Linked Services Links Entry Outside Select log i p u Run.
+  intros Closed Good Envs Place Linked Services Links Entry Outside Select log i p u Run.
   induction Run as [p Label|log i p u name Run IH Label|log i p u op suf args h j q change v Run IH At Step].
   - constructor.
     + do 4 eexists. apply initial.
     + intros rest caller D c Why. inversion Why; subst rest caller D c.
-      apply (ImageEnter.begin files locate units relocate base L start first Select); [| | |exact Label].
+      apply (ImageEnter.begin files locate units relocate base L start first scope Select); [exact (proj1 Closed)| | | |exact Label].
       * destruct base. exact Entry.
       * exists [],[],p. split; [now apply begin_at|]. split; [exact Label|apply initial].
       * intros x t o m -> _. rewrite Outside. now split.
@@ -45,7 +48,7 @@ Proof.
   - assert (Replay : replay files locate relocate i p u i (S p) u).
     { intros s a history n Reach Depth. exists history. split; [eapply skip; eassumption|exact Depth]. }
     eapply advance; [exact IH|exact Replay|]. inversion IH as [???? _ Cover _]; subst.
-    intros rest caller D c Why. eapply move; [exact (Cover _ _ _ _ Why)|exact Replay|]. left. exists name. now split.
+    intros rest caller D c Why. split; [exact (proj1 (Cover _ _ _ _ Why))|]. eapply move; [exact (proj2 (Cover _ _ _ _ Why))|exact Replay|]. left. exists name. now split.
   - pose proof IH as Before. inversion IH as [???? Seen Cover Resume]; subst.
     destruct (event_of files locate relocate _ _ _ _ _ _ _ _ _ Step) as [[Eq Evt]|[Evt|Evt]]; subst change.
     1: subst j.
@@ -53,15 +56,15 @@ Proof.
       { intros s a history n Reach Depth. exists history. split; [|exact Depth].
         exact (execute files locate relocate s a history i p u op suf args h i q None v Reach At Step). }
       eapply advance; [exact Before|exact Replay|]. intros rest caller D c Why.
-      eapply move; [exact (Cover _ _ _ _ Why)|exact Replay|]. right. now exists op,suf,args,h.
+      split; [exact (proj1 (Cover _ _ _ _ Why))|]. eapply move; [exact (proj2 (Cover _ _ _ _ Why))|exact Replay|]. right. now exists op,suf,args,h.
     + eapply ImageHistory.enter; [exact Before|exact At|exact Step| |].
-      * exact (ImagePush.chosen files locate units relocate base L start first Good Place Linked Links _ _ _ _ _ _ _ _ _ Cover At Step).
-      * exact (ImageEnter.every files locate units relocate base L start first Good Place Linked Links Envs Services Select
+      * exact (ImagePush.chosen files locate units relocate base L start first scope Good Place Linked Links _ _ _ _ _ _ _ _ _ Cover At Step).
+      * exact (ImageEnter.every files locate units relocate base L start first scope Good Place Linked Links Envs Services Closed Select
           _ _ _ _ _ _ _ _ _ Cover At Step
           (execute files locate relocate start first log i p u op suf args h j q (Some (into i p u j q)) v Run At Step)).
     + apply Resume; [unfold same; intros; reflexivity| |].
       * intros rest caller D c Why.
-        destruct (observe _ _ _ _ _ _ _ _ _ _ _ _ _ _ (Cover _ _ _ _ Why)) as (_ & _ & _ & Back & _).
+        destruct (observe _ _ _ _ _ _ _ _ _ _ _ _ _ _ (proj2 (Cover _ _ _ _ Why))) as (_ & _ & _ & Back & _).
         exact (Back _ _ _ _ _ _ _ At Step).
       * intros s a history n Reach Depth. exists (back i j q v :: history). split.
         -- exact (execute files locate relocate s a history i p u op suf args h j q (Some (back i j q v)) v Reach At Step).
@@ -74,6 +77,41 @@ Qed.
     scope, under the image's choice of local and foreign calls. Those
     rows contain the access checks. The theorem below adds only the
     bookkeeping across files. *)
+Definition rows_on := closed_scope files locate units start scope ->
+  forall (Linked : image_linked files locate units relocate) (Services : direct_services_on files locate base scope),
+  (forall i, scope i = true -> built (files i)) -> (forall i, scope i = true -> needs_dynamic (program (files i)) = false) ->
+  LinkedRows.environments L -> placed files locate units relocate -> external_free_on files locate units scope ->
+  external_data_on files locate scope -> image_links_on files locate units relocate base L scope ->
+  forall i D c (InScope : scope i = true), let A := files i in let w := rebind base D in entry files locate relocate w i c ->
+    ImageEnter.called files locate units relocate base L start first i D c ->
+    supplied (LinkedIR.E_link L) w (program A) (env A) (rt A) c (addr A)
+      (mode files locate units relocate base L i D Linked (Services i InScope)).
+
+Theorem safe_on : rows_on -> image_safety_on files locate units relocate base L start first scope.
+Proof.
+  intros Rows Closed Good Static Envs Place Linked Free Data Services Links Entry Outside log i p u Run A.
+  assert (Select : forall j D c, scope j = true -> entry files locate relocate (rebind base D) j c ->
+      ImageEnter.called files locate units relocate base L start first j D c ->
+      exists inv, cuts files locate units relocate base L j D c inv).
+  { intros j D c InScope Start Called. specialize (Rows Closed Linked Services Good Static Envs Place Free Data Links j D c InScope Start Called).
+    destruct Start as (Honest & Ready & External & Sites). pose proof (Good j InScope) as (Valid & _ & Built & Env).
+    destruct (start_file _ _ _ _ _ _ _ _ _ Rows Valid Built Env Honest Ready External
+      (ImagePolicy.sites files locate relocate (rebind base D) j c Sites)) as (cut & state & Seed & Restart).
+    exists (ImageArms.inv files locate units relocate base L j D c cut state). split.
+    - apply ImageArms.direct; [exact Restart|exact (ImageRoutes.redirect files locate units relocate j Linked)].
+    - split; [now apply ImageArms.thunk|]. split; [now apply ImageArms.getter|]. split.
+      + apply ImageArms.inside; [exact Restart|exact (Good j InScope)|exact Ready|exact Seed].
+      + now apply ImageArms.transfer. }
+  pose proof (execution Closed Good Envs Place Linked Services Links Entry Outside Select _ _ _ _ Run) as Stack.
+  inversion Stack as [???? Seen Cover _]; subst. pose proof Seen as (r & a & d & f & Why).
+  destruct (observe _ _ _ _ _ _ _ _ _ _ _ _ _ _ (proj2 (Cover _ _ _ _ Why))) as (Rec & Prog & _).
+  split; [exact Rec|]. split; [exact Prog|]. split; [exact Seen|]. intros rest caller D c Account.
+  exact (proj2 (proj2 (observe _ _ _ _ _ _ _ _ _ _ _ _ _ _ (proj2 (Cover _ _ _ _ Account))))).
+Qed.
+End Scope.
+
+(** Taking every file includes every possible callee. The caller then
+    needs no separate proof that the set is closed. *)
 Definition rows := forall (Linked : image_linked files locate units relocate) (Services : direct_services files locate base),
   (forall i, built (files i)) -> (forall i, needs_dynamic (program (files i)) = false) ->
   LinkedRows.environments L -> placed files locate units relocate -> external_free files locate units ->
@@ -81,27 +119,16 @@ Definition rows := forall (Linked : image_linked files locate units relocate) (S
   forall i D c, let A := files i in let w := rebind base D in entry files locate relocate w i c ->
     ImageEnter.called files locate units relocate base L start first i D c ->
     supplied (LinkedIR.E_link L) w (program A) (env A) (rt A) c (addr A)
-      (mode files locate units relocate base L i D Linked Services).
+      (mode files locate units relocate base L i D Linked (Services i)).
 
 Theorem safe : rows -> image_safety files locate units relocate base L start first.
 Proof.
-  intros Rows Good Static Envs Place Linked Free Data Services Links Entry Outside log i p u Run A.
-  assert (Select : forall j D c, entry files locate relocate (rebind base D) j c ->
-      ImageEnter.called files locate units relocate base L start first j D c ->
-      exists inv, cuts files locate units relocate base L j D c inv).
-  { intros j D c Start Called. specialize (Rows Linked Services Good Static Envs Place Free Data Links j D c Start Called).
-    destruct Start as (Honest & Ready & External & Sites). pose proof (Good j) as (Valid & _ & Built & Env).
-    destruct (start_file _ _ _ _ _ _ _ _ _ Rows Valid Built Env Honest Ready External
-      (ImagePolicy.sites files locate relocate (rebind base D) j c Sites)) as (cut & state & Seed & Restart).
-    exists (ImageArms.inv files locate units relocate base L j D c cut state). split.
-    - apply ImageArms.direct; [exact Restart|exact (ImageRoutes.redirect files locate units relocate j Linked)].
-    - split; [now apply ImageArms.thunk|]. split; [now apply ImageArms.getter|]. split.
-      + apply ImageArms.inside; [exact Restart|apply Good|exact Ready|exact Seed].
-      + now apply ImageArms.transfer. }
-  pose proof (execution Good Envs Place Linked Services Links Entry Outside Select _ _ _ _ Run) as Stack.
-  inversion Stack as [???? Seen Cover _]; subst. pose proof Seen as (r & a & d & f & Why).
-  destruct (observe _ _ _ _ _ _ _ _ _ _ _ _ _ _ (Cover _ _ _ _ Why)) as (Rec & Prog & _).
-  split; [exact Rec|]. split; [exact Prog|]. split; [exact Seen|]. intros rest caller D c Account.
-  exact (proj2 (proj2 (observe _ _ _ _ _ _ _ _ _ _ _ _ _ _ (Cover _ _ _ _ Account)))).
+  intros Rows Good Static Envs Place Linked Free Data Services Links.
+  refine (safe_on (fun _ => true) _ _ (fun i _ => Good i) (fun i _ => Static i) Envs Place Linked
+    (fun i _ => Free i) (fun i _ => Data i) (fun i _ => Services i) (fun i _ => Links i)).
+  - intros _ Link Service Build Fixed Env Layout Release Values Calls i D c InScope.
+    exact (Rows Link (fun j => Service j InScope) (fun j => Build j InScope) (fun j => Fixed j InScope)
+      Env Layout (fun j => Release j InScope) (fun j => Values j InScope) (fun j => Calls j InScope) i D c).
+  - repeat split; reflexivity.
 Qed.
 End Image.

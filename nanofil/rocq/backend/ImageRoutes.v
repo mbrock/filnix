@@ -35,14 +35,14 @@ Proof.
   destruct (Fin.eq_dec i k); [contradiction|reflexivity].
 Qed.
 
-Lemma runtime : direct_services files locate base -> forall p name u,
+Lemma runtime : services_at files locate base i -> forall p name u,
   nth_error (code A) p = Some (ins0 "call" [plt name]) -> label_pc (code A) name = None ->
   SelectExternal.runtime_name name = true -> leaves files locate relocate i (ins0 "call" [plt name]) u = false.
 Proof.
   intros Services p name u At NoLabel Runtime.
   destruct (proj1 Linked i name) as [(j & q & (_ & _ & [a [_ [_ Label]]] & _) & _)|[_ Link]].
   { unfold A in NoLabel. congruence. }
-  destruct (Services i _ name (nth_error_In _ _ At) NoLabel eq_refl) as [Outside|(j & q & n & Eq & _)].
+  destruct (Services _ name (nth_error_In _ _ At) NoLabel eq_refl) as [Outside|(j & q & n & Eq & _)].
   2: { subst name. discriminate Runtime. }
   unfold leaves,foreign,destination,file_decode. fold A.
   change (local_call (code A) (ins0 "call" [plt name]) = None) in NoLabel. rewrite NoLabel.

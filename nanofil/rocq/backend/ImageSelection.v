@@ -44,7 +44,7 @@ Variable i : id.
 Variable D : footprint.
 Variable c : function_call.
 Hypothesis Linked : image_linked files locate unit_of relocate.
-Hypothesis Services : direct_services files locate base.
+Hypothesis Services : services_at files locate base i.
 Let A := files i.
 Let w := rebind base D.
 Let E := LinkedIR.E_link L.

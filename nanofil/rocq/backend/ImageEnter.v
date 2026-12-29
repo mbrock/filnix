@@ -22,14 +22,16 @@ Variable base : world.
 Variable L : LinkedIR.links.
 Variable start : id.
 Variable first : function_call.
-Let holds := point files locate units relocate base L first.
+Variable scope : id -> bool.
+Let holds := scoped_point files locate units relocate base L first scope.
 Let all := covers files locate units base L start first holds.
-Hypothesis Good : forall i, built (files i).
+Hypothesis Good : forall i, scope i = true -> built (files i).
 Hypothesis Place : placed files locate units relocate.
 Hypothesis Linked : image_linked files locate units relocate.
-Hypothesis Links : image_links files locate units relocate base L.
+Hypothesis Links : image_links_on files locate units relocate base L scope.
 Hypothesis Envs : LinkedRows.environments L.
-Hypothesis Services : direct_services files locate base.
+Hypothesis Services : direct_services_on files locate base scope.
+Hypothesis Closed : closed_scope files locate units start scope.
 (** A file may export functions that this program never calls. We
     ask for their instruction proofs only when the processor reaches
     their entry with a matching account of the arguments. *)
@@ -38,20 +40,21 @@ Definition called i D c := exists log rest p,
   label_pc (code (files i)) (call_label c) = Some p /\
   explains files locate units base L start first log rest i i D c.
 
-Hypothesis Select : forall i D c, entry files locate relocate (rebind base D) i c -> called i D c ->
+Hypothesis Select : forall i D c, scope i = true -> entry files locate relocate (rebind base D) i c -> called i D c ->
   exists inv, cuts files locate units relocate base L i D c inv.
 
-Lemma begin rest i D c p : entry files locate relocate (rebind base D) i c -> called i D c ->
+Lemma begin rest i D c p : scope i = true -> entry files locate relocate (rebind base D) i c -> called i D c ->
   finish files locate base L first rest i D c -> label_pc (code (files i)) (call_label c) = Some p ->
   holds rest i i D c p (call_machine c).
 Proof.
-  intros Entry Called End Label. left. split; [reflexivity|]. split; [exact Entry|]. split; [exact End|].
-  destruct (Select _ _ _ Entry Called) as [inv Cuts]. exists inv. split; [exact Cuts|].
+  intros InScope Entry Called End Label. split; [exact InScope|].
+  left. split; [reflexivity|]. split; [exact Entry|]. split; [exact End|].
+  destruct (Select _ _ _ InScope Entry Called) as [inv Cuts]. exists inv. split; [exact Cuts|].
   destruct Cuts as (_ & _ & _ & [Init _] & _). split; [now apply Init|].
   exists []. split; [now apply begin_at|constructor].
 Qed.
 
-Lemma visitor rest i D c p u l j q n receive inv :
+Lemma visitor rest i D c p u l j q n receive inv : scope i = true ->
   entry files locate relocate (rebind base D) i c -> cuts files locate units relocate base L i D c inv ->
   active files locate relocate i c inv p u -> nth_error (code (files i)) p = Some l ->
   foreign files locate relocate i l u = Some (j,q) -> unique_line files locate i (S p) ->
@@ -59,16 +62,17 @@ Lemma visitor rest i D c p u l j q n receive inv :
   getter_request files (rebind base D) i j n u receive ->
   holds (Suspend i (S p) D c receive :: rest) j i D c q (push_address u (address_of (addr (files i)) (S p))).
 Proof.
-  intros Entry (_ & _ & _ & [_ Inside] & Transfer) Active At Away Unique Route Form Request.
+  intros InScope Entry (_ & _ & _ & [_ Inside] & Transfer) Active At Away Unique Route Form Request.
+  pose proof (proj2 (proj2 Closed i InScope) _ _ _ Route) as ThereIn. split; [exact ThereIn|].
   destruct (Inside _ _ Active) as (_ & _ & (ir & Reach & _) & _).
   destruct (Transfer _ _ _ _ _ Active At Away) as (Room & accept & Offer & _).
   destruct Offer as [s k r site b xs m F thread D' Over Ask|
     line name k r b m answer Local Getter Actual Target Align Limit Low High Import Lower Mem Chosen|]; [| |discriminate].
   - destruct Ask as (_ & _ & _ & _ & _ & sig & _). destruct sig as [sig [_ [-> _]]]. discriminate.
   - rewrite Away in Actual. injection Actual as J Q. subst k r.
-    destruct (Services i _ _ (nth_error_In _ _ At) Local Getter) as [Outside|(k & r & z & Eq & R & Binding)].
+    destruct (Services i InScope _ _ (nth_error_In _ _ At) Local Getter) as [Outside|(k & r & z & Eq & R & Binding)].
     { destruct Target as (_ & _ & x & Symbol & Hit). rewrite (Outside x Symbol) in Hit. discriminate. }
-    destruct (Links i D c Entry) as (_ & _ & _ & _ & _ & Honest & _).
+    destruct (Links i InScope D c Entry) as (_ & _ & _ & _ & _ & Honest & _).
     pose proof (Honest _ _ _ R Binding) as Runtime.
     destruct R as (_ & _ & a & Sym & Hit). rewrite <- Eq in Sym.
     pose proof Target as (_ & _ & x & Symbol & There). rewrite Symbol in Sym. inversion Sym; subst a.
@@ -76,7 +80,7 @@ Proof.
     assert (Bind : getter_binding files (rebind base D) i j name).
     { inversion Chosen; subst. split; [assumption|]. split; [assumption|]. split; [assumption|].
       exists b. split; [exact Lower|exact (proj1 (linked_functions _ _ Runtime _ _ Lower))]. }
-    destruct (ImageGetter.getter files locate relocate base i D c j q name p u m answer (Good j) Runtime
+    destruct (ImageGetter.getter files locate relocate base i D c j q name p u m answer (Good j ThereIn) Runtime
       (proj1 (proj2 Entry)) Target Bind Mem Chosen Unique Room Align Limit Low High) as (state & Here & All).
     assert (Same : forall v, answer v -> receive v).
     { rewrite Getter in Form. injection Form as Text. destruct Chosen as [y _ _ Y]. destruct Request as [z' _ _ Z].
@@ -107,16 +111,16 @@ Proof.
   unfold holds. inversion Why as [|log' tail src old origin pc t dst r site b xs m F thread D' name A B W K C Parent Over Ask Target|
     log' tail src old origin pc t dst r site b xs m F thread D' A B W K C R Parent Ask Target Label|
     log' tail src old origin pc t dst r n receive line Parent Route Here Form Request|]; subst caller D c; subst.
-  all: destruct (Cover _ _ _ _ Parent) as [(_ & Entry & End & inv & Cuts & Active)|[_ [state [Start All]]]];
+  all: destruct (Cover _ _ _ _ Parent) as [InScope [(_ & Entry & End & inv & Cuts & Active)|[_ [state [Start All]]]]];
     [|destruct (All _ _ Start) as (_ & _ & _ & _ & Run);
       destruct (Run _ _ _ _ At Step) as [(k' & Eq & _)|(k' & r' & Eq & _)]; discriminate].
   all: pose proof Cuts as (Direct & Thunk & Getter & Inside & Transfer);
-    pose proof (conj Place (conj Links Entry)) as Admit;
-    pose proof (StructureCheck.unique files locate units relocate base L i old origin Good Admit Linked inv Direct Getter Thunk
+    pose proof (conj Place (conj (Links i InScope) Entry)) as Admit;
+    pose proof (StructureCheck.unique files locate units relocate base L i old origin (Good i InScope) Admit Linked inv Direct Getter Thunk
       p u l h j q _ Active At Step) as Unique.
   - destruct (ImageAdmission.direct files locate units relocate base L i old origin Admit _ _ _ _ _ _ _ _ _ _ _ _ Unique Ask Over)
       as (_ & _ & Child).
-    apply begin; [exact Child| | |exact (proj2 (proj2 Target))].
+    apply begin; [exact (proj1 (proj2 Closed i InScope) _ _ _ Over)|exact Child| | |exact (proj2 (proj2 Target))].
     { do 3 eexists. split; [exact Reach|]. split; [exact (proj2 (proj2 Target))|exact Why]. }
     intros x y o before Pc Result.
     destruct (ImageAdmission.direct_return files locate units relocate base L i old origin Envs Admit _ _ _ _ _ _ _ _ _ _ _ _
@@ -126,7 +130,11 @@ Proof.
     pose proof (ImagePush.indirect files locate relocate i u j q Away) as Hit.
     destruct (ImageAdmission.thunk files locate units relocate base L i old origin Admit _ _ _ _ _ _ _ _ _ _ _ Unique Ask Hit)
       as (_ & _ & Child).
-    apply begin; [exact Child| | |exact Label].
+    apply begin; [|exact Child| | |exact Label].
+    { destruct (Links i InScope old origin Entry) as (_ & _ & _ & _ & _ & _ & Route).
+      destruct (Route _ _ _ _ _ _ _ _ _ Ask) as [(k & r & _ & Found & _ & _ & _ & _ & _ & _ & _ & t & GetterAt)|(_ & Miss & _)];
+        [|rewrite Hit in Miss; discriminate].
+      rewrite Hit in Found. inversion Found; subst k r. exact (proj2 (proj2 Closed i InScope) _ _ _ GetterAt). }
     { do 3 eexists. split; [exact Reach|]. split; [exact Label|exact Why]. }
     intros x y o before Pc Result.
     destruct (ImageAdmission.thunk_return files locate units relocate base L i old origin Envs Admit _ _ _ _ _ _ _ _ _ _ _

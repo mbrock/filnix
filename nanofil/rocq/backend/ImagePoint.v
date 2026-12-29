@@ -54,6 +54,9 @@ Definition point rest i caller D c p u :=
   (caller = i /\ entry files locate relocate (rebind base D) i c /\ finish rest i D c /\
    exists inv, cuts i D c inv /\ active files locate relocate i c inv p u) \/ visiting rest i caller c p u.
 
+Definition scoped_point (scope : id -> bool) rest i caller D c p u :=
+  scope i = true /\ point rest i caller D c p u.
+
 Lemma move rest i caller D c p u q v : point rest i caller D c p u -> replay files locate relocate i p u i q v ->
   ((exists name, nth_error (code (files i)) p = Some (Label (LSym name)) /\ q = S p /\ v = u) \/
    exists op suf args h, nth_error (code (files i)) p = Some (Ins op suf args) /\

@@ -115,7 +115,7 @@ Definition inside_cut inv :=
     call and check its return against each one. This covers every
     pending frame, including the one the caller chose before the call.
     For that choice, [resume_call] restores the caller's invariant. *)
-Definition admitted_here := placed files locate unit_of relocate /\ image_links files locate unit_of relocate base L /\
+Definition admitted_here := placed files locate unit_of relocate /\ links_at files locate unit_of relocate base L i /\
   entry files locate relocate w i c.
 
 (** The compiler emits the ordinary pieces before the thunks. A call
@@ -157,7 +157,7 @@ Definition getter_structure : Prop := forall j q n p u m receive,
 (** When the processor enters another file, the address it pushed
     must name just one line. The same rule covers a direct call,
     a call to a getter and a call through a function object. *)
-Definition unique_continuation : Prop := (forall j, built (files j)) -> admitted_here ->
+Definition unique_continuation : Prop := built A -> admitted_here ->
   image_linked files locate unit_of relocate -> forall inv,
   direct_cut inv -> getter_cut inv -> thunk_cut inv -> forall p u l h j q v,
     active inv p u -> nth_error (code A) p = Some l ->

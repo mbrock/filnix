@@ -149,10 +149,12 @@ Definition image_linked :=
 (** The library implements [free]. Neither its getter nor the entry
     that the function object supplies can run in a compiled file.
     The call must still enter the thunk before reaching the library. *)
-Definition external_free := forall i, let A := files i in SelectFree.required (program A) ->
+Definition free_at i := let A := files i in SelectFree.required (program A) ->
   (exists x, symbol_address (rt A) (getter_symbol "free") = Some x /\ locate x = None) /\
   (exists y, symbol_address (rt A) SelectFree.implementation = Some y /\ locate y = None) /\
   forall j q, ~ overrides i (entry_symbol (Plan.SigNumber 1065) "free") j q.
+Definition external_free := forall i, free_at i.
+Definition external_free_on (s : id -> bool) := forall i, s i = true -> free_at i.
 
 (** A direct call follows the relocation even when its own file has
     a label with that name. An indirect call reads the address from
@@ -278,16 +280,20 @@ Definition getter_binding w i j n := let A := files i in let B := files j in
     A library can still supply either address, even if an unrelated
     file has a private label with the same name. The next step is to
     handle data getters that run inside the image. *)
-Definition external_data := forall i n, value_only_import (program (files i)) n ->
+Definition data_at i := forall n, value_only_import (program (files i)) n ->
   forall x, symbol_address (rt (files i)) (getter_symbol (name_text n)) = Some x -> locate x = None.
+Definition external_data := forall i, data_at i.
+Definition external_data_on (s : id -> bool) := forall i, s i = true -> data_at i.
 
 (** A name without a local label cannot lead back into the caller's
     file. A library address misses the image, and [getter_route]
     requires the getter to belong to a different file. *)
-Definition direct_services := forall i l name, let A := files i in
+Definition services_at i := forall l name, let A := files i in
   In l (code A) -> local_call (code A) l = None -> helper_form l = ins0 "call" [plt name] ->
   (forall x, symbol_address (rt A) name = Some x -> locate x = None) \/
   (exists j q n, name = getter_symbol (name_text n) /\ getter_route i j q n /\ getter_binding base i j n).
+Definition direct_services := forall i, services_at i.
+Definition direct_services_on (s : id -> bool) := forall i, s i = true -> services_at i.
 
 Definition entry w i c := let A := files i in honest w (rt A) /\ ready w (program A) c /\
   returns_outside (addr A) c /\ image_sites w i c.
@@ -326,7 +332,7 @@ Definition direct_route A B site b q := L (env A) (site_name site) = Some (env B
     The caller sees an external symbol there. The processor sees code.
     The runtime still supplies the registered memory and stack laws.
     A library can answer an indirect call only if no file defines it. *)
-Definition image_links := forall i D origin,
+Definition links_at i := forall D origin,
   let A := files i in let w := rebind base D in entry w i origin ->
   linked_imports w (program A) (addr A) (env A) (table A) /\
   SelectFree.free_links w (addr A) (program A) (env A) /\
@@ -348,6 +354,8 @@ Definition image_links := forall i D origin,
       (exists r, getter_route i j r (site_name site))) \/
     ((forall j, ~ defines (files j) site) /\ locate x = None /\ L (env A) (site_name site) = None /\
       SelectCrossEdge.answer (LinkedIR.E_link L) w A site b xs m p u F D').
+Definition image_links := forall i, links_at i.
+Definition image_links_on (s : id -> bool) := forall i, s i = true -> links_at i.
 
 (** Each pending call records what its caller must recover. We check
     the exact machine state produced by the return instruction. The
@@ -403,6 +411,13 @@ Inductive explains : list event -> list suspended -> id -> id -> footprint -> fu
     explains log (frame :: rest) j caller D c -> accepts frame v ->
     explains (back j (owner frame) (resume frame) v :: log) rest (owner frame) (owner frame) (saved frame) (parent frame).
 
+(** Every call into another file follows an override or a getter route.
+    Even a thunk's indirect call has a matching getter route. Each
+    return goes back to a frame's owner, which was already in scope. *)
+Definition closed_scope (s : id -> bool) := s start = true /\ forall i, s i = true ->
+  (forall name j q, overrides i name j q -> s j = true) /\
+  (forall j q n, getter_route i j q n -> s j = true).
+
 (** The proof must explain every raw execution, including the calls
     still in progress. The outer return address must miss the whole
     image. Otherwise a return to the host could enter an unrelated file.
@@ -418,10 +433,7 @@ Inductive explains : list event -> list suspended -> id -> id -> footprint -> fu
     eight bytes that the call pushed below the caller's stack pointer.
     The first arm of [FileCall.owned] covers that stack read under the
     caller's invocation, regardless of which file supplies the code. *)
-Definition image_safety : Prop :=
-  (forall i, built (files i)) -> (forall i, needs_dynamic (program (files i)) = false) ->
-  LinkedRows.environments L -> placed -> image_linked -> external_free -> external_data -> direct_services -> image_links -> entry base start first ->
-  locate (SelectReturn.caller_pc (call_machine first)) = None ->
+Definition safe_execution : Prop :=
   forall log i p u, reaches start first log i p u -> let A := files i in
     recognised (code A) p /\ progress i p u /\
     (exists rest caller D c, explains log rest i caller D c) /\
@@ -435,4 +447,17 @@ Definition image_safety : Prop :=
       exists ir, ir_reaches (LinkedIR.E_link L) (env (files caller)) c ir /\
       forall access, amd64_attempts (addr A) p u access ->
         owns FileCall.owned (rt A) (code A) c ir u access \/ capability_permits ir access.
+
+Definition image_safety_on s : Prop := closed_scope s ->
+  (forall i, s i = true -> built (files i)) -> (forall i, s i = true -> needs_dynamic (program (files i)) = false) ->
+  LinkedRows.environments L -> placed -> image_linked -> external_free_on s -> external_data_on s ->
+  direct_services_on s -> image_links_on s -> entry base start first ->
+  locate (SelectReturn.caller_pc (call_machine first)) = None ->
+  safe_execution.
+
+Definition image_safety : Prop :=
+  (forall i, built (files i)) -> (forall i, needs_dynamic (program (files i)) = false) ->
+  LinkedRows.environments L -> placed -> image_linked -> external_free -> external_data -> direct_services -> image_links -> entry base start first ->
+  locate (SelectReturn.caller_pc (call_machine first)) = None ->
+  safe_execution.
 End Image.

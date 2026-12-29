@@ -22,12 +22,13 @@ Variable base : world.
 Variable L : LinkedIR.links.
 Variable start : id.
 Variable first : function_call.
-Let holds := point files locate units relocate base L first.
+Variable scope : id -> bool.
+Let holds := scoped_point files locate units relocate base L first scope.
 Let all := covers files locate units base L start first holds.
-Hypothesis Good : forall i, built (files i).
+Hypothesis Good : forall i, scope i = true -> built (files i).
 Hypothesis Place : placed files locate units relocate.
 Hypothesis Linked : image_linked files locate units relocate.
-Hypothesis Links : image_links files locate units relocate base L.
+Hypothesis Links : image_links_on files locate units relocate base L scope.
 
 Lemma indirect i u j q : foreign files locate relocate i fast_line u = Some (j,q) ->
   locate (word_at u (get_reg S64 RSI u)) = Some (j,q).
@@ -44,17 +45,17 @@ Lemma chosen log i p u l h j q v : all log i p u -> nth_error (code (files i)) p
   suspend files locate units relocate base L start first holds log i p u j q.
 Proof.
   intros Cover At Step rest caller D c Parent.
-  destruct (Cover _ _ _ _ Parent) as [(-> & Entry & End & inv & Cuts & Active)|[_ [state [Here All]]]].
+  destruct (Cover _ _ _ _ Parent) as [InScope [(-> & Entry & End & inv & Cuts & Active)|[_ [state [Here All]]]]].
   2: { destruct (All _ _ Here) as (_ & _ & _ & _ & Run).
        destruct (Run _ _ _ _ At Step) as [(k & Eq & _)|(k & r & Eq & _)]; discriminate. }
   split; [reflexivity|]. pose proof Cuts as (Direct & Thunk & Getter & Inside & Transfer).
-  assert (Admit : admitted_here files locate units relocate base L i D c) by exact (conj Place (conj Links Entry)).
-  pose proof (StructureCheck.unique files locate units relocate base L i D c Good Admit Linked inv Direct Getter Thunk
+  assert (Admit : admitted_here files locate units relocate base L i D c) by exact (conj Place (conj (Links i InScope) Entry)).
+  pose proof (StructureCheck.unique files locate units relocate base L i D c (Good i InScope) Admit Linked inv Direct Getter Thunk
     p u l h j q v Active At Step) as Unique.
   pose proof (proj1 (UniqueCheck.away files locate relocate i _ _ _ _ _ _ _ Step)) as Away.
   destruct (Transfer _ _ _ _ _ Active At Away) as (_ & receive & Offer & Resume).
   assert (Continue : forall t, receive t -> replay files locate relocate i p u i (S p) t -> holds rest i i D c (S p) t).
-  { intros t Result Replay. left. split; [reflexivity|]. split; [exact Entry|]. split; [exact End|].
+  { intros t Result Replay. split; [exact InScope|]. left. split; [reflexivity|]. split; [exact Entry|]. split; [exact End|].
     exists inv. split; [exact Cuts|]. split; [now apply Resume|].
     destruct Active as [_ (history & Run & Depth)]. exact (Replay _ _ _ _ Run Depth). }
   clear Resume. destruct Offer as [name k r site b xs m F thread D' Over Ask|
