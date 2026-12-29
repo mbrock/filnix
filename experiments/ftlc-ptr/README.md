@@ -6,6 +6,9 @@ FTLC's own IR before native optimization. It uses neither Nanofil nor the
 [direct Fil-C emitter](../ftlc-nanofil/README.md). It cannot exchange
 checked pointers with Fil-C binaries and does not provide full memory safety.
 
+The [heap design](heap.md) explains how to reclaim storage without giving
+an old pointer access to a new allocation at the same address.
+
 Run these commands from the repository root. The [example](stack.c) fills
 two arrays of different sizes. With no arguments it exits successfully.
 With one argument it tries to write three elements to the smaller array,
