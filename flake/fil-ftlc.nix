@@ -25,12 +25,22 @@ import nixpkgs {
       # ports.nix replaces with filcc-glibc-only builds (zptrtable / -yolo-assembler)
       # so ftlc-ports can layer FTLC's ports cleanly on top.
       _filFtlcUpstream = {
-        inherit (prev) openssl perl python3;
+        inherit (prev)
+          openssl
+          perl
+          perl5
+          python3
+          ;
       };
     })
     (import ../ports/overlay.nix pkgs)
     (final: prev: {
-      inherit (prev._filFtlcUpstream) openssl perl python3;
+      inherit (prev._filFtlcUpstream)
+        openssl
+        perl
+        perl5
+        python3
+        ;
     })
     (import ../ftlc-ports)
     (import ../fil-ftlc-ports)
