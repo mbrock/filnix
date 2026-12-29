@@ -59,7 +59,7 @@ Theorem finish_adapter K ro arrays resume v x cap lw :
   (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
   run (cut resume) l resume v.
 Proof.
-  intros Unique Program Ready Outside Origin Path Replay Map Roots Waiting Origins [Pages Slots] Free Chain Child Limit Apart Plan Ctx Objects Home
+  intros Unique Program Ready Outside Origin Path Replay Map Roots Waiting Origins (Pages & TLS0 & Slots & Arrays) Free Chain Child Limit Apart Plan Ctx Objects Home
     Window Link Framed NZ Back Control Old Low Value Root Bytes Same Clear Data Shadow SP BP Top Regs.
   pose proof Program as (Valid & Plain & Keep & Env).
   pose proof (here w md rt _ _ _ _ _ Old) as (p & q & P0 & Q0 & Body).
@@ -140,7 +140,11 @@ Proof.
     + refine (installed_roots w md os a ge c s parent u z caller pl lf cs m fuel fr dest links K ro arrays x cap lw out t
         Valid Plain Keep Env Ready Path Step Chain Waiting Roots Origins _ Free Member Objects Home Plan Ctx Framed Control _ Parent Apart Same Private Stack Before State Root LW Writes).
       { intros Head' Meta. split; [unfold SelectMap.outer_mapped; change (mapped z) with (mapped v); now rewrite Same|].
-        rewrite Head'. eapply SelectMapLocal.saved_map; [exact Slots|exact Meta|].
+        rewrite Head'. split.
+        2: { eapply SelectMapLocal.private_aux with (base:=outer) (low:=stack s+8); [|rewrite <- Thread; exact (proj1 Slots)|exact Arrays|exact Meta|exact Same|].
+             - pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)). unfold outer in *. lia.
+             - intros p _ Away Buffer. apply Agree; [now rewrite Thread|exact Buffer]. }
+        eapply SelectMapLocal.saved_map; [exact Slots|exact Meta|].
         intros p _ Away Buffer. apply Agree; [exact Away|]. unfold cc in *. now rewrite Thread in Buffer. }
       change (tls s = tls parent) in TLS. unfold top_link at 1. rewrite TLS.
       rewrite (frame_top _ _ _ Frame),Framed in Head. exact Head.

@@ -15,7 +15,7 @@ From Backend Require Import SelectInstall SelectHomes SelectWire Amd64NativeHeap
 From Backend Require Import SelectIdentity.
 From Backend Require Import SelectEndLocals SelectTrack.
 From Backend Require SelectFileExit.
-From Backend Require SelectMapActive SelectMapLocal SelectMapEntry SelectMapFlow SelectMapKeep.
+From Backend Require SelectMapActive SelectMapLocal SelectMapEntry SelectMapFlow SelectMapKeep SelectAuxEntry SelectAuxRow.
 From Backend Require SelectLocalRun SelectLocalForm SelectLocalAccessRun SelectTouch.
 From Backend Require SelectLocalStart SelectLocalJump SelectLocalInit SelectRuntime SelectGate SelectSegmentsExample SelectPacket SelectCall SelectFlight SelectAdjust LocatedCuts SelectLocal.
 From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCount SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectDivide SelectFloat SelectTruncate
@@ -782,8 +782,9 @@ Proof.
         rewrite <- F in Words.
         refine (SelectMapActive.install_map w md rt c inner cs ls f pl rc actual v K ro sources (proj1 Program) Ready
           (SelectRuntime.linked_origins _ _ Honest) Backed _ _ Chain Callers _ _ _ M Safe Member P (body_frame _ _ _ _ _ Body)
-          (exit_image rc inner world regs v im Pos Fits Saved Words Machine Space Back) Installed _ Agrees SlotTest).
-        - intros p o Link. specialize (Survive p o Link). unfold SelectRuntime.word_at in *. now rewrite Bytes in Survive.
+          (exit_image rc inner world regs v im Pos Fits Saved Words Machine Space Back) Align Installed _ Agrees SlotTest).
+        - intros p o Link. specialize (Survive p o Link). unfold SelectRuntime.same_word,SelectRuntime.word_at,accessible in *.
+          now rewrite Bytes,M0 in Survive.
         - intros p H. rewrite <- Bytes,<- M0. now apply InitMeta.
         - pose proof (proj1 (proj2 (SelectStack.chain_bounds _ _ _ _ _ _ Chain))) as Lim.
           change (limit (initial world) - stack_slack + 8 <= stack (initial world)) in Room. rewrite <- Machine in Room. lia.
@@ -844,7 +845,9 @@ Proof.
       split; [exact Outer|]. split; [exact SameFn|]. split; [exact Mem|].
       split; [now apply andb_true_iff in Layout as [Once _]|].
       intros plan ctx Plan Context. unfold sy in P,R. rewrite P in Plan. injection Plan as <-.
-      rewrite R in Context. now injection Context as <-.
+      rewrite R in Context. injection Context as <-. split; [exact Layout|].
+      change (cs = []) in Outer. rewrite Outer in Cont. change (call_machine inner = call_machine c) in Cont.
+      rewrite <- Cont. intros id n Decl. eapply SelectAuxEntry.fresh_name; eassumption || exact (proj1 Program).
   - unfold lines. rewrite length_app. cbn [List.length]. lia.
   - intros j Range. destruct (Nat.eq_dec j (List.length (head os i f pl rc))) as [->|Ne].
     + eapply prologue_label; [exact Built|exact PublicItem|exact Blocks|rewrite <- BodyEntry; exact NoCall].
@@ -1147,7 +1150,7 @@ Proof.
          { apply Locals. destruct (local_objects (fn x)) eqn:Eq; [reflexivity|].
            exfalso. specialize (LiveState ltac:(change (local_objects (fn x) <> []); rewrite Eq; discriminate)).
            discriminate (proj1 LiveState). }
-         destruct Roots as (K & ro & arrays & Kept & _ & [Cells _] & Parents & [Pages Scan] & Released).
+         destruct Roots as (K & ro & arrays & Kept & _ & [Cells _] & Parents & (Pages & Scan & Aux) & Released).
     subst locals.
          pose proof (straight _ _ X eq_refl (proj1 Lines)) as Interior. rewrite Code in Here,Interior,Lines.
          pose proof (SelectRetained.waiting_at w md c _ u K ro _ ls Chain State Count Parents) as Waiting.
@@ -1156,15 +1159,17 @@ Proof.
          assert (SavedMap : SelectMapLocal.return_map w K m (call_machine c) base u).
          { destruct (SelectStack.chain_bounds _ _ _ _ _ _ Chain) as (_ & Lim & TLS).
            pose proof (body_frame _ _ _ _ _ Body0) as Frame.
-           split; [exact Pages|]. split.
+           assert (NZ : rc_framed (context x) = true -> frame_link (context x) base <> 0).
+           { intro Framed. pose proof (proj1 (exit_link _ _ _ Area Framed)). pose proof (exit_low _ _ _ Area).
+             unfold frame_link,at_slot. lia. }
+           split; [exact Pages|]. split; [exact TLS|]. split; [split|].
            - refine (SelectMapActive.caller_shape _ _ _ _ _ _ _ _ V Ready Origins Map
                (SelectRetained.links_held _ _ _ _ _ _ _ _ (SelectRetained.outside_at _ _ _ _ _ _ _ _ Kept)) Pages
                (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Kept) Chain Count _).
              pose proof (exit_limit _ _ _ Area). pose proof (exit_nonneg _ _ _ Area). unfold at_slot,stack_slack in *. lia.
            - refine (proj2 (proj1 (SelectMapLocal.frame_words w K m (call_machine c) base u u (context x)
-               TLS Frame eq_refl _) Scan)).
-             intro Framed. pose proof (proj1 (exit_link _ _ _ Area Framed)). pose proof (exit_low _ _ _ Area).
-             unfold frame_link,at_slot. lia. }
+               TLS Frame eq_refl NZ) Scan)).
+           - exact (proj2 (proj1 (SelectAuxRow.frame_arrays _ _ _ _ _ _ _ _ TLS Frame eq_refl NZ) Aux)). }
          destruct Cont as [Direct|Adapter].
          2: { destruct Form as [Form|Wide].
               2: { destruct Adapter as (inner & caller & d & resume & parent & before & ls' & _ & _ & _ & _ & _ & _ & Window & _).
@@ -1596,10 +1601,11 @@ Lemma edge_roots (Origins : SelectRuntime.origin_links w rt) c s l pc u mid v ne
   (private_effect s l u mid v /\ exists results, local_path ge lo results l mid /\ slot_flow lo s l u (lf_store (lc_frame mid)) v results) ->
   active md s next v -> private_effect s l u next v -> frame_ready next ->
   lf_locals (lc_frame next) = lf_locals (lc_frame l) ->
+  untouched_words (lo_place lo (lf_fn (lc_frame l))) s u v ->
   (forall K ro, needs K ro mid v -> needs K ro next v) -> SelectRetained.resident w md c next v.
 Proof.
-  intros [Ready _ _ Path _ _ _ Roots Program] State Start Mid [Effect (results & Steps & Slots)] New Eff Frame Same Transfer.
-  eapply private_roots; [exact Ready|exact State|exact New|exact Roots|exact Eff|exact Same|exact Start|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact Origins|exact Program|exact Path| |].
+  intros [Ready _ _ Path _ _ _ Roots Program Alive] State Start Mid [Effect (results & Steps & Slots)] New Eff Frame Same Words Transfer.
+  eapply private_roots; [exact Ready|exact State|exact New|exact Roots|exact Eff|exact Same|exact Start|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact Origins|exact Program|exact Path|exact Alive|exact Words| |].
   { intros K ro pl rc f Lower Ctx Meta BP [Live _]. rewrite BP in Live. eapply SelectMapFlow.flow_row; eassumption. }
   intros K ro Meta Old. apply Transfer. eapply local_demands; [exact Valid|exact SimpleModule|exact ReadsKept|exact Environment|
     exact Ready|exact Path|exact Steps|exact Slots|exact (here _ _ _ _ _ _ _ _ State)|exact Mid|exact Meta|exact (proj1 Effect)|exact Old].
@@ -1730,7 +1736,7 @@ Proof.
   { apply Effect. split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At _; now exists h|].
     split; [reflexivity|]. split; [reflexivity|intros p Away; reflexivity]. }
   assert (After : SelectRetained.resident w md c next u).
-  { eapply (edge_roots Origins); [exact Inv|exact CurrentFrame|discriminate| | |exact (New _ _ State)|exact Eff|exact Frame|exact SameLocal|exact (fun K ro => Transfer K ro u)].
+  { eapply (edge_roots Origins); [exact Inv|exact CurrentFrame|discriminate| | |exact (New _ _ State)|exact Eff|exact Frame|exact SameLocal|apply unchanged_words; reflexivity|exact (fun K ro => Transfer K ro u)].
     - exact State.
     - split; [|exists []; split; [exact Local|now apply fixed_slots]].
       split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At _; now exists h|].
@@ -1817,7 +1823,7 @@ Proof.
       - apply Reached. eapply rt_trans; eassumption.
       - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
       - apply running; [exact Frame|exists s0; eapply keep_frame; [exact Ready|exact CurrentFrame|now apply New|now apply Keep]|exact StartItem].
-      - eapply (edge_roots (SelectRuntime.linked_origins _ _ Honest)); [exact Inv|exact CurrentFrame|exact Point|exact State| |now apply New|now apply Keep|exact Frame|exact (eq_trans Ls Same)|exact (fun K ro => Transfer K ro v)].
+      - eapply (edge_roots (SelectRuntime.linked_origins _ _ Honest)); [exact Inv|exact CurrentFrame|exact Point|exact State| |now apply New|now apply Keep|exact Frame|exact (eq_trans Ls Same)|apply unchanged_words; exact Bytes0|exact (fun K ro => Transfer K ro v)].
         split; [exact Effect|exists []; split; [exact Local|now apply fixed_slots]].
       - destruct (Keep _ _ _ _ Effect) as (Mem & CS & _ & _ & Fn & _).
         eapply SelectLocalJump.by_moves; [exact CurrentFrame|exact LocalState|exact Point|
@@ -1846,7 +1852,7 @@ Proof.
     assert (Back : backed c v) by (unfold backed; rewrite (proj1 (proj2 (proj2 (proj2 Effect)))); exact Map).
     assert (Live : SelectRetained.resident w md c entry v).
     { eapply private_roots; [exact Ready|exact CurrentFrame|exact State|exact Roots|exact Effect|exact SameLocal|exact Point|discriminate|
-        exact (SelectRuntime.linked_origins _ _ Honest)|exact Program|exact (path _ _ _ _ _ _ _ _ _ Inv)| |].
+        exact (SelectRuntime.linked_origins _ _ Honest)|exact Program|exact (path _ _ _ _ _ _ _ _ _ Inv)|exact LocalState|apply unchanged_words; exact Bytes0| |].
       { intros. now apply fixed_row. }
       intros K ro Meta Old. eapply local_demands with (results:=[]) (u:=u); [exact Valid|exact SimpleModule|exact ReadsKept|exact Environment|
         exact Ready|exact (path _ _ _ _ _ _ _ _ _ Inv)|exact Local|now apply fixed_slots|
@@ -1873,7 +1879,7 @@ Proof.
     rewrite Found in Moves. apply orb_true_iff in Moves as [Moves|Literal].
     2: { destruct (SelectEdgeState.edge_trace w md os rt a ge c s0 x st locals cs (eb_label eb) dst m fuel target v
         (Enter dst (Some (eb_label eb))) _ (SelectRuntime.linked_origins _ _ Honest) Program Ready X Found Neg ltac:(discriminate) (Reached entry Reach)
-        (rt_refl _ _ _) AtEntry Live Back Literal) as (post & Trace & End).
+        (rt_refl _ _ _) AtEntry Live Back EntryLive Literal) as (post & Trace & End).
       eapply SelectRoutes.scheduled_arm with (post:=post); [exact Label|exact Inside|apply Fall; exact Label| | |].
       - intro Nil. rewrite Nil in Trace. exact Trace.
       - intros k Here Open. eapply SelectPair.run_trace; eassumption.
@@ -1918,7 +1924,7 @@ Proof.
     + apply running; [|exists s0; eapply keep_frame; [exact Ready|exact CurrentFrame|exact New|exact Eff]|exact StartItem].
       split; [reflexivity|]. split; [exact Objects|]. split; [change (fuel-1 < 0); lia|intros; discriminate].
     + eapply private_roots; [exact Ready|exact CurrentFrame|exact (New : active md s0 out last)|exact Roots|exact Eff|exact SameLocal|exact Point|discriminate|
-        exact (SelectRuntime.linked_origins _ _ Honest)|exact Program|exact (path _ _ _ _ _ _ _ _ _ Inv)| |].
+        exact (SelectRuntime.linked_origins _ _ Honest)|exact Program|exact (path _ _ _ _ _ _ _ _ _ Inv)|exact LocalState|apply unchanged_words; now rewrite (proj1 Same)| |].
       { intros. apply fixed_row; [now rewrite (proj1 Same)|assumption]. }
       intros K ro Meta Old. eapply local_demands with (results:=[]) (u:=u); [exact Valid|exact SimpleModule|exact ReadsKept|exact Environment|
         exact Ready|exact (path _ _ _ _ _ _ _ _ _ Inv)|eapply rt_trans; eassumption|apply fixed_slots; now rewrite (proj1 Same)|
@@ -2150,7 +2156,7 @@ Proof.
   - apply running; [|exists s0; eapply keep_frame; [exact Ready|exact CurrentFrame|exact New|exact Eff]|exact StartItem].
     split; [reflexivity|]. split; [exact Locals|]. split; [change (fuel-1 < 0); lia|intros; discriminate].
   - eapply private_roots; [exact Ready|exact CurrentFrame|exact New|exact Roots|exact Eff|reflexivity|discriminate|discriminate|
-      exact Origins|exact Program|exact (path _ _ _ _ _ _ _ _ _ Inv)| |].
+      exact Origins|exact Program|exact (path _ _ _ _ _ _ _ _ _ Inv)|destruct Inv; assumption|apply unchanged_words; exact (proj1 Same)| |].
     { intros. apply fixed_row; [exact (proj1 Same)|assumption]. }
     intros K ro Meta Old. eapply local_demands with (u:=u); [exact Valid|exact Plain|exact Reads|exact Env|
       exact Ready|exact (path _ _ _ _ _ _ _ _ _ Inv)|exact Path'|apply fixed_slots; exact (proj1 Same)|
@@ -2278,7 +2284,7 @@ Proof.
       * exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Local).
       * apply running; [repeat split; auto; discriminate|exists s0; destruct CurrentFrame; constructor; assumption|now exists x].
       * eapply private_roots; [exact Ready|exact CurrentFrame|exact State|exact Roots| |reflexivity|discriminate|discriminate|
-          exact Origins|exact Program|exact Path| |].
+          exact Origins|exact Program|exact Path|destruct Inv; assumption|apply unchanged_words; reflexivity| |].
         -- split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At' _; now exists h|].
            split; [reflexivity|split; [reflexivity|intros p Away; reflexivity]].
         -- intros. now apply fixed_row.
@@ -2788,7 +2794,7 @@ Proof.
   change (allocated_context sy (fn x) (lowered x) = Some rc') in R'. unfold sy in R'. rewrite Ctx in R'. injection R' as <-.
   refine (SelectFastPrefix.fast_prefix (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c s _ _ u (lowered x) rc aux p n base sig sig entry O (start os x) (eb_label eb) idx
     (rep os md rel) Valid Plain Reads Env Honest Ready Path State Back Roots Steps eq_refl eq_refl eq_refl eq_refl
-    ltac:(intros; discriminate) ltac:(intros; discriminate) Only Plan Ctx Body Aux Slot Pair Header Link Pin (or_introl Row) ltac:(congruence) Guard
+    ltac:(intros; discriminate) ltac:(intros; discriminate) Only Plan Ctx Body Aux Slot ltac:(intro H; now elim (H Objects)) Pair Header Link Pin (or_introl Row) ltac:(congruence) Guard
     ltac:(fold guard; intros; apply Inside; lia) _).
   rewrite Z.eqb_refl. intros v At Back' Live Word.
   pose proof Live as (K' & ro' & arrays' & Heap' & _).
@@ -3024,7 +3030,7 @@ Proof.
   { unfold skip in Run. destruct (sig =? tag); [destruct d|]; [now left|right; eexists; exact Run|now left]. }
   refine (SelectFastPrefix.fast_prefix (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c s _ _ u (lowered x) rc aux p n base sig tag entry dst (start os x) (eb_label eb) idx
     _ Valid Plain Reads Env Honest Ready Path State Back Roots Steps eq_refl eq_refl eq_refl eq_refl
-    ltac:(intros; discriminate) ltac:(intros; discriminate) Only Plan Ctx Body Aux Slot Pair Header Link Pin Row _ Guard
+    ltac:(intros; discriminate) ltac:(intros; discriminate) Only Plan Ctx Body Aux Slot ltac:(intro H; now elim (H Objects)) Pair Header Link Pin Row _ Guard
     ltac:(fold guard; intros; apply Inside; lia) _).
   { intros _. split; [now split|]. split; [exact Generic|]. apply Open. unfold ret. lia. }
   intros v At Back' Live Word.

@@ -11,7 +11,7 @@ From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine 
   SelectRuntime SelectRetained SelectContext SelectMap SelectMapKeep SelectMapChain SelectMapOuter SelectMapLocal SelectMapStack
   SelectReturn SelectFramed SelectAdmission SelectCopy SelectLiveness SelectDriver SelectReleaseLocals SelectFramedSafety.
 From Backend Require SelectCall.
-From Backend Require SelectInv.
+From Backend Require SelectInv SelectAuxRow.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -32,9 +32,12 @@ Proof.
   all: split; [apply (wrap_range S64)|split; exact I].
 Qed.
 
+Definition compiled_delivery E w ge c j v o t :=
+  delivery (ir_runs E) (fun K => context_slots w (call_machine c) K t v (stack v))
+    (initial_context c (fun _ => False) (fun _ => false)) w ge c j v o t.
+
 Definition file_result E w ge c why v o m := FileCall.result (function_lower w) c why v o m /\
-  forall j, why = Returned j -> exists t, delivered_open_with E
-    (initial_context c (fun _ => False) (fun _ => false)) w ge c j v o t /\
+  forall j, why = Returned j -> exists t, compiled_delivery E w ge c j v o t /\
     objects_fit (m_regions t) /\ packet (fn_ret (call_function c)) o.
 
 Lemma local_result E w ge : SelectCall.local_exit (file_result E w ge).
@@ -73,9 +76,9 @@ Hypothesis Back : backed c u.
 Lemma returned_map v : mapped v = mapped u ->
   (forall x, x < tls s+16 \/ tls s+24 <= x -> bytes v x = bytes u x) ->
   restored c (caller_pc s) v -> metadata_kept w u v -> retained_on w md c l v K ro arr ->
-  all_slots w K m v (tls s) (stack v) (top_link s v) (word_at v (top_link s v+8)).
+  context_slots w s K m v (stack v).
 Proof.
-  intros Map Same (_ & SP & _ & _ & Top) Meta Kept. fold s in SP,Top. rewrite Top.
+  intros Map Same (_ & SP & _ & _ & Top) Meta Kept. fold s in SP,Top. unfold context_slots. rewrite Top.
   pose proof (initial_shape _ _ _ Ready) as Start. fold s in Start.
   assert (Shape : forall t, retained_on w md c l t K ro arr -> mapped t = mapped u ->
     scan_shape w t (tls s) (stack s+8) (top_link s s) (word_at t (top_link s s+8))).
@@ -85,8 +88,13 @@ Proof.
   - eapply lower_floor; [|exact (Shape v Kept Map)]. rewrite SP. unfold wrap at 1. apply Z.mod_le.
     + pose proof (get_reg_range S64 RSP s). unfold stack. lia.
     + vm_compute. reflexivity.
-  - refine (saved_map w K m s u v _ Meta (fun p _ Away _ => Same p Away)).
-    split; [exact (Shape u Heap eq_refl)|]. refine (proj2 (proj1 (frame_words w K m s s u u rc eq_refl Frame eq_refl _) (proj2 Pages))).
+  - split.
+    2: { eapply private_aux; [exact (Z.le_refl _)|exact (Shape u Heap eq_refl)| |exact Meta|exact Map|intros; now apply Same].
+         refine (proj2 (proj1 (SelectAuxRow.frame_arrays w K m s s u u rc eq_refl Frame eq_refl _) (proj2 (proj2 Pages)))).
+         intros Framed. pose proof (proj1 (exit_link _ _ _ Area Framed)). pose proof (exit_low _ _ _ Area).
+         unfold frame_link,at_slot. lia. }
+    refine (saved_map w K m s u v _ Meta (fun p _ Away _ => Same p Away)).
+    split; [exact (Shape u Heap eq_refl)|]. refine (proj2 (proj1 (frame_words w K m s s u u rc eq_refl Frame eq_refl _) (proj1 (proj2 Pages)))).
     intros Framed. pose proof (proj1 (exit_link _ _ _ Area Framed)). pose proof (exit_low _ _ _ Area).
     unfold frame_link,at_slot. lia.
 Qed.
@@ -120,7 +128,14 @@ Proof.
   split; [exact (eq_trans (proj2 (private_stable _ _ _ Ready u v _ (history_at _ _ _ _ _ _ _ _ Heap) Private)) Lock)|].
   split; [intros x X; rewrite Map; exact (Back x X)|]. split.
   - change (word_at v (tls s) = limit s). rewrite <- Limit. apply read_at_agree. intros i I. cbn in I. apply Same. lia.
-  - split; [exact (slots_after Gone _ _ _ _ _ _ (returned_map _ Map Same Restore Meta Kept))|].
+  - split.
+    { destruct (returned_map _ Map Same Restore Meta Kept) as (Shape & Slots & Arrays & Cover).
+      split; [exact Shape|]. split; [exact (proj2 (slots_after Gone _ _ _ _ _ _ (conj Shape Slots)))|].
+      split; [|exact Cover]. intros p origin Link. destruct (Arrays _ _ Link) as [Count Cells].
+      split; [exact Count|]. intros i I. destruct (Cells i I) as (Good & Away & Items).
+      split; [exact Good|]. split; [exact Away|]. cbn zeta. intros NZ j J.
+      eapply classified_more with (v:=v); [intros; now split| |exact (Items NZ j J)].
+      intros b obj B O. split; [exact B|]. exists obj. now rewrite (kept_region _ _ _ Gone b B). }
     exact (held_after Gone _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Kept)).
 Qed.
 End Exit.

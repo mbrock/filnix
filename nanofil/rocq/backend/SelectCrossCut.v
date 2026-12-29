@@ -115,10 +115,14 @@ Proof. intros p o Link. assert (NZ : top input <> 0) by (induction Link; assumpt
 Lemma slots v : v = start \/ v = result -> mapped_slots shared input (kept frame) ArenaEntry.m v.
 Proof.
   intro Which. split; [intros x X; destruct Which as [->| ->]; reflexivity|].
-  intros p o Path i I. assert (Only : p = 131360 /\ o = 32768).
-  { clear I. induction Path as [NZ|p o Path [-> _] NZ]; destruct Which as [->| ->];
+  assert (Only : forall p o, frame_chain v (top_link input v) (word_at v (top_link input v+8)) p o -> p = 131360 /\ o = 32768).
+  { intros p o Path. induction Path as [NZ|p o Path [-> _] NZ]; destruct Which as [->| ->];
       [split|split|exfalso; apply NZ|exfalso; apply NZ]; vm_compute; reflexivity. }
-  destruct Only as [-> ->]. destruct Which as [->| ->]; change (0 <= i < 0) in I; lia.
+  split; [|split]; intros p o Path; destruct (Only _ _ Path) as [-> ->].
+  - intros i I. destruct Which as [->| ->]; change (0 <= i < 0) in I; lia.
+  - split; [destruct Which as [->| ->]; vm_compute; congruence|].
+    intros i (_ & _ & I). destruct Which as [->| ->]; change (0 <= i < 0) in I; lia.
+  - intros i (_ & _ & I). destruct Which as [->| ->]; change (0 <= i < 0) in I; lia.
 Qed.
 
 Lemma sources : argument_sources shared frame child.

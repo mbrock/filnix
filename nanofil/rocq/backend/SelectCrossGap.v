@@ -44,7 +44,8 @@ Proof.
       apply forallb_forall with (x:=x) in All; [now apply Z.ltb_lt in All|exact Fixed].
     + assert (Only : p = 131360 /\ o = 32768).
       { clear -Path. induction Path as [NZ|p o Path [-> _] NZ]; [now split|exfalso; apply NZ; vm_compute; reflexivity]. }
-      destruct Only as [-> ->]. destruct At as [A|(i & I & A)]; [lia|change (0 <= i < 0) in I; lia].
+      destruct Only as [-> ->]. destruct At as [[A|(i & I & A)]|(q & (i & (_ & _ & I) & _) & _)];
+        [lia|change (0 <= i < 0) in I; lia|change (0 <= i < 0) in I; lia].
     + discriminate.
     + contradiction.
     + contradiction NZ. reflexivity.

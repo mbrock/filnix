@@ -25,16 +25,16 @@ Let l := mkLConfig fr ((lf,pd)::cs) m fuel.
     every slot that still holds a pointer lower in the new store. *)
 Lemma scalar_copy_roots d x cap lw out t :
   let next := mkLConfig (with_store lf out) cs m fuel in
-  program_ok md ge -> SelectRuntime.ready w md c -> SelectRuntime.origin_links w rt ->
+  local_objects (lf_fn lf) = [] -> program_ok md ge -> SelectRuntime.ready w md c -> SelectRuntime.origin_links w rt ->
   In (IFunc (lf_fn lf)) md -> Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl ->
   allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some caller -> frame_ready next ->
   SelectForwardWindow.vacant (lf_fn lf) (lf_at lf) -> SelectRetained.resident w md c next v ->
   frame caller parent v -> active_frame w md os addr c parent next t ->
   installed pm caller parent v (SelectResult.Plain d) x cap lw out t -> SelectRetained.resident w md c next t.
 Proof.
-  intros next Program Ready Origins Member Plan Ctx Control Empty Prior Frame State (Body & Local & Map' & Writes & Payload).
+  intros next Objects Program Ready Origins Member Plan Ctx Control Empty Prior Frame State (Body & Local & Map' & Writes & Payload).
   pose proof (proj2 (proj2 (proj2 Control))) as Point.
-  refine (result_roots w md os addr ge [] c next v t parent pl caller v Ready Control Empty Prior Plan Ctx State Frame eq_refl Local Map'
+  refine (result_roots w md os addr ge [] c next v t parent pl caller v Objects Ready Control Empty Prior Plan Ctx State Frame eq_refl Local Map'
     Origins Program Member _ _).
   { intros K' ro' Meta _ e Al Away Old. rewrite (Payload e Al (fun n => Away (KTmp n) (or_intror (ex_intro _ n eq_refl)))).
     eapply SelectMapKeep.classified_more; [exact Meta| |exact Old]. intros y obj Live At. split; [exact Live|now exists obj]. }
@@ -93,7 +93,7 @@ Proof.
         Point Head TLS Apart Map Private Same (ex_intro _ v (conj Frame (conj eq_refl eq_refl))) _).
       intros _ Active. apply SelectRetained.at_cut; [exact Empty|].
       apply (in_body w md c next v K ro (fun n => Point n None)). exact Active. }
-    exact (scalar_copy_roots d x cap lw out t (conj Valid (conj Plain (conj Keep Env))) Ready Origins Member Plan Ctx
+    exact (scalar_copy_roots d x cap lw out t Objects (conj Valid (conj Plain (conj Keep Env))) Ready Origins Member Plan Ctx
       Control Empty Prior Frame State (conj Body (conj Local (conj Map' Writes)))).
   - destruct Writes as (off & mid & Low & Good & Read & Bytes & Old & Payload).
     set (z := set_reg S64 RCX lw v).
@@ -105,7 +105,7 @@ Proof.
         Point Head TLS Apart Map Private Same (ex_intro _ v (conj Frame (conj eq_refl eq_refl))) _).
       intros Meta Active. split; [exact Active|]. eexists. split; [exact Read|]. rewrite Word.
       eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|exact Meta]. }
-    refine (pointer_roots w md os addr ge c next z t d parent off pl caller v mid Ready Control Empty Prior Plan Ctx State Low
+    refine (pointer_roots w md os addr ge c next z t d parent off pl caller v mid Objects Ready Control Empty Prior Plan Ctx State Low
       Frame Good eq_refl eq_refl Local _ Map' Origins (conj Valid (conj Plain (conj Keep Env))) Member Payload (Keeps mid Old)). now rewrite Word.
 Qed.
 End Roots.

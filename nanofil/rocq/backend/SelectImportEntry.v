@@ -50,7 +50,7 @@ Theorem admit_import w md {rt code} (a : addresses rt code) ge table c l site b 
   chain md base (waiting_calls l site) entry child links -> top_link base child = top_link entry entry ->
   Forall2 (waiting w md K m ro child) (waiting_calls l site) links ->
   callers_linked w base child child -> registered w child links (saved F) ->
-  SelectMap.all_slots w K m child (tls base) (stack child+8) (top_link base child) (word_at child (top_link base child+8)) ->
+  SelectFramedSafety.context_slots w base K m child (stack child+8) ->
   SelectCrossMap.provenance w md c F inner -> offered w rt a ge table md c site b xs m pc u F.
 Proof.
   intros base k m inner child F lf pm Program Ready Reach Replay Resolved Here Jump Given Packet Fits Depth Low Align Back

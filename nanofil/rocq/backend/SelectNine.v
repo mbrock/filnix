@@ -62,13 +62,15 @@ Proof.
   change (tls s = tls (outer F)) in TLS. split; [rewrite <- TLS; exact Lock|]. split; [exact Back|].
   split; [rewrite <- TLS; exact Limit|]. split.
   { set (h := top_link (outer F) s).
+    split; [|intros p o L idx I; cbn zeta; intros NZ j J Live obj At; right; left; split; [exact Live|now exists obj]].
     destruct (same_chain s (answer s) h (word_at s (h+8)) ls End
       ltac:(intros; split; [reflexivity|intros; reflexivity])) as [Next Lift].
     split; [split; [now exists ls|]|].
     - intros p o Path. destruct (Frames _ _ (Lift _ _ Path)) as [Low Map]. split; [|exact Map].
       unfold answer,stack. rewrite !get_set_reg_other by easy. rewrite get_set_reg_same by easy.
       eapply Z.le_trans; [apply Z.mod_le; [pose proof (get_reg_range S64 RSP s); lia|easy]|exact Low].
-    - intros p o Path j J. eapply classified_more with (v:=s) (K:=kept F) (m:=m).
+    - destruct Words as [Words Aux].
+      intros p o Path j J. eapply classified_more with (v:=s) (K:=kept F) (m:=m).
       + intros; now split.
       + intros b obj Keep At. split; [exact Keep|now exists obj].
       + exact (Words _ _ (Lift _ _ Path) j J). }
@@ -77,5 +79,5 @@ Proof.
   - intros p cap Root. exact (SelectRetained.home_change w _ _ _ _ _ _ s (answer s) _ _ (Roots p cap Root)
       eq_refl (fun _ H => conj H eq_refl) (fun _ _ _ _ => eq_refl) (fun _ _ => conj eq_refl eq_refl)).
   - exact Sep.
-  - intros; now split.
+  - intros; split; [reflexivity|split; [reflexivity|intros; now split]].
 Qed.

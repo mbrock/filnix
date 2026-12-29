@@ -109,7 +109,7 @@ Proof.
       { destruct Heap as (cfg & Eq & Heap). destruct Heap. rewrite Eq in *. constructor; assumption. }
       destruct dest as [d|d].
       * refine (scalar_copy_roots w md os a ge c parent v rc pl (resume_frame_at site lf (lf_store lf)) (lc_callers l)
-          m (lc_fuel l) d x cap lw out t Program Ready Origins Member Plan Ctx Control' Empty _ Frame Current Installed).
+          m (lc_fuel l) d x cap lw out t Objects Program Ready Origins Member Plan Ctx Control' Empty _ Frame Current Installed).
         refine (recover_roots w md c l site out m v entry parent pl rc ls K ro arrays [] (fun n A B C => proj2 (Keep n A B C))
           Objects Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
         intros n Class _. rewrite Res. destruct d as [d|]; [|easy]. intros [Eq|[]]. subst n.
@@ -133,7 +133,7 @@ Proof.
           - intros n Class Other. rewrite Res. exact Other.
           - intro Active. split; [exact Active|]. eexists. split; [exact Read|]. rewrite Word.
             eapply home_change; [exact Root|reflexivity|auto|auto|intros; now split]. }
-        refine (pointer_roots w md os a ge c next z t d parent off pl rc v mid Ready Control' Empty Roots Plan Ctx Current Low
+        refine (pointer_roots w md os a ge c next z t d parent off pl rc v mid Objects Ready Control' Empty Roots Plan Ctx Current Low
           Frame Good eq_refl eq_refl Local _ Map Origins Program Member Payload _); [now rewrite Word|].
         intros n y k e R L. apply (Old e k). rewrite <- L. now apply (LocatedLive.lower_read _ _ _ y).
 Qed.

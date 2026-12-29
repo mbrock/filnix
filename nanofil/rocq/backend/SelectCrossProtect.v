@@ -48,14 +48,18 @@ Proof.
   exists p,org. split.
   { destruct (links F) as [|h tail].
     - change (top s = top a) in Chain. clear -Path Chain Links. induction Path as [NZ|p r Path IH NZ].
-      + unfold linked_frame,saved_origin. rewrite Chain,(proj2 (Links _ _ (current _ _ _ NZ))).
+      + unfold linked_frame,saved_origin. rewrite Chain,(proj1 (proj2 (Links _ _ (current _ _ _ NZ)))).
         rewrite (proj2 (Z.eqb_neq _ _) NZ). now constructor.
       + pose proof (proj1 (Links _ _ Path)) as Eq.
         pose proof (SelectRuntime.parent _ _ _ _ _ IH ltac:(congruence)) as Next.
-        rewrite Eq,(proj2 (Links _ _ (SelectRuntime.parent _ _ _ _ _ Path NZ))) in Next. exact Next.
+        rewrite Eq,(proj1 (proj2 (Links _ _ (SelectRuntime.parent _ _ _ _ _ Path NZ)))) in Next. exact Next.
     - destruct Chain as [Eq [NZ Tail]]. subst h. exact (surviving_chain _ _ _ _ _ Links NZ Tail _ _ Path). }
-  split; [lia|]. destruct At as [R|(i & I & R)]; [now left|]. right. exists i. split; [|exact R].
+  split; [lia|].
   destruct (proj2 (initial_shape _ _ _ Ready) _ _ Path) as (_ & _ & _ & _ & _ & _ & List & _).
+  destruct At as [[R|(i & I & R)]|(q & Cell & X)]; [left; now left| |].
+  2: { right. exists q. split; [|exact X]. eapply surviving_storage;
+       [exact Links|exact (metadata_intact _ _ _ _ _ _ _ State)|exact Path|exact List|lia|exact Cell]. }
+  left. right. exists i. split; [|exact R].
   destruct (counts_kept _ _ _ _ (metadata_intact _ _ _ _ _ _ _ State) List) as (Eq & _ & Counts).
   unfold ordinary. now rewrite Eq,(proj1 (Counts 16 ltac:(auto))),(proj1 (Counts 36 ltac:(auto))),(proj1 (Counts 40 ltac:(auto))).
 Qed.

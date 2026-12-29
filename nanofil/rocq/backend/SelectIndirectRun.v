@@ -154,7 +154,7 @@ Proof.
   - intros i I. cbn in I. replace i with pc by lia. exact Open.
   - intros dst here t i (-> & -> & o & m & Delivery & Safe) To. change (i = pc + 1)%nat in To. rewrite Nat.add_1_r in To. subst i.
     destruct (restore w md os a c l call b xs o m parent u pl rc ls K ro arrays k entry symbol t fast Ready Plan Ctx Framed
-      State Back Saved Pos Child Prior Away Delivery) as (Current & Map' & Old & K' & ro' & arrays' & Trace & World & Scan & Free' & Words).
+      State Back Saved Pos Child Prior Away Context Delivery) as (Current & Map' & Old & K' & ro' & arrays' & Trace & World & Scan & Free' & Words).
     unfold after. fold fast n in Safe. destruct fast.
     + rewrite (Ordinary eq_refl) in Safe.
       assert (OpenSite : open_site ge (config_of lo l) call).

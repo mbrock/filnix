@@ -47,7 +47,7 @@ Definition F := Footprint (fun x => 131472 <= x <= 131480) (fun p cap => p = 131
 Definition handshake v := reg64_at v RSP = 131344 /\ reg64_at v RBP = 131392 /\ tls v = 128 /\
   top v = 131344 /\ word_at v 131344 = 131456 /\ word_at v 131456 = 0 /\
   word_at v 131384 = 128 /\ word_at v 131400 = 0 /\
-  (forall k o info, In (k,o,info) origins -> forall i, ordinary v info i -> i = 0).
+  (forall k o info, In (k,o,info) origins -> forall i, (ordinary v info i -> i = 0) /\ ~ aux_index v info i).
 Definition model := SelectRuntime.World (fun n v => n = poll_helper /\ handshake v)
   (fun caller _ _ => caller = c) (fun v m => m = ArenaEntry.m /\ accessible S32 32 v = true)
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (fun _ => None) (fun _ => None) (fun _ => false) [] F (0,0).
@@ -68,13 +68,15 @@ Qed.
 
 Lemma frames damage v : handshake v -> frame_storage model c poll_helper v (spill damage v).
 Proof.
-  intros (_ & _ & TLS & Top & Next & Last & _ & _ & Counts) origin p o Link _.
+  intros (_ & _ & TLS & Top & Next & Last & _ & _ & Counts). split.
+  2: { intros p o Link _ [k Listed] q (i & I & _). exact (False_rect _ (proj2 (Counts _ _ _ Listed i) I)). }
+  intros origin p o Link _.
   change (frame_chain v (word_at v (128 + thread_top_frame)) origin p o) in Link.
   unfold top in Top. change (reg64_at v RDI = 128) in TLS. rewrite TLS in Top. rewrite Top in Link.
   assert (At : p = 131344 \/ p = 131456).
   { induction Link as [|p o Link IH NZ]; [now left|]. destruct IH as [->| ->]; [now right|contradiction]. }
   split; [apply spill_word; lia|]. split; [intro; apply spill_word; lia|].
-  intros [k Listed] i Ordinary. specialize (Counts _ _ _ Listed i Ordinary). apply spill_word. lia.
+  intros [k Listed] i Ordinary. pose proof (proj1 (Counts _ _ _ Listed i) Ordinary). apply spill_word. lia.
 Qed.
 
 Lemma away x : metadata model x -> 896 <= x < 40000.
@@ -248,8 +250,8 @@ Proof.
   cbn [audit_step]. assert (Miss : condition_holds CondE (flags u16) = false) by (vm_compute; reflexivity).
   rewrite Miss. advance. load_symbol Poll. apply at_poll; [exact H|exact Outside|].
   unfold handshake. do 8 (split; [vm_compute; reflexivity|]).
-  intros k o info [E|[E|[E|[]]]] i Count; injection E as A B C; subst;
-    unfold ordinary in Count; vm_compute in Count; change (0 <= i < 1) in Count; lia.
+  intros k o info [E|[E|[E|[]]]] i; injection E as A B C; subst.
+  all: split; [intros Count; change (0 <= i < 1) in Count; lia|intros (_ & _ & Range); change (1 <= i < 1) in Range; lia].
 Qed.
 
 Lemma fast_only pc v : honest model rt -> returns_outside a c -> amd64_reaches a c pc v ->
@@ -283,6 +285,9 @@ Proof.
     split; [apply sample_frame; [reflexivity|lia]|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [change (0+0 <= 1); lia|reflexivity].
   - split; [intros b obj Bad; contradiction|].
+    split.
+    { intros p o Link. destruct (Only _ _ Link) as [-> ->]. split; [intros; change (1 < 2^32-1); lia|].
+      intros i (_ & _ & Range). change (1 <= i < 1) in Range. lia. }
     intros b (p & o & Link & _ & _ & i & Range & _ & Word) Nonzero.
     destruct (Only _ _ Link) as [-> ->]. change (0 <= i < 1) in Range.
     assert (i = 0) by lia. subst i. exfalso. apply Nonzero. now rewrite <- Word.
@@ -462,8 +467,8 @@ Proof.
       (fun _ => true)).
     assert (Hand : handshake v).
     { do 8 (split; [vm_compute; reflexivity|]).
-      intros k o info [E|[E|[E|[]]]] i Count; injection E as A B C; subst;
-        unfold ordinary in Count; vm_compute in Count; change (0 <= i < 1) in Count; lia. }
+      intros k o info [E|[E|[E|[]]]] i; injection E as A B C; subst.
+      all: split; [intros Count; change (0 <= i < 1) in Count; lia|intros (_ & _ & Range); change (1 <= i < 1) in Range; lia]. }
     pose proof (proj1 (registered_ok _ _ H c poll_helper v (spill true v) (conj eq_refl Hand)
       eq_refl eq_refl (fun x X => proj1 (proj1 caller_ready x X)) 131480 ltac:(vm_compute; easy))) as Bad.
     vm_compute in Bad. discriminate. }

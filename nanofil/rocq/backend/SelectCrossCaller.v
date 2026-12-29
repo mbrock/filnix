@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Mem
   Located LocatedAllocation Gimso SelectRep SelectStack SelectReturn SelectCall SelectInv SelectRetained SelectPacket
   OpenIR OpenLocated SelectImportRoots SelectImport SelectImportPacket SelectWire SelectRuntime SelectMap SelectMapOrigin
   SelectContext SelectCrossMap.
-From Backend Require SelectRoots SelectFramedSafety SelectMixed SelectMixedWire.
+From Backend Require SelectRoots SelectFramedSafety SelectMixed SelectMixedWire SelectAuxOrigin.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -71,7 +71,11 @@ Proof.
   intros v base (_ & _ & Base & _ & _ & _ & _ & Pages & _) (_ & _ & _ & Scan) (_ & _ & _ & _ & _ & _ & Thread & _).
   split; [exact Pages|]. rewrite Base in Thread,Scan. fold v base in Thread,Scan.
   assert (Eq : top_link base v = top v) by (change (top_link base v = top_link v v); unfold top_link; now rewrite Thread).
-  rewrite Eq in Scan |- *. unfold live,saved_origin. destruct (Z.eqb_spec (top v) 0) as [Zero|NZ].
-  - intros p q Path. exfalso. clear -Zero Path. induction Path; auto.
-  - exact (proj2 (scan_small _ _ _ _ _ _ _ Scan)).
+  unfold SelectFramedSafety.context_slots in Scan. rewrite Eq in Scan |- *.
+  destruct Scan as (Shape & Words & Rows & Cover). unfold live,saved_origin.
+  destruct (Z.eqb_spec (top v) 0) as [Zero|NZ].
+  - split; [|split]; intros p q Path; exfalso; clear -Zero Path; induction Path; auto.
+  - split; [exact (proj2 (scan_small _ _ _ _ _ _ _ (conj Shape Words)))|]. split; [|exact Cover].
+    eapply SelectAuxOrigin.scan_aux; [|reflexivity|reflexivity|reflexivity|exact Shape|exact Rows].
+    pose proof (get_reg_range S64 RSP base). unfold stack. lia.
 Qed.

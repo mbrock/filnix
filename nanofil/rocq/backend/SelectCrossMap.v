@@ -8,7 +8,7 @@ From Backend Require Import Plan Layout Regs Amd64Machine Amd64Word Amd64Memory 
   Amd64File Amd64NativeHeap Amd64Survives Amd64AuditWorld Amd64StaticUsesLines Located SelectHeap Gimso SelectRep SelectRuntime
   SelectStack SelectRetained SelectMap SelectMapStack SelectMapOrigin SelectMapOuter SelectMapBounds
   SelectMapChain SelectContext SelectFootprint Amd64Checks.
-From Backend Require SelectInv SelectSuspended.
+From Backend Require SelectInv SelectSuspended SelectAuxKeep SelectAuxOrigin.
 Local Open Scope Z_scope.
 
 (** Each new link names the compiled frame that contains it. The
@@ -55,9 +55,10 @@ Theorem cross_scan w md c v K m : let base := call_machine c in
   limit base - stack_slack <= stack v <= stack base -> tls v = tls base ->
   rows w md base v (top v) -> mapped_slots w base K m v ->
   all_slots w K m v (tls v) (stack v+8) (top v) (saved_origin v) /\
+  aux_rows w K m v (tls v) (stack v+8) (top v) (saved_origin v) /\
   (forall x, outer_word v x -> reserved base x \/ outer_word base x).
 Proof.
-  intros base Valid Ready Back Links Meta Range TLS Rows [Pages Words].
+  intros base Valid Ready Back Links Meta Range TLS Rows (Pages & Words & Arrays & Protected).
   assert (Shape : forall h, rows w md base v h -> covered_shape w base v (stack v+8) h (word_at v (h+8))).
   { intros h R. induction R as [|f pl rc s p Fn Plan Ctx NZ Origin Low High Tail IH].
     - destruct (outer_shape _ _ _ (initial_shape _ _ _ Ready) Links Pages Meta) as [Map Cover].
@@ -70,10 +71,16 @@ Proof.
   assert (Path : forall p o, linked_frame v (saved_origin v) p o -> frame_chain v (top v) (word_at v (top v+8)) p o).
   { intros p o Link. assert (NZ : top v <> 0) by (induction Link; assumption).
     unfold saved_origin in Link. now rewrite (proj2 (Z.eqb_neq _ _) NZ) in Link. }
-  split.
+  unfold top_link in Arrays,Protected. rewrite <- TLS in Arrays,Protected. split.
   - rewrite TLS. split; [split; [exact End|intros p o L; now apply Frames,Path]|].
     unfold top_link in Words. rewrite <- TLS in Words. intros p o L. exact (Words _ _ (Path _ _ L)).
-  - intros x (p & o & L & _ & At). exact (Cover _ _ (Path _ _ L) x At).
+  - split.
+    + intros p o L. destruct (Arrays _ _ (Path _ _ L)) as [Count Cells]. split; [exact Count|].
+      intros i I. destruct (Cells _ I) as [Good Rest]. split; [|exact Rest].
+      eapply SelectAuxKeep.lower_floor; [|exact Good]. lia.
+    + intros x (p & o & L & _ & [At|(q & (i & I & _ & Q) & X)]).
+      * exact (Cover _ _ (Path _ _ L) x At).
+      * exact (Protected _ _ (Path _ _ L) i I q Q x X).
 Qed.
 
 Definition live w K v m := fun b => K b /\ traced w K v (saved_origin v) m b.
@@ -96,11 +103,15 @@ Definition provenance w md o F inner := let base := call_machine o in let v := c
   surviving base v /\ rows w md base v (top v) /\ outer_mapped base v /\ argument_sources w F inner.
 
 Lemma scan_roots w K v m : all_slots w K m v (tls v) (stack v+8) (top v) (saved_origin v) ->
+  aux_rows w K m v (tls v) (stack v+8) (top v) (saved_origin v) ->
   caller_roots w (live w K v m) v m.
 Proof.
-  intro Scan. apply import_map. split; [now apply scan_small|].
-  intros b obj [_ Trace] _. clear obj. induction Trace as [b Slot|n g flag Entry Hit|b r a d target Trace IH Keep F Pos Cap Found Life].
+  intros Scan Arrays. apply import_map. split; [now apply scan_small|]. split.
+  2: { eapply SelectAuxOrigin.scan_aux; [|reflexivity|reflexivity|reflexivity|exact (proj1 Scan)|exact Arrays].
+       pose proof (get_reg_range S64 RSP v). unfold stack. lia. }
+  intros b obj [_ Trace] _. clear obj. induction Trace as [b Slot|b Cell|n g flag Entry Hit|b r a d target Trace IH Keep F Pos Cap Found Life].
   - now apply SelectRuntime.direct.
+  - now apply SelectRuntime.auxiliary.
   - eapply SelectRuntime.registered; eassumption.
   - eapply through_shadow; [exact IH|split; eassumption|exact F|exact Pos|exact Cap|exact Found|exact Life].
 Qed.

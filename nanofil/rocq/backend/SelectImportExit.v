@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Gimso SelectRep SelectFile SelectFragment SelectStack SelectCall SelectDriver SelectInv SelectMoves SelectResult
   SelectRetained SelectProjection SelectInvoke OpenIR OpenLocated OpenReplay SelectImportRoots SelectThunkExit
   SelectImportFrame SelectImport SelectImportEntry SelectImportResume SelectImportResult SelectReservation SelectRelease SelectImportPacket SelectImportLane.
-From Backend Require SelectRuntime SelectFramed SelectContext SelectFramedSafety SelectRebind SelectMapChain SelectMapOuter SelectMapLocal SelectStubRoots.
+From Backend Require SelectRuntime SelectFramed SelectContext SelectFramedSafety SelectRebind SelectMapChain SelectMapOuter SelectMapLocal SelectStubRoots SelectAuxDelivery.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -30,20 +30,24 @@ Definition back_at {result : FileCall.exit_contract} {OutsideStep : OpenIR.effec
 Lemma older_holds w md c inner cs ls link v m K ro arrays m' K' ro' arrays' (loan : Z -> Prop) :
   let s := call_machine c in let t := call_machine inner in
   let D := SelectStubRoots.snapshot md cs (link::ls) c inner (SelectRuntime.registered_frame w) loan in
+  SelectRuntime.ready w md c -> stack t <= stack s -> SelectRuntime.metadata_kept w s t ->
   holds (SelectRuntime.registered_frame w) w c m t K ro arrays ->
   linked_prefix t (SelectRuntime.top s) (SelectRuntime.top t) (link::ls) ->
   holds D (SelectRuntime.rebind w D) inner m' v K' ro' arrays' ->
   holds (SelectRuntime.registered_frame w) w c m' v K' ro' arrays'.
 Proof.
-  intros s t D [Old _ _ Links] [Eq [NZ Tail]] [Bytes Slots Space Survive]. constructor.
+  intros s t D Ready Low Meta [Old _ _ Links] [Eq [NZ Tail]] [Bytes Slots Space Survive]. constructor.
   - intros x X. destruct (Old x X) as [A B], (Bytes x (or_introl X)) as [C E].
     exact (conj (eq_trans C A) (eq_trans E B)).
   - intros p cap Root. exact (Slots p cap (or_introl Root)).
   - intros x X. exact (Space x (or_introl X)).
   - intros p o Frame. change (SelectRuntime.top t = link) in Eq. subst link.
     pose proof (surviving_chain _ _ _ (SelectRuntime.saved_origin t) _ Links NZ Tail p o Frame) as Seen.
-    destruct (Survive _ _ Seen) as [A B], (Links _ _ Frame) as [C E].
-    exact (conj (eq_trans A C) (eq_trans B E)).
+    destruct (Survive _ _ Seen) as (A & B & After), (Links _ _ Frame) as (C & E & Before).
+    split; [exact (eq_trans A C)|]. split; [exact (eq_trans B E)|]. intros q Q.
+    destruct (proj2 (SelectMapChain.initial_shape _ _ _ Ready) _ _ Frame) as (_ & _ & _ & _ & _ & _ & List & _).
+    destruct (Before q Q) as [W M], (After q (surviving_storage w s t p o q (stack t+8) Links Meta Frame List ltac:(lia) Q)) as [W' M'].
+    exact (conj (eq_trans W' W) (eq_trans M' M)).
 Qed.
 
 Theorem resume_delivery {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site b xs o m u entry parent before
@@ -65,27 +69,32 @@ Theorem resume_delivery {result : FileCall.exit_contract} {OutsideStep : OpenIR.
   chain md base (waiting_calls l site) entry child links -> length (lc_callers l) = length ls ->
   retained_on w md c l child K ro arrays -> SelectRuntime.origin_links w rt ->
   (forall x, stack entry - 24 <= x < stack base + 8 -> ~ lent inner x) ->
-  SelectFramedSafety.delivered_open_with OutsideStep F (SelectRuntime.rebind w
+  SelectFramedSafety.valid_context w F inner -> SelectFramedSafety.delivered_open_with OutsideStep F (SelectRuntime.rebind w
     (SelectFramedSafety.suspend md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w)))
     (environment b) inner k v o m ->
   saved_words entry v /\ back_at (result:=result) w md os a ge c parent rc dest pop pc l site (unwind entry v).
 Proof.
   intros base lf f pm inner child links F pop Program Ready Reach Replay Control Objects Site Args Safe Plan Ctx Framed NZ Home Res Ret
-    State Map Suspended SP Room Saves TLS Head Chain Size Prior Origins Away
+    State Map Suspended SP Room Saves TLS Head Chain Size Prior Origins Away Context
     (fr & fuel & ir & K' & ro' & arrays' & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & BP & Regs & Top) &
-      Child & (Words & Root) & Heap & Lock & Back & Limit & [Shape Slots] & Held).
+      Child & (Words & Root) & Heap & Lock & Back & Limit & [[Shape Slots] More] & Held).
   pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix. rewrite <- Head in Prefix.
   replace (top_link base child) with (top_link child child) in Prefix by (unfold top_link; now rewrite TLS).
+  pose proof Saves as (_ & Low & _). pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as Hi.
   pose proof (older_holds w md c inner (waiting_calls l site) ls (frame_link rc parent) v _ _ _ _ _ _ _ _
-    (lent inner) (outside_at _ _ _ _ _ _ _ _ Prior) Prefix Held) as Old.
+    (lent inner) Ready ltac:(change (stack child <= stack base); lia) (metadata_at _ _ _ _ _ _ _ _ Prior)
+    (outside_at _ _ _ _ _ _ _ _ Prior) Prefix Held) as Old.
   destruct Held as [Private Typed _ Survive]. fold child in BP,Regs,Top,Child,Private.
   assert (Scan : SelectMap.mapped_slots w base K' m v).
-  { split; [|exact Slots].
+  { split.
+    2: { split; [exact Slots|]. refine (SelectAuxDelivery.resume_arrays w base child K (lc_mem l) v K' m TLS _ Survive
+           (metadata_at _ _ _ _ _ _ _ _ Prior) (SelectContext.metadata_intact _ _ _ _ _ _ _ Heap) (proj2 (proj2 (proj2 Context))) _ More).
+         - fold base in Hi. lia.
+         - unfold top_link in Top |- *. now rewrite TLS in Top. }
     refine (SelectMapOuter.returned_outer w base child v (frame_link rc parent) ls (SelectMapChain.initial_shape _ _ _ Ready)
       (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Prior)) Prefix Survive _
       (SelectContext.metadata_intact _ _ _ _ _ _ _ Heap) Shape).
     unfold top_link in Top |- *. rewrite TLS in Top at 1. exact Top. }
-  pose proof Saves as (_ & Low & _). pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as Hi.
   assert (Same : forall x, stack entry - 24 <= x < stack base + 8 -> bytes v x = bytes child x /\ mapped v x = mapped child x).
   { intros x X. apply Private. right. split; [change (stack child + 8 <= x < stack base + 8); lia|now apply Away]. }
   split; [apply (saved_after _ _ _ Saves BP); intros; apply Same; lia|].

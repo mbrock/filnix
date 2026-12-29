@@ -56,6 +56,5 @@ Definition delivered_generic F w ge c pc v site o m := exists ys conv fr fuel ir
   buffer_result w K m ro c v (site_result site) body o /\
   retained w (outer F) m v K ro arrays /\ lock_state w (bytes v) (tls (outer F)) = released /\
   (forall x, loan F x -> mapped v x = mapped (outer F) x) /\ word_at v (tls (outer F)) = limit (outer F) /\
-  SelectMap.all_slots w K m v (tls (outer F)) (stack v)
-    (top_link (outer F) v) (word_at v (top_link (outer F) v + 8)) /\
+  returned_slots w F c v K m /\
   SelectRetained.holds (registered_frame w) w c m v K ro arrays.

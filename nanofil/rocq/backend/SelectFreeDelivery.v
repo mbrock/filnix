@@ -42,22 +42,23 @@ Theorem delivered w o F D inner u p v m' args thread :
   adapter_return w o F D inner u p v m' ->
   lock_state w (bytes v) (tls base) = released /\ callers_linked W base s v /\ retained W base m' v K ro arr /\
   (forall x, loan F x -> mapped v x = mapped base x) /\ word_at v (tls base) = limit base /\
-  all_slots W K m' v (tls base) (stack v) (top_link base v) (word_at v (top_link base v+8)) /\
+  returned_slots W F inner v K m' /\
   holds D W inner m' v K ro arr.
 Proof.
-  intros s base W K ro arr Base Map NZ (Old & _ & _ & Shape & Words)
-    (_ & _ & _ & Back & Limit & TLS & _ & Heap & Released & _)
+  intros s base W K ro arr Base Map NZ (Old & _ & _ & Shape & Words & Rows)
+    (_ & _ & _ & Back & Limit & TLS & High & Heap & Released & _)
     [(_ & Number & _ & Typed & Space) _]
     (Free & _ & Mapped & (_ & Stack & _ & _ & Top) & _ & _ & _ & _ & Lock & History &
      (_ & Shadow & Protect & Sep & Storage) & Same & Meta & Frames & Bound & Cache).
-  fold s base K ro arr in Old,Shape,Words,Back,Limit,TLS,Heap,Stack,Top,Lock,Frames,Bound,Typed.
+  fold s base K ro arr in Old,Shape,Words,Rows,Back,Limit,TLS,High,Heap,Stack,Top,Lock,Frames,Bound,Typed.
   rewrite <- Map in Mapped.
   fold s in Released. rewrite Released in Lock. split; [now rewrite <- TLS|].
   assert (Link : top_link base s = top s) by (unfold top_link; rewrite <- TLS; reflexivity).
-  rewrite Link in Shape,Words.
+  rewrite Link in Shape,Words,Rows.
   destruct (free_callers w o s s v K _ _ _ ltac:(now rewrite <- Base) ltac:(lia) eq_refl
-    ltac:(now rewrite <- Base) Frames Meta Free Words) as [New Slots].
+    ltac:(now rewrite <- Base) Frames Meta Free ltac:(rewrite <- Base; lia) ltac:(rewrite <- Base; now split)) as [New Slots].
   rewrite <- Base in New.
+  destruct Frames as [Frames Arrays].
   assert (Preserve : forall a b, frame_chain s (top s) (word_at s (top s+8)) a b ->
     same_word s v a /\ same_word s v (a+8) /\
       (listed w b (word_at s b) -> forall i, ordinary s (word_at s b) i -> same_word s v (a+16+8*i))).
@@ -76,8 +77,11 @@ Proof.
     - exact (keep_metadata _ _ _ _ Info Meta). }
   split; [intros x X; rewrite Mapped; now apply Back|]. split; [rewrite <- TLS,Bound; exact Limit|].
   split.
-  - assert (Head : top_link base v = top s) by (unfold top_link; rewrite <- TLS; exact Top).
-    rewrite Head. split; [|exact Slots].
+  - split.
+    2: { unfold kept_entries. cbn zeta. intros a b Path i I Nonzero j J Live obj Found. right. left. split; [exact Live|].
+         destruct (region_after _ _ _ _ _ Free Found) as [R|(_ & _ & R)]; eauto. }
+    assert (Head : top_link base v = top s) by (unfold top_link; rewrite <- TLS; exact Top).
+    fold base. rewrite Head. split; [|exact (proj1 Slots)].
     pose proof (helper_map w o s v K K (call_memory inner) m' (word_at s (top s+8))) as Keep.
     cbn zeta in Keep. rewrite <- Base,Link in Keep.
     destruct Keep as [[End Map'] _].
@@ -97,7 +101,11 @@ Proof.
       * exact (lower_after w _ _ _ _ _ _ _ _ _ Free Meta (Typed _ _ At)).
       * symmetry. apply read_at_agree. intros i I. cbn in I. apply Same, (proj1 (Number _ _ At)). lia.
     + intros a b Path. fold s in Path. unfold linked_frame,saved_origin in Path. rewrite (proj2 (Z.eqb_neq _ _) NZ) in Path.
-      destruct (Preserve _ _ Path) as [[A _] [[B _] _]]. now split.
+      destruct (Preserve _ _ Path) as [[A _] [[B _] _]]. split; [exact A|]. split; [exact B|].
+      intros q (i & I & Valid & Loc). rewrite <- Base,<- TLS in Arrays.
+      apply (Arrays a b Path ltac:(pose proof (proj1 (Old _ _ Path)); lia) (proj1 (proj2 (proj2 (Old _ _ Path))))).
+      * exists i. split; [exact I|]. split; [eapply SelectAuxKeep.lower_floor; [|exact Valid]; fold s; lia|exact Loc].
+      * rewrite TLS. exact (proj1 (proj2 (proj2 (proj1 Rows _ _ Path) i I)) q Loc).
 Qed.
 
 (** An integer argument supplies a null lower. A pointer argument

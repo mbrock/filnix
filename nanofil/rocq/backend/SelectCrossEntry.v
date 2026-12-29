@@ -116,7 +116,7 @@ Proof.
   assert (Below : stack v < stack (outer F)) by now rewrite Base.
   pose proof (metadata_intact _ _ _ _ _ _ _ State) as Meta. rewrite Base in Meta,Limit,Thread,Back,Depth. rewrite Loan in Back.
   rewrite Limit in Low. fold v in Low,Thread,Depth.
-  destruct (cross_scan w src o v _ _ Valid Ready Back Links Meta ltac:(fold base; lia) Thread Rows Slots) as [Scan Cover].
+  destruct (cross_scan w src o v _ _ Valid Ready Back Links Meta ltac:(fold base; lia) Thread Rows Slots) as (Scan & Aux & Cover).
   fold base in Cover. rewrite <- Base in Cover. pose proof (cross_apart _ _ _ Entry Cover) as Apart.
   pose proof (private_inside_heap _ _ _ Entry) as Private.
   pose proof (Private v eq_refl (fun _ _ => conj eq_refl eq_refl)) as Heap.
@@ -133,7 +133,8 @@ Proof.
       * split; [exact (cross_inputs _ _ _ Entry Below _ _ _ Outer Base Loan _ Inline (fun _ H => proj1 H))|].
         split.
         { apply import_map. split; [exact (scan_small _ _ _ _ _ _ _ Scan)|].
-          apply roots_same. exact (proj1 (proj2 (proj2 (scan_roots _ _ _ _ Scan)))). }
+          pose proof (proj2 (proj1 (import_map _ _ _ _) (scan_roots _ _ _ _ Scan Aux))) as [Roots Cells].
+          split; [now apply roots_same|exact Cells]. }
         split; [exact (live_packet _ _ _ Wire Packet Args)|]. split.
         { intros n g flag Cache. destruct (SelectContext.published _ _ _ _ _ _ _ State n g flag Cache) as (M & N & Hit).
           split; [exact M|]. split; [exact N|]. intros L R. destruct (Hit L R) as (X & Y & Keep & Rest).

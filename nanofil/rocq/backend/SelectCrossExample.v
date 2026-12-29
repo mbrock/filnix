@@ -29,8 +29,7 @@ Proof.
   destruct Which as [->| ->]; vm_compute; reflexivity.
 Qed.
 
-Lemma scan v : v = start \/ v = result -> all_slots shared (kept frame) ArenaEntry.m v (tls input) 131312
-    (top_link input v) (word_at v (top_link input v+8)).
+Lemma scan v : v = start \/ v = result -> context_slots shared input (kept frame) ArenaEntry.m v 131312.
 Proof.
   intro Which. assert (Back : backed call v) by (intros x X; destruct Which as [->| ->]; reflexivity).
   assert (Range : limit input - stack_slack <= stack v <= stack input) by
@@ -78,13 +77,17 @@ Proof.
   { destruct (retained_image _ (or_intror eq_refl)) as [History Locks Caches Storage Data Apart Rules Meta].
     constructor; try assumption; [apply apart_same; exact Apart|apply rules_same; exact Rules]. }
   split; [reflexivity|]. split; [reflexivity|]. split; [vm_compute; reflexivity|].
-  split; [exact (scan _ (or_intror eq_refl))|]. constructor.
+  split.
+  { destruct (scan _ (or_intror eq_refl)) as (Shape & Words & _). split; [now split|].
+    intros p o L idx I. cbn zeta. intros NZ j J Live obj At. right. left. split; [exact Live|now exists obj]. }
+  constructor.
   - exact preserved_bytes.
   - intros p cap Bad. contradiction.
   - intros x X b obj Bad. contradiction.
-  - intros p o Path. assert (Only : p = 131360).
-    { induction Path as [NZ|p o Path -> NZ]; [vm_compute; reflexivity|exfalso; apply NZ; vm_compute; reflexivity]. }
-    subst p. vm_compute. now split.
+  - intros p o Path. assert (Only : p = 131360 /\ o = 32768).
+    { induction Path as [NZ|p o Path [-> _] NZ]; [split|exfalso; apply NZ]; vm_compute; reflexivity. }
+    destruct Only as [-> ->]. split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|].
+    intros q (i & (_ & _ & Range) & _). change (0 <= i < 0) in Range. lia.
 Qed.
 
 Lemma built : validated dst /\ compiles_to_amd64 dst listing /\ SelectDriver.covered SelectFamilies.family dst.

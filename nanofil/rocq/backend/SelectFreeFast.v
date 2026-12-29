@@ -59,11 +59,12 @@ Proof.
     intros x X. split; [symmetry; apply OutsidePush; fold base in X; lia|reflexivity]. }
   assert (ThreadHead : top_link base u = top_link u u) by (unfold top_link; now rewrite Thread).
   rewrite ThreadHead in Words.
-  destruct (free_callers w c entry u t K _ _ _ Thread ltac:(lia) Eq Before Storage Meta Free Words) as [New Scan].
+  destruct (free_callers w c entry u t K _ _ _ Thread ltac:(lia) Eq Before Storage Meta Free ltac:(fold base; lia) Words) as [New Scan].
   change (top_link u t = top_link u u) in Top.
   assert (Slots : SelectMap.mapped_slots w base K m t).
-  { split; [unfold SelectMap.outer_mapped; now rewrite Map'|]. unfold top_link at 1 2. rewrite <- Thread.
-    fold (top_link u t). now rewrite Top. }
+  { split; [unfold SelectMap.outer_mapped; now rewrite Map'|].
+    assert (HeadT : top_link base t = top_link u u) by (unfold top_link; rewrite <- Thread; exact Top).
+    now rewrite HeadT. }
   assert (Bytes : forall x, stack entry+8 <= x < stack base+8 -> bytes t x = bytes entry x).
   { intros x X. rewrite OutsidePush by lia. apply Private.
     - apply lent_stack. fold base. lia.

@@ -107,7 +107,7 @@ Proof.
          { eapply keep_frame_local; [exact Ready|exact State|exact (Write h)|reflexivity|reflexivity|reflexivity|].
            exact (private_slot _ _ _ _ (get_reg S64 RDX t) Good Frame). }
          split; [reflexivity|]. split; [reflexivity|]. split; [exact Back|]. split; [exact Current|].
-         eapply scalar_roots with (z:=get_reg S64 RDX t); [exact Ready|exact Control'|exact Empty|exact Roots|exact Plan|exact Ctx|exact Current|
+         eapply scalar_roots with (z:=get_reg S64 RDX t); [exact Objects|exact Ready|exact Control'|exact Empty|exact Roots|exact Plan|exact Ctx|exact Current|
            exact Frame|exact Good|exact Cell|reflexivity|reflexivity|reflexivity|reflexivity|exact Origins|exact Program|exact Member|now exists n]. }
     eapply conclude; [exact (resume_register _ a c ge lo pc t rc d next Pending)|].
     intros dst last v (-> & -> & Active & Bytes & Map & BP). split; [reflexivity|]. split; [reflexivity|].
@@ -128,7 +128,7 @@ Proof.
          assert (Current : active_frame w md os a c parent next (install_pair parent e off h t)).
          { eapply keep_frame_local; [exact Ready|exact State|exact (Write h)|reflexivity|reflexivity|reflexivity|exact Local]. }
          split; [reflexivity|]. split; [reflexivity|]. split; [exact Back|]. split; [exact Current|].
-         eapply pointer_roots with (mid:=install_slot parent e h t); [exact Ready|exact Control'|exact Empty|exact Roots|
+         eapply pointer_roots with (mid:=install_slot parent e h t); [exact Objects|exact Ready|exact Control'|exact Empty|exact Roots|
            exact Plan|exact Ctx|exact Current|exact Low|exact Frame|exact Ok|reflexivity|reflexivity|exact Local|reflexivity|reflexivity|
            exact Origins|exact Program|exact Member| |].
          { intros i Al Away. refine (spill_other parent t e (get_reg S64 RDX t) i _ Al (slot_align _ _ _ _ Good)).
@@ -141,7 +141,7 @@ Proof.
     assert (Current : active_frame w md os a c parent next v).
     { eapply keep_frame_local; [exact Ready|exact State|exact Active|reflexivity|exact Map|reflexivity|exact Local]. }
     split; [reflexivity|]. split; [reflexivity|]. split; [unfold backed; rewrite Map; exact Back|]. split; [exact Current|].
-    eapply pointer_roots with (mid:=t); [exact Ready|exact Control'|exact Empty|exact Roots|exact Plan|exact Ctx|exact Current|exact Low|
+    eapply pointer_roots with (mid:=t); [exact Objects|exact Ready|exact Control'|exact Empty|exact Roots|exact Plan|exact Ctx|exact Current|exact Low|
       exact Before|exact Slot|reflexivity|reflexivity|exact Local|exact Bytes|exact Map|exact Origins|exact Program|exact Member|reflexivity|reflexivity].
   - destruct Home as (Temp & Wide & Home). destruct Pending as [Clear Write].
     assert (Roots : resident w md c next t).
@@ -172,7 +172,7 @@ Proof.
       { eapply keep_frame_local; [exact Ready|exact State|exact Write|reflexivity|reflexivity|reflexivity|].
         exact (private_slot _ _ _ _ (get_reg S64 RAX (extracted p h t)) Good Frame). }
       split; [exact Current|]. eapply scalar_roots with (z:=get_reg S64 RAX (extracted p h t));
-        [exact Ready|exact Control'|exact Empty|exact Roots|exact Plan|exact Ctx|exact Current|exact Frame|exact Good|exact Cell|
+        [exact Objects|exact Ready|exact Control'|exact Empty|exact Roots|exact Plan|exact Ctx|exact Current|exact Frame|exact Good|exact Cell|
          reflexivity|reflexivity|reflexivity|reflexivity|exact Origins|exact Program|exact Member|now exists d].
 Qed.
 End Resume.

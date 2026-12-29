@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Located LocatedAllocation Gimso SelectRep SelectFile SelectStack SelectCall SelectDriver SelectInv SelectResult
   SelectRetained SelectProjection SelectRuntime SelectLiveness OpenIR OpenLocated OpenReplay SelectImportRoots
   SelectImportResult SelectImportExit SelectImportFrame SelectThunkExit SelectFree SelectFreeStep SelectFreeHeap SelectFreeResume.
-From Backend Require SelectMap SelectMapKeep SelectMapLocal.
+From Backend Require SelectMap SelectMapKeep SelectMapLocal SelectAuxRow SelectAuxKeep.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -24,12 +24,14 @@ Lemma free_callers w c s u v K m m' ptr : tls u = tls (call_machine c) ->
   stack u <= stack s + 8 -> top_link u u = top_link s s ->
   callers_linked w (call_machine c) s u -> frame_storage w c implementation u v -> metadata_kept w u v ->
   free_res (WPtr ptr) m = Some (ok,m') ->
-  SelectMap.slot_words w K m u (top_link u u) (word_at u (top_link u u+8)) ->
-  callers_linked w (call_machine c) s v /\ SelectMap.slot_words w K m' v (top_link u u) (word_at v (top_link u u+8)).
+  stack u <= stack (call_machine c)+8 -> let h := top_link u u in
+  SelectMap.slot_words w K m u h (word_at u (h+8)) /\ SelectMap.mapped_aux w (call_machine c) K m u h (word_at u (h+8)) ->
+  callers_linked w (call_machine c) s v /\ SelectMap.slot_words w K m' v h (word_at v (h+8)) /\ SelectMap.mapped_aux w (call_machine c) K m' v h (word_at v (h+8)).
 Proof.
-  intros TLS Low Head Old Storage Meta Free Words. unfold callers_linked in *.
-  rewrite <- Head in Old |- *. set (head := top_link u u) in *.
-  unfold frame_storage in Storage. rewrite <- TLS in Storage.
+  intros TLS Step Head Old Storage Meta Free Low head [Words Rows]. unfold callers_linked in *.
+  rewrite <- Head in Old |- *. fold head in Old |- *.
+  unfold frame_storage in Storage. rewrite <- TLS in Storage. destruct Storage as [Storage Arrays].
+  rewrite SelectAuxRow.mapped_rows in Rows |- *.
   assert (Word : forall p o, frame_chain u head (word_at u (head+8)) p o ->
     word_at v p = word_at u p /\ word_at v (p+8) = word_at u (p+8)).
   { intros p o Path. pose proof (proj1 (Old _ _ Path)) as Above.
@@ -43,7 +45,7 @@ Proof.
       rewrite (proj2 (Word _ _ First)). exact First.
     - rewrite (proj1 (Word _ _ IH)) in NZ. pose proof (parent _ _ _ _ _ IH NZ) as Next.
       rewrite (proj1 (Word _ _ IH)), (proj2 (Word _ _ Next)). exact Next. }
-  split; intros p o Path; pose proof (Lift _ _ Path) as Prior;
+  split; [|split]; intros p o Path; pose proof (Lift _ _ Path) as Prior;
     destruct (Old _ _ Prior) as (Above & Away & Listed & Node);
     destruct (SelectMapKeep.counts_kept _ _ _ _ Meta Listed) as (Eq & _ & Counts).
   - split; [exact Above|]. split; [exact Away|]. split; [now rewrite Eq|now rewrite (proj1 (Word _ _ Prior))].
@@ -51,6 +53,17 @@ Proof.
       (proj1 (Counts 36 ltac:(auto))),(proj1 (Counts 40 ltac:(auto))) in I.
     rewrite (proj1 (proj2 (proj2 (Storage _ _ _ Prior ltac:(lia))) Listed i I)).
     eapply SelectMapKeep.classified_more; [exact Meta| |exact (Words _ _ Prior i I)].
+    intros b obj Keep Found. split; [exact Keep|].
+    destruct (region_after _ _ _ _ _ Free Found) as [Same|(_ & _ & Changed)]; eauto.
+  - destruct (Rows _ _ Prior) as [Bound Slots]. unfold SelectAuxRow.array_row,aux_index.
+    rewrite Eq,(proj1 (Counts 16 ltac:(auto))),(proj1 (Counts 36 ltac:(auto))),(proj1 (Counts 40 ltac:(auto))).
+    split; [exact Bound|]. intros i I. pose proof (Slots i I) as Slot.
+    destruct (SelectAuxRow.same_array _ _ _ _ _ _ _ _ _ Meta (proj1 (Counts 16 ltac:(auto))) Slot) as (Good & Safe & Items).
+    { intros q Q. apply (Arrays _ _ Prior ltac:(lia) Listed).
+      - exists i. split; [exact I|]. split; [eapply SelectAuxKeep.lower_floor; [exact Low|exact (proj1 Slot)]|exact Q].
+      - rewrite TLS. exact (proj1 (proj1 (proj2 Slot) q Q)). }
+    split; [exact Good|]. split; [exact Safe|]. cbn zeta. intros NZ j J.
+    eapply SelectMapKeep.classified_more; [intros; now split| |exact (Items NZ j J)].
     intros b obj Keep Found. split; [exact Keep|].
     destruct (region_after _ _ _ _ _ Free Found) as [Same|(_ & _ & Changed)]; eauto.
 Qed.
@@ -100,7 +113,7 @@ Proof.
   { rewrite Stack,Frame,SP. apply wrap_small. rewrite BP,Base. unfold at_slot in Floor. rewrite <- Floor. apply get_reg_range. }
   assert (ThreadHead : top_link base u = top_link u u) by (unfold top_link; now rewrite TLS).
   rewrite ThreadHead in Words.
-  destruct (free_callers w c u u v K _ _ _ TLS ltac:(lia) eq_refl Linked Storage Meta Free Words) as [Still Scan].
+  destruct (free_callers w c u u v K _ _ _ TLS ltac:(lia) eq_refl Linked Storage Meta Free ltac:(fold base; lia) Words) as [Still Scan].
   assert (Slots : SelectMap.mapped_slots w base K m t).
   { refine (SelectMapLocal.same_words w K m base v t eq_refl eq_refl _). split.
     - unfold SelectMap.outer_mapped. now rewrite Map'.
