@@ -9,8 +9,9 @@ int main(int argc, char **argv) {
     char *s = realloc(NULL, 4);
     memcpy(s, "cat", 4);
     char **pair = malloc(2 * sizeof *pair);
-    pair[0] = s;
-    pair[1] = s + 1;
+    if (pair[0] || pair[1]) return 6;
+    char *values[] = {s, s + 1};
+    memcpy(pair, values, sizeof values);
     char **old = pair;
     pair = realloc(pair, 32);
     if (!pair || realloc(pair, (size_t)-1)) return 1;
@@ -32,6 +33,14 @@ int main(int argc, char **argv) {
     case 9: return memcmp(s, s + 3, 2);
     case 10: return memcmp(s + 3, s, 2);
     case 11: if (read(0, pair, 16) != 1) return 5; return **pair;
+    case 12: {
+        // The address bits survive the trip through an integer buffer.
+        // Copying from a buffer without a shadow must revoke the old slot.
+        unsigned long *bits = malloc(sizeof *bits);
+        *bits = (unsigned long)s;
+        memcpy(pair, bits, sizeof *bits);
+        return **pair;
+    }
     default:
         pair = realloc(pair, 15);
         pair = realloc(pair, 16);

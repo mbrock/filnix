@@ -106,10 +106,17 @@ variable's scope within one frame.
 
 ## What a byte copy preserves
 
-A pointer still occupies eight bytes in a C object. If the program accesses
-pointers in memory, each descriptor has a shadow word for every eight bytes
-of the object. A pointer store updates the matching word. An integer store
-clears every word it touches, even if it writes the same bytes back.
+A pointer still occupies eight bytes in a C object. A shadow word holds the
+capability for each eight-byte slot. A heap object starts without a shadow.
+The first store or copy of a nonzero capability allocates one for the whole
+object. A buffer that stores only bytes never needs one. A missing shadow
+reads as zero, so copying from such a buffer clears the destination slots.
+An integer store clears every word it touches, even if it writes the same
+bytes back.
+
+The first store spends part of the collection budget but cannot trigger a
+collection. The compiler has not published roots at a store. If the native
+allocator cannot supply the shadow, the store traps.
 
 The pass checks both ranges before FTLC expands a struct copy or `memcpy`.
 Only complete slots aligned relative to both allocations carry capabilities.

@@ -76,7 +76,7 @@ ftlc.overrideAttrs {
           stack-escape empty freed-alias reused-address
       done
       mode=--pizlo-stress checked ${./libc.c} old-realloc interior-realloc unterminated freed-string \
-        read-past read-only write-past compare-right compare-left short-read truncated-slot
+        read-past read-only write-past compare-right compare-left short-read no-shadow truncated-slot
       test "$(cat output)" = atcat
       checked src/tools/train/hello.c
       printf 'hello\nworld 42\n' | cmp - output

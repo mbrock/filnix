@@ -82,24 +82,36 @@ __attribute__((noinline)) unsigned long __pz_collect(struct __pz_frame *frame) {
     return reclaimed;
 }
 
+// This can run in the middle of a store, where roots are not published.
+// Charge the next collection budget, but never collect from here.
+static int __pz_shadow(struct __pz_desc *d) {
+    unsigned long words = (d->size + 7) / 8;
+    d->shadow = calloc(words, 8);
+    if (!d->shadow) return 0;
+    __pz_budget = words * 8 < __pz_budget ? __pz_budget - words * 8 : 0;
+    return 1;
+}
+
+__attribute__((noinline)) void __pz_first_store(struct __pz_desc *d, unsigned long offset, struct __pz_desc *value) {
+    if (!value) return;
+    if (!__pz_shadow(d)) __builtin_trap();
+    d->shadow[offset / 8] = value;
+}
+
 __attribute__((noinline)) void *__pz_alloc(unsigned long count, unsigned long width,
-        struct __pz_frame *frame, struct __pz_desc **result, int stress, int slots) {
+        struct __pz_frame *frame, struct __pz_desc **result, int stress) {
     *result = 0;
     if (width && count > 0x7fffffffffffUL / width) return 0;
     unsigned long size = count * width;
-    unsigned long cost = sizeof(struct __pz_object) + size * (slots ? 2 : 1);
+    unsigned long cost = sizeof(struct __pz_object) + size;
     if (stress || cost > __pz_budget) __pz_collect(frame);
     __pz_budget = cost < __pz_budget ? __pz_budget - cost : 0;
-    // Zero both images, including recycled storage. Even a zero-size object
+    // Zero the payload, including recycled storage. Even a zero-size object
     // gets a distinct base that free can check, but admits no byte access.
     void *p = calloc(1, size ? size : 1);
     if (!p) return 0;
     struct __pz_object *o = calloc(1, sizeof *o);
     if (!o) { free(p); return 0; }
-    if (slots && size) {
-        o->d.shadow = calloc((size + 7) / 8, 8);
-        if (!o->d.shadow) { free(o); free(p); return 0; }
-    }
     o->d.base = p;
     o->d.size = size;
     o->d.owner = 1;
@@ -116,17 +128,24 @@ void __pz_free(void *p, struct __pz_desc *d) {
 }
 
 void *__pz_realloc(void *p, unsigned long n, struct __pz_desc *old,
-        struct __pz_frame *frame, struct __pz_desc **result, int stress, int slots) {
-    if (!p && !old) return __pz_alloc(1, n, frame, result, stress, slots);
+        struct __pz_frame *frame, struct __pz_desc **result, int stress) {
+    if (!p && !old) return __pz_alloc(1, n, frame, result, stress);
     if (!p || !old || old->owner != 1 || old->base != p) __builtin_trap();
     *result = 0;
     if (!n) { __pz_release(old); return 0; }
     // The caller roots old across the collection inside __pz_alloc.
-    void *q = __pz_alloc(1, n, frame, result, stress, slots);
+    void *q = __pz_alloc(1, n, frame, result, stress);
     if (!q) return 0;
     unsigned long kept = n < old->size ? n : old->size;
     memcpy(q, p, kept);
-    if (slots && kept >= 8) memcpy((*result)->shadow, old->shadow, kept & ~7UL);
+    if (old->shadow && kept >= 8) {
+        if (!__pz_shadow(*result)) {
+            __pz_release(*result);
+            *result = 0;
+            return 0;
+        }
+        memcpy((*result)->shadow, old->shadow, kept & ~7UL);
+    }
     __pz_release(old);
     return q;
 }

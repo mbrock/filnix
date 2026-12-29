@@ -414,7 +414,7 @@
 +    if (parse_setup.pizlo_stack)
 +        for (const char* f : {"__pz_alloc", "__pz_free", "__pz_collect", "__pz_realloc", "__pz_read",
 +                              "__pz_checked_strlen", "__pz_checked_strcmp", "__pz_checked_puts",
-+                              "__pz_checked_format"})
++                              "__pz_checked_format", "__pz_first_store"})
 +            prog_.roots.push_back(rt(f));
      if (!target_start_hook.empty() && runtime_func(target_start_hook))
          prog_.roots.push_back(rt(target_start_hook));

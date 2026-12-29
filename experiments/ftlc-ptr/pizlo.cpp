@@ -183,6 +183,21 @@ struct Pass {
         }
     }
 
+    void store_cap(Inst* d, Inst* off, Inst* value) {
+        Inst* slots = read(d, shadow);
+        Block* present = f.new_block();
+        Block* missing = f.new_block();
+        Block* done = f.new_block();
+        out().branch(out().cmp(Op::Ne, slots, zero), present, missing);
+        b = present;
+        write(bin(Op::Add, slots, off), 0, value);
+        out().branch(nullptr, done);
+        b = missing;
+        out().make(Op::Call, Ty::None, {d, off, value})->callee = images.helper("__pz_first_store");
+        out().branch(nullptr, done);
+        b = done;
+    }
+
     void access(Inst* i) {
         bool store = i->op == Op::Store;
         Inst* addr = i->ops[0];
@@ -192,13 +207,19 @@ struct Pass {
         Inst* off = check(addr, word(n), store);
         if (i->mem == Ty::Ptr) {
             guard(out().cmp(Op::Eq, bin(Op::And, off, word(7)), zero));
-            Inst* slot = bin(Op::Add, read(d, shadow), off);
-            if (store) write(slot, 0, transfer(cap[i->ops[1]], read(d, owner)));
-            else cap[i] = read(slot);
+            if (store) store_cap(d, off, transfer(cap[i->ops[1]], read(d, owner)));
+            else {
+                Inst* slots = read(d, shadow);
+                cap[i] = read(out().select(out().cmp(Op::Ne, slots, zero), bin(Op::Add, slots, off), empty));
+            }
         } else if (images.slots && store) {
             // A byte store invalidates the entire slot, even if the bytes
             // happen not to change. An unaligned write can span two slots.
             Inst* slots = read(d, shadow);
+            Block* clear = f.new_block();
+            Block* done = f.new_block();
+            out().branch(out().cmp(Op::Ne, slots, zero), clear, done);
+            b = clear;
             Inst* first = bin(Op::And, off, word(-8));
             if (n <= 8) {
                 write(bin(Op::Add, slots, first), 0, zero);
@@ -209,6 +230,8 @@ struct Pass {
             } else {
                 words(first, out().offset(off, n), [&](Inst* pos) { write(bin(Op::Add, slots, pos), 0, zero); });
             }
+            out().branch(nullptr, done);
+            b = done;
         }
         i->tbaa = 0;
         b->append(i);
@@ -232,7 +255,11 @@ struct Pass {
             Inst* end = bin(Op::Add, to, n);
             Inst* limit = read(cap[dst], owner);
             Inst* dest_slots = read(cap[dst], shadow);
-            Inst* src_slots = fill ? nullptr : read(cap[src], shadow);
+            Inst* src_slots = fill ? zero : read(cap[src], shadow);
+            Block* copy = f.new_block();
+            Block* done = f.new_block();
+            out().branch(out().cmp(Op::Ne, bin(Op::Or, src_slots, dest_slots), zero), copy, done);
+            b = copy;
             Inst* first = bin(Op::And, to, word(-8));
             Inst* backwards = move ? out().cmp(Op::Ugt, dst, src) : nullptr;
             Inst* last = move ? bin(Op::And, out().offset(end, -1), word(-8)) : nullptr;
@@ -246,10 +273,14 @@ struct Pass {
                     // A partial word may start before the source allocation.
                     // Select a safe address before loading, not afterwards.
                     Inst* slot = bin(Op::Add, src_slots, source);
-                    c = transfer(read(out().select(both(whole, aligned), slot, empty)), limit);
+                    Inst* valid = both(both(whole, aligned), out().cmp(Op::Ne, src_slots, zero));
+                    c = transfer(read(out().select(valid, slot, empty)), limit);
                 }
-                write(bin(Op::Add, dest_slots, pos), 0, c);
+                if (fill) write(bin(Op::Add, dest_slots, pos), 0, zero);
+                else store_cap(cap[dst], pos, c);
             });
+            out().branch(nullptr, done);
+            b = done;
         }
     }
 
@@ -308,7 +339,6 @@ struct Pass {
                 add_operand(i, frame);
                 add_operand(i, ret);
                 add_operand(i, out().constant(Ty::I32, images.stress));
-                add_operand(i, out().constant(Ty::I32, images.slots));
                 b->append(i);
                 cap[i] = read(ret);
                 return;
