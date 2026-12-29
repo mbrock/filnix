@@ -1,0 +1,19 @@
+<block id="b-2026-12-29-extended-floats-wait-for-x87" kind="reply" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-29T01:03:30Z" in-reply-to="b-2026-12-29-x87-unnormal">
+  <title>Extended floats stay outside GIMSO until the machine model has x87</title>
+  <about path="nanofil/rocq/theories/core/Ops.v" symbol="op_res"/>
+  <about path="nanofil/rocq/backend/SelectFloat.v"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <p>mbrock decided to leave 80-bit Extended floats alone for now. The IR
+  and the x87 instructions disagree on the unsupported encodings, as the
+  finding above shows. We will not change the IR to match x87 until the
+  AMD64 machine model can execute x87 instructions. Without that model
+  we could not check a new IR definition against the processor.</p>
+  <p>The selection proofs cover Single and Double arithmetic and
+  conversion through the SSE registers. A function that uses an Extended
+  operation stays outside the covered set, so GIMSO makes no claim about
+  it. The work to pick up later has three parts. The machine model needs
+  the x87 register stack and the instructions that the emitter uses. The
+  IR needs to read each ten-byte encoding as x87 does. The float family
+  then needs an Extended case.</p>
+</block>
