@@ -9,22 +9,7 @@ From Backend Require Import Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow Am
   SelectHeap SelectFootprint SelectRep SelectRuntime SelectRetained SelectReturn.
 Local Open Scope Z_scope.
 
-(** The caller describes its storage by address. It need not use the
-    compiler's frame layout or even have an IR function. *)
-Record footprint := Footprint {
-  private : Z -> Prop;
-  roots : Z -> cap -> Prop
-}.
-
-Definition unchanged F s v := forall x, private F x ->
-  bytes v x = bytes s x /\ mapped v x = mapped s x.
-
-Definition separated F (K : Z -> Prop) m arrays := forall x, private F x ->
-  forall b obj, K b -> object_region b (m_regions m) = Some obj ->
-    (x < b \/ r_end obj <= x) /\ ~ in_array arrays b obj x.
-
-Definition typed F w K m ro v := forall p cap, roots F p cap ->
-  home_lower w K m ro v (word_at v p) cap.
+Definition unchanged := frame_unchanged.
 
 (** The caller includes all eight bytes of each slot in its footprint.
     The collector finds nonzero lowers by following the frame links,

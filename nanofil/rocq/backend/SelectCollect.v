@@ -64,6 +64,29 @@ Proof.
   - apply IH. intros k. exact (Words (S k)).
 Qed.
 
+(** The original caller may come from another file. Its registration
+    identifies each ordinary slot by its physical frame and index. *)
+Lemma numbered_trace w md c l v K ro arrays ls origin : let s := call_machine c in
+  ready w md c -> retained_on w md c l v K ro arrays ->
+  top v <> 0 -> linked_prefix v (top s) (word_at v (top v)) ls ->
+  forall p cap, roots (registered_frame w) p cap -> word_at v p <> 0 -> traced_slot w v origin (word_at v p).
+Proof.
+  intros s Ready State Top Prefix p cap Root NZ.
+  destruct (registered_entry _ _ _ Ready) as (_ & _ & _ & Number & _).
+  destruct (outside_at _ _ _ _ _ _ _ _ State) as [Same _ _ Older].
+  destruct (Number p cap Root) as (Span & Access & Find).
+  assert (Word : word_at v p = word_at s p).
+  { apply read_at_agree. intros i I. change (0 <= i < 8) in I. apply Same,Span. lia. }
+  fold s in Find. destruct (Find ltac:(congruence)) as (a & o & i & Link & Listed & Index & Eq).
+  pose proof (proj1 (proj2 (initial_origins _ _ _ Ready)) _ _ Listed) as [Nonzero Value].
+  destruct (SelectCold.slot_counts _ _ _ _ _ (metadata_at _ _ _ _ _ _ _ _ State) Listed Index) as [Info Now].
+  exists a,o. split; [exact (surviving_chain _ _ _ origin _ Older Top Prefix _ _ Link)|].
+  split; [exact Nonzero|]. split; [now rewrite Info|]. exists i. split; [exact Now|].
+  rewrite <- Eq. split; [|reflexivity]. apply all_mapped_spec. intros j J.
+  rewrite (proj2 (Same _ (Span (p+j) ltac:(change (0 <= j < 8) in J; lia)))).
+  exact (proj1 (all_mapped_spec _ _ _) Access j J).
+Qed.
+
 (** A store can call two helpers before the IR takes a step. The
     first helper can overwrite scratch registers. We still trace the
     pointer slots for the values the IR had before either call. *)
@@ -84,6 +107,11 @@ Proof.
   intros lf f sy m small Valid Plain Reads Ready Honest Map Chain All Range Thread Head Fn Plan Ctx Framed Body Kind Symbol Kept Active Suspended.
   pose proof (body_frame _ _ _ _ _ Body) as Frame.
   destruct (collecting _ _ _ _ _ _ _ _ origin Kept) as [Retained Roots].
+  { eapply numbered_trace; [exact Ready|exact Kept|exact Head|].
+    pose proof (suspended_prefix _ _ _ _ _ _ _ Chain Frame) as Prefix.
+    rewrite Framed in Prefix.
+    assert (Eq : top v = top_link s v) by (change (top_link v v = top_link s v); unfold top_link; now rewrite Thread).
+    rewrite Eq. exact Prefix. }
   split; [exact Retained|]. split; [exact Roots|]. split.
   - apply SelectRoots.traced_demands; [exact Active|]. intros n d Class Need _ Slot.
     pose proof (active_word w md rt c l s v ls origin pl rc which n d Valid Ready Map Chain Range Thread Head Fn Plan Ctx Framed Body Kind Symbol Class Slot) as Root.

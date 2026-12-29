@@ -65,7 +65,9 @@ Proof.
   assert (Entry : entry_roots w c l (fun x => K x /\ traced w K u (passed u) m x) u).
   { split; [exact (eq_trans TLS Thread)|]. split; [exact Free|]. split; [exact Low|]. split.
     - unfold reg64_at. rewrite (proj1 Frame). lia.
-    - split; [eapply bounds; [exact (links _ _ _ _ _ _ _ _ State)|exact High|exact Frame|exact Framed|exact TLS|exact Low|lia]|exact Roots]. }
+    - split; [eapply bounds; [exact (links _ _ _ _ _ _ _ _ State)|exact High|exact Frame|exact Framed|exact TLS|exact Low|lia]|].
+      split; [|exact Roots].
+      eapply active_prefix; [exact Chain|exact Frame|exact Framed|exact (eq_trans TLS Thread)| |exact NZ|]; lia. }
   assert (Space : 16 <= stack u <= stack (call_machine c)).
   { pose proof (exit_low _ _ _ Area). pose proof (proj1 (proj2 Frame)). unfold at_slot in *. lia. }
   assert (Sep : stack (call_machine c)+8 <= tls (call_machine c) \/ tls (call_machine c)+24 <= stack u-16).

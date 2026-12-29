@@ -52,7 +52,7 @@ Proof.
       split; [intros; contradiction|]. split.
       { apply no_frames; [reflexivity|intros b r Bad; contradiction]. }
       split; [intros n; exact I|].
-      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|intros x Meta b r Bad; contradiction]].
+      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b r Bad; contradiction|apply empty_registration]]].
       split.
       2: { split; [|exact (proj2 (proj2 (initial_origins _ _ _ Old)))].
            intros o info (key & [E|[E|[]]]); injection E as A B C; subst; vm_compute; easy. }
@@ -149,6 +149,7 @@ Proof.
   - exact (stops _ _ linked_argument).
   - exact (partial_ok _ _ linked_argument).
   - exact (borrowed_ok _ _ linked_argument).
+  - exact (registered_ok _ _ linked_argument).
   - exact (total _ _ linked_argument).
 Qed.
 

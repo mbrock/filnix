@@ -82,7 +82,7 @@ Proof.
       split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|].
       split; [intros n; exact I|].
       split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n];
-        intros (d & r & a & Bad & _); contradiction|intros x Meta b obj Bad; contradiction]].
+        intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
       destruct (initial_origins _ _ _ Old) as (Records & Listed & Space).
       split; [exact Records|]. split; [exact Listed|]. intros x Meta. split; [reflexivity|].
       pose proof (arena_meta _ Meta). change (~ (98304 <= x < 131080+8 \/ 128 <= x < 128+24)). lia.

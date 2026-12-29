@@ -169,15 +169,7 @@ End Edge.
     the callers' saved words and the objects they still need intact. *)
 
 Lemma lent_stack c x : limit (call_machine c) - stack_slack <= x < stack (call_machine c) + 8 -> lent c x.
-Proof.
-  assert (Count : forall ks rs r s, s <= snd (fst (bank_locations ks rs r s))).
-  { induction ks as [|k ks IH]; intros rs r s; [apply Z.le_refl|].
-    cbn [bank_locations]. destruct (float_class k); [destruct (r <? eight)|destruct rs];
-      match goal with |- context [bank_locations ks ?ls ?i ?j] =>
-        specialize (IH ls i j); destruct (bank_locations ks ls i j) as [[locs n] m]; cbn in IH |- *; lia end. }
-  intros Range. left. unfold typed_locations.
-  match goal with |- context [bank_locations ?ks ?rs 0 0] => specialize (Count ks rs 0 0) end. lia.
-Qed.
+Proof. apply SelectRetained.lent_stack. Qed.
 
 Lemma call_loan w md c {rt code} (a : addresses rt code) pc name v m :
   SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c ->
@@ -190,7 +182,24 @@ Proof.
   eapply (accepts_site _ _ _ Ready); try eassumption. left. split; [exact External|reflexivity].
 Qed.
 
+(** The active frame contributes the head. The suspended frames
+    supply the rest of the chain down to the caller's link. *)
+Lemma active_prefix c md cs entry v links rc : chain md (call_machine c) cs entry v links ->
+  frame rc entry v -> rc_framed rc = true -> tls v = tls (call_machine c) ->
+  stack v <= stack (call_machine c) -> top v <> 0 -> top v < stack (call_machine c) + 8 ->
+  helper_prefix c v.
+Proof.
+  intros Chain Frame Framed Thread Range NZ High.
+  destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS).
+  unfold helper_prefix. cbn zeta. unfold top_link. rewrite <- Thread.
+  split; [exact Range|]. split; [exact NZ|]. split; [exact High|]. exists links.
+  pose proof (suspended_prefix _ _ _ _ _ _ _ Chain Frame) as Links.
+  rewrite Framed in Links. unfold top_link in Links. rewrite TLS in Links.
+  rewrite Thread. exact Links.
+Qed.
+
 Lemma poll_return w md c l K ro arrays rt v t :
+  SelectRuntime.ready w md c -> helper_prefix c v ->
   honest w rt -> valid_call w poll_helper v -> borrows w c poll_helper v ->
   call_helper rt poll_helper v = Some t -> retained_on w md c l v K ro arrays ->
   rooted w K v (reg64_at v RSI) (lc_mem l) -> backed c v ->
@@ -198,16 +207,18 @@ Lemma poll_return w md c l K ro arrays rt v t :
   (forall x, stack v <= x < stack (call_machine c) + 8 -> limit (call_machine c) <= stack v ->
     top v + 16 <= x -> ~ (tls (call_machine c) <= x < tls (call_machine c) + 24) -> bytes t x = bytes v x).
 Proof.
-  intros H Valid Loan Call State Roots Map.
+  intros Ready Prefix H Valid Loan Call State Roots Map.
   destruct (poll_ok _ _ H K v t Valid Call) as [Conv Survive].
   destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (Maps & Keep & Locks & _ & Saved & _ & _ & Caches).
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
-  destruct State as [Hist Lock Apart Private Data Meta Shadows Initial].
-  destruct (Survive _ _ _ Hist Roots Heap) as (Next & _ & Rules & Protect & Stable).
+  destruct State as [Hist Lock Apart Private Data Meta Shadows Initial Held].
+  destruct (Survive _ _ _ Hist Roots Heap) as (Next & _ & Rules & Protect & Space & Stable).
   destruct (Locks Lock Apart) as [Lock' Apart'].
   split; [exact Conv|]. split.
   { constructor; try assumption; [now apply (Stable c Loan)|exact (cache_unchanged _ _ _ _ _ _ Data Caches)|
-      exact (Protect c Loan Meta)|exact (Rules c Loan Shadows)|eapply keep_metadata; eassumption]. }
+      exact (Protect c Loan Meta)|exact (Rules c Loan Shadows)|eapply keep_metadata; eassumption|].
+    eapply held_helper; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|exact Held|apply (Space c Loan)|].
+    intros lw cap Same Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|exact Same]. }
   split; [intros x L; rewrite Maps by assumption; now apply Map|].
   intros x Range Bound Hole Outside. apply Keep; [apply lent_stack; unfold stack_slack; lia|assumption|].
   change (stack v + 0 <= x /\ (x < top v + 8 \/ top v + 8 + 8 <= x) /\ True). intuition lia.
@@ -250,6 +261,7 @@ Theorem slow_poll pc l pm rc entry links st K ro arrays v origin :
   amd64_reaches a c pc v -> nth_error code pc = Some (ins0 "call" [plt poll_helper]) ->
   limit s <= stack v <= stack s -> stack v mod 16 = 0 ->
   chain md s (lc_callers l) entry v links -> protected pm rc entry v ->
+  rc_framed rc = true -> top v <> 0 ->
   homes pm rc entry st v -> frame rc entry v ->
   retained_on w md c l v K ro arrays -> rooted w K v (reg64_at v RSI) (lc_mem l) -> backed c v ->
   effective_address (mkAddress RBP (eight - cx_base cx)) v = p ->
@@ -262,7 +274,7 @@ Theorem slow_poll pc l pm rc entry links st K ro arrays v origin :
     retained_on w md c l u K ro arrays /\ backed c u /\ chain md s (lc_callers l) entry u links /\
     homes pm rc entry (after_poll st u) u /\ frame rc entry u.
 Proof.
-  intros cx p Ready H Comp Out Reach Here Range Align Chain Protect Homes Frame State Roots Map Addr Lo Hi Sep Access.
+  intros cx p Ready H Comp Out Reach Here Range Align Chain Protect Framed NZ Homes Frame State Roots Map Addr Lo Hi Sep Access.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (Bound & _ & TLS).
   assert (Thread : reg64_at v RDI = tls s) by (rewrite <- TLS; exact (proj1 Protect)).
   assert (Site : SelectRuntime.site s poll_helper v).
@@ -270,7 +282,9 @@ Proof.
   destruct (call_loan _ _ _ a _ _ _ _ Ready H Comp Out Reach Here eq_refl
     (history_at _ _ _ _ _ _ _ _ State) Site (locks_at _ _ _ _ _ _ _ _ State)) as [Valid Loan].
   split; [exact Valid|]. split; [exact Loan|]. intros t Call u.
-  destruct (poll_return _ _ _ _ _ _ _ _ _ _ H Valid Loan Call State Roots Map) as (Conv & Next & Maps & Keep).
+  assert (Prefix : helper_prefix c v).
+  { eapply active_prefix; [exact Chain|exact Frame|exact Framed|exact Thread| |exact NZ|]; fold s; unfold p in Hi; lia. }
+  destruct (poll_return _ _ _ _ _ _ _ _ _ _ Ready Prefix H Valid Loan Call State Roots Map) as (Conv & Next & Maps & Keep).
   destruct (restore_call cx v t origin Conv Addr ltac:(rewrite Thread; unfold p in *; lia)) as [Eq Rest].
   split; [exact Eq|]. split; [left; fold s; unfold stack_slack; lia|]. split.
   - unfold accessible in *. rewrite all_mapped_spec in Access |- *.
@@ -332,6 +346,7 @@ Theorem poll_edge {rt code} (a : addresses rt code) hs ge lo cut rep result c st
     symbol_address rt (origin_label (cx_name cx) "c") = Some origin /\
     forall h, let v := set_reg S64 RSI loc (tested u thread h) in let p := top v + 8 in
     limit s <= stack v <= stack s /\ stack v mod 16 = 0 /\ protected pm rc entry v /\
+    rc_framed rc = true /\ top v <> 0 /\
     rooted w K v (reg64_at v RSI) (lc_mem l) /\ effective_address (mkAddress RBP (eight - cx_base cx)) v = p /\
     stack v <= p /\ p + 8 <= stack entry /\ (stack s + 8 <= tls s \/ tls s + 24 <= stack v) /\ accessible S64 p s = true) ->
   (forall v st', amd64_reaches a c finish v -> retained_on w md c l v K ro arrays -> backed c v ->
@@ -350,14 +365,14 @@ Proof.
     apply (Next _ st Arrive); [|exact Back|eapply chain_bytes; [exact Chain|reflexivity]|exact Home|exact Fr|left; split; reflexivity].
     eapply retained_change; [exact Ready|exact Retained|reflexivity|]. intros x _. split; reflexivity.
   - intros Clear. destruct (Slow Clear) as (Normal & Catch & Inputs). split; [exact Normal|]. split; [exact Catch|].
-    intros h v At. destruct (Inputs h) as (Bounds & Align & Protect & Roots & Address & Low & High & Sep & Access).
+    intros h v At. destruct (Inputs h) as (Bounds & Align & Protect & Framed & NZ & Roots & Address & Low & High & Sep & Access).
     destruct (setup_frame _ _ _ _ _ h thread loc Homes Frame) as (_ & _ & Home & Fr).
     assert (Call : nth_error code (pc+4)%nat = Some (ins0 "call" [plt poll_helper])).
     { apply Here. unfold rpollcheck, slot_load, with_slot. rewrite Slot. reflexivity. }
     assert (Keep : retained_on w md c l v K ro arrays).
     { eapply retained_change; [exact Ready|exact Retained|reflexivity|]. intros x _. split; reflexivity. }
     destruct (slow_poll a w md c _ _ _ _ _ _ _ _ _ _ v origin Ready H Comp Out At Call Bounds Align
-      (chain_bytes _ _ _ _ _ _ v Chain eq_refl) Protect Home Fr Keep Roots Back Address Low High Sep Access) as (Valid & Loan & Return).
+      (chain_bytes _ _ _ _ _ _ v Chain eq_refl) Protect Framed NZ Home Fr Keep Roots Back Address Low High Sep Access) as (Valid & Loan & Return).
     split; [exact Valid|]. split.
     { eapply return_slot; [exact (initial_call _ _ _ Ready)|].
       change (limit s <= stack v <= stack s) in Bounds. change (limit s - 16 <= stack v <= stack s). lia. }

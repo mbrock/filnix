@@ -113,7 +113,7 @@ Theorem ready_entered w rt md c : honest w rt -> SelectRuntime.ready w md c -> a
 Proof.
   intros Honest Ready. unfold admitted. cbn zeta.
   destruct (initial_call _ _ _ Ready) as [[Member (spec & u & Interface & Label & Mem & State &
-    (Placed & (K & Heap & Apart & Inputs & Roots & Packet & Data & (Records & Listed & Space) & Shadows & Protect) & Room & Back)
+    (Placed & (K & Heap & Apart & Inputs & Roots & Packet & Data & (Records & Listed & Space) & Shadows & Protect & _) & Room & Back)
     & Var)] [Classes Depths]].
   destruct (initial_data _ _ _ Ready) as [Defs Cache].
   split.

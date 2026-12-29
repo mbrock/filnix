@@ -113,7 +113,7 @@ Proof.
       exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b r Bad; contradiction]|].
       split; [intros n; exact I|].
-      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|intros x Meta b r Bad; contradiction]].
+      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b r Bad; contradiction|apply empty_registration]]].
       split; [|exact (proj2 (initial_origins _ _ _ Old))].
       intros x [E|[]] which Kind. injection E as Eq. subst x.
       destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;

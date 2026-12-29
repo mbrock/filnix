@@ -1125,6 +1125,8 @@ SelectHeap.v
 SelectFunctionRoot.v
 SelectFootprint.v
 SelectRuntime.v
+SelectRebind.v
+SelectPublication.v
 SelectRep.v
 SelectStack.v
 SelectRuntimePoll.v

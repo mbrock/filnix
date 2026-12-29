@@ -95,7 +95,8 @@ Definition model := {| valid_call := fun name v => name = begin_name \/ (name = 
   getter_pair := fun _ => (data_base,data_base);
   data_cache := fun n => if name_eqb n node then Some (pair,false) else None;
   origin_table := sample_origins "address" 154; singleton := 2064; function_lower := fun _ => None;
-  fast_object := fun _ => None; imported := fun _ => false |}.
+  fast_object := fun _ => None; imported := fun _ => false;
+  registered_frame := empty_frame |}.
 Definition addr pc := match pc with
   | 4%nat => data_base-16 | 11%nat => 16 | 14%nat => 96 | _ => sample_address pc end.
 (** Begin can also return when the object is already published and
@@ -149,6 +150,7 @@ Proof.
     destruct Valid as [->|[-> _]].
     + intros. split; reflexivity.
     + intros K m ro arrays _ _ Data Heap Meta Shadows. exists K,ro,arrays. auto 9.
+  - intros u name v t _ _ _ _ x Bad. contradiction.
   - intros name v _ _ _. exists Exhausted. reflexivity.
   - intros name v why Valid _ Stop. injection Stop as E. subst why.
     destruct Valid as [->|[-> _]]; now right.
@@ -344,7 +346,7 @@ Proof.
       split.
       { intros n g flag Found. destruct (entry _ _ _ Found) as (-> & -> & ->).
         split; [reflexivity|]. split; [reflexivity|]. intro Bad. exfalso. apply Bad. reflexivity. }
-      split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|intros x Meta b obj Bad; contradiction]]. split.
+      split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]]. split.
       * intros fn [Bad|[E|[]]] which Kind; [discriminate|]. injection E as Eq. subst fn.
         destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;
           [left; reflexivity| |right; left; reflexivity|];

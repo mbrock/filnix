@@ -97,7 +97,7 @@ Definition barrier := "filc_store_barrier_for_lower_slow".
 Definition model_for := SelectRuntime.World (fun n _ => n = poll_helper \/ n = barrier) (fun _ _ _ => True)
   history_for (fun _ _ => released) (fun _ => (0,0)) (fun _ => None)
   [(Some ("is_null","c"),512,1024);(Some ("is_null","n"),768,1280)] 2064 table
-  (fun n => if (enabled && name_eqb n target)%bool then Some (9,8192) else None) (fun _ => false).
+  (fun n => if (enabled && name_eqb n target)%bool then Some (9,8192) else None) (fun _ => false) empty_frame.
 End Image.
 Definition model := model_for false.
 Definition s := state_for false.
@@ -159,6 +159,7 @@ Proof.
   - intros caller name v t [Eq|Eq] _ Call; subst name; injection Call as E; subst t.
     all: split; [auto|]; split; [auto|]; split; [auto|]; split; [auto|]; split; [intros x Meta; auto|];
       split; [unfold frame_storage; repeat split|]; split; [reflexivity|]; intros n g flag Entry; discriminate.
+  - intros caller name v t _ _ _ _ x Bad. contradiction.
   - intros name v [Eq|Eq]; subst name; discriminate.
 Qed.
 
@@ -226,7 +227,7 @@ Proof.
       { unfold public_packet. cbn zeta. apply paired_one. split; [reflexivity|].
         exists 4096. split; [reflexivity|]. right. exists target. split; [reflexivity|]. split; [reflexivity|].
         apply (image_header _ ArenaEntry.m). split; [intros b r Bad; discriminate|intros; now split]. }
-      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|intros x Meta b r Bad; contradiction]].
+      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b r Bad; contradiction|apply empty_registration]]].
       split.
       { intros x [E|[]] which Kind. injection E as Eq. subst x.
         destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;

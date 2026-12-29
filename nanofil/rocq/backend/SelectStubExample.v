@@ -47,7 +47,7 @@ Definition history v m := m_regions m = [] /\ forall x, fixed x -> bytes v x = i
 Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) (sample_origins "outer" 112) 2064
   (fun n => if name_eqb n inner then Some 4096 else None)
-  (fun n => if name_eqb n inner then Some (135,8193) else None) (fun n => name_eqb n inner).
+  (fun n => if name_eqb n inner then Some (135,8193) else None) (fun n => name_eqb n inner) empty_frame.
 Definition impl := impl_symbol 135 "inner".
 Definition runtime (fallback : string -> machine -> option machine) := mkLinkage (fun name => match label_pc code name with
   | Some pc => Some (sample_address pc)
@@ -146,7 +146,7 @@ Proof.
       split; [intros; contradiction|]. split.
       { apply no_frames; [reflexivity|intros b obj Bad; contradiction]. }
       split; [unfold public_packet; cbn zeta; apply paired_one; reflexivity|].
-      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|intros x Meta b obj Bad; contradiction]].
+      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
       split.
       { intros f [E|[]] which Kind. injection E as Eq. subst f.
         destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;

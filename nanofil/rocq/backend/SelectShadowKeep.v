@@ -151,13 +151,21 @@ Proof.
   - destruct Source as [Bad|Edge]; [unfold object_cap in Bad; destruct (ro b); discriminate|].
     destruct Case as [[-> Header]|[Ne Singleton]].
     + exists (fun d => K d \/ d = b),(aux_address (bytes v)). split; [auto|]. split.
-      * destruct State as [Hist Locks Cache Heap Data Apart Rules Meta]. constructor; try assumption.
+      * pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Objects.
+        destruct State as [Hist Locks Cache Heap Data Apart Rules Meta Held]. constructor; try assumption.
         -- eapply grown_heap; eassumption.
         -- intros n g flag Link. destruct (Data _ _ _ Link) as (A & B & Published).
            split; [exact A|]. split; [exact B|]. intros X Y. destruct (Published X Y) as (P & Q & Live & Rest).
            exact (conj P (conj Q (conj (or_introl Live) Rest))).
         -- eapply grown_apart; eassumption.
         -- eapply grown_rules; eassumption.
+        -- destruct Held as [Same Slots Space Links]. constructor; try assumption.
+           ++ intros p cap Root. eapply home_change; [exact (Slots _ _ Root)|reflexivity|auto|auto|intros; split; reflexivity].
+           ++ intros x X d r [D|Eq] Region.
+              ** specialize (Space x X d r D Region). unfold in_array in *.
+                 now rewrite (proj2 (array_on _ _ _ _ _ Objects d r D Region)).
+              ** subst d. rewrite Found in Region. injection Region as E. subst r.
+                 unfold in_array. lia.
       * left. left. split; [econstructor; exact Found|right; now right].
     + exists K,arrays. split; [auto|]. split; [exact State|].
       pose proof (proj1 (proj1 (shadows_at _ _ _ _ _ _ _ _ State) _ _ _ Edge) Ne) as Name.

@@ -168,6 +168,109 @@ Proof.
   - apply IH; try assumption. intros. apply Same. lia.
 Qed.
 
+Lemma lent_stack c x : limit (call_machine c) - stack_slack <= x < stack (call_machine c) + 8 -> lent c x.
+Proof.
+  assert (Count : forall ks rs r s, s <= snd (fst (bank_locations ks rs r s))).
+  { induction ks as [|k ks IH]; intros rs r s; [apply Z.le_refl|].
+    cbn [bank_locations]. destruct (float_class k); [destruct (r <? eight)|destruct rs];
+      match goal with |- context [bank_locations ks ?ls ?i ?j] =>
+        specialize (IH ls i j); destruct (bank_locations ks ls i j) as [[locs n] m]; cbn in IH |- *; lia end. }
+  intros Range. left. unfold typed_locations.
+  match goal with |- context [bank_locations ?ks ?rs 0 0] => specialize (Count ks rs 0 0) end. lia.
+Qed.
+
+(** A caller can save a pointer in one frame and put a spill in
+    another. The collector follows the original links and origins to
+    find the pointer. The spill needs no place in the chain. *)
+Definition surviving s v := forall p o, linked_frame s (saved_origin s) p o ->
+  word_at v p = word_at s p /\ word_at v (p+8) = word_at s (p+8).
+
+Lemma below_prefix v h origin ls q p o : frame_chain v h origin p o ->
+  linked_prefix v q (word_at v p) ls -> q <> 0 -> frame_chain v h origin q (word_at v (q+8)).
+Proof.
+  revert p o. induction ls as [|a ls IH]; intros p o Link Prefix NZ.
+  - change (word_at v p = q) in Prefix. subst q. now apply (SelectRuntime.parent _ _ _ p o).
+  - destruct Prefix as [Eq [Nonzero Tail]]. change (word_at v p = a) in Eq. subst a.
+    exact (IH _ _ (SelectRuntime.parent _ _ _ _ _ Link Nonzero) Tail NZ).
+Qed.
+
+Lemma surviving_chain s v h origin ls : surviving s v -> h <> 0 -> linked_prefix v (top s) (word_at v h) ls ->
+  forall p o, linked_frame s (saved_origin s) p o -> frame_chain v h origin p o.
+Proof.
+  intros Same Nonzero Prefix p o Link. induction Link as [NZ|p o Link IH NZ].
+  - pose proof (below_prefix v h origin ls _ h origin (current _ _ _ Nonzero) Prefix NZ) as First.
+    rewrite (proj2 (Same _ _ (current _ _ _ NZ))) in First.
+    unfold saved_origin. apply Z.eqb_neq in NZ. now rewrite NZ.
+  - pose proof (proj1 (Same _ _ Link)) as Eq.
+    pose proof (SelectRuntime.parent _ _ _ _ _ IH ltac:(congruence)) as Next.
+    rewrite Eq,(proj2 (Same _ _ (SelectRuntime.parent _ _ _ _ _ Link NZ))) in Next. exact Next.
+Qed.
+
+Lemma helper_surviving w md c name v t ls : let s := call_machine c in let h := top_link s v in
+  ready w md c -> surviving s v -> stack v <= stack s -> h <> 0 -> h < stack s + 8 ->
+  linked_prefix v (top s) (word_at v h) ls -> frame_storage w c name v t -> surviving s t.
+Proof.
+  intros s h Ready Old SP NZ Low Prefix Keep p o Link.
+  destruct (initial_call _ _ _ Ready) as [[_ (spec & world & _ & _ & _ & _ &
+    (_ & (K & _ & _ & _ & (_ & Links & _) & _) & _) & _)] _].
+  destruct (Links p o Link) as (_ & _ & _ & _ & _ & Range & _). fold s in Range.
+  pose proof (surviving_chain _ _ _ 0 _ Old NZ Prefix p o Link) as Seen.
+  destruct (Keep 0 p o Seen ltac:(lia)) as [[A _] [B _]].
+  destruct (Old p o Link) as [C D]. assert (Ne : p <> h) by lia.
+  rewrite A,(proj1 (B (or_introl Ne))). auto.
+Qed.
+
+Record holds D w c m v K ro arrays : Prop := {
+  bytes_held : frame_unchanged D (call_machine c) v;
+  slots_held : typed D w K m ro v;
+  space_held : separated D K m arrays;
+  links_held : surviving (call_machine c) v
+}.
+
+Lemma registered_entry w md c : ready w md c -> exists K ro, registration (registered_frame w) w c K ro.
+Proof.
+  intros Ready. destruct (initial_call _ _ _ Ready) as [[_ (spec & u & _ & _ & _ & _ &
+    (_ & (K & _ & _ & _ & _ & _ & _ & _ & _ & _ & Reg) & _) & _)] _]. eauto.
+Qed.
+
+Lemma held_change w md c v t K m ro arrays K' m' ro' arrays' :
+  ready w md c -> holds (registered_frame w) w c m v K ro arrays ->
+  frame_unchanged (registered_frame w) v t -> surviving (call_machine c) t ->
+  separated (registered_frame w) K' m' arrays' ->
+  (forall lw cap, home_lower w K m ro v lw cap -> home_lower w K' m' ro' t lw cap) ->
+  holds (registered_frame w) w c m' t K' ro' arrays'.
+Proof.
+  intros Ready [Same Slots Space Old] Keep Links Apart Move. constructor; try assumption.
+  - intros x X. destruct (Same x X), (Keep x X). split; congruence.
+  - intros p cap Slot. apply Move. replace (word_at t p) with (word_at v p); [now apply Slots|].
+    destruct (registered_entry _ _ _ Ready) as (_ & _ & _ & Numbers & _).
+    symmetry. apply read_at_agree. intros i I. cbn in I. apply Keep. apply (proj1 (Numbers _ _ Slot)). lia.
+Qed.
+
+(** At a borrowed call the active link sits below the caller's stack.
+    The prefix ends at the link the caller supplied on entry. *)
+Definition helper_prefix c v := let s := call_machine c in let h := top_link s v in
+  stack v <= stack s /\ h <> 0 /\ h < stack s + 8 /\
+  exists ls, linked_prefix v (top s) (word_at v h) ls.
+
+Lemma held_helper w md c v t K m ro arrays K' m' ro' arrays' rt name :
+  ready w md c -> honest w rt -> valid_call w name v -> borrows w c name v ->
+  Amd64Flow.call_helper rt name v = Some t -> helper_prefix c v ->
+  holds (registered_frame w) w c m v K ro arrays ->
+  (separated (registered_frame w) K m arrays -> separated (registered_frame w) K' m' arrays') ->
+  (forall lw cap, metadata_kept w v t -> home_lower w K m ro v lw cap -> home_lower w K' m' ro' t lw cap) ->
+  holds (registered_frame w) w c m' t K' ro' arrays'.
+Proof.
+  intros Ready H Valid Loan Call (SP & NZ & Low & ls & Prefix) Held Space Move.
+  destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (_ & _ & _ & _ & Meta & Frames & _).
+  eapply held_change; [exact Ready|exact Held|apply (registered_ok _ _ H _ _ _ _ Valid Loan Call)| | |].
+  - destruct (registered_entry _ _ _ Ready) as (_ & _ & Range & _).
+    intros x X. exact (proj1 (Range x X)).
+  - eapply helper_surviving; [exact Ready|exact (links_held _ _ _ _ _ _ _ _ Held)|eassumption..].
+  - apply Space. exact (space_held _ _ _ _ _ _ _ _ Held).
+  - intros lw cap. now apply Move.
+Qed.
+
 (** A helper can overwrite a frame slot before the next program point.
     We therefore separate the heap it preserves from the evidence for
     the pointers the next instruction needs. *)
@@ -181,7 +284,8 @@ Record retained_on w (md : Syntax.module) c l v K ro arrays : Prop := {
   shadows_at : shadow_rules w (call_machine c) K (lc_mem l) arrays v;
   (** The collector must read the same slot counts that the loader
       installed, even after a helper has changed the heap. *)
-  metadata_at : metadata_kept w (call_machine c) v
+  metadata_at : metadata_kept w (call_machine c) v;
+  outside_at : holds (registered_frame w) w c (lc_mem l) v K ro arrays
 }.
 
 Lemma keep_metadata w u v t : metadata_kept w u v -> metadata_kept w v t -> metadata_kept w u t.
@@ -298,9 +402,9 @@ Theorem retained_entry w md c fr st fuel : SelectRuntime.ready w md c ->
 Proof.
   intros Ready Frame.
   destruct (initial_call _ _ _ Ready) as [[_ (spec & u & _ & _ & Mem & Machine &
-    (_ & (K & Heap & _ & _ & _ & Args & Data & _ & Shadows & Meta) & _) & Var)] _].
+    (_ & (K & Heap & _ & _ & _ & Args & Data & _ & Shadows & Meta & _ & _ & Space & Slots) & _) & Var)] _].
   exists K, (read_only u), (arrays_of (call_machine c)). split; [constructor|].
-  9: { unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _) eqn:Blocks; [discriminate|].
+  10: { unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _) eqn:Blocks; [discriminate|].
        rewrite Var in Frame. injection Frame as <-. split; [apply at_cut; [eapply SelectForwardWindow.arrival; exact Blocks|exact Args]|].
        split; [exists []; split; [constructor|reflexivity]|exact (initial_generation _ _ _ Ready)]. }
   - exact (initial_history _ _ _ Ready).
@@ -312,6 +416,7 @@ Proof.
   - exact Meta.
   - exact Shadows.
   - intros x M. split; reflexivity.
+  - constructor; [intros x X|exact Slots|exact Space|intros p o Link]; split; reflexivity.
 Qed.
 
 (** ## Private writes leave the retained objects alone
@@ -382,10 +487,11 @@ Qed.
 Theorem collecting w md c l v K ro arrays origin :
   let K' := fun b => K b /\ traced w K v origin (lc_mem l) b in
   retained_on w md c l v K ro arrays ->
+  (forall p cap, roots (registered_frame w) p cap -> word_at v p <> 0 -> traced_slot w v origin (word_at v p)) ->
   retained_on w md c l v K' ro arrays /\ rooted w K' v origin (lc_mem l).
 Proof.
-  intros K' State. pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
-  destruct State as [Hist Lock Caches Private Data Apart Rules Meta]. split.
+  intros K' State Seen. pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
+  destruct State as [Hist Lock Caches Private Data Apart Rules Meta [Same Slots Space Links]]. split.
   - constructor; try assumption.
     + intros u Map Change. apply traced_heap. now apply Private.
     + intros n g flag Entry a b. destruct (Data n g flag Entry) as (M & N & Hit).
@@ -394,6 +500,14 @@ Proof.
       split; [|exact Rest]. split; [exact Keep|]. eapply registered; [exact Entry|]. unfold published, cache_pair. auto.
     + eapply traced_apart; eassumption.
     + eapply shadow_transport; [exact Rules|intros b [B _]; exact B|reflexivity|reflexivity|reflexivity|reflexivity|auto].
+    + constructor; [exact Same| |intros x X b obj [B _]; exact (Space x X b obj B)|exact Links].
+      intros p cap Slot. destruct (Slots _ _ Slot) as [Word|Function]; [left|now right].
+      destruct Word as [[Root [Null|Keep]]|Redirect]; [left; auto| |now right].
+      left. split; [exact Root|]. destruct (cap_eqb cap CNone) eqn:Null.
+      * left. destruct cap; discriminate || reflexivity.
+      * right. split; [exact Keep|]. apply direct. apply (Seen p cap Slot).
+        inversion Root as [|b obj Found]; subst; [discriminate|].
+        pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ Keep Found)). lia.
   - intros b obj [_ Trace] _. clear obj. induction Trace as [b Slot|n g flag Entry Hit|b r a d target Trace IH Keep F Pos Cap Found Live].
     + now apply direct.
     + eapply registered; eassumption.
@@ -422,7 +536,7 @@ Lemma retained_change w md c l v t K ro arrays : SelectRuntime.ready w md c ->
   retained_on w md c l v K ro arrays -> mapped t = mapped v -> private_change (call_machine c) v t ->
   retained_on w md c l t K ro arrays.
 Proof.
-  intros Ready [Hist Lock Apart Heap Data Meta Shadows Saved] Map Change.
+  intros Ready [Hist Lock Apart Heap Data Meta Shadows Saved Held] Map Change.
   destruct (private_stable _ _ _ Ready _ _ _ Hist Change) as [Next Eq].
   constructor; try assumption.
   - rewrite Eq. destruct Lock as (Unique & Active & Empty & Pending).
@@ -450,6 +564,17 @@ Proof.
     exact (proj2 (Meta _ (protect_reserved _ _ _ _ _ _ _ R) b obj Keep Found) Inside).
   - eapply keep_metadata; [exact Saved|]. intros x M. apply Change.
     destruct (proj2 (proj2 (initial_origins _ _ _ Ready)) x M) as [_ Away]. unfold reserved in Away. lia.
+  - eapply held_change; [exact Ready|exact Held| | |exact (space_held _ _ _ _ _ _ _ _ Held)|].
+    + destruct (registered_entry _ _ _ Ready) as (_ & _ & Away & _). intros x X. apply Change.
+      intros [R|R]; apply (proj1 (Away x X)); [apply lent_stack|right]; lia.
+    + intros p o Link. destruct (initial_call _ _ _ Ready) as [[_ (i & u & _ & _ & _ & _ &
+        (_ & (k & _ & _ & _ & (_ & Frames & _) & _) & _) & _)] _].
+      destruct (Frames _ _ Link) as (_ & _ & _ & _ & _ & High & [Apart' _] & _).
+      destruct (links_held _ _ _ _ _ _ _ _ Held _ _ Link) as [A B]. rewrite <- A,<- B.
+      split; apply read_at_agree; intros i' I; cbn in I; apply Change; lia.
+    + intros lw cap Word. eapply home_change; [exact Word|reflexivity|auto|auto|].
+      intros x M. apply Change. destruct (proj2 (proj2 (initial_origins _ _ _ Ready)) x M) as [_ Away].
+      unfold reserved in Away. lia.
 Qed.
 
 (** This rule covers every internal instruction, including those that

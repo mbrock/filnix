@@ -35,7 +35,7 @@ Definition origins := (None,1536,1792) :: sample_origins "inner" 109.
 Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   (fun v mem => mem = m /\ accessible S32 32 v = true)
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (fun _ => None)
-  (fun _ => None) (fun _ => false).
+  (fun _ => None) (fun _ => false) empty_frame.
 
 (** The caller saved 2064 at address 131464. Neither an object nor
     a function has that address. We check the frame separately from
@@ -145,7 +145,7 @@ Proof.
            change (In (key,o,info) origins) in Entry.
            destruct Entry as [E|[E|[E|[]]]]; injection E as A B C; subst; unfold sample_address in *; lia.
       * split; [split; [intros lw b flag|intros lw n]; intros (d & r & addr & Bad & _); contradiction|].
-        intros x Meta b obj Bad. contradiction.
+        split; [intros x Meta b obj Bad; contradiction|apply empty_registration].
   - split; reflexivity.
   - intros n b x Bad. discriminate.
   - intro x. change (0 <= 0 < 256). lia.

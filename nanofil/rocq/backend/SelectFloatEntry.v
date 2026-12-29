@@ -58,7 +58,7 @@ Proof.
       split; [intros; contradiction|]. split.
       { apply no_frames; [reflexivity|intros b obj Bad; contradiction]. }
       split; [destruct K as [->| ->]; unfold public_packet; cbn zeta; apply paired_one; reflexivity|].
-      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|intros x Meta b obj Bad; contradiction]].
+      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
       split; [|exact (proj2 (initial_origins _ _ _ Old))].
       intros f [E|[]] which Kind. injection E as Eq. subst f.
       destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;

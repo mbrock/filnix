@@ -50,7 +50,7 @@ Definition handshake v := reg64_at v RSP = 131344 /\ reg64_at v RBP = 131392 /\ 
   (forall k o info, In (k,o,info) origins -> forall i, ordinary v info i -> i = 0).
 Definition model := SelectRuntime.World (fun n v => n = poll_helper /\ handshake v)
   (fun caller _ _ => caller = c) (fun v m => m = ArenaEntry.m /\ accessible S32 32 v = true)
-  (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (fun _ => None) (fun _ => None) (fun _ => false).
+  (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (fun _ => None) (fun _ => None) (fun _ => false) F.
 
 Definition spill (damage : bool) v := if damage then
   set_bytes (fun x => if x =? 131480 then 1 else bytes v x) v else v.
@@ -87,8 +87,9 @@ Qed.
 
 (** The ordinary helper contract protects the linked slots but stops
     just before the spill. Both implementations satisfy that contract. *)
-Theorem accepted damage : honest model (runtime damage).
+Theorem accepted damage D : (damage = true -> D = empty_frame) -> honest (rebind model D) (runtime damage).
 Proof.
+  intro Empty.
   constructor; try (unfold contract; intros v t [Bad _]; discriminate); try reflexivity.
   - intros n g flag Bad. discriminate.
   - intros n which o info [E|[E|[E|[]]]]; [discriminate| |]; inversion E; subst; split; reflexivity.
@@ -106,6 +107,7 @@ Proof.
       split; [constructor; intros; discriminate|]. split.
       * intros caller _ _. split; [intros lw b flag|intros lw n]; intros (d & obj & a & _ & Bad & _); discriminate.
       * split; [intros caller _ _ x Word b obj _ Bad; discriminate|].
+        split; [intros caller _ Old; exact Old|].
         intros caller _ _ u _ _. constructor; intros; discriminate.
   - intros K v t [Bad _]. discriminate.
   - intros K v t [Bad _]. discriminate.
@@ -125,6 +127,8 @@ Proof.
           cbn [spill bytes mapped set_bytes]. destruct (Z.eqb_spec x 131480); [lia|auto]. }
         split; [now apply frames|]. split; [apply spill_word; change (128+8 <= 131480); lia|].
         intros; discriminate.
+  - intros caller name v t [-> _] _ Call _ x X. change (Some (spill damage v) = Some t) in Call.
+    injection Call as <-. destruct damage; [specialize (Empty eq_refl); subst D; contradiction|split; reflexivity].
   - intros n v [-> _] _ Call. discriminate.
   - intros n v why [-> _] Call. discriminate.
 Qed.
@@ -321,12 +325,13 @@ Qed.
 Lemma pass_ready : SelectRuntime.ready model program c.
 Proof.
   constructor.
-  - apply ready_admitted. destruct caller_ready as (_ & _ & [Member (i & u & Plan & Name & Mem & S &
-      (Well & (K & Heap & Away & Roots & Data & Loader & Shadows & Meta & _) & Rest) & Args)] & Bounds).
+  - apply ready_admitted. destruct caller_ready as (Out & Number & [Member (i & u & Plan & Name & Mem & S &
+      (Well & (K & Heap & Away & Roots & Data & Loader & Shadows & Meta & Space & Slots) & Rest) & Args)] & Bounds).
     split; [|exact Bounds]. split; [exact Member|]. exists i,u.
     split; [exact Plan|]. split; [exact Name|]. split; [exact Mem|]. split; [exact S|].
     split; [|exact Args]. split; [exact Well|]. split; [|exact Rest]. exists K.
-    refine (conj Heap (conj Away (conj Roots (conj _ (conj Data (conj Loader (conj Shadows Meta))))))).
+    refine (conj Heap (conj Away (conj Roots (conj _ (conj Data (conj Loader (conj Shadows
+      (conj Meta (conj Out (conj Number (conj Space Slots))))))))))).
     unfold public_packet. cbn zeta. apply paired_one.
     split; [reflexivity|]. exists 0. split; [reflexivity|]. left. left. split; [constructor|now left].
   - split; reflexivity.
@@ -417,12 +422,12 @@ Qed.
 
 End Run.
 
-Theorem returned damage : honest model (runtime damage) /\ environment_of program (runtime damage) ge /\
+Theorem returned damage : environment_of program (runtime damage) ge /\
   prepared (SelectRuntime.ready model) program (link damage) c /\ frame_ready F model program c /\
   exists t, amd64_stops (link damage) c (Procedure (Returned 0)) t /\
     word_at t 131472 = 0 /\ bytes t 131480 = (if damage then 1 else 0).
 Proof.
-  split; [apply accepted|]. split; [apply linked_program|].
+  split; [apply linked_program|].
   split; [split; [now left|split; [exact pass_ready|reflexivity]]|]. split; [exact caller_ready|].
   assert (Result : match run damage 34 5 s with Some t => word_at t 131472 = 0 /\
     bytes t 131480 = (if damage then 1 else 0) | None => False end) by (destruct damage; vm_compute; easy).
@@ -436,10 +441,76 @@ Proof.
   split; [intros x _; split; reflexivity|]. intros K m ro arrays [-> _] _ x P b obj _ Bad. discriminate.
 Qed.
 
-Example lost_spill : exists t, amd64_stops (link true) c (Procedure (Returned 0)) t /\
+Example registered_poll : honest model (runtime false) /\ SelectRuntime.ready model program c.
+Proof. split; [exact (accepted false F ltac:(discriminate))|exact pass_ready]. Qed.
+
+Example lost_spill : honest (rebind model empty_frame) (runtime true) /\ ~ honest model (runtime true) /\
+  exists t, amd64_stops (link true) c (Procedure (Returned 0)) t /\
   word_at t 131472 = word_at s 131472 /\ ~ unchanged F s t.
 Proof.
-  destruct (returned true) as (_ & _ & _ & _ & t & Stop & Slot & Byte).
+  split; [apply accepted; auto|]. split.
+  { intro H. set (v := mkMachine (fun r => match r with RSP => 131344 | RBP => 131392 | RDI => 128 | _ => 0 end)
+      (fun _ => false) (write_at S64 (write_at S64 (write_at S64 (bytes s) 144 131344) 131344 131456) 131384 128)
+      (fun _ => true)).
+    assert (Hand : handshake v).
+    { do 8 (split; [vm_compute; reflexivity|]).
+      intros k o info [E|[E|[E|[]]]] i Count; injection E as A B C; subst;
+        unfold ordinary in Count; vm_compute in Count; change (0 <= i < 1) in Count; lia. }
+    pose proof (proj1 (registered_ok _ _ H c poll_helper v (spill true v) (conj eq_refl Hand)
+      eq_refl eq_refl (fun x X => proj1 (proj1 caller_ready x X)) 131480 ltac:(vm_compute; easy))) as Bad.
+    vm_compute in Bad. discriminate. }
+  destruct (returned true) as (_ & _ & _ & t & Stop & Slot & Byte).
   exists t. split; [exact Stop|]. split; [exact Slot|]. intro Same.
   pose proof (proj1 (Same 131480 ltac:(vm_compute; easy))) as Eq. rewrite Byte in Eq. discriminate.
 Qed.
+
+(** The child protects its parent's origin during the call. After the
+    child returns, the parent passes a new origin to [begin_name]. The
+    parent's loan covers that word, so the old registration must no
+    longer prevent the helper from installing the new origin. *)
+Section ParentOrigin.
+Let saved := Footprint (fun x => 131352 <= x < 131360) (fun _ _ => False).
+Let v := set_reg S64 RSI 35840 (set_reg S64 RSP 131344
+  (set_bytes (write_at S64 (write_at S64 (write_at S64 (bytes s) 144 131344) 131344 131456) 131352 32000) s)).
+Let child := mkFunctionCall (symbol spec) pass_pointer [null] ArenaEntry.m (set_reg S64 RSP 131336 v).
+
+Example both_listed : listed model (saved_origin v) (word_at v (saved_origin v)) /\
+  listed model (reg64_at v RSI) (word_at v (reg64_at v RSI)).
+Proof.
+  split; [exists (Some ("pass","c")); right; left|exists (Some ("pass","n")); right; right; left]; reflexivity.
+Qed.
+
+Example child_registers : registration saved model child (fun _ => False) (fun _ => false).
+Proof.
+  split.
+  - intros x X. change (131352 <= x < 131360) in X. split; [|intros; discriminate].
+    change (~ (131072-stack_slack <= x < 131336+8+8*0 \/ 128 <= x < 128+24)). lia.
+  - split; [intros p cap Bad; contradiction|]. split; [intros x X b obj Bad; contradiction|].
+    intros p cap Bad. contradiction.
+Qed.
+
+Lemma must_change t : word_at t (top v + 8) = reg64_at v RSI -> ~ frame_unchanged saved v t.
+Proof.
+  intros New Same. change (word_at t 131352 = 35840) in New.
+  assert (Eq : word_at t 131352 = word_at v 131352).
+  { apply read_at_agree. intros i I. apply (proj1 (Same (131352+i) ltac:(change (131352 <= 131352+i < 131360);
+      change (0 <= i < 8) in I; lia))). }
+  rewrite Eq in New. discriminate.
+Qed.
+
+Lemma begin_changes_origin w rt t : honest w rt -> valid_call w Amd64GetterCold.begin_name v ->
+  call_helper rt Amd64GetterCold.begin_name v = Some t -> ~ frame_unchanged saved v t.
+Proof.
+  intros H Valid Call. destruct (start_ok _ _ H v t Valid Call) as (_ & _ & New & _).
+  apply must_change. exact (New ltac:(discriminate)).
+Qed.
+
+Example later_begin : exists t, word_at t (top v + 8) = reg64_at v RSI /\
+  ~ frame_unchanged saved v t /\
+  ((forall x, private saved x -> ~ lent c x) -> frame_unchanged saved v t).
+Proof.
+  exists (set_bytes (write_at S64 (bytes v) 131352 35840) v).
+  split; [reflexivity|]. split; [apply must_change; reflexivity|].
+  intro Guard. exfalso. apply (Guard 131352 ltac:(vm_compute; easy)). left. vm_compute. easy.
+Qed.
+End ParentOrigin.

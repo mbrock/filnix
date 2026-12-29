@@ -242,7 +242,7 @@ Proof.
         split.
         { split; [intros lw b flag|intros lw name]; intros (d & r & a & _ & Found & _ & NZ & _);
           destruct (only_object _ _ Found) as [-> ->]; exfalso; apply NZ; reflexivity. }
-        intros x Word b r _ Found. destruct (only_object _ _ Found) as [-> ->].
+        split; [|apply empty_registration]. intros x Word b r _ Found. destruct (only_object _ _ Found) as [-> ->].
         split; [change (x < 48 \/ 80 <= x)|intros [Bad _]; apply Bad; reflexivity].
         destruct Word as [R|Meta|Frame|n g flag Entry Range|g Bad|u b r a lw Change D F P NZ].
         -- change (98304 <= x < 131400+8 \/ 128 <= x < 128+24) in R. lia.
@@ -344,6 +344,7 @@ Proof.
   - intros name Partial v t Eq. change (name = poll_helper) in Eq. subst name.
     repeat destruct Partial as [Bad|Partial]; try discriminate. contradiction.
   - exact (borrowed_ok _ _ warm_runtime).
+  - exact (registered_ok _ _ warm_runtime).
   - intros name v Eq. change (name = poll_helper) in Eq. subst name. discriminate.
 Qed.
 

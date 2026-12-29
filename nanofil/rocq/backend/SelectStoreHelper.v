@@ -39,13 +39,14 @@ Proof.
     apply Origin. right. rewrite Saved. discriminate.
 Qed.
 
-Lemma store_retained w md c l v t name K ro arrays arr : name = ensure_helper \/ name = barrier_helper ->
+Lemma store_retained w md c l v t name K ro arrays arr rt : name = ensure_helper \/ name = barrier_helper ->
+  SelectRuntime.ready w md c -> honest w rt -> valid_call w name v -> call_helper rt name v = Some t -> helper_prefix c v ->
   retained_on w md c l v K ro arrays -> borrows w c name v -> borrowed_storage w c name v t ->
   represents_memory w t (lc_mem l) -> keeps_heap w K (loans w name v) v t (lc_mem l) ro arrays K (lc_mem l) ro arr ->
   retained_on w md c l t K ro arr /\ lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c)).
 Proof.
-  intros Kind [_ Lock Apart Private Data Meta Shadows Initial] Loan (_ & _ & Locks & Same & Saved & _ & _ & Caches)
-    Hist (_ & Rules & Protect & Stable).
+  intros Kind Ready H Valid Call Prefix [_ Lock Apart Private Data Meta Shadows Initial Held] Loan
+    (_ & _ & Locks & Same & Saved & _ & _ & Caches) Hist (_ & Rules & Protect & Space & Stable).
   destruct (Locks Lock Apart) as [Lock' Apart']. split.
   - constructor; try assumption.
     + now apply (Stable c Loan).
@@ -53,6 +54,8 @@ Proof.
     + exact (Protect c Loan Meta).
     + exact (Rules c Loan Shadows).
     + eapply keep_metadata; eassumption.
+    + eapply held_helper; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|exact Held|apply (Space c Loan)|].
+      intros lw cap Meta' Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|exact Meta'].
   - apply Same. destruct Kind as [->| ->]; intros [Bad|[Bad|[Bad|[]]]]; discriminate.
 Qed.
 
@@ -74,7 +77,7 @@ Theorem framed_call {functions : FileCall.table} {rt os} (a : addresses rt (outp
   amd64_reaches a c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
   (forall t K', let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
     valid_call w name u -> borrows w c name u -> call_helper rt name u = Some t ->
-    borrowed_storage w c name u t -> amd64_reaches a c (S pc) t ->
+    borrowed_storage w c name u t -> helper_prefix c u -> amd64_reaches a c (S pc) t ->
     retained_on w md c l u K' ro arrays -> rooted w K' u (word_at u (top u+8)) m ->
     demands w md K' m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
     (thread_call 0 None u t -> backed c t /\ active_frame w md os a c s next t /\
@@ -111,7 +114,9 @@ Proof.
     destruct Kind as [->|[->|[->| ->]]]; unfold site_helpers; simpl; tauto.
   - exact Stops.
   - intros t ValidCall Loan Call Storage At.
-    exists l. split; [apply rt_refl|]. apply (Done t small ValidCall Loan Call Storage At Before Roots Now). intro Conv.
+    assert (Prefix : helper_prefix c u).
+    { eapply active_prefix; [exact Chain|exact Frame|exact Framed|exact (eq_trans TLS Thread)| |exact NZ|]; lia. }
+    exists l. split; [apply rt_refl|]. apply (Done t small ValidCall Loan Call Storage Prefix At Before Roots Now). intro Conv.
     destruct (store_intact _ _ _ _ _ Kind (eq_trans TLS Thread) Low NZ Storage Conv) as [Keep Origin].
     exact (returned w md os rt a c s f st locals cs b ins j m fuel u t pl rc ls small ro small ro original State Map Chain Parents
       Plan Ctx Framed Body Protect NZ Low ltac:(lia) (proj1 Range) Sep Keep (or_introl Origin)
@@ -150,7 +155,7 @@ Proof.
     Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait TLS _ _ Reach Line _).
   - unfold frame_helper. tauto.
   - intros why Stop. destruct Kind as [->| ->]; [change (why = Exhausted) in Stop; subst why; now left|contradiction].
-  - intros t small next ValidCall Loan Call Storage At Before Roots Now Recover.
+  - intros t small next ValidCall Loan Call Storage Prefix At Before Roots Now Recover.
     assert (Member : small base) by exact (Dest _ Now).
     pose proof (history_at _ _ _ _ _ _ _ _ Before) as Hist. pose proof (retained_heap _ _ _ _ _ _ _ _ Before) as Objects.
     assert (Effect : exists arr, thread_call 0 None u t /\ represents_memory w t m /\
@@ -166,7 +171,7 @@ Proof.
         destruct (Preserve small m ro arrays Hist Roots Objects) as [New Stable].
         exists arrays. split; [exact Conv|]. split; [exact New|]. split; [exact Stable|]. split; [discriminate|auto]. }
     destruct Effect as (arr & Conv & New & Stable & Result & Same).
-    destruct (store_retained w md c l u t name small ro arrays arr Kind Before Loan Storage New Stable) as [Ret Lock].
+    destruct (store_retained w md c l u t name small ro arrays arr rt Kind Ready H ValidCall Call Prefix Before Loan Storage New Stable) as [Ret Lock].
     destruct (Recover Conv) as (Back & After & Suspended & Active).
     apply (Done t small arr); try assumption. exact (eq_trans Lock Free).
 Qed.

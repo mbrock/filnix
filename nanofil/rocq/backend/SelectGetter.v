@@ -77,21 +77,25 @@ Definition growth m (K K' : Z -> Prop) (ro ro' : Z -> bool) :=
   (forall b, K b -> K' b /\ ro' b = ro b) /\
   (forall b obj, object_region b (m_regions m) = Some obj -> r_life obj = Freed -> ro' b = ro b).
 
-Theorem publication w md c l K ro arrays v t name :
-  retained_on w md c l v K ro arrays -> borrowed_storage w c name v t ->
+Theorem publication w md c l K ro arrays v t name rt :
+  SelectRuntime.ready w md c -> honest w rt -> valid_call w name v -> borrows w c name v ->
+  call_helper rt name v = Some t -> helper_prefix c v -> retained_on w md c l v K ro arrays ->
   (name = end_name \/ name = "filc_execute_constant_relocations") ->
   represents_memory w t (lc_mem l) -> private_heap (call_machine c) K (lc_mem l) ro arrays t ->
   exists (K' : Z -> Prop) (ro' : Z -> bool) arrays',
     growth (lc_mem l) K K' ro ro' /\ retained_on w md c l t K' ro' arrays'.
 Proof.
-  intros [Hist Locks Apart Old Data Meta Shadows Initial] (_ & _ & Preserve & _ & Saved & _ & _ & Effect) Kind Next Private.
+  intros Ready H Valid Loan Call Prefix [Hist Locks Apart Old Data Meta Shadows Initial Held] Kind Next Private.
+  destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (_ & _ & Preserve & _ & Saved & _ & _ & Effect).
   destruct (Preserve Locks Apart) as [Locks' Apart'].
   assert (Publish : (String.eqb name end_name || String.eqb name "filc_execute_constant_relocations")%bool = true)
     by (destruct Kind as [->| ->]; reflexivity).
   unfold cache_effect in Effect. rewrite Publish in Effect.
-  destruct (Effect _ _ _ _ Hist Next Data Private Meta Shadows) as (K' & ro' & arrays' & More & Data' & Dead & Shadows' & New & Meta').
+  destruct (Effect _ _ _ _ Hist Next Data Private Meta Shadows) as (K' & ro' & arrays' & More & Data' & Dead & Shadows' & New & Meta' & Space).
   exists K',ro',arrays'. split; [exact (conj More Dead)|]. constructor; try assumption.
-  eapply keep_metadata; eassumption.
+  - eapply keep_metadata; eassumption.
+  - eapply held_helper; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|exact Held|exact Space|].
+    intros lw cap Same Lower. eapply home_change; [exact Lower|reflexivity|exact More|exact Dead|exact Same].
 Qed.
 
 (** ## The cache hit

@@ -29,16 +29,16 @@ Qed.
     intact because those bytes lie outside the object and its shadow. *)
 Lemma store_survives w md c l next v t K ro arrays m' :
   let s := call_machine c in let m := lc_mem l in
-  retained_on w md c l v K ro arrays -> lc_mem next = m' -> m_regions m' = m_regions m ->
+  ready w md c -> retained_on w md c l v K ro arrays -> lc_mem next = m' -> m_regions m' = m_regions m ->
   mapped t = mapped v -> represents_memory w t m' -> lock_state w (bytes t) (tls s) = lock_state w (bytes v) (tls s) ->
-  (forall x, protected_word w s K m arrays v x -> bytes t x = bytes v x) ->
+  (forall x, protected_word w s K m arrays v x \/ private (registered_frame w) x -> bytes t x = bytes v x) ->
   private_heap s K m' ro arrays t -> protected_apart w s K m' arrays t -> shadow_rules w s K m' arrays t ->
   retained_on w md c next t K ro arrays /\ lock_state w (bytes t) (tls s) = lock_state w (bytes v) (tls s) /\
   metadata_kept w v t.
 Proof.
-  intros s m H Mem Regions Map Hist Lock Same Objects Protected Shadows.
+  intros s m Ready H Mem Regions Map Hist Lock Same Objects Protected Shadows.
   assert (Meta : metadata_kept w v t).
-  { intros x M. split; [apply Same; now apply protect_metadata|now rewrite Map]. }
+  { intros x M. split; [apply Same; left; now apply protect_metadata|now rewrite Map]. }
   split; [|now split]. constructor.
   - now rewrite Mem.
   - change (coherent t (lock_state w (bytes t) (tls s))). rewrite Lock.
@@ -47,15 +47,26 @@ Proof.
     apply Forall_forall. intros g Member. apply Forall_forall with (x:=g) in Pending; [|exact Member].
     destruct Pending as [Pair Nonzero]. split; [|exact Nonzero].
     assert (Word : forall x, address g <= x -> x+8 <= address g + 16 -> word_at t x = word_at v x).
-    { intros x A B. apply read_at_agree. intros i R. cbn in R. apply Same. eapply protect_pending; [exact Member|lia]. }
+    { intros x A B. apply read_at_agree. intros i R. cbn in R. apply Same. left. eapply protect_pending; [exact Member|lia]. }
     unfold cache_pair,accessible in Pair |- *. now rewrite Map,!Word by lia.
   - change (caches_apart s (lock_state w (bytes t) (tls s))). rewrite Lock. exact (caches_at _ _ _ _ _ _ _ _ H).
   - now rewrite Mem.
   - rewrite Mem. unfold cache_state. rewrite Regions. apply (cache_unchanged _ _ _ _ v _ (data_at _ _ _ _ _ _ _ _ H)).
-    intros n g flag Entry x Range. split; [apply Same; eapply protect_data; eassumption|now rewrite Map].
+    intros n g flag Entry x Range. split; [apply Same; left; eapply protect_data; eassumption|now rewrite Map].
   - now rewrite Mem.
   - now rewrite Mem.
   - eapply keep_metadata; [exact (metadata_at _ _ _ _ _ _ _ _ H)|exact Meta].
+  - pose proof (outside_at _ _ _ _ _ _ _ _ H) as Held. rewrite Mem.
+    eapply held_change; [exact Ready|exact Held| | | |].
+    + intros x X. split; [apply Same; now right|now rewrite Map].
+    + intros p o Link. destruct (links_held _ _ _ _ _ _ _ _ Held _ _ Link) as [A B]. rewrite <- A,<- B.
+      destruct (initial_call _ _ _ Ready) as [[_ (spec & u & _ & _ & _ & _ &
+        (_ & (k & _ & _ & _ & (_ & Frames & _) & _) & _) & _)] _].
+      destruct (Frames _ _ Link) as (_ & _ & _ & _ & _ & High & _).
+      split; apply read_at_agree; intros i I; cbn in I; apply Same; left; apply protect_frame;
+        exists p,o; (split; [exact Link|split; [exact High|left; lia]]).
+    + unfold separated. rewrite Regions. exact (space_held _ _ _ _ _ _ _ _ Held).
+    + intros lw cap Word. eapply home_change; [exact Word|exact Regions|auto|auto|exact Meta].
 Qed.
 
 Theorem retained_write w md c l next v t K ro arrays base obj a z val :
@@ -74,9 +85,10 @@ Proof.
   destruct (payload_stable _ _ _ Ready v t m K ro arrays base obj a z val
     (history_at _ _ _ _ _ _ _ _ H) Heap Live Found Alive Lo Hi Map Store) as [Hist Lock].
   fold s in Lock, Apart.
-  assert (Same : forall x, protected_word w s K m arrays v x -> bytes t x = bytes v x).
-  { intros x Word. rewrite Store. apply write_bytes_outside. specialize (Apart _ Word _ _ Live Found). lia. }
-  refine (store_survives _ _ _ _ _ _ _ _ _ _ _ H Mem eq_refl Map Hist Lock Same _ _ _).
+  refine (store_survives _ _ _ _ _ _ _ _ _ _ _ Ready H Mem eq_refl Map Hist Lock _ _ _ _).
+  - intros x Word. rewrite Store. apply write_bytes_outside. destruct Word as [Word|X].
+    + specialize (Apart _ Word _ _ Live Found). lia.
+    + pose proof (space_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ H) x X _ _ Live Found). lia.
   - refine (private_payload_update _ _ _ _ _ v t _ _ a z val
       (objects_at _ _ _ _ _ _ _ _ H) Live Found Lo Hi Map Store _ _).
     + intros x R. specialize (Apart x (protect_reserved _ _ _ _ _ _ _ R) _ _ Live Found). lia.
@@ -104,9 +116,12 @@ Proof.
   pose proof (protected_at _ _ _ _ _ _ _ _ H) as Apart.
   destruct (pointer_stable _ _ _ Ready v t m K ro arrays base obj a (mkPtr addr cap) lw
     (history_at _ _ _ _ _ _ _ _ H) Heap Keep Found Alive Pos NZ RW Pass Source Range Map Store) as [Hist Lock].
-  refine (store_survives _ _ _ _ _ _ _ _ _ _ _ H Mem eq_refl Map Hist Lock _ _ _ _).
-  - intros x Word. destruct (Apart x Word _ _ Keep Found) as [Outside Array].
-    apply (outside_pair _ _ _ _ _ _ _ _ Pos NZ Store x); [unfold pointer_position in Pos; lia|exact Array].
+  refine (store_survives _ _ _ _ _ _ _ _ _ _ _ Ready H Mem eq_refl Map Hist Lock _ _ _ _).
+  - intros x Word. destruct Word as [Word|X].
+    + destruct (Apart x Word _ _ Keep Found) as [Outside Array].
+      apply (outside_pair _ _ _ _ _ _ _ _ Pos NZ Store x); [unfold pointer_position in Pos; lia|exact Array].
+    + destruct (space_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ H) x X _ _ Keep Found) as [Outside Array].
+      apply (outside_pair _ _ _ _ _ _ _ _ Pos NZ Store x); [unfold pointer_position in Pos; lia|exact Array].
   - eapply clear_private; try eassumption.
     + intros x X. exact (proj2 (proj2 (proj2 (initial_origins _ _ _ Ready)) x X)).
     + exact (objects_at _ _ _ _ _ _ _ _ H).

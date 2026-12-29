@@ -52,6 +52,7 @@ Theorem prepare_poll w md rt c l s u ls loc which pl rc K ro arrays :
     demands w md small m ro u lf (get_reg S64 RBP u) [] /\ Forall2 (waiting w md small m ro u) (lc_callers l) ls /\
     forall h, let v := arg h in let p := top v + 8 in
     limit outer <= stack v <= stack outer /\ stack v mod 16 = 0 /\ protected pm rc s v /\
+    rc_framed rc = true /\ top v <> 0 /\
     rooted w small v (reg64_at v RSI) m /\ effective_address (mkAddress RBP (eight - cx_base (rc_cx rc))) v = p /\
     stack v <= p /\ p + 8 <= stack s /\ (stack outer + 8 <= tls outer \/ tls outer + 24 <= stack v) /\ accessible S64 p outer = true.
 Proof.
@@ -80,7 +81,8 @@ Proof.
   split; [exact (same_demands _ _ _ _ _ v u _ eq_refl eq_refl eq_refl Now)|].
   split; [exact (waiting_change _ _ _ _ _ v _ _ _ _ u m Later Older eq_refl ltac:(intros; split; reflexivity) ltac:(intros; reflexivity))|].
   intros h t p. split; [change (limit outer <= stack v <= stack outer); fold outer in Bounds; lia|].
-  split; [exact Aligned|]. split; [exact Protect|]. split; [|exact (conj Addr (conj Low (conj Hi (conj Sep Access))))].
+  split; [exact Aligned|]. split; [exact Protect|]. split; [exact Framed|]. split; [exact NZ|].
+  split; [|exact (conj Addr (conj Low (conj Hi (conj Sep Access))))].
   assert (Loc : reg64_at t RSI = loc) by (unfold reg64_at,t,arg; rewrite get_set_reg_same by easy; now apply wrap_small).
   rewrite Loc. exact (same_roots _ _ v t _ _ eq_refl eq_refl eq_refl Roots).
 Qed.

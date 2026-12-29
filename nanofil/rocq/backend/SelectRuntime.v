@@ -63,6 +63,19 @@ Definition cache_pair v c x := accessible S64 (address c) v = true /\
   word_at v (address c) = x /\ word_at v (address c + 8) = x.
 Definition published v c := cache_pair v c (payload_base c).
 
+(** The caller names the bytes it needs after the call and the slots
+    that hold pointers. It need not have an IR function. *)
+Record footprint := Footprint {
+  private : Z -> Prop;
+  roots : Z -> cap -> Prop
+}.
+Definition empty_frame := Footprint (fun _ => False) (fun _ _ => False).
+Definition frame_unchanged F s v := forall x, private F x ->
+  bytes v x = bytes s x /\ mapped v x = mapped s x.
+Definition separated F (K : Z -> Prop) m arrays := forall x, private F x ->
+  forall b obj, K b -> object_region b (m_regions m) = Some obj ->
+    (x < b \/ r_end obj <= x) /\ ~ SelectHeap.in_array arrays b obj x.
+
 (** We index the current generation by its owning thread. An empty
     stack of unfinished initializers means this thread holds no lock.
     The pending list also includes initializers that have finished. *)
@@ -81,8 +94,17 @@ Record world := World {
   singleton : Z;
   function_lower : name -> option Z;
   fast_object : name -> option (Z * Z);
-  imported : name -> bool
+  imported : name -> bool;
+  (** A caller registers the private bytes and pointer slots it needs
+      in suspended frames after the call and does not lend to the callee.
+      The linker must confine these bytes to this thread's stack for
+      all three guarantees about writes, allocation and publication. *)
+  registered_frame : footprint
 }.
+
+Definition rebind w D := World (valid_call w) (borrows w) (represents_memory w) (lock_state w)
+  (getter_pair w) (data_cache w) (origin_table w) (singleton w) (function_lower w)
+  (fast_object w) (imported w) D.
 
 (** The generic entry lies between the fast address and the signature.
     The fast path needs neither a loan nor a read of that word. *)
@@ -327,6 +349,9 @@ Definition keeps_heap v t m ro arrays K' m' ro' arrays' := heap_on K' m' ro' arr
     shadow_rules w (call_machine c) K' m' arrays' t) /\
   (forall c, loan c -> protected_apart w (call_machine c) K m arrays v ->
     protected_apart w (call_machine c) K' m' arrays' t) /\
+  (** The allocator takes storage for objects and auxiliary arrays
+      from the heap, never from a caller's stack. *)
+  (forall c, loan c -> separated (registered_frame w) K m arrays -> separated (registered_frame w) K' m' arrays') /\
   forall c, loan c -> private_heap (call_machine c) K m ro arrays v ->
     private_heap (call_machine c) K' m' ro' arrays' t.
 
@@ -494,7 +519,9 @@ Definition cache_effect w c helper v t :=
         (forall b, K b -> K' b /\ ro' b = ro b) /\ cache_state w K' m ro' t /\
         (forall b obj, object_region b (m_regions m) = Some obj -> r_life obj = Freed -> ro' b = ro b) /\
         shadow_rules w (call_machine c) K' m arrays' t /\
-        private_heap (call_machine c) K' m ro' arrays' t /\ protected_apart w (call_machine c) K' m arrays' t
+        private_heap (call_machine c) K' m ro' arrays' t /\ protected_apart w (call_machine c) K' m arrays' t /\
+        (** The runtime publishes static data or heap objects, never words on a caller's stack. *)
+        (separated (registered_frame w) K m arrays -> separated (registered_frame w) K' m arrays')
   else forall n g flag, data_cache w n = Some (g,flag) -> forall x, address g <= x < address g + 16 ->
     bytes t x = bytes v x /\ mapped t x = mapped v x.
 
@@ -761,6 +788,13 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
     (fun v t => kept_regs v t caller_saved);
   borrowed_ok : forall c name v t, valid_call w name v -> borrows w c name v ->
     call_helper rt name v = Some t -> borrowed_storage c name v t;
+  (** The pinned collector reads suspended slots without rewriting them.
+      A helper may update the current origin, a cursor or a jump buffer.
+      The caller lends these words instead of registering them. *)
+  registered_ok : forall c name v t, valid_call w name v -> borrows w c name v ->
+    call_helper rt name v = Some t ->
+    (forall x, private (registered_frame w) x -> ~ lent c x) ->
+    frame_unchanged (registered_frame w) v t;
   (** The file machine treats missing evidence as a stuck call. Reporters
       already have their own terminal rules. *)
   total : forall name v, valid_call w name v -> ~ reporter name -> call_helper rt name v = None ->
@@ -866,6 +900,25 @@ Definition public_packet w c K ro :=
   paired u (fun low cap => exists lw, incoming u low = Some lw /\ home_lower w K m ro s lw cap)
     (args_of f) (bindings f (call_arguments c)).
 
+Definition typed F w K m ro v := forall p cap, roots F p cap ->
+  home_lower w K m ro v (word_at v p) cap.
+
+Definition numbered_roots D w s := forall p cap, roots D p cap ->
+  (forall x, p <= x < p+8 -> private D x) /\ accessible S64 p s = true /\
+  (word_at s p <> 0 -> exists a o i, linked_frame s (saved_origin s) a o /\
+    listed w o (word_at s o) /\ ordinary s (word_at s o) i /\ p = a+16+8*i).
+
+(** A caller keeps its private bytes outside the space it lends to
+    the callee. The collector must find each nonzero [[lower]] in
+    an ordinary slot of a linked frame. *)
+Definition registration D w c K ro := let s := call_machine c in let m := call_memory c in
+  (forall x, private D x -> ~ lent c x /\
+    forall n g flag, data_cache w n = Some (g,flag) -> x < address g \/ address g+16 <= x) /\
+  numbered_roots D w s /\ separated D K m (arrays_of s) /\ typed D w K m ro s.
+
+Lemma empty_registration w c K ro : registration empty_frame w c K ro.
+Proof. split; [intros x Bad|split; [intros p cap Bad|split; [intros x Bad|intros p cap Bad]]]; contradiction. Qed.
+
 Definition local_fast md n g sig := local_value md n /\ find_direct n md = Some (Semantics.Defined g) /\
   exists need ws res, public_object g = Some (FastAndGeneric sig need ws res).
 
@@ -886,7 +939,8 @@ Record ready (w : world) md c : Prop := {
     cache_state w K (call_memory c) ro (call_machine c) /\
     origin_tables w md (call_machine c) /\
     shadow_rules w (call_machine c) K (call_memory c) (arrays_of (call_machine c)) (call_machine c) /\
-    protected_apart w (call_machine c) K (call_memory c) (arrays_of (call_machine c)) (call_machine c)) md c;
+    protected_apart w (call_machine c) K (call_memory c) (arrays_of (call_machine c)) (call_machine c) /\
+    registration (registered_frame w) w c K ro) md c;
   initial_history : represents_memory w (call_machine c) (call_memory c);
   function_space : forall n b x, function_lower w n = Some b -> function_bytes w n b x -> ~ lent c x;
   (** A load needs a byte bound even at addresses outside the objects
@@ -1069,7 +1123,8 @@ Definition sample_symbol (table : list (option (string * string) * Z * Z)) s :=
   | None => next end) (@None Z) table.
 
 Definition arena_world := World arena_valid (fun c _ _ => above_arena (call_machine c))
-  arena_history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) arena_origins 2064 (fun _ => None) (fun _ => None) (fun _ => false).
+  arena_history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) arena_origins 2064 (fun _ => None)
+  (fun _ => None) (fun _ => false) empty_frame.
 
 Lemma arena_meta x : metadata arena_world x -> 512 <= x < 98304.
 Proof.
@@ -1231,7 +1286,8 @@ Proof.
         (fun x => if x =? cursor v then false else ro x) (fun x => if x =? cursor v then 0 else arrays x) u).
     { split; [now apply All|]. split; [intros; exact (arena_shadows _ _ _ _ _ _ Next (All _ Next))|]. split.
       - intros c Above _. exact (arena_apart _ _ _ _ _ _ Above Next (All _ Next)).
-      - intros c Above _ u _ Change. apply All. eapply arena_private; eassumption. }
+      - split; [intros c Above _ x Bad; contradiction|].
+        intros c Above _ u _ Change. apply All. eapply arena_private; eassumption. }
     intros u Store. apply arena_heap; [exact Store|].
     intros b obj Keep. cbn [allocated m_regions object_region r_base]. rewrite (Z.eqb_sym b (cursor v)).
     destruct (Z.eqb_spec (cursor v) b) as [Eq|Ne]; [auto|].
@@ -1290,7 +1346,8 @@ Proof.
         unfold cache_effect. destruct (_ || _)%bool; [|intros; discriminate].
         intros K m ro arrays Hist Next _ Old Meta Shadows. exists K,ro,arrays. split; [auto|]. split; [intros; discriminate|].
         split; [auto|]. split; [exact (arena_shadows _ _ _ _ _ _ Next (Old t eq_refl ltac:(intros x _; split; reflexivity)))|].
-        split; [exact Old|]. exact (arena_apart _ _ _ _ _ _ (conj Lim (conj Th Stack)) Next (Old t eq_refl ltac:(intros x _; split; reflexivity))).
+        split; [exact Old|]. split; [|auto]. exact (arena_apart _ _ _ _ _ _ (conj Lim (conj Th Stack)) Next (Old t eq_refl ltac:(intros x _; split; reflexivity))).
+  - intros c name v t _ _ _ _ x Bad. contradiction.
   - intros name v [E|[E|[E|Report]]] Ordinary Failed; try contradiction;
       subst name; [discriminate|exists Exhausted; reflexivity|exists Exhausted; reflexivity].
   - intros name v why [E|[E|[E|Report]]] Failed Stop.
@@ -1455,7 +1512,7 @@ Proof.
       exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|].
       split; [intros n; exact I|].
-      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|intros x Meta b obj Bad; contradiction]].
+      split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|split; [intros x Meta b obj Bad; contradiction|apply empty_registration]]].
       split.
       { intros fn [E|[]] which Kind. injection E as Eq. subst fn.
         destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;
@@ -1542,7 +1599,8 @@ Definition model := {| valid_call := fun name _ => name = poll_helper; borrows :
     forall x, 64 <= x < 80 -> bytes v x = m_bytes m x;
   lock_state := fun _ _ => released;
   getter_pair := fun _ => (64,64); data_cache := table; origin_table := sample_origins "f" 121;
-  singleton := 2064; function_lower := fun _ => None; fast_object := fun _ => None; imported := fun _ => false |}.
+  singleton := 2064; function_lower := fun _ => None; fast_object := fun _ => None; imported := fun _ => false;
+  registered_frame := empty_frame |}.
 Definition runtime := mkLinkage (fun name =>
   if String.eqb name ".LpizlonatedGP_g" then Some 16 else
   if String.eqb name "pizlonatedDO_g" then Some 48 else sample_symbol (origin_table model) name)
@@ -1613,6 +1671,7 @@ Proof.
     split; [auto|]. split; [intros x Meta; auto|]. split; [unfold frame_storage; repeat split|].
     split; [reflexivity|].
     intros n g flag Entry x Range. split; reflexivity.
+  - intros c name v t _ _ _ _ x Bad. contradiction.
   - intros name v Eq. change (name = poll_helper) in Eq. subst name. discriminate.
 Qed.
 End PublishedProof.

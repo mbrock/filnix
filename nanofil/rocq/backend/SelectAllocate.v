@@ -28,16 +28,17 @@ Proof.
   destruct (Z.eqb_spec base b); [congruence|now split].
 Qed.
 
-Lemma old_demands md fr bp skip : demands w md K m ro t fr bp skip -> demands w md more next flags t fr bp skip.
+Lemma old_home lw cap : home_lower w K m ro t lw cap -> home_lower w more next flags t lw cap.
 Proof.
-  intros Old n p Member Need Skip Read d Slot.
-  specialize (Old n p Member Need Skip Read d Slot). generalize dependent (word_at t (bp-d)).
-  intros lw [Data|Function]; [left|now right].
+  intros [Data|Function]; [left|now right].
   destruct Data as [([|x obj Found] & Keep)|(x & obj & Found & Life & End & Cap & Ne & Name & Header)].
   - left. split; [constructor|now left].
   - destruct (old_region _ _ Found) as [At Flag]. left. split; [rewrite <- Flag; econstructor; exact At|unfold more; tauto].
   - destruct (old_region _ _ Found) as [At Flag]. right. exists x,obj. rewrite Flag. tauto.
 Qed.
+
+Lemma old_demands md fr bp skip : demands w md K m ro t fr bp skip -> demands w md more next flags t fr bp skip.
+Proof. intros Old n p Member Need Skip Read d Slot. apply old_home. now apply (Old n p). Qed.
 
 Lemma old_cache : cache_state w K m ro t -> cache_state w more next flags t.
 Proof.
@@ -84,7 +85,7 @@ Proof.
     { destruct aligned; [exact Stop|]. destruct Stop; tauto. }
     destruct Cases as [->|[[-> Bad]|[-> Bad]]]; [now left| |now left].
     destruct (Big ltac:(lia)) as (last & Path & End). right. exists last,TooBig. split; [exact Path|now split].
-  - intros t small curr ValidCall Loan Call Storage At Before Roots Now Recover.
+  - intros t small curr ValidCall Loan Call Storage Prefix At Before Roots Now Recover.
     assert (Effect : allocation_effect w small (represents_memory w) (loans w (allocator aligned) u) aligned u t).
     { destruct aligned; [exact (aligned_ok _ _ H small u t ValidCall Call)|exact (allocate_ok _ _ H small u t ValidCall Call)]. }
     destruct Effect as [Conv Reserve].
@@ -92,9 +93,9 @@ Proof.
     assert (Request : heap_req (if aligned then reg64_at u RDX else 8) size = q).
     { destruct aligned; [now rewrite Align|]. unfold q,heap_req. rewrite (Z.max_r al 16) by lia. reflexivity. }
     cbn zeta in Reserve. rewrite Arg,Request in Reserve.
-    destruct Reserve as (Size & Grant & End & Hist & _ & Rules & Protect & Stable).
+    destruct Reserve as (Size & Grant & End & Hist & _ & Rules & Protect & Space & Stable).
     destruct (Recover Conv) as (Back & After & Suspended & Active).
-    destruct Before as [_ Lock Apart Private Data Meta Shadows Initial].
+    destruct Before as [_ Lock Apart Private Data Meta Shadows Initial Held].
     destruct Storage as (_ & _ & Locks & Same & Saved & _ & _ & Caches).
     destruct (Locks Lock Apart) as [Lock' Apart'].
     set (base := reg64_at t RAX + 16). set (more := fun x => small x \/ x = base).
@@ -108,6 +109,9 @@ Proof.
       * exact (Protect c Loan Meta).
       * exact (Rules c Loan Shadows).
       * eapply keep_metadata; eassumption.
+      * eapply held_helper; [exact Ready|exact H|exact ValidCall|exact Loan|exact Call|exact Prefix|exact Held|apply (Space c Loan)|].
+        intros lw cap Meta' Lower. apply (old_home m q base Grant).
+        eapply home_change; [exact Lower|reflexivity|auto|auto|exact Meta'].
     + exact (old_demands m q base Grant _ _ _ _ _ _ _ _ Active).
     + destruct Suspended as (ls & All & Links). exists ls. split; [|exact Links].
       change (Forall2 (waiting w md small m ro t) cs ls) in All.
