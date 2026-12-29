@@ -1,0 +1,40 @@
+<block id="b-2026-12-29-gimso-fixed-asm-outputs" kind="note" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-29T21:48:30Z">
+  <title>The proof now follows fences and PAUSE, and still refuses CPUID, XGETBV and RDTSC</title>
+  <about path="nanofil/rocq/backend/Amd64File.v"/>
+  <about path="nanofil/rocq/backend/SelectFence.v"/>
+  <about path="nanofil/rocq/backend/SelectFenceExample.v"/>
+  <about path="nanofil/rocq/theories/core/Semantics.v"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <p>nanofil compiles a short list of inline assembly statements by
+  printing a fixed instruction for each one. The corpus has 38 such
+  sites. Commit <c>5d9ad1d95503</c> lets the selection proof follow the
+  nine that print <c>lfence</c>, <c>sfence</c> or <c>pause</c>. The
+  machine model has one thread and no speculation, so it treats each
+  of the three as it already treated <c>mfence</c>: the program
+  counter advances and memory, registers and flags stay as they
+  were.</p>
+  <p>The other 29 sites ask the processor a question and use the
+  answer. Twenty read the processor's identification with
+  <c>cpuid</c>, three read a control register with <c>xgetbv</c>, and
+  six read the clock with <c>rdtsc</c> or <c>rdtscp</c>. The proof
+  compares each machine run with a run of the compiler's intermediate
+  program. The intermediate language has no step that supplies such
+  an answer, and its run stops when it reaches one of these
+  statements. The proof has nothing to compare the machine run with,
+  so it refuses the site.</p>
+  <p>Covering these sites needs two things that are not yet designed.
+  The intermediate language must let the environment supply the
+  answer, as it already does for the result of a library call. The
+  machine model must also execute the instructions themselves. For
+  <c>cpuid</c> the compiler prints four instructions, because
+  <c>cpuid</c> overwrites RBX: one saves RBX, one copies the answer
+  out, and one restores RBX. All 38 sites are in test programs and
+  none is in Hello, zlib, Lua or SQLite, so this work waits behind the
+  cases that block those programs.</p>
+  <claim status="measured" check="a replay by the selection thread of the extracted checker over the 38 fixed assembly sites of the corpus at commit 5315e95a3e68; the per-site table is not in the repository">
+    <p>Nine fixed assembly sites are selected after commit
+    <c>5d9ad1d95503</c>, and 29 are refused: 20 CPUID, three XGETBV,
+    five RDTSC and one RDTSCP.</p>
+  </claim>
+</block>
