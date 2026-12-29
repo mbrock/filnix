@@ -260,8 +260,9 @@ Proof.
   - now rewrite (IH Tail).
 Qed.
 
-(** The proof uses the actual pieces, including the thunks after the
-    last source item. It does not require that their labels be unique. *)
+(** A call to a runtime helper cannot land in the compiled file.
+    Even the adapters that the compiler appends after the last function
+    avoid runtime names, whether or not other labels repeat. *)
 Theorem runtime_external md outputs name :
   force_pieces (module_code_allocated md) = Some outputs ->
   runtime_name name = true -> label_pc (output_lines outputs) name = None.

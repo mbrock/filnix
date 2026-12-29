@@ -6,7 +6,7 @@
   <tag name="formal"/>
   <tag name="nanofil"/>
   <p>The first selection rules for public entries and constant long returns covered only <c>f</c> in the gate corpus. Every other module that passed contained no functions, so it had no entries or returns to check.</p>
-  <p>The theorem <rocq path="nanofil/rocq/backend/SelectFamilies.v">safe</rocq> requires <rocq path="nanofil/rocq/backend/SelectDriver.v">covered</rocq> for the whole module. Every function must fit the allocation proof, keep the reads it needs and pass the selection check at every site. A function can pass its own checks and still share a file with a function that fails.</p>
+  <p>One failing function rules out every function in the same module. The safety theorem <rocq path="nanofil/rocq/backend/SelectFamilies.v">safe</rocq> requires the whole module to pass <rocq path="nanofil/rocq/backend/SelectDriver.v">covered</rocq>. That check asks whether the allocator preserves the values each function reads and whether the proof covers every instruction the compiler selects.</p>
   <metrics baseline="5,831 functions in 793 validated gate modules">
     <metric label="Covered modules" value="57" unit="modules"/>
     <metric label="Covered modules without functions" value="56" unit="modules"/>
@@ -18,7 +18,7 @@
     <metric label="Accepted private entries" value="0" unit="of 3,687"/>
     <metric label="Accepted returns" value="8" unit="of 9,857"/>
   </metrics>
-  <p>The GIMSO intersection keeps covered modules only when the AMD64 model has a rule for every emitted instruction and no named call leaves the program without a runtime contract. The counter includes getters and generic entries. It cannot resolve indirect calls from the assembly alone.</p>
+  <p>Can the machine model run all the code the compiler emits? For the GIMSO intersection, the counter checks every instruction, including those in getters and generic entries. It also checks that each named call outside the program has a runtime contract. The assembly alone cannot tell us where an indirect call will go.</p>
   <p>Run the last command in a current checkout to measure the latest family. To reproduce the baseline, use the original family with the counter that measured it:</p>
   <pre lang="sh">git worktree add --detach ../gimso-baseline a67921ef1723
 cd ../gimso-baseline
