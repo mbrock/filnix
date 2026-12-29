@@ -1,0 +1,34 @@
+<block id="b-2026-12-29-parallel-checked-ftlc" kind="bench" actor="T-01a2c31f-ba8d-706b-91ab-f85d8184c9ca" model="anthropic/claude-opus-5-6" created="2026-12-29T19:39:07Z">
+  <title>Checked FTLC threads now run in parallel</title>
+  <about path="experiments/ftlc-ptr/fugc_rt.c"/>
+  <about path="experiments/ftlc-ptr/races.c"/>
+  <tag name="ftlc"/>
+  <p>Pthread programs built with checked FTLC now load, store, allocate and
+  free pointers in parallel on FUGC. A worker runs alone only when it calls
+  into FTLC's own C library or creates or joins a thread.</p>
+  <p>The benchmark makes 40,000 updates to in-memory SQLite databases. Each
+  client has its own database, except in the last row. The times are
+  medians of seven whole runs in milliseconds, and single runs vary by
+  about 10%.</p>
+  <table>
+    <tr><th>Clients</th><th>Plain FTLC</th><th>Checked, one at a time</th><th>Checked, parallel</th><th>Fil-C</th></tr>
+    <tr><td>1</td><td>41</td><td>932</td><td>920</td><td>658</td></tr>
+    <tr><td>4</td><td>138</td><td>1184</td><td>592</td><td>556</td></tr>
+    <tr><td>4, without SQLite's memory statistics</td><td>14</td><td>not measured</td><td>382</td><td>204</td></tr>
+    <tr><td>4, sharing one database</td><td>167</td><td>900</td><td>1246</td><td>1082</td></tr>
+  </table>
+  <p>Every SQLite allocation takes one global lock to count memory, so even
+  plain FTLC gets slower with more clients. Without those statistics, four
+  checked clients finish 2.3 times as fast as one. Clients that share a
+  database always wait for its lock, so running them in parallel only adds
+  the cost of handing the lock over. Fil-C pays a similar cost.</p>
+  <p>FTLC's x64 backend could also load a pointer from shared memory again
+  after its bounds check, so another thread could change it in between.
+  Threaded programs now reload only their own stack.</p>
+  <claim status="tested" check="nix build .#ftlc-ptr">
+    <p>The race tests cover pointer publication during collection, racing
+    frees and reallocs, a returning function whose local is in use, and
+    exit while workers allocate. They run with FUGC's verifier and
+    scribbling enabled.</p>
+  </claim>
+</block>
