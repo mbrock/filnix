@@ -18,7 +18,7 @@ From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCoun
   SelectTyped SelectBranch SelectGoto SelectPhi SelectLoadForm SelectLoad SelectStoreForm SelectStore SelectSpan SelectUnsigned SelectRestore SelectFence SelectUnreachable.
 From Backend Require SelectRoutes SelectFused SelectPair EmitOps Amd64EmitFusion SelectReport Amd64EmitListing.
 From Backend Require SelectPollStep SelectPollRun SelectPollPath SelectPollWindow SelectRetained.
-From Backend Require SelectPointerForm SelectPointerLoad SelectConstPhi.
+From Backend Require SelectPointerForm SelectPointerLoad SelectConstPhi SelectAddress.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect.
 From Backend Require LocatedRestrictions LocatedReuse.
 Import ListNotations.
@@ -265,7 +265,7 @@ Definition fam_call md x := match action x with
   | _ => false end.
 
 Definition family (md : Syntax.module) x := fam_entry x || fam_return x || fam_flight x || SelectAdjust.fam_adjust x ||
-  fam_copy x || fam_jump x || fam_branch x || fam_phi x || SelectConstPhi.fam_const_phi x ||
+  fam_copy x || SelectAddress.fam_address x || fam_jump x || fam_branch x || fam_phi x || SelectConstPhi.fam_const_phi x ||
   SelectCompare.fam_compare x || SelectExtend.fam_extend x || SelectArith.fam_add x || SelectALU.fam_alu x ||
   SelectCount.fam_shift x || SelectMemoryALU.fam_spill x || SelectThree.fam_three x || SelectStaged.fam_staged x || SelectShortcut.fam_shortcut x || SelectDivide.fam_divide x ||
   SelectFloat.fam_float x || SelectTruncate.fam_truncate x || SelectSpan.fam_span x ||
@@ -1986,6 +1986,7 @@ Proof.
     + exact (flight_run x c l pc u H Site Cut Machine Inv).
     + exact (SelectAdjust.run_adjust w md os a ge hs Valid Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (copy_run x c l pc u H Site Cut Machine Inv).
+    + exact (SelectAddress.run_address w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (jump_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
     + exact (branch_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
     + exact (phi_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
