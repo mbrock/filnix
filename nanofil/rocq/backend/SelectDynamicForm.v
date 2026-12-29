@@ -15,6 +15,11 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+(** If the caller supplies too few arguments, the adapter reports the
+    error before it reserves any stack slots. The byte count must still
+    fit the signed 32-bit immediate of the comparison. The signature
+    does not bound the count because the compiler uses [never_signature]
+    for every list longer than sixteen parameters. *)
 Definition local_path md sig args result item := match item with
   | IFunc g => let n := fn_name g in let sy := Abi.module_symbols md in
     match Abi.public_object g,Abi.lower_function sy g with
@@ -24,7 +29,9 @@ Definition local_path md sig args result item := match item with
       | Some rc,[] => SelectFunctionGet.function_ok md n &&
         forallb (fun p => match fst p with W | L | P => true | _ => false end) (fn_params g) &&
         match fn_ret g with RVoid | RClass (W | L | P) => true | _ => false end &&
-        Nat.leb (List.length (Abi.fast_params (fn_params g))) 4 && (32 + Z.max 0 (depth rc) <=? stack_slack)
+        ((Nat.ltb (List.length args) (List.length (fn_params g)) &&
+          (8 * Z.of_nat (List.length (fn_params g)) <? 2147483648)) ||
+         Nat.leb (List.length (Abi.fast_params (fn_params g))) 4) && (32 + Z.max 0 (depth rc) <=? stack_slack)
       | _,_ => false end
     | _,_ => false end
   | _ => true end.
@@ -73,7 +80,8 @@ Lemma local_spec md sig args result n g :
       SelectFunctionGet.function_ok md n = true /\
       forallb (fun p => match fst p with W | L | P => true | _ => false end) (fn_params g) = true /\
       (match fn_ret g with RVoid | RClass (W | L | P) => true | _ => false end) = true /\
-      (List.length (Abi.fast_params (fn_params g)) <= 4)%nat /\ 32 + Z.max 0 (depth rc) <= stack_slack.
+      (((List.length args < List.length (fn_params g))%nat /\ 8 * Z.of_nat (List.length (fn_params g)) < 2147483648) \/
+       (List.length (Abi.fast_params (fn_params g)) <= 4)%nat) /\ 32 + Z.max 0 (depth rc) <= stack_slack.
 Proof.
   intros All Find. rewrite forallb_forall in All. specialize (All _ (find_direct_in _ _ _ Find)).
   assert (Name : fn_name g = n).
@@ -86,5 +94,5 @@ Proof.
   exists tag,need,ws,res,pl. split; [reflexivity|]. split; [reflexivity|].
   destruct (tag =? sig); [exact All|]. destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate].
   destruct (local_objects _) eqn:Local; [|discriminate]. exists rc. split; [reflexivity|]. split; [reflexivity|].
-  rewrite !andb_true_iff,Nat.leb_le,Z.leb_le in All. tauto.
+  rewrite !andb_true_iff,orb_true_iff,andb_true_iff,Nat.ltb_lt,Z.ltb_lt,Nat.leb_le,Z.leb_le in All. tauto.
 Qed.

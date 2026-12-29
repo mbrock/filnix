@@ -3066,7 +3066,7 @@ Proof.
   rewrite Obj in Obj'. injection Obj' as <- _ _ _. rewrite (proj2 (Z.eqb_neq _ _) Ne) in Spec |- *.
   unfold skip. rewrite Z.eqb_sym,(proj2 (Z.eqb_neq _ _) Ne).
   destruct Spec as (ctx & Alloc & Empty & Ok & Kinds & Result & Fit & Space).
-  destruct (SelectDynamicEntry.body_target os md _ _ _ _ _ _ _ _ Built Unique Find Ok Obj Lower Alloc Kinds Result Fit)
+  destruct (SelectDynamicEntry.body_target os md _ _ _ _ _ _ _ _ Built Unique Find Ok Obj Lower Alloc Kinds Result)
     as (Types & Ret & NoStack & i & Y & Listed & TargetLabel & Boundary).
   set (body := Item i g pl ctx SelectDriver.Entry) in *.
   set (target := impl_symbol tag (name_text n)) in *.
@@ -3085,16 +3085,18 @@ Proof.
     change (loaded (function_placement sy g) (bindings g ys) (init ys machine')).
     unfold init,initial_store,function_placement,sy. cbn [inner call_function]. rewrite Lower,Alloc,Image.
     exact (seed_loaded rt (inner ys machine') im _ _ _ env (bounds (from_plan pl (rc_cx ctx))) eq_refl _ Fields Inputs). }
-  assert (Shim : shim_regs g Original (shim g pl ctx) = Some Original).
-  { destruct (has_private_entry (entry_plan g pl)) eqn:H.
-    - now rewrite (register_shim _ _ _ _ Fixed NoStack Lower H).
-    - unfold shim. now rewrite H. }
   refine (SelectGenericLocal.local_call (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c s v dst (fn x) last (b_label b) rest (b_jump b) cs m fuel (lowered x)
     rc d q n base aux args xs zs g first bs init (start os body) tag entry bytes ws res (eb_label eb) idx (rep os md rel)
     Built Unique Valid Honest Plain Reads Env Ready AtCall Back' Live At Neg Member Older Plan Ctx Linked Depth Objects (or_introl Home)
     Q Checked Given Slot (slot_range _ _ _ _ Safe) Word Small Pin Links Dynamic Row Ok Find Obj Blocks Types Ret Len Fit Reserve Load
     TargetLabel InCode Boundary Setup Bound TailAt Open Exit _).
-  intros ys t next Size Step Back'' Roots' Incoming Args. split.
+  intros Enough ys t next Size Step Back'' Roots' Incoming Args.
+  destruct Fit as [[Few _]|Fit]; [lia|]. specialize (NoStack Fit).
+  assert (Shim : shim_regs g Original (shim g pl ctx) = Some Original).
+  { destruct (has_private_entry (entry_plan g pl)) eqn:H.
+    - now rewrite (register_shim _ _ _ _ Fixed NoStack Lower H).
+    - unfold shim. now rewrite H. }
+  split.
   - exists body. split; [exact Y|]. split; [reflexivity|]. split; [exact Listed|]. split; [reflexivity|now exists first,bs].
   - constructor; try assumption.
     + destruct AtCall as (ticks & start & initial & Negative & First & Path'). exists ticks,start,initial.

@@ -1314,6 +1314,7 @@ SelectDynamicTarget.v
 SelectDynamicWindow.v
 SelectDynamicExample.v
 SelectNarrowExample.v
+SelectShortExample.v
 SelectTrack.v
 SelectReleaseLocals.v
 SelectEndLocals.v

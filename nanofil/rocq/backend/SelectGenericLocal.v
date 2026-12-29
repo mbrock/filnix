@@ -39,13 +39,15 @@ Theorem local_call {result : FileCall.exit_contract} (LocalExit : SelectCall.loc
   SelectRuntime.fast_object w n = Some (tag,addr) -> SelectFunctionGet.function_ok md n = true ->
   find_direct n md = Some (Semantics.Defined g) -> Abi.public_object g = Some (FastAndGeneric tag need ws res) ->
   fn_blocks g = first::bs -> Forall (fun p => In (fst p) [W;L;P]) (fn_params g) -> In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] ->
-  (List.length args <= 32)%nat -> (List.length (Abi.fast_params (fn_params g)) <= List.length bank)%nat ->
+  (List.length args <= 32)%nat ->
+  (((List.length args < List.length (fn_params g))%nat /\ 8 * Z.of_nat (List.length (fn_params g)) < 2147483648) \/
+    (List.length (Abi.fast_params (fn_params g)) <= List.length bank)%nat) ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> 32 + Z.max 0 (depth r) <= stack_slack) ->
   (forall ys e, packet g ys e -> loaded (lo_place lo g) (bindings g ys) (init ys e)) ->
   label_pc code target = Some dst -> (dst < List.length code)%nat -> cuts os md dst = true ->
   placed_at code pc (lines ++ [SelectAdapterCall.generic_line]) -> (last < List.length code)%nat -> placed_at code last tail ->
   (forall i, (pc <= i < last + List.length tail)%nat -> cuts os md i = false) -> channel_exit md os lf cs (last + List.length tail)%nat ->
-  (forall ys entry, let next := entry_state g (init ys entry) first callers m fuel in
+  ((List.length (fn_params g) <= List.length args)%nat -> forall ys entry, let next := entry_state g (init ys entry) first callers m fuel in
     List.length ys = List.length (fn_params g) -> lstep ge lo l next -> backed c entry -> SelectRetained.resident w md c next entry ->
     incoming_frame w md os a c (mkFunctionCall target g ys m entry) callers fuel -> packet g ys entry -> after c next dst entry) ->
   segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
@@ -83,5 +85,5 @@ Proof.
       Delivered Fetch Fits ltac:(intros p z P0 A; specialize (Reserve p z P0 A); fold outer; lia) (Load ys) Return Protocol Index At Inside Last
       There ltac:(intros i I; apply Free; fold tail in I; unfold last; split; [lia|exact (proj2 I)]) Exit) as (Step & Back' & Live & Incoming & Args).
     eexists. split; [exact (rt_step _ _ _ _ Step)|].
-    exact (End ys _ (proj1 (locations _ _ _ _ Delivered)) Step Back' Live Incoming Args).
+    exact (End Enough ys _ (proj1 (locations _ _ _ _ Delivered)) Step Back' Live Incoming Args).
 Qed.

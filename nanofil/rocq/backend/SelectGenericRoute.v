@@ -14,6 +14,53 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
+(** A short call skips every instruction between the size comparison
+    and the error label. Even a function with many stack arguments
+    needs space only for the saved register and the reporter's call. *)
+Lemma early_stop {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) c ge lo hs l u pc name need ws res
+    (after : function_call -> lconfig -> nat -> machine -> Prop) :
+  let s := call_machine c in let code := output_lines os in let cut := cuts os md in
+  let body := tl (tl (generic_entry name need ws res)) in
+  force_pieces (module_code_allocated md) = Some os -> unique_labels code = true ->
+  SelectRuntime.ready w md c -> backed c u -> 16 <= stack u <= stack s -> limit s - stack_slack <= stack u - 16 ->
+  placed_at code pc body -> (forall j, (pc <= j < pc + List.length body)%nat -> cut j = false) ->
+  0 <= need < 2147483648 -> get_reg S64 RDX u < need -> lfinal ge lo l (Semantics.Trap ArgumentSize) ->
+  segment FileCall.owned result a hs ge lo cut after c (cut pc) l pc u.
+Proof.
+  intros s code cut body Built Unique Ready Back Range Floor Body Inside Small Few Short.
+  set (fail := (name ++ ".short")%string).
+  assert (Split : exists mid, body = (start fail need ++ mid) ++ short_args fail need).
+  { unfold body,generic_entry. cbn zeta. destruct (typed_locations _ _) as [[ls ns] nx].
+    exists (ins "mov" "q" [reg "rdi";reg "rbx"] ::
+      ret_buffer_reservation (ar_return res) ++ reserve_stack (stack_bytes ns) ++
+      adapter_stack (map (adapter_word false) ws) ls name ++ adapter_registers (map (adapter_word false) ws) ls name ++
+      generic_entry_call res (stack_bytes ns) (name ++ ".done") ++ [ins "pop" "q" [reg "rbx"];ins0 "ret" []]).
+    unfold start. cbn [tl app]. now rewrite <- !app_assoc. }
+  destruct Split as [mid Split]. set (lines := start fail need ++ mid) in *.
+  rewrite Split in Body,Inside. set (resume := (pc + List.length lines)%nat). set (dst := S resume).
+  destruct (placed_split _ _ _ _ Body) as [Prefix Report]. fold resume in Report.
+  destruct (placed_cons _ _ _ _ Report) as [Mark Reporter].
+  pose proof (local_target _ _ _ Unique Mark) as Fail. fold dst in Fail,Reporter.
+  rewrite length_app in Inside. cbn [short_args List.length] in Inside.
+  rewrite Inside by lia.
+  set (post := fun jump next v => jump = Some (Named fail) /\ next = l /\ stack v = stack u-8).
+  assert (Run : fragment result a c ge lo post lines pc l u).
+  { unfold lines. eapply size_test; [exact Small|fold s; lia|fold s; lia| |exact Fail|].
+    - apply (SelectTrace.stack_word _ _ _ _ _ Ready Back); fold s; lia.
+    - intro h. rewrite (proj2 (Z.ltb_lt _ _) Few). split; [reflexivity|]. split; [reflexivity|].
+      change (wrap S64 (wrap S64 (stack u - 8)) = stack u - 8). rewrite wrap_wrap.
+      apply wrap_small. pose proof (get_reg_range S64 RSP u). unfold stack in *. lia. }
+  refine (placed_continuation FileCall.owned result a hs c ge lo cut after post resume l _ lines pc l u
+    (rt_refl _ _ _) Prefix eq_refl ltac:(unfold resume; intros; apply Inside; lia) Run).
+  intros jump next v j _ (-> & -> & SP) To. change (label_pc code fail = Some j) in To. rewrite Fail in To. injection To as <-.
+  rewrite Inside by (unfold dst,resume; lia).
+  refine (placed_segment FileCall.owned result a hs c ge lo cut after (fun _ _ _ => False) _ l _
+    (tl (short_args fail need)) dst l v (rt_refl _ _ _) Reporter eq_refl _ _).
+  - intros until j. contradiction.
+  - intros j J. apply Inside. unfold dst,resume in J. cbn [short_args tl List.length] in J. lia.
+  - apply report_short; [exact Small|fold s; lia|fold s; lia|now apply (runtime_external md _ _ Built)|exact Short].
+Qed.
+
 
 Lemma arity ps : (List.length ps <= List.length (Abi.fast_params ps))%nat.
 Proof.
@@ -31,7 +78,9 @@ Theorem route {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w 
   SelectRuntime.fast_object w n = Some (tag,entry) -> SelectFunctionGet.function_ok md n = true ->
   find_direct n md = Some (Semantics.Defined f) -> Abi.public_object f = Some (FastAndGeneric tag need ws res) ->
   R 0 CNone -> Forall (fun p => In (fst p) [W;L;P]) ps -> In (fn_ret f) [RVoid;RClass W;RClass L;RClass P] ->
-  (List.length args <= 32)%nat -> (List.length (Abi.fast_params ps) <= List.length bank)%nat ->
+  (List.length args <= 32)%nat ->
+  (((List.length args < List.length ps)%nat /\ 8 * Z.of_nat (List.length ps) < 2147483648) \/
+    (List.length (Abi.fast_params ps) <= List.length bank)%nat) ->
   inline_space c -> backed c u -> SelectGenericSend.packet_at c R u 0 args xs ->
   tls u = tls s -> get_reg S64 RDX u = 8 * Z.of_nat (List.length args) -> get_reg S64 RSI u = base ->
   16 <= stack u <= stack s -> limit s - stack_slack <= stack u - 16 ->
@@ -51,6 +100,15 @@ Proof.
     Len Fit Space Back Packet TLS Size Base Range Floor Label Target Cut Map Addr Short Next.
   destruct (position _ _ _ _ _ _ _ _ Built Unique Ok Find Object) as (index & At & Body & Inside).
   fold name code in At. rewrite Label in At. injection At as <-.
+  destruct (Nat.lt_ge_cases (List.length args) (List.length ps)) as [Few|Enough].
+  { assert (Need : need = 8 * Z.of_nat (List.length ps)).
+    { unfold Abi.public_object in Object. cbn zeta in Object. destruct (Abi.adapter_return _); [|discriminate].
+      destruct (variadic_func f); [discriminate|]. destruct (Abi.signature _ _); [|discriminate].
+      injection Object as _ <- _ _. now rewrite Zlength_correct,length_map. }
+    refine (early_stop w md os a c ge lo hs l u pc name need ws res after Built Unique Ready Back Range Floor Body Inside _
+      ltac:(lia) (Short Few)).
+    destruct Fit as [[_ Small]|Fit]; [lia|]. pose proof (arity ps). change (List.length (Abi.fast_params ps) <= 4)%nat in Fit. lia. }
+  destruct Fit as [[Few _]|Fit]; [lia|].
   destruct (split_entry name _ _ _ _ _ Object Types Fit Result) as (Fixed & Need & Words & Width & Return & Reg & Split).
   fold name code cut in Body,Inside. rewrite Split in Body,Inside. fold lines tail in Body,Inside.
   set (fail := (name ++ ".short")%string) in *. set (dst := S (resume + List.length tail)) in *.
@@ -61,26 +119,7 @@ Proof.
   { assert (H : (resume + List.length tail < List.length code)%nat) by (apply nth_error_Some; congruence). lia. }
   rewrite !length_app in Inside. cbn [short_args List.length] in Inside.
   assert (Open : cut pc = false) by (apply Inside; lia). rewrite Open.
-  destruct (Nat.lt_ge_cases (List.length args) (List.length ps)) as [Few|Enough].
-  - pose proof (arity ps) as Count. change (List.length (Abi.fast_params ps) <= 4)%nat in Fit. fold ps in Need.
-    assert (Small : 0 <= need <= 256) by lia.
-    set (post := fun jump next v => jump = Some (Named fail) /\ next = l /\ stack v = stack u-8).
-    assert (Run : fragment result a c ge lo post lines pc l u).
-    { unfold lines,prologue. eapply size_test; [exact Small|fold s; lia|fold s; lia| |exact Fail|].
-      - apply (SelectTrace.stack_word _ _ _ _ _ Ready Back); fold s; lia.
-      - intro h. rewrite (proj2 (Z.ltb_lt (get_reg S64 RDX u) need) ltac:(lia)). split; [reflexivity|]. split; [reflexivity|].
-        change (wrap S64 (wrap S64 (stack u - 8)) = stack u - 8). rewrite wrap_wrap.
-        apply wrap_small. pose proof (get_reg_range S64 RSP u). unfold stack in *. lia. }
-    refine (placed_continuation FileCall.owned result a hs c ge lo cut after post resume l _ lines pc l u
-      (rt_refl _ _ _) Prefix eq_refl ltac:(unfold resume; intros; apply Inside; lia) Run).
-    intros jump next v j _ (-> & -> & SP) To. change (label_pc code fail = Some j) in To. rewrite Fail in To. injection To as <-.
-    rewrite Inside by (unfold dst,resume; lia).
-    refine (placed_segment FileCall.owned result a hs c ge lo cut after (fun _ _ _ => False) _ l _
-      (tl (short_args fail need)) dst l v (rt_refl _ _ _) Reporter eq_refl _ _).
-    + intros until j. contradiction.
-    + intros j J. apply Inside. unfold dst,resume in J. cbn [short_args tl List.length] in J. lia.
-    + apply report_short; [exact Small|fold s; lia|fold s; lia|now apply (runtime_external md _ _ Built)|exact (Short Few)].
-  - set (post := fun jump next v => jump = Some (Named impl) /\ after c next target v).
+  set (post := fun jump next v => jump = Some (Named impl) /\ after c next target v).
     refine (placed_segment FileCall.owned result a hs c ge lo cut after post resume l _ lines pc l u
       (rt_refl _ _ _) Prefix eq_refl ltac:(unfold resume; intros; apply Inside; lia) _).
     + intros jump next v j _ [-> End] To. change (label_pc code impl = Some j) in To.

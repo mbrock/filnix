@@ -27,7 +27,9 @@ Theorem jump {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w m
   SelectRuntime.fast_object w n = Some (tag,entry) -> SelectFunctionGet.function_ok md n = true ->
   find_direct n md = Some (Semantics.Defined f) -> Abi.public_object f = Some (FastAndGeneric tag need ws res) ->
   R 0 CNone -> Forall (fun p => In (fst p) [W;L;P]) ps -> In (fn_ret f) [RVoid;RClass W;RClass L;RClass P] ->
-  (List.length args <= 32)%nat -> (List.length (Abi.fast_params ps) <= List.length bank)%nat ->
+  (List.length args <= 32)%nat ->
+  (((List.length args < List.length ps)%nat /\ 8 * Z.of_nat (List.length ps) < 2147483648) \/
+    (List.length (Abi.fast_params ps) <= List.length bank)%nat) ->
   backed c v -> SelectGenericSend.packet_at c R v 0 args xs -> SelectRuntime.represents_memory w v (lc_mem l) ->
   tls v = tls s -> get_reg S64 RDX v = 8 * Z.of_nat (List.length args) -> get_reg S64 RSI v = base ->
   24 <= stack v <= stack s -> limit s - stack_slack <= stack v - 24 ->
@@ -46,10 +48,10 @@ Proof.
   intros s ps code name impl lines tail cut u Built Unique Ready Honest Pin Links Dynamic Row Ok Find Object Zero Types Result
     Len Fit Back Packet Hist TLS Size Base Range Floor Here Last Target Bound Cut Short Next.
   destruct (position _ _ _ _ _ _ _ _ Built Unique Ok Find Object) as (index & At & Body & Inside).
-  destruct (split_entry name _ _ _ _ _ Object Types Fit Result) as (_ & _ & _ & _ & _ & _ & Split).
-  fold name code in At,Body. rewrite Split in Body.
+  fold name code in At,Body.
   assert (Index : (index < List.length code)%nat).
-  { destruct (placed_cons _ _ _ _ Body) as [First _]. apply nth_error_Some. congruence. }
+  { unfold generic_entry in Body. cbn zeta in Body. destruct (typed_locations _ _) as [[ls ns] nx].
+    destruct (placed_cons _ _ _ _ Body) as [First _]. apply nth_error_Some. congruence. }
   set (post := fun dest cfg t => dest = Some (Named name) /\ cfg = l /\ t = u).
   assert (Push : accessible S64 (stack v-8) v = true) by (apply (SelectTrace.stack_word _ _ _ _ _ Ready Back); fold s; lia).
   pose proof (enter_adapter w md a c ge lo result post pc n f tag need ws res base index v l

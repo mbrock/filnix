@@ -8,17 +8,18 @@
   <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
     <p>The example validates and compiles a caller whose only argument is a pointer. The proof applies <c>SelectFamilies.safe</c> without choosing a target for that pointer.</p>
   </claim>
-  <p>The new check accepts 28 of 1,347 indirect call sites in the survey. They occur in 24 callers across 20 files. The old check for a copied function name accepts none of those 28 sites.</p>
-  <p>These counts measure the caller alone. For every function object the runtime knows that this module does not define, <c>accounts</c> requires both a fast entry and a generic entry. The function must return void, an integer or a pointer. A linked program cannot meet this condition if even one such function is variadic, returns a floating-point value or has only a generic entry.</p>
-  <p>The indirect call contract still asks the callee to handle states without evidence of how the caller built its stack and saved its pointers. We need to supply that evidence before a compiled callee can discharge the contract.</p>
-  <p>An earlier screen found 642 candidates. The new check accepts 23 of those and five others. The table counts the first reason each of the other 619 candidates failed.</p>
+  <p>The check accepts 51 of 1,347 indirect call sites in the survey. They occur in 38 callers across 24 files. The check for a copied function name accepts none of those sites.</p>
+  <p>These counts measure the caller alone. The caller shows how it built its stack and saved its pointers. For each outside function object, <c>accounts</c> asks the linker to identify the entries and describe what happens at the call sites in this file.</p>
+  <p>The proof covers outside functions that return a single integer, pointer or floating-point value, and functions that return void. A variadic function can have just a generic entry. The proof still excludes indirect calls to the runtime’s <c>free</c>, tuple and data results, and matching signatures that need more than four argument registers.</p>
+  <p>An earlier screen found 642 candidates. The check accepts 46 of those and five others. The table counts the first reason each of the other 596 candidates failed.</p>
   <table>
     <tr><th>Why the check refused the call</th><th>Sites</th></tr>
-    <tr><td>A target with a different signature needs more than four register words.</td><td>474</td></tr>
-    <tr><td>A target has only a generic entry.</td><td>72</td></tr>
-    <tr><td>The signatures match but the IR return types differ.</td><td>71</td></tr>
-    <tr><td>The check cannot resolve a getter.</td><td>1</td></tr>
-    <tr><td>A target fails the type or frame check.</td><td>1</td></tr>
+    <tr><td>A local target has only a generic entry.</td><td>507</td></tr>
+    <tr><td>The signatures match but the local return types disagree.</td><td>71</td></tr>
+    <tr><td>A target needs more than four argument registers.</td><td>10</td></tr>
+    <tr><td>The check cannot resolve a getter.</td><td>6</td></tr>
+    <tr><td>The adapter cannot deliver the return type.</td><td>1</td></tr>
+    <tr><td>The target has local objects.</td><td>1</td></tr>
   </table>
-  <p>In 472 of the 474 wide cases the caller supplies too few arguments. The adapter can report the size error before it needs to move any argument onto the stack. We plan to cover that error path first, then targets with only a generic entry, then floating-point results.</p>
+  <p>The adapter compares the byte count before it moves any arguments onto the stack. When the caller supplies too few arguments, the proof follows the branch to the error reporter. This covers 23 more sites. At many other sites the check now reaches a second possible target and refuses the call there.</p>
 </block>

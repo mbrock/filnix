@@ -23,7 +23,7 @@ Definition compared u need h := set_flags h (binary_flags BCmp S64 (get_reg S64 
 Definition start short need := [ins "push" "q" [reg "rbx"];ins "cmp" "q" [imm need;reg "rdx"];ins0 "jb" [sym short]].
 
 Lemma size_test {result : FileCall.exit_contract} u pc short dst need tail post :
-  0 <= need <= 256 -> 8 <= stack u <= stack s -> limit s - stack_slack <= stack u - 8 ->
+  0 <= need < 2147483648 -> 8 <= stack u <= stack s -> limit s - stack_slack <= stack u - 8 ->
   accessible S64 (stack u - 8) u = true -> label_pc code short = Some dst ->
   (forall h, if get_reg S64 RDX u <? need then post (Some (Named short)) l (compared u need h)
     else fragment result a c ge lo post tail (S (S (S pc))) l (compared u need h)) ->

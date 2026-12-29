@@ -17,19 +17,19 @@ Lemma body_target os md n g tag need ws res pl rc :
   Abi.lower_function (Abi.module_symbols md) g = Some pl -> allocated_context (Abi.module_symbols md) g pl = Some rc ->
   forallb (fun p => match fst p with W | L | P => true | _ => false end) (fn_params g) = true ->
   (match fn_ret g with RVoid | RClass (W | L | P) => true | _ => false end) = true ->
-  length (Abi.fast_params (fn_params g)) <= length bank ->
   Forall (fun p => In (fst p) [W;L;P]) (fn_params g) /\ In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] /\
-  (forall i, ~ In (LocStack i) (inputs g)) /\ exists i, let y := Item i g pl rc Entry in
+  (length (Abi.fast_params (fn_params g)) <= length bank -> forall i, ~ In (LocStack i) (inputs g)) /\
+  exists i, let y := Item i g pl rc Entry in
     In y (items md) /\ listing os i g pl rc /\ label_pc (output_lines os) (impl_symbol tag (name_text n)) = Some (start os y) /\
     cuts os md (start os y) = true.
 Proof.
-  intros Built Unique Find Ok Object Lower Alloc Types Ret Fits.
+  intros Built Unique Find Ok Object Lower Alloc Types Ret.
   unfold function_ok in Ok. rewrite Find in Ok. destruct (Abi.getter_target _ _); try discriminate.
   rewrite andb_true_iff,name_eqb_true,negb_true_iff in Ok. destruct Ok as [Name Simple].
   assert (Kinds : Forall (fun p => In (fst p) [W;L;P]) (fn_params g)).
   { rewrite forallb_forall in Types. apply Forall_forall. intros p At. specialize (Types p At). destruct (fst p); cbn; intuition discriminate. }
   split; [exact Kinds|]. split; [destruct (fn_ret g) as [[]| |ks|]; cbn; intuition discriminate|]. split.
-  { destruct (short_bank _ Kinds 0%Z bank Fits) as [_ Bank].
+  { intro Fits. destruct (short_bank _ Kinds 0%Z bank Fits) as [_ Bank].
     assert (Classes : forall i, map word_class (Abi.fast_params (fn_params g)) = map word_class (params i (fn_params g))).
     { clear -Kinds. induction Kinds as [|[k a] ps K Tail IH]; [reflexivity|].
       intros i. specialize (IH (i+1)%Z). unfold Abi.fast_params,params in *. destruct k; cbn; now rewrite IH. }

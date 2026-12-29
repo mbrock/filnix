@@ -28,7 +28,7 @@ Proof.
 Qed.
 
 Lemma report_short {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c ge lo l u pc short need :
-  let s := call_machine c in 0 <= need <= 256 -> 8 <= stack u <= stack s ->
+  let s := call_machine c in 0 <= need < 2147483648 -> 8 <= stack u <= stack s ->
   limit s - stack_slack <= stack u - 8 -> label_pc code "filc_cc_args_check_failure" = None ->
   lfinal ge lo l (Semantics.Trap ArgumentSize) ->
   fragment result a c ge lo (fun _ _ _ => False) (tl (short_args short need)) pc l u.
