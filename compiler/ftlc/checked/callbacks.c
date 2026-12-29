@@ -21,6 +21,12 @@ static int *copy(int *p, int n) {
 static int *wrong(int *p, long n) { return p; }
 static action table[] = {advance, retreat, stay, twice, copy};
 static void increment(int *p) { ++*p; }
+static int *second(int *p) { return p + 1; }
+typedef void (*eraser)(void *);
+
+__attribute__((noinline)) static void each(void **items, int n, eraser fn) {
+    for (int i = 0; i < n; ++i) fn(items[i]);
+}
 
 __attribute__((noinline)) static int *apply(action fn, int *p) {
     return fn(p, 1);
@@ -62,6 +68,12 @@ int main(int argc, char **argv) {
     void (*update)(int *) = argc == 14 ? NULL : increment;
     update(&count);
     if (count != 1) return 6;
+    // Pointers of any type cross such a call with their own bounds.
+    void *items[] = {&count, &count};
+    each(items, 2, (eraser)update);
+    char *(*erased)(const void *) = (char *(*)(const void *))second;
+    int pair[] = {5, 8};
+    if (count != 3 || *(int *)erased(pair) != 8) return 6;
     int *v = malloc(4 * sizeof *v);
     for (int i = 0; i < 4; i++) v[i] = 11 + i;
     action *saved = malloc(sizeof table);
@@ -133,9 +145,11 @@ int main(int argc, char **argv) {
         return bsearch(keys, sorted, 4, sizeof *sorted, by_number) != NULL;
     }
     case 18: return atexit((void (*)(void))(uintptr_t)last);
-    case 19:
+    case 21:
         if (atexit(last)) return 13;
         exit(0);
+    case 19: ((void (*)(unsigned long))update)((unsigned long)&count); return 14;
+    case 20: return ((int *)erased(pair))[1];
     default: return 7;
     }
 }

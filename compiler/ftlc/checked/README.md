@@ -337,7 +337,11 @@ passes a larger count to `bsearch`.
 
 An explicit cast can store functions with different signatures in a single
 table of `void (*)(void)` pointers. The cast leaves the token unchanged.
-The caller must cast back to the target's signature before calling it.
+The caller must cast back to the target's signature before calling it,
+except that pointers may name different types. A program can cast a callback
+that takes a `T *` and call it with a `void *`. Each pointer brings its own
+capability, so the callback still cannot leave the object. An integer cannot
+stand in for a pointer.
 For a variadic function, the dispatcher forwards the argument array and its
 capability. Calling a variadic function through a fixed prototype traps,
 even if the fixed parameters match.

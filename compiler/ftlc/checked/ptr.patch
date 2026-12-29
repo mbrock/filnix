@@ -423,13 +423,16 @@ index e340b79..70de3af 100644
          if (threads && !thr_gated_.empty()) {
              for (Func* f : thr_gated_) lazy_queue_.push_back(f), f->gated = false;
              thr_gated_.clear();
-@@ -1153,6 +1156,9 @@ Expr* Parser::cast_full(Expr* e, Type* to, bool expl) {
+@@ -1153,6 +1156,12 @@ Expr* Parser::cast_full(Expr* e, Type* to, bool expl) {
                      deleted_call(d, e->loc);
                  }
          Expr* a = func_address(f, e->loc);
 +        // A cast changes the expression's type, not the token or its dispatcher arm.
-+        if (parse_setup.pizlo_stack && a->ty != to && a->kind == ExprKind::Cast)
++        if (parse_setup.pizlo_stack && a->ty != to && a->kind == ExprKind::Cast) {
++            if (to->kind == TypeKind::Ptr && to->base->kind == TypeKind::Func && !to->mem_of)
++                fp_open_.insert(sig_key(to->base));
 +            return un(ExprKind::Cast, to, a);
++        }
          if (a->kind == ExprKind::Int && a->ty != to) a->ty = to;
          return a;
      }
@@ -546,14 +549,15 @@ index 48a27f2..cb3482d 100644
      bool cands_checked = false;
      auto data_sigs = fp_to_data_ ? fp_cast_from_.find(String()) : fp_cast_from_.end();
      for (auto& [key, info] : fp_dispatchers_) {
-@@ -1668,8 +1685,9 @@ bool Parser::build_fn_dispatchers() {
+@@ -1668,8 +1685,10 @@ bool Parser::build_fn_dispatchers() {
              info.sk = sig_key(&t);
          }
          const String& sk = info.sk;
 -        bool open = info.noproto || (!info.wrapper && !info.fty->variadic && fp_open_.contains(sk));
 -        bool data_in = !info.wrapper && data_sigs != fp_cast_from_.end() && data_sigs->second.contains(sk);
 +        bool checked = key.starts_with("Z:");
-+        bool open = !parse_setup.pizlo_stack && (info.noproto || (!info.wrapper && !info.fty->variadic && fp_open_.contains(sk)));
++        bool open = (!parse_setup.pizlo_stack || (checked && !mfp_bases_.contains(sk))) &&
++                    (info.noproto || (!info.wrapper && !info.fty->variadic && fp_open_.contains(sk)));
 +        bool data_in = !parse_setup.pizlo_stack && !info.wrapper && data_sigs != fp_cast_from_.end() && data_sigs->second.contains(sk);
          if (open) {
              if (fp_cands_.size() != func_by_id_.size()) {
@@ -586,7 +590,7 @@ index 48a27f2..cb3482d 100644
          }
          d->rare.own().fp_table.clear();
          auto unknown = [](const Func* f) { return !f->body && f->ty->noproto; };
-@@ -1955,6 +1974,24 @@ bool Parser::build_fn_dispatchers() {
+@@ -1955,6 +1974,36 @@ bool Parser::build_fn_dispatchers() {
          };
          if (table) d->rare.own().fp_table.push_back({0, arm_of(nullptr)});
          for (Func* f : *all) {
@@ -597,6 +601,18 @@ index 48a27f2..cb3482d 100644
 +                    auto matches = [&](Func* target) {
 +                        String sig = vt_key(visible_func_type(target));
 +                        if (sig == sk) return true;
++                        // A program can cast a callback to a signature that names other
++                        // pointee types. Each pointer still arrives with its capability.
++                        Type* vt = visible_func_type(target);
++                        auto passes = [](Type* a, Type* b) {
++                            return type_key(a) == type_key(b) || (a->kind == TypeKind::Ptr && b->kind == TypeKind::Ptr &&
++                                                                  !a->mem_of && !b->mem_of);
++                        };
++                        bool erased = open && !vt->variadic && vt->params.size() == info.fty->params.size() &&
++                                      passes(vt->base, info.fty->base);
++                        for (usize i = 0; erased && i < vt->params.size(); ++i)
++                            erased = passes(vt->params[i], info.fty->params[i]);
++                        if (erased) return true;
 +                        // C drops pointee qualifiers that C++ retains. Do not
 +                        // accept the broader enum conversions of bare().
 +                        if (!unit_langs_ || target->cls || info.wrapper) return false;
