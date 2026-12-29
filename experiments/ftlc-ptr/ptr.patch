@@ -381,7 +381,18 @@
                  sl[s].val = vt;
 --- a/src/front/ast.h
 +++ b/src/front/ast.h
-@@ -763,6 +763,7 @@
+@@ -763,6 +763,18 @@
++// The last argument of a variadic call is already a va_list in FTLC IR.
++inline String pizlo_libc(StringView name) {
++    if (name == "__ftl_printf" || name == "printf") name = "vprintf";
++    if (name == "fprintf") name = "vfprintf";
++    if (name == "snprintf") name = "vsnprintf";
++    if (name == "sprintf") name = "vsprintf";
++    if (name == "__ftl_put_fmt_cstr") name = "format";
++    if (name == "__ftl_put_fmt_str") name = "text";
++    return "__pz_checked_" + String(name);
++}
++
  struct Program {
      Vec<Func*> funcs;
      Vec<Var*> globals;
@@ -417,21 +428,24 @@
          g->is_const = cxx() ? decl_const(ty, ds) : c_const;
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -94,6 +94,18 @@
+@@ -94,6 +94,21 @@
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
 +    if (parse_setup.pizlo_stack) {
 +        for (const char* f : {"__pz_start", "__pz_alloc", "__pz_free", "__pz_collect", "__pz_realloc",
 +                              "__pz_begin", "__pz_finish", "__pz_fopen", "__pz_file",
++                              "__pz_open", "__pz_perror", "__pz_remove", "__pz_checked_text",
 +                              "__pz_read", "__pz_checked_format", "__pz_first_store"})
 +            prog_.roots.push_back(rt(f));
 +        drain_lazy();
 +        for (const char* name : {"strlen", "strcmp", "puts", "strncmp", "strnlen", "memchr", "strchr", "strrchr",
 +                                 "strstr", "strspn", "strcspn", "strpbrk", "strcpy", "strncpy", "strcat", "strncat",
-+                                 "strdup", "strndup", "strtok", "strtok_r", "fputs", "fgets"})
++                                 "strdup", "strndup", "strtok", "strtok_r", "fputs", "fgets",
++                                 "fprintf", "vfprintf", "printf", "vprintf", "__ftl_printf", "sprintf", "vsprintf",
++                                 "snprintf", "vsnprintf", "getdelim", "getline"})
 +            if (auto it = runtime_.find(name); it != runtime_.end() && it->second->referenced)
-+                prog_.roots.push_back(rt(String("__pz_checked_") + name));
++                prog_.roots.push_back(rt(pizlo_libc(name)));
 +    }
      if (!target_start_hook.empty() && runtime_func(target_start_hook))
          prog_.roots.push_back(rt(target_start_hook));
@@ -449,7 +463,16 @@
  
 --- a/src/front/sema_library.cpp
 +++ b/src/front/sema_library.cpp
-@@ -2604,6 +2604,10 @@
+@@ -2592,6 +2592,8 @@
+         FmtSpec sp;
+         if (!parse_spec(fmt, i, sp)) return false;
++        // Normalizing a negative precision would branch inside a capture.
++        if (sp.prec_arg && parse_setup.pizlo_stack && !in_runtime()) return false;
+         if (!strchr("diuxXopcsfFeEgG", sp.conv) || sp.conv == 0) return false;
+         if (sp.length == 'l' && (sp.conv == 'c' || sp.conv == 's')) return false;
+         if (sp.conv == 'p' && (sp.prec >= 0 || sp.prec_arg)) return false;
+         used += sp.prec_arg ? 2 : 1;
+@@ -2604,6 +2606,10 @@
      const String& fmt = lx_.strings[args[fmt_at]->ival];
      bool file = name == "fprintf", nul = fmt.find('\0') != String::npos;
      Type* s = args.size() == 3 ? args[2]->ty : void_type;
@@ -462,7 +485,19 @@
      if (file && args.size() == 2 && !nul && static_format(fmt, 0)) {
 --- a/src/front/sema_exprs.cpp
 +++ b/src/front/sema_exprs.cpp
-@@ -422,6 +422,9 @@
+@@ -390,6 +390,11 @@
+ Vec<Expr*> Parser::pack_varargs(Vec<Expr*> args, usize fixed, SrcLoc loc) {
+     usize extra = args.size() > fixed ? args.size() - fixed : 0;
++    if (!extra && parse_setup.pizlo_stack && !in_runtime()) {
++        // The native dummy slot would authorize a read of a missing argument.
++        args.push_back(cast(int_lit(0, long_type, loc), ptr(char_type)));
++        return args;
++    }
+     usize nslots = extra;
+     for (usize j = 0; j < extra; ++j) {
+         const Type* t = args[fixed + j]->ty;
+         bool two = (is_sf(t) && t->size == 16) || is_i128(const_cast<Type*>(t));
+@@ -422,6 +427,9 @@
              ++at;
          } else if (x->ty->is_float()) {
              seq = comma(seq, assign(pun(deref(cast(addr_of(slot), ptr(double_type)), loc)), cast(x, double_type)));

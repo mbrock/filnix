@@ -1,5 +1,6 @@
 // FTLC keeps the address in the C object. A second SSA value identifies the
 // allocation that authorizes access. The native optimizer sees ordinary IR.
+#include "front/ast.h"
 #include "ir/passes.h"
 #include "ir/util.h"
 
@@ -367,12 +368,15 @@ struct Pass {
                 b->append(i);
                 return;
             }
-            if (g->is_runtime && g->name == "fopen" && i->ops.size() == 2) {
-                i->callee = images.helper("__pz_fopen");
+            if (g->is_runtime && ((g->name == "fopen" && i->ops.size() == 2) ||
+                (g->name == "open" && i->ops.size() == 3) ||
+                ((g->name == "remove" || g->name == "perror") && i->ops.size() == 1))) {
+                i->callee = images.helper("__pz_" + g->name);
+                Inst* last = i->ops.back();
                 add_operand(i, cap[i->ops[0]]);
-                add_operand(i, cap[i->ops[1]]);
+                if (g->name == "fopen" || g->name == "open") add_operand(i, cap[last]);
                 b->append(i);
-                cap[i] = zero;
+                if (i->ty == Ty::Ptr) cap[i] = zero;
                 return;
             }
             if (g->is_runtime && (g->name == "fread" || g->name == "fwrite") && i->ops.size() == 4) {
@@ -385,9 +389,10 @@ struct Pass {
             }
             if (g->is_runtime && (g->name == "fclose" || g->name == "fflush" || g->name == "feof" ||
                 g->name == "ferror" || g->name == "fgetc" || g->name == "fputc" || g->name == "ungetc" ||
+                g->name == "getc" || g->name == "putc" || g->name == "fileno" || g->name == "clearerr" ||
                 g->name == "rewind" || g->name == "ftell" || g->name == "fseek")) {
                 if (i->ops.empty() || i->ops.size() != g->params.size()) fatal("--pizlo-stack: invalid stream call");
-                stream(g->name == "fputc" || g->name == "ungetc" ? i->ops.back() : i->ops[0], g->name == "fflush");
+                stream(i->ops[0]->ty == Ty::Ptr ? i->ops[0] : i->ops.back(), g->name == "fflush");
                 b->append(i);
                 return;
             }
@@ -422,6 +427,12 @@ struct Pass {
             if (g->is_runtime && (g->name == "__ftl_put_char" || g->name == "__ftl_put_i32" ||
                 g->name == "__ftl_put_i64" || g->name == "__ftl_put_u64" || g->name == "putchar" ||
                 g->name == "__ftl_put_fmt_f64" || g->name == "__ftl_put_fmt_int" || g->name == "__ftl_put_fmt_i32" ||
+                g->name == "__ftl_put_fmt_ptr" || g->name == "__ftl_put_fmt_char" || g->name == "__ftl_put_fmt_hexf" ||
+                g->name == "__ftl_pad" || g->name == "close" || g->name == "lseek" || g->name == "isatty" ||
+                g->name == "isspace" || g->name == "isdigit" || g->name == "isalpha" || g->name == "isalnum" ||
+                g->name == "isupper" || g->name == "islower" || g->name == "toupper" || g->name == "tolower" ||
+                g->name == "isxdigit" || g->name == "isblank" || g->name == "iscntrl" || g->name == "ispunct" ||
+                g->name == "isprint" || g->name == "isgraph" || g->name == "isascii" || g->name == "toascii" ||
                 g->name == "__builtin_expect" || g->name == "__builtin_clzll" || g->name == "__builtin_ctzll" ||
                 g->name == "__builtin_clz" || g->name == "__builtin_ctz" || g->name == "exit" || g->name == "abort" ||
                 g->name == "rand" || g->name == "srand" || g->name == "getchar")) {
@@ -635,9 +646,8 @@ static void pizlo_stack(Module& m, bool stress) {
             Function* g = i->callee;
             if (g->is_runtime && !g->user_body) {
                 const auto& name = g->name;
-                if (auto it = images.helpers.find("__pz_checked_" + name); it != images.helpers.end())
+                if (auto it = images.helpers.find(pizlo_libc(name)); it != images.helpers.end())
                     g = i->callee = it->second;
-                else if (name == "__ftl_put_fmt_cstr") g = i->callee = images.helper("__pz_checked_format");
                 else if (name == "malloc" || name == "calloc" || name == "realloc" || name == "__ftlc_collect")
                     if (images.collects.insert(g).second) work.push_back(g);
             }

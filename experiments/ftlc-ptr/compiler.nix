@@ -1,5 +1,15 @@
 # This build lets FTLC insert capability checks before native optimization.
-{ ftlc, lz4 }:
+{
+  fetchurl,
+  ftlc,
+  lz4,
+}:
+let
+  sbase = fetchurl {
+    url = "https://dl.suckless.org/sbase/sbase-0.1.tar.gz";
+    hash = "sha256-hva7Z7zH3zuno/Edpy6uss9Ywj6aNafbzTFjldk0xjQ=";
+  };
+in
 ftlc.overrideAttrs {
   pname = "ftlc-ptr";
   patches = [ ./ptr.patch ];
@@ -78,7 +88,10 @@ ftlc.overrideAttrs {
       test "$(cat output)" = atcat
       mode=--pizlo-stress checked ${./streams.c} partial-element read-past product-overflow \
         read-only bad-stream null-stream sprintf-overrun snprintf-overrun terminator \
-        unterminated-path unterminated-mode bad-fgets string-past
+        unterminated-path unterminated-mode bad-fgets inflated-capacity string-past
+      mode=--pizlo-stress checked ${./varargs.c} string-past forged-string exhausted empty \
+        unterminated-format open-path missing-mode perror-string remove-path
+      printf x | cmp - output
       mode=--pizlo-stress checked src/tools/train/memory.c
       checked src/tools/train/hello.c
       printf 'hello\nworld 42\n' | cmp - output
@@ -106,6 +119,37 @@ ftlc.overrideAttrs {
       ./checked "$example.txt"
       cmp "$example.txt" "$example.txt".lz4s*.dec
     done
+    # The utilities share a variadic error reporter. Exercise both the
+    # normal data path and the path that forwards a va_list to vfprintf.
+    tar xf ${sbase}
+    s=sbase-0.1
+    util=(build/ftlc --pizlo-stress -O3 -I$s $s/libutil/eprintf.c)
+    FTLC_VERIFY_IR=1 "''${util[@]}" $s/cat.c $s/libutil/{concat,writeall}.c -o cat
+    FTLC_VERIFY_IR=1 "''${util[@]}" $s/echo.c $s/libutil/{putword,fshut}.c -o echo
+    FTLC_VERIFY_IR=1 "''${util[@]}" $s/cmp.c $s/libutil/fshut.c -o cmp
+    FTLC_VERIFY_IR=1 "''${util[@]}" $s/comm.c $s/libutil/{linecmp,fshut}.c -o comm
+    FTLC_VERIFY_IR=1 "''${util[@]}" $s/tsort.c $s/libutil/{ealloc,fshut}.c -o tsort
+    ./echo -n one two > words
+    printf 'one two' | cmp - words
+    printf 'a\0b\377' > bytes
+    cat words input bytes > expected
+    ./cat words - bytes < input > output
+    cmp expected output
+    ./cmp expected output
+    status=0
+    ./cmp -s words output || status=$?
+    test "$status" = 1
+    status=0
+    ./cat missing words > output 2> error || status=$?
+    test "$status" = 1
+    cmp words output
+    grep -Fx './cat: open missing: No such file or directory' error
+    printf 'a\nc\n' > left
+    printf 'a\nb\n' | ./comm left - > output
+    printf '\t\ta\n\tb\nc\n' | cmp - output
+    # A single long line forces getline to grow while the graph is live.
+    printf 'a b\nb c %0200d c c d' 0 | ./tsort > output
+    printf '%0200d\na\nb\nc\nd\n' 0 | cmp - output
     for source in 'unsigned long __pz_budget = 1; int main(void) { return 0; }' \
       'extern unsigned char *__ftl_cls_map[8192]; int main(void) { __ftl_cls_map[0] = 0; }' \
       'unsigned long *p = &__pz_budget; int main(void) { return *p; }' \

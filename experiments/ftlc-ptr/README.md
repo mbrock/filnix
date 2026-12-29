@@ -29,6 +29,13 @@ with the same example compiled by upstream FTLC. It also runs the double
 buffer, ring buffer and line-by-line examples on LZ4's own source file
 and compares each decoded file with the original.
 
+The build compiles `cat`, `echo`, `cmp`, `comm` and `tsort` from [sbase](https://core.suckless.org/sbase/)
+without source changes. When `cat` cannot open a file, it forwards a list
+of arguments to `vfprintf`, prints the system error and continues with
+the next file. The check compares both the diagnostic and the bytes it
+copies. `tsort` builds a graph on the heap. The test makes `getline` grow
+its buffer while the collector must keep the graph alive.
+
 ## How the checks work
 
 The [pass](pizlo.cpp) pairs each pointer with a capability that identifies
@@ -206,8 +213,20 @@ works.
 FTLC lowers simple format strings to a sequence of output calls. For
 `fprintf`, `sprintf` and `snprintf`, the pass captures the output in a
 private string. It checks that the bytes to copy and the terminating zero
-fit before it writes to the destination. The pass rejects calls that still
-need the general formatter.
+fit before it writes to the destination.
+
+When the format comes from a variable, a checked C routine reads the
+format and FTLC's array of variadic arguments. Each `%s` reads a pointer
+and its capability from the same slot. A precision such as `%.3s` limits
+the search for a terminator to three bytes. The [variadic example](varargs.c)
+forces collection between `va_start` and `vsnprintf`. The string survives
+because the caller's argument array still holds its capability.
+
+The formatter handles narrow strings, characters, pointers, integers and
+doubles. It aborts on unsupported conversions such as `%n`, wide strings
+and positional arguments. A missing argument traps when the read crosses
+the end of the array. The array carries no tags to distinguish an integer
+from a double.
 
 The allocator, collector and native I/O routines are trusted. The pass
 rejects other runtime calls, native callbacks, `setjmp`, raw system calls

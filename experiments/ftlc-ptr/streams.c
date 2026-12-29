@@ -1,4 +1,5 @@
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 int main(int argc, char **argv) {
@@ -11,7 +12,16 @@ int main(int argc, char **argv) {
     if (fread(NULL, 0, 1, f) || fread(NULL, 1, 0, f) || **pair != 'a') return 2;
     if (fread(pair, 8, 2, f) || !feof(f) || ferror(f) || *pair[1] != 'b') return 3;
     switch (argc) {
-    case 1:
+    case 1: {
+        char *line = NULL;
+        size_t size = 0;
+        rewind(f);
+        if (fwrite("a\0b", 1, 3, f) != 3) return 10;
+        rewind(f);
+        if (getdelim(&line, &size, 0, f) != 2 || memcmp(line, "a\0\0", 3)) return 11;
+        if (getline(&line, &size, f) != 1 || strcmp(line, "b")) return 12;
+        if (getline(&line, &size, f) != -1) return 13;
+        free(line);
         rewind(f);
         if (fprintf(f, "%s %d\n", "x", 4) != 4 || ftell(f) != 4) return 4;
         rewind(f);
@@ -21,6 +31,7 @@ int main(int argc, char **argv) {
         if (snprintf(buf, 3, "%s", "hello") != 5 || strcmp(buf, "he")) return 8;
         if (sprintf(buf + 1, "%d", 42) != 2 || strcmp(buf, "h42")) return 9;
         return fflush(NULL);
+    }
     case 2: return **pair;
     case 3: return fread(buf, 2, 3, f);
     case 4: return fwrite(buf, (size_t)-1 / 2 + 1, 2, f);
@@ -35,6 +46,12 @@ int main(int argc, char **argv) {
     case 11: buf[3] = 'd'; return fopen(buf, "r") != NULL;
     case 12: buf[3] = 'd'; return fopen("stream.tmp", buf) != NULL;
     case 13: return fgets(buf, 1, (FILE *)257) != NULL;
+    case 14: {
+        size_t size = 100;
+        char *line = malloc(1);
+        rewind(f);
+        return getline(&line, &size, f);
+    }
     default: return fprintf(f, "%s", buf + 4);
     }
 }

@@ -199,10 +199,37 @@ static unsigned long __pz_room(struct __pz_desc *d, const void *p, int writing) 
     return d->size - off;
 }
 
-static void __pz_string(struct __pz_desc *d, const char *p) {
+static unsigned long __pz_string(struct __pz_desc *d, const char *p) {
     unsigned long n = __pz_room(d, p, 0);
-    for (unsigned long i = 0; i < n; ++i) if (!p[i]) return;
+    for (unsigned long i = 0; i < n; ++i) if (!p[i]) return i;
     __builtin_trap();
+}
+
+int __pz_open(const char *path, int flags, va_list ap, struct __pz_desc *pd, struct __pz_desc *ad) {
+    __pz_string(pd, path);
+    int mode = 0, tmp = 020000000 | __FTL_O_DIRECTORY;
+    if ((flags & 64) || (flags & tmp) == tmp) {
+        if (__pz_room(ad, ap, 0) < sizeof mode) __builtin_trap();
+        memcpy(&mode, ap, sizeof mode);
+    }
+    return open(path, flags, mode);
+}
+
+int __pz_remove(const char *path, struct __pz_desc *pd) {
+    __pz_string(pd, path);
+    return remove(path);
+}
+
+void __pz_perror(const char *s, struct __pz_desc *d) {
+    unsigned long n = s ? __pz_string(d, s) : 0;
+    if (n) {
+        int saved = errno;
+        __ftl_before_stderr();
+        write(2, s, n);
+        write(2, ": ", 2);
+        errno = saved;
+    }
+    perror(0);
 }
 
 FILE *__pz_fopen(const char *path, const char *mode, struct __pz_desc *pd, struct __pz_desc *md) {
@@ -399,7 +426,135 @@ char *__pz_checked_fgets(char *p, int n, FILE *fp) {
     return p;
 }
 
+// Both output parameters can belong to the caller or to different heap
+// objects. Keep the old buffer reachable until realloc succeeds.
+long __pz_checked_getdelim(char **line, unsigned long *capacity, int delim, FILE *fp) {
+    char *buf = *line;
+    unsigned long n = 0, size = buf ? *capacity : 0;
+    for (;;) {
+        if (size < n + 2) {
+            if (size > 0x7fffffffffffffffUL / 2) return -1;
+            size = size < 128 ? 128 : size * 2;
+            buf = realloc(buf, size);
+            if (!buf) return -1;
+            *line = buf;
+            *capacity = size;
+        }
+        int c = fgetc(fp);
+        if (c < 0) {
+            if (!n || ferror(fp)) return -1;
+            break;
+        }
+        buf[n++] = (char)c;
+        if (c == (unsigned char)delim) break;
+    }
+    buf[n] = 0;
+    return (long)n;
+}
+
+long __pz_checked_getline(char **line, unsigned long *capacity, FILE *fp) {
+    return __pz_checked_getdelim(line, capacity, '\n', fp);
+}
+
 void __pz_checked_format(const char *s) {
     if (!s) s = "(null)";
     __ftl_put_str(s, __pz_checked_strlen(s));
+}
+
+void __pz_checked_text(const char *s, int width, int flags, int prec) {
+    if (!s) s = prec < 0 || prec >= 6 ? "(null)" : "";
+    long n = __pz_checked_strnlen(s, prec < 0 ? ~0UL : (unsigned long)prec);
+    if (!(flags & 1)) __ftl_pad(' ', width - n);
+    __ftl_put_str(s, n);
+    if (flags & 1) __ftl_pad(' ', width - n);
+}
+
+// FTLC packs variadic arguments in eight-byte slots. Read them here, where
+// the pass checks the packet and recovers the shadow of each string pointer.
+// Only scalar conversions go to the native formatter.
+static int __pz_checked_decimal(const char **p) {
+    long n = 0;
+    while (**p >= '0' && **p <= '9') {
+        n = 10 * n + *(*p)++ - '0';
+        if (n > 0x7fffffff) abort();
+    }
+    return (int)n;
+}
+
+static void __pz_checked_render(const char *fmt, va_list ap) {
+    while (*fmt) {
+        if (*fmt != '%') { __ftl_put_char(*fmt++); continue; }
+        ++fmt;
+        if (*fmt == '%') { ++fmt; __ftl_put_char('%'); continue; }
+        int flags = 0;
+        for (;; ++fmt) {
+            if (*fmt == '-') flags |= 1;
+            else if (*fmt == '0') flags |= 2;
+            else if (*fmt == '+') flags |= 4;
+            else if (*fmt == ' ') flags |= 8;
+            else if (*fmt == '#') flags |= 256;
+            else break;
+        }
+        int width = *fmt == '*' ? (++fmt, va_arg(ap, int)) : __pz_checked_decimal(&fmt);
+        if (width == -2147483647 - 1) abort();
+        if (width < 0) { flags |= 1; width = -width; }
+        int prec = -1;
+        if (*fmt == '.') {
+            ++fmt;
+            prec = *fmt == '*' ? (++fmt, va_arg(ap, int)) : __pz_checked_decimal(&fmt);
+            if (prec < 0) prec = -1;
+        }
+        int bytes = 4;
+        if (*fmt == 'h') {
+            ++fmt;
+            bytes = *fmt == 'h' ? (++fmt, 1) : 2;
+        } else if (*fmt == 'l' || *fmt == 'z' || *fmt == 't' || *fmt == 'j') {
+            if (*fmt++ == 'l' && *fmt == 'l') ++fmt;
+            bytes = 8;
+        }
+        int c = *fmt++;
+        if (c == 's' && bytes == 4) __pz_checked_text(va_arg(ap, char *), width, flags, prec);
+        else if (c == 'c' && bytes == 4) __ftl_put_fmt_char(va_arg(ap, int), width, flags);
+        else if (c == 'p') __ftl_put_fmt_ptr((long)va_arg(ap, void *), width, flags);
+        else if (c == 'd' || c == 'i') {
+            long v = va_arg(ap, long);
+            if (bytes == 1) v = (signed char)v;
+            if (bytes == 2) v = (short)v;
+            if (bytes == 4) v = (int)v;
+            __ftl_put_fmt_int(v, width, flags, prec);
+        } else if (c == 'u' || c == 'x' || c == 'X' || c == 'o') {
+            unsigned long v = va_arg(ap, unsigned long);
+            if (bytes == 1) v = (unsigned char)v;
+            if (bytes == 2) v = (unsigned short)v;
+            if (bytes == 4) v = (unsigned int)v;
+            int radix = c == 'x' ? 32 : c == 'X' ? 96 : c == 'o' ? 128 : 0;
+            __ftl_put_fmt_int((long)v, width, (flags & ~12) | 16 | radix, prec);
+        } else if (c == 'a' || c == 'A') {
+            __ftl_put_fmt_hexf(va_arg(ap, double), width, flags, prec, c == 'A');
+        } else if (c && __pz_checked_strchr("fFeEgG", c)) {
+            __ftl_put_fmt_f64(va_arg(ap, double), width, flags | (c < 'a' ? 64 : 0), prec, c | 32);
+        } else abort();
+    }
+}
+
+int __pz_checked_vfprintf(FILE *fp, const char *fmt, va_list ap) {
+    struct __ftl_fprint_save save;
+    __ftl_fprint_open(&save);
+    __pz_checked_render(fmt, ap);
+    return __ftl_fprint_close(&save, fp);
+}
+
+int __pz_checked_vprintf(const char *fmt, va_list ap) {
+    return __pz_checked_vfprintf(stdout, fmt, ap);
+}
+
+int __pz_checked_vsnprintf(char *p, unsigned long n, const char *fmt, va_list ap) {
+    struct __ftl_sink_save save;
+    __ftl_sink_open(&save, p, n);
+    __pz_checked_render(fmt, ap);
+    return __ftl_sink_close(&save);
+}
+
+int __pz_checked_vsprintf(char *p, const char *fmt, va_list ap) {
+    return __pz_checked_vsnprintf(p, ~0UL, fmt, ap);
 }
