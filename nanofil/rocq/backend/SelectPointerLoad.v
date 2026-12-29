@@ -84,20 +84,19 @@ Proof.
     rewrite Eq in Interior,End,Placed.
     unfold pointer_ok in Good. cbn zeta in Good.
     destruct (nm_find p _) as [src|] eqn:Reg; [|discriminate].
-    destruct (nm_find d _) as [dst|] eqn:Dst; [|discriminate].
     destruct (slot (rc_cx (context x)) (KLower (KTmp p))) as [slotP|] eqn:Slot; [|discriminate].
     destruct (slot (rc_cx (context x)) (KLower (KTmp d))) as [dest|] eqn:Dest; [|discriminate].
     destruct (access_offset_ok x delta) eqn:Index; [|discriminate].
-    rewrite !andb_true_iff, negb_true_iff in Good. destruct Good as [[[[[[[Frame Kind] Wide] PI] PH] DI] DH] Fold].
+    rewrite !andb_true_iff, negb_true_iff in Good. destruct Good as [[[[[[[[Addr Frame] Kind] Wide] PI] PH] DI] DH] Fold].
     apply temp_member in PI,DI. apply kind_member in Kind.
     set (pm := lo_place lo (fn x)).
     assert (Pm : pm = allocated_placement (fn x) (lowered x) (context x)).
     { unfold pm,lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
     assert (Inventory : pm_temps pm = function_temps (fn x)) by now rewrite Pm.
-    assert (Home : pm_home pm p = HReg src /\ pm_lower pm p = HSlot slotP /\ pm_home pm d = HReg dst /\ pm_lower pm d = HSlot dest).
+    assert (Home : pm_home pm p = HReg src /\ pm_lower pm p = HSlot slotP /\ pm_lower pm d = HSlot dest).
     { rewrite Pm. cbn [allocated_placement pm_home pm_lower]. unfold temp_home,lower_home, key_pm_loc.
-      unfold kept in PH,DH. now rewrite PH,DH,Reg,Dst,Slot,Dest. }
-    destruct Home as (HP & LP & HD & LD).
+      unfold kept in PH,DH. now rewrite PH,DH,Reg,Slot,Dest. }
+    destruct Home as (HP & LP & LD).
     assert (Ghost : pm_home pm q = HGhost q false).
     { rewrite Pm. cbn [allocated_placement pm_home]. unfold temp_home. destruct (has_home _ _ _) eqn:H; [|reflexivity].
       exfalso. exact (LocatedFrameDemand.proof_absent _ (lowered x) _ _ Unique H (or_introl eq_refl) Q). }
@@ -134,6 +133,10 @@ Proof.
     { unfold prepared_insts in *. now rewrite flat_map_app,Trail,Extra. }
     assert (GoodSlot : slot_ok (context x) entry u dest).
     { eapply (slots _ _ _ _ _ _ _ _ Active _ _ d P dest Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact DI|now right]. }
+    assert (Output : output_home pm (context x) entry u d /\ pm_home pm d <> HSlot dest).
+    { apply (SelectAllocForm.address_home _ x _ _ _ _ _ Ctx Pm DH Addr). intros ofs Place.
+      eapply (slots _ _ _ _ _ _ _ _ Active _ _ d P ofs Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
+    destruct Output as [Out Sep].
     destruct Roots as (K & ro & arrays & H & (Live & Retained & Homes) & Wait & Free).
     pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) lead ins (b_jump b) m fuel Lead) as Strip.
     destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Initial Strip Live) as (_ & _ & Current).
@@ -141,14 +144,15 @@ Proof.
     assert (HereHeap : retained_on w md c cur u K ro arrays) by (destruct H; now constructor).
     refine (pointer_segment os md x a hs ge (rep os md (inv w md os a ge)) w c entry st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta amount cap (start os x)
-      ptr q d dst dest idx K ro arrays side prior Built Labels X Frame Kind Plan Ctx Dst Wide Dest DI (fun j => U _ _ j DI) HD LD
-      (saved_destination _ _ _ _ _ _ Ctx Dst) Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost
+      ptr q d dest idx K ro arrays side prior Built Labels X Frame Kind Plan Ctx Out Wide Dest DI (fun j => U _ _ j DI) Sep LD
+      Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost
       Reg AtIndex Offset Slot Access Input Lower Root Link
       HereHeap Bounds GoodSlot Rep (report_at w md os a c entry _ u K m ro (lc_frame cur) p _ slotP _ _ _ _
         Ready Active Plan Ctx Body Current PI Use Bits LP)
       (conj Count (fun _ => conj Program (conj Ready (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip)))))
       Placed Interior _).
-    intros out v more arr lw k next More State M Local Grow Kept New Range Bytes Cell Same.
+    intros out v more arr lw k next More State M Local Grow Kept New Update.
+    pose proof (proj1 (proj2 Update)) as Cell.
     assert (Prior : forall n e, In (n,P) (function_temps (fn x)) -> needed (fn x) (Exec (b_label b) rest (b_jump b)) n ->
       pm_lower pm n = HSlot e -> e <> dest -> needed (fn x) (Exec (b_label b) (lead ++ ins) (b_jump b)) n /\
         exists ptr, read_temp pm st n P = Some (WPtr ptr)).
@@ -156,9 +160,9 @@ Proof.
       pose proof (pointer_earlier md (fn x) pm (b_label b) p ptr delta lead gap locs (trail ++ extra) rest (b_jump b)
         q d n h dest D side prior Valid At R Lead Gap Skip Last F Q LD Class Later SlotN Ne) as Earlier.
       split; [exact Earlier|exact (needed_pointer _ _ _ _ _ _ _ Valid Plain Env Ready Rel History Class Earlier)]. }
-    destruct (pointer_frame w md os a c entry (fn x) st st out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
+    destruct (pair_frame w md os a c entry (fn x) st st out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
       u v K more ro arr dest lw k _ _ Ready Active Plan Ctx Live Wait Free State M Local Grow
-      ltac:(destruct Kept; now constructor) New (slot_align _ _ _ _ GoodSlot) Range Bytes Cell Same Prior) as [Frame' Resident].
+      ltac:(destruct Kept; now constructor) New Update Prior) as [Frame' Resident].
     rewrite End, Cut'. apply leaf. split.
     + now apply Site'.
     + constructor; try assumption.

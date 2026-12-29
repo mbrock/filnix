@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Regs Emit EmitInst Fuse Amd64Word Am
   Located LocatedAllocation Gimso SelectTerms SelectRep SelectFile SelectDriver SelectRuntime SelectRuntimePoll
   SelectRetained SelectStack SelectInv SelectRoutes SelectPoll SelectPollRoots SelectPollStep SelectFragment
   SelectWindows SelectLayout SelectMoves SelectGetterForm SelectReturn SelectSpill SelectFlightInputs Amd64AllocatedHome.
-From Backend Require SelectPollFrame SelectExternal SelectAllocate.
+From Backend Require SelectPollFrame SelectExternal SelectAllocate SelectLet.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -20,6 +20,23 @@ Local Open Scope Z_scope.
 Definition address_ok rc d dest := match nm_find d (rc_reg rc) with
   | Some _ => true
   | None => match slot (rc_cx rc) (KTmp d) with Some e => negb (e =? dest) | None => false end end.
+
+(** When a pointer spills, the address and the [[lower]] must occupy
+    different slots. The frame supplies permission to write either slot. *)
+Lemma address_home sy x pm entry u d dest :
+  allocated_context sy (fn x) (lowered x) = Some (context x) ->
+  pm = allocated_placement (fn x) (lowered x) (context x) ->
+  SelectLoadForm.kept x d = true -> address_ok (context x) d dest = true ->
+  (forall e, pm_home pm d = HSlot e -> slot_ok (context x) entry u e) ->
+  output_home pm (context x) entry u d /\ pm_home pm d <> HSlot dest.
+Proof.
+  intros Ctx -> Kept Addr Slots. unfold address_ok in Addr. unfold output_home.
+  cbn [allocated_placement pm_home] in Slots |- *. unfold temp_home,key_pm_loc in Slots |- *.
+  unfold SelectLoadForm.kept in Kept. rewrite Kept in Slots |- *. destruct (nm_find d _) as [r|] eqn:Reg.
+  - split; [split; [reflexivity|exact (SelectLet.saved_destination _ _ _ _ _ _ Ctx Reg)]|discriminate].
+  - destruct (slot (rc_cx (context x)) (KTmp d)) as [e|] eqn:Place; [|discriminate]. apply negb_true_iff,Z.eqb_neq in Addr.
+    split; [|change (HSlot e <> HSlot dest); congruence]. exists e. split; [reflexivity|]. split; [reflexivity|now apply Slots].
+Qed.
 
 Definition result_ok x d := let rc := context x in
   match slot (rc_cx rc) (KLower (KTmp d)) with

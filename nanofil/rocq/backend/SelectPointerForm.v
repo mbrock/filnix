@@ -9,6 +9,7 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Ma
   Amd64Asm Amd64Flow Amd64File Amd64FlightAdd Amd64AuditEffect Amd64Guarded
   Amd64AllocatedHome Amd64AuditCompiler Located LocatedAllocation SelectDriver SelectAccessSource
   SelectAccessSetup SelectAccessRun SelectAccessPath SelectALU SelectLayout SelectWindows Emit Amd64Survives SelectLoadForm.
+From Backend Require SelectAllocForm.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -25,13 +26,13 @@ Qed.
 
 Definition pointer_ok x p ptr delta d :=
   let rc := context x in
-  match nm_find p (rc_reg rc), nm_find d (rc_reg rc), slot (rc_cx rc) (KLower (KTmp p)),
+  match nm_find p (rc_reg rc), slot (rc_cx rc) (KLower (KTmp p)),
     slot (rc_cx rc) (KLower (KTmp d)), access_offset_ok x delta with
-  | Some _, Some _, Some _, Some _, true =>
-    SelectPanic.link_ok rc && has_kind x 8 Read 8 && negb (temp_is_w rc d) &&
+  | Some _, Some _, Some dest, true =>
+    SelectAllocForm.address_ok rc d dest && SelectPanic.link_ok rc && has_kind x 8 Read 8 && negb (temp_is_w rc d) &&
     temp x p P && kept x p && temp x d P && kept x d &&
     match delta with Some _ => temp x ptr P && negb (kept x ptr) | None => name_eqb p ptr end
-  | _,_,_,_,_ => false end.
+  | _,_,_,_ => false end.
 
 Definition pointer_item x e := match e with
   | EPlain _ (PInst (FFused (HalfCheck _ 0 8 Read 8)

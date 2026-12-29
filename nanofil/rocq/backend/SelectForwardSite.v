@@ -30,8 +30,8 @@ Lemma forward_shape x e xs : forward_item x e = true -> selected_chunk (prepared
     ((exists tail, transfer x q off raw kind need tail /\
       forall b src, nm_find p (rc_reg (context x)) = Some src ->
         reinst_lines (context x) b e = ins "lea" "q" [Layout.mem off (hreg64 src);reg "rax"] :: tail) \/
-     exists d r dest index, raw = Let d P (RawLoadPointer 0 load_effects) [Tmp q] /\
-       nm_find d (rc_reg (context x)) = Some r /\ temp_is_w (context x) d = false /\
+     exists d dest index, raw = Let d P (RawLoadPointer 0 load_effects) [Tmp q] /\
+       SelectAllocForm.address_ok (context x) d dest = true /\ temp_is_w (context x) d = false /\
        slot (rc_cx (context x)) (KLower (KTmp d)) = Some dest /\ temp x d P = true /\ kept x d = true /\
        forall b, reinst_lines (context x) b e = rflight_load (context x) (Tmp p) ++
          flat_map (pointer_load_effect (rc_cx (context x)) b index) load_effects ++ rflight_store (context x) d).
@@ -48,10 +48,10 @@ Proof.
     do 8 eexists. split; [exact Code|]. split; [exact Lead|]. split; [exact Trail|]. split; [exact Only|].
     split; [reflexivity|]. split; [exact Good|]. left. eexists. split; [eapply writing; eassumption|].
     intros b src Reg. cbn [reinst_lines rpinst_lines access_place access_offset rraw_access]. now rewrite Reg.
-  - apply SelectPointerForm.pointer_source in Access. subst raw. apply negb_true_iff in Data.
+  - apply SelectPointerForm.pointer_source in Access. subst raw. destruct Data as [Addr Data]. apply negb_true_iff in Data.
     do 8 eexists. split; [exact Code|]. split; [exact Lead|]. split; [exact Trail|]. split; [exact Only|].
-    split; [reflexivity|]. split; [exact Good|]. right. do 4 eexists.
-    split; [reflexivity|]. split; [eassumption|]. split; [exact Data|]. split; [eassumption|].
+    split; [reflexivity|]. split; [exact Good|]. right. do 3 eexists.
+    split; [reflexivity|]. split; [exact Addr|]. split; [exact Data|]. split; [eassumption|].
     destruct Home as [Member Keep]. split; [exact Member|]. split; [exact Keep|].
     intro b. cbn [reinst_lines rpinst_lines access_place access_offset rraw_access Z.eqb].
     now rewrite app_nil_r.

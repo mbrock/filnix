@@ -8,7 +8,7 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics Validate Do
 From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Machine
   Amd64RawLoad Amd64RawStore Amd64AllocatedHome Located LocatedAllocation SelectDriver
   SelectAccessSource SelectLayout SelectWindows SelectLoadForm SelectStoreForm SelectForwardUse.
-From Backend Require LocatedForward SelectForwardWindow.
+From Backend Require LocatedForward SelectForwardWindow SelectAllocForm.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -39,9 +39,10 @@ Definition forward_base x p off := let rc := context x in
     array. Keeping the address alone suffices only for scalar accesses. *)
 Definition forward_item x e := match e with
   | EPlain _ (PInst (FReused (ALoadPointer d 0 [AuxRead;LowerResolve;AddressRead] (AtValue (Tmp p))))) =>
-    match nm_find d (rc_reg (context x)), slot (rc_cx (context x)) (KLower (KTmp d)) with
-    | Some _, Some _ => negb (temp_is_w (context x) d) && (temp x d P && kept x d) && forward_base x p 0
-    | _,_ => false end
+    match slot (rc_cx (context x)) (KLower (KTmp d)) with
+    | Some dest => (SelectAllocForm.address_ok (context x) d dest && negb (temp_is_w (context x) d)) &&
+        (temp x d P && kept x d) && forward_base x p 0
+    | None => false end
   | EPlain _ (PInst (FReused (ALoad d k t off (AtValue (Tmp p))))) =>
     match integer_load t k, nm_find d (rc_reg (context x)) with
     | Some _, Some _ => temp x d k && kept x d && forward_base x p off

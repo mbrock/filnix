@@ -120,14 +120,9 @@ Proof.
     { eapply (slots _ _ _ _ _ _ _ _ Frame _ _ d P dest Plan Ctx); cbn [after SelectCopy.at_inst lc_frame lf_fn];
       rewrite <- Pm; [exact Member|now right]. }
     assert (Home : output_home pm (context x) entry t d /\ pm_home pm d <> HSlot dest).
-    { unfold address_ok in Addr. unfold output_home. rewrite Pm. cbn [allocated_placement pm_home].
-      unfold temp_home,key_pm_loc. unfold kept in Kept. rewrite Kept. destruct (nm_find d _) as [r|] eqn:Reg.
-      - split; [split; [reflexivity|exact (saved_destination _ _ _ _ _ _ Ctx Reg)]|discriminate].
-      - destruct (slot (rc_cx (context x)) (KTmp d)) as [e|] eqn:Place; [|discriminate]. apply negb_true_iff,Z.eqb_neq in Addr.
-        split; [|change (HSlot e <> HSlot dest); congruence]. exists e. split; [reflexivity|]. split; [reflexivity|].
-        eapply (slots _ _ _ _ _ _ _ _ Frame _ _ d P e Plan Ctx); cbn [after SelectCopy.at_inst lc_frame lf_fn].
-        + now rewrite <- Pm.
-        + left. cbn [allocated_placement pm_home]. unfold temp_home,key_pm_loc. now rewrite Kept,Reg,Place. }
+    { apply (address_home _ x _ _ _ _ _ Ctx Pm Kept Addr). intros e Place.
+      eapply (slots _ _ _ _ _ _ _ _ Frame _ _ d P e Plan Ctx); cbn [after SelectCopy.at_inst lc_frame lf_fn];
+        rewrite <- Pm; [exact Member|now left]. }
     destruct Home as [Out Sep].
     refine (alloc_moves w md a hs ge (cuts os md) rel c entry (fn x) (lowered x) (context x) st locals cs (b_label b) lead (trail ++ extra) rest (b_jump b)
       m fuel t d al n _ dest (S (call_at al (start os x))) Program Ready Path Replay Plan Ctx Out Wide Slot Member Kind Sep LD

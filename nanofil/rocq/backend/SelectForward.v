@@ -123,14 +123,16 @@ Proof.
   destruct OriginAt as (Address & lw & Root & Physical). cbn [ptr_addr ptr_cap lc_mem cursor] in Pass.
   assert (H : retained_on w md c cur u K ro arrays) by (destruct Ret; constructor; assumption).
   pose proof (retained_heap _ _ _ _ _ _ _ _ H) as Heap.
-  destruct Shape as [(tail & Transfer & Lines)|(d & dst & dest & idx & Eq & Dst & Wide & Dest & DI & DH & Lines)].
+  destruct Shape as [(tail & Transfer & Lines)|(d & dest & idx & Eq & Dst & Wide & Dest & DI & DH & Lines)].
   2: { subst raw. injection Raw as <- <- <-. specialize (Physical eq_refl). subst lw.
        rewrite Lines in Placed,Interior,End.
        apply temp_member in DI. rewrite <- Inventory in DI,PI.
-       assert (Homes : pm_home pm d = HReg dst /\ pm_lower pm d = HSlot dest).
-       { rewrite Pm. cbn [allocated_placement pm_home pm_lower]. unfold temp_home,lower_home,key_pm_loc.
-         unfold kept in DH. now rewrite DH,Dst,Dest. }
-       destruct Homes as [HD LD].
+       assert (LD : pm_lower pm d = HSlot dest).
+       { rewrite Pm. cbn [allocated_placement pm_lower]. unfold lower_home,kept in *. now rewrite DH,Dest. }
+       assert (Output : output_home pm (context x) entry u d /\ pm_home pm d <> HSlot dest).
+       { apply (SelectAllocForm.address_home _ x _ _ _ _ _ Ctx Pm DH Dst). intros ofs Place.
+         eapply (slots _ _ _ _ _ _ _ _ Active _ _ d P ofs Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
+       destruct Output as [Out Sep].
        assert (Good : slot_ok (context x) entry u dest).
        { eapply (slots _ _ _ _ _ _ _ _ Active _ _ d P dest Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact DI|now right]. }
        assert (Access : slot_access (context x) c entry m u slotP S64 Read).
@@ -139,7 +141,8 @@ Proof.
        set (read := flat_map (pointer_load_effect (rc_cx (context x)) (eb_label eb) idx) load_effects).
        set (tail := read ++ rflight_store (context x) d).
        assert (Len : List.length tail = 19%nat).
-       { unfold tail,rflight_store,rstore_key,slot_store,with_slot. now rewrite Dst,Wide,Dest. }
+       { unfold tail,rflight_store,rstore_key,slot_store,with_slot. rewrite Dest. unfold output_home in Out.
+         destruct (nm_find d _); [reflexivity|]. destruct Out as (ofs & Place & _). now rewrite Place. }
        unfold rflight_load in Placed,Interior,End. rewrite <- app_assoc in Placed,Interior,End.
        fold read tail in Placed,Interior,End.
        set (first := cursor (fn x) st locals cs (b_label b) (lead ++ ins) (b_jump b) m fuel).
@@ -164,17 +167,18 @@ Proof.
          assert (Ghost : SelectAccessStep.only_ghosts st st) by (split; [intros h a' Cell _; now exists h|now split]).
          refine (pointer_result_segment md a hs ge (cuts os md) (rep os md (inv w md os a ge)) c entry (fn x)
            (lowered x) (context x) st st locals cs (b_label b) ins (trail ++ extra) rest (b_jump b) m fuel u t
-           (raw_address addr 0) cap q d dst dest (i+17)%nat Plan Ctx Dst Wide Dest DI _ HD LD
-           (saved_destination _ _ _ _ _ _ Ctx Dst) Bounds Good (ex_intro _ (lowered x) (ex_intro _ (context x)
-           (conj Plan (conj Ctx Body)))) (proj1 (proj2 Same)) (proj1 Same) _ Data I _ Pass Last (rt_refl _ _ _) Ghost _ WriteAt _ _).
+           (raw_address addr 0) cap q d dest (i+17)%nat Plan Ctx Out Wide Dest DI _ Sep LD
+           Bounds Good (ex_intro _ (lowered x) (ex_intro _ (context x)
+           (conj Plan (conj Ctx Body)))) (proj1 (proj2 Same)) (proj1 Same) _ Data _ Pass Last (rt_refl _ _ _) Ghost _ WriteAt _ _).
          + intros k J. change (In (d,k) (pm_temps pm)) in J. rewrite Inventory in DI,J.
            exact (LocatedCuts.unique_class _ _ _ _ Unique J DI).
          + intro Body0. eapply preserve_body; [exact Same|]. apply scratch_body; [apply scratch_body; auto|auto].
          + unfold raw_address. rewrite Z.add_0_r,Z.mod_mod by lia. reflexivity.
          + unfold raw_address. rewrite Z.add_0_r,Z.mod_small by (rewrite <- Address; apply get_reg_range). exact Q.
          + apply Interior. unfold i. lia.
-         + intros out machine next More State' M Written Local Cell Other.
-           replace (S (S (i+17))) with (start os x+21)%nat by (unfold i; lia). rewrite Word in Written.
+         + intros out machine next More State' M Local Update.
+           replace (S (S (i+17))) with (start os x+21)%nat by (unfold i; lia). rewrite Word in Update.
+           pose proof (proj1 (proj2 Update)) as Cell.
            destruct (reached_live _ _ _ _ _ Valid (needed_layout md Valid Plain Reads) Env Ready Path) as (state & Rel & _ & Trace).
            destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path) as [_ [D0 Initial]].
            assert (Prior : forall n e, In (n,P) (function_temps (fn x)) -> needed (fn x) (Exec (b_label b) rest (b_jump b)) n ->
@@ -190,10 +194,9 @@ Proof.
              apply Back; [exact Initial|exact Later|]. fold defs. rewrite flat_map_app,(EmptyDefs _ Lead).
              cbn [flat_map]. rewrite (EmptyDefs _ Last). simpl. intuition congruence. }
            destruct Old as (Live & Retained & Homes).
-           destruct (pointer_frame w md os a c entry (fn x) st st out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
+           destruct (pair_frame w md os a c entry (fn x) st st out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
              u machine K more ro arr dest lower _ _ _ Ready Active Plan Ctx Live Parents Free State' M Local Grow
-             ltac:(destruct State; now constructor) New (slot_align _ _ _ _ Good) ltac:(rewrite <- Word; apply wrap_small,get_reg_range)
-             Written Cell Other Prior) as [Frame' Resident].
+             ltac:(destruct State; now constructor) New Update Prior) as [Frame' Resident].
            assert (All : local_path ge lo [d] first next) by (eapply rt_trans; [exact (local_prefix _ _ _ _ _ Strip)|exact More]).
            rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
            * destruct Path as (ticks & init & initial & Negative & Start & Run). exists ticks,init,initial.

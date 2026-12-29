@@ -12,14 +12,14 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64Compiled Amd64StaticUsesLines Amd64Labels Amd64EmitListing SelectLayout SelectDriver
   Amd64AuditCompiler Amd64AuditEffect Amd64Survives SelectMoves SelectWindows SelectAccessSetup
   SelectAccessRun SelectAccessPath SelectAccessSource SelectLet SelectCompare SelectFootprint SelectInv
-  SelectPointerRead SelectPointerResult SelectShadowKeep SelectSpill.
+  SelectPointerRead SelectPointerResult SelectPointerDemand SelectShadowKeep SelectSpill.
 From Backend Require Amd64NativeReuseSetup.
 Import ListNotations.
 Local Open Scope Z_scope.
 
 Theorem pointer_segment {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c entry
     st locals cs b leading gap locs trailing rest j m fuel u p src off delta amount cap pc
-    ptr q d r dest index K ro arrays side prior :
+    ptr q d dest index K ro arrays side prior :
   let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
   let pm := lo_place lo f in let cut := cuts os md in
   let raw := Let d P (RawLoadPointer 0 [AuxRead;LowerResolve;AddressRead]) [Tmp q] in
@@ -35,10 +35,9 @@ Theorem pointer_segment {functions : FileCall.table} os md x {rt} (a : addresses
   In x (items md) -> SelectPanic.link_ok rc = true ->
   In (mkKind 8 false 8) (access_check_kinds (pl_blocks pl)) ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
-  nm_find d (rc_reg rc) = Some r -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some dest ->
+  output_home pm rc entry u d -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some dest ->
   In (d,P) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = P) ->
-  pm_home pm d = HReg r -> pm_lower pm d = HSlot dest ->
-  (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves rc)) ->
+  pm_home pm d <> HSlot dest -> pm_lower pm d = HSlot dest ->
   prepared_insts leading = [] -> prepared_insts gap = [] -> prepared_insts locs = [] -> prepared_insts trailing = [] ->
   folded pm p ptr delta -> In (q,A) (pm_temps pm) -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
   pm_home pm q = HGhost q false ->
@@ -52,12 +51,11 @@ Theorem pointer_segment {functions : FileCall.table} os md x {rt} (a : addresses
   (forall out v more arr lw k, let next := cursor f out locals cs b rest j m fuel in
     local_path ge lo [d] first next -> active md entry next v -> mapped v = mapped u -> local_bytes entry u v ->
     (forall h, K h -> more h) -> retained_on w md c l u more ro arr -> SelectRuntime.home_lower w more m ro u lw k ->
-    wrap S64 lw = lw -> bytes v = write_at S64 (bytes u) (at_slot entry dest) lw ->
-    out (HSlot dest) = CCap k -> (forall e, e <> dest -> out (HSlot e) = st (HSlot e)) ->
+    lower_update entry u v st out dest lw k ->
     run (cut (pc + length lines)%nat) next (pc + length lines)%nat v) -> run false first pc u.
 Proof.
   intros f pl rc lo pm cut raw check ins first l run reads tail lines base Built Labels X Frame Kind Plan Ctx
-    Reg Wide Dest Member Unique Home RootSlot Saved Lead Gap Skip Trail Fold Q U Ghost Src Index Offset Slot Access
+    Home Wide Dest Member Unique Sep RootSlot Lead Gap Skip Trail Fold Q U Ghost Src Index Offset Slot Access
     Input Lower Root Link H Bounds Good Rep Report Earlier Here Inside Exit.
   assert (Start : lreachable ge lo first l) by now apply skip_locations.
   assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
@@ -76,7 +74,8 @@ Proof.
     assert (Use : In p (next_uses (lf_at (lc_frame l)))).
     { exact (checked_use pm p ptr delta gap q side 8 Read 8 prior _ b j Fold). }
     assert (Len : length tail = 19%nat).
-    { unfold tail,rflight_store,rstore_key,slot_store,with_slot. now rewrite Reg,Wide,Dest. }
+    { unfold tail,rflight_store,rstore_key,slot_store,with_slot. rewrite Dest. unfold output_home in Home.
+      destruct (nm_find d _); [reflexivity|]. destruct Home as (e & Place & _). now rewrite Place. }
     rewrite Len in End. change (i + 19 = pc + length lines)%nat in End.
     assert (Range : (pc < i)%nat).
     { assert (L : (19 < length lines)%nat).
@@ -91,16 +90,15 @@ Proof.
       destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ H Root Pass Lowered Source) as (more & arr & Grow & State & New).
       change (run (cut (i+17)%nat) l (i+17)%nat t). rewrite Inside by lia.
       refine (pointer_result_segment md a hs ge cut rep c entry f pl rc st last locals cs b ins trailing rest j m fuel
-        u t (raw_address v amount) cap q d r dest (i+17)%nat Plan Ctx Reg Wide Dest Member Unique Home RootSlot Saved
-        Bounds Good Rep _ _ _ Data I _ Pass Trail Reach Only Value WriteAt _ _).
+        u t (raw_address v amount) cap q d dest (i+17)%nat Plan Ctx Home Wide Dest Member Unique Sep RootSlot
+        Bounds Good Rep _ _ _ Data _ Pass Trail Reach Only Value WriteAt _ _).
       * now rewrite (proj1 (proj2 Same)).
       * now rewrite (proj1 Same).
       * intro Body. eapply preserve_body; [exact Same|now apply Keep].
       * unfold raw_address. rewrite Z.add_0_r,Z.mod_mod by lia. reflexivity.
       * apply Inside. lia.
-      * intros out machine next More Active M Written Local Cell Other.
-        replace (S (S (i+17))) with (pc+length lines)%nat by lia. rewrite Word in Written.
-        refine (Exit out machine more arr lw _ _ Active M Local Grow State New _ Written Cell Other).
-        -- eapply rt_trans; [|exact More]. now apply local_locations.
-        -- rewrite <- Word. apply wrap_small,get_reg_range.
+      * intros out machine next More Active M Local Update.
+        replace (S (S (i+17))) with (pc+length lines)%nat by lia. rewrite Word in Update.
+        refine (Exit out machine more arr lw _ _ Active M Local Grow State New Update).
+        eapply rt_trans; [|exact More]. now apply local_locations.
 Qed.
