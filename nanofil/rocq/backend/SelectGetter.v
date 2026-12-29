@@ -10,6 +10,7 @@ From Backend Require Import Asm Layout Emit EmitData Amd64Word Amd64Memory Amd64
   Amd64GetterCold Amd64Checks Amd64NativeHeap Amd64File Amd64AuditDecode Amd64LoopGuard
   Located LocatedAllocation Gimso SelectTerms SelectRep SelectRuntime SelectRetained SelectFile
   SelectFragment SelectReturn SelectCall SelectDriver SelectStack Amd64Labels Amd64AuditCompiler Amd64Compiled SelectWindows.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -221,20 +222,20 @@ End Warm.
 (** A getter is not an IR call. The return address leads back into
     the same instruction, before the caller stores the two words.
     A PLT reference can take this path only if the file defines it. *)
-Theorem getter_call {OutsideStep : OpenIR.effect} {rt code} (a : addresses rt code) c ge lo hs cut rep result l pc name dst u target :
+Theorem getter_call_by {OutsideStep : OpenIR.effect} {rt code} (a : addresses rt code) c ge lo (mode : routing a) cut rep result l pc name dst u target (HereRoute : stays mode (ins0 "call" [target]) u) :
   let s := call_machine c in let resume := S pc in let v := push_address u (address_of a resume) in
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   (target = sym name \/ target = plt name) -> nth_error code pc = Some (ins0 "call" [target]) ->
-  label_pc code name = Some dst -> (resume < List.length code)%nat -> amd64_reaches a c pc u ->
+  label_pc code name = Some dst -> (resume < List.length code)%nat -> reaches mode c pc u ->
   8 <= stack u <= stack s -> limit s - 16 <= stack u - 8 -> accessible S64 (stack u - 8) u = true ->
-  (amd64_reaches a c dst v -> caller_pc v = address_of a resume -> run (cut dst) l dst v) ->
+  (reaches mode c dst v -> caller_pc v = address_of a resume -> run (cut dst) l dst v) ->
   run false l pc u.
 Proof.
   intros s resume v run Target Here Label Bound Reach Range Low Map Next.
   assert (Local : local_call code (ins0 "call" [target]) = Some dst) by (destruct Target as [->| ->]; exact Label).
   assert (SP : wrap S64 (stack u - 8) = stack u - 8).
   { apply wrap_small. pose proof (get_reg_range S64 RSP u). unfold stack in *. lia. }
-  eapply line_rule; [exact Here| |].
+  eapply routed_line; [exact Here|exact HereRoute| |].
   - exists (Direct dst). split; [unfold file_decode; unfold ins0 in Local; rewrite Local; reflexivity|].
     intros p n r Touch. rewrite file_attempted_direct in Touch.
     change (Some (wrap S64 (stack u - 8),8,Write) = Some (p,n,r)) in Touch.
@@ -242,7 +243,7 @@ Proof.
   - intro h. assert (Go : file_step a h pc (ins0 "call" [target]) u = Some (Go dst,v)).
     { unfold file_step. rewrite Local. fold (stack u). unfold resume in Bound. apply Nat.ltb_lt in Bound.
       unfold v, push_address. rewrite Bound, SP, Map. reflexivity. }
-    unfold ins0 in Go. rewrite Go. exists l. split; [apply rt_refl|]. apply Next; [eapply reaches_step; eassumption|now apply saved_address].
+    unfold ins0 in Go. rewrite Go. exists l. split; [apply rt_refl|]. apply Next; [eapply reach_step; [eassumption|eassumption|exact HereRoute|eassumption]|now apply saved_address].
 Qed.
 
 (** A relocation table adds five lines between the ownership test
@@ -331,15 +332,15 @@ Qed.
 (** The caller receives the global and its lower in RAX and RDX.
     The only write was the return address below its stack pointer.
     No frame root is needed because a hit never calls the runtime. *)
-Theorem fam_getter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo hs rep l pc u target
+Theorem fam_getter_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo (mode : routing a) rep l pc u target (HereRoute : stays mode (ins0 "call" [target]) u)
     w md K ro arrays n lk align items linkage flags :
   let code := output_lines outputs in let cut := cuts outputs md in
   let s := call_machine c in let d := LocalData (name_text n) (has_readonly flags) align items in
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   force_pieces (Regs.module_code_allocated md) = Some outputs -> unique_labels code = true ->
   environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c ->
   In (IData n lk align items) md -> linkage_flags lk = Some (linkage,flags) ->
-  retained_on w md c l u K ro arrays -> backed c u -> amd64_reaches a c pc u ->
+  retained_on w md c l u K ro arrays -> backed c u -> reaches mode c pc u ->
   (target = sym (local_getter d) \/ target = plt (local_getter d)) ->
   nth_error code pc = Some (ins0 "call" [target]) ->
   (S pc < List.length code)%nat -> 8 <= stack u <= stack s -> limit s - 16 <= stack u - 8 ->
@@ -372,11 +373,12 @@ Proof.
   { eapply warm_stable; [exact Warm|reflexivity|]. intros x R. apply Written.
     pose proof (proj2 (proj2 (initial_data _ _ _ Ready) _ _ _ Entry x R)) as Apart.
     unfold reserved,stack_slack in Apart. fold s in Apart. lia. }
-  eapply (getter_call a c ge lo hs cut rep result l pc _ dst u target Target Here Label Bound Reach Range Low Map).
+  eapply (getter_call_by a c ge lo mode cut rep result l pc _ dst u target HereRoute Target Here Label Bound Reach Range Low Map).
   intros _ Word. rewrite Interior by lia.
   set (post := fun dst' l' t => dst' = Some (Resume (S pc)) /\ l' = l /\ run (cut (S pc)) l (S pc) t).
-  eapply (placed_continuation FileCall.owned result a hs c ge lo cut rep post (dst+7)%nat l
+  eapply (placed_by mode FileCall.owned result ge lo cut rep c post (dst+7)%nat l
     _ (warm_lines d) dst l v); [apply rt_refl|exact Placed|reflexivity|intros; apply Interior; lia|].
+  apply SelectRun.local_fragment_lift; [repeat constructor; intro; apply ordinary_here; discriminate|].
   assert (Keep : retained_on w md c l v K ro arrays) by (eapply retained_change; [exact Ready|exact State|reflexivity|exact Private]).
   eapply (warm_getter a c ge lo post l d _ _ v dst [ins0 "ret" []] _ _ _ _ _ Ready Keep Warm' Defined).
   intros t Ret Bytes Maps X Y Regs.
@@ -401,3 +403,10 @@ Proof.
       unfold v, push_address, reg64_at. rewrite get_set_reg_other by assumption. reflexivity.
   Unshelve. intros dst' l' t j _ (-> & -> & ResumeAt) Eq. change (j = S pc) in Eq. now subst j.
 Qed.
+
+(** In a single file every instruction follows the file machine.
+    We use its schedule and its original reachability test. *)
+Definition getter_call {OutsideStep : OpenIR.effect} {rt code} (a : addresses rt code) c ge lo hs cut rep result l pc name dst u target :=
+  @getter_call_by OutsideStep rt code a c ge lo (FileRun a hs) cut rep result l pc name dst u target eq_refl.
+Definition fam_getter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo hs rep l pc u target :=
+  @fam_getter_by OutsideStep result rt outputs a c ge lo (FileRun a hs) rep l pc u target eq_refl.

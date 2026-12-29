@@ -12,6 +12,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mac
   SelectMoves SelectLayout SelectEdges SelectWindows SelectDriver SelectRoutes SelectFlight Fuse Amd64AuditCompiler
   SelectFused SelectALU SelectSpill SelectMemoryALU Amd64Compiled SelectLiveness SelectFlags SelectLet Amd64Memory.
 From Backend Require SelectHomes SelectPhi Amd64EmitFusion SelectCount SelectWiden SelectScratch SelectCarry SelectThree SelectStaged.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -60,43 +61,46 @@ Qed.
 (** The first binding can use several lines. Until its last line
     finishes, each memory operand belongs to the same located state.
     The comparison starts at the very next line, without a cut. *)
-Lemma finish_trace {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :
-  let run := segment FileCall.owned result a hs ge lo cut inv c in
+Lemma finish_trace_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) (mode : routing a) ge lo cut inv c l pc u lines post :
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut inv c in
+  stays_on mode lines ->
   lines <> [] -> trace a c lo l lines u post -> placed_at code pc lines ->
   (forall j, (pc < j <= pc + List.length lines)%nat -> cut j = false) ->
-  (forall v, post v -> (amd64_reaches a c pc u -> amd64_reaches a c (pc + List.length lines)%nat v) ->
+  (forall v, post v -> (reaches mode c pc u -> reaches mode c (pc + List.length lines)%nat v) ->
     exists next, lreachable ge lo l next /\ run false next (pc + List.length lines)%nat v) -> run false l pc u.
 Proof.
-  intros run. revert pc u. induction lines as [|[| |op suf args|] lines IH]; intros pc u Nonempty Exec Here Open End; try contradiction.
+  intros run. revert pc u. induction lines as [|[| |op suf args|] lines IH]; intros pc u Local Nonempty Exec Here Open End; try contradiction.
   destruct (placed_cons _ _ _ _ Here) as [At More]. destruct Exec as [Access Step].
-  eapply line_rule; [exact At|exact Access|]. intro h. destruct (Step h pc) as (v & Next & Rest).
+  eapply routed_line; [exact At|exact (Local _ (or_introl eq_refl) u)|exact Access|]. intro h. destruct (Step h pc) as (v & Next & Rest).
   rewrite Next. cbn [List.length] in Open,End. rewrite (Open (S pc) ltac:(lia)).
   destruct lines as [|op' lines].
-  - cbn [List.length] in End. rewrite Nat.add_1_r in End. apply End; [exact Rest|]. intro Start. eapply reaches_step; eassumption.
-  - exists l. split; [apply rt_refl|]. apply (IH _ _ ltac:(discriminate) Rest More); [intros; apply Open; lia|].
+  - cbn [List.length] in End. rewrite Nat.add_1_r in End. apply End; [exact Rest|]. intro Start. eapply reach_step; [eassumption|eassumption|exact (Local _ (or_introl eq_refl) u)|eassumption].
+  - exists l. split; [apply rt_refl|]. apply (IH _ _ (fun x H => Local x (or_intror H)) ltac:(discriminate) Rest More); [intros; apply Open; lia|].
     rewrite Nat.add_succ_r in End. intros last Done Reach. apply End; [exact Done|].
-    intro Start. apply Reach. eapply reaches_step; eassumption.
+    intro Start. apply Reach. eapply reach_step; [eassumption|eassumption|exact (Local _ (or_introl eq_refl) u)|eassumption].
 Qed.
 
-Lemma run_trace_from {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :
-  let run := segment FileCall.owned result a hs ge lo cut inv c in
+Lemma run_trace_from_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) (mode : routing a) ge lo cut inv c l pc u lines post :
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut inv c in
+  stays_on mode lines ->
   trace a c lo l lines u post -> placed_at code pc lines ->
   (forall j, (pc < j <= pc + List.length lines)%nat -> cut j = false) ->
-  (forall v, post v -> (amd64_reaches a c pc u -> amd64_reaches a c (pc + List.length lines)%nat v) ->
+  (forall v, post v -> (reaches mode c pc u -> reaches mode c (pc + List.length lines)%nat v) ->
     run false l (pc + List.length lines)%nat v) -> run false l pc u.
 Proof.
-  intros run Trace Here Open End. destruct lines; [rewrite Nat.add_0_r in End; apply End; auto|].
-  eapply finish_trace; [|exact Trace|exact Here|exact Open|]; [discriminate|].
+  intros run Local Trace Here Open End. destruct lines; [rewrite Nat.add_0_r in End; apply End; auto|].
+  eapply finish_trace_by; [exact Local| |exact Trace|exact Here|exact Open|]; [discriminate|].
   intros v Done Reach. exists l. split; [apply rt_refl|exact (End v Done Reach)].
 Qed.
 
-Lemma run_trace {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :
-  let run := segment FileCall.owned result a hs ge lo cut inv c in
+Lemma run_trace_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) (mode : routing a) ge lo cut inv c l pc u lines post :
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut inv c in
+  stays_on mode lines ->
   trace a c lo l lines u post -> placed_at code pc lines ->
   (forall j, (pc < j <= pc + List.length lines)%nat -> cut j = false) ->
   (forall v, post v -> run false l (pc + List.length lines)%nat v) -> run false l pc u.
 Proof.
-  intros run Trace Here Open End. eapply run_trace_from; [exact Trace|exact Here|exact Open|].
+  intros run Local Trace Here Open End. eapply run_trace_from_by; [exact Local|exact Trace|exact Here|exact Open|].
   intros v Done _. exact (End v Done).
 Qed.
 
@@ -131,7 +135,7 @@ Qed.
 (** The processor can reload either operand before setting the flags.
     Only the final flags decide the branch. The located machine records
     the comparison result and consumes it before either edge runs. *)
-Lemma compare_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn st locals cs b locs d t f m fuel
+Lemma compare_run_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md c {rt code} (a : addresses rt code) (mode : routing a) ge cut inv pc rc s fn st locals cs b locs d t f m fuel
     half cc suffix x y u vx vy next jt jf initial prefix :
   let lo := layout_of md in let pm := lo_place lo fn in
   let i := Let d W (Cmp cc (int_class half)) [x;y] in
@@ -139,7 +143,7 @@ Lemma compare_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract
   let branch := (pc + List.length prefix)%nat in
   let lines := rselected_branch rc cc t f b next in
   let dst := fun target last => mkLConfig (mkLFrame fn last locals None (Enter (edge_label target) (Some b))) cs m fuel in
-  amd64_reaches a c pc u -> local_path ge lo [] initial l -> unique_labels code = true -> prepared_insts locs = [] -> cond_code cc = Some suffix ->
+  stays_on mode prefix -> reaches mode c pc u -> local_path ge lo [] initial l -> unique_labels code = true -> prepared_insts locs = [] -> cond_code cc = Some suffix ->
   value_x ge (view pm st) (int_class half) x = Some (WInt vx) ->
   value_x ge (view pm st) (int_class half) y = Some (WInt vy) ->
   prefix <> [] -> trace a c lo initial prefix u (comparison_result u half cc vx vy) ->
@@ -150,14 +154,14 @@ Lemma compare_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract
   (forall (take : bool) last v, let target := if take then t else f in
     local_path ge lo [] initial (dst target last) -> body pm rc s last v -> inherits st last ->
     bytes v = bytes u -> mapped v = mapped u ->
-    arm (result:=result) a hs ge lo cut inv c (dst target last) branch (branch + List.length lines)%nat v
+    arm_by (result:=result) a mode ge lo cut inv c (dst target last) branch (branch + List.length lines)%nat v
       (redge_moves rc b target (if take then "t" else "f")) (edge_name rc target)
       (if take then jt else jf) (to_next target next)) ->
-  segment FileCall.owned result a hs ge lo cut inv c false initial pc u.
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut inv c false initial pc u.
 Proof.
-  intros lo pm i l branch lines dst Machine Prefix Unique Skip Code X Y Nonempty Trace Names Member Ghost Body Here Open T F End.
+  intros lo pm i l branch lines dst Local Machine Prefix Unique Skip Code X Y Nonempty Trace Names Member Ghost Body Here Open T F End.
   destruct (placed_split _ _ _ _ Here) as [First Tail].
-  eapply finish_trace; [exact Nonempty|exact Trace|exact First|exact Open|].
+  eapply finish_trace_by; [exact Local|exact Nonempty|exact Trace|exact First|exact Open|].
   intros v [Same Bit] Advance. set (take := condition_holds (test_for cc) (flags v)).
   assert (Eval : inst_step ge (frame_of lo (lc_frame l)) m i =
     Some (IContinue (put d (WInt (if take then 1 else 0)) (view pm st)) locals m)).
@@ -171,14 +175,14 @@ Proof.
   { eapply rt_trans; [exact Prefix|]. eapply rt_trans; [exact Path|]. now apply branch_bit. }
   exists (dst (if take then t else f) last). split; [exact (local_run _ _ _ _ _ Reach)|].
   specialize (End take last v Reach (preserve_body _ _ _ _ _ _ Same New) Keep (proj1 Same) (proj1 (proj2 Same))).
-  eapply route; [exact (Advance Machine)|exact Unique|exact Code|exact Tail|exact T|exact F| |];
+  eapply route_by; [exact (Advance Machine)|exact Unique|exact Code|exact Tail|exact T|exact F| |];
     fold take; intro Taken; rewrite Taken in End |- *; exact End.
 Qed.
 
 (** RAX holds the first result, even when the comparison reads only
     its low word. The located machine reads the other operand after
     the first binding, just as it would without fusion. *)
-Lemma pair_route {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn st locals cs b mid locs d t f m fuel
+Lemma pair_route_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md c {rt code} (a : addresses rt code) (mode : routing a) ge cut inv pc rc s fn st locals cs b mid locs d t f m fuel
     half cc suffix n y u next jt jf initial k o args value :
   let lo := layout_of md in let pm := lo_place lo fn in
   let i := Let n k o args in let cmp := Let d W (Cmp cc (int_class half)) [Tmp n;y] in
@@ -188,7 +192,7 @@ Lemma pair_route {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}
   let test := rcompare_with_reg rc half (reg_name "a" half) y in
   let lines := rselected_branch rc cc t f b next in let branch := (pc + List.length prefix + List.length test)%nat in
   let dst := fun target last => mkLConfig (mkLFrame fn last locals None (Enter (edge_label target) (Some b))) cs m fuel in
-  amd64_reaches a c pc u -> local_path ge lo [] initial l -> unique_labels code = true -> prepared_insts mid = [] -> prepared_insts locs = [] ->
+  stays_on mode prefix -> stays_on mode test -> reaches mode c pc u -> local_path ge lo [] initial l -> unique_labels code = true -> prepared_insts mid = [] -> prepared_insts locs = [] ->
   cond_code cc = Some suffix -> (k = W \/ k = L) ->
   NoDup (map fst (pm_temps pm)) -> In (n,k) (pm_temps pm) -> pm_home pm n = HGhost n false ->
   In (d,W) (pm_temps pm) -> pm_home pm d = HGhost d false -> body pm rc s st u ->
@@ -203,18 +207,18 @@ Lemma pair_route {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}
   (forall (take : bool) last v, let target := if take then t else f in
     local_path ge lo [] initial (dst target last) -> body pm rc s last v -> inherits st last ->
     bytes v = bytes u -> mapped v = mapped u ->
-    arm (result:=result) a hs ge lo cut inv c (dst target last) branch (branch + List.length lines)%nat v
+    arm_by (result:=result) a mode ge lo cut inv c (dst target last) branch (branch + List.length lines)%nat v
       (redge_moves rc b target (if take then "t" else "f")) (edge_name rc target)
       (if take then jt else jf) (to_next target next)) ->
-  segment FileCall.owned result a hs ge lo cut inv c false initial pc u.
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut inv c false initial pc u.
 Proof.
-  intros lo pm i cmp jump l atcmp prefix test lines branch dst Machine Start Unique Mid Skip Code Width Names N Ghost D Hidden
+  intros lo pm i cmp jump l atcmp prefix test lines branch dst Local TestLocal Machine Start Unique Mid Skip Code Width Names N Ghost D Hidden
     Body Eval Trace Input Here Open T F End.
   destruct (placed_split _ _ _ _ Here) as [First Tail].
   destruct (hidden_let md ge fn st locals cs b mid (cmp::locs) jump m fuel n k o args value rc s u
     Mid Width Names N Ghost Body Eval) as (last & Path & Read & New & Keep).
   assert (Reach : local_path ge lo [] initial (atcmp last)) by (eapply rt_trans; eassumption).
-  unfold branch in Open. eapply run_trace_from; [exact Trace|exact First|intros; apply Open; lia|].
+  unfold branch in Open. eapply run_trace_from_by; [exact Local|exact Trace|exact First|intros; apply Open; lia|].
   intros v [Same Result] Advance. pose proof (preserve_body _ _ _ _ _ _ Same New) as Rep.
   assert (X : value_x ge (view pm last) (int_class half) (Tmp n) = Some (WInt (get_reg (width half) RAX v))).
   { unfold value_x,pm,lo. rewrite Read, <- Result. unfold get_reg.
@@ -223,8 +227,8 @@ Proof.
   destruct (Input last v (local_run _ _ _ _ _ Reach) Rep (proj1 (proj2 Same))) as (p & Loc & Access & Y).
   pose proof (right_trace a c lo initial rc half cc suffix None y p v v Code
     (conj eq_refl (conj eq_refl (fun _ _ _ => eq_refl))) Loc Access) as Flags.
-  eapply (compare_run md c a hs ge cut inv _ rc s fn last locals cs b locs d t f m fuel half cc suffix (Tmp n) y v
-    _ _ next jt jf initial test (Advance Machine) Reach Unique Skip Code X Y (right_nonempty _ _ _ _) Flags
+  eapply (compare_run_by md c a mode ge cut inv _ rc s fn last locals cs b locs d t f m fuel half cc suffix (Tmp n) y v
+    _ _ next jt jf initial test TestLocal (Advance Machine) Reach Unique Skip Code X Y (right_nonempty _ _ _ _) Flags
     Names D Hidden Rep Tail ltac:(intros; apply Open; lia) T F).
   intros take final w target Land Homes From Bytes Map. apply End; try assumption.
   - intros h cap Cell Nonnull. destruct (From h cap Cell Nonnull) as [q Old]. exact (Keep q cap Old Nonnull).
@@ -460,7 +464,7 @@ Definition pair_ok pm rc q k o args half y :=
   SelectHomes.same_home (pm_home pm q) (HGhost q false) && declares pm q k &&
   prefix_ok pm rc k o args && source_ok pm rc half y.
 
-Lemma checked_route {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn st locals cs b xs d t f m fuel
+Lemma checked_route_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md c {rt code} (a : addresses rt code) (mode : routing a) ge cut inv pc rc s fn st locals cs b xs d t f m fuel
     half cc suffix n y u next jt jf k o args :
   let lo := layout_of md in let pm := lo_place lo fn in
   let jump := JBranch (Tmp d) t f in let initial := cursor fn st locals cs b xs jump m fuel in
@@ -468,7 +472,7 @@ Lemma checked_route {OutsideStep : OpenIR.effect} {result : FileCall.exit_contra
   let test := rcompare_with_reg rc half (reg_name "a" half) y in
   let lines := rselected_branch rc cc t f b next in let branch := (pc + List.length prefix + List.length test)%nat in
   let dst := fun target last => mkLConfig (mkLFrame fn last locals None (Enter (edge_label target) (Some b))) cs m fuel in
-  amd64_reaches a c pc u -> pair_ok pm rc n k o args half y = true -> unique_labels code = true ->
+  stays_on mode prefix -> stays_on mode test -> reaches mode c pc u -> pair_ok pm rc n k o args half y = true -> unique_labels code = true ->
   prepared_insts xs = [Let n k o args; Let d W (Cmp cc (int_class half)) [Tmp n;y]] ->
   cond_code cc = Some suffix -> NoDup (map fst (pm_temps pm)) ->
   In (d,W) (pm_temps pm) -> pm_home pm d = HGhost d false -> body pm rc s st u ->
@@ -479,12 +483,12 @@ Lemma checked_route {OutsideStep : OpenIR.effect} {result : FileCall.exit_contra
   (forall (take : bool) last v, let target := if take then t else f in
     local_path ge lo [] initial (dst target last) -> body pm rc s last v -> inherits st last ->
     bytes v = bytes u -> mapped v = mapped u ->
-    arm (result:=result) a hs ge lo cut inv c (dst target last) branch (branch + List.length lines)%nat v
+    arm_by (result:=result) a mode ge lo cut inv c (dst target last) branch (branch + List.length lines)%nat v
       (redge_moves rc b target (if take then "t" else "f")) (edge_name rc target)
       (if take then jt else jf) (to_next target next)) ->
-  segment FileCall.owned result a hs ge lo cut inv c false initial pc u.
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut inv c false initial pc u.
 Proof.
-  intros lo pm jump initial prefix test lines branch dst Machine Ok Unique Pair Cond Names D Hidden Body Bounds Free Typed Here Open T F End.
+  intros lo pm jump initial prefix test lines branch dst Local TestLocal Machine Ok Unique Pair Cond Names D Hidden Body Bounds Free Typed Here Open T F End.
   unfold pair_ok in Ok. rewrite !andb_true_iff in Ok. destruct Ok as [[[Ghost N] Check] Y].
   apply SelectHomes.same_home_eq in Ghost. apply SelectPhi.member_class in N.
   assert (Width : k = W \/ k = L) by (destruct k; auto; discriminate).
@@ -494,8 +498,8 @@ Proof.
   { unfold initial. rewrite Eq. now apply local_locations. }
   destruct (prefix_run a c ge lo initial rc fn st locals cs b rest jump m fuel n u s k o args Check Body Bounds Free eq_refl
     (Typed _ (local_run _ _ _ _ _ Skip))) as (value & Eval & Trace).
-  refine (pair_route md c a hs ge cut inv pc rc s fn st locals cs b mid tail d t f m fuel half cc suffix n y u next jt jf
-    initial k o args value Machine Skip Unique Mid Empty Cond Width Names N Ghost D Hidden Body Eval Trace _ Here Open T F End).
+  refine (pair_route_by md c a mode ge cut inv pc rc s fn st locals cs b mid tail d t f m fuel half cc suffix n y u next jt jf
+    initial k o args value Local TestLocal Machine Skip Unique Mid Empty Cond Width Names N Ghost D Hidden Body Eval Trace _ Here Open T F End).
   intros last v Reach Rep Map.
   exact (source_read lo rc s ge fn last locals cs b d W _ [Tmp n;y] tail jump m fuel v half _ c Bounds
     (fun name kind off Decl Home => SelectCarry.slot_still _ _ _ _ _ Map (Free name kind off Decl Home)) Y
@@ -577,3 +581,24 @@ Example recognized : forall md, md = pointer_branch \/ md = mask_branch \/ md = 
   md = interval_branch \/ md = exponent_branch ->
   validated md /\ existsb (fam_pair (fun _ _ _ _ => true)) (items md) = true.
 Proof. intros md [->|[->|[->|[->| ->]]]]; vm_compute; easy. Qed.
+
+(** In a single file every instruction follows the file machine.
+    We use its schedule and its original reachability test. *)
+Definition finish_trace {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :=
+  @finish_trace_by OutsideStep result rt code a (FileRun a hs) ge lo cut inv c l pc u lines post (file_stays a hs lines).
+Definition run_trace_from {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :=
+  @run_trace_from_by OutsideStep result rt code a (FileRun a hs) ge lo cut inv c l pc u lines post (file_stays a hs lines).
+Definition run_trace {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :=
+  @run_trace_by OutsideStep result rt code a (FileRun a hs) ge lo cut inv c l pc u lines post (file_stays a hs lines).
+Definition compare_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md c {rt code} (a : addresses rt code) hs
+    ge cut inv pc rc s fn st locals cs b locs d t f m fuel half cc suffix x y u vx vy next jt jf initial prefix :=
+  @compare_run_by OutsideStep result md c rt code a (FileRun a hs) ge cut inv pc rc s fn st locals cs b locs d t f m fuel
+    half cc suffix x y u vx vy next jt jf initial prefix (file_stays a hs prefix).
+Definition pair_route {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md c {rt code} (a : addresses rt code) hs
+    ge cut inv pc rc s fn st locals cs b mid locs d t f m fuel half cc suffix n y u next jt jf initial k o args value :=
+  @pair_route_by OutsideStep result md c rt code a (FileRun a hs) ge cut inv pc rc s fn st locals cs b mid locs d t f m fuel
+    half cc suffix n y u next jt jf initial k o args value (file_stays a hs _) (file_stays a hs _).
+Definition checked_route {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md c {rt code} (a : addresses rt code) hs
+    ge cut inv pc rc s fn st locals cs b xs d t f m fuel half cc suffix n y u next jt jf k o args :=
+  @checked_route_by OutsideStep result md c rt code a (FileRun a hs) ge cut inv pc rc s fn st locals cs b xs d t f m fuel
+    half cc suffix n y u next jt jf k o args (file_stays a hs _) (file_stays a hs _).

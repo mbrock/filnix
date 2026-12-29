@@ -10,21 +10,22 @@ From Backend Require Import Asm Layout EmitData Amd64Word Amd64Memory Amd64Machi
   Amd64NativeHeap Amd64GetterCold Located Gimso SelectTerms SelectRep SelectFile
   SelectDriver SelectRuntime SelectRetained SelectPoll SelectGetter.
 From Backend Require SelectExternal.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
 (** The helper contract controls the result. The call instruction
     itself needs permission to save the return address. *)
-Theorem borrowed_line {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code} (a : addresses rt code) hs ge lo cut rep c l pc v name :
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+Theorem borrowed_line_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code} (a : addresses rt code) (mode : routing a) ge lo cut rep c l pc v name (Local : stays mode (ins0 "call" [plt name]) v) :
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   SelectRuntime.ready w md c -> honest w rt ->
-  amd64_reaches a c pc v -> nth_error code pc = Some (ins0 "call" [plt name]) ->
+  reaches mode c pc v -> nth_error code pc = Some (ins0 "call" [plt name]) ->
   label_pc code name = None -> ~ reporter name -> limit (call_machine c)-16 <= stack v <= stack (call_machine c) ->
   valid_call w name v -> borrows w c name v ->
   (forall why, allowed_stop w name v why -> finished result ge lo c l (RuntimeStop name why) v) ->
   (forall t, valid_call w name v -> borrows w c name v -> call_helper rt name v = Some t ->
-    borrowed_storage w c name v t -> amd64_reaches a c (S pc) t ->
+    borrowed_storage w c name v t -> reaches mode c (S pc) t ->
     exists next, lreachable ge lo l next /\ run (cut (S pc)) next (S pc) t) -> run false l pc v.
 Proof.
   intros run Ready H Reach Here External Ordinary Range Valid Loan Stop Return.
@@ -33,7 +34,7 @@ Proof.
   { unfold reporter_reason. repeat match goal with |- context [if String.eqb name ?s then _ else _] =>
       destruct (String.eqb_spec name s); [subst; exfalso; apply Ordinary; unfold reporter; simpl; auto 9|] end.
     reflexivity. }
-  eapply line_rule; [exact Here| |].
+  eapply routed_line; [exact Here|exact Local| |].
   - exists (Basic (Invoke name)). split.
     2: { intros p n r Touch. injection Touch as <- <- <-. left.
          eapply return_slot; [exact (initial_call _ _ _ Ready)|exact Range]. }
@@ -45,26 +46,26 @@ Proof.
   - intro h. pose proof (external_plt a h pc name v External Other) as Step.
     rewrite No in Step. unfold ins0 in Step. unfold helper_result in Step. destruct (call_helper rt name v) as [t|] eqn:Call.
     + rewrite Step. apply (Return t Valid Loan eq_refl (borrowed_ok _ _ H c name v t Valid Loan Call)).
-      eapply reaches_step; [exact Reach|exact Here|exact Step].
+      eapply reach_step; [exact Reach|exact Here|exact Local|exact Step].
     + destruct (total _ _ H name v Valid Ordinary Call) as [why Halt].
       unfold runtime_stop in Step. rewrite Halt in Step. rewrite Step. apply Stop. eapply stop_ok; eassumption.
 Qed.
 
-Theorem helper_line {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code} (a : addresses rt code) hs ge lo cut rep c l pc v name :
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
-  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
-  amd64_reaches a c pc v -> nth_error code pc = Some (ins0 "call" [plt name]) ->
+Theorem helper_line_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code} (a : addresses rt code) (mode : routing a) ge lo cut rep c l pc v name :
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
+  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ services mode w md c ->
+  reaches mode c pc v -> nth_error code pc = Some (ins0 "call" [plt name]) ->
   SelectExternal.runtime_name name = true -> ~ reporter name -> SelectRuntime.site (call_machine c) name v ->
   represents_memory w v (lc_mem l) -> coherent v (lock_state w (bytes v) (tls (call_machine c))) ->
   (forall why, allowed_stop w name v why -> finished result ge lo c l (RuntimeStop name why) v) ->
   (forall t, valid_call w name v -> borrows w c name v -> call_helper rt name v = Some t ->
-    borrowed_storage w c name v t -> amd64_reaches a c (S pc) t ->
+    borrowed_storage w c name v t -> reaches mode c (S pc) t ->
     exists next, lreachable ge lo l next /\ run (cut (S pc)) next (S pc) t) -> run false l pc v.
 Proof.
   intros run Ready H Comp Out Reach Here Runtime Ordinary Site Hist Lock.
   pose proof (SelectExternal.compiled_external md code name Comp Runtime) as External.
-  destruct (call_loan _ _ _ a _ _ _ _ H Comp Out Reach Here Runtime Hist Site Lock) as [Valid Loan].
-  refine (borrowed_line w md a hs ge lo cut rep c l pc v name Ready H Reach Here External Ordinary _ Valid Loan).
+  destruct (call_loan_by _ _ _ a mode _ _ _ _ H Comp Out Reach Here Runtime Hist Site Lock) as [Valid Loan].
+  refine (borrowed_line_by w md a mode ge lo cut rep c l pc v name (runtime_here mode pc name v Here External Runtime) Ready H Reach Here External Ordinary _ Valid Loan).
   destruct Site as [Range _]. destruct (_ || _)%bool in Range; lia.
 Qed.
 
@@ -176,3 +177,10 @@ Proof.
   destruct (Pair ltac:(lia) ltac:(lia)) as (_ & _ & Kept & RO & obj & Found & _).
   split; [exact Kept|]. rewrite <- RO. now apply RegionRoot with obj.
 Qed.
+
+(** In a single file every instruction follows the file machine.
+    We use its schedule and its original reachability test. *)
+Definition borrowed_line {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code} (a : addresses rt code) hs ge lo cut rep c l pc v name :=
+  @borrowed_line_by OutsideStep result w md rt code a (FileRun a hs) ge lo cut rep c l pc v name eq_refl.
+Definition helper_line {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code} (a : addresses rt code) hs :=
+  @helper_line_by OutsideStep result w md rt code a (FileRun a hs).

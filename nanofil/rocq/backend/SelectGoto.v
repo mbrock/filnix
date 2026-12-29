@@ -8,6 +8,7 @@ From Nanofil Require Import Semantics.
 From Backend Require Import Asm Plan Layout Emit Regs RegsProof Amd64Word Amd64Memory
   Amd64Machine Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard
   Amd64AuditDecode Amd64AllocatedHome Amd64File Located Gimso SelectRep SelectFile SelectMoves SelectCompare.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -165,12 +166,12 @@ Definition checked_moves ms lines := independent ms && forallb move_ok lines && 
     The intermediate registers may hold only part of a permutation. *)
 Section Moves.
 Context {OutsideStep : OpenIR.effect}.
-Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (ge : genv) (lo : layout)
+Context {rt code} (a : addresses rt code) (mode : routing a) (ge : genv) (lo : layout)
   (cut : nat -> bool) (inv : function_call -> lconfig -> nat -> machine -> Prop) (c : function_call) (l : lconfig).
 Context {result : FileCall.exit_contract}.
-Let run := segment FileCall.owned result a hs ge lo cut inv c false l.
+Let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut inv c false l.
 
-Lemma move_lines lines pc u s last : forallb move_ok lines = true -> placed_at code pc lines ->
+Lemma move_lines_by lines pc u s last : forallb move_ok lines = true -> placed_at code pc lines ->
   (forall j, (pc < j <= pc + List.length lines)%nat -> cut j = false) ->
   tracks s u -> pm_exec_lines (fun _ => 0) s lines = Some last ->
   (forall v, unchanged u v -> tracks last v -> run (pc + List.length lines)%nat v) -> run pc u.
@@ -182,7 +183,7 @@ Proof.
     cbn [pm_exec_lines] in Exec. destruct (pm_exec_line _ _ _) as [next|] eqn:E; [|discriminate].
     destruct (Track s u next Agree E) as [Same New].
     pose proof (Here O _ eq_refl) as At. rewrite Nat.add_0_r in At.
-    destruct line as [| |op suf args|]; try discriminate. eapply line_rule; [exact At|apply Safe|].
+    destruct line as [| |op suf args|]; try discriminate. eapply routed_line; [exact At|apply ordinary_here; intro Eq; subst op; destruct suf, args as [|x [|y [|z rest]]]; try discriminate; destruct y; discriminate|apply Safe|].
     intro h. rewrite (proj1 (Step h pc u)). exists l. split; [apply rt_refl|].
     cbn [List.length] in Interior,End. rewrite (Interior (S pc) ltac:(lia)).
     eapply IH; [exact Rest| |intros; apply Interior; lia|exact New|exact Exec|].
@@ -193,7 +194,7 @@ Qed.
 
 (** The scheduler's simultaneous assignment reads every source from
     the original snapshot, even when two registers trade values. *)
-Theorem parallel_moves ms lines pc u : checked_moves ms lines = true -> placed_at code pc lines ->
+Theorem parallel_moves_by ms lines pc u : checked_moves ms lines = true -> placed_at code pc lines ->
   (forall j, (pc < j <= pc + List.length lines)%nat -> cut j = false) ->
   (forall v, unchanged u v -> (forall r, get_reg S64 (home_register r) v =
     simul_pmoves (fun _ => 0) (pm_mach_env (snapshot u)) ms (PmReg r)) ->
@@ -202,7 +203,7 @@ Proof.
   unfold checked_moves. rewrite !andb_true_iff. intros [[Ok Check] Eq] Here Interior End.
   apply same_moves_eq in Eq. subst lines. pose proof (independent_wf _ u Ok) as Wf.
   destruct (compile_pmoves_sound (fun _ => 0) _ _ Wf) as (last & Exec & _ & Simul).
-  eapply move_lines; [exact Check|exact Here|exact Interior| |exact Exec|].
+  eapply move_lines_by; [exact Check|exact Here|exact Interior| |exact Exec|].
   - intros [r| |]; reflexivity.
   - intros v Same Final. apply End; [exact Same|]. intro r. rewrite <- (Simul (PmReg r) ltac:(discriminate)).
     symmetry. exact (Final (PrHReg r)).
@@ -221,3 +222,10 @@ Example swap_words :
   | Some last => pm_hreg last HR10 = 5 /\ pm_hreg last HR11 = 3
   | None => False end.
 Proof. vm_compute. auto. Qed.
+
+(** In a single file every instruction follows the file machine.
+    We use its schedule and its original reachability test. *)
+Definition move_lines {OutsideStep : OpenIR.effect} {rt code} (a : addresses rt code) hs ge lo cut inv c l {result : FileCall.exit_contract} :=
+  @move_lines_by OutsideStep rt code a (FileRun a hs) ge lo cut inv c l result.
+Definition parallel_moves {OutsideStep : OpenIR.effect} {rt code} (a : addresses rt code) hs ge lo cut inv c l {result : FileCall.exit_contract} :=
+  @parallel_moves_by OutsideStep rt code a (FileRun a hs) ge lo cut inv c l result.

@@ -11,6 +11,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64Poll Amd64Checks Amd64AuditRegisters Amd64AuditTransfer Located LocatedAllocation Gimso SelectTerms SelectRep
   SelectFile SelectDriver SelectRuntime SelectRuntimePoll SelectRetained SelectStack.
 From Backend Require SelectExternal.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -35,27 +36,27 @@ Qed.
 
 Section Edge.
 Context {OutsideStep : OpenIR.effect}.
-Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (ge : genv) (lo : layout)
+Context {rt code} (a : addresses rt code) (mode : routing a) (ge : genv) (lo : layout)
   (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop)
   (result : function_call -> procedure_exit -> machine -> Semantics.outcome -> Memory.mem -> Prop)
   (c : function_call) (l : lconfig).
-Let run := segment FileCall.owned result a hs ge lo cut rep c.
+Let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c.
 
 (** Each line extends the same machine prefix. In particular the
     runtime can require a reachable call even when the preceding test
     leaves some flags undefined. *)
-Lemma advance pc u op suf args i :
+Lemma advance_by pc u op suf args i :
   let line := Ins op suf args in
-  amd64_reaches a c pc u -> nth_error code pc = Some line ->
+  reaches mode c pc u -> nth_error code pc = Some line -> stays mode line u ->
   file_decode code line = Some (Basic i) -> is_ret line = false ->
   (forall p n r, attempted (Basic i) u = Some (p,n,r) -> FileCall.owned c (lc_mem l) u p n r) ->
   (forall h, exists dst j v, audit_step rt h i u = Some (Continue dst,v) /\
-    next_pc code pc dst = Some j /\ (amd64_reaches a c j v ->
+    next_pc code pc dst = Some j /\ (reaches mode c j v ->
       exists next, lreachable ge lo l next /\ run (cut j) next j v)) ->
   run false l pc u.
 Proof.
-  intros line Reach Here Decode Ret Safe Next.
-  eapply line_rule; [exact Here|exists (Basic i); split; [exact Decode|intros; left; now apply Safe]|].
+  intros line Reach Here Local Decode Ret Safe Next.
+  eapply routed_line; [exact Here|exact Local|exists (Basic i); split; [exact Decode|intros; left; now apply Safe]|].
   intro h. destruct (Next h) as (dst & j & v & Step & Target & Rest).
   assert (Go : file_step a h pc line u = Some (Go j,v)).
   { unfold file_decode in Decode. destruct (local_call code line) eqn:Call; [discriminate|].
@@ -64,7 +65,7 @@ Proof.
     rewrite ordinary_step; try assumption; rewrite (audit_decode_sound _ _ _ _ _ Op), Step; [|discriminate].
     unfold advance_file. now rewrite Target. }
   unfold line in Go. rewrite Go. apply Rest.
-  eapply reaches_step; eassumption.
+  eapply reach_step; [eassumption|eassumption|exact Local|eassumption].
 Qed.
 
 Definition tested u thread h := set_flags h
@@ -81,30 +82,30 @@ Local Ltac at_line k := let H := fresh in let P := match goal with P : placed_at
 (** The located machine loses scratch homes as it enters the target.
     Both continuations can take that step once the machine knows which
     values the helper left in those homes. *)
-Theorem poll_interval w md pc cx block tag d u loc origin :
+Theorem poll_interval_by w md pc cx block tag d u loc origin :
   let thread := tls (call_machine c) in
   let saved := effective_address (mkAddress RBP (-d)) u in
   let done := local_label cx block tag "poll" in
   let finish := (pc + List.length (rpollcheck cx block tag))%nat in
-  honest w rt -> amd64_reaches a c pc u -> placed_at code pc (rpollcheck cx block tag) ->
+  honest w rt -> reaches mode c pc u -> placed_at code pc (rpollcheck cx block tag) ->
   (forall j, (pc < j < finish)%nat -> cut j = false) -> label_pc code done = Some finish ->
   compiles_to_amd64 md code -> slot cx KThread = Some d ->
   fits_signed S32 (-d) = true -> fits_signed S32 (eight - cx_base cx) = true ->
   FileCall.owned c (lc_mem l) u saved 8 Read -> accessible S64 saved u = true ->
   word_at u saved = thread -> thread + thread_state < size_modulus S64 ->
   accessible S8 (thread + thread_state) u = true ->
-  (forall h, poll_clear u thread = true -> amd64_reaches a c finish (tested u thread h) ->
+  (forall h, poll_clear u thread = true -> reaches mode c finish (tested u thread h) ->
     exists next, lreachable ge lo l next /\ run (cut finish) next finish (tested u thread h)) ->
   (poll_clear u thread = false ->
     symbol_address rt (origin_label (cx_name cx) "n") = Some loc /\
     symbol_address rt (origin_label (cx_name cx) "c") = Some origin /\
     forall h, let v := set_reg S64 RSI loc (tested u thread h) in
-    amd64_reaches a c (pc+4)%nat v -> valid_call w poll_helper v /\
+    reaches mode c (pc+4)%nat v -> valid_call w poll_helper v /\
     FileCall.owned c (lc_mem l) v (wrap S64 (stack v - 8)) 8 Write /\
     forall t, call_helper rt poll_helper v = Some t ->
       let p := effective_address (mkAddress RBP (eight - cx_base cx)) t in
       FileCall.owned c (lc_mem l) (set_reg S64 RAX origin t) p 8 Write /\
-      accessible S64 p t = true /\ (amd64_reaches a c finish (restore cx t origin) ->
+      accessible S64 p t = true /\ (reaches mode c finish (restore cx t origin) ->
         exists next, lreachable ge lo l next /\ run (cut finish) next finish (restore cx t origin))) ->
   run false l pc u.
 Proof.
@@ -113,8 +114,8 @@ Proof.
   unfold finish, rpollcheck, slot_load, with_slot in *. rewrite Slot in Here, Inside, Target, Fast, Slow.
   cbn [app origin_store List.length] in Here, Inside, Target, Fast, Slow.
   replace (pc + 8)%nat with (S (S (S (S (S (S (S (S pc)))))))) in * by lia.
-  eapply advance with (i:=Ordinary (ILoad S64 (mkAddress RBP (-d)) RDI));
-    [exact Reach|at_line 0%nat|exact (f_equal (option_map Basic) (decode_stack_load d "rdi" RDI Fit eq_refl))|reflexivity| |].
+  eapply advance_by with (i:=Ordinary (ILoad S64 (mkAddress RBP (-d)) RDI));
+    [exact Reach|at_line 0%nat|apply ordinary_here; discriminate|exact (f_equal (option_map Basic) (decode_stack_load d "rdi" RDI Fit eq_refl))|reflexivity| |].
   - intros p n r E. injection E as <- <- <-. exact Safe.
   - intro h0. exists None, (S pc), (set_reg S64 RDI thread u). split.
     { cbn [audit_step Amd64Step.step]. fold saved. rewrite Map. unfold word_at in Word. now rewrite Word. }
@@ -123,32 +124,32 @@ Proof.
     { unfold effective_address. cbn [address_base address_displacement]. rewrite get_set_reg_same by easy.
       assert (Bounds : 0 <= thread < size_modulus S64) by (unfold thread, tls, get_reg; apply wrap_range).
       rewrite (wrap_small S64 thread Bounds). apply wrap_small. unfold thread_state in *. lia. }
-    eapply advance with (i:=TestByte 14 (mkAddress RDI thread_state)); [exact R1|at_line 1%nat|reflexivity|reflexivity| |].
+    eapply advance_by with (i:=TestByte 14 (mkAddress RDI thread_state)); [exact R1|at_line 1%nat|apply ordinary_here; discriminate|reflexivity|reflexivity| |].
     { intros p n r E. injection E as <- <- <-. rewrite Addr. right. left. unfold thread, thread_state. split; [lia|]. split; [lia|discriminate]. }
     intro h. exists None, (S (S pc)), (tested u thread h). split.
     { cbn [audit_step]. rewrite Addr. change (accessible S8 _ _) with (accessible S8 (thread + thread_state) u). rewrite State. reflexivity. }
     split; [reflexivity|]. intros R2. exists l. split; [apply rt_refl|rewrite Inside by lia].
-    eapply advance with (i:=Jump (Some CondE) done); [exact R2|at_line 2%nat|reflexivity|reflexivity|discriminate|].
+    eapply advance_by with (i:=Jump (Some CondE) done); [exact R2|at_line 2%nat|apply ordinary_here; discriminate|reflexivity|reflexivity|discriminate|].
     intro h2. cbn [audit_step]. change (condition_holds _ _) with (poll_clear u thread).
     destruct (poll_clear u thread) eqn:Clear.
     { do 3 eexists. split; [reflexivity|]. split; [exact Target|]. apply Fast. reflexivity. }
     destruct (Slow eq_refl) as (Normal & Catch & Call).
     do 3 eexists. split; [reflexivity|]. split; [reflexivity|]. intros R3. exists l. split; [apply rt_refl|rewrite Inside by lia].
-    eapply advance with (i:=Rip (origin_label (cx_name cx) "n") RSI); [exact R3|at_line 3%nat|reflexivity|reflexivity|discriminate|].
+    eapply advance_by with (i:=Rip (origin_label (cx_name cx) "n") RSI); [exact R3|at_line 3%nat|apply ordinary_here; discriminate|reflexivity|reflexivity|discriminate|].
     intro h3. cbn [audit_step]. rewrite Normal. do 3 eexists. split; [reflexivity|]. split; [reflexivity|].
     intros R4. exists l. split; [apply rt_refl|rewrite Inside by lia].
     specialize (Call h). rewrite !Nat.add_succ_r, Nat.add_0_r in Call. destruct (Call R4) as (Valid & SlotOK & Return).
     destruct (poll_returns _ _ Honest _ Valid) as [t E]. destruct (Return t E) as (WriteOK & Access & Resume).
-    eapply advance with (i:=Invoke poll_helper); [exact R4|at_line 4%nat| |reflexivity| |].
+    eapply advance_by with (i:=Invoke poll_helper); [exact R4|at_line 4%nat|eapply runtime_here; [at_line 4%nat|exact External|reflexivity]| |reflexivity| |].
     { unfold file_decode. change (local_call _ _) with (label_pc code poll_helper). rewrite External. reflexivity. }
     { intros p n r Touch. injection Touch as <- <- <-. exact SlotOK. }
     intro h4. cbn [audit_step]. rewrite E. do 3 eexists. split; [reflexivity|]. split; [reflexivity|].
     intros R5. exists l. split; [apply rt_refl|rewrite Inside by lia].
-    eapply advance with (i:=Rip (origin_label (cx_name cx) "c") RAX); [exact R5|at_line 5%nat|reflexivity|reflexivity|discriminate|].
+    eapply advance_by with (i:=Rip (origin_label (cx_name cx) "c") RAX); [exact R5|at_line 5%nat|apply ordinary_here; discriminate|reflexivity|reflexivity|discriminate|].
     intro h5. cbn [audit_step]. rewrite Catch. do 3 eexists. split; [reflexivity|]. split; [reflexivity|].
     intros R6. exists l. split; [apply rt_refl|rewrite Inside by lia].
-    eapply advance with (i:=Ordinary (IStore S64 RAX (mkAddress RBP (eight - cx_base cx))));
-      [exact R6|at_line 6%nat| |reflexivity| |].
+    eapply advance_by with (i:=Ordinary (IStore S64 RAX (mkAddress RBP (eight - cx_base cx))));
+      [exact R6|at_line 6%nat|apply ordinary_here; discriminate| |reflexivity| |].
     { replace (eight - cx_base cx) with (- (cx_base cx - eight)) in * by lia.
       exact (f_equal (option_map Basic) (decode_stack_store _ "rax" RAX Disp eq_refl)). }
     { intros p n r Eq. injection Eq as <- <- <-. exact WriteOK. }
@@ -156,10 +157,10 @@ Proof.
     { cbn [audit_step Amd64Step.step]. rewrite get_set_reg_same by easy.
       change (accessible _ _ _) with (accessible S64 (effective_address (mkAddress RBP (eight - cx_base cx)) t) t).
       rewrite Access. reflexivity. }
-    split; [reflexivity|]. intros (flags & tick & Arrive).
+    split; [reflexivity|]. intros Arrive.
     assert (Label : nth_error code (S (S (S (S (S (S (S pc))))))) = Some (label done)) by (at_line 7%nat).
-    destruct (Resume (ex_intro _ flags (ex_intro _ tick (at_label _ _ _ _ _ _ _ _ Arrive Label)))) as (next & Path & Continue).
-    exists next. split; [exact Path|]. rewrite Inside by lia. eapply skip_label; eassumption.
+    destruct (Resume (reach_label mode c _ _ _ Arrive Label)) as (next & Path & Continue).
+    exists next. split; [exact Path|]. rewrite Inside by lia. eapply routed_skip; eassumption.
 Qed.
 End Edge.
 
@@ -172,9 +173,9 @@ End Edge.
 Lemma lent_stack c x : limit (call_machine c) - stack_slack <= x < stack (call_machine c) + 8 -> lent c x.
 Proof. apply SelectRetained.lent_stack. Qed.
 
-Lemma call_loan w md c {rt code} (a : addresses rt code) pc name v m :
-  honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
-  amd64_reaches a c pc v -> nth_error code pc = Some (ins0 "call" [plt name]) ->
+Lemma call_loan_by w md c {rt code} (a : addresses rt code) (mode : routing a) pc name v m :
+  honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ services mode w md c ->
+  reaches mode c pc v -> nth_error code pc = Some (ins0 "call" [plt name]) ->
   SelectExternal.runtime_name name = true -> represents_memory w v m -> SelectRuntime.site (call_machine c) name v ->
   coherent v (lock_state w (bytes v) (tls (call_machine c))) -> valid_call w name v /\ borrows w c name v.
 Proof.
@@ -250,16 +251,16 @@ Proof.
 Qed.
 
 Section Slow.
-Context {rt code} (a : addresses rt code) (w : world) (md : Syntax.module) (c : function_call).
+Context {rt code} (a : addresses rt code) (mode : routing a) (w : world) (md : Syntax.module) (c : function_call).
 Let s := call_machine c.
 
 (** The loop has already moved the values it needs for the next
     iteration. We wait until the helper returns before we read the
     two registers it can overwrite. *)
-Theorem slow_poll pc l pm rc entry links st K ro arrays v origin :
+Theorem slow_poll_by pc l pm rc entry links st K ro arrays v origin :
   let cx := rc_cx rc in let p := top v + 8 in
-  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
-  amd64_reaches a c pc v -> nth_error code pc = Some (ins0 "call" [plt poll_helper]) ->
+  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ services mode w md c ->
+  reaches mode c pc v -> nth_error code pc = Some (ins0 "call" [plt poll_helper]) ->
   limit s <= stack v <= stack s -> stack v mod 16 = 0 ->
   chain md s (lc_callers l) entry v links -> protected pm rc entry v ->
   rc_framed rc = true -> top v <> 0 ->
@@ -280,7 +281,7 @@ Proof.
   assert (Thread : reg64_at v RDI = tls s) by (rewrite <- TLS; exact (proj1 Protect)).
   assert (Site : SelectRuntime.site s poll_helper v).
   { split; [exact Range|]. split; [exact Align|]. split; [now left|]. right. right. right. right. left. reflexivity. }
-  destruct (call_loan _ _ _ a _ _ _ _ H Comp Out Reach Here eq_refl
+  destruct (call_loan_by _ _ _ a mode _ _ _ _ H Comp Out Reach Here eq_refl
     (history_at _ _ _ _ _ _ _ _ State) Site (locks_at _ _ _ _ _ _ _ _ State)) as [Valid Loan].
   split; [exact Valid|]. split; [exact Loan|]. intros t Call u.
   assert (Prefix : helper_prefix c v).
@@ -325,15 +326,15 @@ Qed.
 (** The loop resumes at the same instruction whether or not it calls
     the runtime. Only the branch that makes the call needs to show
     how the collector finds the pointers on the stack. *)
-Theorem poll_edge {OutsideStep : OpenIR.effect} {rt code} (a : addresses rt code) hs ge lo cut rep result c start l w md
+Theorem poll_edge_by {OutsideStep : OpenIR.effect} {rt code} (a : addresses rt code) (mode : routing a) ge lo cut rep result c start l w md
     pc pm rc block tag d u loc origin entry links st K ro arrays :
   let s := call_machine c in let cx := rc_cx rc in let thread := tls s in
   let saved := effective_address (mkAddress RBP (-d)) u in
   let finish := (pc + List.length (rpollcheck cx block tag))%nat in
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   lc_mem start = lc_mem l ->
-  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
-  amd64_reaches a c pc u -> placed_at code pc (rpollcheck cx block tag) ->
+  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ services mode w md c ->
+  reaches mode c pc u -> placed_at code pc (rpollcheck cx block tag) ->
   (forall j, (pc < j < finish)%nat -> cut j = false) -> label_pc code (local_label cx block tag "poll") = Some finish ->
   slot cx KThread = Some d ->
   fits_signed S32 (-d) = true -> fits_signed S32 (eight - cx_base cx) = true ->
@@ -350,7 +351,7 @@ Theorem poll_edge {OutsideStep : OpenIR.effect} {rt code} (a : addresses rt code
     rc_framed rc = true /\ top v <> 0 /\
     rooted w K v (reg64_at v RSI) (lc_mem l) /\ effective_address (mkAddress RBP (eight - cx_base cx)) v = p /\
     stack v <= p /\ p + 8 <= stack entry /\ (stack s + 8 <= tls s \/ tls s + 24 <= stack v) /\ accessible S64 p s = true) ->
-  (forall v st', amd64_reaches a c finish v -> retained_on w md c l v K ro arrays -> backed c v ->
+  (forall v st', reaches mode c finish v -> retained_on w md c l v K ro arrays -> backed c v ->
     chain md s (lc_callers l) entry v links -> homes pm rc entry st' v -> frame rc entry v ->
     (st' = st /\ bytes v = bytes u /\ mapped v = mapped u \/ st' = after_poll st v /\
       exists h t, let arg := set_reg S64 RSI loc (tested u thread h) in
@@ -361,7 +362,7 @@ Theorem poll_edge {OutsideStep : OpenIR.effect} {rt code} (a : addresses rt code
 Proof.
   intros s cx thread saved finish run Mem Ready H Comp Out Reach Here Inside Target Slot Fit Disp Safe Map Word Range State
     Chain Homes Frame Retained Back Slow Next.
-  eapply (poll_interval a hs ge lo cut rep result c start w md pc cx block tag d u loc origin); try eassumption.
+  eapply (poll_interval_by a mode ge lo cut rep result c start w md pc cx block tag d u loc origin); try eassumption.
   - intros h _ Arrive. destruct (setup_frame _ _ _ _ _ h thread loc Homes Frame) as (Home & Fr & _).
     apply (Next _ st Arrive); [|exact Back|eapply chain_bytes; [exact Chain|reflexivity]|exact Home|exact Fr|left; repeat split].
     eapply retained_change; [exact Ready|exact Retained|reflexivity|]. intros x _. split; reflexivity.
@@ -372,7 +373,7 @@ Proof.
     { apply Here. unfold rpollcheck, slot_load, with_slot. rewrite Slot. reflexivity. }
     assert (Keep : retained_on w md c l v K ro arrays).
     { eapply retained_change; [exact Ready|exact Retained|reflexivity|]. intros x _. split; reflexivity. }
-    destruct (slow_poll a w md c _ _ _ _ _ _ _ _ _ _ v origin Ready H Comp Out At Call Bounds Align
+    destruct (slow_poll_by a mode w md c _ _ _ _ _ _ _ _ _ _ v origin Ready H Comp Out At Call Bounds Align
       (chain_bytes _ _ _ _ _ _ v Chain eq_refl) Protect Framed NZ Home Fr Keep Roots Back Address Low High Sep Access) as (Valid & Loan & Return).
     split; [exact Valid|]. split.
     { eapply return_slot; [exact (initial_call _ _ _ Ready)|].
@@ -382,3 +383,16 @@ Proof.
     eapply Next; [exact Arrive|exact Ret|exact Maps|exact Chain'|exact Home'|exact Fr'|].
     right. split; [reflexivity|]. exists h, t. split; [exact Valid|]. split; [exact Loan|]. split; [exact E|reflexivity].
 Qed.
+
+(** In a single file every instruction follows the file machine.
+    We use its schedule and its original reachability test. *)
+Definition advance {OutsideStep : OpenIR.effect} {rt code} (a : addresses rt code) hs ge lo cut rep result c l pc u op suf args i Reach At :=
+  @advance_by OutsideStep rt code a (FileRun a hs) ge lo cut rep result c l pc u op suf args i Reach At eq_refl.
+Definition poll_interval {OutsideStep : OpenIR.effect} {rt code} (a : addresses rt code) hs ge lo cut rep result c l :=
+  @poll_interval_by OutsideStep rt code a (FileRun a hs) ge lo cut rep result c l.
+Definition call_loan w md c {rt code} (a : addresses rt code) :=
+  @call_loan_by w md c rt code a (FileRun a (fun _ _ => fun _ => false)).
+Definition slow_poll {rt code} (a : addresses rt code) :=
+  @slow_poll_by rt code a (FileRun a (fun _ _ => fun _ => false)).
+Definition poll_edge {OutsideStep : OpenIR.effect} {rt code} (a : addresses rt code) hs :=
+  @poll_edge_by OutsideStep rt code a (FileRun a hs).
