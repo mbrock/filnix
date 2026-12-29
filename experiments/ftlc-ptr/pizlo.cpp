@@ -17,6 +17,27 @@ static bool checked(const Function* f) {
            (!f->is_runtime || f->user_body || pizlo_callbacks(f->name) ||
             f->name == "wcsnlen" ||
             f->name == "FD_ZERO" || f->name == "FD_SET" || f->name == "FD_CLR" || f->name == "FD_ISSET" ||
+            // C++ prelude methods share the caller's checked ABI. Only the
+            // C helpers that never inspect native allocator metadata join it.
+            (!f->c_runtime && (f->name.find("::") != String::npos || f->name.find('<') != String::npos ||
+                               f->name.starts_with("operator") || f->name == "endl" ||
+                               f->name == "__ftl_alloc_guard" || f->name == "__ftl_buckets" ||
+                               f->name == "__ftl_exc_current" || f->name == "__ftl_exc_what" ||
+                               f->name == "__ftl_fmt_uint" || f->name == "__ftl_int_slow" ||
+                               f->name == "__ftl_new_array_length" || f->name == "__ftl_new_array_or_throw" ||
+                               f->name == "__ftl_new_or_throw" || f->name == "__ftl_new_zero_or_throw" ||
+                               f->name == "__ftl_oor_fail" || f->name == "__ftl_put_slow" ||
+                               f->name == "__ftl_str_len_check" || f->name == "__ftl_str_length_fail" ||
+                               f->name == "__ftl_str_range" || f->name == "__ftl_str_range_fail" ||
+                               f->name == "__ftl_str_resize" || f->name == "__ftl_sv_eq" ||
+                               f->name == "__ftl_terminate_report" || f->name == "__ftl_uncaught" || f->name == "__ftl_unf")) ||
+            f->name == "__ftl_elem_copy" ||
+            (f->name.starts_with("__ftl_vec_") && !f->name.starts_with("__ftl_vec_set_capacity") &&
+             !f->name.starts_with("__ftl_vec_alloc") && f->name != "__ftl_vec_reservation") ||
+            f->name == "__ftl_str_set_cstr" ||
+            f->name == "__ftl_str_cstr" || f->name == "__ftl_str_append_cstr" || f->name == "__ftl_str_cmp_sub" ||
+            f->name == "__ftl_str_cmp_cstr" || f->name == "__ftl_str_cmp_raw" || f->name == "__ftl_str_eq_raw" ||
+            f->name == "__ftl_str_fill" || f->name == "__ftl_str_resize_zeroed" || f->name == "__ftl_str_reserve" ||
             // The scanner permutes argv and saves interior pointers in optarg and cluster.
             f->name == "getopt" || f->name == "getopt_long" || f->name == "getopt_long_only" ||
             f->name.starts_with("__ftl_getopt_") || f->name == "fgetpos" || f->name == "fsetpos" ||
@@ -40,6 +61,11 @@ static bool parses_number(const Inst* i) {
                        name == "strtoul" || name == "strtoull" || name == "strtoumax";
         default: return false;
     }
+}
+
+static bool required_alloc(StringView name) {
+    return name == "__ftl_alloc" || name == "__ftl_alloc_raw" || name == "__ftl_alloc_exc" ||
+           name == "__ftl_node_take" || name == "__ftl_node_alloc";
 }
 
 static bool collecting_os(StringView name) {
@@ -148,11 +174,6 @@ struct Images {
                 } else if (i->op == Op::Call && i->callee->is_runtime && !i->callee->user_body) {
                     const auto& n = i->callee->name;
                     if (n == "malloc" || n == "calloc" || n == "realloc" || n == "free") i->callee = helper("__pz_fugc_" + n);
-                    // Libc frees these blocks with free, which is now the host's.
-                    // Only the replaced allocator itself may still use them.
-                    else if (f->name != "malloc" && f->name != "calloc" && f->name != "realloc" && f->name != "free" &&
-                        !f->name.starts_with("__ftl_alloc") && (n == "__ftl_alloc" || n == "__ftl_alloc_raw" || n == "aligned_alloc" || n == "malloc_usable_size"))
-                        fatal("--pizlo-object: %s: unsupported threaded call to %s", f->name.c_str(), n.c_str());
                 }
             }
         }
@@ -193,6 +214,19 @@ struct Images {
         return g.runtime_data && g.name == "errno" && g.size == 4;
     }
 
+    // These compiler-created cells start at zero. The FUGC shim reserves
+    // selectors 40 and 41 for pointers and 42 through 46 for integers.
+    static int cxx_tls(const Global& g) {
+        if (!g.tls) return -1;
+        int slot = 40;
+        for (const char* n : {"__ftl_exc_obj", "__ftl_exc_hobj", "__ftl_exc_active", "__ftl_exc_type",
+                              "__ftl_exc_htype", "__ftl_exc_parked", "__ftl_vb_sub"}) {
+            if (g.name == n && g.size == (slot < 42 ? 8u : 4u) && g.relocs.empty()) return slot;
+            ++slot;
+        }
+        return -1;
+    }
+
     static bool writable(const Global& g) {
         // FTLC lowers simple printf calls to reads of two output counters.
         return !g.readonly && (!g.runtime_data || g.name == "__pz_token" || g.name == "__pz_signals" ||
@@ -201,7 +235,9 @@ struct Images {
                                g.name == "__ftl_getopt_state" || g.name == "error_print_progname" ||
                                g.name == "error_one_per_line" || g.name == "error_message_count" ||
                                g.name == "program_invocation_name" || g.name == "program_invocation_short_name" ||
-                               g.name == "h_errno");
+                               g.name == "h_errno" || g.name == "__ftl_terminate_handler" || g.name == "__ftl_new_handler" ||
+                               g.name == "__ftl_ios_fail_p" || g.name == "__ftl_lazy_sync" || g.name == "__ftl_loc_put" ||
+                               g.name == "__ftl_put_pad_p" || g.name == "__ftl_tie_flush_p" || g.name == "__ftl_vb_sub");
     }
 
     i32 wrap_string(i32 sidx) {
@@ -233,10 +269,10 @@ struct Images {
             auto& g = m.globals[index];
             // The single-threaded backend also lowers errno to ordinary data.
             // Do it before creating the relocation to its four-byte cell.
-            if (errno_cell(g)) g.tls = false;
+            if (errno_cell(g) || cxx_tls(g) >= 0) g.tls = false;
             else if (g.runtime_data && g.name == "environ") environment = true;
             else if (g.tls || (g.runtime_data && !writable(g) && g.name != "__ftl_olen" && g.name != "__ftl_oflushed" &&
-                g.name != "stdin" && g.name != "stdout" && g.name != "stderr"))
+                g.name != "__ftl_vec_floor" && g.name != "stdin" && g.name != "stdout" && g.name != "stderr"))
                 fatal("--pizlo-stack: unsupported static address %s", g.name.c_str());
         }
         bool code = m.globals[index].code_token;
@@ -1048,9 +1084,9 @@ struct Pass {
                 on_safepoint();
                 return;
             }
-            bool required = g->name == "__ftl_alloc" || g->name == "__ftl_alloc_raw";
+            bool required = required_alloc(g->name);
             if (g->is_runtime && i->ty == Ty::Ptr &&
-                (((required || g->name == "malloc") && i->ops.size() == 1) || (g->name == "calloc" && i->ops.size() == 2) ||
+                (((required || g->name == "malloc") && i->ops.size() == 1) || ((g->name == "calloc" || g->name == "aligned_alloc") && i->ops.size() == 2) ||
                  (g->name == "realloc" && i->ops.size() == 2 && i->ops[0]->ty == Ty::Ptr))) {
                 bool used0 = false;
                 if (g->name == "realloc") {
@@ -1058,7 +1094,7 @@ struct Pass {
                     slot_addr(i->ops[0], old_c, scratch0, used0);
                     add_operand(i, old_c);
                 }
-                i->callee = images.helper(g->name == "realloc" ? "__pz_realloc" : "__pz_alloc");
+                i->callee = images.helper(g->name == "realloc" ? "__pz_realloc" : g->name == "aligned_alloc" ? "__pz_aligned" : "__pz_alloc");
                 if (i->ops.size() == 1) add_operand(i, word(1));
                 add_operand(i, thread);
                 add_operand(i, out().constant(Ty::I32, images.stress));
@@ -1217,6 +1253,13 @@ struct Pass {
                 b->append(i);
                 return;
             }
+            // Unwinding below level zero would pop past the native capture stack.
+            if (g->is_runtime && g->name == "__ftl_cap_unwind") {
+                if (i->ops.size() != 1 || i->ops[0]->ty != Ty::I32) fatal("invalid capture level");
+                guard(out().cmp(Op::Ule, i->ops[0], out().constant(Ty::I32, 0x7fffffff)));
+                b->append(i);
+                return;
+            }
             // These runtime routines take only scalars and cannot call back
             // into checked code. Keep pointer-bearing intrinsics out of here.
             if (g->is_runtime && (g->name == "__ftl_out_begin" || g->name == "__ftl_out_end" || g->name == "__ftl_put_char" || g->name == "__ftl_put_i32" ||
@@ -1230,6 +1273,9 @@ struct Pass {
                 g->name == "getuid" || g->name == "geteuid" || g->name == "getgid" || g->name == "getegid" ||
                 g->name == "dup" || g->name == "dup2" || g->name == "umask" || g->name == "S_ISDIR" ||
                 g->name == "S_ISLNK" || g->name == "alarm" || g->name == "setpriority" ||
+                g->name == "__ftl_flush_synced" || g->name == "__ftl_cap_level" ||
+                g->name == "__ftl_pure_virtual" || g->name == "__ftl_out_of_memory" || g->name == "__ftl_endl_lazy" ||
+                g->name == "__builtin_is_constant_evaluated" || g->name == "__builtin_ctzl" ||
                 g->name == "__ftl_throw_point" || g->name.ends_with("::__dcoff_void") ||
                 g->name == "clock" || g->name == "difftime" || g->name == "sysconf" || g->name == "usleep" ||
                 g->name == "getpgrp" || g->name == "setsid" || g->name == "makedev" || g->name == "fchdir" ||
@@ -1697,6 +1743,8 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
         else if (m.globals[i].name == "__pz_stack_lo") images.stack_lo_global = i32(i);
         else if (m.globals[i].name == "__pz_stack_size") images.stack_size_global = i32(i);
     }
+    Vec<int> cxx_slots;
+    for (auto& g : m.globals) cxx_slots.push_back(Pizlo::Images::cxx_tls(g));
     if (images.marking_global < 0 || images.stack_lo_global < 0 || images.stack_size_global < 0)
         fatal("--pizlo-stack: missing runtime state globals");
     for (Function* f : m.funcs)
@@ -1720,7 +1768,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
         for (Inst* i : insts_of(*f))
             if (i->ty == Ty::Ptr || i->op == Op::Call || i->op == Op::Syscall || i->op == Op::VMem ||
                 i->op == Op::Load || i->op == Op::Store || i->op == Op::MemCopy) scalar = false;
-        if (scalar) f->is_runtime = true;
+        if (scalar) f->is_runtime = f->c_runtime = true;
     }
 
     UnorderedMap<Function*, usize> uses;
@@ -1759,7 +1807,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
             if (i->op != Op::Call) continue;
             Function* g = i->callee;
             if (g->is_runtime && !g->user_body) {
-                auto it = images.helpers.find(pizlo_libc(g->name));
+                auto it = images.helpers.find(pizlo_libc(g->name == "__ftl_memeq32" || g->name == "__ftl_memeq_long" ? "__ftl_memeq" : g->name));
                 if (it != images.helpers.end()) i->callee = it->second;
             }
             if (optimize && !i->callee->is_runtime) ++uses[i->callee];
@@ -2005,8 +2053,8 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
             if (g->is_runtime && !g->user_body) {
                 const auto& name = g->name;
                 if (images.waits(g)) seed(f);
-                if (name == "malloc" || name == "calloc" || name == "realloc" ||
-                    name == "__ftl_alloc" || name == "__ftl_alloc_raw" ||
+                if (name == "malloc" || name == "calloc" || name == "realloc" || name == "aligned_alloc" ||
+                    Pizlo::required_alloc(name) ||
                     name == "__ftlc_collect" || name == "setjmp" || name.starts_with("__pz_fugc_") || Pizlo::collecting_os(name))
                     seed(g);
                 if (images.slots && (name == "memcpy" || name == "memmove")) seed(f);
@@ -2050,6 +2098,26 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
 
     for (Function* f : m.funcs)
         if (Pizlo::checked(f)) Pizlo::Pass{images, *f}.run(optimize);
+
+    // Check the actual native call graph after replacing the C++ allocation
+    // helpers. The original vector and string bodies still exist in the module,
+    // but only reachable calls can mix FTLC allocations with the host's free.
+    if (images.threaded) {
+        UnorderedSet<Function*> seen;
+        Vec<Function*> todo{m.main, images.helper("__pz_checked_worker"), images.helper("__pz_flush_atexit")};
+        while (!todo.empty()) {
+            Function* f = take_back(todo);
+            if (!f || !seen.insert(f).second) continue;
+            for (Function* g : f->fnptr_table) todo.push_back(g);
+            for (Inst* i : insts_of(*f)) if (i->op == Op::Call) {
+                Function* g = i->callee;
+                const auto& n = g->name;
+                if (g->is_runtime && !g->user_body && (Pizlo::required_alloc(n) || n == "aligned_alloc" || n == "malloc_usable_size"))
+                    fatal("--pizlo-object: %s: unsupported threaded call to %s", f->name.c_str(), n.c_str());
+                todo.push_back(g);
+            }
+        }
+    }
 
     // Shift references to wrapped globals inside unchecked runtime code and
     // unchecked globals so both checked and unchecked code see the same payload.
@@ -2116,6 +2184,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
                 if (g.name == "__pz_stack_lo") offsets[j] = 0;
                 else if (g.name == "__pz_stack_size") offsets[j] = 8;
                 else if (g.runtime_data && g.name == "errno") offsets[j] = images.glob_hdr_off[j] ? 16 : 32;
+                else if (cxx_slots[j] >= 0 && images.glob_hdr_off[j]) offsets[j] = cxx_slots[j];
                 else if (g.tls || g.name == "__pz_top") {
                     next = (next + g.align - 1) & -i64(g.align);
                     offsets[j] = next;

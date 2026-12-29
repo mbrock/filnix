@@ -1,0 +1,62 @@
+--- a/src/parse/input.cc
++++ b/src/parse/input.cc
+@@ -203,18 +203,27 @@
+     return false;
+ }
+
+-void Input::shift_ptrs_and_fpos(ptrdiff_t offs) {
+-    // shift buffer pointers
+-    shift_ptrs(offs);
++void Input::shift_ptrs_and_fpos(uint8_t* dest) {
++    // Derive each pointer from the new allocation before freeing the old one.
++    lim = dest + (lim - tok);
++    cur = dest + (cur - tok);
++    mar = dest + (mar - tok);
++    ctx = dest + (ctx - tok);
++    ptr = dest + (ptr - tok);
++    pos = dest + (pos - tok);
++    if (yyt1) yyt1 = dest + (yyt1 - tok);
++    if (yyt2) yyt2 = dest + (yyt2 - tok);
++    if (yyt3) yyt3 = dest + (yyt3 - tok);
+
+     // shift file pointers
+     for (size_t i = files.size(); i --> 0; ) {
+         InputFile* in = files[i];
+         if (in->so == ENDPOS && in->eo == ENDPOS) break;
+         CHECK(in->so != ENDPOS && in->eo != ENDPOS);
+-        in->so += offs;
+-        in->eo += offs;
++        in->so = dest + (in->so - tok);
++        in->eo = dest + (in->eo - tok);
+     }
++    tok = dest;
+ }
+
+ void Input::pop_finished_files() {
+@@ -244,13 +253,13 @@
+
+     if (free >= need) {
+         memmove(bot, tok, copy);
+-        shift_ptrs_and_fpos(-static_cast<ptrdiff_t>(free));
++        shift_ptrs_and_fpos(bot);
+     } else {
+         BSIZE += std::max(BSIZE, need);
+         uint8_t* buf = new uint8_t[BSIZE + maxfill()];
+
+         memmove(buf, tok, copy);
+-        shift_ptrs_and_fpos(buf - tok);
++        shift_ptrs_and_fpos(buf);
+         delete [] bot;
+         bot = buf;
+
+--- a/src/parse/input.h
++++ b/src/parse/input.h
+@@ -112,7 +112,7 @@
+
+     bool read(size_t want) NODISCARD;
+     bool fill(size_t need) NODISCARD;
+-    void shift_ptrs_and_fpos(ptrdiff_t offs);
++    void shift_ptrs_and_fpos(uint8_t* dest);
+     void pop_finished_files();
+
+     size_t get_input_index() const;

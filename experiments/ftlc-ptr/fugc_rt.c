@@ -267,14 +267,20 @@ static _Thread_local unsigned long worker_id, ticks;
 static _Thread_local _Alignas(64) unsigned char runtime_tls[65536];
 
 static _Thread_local struct __pz_header *error;
+static _Thread_local struct __pz_header *cxx_cells[7];
 static void make_errno(struct __pz_thread *t) {
     error = filc_allocate_thread_local(t, sizeof(int), 16);
     __atomic_store_n(&errors[worker_id], error, __ATOMIC_RELEASE);
+    // As for errno, each cell needs a real header and a root owned by this
+    // thread. The first two hold the active and caught exception pointers.
+    for (int i = 0; i < 7; ++i)
+        cxx_cells[i] = filc_allocate_thread_local(t, i < 2 ? sizeof(void *) : sizeof(int), 16);
 }
 
 void *__pz_fugc_tls(unsigned long offset) {
     if (offset == 16) return error;
     if (offset == 32) return error + 1;
+    if (offset >= 40 && offset < 47) return cxx_cells[offset - 40];
     return runtime_tls + offset;
 }
 

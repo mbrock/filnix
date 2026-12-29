@@ -137,7 +137,10 @@ in
 ftlc.overrideAttrs (
   final: _: {
     pname = "ftlc-ptr";
-    patches = [ ./ptr.patch ];
+    patches = [
+      ./ptr.patch
+      ./cxx.patch
+    ];
     dontPatchELF = true;
     dontStrip = true;
     passthru.boxes =
@@ -404,7 +407,8 @@ ftlc.overrideAttrs (
       CXX=${ftlc}/bin/ftlc
       cp ${./pizlo.cpp} src/ir/pizlo.cpp
       cp ${./runtime.c} src/rt/runtime/pizlo.c
-      echo pizlo.c >> src/rt/runtime/order.txt
+      cp ${./cxx.c} src/rt/runtime/pizlo_cxx.c
+      printf '%s\n' pizlo.c pizlo_cxx.c >> src/rt/runtime/order.txt
     '';
     postCheck = ''
             build/ftlc -O3 ${./pointers.c} -o pointers
@@ -739,12 +743,21 @@ ftlc.overrideAttrs (
       int main() { return invoke(match); }
       EOF
       "$out/bin/ftlc" --pizlo-object invoke.c callback.cpp -o callback.o
+      "$out/bin/ftlc" --pizlo-object -O2 ${./containers.cpp} -o containers.o
       for collector in small fugc; do
         "$out/bin/ftlc-ptr-link" "$collector" probe.o probe
         ./probe
         "$out/bin/ftlc-ptr-link" "$collector" callback.o callback
         ./callback
+        "$out/bin/ftlc-ptr-link" "$collector" containers.o containers
+        ./containers > result
+        test "$(cat result)" = D
+        if ./containers stale; then exit 1; else test $? = 132; fi
       done
+      "$out/bin/ftlc" --pizlo-object -O2 -DTHREADED ${./containers.cpp} -o exceptions.o
+      "$out/bin/ftlc-ptr-link" fugc exceptions.o exceptions
+      FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 30 ./exceptions > result
+      test "$(cat result)" = D
 
       for opt in -O0 -O3; do
         "$out/bin/ftlc" --pizlo-object "$opt" ${./threads.c} -o threads.o

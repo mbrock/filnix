@@ -714,12 +714,20 @@ void __pz_init(struct __pz_thread *t, const struct __pz_bss_init *bss, unsigned 
 static struct {
     int lock, count;
     void (*callbacks[256])(void);
+    long at[256], *seq;
+    void (*statics)(void);
 } __pz_exits;
+
+void __pz_checked___ftl_statics_register(long *seq, void (*fn)(void)) {
+    __pz_exits.seq = seq;
+    __pz_exits.statics = fn;
+}
 
 int __pz_checked_atexit(void (*fn)(void)) {
     while (__atomic_exchange_n(&__pz_exits.lock, 1, __ATOMIC_ACQUIRE)) {}
     int rc = -1;
     if (__pz_exits.count < 256) {
+        __pz_exits.at[__pz_exits.count] = __pz_exits.seq ? *__pz_exits.seq : 0;
         __pz_exits.callbacks[__pz_exits.count++] = fn;
         rc = 0;
     }
@@ -727,15 +735,27 @@ int __pz_checked_atexit(void (*fn)(void)) {
     return rc;
 }
 
-void __pz_checked_run_exits(void) {
+// FTLC interleaves atexit callbacks with static destructors. If a callback
+// initializes another static, restart the countdown at its new sequence.
+int __pz_checked___ftl_run_atexit_after(long k) {
+    long start = __pz_exits.seq ? *__pz_exits.seq : 0;
     for (;;) {
         while (__atomic_exchange_n(&__pz_exits.lock, 1, __ATOMIC_ACQUIRE)) {}
         int n = __pz_exits.count;
+        if (n && __pz_exits.at[n - 1] < k) n = 0;
         void (*fn)(void) = n ? __pz_exits.callbacks[--__pz_exits.count] : 0;
         __atomic_store_n(&__pz_exits.lock, 0, __ATOMIC_RELEASE);
-        if (!n) return;
+        if (!n) return 0;
         fn();
+        if (__pz_exits.seq && *__pz_exits.seq != start) return 1;
     }
+}
+
+void __pz_checked_run_exits(void) {
+    void (*fn)(void) = __pz_exits.statics;
+    __pz_exits.statics = 0;
+    if (fn) fn();
+    while (__pz_checked___ftl_run_atexit_after(0)) {}
 }
 
 extern void (*__ftl_atexit_hook)(void);

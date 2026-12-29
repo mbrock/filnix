@@ -1,0 +1,219 @@
+--- a/src/front/sema_funcptr.cpp
++++ b/src/front/sema_funcptr.cpp
+@@ -128,7 +128,7 @@
+         f->used_from = fn_;
+     }
+     i64 id = func_id(f, vt);
+-    if (parse_setup.pizlo_stack && !in_runtime()) {
++    if (parse_setup.pizlo_stack && (!in_runtime() || (fn_ && !fn_->c_runtime) || cxx_lib_pos(pos_))) {
+         if (interner().name(f->name).starts_with("__pz_"))
+             fatal(loc, "--pizlo-stack: reserved runtime function");
+         Var*& token = pizlo_tokens_[id];
+@@ -286,7 +286,7 @@
+
+ Func* Parser::dispatcher_for(Type* fty, bool wrapper, bool noproto) {
+     bool checked = parse_setup.pizlo_stack && (!in_runtime() ||
+-        (fn_ && pizlo_callbacks(interner().name(fn_->name))));
++        (fn_ && (!fn_->c_runtime || pizlo_callbacks(interner().name(fn_->name)))));
+     if (checked && (wrapper || noproto)) fatal("--pizlo-stack: unsupported indirect signature");
+     String key = (checked ? "Z:" : wrapper ? "F:" : noproto ? "N:" : "P:") + (wrapper ? wrap_key(fty) : sig_key(fty));
+     auto it = fp_dispatchers_.find(key);
+--- a/src/front/parser.cpp
++++ b/src/front/parser.cpp
+@@ -115,7 +115,17 @@
+                               "__pz_read", "__pz_checked_format", "__pz_slow_store", "__pz_target"})
+             prog_.roots.push_back(rt(f));
+         drain_lazy();
+-        if (auto it = runtime_.find("atexit"); it != runtime_.end() && it->second->referenced) {
++        if (prog_.cxx) {
++            for (const char* name : {"sdata", "slen", "ssetlen", "str_free", "str_copy", "str_append_raw", "str_push",
++                    "str_substr", "cmp_bytes", "str_lt", "str_eq", "memeq", "str_find_raw", "str_find_char", "hash_str",
++                    "str_hash", "vec_set_capacity", "vec_alloc", "reverse", "node_free", "free_later", "scap", "fmt_u64", "str_set", "str_cat",
++                    "u64_dec_fast", "msg_put", "terminate_msg", "guard_acquire", "guard_release", "guard_abort"})
++                prog_.roots.push_back(rt(String("__pz_checked___ftl_") + name));
++            drain_lazy();
++        }
++        prog_.roots.push_back(rt("__pz_aligned"));
++        if (static_seq_) prog_.roots.push_back(rt("__pz_checked___ftl_statics_register"));
++        if (auto it = runtime_.find("atexit"); static_seq_ || (it != runtime_.end() && it->second->referenced)) {
+             prog_.roots.push_back(rt("__pz_checked_atexit"));
+             prog_.roots.push_back(rt("__pz_checked_run_exits"));
+         }
+--- a/src/front/sema_exprs.cpp
++++ b/src/front/sema_exprs.cpp
+@@ -997,8 +997,9 @@
+     Var* t = prvalue_temp(ty, loc);
+     Expr* seq = assign(var_ref(px, loc), addr_of(x));
+     for (u32 off = 0; off < ty->size; off += 8) {
+-        Expr* src = member(deref(var_ref(px, loc), loc), off, long_type);
+-        seq = comma(seq, assign(member(var_ref(t, loc), off, long_type), src));
++        Type* slot = parse_setup.pizlo_stack && !off ? char_ptr_type : long_type;
++        Expr* src = member(deref(var_ref(px, loc), loc), off, slot);
++        seq = comma(seq, assign(member(var_ref(t, loc), off, slot), src));
+         seq = comma(seq, assign(member(deref(var_ref(px, loc), loc), off, long_type), int_lit(0, long_type, loc)));
+     }
+     temp_dtor(t);
+--- a/src/front/sema_library.cpp
++++ b/src/front/sema_library.cpp
+@@ -528,6 +528,10 @@
+
+ Expr* Parser::str_data(Expr* s) {
+     Expr* m = str_mask(s);
++    if (parse_setup.pizlo_stack) {
++        Type* p = cxx() && obj_const(s) ? ptr(Types::qual(char_type, Type::cv_const)) : char_ptr_type;
++        return cond_of({p, m, cast(member(s, str_off(HookId::str_data), char_ptr_type), p), cast(addr_of(s), p)}, s->loc);
++    }
+     Expr* heap_part = bin(ExprKind::BitAnd, long_type, cast(member(s, str_off(HookId::str_data), char_ptr_type), long_type), m);
+     Expr* in_part =
+         bin(ExprKind::BitAnd, long_type, cast(addr_of(s), long_type),
+@@ -2046,8 +2050,9 @@
+         Var* ps = new_temp(ptr(vt), loc);
+         Expr* seq = assign(var_ref(ps, loc), addr_of(m));
+         for (u32 off = 0; off < vt->size; off += 8) {
+-            Expr* from = member(deref(var_ref(ps, loc), loc), off, long_type);
+-            seq = comma(seq, assign(member(ve, off, long_type), from));
++            Type* slot = parse_setup.pizlo_stack && !off ? char_ptr_type : long_type;
++            Expr* from = member(deref(var_ref(ps, loc), loc), off, slot);
++            seq = comma(seq, assign(member(ve, off, slot), from));
+             seq = comma(
+                 seq, assign(member(deref(var_ref(ps, loc), loc), off, long_type), int_lit(0, long_type, loc))
+             );
+@@ -4352,7 +4357,8 @@
+         expect(Tok::RParen);
+         return vec_convert(v, to, loc);
+     }
+-    if (nullary("__builtin_ftl_optimizing")) return int_lit(lex_options.optimize ? 1 : 0, bool_type, loc);
++    // The optimized B-tree encodes its iterator position in pointer bits.
++    if (nullary("__builtin_ftl_optimizing")) return int_lit(lex_options.optimize && !parse_setup.pizlo_stack, bool_type, loc);
+     if (nullary("__builtin_ftl_cxx26")) return int_lit(lex_options.cxx26 ? 1 : 0, bool_type, loc);
+     if (nullary("__builtin_ftl_stack_protector")) return int_lit(stack_protector, int_type, loc);
+     if (nullary("__builtin_ftl_hardened")) {
+--- a/src/front/sema_exceptions.cpp
++++ b/src/front/sema_exceptions.cpp
+@@ -35,7 +35,7 @@
+     prog_.throw_point = throw_point_;
+     exc_isa_ = fn("__ftl_exc_isa", int_type, {int_type, int_type});
+     exc_end_ = fn("__ftl_exc_end", void_type, {ptr(long_type)});
+-    exc_free_ = fn("__ftl_exc_free", void_type, {long_type, long_type});
++    exc_free_ = fn("__ftl_exc_free", void_type, {ptr(void_type), long_type});
+ }
+
+ static u32 exc_header_size(const Type* t) { return t->align > 16 ? t->align : 16; }
+@@ -45,14 +45,14 @@
+     i64 n = (t->size ? t->size : 1) + hs;
+     Expr* raw = hs == 16 ? rt_call(HookId::rt_exc_alloc, {int_lit(n, long_type)}, loc)
+                          : rt_call("aligned_alloc", {int_lit(hs, ulong_type, loc), int_lit(n, ulong_type, loc)}, loc);
+-    Expr* a = assign(var_ref(p, loc), cast(bin(ExprKind::Add, long_type, cast(raw, long_type), int_lit(hs, long_type)), ptr(t)));
++    Expr* a = assign(var_ref(p, loc), cast(bin(ExprKind::Add, char_ptr_type, raw, int_lit(hs, long_type)), ptr(t)));
+     if (hs == 16) return a;
+-    Expr* start = cast(bin(ExprKind::Sub, long_type, cast(var_ref(p, loc), long_type), int_lit(hs, long_type)), ptr(void_type));
++    Expr* start = bin(ExprKind::Sub, char_ptr_type, var_ref(p, loc), int_lit(hs, long_type));
+     return comma(a, rt_call("memset", {start, int_lit(0, int_type), int_lit(n, long_type)}, loc));
+ }
+
+ Expr* Parser::exc_count(Var* o, i64 by, SrcLoc loc) {
+-    Expr* at = bin(ExprKind::Sub, long_type, var_ref(o, loc), int_lit(16, long_type));
++    Expr* at = bin(ExprKind::Sub, char_ptr_type, var_ref(o, loc), int_lit(16, long_type));
+     if (!by) return asm_expr(AsmOp::AtomicLoad, 8, {int_lit(0, long_type, loc), at}, loc);
+     return asm_expr(AsmOp::AtomicXadd, 8, {int_lit(0, long_type, loc), at, int_lit(by, long_type, loc)}, loc);
+ }
+@@ -63,18 +63,18 @@
+ }
+
+ Expr* Parser::exc_pin(Expr* obj, SrcLoc loc) {
+-    Var* o = new_temp(long_type, loc);
++    Var* o = new_temp(ptr(void_type), loc);
+     Expr* c = when(bin(ExprKind::Ne, int_type, var_ref(o, loc), int_lit(0, long_type)), exc_count(o, 1, loc), loc);
+-    return comma(assign(var_ref(o, loc), cast(obj, long_type)), c);
++    return comma(assign(var_ref(o, loc), cast(obj, ptr(void_type))), c);
+ }
+
+ Expr* Parser::exc_unref(Expr* obj, Expr* ty, SrcLoc loc) {
+-    Var* o = new_temp(long_type, loc);
++    Var* o = new_temp(ptr(void_type), loc);
+     Expr* last = bin(ExprKind::LogOr, int_type, bin(ExprKind::Eq, int_type, exc_count(o, 0, loc), int_lit(0, long_type)),
+                      bin(ExprKind::Eq, int_type, exc_count(o, -1, loc), int_lit(0, long_type)));
+     Expr* c = when(bin(ExprKind::LogAnd, int_type, bin(ExprKind::Ne, int_type, var_ref(o, loc), int_lit(0, long_type)), last),
+                    call(exc_free_, {var_ref(o, loc), cast(ty, long_type)}, loc), loc);
+-    return comma(assign(var_ref(o, loc), cast(obj, long_type)), c);
++    return comma(assign(var_ref(o, loc), cast(obj, ptr(void_type))), c);
+ }
+
+ bool Parser::class_ptr_catch(Type* thrown, Type* caught) {
+@@ -261,9 +261,11 @@
+             rec->rare.own().cleanup = exc_end_;
+             Expr* ri = nullptr;
+             Var* from[] = {exc_obj_, exc_type_, outer_obj, outer_type, outer_active, exc_hobj_, exc_htype_};
+-            for (usize k = 0; k < 7; ++k)
+-                ri = comma(ri, assign(index(var_ref(rec, hl), int_lit(i64(k), long_type), hl),
+-                                      cast(var_ref(from[k], hl), long_type)));
++            for (usize k = 0; k < 7; ++k) {
++                Type* slot = from[k]->ty->is_ptr() ? ptr(void_type) : long_type;
++                Expr* dest = index(cast(var_ref(rec, hl), ptr(slot)), int_lit(i64(k), long_type), hl);
++                ri = comma(ri, assign(dest, cast(var_ref(from[k], hl), slot)));
++            }
+             ri = comma(ri, assign(var_ref(exc_hobj_, hl), var_ref(exc_obj_, hl)));
+             ri = comma(ri, assign(var_ref(exc_htype_, hl), var_ref(exc_type_, hl)));
+             rec_init = expr_stmt(ri, hl);
+@@ -323,7 +325,7 @@
+                     objp = cast(comma(comma(raw, assign(var_ref(slot, hl), adj)), addr_of(var_ref(slot, hl))), ptr(base));
+                 } else if (base->is_struct())
+                     objp = cast(
+-                        bin(ExprKind::Add, long_type, cast(var_ref(exc_obj_, hl), long_type),
++                        bin(ExprKind::Add, char_ptr_type, var_ref(exc_obj_, hl),
+                             cast(bin(ExprKind::Sub, int_type,
+                                      call(exc_isa_, {var_ref(exc_type_, hl), int_lit(caught, int_type, hl)}, hl),
+                                      int_lit(1, int_type, hl)),
+@@ -591,7 +593,8 @@
+         Override no_check(no_exc_check_, true);
+         Stmt* b = mk_stmt(StmtKind::Block, loc);
+         Var* rec = exc_end_->params[0];
+-        Expr* obj = index(var_ref(rec, loc), int_lit(0, long_type), loc);
++        auto saved = [&](int k) { return index(cast(var_ref(rec, loc), ptr(ptr(void_type))), int_lit(k, long_type), loc); };
++        Expr* obj = saved(0);
+         Expr* ty = index(var_ref(rec, loc), int_lit(1, long_type), loc);
+         b->list().push_back(expr_stmt(exc_unref(obj, ty, loc), loc));
+         {
+@@ -599,7 +602,7 @@
+             s->expr = bin(ExprKind::Eq, int_type, var_ref(exc_active_, loc), int_lit(0, int_type));
+             Stmt* then = mk_stmt(StmtKind::Block, loc);
+             then->list().push_back(expr_stmt(
+-                assign(var_ref(exc_obj_, loc), cast(index(var_ref(rec, loc), int_lit(2, long_type), loc), ptr(void_type))), loc));
++                assign(var_ref(exc_obj_, loc), saved(2)), loc));
+             then->list().push_back(expr_stmt(
+                 assign(var_ref(exc_type_, loc), cast(index(var_ref(rec, loc), int_lit(3, long_type), loc), int_type)), loc));
+             then->list().push_back(expr_stmt(
+@@ -608,7 +611,7 @@
+             b->list().push_back(s);
+         }
+         {
+-            Expr* idx5 = index(var_ref(rec, loc), int_lit(5, long_type), loc);
++            Expr* idx5 = saved(5);
+             Expr* idx6 = index(var_ref(rec, loc), int_lit(6, long_type), loc);
+             b->list().push_back(expr_stmt(assign(var_ref(exc_hobj_, loc), cast(idx5, ptr(void_type))), loc));
+             b->list().push_back(expr_stmt(assign(var_ref(exc_htype_, loc), cast(idx6, int_type)), loc));
+@@ -633,7 +636,7 @@
+                 int_lit(exc_header_size(exc_types_[a]), long_type), hs}, loc);
+         }
+         fb->list().push_back(
+-            expr_stmt(rt_call("free", {cast(bin(ExprKind::Sub, long_type, fobj, hs), ptr(void_type))}, loc), loc)
++            expr_stmt(rt_call("free", {bin(ExprKind::Sub, char_ptr_type, fobj, hs)}, loc), loc)
+         );
+         exc_free_->body = fb;
+     }
+--- a/src/front/parse_decls.cpp
++++ b/src/front/parse_decls.cpp
+@@ -10100,9 +10100,10 @@
+                             {var_ref(cid, loc)}, loc);
+         Expr* off =
+             call(dynamic_cast_offset_func(t, nullptr), {var_ref(cid, loc), cast(var_ref(pv, loc), long_type)}, loc);
+-        Expr* top = binary(ExprKind::Add, cast(var_ref(pv, loc), long_type), off, loc);
+-        Expr* rt_top = cond_of({long_type, call(rt("__builtin_is_constant_evaluated"), {}, loc),
+-            cast(var_ref(pv, loc), long_type), top}, loc);
++        Type* addr = parse_setup.pizlo_stack ? char_ptr_type : long_type;
++        Expr* top = binary(ExprKind::Add, cast(var_ref(pv, loc), addr), off, loc);
++        Expr* rt_top = cond_of({addr, call(rt("__builtin_is_constant_evaluated"), {}, loc),
++            cast(var_ref(pv, loc), addr), top}, loc);
+         Var* topv = new_temp(ptr(void_type), loc);
+         Expr* set_top = assign(var_ref(topv, loc), cast(rt_top, ptr(void_type)));
+         Expr* rel = release(var_ref(topv, loc));
