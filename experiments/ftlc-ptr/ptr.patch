@@ -278,7 +278,7 @@ diff --git a/src/front/parser.cpp b/src/front/parser.cpp
 index 54d8572..df339eb 100644
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -95,6 +95,77 @@ Program Parser::run() {
+@@ -95,6 +95,80 @@ Program Parser::run() {
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
@@ -323,6 +323,9 @@ index 54d8572..df339eb 100644
 +                                 "strdup", "strndup", "strtok", "strtok_r", "fputs", "fgets", "execl",
 +                                 "qsort", "qsort_r", "bsearch", "signal", "sigaction", "raise", "kill", "sleep", "pause",
 +                                 "pthread_create", "pthread_join", "pthread_self", "pthread_equal", "pthread_mutex_init",
++                                 "pthread_key_create", "pthread_key_delete", "pthread_setspecific", "pthread_getspecific",
++                                 "pthread_once", "pthread_attr_init", "pthread_attr_setdetachstate", "pthread_attr_destroy",
++                                 "__ftl_cleanup_push", "__ftl_cleanup_pop",
 +                                 "pthread_mutex_lock", "pthread_mutex_unlock", "pthread_mutex_trylock", "pthread_mutex_destroy",
 +                                 "pthread_mutexattr_init", "pthread_mutexattr_settype", "pthread_mutexattr_destroy",
 +                                 "pthread_cond_init", "pthread_cond_destroy", "pthread_cond_wait", "pthread_cond_timedwait",

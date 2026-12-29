@@ -472,7 +472,79 @@ static struct {
         void *value;
         int busy;
     } slots[256];
+    void **keys[128];
 } __pz_workers;
+
+// Keep each key's values in checked memory so collection sees their capabilities.
+int __pz_checked_pthread_key_create(pthread_key_t *key, void (*destroy)(void *)) {
+    if (destroy) return 95;
+    __pz_checked_pthread_mutex_lock(&__pz_workers.lock);
+    int rc = 11;
+    for (unsigned k = 0; k < 128; ++k) {
+        if (__pz_workers.keys[k]) continue;
+        __pz_workers.keys[k] = calloc(256, sizeof(void *));
+        if (__pz_workers.keys[k]) { *key = k; rc = 0; }
+        break;
+    }
+    __pz_checked_pthread_mutex_unlock(&__pz_workers.lock);
+    return rc;
+}
+int __pz_checked_pthread_key_delete(pthread_key_t k) {
+    __pz_checked_pthread_mutex_lock(&__pz_workers.lock);
+    void **values = k < 128 ? __pz_workers.keys[k] : 0;
+    if (values) __pz_workers.keys[k] = 0;
+    __pz_checked_pthread_mutex_unlock(&__pz_workers.lock);
+    if (!values) return 22;
+    free(values);
+    return 0;
+}
+int __pz_checked_pthread_setspecific(pthread_key_t k, const void *value) {
+    __pz_checked_pthread_mutex_lock(&__pz_workers.lock);
+    void **values = k < 128 ? __pz_workers.keys[k] : 0;
+    if (values) values[__pz_fugc_self()] = (void *)value;
+    __pz_checked_pthread_mutex_unlock(&__pz_workers.lock);
+    return values ? 0 : 22;
+}
+void *__pz_checked_pthread_getspecific(pthread_key_t k) {
+    __pz_checked_pthread_mutex_lock(&__pz_workers.lock);
+    void **values = k < 128 ? __pz_workers.keys[k] : 0;
+    void *value = values ? values[__pz_fugc_self()] : 0;
+    __pz_checked_pthread_mutex_unlock(&__pz_workers.lock);
+    return value;
+}
+int __pz_checked_pthread_once(pthread_once_t *flag, void (*init)(void)) {
+    for (;;) {
+        int expected = 0;
+        if (__atomic_compare_exchange_n(flag, &expected, 1, 0, __ATOMIC_ACQ_REL, __ATOMIC_ACQUIRE)) {
+            init();
+            __atomic_store_n(flag, 2, __ATOMIC_RELEASE);
+            __pz_fugc_wake((unsigned long)flag, 0x7fffffff);
+            return 0;
+        }
+        if (expected == 2) return 0;
+        __pz_fugc_wait((unsigned long)flag, expected, -1, 0, 0);
+    }
+}
+int __pz_checked_pthread_attr_init(pthread_attr_t *attr) {
+    memset(attr, 0, sizeof *attr);
+    return 0;
+}
+int __pz_checked_pthread_attr_setdetachstate(pthread_attr_t *attr, int state) {
+    if (state) return 95;
+    attr->__detach = 0;
+    return 0;
+}
+int __pz_checked_pthread_attr_destroy(pthread_attr_t *attr) { return 0; }
+
+// Checked workers cannot be cancelled. The lexical cleanup record suffices
+// for normal execution, and the callback runs through checked dispatch.
+__ftl_cleanup_t __pz_checked___ftl_cleanup_push(void (*fn)(void *), void *arg) {
+    __ftl_cleanup_t record = {fn, arg};
+    return record;
+}
+void __pz_checked___ftl_cleanup_pop(__ftl_cleanup_t *record, int run) {
+    if (run) record->__f(record->__a);
+}
 
 // FTLC's libc takes its locks once a second thread exists. Until then, main
 // keeps its position in stdin to itself.
@@ -485,11 +557,15 @@ static void __pz_go_threaded(void) {
 
 void __pz_checked_worker(unsigned long id) {
     __pz_workers.slots[id].value = __pz_workers.slots[id].run(__pz_workers.slots[id].value);
+    __pz_checked_pthread_mutex_lock(&__pz_workers.lock);
+    for (unsigned k = 0; k < 128; ++k)
+        if (__pz_workers.keys[k]) __pz_workers.keys[k][id] = 0;
+    __pz_checked_pthread_mutex_unlock(&__pz_workers.lock);
 }
 
 int __pz_checked_pthread_create(pthread_t *out, const pthread_attr_t *attr,
                                 void *(*run)(void *), void *arg) {
-    if (attr) return 95;
+    if (attr && (attr->__detach || attr->__inherit || attr->__stack)) return 95;
     __pz_go_threaded();
     int rc = 11;
     __pz_checked_pthread_mutex_lock(&__pz_workers.lock);

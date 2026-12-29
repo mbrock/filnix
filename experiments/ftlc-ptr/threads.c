@@ -19,6 +19,17 @@ static int fault;
 static int fds[2];
 static atomic_int started;
 static int *retained;
+static pthread_key_t key;
+static pthread_once_t once = PTHREAD_ONCE_INIT;
+static atomic_int initialized;
+
+static void init_key(void) {
+    if (atomic_fetch_add(&initialized, 1) || pthread_key_create(&key, 0)) abort();
+}
+
+static void check_key(void *p) {
+    if (pthread_getspecific(key) != p) abort();
+}
 
 static void *retain(void *arg) {
     retained = *(int **)arg;
@@ -53,6 +64,8 @@ static void *send_byte(void *arg) {
 static void *worker(void *arg) {
     struct shared *s = arg;
     int *p = malloc(4 * sizeof(int));
+    if (pthread_once(&once, init_key) || pthread_getspecific(key) || pthread_setspecific(key, p)) abort();
+    pthread_cleanup_push(check_key, p);
     int id = atomic_fetch_add(&s->ready, 1) + 1;
     errno = id;
     p[2] = id;
@@ -81,6 +94,7 @@ static void *worker(void *arg) {
     }
     int *q = atomic_load_explicit(&s->published, memory_order_acquire);
     if (*q < 1 || *q > 4 || errno != id) abort();
+    pthread_cleanup_pop(1);
     return p + 2;
 }
 
@@ -131,5 +145,6 @@ int main(int argc, char **argv) {
         if (pthread_mutex_destroy(&s->lock)) abort();
         free(s);
     }
+    if (pthread_getspecific(key) || pthread_key_delete(key)) abort();
     return 0;
 }
