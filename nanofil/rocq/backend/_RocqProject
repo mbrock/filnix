@@ -1370,6 +1370,7 @@ LocatedReplay.v
 LocatedReuse.v
 LocatedForward.v
 OpenIR.v
+SelectLocalFrame.v
 OpenLocated.v
 OpenReplay.v
 OpenSoundness.v
