@@ -59,7 +59,7 @@ struct Images {
 
     static bool writable(const Global& g) {
         // FTLC lowers simple printf calls to reads of two output counters.
-        return !g.readonly && (!g.runtime_data || g.name == "__pz_token" || errno_cell(g));
+        return !g.readonly && (!g.runtime_data || g.name == "__pz_token" || g.name == "__pz_signals" || errno_cell(g));
     }
 
     i32 get(bool literal, i32 index) {
@@ -71,7 +71,8 @@ struct Images {
             // Do it before creating the relocation to its four-byte cell.
             if (errno_cell(g)) g.tls = false;
             else if (g.tls || (g.runtime_data && g.name != "__ftl_olen" && g.name != "__ftl_oflushed" &&
-                g.name != "__pz_token" && g.name != "stdin" && g.name != "stdout" && g.name != "stderr"))
+                g.name != "__pz_token" && g.name != "__pz_signals" &&
+                g.name != "stdin" && g.name != "stdout" && g.name != "stderr"))
                 fatal("--pizlo-stack: unsupported static address %s", g.name.c_str());
         }
         if (ids[index] >= 0) return ids[index];
@@ -588,15 +589,20 @@ struct Pass {
                 g->name == "__ftl_put_fmt_f64" || g->name == "__ftl_put_fmt_int" || g->name == "__ftl_put_fmt_i32" ||
                 g->name == "__ftl_put_fmt_ptr" || g->name == "__ftl_put_fmt_char" || g->name == "__ftl_put_fmt_hexf" ||
                 g->name == "__ftl_pad" || g->name == "close" || g->name == "lseek" || g->name == "isatty" ||
-                g->name == "fork" || g->name == "_exit" || g->name == "getpid" || g->name == "getppid" ||
+                g->name == "__builtin_unreachable" || g->name == "_exit" || g->name == "getpid" || g->name == "getppid" ||
                 g->name == "getuid" || g->name == "geteuid" || g->name == "getgid" || g->name == "getegid" ||
                 g->name == "dup" || g->name == "dup2" || g->name == "umask" || g->name == "S_ISDIR" ||
-                g->name == "S_ISLNK" || g->name == "raise" || g->name == "kill" ||
+                g->name == "S_ISLNK" || g->name == "alarm" ||
+                (f.is_runtime && (g->name == "__pz_install" || g->name == "__pz_take" ||
+                    g->name == "__pz_raise" || g->name == "__pz_kill" || g->name == "__pz_sleep" || g->name == "__pz_pause")) ||
+                g->name == "__builtin_rotateleft64" || g->name == "__builtin_rotateleft32" ||
+                g->name == "__builtin_bswap32" || g->name == "__builtin_bswap64" || g->name == "__builtin_bswap16" ||
+                g->name == "__builtin_popcount" || g->name == "__builtin_popcountll" ||
                 g->name == "fchmod" || g->name == "fchown" ||
                 g->name == "ftruncate" || g->name == "fsync" || g->name == "sync" || g->name == "flock" ||
                 g->name == "S_ISBLK" || g->name == "S_ISCHR" || g->name == "S_ISSOCK" ||
                 g->name == "WIFEXITED" || g->name == "WEXITSTATUS" || g->name == "WIFSIGNALED" || g->name == "WTERMSIG" ||
-                g->name == "S_ISREG" || g->name == "S_ISFIFO" || g->name == "sleep" || g->name == "llabs" ||
+                g->name == "S_ISREG" || g->name == "S_ISFIFO" || g->name == "llabs" ||
                 g->name == "isspace" || g->name == "isdigit" || g->name == "isalpha" || g->name == "isalnum" ||
                 g->name == "isupper" || g->name == "islower" || g->name == "toupper" || g->name == "tolower" ||
                 g->name == "isxdigit" || g->name == "isblank" || g->name == "iscntrl" || g->name == "ispunct" ||

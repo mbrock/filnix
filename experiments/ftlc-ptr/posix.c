@@ -10,7 +10,14 @@
 #include <time.h>
 #include <unistd.h>
 
-static void handler(int sig) { abort(); }
+static int calls;
+static char *message;
+static void handler(int sig) {
+    if (sig != SIGUSR1) abort();
+    message = strdup("delivered");
+    ++calls;
+    errno = EINVAL;
+}
 
 int main(int argc, char **argv) {
     char shortbuf[1] = {'x'};
@@ -45,6 +52,11 @@ int main(int argc, char **argv) {
     case 19: return mkdtemp(shortbuf) != 0;
     case 20: return fstatat(AT_FDCWD, ".", (struct stat *)shortbuf, 0);
     case 21: return symlinkat(".", AT_FDCWD, shortbuf);
+    case 22:
+        signal(SIGUSR1, (void (*)(int))(unsigned long)handler);
+        return raise(SIGUSR1);
+    case 23: return setvbuf(stdout, shortbuf, _IOFBF, 2);
+    case 24: setbuf((FILE *)257, NULL); return 1;
     }
 
     if (readlink(".", (char *)pair, sizeof pair) != -1 || **pair != 'A') return 2;
@@ -55,23 +67,34 @@ int main(int argc, char **argv) {
     if (argc == 16) return **pair;
 
     FILE *tmp = tmpfile();
-    if (!tmp) return 11;
+    if (!tmp || setvbuf(tmp, shortbuf, _IOFBF, 1)) return 11;
+    setbuf(tmp, NULL);
     int fd = fileno(tmp);
     if (fcntl(fd, F_SETFD, FD_CLOEXEC) || fcntl(fd, F_GETFD) != FD_CLOEXEC ||
         fcntl(fd, F_GETLK, shortbuf) != -1 || errno != ENOTSUP || fclose(tmp)) return 12;
 
     time_t t;
     if (time(&t) <= 0 || !t || clock_gettime(CLOCK_MONOTONIC, &ts) || ts.tv_nsec >= 1000000000) return 5;
-    if (signal(SIGUSR1, SIG_IGN) == SIG_ERR || signal(SIGUSR1, handler) != SIG_ERR ||
-        errno != ENOTSUP || raise(SIGUSR1) || signal(SIGUSR1, SIG_DFL) != SIG_IGN) return 6;
+    if (signal(SIGSEGV, handler) != SIG_ERR || errno != ENOTSUP ||
+        signal(SIGUSR1, SIG_IGN) == SIG_ERR || signal(SIGUSR1, handler) != SIG_IGN) return 6;
+    char *live = strdup("live");
+    errno = EDOM;
+    if (raise(SIGUSR1) || calls != 1 || errno != EDOM || strcmp(message, "delivered") || strcmp(live, "live")) return 13;
+    void (*saved)(int) = signal(SIGUSR1, SIG_IGN);
+    if (saved != handler || raise(SIGUSR1) || calls != 1 || signal(SIGUSR1, saved) != SIG_IGN ||
+        kill(getpid(), SIGUSR1) || calls != 2) return 14;
     int fds[2], status;
     if (pipe(fds)) return 7;
     int pid = fork();
     if (pid < 0) return 8;
     if (!pid) {
         close(fds[0]);
+        if (kill(getppid(), SIGUSR1)) _exit(2);
         _exit(write(fds[1], value, 3) == 3 ? 42 : 1);
     }
+    alarm(5);
+    if (pause() != -1 || errno != EINTR || calls != 3 || signal(SIGUSR1, SIG_DFL) != handler) return 15;
+    alarm(0);
     close(fds[1]);
     FILE *fp = fdopen(fds[0], "r");
     char data[4];

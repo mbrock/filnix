@@ -373,9 +373,15 @@ change the environment.
 The [process example](posix.c) forks a child that writes an environment
 value to a pipe. The parent reads it through `fdopen` and checks the exit
 status with `waitpid`. A process can ignore a signal or restore its default
-action. For a user handler, `signal` returns `SIG_ERR` and sets `errno` to
-`ENOTSUP` without changing the previous action. A native signal handler
-cannot enter a checked call frame.
+action. It can install checked handlers for `SIGUSR1`, `SIGUSR2`, `SIGALRM`
+and `SIGCHLD`. For other user handlers, `signal` returns `SIG_ERR` and sets
+`errno` to `ENOTSUP` without changing the previous action.
+
+A signal can interrupt a shadow store or a collection, so the native
+handler only sets a pending flag. The checked versions of `raise`, `kill`,
+`signal`, `sleep` and `pause` run pending callbacks as ordinary checked
+calls. Repeated notifications can coalesce, and a loop that never calls
+these functions can postpone a callback indefinitely.
 
 ## What a stream can change
 

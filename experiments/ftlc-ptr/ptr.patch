@@ -469,14 +469,14 @@
 +                                 "mkdtemp", "tmpfile", "open", "fcntl", "__ftl_assert_fail",
 +                                 "unlink", "rmdir", "chdir", "chmod", "access", "link", "symlink", "rename",
 +                                 "readlink", "realpath", "getcwd", "getenv", "pipe", "wait", "waitpid",
-+                                 "clock_gettime", "time", "utime", "signal", "fopen", "fdopen"})
++                                 "clock_gettime", "time", "utime", "fopen", "fdopen", "fork", "setvbuf", "setbuf"})
 +            if (auto it = runtime_.find(name); it != runtime_.end() && it->second->referenced)
 +                prog_.roots.push_back(rt("__pz_os_" + String(name)));
 +        for (const char* name : {"strlen", "strcmp", "puts", "strncmp", "strnlen", "memchr", "strchr", "strrchr",
 +                                 "__xpg_basename", "dirname", "strcasecmp", "strncasecmp",
 +                                 "strstr", "strspn", "strcspn", "strpbrk", "strcpy", "strncpy", "strcat", "strncat",
 +                                 "strdup", "strndup", "strtok", "strtok_r", "fputs", "fgets",
-+                                 "qsort", "qsort_r", "bsearch",
++                                 "qsort", "qsort_r", "bsearch", "signal", "raise", "kill", "sleep", "pause",
 +                                 "fprintf", "vfprintf", "printf", "vprintf", "__ftl_printf", "sprintf", "vsprintf",
 +                                 "snprintf", "vsnprintf", "getdelim", "getline",
 +                                 "scanf", "__ftl_scanf", "vscanf", "fscanf", "vfscanf", "sscanf", "vsscanf"})

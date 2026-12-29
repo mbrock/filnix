@@ -558,11 +558,125 @@ int __pz_os_clock_gettime(int id, struct timespec *out, struct __pz_desc *d) {
     return status;
 }
 
-__sighandler_t __pz_os_signal(int sig, __sighandler_t h, struct __pz_desc *d, struct __pz_desc **result) {
-    // Native asynchronous callbacks cannot enter a checked frame.
-    *result = 0;
-    if (h != SIG_DFL && h != SIG_IGN) { errno = 95; return SIG_ERR; }
-    return signal(sig, h);
+// A native handler can interrupt the collector or a shadow store. It only
+// records a number. Checked callbacks run with ordinary roots and dispatch.
+static volatile int __pz_pending[65];
+static void __pz_note(int sig) { __pz_pending[sig] = 1; }
+
+static int __pz_install(int sig, int kind) {
+    // Only defer notification signals. In particular, never return from a
+    // synchronous fault to the instruction that caused it.
+    if (kind == 2 && sig != 10 && sig != 12 && sig != 14 && sig != 17) {
+        errno = 95;
+        return -1;
+    }
+    __sighandler_t old = signal(sig, kind == 2 ? __pz_note : kind ? SIG_IGN : SIG_DFL);
+    if (old == SIG_ERR) return -1;
+    if (kind != 2) __pz_pending[sig] = 0;
+    return old == SIG_DFL ? 0 : old == SIG_IGN ? 1 : 2;
+}
+
+static int __pz_take(void) {
+    for (int i = 1; i <= 64; ++i) {
+        if (!__pz_pending[i]) continue;
+        __pz_pending[i] = 0;
+        return i;
+    }
+    return 0;
+}
+
+static struct {
+    __sighandler_t handlers[65];
+    int busy;
+} __pz_signals;
+
+static void __pz_checked_deliver(void) {
+    if (__pz_signals.busy) return;
+    __pz_signals.busy = 1;
+    int saved = errno, sig;
+    while ((sig = __pz_take())) {
+        __sighandler_t h = __pz_signals.handlers[sig];
+        if (h != SIG_DFL && h != SIG_IGN) h(sig);
+    }
+    errno = saved;
+    __pz_signals.busy = 0;
+}
+
+__sighandler_t __pz_checked_signal(int sig, __sighandler_t h) {
+    __pz_checked_deliver();
+    if (h == SIG_ERR) { errno = 22; return SIG_ERR; }
+    int old = __pz_install(sig, h == SIG_DFL ? 0 : h == SIG_IGN ? 1 : 2);
+    if (old < 0) return SIG_ERR;
+    __sighandler_t prev = __pz_signals.handlers[sig];
+    __pz_signals.handlers[sig] = h;
+    return old == 0 ? SIG_DFL : old == 1 ? SIG_IGN : prev;
+}
+
+static int __pz_raise(int sig) { return raise(sig); }
+static int __pz_kill(int pid, int sig) { return kill(pid, sig); }
+static unsigned __pz_sleep(unsigned seconds) { return sleep(seconds); }
+
+int sigprocmask(int, const sigset_t *, sigset_t *);
+int sigsuspend(const sigset_t *);
+int __pz_os_fork(void) {
+    // Children inherit dispositions but start without pending signals.
+    sigset_t mask, old;
+    sigfillset(&mask);
+    if (sigprocmask(0, &mask, &old)) return -1;
+    int pid = fork();
+    if (!pid) for (int i = 1; i <= 64; ++i) __pz_pending[i] = 0;
+    sigprocmask(2, &old, 0);
+    return pid;
+}
+
+static int __pz_pause(void) {
+    // Block delivery between checking the flags and entering sigsuspend.
+    sigset_t mask, old;
+    sigfillset(&mask);
+    if (sigprocmask(0, &mask, &old)) return -1;
+    int i = 1;
+    while (i <= 64 && !__pz_pending[i]) ++i;
+    if (i > 64) sigsuspend(&old);
+    sigprocmask(2, &old, 0);
+    errno = 4;
+    return -1;
+}
+
+int __pz_checked_pause(void) {
+    int status = __pz_pause();
+    __pz_checked_deliver();
+    return status;
+}
+
+int __pz_checked_raise(int sig) {
+    int status = __pz_raise(sig);
+    __pz_checked_deliver();
+    return status;
+}
+
+int __pz_checked_kill(int pid, int sig) {
+    int status = __pz_kill(pid, sig);
+    __pz_checked_deliver();
+    return status;
+}
+
+unsigned __pz_checked_sleep(unsigned seconds) {
+    __pz_checked_deliver();
+    unsigned left = __pz_sleep(seconds);
+    __pz_checked_deliver();
+    return left;
+}
+
+int __pz_os_setvbuf(FILE *fp, char *buf, int mode, unsigned long size,
+                    struct __pz_desc *fd, struct __pz_desc *bd) {
+    if ((unsigned long)fp - 1 >= 256) __builtin_trap();
+    // FTLC uses the size hint but never retains the caller's buffer.
+    if (buf && size && mode == 0) __pz_output(bd, buf, size);
+    return setvbuf(fp, buf, mode, size);
+}
+
+void __pz_os_setbuf(FILE *fp, char *buf, struct __pz_desc *fd, struct __pz_desc *bd) {
+    __pz_os_setvbuf(fp, buf, buf ? 0 : 2, 8192, fd, bd);
 }
 
 FILE *__pz_os_tmpfile(struct __pz_desc **result) {

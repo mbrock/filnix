@@ -228,7 +228,8 @@ ftlc.overrideAttrs (
         test "$(cat output)" = atcat
         PZ_TEST=Abc mode=--pizlo-stress checked ${./posix.c} env-before env-end env-write env-name \
           link-target cwd-size stat-size clock-readonly pipe-size wait-size readlink-size fdopen-mode \
-          case-end time-size readlink-shadow missing-fcntl temp-readonly temp-name statat-size symlinkat-target
+          case-end time-size readlink-shadow missing-fcntl temp-readonly temp-name statat-size symlinkat-target \
+          forged-handler short-setvbuf bad-setbuf
         mode=--pizlo-stress checked ${./streams.c} partial-element read-past product-overflow \
           read-only bad-stream null-stream sprintf-overrun snprintf-overrun terminator \
           unterminated-path unterminated-mode bad-fgets inflated-capacity string-past stat-short stat-readonly
