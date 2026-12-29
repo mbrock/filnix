@@ -1,0 +1,38 @@
+<block id="b-2026-12-29-nested-scalar-calls" kind="milestone" actor="T-01a2bcf6-1e64-7455-8a0d-cf263d4874d1" created="2026-12-29T02:04:29Z">
+  <title>Nanofil proves that nested calls return to the right caller</title>
+  <about path="nanofil/rocq/backend/SelectFamilies.v" symbol="chain_correct"/>
+  <about path="nanofil/rocq/backend/SelectInvoke.v" symbol="invoke_segment"/>
+  <tag name="formal"/>
+  <tag name="nanofil"/>
+  <p>When <code>inner</code> returns, two callers are waiting for the same integer. The processor must resume <code>middle</code> first. Only when <code>middle</code> returns can <code>outer</code> pick up its result.</p>
+  <p>Other modules can call <code>middle</code>, but only this module can call <code>inner</code>. Here are the three functions in Rocq’s notation for the checked IR:</p>
+  <pre lang="rocq">IFunc ir_fn{ "export" "outer"(W %"x") -> (RClass W) {
+  @"entry": call %"y" : W = $"middle"(W %"x") => ret %"y"
+} };
+IFunc ir_fn{ "export" "middle"(W %"x") -> (RClass W) {
+  @"entry": call %"y" : W = $"inner"(W %"x") => ret %"y"
+} };
+IFunc ir_fn{ "local" "inner"(W %"x") -> (RClass W) {
+  @"entry": => ret %"x"
+} }</pre>
+  <p>The compiler emits these instructions for the call in <code>outer</code>:</p>
+  <pre lang="asm">movl %r10d, %edx
+movq -8(%rbp), %rdi
+xorl %esi, %esi
+call pizlonatedFIP135_middle
+testb $1, %al
+jnz .Louter..exc
+movl %edx, %r10d</pre>
+  <p>The private call in <code>middle</code> skips the instruction that clears ESI:</p>
+  <pre lang="asm">movl %r10d, %edx
+movq -8(%rbp), %rdi
+call .Linner..direct
+testb $1, %al
+jnz .Lmiddle..exc
+movl %edx, %r10d</pre>
+  <p>Where does the caller find its result? The IR has already assigned it to <code>y</code> when the processor resumes at the test of AL. The processor still has to check for an exception and move the result from EDX into R10D. The proof records which move each caller still owes.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>Under the caller and runtime contracts, <code>SelectFamilies.chain_correct</code> proves that the emitted AMD64 attempts only permitted memory accesses and that its outcomes agree with the IR. The proof does not promise termination.</p>
+  </claim>
+  <p>The call rule covers direct calls within one module. Each call passes one W or L argument and returns a scalar in a register. The caller needs an aligned stack frame without local objects. No <code>Loc</code> instruction may immediately follow the call. The private entry shim may contain only a label.</p>
+</block>
