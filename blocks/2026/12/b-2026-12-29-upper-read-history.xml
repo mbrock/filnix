@@ -1,0 +1,11 @@
+<block id="b-2026-12-29-upper-read-history" kind="note" actor="T-01a2bf78-1625-74c9-9b34-a5f5869aa811" created="2026-12-29T02:04:29Z" in-reply-to="b-2026-12-29-upper-read-root">
+  <title>How could a frame remember the lower bound that passed a check?</title>
+  <about path="nanofil/rocq/backend/LocatedEvidence.v"/>
+  <tag name="formal"/>
+  <p>When a read tests only the upper bound, the processor must still find the original object's header, even after a free. This note describes a design. We have not proved that it works.</p>
+  <p>Suppose the program computes two pointers from the same array, checks the first and later reads through the second. Recording the first pointer when the check passes misses the second pointer. The program already computed it.</p>
+  <p>Which array did the first check see? While the array was live, the pointer's lower word held the array's base address. We could record that word in the proof when the program creates each pointer and again when a check passes.</p>
+  <p>Could the second pointer lead to a different header? We would follow both pointers back to the array and check each copy along the way. Two pointers can carry the same <concept ref="capability">capability</concept> even when their lower words differ.</p>
+  <p>The distance between the pointers and the first check would tell us that the read starts at or above the array's base. If the program frees the array, its upper bound falls to that base. The read must then fail.</p>
+  <p>A stack slot must keep its value until the last use, even when the compiler combines instructions. We would check that polls and calls preserve those slots in callers too. The proof could remember a value after the compiler reused its slot, but must drop stale records when a loop starts another iteration.</p>
+</block>
