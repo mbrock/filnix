@@ -10,10 +10,10 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Machine Amd64Pro
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Lemma instruction_window w md os {rt} (a : addresses rt (output_lines os)) ge x c l pc u ord eb k op :
+Lemma instruction_window w md os {rt} (a : addresses rt (output_lines os)) ge {sites} x c l pc u ord eb k op :
   let last := (start os x + length (emitted x))%nat in
   force_pieces (module_code_allocated md) = Some os -> action x = Instruction ord eb k op ->
-  resumes os md x = [] -> site os md x l pc -> inv w md os a ge c l pc u ->
+  resumes os md x = [] -> site os md x l pc -> inv_with w md os a ge sites [] c l pc u ->
   exists entry st locals cs b pre g post extra rest m fuel,
     pc = start os x /\ l = at_inst (fn x) st locals cs (b_label b) (source g ++ extra ++ rest) (b_jump b) m fuel /\
     frame_ready l /\ active_frame w md os a c entry l u /\

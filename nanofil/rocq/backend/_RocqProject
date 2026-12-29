@@ -1228,6 +1228,8 @@ SelectLocalAccessRun.v
 SelectLocalExample.v
 SelectTouch.v
 SelectTouchExample.v
+SelectNullLoad.v
+SelectNullExample.v
 SelectColdEntry.v
 SelectHelper.v
 SelectCold.v

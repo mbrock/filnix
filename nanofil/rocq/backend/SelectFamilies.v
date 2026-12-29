@@ -16,7 +16,7 @@ From Backend Require Import SelectIdentity.
 From Backend Require Import SelectEndLocals SelectTrack SelectRouting.
 From Backend Require SelectFileExit.
 From Backend Require SelectMapActive SelectMapLocal SelectMapEntry SelectMapFlow SelectMapKeep SelectAuxEntry SelectAuxRow.
-From Backend Require SelectLocalRun SelectLocalForm SelectLocalAccessRun SelectTouch.
+From Backend Require SelectLocalRun SelectLocalForm SelectLocalAccessRun SelectTouch SelectNullLoad.
 From Backend Require SelectLocalStart SelectLocalJump SelectLocalInit SelectRuntime SelectGate SelectSegmentsExample SelectPacket SelectCall SelectFlight SelectAdjust LocatedCuts SelectLocal.
 From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCount SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectDivide SelectFloat SelectTruncate
   SelectTyped SelectBranch SelectGoto SelectPhi SelectLoadForm SelectLoad SelectStoreForm SelectStore SelectCasForm SelectCas SelectSpan SelectUnsigned SelectRestore SelectFence SelectUnreachable.
@@ -442,7 +442,7 @@ Definition family (md : Syntax.module) x := fam_entry x || fam_body x || fam_ret
   SelectUnreachable.fam_unreachable x || fam_fused x ||
   SelectPair.fam_pair checked_edge x || SelectLoadForm.fam_load x || SelectPointerForm.fam_pointer_load x || SelectStoreForm.fam_store x ||
   SelectCasForm.fam_cas x ||
-  SelectTouch.fam_touch x || SelectLocalInit.fam_local x || SelectLocalForm.fam_local_access x ||
+  SelectNullLoad.fam_null_load x || SelectTouch.fam_touch x || SelectLocalInit.fam_local x || SelectLocalForm.fam_local_access x ||
   SelectClearForm.fam_clear x || SelectClearForm.fam_variable x || SelectForwardForm.fam_forward x ||
   SelectPollStep.accepts x || fam_call md x || fam_outside md x || fam_free md x || fam_variadic md x || fam_fast md x || fam_dynamic md x ||
   SelectGetterForm.fam_get md x || SelectAllocForm.fam_alloc x ||
@@ -3514,7 +3514,7 @@ Definition ordinary_tests : list (plan_item -> bool) :=
    SelectRestore.fam_restore; SelectFence.fam_fence; SelectUnreachable.fam_unreachable;
    fam_fused; SelectPair.fam_pair checked_edge; SelectLoadForm.fam_load;
    SelectPointerForm.fam_pointer_load; SelectStoreForm.fam_store; SelectCasForm.fam_cas;
-   SelectTouch.fam_touch; SelectLocalInit.fam_local; SelectLocalForm.fam_local_access;
+   SelectNullLoad.fam_null_load; SelectTouch.fam_touch; SelectLocalInit.fam_local; SelectLocalForm.fam_local_access;
    SelectClearForm.fam_clear; SelectClearForm.fam_variable;
    SelectForwardForm.fam_forward; SelectPollStep.accepts; fam_call md; fam_outside md;
    fam_free md; fam_variadic md; fam_fast md; SelectGetterForm.fam_get md;
@@ -3681,6 +3681,7 @@ Proof.
         (fun y Y => origin_address y "c" Y (or_introl eq_refl)) x c l pc u H Site Cut Machine Inv).
     + exact (SelectStore.store_run w md os a ge hs (SelectFileExit.failure OutsideStep w ge) Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectCas.cas_run w md os a ge hs (SelectFileExit.failure OutsideStep w ge) Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
+    + exact (SelectNullLoad.run_null_load_by (SelectFileExit.failure OutsideStep w ge) w md os a ge (FileRun a hs) Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectTouch.run_touch (SelectFileExit.failure OutsideStep w ge) w md os a ge hs Honest Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectLocalRun.run_local w md os a ge hs Built Origins x c l pc u H Site Cut Machine Inv).
     + exact (SelectLocalAccessRun.run_local_access w md os a ge hs Built Unique Typed Origins x c l pc u H Site Cut Machine Inv).
