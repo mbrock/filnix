@@ -19,7 +19,7 @@
     because heap [[alloc|allocation]] depends on the [[fresh]] base
     address chosen by the runtime. *)
 
-From Stdlib Require Import String ZArith List Bool.
+From Stdlib Require Import String ZArith List Bool Lia.
 From Nanofil Require Import Term Ieee Syntax Values Memory.
 Import ListNotations.
 Open Scope Z_scope.
@@ -567,12 +567,9 @@ Definition float_convert (o : op) (k : class) (x : Z) : option Z :=
   | _, _ => None
   end.
 
-(** Given a source IEEE format, target signedness, target integer class,
-    and floating-point bit pattern, [float_integer] truncates the
-    floating-point number toward zero. If the number is finite and fits
-    within the signed or unsigned range of the target class, it returns
-    the wrapped integer word; otherwise it reports `float_conversion`
-    undefined behavior via [OpUB]. *)
+(** Extended precision still uses the original partial conversion.
+    [float_integer] reports [OpUB] for a nonfinite input or an integer
+    that falls outside the destination range after truncation. *)
 Definition float_integer (from : fmt) (sg : signedness) (k : class) (x : Z) (m0 : mem)
   : option op_out :=
   let* m := modulus k in
@@ -585,6 +582,32 @@ Definition float_integer (from : fmt) (sg : signedness) (k : class) (x : Z) (m0 
               else Some (OpUB (TAtom "float_conversion"))
   | None => Some (OpUB (TAtom "float_conversion"))
   end.
+
+(** SSE truncates toward zero. When the signed result does not fit,
+    the instruction sets just the sign bit, whose value is half the
+    modulus of the instruction's destination. *)
+Definition signed_truncation (h : Z) (n : option Z) : Z :=
+  match n with
+  | Some i => if (-h <=? i) && (i <? h) then i else h
+  | None => h end.
+
+(** The emitter converts an unsigned word through a signed long.
+    For an unsigned long it subtracts 2^63 above the threshold and
+    flips bit 63 after conversion. The subtraction is exact up to
+    2^64. Larger inputs still overflow after subtraction. Positive
+    infinity takes that path too, while NaNs and negative infinity
+    take the ordinary signed path. The caller wraps the final sum. *)
+Definition sse_integer (from : fmt) (sg : signedness) (k : class) (x m : Z) : Z :=
+  let n := ieee_to_int from x in
+  let h := 2^63 in
+  match sg, k with
+  | Signed, _ => signed_truncation (m / 2) n
+  | Unsigned, L =>
+      match n with
+      | Some i => if h <=? i then signed_truncation h (Some (i - h)) + h
+                  else signed_truncation h n
+      | None => if x =? infinity from 0 then 0 else h end
+  | Unsigned, _ => signed_truncation h n end.
 
 (** Given an integer source class, signedness, and bit pattern,
     [integer_source] reads the integer as signed or unsigned before
@@ -731,10 +754,41 @@ Definition op_res (o : op) (k : class) (xs : list word) (m : mem) : option op_ou
       let* r := float_convert o k x in Some (OpRes (RVal (WInt r)) m)
   | FloatToInt fk sg, _, [WInt x] =>
       let* from := fmt_of fk in
-      float_integer from sg k x m
+      match from with
+      | FmtX => float_integer from sg k x m
+      | FmtS | FmtD => let* mk := modulus k in
+          Some (OpRes (RVal (WInt (sse_integer from sg k x mk mod mk))) m)
+      end
   | IntToFloat ik sg, Some f, [WInt x] =>
       let* n := integer_source ik sg x in Some (OpRes (RVal (WInt (ieee_from_int f n))) m)
   | Cast, _, [WInt x] => Some (OpRes (RVal (WInt x)) m)
   | VaArg, _, [WPtr p] => let* rm := va_arg_res k p m in Some (OpRes (fst rm) (snd rm))
   | _, _, _ => op_res_int o k xs m
   end.
+
+(** Every Single or Double conversion that previously returned a
+    value still returns the same bits and the same memory. *)
+Lemma float_to_int_agrees fk from sg k x m r :
+  (fk = Single \/ fk = Double) -> fmt_of fk = Some from -> (k = W \/ k = L) ->
+  float_integer from sg k x m = Some (OpRes r m) ->
+  op_res (FloatToInt fk sg) k [WInt x] m = Some (OpRes r m).
+Proof.
+  intros F Format K Old.
+  assert (Result : forall mk, modulus k = Some mk ->
+    RVal (WInt (sse_integer from sg k x mk mod mk)) = r).
+  { intros mk M. unfold float_integer in Old. rewrite M in Old.
+    unfold sse_integer. destruct (ieee_to_int from x) as [n|]; [|destruct sg; discriminate].
+    destruct sg; cbn beta iota zeta in Old;
+      match type of Old with context [if ?b then _ else _] => destruct b eqn:B end;
+      try discriminate; injection Old as <-; apply andb_true_iff in B as [Lo Hi];
+      apply Z.leb_le in Lo,Hi; unfold signed_truncation.
+    - rewrite (proj2 (Z.leb_le _ _) Lo), (proj2 (Z.ltb_lt n (mk/2)) ltac:(lia)). reflexivity.
+    - destruct K as [->| ->]; injection M as <-; cbn in Hi;
+        repeat match goal with
+        | |- context [if ?b && ?c then _ else _] => replace (b && c) with true by
+            (symmetry; apply andb_true_iff; split; [apply Z.leb_le|apply Z.ltb_lt]; lia)
+        | |- context [if ?a <=? ?b then _ else _] => destruct (Z.leb_spec a b)
+        end; try replace (n - 2^63 + 2^63) with n by lia; reflexivity. }
+  destruct F as [->| ->]; injection Format as <-; destruct K as [->| ->];
+    cbn [op_res fmt_of modulus]; now rewrite (Result _ eq_refl).
+Qed.

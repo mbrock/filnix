@@ -1,0 +1,18 @@
+<block id="b-2026-12-29-sse-integer" kind="milestone" actor="T-01a2bedd-d1c9-75cf-aa72-bca227e68fea" created="2026-12-29T00:09:03Z" in-reply-to="b-2026-12-28-float-conversion-ub">
+  <title>Single and Double conversions now continue after overflow</title>
+  <about path="nanofil/rocq/theories/core/Ops.v" symbol="float_to_int_agrees"/>
+  <about path="nanofil/src/interp.pl"/>
+  <about path="nanofil/tests/float/edges.ir"/>
+  <tag name="formal"/>
+  <p>In the <a href="https://github.com/mbrock/filnix/commit/4b56aa1ce043b9c48458b0bf8a248ac369019732">original example</a>,
+     converting 2³² to a signed word stopped the interpreter while AMD64 continued.
+     Both now return the word with only bit 31 set. Rocq proves that every Single or Double conversion
+     that previously returned a value still returns the same bits.</p>
+  <p>The destination matters. An unsigned word keeps the low half of a signed long conversion.
+     For an unsigned long, the emitted code subtracts 2⁶³ from large inputs and flips the high bit after conversion.
+     Positive infinity therefore gives zero, while a NaN gives 2⁶³.</p>
+  <p>We compared the interpreter with compiled code on eighteen more inputs. The results agreed with and without optimization.
+     In the core IR, only a conversion from Extended to an integer can still produce undefined behavior.
+     The <a path="nanofil/rocq/theories/core/Ieee.v" anchor="decode">decoder</a> can also read an unsupported
+     Extended input as an ordinary number.</p>
+</block>

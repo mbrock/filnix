@@ -507,9 +507,9 @@ These are formal.md's early decisions as they turned out in the code:
   `generic_word` reads its address. This is a defaulty case at the
   interface, and Campaign 3's well-classedness invariant will have to
   exclude it or state it.
-- **`ub` cannot occur in the core subset.** Fil-C's total division
-  makes integer arithmetic defined everywhere, so the only sources of
-  `ub(Why)` are float conversions and plain mode.
+- **Only conversion from Extended to an integer can produce `UB` in the core.**
+  Single and Double conversions return the bits that AMD64 produces.
+  The interpreter also reports `ub(Why)` for invalid memory accesses in plain mode.
 - **Phis read the entry environment.** `phis_env/6` binds every phi
   from the environment as it was on entry, which the model states by
   passing the old environment explicitly.

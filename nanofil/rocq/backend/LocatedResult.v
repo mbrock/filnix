@@ -176,6 +176,9 @@ Proof.
     inversion H; subst; eapply va_form; eassumption end].
   all: try solve [inversion H; subst; match goal with |- form _ (WInt (float_compare ?c ?f ?a ?b)) =>
     pose proof (comparison_range c f a b); destruct k, k0; try discriminate OK; cbn [form]; lia end].
+  all: try solve [match goal with E : modulus ?dest = Some _ |- _ =>
+    destruct dest; try discriminate OK; injection E as <-; inversion H; subst;
+    cbn [form]; apply Z.mod_pos_bound; lia end].
   all: try solve [destruct k; try discriminate OK; unfold float_integer, modulus in H;
     cbv beta iota zeta in H; cases H; inversion H; subst; cbn [form]; apply Z.mod_pos_bound; lia].
   all: try solve [inversion H; subst; destruct k; try discriminate C; injection C as <-; inversion A; subst; assumption].

@@ -17,4 +17,4 @@ An outcome is how a run ends: a return, `unreachable`, undefined behaviour, a [[
 
 `unchecked` is the one a valid module never reaches ([[soundness]], [valid_no_unchecked]). Campaign 7 sorts the others into panics and not: [formal.md, What counts as a panic](../formal.md#what-counts-as-a-panic).
 
-The subtlety: in the model `UB` comes only from an invalid float-to-integer conversion; plain mode's `ub(out_of_bounds(A, Size))` is outside the subset.
+Only an invalid conversion from Extended to an integer produces `UB` in the model. Plain mode's `ub(out_of_bounds(A, Size))` is outside the subset.

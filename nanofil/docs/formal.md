@@ -698,7 +698,7 @@ the property sorts every way a run can end:
 | `exit`, `abort` | external calls (Campaign 4) | not a panic | the program chose to stop |
 | `Ret`, `Rets`, `RetVoid` | `ret(V)`, `rets(Xs)`, `ret` | not a panic | |
 | a run that never ends, or `OutOfFuel` | `out_of_fuel` | not a panic | the property speaks of every state a run reaches, so divergence is allowed and fuel plays no part |
-| `UB r` | `ub(float_conversion)` | ruled out | the model gives no continuation after it, so nothing can be proved about what follows |
+| `UB r` | `ub(float_conversion)` | ruled out | only an invalid conversion from Extended to an integer produces this outcome; the model gives no continuation after it |
 | `Unreachable` | `unreachable` | ruled out | natively a crash (`ud2`), not a Fil-C check, and never a correct program's ending |
 | stuck | instantiation error | ruled out | the run left the model: an external call with no contract, or code outside the subset |
 

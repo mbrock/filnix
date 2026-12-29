@@ -79,7 +79,7 @@ filcc `-O1`, which behaved as `-O2` on every probe below.
 | `clz(0)`, `ctz(0)` | `__builtin_clz(0)` | 32 | 32 | KillUB clears the intrinsics' zero-is-poison flag | 32 (the width) |
 | strict aliasing (6.5p7) | `tbaa`: `*i = 1; *f = 2.0f; return *i;` | 0x40000000 | 0x40000000 | `!tbaa` dropped; memory is bytes | bytes: same |
 | uninitialized automatic (6.7.9p10, 6.3.2.1p2) | `uninit`: `int x; if (c) x = 5; return x;`, `c = 0` | 0 | **5** | allocations are zeroed, but SROA makes `x` an SSA `undef` before pizlonation, and the select folds | 0: interpreter zeroes allocations; `promote` starts slots at `initial_zero` |
-| out-of-range float to int (6.3.1.4p1) | `fp`: `(int)1e20` | `INT_MIN` | `INT_MIN` | `cvttsd2si`'s indefinite value; LLVM poison | interpreter `ub(float_conversion)`; native `INT_MIN` |
+| out-of-range float to int (6.3.1.4p1) | `fp`: `(int)1e20` | `INT_MIN` | `INT_MIN` | `cvttsd2si`'s indefinite value; LLVM poison | `INT_MIN` in the interpreter and native code |
 | `__builtin_unreachable` reached | `unreach` | panic | **returns 7** | `unreachable` exploited before pizlonation | `unreachable`: interpreter outcome; native Fil-C panic, as clang `-O0` |
 | out of bounds after wrap | `wrap-idx`: `j = i + 1` with `i = INT_MAX`, then `g[j]` | panic `ptr < lower` | panic | the wrapped index is checked | panic |
 | null dereference, then a null test | `null` | panic | panic | `nonnull` dropped; the check is on the access | panic |
@@ -110,8 +110,9 @@ pedantic clang rejects it.
 nanofil's IR has no poison, `undef` or UB flags. Integer operations
 wrap at their class width, shift counts are masked as on x86, and
 division is total, as Fil-C's is since deluge: `x / 0` and `x % 0` are
-0, and `MIN / -1` wraps to `MIN` with remainder 0. Only an invalid float
-to integer conversion is undefined in the interpreter.
+0, and `MIN / -1` wraps to `MIN` with remainder 0. Single and Double
+conversions follow the [AMD64 instructions](float.md#semantics). Only an
+invalid conversion from Extended to an integer remains undefined in the core IR.
 Memory is bytes, with no type-based aliasing. Allocations start zeroed.
 This is Fil-C's behaviour at `-O0`, and it is what KillUB makes of the
 source's UB. Where Fil-C's later optimizations still exploit LLVM's own

@@ -707,25 +707,37 @@ test(float_validator) :-
     ],
                   "unknown instruction cmp(sle,s)").
 
-% Native conversion instructions return an indefinite integer for invalid
-% input; the C-like IR must report UB instead, not silently accept it.
-test(float_conversion_ub) :-
+% A signed overflow sets the sign bit. Unsigned words keep the low
+% half of a signed long. Unsigned longs toggle the high bit for large
+% positive inputs but not for NaNs or negative infinity.
+test(float_conversion) :-
     file_module('../tests/float/edges.ir', M),
-    forall(member(Fn-Bits, [si_w-2143289345, si_w-2139095040,
-                            si_w-1325400064, si_w-3472883713,
-                            ui_w-1333788672, ui_w-3212836864,
-                            si_l-1593835520, si_l-3741319169,
-                            ui_l-1602224128, ui_l-3212836864,
-                            di_w-9221120237041090561,
-                            di_w-4746794007248502784,
-                            di_w-13970166044107472896,
-                            du_w-4751297606875873280,
-                            du_w-13830554455654793216,
-                            di_l-4890909195324358656,
-                            di_l-14114281232179134465,
-                            du_l-4895412794951729152,
-                            du_l-13830554455654793216]),
-           module_fn_args_outcome(M, Fn, [Bits], ub(float_conversion))).
+    W is 1 << 31, L is 1 << 63,
+    forall(member(Fn-Bits-R, [si_w-2143289345-W, si_w-2139095040-W,
+                              si_w-1325400064-W, si_w-3472883713-W,
+                              ui_w-1333788672-0, ui_w-3212836864-4294967295,
+                              si_l-1593835520-L, si_l-3741319169-L,
+                              ui_l-1602224128-0, ui_l-3212836864-18446744073709551615,
+                              di_w-9221120237041090561-W,
+                              di_w-4746794007248502784-W,
+                              di_w-13970166044107472896-W,
+                              du_w-4751297606875873280-0,
+                              du_w-13830554455654793216-4294967295,
+                              di_l-4890909195324358656-L,
+                              di_l-14114281232179134465-L,
+                              du_l-4895412794951729152-0,
+                              du_l-9218868437227405312-0,
+                              du_l-9221120237041090561-L,
+                              du_l-18442240474082181120-L,
+                              du_l-13830554455654793216-18446744073709551615]),
+           module_fn_args_outcome(M, Fn, [Bits], ret(R))).
+
+test(extended_conversion_ub) :-
+    ir_module([func(f, local, w, [], [block(start, [], [
+        let(tmp(x), x, sltof, [const(4294967296)]),
+        let(tmp(y), w, xtosi, [tmp(x)])
+    ], ret(tmp(y)))])], M),
+    module_fn_args_outcome(M, f, [], ub(float_conversion)).
 
 test(float_unknown_is_incomplete) :-
     ir_module([

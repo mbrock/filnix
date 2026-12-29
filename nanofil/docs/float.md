@@ -83,8 +83,14 @@ compares exactly against native code:
 - Round to nearest even; no traps; subnormals are not flushed.
 - NaN results: x86's rules (the first NaN operand, quieted, else the
   default NaN with the sign bit set: 0xFFC00000 / 0xFFF8000000000000).
-- `stosi`/`dtosi`/`stoui`/`dtoui` of a NaN or out-of-range value is
-  undefined behaviour (`ub(float_conversion)`), as in C.
+- `stosi` and `dtosi` truncate toward zero. If the result does not fit,
+  or the input is a NaN or infinity, only the sign bit is set.
+- `stoui` and `dtoui` use a signed 64-bit conversion. A `w` result
+  keeps its low 32 bits. For `l`, inputs at or above 2^63 first lose
+  2^63, then the conversion flips bit 63 of the result. Positive
+  infinity and inputs at or above 2^64 therefore give zero. NaNs and
+  negative infinity give 2^63. Negative finite inputs use the signed
+  conversion directly, so −1 gives all ones.
 - Float arithmetic is concrete only: an unknown float operand raises an
   instantiation error (incomplete, never wrong), like an unknown address.
 - Arithmetic is exact on both hosts: do it in integers (a small
@@ -157,7 +163,7 @@ semantics allow:
   (10 bytes; the frontend pads with `zero(6)`).
 - **Conversions:** `ext(s)` and `ext(d)` to x (exact), `truncx` from x
   to s or d (rounded), `xtosi`/`xtoui` to w or l (truncated toward zero;
-  out of range is `ub(float_conversion)`), and `swtof uwtof sltof
+  a nonfinite input or an out-of-range integer gives `ub(float_conversion)`), and `swtof uwtof sltof
   ultof` to x (exact for every 64-bit integer).
 - **Interpreter:** ieee.pl has the x format with its explicit integer
   bit; results round to nearest even with full 64-bit precision, the

@@ -9,7 +9,7 @@
     elimination in [Simplify]: every operation accepted by [Simplify.pure_op]
     never traps, never faults as unchecked, never allocates, and never reads or
     modifies memory, returning either an immediate value or, exclusively for
-    floating-point-to-integer conversions, undefined behavior. *)
+    conversions from Extended to an integer, undefined behavior. *)
 
 From Stdlib Require Import String ZArith List Bool Lia.
 From Nanofil Require Import Term Syntax Values Memory Ops Semantics.
@@ -828,7 +828,7 @@ Qed.
 
 (** Every pure operation evaluated through [Nanofil.Ops.op_res] leaves memory
     unchanged and never traps, faults as unchecked, or allocates. Only
-    [FloatToInt] can report undefined behavior via [OpUB]. *)
+    [FloatToInt] from Extended can report undefined behavior via [OpUB]. *)
 Theorem pure_op_no_trap_no_mem : forall op o k xs m out,
   Simplify.pure_op op = true ->
   opt_op op = Some o ->
@@ -942,7 +942,8 @@ Proof.
       destruct (Ops.fmt_of k0) as [from|]; try discriminate Hres;
       unfold Ops.float_integer in Hres;
       destruct (Syntax.modulus k) as [mk|]; try discriminate Hres;
-      destruct sg; destruct (Ieee.ieee_to_int from n) as [z|];
+      destruct from; try discriminate Hres; try (injection Hres as <-; left; eexists; reflexivity);
+      destruct sg; destruct (Ieee.ieee_to_int Ieee.FmtX n) as [z|];
       try (injection Hres as <-; right; exists k0, Signed, (TAtom "float_conversion"); split; reflexivity);
       try (injection Hres as <-; right; exists k0, Unsigned, (TAtom "float_conversion"); split; reflexivity);
       try (destruct ((- (mk / 2) <=? z) && (z <=? mk / 2 - 1));
@@ -1017,7 +1018,7 @@ Proof.
       destruct (Ops.fmt_of k0) as [from|]; try discriminate Hres;
       unfold Ops.float_integer in *;
       destruct (Syntax.modulus k) as [mk|]; try discriminate Hres;
-      destruct sg, (Ieee.ieee_to_int from n); try congruence;
+      destruct from; try congruence; destruct sg, (Ieee.ieee_to_int Ieee.FmtX n); try congruence;
       try (destruct ((- (mk / 2) <=? z) && (z <=? mk / 2 - 1)); congruence);
       try (destruct ((0 <=? z) && (z <=? mk - 1)); congruence).
   - destruct (Ops.fmt_of k) as [f|], xs as [|[n| |][|]]; try discriminate Hres;

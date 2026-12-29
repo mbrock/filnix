@@ -23,7 +23,7 @@
     | `ret` | returned from a void function |
     | `data([X1, ...])` | a `data` function (zreturn) returned these words, each an integer or `ptr(Addr, Cap)` |
     | `unreachable` | executed `unreachable` |
-    | `ub(Reason)` | undefined behaviour: `float_conversion` (an invalid float-to-integer conversion), or in plain mode `out_of_bounds(A, Size)`, a memory access outside every live allocation |
+    | `ub(Reason)` | undefined behaviour: `float_conversion` (an invalid conversion from extended precision to an integer), or in plain mode `out_of_bounds(A, Size)`, a memory access outside every live allocation |
     | `trap(Reason)` | a Fil-C check failed (filc mode only): `null_capability`, `out_of_bounds`, `misaligned`, `readonly`, `not_a_function`, `argument_size`, `return_size`, `invalid_free`, `double_free` |
     | `unchecked(Reason)` | a raw access (checked stage, ir.pl) that its capability does not allow: a check is missing or too weak, which only a broken pass produces. It is neither ub nor a trap, so it refines nothing. |
     | `out_of_fuel` | executed Fuel blocks without finishing |
@@ -1062,11 +1062,28 @@ integer_source(ultof, X, X).
 float_integer(Op, K, X, Res) :-
     float_source(Op, From, Sign),
     modulus(K, M),
+    ( From == x -> extended_integer(Sign, X, M, Res)
+    ; sse_integer(From, Sign, K, X, M, V), R is V mod M, Res = val(R) ).
+
+extended_integer(Sign, X, M, Res) :-
     ( Sign == signed -> Min is -(M // 2), Max is M // 2 - 1
     ; Min = 0, Max is M - 1 ),
-    ( ieee_to_int(From, X, N), N >= Min, N =< Max
+    ( ieee_to_int(x, X, N), N >= Min, N =< Max
     -> R is N mod M, Res = val(R)
     ; Res = ub(float_conversion) ).
+
+% Unsigned conversions use a signed 64-bit instruction. At or above
+% 2^63 the long conversion subtracts that bias and flips the high bit.
+% Of the nonfinite inputs only positive infinity takes this branch.
+sse_integer(From, Sign, K, X, M, V) :-
+    ( Sign == signed -> H is M // 2 ; H is 1 << 63 ),
+    ( ieee_to_int(From, X, N) ->
+        ( Sign == unsigned, K == l, N >= H ->
+            ( N < 2 * H -> V = N ; V = 0 )
+        ; N >= -H, N < H -> V = N
+        ; V = H )
+    ; Sign == unsigned, K == l, ieee_compare(From, gt, X, 0, 1) -> V = 0
+    ; V = H ).
 
 float_source(stosi, s, signed). float_source(stoui, s, unsigned).
 float_source(dtosi, d, signed). float_source(dtoui, d, unsigned).
