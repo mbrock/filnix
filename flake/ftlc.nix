@@ -12,6 +12,8 @@ import nixpkgs {
     { buildPackages, baseStdenv }:
     baseStdenv.override {
       cc = buildPackages.wrapCCWith {
+        # lib.getExe stdenv.cc must find the unprefixed driver as well.
+        name = "ftlc";
         cc = buildPackages.callPackage ../packages/ftlc.nix { } // {
           hardeningUnsupportedFlags = [
             "strictflexarrays1"
