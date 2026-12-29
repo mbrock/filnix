@@ -206,10 +206,12 @@ ftlc.overrideAttrs (
       patch -p1 < ${./sqlite.patch}
       ${final.finalPackage}/bin/ftlc --pizlo-object "''${threaded[@]}" -o threaded.o
       ${final.finalPackage}/bin/ftlc-ptr-link fugc threaded.o "$out/libexec/fugc/threaded-query"
-      timeout 60 "$out/libexec/native/threaded-query" > plain-threads
-      FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 60 "$out/libexec/fugc/threaded-query" > checked-threads
-      grep -Fx 40000 plain-threads
-      cmp plain-threads checked-threads
+      for mode in "" independent; do
+        timeout 60 "$out/libexec/native/threaded-query" $mode > plain-threads
+        FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 60 "$out/libexec/fugc/threaded-query" $mode > checked-threads
+        grep -Fx 40000 plain-threads
+        cmp plain-threads checked-threads
+      done
       ${final.finalPackage}/bin/ftlc --pizlo-stack "''${sources[@]}" -o "$out/bin/query"
       ${final.finalPackage}/bin/ftlc --pizlo-object "''${sources[@]}" -o query.o
       ${final.finalPackage}/bin/ftlc-ptr-link small query.o "$out/libexec/small/query"
@@ -728,13 +730,18 @@ ftlc.overrideAttrs (
         "$out/bin/ftlc-ptr-link" fugc threads.o threads
         FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 30 ./threads
         args=()
-        for fault in worker-overrun freed-result expired-errno atomic-overrun revoked-read free-errno; do
+        for fault in worker-overrun freed-result expired-errno atomic-overrun revoked-read free-errno revoked-loop; do
           args+=(x)
           status=0
           FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 10 ./threads "''${args[@]}" || status=$?
           test "$status" = 132 || { echo "$fault: expected SIGILL, got $status" >&2; exit 1; }
         done
       done
+
+      "$out/bin/ftlc" --pizlo-object -O3 ${./parallel.c} -o parallel.o
+      "$out/bin/ftlc-ptr-link" fugc parallel.o parallel
+      FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 30 ./parallel 4 > checksum
+      grep -Fx 3994369450 checksum
 
       # Verify one --pizlo-object ELF links and runs identically on small and FUGC.
       FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 30 ${final.passthru.boxes}/bin/boxes

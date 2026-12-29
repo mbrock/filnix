@@ -12,9 +12,21 @@ struct shared {
     int sum;
     atomic_int ready, count;
     _Atomic(int *) published;
+    unsigned char lanes[8];
 };
 static int fault;
 static int fds[2];
+static atomic_int started;
+
+static void *scan(void *arg) {
+    unsigned *p = arg;
+    atomic_store(&started, 1);
+    unsigned k = 0;
+    do {
+        k = ++p[k & 7];
+    } while (k != 0);
+    return p;
+}
 
 static void *send_byte(void *arg) {
     if (fault == 6) free(arg);
@@ -36,6 +48,13 @@ static void *worker(void *arg) {
     if (fault == 7) free(&errno);
     atomic_store_explicit(&s->published, p + 2, memory_order_release);
     while (atomic_load_explicit(&s->ready, memory_order_acquire) != 4) {}
+    // Each worker owns two bytes, but all eight share one shadow word.
+    int *live = p + 2;
+    for (unsigned i = 0; i < 100000; ++i) {
+        if (i == 50000u + id) break;
+        ++s->lanes[2 * (id - 1) + (i & 1)];
+    }
+    if (*live != id) abort();
     for (int i = 0; i < 500; ++i) {
         if (pthread_mutex_lock(&s->lock)) abort();
         if (!i) __ftlc_collect();
@@ -59,6 +78,15 @@ int main(int argc, char **argv) {
     close(fds[0]);
     close(fds[1]);
     free(buf);
+    if (fault == 8) {
+        unsigned *p = calloc(8, sizeof *p);
+        if (pthread_create(&sender, 0, scan, p)) abort();
+        while (!atomic_load(&started)) {}
+        free(p);
+        __ftlc_collect();
+        pthread_join(sender, 0);
+        abort();
+    }
     errno = 77;
     for (int round = 0; round < 3; ++round) {
         struct shared *s = calloc(1, sizeof *s);
@@ -75,6 +103,9 @@ int main(int argc, char **argv) {
             __ftlc_collect();
             int *p = results[i];
             seen |= 1 << *p;
+            unsigned char *lane = s->lanes + 2 * (*p - 1);
+            if (lane[0] != (unsigned char)((50001 + *p) / 2) ||
+                lane[1] != (unsigned char)((50000 + *p) / 2)) abort();
         }
         for (int i = 0; i < n; ++i) free((int *)results[i] - 2);
         if (seen != 30 || errno != 77 || s->sum != 5000 || atomic_load(&s->count) != 2000) abort();

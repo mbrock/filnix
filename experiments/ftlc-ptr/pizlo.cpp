@@ -305,7 +305,7 @@ struct Pass {
     UnorderedMap<Inst*, Inst*> targets;
     struct LoopAccess { Inst *origin, *entry; };
     UnorderedMap<Inst*, LoopAccess> invariant;
-    Vec<u8> is_loop_header;
+    Vec<u8> is_loop_header, scalar;
     Inst* args_end = nullptr;
     Vec<Inst*> joins;
     Block *b, *trap = nullptr;
@@ -1202,6 +1202,32 @@ struct Pass {
         is_loop_header.assign(f.blocks.size(), 0);
         for (usize k = 1; k < f.blocks.size(); ++k)
             if (loop_header(f.blocks[k])) is_loop_header[k] = 1;
+        // Concurrent scalar stores can only clear shadow entries. No worker
+        // may consume a shadow, publish a lower or revoke an object until all
+        // scalar workers have left. Mark every exit as a rooting point too.
+        if (images.threaded && !f.is_runtime) {
+            compute_dominators(f);
+            scalar.assign(f.blocks.size(), 0);
+            Vec<Block*> latches, outside, body;
+            Vec<u8> inside(f.blocks.size(), 0);
+            for (Block* h : f.blocks) {
+                if (!is_loop_header[h->id]) continue;
+                loop_entries(h, latches, outside);
+                if (latches.empty()) continue;
+                loop_body(h, latches, body, inside);
+                bool safe = true;
+                for (Block* x : body) {
+                    inside[x->id] = 0;
+                    for (Inst* i : x->insts)
+                        if (i->op == Op::Call || i->op == Op::MemCopy || i->op == Op::Syscall ||
+                            i->op == Op::Ret || ((i->op == Op::Load || i->op == Op::Store) && i->mem == Ty::Ptr))
+                            safe = false;
+                }
+                if (safe) for (Block* x : body) scalar[x->id] = 1;
+            }
+            for (Block* x : f.blocks) if (scalar[x->id])
+                for (Block* y : x->succs) if (!scalar[y->id]) is_loop_header[y->id] = 1;
+        }
         if (&f == images.m.main) {
             for (Inst* i : f.blocks[0]->insts)
                 if (i->op == Op::Arg && i->imm == 1) main_argv_orig = i;
@@ -1386,7 +1412,8 @@ struct Pass {
             }
             if (is_loop_header[k] && frame) {
                 if (images.threaded)
-                    out().make(Op::Call, Ty::None)->callee = images.helper("__pz_fugc_tick");
+                    out().make(Op::Call, Ty::None, {out().constant(Ty::I32, !scalar.empty() && scalar[k])})
+                        ->callee = images.helper("__pz_fugc_region");
                 Inst* st = out().load(Ty::I8, Ty::I8, out().offset(thread, 8));
                 Inst* st32 = out().make(Op::ZExt, Ty::I32, {st});
                 Inst* masked = out().make(Op::And, Ty::I32, {st32, out().constant(Ty::I32, 14)});

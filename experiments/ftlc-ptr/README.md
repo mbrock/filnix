@@ -108,7 +108,8 @@ sums. The build checks that summing `1e16`, `1.0` and `-1e16` gives `1.0`.
 The same package also builds [threaded-query](threaded-query.c) with
 `SQLITE_THREADSAFE=1`. Four pthreads share one SQLite connection. Each
 prepares its own statement and increments the same counter 10,000 times.
-The build checks that both programs print `40000`.
+Pass `independent` to give each client its own in-memory database. The
+build checks each counter and the total of `40000` in both modes.
 
 ```sh
 "$db/libexec/native/threaded-query"
@@ -400,12 +401,27 @@ from the box. A copy or `realloc` takes the capability without sharing the
 mutable box. Native stack shadows, frame roots and the small collector
 always use plain capabilities.
 
-Only one worker executes checked code at a time, including the main thread.
-This keeps an address and its shadow together even when two threads write
-the same pointer. Workers take turns at loop polls, contended mutexes,
-joins and direct calls to `read` and `write`. Other native calls, including
-buffered I/O, can stall all workers. Use direct `read` and `write` for pipes
-between threads. CPU-bound workers do not run in parallel.
+Workers can run scalar loops in parallel. A scalar loop can read and write
+numbers through pointers, but it cannot load or store a pointer, copy a
+block of memory, call a function or execute an atomic operation. A numeric
+store can clear a shadow entry. It cannot publish a new capability.
+
+Other checked code takes an exclusive turn. For example, `free` waits for
+each parallel worker to reach a poll or leave its loop. Workers publish
+their roots before waiting and reload capabilities when they resume.
+Joins, contended mutexes and direct calls to `read` and `write` give up
+the exclusive turn. Buffered I/O can still stall all workers.
+
+The [parallel benchmark](parallel.c) divides four jobs among one, two or
+four workers. Set `FTLC_SERIAL=1` to run the same binary with one checked
+worker at a time. Recompile older threaded objects before linking them
+with this runtime because the loop poll now tells FUGC which mode to use.
+
+```sh
+"$ftlc_ptr/bin/ftlc" -O3 --pizlo-object experiments/ftlc-ptr/parallel.c -o parallel.o
+"$ftlc_ptr/bin/ftlc-ptr-link" fugc parallel.o parallel
+for n in 1 2 4; do time ./parallel "$n"; done
+```
 
 The runtime supports up to 255 unjoined workers with default attributes,
 ordinary and recursive mutexes, atomic loads and stores of integers and

@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 
 struct __pz_header {
     void *upper;
@@ -249,24 +250,35 @@ void *__pz_fugc_tls(unsigned long offset) {
 
 unsigned long __pz_fugc_self(void) { return worker_id; }
 
-// Only one mutator executes checked code at a time. A ticket prevents a
-// polling worker from continually reacquiring the lock ahead of a waiter.
-// Waiting threads leave FUGC so a collection can still finish.
+// Consecutive scalar tickets run together. An exclusive ticket stops new
+// admissions until every scalar worker reaches a poll or exits its loop.
+// Waiters leave FUGC with their roots published before taking a ticket.
 static pthread_mutex_t gate = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t turn = PTHREAD_COND_INITIALIZER;
-static unsigned long next_ticket, serving;
+static unsigned long next_ticket, serving, readers;
+static _Thread_local bool shared;
+static bool serial;
 
-static void acquire(struct __pz_thread *t) {
+static void enter_gate(struct __pz_thread *t, bool scalar) {
     pthread_mutex_lock(&gate);
     unsigned long ticket = next_ticket++;
-    while (ticket != serving) pthread_cond_wait(&turn, &gate);
+    while (ticket != serving || (!scalar && readers)) pthread_cond_wait(&turn, &gate);
+    shared = scalar;
+    if (shared) {
+        ++readers;
+        ++serving;
+        pthread_cond_broadcast(&turn);
+    }
     pthread_mutex_unlock(&gate);
     filc_enter(t);
 }
 
+static void acquire(struct __pz_thread *t) { enter_gate(t, false); }
+
 static void release(void) {
     pthread_mutex_lock(&gate);
-    ++serving;
+    if (shared) --readers;
+    else ++serving;
     pthread_cond_broadcast(&turn);
     pthread_mutex_unlock(&gate);
 }
@@ -288,8 +300,12 @@ long __pz_fugc_io(int fd, void *tmp, size_t n, int reading) {
     return rc;
 }
 
-void __pz_fugc_tick(void) {
-    if (!(++ticks & 1023)) __pz_fugc_yield();
+void __pz_fugc_region(int scalar) {
+    if ((++ticks & 1023) && (!shared || scalar)) return;
+    struct __pz_thread *t = filc_get_my_thread();
+    filc_exit(t);
+    release();
+    enter_gate(t, scalar && !serial);
 }
 
 static cc_result worker(struct __pz_thread *t, void *lower, size_t bytes) {
@@ -363,6 +379,7 @@ int main(int argc, char **argv, char **envp) {
     __pz_gc_register_global(t, &handles.header);
     errors[0] = filc_allocate_thread_local(t, sizeof(int), 16);
     error_limit = 1;
+    serial = getenv("FTLC_SERIAL") != NULL;
     next_ticket = 1;
     int rc = __pz_program_main(argc, argv, envp);
     filc_exit(t);

@@ -272,7 +272,7 @@ index 54d8572..691d8f6 100644
 +        if (auto it = runtime_.find("pthread_create"); it != runtime_.end() && it->second->referenced) {
 +            prog_.roots.push_back(rt("__pz_checked_worker"));
 +            prog_.roots.push_back(rt("__pz_fugc_tls"));
-+            prog_.roots.push_back(rt("__pz_fugc_tick"));
++            prog_.roots.push_back(rt("__pz_fugc_region"));
 +            prog_.roots.push_back(rt("__pz_thread_io"));
 +        }
 +        for (const char* name : {"fstat", "stat", "lstat", "remove", "strerror", "perror", "mkdir", "mkfifo",

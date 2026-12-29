@@ -380,7 +380,7 @@ int __pz_fugc_create(unsigned long id) { __builtin_trap(); }
 void __pz_fugc_join(unsigned long id) { __builtin_trap(); }
 unsigned long __pz_fugc_self(void) { __builtin_trap(); }
 void __pz_fugc_yield(void) { __builtin_trap(); }
-void __pz_fugc_tick(void) { __builtin_trap(); }
+void __pz_fugc_region(int scalar) { __builtin_trap(); }
 void *__pz_fugc_tls(unsigned long offset) { __builtin_trap(); }
 long __pz_fugc_io(int fd, void *tmp, unsigned long n, int reading) { __builtin_trap(); }
 
