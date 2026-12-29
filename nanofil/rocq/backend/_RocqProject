@@ -1703,3 +1703,5 @@ SelectLibrarySpan.v
 SelectLibraryMachine.v
 SelectLibraryFrame.v
 SelectLibraryRun.v
+SelectLibraryExample.v
+SelectLibraryChecks.v

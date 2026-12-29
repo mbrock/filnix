@@ -142,10 +142,12 @@ End Link.
 
 Arguments entry_for {rt code} a addr logical.
 
-(** Each row names a function that the caller cannot resolve locally.
-    Its fast entry lies outside the caller's address map. All calls to
-    that name must agree with the callee on the signature and leave
-    enough stack for both argument packets and the callee's first check. *)
+(** When one file calls another, the caller needs to know where the
+    function starts and how much stack it needs. This table accepts
+    only fast entries. Each call must match the function's signature
+    and leave room for both packets and the first stack check.
+    For a single file, [SelectLibrary.linked_imports] also accepts
+    libraries that take arguments in a buffer. *)
 Definition linked_imports w md {rt code} (a : addresses rt code) ge (table : imports) :=
   (forall n b, table n = Some b ->
     outside_name md n /\ find_fn ge n = None /\ external_target ge n = true /\
