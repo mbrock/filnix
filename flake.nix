@@ -187,16 +187,11 @@
     nixlib.foldl' nixlib.recursiveUpdate { } [
       systemsOut
       {
-        lib.x86_64-linux = {
-          inherit mkPkgsFtlcChecked;
-          mkPkgsFilFtlc = mkPkgsFtlcChecked;
-        };
-        legacyPackages.x86_64-linux = rec {
+        lib.x86_64-linux.mkPkgsFtlcChecked = mkPkgsFtlcChecked;
+        legacyPackages.x86_64-linux = {
           pkgsFtlc = import ./flake/ftlc.nix { inherit nixpkgs; };
           pkgsFtlcChecked = mkPkgsFtlcChecked { };
           pkgsFtlcCheckedSmall = mkPkgsFtlcChecked { collector = "small"; };
-          pkgsFilFtlc = pkgsFtlcChecked;
-          pkgsFilFtlcSmall = pkgsFtlcCheckedSmall;
         };
       }
       (hostTools "aarch64-darwin")
