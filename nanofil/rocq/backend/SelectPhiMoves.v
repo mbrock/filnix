@@ -53,22 +53,22 @@ Proof.
     exists last,e. repeat first [assumption | split].
   - apply andb_true_iff in Mixed as [All Schedule].
     destruct (carry_path w md ge c curr entry [] Valid Plain Reads Env Ready Path Jump) as (Reach & _ & Carry).
-    assert (Inputs : forall d k pairs n, In (Phi d k pairs) ps -> lookup p pairs = Some (Tmp n) ->
-      In (n,k) (pm_temps pm) -> exists x, read_temp pm st n k = Some x /\ value_x ge (view pm st) k (Tmp n) = Some x).
-    { intros d k pairs n Member E T.
+    assert (Inputs : forall d k pairs n j, In (Phi d k pairs) ps -> lookup p pairs = Some (Tmp n) ->
+      In (n,j) (pm_temps pm) -> exists x, read_temp pm st n j = Some x /\ lookup n (view pm st) = Some x /\ word_at_class j x = Some x).
+    { intros d k pairs n kind Member E T.
       destruct (phi_read w md ge c f st locals cs dst p m fuel target d k pairs n Valid Plain Reads Env Ready Reach Found Member E)
         as (word & Read & Class). fold lo in Read. rewrite Place in Read. exists word. split.
       - rewrite <- Read. symmetry. apply view_read; [exact (in_map fst _ _ T)|].
         intros j J. now rewrite (unique_class _ _ _ _ Decl J T).
-      - cbn [value_x]. rewrite Read. exact (Class _ T). }
+      - exact (conj Read (Class _ T)). }
     eexists. split; [exact (scheduled a c lo curr _ _ _ _ _ _ _ _ Ctx Bounds (body_frame _ _ _ _ _ Rep) Free Schedule)|].
     intros v (Frame & Map & Private & Bits).
     assert (Sep : separate (map fst (operations pm p ps)) = true).
     { unfold schedule in Schedule. cbn zeta in Schedule. rewrite !andb_true_iff in Schedule. tauto. }
     destruct (install st _ (proj1 (separate_ok _ Sep))) as (last & Cells).
-    destruct (simultaneous pm p ps All ge st Decl Inputs last Cells) as (e & Phis & Writes).
+    destruct (simultaneous pm p ps All ge st Decl Inputs _ s u Rep last Cells) as (e & Phis & Writes).
     assert (Good : forall h o, In (h,o) (operations pm p ps) -> licensed pm curr s st u o).
-    { apply (licensed_inputs pm p ps All ge st Inputs curr _ s u Rep).
+    { apply (licensed_inputs pm p ps All st Inputs _ s u Rep curr).
       intros d pairs n off Member E T L. assert (Slot : pm_lower (lo_place lo f) n = HSlot off) by now rewrite Place.
       exact (proj1 (Carry n (LocatedNeed.source _ _ _ _ _ _ _ _ Found Member E) T ltac:(tauto) off Slot)). }
     destruct (finish_cells pm lo curr (context x) s st last u v _ (pointers ps) Place eq_refl Rep Frame Cells Bits

@@ -11,7 +11,8 @@ Import ListNotations.
 Local Open Scope Z_scope.
 
 Definition copied (st : store) o := match o with
-  | Literal x => result x | Source _ g => st g end.
+  | Literal x => result x | Source _ g => st g
+  | LowWord g => CNarrow (wrap S32 (match st g with CWord (WInt i) => i | _ => 0 end)) end.
 
 Definition installed (st last : store) ops :=
   (forall h o, In (h,o) ops -> last h = copied st o) /\
