@@ -16,23 +16,26 @@ Module Returns := ExternalMachine InterpRuntime.
 
 (** A return binds only the destination names. The definition sites of
     earlier values therefore still explain them at the next instruction. *)
-Lemma return_scope ge md c site o e m' : checked_module md -> external_site ge c site ->
+Lemma return_scope ge md c site o e m' : checked_module md -> open_site ge c site ->
   returned_env (site_result site) o (fr_env (c_frame c)) = Some e ->
   persists (c_mem c) m' -> sinv ge md c -> sinv ge md (resume_external c site e m').
 Proof.
-  intros V (Good & At & _) Bind Keep [[Shape [Bad|Scope]] Callers]; [contradiction|].
+  intros V Site Bind Keep [[Shape Valid] Callers].
+  destruct (site_instruction _ _ _ Site) as (Good & i & At & Kind).
+  destruct Valid as [Bad|Scope]; [contradiction|].
   unfold shaped in Shape. cbv zeta in Shape. rewrite At in Shape.
   destruct Shape as (M & Reach & b & k & B & Bound & Suffix & Jump).
   destruct (skipn_cons _ _ _ _ _ (eq_sym Suffix)) as (Nth & Rest & Len).
   split; [|exact (callers_mem _ _ _ _ _ Callers Keep)]. split.
   - split; [exact M|]. split; [exact Reach|]. exists b,(S k). auto.
   - right. refine (scope_step _ _ (c_frame c) (c_frame (resume_external c site e m')) _ _ _ _ _
-      (Call (site_result site) (Global (site_name site)) (site_args site))
+      i
       V M eq_refl Reach B Nth _ _ _ Keep _ Scope).
     + rewrite At,Suffix. exact (point_site_exec _ _ _ _ _ B Bound).
     + cbn [resume_external c_frame fr_fn fr_at]. rewrite <- Rest. exact (point_site_exec _ _ _ _ _ B Len).
-    + rewrite call_defs. exact (fun a N => returned_env_other _ _ _ _ _ Bind N).
-    + discriminate.
+    + destruct Kind as [->|[q ->]]; rewrite ?call_defs, ?raw_call_defs;
+        exact (fun a N => returned_env_other _ _ _ _ _ Bind N).
+    + destruct Kind as [->|[q ->]]; discriminate.
 Qed.
 
 (** The caller cannot enter an import with a pending [[trap]]. An
@@ -67,9 +70,27 @@ Proof.
   intro Bad. exfalso. apply Bad. exact (proj1 (proj2 (call_frame_entry f (xs,xs) fr Frame))).
 Qed.
 
-(** Ordinary instructions must preserve the checks that remain live.
-    On an import return, [Returns.resume_inv] starts the caller with
-    no live checks, just as it does for the labelled machine. *)
+(** Both kinds of call discard the checks that came before them.
+    The validator therefore accepts the remaining instructions with
+    no live checks, even when the callee has changed memory. *)
+Lemma return_facts ge md c site e m' : open_site ge c site ->
+  InterpPersistence.I.inv ge md (c,0) -> InterpPersistence.I.inv ge md (resume_external c site e m',0).
+Proof.
+  intros Site [(M & Locals & Point) Stack]. split; [|exact Stack].
+  destruct (site_instruction _ _ _ Site) as (Good & i & At & Kind).
+  destruct Point as [Bad|Point]; [contradiction|].
+  apply (InterpPersistence.I.parked_resume ge md m'
+    (mkFrame (fr_fn (c_frame c)) (fr_env (c_frame c)) (fr_locals (c_frame c)) None
+      (Exec (site_label site) (site_rest site) (site_jump site))) e).
+  destruct (InterpPersistence.I.point_ok_exec_inv _ _ _ _ _ _ _ Point At)
+    as (E & b & out & k & Pass & Block & Exit & Jump & Pos & Walk).
+  destruct (skipn_cons _ _ _ _ _ (eq_sym Pos)) as (_ & Rest & _).
+  split; [exact M|]. split; [exact Locals|]. split; [reflexivity|].
+  exists E,(site_label site),(site_rest site),(site_jump site),b,out,(S k).
+  repeat (split; [assumption || reflexivity|]). split; [symmetry; exact Rest|].
+  eapply InterpPersistence.I.walks_after; [exact Walk| |]; destruct Kind as [->|[q ->]]; reflexivity.
+Qed.
+
 Lemma justified_step E ge md c d : checked_module md -> ge_module ge = md -> open_step E ge c d ->
   persists (c_mem c) (c_mem d) -> objects_fit (m_regions (c_mem c)) -> objects_fit (m_regions (c_mem d)) ->
   justified ge md c -> justified ge md d.
@@ -84,7 +105,7 @@ Proof.
     split; [exact (InterpPersistence.alloc_inv_positive _ _ _ _ _ _ _ 0 Alloc Pos Facts)|].
     exact (allocation_pending _ _ _ _ _ _ Alloc Pending).
   - split; [exact (return_scope _ _ _ _ _ _ _ V Site Bind Keep Scope)|].
-    split; [exact (Returns.resume_inv _ _ _ _ _ _ _ _ Site Facts)|].
+    split; [exact (return_facts _ _ _ _ _ _ Site Facts)|].
     intro Bad. contradiction Bad. reflexivity.
 Qed.
 

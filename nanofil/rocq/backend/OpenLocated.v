@@ -1,5 +1,5 @@
-(** An imported function reads the caller's arguments before it can
-    overwrite any registers. When it returns, we write its results into
+(** A caller must keep its arguments available until the call reads
+    them. When the function returns, we write its results into
     the homes that the allocator chose for them. The remaining homes
     keep their contents unless the call can overwrite them. *)
 
@@ -25,13 +25,15 @@ Qed.
 
 Inductive open_lstep (E : effect) (ge : genv) (lo : layout) : lconfig -> lconfig -> Prop :=
 | located_core l next : lstep ge lo l next -> open_lstep E ge lo l next
-| located_import l site xs o m' e s1 s2 :
-    let c := config_of lo l in let lf := lc_frame l in let pm := lo_place lo (lf_fn lf) in
-    external_site ge c site ->
+| located_import l site xs o m' e s0 s1 s2 :
+    let lf := lc_frame l in let pm := lo_place lo (lf_fn lf) in
+    let c := config_of lo (mkLConfig (with_store lf s0) (lc_callers l) (lc_mem l) (lc_fuel l)) in
+    loses (lost_before lo (lf_fn lf) (lf_at lf)) (lf_store lf) s0 ->
+    open_site ge c site ->
     map_option (arg_x ge (fr_env (c_frame c))) (site_args site) = Some xs ->
     E ge site xs (lc_mem l) o m' ->
     returned_env (site_result site) o (fr_env (c_frame c)) = Some e ->
-    loses (lost_during lo (lf_fn lf) (lf_at lf)) (lf_store lf) s1 ->
+    loses (lost_during lo (lf_fn lf) (lf_at lf)) s0 s1 ->
     writes pm (result_names (site_result site)) (fr_env (c_frame c)) e s1 s2 ->
     open_lstep E ge lo l (mkLConfig (placed (c_frame (resume_external c site e m')) s2)
       (lc_callers l) m' (lc_fuel l)).
@@ -47,8 +49,10 @@ Definition open_reached E md ge c l := exists fuel initial first,
 
 (** The allocator offers only two caller-saved registers, R10 and R11.
     Its other five registers are callee-saved. A defined call suspends
-    the caller and loses scratch registers on return. An import loses
-    exactly those registers between reading arguments and writing results. *)
+    the caller and loses scratch registers on return. A direct import
+    loses those registers after reading arguments. An indirect call
+    can also use them while preparing the arguments, so [located_import]
+    accounts for losses before the reads as well. *)
 Lemma import_loss md f l r n args rest j h :
   let lo := layout_of md in let pt := Exec l (Call r (Global n) args :: rest) j in
   ~ lost_before lo f pt h /\ (lost_during lo f pt h <-> lo_return lo f h) /\
@@ -82,17 +86,19 @@ Qed.
 Lemma open_track E md ge c d : validated md -> plain_module md -> ge_module ge = md ->
   open_step E ge c d -> tracked md c -> tracked md d.
 Proof.
-  intros V Plain G S T. destruct S as [c d S|c site xs o m' e (_ & At & _) Args Eff Bind].
+  intros V Plain G S T. destruct S as [c d S|c site xs o m' e Site Args Eff Bind].
   - exact (track_step _ _ _ _ V Plain G S T).
-  - destruct T as (Stack & M & D & R & Old). rewrite At in R.
+  - destruct (site_instruction _ _ _ Site) as (_ & i & At & Kind).
+    destruct T as (Stack & M & D & R & Old). rewrite At in R.
     split; [exact Stack|]. split; [exact M|]. eexists. split.
     + eapply (route_ready _ _ _ _ _ _ V M R (instr _ _ _ _ _)).
     + eapply (history_inst _ _ ge _ (c_mem c) _ _ Old).
       * inversion R as [| |b k ins B Reach K Bound Scope]; subst.
         exists b. split; [exact (proj1 (find_block_in _ _ _ B))|].
         exact (nth_error_In _ _ (proj1 (skipn_cons _ _ _ _ _ K))).
-      * rewrite call_defs. intros n N. exact (returned_env_other _ _ _ _ _ Bind N).
-      * discriminate.
+      * destruct Kind as [->|[q ->]]; rewrite ?call_defs, ?raw_call_defs;
+          intros n N; exact (returned_env_other _ _ _ _ _ Bind N).
+      * destruct Kind as [->|[q ->]]; discriminate.
 Qed.
 
 Lemma open_history E md ge f xs fr m fuel c : validated md -> plain_module md -> ge_module ge = md ->
@@ -202,7 +208,7 @@ Lemma open_simulate E ge c l next : let md := ge_module ge in let lo := layout_o
   exists d, open_step E ge c d /\ invariant needed lo md d next.
 Proof.
   intros md lo V Plain Reads Track Inv Step. pose proof (needed_layout md V Plain Reads) as Layout.
-  destruct Step as [l next Step|l site xs o m' v s1 s2 state lf pm Site Args Effect Bind Loss Write].
+  destruct Step as [l next Step|l site xs o m' v s0 s1 s2 lf pm state Early Site Args Effect Bind Loss Write].
   - destruct Step as
       [lf ds m fuel s0 d s1 s2 s3 f pm L S Callers During W After
       |lf ds m fuel s0 d saved pd st f L S Callers Load
@@ -235,18 +241,29 @@ Proof.
       destruct i; try contradiction; intros h Not; apply L; intro Scratch; apply Not;
         split; [discriminate|exact Scratch|discriminate|exact Scratch].
   - destruct Inv as [f e st ls why pt cs ds m fuel D M Stack R Cov A].
-    unfold pm, lf, state in *. destruct Site as (Doom & At & Rest).
-    cbn [config_of frame_of lc_frame lc_mem lf_fn lf_store lf_at lf_doomed c_frame fr_doomed fr_at fr_env] in *.
-    subst why pt. set (i := Call (site_result site) (Global (site_name site)) (site_args site)) in *.
+    destruct (site_instruction _ _ _ Site) as (Doom & i & At & Kind).
+    unfold state, pm, lf in *.
+    cbn [config_of frame_of with_store lc_frame lc_mem lf_fn lf_store lf_at lf_doomed c_frame fr_doomed fr_at fr_env] in *.
+    apply (before _ _ _ _ _ _ _ _ _ Layout M R Early) in A. subst why pt.
     set (src := Exec (site_label site) (i :: site_rest site) (site_jump site)) in *.
     set (old := mkConfig (mkFrame f e ls None src) cs m fuel).
+    assert (Read : agree (fun n => In n (next_uses src)) e (view (lo_place lo f) s0)).
+    { intros n U. apply A. split; [exact (operands _ _ _ _ V M R n U)|exact (proj1 (reads _ _ _ Layout _ _ _ M R) n U)]. }
     assert (Same : map_option (arg_x ge e) (site_args site) = Some xs).
-    { rewrite <- Args. apply (arguments _ _ _ (Global (site_name site))).
-      intros n U. apply A. split; [exact (operands _ _ _ _ V M R n U)|exact (proj1 (reads _ _ _ Layout _ _ _ M R) n U)]. }
-    pose proof (results (site_result site) o _ _ _ A) as Both. rewrite Bind in Both.
+    { rewrite <- Args. unfold src in Read. destruct Kind as [->|[q ->]].
+      - exact (arguments _ _ _ (Global (site_name site)) _ Read).
+      - exact (arguments _ _ _ (Tmp q) _ Read). }
+    pose proof (results (site_result site) o _ _ _ A) as Both. fold lo in Both. rewrite Bind in Both.
     destruct (returned_env _ _ e) as [e'|] eqn:Return in Both; [|contradiction].
-    assert (Site : external_site ge old site) by (split; [reflexivity|split; [reflexivity|exact Rest]]).
-    pose proof (open_return E ge old site xs o m' e' Site Same Effect Return) as S.
+    assert (IRSite : open_site ge old site).
+    { destruct Site as [(Doom & At & Rest)|(Doom & q & b & At & Target & Rest)].
+      - left. split; [reflexivity|split; [exact At|exact Rest]].
+      - right. split; [reflexivity|]. exists q,b. split; [exact At|]. split; [|exact Rest].
+        cbn [config_of frame_of with_store lc_frame lf_at c_frame fr_at] in At. rewrite At in Read.
+        cbn [old c_frame fr_env].
+        rewrite (values ge e _ (Tmp q :: map arg_value (site_args site)) Read (Tmp q) (or_introl eq_refl) F).
+        exact Target. }
+    pose proof (open_return E ge old site xs o m' e' IRSite Same Effect Return) as S.
     pose proof (proj2 (open_track _ _ _ _ _ V Plain eq_refl S Track)) as History.
     eexists. split; [exact S|].
     pose proof (instr f (site_label site) i (site_rest site) (site_jump site)) as Path.
@@ -258,7 +275,9 @@ Proof.
       exists b. split; [exact (proj1 (find_block_in _ _ _ B))|]. apply in_or_app. right.
       apply in_flat_map. exists i. split; [exact (nth_error_In _ _ (proj1 (skipn_cons _ _ _ _ _ K)))|exact P]. }
     eapply linked; [exact M|exact Stack|exact Next|exact C|].
-    eapply (tracked_write _ V Plain Reads _ _ _ _ _ _ _ v st s1 _ M R Path History C); unfold i; try rewrite call_defs.
+    assert (Defs : map fst (inst_temp_defs i) = result_names (site_result site))
+      by (destruct Kind as [->|[q ->]]; [apply call_defs|apply raw_call_defs]).
+    eapply (tracked_write _ V Plain Reads _ _ _ _ _ _ _ v s0 s1 _ M R Path History C); try rewrite Defs.
     + exact Both.
     + intros n N. exact (returned_env_other _ _ _ _ _ Bind N).
     + exact Loss.

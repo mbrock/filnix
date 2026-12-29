@@ -11,7 +11,7 @@
 From Stdlib Require Import List Relations ZArith Lia.
 From Backend Require Import SelectTerms.
 From Backend Require LocatedMemory LocatedTyped.
-From Nanofil Require Import Term Syntax Values Memory Runtime Semantics Identity ExternalCalls ExternalMachine.
+From Nanofil Require Import Term Maps Syntax Values Memory Runtime Semantics Identity ExternalCalls ExternalMachine.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -23,11 +23,36 @@ Inductive supplied (xs : list Values.word) (globals : list ptr) (m : Memory.mem)
 
 Definition effect := genv -> call_site -> list word -> Memory.mem -> outcome -> Memory.mem -> Prop.
 
+(** A checked pointer may name a function that another file defines.
+    We require the global table to give that function the same address
+    and [[capability]]. A pointer with an [External] capability cannot
+    pass the function check. *)
+Definition checked_indirect_site (ge : genv) (c : config) (site : call_site) :=
+  let fr := c_frame c in let n := site_name site in
+  fr_doomed fr = None /\ exists q b,
+    fr_at fr = Exec (site_label site)
+      (RawCall (site_result site) (Tmp q) (site_args site) :: site_rest site) (site_jump site) /\
+    value_x ge (fr_env fr) F (Tmp q) = Some (WPtr (mkPtr b (Fn n))) /\
+    lookup n (ge_globals ge) = Some (mkPtr b (Fn n)) /\
+    function_check_res ge (mkPtr b (Fn n)) = Some ok /\
+    find_fn ge n = None /\ is_free_name n = false.
+
+Definition open_site ge c site := external_site ge c site \/ checked_indirect_site ge c site.
+
+Lemma site_instruction ge c site : open_site ge c site -> fr_doomed (c_frame c) = None /\
+  exists i, fr_at (c_frame c) = Exec (site_label site) (i :: site_rest site) (site_jump site) /\
+    (i = Call (site_result site) (Global (site_name site)) (site_args site) \/
+     exists q, i = RawCall (site_result site) (Tmp q) (site_args site)).
+Proof.
+  intros [(D & At & _)|(D & q & b & At & _)]; split; [exact D| |exact D|].
+  all: eexists; split; [exact At|eauto].
+Qed.
+
 (** The core machine still handles aliases, data objects and deallocation.
     An unresolved call can resume only after all its arguments evaluate. *)
 Inductive open_step (E : effect) (ge : genv) : config -> config -> Prop :=
 | open_core c d : step_rel ge c d -> open_step E ge c d
-| open_return c site xs o m' e : external_site ge c site ->
+| open_return c site xs o m' e : open_site ge c site ->
     map_option (arg_x ge (fr_env (c_frame c))) (site_args site) = Some xs ->
     E ge site xs (c_mem c) o m' ->
     returned_env (site_result site) o (fr_env (c_frame c)) = Some e ->
@@ -45,7 +70,7 @@ Definition open_ir_finishes E ge (call : function_call) o m := exists fr fuel ir
 
 (** To rule out the first import, it suffices to inspect closed prefixes. *)
 Theorem closed_reachable E ge init last :
-  (forall c site, reachable ge init c -> ~ external_site ge c site) ->
+  (forall c site, reachable ge init c -> ~ open_site ge c site) ->
   (open_reachable E ge init last <-> reachable ge init last).
 Proof.
   intro Closed. split; intro Run.

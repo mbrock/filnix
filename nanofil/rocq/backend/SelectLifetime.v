@@ -140,9 +140,10 @@ Qed.
 
 Lemma run ge c d : OpenIR.open_reachable OpenIR.E_safe ge c d -> active c -> active d.
 Proof.
-  induction 1; auto. destruct H as [c d S|c site xs o m e [_ [At _]] Args Eff Bind].
+  induction 1; auto. destruct H as [c d S|c site xs o m e Site Args Eff Bind].
   - destruct S; [eapply next|eapply allocate]; eassumption.
-  - intros (_ & _ & _ & Point). rewrite At in Point. discriminate.
+  - intros (_ & _ & _ & Point). destruct (OpenIR.site_instruction _ _ _ Site) as (_ & i & At & Kind).
+    rewrite At in Point. destruct Kind as [->|[q ->]]; discriminate.
 Qed.
 
 (** When the last function returns, no caller can inspect the memory

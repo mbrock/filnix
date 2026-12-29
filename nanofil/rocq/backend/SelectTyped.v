@@ -121,17 +121,18 @@ Proof.
   intros V G Env Bytes Old Step. destruct Step as [c d S|c site xs o m' e Site Args Safe Bind].
   - split; [eapply LocatedMemory.memory_step|eapply LocatedBindings.state_step]; eassumption.
   - destruct Safe as (born & ext & src & wr & rel & ys & _ & _ & _ & _ & Mem & Packet & _).
-    split; [exact Mem|]. destruct Old as (Stack & M & B & D & R & Pr). destruct Site as (_ & At & _).
+    split; [exact Mem|]. destruct Old as (Stack & M & B & D & R & Pr).
+    destruct (site_instruction _ _ _ Site) as (_ & i & At & Kind).
     split; [exact Stack|]. rewrite At in R.
-    set (i := Call (site_result site) (Global (site_name site)) (site_args site)) in *.
-    pose proof (LocatedSharedCaps.route_ready _ _ _ _ _ _ V M R (instr _ _ i _ _)) as Next. unfold i in Next. rewrite call_defs in Next.
+    pose proof (LocatedSharedCaps.route_ready _ _ _ _ _ _ V M R (instr _ _ i _ _)) as Next.
     assert (Defs : incl (Validate.inst_temp_defs i) (function_temps (fr_fn (c_frame c)))).
     { inversion R as [| |b k ins F Reach K Bound Scope]; subst.
       intros z Z. apply inventory_in. apply in_or_app. right. apply in_flat_map. exists b.
       split; [exact (proj1 (find_block_in _ _ _ F))|]. apply in_or_app. right. apply in_flat_map.
       exists i. split; [exact (nth_error_In _ _ (proj1 (skipn_cons _ _ _ _ _ K)))|exact Z]. }
-    destruct (import_form _ _ (site_result site) _ _ _ _ _ V M Defs B Pr Packet Bind) as [Form Present].
-    exact (conj M (conj Form (ex_intro _ _ (conj Next Present)))).
+    destruct Kind as [->|[q ->]]; rewrite ?call_defs, ?raw_call_defs in Next;
+      destruct (import_form _ _ (site_result site) _ _ _ _ _ V M Defs B Pr Packet Bind) as [Form Present];
+      exact (conj M (conj Form (ex_intro _ _ (conj Next Present)))).
 Qed.
 
 (** The argument bounds hold at entry. The IR preserves the types of

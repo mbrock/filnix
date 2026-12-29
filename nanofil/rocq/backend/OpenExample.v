@@ -55,7 +55,7 @@ Proof.
   all: eexists _, (-1), _; split; [reflexivity|]; split; [lia|]; split.
   1,3: unfold open_reachable; eapply rt_trans; [apply rt_step,open_core,step_next; vm_compute; reflexivity|];
     eapply rt_trans; [apply rt_step; eapply open_return with (site := site);
-      [repeat split|reflexivity|exact Effect|vm_compute; reflexivity]|];
+      [left; repeat split|reflexivity|exact Effect|vm_compute; reflexivity]|];
     do 2 (eapply rt_trans; [apply rt_step,open_core,step_next; vm_compute; reflexivity|]).
   do 2 (eapply rt_trans; [apply rt_step,open_core,step_next; vm_compute; reflexivity|]).
   apply rt_refl. apply rt_refl.
@@ -73,3 +73,41 @@ Definition stale := ir_fn{ "export" "stale"(P %"p") -> (RClass L) {
 } }.
 Example stale_rejected : valid [IFunc stale] <> Some true.
 Proof. vm_compute. discriminate. Qed.
+
+(** A caller can also receive a function pointer as an argument.
+    The global table places the function at address 16. Changing just
+    the argument's address makes the check trap before the call. *)
+Definition send := ir_fn{ "export" "send"(P %"p") -> (RClass W) {
+  @"entry": %"q" : F = CheckFunction %"p";
+    rawcall %"r" : W = %"q" () => ret %"r"
+} }.
+Definition target b := mkPtr b (Fn (TAtom "outside")).
+Definition env := mkGenv [IFunc send] [(TAtom "outside",target 16)] InterpRuntime.free.
+Definition invoke b := mkFunctionCall "send" send [WPtr (target b)] (heap Live) (call_machine entry).
+Definition indirect := mkCallSite (TAtom "entry") (CResult (TAtom "r") W) (TAtom "outside")
+  [] [] ir{ ret %"r" }.
+
+Example indirect_accepted : valid (ge_module env) = Some true.
+Proof. vm_compute. reflexivity. Qed.
+
+Example indirect_returns : open_ir_finishes E_safe env (invoke 16) (Ret (WInt 42)) (heap Live).
+Proof.
+  assert (Effect : E_safe env indirect [] (heap Live) (Ret (WInt 42)) (heap Live)).
+  { exists [], (heap Live), [], [], [], [WInt 42]. split; [constructor|].
+    split; [intros s []|]. split; [intros b []|]. split; [apply local_effect_refl|].
+    split; [intro a; cbn; destruct (a =? 64); lia|]. split.
+    - repeat split; cbn; lia.
+    - constructor; [exact I|constructor]. }
+  eexists _, (-1), _; split; [reflexivity|]; split; [lia|]; split.
+  - unfold open_reachable. do 2 (eapply rt_trans; [apply rt_step,open_core,step_next; vm_compute; reflexivity|]).
+    apply rt_step. eapply open_return with (site := indirect); [|reflexivity|exact Effect|vm_compute; reflexivity].
+    right. split; [reflexivity|]. exists (TAtom "q"),16. repeat split.
+  - split; vm_compute; reflexivity.
+Qed.
+
+Example bad_address : open_ir_finishes E_safe env (invoke 17) (Trap NotAFunction) (heap Live).
+Proof.
+  eexists _, (-1), _; split; [reflexivity|]; split; [lia|]; split.
+  - apply rt_step,open_core,step_next. vm_compute. reflexivity.
+  - split; vm_compute; reflexivity.
+Qed.

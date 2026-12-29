@@ -153,9 +153,11 @@ Definition amd64_can_step {runtime assembly} (addrs : line_addresses runtime ass
   forall op suffix args, nth_error assembly pc = Some (Ins op suffix args) ->
     forall h, exists act v, file_step addrs h pc (Ins op suffix args) state = Some (act,v).
 
-(** An IR run may call a function that this file does not define. We
-    model only normal returns from such calls. [OpenIR.E_safe] lets the
-    callee write through the [[capability|capabilities]] it receives from
+(** An IR run may call a function that this file does not define.
+    The caller may also reach that function through a pointer that
+    passed its function check. We model only normal returns from such
+    calls. [OpenIR.E_safe] lets the callee write through the
+    [[capability|capabilities]] it receives from
     arguments and globals, including those it can read through pointers.
     It may free only live heap objects it can reach this way, never stack
     objects. It may also allocate heap objects within the size and address
@@ -166,7 +168,7 @@ Definition amd64_can_step {runtime assembly} (addrs : line_addresses runtime ass
 Definition ir_runs environment := OpenIR.open_reachable OpenIR.E_safe environment.
 
 Lemma closed_ir_runs ge c c' :
-  (forall d site, reachable ge c d -> ~ ExternalMachine.external_site ge d site) ->
+  (forall d site, reachable ge c d -> ~ OpenIR.open_site ge d site) ->
   (ir_runs ge c c' <-> reachable ge c c').
 Proof. exact (OpenIR.closed_reachable OpenIR.E_safe ge c c'). Qed.
 
@@ -241,11 +243,13 @@ Qed.
     promises and that the caller follows the Fil-C calling convention.
     We write [honest] and [ready] for these two assumptions.
 
-    When a function returns, it gives up its stack frame. We therefore
-    ask which bytes the code owns in the current machine state. The
-    answer [owned] can also include the thread record, object headers
-    and shadow words. Finally, [result] describes how to recover the IR
-    outcome and memory from the registers and bytes at the end of a run. *)
+    A function gives up its stack frame when it returns. We therefore
+    check which bytes it owns at each step. The set [owned] can include
+    the thread record, object headers and shadow words.
+
+    At the end of a run, we read the registers and memory to recover
+    the IR outcome and its final memory. The relation [result] says
+    when these two views agree. *)
 
 Section Gimso.
 
