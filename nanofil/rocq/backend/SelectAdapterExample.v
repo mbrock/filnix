@@ -1,4 +1,4 @@
-(** The caller passes one argument more than any of its four targets
+(** The caller passes one argument more than any of its six targets
     expects. Each call must enter the generic adapter. The caller
     reads the result as a pointer, so it can see both the data word
     and the [[lower]] that the adapter wrote. *)
@@ -23,7 +23,9 @@ Definition program := [IFunc caller;
   IFunc ir_fn{ "local" "none"(P %"p") -> RVoid { @"entry": => ret void } };
   IFunc ir_fn{ "local" "small"(P %"p") -> (RClass W) { @"entry": => ret #37 } };
   IFunc ir_fn{ "local" "large"(P %"p") -> (RClass L) { @"entry": => ret #4294967315 } };
-  IFunc ir_fn{ "local" "pointer"(P %"p") -> (RClass P) { @"entry": => ret %"p" } }].
+  IFunc ir_fn{ "local" "pointer"(P %"p") -> (RClass P) { @"entry": => ret %"p" } };
+  IFunc ir_fn{ "local" "single"(P %"p") -> (RClass Single) { @"entry": => ret #2147483665 } };
+  IFunc ir_fn{ "local" "double"(P %"p") -> (RClass Double) { @"entry": => ret #6442450961 } }].
 End Source.
 Import Source.
 
@@ -86,3 +88,10 @@ Example returns :
   invoke "large" (RClass L) = Some (true,10000,262480,77,4294967315,0) /\
   invoke "pointer" (RClass P) = Some (true,10000,262480,77,139280,139280).
 Proof. vm_compute. now repeat split. Qed.
+
+(** Both results set bit 31. The single reaches the caller without sign
+    extension, while the double retains bit 32 as well. *)
+Example floating_returns :
+  invoke "single" (RClass Single) = Some (true,10000,262480,77,2147483665,0) /\
+  invoke "double" (RClass Double) = Some (true,10000,262480,77,6442450961,0).
+Proof. vm_compute. now split. Qed.

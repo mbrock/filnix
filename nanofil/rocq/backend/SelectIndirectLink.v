@@ -33,14 +33,16 @@ Definition entered_generic F w c args :=
 
 (** The body produces a word and a [[lower]]. The adapter zeroes both
     for a void return. The caller reads them in its own result class.
-    This channel excludes floating-point results. *)
+    The adapter copies a single through EDX, so the high half of
+    the word is zero. It copies a double through RDX. *)
 Definition buffer_result w K m ro c v r body o :=
   get_reg S64 RAX v = 0 /\ get_reg S64 RDX v = 8 /\ exists x lw cap,
   SelectGenericSend.cell_at (call_machine c) v 0 x lw /\ home_lower w K m ro v lw cap /\
   (match fn_ret (call_function c),body with
    | RVoid,RetVoid => x = 0 /\ lw = 0 /\ cap = CNone
    | RClass P,Ret (WPtr p) => p = mkPtr x cap
-   | RClass W,Ret (WInt z) | RClass L,Ret (WInt z) => x = z /\ lw = 0 /\ cap = CNone
+   | RClass W,Ret (WInt z) | RClass L,Ret (WInt z)
+   | RClass Single,Ret (WInt z) | RClass Double,Ret (WInt z) => x = z /\ lw = 0 /\ cap = CNone
    | _,_ => False end) /\
   match r with CVoid => o = RetVoid | CResult _ k => o = Ret (SelectAdapterStep.receive k x cap) | _ => False end.
 

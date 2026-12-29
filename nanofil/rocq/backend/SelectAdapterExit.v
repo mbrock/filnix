@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout EmitObject Regs Amd64Word Amd64Memor
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode
   Amd64AuditEffect Amd64AuditDecodeProof Amd64AllocatedHome Amd64StaticUsesLines Amd64File
   Located Gimso SelectRep SelectFile SelectFragment SelectMoves SelectReturn SelectCall
-  SelectPanic SelectThunkExit SelectInline.
+  SelectPanic SelectThunkExit SelectInline Amd64Xmm SelectMixed.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -26,6 +26,22 @@ Definition save_half s v shadow zero := set_bytes
 Section Exit.
 Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout) (l : lconfig).
 Let s := call_machine c.
+
+(** The adapter writes a single through EDX. This clears the high half
+    of RDX even when the body left those bits set in XMM0. *)
+Lemma floating_word v k : Layout.float_class k = true ->
+  moves a c lo l v (from_xmm k "xmm0" "d")
+    (set_reg S64 RDX (wrap (width_of k) (xmm_bits v XMM0)) v).
+Proof.
+  intro Float. unfold from_xmm,ins0. do 3 eexists. split; [reflexivity|].
+  assert (Decode : file_decode code (ins0 (Layout.xmm_move k)
+    [reg "xmm0"; reg (reg_name "d" (match k with Single => true | _ => false end))]) =
+    Some (Extra (Scalar (FromXmm (width_of k) XMM0 RDX)))) by (destruct k; easy).
+  split; [eexists; split; [exact Decode|intros; discriminate]|].
+  intros h pc. rewrite (proj1 (scalar_progress a h pc _ _ _ Decode)). cbn [xmm_step].
+  destruct k; try discriminate; unfold set_reg; cbn [width_of merge_reg];
+    rewrite ?wrap_wrap,?wrap_wider by (cbn; lia); reflexivity.
+Qed.
 
 Lemma save_result v shadow zero : inline_space c -> backed c v -> get_reg S64 RBX v = tls s ->
   moves a c lo l v [ins "mov" "q" [source_arg shadow zero; mem (offset shadow 0) "rbx"]]

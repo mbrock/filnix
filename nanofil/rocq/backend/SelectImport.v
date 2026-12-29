@@ -206,7 +206,7 @@ Definition indirect_row n base b tag adapter :=
   let g := callee b in
   lookup n (ge_globals ge) = Some (mkPtr base (Fn n)) /\ find_fn ge n = None /\ is_free_name n = false /\
   fn_name g = n /\ find_fn (environment b) n = Some (Semantics.Defined g) /\
-  In (fn_ret g) [RVoid; RClass W; RClass L; RClass P] /\
+  In (fn_ret g) [RVoid; RClass W; RClass L; RClass P; RClass Single; RClass Double] /\
   (exists need ws res, Abi.public_object g = Some (FastAndGeneric tag need ws res)) /\
   exists fast generic, fast_object w n = Some (tag,fast) /\ outside_entry generic adapter /\
   (forall v m, represents_memory w v m -> word_at v (base+8) = generic) /\
