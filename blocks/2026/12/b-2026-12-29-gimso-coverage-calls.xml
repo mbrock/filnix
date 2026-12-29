@@ -1,0 +1,22 @@
+<block id="b-2026-12-29-gimso-coverage-calls" kind="bench" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-29T04:21:54Z" in-reply-to="b-2026-12-28-gimso-coverage">
+  <title>GIMSO covers 263 functions, and calls into other files keep most of the rest out</title>
+  <about path="nanofil/rocq/backend/SelectFamilies.v" symbol="safe"/>
+  <about path="nanofil/rocq/backend/Gimso.v" symbol="GIMSO"/>
+  <about path="nanofil/tests/gimso-coverage.nix"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <tag name="nanofil"/>
+  <p>How much real code does the memory safety theorem reach today? We ran the guard of <rocq path="nanofil/rocq/backend/SelectFamilies.v">safe</rocq> on every optimized module that the validator gate accepts: the test corpus, GNU Hello, zlib, Lua and SQLite. The theorem applies to a module only when every function in it passes, so we count both ways. The compiler was at commit <c>eea40ac</c>.</p>
+  <metrics baseline="5,831 functions in 793 validated modules">
+    <metric label="functions in modules the theorem covers" value="263" unit="functions"/>
+    <metric label="modules the theorem covers" value="259" unit="modules"/>
+    <metric label="functions in which every instruction passes" value="859" unit="functions"/>
+    <metric label="jumps and branches that pass, out of 91,596" value="91596" unit="terminators"/>
+    <metric label="functions that only a direct call excludes" value="688" unit="functions"/>
+    <metric label="refused direct calls to a function outside the module" value="15007" unit="sites"/>
+    <metric label="refused direct calls to a function the module defines" value="9304" unit="sites"/>
+  </metrics>
+  <p>A program runs by moving from one instruction to the next, and it sometimes jumps or loops. The proof now handles every such move in the corpus. That includes the copies a compiler inserts where two paths meet, and the points where the garbage collector may run. Calls now decide the count. A direct call is the only obstacle in 688 functions, and it appears in 3,163 of the functions that do not pass.</p>
+  <p>Most refused calls go to a function in another file, such as a library routine. Our model of the source program stops at such a call, so the theorem says nothing about what the machine does afterwards. We are designing an assumption about functions in other files that matches what the theorem proves for the module's own functions. Of the calls that stay inside the module, 4,131 pass more than four argument words, 2,467 reach a function entry that the proof does not handle yet, and 1,855 store the result in a place that it does not handle yet.</p>
+  <p>Reads through pointers come next. The compiler removes part of a bounds check when an earlier check already covers it, and the proof must find that earlier check. Loads of pointers behind such a reduced check appear in 2,005 functions that do not pass. Loads of numbers that reuse an earlier check appear in 1,896.</p>
+</block>
