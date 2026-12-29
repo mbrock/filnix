@@ -1220,6 +1220,8 @@ SelectStore.v
 SelectForwardUse.v
 SelectForwardAddress.v
 SelectForwardForm.v
+SelectForwardSite.v
+SelectForward.v
 SelectBranch.v
 SelectOperands.v
 SelectLet.v

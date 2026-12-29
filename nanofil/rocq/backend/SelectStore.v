@@ -23,6 +23,82 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 
+(** Whether the processor checked the pointer here or earlier, the
+    store touches only the object's payload. The frame links and the
+    [[lower]] words of every suspended caller survive the write. *)
+Lemma store_after x c entry st locals cs b lead ins rest j m fuel u v K ro arrays ls last addr z val base obj :
+  let f := fn x in let pm := lo_place lo f in let rc := context x in
+  let cur := cursor f st locals cs b ins j m fuel in
+  let next := cursor f last locals cs b rest j (store_bytes m addr (operand_size z) val) fuel in
+  SelectRuntime.ready w md c -> Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) ->
+  allocated_context (Abi.module_symbols md) f (lowered x) = Some rc ->
+  active_frame w md os a c entry (cursor f st locals cs b (lead ++ ins) j m fuel) u -> body pm rc entry st u ->
+  chain md (call_machine c) cs entry u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
+  retained_on w md c cur u K ro arrays -> suspended_demands w md c cur u K ro ->
+  SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
+  chain md (call_machine c) cs entry v ls -> body pm rc entry last v -> mapped v = mapped u ->
+  (forall y, bytes v y = write_at z (bytes u) addr val y) -> K base -> object_region base (m_regions m) = Some obj ->
+  r_life obj = Live -> base <= addr -> addr + operand_size z <= r_end obj ->
+  demands w md K m ro u (lc_frame next) (get_reg S64 RBP u) [] ->
+  active_frame w md os a c entry next v /\ resident w md c next v.
+Proof.
+  intros f pm rc cur next Ready Plan Ctx Active Body Chain Callers H Parents Free Saved State Mapping Store Kept Found Alive Low High Live.
+  pose proof (bounds_at _ _ _ _ _ _ _ _ Active) as Bounds.
+  destruct Active as [Rep Area Slots _ Links Cont Align Limit OriginAt].
+  pose proof (Area _ _ Plan Ctx) as Room.
+  assert (Pm : pm = allocated_placement f (lowered x) rc).
+  { unfold pm,lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
+  assert (Floor : limit (call_machine c) <= stack entry).
+  { pose proof (exit_limit _ _ _ Room). pose proof (exit_nonneg _ _ _ Room).
+    unfold at_slot in *. destruct Bounds. lia. }
+  assert (Protected : forall y, SelectRuntime.protected_word w (call_machine c) K m arrays u y -> bytes v y = bytes u y).
+  { intros y Word. rewrite Store. apply write_bytes_outside.
+    pose proof (protected_at _ _ _ _ _ _ _ _ H y Word _ _ Kept Found) as [Away _].
+    unfold operand_size in High. lia. }
+  split.
+  - constructor.
+    + exists (lowered x),rc. exact (conj Plan (conj Ctx State)).
+    + intros pl r P C. destruct (Area pl r P C) as [A' B' D' E' F' G' Access' I' J'].
+      constructor; try assumption. intros y Hy. unfold accessible. rewrite Mapping. now apply Access'.
+    + intros pl r name cls off' f' pm' P C InT Occ. destruct (Slots pl r name cls off' P C InT Occ).
+      constructor; try assumption. unfold accessible. now rewrite Mapping.
+    + exists ls. split; [exact Saved|]. eapply SelectSuspended.keep_callers; [exact Chain|exact Callers|].
+      intros y Range. apply Protected. apply SelectRuntime.protect_reserved. unfold reserved,stack_slack. lia.
+    + exact (store_links w md c entry u v K m arrays Ready Floor Links Protected).
+    + exact Cont.
+    + exact Align.
+    + rewrite <- Limit. apply read_at_agree. intros i I. cbn in I.
+      apply Protected, SelectRuntime.protect_reserved. right.
+      destruct (SelectStack.chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS). lia.
+    + intros pl r f' P C Framed. destruct (OriginAt _ _ P C Framed) as (which & Kind' & At').
+      exists which. split; [exact Kind'|]. refine (eq_trans At' _). f_equal. symmetry. apply read_at_agree.
+      intros i I. cbn in I. apply Protected, SelectRuntime.protect_reserved. left.
+      pose proof (Area _ _ P C) as Exit. pose proof (proj1 (exit_link _ _ _ Exit Framed)).
+      pose proof (exit_limit _ _ _ Exit). destruct Bounds. unfold frame_link,at_slot in *. unfold stack_slack. lia.
+  - destruct (retained_write w md c cur next u v K ro arrays _ obj addr z val Ready H
+      eq_refl Kept Found Alive Low High Mapping Store) as (New & Lock & Meta).
+    exists K,ro,arrays. split; [exact New|]. split.
+    + intros name ptr' Class' Need Not Read' off' Slot'.
+      pose proof (Live name ptr' Class' Need Not Read' off' Slot') as Root'.
+      pose proof (proj1 (body_frame _ _ _ _ _ Body)) as BP.
+      pose proof (proj1 (body_frame _ _ _ _ _ State)) as BP'.
+      rewrite BP in Root'. rewrite BP'.
+      assert (SlotOK : slot_ok rc entry u off').
+      { apply (Slots _ _ name P off' Plan Ctx); [exact Class'|].
+        change (occupies (allocated_placement f (lowered x) rc) name P (HSlot off')).
+        rewrite <- Pm. right. split; [reflexivity|exact (eq_sym Slot')]. }
+      unfold SelectRuntime.word_at. rewrite (read_at_agree S64 (bytes v) (bytes u)).
+      * eapply home_change; [exact Root'|reflexivity|auto|auto|exact Meta].
+      * intros i I. cbn in I. apply Protected, SelectRuntime.protect_reserved. left.
+        pose proof (slot_range _ _ _ _ SlotOK). pose proof (slot_limit _ _ _ _ SlotOK).
+        destruct Bounds. unfold at_slot in *. unfold stack_slack. lia.
+    + split; [|exact (eq_trans Lock Free)].
+      pose proof (waiting_at _ _ _ (cursor f st locals cs b (lead ++ ins) j m fuel) _ _ _ _ _ Chain Rep Callers Parents) as Wait.
+      eapply waiting_intro; [exact Saved|exists (lowered x),rc; exact (conj Plan (conj Ctx State))|].
+      eapply waiting_change; [exact Chain|exact Wait|reflexivity|exact Meta|].
+      intros y Range. apply Protected, SelectRuntime.protect_reserved. left. unfold stack_slack. lia.
+Qed.
+
 Theorem store_run :
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
@@ -140,8 +216,8 @@ Proof.
     destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Initial Strip Old) as (_ & _ & Current).
     rewrite Inventory in PI. destruct (named_operand w md rt K m ro u (lc_frame cur) p _ slotP Honest Current PI Use Bits LP) as [Root Link].
     assert (H : retained_on w md c cur u K ro arrays) by (destruct Ret; constructor; assumption).
-    destruct Active as [_ Area Slots [ls [Chain Callers]] Links Cont Align Limit OriginAt].
-    pose proof (Area _ _ Plan Ctx) as Room.
+    destruct (suspended_at _ _ _ _ _ _ _ _ Active) as [ls [Chain Callers]].
+    pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Room.
     refine (store_segment os md x a hs ge (rep os md (inv w md os a ge)) w c st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta amount cap n al (start os x)
       ptr q d t k z entry ls K ro arrays side prior Built Labels X Frame Kind Width Class DataOK
@@ -154,62 +230,15 @@ Proof.
       split; [exact Start|]. eapply rt_trans; [|exact More]. eapply rt_trans; [exact Path|now apply skip_locations]. }
     intros last v addr val obj next More Saved State Mapping Store Kept Found Alive Low High.
     destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Reach More Current) as (_ & Later & Live).
-    assert (Floor : limit (call_machine c) <= stack entry).
-    { pose proof (exit_limit _ _ _ Room). pose proof (exit_nonneg _ _ _ Room).
-      unfold at_slot in *. destruct Bounds. lia. }
-    assert (Protected : forall y, SelectRuntime.protected_word w (call_machine c) K m arrays u y -> bytes v y = bytes u y).
-    { intros y Word. rewrite Store. apply write_bytes_outside.
-      pose proof (protected_at _ _ _ _ _ _ _ _ H y Word _ _ Kept Found) as [Away _].
-      unfold operand_size in High. lia. }
+    destruct (store_after x c entry st locals cs (b_label b) lead ins rest (b_jump b) m fuel u v K ro arrays ls last
+      addr z val _ obj Ready Plan Ctx Active Body Chain Callers H Parents Free Saved State Mapping Store Kept Found
+      Alive Low High Live) as [After Resident].
     rewrite End, Cut'. apply leaf. split.
     + now apply Site'.
     + constructor; try assumption.
       * exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip) More).
       * unfold backed. rewrite Mapping. exact Map.
-      * apply running; [| |exact Begin].
-        -- split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
-        -- exists entry. constructor.
-           ++ exists (lowered x),(context x). exact (conj Plan (conj Ctx State)).
-           ++ intros pl rc P C. destruct (Area pl rc P C) as [A' B' D' E' F' G' Access' I' J'].
-              constructor; try assumption. intros y Hy. unfold accessible. rewrite Mapping. now apply Access'.
-           ++ intros pl rc name cls off' f pm' P C InT Occ. destruct (Slots pl rc name cls off' P C InT Occ).
-              constructor; try assumption. unfold accessible. now rewrite Mapping.
-           ++ exists ls. split; [exact Saved|].
-              eapply SelectSuspended.keep_callers; [exact Chain|exact Callers|].
-              intros y Range. apply Protected. apply SelectRuntime.protect_reserved. unfold reserved,stack_slack. lia.
-           ++ exact (store_links w md c entry u v K m arrays Ready Floor Links Protected).
-           ++ exact Cont.
-           ++ exact Align.
-           ++ rewrite <- Limit. apply read_at_agree. intros i I. cbn in I.
-              apply Protected, SelectRuntime.protect_reserved. right.
-              destruct (SelectStack.chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & TLS). lia.
-           ++ intros pl rc f P C Framed. destruct (OriginAt _ _ P C Framed) as (which & Kind' & At').
-              exists which. split; [exact Kind'|]. refine (eq_trans At' _). f_equal. symmetry. apply read_at_agree.
-              intros i I. cbn in I. apply Protected, SelectRuntime.protect_reserved. left.
-              pose proof (Area _ _ P C) as Exit. pose proof (proj1 (exit_link _ _ _ Exit Framed)).
-              pose proof (exit_limit _ _ _ Exit). destruct Bounds. unfold frame_link,at_slot in *. unfold stack_slack. lia.
-      * destruct (retained_write w md c cur next u v K ro arrays _ obj addr z val Ready H
-          eq_refl Kept Found Alive Low High Mapping Store) as (New & Lock & Meta).
-        exists K,ro,arrays. split; [exact New|]. split.
-        -- intros name ptr' Class' Need Not Read' off' Slot'.
-           pose proof (Live name ptr' Class' Need Not Read' off' Slot') as Root'.
-           pose proof (proj1 (body_frame _ _ _ _ _ Body)) as BP.
-           pose proof (proj1 (body_frame _ _ _ _ _ State)) as BP'.
-           rewrite BP in Root'. rewrite BP'.
-           assert (SlotOK : slot_ok (context x) entry u off').
-           { apply (Slots _ _ name P off' Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm.
-             - now rewrite Inventory.
-             - right. split; [reflexivity|exact (eq_sym Slot')]. }
-           unfold SelectRuntime.word_at. rewrite (read_at_agree S64 (bytes v) (bytes u)).
-           ++ eapply home_change; [exact Root'|reflexivity|auto|auto|exact Meta].
-           ++ intros i I. cbn in I. apply Protected, SelectRuntime.protect_reserved. left.
-              pose proof (slot_range _ _ _ _ SlotOK). pose proof (slot_limit _ _ _ _ SlotOK).
-              destruct Bounds. unfold at_slot in *. unfold stack_slack. lia.
-        -- split; [|exact (eq_trans Lock Free)].
-           pose proof (waiting_at _ _ _ _ _ _ _ _ _ Chain Rep Callers Parents) as Wait.
-           eapply waiting_intro; [exact Saved|exists (lowered x),(context x); exact (conj Plan (conj Ctx State))|].
-           eapply waiting_change; [exact Chain|exact Wait|reflexivity|exact Meta|].
-           intros y Range. apply Protected, SelectRuntime.protect_reserved. left. unfold stack_slack. lia.
+      * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.

@@ -41,17 +41,18 @@ Qed.
 (** The processor computes the address in RAX. The next line can
     read or write the payload without changing any allocated home
     to account for this addition. *)
-Lemma forward_move {rt code} (a : addresses rt code) hs ge lo cut rep c l u pc src off tail :
+Lemma forward_move {rt code} (a : addresses rt code) hs ge lo cut rep c l next u pc src off tail :
   let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
   let x := raw_address (get_reg S64 (home_register src) u) off in
   let v := set_reg S64 RAX x u in
   fits_signed S32 off = true -> placed_at code pc (ins "lea" "q" [Layout.mem off (hreg64 src);reg "rax"] :: tail) ->
-  cut (S pc) = false -> (placed_at code (S pc) tail -> get_reg S64 RAX v = x -> run false l (S pc) v) ->
+  lreachable ge lo l next -> cut (S pc) = false ->
+  (placed_at code (S pc) tail -> get_reg S64 RAX v = x -> run false next (S pc) v) ->
   run false l pc u.
 Proof.
-  intros run x v Fits Here Inside Next.
+  intros run x v Fits Here Path Inside Next.
   destruct (displaced_move a c lo l u src off Fits) as (op & suf & args & Line & Permit & Step).
   injection Line as <- <- <-. destruct (placed_tail _ _ _ _ Here) as [At Rest].
-  eapply line_rule; [exact At|exact Permit|]. intro h. rewrite Step. exists l. split; [apply rt_refl|].
+  eapply line_rule; [exact At|exact Permit|]. intro h. rewrite Step. exists next. split; [exact Path|].
   rewrite Inside. apply Next; [exact Rest|]. unfold v. rewrite get_set_reg_same by easy. apply wrap_wrap.
 Qed.
