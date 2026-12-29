@@ -302,7 +302,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectMismatch SelectInline SelectAdapterCall SelectAdapterFrame SelectAdapterStep SelectAdapterExit \
   SelectAdapterRead SelectAdapterTail SelectAdapterBind SelectAdapterCopy SelectAdapterResume \
   SelectAdapterRoots SelectAdapterFinish SelectThunkBack SelectThunkBind SelectThunkFinish SelectAdapterReturn SelectAdapterExample SelectFloatLink \
-  SelectGoto SelectPhi SelectPhiLiteral SelectPhiBindings SelectMoveLine SelectMoveSchedule SelectMoveCells \
+  SelectGoto SelectPhi SelectPhiLiteral SelectPhiBindings SelectMoveLine SelectEval SelectMoveSchedule SelectMoveCells \
   SelectMoveBindings SelectPhiMoves SelectMoveExamples SelectEdgeState SelectRoutes SelectFused SelectPair SelectConstPhi SelectRoots SelectDemand SelectTrace \
   SelectMap SelectMapStack SelectMapKeep SelectMapEntry SelectMapOuter SelectMapOrigin SelectMapBounds SelectMapChain \
   SelectAuxLayout SelectAuxIndex SelectAuxEntry SelectAuxKeep SelectAuxOrigin SelectAuxRow \

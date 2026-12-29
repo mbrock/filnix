@@ -23,11 +23,22 @@ def replace(old, new):
     source = source.replace(old, new)
 
 
-def after(name, code):
+def definition(name):
     matches = re.findall(rf"^let (?:rec )?{name} .*?\n\n", source, re.M | re.S)
     if len(matches) != 1:
         sys.exit(f"Expected one extracted definition of {name}")
-    replace(matches[0], matches[0] + code + "\n\n")
+    return matches[0]
+
+
+def after(name, code):
+    old = definition(name)
+    replace(old, old + code + "\n\n")
+
+
+def take(name):
+    body = definition(name)
+    replace(body, "")
+    return body
 
 
 # A physical identity hit is sufficient. A miss just runs the original code.
@@ -65,14 +76,14 @@ after("allocated_context", """
 let allocated_context = by_function (fun sy f -> coverage_once (allocated_context sy f))
 """)
 
-# The name table belongs to a particular placement, never to the next function.
-after("has_home", """
-let has_home = twice (fun temps kept ->
-  let homes = Hashtbl.create 128 in
-  fun n -> match Hashtbl.find_opt homes n with
-  | Some result -> result
-  | None -> let result = has_home temps kept n in Hashtbl.add homes n result; result)
-""")
+# Move SelectEval's proved equivalents before their first use. Cache the
+# partial applications so each placement builds its tables just once.
+after("has_home", take("has_home_fast") + "let has_home = twice has_home_fast")
+after("present", take("homes") + take("present_fast") +
+      "let present = coverage_once (fun pm -> present_fast (homes pm))")
+after("checked_since", take("checked_since_fast"))
+replace("checked_since pm p q (incoming_check pm x.fn b.b_label p q)",
+        "checked_since_fast pm p q (fun () -> incoming_check pm x.fn b.b_label p q)")
 
 # label_pc returns the line after the first matching symbolic label.
 target = "target1" if "let seek target1 = function" in source else "target0"

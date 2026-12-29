@@ -1475,6 +1475,7 @@ SelectPhi.v
 SelectPhiLiteral.v
 SelectPhiBindings.v
 SelectMoveLine.v
+SelectEval.v
 SelectMoveSchedule.v
 SelectMoveCells.v
 SelectMoveBindings.v

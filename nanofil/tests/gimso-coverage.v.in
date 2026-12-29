@@ -1,6 +1,6 @@
 From Nanofil Require Import Syntax.
 From Backend Require Import LocatedAllocation Amd64AuditDecode Amd64File Amd64AuditContracts.
-From Backend Require SelectDriver SelectFamilies SelectRuntime SelectScope.
+From Backend Require SelectDriver SelectFamilies SelectRuntime SelectScope SelectEval.
 
 (* Test a function at its original module index, with its original symbols.
    Dropping its neighbours can change how the compiler lowers a call. *)
@@ -45,4 +45,5 @@ Extraction "nanofil_backend.ml" decode_module plain_function plain_block plain_i
   SelectScope.stays SelectScope.closed_calls
   plain_value variadic_func retains Fuse.fused_blocks auxiliary_reads
   module_code_allocated file_decode known_helpers modeled fixed_name Amd64Survives.allocated_blocks
-  Amd64StaticUsesLines.allocated_context Regs.reinst_lines.
+  Amd64StaticUsesLines.allocated_context Regs.reinst_lines
+  SelectEval.checked_since_fast SelectEval.has_home_fast SelectEval.homes SelectEval.present_fast.

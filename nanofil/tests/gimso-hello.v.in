@@ -38,7 +38,7 @@ Definition rows m guard := flat_map (site guard) (items m).
    The kernel checks both substitutions by conversion in [evaluate_ok]. *)
 Definition guards (m : Syntax.module) := ltac:(
   let f := eval cbv beta delta [orb andb SelectLoadForm.access_family
-    SelectLoadForm.fam_load SelectStoreForm.fam_store SelectForwardForm.fam_forward
+    SelectLoadForm.fam_load SelectStoreForm.fam_store
     SelectClearForm.pointer_store_form SelectClearForm.fam_clear SelectClearForm.fam_variable
     SelectLocalForm.fam_local_access SelectCasForm.fam_cas SelectPointerForm.fam_pointer_load
     SelectFamilies.family fam_outside fam_free fam_variadic thunk_family thunk_spans
@@ -53,11 +53,88 @@ Definition cached (m : Syntax.module) (os : list (list (list line))) := ltac:(
 From Backend Require Import Located SelectWindows Amd64Survives Amd64StaticUsesLines.
 From Nanofil Require Import Walk.
 From Backend Require SelectPair SelectPollStep SelectForwardUse SelectEdges SelectFused LocatedForward Emit SelectPollFrame.
+From Backend Require Import SelectEval.
+From Backend Require SelectForwardWindow SelectMoveLine SelectMoveSchedule SelectPhiMoves SelectConstPhi.
+
+(* Abstract the home test rather than copying the register and slot rules.
+   The index keeps the first class even if a name occurs twice. *)
+Definition indexed_homes f p rc := ltac:(
+  let a := eval cbv beta zeta delta [allocated_placement temp_home lower_home] in (allocated_placement f p rc) in
+  let g := eval pattern (has_home (function_temps f) (materialized f (allocated_blocks p))) in a in
+  lazymatch g with ?k _ => exact (let lookup := has_home_fast (function_temps f) (materialized f (allocated_blocks p)) in homes (k lookup)) end).
+Lemma indexed_homes_eq f p rc : indexed_homes f p rc = homes (allocated_placement f p rc).
+Proof.
+  unfold indexed_homes,homes,allocated_placement,temp_home,lower_home.
+  cbn [pm_home pm_lower pm_temps]. apply flat_map_ext. intros [n k].
+  destruct k; cbn [fst snd]; now rewrite !has_home_fast_eq.
+Qed.
+
+Definition move_line cells := ltac:(
+  let a := eval cbv beta delta [SelectMoveLine.checked SelectMoveLine.check SelectMoveLine.writable] in SelectMoveLine.checked in
+  let g := eval pattern SelectMoveLine.present in a in
+  lazymatch g with ?k _ => exact (k (fun _ => present_fast cells)) end).
+Lemma move_line_eq pm ln : move_line (homes pm) pm ln = SelectMoveLine.checked pm ln.
+Proof.
+  unfold move_line,SelectMoveLine.checked,SelectMoveLine.check,SelectMoveLine.writable.
+  destruct (SelectMoveLine.parse ln) as [t|]; [|reflexivity].
+  destruct t; repeat match goal with r : RegsProof.pm_reg_id |- _ => destruct r end;
+    now rewrite ?present_fast_eq.
+Qed.
+
+Definition edge := ltac:(
+  let a := eval cbv beta zeta delta [SelectPhiMoves.edge_ok SelectMoveSchedule.schedule] in SelectPhiMoves.edge_ok in
+  let g := eval pattern SelectMoveLine.checked in a in
+  lazymatch g with ?k _ => exact (k (fun pm => move_line (homes pm) pm)) end).
+Lemma edge_eq pm rc pred ps lines : edge pm rc pred ps lines = SelectPhiMoves.edge_ok pm rc pred ps lines.
+Proof.
+  unfold edge,SelectPhiMoves.edge_ok,SelectMoveSchedule.schedule.
+  enough (forallb (move_line (homes pm) pm) lines = forallb (SelectMoveLine.checked pm) lines) as E by now rewrite E.
+  induction lines; [reflexivity|]. cbn [forallb]. now rewrite move_line_eq,IHlines.
+Qed.
+
+Definition held := ltac:(
+  let a := eval unfold SelectForwardForm.held_source in SelectForwardForm.held_source in
+  let g := eval pattern SelectForwardWindow.checked_since in a in
+  lazymatch g with ?k _ => exact (k (fun pm p q incoming => checked_since_fast pm p q (fun _ => incoming))) end).
+Lemma held_eq x b eb off p q : held x b eb off p q = SelectForwardForm.held_source x b eb off p q.
+Proof. unfold held,SelectForwardForm.held_source. now rewrite checked_since_fast_eq. Qed.
+
+(* These are the only arms of family that read a move schedule or a
+   forwarded check. The tuple disappears before the VM runs. *)
+Definition arms x := (fam_branch x, SelectConstPhi.fam_goto_phi x, fam_fused x,
+  SelectPair.fam_pair checked_edge x, SelectPollStep.accepts x, SelectForwardForm.fam_forward x).
+Definition quick_arms x := ltac:(
+  let a := eval cbv beta zeta delta [arms fam_branch fam_fused fused_ok checked_edge
+    SelectPair.fam_pair SelectPair.accepts_pair SelectConstPhi.fam_goto_phi SelectConstPhi.goto_edge
+    SelectPollStep.accepts SelectPollStep.accepts_edge SelectForwardForm.fam_forward
+    SelectLoadForm.access_family SelectForwardForm.forward_item SelectForwardForm.forward_base SelectForwardForm.same_source] in (arms x) in
+  let g := eval pattern SelectPhiMoves.edge_ok, SelectForwardForm.held_source in a in
+  lazymatch g with ?k _ _ => exact (k edge held) end).
+
+Lemma quick_arms_eq x : quick_arms x = arms x.
+Proof.
+  unfold quick_arms,arms. cbv beta zeta delta [fam_branch fam_fused fused_ok checked_edge
+    SelectPair.fam_pair SelectPair.accepts_pair SelectConstPhi.fam_goto_phi SelectConstPhi.goto_edge
+    SelectPollStep.accepts SelectPollStep.accepts_edge SelectForwardForm.fam_forward
+    SelectLoadForm.access_family SelectForwardForm.forward_item SelectForwardForm.forward_base SelectForwardForm.same_source].
+  repeat match goal with |- (_,_) = (_,_) => f_equal end.
+  all: repeat first [reflexivity | rewrite edge_eq | rewrite held_eq |
+    match goal with |- andb _ _ = andb _ _ => f_equal | |- orb _ _ = orb _ _ => f_equal
+    | |- (match ?v with _ => _ end) = _ => destruct v end].
+Qed.
+
+Definition run_arms m os bound x := ltac:(
+  let a := eval cbv beta iota zeta delta [fst cached] in (fst (cached m os bound) x) in
+  let g := eval pattern (fam_branch x), (SelectConstPhi.fam_goto_phi x), (fam_fused x),
+    (SelectPair.fam_pair checked_edge x), (SelectPollStep.accepts x), (SelectForwardForm.fam_forward x) in a in
+  lazymatch g with ?k _ _ _ _ _ _ => exact (let '(u,b,c,d,e,f) := quick_arms x in k u b c d e f) end).
+Lemma run_arms_eq m os bound x : run_arms m os bound x = fst (cached m os bound) x.
+Proof. unfold run_arms. rewrite quick_arms_eq. reflexivity. Qed.
 
 (* An item carries a copy of its function's plan. The VM would otherwise
    run allocation again for each use of a temporary and each branch. *)
 Definition specialize_item (m : Syntax.module) (os : list (list (list line))) (bound i : nat) (f : func) (p : plan) (rc : rctx) := ltac:(
-  let test := eval cbv beta iota zeta delta [cached fst andb orb
+  let test := eval cbv beta iota zeta delta [run_arms quick_arms edge held fst andb orb
     fn lowered context SelectDriver.action SelectDriver.index SelectDriver.emitted SelectEdges.following
     SelectFused.runtime_only SelectFused.allowed_calls plain_lines SelectLoadForm.has_kind LocatedForward.source
     fam_branch checked_edge simple_edge fam_jump fam_phi fam_fused fused_ok fam_copy copy_ok fam_silent silent_word shared_register
@@ -72,18 +149,18 @@ Definition specialize_item (m : Syntax.module) (os : list (list (list line))) (b
     SelectClearForm.clear_ok SelectClearForm.saved_source
     SelectForwardForm.forward_item SelectForwardForm.forward_base SelectForwardForm.same_source
     SelectForwardForm.held_source SelectForwardUse.path_use] in
-    (fun act => fst (cached m os bound) (Item i f p rc act)) in
-  let g := eval pattern (SelectPollFrame.check (allocated_placement f p rc) rc),
+    (fun act => run_arms m os bound (Item i f p rc act)) in
+  let g := eval pattern (homes (allocated_placement f p rc)), (SelectPollFrame.check (allocated_placement f p rc) rc),
     (allocated_placement f p rc), (materialized f (allocated_blocks p)), (function_temps f), (fn_doms f),
     (allocated_blocks p), (Emit.access_check_kinds (pl_blocks p)), (Validate.single_definitions f) in test in
-  lazymatch g with ?k _ _ _ _ _ _ _ _ => exact k end).
+  lazymatch g with ?k _ _ _ _ _ _ _ _ _ => exact k end).
 Definition per m os bound i f p rc :=
   let pm := allocated_placement f p rc in let blocks := allocated_blocks p in
-  specialize_item m os bound i f p rc (SelectPollFrame.check pm rc) pm
+  specialize_item m os bound i f p rc (indexed_homes f p rc) (SelectPollFrame.check pm rc) pm
     (materialized f blocks) (function_temps f) (fn_doms f) blocks
     (Emit.access_check_kinds (pl_blocks p)) (Validate.single_definitions f).
 Lemma per_ok m os bound i f p rc act : per m os bound i f p rc act = fst (cached m os bound) (Item i f p rc act).
-Proof. reflexivity. Qed.
+Proof. unfold per. rewrite indexed_homes_eq. apply run_arms_eq. Qed.
 
 (* Every action in the piece belongs to the same function as its entry.
    An absent piece still fails the check. *)
