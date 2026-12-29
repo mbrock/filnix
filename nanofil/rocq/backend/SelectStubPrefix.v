@@ -31,7 +31,7 @@ Qed.
 
 Theorem prefix_run w md {rt code} (a : addresses rt code) c lo l ws alloc n fail sig generic target zs entry before m :
   let s := call_machine c in let sp := stack entry in let pop := reservation ws in let bottom := sp-24-alloc in
-  honest w rt -> SelectRuntime.ready w md c -> outside_name md n ->
+  honest w rt -> SelectRuntime.ready w md c -> (imported w n = true /\ exists b, function_lower w n = Some b) ->
   label_pc code (getter_symbol (name_text n)) = None -> fast_object w n = Some (sig,target) ->
   represents_memory w entry m -> tls entry = tls s -> limit entry = limit s ->
   (stack s + 8 <= tls s \/ tls s + 24 <= limit s - stack_slack) ->

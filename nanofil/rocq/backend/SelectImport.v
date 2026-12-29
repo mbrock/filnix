@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64Step Amd64Flow Amd64Procedure Amd64File Amd64AuditInterface Gimso SelectRep SelectFile
   SelectRuntime SelectHomes SelectContext SelectFramedSafety SelectPrefix SelectPacket SelectImportPacket OpenIR.
 From Backend Require Import Amd64ProcedureLoop.
-From Backend Require SelectFastSource.
+From Backend Require SelectFastSource SelectFree.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -174,12 +174,14 @@ Definition dynamic_links w md {rt code} (a : addresses rt code) ge := needs_dyna
     word_at v (b+8) = address_of a pc).
 
 Definition links w table rt code (a : addresses rt code) md ge :=
-  linked_imports w md a ge table /\ honest_imports w rt a ge table /\ dynamic_links w md a ge.
+  linked_imports w md a ge table /\ honest_imports w rt a ge table /\ dynamic_links w md a ge /\
+  SelectFree.free_links w a md ge.
 
 Lemma no_imports w rt code (a : addresses rt code) md ge :
-  (forall n, ~ outside_name md n) -> dynamic_links w md a ge -> links w (fun _ => None) rt code a md ge.
+  (forall n, ~ outside_name md n) /\ needs_dynamic md = false /\ ~ SelectFree.required md ->
+  links w (fun _ => None) rt code a md ge.
 Proof.
-  intros Closed Dynamic. split; [split; [discriminate|intros n f block d args Site; exact (False_rect _ (Closed n Site))]|].
-  split; [|exact Dynamic].
+  intros (Closed & Static & Free). split; [split; [discriminate|intros n f block d args Site; exact (False_rect _ (Closed n Site))]|].
+  split; [|split; [intro; congruence|intro; contradiction]].
   apply unresolved. reflexivity.
 Qed.

@@ -21,7 +21,7 @@ Definition setup args n fail sig generic g := let ws := Abi.fast_args args in
 Theorem setup_run w md {rt code} (a : addresses rt code) c lo l args n fail sig generic g target zs entry before m :
   let s := call_machine c in let sp := stack entry in let ws := Abi.fast_args args in
   let pop := import_pop args in let alloc := import_alloc args in let low := limit s - stack_slack in
-  honest w rt -> SelectRuntime.ready w md c -> outside_name md n ->
+  honest w rt -> SelectRuntime.ready w md c -> (imported w n = true /\ exists b, function_lower w n = Some b) ->
   label_pc code (getter_symbol (name_text n)) = None -> fast_object w n = Some (sig,target) ->
   represents_memory w entry m -> tls entry = tls s -> limit entry = limit s ->
   (stack s + 8 <= tls s \/ tls s + 24 <= low) ->
@@ -34,7 +34,7 @@ Theorem setup_run w md {rt code} (a : addresses rt code) c lo l args n fail sig 
     mapped u = mapped entry /\ (forall p, p < low \/ sp <= p -> bytes u p = bytes entry p) /\
     represents_memory w u m /\ function_lower w n = Some (get_reg S64 RSI u) /\
     accessible S64 (get_reg S64 RSI u) u = true /\ word_at u (get_reg S64 RSI u) = target /\
-    accessible S64 (stack u - 8) u = true /\ forall k, let child := push_address u k in
+    accessible S64 (stack u - 8) u = true /\ 8 <= stack u /\ forall k, let child := push_address u k in
     thunk_saves entry child /\ stack child + 8 + pop + alloc + 24 = sp /\ stack child mod 16 = 8 /\
     mapped child = mapped entry /\ (forall p, p < low \/ sp <= p -> bytes child p = bytes entry p) /\
     tls child = tls s /\ limit child = limit s /\ overflow_words false child (skipn 4 zs) /\
@@ -67,7 +67,7 @@ Proof.
   destruct (Image u m Current) as (Access & Word & _).
   split; [exact Mapped|]. split; [exact Same|]. split; [exact Current|]. rewrite SI. split; [exact Row|].
   split; [exact Access|]. split; [exact Word|]. split; [unfold accessible; rewrite Mapped; apply Map; lia|].
-  intro k. set (child := push_address u k). destruct (Packet k) as (Size & Overflow & Lanes).
+  split; [lia|]. intro k. set (child := push_address u k). destruct (Packet k) as (Size & Overflow & Lanes).
   change (stack child + 8 + pop + alloc + 24 = sp) in Size.
   assert (Address : wrap S64 (stack u-8) = stack u-8).
   { apply wrap_small. pose proof (get_reg_range S64 RSP u). fold (stack u) in H0. lia. }

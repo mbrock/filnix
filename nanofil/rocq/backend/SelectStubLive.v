@@ -14,11 +14,11 @@ Local Open Scope Z_scope.
 
 Lemma after_call_needed E w md ge c l site n :
   program_ok md ge -> ready w md c -> open_reached E md ge c l ->
-  external_site ge (config_of (layout_of md) l) site ->
+  call_at l site ->
   needed (lf_fn (lc_frame l)) (Exec (site_label site) (site_rest site) (site_jump site)) n ->
   ~ In n (result_names (site_result site)) -> needed (lf_fn (lc_frame l)) (lf_at (lc_frame l)) n.
 Proof.
-  intros (V & Plain & Reads & Env) Ready Reach (_ & At & _) Need Other.
+  intros (V & Plain & Reads & Env) Ready Reach At Need Other. unfold call_at in At.
   destruct (open_reached_live _ _ _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & _).
   destruct Inv as [g old st ls why pt cs ds mem fuel D M Stack R Cov A].
   cbn [fr_at c_frame config_of frame_of lc_frame lf_fn lf_at] in *. subst pt.
@@ -29,7 +29,7 @@ Theorem stub_live E w md os {rt} (a : addresses rt (output_lines os)) ge c l sit
   let outer := call_machine c in let sy := Abi.module_symbols md in let fr := lc_frame l in let f := lf_fn fr in
   let lf := resume_frame_at site fr (lf_store fr) in let cs := waiting_calls l site in let links := frame_link rc s :: ls in
   program_ok md ge -> ready w md c -> honest w rt -> open_reached E md ge c l ->
-  external_site ge (config_of (layout_of md) l) site -> active_frame w md os a c s l u ->
+  call_at l site -> active_frame w md os a c s l u ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true ->
   chain md outer (lc_callers l) s u ls -> Forall2 (SelectSuspended.caller md rt u) (lc_callers l) ls ->
@@ -61,7 +61,7 @@ Proof.
     Saved Change ltac:(intros; apply Bytes; lia) ltac:(fold outer; fold outer in Apart; lia)) as [Parents Links].
   split; [exact New|]. split; [exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ Heap) Change)) Free)|].
   split; [exact Parents|]. split; [exact Links|].
-  pose proof Site as (_ & At & _). cbn [config_of frame_of fr_at c_frame] in At.
+  pose proof Site as At. unfold call_at in At.
   unfold active_demands in Active. unfold caller_demands in Older. rewrite At in Active,Older.
   constructor.
   2: { pose proof (waiting_at w md c l u K ro s ls Chain (here _ _ _ _ _ _ _ _ State) Count Older) as Prev.

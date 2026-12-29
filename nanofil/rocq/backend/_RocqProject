@@ -1455,4 +1455,12 @@ SelectStubLive.v
 SelectImportSegment.v
 SelectOutsideForm.v
 SelectImportRun.v
+SelectFree.v
+SelectFreeHeap.v
+SelectFreeStep.v
+SelectFreePacket.v
+SelectFreeResume.v
+SelectFreeExit.v
+SelectFreeCall.v
+SelectFreeExample.v
 Extract.v

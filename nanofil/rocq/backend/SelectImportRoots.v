@@ -16,23 +16,27 @@ Local Open Scope Z_scope.
 Definition waiting_calls l site := (resume_frame_at site (lc_frame l) (lf_store (lc_frame l)),
   mkPending (site_result site) None) :: lc_callers l.
 
+Definition call_at l site := lf_at (lc_frame l) = Exec (site_label site)
+  (Call (site_result site) (Global (site_name site)) (site_args site) :: site_rest site) (site_jump site).
+
 Lemma import_cut E w md ge c l site st m :
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached E md ge c l ->
-  external_site ge (config_of (layout_of md) l) site ->
+  call_at l site ->
   let fr := lc_frame (resume_at l site m st) in SelectForwardWindow.vacant (lf_fn fr) (lf_at fr).
 Proof.
-  intros (V & Plain & Reads & Env) Ready Reach (_ & At & _) fr.
+  intros (V & Plain & Reads & Env) Ready Reach At fr. unfold call_at in At.
   destruct (open_reached_live _ _ _ _ _ _ V Plain Reads Env Ready Reach) as (state & Inv & _).
   subst fr. destruct Inv as [g old src ls why pt cs ds mem fuel D M Stack R Cov A].
   cbn [config_of frame_of lc_frame c_frame lf_at fr_at] in At. subst pt.
   eapply SelectForwardWindow.helper_cut; [exact R|discriminate].
 Qed.
 
-Theorem recover_roots E w md ge c l site st m t entry parent pl rc ls K ro arrays skip :
+Theorem recover_roots w md c l site st m t entry parent pl rc ls K ro arrays skip :
   let base := call_machine c in let f := lf_fn (lc_frame l) in let next := resume_at l site m st in
   let links := frame_link rc parent :: ls in
-  program_ok md ge -> SelectRuntime.ready w md c -> open_reached E md ge c l ->
-  external_site ge (config_of (layout_of md) l) site -> open_lstep E ge (layout_of md) l next ->
+  (forall n, needed f (lf_at (lc_frame next)) n -> In (n,P) (function_temps f) ->
+    ~ In n (result_names (site_result site)) ->
+    read_temp (lo_place (layout_of md) f) st n P = read_temp (lo_place (layout_of md) f) (lf_store (lc_frame l)) n P) ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> frame rc parent t -> chain md base (lc_callers l) parent t ls ->
   length (lc_callers l) = length ls -> SelectRuntime.typed (projection md (waiting_calls l site) links base entry) w K m ro t ->
@@ -41,13 +45,13 @@ Theorem recover_roots E w md ge c l site st m t entry parent pl rc ls K ro array
   (demands w md K m ro t (lc_frame next) (get_reg S64 RBP t) skip -> current_demands skip w md c next t K ro) ->
   resident_with skip w md c next t.
 Proof.
-  intros base f next links (V & Plain & Reads & Env) Ready Reach Site Step Plan Ctx Framed Frame Chain Size Saved Heap Lock Unique Finish.
+  intros base f next links ReadBack Plan Ctx Framed Frame Chain Size Saved Heap Lock Unique Finish.
   pose proof (recover_words w md (waiting_calls l site) links K m ro t (f_equal S Size) Saved) as All.
   unfold waiting_calls,links in All. inversion All as [|? ? ? ? First Rest]; subst.
   exists K,ro,arrays. split; [exact Heap|]. split; [|split; [|exact Lock]].
   - apply Finish. intros n p Class Need Old Read off Low.
     pose proof (Unique n Class Old) as Other.
-    pose proof (proj2 (import_pointer _ _ _ _ _ _ _ _ V Plain Reads Env Ready Reach Site Step) n Need Class Other) as [_ Eq].
+    pose proof (ReadBack n Need Class Other) as Eq.
     pose proof (eq_trans (eq_sym Eq) Read) as Prior. rewrite (proj1 Frame).
     replace (stack parent - 8) with (frame_link rc parent + cx_base (rc_cx rc)) by (unfold frame_link,at_slot; lia).
     exact (First _ _ Plan Ctx n p Class Need Other Prior off Low).

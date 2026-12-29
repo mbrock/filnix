@@ -1,0 +1,113 @@
+(** The thunk saves the caller's registers below its return address.
+    The library can write below the thunk and in the freed object's
+    header. Neither write can reach the saved registers or the caller's
+    [[root]] slots. *)
+
+From Stdlib Require Import List ZArith Lia.
+From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
+From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow Amd64Procedure Amd64File
+  Amd64AuditCompiler Amd64AuditRegisters Amd64AuditTransfer Amd64AllocatedHome Amd64StaticUsesLines
+  Located LocatedAllocation Gimso SelectRep SelectFile SelectStack SelectCall SelectDriver SelectInv SelectResult
+  SelectRetained SelectProjection SelectRuntime SelectLiveness OpenIR OpenLocated OpenReplay SelectImportRoots
+  SelectImportResult SelectImportExit SelectImportFrame SelectThunkExit SelectFree SelectFreeStep SelectFreeHeap SelectFreeResume.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Lemma no_hole w u : hole_at w implementation u = None.
+Proof. vm_compute. reflexivity. Qed.
+
+Lemma free_callers w c u v : tls u = tls (call_machine c) ->
+  callers_linked w (call_machine c) u u -> frame_storage w c implementation u v -> metadata_kept w u v ->
+  callers_linked w (call_machine c) u v.
+Proof.
+  intros TLS Old Storage Meta. unfold callers_linked in *. set (head := top_link u u) in *.
+  unfold frame_storage in Storage. rewrite <- TLS in Storage.
+  assert (Word : forall p o, frame_chain u head (word_at u (head+8)) p o ->
+    word_at v p = word_at u p /\ word_at v (p+8) = word_at u (p+8)).
+  { intros p o Path. pose proof (proj1 (Old _ _ Path)) as Above.
+    destruct (Storage _ _ _ Path ltac:(lia)) as [[A _] [B _]]. split; [exact A|].
+    rewrite no_hole in B. assert (Miss : None <> Some (head+8)) by (intro Bad; discriminate Bad).
+    exact (proj1 (B (or_intror Miss))). }
+  assert (Lift : forall p o, frame_chain v head (word_at v (head+8)) p o ->
+    frame_chain u head (word_at u (head+8)) p o).
+  { intros p o C. induction C as [NZ|p o C IH NZ].
+    - pose proof (current u head (word_at u (head+8)) NZ) as First.
+      rewrite (proj2 (Word _ _ First)). exact First.
+    - rewrite (proj1 (Word _ _ IH)) in NZ. pose proof (parent _ _ _ _ _ IH NZ) as Next.
+      rewrite (proj1 (Word _ _ IH)), (proj2 (Word _ _ Next)). exact Next. }
+  intros p o Path. destruct (Old _ _ (Lift _ _ Path)) as (Above & Away & Listed & Node).
+  split; [exact Above|]. split; [exact Away|]. split; [|rewrite (proj1 (Word _ _ (Lift _ _ Path))); exact Node].
+  replace (word_at v o) with (word_at u o); [exact Listed|].
+  symmetry. apply read_at_agree. intros i I. cbn in I. apply Meta.
+  right. left. exists o,(word_at u o). split; [exact Listed|left; lia].
+Qed.
+
+Theorem free_exit w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p u v entry parent before
+    pl rc ls K ro arrays pc :
+  let base := call_machine c in let f := lf_fn (lc_frame l) in let links := frame_link rc parent :: ls in
+  program_ok md ge -> SelectRuntime.ready w md c -> reached md ge c l -> open_replay E_safe md ge c l ->
+  frame_ready l -> call_at l site -> site_result site = CVoid -> invocation md ge l site src p ->
+  Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+  rc_framed rc = true -> frame_link rc parent <> 0 -> active_frame w md os a c parent l before -> backed c before ->
+  suspended md base (lc_callers l) parent before ls rc entry entry -> stack entry + 8 = get_reg S64 RBP entry - depth rc ->
+  thunk_saves entry u -> tls u = tls base -> top_link base u = top_link entry entry ->
+  chain md base (waiting_calls l site) entry u links -> callers_linked w base u u -> backed c u ->
+  Forall2 (waiting w md K (lc_mem l) ro u) (waiting_calls l site) links -> retained_on w md c l u K ro arrays ->
+  lock_state w (bytes u) (tls base) = released -> offered w c K (lc_mem l) ro arrays u p ->
+  returns w c K (lc_mem l) ro arrays u p v ->
+  saved_words entry v /\ back_at w md os a ge c parent rc (Plain None) 0 pc l site (unwind entry v).
+Proof.
+  intros base f links Program Ready Reach Replay Control At Void Site Plan Ctx Framed NZ State Map Suspended SP Saves
+    TLS Head Chain Linked Back All Heap Lock Offer (m & Free & [Conv Top] & Clear & Map' & Writes & Loan & Held & Hist & Kept).
+  pose proof Offer as (Range & _ & Thread & Limit & _ & _ & _ & Home & _ & Image & _).
+  pose proof Loan as (_ & Private & _ & _ & Meta & Storage & Bound & _).
+  pose proof Suspended as (Tail & _ & Order & _ & Bounds & Thread' & Link & BP & _).
+  destruct (chain_bounds _ _ _ _ _ _ Tail) as (High & _ & Parent).
+  pose proof (limit_apart _ _ _ _ _ _ _ Ready (chain_nil md base base)) as Apart.
+  pose proof Saves as (_ & Low & _). fold base in Range,High,Apart,Parent,Thread,Limit.
+  assert (Same : forall x, stack entry - 24 <= x < stack base + 8 -> bytes v x = bytes u x /\ mapped v x = mapped u x).
+  { intros x X. split; [|now rewrite Map']. apply Private.
+    - apply lent_stack. fold base. lia.
+    - fold base. lia.
+    - unfold private_byte. rewrite no_hole. let name := eval vm_compute in implementation in change implementation with name.
+      change (stack u + 0 <= x /\ True /\ True). split; [lia|auto]. }
+  pose proof (registers_kept _ _ _ _ Conv) as Regs.
+  split; [apply (saved_after _ _ _ Saves (Regs RBP ltac:(clear; simpl; intuition discriminate))); intros; apply Same; lia|].
+  set (t := unwind entry v). destruct (unwind_saved entry u v Saves ltac:(intros r InR; apply Regs; clear -InR; destruct r; simpl in *; intuition discriminate))
+    as (Frame & Saved & Stack). fold t in Frame,Saved,Stack.
+  assert (Mapped : backed c t) by (change (backed c v); unfold backed; now rewrite Map').
+  assert (Bytes : forall x, stack entry + 8 <= x < stack base + 8 -> bytes t x = bytes entry x).
+  { intros x X. change (bytes v x = bytes entry x). rewrite (proj1 (Same x ltac:(lia))). exact (suspended_stack _ _ _ _ _ _ _ _ Chain x X). }
+  destruct (here _ _ _ _ _ _ _ _ State) as (q & r & A & B & Body).
+  change (Abi.lower_function (Abi.module_symbols md) f = Some q) in A. rewrite Plan in A. injection A as <-.
+  change (allocated_context (Abi.module_symbols md) f pl = Some r) in B. rewrite Ctx in B. injection B as <-.
+  destruct (body_frame _ _ _ _ _ Body) as (Base & Floor & _).
+  assert (Done : stack t = get_reg S64 RBP t - depth rc).
+  { rewrite Stack,Frame,SP. apply wrap_small. rewrite BP,Base. unfold at_slot in Floor. rewrite <- Floor. apply get_reg_range. }
+  assert (New : callers_linked w base u t).
+  { eapply keep_links; [exact Ready|exact (free_callers w c u v TLS Linked Storage Meta)|intros; now split|intros; reflexivity]. }
+  assert (Top' : top_link entry t = top_link entry entry).
+  { unfold top_link in Head |- *. unfold SelectRuntime.top in Top. rewrite Thread in Top.
+    rewrite Thread',Parent in Head |- *. exact (eq_trans Top Head). }
+  pose proof (restored_frame w md os a c l parent before ls pl rc entry u t State Map Mapped Plan Ctx Framed NZ Suspended
+    Bytes Frame Top' Saved Done New (eq_trans TLS (eq_sym Parent))
+    ltac:(unfold top_link in Head,Link |- *; rewrite Thread',Parent in Head; rewrite Parent in Link |- *; congruence)
+    ltac:(unfold limit at 1 in Limit; rewrite TLS in Limit; exact (eq_trans Bound Limit))) as Restored.
+  assert (Older : chain md base (lc_callers l) parent t ls) by (eapply chain_above; [exact Tail|intros; apply Bytes; lia]).
+  assert (Size : length (lc_callers l) = length ls).
+  { pose proof (Forall2_length All) as Eq. unfold waiting_calls,links in Eq. now injection Eq. }
+  assert (Prefix : helper_prefix c u).
+  { pose proof (chain_links _ _ _ _ _ _ Chain) as [Eq [_ Rest]]. unfold helper_prefix. fold base. rewrite Head,Eq.
+    pose proof (Bounds (frame_link rc parent + 8) (or_intror (or_intror (conj Framed eq_refl)))).
+    split; [lia|]. split; [exact NZ|]. split; [lia|now exists ls]. }
+  set (next := resume_at l site m (refresh (lf_store (lc_frame l)) t)).
+  destruct (retained_after w md c l next K ro arrays u v p Ready Heap Prefix Free Loan Held Hist Kept) as [After Unlocked].
+  destruct (bounds_after _ _ _ _ _ _ _ _ _ Home Image Free (proj1 Replay) (proj1 (proj2 Replay))) as [Fit Empty].
+  refine (resume_free w md os a ge c l site src p m t entry parent pl rc ls K ro arrays pc Program Ready Reach Replay Control
+    At Void Site Free Fit Empty Plan Ctx Framed Restored Mapped Older Size _
+    (retained_change _ _ _ _ _ t _ _ _ Ready After eq_refl ltac:(intros; now split)) (eq_trans Unlocked Lock) Clear).
+  intros x cap Slot. destruct (projected_words _ _ _ _ _ _ _ _ _ _ Chain All x cap Slot) as [X Root].
+  change (home_lower w K m ro t (word_at v x) cap). replace (word_at v x) with (word_at u x).
+  - exact (lower_after _ _ _ _ _ u t _ _ p Free Meta Root).
+  - symmetry. apply read_at_agree. intros i I. apply Same. cbn in I. lia.
+Qed.

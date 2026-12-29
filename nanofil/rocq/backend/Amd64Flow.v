@@ -27,7 +27,8 @@ Local Open Scope Z_scope.
     A failed check records the lower word and, when available, the IR
     diagnosis. A missing diagnosis denotes a pointer to freed storage. *)
 Inductive stop_reason := Exhausted | SizePanic | AlignmentPanic | BeginOverflow
-| FailedCheck (lower : Z) (diagnostic : option Memory.reason) | CallbackExit.
+| FailedCheck (lower : Z) (diagnostic : option Memory.reason) | CallbackExit
+| FailedFreeGlobal (lower : Z).
 
 (** The file runner consults [helper_stop] only when [call_helper]
     has no successor. A missing contract supplies neither result. *)

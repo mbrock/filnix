@@ -18,13 +18,13 @@ Definition span os md pc lines :=
   if SelectMemoryALU.same_lines (firstn size (skipn pc (output_lines os))) lines
   then forallb (fun j => negb (cuts os md j)) (seq pc size) else false.
 
-Definition thunk_ok os md name sig args :=
+Definition thunk_spans os md name sig args :=
   let code := output_lines os in let target := entry_symbol (SigNumber sig) (name_text name) in
   let g := (".L" ++ target)%string in let out := (g ++ ".out")%string in
   match label_pc code target,label_pc code out with
   | Some entry,Some exit =>
     let setup := SelectStubRun.setup args name (g ++ ".fail")%string sig (g ++ ".generic")%string g in
-    SelectStubGetter.accepts md code RefStrong name &&
+    SelectStubGetter.external md code RefStrong name &&
     span os md entry (setup ++ [SelectImport.fast_line;ins0 "jmp" [sym out]]) &&
     span os md exit SelectThunkExit.epilogue
   | _,_ => false end.
@@ -61,14 +61,14 @@ Definition out n sig := (prefix_name n sig ++ ".out")%string.
 Definition setup n sig args := let g := prefix_name n sig in
   SelectStubRun.setup args n (g ++ ".fail")%string sig (g ++ ".generic")%string g.
 
-Lemma thunk_spec os md n sig args : thunk_ok os md n sig args = true ->
-  SelectStubGetter.accepts md (output_lines os) RefStrong n = true /\ exists entry exit,
+Lemma thunk_spec os md n sig args : thunk_spans os md n sig args = true ->
+  SelectStubGetter.external md (output_lines os) RefStrong n = true /\ exists entry exit,
   label_pc (output_lines os) (target n sig) = Some entry /\ entry_at os md entry = false /\
   label_pc (output_lines os) (out n sig) = Some exit /\ straight md os entry (setup n sig args) /\
   straight md os (entry + List.length (setup n sig args)) [SelectImport.fast_line;ins0 "jmp" [sym (out n sig)]] /\
   straight md os exit SelectThunkExit.epilogue.
 Proof.
-  unfold thunk_ok. cbn zeta. fold (target n sig) (prefix_name n sig) (out n sig) (setup n sig args).
+  unfold thunk_spans. cbn zeta. fold (target n sig) (prefix_name n sig) (out n sig) (setup n sig args).
   destruct (label_pc (output_lines os) (target n sig)) as [entry|] eqn:Entry; [|discriminate].
   destruct (label_pc (output_lines os) (out n sig)) as [exit|] eqn:Exit; [|discriminate]. rewrite !andb_true_iff.
   intros [[Getter Start] End]. apply span_spec,split_span in Start as [Begin Fast].

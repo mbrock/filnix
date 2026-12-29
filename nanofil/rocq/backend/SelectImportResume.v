@@ -71,7 +71,8 @@ Proof.
   destruct (bind_packet E_safe md ge l site xs m t Site Args o c parent pl rc dest K ro k Safe V Member Plan Ctx
     (bounds_at _ _ _ _ _ _ _ _ State) Body Slots Home Res Packet Regs) as (st & Step & Pending).
   set (next := resume_at l site m st) in *.
-  pose proof (import_cut _ _ _ _ _ _ _ st m Program Ready Reach Site) as Empty. fold next in Empty.
+  pose proof (import_cut _ _ _ _ _ _ site st m Program Ready Reach (proj1 (proj2 Site))) as Empty. fold next in Empty.
+  pose proof (proj2 (import_pointer _ _ _ _ _ _ _ _ V PlainOK Reads Env Ready Reach Site Step)) as Keep.
   assert (Control' : frame_ready next).
   { destruct Control as (_ & Locals & Fuel & _). split; [reflexivity|]. split; [exact Locals|]. split; [exact Fuel|intros; discriminate]. }
   exists st. split; [exact Step|]. split.
@@ -85,7 +86,7 @@ Proof.
   pose proof (bounds_at _ _ _ _ _ _ _ _ State) as Bounds.
   destruct dest as [d|d].
   - assert (Roots : resident w md c next t).
-    { refine (recover_roots _ _ _ _ _ _ _ st m t entry parent pl rc ls K ro arrays [] Program Ready Reach Site Step Plan Ctx
+    { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] (fun n A B C => proj2 (Keep n A B C)) Plan Ctx
         Framed Frame Chain Size Saved World Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
       intros n Class _. rewrite Res. destruct d as [d|]; [|easy]. intros [Eq|[]]. subst n.
       assert (Temp : In (d,if temp_is_w rc d then W else L) (pm_temps pm)) by
@@ -110,7 +111,7 @@ Proof.
     + eapply register_roots; [exact Ready|exact Roots|intros; discriminate|exact Bytes|exact Map|exact BP].
   - destruct Pending as [(cap & Ret & Read) Pending].
     assert (Roots : resident_with [d] w md c next t).
-    { refine (recover_roots _ _ _ _ _ _ _ st m t entry parent pl rc ls K ro arrays [d] Program Ready Reach Site Step Plan Ctx
+    { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [d] (fun n A B C => proj2 (Keep n A B C)) Plan Ctx
         Framed Frame Chain Size Saved World Lock _ _).
       - intros n Class Old. rewrite Res. exact Old.
       - intro Active. split; [exact Active|]. eexists. split; [exact Read|exact (Root _ Ret)]. }

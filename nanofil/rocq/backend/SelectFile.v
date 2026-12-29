@@ -31,6 +31,9 @@ Definition runtime_trap m v (stop : stop_reason) (why : Memory.reason) :=
   match stop with
   | SizePanic => why = TooBig
   | AlignmentPanic => why = Misaligned
+  | FailedFreeGlobal lw => why = DoubleFree /\ lw = get_reg S64 RCX v /\
+      SelectFootprint.singleton_at v lw /\ let b := get_reg S64 RDX v in
+      b <> 0 /\ lw <> b /\ object_region b (m_regions m) = Some (mkRegion b b Heap Freed)
   | FailedCheck lw diagnostic => exists ro c, SelectFootprint.trap_matches m ro v lw c why
       (match diagnostic with Some r => SelectFootprint.Classified r | None => SelectFootprint.PointerToFree end)
   | _ => False
