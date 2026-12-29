@@ -21,6 +21,28 @@ Definition generic_capable d args :=
     forallb (fun arg => match arg with Arg (W | L | P | Double) _ => true | _ => false end) args
   | _,_ => false end.
 
+(** Calls with more than sixteen arguments can still fit in the
+    thread buffer. The compiler names their thunks with separate
+    codes for the result and the arguments. *)
+Definition long_capable d args :=
+  match Abi.call_symbol_signature d args, Abi.result_ret d with
+  | Some (SigNever _ _), (RVoid | RClass (W | L | P)) =>
+    Nat.leb 17 (List.length args) && Nat.leb (List.length args) 32 &&
+    forallb (fun arg => match arg with Arg (W | L | P) _ => true | _ => false end) args
+  | _,_ => false end.
+
+Lemma capable_apart d args : generic_capable d args = true -> long_capable d args = false.
+Proof.
+  unfold generic_capable,long_capable. destruct (Abi.call_symbol_signature _ _) as [[sig|]|]; easy.
+Qed.
+
+Definition long_generic w := forall n sig dest,
+  fast_object w n = Some (sig,dest) -> sig <> Abi.never_signature.
+
+Definition eligible (extended : bool) d args :=
+  if extended then generic_capable d args = true \/ long_capable d args = true
+  else generic_capable d args = true.
+
 Definition prefix_ok f args := let n := List.length (fn_params f) in
   (n <= List.length args)%nat /\
   map fst (fn_params f) = firstn n (map SelectPacket.arg_class args).
@@ -39,7 +61,7 @@ Definition prefix_ok f args := let n := List.length (fn_params f) in
     A direct call needs only the function's name. If the caller also
     copies its address, the IR must give that name the same address
     that the linked [[getter]] returns. *)
-Definition linked_imports w md {rt code} (a : addresses rt code) ge (table : imports) :=
+Definition linked_imports_for extended w md {rt code} (a : addresses rt code) ge (table : imports) :=
   (forall n b, table n = Some b -> let g := callee b in
     outside_name md n /\ find_fn ge n = None /\ external_target ge n = true /\
     (copies_global md n -> forall base, function_lower w n = Some base -> lookup n (ge_globals ge) = Some (mkPtr base (Fn n))) /\
@@ -60,8 +82,10 @@ Definition linked_imports w md {rt code} (a : addresses rt code) ge (table : imp
         In (IFunc g) dst /\ exists spec, function_interface (Abi.module_symbols dst) g = Some spec /\
         symbol spec = symbol_name b /\ 2 * SelectImportPacket.import_pop args +
         SelectImportPacket.import_alloc args + 24 + Amd64AuditWorld.stack_depth (bounds spec) <= stack_slack
-    | None => prefix_ok g args /\ generic_capable d args = true
+    | None => prefix_ok g args /\ eligible extended d args
     end.
+
+Definition linked_imports w md {rt code} (a : addresses rt code) := linked_imports_for false w md a.
 
 Lemma fast_table w md {rt code} (a : addresses rt code) ge table :
   SelectImport.linked_imports w md a ge table -> linked_imports w md a ge table.
@@ -136,17 +160,21 @@ Qed.
 (** The same file may call one library through a fast entry and
     another through a generic entry. The object chooses the route
     for each name before either promise applies. *)
-Definition links E w table rt code (a : addresses rt code) md ge :=
-  linked_imports w md a ge table /\
+Definition links_for extended E w table rt code (a : addresses rt code) md ge :=
+  linked_imports_for extended w md a ge table /\
   (honest_imports E w rt a ge table md /\ forall origin, library_imports w md a ge table E origin) /\
   (dynamic_links w md a ge /\ accounts E w md a ge) /\
   SelectFree.free_links w a md ge /\ variadic_links w md a /\ SelectWeak.weak_links w md ge.
 
-Definition open_links E w table rt code (a : addresses rt code) md ge origin :=
-  linked_imports w md a ge table /\
+Definition links := links_for false.
+
+Definition open_links_for extended E w table rt code (a : addresses rt code) md ge origin :=
+  linked_imports_for extended w md a ge table /\
   (open_imports E w rt a ge table md origin /\ library_imports w md a ge table E origin) /\
   (dynamic_links w md a ge /\ accounts E w md a ge) /\
   SelectFree.free_links w a md ge /\ variadic_links w md a /\ SelectWeak.weak_links w md ge.
+
+Definition open_links := open_links_for false.
 
 Lemma fast_links E w table rt code (a : addresses rt code) md ge :
   SelectImport.links E w table rt code a md ge -> SelectWeak.weak_links w md ge -> links E w table rt code a md ge.
@@ -155,8 +183,8 @@ Proof.
   split; [exact Calls|intro; now apply fast_library].
 Qed.
 
-Lemma open_closed E w table rt code (a : addresses rt code) md ge origin :
-  links E w table rt code a md ge -> open_links E w table rt code a md ge origin.
+Lemma open_closed_for extended E w table rt code (a : addresses rt code) md ge origin :
+  links_for extended E w table rt code a md ge -> open_links_for extended E w table rt code a md ge origin.
 Proof.
   intros (Rows & [Calls Lib] & Rest). split; [exact Rows|]. split; [|exact Rest]. split; [|apply Lib].
   intros site b xs m pc u F thread D Offer. cbn zeta. intro Registered.
@@ -167,6 +195,8 @@ Proof.
   split; [exact Start|]. split; [exact Neg|]. split; [|exact Post].
   clear -Run. unfold ir_runs,OpenIR.open_reachable. induction Run; eauto using rt_step, rt_trans, rt_refl, OpenIR.open_core.
 Qed.
+
+Definition open_closed := open_closed_for false.
 
 (** A closed example needs no link facts for a name that no instruction
     copies. We check just the copies, including those in unused functions. *)

@@ -50,41 +50,93 @@ Proof.
   match goal with |- context [((((?before ++ [?jmp;?lab]) ++ _) ++ _) ++ _) ++ ?after] =>
     exists (before ++ [jmp]),after end.
   split; [reflexivity|]. split; [reflexivity|].
-  unfold SelectNamedSend.lines, SelectThunkPacket.setup, SelectThunkPacket.send, returning, label, prefix_name, SelectOutsideForm.target.
+  unfold SelectNamedSend.lines, SelectThunkPacket.setup, SelectThunkPacket.send, returning, returning_at, label, prefix_name, SelectOutsideForm.target.
   repeat rewrite <- app_assoc. reflexivity.
 Qed.
 
 From Backend Require Import Amd64Memory Amd64Step Amd64Flow Amd64Procedure Amd64AllocatedHome Amd64Labels
   Located SelectFile SelectImportLane SelectIndirectLink SelectFramed SelectCall SelectRuntime.
-From Backend Require SelectRetained SelectInline.
+From Backend Require SelectRetained SelectInline SelectLibraryMachine.
+
+Definition symbol_for n tag := entry_symbol tag (name_text n).
+Definition stem n tag := (".L" ++ symbol_for n tag)%string.
+Definition start_lines n tag args := let p := stem n tag in
+  SelectLibraryMachine.adapter_prefix (Abi.fast_args args) (import_alloc args) n (p ++ ".fail") tag (p ++ ".generic").
+Definition send_pc code n tag args entry := match tag with
+  | SigNumber _ => label_pc code (stem n tag ++ ".generic")
+  | SigNever _ _ => Some (entry + List.length (start_lines n tag args))%nat end.
+Definition capable tag := match tag with SigNumber _ => generic_capable | SigNever _ _ => long_capable end.
 
 (** The compiler emits a separate copy of each thunk. We check the
     copy in this file so that no other instruction can start a new
     proof halfway through the transfer. *)
-Definition check os md n sig args rc d :=
-  if generic_capable (binding_of rc d) args then
+Definition check_for os md n tag args rc d :=
+  if capable tag (binding_of rc d) args then
     match d,Abi.adapter_return (type_of rc d) with
-    | General dest, Some res => spans os md n sig args rc dest res
+    | General dest, Some res => spans_for os md (symbol_for n tag) (stem n tag) (start_lines n tag args)
+        (send_pc (output_lines os) n tag args) args rc dest res
     | _,_ => false end
   else true.
 
+Definition check os md n sig := check_for os md n (SigNumber sig).
+
+(** Two long calls can have the same signature word and still need
+    different amounts of stack space. We check both codes in the
+    label before we follow the call into the thunk. *)
+Definition long_check os md n r k args rc d :=
+  let res := binding_of rc d in let tag := SigNever r k in
+  match Abi.call_symbol_signature res args with
+  | Some (SigNever rv av) => (r =? rv) && (k =? av) && long_capable res args &&
+      SelectStubGetter.external md (output_lines os) RefStrong n &&
+      negb (variadic_thunk md (ins0 "call" [sym (symbol_for n tag)])) &&
+      check_for os md n tag args rc d
+  | _ => false end.
+
+Lemma long_spec os md n r k args rc d :
+  let res := binding_of rc d in let tag := SigNever r k in let code := output_lines os in
+  long_check os md n r k args rc d = true ->
+  Abi.call_symbol_signature res args = Some tag /\ Abi.call_signature res args = Some Abi.never_signature /\
+  long_capable res args = true /\ check_for os md n tag args rc d = true /\
+  SelectStubGetter.external md code RefStrong n = true /\ exists entry,
+  label_pc code (symbol_for n tag) = Some entry /\
+  (entry_at os md entry || variadic_thunk md (ins0 "call" [sym (symbol_for n tag)])) = false.
+Proof.
+  intros res tag code. unfold long_check. fold res.
+  destruct (Abi.call_symbol_signature res args) as [[|rv av]|] eqn:Name; try discriminate.
+  rewrite !andb_true_iff,!Z.eqb_eq,negb_true_iff. intros [[[[[<- <-] Long] Getter] Var] Test].
+  split; [reflexivity|]. split.
+  { unfold Abi.call_symbol_signature in Name. destruct (Abi.call_signature _ _) as [sg|]; [|discriminate].
+    cbn iota in Name. destruct (sg =? Abi.never_signature) eqn:E; [now apply Z.eqb_eq in E; subst|discriminate]. }
+  split; [exact Long|]. split; [exact Test|]. split; [exact Getter|].
+  unfold check_for in Test. cbn [capable] in Test. fold res in Test. rewrite Long in Test.
+  destruct d; try discriminate. destruct (Abi.adapter_return _) as [adapter|]; [|discriminate].
+  unfold spans_for in Test. fold tag code in Test.
+  destruct (label_pc code (symbol_for n tag)) as [entry|] eqn:At; [|discriminate].
+  destruct (send_pc code n tag args entry); [|discriminate].
+  destruct (label_pc code (stem n tag ++ ".out")); [|discriminate].
+  destruct (channel_offsets (ar_copies adapter)); [|discriminate].
+  apply andb_true_iff in Test as [Both _]. apply andb_true_iff in Both as [Start _].
+  exists entry. split; [reflexivity|]. apply orb_false_iff. split; [|exact Var].
+  apply not_entry,(proj2 (span_spec _ _ _ _ Start)). split; [lia|]. apply Nat.lt_add_pos_r. apply Nat.lt_0_succ.
+Qed.
+
 Local Open Scope nat_scope.
-Lemma checked os md n sig args rc d :
+Lemma checked os md n tag args rc d :
   let code := output_lines os in let lines := SelectNamedSend.lines args in
-  generic_capable (binding_of rc d) args = true -> check os md n sig args rc d = true ->
+  capable tag (binding_of rc d) args = true -> check_for os md n tag args rc d = true ->
   exists dest entry send exit res srcs, d = General dest /\
     Abi.adapter_return (SelectResult.result_type rc dest) = Some res /\ channel_offsets (ar_copies res) = Some srcs /\
-    label_pc code (SelectOutsideForm.target n sig) = Some entry /\ straight md os entry (SelectNamedSpan.prefix n sig args) /\
-    label_pc code (prefix_name n sig ++ ".generic") = Some send /\ straight md os send lines /\
+    label_pc code (symbol_for n tag) = Some entry /\ straight md os entry (start_lines n tag args) /\
+    send_pc code n tag args entry = Some send /\ straight md os send lines /\
     send + List.length lines < List.length code /\
-    straight md os (send + List.length lines) (returning n sig (binding_of rc d) res srcs) /\
-    label_pc code (out n sig) = Some exit /\ straight md os exit SelectThunkExit.epilogue.
+    straight md os (send + List.length lines) (returning_at (stem n tag) (binding_of rc d) res srcs) /\
+    label_pc code (stem n tag ++ ".out") = Some exit /\ straight md os exit SelectThunkExit.epilogue.
 Proof.
-  intros code lines Ok. unfold check. rewrite Ok. destruct d as [dest| |]; try discriminate.
+  intros code lines Ok. unfold check_for. rewrite Ok. destruct d as [dest| |]; try discriminate.
   cbn [type_of]. destruct (Abi.adapter_return _) as [res|] eqn:Result; [|discriminate].
-  unfold spans. fold code. destruct (label_pc code (SelectOutsideForm.target n sig)) as [entry|]; [|discriminate].
-  destruct (label_pc code (prefix_name n sig ++ ".generic")) as [send|]; [|discriminate].
-  destruct (label_pc code (out n sig)) as [exit|]; [|discriminate].
+  unfold spans_for. fold code. destruct (label_pc code (symbol_for n tag)) as [entry|] eqn:Label; [|discriminate].
+  destruct (send_pc code n tag args entry) as [send|] eqn:SendPC; [|discriminate].
+  destruct (label_pc code (stem n tag ++ ".out")) as [exit|]; [|discriminate].
   destruct (channel_offsets _) as [srcs|] eqn:Copies; [|discriminate].
   rewrite !andb_true_iff. intros [[Start Both] End]. apply span_spec in Start,Both,End.
   destruct (split_span _ _ _ _ _ Both) as [Send Tail].
@@ -97,12 +149,11 @@ Qed.
 (** A pointer uses two registers on return. We prove that the lower
     in RCX still names the object that the library returned. *)
 Theorem receive {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md os {rt}
-    (a : addresses rt (output_lines os)) hs c ge rep l pc v exit n sig rc d res srcs inner K m ro o k :
+    (a : addresses rt (output_lines os)) hs c ge rep l pc v exit (label : string) rc d res srcs inner K m ro o k :
   let cut := cuts os md in let run := @segment OutsideStep FileCall.owned result rt (output_lines os) a hs ge (layout_of md) cut rep c in
-  let label := prefix_name n sig in
   Abi.adapter_return (SelectResult.result_type rc d) = Some res -> channel_offsets (ar_copies res) = Some srcs ->
-  unique_labels (output_lines os) = true -> label_pc (output_lines os) (out n sig) = Some exit ->
-  straight md os pc (returning n sig (SelectResult.result_binding rc d) res srcs) ->
+  unique_labels (output_lines os) = true -> label_pc (output_lines os) (label ++ ".out") = Some exit ->
+  straight md os pc (returning_at label (SelectResult.result_binding rc d) res srcs) ->
   inline_space c -> backed c v -> get_reg S64 RBX v = tls (call_machine c) ->
   tls (call_machine inner) = tls (call_machine c) -> fn_ret (call_function inner) = SelectResult.result_type rc d ->
   Z.land (get_reg S8 RAX v) 1 = 0%Z ->
@@ -113,10 +164,10 @@ Theorem receive {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} 
     (forall p, o = Ret (WPtr p) -> home_lower w K m ro t (get_reg S64 RCX t) (ptr_cap p)) ->
     run (cut exit) l exit t) -> run (cut pc) l pc v.
 Proof.
-  intros cut run label Res Off Unique Exit [Here Inside] Space Back BX TLS Kind
+  intros cut run Res Off Unique Exit [Here Inside] Space Back BX TLS Kind
     Clear (body & Size & x & low & cap & [Data Shadow] & Root & Raw & Value) Done.
   rewrite TLS in Data,Shadow.
-  refine (thunk_result a hs c ge (layout_of md) cut rep l pc v (out n sig) (label ++ ".retok")%string
+  refine (thunk_result a hs c ge (layout_of md) cut rep l pc v (label ++ ".out")%string (label ++ ".retok")%string
     (label ++ ".exc")%string exit rc d res srcs x low Res Off Unique Here Inside Space Back BX Exit Clear Size Data Shadow _).
   intros t Bytes Map BP Regs Zero Words.
   assert (Home : home_lower w K m ro t low cap).

@@ -20,23 +20,34 @@ Context {result : FileCall.exit_contract} (w : world) (md : Syntax.module) {rt c
   (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout) (l : lconfig).
 Let s := call_machine c.
 
-Theorem branch pc ws alloc n fail sig generic dst base target zs entry :
+(** A call whose arguments have no numeric signature skips the
+    comparison. Its next instruction starts the transfer to the
+    thread buffer. A numeric call reaches that code by a jump. *)
+Definition adapter_prefix ws alloc n fail tag generic :=
+  prepare ws alloc ++ [ins0 "call" [plt (getter_symbol (name_text n))]] ++ save_object fail ++
+    match tag with SigNumber sig => SelectFastGuard.compare_lines sig generic | SigNever _ _ => [] end.
+
+Definition transfer tag generic := match tag with
+  | SigNumber _ => Some (Named generic) | SigNever _ _ => None end.
+
+Theorem branch pc ws alloc n fail tag generic dst base target zs entry :
   let sp := stack entry in let pop := reservation ws in let bottom := sp-24-alloc in
   honest w rt -> SelectRuntime.ready w md c -> imported w n = true -> function_lower w n = Some base ->
   label_pc code (getter_symbol (name_text n)) = None -> generic_header w base target ->
-  0 < sig < size_modulus S64 -> label_pc code generic = Some dst ->
+  (match tag with SigNumber sig => 0 < sig < size_modulus S64 /\ label_pc code generic = Some dst
+   | SigNever _ _ => True end) ->
   represents_memory w entry (lc_mem l) -> tls entry = tls s -> limit entry = limit s ->
   (stack s + 8 <= tls s \/ tls s + 24 <= limit s - stack_slack) ->
   Forall2 fits_word ws zs -> SelectMixedWire.packet ws zs entry (sp+8) -> sp+8+pop <= stack s ->
   8 + 8*Z.of_nat (List.length zs) <= alloc -> pop + alloc + 24 <= stack_slack ->
   8 <= bottom -> limit s - stack_slack <= bottom-8 -> bottom mod 16 = 0 ->
   (forall p, bottom-8 <= p -> p+8 <= stack s+8 -> accessible S64 p entry = true) ->
-  fragment result a c ge lo (fun d next v => d = Some (Named generic) /\ next = l /\
-    guarded w s entry bottom (lc_mem l) n zs v) (SelectStubPrefix.prefix ws alloc n fail sig generic) pc l entry.
+  fragment result a c ge lo (fun d next v => d = transfer tag generic /\ next = l /\
+    guarded w s entry bottom (lc_mem l) n zs v) (adapter_prefix ws alloc n fail tag generic) pc l entry.
 Proof.
-  intros sp pop bottom H R Outside Pin Label [_ Object] Fits Send Hist TLS Limit Apart Types Packet Top Fit Room Low Floor Align Map.
+  intros sp pop bottom H R Outside Pin Label [_ Object] Route Hist TLS Limit Apart Types Packet Top Fit Room Low Floor Align Map.
   assert (Pos : 0 <= pop) by exact (proj1 (proj2 (proj2 (proj2 (wire_layout ws))))).
-  unfold SelectStubPrefix.prefix. eapply prefix_trace;
+  unfold adapter_prefix. eapply prefix_trace;
     [exact (prepare_run w md a c lo l ws alloc n zs entry _ R Hist TLS Limit Apart Types Packet Top Fit Room Low Floor Map)|].
   intros x (Sx & Mx & Lx & HistX & Next). fold bottom in Sx. fold s in Lx.
   eapply prefix_trace; [eapply (resolve_getter w md a c lo l n x _ H R (conj Outside (ex_intro _ base Pin)) Label HistX);
@@ -45,9 +56,11 @@ Proof.
   intros y (My & By & Ry & HistY & b & Row & A & D). rewrite Pin in Row. injection Row as <-.
   destruct (Next y base My By Ry Pin A) as [BP Done]. fold sp in BP.
   destruct (linked_functions _ _ H n base Pin) as [Link Header].
-  unfold checks. eapply prefix_trace; [eapply (save_checked w md a c lo l n y _ base fail H R Pin HistY A D); fold s; try lia|].
+  eapply prefix_trace; [eapply (save_checked w md a c lo l n y _ base fail H R Pin HistY A D); fold s; try lia|].
   { unfold accessible. rewrite My,Mx. apply Map; lia. }
-  intros z (Mz & Bytes & Keep & New & C). destruct (Object z _ New) as (Mapped & Word & _).
+  intros z (Mz & Bytes & Keep & New & C). destruct tag as [sig|r args].
+  2: { split; [reflexivity|]. split; [reflexivity|]. now apply Done. }
+  destruct Route as [Fits Send]. destruct (Object z _ New) as (Mapped & Word & _).
   eapply dispatch; [exact Link|exact (proj1 (Header _ _ HistY))|exact C|exact Mapped|exact Word| |apply rt_refl|].
   - intros _. split; [lia|exact Send].
   - intros t Same. rewrite (proj2 (Z.eqb_neq 0 sig) ltac:(lia)). pose proof (SelectStubGuard.preserved _ _ Same) as Reg.

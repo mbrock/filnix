@@ -96,7 +96,7 @@ Proof.
   { unfold import_room,stack_slack. apply Z.leb_le. fold outgoing alloc. lia. }
   destruct (spans_spec os md a name sig args rc d g need ws res Object Result Spans)
     as (entry_pc & send & Label & [Prefix Clear] & Send & [Transfer Quiet] & Last & Finish).
-  refine (transmit_segment w md os a ge hs c Local parent u pc f st label lead tail j cs m fuel pl rc (General d) name sig args xs raw entry_pc
+  refine (transmit_segment w md os a ge hs c Local parent u pc f st label lead tail j cs m fuel pl rc (General d) name (SelectOutsideForm.target name sig) args xs raw entry_pc
     Honest Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Mixed Label Len Here Inside (proj1 Window) _).
   intros ls entry K ro arrays links Route Reach Replay SizePC Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Active Packet Old New Slots Scan Lock Child Parents Linked All.
   fold outgoing in SP. fold base in Range.

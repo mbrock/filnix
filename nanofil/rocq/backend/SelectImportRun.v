@@ -39,12 +39,12 @@ Definition dispatch n args dest res :=
     map fst (fn_params (callee b)) = map arg_class args) \/
   (n = free_name /\ dest = General (Plain None) /\ (exists src, args = [Arg P src]) /\ SelectFree.required md).
 
-Lemma thunk_segment l call sig addr start exit resume pl rc dest parent before ls entry xs zs K ro arrays initial pc :
+Lemma thunk_segment {extended} l call sig addr start exit resume pl rc dest parent before ls entry xs zs K ro arrays initial pc :
   let n := site_name call in let args := site_args call in let f := lf_fn (lc_frame l) in
   let pop := import_pop args in let lines := setup n sig args in let fast := (start + List.length lines)%nat in
   let moves := (release pop ++ rfast_result rc Registers (channels_of dest))%list in let last := (resume + List.length moves)%nat in
   let links := frame_link rc parent :: ls in
-  SelectRuntime.honest w rt -> SelectLibrary.open_links OutsideStep w table rt _ a md ge c ->
+  SelectRuntime.honest w rt -> SelectLibrary.open_links_for extended OutsideStep w table rt _ a md ge c ->
   inv w md os a ge c initial pc before -> reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l -> frame_ready l ->
   local_objects f = [] ->
   call_at l call -> dispatch n args dest (site_result call) -> Abi.call_signature (site_result call) args = Some sig ->
@@ -213,13 +213,13 @@ Qed.
 (** The local call pushes a return address but does not create an IR
     frame. We advance over any source locations when the processor
     enters the thunk and stay at the call until it returns. *)
-Theorem transmit_segment (LocalExit : SelectCall.local_exit result) s u pc f st label lead rest j cs m fuel pl rc d n sig args xs zs start :
+Theorem transmit_segment (LocalExit : SelectCall.local_exit result) s u pc f st label lead rest j cs m fuel pl rc d n symbol args xs zs start :
   let res := binding_of rc d in let call := mkCallSite label res n args rest j in
   let body := Call res (Global n) args :: rest in
   let initial := mkLConfig (mkLFrame f st [] None (Exec label (lead ++ body) j)) cs m fuel in
   let l := mkLConfig (mkLFrame f st [] None (Exec label body j)) cs m fuel in
   let lf := mkLFrame f st [] None (Exec label rest j) in let ws := Abi.fast_args args in
-  let pop := import_pop args in let lines := SelectMixedCaller.invoke rc ws (target n sig) in
+  let pop := import_pop args in let lines := SelectMixedCaller.invoke rc ws symbol in
   let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
   let moves := (release pop ++ rfast_result rc Registers (channels_of d))%list in
   SelectRuntime.honest w rt -> amd64_reaches a c pc u ->
@@ -229,7 +229,7 @@ Theorem transmit_segment (LocalExit : SelectCall.local_exit result) s u pc f st 
   import_room args = true ->
   mixed rc s u (view (lo_place lo f) st) (fun lw cap => forall K ro, active_demands w md c initial u K ro ->
     SelectRuntime.home_lower w K m ro u lw cap) args xs zs ->
-  label_pc (output_lines os) (target n sig) = Some start ->
+  label_pc (output_lines os) symbol = Some start ->
   resume = (pc + List.length lines)%nat -> placed_at (output_lines os) pc lines ->
   (forall i, (pc < i < resume)%nat -> cut i = false) -> placed_at (output_lines os) resume moves ->
   (forall ls entry K ro arrays, let links := frame_link rc s :: ls in
@@ -277,7 +277,7 @@ Proof.
   destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u V Plain Reads Env Ready Path Loc Active) as (Prefix & Reach & Live).
   pose proof (import_transmit (result:=result) md base a parent ge pc initial l lf (mkPending res None)
     args xs zs (fun lw cap => forall K ro, active_demands w md c initial u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
-    pl rc u ls off (target n sig) start Prefix) as Run.
+    pl rc u ls off symbol start Prefix) as Run.
   cbn zeta in Run. rewrite <- Eq in Run. fold ws pop in Run.
   specialize (Run Chain Plan Ctx Body Area Given Slot Fits Low Bot Pos Access Label Bound Room ltac:(lia) (proj2 Range) Floor
     AccessAll ltac:(lia) Limit ltac:(rewrite (proj1 (proj2 Frame)); exact Bounds) Framed NZ Sep).
@@ -289,7 +289,7 @@ Proof.
     (rt_refl _ _ _) Here (eq_sym Len) Inside (SelectNamedGetter.follows a c ge lo result _ _ _ _ _ _ Here (eq_sym Len) Machine Outer)).
   intros dst next entry where' _ [(-> & -> & Address & SP & Base & Map & Bytes & [Saved Child] & Packet) Route] To.
   specialize (Route _ To).
-  change (label_pc (output_lines os) (target n sig) = Some where') in To. rewrite Label in To. injection To as <-.
+  change (label_pc (output_lines os) symbol = Some where') in To. rewrite Label in To. injection To as <-.
   fold pop in SP. assert (Aligned' : stack entry mod 16 = 8).
   { replace (stack entry) with (stack u-pop-8) by lia. rewrite Zminus_mod,(Zminus_mod (stack u) pop),Al,Aligned. reflexivity. }
   assert (State' : active_frame w md os a c s l u).
@@ -304,7 +304,7 @@ Qed.
 
 (** An imported function and the builtin free both use the fast
     branch of the thunk. The local variadic case uses its other branch. *)
-Theorem import_segment (LocalExit : SelectCall.local_exit result) s u pc f st label lead rest j cs m fuel pl rc d n sig args xs zs addr start exit :
+Theorem import_segment {extended} (LocalExit : SelectCall.local_exit result) s u pc f st label lead rest j cs m fuel pl rc d n sig args xs zs addr start exit :
   let res := binding_of rc d in let call := mkCallSite label res n args rest j in
   let body := Call res (Global n) args :: rest in
   let initial := mkLConfig (mkLFrame f st [] None (Exec label (lead ++ body) j)) cs m fuel in
@@ -313,7 +313,7 @@ Theorem import_segment (LocalExit : SelectCall.local_exit result) s u pc f st la
   let pop := import_pop args in let lines := SelectMixedCaller.invoke rc ws (target n sig) in
   let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
   let moves := (release pop ++ rfast_result rc Registers (channels_of d))%list in let last := (resume + List.length moves)%nat in
-  SelectRuntime.honest w rt -> SelectLibrary.open_links OutsideStep w table rt _ a md ge c ->
+  SelectRuntime.honest w rt -> SelectLibrary.open_links_for extended OutsideStep w table rt _ a md ge c ->
   amd64_reaches a c pc u ->
   inv w md os a ge c initial pc u -> active_frame w md os a c s initial u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
@@ -331,7 +331,7 @@ Theorem import_segment (LocalExit : SelectCall.local_exit result) s u pc f st la
 Proof.
   intros res call insts initial l lf ws pop lines resume moves last Honest Link Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth
     Objects Home Room Given Route Sig Object Getter Label Setup Pair Out End Len Here Inside Tail Cut Next.
-  refine (transmit_segment LocalExit s u pc f st label lead rest j cs m fuel pl rc d n sig args xs zs start
+  refine (transmit_segment LocalExit s u pc f st label lead rest j cs m fuel pl rc d n (target n sig) args xs zs start
     Honest Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Given Label Len Here Inside (proj1 Tail) _).
   intros ls entry K ro arrays links _ Reach Replay Bound Address NZ Sep State' Saved SP Base Range Aligned' Map Bytes Active Packet Heap' New Slots Scan Lock Child Parents Linked All.
   pose proof Inv as [_ _ _ _ _ Back _ _ _].

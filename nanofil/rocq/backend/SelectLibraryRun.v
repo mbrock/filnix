@@ -44,25 +44,24 @@ Proof.
   destruct k; cbn [map Validate.arg_class Abi.thunk_cells flat_map]; rewrite IH; reflexivity.
 Qed.
 
-Lemma packet rc s u e R args xs zs d sig :
-  Abi.call_signature d args = Some sig -> SelectLibrary.generic_capable d args = true ->
+Lemma packet rc s u e R args xs zs d tag :
+  Abi.call_symbol_signature d args = Some tag -> SelectLibrarySpan.capable tag d args = true ->
   SelectMixed.mixed rc s u e R args xs zs ->
-  0 < sig < size_modulus S64 /\ (List.length args <= 32)%nat /\ packed rc s u e R (SelectLibrary.buffer_args args) xs zs.
+  (match tag with SigNumber sig => 0 < sig < size_modulus S64 | SigNever _ _ => True end) /\
+  (List.length args <= 32)%nat /\ packed rc s u e R (SelectLibrary.buffer_args args) xs zs.
 Proof.
-  unfold SelectLibrary.generic_capable,Abi.call_symbol_signature. intros Sig. rewrite Sig. cbn iota.
-  destruct (sig =? Abi.never_signature); [destruct (Abi.word_codes _ _); discriminate|].
-  intros Ok Mixed.
-  assert (Full : (0 <? sig) && (sig <? size_modulus S64) && Nat.leb (List.length args) 32 &&
-    (8 * Z.of_nat (List.length args) <=? EmitInst.inline_bytes) &&
-    forallb (fun arg => match arg with Arg (W | L | P | Double) _ => true | _ => false end) args = true).
-  { destruct (Abi.result_ret d) as [k| | |]; try destruct k; easy. }
-  rewrite !andb_true_iff,Z.ltb_lt,Z.ltb_lt,Nat.leb_le in Full. destruct Full as [[[[A B] C] _] Types].
-  split; [lia|]. split; [exact C|]. now apply buffered.
+  intros Sig Ok Mixed. destruct tag; cbn [SelectLibrarySpan.capable] in Ok;
+    unfold SelectLibrary.generic_capable,SelectLibrary.long_capable in Ok; rewrite Sig in Ok;
+    destruct (Abi.result_ret d) as [k| | |]; try destruct k; try discriminate;
+    rewrite !andb_true_iff,?Z.ltb_lt,!Nat.leb_le in Ok.
+  all: split; [tauto|]; split; [tauto|]; apply buffered; [|exact Mixed]; try tauto.
+  all: destruct Ok as [_ Types]; rewrite forallb_forall in Types |- *;
+    intros [cls v] InArg; specialize (Types _ InArg); now destruct cls.
 Qed.
 
 Theorem library_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md os {rt}
     (a : addresses rt (output_lines os)) ge hs table c (LocalExit : SelectCall.local_exit result)
-    s u pc f st label lead rest j cs m fuel pl rc d n sig args xs zs b obj addr :
+    s u pc f st label lead rest j cs m fuel pl rc d n tag args xs zs b obj addr :
   let code := output_lines os in let base := call_machine c in let lo := layout_of md in
   let cut := cuts os md in let rel := rep os md (inv w md os a ge) in
   let run := @segment OutsideStep FileCall.owned result rt code a hs ge lo cut rel c in
@@ -72,7 +71,7 @@ Theorem library_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_co
   let l := mkLConfig (mkLFrame f st [] None (Exec label body j)) cs m fuel in
   let lf := mkLFrame f st [] None (Exec label rest j) in let ws := Abi.fast_args args in
   let pop := import_pop args in let alloc := import_alloc args in
-  let lines := SelectMixedCaller.invoke rc ws (SelectOutsideForm.target n sig) in
+  let lines := SelectMixedCaller.invoke rc ws (SelectLibrarySpan.symbol_for n tag) in
   let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
   let moves := release pop ++ rfast_result rc Registers (channels_of d) in let last := (resume + List.length moves)%nat in
   let R := fun lw cap => forall K ro, active_demands w md c initial u K ro -> home_lower w K m ro u lw cap in
@@ -84,10 +83,10 @@ Theorem library_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_co
   SelectMixed.mixed rc s u (view (lo_place lo f) st) R args xs zs ->
   (exists block, In block (fn_blocks f) /\ In (Call res (Global n) args) (b_insts block)) ->
   table n = Some b -> outside_name md n -> find_fn ge n = None -> external_target ge n = true -> is_free_name n = false ->
-  fn_ret (callee b) = Abi.result_ret res -> Abi.call_signature res args = Some sig -> fast_object w n = None ->
+  fn_ret (callee b) = Abi.result_ret res -> Abi.call_symbol_signature res args = Some tag -> fast_object w n = None ->
   function_lower w n = Some obj -> generic_header w obj addr -> entry_for a addr (symbol_name b) ->
-  label_pc code (getter_symbol (name_text n)) = None -> SelectLibrary.generic_capable res args = true ->
-  SelectLibrarySpan.check os md n sig args rc d = true -> resume = (pc + List.length lines)%nat -> placed_at code pc lines ->
+  label_pc code (getter_symbol (name_text n)) = None -> SelectLibrarySpan.capable tag res args = true ->
+  SelectLibrarySpan.check_for os md n tag args rc d = true -> resume = (pc + List.length lines)%nat -> placed_at code pc lines ->
   (forall i, (pc < i < resume)%nat -> cut i = false) -> straight md os resume moves ->
   ordinary_cut os md last -> (forall m st, exists y, SelectDriver.site os md y (resume_at l call m st) last) -> run false initial pc u.
 Proof.
@@ -107,7 +106,7 @@ Proof.
   change (8 + 8 * Zlength ws <= alloc) in Fit. change (alloc mod 16 = 0) in Align.
   rewrite Zlength_correct,Width in Fit.
   assert (Room : import_room args = true) by (unfold import_room,stack_slack; apply Z.leb_le; fold pop alloc; lia).
-  refine (transmit_segment w md os a ge hs c LocalExit s u pc f st label lead rest j cs m fuel pl rc (General dest) n sig args xs zs start
+  refine (transmit_segment w md os a ge hs c LocalExit s u pc f st label lead rest j cs m fuel pl rc (General dest) n (SelectLibrarySpan.symbol_for n tag) args xs zs start
     Honest Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Mixed Label Len Here Inside (proj1 Tail) _).
   intros ls entry K ro arrays links Route Reach Replay SizePC Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Active Packet Old New Slots Scan Lock Child Parents Linked All.
   fold pop in SP. fold base in Range. fold l cut rel run.
@@ -118,10 +117,10 @@ Proof.
     unfold base. now rewrite Init. }
   assert (MapEntry : backed c entry) by (unfold backed; now rewrite Map).
   assert (Floor : limit base - stack_slack <= stack entry-24-alloc-32) by (unfold stack_slack; lia).
-  set (p := prefix_name n sig).
-  pose proof (SelectLibraryMachine.branch (result:=result) w md a c ge lo l start ws alloc n (p ++ ".fail")%string sig
+  set (p := SelectLibrarySpan.stem n tag).
+  pose proof (SelectLibraryMachine.branch (result:=result) w md a c ge lo l start ws alloc n (p ++ ".fail")%string tag
     (p ++ ".generic")%string send obj addr zs entry Honest Ready (proj1 (initial_import _ _ _ Ready n Outside)) Pin Getter Header
-    Fits Send (history_at _ _ _ _ _ _ _ _ New) Thread Limit ltac:(fold base; lia) (SelectMixed.mixed_fit _ _ _ _ _ _ _ _ Mixed) Packet
+    ltac:(destruct tag; [exact (conj Fits Send)|exact I]) (history_at _ _ _ _ _ _ _ _ New) Thread Limit ltac:(fold base; lia) (SelectMixed.mixed_fit _ _ _ _ _ _ _ _ Mixed) Packet
     ltac:(change (stack entry + 8 + pop <= stack base); lia) Fit ltac:(change (pop + alloc + 24 <= stack_slack); unfold stack_slack; lia)
     ltac:(lia) ltac:(fold base; lia) ltac:(rewrite Zminus_mod,(Zminus_mod (stack entry) 24),Aligned,Align; reflexivity)
     ltac:(intros q A B; fold base in B; apply (SelectTrace.stack_word _ _ _ _ _ Ready MapEntry); fold base; lia)) as Branch.
@@ -129,8 +128,10 @@ Proof.
   rewrite (Clear start) by (split; [lia|apply Nat.lt_add_pos_r; apply Nat.lt_0_succ]).
   refine (placed_continuation FileCall.owned result a hs c ge lo cut rel _ _ l _ _ start l entry
     (rt_refl _ _ _) Prefix eq_refl ltac:(intros; apply Clear; lia) Branch).
-  intros dst next v i _ (-> & -> & Guard) To. change (label_pc code (p ++ ".generic") = Some i) in To.
-  fold p in Send. rewrite Send in To. injection To as <-.
+  intros dst next v i _ (-> & -> & Guard) To.
+  assert (Position : SelectLibrarySpan.send_pc code n tag args start = Some i).
+  { destruct tag; [exact To|]. rewrite To. reflexivity. }
+  rewrite Send in Position. injection Position as <-. clear To.
   set (at_call := (send + List.length (SelectThunkPacket.setup args))%nat).
   set (after := (send + List.length (SelectNamedSend.lines args))%nat) in *.
   assert (Index : after = S at_call) by (unfold after,at_call,SelectNamedSend.lines; rewrite length_app; cbn [List.length]; lia).
@@ -180,7 +181,7 @@ Proof.
     assert (Kind : fn_ret (call_function inner) = result_type rc dest).
     { change (fn_ret (callee b) = result_type rc dest). rewrite Ret. unfold res. destruct dest as [[x|]|x]; reflexivity. }
     assert (RBX : get_reg S64 RBX v' = tls base) by (exact (eq_trans (Regs HRbx ltac:(simpl; auto)) BX)).
-    refine (SelectLibrarySpan.receive (result:=result) (rebind w D) md os a hs c ge rel l after v' exit n sig rc dest adapter srcs
+    refine (SelectLibrarySpan.receive (result:=result) (rebind w D) md os a hs c ge rel l after v' exit p rc dest adapter srcs
       inner K' m' ro' o k Result Copies Unique Exit Return (initial_cc _ _ _ Ready) Back' RBX ThreadMid Kind ClearBit Payload _).
     intros y BY MY BPY RegY Words Root.
     assert (Control : frame_ready l) by (split; [reflexivity|]; split; [reflexivity|]; split; [exact Neg|intros; discriminate]).

@@ -340,7 +340,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectFreeIndirect SelectFreeLocated SelectFreeDelivery SelectFreeFast SelectFreeLink \
   VariadicDiagnostic SelectCursorForm SelectCursorMoves SelectCursorRead \
   SelectCursorResult SelectCursorSite SelectCursorStep SelectSnapshot SelectCursorHeap SelectCursorCall \
-  SelectCursorShadow SelectCursorPayload SelectCursorPointer SelectCursorScalar SelectConsume
+  SelectCursorShadow SelectCursorPayload SelectCursorPointer SelectCursorScalar SelectConsume SelectLongExample
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

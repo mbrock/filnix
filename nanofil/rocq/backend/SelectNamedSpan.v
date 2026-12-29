@@ -15,19 +15,26 @@ Local Open Scope list_scope.
 Definition prefix n sig args := let p := prefix_name n sig in
   SelectStubPrefix.prefix (Abi.fast_args args) (import_alloc args) n (p ++ ".fail") sig (p ++ ".generic").
 
-Definition returning n sig r res srcs := let p := prefix_name n sig in
+Definition returning_at (p : string) r res srcs :=
   [ins "test" "b" [imm 1; reg "al"]] ++ EmitThunk.thunk_generic_return Registers (ar_channel res)
-    (fst (Abi.generic_result r)) srcs (out n sig) (p ++ ".retok") (p ++ ".exc").
+    (fst (Abi.generic_result r)) srcs (p ++ ".out") (p ++ ".retok") (p ++ ".exc").
 
-Definition spans os md n sig args rc d res := let code := output_lines os in
-  match label_pc code (target n sig),label_pc code (prefix_name n sig ++ ".generic"),
-        label_pc code (out n sig),channel_offsets (ar_copies res) with
-  | Some entry,Some send,Some exit,Some srcs =>
+Definition returning n sig := returning_at (prefix_name n sig).
+
+Definition spans_for os md symbol (p : string) start (where_send : nat -> option nat) args rc d res :=
+  let code := output_lines os in
+  match label_pc code symbol with
+  | Some entry => match where_send entry,label_pc code (p ++ ".out"),channel_offsets (ar_copies res) with
+  | Some send,Some exit,Some srcs =>
     let lines := SelectNamedSend.lines args in
-    let tail := returning n sig (SelectResult.result_binding rc d) res srcs in
-    span os md entry (prefix n sig args) && span os md send (lines ++ tail) &&
+    let tail := returning_at p (SelectResult.result_binding rc d) res srcs in
+    span os md entry start && span os md send (lines ++ tail) &&
     span os md exit SelectThunkExit.epilogue
-  | _,_,_,_ => false end.
+  | _,_,_ => false end
+  | None => false end.
+
+Definition spans os md n sig args := spans_for os md (target n sig) (prefix_name n sig) (prefix n sig args)
+  (fun _ => label_pc (output_lines os) (prefix_name n sig ++ ".generic")) args.
 
 Local Open Scope nat_scope.
 Lemma spans_spec os md {rt} (a : addresses rt (output_lines os)) n sig args rc d g need ws res :
@@ -43,7 +50,7 @@ Lemma spans_spec os md {rt} (a : addresses rt (output_lines os)) n sig args rc d
       resume < List.length code -> straight md os resume (finish name res drop) ->
       thunk_window md os a rc d g mid t drop.
 Proof.
-  intros code lines name Obj Result. unfold spans. fold code.
+  intros code lines name Obj Result. unfold spans,spans_for. fold code. fold (out n sig).
   destruct (label_pc code (target n sig)) as [entry|]; [|discriminate].
   destruct (label_pc code (prefix_name n sig ++ ".generic")) as [send|]; [|discriminate].
   destruct (label_pc code (out n sig)) as [exit|] eqn:End; [|discriminate].
