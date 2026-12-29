@@ -133,14 +133,18 @@ Proof.
     exact (SelectTyped.open_operands md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Env)
       (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Start
       (SelectTyped.typed_call w md Valid ge call fuel init first Env Ready Neg Start) here Path). }
-  destruct (simulation w md os a ge hs All Built Unique Typed Valid table (SelectRuntime.ready w) (FileCall.result (SelectRuntime.function_lower w))
-    (fun _ _ _ _ _ H => proj1 H) Plain Reads Env Honest (fun origin ready => conj ready (SelectImport.open_closed _ _ _ _ _ _ _ _ origin Link))) as [Seed Run].
-  set (rel := fun call here j v => rep os md (tracking OutsideStep md ge (SelectImport.open_links OutsideStep w table rt _ a md ge) (settled w md os a ge)) call here j v /\ amd64_reaches a call j v).
+  destruct (proj2 (SelectScope.whole family md) (conj Plain (conj Reads All))) as (_ & _ & Closed & Checks).
+  destruct (simulation w md os a ge hs Built Unique Typed Valid table _ (SelectRuntime.ready w) (FileCall.result (SelectRuntime.function_lower w))
+    Closed Checks (unrestricted md ge (SelectRuntime.ready w md)) (fun _ _ _ _ _ H => proj1 H) Plain Reads Env Honest
+    (fun origin ready => conj ready (conj eq_refl (SelectImport.open_closed _ _ _ _ _ _ _ _ origin Link)))) as [Seed Run].
+  set (rel := fun call here j v => rep os md (tracking OutsideStep md ge (SelectRuntime.ready w md) (settled w md os a ge)) call here j v /\ amd64_reaches a call j v).
   assert (Step : forall call here j v, cuts os md j = true -> rel call here j v ->
     segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo (cuts os md) rel call false here j v).
   { intros call here j v Boundary [[[x Site] Inv] Path]. apply reached_segment; [|exact Path].
     exact (Run x call here j v (checked family md x All (proj1 Site)) Site Boundary Path Inv). }
-  refine (ex_intro _ (compose _ _ _ _ _ _ _ (cuts os md) rel Step _) (Step _ _ _ _ Cut (conj (conj Point (conj State (conj (SelectImport.open_closed _ _ _ _ _ _ _ _ c Link) Actual))) Reach))).
+  assert (Initial : SelectRuntime.ready w md c).
+  { destruct State as [[Inv _]|[d Inv]]; now destruct Inv. }
+  refine (ex_intro _ (compose _ _ _ _ _ _ _ (cuts os md) rel Step _) (Step _ _ _ _ Cut (conj (conj Point (conj State (conj Initial Actual))) Reach))).
   Unshelve. intros call j [Ready Outside] At. destruct (Seed call j Ready Outside At) as
     (fr & st & fuel & Frame & Neg & Load & Boundary & Rep).
   exists fr,st,fuel. split; [exact Frame|]. split; [exact Neg|]. split; [exact Load|].

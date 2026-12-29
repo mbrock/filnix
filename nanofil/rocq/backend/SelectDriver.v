@@ -302,10 +302,10 @@ Qed.
 Definition visible md x pc := window md x pc <> [] \/
   match action x with Terminator _ _ => True | BlockEntry _ _ => S pc = start x | _ => False end.
 
-(** An erased group may still change the store. The local proof for
-    that group supplies the located transition and preserves the
-    caller's invariant. The driver chains those transitions at one
-    machine address until a line or a terminator takes over. *)
+(** The compiler can omit an instruction that changes where a
+    variable lives. We still have to follow that change in the IR.
+    We keep the processor at the same address until we reach an
+    assembly instruction or the end of the block. *)
 Lemma normalize_until md ge lo pc (ok : lconfig -> Prop) (rank : lconfig -> nat)
     (done : plan_item -> Prop) (decide : forall x, done x \/ ~ done x)
     (advance : forall x l, site md x l pc -> ok l -> ~ done x ->
@@ -435,6 +435,26 @@ Definition sound md := forall outputs rt (a : addresses rt (output_lines outputs
   linked rt (output_lines outputs) a md ge ->
   exists inv, family_sound md outputs a hs ge inv.
 
+(** The invariant can restrict the items that a run reaches. The
+    driver only needs the family check at those items. *)
+Lemma drive md outputs rt (a : addresses rt (output_lines outputs)) hs ge inv :
+  family_sound md outputs a hs ge inv ->
+  (forall x c l pc u, site outputs md x l pc -> inv c l pc u -> family md x = true) ->
+  inhabited (SelectFile.selected (fun c => ready md c /\ returns_outside a c /\ sites rt (output_lines outputs) a md c)
+    owned result a hs ge (layout_of md)).
+Proof.
+  intros [Seed Run] Check.
+  constructor. apply (compose _ _ _ _ _ _ _ (cuts outputs md)
+    (fun c l pc u => rep outputs md inv c l pc u /\ amd64_reaches a c pc u)).
+  - intros c l pc u Cut [[[x Site] State] Reach]. apply reached_segment; [|exact Reach].
+    apply (Run x c l pc u); try assumption.
+    exact (Check x c l pc u Site State).
+  - intros c pc [Ready Outside] At.
+    destruct (Seed c pc Ready Outside At) as (fr & st & fuel & Frame & Neg & Load & Cut & R).
+    exists fr,st,fuel. split; [exact Frame|]. split; [exact Neg|]. split; [exact Load|].
+    split; [exact Cut|]. split; [exact R|]. exists hs,0. now apply at_entry.
+Qed.
+
 Theorem driver md (proofs : sound md) assembly rt (a : line_addresses rt assembly) hs ge :
   validated md -> covered md -> compiles_to_amd64 md assembly -> environment_of md rt ge -> honest rt ->
   linked rt assembly a md ge ->
@@ -442,16 +462,9 @@ Theorem driver md (proofs : sound md) assembly rt (a : line_addresses rt assembl
     owned result a hs ge (layout_of md)).
 Proof.
   intros Valid Covered (outputs & Built & -> & Unique) Env Honest Link.
-  destruct (proofs outputs rt a hs ge Valid Covered Built Unique Env Honest Link) as (inv & Seed & Run).
-  constructor. apply (compose _ _ _ _ _ _ _ (cuts outputs md)
-    (fun c l pc u => rep outputs md inv c l pc u /\ amd64_reaches a c pc u)).
-  - intros c l pc u Cut [[[x Site] State] Reach]. apply reached_segment; [|exact Reach].
-    apply (Run x c l pc u); try assumption.
-    exact (checked family md x (proj2 (proj2 Covered)) (proj1 Site)).
-  - intros c pc [Ready Outside] At.
-    destruct (Seed c pc Ready Outside At) as (fr & st & fuel & Frame & Neg & Load & Cut & R).
-    exists fr,st,fuel. split; [exact Frame|]. split; [exact Neg|]. split; [exact Load|].
-    split; [exact Cut|]. split; [exact R|]. exists hs,0. now apply at_entry.
+  destruct (proofs outputs rt a hs ge Valid Covered Built Unique Env Honest Link) as [inv Run].
+  apply (drive md outputs rt a hs ge inv Run). intros x c l pc u Site _.
+  exact (checked family md x (proj2 (proj2 Covered)) (proj1 Site)).
 Qed.
 
 Theorem safe (proofs : forall md, sound md) md code : validated md -> covered md -> compiles_to_amd64 md code ->

@@ -1337,6 +1337,7 @@ SelectFileExit.v
 SelectLaneReturn.v
 SelectTuple.v
 SelectLongReturn.v
+SelectScope.v
 SelectFamilies.v
 SelectTupleExample.v
 SelectPacketExample.v
