@@ -1090,9 +1090,9 @@ link_from(Name, Href, Label, Where) :-
 %  concepts, and their [[name]] links.
 index_rocq(Dir) :-
     rocq_files(Dir, Fs0), exclude(generated_rocq, Fs0, Fs1), msort(Fs1, Fs),
-    maplist(read_rocq, Fs, Rs),
-    forall(member(r(_, Page, Items, _), Rs), rocq_draw:rocq_index_items(Page, Page, Items)),
-    forall(member(R, Rs), rocq_concept_links(R)).
+    % Keep the names and backlinks, but release each file's syntax tree
+    % before parsing the next one.
+    forall(member(F, Fs), index_rocq_file(F)).
 
 rocq_files(Dir, Fs) :-
     directory_files(Dir, Es),
@@ -1108,9 +1108,11 @@ generated_rocq(F) :-
     string_length(S, N), L is min(N, 1000), sub_string(S, 0, L, _, Head0),
     string_lower(Head0, Head), sub_string(Head, _, _, _, "do not edit"), !.
 
-read_rocq(F, r(F, Page, Items, Cms)) :-
+index_rocq_file(F) :-
     rocq_read_file(F, _, rocq(Items, Cms)),
-    rocq_page_name(F, Page).
+    rocq_page_name(F, Page),
+    rocq_draw:rocq_index_items(Page, Page, Items),
+    rocq_concept_links(F, Page, Items, Cms).
 
 %  rocq_page_name(+Path, -Page): .../nanofil/rocq/theories/core/X.v is
 %  rocq-theories-core-X, and .../nanofil/anf/checker/X.v is
@@ -1124,7 +1126,7 @@ rocq_page_name(F, Page) :-
     ),
     file_name_extension(B0, _, Rel), atomic_list_concat(Ps, '/', B0), atomic_list_concat(Ps, '-', Page).
 
-rocq_concept_links(r(F, Page, Items, Cms)) :-
+rocq_concept_links(F, Page, Items, Cms) :-
     rocq_draw:rocq_items_names(Items, Ns),
     file_base_name(F, FB),
     forall(( member(cm(_, To, Text), Cms), text_concept_name(Text, Name) ),
