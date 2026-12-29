@@ -1892,7 +1892,7 @@ inst(fence, _, _, _) --> [ins(mfence, none, [])].
 inst(asm_fixed(M, Ins, Outs), _, _, Ctx) -->
     { ctx_fn(Ctx, Fn) },
     asm_fixed_inputs(Ins, Fn),
-    [asm_fixed(M)],
+    ( { memberchk(M, [lfence, sfence, pause]) } -> [ins(M, none, [])] ; [asm_fixed(M)] ),
     asm_fixed_reg_stores(Outs, Ctx).
 
 asm_fixed_reg_stores([], _) --> [].

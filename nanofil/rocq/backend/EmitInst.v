@@ -917,14 +917,15 @@ Definition access_place (a : access) : place :=
   | ATouch p | ACas _ _ _ _ p _ _ => p
   end.
 
-(** As the `asm_fixed(M)` line: the emitter's name for the
-    fixed-register instruction m. *)
+(** Only instructions that read or write fixed registers need a
+    special line. The others print as ordinary instructions. *)
 Definition fixed_line (m : Syntax.fixed_op) : line :=
-  Fixed match m with
-        | FxCpuid => Cpuid | FxXgetbv => Xgetbv | FxRdtsc => Rdtsc
-        | FxRdtscp => Rdtscp | FxLfence => Lfence | FxSfence => Sfence
-        | FxPause => Pause
-        end.
+  match m with
+  | FxCpuid => Fixed Cpuid | FxXgetbv => Fixed Xgetbv
+  | FxRdtsc => Fixed Rdtsc | FxRdtscp => Fixed Rdtscp
+  | FxLfence => ins0 "lfence" [] | FxSfence => ins0 "sfence" []
+  | FxPause => ins0 "pause" []
+  end.
 
 (** The short name of the register that a fixed-register instruction
     reads an input from, as amd64.pl's `load//4` takes it. *)

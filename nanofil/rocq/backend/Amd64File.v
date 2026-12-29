@@ -141,9 +141,11 @@ Definition decode_cl kind suffix src dst :=
   | _, _ => None
   end.
 
+(** In this sequential model, fences and PAUSE advance the program
+    counter without touching memory, registers or flags. *)
 Definition extra_decode l :=
   match l with
-  | Ins "mfence" None [] => Some Mfence
+  | Ins ("mfence" | "lfence" | "sfence" | "pause") None [] => Some Mfence
   | Ins "btc" (Some "q") [OImm (ELit (LInt n)); dst] =>
       if (0 <=? n) && (n <? 256) then option_map (Btc (n mod 64)) (sized_register S64 dst) else None
   | Ins "shl" (Some z) [src; dst] => decode_cl ShiftLeft z src dst

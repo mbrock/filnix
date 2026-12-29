@@ -1440,6 +1440,7 @@ SelectSpanBranch.v
 SelectSpanRun.v
 SelectSpan.v
 SelectFence.v
+SelectFenceExample.v
 SelectPanic.v
 SelectUnreachable.v
 SelectNotFunction.v

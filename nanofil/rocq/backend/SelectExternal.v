@@ -47,6 +47,7 @@ Local Ltac fragment rules :=
   | |- clean (flat_map _ _) => apply fragments; intro
   | |- clean (map _ _) => apply Forall_map; apply Forall_forall; intros
   | |- safe_line (label ?s) => change (apart s)
+  | |- safe_line (fixed_line ?m) => destruct m; exact I
   | |- safe_line _ => exact I
   | |- apart ?s => first [split; [reflexivity|discriminate] | assumption | apply suffix]
   | |- clean (match ?x with _ => _ end) => destruct x

@@ -13,40 +13,43 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope nat_scope.
 
-Definition fam_fence x := match action x with
-  | Instruction _ _ _ (EPlain _ (PInst (FPlain Fence))) => true
+Definition fence i := match i with
+  | Fence | AsmFixed (FxLfence | FxSfence | FxPause) [] [] => true
   | _ => false end.
 
-Lemma fence_source g idx : interval g -> chosen g = [EPlain idx (PInst (FPlain Fence))] ->
-  exists lead trail, source g = lead ++ Fence :: trail /\ prepared_insts lead = [] /\ prepared_insts trail = [].
+Definition fam_fence x := match action x with
+  | Instruction _ _ _ (EPlain _ (PInst (FPlain i))) => fence i
+  | _ => false end.
+
+Lemma fence_source g idx op : fence op = true -> interval g -> chosen g = [EPlain idx (PInst (FPlain op))] ->
+  exists lead trail, source g = lead ++ op :: trail /\ prepared_insts lead = [] /\ prepared_insts trail = [].
 Proof.
-  unfold interval. intros Cover Pick. rewrite Pick in Cover.
-  inversion Cover as [|chunk op rest ops Chunk Tail Eq]; subst. inversion Tail; subst.
+  unfold interval. intros Ok Cover Pick. rewrite Pick in Cover.
+  inversion Cover as [|chunk item rest ops Chunk Tail Eq]; subst. inversion Tail; subst.
   rewrite (plain_chunk _ _ _ Chunk),app_nil_r in Eq.
   destruct (split_locations (source g)) as (lead & xs & Src & Skip & Head).
   rewrite Src in Eq. unfold prepared_insts in Eq,Skip. rewrite flat_map_app,Skip in Eq.
   destruct xs as [|i xs]; [discriminate|].
   assert (Step : prepared_insts (i::xs) = prepared_check i :: prepared_insts xs) by (destruct i; try contradiction; reflexivity).
-  change ([Fence] = prepared_insts (i::xs)) in Eq. rewrite Step in Eq. injection Eq as First Last.
-  assert (I : i = Fence).
-  { unfold prepared_check in First. repeat match type of First with
-    | _ = (match ?v with _ => _ end) => destruct v end; try discriminate; reflexivity. }
+  change ([op] = prepared_insts (i::xs)) in Eq. rewrite Step in Eq. injection Eq as First Last.
+  assert (I : i = op).
+  { subst op. unfold prepared_check in *. repeat match goal with
+    | |- _ = (match ?v with _ => _ end) => destruct v end; try discriminate; reflexivity. }
   subst i. exists lead,xs. split; [exact Src|]. split; [exact Skip|now symmetry].
 Qed.
 
-Lemma fence_reach ge lo f st locals cs b lead trail rest j m fuel :
-  prepared_insts lead = [] -> prepared_insts trail = [] ->
-  local_path ge lo [] (cursor f st locals cs b (lead ++ Fence :: trail ++ rest) j m fuel)
+Lemma fence_reach ge lo f st locals cs b lead trail rest j m fuel op :
+  fence op = true -> prepared_insts lead = [] -> prepared_insts trail = [] ->
+  local_path ge lo [] (cursor f st locals cs b (lead ++ op :: trail ++ rest) j m fuel)
     (cursor f st locals cs b rest j m fuel).
 Proof.
-  intros Head Tail. eapply rt_trans; [eapply local_locations; exact Head|].
+  intros Ok Head Tail. eapply rt_trans; [eapply local_locations; exact Head|].
   eapply rt_trans; [|eapply local_locations; exact Tail]. apply rt_step.
-  split; [|split; [reflexivity|split; [reflexivity|intros n _ []]]].
-  eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
+  unfold fence in Ok. repeat match type of Ok with (match ?v with _ => _ end) = _ => destruct v end; try discriminate.
+  all: split; [|split; [reflexivity|split; [reflexivity|intros n _ []]]].
+  all: eapply lstep_local with (s0:=st) (s1:=st) (s2:=st)
     (c':=config_of lo (cursor f st locals cs b (trail ++ rest) j m fuel));
-    try apply loses_same; try reflexivity.
-  - apply step_next. reflexivity.
-  - apply writes_same.
+    try apply loses_same; try reflexivity; [apply step_next; reflexivity|apply writes_same].
 Qed.
 
 Theorem run_fence {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
@@ -55,12 +58,18 @@ Proof.
   intros Built Origins x c l pc u Ok Site Cut Machine Inv. unfold fam_fence in Ok.
   destruct (action x) as [| |ord eb off e| |] eqn:Act; try discriminate.
   destruct e as [idx pi|]; try discriminate. destruct pi as [fi|]; try discriminate.
-  destruct fi as [i| | |]; try discriminate. destruct i; try discriminate.
-  assert (Lines : emitted x = [ins0 "mfence" []]) by (unfold emitted; rewrite Act; reflexivity).
-  assert (Empty : resumes os md x = []) by (apply no_resumes; rewrite Lines; repeat constructor).
+  destruct fi as [i| | |]; try discriminate.
+  assert (Line : exists op, emitted x = [ins0 op []] /\
+    uninterrupted (outside_code (output_lines os)) (ins0 op []) = true /\
+    file_decode (output_lines os) (ins0 op []) = Some (Extra Mfence)).
+  { unfold emitted. rewrite Act. unfold fence in Ok.
+    repeat match type of Ok with (match ?v with _ => _ end) = _ => destruct v end; try discriminate.
+    all: eexists; split; [reflexivity|split; reflexivity]. }
+  destruct Line as (op & Lines & Straight & Decode).
+  assert (Empty : resumes os md x = []) by (apply no_resumes; rewrite Lines; now constructor).
   pose proof Site as (X & Fn & Listing & Match). pose proof Inv as [_ _ _ _ _ _ Phase _].
   unfold matches in Match. rewrite Act in Match.
-  assert (Here : pc = start os x /\ instruction_at x ord eb off (EPlain idx (PInst (FPlain Fence))) (lf_at (lc_frame l))).
+  assert (Here : pc = start os x /\ instruction_at x ord eb off (EPlain idx (PInst (FPlain i))) (lf_at (lc_frame l))).
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|]. now rewrite Empty in R. }
   clear Match. destruct Here as [Start At].
   destruct Phase as [inner fr st cs fuel pc u Frame _ _ _ _|l pc u Control [entry State]|l pc u r z Resume _ _|].
@@ -73,7 +82,7 @@ Proof.
     pose proof (instruction_position os _ _ _ _ _ _ Act At) as Pos.
     destruct At as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & _).
     pose proof Aligned as (Name & _ & _ & _ & _ & _ & All). apply Forall_app in All as [_ All].
-    destruct (fence_source _ _ (Forall_inv All) Pick) as (lead & trail & Shape & Head & Last).
+    destruct (fence_source _ _ _ Ok (Forall_inv All) Pick) as (lead & trail & Shape & Head & Last).
     assert (Next : aligned (lowered x) b eb ((pre ++ [g]) ++ post)) by (now rewrite <- app_assoc).
     destruct (suffix_site os md x X Listing ord b eb (pre ++ [g]) post B E Next)
       as (Cut' & locs & rest & Tail & Skip & Site').
@@ -87,12 +96,13 @@ Proof.
     refine (run_position w md os a ge hs x c entry _ _ u (emitted x)
       (after_let (fn x) locals cs (eb_label eb) rest (b_jump b) m fuel) Origins Site Inv Pos _ State ltac:(discriminate) _ _ _).
     + rewrite Lines. discriminate.
-    + rewrite Lines. intros _ Active j Placed. cbn [fragment_with].
-      split; [eexists; split; [reflexivity|intros; discriminate]|]. intro h. rewrite mfence_step.
+    + rewrite Lines. intros _ Active postcondition j Placed. cbn [fragment_with].
+      split; [eexists; split; [exact Decode|intros; discriminate]|]. intro h.
+      rewrite (extra_decoded a h j _ _ u Decode). cbn [extra_step].
       assert (EmptyTail : prepared_insts (trail ++ locs) = []) by
         (unfold prepared_insts in *; now rewrite flat_map_app,Last,Skip).
       pose proof (fence_reach ge (layout_of md) (fn x) st locals cs (eb_label eb) lead (trail ++ locs)
-        rest (b_jump b) m fuel Head EmptyTail) as Path'.
+        rest (b_jump b) m fuel i Ok Head EmptyTail) as Path'.
       exists (cursor (fn x) st locals cs (eb_label eb) rest (b_jump b) m fuel). split.
       * exact (local_run _ _ _ _ _ Path').
       * left. split; [reflexivity|]. split.
@@ -100,7 +110,8 @@ Proof.
         -- split; [|exists []; split; [exact Path'|split; [|now apply fixed_slots]]].
            2: { split; [reflexivity|]. split; [|now apply unchanged_words].
                 symmetry. unfold pending_locals. cbn [cursor lc_frame lf_at].
-                rewrite (skip_declarations _ _ Head). exact (skip_declarations _ rest EmptyTail). }
+                rewrite (skip_declarations _ _ Head). destruct i; try discriminate;
+                  exact (skip_declarations _ rest EmptyTail). }
            unfold private_effect. repeat split; try reflexivity. intros home cap Cell _. now exists home.
     + rewrite Lines. cbn [List.length]. intros; lia.
     + intros dst next j _ [-> [st' ->]] Dest. cbn [destination] in Dest. subst j. rewrite End.

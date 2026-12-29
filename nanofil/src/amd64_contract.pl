@@ -194,8 +194,9 @@ instruction_effects(ins(leave,none,[]),
 instruction_effects(ins(ret,none,[]),
                     effect([rsp],[write(rsp,64)],preserve,[read(stack,8)],terminal)).
 instruction_effects(ins(ud2,none,[]), effect([],[],preserve,[],terminal)).
-% A fence orders memory; it reads and writes no register or frame slot.
-instruction_effects(ins(mfence,none,[]), effect([],[],preserve,[],next)).
+% Fences and PAUSE read and write no register or frame slot.
+instruction_effects(ins(M,none,[]), effect([],[],preserve,[],next)) :-
+    memberchk(M, [mfence, lfence, sfence, pause]).
 % lock cmpxchg R, M compares %rax's low W bits with M; equal, it writes
 % R to M, else M to them. It reads rax, R and M's addressing registers,
 % reads and writes M (the write happens either way), and defines the

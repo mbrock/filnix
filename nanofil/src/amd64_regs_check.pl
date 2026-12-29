@@ -482,7 +482,7 @@ extra_use_def(Line, effect(Rs,Ws,Fl,_,_), Use, Def) :-
     (   Fl == read -> U2 is U1 \/ 128 ; U2 = U1 ),
     (   memberchk(Fl, [write,read_write]) -> Def is D0 \/ 128 ; Def = D0 ),
     (   ( Line = ins(call,_,_) ; Line = ins(jae,none,[plt(filc_stack_overflow_failure)])
-        ; Line = asm_fixed(_) )
+        ; fixed_asm(Line) )
     ->  Use is U2 \/ 127
     ;   Line = ins(ret,none,[])
     ->  Use is U2 \/ 7
@@ -855,13 +855,19 @@ imm_halves(32, I, const(Lo), const(0)) :- Lo is I mod (1<<32).
 imm_halves(64, I, const(Lo), const(Hi)) :-
     U is I mod (1<<64), Lo is U /\ 0xffffffff, Hi is U >> 32.
 
+% Keep the same scratch liveness and move boundaries when a fixed
+% instruction without operands prints as an ordinary instruction.
+fixed_asm(asm_fixed(_)).
+fixed_asm(ins(M,none,[])) :- memberchk(M, [lfence,sfence,pause]).
+
 %! boundary_line(+Line, +Effect) is semidet.
 %
-%  Line ends a straight-line run: it transfers control, writes rsp or
-%  rbp, or is not an instruction (a label or directive).
+%  A control transfer, a write to rsp or rbp, fixed assembly, a label
+%  or a directive ends a straight-line run.
 boundary_line(Line, effect(_,Ws,_,_,Flow)) :-
     (   Flow \== next -> true
     ;   member(write(F,_), Ws), memberchk(F, [rsp,rbp]) -> true
+    ;   fixed_asm(Line) -> true
     ;   Line \= ins(_,_,_)
     ).
 

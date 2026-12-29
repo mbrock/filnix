@@ -886,8 +886,21 @@ Definition movx_forms : list (string * form) :=
    ("movswl", FMovx [15; 191] W16 W32); ("movswq", FMovx [15; 191] W16 W64);
    ("movslq", FMovx [99] W32 W64)].
 
+Definition fixed_bytes (m : fixed_op) : list Z :=
+  match m with
+  | Cpuid => [72; 137; 222; 15; 162; 137; 223; 72; 137; 243]
+  | Xgetbv => [15; 1; 208]
+  | Rdtsc => [15; 49]
+  | Rdtscp => [15; 1; 249]
+  | Lfence => [15; 174; 232]
+  | Sfence => [15; 174; 248]
+  | Pause => [243; 144]
+  end.
+
 Definition fixed_forms : list (string * form) :=
   [("ret", FFixed [195]); ("retq", FFixed [195]); ("leave", FFixed [201]);
+   ("lfence", FFixed (fixed_bytes Lfence)); ("sfence", FFixed (fixed_bytes Sfence));
+   ("pause", FFixed (fixed_bytes Pause));
    ("leaveq", FFixed [201]); ("ud2", FFixed [15; 11]); ("cltd", FFixed [153]);
    ("cqto", FFixed [72; 153]); ("cltq", FFixed [72; 152]); ("cwtl", FFixed [152]);
    ("nop", FFixed [144]); ("hlt", FFixed [244]); ("int3", FFixed [204]);
@@ -963,17 +976,6 @@ Definition encode_form (npl : string -> bool) (f : form) (os : list opnd) : opti
   | FMovd => movd os
   | FX87Mem op ext => x87_mem op ext os
   | FX87St op base => x87_st op base os
-  end.
-
-Definition fixed_bytes (m : fixed_op) : list Z :=
-  match m with
-  | Cpuid => [72; 137; 222; 15; 162; 137; 223; 72; 137; 243]
-  | Xgetbv => [15; 1; 208]
-  | Rdtsc => [15; 49]
-  | Rdtscp => [15; 1; 249]
-  | Lfence => [15; 174; 232]
-  | Sfence => [15; 174; 248]
-  | Pause => [243; 144]
   end.
 
 (** ## Sections and symbols *)
