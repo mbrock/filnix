@@ -10,6 +10,9 @@ with ports;
   (configure "-DNO_RECVMSG")
   (use (old: {
     postPatch = (old.postPatch or "") + ''
+      # Use the same heap allocation for small and large power tables.
+      # Checked FTLC cannot restore a dynamic stack allocation yet.
+      substituteInPlace crypto/bn/bn_exp.c --replace-fail '#ifdef alloca' '#if 0'
       # Use OpenSSL's mutex implementation until checked FTLC supports
       # reader-writer locks. Readers and writers both take the same lock.
       substituteInPlace crypto/threads_pthread.c --replace-fail \
