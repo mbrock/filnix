@@ -201,9 +201,23 @@ Definition caller_demands w md c l v K ro :=
   | _ => suspended_demands w md c l v K ro
   end.
 
-Definition resident w md c l v := exists K ro arrays, retained_on w md c l v K ro arrays /\
-  active_demands w md c l v K ro /\ caller_demands w md c l v K ro /\
+(** The caller receives a pointer's [[lower]] in RCX before it writes
+    the result slot. During that interval we check the register instead
+    of the slot, using the same heap and the same suspended callers. *)
+Definition current_demands skip w md c l v K ro :=
+  match skip with
+   | [] => active_demands w md c l v K ro
+   | [d] => let fr := lc_frame l in let pm := lo_place (layout_of md) (lf_fn fr) in
+       demands w md K (lc_mem l) ro v fr (get_reg S64 RBP v) [d] /\
+       exists p, read_temp pm (lf_store fr) d P = Some (WPtr p) /\
+         home_lower w K (lc_mem l) ro v (get_reg S64 RCX v) (ptr_cap p)
+   | _ => False end.
+
+Definition resident_with skip w md c l v := exists K ro arrays, retained_on w md c l v K ro arrays /\
+  current_demands skip w md c l v K ro /\ caller_demands w md c l v K ro /\
   lock_state w (bytes v) (tls (call_machine c)) = released.
+
+Definition resident := resident_with [].
 
 (** ## Entry arguments supply the first roots
 

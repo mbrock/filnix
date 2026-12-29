@@ -5,7 +5,7 @@
 From Stdlib Require Import String List Bool Arith ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Semantics.
 From Backend Require Import Asm Plan Layout Fuse Regs SelectLayout SelectWindows SelectAccessSource
-  EmitInst Emit Amd64File Amd64ProcedureLoop SelectMoves SelectPacket SelectCall
+  EmitInst Emit Amd64File Amd64ProcedureLoop SelectMoves SelectPacket SelectCall SelectResult
   Amd64LoopGuard Amd64Survives Amd64AuditCompiler Amd64Compiled Located SelectDriver SelectInv SelectRoutes.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -67,10 +67,10 @@ Lemma call_window os md x n eb b pre g post off op d invoke st locals cs :
   nth_error (fn_blocks (fn x)) n = Some b -> nth_error (allocated_blocks (lowered x)) n = Some eb ->
   aligned (lowered x) b eb (pre ++ g :: post) -> flat_map chosen pre = firstn off (eb_insts eb) ->
   chosen g = [op] -> real_head rest ->
-  emitted x = invoke ++ rfast_result (context x) Registers (channel d) ->
+  emitted x = invoke ++ rfast_result (context x) Registers (result_slots d) ->
   resumes os md x = [resume] -> placed_at (output_lines os) pc (emitted x) ->
   placed_at (output_lines os) pc invoke /\ (forall j, pc < j < resume -> cuts os md j = false) /\
-  resume_suffix md os resume /\ result_window md os lf cs (context x) d resume /\
+  resume_suffix md os resume /\ channel_window md os lf cs (context x) (result_slots d) resume /\
   forall m fuel, site os md x (mkLConfig lf cs m fuel) resume.
 Proof.
   intros pc resume rest lf Built X Listed Act B E Aligned Prefix Pick Head Code Returns Here.
@@ -84,14 +84,14 @@ Proof.
     as (Cut & locs & tail & Tail & Empty & Site).
   rewrite <- app_assoc in Tail. change (rest = locs ++ tail) in Tail. rewrite Tail in Head.
   apply no_prefix in Head; [subst locs|exact Empty]. cbn [app] in Tail. subst tail.
-  set (result := rfast_result (context x) Registers (channel d)) in *.
+  set (result := rfast_result (context x) Registers (result_slots d)) in *.
   assert (End : S (length (before_block os (index x) (fn x) (lowered x) (context x) n)) +
     length (flat_map (reinst_lines (context x) (eb_label eb)) (flat_map chosen (pre ++ [g]))) = resume + length result).
   { unfold resume,pc,start. rewrite Act,flat_map_app,Prefix,flat_map_app,length_app.
     cbn [flat_map]. rewrite Pick,app_nil_r. cbn [flat_map]. rewrite app_nil_r.
     unfold emitted in Code. rewrite Act in Code. rewrite Code,length_app. lia. }
   rewrite End in Cut,Site. rewrite Code in Here. destruct (placed_split _ _ _ _ Here) as [Before After].
-  assert (Positive : 0 < length result) by (unfold result,rfast_result,channel; cbn [app length]; lia).
+  assert (Positive : 0 < length result) by (destruct d; unfold result,rfast_result; cbn [result_slots channel pointer_channel app length]; lia).
   assert (Inside : forall j, pc < j < resume + length result -> j <> resume -> cuts os md j = false).
   { intros j Range Diff. destruct (cuts os md j) eqn:Test; [|reflexivity].
     apply existsb_exists in Test as (y & Y & Test). apply existsb_exists in Test as (k & At & Eq).
@@ -123,9 +123,9 @@ Lemma scalar_resume os md x rc private target dst d off args xs s u e v :
   let invoke := direct_lines rc private (Abi.fast_args args) target in
   let resume := SelectCall.continuation private (start os x + length (Abi.fast_args args)) in
   sent rc s u e args xs v -> slot (rc_cx rc) KThread = Some off ->
-  (match d with Some n => exists r, nm_find n (rc_reg rc) = Some r | None => True end) ->
+  result_regs rc d ->
   label_pc (output_lines os) target = Some dst ->
-  entry_at os md dst = true -> emitted x = invoke ++ rfast_result rc Registers (channel d) ->
+  entry_at os md dst = true -> emitted x = invoke ++ rfast_result rc Registers (result_slots d) ->
   resume = start os x + length invoke /\ resumes os md x = [resume].
 Proof.
   intros invoke resume Sent Slot Dest Label Entry Code.
@@ -146,7 +146,9 @@ Proof.
     cbn [numbered app length]. assert (Not : plan_call os md x0 = false) by (unfold plan_call; now rewrite H).
     rewrite Not,Nat.add_succ_r. apply IHFree. }
   unfold resumes,resume. rewrite Code,Lines,length_app,<- app_assoc,Skip by exact No.
-  rewrite Size,(proj2 (packed_size _ _ _ _ _ _ _ _ Given)). unfold rfast_result,channel.
-  destruct d; [destruct Dest as [r Dest]; cbn [rreg_slot_stores_acc rstore_key]; rewrite Dest|];
-    destruct private; split; try (cbn [length SelectCall.continuation]; lia); cbn [numbered app]; rewrite Call; reflexivity.
+  rewrite Size,(proj2 (packed_size _ _ _ _ _ _ _ _ Given)). unfold rfast_result.
+  destruct d as [[d|]|d]; cbn [result_slots channel pointer_channel rreg_slot_stores_acc rstore_key].
+  1: destruct Dest as [r Dest]; rewrite Dest.
+  3: destruct Dest as (r & low & Dest & Slot'); unfold slot_store,with_slot; rewrite Dest,Slot'.
+  all: destruct private; split; try (cbn [length SelectCall.continuation]; lia); cbn [numbered app]; rewrite Call; reflexivity.
 Qed.

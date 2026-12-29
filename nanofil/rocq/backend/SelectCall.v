@@ -338,26 +338,27 @@ Qed.
     overwrite a register or write its result. *)
 Lemma bind_result ge sy f st locals b src caller cs m m' fuel d k x y v st' :
   let lo := allocated_layout sy in let pm := lo_place lo (lf_fn caller) in
-  fn_ret f = RClass k -> value_x ge (view (lo_place lo f) st) k src = Some (WInt x) ->
-  invalidate_locals locals m = Some m' -> word_at_class k (WInt x) = Some (WInt y) ->
+  fn_ret f = RClass k -> value_x ge (view (lo_place lo f) st) k src = Some x ->
+  invalidate_locals locals m = Some m' -> word_at_class k x = Some y ->
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
-  read_temp pm st' d k = Some (WInt y) -> changes (refresh (lf_store caller) v) st' (pm_home pm d) ->
+  read_temp pm st' d k = Some y ->
+  (forall h, ~ occupies pm d k h -> st' h = refresh (lf_store caller) v h) ->
   lstep ge lo (mkLConfig (mkLFrame f st locals None (Exec b [] (JRet src)))
     ((caller,mkPending (CResult d k) None)::cs) m fuel)
     (mkLConfig (with_store caller st') cs m' fuel).
 Proof.
   intros lo pm Ret Value Free Cast Member Unique Read Other.
   eapply lstep_return with (s1:=refresh (lf_store caller) v)
-    (c':=mkConfig (Semantics.mkFrame (lf_fn caller) (put d (WInt y) (view pm (lf_store caller)))
+    (c':=mkConfig (Semantics.mkFrame (lf_fn caller) (put d y (view pm (lf_store caller)))
       (lf_locals caller) (lf_doomed caller) (lf_at caller)) (callers_of lo cs) m' fuel);
     [apply step_next|reflexivity|apply refresh_loses|].
   - cbn -[value_x view invalidate_locals word_at_class]. rewrite Ret.
     cbn -[value_x view invalidate_locals word_at_class] in Value |- *. rewrite Value.
     unfold return_step. cbn -[view invalidate_locals word_at_class]. rewrite Free.
     unfold returned_env. cbn -[view word_at_class]. now rewrite Cast.
-  - change (writes pm [d] (view pm (lf_store caller)) (put d (WInt y) (view pm (lf_store caller)))
+  - change (writes pm [d] (view pm (lf_store caller)) (put d y (view pm (lf_store caller)))
       (refresh (lf_store caller) v) st').
-    split; [|intros h FreeH; apply Other; intro Eq; exact (FreeH d k Member (or_introl (or_introl eq_refl)) (or_introl Eq))].
+    split; [|intros h FreeH; apply Other; exact (FreeH d k Member (or_introl (or_introl eq_refl)))].
     intros n t InT Write. rewrite lookup_put_name in *.
     destruct (name_eqb n d) eqn:Eq.
     + apply name_eqb_true in Eq. subst n. now rewrite (Unique t InT).
@@ -443,12 +444,12 @@ Proof.
   set (x := get_reg (width half) RDX v).
   destruct (replace_cell (refresh (lf_store lf) v) (HReg r) (integer_cell k x)) as (st' & Other & Cell).
   exists st'. split.
-  - eapply bind_result with (v:=v) (y:=x); [exact Ret|exact Value|exact Free| |exact Member|exact Unique| |].
+  - eapply bind_result with (v:=v) (y:=WInt x); [exact Ret|exact Value|exact Free| |exact Member|exact Unique| |].
     + transitivity (Some (WInt (wrap (width half) (get_reg S64 RDX v)))).
       * unfold k. destruct half; reflexivity.
       * unfold x,get_reg. now rewrite wrap_narrower by (destruct half; cbn; lia).
     + change (read_temp pm st' d k = Some (WInt x)). unfold k. destruct half; unfold read_temp; now rewrite Home,Cell.
-    + change (changes (refresh (lf_store lf) v) st' (pm_home pm d)). now rewrite Home.
+    + intros h FreeH. apply Other. intro Eq. apply FreeH. left. exact (eq_trans Eq (eq_sym Home)).
   - split; [exact Clear|]. exists r. split; [exact Dest|]. intro h.
     set (u := set_reg S64 (home_register r) x (tested h v)).
     exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
