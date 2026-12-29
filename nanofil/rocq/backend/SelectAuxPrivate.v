@@ -1,4 +1,4 @@
-(** Before an allocation, its [[stack]] slot contains zero. Afterwards
+(** Before an allocation, its slot in the [[frame]] contains zero. Afterwards
     the slot points to a counted array inside the local. Neither kind
     of slot can be a temporary or the scratch word for a heap store. *)
 From Stdlib Require Import List Bool ZArith Lia.

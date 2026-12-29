@@ -1,4 +1,4 @@
-(** A local allocation replaces a zero in the [[stack]] map with a
+(** A local allocation replaces a zero in the [[frame]]'s stack map with a
     counted array. Its count and every entry occupy aligned words above
     the frame's last root. The collector can read the entire array. *)
 From Stdlib Require Import List Bool ZArith Lia.

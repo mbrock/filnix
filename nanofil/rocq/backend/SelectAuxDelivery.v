@@ -1,4 +1,4 @@
-(** A callee leaves the caller's [[stack]] arrays intact, but a
+(** A callee leaves the arrays in the caller's [[frame]] intact, but a
     collection can change the heap during the call. We check that
     the collector still knows each object the arrays point to. *)
 From Stdlib Require Import ZArith Lia.

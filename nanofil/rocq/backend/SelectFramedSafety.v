@@ -63,7 +63,7 @@ Definition suspend md cs ls parent c D :=
   Footprint (fun x => private D x \/ (private fresh x /\ ~ lent c x))
     (fun x cap => roots D x cap \/ roots fresh x cap).
 
-(** The pinned runtime visits every lower in a nonempty [[stack]] array
+(** The pinned runtime visits every [[lower]] in a nonempty stack array
     in filc_runtime_inlines.h:480–496. A callee must therefore retain
     the objects that these entries name, even if no ordinary slot names
     them. Zero, function addresses and the free singleton need no region. *)
