@@ -30,10 +30,11 @@ Lemma clear_after w md os {rt} (a : addresses rt (output_lines os)) x c s st loc
   pointer_position base obj addr -> arrays base <> 0 -> ro base = false ->
   access_res m addr (Obj base) 8 Write 8 = Some ok ->
   SelectRuntime.home_lower w K m ro u lw tag -> 0 <= value < 2^64 -> body_demands w md next u K ro ->
-  excludes_locals (lc_frame cur) K -> active_frame w md os a c s next t /\ resident w md c next t /\
+  (local_roots w md c cur u K ro /\ SelectLocalState.live w md c cur u) ->
+  active_frame w md os a c s next t /\ resident w md c next t /\
   SelectLocalKeep.local_words rc (allocated_placement f (lowered x) rc) s u t.
 Proof.
-  intros f pm rc cur next pos t Ready Plan Ctx Framed Active Body Ghost H Parents Scanned Shape Free Same Kept Found Alive Pos NZ RW Pass Source Range Live.
+  intros f pm rc cur next pos t Ready Plan Ctx Framed Active Body Ghost H Parents Scanned Shape Free Same Kept Found Alive Pos NZ RW Pass Source Range Live [Local Installed].
   destruct (suspended_at _ _ _ _ _ _ _ _ Active) as [ls [Chain Callers]].
   pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Room.
   assert (FinalBody : body pm rc s (after_poll last u) u).
@@ -55,9 +56,18 @@ Proof.
   destruct (store_frame md (call_machine c) cs s _ ls pm rc (after_poll last u) u S64 addr value
     Links State (SelectPanic.framed_link _ Framed) Room (fun y R => proj1 (Away y (SelectRuntime.protect_reserved _ _ _ _ _ _ _ R)))) as [Saved Final].
   refine (protected_after w md os a x c s (after_poll st u) locals cs b [] ins rest j m fuel u t K ro arrays ls (after_poll last u) (lc_mem next)
-    Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved Final Map eq_refl _ _ Live).
+    Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved Final Map eq_refl _ _ Live Local (fun A => proj1 (Installed A)) _).
   - intros y Word. destruct (Away y Word) as [Data Shadow]. rewrite Store. unfold write_at.
     rewrite !write_bytes_outside; assumption || reflexivity.
   - exact (retained_pointer w md c cur next u t K ro arrays base obj addr value lw tag Ready H eq_refl Source Kept
       Found Alive Pos NZ RW Pass Range Map Store).
+  - intros y n d Y E i I Fit. cbn [next cursor lc_mem store_aux store_bytes m_aux].
+    destruct (Z.eqb_spec (d+8*i) addr) as [Eq|]; [|reflexivity].
+    change (In (y,n) (local_objects f)) in Y.
+    destruct (Installed ltac:(change (local_objects f <> []); intro Bad; now rewrite Bad in Y)) as (_ & _ & _ & _ & _ & All).
+    destruct (All _ _ Plan Ctx y n Y) as [_ Data]. destruct (existsb _ _) in Data.
+    + destruct Data as [Empty _]. change (lookup y locals = Some None) in Empty. congruence.
+    + destruct Data as (d' & At & _ & _ & _ & _ & Own & _). change (lookup y locals = Some (Some d')) in At.
+      rewrite E in At. injection At as <-. exfalso. apply (proj1 Local y n d Y E).
+      unfold pointer_position in Pos. rewrite <- (proj2 (Own (8*i) ltac:(lia)) base obj Found ltac:(lia)). exact Kept.
 Qed.

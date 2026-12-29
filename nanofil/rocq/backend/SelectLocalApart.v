@@ -44,14 +44,14 @@ Lemma unchanged_local space f pl rc s u v m x n b obj root :
   (forall a, occupies s obj root a -> bytes v a = bytes u a) ->
   installed space rc s u m x n b -> installed space rc s v m x n b.
 Proof.
-  unfold layout_ok. intros Test X Same (Lo & Hi & Al & Reg & Ex & o & r & Obj & Size & Root & Ptr & Count & Aux & Data).
+  unfold layout_ok. intros Test X Same (Lo & Hi & Al & Reg & Ex & o & r & Obj & Size & Root & Ptr & Count & Data).
   rewrite X in Test. unfold storage in X. rewrite Obj,Root in X. injection X as -> ->.
   rewrite !andb_true_iff,!Z.leb_le,!Z.eqb_eq in Test.
   split; [exact Lo|]. split; [exact Hi|]. split; [exact Al|]. split; [exact Reg|]. split; [exact Ex|].
   exists obj,root. split; [exact Obj|]. split; [exact Size|]. split; [exact Root|].
   split; [rewrite <- Ptr; apply bytes_agree; intros i I; change (0 <= i < 8) in I; rewrite Same; [reflexivity|unfold occupies; lia]|].
   split; [rewrite <- Count; apply bytes_agree; intros i I; change (0 <= i < 8) in I; rewrite Same; [reflexivity|unfold occupies; lia]|].
-  split; intros i I; rewrite Same; [now apply Aux|unfold occupies; lia|now apply Data|unfold occupies,at_slot; lia].
+  intros i I. rewrite Same; [now apply Data|unfold occupies,at_slot; lia].
 Qed.
 
 Lemma allocated_local space rc s u m x n b q base :

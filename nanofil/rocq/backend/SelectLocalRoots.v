@@ -117,23 +117,28 @@ Proof.
     + intros x X b obj B Found. exact (Sep x X b obj (proj1 B) (known _ _ n K b obj B Found)).
 Qed.
 
-(** A scalar write changes the payload in the IR but touches only
-    private bytes on the machine. The local's base cannot belong to
-    the set of objects that the collector must retain. *)
-Lemma retain_write w md c l next v K ro arrays base n off width val :
+(** A local write can change the payload and the [[aux]] array.
+    Neither range belongs to an object the collector must retain. *)
+Lemma retain_write w md c l next v K ro arrays base n off width val aux :
   let m := lc_mem l in let space := local_space w in
   ready w md c -> local_objects (call_function c) <> nil ->
   fst space <= base -> base+n <= snd space ->
   object_region base (m_regions m) = Some (mkRegion base (base+n) Stack Live) ->
   (forall i, 0 <= i < n -> exclusive m base (base+i)) -> ~ K base ->
-  0 <= off -> off+width <= n -> lc_mem next = store_bytes m (base+off) width val ->
+  0 <= off -> off+width <= n ->
+  (forall x, ~ base <= x < base+n -> aux x = m_aux m x) ->
+  lc_mem next = mkMem (m_bytes (store_bytes m (base+off) width val)) (m_regions m) aux ->
   retained_on w md c l v K ro arrays -> retained_on w md c next v K ro arrays.
 Proof.
-  intros m space Ready Locals Low High At Own Out Start End Eq [History Lock Cache Heap Data Apart Shadows Meta Outside].
+  intros m space Ready Locals Low High At Own Out Start End Same Eq [History Lock Cache Heap Data Apart Shadows Meta Outside].
+  assert (Unchanged : forall b obj x, K b -> object_region b (m_regions m) = Some obj ->
+    pointer_position b obj x -> aux x = m_aux m x).
+  { intros b obj x B Found Inside. apply Same. intro I. unfold pointer_position in Inside.
+    destruct (Own (x-base) ltac:(lia)) as [_ Only]. apply Out. rewrite <- (Only b obj Found ltac:(lia)). exact B. }
   constructor; try assumption; rewrite Eq.
   - apply (local_stable _ _ _ Ready Locals v _ _ History).
     eapply local_write; [exact Low|exact High|exact At|reflexivity|].
-    intros x Away. split; [|reflexivity]. cbn [store_bytes m_bytes].
+    intros x Away. split; [|now apply Same]. cbn [store_bytes m_bytes].
     destruct (_ && _) eqn:E; [rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in E; lia|reflexivity].
   - intros t Map Private. destruct (Heap t Map Private) as [Header Separate Bytes Mapped Array Space Shadow].
     constructor; try assumption.
@@ -141,13 +146,24 @@ Proof.
       rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in E.
       destruct (Own (x-base) ltac:(lia)) as [_ Only]. exfalso. apply Out. rewrite <- (Only b obj Found ltac:(lia)). exact B.
     + intros b obj B Found x Inside. specialize (Shadow _ _ B Found x Inside).
-      unfold shadow_on in *. destruct (arrays b =? 0); [exact Shadow|].
+      unfold shadow_on,aux_at in *. cbn [m_aux]. rewrite (Unchanged _ _ _ B Found Inside). destruct (arrays b =? 0); [exact Shadow|].
       destruct Shadow as (Lo & Hi & Acc & Even & Root).
       split; [exact Lo|]. split; [exact Hi|]. split; [exact Acc|]. split; [exact Even|].
       eapply (lower_same _ m _ t); [reflexivity|reflexivity|intros; reflexivity|exact Root].
   - exact Data.
   - eapply protected_transport; [exact Apart|reflexivity|reflexivity|intros; reflexivity].
-  - eapply shadow_transport; [exact Shadows|auto|reflexivity|reflexivity|reflexivity|reflexivity|intros; reflexivity].
+  - set (t := mkMem _ _ aux).
+    assert (Old : forall lw cap, shadow_ref K t arrays v lw cap -> shadow_ref K m arrays v lw cap).
+    { intros lw cap (b & obj & x & B & Found & Pos & NZ & Read & Cap).
+      exists b,obj,x. split; [exact B|]. split; [exact Found|]. split; [exact Pos|]. split; [exact NZ|]. split; [exact Read|].
+      unfold aux_at. rewrite <- (Unchanged _ _ _ B Found Pos). exact Cap. }
+    destruct Shadows as [Object Fn]. split; [|intros; apply Fn; now apply Old].
+    intros lw b flag Ref. destruct (Object lw b flag (Old _ _ Ref)) as [Singleton Rules].
+    split; [exact Singleton|]. intro E. destruct (Rules E) as (Access & Away & Others).
+    split; [exact Access|]. split.
+    + intros x Range Word. apply (Away x Range). destruct Word;
+        [constructor|apply protect_metadata|apply protect_frame|eapply protect_data|eapply protect_pending|contradiction]; eauto.
+    + intros d cap Other. apply (Others d cap). now apply Old.
   - destruct Outside as [Bytes Slots Sep Links]. constructor; try assumption.
     intros p cap Root. eapply home_change; [exact (Slots _ _ Root)|reflexivity|auto|auto|intros; now split].
 Qed.

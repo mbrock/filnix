@@ -136,7 +136,8 @@ Theorem clear_payload {OutsideStep : OpenIR.effect} {result : FileCall.exit_cont
   prepared_insts locs = [] -> pm_home pm q = HGhost q false -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
   local_path ge lo [] l before -> only_ghosts st last -> lookup q (view pm last) = Some (WPtr (mkPtr addr (Obj base))) ->
   raw_address addr 0 = addr -> placed_at (output_lines os) pc lines -> (forall i, (pc <= i < endpc)%nat -> cut i = false) ->
-  stored_source x val -> (reached md ge c before -> located_operands lo before) -> excludes_locals (lc_frame l) K ->
+  stored_source x val -> (reached md ge c before -> located_operands lo before) ->
+  (local_roots w md c l u K ro /\ SelectLocalState.live w md c l u) ->
   (forall t value tag, let next := cursor f (after_poll last u) locals cs b rest j (store_aux (store_bytes m addr 8 value) addr tag) fuel in
     local_path ge lo [] l next -> backed c t -> active_frame w md os a c s next t -> resident w md c next t ->
     SelectLocalKeep.local_words rc (allocated_placement f (lowered x) rc) s u t ->

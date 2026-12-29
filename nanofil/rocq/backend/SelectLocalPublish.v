@@ -14,7 +14,8 @@ Lemma install space rc s u t v m x size base obj root :
   storage rc x = Some (obj,root) -> ls_size obj = size -> 0 <= size <= pad -> pad mod 8 = 0 ->
   d = p + pad + 8 -> (d <= root-8 \/ root <= p-pad) -> immediate_fits S64 n = true ->
   slot_ok rc s u d -> cleared s u t p n -> cleared s t v (d-8) n ->
-  installed space rc s (published s v d root n) (allocated m (local_req size) base) x size base.
+  installed space rc s (published s v d root n) (allocated m (local_req size) base) x size base /\
+  forall i, 0 <= i < pad -> bytes (published s v d root n) (at_slot s d+8+i) mod 256 = 0.
 Proof.
   intros p d pad n Lo Hi Fresh Storage Size Fits Align D Apart Fit Slot [_ [Payload _]] [_ [Aux Keep]].
   unfold storage in Storage. destruct (nm_find _ _) as [o|] eqn:Obj; [|discriminate].
@@ -31,6 +32,8 @@ Proof.
     bytes (published s v d root n) a = bytes v a).
   { intros a Range. cbn [published set_bytes set_reg bytes]. unfold at_slot in *.
     unfold write_at. rewrite !write_bytes_outside by (change (Z.of_nat (size_bytes S64)) with 8; lia). reflexivity. }
+  split.
+  2: { intros i Range. rewrite Unchanged,Aux; [reflexivity| |]; unfold at_slot in *; lia. }
   split; [exact Lo|]. split; [exact Hi|]. split; [exact (proj1 (proj2 Fresh))|].
   split; [simpl; now rewrite Z.eqb_refl|]. split.
   - intros i Range. apply new_byte; [exact Fresh|change (base <= base+i < base+size); lia].
@@ -39,12 +42,9 @@ Proof.
     split.
     + unfold contents. cbn [published set_bytes set_reg bytes]. fold d n.
       rewrite read_write_at_apart,read_write_at_same; [exact Count|]. unfold at_slot. change (Z.of_nat (size_bytes S64)) with 8. lia.
-    + split.
-      * intros i Range. fold pad in Range. fold d. rewrite Unchanged,Aux; [reflexivity| |]; unfold at_slot in *; lia.
-      * intros i Range. fold p. destruct Fresh as (_ & _ & _ & _ & _ & Clean).
-        destruct (Clean (base+i) ltac:(change (base <= base+i < base+size); lia)) as [Zero Empty].
-        cbn [allocated m_bytes m_aux]. split; [|exact Empty].
-        rewrite Zero,Unchanged,Keep,Payload; [reflexivity| | |]; unfold at_slot in *; lia.
+    + intros i Range. fold p. destruct Fresh as (_ & _ & _ & _ & _ & Clean).
+      destruct (Clean (base+i) ltac:(change (base <= base+i < base+size); lia)) as [Zero Empty].
+      cbn [allocated m_bytes]. rewrite Zero,Unchanged,Keep,Payload; [reflexivity| | |]; unfold at_slot in *; lia.
 Qed.
 
 Lemma initialize_checked {rt code} (a : addresses rt code) c lo l f pl rc b index s u space base x size
@@ -55,7 +55,8 @@ Lemma initialize_checked {rt code} (a : addresses rt code) c lo l f pl rc b inde
   (forall obj root t v, let n := ls_padded obj / 8 in
     storage rc x = Some (obj,root) -> cleared s u t (ls_payload obj) n -> cleared s t v (ls_aux obj-8) n ->
     let last := published s v (ls_aux obj) root n in
-    installed space rc s last (allocated (lc_mem l) (local_req size) base) x size base -> post last) ->
+    installed space rc s last (allocated (lc_mem l) (local_req size) base) x size base /\
+    (forall i, 0 <= i < ls_padded obj -> bytes last (at_slot s (ls_aux obj)+8+i) mod 256 = 0) -> post last) ->
   trace a c lo l (raction_lines rc b index (AInitializeLocal x)) u post.
 Proof.
   intros Bounds Area BP Test Lo Hi Fresh Done. pose proof Test as Check. unfold layout_ok in Check.
@@ -94,6 +95,6 @@ Proof.
   split.
   - split; [cbn; lia|]. split; [cbn; lia|]. split; [reflexivity|]. split; [reflexivity|].
     split; [intros; lia|]. eexists. eexists. split; [vm_compute; reflexivity|]. split; [reflexivity|].
-    split; [vm_compute; reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; intros i I; cbn in I; lia.
+    split; [vm_compute; reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. intros i I; cbn in I; lia.
   - intros [Bound _]. cbn in Bound. lia.
 Qed.

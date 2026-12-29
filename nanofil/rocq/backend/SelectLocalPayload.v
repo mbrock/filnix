@@ -27,7 +27,7 @@ Lemma payload space f pl rc s u m x size base obj off n r al z c :
   local_target obj LocalPayload off u = p /\ accessible z p u = true /\
   (forall v need, FileCall.owned c m v p (operand_size z) need) /\ read_at z (bytes u) p = load_bytes m (base+off) (operand_size z).
 Proof.
-  intros (_ & _ & Al & Region & _ & o & root & Obj & Size & Root & _ & _ & _ & Data)
+  intros (_ & _ & Al & Region & _ & o & root & Obj & Size & Root & _ & _ & Data)
     Test Found Area [Top Limit] BP Canon Params Pass Width p.
   rewrite Found in Obj. injection Obj as <-.
   assert (Storage : storage rc x = Some (obj,root)) by (unfold storage; now rewrite Found,Root).

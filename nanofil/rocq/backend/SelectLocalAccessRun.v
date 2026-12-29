@@ -1,6 +1,6 @@
-(** A local [[check]] and its scalar access use different addresses
-    in the two machines. We match the reserved IR bytes to the payload
-    in the active [[frame]] before running the load or store. *)
+(** A local [[check]] uses different addresses in the two machines.
+    We match the reserved IR bytes to the payload in the active
+    [[frame]]. A pointer access also reads or writes a shadow word. *)
 From Stdlib Require Import List Bool ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
 From Backend Require Import Text Asm Plan Layout Regs Fuse EmitInst Emit Amd64Word Amd64Memory Amd64Machine
@@ -10,33 +10,53 @@ From Backend Require Import Text Asm Plan Layout Regs Fuse EmitInst Emit Amd64Wo
   SelectStoreLine SelectDriver SelectSpill SelectLiteral SelectScalar SelectInv SelectMoves SelectLayout SelectCopy SelectWindows
   SelectLocalPrefix SelectLocalInit SelectLocalState SelectLocalWindow SelectLocalAccess SelectLocalForm
   SelectLocalPayload SelectLocalCheck SelectLocalBinding SelectLocalStore SelectAccessSource SelectLoadForm
+  SelectLocalPair SelectLocalRead SelectLocalPointerStore
   SelectLoadLine SelectLoadResult SelectLoad SelectStoreForm SelectStore SelectLet SelectFootprint.
 From Backend Require LocatedCuts SelectRuntime SelectForwardKeep.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Lemma scalar_lines x n r ac b i q raw :
+Lemma access_lines x n r al ac b i q raw :
   let tail := rlocal_raw_access (context x) b i ac in
-  scalar_ok x n r ac = true -> scalar_source q ac raw -> tail <> [] /\
+  access_ok x n r al ac = true -> local_raw_source q ac raw -> tail <> [] /\
   exists z, operand_size z <= n /\
     ((exists d k t, raw = Let d k (RawLoad t 0) [Tmp q] /\ tail = rraw_load (context x) t k d /\
       scalar_load t k = Some z /\ In (d,k) (function_temps (fn x)) /\ kept x d = true /\
       has_location (context x) d = true) \/
     (exists width d k, raw = RawStore width 0 d (Tmp q) /\ tail = rraw_store (context x) width d /\
       r = Write /\ scalar_store_size width = Some z /\ Semantics.width_value_class width = Some k /\
-      store_value x d k = true)).
+      store_value x d k = true) \/
+    (z = S64 /\ n = 8 /\ al = 8 /\ rc_framed (context x) = true /\
+      ((exists d, raw = Let d P (RawLoadPointer 0 [AuxRead;AddressRead]) [Tmp q] /\ r = Read /\
+        tail = flat_map local_load_eff_lines [AuxRead;AddressRead] ++ rflight_store (context x) d /\ pointer_home x d = true) \/
+       (exists src, raw = RawStorePointer 0 src (Tmp q) [LowerWrite;AddressWrite] /\ r = Write /\
+        tail = flat_map (local_store_eff_lines (context x) src) [LowerWrite;AddressWrite] /\
+        match src with Tmp d => pointer_home x d = true | Const 0 => True | _ => False end)))).
 Proof.
-  destruct ac as [d k t [] []|width [] d []| | | |]; try discriminate.
-  - intros tail. cbn [scalar_ok]. destruct (scalar_load t k) as [z|] eqn:Width; [|discriminate].
+  destruct ac as [d k t [] []|width [] d []|d [] es p|[] src p es| |]; try discriminate.
+  - intros tail. cbn [access_ok scalar_ok]. destruct (scalar_load t k) as [z|] eqn:Width; [|discriminate].
     rewrite !andb_true_iff,Z.leb_le. intros [[[Size Member] Kept] Home] ->. split.
     + destruct (load_decode (context x) d t k z _ Width eq_refl) as (line & op & Eq & _).
       unfold tail. cbn [rlocal_raw_access rraw_access]. congruence.
     + exists z. split; [exact Size|]. left. exists d,k,t. apply temp_member in Member. now auto 8.
-  - intros tail. destruct r; try discriminate. cbn [scalar_ok].
+  - intros tail. destruct r; try discriminate. cbn [access_ok scalar_ok].
     destruct (scalar_store_size width) as [z|] eqn:Width; [|discriminate].
     destruct (Semantics.width_value_class width) as [k|] eqn:Class; [|discriminate].
     rewrite andb_true_iff,Z.leb_le. intros [Size Home] ->. split; [exact (store_nonempty _ _ _ _ Width)|].
-    exists z. split; [exact Size|]. right. exists width,d,k. now auto 8.
+    exists z. split; [exact Size|]. right. left. exists width,d,k. now auto 8.
+  - destruct es as [|[] es]; try discriminate. destruct es as [|[] es]; try discriminate.
+    destruct es,p,r; try discriminate.
+    intros tail. cbn [access_ok]. rewrite !andb_true_iff,!Z.eqb_eq. intros [[[-> ->] Frame] Home] ->.
+    split; [discriminate|]. exists S64. split; [reflexivity|]. right. right. repeat split; try assumption.
+    left. exists d. now auto.
+  - destruct p; try discriminate. destruct es as [|[] es]; try discriminate. destruct es as [|[] es]; try discriminate.
+    destruct es,r; try discriminate.
+    intros tail. cbn [access_ok]. rewrite !andb_true_iff,!Z.eqb_eq. intros [[[-> ->] Frame] Home] ->.
+    split.
+    + cbn [tail rlocal_raw_access flat_map local_store_eff_lines]. intro E.
+      apply app_eq_nil in E as [E _]. apply app_eq_nil in E as [_ E]. discriminate.
+    + exists S64. split; [reflexivity|]. right. right. repeat split; try assumption.
+      right. exists src. repeat split. destruct src as [|[]|]; try discriminate; auto.
 Qed.
 
 Theorem run_local_access {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
@@ -83,12 +103,12 @@ Proof.
   pose proof Installed as (_ & _ & _ & Region & _ & o & root & Find & Size & Root & _).
   rewrite Found in Find. injection Find as <-.
   assert (Storage : storage (context x) id = Some (obj,root)) by (unfold storage; now rewrite Found,Root).
-  destruct (scalar_lines x n r ac (eb_label eb) (decimal idx) q raw Scalar Shape) as (Nonempty & z & Width & Cases).
+  destruct (access_lines x n r al ac (eb_label eb) (decimal idx) q raw Scalar Shape) as (Nonempty & z & Width & Cases).
   destruct (payload _ _ _ _ _ _ _ _ _ _ _ _ _ r _ _ c Installed Layout Found (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)
     Bounds (proj1 (body_frame _ _ _ _ _ Image)) (reached_bytes _ _ _ _ _ Program Ready Path) Params ltac:(now rewrite <- Size) Width)
     as (Allowed & Addr & Access & Owned & Data).
   pose proof (proj1 (local_pass_spec _ _ _ _ Params) Pass) as Range.
-  destruct Range as (Low & High & _). rewrite Size in High.
+  destruct Range as (Low & High & Align). rewrite Size in High.
   assert (Exact : raw_address (base+off) 0 = base+off).
   { destruct (proj1 Replay _ _ Region) as [Lo Hi]. cbn [r_end] in Hi. unfold raw_address. rewrite Z.add_0_r. apply Z.mod_small.
     destruct Params as (_ & Pos & _). lia. }
@@ -105,9 +125,9 @@ Proof.
   refine (check_segment a c lo curr hs ge _ _ (start os x) u _ _ _ _ obj off n r al tail Found Pass Limit _ Fits Labels Here _ _).
   - destruct Params as (_ & _ & H). lia.
   - intros i Range. fold lines in Range. apply Inside. destruct tail; [contradiction|cbn [length]; lia].
-  - intros v Same Address Placed. fold lines in Placed |- *. rewrite Addr in Address.
-    destruct Cases as [(d & cls & t & -> & Lines & Load & DI & DH & Dst)|(width & d & cls & -> & Lines & -> & Store & Class & Home)];
-      rewrite Lines in Placed,Inside,Boundary,Next.
+  - intros v Same Address Shadow Placed. fold lines in Placed |- *. rewrite Addr in Address.
+    destruct Cases as [(d & cls & t & -> & Lines & Load & DI & DH & Dst)|[(width & d & cls & -> & Lines & -> & Store & Class & Home)|Pair]];
+      try rewrite Lines in Placed,Inside,Boundary,Next.
     + assert (Inventory : pm_temps pm = function_temps (fn x)) by now rewrite Pm.
       rewrite <- Inventory in DI.
       assert (HD : integer_destination pm (context x) c (call_machine c) m u d).
@@ -151,4 +171,25 @@ Proof.
         eapply SelectLiveness.append_core; [exact Reach|exact (local_run _ _ _ _ _ Run)].
       * intros i I. apply Inside. lia.
       * intros. now apply Next.
+    + destruct Pair as (-> & -> & -> & Framed & Pair).
+      assert (Test : local_pass off size 8 8 = true) by now rewrite <- Size.
+      destruct (pair_slots _ _ _ _ _ _ _ _ _ _ Layout Storage (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) Params Test) as [_ Slot].
+      destruct (shadow_access _ _ _ m _ _ _ Bounds Slot (proj1 (body_frame _ _ _ _ _ Image))) as (Target & Aux & Priv).
+      rewrite Target in Shadow.
+      destruct Pair as [(d & -> & -> & Lines & Home)|(src & -> & -> & Lines & Home)]; rewrite Lines in Nonempty,Placed,Inside,Boundary,Next.
+      * refine (read_local w md os a hs ge c x st last locals (b_label b) lead gap locs rest (b_jump b) m fuel u v q id size base obj root off d _
+          Plan Ctx Origins At Pm Home Image Same Address Shadow Access Aux (fun t => Owned t Read) (Priv v Read) Data Allowed Lead Gap Skip Run Ghost Word Exact
+          Q Start End Member Lookup Layout Storage Framed Test Params Neg Active
+          (ex_intro (fun pc => inv w md os a ge c curr pc u) (start os x) Inv) Placed _ Boundary _).
+        -- intros i I. apply Inside. lia.
+        -- intros. now apply Next.
+      * refine (write_local w md os a hs ge c x st last locals (b_label b) ins locs rest (b_jump b) m fuel u v q id size base obj root off src _
+          Plan Ctx Origins At Pm Home Image Same Slot Address Shadow Access Aux (fun t => Owned t Write) (fun t => Priv t Write) Allowed Skip Run Ghost _ Word Exact
+          Fn Start End Member Lookup Layout Storage Installed Low High Align Neg Active
+          (ex_intro (fun pc => inv w md os a ge c curr pc u) (start os x) Inv) Nonempty Placed _ Boundary _).
+        -- apply (Typed c _ Ready). destruct Path as (ticks & init & first & Negative & StartPath & Reach).
+           exists ticks,init,first. split; [exact Negative|]. split; [exact StartPath|].
+           eapply SelectLiveness.append_core; [exact Reach|exact (local_run _ _ _ _ _ Run)].
+        -- intros i I. apply Inside. lia.
+        -- intros. now apply Next.
 Qed.

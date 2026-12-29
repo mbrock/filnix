@@ -6,7 +6,7 @@
 
 From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Walk Dominance.
-From Backend Require SelectWire SelectInstall SelectHomes SelectForwardWindow SelectLocalStart.
+From Backend Require SelectWire SelectInstall SelectHomes SelectForwardWindow SelectLocalStart SelectLocalHomes.
 From Nanofil Require Single.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Checks Amd64NativeHeap Amd64StaticUsesLines Amd64AuditWorld
@@ -351,11 +351,17 @@ Definition current_demands skip w md c l v K ro :=
 Definition excludes_locals fr (K : Z -> Prop) := forall x n b,
   In (x,n) (local_objects (lf_fn fr)) -> lookup x (lf_locals fr) = Some (Some b) -> ~ K b.
 
-Lemma empty_locals fr K : local_objects (lf_fn fr) = [] -> excludes_locals fr K.
-Proof. intros Empty x n b Member. rewrite Empty in Member. contradiction. Qed.
+Definition local_roots w md c l v K ro := excludes_locals (lc_frame l) K /\
+  SelectLocalHomes.local_homes w md c l v K ro.
+
+Lemma empty_locals w md c l v K ro : local_objects (lf_fn (lc_frame l)) = [] -> local_roots w md c l v K ro.
+Proof.
+  intro Empty. split; [|now apply SelectLocalHomes.absent].
+  intros x n b Member. rewrite Empty in Member. contradiction.
+Qed.
 
 Definition resident_with skip w md c l v := exists K ro arrays, retained_on w md c l v K ro arrays /\
-  excludes_locals (lc_frame l) K /\
+  local_roots w md c l v K ro /\
   current_demands skip w md c l v K ro /\ caller_demands w md c l v K ro /\
   mapped_slots w (call_machine c) K (lc_mem l) v /\
   lock_state w (bytes v) (tls (call_machine c)) = released.
@@ -425,8 +431,9 @@ Proof.
   exists K, (read_only u), (arrays_of (call_machine c)). split; [constructor|].
   10: { unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _) eqn:Blocks; [discriminate|].
        rewrite Var in Frame. injection Frame as <-. split.
-       { intros x n base Member Eq. change (lookup x (SelectLocalStart.pending (call_function c)) = Some (Some base)) in Eq.
-         rewrite (SelectLocalStart.undeclared (call_function c) x n Member) in Eq. discriminate. }
+       { split; [intros x n base Member Eq|intros pl rc P C F x n base obj root Member Eq];
+           change (lookup x (SelectLocalStart.pending (call_function c)) = Some (Some base)) in Eq;
+           rewrite (SelectLocalStart.undeclared (call_function c) x n Member) in Eq; discriminate. }
        split; [apply at_cut; [eapply SelectForwardWindow.arrival; exact Blocks|exact Args]|].
        split; [exists []; split; [constructor|reflexivity]|]. split; [|exact (initial_generation _ _ _ Ready)].
        exact (initial_slots _ _ _ _ Map). }

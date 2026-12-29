@@ -88,9 +88,10 @@ Lemma after_private w md os {rt} (a : addresses rt (output_lines os)) c f pl rc 
   SelectRuntime.origin_links w rt -> validated md -> In (IFunc f) md -> SelectMap.mapped_slots w s K m u ->
   SelectRuntime.lock_state w (bytes u) (tls s) = SelectRuntime.released ->
   SelectAuxPrivate.headers f pl rc s u -> SelectLocalState.live w md c next v ->
+  (SelectRuntime.metadata_kept w u v -> SelectLocalHomes.local_homes w md c next v K ro) ->
   active_frame w md os a c s next v /\ resident w md c next v.
 Proof.
-  intros s pm next Ready Plan Ctx Fn CS Active Body Check X Map Bytes Reg BP SP Heap Exclude [Old Forward] Origins Valid MemberF Scanned Lock Heads Alive.
+  intros s pm next Ready Plan Ctx Fn CS Active Body Check X Map Bytes Reg BP SP Heap Exclude [Old Forward] Origins Valid MemberF Scanned Lock Heads Alive Homes.
   pose proof (area _ _ _ _ _ _ _ _ Active) as Area. rewrite Fn in Area.
   destruct (private_update _ _ _ _ _ _ _ _ _ _ _ Check X (Area _ _ Plan Ctx) Body Bytes Reg BP SP) as (New & Private & Home).
   assert (Pm : function_placement (Abi.module_symbols md) f = pm) by (unfold function_placement; now rewrite Plan,Ctx).
@@ -99,7 +100,8 @@ Proof.
     exists pl,rc. split; [exact Plan|]. split; [exact Ctx|]. fold pm in New. rewrite <- Pm in New. exact New. }
   split; [exact After|].
   - pose proof (outer_change _ _ _ _ (bounds_at _ _ _ _ _ _ _ _ Active) Map Private) as Change.
-    exists K,ro,arrays. split; [eapply retained_change; eassumption|]. split; [exact Exclude|]. split.
+    specialize (Homes (private_metadata _ _ _ _ _ Ready Change)).
+    exists K,ro,arrays. split; [eapply retained_change; eassumption|]. split; [exact (conj Exclude Homes)|]. split.
     + split.
       2: { split; [|exact (proj2 Forward)]. intros p q ptr Win d Low. cbn zeta.
            pose proof (proj1 Forward _ _ _ Win d Low) as Root.
@@ -119,9 +121,9 @@ Proof.
       { pose proof (private_metadata _ _ _ _ _ Ready Change) as Meta.
         refine (local_map w md os a c s next u v u pl rc K Ready Origins Valid MemberF Plan Ctx After
           (body_frame _ _ _ _ _ Body) eq_refl Private Map (metadata_at _ _ _ _ _ _ _ _ Heap) Meta _ _ Scanned).
-        { exact (SelectAuxLocal.local_arrays w md c K f pl rc st locals b rest j m fuel u v Ready Valid MemberF Plan Ctx
+        { exact (SelectAuxLocal.local_arrays w md c K ro f pl rc st locals b rest j m fuel u v Ready Valid MemberF Plan Ctx
             (area _ _ _ _ _ _ _ _ After _ _ Plan Ctx) (entry_aligned _ _ _ _ _ _ _ _ Active)
-            (limit_apart _ _ _ _ _ _ _ Ready (chain_nil md s s)) Meta Heads Alive). }
+            (limit_apart _ _ _ _ _ _ _ Ready (chain_nil md s s)) Meta Heads Alive Homes). }
         intros d (i & Range & ->) _ _ OldWord. eapply SelectMapKeep.classified_more with (K:=K) (m:=m); [exact Meta| |].
         - intros y o Live Found. split; [exact Live|now exists o].
         - unfold contents. erewrite read_at_agree; [exact OldWord|]. intros byte J. apply Bytes.

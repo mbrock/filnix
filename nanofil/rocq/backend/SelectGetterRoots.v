@@ -41,6 +41,7 @@ Theorem getter_roots {OutsideStep : OpenIR.effect} {result : FileCall.exit_contr
     suspended_demands w md c l t K' ro' -> mapped_slots w outer K' m t -> lock_state w (bytes t) (tls outer) = released ->
     home_lower w K' m ro' t x cap ->
     (forall h obj, K' h -> object_region h (m_regions m) = Some obj -> r_kind obj = Stack -> K h) ->
+    (SelectLocalState.live w md c l u -> local_roots w md c l u K ro -> SelectLocalHomes.local_homes w md c l u K' ro') ->
     (forall d, slot_ok rc s u d -> contents s t d = contents s u d) ->
     run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
 Proof.
@@ -108,13 +109,16 @@ Proof.
     rewrite A,B. exact (metadata_at _ _ _ _ _ _ _ _ New y Y). }
   pose proof (linked_origins _ _ H) as Origins.
   pose proof (collect_map w md os rt a c s l u u K ro arrays pl rc "c" (passed u) Valid Ready Origins Map Fn Plan Ctx Framed State Heap Scanned
-    ltac:(unfold top_link; rewrite <- Thread,<- TLS; reflexivity) eq_refl eq_refl ltac:(right; now left) Symbol) as Small.
+    ltac:(unfold top_link; rewrite <- Thread,<- TLS; reflexivity) eq_refl eq_refl ltac:(right; now left) Symbol) as [Small Trace].
   destruct (returned w md os rt a c s f st locals cs b ins j m fuel u t pl rc ls _ ro K' ro' st arrays Valid Ready Origins Fn Kept Small State Map Chain Parents
     Plan Ctx Framed Body Protect NZ Low ltac:(lia) (proj1 Range) ltac:(unfold outer; lia) Keep
     ltac:(destruct Origin as [Same|Changed]; [now left|right; now rewrite Changed]) Meta Grow Now Older)
     as (Back & After & Suspended & Active & Slots).
   apply (Done t x cap K' ro' arr); try assumption.
   - intros h obj NewRoot Found Kind. exact (proj1 (proj2 (proj2 Grow) h obj NewRoot Found Kind)).
+  - intros Alive Local p r P C F y k d o e Y E T X i I.
+    pose proof (proj2 (Trace ltac:(discriminate) Alive Local) p r P C F y k d o e Y E T X i I) as Old.
+    eapply home_change; [exact Old|reflexivity|exact (proj1 Grow)|exact (proj1 (proj2 Grow))|intros; now split].
   - intros d Good.
     pose proof (convention_after w c s u t Keep (eq_trans TLS Thread) (proj1 Frame) (proj1 Range) High ltac:(unfold outer; lia)) as Conv.
     refine (proj1 (stack_kept _ _ _ _ (proj1 Conv) (at_slot s d) _)).

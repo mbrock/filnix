@@ -189,7 +189,7 @@ Proof.
          assert (Ghost : SelectAccessStep.only_ghosts st st) by (split; [intros h a' Cell _; now exists h|now split]).
          refine (pointer_result_segment md a hs ge (cuts os md) (rep os md (inv w md os a ge)) c entry (fn x)
            (lowered x) (context x) st st locals cs (b_label b) ins (trail ++ extra) rest (b_jump b) m fuel u t
-           addr delta (raw_address addr delta) cap q d dest (i+17)%nat Plan Ctx Out Wide Dest DI _ Sep LD
+           addr delta (raw_address addr delta) cap q d dest (i+17)%nat load_effects (or_introl eq_refl) Plan Ctx Out Wide Dest DI _ Sep LD
            Bounds Good (ex_intro _ (lowered x) (ex_intro _ (context x)
            (conj Plan (conj Ctx Body)))) (eq_trans (proj1 (proj2 Same)) (proj1 (proj2 Keep)))
            (eq_trans (proj1 Same) (proj1 Keep)) _ Data eq_refl Pass Last (rt_refl _ _ _) Ghost Q WriteAt _ _).
@@ -227,7 +227,13 @@ Proof.
            * unfold backed. rewrite M. exact Map.
            * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
            * destruct Resident as (Ret' & Active' & Parents'). exists more,ro,arr. split; [exact Ret'|].
-             split; [exact (SelectLocalHeapWrite.exclude_live _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx Exclude OldLive)|].
+             split.
+             { split; [exact (SelectLocalHeapWrite.exclude_live _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx (proj1 Exclude) OldLive)|].
+               eapply SelectAuxCut.result_homes; [exact Active|exact Locals|exact Plan|exact Ctx|exact (proj2 Exclude)|
+                 reflexivity|reflexivity|reflexivity| |exact Words|].
+               - intros ? ? ? ?. reflexivity.
+               - intros lw' cap' Before'. eapply home_change; [exact Before'|reflexivity|auto|auto|].
+                 intros y' Y'. destruct (metadata_at _ _ _ _ _ _ _ _ Ret y' Y'), (metadata_at _ _ _ _ _ _ _ _ Ret' y' Y'). split; congruence. }
              split; [|exact Parents'].
              split; [exact Active'|]. eapply SelectForwardKeep.keep; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Path|
                exact All|exact Grow|exact Live|exact Retained|exact Homes|].
@@ -314,12 +320,12 @@ Proof.
       destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Reach More Current) as [Later Now].
       destruct (store_after w md os a x c entry st locals cs (b_label b) lead ins rest (b_jump b) m fuel u out K ro arrays ls st
         (get_reg S64 RAX v) z val _ obj Ready Plan Ctx Active Body Chain Callers H Parents Scanned CoverMap Free Saved State' Mapping
-        Store Kept Found Alive Low High Now Exclude) as (After & Resident & Words).
+        Store Kept Found Alive Low High Now Exclude (fun H => proj1 (Locals H))) as (After & Resident & Words).
       rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
       * exact (replay_local _ _ _ _ _ _ _ Program Ready History More).
       * unfold backed. rewrite Mapping. exact Map.
       * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
-      * eapply SelectLocalHeapWrite.heap_write; [exact Locals| |exact Plan|exact Ctx|exact Room|exact Words|exact Decl|exact Exclude|exact Kept|exact Found|reflexivity|].
+      * eapply SelectLocalHeapWrite.heap_write; [exact Locals| |exact Plan|exact Ctx|exact Room|exact Words|exact Decl|exact (proj1 Exclude)|exact Kept|exact Found|reflexivity|].
         -- intro Top. change (cs = []) in Top. pose proof (continuation _ _ _ _ _ _ _ _ Active) as Cont. subst cs. exact Cont.
         -- intros y Away. split; [|reflexivity]. unfold store_bytes. cbn [m_bytes].
            destruct ((get_reg S64 RAX v <=? y) && (y <? get_reg S64 RAX v + operand_size z)) eqn:Inside; [|reflexivity].

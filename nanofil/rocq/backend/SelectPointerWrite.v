@@ -15,10 +15,11 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma pointer_bind md ge f st mid last locals cs b locs rest j m fuel d q base delta x cap :
+Lemma pointer_bind md ge f st mid last locals cs b locs rest j m fuel d q base delta x cap es :
   let lo := layout_of md in let pm := lo_place lo f in
-  let i := Let d P (RawLoadPointer delta [AuxRead;LowerResolve;AddressRead]) [Tmp q] in
+  let i := Let d P (RawLoadPointer delta es) [Tmp q] in
   let l := cursor f st locals cs b (i :: locs ++ rest) j m fuel in
+  (es = load_effects \/ es = local_load_effects) ->
   prepared_insts locs = [] -> In (d,P) (pm_temps pm) -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
   changes st mid (pm_home pm d) -> changes mid last (pm_lower pm d) ->
   read_temp pm last d P = Some (WPtr (mkPtr (load_bytes m x 8) (aux_at m x))) ->
@@ -26,7 +27,7 @@ Lemma pointer_bind md ge f st mid last locals cs b locs rest j m fuel d q base d
   access_res m x cap 8 Read 8 = Some ok ->
   local_path ge lo [d] l (cursor f last locals cs b rest j m fuel).
 Proof.
-  intros lo pm i l Skip Member Unique Address Lower Value Input Exact Pass.
+  intros lo pm i l Effects Skip Member Unique Address Lower Value Input Exact Pass.
   set (ptr := WPtr (mkPtr (load_bytes m x 8) (aux_at m x))).
   eapply rt_trans; [|exact (local_locations ge lo [d] f last locals cs b locs rest j m fuel Skip)].
   apply rt_step. split; [|split; [reflexivity|split; [reflexivity|auto]]].
@@ -36,7 +37,7 @@ Proof.
   - apply step_next. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem
       lc_frame lc_mem lf_at lf_doomed]. unfold i.
     match goal with |- context [inst_step ge ?fr ?mem ?op] =>
-      pose proof (pointer_result ge fr mem q base delta x cap d Input Exact Pass) as Eval;
+      pose proof (pointer_result ge fr mem q base delta x cap d es Effects Input Exact Pass) as Eval;
       change (inst_step ge fr mem op = Some (IContinue (put d ptr (view pm st)) locals m)) in Eval end.
     now rewrite Eval.
   - change (writes pm [d] (view pm st) (put d ptr (view pm st)) st last). split.

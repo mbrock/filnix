@@ -44,8 +44,9 @@ Proof.
   pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready Heap Map Change) as New.
   exists K,ro,arrays. split; [destruct New; constructor; assumption|].
   split.
-  { intros x n base Member Eq. change (lookup x (SelectLocalStart.pending g) = Some (Some base)) in Eq.
-    rewrite (SelectLocalStart.undeclared g x n Member) in Eq. discriminate. }
+  { split; [intros x n base Member Eq|intros pl' rc' P' C' F' x n base obj root Member Eq];
+      change (lookup x (SelectLocalStart.pending g) = Some (Some base)) in Eq;
+      rewrite (SelectLocalStart.undeclared g x n Member) in Eq; discriminate. }
   split; [apply at_cut; [eapply SelectForwardWindow.arrival; exact Blocks|exact (Incoming K ro Active Meta)]|]. split.
   2: { split; [|exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ Heap) Change)) Free)].
        refine (SelectMapActive.push_map w md os link a c s l u K ro arrays entry V Ready Origins Backed Fn Frame Heap

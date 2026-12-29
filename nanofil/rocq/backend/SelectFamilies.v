@@ -709,8 +709,11 @@ Proof.
       * intros plan ctx func Plan Context Framed. change (Abi.lower_function sy f = Some plan) in Plan.
         rewrite P in Plan. injection Plan as <-. change (allocated_context sy f pl = Some ctx) in Context.
         rewrite R in Context. injection Context as <-. exists "c". split; [right; now left|now apply Installed].
-    + destruct Setup as [(Bytes & M0 & _) _]. eapply change_roots; [exact Ready|exact Roots|reflexivity|congruence| |reflexivity|reflexivity|].
+    + destruct Setup as [(Bytes & M0 & _) _]. eapply change_roots; [exact Ready|exact Roots|reflexivity|congruence| |reflexivity|reflexivity| |].
       { intros p Ex. rewrite Bytes,M0. now apply Private. }
+      { intros K ro Meta Homes pl' rc' P' C' F' y n base obj slotY MemberY Lookup.
+        change (lookup y (SelectLocalStart.pending f) = Some (Some base)) in Lookup.
+        now rewrite (SelectLocalStart.undeclared f y n MemberY) in Lookup. }
       intros K ro Meta [Inputs _] Waiting InitMeta Scan. split.
       { pose proof Roots as (K0 & ro0 & arrays & Heap & _).
         pose proof (SelectRetained.links_held _ _ _ _ _ _ _ _ (SelectRetained.outside_at _ _ _ _ _ _ _ _ Heap)) as Survive.
@@ -1451,7 +1454,7 @@ Proof.
                  (conj Neg (conj Start (append_core _ _ _ _ _ Reach Skip)))))))) as [z Value].
              exists half,src,z. split; [exact Ret|]. split; [reflexivity|exact (conj RetType Value)]. }
     left. change (base = call_machine c) in Cont. subst base.
-    destruct Roots as (K & ro & arrays & Kept & Out & [Cells _] & Parents & Pages & Released).
+    destruct Roots as (K & ro & arrays & Kept & [Out _] & [Cells _] & Parents & Pages & Released).
     destruct (end_locals w md ge c (fn x) st locals (b_label b) xs (b_jump b) m fuel u _ _ K Program Ready Path P R Locals
       ltac:(unfold return_locals in Local; destruct (local_objects (fn x)); [contradiction|auto]) LiveState Out) as [Away Release].
     pose proof (SelectRetained.objects_at _ _ _ _ _ _ _ _ Kept) as Heap.

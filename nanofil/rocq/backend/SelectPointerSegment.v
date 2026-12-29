@@ -91,7 +91,7 @@ Proof.
       destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ H Root Pass Lowered Source) as (more & arr & Grow & Prior & State & New).
       change (run (cut (i+17)%nat) l (i+17)%nat t). rewrite Inside by lia.
       refine (pointer_result_segment md a hs ge cut rep c entry f pl rc st last locals cs b ins trailing rest j m fuel
-        u t (raw_address v amount) 0 (raw_address v amount) cap q d dest (i+17)%nat Plan Ctx Home Wide Dest Member Unique Sep RootSlot
+        u t (raw_address v amount) 0 (raw_address v amount) cap q d dest (i+17)%nat load_effects (or_introl eq_refl) Plan Ctx Home Wide Dest Member Unique Sep RootSlot
         Bounds Good Rep _ _ _ Data _ Pass Trail Reach Only Value WriteAt _ _).
       * now rewrite (proj1 (proj2 Same)).
       * now rewrite (proj1 Same).

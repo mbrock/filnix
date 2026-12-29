@@ -68,12 +68,12 @@ Proof.
     { split; [exact (proj1 Init)|]. exact (proj1 (kept_binding (SelectRuntime.local_space w) _ _ _ _ _ _ m _ _ Layout Area Words) (proj2 Init)). }
     destruct Init as (d & Eq & Before). exists d. split; [exact Eq|].
     destruct (kept_local _ _ _ _ _ _ _ _ _ _ _ Layout Area Words Before)
-      as (Low & High & Align & Region & Own & o & root & Obj & Size & Root & Ptr & Count & Aux & Data).
+      as (Low & High & Align & Region & Own & o & root & Obj & Size & Root & Ptr & Count & Data).
     split; [exact Low|]. split; [exact High|]. split; [exact Align|]. split; [now rewrite Regions|].
     split; [unfold exclusive,in_object; rewrite Regions; exact Own|].
     exists o,root. split; [exact Obj|]. split; [exact Size|]. split; [exact Root|]. split; [exact Ptr|].
-    split; [exact Count|]. split; [exact Aux|]. intros i Range.
+    split; [exact Count|]. intros i Range.
     assert (Outside : ~ base <= d+i < r_end obj).
     { intro Inside. apply (Excluded x n d Member Eq). now rewrite <- (proj2 (Own i Range) base obj Found Inside). }
-    destruct (Write (d+i) Outside) as [Byte Shadow]. rewrite Byte,Shadow. now apply Data.
+    rewrite (proj1 (Write (d+i) Outside)). now apply Data.
 Qed.

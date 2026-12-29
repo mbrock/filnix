@@ -36,7 +36,7 @@ Lemma kept_local space f pl rc s u v m x size base :
   layout_ok f pl rc x size = true -> exit_area rc s u -> local_words rc (allocated_placement f pl rc) s u v ->
   installed space rc s u m x size base -> installed space rc s v m x size base.
 Proof.
-  intros Test Area Keep (Lo & Hi & Align & Reg & Bytes & obj & root & Obj & Size & Root & Ptr & Count & Aux & Data).
+  intros Test Area Keep (Lo & Hi & Align & Reg & Bytes & obj & root & Obj & Size & Root & Ptr & Count & Data).
   unfold layout_ok,storage in Test. rewrite Obj,Root in Test.
   rewrite !andb_true_iff in Test. destruct Test as [[[[[[[[[_ Bound] Pad] _] _] _] D] R] Words] _].
   apply Z.leb_le in Bound. apply Z.eqb_eq in Pad.
@@ -50,11 +50,8 @@ Proof.
     rewrite Z2Nat.id in Words by lia. apply andb_true_iff in Words as [P A]. split; now apply Same. }
   split; [exact Lo|]. split; [exact Hi|]. split; [exact Align|]. split; [exact Reg|]. split; [exact Bytes|].
   exists obj,root. rewrite (Same _ R),(Same _ D). split; [exact Obj|]. split; [exact Size|]. split; [exact Root|].
-  split; [exact Ptr|]. split; [exact Count|]. split; intros i Range.
-  - replace (at_slot s (ls_aux obj)+8) with (at_slot s (ls_aux obj-8)) by (unfold at_slot; lia).
-    rewrite (same_range s u v _ (ls_padded obj/8) (fun k H => proj2 (Both k H)) i ltac:(lia)).
-    replace (at_slot s (ls_aux obj-8)) with (at_slot s (ls_aux obj)+8) by (unfold at_slot; lia). now apply Aux.
-  - rewrite (same_range s u v _ (ls_padded obj/8) (fun k H => proj1 (Both k H)) i ltac:(lia)). now apply Data.
+  split; [exact Ptr|]. split; [exact Count|]. intros i Range.
+  rewrite (same_range s u v _ (ls_padded obj/8) (fun k H => proj1 (Both k H)) i ltac:(lia)). now apply Data.
 Qed.
 
 Lemma kept_binding space f pl rc s u v m x n :

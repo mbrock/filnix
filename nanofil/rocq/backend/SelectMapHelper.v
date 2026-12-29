@@ -8,7 +8,7 @@ From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine 
   Amd64StaticUsesLines Amd64File Amd64AuditCompiler Located LocatedAllocation Gimso SelectRep SelectRuntime
   SelectStack SelectReturn SelectRetained SelectInv SelectMap SelectMapChain SelectMapOuter SelectMapOrigin
   SelectMapKeep SelectMapActive SelectAuxOrigin.
-From Backend Require SelectAuxKeep.
+From Backend Require SelectAuxKeep SelectLocalTrace SelectLocalHomes SelectLocalState SelectAuxRow.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -36,7 +36,9 @@ Theorem collect_map w md os rt (a : addresses rt (output_lines os)) c s l u v K 
   rc_framed rc = true -> active_frame w md os a c s l u -> retained_on w md c l u K ro arrays ->
   mapped_slots w base K (lc_mem l) u -> top v = h -> bytes v = bytes u -> mapped v = mapped u ->
   In which ["n"%string;"c"%string] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some origin ->
-  mapped_slots w base (fun b => K b /\ traced w K v origin (lc_mem l) b) (lc_mem l) u.
+  mapped_slots w base (fun b => K b /\ traced w K v origin (lc_mem l) b) (lc_mem l) u /\
+  ((forall b, lf_at (lc_frame l) <> Enter b None) -> SelectLocalState.live w md c l u ->
+    local_roots w md c l u K ro -> local_roots w md c l u (fun b => K b /\ traced w K v origin (lc_mem l) b) ro).
 Proof.
   intros base h f Valid Ready Origins Back Fn Plan Ctx Framed State Heap (Outer & Words & Arrays) Top B M Kind Addr.
   pose proof (proj1 (active_shape _ _ _ _ _ _ _ _ _ _ _ _ Valid Ready Origins Back Fn State Heap Outer)) as Shape.
@@ -51,6 +53,19 @@ Proof.
   pose proof (loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Meta Fn Plan Which Symbol) as Old.
   pose proof (loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Meta Fn Plan Kind Addr) as New.
   pose proof (switch_origin _ _ _ _ _ _ _ _ _ _ Old New (conj Shape Words)) as Passed.
+  split.
+  2: { intros At Live [Exclude Homes]. split; [intros x n b X Y Z; exact (Exclude x n b X Y (proj1 Z))|].
+       refine (SelectLocalTrace.trace_homes w md c l u v K ro arrays origin origin pl rc Valid Fn Plan Ctx At Live Homes
+         (retained_heap _ _ _ _ _ _ _ _ Heap) B M _).
+       intros Any F. pose proof (proj1 (Live Any)) as Empty. rewrite Empty in Chain. inversion Chain; subst s.
+       pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
+       assert (Pos : 0 < h).
+       { rewrite Link. pose proof (proj1 (exit_link _ _ _ Area F)). pose proof (exit_low _ _ _ Area).
+         unfold frame_link,at_slot. lia. }
+       fold base in Link |- *. rewrite <- Link. split; [unfold linked_frame; rewrite Top; constructor; lia|].
+       split; [exact New|]. split.
+       - apply (proj1 (SelectAuxRow.mapped_rows _ _ _ _ _ _ _ ) (switch_aux _ _ _ _ _ _ _ _ _ Old New Arrays)). constructor; lia.
+       - pose proof (get_reg_range S64 RSP base). unfold stack. lia. }
   split; [exact Outer|]. split.
   - exact (proj2 (switch_origin _ _ _ _ _ _ _ _ _ _ New Old (scan_argument _ _ _ _ _ _ _ _ _ Top B M Passed))).
   - destruct (switch_aux _ _ _ _ _ _ _ _ _ Old New Arrays) as [Rows Cover].

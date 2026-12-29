@@ -1,0 +1,117 @@
+(** A pointer store writes the [[lower]] and the address without a
+    call to the collector. We check both writes against the local's
+    layout before restoring the invariant at the next instruction. *)
+From Stdlib Require Import List Bool ZArith Relations Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
+From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine
+  Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64LoopGuard Amd64File Amd64AuditEffect
+  Amd64AuditCompiler Amd64AllocatedHome Amd64StaticUsesLines Located LocatedAllocation LocatedTyped
+  SelectRep SelectFile Gimso SelectFragment SelectCompare SelectAccessStep SelectDriver SelectMoves
+  SelectSpill SelectLiteral SelectScalar SelectInv SelectLiveness SelectLocalPrefix SelectLocalInit
+  SelectLocalState SelectLocalPrivate SelectLocalRoots SelectLocalWrite SelectRetained SelectReturn
+  SelectLocalPairStore SelectLocalForm SelectLocalPairSource SelectLocalShadow.
+From Backend Require Amd64IntegerPair SelectALU SelectLocalApart SelectRuntime SelectForwardKeep SelectAuxPrivate.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Lemma write_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) hs ge c x st last locals b ins
+    locs rest j m fuel u v q id size base obj root off src pc :
+  let f := fn x in let rc := context x in let pl := lowered x in
+  let lo := layout_of md in let pm := lo_place lo f in let s := call_machine c in
+  let l := cursor f st locals [] b ins j m fuel in let raw := RawStorePointer 0 src (Tmp q) [LowerWrite;AddressWrite] in
+  let before := cursor f last locals [] b (raw :: locs ++ rest) j m fuel in
+  let p := at_slot s (ls_payload obj)+off in let h := at_slot s (ls_aux obj)+8+off in
+  let lines := flat_map (local_store_eff_lines rc src) [LowerWrite;AddressWrite] in let finish := (pc + length lines)%nat in
+  Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+  SelectRuntime.origin_links w rt -> In (IFunc f) md -> pm = allocated_placement f pl rc ->
+  (match src with Tmp d => pointer_home x d = true | Const 0 => True | _ => False end) ->
+  body pm rc s st u -> SelectALU.unchanged u v RAX -> slot_ok rc s u (ls_aux obj-8-off) ->
+  get_reg S64 RAX v = p -> get_reg S64 RDX v = h -> accessible S64 p u = true -> accessible S64 h u = true ->
+  (forall t, FileCall.owned c m t p 8 Write) -> (forall t, FileCall.owned c m t h 8 Write) ->
+  access_res m (base+off) (Obj base) 8 Write 8 = Some ok ->
+  prepared_insts locs = [] -> local_path ge lo [] l before -> only_ghosts st last -> located_operands lo before ->
+  lookup q (view pm last) = Some (WPtr (mkPtr (base+off) (Obj base))) -> raw_address (base+off) 0 = base+off ->
+  f = call_function c -> declarations ins = [] -> declarations rest = [] ->
+  In (id,size) (local_objects f) -> lookup id locals = Some (Some base) -> layout_ok f pl rc id size = true ->
+  storage rc id = Some (obj,root) -> installed (SelectRuntime.local_space w) rc s u m id size base ->
+  0 <= off -> off+8 <= size -> off mod 8 = 0 -> fuel < 0 -> active_frame w md os a c s l u ->
+  (exists start, inv w md os a ge c l start u) -> lines <> [] -> placed_at (output_lines os) pc lines ->
+  (forall i, (pc < i < finish)%nat -> cuts os md i = false) -> ordinary_cut os md finish ->
+  (forall mem, exists y, site os md y (cursor f last locals [] b rest j mem fuel) finish) ->
+  segment FileCall.owned result a hs ge lo (cuts os md)
+    (rep os md (inv w md os a ge)) c false l pc v.
+Proof.
+  intros f rc pl lo pm s l raw before p h lines finish Plan Ctx Origins At Pm Home Body Same Shadow PAddr HAddr Access Aux Own Priv Pass
+    Skip Run Ghost Typed Word Exact Fn Start End Member Lookup Layout Storage Installed Low High Align Neg Active
+    [start [Ready Outside Origin Path Replay Back _ Roots Program Live]] Nonempty Here Inside [Boundary Begin] Site.
+  pose proof Program as (Valid & Plain & Reads & Env).
+  destruct Roots as (K & ro & arrays & Heap & [Exclude Homes] & Cells & _ & Scanned & Lock).
+  destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Path Run Cells) as [_ Current].
+  pose proof (ghost_body _ _ _ _ _ _ Ghost Body) as Image.
+  pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Area.
+  destruct (pair_source w md ge c x last locals b (locs ++ rest) j m fuel u v src q K ro id size obj root off
+    Pm Layout Storage Low High Shadow Area Image Same Home Typed Current) as (addr & lw & tag & Input & Eval & Small & Root & Apart).
+  pose proof (preserve_body _ _ _ _ _ _ Same Image) as After.
+  destruct Same as (Bytes & Map & Reg).
+  assert (Frame : exit_area rc s v).
+  { destruct Area as [A B C D E F G H I]. constructor; try assumption. intros z J. unfold accessible. rewrite Map. now apply G. }
+  pose proof (write_pair a c lo l rc v p h src addr lw Frame (proj1 (body_frame _ _ _ _ _ After)) Input Apart PAddr HAddr
+    ltac:(unfold accessible; now rewrite Map) ltac:(unfold accessible; now rewrite Map) Own Priv) as Trace.
+  set (value := wrap S64 addr). set (mem := store_aux (store_bytes m (base+off) 8 value) (base+off) tag).
+  set (next := cursor f last locals [] b rest j mem fuel).
+  assert (Full : local_path ge lo [] l next).
+  { eapply rt_trans; [exact Run|]. eapply rt_trans; [|exact (local_locations ge lo [] f last locals [] b locs rest j mem fuel Skip)].
+    apply rt_step. split; [|split; [reflexivity|split; [reflexivity|intros name _ []]]].
+    eapply lstep_local with (s0:=last) (s1:=last) (s2:=last)
+      (c':=mkConfig (Semantics.mkFrame f (view pm last) locals None (Exec b (locs ++ rest) j)) (callers_of lo []) mem fuel);
+      try apply loses_same; try reflexivity.
+    - apply step_next. unfold before,raw,cursor. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem
+        lc_frame lc_mem lf_at lf_doomed inst_step fr_env value_x lf_store lf_fn].
+      fold pm. change (value_x ge (view pm last) P src = Some (WPtr (mkPtr value tag))) in Eval.
+      rewrite Eval,Word. cbn [word_at_class ptr_addr ptr_cap]. now rewrite Exact,Pass.
+    - apply writes_same. }
+  set (exit := fun (dst : option target) l' t => dst = None /\ l' = next /\ inv w md os a ge c next finish t).
+  assert (Stop : match lines with [] => cuts os md pc | _ => false end = false) by (destruct lines; congruence).
+  rewrite <- Stop. refine (placed_segment FileCall.owned result a hs c ge lo
+    (cuts os md) (rep os md (inv w md os a ge)) exit finish l _ _ _ l v (rt_refl _ _ _) Here eq_refl Inside _).
+  { intros dst l' t i _ [-> [-> Result]] Target. cbn [destination] in Target. subst i. split; [exact Boundary|]. split; [apply Site|exact Result]. }
+  refine (trace_fragment a c lo l ge pc _ v _ exit Nonempty Trace _).
+  intros t <-. exists next. split; [exact (local_run _ _ _ _ _ Full)|]. split; [reflexivity|]. split; [reflexivity|].
+  set (stored := pair_stored v p h addr lw). set (data := set_bytes (write_at S64 (bytes u) p value) u).
+  assert (Fit : size <= ls_padded obj /\ ls_aux obj = ls_payload obj + ls_padded obj + 8).
+  { unfold layout_ok in Layout. rewrite Storage in Layout. rewrite !andb_true_iff,!Z.leb_le,!Z.eqb_eq in Layout. lia. }
+  assert (Keep : forall z, z < h \/ h+8 <= z -> bytes stored z = bytes data z).
+  { intros z Away. unfold stored,pair_stored,data. cbn [set_reg set_bytes bytes]. rewrite Bytes.
+    unfold write_at,write_bytes. cbn [size_bytes]. destruct (_ && _); [reflexivity|]. destruct (_ && _) eqn:E; [|reflexivity].
+    rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in E. cbn in E. lia. }
+  assert (Same : forall z, (z < h \/ h+8 <= z) -> (z < p \/ p+8 <= z) -> bytes stored z = bytes u z).
+  { intros z A B. rewrite Keep by exact A. apply write_bytes_outside. exact B. }
+  assert (Private : forall z, ~ SelectLocalApart.occupies s obj root z -> bytes stored z = bytes u z).
+  { intros z Away. apply Same; unfold SelectLocalApart.occupies,p,h,at_slot in *; lia. }
+  assert (Written : read_at S64 (bytes stored) h = lw).
+  { unfold stored,pair_stored. cbn [set_reg set_bytes bytes]. rewrite read_write_at_apart; [now rewrite read_write_at_same|].
+    left. change (h+8 <= p). unfold h,p,at_slot. lia. }
+  assert (Alive : SelectLocalState.live w md c next stored).
+  { eapply shadow_live with (u:=data); [exact Plan|exact Ctx| |exact End|exact Layout|exact Storage|exact Low|exact High|exact Keep].
+    eapply after_write; [exact Plan|exact Ctx|exact Live|exact Start|exact End|exact Member|exact Lookup|exact Storage|exact Low|exact High| |intros; reflexivity].
+    exact (Amd64IntegerPair.integer_access_ok _ _ _ _ Write _ _ Write (Z.le_refl _) eq_refl Pass). }
+  destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Path Full Cells) as [Reached New].
+  pose proof Installed as (Lo & Hi & _ & Region & OwnBytes & _).
+  assert (Has : local_objects f <> []) by (intro Bad; now rewrite Bad in Member).
+  assert (Kept : retained_on w md c next u K ro arrays).
+  { refine (retain_write w md c l next u K ro arrays base size off 8 value (m_aux mem) Ready ltac:(now rewrite <- Fn)
+      (proj1 Lo) Hi Region OwnBytes (Exclude id size base Member Lookup) Low High _ eq_refl Heap).
+    intros z Away. unfold mem. cbn [store_aux store_bytes m_aux]. rewrite (proj2 (Z.eqb_neq z (base+off)) ltac:(lia)). reflexivity. }
+  rewrite Pm in Image.
+  destruct (after_private w md os a c f pl rc l last locals b rest j mem fuel u stored K ro arrays id size obj root
+    Ready Plan Ctx eq_refl eq_refl Active Image Layout Storage Map Private
+    ltac:(intros r; transitivity (get_reg S64 (home_register r) v); [destruct r; reflexivity|apply Reg; [right; right; now exists r|destruct r; discriminate]])
+    (Reg _ (or_introl eq_refl) ltac:(discriminate)) (Reg _ (or_intror (or_introl eq_refl)) ltac:(discriminate)) Kept Exclude New Origins Valid At Scanned Lock
+    (SelectAuxPrivate.live_headers w md c l _ _ _ _ Live ltac:(reflexivity) ltac:(discriminate) Plan Ctx) Alive
+    (shadow_homes w md c f pl rc st last locals b ins rest j m fuel u stored id size base obj root off value tag lw K ro
+      Plan Ctx Live Start Homes Member Lookup Layout Storage Low High Align Pass Root Written Same)) as [Final Resident].
+  constructor; try assumption.
+  - exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Full).
+  - change (backed c v). unfold backed. now rewrite Map.
+  - apply running; [|now exists s|exact Begin]. split; [reflexivity|]. split; [intro No; now elim (Has No)|]. split; [exact Neg|intros; discriminate].
+Qed.

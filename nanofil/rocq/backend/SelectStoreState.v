@@ -44,15 +44,40 @@ Record pending_store (K : Z -> Prop) arrays t : Prop := {
   scanned : mapped_slots w (call_machine c) K (lc_mem l) t;
   unlocked : lock_state w (bytes t) (tls (call_machine c)) = released;
   destination : forall K', demands w md K' (lc_mem l) ro t (lc_frame l) (stack s - 8) [] -> K' base;
-  private_bases : excludes_locals (lc_frame l) K
+  private_bases : local_roots w md c l t K ro /\ SelectLocalState.live w md c l t /\
+    forall b, lf_at (lc_frame l) <> Enter b None
 }.
+
+Lemma keep_private K u t : active_frame w md os a c s (physical l u) u ->
+  local_roots w md c l u K ro -> SelectLocalState.live w md c l u ->
+  (forall b, lf_at (lc_frame l) <> Enter b None) -> metadata_kept w u t ->
+  (forall pl rc, let f := lf_fn (lc_frame l) in Abi.lower_function (Abi.module_symbols md) f = Some pl ->
+    allocated_context (Abi.module_symbols md) f pl = Some rc -> SelectLocalKeep.local_words rc (allocated_placement f pl rc) s u t) ->
+  local_roots w md c l t K ro /\ SelectLocalState.live w md c l t /\ forall b, lf_at (lc_frame l) <> Enter b None.
+Proof.
+  intros State [Away Homes] Alive Point Meta Words. split; [split; [exact Away|]|split; [|exact Point]].
+  - destruct (local_objects (lf_fn (lc_frame l))) eqn:E; [now apply SelectLocalHomes.absent|].
+    pose proof (continuation _ _ _ _ _ _ _ _ State) as Top. cbn [physical lc_callers] in Top.
+    rewrite (proj1 (Alive ltac:(rewrite E; discriminate))) in Top. change (s = call_machine c) in Top.
+    refine (SelectLocalHomes.keep_homes w md c l u K ro l t K ro Homes eq_refl eq_refl _ _ _).
+    + intros pl rc P C _. rewrite <- Top. exact (conj (area _ _ _ _ _ _ _ _ State _ _ P C) (Words _ _ P C)).
+    + reflexivity.
+    + intros lw cap Old. eapply home_change; [exact Old|reflexivity|auto|auto|exact Meta].
+  - intros Any. pose proof (continuation _ _ _ _ _ _ _ _ State) as Top. cbn [physical lc_callers] in Top.
+    rewrite (proj1 (Alive Any)) in Top. change (s = call_machine c) in Top. revert Any.
+    eapply SelectLocalState.carry; [exact Alive|reflexivity|reflexivity|reflexivity|exact Point|exact Point|reflexivity|auto|].
+    intros pl rc f P C x n Test. rewrite <- Top.
+    eapply SelectLocalKeep.kept_binding; [exact Test|exact (area _ _ _ _ _ _ _ _ State _ _ P C)|exact (Words _ _ P C)].
+Qed.
 
 Lemma local_store K arrays u t : SelectRuntime.ready w md c -> pending_store K arrays u ->
   SelectRep.active md s (physical l t) t -> mapped t = mapped u -> local_bytes s u t -> same_slots pm s u t ->
+  (forall pl rc, let f := lf_fn (lc_frame l) in Abi.lower_function (Abi.module_symbols md) f = Some pl ->
+    allocated_context (Abi.module_symbols md) f pl = Some rc -> SelectLocalKeep.local_words rc (allocated_placement f pl rc) s u t) ->
   (active_frame w md os a c s (physical l t) t -> metadata_kept w u t -> mapped_slots w (call_machine c) K (lc_mem l) t) ->
   pending_store K arrays t.
 Proof.
-  intros Ready [State Back Heap Live Wait Scanned Free Dest Apart] Active Map Bytes Slots Scan.
+  intros Ready [State Back Heap Live Wait Scanned Free Dest [Apart [Alive Point]]] Active Map Bytes Slots Words Scan.
   pose proof (outer_change c s u t (bounds_at _ _ _ _ _ _ _ _ State) Map Bytes) as Change.
   assert (Meta : metadata_kept w u t).
   { exact (SelectRetained.private_metadata _ _ _ _ _ Ready Change). }
@@ -71,7 +96,7 @@ Proof.
   - intros K' New. apply Dest. eapply slot_demands; [| |exact New].
     + intros n k d InT Occ. symmetry. now apply (Slots n k d).
     + intros x M. destruct (Meta x M). now split.
-  - exact Apart.
+  - exact (keep_private _ _ _ State Apart Alive Point Meta Words).
 Qed.
 
 (** We use the same register description on both paths. If the
@@ -97,7 +122,8 @@ Lemma scratch_store K arrays u t : SelectRuntime.ready w md c -> pending_store K
   pending_store K arrays t.
 Proof.
   intros Ready State Bytes Map Regs.
-  eapply local_store; [exact Ready|exact State| |exact Map|unfold local_bytes; intros; now rewrite Bytes|unfold same_slots,contents; intros; now rewrite Bytes|].
+  eapply local_store; [exact Ready|exact State| |exact Map|unfold local_bytes; intros; now rewrite Bytes|unfold same_slots,contents; intros; now rewrite Bytes|
+    unfold SelectLocalKeep.local_words,contents; intros; now rewrite Bytes|].
   2: { intros. exact (same_words _ _ _ _ _ _ Bytes Map (scanned _ _ _ State)). }
   destruct (here _ _ _ _ _ _ _ _ (running _ _ _ State)) as (pl & rc & P & C & Homes & BP & SP & TP & Saved & Words).
   assert (Same : forall r, get_reg S64 (home_register r) t = get_reg S64 (home_register r) u).
@@ -132,7 +158,10 @@ Proof.
     exact (proj1 (proj2 (proj2 (Homes n k _ M O)))). }
   split; [|split; [exact Slots|apply read_write_at_same]].
   pose proof (private_slot _ _ _ _ x Slot Frame) as Local.
-  eapply local_store; [exact Ready|exact State| |reflexivity|exact Local|exact Slots|].
+  eapply local_store; [exact Ready|exact State| |reflexivity|exact Local|exact Slots| |].
+  2: { intros p r g L R. fold sy f in L,R. unfold g in L,R. fold f in L,R.
+       rewrite Plan in L. injection L as <-. rewrite Ctx in R. injection R as <-.
+       intros e Good _ Ne. unfold t. rewrite spill_other; [reflexivity|congruence|exact (slot_align _ _ _ _ Good)|exact (slot_align _ _ _ _ Slot)]. }
   2: { intros After Meta.
        refine (local_map w md os a c s (physical l t) u t u pl rc K Ready Origins Valid Fn Plan Ctx After Frame eq_refl
          Local eq_refl (metadata_at _ _ _ _ _ _ _ _ (retained _ _ _ State)) Meta _ _ (scanned _ _ _ State)).

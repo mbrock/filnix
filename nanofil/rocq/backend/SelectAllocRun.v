@@ -114,7 +114,7 @@ Proof.
       unfold Semantics.final. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem lc_frame lc_mem lf_at lf_doomed
         i inst_step op_arg_classes map2_option lf_fn lf_store fr_env]. fold pm. rewrite Eval.
       cbn [op_res op_res_int]. apply Z.ltb_lt in Big. now rewrite Big. }
-    intros t more flags arr base mem' after Size Grant Fit Mapped Frame Growth KeepWords Room Retained Live' Wait' Slots Lock Root. rewrite Interior by lia.
+    intros t more flags arr base mem' after Size Grant Fit Mapped Frame Growth Trace KeepWords Room Retained Live' Wait' Slots Lock Root. rewrite Interior by lia.
     destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & rc & Plan' & Ctx' & Body).
     cbn [after SelectCopy.at_inst lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
     rewrite Ctx in Ctx'. injection Ctx' as <-.
@@ -147,9 +147,26 @@ Proof.
     + unfold backed. rewrite M. exact Mapped.
     + apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
     + destruct Resident as (Heap' & Active' & Parents'). exists more,flags,arr. split; [exact Heap'|]. split.
-      { refine (SelectLocalHeapWrite.exclude_live _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx Exclude _).
-        intros h obj Found _ New. destruct (Growth h New) as [Old|Eq]; [exact Old|].
-        destruct Grant as (_ & _ & _ & Fresh & _). congruence. }
+      { split.
+        - refine (SelectLocalHeapWrite.exclude_live _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx (proj1 Exclude) _).
+          intros h obj Found _ New. destruct (Growth h New) as [Old|Eq]; [exact Old|].
+          destruct Grant as (_ & _ & _ & Fresh & _). congruence.
+        - assert (Saved : exists J, SelectLocalHomes.local_homes w md c curr u J ro /\
+            forall lw cap, SelectRuntime.home_lower w J m ro u lw cap -> SelectRuntime.home_lower w more mem' flags u lw cap).
+          { destruct (Trace ltac:(unfold arguments; destruct (al >=? sixteen); exact Locals)
+              ltac:(split; [exact (proj1 Exclude)|]; eapply SelectAuxCut.registers; [| |exact (proj2 Exclude)];
+                unfold arguments; destruct (al >=? sixteen); reflexivity)) as (J & Local & Move).
+            exists J. split.
+            - eapply SelectAuxCut.registers; [| |exact Local]; unfold arguments; destruct (al >=? sixteen); reflexivity.
+            - intros lw cap Old. eapply home_change; [apply Move|reflexivity|auto|auto|].
+              + eapply home_change; [exact Old|reflexivity|auto|auto|].
+                intros z Z. unfold arguments. destruct (al >=? sixteen); now split.
+              + intros z Z. unfold arguments. destruct (al >=? sixteen); now split. }
+          destruct Saved as (J & Homes & Move).
+          eapply SelectAuxCut.result_homes; [exact Active|exact Locals|exact Plan|exact Ctx|exact Homes|reflexivity|reflexivity|
+            reflexivity|exact BeforeWords|exact Words|].
+          intros lw cap Old. eapply home_change; [exact (Move _ _ Old)|reflexivity|auto|auto|].
+          intros z Z. destruct (metadata_at _ _ _ _ _ _ _ _ Heap z Z), (metadata_at _ _ _ _ _ _ _ _ Heap' z Z). split; congruence. }
       split; [|exact Parents'].
       apply at_cut; [|exact Active']. destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path) as [_ [D R]].
       exact (SelectForwardKeep.past_helper (fn x) D (b_label b) lead (Let d P (Alloc al) [n]) (trail ++ extra) rest (b_jump b) R ltac:(discriminate) Last).

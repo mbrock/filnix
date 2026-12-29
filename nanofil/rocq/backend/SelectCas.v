@@ -36,17 +36,27 @@ Lemma save_old x c s prior last locals cs b rest j m fuel mid v d :
   pm = allocated_placement f (lowered x) rc -> active_frame w md os a c s before mid ->
   resident w md c next mid -> body pm rc s prior mid -> body pm rc s last v ->
   mapped v = mapped mid -> local_bytes s mid v ->
+  (local_objects f <> [] -> cs = []) ->
   SelectAuxPrivate.headers f (lowered x) rc s mid ->
   SelectLocalKeep.local_words rc (allocated_placement f (lowered x) rc) s mid v ->
   (forall off, off mod 8 = 0 -> pm_home pm d <> HSlot off -> contents s v off = contents s mid off) ->
   active_frame w md os a c s next v /\ resident w md c next v.
 Proof.
-  intros f rc pm before next Ready Origins Valid Fn Plan Ctx Pm State Roots Body Final Map Local Heads SameWords Keep.
+  intros f rc pm before next Ready Origins Valid Fn Plan Ctx Pm State Roots Body Final Map Local Top Heads SameWords Keep.
   assert (Rep : SelectRep.active md s next v) by (exists (lowered x),rc; exact (conj Plan (conj Ctx Final))).
   pose proof (keep_frame_local _ _ _ _ _ _ _ _ _ _ Ready State Rep eq_refl Map eq_refl Local) as After.
   split; [exact After|].
   refine (change_roots w md [] c next mid next v Ready Roots eq_refl Map
-    (outer_change _ _ _ _ (bounds_at _ _ _ _ _ _ _ _ State) Map Local) eq_refl eq_refl _).
+    (outer_change _ _ _ _ (bounds_at _ _ _ _ _ _ _ _ State) Map Local) eq_refl eq_refl _ _).
+  { intros K ro Meta Homes. destruct (local_objects f) eqn:Empty.
+    - apply SelectLocalHomes.absent. exact Empty.
+    - specialize (Top ltac:(discriminate)). subst cs. pose proof (continuation _ _ _ _ _ _ _ _ State) as Cont.
+      change (s = call_machine c) in Cont. refine (SelectLocalHomes.keep_homes _ _ _ _ _ _ _ _ _ _ _ Homes eq_refl eq_refl _ _ _).
+      + intros pl' rc' P C _. change (Abi.lower_function (Abi.module_symbols md) f = Some pl') in P.
+        rewrite Plan in P. injection P as <-. change (allocated_context (Abi.module_symbols md) f (lowered x) = Some rc') in C.
+        rewrite Ctx in C. injection C as <-. rewrite <- Cont. exact (conj (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) SameWords).
+      + intros. reflexivity.
+      + intros lw cap Old. eapply home_change; [exact Old|reflexivity|auto|auto|exact Meta]. }
   intros K ro Meta [Live [Forward Homes]] Parents Init Words. split.
   { refine (local_map w md os a c s next mid v mid (lowered x) rc K Ready Origins Valid Fn Plan Ctx After
       (body_frame _ _ _ _ _ Body) eq_refl Local Map Init Meta _ _ Words).
@@ -213,7 +223,8 @@ Proof.
     assert (Aftermath : active_frame w md os a c entry (cursor (fn x) preSave locals cs (b_label b) rest (b_jump b) (lc_mem next) fuel) mid /\
       resident w md c next mid /\ SelectLocalKeep.local_words (context x) (allocated_placement (fn x) (lowered x) (context x)) entry u mid).
     { refine (protected_before_result w md os a x c entry st locals cs (b_label b) lead ins rest (b_jump b) m fuel u mid K ro arrays ls last (lc_mem next) preSave
-        Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping _ _ _ Live Excluded).
+        Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping _ _ _ Live Excluded
+        (fun H => proj1 (Locals H)) ltac:(intros; destruct hit; reflexivity)).
       - destruct hit; reflexivity.
       - intros y Word. destruct hit; [|now rewrite Store]. rewrite Store. apply write_bytes_outside.
         pose proof (protected_at _ _ _ _ _ _ _ _ H y Word _ _ Kept Found) as [Away _]. unfold operand_size in High. lia.
@@ -230,7 +241,7 @@ Proof.
     { intros i Al FreeSlot. apply Keep; [exact Al|].
       rewrite <- Pm in FreeSlot. intro Home. apply (FreeSlot _ _ DI). now left. }
     destruct (save_old x c entry preSave last locals cs (b_label b) rest (b_jump b) (lc_mem next) fuel mid v d Ready
-      (SelectRuntime.linked_origins _ _ Honest) Valid At Plan Ctx Pm Before Held State Final Map' Local Heads
+      (SelectRuntime.linked_origins _ _ Honest) Valid At Plan Ctx Pm Before Held State Final Map' Local (fun H => proj1 (Locals H)) Heads
       (fun i Safe F _ => SavedWords i (slot_align _ _ _ _ Safe) F) Keep) as [After Resident].
     assert (Words : SelectLocalKeep.local_words (context x) (allocated_placement (fn x) (lowered x) (context x)) entry u v).
     { intros i Safe F Aux. rewrite <- (PriorWords i Safe F Aux). exact (SavedWords i (slot_align _ _ _ _ Safe) F). }
@@ -240,7 +251,7 @@ Proof.
       * exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip) More).
       * unfold backed. rewrite Map',Mapping. exact Map.
       * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
-      * eapply SelectLocalHeapWrite.heap_write; [exact Locals| |exact Plan|exact Ctx|exact Room|exact Words| |exact Excluded|exact Kept|exact Found|destruct hit; reflexivity|].
+      * eapply SelectLocalHeapWrite.heap_write; [exact Locals| |exact Plan|exact Ctx|exact Room|exact Words| |exact (proj1 Excluded)|exact Kept|exact Found|destruct hit; reflexivity|].
         -- intro Top. pose proof (continuation _ _ _ _ _ _ _ _ Active) as Cont. subst cs. exact Cont.
         -- exact (access_declarations lead p p None gap q side n Write al prior locs raw (trail ++ extra) rest Lead Gap Skip Last I).
         -- intros y Away. destruct hit; [|now split]. split; [|reflexivity]. unfold store_bytes. cbn [m_bytes].

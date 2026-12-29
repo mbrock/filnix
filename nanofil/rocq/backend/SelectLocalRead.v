@@ -1,0 +1,131 @@
+(** A local pointer load reads an address and a [[lower]] from
+    separate arrays. The collector already traces that lower, so
+    storing it in the result slot needs no new heap object. *)
+From Stdlib Require Import List Bool ZArith Relations Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
+From Backend Require Import Asm Plan Layout Regs Fuse EmitInst Amd64Word Amd64Memory Amd64Machine
+  Amd64Step Amd64Flow Amd64Procedure Amd64LoopGuard Amd64File Amd64AuditEffect Amd64Labels
+  Amd64AuditCompiler Amd64AllocatedHome Amd64StaticUsesLines Amd64EmitListing Amd64LocalAccess
+  Located LocatedAllocation LocatedTyped LocatedNeed SelectRep SelectFile Gimso SelectFragment SelectCompare
+  SelectAccessStep SelectDriver SelectSpill SelectLiteral SelectScalar SelectInv SelectMoves SelectLayout
+  SelectLocalPrefix SelectLocalInit SelectLocalState SelectLocalWindow SelectLocalForm SelectLocalPair
+  SelectLoadForm SelectLoad SelectLet SelectFootprint SelectPointerLive SelectPointerFrame SelectPointerResult
+  SelectLiveness SelectTyped SelectRetained SelectReturn SelectTerms.
+From Backend Require LocatedCuts SelectRuntime SelectForwardKeep SelectPair SelectAllocForm SelectLocalKeep.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Lemma read_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) hs ge c x st last locals b lead gap
+    locs rest j m fuel u v q id size base obj root off d pc :
+  let f := fn x in let rc := context x in let pl := lowered x in
+  let lo := layout_of md in let pm := lo_place lo f in let s := call_machine c in
+  let raw := Let d P (RawLoadPointer 0 [AuxRead;AddressRead]) [Tmp q] in
+  let check := Let q A (CheckLocal id off 8 Read 8) [] in
+  let ins := lead ++ check :: gap ++ raw :: locs ++ rest in
+  let l := cursor f st locals [] b ins j m fuel in
+  let before := cursor f last locals [] b (raw :: locs ++ rest) j m fuel in
+  let p := at_slot s (ls_payload obj)+off in let h := at_slot s (ls_aux obj)+8+off in
+  let reads := flat_map local_load_eff_lines [AuxRead;AddressRead] in
+  let lines := reads ++ rflight_store rc d in let finish := (pc + length lines)%nat in
+  Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+  SelectRuntime.origin_links w rt -> In (IFunc f) md -> pm = allocated_placement f pl rc ->
+  pointer_home x d = true -> body pm rc s st u -> SelectALU.unchanged u v RAX ->
+  get_reg S64 RAX v = p -> get_reg S64 RDX v = h -> accessible S64 p u = true -> accessible S64 h u = true ->
+  (forall t, FileCall.owned c m t p 8 Read) -> FileCall.owned c m v h 8 Read ->
+  read_at S64 (bytes u) p = load_bytes m (base+off) 8 -> access_res m (base+off) (Obj base) 8 Read 8 = Some ok ->
+  prepared_insts lead = [] -> prepared_insts gap = [] -> prepared_insts locs = [] -> local_path ge lo [] l before -> only_ghosts st last ->
+  lookup q (view pm last) = Some (WPtr (mkPtr (base+off) (Obj base))) -> raw_address (base+off) 0 = base+off ->
+  In (q,A) (function_temps f) -> declarations ins = [] -> declarations rest = [] ->
+  In (id,size) (local_objects f) -> lookup id locals = Some (Some base) -> layout_ok f pl rc id size = true ->
+  storage rc id = Some (obj,root) -> rc_framed rc = true -> local_pass off size 8 8 = true -> local_parameters off 8 8 ->
+  fuel < 0 -> active_frame w md os a c s l u ->
+  (exists start, inv w md os a ge c l start u) -> placed_at (output_lines os) pc lines ->
+  (forall i, (pc < i < finish)%nat -> cuts os md i = false) -> ordinary_cut os md finish ->
+  (forall out, exists y, site os md y (cursor f out locals [] b rest j m fuel) finish) ->
+  segment FileCall.owned result a hs ge lo (cuts os md)
+    (rep os md (inv w md os a ge)) c false l pc v.
+Proof.
+  intros f rc pl lo pm s raw check ins l before p h reads lines finish Plan Ctx Origins At Pm Home Image Same PAddr HAddr Access Aux Own Priv Data Pass
+    Lead Gap Skip Run Ghost Word Exact Q Start End Member Lookup Layout Storage Framed Test Params Neg Active
+    [start [Ready Outside Origin Path Replay Back _ Roots Program Live]] Here Inside [Boundary Begin] Site.
+  pose proof Program as (Valid & Plain & Reads & Env).
+  unfold pointer_home in Home. fold rc in Home. cbn zeta in Home.
+  destruct (slot (rc_cx rc) (KLower (KTmp d))) as [dest|] eqn:Dest; [|discriminate].
+  rewrite !andb_true_iff,negb_true_iff in Home. destruct Home as [[[DI DH] Wide] Addr]. apply temp_member in DI.
+  assert (Inventory : pm_temps pm = function_temps f) by now rewrite Pm.
+  change (In (d,P) (function_temps f)) in DI. rewrite <- Inventory in DI.
+  assert (LD : pm_lower pm d = HSlot dest).
+  { rewrite Pm. cbn [allocated_placement pm_lower]. unfold lower_home,f,pl,rc. unfold kept in DH. unfold rc in Dest. now rewrite DH,Dest. }
+  assert (Good : slot_ok rc s u dest).
+  { eapply (slots _ _ _ _ _ _ _ _ Active _ _ d P dest Plan Ctx); change (lf_fn (lc_frame l)) with f; rewrite <- Pm; [exact DI|now right]. }
+  assert (Output : output_home pm rc s u d /\ pm_home pm d <> HSlot dest).
+  { apply (SelectAllocForm.address_home _ x _ _ _ _ _ Ctx Pm DH Addr). intros ofs Place.
+    eapply (slots _ _ _ _ _ _ _ _ Active _ _ d P ofs Plan Ctx); change (lf_fn (lc_frame l)) with f; rewrite <- Pm; [exact DI|now left]. }
+  destruct Output as [Out Sep].
+  assert (Len : finish = (pc+4)%nat).
+  { unfold finish,lines,reads,rflight_store,rstore_key,slot_store,with_slot. rewrite Dest. unfold output_home in Out.
+    destruct (nm_find d _); [reflexivity|]. destruct Out as (e & Place & _). now rewrite Place. }
+  destruct Roots as (K & ro & arrays & Heap & [Away Homes] & (Current & Retained & Held) & Wait & Scanned & Free).
+  assert (Root : SelectRuntime.home_lower w K m ro u (read_at S64 (bytes u) h) (aux_at m (base+off))).
+  { apply (local_pass_spec _ _ _ _ Params) in Test as (Low & High & Align).
+    pose proof (Z.div_mod off 8 ltac:(lia)). pose proof (Z.div_mod (ls_padded obj) 8 ltac:(lia)).
+    pose proof (Homes pl rc Plan Ctx Framed id size base obj root Member Lookup Layout Storage (off/8)) as Cell.
+    unfold layout_ok in Layout. rewrite Storage in Layout. rewrite !andb_true_iff,!Z.leb_le,!Z.eqb_eq in Layout.
+    specialize (Cell ltac:(lia)). unfold SelectLocalHomes.local_cap in Cell. replace (8*(off/8)) with off in Cell by lia.
+    rewrite (proj2 (Z.leb_le _ _) High) in Cell.
+    replace h with (at_slot s (ls_aux obj-8-off)) by (unfold h,at_slot; lia). exact Cell. }
+  destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path) as [_ [D R]].
+  destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Rel & _ & History).
+  assert (Prior : forall n e, In (n,P) (function_temps f) -> needed f (Exec b rest j) n ->
+      pm_lower pm n = HSlot e -> e <> dest -> needed f (Exec b ins j) n /\ exists ptr, read_temp pm st n P = Some (WPtr ptr)).
+  { intros n e N Need Slot Ne. assert (Earlier : needed f (Exec b ins j) n).
+    { assert (Empty : forall xs, prepared_insts xs = [] -> flat_map (fun i => map fst (Validate.inst_temp_defs i)) xs = []).
+      { induction xs as [|i xs IH]; [reflexivity|]. destruct i; try discriminate. apply IH. }
+      assert (NotQ : n <> q) by (intro E; subst n; pose proof (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ Valid At) Q N); discriminate).
+      pose proof (earlier_need md f b (lead ++ check :: gap ++ raw :: locs) rest j n D Valid At) as Prev.
+      repeat (rewrite <- app_assoc in Prev; cbn [app] in Prev). apply Prev; [exact R|exact Need|].
+      rewrite flat_map_app,(Empty _ Lead). cbn [flat_map]. rewrite flat_map_app,(Empty _ Gap).
+      cbn [flat_map]. rewrite (Empty _ Skip). simpl. intuition congruence. }
+    split; [exact Earlier|exact (needed_pointer _ _ _ _ _ _ _ Valid Plain Env Ready Rel History N Earlier)]. }
+  destruct (Amd64NativeReuseSetup.placed_split _ _ reads (rflight_store rc d) Here) as [ReadAt WriteAt].
+  assert (Trace : trace a c lo l reads v (eq (set_reg S64 RAX (read_at S64 (bytes v) p) (set_reg S64 RCX (read_at S64 (bytes v) h) v)))).
+  { apply read_pair; try assumption; unfold accessible; now rewrite (proj1 (proj2 Same)). }
+  refine (SelectPair.finish_trace a hs ge lo _ _ c l pc v reads _ ltac:(discriminate) Trace ReadAt _ _).
+  - intros i Range. change (pc < i <= pc+2)%nat in Range. apply Inside. lia.
+  - intros t <- _. exists l. split; [apply rt_refl|].
+    set (t := set_reg S64 RAX _ _).
+    refine (pointer_result_segment md a hs ge _ _ c s f pl rc st last locals [] b ins locs rest j m fuel u t (base+off) 0 (base+off) (Obj base) q d dest _
+      [AuxRead;AddressRead] (or_intror eq_refl) Plan Ctx Out Wide Dest DI _ Sep LD (bounds_at _ _ _ _ _ _ _ _ Active) Good (here _ _ _ _ _ _ _ _ Active)
+      (proj1 (proj2 Same)) (proj1 Same) _ _ Exact Pass Skip Run Ghost Word WriteAt _ _).
+    + intros k J. change (In (d,k) (pm_temps pm)) in J. rewrite Inventory in DI,J.
+      exact (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ Valid At) J DI).
+    + intro I. apply (preserve_body pm rc s last u t); [|exact I].
+      destruct Same as (B & M & Reg). split; [exact B|]. split; [exact M|]. intros r O Ne.
+      unfold t. rewrite !get_set_reg_other; [now apply Reg|destruct O as [->|[->|[r' ->]]]; try discriminate; destruct r'; discriminate|exact Ne].
+    + unfold t. rewrite get_set_reg_same by reflexivity. rewrite wrap_small by apply read_at_range. now rewrite (proj1 Same).
+    + change (cuts os md (S (pc+2)) = false). apply Inside. lia.
+    + intros out v' next More State M Local Update Words.
+      replace (S (S (pc+length reads))) with finish by (change (finish = S (S (pc+2)))%nat; lia).
+      assert (Lower : get_reg S64 RCX t = read_at S64 (bytes u) h).
+      { unfold t. rewrite get_set_reg_other by discriminate. rewrite get_set_reg_same by reflexivity. rewrite wrap_small by apply read_at_range. now rewrite (proj1 Same). }
+      rewrite Lower in Update.
+      destruct (pair_frame w md os a c s f st st out locals [] b ins rest j m fuel u v' K K ro arrays dest _ _ _ _ Valid At Origins Scanned Ready Active Plan Ctx Current Wait Free State M Local
+        (fun _ H => H) Heap Root Update (or_intror (conj (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ u _ _ Active Live ltac:(discriminate) Plan Ctx ltac:(intros ? ? ? ?; reflexivity)) Words)) Prior)
+        as [Frame New].
+      rewrite Boundary. apply leaf. split; [apply Site|]. constructor; try assumption.
+      * destruct Path as (ticks & init & first & Negative & BeginPath & Reach). exists ticks,init,first.
+        split; [exact Negative|]. split; [exact BeginPath|eapply SelectLiveness.append_core; [exact Reach|exact (local_run _ _ _ _ _ More)]].
+      * exact (replay_local _ _ _ _ _ _ _ Program Ready Replay More).
+      * unfold backed. now rewrite M.
+      * apply running; [|now exists s|exact Begin]. split; [reflexivity|]. split; [intro Bad; change (local_objects f = []) in Bad; now rewrite Bad in Member|]. split; [exact Neg|discriminate].
+      * destruct New as (Heap' & Active' & Parents'). exists K,ro,arrays. split; [exact Heap'|]. split.
+        { split; [exact Away|]. eapply SelectAuxCut.result_homes; [exact Active|exact Live|exact Plan|exact Ctx|exact Homes|reflexivity|reflexivity|reflexivity| |exact Words|].
+          - intros ? ? ? ?. reflexivity.
+          - intros lw cap Old. eapply home_change; [exact Old|reflexivity|auto|auto|].
+            intros y Y. destruct (metadata_at _ _ _ _ _ _ _ _ Heap y Y),(metadata_at _ _ _ _ _ _ _ _ Heap' y Y). split; congruence. }
+        split; [|exact Parents']. split; [exact Active'|]. eapply SelectForwardKeep.keep; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Path|
+          exact More|exact (fun z (H : K z) => H)|exact Current|exact Retained|exact Held|].
+        exact (SelectPointerDemand.held_update w md K m ro s u v' f st out dest _ _ rc d next (body_frame _ _ _ _ _ Image) State eq_refl eq_refl LD Root Update).
+      * eapply SelectLocalKeep.private_live; [exact Live|intros; reflexivity|exact (area _ _ _ _ _ _ _ _ Active)|discriminate|discriminate|reflexivity|reflexivity|reflexivity|].
+        split; [reflexivity|]. split; [change (declarations rest = declarations ins); congruence|exact Words].
+Qed.

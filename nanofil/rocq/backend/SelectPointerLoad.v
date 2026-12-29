@@ -231,7 +231,13 @@ Proof.
             -- unfold backed. rewrite M. exact Back.
             -- apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
             -- destruct Resident as (Heap' & Active' & Parents'). exists more,ro,arr. split; [exact Heap'|].
-               split; [exact (SelectLocalHeapWrite.exclude_live _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx Exclude OldLive)|].
+               split.
+               { split; [exact (SelectLocalHeapWrite.exclude_live _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx (proj1 Exclude) OldLive)|].
+                 eapply SelectAuxCut.result_homes; [exact Active|exact Locals|exact Plan|exact Ctx|exact (proj2 Exclude)|
+                   reflexivity|reflexivity|reflexivity| |exact Words|].
+                 - intros e' Safe _ _. apply KeepWords. destruct Safe. constructor; assumption.
+                 - intros lw' cap' Old. eapply home_change; [exact Old|reflexivity|auto|auto|].
+                   intros y' Y'. destruct (metadata_at _ _ _ _ _ _ _ _ H y' Y'), (metadata_at _ _ _ _ _ _ _ _ Heap' y' Y'). split; congruence. }
                split; [|exact Parents']. apply at_cut; [|exact Active'].
                set (before := lead ++ prefix_code p ptr delta gap (check :: locs)).
                apply (SelectForwardKeep.past_helper (fn x) D (b_label b) before raw (trail ++ extra) rest (b_jump b)); [|discriminate|exact Last].
@@ -271,7 +277,13 @@ Proof.
       * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|].
         split; [exact Neg|discriminate].
       * destruct Resident as (Heap & Active' & Parents'). exists more,ro,arr. split; [exact Heap|].
-        split; [exact (SelectLocalHeapWrite.exclude_live _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx Exclude OldLive)|].
+        split.
+        { split; [exact (SelectLocalHeapWrite.exclude_live _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx (proj1 Exclude) OldLive)|].
+          eapply SelectAuxCut.result_homes; [exact Active|exact Locals|exact Plan|exact Ctx|exact (proj2 Exclude)|
+            reflexivity|reflexivity|reflexivity| |exact Words|].
+          - intros ? ? ? ?. reflexivity.
+          - intros lw' cap' Old. eapply home_change; [exact Old|reflexivity|auto|auto|].
+            intros y' Y'. destruct (metadata_at _ _ _ _ _ _ _ _ H y' Y'), (metadata_at _ _ _ _ _ _ _ _ Heap y' Y'). split; congruence. }
         split; [|exact Parents'].
         split; [exact Active'|]. eapply SelectForwardKeep.keep; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Initial|
           exact More|exact Grow|exact Live|exact Retained|exact Homes|].

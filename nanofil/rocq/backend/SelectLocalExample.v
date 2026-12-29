@@ -76,8 +76,45 @@ Example outside : rejected (scalar 16).
 Proof. vm_compute. repeat split. Qed.
 Example misaligned : rejected (scalar 1).
 Proof. vm_compute. repeat split. Qed.
-Example pointer : rejected (Amd64LocalAccessExamples.save_module 8).
+Example misaligned_pointer : rejected (Amd64LocalAccessExamples.save_module 1).
 Proof. vm_compute. repeat split. Qed.
+
+(** The last aligned word holds a pointer. The result carries the
+    same [[capability]] as the argument. *)
+Definition pointer_output := Eval vm_compute in
+  match force_pieces (module_code_allocated (Amd64LocalAccessExamples.save_module 8)) with Some os => os | None => [] end.
+
+Example pointer w : closed_safe w (Amd64LocalAccessExamples.save_module 8) (output_lines pointer_output).
+Proof.
+  apply safe_all; [closed_calls|vm_compute; reflexivity| |exists pointer_output; vm_compute; easy].
+  split; [intros g [E|[]]; injection E as <-; reflexivity|]. split; [|vm_compute; reflexivity].
+  intros g p r bs b i [E|[]]. injection E as <-. intros _ _ _ [<-|[]] [<-|[<-|[<-|[<-|[<-|[]]]]]]; exact I.
+Qed.
+
+(** The function stops using its argument before the [[poll]]. It
+    overwrites one byte of the address, then reads the pointer from
+    the local with its original [[lower]]. *)
+Definition across_poll := [IFunc ir_fn{ "export" "remember"(P %"p") -> (RClass P) {
+  @"entry": alloca "cell" 9;
+    %"write" : A = (CheckLocal (TAtom "cell") 0 8 Write 8);
+    (RawStorePointer 0 (Tmp (TAtom "p")) (Tmp (TAtom "write")) local_store_effects);
+    %"byte" : A = (CheckLocal (TAtom "cell") 0 1 Write 1);
+    store Wb [%"byte" + 0] <- #7 => goto poll "exit";
+  @"exit": %"read" : A = (CheckLocal (TAtom "cell") 0 8 Read 8);
+    %"out" : P = (RawLoadPointer 0 local_load_effects) %"read" => ret %"out"
+} }].
+
+Definition poll_output := Eval vm_compute in
+  match force_pieces (module_code_allocated across_poll) with Some os => os | None => [] end.
+
+Example pointer_poll w : closed_safe w across_poll (output_lines poll_output).
+Proof.
+  apply safe_all; [closed_calls|vm_compute; reflexivity| |exists poll_output; vm_compute; easy].
+  split; [intros g [E|[]]; injection E as <-; reflexivity|]. split; [|vm_compute; reflexivity].
+  intros g p r bs b i [E|[]]. injection E as <-. intros _ _ _ [<-|[<-|[]]].
+  - intros [<-|[<-|[<-|[<-|[<-|[]]]]]]; exact I.
+  - intros [<-|[<-|[]]]; exact I.
+Qed.
 
 Example late_allocation : let md := [IFunc ir_fn{ "export" "late"() -> (RClass L) {
   @"entry": %"n" : L = Add #2, #3; alloca "one" 8 => ret %"n"

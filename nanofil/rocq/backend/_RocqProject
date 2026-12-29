@@ -1213,6 +1213,15 @@ SelectLocalWrite.v
 SelectLocalHeapWrite.v
 SelectLocalStore.v
 SelectLocalForm.v
+SelectLocalHomes.v
+SelectLocalFresh.v
+SelectLocalTrace.v
+SelectLocalPair.v
+SelectLocalPairSource.v
+SelectLocalPairStore.v
+SelectLocalShadow.v
+SelectLocalPointerStore.v
+SelectLocalRead.v
 SelectLocalAccessRun.v
 SelectLocalExample.v
 SelectTouch.v

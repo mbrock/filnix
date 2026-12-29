@@ -13,7 +13,7 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Me
   SelectMoves SelectAuxSlot SelectClearTrace SelectClearPayload SelectStoreState SelectStoreSlow SelectStoreInterval
   Emit SelectWindows SelectStoreBarrier SelectScalar SelectAccessPath SelectAccessRun SelectAccessSource SelectReturn SelectLet Gimso SelectMap SelectMapLocal.
 From Backend Require Import LocatedTyped SelectClearForm SelectLoad SelectLoadForm SelectStoreMoves.
-From Backend Require SelectPollFrame Amd64NativeReuseSetup SelectLocalHeapWrite SelectLocalState SelectAuxCut.
+From Backend Require SelectPollFrame Amd64NativeReuseSetup SelectLocalHeapWrite SelectLocalState SelectAuxCut SelectLocalJump.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -47,7 +47,7 @@ Theorem clear_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_cont
   retained_on w md c l u K ro arrays -> demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
   suspended_demands w md c l u K ro -> mapped_slots w (call_machine c) K m u ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
-  excludes_locals (lc_frame l) K -> SelectLocalState.live w md c first u ->
+  local_roots w md c l u K ro -> SelectLocalState.live w md c first u ->
   slot (rc_cx rc) KAux = Some aux -> aux_slot rc pm aux = true ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some d -> slot_access rc c s m u d S64 Read ->
   saved_source x p = true -> In (p,P) (pm_temps pm) -> pm_lower pm p = HSlot d ->
@@ -133,9 +133,13 @@ Proof.
     assert (Order : (pc <= i)%nat).
     { unfold endpc,lines,checked_lines,tail in End. rewrite !length_app,helper_length in End. lia. }
     refine (store_interval a c ge hs rep i v w md K ro arrays s f st locals cs b ins j m fuel (lowered x) rc base block index
-      n (Tmp p) aux Site State _ Hv Current Wait (same_words _ _ _ _ _ _ Bytes Map Scanned) _ Excluded _ Dest C Aux Safe Apart _ Labels (Advance Machine) Helpers _ _).
+      n (Tmp p) aux Site State _ Hv Current Wait (same_words _ _ _ _ _ _ Bytes Map Scanned) _ _ _ _ Dest C Aux Safe Apart _ Labels (Advance Machine) Helpers _ _).
     + intros y Lent. rewrite Map. now apply Back.
     + now rewrite Bytes.
+    + split; [exact (proj1 Excluded)|]. exact (SelectAuxCut.registers _ _ _ _ _ _ _ _ Bytes Map (proj2 Excluded)).
+    + eapply SelectLocalJump.cross; [exact Active|exact Locals|discriminate|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| |].
+      * intro Once. symmetry. exact (skip_declarations _ _ Lead).
+      * intros pl r g P Context e Good _ _. unfold contents. now rewrite Bytes.
     + refine (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ v _ _ Active Locals ltac:(discriminate) Plan Ctx _).
       intros e Good _ _. unfold contents. now rewrite Bytes.
     + destruct n as [name| |]; [|exact I|contradiction].
@@ -158,7 +162,7 @@ Proof.
       * intros k Range. apply Inside. change (i+19 <= k < i+19+length (clear_lines rc block index n p))%nat in Range. lia.
       * intros out value tag next More Backed After Resident Words. rewrite <- End,Nat.add_assoc in Exit.
         apply (Exit _ out value tag More Backed After Resident).
-        eapply SelectLocalHeapWrite.heap_write; [exact Locals| |exact Plan|exact Ctx|exact (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)| | |exact Excluded|exact Kept|exact Found|reflexivity|].
+        eapply SelectLocalHeapWrite.heap_write; [exact Locals| |exact Plan|exact Ctx|exact (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)| | |exact (proj1 Excluded)|exact Kept|exact Found|reflexivity|].
         -- intro Top. pose proof (continuation _ _ _ _ _ _ _ _ Active) as Cont. subst cs. exact Cont.
         -- intros e Good Unused Ne. assert (At : slot_ok rc s v e).
            { destruct Good. constructor; try assumption. unfold accessible. now rewrite Map. }

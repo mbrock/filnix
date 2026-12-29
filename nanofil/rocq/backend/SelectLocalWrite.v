@@ -17,7 +17,7 @@ Lemma written space f pl rc s u v m x n b obj root off width val :
   (forall a, bytes v a = write_bytes width (bytes u) (start+off) val a) ->
   installed space rc s u m x n b -> installed space rc s v (store_bytes m (b+off) width val) x n b.
 Proof.
-  intros start Test X Low High Store (Lo & Hi & Al & Reg & Ex & o & r & Obj & Size & Root & Ptr & Count & Aux & Data).
+  intros start Test X Low High Store (Lo & Hi & Al & Reg & Ex & o & r & Obj & Size & Root & Ptr & Count & Data).
   unfold layout_ok in Test. rewrite X in Test. unfold storage in X. rewrite Obj,Root in X. injection X as -> ->.
   rewrite !andb_true_iff,!Z.leb_le,!Z.eqb_eq in Test.
   destruct Test as [[[[[[[[[[Pos Len] Fit] Pad] Order] _] Apart] _] _] _] _].
@@ -28,10 +28,9 @@ Proof.
   exists obj,root. split; [exact Obj|]. split; [exact Size|]. split; [exact Root|].
   split; [rewrite <- Ptr; apply bytes_agree; intros i I; change (0 <= i < 8) in I; rewrite Keep; [reflexivity|unfold start,at_slot; lia]|].
   split; [rewrite <- Count; apply bytes_agree; intros i I; change (0 <= i < 8) in I; rewrite Keep; [reflexivity|unfold start,at_slot; lia]|].
-  split; [intros i I; rewrite Keep; [now apply Aux|unfold start,at_slot; lia]|].
-  intros i I. split; [|exact (proj2 (Data i I))]. fold start. rewrite Store.
+  intros i I. fold start. rewrite Store.
   cbn [store_bytes m_bytes]. destruct (_ && _) eqn:Inside.
-  2: { rewrite andb_false_iff,Z.leb_gt,Z.ltb_ge in Inside. rewrite write_bytes_outside by lia. exact (proj1 (Data i I)). }
+  2: { rewrite andb_false_iff,Z.leb_gt,Z.ltb_ge in Inside. rewrite write_bytes_outside by lia. exact (Data i I). }
   rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in Inside.
   replace (start+i) with (start+off+(i-off)) by lia. rewrite write_bytes_inside by lia.
   now replace (b+i-(b+off)) with (i-off) by lia.
@@ -41,10 +40,10 @@ Lemma elsewhere space rc s u m x n b base off width val :
   b <> base -> access_res m (base+off) (Obj base) width Write 1 = Some ok ->
   installed space rc s u m x n b -> installed space rc s u (store_bytes m (base+off) width val) x n b.
 Proof.
-  intros Ne Access (Lo & Hi & Al & Reg & Ex & o & r & Obj & Size & Root & Ptr & Count & Aux & Data).
+  intros Ne Access (Lo & Hi & Al & Reg & Ex & o & r & Obj & Size & Root & Ptr & Count & Data).
   split; [exact Lo|]. split; [exact Hi|]. split; [exact Al|]. split; [exact Reg|]. split; [exact Ex|].
   exists o,r. split; [exact Obj|]. split; [exact Size|]. split; [exact Root|].
-  split; [exact Ptr|]. split; [exact Count|]. split; [exact Aux|].
+  split; [exact Ptr|]. split; [exact Count|].
   intros i I. cbn [store_bytes m_bytes m_aux]. destruct (_ && _) eqn:Inside; [|now apply Data].
   rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in Inside.
   pose proof (write_owner _ _ _ _ _ _ _ (Ex i I) Access Inside). congruence.

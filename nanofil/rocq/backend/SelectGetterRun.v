@@ -103,7 +103,7 @@ Proof.
         exists (fn x),b,d. split; [exact At|]. split; [exact (nth_error_In _ _ B)|exact Copy].
       - destruct Test as [Data|Function]; [now left|]. right. split; [exact Function|].
         eapply SelectFunctionGet.local_copy; [exact Function|exact At|exact (nth_error_In _ _ B)|exact Copy]. }
-    intros t base cap more ro' arr after Lookup AX DX Mapped Frame Retained Live' Wait' Slots Lock Root OldStack KeepWords. rewrite Interior by lia.
+    intros t base cap more ro' arr after Lookup AX DX Mapped Frame Retained Live' Wait' Slots Lock Root OldStack Trace KeepWords. rewrite Interior by lia.
     destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & rc & Plan' & Ctx' & Body).
     cbn [after SelectCopy.at_inst lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
     rewrite Ctx in Ctx'. injection Ctx' as <-.
@@ -136,8 +136,17 @@ Proof.
     + apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
     + destruct Resident as (Heap' & Active' & Parents'). exists more,ro',arr. split; [exact Heap'|].
       split.
-      { refine (SelectLocalHeapWrite.exclude_stack _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx Exclude _).
-        intros h obj Found _ KindOf New. exact (OldStack h obj New Found KindOf). }
+      { split.
+        - refine (SelectLocalHeapWrite.exclude_stack _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx (proj1 Exclude) _).
+          intros h obj Found _ KindOf New. exact (OldStack h obj New Found KindOf).
+        - eapply SelectAuxCut.result_homes with (K:=more) (ro:=ro');
+            [exact Active|exact Locals|exact Plan|exact Ctx| |reflexivity|reflexivity|reflexivity|
+             |exact Words|].
+          + eapply SelectAuxCut.registers; [| |apply Trace; [exact Locals|split; [exact (proj1 Exclude)|]]]; try reflexivity.
+            eapply SelectAuxCut.registers; [| |exact (proj2 Exclude)]; reflexivity.
+          + intros e Safe _ _. apply KeepWords. destruct Safe. constructor; assumption.
+          + intros lw k Old. eapply home_change; [exact Old|reflexivity|auto|auto|].
+            intros q Q. destruct (metadata_at _ _ _ _ _ _ _ _ Heap q Q), (metadata_at _ _ _ _ _ _ _ _ Heap' q Q). split; congruence. }
       split; [|exact Parents'].
       apply at_cut; [|exact Active']. destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path) as [_ [D R]].
       exact (SelectForwardKeep.past_helper (fn x) D (b_label b) lead (Let d P Copy [Global n]) (trail ++ extra) rest (b_jump b) R ltac:(discriminate) Last).

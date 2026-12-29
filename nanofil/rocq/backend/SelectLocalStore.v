@@ -68,22 +68,37 @@ Proof.
     unfold layout_ok in Layout. rewrite Storage in Layout. rewrite !andb_true_iff,!Z.leb_le,!Z.eqb_eq in Layout.
     unfold SelectLocalApart.occupies,p,at_slot in *. lia. }
   pose proof Program as (Valid & Plain & Reads & Env).
-  destruct Roots as (K & ro & arrays & Heap & Exclude & Cells & _ & Scanned & Lock).
+  destruct Roots as (K & ro & arrays & Heap & [Exclude Homes] & Cells & _ & Scanned & Lock).
   destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Initial Full Cells) as [Reached New].
   pose proof Installed as (Lo & Hi & _ & Region & Own & _).
   assert (Has : local_objects f <> []) by (intro Bad; now rewrite Bad in Member).
-  pose proof (retain_write w md c l next u K ro arrays base size off (operand_size z) val Ready ltac:(now rewrite <- Fn)
-    (proj1 Lo) Hi Region Own (Exclude id size base Member Lookup) Low ltac:(lia) eq_refl Heap) as Kept.
+  pose proof (retain_write w md c l next u K ro arrays base size off (operand_size z) val (m_aux m) Ready ltac:(now rewrite <- Fn)
+    (proj1 Lo) Hi Region Own (Exclude id size base Member Lookup) Low ltac:(lia) (fun _ _ => eq_refl) eq_refl Heap) as Kept.
   rewrite Pm in Image.
   assert (Regs : forall r, SelectALU.observed r -> r <> RAX -> get_reg S64 r mid = get_reg S64 r u).
   { intros r Obs Ne. now rewrite Reg,Other. }
   assert (Alive : SelectLocalState.live w md c next stored).
   { eapply after_write; [exact Plan|exact Ctx|exact Live|exact Start|exact End|exact Member|exact Lookup|exact Storage|exact Low|lia|exact Allowed|exact Store]. }
+  assert (Later : SelectRuntime.metadata_kept w u stored -> SelectLocalHomes.local_homes w md c next stored K ro).
+  { intros Meta pl' rc' P C F y k' d' o r Y At Test Found i I.
+    change (Abi.lower_function (Abi.module_symbols md) f = Some pl') in P. rewrite Plan in P. injection P as <-.
+    change (allocated_context (Abi.module_symbols md) f pl = Some rc') in C. rewrite Ctx in C. injection C as <-.
+    specialize (Homes pl rc Plan Ctx F y k' d' o r Y At Test Found i I).
+    assert (Same : contents s stored (ls_aux o-8-8*i) = contents s u (ls_aux o-8-8*i)).
+    { apply read_at_agree. intros delta A. change (0 <= delta < 8) in A.
+      pose proof (Z.div_mod (ls_padded o) 8 ltac:(lia)). pose proof (Z.mod_pos_bound (ls_padded o) 8 ltac:(lia)).
+      destruct (name_eqb id y) eqn:E.
+      - apply name_eqb_true in E. subst y. rewrite Storage in Found. injection Found as <- <-.
+        rewrite Store. apply write_bytes_outside. unfold layout_ok in Layout. rewrite Storage in Layout.
+        rewrite !andb_true_iff,!Z.leb_le,!Z.eqb_eq in Layout. unfold p,at_slot in *. lia.
+      - apply Private. eapply SelectLocalApart.apart; [exact Layout|exact Storage|exact Y|now apply name_eqb_false|exact Found|].
+        left. unfold at_slot. lia. }
+    fold s. rewrite Same. eapply home_change; [exact Homes|reflexivity|auto|auto|exact Meta]. }
   destruct (after_private w md os a c f pl rc l last locals b rest j (store_bytes m (base+off) (operand_size z) val) fuel u stored K ro arrays id size obj root
     Ready Plan Ctx eq_refl eq_refl Active Image Layout Storage M Private
     (fun r => Regs _ (or_intror (or_intror (ex_intro _ r eq_refl))) ltac:(destruct r; discriminate))
     (Regs _ (or_introl eq_refl) ltac:(discriminate)) (Regs _ (or_intror (or_introl eq_refl)) ltac:(discriminate)) Kept Exclude New Origins Valid MemberF Scanned Lock
-    (SelectAuxPrivate.live_headers w md c l _ _ _ _ Live ltac:(reflexivity) ltac:(discriminate) Plan Ctx) Alive) as [Frame Resident].
+    (SelectAuxPrivate.live_headers w md c l _ _ _ _ Live ltac:(reflexivity) ltac:(discriminate) Plan Ctx) Alive Later) as [Frame Resident].
   constructor; try assumption.
     + exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Full).
     + change (backed c mid). unfold backed. now rewrite M.

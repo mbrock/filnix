@@ -13,13 +13,14 @@ Import ListNotations.
 Local Open Scope Z_scope.
 
 Theorem pointer_result_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st last
-    locals cs b ins locs rest j m fuel u t base delta x cap q d off pc :
+    locals cs b ins locs rest j m fuel u t base delta x cap q d off pc es :
   let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b ins j m fuel in
-  let op := Let d P (RawLoadPointer delta [AuxRead;LowerResolve;AddressRead]) [Tmp q] in
+  let op := Let d P (RawLoadPointer delta es) [Tmp q] in
   let before := cursor f last locals cs b (op :: locs ++ rest) j m fuel in
   let lw := get_reg S64 RCX t in let addr := get_reg S64 RAX t in
   let run := segment FileCall.owned result a hs ge lo cut rep c in
+  (es = load_effects \/ es = local_load_effects) ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   output_home pm rc entry u d -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some off ->
   In (d,P) (pm_temps pm) -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
@@ -35,7 +36,7 @@ Theorem pointer_result_segment {OutsideStep : OpenIR.effect} {result : FileCall.
     local_bytes entry u v -> lower_update rc entry u v st out off lw (aux_at m x) -> untouched_words pm entry u v ->
     run (cut (S (S pc))) next (S (S pc)) v) -> run false l pc t.
 Proof.
-  intros lo pm l op before lw addr run Plan Ctx Home Wide Slot Member Unique Sep Lower Bounds Good
+  intros lo pm l op before lw addr run Effects Plan Ctx Home Wide Slot Member Unique Sep Lower Bounds Good
     Rep Map Bytes Keep Value Exact Pass Skip Path Ghost Input Here Open Exit.
   destruct Rep as (pl' & rc' & Plan' & Ctx' & Body).
   change (Abi.lower_function (Abi.module_symbols md) f = Some pl') in Plan'. rewrite Plan in Plan'. injection Plan' as <-.
@@ -51,7 +52,7 @@ Proof.
   set (next := cursor f out locals cs b rest j m fuel).
   assert (Reach : local_path ge lo [d] l next).
   { eapply rt_trans; [exact (local_prefix _ _ _ _ _ Path)|]. refine (pointer_bind md ge f last mid out locals cs b locs rest j m fuel d q base delta x cap
-      Skip Member Unique _ _ _ Input Exact Pass).
+      es Effects Skip Member Unique _ _ _ Input Exact Pass).
     - exact Address.
     - now rewrite <- Lower in Root.
     - fold lo pm. unfold read_temp. rewrite Lower,Cell,Root,Word,Value by assumption. reflexivity. }

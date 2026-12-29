@@ -149,8 +149,8 @@ Proof.
 Qed.
 
 (** The successful branch skips the entire reporter. The raw access
-    starts with the payload address in RAX and the same temporary
-    values that the function had before the check. *)
+    starts with the payload address in RAX and the address of the
+    corresponding [[shadow]] word in RDX. *)
 Lemma check_segment {result : FileCall.exit_contract} hs ge cut rep pc u cx b i x obj off n r al tail :
   let lines := local_check cx b i x off (mkKind n (rights_write r) al) in
   let run := segment FileCall.owned result a hs ge lo cut rep c in
@@ -159,11 +159,12 @@ Lemma check_segment {result : FileCall.exit_contract} hs ge cut rep pc u cx b i 
   unique_labels code = true -> placed_at code pc (lines ++ tail) ->
   (forall j, (pc < j <= pc + List.length lines)%nat -> cut j = false) ->
   (forall v, unchanged u v RAX -> get_reg S64 RAX v = Amd64LocalAccess.local_target obj LocalPayload off u ->
+    get_reg S64 RDX v = Amd64LocalAccess.local_target obj LocalShadow off u ->
     placed_at code (pc + List.length lines)%nat tail -> run false l (pc + List.length lines)%nat v) ->
   run false l pc u.
 Proof.
   intros lines run Found Pass Bound Align Fits Unique Here Open End.
-  destruct (placed_split _ _ _ _ Here) as [Whole Tail]. pose proof (fun v Same Addr => End v Same Addr Tail) as Next.
+  destruct (placed_split _ _ _ _ Here) as [Whole Tail]. pose proof (fun v Same Addr Aux => End v Same Addr Aux Tail) as Next.
   unfold lines in Whole,Open,Next. rewrite (local_check_parts _ _ _ _ _ _ _ _ _ Found) in Whole,Open,Next.
   destruct (placed_split _ _ _ _ Whole) as [Tests Rest]. destruct (placed_split _ _ _ _ Rest) as [Branch Addr].
   set (fail := local_label cx b i "localfail") in *. set (good := local_label cx b i "localok") in *.
@@ -187,5 +188,8 @@ Proof.
         intros reg Obs Ne. rewrite <- (R _ Obs Ne). destruct Obs as [->|[->|[[] ->]]]; reflexivity.
       * unfold set_local_addresses,Amd64LocalAccess.local_target. rewrite get_set_reg_same by reflexivity.
         rewrite wrap_wrap. now rewrite (proj2 (proj2 Same) RBP (or_introl eq_refl) ltac:(discriminate)).
+      * unfold set_local_addresses,Amd64LocalAccess.local_target. rewrite get_set_reg_other by discriminate.
+        rewrite get_set_reg_same by reflexivity. rewrite wrap_wrap.
+        now rewrite (proj2 (proj2 Same) RBP (or_introl eq_refl) ltac:(discriminate)).
 Qed.
 End Check.

@@ -123,7 +123,7 @@ Proof.
   assert (Framed : rc_framed rc = true) by (unfold SelectPollFrame.check in Test; rewrite !andb_true_iff in Test; tauto).
   pose proof (collect_map w md os rt a c s (exec t) y arg K ro arrays pl rc "n" loc Valid Ready
     (SelectRuntime.linked_origins _ _ Honest) Map Member Plan Ctx Framed State Kept Scanned
-    (proj2 (argument_top _ _ _ _)) eq_refl eq_refl ltac:(now left) ltac:(rewrite Name in Normal; exact Normal)) as Rows.
+    (proj2 (argument_top _ _ _ _)) eq_refl eq_refl ltac:(now left) ltac:(rewrite Name in Normal; exact Normal)) as [Rows Trace].
   refine (poll_edge a hs ge lo (cuts os md) (rep os md (inv w md os a ge)) result c curr (exec t) w md
     test pm rc p tag d y loc origin s ls t small ro arrays eq_refl Ready Honest
     (ex_intro _ os (conj Built (conj eq_refl Unique))) Outside Machine Code ltac:(intros; apply Inside; unfold test in *; lia) Local Slot Fit Disp Safe Access Word Range Byte
@@ -156,7 +156,19 @@ Proof.
     exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_one _ _ _ _ _ _ Program Ready Entry Step eq_refl) Strip).
   - apply running; [exact Control|now exists s|exact StartItem].
   - exists small,ro,arrays. split; [destruct After; now constructor|].
-    split; [intros x' n base InX Addr InSet; exact (Exclude _ _ _ InX Addr (proj1 InSet))|]. split.
+    split.
+    { destruct (Trace ltac:(discriminate) Installed Exclude) as [Away Saved]. split; [exact Away|].
+      destruct (local_objects f) eqn:E; [apply SelectLocalHomes.absent; exact E|].
+      pose proof (continuation _ _ _ _ _ _ _ _ State) as C.
+      rewrite (proj1 (Installed ltac:(change (local_objects f <> []); rewrite E; discriminate))) in C.
+      change (s = call_machine c) in C.
+      refine (SelectLocalHomes.keep_homes _ _ _ _ _ _ _ _ _ _ _ Saved eq_refl eq_refl _ _ _).
+      - intros p' r' P' C' _. change (Abi.lower_function sy f = Some p') in P'. rewrite Plan in P'. injection P' as <-.
+        change (allocated_context sy f pl = Some r') in C'. rewrite Ctx in C'. injection C' as <-.
+        rewrite <- C. split; [exact Area|]. intros d' Slot' _ _. now apply Words.
+      - reflexivity.
+      - intros lw cap Old. eapply home_change; [exact Old|reflexivity|auto|auto|exact Meta]. }
+    split.
     { apply at_cut; [|exact Last]. intros pm' i j' Win.
       pose proof (SelectForwardWindow.block_start _ _ _ _ _ Found Insts Skip _ _ _ Win) as TestEntry.
       rewrite (SelectForwardWindow.no_poll _ _ _ _ _ p TestEntry) in Polls. discriminate. }

@@ -8,7 +8,7 @@ From Backend Require Import Text Asm Plan Layout Emit Regs Fuse EmitInst Amd64Wo
   Amd64File Amd64Compiled Amd64StaticUsesLines Amd64EmitListing Located LocatedAllocation Gimso
   SelectRep SelectFile SelectDriver SelectLayout SelectInv SelectCopy SelectFragment SelectSpill SelectWindows
   SelectLocalWindow SelectLocalPrefix SelectLocalInit SelectLocalState SelectLocalSpace SelectLocalGrant
-  SelectLocalZero SelectLocalPublish SelectLocalPrivate SelectLocalRoots SelectLocalSource SelectLocalAdvance SelectAuxLayout.
+  SelectLocalZero SelectLocalPublish SelectLocalPrivate SelectLocalRoots SelectLocalSource SelectLocalAdvance SelectAuxLayout SelectLocalFresh.
 From Backend Require SelectRuntime SelectRetained SelectALU SelectLocalApart SelectMap SelectAuxCut SelectAuxPrivate.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -88,12 +88,12 @@ Proof.
   unfold function_placement in Image. rewrite Plan,Ctx in Image.
   rewrite Lines. refine (initialize_checked a c _ curr (fn x) (lowered x) (context x) _ _ (call_machine c) u space base id n done
     (bounds_at _ _ _ _ _ _ _ _ State) (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) (proj1 (body_frame _ _ _ _ _ Image)) Layout (conj Low Strict) High Fresh _).
-  intros obj root t v count Storage Payload Shadow final Installed.
+  intros obj root t v count Storage Payload Shadow final [Installed Zero].
   pose proof (SelectLocalApart.writes_inside _ _ _ _ _ _ _ _ _ _ _ Layout Storage Payload Shadow) as Private.
   assert (Shape : final = set_bytes (bytes final) (set_reg S64 RAX (at_slot (call_machine c) (ls_aux obj)) u)).
   { unfold final,published. rewrite (proj1 Shadow),(proj1 Payload). reflexivity. }
   assert (Map : mapped final = mapped u) by (rewrite Shape; reflexivity).
-  destruct Roots as (K & ro & arrays & Heap & Excluded & Cells & _ & [Pages Scanned] & Lock).
+  destruct Roots as (K & ro & arrays & Heap & [Excluded Homes] & Cells & _ & [Pages Scanned] & Lock).
   assert (Scan : SelectMap.mapped_slots w (call_machine c) (fun d => K d /\ d <> base) (lc_mem next) u).
   { eapply SelectAuxCut.grow with (K:=K) (m:=m); [exact (conj Pages Scanned)|].
     intros y ob LiveY Found. destruct (old_region m base n (proj1 (proj2 (proj2 (proj2 Fresh)))) y ob Found) as [New Ne].
@@ -109,7 +109,9 @@ Proof.
     Ready Plan Ctx eq_refl eq_refl State Image Layout Storage Map Private
     ltac:(intros r; rewrite Shape; destruct r; reflexivity) ltac:(rewrite Shape; reflexivity) ltac:(rewrite Shape; reflexivity)
     Keep Exclude (Transfer K ro Cells) Origins Valid At Scan Lock
-    (SelectAuxPrivate.live_headers w md c curr _ _ _ _ Live ltac:(reflexivity) ltac:(discriminate) Plan Ctx) Alive) as [Frame Roots].
+    (SelectAuxPrivate.live_headers w md c curr _ _ _ _ Live ltac:(reflexivity) ltac:(discriminate) Plan Ctx) Alive
+    (fresh_homes w md c (fn x) _ _ st locals (b_label b) ins rest (b_jump b) m fuel u final K ro id n base obj root
+      Plan Ctx Homes Layout Storage Fresh Zero Private)) as [Frame Roots].
   unfold done. constructor; try assumption.
   - unfold backed. now rewrite Map.
   - apply running; [|now exists (call_machine c)|exact Begin]. split; [reflexivity|]. split; [intro No; now elim (Has No)|]. split; [exact Neg|intros; discriminate].

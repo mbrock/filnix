@@ -6,7 +6,7 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Plan Abi Layout Regs Amd64Machine Amd64Word Amd64Memory Amd64Asm
   Amd64Survives Amd64StaticUsesLines Amd64Step Located LocatedAllocation Gimso SelectTerms
   SelectRep SelectRuntime SelectMap SelectMapOrigin SelectMapKeep SelectReturn SelectMoves
-  SelectAuxRow SelectAuxPrivate SelectAuxEntry SelectLocalState SelectLocalInit SelectLocalRow SelectDriver SelectCopy.
+  SelectAuxRow SelectAuxPrivate SelectAuxEntry SelectLocalState SelectLocalInit SelectLocalRow SelectDriver SelectCopy SelectLocalHomes.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -20,15 +20,16 @@ Proof.
   apply Go; lia.
 Qed.
 
-Theorem local_arrays w md c K f pl rc st locals b rest j m fuel u v :
+Theorem local_arrays w md c K ro f pl rc st locals b rest j m fuel u v :
   let s := call_machine c in let sy := module_symbols md in
   ready w md c -> validated md -> In (IFunc f) md -> lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> exit_area rc s v -> stack s mod 16 = 8 ->
   (tls s+24 <= limit s-stack_slack \/ stack s+8 <= tls s) -> metadata_kept w u v ->
   headers f pl rc s u -> SelectLocalState.live w md c (at_inst f st locals [] b rest j m fuel) v ->
+  local_homes w md c (at_inst f st locals [] b rest j m fuel) v K ro ->
   preserves_arrays w s K m s f pl rc u v.
 Proof.
-  intros s sy Ready Valid Fn Plan Ctx Area Align Sep Meta Heads State F o Loaded Old.
+  intros s sy Ready Valid Fn Plan Ctx Area Align Sep Meta Heads State Homes F o Loaded Old.
   pose proof Loaded as (_ & _ & List & _ & Total & _).
   destruct (counts_kept _ _ _ _ Meta List) as (Eq & _ & C).
   unfold array_row,aux_index. rewrite Eq,(proj1 (C 16 ltac:(auto))),(proj1 (C 36 ltac:(auto))),(proj1 (C 40 ltac:(auto))).
@@ -47,7 +48,8 @@ Proof.
   { pose proof (proj2 Data F obj root X) as Zero. change (word_at v (at_slot s root) = 0) in Zero.
     split; [split; [exact (proj1 (Safe _ Root))|now left]|].
     split; [intros q [->|[Bad _]]; [exact (proj2 (Safe _ Root))|contradiction]|contradiction]. }
-  destruct Data as (base & _ & _ & _ & _ & _ & _ & other & d & Obj & _ & R & Ptr & Size & Zero & _).
+  destruct Data as (base & At & _ & _ & _ & _ & _ & other & d & Obj & _ & R & Ptr & Size & _).
+  specialize (Homes pl rc Plan Ctx F x n base obj root Member At Test X).
   assert (Same : storage rc x = Some (other,d)) by (unfold storage; now rewrite Obj,R).
   rewrite X in Same. injection Same as <- <-.
   change (word_at v (at_slot s root) = at_slot s (ls_aux obj)) in Ptr.
@@ -64,7 +66,5 @@ Proof.
   - split.
     + intros q [->|[_ [->|(k & J & ->)]]]; [exact (proj2 (Safe _ Root))|exact (proj2 (Safe _ Count))|].
       rewrite Addr. exact (proj2 (Safe _ (proj2 (Cells k J)))).
-    + intros _ k J. left. apply clear_word. intros t T. rewrite <- Z.add_assoc.
-      apply Zero. pose proof (Z.div_mod (ls_padded obj) 8 ltac:(lia)).
-      pose proof (Z.mod_pos_bound (ls_padded obj) 8 ltac:(lia)). lia.
+    + intros _ k J. rewrite Addr. exact (classify_home _ _ _ _ _ _ _ (Homes k J)).
 Qed.

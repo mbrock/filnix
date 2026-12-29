@@ -16,14 +16,15 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma pointer_result ge fr m q base delta x cap d :
+Lemma pointer_result ge fr m q base delta x cap d es :
+  (es = load_effects \/ es = local_load_effects) ->
   lookup q (fr_env fr) = Some (WPtr (mkPtr base cap)) -> raw_address base delta = x ->
   access_res m x cap 8 Read 8 = Some ok ->
-  inst_step ge fr m (Let d P (RawLoadPointer delta [AuxRead;LowerResolve;AddressRead]) [Tmp q]) =
+  inst_step ge fr m (Let d P (RawLoadPointer delta es) [Tmp q]) =
     Some (IContinue (put d (WPtr (mkPtr (load_bytes m x 8) (aux_at m x))) (fr_env fr)) (fr_locals fr) m).
 Proof.
-  intros Input Exact Pass. cbn [inst_step op_arg_classes map2_option value_x]. rewrite Input.
-  cbn [word_at_class op_res op_res_int ptr_addr ptr_cap]. now rewrite Exact,Pass.
+  intros Effects Input Exact Pass. cbn [inst_step op_arg_classes map2_option value_x]. rewrite Input.
+  cbn [word_at_class op_res op_res_int ptr_addr ptr_cap]. destruct Effects as [->| ->]; now rewrite Exact,Pass.
 Qed.
 
 (** The address is the last word the processor reads. It overwrites

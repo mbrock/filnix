@@ -13,7 +13,7 @@ From Backend Require SelectMapOrigin SelectMapKeep SelectAuxPrivate SelectAuxRow
 From Backend Require Import SelectImportLane.
 From Backend Require SelectSuspended SelectRuntime SelectHomes SelectInstall SelectWire SelectRetained SelectPoll LocatedNeed LocatedReplay SelectResult.
 From Backend Require Export SelectLiveness SelectFlow SelectAdapterFrame.
-From Backend Require SelectForwardWindow SelectForwardTrace SelectLocalState SelectLocalKeep LocatedMemory.
+From Backend Require SelectForwardWindow SelectForwardTrace SelectLocalState SelectLocalKeep SelectLocalHomes LocatedMemory.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -596,20 +596,22 @@ Local Close Scope Z_scope.
 Lemma change_roots skip c l u next v : SelectRuntime.ready w md c ->
   SelectRetained.resident_with skip w md c l u -> lc_mem next = lc_mem l -> mapped v = mapped u -> private_change (call_machine c) u v ->
   lf_fn (lc_frame next) = lf_fn (lc_frame l) -> lf_locals (lc_frame next) = lf_locals (lc_frame l) ->
+  (forall K ro, SelectRuntime.metadata_kept w u v -> SelectLocalHomes.local_homes w md c l u K ro ->
+    SelectLocalHomes.local_homes w md c next v K ro) ->
   (forall K ro, SelectRuntime.metadata_kept w u v -> SelectRetained.current_demands skip w md c l u K ro ->
     SelectRetained.caller_demands w md c l u K ro -> SelectRuntime.metadata_kept w (call_machine c) u ->
     mapped_slots w (call_machine c) K (lc_mem l) u -> mapped_slots w (call_machine c) K (lc_mem next) v /\
     SelectRetained.current_demands [] w md c next v K ro /\ SelectRetained.caller_demands w md c next v K ro) ->
   SelectRetained.resident w md c next v.
 Proof.
-  intros Ready (K & ro & arrays & Old & Apart & Cells & Parents & Words & Free) Mem Map Private Fn Locals Update.
+  intros Ready (K & ro & arrays & Old & [Apart Homes] & Cells & Parents & Words & Free) Mem Map Private Fn Locals Local Update.
   destruct (SelectRetained.retained_change _ _ _ _ _ _ _ _ _ Ready Old Map Private)
     as [Hist Locks Caches Heap Data Meta Shadows Saved].
   assert (Keep : SelectRuntime.metadata_kept w u v).
   { exact (SelectRetained.private_metadata _ _ _ _ _ Ready Private). }
   destruct (Update K ro Keep Cells Parents (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Old) Words) as (Next & Current & Waiting).
   exists K,ro,arrays. split; [constructor; try rewrite Mem; try assumption|].
-  split; [unfold SelectRetained.excludes_locals; now rewrite Fn,Locals|].
+  split; [split; [unfold SelectRetained.excludes_locals; now rewrite Fn,Locals|now apply Local]|].
   split; [exact Current|]. split; [exact Waiting|]. split; [exact Next|].
   exact (eq_trans (proj2 (SelectRuntime.private_stable _ _ _ Ready _ _ _ (SelectRetained.history_at _ _ _ _ _ _ _ _ Old) Private)) Free).
 Qed.
@@ -640,7 +642,15 @@ Lemma private_roots_except_aux c s l u next v : SelectRuntime.ready w md c -> ac
   SelectRetained.resident w md c next v.
 Proof.
   intros Ready State After Roots (Mem & CS & _ & Map & Fn & Bytes) Locals First Last Origins (Valid & Plain & Reads & Env) Path Alive Kept Row Update.
-  eapply change_roots; [exact Ready|exact Roots|exact Mem|exact Map|exact (outer_change _ _ _ _ (bounds_at _ _ _ _ State) Map Bytes)|exact Fn|exact Locals|].
+  eapply change_roots; [exact Ready|exact Roots|exact Mem|exact Map|exact (outer_change _ _ _ _ (bounds_at _ _ _ _ State) Map Bytes)|exact Fn|exact Locals| |].
+  { intros K ro Meta Homes. destruct (local_objects (lf_fn (lc_frame l))) eqn:Empty.
+    - apply SelectLocalHomes.absent. now rewrite Fn.
+    - pose proof (continuation _ _ _ _ State) as Cont. rewrite (proj1 (Alive ltac:(rewrite Empty; discriminate))) in Cont.
+      refine (SelectLocalHomes.keep_homes _ _ _ _ _ _ _ _ _ _ _ Homes Fn Locals _ _ _).
+      + intros pl rc P C _. change (s = call_machine c) in Cont. rewrite <- Cont.
+        exact (conj (area _ _ _ _ State _ _ P C) (Kept _ _ P C)).
+      + intros. now rewrite Mem.
+      + intros lw cap Old. rewrite Mem. eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|exact Meta]. }
   intros K ro Meta [Active Forward] Waiting Init Words. destruct (in_body c l u K ro First) as [A B]. destruct (in_body c next v K ro Last) as [C D].
   split.
   { destruct (here _ _ _ _ State) as (pl & rc & Plan & Ctx & Body).
@@ -1178,7 +1188,9 @@ Lemma register_roots c l u v : SelectRuntime.ready w md c -> SelectRetained.resi
   bytes v = bytes u -> mapped v = mapped u -> get_reg S64 RBP v = get_reg S64 RBP u ->
   SelectRetained.resident w md c l v.
 Proof.
-  intros Ready Roots Outside Bytes Map BP. eapply change_roots; [exact Ready|exact Roots|reflexivity|exact Map|intros x _; now rewrite Bytes,Map|reflexivity|reflexivity|].
+  intros Ready Roots Outside Bytes Map BP. eapply change_roots; [exact Ready|exact Roots|reflexivity|exact Map|intros x _; now rewrite Bytes,Map|reflexivity|reflexivity| |].
+  { intros K ro Meta Homes pl rc P C F x n b obj root Member At Test X i I. unfold contents. rewrite Bytes.
+    eapply SelectRetained.home_change; [exact (Homes _ _ P C F _ _ _ _ _ Member At Test X i I)|reflexivity|auto|auto|exact Meta]. }
   intros K ro Meta [Current Forward] Parents _ Words. split; [exact (same_words _ _ _ _ _ _ Bytes Map Words)|].
   assert (Move : forall fr bp skip, SelectRetained.demands w md K (lc_mem l) ro u fr bp skip ->
     SelectRetained.demands w md K (lc_mem l) ro v fr bp skip).
@@ -1218,7 +1230,8 @@ Lemma result_roots skip c l u v s pl rc t :
   SelectRetained.resident w md c l v.
 Proof.
   intros Objects Ready (_ & _ & _ & Point) Empty Roots Plan Ctx State Before Same Local Map Origins [V _] Member Row Update.
-  eapply change_roots; [exact Ready|exact Roots|reflexivity|exact Map|exact (outer_change _ _ _ _ (bounds_at _ _ _ _ State) Map Local)|reflexivity|reflexivity|].
+  eapply change_roots; [exact Ready|exact Roots|reflexivity|exact Map|exact (outer_change _ _ _ _ (bounds_at _ _ _ _ State) Map Local)|reflexivity|reflexivity| |].
+  { intros. now apply SelectLocalHomes.absent. }
   intros K ro Meta Old Waiting Init Words. split.
   { refine (local_map _ _ _ _ _ _ _ _ _ Ready Origins V Member
       Plan Ctx State Before Same Local Map Init Meta _ (fun d _ => Row _ _ Meta Old d) Words).

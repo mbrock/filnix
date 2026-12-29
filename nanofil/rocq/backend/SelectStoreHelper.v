@@ -85,6 +85,7 @@ Theorem framed_call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contra
     borrowed_storage w c name u t -> helper_prefix c u -> amd64_reaches a c (S pc) t ->
     (forall d, K' d -> K d) -> retained_on w md c l u K' ro arrays -> rooted w K' u (word_at u (top u+8)) m ->
     demands w md K' m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
+    (SelectLocalState.live w md c l u -> local_roots w md c l u K ro -> local_roots w md c l u K' ro) ->
     (thread_call 0 None u t -> backed c t /\ active_frame w md os a c s next t /\
       suspended_demands w md c next t K' ro /\ demands w md K' m ro t (lc_frame l) (get_reg S64 RBP t) [] /\
       mapped_slots w outer K' m t) ->
@@ -122,11 +123,12 @@ Proof.
   - intros t ValidCall Loan Call Storage At.
     assert (Prefix : helper_prefix c u).
     { eapply active_prefix; [exact Chain|exact Frame|exact Framed|exact (eq_trans TLS Thread)| |exact NZ|]; lia. }
-    exists l. split; [apply rt_refl|]. apply (Done t small ValidCall Loan Call Storage Prefix At (fun _ P => proj1 P) Before Roots Now). intro Conv.
-    destruct (store_intact _ _ _ _ _ Kind (eq_trans TLS Thread) Low NZ Storage Conv) as [Keep Origin].
     pose proof (SelectRuntime.linked_origins _ _ H) as Origins.
     pose proof (collect_map w md os rt a c s curr u u K ro arrays pl rc which _ Valid Ready Origins Map Fn Plan Ctx Framed State Current Scanned
-      ltac:(unfold top_link; rewrite <- Thread,<- TLS; reflexivity) eq_refl eq_refl Either Symbol) as Small.
+      ltac:(unfold top_link; rewrite <- Thread,<- TLS; reflexivity) eq_refl eq_refl Either Symbol) as [Small Trace].
+    exists l. split; [apply rt_refl|]. apply (Done t small ValidCall Loan Call Storage Prefix At (fun _ P => proj1 P) Before Roots Now
+      (Trace ltac:(discriminate))). intro Conv.
+    destruct (store_intact _ _ _ _ _ Kind (eq_trans TLS Thread) Low NZ Storage Conv) as [Keep Origin].
     exact (returned w md os rt a c s f st locals cs b ins j m fuel u t pl rc ls small ro small ro original arrays Valid Ready Origins Fn Kept Small State Map Chain Parents
       Plan Ctx Framed Body Protect NZ Low ltac:(lia) (proj1 Range) Sep Keep (or_introl Origin)
       (proj1 (proj2 (proj2 (proj2 (proj2 Storage))))) ltac:(split; auto) Now Older).
@@ -152,6 +154,7 @@ Theorem store_call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contrac
   amd64_reaches a c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
   (forall t K' arr, let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
     amd64_reaches a c (S pc) t -> borrowed_storage w c name u t -> (forall d, K' d -> K d) -> K' base ->
+    (SelectLocalState.live w md c l u -> local_roots w md c l u K ro -> local_roots w md c l u K' ro) ->
     (name = ensure_helper -> arr base = reg64_at t RAX /\ arr base <> 0) ->
     (name = barrier_helper -> arr = arrays) -> backed c t -> active_frame w md os a c s next t ->
     retained_on w md c l t K' ro arr -> demands w md K' m ro t (lc_frame l) (get_reg S64 RBP t) [] ->
@@ -164,7 +167,7 @@ Proof.
     Valid Plain Reads Built H Ready Out Fn Plan Ctx Check State Map Heap Live Wait Scanned TLS _ _ Reach Line _).
   - unfold frame_helper. tauto.
   - intros why Stop. destruct Kind as [->| ->]; [change (why = Exhausted) in Stop; subst why; now left|contradiction].
-  - intros t small next ValidCall Loan Call Storage Prefix At Subset Before Roots Now Recover.
+  - intros t small next ValidCall Loan Call Storage Prefix At Subset Before Roots Now Trace Recover.
     assert (Member : small base) by exact (Dest _ Now).
     pose proof (history_at _ _ _ _ _ _ _ _ Before) as Hist. pose proof (retained_heap _ _ _ _ _ _ _ _ Before) as Objects.
     assert (Effect : exists arr, thread_call 0 None u t /\ represents_memory w t m /\

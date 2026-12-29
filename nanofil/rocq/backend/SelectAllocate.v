@@ -73,6 +73,9 @@ Theorem allocate_call {OutsideStep : OpenIR.effect} {result : FileCall.exit_cont
     let next := at_inst f (after_poll st t) locals cs b ins j mem' fuel in
     0 <= size <= max_allocation_size -> fresh m q base -> base + req_extent q <= 2^48 -> backed c t -> active_frame w md os a c s next t ->
     (forall d, K' d -> K d \/ d = base) ->
+    (SelectLocalState.live w md c l u -> local_roots w md c l u K ro ->
+      exists J, SelectLocalHomes.local_homes w md c l u J ro /\
+        forall lw cap, home_lower w J m ro u lw cap -> home_lower w K' mem' flags u lw cap) ->
     (forall d, 8 <= d <= depth rc -> contents s t d = contents s u d) ->
     (local_objects (call_function c) <> [] -> forall low n, fst (local_space w) <= low ->
       SelectLocalSpace.room (low,snd (local_space w)) m n -> SelectLocalSpace.room (low,snd (local_space w)) mem' n) ->
@@ -90,7 +93,7 @@ Proof.
     destruct Cases as [->|[[-> Bad]|[-> Bad]]]; [now left| |now left].
     destruct (Big ltac:(lia)) as (last & Path & End). right. exists last,TooBig.
     split; [exact Path|]. split; [exact End|now left].
-  - intros t small curr ValidCall Loan Call Storage Prefix At Subset Before Roots Now Recover.
+  - intros t small curr ValidCall Loan Call Storage Prefix At Subset Before Roots Now Trace Recover.
     assert (Effect : allocation_effect w small (represents_memory w) (loans w (allocator aligned) u) aligned u t).
     { destruct aligned; [exact (aligned_ok _ _ H small u t ValidCall Call)|exact (allocate_ok _ _ H small u t ValidCall Call)]. }
     destruct Effect as [Conv Reserve].
@@ -109,6 +112,8 @@ Proof.
     apply (Done t more flags (fun x => if x =? base then 0 else arrays x) (conj Nonneg Size) Grant End Back).
     + destruct After. constructor; assumption.
     + intros d [Old|Eq]; auto.
+    + intros Alive Local. exists small. split; [exact (proj2 (Trace Alive Local))|].
+      intros lw cap. apply (old_home m q base Grant).
     + destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
       destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & Thread).
       pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.

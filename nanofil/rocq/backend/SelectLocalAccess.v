@@ -8,15 +8,18 @@ From Backend Require Import Plan Layout Fuse EmitInst Regs SelectLayout SelectWi
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Definition scalar_source q ac raw := match ac with
+Definition local_raw_source q ac raw := match ac with
   | ALoad d k t off _ => raw = Let d k (RawLoad t off) [Tmp q]
   | AStore w off v _ => raw = RawStore w off v (Tmp q)
+  | ALoadPointer d off es _ => raw = Let d P (RawLoadPointer off es) [Tmp q]
+  | AStorePointer off v _ es => raw = RawStorePointer off v (Tmp q) es
   | _ => True end.
 
 Lemma local_origin raw q x off ac : proven_access Local raw q (AtLocal x off) = Some ac ->
-  scalar_source q ac raw.
+  local_raw_source q ac raw.
 Proof.
   unfold proven_access. intro E. repeat match type of E with
+  | (if name_eqb ?x ?y && ?test then _ else _) = _ => destruct (name_eqb x y && test) eqn:Both; [apply andb_true_iff in Both as [Same _]|discriminate]
   | (if name_eqb ?x ?y then _ else _) = _ => destruct (name_eqb x y) eqn:Same
   | (match ?v with _ => _ end) = _ => destruct v
   end; try discriminate; injection E as <-; try exact I; apply term_eqb_eq in Same; now subst.
@@ -25,7 +28,7 @@ Qed.
 Lemma local_pair xs idx x off n r al ac :
   selected_chunk xs (EPlain idx (PInst (FFused (CheckLocal x off n r al) ac))) ->
   exists q raw, xs = [Let q A (CheckLocal x off n r al) [];raw] /\
-    scalar_source q ac raw /\ access_offset ac = 0.
+    local_raw_source q ac raw /\ access_offset ac = 0.
 Proof.
   intro C. inversion C as [ys j pi Plan|a b reads j p q e First Second Flight]; subst.
   2: { unfold try_fuse_flight in Flight. repeat match type of Flight with

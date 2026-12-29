@@ -270,7 +270,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectLocalPath SelectLocalWitness \
   SelectLocalPrefix SelectLocalInit SelectLocalState SelectLocalKeep SelectLocalStart SelectLocalJump SelectLocalSource SelectLocalWindow \
   SelectLocalZero SelectLocalBegin SelectLocalPublish SelectLocalAdvance SelectLocalGrant SelectLocalRoots SelectLocalApart SelectLocalRow SelectLocalPrivate SelectLocalRun \
-  SelectLocalAccess SelectLocalBinding SelectLocalCheck SelectLocalPayload SelectLocalWrite SelectLocalHeapWrite SelectLocalStore SelectLocalForm SelectLocalAccessRun SelectLocalExample \
+  SelectLocalHomes SelectLocalFresh SelectLocalTrace SelectLocalAccess SelectLocalBinding SelectLocalCheck SelectLocalPayload SelectLocalWrite SelectLocalHeapWrite SelectLocalStore SelectLocalForm \
+  SelectLocalPair SelectLocalPairSource SelectLocalPairStore SelectLocalShadow SelectLocalPointerStore SelectLocalRead SelectLocalAccessRun SelectLocalExample \
   SelectTouch SelectTouchExample \
   SelectImportedReturn SelectGetterForm SelectImportedExample SelectGetterCall SelectGetterFrame SelectGetterResult SelectGetterRoots SelectGetterSetup SelectGetterRun \
   SelectStubGetter SelectStubGuard SelectStubReload SelectStubExample \

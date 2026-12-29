@@ -19,9 +19,7 @@ Definition installed space rc s u m x n base :=
   exists obj root, nm_find x (cx_locals (rc_cx rc)) = Some obj /\ ls_size obj = n /\
     slot (rc_cx rc) (KStackAux x) = Some root /\ contents s u root = at_slot s (ls_aux obj) /\
     contents s u (ls_aux obj) = ls_padded obj / 8 /\
-    (forall i, 0 <= i < ls_padded obj -> bytes u (at_slot s (ls_aux obj) + 8+i) mod 256 = 0) /\
-    (forall i, 0 <= i < n -> bytes u (at_slot s (ls_payload obj) + i) mod 256 = m_bytes m (base+i) mod 256 /\
-      m_aux m (base+i) = CNone).
+    (forall i, 0 <= i < n -> bytes u (at_slot s (ls_payload obj) + i) mod 256 = m_bytes m (base+i) mod 256).
 
 Definition remaining pt := match pt with Exec _ ins _ => declarations ins | _ => [] end.
 

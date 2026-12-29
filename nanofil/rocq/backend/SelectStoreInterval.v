@@ -33,7 +33,7 @@ Theorem store_interval {OutsideStep : OpenIR.effect} {result : FileCall.exit_con
   store_site a w md c f pl rc base m -> active_frame w md os a c s l u -> backed c u ->
   retained_on w md c l u K ro arrays -> demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
   suspended_demands w md c l u K ro -> mapped_slots w (call_machine c) K m u -> lock_state w (bytes u) (tls (call_machine c)) = released ->
-  excludes_locals (lc_frame l) K -> SelectAuxPrivate.headers f pl rc s u ->
+  local_roots w md c l u K ro -> SelectLocalState.live w md c l u -> SelectAuxPrivate.headers f pl rc s u ->
   (forall J, demands w md J m ro u (lc_frame l) (get_reg S64 RBP u) [] -> J base) -> get_reg S64 RCX u = base ->
   slot (rc_cx rc) KAux = Some aux -> slot_ok rc s u aux ->
   (forall n k, In (n,k) (pm_temps pm) -> ~ occupies pm n k (HSlot aux)) -> lower_form rc s u v ->
@@ -44,13 +44,13 @@ Theorem store_interval {OutsideStep : OpenIR.effect} {result : FileCall.exit_con
     active_frame w md os a c s (at_inst f (after_poll st t) locals cs b ins j m fuel) t -> backed c t ->
     retained_on w md c l t K' ro arr -> demands w md K' m ro t (lc_frame l) (get_reg S64 RBP t) [] ->
     suspended_demands w md c l t K' ro -> mapped_slots w (call_machine c) K' m t -> lock_state w (bytes t) (tls (call_machine c)) = released ->
-    excludes_locals (lc_frame l) K' ->
+    (local_roots w md c l t K' ro /\ SelectLocalState.live w md c l t) ->
     K' base -> arr base <> 0 -> contents s t aux = arr base -> same_slots pm s u t ->
     (forall d, slot_ok rc s u d -> slot (rc_cx rc) KAux <> Some d ->
       slot_ok rc s t d /\ contents s t d = contents s u d) ->
     run (cut (pc+19)%nat) l (pc+19)%nat t) -> run false l pc u.
 Proof.
-  intros code cut l pm run Site State Back Heap Live Wait Scanned Free Excluded Heads Dest C Slot Ok Apart Form Labels Reach Here Inside Done.
+  intros code cut l pm run Site State Back Heap Live Wait Scanned Free Excluded Alive Heads Dest C Slot Ok Apart Form Labels Reach Here Inside Done.
   pose proof (site_ready _ _ _ _ _ _ _ _ _ Site) as Ready.
   pose proof (site_plan _ _ _ _ _ _ _ _ _ Site) as Plan. pose proof (site_context _ _ _ _ _ _ _ _ _ Site) as Ctx.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
@@ -61,7 +61,8 @@ Proof.
   assert (Pending : pending_store a w md c s l base ro K arrays u).
   { destruct (here _ _ _ _ _ _ _ _ State) as (pl' & rc' & P & A & Body).
     rewrite (proj1 (body_frame _ _ _ _ _ Body)) in Live,Dest. constructor; try assumption.
-    eapply normalize with (st:=st); [exact Ready|exact State|reflexivity]. }
+    - eapply normalize with (st:=st); [exact Ready|exact State|reflexivity].
+    - split; [exact Excluded|]. split; [exact Alive|discriminate]. }
   pose proof (pending_body _ _ _ _ _ _ _ _ _ _ _ _ _ Pending Plan Ctx) as Before.
   cbn [flat_map] in Here. rewrite app_nil_r in Here. destruct (placed_split _ _ _ _ Here) as [Ensure Barrier].
   rewrite ensure_length in Barrier.
@@ -86,8 +87,8 @@ Proof.
   eapply lower_barrier; [exact Site|exact Saved|exact Lower|exact Labels|exact Next|exact Barrier|intros; apply Inside; lia|].
   replace (pc+10+9)%nat with (pc+19)%nat by lia. intros t K' Finish Final Kept.
   pose proof (pending_body _ _ _ _ _ _ _ _ _ _ _ _ _ Final Plan Ctx) as End.
-  destruct Final as [Active M Ret Roots Older Rows Released Base Private].
-  apply (Done t K' arr Finish Active M Ret); [now rewrite (proj1 (body_frame _ _ _ _ _ End))|exact Older|exact Rows|exact Released|exact Private|
+  destruct Final as [Active M Ret Roots Older Rows Released Base [Private [Installed _]]].
+  apply (Done t K' arr Finish Active M Ret); [now rewrite (proj1 (body_frame _ _ _ _ _ End))|exact Older|exact Rows|exact Released|exact (conj Private Installed)|
     exact (Base K' Roots)|exact NZ| | |].
   - rewrite (Kept aux (slot_range _ _ _ _ Ok)). exact (eq_trans Value D).
   - intros n k d Member Occ. pose proof (proj1 (proj2 (body_homes _ _ _ _ _ Before n k _ Member Occ))) as Bound.
