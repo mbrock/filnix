@@ -7,7 +7,7 @@ From Nanofil Require Import Syntax Memory Semantics.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64File
   Gimso SelectTerms SelectFile SelectRep SelectRuntime SelectContext SelectFramedSafety
   SelectImport SelectCrossMap SelectCrossProtect SelectCrossRestore SelectFileExit.
-From Backend Require SelectFamilies SelectDriver.
+From Backend Require SelectFamilies SelectDriver SelectLibrary.
 Import ListNotations.
 
 Definition framed E {rt code} (a : addresses rt code) F w ge c :=
@@ -20,7 +20,7 @@ Definition framed E {rt code} (a : addresses rt code) F w ge c :=
 Theorem framed_outcomes E w src md origin c F thread D ge table {rt code} (a : addresses rt code) :
   let W := rebind w D in
   validated md -> SelectDriver.covered SelectFamilies.family md -> compiles_to_amd64 md code ->
-  honest W rt -> environment_of md rt ge -> open_links E W table rt code a md ge c ->
+  honest W rt -> environment_of md rt ge -> SelectLibrary.open_links E W table rt code a md ge c ->
   ready_at_link W md c a -> returns_outside a c ->
   stack_space w origin -> overflow_backed w origin -> valid_context w F c -> entered F w c ->
   provenance w src origin F c -> registered_at w thread c F D -> framed E a F W ge c.

@@ -5,6 +5,7 @@
 From Stdlib Require Import List String ZArith.
 From Nanofil Require Import Term Syntax Values Semantics Ops IRNotation.
 From Backend Require Import Regs Amd64AuditCompiler Amd64Compiled Gimso SelectRep SelectDriver SelectFamilies.
+From Backend Require SelectLibrary.
 Import ListNotations.
 Local Open Scope string_scope.
 
@@ -47,7 +48,7 @@ Definition assembly := Eval vm_compute in
   match force_pieces (module_code_allocated used) with Some os => os | None => [] end.
 
 Example pass_safe w table : memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w)
-  FileCall.owned (SelectImport.links OpenIR.E_safe w table) (sites w) used (output_lines assembly).
+  FileCall.owned (SelectLibrary.links OpenIR.E_safe w table) (sites w) used (output_lines assembly).
 Proof.
   apply safe; [vm_compute; reflexivity| |exists assembly; vm_compute; now repeat split].
   split; [intros f [E|[E|[]]]; injection E as <-; reflexivity|].
@@ -76,7 +77,7 @@ Definition wide_code := Eval vm_compute in
   match force_pieces (module_code_allocated wide) with Some os => os | None => [] end.
 
 Example wide_safe w table : memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w)
-  FileCall.owned (SelectImport.links OpenIR.E_safe w table) (sites w) wide (output_lines wide_code).
+  FileCall.owned (SelectLibrary.links OpenIR.E_safe w table) (sites w) wide (output_lines wide_code).
 Proof.
   apply safe; [vm_compute; reflexivity| |exists wide_code; vm_compute; now repeat split].
   split; [intros f [E|[E|[]]]; injection E as <-; reflexivity|].

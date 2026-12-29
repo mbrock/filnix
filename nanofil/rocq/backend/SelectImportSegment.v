@@ -63,29 +63,21 @@ Let rel := rep os md (inv w md os a ge).
 Definition straight pc lines := placed_at (output_lines os) pc lines /\
   forall j, pc <= j < pc + length lines -> cut j = false.
 
-Theorem import_return parent rc dest pop resume l call out exit pc v initial start u :
+(** Both routes leave through the same epilogue. The caller takes
+    its IR step after it has reclaimed the outgoing stack words. *)
+Theorem leave_thunk parent rc dest pop resume l call exit z initial start u :
   let moves := rfast_result rc Registers (channels_of dest) in
   let last := resume + length (release pop ++ moves) in
   inv w md os a ge c initial start u -> local_objects (lf_fn (lc_frame l)) = [] -> straight resume (release pop ++ moves) ->
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
-  straight exit epilogue -> label_pc (output_lines os) out = Some exit ->
-  straight pc [fast_line;ins0 "jmp" [sym out]] ->
-  fragment result a c ge lo (after_import (result:=result) w md os a ge c parent rc dest pop resume l call out exit pc) [fast_line] pc l v ->
-  segment FileCall.owned result a hs ge lo cut rel c (cut pc) l pc v.
+  straight exit epilogue ->
+  fragment result a c ge lo (fun ret at_ret t => ret = Some (Resume resume) /\ at_ret = l /\
+    back_at (result:=result) w md os a ge c parent rc dest pop resume l call t) epilogue exit l z ->
+  segment FileCall.owned result a hs ge lo cut rel c (cut exit) l exit z.
 Proof.
-  intros moves last [Ready Outside Origin _ _ _ _ _ Program] Objects [Tail Quiet] [Cut Start] Site [End Clear] Label [Pair No] Run.
+  intros moves last [Ready Outside Origin _ _ _ _ _ Program] Objects [Tail Quiet] [Cut Start] Site [End Clear] Ret.
   destruct (placed_split _ _ _ _ Tail) as [Pop Moves].
-  destruct (placed_split _ pc [fast_line] [ins0 "jmp" [sym out]] Pair) as [Fast Jump].
-  rewrite Nat.add_1_r in Jump. rewrite length_app in Quiet. unfold last in Cut,Start,Site. rewrite length_app in Cut,Start,Site.
-  rewrite No by (cbn; lia).
-  refine (placed_continuation FileCall.owned result a hs c ge lo cut rel _ (S pc) l _ [fast_line] pc l v
-    (rt_refl _ _ _) Fast ltac:(cbn; lia) ltac:(intros; lia) Run).
-  intros dst mid t j _ (-> & -> & Go) At. change (j = S pc) in At. subst j.
-  rewrite No by (cbn; lia).
-  refine (placed_continuation FileCall.owned result a hs c ge lo cut rel _ (S (S pc)) l _ [ins0 "jmp" [sym out]] (S pc) l t
-    (rt_refl _ _ _) Jump ltac:(cbn; lia) ltac:(intros; lia) Go).
-  intros dst mid z j _ (-> & -> & Ret) At. change (label_pc (output_lines os) out = Some j) in At.
-  rewrite Label in At. injection At as <-.
+  rewrite length_app in Quiet. unfold last in Cut,Start,Site. rewrite length_app in Cut,Start,Site.
   refine (before_result a hs c ge lo cut rel result epilogue exit l z _ ltac:(repeat constructor) End Clear Ret _).
   intros dst mid r j (-> & -> & Back) At. change (j = resume) in At. subst j.
   pose proof (before_result a hs c ge lo cut rel result (release pop) resume l r _
@@ -103,5 +95,29 @@ Proof.
     intros dst mid t'' j _ (-> & -> & Backed & State & Roots) To. cbn [SelectFragment.destination] in To. subst j.
     split; [exact Cut|]. split; [apply Site|]. constructor; try assumption. apply running; eauto. intro Has. exact (False_rect _ (Has Objects)). }
   destruct (release pop); [exact Done|exists l; split; [apply rt_refl|exact Done]].
+Qed.
+
+Theorem import_return parent rc dest pop resume l call out exit pc v initial start u :
+  let moves := rfast_result rc Registers (channels_of dest) in
+  let last := resume + length (release pop ++ moves) in
+  inv w md os a ge c initial start u -> local_objects (lf_fn (lc_frame l)) = [] -> straight resume (release pop ++ moves) ->
+  ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
+  straight exit epilogue -> label_pc (output_lines os) out = Some exit ->
+  straight pc [fast_line;ins0 "jmp" [sym out]] ->
+  fragment result a c ge lo (after_import (result:=result) w md os a ge c parent rc dest pop resume l call out exit pc) [fast_line] pc l v ->
+  segment FileCall.owned result a hs ge lo cut rel c (cut pc) l pc v.
+Proof.
+  intros moves last Inv Objects Tail Cut Site End Label [Pair No] Run.
+  destruct (placed_split _ pc [fast_line] [ins0 "jmp" [sym out]] Pair) as [Fast Jump].
+  rewrite Nat.add_1_r in Jump. rewrite No by (cbn; lia).
+  refine (placed_continuation FileCall.owned result a hs c ge lo cut rel _ (S pc) l _ [fast_line] pc l v
+    (rt_refl _ _ _) Fast ltac:(cbn; lia) ltac:(intros; lia) Run).
+  intros dst mid t j _ (-> & -> & Go) At. change (j = S pc) in At. subst j.
+  rewrite No by (cbn; lia).
+  refine (placed_continuation FileCall.owned result a hs c ge lo cut rel _ (S (S pc)) l _ [ins0 "jmp" [sym out]] (S pc) l t
+    (rt_refl _ _ _) Jump ltac:(cbn; lia) ltac:(intros; lia) Go).
+  intros dst mid z j _ (-> & -> & Ret) At. change (label_pc (output_lines os) out = Some j) in At.
+  rewrite Label in At. injection At as <-.
+  exact (leave_thunk parent rc dest pop resume l call exit z initial start u Inv Objects Tail Cut Site End Ret).
 Qed.
 End Return.

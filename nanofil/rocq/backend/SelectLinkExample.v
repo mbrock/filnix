@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64Pr
   Amd64AuditDecode Amd64File Amd64Compiled Amd64AuditCompiler Amd64AuditInterface
   Gimso SelectRuntime Amd64Machine Amd64Word Amd64Memory Amd64Procedure SelectRep SelectTerms
   SelectImport SelectNine SelectStubExample.
-From Backend Require SelectContext SelectStubGetter SelectFamilies SelectDriver.
+From Backend Require SelectContext SelectStubGetter SelectFamilies SelectDriver SelectLibrary.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -173,7 +173,7 @@ Proof.
   destruct imported_return as (V & Built & Honest & Env & [Entry Sites] & Outside & Link & Returned).
   split; [exact Returned|]. intros pc v Reach.
   exact (SelectFamilies.safe OpenIR.E_safe model table md code V outside_covered Built
-    _ a env call pc v Honest Env Link (conj (or_introl eq_refl) (conj Entry Outside)) Sites Reach).
+    _ a env call pc v Honest Env (SelectLibrary.fast_links _ _ _ _ _ _ _ _ Link) (conj (or_introl eq_refl) (conj Entry Outside)) Sites Reach).
 Qed.
 
 (** Moving the caller's code puts its generic adapter at the address
@@ -334,7 +334,7 @@ Definition copies := [IFunc ir_fn{ "export" "both"(P %"dest", P %"src") -> (RCla
 
 Example copies_safe : validated copies /\ exists lines, compiles_to_amd64 copies lines /\
   forall w imports, memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
-    (SelectImport.links OpenIR.E_safe w imports) (SelectFamilies.sites w) copies lines.
+    (SelectLibrary.links OpenIR.E_safe w imports) (SelectFamilies.sites w) copies lines.
 Proof.
   assert (V : validated copies) by (vm_compute; reflexivity).
   assert (Covered : SelectDriver.covered SelectFamilies.family copies).
@@ -356,7 +356,7 @@ Definition mixed_arguments := [IFunc ir_fn{ "export" "both"(P %"p", Double %"d",
 
 Example mixed_arguments_safe : validated mixed_arguments /\ exists lines, compiles_to_amd64 mixed_arguments lines /\
   forall w imports, memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
-    (SelectImport.links OpenIR.E_safe w imports) (SelectFamilies.sites w) mixed_arguments lines.
+    (SelectLibrary.links OpenIR.E_safe w imports) (SelectFamilies.sites w) mixed_arguments lines.
 Proof.
   assert (V : validated mixed_arguments) by (vm_compute; reflexivity).
   assert (Covered : SelectDriver.covered SelectFamilies.family mixed_arguments).

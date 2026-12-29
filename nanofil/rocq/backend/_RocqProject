@@ -1700,3 +1700,6 @@ SelectNamedTarget.v
 SelectNamedRun.v
 SelectLibrary.v
 SelectLibrarySpan.v
+SelectLibraryMachine.v
+SelectLibraryFrame.v
+SelectLibraryRun.v

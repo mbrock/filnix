@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
 From Nanofil Require IRNotation.
 From Backend Require Import Regs Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64File
   Amd64Machine Amd64Word Amd64Procedure Gimso SelectRep SelectDriver SelectFamilies.
-From Backend Require SelectImport SelectRuntime.
+From Backend Require SelectLibrary SelectRuntime.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -60,7 +60,7 @@ Qed.
 Example low_word : exists code, compiles_to_amd64 md code /\
   forall w imports rt (a : line_addresses rt code) symbol m s pc v,
     let c := mkFunctionCall symbol (caller W) [] m s in
-    SelectRuntime.honest w rt -> environment_of md rt ge -> SelectImport.links closed w imports rt code a md ge ->
+    SelectRuntime.honest w rt -> environment_of md rt ge -> SelectLibrary.links closed w imports rt code a md ge ->
     prepared (SelectRuntime.ready w) md a c -> sites w rt code a md c ->
     amd64_stops a c (Procedure (Returned pc)) v -> get_reg S64 RDX v = 7.
 Proof.

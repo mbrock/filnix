@@ -12,7 +12,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectFlight SelectReturn SelectFragment SelectInv SelectFamilies SelectRelease SelectTrack.
 From Backend Require SelectRuntime SelectRetained SelectFramed SelectFramedExample SelectMap SelectMapLocal
   SelectInstall SelectHomes SelectTyped LocatedReplay SelectResult SelectSuspended SelectForwardWindow
-  SelectForwardTrace SelectPoll SelectWire SelectImport.
+  SelectForwardTrace SelectPoll SelectWire SelectImport SelectLibrary.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -120,7 +120,7 @@ Qed.
 Theorem from_cut table c l pc u :
   validated md -> covered family md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> environment_of md rt ge -> SelectRuntime.honest w rt ->
-  SelectImport.links OutsideStep w table rt _ a md ge ->
+  SelectLibrary.links OutsideStep w table rt _ a md ge ->
   cuts os md pc = true -> amd64_reaches a c pc u -> rep os md (settled w md os a ge) c l pc u ->
   OpenLocated.open_reached OutsideStep md ge c l ->
   exists sel : selected (fun call => SelectRuntime.ready w md call /\ returns_outside a call /\ SelectRuntime.sites_for w md call a)
@@ -136,7 +136,7 @@ Proof.
   destruct (proj2 (SelectScope.whole family md) (conj Plain (conj Reads All))) as (_ & _ & Closed & Checks).
   destruct (simulation w md os a ge hs Built Unique Typed Valid table _ (SelectRuntime.ready w) (FileCall.result (SelectRuntime.function_lower w))
     Closed Checks (unrestricted md ge (SelectRuntime.ready w md)) (fun _ _ _ _ _ H => proj1 H) Plain Reads Env Honest
-    (fun origin ready => conj ready (conj eq_refl (SelectImport.open_closed _ _ _ _ _ _ _ _ origin Link)))) as [Seed Run].
+    (fun origin ready => conj ready (conj eq_refl (SelectLibrary.open_closed _ _ _ _ _ _ _ _ origin Link)))) as [Seed Run].
   set (rel := fun call here j v => rep os md (tracking OutsideStep md ge (SelectRuntime.ready w md) (settled w md os a ge)) call here j v /\ amd64_reaches a call j v).
   assert (Step : forall call here j v, cuts os md j = true -> rel call here j v ->
     segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo (cuts os md) rel call false here j v).

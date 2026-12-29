@@ -4,7 +4,7 @@
 From Stdlib Require Import List String.
 From Nanofil Require Import Term Syntax IRNotation.
 From Backend Require Import Regs Amd64Compiled Amd64AuditCompiler Gimso SelectRep SelectDriver SelectFamilies.
-From Backend Require SelectImport SelectRuntime.
+From Backend Require SelectLibrary SelectRuntime.
 Import ListNotations.
 Local Open Scope string_scope.
 
@@ -14,9 +14,9 @@ Definition packet := [IFunc ir_fn{ "export" "packet"(P %"p") -> RData {
 
 Example packet_safe : validated packet /\ exists lines, compiles_to_amd64 packet lines /\
   forall w imports, memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
-    (SelectImport.links OpenIR.E_safe w imports) (SelectFamilies.sites w) packet lines /\
+    (SelectLibrary.links OpenIR.E_safe w imports) (SelectFamilies.sites w) packet lines /\
   preserves_outcomes OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w)
-    (FileCall.result (SelectRuntime.function_lower w)) (SelectImport.links OpenIR.E_safe w imports)
+    (FileCall.result (SelectRuntime.function_lower w)) (SelectLibrary.links OpenIR.E_safe w imports)
     (SelectFamilies.sites w) packet lines.
 Proof.
   assert (V : validated packet) by (vm_compute; reflexivity).

@@ -11,6 +11,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Mem
   OpenIR OpenLocated OpenReplay SelectImportRoots SelectImportResult SelectImport SelectImportPacket SelectOutsideCall
   SelectReservation SelectImportSegment SelectStubRoots SelectStubLive SelectOutsideForm SelectWire SelectFreePacket SelectFreeCall SelectImportLane.
 From Backend Require Import SelectMixed SelectMixedWire.
+From Backend Require SelectLibrary.
 From Backend Require SelectNamedGetter SelectRuntime SelectSuspended SelectStubRun SelectThunkExit SelectSpill SelectTrace SelectLocal SelectMixedCaller SelectPollPath
   SelectCrossCaller SelectCrossMap SelectImportEntry SelectMapOrigin SelectMap.
 Import ListNotations.
@@ -43,7 +44,7 @@ Lemma thunk_segment l call sig addr start exit resume pl rc dest parent before l
   let pop := import_pop args in let lines := setup n sig args in let fast := (start + List.length lines)%nat in
   let moves := (release pop ++ rfast_result rc Registers (channels_of dest))%list in let last := (resume + List.length moves)%nat in
   let links := frame_link rc parent :: ls in
-  SelectRuntime.honest w rt -> SelectImport.open_links OutsideStep w table rt _ a md ge c ->
+  SelectRuntime.honest w rt -> SelectLibrary.open_links OutsideStep w table rt _ a md ge c ->
   inv w md os a ge c initial pc before -> reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l -> frame_ready l ->
   local_objects f = [] ->
   call_at l call -> dispatch n args dest (site_result call) -> Abi.call_signature (site_result call) args = Some sig ->
@@ -68,7 +69,7 @@ Lemma thunk_segment l call sig addr start exit resume pl rc dest parent before l
   Forall2 (SelectSuspended.caller md rt entry) (waiting_calls l call) links -> callers_linked w base entry entry ->
   Forall2 (waiting w md K (lc_mem l) ro entry) (waiting_calls l call) links -> run (cut start) l start entry.
 Proof.
-  intros n args f pop lines fast moves last links Honest [[Lookup _] [Imports [_ [Library _]]]] Inv Reach Replay Control Objects At Route Sig Object
+  intros n args f pop lines fast moves last links Honest [[Lookup _] [[Imports _] [_ [Library _]]]] Inv Reach Replay Control Objects At Route Sig Object
     Getter [Setup Clear] Pair Label End Tail Cut Next Bound Addr Plan Ctx Framed NZ Home Res State Suspended SP Floor Align Room Map
     Given Initial Demands Pack Input Old Heap Slots Lock Chain Saved Linked All.
   pose proof Inv as [Ready _ _ _ _ Back _ _ Program]. pose proof Program as (V & Plain & Reads & Env).
@@ -135,8 +136,8 @@ Proof.
         Suspended ltac:(lia) SavedU ThreadU Top ChainU Links BackU AllU HeapU Classified FreeU Offer (Lib _ _ _ _ _ _ _ Offer)) as Transfer.
       unfold last,moves in Cut,Next. unfold moves in Tail. rewrite Pop in Tail,Cut,Next.
       exact (import_return w md os a ge hs c parent rc (General (SelectResult.Plain None)) 0 resume l call _ exit fast u initial pc before Inv Objects Tail Cut Next End Label Pair Transfer). }
-    destruct (Lookup n b Row) as (_ & Find & Global & Free & Name & Found & Fixed & Reporter & Check & i & p & Obj & Sym & EntryFor).
-    rewrite Object in Obj. injection Obj as <- <-.
+    destruct (Lookup n b Row) as (_ & Find & Global & Free & Name & Reporter & Check & FastEntry).
+    rewrite Object in FastEntry. destruct FastEntry as (Found & Fixed & Sym & EntryFor).
     assert (Site : external_site ge (config_of lo l) call).
     { split; [exact (proj1 Control)|]. split; [exact At|]. split; [exact Find|now split]. }
     assert (Link : resolved w rt a ge table call b u).
@@ -312,7 +313,7 @@ Theorem import_segment (LocalExit : SelectCall.local_exit result) s u pc f st la
   let pop := import_pop args in let lines := SelectMixedCaller.invoke rc ws (target n sig) in
   let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
   let moves := (release pop ++ rfast_result rc Registers (channels_of d))%list in let last := (resume + List.length moves)%nat in
-  SelectRuntime.honest w rt -> SelectImport.open_links OutsideStep w table rt _ a md ge c ->
+  SelectRuntime.honest w rt -> SelectLibrary.open_links OutsideStep w table rt _ a md ge c ->
   amd64_reaches a c pc u ->
   inv w md os a ge c initial pc u -> active_frame w md os a c s initial u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->

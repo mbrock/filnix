@@ -7,6 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Layout Plan Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Amd64Compiled Amd64AuditCompiler
   Gimso SelectRep SelectRuntime SelectImport SelectFamilies SelectBodyClosed.
+From Backend Require SelectLibrary.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -55,14 +56,15 @@ Proof.
     repeat destruct At as [Eq|At]; try contradiction; try discriminate. now injection Eq as _ <- _.
 Qed.
 
-Example linked : variadic_site used target consume /\ links OpenIR.E_safe model (fun _ => None) rt code a used ge /\
+Example linked : variadic_site used target consume /\ SelectLibrary.links OpenIR.E_safe model (fun _ => None) rt code a used ge /\
   memory_safe OpenIR.E_safe (honest model) (ready model) FileCall.owned
-    (links OpenIR.E_safe model (fun _ => None)) (sites model) used code.
+    (SelectLibrary.links OpenIR.E_safe model (fun _ => None)) (sites model) used code.
 Proof.
   split.
   { split; [reflexivity|]. split; [reflexivity|]. do 4 eexists. split; [now left|].
     split; [now left|]. now left. }
   split; [|exact (pass_safe model (fun _ => None))].
+  apply SelectLibrary.fast_links.
   split; [split; [discriminate|]|].
   - intros n f b d args [_ [Missing _]] F B At. rewrite (named _ _ _ _ _ F B At) in Missing. discriminate.
   - split; [apply unresolved; reflexivity|]. split; [split; intro Bad; discriminate|]. split.

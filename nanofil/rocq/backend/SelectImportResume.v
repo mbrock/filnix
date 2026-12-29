@@ -52,7 +52,7 @@ Theorem resume_import l site xs o m t entry parent pl rc ls K ro arrays dest k p
   SelectRuntime.typed (projection md (waiting_calls l site) (frame_link rc parent :: ls) base entry) w K m ro t ->
   SelectFramed.retained_world w md c m t K ro arrays -> SelectRuntime.origin_links w rt ->
   SelectMap.mapped_slots w base K m t -> SelectRuntime.lock_state w (bytes t) (tls base) = SelectRuntime.released ->
-  FileCall.registers K ro m (type_of rc dest) k t o ->
+  caller_registers m t K ro (type_of rc dest) k o ->
   (forall p, o = Ret (WPtr p) -> SelectRuntime.home_lower w K m ro t (get_reg S64 RCX t) (ptr_cap p)) ->
   exists st, let next := resume_at l site m st in
     open_lstep OutsideStep ge lo l next /\ open_reached LinkedIR.E_boundary md ge c next /\ open_replay LinkedIR.E_boundary md ge c next /\
@@ -73,7 +73,7 @@ Proof.
     rewrite Eq in Class,At. exact (SelectInv.slots _ _ _ _ _ _ _ _ State pl rc d kind off Plan Ctx Class At). }
   pose proof (LinkedIR.packet_ok _ _ _ _ (proj2 Safe (conj (proj1 Replay) (proj1 (proj2 Replay))))) as Packet.
   destruct (bind_packet (LinkedIR.accepted OutsideStep) md ge l site xs m t Site Args o c parent pl rc dest K ro k Safe V Member Plan Ctx
-    (bounds_at _ _ _ _ _ _ _ _ State) Body Slots Home Res Packet (or_introl Regs)) as (st & Move & Pending).
+    (bounds_at _ _ _ _ _ _ _ _ State) Body Slots Home Res Packet Regs) as (st & Move & Pending).
   destruct (open_replay_import _ _ _ _ _ _ _ _ _ _ V PlainOK Reads Env Ready Replay Move Safe) as (Actual & Step & After).
   set (next := resume_at l site m st) in *.
   pose proof (import_cut _ _ _ _ _ _ site st m Program Ready Reach (proj2 (site_instruction _ _ _ Site))) as Empty. fold next in Empty.

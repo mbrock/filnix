@@ -51,38 +51,45 @@ Proof.
 Qed.
 
 Theorem resume_delivery {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site b xs o m u entry parent before
-    pl rc ls K ro arrays dest k pc v :
+    pl rc ls K ro arrays dest k pc v y (loan : Z -> Prop) K' ro' arrays' :
   let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place (layout_of md) f in
   let inner := SelectImport.invoke b xs (lc_mem l) u k in let child := call_machine inner in
   let links := frame_link rc parent :: ls in let F := import_context md c l site b k child links K ro arrays in
   let pop := import_pop (site_args site) in
+  let D := SelectStubRoots.snapshot md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w) loan in
+  let W := SelectRuntime.rebind w D in
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   frame_ready l -> local_objects (lf_fn (lc_frame l)) = [] -> external_site ge (config_of (layout_of md) l) site ->
   map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs -> LinkedIR.accepted OutsideStep ge site xs (lc_mem l) o m ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> frame_link rc parent <> 0 -> home_of pm rc dest ->
-  site_result site = binding_of rc dest -> fn_ret (callee b) = type_of rc dest ->
+  site_result site = binding_of rc dest ->
   active_frame w md os a c parent l before -> backed c before ->
   suspended md base (lc_callers l) parent before ls rc entry entry ->
   stack entry + 8 + pop = get_reg S64 RBP entry - depth rc -> 0 <= pop <= stack_slack - 16 ->
   thunk_saves entry child -> tls child = tls base -> top_link base child = top_link entry entry ->
   chain md base (waiting_calls l site) entry child links -> length (lc_callers l) = length ls ->
   retained_on w md c l child K ro arrays -> SelectRuntime.origin_links w rt ->
-  (forall x, stack entry - 24 <= x < stack base + 8 -> ~ lent inner x) ->
-  SelectFramedSafety.valid_context w F inner -> SelectFramedSafety.delivered_open_with OutsideStep F (SelectRuntime.rebind w
-    (SelectFramedSafety.suspend md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w)))
-    (environment b) inner k v o m ->
-  saved_words entry v /\ back_at (result:=result) w md os a ge c parent rc dest pop pc l site (unwind entry v).
+  (forall x, stack entry - 24 <= x < stack base + 8 -> ~ loan x) ->
+  SelectFramedSafety.valid_context w F inner ->
+  bytes y = bytes v -> mapped y = mapped v -> get_reg S64 RBP y = get_reg S64 RBP child ->
+  (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) y = get_reg S64 (home_register r) child) ->
+  top_link child v = top_link child child -> callers_linked W base child v ->
+  caller_registers m y K' ro' (type_of rc dest) k o ->
+  (forall p, o = Ret (WPtr p) -> SelectRuntime.home_lower W K' m ro' y (get_reg S64 RCX y) (ptr_cap p)) ->
+  SelectContext.retained W base m v K' ro' arrays' -> SelectRuntime.lock_state W (bytes v) (tls base) = SelectRuntime.released ->
+  backed c v -> SelectRuntime.word_at v (tls base) = limit base ->
+  SelectFramedSafety.returned_slots W F inner v K' m -> holds D W inner m v K' ro' arrays' ->
+  saved_words entry y /\ back_at (result:=result) w md os a ge c parent rc dest pop pc l site (unwind entry y).
 Proof.
-  intros base lf f pm inner child links F pop Program Ready Reach Replay Control Objects Site Args Safe Plan Ctx Framed NZ Home Res Ret
-    State Map Suspended SP Room Saves TLS Head Chain Size Prior Origins Away Context
-    (fr & fuel & ir & K' & ro' & arrays' & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & BP & Regs & Top) &
-      Child & (Words & Root) & Heap & Lock & Back & Limit & [[Shape Slots] More] & Held).
+  intros base lf f pm inner child links F pop D W Program Ready Reach Replay Control Objects Site Args Safe Plan Ctx Framed NZ Home Res
+    State Map Suspended SP Room Saves TLS Head Chain Size Prior Origins Away Context BY MY BP Regs Top
+    Child Words Root Heap Lock Back Limit [[Shape Slots] More] Held.
   pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix. rewrite <- Head in Prefix.
   replace (top_link base child) with (top_link child child) in Prefix by (unfold top_link; now rewrite TLS).
   pose proof Saves as (_ & Low & _). pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as Hi.
   pose proof (older_holds w md c inner (waiting_calls l site) ls (frame_link rc parent) v _ _ _ _ _ _ _ _
-    (lent inner) Ready ltac:(change (stack child <= stack base); lia) (metadata_at _ _ _ _ _ _ _ _ Prior)
+    loan Ready ltac:(change (stack child <= stack base); lia) (metadata_at _ _ _ _ _ _ _ _ Prior)
     (outside_at _ _ _ _ _ _ _ _ Prior) Prefix Held) as Old.
   destruct Held as [Private Typed _ Survive]. fold child in BP,Regs,Top,Child,Private.
   assert (Scan : SelectMap.mapped_slots w base K' m v).
@@ -97,11 +104,11 @@ Proof.
     unfold top_link in Top |- *. rewrite TLS in Top at 1. exact Top. }
   assert (Same : forall x, stack entry - 24 <= x < stack base + 8 -> bytes v x = bytes child x /\ mapped v x = mapped child x).
   { intros x X. apply Private. right. split; [change (stack child + 8 <= x < stack base + 8); lia|now apply Away]. }
-  split; [apply (saved_after _ _ _ Saves BP); intros; apply Same; lia|].
+  split; [apply (saved_after _ _ _ Saves BP); intros; rewrite BY,MY; apply Same; lia|].
   unfold back_at. match goal with |- fragment _ _ _ _ _ ?post _ _ _ _ => set (done := post) end.
   rewrite <- (app_nil_r (release pop)).
   apply release_step; [exact Room|]. intro h. split; [reflexivity|]. split; [reflexivity|].
-  set (t := released pop h (unwind entry v)).
+  set (t := released pop h (unwind entry y)).
   destruct (unwind_saved _ _ _ Saves Regs) as (Base & Kept & Stack).
   assert (Floor : 0 <= get_reg S64 RBP entry - depth rc < size_modulus S64).
   { destruct (here _ _ _ _ _ _ _ _ State) as (q & r & A & B & Body).
@@ -111,8 +118,8 @@ Proof.
     destruct (body_frame _ _ _ _ _ Body) as (Frame & At & _).
     rewrite Base',Frame. unfold at_slot in At. rewrite <- At. apply get_reg_range. }
   pose proof (released_floor _ h _ _ _ (proj1 Room) Stack SP Floor) as Finished. fold t in Finished.
-  assert (Image : bytes t = bytes v /\ mapped t = mapped v /\ forall r, r <> RSP -> get_reg S64 r t = get_reg S64 r (unwind entry v)).
-  { unfold t. rewrite released_bytes,released_map. split; [reflexivity|]. split; [reflexivity|]. intros. now apply released_reg. }
+  assert (Image : bytes t = bytes v /\ mapped t = mapped v /\ forall r, r <> RSP -> get_reg S64 r t = get_reg S64 r (unwind entry y)).
+  { unfold t. rewrite released_bytes,released_map. split; [exact BY|]. split; [exact MY|]. intros. now apply released_reg. }
   destruct Image as (B & M & Read).
   assert (Frame : get_reg S64 RBP t = get_reg S64 RBP entry) by (now rewrite Read by discriminate).
   assert (Saved : forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) t = get_reg S64 (home_register r) entry).
@@ -146,19 +153,22 @@ Proof.
       - exact (proj2 (SelectRebind.apart_same w _ _ _ _ _ _) Apart).
       - exact (proj2 (SelectRebind.rules_same w _ _ _ _ _ _) Shadows). }
     exists last. split; [reflexivity|exact (retained_change _ _ _ _ _ t _ _ _ Ready World M Change)].
-  - unfold FileCall.returned_words in Words. change (call_function inner) with (callee b) in Words.
-    rewrite Ret in Words.
-    destruct dest as [dest|p d|x y]; cbn [type_of] in Words |- *; [| |exact (False_rect _ Home)].
-    2: { assert (X : xmm_bits t = xmm_bits v) by (unfold t,released; destruct (pop >? 0); reflexivity).
+  - destruct Words as [Words|[Width [Clear Value]]].
+    2: { right. split; [exact Width|]. split; [now rewrite Read by discriminate|].
+         rewrite Value. unfold t. now rewrite released_reg by discriminate. }
+    left.
+    destruct dest as [dest|p d|x z]; cbn [type_of] in Words |- *; [| |exact (False_rect _ Home)].
+    2: { assert (X : xmm_bits t = xmm_bits y) by (unfold t,released; destruct (pop >? 0); reflexivity).
          destruct p,o as [[x| | ]| | | | | | | |]; try contradiction; cbn [FileCall.registers SelectLanes.floating];
            rewrite X,Read by discriminate; exact Words. }
-    assert (Normal : exit_registers K' ro' m (Returned k) v o).
+    assert (Normal : exit_registers K' ro' m (Returned k) y o).
     { destruct dest as [[d|]|d]; cbn [result_type destination_type] in Words; try destruct (temp_is_w rc d); exact Words. }
     assert (After : exit_registers K' ro' m (Returned k) t o).
     { destruct o as [[x|p|q z]| | | | | | | |]; cbn [exit_registers]; repeat rewrite Read by discriminate; try exact Normal.
       destruct Normal as (Clear & Addr & _). split; [exact Clear|]. split; [exact Addr|].
-      refine (proj1 (home_evidence w K' m ro' t (get_reg S64 RCX v) (ptr_cap p) _)).
-      eapply home_change; [exact Root|reflexivity|auto|auto|exact Meta]. }
+      refine (proj1 (home_evidence w K' m ro' t (get_reg S64 RCX y) (ptr_cap p) _)).
+      eapply home_change; [exact (Root p eq_refl)|reflexivity|auto|auto|]. intros i _. now rewrite B,M,BY,MY. }
     destruct dest as [[d|]|d]; cbn [result_type destination_type]; try destruct (temp_is_w rc d); exact After.
-  - intros p Eq. subst o. rewrite Read by discriminate. eapply home_change; [exact Root|reflexivity|auto|auto|exact Meta].
+  - intros p Eq. rewrite Read by discriminate. eapply home_change; [exact (Root p Eq)|reflexivity|auto|auto|].
+    intros i _. now rewrite B,M,BY,MY.
 Qed.

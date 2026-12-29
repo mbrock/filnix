@@ -29,7 +29,7 @@ From Backend Require SelectBinaryFloat SelectSign SelectParity.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
 From Backend Require SelectAllocForm SelectAllocRun SelectOutermost SelectWideReturn SelectNumericReturn SelectPointerLane SelectLifetime.
 From Backend Require SelectCursorForm SelectSnapshot SelectConsume.
-From Backend Require SelectBodyEntry SelectBodyShim SelectNamedTarget SelectNamedSpan SelectNamedRun SelectLibrarySpan.
+From Backend Require SelectBodyEntry SelectBodyShim SelectNamedTarget SelectNamedSpan SelectNamedRun SelectLibrarySpan SelectLibrary SelectLibraryRun.
 From Backend Require SelectLaneReturn SelectLongReturn.
 From Backend Require SelectDataFrame SelectDataExit SelectDataRun SelectExternal SelectPanic.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect SelectReservation SelectImportLane.
@@ -2932,7 +2932,7 @@ Hypothesis Checks : SelectScope.all_on family md scope = true.
 
 Theorem thunk_run table builtin variadic : SelectRuntime.honest w rt -> forall x c l pc u,
   SelectScope.outgoing md scope (fn x) ->
-  SelectImport.open_links OutsideStep w table rt _ a md ge c ->
+  SelectLibrary.open_links OutsideStep w table rt _ a md ge c ->
   thunk_family builtin variadic md x = true -> site os md x l pc -> cuts os md pc = true -> amd64_reaches a c pc u ->
   inv w md os a ge c l pc u -> segment FileCall.owned (SelectFileExit.file_result OutsideStep w ge) a hs ge lo
     (cuts os md) (rep os md (inv w md os a ge)) c false l pc u.
@@ -3024,9 +3024,12 @@ Proof.
   destruct Check as [[Eq Thunk] Generic]. subst actual.
   destruct (SelectOutsideForm.thunk_spec _ _ _ _ _ Thunk) as (Getter & entry & exit & Target & NoEntry & Out & Setup & Fast & End).
   destruct (SelectStubGetter.external_spec _ _ _ _ Getter) as (_ & NoGetter & Direct & Alias & Get & Data).
-  assert (Route : SelectImportRun.dispatch md table name args d res /\ exists addr, SelectRuntime.fast_object w name = Some (sig,addr)).
+  assert (Route : (SelectImportRun.dispatch md table name args d res /\ exists addr, SelectRuntime.fast_object w name = Some (sig,addr)) \/
+    (SelectRuntime.outside_name md name /\ SelectRuntime.fast_object w name = None /\
+     SelectLibrarySpan.check os md name sig args rc d = true /\ SelectLibrary.generic_capable res args = true /\
+     exists binding, table name = Some binding /\ fn_ret (SelectImport.callee binding) = Abi.result_ret res)).
   { destruct builtin.
-    - destruct d as [[[dst|]|dst]|p dst| ],args as [|[cls src] tail]; try discriminate.
+    - left. destruct d as [[[dst|]|dst]|p dst| ],args as [|[cls src] tail]; try discriminate.
       destruct cls,tail; try discriminate. apply andb_true_iff in Kind as [Name Arg]. apply term_eqb_eq in Name. subst name.
       assert (Required : SelectFree.required md).
       { split; [exact Direct|]. split; [exact Alias|]. split; [exact Get|]. split; [exact Data|].
@@ -3036,15 +3039,30 @@ Proof.
       change (Some 1065 = Some sig) in Sig. injection Sig as <-. now exists addr.
     - apply negb_true_iff in Kind. assert (External : SelectRuntime.outside_name md name).
       { split; [exists (fn x),b,res,args; auto|]. auto 6. }
-      destruct (proj2 (proj1 Link) name _ _ res args External Member InBlock InCall) as (binding & actual & addr & Row & Signature & Object & Ret & Params & _).
-      rewrite Sig in Signature. injection Signature as <-. split; [left; now exists binding|now exists addr]. }
-  destruct Route as [Route [addr Object]].
+      destruct (proj2 (proj1 Link) name _ _ res args External Member InBlock InCall) as (binding & actual & Row & Signature & Ret & Route).
+      rewrite Sig in Signature. injection Signature as <-.
+      destruct (SelectRuntime.fast_object w name) as [[tag addr]|] eqn:Object.
+      + destruct Route as (<- & Params & _). left. split; [left; now exists binding|now exists addr].
+      + right. split; [exact External|]. split; [reflexivity|]. split; [exact Generic|]. split; [exact (proj2 Route)|now exists binding]. }
   destruct (scalar_resume os md x rc false target _ d q (Abi.fast_args args) _ (mixed_free rc (Abi.fast_args args) _) Slot Target Code) as [Len Returns].
   fold target in NoEntry. rewrite NoEntry in Returns. fold (SelectMixedCaller.invoke rc (Abi.fast_args args) target) invoke in Len.
   rewrite Code in Placed. destruct (SelectRoutes.placed_split _ _ _ _ Placed) as [Here Moves].
   pose proof (straight _ _ X Code Returns) as Quiet. rewrite length_app in Quiet.
   destruct (call_successor os md x ord eb b pre group post off op X List Act B E Align Prefix Pick Real) as [Done Next].
   rewrite <- Rest in Next. unfold finish in Done,Next. rewrite Code,length_app,Nat.add_assoc in Done,Next.
+  destruct Route as [[Route [addr Object]]|(External & Object & Span & Eligible & binding & Row & Ret)].
+  2: { destruct (proj1 (proj1 Link) name binding Row) as (_ & Find & Global & Free & _ & _ & _ & Header).
+       rewrite Object in Header. destruct Header as (obj & addr & Pin & Words & Entry).
+       refine (SelectLibraryRun.library_segment w md os a ge hs table c (SelectFileExit.local_result OutsideStep w ge)
+         s u (start os x) (fn x) st (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name sig args xs zs
+         binding obj addr Honest (proj2 (proj1 (proj2 Link))) Unique Machine Inv State Neg Skip Member Older Plan Ctx
+         Linked Depth Objects Home Given (ex_intro _ b (conj InBlock InCall)) Row External Find Global Free Ret Sig Object
+         Pin Words Entry NoGetter Eligible Span Len Here _ _ _ _).
+       - intros; apply Quiet; lia.
+       - rewrite Len. split; [exact Moves|]. intros j J. apply Quiet. unfold SelectImportPacket.import_pop in J.
+         unfold SelectCall.continuation in Len. lia.
+       - now rewrite Len.
+       - rewrite Len. intros; apply Next; reflexivity. }
   refine (SelectImportRun.import_segment w md os a ge hs table c (SelectFileExit.local_result OutsideStep w ge) s u (start os x) (fn x) st (b_label b) lead rest (b_jump b) cs m fuel
     (lowered x) rc d name sig args xs zs addr entry exit Honest Link Machine Inv State Neg Skip Member Older Plan Ctx Linked Depth Objects Home Room Given
     Route Sig Object NoGetter Target Setup Fast Out End Len Here _ _ _ _).
@@ -3892,7 +3910,7 @@ Theorem simulation table s (admit : Syntax.module -> function_call -> Prop) (tar
   SelectScope.closed_calls md s = true -> SelectScope.all_on family md s = true ->
   SelectScope.confined OutsideStep md ge (admit md) s ->
   (forall c why v o m, SelectFileExit.file_result OutsideStep w ge c why v o m -> target c why v o m) -> plain_module md -> no_dropped_reads md -> environment_of md rt ge -> SelectRuntime.honest w rt ->
-  (forall c, admit md c -> SelectRuntime.ready w md c /\ s (call_function c) = true /\ SelectImport.open_links OutsideStep w table rt _ a md ge c) ->
+  (forall c, admit md c -> SelectRuntime.ready w md c /\ s (call_function c) = true /\ SelectLibrary.open_links OutsideStep w table rt _ a md ge c) ->
   family_sound (OutsideStep:=OutsideStep) family admit FileCall.owned target
     (fun _ _ addr program c => SelectRuntime.sites_for w program c addr) md os a hs ge (tracking OutsideStep md ge (admit md) settled).
 Proof.
@@ -4018,7 +4036,7 @@ Context (OutsideStep : OpenIR.effect).
 Lemma sound_for w table md (admit : Syntax.module -> function_call -> Prop) (target : FileCall.exit_contract)
     (links : forall rt code, addresses rt code -> Syntax.module -> genv -> Prop) :
   (forall rt code (a : addresses rt code) ge, links rt code a md ge ->
-    (forall c, admit md c -> SelectRuntime.ready w md c /\ SelectImport.open_links OutsideStep w table rt code a md ge c) /\
+    (forall c, admit md c -> SelectRuntime.ready w md c /\ SelectLibrary.open_links OutsideStep w table rt code a md ge c) /\
     forall c why v o m, SelectFileExit.file_result OutsideStep w ge c why v o m -> target c why v o m) ->
   SelectDriver.sound (OutsideStep:=OutsideStep) family (SelectRuntime.honest w) admit
     FileCall.owned target links (sites w) md.
@@ -4038,9 +4056,9 @@ Proof.
 Qed.
 
 Theorem sound w table md : SelectDriver.sound family (SelectRuntime.honest w) (SelectRuntime.ready w)
-  FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) (SelectImport.links OutsideStep w table) (sites w) md.
+  FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) (SelectLibrary.links OutsideStep w table) (sites w) md.
 Proof.
-  apply (sound_for w table). intros rt code a ge Link. split; [intros c Ready; split; [exact Ready|now apply SelectImport.open_closed]|].
+  apply (sound_for w table). intros rt code a ge Link. split; [intros c Ready; split; [exact Ready|now apply SelectLibrary.open_closed]|].
   intros c why v o m [Result _]. exact Result.
 Qed.
 
@@ -4049,7 +4067,7 @@ Qed.
     imports as the caller. *)
 Definition at_entry_call w origin md c := SelectRuntime.ready w md c /\ c = origin.
 Definition linked_at w table ge origin rt code (a : addresses rt code) md env :=
-  env = ge /\ SelectImport.open_links OutsideStep w table rt code a md env origin.
+  env = ge /\ SelectLibrary.open_links OutsideStep w table rt code a md env origin.
 
 Theorem file_outcomes w table ge origin md code : validated md -> covered family md -> compiles_to_amd64 md code ->
   preserves_outcomes OutsideStep (SelectRuntime.honest w) (at_entry_call w origin) (SelectFileExit.file_result OutsideStep w ge)
@@ -4063,7 +4081,7 @@ Proof.
 Qed.
 
 Theorem safe w table md code : validated md -> covered family md -> compiles_to_amd64 md code ->
-  memory_safe OutsideStep (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned (SelectImport.links OutsideStep w table) (sites w) md code.
+  memory_safe OutsideStep (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned (SelectLibrary.links OutsideStep w table) (sites w) md code.
 Proof.
   exact (SelectDriver.safe _ _ _ _ _ _ _ (sound w table) md code).
 Qed.
@@ -4072,10 +4090,10 @@ Qed.
     the lower that the caller's table assigns to that same function. *)
 Theorem outcomes w table md code : validated md -> covered family md -> compiles_to_amd64 md code ->
   preserves_outcomes OutsideStep (SelectRuntime.honest w) (SelectRuntime.ready w) (FileCall.result (SelectRuntime.function_lower w))
-    (SelectImport.links OutsideStep w table) (sites w) md code.
+    (SelectLibrary.links OutsideStep w table) (sites w) md code.
 Proof.
   exact (partial_correctness OutsideStep (covered family) (SelectRuntime.honest w) (SelectRuntime.ready w)
-    FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) (SelectImport.links OutsideStep w table) (sites w)
+    FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) (SelectLibrary.links OutsideStep w table) (sites w)
     (fun _ H => conj (proj1 H) (proj1 (proj2 H)))
     (fun program => driver _ _ _ _ _ _ _ program (sound w table program)) md code).
 Qed.
@@ -4089,7 +4107,7 @@ Proof. intros (s & _ & Plain & Reads & _). now split. Qed.
 
 Lemma selection_entry w table md code rt (a : line_addresses rt code) hs ge f :
   validated md -> In (IFunc f) md -> covered_at md f -> compiles_to_amd64 md code ->
-  environment_of md rt ge -> SelectRuntime.honest w rt -> SelectImport.links OutsideStep w table rt code a md ge ->
+  environment_of md rt ge -> SelectRuntime.honest w rt -> SelectLibrary.links OutsideStep w table rt code a md ge ->
   inhabited (SelectFile.selected (OutsideStep:=OutsideStep) (fun c => from_entry (SelectRuntime.ready w) f md c /\
     returns_outside a c /\ sites w rt code a md c) FileCall.owned (FileCall.result (SelectRuntime.function_lower w))
     a hs ge (layout_of md)).
@@ -4107,26 +4125,26 @@ Proof.
         (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Start
         (SelectTyped.typed_call w md Valid ge c fuel init first Base Ready Neg Start) l Reach).
     + intros c why v o m [Result _]. exact Result.
-    + intros c [Ready Eq]. split; [exact Ready|]. split; [now rewrite Eq|now apply SelectImport.open_closed].
+    + intros c [Ready Eq]. split; [exact Ready|]. split; [now rewrite Eq|now apply SelectLibrary.open_closed].
   - intros x c l pc u Site [_ [Allowed Path]]. exact (checked_site _ _ _ _ _ _ _ _ _ Checks Bound Allowed Path Site).
 Qed.
 
 Theorem safe_entry w table md code f : validated md -> In (IFunc f) md -> covered_at md f ->
   compiles_to_amd64 md code -> memory_safe OutsideStep (SelectRuntime.honest w)
-    (from_entry (SelectRuntime.ready w) f) FileCall.owned (SelectImport.links OutsideStep w table) (sites w) md code.
+    (from_entry (SelectRuntime.ready w) f) FileCall.owned (SelectLibrary.links OutsideStep w table) (sites w) md code.
 Proof.
   exact (GIMSO_entry OutsideStep covered_at (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
-    (FileCall.result (SelectRuntime.function_lower w)) (SelectImport.links OutsideStep w table) (sites w)
+    (FileCall.result (SelectRuntime.function_lower w)) (SelectLibrary.links OutsideStep w table) (sites w)
     entry_allocates (selection_entry w table) md code f).
 Qed.
 
 Theorem outcomes_entry w table md code f : validated md -> In (IFunc f) md -> covered_at md f ->
   compiles_to_amd64 md code -> preserves_outcomes OutsideStep (SelectRuntime.honest w)
     (from_entry (SelectRuntime.ready w) f) (FileCall.result (SelectRuntime.function_lower w))
-    (SelectImport.links OutsideStep w table) (sites w) md code.
+    (SelectLibrary.links OutsideStep w table) (sites w) md code.
 Proof.
   exact (partial_correctness_entry OutsideStep covered_at (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
-    (FileCall.result (SelectRuntime.function_lower w)) (SelectImport.links OutsideStep w table) (sites w)
+    (FileCall.result (SelectRuntime.function_lower w)) (SelectLibrary.links OutsideStep w table) (sites w)
     entry_allocates (selection_entry w table) md code f).
 Qed.
 End Application.
@@ -4146,7 +4164,7 @@ Corollary safe_all w md code : (forall n, ~ SelectRuntime.outside_name md n) /\ 
   validated md -> covered family md -> compiles_to_amd64 md code -> closed_safe w md code.
 Proof.
   intros Closed V C B rt a ge c pc u Honest Env _ (Member & [Ready All] & Outside) _.
-  exact (safe OpenIR.E_safe w _ md code V C B rt a ge c pc u Honest Env (SelectImport.no_imports OpenIR.E_safe _ _ _ _ _ _ Closed)
+  exact (safe OpenIR.E_safe w _ md code V C B rt a ge c pc u Honest Env (SelectLibrary.no_imports OpenIR.E_safe _ _ _ _ _ _ Closed)
     (conj Member (conj Ready Outside)) (All rt code a)).
 Qed.
 
@@ -4155,7 +4173,7 @@ Corollary outcomes_all w md code : (forall n, ~ SelectRuntime.outside_name md n)
   validated md -> covered family md -> compiles_to_amd64 md code -> closed_outcomes w md code.
 Proof.
   intros Closed V C B rt a ge c why u Honest Env _ (Member & [Ready All] & Outside) _.
-  exact (outcomes OpenIR.E_safe w _ md code V C B rt a ge c why u Honest Env (SelectImport.no_imports OpenIR.E_safe _ _ _ _ _ _ Closed)
+  exact (outcomes OpenIR.E_safe w _ md code V C B rt a ge c why u Honest Env (SelectLibrary.no_imports OpenIR.E_safe _ _ _ _ _ _ Closed)
     (conj Member (conj Ready Outside)) (All rt code a)).
 Qed.
 

@@ -3,7 +3,7 @@
 From Stdlib Require Import List String Bool ZArith.
 From Nanofil Require Import Term Syntax IRNotation.
 From Backend Require Import Regs Amd64Compiled Amd64AuditCompiler Gimso SelectRep SelectDriver SelectFamilies.
-From Backend Require SelectImport SelectRuntime.
+From Backend Require SelectLibrary SelectRuntime.
 Import ListNotations.
 Local Open Scope string_scope.
 Module Source.
@@ -21,7 +21,7 @@ Proof. vm_compute. now repeat split. Qed.
     function the pointer names or whether the check will succeed. *)
 Example parameter_safe : validated Source.md /\ exists lines, compiles_to_amd64 Source.md lines /\
   forall w imports, memory_safe OpenIR.E_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
-    (SelectImport.links OpenIR.E_safe w imports) (SelectFamilies.sites w) Source.md lines.
+    (SelectLibrary.links OpenIR.E_safe w imports) (SelectFamilies.sites w) Source.md lines.
 Proof.
   assert (V : validated Source.md) by (vm_compute; reflexivity).
   assert (Covered : covered family Source.md).

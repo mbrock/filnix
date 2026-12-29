@@ -7,7 +7,7 @@ From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
 From Backend Require Import Amd64Word Amd64Machine Amd64File Gimso SelectTerms SelectRep SelectRuntime
   SelectContext SelectImport SelectCrossEntry SelectCrossProtect SelectCrossExit SelectCrossEdge.
-From Backend Require LinkedIR LinkedRows SelectFree.
+From Backend Require LinkedIR LinkedRows SelectFree SelectLibrary.
 Local Open Scope Z_scope.
 
 Definition admitted w A c := honest w (rt A) /\ ready_at_link w (program A) c (addr A) /\ returns_outside (addr A) c.
@@ -76,14 +76,15 @@ Theorem linked_imports_at : (forall i, good (files i)) ->
   (forall i, needs_dynamic (program (files i)) = false) ->
   LinkedRows.environments L -> separated_code -> routing ->
   forall i D origin, let A := files i in let w := rebind base D in
-    admitted w A origin -> open_links (LinkedIR.E_link L) w (table A) (rt A) (code A) (addr A) (program A) (env A) origin.
+    admitted w A origin -> SelectLibrary.open_links (LinkedIR.E_link L) w (table A) (rt A) (code A) (addr A) (program A) (env A) origin.
 Proof.
   intros Good Static Envs Apart Route i D origin.
   remember (Z.to_nat (stack (call_machine origin))) as n eqn:Height.
   revert i D origin Height. induction n using lt_wf_ind. intros i D origin Height A w Start.
   destruct (Route i D origin Start) as (Imports & Free & Variadic & Space & Overflow & Cases).
-  split; [exact Imports|]. split.
+  split; [exact (SelectLibrary.fast_table _ _ _ _ _ Imports)|]. split.
   2: { split; [|exact (conj Free Variadic)]. split; intro Required; unfold A in Required; rewrite (Static i) in Required; discriminate. }
+  split; [|exact (SelectLibrary.fast_library _ _ _ _ _ _ _ Imports)].
   intros site b xs m pc u F thread D' Offer k c Reg.
   assert (Ask : ask w A origin site b xs m pc u F thread D') by now split.
   destruct (Cases _ _ _ _ _ _ _ _ _ Ask) as [(j & Ne & _ & _ & Target & Entry & Runtime & Sites & Dispatch)|(_ & _ & Library)];

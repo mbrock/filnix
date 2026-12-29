@@ -120,9 +120,18 @@ Proof.
   { rewrite Ret,Res. destruct dest as [[[d|]|d]|p d|x y]; reflexivity. }
   assert (Size : List.length (lc_callers l) = List.length ls).
   { pose proof (Forall2_length All) as Eq. unfold waiting_calls,links in Eq. now injection Eq. }
-  destruct (resume_delivery (result:=result) w md os a ge c l site b xs o m u entry parent before pl rc ls K ro arrays dest k resume v
-    Program Ready Reach Replay Control Objects Site (SelectMixed.mixed_values _ _ _ _ _ _ _ _ _ Given) Safe Plan Ctx Framed NZ Home Res ReturnType
-    State Map Suspended SP Room Saves TLS Top Chain Size Heap Origins Away Valid Delivery) as [Saved Done].
+  destruct Delivery as (fr & fuel & ir & K' & ro' & arrays' & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & BP & Regs & Head) &
+      Child & (Words & Root) & New & Lock' & Back' & Limit' & Slots & Held).
+  change (FileCall.returned_words K' ro' m inner k v o) in Words.
+  unfold FileCall.returned_words in Words. change (call_function inner) with (callee b) in Words.
+  rewrite ReturnType in Words.
+  assert (Result : FileCall.registers K' ro' m (type_of rc dest) k v o).
+  { destruct dest as [[[d|]|d]|p d|x y]; cbn [type_of result_type destination_type] in Words |- *;
+      try destruct (temp_is_w rc d); exact Words. }
+  destruct (resume_delivery (result:=result) w md os a ge c l site b xs o m u entry parent before pl rc ls K ro arrays dest k resume
+    v v (lent inner) K' ro' arrays' Program Ready Reach Replay Control Objects Site (SelectMixed.mixed_values _ _ _ _ _ _ _ _ _ Given)
+    Safe Plan Ctx Framed NZ Home Res State Map Suspended SP Room Saves TLS Top Chain Size Heap Origins Away Valid
+    eq_refl eq_refl BP Regs Head Child (or_introl Result) ltac:(intros p Eq; subst o; exact Root) New Lock' Back' Limit' Slots Held) as [Saved Done].
   exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
   apply jump_line with (last:=l); [now exists exit|apply rt_refl|]. split; [reflexivity|]. split; [reflexivity|].
   pose proof (get_reg_range S64 RSP child) as Nonneg. fold (stack child) in Nonneg.
