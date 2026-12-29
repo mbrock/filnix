@@ -1423,23 +1423,19 @@ Proof.
   - destruct t as [dst|dst].
     2: { pose proof Moves as Check. unfold SelectPollStep.accepts_edge in Check.
       destruct (find_block _ _) as [target|] eqn:Found; [|discriminate].
-      destruct (redge_moves _ _ _ _) eqn:Empty; [|discriminate].
       destruct (SelectPhi.target_site os md Unique x dst target X Listed Found) as (j & _ & _ & Label & _).
       exists j. split; [exact Label|]. intros st locals cs m fuel v entry Neg Objects Local Bytes0 Point State Effect.
-      assert (Code : redge_moves (context x) (eb_label eb) (Poll dst) tag = rpollcheck (rc_cx (context x)) (eb_label eb) tag).
-      { unfold redge_moves in *. cbn [edge_label] in *. rewrite app_nil_r in Empty. now rewrite Empty. }
-      rewrite Code. split; [exact Label|]. split.
-      { unfold rpollcheck,slot_load,with_slot. destruct (slot _ _); discriminate. }
+      assert (Positive : (0 < List.length (redge_moves (context x) (eb_label eb) (Poll dst) tag))%nat).
+      { rewrite SelectPollWindow.poll_lines. unfold rpollcheck. rewrite !length_app. cbn [List.length app]. lia. }
+      split; [exact Label|]. split; [intro Nil; rewrite Nil in Positive; now elim (Nat.lt_irrefl 0%nat)|].
       intros k skip Begin Taken Here Bound Machine. exists entry. split; [apply rt_refl|].
-      assert (Positive : (0 < List.length (rpollcheck (rc_cx (context x)) (eb_label eb) tag))%nat).
-      { unfold rpollcheck. rewrite length_app. cbn [List.length app]. lia. }
       rewrite (Inside k ltac:(destruct skip; lia)).
       refine (SelectPollRun.poll_run w md os a ge hs x c s0 v k (eb_label eb) tag dst st locals cs
         (Enter dst (Some (eb_label eb))) m fuel Program Honest Built Unique X Listed Moves _ (fun which => origin_address x which X)
         Neg Objects ltac:(discriminate) (rt_refl _ _ _) Ready Outside Origin (Reached entry (local_run _ _ _ _ _ Local)) Machine _
         (keep_frame _ _ _ _ _ _ _ _ _ _ Ready CurrentFrame State Effect) _).
-      - intros dstpc d _ Slot Target. exact (SelectPollWindow.arm_window os md a ge hs Unique (context x) (eb_label eb) tag dst
-          dstpc d c _ base stop k skip Slot Target Inside Begin (fun E => Fall _ Target (Taken E)) Here Bound).
+      - intros dstpc d Slot Target. exact (SelectPollWindow.arm_window os md a ge hs Unique (context x) (eb_label eb) tag dst
+          dstpc d c _ base stop k skip Slot Target Inside (Nat.lt_le_incl _ _ Begin) (fun E => Fall _ Target (Taken E)) Here Bound).
       - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
       - eapply private_roots; [exact Ready|exact CurrentFrame|exact State|exact Roots|exact Effect|exact Point|discriminate|].
         intros K ro Meta Old. eapply local_demands with (results:=[]) (u:=u); [exact Valid|exact SimpleModule|exact ReadsKept|exact Environment|
@@ -1837,6 +1833,7 @@ Proof.
   destruct (action x) as [| | |n eb|] eqn:Act; try discriminate.
   destruct (eb_jump eb) as [p| |] eqn:Jump; try discriminate. destruct p; try discriminate.
   match type of Jump with context [PJump ?j] => destruct j as [[|dst]| | | | |] end; try discriminate.
+  apply andb_true_iff in Check as [Check Calls].
   destruct (jump_start x c l pc u n eb (JGoto (Poll dst)) Act Jump I Site Inv)
     as (s & st & locals & cs & xs & m & fuel & b & gs & -> & -> & Neg & Locals & State & Empty & E & Aligned & Here).
   destruct Inv as [Ready Outside Origin Path Map _ Roots Program].
@@ -1844,7 +1841,7 @@ Proof.
     (Exec (eb_label eb) xs (JGoto (Poll dst))) m fuel Program Honest Built Unique X Listed Check _
     (fun which => origin_address x which X) Neg Locals ltac:(discriminate)
     (SelectPollPath.jump_path _ _ _ _ _ _ _ _ _ _ _ Empty) Ready Outside Origin Path Machine Map State Roots).
-  intros j d. exact (SelectPollWindow.poll_window os md a ge hs Unique Built x n eb b gs dst j d c _ X Listed Act Jump E Aligned Here).
+  intros j d. exact (SelectPollWindow.poll_window os md a ge hs Unique Built x n eb b gs dst j d c _ X Listed Act Jump E Aligned Here Calls).
 Qed.
 
 (** The same item covers the call and the exception test. The call

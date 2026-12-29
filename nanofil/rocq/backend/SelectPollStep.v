@@ -8,7 +8,7 @@ From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine 
   Amd64Flow Amd64Poll Amd64StaticUsesLines Amd64File Amd64AuditCompiler Located LocatedAllocation Gimso SelectTerms SelectRep
   SelectStack SelectInv SelectDriver SelectWindows SelectCopy SelectJump SelectMoves SelectReturn
   SelectRuntime SelectRuntimePoll SelectPoll SelectPollLinks Fuse.
-From Backend Require SelectPhi SelectSuspended SelectPollFrame Amd64WordCompiler Amd64WordFile Amd64WordContract.
+From Backend Require SelectPhi SelectSuspended SelectPollFrame SelectFused Amd64WordCompiler Amd64WordFile Amd64WordContract.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -23,7 +23,7 @@ Definition accepts_edge x p l tag :=
 
 Definition accepts x := match action x with
   | Terminator _ eb => match eb_jump eb with
-    | EJumpPlain (PJump (JGoto (Poll l))) => accepts_edge x (eb_label eb) l "j"
+    | EJumpPlain (PJump (JGoto (Poll l))) => accepts_edge x (eb_label eb) l "j" && SelectFused.runtime_only x
     | _ => false end
   | _ => false end.
 
