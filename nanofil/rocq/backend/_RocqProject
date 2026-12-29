@@ -1221,6 +1221,8 @@ SelectTruncate.v
 SelectOffset.v
 SelectSpanBounds.v
 SelectSpanEnd.v
+SelectSpanGuard.v
+SelectSpanBranch.v
 SelectCarry.v
 SelectFlightInputs.v
 SelectAdjust.v
