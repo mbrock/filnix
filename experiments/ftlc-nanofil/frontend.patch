@@ -34,10 +34,14 @@ Match glibc's SIG_IGN value and reserve the same space for jmp_buf.
 -typedef unsigned long pthread_t;
 +typedef struct __ftl_thread* pthread_t;
  typedef struct { int __lock; int __kind; long __owner; int __count; int __pad; long __r[2]; } pthread_mutex_t;
-@@ -413,3 +413,3 @@
-   if (a && (unsigned long)a->__stack > (1UL << 62)) return 22;
--  struct __ftl_thread* h = __ftl_thread_create(f, arg, a && a->__stack ? a->__stack : __ftl_default_attr.__stack, t);
-+  struct __ftl_thread* h = __ftl_thread_create(f, arg, a && a->__stack ? a->__stack : __ftl_default_attr.__stack, (unsigned long*)t);
+@@ -429,6 +429,6 @@
+ #if defined(__linux__)
+-  if (a && a->__r[1]) h = __ftl_thread_create_stack(f, arg, stack, t, a->__r[1]);
++  if (a && a->__r[1]) h = __ftl_thread_create_stack(f, arg, stack, (unsigned long*)t, a->__r[1]);
+   else
+ #endif
+-    h = __ftl_thread_create(f, arg, stack, t);
++    h = __ftl_thread_create(f, arg, stack, (unsigned long*)t);
    if (!h) return 11;
 --- a/src/front/parser.h
 +++ b/src/front/parser.h
@@ -176,9 +180,9 @@ Match glibc's SIG_IGN value and reserve the same space for jmp_buf.
 
  namespace Ftl::IR {
 @@ -180,5 +181,5 @@
-     bool int_addr : 1 = false;
      bool call_copy : 1 = false;
--    bool spare : 2 = false;
+     bool musttail : 1 = false;
+-    bool spare : 1 = false;
 +    bool pointer_mem : 1 = false;
      bool fresh = false;
      bool lifetime = false;
@@ -194,6 +198,12 @@ Match glibc's SIG_IGN value and reserve the same space for jmp_buf.
      i64 text_pos = -1, table_pos = -1;
 --- a/src/ir/lower.cpp
 +++ b/src/ir/lower.cpp
+@@ -479,3 +479,4 @@
+         UnorderedSet<const Func*> uncallable;
+-        if (!undefined.empty()) uncallable = never_taken(sh, mod, seen, undefined);
++        // Fil-C callbacks can come from another object, outside the native dispatcher.
++        if (!parse_setup.filc && !undefined.empty()) uncallable = never_taken(sh, mod, seen, undefined);
+         for (auto [g, u] : undefined) {
 @@ -675,2 +675,6 @@
          Function* irf = arena().make<Function>();
 +        if (parse_setup.filc) {
@@ -248,10 +258,11 @@ Match glibc's SIG_IGN value and reserve the same space for jmp_buf.
      parse_setup.main_optional = opt.assembly || object || opt.reactor;
 +    parse_setup.filc = opt.filc;
      Program prog = parse(lx, user_start, cxx);
-@@ -3201,2 +3205,2 @@
+@@ -3201,3 +3205,3 @@
+     }
 -    if (!prog.main)
 +    if (!prog.main || opt.filc)
-         for (Func* f : prog.funcs)
+     {
 @@ -3234,2 +3238,7 @@
      IR::Module mod = IR::lower(prog, lo);
 +    if (opt.filc) {

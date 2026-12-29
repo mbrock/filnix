@@ -69,7 +69,7 @@ in
         inherit filcc-staging;
       };
       ftlc-filc = pkgs.callPackage ../experiments/ftlc-nanofil/compiler.nix {
-        ftlc = pkgs.callPackage ../packages/ftlc.nix { legacy = true; };
+        inherit (self.packages.${system}) ftlc;
         inherit filcc-staging;
       };
       libnanofil = import ../nanofil/nix/libnanofil.nix {
