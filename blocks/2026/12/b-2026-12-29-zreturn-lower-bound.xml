@@ -1,0 +1,88 @@
+<block id="b-2026-12-29-zreturn-lower-bound" kind="finding" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-29T17:07:33Z">
+  <title>zreturn and zcall read below the object they were given</title>
+  <about path="nanofil/rocq/theories/core/Semantics.v" symbol="returned_data"/>
+  <about path="nanofil/rocq/backend/SelectRuntime.v"/>
+  <about path="nanofil/src/interp.pl"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <tag name="runtime"/>
+  <p>The Fil-C runtime in staging 0.687 has an out-of-bounds read in
+  <c>zreturn</c> and <c>zcall</c>. A program that holds a pointer to
+  one object can read the memory that lies below that object, including
+  the contents of a neighbouring allocation. This violates spatial
+  memory safety: the read is not authorized by the
+  <concept ref="capability">capability</concept> of the pointer that
+  performs it.</p>
+  <p>We found the gap while proving that the machine code nanofil
+  emits for a function that returns a block of data behaves as our
+  model of the language says it should. In the model, a function that
+  returns data through a pointer below its object stops with a trap
+  (<c>returned_data</c>). The proof needed the runtime helper to stop
+  the program in the same case, and the helper does not.</p>
+  <pre>#include &lt;stdfil.h&gt;
+#include &lt;stdio.h&gt;
+#include &lt;stdlib.h&gt;
+
+static long *neighbour;
+static long *object;
+
+static void below(void) { zreturn((char *)object - 64); }
+
+int main(void)
+{
+    neighbour = malloc(32);
+    object = malloc(32);
+    for (int i = 0; i &lt; 4; i++) {
+        neighbour[i] = 0x5ec4e7000 + i;
+        object[i] = 0x0b1ec7000 + i;
+    }
+    long *r = zcall(below, NULL);
+    size_t n = (char *)zgetupper(r) - (char *)r;
+    printf("returned %zu bytes\n", n);
+    for (size_t i = 0; i &lt; n / 8; i++) printf("  word %zu = %lx\n", i, r[i]);
+    return 0;
+}</pre>
+  <claim status="tested" check="filcc below.c -o below &amp;&amp; ./below">
+    <p>Compiled with staging Fil-C 0.687, the program prints
+    <c>returned 96 bytes</c>. Words 2 to 5 are the neighbour's four
+    values, <c>5ec4e7000</c> to <c>5ec4e7003</c>. Words 8 to 11 are
+    the object's own values. The words between them are the two
+    objects' header words. The object itself is 32 bytes long.</p>
+  </claim>
+  <p>The cause is one missing comparison.
+  <c>demote_cc_from_heap</c> (<c>filc_runtime.c</c> lines 6449 to
+  6505) copies the data for both <c>zreturn</c> and the argument block
+  of <c>zcall</c>. It checks that the pointer has an object, that the
+  object is neither free nor special, and that the address is aligned
+  to eight bytes. It then copies every word from the address up to the
+  object's upper bound. It never checks that the address is at or above
+  the object's lower bound, which every ordinary load and store does.
+  A pointer above the upper bound is harmless, because the unsigned
+  length becomes huge and the runtime stops with an out-of-memory
+  panic.</p>
+  <p>I tested the same pointer as the argument block of <c>zcall</c>,
+  and the callee received the same 96 bytes through <c>zargs</c>. I
+  also filled the neighbour with pointers to a third buffer and read
+  them back through the gap. Every word arrived with a null capability,
+  so the program could not dereference any of them. The gap therefore
+  lets a program read memory it has no right to read, and I found no
+  way to use it to obtain a capability or to write. The read alone is
+  the violation.</p>
+  <p>Filip Pizlo has seen the reproduction. He says that he has fixed
+  the bug, that the fix also covers <c>zcall</c>, and that it will
+  land soon. The sources this repository pins do not contain the fix
+  yet.</p>
+  <p>Nanofil calls the same helper, so the code it compiles today has
+  the same behaviour. The proof thread's repair makes the compiled code
+  test the pointer before the call. It tests for a null address, a
+  free or special object, alignment, an address below the base and an
+  address at or past the end, in that order. With that guard nanofil
+  no longer depends on the helper's range check. The guard is reviewed
+  and waits to land after the change to object identities.</p>
+  <p>The finding does not contradict the safety theorem, which holds
+  under the assumption that the runtime's helpers keep their contracts.
+  It shows why the assumption deserves attention. The contract we had
+  written for this helper described a copy from a pointer inside its
+  object, and writing the proof showed that nothing guaranteed the
+  pointer was inside.</p>
+</block>
