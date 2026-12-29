@@ -1255,6 +1255,7 @@ SelectAdjust.v
 SelectAddress.v
 SelectWiden.v
 SelectFlags.v
+SelectPredicate.v
 SelectGoto.v
 SelectPhi.v
 SelectPhiLiteral.v
