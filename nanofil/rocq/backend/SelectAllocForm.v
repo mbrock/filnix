@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Emit EmitInst Fuse Amd64Word Am
   Amd64AuditTransfer Amd64AuditCompiler Amd64StaticUsesLines Amd64Compiled Amd64Labels Amd64EmitListing
   Located LocatedAllocation Gimso SelectTerms SelectRep SelectFile SelectDriver SelectRuntime SelectRuntimePoll
   SelectRetained SelectStack SelectInv SelectRoutes SelectPoll SelectPollRoots SelectPollStep SelectFragment
-  SelectWindows SelectLayout SelectMoves SelectGetterForm SelectReturn SelectSpill SelectFlightInputs Amd64AllocatedHome.
+  SelectWindows SelectLayout SelectMoves SelectReturn SelectSpill SelectFlightInputs Amd64AllocatedHome.
 From Backend Require SelectPollFrame SelectExternal SelectAllocate SelectLet.
 Import ListNotations.
 Local Open Scope string_scope.

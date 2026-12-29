@@ -9,18 +9,11 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Ma
   Amd64AllocatedHome Amd64AuditCompiler Located LocatedAllocation SelectDriver SelectAccessSource
   SelectLayout SelectWindows Emit Amd64Survives SelectLoadForm SelectCold SelectGetter Amd64GetterLayout
   Amd64StaticUsesLines Amd64Labels Amd64Compiled Amd64ProcedureLoop SelectFunctionGet.
-From Backend Require SelectPollFrame.
+From Backend Require SelectPollFrame SelectAllocForm.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
-
-Definition destination x d :=
-  let rc := context x in
-  match nm_find d (rc_reg rc), slot (rc_cx rc) (KLower (KTmp d)) with
-  | Some _, Some _ => negb (temp_is_w rc d) && temp x d P && kept x d &&
-      SelectPollFrame.check (allocated_placement (fn x) (lowered x) rc) rc
-  | _, _ => false end.
 
 Definition copy_at b eb off d n :=
   match nth_error (filter unlocated (b_insts b)) (preceding (firstn off (eb_insts eb))) with
@@ -33,14 +26,14 @@ Definition fam_function_get md x := match action x with
 
 Definition fam_get md x := (getter_family md x || fam_function_get md x) && match action x with
   | Instruction ord eb off (EPlain _ (PAbi [AOrigin; AGetter (GetLocal n) d])) =>
-      destination x d && match nth_error (fn_blocks (fn x)) ord with
+      SelectAllocForm.result_ok x d && match nth_error (fn_blocks (fn x)) ord with
       | Some b => copy_at b eb off d n
       | None => false end
   | _ => false end.
 
 Lemma getter_shape md x : fam_get md x = true -> exists ord eb off idx n d,
   action x = Instruction ord eb off (EPlain idx (PAbi [AOrigin; AGetter (GetLocal n) d])) /\
-  (getter_ok md n = true \/ function_ok md n = true) /\ destination x d = true /\
+  (getter_ok md n = true \/ function_ok md n = true) /\ SelectAllocForm.result_ok x d = true /\
   forall b, nth_error (fn_blocks (fn x)) ord = Some b -> copy_at b eb off d n = true.
 Proof.
   unfold fam_get,getter_family,fam_function_get. rewrite andb_true_iff. intros [H T].
@@ -51,11 +44,11 @@ Qed.
 
 (** The call returns inside the copy. Its target lies in a data
     definition or after a function's last block, away from either entry. *)
-Lemma getter_window os md x ord eb off idx n d r dest :
+Lemma getter_window os md x ord eb off idx n d dest :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   action x = Instruction ord eb off (EPlain idx (PAbi [AOrigin; AGetter (GetLocal n) d])) ->
   (getter_ok md n = true \/ function_ok md n = true) -> let rc := context x in
-  nm_find d (rc_reg rc) = Some r -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some dest ->
+  SelectAllocForm.address_ok rc d dest = true -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some dest ->
   SelectPollFrame.check (allocated_placement (fn x) (lowered x) rc) rc = true ->
   emitted x = rgetter_call rc (sym (getter_symbol (name_text n))) d /\
   List.length (emitted x) = 6%nat /\ resumes os md x = [].
@@ -78,8 +71,11 @@ Proof.
   { unfold emitted. rewrite Act. cbn [reinst_lines rpinst_lines flat_map raction_lines app]. now rewrite app_nil_r. }
   split; [exact Lines|]. unfold SelectPollFrame.check in Check. rewrite !andb_true_iff in Check.
   destruct Check as [[[_ Thread] _] _]. destruct (slot (rc_cx rc) KThread) eqn:T; [|discriminate].
-  unfold resumes. rewrite Lines. unfold rgetter_call,rflight_store,rstore_key,slot_load,slot_store,with_slot.
-  rewrite Reg,Wide,Slot,T. split; [reflexivity|].
+  assert (Save : exists args, rstore_key rc "rax" (KTmp d) = [ins "mov" "q" args]).
+  { unfold SelectAllocForm.address_ok in Reg. unfold rstore_key,slot_store,with_slot.
+    destruct (nm_find d _); [rewrite Wide; eauto|]. destruct (slot _ _); [eauto|discriminate]. }
+  destruct Save as [args Save]. unfold resumes. rewrite Lines. unfold rgetter_call,rflight_store,slot_load,slot_store,with_slot.
+  rewrite Save,Slot,T. split; [reflexivity|].
   change (label_pc (output_lines os) (getter_symbol (name_text n)) = Some dst) in Label.
   assert (Call : plan_call os md (ins0 "call" [sym (getter_symbol (name_text n))]) = false).
   { unfold plan_call. change (local_call _ _) with (label_pc (output_lines os) (getter_symbol (name_text n))).
