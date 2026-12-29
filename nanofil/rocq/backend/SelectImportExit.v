@@ -17,8 +17,8 @@ Local Open Scope Z_scope.
 (** The caller reclaims its packet before it tests the exception flag.
     The addition changes only the stack pointer and flags, so the
     result still describes the same IR step. *)
-Definition back_at {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c parent rc dest pop resume l site t :=
-  let result := FileCall.result (SelectRuntime.function_lower w) in let lo := layout_of md in
+Definition back_at {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c parent rc dest pop resume l site t :=
+  let lo := layout_of md in
   fragment result a c ge lo (fun dst here v => dst = None /\ here = l /\ exists m st, let next := resume_at l site m st in
     open_lstep OutsideStep ge lo l next /\ open_reached LinkedIR.E_boundary md ge c next /\ open_replay LinkedIR.E_boundary md ge c next /\
     frame_ready next /\ fragment result a c ge lo (resumed w md os a c parent next)
@@ -46,7 +46,7 @@ Proof.
     exact (conj (eq_trans A C) (eq_trans B E)).
 Qed.
 
-Theorem resume_delivery {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site b xs o m u entry parent before
+Theorem resume_delivery {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site b xs o m u entry parent before
     pl rc ls K ro arrays dest k pc v :
   let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place (layout_of md) f in
   let inner := SelectImport.invoke b xs (lc_mem l) u k in let child := call_machine inner in
@@ -68,7 +68,7 @@ Theorem resume_delivery {OutsideStep : OpenIR.effect} w md os {rt} (a : addresse
   SelectFramedSafety.delivered_with F (SelectRuntime.rebind w
     (SelectFramedSafety.suspend md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w)))
     (environment b) inner k v o m ->
-  saved_words entry v /\ back_at w md os a ge c parent rc dest pop pc l site (unwind entry v).
+  saved_words entry v /\ back_at (result:=result) w md os a ge c parent rc dest pop pc l site (unwind entry v).
 Proof.
   intros base lf f pm inner child links F pop Program Ready Reach Replay Control Objects Site Args Safe Plan Ctx Framed NZ Home Res Ret
     State Map Suspended SP Room Saves TLS Head Chain Size Prior Origins Away

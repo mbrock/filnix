@@ -15,10 +15,10 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Theorem getter_call_run {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo hs rep l pc u
+Theorem getter_call_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo hs rep l pc u
     w md K ro arrays n (remote : bool) :
   let code := output_lines outputs in let cut := cuts outputs md in let s := call_machine c in
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+  let run := segment FileCall.owned result a hs ge lo cut rep c in
   force_pieces (Regs.module_code_allocated md) = Some outputs -> unique_labels code = true ->
   environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c -> returns_outside a c /\ sites_for w md c a ->
   (if remote then value_only_import md n /\ label_pc code (getter_symbol (name_text n)) = None
@@ -85,7 +85,7 @@ Proof.
     lock_state w (bytes y) (tls s) = released -> reg64_at y RAX = b -> reg64_at y RDX = b ->
     growth (lc_mem l) K K' ro ro' -> retained_on w md c l y K' ro' arr ->
     home_lower w K' (lc_mem l) ro' (set_reg S64 RSP (stack y+8) y) b cap ->
-    fragment (FileCall.result functions) a c ge lo post [ins0 "ret" []] j l y).
+    fragment result a c ge lo post [ins0 "ret" []] j l y).
   { intros b cap Global j y K' ro' arr Keep Origin Free X Y Grow After Root.
     set (t := set_reg S64 RSP (stack y+8) y).
     assert (Regs : kept_regs u t caller_saved).
@@ -111,10 +111,10 @@ Proof.
     destruct (function_address _ _ _ _ _ _ _ _ Env H Ready Local (history_at _ _ _ _ _ _ _ _ Kept))
       as (b & f & Row & Header & Symbol & Global & _).
     assert (Small : wrap S64 b = b) by (apply wrap_small; change (0 <= b < 2^64); pose proof (proj1 Header); lia).
-    eapply (getter_call a c ge lo hs cut rep (FileCall.result functions) l pc _ dst u _ (or_introl eq_refl)
+    eapply (getter_call a c ge lo hs cut rep result l pc _ dst u _ (or_introl eq_refl)
       Here Label Bound Reach ltac:(fold s; lia) ltac:(fold s; lia) Map).
     intros _ _. fold v. fold cut in Interior. rewrite Interior by lia.
-    eapply (placed_continuation FileCall.owned (FileCall.result functions) a hs c ge lo cut rep post (dst+3)%nat l
+    eapply (placed_continuation FileCall.owned result a hs c ge lo cut rep post (dst+3)%nat l
       (Exit _) (getter_lines n) dst l v); [apply rt_refl|exact Lines|reflexivity|intros; apply Interior; lia|].
     unfold getter_lines. split; [eexists; split; [reflexivity|intros; discriminate]|].
     intro h.
@@ -149,7 +149,7 @@ Proof.
   fold cut in Interior. destruct (data_addresses _ _ _ _ _ _ _ _ _ _ _ Env H Ready Member Flags) as (g & Entry & Local & Global).
   set (d := LocalData (name_text n) (has_readonly flags) align items) in *.
   set (b := payload_base g). specialize (Ret _ _ Global).
-  eapply (getter_call a c ge lo hs cut rep (FileCall.result functions) l pc (local_getter d) dst u _ (or_introl eq_refl)
+  eapply (getter_call a c ge lo hs cut rep result l pc (local_getter d) dst u _ (or_introl eq_refl)
     Here Label Bound Reach ltac:(fold s; lia) ltac:(fold s; lia) Map).
   intros Arrive _. fold v in Arrive |- *. rewrite Interior by lia.
   assert (Case : miss v g \/ (word_at v (address g) <> 0 /\ word_at v (address g+8) <> 0)).
@@ -160,11 +160,11 @@ Proof.
       [fold s; lia|fold s; lia|rewrite SP; replace (stack u-8-8) with (stack u-16) by lia; now rewrite Zminus_mod,Align|
        unfold separate; fold s; lia|rewrite SP; replace (stack u-8-8) with (stack u-16) by lia; exact Scratch|].
     intros j y K' ro' arr _ Line Keep Saved Free X Y Grow After Live Root.
-    eapply (placed_continuation FileCall.owned (FileCall.result functions) a hs c ge lo cut rep post (j+1)%nat l
+    eapply (placed_continuation FileCall.owned result a hs c ge lo cut rep post (j+1)%nat l
       (Exit _) [ins0 "ret" []] j l y); [apply rt_refl| |reflexivity|intros; lia|exact (Ret _ _ _ _ _ Keep (or_intror Saved) Free X Y Grow After (or_introl (or_introl (conj Root (or_intror Live)))))].
     intros [|[|k]] row Eq; try discriminate. injection Eq as Eq. subst row. now rewrite Nat.add_0_r.
   - destruct (warm_hit _ _ _ _ _ _ _ _ _ _ _ _ align items H Kept Entry Local Left Right) as (Hit & Live & Root).
-    eapply (placed_continuation FileCall.owned (FileCall.result functions) a hs c ge lo cut rep post (dst+7)%nat l
+    eapply (placed_continuation FileCall.owned result a hs c ge lo cut rep post (dst+7)%nat l
       (Exit _) (warm_lines d) dst l v); [apply rt_refl|exact Warm|reflexivity|intros; apply Interior; lia|].
     eapply (warm_getter a c ge lo post l d _ _ v dst [ins0 "ret" []] _ _ _ _ _ Ready Kept Hit Defined).
     intros y After Bytes Maps X Y Regs. eapply (Ret _ y K ro arrays);

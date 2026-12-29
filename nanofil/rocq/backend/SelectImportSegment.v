@@ -55,7 +55,7 @@ Section Return.
 Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc) (c : function_call).
-Let result := FileCall.result (SelectRuntime.function_lower w).
+Context {result : FileCall.exit_contract}.
 Let lo := layout_of md.
 Let cut := cuts os md.
 Let rel := rep os md (inv w md os a ge).
@@ -70,7 +70,7 @@ Theorem import_return parent rc dest pop resume l call out exit pc v initial sta
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
   straight exit epilogue -> label_pc (output_lines os) out = Some exit ->
   straight pc [fast_line;ins0 "jmp" [sym out]] ->
-  fragment result a c ge lo (after_import w md os a ge c parent rc dest pop resume l call out exit pc) [fast_line] pc l v ->
+  fragment result a c ge lo (after_import (result:=result) w md os a ge c parent rc dest pop resume l call out exit pc) [fast_line] pc l v ->
   segment FileCall.owned result a hs ge lo cut rel c (cut pc) l pc v.
 Proof.
   intros moves last [Ready Outside Origin _ _ _ _ _ Program] Objects [Tail Quiet] [Cut Start] Site [End Clear] Label [Pair No] Run.

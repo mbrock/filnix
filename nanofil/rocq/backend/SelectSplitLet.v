@@ -15,12 +15,13 @@ Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
 Section Conversion.
+Context {result : FileCall.exit_contract}.
 Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 Let cut := cuts os md.
-Let run := segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo cut (rep os md (inv w md os a ge)).
+Let run := segment FileCall.owned result a hs ge lo cut (rep os md (inv w md os a ge)).
 
 Lemma run_split_let accept : validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some os ->
@@ -40,7 +41,7 @@ Lemma run_split_let accept : validated md -> plain_module md -> no_dropped_reads
       forall pc, let last := (pc + List.length lines)%nat in placed_at (output_lines os) pc lines ->
         (forall j, (pc < j < last)%nat -> cut j = false) ->
         (forall v, delivered u RAX y v -> run c (cut last) l last v) -> run c false l pc u) ->
-  linked_family w md os a ge hs (let_family accept).
+  linked_family w md os a ge hs (result:=result) (let_family accept).
 Proof.
   intros V Plain Keep Built Typed Form Local.
   assert (Sites : let_sites w md os a ge accept typed_use).

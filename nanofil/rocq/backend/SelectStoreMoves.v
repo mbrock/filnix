@@ -27,8 +27,8 @@ Context {rt os} (a : addresses rt (output_lines os)) (hs : nat -> nat -> havoc) 
   (md : Syntax.module) (rep : function_call -> lconfig -> nat -> machine -> Prop) (c : function_call) (l : lconfig).
 Let code := output_lines os.
 Let cut := cuts os md.
-Context {functions : FileCall.table}.
-Let run := segment FileCall.owned (FileCall.result functions) a hs ge (layout_of md) cut rep c.
+Context {result : FileCall.exit_contract}.
+Let run := segment FileCall.owned result a hs ge (layout_of md) cut rep c.
 
 Lemma move_next pc u t lines : moves a c (layout_of md) l u lines t ->
   amd64_reaches a c pc u -> placed_at code pc lines ->

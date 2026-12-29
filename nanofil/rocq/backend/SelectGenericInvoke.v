@@ -13,7 +13,7 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Theorem invoke w md {rt code} (a : addresses rt code) c ge lo l u pc name dst f args xs R n base tag entry target
+Theorem invoke {result : FileCall.exit_contract} w md {rt code} (a : addresses rt code) c ge lo l u pc name dst f args xs R n base tag entry target
     (post : option SelectFragment.target -> lconfig -> machine -> Prop) :
   let s := call_machine c in let ps := fn_params f in let ws := Abi.generic_params (map fst ps) in
   let need := 8 * Z.of_nat (List.length ps) in let lines := prologue name need ws in
@@ -32,7 +32,7 @@ Theorem invoke w md {rt code} (a : addresses rt code) c ge lo l u pc name dst f 
     Forall2 (fetch s u) ws zs -> (List.length zs <= List.length bank)%nat ->
     exists next, lreachable ge lo l next /\ post (Some (Named impl)) next
       (push_address (place bank zs (ready_bank c u need h)) (address_of a resume))) ->
-  fragment (FileCall.result (SelectRuntime.function_lower w)) a c ge lo post lines pc l u.
+  fragment result a c ge lo post lines pc l u.
 Proof.
   intros s ps ws need lines resume impl Ready Honest Pin Row Zero Types Len Fit Space Back Packet TLS Size Base
     Range Floor Short Label Map Target Bound Next.

@@ -49,11 +49,11 @@ Lemma released_floor pop h v s floor : 0 <= pop -> stack v = wrap S64 (stack s +
   stack s + 8 + pop = floor -> 0 <= floor < size_modulus S64 -> stack (released pop h v) = floor.
 Proof. intros Pos SP Eq Range. now rewrite released_stack,SP,wrap_add_l,Eq,wrap_small by lia. Qed.
 
-Lemma release_step {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo post pc l v pop tail :
+Lemma release_step {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c ge lo post pc l v pop tail :
   0 <= pop <= stack_slack - 16 ->
-  (forall h, fragment (FileCall.result functions) a c ge lo post tail
+  (forall h, fragment result a c ge lo post tail
     (pc + List.length (release pop))%nat l (released pop h v)) ->
-  fragment (FileCall.result functions) a c ge lo post (release pop ++ tail) pc l v.
+  fragment result a c ge lo post (release pop ++ tail) pc l v.
 Proof.
   intros Room Next. unfold release,released in *. destruct (pop >? 0) eqn:E.
   2: { rewrite Nat.add_0_r in Next. exact (Next (fun _ => false)). }

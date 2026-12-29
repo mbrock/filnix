@@ -16,10 +16,10 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Theorem ensure_array {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
+Theorem ensure_array {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
     w md K ro arrays s f st locals cs b ins j m fuel pl rc base block index v addr :
   let code := output_lines os in let cut := cuts os md in let l := at_inst f st locals cs b ins j m fuel in
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge (layout_of md) cut rep c in
+  let run := segment FileCall.owned result a hs ge (layout_of md) cut rep c in
   store_site a w md c f pl rc base m -> pending_store a w md c s l base ro K arrays u -> get_reg S64 RCX u = base ->
   unique_labels code = true -> amd64_reaches a c pc u ->
   placed_at code pc (rpointer_store_effect rc block index v addr AuxEnsure) ->

@@ -29,14 +29,14 @@ Lemma failure_block rc k :
     rpanic_link rc ++ report_lines (check_origin_label (cx_name (rc_cx rc)) k) ++ [ins0 "ud2" []].
 Proof. reflexivity. Qed.
 
-Lemma report_run {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo pc l u origin address md :
+Lemma report_run {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c ge lo pc l u origin address md :
   FileCall.admitted md c -> (limit (call_machine c) <= stack u <= stack (call_machine c))%Z ->
   label_pc code "filc_optimized_access_check_fail" = None ->
   symbol_address rt origin = Some address ->
   (forall t, bytes t = bytes u -> mapped t = mapped u ->
     get_reg S64 RDI t = get_reg S64 RAX u -> get_reg S64 RSI t = get_reg S64 RCX u ->
-    finished (FileCall.result functions) ge lo c l (Procedure AccessFailure) t) ->
-  fragment (FileCall.result functions) a c ge lo (fun _ _ _ => False) (report_lines origin) pc l u.
+    finished result ge lo c l (Procedure AccessFailure) t) ->
+  fragment result a c ge lo (fun _ _ _ => False) (report_lines origin) pc l u.
 Proof.
   intros [table Ready] Bounds External Link End. unfold report_lines. cbn [fragment_with].
   split; [eexists; split; [reflexivity|intros; discriminate]|].
@@ -151,7 +151,7 @@ End Tail.
 (** The failure branch stays inside the current segment until the
     reporter stops. The IR may have stepped past a [[flight]] to reach
     the failing check, but the check itself must produce this trap. *)
-Theorem failure_segment {OutsideStep : OpenIR.effect} {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
+Theorem failure_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
     w c l last v u K ro arrays cap n r al why entry :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> link_ok (context x) = true ->
@@ -163,7 +163,7 @@ Theorem failure_segment {OutsideStep : OpenIR.effect} {functions : FileCall.tabl
   supported_check n al -> access_res (lc_mem l) (get_reg S64 RAX u) cap n r al = Some (RTrap why) ->
   lreachable ge lo l last -> lc_mem last = lc_mem l -> lfinal ge lo last (Semantics.Trap why) ->
   exists pc, label_pc (output_lines os) (check_fail_label (rc_cx (context x)) k) = Some pc /\
-    segment FileCall.owned (FileCall.result functions) a hs ge lo (cuts os md) rep c (cuts os md pc) l pc u.
+    segment FileCall.owned result a hs ge lo (cuts os md) rep c (cuts os md pc) l pc u.
 Proof.
   intros Built Unique X Link k Kind Ready Bounds TLS Frame Area H Map Same Root Check Fail Path Mem Final.
   destruct (report_position os md x Built X k Unique Kind) as (pc & d & Target & Label & Here & No).
@@ -179,7 +179,7 @@ Proof.
   exists pc. split; [exact Target|]. rewrite (No pc ltac:(lia)).
   replace false with (match lines with [] => cuts os md pc | _ => false end) by (destruct lines; [inversion Len|reflexivity]).
   pose proof (linked _ _ a _ _ Label) as Addr.
-  refine (placed_segment FileCall.owned (FileCall.result functions) a hs c ge lo (cuts os md) rep
+  refine (placed_segment FileCall.owned result a hs c ge lo (cuts os md) rep
     (fun _ _ _ => False) _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl _ _).
   - intros until j. contradiction.
   - intros j Range. apply No. lia.
@@ -195,5 +195,5 @@ Proof.
     { exact (SelectRetained.private_metadata _ _ _ _ _ Ready Change). }
     pose proof (home_change w K K _ _ ro ro _ _ _ _ Root eq_refl ltac:(auto) ltac:(auto) Meta) as Kept.
     exists last,(Semantics.Trap why). split; [exact Path|]. split; [exact Final|]. split; [exact I|].
-    rewrite Mem. eapply reported_failure; [exact Heap|exact (proj1 (home_evidence _ _ _ _ _ _ _ Kept))|exact Check|exact Fail|exact M|exact Bytes|congruence|congruence].
+    rewrite Mem. apply Failure. eapply (reported_failure (functions:=SelectRuntime.function_lower w)); [exact Heap|exact (proj1 (home_evidence _ _ _ _ _ _ _ Kept))|exact Check|exact Fail|exact M|exact Bytes|congruence|congruence].
 Qed.

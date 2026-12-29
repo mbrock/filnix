@@ -151,9 +151,9 @@ Qed.
 (** The successful branch skips the entire reporter. The raw access
     starts with the payload address in RAX and the same temporary
     values that the function had before the check. *)
-Lemma check_segment {functions : FileCall.table} hs ge cut rep pc u cx b i x obj off n r al tail :
+Lemma check_segment {result : FileCall.exit_contract} hs ge cut rep pc u cx b i x obj off n r al tail :
   let lines := local_check cx b i x off (mkKind n (rights_write r) al) in
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+  let run := segment FileCall.owned result a hs ge lo cut rep c in
   nm_find x (cx_locals cx) = Some obj -> local_pass off (ls_size obj) n al = true ->
   ls_size obj-n < 2^63 -> 1 <= al <= 16 -> local_encodable obj off = true ->
   unique_labels code = true -> placed_at code pc (lines ++ tail) ->

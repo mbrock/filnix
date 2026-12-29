@@ -13,7 +13,7 @@ From Backend Require SelectRuntime SelectMap.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem resume_free {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p m t entry parent pl rc ls K ro arrays pc :
+Theorem resume_free {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p m t entry parent pl rc ls K ro arrays pc :
   let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in
   let st := refresh (lf_store lf) t in let next := resume_at l site m st in let links := frame_link rc parent :: ls in
   program_ok md ge -> SelectRuntime.ready w md c -> reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
@@ -24,7 +24,7 @@ Theorem resume_free {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt
   backed c t -> chain md base (lc_callers l) parent t ls -> length (lc_callers l) = length ls ->
   SelectRuntime.typed (projection md (waiting_calls l site) links base entry) w K m ro t ->
   retained_on w md c next t K ro arrays -> SelectMap.mapped_slots w base K m t -> SelectRuntime.lock_state w (bytes t) (tls base) = SelectRuntime.released ->
-  Z.land (get_reg S8 RAX t) 1 = 0 -> back_at w md os a ge c parent rc (SelectImportLane.General (Plain None)) 0 pc l site t.
+  Z.land (get_reg S8 RAX t) 1 = 0 -> back_at (result:=result) w md os a ge c parent rc (SelectImportLane.General (Plain None)) 0 pc l site t.
 Proof.
   intros base lf f st next links Program Ready Reach Replay Control Objects At Void Site Free Fit Empty Plan Ctx Framed State Back
     Chain Size Saved Heap Slots Lock Clear.

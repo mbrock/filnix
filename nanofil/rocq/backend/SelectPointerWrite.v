@@ -50,8 +50,8 @@ Qed.
 
 (** Neither move can fault once we know that the caller owns the
     destination slot. The first move leaves RCX and RBP intact. *)
-Lemma pointer_moves {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut rep c l pc u rc entry d r off :
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+Lemma pointer_moves {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) hs ge lo cut rep c l pc u rc entry d r off :
+  let run := segment FileCall.owned result a hs ge lo cut rep c in
   let v := set_reg S64 (home_register r) (get_reg S64 RAX u) u in
   let t := set_bytes (write_at S64 (bytes v) (at_slot entry off) (get_reg S64 RCX u)) v in
   nm_find d (rc_reg rc) = Some r -> temp_is_w rc d = false ->
@@ -109,9 +109,9 @@ Qed.
 (** The processor saves the address from RAX before it saves the
     lower from RCX. If the address goes to a slot, that slot now
     holds an integer, so no pointer can read it as a lower. *)
-Lemma save_pair {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut rep c l pc u pm rc entry
+Lemma save_pair {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) hs ge lo cut rep c l pc u pm rc entry
     st mid out d off cap :
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+  let run := segment FileCall.owned result a hs ge lo cut rep c in
   let lw := get_reg S64 RCX u in
   In (d,P) (pm_temps pm) -> pm_lower pm d = HSlot off ->
   output_home pm rc entry u d -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some off ->

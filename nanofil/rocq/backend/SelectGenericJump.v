@@ -15,7 +15,7 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Theorem jump {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) c ge lo hs l v pc f args xs R n base tag entry target
+Theorem jump {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) c ge lo hs l v pc f args xs R n base tag entry target
     need ws res (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let s := call_machine c in let ps := fn_params f in let code := output_lines os in
   let name := (".L" ++ name_text n ++ "..generic")%string in let impl := impl_symbol tag (name_text n) in
@@ -41,7 +41,7 @@ Theorem jump {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (outpu
     (forall j, (resume <= j < resume + List.length tail)%nat -> cut j = false) ->
     exists next, lreachable ge lo l next /\ after c next target
       (push_address (place bank zs (ready_bank c u need h)) (address_of a resume))) ->
-  segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo cut after c false l pc v.
+  segment FileCall.owned result a hs ge lo cut after c false l pc v.
 Proof.
   intros s ps code name impl lines tail cut u Built Unique Ready Honest Pin Links Dynamic Row Ok Find Object Zero Types Result
     Len Fit Back Packet Hist TLS Size Base Range Floor Here Last Target Bound Cut Short Next.
@@ -52,7 +52,7 @@ Proof.
   { destruct (placed_cons _ _ _ _ Body) as [First _]. apply nth_error_Some. congruence. }
   set (post := fun dest cfg t => dest = Some (Named name) /\ cfg = l /\ t = u).
   assert (Push : accessible S64 (stack v-8) v = true) by (apply (SelectTrace.stack_word _ _ _ _ _ Ready Back); fold s; lia).
-  pose proof (enter_adapter w md a c ge lo (SelectRuntime.function_lower w) post pc n f tag need ws res base index v l
+  pose proof (enter_adapter w md a c ge lo result post pc n f tag need ws res base index v l
     Honest Links Dynamic Find Pin Object Hist Base At Index Last ltac:(fold s; lia) ltac:(fold s; lia) Push ltac:(repeat split)) as Run.
   assert (Line : placed_at code pc [generic_line]).
   { intros [|[|k]] op E; try discriminate. injection E as <-. now rewrite Nat.add_0_r. }

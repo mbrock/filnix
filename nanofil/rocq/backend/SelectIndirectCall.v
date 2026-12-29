@@ -39,7 +39,7 @@ Proof.
     change (wrap S64 (get_reg S64 RSI u + 8) = base+8). rewrite Base. apply wrap_small. lia.
 Qed.
 
-Theorem outside_step {OutsideStep : OpenIR.effect} l site xs b tag adapter base sig pc u f block q F thread D :
+Theorem outside_step {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} l site xs b tag adapter base sig pc u f block q F thread D :
   let cfg := config_of lo l in let n := site_name site in let fast := sig =? tag in
   let symbol := if fast then symbol_name b else adapter in let k := address_of a (S pc) in
   let inner := mkFunctionCall symbol (callee b) xs (c_mem cfg) (push_address u k) in
@@ -53,7 +53,7 @@ Theorem outside_step {OutsideStep : OpenIR.effect} l site xs b tag adapter base 
   8 <= stack u <= stack (call_machine c) -> limit (call_machine c) - stack_slack <= stack u - 8 ->
   offered_indirect w md a c site inner pc F fast ->
   (if fast then registered_at w thread inner F D else registered_generic w thread inner F D) ->
-  fragment (FileCall.result (function_lower w)) a c ge lo (fun dst last v =>
+  fragment result a c ge lo (fun dst last v =>
     dst = None /\ last = l /\ exists o m',
     (if fast then delivered_with F (rebind w D) (environment b) inner k v o m'
      else delivered_generic F (rebind w D) (environment b) inner k v site o m') /\ LinkedIR.accepted OutsideStep ge site xs (c_mem cfg) o m')

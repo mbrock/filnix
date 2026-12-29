@@ -17,8 +17,8 @@ Section Tail.
 Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (c : function_call)
   (ge : genv) (lo : layout) (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop)
-  (functions : FileCall.table) (l : lconfig).
-Let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c.
+  (result : FileCall.exit_contract) (l : lconfig).
+Let run := segment FileCall.owned result a hs ge lo cut rep c.
 
 Lemma finish_copy pc lines v t finish :
   lines <> [] ->
@@ -37,11 +37,11 @@ Proof.
   { clear -Trace hs. revert v Trace. induction lines as [|[| |op suf args|] rest IH]; intros v Trace; try contradiction; constructor.
     - exact I.
     - destruct (proj2 Trace (hs 0 0) 0) as (u & _ & More). now apply (IH u). }
-  pose proof (before_result a hs c ge lo cut rep (FileCall.result functions) lines pc l v
+  pose proof (before_result a hs c ge lo cut rep result lines pc l v
     (fun dst q u => dst = None /\ q = l /\ u = t) Only Copy ltac:(intros; apply Interior; lia)
     (trace_fragment a c lo l ge pc lines v _ (fun dst q u => dst = None /\ q = l /\ u = t) Nonempty Trace
       ltac:(intros u ->; exists l; split; [apply rt_refl|repeat split]))) as Run.
-  assert (Last : advance a hs c ge lo cut rep (FileCall.result functions) l (pc + List.length lines) t).
+  assert (Last : advance a hs c ge lo cut rep result l (pc + List.length lines) t).
   { exists next. split; [exact Path|]. rewrite Interior by lia. eapply skip_label; eassumption. }
   specialize (Run ltac:(intros dst q u j (-> & -> & ->) Eq; cbn in Eq; now subst j)).
   destruct lines; [contradiction|exact Run].
@@ -72,7 +72,7 @@ Proof.
     rewrite length_app. cbn [List.length]. rewrite Nat.add_1_r,Nat.add_succ_r. now apply local_target. }
   unfold last in *. rewrite length_app,Nat.add_assoc in Interior,Done.
   rewrite Interior by (unfold prefix; cbn; lia).
-  refine (placed_continuation FileCall.owned (FileCall.result functions) a hs c ge lo cut rep
+  refine (placed_continuation FileCall.owned result a hs c ge lo cut rep
     _ _ l _ _ _ _ _ (rt_refl _ _ _) First eq_refl _
     (result_size a c ge lo l rc parent v pc exc retok _ (failure ++ [label retok]) Slot Good Bounds BP Thread Clear Size Label)).
   - intros dst q u j _ (-> & -> & h & h' & ->) Eq. cbn in Eq. rewrite Label in Eq. injection Eq as <-.
@@ -91,7 +91,7 @@ Proof.
   intros lines last Here Interior Clear Done.
   destruct (placed_split code pc [ins "test" "b" [imm 1;reg "al"];ins0 "jnz" [sym exc]] [label finish] Here)
     as [First Rest].
-  refine (before_result a hs c ge lo cut rep (FileCall.result functions) _ pc l v
+  refine (before_result a hs c ge lo cut rep result _ pc l v
     (fun dst q u => dst = None /\ q = l /\ exists h, u = tested h v) _ First _ _ _).
   - repeat constructor.
   - intros. apply Interior. unfold last,lines. cbn in *. lia.

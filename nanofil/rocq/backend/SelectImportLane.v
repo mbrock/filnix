@@ -34,11 +34,11 @@ Proof.
     rewrite ?regs_set_reg_32,?regs_set_reg_64,wrap_wider by (cbn; lia); reflexivity.
 Qed.
 
-Lemma resume_lane {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo pc v rc d p l
+Lemma resume_lane {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c ge lo pc v rc d p l
     (post : machine -> Prop) :
   get_reg S64 RAX v = 0 -> (forall h, exists t, moves a c lo l (extracted p h v)
     (rstore_key rc "rax" (KTmp d)) t /\ post t) ->
-  fragment (FileCall.result functions) a c ge lo (fun dst next u => dst = None /\ next = l /\ post u)
+  fragment result a c ge lo (fun dst next u => dst = None /\ next = l /\ post u)
     (rfast_result rc Registers (ChFloat (floating p) d)) pc l v.
 Proof.
   intros Clear End. unfold rfast_result. apply result_test; [now apply clear_bit|]. intro h.

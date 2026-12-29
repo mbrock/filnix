@@ -42,10 +42,10 @@ Proof.
   intro E. now rewrite E in Lines.
 Qed.
 
-Theorem run_address {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_address {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge hs fam_address.
+  linked_family w md os a ge hs (result:=result) fam_address.
 Proof.
   intros V Plain Keep Built Typed.
   assert (Sites : let_sites w md os a ge address_ok (fun _ _ _ _ _ => False)).

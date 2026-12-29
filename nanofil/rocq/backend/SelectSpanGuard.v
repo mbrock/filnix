@@ -24,9 +24,9 @@ Section Tests.
 Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout) (l : lconfig)
   (zero : string) (dst : nat) (Label : label_pc code zero = Some dst).
 
-Lemma prefix_trace {functions : FileCall.table} post lines tail pc u mid : trace a c lo l lines u mid ->
-  (forall v, mid v -> fragment (FileCall.result functions) a c ge lo post tail (pc + List.length lines)%nat l v) ->
-  fragment (FileCall.result functions) a c ge lo post (lines ++ tail) pc l u.
+Lemma prefix_trace {result : FileCall.exit_contract} post lines tail pc u mid : trace a c lo l lines u mid ->
+  (forall v, mid v -> fragment result a c ge lo post tail (pc + List.length lines)%nat l v) ->
+  fragment result a c ge lo post (lines ++ tail) pc l u.
 Proof.
   revert pc u. induction lines as [|[| |op suf args|] rest IH]; intros pc u Run Next; try contradiction.
   - rewrite Nat.add_0_r in Next. now apply Next.
@@ -35,7 +35,7 @@ Proof.
     left. split; [reflexivity|]. apply IH; [exact More|]. rewrite Nat.add_succ_l, <- Nat.add_succ_r. exact Next.
 Qed.
 
-Lemma branch_test {functions : FileCall.table} post tail pc u op args jump cc effect :
+Lemma branch_test {result : FileCall.exit_contract} post tail pc u op args jump cc effect :
   permitted FileCall.owned a lo c l u (ins op "q" args) ->
   (forall h, file_step a h pc (ins op "q" args) u = Some (Go (S pc),set_flags h effect u)) ->
   file_decode code (ins0 jump [sym zero]) = Some (Basic (Jump (Some cc) zero)) ->
@@ -44,8 +44,8 @@ Lemma branch_test {functions : FileCall.table} post tail pc u op args jump cc ef
       (if condition_holds cc (flags v) then Some zero else None))) ->
   (forall h, let v := set_flags h effect u in
     if condition_holds cc (flags v) then post (Some (Named zero)) l v
-    else fragment (FileCall.result functions) a c ge lo post tail (S (S pc)) l v) ->
-  fragment (FileCall.result functions) a c ge lo post (ins op "q" args :: ins0 jump [sym zero] :: tail) pc l u.
+    else fragment result a c ge lo post tail (S (S pc)) l v) ->
+  fragment result a c ge lo post (ins op "q" args :: ins0 jump [sym zero] :: tail) pc l u.
 Proof.
   intros Safe Step Decode Branch End. split; [exact Safe|]. intro h. rewrite Step.
   exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split.
@@ -59,10 +59,10 @@ Qed.
 Definition decision u bit target next v := next = l /\ unchanged u v RAX /\
   ((target = Some (Named zero) /\ bit = 0) \/ (target = None /\ bit = 1)).
 
-Lemma span_guard {functions : FileCall.table} w md K ro arrays pc u s x lw cap low high :
+Lemma span_guard {result : FileCall.exit_contract} w md K ro arrays pc u s x lw cap low high :
   retained_on w md c l u K ro arrays -> lower_on K (lc_mem l) ro u lw cap ->
   linked_lower rt ro lw cap -> unchanged u s RAX -> get_reg S64 RAX s = x -> get_reg S64 RCX s = lw ->
-  fragment (FileCall.result functions) a c ge lo (decision u (probe u lw x low high)) (span_tests zero low high) pc l s.
+  fragment result a c ge lo (decision u (probe u lw x low high)) (span_tests zero low high) pc l s.
 Proof.
   intros Heap Root Link Keep A C. pose proof (retained_heap _ _ _ _ _ _ _ _ Heap) as H.
   unfold span_tests,probe,span_bit. cbn [app].

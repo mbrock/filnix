@@ -51,9 +51,9 @@ Hypothesis jump_start : forall x c l pc u n eb j, action x = Terminator n eb -> 
 Hypothesis goto_local : forall f st locals cs b xs t m fuel, prepared_insts xs = [] ->
   local_path ge lo [] (at_inst f st locals cs b xs (JGoto t) m fuel) (enter_at f st locals cs b t m fuel).
 
-Theorem run_goto_phi : validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+Theorem run_goto_phi {result : FileCall.exit_contract} : validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   unique_labels (output_lines os) = true -> force_pieces (module_code_allocated md) = Some os ->
-  linked_family w md os a ge hs fam_goto_phi.
+  linked_family w md os a ge hs (result:=result) fam_goto_phi.
 Proof.
   intros Valid Plain Reads Env Unique Built Origins x c l pc u Ok Site Cut Machine Inv. pose proof Site as (X & _ & Listed & _).
   unfold fam_goto_phi in Ok. destruct (action x) as [| | |n eb|] eqn:Act; try discriminate.

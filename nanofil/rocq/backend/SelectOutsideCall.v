@@ -21,12 +21,12 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (table : imports) (c : function_call).
 Let lo := layout_of md.
 Let base := call_machine c.
-Let result := FileCall.result (SelectRuntime.function_lower w).
+Context {result : FileCall.exit_contract}.
 
 Definition after_import parent rc dest pop resume l site out exit pc (dst : option target) last v :=
   dst = None /\ last = l /\ fragment result a c ge lo (fun jmp here u => jmp = Some (Named out) /\ here = l /\
     fragment result a c ge lo (fun ret at_ret t => ret = Some (Resume resume) /\ at_ret = l /\
-      back_at w md os a ge c parent rc dest pop resume l site t) epilogue exit here u) [ins0 "jmp" [sym out]] (S pc) last v.
+      back_at (result:=result) w md os a ge c parent rc dest pop resume l site t) epilogue exit here u) [ins0 "jmp" [sym out]] (S pc) last v.
 
 Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays dest xs zs out exit resume :
   let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place lo f in
@@ -120,7 +120,7 @@ Proof.
   { rewrite Ret,Res. destruct dest as [[[d|]|d]|p d]; reflexivity. }
   assert (Size : List.length (lc_callers l) = List.length ls).
   { pose proof (Forall2_length All) as Eq. unfold waiting_calls,links in Eq. now injection Eq. }
-  destruct (resume_delivery w md os a ge c l site b xs o m u entry parent before pl rc ls K ro arrays dest k resume v
+  destruct (resume_delivery (result:=result) w md os a ge c l site b xs o m u entry parent before pl rc ls K ro arrays dest k resume v
     Program Ready Reach Replay Control Objects Site (SelectMixed.mixed_values _ _ _ _ _ _ _ _ _ Given) Safe Plan Ctx Framed NZ Home Res ReturnType
     State Map Suspended SP Room Saves TLS Top Chain Size Heap Origins Away Delivery) as [Saved Done].
   exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].

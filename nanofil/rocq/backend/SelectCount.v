@@ -178,11 +178,11 @@ Proof.
   - split; [apply (stage_form _ _ _ true)|]. split; [exact Load|destruct kind; repeat constructor].
 Qed.
 
-Theorem run_shift {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Theorem run_shift {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs fam_shift.
+  linked_family w md outputs a ge hs (result:=result) fam_shift.
 Proof.
   intros V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.

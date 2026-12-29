@@ -108,14 +108,14 @@ Qed.
 (** The first two instructions only fill scratch registers. The
     located program can therefore stay at its original pointer use
     until the check chooses between the payload and the reporter. *)
-Lemma setup_segment {functions : FileCall.table} entry rc p base delta amount off u hs ge cut rep pc tail next :
+Lemma setup_segment {result : FileCall.exit_contract} entry rc p base delta amount off u hs ge cut rep pc tail next :
   moves a c lo l u (address_lines rc p delta) (set_reg S64 RAX (raw_address base amount) u) ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry (lc_mem l) u off S64 Read ->
   let lines := address_lines rc p delta ++ rlower_load rc (Tmp p) "rcx" ++ tail in
   let x := raw_address base amount in
   let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
   let v := set_reg S64 RCX lw (set_reg S64 RAX x u) in
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+  let run := segment FileCall.owned result a hs ge lo cut rep c in
   lreachable ge lo l next -> placed_at code pc lines -> tail <> [] ->
   (forall j, (pc < j < pc + List.length lines)%nat -> cut j = false) ->
   (List.length lines = S (S (List.length tail)) -> placed_at code (S (S pc)) tail ->

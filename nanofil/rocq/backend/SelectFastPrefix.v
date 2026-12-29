@@ -15,11 +15,10 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma fast_prefix {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s l next u pl rc d p n base sig tag entry dst
+Lemma fast_prefix {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s l next u pl rc d p n base sig tag entry dst
     pc b idx (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let f := lf_fn (lc_frame l) in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let lines := prefix rc b idx p sig in let last := (pc + List.length lines)%nat in
-  let result := FileCall.result (SelectRuntime.function_lower w) in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge -> SelectRuntime.honest w rt ->
   SelectRuntime.ready w md c -> reached md ge c l -> active_frame w md os a c s l u ->
   backed c u -> SelectRetained.resident w md c l u -> local_path ge (layout_of md) [] l next ->
@@ -40,7 +39,7 @@ Lemma fast_prefix {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (
       (if tag =? sig then last else dst) v) ->
   segment FileCall.owned result a hs ge (layout_of md) (cuts os md) after c false l pc u.
 Proof.
-  intros f sy pm lines last result V Plain Reads Env Honest Ready Path State Back Roots Steps Mem CS Fn Locals First Last Ghost
+  intros f sy pm lines last V Plain Reads Env Honest Ready Path State Back Roots Steps Mem CS Fn Locals First Last Ghost
     Plan Ctx Body Aux Slot Pair Header Link Lower Row Branch Here Inside Exit.
   pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
   destruct (aux_slot_ok _ _ _ _ _ Aux Area) as [Safe _].
@@ -77,7 +76,7 @@ Proof.
   assert (Outer : fragment result a c ge (layout_of md) post lines pc l u).
   { destruct Borrow as [->|[Borrow [at' Local]]]; [exact Run|].
     destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & _). rewrite Eq in Chain,Local.
-    eapply nested_fragment; [exact Chain|exact Borrow|exact Local|exact Run]. }
+    eapply (nested_fragment LocalExit); [exact Chain|exact Borrow|exact Local|exact Run]. }
   assert (Open : cuts os md last = false).
   { apply Inside. unfold last. destruct lines; [contradiction|cbn [List.length]; lia]. }
   destruct lines; [contradiction|].

@@ -14,16 +14,17 @@ Import ListNotations.
 Local Open Scope Z_scope.
 
 Section Return.
+Context {result : FileCall.exit_contract}.
 Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 Let code := output_lines os.
 Let cut := cuts os md.
-Let run := segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo cut
+Let run := segment FileCall.owned result a hs ge lo cut
   (rep os md (inv w md os a ge)).
 
-Theorem nested_adapter c s pc u f st b j prefix lf pd cs m fuel rc links q K ro arrays :
+Theorem nested_adapter (LocalExit : SelectCall.local_exit result) c s pc u f st b j prefix lf pd cs m fuel rc links q K ro arrays :
   let l := mkLConfig (mkLFrame f st [] None (Exec b prefix j)) ((lf,pd)::cs) m fuel in
   let ret := mkLConfig (mkLFrame f st [] None (Exec b [] j)) ((lf,pd)::cs) m fuel in
   let lines := rejump_lines rc b None (EJumpPlain q) in
@@ -72,7 +73,7 @@ Proof.
       Objects Home Window Link Framed NZ Back (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old m fuel) Low).
     destruct Roots; constructor; assumption. }
   assert (Null : SelectRuntime.home_lower w K m ro u 0 CNone) by (apply null_home; reflexivity).
-  assert (Run : fragment (FileCall.result (SelectRuntime.function_lower w)) a inner ge lo
+  assert (Run : fragment result a inner ge lo
       (fun dst next v => dst = Some (Resume resume) /\ run c (cut resume) next resume v) lines pc l u).
   { unfold lines. destruct Input as [(-> & -> & TypeF)|[(src & x & lw & cap & -> & -> & TypeF & Pair & Value & Root)|
       (half & src & x & -> & -> & TypeF & Word)]].
@@ -86,8 +87,8 @@ Proof.
       intros v (Bytes & Same & Clear & Value & SP & BP & Top & Regs). exists ret. split; [apply rt_refl|]. split; [reflexivity|].
       refine (Done v (get_reg S64 RDX v) CNone 0 _ Null Bytes Same Clear _ _ SP BP Top Regs);
         unfold body_value; rewrite TypeF; destruct half; auto. }
-  pose proof (nested_fragment md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow ltac:(apply (resolve _ _ a); auto) Run) as Whole.
-  destruct lines; [contradiction|]. refine (placed_continuation FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs c ge lo cut
+  pose proof (nested_fragment LocalExit md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow ltac:(apply (resolve _ _ a); auto) Run) as Whole.
+  destruct lines; [contradiction|]. refine (placed_continuation FileCall.owned result a hs c ge lo cut
     (rep os md (inv w md os a ge)) _ _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl Interior Whole).
   intros dst next v i _ [-> End] Dst. change (i = resume) in Dst. now subst i.
 Qed.

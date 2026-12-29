@@ -70,11 +70,11 @@ Qed.
 (** Where should the IR stop when the processor loads the [[lower]]?
     If the pointer passes, we can already skip the touch. Otherwise
     we stop at the check so that the reporter can match its trap. *)
-Theorem run_touch {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_touch {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  run_family w md os a ge hs fam_touch.
+  run_family w md os a ge hs (result:=result) fam_touch.
 Proof.
   intros Honest Built Labels Typed x c l pc u Ok Site Cut Machine Inv.
   destruct (access_site true touch_item os md x Ok) as (ord & eb & k & e & Act & Test & Empty & Original).
@@ -148,7 +148,7 @@ Proof.
   set (next := cursor (fn x) out locals cs (b_label b) code (b_jump b) m fuel).
   assert (Heap : retained_on w md c next u K ro arrays) by (destruct Ret; constructor; assumption).
   pose proof (rt_trans _ _ _ _ _ Strip Run) as Steps.
-  refine (checked_segment os md x a hs ge lo (rep os md (inv w md os a ge)) w c s
+  refine (checked_segment Failure os md x a hs ge lo (rep os md (inv w md os a ge)) w c s
     (at_inst (fn x) st locals cs (b_label b) (lead ++ ins) (b_jump b) m fuel) next u K ro arrays p addr off None 0 cap side n r al (start os x) []
     Built Labels X Frame Kind (report_at w md os a c s _ u K m ro (lc_frame cur) p _ off _ _ _ _ Ready Active Plan Ctx Image Current PI Use Bits LP)
     Heap Root Link (Move _) Slot Access (local_run _ _ _ _ _ Steps) Half Size Here Inside _ _).

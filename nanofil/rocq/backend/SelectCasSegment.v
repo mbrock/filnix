@@ -16,7 +16,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem cas_segment {OutsideStep : OpenIR.effect} {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c
+Theorem cas_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c
     st locals cs b leading locs trailing rest j m fuel u p v off cap n al pc
     q d half kind e new z r s links K ro arrays side prior :
   let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
@@ -26,7 +26,7 @@ Theorem cas_segment {OutsideStep : OpenIR.effect} {functions : FileCall.table} o
   let ins := check :: locs ++ raw :: trailing ++ rest in
   let first := cursor f st locals cs b (leading ++ ins) j m fuel in
   let l := cursor f st locals cs b ins j m fuel in
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+  let run := segment FileCall.owned result a hs ge lo cut rep c in
   let tail := rraw_cas rc kind k d e new in let lines := checked_lines rc p None side n Write al tail in
   let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
@@ -64,7 +64,7 @@ Proof.
     side n Write al prior w c K ro arrays u lw Earlier (retained_heap _ _ _ _ _ _ _ _ H) Rooted
     eq_refl eq_refl Skip eq_refl Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory) as [Half Path].
   assert (Nonempty : tail <> []) by (unfold tail; rewrite (cas_code _ _ _ _ _ _ _ Width); discriminate).
-  refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p v off None 0 cap side n Write al pc tail
+  refine (checked_segment Failure os md x a hs ge lo rep w c s first l u K ro arrays p v off None 0 cap side n Write al pc tail
     Built Labels X Frame Kind Ready
     H Rooted Link Move Slot Access Start Half N Here Inside _ _).
   - intros why Fail. exact (Path _ Fail).

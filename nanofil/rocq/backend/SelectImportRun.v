@@ -28,7 +28,7 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   (table : imports) (c : function_call).
 Let base := call_machine c.
 Let lo := layout_of md.
-Let result := FileCall.result (SelectRuntime.function_lower w).
+Context {result : FileCall.exit_contract}.
 Let cut := cuts os md.
 Let rel := rep os md (inv w md os a ge).
 Let run := segment FileCall.owned result a hs ge lo cut rel c.
@@ -130,7 +130,7 @@ Proof.
           + destruct (registered_entry _ _ _ Ready) as (_ & _ & Away & _). intros x X. exact (proj1 (Away x X)). }
       assert (Classified : SelectMap.mapped_slots w base K (lc_mem l) u).
       { split; [unfold SelectMap.outer_mapped; rewrite MapU; exact (proj1 Slots)|exact (proj2 ScanU)]. }
-      pose proof (free_call_run w md os a ge c l call src p fast u entry parent before pl rc ls K ro arrays (out n sig) exit resume target'
+      pose proof (free_call_run (result:=result) w md os a ge c l call src p fast u entry parent before pl rc ls K ro arrays (out n sig) exit resume target'
         Program Ready Reach Replay Control Objects At Res Site Honest Access Word Local External Label Bound Addr Plan Ctx Framed NZ State Back
         Suspended ltac:(lia) SavedU ThreadU Top ChainU Links BackU AllU HeapU Classified FreeU Offer (Lib _ _ _ _ _ _ _ Offer)) as Transfer.
       unfold last,moves in Cut,Next. unfold moves in Tail. rewrite Pop in Tail,Cut,Next.
@@ -198,7 +198,7 @@ Proof.
       { eapply transfer_mixed; [exact Pack|]. intros lw cap Root.
         eapply home_change; [eassumption|reflexivity|auto|auto|exact Meta]. }
       exact (SelectCrossCaller.sources_from_live w F (SelectImport.invoke b xs (lc_mem l) u k) _ _ _ _ _ _ Small Params Passed). }
-    destruct (outside_call_run w md os a ge table c l call b fast u entry parent before pl rc ls K ro arrays dest xs zs (out n sig) exit resume
+    destruct (outside_call_run (result:=result) w md os a ge table c l call b fast u entry parent before pl rc ls K ro arrays dest xs zs (out n sig) exit resume
       Program Ready Reach Replay Control Objects Site Imports Origin Link Here Jump Label Bound Addr (proj1 Floor) Plan Ctx Framed NZ Home Res State Back
       Suspended SP Saves Size Room Packed Passed Al Back' Lim TLS Heap' Free' Chain' Top All' Links Registered
       (SelectRuntime.linked_origins _ _ Honest) Scan) as (_ & _ & Transfer).
@@ -212,7 +212,7 @@ Qed.
 (** The local call pushes a return address but does not create an IR
     frame. We advance over any source locations when the processor
     enters the thunk and stay at the call until it returns. *)
-Theorem import_segment s u pc f st label lead rest j cs m fuel pl rc d n sig args xs zs addr start exit :
+Theorem import_segment (LocalExit : SelectCall.local_exit result) s u pc f st label lead rest j cs m fuel pl rc d n sig args xs zs addr start exit :
   let res := binding_of rc d in let call := mkCallSite label res n args rest j in
   let body := Call res (Global n) args :: rest in
   let initial := mkLConfig (mkLFrame f st [] None (Exec label (lead ++ body) j)) cs m fuel in
@@ -263,7 +263,7 @@ Proof.
   { intros. apply (SelectTrace.stack_word _ _ _ _ _ Ready Back); fold base; lia. }
   pose proof (local_locations ge lo [] f st [] cs label lead insts j m fuel Skip) as Loc.
   destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u V Plain Reads Env Ready Path Loc Active) as (Prefix & Reach & Live).
-  pose proof (import_transmit (functions:=SelectRuntime.function_lower w) md base a parent ge pc initial l lf (mkPending res None)
+  pose proof (import_transmit (result:=result) md base a parent ge pc initial l lf (mkPending res None)
     args xs zs (fun lw cap => forall K ro, active_demands w md c initial u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     pl rc u ls off (target n sig) start Prefix) as Run.
   cbn zeta in Run. rewrite <- Eq in Run. fold ws pop in Run.
@@ -271,7 +271,7 @@ Proof.
     AccessAll ltac:(lia) Limit ltac:(rewrite (proj1 (proj2 Frame)); exact Bounds) Framed NZ Sep).
   match type of Run with fragment _ _ _ _ _ ?post _ _ _ _ => assert (Outer : fragment result a c ge lo post lines pc initial u) end.
   { destruct Borrow as [->|[Borrow [at' Local]]]; [exact Run|]. rewrite Eq in Chain,Local.
-    eapply nested_fragment; [exact Chain|exact Borrow|exact Local|exact Run]. }
+    eapply (nested_fragment LocalExit); [exact Chain|exact Borrow|exact Local|exact Run]. }
   destruct lines; [unfold resume,SelectCall.continuation in Len; cbn in Len; lia|].
   refine (placed_continuation FileCall.owned result a hs c ge lo cut rel _ resume initial _ _ pc initial u
     (rt_refl _ _ _) Here (eq_sym Len) Inside Outer).

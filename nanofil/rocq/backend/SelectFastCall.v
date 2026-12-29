@@ -18,7 +18,7 @@ Definition prepare_fast thread base u := set_reg S64 RSI base (set_reg S64 RDI t
 
 Section Transfer.
 Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout)
-  (post : option target -> lconfig -> machine -> Prop) {functions : FileCall.table}.
+  (post : option target -> lconfig -> machine -> Prop) {result : FileCall.exit_contract}.
 Let s := call_machine c.
 
 Lemma indirect pc name n base dst u l next :
@@ -28,7 +28,7 @@ Lemma indirect pc name n base dst u l next :
   (S pc < List.length code)%nat -> 8 <= stack u <= stack s -> limit s - stack_slack <= stack u - 8 ->
   accessible S64 (stack u - 8) u = true -> lreachable ge lo l next ->
   post (Some (Named name)) next (push_address u (address_of a (S pc))) ->
-  fragment (FileCall.result functions) a c ge lo post [indirect_line] pc l u.
+  fragment result a c ge lo post [indirect_line] pc l u.
 Proof.
   intros Label Link Base Map Target Next Range Low Push Reach Done.
   assert (D : file_decode code indirect_line = Some (Extra (Indirect (mkAddress RSI 0)))) by reflexivity.
@@ -64,15 +64,15 @@ Qed.
 
 (** The packet uses four argument registers. The remaining two
     registers carry the thread pointer and the saved function object. *)
-Lemma fast_setup {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo
+Lemma fast_setup {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c ge lo
     (post : option target -> lconfig -> machine -> Prop) pc l rc u e R args xs zs
     d off base tail :
   let s := call_machine c in let v := place bank zs u in let t := prepare_fast (tls s) base v in
   exit_area rc s u -> frame rc s u -> packed rc s u e R args xs zs -> (List.length zs <= List.length bank)%nat ->
   slot (rc_cx rc) KThread = Some d -> 8 <= d <= depth rc -> slot (rc_cx rc) KAux = Some off ->
   8 <= off <= depth rc -> contents s u off = base ->
-  fragment (FileCall.result functions) a c ge lo post tail (S (S (pc + List.length zs))) l t ->
-  fragment (FileCall.result functions) a c ge lo post (loads rc (Abi.fast_args args) bank ++
+  fragment result a c ge lo post tail (S (S (pc + List.length zs))) l t ->
+  fragment result a c ge lo post (loads rc (Abi.fast_args args) bank ++
     ins "mov" "q" [Layout.mem (-d) "rbp";reg "rdi"] :: ins "mov" "q" [Layout.mem (-off) "rbp";reg "rsi"] :: tail) pc l u.
 Proof.
   intros s v t Area Frame Given Fits Thread Range Aux Other Word Done.
@@ -93,7 +93,7 @@ Proof.
   exact Done.
 Qed.
 
-Lemma fast_packet {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo
+Lemma fast_packet {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c ge lo
     (post : option target -> lconfig -> machine -> Prop) pc l rc u e R args xs zs
     d off base name n dst next :
   let s := call_machine c in let v := place bank zs u in let t := prepare_fast (tls s) base v in
@@ -106,7 +106,7 @@ Lemma fast_packet {functions : FileCall.table} {rt code} (a : addresses rt code)
   (resume < List.length code)%nat -> 8 <= stack u <= stack s -> limit s - 16 <= stack u - 8 ->
   accessible S64 (stack u - 8) u = true -> lreachable ge lo l next ->
   post (Some (Named name)) next (push_address t (address_of a resume)) ->
-  fragment (FileCall.result functions) a c ge lo post (rfast_call rc Plan.Registers (Abi.fast_args args) None) pc l u.
+  fragment result a c ge lo post (rfast_call rc Plan.Registers (Abi.fast_args args) None) pc l u.
 Proof.
   intros s v t resume Area Frame Given Fits Thread Range Aux Other Word Small Label Link Map Addr Bound Stack Low Push Reach Done.
   rewrite (fast_lines _ _ _ _ _ _ _ _ _ _ Given Fits Thread Aux).

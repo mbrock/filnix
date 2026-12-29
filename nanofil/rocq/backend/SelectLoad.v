@@ -187,11 +187,11 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 
-Theorem load_run :
+Theorem load_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) :
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge hs fam_load.
+  run_family w md os a ge hs (result:=result) fam_load.
 Proof.
   intros Honest Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
   destruct (access_site true load_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
@@ -306,7 +306,7 @@ Proof.
     { apply (load_destination _ x _ _ _ _ _ _ Ctx Pm DH Dst). intros ofs Place.
       apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ d k ofs Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
-    refine (load_segment os md x a hs ge (rep os md (inv w md os a ge)) w c entry st locals cs (b_label b)
+    refine (load_segment Failure os md x a hs ge (rep os md (inv w md os a ge)) w c entry st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p addr slotP delta amount cap n rights al (start os x)
       ptr q d t k z K ro arrays side prior Built Labels X Frame Kind Plan Ctx Width HD DI (fun j => U _ _ j DI)
       Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span

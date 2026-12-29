@@ -16,7 +16,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem load_segment {OutsideStep : OpenIR.effect} {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c entry
+Theorem load_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c entry
     st locals cs b leading gap locs trailing rest j m fuel u p v off delta amount cap n rights al pc
     ptr q d t k z K ro arrays side prior :
   let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
@@ -25,7 +25,7 @@ Theorem load_segment {OutsideStep : OpenIR.effect} {functions : FileCall.table} 
   let check := original_guard q ptr side n rights al prior in
   let ins := prefix_code p ptr delta gap (check :: locs ++ raw :: trailing ++ rest) in
   let first := cursor f st locals cs b (leading ++ ins) j m fuel in
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+  let run := segment FileCall.owned result a hs ge lo cut rep c in
   let tail := rraw_load rc t k d in let lines := checked_lines rc p delta side n rights al tail in
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> SelectPanic.link_ok rc = true ->
@@ -61,7 +61,7 @@ Proof.
     side n rights al prior w c K ro arrays u _ Earlier (retained_heap _ _ _ _ _ _ _ _ H) Root
     Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory) as [Half Path].
   destruct (load_decode rc d t k z _ Width eq_refl) as (line & op & Lines & _). fold tail in Lines.
-  refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p v off delta amount cap side n rights al pc tail
+  refine (checked_segment Failure os md x a hs ge lo rep w c entry first l u K ro arrays p v off delta amount cap side n rights al pc tail
     Built Labels X Frame Kind Report H Root Link Move Slot Access Start Half N Here Inside _ _).
   - intros why Fail. exact (Path _ Fail).
   - intros i t' Pass Placed End Bytes Map Addr _ Keep _ Continue. rewrite Continue by now rewrite Lines.

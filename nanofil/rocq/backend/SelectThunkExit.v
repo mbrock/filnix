@@ -49,11 +49,11 @@ Qed.
 
 (** All four reads use the saved frame, even when the callee has
     changed the heap and overwritten every scratch register. *)
-Theorem return_to_caller {functions : FileCall.table} pc resume entry v :
+Theorem return_to_caller {result : FileCall.exit_contract} pc resume entry v :
   let sp := stack entry in let base := call_machine c in
   24 <= sp -> limit base - stack_slack + 24 <= sp <= stack base -> saved_words entry v ->
   (resume < List.length code)%nat -> caller_pc entry = address_of a resume ->
-  fragment (FileCall.result functions) a c ge lo
+  fragment result a c ge lo
     (fun dst next t => dst = Some (Resume resume) /\ next = l /\ t = unwind entry v) epilogue pc l v.
 Proof.
   intros sp base Low Range (BP & Map & R12val & BX & Saved & PC) Bound Addr.

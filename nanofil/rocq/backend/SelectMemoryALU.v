@@ -206,7 +206,7 @@ Proof.
     end; repeat constructor.
 Qed.
 
-Lemma run_arithmetic {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs check :
+Lemma run_arithmetic {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs check :
   (forall rc half t x y dst p q, check rc half t x y dst p q = true ->
     core rc half t x y dst <> [] /\ Forall (fun line => uninterrupted (outside_code (output_lines outputs)) line = true) (core rc half t x y dst)) ->
   (forall c lo l rc half t x y dst p q u, locate rc x = Some p -> locate rc y = Some q ->
@@ -217,7 +217,7 @@ Lemma run_arithmetic {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addres
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs (let_family (spill_ok check)).
+  linked_family w md outputs a ge hs (result:=result) (let_family (spill_ok check)).
 Proof.
   intros Form Run V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.
@@ -245,11 +245,11 @@ Proof.
         cbn -[value_x view lo_place read_input] in A,B |- *; rewrite A,?B; reflexivity.
 Qed.
 
-Theorem run_spill {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Theorem run_spill {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs fam_spill.
+  linked_family w md outputs a ge hs (result:=result) fam_spill.
 Proof.
   apply (run_arithmetic w md outputs a ge hs direct (fun rc half t x y dst _ q =>
     spill_form _ rc half t x y dst q) (spill_trace a)).

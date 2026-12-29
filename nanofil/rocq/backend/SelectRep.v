@@ -298,6 +298,9 @@ Definition owned c m v p n (r : rights) :=
     (p = tls s + thread_cc_inline_buffer + 8*i \/ p = tls s + thread_cc_inline_aux_buffer + 8*i)).
 
 Definition table := name -> option Z.
+Definition exit_contract := function_call -> procedure_exit -> machine -> Semantics.outcome -> mem -> Prop.
+Definition accepts_failure (result : exit_contract) := forall c v o m,
+  SelectRep.result AccessFailure v o m -> result c AccessFailure v o m.
 
 (** The IR represents both integers and floating-point values as bit
     patterns. Only the function's signature tells the caller whether

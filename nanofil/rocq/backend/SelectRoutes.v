@@ -39,8 +39,8 @@ Section Routes.
 Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (ge : genv) (lo : layout)
   (cut : nat -> bool) (inv : function_call -> lconfig -> nat -> machine -> Prop) (c : function_call) (l : lconfig).
-Context {functions : FileCall.table}.
-Let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut inv c.
+Context {result : FileCall.exit_contract}.
+Let run := segment FileCall.owned result a hs ge lo cut inv c.
 
 (** A [[poll]] on the chosen arm can call the runtime. We extend the
     machine execution through the conditional jump so that the helper

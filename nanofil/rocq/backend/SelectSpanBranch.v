@@ -21,8 +21,8 @@ Section Branches.
 Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout) (l : lconfig)
   (hs : nat -> nat -> havoc) (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop).
-Context {functions : FileCall.table}.
-Let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c.
+Context {result : FileCall.exit_contract}.
+Let run := segment FileCall.owned result a hs ge lo cut rep c.
 
 Lemma span_segment w md K ro arrays pc u s x lw cap low high zero done :
   let lines := span_paths zero done low high in let last := pc + List.length lines in
@@ -45,8 +45,8 @@ Proof.
   pose proof (local_target _ _ _ Unique Zero) as Fail.
   pose proof (local_target _ _ _ Unique Done) as Exit.
   assert (Less : pc < mid) by (unfold mid,span_tests; cbn [app List.length]; lia).
-  pose proof (span_guard (functions:=functions) a c ge lo l zero _ Fail w md K ro arrays pc u s x lw cap low high Heap Root Link Keep A C) as Guard.
-  refine (placed_continuation FileCall.owned (FileCall.result functions) a hs c ge lo cut rep _ mid l _
+  pose proof (span_guard (result:=result) a c ge lo l zero _ Fail w md K ro arrays pc u s x lw cap low high Heap Root Link Keep A C) as Guard.
+  refine (placed_continuation FileCall.owned result a hs c ge lo cut rep _ mid l _
     _ pc l s (rt_refl _ _ _) Tests eq_refl _ Guard).
   - intros target next v j _ [-> [Same [[-> Bit]|[-> Bit]]]] Dest.
     + cbn [destination] in Dest. rewrite Fail in Dest. injection Dest as <-. rewrite Open by lia.

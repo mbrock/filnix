@@ -286,8 +286,8 @@ Qed.
 Section Transfer.
 Context {rt code} (addrs : addresses rt code) (c : function_call) (ge : genv) (lo : layout).
 
-Lemma complete_move {functions : FileCall.table} l u lines v l' post pc : moves addrs c lo l u lines v ->
-  lreachable ge lo l l' -> post None l' v -> fragment (FileCall.result functions) addrs c ge lo post lines pc l u.
+Lemma complete_move {result : FileCall.exit_contract} l u lines v l' post pc : moves addrs c lo l u lines v ->
+  lreachable ge lo l l' -> post None l' v -> fragment result addrs c ge lo post lines pc l u.
 Proof.
   intros (op & suf & args & -> & Safe & Step) Reach Done.
   split; [exact Safe|]. intro h. rewrite Step. exists l'. split; [exact Reach|]. now left.
@@ -305,13 +305,13 @@ Proof.
     exact (reload addrs c lo l s Bounds rc u d half "rax" "eax" RAX Slot BP eq_refl eq_refl).
 Qed.
 
-Lemma spill_moves {functions : FileCall.table} s (Bounds : within c s) rc u e src x half d off l post pc :
+Lemma spill_moves {result : FileCall.exit_contract} s (Bounds : within c s) rc u e src x half d off l post pc :
   input_word half rc s u e src x -> get_reg S64 RBP u = stack s - 8 ->
   slot (rc_cx rc) (KTmp d) = Some off -> slot_ok rc s u off ->
   let y := wrap (width half) x in let t := set_reg S64 RAX y u in
   let v := set_bytes (write_at S64 (bytes t) (at_slot s off) y) t in
   (exists l', lreachable ge lo l l' /\ post None l' v) ->
-  fragment (FileCall.result functions) addrs c ge lo post (rload_into rc src half "rax" "eax" ++ slot_store (rc_cx rc) "rax" (KTmp d)) pc l u.
+  fragment result addrs c ge lo post (rload_into rc src half "rax" "eax" ++ slot_store (rc_cx rc) "rax" (KTmp d)) pc l u.
 Proof.
   intros Input BP At Slot y t v (l' & Reach & Done).
   destruct (scratch_load s Bounds _ _ _ _ _ half l Input BP) as (op & suf & args & -> & Safe & Step).
@@ -328,7 +328,7 @@ End Transfer.
     [coalesced_copy]. All other scalar copies either read an immediate
     or involve a slot. When both homes are slots, the input can even
     come from the slot that the last line overwrites. *)
-Theorem memory_copy {functions : FileCall.table} md c s {rt code} (addrs : addresses rt code) ge pl rc idx f st locals cs b rest j m fuel
+Theorem memory_copy {result : FileCall.exit_contract} md c s {rt code} (addrs : addresses rt code) ge pl rc idx f st locals cs b rest j m fuel
     d (half : bool) src u x :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let pm := lo_place lo f in
   let k := if half then W else L in
@@ -337,7 +337,7 @@ Theorem memory_copy {functions : FileCall.table} md c s {rt code} (addrs : addre
   input_word half rc s u (view pm st) src x -> output_home pm rc s u d ->
   (forall n r, src = Tmp n -> nm_find d (rc_reg rc) = Some r -> nm_find n (rc_reg rc) = None) ->
   let i := Let d k Copy [src] in
-  private_impl functions md c s addrs ge lo (reinst_lines rc b (EPlain idx (PInst (FPlain i))))
+  private_impl result md c s addrs ge lo (reinst_lines rc b (EPlain idx (PInst (FPlain i))))
     (at_inst f st locals cs b (i::rest) j m fuel) u
     (fun dst l => dst = None /\ exists st', l = at_inst f st' locals cs b rest j m fuel).
 Proof.
@@ -389,7 +389,7 @@ Proof.
   - destruct Output as (off & At & Home & Slot). rewrite Home in Other, Cell.
     assert (Nonempty : rload_into rc src half "rax" "eax" ++ slot_store (rc_cx rc) "rax" (KTmp d) <> []).
     { intro E. apply app_eq_nil in E. unfold slot_store, with_slot in E. rewrite At in E. discriminate (proj2 E). }
-    assert (Done : forall pc, fragment (FileCall.result functions) addrs c ge lo post
+    assert (Done : forall pc, fragment result addrs c ge lo post
       (rload_into rc src half "rax" "eax" ++ slot_store (rc_cx rc) "rax" (KTmp d)) pc before u).
     { intro pc. apply (spill_moves addrs c ge lo s Bounds rc u _ src x half d off before post pc Input BP At Slot).
       exists after. split; [exact Reach|]. apply Finish; [reflexivity|exact (private_slot _ _ _ _ y Slot (body_frame _ _ _ _ _ Body))| | |].

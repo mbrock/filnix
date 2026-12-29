@@ -17,7 +17,7 @@ Local Open Scope Z_scope.
 
 Definition pending_names (fast : bool) dest := if fast then match dest with Plain _ => [] | Pair d => [d] end else [].
 
-Theorem run_import {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c l call b tag adapter base sig pc v block q
+Theorem run_import {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c l call b tag adapter base sig pc v block q
     parent u pl rc dest xs zs exc retok finish :
   let lo := layout_of md in let outer := call_machine c in let lf := lc_frame l in let f := lf_fn lf in
   let pm := lo_place lo f in let args := site_args call in let n := site_name call in let fast := sig =? tag in
@@ -47,7 +47,7 @@ Theorem run_import {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt 
    else (length args <= 32)%nat /\ get_reg S64 RDX v = 8 * Z.of_nat (length args) /\
      SelectGenericSend.packet_at c R v 0 args xs /\ placed_at code (S pc) lines /\
      (forall i, (S pc <= i < last)%nat -> cuts os md i = false) /\ channel_exit md os resume (lc_callers l) last) ->
-  segment FileCall.owned (FileCall.result (function_lower w)) a hs ge lo (cuts os md)
+  segment FileCall.owned result a hs ge lo (cuts os md)
     (rep os md (inv_at w md os a ge (pending_names fast dest))) c false l pc v.
 Proof.
   intros lo outer lf f pm args n fast code k entry symbol lines last resume R Program Ready Honest Reach Replay Outside Origin
@@ -82,11 +82,11 @@ Proof.
   assert (Nonnegative : 0 <= stack entry) by (apply (proj1 (get_reg_range S64 RSP entry))).
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Child)) as High.
   pose proof Saved as (_ & _ & [Above _] & _). pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as OlderHigh.
-  pose proof (outside_step w md a ge c lo l call xs b tag adapter base sig pc v f block q _ thread _ Honest Pin Row Promise Site
+  pose proof (outside_step (result:=result) w md a ge c lo l call xs b tag adapter base sig pc v f block q _ thread _ Honest Pin Row Promise Site
     Hist Member Block At Width Sig Base Args ltac:(lia) ltac:(lia) Entered Registered) as Run.
   set (after := rep os md (inv_at w md os a ge (pending_names fast dest))).
   set (line := if fast then fast_line else generic_line) in *.
-  rewrite <- Open. refine (before_result a hs c ge lo (cuts os md) after (FileCall.result (function_lower w)) [line] pc l v _
+  rewrite <- Open. refine (before_result a hs c ge lo (cuts os md) after result [line] pc l v _
     ltac:(destruct fast; repeat constructor) _ _ Run _).
   - intros [|[|i]] op Eq; try discriminate. injection Eq as <-. now rewrite Nat.add_0_r.
   - intros i I. cbn in I. replace i with pc by lia. exact Open.
@@ -119,7 +119,7 @@ Local Open Scope list_scope.
 (** The tag comparison chooses where to put the arguments. It also
     determines where execution resumes. Only the fast entry returns
     before the caller has copied the result. *)
-Theorem send_import {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c l call b tag adapter base sig pc block q
+Theorem send_import {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c l call b tag adapter base sig pc block q
     parent u pl rc dest xs zs exc retok finish off :
   let lo := layout_of md in let lf := lc_frame l in let f := lf_fn lf in
   let pm := lo_place lo f in let args := site_args call in let n := site_name call in let fast := sig =? tag in
@@ -145,17 +145,17 @@ Theorem send_import {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt
      (length args <= 32)%nat /\ placed_at code pc (setup rc args ++ [generic_line]) /\
      (ret < length code)%nat /\ placed_at code ret lines /\
      (forall i, (pc <= i < last)%nat -> cuts os md i = false) /\ channel_exit md os resume (lc_callers l) last) ->
-  segment FileCall.owned (FileCall.result (function_lower w)) a hs ge lo (cuts os md)
+  segment FileCall.owned result a hs ge lo (cuts os md)
     (rep os md (inv_at w md os a ge (pending_names fast dest))) c false l pc u.
 Proof.
   intros lo lf f pm args n fast code lines resume R Program Ready Honest Reach Replay Outside Origin State Back Roots Control Objects
     Member Block At Suffix Plan Ctx Framed Depth Home Res Site Pin Row Promise Sig Given Fits Aux Range Word Small Unique Wire.
-  pose proof (fun j v => run_import w md os a ge hs c l call b tag adapter base sig j v block q parent u pl rc dest xs zs exc retok finish
+  pose proof (fun j v => run_import (result:=result) w md os a ge hs c l call b tag adapter base sig j v block q parent u pl rc dest xs zs exc retok finish
     Program Ready Honest Reach Replay Outside Origin State Back Roots Control Objects Member Block At Suffix Plan Ctx Framed Depth Home Res
     Site Pin Row Promise Sig Given Fits) as Run.
   fold fast in Run. destruct fast.
   - destruct Wire as (Here & Inside & Bound & Return & Window).
-    refine (fast_segment w md os a ge hs c parent u l pc pl rc off base _ R args xs zs _ Ready Roots State Plan Ctx Framed
+    refine (fast_segment LocalExit w md os a ge hs c parent u l pc pl rc off base _ R args xs zs _ Ready Roots State Plan Ctx Framed
       Aux Range Word Given Fits Here Inside _).
     intros j End Hist Line Open. destruct (placed u bank zs (incl_refl _)) as (Bytes & Mapped & Regs).
     refine (Run j _ _ Hist Mapped _ _ _ _ _ _ Line Open Unique _).
@@ -171,7 +171,7 @@ Proof.
       assert (Lane : In r bank) by (rewrite <- (firstn_skipn (length zs) bank); apply in_or_app; now left).
       destruct Lane as [<-|[<-|[<-|[<-|[]]]]]; reflexivity.
   - destruct Wire as (Size & Here & Bound & There & Inside & Exit).
-    refine (setup_segment w md os a ge hs c parent u l pc pl rc off base _ R args xs zs _ Ready Back Roots State Plan Ctx Framed
+    refine (setup_segment LocalExit w md os a ge hs c parent u l pc pl rc off base _ R args xs zs _ Ready Back Roots State Plan Ctx Framed
       Aux Range Word Small Given Size Here ltac:(intros; apply Inside; lia) _).
     intros v (Map & Thread & Base & Count & Bytes & Regs) Packet _ Hist Line.
     refine (Run _ v Base Hist Map _ Thread Bytes _ _ Bound Line _ Unique _).

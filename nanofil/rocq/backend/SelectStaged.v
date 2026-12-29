@@ -103,11 +103,11 @@ Proof.
         -- now rewrite get_set_reg_same,input_range by (destruct half; cbn; lia).
 Qed.
 
-Theorem run_staged {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Theorem run_staged {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs fam_staged.
+  linked_family w md outputs a ge hs (result:=result) fam_staged.
 Proof.
   apply (run_arithmetic w md outputs a ge hs staged).
   - intros rc half t x y dst p q Check.

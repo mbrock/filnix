@@ -17,10 +17,10 @@ Local Open Scope Z_scope.
 Definition reporter := [ins "mov" "q" [reg "rax";reg "rdi"];
   ins "mov" "q" [reg "rcx";reg "rsi"]; ins0 "call" [plt "filc_check_function_call_fail"]].
 
-Lemma report_run {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo pc l u md :
+Lemma report_run {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c ge lo pc l u md :
   FileCall.admitted md c -> limit (call_machine c) <= stack u <= stack (call_machine c) ->
   label_pc code "filc_check_function_call_fail" = None -> lfinal ge lo l (Semantics.Trap NotAFunction) ->
-  fragment (FileCall.result functions) a c ge lo (fun _ _ _ => False) reporter pc l u.
+  fragment result a c ge lo (fun _ _ _ => False) reporter pc l u.
 Proof.
   intros [table Ready] Range External Final. unfold reporter. cbn [fragment_with].
   do 2 (split; [eexists; split; [reflexivity|intros; discriminate]|];
@@ -68,7 +68,7 @@ Proof.
 Qed.
 
 Section Guard.
-Context {functions : FileCall.table} {rt code} (a : addresses rt code) (c : function_call)
+Context {result : FileCall.exit_contract} {rt code} (a : addresses rt code) (c : function_call)
   (ge : genv) (lo : layout) (l : lconfig) (fail : string) (dst : nat) (Target : label_pc code fail = Some dst).
 
 Definition guard_exit u (t : option target) next v := t = Some (Named fail) /\ next = l /\ stack v = stack u.
@@ -78,7 +78,7 @@ Local Ltac plain op := split; [exists (Basic op); split; [reflexivity|intros p z
 Local Ltac advance op := plain (Ordinary op); intro; exists l; split; [apply rt_refl|]; left; split; [reflexivity|].
 
 Lemma reject_ne u v tail pc : stack v = stack u -> flags v ZF = false ->
-  fragment (FileCall.result functions) a c ge lo (guard_exit u) (ins0 "jne" [sym fail] :: tail) pc l v.
+  fragment result a c ge lo (guard_exit u) (ins0 "jne" [sym fail] :: tail) pc l v.
 Proof.
   intros SP Flag. plain (Jump (Some CondNE) fail). intro h.
   assert (Step : file_step a h pc (ins0 "jne" [sym fail]) v = Some (Go dst,v)).
@@ -98,7 +98,7 @@ Definition rejected u :=
     (Z.land word special_type_mask <> function_bits \/ get_reg S64 RAX u <> Z.land word aux_pointer_mask).
 
 Lemma reject u pc : rejected u ->
-  fragment (FileCall.result functions) a c ge lo (guard_exit u) (function_check fail) pc l u.
+  fragment result a c ge lo (guard_exit u) (function_check fail) pc l u.
 Proof.
   unfold rejected. set (b := get_reg S64 RCX u). set (word := read_at S64 (bytes u) (b-8)).
   intro Bad. unfold function_check. advance (IBinary BTest S64 (SReg RCX) RCX).
@@ -162,7 +162,7 @@ End Guard.
 
 (** The three branches reach the same reporter. No jump passes a
     return point, and the reporter cannot resume the caller. *)
-Theorem rejected_call {OutsideStep : OpenIR.effect} {functions : FileCall.table} md os x {rt} (a : addresses rt (output_lines os))
+Theorem rejected_call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md os x {rt} (a : addresses rt (output_lines os))
     hs c ge lo l u pc after :
   let fail := special_label (rc_cx (context x)) "notfn" in let lines := function_check fail in
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
@@ -171,16 +171,16 @@ Theorem rejected_call {OutsideStep : OpenIR.effect} {functions : FileCall.table}
   placed_at (output_lines os) pc lines ->
   (forall j, (pc < j < pc + List.length lines)%nat -> cuts os md j = false) ->
   lfinal ge lo l (Semantics.Trap NotAFunction) -> rejected a c lo l u ->
-  segment FileCall.owned (FileCall.result functions) a hs ge lo (cuts os md) after c false l pc u.
+  segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
 Proof.
   intros fail lines Built Unique X Has Ready Range Here Inside Final Bad.
   destruct (handler md os x Built Unique X Has) as (dst & Target & Place & Interior). fold fail in Target.
-  refine (placed_continuation FileCall.owned (FileCall.result functions) a hs c ge lo (cuts os md) after
+  refine (placed_continuation FileCall.owned result a hs c ge lo (cuts os md) after
     (guard_exit l fail u) _ l _ lines pc l u (rt_refl _ _ _) Here eq_refl Inside
     (reject a c ge lo l fail dst Target u pc Bad)).
   intros t next v j _ (-> & -> & SP) At. change (label_pc (output_lines os) fail = Some j) in At.
   rewrite Target in At. injection At as <-. rewrite Interior by (cbn [reporter List.length]; lia).
-  refine (placed_segment FileCall.owned (FileCall.result functions) a hs c ge lo (cuts os md) after
+  refine (placed_segment FileCall.owned result a hs c ge lo (cuts os md) after
     (fun _ _ _ => False) _ l _ reporter dst l v (rt_refl _ _ _) Place eq_refl _ _).
   - intros until j. contradiction.
   - intros j Bounds. apply Interior. lia.

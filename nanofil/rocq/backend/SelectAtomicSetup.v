@@ -16,8 +16,8 @@ Local Open Scope Z_scope.
 
 Definition arguments u := set_reg S64 RSI (get_reg S64 RCX u) (set_reg S64 RDI (get_reg S64 RAX u) u).
 
-Theorem setup {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut rep c l pc u cx b index d rc loc :
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+Theorem setup {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) hs ge lo cut rep c l pc u cx b index d rc loc :
+  let run := segment FileCall.owned result a hs ge lo cut rep c in
   let arg := arguments u in let p := effective_address (mkAddress RBP (eight - cx_base cx)) arg in
   let v := restore cx arg loc in
   fits_signed S32 (eight - cx_base cx) = true ->

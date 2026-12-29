@@ -25,11 +25,11 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 
-Theorem pointer_load_run : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
+Theorem pointer_load_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
   (forall x, In x (items md) -> exists loc, symbol_address rt (origin_label (cx_name (rc_cx (context x))) "c"%string) = Some loc /\
-    0 <= loc < size_modulus S64) -> run_family w md os a ge hs fam_pointer_load.
+    0 <= loc < size_modulus S64) -> run_family w md os a ge hs (result:=result) fam_pointer_load.
 Proof.
   intros Honest Valid Built Labels Typed Origins x c l pc u Ok Site Cut Machine Inv.
   destruct (pointer_site os md x Built Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
@@ -170,7 +170,7 @@ Proof.
         m fuel p ptr delta amount q baseAddr cap side 8 Read 8 prior w c K ro arrays u _ Earlier
         (retained_heap _ _ _ _ _ _ _ _ HereHeap) Root Offset Gap Skip F Input Lower Fits ltac:(lia) Q (fun j => U _ _ j Q) Ghost Inventory)
         as [Half Guard].
-      refine (checked_segment os md x a hs ge lo rel w c entry firstLoad firstLoad u K ro arrays p baseAddr slotP delta amount cap side 8 Read 8 (start os x) tail
+      refine (checked_segment Failure os md x a hs ge lo rel w c entry firstLoad firstLoad u K ro arrays p baseAddr slotP delta amount cap side 8 Read 8 (start os x) tail
         Built Labels X Frame Kind (report_at w md os a c entry _ u K m ro (lc_frame cur) p _ slotP _ _ _ _
           Ready Active Plan Ctx Body Current PI Use Bits LP) H Root Link (Move _) Slot Access (rt_refl _ _ _) Half _ Placed Interior _ _).
       - unfold supported_check. intuition lia.
@@ -245,7 +245,7 @@ Proof.
                   intros e' Safe Away' _. rewrite (Words e' (slot_align _ _ _ _ Safe) ltac:(cbn [lf_fn] in Away'; rewrite <- Pm in Away'; exact Away')).
                   apply KeepWords. destruct Safe. constructor; assumption.
     }
-    refine (pointer_segment os md x a hs ge (rep os md (inv w md os a ge)) w c entry st locals cs (b_label b)
+    refine (pointer_segment Failure os md x a hs ge (rep os md (inv w md os a ge)) w c entry st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p baseAddr slotP delta amount cap (start os x)
       ptr q d dest idx K ro arrays side prior Built Labels X Frame Kind Plan Ctx Out Wide Dest DI (fun j => U _ _ j DI) Sep LD
       Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost

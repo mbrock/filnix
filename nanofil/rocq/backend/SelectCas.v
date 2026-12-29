@@ -23,11 +23,11 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 
-Theorem cas_run :
+Theorem cas_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) :
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge hs fam_cas.
+  run_family w md os a ge hs (result:=result) fam_cas.
 Proof.
   intros Honest Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
   destruct (access_site true cas_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
@@ -141,7 +141,7 @@ Proof.
     assert (H : retained_on w md c cur u K ro arrays) by (destruct Ret; constructor; assumption).
     destruct (suspended_at _ _ _ _ _ _ _ _ Active) as [ls [Chain Callers]].
     pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Room.
-    refine (cas_segment os md x a hs ge (rep os md (inv w md os a ge)) w c st locals cs (b_label b)
+    refine (cas_segment Failure os md x a hs ge (rep os md (inv w md os a ge)) w c st locals cs (b_label b)
       lead locs (trail ++ extra) rest (b_jump b) m fuel u p baseAddr slotP cap n al (start os x)
       q d half t expected new z reg entry ls K ro arrays side prior Built Labels X Frame Kind Width Reg Dest DI
       (fun j => U _ _ j DI) Home (saved_destination _ _ _ _ _ _ Ctx Reg) (DataOK _ Expected) (DataOK _ New)

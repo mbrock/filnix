@@ -16,8 +16,8 @@ Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (ge : genv) (lo : layout)
   (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop)
   (c : function_call) (l : lconfig).
-Context {functions : FileCall.table}.
-Let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c.
+Context {result : FileCall.exit_contract}.
+Let run := segment FileCall.owned result a hs ge lo cut rep c.
 
 Local Ltac row k := let E := fresh in let P := match goal with P : placed_at _ _ _ |- _ => P end in
   pose proof (P k _ eq_refl) as E; rewrite ?Nat.add_succ_r, ?Nat.add_0_r in E; exact E.

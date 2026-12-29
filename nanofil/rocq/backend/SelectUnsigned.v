@@ -92,9 +92,9 @@ Qed.
 
 Definition paths small done p := split_code test "jns" small (halve ++ twice p) (direct p) done.
 
-Lemma unsigned_run {functions : FileCall.table} ge hs cut rep small done p pc u v x :
+Lemma unsigned_run {result : FileCall.exit_contract} ge hs cut rep small done p pc u v x :
   let lines := paths small done p in let last := (pc + List.length lines)%nat in
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+  let run := segment FileCall.owned result a hs ge lo cut rep c in
   unique_labels code = true -> placed_at code pc lines -> (forall j, (pc < j < last)%nat -> cut j = false) ->
   delivered u RAX x v -> (forall t, lane_ready u p (ieee_from_int (format_of p) x) t -> run (cut last) l last t) ->
   run false l pc v.
@@ -146,11 +146,11 @@ Lemma unsigned_emitted rc b idx p arg d :
     unsigned_lines rc b (Text.decimal idx) p arg ++ rstore_key rc "rax" (KTmp d).
 Proof. destruct p; reflexivity. Qed.
 
-Theorem run_unsigned {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_unsigned {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge hs fam_unsigned.
+  linked_family w md os a ge hs (result:=result) fam_unsigned.
 Proof.
   intros V Plain Keep Built Labels Typed. apply (run_split_let w md os a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.
@@ -185,7 +185,7 @@ Proof.
       { eapply trace_move; [exact Load|]. split; [split; [reflexivity|split; [reflexivity|]]|].
         - intros r Obs Ne. now rewrite get_set_reg_other by assumption.
         - rewrite get_set_reg_same by easy. apply input_range. }
-      pose proof (straight (functions:=SelectRuntime.function_lower w) a c ge (layout_of md) l hs (cuts os md) (rep os md (inv w md os a ge))
+      pose proof (straight (result:=result) a c ge (layout_of md) l hs (cuts os md) (rep os md (inv w md os a ge))
         _ _ _ _ Start ltac:(intros; apply Open; lia) Pre) as Head.
       fold first in Head. rewrite Open in Head by lia.
       replace false with (match rload rc arg L "a" with [] => cuts os md pc | _ => false end)
@@ -194,7 +194,7 @@ Proof.
       fold mid. intros t Lane. rewrite Open by lia.
       assert (Size : last = (mid + List.length (from_xmm (floating p) "xmm0" "a"))%nat)
         by (destruct p; cbn; lia).
-      rewrite Size in End. pose proof (straight (functions:=SelectRuntime.function_lower w) a c ge (layout_of md) l hs (cuts os md) (rep os md (inv w md os a ge))
+      rewrite Size in End. pose proof (straight (result:=result) a c ge (layout_of md) l hs (cuts os md) (rep os md (inv w md os a ge))
         _ _ _ _ Stop ltac:(intros; apply Open; lia) (extract_trace a c _ _ _ _ _ _ Lane) End) as Done.
       destruct p; exact Done.
 Qed.

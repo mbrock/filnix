@@ -25,20 +25,20 @@ Section Link.
 Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout)
   (post : option target -> lconfig -> machine -> Prop) (l : lconfig).
 
-Lemma before_report {functions : FileCall.table} op suf args pc tail u v : moves a c lo l u [Ins op suf args] v ->
-  fragment (FileCall.result functions) a c ge lo post tail (S pc) l v -> fragment (FileCall.result functions) a c ge lo post (Ins op suf args :: tail) pc l u.
+Lemma before_report {result : FileCall.exit_contract} op suf args pc tail u v : moves a c lo l u [Ins op suf args] v ->
+  fragment result a c ge lo post tail (S pc) l v -> fragment result a c ge lo post (Ins op suf args :: tail) pc l u.
 Proof.
   intros (o & s & xs & Eq & Safe & Step) More. injection Eq as <- <- <-.
   split; [exact Safe|]. intro h. rewrite Step. exists l. split; [apply rt_refl|]. now left.
 Qed.
 
-Lemma link_run {functions : FileCall.table} rc s u pc tail origin : link_ok rc = true -> frame rc s u -> exit_area rc s u ->
+Lemma link_run {result : FileCall.exit_contract} rc s u pc tail origin : link_ok rc = true -> frame rc s u -> exit_area rc s u ->
   within c s -> tls s = tls (call_machine c) ->
   symbol_address rt (origin_label (cx_name (rc_cx rc)) "c") = Some origin ->
   (forall j v, stack v = stack u -> get_reg S64 RAX v = get_reg S64 RAX u ->
     get_reg S64 RCX v = get_reg S64 RCX u -> mapped v = mapped u -> private_change (call_machine c) u v ->
-    fragment (FileCall.result functions) a c ge lo post tail j l v) ->
-  fragment (FileCall.result functions) a c ge lo post (rpanic_link rc ++ tail) pc l u.
+    fragment result a c ge lo post tail j l v) ->
+  fragment result a c ge lo post (rpanic_link rc ++ tail) pc l u.
 Proof.
   intros Ok (BP & _ & _ & _ & Words) Area [High Limit] TLS Origin Next.
   unfold rpanic_link,link_ok in *. destruct (rc_framed rc); [apply Next; try reflexivity; intros x _; auto|].

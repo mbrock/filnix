@@ -32,8 +32,8 @@ Proof.
     intro Nil. apply app_eq_nil in Nil as [_ Nil]. apply app_eq_nil in Nil as [_ Nil]. discriminate.
 Qed.
 
-Theorem run_local {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
-  force_pieces (module_code_allocated md) = Some os -> linked_family w md os a ge hs fam_local.
+Theorem run_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+  force_pieces (module_code_allocated md) = Some os -> linked_family w md os a ge hs (result:=result) fam_local.
 Proof.
   intros Built Origins x c l pc u Ok Site Cut Machine Inv.
   destruct (lines_local os md _ Ok) as (eb & k & idx & id & Act & Check & Empty & Nonempty & Lines).
@@ -78,7 +78,7 @@ Proof.
   set (done := fun v => inv w md os a ge c next last v).
   set (exit := fun (dst : option target) l' v => dst = None /\ l' = next /\ done v).
   assert (Stop : match emitted x with [] => cuts os md (start os x) | _ => false end = false) by (destruct (emitted x); congruence).
-  rewrite <- Stop. refine (placed_segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs c ge (layout_of md)
+  rewrite <- Stop. refine (placed_segment FileCall.owned result a hs c ge (layout_of md)
     (cuts os md) (rep os md (inv w md os a ge)) exit last curr _ _ _ curr u (rt_refl _ _ _) Here eq_refl Inside _).
   { intros dst l' v j _ [-> [-> Done]] Target. cbn [destination] in Target. subst j. split; [exact End|]. split; [now apply Next|exact Done]. }
   refine (trace_fragment a c (layout_of md) curr ge _ _ u done exit Nonempty _ _).

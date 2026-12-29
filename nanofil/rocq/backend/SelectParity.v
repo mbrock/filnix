@@ -134,11 +134,11 @@ Lemma parity_step ge f e locals b rest j m d p fc x y i h :
     Some (IContinue (put d (WInt (ieee_compare (format_of p) fc i h)) e) locals m).
 Proof. intros X Y. destruct p; cbn -[value_x Ops.op_res ieee_compare] in X,Y |- *; rewrite X,Y; destruct fc; reflexivity. Qed.
 
-Theorem run_parity {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Theorem run_parity {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs fam_parity.
+  linked_family w md outputs a ge hs (result:=result) fam_parity.
 Proof.
   intros V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k op args Act Ok.

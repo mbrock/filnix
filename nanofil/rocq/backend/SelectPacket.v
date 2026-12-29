@@ -337,10 +337,10 @@ Proof.
     + split; [auto|]. split; [assumption|]. intros v r Lane Same. exact (load_lower v r src x lw Lane Same H).
 Qed.
 
-Lemma run_packet {functions : FileCall.table} ge post tail e R args xs zs : packed rc s u e R args xs zs ->
+Lemma run_packet {result : FileCall.exit_contract} ge post tail e R args xs zs : packed rc s u e R args xs zs ->
   forall rs pc v, incl rs bank -> unchanged u v -> (List.length zs <= List.length rs)%nat ->
-  fragment (FileCall.result functions) a c ge lo post tail (pc + List.length zs)%nat l (place rs zs v) ->
-  fragment (FileCall.result functions) a c ge lo post (loads rc (Abi.fast_args args) rs ++ tail) pc l v.
+  fragment result a c ge lo post tail (pc + List.length zs)%nat l (place rs zs v) ->
+  fragment result a c ge lo post (loads rc (Abi.fast_args args) rs ++ tail) pc l v.
 Proof.
   intro Given. apply packed_loads in Given. induction Given as [|[k src] z ws zs Load Rest IH]; intros rs pc v Sub Same Fits Done.
   - destruct rs; cbn [List.length] in Done; now rewrite Nat.add_0_r in Done.

@@ -50,7 +50,7 @@ Proof.
     destruct (region_after _ _ _ _ _ Free Found) as [Same|(_ & _ & Changed)]; eauto.
 Qed.
 
-Theorem free_exit {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p u v entry parent before
+Theorem free_exit {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p u v entry parent before
     pl rc ls K ro arrays pc :
   let base := call_machine c in let f := lf_fn (lc_frame l) in let links := frame_link rc parent :: ls in
   program_ok md ge -> SelectRuntime.ready w md c -> reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
@@ -64,7 +64,7 @@ Theorem free_exit {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (
   SelectMap.mapped_slots w base K (lc_mem l) u ->
   lock_state w (bytes u) (tls base) = released -> offered w c K (lc_mem l) ro arrays u p ->
   returns w c K (lc_mem l) ro arrays u p v ->
-  saved_words entry v /\ back_at w md os a ge c parent rc (SelectImportLane.General (Plain None)) 0 pc l site (unwind entry v).
+  saved_words entry v /\ back_at (result:=result) w md os a ge c parent rc (SelectImportLane.General (Plain None)) 0 pc l site (unwind entry v).
 Proof.
   intros base f links Program Ready Reach Replay Control Objects At Void Site Plan Ctx Framed NZ State Map Suspended SP Saves
     TLS Head Chain Linked Back All Heap [Pages Words] Lock Offer (m & Free & [Conv Top] & Clear & Map' & Writes & Loan & Held & Hist & Kept).

@@ -24,10 +24,10 @@ Definition fam_unreachable x := match action x with
 Definition error_lines msg loc := [ins "lea" "q" [rip msg;reg "rdi"];
   ins "lea" "q" [rip loc;reg "rsi"]; ins0 "call" [plt "filc_error"]].
 
-Lemma error_run {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo pc l u msg loc p q md :
+Lemma error_run {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c ge lo pc l u msg loc p q md :
   FileCall.admitted md c -> (limit (call_machine c) <= stack u <= stack (call_machine c))%Z ->
   label_pc code "filc_error" = None -> symbol_address rt msg = Some p -> symbol_address rt loc = Some q ->
-  lfinal ge lo l Unreachable -> fragment (FileCall.result functions) a c ge lo (fun _ _ _ => False) (error_lines msg loc) pc l u.
+  lfinal ge lo l Unreachable -> fragment result a c ge lo (fun _ _ _ => False) (error_lines msg loc) pc l u.
 Proof.
   intros [table Ready] Range External Msg Loc Final. unfold error_lines. cbn [fragment_with].
   split; [eexists; split; [reflexivity|intros; discriminate]|]. intro h.
@@ -93,9 +93,9 @@ Proof.
 Qed.
 End File.
 
-Theorem run_unreachable {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_unreachable {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
-  run_family w md os a ge hs fam_unreachable.
+  run_family w md os a ge hs (result:=result) fam_unreachable.
 Proof.
   intros Built Unique x c l pc u Ok (X & Fn & Listing & Match) Cut Machine [Ready _ _ _ _ _ Phase _].
   unfold fam_unreachable in Ok. destruct (action x) as [| | |n eb|] eqn:Act; try discriminate.
@@ -141,7 +141,7 @@ Proof.
     assert (Nonempty : lines <> []) by (unfold lines; intro Bad; apply app_eq_nil in Bad; destruct Bad as [_ Bad]; discriminate).
     rewrite (Interior pc ltac:(destruct lines; [contradiction|cbn [List.length]; lia])).
     replace false with (match lines with [] => cuts os md pc | _ => false end) by (destruct lines; [contradiction|reflexivity]).
-    refine (placed_segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs c ge (layout_of md) (cuts os md) _
+    refine (placed_segment FileCall.owned result a hs c ge (layout_of md) (cuts os md) _
       (fun _ _ _ => False) _ _ _ lines pc _ _ (rt_refl _ _ _) Place eq_refl _ _).
     + intros until j. contradiction.
     + intros j Bounds. apply Interior. lia.

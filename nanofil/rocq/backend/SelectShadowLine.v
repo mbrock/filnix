@@ -44,8 +44,8 @@ Qed.
 (** The processor first copies the address so that subtracting the
     start of the object will not destroy the address it needs later.
     The subtraction changes the flags, but the next test replaces them. *)
-Lemma offset_segment {functions : FileCall.table} hs ge cut rep pc s x base aux :
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+Lemma offset_segment {result : FileCall.exit_contract} hs ge cut rep pc s x base aux :
+  let run := segment FileCall.owned result a hs ge lo cut rep c in
   let slot := aux + (x-base) in
   get_reg S64 RAX s = x -> get_reg S64 RCX s = base -> get_reg S64 RDX s = aux ->
   0 <= slot < size_modulus S64 -> accessible S64 slot s = true ->

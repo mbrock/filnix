@@ -13,8 +13,8 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Theorem invoke {OutsideStep : OpenIR.effect} {functions : FileCall.table} w md {rt code} (a : addresses rt code) hs ge lo cut rep c l pc u v K ro arrays base cap x :
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code} (a : addresses rt code) hs ge lo cut rep c l pc u v K ro arrays base cap x :
+  let run := segment FileCall.owned result a hs ge lo cut rep c in
   let m := lc_mem l in let outer := call_machine c in
   SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
   retained_on w md c l u K ro arrays -> lower_on K m ro u base cap -> access_res m x cap 8 Read 8 = Some ok ->

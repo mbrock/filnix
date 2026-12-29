@@ -26,11 +26,11 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 
-Theorem forward_run :
+Theorem forward_run {result : FileCall.exit_contract} :
   validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  linked_family w md os a ge hs fam_forward.
+  linked_family w md os a ge hs (result:=result) fam_forward.
 Proof.
   intros Valid Built Labels Typed Origins x c l pc u Ok Site Cut _ Inv.
   destruct (access_site true forward_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
@@ -182,7 +182,7 @@ Proof.
        - change (forall h, (i < h < i + 17)%nat -> cuts os md h = false). intros. apply Interior. unfold i in *. lia.
        - clear Same. intros t lower Same Data Word Lowered SourceAt.
          destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ H Root Pass Lowered SourceAt) as (more & arr & Grow & OldLive & State & New).
-         change (segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo (cuts os md)
+         change (segment FileCall.owned result a hs ge lo (cuts os md)
            (rep os md (inv w md os a ge)) c (cuts os md (i+17)%nat) cur (i+17)%nat t).
          rewrite Interior by (unfold i; lia).
          assert (Ghost : SelectAccessStep.only_ghosts st st) by (split; [intros h a' Cell _; now exists h|now split]).

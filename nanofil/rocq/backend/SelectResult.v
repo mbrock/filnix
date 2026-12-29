@@ -54,9 +54,9 @@ Definition pending_pointer (post : machine -> Z -> machine -> Prop) c rc d v :=
     slot (rc_cx rc) (KLower (KTmp d)) = Some off /\ slot_ok rc s v off /\
     frame rc s v /\ forall h, post s off (install s r off h v).
 
-Lemma resume_pointer {functions : FileCall.table} post {rt code} (a : addresses rt code) c ge lo pc v rc d l :
+Lemma resume_pointer {result : FileCall.exit_contract} post {rt code} (a : addresses rt code) c ge lo pc v rc d l :
   pending_pointer post c rc d v ->
-  fragment (FileCall.result functions) a c ge lo (fun dst next u => dst = None /\ next = l /\
+  fragment result a c ge lo (fun dst next u => dst = None /\ next = l /\
     (exists s off, post s off u /\ frame rc s v /\ slot_ok rc s v off /\
       bytes u = write_at S64 (bytes v) (at_slot s off) (get_reg S64 RCX v)) /\ mapped u = mapped v)
     (rfast_result rc Registers (pointer_channel d)) pc l v.
@@ -99,11 +99,11 @@ Proof.
   exact (save_slot a c lo l s Bounds rc (tested h v) e "rdx" RDX eq_refl Good (proj1 Frame)).
 Qed.
 
-Lemma resume_spilled {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo pc v rc d l s e
+Lemma resume_spilled {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c ge lo pc v rc d l s e
     (post : machine -> Prop) :
   get_reg S64 RAX v = 0 -> within c s -> frame rc s v -> nm_find d (rc_reg rc) = None ->
   slot (rc_cx rc) (KTmp d) = Some e -> slot_ok rc s v e -> (forall h, post (install_slot s e h v)) ->
-  fragment (FileCall.result functions) a c ge lo (fun dst next u => dst = None /\ next = l /\ post u)
+  fragment result a c ge lo (fun dst next u => dst = None /\ next = l /\ post u)
     (rfast_result rc Registers (channel (Some d))) pc l v.
 Proof.
   intros Clear Bounds Frame Dest Slot Ok Done. unfold rfast_result,channel. cbn [rreg_slot_stores_acc].
@@ -113,13 +113,13 @@ Proof.
   split; [exact Safe|]. intro h'. rewrite Step. exists l. split; [apply rt_refl|]. left. now repeat split.
 Qed.
 
-Lemma resume_spilled_pointer {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo pc v rc d l s e off
+Lemma resume_spilled_pointer {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c ge lo pc v rc d l s e off
     (post : machine -> Prop) :
   get_reg S64 RAX v = 0 -> within c s -> frame rc s v -> nm_find d (rc_reg rc) = None ->
   slot (rc_cx rc) (KTmp d) = Some e -> slot_ok rc s v e ->
   slot (rc_cx rc) (KLower (KTmp d)) = Some off -> slot_ok rc s v off ->
   (forall h, post (install_pair s e off h v)) ->
-  fragment (FileCall.result functions) a c ge lo (fun dst next u => dst = None /\ next = l /\ post u)
+  fragment result a c ge lo (fun dst next u => dst = None /\ next = l /\ post u)
     (rfast_result rc Registers (pointer_channel d)) pc l v.
 Proof.
   intros Clear Bounds Frame Dest Slot Ok Low Root Done. unfold rfast_result,pointer_channel. cbn [rreg_slot_stores_acc].
@@ -233,7 +233,7 @@ Qed.
 
 (** Both result registers survive the callee's epilogue. The saved
     return address sends control to the caller's exception test. *)
-Lemma numeric_pair {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo pc resume rc b src u x lw first last
+Lemma numeric_pair {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c ge lo pc resume rc b src u x lw first last
     (post : option target -> lconfig -> machine -> Prop) :
   let s := call_machine c in
   lreachable ge lo first last -> frame rc s u -> exit_area rc s u -> pair_input rc s u src x lw ->
@@ -244,7 +244,7 @@ Lemma numeric_pair {functions : FileCall.table} {rt code} (a : addresses rt code
     stack v = wrap S64 (stack s + 8) -> get_reg S64 RBP v = get_reg S64 RBP s -> top_link s v = top_link s s ->
     (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
     exists next, lreachable ge lo last next /\ post (Some (Resume resume)) next v) ->
-  fragment (FileCall.result functions) a c ge lo post (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass P) src Registers))) pc first u.
+  fragment result a c ge lo post (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass P) src Registers))) pc first u.
 Proof.
   intros s Skip Frame Area Input Bound Address Done.
   destruct (pair_loads a c lo rc u first src x lw Area (proj1 Frame) Input)

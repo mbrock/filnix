@@ -53,13 +53,13 @@ Definition offset_line src dst iv :=
   if String.eqb (hreg64 src) (hreg64 dst) then ins "add" "q" [imm iv;reg (hreg64 dst)]
   else ins "lea" "q" [Layout.mem iv (hreg64 src);reg (hreg64 dst)].
 
-Lemma offset_step {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo l pc u src dst delta iv x
+Lemma offset_step {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c ge lo l pc u src dst delta iv x
     (post : option target -> lconfig -> machine -> Prop) next :
   integer_immediate false delta = Some iv -> get_reg S64 (home_register src) u = x ->
   lreachable ge lo l next ->
   let v := set_reg S64 (home_register dst) (raw_address x delta) u in
   post None next v -> (forall h eff, post None next (set_flags h eff v)) ->
-  fragment (FileCall.result functions) a c ge lo post [offset_line src dst iv] pc l u.
+  fragment result a c ge lo post [offset_line src dst iv] pc l u.
 Proof.
   intros Select Value Reach v Plain Flags.
   assert (Fits : fits_signed S32 iv = true).
@@ -97,7 +97,7 @@ Qed.
 (** The two moves copy a root between stack slots. The address
     register survives both moves, so the final instruction still sees
     the original address even when it overwrites that register. *)
-Lemma copy_root {functions : FileCall.table} {rt code} (a : addresses rt code) c s (Bounds : within c s) ge lo post pc l pm rc st u from dest cap src line :
+Lemma copy_root {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c s (Bounds : within c s) ge lo post pc l pm rc st u from dest cap src line :
   body pm rc s st u ->
   encodes (CCap cap) (contents s u from) -> slot_ok rc s u from -> slot_ok rc s u dest ->
   (forall mid v, changes st mid (HSlot dest) -> mid (HSlot dest) = CCap cap ->
@@ -106,8 +106,8 @@ Lemma copy_root {functions : FileCall.table} {rt code} (a : addresses rt code) c
     mapped v = mapped u -> local_bytes s u v ->
     contents s v dest = contents s u from ->
     (forall e, e <> dest -> e mod 8 = 0 -> contents s v e = contents s u e) ->
-    fragment (FileCall.result functions) a c ge lo post [line] (S (S pc)) l v) ->
-  fragment (FileCall.result functions) a c ge lo post [ins "mov" "q" [Layout.mem (-from) "rbp";reg "rcx"];
+    fragment result a c ge lo post [line] (S (S pc)) l v) ->
+  fragment result a c ge lo post [ins "mov" "q" [Layout.mem (-from) "rbp";reg "rcx"];
     ins "mov" "q" [reg "rcx";Layout.mem (-dest) "rbp"];line] pc l u.
 Proof.
   intros Body Root From Dest Continue.
@@ -139,7 +139,7 @@ Qed.
 (** The source and destination addresses occupy registers. The lower
     words occupy slots, which need access permissions only when the
     emitter actually copies the root. *)
-Theorem immediate_flight {functions : FileCall.table} md c s {rt code} (a : addresses rt code) ge pl rc idx f st locals cs b rest j m fuel
+Theorem immediate_flight {result : FileCall.exit_contract} md c s {rt code} (a : addresses rt code) ge pl rc idx f st locals cs b rest j m fuel
     p d delta iv src dst from dest x cap u :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let pm := lo_place lo f in
   let cx := rc_cx rc in
@@ -154,7 +154,7 @@ Theorem immediate_flight {functions : FileCall.table} md c s {rt code} (a : addr
   read_temp pm st p P = Some (WPtr (mkPtr x cap)) ->
   integer_immediate false delta = Some iv -> (iv =? 0) = false ->
   let i := flight_add p d delta in
-  private_impl functions md c s a ge lo (reinst_lines rc b (EPlain idx (PInst (FPlain i))))
+  private_impl result md c s a ge lo (reinst_lines rc b (EPlain idx (PInst (FPlain i))))
     (at_inst f st locals cs b (i::rest) j m fuel) u
     (fun target l => target = None /\ exists last, l = at_inst f last locals cs b rest j m fuel).
 Proof.
@@ -185,7 +185,7 @@ Proof.
     mapped v = mapped u -> local_bytes s u v ->
     contents s v dest = contents s u from ->
     (forall e, e <> dest -> e mod 8 = 0 -> contents s v e = contents s u e) ->
-    fragment (FileCall.result functions) a c ge lo post [offset_line src dst iv] pc before v).
+    fragment result a c ge lo post [offset_line src dst iv] pc before v).
   { intros pc mid v Other Cell New Same Map Private Copy Kept.
     destruct (replace_cell mid (HReg dst) (CWord (WInt (raw_address x delta)))) as (last & Keep & Word).
     set (after := at_inst f last locals cs b rest j m fuel).

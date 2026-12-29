@@ -15,7 +15,7 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma reject_run {OutsideStep : OpenIR.effect} w md os x {rt} (a : addresses rt (output_lines os)) ge hs c s l next u p addr lw cap K ro arrays pc after :
+Lemma reject_run {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os x {rt} (a : addresses rt (output_lines os)) ge hs c s l next u p addr lw cap K ro arrays pc after :
   let rc := context x in let lo := layout_of md in let loads := rflight_load rc (Tmp p) in
   let check := function_check (special_label (rc_cx rc) "notfn") in
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
@@ -29,7 +29,7 @@ Lemma reject_run {OutsideStep : OpenIR.effect} w md os x {rt} (a : addresses rt 
   lreachable ge lo l next -> lfinal ge lo next (Semantics.Trap NotAFunction) ->
   placed_at (output_lines os) pc (loads ++ check) ->
   (forall j, (pc < j < pc + List.length (loads ++ check))%nat -> cuts os md j = false) ->
-  segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo (cuts os md) after c false l pc u.
+  segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
 Proof.
   intros rc lo loads check Built Unique X Has Honest Ready State Area BP Bounds Pair Heap Root Global Bad Steps Final Here Inside.
   assert (Small : wrap S64 addr = addr).
@@ -43,7 +43,6 @@ Proof.
     rewrite Slot. intro E. apply app_eq_nil in E as [_ E]. discriminate. }
   set (v := set_reg S64 RAX addr u). set (z := set_reg S64 RCX lw v).
   set (post := fun dest l' t => dest = (@None target) /\ l' = next /\ t = z).
-  set (result := FileCall.result (SelectRuntime.function_lower w)).
   destruct (current_call w md os a c s _ _ (SelectInv.continuation _ _ _ _ _ _ _ _ State)) as (parent & Eq & Borrow).
   assert (Run : fragment result a parent ge lo post loads pc l u).
   { eapply trace_fragment with (post:=eq z); [exact Nonempty| |intros t <-; exists next; now split].
@@ -59,7 +58,7 @@ Proof.
   assert (Outer : fragment result a c ge lo post loads pc l u).
   { destruct Borrow as [->|[Borrow [at' Local]]]; [exact Run|].
     destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & _). rewrite Eq in Chain,Local.
-    eapply nested_fragment; [exact Chain|exact Borrow|exact Local|exact Run]. }
+    eapply (nested_fragment LocalExit); [exact Chain|exact Borrow|exact Local|exact Run]. }
   destruct (placed_split _ _ _ _ Here) as [Load Check]. rewrite length_app in Inside.
   assert (Open : cuts os md (pc + List.length loads)%nat = false).
   { apply Inside. destruct loads; [contradiction|]. cbn [check function_check List.length]. lia. }

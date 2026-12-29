@@ -23,12 +23,12 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 
-Theorem pointer_store_run (accept : plan_item -> value -> bool) :
+Theorem pointer_store_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) (accept : plan_item -> value -> bool) :
   (forall x val, accept x val = true -> stored_source x val) ->
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge hs (fun x => pointer_store_form (accept x) x).
+  run_family w md os a ge hs (result:=result) (fun x => pointer_store_form (accept x) x).
 Proof.
   intros Accept Honest Valid Built Labels Typed x c l pc u Ok Site Cut Machine Inv.
   destruct (clear_site os md x _ Built Ok) as (ord & eb & off & e & p & n & idx & side & Act & Good & Accepted & Empty & Original & Lines & Source).
@@ -127,7 +127,7 @@ Proof.
     assert (Last : prepared_insts (trail ++ extra) = []).
     { unfold prepared_insts in *. now rewrite flat_map_app,Trail,Extra. }
     assert (HereHeap : retained_on w md c cur u K ro arrays) by (destruct H; now constructor).
-    refine (clear_segment w md os a hs ge (rep os md (inv w md os a ge)) x c entry st locals cs (b_label b)
+    refine (clear_segment Failure w md os a hs ge (rep os md (inv w md os a ge)) x c entry st locals cs (b_label b)
       lead locs (trail ++ extra) rest (b_jump b) m fuel u K ro arrays p addr slotP aux cap q n (b_label b) idx (start os x) side prior
       Program Honest Built Labels X At Ready Outside Reach Machine Plan Ctx Poll Kind Active Body Map HereHeap Current Wait Scanned Free
       Excluded Locals Aux Spare Slot Access Saved PI LP Input Lower Bits Lead Skip Last Q Ghost (fun k => U _ _ k Q)
@@ -144,21 +144,21 @@ Proof.
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
-Theorem clear_run : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
+Theorem clear_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge hs fam_clear.
+  run_family w md os a ge hs (result:=result) fam_clear.
 Proof.
-  apply (pointer_store_run (fun _ v => match v with Const _ => true | _ => false end)).
+  apply (pointer_store_run Failure (fun _ v => match v with Const _ => true | _ => false end)).
   intros x [| |]; easy.
 Qed.
 
-Theorem variable_run : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
+Theorem variable_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge hs fam_variable.
+  run_family w md os a ge hs (result:=result) fam_variable.
 Proof.
-  apply (pointer_store_run (fun x v => match v with Tmp n => saved_source x n | _ => false end)).
+  apply (pointer_store_run Failure (fun x v => match v with Tmp n => saved_source x n | _ => false end)).
   intros x [| |]; easy.
 Qed.
 End File.

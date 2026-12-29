@@ -39,13 +39,13 @@ Hypothesis room : limit s <= stack s.
 (** The frame pointer selects the saved word regardless of the
     current stack depth. Only the final return advances past the
     caller's return address. *)
-Lemma leave_file {functions : FileCall.table} pc u :
+Lemma leave_file {result : FileCall.exit_contract} pc u :
   get_reg S64 RBP u = stack s - 8 -> accessible S64 (stack s - 8) u = true ->
   accessible S64 (stack s) u = true -> read_at S64 (bytes u) (stack s - 8) = get_reg S64 RBP s ->
   read_at S64 (bytes u) (stack s) = caller_pc s ->
   let v := set_reg S64 RSP (stack s) (set_reg S64 RBP (get_reg S64 RBP s) u) in
-  finished (FileCall.result functions) ge lo c l (Procedure (Returned (caller_pc s))) (set_reg S64 RSP (stack s + 8) v) ->
-  fragment (FileCall.result functions) addrs c ge lo post leave_ret pc l u.
+  finished result ge lo c l (Procedure (Returned (caller_pc s))) (set_reg S64 RSP (stack s + 8) v) ->
+  fragment result addrs c ge lo post leave_ret pc l u.
 Proof.
   intros BP Link RA Saved Word v Done. split.
   - exists (Basic Leave). split; [reflexivity|]. intros p n r Touch.
@@ -106,9 +106,9 @@ Qed.
 Definition cleared h u := set_flags h (binary_flags BXor S32 (get_reg S32 RAX u) (get_reg S32 RAX u))
   (set_reg S32 RAX 0 u).
 
-Lemma success_flag {functions : FileCall.table} ge post pc u tail :
-  (forall h, fragment (FileCall.result functions) addrs c ge lo post tail (S pc) l (cleared h u)) ->
-  fragment (FileCall.result functions) addrs c ge lo post (ins "xor" "l" [reg "eax"; reg "eax"] :: tail) pc l u.
+Lemma success_flag {result : FileCall.exit_contract} ge post pc u tail :
+  (forall h, fragment result addrs c ge lo post tail (S pc) l (cleared h u)) ->
+  fragment result addrs c ge lo post (ins "xor" "l" [reg "eax"; reg "eax"] :: tail) pc l u.
 Proof.
   intro Rest. split.
   - exists (Basic (Ordinary (IBinary BXor S32 (SReg RAX) RAX))). split; [reflexivity|].
@@ -170,7 +170,7 @@ Proof.
     unfold contents in Cell. now rewrite Cell.
 Qed.
 
-Lemma restore_list {functions : FileCall.table} waiting pc v : incl waiting (rc_saves rc) -> get_reg S64 RBP v = stack s - 8 ->
+Lemma restore_list {result : FileCall.exit_contract} waiting pc v : incl waiting (rc_saves rc) -> get_reg S64 RBP v = stack s - 8 ->
   mapped v = mapped u ->
   (forall r d, In (r,d) waiting -> contents s v d = get_reg S64 (home_register r) s) ->
   (forall r, In r callee_saved_hregs -> (forall d, ~ In (r,d) waiting) ->
@@ -179,8 +179,8 @@ Lemma restore_list {functions : FileCall.table} waiting pc v : incl waiting (rc_
     get_reg S64 RAX t = get_reg S64 RAX v -> get_reg S64 RDX t = get_reg S64 RDX v ->
     get_reg S64 RCX t = get_reg S64 RCX v -> xmm_bits t = xmm_bits v ->
     (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) t = get_reg S64 (home_register r) s) ->
-    fragment (FileCall.result functions) a c ge lo post leave_ret j l t) ->
-  fragment (FileCall.result functions) a c ge lo post (callee_save_restores waiting ++ leave_ret) pc l v.
+    fragment result a c ge lo post leave_ret j l t) ->
+  fragment result a c ge lo post (callee_save_restores waiting ++ leave_ret) pc l v.
 Proof.
   revert pc v. induction waiting as [|[r d] tail IH]; intros pc v Sub BP Map Values Regs End.
   - apply End; auto.
@@ -200,15 +200,15 @@ Qed.
 (** The link points at the previous frame after the store. Neither
     the saved registers nor either half of a pointer result can lie
     in the eight bytes that the store replaces. *)
-Lemma unlink {functions : FileCall.table} pc tail : frame rc s u ->
+Lemma unlink {result : FileCall.exit_contract} pc tail : frame rc s u ->
   (forall j v, mapped v = mapped u ->
     (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) ->
     top_link s v = top_link s s -> get_reg S64 RBP v = stack s - 8 ->
     get_reg S64 RDX v = get_reg S64 RDX u -> get_reg S64 RCX v = get_reg S64 RCX u ->
     xmm_bits v = xmm_bits u ->
     (forall r, get_reg S64 (home_register r) v = get_reg S64 (home_register r) u) ->
-    fragment (FileCall.result functions) a c ge lo post tail j l v) ->
-  fragment (FileCall.result functions) a c ge lo post (rframe_pop rc ++ tail) pc l u.
+    fragment result a c ge lo post tail j l v) ->
+  fragment result a c ge lo post (rframe_pop rc ++ tail) pc l u.
 Proof.
   intros (BP & _ & _ & _ & Words) Continue. unfold rframe_pop. destruct (rc_framed rc) eqn:F.
   2: { apply Continue; auto. apply Words. right; right; right; right. now rewrite F. }
@@ -253,7 +253,7 @@ Qed.
 (** The return sequence leaves the two result registers alone. The
     caller sees the old frame link even when the callee published a
     frame for the collector. *)
-Lemma unwind {functions : FileCall.table} pc : frame rc s u ->
+Lemma unwind {result : FileCall.exit_contract} pc : frame rc s u ->
   (forall k t, mapped t = mapped u ->
     (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes t p = bytes u p) ->
     top_link s t = top_link s s -> get_reg S64 RBP t = stack s - 8 ->
@@ -263,8 +263,8 @@ Lemma unwind {functions : FileCall.table} pc : frame rc s u ->
     get_reg S64 RDX t = get_reg S64 RDX u -> get_reg S64 RCX t = get_reg S64 RCX u ->
     xmm_bits t = xmm_bits u ->
     (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) t = get_reg S64 (home_register r) s) ->
-    fragment (FileCall.result functions) a c ge lo post leave_ret k l t) ->
-  fragment (FileCall.result functions) a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
+    fragment result a c ge lo post leave_ret k l t) ->
+  fragment result a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
 Proof.
   intros Frame End. apply unlink; [exact Frame|].
   intros j v Map Same Top BP D C Lanes Registers. destruct Frame as (_ & _ & _ & Rest & Words).

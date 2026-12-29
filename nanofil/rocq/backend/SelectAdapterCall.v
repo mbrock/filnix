@@ -13,7 +13,7 @@ Local Open Scope Z_scope.
 
 Definition generic_line := SelectIndirectLink.generic_line.
 
-Lemma enter_adapter w md {rt code} (a : addresses rt code) c ge lo (functions : FileCall.table)
+Lemma enter_adapter w md {rt code} (a : addresses rt code) c ge lo (result : FileCall.exit_contract)
   (post : option target -> lconfig -> machine -> Prop) pc n g sig need ws res b dst u l :
   let s := call_machine c in let name := (".L" ++ name_text n ++ "..generic")%string in
   honest w rt -> dynamic_links w md a ge -> needs_dynamic md = true ->
@@ -24,7 +24,7 @@ Lemma enter_adapter w md {rt code} (a : addresses rt code) c ge lo (functions : 
   8 <= stack u <= stack s -> limit s - stack_slack <= stack u - 8 ->
   accessible S64 (stack u - 8) u = true ->
   post (Some (Named name)) l (push_address u (address_of a (S pc))) ->
-  fragment (FileCall.result functions) a c ge lo post [generic_line] pc l u.
+  fragment result a c ge lo post [generic_line] pc l u.
 Proof.
   intros s name Honest Links Dynamic Find Pin Object Hist Base Label Bound Next Range Low Push Done.
   destruct (Links Dynamic) as (_ & Rows & Generic).

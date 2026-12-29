@@ -112,14 +112,14 @@ Proof.
     exact (reload a c lo l s Bounds rc u e false "rax"%string "eax"%string RAX (Slots e HP) BP eq_refl eq_refl).
 Qed.
 
-Theorem clear_payload {OutsideStep : OpenIR.effect} {functions : FileCall.table} w md os {rt} (a : addresses rt (output_lines os)) hs ge rep x c s st last locals cs b ins
+Theorem clear_payload {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md os {rt} (a : addresses rt (output_lines os)) hs ge rep x c s st last locals cs b ins
     locs rest j m fuel u K ro arrays p d aux addr base obj q val block index pc :
   let f := fn x in let rc := context x in let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b ins j m fuel in
   let physical := cursor f (after_poll st u) locals cs b ins j m fuel in
   let before := cursor f last locals cs b (RawStorePointer 0 val (Tmp q) Validate.store_effects :: locs ++ rest) j m fuel in
   let lines := clear_lines rc block index val p in let endpc := (pc + length lines)%nat in
-  let cut := cuts os md in let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+  let cut := cuts os md in let run := segment FileCall.owned result a hs ge lo cut rep c in
   program_ok md ge -> SelectRuntime.origin_links w rt -> In (IFunc f) md -> SelectRuntime.ready w md c -> reached md ge c l ->
   Abi.lower_function (Abi.module_symbols md) f = Some (lowered x) -> allocated_context (Abi.module_symbols md) f (lowered x) = Some rc ->
   rc_framed rc = true -> active_frame w md os a c s physical u -> backed c u ->
@@ -185,7 +185,7 @@ Proof.
   { unfold lines,clear_lines. cbn [flat_map]. intro E. apply app_eq_nil in E as [_ E]. discriminate. }
   assert (Start : match lines with [] => cut pc | _ => false end = false) by (destruct lines; congruence).
   assert (NoCut : cut pc = false) by (apply Inside; unfold endpc; destruct lines; [contradiction|cbn; lia]).
-  rewrite NoCut,<- Start. refine (placed_continuation FileCall.owned (FileCall.result functions) a hs c ge lo cut rep post endpc l
+  rewrite NoCut,<- Start. refine (placed_continuation FileCall.owned result a hs c ge lo cut rep post endpc l
     _ _ pc l u (rt_refl _ _ _) Here eq_refl (fun i Range => Inside i ltac:(lia)) _).
   - intros dst next' t i _ [-> Continue] Target. cbn [destination] in Target. now subst i.
   - refine (trace_fragment a c lo l ge pc _ u _ post Nonempty Trace _).

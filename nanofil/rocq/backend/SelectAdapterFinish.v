@@ -16,6 +16,7 @@ Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
 Section Finish.
+Context {result : FileCall.exit_contract}.
 Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : Amd64Flow.linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc)
@@ -30,7 +31,7 @@ Let l := mkLConfig fr ((lf,pd)::cs) m fuel.
 Let outer := call_machine c.
 Let code := output_lines os.
 Let cut := cuts os md.
-Let run := segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo cut
+Let run := segment FileCall.owned result a hs ge lo cut
   (rep os md (inv w md os a ge)) c.
 
 Theorem finish_adapter K ro arrays resume v x cap lw :
@@ -75,13 +76,13 @@ Proof.
   remember (Abi.generic_result (SelectResult.result_binding caller dest)) as pair eqn:Pair. destruct pair as [need cells].
   destruct Window as (res & done & retok & exc & finish & last & Res & _ & Kind & _ & _ & Bound & Address & BodyAt & TailAt & Interior & Rest & Exit).
   rewrite Address in Addr.
-  pose proof (exit_adapter a c ge lo l (functions:=SelectRuntime.function_lower w) (fn_ret f) res done resume v _ last
+  pose proof (exit_adapter a c ge lo l (result:=result) (fn_ret f) res done resume v _ last
     Kind Res Space BackV BX Clear Floor ltac:(lia) M1 M2 Save Bound Addr) as Run.
   set (lines := tl (generic_entry_call res 0 done) ++ [ins "pop" "q" [reg "rbx"];ins0 "ret" []]) in *.
   assert (Nonempty : lines <> []) by (unfold lines; intro E; apply app_eq_nil in E as [_ E]; discriminate).
   replace (cut resume) with (match lines with [] => cut resume | _ => false end)
     by (destruct lines; [reflexivity|symmetry; apply Interior; cbn [List.length]; lia]).
-  refine (placed_continuation FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs c ge lo cut
+  refine (placed_continuation FileCall.owned result a hs c ge lo cut
     (rep os md (inv w md os a ge)) _ (resume + List.length lines)%nat l _ lines resume l v (rt_refl _ _ _) BodyAt eq_refl ltac:(intros; apply Interior; lia) Run).
   intros dst next t i _ (-> & -> & h & ->) Dst. change (i = last) in Dst. subst i.
   set (z := restored c (fn_ret f) v (get_reg S64 RBX before) h).
@@ -106,7 +107,7 @@ Proof.
   assert (Size : forall sh, wrap S64 (result_half sh (clear_half (fn_ret f) sh) v) = result_half sh (clear_half (fn_ret f) sh) v).
   { intro sh. unfold result_half. destruct (clear_half (fn_ret f) sh); [reflexivity|apply wrap_small,get_reg_range]. }
   assert (LW : wrap S64 lw = lw) by (rewrite <- Shadow; apply Size).
-  refine (copy_result a hs c ge cut (rep os md (inv w md os a ge)) (SelectRuntime.function_lower w) md l lf x lw cap
+  refine (copy_result a hs c ge cut (rep os md (inv w md os a ge)) result md l lf x lw cap
     parent z caller pl dest last exc retok finish Unique _ _ Valid Member Ctx Space BackV (bounds_at w md os a _ _ _ _ Current) Parent
     Framed (area w md rt _ _ _ _ _ Current pl caller Plan Ctx) Fresh _ Home Clear eq_refl _ LW _ _ _).
   - unfold copy_lines. rewrite <- Pair. exact TailAt.

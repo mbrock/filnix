@@ -88,14 +88,14 @@ Definition restored r v bx h :=
 (** The body has already popped its own return address. The adapter
     now finds the caller's RBX at the stack pointer and the caller's
     return address eight bytes above it. *)
-Theorem exit_adapter {functions : FileCall.table} r res done pc v bx last :
+Theorem exit_adapter {result : FileCall.exit_contract} r res done pc v bx last :
   In r [RVoid; RClass W; RClass L; RClass P] -> Abi.adapter_return r = Some res ->
   inline_space c -> backed c v -> get_reg S64 RBX v = tls s -> get_reg S64 RAX v = 0 ->
   limit s - stack_slack <= stack v -> stack v + 8 <= stack s ->
   accessible S64 (stack v) v = true -> accessible S64 (stack v + 8) v = true ->
   read_at S64 (bytes v) (stack v) = bx -> (last < List.length code)%nat ->
   read_at S64 (bytes v) (stack v + 8) = address_of a last ->
-  fragment (FileCall.result functions) a c ge lo
+  fragment result a c ge lo
     (fun dst next t => dst = Some (Resume last) /\ next = l /\ exists h, t = restored r v bx h)
     (tl (generic_entry_call res 0 done) ++ [ins "pop" "q" [reg "rbx"]; ins0 "ret" []]) pc l v.
 Proof.

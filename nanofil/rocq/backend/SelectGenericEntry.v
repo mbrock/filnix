@@ -22,12 +22,12 @@ Definition saved u := pushed u (stack u - 8) (get_reg S64 RBX u).
 Definition compared u need h := set_flags h (binary_flags BCmp S64 (get_reg S64 RDX u) need) (saved u).
 Definition start short need := [ins "push" "q" [reg "rbx"];ins "cmp" "q" [imm need;reg "rdx"];ins0 "jb" [sym short]].
 
-Lemma size_test {functions : FileCall.table} u pc short dst need tail post :
+Lemma size_test {result : FileCall.exit_contract} u pc short dst need tail post :
   0 <= need <= 256 -> 8 <= stack u <= stack s -> limit s - stack_slack <= stack u - 8 ->
   accessible S64 (stack u - 8) u = true -> label_pc code short = Some dst ->
   (forall h, if get_reg S64 RDX u <? need then post (Some (Named short)) l (compared u need h)
-    else fragment (FileCall.result functions) a c ge lo post tail (S (S (S pc))) l (compared u need h)) ->
-  fragment (FileCall.result functions) a c ge lo post (start short need ++ tail) pc l u.
+    else fragment result a c ge lo post tail (S (S (S pc))) l (compared u need h)) ->
+  fragment result a c ge lo post (start short need ++ tail) pc l u.
 Proof.
   intros Range Space Floor Map Label Next.
   assert (Save : trace a c lo l [ins "push" "q" [reg "rbx"]] u (eq (saved u))).
@@ -50,7 +50,7 @@ Qed.
 
 Definition ready_bank u need h := set_reg S64 RBX (tls s) (compared u need h).
 
-Theorem adapter_prefix {functions : FileCall.table} u pc name dst f args xs R tail post :
+Theorem adapter_prefix {result : FileCall.exit_contract} u pc name dst f args xs R tail post :
   let ps := fn_params f in let ws := Abi.generic_params (map fst ps) in
   let need := 8 * Z.of_nat (List.length ps) in let ts := map (adapter_word false) ws in
   let ls := fst (fst (typed_locations ws Plan.Registers)) in
@@ -64,9 +64,9 @@ Theorem adapter_prefix {functions : FileCall.table} u pc name dst f args xs R ta
   accessible S64 (stack u - 8) u = true -> label_pc code short = Some dst ->
   (forall h ys zs, convert ps args xs = Some ys -> delivered R ps ys zs ->
     Forall2 (fetch s u) ws zs -> (List.length zs <= List.length bank)%nat ->
-    fragment (FileCall.result functions) a c ge lo post tail (pc + 4 + List.length loads)%nat l
+    fragment result a c ge lo post tail (pc + 4 + List.length loads)%nat l
       (place bank zs (ready_bank u need h))) ->
-  fragment (FileCall.result functions) a c ge lo post
+  fragment result a c ge lo post
     (start short need ++ ins "mov" "q" [reg "rdi";reg "rbx"] :: loads ++ tail) pc l u.
 Proof.
   intros ps ws need ts ls loads short Zero Types Len Fit Space Back Sent Thread Size Bound Floor Map Label Next.

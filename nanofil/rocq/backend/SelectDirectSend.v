@@ -30,7 +30,7 @@ Proof.
     destruct private; [now apply private_lines|apply SelectMixedCaller.invoke_lines].
 Qed.
 
-Lemma run_direct_setup {functions : FileCall.table} {rt code} (a : addresses rt code) c lo l rc u ge post tail private pc
+Lemma run_direct_setup {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c lo l rc u ge post tail private pc
     e R args xs zs g :
   let s := call_machine c in let ws := Abi.fast_args args in let pop := reservation ws in
   exit_area rc s u -> get_reg S64 RBP u = stack s - 8 -> SelectMixed.mixed rc s u e R args xs zs ->
@@ -44,8 +44,8 @@ Lemma run_direct_setup {functions : FileCall.table} {rt code} (a : addresses rt 
     (forall p, p < stack v \/ stack u <= p -> bytes v p = bytes u p) ->
     (forall h addr w, initial w = push_address (prepare private h (tls s) v) addr ->
       paired_at w R (fn_params g) [] (direct_args md g) (bindings g xs)) ->
-    fragment (FileCall.result functions) a c ge lo post tail (pc + List.length (direct_setup rc private ws))%nat l v) ->
-  fragment (FileCall.result functions) a c ge lo post (direct_setup rc private ws ++ tail) pc l u.
+    fragment result a c ge lo post tail (pc + List.length (direct_setup rc private ws))%nat l v) ->
+  fragment result a c ge lo post (direct_setup rc private ws ++ tail) pc l u.
 Proof.
   intros s ws pop Area BP Given Params Unique md Mode Types Room Low Floor High Slots Access Done.
   unfold direct_setup in *. destruct (extra_moves private ws) eqn:Extra.
@@ -81,7 +81,7 @@ Qed.
 (** A call pushes the return address just below the arguments. The
     caller keeps its own frame above them, and the callee can read
     every argument from its incoming register or stack slot. *)
-Theorem direct_transmit {functions : FileCall.table} md outer {rt code} (a : addresses rt code) c ge pc f st b rest j cs m fuel
+Theorem direct_transmit {result : FileCall.exit_contract} md outer {rt code} (a : addresses rt code) c ge pc f st b rest j cs m fuel
     res name dst args xs zs R g first bs init pl rc u links d start target :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
   let private := private_callee rc name in let ws := Abi.fast_args args in let pop := reservation ws in
@@ -104,7 +104,7 @@ Theorem direct_transmit {functions : FileCall.table} md outer {rt code} (a : add
   (stack s + 8 <= tls s \/ tls s + 24 <= stack u - pop - 8) -> read_at S64 (bytes u) (tls s) = limit s ->
   (forall p, private_word rc s p -> stack u <= p /\ p <= stack s) ->
   (rc_framed rc = true -> frame_link rc s <> 0 /\ frame_link rc s <> tls s + 16) ->
-  fragment (FileCall.result functions) a c ge lo (fun dest next entry => dest = Some (Named target) /\
+  fragment result a c ge lo (fun dest next entry => dest = Some (Named target) /\
     next = entry_state g (init entry) first callers m fuel /\ caller_pc entry = address_of a resume /\
     stack entry = stack u - pop - 8 /\ stack u = get_reg S64 RBP entry - depth rc /\ mapped entry = mapped u /\
     (forall p, p < stack entry \/ stack u <= p -> bytes entry p = bytes u p) /\

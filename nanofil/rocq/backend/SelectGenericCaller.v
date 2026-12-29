@@ -14,11 +14,10 @@ Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma setup_segment {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s u l pc pl rc off base e R args xs zs
+Lemma setup_segment {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s u l pc pl rc off base e R args xs zs
     (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let outer := call_machine c in let lo := layout_of md in let f := lf_fn (lc_frame l) in
   let sy := Abi.module_symbols md in let lines := setup rc args in let last := (pc + length lines)%nat in
-  let result := FileCall.result (SelectRuntime.function_lower w) in
   SelectRuntime.ready w md c -> backed c u -> SelectRetained.resident w md c l u -> active_frame w md os a c s l u ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true ->
   slot (rc_cx rc) KAux = Some off -> 8 <= off <= depth rc -> contents s u off = base -> wrap S64 base = base ->
@@ -29,7 +28,7 @@ Lemma setup_segment {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt
     segment FileCall.owned result a hs ge lo (cuts os md) after c false l last v) ->
   segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
 Proof.
-  intros outer lo f sy lines last result Ready Back Roots State Plan Ctx Framed Aux Range Word Small Given Size Here Inside Next.
+  intros outer lo f sy lines last Ready Back Roots State Plan Ctx Framed Aux Range Word Small Given Size Here Inside Next.
   destruct (placed_split _ _ _ _ Here) as [Start Call]. destruct (placed_cons _ _ _ _ Call) as [Line _].
   pose proof State as [(p & z & P0 & A & Body) Area _ [ls [Chain Count]] _ Cont Align Limit _].
   change (Abi.lower_function sy f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
@@ -49,7 +48,7 @@ Proof.
     eapply move_packet with (c:=parent) (u:=v); [now rewrite <- Eq|intros; reflexivity|lia|lia|exact Packet]. }
   assert (Outer : fragment result a c ge lo post lines pc l u).
   { destruct Borrow as [->|[Borrow [at' Local]]]; [exact Run|]. rewrite Eq in Chain,Local.
-    eapply nested_fragment; [exact Chain|exact Borrow|exact Local|exact Run]. }
+    eapply (nested_fragment LocalExit); [exact Chain|exact Borrow|exact Local|exact Run]. }
   assert (Open : cuts os md last = false) by (apply Inside; unfold last; destruct lines; [contradiction|cbn [length]; lia]).
   destruct lines; [contradiction|].
   refine (placed_continuation FileCall.owned result a hs c ge lo (cuts os md) after post last l _ _ _ _ _

@@ -60,7 +60,7 @@ Qed.
 
 (** The move advances one located instruction. The destination may
     be the source register, since the read precedes the write. *)
-Theorem extend_register {functions : FileCall.table} md c entry {rt code} (a : addresses rt code) ge pl rc idx f st locals cs b locs rest j m fuel
+Theorem extend_register {result : FileCall.exit_contract} md c entry {rt code} (a : addresses rt code) ge pl rc idx f st locals cs b locs rest j m fuel
     d half t n u src dst op suf to_a :
   let sy := Abi.module_symbols md in let lo := layout_of md in let pm := lo_place lo f in let k := int_class half in
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
@@ -69,7 +69,7 @@ Theorem extend_register {functions : FileCall.table} md c entry {rt code} (a : a
   (In dst callee_saved_hregs -> exists off, In (dst,off) (rc_saves rc)) ->
   value_x ge (view pm st) W (Tmp n) = Some (WInt (get_reg S32 (home_register src) u)) ->
   let i := Let d k (Ext t) [Tmp n] in let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
-  lines <> [] /\ private_impl functions md c entry a ge lo lines
+  lines <> [] /\ private_impl result md c entry a ge lo lines
     (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel).
 Proof.
   intros sy lo pm k Plan Context Skip Form Src Dst Member Unique Home Saved Input i lines.
@@ -109,11 +109,11 @@ Proof.
     destruct how; discriminate || reflexivity.
 Qed.
 
-Theorem run_extend {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Theorem run_extend {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs fam_extend.
+  linked_family w md outputs a ge hs (result:=result) fam_extend.
 Proof.
   intros V Plain Keep Built Typed. apply run_let;
     [exact (integer_sites w md outputs a ge _ V Plain Keep Built Typed (extend_form md outputs))|].

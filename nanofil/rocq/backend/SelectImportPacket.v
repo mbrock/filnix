@@ -73,7 +73,7 @@ Qed.
 (** The caller cannot use the result until the imported function
     returns. While the thunk looks up that function, the IR still
     points to the call. *)
-Theorem import_transmit {functions : FileCall.table} md outer {rt code} (a : addresses rt code) c ge pc l at_call
+Theorem import_transmit {result : FileCall.exit_contract} md outer {rt code} (a : addresses rt code) c ge pc l at_call
     saved pd args xs zs R pl rc u links d target dst :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
   let f := lf_fn saved in let st := lf_store saved in let cs := lc_callers l in
@@ -89,7 +89,7 @@ Theorem import_transmit {functions : FileCall.table} md outer {rt code} (a : add
   (stack s + 8 <= tls s \/ tls s + 24 <= stack u - pop - 8) -> read_at S64 (bytes u) (tls s) = limit s ->
   (forall p, private_word rc s p -> stack u <= p /\ p <= stack s) ->
   rc_framed rc = true -> frame_link rc s <> 0 -> frame_link rc s <> tls s + 16 ->
-  fragment (FileCall.result functions) a c ge lo (fun dest next entry => dest = Some (Named target) /\
+  fragment result a c ge lo (fun dest next entry => dest = Some (Named target) /\
     next = at_call /\ caller_pc entry = address_of a resume /\
     stack entry + 8 + pop = stack u /\ stack u = get_reg S64 RBP entry - depth rc /\ mapped entry = mapped u /\
     (forall p, p < stack entry \/ stack u <= p -> bytes entry p = bytes u p) /\

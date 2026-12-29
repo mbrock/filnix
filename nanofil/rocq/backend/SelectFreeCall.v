@@ -15,7 +15,7 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Theorem free_call_run {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p pc u entry parent before
+Theorem free_call_run {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p pc u entry parent before
     pl rc ls K ro arrays out exit resume addr :
   let base := call_machine c in let lo := layout_of md in let f := lf_fn (lc_frame l) in
   let links := frame_link rc parent :: ls in
@@ -35,8 +35,8 @@ Theorem free_call_run {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses 
   (match call_helper rt implementation u with
    | Some t => returns w c K (lc_mem l) ro arrays u p t
    | None => exists stop, helper_stop rt implementation u = Some stop /\ stops_at (lc_mem l) u p stop end) ->
-  fragment (FileCall.result (SelectRuntime.function_lower w)) a c ge lo
-    (after_import w md os a ge c parent rc (SelectImportLane.General (Plain None)) 0 resume l site out exit pc) [fast_line] pc l u.
+  fragment result a c ge lo
+    (after_import (result:=result) w md os a ge c parent rc (SelectImportLane.General (Plain None)) 0 resume l site out exit pc) [fast_line] pc l u.
 Proof.
   intros base lo f links Program Ready Reach Replay Control Objects At Void Site Honest Access Word Local External Label Bound Addr
     Plan Ctx Framed NZ State Map Suspended SP Saves TLS Head Chain Linked Back All Heap Slots Lock Offer Library.
@@ -63,7 +63,7 @@ Proof.
   2: { destruct Library as (why & Stop & Allowed). unfold runtime_stop. rewrite Stop.
        destruct (stopped _ _ _ _ Allowed) as [->|(reason & Trap & Match)]; [now left|].
        right. exists l,reason. split; [apply rt_refl|]. split; [exact (refused _ _ _ _ _ _ _ Site Trap)|exact Match]. }
-  destruct (free_exit w md os a ge c l site src p u v entry parent before pl rc ls K ro arrays resume Program Ready Reach Replay
+  destruct (free_exit (result:=result) w md os a ge c l site src p u v entry parent before pl rc ls K ro arrays resume Program Ready Reach Replay
     Control Objects At Void Site Plan Ctx Framed NZ State Map Suspended SP Saves TLS Head Chain Linked Back All Heap Slots Lock Offer Library)
     as [Saved Done].
   exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].

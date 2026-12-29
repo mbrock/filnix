@@ -17,11 +17,11 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Theorem atomic_roots {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u z
+Theorem atomic_roots {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u z
     w md K ro arrays s f st locals cs b ins j m fuel pl rc loc base cap x index d :
   let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let l := at_inst f st locals cs b ins j m fuel in let cut := cuts os md in
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge (layout_of md) cut rep c in
+  let run := segment FileCall.owned result a hs ge (layout_of md) cut rep c in
   validated md -> compiles_to_amd64 md (output_lines os) -> honest w rt -> SelectRuntime.ready w md c ->
   returns_outside a c /\ SelectRuntime.sites_for w md c a -> In (IFunc f) md -> Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> SelectPollFrame.check pm rc = true ->

@@ -322,11 +322,11 @@ Definition private_step ge lo s l u next v := private_effect s l u next v /\
   exists results, local_path ge lo results l next /\ preserves_locals lo s l u next v /\
     slot_flow lo s l u (lf_store (lc_frame next)) v results.
 
-Definition private_impl functions md c s {rt code} (a : addresses rt code) ge lo lines l u successor :=
+Definition private_impl result md c s {rt code} (a : addresses rt code) ge lo lines l u successor :=
   within c s -> active md s l u ->
   let end_at := fun dst l' v => (successor dst l' /\ active md s l' v) /\
     private_step ge lo s l u l' v in
   match lines with
   | [] => exists l', lreachable ge lo l l' /\ end_at None l' u
-  | _ => forall pc, placed_at code pc lines -> fragment (FileCall.result functions) a c ge lo end_at lines pc l u
+  | _ => forall pc, placed_at code pc lines -> fragment result a c ge lo end_at lines pc l u
   end.

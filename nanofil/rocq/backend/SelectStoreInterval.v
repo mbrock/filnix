@@ -25,11 +25,11 @@ Qed.
 (** The collector sees the operands of the original check even when
     the first call has changed the registers. Each return can shrink
     the set of objects that the program still holds. *)
-Theorem store_interval {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
+Theorem store_interval {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
     w md K ro arrays s f st locals cs b ins j m fuel pl rc base block index v addr aux :
   let code := output_lines os in let cut := cuts os md in let l := at_inst f st locals cs b ins j m fuel in
   let pm := function_placement (Abi.module_symbols md) f in
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge (layout_of md) cut rep c in
+  let run := segment FileCall.owned result a hs ge (layout_of md) cut rep c in
   store_site a w md c f pl rc base m -> active_frame w md os a c s l u -> backed c u ->
   retained_on w md c l u K ro arrays -> demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] ->
   suspended_demands w md c l u K ro -> mapped_slots w (call_machine c) K m u -> lock_state w (bytes u) (tls (call_machine c)) = released ->

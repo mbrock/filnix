@@ -12,7 +12,7 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma dispatch {rt code} (a : addresses rt code) c ge lo l (functions : FileCall.table)
+Lemma dispatch {rt code} (a : addresses rt code) c ge lo l (result : FileCall.exit_contract)
   u n b sig tag generic dst pc next (post : option target -> lconfig -> machine -> Prop) :
   symbol_address rt (function_object_symbol (name_text n)) = Some (b-16) ->
   16 <= b < 2^48 -> get_reg S64 RCX u = b -> accessible S64 (b+16) u = true ->
@@ -20,7 +20,7 @@ Lemma dispatch {rt code} (a : addresses rt code) c ge lo l (functions : FileCall
   (tag <> sig -> 0 <= sig < size_modulus S64 /\ label_pc code generic = Some dst) ->
   lreachable ge lo l next ->
   (forall v, unchanged u v RAX -> post (if tag =? sig then None else Some (Named generic)) next v) ->
-  fragment (FileCall.result functions) a c ge lo post (compare_lines sig generic) pc l u.
+  fragment result a c ge lo post (compare_lines sig generic) pc l u.
 Proof.
   intros Link Range C Map Word Branch Steps End. destruct (Z.eqb_spec tag sig) as [->|Diff].
   { eapply trace_fragment; [discriminate|exact (signature_equal a c lo l u n b sig generic Link Range C Map Word)|].

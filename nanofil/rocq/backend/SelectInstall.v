@@ -171,10 +171,10 @@ Proof.
   now intros [= -> ->].
 Qed.
 
-Lemma shim_correct {functions : FileCall.table} {code} (a : addresses rt code) ge lo l lines rs last pc u :
+Lemma shim_correct {result : FileCall.exit_contract} {code} (a : addresses rt code) ge lo l lines rs last pc u :
   entry_inputs (call_function c) s ->
   before_setup rs u -> shim_regs (call_function c) rs lines = Some last ->
-  fragment (FileCall.result functions) a c ge lo (fun dst next v => dst = None /\ next = l /\ before_setup last v) lines pc l u.
+  fragment result a c ge lo (fun dst next v => dst = None /\ next = l /\ before_setup last v) lines pc l u.
 Proof.
   clear Depth Range. intros Stack. revert rs pc u. induction lines as [|line tail IH]; intros rs pc u Before Test.
   - injection Test as ->. split; [reflexivity|now split].

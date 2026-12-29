@@ -13,7 +13,7 @@ From Backend Require Amd64IntegerPair SelectALU SelectLocalApart SelectRuntime S
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Lemma store_local {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) hs ge c f pl rc st last locals b ins
+Lemma store_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) hs ge c f pl rc st last locals b ins
     locs rest j m fuel u v q id size base obj root off d width k z pc n al :
   let lo := layout_of md in let pm := lo_place lo f in let s := call_machine c in
   let l := cursor f st locals [] b ins j m fuel in
@@ -35,7 +35,7 @@ Lemma store_local {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (
   (exists start, inv w md os a ge c l start u) -> placed_at (output_lines os) pc lines ->
   (forall i, (pc < i < finish)%nat -> cuts os md i = false) -> ordinary_cut os md finish ->
   (forall mem, exists y, site os md y (cursor f last locals [] b rest j mem fuel) finish) ->
-  segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo (cuts os md)
+  segment FileCall.owned result a hs ge lo (cuts os md)
     (rep os md (inv w md os a ge)) c false l pc v.
 Proof.
   intros lo pm s l before p lines finish Plan Ctx Origins MemberF Pm Width Class Operand Body Same Address Access Grant Size Pass
@@ -54,16 +54,16 @@ Proof.
   set (exit := fun (dst : option target) l' t => dst = None /\ l' = next /\ inv w md os a ge c next finish t).
   pose proof (store_nonempty rc width z d Width) as Nonempty.
   assert (Stop : match lines with [] => cuts os md pc | _ => false end = false) by (unfold lines; destruct (rraw_store _ _ _); congruence).
-  rewrite <- Stop. refine (placed_segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs c ge lo
+  rewrite <- Stop. refine (placed_segment FileCall.owned result a hs c ge lo
     (cuts os md) (rep os md (inv w md os a ge)) exit finish l _ _ _ l v (rt_refl _ _ _) Here eq_refl Inside _).
   { intros dst l' t i _ [-> [-> Result]] Target. cbn [destination] in Target. subst i. split; [exact Boundary|]. split; [apply Site|exact Result]. }
   refine (trace_fragment a c lo l ge pc _ v _ exit Nonempty Trace _).
   intros t (mid & data & [B [M Reg]] & -> & Bits). exists next. split; [exact (local_run _ _ _ _ _ Full)|].
   split; [reflexivity|]. split; [reflexivity|]. destruct Same as (Bytes & Map & Other). rewrite Bytes in B. rewrite Map in M.
-  set (result := set_bytes (write_at z (bytes mid) (get_reg S64 RAX v) data) mid).
-  assert (Store : forall y, bytes result y = write_bytes (operand_size z) (bytes u) p val y).
-  { intros y. unfold result. cbn [set_bytes bytes]. rewrite Address,B,<- (write_at_wrap _ _ _ data y),Bits. apply write_at_wrap. }
-  assert (Private : forall y, ~ SelectLocalApart.occupies s obj root y -> bytes result y = bytes u y).
+  set (stored := set_bytes (write_at z (bytes mid) (get_reg S64 RAX v) data) mid).
+  assert (Store : forall y, bytes stored y = write_bytes (operand_size z) (bytes u) p val y).
+  { intros y. unfold stored. cbn [set_bytes bytes]. rewrite Address,B,<- (write_at_wrap _ _ _ data y),Bits. apply write_at_wrap. }
+  assert (Private : forall y, ~ SelectLocalApart.occupies s obj root y -> bytes stored y = bytes u y).
   { intros y Away. rewrite Store. apply write_bytes_outside.
     unfold layout_ok in Layout. rewrite Storage in Layout. rewrite !andb_true_iff,!Z.leb_le,!Z.eqb_eq in Layout.
     unfold SelectLocalApart.occupies,p,at_slot in *. lia. }
@@ -77,7 +77,7 @@ Proof.
   rewrite Pm in Image.
   assert (Regs : forall r, SelectALU.observed r -> r <> RAX -> get_reg S64 r mid = get_reg S64 r u).
   { intros r Obs Ne. now rewrite Reg,Other. }
-  destruct (after_private w md os a c f pl rc l last locals b rest j (store_bytes m (base+off) (operand_size z) val) fuel u result K ro arrays id size obj root
+  destruct (after_private w md os a c f pl rc l last locals b rest j (store_bytes m (base+off) (operand_size z) val) fuel u stored K ro arrays id size obj root
     Ready Plan Ctx eq_refl eq_refl Active Image Layout Storage M Private
     (fun r => Regs _ (or_intror (or_intror (ex_intro _ r eq_refl))) ltac:(destruct r; discriminate))
     (Regs _ (or_introl eq_refl) ltac:(discriminate)) (Regs _ (or_intror (or_introl eq_refl)) ltac:(discriminate)) Kept Exclude New Origins Valid MemberF Scanned Lock) as [Frame Resident].

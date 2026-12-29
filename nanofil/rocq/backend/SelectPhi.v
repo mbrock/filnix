@@ -348,9 +348,9 @@ Context {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : na
 Hypothesis Built : force_pieces (module_code_allocated md) = Some os.
 Let lo := layout_of md.
 
-Lemma edge_prefix {functions : FileCall.table} x n eb b gs l j c curr u inv (post : machine -> Prop) :
+Lemma edge_prefix {result : FileCall.exit_contract} x n eb b gs l j c curr u inv (post : machine -> Prop) :
   let lines := redge_moves (context x) (eb_label eb) (To l) "j"%string in
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo (cuts os md) inv c in
+  let run := segment FileCall.owned result a hs ge lo (cuts os md) inv c in
   In x (items md) -> listing os (index x) (fn x) (lowered x) (context x) ->
   SelectDriver.action x = Terminator n eb -> eb_jump eb = EJumpPlain (PJump (JGoto (To l))) ->
   nth_error (allocated_blocks (lowered x)) n = Some eb -> aligned (lowered x) b eb gs ->
@@ -399,9 +399,9 @@ Proof.
         unfold ins0 in Go. rewrite Go. now exists next.
 Qed.
 
-Lemma edge_run {functions : FileCall.table} x n eb b gs l ms j c curr u inv :
+Lemma edge_run {result : FileCall.exit_contract} x n eb b gs l ms j c curr u inv :
   let lines := redge_moves (context x) (eb_label eb) (To l) "j"%string in
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo (cuts os md) inv c in
+  let run := segment FileCall.owned result a hs ge lo (cuts os md) inv c in
   In x (items md) -> listing os (index x) (fn x) (lowered x) (context x) ->
   SelectDriver.action x = Terminator n eb -> eb_jump eb = EJumpPlain (PJump (JGoto (To l))) ->
   nth_error (allocated_blocks (lowered x)) n = Some eb -> aligned (lowered x) b eb gs ->

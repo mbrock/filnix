@@ -161,8 +161,8 @@ Qed.
 
 Context (hs : nat -> nat -> havoc) (ge : genv) (cut : nat -> bool)
   (rep : function_call -> lconfig -> nat -> machine -> Prop).
-Context {functions : FileCall.table}.
-Let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c.
+Context {result : FileCall.exit_contract}.
+Let run := segment FileCall.owned result a hs ge lo cut rep c.
 
 (** Each line consumes its own choice of undefined flags. The remaining
     choices may depend on the branch the processor took. *)

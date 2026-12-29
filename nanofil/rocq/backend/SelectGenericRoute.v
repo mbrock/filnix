@@ -20,7 +20,7 @@ Proof.
   unfold Abi.fast_params. induction ps as [|[k n] ps IH]; [reflexivity|]. destruct k; cbn; lia.
 Qed.
 
-Theorem route {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) c ge lo hs l u pc f args xs R n base tag entry target
+Theorem route {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) c ge lo hs l u pc f args xs R n base tag entry target
     need ws res (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let s := call_machine c in let ps := fn_params f in let code := output_lines os in
   let name := (".L" ++ name_text n ++ "..generic")%string in let impl := impl_symbol tag (name_text n) in
@@ -45,7 +45,7 @@ Theorem route {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (outp
     (forall j, (resume <= j < resume + List.length tail)%nat -> cut j = false) ->
     exists next, lreachable ge lo l next /\ after c next target
       (push_address (place bank zs (ready_bank c u need h)) (address_of a resume))) ->
-  segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo cut after c (cut pc) l pc u.
+  segment FileCall.owned result a hs ge lo cut after c (cut pc) l pc u.
 Proof.
   intros s ps code name impl lines resume tail cut Built Unique Ready Honest Pin Row Ok Find Object Zero Types Result
     Len Fit Space Back Packet TLS Size Base Range Floor Label Target Cut Map Addr Short Next.
@@ -61,7 +61,6 @@ Proof.
   { assert (H : (resume + List.length tail < List.length code)%nat) by (apply nth_error_Some; congruence). lia. }
   rewrite !length_app in Inside. cbn [short_args List.length] in Inside.
   assert (Open : cut pc = false) by (apply Inside; lia). rewrite Open.
-  set (result := FileCall.result (SelectRuntime.function_lower w)).
   destruct (Nat.lt_ge_cases (List.length args) (List.length ps)) as [Few|Enough].
   - pose proof (arity ps) as Count. change (List.length (Abi.fast_params ps) <= 4)%nat in Fit. fold ps in Need.
     assert (Small : 0 <= need <= 256) by lia.

@@ -14,7 +14,7 @@ Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Theorem fast_invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge {functions : FileCall.table}
+Theorem fast_invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result)
     hs c s u pc f st b rest j cs m fuel pl rc d q n base off args xs zs g first bs init dst target
     (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let sy := Abi.module_symbols md in let lo := layout_of md in let outer := call_machine c in let pm := lo_place lo f in
@@ -44,7 +44,7 @@ Theorem fast_invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt
   (forall entry, let next := entry_state g (init entry) first callers m fuel in
     lstep ge lo l next -> backed c entry -> SelectRetained.resident w md c next entry ->
     incoming_frame w md os a c (mkFunctionCall target g xs m entry) callers fuel -> packet g xs entry -> after c next dst entry) ->
-  segment FileCall.owned (FileCall.result functions) a hs ge lo (cuts os md) after c false l pc u.
+  segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
 Proof.
   intros sy lo outer pm res call l lf callers lines resume Valid Honest Plain Reads Env Ready Path Back Roots State Neg
     Member Suffix Plan Ctx Framed Depth Objects Result Given Fits Q Checked Aux Off Word Small Link Map Addr Find Ret Params Blocks
@@ -103,16 +103,16 @@ Proof.
     as (Back' & NextRoots & Incoming).
   set (post := fun dest l' t' => dest = Some (Named target) /\ l' = next /\ t' = entry).
   destruct (current_call w md os a c s f cs Cont) as (parent & Eq & Borrow).
-  pose proof (fast_packet (functions:=functions) a parent ge lo post pc l rc u (view pm st)
+  pose proof (fast_packet (result:=result) a parent ge lo post pc l rc u (view pm st)
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     args xs zs td off base target n dst next) as Run. cbn zeta in Run. rewrite <- Eq,<- Len in Run.
   specialize (Run Area Frame Given Fits Thread Extent Aux Off Word Small Label Link Map Addr Bound Range ltac:(lia) Push
     (rt_step _ _ _ _ Step) ltac:(repeat split)).
-  assert (Outer : fragment (FileCall.result functions) a c ge lo post lines pc l u).
+  assert (Outer : fragment result a c ge lo post lines pc l u).
   { destruct Borrow as [->|[Borrow [at' Local]]]; [exact Run|]. rewrite Eq in Chain,Local.
-    eapply nested_fragment; [exact Chain|exact Borrow|exact Local|exact Run]. }
+    eapply (nested_fragment LocalExit); [exact Chain|exact Borrow|exact Local|exact Run]. }
   destruct lines; [cbn [List.length] in Len; unfold resume in Len; cbn [List.length] in Len; lia|].
-  refine (placed_segment FileCall.owned (FileCall.result functions) a hs c ge lo (cuts os md) after _ resume l _ _ _ _ _
+  refine (placed_segment FileCall.owned result a hs c ge lo (cuts os md) after _ resume l _ _ _ _ _
     (rt_refl _ _ _) Here eq_refl Inside Outer).
   intros dest l' t' dst' _ (-> & -> & ->) To. change (label_pc (output_lines os) target = Some dst') in To.
   rewrite Label in To. injection To as <-. exact (conj Cut (Exit entry Step Back' NextRoots Incoming Args)).

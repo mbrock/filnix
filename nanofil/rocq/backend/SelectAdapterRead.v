@@ -22,11 +22,11 @@ Let s := call_machine c.
 Definition checked v h h' := set_flags h' (binary_flags BCmp S64 8 8)
   (set_reg S64 RSI (tls s) (tested h v)).
 
-Lemma result_size {functions : FileCall.table} rc parent v pc exc retok dst tail :
+Lemma result_size {result : FileCall.exit_contract} rc parent v pc exc retok dst tail :
   rc_framed rc = true -> exit_area rc parent v -> within c parent ->
   frame rc parent v -> tls parent = tls s ->
   get_reg S64 RAX v = 0 -> get_reg S64 RDX v = 8 -> label_pc code retok = Some dst ->
-  fragment (FileCall.result functions) a c ge lo
+  fragment result a c ge lo
     (fun t next u => t = Some (Named retok) /\ next = l /\ exists h h', u = checked v h h')
     ([ins "test" "b" [imm 1;reg "al"];ins0 "jnz" [sym exc]] ++ slot_load (rc_cx rc) KThread "rsi" ++
      ins "cmp" "q" [imm 8;reg "rdx"] :: ins0 "jae" [sym retok] :: tail) pc l v.

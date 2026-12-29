@@ -31,7 +31,7 @@ Proof.
     exact (LocatedTyped.canonical_at_class _ _ (proj1 (proj2 Packet))).
 Qed.
 
-Theorem resume_generic {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c l site xs o m v entry parent pl rc
+Theorem resume_generic {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c l site xs o m v entry parent pl rc
     ls K ro arrays dest inner body pc exc retok finish (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let lo := layout_of md in let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place lo f in
   let fresh := mkLConfig (with_store lf (refresh (lf_store lf) v)) (lc_callers l) (lc_mem l) (lc_fuel l) in
@@ -50,8 +50,8 @@ Theorem resume_generic {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses
   placed_at (output_lines os) pc lines -> (forall i, (pc <= i < last)%nat -> cuts os md i = false) ->
   (forall st t, let next := resume_at l site m st in open_reached LinkedIR.E_boundary md ge c next -> open_replay LinkedIR.E_boundary md ge c next ->
     frame_ready next -> backed c t -> active_frame w md os a c parent next t -> resident w md c next t ->
-    segment FileCall.owned (FileCall.result (function_lower w)) a hs ge lo (cuts os md) after c (cuts os md last) next last t) ->
-  segment FileCall.owned (FileCall.result (function_lower w)) a hs ge lo (cuts os md) after c (cuts os md pc) l pc v.
+    segment FileCall.owned result a hs ge lo (cuts os md) after c (cuts os md last) next last t) ->
+  segment FileCall.owned result a hs ge lo (cuts os md) after c (cuts os md pc) l pc v.
 Proof.
   intros lo base lf f pm fresh lines last Program Ready Reach Replay Control Objects Site Args Safe Plan Ctx Framed Home Res
     State Back Chain Size Saved Heap Origins Scan Lock TLS (Clear & Len & x & lw & cap & [Data Shadow] & Root & _ & Result)
@@ -65,7 +65,7 @@ Proof.
   change (allocated_context (Abi.module_symbols md) f pl = Some r) in B. rewrite Ctx in B. injection B as <-.
   pose proof (body_frame _ _ _ _ _ Body) as Frame.
   rewrite TLS in Data,Shadow. assert (LW : wrap S64 lw = lw) by (rewrite <- Shadow; apply wrap_small,read_at_range).
-  refine (copy_result a hs c ge (cuts os md) after (function_lower w) md l lf x lw cap parent v rc pl dest pc exc retok finish
+  refine (copy_result a hs c ge (cuts os md) after result md l lf x lw cap parent v rc pl dest pc exc retok finish
     Unique Here Inside V Member Ctx (initial_cc _ _ _ Ready) Back (bounds_at _ _ _ _ _ _ _ _ State)
     (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) Framed (area _ _ _ _ _ _ _ _ State pl rc Plan Ctx)
     Body _ Home Clear Len _ LW Data Shadow _).

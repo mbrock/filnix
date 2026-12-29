@@ -13,14 +13,14 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem cas_payload {OutsideStep : OpenIR.effect} {functions : FileCall.table} md {rt code} (a : addresses rt code) hs ge cut rep c f rc st last locals cs b ins
+Theorem cas_payload {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md {rt code} (a : addresses rt code) hs ge cut rep c f rc st last locals cs b ins
     locs rest j m fuel u v K ro arrays lw cap p raw q d half kind e n z pc s links r :
   let lo := layout_of md in let pm := lo_place lo f in let k := int_class half in
   let l := cursor f st locals cs b ins j m fuel in
   let op := Let d k (RawCas kind 0) [Tmp q;e;n] in
   let before := cursor f last locals cs b (op :: locs ++ rest) j m fuel in
   let x := get_reg S64 RAX v in let size := operand_size z in
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+  let run := segment FileCall.owned result a hs ge lo cut rep c in
   let lines := rraw_cas rc kind k d e n in let endpc := (pc + length lines)%nat in
   integer_cas kind k = Some z -> nm_find d (rc_reg rc) = Some r -> temp_is_w rc d = half ->
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) -> pm_home pm d = HReg r ->
@@ -64,7 +64,7 @@ Proof.
     by (eapply rt_trans; [exact Path|exact Done]).
   set (post := fun (dst : option target) next t => dst = None /\ run (cut endpc) next endpc t).
   assert (Start : match lines with [] => cut pc | _ => false end = false) by (destruct lines; congruence).
-  rewrite <- Start. refine (placed_continuation FileCall.owned (FileCall.result functions) a hs c ge lo cut rep post endpc l
+  rewrite <- Start. refine (placed_continuation FileCall.owned result a hs c ge lo cut rep post endpc l
     _ _ pc l v (rt_refl _ _ _) Here eq_refl Inside _).
   - intros dst next t i _ [-> Continue] Target. cbn [destination] in Target. now subst i.
   - refine (trace_fragment a c lo l ge pc _ v _ post Nonempty Trace _).

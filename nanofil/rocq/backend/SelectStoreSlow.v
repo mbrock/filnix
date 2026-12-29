@@ -42,10 +42,10 @@ Record store_site {rt os} (a : addresses rt (output_lines os)) w md c f pl rc ba
   site_object : exists obj, object_region base (m_regions m) = Some obj /\ r_life obj = Live
 }.
 
-Theorem slow_store {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
+Theorem slow_store {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
     w md K ro arrays s f st locals cs b ins j m fuel pl rc name base :
   let l := at_inst f st locals cs b ins j m fuel in
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge (layout_of md) (cuts os md) rep c in
+  let run := segment FileCall.owned result a hs ge (layout_of md) (cuts os md) rep c in
   store_site a w md c f pl rc base m -> pending_store a w md c s l base ro K arrays u -> tls u = tls s ->
   (name = ensure_helper /\ reg64_at u RSI + 16 = base \/ name = barrier_helper) ->
   amd64_reaches a c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->

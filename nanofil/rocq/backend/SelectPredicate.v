@@ -83,10 +83,10 @@ Proof.
     try apply Right; apply Forall_app; split; auto.
 Qed.
 
-Theorem run_predicate {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_predicate {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge hs fam_predicate.
+  linked_family w md os a ge hs (result:=result) fam_predicate.
 Proof.
   intros V Plain Keep Built Typed. apply (run_let_homes w md os a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.

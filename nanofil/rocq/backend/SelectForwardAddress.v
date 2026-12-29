@@ -38,8 +38,8 @@ Qed.
 (** A pointer load needs the original lower in RCX even when it reads
     a field farther into the object. The addition changes RAX and the
     flags but leaves RCX and all the allocated homes alone. *)
-Lemma adjust_address {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut rep c l u pc base off tail :
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+Lemma adjust_address {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) hs ge lo cut rep c l u pc base off tail :
+  let run := segment FileCall.owned result a hs ge lo cut rep c in
   let next := (pc + List.length (offset_lines off))%nat in
   fits_signed S32 off = true -> get_reg S64 RAX u = base ->
   placed_at code pc (offset_lines off ++ tail) -> cut next = false ->
@@ -75,8 +75,8 @@ Definition scalar_address rc p off := match nm_find p (rc_reg rc) with
   | Some src => [ins "lea" "q" [Layout.mem off (hreg64 src);reg "rax"]]
   | None => rload rc (Tmp p) L "a" ++ offset_lines off end.
 
-Lemma forward_move {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut rep c l next u pc rc p base off tail :
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+Lemma forward_move {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) hs ge lo cut rep c l next u pc rc p base off tail :
+  let run := segment FileCall.owned result a hs ge lo cut rep c in
   let lines := scalar_address rc p off ++ tail in
   fits_signed S32 off = true -> placed_at code pc lines -> lreachable ge lo l next -> tail <> [] ->
   (forall i, (pc < i < pc + List.length lines)%nat -> cut i = false) ->

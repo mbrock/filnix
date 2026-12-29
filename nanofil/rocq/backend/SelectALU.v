@@ -58,10 +58,10 @@ Fixpoint sequence (lines : list line) u (post : machine -> Prop) : Prop :=
       register_line a line effect /\ forall h, sequence tail (effect h u) post
   | _ => False end.
 
-Lemma sequence_fragment {functions : FileCall.table} c ge lo l pc lines u post end_at :
+Lemma sequence_fragment {result : FileCall.exit_contract} c ge lo l pc lines u post end_at :
   lines <> [] -> sequence lines u post ->
   (forall v, post v -> exists next, lreachable ge lo l next /\ end_at None next v) ->
-  fragment (FileCall.result functions) a c ge lo end_at lines pc l u.
+  fragment result a c ge lo end_at lines pc l u.
 Proof.
   revert pc u. induction lines as [|[| |op suf args|] tail IH]; try contradiction.
   intros pc u _ (_ & effect & Line & More) End. split; [apply Line|].
@@ -90,7 +90,7 @@ Proof.
     + unfold slot_flow, writes_lower, contents in *. now rewrite B.
 Qed.
 
-Lemma finish_sequence {functions : FileCall.table} md c entry ge pl rc f st locals cs b locs rest j m fuel d k o args u dst x lines :
+Lemma finish_sequence {result : FileCall.exit_contract} md c entry ge pl rc f st locals cs b locs rest j m fuel d k o args u dst x lines :
   let sy := Abi.module_symbols md in let lo := layout_of md in let pm := lo_place lo f in
   let i := Let d k o args in let l := cursor f st locals cs b (i::locs ++ rest) j m fuel in
   prepared_insts locs = [] -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
@@ -99,7 +99,7 @@ Lemma finish_sequence {functions : FileCall.table} md c entry ge pl rc f st loca
   wrap (integer_size k) x = x -> inst_step ge (frame_of lo (lc_frame l)) m i =
     Some (IContinue (put d (WInt x) (view pm st)) locals m) ->
   lines <> [] -> sequence lines u (delivered u (home_register dst) x) ->
-  private_impl functions md c entry a ge lo lines l u (after_let f locals cs b rest j m fuel).
+  private_impl result md c entry a ge lo lines l u (after_let f locals cs b rest j m fuel).
 Proof.
   intros sy lo pm i l Skip P C K M U H S Range Eval Nonempty Seq _ Rep post.
   destruct lines as [|head tail]; [contradiction|]. intros pc _.
@@ -398,11 +398,11 @@ Proof.
   rewrite (uninterrupted_line _ md _ H). apply IH.
 Qed.
 
-Theorem run_alu {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Theorem run_alu {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs fam_alu.
+  linked_family w md outputs a ge hs (result:=result) fam_alu.
 Proof.
   intros V Plain Keep Built Typed. apply run_let.
   - apply (integer_sites w md outputs a ge _ V Plain Keep Built Typed).

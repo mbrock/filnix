@@ -124,11 +124,11 @@ Proof.
   - rewrite Z.mul_comm. apply (multiply a c lo l half dst (FromSlot off') _ _ u Imm Fit). intros i H. injection H as <-. now exists rc.
 Qed.
 
-Theorem run_three {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Theorem run_three {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs fam_three.
+  linked_family w md outputs a ge hs (result:=result) fam_three.
 Proof.
   apply (run_arithmetic w md outputs a ge hs three).
   - intros rc half t x y dst p q Check. destruct (matching_line _ _ _ _ _ _ _ _ Check) as (line & E & ->).

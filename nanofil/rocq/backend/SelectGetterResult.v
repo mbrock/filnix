@@ -47,10 +47,10 @@ Qed.
 
 (** The helper returns the lower bound in RDX. The ordinary pointer
     moves expect it in RCX, so the caller copies it there first. *)
-Theorem helper_moves {OutsideStep : OpenIR.effect} {functions : FileCall.table} md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st
+Theorem helper_moves {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st
     locals cs b l locs rest j m fuel t d op args off pc x lw cap :
   let lo := layout_of md in let pm := lo_place lo f in
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+  let run := segment FileCall.owned result a hs ge lo cut rep c in
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   output_home pm rc entry t d -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some off ->
   In (d,P) (pm_temps pm) -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->

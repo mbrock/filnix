@@ -58,12 +58,12 @@ Proof.
   destruct Lane as [<-|[<-|[<-|[<-|[]]]]]; destruct zs as [|a [|b [|c [|d zs]]]]; exact Same || reflexivity.
 Qed.
 
-Lemma reserve_step {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo post pc l u pop tail :
+Lemma reserve_step {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c ge lo post pc l u pop tail :
   0 < pop <= stack_slack - 16 -> pop <= stack u ->
   (forall v, stack v = stack u - pop -> bytes v = bytes u -> mapped v = mapped u ->
     (forall r, r <> RSP -> get_reg S64 r v = get_reg S64 r u) ->
-    fragment (FileCall.result functions) a c ge lo post tail (S pc) l v) ->
-  fragment (FileCall.result functions) a c ge lo post (reserve pop ++ tail) pc l u.
+    fragment result a c ge lo post tail (S pc) l v) ->
+  fragment result a c ge lo post (reserve pop ++ tail) pc l u.
 Proof.
   intros Room Bound Next. unfold reserve. rewrite Z.gtb_ltb,(proj2 (Z.ltb_lt _ _) (proj1 Room)).
   assert (Fits : fits_signed S32 pop = true).
@@ -100,7 +100,7 @@ Proof.
   cbn [fst] in Line. cbn [stack_lines]. rewrite Line. cbn [app List.length]. rewrite IH. lia.
 Qed.
 
-Lemma run_setup {functions : FileCall.table} ge post tail private ws zs pc :
+Lemma run_setup {result : FileCall.exit_contract} ge post tail private ws zs pc :
   let pop := reservation ws in let i := holes private in
   Forall2 (loadable a c lo l rc u) ws zs ->
   0 <= pop <= stack_slack - 16 -> pop <= stack u -> limit s <= stack u ->
@@ -110,8 +110,8 @@ Lemma run_setup {functions : FileCall.table} ge post tail private ws zs pc :
     (forall p, p < stack v \/ stack u <= p -> bytes v p = bytes u p) ->
     (forall r, In r bank -> get_reg S64 (snd r) v = get_reg S64 (snd r) (place bank zs u)) ->
     (forall h addr, 8 <= stack v -> overflow_words private (push_address (prepare private h (tls s) v) addr) (skipn 4 zs)) ->
-    fragment (FileCall.result functions) a c ge lo post tail (pc + List.length (setup_lines rc private ws))%nat l v) ->
-  fragment (FileCall.result functions) a c ge lo post (setup_lines rc private ws ++ tail) pc l u.
+    fragment result a c ge lo post tail (pc + List.length (setup_lines rc private ws))%nat l v) ->
+  fragment result a c ge lo post (setup_lines rc private ws ++ tail) pc l u.
 Proof.
   intros pop i Words Room Low Floor High Slots Access Done.
   assert (Types : Forall (fun w => float_class (word_class w) = false) ws).

@@ -18,7 +18,7 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Theorem local_call {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s u pc f st b rest j cs m fuel pl rc d q n base off
+Theorem local_call {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s u pc f st b rest j cs m fuel pl rc d q n base off
     args xs zs g first bs init dst tag addr need ws res block idx (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let sy := Abi.module_symbols md in let lo := layout_of md in let outer := call_machine c in let pm := lo_place lo f in
   let r := SelectResult.result_binding rc d in let call := RawCall r (Tmp q) args in
@@ -48,12 +48,12 @@ Theorem local_call {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt 
   (forall ys entry, let next := entry_state g (init ys entry) first callers m fuel in
     List.length ys = List.length (fn_params g) -> lstep ge lo l next -> backed c entry -> SelectRetained.resident w md c next entry ->
     incoming_frame w md os a c (mkFunctionCall target g ys m entry) callers fuel -> packet g ys entry -> after c next dst entry) ->
-  segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo (cuts os md) after c false l pc u.
+  segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
 Proof.
   intros sy lo outer pm r call l lf pd callers code target lines last tail R Built Unique Valid Honest Plain Reads Env Ready Path
     Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Home Q Checked Given Aux Off Word Small Pin Links Dynamic Row
     Ok Find Object Blocks Types Ret Len Fit Reserve Load Label Bound Cut Here Last There Free Exit End.
-  refine (setup_segment w md os a ge hs c s u l pc pl rc off base _ R args xs zs after Ready Back Roots State Plan Ctx Framed
+  refine (setup_segment LocalExit w md os a ge hs c s u l pc pl rc off base _ R args xs zs after Ready Back Roots State Plan Ctx Framed
     Aux Off Word Small Given Len Here ltac:(intros; apply Free; unfold last,lines; lia) _).
   intros v Prep Packet Mapped Hist Line. pose proof Prep as (_ & Thread & Base & Size & _ & Regs).
   assert (SP : stack v = stack u) by (apply Regs; now left).

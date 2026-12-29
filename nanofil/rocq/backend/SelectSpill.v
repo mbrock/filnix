@@ -51,9 +51,9 @@ Proof.
   intros h pc. exists (effect h u). split; [apply Step|now apply IH].
 Qed.
 
-Lemma trace_fragment {functions : FileCall.table} ge pc lines u post end_at : lines <> [] -> trace lines u post ->
+Lemma trace_fragment {result : FileCall.exit_contract} ge pc lines u post end_at : lines <> [] -> trace lines u post ->
   (forall v, post v -> exists next, lreachable ge lo l next /\ end_at None next v) ->
-  fragment (FileCall.result functions) a c ge lo end_at lines pc l u.
+  fragment result a c ge lo end_at lines pc l u.
 Proof.
   revert pc u. induction lines as [|[| |op suf args|] tail IH]; try contradiction.
   intros pc u _ [Safe Step] End. split; [exact Safe|]. intro h.
@@ -108,7 +108,7 @@ Qed.
 (** A result in RAX still needs its final store. The arithmetic has
     preserved the base pointer, so the store uses the same address
     that the frame certificate authorized at the start. *)
-Lemma finish_trace {functions : FileCall.table} md c entry {rt code} (a : addresses rt code) ge pl rc f st locals cs b locs rest j m fuel d k o args u x lines :
+Lemma finish_trace {result : FileCall.exit_contract} md c entry {rt code} (a : addresses rt code) ge pl rc f st locals cs b locs rest j m fuel d k o args u x lines :
   let sy := Abi.module_symbols md in let lo := layout_of md in let pm := lo_place lo f in
   let i := Let d k o args in let l := cursor f st locals cs b (i::locs ++ rest) j m fuel in
   let dst := nm_find d (rc_reg rc) in
@@ -118,7 +118,7 @@ Lemma finish_trace {functions : FileCall.table} md c entry {rt code} (a : addres
   integer_destination pm rc c entry m u d -> wrap (integer_size k) x = x ->
   inst_step ge (frame_of lo (lc_frame l)) m i = Some (IContinue (put d (WInt x) (view pm st)) locals m) ->
   lines <> [] -> trace a c lo l lines u (delivered u (target_reg dst) x) ->
-  private_impl functions md c entry a ge lo (lines ++ write_back rc d dst) l u (after_let f locals cs b rest j m fuel).
+  private_impl result md c entry a ge lo (lines ++ write_back rc d dst) l u (after_let f locals cs b rest j m fuel).
 Proof.
   intros sy lo pm i l dst Skip P C K M U Home Range Eval Nonempty Run _ Rep post.
   unfold integer_destination in Home. fold dst in Home. destruct lines as [|head tail]; [contradiction|].

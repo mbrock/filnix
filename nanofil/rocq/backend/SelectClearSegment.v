@@ -27,7 +27,7 @@ Proof.
   unfold rlower_load,lower_load,slot_load,with_slot. destruct (slot _ _); reflexivity.
 Qed.
 
-Theorem clear_segment {OutsideStep : OpenIR.effect} {functions : FileCall.table} w md os {rt} (a : addresses rt (output_lines os)) hs ge rep x c s st locals cs b lead locs
+Theorem clear_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) w md os {rt} (a : addresses rt (output_lines os)) hs ge rep x c s st locals cs b lead locs
     trail rest j m fuel u K ro arrays p addr d aux cap q n block index pc side prior :
   let f := fn x in let rc := context x in let lo := layout_of md in let pm := lo_place lo f in
   let raw := RawStorePointer 0 n (Tmp q) Validate.store_effects in
@@ -37,7 +37,7 @@ Theorem clear_segment {OutsideStep : OpenIR.effect} {functions : FileCall.table}
   let base := read_at S64 (bytes u) (get_reg S64 RBP u - d) in
   let tail := helper_lines rc block index n p ++ clear_lines rc block index n p in
   let lines := checked_lines rc p None side 8 Write 8 tail in let endpc := (pc + length lines)%nat in
-  let cut := cuts os md in let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+  let cut := cuts os md in let run := segment FileCall.owned result a hs ge lo cut rep c in
   program_ok md ge -> SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> In x (items md) -> In (IFunc f) md ->
   SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a -> reached md ge c l -> amd64_reaches a c pc u ->
@@ -81,7 +81,7 @@ Proof.
   destruct (access_path ge md f st locals cs b [] locs (raw :: trail ++ rest) j m fuel p p None 0 q addr cap side 8 Write 8 prior
     w c K ro arrays u base Earlier Heap Root eq_refl eq_refl Skip eq_refl
     Input Low Fits ltac:(lia) Q Class Ghost Inventory) as [Half Path].
-  refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p addr d None 0 cap side 8 Write 8 pc tail
+  refine (checked_segment Failure os md x a hs ge lo rep w c s first l u K ro arrays p addr d None 0 cap side 8 Write 8 pc tail
     Built Labels X (SelectPanic.framed_link _ Frame) Kind
     (report_at w md os a c s first u K m ro (lc_frame l) p _ d _ _ _ _ Ready Active Plan Ctx Body LiveNow PI Use Bits LP)
     H Root Link Move Lower Access (skip_locations _ _ _ _ _ _ _ _ _ _ _ _ Lead) Half _ Here Inside _ _).

@@ -15,11 +15,11 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Theorem getter_setup {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) ge hs rep c pc u
+Theorem getter_setup {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) ge hs rep c pc u
     w md K ro arrays s l pl rc loc target d :
   let sy := Abi.module_symbols md in let f := lf_fn (lc_frame l) in let pm := function_placement sy f in
   let thread := tls (call_machine c) in let v := set_reg S64 RSI loc (set_reg S64 RDI thread u) in
-  let cut := cuts os md in let run := segment FileCall.owned (FileCall.result functions) a hs ge (layout_of md) cut rep c in
+  let cut := cuts os md in let run := segment FileCall.owned result a hs ge (layout_of md) cut rep c in
   ready w md c -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   SelectPollFrame.check pm rc = true -> active_frame w md os a c s l u -> backed c u ->
   demands w md K (lc_mem l) ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->

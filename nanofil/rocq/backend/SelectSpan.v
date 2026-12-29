@@ -52,12 +52,12 @@ Proof.
   exists cap,K,ro,arrays. auto.
 Qed.
 
-Theorem run_span {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_span {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   SelectRuntime.honest w rt ->
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  run_family w md os a ge hs fam_span.
+  run_family w md os a ge hs (result:=result) fam_span.
 Proof.
   intros Honest Valid Plain Keep Built Labels Typed x c l pc u Ok Site Cut _ Inv.
   assert (Sites : let_sites w md os a ge (span_ok x) (fun _ _ _ _ _ => False)).

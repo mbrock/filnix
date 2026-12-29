@@ -128,7 +128,7 @@ Qed.
 (** Each successive store starts eight bytes higher. The rest of the
     stores therefore preserve the value just written, even if a later
     argument uses the same source register. *)
-Lemma run_stack {functions : FileCall.table} ge post tail ws zs :
+Lemma run_stack {result : FileCall.exit_contract} ge post tail ws zs :
   Forall2 (loadable a c lo l rc u) ws zs ->
   forall i pc v top, sources_intact rc s u v ->
   0 <= i -> limit s - stack_slack <= stack v ->
@@ -139,8 +139,8 @@ Lemma run_stack {functions : FileCall.table} ge post tail ws zs :
     (forall r, r <> RAX -> get_reg S64 r t = get_reg S64 r v) ->
     (forall p, p < stack v + 8*i \/ top <= p -> bytes t p = bytes v p) ->
     stack_values t (stack v + 8*i) zs ->
-    fragment (FileCall.result functions) a c ge lo post tail (pc + 2 * List.length zs)%nat l t) ->
-  fragment (FileCall.result functions) a c ge lo post (stack_lines rc ws i ++ tail) pc l v.
+    fragment result a c ge lo post tail (pc + 2 * List.length zs)%nat l t) ->
+  fragment result a c ge lo post (stack_lines rc ws i ++ tail) pc l v.
 Proof.
   intro Words. induction Words as [|[k src] z ws zs Load Rest IH]; intros i pc v top Same Pos Floor Fits Bound High Slots Map Done.
   - rewrite Nat.add_0_r in Done. apply Done; auto. exact I.
@@ -181,12 +181,12 @@ Qed.
 
 (** Once the stack words are in place, the caller loads the register
     arguments in order. Each load preserves the remaining sources. *)
-Lemma run_registers {functions : FileCall.table} ge post tail ws zs :
+Lemma run_registers {result : FileCall.exit_contract} ge post tail ws zs :
   Forall2 (loadable a c lo l rc u) ws zs ->
   forall rs pc v, incl rs lanes -> sources_intact rc s u v ->
   (sources_intact rc s u (place rs zs v) ->
-    fragment (FileCall.result functions) a c ge lo post tail (pc + List.length (loads rc ws rs))%nat l (place rs zs v)) ->
-  fragment (FileCall.result functions) a c ge lo post (loads rc ws rs ++ tail) pc l v.
+    fragment result a c ge lo post tail (pc + List.length (loads rc ws rs))%nat l (place rs zs v)) ->
+  fragment result a c ge lo post (loads rc ws rs ++ tail) pc l v.
 Proof.
   intro Words. induction Words as [|[k src] z ws zs Load Rest IH]; intros [|r rs] pc v Sub Same Done;
     try (cbn [loads List.length place] in Done; rewrite Nat.add_0_r in Done; exact (Done Same)).

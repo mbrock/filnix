@@ -60,8 +60,8 @@ Qed.
 (** The first binding can use several lines. Until its last line
     finishes, each memory operand belongs to the same located state.
     The comparison starts at the very next line, without a cut. *)
-Lemma finish_trace {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut inv c in
+Lemma finish_trace {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :
+  let run := segment FileCall.owned result a hs ge lo cut inv c in
   lines <> [] -> trace a c lo l lines u post -> placed_at code pc lines ->
   (forall j, (pc < j <= pc + List.length lines)%nat -> cut j = false) ->
   (forall v, post v -> (amd64_reaches a c pc u -> amd64_reaches a c (pc + List.length lines)%nat v) ->
@@ -78,8 +78,8 @@ Proof.
     intro Start. apply Reach. eapply reaches_step; eassumption.
 Qed.
 
-Lemma run_trace_from {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut inv c in
+Lemma run_trace_from {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :
+  let run := segment FileCall.owned result a hs ge lo cut inv c in
   trace a c lo l lines u post -> placed_at code pc lines ->
   (forall j, (pc < j <= pc + List.length lines)%nat -> cut j = false) ->
   (forall v, post v -> (amd64_reaches a c pc u -> amd64_reaches a c (pc + List.length lines)%nat v) ->
@@ -90,8 +90,8 @@ Proof.
   intros v Done Reach. exists l. split; [apply rt_refl|exact (End v Done Reach)].
 Qed.
 
-Lemma run_trace {OutsideStep : OpenIR.effect} {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut inv c in
+Lemma run_trace {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :
+  let run := segment FileCall.owned result a hs ge lo cut inv c in
   trace a c lo l lines u post -> placed_at code pc lines ->
   (forall j, (pc < j <= pc + List.length lines)%nat -> cut j = false) ->
   (forall v, post v -> run false l (pc + List.length lines)%nat v) -> run false l pc u.
@@ -131,7 +131,7 @@ Qed.
 (** The processor can reload either operand before setting the flags.
     Only the final flags decide the branch. The located machine records
     the comparison result and consumes it before either edge runs. *)
-Lemma compare_run {OutsideStep : OpenIR.effect} {functions : FileCall.table} md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn st locals cs b locs d t f m fuel
+Lemma compare_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn st locals cs b locs d t f m fuel
     half cc suffix x y u vx vy next jt jf initial prefix :
   let lo := layout_of md in let pm := lo_place lo fn in
   let i := Let d W (Cmp cc (int_class half)) [x;y] in
@@ -150,10 +150,10 @@ Lemma compare_run {OutsideStep : OpenIR.effect} {functions : FileCall.table} md 
   (forall (take : bool) last v, let target := if take then t else f in
     local_path ge lo [] initial (dst target last) -> body pm rc s last v -> inherits st last ->
     bytes v = bytes u -> mapped v = mapped u ->
-    arm (functions:=functions) a hs ge lo cut inv c (dst target last) branch (branch + List.length lines)%nat v
+    arm (result:=result) a hs ge lo cut inv c (dst target last) branch (branch + List.length lines)%nat v
       (redge_moves rc b target (if take then "t" else "f")) (edge_name rc target)
       (if take then jt else jf) (to_next target next)) ->
-  segment FileCall.owned (FileCall.result functions) a hs ge lo cut inv c false initial pc u.
+  segment FileCall.owned result a hs ge lo cut inv c false initial pc u.
 Proof.
   intros lo pm i l branch lines dst Machine Prefix Unique Skip Code X Y Nonempty Trace Names Member Ghost Body Here Open T F End.
   destruct (placed_split _ _ _ _ Here) as [First Tail].
@@ -178,7 +178,7 @@ Qed.
 (** RAX holds the first result, even when the comparison reads only
     its low word. The located machine reads the other operand after
     the first binding, just as it would without fusion. *)
-Lemma pair_route {OutsideStep : OpenIR.effect} {functions : FileCall.table} md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn st locals cs b mid locs d t f m fuel
+Lemma pair_route {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn st locals cs b mid locs d t f m fuel
     half cc suffix n y u next jt jf initial k o args value :
   let lo := layout_of md in let pm := lo_place lo fn in
   let i := Let n k o args in let cmp := Let d W (Cmp cc (int_class half)) [Tmp n;y] in
@@ -203,10 +203,10 @@ Lemma pair_route {OutsideStep : OpenIR.effect} {functions : FileCall.table} md c
   (forall (take : bool) last v, let target := if take then t else f in
     local_path ge lo [] initial (dst target last) -> body pm rc s last v -> inherits st last ->
     bytes v = bytes u -> mapped v = mapped u ->
-    arm (functions:=functions) a hs ge lo cut inv c (dst target last) branch (branch + List.length lines)%nat v
+    arm (result:=result) a hs ge lo cut inv c (dst target last) branch (branch + List.length lines)%nat v
       (redge_moves rc b target (if take then "t" else "f")) (edge_name rc target)
       (if take then jt else jf) (to_next target next)) ->
-  segment FileCall.owned (FileCall.result functions) a hs ge lo cut inv c false initial pc u.
+  segment FileCall.owned result a hs ge lo cut inv c false initial pc u.
 Proof.
   intros lo pm i cmp jump l atcmp prefix test lines branch dst Machine Start Unique Mid Skip Code Width Names N Ghost D Hidden
     Body Eval Trace Input Here Open T F End.
@@ -460,7 +460,7 @@ Definition pair_ok pm rc q k o args half y :=
   SelectHomes.same_home (pm_home pm q) (HGhost q false) && declares pm q k &&
   prefix_ok pm rc k o args && source_ok pm rc half y.
 
-Lemma checked_route {OutsideStep : OpenIR.effect} {functions : FileCall.table} md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn st locals cs b xs d t f m fuel
+Lemma checked_route {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn st locals cs b xs d t f m fuel
     half cc suffix n y u next jt jf k o args :
   let lo := layout_of md in let pm := lo_place lo fn in
   let jump := JBranch (Tmp d) t f in let initial := cursor fn st locals cs b xs jump m fuel in
@@ -479,10 +479,10 @@ Lemma checked_route {OutsideStep : OpenIR.effect} {functions : FileCall.table} m
   (forall (take : bool) last v, let target := if take then t else f in
     local_path ge lo [] initial (dst target last) -> body pm rc s last v -> inherits st last ->
     bytes v = bytes u -> mapped v = mapped u ->
-    arm (functions:=functions) a hs ge lo cut inv c (dst target last) branch (branch + List.length lines)%nat v
+    arm (result:=result) a hs ge lo cut inv c (dst target last) branch (branch + List.length lines)%nat v
       (redge_moves rc b target (if take then "t" else "f")) (edge_name rc target)
       (if take then jt else jf) (to_next target next)) ->
-  segment FileCall.owned (FileCall.result functions) a hs ge lo cut inv c false initial pc u.
+  segment FileCall.owned result a hs ge lo cut inv c false initial pc u.
 Proof.
   intros lo pm jump initial prefix test lines branch dst Machine Ok Unique Pair Cond Names D Hidden Body Bounds Free Typed Here Open T F End.
   unfold pair_ok in Ok. rewrite !andb_true_iff in Ok. destruct Ok as [[[Ghost N] Check] Y].

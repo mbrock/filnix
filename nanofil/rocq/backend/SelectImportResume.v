@@ -30,6 +30,7 @@ Proof.
 Qed.
 
 Section Resume.
+Context {result : FileCall.exit_contract}.
 Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (c : function_call).
@@ -55,7 +56,7 @@ Theorem resume_import l site xs o m t entry parent pl rc ls K ro arrays dest k p
   (forall p, o = Ret (WPtr p) -> SelectRuntime.home_lower w K m ro t (get_reg S64 RCX t) (ptr_cap p)) ->
   exists st, let next := resume_at l site m st in
     open_lstep OutsideStep ge lo l next /\ open_reached LinkedIR.E_boundary md ge c next /\ open_replay LinkedIR.E_boundary md ge c next /\
-    frame_ready next /\ fragment (FileCall.result (SelectRuntime.function_lower w)) a c ge lo (resumed parent next)
+    frame_ready next /\ fragment result a c ge lo (resumed parent next)
       (rfast_result rc Registers (channels_of dest)) pc next t.
 Proof.
   intros lf f pm fresh Program Ready Reach Replay Control Objects Site Args Safe Plan Ctx Framed Home Res State Back Chain Size Saved Heap Origins Scan Lock Regs Root.

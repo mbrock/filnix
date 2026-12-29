@@ -15,11 +15,10 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma fast_segment {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s u l pc pl rc off base e R args xs zs
+Lemma fast_segment {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s u l pc pl rc off base e R args xs zs
     (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let lo := layout_of md in let f := lf_fn (lc_frame l) in let sy := Abi.module_symbols md in
   let lines := rfast_call rc Plan.Registers (Abi.fast_args args) None in let last := (pc + length lines)%nat in
-  let result := FileCall.result (SelectRuntime.function_lower w) in
   let t := prepare_fast (tls s) base (place bank zs u) in
   SelectRuntime.ready w md c -> SelectRetained.resident w md c l u -> active_frame w md os a c s l u ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true ->
@@ -31,7 +30,7 @@ Lemma fast_segment {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt 
     segment FileCall.owned result a hs ge lo (cuts os md) after c false l j t) ->
   segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
 Proof.
-  intros lo f sy lines last result t Ready Roots State Plan Ctx Framed Aux Range Word Given Fits Here Inside Next.
+  intros lo f sy lines last t Ready Roots State Plan Ctx Framed Aux Range Word Given Fits Here Inside Next.
   pose proof State as [(p & z & P0 & A & Body) Area _ [ls [Chain Count]] _ Cont Align Limit _].
   change (Abi.lower_function sy f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
   change (allocated_context sy f pl = Some z) in A. rewrite Ctx in A. injection A as <-.
@@ -49,11 +48,11 @@ Proof.
   assert (End : S (pc + length prefix) = last) by (unfold last; rewrite Lines,length_app; cbn [length]; lia).
   set (post := fun (dst : option target) cfg v => dst = None /\ cfg = l /\ v = t).
   assert (Run : fragment result a parent ge lo post prefix pc l u).
-  { pose proof (fast_setup (functions:=SelectRuntime.function_lower w) a parent ge lo post pc l rc u e R args xs zs d off base []) as Send.
+  { pose proof (fast_setup (result:=result) a parent ge lo post pc l rc u e R args xs zs d off base []) as Send.
     cbn zeta in Send. rewrite <- Eq in Send. apply (Send Area Frame Given Fits Slot Bound Aux Range Word). repeat split. }
   assert (Outer : fragment result a c ge lo post prefix pc l u).
   { destruct Borrow as [->|[Borrow [at' Local]]]; [exact Run|]. rewrite Eq in Chain,Local.
-    eapply nested_fragment; [exact Chain|exact Borrow|exact Local|exact Run]. }
+    eapply (nested_fragment LocalExit); [exact Chain|exact Borrow|exact Local|exact Run]. }
   assert (Open : cuts os md (pc + length prefix) = false) by (apply Inside; lia).
   destruct prefix; [cbn in Length; lia|].
   refine (placed_continuation FileCall.owned result a hs c ge lo (cuts os md) after post _ l _ _ _ _ _

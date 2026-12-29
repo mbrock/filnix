@@ -27,11 +27,11 @@ Proof.
   rewrite length_map,(proj2 (Nat.ltb_lt _ _) Short). reflexivity.
 Qed.
 
-Lemma report_short {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo l u pc short need :
+Lemma report_short {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c ge lo l u pc short need :
   let s := call_machine c in 0 <= need <= 256 -> 8 <= stack u <= stack s ->
   limit s - stack_slack <= stack u - 8 -> label_pc code "filc_cc_args_check_failure" = None ->
   lfinal ge lo l (Semantics.Trap ArgumentSize) ->
-  fragment (FileCall.result functions) a c ge lo (fun _ _ _ => False) (tl (short_args short need)) pc l u.
+  fragment result a c ge lo (fun _ _ _ => False) (tl (short_args short need)) pc l u.
 Proof.
   intros s Range Bound Floor External Final.
   set (t := set_reg S64 RDI (get_reg S64 RDX u) u).

@@ -68,13 +68,13 @@ Qed.
 (** A touch emits no payload instruction. Its [[check]] ends at the
     next instruction boundary, while a load or store continues inside
     the current group of lines. *)
-Theorem checked_segment {OutsideStep : OpenIR.effect} {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
+Theorem checked_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
     w c entry first l u K ro arrays p base off delta amount cap side n r al pc tail :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> SelectPanic.link_ok (context x) = true ->
   In (mkKind n (rights_write r) al) (access_check_kinds (pl_blocks (lowered x))) ->
   let rc := context x in let cut := cuts os md in
-  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+  let run := segment FileCall.owned result a hs ge lo cut rep c in
   let addr := raw_address base amount in
   let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
   let lines := checked_lines rc p delta side n r al tail in
@@ -142,7 +142,7 @@ Proof.
     destruct Keep as (Bytes & Map & Regs).
     assert (Same : forall r, r <> RDX -> get_reg S64 r t = get_reg S64 r v).
     { intros z Ne. unfold get_reg. now rewrite Regs. }
-    refine (failure_segment os md x a hs ge lo rep w c l last u t K ro arrays cap n r al why entry
+    refine (failure_segment Failure os md x a hs ge lo rep w c l last u t K ro arrays cap n r al why entry
       Built Unique X Frame Kind Ready (proj1 (proj1 Access)) TLS (body_frame _ _ _ _ _ State) _ H
       (eq_trans Map MapMid) (eq_trans Bytes BytesMid) _ N _ Path Mem Final).
     + destruct Area as [? ? ? ? ? ? Mapped ? ?]. constructor; try assumption.

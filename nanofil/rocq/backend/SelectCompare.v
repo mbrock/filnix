@@ -290,7 +290,7 @@ Proof.
     rewrite wrap_small by apply merge_reg_range. reflexivity.
 Qed.
 
-Theorem compare_register {functions : FileCall.table} md c entry {rt code} (a : addresses rt code) ge pl rc idx f st locals cs b locs rest j m fuel
+Theorem compare_register {result : FileCall.exit_contract} md c entry {rt code} (a : addresses rt code) ge pl rc idx f st locals cs b locs rest j m fuel
     d half cc suffix n y u left dest op src :
   let sy := Abi.module_symbols md in let lo := layout_of md in let pm := lo_place lo f in
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
@@ -302,7 +302,7 @@ Theorem compare_register {functions : FileCall.table} md c entry {rt code} (a : 
     value_x ge (view pm st) (int_class half) (Tmp t) = Some (WInt (get_reg (width half) (home_register r) u))) ->
   let i := Let d W (Cmp cc (int_class half)) [Tmp n;y] in
   let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
-  lines <> [] /\ private_impl functions md c entry a ge lo lines
+  lines <> [] /\ private_impl result md c entry a ge lo lines
     (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel).
 Proof.
   intros sy lo pm Plan Context Skip Code Left Right Dest Member Unique Home Saved Input i lines.
@@ -488,7 +488,7 @@ Proof.
   split; [now left|]. split; [|exact Empty]. intros f Valid n j [Use ->]. split; [exact Use|now apply (Args f Valid)].
 Qed.
 
-Lemma run_let hs accept : let_sites accept uniform_use ->
+Lemma run_let {result : FileCall.exit_contract} hs accept : let_sites accept uniform_use ->
   (forall c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u,
     let sy := Abi.module_symbols md in let lo := layout_of md in let pm := lo_place lo f in
     prepared_insts locs = [] -> accept rc d k o args = true -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
@@ -498,9 +498,9 @@ Lemma run_let hs accept : let_sites accept uniform_use ->
     (forall t, In (Tmp t) args -> forall r, nm_find t (rc_reg rc) = Some r ->
       value_x ge (view pm st) (operand_class o k) (Tmp t) = Some (WInt (get_reg (integer_size (operand_class o k)) (home_register r) u))) ->
     let i := Let d k o args in let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
-    lines <> [] /\ private_impl (SelectRuntime.function_lower w) md c entry a ge lo lines
+    lines <> [] /\ private_impl result md c entry a ge lo lines
       (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel)) ->
-  linked_family w md outputs a ge hs (let_family accept).
+  linked_family w md outputs a ge hs (result:=result) (let_family accept).
 Proof.
   intros Sites Local Origins x c l pc u Ok Site Cut _ Inv. unfold let_family in Ok.
   destruct (action x) as [| |ord eb off ei| |] eqn:Act; try discriminate.
@@ -520,7 +520,7 @@ Qed.
 (** The caller supplies the frame certificate once for the family.
     A local proof then needs only the emitter's choice of locations.
     The operand proof takes each width from the validated instruction. *)
-Lemma run_let_homes hs accept : validated md -> plain_module md -> no_dropped_reads md ->
+Lemma run_let_homes {result : FileCall.exit_contract} hs accept : validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
   (forall x ord eb off idx d k o args,
@@ -534,9 +534,9 @@ Lemma run_let_homes hs accept : validated md -> plain_module md -> no_dropped_re
     (forall classes n t, op_arg_classes o k = Some classes -> In (Tmp n,t) (combine args classes) ->
       scalar_class t -> has_location rc n = true -> integer_input ge pm rc c entry m st u n t) ->
     let i := Let d k o args in let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
-    lines <> [] /\ private_impl (SelectRuntime.function_lower w) md c entry a ge lo lines
+    lines <> [] /\ private_impl result md c entry a ge lo lines
       (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel)) ->
-  linked_family w md outputs a ge hs (let_family accept).
+  linked_family w md outputs a ge hs (result:=result) (let_family accept).
 Proof.
   intros V Plain Keep Built Typed Form Local.
   assert (Sites : let_sites accept typed_use).
@@ -579,10 +579,10 @@ Proof.
     match type of Ok with context [option_map _ ?v] => destruct v end; discriminate || reflexivity.
 Qed.
 
-Theorem run_compare hs : validated md -> plain_module md -> no_dropped_reads md ->
+Theorem run_compare {result : FileCall.exit_contract} hs : validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs fam_compare.
+  linked_family w md outputs a ge hs (result:=result) fam_compare.
 Proof.
   intros V Plain Keep Built Typed. apply run_let; [exact (integer_sites _ V Plain Keep Built Typed compare_form)|].
   intros c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.

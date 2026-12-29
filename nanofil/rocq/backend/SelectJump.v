@@ -18,9 +18,9 @@ Definition enter_at f st locals cs b t m fuel :=
 
 Definition edge_name rc t := block_label (rc_cx rc) (edge_label t).
 
-Lemma jump_line {functions : FileCall.table} {rt code} (addrs : addresses rt code) c ge lo post pc l u name last :
+Lemma jump_line {result : FileCall.exit_contract} {rt code} (addrs : addresses rt code) c ge lo post pc l u name last :
   (exists j, label_pc code name = Some j) -> lreachable ge lo l last -> post (Some (Named name)) last u ->
-  fragment (FileCall.result functions) addrs c ge lo post [ins0 "jmp" [sym name]] pc l u.
+  fragment result addrs c ge lo post [ins0 "jmp" [sym name]] pc l u.
 Proof.
   intros [j Label] Reach End. split.
   - exists (Basic (Jump None name)). split; [reflexivity|].
@@ -33,9 +33,9 @@ Qed.
 (** The located jump records the predecessor even when the emitter
     drops the instruction. The next block will use that predecessor
     to choose the appropriate phi operands. *)
-Theorem direct_goto {functions : FileCall.table} md c {rt code} (addrs : addresses rt code) ge lo rc f st locals cs b t next m fuel u :
+Theorem direct_goto {result : FileCall.exit_contract} md c {rt code} (addrs : addresses rt code) ge lo rc f st locals cs b t next m fuel u :
   redge_moves rc b t "j" = [] -> (exists j, label_pc code (edge_name rc t) = Some j) ->
-  implements (FileCall.result functions) md c addrs ge lo (rejump_lines rc b next (EJumpPlain (PJump (JGoto t))))
+  implements result md c addrs ge lo (rejump_lines rc b next (EJumpPlain (PJump (JGoto t))))
     (at_inst f st locals cs b [] (JGoto t) m fuel) u
     (fun dst l => dst = (if to_next t next then None else Some (Named (edge_name rc t))) /\
                   l = enter_at f st locals cs b t m fuel).
