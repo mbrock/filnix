@@ -61,6 +61,24 @@ __attribute__((noinline)) static int revoke(int *p, int *alias, int n) {
     return sum;
 }
 
+// Reclaiming and reusing the freed address inside a loop must still trap via
+// the reloaded root slot rather than a stale capability register.
+__attribute__((noinline)) static int revoke_reuse(int *p, int *alias, int n) {
+    int sum = 0;
+    uintptr_t old = (uintptr_t)alias;
+    for (int i = 0; i < n; ++i) {
+        sum += *p++;
+        if (!i) {
+            free(alias);
+            __ftlc_collect();
+            int *fresh = malloc(7 * sizeof *fresh);
+            if ((uintptr_t)fresh != old) return 6;
+            fresh[1] = 99;
+        }
+    }
+    return sum;
+}
+
 int main(int argc, char **argv) {
     if (argc == 1) {
         cycle();
@@ -91,6 +109,16 @@ int main(int argc, char **argv) {
     case 13: return walk((int *)"readonly", 1, 1);
     case 14: return revoke(p, *box, 2);
     case 15: return walk((int *)(uintptr_t)p, 1, 0);
+    case 16: {
+        uintptr_t old = (uintptr_t)p;
+        free(p);
+        __ftlc_collect();
+        int *fresh = malloc(7 * sizeof *fresh);
+        if ((uintptr_t)fresh != old) return 6;
+        fresh[3] = 71;
+        return p[3];
+    }
+    case 17: return revoke_reuse(p, *box, 2);
     default: {
         if (walk(NULL, 0, 1) || walk(p + 2, 5, 1) != 15 || walk(p + 4, 3, 0) != 12) return 8;
         uintptr_t old = (uintptr_t)p;

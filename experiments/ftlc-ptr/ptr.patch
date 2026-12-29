@@ -450,7 +450,7 @@
          g->is_const = cxx() ? decl_const(ty, ds) : c_const;
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -94,6 +94,44 @@
+@@ -94,6 +94,45 @@
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
@@ -459,10 +459,11 @@
 +        // changing the number of candidates. Recheck after resolving links.
 +        for (auto& [key, info] : fp_dispatchers_)
 +            if (key.starts_with("Z:")) info.built_fns = SIZE_MAX;
-+        for (const char* f : {"__pz_start", "__pz_alloc", "__pz_free", "__pz_collect", "__pz_realloc",
-+                              "__pz_begin", "__pz_finish", "__pz_file", "__pz_string",
-+                              "__pz_enter", "__pz_leave", "__pz_borrow", "__pz_jump_buffer",
-+                              "__pz_checked_text",
++        for (const char* f : {"__pz_thread_get", "__pz_init", "__pz_start", "__pz_alloc", "__pz_free",
++                              "__pz_collect", "__pz_realloc", "__pz_begin", "__pz_finish", "__pz_file",
++                              "__pz_string", "__pz_enter", "__pz_leave", "__pz_borrow", "__pz_jump_buffer",
++                              "__pz_transfer_stack", "__pz_ensure_bulk", "__pz_gc_store_barrier",
++                              "__pz_gc_poll", "__pz_checked_text",
 +                              "__pz_read", "__pz_checked_format", "__pz_first_store", "__pz_target"})
 +            prog_.roots.push_back(rt(f));
 +        drain_lazy();
@@ -605,7 +606,8 @@
      if (opt.test_crash == 1) raise(SIGSEGV);
      if (opt.test_crash == 2) Ftl::fatal("internal: a check failed (--test-crash=internal)");
 @@ -3278,8 +3284,8 @@
-     lo.strict_aliasing = opt.link.strict_aliasing && !lx.may_alias;
+-    lo.strict_aliasing = opt.link.strict_aliasing && !lx.may_alias;
++    lo.strict_aliasing = !opt.pizlo_stack && opt.link.strict_aliasing && !lx.may_alias;
      lo.debug = opt.link.debug || !opt.facts.empty();
      lo.debug_vars = opt.link.debug && opt.opt_level == 0;
 -    lo.call_scan = opt.opt_level == 0;

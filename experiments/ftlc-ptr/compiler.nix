@@ -363,7 +363,8 @@ ftlc.overrideAttrs (
           destination-end cast-store global-escape unaligned overlap argv-end argument-end shadowless-copy inline-escape
         for flag in --pizlo-stack --pizlo-stress; do
           mode=$flag checked ${./heap.c} overrun interior-free double-free stack-free forged-free \
-            stack-escape empty freed-alias reused-address loop-end loop-short loop-readonly loop-free loop-cast
+            stack-escape empty freed-alias reused-address loop-end loop-short loop-readonly loop-free loop-cast \
+            reused-register loop-reuse
         done
         mode=--pizlo-stress checked ${./libc.c} old-realloc interior-realloc unterminated freed-string \
           read-past read-only write-past compare-right compare-left short-read no-shadow \
@@ -539,9 +540,9 @@ ftlc.overrideAttrs (
       for source in 'unsigned long __pz_budget = 1; int main(void) { return 0; }' \
         'extern unsigned char *__ftl_cls_map[8192]; int main(void) { __ftl_cls_map[0] = 0; }' \
         'unsigned long *p = &__pz_budget; int main(void) { return *p; }' \
-        'int main(void) { return __pz_start(0, 0) != 0; }' \
-        'long __pz_target(void *p, struct __pz_desc *d) { return 3; } int main(void) { return 0; }' \
-        'int main(void) { long (*f)(void *, struct __pz_desc *) = __pz_target; return f(0, 0); }' \
+        'int main(void) { return __pz_start(0, 0, 0) != 0; }' \
+        'long __pz_target(void *p, void *d) { return 3; } int main(void) { return 0; }' \
+        'int main(void) { long (*f)(void *, void *) = __pz_target; return f(0, 0); }' \
         'int main(void) { return __pz_target(0, 0); }' \
         'int main(void) { return __pz_collect(0); }' \
         '#include <setjmp.h>

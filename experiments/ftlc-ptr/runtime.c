@@ -1,16 +1,79 @@
 // FTLC embeds this file after its own libc. Only the Pizlonator supplies
 // the hidden arguments to the allocator and the I/O boundary.
-struct __pz_desc {
-    void *base;
-    unsigned long size;
-    unsigned long owner; // 0: read-only, 1: heap, 2: global, 3: code, 4+: stack depth; bit 63: borrowed handler
-    struct __pz_desc **shadow;
+// Object headers, frames, origins, and thread records match staging Fil-C
+// (0.687 x86-64) so one compiled object can link against either the built-in
+// small collector or libpizlo/FUGC.
+struct __pz_header {
+    void *upper;
+    unsigned long aux;
 };
+
+#define PZ_ADDR_MASK     0xffffffffffffUL
+#define PZ_FLAG_GLOBAL   (1UL << 48)
+#define PZ_FLAG_READONLY (2UL << 48)
+#define PZ_FLAG_FREE     (4UL << 48)
+#define PZ_FLAG_GLOB_AUX (16UL << 48)
+#define PZ_FLAG_STACK    (64UL << 48)
+#define PZ_FLAG_FUNC     (0x80UL << 48)
+#define PZ_DENY_WRITE    (PZ_FLAG_READONLY | PZ_FLAG_FREE)
+#define PZ_CODE_FLAGS    (PZ_FLAG_GLOBAL | PZ_FLAG_READONLY | PZ_FLAG_FUNC)
+
+struct __pz_origin_node {
+    const char *function;
+    const char *filename;
+    unsigned num_lowers;
+};
+
+struct __pz_function_origin {
+    struct __pz_origin_node base;
+    void *personality_getter;
+    unsigned char can_throw;
+    unsigned char can_catch;
+    unsigned num_setjmps;
+    unsigned num_stack_auxes;
+};
+
+struct __pz_origin {
+    const struct __pz_origin_node *origin_node;
+    unsigned line;
+    unsigned column;
+};
+
+struct __pz_frame {
+    struct __pz_frame *parent;
+    const struct __pz_origin *origin;
+    void *lowers[];
+};
+
+struct __pz_stack_aux {
+    unsigned long num_lowers;
+    void *lowers[];
+};
+
+struct __pz_thread {
+    unsigned long stack_limit;
+    unsigned char state;
+    unsigned tid;
+    struct __pz_frame *top_frame;
+    unsigned long padding[13];
+    unsigned long data[32];
+    unsigned long shadow[32];
+};
+
+_Static_assert(sizeof(struct __pz_header) == 16, "Fil-C header size");
+_Static_assert(sizeof(struct __pz_function_origin) == 48, "Fil-C function origin size");
+_Static_assert(sizeof(struct __pz_origin) == 16, "Fil-C origin size");
+_Static_assert(__builtin_offsetof(struct __pz_thread, state) == 8, "Fil-C thread state offset");
+_Static_assert(__builtin_offsetof(struct __pz_thread, top_frame) == 16, "Fil-C thread top_frame offset");
+_Static_assert(__builtin_offsetof(struct __pz_thread, data) == 128, "Fil-C thread data offset");
+_Static_assert(__builtin_offsetof(struct __pz_thread, shadow) == 384, "Fil-C thread shadow offset");
 
 // A caller can decode an unused argument. Zero selects the dispatcher's
 // trap arm only if the program actually calls through the pointer.
-long __pz_target(void *p, struct __pz_desc *d) {
-    if (!d || d->owner != 3 || p != d->base) return 0;
+long __pz_target(void *p, void *lower) {
+    if (!lower || p != lower) return 0;
+    struct __pz_header *h = (struct __pz_header *)lower - 1;
+    if ((h->aux & ~PZ_ADDR_MASK) != PZ_CODE_FLAGS) return 0;
     return *(const long *)p;
 }
 
@@ -86,30 +149,183 @@ void *__pz_checked_bsearch(const void *key, const void *base, unsigned long n, u
     return 0;
 }
 
-struct __pz_object {
-    struct __pz_desc d;
-    struct __pz_object *next, *pending;
-    int marked;
+// --- Collector interface (small synchronous collector; replaceable at link time by FUGC) ---
+
+struct __pz_block {
+    struct __pz_block *next, *pending;
+    struct __pz_header header;
+    unsigned char bytes[];
 };
 
-struct __pz_frame {
-    struct __pz_frame *caller;
-    unsigned long count;
-    struct __pz_desc *roots[];
-};
+static struct __pz_header __pz_dead;
+static struct __pz_block *__pz_blocks;
+static struct __pz_block *__pz_work;
+static struct __pz_header **__pz_globals;
+static unsigned long __pz_global_count;
+static unsigned long __pz_global_cap;
+static unsigned long __pz_budget = 65536;
+static const int __pz_zero_marking = 0;
+const int *__pz_marking_ptr = &__pz_zero_marking;
+static struct __pz_thread __pz_main_thread;
+static struct __pz_thread *__pz_active_thread = &__pz_main_thread;
+
+__attribute__((noinline)) struct __pz_thread *__pz_thread_get(void) {
+    return __pz_active_thread;
+}
+
+static void __pz_visit(void **slot) {
+    void *lower = *slot;
+    if (!lower) return;
+    struct __pz_header *h = (struct __pz_header *)lower - 1;
+    if (h->aux & PZ_FLAG_FREE) {
+        *slot = &__pz_dead + 1;
+        return;
+    }
+    if (h->aux & PZ_FLAG_GLOBAL) return;
+    struct __pz_block *b = (struct __pz_block *)((char *)lower - __builtin_offsetof(struct __pz_block, bytes));
+    if (b->pending) return;
+    b->pending = __pz_work ? __pz_work : b;
+    __pz_work = b;
+}
+
+static void __pz_scan_header(struct __pz_header *h) {
+    void **shadow = (void **)(h->aux & PZ_ADDR_MASK);
+    if (!shadow) return;
+    unsigned long size = (unsigned long)h->upper - (unsigned long)(h + 1);
+    for (unsigned long i = 0; i < size / sizeof(void *); ++i) __pz_visit(&shadow[i]);
+}
+
+__attribute__((noinline)) unsigned long __pz_gc_collect(struct __pz_thread *t) {
+    if (!__pz_dead.upper) {
+        __pz_dead.upper = &__pz_dead + 1;
+        __pz_dead.aux = PZ_FLAG_GLOBAL | PZ_FLAG_READONLY | PZ_FLAG_FREE;
+    }
+    for (unsigned long i = 0; i < __pz_global_count; ++i) __pz_scan_header(__pz_globals[i]);
+    for (struct __pz_frame *f = t->top_frame; f; f = f->parent) {
+        const struct __pz_function_origin *fo = (const struct __pz_function_origin *)f->origin->origin_node;
+        unsigned total = fo->base.num_lowers;
+        unsigned aux_end = total - fo->num_setjmps;
+        unsigned aux_begin = aux_end - fo->num_stack_auxes;
+        for (unsigned i = 0; i < aux_begin; ++i) __pz_visit(&f->lowers[i]);
+        for (unsigned i = aux_begin; i < aux_end; ++i) {
+            struct __pz_stack_aux *sa = (struct __pz_stack_aux *)f->lowers[i];
+            if (!sa) continue;
+            for (unsigned long j = 0; j < sa->num_lowers; ++j) __pz_visit(&sa->lowers[j]);
+        }
+    }
+    while (__pz_work) {
+        struct __pz_block *b = __pz_work;
+        __pz_work = b->pending == b ? 0 : b->pending;
+        b->pending = b;
+        __pz_scan_header(&b->header);
+    }
+    unsigned long reclaimed = 0;
+    __pz_budget = 65536;
+    struct __pz_block **link = &__pz_blocks;
+    while (*link) {
+        struct __pz_block *b = *link;
+        unsigned long size = (unsigned long)b->header.upper - (unsigned long)b->bytes;
+        if (b->pending) {
+            b->pending = 0;
+            __pz_budget += sizeof *b + size * ((b->header.aux & PZ_ADDR_MASK) ? 2 : 1);
+            link = &b->next;
+        } else {
+            *link = b->next;
+            reclaimed += size;
+            free((void *)(b->header.aux & PZ_ADDR_MASK));
+            free(b);
+        }
+    }
+    return reclaimed;
+}
+
+__attribute__((noinline)) struct __pz_header *__pz_gc_alloc(struct __pz_thread *t, unsigned long size) {
+    unsigned long cost = sizeof(struct __pz_block) + size;
+    if (cost > __pz_budget) __pz_gc_collect(t);
+    __pz_budget = cost < __pz_budget ? __pz_budget - cost : 0;
+    // Zero the payload, including recycled storage. Even a zero-size object
+    // gets a distinct lower that free can check, but admits no byte access.
+    struct __pz_block *b = calloc(1, sizeof(struct __pz_block) + (size ? size : 1));
+    if (!b) return 0;
+    b->header.upper = b->bytes + size;
+    b->next = __pz_blocks;
+    __pz_blocks = b;
+    return &b->header;
+}
+
+__attribute__((noinline)) unsigned long __pz_gc_ensure_aux(struct __pz_thread *t, struct __pz_header *h) {
+    (void)t;
+    unsigned long cur = h->aux & PZ_ADDR_MASK;
+    if (cur) return cur;
+    unsigned long size = (unsigned long)h->upper - (unsigned long)(h + 1);
+    unsigned long words = (size + 7) / 8;
+    void *aux = calloc(words ? words : 1, 8);
+    if (!aux || ((unsigned long)aux & ~PZ_ADDR_MASK)) __builtin_trap();
+    __pz_budget = words * 8 < __pz_budget ? __pz_budget - words * 8 : 0;
+    h->aux |= (unsigned long)aux;
+    return (unsigned long)aux;
+}
+
+__attribute__((noinline)) void __pz_gc_free(struct __pz_header *h) {
+    h->upper = h + 1;
+    h->aux |= PZ_FLAG_FREE;
+}
+
+__attribute__((noinline)) struct __pz_header *__pz_gc_realloc(struct __pz_thread *t, struct __pz_header *old, unsigned long n) {
+    struct __pz_header *fresh = __pz_gc_alloc(t, n);
+    if (!fresh) return 0;
+    unsigned long old_size = (unsigned long)old->upper - (unsigned long)(old + 1);
+    unsigned long kept = n < old_size ? n : old_size;
+    memcpy(fresh + 1, old + 1, kept);
+    unsigned long old_aux = old->aux & PZ_ADDR_MASK;
+    if (old_aux && kept >= 8) {
+        unsigned long new_aux = __pz_gc_ensure_aux(t, fresh);
+        memcpy((void *)new_aux, (void *)old_aux, kept & ~7UL);
+    }
+    __pz_gc_free(old);
+    return fresh;
+}
+
+__attribute__((noinline)) void __pz_gc_store_barrier(struct __pz_thread *t, void *lower) {
+    (void)t;
+    (void)lower;
+}
+
+__attribute__((noinline)) void __pz_gc_poll(struct __pz_thread *t, const struct __pz_origin *origin) {
+    (void)t;
+    (void)origin;
+}
+
+__attribute__((noinline)) void __pz_gc_register_global(struct __pz_thread *t, struct __pz_header *h) {
+    (void)t;
+    if (__pz_global_count == __pz_global_cap) {
+        unsigned long cap = __pz_global_cap ? __pz_global_cap * 2 : 64;
+        struct __pz_header **next = realloc(__pz_globals, cap * sizeof *next);
+        if (!next) __builtin_trap();
+        __pz_globals = next;
+        __pz_global_cap = cap;
+    }
+    __pz_globals[__pz_global_count++] = h;
+}
+
+__attribute__((noinline)) int __pz_gc_fork(void) {
+    return fork();
+}
+
+// --- Shared checked-runtime helpers (layout-only, collector-independent) ---
 
 struct __pz_handler {
-    struct __pz_object o;
+    struct __pz_header *header;
+    unsigned long depth;
     struct __pz_handler *next;
 };
 
 struct __pz_jump {
     jmp_buf state;
     void *env;
-    struct __pz_desc *desc;
+    void *lower;
+    struct __pz_frame *frame;
     unsigned long serial;
-    unsigned long count;
-    struct __pz_desc **roots;
     struct __pz_jump *next;
 };
 
@@ -120,236 +336,233 @@ struct __pz_scope {
 };
 _Static_assert(sizeof(struct __pz_scope) == 24, "update the scope slot in pizlo.cpp");
 
-static struct __pz_object *__pz_objects;
-static unsigned long __pz_budget = 65536;
 static struct __pz_scope *__pz_top;
 static unsigned long __pz_serial;
 
-// Linux supplies distinct writable strings. The vector can change, so keep
-// the original bounds and descriptor identities outside the program's reach.
-static struct __pz_desc *__pz_args;
-static unsigned long __pz_arg_count;
+struct __pz_bss_init {
+    void *lower;
+    unsigned long size;
+    void *aux;
+    unsigned long flags;
+};
+
 // The caller can store heap pointers in the shared localtime/gmtime result.
-static struct tm __pz_calendar;
-static struct __pz_desc __pz_calendar_desc = {&__pz_calendar, sizeof(struct tm), 2};
-static char __pz_tmpnam_buf[20];
-static struct __pz_desc __pz_tmpnam_desc = {__pz_tmpnam_buf, sizeof __pz_tmpnam_buf, 2};
+static struct {
+    struct __pz_header h;
+    struct tm tm;
+} __pz_cal;
+static void *__pz_cal_aux[(sizeof(struct tm) + 7) / 8];
+static struct {
+    struct __pz_header h;
+    char buf[20];
+} __pz_tmpnam;
+static void *__pz_tmpnam_aux[(sizeof(__pz_tmpnam.buf) + 7) / 8];
+static int __pz_started;
 
-struct __pz_desc *__pz_start(int argc, char **argv) {
-    if (__pz_args || argc < 0) __builtin_trap();
-    __pz_arg_count = (unsigned long)argc + 1;
-    __pz_args = calloc(__pz_arg_count, sizeof *__pz_args);
-    if (!__pz_args) __builtin_trap();
-    __pz_args->base = argv;
-    __pz_args->size = __pz_arg_count * sizeof *argv;
-    __pz_args->owner = 2;
-    __pz_args->shadow = calloc(__pz_arg_count, sizeof *__pz_args->shadow);
-    if (!__pz_args->shadow) __builtin_trap();
+void __pz_init(struct __pz_thread *t, const struct __pz_bss_init *bss, unsigned long nbss,
+               struct __pz_header *const *roots, unsigned long nroots) {
+    if (__pz_started) return;
+    __pz_started = 1;
+    __pz_cal.h.upper = &__pz_cal.tm + 1;
+    __pz_cal.h.aux = (unsigned long)__pz_cal_aux | PZ_FLAG_GLOBAL | PZ_FLAG_GLOB_AUX;
+    __pz_gc_register_global(t, &__pz_cal.h);
+    __pz_tmpnam.h.upper = __pz_tmpnam.buf + sizeof __pz_tmpnam.buf;
+    __pz_tmpnam.h.aux = (unsigned long)__pz_tmpnam_aux | PZ_FLAG_GLOBAL | PZ_FLAG_GLOB_AUX;
+    __pz_gc_register_global(t, &__pz_tmpnam.h);
+    for (unsigned long i = 0; i < nbss; ++i) {
+        struct __pz_header *h = (struct __pz_header *)bss[i].lower - 1;
+        h->upper = (char *)bss[i].lower + bss[i].size;
+        h->aux = (unsigned long)bss[i].aux | bss[i].flags;
+        if (bss[i].aux) __pz_gc_register_global(t, h);
+    }
+    for (unsigned long i = 0; i < nroots; ++i) __pz_gc_register_global(t, roots[i]);
+}
+
+// Copy kernel argv strings into inline-header global objects so every element
+// has its 16-byte Fil-C header immediately below its payload.
+char **__pz_start(struct __pz_thread *t, int argc, char **argv) {
+    if (argc < 0) __builtin_trap();
+    unsigned long count = (unsigned long)argc + 1;
+    unsigned long vec_bytes = count * sizeof(char *);
+    struct __pz_header *vh = calloc(1, sizeof *vh + vec_bytes);
+    void **vaux = calloc(count, sizeof(void *));
+    if (!vh || !vaux) __builtin_trap();
+    char **vec = (char **)(vh + 1);
+    vh->upper = (char *)vec + vec_bytes;
+    vh->aux = (unsigned long)vaux | PZ_FLAG_GLOBAL | PZ_FLAG_GLOB_AUX;
     for (int i = 0; i < argc; ++i) {
-        struct __pz_desc *d = &__pz_args[i + 1];
-        d->base = argv[i];
-        d->size = strlen(argv[i]) + 1;
-        d->owner = 2;
-        __pz_args->shadow[i] = d;
+        unsigned long len = strlen(argv[i]) + 1;
+        struct __pz_header *sh = calloc(1, sizeof *sh + len);
+        void **saux = len >= 8 ? calloc((len + 7) / 8, sizeof(void *)) : 0;
+        if (!sh || (len >= 8 && !saux)) __builtin_trap();
+        char *dst = (char *)(sh + 1);
+        memcpy(dst, argv[i], len);
+        sh->upper = dst + len;
+        sh->aux = (unsigned long)saux | PZ_FLAG_GLOBAL | (saux ? PZ_FLAG_GLOB_AUX : 0);
+        if (saux) __pz_gc_register_global(t, sh);
+        vec[i] = dst;
+        vaux[i] = dst;
     }
-    return __pz_args;
+    __pz_gc_register_global(t, vh);
+    return vec;
 }
 
-static int __pz_is_object(const struct __pz_desc *d) {
-    return d->owner == 1 || (d->owner & (1UL << 63));
-}
-
-static void __pz_mark(struct __pz_desc *d, struct __pz_object **work) {
-    if (!d || !__pz_is_object(d)) return;
-    struct __pz_object *o = (struct __pz_object *)d;
-    if (o->marked) return;
-    o->marked = 1;
-    o->pending = *work;
-    *work = o;
-}
-
-static void __pz_scan(struct __pz_desc *d, struct __pz_object **work) {
-    if (d->shadow)
-        for (unsigned long i = 0; i < d->size / 8; i++) __pz_mark(d->shadow[i], work);
-}
-
-static void __pz_release(struct __pz_desc *d) {
-    free(d->shadow);
-    free(d->base);
-    d->shadow = 0;
-    d->base = 0;
-    d->size = 0;
-}
-
-static void __pz_root(struct __pz_desc *d, struct __pz_object **work) {
-    if (!d) return;
-    if (__pz_is_object(d)) __pz_mark(d, work);
-    else __pz_scan(d, work);
-}
-
-// Scan every stack aggregate and global directly. Their shadows can point
-// back to themselves, so only heap descriptors enter the worklist.
-__attribute__((noinline)) unsigned long __pz_collect(struct __pz_frame *frame) {
-    struct __pz_object *work = 0;
-    __pz_scan(&__pz_calendar_desc, &work);
-    __pz_scan(&__pz_tmpnam_desc, &work);
-    for (unsigned long i = 0; i < __pz_arg_count; ++i) __pz_scan(&__pz_args[i], &work);
-    for (struct __pz_scope *s = __pz_top; s; s = s->prev) {
+__attribute__((noinline)) void *__pz_transfer_stack(void *val_lower, void *dest_lower) {
+    unsigned long vdepth = *((unsigned long *)val_lower - 3);
+    for (struct __pz_scope *s = __pz_top; s; s = s->prev)
         for (struct __pz_handler *h = s->handlers; h; h = h->next)
-            __pz_mark(&h->o.d, &work);
-        for (struct __pz_jump *j = s->jumps; j; j = j->next) {
-            __pz_root(j->desc, &work);
-            for (unsigned long i = 0; i < j->count; ++i) __pz_root(j->roots[i], &work);
-        }
-    }
-    for (; frame; frame = frame->caller)
-        for (unsigned long i = 0; i < frame->count; i++) __pz_root(frame->roots[i], &work);
-    while (work) {
-        struct __pz_object *o = work;
-        work = o->pending;
-        __pz_scan(&o->d, &work);
-    }
-    unsigned long reclaimed = 0;
-    __pz_budget = 65536;
-    struct __pz_object **link = &__pz_objects;
-    while (*link) {
-        struct __pz_object *o = *link;
-        if (o->marked) {
-            __pz_budget += sizeof *o + o->d.size * (o->d.shadow ? 2 : 1);
-            o->marked = 0;
-            link = &o->next;
-        } else {
-            *link = o->next;
-            if (o->d.base) {
-                reclaimed += o->d.size;
-                __pz_release(&o->d);
-            }
-            free(o);
-        }
-    }
-    return reclaimed;
+            if ((void *)(h->header + 1) == dest_lower)
+                return vdepth <= h->depth ? val_lower : 0;
+    return 0;
 }
 
-// This can run in the middle of a store, where roots are not published.
-// Charge the next collection budget, but never collect from here.
-static int __pz_shadow(struct __pz_desc *d) {
-    unsigned long words = (d->size + 7) / 8;
-    d->shadow = calloc(words, 8);
-    if (!d->shadow) return 0;
-    __pz_budget = words * 8 < __pz_budget ? __pz_budget - words * 8 : 0;
-    return 1;
+static void *__pz_transfer_rt(void *val_lower, void *dest_lower) {
+    if (!val_lower) return 0;
+    struct __pz_header *vh = (struct __pz_header *)val_lower - 1;
+    if ((vh->aux & (PZ_FLAG_GLOBAL | PZ_FLAG_STACK)) != (PZ_FLAG_GLOBAL | PZ_FLAG_STACK))
+        return val_lower;
+    struct __pz_header *dh = (struct __pz_header *)dest_lower - 1;
+    if (!(dh->aux & PZ_FLAG_STACK)) return 0;
+    if (!(dh->aux & PZ_FLAG_GLOBAL)) return __pz_transfer_stack(val_lower, dest_lower);
+    unsigned long vdepth = *((unsigned long *)val_lower - 3);
+    unsigned long ddepth = *((unsigned long *)dest_lower - 3);
+    return vdepth <= ddepth ? val_lower : 0;
 }
 
-__attribute__((noinline)) void __pz_first_store(struct __pz_desc *d, unsigned long offset, struct __pz_desc *value) {
-    if (!value) return;
-    if (!__pz_shadow(d)) __builtin_trap();
-    d->shadow[offset / 8] = value;
+// Slow path when storing a non-null capability into an object whose aux buffer
+// has not been allocated yet. __pz_gc_ensure_aux is a safepoint in FUGC, so
+// re-read both capabilities from their frame root slots and re-check bounds.
+__attribute__((noinline)) void __pz_first_store(struct __pz_thread *t, void **dest_slot,
+                                                void *addr, void **val_slot) {
+    void *dl = *dest_slot;
+    if (!dl) __builtin_trap();
+    struct __pz_header *h = (struct __pz_header *)dl - 1;
+    __pz_gc_ensure_aux(t, h);
+    dl = *dest_slot;
+    void *vl = *val_slot;
+    if (!dl) __builtin_trap();
+    h = (struct __pz_header *)dl - 1;
+    if (h->aux & PZ_DENY_WRITE) __builtin_trap();
+    unsigned long size = (unsigned long)h->upper - (unsigned long)dl;
+    unsigned long off = (unsigned long)addr - (unsigned long)dl;
+    if (size < 8 || off > size - 8 || (off & 7)) __builtin_trap();
+    unsigned long aux = h->aux & PZ_ADDR_MASK;
+    if (!aux) __builtin_trap();
+    vl = __pz_transfer_rt(vl, dl);
+    if (vl && *__pz_marking_ptr) __pz_gc_store_barrier(t, vl);
+    ((void **)aux)[off / 8] = vl;
+}
+
+__attribute__((noinline)) void __pz_ensure_bulk(struct __pz_thread *t, void **dst_slot, void *dst,
+                                                unsigned long n, void **src_slot, const void *src) {
+    void *dl = *dst_slot;
+    if (!dl) __builtin_trap();
+    struct __pz_header *dh = (struct __pz_header *)dl - 1;
+    __pz_gc_ensure_aux(t, dh);
+    dl = *dst_slot;
+    void *sl = *src_slot;
+    if (!dl || !sl) __builtin_trap();
+    dh = (struct __pz_header *)dl - 1;
+    struct __pz_header *sh = (struct __pz_header *)sl - 1;
+    if (dh->aux & PZ_DENY_WRITE) __builtin_trap();
+    unsigned long dsize = (unsigned long)dh->upper - (unsigned long)dl;
+    unsigned long doff = (unsigned long)dst - (unsigned long)dl;
+    if (dsize < n || doff > dsize - n) __builtin_trap();
+    unsigned long ssize = (unsigned long)sh->upper - (unsigned long)sl;
+    unsigned long soff = (unsigned long)src - (unsigned long)sl;
+    if (ssize < n || soff > ssize - n) __builtin_trap();
+    if (!(dh->aux & PZ_ADDR_MASK)) __builtin_trap();
 }
 
 __attribute__((noinline)) void *__pz_alloc(unsigned long count, unsigned long width,
-        struct __pz_frame *frame, struct __pz_desc **result, int stress) {
-    *result = 0;
+                                           struct __pz_thread *t, int stress) {
     if (width && count > 0x7fffffffffffUL / width) return 0;
-    unsigned long size = count * width;
-    unsigned long cost = sizeof(struct __pz_object) + size;
-    if (stress || cost > __pz_budget) __pz_collect(frame);
-    __pz_budget = cost < __pz_budget ? __pz_budget - cost : 0;
-    // Zero the payload, including recycled storage. Even a zero-size object
-    // gets a distinct base that free can check, but admits no byte access.
-    void *p = calloc(1, size ? size : 1);
-    if (!p) return 0;
-    struct __pz_object *o = calloc(1, sizeof *o);
-    if (!o) { free(p); return 0; }
-    o->d.base = p;
-    o->d.size = size;
-    o->d.owner = 1;
-    o->next = __pz_objects;
-    __pz_objects = o;
-    *result = &o->d;
-    return p;
+    if (stress) __pz_gc_collect(t);
+    struct __pz_header *h = __pz_gc_alloc(t, count * width);
+    return h ? (void *)(h + 1) : 0;
 }
 
-void __pz_free(void *p, struct __pz_desc *d) {
-    if (!p && !d) return;
-    if (!d || d->owner != 1 || !p || d->base != p) __builtin_trap();
-    __pz_release(d);
+void __pz_free(void *p, void *lower) {
+    if (!p && !lower) return;
+    if (!p || !lower || p != lower) __builtin_trap();
+    struct __pz_header *h = (struct __pz_header *)lower - 1;
+    if (h->aux & (PZ_FLAG_GLOBAL | PZ_FLAG_FREE | PZ_FLAG_STACK)) __builtin_trap();
+    __pz_gc_free(h);
 }
 
-void *__pz_realloc(void *p, unsigned long n, struct __pz_desc *old,
-        struct __pz_frame *frame, struct __pz_desc **result, int stress) {
-    if (!p && !old) return __pz_alloc(1, n, frame, result, stress);
-    if (!p || !old || old->owner != 1 || old->base != p) __builtin_trap();
-    *result = 0;
-    if (!n) { __pz_release(old); return 0; }
-    // The caller roots old across the collection inside __pz_alloc.
-    void *q = __pz_alloc(1, n, frame, result, stress);
-    if (!q) return 0;
-    unsigned long kept = n < old->size ? n : old->size;
-    memcpy(q, p, kept);
-    if (old->shadow && kept >= 8) {
-        if (!__pz_shadow(*result)) {
-            __pz_release(*result);
-            *result = 0;
-            return 0;
-        }
-        memcpy((*result)->shadow, old->shadow, kept & ~7UL);
-    }
-    __pz_release(old);
-    return q;
+void *__pz_realloc(void *p, unsigned long n, void *old_lower,
+                   struct __pz_thread *t, int stress) {
+    if (!p && !old_lower) return __pz_alloc(1, n, t, stress);
+    if (!p || !old_lower || p != old_lower) __builtin_trap();
+    struct __pz_header *old = (struct __pz_header *)old_lower - 1;
+    if (old->aux & (PZ_FLAG_GLOBAL | PZ_FLAG_FREE | PZ_FLAG_STACK)) __builtin_trap();
+    if (!n) { __pz_gc_free(old); return 0; }
+    if (n > 0x7fffffffffffUL) return 0;
+    if (stress) __pz_gc_collect(t);
+    struct __pz_header *fresh = __pz_gc_realloc(t, old, n);
+    return fresh ? (void *)(fresh + 1) : 0;
 }
 
-// Checked calls acquire a hidden frame and target __pz_collect instead.
+unsigned long __pz_collect(struct __pz_thread *t) {
+    return __pz_gc_collect(t);
+}
+
+// Checked calls acquire a hidden thread and target __pz_collect instead.
 unsigned long __ftlc_collect(void) { return 0; }
 
 // A short read invalidates only the slots it actually overwrote.
-static void __pz_clear(struct __pz_desc *d, void *p, unsigned long n) {
-    if (!n || !d->shadow) return;
-    unsigned long start = (unsigned long)p - (unsigned long)d->base;
-    for (unsigned long i = start / 8; i < (start + n + 7) / 8; ++i) d->shadow[i] = 0;
+static void __pz_clear(void *lower, void *p, unsigned long n) {
+    if (!n || !lower) return;
+    struct __pz_header *h = (struct __pz_header *)lower - 1;
+    void **shadow = (void **)(h->aux & PZ_ADDR_MASK);
+    if (!shadow) return;
+    unsigned long start = (unsigned long)p - (unsigned long)lower;
+    for (unsigned long i = start / 8; i < (start + n + 7) / 8; ++i) shadow[i] = 0;
 }
 
-long __pz_read(int fd, void *p, unsigned long n, struct __pz_desc *d) {
+long __pz_read(int fd, void *p, unsigned long n, void *lower) {
     long got = read(fd, p, n);
-    if (got > 0) __pz_clear(d, p, got);
+    if (got > 0) __pz_clear(lower, p, got);
     return got;
 }
 
-static unsigned long __pz_room(struct __pz_desc *d, const void *p, int writing) {
-    if (!d || !d->size || (writing && !d->owner)) __builtin_trap();
-    unsigned long off = (unsigned long)p - (unsigned long)d->base;
-    if (off >= d->size) __builtin_trap();
-    return d->size - off;
+static unsigned long __pz_room(void *lower, const void *p, int writing) {
+    if (!lower) __builtin_trap();
+    struct __pz_header *h = (struct __pz_header *)lower - 1;
+    if (writing && (h->aux & PZ_DENY_WRITE)) __builtin_trap();
+    unsigned long size = (unsigned long)h->upper - (unsigned long)lower;
+    unsigned long off = (unsigned long)p - (unsigned long)lower;
+    if (off >= size) __builtin_trap();
+    return size - off;
 }
 
-unsigned long __pz_string(struct __pz_desc *d, const char *p) {
-    unsigned long n = __pz_room(d, p, 0);
+unsigned long __pz_string(void *lower, const char *p) {
+    unsigned long n = __pz_room(lower, p, 0);
     for (unsigned long i = 0; i < n; ++i) if (!p[i]) return i;
     __builtin_trap();
 }
 
-__attribute__((noinline)) void __pz_enter(struct __pz_scope *s, struct __pz_frame *caller,
+__attribute__((noinline)) void __pz_enter(struct __pz_scope *s, struct __pz_thread *t,
                                           unsigned long handlers, int stress) {
-    unsigned long cost = handlers * sizeof(struct __pz_handler);
-    if (handlers && (stress || cost > __pz_budget)) __pz_collect(caller);
+    if (handlers && stress) __pz_gc_collect(t);
     s->prev = __pz_top;
     s->jumps = 0;
     s->handlers = 0;
     __pz_top = s;
 }
 
-__attribute__((noinline)) struct __pz_desc *__pz_borrow(void *p, unsigned long size,
-                                                        unsigned long depth, struct __pz_scope *s) {
-    struct __pz_handler *h = calloc(1, sizeof *h);
+__attribute__((noinline)) void *__pz_borrow(struct __pz_thread *t, unsigned long size,
+                                            unsigned long depth, struct __pz_scope *s) {
+    struct __pz_header *h = __pz_gc_alloc(t, size);
     if (!h) __builtin_trap();
-    __pz_budget = sizeof *h < __pz_budget ? __pz_budget - sizeof *h : 0;
-    h->o.d.base = p;
-    h->o.d.size = size;
-    h->o.d.owner = (1UL << 63) | depth;
-    h->o.next = __pz_objects;
-    __pz_objects = &h->o;
-    h->next = s->handlers;
-    s->handlers = h;
-    return &h->o.d;
+    h->aux |= PZ_FLAG_STACK;
+    struct __pz_handler *rec = calloc(1, sizeof *rec);
+    if (!rec) __builtin_trap();
+    rec->header = h;
+    rec->depth = depth;
+    rec->next = s->handlers;
+    s->handlers = rec;
+    return (void *)(h + 1);
 }
 
 __attribute__((noinline)) void __pz_leave(struct __pz_scope *s) {
@@ -358,54 +571,44 @@ __attribute__((noinline)) void __pz_leave(struct __pz_scope *s) {
     while (s->handlers) {
         struct __pz_handler *h = s->handlers;
         s->handlers = h->next;
-        free(h->o.d.shadow);
-        h->o.d.shadow = 0;
-        h->o.d.base = 0;
-        h->o.d.size = 0;
-        h->o.d.owner = 1;
+        __pz_gc_free(h->header);
+        free(h);
     }
     while (s->jumps) {
         struct __pz_jump *j = s->jumps;
         s->jumps = j->next;
-        free(j->roots);
         free(j);
     }
 }
 
 // Keep machine state outside C memory. A jmp_buf holds only a monotonic serial
-// and zero padding; longjmp validates the active scope and unwinds inner ones.
-__attribute__((noinline)) long *__pz_jump_buffer(long *env, struct __pz_desc *d, struct __pz_frame *save) {
+// and zero padding; longjmp validates the active scope, unwinds inner scopes,
+// and restores thread->top_frame.
+__attribute__((noinline)) long *__pz_jump_buffer(struct __pz_thread *t, long *env,
+                                                 void *lower, struct __pz_frame *save) {
     if (((unsigned long)env & 7) != 0) __builtin_trap();
-    if (__pz_room(d, env, save != 0) < sizeof(jmp_buf)) __builtin_trap();
+    if (__pz_room(lower, env, save != 0) < sizeof(jmp_buf)) __builtin_trap();
     unsigned long words = sizeof(jmp_buf) / sizeof(long);
     if (save) {
         struct __pz_scope *s = __pz_top;
         if (!s) __builtin_trap();
         for (struct __pz_scope *o = s->prev; o; o = o->prev)
             for (struct __pz_jump *k = o->jumps; k; k = k->next)
-                if (k->env == env && k->desc == d) k->serial = 0;
+                if (k->env == env && k->lower == lower) k->serial = 0;
         struct __pz_jump *j = s->jumps;
-        while (j && (j->env != env || j->desc != d)) j = j->next;
+        while (j && (j->env != env || j->lower != lower)) j = j->next;
         if (!j) {
             j = calloc(1, sizeof *j);
             if (!j) __builtin_trap();
             j->env = env;
-            j->desc = d;
+            j->lower = lower;
             j->next = s->jumps;
             s->jumps = j;
         }
-        struct __pz_desc **roots = 0;
-        if (save->count) {
-            roots = malloc(save->count * sizeof *roots);
-            if (!roots) __builtin_trap();
-            memcpy(roots, save->roots, save->count * sizeof *roots);
-        }
-        free(j->roots);
-        j->roots = roots;
-        j->count = save->count;
+        j->frame = save;
         if (!++__pz_serial) __builtin_trap();
         j->serial = __pz_serial;
-        __pz_clear(d, env, sizeof(jmp_buf));
+        __pz_clear(lower, env, sizeof(jmp_buf));
         env[0] = (long)j->serial;
         for (unsigned long i = 1; i < words; ++i) env[i] = 0;
         return j->state;
@@ -416,84 +619,102 @@ __attribute__((noinline)) long *__pz_jump_buffer(long *env, struct __pz_desc *d,
         if (env[i]) __builtin_trap();
     for (struct __pz_scope *s = __pz_top; s; s = s->prev) {
         for (struct __pz_jump *j = s->jumps; j; j = j->next) {
-            if (j->serial != serial || j->env != env || j->desc != d) continue;
+            if (j->serial != serial || j->env != env || j->lower != lower) continue;
             while (__pz_top != s) __pz_leave(__pz_top);
+            t->top_frame = j->frame;
             return j->state;
         }
     }
     __builtin_trap();
 }
 
-static int __pz_int_arg(va_list ap, struct __pz_desc *ad) {
+static int __pz_int_arg(va_list ap, void *al) {
     int arg;
-    if (__pz_room(ad, ap, 0) < sizeof arg) __builtin_trap();
+    if (__pz_room(al, ap, 0) < sizeof arg) __builtin_trap();
     memcpy(&arg, ap, sizeof arg);
     return arg;
 }
 
-int __pz_os_openat(int fd, const char *path, int flags, va_list ap, struct __pz_desc *pd, struct __pz_desc *ad) {
-    __pz_string(pd, path);
+int __pz_os_openat(int fd, const char *path, int flags, va_list ap, void *pl, void *al) {
+    __pz_string(pl, path);
     int mode = 0, tmp = 020000000 | __FTL_O_DIRECTORY;
-    if ((flags & 64) || (flags & tmp) == tmp) mode = __pz_int_arg(ap, ad);
+    if ((flags & 64) || (flags & tmp) == tmp) mode = __pz_int_arg(ap, al);
     return openat(fd, path, flags, mode);
 }
 
-int __pz_os_open(const char *path, int flags, va_list ap, struct __pz_desc *pd, struct __pz_desc *ad) {
-    return __pz_os_openat(-100, path, flags, ap, pd, ad);
+int __pz_os_open(const char *path, int flags, va_list ap, void *pl, void *al) {
+    return __pz_os_openat(-100, path, flags, ap, pl, al);
 }
 
-long __pz_os_pread(int fd, void *buf, unsigned long n, long off, struct __pz_desc *d) {
-    if (n && __pz_room(d, buf, 1) < n) __builtin_trap();
+long __pz_os_pread(int fd, void *buf, unsigned long n, long off, void *lower) {
+    if (n && __pz_room(lower, buf, 1) < n) __builtin_trap();
     long got = pread(fd, buf, n, off);
-    if (got > 0) __pz_clear(d, buf, got);
+    if (got > 0) __pz_clear(lower, buf, got);
     return got;
 }
 
-long __pz_os_pwrite(int fd, const void *buf, unsigned long n, long off, struct __pz_desc *d) {
-    if (n && __pz_room(d, buf, 0) < n) __builtin_trap();
+long __pz_os_pwrite(int fd, const void *buf, unsigned long n, long off, void *lower) {
+    if (n && __pz_room(lower, buf, 0) < n) __builtin_trap();
     return pwrite(fd, buf, n, off);
 }
 
-int __pz_os_fcntl(int fd, int cmd, va_list ap, struct __pz_desc *ad) {
+int __pz_os_fcntl(int fd, int cmd, va_list ap, void *al) {
     // Linux F_GETFD/F_GETFL take no argument. Only F_SETFD/F_SETFL,
     // F_DUPFD and F_DUPFD_CLOEXEC can consume an integer here.
     if (cmd == 1 || cmd == 3) return fcntl(fd, cmd, 0L);
     if (cmd == 0 || cmd == 2 || cmd == 4 || cmd == 1030)
-        return fcntl(fd, cmd, (long)__pz_int_arg(ap, ad));
+        return fcntl(fd, cmd, (long)__pz_int_arg(ap, al));
     errno = 95;
     return -1;
 }
 
 int __pz_os___ftl_assert_fail(const char *expr, const char *file, int line,
-                              struct __pz_desc *ed, struct __pz_desc *fd) {
-    __pz_string(ed, expr);
-    __pz_string(fd, file);
+                              void *el, void *fl) {
+    __pz_string(el, expr);
+    __pz_string(fl, file);
     return __ftl_assert_fail(expr, file, line);
 }
 
-// FTLC returns a literal from its 134-entry table or reuses one buffer
-// for unknown errors. Each distinct allocation keeps its own read-only bounds.
-char *__pz_os_strerror(int error, struct __pz_desc **result) {
-    static struct __pz_desc messages[134], unknown;
-    static char buffer[sizeof __ftl_strerror_buf];
-    char *s = strerror(error);
-    unsigned long size = strlen(s) + 1;
-    struct __pz_desc *d = &unknown;
-    if (s == __ftl_strerror_buf) {
-        // Native perror reuses its buffer without updating our bounds.
-        s = memcpy(buffer, s, size);
-    } else {
-        if ((unsigned)error >= sizeof messages / sizeof *messages) __builtin_trap();
-        d = &messages[error];
+// Copy a read-only C string into a permanent inline-header global object.
+static char *__pz_dup_ro(const char *s, struct __pz_header **slot) {
+    if (!*slot) {
+        unsigned long len = strlen(s) + 1;
+        struct __pz_header *h = calloc(1, sizeof *h + len);
+        if (!h) __builtin_trap();
+        char *dst = (char *)(h + 1);
+        memcpy(dst, s, len);
+        h->upper = dst + len;
+        h->aux = PZ_FLAG_GLOBAL | PZ_FLAG_READONLY;
+        *slot = h;
     }
-    d->base = s;
-    d->size = size;
-    *result = d;
-    return s;
+    return (char *)(*slot + 1);
 }
 
-void __pz_os_perror(const char *s, struct __pz_desc *d) {
-    unsigned long n = s ? __pz_string(d, s) : 0;
+// FTLC returns a literal from its 134-entry table or reuses one buffer
+// for unknown errors. Each distinct string gets its own read-only inline header.
+char *__pz_os_strerror(int error, void **result) {
+    static struct __pz_header *messages[134];
+    static struct {
+        struct __pz_header h;
+        char buf[sizeof __ftl_strerror_buf];
+    } unknown;
+    char *s = strerror(error);
+    if (s == __ftl_strerror_buf) {
+        unsigned long size = strlen(s) + 1;
+        memcpy(unknown.buf, s, size);
+        unknown.h.upper = unknown.buf + size;
+        unknown.h.aux = PZ_FLAG_GLOBAL | PZ_FLAG_READONLY;
+        *result = unknown.buf;
+        return unknown.buf;
+    }
+    if ((unsigned)error >= sizeof messages / sizeof *messages) __builtin_trap();
+    char *dst = __pz_dup_ro(s, &messages[error]);
+    *result = dst;
+    return dst;
+}
+
+void __pz_os_perror(const char *s, void *lower) {
+    unsigned long n = s ? __pz_string(lower, s) : 0;
     if (n) {
         int saved = errno;
         __ftl_before_stderr();
@@ -521,16 +742,16 @@ int symlinkat(const char *, int, const char *);
 // Check the entire destination before a system call can have side effects.
 // Fixed-size results pass through private storage so a failed call changes
 // neither the caller's bytes nor their shadow.
-static void __pz_output(struct __pz_desc *d, void *p, unsigned long n) {
+static void __pz_output(void *d, void *p, unsigned long n) {
     if (__pz_room(d, p, 1) < n) __builtin_trap();
 }
 
-static void __pz_commit(struct __pz_desc *d, void *p, const void *src, unsigned long n) {
+static void __pz_commit(void *d, void *p, const void *src, unsigned long n) {
     memcpy(p, src, n);
     __pz_clear(d, p, n);
 }
 
-static int __pz_stat(int fd, const char *path, int flags, struct stat *st, struct __pz_desc *d) {
+static int __pz_stat(int fd, const char *path, int flags, struct stat *st, void *d) {
     __pz_output(d, st, sizeof *st);
     struct stat result = {0};
     int status = path ? fstatat(fd, path, &result, flags) : fstat(fd, &result);
@@ -538,46 +759,46 @@ static int __pz_stat(int fd, const char *path, int flags, struct stat *st, struc
     return status;
 }
 
-int __pz_os_fstat(int fd, struct stat *st, struct __pz_desc *d) {
+int __pz_os_fstat(int fd, struct stat *st, void *d) {
     return __pz_stat(fd, 0, 0, st, d);
 }
 
-int __pz_os_fstatat(int fd, const char *path, struct stat *st, int flags, struct __pz_desc *pd, struct __pz_desc *d) {
+int __pz_os_fstatat(int fd, const char *path, struct stat *st, int flags, void *pd, void *d) {
     __pz_string(pd, path);
     return __pz_stat(fd, path, flags, st, d);
 }
 
-int __pz_os_stat(const char *path, struct stat *st, struct __pz_desc *pd, struct __pz_desc *d) {
+int __pz_os_stat(const char *path, struct stat *st, void *pd, void *d) {
     return __pz_os_fstatat(-100, path, st, 0, pd, d);
 }
 
-int __pz_os_lstat(const char *path, struct stat *st, struct __pz_desc *pd, struct __pz_desc *d) {
+int __pz_os_lstat(const char *path, struct stat *st, void *pd, void *d) {
     return __pz_os_fstatat(-100, path, st, 0x100, pd, d);
 }
 
-int __pz_os_faccessat(int fd, const char *path, int mode, int flags, struct __pz_desc *d) {
+int __pz_os_faccessat(int fd, const char *path, int mode, int flags, void *d) {
     __pz_string(d, path);
     return faccessat(fd, path, mode, flags);
 }
 
-int __pz_os_unlinkat(int fd, const char *path, int flags, struct __pz_desc *d) {
+int __pz_os_unlinkat(int fd, const char *path, int flags, void *d) {
     __pz_string(d, path);
     return unlinkat(fd, path, flags);
 }
 
-int __pz_os_linkat(int fd, const char *a, int to, const char *b, int flags, struct __pz_desc *ad, struct __pz_desc *bd) {
+int __pz_os_linkat(int fd, const char *a, int to, const char *b, int flags, void *ad, void *bd) {
     __pz_string(ad, a);
     __pz_string(bd, b);
     return linkat(fd, a, to, b, flags);
 }
 
-int __pz_os_symlinkat(const char *a, int fd, const char *b, struct __pz_desc *ad, struct __pz_desc *bd) {
+int __pz_os_symlinkat(const char *a, int fd, const char *b, void *ad, void *bd) {
     __pz_string(ad, a);
     __pz_string(bd, b);
     return symlinkat(a, fd, b);
 }
 
-static int __pz_temp(char *path, struct __pz_desc *d, int dir) {
+static int __pz_temp(char *path, void *d, int dir) {
     unsigned long n = __pz_string(d, path);
     __pz_output(d, path, n + 1);
     // Even a failed attempt can replace the six trailing Xs.
@@ -585,17 +806,17 @@ static int __pz_temp(char *path, struct __pz_desc *d, int dir) {
     return __ftl_mktemp(path, dir, 0);
 }
 
-int __pz_os_mkstemp(char *path, struct __pz_desc *d) {
+int __pz_os_mkstemp(char *path, void *d) {
     return __pz_temp(path, d, 0);
 }
 
-char *__pz_os_mkdtemp(char *path, struct __pz_desc *d, struct __pz_desc **result) {
+char *__pz_os_mkdtemp(char *path, void *d, void **result) {
     int status = __pz_temp(path, d, 1);
     *result = status ? 0 : d;
     return status ? 0 : path;
 }
 
-#define PZ_PATH(fn) int __pz_os_##fn(const char *path, struct __pz_desc *d) { \
+#define PZ_PATH(fn) int __pz_os_##fn(const char *path, void *d) { \
     __pz_string(d, path); return fn(path); }
 PZ_PATH(remove)
 PZ_PATH(unlink)
@@ -604,7 +825,7 @@ PZ_PATH(chdir)
 PZ_PATH(chroot)
 #undef PZ_PATH
 
-#define PZ_MODE(fn, type) int __pz_os_##fn(const char *path, type mode, struct __pz_desc *d) { \
+#define PZ_MODE(fn, type) int __pz_os_##fn(const char *path, type mode, void *d) { \
     __pz_string(d, path); return fn(path, mode); }
 PZ_MODE(mkdir, unsigned)
 PZ_MODE(mkfifo, unsigned)
@@ -613,115 +834,114 @@ PZ_MODE(access, int)
 PZ_MODE(creat, int)
 #undef PZ_MODE
 
-#define PZ_PATHS(fn) int __pz_os_##fn(const char *a, const char *b, struct __pz_desc *ad, struct __pz_desc *bd) { \
+#define PZ_PATHS(fn) int __pz_os_##fn(const char *a, const char *b, void *ad, void *bd) { \
     __pz_string(ad, a); __pz_string(bd, b); return fn(a, b); }
 PZ_PATHS(link)
 PZ_PATHS(symlink)
 PZ_PATHS(rename)
 #undef PZ_PATHS
 
-int __pz_os_mknod(const char *path, unsigned mode, unsigned long dev, struct __pz_desc *d) {
+int __pz_os_mknod(const char *path, unsigned mode, unsigned long dev, void *d) {
     __pz_string(d, path);
     return mknod(path, mode, dev);
 }
 
-int __pz_os_fchmodat(int fd, const char *path, unsigned mode, int flags, struct __pz_desc *d) {
+int __pz_os_fchmodat(int fd, const char *path, unsigned mode, int flags, void *d) {
     __pz_string(d, path);
     return fchmodat(fd, path, mode, flags);
 }
 
-int __pz_os_chown(const char *path, unsigned uid, unsigned gid, struct __pz_desc *d) {
+int __pz_os_chown(const char *path, unsigned uid, unsigned gid, void *d) {
     __pz_string(d, path);
     return chown(path, uid, gid);
 }
 
-int __pz_os_lchown(const char *path, unsigned uid, unsigned gid, struct __pz_desc *d) {
+int __pz_os_lchown(const char *path, unsigned uid, unsigned gid, void *d) {
     __pz_string(d, path);
     return lchown(path, uid, gid);
 }
 
-// Keep the native DIR opaque. A directory and its borrowed record have
-// independent lifetimes from the caller's perspective: only the record
-// admits byte reads, and closing the stream revokes both descriptors.
+// Keep the native DIR opaque. Each open directory owns an opaque zero-byte
+// inline-header token and a read-only inline-header dirent buffer.
 struct __pz_dir {
-    struct __pz_object handle, *entry;
+    struct __pz_header handle_h;
+    DIR *dirp;
+    struct __pz_header entry_h;
+    struct dirent entry;
     struct __pz_dir *next;
 };
 static struct __pz_dir *__pz_dirs;
 
-static DIR *__pz_register_dir(DIR *p, struct __pz_desc **result) {
+static DIR *__pz_register_dir(DIR *p, void **result) {
     *result = 0;
     if (!p) return 0;
     struct __pz_dir *dir = calloc(1, sizeof *dir);
-    if (!dir || !(dir->entry = calloc(1, sizeof *dir->entry))) __builtin_trap();
-    dir->handle.d.base = p;
+    if (!dir) __builtin_trap();
+    dir->handle_h.upper = &dir->dirp;
+    dir->handle_h.aux = PZ_FLAG_GLOBAL | PZ_FLAG_READONLY;
+    dir->dirp = p;
+    dir->entry_h.upper = &dir->entry;
+    dir->entry_h.aux = PZ_FLAG_GLOBAL | PZ_FLAG_READONLY;
     dir->next = __pz_dirs;
     __pz_dirs = dir;
-    *result = &dir->handle.d;
-    return p;
+    *result = &dir->dirp;
+    return (DIR *)&dir->dirp;
 }
 
-DIR *__pz_os_opendir(const char *path, struct __pz_desc *d, struct __pz_desc **result) {
+DIR *__pz_os_opendir(const char *path, void *d, void **result) {
     __pz_string(d, path);
     return __pz_register_dir(opendir(path), result);
 }
 
-DIR *__pz_os_fdopendir(int fd, struct __pz_desc **result) {
+DIR *__pz_os_fdopendir(int fd, void **result) {
     return __pz_register_dir(fdopendir(fd), result);
 }
 
-static struct __pz_dir **__pz_find_dir(DIR *p, struct __pz_desc *d) {
+static struct __pz_dir **__pz_find_dir(DIR *p, void *d) {
     struct __pz_dir **link = &__pz_dirs;
-    while (*link && &(*link)->handle.d != d) link = &(*link)->next;
-    if (!*link || d->base != p) __builtin_trap();
+    while (*link && (void *)&(*link)->dirp != d) link = &(*link)->next;
+    if (!*link || (void *)p != d) __builtin_trap();
     return link;
 }
 
-struct dirent *__pz_os_readdir(DIR *p, struct __pz_desc *d, struct __pz_desc **result) {
-    struct __pz_desc *entry = &(*__pz_find_dir(p, d))->entry->d;
-    struct dirent *e = readdir(p);
+struct dirent *__pz_os_readdir(DIR *p, void *d, void **result) {
+    struct __pz_dir *dir = *__pz_find_dir(p, d);
+    struct dirent *e = readdir(dir->dirp);
     *result = 0;
     if (e) {
         // Native readdir copies only the variable-length kernel record.
         unsigned long n = strlen(e->d_name) + 1;
-        memset(e->d_name + n, 0, sizeof *e - __builtin_offsetof(struct dirent, d_name) - n);
-        entry->base = e;
-        entry->size = sizeof *e;
-        *result = entry;
+        dir->entry = *e;
+        memset(dir->entry.d_name + n, 0, sizeof dir->entry - __builtin_offsetof(struct dirent, d_name) - n);
+        dir->entry_h.upper = (char *)&dir->entry + sizeof dir->entry;
+        *result = &dir->entry;
+        return &dir->entry;
     }
-    return e;
+    return 0;
 }
 
-int __pz_os_dirfd(DIR *p, struct __pz_desc *d) {
-    __pz_find_dir(p, d);
-    return dirfd(p);
+int __pz_os_dirfd(DIR *p, void *d) {
+    return dirfd((*__pz_find_dir(p, d))->dirp);
 }
 
-void __pz_os_rewinddir(DIR *p, struct __pz_desc *d) {
-    __pz_find_dir(p, d);
-    rewinddir(p);
+void __pz_os_rewinddir(DIR *p, void *d) {
+    rewinddir((*__pz_find_dir(p, d))->dirp);
 }
 
-static void __pz_retire(struct __pz_object *o) {
-    // Reuse the collector's freed-object list until the last alias dies.
-    o->d.base = 0;
-    o->d.size = 0;
-    o->d.owner = 1;
-    o->next = __pz_objects;
-    __pz_objects = o;
-    __pz_budget = __pz_budget > sizeof *o ? __pz_budget - sizeof *o : 0;
-}
-
-int __pz_os_closedir(DIR *p, struct __pz_desc *d) {
+int __pz_os_closedir(DIR *p, void *d) {
     struct __pz_dir **link = __pz_find_dir(p, d);
     struct __pz_dir *dir = *link;
     *link = dir->next;
-    __pz_retire(dir->entry);
-    __pz_retire(&dir->handle);
-    return closedir(p);
+    DIR *real = dir->dirp;
+    dir->dirp = 0;
+    dir->handle_h.upper = &dir->dirp;
+    dir->handle_h.aux |= PZ_FLAG_FREE;
+    dir->entry_h.upper = &dir->entry;
+    dir->entry_h.aux |= PZ_FLAG_FREE;
+    return closedir(real);
 }
 
-long __pz_os_readlink(const char *path, char *buf, unsigned long n, struct __pz_desc *pd, struct __pz_desc *d) {
+long __pz_os_readlink(const char *path, char *buf, unsigned long n, void *pd, void *d) {
     __pz_string(pd, path);
     if (n) __pz_output(d, buf, n);
     long got = readlink(path, buf, n);
@@ -729,7 +949,7 @@ long __pz_os_readlink(const char *path, char *buf, unsigned long n, struct __pz_
     return got;
 }
 
-char *__pz_os_getcwd(char *buf, unsigned long n, struct __pz_desc *d, struct __pz_desc **result) {
+char *__pz_os_getcwd(char *buf, unsigned long n, void *d, void **result) {
     __pz_output(d, buf, n);
     char *p = getcwd(buf, n);
     if (p) __pz_clear(d, buf, __pz_string(d, buf) + 1);
@@ -737,8 +957,7 @@ char *__pz_os_getcwd(char *buf, unsigned long n, struct __pz_desc *d, struct __p
     return p;
 }
 
-char *__pz_os_realpath(const char *path, char *buf, struct __pz_desc *pd,
-                      struct __pz_desc *d, struct __pz_desc **result) {
+char *__pz_os_realpath(const char *path, char *buf, void *pd, void *d, void **result) {
     __pz_string(pd, path);
     char tmp[4096];
     *result = 0;
@@ -750,10 +969,10 @@ char *__pz_os_realpath(const char *path, char *buf, struct __pz_desc *pd,
     return buf;
 }
 
-// Checked code cannot change environ. Give each value stable read-only
-// bounds, excluding the name and '=' even when two lookups overlap.
-char *__pz_os_getenv(const char *name, struct __pz_desc *d, struct __pz_desc **result) {
-    static struct __pz_desc *values;
+// Checked code cannot change environ. Give each value a stable read-only
+// inline-header copy, excluding the name and '=' even when two lookups overlap.
+char *__pz_os_getenv(const char *name, void *d, void **result) {
+    static struct __pz_header **values;
     unsigned long n = __pz_string(d, name);
     *result = 0;
     if (!environ || !n || strchr(name, '=')) return 0;
@@ -766,41 +985,41 @@ char *__pz_os_getenv(const char *name, struct __pz_desc *d, struct __pz_desc **r
     for (unsigned long i = 0; environ[i]; ++i) {
         char *s = environ[i];
         if (strncmp(s, name, n) || s[n] != '=') continue;
-        s += n + 1;
-        values[i].base = s;
-        values[i].size = strlen(s) + 1;
-        *result = &values[i];
-        return s;
+        char *dst = __pz_dup_ro(s + n + 1, &values[i]);
+        *result = dst;
+        return dst;
     }
     return 0;
 }
 
 // A vector needs an in-bounds null sentinel and a checked string for
 // every non-null element, including when argv starts inside an array.
-static void __pz_vector(char *const *v, struct __pz_desc *d) {
+static void __pz_vector(char *const *v, void *d) {
     unsigned long count = __pz_room(d, v, 0) / sizeof *v;
-    unsigned long off = (unsigned long)v - (unsigned long)d->base;
+    unsigned long off = (unsigned long)v - (unsigned long)d;
     if (off % 8) __builtin_trap();
+    struct __pz_header *h = (struct __pz_header *)d - 1;
+    void **shadow = (void **)(h->aux & PZ_ADDR_MASK);
     for (unsigned long i = 0; i < count; ++i) {
         if (!v[i]) return;
-        if (!d->shadow) __builtin_trap();
-        __pz_string(d->shadow[off / 8 + i], v[i]);
+        if (!shadow) __builtin_trap();
+        __pz_string(shadow[off / 8 + i], v[i]);
     }
     __builtin_trap();
 }
 
-#define PZ_EXEC(fn) int __pz_os_##fn(const char *path, char *const *args, struct __pz_desc *pd, struct __pz_desc *ad) { \
+#define PZ_EXEC(fn) int __pz_os_##fn(const char *path, char *const *args, void *pd, void *ad) { \
     __pz_string(pd, path); __pz_vector(args, ad); return fn(path, args); }
 PZ_EXEC(execv)
 PZ_EXEC(execvp)
 
 #define PZ_EXEC_ENV(fn) int __pz_os_##fn(const char *path, char *const *args, char *const *env, \
-    struct __pz_desc *pd, struct __pz_desc *ad, struct __pz_desc *ed) { \
+    void *pd, void *ad, void *ed) { \
     __pz_string(pd, path); __pz_vector(args, ad); __pz_vector(env, ed); return fn(path, args, env); }
 PZ_EXEC_ENV(execve)
 PZ_EXEC_ENV(execvpe)
 
-long __pz_os_times(struct tms *out, struct __pz_desc *d) {
+long __pz_os_times(struct tms *out, void *d) {
     struct tms tmp;
     if (out) __pz_output(d, out, sizeof tmp);
     long t = times(&tmp);
@@ -808,7 +1027,7 @@ long __pz_os_times(struct tms *out, struct __pz_desc *d) {
     return t;
 }
 
-int __pz_os_uname(void *out, struct __pz_desc *d) {
+int __pz_os_uname(void *out, void *d) {
     char tmp[6 * 65] = {0};
     __pz_output(d, out, sizeof tmp);
     int status = __ftl_sysret(__builtin_syscall(__FTL_NR_uname, (long)tmp));
@@ -816,7 +1035,7 @@ int __pz_os_uname(void *out, struct __pz_desc *d) {
     return status;
 }
 
-int __pz_os_pipe(int *fds, struct __pz_desc *d) {
+int __pz_os_pipe(int *fds, void *d) {
     int pair[2];
     __pz_output(d, fds, sizeof pair);
     int status = pipe(pair);
@@ -824,7 +1043,7 @@ int __pz_os_pipe(int *fds, struct __pz_desc *d) {
     return status;
 }
 
-int __pz_os_waitpid(int pid, int *status, int options, struct __pz_desc *d) {
+int __pz_os_waitpid(int pid, int *status, int options, void *d) {
     int value;
     if (status) __pz_output(d, status, sizeof value);
     int child = waitpid(pid, &value, options);
@@ -832,24 +1051,24 @@ int __pz_os_waitpid(int pid, int *status, int options, struct __pz_desc *d) {
     return child;
 }
 
-int __pz_os_wait(int *status, struct __pz_desc *d) {
+int __pz_os_wait(int *status, void *d) {
     return __pz_os_waitpid(-1, status, 0, d);
 }
 
-int __pz_os_utime(const char *path, const struct utimbuf *times, struct __pz_desc *pd, struct __pz_desc *td) {
+int __pz_os_utime(const char *path, const struct utimbuf *times, void *pd, void *td) {
     __pz_string(pd, path);
     if (times && __pz_room(td, times, 0) < sizeof *times) __builtin_trap();
     return utime(path, times);
 }
 
-long __pz_os_time(long *out, struct __pz_desc *d) {
+long __pz_os_time(long *out, void *d) {
     if (out) __pz_output(d, out, sizeof *out);
     long value = time(0);
     if (out && value != -1) __pz_commit(d, out, &value, sizeof value);
     return value;
 }
 
-int __pz_os_clock_gettime(int id, struct timespec *out, struct __pz_desc *d) {
+int __pz_os_clock_gettime(int id, struct timespec *out, void *d) {
     struct timespec ts;
     __pz_output(d, out, sizeof ts);
     int status = clock_gettime(id, &ts);
@@ -857,7 +1076,7 @@ int __pz_os_clock_gettime(int id, struct timespec *out, struct __pz_desc *d) {
     return status;
 }
 
-int __pz_os_nanosleep(const long *req, long *rem, struct __pz_desc *rd, struct __pz_desc *md) {
+int __pz_os_nanosleep(const long *req, long *rem, void *rd, void *md) {
     long left[2];
     if (__pz_room(rd, req, 0) < sizeof left) __builtin_trap();
     if (rem) __pz_output(md, rem, sizeof left);
@@ -866,7 +1085,7 @@ int __pz_os_nanosleep(const long *req, long *rem, struct __pz_desc *rd, struct _
     return status;
 }
 
-int __pz_os_gettimeofday(struct timeval *tv, void *tz, struct __pz_desc *td, struct __pz_desc *zd) {
+int __pz_os_gettimeofday(struct timeval *tv, void *tz, void *td, void *zd) {
     struct timeval now;
     int zone[2];
     if (tv) __pz_output(td, tv, sizeof now);
@@ -878,74 +1097,86 @@ int __pz_os_gettimeofday(struct timeval *tv, void *tz, struct __pz_desc *td, str
 }
 
 int __pz_os_utimensat(int fd, const char *path, const struct timespec *ts, int flags,
-                      struct __pz_desc *pd, struct __pz_desc *td) {
+                      void *pd, void *td) {
     __pz_string(pd, path);
     if (ts && __pz_room(td, ts, 0) < 2 * sizeof *ts) __builtin_trap();
     return utimensat(fd, path, ts, flags);
 }
 
-int __pz_os_utimes(const char *path, const struct timeval *tv, struct __pz_desc *pd, struct __pz_desc *td) {
+int __pz_os_utimes(const char *path, const struct timeval *tv, void *pd, void *td) {
     __pz_string(pd, path);
     if (tv && __pz_room(td, tv, 0) < 2 * sizeof *tv) __builtin_trap();
     return utimes(path, tv);
 }
 
-int __pz_os_futimens(int fd, const struct timespec *ts, struct __pz_desc *td) {
+int __pz_os_futimens(int fd, const struct timespec *ts, void *td) {
     if (ts && __pz_room(td, ts, 0) < 2 * sizeof *ts) __builtin_trap();
     return futimens(fd, ts);
 }
 
 // FTLC returns literals for locale names and UTC, and a fixed table of
-// abbreviations for local time. Keep old pointers valid across calls.
-static struct __pz_desc *__pz_literal(const char *s) {
-    static struct __pz_desc strings[256 + 8];
+// abbreviations for local time. Copy each distinct string into a permanent
+// read-only inline-header object so old pointers stay valid across calls.
+static char *__pz_literal(const char *s) {
+    static struct { const char *orig; struct __pz_header *h; } strings[256 + 8];
     if (!s) return 0;
-    for (int i = 0; i < sizeof strings / sizeof *strings; ++i) {
-        struct __pz_desc *d = &strings[i];
-        if (d->base && d->base != s) continue;
-        d->base = (void *)s;
-        d->size = strlen(s) + 1;
-        return d;
+    for (int i = 0; i < (int)(sizeof strings / sizeof *strings); ++i) {
+        if (strings[i].orig && strings[i].orig != s) continue;
+        strings[i].orig = s;
+        return __pz_dup_ro(s, &strings[i].h);
     }
     __builtin_trap();
 }
 
-char *__pz_os_setlocale(int cat, const char *name, struct __pz_desc *d, struct __pz_desc **result) {
+char *__pz_os_setlocale(int cat, const char *name, void *d, void **result) {
     if (name) __pz_string(d, name);
-    char *s = setlocale(cat, name);
-    *result = __pz_literal(s);
+    char *s = __pz_literal(setlocale(cat, name));
+    *result = s;
     return s;
 }
 
-struct lconv *__pz_os_localeconv(struct __pz_desc **result) {
-    static struct __pz_desc d, *shadow[(sizeof(struct lconv) + 7) / 8];
+struct lconv *__pz_os_localeconv(void **result) {
+    static struct {
+        struct __pz_header h;
+        struct lconv lc;
+    } out;
+    static void *shadow[(sizeof(struct lconv) + 7) / 8];
     struct lconv *lc = localeconv();
     // The first ten members are strings. The rest are single bytes.
     _Static_assert(__builtin_offsetof(struct lconv, int_frac_digits) == 80, "lconv layout");
-    for (int i = 0; i < 10; ++i) shadow[i] = __pz_literal(((char **)lc)[i]);
-    d.base = lc;
-    d.size = sizeof *lc;
-    d.shadow = shadow;
-    *result = &d;
-    return lc;
+    out.lc = *lc;
+    for (int i = 0; i < 10; ++i) {
+        char *copy = __pz_literal(((char **)lc)[i]);
+        ((char **)&out.lc)[i] = copy;
+        shadow[i] = copy;
+    }
+    out.h.upper = &out.lc + 1;
+    out.h.aux = (unsigned long)shadow | PZ_FLAG_GLOBAL | PZ_FLAG_READONLY | PZ_FLAG_GLOB_AUX;
+    *result = &out.lc;
+    return &out.lc;
 }
 
-static unsigned long __pz_zone_slot(struct __pz_desc *d, const struct tm *tm) {
-    unsigned long off = (unsigned long)&tm->tm_zone - (unsigned long)d->base;
+static unsigned long __pz_zone_slot(void *d, const struct tm *tm) {
+    unsigned long off = (unsigned long)&tm->tm_zone - (unsigned long)d;
     if (off % 8) __builtin_trap();
     return off / 8;
 }
 
-static void __pz_export_tm(struct __pz_desc *d, struct tm *out, struct tm *tmp) {
+static void __pz_export_tm(void *d, struct tm *out, struct tm *tmp) {
     unsigned long slot = __pz_zone_slot(d, out);
-    if (!d->shadow && !__pz_shadow(d)) __builtin_trap();
+    struct __pz_header *h = (struct __pz_header *)d - 1;
+    void **shadow = (void **)(h->aux & PZ_ADDR_MASK);
+    if (!shadow) shadow = (void **)(__pz_gc_ensure_aux(__pz_thread_get(), h) & PZ_ADDR_MASK);
+    char *zone = __pz_literal(tmp->tm_zone);
+    tmp->tm_zone = zone;
     __pz_commit(d, out, tmp, sizeof *tmp);
-    d->shadow[slot] = __pz_literal(tmp->tm_zone);
+    if (zone && *__pz_marking_ptr) __pz_gc_store_barrier(__pz_thread_get(), zone);
+    shadow[slot] = zone;
 }
 
 #define PZ_CALENDAR(fn) \
-struct tm *__pz_os_##fn##_r(const long *t, struct tm *out, struct __pz_desc *td, \
-                            struct __pz_desc *d, struct __pz_desc **result) { \
+struct tm *__pz_os_##fn##_r(const long *t, struct tm *out, void *td, \
+                            void *d, void **result) { \
     struct tm tmp = {0}; \
     if (__pz_room(td, t, 0) < sizeof *t) __builtin_trap(); \
     __pz_output(d, out, sizeof tmp); \
@@ -955,13 +1186,13 @@ struct tm *__pz_os_##fn##_r(const long *t, struct tm *out, struct __pz_desc *td,
     *result = d; \
     return out; \
 } \
-struct tm *__pz_os_##fn(const long *t, struct __pz_desc *td, struct __pz_desc **result) { \
-    return __pz_os_##fn##_r(t, &__pz_calendar, td, &__pz_calendar_desc, result); \
+struct tm *__pz_os_##fn(const long *t, void *td, void **result) { \
+    return __pz_os_##fn##_r(t, &__pz_cal.tm, td, &__pz_cal.tm, result); \
 }
 PZ_CALENDAR(localtime)
 PZ_CALENDAR(gmtime)
 
-static long __pz_normalize(struct tm *tm, struct __pz_desc *d, int utc) {
+static long __pz_normalize(struct tm *tm, void *d, int utc) {
     __pz_output(d, tm, sizeof *tm);
     struct tm tmp = *tm;
     // Only export a pointer written by libc, including on overflow.
@@ -970,11 +1201,11 @@ static long __pz_normalize(struct tm *tm, struct __pz_desc *d, int utc) {
     if (tmp.tm_zone) __pz_export_tm(d, tm, &tmp);
     return t;
 }
-long __pz_os_timegm(struct tm *tm, struct __pz_desc *d) { return __pz_normalize(tm, d, 1); }
-long __pz_os_mktime(struct tm *tm, struct __pz_desc *d) { return __pz_normalize(tm, d, 0); }
+long __pz_os_timegm(struct tm *tm, void *d) { return __pz_normalize(tm, d, 1); }
+long __pz_os_mktime(struct tm *tm, void *d) { return __pz_normalize(tm, d, 0); }
 
-char *__pz_os_strptime(const char *s, const char *fmt, struct tm *tm, struct __pz_desc *sd,
-                       struct __pz_desc *fd, struct __pz_desc *d, struct __pz_desc **result) {
+char *__pz_os_strptime(const char *s, const char *fmt, struct tm *tm, void *sd,
+                       void *fd, void *d, void **result) {
     __pz_string(sd, s);
     __pz_string(fd, fmt);
     __pz_output(d, tm, sizeof *tm);
@@ -988,10 +1219,14 @@ char *__pz_os_strptime(const char *s, const char *fmt, struct tm *tm, struct __p
 }
 
 unsigned long __pz_os_strftime(char *out, unsigned long n, const char *fmt, const struct tm *tm,
-                               struct __pz_desc *od, struct __pz_desc *fd, struct __pz_desc *d) {
+                               void *od, void *fd, void *d) {
     __pz_string(fd, fmt);
     if (__pz_room(d, tm, 0) < sizeof *tm) __builtin_trap();
-    if (tm->tm_zone) __pz_string(d->shadow ? d->shadow[__pz_zone_slot(d, tm)] : 0, tm->tm_zone);
+    if (tm->tm_zone) {
+        struct __pz_header *h = (struct __pz_header *)d - 1;
+        void **shadow = (void **)(h->aux & PZ_ADDR_MASK);
+        __pz_string(shadow ? shadow[__pz_zone_slot(d, tm)] : 0, tm->tm_zone);
+    }
     if (!n) return 0;
     __pz_output(od, out, n);
     // The destination might overlap the format or the zone string.
@@ -1068,7 +1303,7 @@ int __pz_os_fork(void) {
     sigset_t mask, old;
     sigfillset(&mask);
     if (sigprocmask(0, &mask, &old)) return -1;
-    int pid = fork();
+    int pid = __pz_gc_fork();
     if (!pid) for (int i = 1; i <= 64; ++i) __pz_pending[i] = 0;
     sigprocmask(2, &old, 0);
     return pid;
@@ -1113,31 +1348,32 @@ unsigned __pz_checked_sleep(unsigned seconds) {
 }
 
 int __pz_os_setvbuf(FILE *fp, char *buf, int mode, unsigned long size,
-                    struct __pz_desc *fd, struct __pz_desc *bd) {
+                    void *fd, void *bd) {
+    (void)fd;
     if ((unsigned long)fp - 1 >= 256) __builtin_trap();
     // FTLC uses the size hint but never retains the caller's buffer.
     if (buf && size && mode == 0) __pz_output(bd, buf, size);
     return setvbuf(fp, buf, mode, size);
 }
 
-void __pz_os_setbuf(FILE *fp, char *buf, struct __pz_desc *fd, struct __pz_desc *bd) {
+void __pz_os_setbuf(FILE *fp, char *buf, void *fd, void *bd) {
     __pz_os_setvbuf(fp, buf, buf ? 0 : 2, 8192, fd, bd);
 }
 
-FILE *__pz_os_tmpfile(struct __pz_desc **result) {
+FILE *__pz_os_tmpfile(void **result) {
     *result = 0;
     return tmpfile();
 }
 
-FILE *__pz_os_fdopen(int fd, const char *mode, struct __pz_desc *md, struct __pz_desc **result) {
+FILE *__pz_os_fdopen(int fd, const char *mode, void *md, void **result) {
     __pz_string(md, mode);
     *result = 0;
     if (fd >= 256) { errno = 24; return 0; }
     return fdopen(fd, mode);
 }
 
-FILE *__pz_os_fopen(const char *path, const char *mode, struct __pz_desc *pd,
-                    struct __pz_desc *md, struct __pz_desc **result) {
+FILE *__pz_os_fopen(const char *path, const char *mode, void *pd,
+                    void *md, void **result) {
     __pz_string(pd, path);
     __pz_string(md, mode);
     *result = 0;
@@ -1148,8 +1384,7 @@ FILE *__pz_os_fopen(const char *path, const char *mode, struct __pz_desc *pd,
 }
 
 FILE *__pz_os_freopen(const char *path, const char *mode, FILE *fp,
-                      struct __pz_desc *pd, struct __pz_desc *md, struct __pz_desc *fd,
-                      struct __pz_desc **result) {
+                      void *pd, void *md, void *fd, void **result) {
     (void)fd;
     if (path) __pz_string(pd, path);
     __pz_string(md, mode);
@@ -1160,7 +1395,7 @@ FILE *__pz_os_freopen(const char *path, const char *mode, FILE *fp,
     return out;
 }
 
-double __pz_os_frexp(double x, int *exp, struct __pz_desc *d) {
+double __pz_os_frexp(double x, int *exp, void *d) {
     int e;
     __pz_output(d, exp, sizeof e);
     double r = frexp(x, &e);
@@ -1168,13 +1403,13 @@ double __pz_os_frexp(double x, int *exp, struct __pz_desc *d) {
     return r;
 }
 
-int __pz_os_system(const char *cmd, struct __pz_desc *d) {
+int __pz_os_system(const char *cmd, void *d) {
     if (cmd) __pz_string(d, cmd);
     return system(cmd);
 }
 
-char *__pz_os_tmpnam(char *buf, struct __pz_desc *d, struct __pz_desc **result) {
-    char tmp[sizeof __pz_tmpnam_buf];
+char *__pz_os_tmpnam(char *buf, void *d, void **result) {
+    char tmp[sizeof __pz_tmpnam.buf];
     if (buf) __pz_output(d, buf, sizeof tmp);
     *result = 0;
     if (!tmpnam(tmp)) return 0;
@@ -1184,13 +1419,13 @@ char *__pz_os_tmpnam(char *buf, struct __pz_desc *d, struct __pz_desc **result) 
         *result = d;
         return buf;
     }
-    __pz_commit(&__pz_tmpnam_desc, __pz_tmpnam_buf, tmp, n);
-    *result = &__pz_tmpnam_desc;
-    return __pz_tmpnam_buf;
+    __pz_commit(__pz_tmpnam.buf, __pz_tmpnam.buf, tmp, n);
+    *result = __pz_tmpnam.buf;
+    return __pz_tmpnam.buf;
 }
 
 unsigned long __pz_file(void *p, unsigned long width, unsigned long count, FILE *fp,
-                        struct __pz_desc *d, int input) {
+                        void *d, int input) {
     if (!width || !count) return 0;
     if (count > __pz_room(d, p, input) / width) __builtin_trap();
     if (!input) return fwrite(p, width, count, fp);
@@ -1206,7 +1441,7 @@ unsigned long __pz_file(void *p, unsigned long width, unsigned long count, FILE 
 _Static_assert(sizeof(struct __ftl_fprint_save) == 32, "update the formatter slot in pizlo.cpp");
 void __pz_begin(struct __ftl_fprint_save *save) { __ftl_fprint_open(save); }
 
-int __pz_finish(struct __ftl_fprint_save *save, char *p, unsigned long n, struct __pz_desc *d) {
+int __pz_finish(struct __ftl_fprint_save *save, char *p, unsigned long n, void *d) {
     __ftl_cap = save->cap;
     unsigned long len = __ftl_slen(&save->t);
     if (n) {
