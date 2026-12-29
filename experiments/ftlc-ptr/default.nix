@@ -1,4 +1,4 @@
-# This build lets FTLC check stack and global accesses before native optimization.
+# This build lets FTLC insert capability checks before native optimization.
 let
   filnix = builtins.getFlake (toString ../..);
   inherit (filnix.packages.x86_64-linux) ftlc;
@@ -12,6 +12,8 @@ ftlc.overrideAttrs {
     export FTLC_NOCACHE=1
     CXX=${ftlc}/bin/ftlc
     cp ${./pizlo.cpp} src/ir/pizlo.cpp
+    cp ${./runtime.c} src/rt/runtime/pizlo.c
+    echo pizlo.c >> src/rt/runtime/order.txt
   '';
   postCheck = ''
     build/ftlc -O3 ${./pointers.c} -o pointers
@@ -50,30 +52,46 @@ ftlc.overrideAttrs {
       local source=$1 fault status
       local -a args=()
       shift
-      FTLC_VERIFY_IR=1 build/ftlc "$opt" --pizlo-stack "$source" -o checked
-      ./checked
+      FTLC_VERIFY_IR=1 build/ftlc "$opt" "''${mode:---pizlo-stack}" "$source" -o checked
+      ./checked < input > output
       for fault in "$@"; do
         args+=(x)
         status=0
-        ./checked "''${args[@]}" || status=$?
+        ./checked "''${args[@]}" < input || status=$?
         if [ "$status" != 132 ]; then
           echo "$source $opt $fault: expected SIGILL, got $status" >&2
           exit 1
         fi
       done
     }
+    printf x > input
     for opt in -O0 -O3; do
       checked ${./stack.c} overflow past-end underflow cast oversized
       checked ${./pointers.c}
       checked ${./objects.c} returned-end returned-before global-end string-end readonly \
         escaped-return escaped-store escaped-copy byte-store partial-copy source-end \
         destination-end cast-store global-escape unaligned overlap argv
+      for flag in --pizlo-stack --pizlo-stress; do
+        mode=$flag checked ${./heap.c} overrun interior-free double-free stack-free forged-free \
+          stack-escape empty freed-alias reused-address
+      done
+      mode=--pizlo-stress checked ${./libc.c} old-realloc interior-realloc unterminated freed-string \
+        read-past read-only write-past compare-right compare-left short-read truncated-slot
+      test "$(cat output)" = atcat
+      checked src/tools/train/hello.c
+      printf 'hello\nworld 42\n' | cmp - output
     done
-    if build/ftlc --pizlo-stack src/tools/train/hello.c -o unsupported 2>error; then
-      echo 'Expected the compiler to reject unchecked libc calls' >&2
-      exit 1
-    fi
-    grep -F 'unsupported Call @puts' error
+    for source in 'unsigned long __pz_budget = 1; int main(void) { return 0; }' \
+      'extern unsigned char *__ftl_cls_map[8192]; int main(void) { __ftl_cls_map[0] = 0; }' \
+      'unsigned long *p = &__pz_budget; int main(void) { return *p; }' \
+      'int main(void) { return __pz_collect(0); }'; do
+      echo "$source" > private.c
+      if build/ftlc --pizlo-stack private.c -o unsupported 2>error; then
+        echo "Expected rejection: $source" >&2
+        exit 1
+      fi
+      grep -E 'reserved runtime data|unsupported static address|unsupported Call' error
+    done
     echo 'static int x; static int *p = (int *)(unsigned long)&x; int main(void) { return *p; }' > cast.c
     build/ftlc cast.c -o native
     if build/ftlc --pizlo-stack cast.c -o unsupported 2>error; then

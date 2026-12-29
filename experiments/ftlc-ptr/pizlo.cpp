@@ -8,12 +8,13 @@ namespace Pizlo {
 
 static bool checked(const Function* f) {
     // FTLC also synthesizes native dispatchers for runtime-only callbacks.
-    return !f->blocks.empty() && (!f->is_runtime || f->user_body) && f->dispatch_arg < 0 && !f->fnptr_thunk;
+    return !f->blocks.empty() && f->dispatch_arg < 0 && !f->fnptr_thunk &&
+           (!f->is_runtime || f->user_body || f->name.starts_with("__pz_checked_"));
 }
 
-// One descriptor per allocation, followed by one capability per eight bytes
-// of payload. Only compiler-generated operations can address these words.
-constexpr i64 base = 0, size = 8, owner = 16, shadow = 24;
+// Match __pz_desc in runtime.c. Stack and global shadows follow the header.
+// A heap shadow can be freed separately while aliases still name the header.
+constexpr i64 base = 0, size = 8, owner = 16, shadow = 24, header = 32;
 
 // Allocate the shadow image before resolving its references. A static list
 // can point back to itself, and an interior pointer still names the descriptor
@@ -22,15 +23,32 @@ struct Images {
     Module& m;
     bool slots;
     Vec<i32> globals, strings;
+    bool stress, heap = false;
+    UnorderedMap<String, Function*> helpers;
+
+    Function* helper(const String& name) {
+        auto it = helpers.find(name);
+        if (it == helpers.end()) fatal("--pizlo-stack: missing runtime helper %s", name.c_str());
+        return it->second;
+    }
+
+    static bool writable(const Global& g) {
+        // FTLC lowers simple printf calls to reads of two output counters.
+        return !g.readonly && !g.runtime_data;
+    }
 
     i32 get(bool literal, i32 index) {
         auto& ids = literal ? strings : globals;
-        if (usize(index) >= ids.size() || (!literal && m.globals[index].tls))
-            fatal("--pizlo-stack: unsupported static address");
+        if (usize(index) >= ids.size()) fatal("--pizlo-stack: invalid static address");
+        if (!literal) {
+            const auto& g = m.globals[index];
+            if (g.tls || (g.runtime_data && g.name != "__ftl_olen" && g.name != "__ftl_oflushed"))
+                fatal("--pizlo-stack: unsupported static address %s", g.name.c_str());
+        }
         if (ids[index] >= 0) return ids[index];
         i32 id = ids[index] = i32(m.globals.size());
         i64 bytes = literal ? m.strings[index].size() + 1 : m.globals[index].size;
-        i64 bytes_needed = shadow + (slots ? (bytes + 7) & ~7LL : 0);
+        i64 bytes_needed = header + (slots ? (bytes + 7) & ~7LL : 0);
         if (bytes_needed > 0x7fffffff) fatal("--pizlo-stack: descriptor too large");
         Global d;
         d.name = ".pizlo." + std::to_string(id);
@@ -38,8 +56,9 @@ struct Images {
         d.size = u32(bytes_needed);
         d.data.resize(d.size, 0);
         std::memcpy(d.data.data() + size, &bytes, sizeof(bytes));
-        d.data[owner] = !literal && !m.globals[index].readonly;
+        d.data[owner] = !literal && writable(m.globals[index]) ? 2 : 0;
         d.relocs.push_back({0, literal ? index : -1, literal ? -1 : index});
+        if (slots) d.relocs.push_back({shadow, -1, id, header});
         m.globals.push_back(std::move(d));
         if (slots && !literal) {
             // Appending a descriptor can move the module's vector of globals.
@@ -48,7 +67,7 @@ struct Images {
                 if (r.offset % 8 || i64(r.offset) + 8 > bytes)
                     fatal("--pizlo-stack: unaligned static pointer");
                 i32 target = get(r.global_index < 0, r.global_index < 0 ? r.string_index : r.global_index);
-                m.globals[id].relocs.push_back({u32(shadow + r.offset), -1, target});
+                m.globals[id].relocs.push_back({u32(header + r.offset), -1, target});
             }
         }
         return id;
@@ -62,6 +81,9 @@ struct Pass {
     Vec<Inst*> joins;
     Block *b, *trap = nullptr;
     Inst *zero, *depth, *result = nullptr, *empty;
+    InstMap<Vec<Inst*>> roots;
+    Inst* frame = nullptr;
+    i64 permanent = 0;
 
     IRBuilder out() { return IRBuilder(f, b); }
     Inst* word(i64 n) { return out().constant(Ty::I64, n); }
@@ -93,6 +115,8 @@ struct Pass {
     // checking the owner of a null pointer that is legal to store or return.
     Inst* descriptor(Inst* c) { return out().select(out().cmp(Op::Ne, c, zero), c, empty); }
     Inst* transfer(Inst* c, Inst* max_depth) {
+        // Heap and global objects may point to each other, never into a stack.
+        max_depth = out().select(out().cmp(Op::Ult, max_depth, word(2)), word(2), max_depth);
         Inst* live = out().cmp(Op::Ule, read(descriptor(c), owner), max_depth);
         return out().select(live, c, zero);
     }
@@ -111,7 +135,7 @@ struct Pass {
         } else if (root->op == Op::GlobalAddr) {
             const Global& g = images.m.globals[root->imm];
             bytes = word(g.size);
-            if (store && g.readonly) writable = out().constant(Ty::I32, 0);
+            if (store && !Images::writable(g)) writable = out().constant(Ty::I32, 0);
         } else {
             Inst* d = descriptor(cap[addr]);
             root = read(d, base);
@@ -145,15 +169,16 @@ struct Pass {
 
     void allocation(Inst* i) {
         i64 bytes = images.slots ? (i->imm + 7) & ~7LL : 0;
-        if (bytes + shadow > 0x7fffffff) fatal("--pizlo-stack: descriptor too large");
-        Inst* d = cap[i] = local(shadow + bytes);
+        if (bytes + header > 0x7fffffff) fatal("--pizlo-stack: descriptor too large");
+        Inst* d = cap[i] = local(header + bytes);
         write(d, base, i);
         write(d, size, word(i->imm));
         write(d, owner, depth);
+        write(d, shadow, bytes ? out().offset(d, header) : zero);
         if (bytes <= 32) {
-            for (i64 k = 0; k < bytes; k += 8) write(d, shadow + k, zero);
+            for (i64 k = 0; k < bytes; k += 8) write(d, header + k, zero);
         } else {
-            words(zero, word(bytes), [&](Inst* pos) { write(bin(Op::Add, d, pos), shadow, zero); });
+            words(zero, word(bytes), [&](Inst* pos) { write(bin(Op::Add, d, pos), header, zero); });
         }
     }
 
@@ -166,21 +191,22 @@ struct Pass {
         Inst* off = check(addr, word(n), store);
         if (i->mem == Ty::Ptr) {
             guard(out().cmp(Op::Eq, bin(Op::And, off, word(7)), zero));
-            Inst* slot = bin(Op::Add, d, off);
-            if (store) write(slot, shadow, transfer(cap[i->ops[1]], read(d, owner)));
-            else cap[i] = read(slot, shadow);
+            Inst* slot = bin(Op::Add, read(d, shadow), off);
+            if (store) write(slot, 0, transfer(cap[i->ops[1]], read(d, owner)));
+            else cap[i] = read(slot);
         } else if (images.slots && store) {
             // A byte store invalidates the entire slot, even if the bytes
             // happen not to change. An unaligned write can span two slots.
+            Inst* slots = read(d, shadow);
             Inst* first = bin(Op::And, off, word(-8));
             if (n <= 8) {
-                write(bin(Op::Add, d, first), shadow, zero);
+                write(bin(Op::Add, slots, first), 0, zero);
                 if (n > 1) {
                     Inst* last = bin(Op::And, out().offset(off, n - 1), word(-8));
-                    write(bin(Op::Add, d, last), shadow, zero);
+                    write(bin(Op::Add, slots, last), 0, zero);
                 }
             } else {
-                words(first, out().offset(off, n), [&](Inst* pos) { write(bin(Op::Add, d, pos), shadow, zero); });
+                words(first, out().offset(off, n), [&](Inst* pos) { write(bin(Op::Add, slots, pos), 0, zero); });
             }
         }
         i->tbaa = 0;
@@ -204,6 +230,8 @@ struct Pass {
         if (images.slots) {
             Inst* end = bin(Op::Add, to, n);
             Inst* limit = read(cap[dst], owner);
+            Inst* dest_slots = read(cap[dst], shadow);
+            Inst* src_slots = fill ? nullptr : read(cap[src], shadow);
             Inst* first = bin(Op::And, to, word(-8));
             Inst* backwards = move ? out().cmp(Op::Ugt, dst, src) : nullptr;
             Inst* last = move ? bin(Op::And, out().offset(end, -1), word(-8)) : nullptr;
@@ -216,17 +244,116 @@ struct Pass {
                     Inst* aligned = out().cmp(Op::Eq, bin(Op::And, source, word(7)), zero);
                     // A partial word may start before the source allocation.
                     // Select a safe address before loading, not afterwards.
-                    Inst* slot = out().offset(bin(Op::Add, cap[src], source), shadow);
+                    Inst* slot = bin(Op::Add, src_slots, source);
                     c = transfer(read(out().select(both(whole, aligned), slot, empty)), limit);
                 }
-                write(bin(Op::Add, cap[dst], pos), shadow, c);
+                write(bin(Op::Add, dest_slots, pos), 0, c);
             });
         }
     }
 
+    // Compute live pointers before splitting blocks. A phi uses each input
+    // only on its own incoming edge, not on every path to the join.
+    void find_roots() {
+        roots.resize(f.next_id);
+        BlockMap<Vec<Inst*>> exits(f);
+        bool changed;
+        do {
+            changed = false;
+            for (usize k = f.blocks.size(); k--;) {
+                Block* block = f.blocks[k];
+                auto live = exits[block];
+                auto add = [](Vec<Inst*>& list, Inst* v) {
+                    if (v->ty != Ty::Ptr || find(list, v) != list.end()) return false;
+                    list.push_back(v);
+                    return true;
+                };
+                for (usize j = block->insts.size(); j--;) {
+                    Inst* i = block->insts[j];
+                    if (auto at = find(live, i); at != live.end()) live.erase(at);
+                    if (i->op == Op::Phi) {
+                        for (usize n = 0; n < i->ops.size(); ++n)
+                            changed |= add(exits[block->preds[n]], i->ops[n]);
+                    } else {
+                        for (Inst* v : i->ops) add(live, v);
+                        if (i->op == Op::Call) roots[i] = live;
+                    }
+                }
+                for (Block* pred : block->preds)
+                    for (Inst* v : live) changed |= add(exits[pred], v);
+            }
+        } while (changed);
+    }
+
+    void publish(Inst* i) {
+        i64 count = permanent;
+        for (Inst* v : roots[i]) write(frame, 16 + 8 * count++, cap[v]);
+        write(frame, 8, word(count));
+        frame->imm = max<i64>(frame->imm, 16 + 8 * count);
+    }
+
     void call(Inst* i) {
         Function* g = i->callee;
+        if (g->is_runtime && !g->user_body) {
+            if (g->name == "strlen" || g->name == "strcmp" || g->name == "puts")
+                i->callee = g = images.helper("__pz_checked_" + g->name);
+            else if (g->name == "__ftl_put_fmt_cstr") i->callee = g = images.helper("__pz_checked_format");
+        }
         if (!checked(g)) {
+            if (g->is_runtime && i->ty == Ty::Ptr &&
+                ((g->name == "malloc" && i->ops.size() == 1) || (g->name == "calloc" && i->ops.size() == 2) ||
+                 (g->name == "realloc" && i->ops.size() == 2 && i->ops[0]->ty == Ty::Ptr))) {
+                publish(i);
+                Inst* ret = local(8);
+                i->callee = images.helper(g->name == "realloc" ? "__pz_realloc" : "__pz_alloc");
+                if (g->name == "realloc") add_operand(i, cap[i->ops[0]]);
+                if (i->ops.size() == 1) add_operand(i, word(1));
+                add_operand(i, frame);
+                add_operand(i, ret);
+                add_operand(i, out().constant(Ty::I32, images.stress));
+                add_operand(i, out().constant(Ty::I32, images.slots));
+                b->append(i);
+                cap[i] = read(ret);
+                return;
+            }
+            if (g->is_runtime && g->name == "free" && i->ops.size() == 1 && i->ops[0]->ty == Ty::Ptr) {
+                i->callee = images.helper("__pz_free");
+                add_operand(i, cap[i->ops[0]]);
+                b->append(i);
+                return;
+            }
+            if (g->is_runtime && g->name == "__ftlc_collect" && i->ops.empty()) {
+                publish(i);
+                i->callee = images.helper("__pz_collect");
+                add_operand(i, frame);
+                b->append(i);
+                return;
+            }
+            if (g->is_runtime && (g->name == "__ftl_put_char" || g->name == "__ftl_put_i32" ||
+                                  g->name == "__ftl_put_i64" || g->name == "putchar")) {
+                b->append(i);
+                return;
+            }
+            if (g->is_runtime && ((g->name == "__ftl_put_str" && i->ops.size() == 2) ||
+                ((g->name == "read" || g->name == "write" || g->name == "memcmp") && i->ops.size() == 3))) {
+                Inst* p = i->ops[i->ops.size() - 2];
+                Inst* n = i->ops.back();
+                if (p->ty != Ty::Ptr || n->ty != Ty::I64) fatal("--pizlo-stack: invalid buffer arguments");
+                Block* work = f.new_block();
+                Block* done = f.new_block();
+                out().branch(out().cmp(Op::Ne, n, zero), work, done);
+                b = work;
+                check(p, n, g->name == "read");
+                if (g->name == "memcmp") check(i->ops[0], n, false);
+                if (g->name == "read") {
+                    i->callee = images.helper("__pz_read");
+                    add_operand(i, cap[p]);
+                }
+                out().branch(nullptr, done);
+                b = done;
+                b->append(i);
+                return;
+            }
             if (g->is_runtime && (g->name == "memcpy" || g->name == "memset" || g->name == "memmove")
                 && i->ops.size() == 3
                 && i->ops[0]->ty == Ty::Ptr && i->ops[2]->ty == Ty::I64
@@ -248,6 +375,10 @@ struct Pass {
         }
         if (g == images.m.main || i->ops.size() != g->params.size())
             fatal("--pizlo-stack: %s: incompatible call to %s", f.name.c_str(), g->name.c_str());
+        if (images.heap) {
+            publish(i);
+            add_operand(i, frame);
+        }
         add_operand(i, out().offset(depth, 1));
         for (usize k = 0; k < g->params.size(); ++k)
             if (g->params[k] == Ty::Ptr) add_operand(i, cap[i->ops[k]]);
@@ -258,6 +389,7 @@ struct Pass {
     }
 
     void run() {
+        if (images.heap) find_roots();
         // Preserve the original argument indices. Only main still receives
         // native arguments; its argv has no authority until startup supplies it.
         usize original = f.blocks.size();
@@ -276,7 +408,8 @@ struct Pass {
                     a->imm = next++;
                     return a;
                 };
-                depth = &f == images.m.main ? word(2) : hidden();
+                Inst* caller = images.heap && &f != images.m.main ? hidden() : zero;
+                depth = &f == images.m.main ? word(3) : hidden();
                 Vec<Inst*> args(f.params.size(), zero);
                 if (&f != images.m.main) {
                     for (usize j = 0; j < f.params.size(); ++j) if (f.params[j] == Ty::Ptr) args[j] = hidden();
@@ -287,6 +420,20 @@ struct Pass {
                     if (i->op == Op::Arg && i->ty == Ty::Ptr) cap[i] = args[i->imm];
                 }
                 for (Inst* i : old) if (i->op == Op::Alloca) allocation(i);
+                if (images.heap) {
+                    frame = local(16);
+                    write(frame, 0, caller);
+                    if (images.slots) {
+                        for (Inst* i : old) if (i->op == Op::Alloca)
+                            write(frame, 16 + 8 * permanent++, cap[i]);
+                        if (&f == images.m.main) for (i32 id : images.globals) if (id >= 0) {
+                            Inst* d = out().make(Op::GlobalAddr, Ty::I64);
+                            d->imm = id;
+                            write(frame, 16 + 8 * permanent++, d);
+                        }
+                    }
+                    frame->imm = 16 + 8 * permanent;
+                }
             }
             for (Inst* i : old) {
                 switch (i->op) {
@@ -332,7 +479,7 @@ struct Pass {
 };
 }
 
-static void pizlo_stack(Module& m) {
+static void pizlo_stack(Module& m, bool stress) {
     // The lowerer's cached load locations point into blocks we split below.
     m.global_uses_ready = false;
     bool slots = false;
@@ -360,13 +507,26 @@ static void pizlo_stack(Module& m) {
         f->deref_params.clear();
     }
     // Keep the typed signatures intact until all callers have been rewritten.
-    Pizlo::Images images{m, slots, Vec<i32>(m.globals.size(), -1), Vec<i32>(m.strings.size(), -1)};
+    Pizlo::Images images{m, slots, Vec<i32>(m.globals.size(), -1), Vec<i32>(m.strings.size(), -1), stress};
+    for (Function* f : m.funcs) {
+        if (f->is_runtime && !f->user_body && f->name.starts_with("__pz_")) images.helpers[f->name] = f;
+        if (Pizlo::checked(f)) {
+            for (Inst* i : insts_of(*f)) {
+                if (i->op == Op::GlobalAddr) images.get(false, i32(i->imm));
+                if (i->op == Op::Call && i->callee->is_runtime) {
+                    const auto& name = i->callee->name;
+                    if (name == "malloc" || name == "calloc" || name == "realloc" || name == "__ftlc_collect")
+                        images.heap = true;
+                }
+            }
+        }
+    }
     for (Function* f : m.funcs)
         if (Pizlo::checked(f)) Pizlo::Pass{images, *f, InstMap<Inst*>(*f)}.run();
 
     for (Function* f : m.funcs) {
         if (Pizlo::checked(f) && f != m.main) {
-            usize extra = 1 + (f->ret_ty == Ty::Ptr);
+            usize extra = 1 + images.heap + (f->ret_ty == Ty::Ptr);
             for (Ty t : f->params) extra += t == Ty::Ptr;
             f->params.resize(f->params.size() + extra, Ty::I64);
         }

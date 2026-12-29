@@ -25,7 +25,15 @@
      X(Br) X(CondBr) X(Switch) X(Ret) X(Unreachable)
  
  enum class Op : u8 {
-@@ -927,6 +929,7 @@
+@@ -817,6 +819,7 @@
+     bool tls = false;
+     bool lazy_guard = false;
+     bool readonly = false;
++    bool runtime_data = false;
+     struct Reloc {
+         u32 offset;
+         i32 string_index;
+@@ -927,6 +930,7 @@
  void print(const Module& m, FILE* out);
  void print(const Function& f, FILE* out);
  void verify(const Function& f);
@@ -58,7 +66,15 @@
  
  static Inst* mark_narrow(Inst* v, const Type* t) {
      if (t->is_integer() && t->size < 4) v->mem = mem_ty(t), v->mem_signed = !t->is_unsigned();
-@@ -621,6 +617,17 @@
+@@ -386,6 +382,7 @@
+         for (Var* g : prog.globals) {
+             Global& gl = mod.globals.emplace_back();
+             gl.name = String(interner().name(g->name));
++            gl.runtime_data = opts.keep_ptr && prog.runtime_data.contains(g);
+             if (!g->cdata().empty()) gl.data = std::move(g->data());
+             gl.size = u32(max<usize>(g->ty->size, gl.data.size()));
+             u32 by_size = gl.size >= 64 ? 64 : gl.size >= 16 ? 16 : 1;
+@@ -621,6 +618,17 @@
      const LowerOptions& opts_;
      LoweredRefs& refs_;
  
@@ -353,6 +369,56 @@
                  if (ty_size(i->mem) == 8) sl[s].wide8 = 1;
                  sl[s].mem = i->mem;
                  sl[s].val = vt;
+--- a/src/front/ast.h
++++ b/src/front/ast.h
+@@ -763,6 +763,7 @@
+ struct Program {
+     Vec<Func*> funcs;
+     Vec<Var*> globals;
++    UnorderedSet<const Var*> runtime_data;
+     Vec<Var*> global_aliases;
+     Vec<Pair<Func*, Var*>> weak_addrs;
+     Vec<Pair<Var*, u32>> section_vars;
+--- a/src/front/parse_decls.cpp
++++ b/src/front/parse_decls.cpp
+@@ -7299,6 +7299,15 @@
+ void Parser::global_var_init(u32 name, Type* ty, DeclSpec& ds, SrcLoc loc) {
+     ConstexprInit cx_init(c_constexpr_init_, !cxx() && ds.is_constexpr);
++    if (parse_setup.pizlo_stack && !in_runtime()) {
++        // Reject definitions before they can overwrite a runtime initializer,
++        // even if no checked function ever takes the variable's address.
++        StringView n = interner().name(name);
++        const Entry* e = lookup(name);
++        if (n.starts_with("__pz_") || n.starts_with("__ftl_") || asm_label(name, loc) ||
++            (var_attrs_ && var_attrs_->alias) || (e && e->rt && e->kind == EntryKind::Var))
++            fatal(loc, "--pizlo-stack: reserved runtime data or unsupported alias '{}'", n);
++    }
+     if (!unit_hidden_vars_.empty() && !lx_.asm_labels.empty() && !asm_label_target(name, loc))
+         if (u32 label = asm_label(name, loc); label && unit_hidden_vars_.contains(label))
+             outer_var(label, 0, ty, ds.is_tls, false, loc);
+     if (const Entry* te = asm_label_target(name, loc))
+@@ -7376,6 +7385,7 @@
+     auto declare_global = [&] {
+         Var* g = new_var(name, ty);
+         g->loc = loc;
++        if (parse_setup.pizlo_stack && in_runtime()) prog_.runtime_data.insert(g);
+         g->global = true;
+         g->tls = ds.is_tls;
+         g->is_const = cxx() ? decl_const(ty, ds) : c_const;
+--- a/src/front/parser.cpp
++++ b/src/front/parser.cpp
+@@ -94,6 +94,11 @@
+             prog_.globals.erase(it), prog_.globals.push_back(g);
+     if (diag_errors()) diag_finish();
+     prog_.roots.push_back(rt(HookId::rt_exit));
++    if (parse_setup.pizlo_stack)
++        for (const char* f : {"__pz_alloc", "__pz_free", "__pz_collect", "__pz_realloc", "__pz_read",
++                              "__pz_checked_strlen", "__pz_checked_strcmp", "__pz_checked_puts",
++                              "__pz_checked_format"})
++            prog_.roots.push_back(rt(f));
+     if (!target_start_hook.empty() && runtime_func(target_start_hook))
+         prog_.roots.push_back(rt(target_start_hook));
+     if (profiling)
 --- a/src/front/parser.h
 +++ b/src/front/parser.h
 @@ -20,6 +20,8 @@
@@ -390,21 +456,23 @@
          }
 --- a/src/driver/main.cpp
 +++ b/src/driver/main.cpp
-@@ -275,6 +275,8 @@
+@@ -275,6 +275,9 @@
      bool dep_phony = false;
      u8 strict_ansi = 0;
      bool emit_ir = false;
 +    bool emit_ptr_ir = false;
 +    bool pizlo_stack = false;
++    bool pizlo_stress = false;
      bool time_phases = false;
      bool time_json = false;
      bool strict_std = false;
-@@ -1104,6 +1106,8 @@
+@@ -1104,6 +1107,9 @@
              else if (l == "assembler-with-cpp") o.lang = Options::Lang::AsmCpp;
              else option_error("'-x %s': expected c, c++, assembler or assembler-with-cpp", l.c_str());
          } else if (a == "--emit-ir") o.emit_ir = true;
 +        else if (a == "--emit-ptr-ir") o.emit_ptr_ir = o.emit_ir = true;
 +        else if (a == "--pizlo-stack") o.pizlo_stack = true;
++        else if (a == "--pizlo-stress") o.pizlo_stack = o.pizlo_stress = true;
          else if (a.starts_with("-I") && (a.size() > 2 || i + 1 < argc))
              o.include_dirs.push_back(a.size() > 2 ? a.substr(2) : String(argv[++i]));
          else if (a.starts_with("--embed-dir=") || a.starts_with("--embed-directory=")
@@ -436,7 +504,7 @@
      IR::Module mod = IR::lower(prog, lo);
 +    if (opt.pizlo_stack) {
 +        if (opt.emit_ptr_ir) fatal("--pizlo-stack: use --emit-ir to inspect the instrumented program");
-+        IR::pizlo_stack(mod);
++        IR::pizlo_stack(mod, opt.pizlo_stress);
 +    }
 +    if (opt.emit_ptr_ir) {
 +        for (IR::Function* f : mod.funcs) {

@@ -1,7 +1,7 @@
 # Pointer types and capability checks in FTLC
 
-With `--pizlo-stack`, FTLC checks accesses to stack objects, globals and
-string literals. The pass adds checks and a private calling convention to
+With `--pizlo-stack`, FTLC checks accesses to stack and heap objects,
+globals and string literals. The pass adds checks and a private calling convention to
 FTLC's own IR before native optimization. It uses neither Nanofil nor the
 [direct Fil-C emitter](../ftlc-nanofil/README.md). It cannot exchange
 checked pointers with Fil-C binaries and does not provide full memory safety.
@@ -88,8 +88,9 @@ promotion. It has no equivalent of the checked address or call target yet.
 
 ## How a pointer crosses a call
 
-The caller passes the original arguments, then the callee's stack depth,
-then one capability per pointer argument in parameter order. A function that
+The caller passes the original arguments, a link to its collection roots
+if the program uses the heap, the callee's stack depth and one capability
+per pointer argument in parameter order. A function that
 returns a pointer returns the address as usual and writes its capability to
 a slot supplied as the last argument. FTLC still uses its own register
 allocator and stack argument handling. The pass disables register packing
@@ -116,11 +117,55 @@ Only complete slots aligned relative to both allocations carry capabilities.
 overlap. `memset` clears the affected slots. A zero-length operation leaves
 the shadow alone.
 
-## What still needs a runtime
+## How collection works
+
+The [runtime](runtime.c) uses FTLC's allocator for `malloc` and `calloc`.
+Both return zeroed bytes. `free` checks the original allocation address,
+revokes the bounds and releases both the payload and its shadow. Old
+aliases keep the descriptor alive, even after the allocator gives those
+bytes to another object.
+
+The pass works backwards from each pointer use to find which capabilities
+must survive a call. At a branch, it follows each phi input along its own
+edge. The caller puts these capabilities in a frame that the callee can
+read. The frame also lists local objects with shadows, and `main` lists
+the globals. Unused local slots can keep objects alive until return.
+
+The collector pauses the only thread, follows the shadow pointers and
+returns unmarked objects to the allocator. It never moves a live object.
+The normal mode collects when an allocation exceeds the remaining budget.
+`--pizlo-stress` collects before every valid allocation. The
+[heap example](heap.c) also calls `__ftlc_collect()` to count how many
+payload bytes the sweep reclaimed. Its last fault case uses an old alias
+after confirming that the new object has exactly the same address.
+
+```sh
+"$cc" -O3 --pizlo-stress "$exp/heap.c" -o heap
+./heap
+(ulimit -c 0; ./heap a b c d e f g h i)
+```
+
+## Where the checks stop
+
+FTLC instruments the scalar bodies of `strlen`, `strcmp`, `puts` and the
+string output helper just like application code. This covers simple
+`printf` calls that FTLC lowers to string, character and signed integer
+output. The pass rejects a call that still needs the general formatter.
+
+The [libc example](libc.c) grows an array of pointers with `realloc`.
+The new object inherits only complete shadow slots. If allocation fails,
+the old object stays live. A successful `read` clears the slots the kernel
+actually wrote, even for a short read. The pass checks the entire requested
+range before `read`, `write` or `memcmp` can touch the buffer.
+
+```sh
+"$cc" -O3 --pizlo-stress "$exp/libc.c" -o example
+printf x | ./example
+```
 
 `main` keeps its native signature, so `argv` arrives without a capability.
-The pass leaves FTLC's runtime uninstrumented and rejects other runtime calls,
-including allocation and I/O. It also rejects native callbacks, `setjmp`, raw
-system calls and thread-local addresses. It checks allocation bounds rather
-than field bounds and traps on unaligned pointer slots. There is no heap,
-garbage collector or protocol for concurrent pointer updates in this mode.
+The allocator, collector and native I/O routines are trusted. The pass
+rejects other runtime calls, native callbacks, `setjmp`, raw system calls
+and thread-local addresses. It checks allocation bounds rather
+than field bounds and traps on unaligned pointer slots. This mode does
+not support concurrent pointer updates.
