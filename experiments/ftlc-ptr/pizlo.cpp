@@ -33,6 +33,7 @@ static bool checked(const Function* f) {
             f->name == "putchar_unlocked" || f->name == "fflush_unlocked" || f->name == "clearerr_unlocked" ||
             f->name == "ferror_unlocked" || f->name == "feof_unlocked" || f->name == "fileno_unlocked" ||
             f->name == "fread_unlocked" || f->name == "fwrite_unlocked" || f->name == "getchar_unlocked" ||
+            f->name == "strxfrm" || f->name == "killpg" ||
             f->name.starts_with("posix_spawn_file_actions_") || f->name == "__ftl_spawn_add" ||
             f->name == "FD_ZERO" || f->name == "FD_SET" || f->name == "FD_CLR" || f->name == "FD_ISSET" ||
             // C++ prelude methods share the caller's checked ABI. Only the
@@ -1132,6 +1133,8 @@ struct Pass {
             // means the first parameter is the destination, except for printf.
             if (g->is_runtime && (g->name == "__ftl_ld_bits" || g->name == "__ftl_ld_from_u64" ||
                 g->name == "__ftl_ld_from_i64" || g->name == "__ftl_ld_from_f64" ||
+                g->name == "__ftl_ld_add" || g->name == "__ftl_ld_sub" || g->name == "__ftl_ld_mul" ||
+                g->name == "__ftl_ld_neg" || g->name == "__ftl_ld_to_i64" || g->name == "__ftl_ld_to_u64" ||
                 g->name == "__ftl_ld_div" || g->name == "__ftl_ld_cmp" || g->name == "__ftl_ld_cmps" ||
                 g->name == "__ftl_ld_to_f64" || g->name == "__ftl_put_fmt_ld" ||
                 g->name == "__ftl_u128_from" || g->name == "__ftl_u128_mul" ||
@@ -1294,15 +1297,17 @@ struct Pass {
                 g->name == "__ftl_put_fmt_ptr" || g->name == "__ftl_put_fmt_char" || g->name == "__ftl_put_fmt_hexf" ||
                 g->name == "__ftl_pad" || g->name == "close" || g->name == "lseek" || g->name == "isatty" ||
                 g->name == "tcflow" || g->name == "tcflush" ||
-                g->name == "setpgid" || g->name == "tcsetpgrp" ||
+                g->name == "setpgid" || g->name == "tcsetpgrp" || g->name == "tcgetpgrp" ||
+                g->name == "msgget" || g->name == "semget" || g->name == "endprotoent" || g->name == "endservent" ||
                 g->name == "socket" || g->name == "listen" || g->name == "shutdown" ||
                 g->name == "__builtin_unreachable" || g->name == "_exit" || g->name == "getpid" || g->name == "getppid" ||
                 g->name == "getuid" || g->name == "geteuid" || g->name == "getgid" || g->name == "getegid" ||
                 g->name == "seteuid" || g->name == "setegid" ||
                 g->name == "setreuid" || g->name == "setregid" || g->name == "setuid" || g->name == "setgid" ||
                 g->name == "getpgid" || g->name == "setpgrp" ||
-                g->name == "dup" || g->name == "dup2" || g->name == "umask" || g->name == "S_ISDIR" ||
-                g->name == "S_ISLNK" || g->name == "alarm" || g->name == "setpriority" ||
+                g->name == "dup" || g->name == "dup2" || g->name == "dup3" || g->name == "umask" || g->name == "S_ISDIR" ||
+                g->name == "S_ISLNK" || g->name == "alarm" || g->name == "setpriority" || g->name == "getpriority" ||
+                g->name == "major" || g->name == "minor" || g->name == "bswap_32" || g->name == "bswap_64" ||
                 g->name == "__ftl_flush" || g->name == "__ftl_flush_synced" || g->name == "__ftl_cap_level" ||
                 g->name == "__ftl_before_stderr" ||
                 g->name == "__ftl_pure_virtual" || g->name == "__ftl_out_of_memory" || g->name == "__ftl_endl_lazy" ||

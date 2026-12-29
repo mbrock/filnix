@@ -350,7 +350,7 @@ index 54d8572..df339eb 100644
 +                                 "setsockopt", "getsockopt", "send", "recv", "sendto", "recvfrom", "__pz_poll", "select",
 +                                 "__pz_lookup", "__ftl_find_service", "getnameinfo", "gai_strerror", "inet_pton", "inet_ntop", "inet_aton",
 +                                 "__ftl_osb_take", "__ftl_ovf",
-+                                 "fstatat", "faccessat", "unlinkat", "linkat", "symlinkat", "creat", "mkstemp",
++                                 "fstatat", "faccessat", "unlinkat", "linkat", "symlinkat", "creat", "mkstemp", "mkostemp",
 +                                 "mkdtemp", "tmpfile", "open", "fcntl", "ioctl", "prctl", "mbrtowc", "mbrlen", "__ftl_assert_fail",
 +                                 "unlink", "rmdir", "chdir", "chmod", "access", "link", "symlink", "rename", "truncate", "renameat",
 +                                 "readlink", "realpath", "getcwd", "getenv", "setenv", "unsetenv", "pipe", "pipe2", "wait", "waitpid",

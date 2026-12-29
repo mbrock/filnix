@@ -1572,24 +1572,28 @@ int __pz_os_symlinkat(const char *a, int fd, const char *b, void *ad, void *bd) 
     return status;
 }
 
-static int __pz_temp(char *path, void *d, int dir) {
+static int __pz_temp(char *path, void *d, int dir, int flags) {
     char *s = __pz_text(d, path);
     unsigned long n = strlen(s);
     __pz_output(d, path, n + 1);
     int temp = n >= 6 && !strcmp(s + n - 6, "XXXXXX");
-    int status = __ftl_mktemp(s, dir, 0);
+    int status = __ftl_mktemp(s, dir, flags);
     // Even a failed attempt can replace the six trailing Xs.
     if (temp) __pz_commit(d, path + n - 6, s + n - 6, 6);
     free(s);
     return status;
 }
 
+int __pz_os_mkostemp(char *path, int flags, void *d) {
+    return __pz_temp(path, d, 0, flags);
+}
+
 int __pz_os_mkstemp(char *path, void *d) {
-    return __pz_temp(path, d, 0);
+    return __pz_temp(path, d, 0, 0);
 }
 
 char *__pz_os_mkdtemp(char *path, void *d, void **result) {
-    int status = __pz_temp(path, d, 1);
+    int status = __pz_temp(path, d, 1, 0);
     *result = status ? 0 : d;
     return status ? 0 : path;
 }
