@@ -70,7 +70,8 @@ Definition callee md n sig args result :=
   | Some (Defined g) => match Abi.public_object g,Abi.lower_function sy g with
     | Some (FastAndGeneric tag _ _ _),Some pl => match allocated_context sy g pl with
       | Some rc => no_local_objects g && Z.eqb tag sig && same_classes (map fst (fn_params g)) (map arg_class args) &&
-          same_return (fn_ret g) result && String.eqb (impl_symbol (pl_sig pl) (cx_name (rc_cx rc))) (impl_symbol sig (name_text n))
+          (same_return (fn_ret g) result || (same_return (fn_ret g) (RClass L) && same_return result (RClass W))) &&
+          String.eqb (impl_symbol (pl_sig pl) (cx_name (rc_cx rc))) (impl_symbol sig (name_text n))
       | _ => false end
     | _,_ => false end
   | _ => false end.
@@ -92,7 +93,8 @@ Lemma callee_spec os md ge n sig args result :
     (Gimso.local_value md n -> SelectRuntime.local_fast md n g sig) /\
     fn_name g = n /\ find_fn ge n = Some (Defined g) /\ setjmp_func g = false /\ local_objects g = [] /\
     Abi.lower_function (Abi.module_symbols md) g = Some pl /\ allocated_context (Abi.module_symbols md) g pl = Some rc /\
-    map fst (fn_params g) = map arg_class args /\ fn_ret g = result /\ In x (items md) /\ listing os i g pl rc /\
+    map fst (fn_params g) = map arg_class args /\ (fn_ret g = result \/ (fn_ret g = RClass L /\ result = RClass W)) /\
+    In x (items md) /\ listing os i g pl rc /\
     label_pc (output_lines os) (impl_symbol sig (name_text n)) = Some (start os x) /\ cuts os md (start os x) = true.
 Proof.
   intros Env Built Unique Test. unfold callee in Test. apply andb_true_iff in Test as [Ok Test].
@@ -108,7 +110,9 @@ Proof.
   rewrite Lower in L. injection L as <-. rewrite Alloc in A. injection A as <-.
   exists g,pl,rc,i. intros x. split; [intro Local; split; [exact Local|split; [exact Find|now exists need,ws,res]]|].
   split; [exact Name|]. split; [unfold find_fn; now rewrite Env,Find|]. split; [exact Simple|]. split; [unfold no_local_objects in Empty; now destruct (local_objects g)|].
-  split; [exact Lower|]. split; [exact Alloc|]. split; [now apply same_classes_eq|]. split; [now apply same_return_eq|].
+  split; [exact Lower|]. split; [exact Alloc|]. split; [now apply same_classes_eq|]. split.
+  { apply orb_true_iff in Ret as [Eq|Both]; [left; now apply same_return_eq|].
+    apply andb_true_iff in Both as [Src Dst]. right. split; now apply same_return_eq. }
   assert (X : In x (items md)).
   { apply item_origin. exists i,g,pl,rc. split; [exact AtFn|]. split; [exact Simple|]. split; [exact Lower|].
     split; [exact Alloc|now left]. }

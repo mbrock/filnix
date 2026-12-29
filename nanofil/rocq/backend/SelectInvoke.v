@@ -33,7 +33,9 @@ Lemma save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume
   let pd := mkPending (SelectResult.result_binding rc d) None in
   let pm := lo_place lo f in
   backed c u -> call_machine inner = entry -> borrowed c inner ->
-  (stack outer + 8 <= tls entry \/ tls entry + 24 <= stack entry) -> fn_ret (call_function inner) = SelectResult.result_type rc d ->
+  (stack outer + 8 <= tls entry \/ tls entry + 24 <= stack entry) ->
+  (fn_ret (call_function inner) = SelectResult.result_type rc d \/
+    (fn_ret (call_function inner) = RClass L /\ SelectResult.result_type rc d = RClass W)) ->
   active_frame w md os a c s (mkLConfig (mkLFrame f st [] None pt) cs m fuel) u ->
   suspended md outer cs s u ls rc entry entry -> rc_framed rc = true -> frame_link rc s <> 0 ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
@@ -84,7 +86,8 @@ Lemma push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt tar
   (forall p, stack s <= p -> bytes entry p = bytes u p) ->
   (stack outer + 8 <= tls entry \/ tls entry + 24 <= stack entry) ->
   limit s - stack_slack + 8 <= stack entry -> stack entry mod 16 = 8 ->
-  fn_ret g = SelectResult.result_type rc d -> List.length xs = List.length (fn_params g) ->
+  (fn_ret g = SelectResult.result_type rc d \/ (fn_ret g = RClass L /\ SelectResult.result_type rc d = RClass W)) ->
+  List.length xs = List.length (fn_params g) ->
   borrowed c inner -> (forall i, In (LocStack i) (inputs g) -> 0 <= i) ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 8 <= stack entry) ->
   packet_at g xs (SelectWire.direct_args md g) entry ->
@@ -165,7 +168,8 @@ Lemma pushed_call c s u f st b lead rest j cs m fuel pl rc d call args xs zs g f
   packed rc s u (view pm st)
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     args xs zs -> (List.length zs <= List.length bank)%nat ->
-  fn_ret g = SelectResult.result_type rc d -> map fst (fn_params g) = map arg_class args -> fn_blocks g = first::bs -> variadic_func g = false ->
+  (fn_ret g = SelectResult.result_type rc d \/ (fn_ret g = RClass L /\ SelectResult.result_type rc d = RClass W)) ->
+  map fst (fn_params g) = map arg_class args -> fn_blocks g = first::bs -> variadic_func g = false ->
   (forall n k, In (k,n) (fn_params g) -> In (P,n) (fn_params g) -> k = P) ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 24 <= limit outer) ->
   (forall entry, packet g xs entry -> loaded (lo_place lo g) (bindings g xs) (init entry)) ->
@@ -358,7 +362,7 @@ Proof.
   { unfold inputs,typed_locations. rewrite (SelectMixed.mixed_classes _ _ _ _ _ _ _ _ _ Given Params). exact Indices. }
   pose proof (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))) as EntryLimit. fold outer in EntryLimit.
   refine (push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt target g xs Ready Back Neg State
-    (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(fold outer; lia) ltac:(lia) Align' Ret Size _ _ _ Args
+    (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(fold outer; lia) ltac:(lia) Align' (or_introl Ret) Size _ _ _ Args
     Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Result Resume _ Site Address _ _).
   - right. intros i At. specialize (Slots i At). cbn [call_machine]. fold outer. lia.
   - intros i At. exact (proj1 (Slots i At)).

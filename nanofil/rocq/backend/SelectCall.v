@@ -370,9 +370,9 @@ Qed.
     The caller cannot use the callee's local objects after it returns.
     The caller gets its old values back except where the call can
     overwrite a register or write its result. *)
-Lemma bind_result ge sy f st locals b src caller cs m m' fuel d k x y v st' :
+Lemma bind_result ge sy f st locals b src caller cs m m' fuel d source k x y v st' :
   let lo := allocated_layout sy in let pm := lo_place lo (lf_fn caller) in
-  fn_ret f = RClass k -> value_x ge (view (lo_place lo f) st) k src = Some x ->
+  fn_ret f = RClass source -> value_x ge (view (lo_place lo f) st) source src = Some x ->
   invalidate_locals locals m = Some m' -> word_at_class k x = Some y ->
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
   read_temp pm st' d k = Some y ->
@@ -498,7 +498,7 @@ Definition pending_register (post : machine -> Prop) rc d v :=
   get_reg S64 RAX v = 0 /\ exists r, nm_find d (rc_reg rc) = Some r /\
     forall h, post (set_reg S64 (home_register r) x (tested h v)).
 
-Theorem bind_register md ge v parent pl rc
+Theorem bind_register md ge v parent pl rc source
     f st locals b src lf cs m m' fuel d r :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let pm := lo_place lo (lf_fn lf) in
   let half := temp_is_w rc d in let k := if half then W else L in
@@ -507,7 +507,7 @@ Theorem bind_register md ge v parent pl rc
   Abi.lower_function sy (lf_fn lf) = Some pl ->
   allocated_context sy (lf_fn lf) pl = Some rc ->
   body pm rc parent (refresh (lf_store lf) v) v ->
-  fn_ret f = RClass k -> value_x ge (view (lo_place lo f) st) k src = Some (WInt (get_reg S64 RDX v)) ->
+  fn_ret f = RClass source -> value_x ge (view (lo_place lo f) st) source src = Some (WInt (get_reg S64 RDX v)) ->
   invalidate_locals locals m = Some m' -> get_reg S64 RAX v = 0 ->
   nm_find d (rc_reg rc) = Some r -> pm_home pm d = HReg r ->
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
@@ -643,7 +643,7 @@ Qed.
 (** The callee restores the caller's physical homes before binding
     the result register. The retained state accounts for heap effects. *)
 Theorem return_register {result : FileCall.exit_contract} md outer {rt code} (a : addresses rt code) c ge pc resume f st locals b src first
-    lf cs m m' fuel rc u links x pl caller d r parent before rest :
+    lf cs m m' fuel rc u links x pl caller d r parent before rest (source : bool) :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
   let pm := lo_place lo (lf_fn lf) in let half := temp_is_w caller d in let k := if half then W else L in
   let pd := mkPending (CResult d k) None in
@@ -651,7 +651,7 @@ Theorem return_register {result : FileCall.exit_contract} md outer {rt code} (a 
   chain md (call_machine outer) ((lf,pd)::cs) s u links -> frame rc s u -> exit_area rc s u ->
   suspended md (call_machine outer) cs parent before rest caller s s -> body pm caller parent (lf_store lf) before ->
   (stack (call_machine outer) + 8 <= tls s \/ tls s + 24 <= stack s) ->
-  fn_ret f = RClass k -> input_word half rc s u (view (lo_place lo f) st) src x ->
+  fn_ret f = RClass (if source then W else L) -> input_word source rc s u (view (lo_place lo f) st) src x ->
   (resume < List.length code)%nat -> caller_pc s = address_of a resume ->
   0 <= packet_bytes c -> stack s + 8 + packet_bytes c = get_reg S64 RBP s - depth caller ->
   Abi.lower_function sy (lf_fn lf) = Some pl -> allocated_context sy (lf_fn lf) pl = Some caller ->
@@ -664,18 +664,18 @@ Theorem return_register {result : FileCall.exit_contract} md outer {rt code} (a 
     mapped v = mapped u /\ private_change (call_machine outer) u v /\
     (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) /\
     forall h, pending_register (active md parent next) caller d (released (packet_bytes c) h v))
-    (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers))) pc
+    (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass (if source then W else L)) src Plan.Registers))) pc
     first u.
 Proof.
   intros sy lo s pm half k pd Skip Chain Frame Area Suspended State Apart Ret Input Bound Address Pos Stack Plan Ctx Free Dest Home
     Member Unique Saved.
-  eapply return_scalar with (half:=half); [exact Skip|exact Frame|exact Area|exact Input|exact Bound|exact Address|].
+  eapply return_scalar with (half:=source); [exact Skip|exact Frame|exact Area|exact Input|exact Bound|exact Address|].
   intros v (Bytes & Map & Clear & Value & SP & BP & Top & Regs).
   fold s in Bytes.
   pose proof (released_body md (call_machine outer) lf cs s v parent rest pl caller before (packet_bytes c) (fun _ => false)
     Suspended ltac:(intros p Range; rewrite Bytes by lia; exact (suspended_stack _ _ _ _ _ _ _ _ Chain p Range))
     Plan Ctx State BP Top Regs SP Pos Stack) as Body.
-  destruct (bind_register md ge _ parent pl caller f st locals b src lf cs m m' fuel d r
+  destruct (bind_register md ge _ parent pl caller _ f st locals b src lf cs m m' fuel d r
     Plan Ctx Body Ret ltac:(rewrite released_reg by discriminate; exact Value) Free
     ltac:(rewrite released_reg by discriminate; exact Clear) Dest Home Member Unique Saved) as (st' & Step & Pending).
   eexists. split; [apply rt_step; exact Step|]. split; [reflexivity|]. split; [exists st'; auto|].

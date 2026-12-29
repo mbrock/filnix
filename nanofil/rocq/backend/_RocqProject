@@ -1313,6 +1313,7 @@ SelectDynamicReject.v
 SelectDynamicTarget.v
 SelectDynamicWindow.v
 SelectDynamicExample.v
+SelectNarrowExample.v
 SelectTrack.v
 SelectReleaseLocals.v
 SelectEndLocals.v

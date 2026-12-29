@@ -155,7 +155,7 @@ Proof.
   assert (Read : read_temp pm out d P = Some (WPtr (mkPtr addr cap))).
   { unfold read_temp. rewrite Home,Low,Cell,Lower,Word by discriminate. reflexivity. }
   exists out. split.
-  - refine (bind_result ge sy f st [] b src lf cs m m fuel d P _ _ v out Ret Value eq_refl eq_refl Member Only Read _).
+  - refine (bind_result ge sy f st [] b src lf cs m m fuel d P P _ _ v out Ret Value eq_refl eq_refl Member Only Read _).
     intros h Free. unfold occupies in Free. fold lo pm in Free. rewrite Home,Low in Free. rewrite Lower,Addr by tauto. reflexivity.
   - split; [exact Read|]. intro h. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
     refine (spill pm rc parent mid _ out off (get_reg S64 RCX v)
@@ -168,14 +168,14 @@ Qed.
 (** The caller writes all of RDX even for a narrow integer. In that
     case the located cell records only the low 32 bits, exactly the
     part that the next integer instruction reads. *)
-Lemma bind_spilled md ge v parent pl rc f st b src lf cs m fuel d e :
+Lemma bind_spilled md ge v parent pl rc f st b src lf cs m fuel d e source :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let pm := lo_place lo (lf_fn lf) in
   let half := temp_is_w rc d in let k := if half then W else L in
   let l := mkLConfig (mkLFrame f st [] None (Exec b [] (JRet src)))
     ((lf,mkPending (CResult d k) None)::cs) m fuel in
   Abi.lower_function sy (lf_fn lf) = Some pl -> allocated_context sy (lf_fn lf) pl = Some rc ->
-  body pm rc parent (refresh (lf_store lf) v) v -> fn_ret f = RClass k ->
-  value_x ge (view (lo_place lo f) st) k src = Some (WInt (get_reg S64 RDX v)) ->
+  body pm rc parent (refresh (lf_store lf) v) v -> fn_ret f = RClass source ->
+  value_x ge (view (lo_place lo f) st) source src = Some (WInt (get_reg S64 RDX v)) ->
   pm_home pm d = HSlot e -> slot_ok rc parent v e ->
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
   exists out, let next := mkLConfig (with_store lf out) cs m fuel in
@@ -186,7 +186,7 @@ Proof.
   set (x := get_reg (width half) RDX v).
   destruct (replace_cell (refresh (lf_store lf) v) (HSlot e) (integer_cell k x)) as (out & Other & Cell).
   exists out. split.
-  - refine (bind_result ge sy f st [] b src lf cs m m fuel d k _ (WInt x) v out Ret Value eq_refl _ Member Only _ _).
+  - refine (bind_result ge sy f st [] b src lf cs m m fuel d source k _ (WInt x) v out Ret Value eq_refl _ Member Only _ _).
     + transitivity (Some (WInt (wrap (width half) (get_reg S64 RDX v)))); [unfold k; destruct half; reflexivity|].
       unfold x,get_reg. now rewrite wrap_narrower by (destruct half; cbn; lia).
     + change (read_temp pm out d k = Some (WInt x)). unfold k. destruct half; unfold read_temp; now rewrite Home,Cell.
@@ -220,7 +220,7 @@ Proof.
   assert (Read : read_temp pm out d P = Some (WPtr (mkPtr addr cap))).
   { unfold read_temp. rewrite Home,Low,Cell,Lower,Word by congruence. reflexivity. }
   exists out. split.
-  - refine (bind_result ge sy f st [] b src lf cs m m fuel d P _ _ v out Ret Value eq_refl eq_refl Member Only Read _).
+  - refine (bind_result ge sy f st [] b src lf cs m m fuel d P P _ _ v out Ret Value eq_refl eq_refl Member Only Read _).
     intros h Free. unfold occupies in Free. fold lo pm in Free. rewrite Home,Low in Free. rewrite Lower,Addr by tauto. reflexivity.
   - split; [exact Read|]. intro h. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
     refine (spill pm rc parent mid _ out off (get_reg S64 RCX v)

@@ -268,7 +268,8 @@ Fixpoint returns_to c s f cs := match cs with
   | (lf,pd)::rest => (exists inner caller d resume,
       s = call_machine inner /\ borrowed c inner /\
       (stack (call_machine c) + 8 <= tls s \/ tls s + 24 <= stack s)%Z /\
-      pd = mkPending (SelectResult.result_binding caller d) None /\ fn_ret f = SelectResult.result_type caller d /\
+      pd = mkPending (SelectResult.result_binding caller d) None /\
+      (fn_ret f = SelectResult.result_type caller d \/ (fn_ret f = RClass L /\ SelectResult.result_type caller d = RClass W)) /\
       (forall m fuel, saved_continuation inner lf rest m fuel caller d resume) /\
       exists parent before ls,
         suspended md (call_machine c) rest parent before ls caller s s /\
@@ -822,18 +823,17 @@ Theorem nested_return (LocalExit : SelectCall.local_exit result) c inner pc u re
   callers_linked w (call_machine c) s u -> SelectRuntime.word_at u (tls s) = limit s ->
   chain md (call_machine c) ((lf,pd)::cs) s u links -> borrowed c inner ->
   frame rc s u -> exit_area rc s u -> (stack (call_machine c) + 8 <= tls s \/ tls s + 24 <= stack s)%Z ->
-  fn_ret f = destination_type caller d ->
   (match d with
-   | Some n => exists src x, jump = JRet src /\ op = PReturnValue (destination_type caller d) src Plan.Registers /\
-       input_word (temp_is_w caller n) rc s u (view (lo_place lo f) st) src x
-   | None => jump = JRetVoid /\ op = PReturnVoid Plan.Registers end) -> lines <> [] ->
+   | Some _ => exists (half : bool) src x, jump = JRet src /\ op = PReturnValue (RClass (if half then W else L)) src Plan.Registers /\
+       fn_ret f = RClass (if half then W else L) /\ input_word half rc s u (view (lo_place lo f) st) src x
+   | None => jump = JRetVoid /\ op = PReturnVoid Plan.Registers /\ fn_ret f = RVoid end) -> lines <> [] ->
   Amd64LoopGuard.placed_at (output_lines outputs) pc lines ->
   (forall j, pc < j < pc + List.length lines -> cuts outputs md j = false) ->
   segment FileCall.owned result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
 Proof.
   intros s pd fr l ret lines Valid Plain Keep Env Local Ready External Origin Path Replay Map Roots Parents Slots Free
     (Objects & Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & Result)
-    Control (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Borrow Frame Area Apart Ret Input Nonempty Here Interior.
+    Control (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Borrow Frame Area Apart Input Nonempty Here Interior.
   destruct (here _ _ _ _ Old) as (p & q & P & Q & Body). cbn [lc_frame lf_fn] in P,Q.
   rewrite Plan in P. injection P as <-. rewrite Ctx in Q. injection Q as <-.
   pose proof (local_run _ _ _ _ _ Local) as Skip.
@@ -846,11 +846,11 @@ Proof.
     (forall p, (p < tls s + 16 \/ tls s + 24 <= p)%Z -> bytes v p = bytes u p) /\
     scalar_returned c parent next caller d (packet_bytes inner) v) lines pc l u).
   { destruct d as [d|].
-    - destruct Input as (src & x & -> & -> & Word). destruct Result as (Member & Only & [(r & Dest & Home & Saved)|(e & Dest & At & Home)]).
+    - destruct Input as (half & src & x & -> & -> & Ret & Word). destruct Result as (Member & Only & [(r & Dest & Home & Saved)|(e & Dest & At & Home)]).
       + eapply result_post; [exact (return_register md c a inner ge pc resume f st [] b src l lf cs m m fuel rc u links x pl caller d r
-          parent before rest Skip Chain Frame Area Suspended Body Apart Ret Word Bound Address (proj1 Room) Stack Plan Ctx eq_refl Dest Home Member Only Saved)|].
+          parent before rest half Skip Chain Frame Area Suspended Body Apart Ret Word Bound Address (proj1 Room) Stack Plan Ctx eq_refl Dest Home Member Only Saved)|].
         intros dst next v (A & B & C & D & E & F). exact (conj A (conj B (conj C (conj D (conj E (or_introl F)))))).
-      + refine (return_scalar a inner ge lo pc resume f st [] b src l lf pd cs m fuel rc u x (temp_is_w caller d) _ Skip Frame Area Word Bound Address _).
+      + refine (return_scalar a inner ge lo pc resume f st [] b src l lf pd cs m fuel rc u x half _ Skip Frame Area Word Bound Address _).
         intros v (Bytes & Same & Clear & Value & SP & BP & Top & Regs). fold s in Bytes.
         set (t := released (packet_bytes inner) (hs 0 0) v).
         pose proof (released_body md (call_machine c) lf cs s v parent rest pl caller before (packet_bytes inner) (hs 0 0)
@@ -869,7 +869,7 @@ Proof.
         { assert (Eq : lo_place lo (lf_fn lf) = allocated_placement (lf_fn lf) pl caller).
           { unfold lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
           rewrite Eq in Member,Home. exact (slots _ _ _ _ Current pl caller d _ e Plan Ctx Member (or_introl (eq_sym Home))). }
-        destruct (SelectResult.bind_spilled md ge t parent pl caller f st b src lf cs m fuel d e Plan Ctx Fresh Ret
+        destruct (SelectResult.bind_spilled md ge t parent pl caller f st b src lf cs m fuel d e _ Plan Ctx Fresh Ret
           ltac:(unfold t; rewrite released_reg by discriminate; exact Value) Home Good Member Only) as (out & Step & Cell & Write).
         eexists. split; [apply rt_step; exact Step|]. split; [reflexivity|]. split; [exists out; auto|].
         split; [exact Same|]. split; [exact Private|]. split; [exact Bytes|]. right. split; [exact Restored|]. split.
@@ -885,7 +885,7 @@ Proof.
           -- unfold t,released. destruct (packet_bytes inner >? 0)%Z; reflexivity.
           -- pose proof (private_slot _ _ _ _ (get_reg S64 RDX t) Good Restored) as Safe. unfold t,released in Safe |- *.
              destruct (packet_bytes inner >? 0)%Z; exact Safe.
-    - destruct Input as [-> ->]. eapply result_post; [exact (return_empty md c a inner ge pc resume f st b l lf cs m fuel rc u links pl caller
+    - destruct Input as (-> & -> & Ret). eapply result_post; [exact (return_empty md c a inner ge pc resume f st b l lf cs m fuel rc u links pl caller
         parent before rest Skip Chain Frame Area Suspended Body Apart Ret Bound Address (proj1 Room) Stack Plan Ctx)|].
       intros dst next v (A & B & C & D & E & F). exact (conj A (conj B (conj C (conj D (conj E (or_introl F)))))). }
   pose proof (nested_fragment LocalExit md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow

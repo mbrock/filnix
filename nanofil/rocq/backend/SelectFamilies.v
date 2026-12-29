@@ -1145,8 +1145,9 @@ Proof.
                    destruct Kind as [Ty|[Ty|[Ty|[Ty|[]]]]]; rewrite <- Ty in Wide;
                      destruct q; repeat match goal with
                      | Wide : match ?t with _ => _ end = true |- _ => destruct t end; discriminate. }
-              cbn [lc_frame lf_fn] in Return. unfold wide_exit in Wide. rewrite Return in Wide.
-              destruct d as [[dest|]|]; cbn [SelectResult.result_type SelectCall.destination_type] in Wide;
+              cbn [lc_frame lf_fn] in Return. unfold wide_exit in Wide.
+              destruct Return as [Return|[Return _]]; rewrite Return in Wide;
+                destruct d as [[dest|]|]; cbn [SelectResult.result_type SelectCall.destination_type] in Wide;
                 try destruct (temp_is_w _ _); destruct q; repeat match goal with
                 | Wide : match ?t with _ => _ end = true |- _ => destruct t end; discriminate. }
          destruct (Narrow Form) as [Code Lines].
@@ -1188,7 +1189,8 @@ Proof.
            parent & before & rest & Suspended & Framed & NZ & Back & Normal & EmptyLocals & Old).
          cbn [lc_frame lf_fn] in Return. subst base pd.
          destruct d as [d|d].
-         2: { right. exists d. change (fn_ret (fn x) = RClass Syntax.P) in Return.
+         2: { right. exists d. destruct Return as [Return|[_ Bad]]; [|discriminate].
+              change (fn_ret (fn x) = RClass Syntax.P) in Return.
               destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|[(src & -> & Ret & RetType & Input)|(half & src & -> & Ret & RetType & Input)]].
               - unfold exit_ok in Form. now rewrite Return in Form.
               - rewrite Ret in Path,Skip,ReturnPath,Cells,Replay,Kept |- *.
@@ -1206,20 +1208,19 @@ Proof.
          left. cbn [SelectResult.result_type] in Return.
          refine (nested_return w md os a ge hs (SelectFileExit.local_result OutsideStep w ge) c inner _ u resume (fn x) st (b_label b) (b_jump b) xs lf cs m fuel caller d
            (context x) ls q K ro arrays V Plain Keep Env ReturnPath Ready Outside (ex_intro _ entry At) Path Replay Map Kept Waiting SavedMap Released
-           (Saved m fuel) _ _ Links Limit Chain Borrow (body_frame _ _ _ _ _ Body0) Area Apart Return _ (proj2 Lines) Here Interior).
+           (Saved m fuel) _ _ Links Limit Chain Borrow (body_frame _ _ _ _ _ Body0) Area Apart _ (proj2 Lines) Here Interior).
          - destruct (Saved m fuel) as (_ & _ & _ & _ & Point & _). exact (conj Normal (conj (fun _ => EmptyLocals) (conj Negative Point))).
          - exists parent,before,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old m fuel))))).
          - destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|[(src & -> & Ret & RetType & Input)|(half & src & -> & Ret & RetType & Input)]].
-           + destruct d; [unfold exit_ok in Form; now rewrite Return in Form|auto].
-           + rewrite Return in RetType. destruct d as [dest|]; cbn [SelectCall.destination_type] in RetType;
-               [destruct (temp_is_w caller dest)|]; discriminate || congruence.
-           + destruct d as [dest|]; [|rewrite Return in RetType; discriminate]. cbn [SelectCall.destination_type] in Return.
-             assert (H : half = temp_is_w caller dest) by (rewrite Return in RetType; destruct half,(temp_is_w caller dest); congruence).
-             subst half. rewrite Ret in Skip,Path. pose proof Path as (t & init & first & Neg & Start & Reach).
+           + unfold exit_ok in Form. destruct Return as [Return|[Return _]]; rewrite Return in Form; destruct d; discriminate || auto.
+           + destruct Return as [Return|[Return _]]; rewrite Return in RetType; destruct d as [dest|]; cbn [SelectCall.destination_type] in RetType;
+               try discriminate; destruct (temp_is_w caller dest); congruence.
+           + destruct d as [dest|]; [|destruct Return as [Return|[_ Bad]]; [rewrite Return in RetType|]; discriminate].
+             rewrite Ret in Skip,Path. pose proof Path as (t & init & first & Neg & Start & Reach).
              destruct (integer_at x (call_machine inner) st [] _ (b_label b) [] (JRet src) m fuel u _ src X Input Slot
                ltac:(intros v ->; now left) State (Typed _ _ Ready (ex_intro _ t (ex_intro _ init (ex_intro _ first
                  (conj Neg (conj Start (append_core _ _ _ _ _ Reach Skip)))))))) as [z Value].
-             exists src,z. split; [exact Ret|]. split; [reflexivity|exact Value]. }
+             exists half,src,z. split; [exact Ret|]. split; [reflexivity|exact (conj RetType Value)]. }
     left. change (base = call_machine c) in Cont. subst base.
     destruct Roots as (K & ro & arrays & Kept & Out & [Cells _] & Parents & Pages & Released).
     destruct (end_locals w md ge c (fn x) st locals (b_label b) xs (b_jump b) m fuel u _ _ K Program Ready Path P R Locals
