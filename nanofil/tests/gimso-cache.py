@@ -24,7 +24,8 @@ def replace(old, new):
 
 
 def definition(name):
-    matches = re.findall(rf"^let (?:rec )?{name} .*?\n\n", source, re.M | re.S)
+    # The extractor emits blank lines inside string matches.
+    matches = re.findall(rf"^let (?:rec )?{name} .*?\n\n(?=\S)", source, re.M | re.S)
     if len(matches) != 1:
         sys.exit(f"Expected one extracted definition of {name}")
     return matches[0]
@@ -84,6 +85,8 @@ after("present", take("homes") + take("present_fast") +
 after("checked_since", take("checked_since_fast"))
 replace("checked_since pm p q (incoming_check pm x.fn b.b_label p q)",
         "checked_since_fast pm p q (fun () -> incoming_check pm x.fn b.b_label p q)")
+after("variadic_thunk", take("variadic_thunk_fast") +
+      "let variadic_thunk = coverage_once variadic_thunk_fast")
 
 # label_pc returns the line after the first matching symbolic label.
 target = "target1" if "let seek target1 = function" in source else "target0"

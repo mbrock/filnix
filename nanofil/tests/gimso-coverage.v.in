@@ -46,4 +46,5 @@ Extraction "nanofil_backend.ml" decode_module plain_function plain_block plain_i
   plain_value variadic_func retains Fuse.fused_blocks auxiliary_reads
   module_code_allocated file_decode known_helpers modeled fixed_name Amd64Survives.allocated_blocks
   Amd64StaticUsesLines.allocated_context Regs.reinst_lines
-  SelectEval.checked_since_fast SelectEval.has_home_fast SelectEval.homes SelectEval.present_fast.
+  SelectEval.checked_since_fast SelectEval.has_home_fast SelectEval.homes SelectEval.present_fast
+  SelectEval.variadic_thunk_fast.

@@ -6,7 +6,7 @@
 From Stdlib Require Import List Bool.
 From Nanofil Require Import Term Maps Syntax.
 From Backend Require Import Located LocatedAllocation SelectForwardWindow SelectHomes.
-From Backend Require SelectMoveLine.
+From Backend Require SelectMoveLine SelectDriver Abi.
 Import ListNotations.
 
 (** A [[check]] in the current block can settle the question by itself.
@@ -63,3 +63,15 @@ Proof.
   all: destruct k; cbn [flat_map fst snd class_eqb app existsb andb]; rewrite IH;
     now rewrite ?orb_false_r,?orb_assoc.
 Qed.
+
+(** Each call to a local variadic function needs a return address in
+    its caller. We collect the module's calls once and let the driver's
+    original test search that list for each candidate instruction. *)
+Definition variadic_thunk_fast (md : Syntax.module) :=
+  let calls := Abi.module_thunk_calls (Abi.module_symbols md) md in
+  ltac:(let body := eval unfold SelectDriver.variadic_thunk in (SelectDriver.variadic_thunk md) in
+        let test := eval pattern (Abi.module_thunk_calls (Abi.module_symbols md) md) in body in
+        lazymatch test with ?k _ => exact (k calls) end).
+
+Lemma variadic_thunk_fast_eq md l : variadic_thunk_fast md l = SelectDriver.variadic_thunk md l.
+Proof. reflexivity. Qed.
