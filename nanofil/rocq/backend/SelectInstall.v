@@ -464,36 +464,9 @@ Local Open Scope Z_scope.
     The IR binds a name to each argument. We run the same sequence
     of bindings with the argument locations, so that even a repeated
     name selects the same argument on both sides. *)
-Inductive argument := Integer (k : class) (loc : location) | Pointer (addr lower : location).
-Fixpoint sources (ps : list (class * name)) ls (acc : list (name * argument)) :=
-  match ps, ls with
-  | (P,n)::rest, addr::lower::tail => sources rest tail (put n (Pointer addr lower) acc)
-  | (k,n)::rest, loc::tail => sources rest tail (put n (Integer k loc) acc)
-  | _,_ => acc end.
-
-Definition describes w (root : location -> cap -> Prop) arg x := match arg,x with
-  | Integer L loc, WInt v => incoming w loc = Some v
-  | Integer W loc, WInt v => option_map (wrap S32) (incoming w loc) = Some v
-  | Integer Single loc, WInt v => incoming_float w S32 loc = Some v
-  | Integer Double loc, WInt v => incoming_float w S64 loc = Some v
-  | Pointer addr lower, WPtr p => incoming w addr = Some (ptr_addr p) /\ root lower (ptr_cap p)
-  | _,_ => False end.
-
-Definition paired w root src e := forall n, match lookup n src,lookup n e with
-  | None,None => True | Some arg,Some x => describes w root arg x | _,_ => False end.
-
 Lemma paired_put w root src e n arg x : paired w root src e -> describes w root arg x -> paired w root (put n arg src) (put n x e).
 Proof. intros Old New m. rewrite !lookup_put_name. destruct (name_eqb m n); [exact New|exact (Old m)]. Qed.
 
-Lemma sources_correct {T} w ps xs ls src e : arguments T w ps xs ls -> paired w (incoming_cap T w) src e ->
-  paired w (incoming_cap T w) (sources ps ls src) (fold_left (fun e px => put (snd (fst px)) (snd px) e) (combine ps xs) e).
-Proof.
-  revert xs ls src e. induction ps as [|[k n] ps IH]; intros [|x xs] ls src e H Old;
-    try contradiction; try solve [destruct k; contradiction]; [now destruct ls|].
-  destruct k,x,ls as [|loc ls]; try contradiction;
-    try solve [apply IH; [exact (proj2 H)|apply paired_put; [assumption|exact (proj1 H)]]].
-  - destruct ls; [contradiction|]. destruct H as (A & B & R). apply IH; [exact R|apply paired_put; [assumption|exact (conj A B)]].
-Qed.
 
 Definition from_location loc := match loc with
   | LocReg short => option_map Original (sized_register S64 (reg (reg64 short)))
@@ -514,18 +487,3 @@ Definition lower_ok roots loc := match from_location loc with
   | Some (Original r) => existsb (gpr_eqb r) roots
   | Some (OldSlot _) => true
   | _ => false end.
-
-Lemma lower_value {T} rt c w bounds loc src cap : initial w = call_machine c ->
-  (forall r, In r (root_registers bounds) -> SelectFunctionRoot.selection_root T (objects w) (read_only w) (root_word w r) (authority w r)) ->
-  from_location loc = Some src -> lower_ok (root_registers bounds) loc = true -> incoming_cap T w loc cap ->
-  entry_encoding T (CCap cap) (value_of rt c src).
-Proof.
-  intros Init Well. unfold lower_ok. destruct loc as [short|x|i]; cbn [from_location incoming_cap]; try discriminate.
-  - destruct (sized_register _ _) as [r|]; [|discriminate]. intros [= <-] Test ->.
-    apply existsb_exists in Test as (q & Member & Eq). apply gpr_eqb_eq in Eq as <-.
-    cbn [value_of]. rewrite <- Init. exact (root_bits _ _ _ _ (Well _ Member)).
-  - intros [= <-] _ Root. change (entry_encoding T (CCap cap)
-      (contents (call_machine c) (call_machine c) (-(16 + 8*i)))).
-    unfold contents,at_slot,stack. rewrite <- Init. fold (Amd64AuditWorld.sp w).
-    replace (Amd64AuditWorld.sp w - 8 - - (16 + 8*i)) with (Amd64AuditWorld.sp w + 8 + 8*i) by lia. exact (root_bits _ _ _ _ Root).
-Qed.

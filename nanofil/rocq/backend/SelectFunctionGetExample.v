@@ -48,7 +48,7 @@ Qed.
 Section Path.
 Context {rt} (a : addresses rt code).
 Definition inside pc := (pc <= 50)%nat.
-Local Abbreviation path := (SelectGetterExample.follows a inside 33 50).
+Local Abbreviation path := (SelectGetterExample.follows a inside 33 50 0).
 Lemma instruction n pc v op suf args : inside pc -> Nat.eqb pc 33 = false -> Nat.eqb pc 50 = false ->
   nth_error code pc = Some (Ins op suf args) ->
   (forall h, match file_step a h pc (Ins op suf args) v with
@@ -110,6 +110,7 @@ Proof.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b r Bad; contradiction]|].
+      split; [intros n; exact I|].
       split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|intros x Meta b r Bad; contradiction]].
       split; [|exact (proj2 (initial_origins _ _ _ Old))].
       intros x [E|[]] which Kind. injection E as Eq. subst x.
@@ -132,7 +133,7 @@ Proof.
         | Some out => output_lines out | None => [] end). now rewrite Build. }
     clear Eq. subst listing.
     pose proof (SelectGetterExample.getter_only a inside 33 50 request 32 pc v eq_refl eq_refl eq_refl
-      ltac:(vm_compute; lia) eq_refl (start_path a H) Outside Reach) as Bound.
+      ltac:(vm_compute; lia) (start_path a H) Outside Reach) as Bound.
     unfold inside in Bound. do 51 (destruct pc as [|pc]; [injection Here as E; subst l;
       destruct Actual as [[Local Form]|[arg [Decode _]]]; try discriminate|]). all: try lia.
 Qed.

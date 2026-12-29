@@ -37,7 +37,7 @@ Definition frame_ready F w md c :=
     accessible S64 p s = true /\ (word_at s p <> 0 -> exists a o i,
       linked_frame s (saved_origin s) a o /\ listed w o (word_at s o) /\
       ordinary s (word_at s o) i /\ p = a+16+8*i)) /\
-  FileCall.ready_for (function_lower w) (fun K ro => caller_roots w K ro s m (call_arguments c) /\
+  FileCall.ready_for (function_lower w) (fun K ro => caller_roots w K s m /\
     cache_state w K m ro s /\ origin_tables w md s /\
     shadow_rules w s K m (arrays_of s) s /\ protected_apart w s K m (arrays_of s) s /\
     separated F K m (arrays_of s) /\ typed F w K m ro s) md c.

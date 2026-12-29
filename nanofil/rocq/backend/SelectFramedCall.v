@@ -289,8 +289,11 @@ Definition inner := ir_fn{ "export" "inner"(P %"x") -> RVoid {
 Definition program := [IFunc outer; IFunc inner].
 Definition m := mkMem (fun _ => 0) [mkRegion 64 64 Heap Freed] (fun _ => CNone).
 Definition xs := [WPtr (mkPtr 64 (Obj 64))].
-Definition before := set_reg S64 RSP 131448 (set_reg S64 RBP 131496 (set_reg S64 RDX 64 (set_reg S64 RCX 2064
-  (set_bytes (write_at S64 (bytes SelectFramedExample.s) 131472 2064) SelectFramedExample.s)))).
+(** The caller subtracts 48 from RBP. Its link is eight bytes above
+    RSP and its first saved lower is sixteen bytes above the link. *)
+Definition before := set_reg S64 RSP 131440 (set_reg S64 RBP 131488 (set_reg S64 RDX 64 (set_reg S64 RCX 2064
+  (set_bytes (write_at S64 (write_at S64 (write_at S64 (bytes SelectFramedExample.s)
+    144 131448) 131456 1536) 131464 2064) SelectFramedExample.s)))).
 Definition code := Eval vm_compute in output_lines (SelectDriverExample.build program).
 Definition spec : interface.
 Proof.
@@ -324,7 +327,7 @@ Example emitted_call h : exists dst line,
 Proof.
   assert (Bound : (25 < List.length code)%nat) by (vm_compute; lia).
   eexists. eexists. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split.
-  - change (line_at a (read_at S64 (write_at S64 (bytes before) 131440 (address_of a 25)) 131440) = Some 25%nat).
+  - change (line_at a (read_at S64 (write_at S64 (bytes before) 131432 (address_of a 25)) 131432) = Some 25%nat).
     rewrite read_write_at_same,wrap_small by (apply address_word; exact Bound). apply resolve. auto.
   - vm_compute. easy.
 Qed.
@@ -335,16 +338,16 @@ Example redirected : SelectCall.packet inner xs s /\
   SelectRuntime.traced_slot SelectFramedExample.model s (SelectRuntime.saved_origin s) 2064.
 Proof.
   split.
-  - intros env Eq n. change (match lookup n [(TAtom "x"%string,SelectInstall.Pointer (LocReg "d"%string) (LocReg "c"%string))],
+  - intros env Eq n. change (match lookup n [(TAtom "x"%string,SelectRep.Pointer (LocReg "d"%string) (LocReg "c"%string))],
       lookup n [(TAtom "x"%string,WPtr (mkPtr 64 (Obj 64)))] with
-      | None,None => True | Some arg,Some x => SelectInstall.describes env (SelectPacket.lower_argument inner xs (SelectHomes.args_of inner)) arg x
+      | None,None => True | Some arg,Some x => SelectRep.describes env (SelectPacket.lower_argument inner xs (SelectRep.args_of inner)) arg x
       | _,_ => False end).
     cbn [lookup]. destruct (name_eqb _ _); [|exact I]. split.
     + change (Some (get_reg S64 RDX (initial env)) = Some 64). now rewrite Eq.
     + exists (TAtom "x"%string),(LocReg "d"%string),(mkPtr 64 (Obj 64)). split; [now left|]. repeat split.
   - split.
     + left. right. exists 64,(mkRegion 64 64 Heap Freed). repeat split; try reflexivity; discriminate.
-    + exists 131456,1536. split; [apply SelectRuntime.current; discriminate|]. split; [discriminate|].
+    + exists 131448,1536. split; [apply SelectRuntime.current; discriminate|]. split; [discriminate|].
       split; [exists None; now left|]. exists 0. repeat split; reflexivity.
 Qed.
 

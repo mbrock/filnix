@@ -73,13 +73,14 @@ Proof.
   - split; [|exact (proj2 (initial_call _ _ _ Old))].
     split; [now left|]. exists spec,(Amd64AuditWorld.World short_stack m (fun _ => false) (fun _ => CNone)).
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
-    split; [|now split]. split.
+    split; [|reflexivity]. split.
     + constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|
-        intros r Bad; contradiction|intro Bad; vm_compute in Bad; discriminate].
+        intro Bad; vm_compute in Bad; discriminate].
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [intros i Bad; contradiction|].
       split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|].
+      split; [intros n; exact I|].
       split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n];
         intros (d & r & a & Bad & _); contradiction|intros x Meta b obj Bad; contradiction]].
       destruct (initial_origins _ _ _ Old) as (Records & Listed & Space).

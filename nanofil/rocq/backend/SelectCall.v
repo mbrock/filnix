@@ -262,7 +262,7 @@ Proof.
 Qed.
 
 Definition packet_at f xs src s := forall world, initial world = s ->
-  SelectInstall.paired world (lower_argument f xs src) src (bindings f xs).
+  paired world (lower_argument f xs src) src (bindings f xs).
 
 Definition packet f xs := packet_at f xs (args_of f).
 

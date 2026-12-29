@@ -262,7 +262,7 @@ End Path.
     The caller passes a null pointer. Its own null slot belongs to
     the anonymous origin at 1536 and ends one byte before the spill. *)
 
-Lemma outer_frame : caller_roots model (fun _ => False) (fun _ => false) s ArenaEntry.m [null].
+Lemma outer_frame : caller_roots model (fun _ => False) s ArenaEntry.m.
 Proof.
   assert (Only : forall p o, linked_frame s (saved_origin s) p o -> p = 131456 /\ o = 1536).
   { intros p o Link. induction Link as [Top|p o Link [-> _] Nonzero]; [split; reflexivity|].
@@ -274,11 +274,10 @@ Proof.
     split; [split; [right; change (128+24 <= 131456); lia|intros i I; change (0 <= i < 1) in I;
       right; change (128+24 <= 131456+16+8*i); lia]|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [change (0+0 <= 1); lia|reflexivity].
-  - split; [intros b obj Bad; contradiction|]. split.
-    + intros p [E|[]]. injection E as <-. split; [exact I|exists 0; left; constructor].
-    + intros b (p & o & Link & _ & _ & i & Range & _ & Word) Nonzero.
-      destruct (Only _ _ Link) as [-> ->]. change (0 <= i < 1) in Range.
-      assert (i = 0) by lia. subst i. exfalso. apply Nonzero. now rewrite <- Word.
+  - split; [intros b obj Bad; contradiction|].
+    intros b (p & o & Link & _ & _ & i & Range & _ & Word) Nonzero.
+    destruct (Only _ _ Link) as [-> ->]. change (0 <= i < 1) in Range.
+    assert (i = 0) by lia. subst i. exfalso. apply Nonzero. now rewrite <- Word.
 Qed.
 
 Lemma caller_ready : frame_ready F model program c.
@@ -325,7 +324,9 @@ Proof.
     split; [|exact Bounds]. split; [exact Member|]. exists i,u.
     split; [exact Plan|]. split; [exact Name|]. split; [exact Mem|]. split; [exact S|].
     split; [|exact Args]. split; [exact Well|]. split; [|exact Rest]. exists K.
-    exact (conj Heap (conj Away (conj Roots (conj Data (conj Loader (conj Shadows Meta)))))).
+    refine (conj Heap (conj Away (conj Roots (conj _ (conj Data (conj Loader (conj Shadows Meta))))))).
+    unfold public_packet. cbn zeta. apply paired_one.
+    split; [reflexivity|]. exists 0. split; [reflexivity|]. left. left. split; [constructor|now left].
   - split; reflexivity.
   - intros n b x Bad. discriminate.
   - exact (initial_bytes _ _ _ arena_ready).

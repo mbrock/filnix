@@ -1,13 +1,16 @@
-(** When a program calls another file, both functions use the same
-    stack. A saved [[lower]] can point to the runtime's marker for
-    freed objects even when the caller passes no arguments. *)
+(** A caller can save a pointer, free the object and then pass the
+    pointer to a function in another file. That function must accept
+    the marker the collector put in place of the old [[lower]]. *)
 
-From Stdlib Require Import List ZArith Lia.
+From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Syntax Values Memory.
 From Backend Require Import Amd64Machine Amd64Flow Amd64File Amd64Procedure Gimso SelectRep
   SelectStack SelectRuntime SelectContext.
-From Backend Require SelectFramedCall SelectFramedExample.
+From Backend Require Import Asm Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Step Amd64Compiled
+  Amd64AuditCompiler Amd64AuditInterface Amd64AuditWorld Amd64NativeHeap SelectFootprint.
+From Backend Require SelectFramedCall SelectFramedExample SelectGetterExample.
 Import ListNotations.
+Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
 Lemma private_inside F w c v t : entered F w c -> private_change (call_machine c) v t ->
@@ -27,30 +30,37 @@ Proof.
   exact (private_writes _ _ _ _ Outer v t m Hist Inside).
 Qed.
 
-(** The caller saved 2064 at address 131472. Neither an object nor
+Import SelectFramedCall.Redirect.
+Definition origins := (None,1536,1792) :: sample_origins "inner" 109.
+Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
+  (fun v mem => mem = m /\ accessible S32 32 v = true)
+  (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064 (fun _ => None).
+
+(** The caller saved 2064 at address 131464. Neither an object nor
     a function has that address. We check the frame separately from
     the arguments so the test depends only on the saved word. *)
-Import SelectFramedCall.Redirect.
-Example singleton_slot {rt} (a : addresses rt code) :
-  let v := push_address before (address_of a 25) in
-  traced_slot SelectFramedExample.model v (saved_origin v) 2064 /\
+Example singleton_slot return_address :
+  let v := push_address before return_address in
+  traced_slot model v (saved_origin v) 2064 /\
   object_region 2064 (m_regions m) = None /\
-  (forall n, function_lower SelectFramedExample.model n <> Some 2064) /\
-  caller_roots SelectFramedExample.model (fun _ => False) (fun _ => false) v m [].
+  (forall n, function_lower model n <> Some 2064) /\
+  caller_roots model (fun _ => False) v m.
 Proof.
-  intro v. split; [exact (proj2 (proj2 (SelectFramedCall.redirected a)))|].
+  intro v. split.
+  { exists 131448,1536. split; [apply current; discriminate|]. split; [discriminate|].
+    split; [exists None; now left|]. exists 0. repeat split; reflexivity. }
   split; [reflexivity|]. split; [intros; discriminate|].
-  assert (Only : forall p o, linked_frame v (saved_origin v) p o -> p = 131456 /\ o = 1536).
+  assert (Only : forall p o, linked_frame v (saved_origin v) p o -> p = 131448 /\ o = 1536).
   { intros p o Link. induction Link as [Top|p o Link [-> _] NZ]; [split; reflexivity|].
     exfalso. apply NZ. reflexivity. }
-  split; [exists [131456]; split; [reflexivity|split; [discriminate|reflexivity]]|]. split.
+  split; [exists [131448]; split; [reflexivity|split; [discriminate|reflexivity]]|]. split.
   - intros p o Link. destruct (Only _ _ Link) as [-> ->].
     split; [reflexivity|]. split; [reflexivity|]. split; [discriminate|]. split; [reflexivity|].
-    split; [exists None; now left|]. split; [change (131440+8 <= 131456); lia|].
-    split; [split; [right; change (128+24 <= 131456); lia|intros i I; change (0 <= i < 1) in I;
-      right; change (128+24 <= 131456+16+8*i); lia]|].
+    split; [exists None; now left|]. split; [change (131432+8 <= 131448); lia|].
+    split; [split; [right; change (128+24 <= 131448); lia|intros i I; change (0 <= i < 1) in I;
+      right; change (128+24 <= 131448+16+8*i); lia]|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [change (0+0 <= 1); lia|reflexivity].
-  - split; [intros b obj Bad; contradiction|]. split; [intros p []|].
+  - split; [intros b obj Bad; contradiction|].
     intros b (p & o & Link & _ & _ & i & Range & _ & Word) Nonzero.
     destruct (Only _ _ Link) as [-> ->]. change (0 <= i < 1) in Range.
     assert (i = 0) by lia. subst i. change (2064 = b) in Word. subst b.
@@ -64,3 +74,101 @@ Example original_loan c name v : c <> SelectFramedExample.c ->
   borrows SelectFramedExample.model SelectFramedExample.c name v /\
   ~ borrows SelectFramedExample.model c name v.
 Proof. intro Different. split; [reflexivity|exact Different]. Qed.
+
+(** ## The callee reads a redirected argument
+
+    The pointer still holds address 64, but the collector has marked
+    the object as freed. We compile the callee separately and check
+    that it accepts the pointer with the caller's return address on the stack. *)
+
+Definition runtime := mkLinkage (sample_symbol origins) (fun _ _ => None) (fun _ _ => None).
+
+Example accepted : honest model runtime.
+Proof.
+  constructor; try reflexivity; try (unfold contract; intros; contradiction).
+  - intros n g flag Bad. discriminate.
+  - intros n which o info [E|[E|[E|[]]]]; [discriminate| |]; inversion E; subst; split; reflexivity.
+  - intros n b Bad. discriminate.
+  - intros v mem [_ M]. exists 32. split; [reflexivity|]. split; [vm_compute; easy|exact M].
+Qed.
+
+Definition md := [IFunc inner].
+Definition output := Eval vm_compute in
+  match force_pieces (module_code_allocated md) with Some os => os | None => [] end.
+Definition listing := output_lines output.
+
+Section Callee.
+Let s := push_address before (sample_address 25).
+Let c := mkFunctionCall (symbol spec) inner xs m s.
+
+Lemma fast {rt'} (link : addresses rt' listing) pc v :
+  returns_outside link c -> amd64_reaches link c pc v -> (pc <= 16)%nat.
+Proof.
+  eapply (SelectGetterExample.getter_only link (fun p => (p <= 16)%nat) 16 16 c 12);
+    try reflexivity; [vm_compute; lia|vm_compute; repeat constructor].
+Qed.
+
+Example redirected_ready : SelectRuntime.ready model md c.
+Proof.
+  assert (Only : forall b obj, object_region b (m_regions m) = Some obj -> b = 64 /\ obj = mkRegion 64 64 Heap Freed).
+  { intros b obj Found. cbn [m m_regions object_region r_base] in Found.
+    destruct (Z.eqb_spec 64 b); [injection Found as E; auto|discriminate]. }
+  constructor.
+  - split; [|split; [constructor; [reflexivity|constructor]|]].
+    2: { intros g i [E|[]] Found. injection E as <-.
+         change (Some spec = Some i) in Found. injection Found as <-. vm_compute. easy. }
+    split; [now left|]. exists spec, (Amd64AuditWorld.World s m (fun _ => false) (fun _ => CNone)).
+    do 4 (split; [reflexivity|]). split; [|reflexivity]. split.
+    + constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|].
+      intro Fits. constructor; [vm_compute; easy|reflexivity|vm_compute; easy|vm_compute; easy|left; vm_compute; easy|intros r Bad; contradiction].
+    + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
+      exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
+      split; [intros; contradiction|]. split; [intros i [Bad|[Bad|[]]]; discriminate|].
+      split; [exact (proj2 (proj2 (proj2 (singleton_slot (sample_address 25)))))|]. split.
+      { unfold public_packet. cbn zeta. apply paired_one. split; [reflexivity|].
+        exists 2064. split; [reflexivity|]. left. right. exists 64,(mkRegion 64 64 Heap Freed).
+        repeat split; try reflexivity; discriminate. }
+      split; [intros; discriminate|]. split.
+      * split.
+        -- intros fn [E|[]] which Kind. injection E as Eq. subst fn.
+           destruct Kind as [<-|[<-|[]]]; eexists; eexists; split;
+             [right; left; reflexivity| |right; right; left; reflexivity|];
+             intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split.
+        -- split; [intros o info (key & [E|[E|[E|[]]]]); injection E as A B C; subst; vm_compute; easy|].
+           intros x Meta. split; [reflexivity|].
+           change (~ (131072-stack_slack <= x < 131432+8 \/ 128 <= x < 128+24)). unfold stack_slack.
+           destruct Meta as [Range|[(o & info & (key & Entry) & Range)|(n & b & Bad & _)]];
+             [change (2064-16 <= x < 2064) in Range; lia| |discriminate].
+           change (In (key,o,info) origins) in Entry.
+           destruct Entry as [E|[E|[E|[]]]]; injection E as A B C; subst; unfold sample_address in *; lia.
+      * split; [split; [intros lw b flag|intros lw n]; intros (d & r & addr & Bad & _); contradiction|].
+        intros x Meta b obj Bad. contradiction.
+  - split; reflexivity.
+  - intros n b x Bad. discriminate.
+  - intro x. change (0 <= 0 < 256). lia.
+  - split; intros b obj Found; destruct (Only _ _ Found) as [-> ->]; vm_compute; easy.
+  - reflexivity.
+  - split; [intros n lk addr items link flags [Bad|[]]; discriminate|intros; discriminate].
+  - intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[]]. contradiction.
+  - intros v t mem [-> M] Change. split; [split; [reflexivity|]|reflexivity].
+    apply all_mapped_spec. intros i I. destruct (Change (32+i)) as [_ Map].
+    + change (0 <= i < 4) in I. change (~ (131072-stack_slack <= 32+i < 131432 \/ 128+16 <= 32+i < 128+24)).
+      unfold stack_slack. lia.
+    + rewrite Map. exact (proj1 (all_mapped_spec _ _ _) M i I).
+  - intros v t mem K ro arrays b obj addr z value [-> _] _ _ Found. destruct (Only _ _ Found) as [_ ->]. discriminate.
+  - intros v t mem K ro arrays b obj addr p lw [-> _] _ _ Found. destruct (Only _ _ Found) as [_ ->]. discriminate.
+  - intros rt' code' link pc l name v mem _ (out & Build & Eq & _) Outside Reach Here Actual _ _ _.
+    assert (Compiled : force_pieces (module_code_allocated md) = Some output) by (vm_compute; reflexivity).
+    rewrite Compiled in Build. injection Build as E. subst out code'.
+    pose proof (fast link pc v Outside Reach) as Bound.
+    assert (NoCalls : forallb (fun j => match nth_error listing j with
+      | Some line => andb (match helper_form line with Ins "call" None _ => false | _ => true end)
+          (match file_decode listing line with Some (Extra (Indirect _)) => false | _ => true end)
+      | None => false end) (seq 0 17) = true) by (vm_compute; reflexivity).
+    apply forallb_forall with (x:=pc) in NoCalls; [|apply in_seq; lia]. fold listing in Here. rewrite Here in NoCalls.
+    apply Bool.andb_true_iff in NoCalls as [NoCalls NoIndirect].
+    destruct Actual as [[_ Form]|[addr [Decode _]]].
+    + rewrite Form in NoCalls. discriminate.
+    + fold listing in Decode. rewrite Decode in NoIndirect. discriminate.
+Qed.
+End Callee.

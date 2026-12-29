@@ -1,6 +1,6 @@
-(** The loader checks every lower register in the public signature.
-    We follow the signature one word at a time to show that these
-    checks give the same argument evidence as a suspended caller. *)
+(** A caller can pass a freed pointer after the collector has replaced
+    its [[lower]]. We check the actual argument words at public entry.
+    A loader that checks the original registers still meets this rule. *)
 
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
@@ -52,6 +52,37 @@ Proof.
 Qed.
 End Public.
 
+(** An ordinary pointer keeps its object in the caller's retained set.
+    Only the separate free singleton case can dispense with the object. *)
+Lemma native_consumed (K : Z -> Prop) m ro lw cap : native_root m ro lw cap ->
+  (cap = CNone \/ K lw) -> consumed K m cap.
+Proof.
+  intros [|b obj Found] Keep; [exact I|]. unfold object_cap in *. destruct (ro b);
+    destruct Keep as [Bad|Member]; try discriminate; now exists obj.
+Qed.
+
+(** The original loader checked every lower register and each stack
+    argument independently. Its checks suffice for the entire packet,
+    including the headers of functions that the linker pinned. *)
+Lemma original_packet w rt c sy spec u K : let f := call_function c in
+  honest w rt -> represents_memory w (call_machine c) (call_memory c) ->
+  call_machine c = initial u -> call_memory c = objects u ->
+  function_interface sy f = Some spec -> variadic_func f = false ->
+  placed_call (function_lower w) (bounds spec) u ->
+  arguments (function_lower w) u (fn_params f) (call_arguments c) (inputs f) ->
+  (forall p, In (WPtr p) (call_arguments c) -> consumed K (call_memory c) (ptr_cap p)) ->
+  public_packet w c K (read_only u).
+Proof.
+  intros f Honest History State Mem Interface Var Placed Args Used.
+  unfold public_packet. rewrite State,Mem. rewrite State,Mem in History. rewrite Mem in Used.
+  refine (public_values w rt K u _ _ _ [] [] Honest History Args Used _ (fun _ => I)).
+  intros n short r Pair Reg. apply (call_roots _ _ Placed).
+  unfold function_interface in Interface. destruct (lower_function _ _) as [pl|] eqn:Plan; [|discriminate].
+  destruct (pl_return pl) eqn:Mode; try discriminate. destruct (selected_emitter _ _ _) as [em|]; [|discriminate].
+  injection Interface as <-. apply incoming_register_spec. exists n,short. split; [|exact Reg].
+  rewrite Mode,(lowered_words _ _ _ Plan). unfold body_params. now rewrite Var.
+Qed.
+
 (** A thread may already have saved pointers on its stack when it
     starts this program. The loader checks those pointers before the
     program makes its first call. *)
@@ -75,15 +106,15 @@ Definition admitted w md c := let s := call_machine c in
   file_sites w md c /\ In (IFunc (call_function c)) md /\ variadic_func (call_function c) = false /\
   (exists spec, function_interface (module_symbols md) (call_function c) = Some spec /\
     call_label c = symbol spec /\ stack_depth (bounds spec) <= stack s + 16) /\
-  exists K ro, caller_roots w K ro s (call_memory c) (call_arguments c) /\
+  exists K ro, caller_roots w K s (call_memory c) /\
     entered (initial_context c K ro) w c.
 
 Theorem ready_entered w rt md c : honest w rt -> SelectRuntime.ready w md c -> admitted w md c.
 Proof.
   intros Honest Ready. unfold admitted. cbn zeta.
   destruct (initial_call _ _ _ Ready) as [[Member (spec & u & Interface & Label & Mem & State &
-    (Placed & (K & Heap & Apart & Inputs & Roots & Data & (Records & Listed & Space) & Shadows & Protect) & Room & Back)
-    & Var & Args)] [Classes Depths]].
+    (Placed & (K & Heap & Apart & Inputs & Roots & Packet & Data & (Records & Listed & Space) & Shadows & Protect) & Room & Back)
+    & Var)] [Classes Depths]].
   destruct (initial_data _ _ _ Ready) as [Defs Cache].
   split.
   - constructor; [exact (initial_functions _ _ _ Ready)|assumption..].
@@ -118,15 +149,7 @@ Proof.
            split; [intros p cap Bad; contradiction|]. split; [intros x Bad; contradiction|].
            split; [exact (initial_bytes _ _ _ Ready)|]. destruct (initial_regions _ _ _ Ready) as [Fit Empty].
            split; [exact Fit|]. split; [exact Empty|]. split; [exact Classes|].
-           unfold packet_at. cbn [initial_context wire kept readonly]. rewrite State,Mem.
-           refine (public_values w rt K u _ _ _ [] [] Honest _ Args _ _ (fun _ => I)).
-           ++ rewrite <- State,<- Mem. exact (initial_history _ _ _ Ready).
-           ++ intros p InP. rewrite <- Mem. exact (proj1 (proj1 (proj2 (proj2 (proj2 Roots))) p InP)).
-           ++ intros n short r Pair Reg. apply (FileCall.entry_roots Placed).
-              unfold function_interface in Interface. destruct (lower_function _ _) as [pl|] eqn:Plan; [|discriminate].
-              destruct (pl_return pl) eqn:Mode; try discriminate. destruct (selected_emitter _ _ _) as [em|]; [|discriminate].
-              injection Interface as <-. apply incoming_register_spec. exists n,short. split; [|exact Reg].
-              rewrite Mode,(lowered_words _ _ _ Plan). unfold body_params. now rewrite Var.
+           exact Packet.
 Qed.
 
 Corollary prepared_entered w md rt code (a : line_addresses rt code) c :

@@ -4,7 +4,7 @@
     needs at every reachable point of this call. *)
 
 From Stdlib Require Import List ZArith Relations.
-From Nanofil Require Import Term Syntax Values Memory Semantics Dominance ExternalMachine Steps Single Walk Invariant.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance ExternalMachine Steps Single Walk Invariant.
 From Backend Require Import OpenIR OpenLocated LocatedResult LocatedBindings.
 From Backend Require Import Layout Amd64Word Amd64Memory Amd64Machine Amd64AuditWorld
   Located LocatedAllocation LocatedLive LocatedNeed LocatedCuts LocatedTyped Gimso SelectRep SelectDriver.
@@ -21,38 +21,86 @@ Proof.
   - intros [= <-]. apply read_at_range.
 Qed.
 
-(** The fast entry takes one word for an integer and two for a
-    pointer. Only the address word contributes to the pointer bound. *)
-Lemma argument_bounds {T} w ps xs ls : arguments T w ps xs ls ->
+(** Validation gives each parameter its own name. Binding the rest of
+    the packet therefore leaves both the location and the value of
+    this parameter available for inspection. *)
+Lemma source_keep n ps : ~ In n (map snd ps) -> forall ls src,
+  lookup n (sources ps ls src) = lookup n src.
+Proof.
+  induction ps as [|[k y] ps IH]; intros Fresh [|a ls] src; try reflexivity; [now destruct k|].
+  assert (Diff : name_eqb n y = false) by (apply Bool.not_true_is_false; intro E; apply name_eqb_true in E; apply Fresh; now left).
+  specialize (IH ltac:(intro Bad; apply Fresh; now right)).
+  destruct k; try destruct ls; cbn [sources]; now rewrite IH,lookup_put_name,Diff.
+Qed.
+
+Lemma binding_keep n (ps : list (class * name)) : ~ In n (map snd ps) -> forall (xs : list word) (e : env),
+  lookup n (fold_left (fun e px => put (snd (fst px)) (snd px) e) (combine ps xs) e) = lookup n e.
+Proof.
+  induction ps as [|[k y] ps IH]; intros Fresh [|x xs] e; try reflexivity.
+  assert (Diff : name_eqb n y = false) by (apply Bool.not_true_is_false; intro E; apply name_eqb_true in E; apply Fresh; now left).
+  specialize (IH ltac:(intro Bad; apply Fresh; now right)).
+  cbn [combine fold_left snd fst]. now rewrite IH,lookup_put_name,Diff.
+Qed.
+
+Lemma input_size f : length (inputs f) = length (Abi.fast_params (fn_params f)).
+Proof.
+  assert (Bank : forall ks rs x s, length (fst (fst (bank_locations ks rs x s))) = length ks).
+  { induction ks as [|k ks IH]; intros rs x s; [reflexivity|]. cbn [bank_locations].
+    destruct (float_class k); [destruct (x <? _)|destruct rs];
+      match goal with |- context [bank_locations ks ?r ?a ?b] => specialize (IH r a b); destruct (bank_locations ks r a b) as [[ls ?] ?] end;
+      cbn in *; now rewrite IH. }
+  unfold inputs,typed_locations. now rewrite Bank,length_map.
+Qed.
+
+(** A pointer uses two words. Its address fits in a machine word even
+    when the collector has changed the other word to the free singleton. *)
+Lemma paired_bounds w root ps xs ls src e : NoDup (map snd ps) -> length ls = length (Abi.fast_params ps) ->
+  Forall2 (fun p x => word_at_class (fst p) x = Some x) ps xs ->
+  paired w root (sources ps ls src) (fold_left (fun e px => put (snd (fst px)) (snd px) e) (combine ps xs) e) ->
   pointer_arguments xs /\
   Forall2 (fun k x => canonical k x /\ match x with WLimit _ _ => False | _ => True end)
     (map fst ps) xs.
 Proof.
-  revert xs ls. induction ps as [|[k n] ps IH]; intros [|x xs] ls H; try contradiction; try solve [destruct k; contradiction].
-  - split; constructor.
-  - destruct k,x,ls as [|loc ls]; try contradiction.
-    + destruct H as [X Rest]. destruct (IH _ _ Rest) as [P A].
-      destruct (incoming _ _) eqn:E; [|discriminate]. injection X as <-.
-      split; constructor; [exact I|exact P|split; [apply wrap_range|exact I]|exact A].
-    + destruct H as [X Rest]. destruct (IH _ _ Rest) as [P A].
-      split; constructor; [exact I|exact P|split; [exact (incoming_range _ _ _ X)|exact I]|exact A].
-    + destruct ls; [contradiction|]. destruct H as (X & _ & Rest). destruct (IH _ _ Rest) as [P A].
-      split; constructor; [exact (incoming_range _ _ _ X)|exact P|now split|exact A].
-    + destruct H as [X Rest]. destruct (IH _ _ Rest) as [P A]. unfold incoming_float in X.
-      match type of X with context [option_map _ ?v] => destruct v end; [|discriminate]. injection X as <-.
-      split; constructor; [exact I|exact P|split; [apply wrap_range|exact I]|exact A].
-    + destruct H as [X Rest]. destruct (IH _ _ Rest) as [P A]. unfold incoming_float in X.
-      match type of X with context [option_map _ ?v] => destruct v end; [|discriminate]. injection X as <-.
-      split; constructor; [exact I|exact P|split; [apply wrap_range|exact I]|exact A].
+  intros Names Len Classes. revert ls src e Names Len.
+  induction Classes as [|[k n] x ps xs Class Rest IH]; intros ls src e Names Len Pair; [split; constructor|].
+  inversion Names as [|? ? Fresh Tail]; subst.
+  assert (Self : name_eqb n n = true) by (apply name_eqb_true; reflexivity).
+  pose proof (Pair n) as Head. cbn [combine fold_left fst snd] in Head,Pair.
+  destruct ls as [|a ls]; [destruct k; discriminate|].
+  destruct k.
+  3: { destruct ls as [|low ls]; [discriminate|].
+       cbn [sources] in Head,Pair. rewrite source_keep,binding_keep,!lookup_put_name,Self in Head by assumption.
+       destruct (IH _ _ _ Tail ltac:(now inversion Len) Pair) as [Ptr A]. destruct x; try contradiction.
+       destruct Head as [Addr _]. split; constructor; [exact (incoming_range _ _ _ Addr)|exact Ptr|now split|exact A]. }
+  all: cbn [sources] in Head,Pair; rewrite source_keep,binding_keep,!lookup_put_name,Self in Head by assumption.
+  all: destruct (IH _ _ _ Tail ltac:(now inversion Len) Pair) as [Ptr A]; destruct x; try contradiction.
+  all: split; constructor; try assumption; try exact I.
+  all: split; [|exact I].
+  all: cbn [describes] in Head; try solve [exact (incoming_range _ _ _ Head)].
+  all: unfold incoming_float in Head; match type of Head with context [option_map _ ?v] => destruct v end;
+    [|discriminate]; injection Head as <-; apply wrap_range.
+Qed.
+
+Lemma argument_bounds w md c : validated md -> SelectRuntime.ready w md c ->
+  In (IFunc (call_function c)) md /\ pointer_arguments (call_arguments c) /\
+  Forall2 (fun k x => canonical k x /\ match x with WLimit _ _ => False | _ => True end)
+    (map fst (fn_params (call_function c))) (call_arguments c).
+Proof.
+  intros V Ready. destruct (SelectRuntime.initial_packet _ _ _ Ready) as (K & ro & Pair).
+  destruct (SelectRuntime.initial_call _ _ _ Ready) as [[M _] [Classes _]]. split; [exact M|].
+  unfold SelectRuntime.public_packet in Pair. cbn zeta in Pair.
+  eapply paired_bounds; [|apply input_size|exact Classes|exact Pair].
+  pose proof (Validate.valid_temp_names _ _ V M) as Names. unfold Validate.temp_defs in Names.
+  rewrite map_app,map_map in Names. now apply NoDup_app_remove_r in Names.
 Qed.
 
 Lemma packet_accepts k x : result_word k x -> accepts k x.
 Proof. intros [C [B _]]. apply accept_form. destruct k,x; first [exact C|exact B]. Qed.
 
 Lemma import_form md f r o ys e e' D : Validate.valid md = Some true -> In (IFunc f) md ->
-  incl (destinations r) (function_temps f) -> bindings f e -> present e D ->
+  incl (destinations r) (function_temps f) -> LocatedBindings.bindings f e -> present e D ->
   result_packet r o ys -> returned_env r o e = Some e' ->
-  bindings f e' /\ present e' (extend D (result_names r)).
+  LocatedBindings.bindings f e' /\ present e' (extend D (result_names r)).
 Proof.
   intros V M K B P Packet Bind. destruct r as [|d k|ds],o; try contradiction.
   - exact (returned_form _ _ CVoid [] _ _ _ V M K B P (or_introl eq_refl) Bind).
@@ -95,8 +143,7 @@ Theorem bindings_call w md : validated md ->
   forall state, open_reachable E_safe ge init state -> LocatedBindings.state_form md state.
 Proof.
   intros V ge c fuel init first [G Env] Ready Start.
-  destruct (SelectRuntime.ready_at _ _ _ Ready) as [(M & spec & entry & _ & _ & _ & _ & _ & _ & Args) _].
-  destruct (argument_bounds _ _ _ _ Args) as [Ptr A].
+  destruct (argument_bounds _ _ _ V Ready) as (M & Ptr & A).
   assert (Initial : state_form md init).
   { refine (bindings_run md ge _ _ _ fuel init V G M Env (SelectRuntime.initial_bytes w md c Ready) Ptr _ _ init (rt_refl _ _ _)).
   - unfold canonical_args. pose proof (Forall2_length A) as Len. rewrite length_map in Len.

@@ -535,8 +535,7 @@ Proof.
     + change ((P = P \/ P = W \/ P = L \/ P = Single \/ P = Double) /\ 8 <= 24 <= depth rc /\ 24 mod 8 = 0 /\
         encodes (CCap (authority w RCX)) (SelectRep.contents (initial w) u 24)).
       rewrite Lower, Size. split; [auto|]. split; [lia|]. split; [reflexivity|].
-      apply (entry_word (fun _ => None)). apply (root_bits (objects w) (read_only w)).
-      left. exact (entry_roots _ _ Layout RCX (or_introl eq_refl)).
+      exact I.
     + exact I.
     + rewrite value_home. split; [auto|exact Addr].
   - split; [exact BP|]. split.

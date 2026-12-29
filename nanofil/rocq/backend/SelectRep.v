@@ -123,6 +123,34 @@ Fixpoint arguments T w (ps : list (class * name)) (xs : list word) (ls : list lo
 
 Definition inputs f := fst (fst (typed_locations (Abi.fast_params (fn_params f)) Registers)).
 
+(** The IR binds a name to each argument. We bind the same names to
+    their locations, so that even a repeated name selects the same
+    argument on both sides. *)
+Inductive argument := Integer (k : class) (loc : location) | Pointer (addr lower : location).
+Fixpoint sources (ps : list (class * name)) ls (acc : list (name * argument)) :=
+  match ps, ls with
+  | (P,n)::rest, addr::lower::tail => sources rest tail (put n (Pointer addr lower) acc)
+  | (k,n)::rest, loc::tail => sources rest tail (put n (Integer k loc) acc)
+  | _,_ => acc end.
+
+Definition describes w (root : location -> cap -> Prop) arg x := match arg,x with
+  | Integer L loc, WInt v => incoming w loc = Some v
+  | Integer W loc, WInt v => option_map (wrap S32) (incoming w loc) = Some v
+  | Integer Single loc, WInt v => incoming_float w S32 loc = Some v
+  | Integer Double loc, WInt v => incoming_float w S64 loc = Some v
+  | Pointer addr lower, WPtr p => incoming w addr = Some (ptr_addr p) /\ root lower (ptr_cap p)
+  | _,_ => False end.
+
+Definition paired w root src e := forall n, match lookup n src,lookup n e with
+  | None,None => True | Some arg,Some x => describes w root arg x | _,_ => False end.
+
+Lemma paired_one w root n arg x : describes w root arg x -> paired w root [(n,arg)] [(n,x)].
+Proof. intros H y. cbn [lookup]. now destruct (name_eqb y n). Qed.
+
+Definition args_of f := sources (fn_params f) (inputs f) [].
+Definition bindings f xs := fold_left (fun e px => put (snd (fst px)) (snd px) e)
+  (combine (fn_params f) xs) ([] : env).
+
 (** The caller lends the callee the stack words of this signature.
     Those words lie above the return address, outside the callee's
     frame. Variadic calls need the snapshot packet as an extra root. *)
@@ -200,15 +228,15 @@ Record entry_check T a w : Prop := {
   entry_aligned : sp w mod 16 = 8;
   entry_top : sp w + 8 <= size_modulus S64;
   entry_thread_top : thread w + 24 <= size_modulus S64;
-  entry_roots : forall r, In r (root_registers a) ->
-    selection_root T (objects w) (read_only w) (root_word w r) (authority w r);
-  entry_placed : limit (initial w) < sp w - stack_depth a + 16 -> placed_call T a w
+  (** The packet accounts for every pointer argument. The stack test
+      establishes only the placement of the frame. *)
+  entry_placed : limit (initial w) < sp w - stack_depth a + 16 ->
+    placed_call T (CallBounds (stack_depth a) []) w
 }.
 Arguments entry_extent {T a w} _.
 Arguments entry_aligned {T a w} _.
 Arguments entry_top {T a w} _.
 Arguments entry_thread_top {T a w} _.
-Arguments entry_roots {T a w} _ r _.
 Arguments entry_placed {T a w} _ _.
 
 (** The caller separates the packet from the arrays in the heap it
@@ -232,8 +260,7 @@ Definition admission T (accept : (Z -> Prop) -> (Z -> bool) -> Prop) f bounds w 
 Definition admitted_for T accept md c := let f := call_function c in
   (In (IFunc f) md /\ exists spec w, function_interface (Abi.module_symbols md) f = Some spec /\
     call_label c = symbol spec /\ call_memory c = objects w /\ call_machine c = initial w /\
-    admission T accept f (bounds spec) w /\ variadic_func f = false /\
-    arguments T w (fn_params f) (call_arguments c) (inputs f)) /\
+    admission T accept f (bounds spec) w /\ variadic_func f = false) /\
   Forall2 (fun p x => word_at_class (fst p) x = Some x) (fn_params f) (call_arguments c) /\
   forall g spec, In (IFunc g) md -> function_interface (Abi.module_symbols md) g = Some spec ->
     stack_depth (bounds spec) <= limit (call_machine c).
@@ -303,11 +330,12 @@ Proof.
   intros [(Member & spec & w & Spec & Label & Mem & State &
     (Place & (K & Heap & Space & Accept) & Room & Back) & Var & Inputs & Args) Typed].
   split; [|exact Typed]. split; [exact Member|]. exists spec,w.
-  refine (conj Spec (conj Label (conj Mem (conj State (conj _ (conj Var Args)))))).
+  refine (conj Spec (conj Label (conj Mem (conj State (conj _ Var))))).
   pose proof (call_extent _ _ Place) as Size.
   split.
   - constructor; [lia|exact (call_aligned _ _ Place)|exact (call_top _ _ Place)|
-      exact (call_thread_top _ _ Place)|exact (call_roots _ _ Place)|auto].
+      exact (call_thread_top _ _ Place)|].
+    intro Fits. destruct Place. constructor; try assumption. intros r Bad. contradiction.
   - split; [|split; [unfold stack_slack; lia|exact Back]].
     exists K. split; [exact Heap|]. split; [exact Space|]. split; [|exact Accept].
     intros i At. destruct (Inputs i At) as (Pos & High & Read).
@@ -372,21 +400,6 @@ Definition encodes (c : cell) x :=
 Definition entry_encoding (T : FileCall.table) c x := match c with
   | CCap cap => match cap with CNone => x = 0 | Obj b | Ro b => x = b | Fn n => T n = Some x | _ => False end
   | _ => encodes c x end.
-
-Lemma entry_word T c x : entry_encoding T c x -> encodes c x.
-Proof. destruct c; easy. Qed.
-
-(** An object and its read-only view have the same physical lower.
-    The retained heap determines which view the program can use. *)
-Lemma root_bits {T} m ro lw cap : selection_root T m ro lw cap -> entry_encoding T (CCap cap) lw.
-Proof. intros [[|b obj Found]|(f & -> & Pin)]; [reflexivity| |exact Pin]. unfold Amd64Checks.object_cap. destruct (ro b); reflexivity. Qed.
-
-Lemma encoded_root {T} m ro lw cap : entry_encoding T (CCap cap) lw ->
-  (exists x, selection_root T m ro x cap) -> selection_root T m ro lw cap.
-Proof.
-  intros Bits [x Root]. pose proof (root_bits _ _ _ _ Root) as Other.
-  destruct cap; cbn [entry_encoding] in *; contradiction || congruence.
-Qed.
 
 Example wide_spill : encodes (CNarrow 1) 4294967297.
 Proof. reflexivity. Qed.

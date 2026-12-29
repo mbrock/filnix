@@ -232,7 +232,7 @@ Theorem entry_domain w md os {rt} (a : addresses rt (output_lines os)) c inner c
   callers_linked w (call_machine c) s s /\ returns_to w md os a c s f cs /\ stack s mod 16 = 8 /\
   exists env roots, s = initial env /\ entry_inputs f (initial env) /\
     (match cs with
-     | [] => arguments (SelectRuntime.function_lower w) env (fn_params f) (call_arguments inner) (inputs f) /\ FileCall.entry_check (SelectRuntime.function_lower w) (bounds spec) env
+     | [] => inner = c
      | _::_ => packet_at f (call_arguments inner) (SelectWire.direct_args md f) s end) /\
     depth rc + 8 <= sp env /\ limit (initial env) - stack_slack + 8 <= sp env /\
     sp env + 8 <= size_modulus S64 /\ thread env + 24 <= size_modulus S64 /\
@@ -242,11 +242,11 @@ Proof.
   intros s sy spec Ready Incoming Back F Ctx Plan Spec Pos. subst s f.
   pose proof (SelectRuntime.ready_at _ _ _ Ready) as File.
   destruct Incoming as [(-> & -> & ->)|(Neg & Borrow & Local & [ls [Chain Callers]] & Links & Cont & Room & Align & [Index Extent] & Args & Nonempty & Len)].
-  - destruct File as [(_ & actual & env & Iface & _ & _ & Machine & (Well & (K & _ & _ & Stack & _) & Room & Mapping) & _ & Args) _].
+  - destruct File as [(_ & actual & env & Iface & _ & _ & Machine & (Well & (K & _ & _ & Stack & _) & Room & Mapping) & _) _].
     fold sy in Iface. rewrite Spec in Iface. injection Iface as <-.
     split; [lia|]. split; [now left|]. split; [exists []; split; constructor|].
     split; [exact (outer_links _ _ _ Ready)|]. split; [reflexivity|]. split; [rewrite Machine; exact (FileCall.entry_aligned Well)|].
-    exists env,(incoming_registers pl). split; [exact Machine|]. split; [exact (admitted_inputs _ _ _ Stack)|]. split; [now split|].
+    exists env,[]. split; [exact Machine|]. split; [exact (admitted_inputs _ _ _ Stack)|]. split; [reflexivity|].
     pose proof (FileCall.entry_extent Well) as Extent.
     change (depth rc + 8 + 16 <= sp env + 16) in Extent.
     split; [lia|]. split; [exact Room|]. split; [exact (FileCall.entry_top Well)|].

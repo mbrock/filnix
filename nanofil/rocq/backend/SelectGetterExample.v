@@ -43,11 +43,12 @@ Lemma in_getter pc : ((163 <=? pc) && (pc <=? 169))%nat = true -> inside pc.
 Proof. rewrite andb_true_iff, !Nat.leb_le. now right. Qed.
 Section Returns.
 Context {rt listing} (a : addresses rt listing) (allowed : nat -> Prop) (outer inner : nat).
+Context (resume : Z).
 Fixpoint follows (fuel pc : nat) (v : machine) : Prop :=
   match fuel with
   | O => False
   | S n => allowed pc /\
-    if Nat.eqb pc outer then word_at v (stack v) = 0 else
+    if Nat.eqb pc outer then word_at v (stack v) = resume else
     if Nat.eqb pc inner then word_at v (stack v) = address_of a 23 /\
       follows n 23 (set_reg S64 RSP (stack v + 8) v) else
     match nth_error listing pc with
@@ -61,7 +62,7 @@ End Returns.
 
 Section Path.
 Context {rt} (a : addresses rt code).
-Local Abbreviation path := (follows a inside 47 169).
+Local Abbreviation path := (follows a inside 47 169 0).
 
 Lemma instruction n pc v op suf args : inside pc -> Nat.eqb pc 47 = false -> Nat.eqb pc 169 = false ->
   nth_error code pc = Some (Ins op suf args) ->
@@ -140,14 +141,13 @@ End Path.
 Lemma getter_only {rt listing} (a : addresses rt listing) allowed outer inner call fuel0 pc v :
   label_pc listing (call_label call) = Some 5%nat ->
   nth_error listing outer = Some (ins0 "ret" []) -> nth_error listing inner = Some (ins0 "ret" []) ->
-  (23 < List.length listing)%nat -> word_at (call_machine call) (stack (call_machine call)) = 0 ->
-  follows a allowed outer inner fuel0 5 (call_machine call) ->
+  (23 < List.length listing)%nat ->
+  follows a allowed outer inner (word_at (call_machine call) (stack (call_machine call))) fuel0 5 (call_machine call) ->
   returns_outside a call -> amd64_reaches a call pc v -> allowed pc.
 Proof.
-  intros Entry Outer Inner Room Zero Init Outside (hs & tick & Reach).
-  unfold returns_outside in Outside. change (line_at a (word_at (call_machine call) (stack (call_machine call))) = None) in Outside.
-  rewrite Zero in Outside.
-  assert (Path : exists fuel, follows a allowed outer inner fuel pc v).
+  intros Entry Outer Inner Room Init Outside (hs & tick & Reach).
+  unfold returns_outside in Outside.
+  assert (Path : exists fuel, follows a allowed outer inner (word_at (call_machine call) (stack (call_machine call))) fuel pc v).
   { induction Reach as [pc Start|n pc u name _ [fuel IH] Here|n pc u op suf args t j _ [fuel IH] Here Go].
     - rewrite Entry in Start. injection Start as <-. now exists fuel0.
     - destruct fuel; [contradiction|]. cbn [follows] in IH.
@@ -224,6 +224,7 @@ Proof.
         split.
         { apply no_frames; [reflexivity|]. intros b r _ Found. destruct (only_object _ _ Found) as [-> ->].
           exact (registered model _ _ _ _ key (Cache 16 64) false eq_refl (proj1 (proj2 (proj2 (proj2 published_hit))))). }
+        split; [intros n; exact I|].
         split; [exact (proj1 (proj2 (proj2 published_hit)))|].
         assert (High : forall x, metadata model x -> 512 <= x < 98304).
         { intros x [Free|[(o & info & (key' & [E|[E|[]]]) & Range)|(n & d & Bad & _)]];

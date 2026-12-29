@@ -781,10 +781,10 @@ Definition frame_apart s p info :=
   (p+16 <= tls s \/ tls s+24 <= p) /\
   forall i, ordinary s info i -> p+24+8*i <= tls s \/ tls s+24 <= p+16+8*i.
 
-(** A pointer argument can be the last reference to an object that the
-    caller needs. The caller must keep that object in its traced set
-    until the callee takes responsibility for the argument. *)
-Definition caller_roots w K ro s m args :=
+(** A suspended caller leaves a chain of frames. The collector must
+    be able to classify each nonzero word in their root slots even
+    when the callee receives no arguments. *)
+Definition caller_roots w K s m :=
   (exists links, linked_prefix s 0 (top s) links) /\
   (forall p o, linked_frame s (saved_origin s) p o ->
     accessible S64 p s = true /\ accessible S64 (p+8) s = true /\ o <> 0 /\
@@ -795,20 +795,18 @@ Definition caller_roots w K ro s m args :=
     accessible S32 (info+40) s = true /\ count 36 + count 40 <= count 16 /\
     forall i, 0 <= i < count 16 - count 36 - count 40 -> accessible S64 (p+16+8*i) s = true) /\
   rooted w K s (saved_origin s) m /\
-    (forall p, In (WPtr p) args -> consumed K m (ptr_cap p) /\ exists lw, selection_root (function_lower w) m ro lw (ptr_cap p)) /\
     forall b, traced_slot w s (saved_origin s) b -> b <> 0 ->
       (K b /\ exists obj, object_region b (m_regions m) = Some obj) \/
       (exists n, function_lower w n = Some b) \/ (b = singleton w /\ singleton_at s b).
 
-(** Without a linked frame or arguments, only registered globals
-    and their descendants can supply roots. *)
-Lemma no_frames w K ro s m : top s = 0 -> rooted w K s (saved_origin s) m -> caller_roots w K ro s m [].
+(** Without a linked frame, the collector finds no stack roots. *)
+Lemma no_frames w K s m : top s = 0 -> rooted w K s (saved_origin s) m -> caller_roots w K s m.
 Proof.
   intros Zero Roots. split; [now exists []|].
   assert (Empty : forall p o, linked_frame s (saved_origin s) p o -> False).
   { intros p o Link. induction Link; [contradiction|assumption]. }
   split; [intros p o Link; contradiction (Empty p o Link)|].
-  split; [exact Roots|]. split; [intros p Bad; contradiction|].
+  split; [exact Roots|].
   intros b (p & o & Link & _). contradiction (Empty p o Link).
 Qed.
 
@@ -838,13 +836,22 @@ Definition home_lower w (K : Z -> Prop) m ro v lw cap :=
     r_end obj = b /\ cap = object_cap b (ro b) /\ lw <> b /\ lw = singleton w /\ singleton_at v lw) \/
   exists n, cap = Fn n /\ function_lower w n = Some lw /\ function_header v lw.
 
+(** The caller may pass the free singleton in a register or on the
+    stack. We read the actual word at the location the ABI assigns.
+    A nonzero native [[lower]] still names a retained object. *)
+Definition public_packet w c K ro :=
+  let s := call_machine c in let m := call_memory c in let f := call_function c in
+  let u := Amd64AuditWorld.World s m ro (fun _ => CNone) in
+  paired u (fun low cap => exists lw, incoming u low = Some lw /\ home_lower w K m ro s lw cap)
+    (args_of f) (bindings f (call_arguments c)).
+
 (** The caller retains its arguments and published globals. An
     untouched global can already have a region in the IR without
     occupying any of the retained machine storage. For a function
     pointer the caller supplies the [[lower]] that the linker assigned. *)
 Record ready (w : world) md c : Prop := {
   initial_call : FileCall.admitted_for (function_lower w) (fun K ro =>
-    caller_roots w K ro (call_machine c) (call_memory c) (call_arguments c) /\
+    caller_roots w K (call_machine c) (call_memory c) /\ public_packet w c K ro /\
     cache_state w K (call_memory c) ro (call_machine c) /\
     origin_tables w md (call_machine c) /\
     shadow_rules w (call_machine c) K (call_memory c) (arrays_of (call_machine c)) (call_machine c) /\
@@ -895,10 +902,16 @@ Record ready (w : world) md c : Prop := {
     coherent v (lock_state w (bytes v) (tls (call_machine c))) -> valid_call w name v /\ borrows w c name v
 }.
 
+Lemma initial_packet w md c : ready w md c -> exists K ro, public_packet w c K ro.
+Proof.
+  intro Ready. destruct (initial_call _ _ _ Ready) as
+    [[_ (spec & u & _ & _ & _ & _ & (_ & (K & _ & _ & _ & _ & Packet & _) & _) & _)] _]. now exists K,(Amd64AuditWorld.read_only u).
+Qed.
+
 Lemma initial_origins w md c : ready w md c -> origin_tables w md (call_machine c).
 Proof.
   intro Ready. destruct (initial_call _ _ _ Ready) as
-    [[_ (spec & u & _ & _ & _ & _ & (_ & (K & _ & _ & _ & _ & _ & Tables & _) & _) & _)] _]. exact Tables.
+    [[_ (spec & u & _ & _ & _ & _ & (_ & (K & _ & _ & _ & _ & _ & _ & Tables & _) & _) & _)] _]. exact Tables.
 Qed.
 
 (** A caller cannot lend the machine a function header as scratch space.
@@ -1406,6 +1419,7 @@ Proof.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split; [apply no_frames; [reflexivity|intros b obj Bad; contradiction]|].
+      split; [intros n; exact I|].
       split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|intros x Meta b obj Bad; contradiction]].
       split.
       { intros fn [E|[]] which Kind. injection E as Eq. subst fn.

@@ -56,10 +56,8 @@ Proof.
     + split; [|split; [vm_compute; easy|split; [vm_compute; easy|split; [left; vm_compute; easy|reflexivity]]]].
       exists (fun _ => False). split; [intros t _ _; constructor; intros; contradiction|].
       split; [intros; contradiction|]. split.
-      { destruct (no_frames arena_world (fun _ => False) (fun _ => false) state ArenaEntry.m
-          eq_refl ltac:(intros b obj Bad; contradiction)) as (Chain & Links & Roots & _ & Traced).
-        split; [exact Chain|]. split; [exact Links|]. split; [exact Roots|].
-        split; [intros p [Bad|[]]; discriminate|exact Traced]. }
+      { apply no_frames; [reflexivity|intros b obj Bad; contradiction]. }
+      split; [destruct K as [->| ->]; unfold public_packet; cbn zeta; apply paired_one; reflexivity|].
       split; [intros n g flag; discriminate|]. split; [|split; [split; [intros lw b flag|intros lw n]; intros (d & r & a & Bad & _); contradiction|intros x Meta b obj Bad; contradiction]].
       split; [|exact (proj2 (initial_origins _ _ _ Old))].
       intros f [E|[]] which Kind. injection E as Eq. subst f.
@@ -99,9 +97,9 @@ Proof. split; [exact arena_honest|]. split; apply ready_identity; auto. Qed.
 (** Truncating the Double to the low word loses bit 32. *)
 Example refused : ~ SelectRuntime.ready arena_world (md Double) (request Double 17).
 Proof.
-  intro Bad. destruct (initial_call _ _ _ Bad) as [[_ (i & w & _ & _ & _ & Init & _ & _ & Args)] _].
-  change (Some (wrap S64 (xmm_bits (initial w) XMM0)) = Some 17 /\ True) in Args.
-  rewrite <- Init in Args. destruct Args as [Eq _]. discriminate.
+  intro Bad. destruct (initial_packet _ _ _ Bad) as (K & ro & Args).
+  specialize (Args (TAtom "x")). change (Some (wrap S64 (xmm_bits state XMM0)) = Some 17) in Args.
+  discriminate.
 Qed.
 
 (** The ninth floating argument arrives on the stack. Its result must

@@ -84,7 +84,7 @@ Definition protects {rt code} (a : addresses rt code) F w ge c :=
 Definition framed_safety w md code := forall rt (a : addresses rt code) ge o image floor F c,
   honest w rt -> environment_of md rt ge -> static_link w md image floor -> outermost w o image floor ->
   outer F = call_machine o -> loan F = lent o ->
-  (exists K ro, caller_roots w K ro (call_machine o) (call_memory o) (call_arguments o)) ->
+  (exists K, caller_roots w K (call_machine o) (call_memory o)) ->
   file_sites w md o -> returns_outside a o ->
   (forall j, label_pc code (call_label c) = Some j -> amd64_reaches a o j (call_machine c)) ->
   target md F c -> valid_context w F c -> entered F w c -> protects a F w ge c.
@@ -97,7 +97,7 @@ Proof.
   destruct (prepared_entered _ _ _ _ _ _ Honest Call) as
     [(Static & Outer & Sites & Member & Fixed & (spec & Plan & Label & Room) & K & ro & Roots & Enter) Outside].
   exists (initial_context c K ro). split; [exact Outside|].
-  eapply Safe; [exact Honest|exact Env|exact Static|exact Outer|reflexivity|reflexivity|now exists K,ro|
+  eapply Safe; [exact Honest|exact Env|exact Static|exact Outer|reflexivity|reflexivity|now exists K|
     exact Sites|exact Outside| | | |exact Enter].
   - intros j At. exists (fun _ _ _ => false),O. now apply at_entry.
   - split; [exact Member|]. split; [exact Fixed|]. exists spec. split; [exact Plan|]. split; [|left; now split].

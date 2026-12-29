@@ -69,14 +69,6 @@ Proof.
   destruct k; try discriminate. right. split; [reflexivity|now apply same_home_eq].
 Qed.
 
-Lemma unbound rt c im pm src e h :
-  (forall n k, In (n,k) (pm_temps pm) -> occupies pm n k h -> lookup n e = None) ->
-  forall cap, seed rt c im pm src e h <> CCap cap.
-Proof.
-  intros Free cap. unfold seed. destruct (owner _ _ _) as [[n k]|] eqn:E; [|discriminate].
-  destruct (claimed _ _ _ _ _ E) as (InT & Occ & _). rewrite (Free _ _ InT Occ). discriminate.
-Qed.
-
 (** The prologue copies each argument into its assigned register or
     stack slot. It stores a pointer's [[lower]] separately. The machine
     need not copy a value that only the IR uses. *)
@@ -312,9 +304,6 @@ Qed.
     The first five instructions open the frame and check the stack
     limit. The rest install the argument homes and saved words. Each
     origin address must name a label in the function's own listing. *)
-Definition args_of f := sources (fn_params f) (inputs f) [].
-Definition bindings f xs := fold_left (fun e px => put (snd (fst px)) (snd px) e)
-  (combine (fn_params f) xs) ([] : env).
 Definition transfers f pl rc := skipn 5 (rentry_lines rc (entry_plan f pl)).
 Definition final_image f pl rc := match shim_regs f Original (shim f pl rc) with
   | Some rs => compute rc f (symbolic_labels (allocated_tail f pl rc)) (start_image rs) (transfers f pl rc)

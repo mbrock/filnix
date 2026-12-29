@@ -6,7 +6,7 @@
 
 From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Walk Dominance.
-From Backend Require SelectWire SelectInstall SelectForwardWindow.
+From Backend Require SelectWire SelectInstall SelectHomes SelectForwardWindow.
 From Nanofil Require Single.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Checks Amd64NativeHeap Amd64StaticUsesLines Amd64AuditWorld
@@ -197,7 +197,7 @@ Definition retained w md c l v := exists K ro arrays, retained_on w md c l v K r
 Definition incoming_roots w md K m ro v fr :=
   let f := lf_fn fr in let pm := lo_place (layout_of md) f in
   forall n, In (P,n) (fn_params f) -> exists addr low p lw,
-    lookup n (SelectWire.direct_args md f) = Some (SelectInstall.Pointer addr low) /\
+    lookup n (SelectWire.direct_args md f) = Some (Pointer addr low) /\
     read_temp pm (lf_store fr) n P = Some (WPtr p) /\
     incoming (Amd64AuditWorld.World v m ro (fun _ => CNone)) low = Some lw /\ home_lower w K m ro v lw (ptr_cap p).
 
@@ -206,8 +206,7 @@ Definition incoming_roots w md K m ro v fr :=
     installed them, we follow only pointers that the function needs. *)
 Definition active_demands w md c l v K ro :=
   match lf_at (lc_frame l), lc_callers l with
-  | Enter _ None, [] => forall p, In (WPtr p) (call_arguments c) ->
-      consumed K (lc_mem l) (ptr_cap p) /\ exists lw, selection_root (function_lower w) (lc_mem l) ro lw (ptr_cap p)
+  | Enter _ None, [] => public_packet w c K ro
   | Enter _ None, _::_ => incoming_roots w md K (lc_mem l) ro v (lc_frame l)
   | _, _ => demands w md K (lc_mem l) ro v (lc_frame l) (get_reg S64 RBP v) []
   end.
@@ -252,87 +251,43 @@ Definition body_demands w md l u K ro :=
 
 (** ## Entry arguments supply the first roots
 
-    Where can a function get a pointer before it runs its first
-    instruction? The caller supplies the arguments and the model fills
-    unused slots with integers. Any [[capability]] we find must therefore
-    come from a pointer argument. *)
+    The prologue copies the caller's pointer arguments into stack
+    slots. It leaves the heap alone, so the callee can still use
+    the same objects that the caller kept alive. *)
 
-(** The environment binds only values that came in through the packet. *)
-Local Lemma bound_argument f xs fr n x : call_frame f xs = Some fr ->
-  lookup n (fr_env fr) = Some x -> In x xs.
+Definition public_bits w c cap lw := forall K ro, public_packet w c K ro ->
+  home_lower w K (call_memory c) ro (call_machine c) lw cap.
+
+Definition public_root w c u low cap := exists lw, incoming u low = Some lw /\ public_bits w c cap lw.
+
+Lemma public_pair w c u K ro : initial u = call_machine c -> public_packet w c K ro ->
+  paired u (public_root w c u) (args_of (call_function c)) (bindings (call_function c) (call_arguments c)).
 Proof.
-  unfold call_frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks f); [discriminate|].
-  intros E. injection E as <-. cbn [fr_env].
-  assert (Bound : forall (ps : list (class * name * Values.word)) e,
-    lookup n (fold_left (fun e px => put (snd (fst px)) (snd px) e) ps e) = Some x ->
-    lookup n e = Some x \/ exists param, In (param,x) ps).
-  { induction ps as [|[param y] ps IH]; intros e Eq; [now left|].
-    destruct (IH _ Eq) as [Here | (q & There)].
-    - rewrite lookup_put in Here. destruct (name_eqb _ _); [|now left].
-      injection Here as Eqx. right. exists param. left. now rewrite <- Eqx.
-    - right. exists q. now right. }
-  intros Lookup. destruct (Bound _ _ Lookup) as [Empty | (param & Pair)]; [discriminate|].
-  apply in_combine_r in Pair. rewrite <- (firstn_skipn (length (fn_params f)) xs).
-  apply in_or_app. now left.
+  intros Init Pair n. specialize (Pair n). cbn zeta in Pair.
+  destruct (lookup n (args_of (call_function c))) as [[k loc|addr low]|] eqn:A,
+    (lookup n (bindings (call_function c) (call_arguments c))) as [[z|p|d]|] eqn:B;
+    try contradiction; try exact I.
+  all: try solve [destruct k; unfold describes,incoming_float,incoming,root_word,Amd64AuditWorld.sp; rewrite ?Init; exact Pair].
+  destruct Pair as [Addr (lw & Word & Root)]. split.
+  - unfold incoming,root_word,Amd64AuditWorld.sp. rewrite Init. exact Addr.
+  - exists lw. split; [unfold incoming,root_word,Amd64AuditWorld.sp; rewrite Init; exact Word|].
+    intros K' ro' Other. specialize (Other n). cbn zeta in Other. rewrite A,B in Other.
+    destruct Other as [_ (x & Read & Value)].
+    unfold incoming,root_word,Amd64AuditWorld.sp in Word,Read. cbn [initial] in Word,Read.
+    rewrite Word in Read. injection Read as <-. exact Value.
 Qed.
 
-(** A [CCap] cell must be the lower of a bound pointer, hence it comes
-    from an argument. Even a name that aliases a parameter cannot read
-    a new capability from that parameter's primary word. *)
-Local Lemma entry_cap pm e st h cap : loaded pm e st ->
-  (forall a, (forall n k, In (n,k) (pm_temps pm) -> occupies pm n k a -> lookup n e = None) ->
-    forall d, st a <> CCap d) -> st h = CCap cap ->
-  ~ (forall n p, lookup n e = Some (WPtr p) -> ptr_cap p <> cap).
+Lemma installed_roots w md c st K ro v pt :
+  let f := call_function c in let pm := lo_place (layout_of md) f in let s := call_machine c in
+  public_packet w c K ro -> metadata_kept w s v -> SelectHomes.installed_bits (public_bits w c) pm s st v ->
+  get_reg S64 RBP v = stack s - 8 ->
+  demands w md K (call_memory c) ro v (mkLFrame f st [] None pt) (get_reg S64 RBP v) [].
 Proof.
-  intros Load Seed Cell Missing. eapply (Seed h); [|exact Cell].
-  intros n k Member At. destruct (lookup n e) as [x|] eqn:Found; [|reflexivity].
-  specialize (Load n k x Member Found). exfalso. destruct At as [-> | [-> ->]].
-  - destruct k; cbn [read_temp] in Load; rewrite Cell in Load; discriminate.
-  - cbn [read_temp] in Load. rewrite Cell in Load.
-    destruct (st (pm_home pm n)) as [[a| |]| |]; try discriminate.
-    injection Load as <-. exact (Missing _ _ Found eq_refl).
-Qed.
-
-(** Two names can share a stack slot. We show that if the function
-    reads a pointer there on entry, the caller supplied it. *)
-Theorem installed_roots w md c fr st K ro s v pt :
-  call_frame (call_function c) (call_arguments c) = Some fr ->
-  let pm := lo_place (layout_of md) (call_function c) in
-  loaded pm (fr_env fr) st ->
-  (forall h, (forall n k, In (n,k) (pm_temps pm) -> occupies pm n k h -> lookup n (fr_env fr) = None) ->
-    forall d, st h <> CCap d) ->
-  (forall p, In (WPtr p) (call_arguments c) -> consumed K (call_memory c) (ptr_cap p) /\
-    exists lw, selection_root (function_lower w) (call_memory c) ro lw (ptr_cap p)) ->
-  (forall n b, function_lower w n = Some b -> function_header v b) ->
-  entry_bits (function_lower w) pm s st v -> get_reg S64 RBP v = stack s - 8 ->
-  demands w md K (call_memory c) ro v (mkLFrame (call_function c) st [] None pt) (get_reg S64 RBP v) [].
-Proof.
-  intros Frame pm Load Seed Args Headers Bits BP.
-  assert (All : forall h cap, st h = CCap cap -> consumed K (call_memory c) cap /\
-    exists lw, selection_root (function_lower w) (call_memory c) ro lw cap).
-  { intros h cap Cell.
-    set (test := fun x => match x with WPtr p => cap_eqb (ptr_cap p) cap | _ => false end).
-    assert (Found : existsb test (call_arguments c) = true).
-    { destruct (existsb _ _) eqn:E; [reflexivity|]. exfalso.
-      eapply entry_cap; [exact Load|exact Seed|exact Cell|]. intros q ptr Lookup Eq.
-      apply Bool.not_true_iff_false in E. apply E. apply existsb_exists.
-      exists (WPtr ptr). split; [exact (bound_argument _ _ _ _ _ Frame Lookup)|].
-      unfold test. rewrite Eq. destruct cap; cbn; auto using Z.eqb_refl; apply name_eqb_true; reflexivity. }
-    apply existsb_exists in Found as ([|p|] & InArg & E); try discriminate.
-    specialize (Args p InArg). unfold test in E.
-    assert (Eq : ptr_cap p = cap).
-    { destruct (ptr_cap p), cap; cbn in E; try discriminate; try reflexivity;
-        (apply Z.eqb_eq in E || apply name_eqb_true in E); congruence. }
-    now rewrite <- Eq. }
-  intros n [addr cap] Class _ _ Read d Slot. rewrite BP.
-  assert (Member : In (n,P) (pm_temps pm)) by (unfold pm,layout_of; now rewrite allocated_inventory).
+  intros f pm s Args Meta Bits BP n [addr cap] Class _ _ Read d Slot. rewrite BP.
+  assert (Member : In (n,P) (pm_temps pm)) by (unfold pm,layout_of; now rewrite LocatedNeed.allocated_inventory).
   specialize (Bits n d Member Slot). pose proof (LocatedLive.lower_read pm st n addr cap Read) as Cell.
   change (pm_lower pm n = HSlot d) in Slot. rewrite Slot in Cell. rewrite Cell in Bits.
-  destruct (All _ _ Cell) as [Use Native]. pose proof (encoded_root _ _ _ _ Bits Native) as Root.
-  destruct Root as [Root|(f & -> & Pin)].
-  2: { right. exists f. split; [reflexivity|]. split; [exact Pin|now apply (Headers f)]. }
-  left. left. split; [exact Root|]. cbn [ptr_cap]. change (cap = CNone \/ K (contents s v d)).
-  inversion Root; subst; [now left|]. right. unfold object_cap in Use. destruct (ro _); now destruct Use as [? [_ ?]].
+  eapply home_change; [exact (Bits K ro Args)|reflexivity|auto|auto|exact Meta].
 Qed.
 
 (** Before the first instruction the caller still holds every argument.
@@ -343,7 +298,7 @@ Theorem retained_entry w md c fr st fuel : SelectRuntime.ready w md c ->
 Proof.
   intros Ready Frame.
   destruct (initial_call _ _ _ Ready) as [[_ (spec & u & _ & _ & Mem & Machine &
-    (_ & (K & Heap & _ & _ & (_ & _ & _ & Args & _) & Data & _ & Shadows & Meta) & _) & Var & _)] _].
+    (_ & (K & Heap & _ & _ & _ & Args & Data & _ & Shadows & Meta) & _) & Var)] _].
   exists K, (read_only u), (arrays_of (call_machine c)). split; [constructor|].
   9: { unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _) eqn:Blocks; [discriminate|].
        rewrite Var in Frame. injection Frame as <-. split; [apply at_cut; [eapply SelectForwardWindow.arrival; exact Blocks|exact Args]|].
