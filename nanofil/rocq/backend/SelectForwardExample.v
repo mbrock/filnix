@@ -122,9 +122,25 @@ Example two_hops : let md := [IFunc ir_fn{ "export" "chain"(P %"p") -> (RClass L
 } }] in valid md = Some true /\ (exists os, Amd64Compiled.force_pieces (module_code_allocated md) = Some os) /\
   forallb (family md) (items md) = true /\
   existsb (fun x => let pm := LocatedAllocation.allocated_placement (fn x) (lowered x) (context x) in
-    fam_forward x && negb (SelectForwardWindow.incoming 1 1 pm (fn x) (TAtom "last") (TAtom "p") (TAtom "q")))
+    fam_forward x && negb (SelectForwardWindow.incoming [TAtom "last"] pm (fn x) (TAtom "last") (TAtom "p") (TAtom "q")))
     (items md) = true.
 Proof. vm_compute. repeat split. eexists. reflexivity. Qed.
+
+(** Four branches give sixteen paths through nine blocks. Each join
+    reads the previous join's answer instead of retracing both paths. *)
+Example diamonds : let md := [IFunc ir_fn{ "export" "diamonds"(P %"p", W %"b") -> (RClass L) {
+  @"entry": %"q" : A = (Check 0 16 Read 8) %"p";
+    %"x" : L = (RawLoad LdL 0) %"q" => br %"b" ? "one" : "a";
+  @"a": => goto "one";
+  @"one": => br %"b" ? "two" : "b";
+  @"b": => goto "two";
+  @"two": => br %"b" ? "three" : "c";
+  @"c": => goto "three";
+  @"three": => br %"b" ? "last" : "d";
+  @"d": => goto "last";
+  @"last": %"v" : L = (RawLoad LdL 8) %"q" => ret %"v"
+} }] in valid md = Some true /\ forallb (family md) (items md) = true /\ existsb fam_forward (items md) = true.
+Proof. vm_compute. repeat split. Qed.
 
 (** One eight-byte check covers a double and a later read of its low
     four bytes as a single. The second load reuses the first check. *)

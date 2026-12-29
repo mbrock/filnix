@@ -3,7 +3,7 @@
     values until an instruction replaces one or calls a helper. *)
 
 From Stdlib Require Import List ZArith Bool Lia.
-From Nanofil Require Import Term Maps Syntax Values Memory Semantics Validate Walk Dominance.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Validate Walk Dominance Cfg.
 From Nanofil Require Evidence.
 From Backend Require Import Plan Regs Located LocatedAllocation LocatedLive LocatedNeed SelectDriver
   SelectHomes Amd64NativeHeap Amd64Word Amd64Machine Amd64Memory.
@@ -49,8 +49,6 @@ Fixpoint checked_since pm p q incoming revpre := match revpre with
   | i::rest => starts_check p q i || (passes pm p q i && checked_since pm p q incoming rest)
   end.
 
-Definition points_to l b := existsb (fun t => name_eqb (edge_label t) l) (jump_targets (b_jump b)).
-
 Definition away pm p q h := negb (same_home h (pm_home pm p) ||
   same_home h (pm_lower pm p) || same_home h (pm_home pm q)).
 
@@ -61,28 +59,43 @@ Definition carries pm p q ph := match ph with Phi d k _ =>
   negb (name_eqb d p || name_eqb d q) && away pm p q (pm_home pm d) &&
     match k with P => away pm p q (pm_lower pm d) | _ => true end end.
 
-Definition share width (rest : list block) := match rest with
-  | [] => width
-  | _ => Nat.div width (S (length rest)) end.
+(** We order the blocks without [[poll]] edges because the collector can
+    reclaim the object at a poll. We still test every edge into a join,
+    including those we omitted from the ordering. *)
+Definition edges (bs : list block) :=
+  flat_map (fun b => map (fun t => (b,t)) (jump_targets (b_jump b))) bs.
 
-(** Every path into a join must carry the same check. A [[poll]] ends
-    the search because the collector can reclaim the object. We divide
-    the search budget among predecessors so that a chain of diamonds
-    cannot make us visit exponentially many paths. *)
-Fixpoint incoming fuel width pm f l p q := match fuel with
-  | O => false
-  | S n =>
-  match fn_blocks f, find_block l (fn_blocks f), filter (points_to l) (fn_blocks f) with
-  | first::_, Some b, prev::rest =>
-    let budget := share width rest in
-    negb (name_eqb (b_label first) l) && negb (Nat.eqb budget 0) && forallb (carries pm p q) (b_phis b) &&
-    forallb (fun x => negb (polls_into f (b_label x) l) &&
-      (checked_since pm p q false (rev (b_insts x)) ||
-       (checked_since pm p q true (rev (b_insts x)) && incoming n budget pm f (b_label x) p q))) (prev::rest)
-  | _,_,_ => false
-  end end.
+Definition order bs :=
+  let next := nm_of_list (map (fun b => (b_label b,
+    map edge_label (filter (fun t => negb (is_poll t)) (jump_targets (b_jump b))))) bs) in
+  match reverse_postorder (S (length bs + length (edges bs))) (map b_label bs) next nm_empty [] with
+  | Some (_,ls) => ls | None => [] end.
 
-Definition incoming_check pm f l p q := let n := length (fn_blocks f) in incoming n n pm f l p q.
+Definition arrivals (m : nmap (list (block * target))) l :=
+  match nm_find l m with Some xs => xs | None => [] end.
+
+Definition predecessors es := fold_right (fun e m => let l := edge_label (snd e) in
+  nm_add l (e :: arrivals m l) m) nm_empty es.
+
+(** A chain of diamonds can have exponentially many paths. Each arm
+    reads the same table entry for their common predecessor. A missing
+    entry forces the predecessor to establish the check itself. *)
+Definition accepts pm p q first blocks preds (known : nmap unit) l :=
+  match nm_find l blocks, arrivals preds l with
+  | Some b, e::es => negb (name_eqb first l) && forallb (carries pm p q) (b_phis b) &&
+      forallb (fun xt => let x := fst xt in negb (is_poll (snd xt)) &&
+        checked_since pm p q (nm_mem (b_label x) known) (rev (b_insts x))) (e::es)
+  | _,_ => false end.
+
+Definition incoming ls pm f l p q := match fn_blocks f with
+  | [] => false
+  | first::bs =>
+    let test := accepts pm p q (b_label first) (index_first (map (fun b => (b_label b,b)) (first::bs)))
+      (predecessors (edges (first::bs))) in
+    nm_mem l (fold_left (fun m k => if test m k then nm_add k tt m else m) ls nm_empty)
+  end.
+
+Definition incoming_check pm f l p q := incoming (order (fn_blocks f)) pm f l p q.
 
 Definition window pm f pt p q := match pt with
   | Snapshot _ _ => False
@@ -129,47 +142,61 @@ Qed.
 
 Definition vacant f pt := forall pm p q, ~ window pm f pt p q.
 
-Lemma incoming_more n width more pm f l p q : (width <= more)%nat ->
-  incoming n width pm f l p q = true -> incoming (S n) more pm f l p q = true.
+Lemma listed es x t : In (x,t) es -> In (x,t) (arrivals (predecessors es) (edge_label t)).
 Proof.
-  revert l width more. induction n as [|n IH]; intros l width more Le; [discriminate|].
-  cbn [incoming] in IH |- *. destruct (fn_blocks f) as [|a bs]; [discriminate|].
-  destruct (find_block _ _) as [b|]; [|discriminate].
-  destruct (filter _ _) as [|prev rest]; [discriminate|].
-  assert (Grow : (share width rest <= share more rest)%nat).
-  { unfold share. destruct rest; [exact Le|now apply Nat.Div0.div_le_mono]. }
-  rewrite !andb_true_iff,!negb_true_iff,!Nat.eqb_neq,!forallb_forall.
-  intros [[[First Positive] Phis] All]. repeat split; try assumption; try lia.
-  intros x Member. specialize (All x Member). rewrite !andb_true_iff,!orb_true_iff,!andb_true_iff in All |- *.
-  specialize (IH (b_label x) _ _ Grow). tauto.
+  unfold predecessors. induction es as [|[y u] es IH]; [contradiction|].
+  cbn [fold_right snd]. unfold arrivals at 1. rewrite nm_find_add.
+  intros [Eq|Member].
+  - injection Eq as -> ->. rewrite name_eqb_refl. now left.
+  - specialize (IH Member). destruct (name_eqb _ _) eqn:E; [|exact IH].
+    right. now rewrite <- (proj1 (name_eqb_true _ _) E).
+Qed.
+
+(** Adding a label cannot invalidate an earlier entry. The proof works
+    for any order, so a bad order can only miss a chance for reuse. *)
+Lemma table_sound pm p q first blocks preds ls :
+  let test := accepts pm p q first blocks preds in
+  let m := fold_left (fun m k => if test m k then nm_add k tt m else m) ls nm_empty in
+  forall l, nm_mem l m = true -> test m l = true.
+Proof.
+  intros test. induction ls using rev_ind.
+  - cbn [fold_left]. intros l. unfold nm_mem. rewrite nm_find_empty. discriminate.
+  - rewrite fold_left_app. cbn [fold_left]. generalize IHls.
+    generalize (fold_left (fun m k => if test m k then nm_add k tt m else m) ls nm_empty).
+    intros m IH l. destruct (test m x) eqn:X; [|apply IH]. rewrite nm_mem_add,orb_true_iff.
+    intro Hit. assert (Old : test m l = true).
+    { destruct Hit as [Eq|InM]; [now rewrite (proj1 (name_eqb_true _ _) Eq)|now apply IH]. }
+    unfold test, accepts in Old |- *. destruct (nm_find _ _) as [b|]; [|discriminate].
+    destruct (arrivals _ _) as [|e es]; [discriminate|]. rewrite !andb_true_iff,!forallb_forall in Old |- *.
+    destruct Old as [Keep All]. split; [exact Keep|]. intros xt Member. specialize (All xt Member).
+    rewrite andb_true_iff in All |- *. destruct All as [Poll Pass]. split; [exact Poll|].
+    rewrite nm_mem_add. revert Pass. generalize (rev (b_insts (fst xt))). intros xs.
+    induction xs as [|i xs IHxs]; cbn [checked_since].
+    + intros ->. apply orb_true_r.
+    + rewrite !orb_true_iff,!andb_true_iff. tauto.
 Qed.
 
 Lemma incoming_facts pm f l p q : incoming_check pm f l p q = true ->
   (forall first bs, fn_blocks f = first::bs -> b_label first <> l) /\
   (forall b, find_block l (fn_blocks f) = Some b -> forallb (carries pm p q) (b_phis b) = true) /\
   (forall prev t, In prev (fn_blocks f) -> In t (jump_targets (b_jump prev)) -> edge_label t = l ->
-    polls_into f (b_label prev) l = false /\
+    is_poll t = false /\
     checked_since pm p q (incoming_check pm f (b_label prev) p q) (rev (b_insts prev)) = true).
 Proof.
-  unfold incoming_check. remember (length (fn_blocks f)) as fuel. clear Heqfuel.
-  destruct fuel as [|n]; [discriminate|]. intro Test. cbn [incoming] in Test. revert Test.
+  unfold incoming_check, incoming.
   destruct (fn_blocks f) as [|a bs]; [discriminate|].
-  destruct (find_block _ _) as [b|]; [|discriminate].
-  destruct (filter _ _) as [|prev rest] eqn:Only; [discriminate|].
+  intro Test. apply table_sound in Test. unfold accepts in Test. rewrite index_first_eq in Test.
+  assert (Lookup : forall xs, lookup l (map (fun b => (b_label b,b)) xs) = find_block l xs).
+  { induction xs as [|x xs IH]; [reflexivity|]. cbn [map lookup find_block]. now rewrite IH,name_eqb_sym. }
+  rewrite Lookup in Test. revert Test. destruct (find_block _ _) as [b|]; [|discriminate].
+  destruct (arrivals _ _) as [|e es] eqn:Only; [discriminate|].
   rewrite !andb_true_iff,!negb_true_iff.
-  intros [[[First _] Phis] All]. split; [intros x xs Eq; injection Eq as <- <-; now apply name_eqb_false|].
+  intros [[First Phis] All]. split; [intros x xs Eq; injection Eq as <- <-; now apply name_eqb_false|].
   split; [intros x Eq; now injection Eq as <- |]. intros x t Member Edge Label.
-  assert (Hit : In x (filter (points_to l) (a::bs))).
-  { apply filter_In. split; [exact Member|]. apply existsb_exists. exists t. split; [exact Edge|now apply name_eqb_true]. }
-  rewrite Only in Hit. apply forallb_forall with (x:=x) in All; [|exact Hit].
-  apply andb_true_iff in All as [Poll Check]. split; [now apply negb_true_iff|].
-  apply orb_true_iff in Check as [Seed|Carry].
-  - revert Seed. generalize (rev (b_insts x)). intros xs. induction xs as [|i xs IH]; [discriminate|].
-    cbn [checked_since]. destruct (starts_check p q i); [reflexivity|]. rewrite !orb_false_l,!andb_true_iff. tauto.
-  - apply andb_true_iff in Carry as [Check Earlier].
-    assert (Le : (share (S n) rest <= S n)%nat).
-    { unfold share. destruct rest; [lia|apply Nat.Div0.div_le_upper_bound; nia]. }
-    now rewrite (incoming_more _ _ _ _ _ _ _ _ Le Earlier).
+  assert (Hit : In (x,t) (edges (a::bs))).
+  { apply in_flat_map. exists x. split; [exact Member|]. now apply in_map with (f:=fun u => (x,u)). }
+  apply listed in Hit. rewrite Label,Only in Hit. apply forallb_forall with (x:=(x,t)) in All; [|exact Hit].
+  apply andb_true_iff in All as [Poll Check]. split; [now apply negb_true_iff|exact Check].
 Qed.
 
 Lemma no_poll pm f l p q from : incoming_check pm f l p q = true -> polls_into f from l = false.
@@ -177,7 +204,7 @@ Proof.
   intros Test. destruct (polls_into f from l) eqn:Polled; [|reflexivity]. pose proof Polled as Look.
   unfold polls_into in Look. destruct (find_block _ _) as [b|] eqn:Found; [|discriminate].
   destruct (find_block_in _ _ _ Found) as [Member <-]. apply existsb_exists in Look as ([dst|dst] & Edge & Eq); [discriminate|].
-  destruct (proj2 (proj2 (incoming_facts _ _ _ _ _ Test)) b (Poll dst) Member Edge (proj1 (name_eqb_true _ _) Eq)). congruence.
+  destruct (proj2 (proj2 (incoming_facts _ _ _ _ _ Test)) b (Poll dst) Member Edge (proj1 (name_eqb_true _ _) Eq)). discriminate.
 Qed.
 
 Lemma arrival f b bs pred : fn_blocks f = b::bs -> vacant f (Enter (b_label b) pred).
