@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Amd64AuditCompiler Amd64Compiled Amd64File Amd64StaticUsesLines Amd64LoopGuard
   Located LocatedAllocation Gimso SelectRep SelectStack SelectEntry SelectCall SelectReturn SelectMoves
   SelectDriver SelectInv SelectLocal SelectFragment SelectFile SelectCallRoots SelectDirect SelectLiveness.
-From Backend Require SelectSuspended SelectRuntime SelectRetained SelectLet LocatedCuts SelectResult.
+From Backend Require SelectSuspended SelectRuntime SelectRetained SelectLet LocatedCuts SelectResult SelectWire.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -85,6 +85,7 @@ Lemma push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt tar
   limit s - 8 <= stack entry -> stack entry mod 16 = 8 ->
   fn_ret g = SelectResult.result_type rc d -> List.length xs = List.length (fn_params g) ->
   (forall i, ~ In (LocStack i) (inputs g)) ->
+  (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 24 <= limit outer) ->
   packet g xs entry ->
   chain md outer cs s u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
   suspended md outer cs s u ls rc entry entry -> chain md outer ((lf,pd)::cs) entry entry (frame_link rc s::ls) ->
@@ -96,7 +97,7 @@ Lemma push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt tar
   caller_pc entry = address_of a resume -> wrap S64 (stack entry + 8) = get_reg S64 RBP entry - depth rc ->
   incoming_frame w md os a c inner ((lf,pd)::cs) fuel.
 Proof.
-  intros outer lf pd inner pm l Ready Back Neg State Meta Change Same Apart Floor Align Ret Len NoStack Args
+  intros outer lf pd inner pm l Ready Back Neg State Meta Change Same Apart Floor Align Ret Len NoStack Depth Args
     Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Result Resume Window Site Address SP.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & q & P & Q & Body).
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
@@ -114,9 +115,13 @@ Proof.
     + exact (save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume Back eq_refl Borrow
         Apart Ret State Saved Framed NZ Member Plan Ctx Result Resume Window Site Address SP).
     + split.
-      * change (limit entry - 8 <= stack entry). rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))),
-          <- (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Chain))). exact Floor.
-      * split; [exact Align|]. split; [exact NoStack|]. split; [exact Args|].
+      * change (limit entry - stack_slack + 8 <= stack entry). rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))),
+          <- (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Chain))). unfold stack_slack. lia.
+      * split; [exact Align|]. split.
+        { split; [intros i At; now elim (NoStack i)|]. intros p r Lower Alloc.
+          change (depth r + 8 <= stack entry). specialize (Depth _ _ Lower Alloc).
+          rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) in Floor. lia. }
+        split; [cbn [inner call_function call_arguments call_machine]; rewrite SelectWire.register_args by exact NoStack; exact Args|].
         split; [discriminate|exact Len].
 Qed.
 
@@ -159,6 +164,7 @@ Theorem invoke_segment {functions : FileCall.table} hs c s u pc f st b lead rest
     args xs zs /\ (List.length zs <= List.length bank)%nat /\ v = SelectPacket.place bank zs u) ->
   find_fn ge name = Some (Semantics.Defined g) ->
   fn_ret g = SelectResult.result_type rc d -> map fst (fn_params g) = map arg_class args -> fn_blocks g = first::bs -> variadic_func g = false ->
+  (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 24 <= limit outer) ->
   (forall entry, packet g xs entry ->
     loaded (lo_place lo g) (bindings g xs) (init entry)) ->
   label_pc (output_lines os) target = Some dst -> cuts os md dst = true ->
@@ -173,7 +179,7 @@ Theorem invoke_segment {functions : FileCall.table} hs c s u pc f st b lead rest
   segment FileCall.owned (FileCall.result functions) a hs ge lo (cuts os md) after c false l pc u.
 Proof.
   intros outer pm res private target call pt l lf callers resume lines Ready Path Back Roots State Neg Skip
-    Member Suffix Plan Ctx Framed Depth Result (zs & Given & FitsBank & V) Find Ret Params Blocks Fixed Load Label Cut
+    Member Suffix Plan Ctx Framed Depth Result (zs & Given & FitsBank & V) Find Ret Params Blocks Fixed Reserve Load Label Cut
     Resume Window Site Len Here Inside Exit.
   pose proof State as [(p & q & P & Q & Body) Area _ [ls [Chain Count]] _ Cont Align Limit _].
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
@@ -234,7 +240,8 @@ Proof.
       ltac:(intros r Lane; unfold world; cbn [initial]; rewrite EqEntry,<- V;
         destruct Lane as [<-|[<-|[<-|[<-|[]]]]]; destruct private; reflexivity)) as Paired.
     destruct (packet_root _ _ _ _ _ Paired Param) as (addr & low & p & lw & Src & Val & Word & Root).
-    exists addr,low,p,lw. split; [exact Src|]. split; [now apply Loaded|]. split; [exact Word|].
+    exists addr,low,p,lw. split; [cbn [entry_state lc_frame lf_fn]; now rewrite SelectWire.register_args|].
+    split; [now apply Loaded|]. split; [exact Word|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
   pose proof (push_live w md ge c f st [] b lead rest j cs m fuel res name args g first (init entry)
     pl rc s u ls entry Valid Plain Reads Env Ready Path Roots Skip Plan Ctx Body Chain (ex_intro _ rt Count)
@@ -243,7 +250,7 @@ Proof.
   destruct NextRoots as (K & ro & arrays & Heap & _).
   pose proof (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 Saved)))))) as Thread.
   exact (push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt target g xs Ready Back Neg State
-    (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(lia) ltac:(lia) Align' Ret Size NoStack Args
+    (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(lia) ltac:(lia) Align' Ret Size NoStack Reserve Args
     Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Result Resume Window Site Address SP).
 Qed.
 End Call.

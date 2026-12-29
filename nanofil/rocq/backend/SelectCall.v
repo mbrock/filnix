@@ -262,8 +262,10 @@ Proof.
   eapply chain_above; [exact Chain|]. intros p Range. apply Same; lia.
 Qed.
 
-Definition packet f xs s := forall world, initial world = s ->
-  SelectInstall.paired world (lower_argument f xs) (args_of f) (bindings f xs).
+Definition packet_at f xs src s := forall world, initial world = s ->
+  SelectInstall.paired world (lower_argument f xs src) src (bindings f xs).
+
+Definition packet f xs := packet_at f xs (args_of f).
 
 Definition sent rc s u e args xs v := exists R zs, packed rc s u e R args xs zs /\
   (List.length zs <= List.length bank)%nat /\ v = place bank zs u.

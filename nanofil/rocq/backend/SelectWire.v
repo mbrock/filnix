@@ -70,6 +70,31 @@ Proof.
   unfold final_image. rewrite Shim. unfold direct_image in I. now rewrite I.
 Qed.
 
+Lemma register_direct rt md c e pl rc im :
+  let f := call_function c in let sy := Abi.module_symbols md in
+  variadic_func f = false -> (forall i, ~ In (LocStack i) (inputs f)) ->
+  Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  shim_regs f Original (shim f pl rc) = Some Original -> final_image f pl rc = Some im ->
+  saved_image rc im = true -> origin_image f rc im = true ->
+  parameters im (allocated_placement f pl rc) (args_of f) (incoming_registers pl) = true ->
+  direct_seed rt md c e (initial_store rt sy c e).
+Proof.
+  intros f sy Fixed No Plan Ctx Shim Image Saved Origin Params.
+  set (st := seed rt c im (allocated_placement f pl rc) (direct_args md f) e).
+  assert (Seed : direct_seed rt md c e st).
+  { exists pl,rc,im. split; [exact Plan|]. split; [exact Ctx|]. split.
+    - unfold final_image in Image. now rewrite Shim in Image.
+    - split; [|reflexivity]. fold f. unfold direct_check. rewrite Saved,Origin,register_args by exact No.
+      unfold parameters in *. apply forallb_forall. intros [n k] Member.
+      apply forallb_forall with (x:=(n,k)) in Params; [|exact Member].
+      cbn [fst snd] in Params |- *. unfold check_parameter in *.
+      destruct (lookup n (args_of f)) as [[t loc|addr low]|]; try exact Params.
+      destruct k; try exact Params. rewrite !andb_true_iff in Params |- *.
+      unfold lower_ok in *. destruct (from_location low) as [[]|]; try tauto.
+      cbn [existsb]. rewrite !orb_true_iff. tauto. }
+  unfold sy. now rewrite <- (register_seed _ _ _ _ _ Fixed No Seed).
+Qed.
+
 Fixpoint slots_from (i : Z) (zs : list Z) := match zs with
   | [] => [] | _::tail => LocStack i :: slots_from (i+1) tail end.
 

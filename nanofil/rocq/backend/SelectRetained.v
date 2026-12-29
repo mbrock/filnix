@@ -6,7 +6,7 @@
 
 From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Walk Dominance.
-From Backend Require SelectHomes SelectInstall SelectForwardWindow.
+From Backend Require SelectWire SelectInstall SelectForwardWindow.
 From Nanofil Require Single.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Checks Amd64NativeHeap Amd64StaticUsesLines Amd64AuditWorld
@@ -191,13 +191,13 @@ Qed.
 
 Definition retained w md c l v := exists K ro arrays, retained_on w md c l v K ro arrays.
 
-(** A nested call leaves each pointer in its argument registers until
-    the prologue copies it into the new frame. We require the lookup
-    to succeed for every pointer parameter, even one the body ignores. *)
+(** A nested call leaves each pointer in registers or on the stack
+    until the prologue copies it into the new frame. We require the
+    lookup to succeed even for a pointer the body ignores. *)
 Definition incoming_roots w md K m ro v fr :=
   let f := lf_fn fr in let pm := lo_place (layout_of md) f in
   forall n, In (P,n) (fn_params f) -> exists addr low p lw,
-    lookup n (SelectHomes.args_of f) = Some (SelectInstall.Pointer addr low) /\
+    lookup n (SelectWire.direct_args md f) = Some (SelectInstall.Pointer addr low) /\
     read_temp pm (lf_store fr) n P = Some (WPtr p) /\
     incoming (Amd64AuditWorld.World v m ro (fun _ => CNone)) low = Some lw /\ home_lower w K m ro v lw (ptr_cap p).
 

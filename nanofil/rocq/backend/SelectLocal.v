@@ -33,25 +33,22 @@ Qed.
 
 (** The stack check uses only the frame size. The caller proves
     separately that each pointer argument has a valid lower. *)
-Lemma nested_placement {T} md c cs entry links w f spec rc : FileCall.ready_for T (fun _ _ => True) md c ->
+Lemma nested_placement {T} md c cs entry links w rc : FileCall.ready_for T (fun _ _ => True) md c ->
   chain md (call_machine c) cs entry entry links -> initial w = entry -> backed c entry ->
-  In (IFunc f) md -> function_interface (Abi.module_symbols md) f = Some spec ->
-  stack_depth (bounds spec) = depth rc + 8 + 16 -> 0 <= depth rc ->
-  limit entry - 8 <= stack entry -> stack entry mod 16 = 8 ->
-  depth rc + 8 <= sp w /\ limit (initial w) - 8 <= sp w /\
+  0 <= depth rc -> depth rc + 8 <= stack entry ->
+  limit entry - stack_slack + 8 <= stack entry -> stack entry mod 16 = 8 ->
+  depth rc + 8 <= sp w /\ limit (initial w) - stack_slack + 8 <= sp w /\
   sp w + 8 <= size_modulus S64 /\ thread w + 24 <= size_modulus S64 /\
   backing (limit (initial w) - stack_slack) w /\
   (limit (initial w) < sp w - 8 - depth rc -> placed_call T (CallBounds (depth rc + 8 + 16) []) w).
 Proof.
-  intros Ready Chain Start Back Member Spec Size Pos Room Align.
+  intros Ready Chain Start Back Pos Extent Room Align.
   destruct (nested_backing _ _ _ _ _ _ Ready Chain Start Back) as (Top & High & Map).
-  pose proof (proj2 (proj2 Ready) f spec Member Spec) as Reserve. rewrite Size in Reserve.
-  cbn [stack_depth] in Reserve. destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & Limit & _).
   change (stack (initial w) + 8 <= size_modulus S64) in Top.
   unfold sp. rewrite Start in Top |- *. fold (stack entry).
   split; [lia|]. split; [exact Room|]. split; [exact Top|]. split; [exact High|].
   rewrite <- Start. split; [exact Map|]. intro Fits.
-  destruct Map as [_ [Apart _]]. unfold sp,stack_slack in Apart. rewrite Start in Apart,Fits.
+  destruct Map as [Low [Apart _]]. unfold sp,stack_slack in Apart,Low. rewrite Start in Apart,Fits,Low.
   constructor; cbn [stack_depth root_registers]; unfold sp; rewrite ?Start; fold (stack entry) in *;
     try assumption; try lia. intros r H. contradiction.
 Qed.
@@ -112,10 +109,9 @@ Proof.
     + split; [lia|]. split; [lia|]. split; [lia|]. apply (exit_map _ _ _ Area). left. unfold at_slot. lia.
 Qed.
 
-(** The new return address lies below the caller's frame. The
-    collector now sees the caller's own [[origin]] before it reaches
-    the older frames. We read that origin from the current bytes,
-    since a poll may have changed it since entry. *)
+(** A poll can change the caller's [[origin]]. When the collector
+    walks back through the callers, it must find the current origin
+    in each frame, even after a new call pushes a return address. *)
 Theorem suspend_links w md rt c cs s u ls lf pd pl rc entry :
   let outer := call_machine c in let sy := Abi.module_symbols md in let f := lf_fn lf in
   SelectRuntime.ready w md c -> SelectRuntime.honest w rt -> SelectRuntime.metadata_kept w outer entry ->
@@ -201,45 +197,66 @@ Proof.
   - split; [intros; apply Same; lia|]. split; [exact New|]. rewrite New,Zminus_mod,Align. reflexivity.
 Qed.
 
+(** The caller writes overflow arguments above the return address.
+    Each word still lies inside the stack that the outer caller lent
+    to the module, so we can read it without any heap permission. *)
+Lemma borrowed_inputs {T} md c inner cs ls : FileCall.ready_for T (fun _ _ => True) md c ->
+  chain md (call_machine c) cs (call_machine inner) (call_machine inner) ls ->
+  backed c (call_machine inner) -> borrowed c inner ->
+  (forall i, In (LocStack i) (inputs (call_function inner)) -> 0 <= i) ->
+  entry_inputs (call_function inner) (call_machine inner).
+Proof.
+  intros [(_ & spec & env & _ & _ & _ & Init & (Well & _ & _ & _ & Apart & Map) & _ & Stack & _) _]
+    Chain Back [->|Borrow] Index.
+  - rewrite Init. now apply outer_inputs.
+  - destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & Limit & Thread).
+    pose proof (call_top _ _ Well) as Top. unfold sp,thread in Top,Apart,Map.
+    rewrite <- Init in Top,Apart,Map. fold (stack (call_machine c)) (tls (call_machine c)) in *.
+    intros i At. specialize (Borrow i At). specialize (Index i At).
+    split; [exact Index|]. split; [lia|]. intros x Inside. split.
+    + rewrite Back; [apply Map; left; lia|apply SelectPoll.lent_stack; lia].
+    + unfold reserved. lia.
+Qed.
+
 (** Both kinds of entry use the same prologue. The external caller
-    has already provided space for the frame. An internal caller
-    supplies only the space for the first push. *)
+    provides space for the frame. An internal caller leaves enough
+    space to push the frame pointer and test the limit. *)
 Theorem entry_domain w md os {rt} (a : addresses rt (output_lines os)) c inner cs fuel f pl rc :
   let s := call_machine inner in let sy := Abi.module_symbols md in
   let spec := from_plan pl (rc_cx rc) in
   SelectRuntime.ready w md c -> incoming_frame w md os a c inner cs fuel -> backed c s ->
-  call_function inner = f -> In (IFunc f) md -> Abi.lower_function sy f = Some pl ->
+  call_function inner = f -> allocated_context sy f pl = Some rc -> Abi.lower_function sy f = Some pl ->
   function_interface sy f = Some spec -> 0 <= depth rc ->
   fuel < 0 /\ (inner = c \/ borrowed c inner /\ exists pc, line_at a (caller_pc s) = Some pc) /\
   (exists ls, chain md (call_machine c) cs s s ls /\ Forall2 (SelectSuspended.caller md rt s) cs ls) /\
   callers_linked w (call_machine c) s s /\ returns_to w md os a c s f cs /\ stack s mod 16 = 8 /\
-  exists env roots, s = initial env /\ stack_inputs f env /\
+  exists env roots, s = initial env /\ entry_inputs f (initial env) /\
     (match cs with
      | [] => arguments (SelectRuntime.function_lower w) env (fn_params f) (call_arguments inner) (inputs f) /\ placed_call (SelectRuntime.function_lower w) (bounds spec) env
-     | _::_ => packet f (call_arguments inner) s end) /\
-    depth rc + 8 <= sp env /\ limit (initial env) - 8 <= sp env /\
+     | _::_ => packet_at f (call_arguments inner) (SelectWire.direct_args md f) s end) /\
+    depth rc + 8 <= sp env /\ limit (initial env) - stack_slack + 8 <= sp env /\
     sp env + 8 <= size_modulus S64 /\ thread env + 24 <= size_modulus S64 /\
     backing (limit (initial env) - stack_slack) env /\
     (limit (initial env) < sp env - 8 - depth rc -> placed_call (SelectRuntime.function_lower w) (CallBounds (depth rc + 8 + 16) roots) env).
 Proof.
-  intros s sy spec Ready Incoming Back F Member Plan Spec Pos. subst s f.
+  intros s sy spec Ready Incoming Back F Ctx Plan Spec Pos. subst s f.
   pose proof (SelectRuntime.ready_at _ _ _ Ready) as File.
-  destruct Incoming as [(-> & -> & ->)|(Neg & Borrow & Local & [ls [Chain Callers]] & Links & Cont & Room & Align & NoStack & Args & Nonempty & Len)].
+  destruct Incoming as [(-> & -> & ->)|(Neg & Borrow & Local & [ls [Chain Callers]] & Links & Cont & Room & Align & [Index Extent] & Args & Nonempty & Len)].
   - destruct File as [(_ & actual & env & Iface & _ & _ & Machine & (Well & _ & Room & Mapping) & _ & Stack & Args) _].
     fold sy in Iface. rewrite Spec in Iface. injection Iface as <-.
     split; [lia|]. split; [now left|]. split; [exists []; split; constructor|].
     split; [exact (outer_links _ _ _ Ready)|]. split; [reflexivity|]. split; [rewrite Machine; exact (call_aligned _ _ Well)|].
-    exists env,(incoming_registers pl). split; [exact Machine|]. split; [exact Stack|]. split; [now split|].
+    exists env,(incoming_registers pl). split; [exact Machine|]. split; [now apply outer_inputs|]. split; [now split|].
     pose proof (call_extent _ _ Well) as Extent.
     change (8 <= depth rc + 8 + 16 <= sp env) in Extent.
     change (limit (initial env) < sp env - (depth rc + 8 + 16) + 16) in Room.
-    split; [lia|]. split; [lia|]. split; [exact (call_top _ _ Well)|].
+    split; [lia|]. split; [unfold stack_slack; lia|]. split; [exact (call_top _ _ Well)|].
     split; [exact (call_thread_top _ _ Well)|]. split; [exact Mapping|intros; exact Well].
   - split; [exact Neg|]. split; [right; auto|]. split; [now exists ls|].
     split; [exact Links|]. split; [exact Cont|]. split; [exact Align|].
     exists (World (call_machine inner) (call_memory inner) (fun _ => false) (fun _ => CNone)),[].
-    split; [reflexivity|]. split; [intros i I; now elim (NoStack i)|]. split; [now destruct cs|].
-    eapply nested_placement; [exact File|exact Chain|reflexivity|exact Back|exact Member|exact Spec|reflexivity|exact Pos|exact Room|exact Align].
+    split; [reflexivity|]. split; [exact (borrowed_inputs _ _ _ _ _ File Chain Back Borrow Index)|]. split; [now destruct cs|].
+    eapply nested_placement; [exact File|exact Chain|reflexivity|exact Back|exact Pos|exact (Extent _ _ Plan Ctx)|exact Room|exact Align].
 Qed.
 
 (** The prologue writes below the return address and can change
@@ -248,7 +265,7 @@ Lemma setup_chain w md rt c cs s ls v :
   let outer := call_machine c in
   SelectRuntime.ready w md c -> chain md outer cs s s ls ->
   Forall2 (SelectSuspended.caller md rt s) cs ls -> callers_linked w outer s s ->
-  limit s - 8 <= stack s -> mapped v = mapped s -> untouched s v ->
+  limit s - stack_slack + 8 <= stack s -> mapped v = mapped s -> untouched s v ->
   chain md outer cs s v ls /\ Forall2 (SelectSuspended.caller md rt v) cs ls /\
   callers_linked w outer s v /\ private_change outer s v.
 Proof.
@@ -261,7 +278,7 @@ Proof.
       stack (initial world) + 8 <= tls (initial world)) in Sep.
     rewrite <- Init in Sep. unfold outer in *. lia. }
   assert (Private : private_change outer s v) by (intros p Away; split; [apply Safe; lia|now rewrite Map]).
-  unfold stack_slack in Apart.
+  unfold stack_slack in Apart,Room.
   split; [eapply chain_above; [exact Chain|intros; apply Safe; lia]|].
   split; [eapply SelectSuspended.keep_callers; [exact Chain|exact Callers|intros; apply Safe; lia]|].
   split; [eapply keep_links; [exact Ready|exact Links|exact Private|intros; apply Safe; lia]|exact Private].

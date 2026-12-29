@@ -201,27 +201,27 @@ Proof.
     + now constructor.
 Qed.
 
-Definition lower_argument f xs low cap := exists n addr p,
-  In (P,n) (fn_params f) /\ lookup n (args_of f) = Some (Pointer addr low) /\
+Definition lower_argument f xs src low cap := exists n addr p,
+  In (P,n) (fn_params f) /\ lookup n src = Some (Pointer addr low) /\
   lookup n (bindings f xs) = Some (WPtr p) /\ cap = ptr_cap p.
 
-Lemma packet_pair f xs w R : paired_at w R (fn_params f) [] (args_of f) (bindings f xs) ->
-  paired w (lower_argument f xs) (args_of f) (bindings f xs).
+Lemma packet_pair f xs w R {src} : paired_at w R (fn_params f) [] src (bindings f xs) ->
+  paired w (lower_argument f xs src) src (bindings f xs).
 Proof.
   intros All n. specialize (All n).
-  destruct (lookup n (args_of f)) as [[k l|addr low]|] eqn:Src,
+  destruct (lookup n src) as [[k l|addr low]|] eqn:Src,
     (lookup n (bindings f xs)) as [[z|p|d]|] eqn:Value; try contradiction; try exact I.
   all: try solve [destruct k; exact (proj2 All)].
   destruct All as (Param & Word & _). split; [exact Word|]. now exists n,addr,p.
 Qed.
 
-Lemma packet_root f xs w R n : paired_at w R (fn_params f) [] (args_of f) (bindings f xs) ->
+Lemma packet_root f xs w R n {src} : paired_at w R (fn_params f) [] src (bindings f xs) ->
   In (P,n) (fn_params f) -> exists addr low p lw,
-  lookup n (args_of f) = Some (Pointer addr low) /\ lookup n (bindings f xs) = Some (WPtr p) /\
+  lookup n src = Some (Pointer addr low) /\ lookup n (bindings f xs) = Some (WPtr p) /\
   incoming w low = Some lw /\ R lw (ptr_cap p).
 Proof.
   intros All Param. specialize (All n).
-  destruct (lookup n (args_of f)) as [[k l|addr low]|], (lookup n (bindings f xs)) as [[z|p|d]|];
+  destruct (lookup n src) as [[k l|addr low]|], (lookup n (bindings f xs)) as [[z|p|d]|];
     try contradiction; try solve [now elim (proj1 All Param)|now elim (All Param)].
   destruct All as (_ & _ & lw & Lower & Root). now exists addr,low,p,lw.
 Qed.

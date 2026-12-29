@@ -9,7 +9,7 @@ From Backend Require Import Asm Amd64Step Plan Layout Regs Amd64Memory Amd64Word
   Amd64StaticUsesLines Amd64AuditCompiler Amd64Compiled Amd64File Located LocatedAllocation Gimso
   SelectLayout SelectFile SelectRep SelectFragment SelectEntry SelectCall SelectDriver
   SelectStack SelectReturn SelectMoves.
-From Backend Require SelectSuspended SelectRuntime SelectHomes SelectInstall SelectRetained SelectPoll LocatedNeed LocatedReplay SelectResult.
+From Backend Require SelectSuspended SelectRuntime SelectHomes SelectInstall SelectWire SelectRetained SelectPoll LocatedNeed LocatedReplay SelectResult.
 From Backend Require Export SelectLiveness SelectFlow.
 From Backend Require SelectForwardWindow SelectForwardTrace.
 Import ListNotations.
@@ -289,22 +289,27 @@ Definition incoming_frame c inner cs fuel :=
   ((fuel < 0)%Z /\ borrowed c inner /\ (exists pc, line_at a (caller_pc s) = Some pc) /\
     (exists ls, chain md (call_machine c) cs s s ls /\ Forall2 (SelectSuspended.caller md rt s) cs ls) /\
     callers_linked w (call_machine c) s s /\ returns_to c s f cs /\
-    (limit s - 8 <= stack s)%Z /\ (stack s mod 16 = 8)%Z /\
-    (forall i, ~ In (LocStack i) (inputs f)) /\
-    packet f (call_arguments inner) s /\
+    (limit s - stack_slack + 8 <= stack s)%Z /\ (stack s mod 16 = 8)%Z /\
+    ((forall i, In (LocStack i) (inputs f) -> (0 <= i)%Z) /\
+     (forall pl rc, Abi.lower_function (Abi.module_symbols md) f = Some pl ->
+       allocated_context (Abi.module_symbols md) f pl = Some rc -> (depth rc + 8 <= stack s)%Z)) /\
+    packet_at f (call_arguments inner) (SelectWire.direct_args md f) s /\
     cs <> [] /\ List.length (call_arguments inner) = List.length (fn_params f)).
 
 Inductive phase c : lconfig -> nat -> machine -> Prop :=
 | arriving inner fr st cs fuel pc u : call_frame (call_function inner) (call_arguments inner) = Some fr ->
     loaded (lo_place lo (call_function inner)) (fr_env fr) st ->
-    st = SelectHomes.initial_store rt (Abi.module_symbols md) inner (fr_env fr) ->
+    (match cs with
+     | [] => st = SelectHomes.initial_store rt (Abi.module_symbols md) inner (fr_env fr)
+     | _::_ => SelectWire.direct_seed rt md inner (fr_env fr) st end) ->
     incoming_frame c inner cs fuel ->
     (exists x, In x (items md) /\ pc = start outputs x /\
       match action x with
       | Entry => u = call_machine inner /\ (has_private_entry (Amd64Survives.entry_plan (fn x) (lowered x)) = true -> inner = c /\ cs = [] /\ fuel = (-1)%Z)
-      | PrivateEntry => exists rs, SelectInstall.shim_regs (fn x) SelectInstall.Original
-          (shim (fn x) (lowered x) (context x)) = Some rs /\ SelectInstall.before_setup rt inner rs u /\
-          (cs <> [] -> u = call_machine inner)
+      | PrivateEntry => match cs with
+        | [] => exists rs, SelectInstall.shim_regs (fn x) SelectInstall.Original
+          (shim (fn x) (lowered x) (context x)) = Some rs /\ SelectInstall.before_setup rt inner rs u
+        | _::_ => u = call_machine inner /\ SelectInstall.before_setup rt inner SelectInstall.Original u end
       | _ => False end) ->
     phase c (mkLConfig (placed fr st) cs (call_memory inner) fuel) pc u
 | running l pc u : frame_ready l -> (exists s, active_frame c s l u) -> item_start outputs md pc -> phase c l pc u

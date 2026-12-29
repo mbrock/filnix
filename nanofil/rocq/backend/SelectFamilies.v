@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory
   Amd64AuditInterface Amd64AuditOperand Amd64AuditWorld Amd64AuditCompiler Amd64Survives Amd64StaticUsesLines
   Amd64Compiled Amd64File Amd64EmitSetup Amd64FlightAdd Amd64AuditDecode Located LocatedAllocation LocatedTyped Gimso SelectRep SelectFile
   SelectLayout SelectEdges SelectFragment SelectCopy SelectMoves SelectJump SelectReturn SelectEntry SelectDriver SelectInv SelectWindows.
-From Backend Require Import SelectInstall SelectHomes Amd64NativeHeap.
+From Backend Require Import SelectInstall SelectHomes SelectWire Amd64NativeHeap.
 From Backend Require Import SelectIdentity.
 From Backend Require SelectRuntime SelectGate SelectSegmentsExample SelectPacket SelectCall SelectFlight SelectAdjust LocatedCuts SelectLocal.
 From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCount SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectDivide SelectFloat SelectTruncate
@@ -527,20 +527,22 @@ Proof.
          + constructor; try assumption.
            * intros p _. now rewrite (proj1 (proj2 (proj1 Setup))).
            * apply arriving; try assumption; [now rewrite F,(call_start _ _ _ _ _ FileReady F Blocks Locals Var)|].
-             exists y. split; [exact Y|]. split; [reflexivity|]. exists rs. split; [exact Shim|]. split; [exact Setup|contradiction].
+             exists y. split; [exact Y|]. split; [reflexivity|]. now exists rs.
            * destruct Setup as [(Bytes & M & _ & BP & _) _]. eapply register_roots; try eassumption. reflexivity. }
        specialize (Bridge Exit _ _ _ _ (rt_refl _ _ _) Here Next ltac:(rewrite <- Next; exact (straight _ _ X Code No)) Steps).
        pose proof (entry_nonempty x (or_introl eq_refl)) as NE. rewrite Code in NE.
        destruct (shim f pl rc); [inversion NE|exact Bridge]. }
   assert (Direct : cs <> [] -> v0 = call_machine inner).
-  { destruct Kind as [-> | ->]; [now intros; apply Before|now destruct Before as (? & _ & _ & D)]. }
-  assert (Setup : before_setup rt inner rs v0).
+  { destruct cs; [contradiction|]. destruct Kind as [-> | ->]; intros; apply Before. }
+  set (start_regs := match cs with [] => rs | _::_ => Original end).
+  assert (Setup : before_setup rt inner start_regs v0).
   { destruct Kind as [-> | ->].
     - destruct Before as [-> _]. destruct (has_private_entry _) eqn:E; [discriminate|]. unfold shim in Shim. rewrite E in Shim.
-      injection Shim as <-. split; [repeat split|intros; reflexivity].
-    - destruct Before as [rs' [Eq [A _]]]. rewrite Shim in Eq. now injection Eq as <-. }
+      injection Shim as <-. unfold start_regs. destruct cs; split; [repeat split|intros; reflexivity|repeat split|intros; reflexivity].
+    - unfold start_regs. destruct cs; [|exact (proj2 Before)].
+      destruct Before as [rs' [Eq A]]. rewrite Shim in Eq. now injection Eq as <-. }
   assert (Backed : backed c (call_machine inner)) by (intros p H; rewrite <- (proj1 (proj2 (proj1 Setup))); now apply Map).
-  destruct (SelectLocal.entry_domain _ _ _ a _ _ _ _ _ _ rc Ready Incoming Backed F Member P Spec Pos)
+  destruct (SelectLocal.entry_domain _ _ _ a _ _ _ _ _ _ rc Ready Incoming Backed F R P Spec Pos)
     as (Negative & Local & (ls & Chain & Callers) & Links & Cont & Align & world & regs & Machine & Stack & Args & Extent & Room & Top & Thread & Mapping & Place).
   rewrite <- F in Stack.
   pose proof (entry_lines f pl rc Ret) as Lines.
@@ -553,29 +555,42 @@ Proof.
   assert (NoCall : resumes os md x = []) by (unfold resumes; rewrite Code; apply No).
   assert (Pm : lo_place lo f = allocated_placement f pl rc).
   { change (function_placement (Abi.module_symbols md) f = allocated_placement f pl rc). unfold function_placement. now rewrite P,R. }
-  unfold initial_store in Seed. rewrite F,P,R,Image in Seed. cbn [fr_env] in Seed.
-  set (root := match cs with [] => incoming_cap (SelectRuntime.function_lower w) world | _::_ => SelectPacket.lower_argument f (call_arguments inner) end).
+  set (sources := match cs with [] => args_of f | _::_ => direct_args md f end).
+  set (checked := match cs with [] => bounds (from_plan pl (rc_cx rc))
+    | _::_ => CallBounds (depth rc + 24) (RSI :: RAX :: incoming_registers pl) end).
+  assert (ImageAt : exists actual,
+    compute rc f (symbolic_labels (Amd64EmitListing.allocated_tail f pl rc)) (start_image start_regs) (transfers f pl rc) = Some actual /\
+    saved_image rc actual = true /\ origin_image f rc actual = true /\
+    parameters actual (allocated_placement f pl rc) sources (root_registers checked) = true /\
+    st = seed rt inner actual (allocated_placement f pl rc) sources (bindings f (call_arguments inner))).
+  { unfold start_regs,sources,checked. destruct cs.
+    - unfold initial_store in Seed. rewrite F,P,R,Image in Seed. exists im. repeat split; assumption.
+    - destruct Seed as (pl0 & rc0 & actual & Lower & Alloc & I & CheckAt & Store).
+      rewrite F,P in Lower. injection Lower as <-. rewrite F,R in Alloc. injection Alloc as <-.
+      rewrite F in I,CheckAt,Store. unfold direct_check in CheckAt. rewrite !andb_true_iff in CheckAt.
+      exists actual. split; [exact I|]. split; [apply CheckAt|]. split; [apply CheckAt|]. split; [apply CheckAt|exact Store]. }
+  destruct ImageAt as (actual & Run & Saves & ActualOrigin & Checked & Store).
+  set (root := match cs with [] => incoming_cap (SelectRuntime.function_lower w) world | _::_ => SelectPacket.lower_argument f (call_arguments inner) (direct_args md f) end).
   set (mode := match cs with
     | [] => fun cap lw => entry_encoding (SelectRuntime.function_lower w) (CCap cap) lw
-    | _::_ => fun cap lw => exists low, SelectPacket.lower_argument f (call_arguments inner) low cap /\ incoming world low = Some lw end).
-  assert (Pair : paired world root (args_of f) (bindings f (call_arguments inner))).
-  { unfold root. destruct cs; [exact (sources_correct _ _ _ _ [] [] (proj1 Args) (fun _ => I))|now apply Args]. }
-  assert (Sent : delivers rt inner (bounds (from_plan pl (rc_cx rc))) root mode).
-  { intros loc cap src From Allowed At. unfold root in At. unfold mode. destruct cs.
+    | _::_ => fun cap lw => exists low, SelectPacket.lower_argument f (call_arguments inner) (direct_args md f) low cap /\ incoming world low = Some lw end).
+  assert (Pair : paired world root sources (bindings f (call_arguments inner))).
+  { unfold root,sources. destruct cs; [exact (sources_correct _ _ _ _ [] [] (proj1 Args) (fun _ => I))|now apply Args]. }
+  assert (Sent : delivers rt inner checked root mode).
+  { intros loc cap src From Allowed At. unfold root in At. unfold checked in Allowed. unfold mode. destruct cs.
     - exact (lower_value rt inner world _ loc src cap (eq_sym Machine) (proj2 Args) From Allowed At).
     - exists loc. split; [exact At|now apply location_value]. }
   set (bound := CallBounds (depth rc + 8 + 16) regs).
   assert (Moves : forall u, placed_call (SelectRuntime.function_lower w) bound world ->
     opened rc v0 u -> installs rt rc inner (fun v => origin_set rt f rc (call_machine inner) v /\ frame rc (call_machine inner) v /\
       homes (lo_place lo f) rc (call_machine inner) st v /\ installed_bits mode (lo_place lo f) (call_machine inner) st v) (transfers f pl rc) u).
-  { intros u Placed Open. rewrite Seed,Pm. rewrite F in Stack.
-    refine (install_image rt rc inner f pl im world u rs v0 regs root mode _ _ F (eq_sym Machine) Pos Placed Pair Sent _
-      (linked_tail _ _ _ a _ _ _ Built Member Plain P R) Free Compute Saved OriginTest (origin_address x "c" X (or_introl eq_refl)) Params Setup Open).
+  { intros u Placed Open. rewrite Store,Pm. rewrite F in Stack.
+    refine (install_image rt rc inner f pl actual world u start_regs v0 regs root mode _ _ F (eq_sym Machine) Pos Placed Pair Sent _
+      (linked_tail _ _ _ a _ _ _ Built Member Plain P R) Free Run Saves ActualOrigin (origin_address x "c" X (or_introl eq_refl)) Checked Setup Open).
     intros k InK. rewrite Machine. destruct (Stack k InK) as (Nonneg & Bound & Granted).
-    split; [exact Nonneg|]. split; [exact Bound|]. intros p Inside. exact (proj1 (proj2 (Granted p Inside))). }
+    split; [exact Nonneg|]. split; [exact Bound|]. intros p Inside. exact (proj2 (Granted p Inside)). }
   destruct (prologue (functions:=SelectRuntime.function_lower w) md inner a ge i f pl rc b bs st cs fuel (start os x) (transfers f pl rc)
-    bound v0 world (installed_bits mode (lo_place lo f) (call_machine inner) st) Machine (outer_inputs _ _ Stack) Extent
-    ltac:(unfold stack_slack; lia)
+    bound v0 world (installed_bits mode (lo_place lo f) (call_machine inner) st) Machine Stack Extent Room
     Top Thread Mapping Place P R List Blocks eq_refl Pos Fits (proj1 Setup) Lines Moves)
     as (Label & _ & Steps). rewrite Lines in Steps.
   destruct (first_site os md i f pl rc b bs PublicItem List Blocks) as ([End Begin] & locs & rest & Insts & Empty & Site).
@@ -648,7 +663,7 @@ Proof.
           (mkLFrame f st [] None (Exec (b_label b) rest (b_jump b))) (get_reg S64 RBP v) []).
         unfold mode in Bits. destruct cs.
         -- rewrite <- F. eapply SelectRetained.installed_roots; [exact First|exact Load| | | | |exact BP].
-           ++ rewrite F,Seed. fold lo. rewrite Pm. apply unbound.
+           ++ rewrite F,Store. fold lo. rewrite Pm. apply unbound.
            ++ destruct Incoming as [(Eq & _)|(_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Nonempty & _)]; [now subst inner|contradiction].
            ++ intros nm base Pin. eapply SelectRetained.keep_function; [exact Meta|exact Pin|].
               destruct Roots as (K0 & ro0 & arrays0 & Retained & _).
@@ -684,7 +699,8 @@ Proof.
         destruct FileReady as [[_ (spec & env & _ & _ & _ & Init0 & (_ & _ & _ & _ & Sep & _) & _)] _].
         change (tls (initial env) + 24 <= limit (initial env) - stack_slack \/ stack (initial env) + 8 <= tls (initial env)) in Sep.
         rewrite <- Init0 in Sep. unfold stack_slack in Sep. destruct (SelectStack.chain_bounds _ _ _ _ _ _ Chain) as (_ & Lim & TLS).
-        change (limit (initial world) - 8 <= stack (initial world)) in Room. rewrite <- Machine in Room. lia.
+        change (limit (initial world) - stack_slack + 8 <= stack (initial world)) in Room.
+        rewrite <- Machine in Room. unfold stack_slack in Room. lia.
   - unfold lines. rewrite length_app. cbn [List.length]. lia.
   - intros j Range. destruct (Nat.eq_dec j (List.length (head os i f pl rc))) as [->|Ne].
     + eapply prologue_label; [exact Built|exact PublicItem|exact Blocks|rewrite <- BodyEntry; exact NoCall].
@@ -2118,7 +2134,16 @@ Proof.
   { change (function_placement sy (fn x) = placement_of x). unfold function_placement,sy. now rewrite Plan,Ctx. }
   rewrite <- Pm in Home.
   pose proof (checked_entry _ _ _ _ _ (checked _ _ _ All Y) ltac:(destruct (has_private_entry _); auto)) as Ok.
-  destruct (entry_spec _ _ _ Ok) as (first & bs & im & Blocks & _ & Empty & _ & _ & Fixed & _ & _ & _ & _ & Image & _ & _ & Inputs).
+  destruct (entry_spec _ _ _ Ok) as (first & bs & im & Blocks & _ & Empty & Protocol & _ & Fixed & _ & _ & _ & _ & Image & Saves & TargetOrigin & Inputs).
+  assert (Reserve : forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r ->
+    depth r + 24 <= limit (call_machine c)).
+  { intros p r L A. unfold sy in L,A. rewrite Lower in L. injection L as <-. rewrite Alloc in A. injection A as <-.
+    pose proof (proj2 (proj2 (SelectRuntime.ready_at _ _ _ Ready)) g (from_plan pl (rc_cx ctx))
+      (Steps.find_direct_in _ _ _ Find) ltac:(unfold function_interface,selected_emitter; now rewrite Lower,Protocol,Simple,Alloc)) as Space.
+    change (depth ctx + 8 + 16 <= limit (call_machine c)) in Space. lia. }
+  assert (NoStack : forall i, ~ In (LocStack i) (inputs g)).
+  { rewrite (SelectPacket.packet_inputs _ _ _ _ _ _ _ _ _ Given Fits Params).
+    intros i Bad. apply in_map_iff in Bad as (r & Bad & _). discriminate. }
   assert (Size : List.length xs = List.length (fn_params g)).
   { apply (f_equal (@List.length class)) in Params. rewrite !length_map in Params. lia. }
   set (inner := fun v => mkFunctionCall target g xs m v).
@@ -2133,7 +2158,7 @@ Proof.
   refine (invoke_segment w md os a ge Valid Honest Plain Reads Env hs c s u (start os x) (fn x) st (b_label b) lead rest
     (b_jump b) cs m fuel (lowered x) rc d name sig args xs prepared g first bs init (start os body) (rep os md rel)
     Ready Path Back Roots State Neg Skip Member Older Plan Ctx Linked Depth Home (ex_intro _ zs (conj Given (conj Fits eq_refl))) Found Ret Params Blocks Fixed
-    Load Target Boundary Suffix Window (fun mem t => ex_intro _ x (Site mem t)) Len Here Inside _).
+    Reserve Load Target Boundary Suffix Window (fun mem t => ex_intro _ x (Site mem t)) Len Here Inside _).
   - intros v next Reach Back' Roots' Incoming Args. split.
     + exists body. split; [exact Y|]. split; [reflexivity|]. split; [exact Listed|].
       unfold matches,body. destruct (has_private_entry _); split; [reflexivity|now exists first,bs|reflexivity|now exists first,bs].
@@ -2147,10 +2172,11 @@ Proof.
             (Enter (b_label first) None)); [|exact Found|exact (SelectCall.packet_frame_at _ _ _ _ Size Blocks Fixed)|exact (Load v Args)].
         exact (SelectCall.sent_values ge _ _ _ _ _ _ _ Word).
       * set (fr := Semantics.mkFrame g (bindings g xs) [] None (Enter (b_label first) None)).
-        unfold next,entry_state. rewrite Empty. refine (arriving w md os a c (inner v) fr (init v) _ _ _ _ _ (Load v Args) eq_refl Incoming _).
+        unfold next,entry_state. rewrite Empty. refine (arriving w md os a c (inner v) fr (init v) _ _ _ _ _ (Load v Args) _ Incoming _).
         -- change (call_frame g xs = Some fr). now rewrite (SelectCall.packet_frame_at _ _ _ _ Size Blocks Fixed),Empty.
+        -- exact (register_direct rt md (inner v) (bindings g xs) pl ctx im Fixed NoStack Lower Alloc Shim Image Saves TargetOrigin Inputs).
         -- exists body. split; [exact Y|]. split; [reflexivity|]. unfold body. destruct (has_private_entry _) eqn:Private.
-           ++ exists Original. split; [exact Shim|]. unfold before_setup,same_base. repeat split; reflexivity.
+           ++ unfold before_setup,same_base. repeat split; reflexivity.
            ++ split; [reflexivity|]. cbn [fn lowered]. congruence.
       * exact (conj Valid (conj Plain (conj Reads Env))).
 Qed.

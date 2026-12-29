@@ -12,7 +12,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectFlight SelectReturn SelectFragment SelectInv SelectFamilies.
 From Backend Require SelectRuntime SelectRetained SelectFramed SelectFramedExample
   SelectInstall SelectHomes SelectTyped LocatedReplay SelectResult SelectSuspended SelectForwardWindow
-  SelectForwardTrace SelectPoll.
+  SelectForwardTrace SelectPoll SelectWire.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -21,18 +21,20 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 
-(** The callee receives the same heap as its suspended callers. Its
-    register arguments can include a redirected [[lower]]. Only the
-    outer call needs the loader's original [SelectRuntime.ready] proof. *)
+(** A caller can pass a pointer after the collector has changed its
+    [[lower]]. The callee must read the word that the caller actually
+    sent, which can differ from the one the loader supplied. *)
 Definition packet c inner l :=
   let s := call_machine inner in let m := call_memory inner in
   lc_mem l = m /\ lc_callers l <> [] /\
-  limit s - 8 <= stack s /\ stack s mod 16 = 8 /\ backed c s /\
-  SelectCall.packet (call_function inner) (call_arguments inner) s /\
+  limit s - stack_slack + 8 <= stack s /\ stack s mod 16 = 8 /\ backed c s /\
+  SelectCall.packet_at (call_function inner) (call_arguments inner) (SelectWire.direct_args md (call_function inner)) s /\
   (exists j, line_at a (caller_pc s) = Some j) /\
   returns_to w md os a c s (call_function inner) (lc_callers l) /\
   lc_fuel l < 0 /\ borrowed c inner /\ callers_linked w (call_machine c) s s /\
-  (forall i, ~ In (LocStack i) (inputs (call_function inner))) /\
+  ((forall i, In (LocStack i) (inputs (call_function inner)) -> 0 <= i) /\
+   (forall pl rc, Abi.lower_function (Abi.module_symbols md) (call_function inner) = Some pl ->
+     Amd64StaticUsesLines.allocated_context (Abi.module_symbols md) (call_function inner) pl = Some rc -> depth rc + 8 <= stack s)) /\
   List.length (call_arguments inner) = List.length (fn_params (call_function inner)) /\
   (exists ls, chain md (call_machine c) (lc_callers l) s s ls /\
     Forall2 (SelectSuspended.caller md rt s) (lc_callers l) ls) /\
@@ -47,11 +49,11 @@ Lemma pushed_packet c inner fr cs fuel :
   incoming_frame w md os a c inner cs fuel -> backed c s ->
   SelectRetained.resident w md c l s -> packet c inner l.
 Proof.
-  intros l s Nonempty [b At] [(Eq & Bad & _)|(Neg & Loan & PC & (ls & Chain & Saves) & Links & Ret & Bound & Align & NoStack & Args & _ & Size)] Back
+  intros l s Nonempty [b At] [(Eq & Bad & _)|(Neg & Loan & PC & (ls & Chain & Saves) & Links & Ret & Bound & Align & Space & Args & _ & Size)] Back
     (K & ro & arrays & Heap & [Active _] & Parents & Lock); [contradiction|].
   split; [reflexivity|]. split; [exact Nonempty|]. split; [exact Bound|]. split; [exact Align|].
   split; [exact Back|]. split; [exact Args|]. split; [exact PC|]. split; [exact Ret|].
-  split; [exact Neg|]. split; [exact Loan|]. split; [exact Links|]. split; [exact NoStack|].
+  split; [exact Neg|]. split; [exact Loan|]. split; [exact Links|]. split; [exact Space|].
   split; [exact Size|]. split; [now exists ls|].
   exists K,ro,arrays. split; [exact Heap|]. split.
   - unfold SelectRetained.active_demands in Active. cbn [l lc_frame lc_callers] in Active.
@@ -69,17 +71,16 @@ Lemma reenter c inner fr st cs fuel pc x :
   reached md ge c l -> LocatedReplay.replay md ge c l -> program_ok md ge ->
   call_frame (call_function inner) (call_arguments inner) = Some fr ->
   loaded (lo_place lo (call_function inner)) (fr_env fr) st ->
-  st = SelectHomes.initial_store rt (Abi.module_symbols md) inner (fr_env fr) ->
+  SelectWire.direct_seed rt md inner (fr_env fr) st ->
   site os md x l pc -> (exists b, fr_at fr = Enter b None) ->
   match action x with
   | Entry => has_private_entry (entry_plan (fn x) (lowered x)) = false
-  | PrivateEntry => exists rs, SelectInstall.shim_regs (fn x) SelectInstall.Original
-      (shim (fn x) (lowered x) (context x)) = Some rs /\ SelectInstall.before_setup rt inner rs s
+  | PrivateEntry => SelectInstall.before_setup rt inner SelectInstall.Original s
   | _ => False end ->
   packet c inner l -> rep os md (settled w md os a ge) c l pc s.
 Proof.
   intros l s Ready Outside Start Path Replay Program Frame Load Seed Site [b Entered] Kind
-    (_ & Nonempty & Bound & Align & Back & Args & PC & Ret & Neg & Loan & Links & NoStack & Size &
+    (_ & Nonempty & Bound & Align & Back & Args & PC & Ret & Neg & Loan & Links & Space & Size &
       (ls & Chain & Saves) & K & ro & arrays & Heap & Active & Parents & Lock).
   assert (Here : pc = start os x).
   { destruct Site as (_ & _ & _ & Match). unfold matches in Match.
@@ -88,13 +89,15 @@ Proof.
   split; [now exists x|]. left. split.
   2: { exists x. split; [exact Site|]. unfold fam_silent. destruct (action x); contradiction || reflexivity. }
   constructor; try assumption.
-  - refine (arriving w md os a c inner fr st cs fuel pc s Frame Load Seed _ _).
+  - change (cs <> []) in Nonempty.
+    refine (arriving w md os a c inner fr st cs fuel pc s Frame Load _ _ _).
+    + now destruct cs.
     + right. split; [exact Neg|]. split; [exact Loan|]. split; [exact PC|]. split; [now exists ls|].
       split; [exact Links|]. split; [exact Ret|]. split; [exact Bound|]. split; [exact Align|].
-      split; [exact NoStack|]. split; [exact Args|]. now split.
+      split; [exact Space|]. split; [exact Args|]. now split.
     + exists x. split; [exact (proj1 Site)|]. split; [exact Here|]. destruct (action x); try contradiction.
       * split; [reflexivity|congruence].
-      * destruct Kind as (rs & Shim & Setup). exists rs. auto.
+      * destruct cs; [contradiction|now split].
   - exists K,ro,arrays. split; [exact Heap|]. split.
     + apply SelectRetained.at_cut.
       * change (SelectForwardWindow.vacant (fr_fn fr) (fr_at fr)). rewrite Entered. apply SelectForwardWindow.arrival.
@@ -298,8 +301,9 @@ Proof.
       intros _ _ _ [<-|[]]; [intros [<-|[]]|intros []]; exact I.
 Qed.
 
-(** The caller has already loaded the two argument words. The emitted
-    call pushes the numeric address of the exception test at line 25. *)
+(** Where will the callee return? Both words fit in registers, so
+    the caller has no stack space to release. The call saves the
+    address of the exception test at line 25. *)
 Section Push.
 Context {rt} (a : addresses rt code).
 Let s := push_address before (address_of a 25).
@@ -325,7 +329,7 @@ Proof.
   split.
   - intros env Eq n. change (match lookup n [(TAtom "x"%string,SelectInstall.Pointer (LocReg "d"%string) (LocReg "c"%string))],
       lookup n [(TAtom "x"%string,WPtr (mkPtr 64 (Obj 64)))] with
-      | None,None => True | Some arg,Some x => SelectInstall.describes env (SelectPacket.lower_argument inner xs) arg x
+      | None,None => True | Some arg,Some x => SelectInstall.describes env (SelectPacket.lower_argument inner xs (SelectHomes.args_of inner)) arg x
       | _,_ => False end).
     cbn [lookup]. destruct (name_eqb _ _); [|exact I]. split.
     + change (Some (get_reg S64 RDX (initial env)) = Some 64). now rewrite Eq.
