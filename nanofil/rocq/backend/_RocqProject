@@ -1256,6 +1256,8 @@ SelectShadowKeep.v
 SelectPointerLive.v
 SelectPointerDemand.v
 SelectPointerFrame.v
+SelectPointerSegment.v
+SelectPointerLoad.v
 SelectFused.v
 SelectPair.v
 SelectRoots.v

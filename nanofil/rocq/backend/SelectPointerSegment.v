@@ -1,0 +1,105 @@
+(** A pointer load checks the source address before it reads either
+    word. If the [[check]] succeeds, the processor reads the [[lower]]
+    from the shadow array and saves it in the destination's root slot.
+    A failed check sends control to the reporter instead. *)
+
+From Stdlib Require Import List ZArith Bool Relations Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
+From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine
+  Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard
+  Amd64File Amd64Checks Amd64AllocatedHome Amd64Guarded Located LocatedAllocation
+  SelectRep SelectFile Gimso EmitInst SelectRetained SelectScalar SelectFragment Emit
+  Amd64Compiled Amd64StaticUsesLines Amd64Labels Amd64EmitListing SelectLayout SelectDriver
+  Amd64AuditCompiler Amd64AuditEffect Amd64Survives SelectMoves SelectWindows SelectAccessSetup
+  SelectAccessRun SelectAccessPath SelectLet SelectCompare SelectFootprint SelectInv
+  SelectPointerRead SelectPointerResult SelectShadowKeep SelectSpill.
+From Backend Require Amd64NativeReuseSetup.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Theorem pointer_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c entry
+    st locals cs b leading gap locs trailing rest j m fuel u p src off delta amount cap pc
+    ptr q d r dest index K ro arrays :
+  let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
+  let pm := lo_place lo f in let cut := cuts os md in
+  let raw := Let d P (RawLoadPointer 0 [AuxRead;LowerResolve;AddressRead]) [Tmp q] in
+  let check := Let q A (Check 0 8 Read 8) [Tmp ptr] in
+  let ins := prefix_code p ptr delta gap (check :: locs ++ raw :: trailing ++ rest) in
+  let first := cursor f st locals cs b (leading ++ ins) j m fuel in
+  let l := cursor f st locals cs b ins j m fuel in
+  let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+  let reads := flat_map (pointer_load_effect (rc_cx rc) b index) [AuxRead;LowerResolve;AddressRead] in
+  let tail := reads ++ rflight_store rc d in let lines := checked_lines rc p delta 8 Read 8 tail in
+  let base := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
+  force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
+  In x (items md) -> rc_framed rc = true ->
+  In (mkKind 8 false 8) (access_check_kinds (pl_blocks pl)) ->
+  Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+  nm_find d (rc_reg rc) = Some r -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some dest ->
+  In (d,P) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = P) ->
+  pm_home pm d = HReg r -> pm_lower pm d = HSlot dest ->
+  (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves rc)) ->
+  prepared_insts leading = [] -> prepared_insts gap = [] -> prepared_insts locs = [] -> prepared_insts trailing = [] ->
+  folded pm p ptr delta -> In (q,A) (pm_temps pm) -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
+  pm_home pm q = HGhost q false ->
+  nm_find p (rc_reg rc) = Some src -> offset_at rc u delta amount -> offset_value ge (view pm st) delta amount ->
+  slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry m u off S64 Read ->
+  lookup p (view pm st) = Some (WPtr (mkPtr (get_reg S64 (home_register src) u) cap)) ->
+  st (pm_lower pm p) = CCap cap -> lower_on K m ro u base cap -> linked_lower rt ro base cap ->
+  retained_on w md c l u K ro arrays -> within c entry -> slot_ok rc entry u dest -> active md entry l u ->
+  FileCall.ready md c -> limit (call_machine c) <= stack u <= stack (call_machine c) ->
+  placed_at (output_lines os) pc lines -> (forall j, (pc < j < pc + length lines)%nat -> cut j = false) ->
+  (forall out v more arr lw k, let next := cursor f out locals cs b rest j m fuel in
+    lreachable ge lo first next -> active md entry next v -> mapped v = mapped u -> local_bytes entry u v ->
+    (forall h, K h -> more h) -> retained_on w md c l u more ro arr -> home_lower w more m ro u lw k ->
+    wrap S64 lw = lw -> bytes v = write_at S64 (bytes u) (at_slot entry dest) lw ->
+    out (HSlot dest) = CCap k -> (forall e, e <> dest -> out (HSlot e) = st (HSlot e)) ->
+    run (cut (pc + length lines)%nat) next (pc + length lines)%nat v) -> run false first pc u.
+Proof.
+  intros f pl rc lo pm cut raw check ins first l run reads tail lines base Built Labels X Frame Kind Plan Ctx
+    Reg Wide Dest Member Unique Home RootSlot Saved Lead Gap Skip Trail Fold Q U Ghost Src Index Offset Slot Access
+    Input Lower Root Link H Bounds Good Rep Ready Stack Here Inside Exit.
+  assert (Start : lreachable ge lo first l) by now apply skip_locations.
+  assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
+  set (v := get_reg S64 (home_register src) u).
+  assert (Fits : raw_address v 0 = v) by (unfold raw_address; rewrite Z.add_0_r; apply Z.mod_small, get_reg_range).
+  pose proof (access_path ge lo f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
+    8 Read 8) as Path.
+  refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p src off delta amount cap 8 Read 8 pc tail
+    Built Labels X Frame Kind Ready Stack H Root Link Src Index Slot Access Start _ _ Here Inside _ _).
+  - unfold supported_check. intuition lia.
+  - discriminate.
+  - intros why Fail. exact (Path _ Offset Gap Skip Fold Input Lower Fits ltac:(lia) Q U Ghost Inventory Fail).
+  - intros i s Pass Placed End Bytes Map Addr Base Keep.
+    destruct (Path ok Offset Gap Skip Fold Input Lower Fits ltac:(lia) Q U Ghost Inventory Pass) as (last & Reach & Only & Value).
+    assert (Use : In p (next_uses (lf_at (lc_frame l)))).
+    { unfold l,ins,check. destruct delta; [now left|]. cbn [folded] in Fold. subst ptr. now left. }
+    assert (Len : length tail = 19%nat).
+    { unfold tail,rflight_store,rstore_key,slot_store,with_slot. now rewrite Reg,Wide,Dest. }
+    rewrite Len in End. change (i + 19 = pc + length lines)%nat in End.
+    assert (Range : (pc < i)%nat).
+    { assert (L : (19 < length lines)%nat).
+      { unfold lines,checked_lines. rewrite !length_app,Len.
+        assert (N : guard_lines (rc_cx rc) None 8 Read 8 <> []) by discriminate.
+        destruct (guard_lines (rc_cx rc) None 8 Read 8); [contradiction|cbn [length]; lia]. } lia. }
+    destruct (Amd64NativeReuseSetup.placed_split _ _ reads (rflight_store rc d) Placed) as [ReadAt WriteAt].
+    refine (pointer_read_segment a hs ge lo cut rep c l i s u (rc_cx rc) b index w md K ro arrays base cap p v
+      (raw_address v amount) Labels ReadAt _ H Root Bytes Map Addr Base Use Input Pass _).
+    + change (forall h, (i < h < i + 17)%nat -> cut h = false). intros. apply Inside. lia.
+    + intros t lw Same Data Word Lowered Source.
+      destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ H Root Pass Lowered Source) as (more & arr & Grow & State & New).
+      change (run (cut (i+17)%nat) l (i+17)%nat t). rewrite Inside by lia.
+      refine (pointer_result_segment md a hs ge cut rep c entry f pl rc st last locals cs b ins trailing rest j m fuel
+        u t (raw_address v amount) cap q d r dest (i+17)%nat Plan Ctx Reg Wide Dest Member Unique Home RootSlot Saved
+        Bounds Good Rep _ _ _ Data I _ Pass Trail (local_run _ _ _ _ _ Reach) Only Value WriteAt _ _).
+      * now rewrite (proj1 (proj2 Same)).
+      * now rewrite (proj1 Same).
+      * intro Body. eapply preserve_body; [exact Same|now apply Keep].
+      * unfold raw_address. rewrite Z.add_0_r,Z.mod_mod by lia. reflexivity.
+      * apply Inside. lia.
+      * intros out machine next More Active M Written Local Cell Other.
+        replace (S (S (i+17))) with (pc+length lines)%nat by lia. rewrite Word in Written.
+        refine (Exit out machine more arr lw _ _ Active M Local Grow State New _ Written Cell Other).
+        -- eapply rt_trans; eassumption.
+        -- rewrite <- Word. apply wrap_small,get_reg_range.
+Qed.
