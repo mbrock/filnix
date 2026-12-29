@@ -36,7 +36,7 @@ Theorem load_segment {functions : FileCall.table} os md x {rt} (a : addresses rt
   prepared_insts leading = [] -> prepared_insts gap = [] -> prepared_insts locs = [] -> prepared_insts trailing = [] ->
   folded pm p ptr delta -> In (q,A) (pm_temps pm) -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
   pm_home pm q = HGhost q false -> supported_check n al -> operand_size z <= n ->
-  moves a c lo first u (address_lines rc p delta) (set_reg S64 RAX (raw_address v amount) u) ->
+  address_run a c lo first u rc p delta (raw_address v amount) ->
   raw_address v 0 = v -> offset_value ge (view pm st) delta amount ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry m u off S64 Read ->
   lookup p (view pm st) = Some (WPtr (mkPtr v cap)) ->

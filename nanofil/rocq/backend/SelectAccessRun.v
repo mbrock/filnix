@@ -10,7 +10,8 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectRep SelectFile Gimso EmitInst SelectRetained SelectScalar SelectFragment SelectFootprint Emit
   Amd64Compiled Amd64StaticUsesLines Amd64Survives Amd64Labels Amd64AuditCompiler
   Amd64EmitListing SelectLayout SelectDriver SelectWindows SelectReport SelectGuard
-  SelectAccessSetup SelectMoves SelectLet SelectHalf.
+  SelectAccessSetup SelectMoves SelectLet SelectHalf SelectSpill SelectALU.
+From Backend Require SelectPair Amd64LoopAttempt.
 From Backend Require Amd64NativeReuseSetup SelectPanic SelectReturn SelectStack SelectInv LocatedNeed.
 Import ListNotations.
 Local Open Scope list_scope.
@@ -45,6 +46,25 @@ Proof.
   split; [now exists pm,st|]. exact (Roots p ptr Member (LocatedNeed.operand _ _ _ Use) ltac:(simpl; tauto) Bits off Slot).
 Qed.
 
+(** A [[flight]] can read either operand from the frame. The final
+    addition changes the flags, but the next check sets its own flags
+    before it branches. Only the address in RAX matters here. *)
+Definition address_run {rt code} (a : addresses rt code) c lo l u rc p delta addr :=
+  match delta with
+  | None => moves a c lo l u (address_lines rc p None) (set_reg S64 RAX addr u)
+  | Some _ => trace a c lo l (address_lines rc p delta) u (delivered u RAX addr)
+  end.
+
+Lemma address_trace {rt code} (a : addresses rt code) c lo l u rc p delta base amount :
+  let addr := raw_address base amount in
+  moves a c lo l u (address_lines rc p delta) (set_reg S64 RAX addr u) ->
+  trace a c lo l (address_lines rc p delta) u (delivered u RAX addr).
+Proof.
+  intros addr Move. eapply trace_move; [exact Move|]. split.
+  - split; [reflexivity|]. split; [reflexivity|]. intros r _ Ne. now rewrite get_set_reg_other.
+  - rewrite get_set_reg_same by easy. apply wrap_wrap.
+Qed.
+
 Theorem checked_segment {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
     w c entry first l u K ro arrays p base off delta amount cap side n r al pc tail :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
@@ -58,7 +78,7 @@ Theorem checked_segment {functions : FileCall.table} os md x {rt} (a : addresses
   let answer := access_res (lc_mem l) addr cap n r al in
   report_ready w md c rc entry u K (lc_mem l) ro off cap ->
   retained_on w md c l u K ro arrays -> lower_on K (lc_mem l) ro u lw cap -> linked_lower rt ro lw cap ->
-  moves a c lo first u (address_lines rc p delta) (set_reg S64 RAX addr u) ->
+  address_run a c lo first u rc p delta addr ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry (lc_mem first) u off S64 Read ->
   lreachable ge lo first l ->
   (match side with None => True | Some bd => half_agrees bd (lc_mem l) addr n cap r al end) ->
@@ -75,35 +95,53 @@ Theorem checked_segment {functions : FileCall.table} os md x {rt} (a : addresses
 Proof.
   intros Built Unique X Frame Kind rc cut run addr lw lines answer Report H Root Link Move Slot Access Start Evidence N Nonempty Here Inside Fail Pass.
   set (guard := guard_lines (rc_cx rc) side n r al).
-  refine (setup_segment a c lo first entry rc p base delta amount off u hs ge cut rep pc (guard ++ tail) l
-    Move Slot Access Start Here _ Inside _); [destruct side as [[]|]; discriminate|].
-  intros Len Placed A B Setup. destruct (Amd64NativeReuseSetup.placed_split _ _ _ _ Placed) as [Guard Payload].
-  set (v := set_reg S64 RCX lw (set_reg S64 RAX addr u)).
-  change (get_reg S64 RAX v = addr) in A. change (get_reg S64 RCX v = lw) in B.
-  change (List.length lines = S (S (List.length (guard ++ tail)))) in Len. rewrite length_app in Len.
+  assert (Trace : trace a c lo first (address_lines rc p delta) u (delivered u RAX addr)).
+  { destruct delta; [exact Move|now apply address_trace]. }
+  assert (Len : List.length lines = List.length (address_lines rc p delta) +
+    (List.length (rlower_load rc (Tmp p) "rcx"%string) + (List.length guard + List.length tail))).
+  { unfold lines,checked_lines. now rewrite !length_app. }
+  assert (Pos : 0 < List.length tail) by (destruct tail; [contradiction|cbn; lia]).
+  unfold lines,checked_lines in Here. destruct (Amd64NativeReuseSetup.placed_split _ _ _ _ Here) as [Prefix More].
+  refine (SelectPair.run_trace_from a hs ge lo cut rep c first pc u _ _ Trace Prefix _ _).
+  { intros j Bounds. apply Inside. lia. }
+  intros mid [Unchanged Value] ReachMid. pose proof Unchanged as (BytesMid & MapMid & Reg).
+  pose proof (Reg RBP (or_introl eq_refl) ltac:(discriminate)) as BP.
+  pose proof (slot_access_after _ _ _ _ _ mid _ _ _ Access BytesMid MapMid BP) as Later.
+  destruct (lower_move a c lo first entry rc p off mid Slot Later) as (op & suf & args & Line & Allow & Step).
+  rewrite Line in More,Len. cbn [app List.length] in More,Len.
+  destruct (Amd64LoopAttempt.placed_tail _ _ _ _ More) as [At Placed].
+  eapply line_rule; [exact At|exact Allow|]. intro h. rewrite Step. exists l. split; [exact Start|].
+  rewrite Inside by lia. rewrite BytesMid,BP in Step |- *.
+  set (v := set_reg S64 RCX lw mid).
+  assert (Setup : amd64_reaches a c pc u -> amd64_reaches a c (S (pc + List.length (address_lines rc p delta))) v).
+  { intro Reach. eapply reaches_step; [exact (ReachMid Reach)|exact At|exact (Step h _)]. }
+  assert (A : get_reg S64 RAX v = addr) by (unfold v; now rewrite get_set_reg_other by discriminate).
+  assert (B : get_reg S64 RCX v = lw) by (unfold v; rewrite get_set_reg_same by easy; apply wrap_small,read_at_range).
+  destruct (Amd64NativeReuseSetup.placed_split _ _ _ _ Placed) as [Guard Payload].
   rewrite <- B in Root,Link. unfold answer in Pass,Fail. rewrite <- A in Pass,Fail,Evidence.
   refine (guard_segment a c lo l hs ge cut rep w md u K ro arrays v cap (rc_cx rc) side n r al _
-    H eq_refl eq_refl Root Link N Evidence Guard _ _ _).
+    H BytesMid MapMid Root Link N Evidence Guard _ _ _).
   - intros j Bounds. apply Inside. fold guard in Bounds. lia.
   - intros t Keep Ok Checked. fold guard. rewrite Inside by (assert (0 < List.length tail) by (destruct tail; [contradiction|cbn; lia]); lia).
     pose proof Keep as (Bytes & Map & Regs).
-    apply Pass; [exact Ok|exact Payload|lia|exact Bytes|exact Map| | | |].
+    apply Pass; [exact Ok|exact Payload|lia|exact (eq_trans Bytes BytesMid)|exact (eq_trans Map MapMid)| | | |].
     + unfold get_reg in *. now rewrite Regs by discriminate.
     + unfold get_reg in *. now rewrite Regs by discriminate.
     + intros pm s st Body. apply (checked_body _ _ _ _ _ _ Keep).
-      apply scratch_body; [apply scratch_body; auto|auto].
+      apply scratch_body; [eapply preserve_body; eassumption|auto].
     + intro Reach. exact (Checked (Setup Reach)).
   - intros t why Keep Bad. destruct (Fail why Bad) as (last & Path & Mem & Final).
     destruct Report as (Ready & TLS & Area & (pm & st & Body) & Home).
     assert (State : body pm rc entry st t).
-    { apply (checked_body _ _ _ _ _ _ Keep). apply scratch_body; [apply scratch_body; auto|auto]. }
+    { apply (checked_body _ _ _ _ _ _ Keep). apply scratch_body; [eapply preserve_body; eassumption|auto]. }
     destruct Keep as (Bytes & Map & Regs).
     assert (Same : forall r, r <> RDX -> get_reg S64 r t = get_reg S64 r v).
     { intros z Ne. unfold get_reg. now rewrite Regs. }
     refine (failure_segment os md x a hs ge lo rep w c l last u t K ro arrays cap n r al why entry
-      Built Unique X Frame Kind Ready (proj1 (proj1 Access)) TLS (body_frame _ _ _ _ _ State) _ H Map Bytes _ N _ Path Mem Final).
+      Built Unique X Frame Kind Ready (proj1 (proj1 Access)) TLS (body_frame _ _ _ _ _ State) _ H
+      (eq_trans Map MapMid) (eq_trans Bytes BytesMid) _ N _ Path Mem Final).
     + destruct Area as [? ? ? ? ? ? Mapped ? ?]. constructor; try assumption.
-      intros y Y. unfold accessible. rewrite Map. now apply Mapped.
+      intros y Y. unfold accessible. rewrite (eq_trans Map MapMid). now apply Mapped.
     + rewrite Same by discriminate. rewrite B. exact Home.
     + rewrite Same by discriminate. exact Bad.
 Qed.

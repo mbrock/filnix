@@ -13,7 +13,8 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64AuditCompiler Amd64AuditEffect Amd64Survives SelectMoves SelectLoadForm
   SelectWindows SelectAccessSetup SelectAccessRun SelectAccessPath SelectAccessSource
   SelectLoadSegment SelectLet SelectCompare SelectFootprint SelectInv.
-From Backend Require LocatedCuts LocatedFrameDemand SelectPollPath.
+From Backend Require LocatedCuts LocatedFrameDemand SelectPollPath SelectPair SelectMemoryALU.
+From Backend Require Import SelectSpill.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -63,6 +64,35 @@ Proof.
   exists cap. rewrite (Addr : get_reg S64 (home_register src) u = x). auto.
 Qed.
 
+Definition index_at rc c u delta amount := match delta with
+  | None => amount = 0
+  | Some y => exists arg, locate rc y = Some arg /\ (forall m, allowed rc c m u S64 arg) /\
+      read_input S64 arg u = wrap S64 amount /\
+      (forall r, arg = FromReg r -> offset_at rc u delta amount) /\
+      (forall n, arg = Literal n -> offset_at rc u delta amount)
+  end.
+
+(** The emitter uses an effective address instruction when both
+    operands fit. Otherwise it adds the index to a copy of the base.
+    The integer addition proof accounts for both possible slot reads. *)
+Lemma indexed_address {rt code} (a : addresses rt code) c lo l rc p y amount u src :
+  base_ok rc p (Some y) = true -> index_at rc c u (Some y) amount ->
+  locate rc (Tmp p) = Some src -> allowed rc c (lc_mem l) u S64 src ->
+  address_run a c lo l u rc p (Some y) (raw_address (read_input S64 src u) amount).
+Proof.
+  intros Base (arg & Loc & Perm & Value & Reg & Imm) Source Allow.
+  unfold base_ok in Base. rewrite Loc in Base. apply andb_true_iff in Base as [_ Test].
+  assert (Fallback : SelectMemoryALU.check_rhs rc false SelectMemoryALU.Plus (Tmp p) y None arg = true ->
+    address_run a c lo l u rc p (Some y) (raw_address (read_input S64 src u) amount)).
+  { intro Check. pose proof (SelectMemoryALU.spill_trace a c lo l rc false SelectMemoryALU.Plus
+      (Tmp p) y None src arg u Source Loc ltac:(discriminate) Allow (Perm _) Check) as Run.
+    change (address_run a c lo l u rc p (Some y) (wrap S64 (read_input S64 src u + read_input S64 arg u))) in Run.
+    rewrite Value,wrap_add_r in Run. exact Run. }
+  unfold locate in Source. destruct (nm_find p _) as [r|] eqn:R; [|exact (Fallback Test)].
+  injection Source as <-. destruct arg as [q|off|n]; [|exact (Fallback Test)|];
+    apply address_trace; eapply address_move; [exact R|now apply (Reg q)|exact R|now apply (Imm n)].
+Qed.
+
 (** When the register allocator spills a pointer, the processor reads
     its address and its [[lower]] from separate slots. We justify the
     address read here, before the check reads the lower. *)
@@ -71,11 +101,10 @@ Lemma read_base {rt code} (a : addresses rt code) c lo x pm s st u p off delta a
   pm = allocated_placement (fn x) (lowered x) rc -> kept x p = true -> base_ok rc p delta = true ->
   In (p,P) (pm_temps pm) -> pm_lower pm p = HSlot off -> body pm rc s st u ->
   (exists v, lookup p (view pm st) = Some v /\ read_temp pm st p P = Some v /\ word_at_class P v = Some v) ->
-  offset_at rc u delta amount -> within c s -> (forall d, pm_home pm p = HSlot d -> slot_ok rc s u d) ->
+  index_at rc c u delta amount -> within c s -> (forall d, pm_home pm p = HSlot d -> slot_ok rc s u d) ->
   exists addr cap, lookup p (view pm st) = Some (WPtr (mkPtr addr cap)) /\
     st (pm_lower pm p) = CCap cap /\ read_temp pm st p P = Some (WPtr (mkPtr addr cap)) /\
-    raw_address addr 0 = addr /\ forall l, moves a c lo l u (address_lines rc p delta)
-      (set_reg S64 RAX (raw_address addr amount) u).
+    raw_address addr 0 = addr /\ forall l, address_run a c lo l u rc p delta (raw_address addr amount).
 Proof.
   intros rc Pm Kept Base Member Lower Body Operand Index Bounds Slots.
   pose proof (f_equal (fun q => pm_home q p) Pm) as Home.
@@ -84,8 +113,9 @@ Proof.
   - destruct (read_pointer _ _ _ _ _ _ _ _ Member Home Lower Body Operand) as (cap & Lookup & Cell & Bits).
     eexists _,cap. split; [exact Lookup|]. split; [exact Cell|]. split; [exact Bits|]. split.
     + unfold raw_address. rewrite Z.add_0_r. apply Z.mod_small,get_reg_range.
-    + intro l. now apply (address_move a c lo l rc u p r).
-  - unfold base_ok,has_location in Base. rewrite Reg in Base. destruct delta; [discriminate|].
+    + intro l. destruct delta as [y|]; [|now apply (address_move a c lo l rc u p r None)].
+      apply (indexed_address a c lo l rc p y amount u (FromReg r) Base Index); [unfold locate; now rewrite Reg|exact I].
+  - pose proof (proj1 (andb_true_iff _ _) Base) as [Loc _]. unfold has_location in Loc. rewrite Reg in Loc.
     destruct (slot (rc_cx rc) (KTmp p)) as [d|] eqn:Slot; [|discriminate].
     change (pm_home pm p = HSlot d) in Home.
     destruct Operand as (v & Lookup & Read & _). pose proof Read as Bits.
@@ -96,7 +126,11 @@ Proof.
     change (contents s u d = z) in Enc. subst z. exists (contents s u d),cap.
     split; [exact Lookup|]. split; [reflexivity|]. split; [exact Bits|]. split.
     + unfold raw_address. rewrite Z.add_0_r. apply Z.mod_small,read_at_range.
-    + intro l. change (amount = 0) in Index. subst amount. cbn [address_lines rload class_half].
+    + intro l. destruct delta as [y|].
+      { unfold contents,at_slot. rewrite <- BP. apply (indexed_address a c lo l rc p y amount u (FromSlot d) Base Index).
+        - unfold locate. now rewrite Reg,Slot.
+        - exists s. exact (slot_accessible _ _ _ _ _ _ _ _ Bounds (Slots d Home) BP). }
+      change (amount = 0) in Index. subst amount. cbn [address_run address_lines rload class_half].
       rewrite Reg. unfold with_slot,raw_address. rewrite Slot,Z.add_0_r.
       exact (reload a c lo l s Bounds rc u d false "rax" "eax" RAX (Slots d Home) BP eq_refl eq_refl).
 Qed.
@@ -104,25 +138,36 @@ Qed.
 (** A load can overwrite the index register too. We read the offset
     before either destination changes and use the same number for
     the IR addition and the machine address. *)
-Lemma read_offset ge x pm st entry u delta :
+Lemma read_offset ge x pm st entry u delta c (memory : Memory.mem) :
   pm = allocated_placement (fn x) (lowered x) (context x) -> body pm (context x) entry st u ->
-  access_offset_ok x delta = true ->
+  access_offset_ok x delta = true -> within c entry ->
   (forall n, delta = Some (Tmp n) -> In (n,L) (pm_temps pm) -> exists v,
     lookup n (view pm st) = Some v /\ read_temp pm st n L = Some v /\ word_at_class L v = Some v) ->
-  exists amount, offset_at (context x) u delta amount /\ offset_value ge (view pm st) delta amount.
+  free_slots pm (context x) entry u ->
+  exists amount, index_at (context x) c u delta amount /\ offset_value ge (view pm st) delta amount.
 Proof.
-  intros Pm [Homes _] Ok Typed. destruct delta as [[n|num|]|]; try discriminate.
+  intros Pm Body Ok Bounds Typed Free. destruct delta as [[n|num|]|]; try discriminate.
   - cbn [access_offset_ok] in Ok. rewrite !andb_true_iff in Ok. destruct Ok as [[Kind Kept] Reg].
-    destruct (nm_find n _) as [r|] eqn:R; [|discriminate].
     assert (Member : In (n,L) (pm_temps pm)) by (rewrite Pm; now apply temp_member).
-    assert (Home : pm_home pm n = HReg r).
-    { rewrite Pm. cbn [allocated_placement pm_home]. unfold temp_home,key_pm_loc. unfold kept in Kept. now rewrite Kept,R. }
+    assert (Physical : SelectPair.physical pm (context x) n = true).
+    { rewrite Pm. unfold SelectPair.physical,locate,has_location in *. cbn [allocated_placement pm_home].
+      unfold temp_home,key_pm_loc. unfold kept in Kept. rewrite Kept. destruct (nm_find n _) as [r|].
+      - destruct r; reflexivity.
+      - destruct (slot _ _) as [d|]; [apply Z.eqb_refl|discriminate]. }
+    destruct (SelectPair.physical_read pm _ entry st u c memory n L false Bounds Free Body Member Physical)
+      as (src & Place & _ & Enc & _).
     destruct (Typed n eq_refl Member) as (v & Lookup & Read & _).
-    destruct (Homes n L (HReg r) Member (or_introl (eq_sym Home))) as [_ Bits]. rewrite <- Home in Bits.
-    pose proof (integer_read _ _ _ _ _ _ (or_intror eq_refl) Read Bits) as E. subst v.
-    exists (get_reg S64 (home_register r) u). split; [now exists r|]. cbn [offset_value value_x]. now rewrite Lookup.
+    pose proof (integer_read _ _ _ _ _ _ (or_intror eq_refl) Read Enc) as E. subst v.
+    exists (read_input S64 src u). split; [|cbn [offset_value value_x]; now rewrite Lookup].
+    exists src. split; [exact Place|]. split.
+    + intro m. destruct (SelectPair.physical_read pm _ entry st u c m n L false Bounds Free Body Member Physical)
+        as (other & Eq & Access & _). rewrite Place in Eq. now injection Eq as <-.
+    + split; [symmetry; apply input_range|]. unfold locate in Place. destruct (nm_find n _) as [r|] eqn:R.
+      * injection Place as <-. split; [intros; now exists r|discriminate].
+      * destruct (slot _ _); [injection Place as <-; split; discriminate|discriminate].
   - cbn [access_offset_ok] in Ok. destruct (integer_immediate false num) as [iv|] eqn:I; [|discriminate].
-    exists num. split; [split; [reflexivity|now exists iv]|reflexivity].
+    exists num. split; [|reflexivity]. exists (Literal num). split; [reflexivity|]. split; [easy|].
+    split; [reflexivity|]. split; [discriminate|]. intros. split; [reflexivity|now exists iv].
   - exists 0. now split.
 Qed.
 
@@ -225,9 +270,11 @@ Proof.
     { pose proof Rep as (pl & rc & Plan' & Ctx' & Body).
       cbn [lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
       rewrite Ctx in Ctx'. injection Ctx' as <-. exact Body. }
-    destruct (read_offset ge x pm st entry u delta Pm Body Index
+    destruct (read_offset ge x pm st entry u delta c m Pm Body Index Bounds
       ltac:(intros name IsIndex; subst delta; exact (Typed _ _ Ready Reach name L (or_intror (or_introl eq_refl)))))
       as (amount & AtIndex & Offset).
+    { intros name cls ofs Member Place. eapply (slots _ _ _ _ _ _ _ _ Active _ _ name cls ofs Plan Ctx);
+        cbn [lc_frame lf_fn]; rewrite <- Pm; [exact Member|now left]. }
     destruct (read_base a c lo x pm entry st u p slotP delta amount Pm PH Base PI LP Body Operand AtIndex Bounds)
       as (addr & cap & Input & Lower & Bits & Fits & Move).
     { intros ofs Place. eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P ofs Plan Ctx);

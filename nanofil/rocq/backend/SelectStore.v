@@ -238,9 +238,11 @@ Proof.
     { pose proof Rep as (pl & rc & Plan' & Ctx' & Body).
       cbn [lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
       rewrite Ctx in Ctx'. injection Ctx' as <-. exact Body. }
-    destruct (read_offset ge x pm st entry u delta Pm Body Index
+    destruct (read_offset ge x pm st entry u delta c m Pm Body Index Bounds
       ltac:(intros name IsIndex; subst delta; exact (Typed _ _ Ready Reach name L (or_intror (or_introl eq_refl)))))
       as (amount & AtIndex & Offset).
+    { intros name cls ofs Member Place. eapply (slots _ _ _ _ _ _ _ _ Active _ _ name cls ofs Plan Ctx);
+        cbn [lc_frame lf_fn]; rewrite <- Pm; [exact Member|now left]. }
     destruct (read_base a c lo x pm entry st u p slotP delta amount Pm PH Base PI LP Body Operand AtIndex Bounds)
       as (baseAddr & cap & Input & Lower & Bits & Fits & Move).
     { intros ofs Place. eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P ofs Plan Ctx);

@@ -153,7 +153,7 @@ Proof.
        fold read tail in Placed,Interior,End.
        set (first := cursor (fn x) st locals cs (b_label b) (lead ++ ins) (b_jump b) m fuel).
        set (adjust := Amd64Reused.offset_lines delta) in *.
-       destruct (read_base a c lo x pm entry st u p slotP None 0 Pm PH PlaceP PI LP Body
+       destruct (read_base a c lo x pm entry st u p slotP None 0 Pm PH (proj2 (andb_true_iff _ _) (conj PlaceP eq_refl)) PI LP Body
          (ex_intro _ _ (conj Lookup (conj ReadP eq_refl))) eq_refl Bounds)
          as (base & tag & Found & _ & _ & Small & Move).
        { intros ofs Place. eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P ofs Plan Ctx);

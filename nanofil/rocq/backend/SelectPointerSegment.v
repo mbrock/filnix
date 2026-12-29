@@ -18,7 +18,7 @@ Import ListNotations.
 Local Open Scope Z_scope.
 
 Theorem pointer_segment {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c entry
-    st locals cs b leading gap locs trailing rest j m fuel u p src off delta amount cap pc
+    st locals cs b leading gap locs trailing rest j m fuel u p v off delta amount cap pc
     ptr q d dest index K ro arrays side prior :
   let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
   let pm := lo_place lo f in let cut := cuts os md in
@@ -41,9 +41,10 @@ Theorem pointer_segment {functions : FileCall.table} os md x {rt} (a : addresses
   prepared_insts leading = [] -> prepared_insts gap = [] -> prepared_insts locs = [] -> prepared_insts trailing = [] ->
   folded pm p ptr delta -> In (q,A) (pm_temps pm) -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
   pm_home pm q = HGhost q false ->
-  nm_find p (rc_reg rc) = Some src -> offset_at rc u delta amount -> offset_value ge (view pm st) delta amount ->
+  address_run a c lo first u rc p delta (raw_address v amount) ->
+  raw_address v 0 = v -> offset_value ge (view pm st) delta amount ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry m u off S64 Read ->
-  lookup p (view pm st) = Some (WPtr (mkPtr (get_reg S64 (home_register src) u) cap)) ->
+  lookup p (view pm st) = Some (WPtr (mkPtr v cap)) ->
   st (pm_lower pm p) = CCap cap -> lower_on K m ro u base cap -> linked_lower rt ro base cap ->
   retained_on w md c l u K ro arrays -> within c entry -> slot_ok rc entry u dest -> active md entry l u ->
   report_ready w md c rc entry u K m ro off cap ->
@@ -55,17 +56,15 @@ Theorem pointer_segment {functions : FileCall.table} os md x {rt} (a : addresses
     run (cut (pc + length lines)%nat) next (pc + length lines)%nat v) -> run false first pc u.
 Proof.
   intros f pl rc lo pm cut raw check ins first l run reads tail lines base Built Labels X Frame Kind Plan Ctx
-    Home Wide Dest Member Unique Sep RootSlot Lead Gap Skip Trail Fold Q U Ghost Src Index Offset Slot Access
+    Home Wide Dest Member Unique Sep RootSlot Lead Gap Skip Trail Fold Q U Ghost Move Fits Offset Slot Access
     Input Lower Root Link H Bounds Good Rep Report Earlier Here Inside Exit.
   assert (Start : lreachable ge lo first l) by now apply skip_locations.
   assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
-  set (v := get_reg S64 (home_register src) u).
-  assert (Fits : raw_address v 0 = v) by (unfold raw_address; rewrite Z.add_0_r; apply Z.mod_small, get_reg_range).
   pose proof (access_path ge md f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
     side 8 Read 8 prior w c K ro arrays u base Earlier (retained_heap _ _ _ _ _ _ _ _ H) Root
     Offset Gap Skip Fold Input Lower Fits ltac:(lia) Q U Ghost Inventory) as [Half Path].
   refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p v off delta amount cap side 8 Read 8 pc tail
-    Built Labels X Frame Kind Report H Root Link (address_move a c lo first rc u p src delta amount Src Index)
+    Built Labels X Frame Kind Report H Root Link Move
     Slot Access Start Half _ _ Here Inside _ _).
   - unfold supported_check. intuition lia.
   - discriminate.

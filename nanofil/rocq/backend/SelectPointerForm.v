@@ -26,9 +26,9 @@ Qed.
 
 Definition pointer_ok x p ptr delta d :=
   let rc := context x in
-  match nm_find p (rc_reg rc), slot (rc_cx rc) (KLower (KTmp p)),
+  match base_ok rc p delta, slot (rc_cx rc) (KLower (KTmp p)),
     slot (rc_cx rc) (KLower (KTmp d)), access_offset_ok x delta with
-  | Some _, Some _, Some dest, true =>
+  | true, Some _, Some dest, true =>
     SelectAllocForm.address_ok rc d dest && SelectPanic.link_ok rc && has_kind x 8 Read 8 && negb (temp_is_w rc d) &&
     temp x p P && kept x p && temp x d P && kept x d &&
     match delta with Some _ => temp x ptr P && negb (kept x ptr) | None => name_eqb p ptr end

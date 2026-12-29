@@ -83,7 +83,7 @@ Proof.
     { unfold emitted. rewrite Act,(proj1 Aligned). apply Lines. }
     rewrite Eq in Interior,End,Placed.
     unfold pointer_ok in Good. cbn zeta in Good.
-    destruct (nm_find p _) as [src|] eqn:Reg; [|discriminate].
+    destruct (base_ok (context x) p delta) eqn:Base; [|discriminate].
     destruct (slot (rc_cx (context x)) (KLower (KTmp p))) as [slotP|] eqn:Slot; [|discriminate].
     destruct (slot (rc_cx (context x)) (KLower (KTmp d))) as [dest|] eqn:Dest; [|discriminate].
     destruct (access_offset_ok x delta) eqn:Index; [|discriminate].
@@ -93,10 +93,10 @@ Proof.
     assert (Pm : pm = allocated_placement (fn x) (lowered x) (context x)).
     { unfold pm,lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
     assert (Inventory : pm_temps pm = function_temps (fn x)) by now rewrite Pm.
-    assert (Home : pm_home pm p = HReg src /\ pm_lower pm p = HSlot slotP /\ pm_lower pm d = HSlot dest).
+    assert (Home : pm_lower pm p = HSlot slotP /\ pm_lower pm d = HSlot dest).
     { rewrite Pm. cbn [allocated_placement pm_home pm_lower]. unfold temp_home,lower_home, key_pm_loc.
-      unfold kept in PH,DH. now rewrite PH,DH,Reg,Slot,Dest. }
-    destruct Home as (HP & LP & LD).
+      unfold kept in PH,DH. now rewrite PH,DH,Slot,Dest. }
+    destruct Home as (LP & LD).
     assert (Ghost : pm_home pm q = HGhost q false).
     { rewrite Pm. cbn [allocated_placement pm_home]. unfold temp_home. destruct (has_home _ _ _) eqn:H; [|reflexivity].
       exfalso. exact (LocatedFrameDemand.proof_absent _ (lowered x) _ _ Unique H (or_introl eq_refl) Q). }
@@ -120,10 +120,15 @@ Proof.
     { pose proof Rep as (pl & rc & Plan' & Ctx' & Body).
       cbn [lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
       rewrite Ctx in Ctx'. injection Ctx' as <-. exact Body. }
-    destruct (read_pointer pm _ _ st u p src slotP PI HP LP Body Operand) as (cap & Input & Lower & Bits).
-    destruct (read_offset ge x pm st entry u delta Pm Body Index
+    destruct (read_offset ge x pm st entry u delta c m Pm Body Index Bounds
       ltac:(intros name IsIndex; subst delta; exact (Typed _ _ Ready Reach name L (or_intror (or_introl eq_refl)))))
       as (amount & AtIndex & Offset).
+    { intros name cls ofs Member Place. eapply (slots _ _ _ _ _ _ _ _ Active _ _ name cls ofs Plan Ctx);
+        cbn [lc_frame lf_fn]; rewrite <- Pm; [exact Member|now left]. }
+    destruct (read_base a c lo x pm entry st u p slotP delta amount Pm PH Base PI LP Body Operand AtIndex Bounds)
+      as (baseAddr & cap & Input & Lower & Bits & Fits & Move).
+    { intros ofs Place. eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P ofs Plan Ctx);
+        cbn [lc_frame lf_fn]; rewrite <- Pm; [exact PI|now left]. }
     assert (Access : slot_access (context x) c entry m u slotP S64 Read).
     { apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P slotP Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact PI|now right]. }
@@ -143,10 +148,10 @@ Proof.
     rewrite Inventory in PI. destruct (named_operand w md rt K m ro u (lc_frame cur) p _ slotP Honest Current PI Use Bits LP) as [Root Link].
     assert (HereHeap : retained_on w md c cur u K ro arrays) by (destruct H; now constructor).
     refine (pointer_segment os md x a hs ge (rep os md (inv w md os a ge)) w c entry st locals cs (b_label b)
-      lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta amount cap (start os x)
+      lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p baseAddr slotP delta amount cap (start os x)
       ptr q d dest idx K ro arrays side prior Built Labels X Frame Kind Plan Ctx Out Wide Dest DI (fun j => U _ _ j DI) Sep LD
       Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost
-      Reg AtIndex Offset Slot Access Input Lower Root Link
+      (Move _) Fits Offset Slot Access Input Lower Root Link
       HereHeap Bounds GoodSlot Rep (report_at w md os a c entry _ u K m ro (lc_frame cur) p _ slotP _ _ _ _
         Ready Active Plan Ctx Body Current PI Use Bits LP)
       (conj Count (fun _ => conj Program (conj Ready (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip)))))
