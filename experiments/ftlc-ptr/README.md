@@ -439,8 +439,11 @@ unlocked state, such as the `stdout` buffer, and reads some strings more than
 once. The compiler looks for calls that reach this state and makes the
 worker wait until no other worker runs checked code. `malloc`, `calloc`,
 `realloc`, `free`, `memcpy`, `memmove`, `memset`, `memcmp`, `read` and
-`write` do not wait. Loops poll one word in memory to see whether a worker
-wants to run alone. Creating and joining a worker also takes this turn.
+`write` do not wait, and neither do math functions such as `sin` and `pow`.
+Loops poll one word in memory to see whether another worker wants a turn. A
+worker that runs alone gives up its turn after 1,024 such polls. Creating and
+joining a worker also takes this turn. A library call that sleeps or waits
+for buffered input keeps the turn and stalls every other worker.
 
 The [race test](races.c) publishes pointers while FUGC collects, exits
 while workers allocate, and races `free`, `realloc` and a returning

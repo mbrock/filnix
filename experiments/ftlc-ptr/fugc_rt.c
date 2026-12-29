@@ -310,8 +310,9 @@ static void release(void) {
 
 const int *__pz_fugc_gate(void) { return &wanted; }
 
-// A worker stays exclusive until its next contended poll. One printf makes
-// several calls into libc, and their output must stay together.
+// A worker stays exclusive for up to 1024 contended polls. One printf makes
+// several calls into libc, and a loop that calls libc on every iteration
+// would otherwise wait for a turn each time.
 void __pz_fugc_exclusive(void) {
     if (!shared) return;
     struct __pz_thread *t = filc_get_my_thread();
@@ -322,7 +323,7 @@ void __pz_fugc_exclusive(void) {
 
 void __pz_fugc_poll(struct __pz_thread *t, const struct __pz_origin *origin) {
     if (t->state & 14) filc_pollcheck_slow(t, origin);
-    if (!__atomic_load_n(&wanted, __ATOMIC_RELAXED) || (serial && ++ticks & 1023)) return;
+    if (!__atomic_load_n(&wanted, __ATOMIC_RELAXED) || (!shared && ++ticks & 1023)) return;
     filc_exit(t);
     release();
     enter_gate(t, true);

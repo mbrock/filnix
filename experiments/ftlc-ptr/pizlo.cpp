@@ -95,25 +95,46 @@ struct Images {
     UnorderedMap<Function*, UnorderedSet<Inst*>> borrows;
     UnorderedMap<Function*, bool> stateful;
 
-    // Native code is stateless if it touches only its own stack, constant
-    // tables and thread-local data. Assume the worst on recursion.
-    bool has_state(Function* g) {
-        if (auto it = stateful.find(g); it != stateful.end()) return it->second;
-        stateful[g] = true;
-        if (g->blocks.empty() || g->naked_asm) return true;
-        for (Inst* i : insts_of(*g)) {
-            if (i->op == Op::MemCopy || i->op == Op::VMem) return true;
-            if (i->op == Op::Syscall && !(asm_kind(i) == AsmOp::Trap && i->ops.empty())) return true;
-            if (i->op == Op::Call && has_state(i->callee)) return true;
-            if (i->op != Op::Load && i->op != Op::Store) continue;
-            const Inst* p = i->ops[0];
-            while (p->op == Op::Add || p->op == Op::Sub) p = p->ops[0];
-            if (p->op == Op::Alloca || (p->op == Op::StrAddr && i->op == Op::Load)) continue;
-            if (p->op != Op::GlobalAddr || p->imm < 0 || usize(p->imm) >= m.globals.size()) return true;
-            const Global& d = m.globals[p->imm];
-            if (!d.tls && !(d.readonly && i->op == Op::Load)) return true;
+    // A native call without pointer arguments can reach shared memory only
+    // through a mutable global, a constant that points to one, thread-local
+    // data or the system. Its helpers may freely use pointers to its stack.
+    bool has_state(Function* root) {
+        if (auto it = stateful.find(root); it != stateful.end()) return it->second;
+        Vec<Function*> work{root};
+        UnorderedSet<Function*> seen;
+        seen.insert(root);
+        bool found = false;
+        while (!work.empty() && !found) {
+            Function* g = work.back();
+            work.pop_back();
+            found = touches_state(*g);
+            for (Inst* i : insts_of(*g))
+                if (i->op == Op::Call && seen.insert(i->callee).second) work.push_back(i->callee);
         }
-        return stateful[g] = false;
+        return stateful[root] = found;
+    }
+
+    bool touches_state(Function& g) {
+        if (g.blocks.empty() || g.naked_asm) return true;
+        for (Inst* i : insts_of(g)) {
+            if (i->op == Op::Syscall) switch (asm_kind(i)) {
+                case AsmOp::Trap: if (i->ops.empty()) break; return true;
+                // Math code makes volatile stores to its stack, asks for CPU
+                // features and uses the worker's own floating-point state.
+                case AsmOp::AtomicLoad: case AsmOp::AtomicStore:
+                case AsmOp::CpuidAB: case AsmOp::CpuidCD: case AsmOp::Xgetbv:
+                case AsmOp::Fenv: case AsmOp::X87: break;
+                default: return true;
+            }
+            if (i->op != Op::GlobalAddr) continue;
+            if (i->imm < 0 || usize(i->imm) >= m.globals.size()) return true;
+            const Global& d = m.globals[i->imm];
+            // Each worker has its own errno. They all cache the same answer
+            // in __ftl_fma_hw, and nothing writes to __ftl_tiny60.
+            if (d.runtime_data && (d.name == "errno" || d.name == "__ftl_fma_hw" || d.name == "__ftl_tiny60")) continue;
+            if (!d.readonly || !d.relocs.empty()) return true;
+        }
+        return false;
     }
 
     // FTLC's own libc keeps unlocked state and reads strings more than once.
@@ -124,6 +145,7 @@ struct Images {
         if (n == "malloc" || n == "calloc" || n == "realloc" || n == "free" || n == "__ftlc_collect" ||
             n == "read" || n == "write" || n == "memcpy" || n == "memmove" || n == "memset" ||
             n == "memcmp" || n.starts_with("__pz_fugc_")) return false;
+        for (Ty t : g->params) if (t == Ty::Ptr) return true;
         return has_state(g);
     }
 

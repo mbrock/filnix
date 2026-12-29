@@ -1,6 +1,6 @@
-// Four workers race on shared objects. The first three modes are correct
-// programs and must finish. The others contain a memory error that depends on
-// timing, so each may finish or trap, but may never read reused memory.
+// Four workers race on shared objects. Modes 1 to 3 and 9 are correct programs
+// and must finish. The others contain a memory error that depends on timing,
+// so each may finish or trap, but may never read reused memory.
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -70,6 +70,13 @@ static void *print(void *arg) {
     return 0;
 }
 
+// rand runs alone. This takes minutes if a worker waits for a turn each time.
+static void *draw(void *arg) {
+    meet();
+    for (int i = 0; i < 2000000; ++i) if (rand() < 0) abort();
+    return arg;
+}
+
 static void *spin(void *arg) {
     meet();
     for (unsigned long i = 0;; ++i) atomic_store(&slots[i & 7], fresh(i));
@@ -110,7 +117,8 @@ int main(int argc, char **argv) {
         pthread_join(t[0], 0);
         return 0;
     }
-    void *(*run)(void *) = mode == 2 ? print : mode == 3 ? spin : mode == 6 || mode == 7 ? release : publish;
+    void *(*run)(void *) = mode == 2 ? print : mode == 3 ? spin : mode == 6 || mode == 7 ? release :
+                          mode == 9 ? draw : publish;
     for (int round = 0; round < (mode == 6 || mode == 7 ? 100 : 1); ++round) {
         atomic_store(&ready, 0);
         victim = fresh(round);

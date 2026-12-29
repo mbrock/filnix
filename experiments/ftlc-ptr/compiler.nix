@@ -743,12 +743,13 @@ ftlc.overrideAttrs (
       FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 30 ./parallel 4 > checksum
       grep -Fx 3994369450 checksum
 
-      # The first three modes are correct programs. The others race on a memory
-      # error: FUGC or a check must stop them unless the race never happened.
+      # The first three modes and the last are correct programs. The others
+      # race on a memory error. FUGC or a check must stop them unless the race
+      # never happened.
       "$out/bin/ftlc" --pizlo-object -O3 ${./races.c} -o races.o
       "$out/bin/ftlc-ptr-link" fugc races.o races
       args=()
-      for race in publish print teardown freed-node plain-pointer double-free double-realloc expired-local; do
+      for race in publish print teardown freed-node plain-pointer double-free double-realloc expired-local libc-loop; do
         for i in 1 2 3; do
           status=0
           FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 60 ./races "''${args[@]}" >races.out || status=$?
