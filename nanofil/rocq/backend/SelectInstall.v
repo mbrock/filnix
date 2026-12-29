@@ -7,7 +7,7 @@ From Stdlib Require Import List String Bool ZArith Lia Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Flow Amd64AuditDecode Amd64AuditEffect Amd64AllocatedHome Amd64AuditWorld
-  Located Gimso SelectRep SelectEntry SelectMoves SelectFragment Amd64ProcedureLoop Amd64File SelectFile.
+  Located Gimso SelectRep SelectEntry SelectMoves SelectFragment Amd64ProcedureLoop Amd64File SelectFile Amd64Xmm.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -17,7 +17,7 @@ Local Open Scope Z_scope.
     zero names that pointer and minus eight names the return address. *)
 Inductive word_source :=
 | Original (r : gpr) | OldSlot (d : Z) | OldTop | Address (d : Z)
-| Origin (name : string) | Zero | Low (src : word_source).
+| Origin (name : string) | Zero | Low (src : word_source) | Lane (r : xmm_index).
 
 Record image := Image {
   registers : gpr -> word_source;
@@ -46,6 +46,7 @@ Fixpoint value_of src := match src with
   | Origin name => wrap S64 (match symbol_address rt name with Some p => p | None => 0 end)
   | Zero => 0
   | Low x => wrap S32 (value_of x)
+  | Lane r => wrap S64 (xmm_bits s r)
   end.
 
 Lemma fits_word src : wrap S64 (value_of src) = value_of src.
@@ -61,19 +62,20 @@ Record agrees im u : Prop := {
   regs_at : forall r, movable r = true -> get_reg S64 r u = value_of (registers im r);
   slot_at : forall d, -8 <= d <= depth rc -> d mod 8 = 0 -> contents s u d = value_of (slots im d);
   top_at : top_link s u = value_of (link im);
-  above : forall p, stack s + 8 <= p -> p < tls s + 16 \/ tls s + 24 <= p -> bytes u p = bytes s p
+  above : forall p, stack s + 8 <= p -> p < tls s + 16 \/ tls s + 24 <= p -> bytes u p = bytes s p;
+  lanes_at : xmm_bits u = xmm_bits s
 }.
 
 Hypothesis Depth : 0 <= depth rc.
 Hypothesis Range : depth rc + 24 <= stack s /\ stack s + 8 <= size_modulus S64 /\
   tls s + 24 <= size_modulus S64 /\ (tls s + 24 <= stack s - depth rc - 24 \/ stack s + 8 <= tls s).
 
-Definition before_setup rs pre := same_base s pre /\
+Definition before_setup rs pre := same_base s pre /\ xmm_bits pre = xmm_bits s /\
   forall r, movable r = true -> get_reg S64 r pre = value_of (rs r).
 
 Lemma opened_agrees rs pre u : before_setup rs pre -> opened rc pre u -> agrees (start_image rs) u.
 Proof.
-  intros [(B & M & StackEq & FrameEq & ThreadEq) Inputs] [Bytes Map BP SP Reg].
+  intros [(B & M & StackEq & FrameEq & ThreadEq) [Lanes Inputs]] [Bytes Map BP SP Reg Xmm].
   unfold pushed,at_slot,stack in Bytes,BP,SP. rewrite B,StackEq,FrameEq in Bytes. rewrite StackEq in BP,SP.
   fold (stack s) in Bytes,BP,SP. change (bytes u = pushed s) in Bytes.
   destruct Range as (Bot & High & Top & Apart).
@@ -87,6 +89,7 @@ Proof.
       rewrite read_write_at_apart by (unfold at_slot; cbn; lia). reflexivity.
   - unfold top_link. rewrite Bytes. unfold pushed. rewrite read_write_at_apart by (cbn; lia). reflexivity.
   - intros p P _. rewrite Bytes. unfold pushed. apply write_bytes_outside. cbn. lia.
+  - now rewrite Xmm,Lanes.
 Qed.
 
 Definition source_reg im r := if gpr_eqb r RDI then Original RDI else registers im r.
@@ -102,7 +105,7 @@ Qed.
 Lemma agree_put im u r z src v : agrees im u -> movable r = true -> transfer_size z = true ->
   wrap z v = value_of (narrow z src) -> agrees (put_reg im r (narrow z src)) (set_reg z r v u).
 Proof.
-  intros [B S T R M L H] D Size V. constructor; try assumption.
+  intros [B S T R M L H X] D Size V. constructor; try assumption.
   - rewrite get_set_reg_other by (intro E; subst; discriminate). exact B.
   - unfold stack. rewrite get_set_reg_other by (intro E; subst; discriminate). exact S.
   - rewrite get_set_reg_other by (intro E; subst; discriminate). exact T.
@@ -115,7 +118,7 @@ Qed.
 Lemma agree_slot im u d src : agrees im u -> slot_test rc d = true ->
   agrees (put_slot im d src) (set_bytes (write_at S64 (bytes u) (at_slot s d) (value_of src)) u).
 Proof.
-  intros [B S T R M L H] Bounds. unfold slot_test in Bounds. rewrite !andb_true_iff,!Z.leb_le,Z.eqb_eq in Bounds.
+  intros [B S T R M L H X] Bounds. unfold slot_test in Bounds. rewrite !andb_true_iff,!Z.leb_le,Z.eqb_eq in Bounds.
   destruct Range as (Bot & High & Top & Apart). constructor; try assumption.
   - intros off P Align. cbn [slots put_slot]. unfold contents. cbn [bytes set_bytes].
     destruct (off =? d) eqn:E.
@@ -130,7 +133,7 @@ Qed.
 Lemma agree_link im u src : agrees im u ->
   agrees (put_link im src) (set_bytes (write_at S64 (bytes u) (tls s + 16) (value_of src)) u).
 Proof.
-  intros [B S T R M L H]. destruct Range as (Bot & High & Top & Apart). constructor; try assumption.
+  intros [B S T R M L H X]. destruct Range as (Bot & High & Top & Apart). constructor; try assumption.
   - intros d P Align. unfold contents. cbn [bytes set_bytes]. rewrite read_write_at_apart by (unfold at_slot; cbn; lia). now apply M.
   - unfold top_link. cbn [bytes set_bytes]. rewrite read_write_at_same. apply fits_word.
   - intros p P A. transitivity (bytes u p); [apply write_bytes_outside; cbn; lia|now apply H].
@@ -182,7 +185,7 @@ Proof.
       destruct (shim_load args) as [[d r]|] eqn:D; [|discriminate]. apply shim_decode in D.
       destruct (_ && _) eqn:K; [|discriminate]. apply andb_true_iff in K as [Mov Slot].
       apply existsb_exists in Slot as ([reg|reg|i] & Inp & Eq); try discriminate. apply Z.eqb_eq in Eq.
-      destruct Before as [(Bytes & Map & SP & BP & DI) Regs].
+      destruct Before as [(Bytes & Map & SP & BP & DI) [Lanes Regs]].
       assert (Addr : effective_address (mkAddress RSP d) u = stack s + 8 + 8*i).
       { destruct (Stack i Inp) as (Pos & Hi & _). unfold effective_address. cbn [address_base address_displacement].
         rewrite SP. fold (stack s). unfold Amd64AuditWorld.sp in Hi. rewrite <- Init in Hi. fold (stack s) in Hi.
@@ -196,7 +199,7 @@ Proof.
       exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. eapply IH; [|exact Test].
       split.
       * unfold same_base. repeat split; try assumption; rewrite get_set_reg_other by (destruct r; discriminate); assumption.
-      * intros q Q. destruct (gpr_eqb q r) eqn:C.
+      * split; [exact Lanes|]. intros q Q. destruct (gpr_eqb q r) eqn:C.
         -- apply gpr_eqb_eq in C as ->. rewrite get_set_reg_same by easy. rewrite wrap_small by apply read_at_range.
            rewrite Bytes,Addr. cbn [value_of]. unfold contents,at_slot. f_equal. lia.
         -- rewrite get_set_reg_other; [now apply Regs|intro E; subst; now rewrite gpr_eqb_refl in C].
@@ -221,6 +224,10 @@ Definition move f im suf op := match op with
   | _ => None end.
 
 Definition transfer f names im line := match line with
+  | Ins op None args => if String.eqb op "movd" || String.eqb op "movq" then
+      match extra_decode line with
+      | Some (Scalar (FromXmm z r RAX)) => if transfer_size z then Some (put_reg im RAX (narrow z (Lane r))) else None
+      | _ => None end else None
   | Ins op (Some suf) args =>
     if String.eqb op "mov" then match audit_decode line with Some (Ordinary i) => move f im suf i | _ => None end
     else if String.eqb op "lea" && String.eqb suf "q" then match audit_decode line with
@@ -325,6 +332,16 @@ Proof.
   - cbn [compute] in Run. destruct (transfer _ _ _ _) as [mid|] eqn:Op; [|discriminate].
     assert (Next : forall v, agrees mid v -> installs rt rc c done tail v) by (intros; eapply IH; eassumption).
     destruct line as [| |op [suf|] args|]; try discriminate. cbn [transfer] in Op.
+    2: { cbn [transfer] in Op. destruct (_ || _) eqn:M; [|discriminate].
+         destruct (extra_decode _) as [o|] eqn:D; [|discriminate]. destruct o; try discriminate.
+         match type of D with context [Scalar ?i] => destruct i end; try discriminate.
+         match type of D with context [FromXmm ?z ?r ?dst] => destruct dst; try discriminate;
+           destruct (transfer_size z) eqn:Size; [|discriminate]; injection Op as <-;
+           eapply lane_in with (src:=r) (z:=z) end.
+         - intro code. unfold file_decode,ins0. rewrite D. apply orb_true_iff in M as [M|M];
+             apply String.eqb_eq in M as ->; reflexivity.
+         - apply Next,agree_put; try assumption; try reflexivity. rewrite (lanes_at _ _ A).
+           destruct z; try discriminate; [symmetry; apply wrap_narrower; easy|reflexivity]. }
     destruct (String.eqb op "mov") eqn:M.
     + apply String.eqb_eq in M as ->. destruct (audit_decode _) as [o|] eqn:D; [|discriminate].
       destruct o; try discriminate. eapply move_correct; eassumption.
@@ -365,12 +382,14 @@ Fixpoint same_source x y := match x,y with
   | OldTop,OldTop | Zero,Zero => true
   | Origin a,Origin b => String.eqb a b
   | Low a,Low b => same_source a b
+  | Lane a,Lane b => if xmm_eq a b then true else false
   | _,_ => false end.
 
 Lemma same_source_eq x y : same_source x y = true -> x = y.
 Proof.
   revert y. induction x; destruct y; cbn [same_source]; try discriminate; try reflexivity;
     rewrite ?gpr_eqb_eq,?Z.eqb_eq,?String.eqb_eq; intros; f_equal; auto.
+  destruct (xmm_eq r r0); congruence.
 Qed.
 
 Definition saved_slot rc im d r := slot_test rc d && same_source (slots im d) (Original r) &&
@@ -452,6 +471,8 @@ Fixpoint sources (ps : list (class * name)) ls (acc : list (name * argument)) :=
 Definition describes w (root : location -> cap -> Prop) arg x := match arg,x with
   | Integer L loc, WInt v => incoming w loc = Some v
   | Integer W loc, WInt v => option_map (wrap S32) (incoming w loc) = Some v
+  | Integer Single loc, WInt v => incoming_float w S32 loc = Some v
+  | Integer Double loc, WInt v => incoming_float w S64 loc = Some v
   | Pointer addr lower, WPtr p => incoming w addr = Some (ptr_addr p) /\ root lower (ptr_cap p)
   | _,_ => False end.
 
@@ -466,9 +487,8 @@ Lemma sources_correct {T} w ps xs ls src e : arguments T w ps xs ls -> paired w 
 Proof.
   revert xs ls src e. induction ps as [|[k n] ps IH]; intros [|x xs] ls src e H Old;
     try contradiction; try solve [destruct k; contradiction]; [now destruct ls|].
-  destruct k,x,ls as [|loc ls]; try contradiction.
-  - apply IH; [exact (proj2 H)|apply paired_put; [assumption|exact (proj1 H)]].
-  - apply IH; [exact (proj2 H)|apply paired_put; [assumption|exact (proj1 H)]].
+  destruct k,x,ls as [|loc ls]; try contradiction;
+    try solve [apply IH; [exact (proj2 H)|apply paired_put; [assumption|exact (proj1 H)]]].
   - destruct ls; [contradiction|]. destruct H as (A & B & R). apply IH; [exact R|apply paired_put; [assumption|exact (conj A B)]].
 Qed.
 

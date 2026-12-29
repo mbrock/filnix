@@ -37,6 +37,12 @@ Proof.
       split; constructor; [exact I|exact P|split; [exact (incoming_range _ _ _ X)|exact I]|exact A].
     + destruct ls; [contradiction|]. destruct H as (X & _ & Rest). destruct (IH _ _ Rest) as [P A].
       split; constructor; [exact (incoming_range _ _ _ X)|exact P|now split|exact A].
+    + destruct H as [X Rest]. destruct (IH _ _ Rest) as [P A]. unfold incoming_float in X.
+      match type of X with context [option_map _ ?v] => destruct v end; [|discriminate]. injection X as <-.
+      split; constructor; [exact I|exact P|split; [apply wrap_range|exact I]|exact A].
+    + destruct H as [X Rest]. destruct (IH _ _ Rest) as [P A]. unfold incoming_float in X.
+      match type of X with context [option_map _ ?v] => destruct v end; [|discriminate]. injection X as <-.
+      split; constructor; [exact I|exact P|split; [apply wrap_range|exact I]|exact A].
 Qed.
 
 (** The argument bounds hold at entry. The IR preserves the types of

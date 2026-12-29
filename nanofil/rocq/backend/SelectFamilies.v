@@ -72,6 +72,9 @@ Proof.
   revert im. induction ls as [|l ls IH]; intros im Run; [repeat split; constructor|].
   cbn [compute] in Run. destruct (transfer _ _ _ _ _) as [mid|] eqn:Step; [|discriminate].
   destruct (IH mid Run) as (Forms & Helpers & NoneLeft). destruct l as [| |op [suf|] args|]; try discriminate.
+  2: { cbn [transfer] in Step. destruct (_ || _) eqn:M; [|discriminate].
+       split; [now constructor|]. apply orb_true_iff in M as [M|M]; apply String.eqb_eq in M as ->;
+         split; try exact Helpers; intros; apply NoneLeft. }
   split; [now constructor|]. cbn [transfer] in Step.
   assert (Moves : op = "mov" \/ op = "lea" \/ op = "xor").
   { destruct (String.eqb op "mov") eqn:M; [left; now apply String.eqb_eq|].
@@ -517,7 +520,7 @@ Proof.
        pose proof Shim as S0. rewrite <- F in S0 at 1.
        set (l := mkLConfig (placed (Semantics.mkFrame f (bindings f (call_arguments c)) [] None (Enter (b_label b) None)) st) [] (call_memory c) (-1)).
        pose proof (shim_correct (functions:=SelectRuntime.function_lower w) rt rc c a ge lo l world _ _ Original rs (start os x) (call_machine c) Machine Call eq_refl Stack
-         ltac:(split; [repeat split|intros; reflexivity]) S0) as Steps.
+         ltac:(repeat split; reflexivity) S0) as Steps.
        pose proof (placed_segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs c ge lo (cuts os md) (rep os md rel)
          (fun dst next v => dst = None /\ next = l /\ before_setup rt c rs v) (start os y) l) as Bridge.
        assert (Exit : forall dst last v j, lreachable ge lo l last -> dst = None /\ last = l /\ before_setup rt c rs v ->
@@ -540,7 +543,7 @@ Proof.
   assert (Setup : before_setup rt inner start_regs v0).
   { destruct Kind as [-> | ->].
     - destruct Before as [-> _]. destruct (has_private_entry _) eqn:E; [discriminate|]. unfold shim in Shim. rewrite E in Shim.
-      injection Shim as <-. unfold start_regs. destruct cs; split; [repeat split|intros; reflexivity|repeat split|intros; reflexivity].
+      injection Shim as <-. unfold start_regs. destruct cs; repeat split; reflexivity.
     - unfold start_regs. destruct cs; [|exact (proj2 Before)].
       destruct Before as [rs' [Eq A]]. rewrite Shim in Eq. now injection Eq as <-. }
   assert (Backed : backed c (call_machine inner)) by (intros p H; rewrite <- (proj1 (proj2 (proj1 Setup))); now apply Map).

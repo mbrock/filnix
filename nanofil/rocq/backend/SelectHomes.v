@@ -93,6 +93,18 @@ Definition delivered_half im h loc := match h with
   | _ => match from_location loc with
          | None => false | Some s => same_source (full_source (physical im h)) s end end.
 
+(** Unlike a W argument, a Single occupies a full word after the
+    prologue. The move into EAX must clear the high half of that word. *)
+Definition float_source loc := match loc with
+  | LocXmm x => option_map Lane (Amd64Xmm.xmm_register x)
+  | LocStack _ => from_location loc
+  | LocReg _ => None end.
+
+Definition delivered_float im h z loc := match h with
+  | HGhost _ _ => true
+  | _ => match float_source loc with
+         | None => false | Some s => same_source (physical im h) (narrow z s) end end.
+
 Definition check_parameter im pm src roots n k :=
   let h := pm_home pm n in let low := pm_lower pm n in
   match lookup n src with
@@ -100,6 +112,8 @@ Definition check_parameter im pm src roots n k :=
   | Some arg => assigned pm src h n false && match k,arg with
     | W,Integer W loc => delivered_half im h loc
     | L,Integer L loc => delivered im h loc
+    | Single,Integer Single loc => delivered_float im h S32 loc
+    | Double,Integer Double loc => delivered_float im h S64 loc
     | P,Pointer addr lower => delivered im h addr && assigned pm src low n true &&
         delivered im low lower && lower_ok roots lower
     | _,_ => false end end.
@@ -149,6 +163,26 @@ Proof.
     apply same_source_eq in Sent; unfold encoded; rewrite Cell, <- Sent,low_source; reflexivity.
 Qed.
 
+Lemma float_value z loc s : transfer_size z = true -> float_source loc = Some s ->
+  incoming_float w z loc = Some (value_of rt c (narrow z s)).
+Proof.
+  intros Size Source. unfold incoming_float. destruct loc as [r|x|i]; [discriminate| |].
+  - cbn [float_source] in Source. destruct (Amd64Xmm.xmm_register x); [|discriminate].
+    injection Source as <-. rewrite Init. destruct z; try discriminate; [|reflexivity].
+    cbn [option_map value_of narrow]. now rewrite wrap_narrower by easy.
+  - rewrite (location_value rt c w _ _ Init Source). destruct z; try discriminate; [reflexivity|].
+    cbn [option_map narrow]. now rewrite fits_word.
+Qed.
+
+Lemma float_home h loc z x : transfer_size z = true -> delivered_float im h z loc = true ->
+  incoming_float w z loc = Some x -> st h = CWord (WInt x) -> encoded h.
+Proof.
+  intros Size Sent Inp Cell. destruct h; [| |exact I]; cbn [delivered_float] in Sent;
+    destruct (float_source loc) as [s|] eqn:S; try discriminate;
+    rewrite (float_value z loc s Size S) in Inp; injection Inp as <-;
+    apply same_source_eq in Sent; unfold encoded; rewrite Cell,Sent; reflexivity.
+Qed.
+
 Lemma delivered_root h loc cap : delivers -> delivered im h loc = true -> lower_ok (root_registers bounds) loc = true ->
   root loc cap -> st h = CCap cap -> encoded h.
 Proof.
@@ -170,6 +204,8 @@ Proof.
   - destruct k,kind; try discriminate; destruct x; try contradiction; split; try (cbn [read_temp]; now rewrite Cell).
     + intros _ h [->|[Bad _]]; [eapply delivered_narrow; eassumption|discriminate].
     + intros _ h [->|[Bad _]]; [eapply delivered_value; eassumption|discriminate].
+    + intros _ h [->|[Bad _]]; [eapply float_home; [|exact Check|exact A|exact Cell]; reflexivity|discriminate].
+    + intros _ h [->|[Bad _]]; [eapply float_home; [|exact Check|exact A|exact Cell]; reflexivity|discriminate].
   - destruct k; try discriminate. destruct x as [|p|]; try contradiction. destruct A as [Addr Cap].
     rewrite !andb_true_iff in Check. destruct Check as [[[D Lower] Lw] Root].
     pose proof (assigned_seed rt c im _ _ _ _ _ _ _ Lower Read) as Other. fold st in Other.

@@ -1209,6 +1209,7 @@ SelectLiveness.v
 SelectOutermost.v
 SelectLifetime.v
 SelectReturnExample.v
+SelectFloatEntry.v
 SelectForwardTrace.v
 SelectForwardKeep.v
 LocatedEvidence.v

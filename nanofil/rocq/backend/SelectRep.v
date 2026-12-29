@@ -98,6 +98,13 @@ Definition incoming_cap T w loc c :=
   | LocXmm _ => False
   end.
 
+(** The fast calling convention passes a floating argument in an XMM
+    register or a stack word. Only the bits of its precision matter. *)
+Definition incoming_float w z loc := option_map (wrap z) (match loc with
+  | LocXmm x => option_map (xmm_bits (initial w)) (Amd64Xmm.xmm_register x)
+  | LocStack _ => incoming w loc
+  | LocReg _ => None end).
+
 Fixpoint arguments T w (ps : list (class * name)) (xs : list word) (ls : list location) : Prop :=
   match ps, xs, ls with
   | [], [], [] => True
@@ -107,6 +114,10 @@ Fixpoint arguments T w (ps : list (class * name)) (xs : list word) (ls : list lo
   | (L,_)::rest, WInt x::ys, loc::tail => incoming w loc = Some x /\ arguments T w rest ys tail
   | (W,_)::rest, WInt x::ys, loc::tail =>
       option_map (wrap S32) (incoming w loc) = Some x /\ arguments T w rest ys tail
+  | (Single,_)::rest, WInt x::ys, loc::tail =>
+      incoming_float w S32 loc = Some x /\ arguments T w rest ys tail
+  | (Double,_)::rest, WInt x::ys, loc::tail =>
+      incoming_float w S64 loc = Some x /\ arguments T w rest ys tail
   | _,_,_ => False
   end.
 

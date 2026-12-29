@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Amd64AuditDecodeProof Amd64AuditEffect Amd64AllocatedHome Amd64StaticUsesLines
   Amd64AuditInterface Amd64AuditWorld Amd64AuditCompiler Amd64Survives Amd64Compiled
   Amd64File Located LocatedAllocation Gimso SelectHeap SelectRep SelectFile SelectFragment
-  SelectLayout SelectMoves.
+  SelectLayout SelectMoves Amd64Xmm.
 From Backend Require Amd64EmitSetup.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -29,7 +29,8 @@ Record opened rc s u : Prop := {
   opened_map : mapped u = mapped s;
   opened_bp : get_reg S64 RBP u = stack s - 8;
   opened_sp : stack u = at_slot s (depth rc);
-  opened_regs : forall r, r <> RBP -> r <> RSP -> get_reg S64 r u = get_reg S64 r s
+  opened_regs : forall r, r <> RBP -> r <> RSP -> get_reg S64 r u = get_reg S64 r s;
+  opened_xmm : xmm_bits u = xmm_bits s
 }.
 
 Local Ltac simplify w :=
@@ -166,7 +167,11 @@ Inductive installs (rt : linkage) (rc : rctx) (c : function_call) (done : machin
 | zero_in u tail :
     (forall h, installs rt rc c done tail (set_flags h (binary_flags BXor S32 (get_reg S32 RAX u)
       (get_reg S32 RAX u)) (set_reg S32 RAX 0 u))) ->
-    installs rt rc c done (ins "xor" "l" [reg "eax";reg "eax"] :: tail) u.
+    installs rt rc c done (ins "xor" "l" [reg "eax";reg "eax"] :: tail) u
+| lane_in u op args z src tail :
+    (forall code, file_decode code (ins0 op args) = Some (Extra (Scalar (FromXmm z src RAX)))) ->
+    installs rt rc c done tail (set_reg z RAX (xmm_bits u src) u) ->
+    installs rt rc c done (ins0 op args :: tail) u.
 
 (** A caller from outside the module supplies enough stack at entry.
     A local caller supplies the mapping, but only a successful limit
@@ -269,6 +274,10 @@ Proof.
         (Ordinary (IBinary BXor S32 (SReg RAX) RAX)) u eq_refl).
       cbn [audit_step Amd64Step.step source_value binary_writes binary_value advance_file next_pc resume_pc option_map].
       rewrite Z.lxor_nilpotent. stay. apply (H0 h); [exact Keep|exact End].
+  - split.
+    + exists (Extra (Scalar (FromXmm z src RAX))). split; [apply H|]. intros p n r T. discriminate.
+    + intro h. rewrite (proj1 (scalar_progress a h pc _ _ u (H _))). stay.
+      apply IHSteps; [exact Keep|exact End].
 Qed.
 End Transfers.
 
@@ -307,6 +316,7 @@ Proof.
   - eapply link_in; [exact H|now apply IHSteps].
   - eapply origin_in; [exact H|exact H0|now apply IHSteps].
   - apply zero_in. intro h. now apply H0.
+  - eapply lane_in; [exact H|now apply IHSteps].
 Qed.
 
 (** The shape proof checks the destinations of the actual emitted

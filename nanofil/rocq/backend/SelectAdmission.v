@@ -38,11 +38,9 @@ Lemma public_values ps xs ls src e : honest w rt -> represents_memory w (initial
 Proof.
   intros Honest History. revert xs ls src e. induction ps as [|[k n] ps IH]; intros [|x xs] ls src e H Used Roots Old;
     try contradiction; try solve [destruct k; contradiction]; [now destruct ls|].
-  destruct k,x,ls as [|loc ls]; try contradiction.
-  - apply IH; [exact (proj2 H)|intros; apply Used; now right| |apply paired_put; [assumption|exact (proj1 H)]].
-    intros y short r InT. apply (Roots y short r). now right.
-  - apply IH; [exact (proj2 H)|intros; apply Used; now right| |apply paired_put; [assumption|exact (proj1 H)]].
-    intros y short r InT. apply (Roots y short r). now right.
+  destruct k,x,ls as [|loc ls]; try contradiction;
+    try solve [apply IH; [exact (proj2 H)|intros; apply Used; now right|intros y short r InT; apply (Roots y short r); now right|
+      apply paired_put; [assumption|exact (proj1 H)]]].
   - destruct ls as [|low ls]; [contradiction|]. destruct H as (A & B & Rest).
     apply IH; [exact Rest|intros; apply Used; now right| |apply paired_put; [assumption|split; [exact A|]]].
     + intros y short r InT. apply (Roots y short r). right. now right.
