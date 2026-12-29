@@ -150,9 +150,10 @@ jobs:
           fi
           # Keep verbose Nix output in the artifact. Timestamp the start of
           # comparisons and the parser verdict in the runner log too.
+          # Four concurrent reprints left only 570 MiB available on a 16 GiB runner.
           timeout --verbose --kill-after=10s 56m \
             python3 nanofil/tests/watch.py --label "$label" --warn-after "$warn" --timeout "$limit" -- \
-              nix build -L --no-link --cores 4 "${target[@]}" 2>&1 | tee -a nanofil-backend.log | \
+              nix build -L --no-link --cores 3 "${target[@]}" 2>&1 | tee -a nanofil-backend.log | \
             grep --line-buffered -E '^@@nanofil-progress |^building .*nanofil-backend(-build)?\.drv|^nanofil-backend-build> make: Leaving directory|^nanofil-backend> (Selected |build and reprint |@@nanofil-progress .*label=backend parse/typecheck )' |
             while IFS= read -r line; do
               echo "$line"
@@ -160,6 +161,7 @@ jobs:
               if [[ $line == @@nanofil-progress* || $line == 'nanofil-backend> @@nanofil-progress '*start* ]]; then
                 free -m
                 df -h / /nix /tmp
+                ps -eo comm,rss --sort=-rss | sed -n '1,6p'
               fi
             done
       - name: Record completed proofs
