@@ -782,29 +782,33 @@ struct Pass {
             Inst* c = shadow_lower(out().select(out().cmp(Op::Ne, slots, zero), bin(Op::Add, slots, off), empty_zero));
             def_cap(i, c);
         } else if (images.slots && store) {
-            // A byte store invalidates the entire slot, even if the bytes
-            // happen not to change. An unaligned write can span two slots.
-            Inst* d = get_cap(addr);
-            Inst* slots = bin(Op::And, read(d, hdr_aux), word(i64(addr_mask)));
-            Block* clear = f.new_block();
-            Block* done = f.new_block();
-            out().branch(out().cmp(Op::Ne, slots, zero), clear, done);
-            b = clear;
-            Inst* first = bin(Op::And, off, word(-8));
-            if (n <= 8) {
-                write(bin(Op::Add, slots, first), 0, zero);
-                if (n > 1) {
-                    Inst* last = bin(Op::And, out().offset(off, n - 1), word(-8));
-                    write(bin(Op::Add, slots, last), 0, zero);
-                }
-            } else {
-                words(first, out().offset(off, n), [&](Inst* pos) { write(bin(Op::Add, slots, pos), 0, zero); });
-            }
-            out().branch(nullptr, done);
-            b = done;
+            clear_slots(addr, off, n);
         }
         if (!atomic) i->tbaa = 0;
         b->append(i);
+    }
+
+    // A byte store invalidates the entire slot, even if the bytes happen not
+    // to change. An unaligned vector store can span three slots.
+    void clear_slots(Inst* addr, Inst* off, u32 n) {
+        Inst* d = get_cap(addr);
+        Inst* slots = bin(Op::And, read(d, hdr_aux), word(i64(addr_mask)));
+        Block* clear = f.new_block();
+        Block* done = f.new_block();
+        out().branch(out().cmp(Op::Ne, slots, zero), clear, done);
+        b = clear;
+        Inst* first = bin(Op::And, off, word(-8));
+        if (n <= 8) {
+            write(bin(Op::Add, slots, first), 0, zero);
+            if (n > 1) {
+                Inst* last = bin(Op::And, out().offset(off, n - 1), word(-8));
+                write(bin(Op::Add, slots, last), 0, zero);
+            }
+        } else {
+            words(first, out().offset(off, n), [&](Inst* pos) { write(bin(Op::Add, slots, pos), 0, zero); });
+        }
+        out().branch(nullptr, done);
+        b = done;
     }
 
     void bulk(Inst* i, bool fill) {
@@ -1037,8 +1041,9 @@ struct Pass {
                 on_safepoint();
                 return;
             }
+            bool required = g->name == "__ftl_alloc" || g->name == "__ftl_alloc_raw";
             if (g->is_runtime && i->ty == Ty::Ptr &&
-                ((g->name == "malloc" && i->ops.size() == 1) || (g->name == "calloc" && i->ops.size() == 2) ||
+                (((required || g->name == "malloc") && i->ops.size() == 1) || (g->name == "calloc" && i->ops.size() == 2) ||
                  (g->name == "realloc" && i->ops.size() == 2 && i->ops[0]->ty == Ty::Ptr))) {
                 bool used0 = false;
                 if (g->name == "realloc") {
@@ -1053,7 +1058,32 @@ struct Pass {
                 b->append(i);
                 if (used0) write(frame, 16 + 8 * scratch0, zero);
                 on_safepoint();
+                if (required) guard(out().cmp(Op::Ne, i, zero));
                 def_cap(i, i);
+                return;
+            }
+            // Each pointer in these helpers spans 16 bytes. A void result
+            // means the first parameter is the destination, except for printf.
+            if (g->is_runtime && (g->name == "__ftl_ld_bits" || g->name == "__ftl_ld_from_u64" ||
+                g->name == "__ftl_ld_from_i64" || g->name == "__ftl_ld_from_f64" ||
+                g->name == "__ftl_ld_div" || g->name == "__ftl_ld_cmp" || g->name == "__ftl_ld_cmps" ||
+                g->name == "__ftl_ld_to_f64" || g->name == "__ftl_put_fmt_ld" ||
+                g->name == "__ftl_u128_from" || g->name == "__ftl_u128_mul" || g->name == "__ftl_u128_lshr" ||
+                g->name == "_mm_loadu_si128" || g->name == "_mm_load_si128" || g->name == "_mm_storeu_si128" ||
+                g->name == "_mm_set1_epi8" || g->name == "_mm_cmpeq_epi8" || g->name == "_mm_movemask_epi8" ||
+                g->name == "_mm_set_epi64x" || g->name == "_mm_set1_epi32" || g->name == "_mm_set_epi32" ||
+                g->name == "_mm_add_epi64" || g->name == "_mm_xor_si128" || g->name == "_mm_mul_epu32" ||
+                g->name == "_mm_shuffle_epi32" || g->name == "_mm_slli_epi64" || g->name == "_mm_srli_epi64")) {
+                if (i->ops.size() != g->params.size() || i->ty != g->ret_ty || i->ty == Ty::Ptr)
+                    fatal("--pizlo-stack: invalid 128-bit call");
+                for (usize k = 0; k < i->ops.size(); ++k) {
+                    if (i->ops[k]->ty != g->params[k]) fatal("--pizlo-stack: invalid 128-bit argument");
+                    if (g->params[k] != Ty::Ptr) continue;
+                    bool store = !k && i->ty == Ty::None && g->name != "__ftl_put_fmt_ld";
+                    Inst* off = check(i->ops[k], word(16), store);
+                    if (images.slots && store) clear_slots(i->ops[k], off, 16);
+                }
+                b->append(i);
                 return;
             }
             if (g->is_runtime && g->name == "free" && i->ops.size() == 1 && i->ops[0]->ty == Ty::Ptr) {
@@ -1190,7 +1220,8 @@ struct Pass {
                 g->name == "__builtin_unreachable" || g->name == "_exit" || g->name == "getpid" || g->name == "getppid" ||
                 g->name == "getuid" || g->name == "geteuid" || g->name == "getgid" || g->name == "getegid" ||
                 g->name == "dup" || g->name == "dup2" || g->name == "umask" || g->name == "S_ISDIR" ||
-                g->name == "S_ISLNK" || g->name == "alarm" ||
+                g->name == "S_ISLNK" || g->name == "alarm" || g->name == "setpriority" ||
+                g->name == "__ftl_throw_point" || g->name.ends_with("::__dcoff_void") ||
                 g->name == "clock" || g->name == "difftime" || g->name == "sysconf" || g->name == "usleep" ||
                 g->name == "getpgrp" || g->name == "setsid" || g->name == "makedev" || g->name == "fchdir" ||
                 g->name == "fdatasync" || g->name == "posix_fallocate" || g->name == "posix_fadvise" || g->name == "getpagesize" ||
@@ -1573,13 +1604,17 @@ struct Pass {
                         if (kind == AsmOp::Trap && i->ops.empty()) break;
                         if (kind == AsmOp::Barrier && i->ty == Ty::I64) break;
                         if (kind == AsmOp::Mfence && i->ops.empty() && i->ty == Ty::I64) break;
+                        if (kind == AsmOp::ConstantP) break;
+                        if ((kind == AsmOp::CpuidAB || kind == AsmOp::CpuidCD) && i->ops.size() == 2) break;
                         if (atomic_access(i)) {
                             access(i);
                             continue;
                         }
-                        fatal("--pizlo-stack: %s: unsupported %s", f.name.c_str(), op_name(i->op));
+                        fatal("--pizlo-stack: %s: unsupported %s kind %d", f.name.c_str(), op_name(i->op), int(kind));
                     }
                     case Op::VMem:
+                        // Discard speculative cache hints. Their addresses may be out of bounds.
+                        if (is_prefetch(i)) continue;
                         fatal("--pizlo-stack: %s: unsupported %s", f.name.c_str(), op_name(i->op));
                     default: break;
                 }
@@ -1644,6 +1679,19 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
         images.helper("__pz_fugc_tls")->attrs |= FnAttr::Const;
     }
 
+    // FTLC emits these leaves for both the C++ prelude and user code. Keep
+    // their scalar ABI only when the generated body is independent of memory.
+    for (Function* f : m.funcs) {
+        if (!Pizlo::checked(f) || (f->name != "__ftl_throw_point" && !f->name.ends_with("::__dcoff_void"))) continue;
+        promote_allocas(*f);
+        bool scalar = !f->naked_asm && f->fnptr_table.empty() && f->ret_ty != Ty::Ptr;
+        for (Ty t : f->params) if (t == Ty::Ptr) scalar = false;
+        for (Inst* i : insts_of(*f))
+            if (i->ty == Ty::Ptr || i->op == Op::Call || i->op == Op::Syscall || i->op == Op::VMem ||
+                i->op == Op::Load || i->op == Op::Store || i->op == Op::MemCopy) scalar = false;
+        if (scalar) f->is_runtime = true;
+    }
+
     UnorderedMap<Function*, usize> uses;
     for (Function* f : m.funcs) {
         if (!Pizlo::checked(f)) {
@@ -1651,7 +1699,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
                 if (g && Pizlo::checked(g)) fatal("--pizlo-stack: native callback into %s", g->name.c_str());
             for (Inst* i : insts_of(*f))
                 if (i->op == Op::Call && Pizlo::checked(i->callee))
-                    fatal("--pizlo-stack: native callback into %s", i->callee->name.c_str());
+                    fatal("--pizlo-stack: %s: native callback into %s", f->name.c_str(), i->callee->name.c_str());
             continue;
         }
         if (!f->fnptr_table.empty() || f->naked_asm)
@@ -1926,6 +1974,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
                 const auto& name = g->name;
                 if (images.waits(g)) seed(f);
                 if (name == "malloc" || name == "calloc" || name == "realloc" ||
+                    name == "__ftl_alloc" || name == "__ftl_alloc_raw" ||
                     name == "__ftlc_collect" || name == "setjmp" || name.starts_with("__pz_fugc_") || Pizlo::collecting_os(name))
                     seed(g);
                 if (images.slots && (name == "memcpy" || name == "memmove")) seed(f);

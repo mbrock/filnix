@@ -2643,13 +2643,13 @@ int __pz_checked_vsprintf(char *p, const char *fmt, va_list ap) {
 
 // Look ahead only when the conversion needs another byte. In particular,
 // scanning a character from a pipe must not wait for a second character.
-struct __pz_input {
+struct __pz_scan_input {
     FILE *fp;
     const char *s;
     int next;
 };
 
-static int __pz_checked_peek(struct __pz_input *in) {
+static int __pz_checked_peek(struct __pz_scan_input *in) {
     if (in->next == -2) {
         if (in->fp) in->next = __pz_next((long)in->fp);
         else in->next = *in->s ? (unsigned char)*in->s++ : -1;
@@ -2658,7 +2658,7 @@ static int __pz_checked_peek(struct __pz_input *in) {
 }
 
 static int __pz_checked_scan(FILE *fp, const char *s, const char *fmt, va_list ap) {
-    struct __pz_input in = {fp, s, -2};
+    struct __pz_scan_input in = {fp, s, -2};
     int assigned = 0;
     while (*fmt) {
         int c = (unsigned char)*fmt++;

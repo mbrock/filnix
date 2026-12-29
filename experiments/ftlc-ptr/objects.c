@@ -1,3 +1,4 @@
+#include <emmintrin.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -49,6 +50,9 @@ int main(int argc, char **argv) {
     int *v[] = {a, b, table, a, b, table};
     switch (argc) {
     case 1: {
+        unsigned char bytes[17] = {0};
+        _mm_storeu_si128(bytes + 1, _mm_set1_epi8(37));
+        if (bytes[0] || bytes[1] != 37 || bytes[16] != 37) return 8;
         if (*walk(&head, 0) != 11 || *walk(&head, 1) != 3 || walk(&head, 9)[-1] != 17) return 1;
         if (label[2] != 'c' || label[3]) return 2;
         *walk(&head, 2) = 23;
@@ -91,10 +95,18 @@ int main(int argc, char **argv) {
         memcpy(&root.p, &byte, 1);
         return *root.p;
     }
-    default: {
+    case 21: {
         int *p;
         save_local(&p);
         return *p;
+    }
+    case 22: return _mm_movemask_epi8(_mm_loadu_si128((char *)v + sizeof v - 15));
+    case 23: _mm_storeu_si128((char *)v + sizeof v - 15, _mm_set1_epi8(0)); return 0;
+    default: {
+        // Writing the same bytes must still clear the last partially covered slot.
+        char *p = (char *)v + 1;
+        _mm_storeu_si128(p, _mm_loadu_si128(p));
+        return *v[2];
     }
     }
 }

@@ -476,7 +476,8 @@ ftlc.overrideAttrs (
               test "$(./checked $(seq 1 18))" = last
               checked ${./objects.c} returned-end returned-before global-end string-end readonly \
                 escaped-return escaped-store escaped-copy byte-store partial-copy source-end \
-                destination-end cast-store global-escape unaligned overlap argv-end argument-end shadowless-copy inline-escape
+                destination-end cast-store global-escape unaligned overlap argv-end argument-end shadowless-copy inline-escape \
+                vector-read-end vector-write-end vector-shadow
               for flag in --pizlo-stack --pizlo-stress; do
                 mode=$flag checked ${./heap.c} overrun interior-free double-free stack-free forged-free \
                   stack-escape empty freed-alias reused-address loop-end loop-short loop-readonly loop-free loop-cast \
