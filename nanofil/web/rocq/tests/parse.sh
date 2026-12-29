@@ -216,6 +216,8 @@ Goal forall P Q : Prop, P \/ (True /\ Q) -> Q \/ P.
 Proof. intros P Q [Hp | (_ & Hq)]; [right; exact Hp | left; exact Hq]. Qed.
 Goal True /\ (True /\ True).
 Proof. repeat split; exact I. Qed.
+Goal True /\ (True /\ True).
+Proof. split; [exact I|..]; split; exact I. Qed.
 Goal True /\ True.
 Proof. split || fail; exact I. Qed.
 Goal forall n : nat, n = n.

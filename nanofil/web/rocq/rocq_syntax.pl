@@ -1134,8 +1134,10 @@ tactic_subject(type(E)) --> tk(id(type)), tk(id(of)), !, term(E).
 tactic_subject(term(E)) --> term(E).
 
 %  In t; [a | b.. | c], b.. runs b on every goal between a's and c's.
+%  A bare .. leaves those goals alone.
 tactic_choices([T|Ts]) -->
-    ( tactic(T0) -> ( tk(sym('..')) -> { T = rest(T0) } ; { T = T0 } ) ; { T = empty } ),
+    ( tactic(T0) -> [] ; { T0 = empty } ),
+    ( tk(sym('..')) -> { T = rest(T0) } ; { T = T0 } ),
     ( tk(sym('|')) -> tactic_choices(Ts) ; { Ts = [] } ).
 tactic_branches([tbr(Ps, T)|Bs]) --> tactic_match_pattern(Ps), tk(sym('=>')), tactic(T),
     ( tk(sym('|')) -> tactic_branches(Bs) ; { Bs = [] } ).
