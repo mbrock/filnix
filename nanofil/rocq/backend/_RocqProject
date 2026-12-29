@@ -1234,6 +1234,9 @@ SelectPointerRead.v
 SelectPointerWrite.v
 SelectPointerForm.v
 SelectPointerResult.v
+SelectShadowKeep.v
+SelectPointerLive.v
+SelectPointerDemand.v
 SelectFused.v
 SelectPair.v
 SelectRoots.v
