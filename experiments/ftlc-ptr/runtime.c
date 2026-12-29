@@ -585,11 +585,25 @@ static void *__pz_transfer_rt(void *val_lower, void *dest_lower) {
     return __pz_transfer_stack(val_lower, dest_lower);
 }
 
-// Slow path when storing a non-null capability into an object whose aux buffer
-// has not been allocated yet. __pz_gc_ensure_aux is a safepoint in FUGC, so
-// re-read both capabilities from their frame root slots and re-check bounds.
-__attribute__((noinline)) void __pz_first_store(struct __pz_thread *t, void **dest_slot,
-                                                void *addr, void **val_slot) {
+// The gate excludes other writers, but FUGC can still replace a revoked
+// lower in the second word of the box while marking it.
+void *__pz_unbox(void *entry) {
+    if ((unsigned long)entry & 1) {
+        void **box = (void **)((char *)entry - 1);
+        return __atomic_load_n(box + 1, __ATOMIC_RELAXED);
+    }
+    return entry;
+}
+
+// Only object mode emits these calls. The selected collector supplies them.
+void *__pz_gc_atomic_load(void *lower, void *addr, void **out) { __builtin_trap(); }
+void __pz_gc_atomic_store(struct __pz_thread *t, void *lower, void *addr,
+                          void *value, void *val_lower) { __builtin_trap(); }
+
+// Both first stores and atomic stores can allocate an aux buffer. Re-read
+// both roots and check the destination again after this safepoint.
+__attribute__((noinline)) unsigned long __pz_slow_store(struct __pz_thread *t, void *addr,
+        void *value, void **dest_slot, void **val_slot, unsigned long atomic) {
     void *dl = *dest_slot;
     if (!dl) __builtin_trap();
     struct __pz_header *h = (struct __pz_header *)dl - 1;
@@ -605,8 +619,16 @@ __attribute__((noinline)) void __pz_first_store(struct __pz_thread *t, void **de
     unsigned long aux = h->aux & PZ_ADDR_MASK;
     if (!aux) __builtin_trap();
     vl = __pz_transfer_rt(vl, dl);
+    // FUGC scans native stack aux arrays as plain lowers, never as boxes.
+    // These slots are private to this worker and cannot escape its stack.
+    if (atomic && !__pz_is_stack(dl)) {
+        __pz_gc_atomic_store(t, dl, addr, value, vl);
+        return 0;
+    }
     if (vl && *__pz_marking_ptr) __pz_gc_store_barrier(t, vl);
     ((void **)aux)[off / 8] = vl;
+    if (atomic) *(void **)addr = value;
+    return 0;
 }
 
 __attribute__((noinline)) void __pz_ensure_bulk(struct __pz_thread *t, void **dst_slot, void *dst,
@@ -1200,7 +1222,7 @@ static void __pz_vector(char *const *v, void *d) {
     for (unsigned long i = 0; i < count; ++i) {
         if (!v[i]) return;
         if (!shadow) __builtin_trap();
-        __pz_string(shadow[off / 8 + i], v[i]);
+        __pz_string(__pz_unbox(shadow[off / 8 + i]), v[i]);
     }
     __builtin_trap();
 }
@@ -1422,7 +1444,7 @@ unsigned long __pz_os_strftime(char *out, unsigned long n, const char *fmt, cons
     if (tm->tm_zone) {
         struct __pz_header *h = (struct __pz_header *)d - 1;
         void **shadow = (void **)(h->aux & PZ_ADDR_MASK);
-        __pz_string(shadow ? shadow[__pz_zone_slot(d, tm)] : 0, tm->tm_zone);
+        __pz_string(shadow ? __pz_unbox(shadow[__pz_zone_slot(d, tm)]) : 0, tm->tm_zone);
     }
     if (!n) return 0;
     __pz_output(od, out, n);

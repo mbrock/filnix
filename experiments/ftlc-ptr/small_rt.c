@@ -1,5 +1,5 @@
 // Link-time small synchronous collector for ftlc --pizlo-object outputs.
-// Implements the 11 collector hooks against the Fil-C/FUGC inline object and
+// Implements the collector hooks against the Fil-C/FUGC inline object and
 // root-frame layout, using the host C library for backing storage.
 #include <stddef.h>
 #include <stdlib.h>
@@ -190,6 +190,21 @@ unsigned long __pz_gc_ensure_aux(struct __pz_thread *t, struct __pz_header *h) {
     __pz_budget = words * 8 < __pz_budget ? __pz_budget - words * 8 : 0;
     h->aux |= (unsigned long)aux;
     return (unsigned long)aux;
+}
+
+// No other mutator can observe a split update in the small collector.
+void *__pz_gc_atomic_load(void *lower, void *addr, void **out) {
+    unsigned long aux = ((struct __pz_header *)lower)[-1].aux & PZ_ADDR_MASK;
+    *out = aux ? *(void **)(aux + ((char *)addr - (char *)lower)) : NULL;
+    return *(void **)addr;
+}
+
+void __pz_gc_atomic_store(struct __pz_thread *t, void *lower, void *addr,
+                          void *value, void *val_lower) {
+    (void)t;
+    unsigned long aux = ((struct __pz_header *)lower)[-1].aux & PZ_ADDR_MASK;
+    *(void **)(aux + ((char *)addr - (char *)lower)) = val_lower;
+    *(void **)addr = value;
 }
 
 void __pz_gc_free(struct __pz_header *h) {

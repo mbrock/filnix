@@ -2,10 +2,6 @@
 // the probe leaves the ticket queue to run concurrent libpizlo operations.
 #include <stdatomic.h>
 
-extern flight filc_load_ptr_atomic_with_manual_tracking_outline(flight);
-extern void filc_store_ptr_atomic_outline(struct __pz_thread *, flight, flight);
-extern void filc_memmove(struct __pz_thread *, flight, flight, size_t, const struct __pz_origin *);
-
 // The main thread's root frame keeps the slot and both candidates alive
 // until all workers join. These native copies are not roots.
 static flight slot, candidates[2];
@@ -27,9 +23,13 @@ static void contend(struct __pz_thread *t) {
     while (atomic_load(&ready) != 4) filc_pollcheck_slow(t, NULL);
     unsigned n = 0;
     do {
-        if (worker_id <= 2)
-            filc_store_ptr_atomic_outline(t, slot, candidates[worker_id - 1]);
-        check_pair(filc_load_ptr_atomic_with_manual_tracking_outline(slot));
+        if (worker_id <= 2) {
+            flight v = candidates[worker_id - 1];
+            __pz_gc_atomic_store(t, slot.lower, slot.ptr, v.ptr, v.lower);
+        }
+        flight result;
+        result.ptr = __pz_gc_atomic_load(slot.lower, slot.ptr, &result.lower);
+        check_pair(result);
         if (!(++n % 1024)) filc_pollcheck_slow(t, NULL);
     } while (n < 100000 || !atomic_load(&finished));
     filc_exit(t);

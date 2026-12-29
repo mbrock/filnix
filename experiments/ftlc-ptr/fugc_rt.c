@@ -65,6 +65,10 @@ struct pas_lock {
 
 struct pas_heap_ref;
 
+typedef struct __attribute__((aligned(16))) { void *ptr, *lower; } flight;
+extern flight filc_load_ptr_atomic_with_manual_tracking_outline(flight);
+extern void filc_store_ptr_atomic_outline(struct __pz_thread *, flight, flight);
+extern void filc_memmove(struct __pz_thread *, flight, flight, size_t, const struct __pz_origin *);
 extern struct filc_stack_limit filc_compute_stack_limit(void);
 extern void filc_initialize(struct filc_stack_limit stack_limit);
 extern struct __pz_thread *filc_get_my_thread(void);
@@ -124,6 +128,17 @@ unsigned long __pz_gc_ensure_aux(struct __pz_thread *t, struct __pz_header *h) {
     return (unsigned long)filc_object_ensure_aux_ptr_slow(t, h);
 }
 
+void *__pz_gc_atomic_load(void *lower, void *addr, void **out) {
+    flight value = filc_load_ptr_atomic_with_manual_tracking_outline((flight){addr, lower});
+    *out = value.lower;
+    return value.ptr;
+}
+
+void __pz_gc_atomic_store(struct __pz_thread *t, void *lower, void *addr,
+                          void *value, void *val_lower) {
+    filc_store_ptr_atomic_outline(t, (flight){addr, lower}, (flight){value, val_lower});
+}
+
 // A checked program may share &errno, but only its owner may revoke it.
 static struct __pz_header *errors[256];
 static unsigned error_limit;
@@ -161,21 +176,10 @@ struct __pz_header *__pz_gc_realloc(struct __pz_thread *t, struct __pz_header *o
 
     unsigned long old_size = (unsigned long)old->upper - (unsigned long)(old + 1);
     unsigned long kept = n < old_size ? n : old_size;
-    if (kept) __builtin_memcpy(fresh + 1, old + 1, kept);
-
-    unsigned long old_aux = old->aux & PZ_ADDR_MASK;
-    if (old_aux && kept >= 8) {
-        void **new_aux = (void **)__pz_gc_ensure_aux(t, fresh);
-        void **src_aux = (void **)old_aux;
-        unsigned long words = kept / 8;
-        for (unsigned long i = 0; i < words; ++i) {
-            void *lo = src_aux[i];
-            if (lo) {
-                if (filc_current_marking_state) filc_store_barrier_for_lower_slow(t, lo);
-                new_aux[i] = lo;
-            }
-        }
-    }
+    // Fil-C copies the lower, not the mutable box or its tag, and applies
+    // the marking barrier even if allocating the new aux changed GC state.
+    if (kept) filc_memmove(t, (flight){fresh + 1, fresh + 1},
+                          (flight){old + 1, old + 1}, kept, &orig);
     filc_free(old);
     struct __pz_header *res = (struct __pz_header *)frame.lowers[0] - 1;
     t->top_frame = frame.parent;
@@ -215,7 +219,6 @@ extern int __pz_program_main(int argc, char **argv, char **envp);
 
 // Use libpizlo's own pthread trampoline, including its handshake lock,
 // allocator setup, stack limits, native frames and thread teardown.
-typedef struct __attribute__((aligned(16))) { void *ptr, *lower; } flight;
 typedef struct { bool exception; size_t size; } cc_result;
 struct function_object {
     struct __pz_header header;

@@ -1,6 +1,7 @@
 // Collector-agnostic memory-safety and safepoint-reload test suite.
 // Uses 16-byte-aligned allocation sizes so bounds traps match identically
 // under both the small collector and real FUGC (FILC_MINALIGN = 16).
+#include <stdatomic.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -9,6 +10,42 @@ unsigned long __ftlc_collect(void);
 
 struct node { struct node *next; int value; };
 static struct node *root;
+static _Atomic(int *) published;
+
+__attribute__((noinline)) static void publish(void) {
+    int *p = malloc(16);
+    p[1] = 71;
+    atomic_store_explicit(&published, p + 1, memory_order_release);
+}
+
+static void check_boxes(void) {
+    publish();
+    __ftlc_collect();
+    int *first = atomic_load_explicit(&published, memory_order_acquire);
+    if (*first != 71) abort();
+    _Atomic(int *) local;
+    atomic_store(&local, first);
+    _Atomic(int *) *slots = calloc(4, sizeof *slots);
+    if (atomic_load(slots)) abort();
+    atomic_store(slots + 1, first);
+    int *second = malloc(16);
+    second[2] = 93;
+    atomic_store(slots + 2, second + 2);
+    __ftlc_collect();
+    if (*atomic_load(&local) != 71) abort();
+    int *copy;
+    memcpy(&copy, slots + 1, sizeof copy);
+    memmove(slots, slots + 1, 2 * sizeof *slots);
+    atomic_store(slots + 2, first);
+    slots = realloc(slots, 64);
+    atomic_store(&published, NULL);
+    __ftlc_collect();
+    if (atomic_load(&published) || *copy != 71 || *atomic_load(slots) != 71 ||
+        *atomic_load(slots + 1) != 93 || *atomic_load(slots + 2) != 71) abort();
+    free(first - 1);
+    free(second);
+    free(slots);
+}
 
 __attribute__((noinline)) static void build_cycle(void) {
     struct node *a = malloc(sizeof *a), *b = calloc(1, sizeof *b);
@@ -98,6 +135,7 @@ __attribute__((noinline)) static int check_borrowed_locals(void) {
 int main(int argc, char **argv) {
     (void)argv;
     if (argc == 1) {
+        check_boxes();
         build_cycle();
         descend(20);
         if (root->next->value != 43 || root->next->next != root) return 1;
@@ -151,6 +189,18 @@ int main(int argc, char **argv) {
     }
     case 13: return revoke_in_loop(p, *box, 2);     // safepoint reload in loop
     case 14: *box = &local; return (*box)[1];       // padding is outside the local
+    case 15:
+        atomic_store(&published, p + 1);
+        free(p);
+        __ftlc_collect();
+        return *atomic_load(&published);
+    case 16: {
+        atomic_store(&published, p);
+        volatile unsigned char *bytes = (volatile unsigned char *)&published;
+        bytes[3] = bytes[3]; // Even an unchanged byte must revoke the lower.
+        return *atomic_load(&published);
+    }
+    case 17: atomic_store(&published, p + 7); return atomic_load(&published)[1];
     default: return 0;
     }
     return 7;

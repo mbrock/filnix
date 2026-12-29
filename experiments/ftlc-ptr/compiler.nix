@@ -736,12 +736,13 @@ ftlc.overrideAttrs (
       done
 
       # Verify one --pizlo-object ELF links and runs identically on small and FUGC.
+      FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 30 ${final.passthru.boxes}/bin/boxes
       "$out/bin/ftlc" --pizlo-object -O3 ${./fugc.c} -o fugc.o
       "$out/bin/ftlc-ptr-link" small fugc.o fugc-small
       "$out/bin/ftlc-ptr-link" fugc fugc.o fugc-real
       ./fugc-small
       FUGC_VERIFY=1 FUGC_SCRIBBLE=1 ./fugc-real
-      for n in $(seq 2 14); do
+      for n in $(seq 2 17); do
         args=$(seq 2 "$n")
         for bin in ./fugc-small ./fugc-real; do
           status=0

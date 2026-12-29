@@ -88,6 +88,7 @@ struct Images {
     i32 root_table = -1;
     bool stress;
     bool threaded = false;
+    bool boxes = false;
     UnorderedMap<String, Function*> helpers;
     UnorderedSet<Function*> collects;
     UnorderedMap<Function*, UnorderedSet<Inst*>> borrows;
@@ -592,6 +593,16 @@ struct Pass {
         }
     }
 
+    // Only object shadows can hold a tagged box. Frame roots and the
+    // destination of a byte copy must receive the contained lower instead.
+    Inst* shadow_lower(Inst* slot) {
+        Inst* entry = read(slot);
+        if (!images.boxes) return entry;
+        Inst* lower = out().make(Op::Call, Ty::I64, {entry});
+        lower->callee = images.helper("__pz_unbox");
+        return lower;
+    }
+
     void pointer_store(Inst* addr, Inst* off, Inst* val_inst) {
         guard(out().cmp(Op::Eq, bin(Op::And, off, word(7)), zero));
         Inst* d = get_cap(addr);
@@ -615,7 +626,7 @@ struct Pass {
         bool used0 = false, used1 = false;
         Inst* dslot = slot_addr(addr, d, scratch0, used0);
         Inst* vslot = slot_addr(val_inst, v, scratch1, used1);
-        out().make(Op::Call, Ty::None, {thread, dslot, addr, vslot})->callee = images.helper("__pz_first_store");
+        out().make(Op::Call, Ty::I64, {thread, addr, val_inst, dslot, vslot, zero})->callee = images.helper("__pz_slow_store");
         if (used0) write(frame, 16 + 8 * scratch0, zero);
         if (used1) write(frame, 16 + 8 * scratch1, zero);
         out().branch(nullptr, done);
@@ -634,12 +645,40 @@ struct Pass {
         bool ptr = atomic ? (store ? i->ops[2]->ty == Ty::Ptr : i->ty == Ty::Ptr) : i->mem == Ty::Ptr;
         if (ptr && n != 8) fatal("--pizlo-stack: invalid pointer access width");
         Inst* off = check(addr, word(n), store, atomic ? nullptr : i);
+        if (atomic && ptr && images.boxes) {
+            guard(out().cmp(Op::Eq, bin(Op::And, off, word(7)), zero));
+            // Replace the raw operation itself: a second read of the payload
+            // could disagree with the pair returned by the native helper.
+            i->set_op(Op::Call);
+            i->imm = 0;
+            if (store) {
+                bool used0 = false, used1 = false;
+                Inst* v = i->ops[2];
+                set_operand(i, 0, thread);
+                add_operand(i, slot_addr(addr, get_cap(addr), scratch0, used0));
+                add_operand(i, slot_addr(v, get_cap(v), scratch1, used1));
+                add_operand(i, word(1));
+                i->callee = images.helper("__pz_slow_store");
+                b->append(i);
+                if (used0) write(frame, 16 + 8 * scratch0, zero);
+                if (used1) write(frame, 16 + 8 * scratch1, zero);
+                on_safepoint();
+            } else {
+                Inst* lower = local(8);
+                set_operand(i, 0, get_cap(addr));
+                add_operand(i, lower);
+                i->callee = images.helper("__pz_gc_atomic_load");
+                b->append(i);
+                def_cap(i, read(lower));
+            }
+            return;
+        }
         if (ptr && store) pointer_store(addr, off, i->ops[atomic ? 2 : 1]);
         else if (ptr) {
             guard(out().cmp(Op::Eq, bin(Op::And, off, word(7)), zero));
             Inst* d = get_cap(addr);
             Inst* slots = bin(Op::And, read(d, hdr_aux), word(i64(addr_mask)));
-            Inst* c = read(out().select(out().cmp(Op::Ne, slots, zero), bin(Op::Add, slots, off), empty_zero));
+            Inst* c = shadow_lower(out().select(out().cmp(Op::Ne, slots, zero), bin(Op::Add, slots, off), empty_zero));
             def_cap(i, c);
         } else if (images.slots && store) {
             // A byte store invalidates the entire slot, even if the bytes
@@ -732,7 +771,7 @@ struct Pass {
                 // Select a safe address before loading, not afterwards.
                 Inst* slot = bin(Op::Add, src_slots, source);
                 Inst* valid = both(both(whole, aligned), out().cmp(Op::Ne, src_slots, zero));
-                Inst* raw_c = read(out().select(valid, slot, empty_zero));
+                Inst* raw_c = shadow_lower(out().select(valid, slot, empty_zero));
                 Inst* c = transfer_to_obj(raw_c, d_cur);
                 store_barrier(c);
                 write(bin(Op::Add, dest_slots, pos), 0, c);
@@ -1720,10 +1759,12 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
         for (Inst* i : insts_of(*f)) {
             if (i->op == Op::GlobalAddr) images.wrap_global(i32(i->imm));
             else if (i->op == Op::StrAddr) images.wrap_string(i32(i->imm));
+            if (is_asm(i, AsmOp::AtomicLoad) && i->ty == Ty::Ptr) images.boxes = object_mode;
             if (i->op == Op::Store && i->mem == Ty::Ptr) {
                 seed(f);
                 if (i->ops.size() >= 2) trace_back(i->ops[1], borrow);
             } else if (Pizlo::atomic_pointer_store(i)) {
+                images.boxes = object_mode;
                 seed(f);
                 trace_back(i->ops[2], borrow);
             } else if (i->op == Op::MemCopy && images.slots) {
@@ -1916,6 +1957,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
             return n == "__pz_thread_get" || n == "__pz_gc_marking_ptr" ||
                    n == "__pz_gc_collect" || n == "__pz_gc_alloc" ||
                    n == "__pz_gc_alloc_aligned" ||
+                   n == "__pz_gc_atomic_load" || n == "__pz_gc_atomic_store" ||
                    n == "__pz_gc_ensure_aux" || n == "__pz_gc_free" ||
                    n == "__pz_gc_realloc" || n == "__pz_gc_store_barrier" ||
                    n == "__pz_gc_poll" || n == "__pz_gc_register_global" ||

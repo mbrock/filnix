@@ -330,10 +330,10 @@ reads as zero, so copying from such a buffer clears the destination slots.
 An integer store clears every word it touches, even if it writes the same
 bytes back.
 
-The first store that needs a heap shadow spends part of the collection
-budget but cannot trigger a collection. The compiler has not published
-roots at a store. If the native allocator cannot supply the shadow, the
-store traps.
+The small collector charges the first shadow allocation to its collection
+budget. FUGC can collect during that allocation. The compiler roots the
+destination and the value before calling the allocator, then the runtime
+reloads both capabilities and checks the destination again.
 
 Stack objects and globals smaller than a pointer need no shadow. A string
 literal needs none either. A read-only table needs a shadow only if its
@@ -392,6 +392,13 @@ FUGC_VERIFY=1 FUGC_SCRIBBLE=1 ./threads
 Fil-C starts each worker on a native pthread and registers its stack with
 FUGC. A global table keeps the argument, callback and result alive until
 the caller joins the worker. Each worker has its own root frames and `errno`.
+
+FUGC stores an atomic pointer in a 16-byte box that holds its address and
+capability together. The low bit of a heap or global shadow entry tells
+the runtime that the entry points to a box. An atomic load reads both words
+from the box. A copy or `realloc` takes the capability without sharing the
+mutable box. Native stack shadows, frame roots and the small collector
+always use plain capabilities.
 
 Only one worker executes checked code at a time, including the main thread.
 This keeps an address and its shadow together even when two threads write
