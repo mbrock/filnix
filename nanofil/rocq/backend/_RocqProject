@@ -1202,6 +1202,7 @@ SelectScalar.v
 SelectSuspended.v
 SelectLiveness.v
 SelectOutermost.v
+SelectLifetime.v
 SelectReturnExample.v
 SelectForwardTrace.v
 SelectForwardKeep.v
