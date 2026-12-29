@@ -945,6 +945,25 @@ static void pizlo_stack(Module& m, bool stress, bool optimize) {
         for (Function* caller : callers[take_back(work)])
             if (images.collects.insert(caller).second) work.push_back(caller);
 
+    // Promotion can leave cycles of phis that only feed each other. Publishing
+    // their pointers as roots would keep those cycles live at every call.
+    // Keep all non-phis: even an unused load still needs its check.
+    for (Function* f : m.funcs) {
+        if (!Pizlo::checked(f) || !images.collects.contains(f)) continue;
+        InstMap<u8> live(*f);
+        Vec<Inst*> pending;
+        auto mark_inputs = [&](Inst* i) {
+            for (Inst* v : i->ops) if (v->op == Op::Phi && !live[v]) {
+                live[v] = 1;
+                pending.push_back(v);
+            }
+        };
+        for (Inst* i : insts_of(*f)) if (i->op != Op::Phi) mark_inputs(i);
+        while (!pending.empty()) mark_inputs(take_back(pending));
+        for (Block* b : f->blocks)
+            b->erase_if([&](Inst* i) { return i->op == Op::Phi && !live[i]; });
+    }
+
     for (Function* f : m.funcs)
         if (Pizlo::checked(f)) Pizlo::Pass{images, *f, InstMap<Inst*>(*f)}.run(optimize);
 
