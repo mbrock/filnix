@@ -25,7 +25,7 @@ From Backend Require SelectForwardForm SelectForward.
 From Backend Require SelectBinaryFloat SelectSign SelectParity.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
 From Backend Require SelectAllocForm SelectAllocRun SelectOutermost SelectWideReturn SelectLifetime.
-From Backend Require Import SelectInvoke SelectCallee SelectDirect SelectReservation.
+From Backend Require Import SelectInvoke SelectCallee SelectDirect SelectReservation SelectImportLane.
 From Backend Require SelectTransmit.
 From Backend Require SelectAdapterReturn.
 From Backend Require SelectResult SelectImport SelectImportPacket SelectOutsideForm SelectStubGetter SelectImportRun SelectFree.
@@ -326,17 +326,24 @@ Definition fam_call md x := match action x with
 Definition packet_ok x args := Nat.leb (List.length (Abi.fast_args args)) (List.length SelectPacket.bank) &&
   forallb (argument_ok x) args.
 
+Definition import_destination x d := match d with
+  | General n => call_destination x n
+  | Lane p n => has_temp x n (SelectLanes.floating p) && negb (temp_is_w (context x) n) &&
+      match nm_find n (rc_reg (context x)) with
+      | Some r => same_home (pm_home (placement_of x) n) (HReg r)
+      | None => spilled x n end end.
+
 (** A call through the public thunk must use its numeric signature.
     We check the actual thunk in the file, including its return jump. *)
 Definition thunk_family (builtin : bool) md x := match action x with
   | Instruction ord eb off op =>
     match decode_named op,nth_error (fn_blocks (fn x)) ord,local_objects (fn x) with
     | Some (_,d,TEntry name (SigNumber sig),args),Some b,[] =>
-      let rc := context x in let result := SelectResult.result_binding rc d in
+      let rc := context x in let result := binding_of rc d in
       (if builtin then match d,args with
-       | SelectResult.Plain None,[Arg P src] => name_eqb name free_name && SelectFree.argument src
+       | General (SelectResult.Plain None),[Arg P src] => name_eqb name free_name && SelectFree.argument src
        | _,_ => false end else negb (is_free_name name)) &&
-      rc_framed rc && (depth rc mod 16 =? 0) && call_destination x d && forallb (argument_ok x) args &&
+      rc_framed rc && (depth rc mod 16 =? 0) && import_destination x d && forallb (argument_ok x) args &&
       source_ok (SelectDirect.call_suffix b eb off) result name args && SelectImportPacket.import_room args &&
       match Abi.call_signature result args,force_pieces (module_code_allocated md) with
       | Some actual,Some os => (sig =? actual) && SelectOutsideForm.thunk_spans os md name sig args
@@ -2267,6 +2274,16 @@ Proof.
       rewrite Low in Eq. injection Eq as <-. exists e,low. repeat split; try assumption. now apply SelectPhi.member_class.
 Qed.
 
+Lemma import_destination_spec x d : import_destination x d = true -> home_of (placement_of x) (context x) d.
+Proof.
+  destruct d as [d|p n]; [apply call_destination_spec|]. cbn [import_destination home_of].
+  rewrite !andb_true_iff,negb_true_iff. intros [[Class Wide] Dest].
+  split; [now apply SelectPhi.member_class|]. split; [exact Wide|].
+  destruct (nm_find _ _); [now apply same_home_eq|]. unfold spilled in Dest.
+  destruct (pm_home _ _) as [|e|] eqn:Home; try discriminate.
+  exists e. split; [exact (proj2 (spill_at _ _ _ Home))|reflexivity].
+Qed.
+
 Theorem outside_run table builtin : SelectRuntime.honest w rt -> SelectImport.links w table rt _ a md ge ->
   run_family w md os a ge hs (thunk_family builtin md).
 Proof.
@@ -2276,13 +2293,13 @@ Proof.
   apply named_spec in Dec. subst op. set (op := named_op idx d (TEntry name (SigNumber sig)) args) in *.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. destruct (local_objects _) eqn:Objects; [|discriminate].
   rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[[Kind Linked] Depth] Dest] Input] Source] Room] Check].
-  set (rc := context x) in *. set (res := SelectResult.result_binding rc d) in *.
+  set (rc := context x) in *. set (res := binding_of rc d) in *.
   destruct (Abi.call_signature _ _) as [actual|] eqn:Sig; [|discriminate]. rewrite Built,!andb_true_iff,Z.eqb_eq in Check.
   destruct Check as [Eq Thunk]. subst actual.
   destruct (SelectOutsideForm.thunk_spec _ _ _ _ _ Thunk) as (Getter & entry & exit & Target & NoEntry & Out & Setup & Fast & End).
   set (target := SelectOutsideForm.target name sig) in *.
   set (invoke := SelectCall.direct_lines rc false (Abi.fast_args args) target).
-  assert (Code : emitted x = invoke ++ rfast_result rc Plan.Registers (SelectResult.result_slots d)).
+  assert (Code : emitted x = invoke ++ rfast_result rc Plan.Registers (channels_of d)).
   { unfold emitted. rewrite Act. unfold op,named_op. cbn [reinst_lines rpinst_lines flat_map raction_lines app]. now rewrite app_nil_r. }
   unfold matches in Match. rewrite Act in Match.
   pose proof Inv as [Ready Outside Origin Path Replay Back Phase Roots Program].
@@ -2319,7 +2336,7 @@ Proof.
   destruct (SelectStubGetter.external_spec _ _ _ _ Getter) as (_ & NoGetter & Direct & Alias & Get & Data).
   assert (Route : SelectImportRun.dispatch md table name args d res /\ exists addr, SelectRuntime.fast_object w name = Some (sig,addr)).
   { destruct builtin.
-    - destruct d as [[dst|]|dst],args as [|[cls src] tail]; try discriminate.
+    - destruct d as [[[dst|]|dst]|p dst],args as [|[cls src] tail]; try discriminate.
       destruct cls,tail; try discriminate. apply andb_true_iff in Kind as [Name Arg]. apply term_eqb_eq in Name. subst name.
       assert (Required : SelectFree.required md).
       { split; [exact Direct|]. split; [exact Alias|]. split; [exact Get|]. split; [exact Data|].
@@ -2346,7 +2363,7 @@ Proof.
   { exists b,(flat_map source pre ++ lead),call,rest. split; [exact InBlock|]. split; [exact SourceAt|now split]. }
   assert (Pm : lo_place lo (fn x) = placement_of x).
   { change (function_placement sy (fn x) = placement_of x). unfold function_placement,sy. now rewrite Plan,Ctx. }
-  pose proof (call_destination_spec _ _ Dest) as Home. rewrite <- Pm in Home.
+  pose proof (import_destination_spec _ _ Dest) as Home. rewrite <- Pm in Home.
   refine (SelectImportRun.import_segment w md os a ge hs table c s u (start os x) (fn x) st (b_label b) lead rest (b_jump b) cs m fuel
     (lowered x) rc d name sig args xs zs addr entry exit Honest Link Inv State Neg Skip Member Older Plan Ctx Linked Depth Home Room Given Types
     Route Sig Object NoGetter Target Setup Fast Out End Len Here _ _ _ _).
@@ -2383,7 +2400,7 @@ Proof.
        - exact (finish_spilled w md os a ge hs c l pc u caller dest pop (SelectRuntime.linked_origins _ _ Honest) Inv Frame Room Window Spill). }
   destruct l as [[f st locals doom pt] cs m fuel]. destruct Control as (Doom & Local & Neg & _).
   cbn [lc_frame lf_fn lf_locals lf_doomed lf_at] in Fn,Match,Doom,Local. subst f doom. specialize (Local Objects). subst locals.
-  destruct pt as [|label [pred|]|]; try contradiction. destruct Match as [[-> At]|[Bad _]]; [|now elim (scalar_start os md x pc invoke d Built X Start Code)].
+  destruct pt as [|label [pred|]|]; try contradiction. destruct Match as [[-> At]|[Bad _]]; [|now elim (scalar_start os md x pc invoke (General d) Built X Start Code)].
   pose proof (instruction_position os _ _ _ _ _ _ Act At) as Pos.
   destruct At as (block & pre & group & post & Block & E & Align & Prefix & Pick & Point & _).
   rewrite B in Block. injection Block as <-.
@@ -2413,7 +2430,7 @@ Proof.
   set (body := Item j g pl ctx (if has_private_entry (entry_plan g pl) then PrivateEntry else SelectDriver.Entry)) in *.
   rewrite Label in Target.
   destruct (exit_link _ _ _ (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) Linked) as (_ & q & Slot & _).
-  destruct (scalar_resume os md x rc private target _ d q (Abi.fast_args args) Slot Target Code) as [Len Returns].
+  destruct (scalar_resume os md x rc private target _ (General d) q (Abi.fast_args args) Slot Target Code) as [Len Returns].
   rewrite EntryAt in Returns.
   rewrite Len in Returns. pose proof (position_lines _ _ _ _ _ List _ _ _ Pos) as Placed.
   rewrite Rest in Real.

@@ -36,7 +36,7 @@ Theorem free_call_run w md os {rt} (a : addresses rt (output_lines os)) ge c l s
    | Some t => returns w c K (lc_mem l) ro arrays u p t
    | None => exists stop, helper_stop rt implementation u = Some stop /\ stops_at (lc_mem l) u p stop end) ->
   fragment (FileCall.result (SelectRuntime.function_lower w)) a c ge lo
-    (after_import w md os a ge c parent rc (Plain None) 0 resume l site out exit pc) [fast_line] pc l u.
+    (after_import w md os a ge c parent rc (SelectImportLane.General (Plain None)) 0 resume l site out exit pc) [fast_line] pc l u.
 Proof.
   intros base lo f links Program Ready Reach Replay Control At Void Site Honest Access Word Local External Label Bound Addr
     Plan Ctx Framed NZ State Map Suspended SP Saves TLS Head Chain Linked Back All Heap Slots Lock Offer Library.

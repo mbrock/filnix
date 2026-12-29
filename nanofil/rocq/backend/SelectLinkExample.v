@@ -220,3 +220,22 @@ Proof.
   - split; [|vm_compute; reflexivity]. intros g p r bs b i [E|[]]. injection E as <-.
     intros _ _ _ [<-|[]] [<-|[<-|[<-|[<-|[]]]]]; exact I.
 Qed.
+
+(** Both imports return their answer in XMM0. The first answer must
+    survive the second call before the caller can add the two values. *)
+Import IRNotation.
+Definition mixed_results := [IFunc ir_fn{ "export" "both"() -> (RClass L) {
+  @"start": call %"s" : Single = $"small"();
+    call %"d" : Double = $"large"();
+    %"a" : Double = (ExtF Single) %"s";
+    %"b" : Double = Add %"a", %"d";
+    %"r" : L = Cast %"b" => ret %"r"
+} }].
+
+Example floating_results : validated mixed_results /\ SelectDriver.covered SelectFamilies.family mixed_results.
+Proof.
+  split; [vm_compute; reflexivity|]. split.
+  - intros g [E|[]]. injection E as <-. reflexivity.
+  - split; [|vm_compute; reflexivity]. intros g p r bs b i [E|[]]. injection E as <-.
+    intros _ _ _ [<-|[]] [<-|[<-|[<-|[<-|[<-|[]]]]]]; exact I.
+Qed.

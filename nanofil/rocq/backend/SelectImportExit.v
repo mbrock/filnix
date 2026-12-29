@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Amd64Flow Amd64Procedure Amd64File Amd64AuditCompiler Amd64AllocatedHome Amd64StaticUsesLines Located LocatedAllocation
   Gimso SelectRep SelectFile SelectFragment SelectStack SelectCall SelectDriver SelectInv SelectMoves SelectResult
   SelectRetained SelectProjection SelectInvoke OpenIR OpenLocated OpenReplay SelectImportRoots SelectThunkExit
-  SelectImportFrame SelectImport SelectImportEntry SelectImportResume SelectImportResult SelectReservation SelectRelease SelectImportPacket.
+  SelectImportFrame SelectImport SelectImportEntry SelectImportResume SelectImportResult SelectReservation SelectRelease SelectImportPacket SelectImportLane.
 From Backend Require SelectRuntime SelectFramed SelectContext SelectFramedSafety SelectRebind SelectMapChain SelectMapOuter SelectMapLocal.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -22,7 +22,7 @@ Definition back_at w md os {rt} (a : addresses rt (output_lines os)) ge c parent
   fragment result a c ge lo (fun dst here v => dst = None /\ here = l /\ exists m st, let next := resume_at l site m st in
     open_lstep E_safe ge lo l next /\ open_reached E_safe md ge c next /\ open_replay E_safe md ge c next /\
     frame_ready next /\ fragment result a c ge lo (resumed w md os a c parent next)
-      (rfast_result rc Registers (result_slots dest)) (resume + length (release pop))%nat next v)
+      (rfast_result rc Registers (channels_of dest)) (resume + length (release pop))%nat next v)
     (release pop) resume l t.
 
 (** An older link survives both calls. The first prefix lets us find
@@ -56,8 +56,8 @@ Theorem resume_delivery w md os {rt} (a : addresses rt (output_lines os)) ge c l
   frame_ready l -> external_site ge (config_of (layout_of md) l) site ->
   map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs -> E_safe ge site xs (lc_mem l) o m ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
-  rc_framed rc = true -> frame_link rc parent <> 0 -> call_home pm rc dest ->
-  site_result site = result_binding rc dest -> fn_ret (callee b) = result_type rc dest ->
+  rc_framed rc = true -> frame_link rc parent <> 0 -> home_of pm rc dest ->
+  site_result site = binding_of rc dest -> fn_ret (callee b) = type_of rc dest ->
   active_frame w md os a c parent l before -> backed c before ->
   suspended md base (lc_callers l) parent before ls rc entry entry ->
   stack entry + 8 + pop = get_reg S64 RBP entry - depth rc -> 0 <= pop <= stack_slack - 16 ->
@@ -138,6 +138,10 @@ Proof.
       - exact (proj2 (SelectRebind.rules_same w _ _ _ _ _ _) Shadows). }
     exists last. split; [reflexivity|exact (retained_change _ _ _ _ _ t _ _ _ Ready World M Change)].
   - change (FileCall.registers K' ro' m (fn_ret (callee b)) k v o) in Words. rewrite Ret in Words.
+    destruct dest as [dest|p d]; cbn [type_of] in Words |- *.
+    2: { assert (X : xmm_bits t = xmm_bits v) by (unfold t,released; destruct (pop >? 0); reflexivity).
+         destruct p,o as [[x| | ]| | | | | | | |]; try contradiction; cbn [FileCall.registers SelectLanes.floating];
+           rewrite X,Read by discriminate; exact Words. }
     assert (Normal : exit_registers K' ro' m (Returned k) v o).
     { destruct dest as [[d|]|d]; cbn [result_type destination_type] in Words; try destruct (temp_is_w rc d); exact Words. }
     assert (After : exit_registers K' ro' m (Returned k) t o).

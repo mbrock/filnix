@@ -64,7 +64,7 @@ Theorem free_exit w md os {rt} (a : addresses rt (output_lines os)) ge c l site 
   SelectMap.mapped_slots w base K (lc_mem l) u ->
   lock_state w (bytes u) (tls base) = released -> offered w c K (lc_mem l) ro arrays u p ->
   returns w c K (lc_mem l) ro arrays u p v ->
-  saved_words entry v /\ back_at w md os a ge c parent rc (Plain None) 0 pc l site (unwind entry v).
+  saved_words entry v /\ back_at w md os a ge c parent rc (SelectImportLane.General (Plain None)) 0 pc l site (unwind entry v).
 Proof.
   intros base f links Program Ready Reach Replay Control At Void Site Plan Ctx Framed NZ State Map Suspended SP Saves
     TLS Head Chain Linked Back All Heap [Pages Words] Lock Offer (m & Free & [Conv Top] & Clear & Map' & Writes & Loan & Held & Hist & Kept).

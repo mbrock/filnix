@@ -1262,27 +1262,28 @@ Proof.
 Qed.
 (** A caller may release an argument packet before it saves a result.
     Neither operation changes the words that hold live bounds. *)
-Lemma scalar_roots c l u s pl rc t e g :
+Lemma scalar_roots c l u s pl rc t e v z :
   SelectRuntime.ready w md c -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
   SelectRetained.resident w md c l u ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
   allocated_context (Abi.module_symbols md) (lf_fn (lc_frame l)) pl = Some rc ->
-  active_frame c s l (SelectResult.install_slot s e g t) -> frame rc s t -> slot_ok rc s t e ->
+  active_frame c s l v -> frame rc s t -> slot_ok rc s t e ->
   (forall cap, lf_store (lc_frame l) (HSlot e) <> CCap cap) ->
-  bytes t = bytes u -> mapped t = mapped u -> get_reg S64 RBP t = get_reg S64 RBP u ->
+  bytes t = bytes u -> mapped v = mapped u -> get_reg S64 RBP t = get_reg S64 RBP u ->
+  bytes v = write_at S64 (bytes t) (at_slot s e) z ->
   SelectRuntime.origin_links w rt -> program_ok -> In (IFunc (lf_fn (lc_frame l))) md ->
   (exists n, slot (rc_cx rc) (KTmp n) = Some e) ->
-  SelectRetained.resident w md c l (SelectResult.install_slot s e g t).
+  SelectRetained.resident w md c l v.
 Proof.
-  intros Ready Frame Empty Roots Plan Ctx Write Before Good Cell Bytes Map BP Origins Program Fn [n Slot].
+  intros Ready Frame Empty Roots Plan Ctx Write Before Good Cell Bytes Map BP Stored Origins Program Fn [n Slot].
   refine (result_roots [] _ _ _ _ _ _ _ _ Ready Frame Empty Roots Plan Ctx Write Before Bytes _ Map Origins Program Fn _ _).
-  - intros p Away. rewrite <- Bytes. apply (private_slot _ _ _ _ (get_reg S64 RDX t) Good Before).
+  - intros p Away. rewrite Stored, <- Bytes. apply (private_slot _ _ _ _ z Good Before).
     unfold top_link. now rewrite Bytes.
   - intros K ro Meta _ i Al Away Old.
     assert (Ne : i <> e) by (intros ->; now apply (Away (KTmp n) (or_intror (ex_intro _ n eq_refl)))).
-    pose proof (spill_other s t e (get_reg S64 RDX t) i Ne Al (slot_align _ _ _ _ Good)) as Kept.
-    unfold contents in Kept |- *. cbn [SelectResult.install_slot set_bytes bytes] in Kept |- *.
-    rewrite Kept,Bytes. eapply SelectMapKeep.classified_more; [exact Meta| |exact Old].
+    pose proof (spill_other s t e z i Ne Al (slot_align _ _ _ _ Good)) as Kept.
+    unfold contents in Kept |- *. cbn [set_bytes bytes] in Kept.
+    rewrite Stored,Kept,Bytes. eapply SelectMapKeep.classified_more; [exact Meta| |exact Old].
     intros x obj Keep At. split; [exact Keep|now exists obj].
   - intros K ro Meta [Old _] name [x k] Class Need Not Read off Low.
     apply (proj1 (proj1 (in_body c l u K ro (fun b => proj2 (proj2 (proj2 Frame)) b None)))) in Old.
@@ -1293,8 +1294,10 @@ Proof.
     specialize (Old name (mkPtr x k) Class Need Not Read off Low).
     rewrite <- BP,(proj1 Before) in Old.
     rewrite (proj1 (body_frame _ _ _ _ _ Body)). unfold SelectRuntime.word_at.
-    pose proof (result_word l s rc _ g e name x k off Good Cell Read Low Al) as Same.
-    unfold contents,at_slot in Same. rewrite Same,Bytes.
+    assert (Ne : off <> e).
+    { intros ->. apply (Cell k). rewrite <- Low. exact (LocatedLive.lower_read _ _ name x k Read). }
+    pose proof (spill_other s t e z off Ne Al (slot_align _ _ _ _ Good)) as Same.
+    unfold contents,at_slot in Same. cbn [set_bytes bytes] in Same. rewrite Stored. unfold at_slot. rewrite Same,Bytes.
     eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|exact Meta].
 Qed.
 
@@ -1325,8 +1328,8 @@ Proof.
   - apply running; eauto.
   - pose proof Program as (V & Plain & Reads & Env).
     pose proof (proj1 (reached_ready _ _ _ _ _ V Plain Reads Env Ready Path)) as Fn.
-    exact (scalar_roots _ _ _ _ _ _ _ _ _ Ready Frame Empty Roots Plan Ctx Write Before Good Cell
-      (released_bytes pop h u) (released_map pop h u) (released_reg pop h u S64 RBP ltac:(discriminate))
+    exact (scalar_roots _ _ _ _ _ _ _ _ _ (get_reg S64 RDX (released pop h u)) Ready Frame Empty Roots Plan Ctx Write Before Good Cell
+      (released_bytes pop h u) (released_map pop h u) (released_reg pop h u S64 RBP ltac:(discriminate)) eq_refl
       Origins Program Fn (ex_intro _ n Slot)).
 Qed.
 

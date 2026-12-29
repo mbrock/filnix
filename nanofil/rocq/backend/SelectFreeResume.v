@@ -24,7 +24,7 @@ Theorem resume_free w md os {rt} (a : addresses rt (output_lines os)) ge c l sit
   backed c t -> chain md base (lc_callers l) parent t ls -> length (lc_callers l) = length ls ->
   SelectRuntime.typed (projection md (waiting_calls l site) links base entry) w K m ro t ->
   retained_on w md c next t K ro arrays -> SelectMap.mapped_slots w base K m t -> SelectRuntime.lock_state w (bytes t) (tls base) = SelectRuntime.released ->
-  Z.land (get_reg S8 RAX t) 1 = 0 -> back_at w md os a ge c parent rc (Plain None) 0 pc l site t.
+  Z.land (get_reg S8 RAX t) 1 = 0 -> back_at w md os a ge c parent rc (SelectImportLane.General (Plain None)) 0 pc l site t.
 Proof.
   intros base lf f st next links Program Ready Reach Replay Control At Void Site Free Fit Empty Plan Ctx Framed State Back
     Chain Size Saved Heap Slots Lock Clear.

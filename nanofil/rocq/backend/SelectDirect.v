@@ -6,7 +6,7 @@ From Stdlib Require Import String List Bool Arith ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Semantics.
 From Backend Require Import Asm Plan Layout Fuse Regs SelectLayout SelectWindows SelectAccessSource
   EmitInst Emit Amd64File Amd64ProcedureLoop SelectMoves SelectPacket SelectCall SelectResult SelectReservation SelectOutgoing SelectTransmit
-  Amd64LoopGuard Amd64Survives Amd64AuditCompiler Amd64Compiled Located SelectDriver SelectInv SelectRoutes.
+  Amd64LoopGuard Amd64Survives Amd64AuditCompiler Amd64Compiled Located SelectDriver SelectInv SelectRoutes SelectImportLane.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -169,10 +169,10 @@ Qed.
 (** The caller releases its argument space and saves the result
     without making another call, even when both words go to the stack. *)
 Lemma result_free os md rc d pop :
-  forallb (fun l => negb (plan_call os md l)) (release pop ++ rfast_result rc Registers (result_slots d)) = true.
+  forallb (fun l => negb (plan_call os md l)) (release pop ++ rfast_result rc Registers (channels_of d)) = true.
 Proof.
   rewrite forallb_app,andb_true_iff. split; [unfold release; destruct (pop >? 0)%Z; reflexivity|].
-  destruct d as [[d|]|d]; unfold rfast_result; cbn [result_slots channel pointer_channel rreg_slot_stores_acc rstore_key];
+  destruct d as [[[d|]|d]|[] d]; unfold rfast_result; cbn [channels_of result_slots channel pointer_channel rreg_slot_stores_acc rstore_key];
     unfold slot_store,with_slot; repeat match goal with
     | |- context [nm_find ?n ?m] => destruct (nm_find n m)
     | |- context [slot ?c ?k] => destruct (slot c k)
@@ -186,7 +186,7 @@ Lemma scalar_resume os md x rc private target dst d off ws :
   let resume := SelectCall.continuation private (start os x + length (setup_lines rc private ws)) in
   slot (rc_cx rc) KThread = Some off ->
   label_pc (output_lines os) target = Some dst ->
-  emitted x = invoke ++ release (reservation ws) ++ rfast_result rc Registers (result_slots d) ->
+  emitted x = invoke ++ release (reservation ws) ++ rfast_result rc Registers (channels_of d) ->
   resume = start os x + length invoke /\ resumes os md x = if entry_at os md dst then [resume] else [].
 Proof.
   intros invoke resume Slot Label Code.
@@ -206,7 +206,7 @@ Proof.
     cbn [numbered app length]. rewrite (uninterrupted_line _ md _ H),Nat.add_succ_r. apply IHFree. }
   unfold resumes,resume. rewrite Code,Lines,length_app,<- app_assoc,Skip by exact No.
   pose proof (result_free os md rc d (reservation ws)) as Free.
-  remember (release (reservation ws) ++ rfast_result rc Registers (result_slots d)) as tail in Free |- *.
+  remember (release (reservation ws) ++ rfast_result rc Registers (channels_of d)) as tail in Free |- *.
   assert (NoMore : forall pc, numbered (fun i line => if plan_call os md line then [S i] else []) pc tail = []).
   { clear -Free. induction tail as [|l tail IH]; intro pc; [reflexivity|].
     cbn [forallb] in Free. apply andb_true_iff in Free as [Quiet Rest]. apply negb_true_iff in Quiet.

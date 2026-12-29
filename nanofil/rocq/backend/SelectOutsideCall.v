@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Amd64AuditDecode Amd64AuditEffect Located LocatedAllocation Gimso SelectTerms SelectRep SelectFile SelectFragment SelectStack
   SelectReturn SelectCall SelectDriver SelectInv SelectMoves SelectResult SelectRetained SelectProjection SelectInvoke SelectPacket
   SelectJump OpenIR OpenLocated OpenReplay SelectImportRoots SelectThunkExit SelectImportFrame SelectImport
-  SelectWire SelectImportPacket SelectImportEntry SelectImportResume SelectImportExit SelectReservation.
+  SelectWire SelectImportPacket SelectImportEntry SelectImportResume SelectImportExit SelectReservation SelectImportLane.
 From Backend Require SelectRuntime SelectFramedSafety SelectContext SelectStubRoots.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -39,7 +39,7 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
   label_pc (output_lines os) out = Some exit -> (resume < List.length (output_lines os))%nat ->
   caller_pc entry = address_of a resume -> limit base <= stack entry + 8 + pop ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
-  rc_framed rc = true -> frame_link rc parent <> 0 -> call_home pm rc dest -> site_result site = result_binding rc dest ->
+  rc_framed rc = true -> frame_link rc parent <> 0 -> home_of pm rc dest -> site_result site = binding_of rc dest ->
   active_frame w md os a c parent l before -> backed c before ->
   suspended md base (lc_callers l) parent before ls rc entry entry ->
   stack entry + 8 + pop = get_reg S64 RBP entry - depth rc -> thunk_saves entry child ->
@@ -113,8 +113,8 @@ Proof.
   destruct (call_helper rt (symbol_name b) u) as [v|].
   2: { destruct Honest as (why & Stop & Allowed). unfold runtime_stop. rewrite Stop. now left. }
   destruct Honest as (o & m & Delivery & Safe).
-  assert (ReturnType : fn_ret (callee b) = result_type rc dest).
-  { rewrite Ret,Res. destruct dest as [[d|]|d]; reflexivity. }
+  assert (ReturnType : fn_ret (callee b) = type_of rc dest).
+  { rewrite Ret,Res. destruct dest as [[[d|]|d]|p d]; reflexivity. }
   assert (Size : List.length (lc_callers l) = List.length ls).
   { pose proof (Forall2_length All) as Eq. unfold waiting_calls,links in Eq. now injection Eq. }
   destruct (resume_delivery w md os a ge c l site b xs o m u entry parent before pl rc ls K ro arrays dest k resume v

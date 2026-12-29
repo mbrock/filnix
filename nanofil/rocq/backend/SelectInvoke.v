@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Amd64AuditCompiler Amd64Compiled Amd64File Amd64StaticUsesLines Amd64LoopGuard
   Located LocatedAllocation Gimso SelectRep SelectStack SelectEntry SelectCall SelectReturn SelectMoves
   SelectDriver SelectInv SelectLocal SelectFragment SelectFile SelectCallRoots SelectDirect SelectLiveness.
-From Backend Require Import SelectTransmit.
+From Backend Require Import SelectTransmit SelectImportLane.
 From Backend Require Export SelectAdapterFrame.
 From Backend Require SelectSuspended SelectRuntime SelectRetained SelectLet LocatedCuts SelectResult SelectWire SelectTrace.
 Import ListNotations.
@@ -442,19 +442,21 @@ Qed.
 Definition named_op idx d target args :=
   EPlain idx (PAbi [AOrigin; AReserveResult Plan.Registers;
     AInvoke target Plan.Registers (Abi.fast_args args);
-    AResult Plan.Registers (SelectResult.result_slots d); AReleaseResult Plan.Registers]).
+    AResult Plan.Registers (channels_of d); AReleaseResult Plan.Registers]).
 
-Definition scalar_op idx d name sig args := named_op idx d (TImplementation name sig) args.
+Definition scalar_op idx d name sig args := named_op idx (General d) (TImplementation name sig) args.
 
 Definition decode_named op := match op with
   | EPlain idx (PAbi [AOrigin; AReserveResult Plan.Registers;
       AInvoke target Plan.Registers ws;
-      AResult Plan.Registers (ChSlots slots); AReleaseResult Plan.Registers]) =>
-    let packet := fun d : SelectResult.destination => option_map (fun args => (idx,d,target,args)) (unpack ws) in
+      AResult Plan.Registers slots; AReleaseResult Plan.Registers]) =>
+    let packet := fun d : output => option_map (fun args => (idx,d,target,args)) (unpack ws) in
     match slots with
-    | [] => packet (SelectResult.Plain None)
-    | [KTmp d] => packet (SelectResult.Plain (Some d))
-    | [KTmp d;KLower (KTmp e)] => if name_eqb d e then packet (SelectResult.Pair d) else None
+    | ChFloat Single d => packet (Lane Amd64Xmm.SingleLane d)
+    | ChFloat Double d => packet (Lane Amd64Xmm.DoubleLane d)
+    | ChSlots [] => packet (General (SelectResult.Plain None))
+    | ChSlots [KTmp d] => packet (General (SelectResult.Plain (Some d)))
+    | ChSlots [KTmp d;KLower (KTmp e)] => if name_eqb d e then packet (General (SelectResult.Pair d)) else None
     | _ => None end
   | _ => None end.
 
@@ -470,13 +472,13 @@ Proof.
 Qed.
 
 Definition decode_scalar op := match decode_named op with
-  | Some (idx,d,TImplementation n sig,args) => Some (idx,d,n,sig,args)
+  | Some (idx,General d,TImplementation n sig,args) => Some (idx,d,n,sig,args)
   | _ => None end.
 
 Lemma decode_spec op idx d n sig args : decode_scalar op = Some (idx,d,n,sig,args) ->
   op = scalar_op idx d n sig args.
 Proof.
-  unfold decode_scalar. destruct (decode_named op) as [[[[i dst] target] xs]|] eqn:Dec; [|discriminate].
+  unfold decode_scalar. destruct (decode_named op) as [[[[i [dst|]] target] xs]|] eqn:Dec; try discriminate.
   destruct target; try discriminate. injection 1; intros; subst. now apply named_spec.
 Qed.
 
@@ -523,7 +525,7 @@ Qed.
     the caller still has to test the exception flag. *)
 Lemma scalar_start os md x pc before d : force_pieces (module_code_allocated md) = Some os ->
   In x (items md) -> item_start os md pc ->
-  emitted x = before ++ rfast_result (context x) Plan.Registers (SelectResult.result_slots d) ->
+  emitted x = before ++ rfast_result (context x) Plan.Registers (channels_of d) ->
   ~ In pc (resumes os md x).
 Proof.
   intros Built X [y [Y ->]] Code Resume. pose proof (resume_bound os md _ _ Resume) as Range.
@@ -532,7 +534,7 @@ Proof.
   apply numbered_in in Resume as (i & l & At & Hit). destruct (plan_call os md l) eqn:Call; [|contradiction].
   destruct Hit as [Eq|[]]. unfold finish in Last. rewrite Code,length_app in Last.
   assert (Bound : (List.length before <= i)%nat).
-  { destruct d; unfold rfast_result in Last; cbn [SelectResult.result_slots channel SelectResult.pointer_channel app List.length] in Last; lia. }
+  { destruct d as [[]|]; unfold rfast_result in Last; cbn [channels_of SelectResult.result_slots channel SelectResult.pointer_channel app List.length] in Last; lia. }
   rewrite Code,nth_error_app2 in At by exact Bound.
   pose proof (result_free os md (context x) d 0) as Free. apply forallb_forall with (x:=l) in Free;
     [now rewrite Call in Free|now apply nth_error_In in At].

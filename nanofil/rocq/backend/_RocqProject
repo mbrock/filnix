@@ -1232,6 +1232,7 @@ SelectFlow.v
 SelectResult.v
 SelectInv.v
 SelectLocal.v
+SelectImportLane.v
 SelectDirect.v
 SelectCallee.v
 SelectCallRoots.v

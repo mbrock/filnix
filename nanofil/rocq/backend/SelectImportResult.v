@@ -7,8 +7,8 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance S
 From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Flow Amd64Procedure Amd64Asm Amd64File Amd64AllocatedHome Amd64StaticUsesLines
   Located LocatedAllocation Gimso SelectRep SelectFragment SelectMoves SelectReturn SelectCall SelectStack
-  SelectFlight SelectResult SelectDriver SelectInvoke OpenIR OpenLocated.
-From Backend Require SelectLet LocatedCuts LocatedNeed.
+  SelectFlight SelectResult SelectDriver SelectInvoke OpenIR OpenLocated Amd64Xmm SelectLanes SelectImportLane.
+From Backend Require SelectLet LocatedCuts LocatedNeed SelectSpill.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -57,15 +57,22 @@ Theorem bind_packet o c parent pl rc dest K ro pc : E ge site xs (lc_mem l) o m 
   allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some rc ->
   within c parent -> body pm rc parent fresh v ->
   (forall d k off, In (d,k) (pm_temps pm) -> occupies pm d k (HSlot off) -> slot_ok rc parent v off) ->
-  call_home pm rc dest -> site_result site = result_binding rc dest ->
-  (exists ys, result_packet (site_result site) o ys) -> FileCall.registers K ro m (result_type rc dest) pc v o ->
+  home_of pm rc dest -> site_result site = binding_of rc dest ->
+  (exists ys, result_packet (site_result site) o ys) -> FileCall.registers K ro m (type_of rc dest) pc v o ->
   exists st, let next := resume_at st in open_lstep E ge lo l next /\
     match dest with
-    | Plain d => pending_result (active md parent next) rc d v \/
+    | Lane p d => get_reg S64 RAX v = 0 /\
+        match nm_find d (rc_reg rc) with
+        | Some r => forall h, active md parent next
+            (set_reg S64 (home_register r) (get_reg S64 RAX (extracted p h v)) (extracted p h v))
+        | None => exists e, slot (rc_cx rc) (KTmp d) = Some e /\ slot_ok rc parent v e /\
+            (forall cap, st (HSlot e) <> CCap cap) /\ forall h, active md parent next
+              (set_bytes (write_at S64 (bytes v) (at_slot parent e) (get_reg S64 RAX (extracted p h v))) (extracted p h v)) end
+    | General (Plain d) => pending_result (active md parent next) rc d v \/
         exists n e, d = Some n /\ get_reg S64 RAX v = 0 /\ nm_find n (rc_reg rc) = None /\
           slot (rc_cx rc) (KTmp n) = Some e /\ slot_ok rc parent v e /\
           (forall cap, st (HSlot e) <> CCap cap) /\ forall h, active md parent next (install_slot parent e h v)
-    | Pair d => (exists cap, o = Ret (WPtr (mkPtr (get_reg S64 RDX v) cap)) /\
+    | General (Pair d) => (exists cap, o = Ret (WPtr (mkPtr (get_reg S64 RDX v) cap)) /\
         read_temp pm st d P = Some (WPtr (mkPtr (get_reg S64 RDX v) cap))) /\
         (pending_pointer (fun s off t => s = parent /\ pm_lower pm d = HSlot off /\ active md parent next t) c rc d v \/
          exists e off, get_reg S64 RAX v = 0 /\ nm_find d (rc_reg rc) = None /\ slot (rc_cx rc) (KTmp d) = Some e /\
@@ -78,7 +85,7 @@ Proof.
   assert (Only : forall n k, In (n,k) (pm_temps pm) -> forall t, In (n,t) (pm_temps pm) -> t = k).
   { intros n k Class t Temp. unfold pm,lo,layout_of in Class,Temp. rewrite LocatedNeed.allocated_inventory in Class,Temp.
     eapply LocatedCuts.unique_class; [exact (valid_function_temps _ _ V Member)|exact Temp|exact Class]. }
-  destruct dest as [[d|]|d].
+  destruct dest as [[[d|]|d]|p d]; cbn [home_of binding_of type_of] in Home,Res,Regs,Packet.
   - destruct o as [[x|p|q z]| | | | | | | |]; try contradiction.
     2,3: cbn [result_binding destination_result] in Packet; destruct (temp_is_w rc d);
       destruct Packet as (_ & Bad & _ & Limit); contradiction.
@@ -147,5 +154,32 @@ Proof.
         Lower _ (slot_range _ _ _ _ Ok) (slot_align _ _ _ _ Ok) (slot_clear _ _ _ _ Ok)).
       * rewrite Word. apply wrap_small,get_reg_range.
       * now rewrite Cell.
+  - destruct Home as (Class & Wide & Home).
+    assert (Value : get_reg S64 RAX v = 0 /\ o = Ret (WInt (read_lane p XMM0 v))).
+    { destruct p; destruct o as [[x| | ]| | | | | | | |]; try contradiction;
+        destruct Regs as [Clear <-]; now split. }
+    destruct Value as [Clear ->]. set (z := read_lane p XMM0 v).
+    destruct (replace_cell fresh (pm_home pm d) (CWord (WInt z))) as (out & Other & Cell).
+    exists out. split.
+    + refine (bind_one out d (floating p) _ (WInt z) Res Effect _ Class (Only _ _ Class) _ _).
+      * transitivity (Some (WInt (wrap (lane p) z))); [destruct p; reflexivity|].
+        unfold z,read_lane. now rewrite wrap_wrap.
+      * destruct p; unfold read_temp; now rewrite Cell.
+      * intros h Free. apply Other. intro Eq. apply Free. now left.
+    + split; [exact Clear|].
+      assert (Body' : forall h, body pm rc parent fresh (extracted p h v)).
+      { intro h. eapply SelectSpill.preserve_body; [|exact Body]. split; [reflexivity|]. split; [reflexivity|].
+        intros r _ Ne. unfold extracted. now rewrite get_set_reg_other. }
+      destruct (nm_find d (rc_reg rc)) as [r|] eqn:Dest.
+      * rewrite Home in Other,Cell. intro h. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
+        refine (register_write pm rc parent _ _ out r _ (Body' h) Other _ (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest)).
+        rewrite Cell,wrap_small by apply get_reg_range. now rewrite extracted_word.
+      * destruct Home as (e & At & Home). rewrite Home in Other,Cell.
+        pose proof (Slots _ _ _ Class (or_introl (eq_sym Home))) as Good.
+        exists e. split; [exact At|]. split; [exact Good|]. split; [rewrite Cell; discriminate|].
+        intro h. exists pl,rc. split; [exact Plan|]. split; [exact Ctx|].
+        refine (spill pm rc parent _ _ out e (get_reg S64 RAX (extracted p h v)) (Body' h) Other _
+          (slot_range _ _ _ _ Good) (slot_align _ _ _ _ Good) (slot_clear _ _ _ _ Good)).
+        rewrite Cell,wrap_small by apply get_reg_range. now rewrite extracted_word.
 Qed.
 End ImportResult.

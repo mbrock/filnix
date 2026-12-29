@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Mem
   Located LocatedAllocation Gimso SelectRep SelectFile SelectFragment SelectStack SelectReturn SelectCall SelectDriver
   SelectInv SelectMoves SelectResult SelectRetained SelectProjection SelectInvoke SelectPacket SelectRoutes
   OpenIR OpenLocated OpenReplay SelectImportRoots SelectImportResult SelectImport SelectImportPacket SelectOutsideCall
-  SelectReservation SelectImportSegment SelectStubRoots SelectStubLive SelectOutsideForm SelectWire SelectFreePacket SelectFreeCall.
+  SelectReservation SelectImportSegment SelectStubRoots SelectStubLive SelectOutsideForm SelectWire SelectFreePacket SelectFreeCall SelectImportLane.
 From Backend Require SelectRuntime SelectSuspended SelectStubRun SelectThunkExit SelectSpill SelectTrace SelectLocal SelectTransmit SelectPollPath.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -29,12 +29,12 @@ Let run := segment FileCall.owned result a hs ge lo cut rel c.
 Definition dispatch n args dest res :=
   (exists b, table n = Some b /\ fn_ret (callee b) = Abi.result_ret res /\
     map fst (fn_params (callee b)) = map arg_class args) \/
-  (n = free_name /\ dest = Plain None /\ (exists src, args = [Arg P src]) /\ SelectFree.required md).
+  (n = free_name /\ dest = General (Plain None) /\ (exists src, args = [Arg P src]) /\ SelectFree.required md).
 
 Lemma thunk_segment l call sig addr start exit resume pl rc dest parent before ls entry xs zs K ro arrays initial pc :
   let n := site_name call in let args := site_args call in let f := lf_fn (lc_frame l) in
   let pop := import_pop args in let lines := setup n sig args in let fast := (start + List.length lines)%nat in
-  let moves := (release pop ++ rfast_result rc Registers (result_slots dest))%list in let last := (resume + List.length moves)%nat in
+  let moves := (release pop ++ rfast_result rc Registers (channels_of dest))%list in let last := (resume + List.length moves)%nat in
   let links := frame_link rc parent :: ls in
   SelectRuntime.honest w rt -> SelectImport.links w table rt _ a md ge ->
   inv w md os a ge c initial pc before -> reached md ge c l -> open_replay E_safe md ge c l -> frame_ready l ->
@@ -45,7 +45,7 @@ Lemma thunk_segment l call sig addr start exit resume pl rc dest parent before l
   straight md os resume moves -> ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
   (resume < List.length (output_lines os))%nat -> caller_pc entry = address_of a resume ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
-  rc_framed rc = true -> frame_link rc parent <> 0 -> call_home (lo_place lo f) rc dest -> site_result call = result_binding rc dest ->
+  rc_framed rc = true -> frame_link rc parent <> 0 -> home_of (lo_place lo f) rc dest -> site_result call = binding_of rc dest ->
   active_frame w md os a c parent l before -> suspended md base (lc_callers l) parent before ls rc entry entry ->
   stack entry + 8 + pop = get_reg S64 RBP entry - depth rc -> limit base <= stack entry + 8 + pop <= stack base ->
   stack entry mod 16 = 8 -> import_room args = true -> backed c entry ->
@@ -132,7 +132,7 @@ Proof.
         Program Ready Reach Replay Control At Res Site Honest Access Word Local External Label Bound Addr Plan Ctx Framed NZ State Back
         Suspended ltac:(lia) SavedU ThreadU Top ChainU Links BackU AllU HeapU Classified FreeU Offer (Lib _ _ _ _ _ _ _ Offer)) as Transfer.
       unfold last,moves in Cut,Next. unfold moves in Tail. rewrite Pop in Tail,Cut,Next.
-      exact (import_return w md os a ge hs c parent rc (SelectResult.Plain None) 0 resume l call _ exit fast u initial pc before Inv Tail Cut Next End Label Pair Transfer). }
+      exact (import_return w md os a ge hs c parent rc (General (SelectResult.Plain None)) 0 resume l call _ exit fast u initial pc before Inv Tail Cut Next End Label Pair Transfer). }
     destruct (Lookup n b Row) as (_ & Find & Global & Free & Name & Found & Fixed & Reporter & Check & i & p & Obj & Sym & Local & External).
     rewrite Object in Obj. injection Obj as <- <-.
     assert (Site : external_site ge (config_of lo l) call).
@@ -169,19 +169,19 @@ Qed.
     frame. We advance over any source locations when the processor
     enters the thunk and stay at the call until it returns. *)
 Theorem import_segment s u pc f st label lead rest j cs m fuel pl rc d n sig args xs zs addr start exit :
-  let res := result_binding rc d in let call := mkCallSite label res n args rest j in
+  let res := binding_of rc d in let call := mkCallSite label res n args rest j in
   let body := Call res (Global n) args :: rest in
   let initial := mkLConfig (mkLFrame f st [] None (Exec label (lead ++ body) j)) cs m fuel in
   let l := mkLConfig (mkLFrame f st [] None (Exec label body j)) cs m fuel in
   let lf := mkLFrame f st [] None (Exec label rest j) in let ws := Abi.fast_args args in
   let pop := import_pop args in let lines := SelectTransmit.transmit rc false ws (target n sig) in
   let resume := SelectCall.continuation false (pc + List.length (SelectTransmit.setup_lines rc false ws))%nat in
-  let moves := (release pop ++ rfast_result rc Registers (result_slots d))%list in let last := (resume + List.length moves)%nat in
+  let moves := (release pop ++ rfast_result rc Registers (channels_of d))%list in let last := (resume + List.length moves)%nat in
   SelectRuntime.honest w rt -> SelectImport.links w table rt _ a md ge ->
   inv w md os a ge c initial pc u -> active_frame w md os a c s initial u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
-  call_home (lo_place lo f) rc d -> import_room args = true ->
+  home_of (lo_place lo f) rc d -> import_room args = true ->
   packed rc s u (view (lo_place lo f) st) (fun lw cap => forall K ro, active_demands w md c initial u K ro ->
     SelectRuntime.home_lower w K m ro u lw cap) args xs zs ->
   Forall (fun word => word_class word = W \/ word_class word = L) ws ->
@@ -204,7 +204,7 @@ Proof.
   destruct (SelectLocal.call_space _ _ _ _ _ _ _ _ Ready Back Chain Frame Area Framed Align Depth)
     as (Range & Floor & Aligned & Push & Apart & NZ & Sep & off & Slot & Fits & Low & Bot & Pos & Access).
   assert (Bound : (resume < List.length (output_lines os))%nat).
-  { destruct Tail as [At _]. unfold moves,release in At. destruct (pop >? 0),d; specialize (At 0%nat _ eq_refl);
+  { destruct Tail as [At _]. unfold moves,release in At. destruct (pop >? 0),d as [[]|]; specialize (At 0%nat _ eq_refl);
       rewrite Nat.add_0_r in At; apply nth_error_Some; congruence. }
   pose proof (SelectLocal.private_bounds md f pl rc s u V Member Plan Ctx Framed Area) as Bounds.
   destruct (current_call w md os a c s f cs Cont) as (parent & Eq & Borrow).

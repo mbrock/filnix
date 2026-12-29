@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Plan Layout Regs Amd64Machine Amd64Memory Amd64Word Amd64Flow Amd64Procedure
   Amd64ProcedureLoop Amd64LoopGuard Amd64AuditCompiler Located LocatedAllocation Gimso SelectRep SelectLayout
   Amd64File SelectFile SelectFragment SelectDriver SelectInv SelectRoutes SelectResult SelectReservation
-  OpenIR OpenLocated SelectImport SelectThunkExit SelectImportExit SelectImportResume SelectImportResult SelectOutsideCall.
+  OpenIR OpenLocated SelectImport SelectThunkExit SelectImportExit SelectImportResume SelectImportResult SelectOutsideCall SelectImportLane.
 From Backend Require SelectRuntime SelectRetained.
 Import ListNotations.
 Local Open Scope nat_scope.
@@ -62,7 +62,7 @@ Definition straight pc lines := placed_at (output_lines os) pc lines /\
   forall j, pc <= j < pc + length lines -> cut j = false.
 
 Theorem import_return parent rc dest pop resume l call out exit pc v initial start u :
-  let moves := rfast_result rc Registers (result_slots dest) in
+  let moves := rfast_result rc Registers (channels_of dest) in
   let last := resume + length (release pop ++ moves) in
   inv w md os a ge c initial start u -> straight resume (release pop ++ moves) ->
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
@@ -93,7 +93,7 @@ Proof.
   { apply Release. intros dst here t' j (-> & -> & m & st & Step & Reach & Replay & Frame & Read) At.
     change (j = resume + length (release pop)) in At. subst j. set (next := resume_at l call m st) in *.
     exists next. split; [now apply rt_step|].
-    assert (Pos : 0 < length moves) by (unfold moves; destruct dest as [[d|]|d]; cbn; lia).
+    assert (Pos : 0 < length moves) by (unfold moves; destruct dest as [[[d|]|d]|p d]; cbn; lia).
     rewrite Quiet by lia. fold moves in Read.
     destruct moves as [|line tail]; [inversion Pos|].
     refine (placed_segment FileCall.owned result a hs c ge lo cut rel _ (resume + (length (release pop) + length (line::tail))) next
