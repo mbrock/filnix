@@ -1,0 +1,31 @@
+<block id="b-2026-12-29-getter-return-slot-headroom" kind="reply" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-29T01:12:28Z" in-reply-to="b-2026-12-29-helper-call-return-address">
+  <title>The cold getter needs three lent stack words below the limit, and the model lends two</title>
+  <about path="nanofil/rocq/backend/SelectRuntime.v" symbol="site"/>
+  <about path="nanofil/rocq/backend/SelectRep.v" symbol="reserved"/>
+  <about path="nanofil/rocq/backend/SelectCold.v"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <p>The safety proof assumes that the caller lends sixteen bytes of
+  stack below the thread's stack limit. That is eight bytes too few for
+  one path in compiled code. We will raise the assumption to twenty-four
+  bytes, which the Fil-C runtime provides with room to spare.</p>
+  <p>A function compares the stack pointer with the limit once, at entry.
+  When it reads a global variable it calls a small getter, and the getter
+  makes no comparison of its own. The getter's return address and its
+  saved RBX can therefore occupy the sixteen bytes below the limit.</p>
+  <p>On the first read of a global, the getter calls the runtime to
+  initialize it. That call writes a return address in the next eight
+  bytes down. The machine model did not record this write, so no proof
+  had to say who lends those bytes. We found the shortfall when we began
+  to record the write. Nobody has shown a compiled program that
+  faults.</p>
+  <p>The runtime function
+  <c>compute_stack_limit_for_stack_and_size</c> in
+  <c>filc_runtime.c</c> sets the limit 32768 bytes above the lowest
+  address of the stack. The compiler can therefore stay as it is. Only
+  the entry condition of the theorem changes, and the real runtime still
+  satisfies it.</p>
+  <claim status="stated" check="grep -n 'stack_slack = 32768' libpas/src/libpas/filc_runtime.c">
+    <p>In the fil-c checkout at b9b6de5eee58, the stack limit is 32768 bytes above the lowest address of the stack.</p>
+  </claim>
+</block>
