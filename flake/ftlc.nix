@@ -7,7 +7,10 @@ import nixpkgs {
     system = "x86_64-linux";
     isStatic = true;
   };
-  crossOverlays = [ (final: prev: { ftlc = final.stdenv.cc.cc; }) ];
+  crossOverlays = [
+    (final: prev: { ftlc = final.stdenv.cc.cc; })
+    (import ../ftlc-ports)
+  ];
   config.replaceCrossStdenv =
     { buildPackages, baseStdenv }:
     baseStdenv.override {

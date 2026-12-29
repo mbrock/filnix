@@ -1,0 +1,17 @@
+--- a/Makefile.in
++++ b/Makefile.in
+@@ -387,5 +387,3 @@
+ @GL_COND_OBJ_FREE_TRUE@am__objects_6 = lib/libhello_a-free.$(OBJEXT)
+-@GL_COND_OBJ_FSETERR_TRUE@am__objects_7 =  \
+-@GL_COND_OBJ_FSETERR_TRUE@	lib/libhello_a-fseterr.$(OBJEXT)
+ @GL_COND_OBJ_FSTAT_TRUE@am__objects_8 =  \
+ @GL_COND_OBJ_FSTAT_TRUE@	lib/libhello_a-fstat.$(OBJEXT)
+--- a/src/hello.c
++++ b/src/hello.c
+@@ -160,5 +160,5 @@
+   len = mbsrtowcs (mb_greeting, &greeting_msg, len, &mbstate);
+   if (len == (size_t) -1)
+-    error (EXIT_FAILURE, errno, _("conversion to a multibyte string failed"));
++    error (EXIT_FAILURE, errno, "%s", _("conversion to a multibyte string failed"));
+
+   /* Print greeting message and exit. */
