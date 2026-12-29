@@ -18,7 +18,7 @@ From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCoun
   SelectTyped SelectBranch SelectGoto SelectPhi SelectLoadForm SelectLoad SelectStoreForm SelectStore SelectSpan SelectUnsigned SelectRestore SelectFence SelectUnreachable.
 From Backend Require SelectRoutes SelectFused SelectPair EmitOps Amd64EmitFusion SelectReport Amd64EmitListing.
 From Backend Require SelectPollStep SelectPollRun SelectRetained.
-From Backend Require SelectPointerForm SelectPointerLoad.
+From Backend Require SelectPointerForm SelectPointerLoad SelectConstPhi.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect.
 From Backend Require LocatedRestrictions LocatedReuse.
 Import ListNotations.
@@ -265,7 +265,7 @@ Definition fam_call md x := match action x with
   | _ => false end.
 
 Definition family (md : Syntax.module) x := fam_entry x || fam_return x || fam_flight x || SelectAdjust.fam_adjust x ||
-  fam_copy x || fam_jump x || fam_branch x || fam_phi x ||
+  fam_copy x || fam_jump x || fam_branch x || fam_phi x || SelectConstPhi.fam_const_phi x ||
   SelectCompare.fam_compare x || SelectExtend.fam_extend x || SelectArith.fam_add x || SelectALU.fam_alu x ||
   SelectCount.fam_shift x || SelectMemoryALU.fam_spill x || SelectThree.fam_three x || SelectStaged.fam_staged x || SelectShortcut.fam_shortcut x || SelectDivide.fam_divide x ||
   SelectFloat.fam_float x || SelectTruncate.fam_truncate x || SelectSpan.fam_span x ||
@@ -1973,6 +1973,8 @@ Proof.
     + exact (jump_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
     + exact (branch_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
     + exact (phi_run Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
+    + exact (SelectConstPhi.run_const_phi w md os a ge hs jump_start goto_local Valid Plain Keep
+        (environment_base _ _ _ Env) Unique Built x c l pc u H Site Cut Machine Inv).
     + exact (SelectCompare.run_compare w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectExtend.run_extend w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectArith.run_add w md os a ge hs Valid Plain Keep Built Typed x c l pc u H Site Cut Machine Inv).
