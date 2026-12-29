@@ -86,3 +86,18 @@ Example two_widths : let md := [IFunc ir_fn{ "export" "low"(P %"p") -> (RClass S
 } }] in valid md = Some true /\ forallb (family md) (items md) = true /\
   existsb SelectLoadForm.fam_load (items md) = true /\ existsb fam_forward (items md) = true.
 Proof. vm_compute. repeat split. Qed.
+
+(** Five integers occupy the registers that survive a [[poll]]. The
+    check must read the address from the frame before the load can
+    use it, even though the arithmetic later frees those registers. *)
+Example spilled_base : let md := [IFunc ir_fn{ "export" "read"(L %"a", L %"b", L %"c", L %"d", L %"e", P %"p") -> (RClass L) {
+  @"entry": => goto poll "read";
+  @"read": %"q" : A = (Check 0 8 Read 1) %"p";
+    %"x" : L = (RawLoad LdL 0) %"q";
+    %"ab" : L = Add %"a", %"b"; %"cd" : L = Add %"c", %"d";
+    %"ex" : L = Add %"e", %"x"; %"sum" : L = Add %"ab", %"cd";
+    %"v" : L = Add %"sum", %"ex" => ret %"v"
+} }] in valid md = Some true /\ forallb (family md) (items md) = true /\
+  existsb (fun x => SelectLoadForm.fam_load x &&
+    match nm_find (TAtom "p") (rc_reg (context x)) with None => true | _ => false end) (items md) = true.
+Proof. vm_compute. repeat split. Qed.

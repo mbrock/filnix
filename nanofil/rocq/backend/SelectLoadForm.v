@@ -30,11 +30,19 @@ Definition access_offset_ok x delta := match delta with
       match nm_find name (rc_reg (context x)) with Some _ => true | None => false end
   | Some (Global _) => false end.
 
+(** A plain load can fetch its address from a frame slot. A folded
+    addition still needs a register for the base so that the processor
+    can compute the address in one instruction. *)
+Definition base_ok rc p (delta : option value) := match delta with
+  | None => SelectLet.has_location rc p
+  | Some _ => match nm_find p (rc_reg rc) with Some _ => true | None => false end
+  end.
+
 Definition load_ok x p ptr delta n r al d k t :=
   let rc := context x in
-  match SelectLoadLine.scalar_load t k, nm_find p (rc_reg rc), SelectLet.has_location rc d,
+  match SelectLoadLine.scalar_load t k, base_ok rc p delta, SelectLet.has_location rc d,
     slot (rc_cx rc) (KLower (KTmp p)), access_offset_ok x delta with
-  | Some z, Some _, true, Some _, true =>
+  | Some z, true, true, Some _, true =>
     SelectPanic.link_ok rc && has_kind x n r al && (operand_size z <=? n) &&
     temp x p P && kept x p && temp x d k && kept x d &&
     match delta with Some _ => temp x ptr P && negb (kept x ptr) | None => name_eqb p ptr end

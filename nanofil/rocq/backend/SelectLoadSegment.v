@@ -17,7 +17,7 @@ Import ListNotations.
 Local Open Scope Z_scope.
 
 Theorem load_segment {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c entry
-    st locals cs b leading gap locs trailing rest j m fuel u p src off delta amount cap n rights al pc
+    st locals cs b leading gap locs trailing rest j m fuel u p v off delta amount cap n rights al pc
     ptr q d t k z K ro arrays side prior :
   let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
   let pm := lo_place lo f in let cut := cuts os md in
@@ -36,9 +36,10 @@ Theorem load_segment {functions : FileCall.table} os md x {rt} (a : addresses rt
   prepared_insts leading = [] -> prepared_insts gap = [] -> prepared_insts locs = [] -> prepared_insts trailing = [] ->
   folded pm p ptr delta -> In (q,A) (pm_temps pm) -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
   pm_home pm q = HGhost q false -> supported_check n al -> operand_size z <= n ->
-  nm_find p (rc_reg rc) = Some src -> offset_at rc u delta amount -> offset_value ge (view pm st) delta amount ->
+  moves a c lo first u (address_lines rc p delta) (set_reg S64 RAX (raw_address v amount) u) ->
+  raw_address v 0 = v -> offset_value ge (view pm st) delta amount ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry m u off S64 Read ->
-  lookup p (view pm st) = Some (WPtr (mkPtr (get_reg S64 (home_register src) u) cap)) ->
+  lookup p (view pm st) = Some (WPtr (mkPtr v cap)) ->
   st (pm_lower pm p) = CCap cap -> lower_on K m ro u (SelectRuntime.word_at u (get_reg S64 RBP u-off)) cap ->
   linked_lower rt ro (SelectRuntime.word_at u (get_reg S64 RBP u-off)) cap ->
   reuse_at w md ge c (cursor f st locals cs b ins j m fuel) side prior ->
@@ -51,20 +52,17 @@ Theorem load_segment {functions : FileCall.table} os md x {rt} (a : addresses rt
     run (cut (pc + length lines)%nat) next (pc + length lines)%nat v) -> run false first pc u.
 Proof.
   intros f pl rc lo pm cut raw check ins first run tail lines Built Labels X Frame Kind Plan Ctx Width Dest
-    Member Unique Lead Gap Skip Trail Fold Q U Ghost N Size Src Index Offset Slot Access Input Lower Root Link
+    Member Unique Lead Gap Skip Trail Fold Q U Ghost N Size Move Fits Offset Slot Access Input Lower Root Link
     Earlier H Rep Report Here Inside Exit.
   set (l := cursor f st locals cs b ins j m fuel).
   assert (Start : lreachable ge lo first l) by now apply skip_locations.
   assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
-  set (v := get_reg S64 (home_register src) u).
-  assert (Fits : raw_address v 0 = v) by (unfold raw_address; rewrite Z.add_0_r; apply Z.mod_small, get_reg_range).
   pose proof (access_path ge md f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
     side n rights al prior w c K ro arrays u _ Earlier (retained_heap _ _ _ _ _ _ _ _ H) Root
     Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory) as [Half Path].
   destruct (load_decode rc d t k z _ Width eq_refl) as (line & op & Lines & _). fold tail in Lines.
   refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p v off delta amount cap side n rights al pc tail
-    Built Labels X Frame Kind Report H Root Link
-    (address_move a c lo first rc u p src delta amount Src Index) Slot Access Start Half N _ Here Inside _ _).
+    Built Labels X Frame Kind Report H Root Link Move Slot Access Start Half N _ Here Inside _ _).
   - now rewrite Lines.
   - intros why Fail. exact (Path _ Fail).
   - intros i t' Pass Placed End Bytes Map Addr _ Keep _.

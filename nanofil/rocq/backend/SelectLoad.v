@@ -3,7 +3,7 @@
     checks it. We then follow the code until it reports an error or
     puts the value in its register or frame slot. *)
 
-From Stdlib Require Import List ZArith Bool Relations Lia.
+From Stdlib Require Import String List ZArith Bool Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
 From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard
@@ -15,6 +15,8 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectLoadSegment SelectLet SelectCompare SelectFootprint SelectInv.
 From Backend Require LocatedCuts LocatedFrameDemand SelectPollPath.
 Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
 Lemma load_destination sy x pm c entry m u d :
@@ -59,6 +61,44 @@ Proof.
   destruct (st (HReg src)) as [[x| |]| |]; try discriminate.
   destruct (st (HSlot off)) as [| |cap]; try discriminate. injection Read as <-.
   exists cap. rewrite (Addr : get_reg S64 (home_register src) u = x). auto.
+Qed.
+
+(** When the register allocator spills a pointer, the processor reads
+    its address and its [[lower]] from separate slots. We justify the
+    address read here, before the check reads the lower. *)
+Lemma read_base {rt code} (a : addresses rt code) c lo x pm s st u p off delta amount :
+  let rc := context x in
+  pm = allocated_placement (fn x) (lowered x) rc -> kept x p = true -> base_ok rc p delta = true ->
+  In (p,P) (pm_temps pm) -> pm_lower pm p = HSlot off -> body pm rc s st u ->
+  (exists v, lookup p (view pm st) = Some v /\ read_temp pm st p P = Some v /\ word_at_class P v = Some v) ->
+  offset_at rc u delta amount -> within c s -> (forall d, pm_home pm p = HSlot d -> slot_ok rc s u d) ->
+  exists addr cap, lookup p (view pm st) = Some (WPtr (mkPtr addr cap)) /\
+    st (pm_lower pm p) = CCap cap /\ read_temp pm st p P = Some (WPtr (mkPtr addr cap)) /\
+    raw_address addr 0 = addr /\ forall l, moves a c lo l u (address_lines rc p delta)
+      (set_reg S64 RAX (raw_address addr amount) u).
+Proof.
+  intros rc Pm Kept Base Member Lower Body Operand Index Bounds Slots.
+  pose proof (f_equal (fun q => pm_home q p) Pm) as Home.
+  cbn [allocated_placement pm_home] in Home. unfold temp_home,key_pm_loc in Home.
+  unfold kept in Kept. rewrite Kept in Home. destruct (nm_find p (rc_reg rc)) as [r|] eqn:Reg.
+  - destruct (read_pointer _ _ _ _ _ _ _ _ Member Home Lower Body Operand) as (cap & Lookup & Cell & Bits).
+    eexists _,cap. split; [exact Lookup|]. split; [exact Cell|]. split; [exact Bits|]. split.
+    + unfold raw_address. rewrite Z.add_0_r. apply Z.mod_small,get_reg_range.
+    + intro l. now apply (address_move a c lo l rc u p r).
+  - unfold base_ok,has_location in Base. rewrite Reg in Base. destruct delta; [discriminate|].
+    destruct (slot (rc_cx rc) (KTmp p)) as [d|] eqn:Slot; [|discriminate].
+    change (pm_home pm p = HSlot d) in Home.
+    destruct Operand as (v & Lookup & Read & _). pose proof Read as Bits.
+    destruct Body as [Homes [BP _]]. destruct (Homes p P (HSlot d) Member (or_introl (eq_sym Home))) as (_ & _ & _ & Enc).
+    unfold read_temp in Read. rewrite Home,Lower in Read. rewrite Lower.
+    destruct (st (HSlot d)) as [[z| |]| |]; try discriminate.
+    destruct (st (HSlot off)) as [| |cap]; try discriminate. injection Read as <-.
+    change (contents s u d = z) in Enc. subst z. exists (contents s u d),cap.
+    split; [exact Lookup|]. split; [reflexivity|]. split; [exact Bits|]. split.
+    + unfold raw_address. rewrite Z.add_0_r. apply Z.mod_small,read_at_range.
+    + intro l. change (amount = 0) in Index. subst amount. cbn [address_lines rload class_half].
+      rewrite Reg. unfold with_slot,raw_address. rewrite Slot,Z.add_0_r.
+      exact (reload a c lo l s Bounds rc u d false "rax" "eax" RAX (Slots d Home) BP eq_refl eq_refl).
 Qed.
 
 (** A load can overwrite the index register too. We read the offset
@@ -152,7 +192,7 @@ Proof.
     rewrite Eq in Interior,End,Placed.
     unfold load_ok in Good. cbn zeta in Good.
     destruct (SelectLoadLine.scalar_load t k) as [z|] eqn:Width; [|discriminate].
-    destruct (nm_find p _) as [src|] eqn:Reg; [|discriminate].
+    destruct (base_ok (context x) p delta) eqn:Base; [|discriminate].
     destruct (has_location (context x) d) eqn:Dst; [|discriminate].
     destruct (slot _ _) as [slotP|] eqn:Slot; [|discriminate].
     destruct (access_offset_ok x delta) eqn:Index; [|discriminate].
@@ -162,10 +202,9 @@ Proof.
     assert (Pm : pm = allocated_placement (fn x) (lowered x) (context x)).
     { unfold pm,lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
     assert (Inventory : pm_temps pm = function_temps (fn x)) by now rewrite Pm.
-    assert (Home : pm_home pm p = HReg src /\ pm_lower pm p = HSlot slotP).
-    { rewrite Pm. cbn [allocated_placement pm_home pm_lower]. unfold temp_home,lower_home, key_pm_loc.
-      unfold kept in PH. now rewrite PH,Reg,Slot. }
-    destruct Home as [HP LP].
+    assert (LP : pm_lower pm p = HSlot slotP).
+    { rewrite Pm. cbn [allocated_placement pm_lower]. unfold lower_home,key_pm_loc.
+      unfold kept in PH. now rewrite PH,Slot. }
     assert (Ghost : pm_home pm q = HGhost q false).
     { rewrite Pm. cbn [allocated_placement pm_home]. unfold temp_home. destruct (has_home _ _ _) eqn:H; [|reflexivity].
       exfalso. exact (LocatedFrameDemand.proof_absent _ (lowered x) _ _ Unique H (or_introl eq_refl) Q). }
@@ -186,10 +225,13 @@ Proof.
     { pose proof Rep as (pl & rc & Plan' & Ctx' & Body).
       cbn [lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
       rewrite Ctx in Ctx'. injection Ctx' as <-. exact Body. }
-    destruct (read_pointer pm _ _ st u p src slotP PI HP LP Body Operand) as (cap & Input & Lower & Bits).
     destruct (read_offset ge x pm st entry u delta Pm Body Index
       ltac:(intros name IsIndex; subst delta; exact (Typed _ _ Ready Reach name L (or_intror (or_introl eq_refl)))))
       as (amount & AtIndex & Offset).
+    destruct (read_base a c lo x pm entry st u p slotP delta amount Pm PH Base PI LP Body Operand AtIndex Bounds)
+      as (addr & cap & Input & Lower & Bits & Fits & Move).
+    { intros ofs Place. eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P ofs Plan Ctx);
+        cbn [lc_frame lf_fn]; rewrite <- Pm; [exact PI|now left]. }
     assert (Access : slot_access (context x) c entry m u slotP S64 Read).
     { apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ p P slotP Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact PI|now right]. }
@@ -207,10 +249,10 @@ Proof.
       apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ d k ofs Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
     refine (load_segment os md x a hs ge (rep os md (inv w md os a ge)) w c entry st locals cs (b_label b)
-      lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta amount cap n rights al (start os x)
+      lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p addr slotP delta amount cap n rights al (start os x)
       ptr q d t k z K ro arrays side prior Built Labels X Frame Kind Plan Ctx Width HD DI (fun j => U _ _ j DI)
       Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span
-      Reg AtIndex Offset Slot Access Input Lower Root Link (conj Count (fun _ => conj Program (conj Ready
+      (Move _) Fits Offset Slot Access Input Lower Root Link (conj Count (fun _ => conj Program (conj Ready
         (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip)))))
       H Rep (report_at w md os a c entry _ u K m ro (lc_frame cur) p _ slotP _ _ _ _
         Ready Active Plan Ctx Body Current PI Use Bits LP)
