@@ -17,7 +17,7 @@ From Backend Require Amd64NativeReuseSetup.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem pointer_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c entry
+Theorem pointer_segment {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c entry
     st locals cs b leading gap locs trailing rest j m fuel u p src off delta amount cap pc
     ptr q d r dest index K ro arrays :
   let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
@@ -27,7 +27,7 @@ Theorem pointer_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge 
   let ins := prefix_code p ptr delta gap (check :: locs ++ raw :: trailing ++ rest) in
   let first := cursor f st locals cs b (leading ++ ins) j m fuel in
   let l := cursor f st locals cs b ins j m fuel in
-  let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   let reads := flat_map (pointer_load_effect (rc_cx rc) b index) [AuxRead;LowerResolve;AddressRead] in
   let tail := reads ++ rflight_store rc d in let lines := checked_lines rc p delta None 8 Read 8 tail in
   let base := read_at S64 (bytes u) (get_reg S64 RBP u - off) in

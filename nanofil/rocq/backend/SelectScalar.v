@@ -147,13 +147,13 @@ Qed.
 (** The reporter receives the address and the lower in different
     registers from the check. Replaying the check on these words
     must recover the same trap reason that the IR reported. *)
-Lemma reported_failure w md c l v K ro arrays lw cap a n r al why u :
+Lemma reported_failure {functions : FileCall.table} w md c l v K ro arrays lw cap a n r al why u :
   retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v lw cap ->
   supported_check n al ->
   access_res (lc_mem l) a cap n r al = Some (RTrap why) ->
   mapped u = mapped v -> bytes u = bytes v ->
   get_reg S64 RDI u = a -> get_reg S64 RSI u = lw ->
-  FileCall.result c AccessFailure u (Semantics.Trap why) (lc_mem l).
+  (FileCall.result functions) c AccessFailure u (Semantics.Trap why) (lc_mem l).
 Proof.
   intros H Root Check Trap Map Bytes Address Lower.
   exists K,ro,arrays. split.

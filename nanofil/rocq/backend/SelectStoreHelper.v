@@ -59,11 +59,11 @@ Qed.
 (** Both allocation and pointer stores can trigger collection. We trace
     the current frame before the call and recover its slots on return.
     Each helper supplies its own proof about the heap it returns. *)
-Theorem framed_call {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
+Theorem framed_call {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
     w md K ro arrays s f original st locals cs b ins j m fuel pl rc name :
   let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let l := at_inst f original locals cs b ins j m fuel in let curr := at_inst f st locals cs b ins j m fuel in
-  let run := segment FileCall.owned FileCall.result a hs ge (layout_of md) (cuts os md) rep c in
+  let run := segment FileCall.owned (FileCall.result functions) a hs ge (layout_of md) (cuts os md) rep c in
   validated md -> plain_module md -> no_dropped_reads md -> compiles_to_amd64 md (output_lines os) ->
   honest w rt -> SelectRuntime.ready w md c -> returns_outside a c ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
@@ -120,11 +120,11 @@ Qed.
 (** The first helper returns the new address in RAX. The second
     leaves the address in the frame slot where the processor saved it.
     We retain the destination across both calls by tracing its lower. *)
-Theorem store_call {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
+Theorem store_call {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
     w md K ro arrays s f original st locals cs b ins j m fuel pl rc name base obj :
   let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let l := at_inst f original locals cs b ins j m fuel in let curr := at_inst f st locals cs b ins j m fuel in
-  let run := segment FileCall.owned FileCall.result a hs ge (layout_of md) (cuts os md) rep c in
+  let run := segment FileCall.owned (FileCall.result functions) a hs ge (layout_of md) (cuts os md) rep c in
   validated md -> plain_module md -> no_dropped_reads md -> compiles_to_amd64 md (output_lines os) ->
   honest w rt -> SelectRuntime.ready w md c -> returns_outside a c ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->

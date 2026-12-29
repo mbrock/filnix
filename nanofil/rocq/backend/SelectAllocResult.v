@@ -84,12 +84,12 @@ Qed.
 
 (** The first two instructions turn the header into a pair of equal
     payload addresses. The next two put the pair in its final homes. *)
-Theorem alloc_moves w md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st
+Theorem alloc_moves {functions : FileCall.table} w md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st
     locals cs b lead locs rest j m fuel t d al n r off pc :
   let lo := layout_of md in let pm := lo_place lo f in let base := get_reg S64 RAX t + 16 in
   let q := heap_req 8 (wrap S64 n) in let mem' := allocated m q base in
   let body_ir := lead ++ Let d P (Alloc al) [Const n] :: locs ++ rest in let l := cursor f st locals cs b body_ir j m fuel in
-  let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   program_ok md ge -> SelectRuntime.ready w md c -> reached md ge c l -> LocatedReplay.replay md ge c l ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   nm_find d (rc_reg rc) = Some r -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some off ->

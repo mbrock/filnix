@@ -166,7 +166,8 @@ Definition checked_moves ms lines := independent ms && forallb move_ok lines && 
 Section Moves.
 Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (ge : genv) (lo : layout)
   (cut : nat -> bool) (inv : function_call -> lconfig -> nat -> machine -> Prop) (c : function_call) (l : lconfig).
-Let run := segment FileCall.owned FileCall.result a hs ge lo cut inv c false l.
+Context {functions : FileCall.table}.
+Let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut inv c false l.
 
 Lemma move_lines lines pc u s last : forallb move_ok lines = true -> placed_at code pc lines ->
   (forall j, (pc < j <= pc + List.length lines)%nat -> cut j = false) ->

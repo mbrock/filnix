@@ -13,14 +13,14 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem store_payload md {rt code} (a : addresses rt code) hs ge cut rep c f rc st last locals cs b ins
+Theorem store_payload {functions : FileCall.table} md {rt code} (a : addresses rt code) hs ge cut rep c f rc st last locals cs b ins
     locs rest j m fuel u v K ro arrays lw cap p raw n al q base off d w k z pc s links :
   let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b ins j m fuel in
   let op := RawStore w off d (Tmp q) in
   let before := cursor f last locals cs b (op :: locs ++ rest) j m fuel in
   let x := get_reg S64 RAX v in
-  let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   let endpc := (pc + length (rraw_store rc w d))%nat in
   integer_store_size w = Some z -> Semantics.width_value_class w = Some k -> store_operand pm rc k d ->
   chain md (call_machine c) cs s u links -> body pm rc s st u -> rc_framed rc = true -> exit_area rc s u ->
@@ -53,7 +53,7 @@ Proof.
   set (post := fun (dst : option target) next t => dst = None /\ run (cut endpc) next endpc t).
   assert (Start : match rraw_store rc w d with [] => cut pc | _ => false end = false)
     by (destruct (rraw_store rc w d); congruence).
-  rewrite <- Start. refine (placed_continuation FileCall.owned FileCall.result a hs c ge lo cut rep post endpc l
+  rewrite <- Start. refine (placed_continuation FileCall.owned (FileCall.result functions) a hs c ge lo cut rep post endpc l
     _ _ pc l v (rt_refl _ _ _) Here eq_refl Inside _).
   - intros dst next t i _ [-> Continue] Target. cbn [destination] in Target. now subst i.
   - refine (trace_fragment a c lo l ge pc _ v _ post Nonempty Trace _).

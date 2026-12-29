@@ -134,6 +134,12 @@ Definition owned (s : machine) (m : mem) (p n : Z) (r : rights) :=
     ((r = Read /\ b - 16 <= p /\ p + n <= b) \/
      (arrays_of s b <> 0 /\ arrays_of s b <= p /\ p+n <= arrays_of s b + (r_end obj-b))).
 
+(** This temporary relation lets a callee return a function pointer
+    while heap shadows still carry only data pointers. The heap proof
+    will use [lower_on] for both and remove this definition. *)
+Definition returned_lower K m ro v lw cap := lower_on K m ro v lw cap \/
+  exists n, cap = Fn n /\ function_header v lw.
+
 (** The reporter receives the address and lower in RDI and RSI.
     Its descriptor supplies the width, rights and alignment. The
     current stop does not expose the descriptor's contents, so the
@@ -143,7 +149,7 @@ Definition result (why : procedure_exit) (v : machine) (o : outcome) (m : mem) :
   match why, o with
   | Returned _, Ret (WInt x) => get_reg S64 RAX v = 0 /\ get_reg S64 RDX v = x
   | Returned _, Ret (WPtr p) => get_reg S64 RAX v = 0 /\ get_reg S64 RDX v = ptr_addr p /\
-      lower_on K m ro v (get_reg S64 RCX v) (ptr_cap p)
+      returned_lower K m ro v (get_reg S64 RCX v) (ptr_cap p)
   | Returned _, RetVoid => get_reg S64 RAX v = 0
   | AccessFailure, Semantics.Trap reason =>
       exists c n r al, lower_on K m ro v (get_reg S64 RSI v) c /\
@@ -189,10 +195,14 @@ Definition owned c m v p n (r : rights) :=
     (exists K ro arrays, heap_on K m ro arrays v /\ K b) /\
     arrays_of v b <> 0 /\ arrays_of v b <= p /\ p+n <= arrays_of v b + (r_end obj-b).
 
+Definition table := name -> option Z.
+
 (** A normal return restores the caller's registers and frame link.
+    When the callee returns a function pointer, RCX must name the
+    function that the IR returned. Another valid header will not do.
     An access reporter never returns. The IR has no stack overflow
     outcome, so the machine may stop at the entry check. *)
-Definition result c why v o m :=
+Definition result (T : table) c why v o m :=
   let s := call_machine c in
   match why with
   | StackOverflow => True
@@ -201,7 +211,10 @@ Definition result c why v o m :=
       target = read_at S64 (bytes s) (stack s) /\ stack v = wrap S64 (stack s + 8) /\
       get_reg S64 RBP v = get_reg S64 RBP s /\
       (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) /\
-      read_at S64 (bytes v) (tls s + 16) = read_at S64 (bytes s) (tls s + 16)
+      read_at S64 (bytes v) (tls s + 16) = read_at S64 (bytes s) (tls s + 16) /\
+      match o with
+      | Ret (WPtr p) => match ptr_cap p with Fn n => T n = Some (get_reg S64 RCX v) | _ => True end
+      | _ => True end
   end.
 
 End FileCall.

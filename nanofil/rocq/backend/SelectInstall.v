@@ -168,10 +168,10 @@ Proof.
   now intros [= -> ->].
 Qed.
 
-Lemma shim_correct {code} (a : addresses rt code) ge lo l w bound lines rs last pc u :
+Lemma shim_correct {functions : FileCall.table} {code} (a : addresses rt code) ge lo l w bound lines rs last pc u :
   s = initial w -> caller bound w -> stack_depth bound = depth rc + 8 + 16 -> stack_inputs (call_function c) w ->
   before_setup rs u -> shim_regs (call_function c) rs lines = Some last ->
-  fragment a c ge lo (fun dst next v => dst = None /\ next = l /\ before_setup last v) lines pc l u.
+  fragment (FileCall.result functions) a c ge lo (fun dst next v => dst = None /\ next = l /\ before_setup last v) lines pc l u.
 Proof.
   clear Depth Range. intros Init Call Size Stack. revert rs pc u. induction lines as [|line tail IH]; intros rs pc u Before Test.
   - injection Test as ->. split; [reflexivity|now split].

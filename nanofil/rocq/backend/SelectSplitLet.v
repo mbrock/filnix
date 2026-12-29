@@ -19,7 +19,7 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 Let cut := cuts os md.
-Let run := segment FileCall.owned FileCall.result a hs ge lo cut (rep os md (inv w md os a ge)).
+Let run := segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo cut (rep os md (inv w md os a ge)).
 
 Lemma run_split_let accept : validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some os ->

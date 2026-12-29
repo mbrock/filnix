@@ -295,10 +295,10 @@ Proof.
       [auto|destruct Lane as [<-|[<-|[<-|[<-|[]]]]]; reflexivity|intros; discriminate|reflexivity].
 Qed.
 
-Lemma run_packet ge post tail e R args xs zs : packed rc s u e R args xs zs ->
+Lemma run_packet {functions : FileCall.table} ge post tail e R args xs zs : packed rc s u e R args xs zs ->
   forall rs pc v, incl rs bank -> unchanged u v -> (List.length zs <= List.length rs)%nat ->
-  fragment a c ge lo post tail (pc + List.length zs)%nat l (place rs zs v) ->
-  fragment a c ge lo post (loads rc (Abi.fast_args args) rs ++ tail) pc l v.
+  fragment (FileCall.result functions) a c ge lo post tail (pc + List.length zs)%nat l (place rs zs v) ->
+  fragment (FileCall.result functions) a c ge lo post (loads rc (Abi.fast_args args) rs ++ tail) pc l v.
 Proof.
   intro Given. induction Given; intros rs pc v Sub Same Fits Done.
   - destruct rs; cbn [List.length] in Done; now rewrite Nat.add_0_r in Done.

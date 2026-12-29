@@ -25,10 +25,11 @@ Lemma poll_lines rc p tag l : redge_moves rc p (Poll l) tag =
   redge_moves rc p (To l) tag ++ rpollcheck (rc_cx rc) p tag.
 Proof. unfold redge_moves. cbn [edge_label]. now rewrite app_nil_r. Qed.
 
+Context {functions : FileCall.table}.
 Definition interval rc p tag l j c inv pc :=
   let cx := rc_cx rc in let moves := redge_moves rc p (To l) tag in let lines := rpollcheck cx p tag in
   let test := pc + List.length moves in let last := test + List.length lines in
-  let run := segment FileCall.owned FileCall.result a hs ge (layout_of md) (cuts os md) inv c in
+  let run := segment FileCall.owned (FileCall.result functions) a hs ge (layout_of md) (cuts os md) inv c in
   placed_at (output_lines os) pc moves /\ placed_at (output_lines os) test lines /\
   (forall k, pc < k < last -> cuts os md k = false) /\
   label_pc (output_lines os) (local_label cx p tag "poll"%string) = Some last /\

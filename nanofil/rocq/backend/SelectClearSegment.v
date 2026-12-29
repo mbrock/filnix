@@ -25,7 +25,7 @@ Proof.
   cbn [rpointer_store_effect]. rewrite !length_app,thread_length. reflexivity.
 Qed.
 
-Theorem clear_segment w md os {rt} (a : addresses rt (output_lines os)) hs ge rep x c s st locals cs b lead locs
+Theorem clear_segment {functions : FileCall.table} w md os {rt} (a : addresses rt (output_lines os)) hs ge rep x c s st locals cs b lead locs
     trail rest j m fuel u K ro arrays p src d aux cap q n block index pc :
   let f := fn x in let rc := context x in let lo := layout_of md in let pm := lo_place lo f in
   let raw := RawStorePointer 0 (Const n) (Tmp q) Validate.store_effects in
@@ -35,7 +35,7 @@ Theorem clear_segment w md os {rt} (a : addresses rt (output_lines os)) hs ge re
   let addr := get_reg S64 (home_register src) u in let base := read_at S64 (bytes u) (get_reg S64 RBP u - d) in
   let tail := helper_lines rc block index n p ++ clear_lines rc block index n p in
   let lines := checked_lines rc p None None 8 Write 8 tail in let endpc := (pc + length lines)%nat in
-  let cut := cuts os md in let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+  let cut := cuts os md in let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   program_ok md ge -> SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> In x (items md) -> In (IFunc f) md ->
   SelectRuntime.ready w md c -> returns_outside a c -> reached md ge c l -> amd64_reaches a c pc u ->

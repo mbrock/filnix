@@ -120,7 +120,8 @@ Section Cold.
 Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (ge : genv) (lo : layout)
   (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop)
   (c : function_call) (l : lconfig).
-Let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c.
+Context {functions : FileCall.table}.
+Let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c.
 
 Local Lemma cache_load d off dst pc op suf args u p :
   let line := Ins op suf args in let t := set_reg S64 dst (word_at u p) u in
@@ -516,7 +517,8 @@ Section Initialize.
 Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (ge : genv) (lo : layout)
   (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop)
   (c : function_call) (l : lconfig) (w : world) (md : Syntax.module).
-Let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c.
+Context {functions : FileCall.table}.
+Let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c.
 Let s := call_machine c.
 Hypothesis Ready : SelectRuntime.ready w md c.
 Hypothesis H : honest w rt.
@@ -747,9 +749,9 @@ Proof.
   split; [lia|]. split; [lia|]. split; [|exact Traced]. intros p o Link. specialize (Chain p o Link). lia.
 Qed.
 
-Theorem cold_getter {rt code} (a : addresses rt code) hs ge lo cut rep c l w md K ro arrays n g flag align items pc u :
+Theorem cold_getter {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut rep c l w md K ro arrays n g flag align items pc u :
   let d := LocalData (name_text n) flag align items in let s := call_machine c in
-  let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   let rs := rev' (snd (payload_items items 0 [])) in let b := payload_base g in
   SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c ->
   data_cache w n = Some (g,flag) -> retained_on w md c l u K ro arrays -> entry_roots w c l K u -> miss u g ->

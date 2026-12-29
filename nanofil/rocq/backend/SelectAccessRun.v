@@ -20,13 +20,13 @@ Definition checked_lines rc p delta side n r al tail :=
   address_lines rc p delta ++ rlower_load rc (Tmp p) "rcx"%string ++
   guard_lines (rc_cx rc) side n r al ++ tail.
 
-Theorem checked_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
+Theorem checked_segment {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
     w c entry first l u K ro arrays p src off delta amount cap side n r al pc tail :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> rc_framed (context x) = true ->
   In (mkKind n (rights_write r) al) (access_check_kinds (pl_blocks (lowered x))) ->
   let rc := context x in let cut := cuts os md in
-  let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   let addr := raw_address (get_reg S64 (home_register src) u) amount in
   let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
   let lines := checked_lines rc p delta side n r al tail in

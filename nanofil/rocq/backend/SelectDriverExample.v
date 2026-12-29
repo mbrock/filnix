@@ -28,10 +28,10 @@ Lemma open_frame {rt code} (a : addresses rt code) hs ge lo cut rel c l next w n
   (forall j, (5 < j < 12)%nat -> cut j = false) -> cut 12%nat = true ->
   (forall u, opened SelectGate.rc (initial w) u ->
     rel c next 12%nat (set_bytes (write_at S64 (bytes u) (sp w - 16) (thread w)) u)) ->
-  segment FileCall.owned FileCall.result a hs ge lo cut rel c false l 5 (initial w).
+  segment FileCall.owned (FileCall.result (fun _ => None)) a hs ge lo cut rel c false l 5 (initial w).
 Proof.
   intros Initial Call Inputs Here Path Interior Cut End.
-  refine (placed_segment FileCall.owned FileCall.result a hs c ge lo cut rel
+  refine (placed_segment FileCall.owned (FileCall.result (fun _ => None)) a hs c ge lo cut rel
     (fun dst last v => dst = None /\ rel c last 12%nat v) 12 l _ (prefix name) 5 l (initial w)
     (rt_refl _ _ _) Here eq_refl Interior _).
   - intros dst last v j _ [-> R] E. change (j = 12%nat) in E. subst j. now split.
@@ -105,11 +105,11 @@ Inductive invariant : function_call -> lconfig -> machine -> Prop :=
 Lemma constant_step w u : returns_outside a (call w) -> caller (bounds spec) w ->
   (represents md (initial w) (returning (objects w)) u /\
       exists K ro arrays, private_heap (initial w) K (objects w) ro arrays u) -> backed (call w) u ->
-  segment FileCall.owned FileCall.result a hs ge lo (SelectDriver.cuts outputs md)
+  segment FileCall.owned (FileCall.result (fun _ => None)) a hs ge lo (SelectDriver.cuts outputs md)
     (SelectDriver.rep outputs md (fun c l _ => invariant c l)) (call w) false (returning (objects w)) 12 u.
 Proof.
   intros Ready Caller [State Heap] M.
-  refine (position_segment md (call w) rt hs ge lo outputs 0 f pl rc (entry (objects w)) _ 12 lines u
+  refine (position_segment (FileCall.result (fun _ => None)) md (call w) rt hs ge lo outputs 0 f pl rc (entry (objects w)) _ 12 lines u
     (fun _ _ => False) _ _ a (fun _ => True) listed (placed_return _) _ (enter ge _) M State _ _ I _ _).
   - discriminate.
   - refine (scalar_return md (call w) a ge lo rc f st (TAtom "start") (objects w) (-2) u (Const 2) 2 false []
@@ -128,7 +128,7 @@ Proof.
   - intros dst l v j _ [].
 Qed.
 
-Lemma gate_family : family_sound constants FileCall.ready FileCall.owned FileCall.result md outputs a hs ge
+Lemma gate_family : family_sound constants FileCall.ready FileCall.owned (FileCall.result (fun _ => None)) md outputs a hs ge
   (fun c l _ => invariant c l).
 Proof.
   constructor.
@@ -170,10 +170,10 @@ Lemma gate_selection program assembly rt (a : line_addresses rt assembly) hs ge 
   Gimso.validated program -> SelectGate.covered program -> compiles_to_amd64 program assembly ->
   environment_of program rt ge -> honest rt ->
   inhabited (SelectFile.selected (fun c => FileCall.ready program c /\ returns_outside a c)
-    FileCall.owned FileCall.result a hs ge (layout_of program)).
+    FileCall.owned (FileCall.result (fun _ => None)) a hs ge (layout_of program)).
 Proof.
   intros V Eq Built Env Honest. unfold SelectGate.covered in Eq. subst program.
-  refine (driver constants honest FileCall.ready FileCall.owned FileCall.result md _ assembly rt a hs ge V _ Built Env Honest).
+  refine (driver constants honest FileCall.ready FileCall.owned (FileCall.result (fun _ => None)) md _ assembly rt a hs ge V _ Built Env Honest).
   - intros os runtime addr choices env _ _ Done _ _ _. rewrite compiled in Done. injection Done as <-.
     eexists. apply gate_family.
   - destruct (covered_allocates md eq_refl) as [P R]. refine (conj P (conj R _)). vm_compute. reflexivity.
@@ -181,13 +181,13 @@ Qed.
 
 Theorem gate_safe : memory_safe honest FileCall.ready FileCall.owned md code.
 Proof.
-  exact (GIMSO SelectGate.covered honest FileCall.ready FileCall.owned FileCall.result
+  exact (GIMSO SelectGate.covered honest FileCall.ready FileCall.owned (FileCall.result (fun _ => None))
     covered_allocates gate_selection md code SelectGate.validated eq_refl builds).
 Qed.
 
-Theorem gate_outcomes : preserves_outcomes honest FileCall.ready FileCall.result md code.
+Theorem gate_outcomes : preserves_outcomes honest FileCall.ready (FileCall.result (fun _ => None)) md code.
 Proof.
-  exact (partial_correctness SelectGate.covered honest FileCall.ready FileCall.owned FileCall.result
+  exact (partial_correctness SelectGate.covered honest FileCall.ready FileCall.owned (FileCall.result (fun _ => None))
     covered_allocates gate_selection md code SelectGate.validated eq_refl builds).
 Qed.
 
@@ -249,7 +249,7 @@ Proof.
 Qed.
 
 Lemma loop_family {rt} (a : addresses rt (output_lines spin_outputs)) hs ge :
-  family_sound branches FileCall.ready FileCall.owned FileCall.result program spin_outputs a hs ge loop_inv.
+  family_sound branches FileCall.ready FileCall.owned (FileCall.result (fun _ => None)) program spin_outputs a hs ge loop_inv.
 Proof.
   constructor.
   - intros [name fn args m s] pc [[Member (i & w & Spec & Name & Mem & Machine & Call & _ & _ & Args)] _] _ At.
@@ -306,10 +306,10 @@ Proof.
   { intros m ->. split.
     - intros g [E|[]]. injection E as <-. reflexivity.
     - intros g p r bs b i [E|[]]. injection E as <-. intros _ _ _ [<-|[<-|[]]]; intros []. }
-  refine (GIMSO (fun m => m = program) honest FileCall.ready FileCall.owned FileCall.result
+  refine (GIMSO (fun m => m = program) honest FileCall.ready FileCall.owned (FileCall.result (fun _ => None))
     Alloc _ program assembly valid_spin eq_refl _).
   - intros m text rt a hs ge V -> Built Env Honest.
-    refine (driver branches honest FileCall.ready FileCall.owned FileCall.result program _ text rt a hs ge V _ Built Env Honest).
+    refine (driver branches honest FileCall.ready FileCall.owned (FileCall.result (fun _ => None)) program _ text rt a hs ge V _ Built Env Honest).
     + intros os runtime addr choices env _ _ Done _ _ _. rewrite loop_built in Done. injection Done as <-.
       eexists. apply loop_family.
     + destruct (Alloc program eq_refl) as [P R]. refine (conj P (conj R _)). vm_compute. reflexivity.

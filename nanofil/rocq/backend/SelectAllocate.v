@@ -51,11 +51,11 @@ End Grant.
 (** The allocator returns the header address. The compiler adds
     sixteen to reach the first payload byte. A new object starts
     writable and has no array of pointer bounds yet. *)
-Theorem allocate_call {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
+Theorem allocate_call {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
     w md K ro arrays s f st locals cs b ins j m fuel pl rc size :
   let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let l := at_inst f st locals cs b ins j m fuel in let q := heap_req 8 size in
-  let run := segment FileCall.owned FileCall.result a hs ge (layout_of md) (cuts os md) rep c in
+  let run := segment FileCall.owned (FileCall.result functions) a hs ge (layout_of md) (cuts os md) rep c in
   validated md -> plain_module md -> no_dropped_reads md -> compiles_to_amd64 md (output_lines os) ->
   honest w rt -> SelectRuntime.ready w md c -> returns_outside a c ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->

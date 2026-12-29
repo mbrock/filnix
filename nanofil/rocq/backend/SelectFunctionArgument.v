@@ -3,10 +3,11 @@
     the entry condition for [[gimso|GIMSO]] excludes a function
     [[capability]] even when the callee never uses the argument. *)
 
-From Stdlib Require Import List ZArith.
-From Nanofil Require Import Syntax Values Memory Semantics.
+From Stdlib Require Import List ZArith String.
+From Nanofil Require Import Term Syntax Values Memory Semantics.
+From Nanofil Require IRNotation.
 From Backend Require Import Gimso SelectDriver SelectFamilies SelectPair SelectRuntime
-  Amd64NativeHeap Amd64Checks.
+  Amd64NativeHeap Amd64Checks Amd64Machine Amd64Word Amd64Memory Amd64Procedure SelectRep SelectFootprint.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -34,3 +35,36 @@ Proof.
   simpl in Root. inversion Root. unfold object_cap in *.
   match goal with H : (if ?flag then _ else _) = Fn _ |- _ => destruct flag in H; discriminate end.
 Qed.
+
+(** The linker puts two function objects at different addresses. Both
+    have valid headers. The processor returns the second lower in RCX,
+    so changing just the IR function name must invalidate the result. *)
+Module FunctionReturn.
+Definition f := TAtom "f"%string.
+Definition g := TAtom "g"%string.
+Definition functions n := if name_eqb n f then Some 4096 else if name_eqb n g then Some 8192 else None.
+Definition header bytes b := write_at S64 (write_at S64 bytes (b-16) b) (b-8) (b + 131 * 2^48).
+Definition state sp := mkMachine (fun r => match r with RSP => sp | RCX => 8192 | RDX => 123 | _ => 0 end)
+  (fun _ => false) (header (header (fun _ => 0) 4096) 8192) (fun _ => true).
+Import IRNotation.
+Definition echo := ir_fn{ "export" "echo"(P %"x") -> (RClass P) { @"entry": => ret %"x" } }.
+Definition request := mkFunctionCall "echo"%string echo [WPtr (mkPtr 123 (Fn g))] ArenaEntry.m (state 256).
+Definition returns n := FileCall.result functions request (Returned 0) (state 264)
+  (Ret (WPtr (mkPtr 123 (Fn n)))) ArenaEntry.m.
+End FunctionReturn.
+Import FunctionReturn.
+
+Example same_lower : function_header (state 264) 4096 /\ returns g.
+Proof.
+  split; [vm_compute; repeat split; easy|].
+  split.
+  - exists (fun _ => False),(fun _ => false),(fun _ => 0). split.
+    + constructor; intros; contradiction.
+    + split; [reflexivity|]. split; [reflexivity|]. right. exists g. split; [reflexivity|].
+      vm_compute; repeat split; easy.
+  - split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
+    split; [intros r _; destruct r; reflexivity|]. split; reflexivity.
+Qed.
+
+Example different_lower : ~ returns f.
+Proof. intros (_ & _ & _ & _ & _ & _ & Pin). discriminate Pin. Qed.

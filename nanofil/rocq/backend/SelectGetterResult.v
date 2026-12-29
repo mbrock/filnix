@@ -45,11 +45,11 @@ Qed.
 
 (** The getter returns the lower bound in RDX. The ordinary pointer
     moves expect it in RCX, so the caller copies it there first. *)
-Theorem getter_moves md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st
+Theorem getter_moves {functions : FileCall.table} md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st
     locals cs b lead locs rest j m fuel t d n r off pc x cap :
   let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b (lead ++ Let d P Copy [Global n] :: locs ++ rest) j m fuel in
-  let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   nm_find d (rc_reg rc) = Some r -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some off ->
   In (d,P) (pm_temps pm) -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->

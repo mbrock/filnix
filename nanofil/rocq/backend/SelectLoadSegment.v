@@ -16,7 +16,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem load_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c entry
+Theorem load_segment {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c entry
     st locals cs b leading gap locs trailing rest j m fuel u p src off delta amount cap n rights al pc
     ptr q d t k z r K ro arrays side prior :
   let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
@@ -25,7 +25,7 @@ Theorem load_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge rep
   let check := original_guard q ptr side n rights al prior in
   let ins := prefix_code p ptr delta gap (check :: locs ++ raw :: trailing ++ rest) in
   let first := cursor f st locals cs b (leading ++ ins) j m fuel in
-  let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   let tail := rraw_load rc t k d in let lines := checked_lines rc p delta side n rights al tail in
   (match side with None => True | Some bd => tests_free bd rights end) ->
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->

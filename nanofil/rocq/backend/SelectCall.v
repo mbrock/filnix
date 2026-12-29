@@ -42,11 +42,11 @@ Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : 
   (post : option target -> lconfig -> machine -> Prop).
 Let s := call_machine c.
 
-Lemma invoke pc name dst u l next tail : label_pc code name = Some dst ->
+Lemma invoke {functions : FileCall.table} pc name dst u l next tail : label_pc code name = Some dst ->
   (S pc < List.length code)%nat -> 8 <= stack u <= stack s -> limit s - 16 <= stack u - 8 ->
   accessible S64 (stack u - 8) u = true -> lreachable ge lo l next ->
   post (Some (Named name)) next (push_address u (address_of a (S pc))) ->
-  fragment a c ge lo post (ins0 "call" [sym name] :: tail) pc l u.
+  fragment (FileCall.result functions) a c ge lo post (ins0 "call" [sym name] :: tail) pc l u.
 Proof.
   intros Label Next Range Low Map Reach Done.
   assert (Local : local_call code (ins0 "call" [sym name]) = Some dst) by exact Label.
@@ -62,11 +62,11 @@ Proof.
     right. exists (Named name). split; [exact Label|]. unfold push_address in Done. now rewrite SP in Done.
 Qed.
 
-Lemma return_inside pc resume entry u l next : (resume < List.length code)%nat ->
+Lemma return_inside {functions : FileCall.table} pc resume entry u l next : (resume < List.length code)%nat ->
   caller_pc u = address_of a resume -> accessible S64 (stack u) u = true ->
   stack u = stack entry -> limit s - 16 <= stack entry <= stack s ->
   lreachable ge lo l next -> post (Some (Resume resume)) next (set_reg S64 RSP (stack entry + 8) u) ->
-  fragment a c ge lo post [ins0 "ret" []] pc l u.
+  fragment (FileCall.result functions) a c ge lo post [ins0 "ret" []] pc l u.
 Proof.
   intros InFile Word Readable SP Range Reach Done. split.
   - exists (Basic Return). split; [reflexivity|]. intros p n r Touch.
@@ -107,7 +107,7 @@ Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : 
   (post : option target -> lconfig -> machine -> Prop).
 Let s := call_machine c.
 
-Lemma fast_entry pc rc d private name dst u l next :
+Lemma fast_entry {functions : FileCall.table} pc rc d private name dst u l next :
   slot (rc_cx rc) KThread = Some d -> fits_signed S32 (-d) = true ->
   frame rc s u -> 0 <= at_slot s d -> limit s - 16 <= at_slot s d -> 8 <= d ->
   accessible S64 (at_slot s d) u = true -> label_pc code name = Some dst ->
@@ -115,7 +115,7 @@ Lemma fast_entry pc rc d private name dst u l next :
   (resume < List.length code)%nat -> 8 <= stack u <= stack s -> limit s - 16 <= stack u - 8 ->
   accessible S64 (stack u - 8) u = true -> (forall h : havoc, lreachable ge lo l (next h)) ->
   (forall h, post (Some (Named name)) (next h) (push_address (prepare private h (tls s) u) (address_of a resume))) ->
-  fragment a c ge lo post (direct_lines rc private [] name) pc l u.
+  fragment (FileCall.result functions) a c ge lo post (direct_lines rc private [] name) pc l u.
 Proof.
   intros Slot Fits (BP & _ & _ & _ & Words) Low Floor D Map Label resume Bound SP Room Push Reach Done.
   assert (Thread : contents s u d = tls s).
@@ -253,7 +253,7 @@ Qed.
 
 (** Each register takes one move, so a pointer contributes two lines
     to the distance between the call site and its return address. *)
-Theorem direct_scalar md outer {rt code} (a : addresses rt code) c ge pc f st locals b rest j cs m fuel
+Theorem direct_scalar {functions : FileCall.table} md outer {rt code} (a : addresses rt code) c ge pc f st locals b rest j cs m fuel
     res name dst args xs v g first bs init pl rc u links d start :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
   let private := private_callee rc name in
@@ -275,7 +275,7 @@ Theorem direct_scalar md outer {rt code} (a : addresses rt code) c ge pc f st lo
   (stack s + 8 <= tls s \/ tls s + 24 <= stack u - 8) -> read_at S64 (bytes u) (tls s) = limit s ->
   (forall p, private_word rc s p -> stack u <= p /\ p <= stack s) ->
   (rc_framed rc = true -> frame_link rc s <> 0 /\ frame_link rc s <> tls s + 16) ->
-  fragment a c ge lo (fun dest next entry => dest = Some (Named target) /\ next = entry_state g (init entry) first callers m fuel /\
+  fragment (FileCall.result functions) a c ge lo (fun dest next entry => dest = Some (Named target) /\ next = entry_state g (init entry) first callers m fuel /\
     (exists h, entry = push_address (prepare private h (tls s) v) (address_of a resume)) /\
     caller_pc entry = address_of a resume /\ wrap S64 (stack entry + 8) = get_reg S64 RBP entry - depth rc /\
     (suspended md outer cs s u links rc entry entry /\
@@ -304,7 +304,7 @@ Proof.
       (fr:=Semantics.mkFrame g (bindings g xs) (map (fun xs => (fst xs,None)) (local_objects g)) None
         (Enter (b_label first) None)); [|exact Find|exact (packet_frame_at _ _ _ _ Len Blocks Fixed)|exact (Loaded _ (Incoming h))].
     exact (sent_values ge _ _ _ _ _ _ _ Sent). }
-  match goal with |- fragment _ _ _ _ ?post _ _ _ _ => assert (Done : forall h, post (Some (Named target)) (next h) (arrive h)) end.
+  match goal with |- fragment _ _ _ _ _ ?post _ _ _ _ => assert (Done : forall h, post (Some (Named target)) (next h) (arrive h)) end.
   { intro h. split; [reflexivity|]. split; [reflexivity|]. split; [now exists h|]. split; [now apply saved_address|]. split.
     { destruct (body_frame _ _ _ _ _ State) as (BP & SP & _).
       unfold arrive. rewrite pushed_stack by (destruct private; change (8 <= stack v); lia).
@@ -395,10 +395,10 @@ Qed.
 
 Definition tested h v := set_flags h (binary_flags BTest S8 0 1) v.
 
-Lemma result_test {rt code} (a : addresses rt code) c ge lo post pc l v exc tail :
+Lemma result_test {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo post pc l v exc tail :
   get_reg S64 RAX v = 0 ->
-  (forall h, fragment a c ge lo post tail (S (S pc)) l (tested h v)) ->
-  fragment a c ge lo post (ins "test" "b" [imm 1;reg "al"]::ins0 "jnz" [sym exc]::tail) pc l v.
+  (forall h, fragment (FileCall.result functions) a c ge lo post tail (S (S pc)) l (tested h v)) ->
+  fragment (FileCall.result functions) a c ge lo post (ins "test" "b" [imm 1;reg "al"]::ins0 "jnz" [sym exc]::tail) pc l v.
 Proof.
   intros Clear Done. split.
   - exists (Basic (Ordinary (IBinary BTest S8 (SImm 1) RAX))). split; [reflexivity|].
@@ -467,9 +467,9 @@ Definition pending_result (post : machine -> Prop) rc d v := match d with
   | Some n => pending_register post rc n v
   | None => get_reg S64 RAX v = 0 /\ forall h, post (tested h v) end.
 
-Theorem resume_register post {rt code} (a : addresses rt code) c ge lo pc v rc d l :
+Theorem resume_register {functions : FileCall.table} post {rt code} (a : addresses rt code) c ge lo pc v rc d l :
   pending_result post rc d v ->
-  fragment a c ge lo (fun dst next u => dst = None /\ next = l /\ post u /\
+  fragment (FileCall.result functions) a c ge lo (fun dst next u => dst = None /\ next = l /\ post u /\
     bytes u = bytes v /\ mapped u = mapped v /\ get_reg S64 RBP u = get_reg S64 RBP v)
     (rfast_result rc Plan.Registers (channel d)) pc l v.
 Proof.
@@ -488,7 +488,7 @@ Qed.
 (** Unlike the outer return, a nested return must reach a particular
     instruction. The saved address selects that instruction, and the
     IR returns to its caller on the same step as the machine. *)
-Lemma numeric_exit {rt code} (a : addresses rt code) c ge lo post pc resume l rc u :
+Lemma numeric_exit {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo post pc resume l rc u :
   let s := call_machine c in
   frame rc s u -> exit_area rc s u ->
   (resume < List.length code)%nat -> caller_pc s = address_of a resume ->
@@ -499,7 +499,7 @@ Lemma numeric_exit {rt code} (a : addresses rt code) c ge lo post pc resume l rc
     get_reg S64 RBP v = get_reg S64 RBP s -> top_link s v = top_link s s ->
     (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
     exists next, lreachable ge lo l next /\ post (Some (Resume resume)) next v) ->
-  fragment a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
+  fragment (FileCall.result functions) a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
 Proof.
   intros s Frame Area Bound Address End. apply unwind; [exact Area|exact Frame|].
   intros j t Map Bytes Top Base Link RA Saved Word Clear D C Regs.
@@ -530,7 +530,7 @@ Qed.
 (** The scalar move loads the result before the collector link
     changes. The callee can then restore every saved register without
     disturbing RDX. *)
-Theorem return_scalar {rt code} (a : addresses rt code) c ge lo pc resume f st locals b src first
+Theorem return_scalar {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo pc resume f st locals b src first
     lf pd cs m fuel rc u x (half : bool) (post : option target -> lconfig -> machine -> Prop) :
   let s := call_machine c in let k := if half then W else L in let pm := lo_place lo f in
   let l := mkLConfig (mkLFrame f st locals None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel in
@@ -544,7 +544,7 @@ Theorem return_scalar {rt code} (a : addresses rt code) c ge lo pc resume f st l
     top_link s v = top_link s s /\
     (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
     exists next, lstep ge lo l next /\ post (Some (Resume resume)) next v) ->
-  fragment a c ge lo post
+  fragment (FileCall.result functions) a c ge lo post
     (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers))) pc first u.
 Proof.
   intros s k pm l Skip (BP & SP & TP & Regs & Words) Area Input Bound Address Finish.
@@ -567,7 +567,7 @@ Qed.
 
 (** The callee restores the caller's physical homes before binding
     the result register. The retained state accounts for heap effects. *)
-Theorem return_register md outer {rt code} (a : addresses rt code) c ge pc resume f st locals b src first
+Theorem return_register {functions : FileCall.table} md outer {rt code} (a : addresses rt code) c ge pc resume f st locals b src first
     lf cs m m' fuel rc u links x pl caller d r parent before rest :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
   let pm := lo_place lo (lf_fn lf) in let half := temp_is_w caller d in let k := if half then W else L in
@@ -583,7 +583,7 @@ Theorem return_register md outer {rt code} (a : addresses rt code) c ge pc resum
   invalidate_locals locals m = Some m' -> nm_find d (rc_reg caller) = Some r -> pm_home pm d = HReg r ->
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
   (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves caller)) ->
-  fragment a c ge lo (fun dst next v => dst = Some (Resume resume) /\
+  fragment (FileCall.result functions) a c ge lo (fun dst next v => dst = Some (Resume resume) /\
     (exists st', next = mkLConfig (with_store lf st') cs m' fuel /\
       lstep ge lo (mkLConfig (mkLFrame f st locals None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel) next) /\
     mapped v = mapped u /\ private_change (call_machine outer) u v /\
@@ -610,7 +610,7 @@ Qed.
 
 (** A void return refreshes the caller's volatile registers. The
     caller tests the exception flag without assigning any result. *)
-Lemma return_empty md outer {rt code} (a : addresses rt code) c ge pc resume f st b first
+Lemma return_empty {functions : FileCall.table} md outer {rt code} (a : addresses rt code) c ge pc resume f st b first
     lf cs m fuel rc u links pl caller parent before rest :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
   let pm := lo_place lo (lf_fn lf) in let pd := mkPending CVoid None in
@@ -622,7 +622,7 @@ Lemma return_empty md outer {rt code} (a : addresses rt code) c ge pc resume f s
   (resume < List.length code)%nat -> caller_pc s = address_of a resume ->
   wrap S64 (stack s + 8) = get_reg S64 RBP s - depth caller ->
   Abi.lower_function sy (lf_fn lf) = Some pl -> allocated_context sy (lf_fn lf) pl = Some caller ->
-  fragment a c ge lo (fun dst next v => dst = Some (Resume resume) /\
+  fragment (FileCall.result functions) a c ge lo (fun dst next v => dst = Some (Resume resume) /\
     (exists st', next = mkLConfig (with_store lf st') cs m fuel /\ lstep ge lo l next) /\
     mapped v = mapped u /\ private_change (call_machine outer) u v /\
     (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) /\
@@ -725,10 +725,10 @@ Proof.
         -- unfold runtime_stop. destruct (helper_stop _ _ _); discriminate.
 Qed.
 
-Theorem nested_fragment md outer inner cs entry links {rt code} (a : addresses rt code) ge lo post lines pc l u resume :
+Theorem nested_fragment {functions : FileCall.table} md outer inner cs entry links {rt code} (a : addresses rt code) ge lo post lines pc l u resume :
   chain md (call_machine outer) cs (call_machine inner) entry links -> borrowed outer inner ->
   line_at a (caller_pc (call_machine inner)) = Some resume ->
-  fragment a inner ge lo post lines pc l u -> fragment a outer ge lo post lines pc l u.
+  fragment (FileCall.result functions) a inner ge lo post lines pc l u -> fragment (FileCall.result functions) a outer ge lo post lines pc l u.
 Proof.
   intros Chain Borrow Local. revert pc l u. induction lines as [|line tail IH]; intros pc l u Run; [exact Run|].
   specialize (IH (S pc)).

@@ -48,7 +48,7 @@ Section Entry.
 Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout) (l : lconfig).
 
 Local Ltac run w op :=
-  lazymatch goal with |- fragment _ _ _ _ _ (Ins ?name ?z ?args :: _) ?pc _ ?u =>
+  lazymatch goal with |- fragment _ _ _ _ _ _ (Ins ?name ?z ?args :: _) ?pc _ ?u =>
     split;
     [exists (Basic op); split; [reflexivity|]; intros addr n need Touch;
       rewrite file_attempted_basic in Touch;
@@ -71,14 +71,14 @@ Local Ltac stay := exists l; split; [apply rt_refl|]; left; split; [reflexivity|
 (** The return address and saved frame pointer can use the sixteen
     bytes below the limit. A nested call can exhaust the remaining
     stack, so only the fallthrough path gets space for the frame. *)
-Lemma checked_setup rc w post tail pc pre : call_machine c = initial w ->
+Lemma checked_setup {functions : FileCall.table} rc w post tail pc pre : call_machine c = initial w ->
   depth rc + 8 <= sp w -> limit (initial w) - 8 <= sp w ->
   sp w + 8 <= size_modulus S64 -> thread w + 24 <= size_modulus S64 ->
   backing (limit (initial w) - stack_slack) w -> 0 <= depth rc -> fits_signed S32 (depth rc) = true ->
   same_base (initial w) pre ->
   (forall u, limit (initial w) < sp w - 8 - depth rc -> opened rc pre u ->
-    fragment a c ge lo post tail (5 + pc) l u) ->
-  fragment a c ge lo post (Amd64EmitSetup.setup_lines rc ++ tail) pc l pre.
+    fragment (FileCall.result functions) a c ge lo post tail (5 + pc) l u) ->
+  fragment (FileCall.result functions) a c ge lo post (Amd64EmitSetup.setup_lines rc ++ tail) pc l pre.
 Proof.
   intros Initial Range Room High Top [_ [Apart Map]] Positive Fits (Bytes & M & SP & BP & DI) Rest.
   unfold stack_slack in Apart,Map.
@@ -108,11 +108,11 @@ Proof.
   constructor; try reflexivity; unfold pushed,at_slot,stack; intros; simplify w; try reflexivity; lia.
 Qed.
 
-Lemma setup rc bounds w post tail pc pre : call_machine c = initial w -> caller bounds w ->
+Lemma setup {functions : FileCall.table} rc bounds w post tail pc pre : call_machine c = initial w -> caller bounds w ->
   stack_depth bounds = depth rc + 8 + 16 -> 0 <= depth rc -> fits_signed S32 (depth rc) = true ->
   same_base (initial w) pre ->
-  (forall u, opened rc pre u -> fragment a c ge lo post tail (5 + pc) l u) ->
-  fragment a c ge lo post (Amd64EmitSetup.setup_lines rc ++ tail) pc l pre.
+  (forall u, opened rc pre u -> fragment (FileCall.result functions) a c ge lo post tail (5 + pc) l u) ->
+  fragment (FileCall.result functions) a c ge lo post (Amd64EmitSetup.setup_lines rc ++ tail) pc l pre.
 Proof.
   intros Initial (Layout & _ & Room & Map) Size Positive Fits Base Rest.
   pose proof (call_extent _ _ Layout). eapply checked_setup; try eassumption;
@@ -212,8 +212,8 @@ Qed.
 
 Local Ltac stay := exists l; split; [apply rt_refl|]; left; split; [reflexivity|].
 
-Lemma incoming_steps done lines u (post : option target -> lconfig -> machine -> Prop) pc : installs rt rc c done lines u -> mapped u = mapped s ->
-  (forall v, done v -> mapped v = mapped s -> post None l v) -> fragment a c ge lo post lines pc l u.
+Lemma incoming_steps {functions : FileCall.table} done lines u (post : option target -> lconfig -> machine -> Prop) pc : installs rt rc c done lines u -> mapped u = mapped s ->
+  (forall v, done v -> mapped v = mapped s -> post None l v) -> fragment (FileCall.result functions) a c ge lo post lines pc l u.
 Proof.
   intros Steps. revert pc. induction Steps; intros pc Keep End.
   - now apply End.
@@ -302,7 +302,7 @@ Definition origin_set rt f rc s v := rc_framed rc = true ->
   symbol_address rt (origin_label (name_text (fn_name f)) "c") =
     Some (read_at S64 (bytes v) (frame_link rc s + 8)).
 
-Theorem prologue md c {rt outputs} (a : addresses rt (output_lines outputs)) ge index f pl rc b bs
+Theorem prologue {functions : FileCall.table} md c {rt outputs} (a : addresses rt (output_lines outputs)) ge index f pl rc b bs
     st cs fuel pc tail bound pre w (installed : machine -> Prop) :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
   let l := entry_state f st b cs (call_memory c) fuel in
@@ -322,7 +322,7 @@ Theorem prologue md c {rt outputs} (a : addresses rt (output_lines outputs)) ge 
   let end_pc := List.length (head outputs index f pl rc) in
   nth_error (output_lines outputs) end_pc = Some (label (target_name rc b)) /\
   position outputs index f pl rc (lf_at (lc_frame l)) (S end_pc) [] /\
-  fragment a c ge lo (fun dst next v => dst = None /\ next = l /\ mapped v = mapped s /\ untouched s v /\
+  fragment (FileCall.result functions) a c ge lo (fun dst next v => dst = None /\ next = l /\ mapped v = mapped s /\ untouched s v /\
     origin_set rt f rc s v /\ active md s l v /\ installed v /\ frame_space bound w)
     (rentry_lines rc (entry_plan f pl)) pc l pre.
 Proof.

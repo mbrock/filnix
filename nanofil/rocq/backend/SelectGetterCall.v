@@ -15,10 +15,10 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Theorem local_get {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo hs rep l pc u
+Theorem local_get {functions : FileCall.table} {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo hs rep l pc u
     w md K ro arrays n :
   let code := output_lines outputs in let cut := cuts outputs md in let s := call_machine c in
-  let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   force_pieces (Regs.module_code_allocated md) = Some outputs -> unique_labels code = true ->
   environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c -> returns_outside a c ->
   getter_ok md n = true -> retained_on w md c l u K ro arrays -> entry_roots w c l K u ->
@@ -49,7 +49,7 @@ Proof.
     (proj2 Range) Away eq_refl eq_refl eq_refl eq_refl ltac:(intros x X; rewrite B; apply write_bytes_outside; cbn; lia))
     as (Head & Arg & Enter & Private).
   assert (Kept : retained_on w md c l v K ro arrays) by (eapply retained_change; [exact Ready|exact State|reflexivity|exact Private]).
-  eapply (getter_call a c ge lo hs cut rep FileCall.result l pc (local_getter d) dst u _ (or_introl eq_refl)
+  eapply (getter_call a c ge lo hs cut rep (FileCall.result functions) l pc (local_getter d) dst u _ (or_introl eq_refl)
     Here Label Bound Reach ltac:(fold s; lia) ltac:(fold s; lia) Map).
   intros Arrive _. fold v in Arrive |- *. rewrite Interior by lia.
   set (post := fun dst' l' t => dst' = Some (Resume (S pc)) /\ l' = l /\ run (cut (S pc)) l (S pc) t).
@@ -61,7 +61,7 @@ Proof.
     lock_state w (bytes y) (tls s) = released -> reg64_at y RAX = b -> reg64_at y RDX = b ->
     growth (lc_mem l) K K' ro ro' -> retained_on w md c l y K' ro' arr ->
     K' b -> native_root (lc_mem l) ro' b (object_cap b (has_readonly flags)) ->
-    fragment a c ge lo post [ins0 "ret" []] j l y).
+    fragment (FileCall.result functions) a c ge lo post [ins0 "ret" []] j l y).
   { intros j y K' ro' arr Keep Origin Free X Y Grow After Live Root.
     set (t := set_reg S64 RSP (stack y+8) y).
     assert (Regs : kept_regs u t caller_saved).
@@ -90,11 +90,11 @@ Proof.
       [fold s; lia|fold s; lia|rewrite SP; replace (stack u-8-8) with (stack u-16) by lia; now rewrite Zminus_mod,Align|
        unfold separate; fold s; lia|rewrite SP; replace (stack u-8-8) with (stack u-16) by lia; exact Scratch|].
     intros j y K' ro' arr _ Line Keep Saved Free X Y Grow After Live Root.
-    eapply (placed_continuation FileCall.owned FileCall.result a hs c ge lo cut rep post (j+1)%nat l
+    eapply (placed_continuation FileCall.owned (FileCall.result functions) a hs c ge lo cut rep post (j+1)%nat l
       (Exit _) [ins0 "ret" []] j l y); [apply rt_refl| |reflexivity|intros; lia|exact (Ret _ _ _ _ _ Keep (or_intror Saved) Free X Y Grow After Live Root)].
     intros [|[|k]] row Eq; try discriminate. injection Eq as Eq. subst row. now rewrite Nat.add_0_r.
   - destruct (warm_hit _ _ _ _ _ _ _ _ _ _ _ _ align items H Kept Entry Left Right) as (Hit & Live & Root).
-    eapply (placed_continuation FileCall.owned FileCall.result a hs c ge lo cut rep post (dst+7)%nat l
+    eapply (placed_continuation FileCall.owned (FileCall.result functions) a hs c ge lo cut rep post (dst+7)%nat l
       (Exit _) (warm_lines d) dst l v); [apply rt_refl|exact Warm|reflexivity|intros; apply Interior; lia|].
     eapply (warm_getter a c ge lo post l d _ _ v dst [ins0 "ret" []] _ _ _ _ _ Ready Kept Hit Defined).
     intros y After Bytes Maps X Y Regs. eapply (Ret _ y K ro arrays);

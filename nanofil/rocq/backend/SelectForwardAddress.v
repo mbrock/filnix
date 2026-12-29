@@ -41,8 +41,8 @@ Qed.
 (** The processor computes the address in RAX. The next line can
     read or write the payload without changing any allocated home
     to account for this addition. *)
-Lemma forward_move {rt code} (a : addresses rt code) hs ge lo cut rep c l next u pc src off tail :
-  let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+Lemma forward_move {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut rep c l next u pc src off tail :
+  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   let x := raw_address (get_reg S64 (home_register src) u) off in
   let v := set_reg S64 RAX x u in
   fits_signed S32 off = true -> placed_at code pc (ins "lea" "q" [Layout.mem off (hreg64 src);reg "rax"] :: tail) ->

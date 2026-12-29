@@ -76,7 +76,7 @@ Proof.
       unfold occupies in Free. rewrite Home, Lower by tauto. reflexivity.
 Qed.
 
-Lemma adjust_impl md {rt code} (a : addresses rt code) ge item c s st locals cs b locs rest j m fuel d t x y n u :
+Lemma adjust_impl {functions : FileCall.table} md {rt code} (a : addresses rt code) ge item c s st locals cs b locs rest j m fuel d t x y n u :
   let f := fn item in let rc := context item in let lo := layout_of md in let pm := lo_place lo f in
   let i := adjust d t x y n in let l := cursor f st locals cs b (i :: locs ++ rest) j m fuel in
   let lines := rflight_lines rc d (adjust_op t) (adjust_args t x y) n in
@@ -85,7 +85,7 @@ Lemma adjust_impl md {rt code} (a : addresses rt code) ge item c s st locals cs 
   prepared_insts locs = [] -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
   adjust_ok item d t x y n = true -> (t = Unchanged -> y = x) -> lines <> [] ->
   frame_slots pm rc s u -> operand_reads pm st i ->
-  private_impl md c s a ge lo lines l u (after_let f locals cs b rest j m fuel).
+  private_impl functions md c s a ge lo lines l u (after_let f locals cs b rest j m fuel).
 Proof.
   intros f rc lo pm i l lines Plan Ctx Skip Unique Ok Unary NE Free Reads Bounds (pl & ctx & P0 & C0 & Body) post.
   change (Abi.lower_function (Abi.module_symbols md) f = Some pl) in P0. rewrite Plan in P0. injection P0 as <-.

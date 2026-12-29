@@ -285,7 +285,7 @@ Proof.
     rewrite wrap_small by apply merge_reg_range. reflexivity.
 Qed.
 
-Theorem compare_register md c entry {rt code} (a : addresses rt code) ge pl rc idx f st locals cs b locs rest j m fuel
+Theorem compare_register {functions : FileCall.table} md c entry {rt code} (a : addresses rt code) ge pl rc idx f st locals cs b locs rest j m fuel
     d half cc suffix n y u left dest op src :
   let sy := Abi.module_symbols md in let lo := layout_of md in let pm := lo_place lo f in
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
@@ -297,7 +297,7 @@ Theorem compare_register md c entry {rt code} (a : addresses rt code) ge pl rc i
     value_x ge (view pm st) (int_class half) (Tmp t) = Some (WInt (get_reg (width half) (home_register r) u))) ->
   let i := Let d W (Cmp cc (int_class half)) [Tmp n;y] in
   let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
-  lines <> [] /\ private_impl md c entry a ge lo lines
+  lines <> [] /\ private_impl functions md c entry a ge lo lines
     (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel).
 Proof.
   intros sy lo pm Plan Context Skip Code Left Right Dest Member Unique Home Saved Input i lines.
@@ -492,7 +492,7 @@ Lemma run_let hs accept : let_sites accept uniform_use ->
     (forall t, In (Tmp t) args -> forall r, nm_find t (rc_reg rc) = Some r ->
       value_x ge (view pm st) (operand_class o k) (Tmp t) = Some (WInt (get_reg (integer_size (operand_class o k)) (home_register r) u))) ->
     let i := Let d k o args in let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
-    lines <> [] /\ private_impl md c entry a ge lo lines
+    lines <> [] /\ private_impl (SelectRuntime.function_lower w) md c entry a ge lo lines
       (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel)) ->
   run_family w md outputs a ge hs (let_family accept).
 Proof.
@@ -528,7 +528,7 @@ Lemma run_let_homes hs accept : validated md -> plain_module md -> no_dropped_re
     (forall classes n t, op_arg_classes o k = Some classes -> In (Tmp n,t) (combine args classes) ->
       scalar_class t -> has_location rc n = true -> integer_input ge pm rc c entry m st u n t) ->
     let i := Let d k o args in let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
-    lines <> [] /\ private_impl md c entry a ge lo lines
+    lines <> [] /\ private_impl (SelectRuntime.function_lower w) md c entry a ge lo lines
       (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel)) ->
   run_family w md outputs a ge hs (let_family accept).
 Proof.

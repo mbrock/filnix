@@ -20,7 +20,8 @@ Section Branch.
 Context {rt code} (a : addresses rt code) (c : function_call) (lo : layout) (l : lconfig)
   (hs : nat -> nat -> havoc) (ge : genv) (cut : nat -> bool)
   (rep : function_call -> lconfig -> nat -> machine -> Prop).
-Let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c.
+Context {functions : FileCall.table}.
+Let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c.
 
 Lemma aux_segment pc s base :
   get_reg S64 RCX s = base -> 16 <= base < 2^48 -> accessible S64 (base-8) s = true ->

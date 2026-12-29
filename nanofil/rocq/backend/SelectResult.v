@@ -53,9 +53,9 @@ Definition pending_pointer (post : machine -> Z -> machine -> Prop) c rc d v :=
     slot (rc_cx rc) (KLower (KTmp d)) = Some off /\ slot_ok rc s v off /\
     frame rc s v /\ forall h, post s off (install s r off h v).
 
-Lemma resume_pointer post {rt code} (a : addresses rt code) c ge lo pc v rc d l :
+Lemma resume_pointer {functions : FileCall.table} post {rt code} (a : addresses rt code) c ge lo pc v rc d l :
   pending_pointer post c rc d v ->
-  fragment a c ge lo (fun dst next u => dst = None /\ next = l /\
+  fragment (FileCall.result functions) a c ge lo (fun dst next u => dst = None /\ next = l /\
     (exists s off, post s off u /\ frame rc s v /\ slot_ok rc s v off /\
       bytes u = write_at S64 (bytes v) (at_slot s off) (get_reg S64 RCX v)) /\ mapped u = mapped v)
     (rfast_result rc Registers (pointer_channel d)) pc l v.
@@ -113,7 +113,7 @@ Qed.
 
 (** Both result registers survive the callee's epilogue. The saved
     return address sends control to the caller's exception test. *)
-Lemma numeric_pair {rt code} (a : addresses rt code) c ge lo pc resume rc b src u x lw first last
+Lemma numeric_pair {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo pc resume rc b src u x lw first last
     (post : option target -> lconfig -> machine -> Prop) :
   let s := call_machine c in
   lreachable ge lo first last -> frame rc s u -> exit_area rc s u -> pair_input rc s u src x lw ->
@@ -124,7 +124,7 @@ Lemma numeric_pair {rt code} (a : addresses rt code) c ge lo pc resume rc b src 
     stack v = wrap S64 (stack s + 8) -> get_reg S64 RBP v = get_reg S64 RBP s -> top_link s v = top_link s s ->
     (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
     exists next, lreachable ge lo last next /\ post (Some (Resume resume)) next v) ->
-  fragment a c ge lo post (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass P) src Registers))) pc first u.
+  fragment (FileCall.result functions) a c ge lo post (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass P) src Registers))) pc first u.
 Proof.
   intros s Skip Frame Area Input Bound Address Done.
   destruct (pair_loads a c lo rc u first src x lw Area (proj1 Frame) Input)

@@ -39,13 +39,13 @@ Hypothesis room : limit s <= stack s.
 (** The frame pointer selects the saved word regardless of the
     current stack depth. Only the final return advances past the
     caller's return address. *)
-Lemma leave_file pc u :
+Lemma leave_file {functions : FileCall.table} pc u :
   get_reg S64 RBP u = stack s - 8 -> accessible S64 (stack s - 8) u = true ->
   accessible S64 (stack s) u = true -> read_at S64 (bytes u) (stack s - 8) = get_reg S64 RBP s ->
   read_at S64 (bytes u) (stack s) = caller_pc s ->
   let v := set_reg S64 RSP (stack s) (set_reg S64 RBP (get_reg S64 RBP s) u) in
-  finished FileCall.result ge lo c l (Procedure (Returned (caller_pc s))) (set_reg S64 RSP (stack s + 8) v) ->
-  fragment addrs c ge lo post leave_ret pc l u.
+  finished (FileCall.result functions) ge lo c l (Procedure (Returned (caller_pc s))) (set_reg S64 RSP (stack s + 8) v) ->
+  fragment (FileCall.result functions) addrs c ge lo post leave_ret pc l u.
 Proof.
   intros BP Link RA Saved Word v Done. split.
   - exists (Basic Leave). split; [reflexivity|]. intros p n r Touch.
@@ -103,9 +103,9 @@ Qed.
 Definition cleared h u := set_flags h (binary_flags BXor S32 (get_reg S32 RAX u) (get_reg S32 RAX u))
   (set_reg S32 RAX 0 u).
 
-Lemma success_flag ge post pc u tail :
-  (forall h, fragment addrs c ge lo post tail (S pc) l (cleared h u)) ->
-  fragment addrs c ge lo post (ins "xor" "l" [reg "eax"; reg "eax"] :: tail) pc l u.
+Lemma success_flag {functions : FileCall.table} ge post pc u tail :
+  (forall h, fragment (FileCall.result functions) addrs c ge lo post tail (S pc) l (cleared h u)) ->
+  fragment (FileCall.result functions) addrs c ge lo post (ins "xor" "l" [reg "eax"; reg "eax"] :: tail) pc l u.
 Proof.
   intro Rest. split.
   - exists (Basic (Ordinary (IBinary BXor S32 (SReg RAX) RAX))). split; [reflexivity|].
@@ -167,7 +167,7 @@ Proof.
     unfold contents in Cell. now rewrite Cell.
 Qed.
 
-Lemma restore_list waiting pc v : incl waiting (rc_saves rc) -> get_reg S64 RBP v = stack s - 8 ->
+Lemma restore_list {functions : FileCall.table} waiting pc v : incl waiting (rc_saves rc) -> get_reg S64 RBP v = stack s - 8 ->
   mapped v = mapped u ->
   (forall r d, In (r,d) waiting -> contents s v d = get_reg S64 (home_register r) s) ->
   (forall r, In r callee_saved_hregs -> (forall d, ~ In (r,d) waiting) ->
@@ -176,8 +176,8 @@ Lemma restore_list waiting pc v : incl waiting (rc_saves rc) -> get_reg S64 RBP 
     get_reg S64 RAX t = get_reg S64 RAX v -> get_reg S64 RDX t = get_reg S64 RDX v ->
     get_reg S64 RCX t = get_reg S64 RCX v ->
     (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) t = get_reg S64 (home_register r) s) ->
-    fragment a c ge lo post leave_ret j l t) ->
-  fragment a c ge lo post (callee_save_restores waiting ++ leave_ret) pc l v.
+    fragment (FileCall.result functions) a c ge lo post leave_ret j l t) ->
+  fragment (FileCall.result functions) a c ge lo post (callee_save_restores waiting ++ leave_ret) pc l v.
 Proof.
   revert pc v. induction waiting as [|[r d] tail IH]; intros pc v Sub BP Map Values Regs End.
   - apply End; auto.
@@ -197,14 +197,14 @@ Qed.
 (** The link points at the previous frame after the store. Neither
     the saved registers nor either half of a pointer result can lie
     in the eight bytes that the store replaces. *)
-Lemma unlink pc tail : frame rc s u ->
+Lemma unlink {functions : FileCall.table} pc tail : frame rc s u ->
   (forall j v, mapped v = mapped u ->
     (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) ->
     top_link s v = top_link s s -> get_reg S64 RBP v = stack s - 8 ->
     get_reg S64 RDX v = get_reg S64 RDX u -> get_reg S64 RCX v = get_reg S64 RCX u ->
     (forall r, get_reg S64 (home_register r) v = get_reg S64 (home_register r) u) ->
-    fragment a c ge lo post tail j l v) ->
-  fragment a c ge lo post (rframe_pop rc ++ tail) pc l u.
+    fragment (FileCall.result functions) a c ge lo post tail j l v) ->
+  fragment (FileCall.result functions) a c ge lo post (rframe_pop rc ++ tail) pc l u.
 Proof.
   intros (BP & _ & _ & _ & Words) Continue. unfold rframe_pop. destruct (rc_framed rc) eqn:F.
   2: { apply Continue; auto. apply Words. right; right; right; right. now rewrite F. }
@@ -249,7 +249,7 @@ Qed.
 (** The return sequence leaves the two result registers alone. The
     caller sees the old frame link even when the callee published a
     frame for the collector. *)
-Lemma unwind pc : frame rc s u ->
+Lemma unwind {functions : FileCall.table} pc : frame rc s u ->
   (forall k t, mapped t = mapped u ->
     (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes t p = bytes u p) ->
     top_link s t = top_link s s -> get_reg S64 RBP t = stack s - 8 ->
@@ -258,8 +258,8 @@ Lemma unwind pc : frame rc s u ->
     read_at S64 (bytes t) (stack s) = caller_pc s -> get_reg S64 RAX t = 0 ->
     get_reg S64 RDX t = get_reg S64 RDX u -> get_reg S64 RCX t = get_reg S64 RCX u ->
     (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) t = get_reg S64 (home_register r) s) ->
-    fragment a c ge lo post leave_ret k l t) ->
-  fragment a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
+    fragment (FileCall.result functions) a c ge lo post leave_ret k l t) ->
+  fragment (FileCall.result functions) a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
 Proof.
   intros Frame End. apply unlink; [exact Frame|].
   intros j v Map Same Top BP D C Registers. destruct Frame as (_ & _ & _ & Rest & Words).
@@ -281,16 +281,17 @@ Proof.
     + rewrite B,Keep by (unfold at_slot; lia). apply Words. left; auto.
 Qed.
 
-Lemma epilogue pc last o K ro arrays : returns_outside a c -> frame rc s u ->
+Lemma epilogue {functions : FileCall.table} pc last o K ro arrays : returns_outside a c -> frame rc s u ->
   lreachable ge lo l last -> lfinal ge lo last o ->
   private_heap s K (lc_mem last) ro arrays u ->
   match o with
   | RetVoid => True
   | Ret (WInt x) => get_reg S64 RDX u = x
-  | Ret (WPtr p) => get_reg S64 RDX u = ptr_addr p /\ forall v, private_change s u v ->
-      SelectFootprint.lower_on K (lc_mem last) ro v (get_reg S64 RCX u) (ptr_cap p)
+  | Ret (WPtr p) => get_reg S64 RDX u = ptr_addr p /\
+      (forall v, private_change s u v -> returned_lower K (lc_mem last) ro v (get_reg S64 RCX u) (ptr_cap p)) /\
+      match ptr_cap p with Fn n => functions n = Some (get_reg S64 RCX u) | _ => True end
   | _ => False end ->
-  fragment a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
+  fragment (FileCall.result functions) a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
 Proof.
   intros External Frame Path Final Heap Result. apply unwind; [exact Frame|].
   intros k t Map Same Top BP Link RA Old Word A X Y Saved.
@@ -304,12 +305,13 @@ Proof.
              split; [exact A| |exact A|];
              repeat rewrite get_set_reg_other by discriminate; rewrite X,?Y.
            ++ exact Result.
-           ++ split; [exact (proj1 Result)|]. apply (proj2 Result). intros addr Outside.
+           ++ split; [exact (proj1 Result)|]. apply (proj1 (proj2 Result)). intros addr Outside.
               split; [apply Same; lia|exact (f_equal (fun f => f addr) Map)].
       * split; [reflexivity|]. split; [unfold stack at 1; now rewrite get_set_reg_same by easy|].
         split; [change (wrap S64 (wrap S64 (get_reg S64 RBP s)) = get_reg S64 RBP s); unfold get_reg; now rewrite !wrap_wrap|].
         split; [intros r CS; specialize (Saved r CS); destruct r; exact Saved|].
-        exact Top.
+        split; [exact Top|]. destruct o; try exact I. destruct x; try exact I.
+        repeat rewrite get_set_reg_other by discriminate. rewrite Y. exact (proj2 (proj2 Result)).
 Qed.
 End Restore.
 
@@ -352,7 +354,7 @@ Qed.
 
 (** Both moves complete before the epilogue reads the frame link.
     The second move can skip any source locations before the return. *)
-Lemma pair_exit md c {rt code} (a : addresses rt code) ge lo rc f st b m fuel u src x lw cap prefix K ro arrays :
+Lemma pair_exit {functions : FileCall.table} md c {rt code} (a : addresses rt code) ge lo rc f st b m fuel u src x lw cap prefix K ro arrays :
   let s := call_machine c in let pm := lo_place lo f in
   let first := at_inst f st [] [] b prefix (JRet src) m fuel in
   let last := at_inst f st [] [] b [] (JRet src) m fuel in
@@ -360,11 +362,12 @@ Lemma pair_exit md c {rt code} (a : addresses rt code) ge lo rc f st b m fuel u 
   pair_input rc s u src x lw -> value_x ge (view pm st) P src = Some (WPtr (mkPtr (wrap S64 x) cap)) ->
   lreachable ge lo first last ->
   returns_outside a c -> private_heap s K m ro arrays u ->
-  (forall v, private_change s u v -> SelectFootprint.lower_on K m ro v lw cap) ->
-  implements md c a ge lo (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass P) src Plan.Registers)))
+  (forall v, private_change s u v -> returned_lower K m ro v lw cap) ->
+  (match cap with Fn n => functions n = Some lw | _ => True end) ->
+  implements (FileCall.result functions) md c a ge lo (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass P) src Plan.Registers)))
     first u (fun _ _ => False).
 Proof.
-  intros s pm first last Area Frame RetType Input Value Path External Heap Root _ _ post.
+  intros s pm first last Area Frame RetType Input Value Path External Heap Root Pin _ _ post.
   destruct (pair_loads a c lo rc u first src x lw Area (proj1 Frame) Input)
     as [(op & suf & args & Load & Safe & Step) (op' & suf' & args' & Lower & Safe' & Step')].
   cbn [rejump_lines rpjump_lines rret_value]. rewrite Load,Lower. intros pc Here.
@@ -384,18 +387,18 @@ Proof.
     rewrite get_set_reg_same by easy. assert (Wide : wrap S64 lw = lw).
     { destruct src; [|destruct Input as [_ ->]; reflexivity|contradiction].
       destruct Input as [_ (off & _ & _ & ->)]. apply wrap_small,read_at_range. }
-    rewrite Wide. exact Root.
+    rewrite Wide. exact (conj Root Pin).
 Qed.
 
 (** A void return has no move into RDX. The instruction that clears
     the exception flag can also step past erased source locations. *)
-Theorem void_return md c {rt code} (addrs : addresses rt code) ge lo rc f st b m fuel u prefix :
+Theorem void_return {functions : FileCall.table} md c {rt code} (addrs : addresses rt code) ge lo rc f st b m fuel u prefix :
   let s := call_machine c in let sy := Abi.module_symbols md in
   (exists pl, Abi.lower_function sy f = Some pl /\ allocated_context sy f pl = Some rc) ->
   exit_area rc s u -> returns_outside addrs c ->
   lreachable ge lo (at_inst f st [] [] b prefix JRetVoid m fuel) (at_inst f st [] [] b [] JRetVoid m fuel) ->
   (exists K ro arrays, private_heap s K m ro arrays u) ->
-  implements md c addrs ge lo (rejump_lines rc b None (EJumpPlain (PReturnVoid Plan.Registers)))
+  implements (FileCall.result functions) md c addrs ge lo (rejump_lines rc b None (EJumpPlain (PReturnVoid Plan.Registers)))
     (at_inst f st [] [] b prefix JRetVoid m fuel) u (fun _ _ => False).
 Proof.
   intros s sy (pl & Plan & Ctx) Area External Path (K & ro & arrays & Heap) _ (_ & p & r & P & R & State) post.
@@ -409,7 +412,7 @@ Proof.
   exists st. split; [apply loses_same|reflexivity].
 Qed.
 
-Theorem scalar_return md c {rt code} (addrs : addresses rt code) ge lo rc f st b m fuel u src x (half : bool) prefix :
+Theorem scalar_return {functions : FileCall.table} md c {rt code} (addrs : addresses rt code) ge lo rc f st b m fuel u src x (half : bool) prefix :
   let s := call_machine c in let k := if half then W else L in
   let sy := Abi.module_symbols md in let pm := lo_place lo f in
   (exists pl, Abi.lower_function sy f = Some pl /\ allocated_context sy f pl = Some rc) ->
@@ -417,7 +420,7 @@ Theorem scalar_return md c {rt code} (addrs : addresses rt code) ge lo rc f st b
   input_word half rc s u (view pm st) src x ->
   lreachable ge lo (at_inst f st [] [] b prefix (JRet src) m fuel) (at_inst f st [] [] b [] (JRet src) m fuel) ->
   (exists K ro arrays, private_heap s K m ro arrays u) ->
-  implements md c addrs ge lo (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers)))
+  implements (FileCall.result functions) md c addrs ge lo (rejump_lines rc b None (EJumpPlain (PReturnValue (RClass k) src Plan.Registers)))
     (at_inst f st [] [] b prefix (JRet src) m fuel) u (fun _ _ => False).
 Proof.
   intros s k sy pm (pl & Plan & Ctx) Area RetType External Input Path (K & ro & arrays & Heap).

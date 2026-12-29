@@ -16,13 +16,13 @@ Local Open Scope Z_scope.
 
 (** The helper contract controls the result. The call instruction
     itself needs permission to save the return address. *)
-Theorem helper_line w md {rt code} (a : addresses rt code) hs ge lo cut rep c l pc v name :
-  let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+Theorem helper_line {functions : FileCall.table} w md {rt code} (a : addresses rt code) hs ge lo cut rep c l pc v name :
+  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c ->
   amd64_reaches a c pc v -> nth_error code pc = Some (ins0 "call" [plt name]) ->
   SelectExternal.runtime_name name = true -> ~ reporter name -> SelectRuntime.site (call_machine c) name v ->
   represents_memory w v (lc_mem l) -> coherent v (lock_state w (bytes v) (tls (call_machine c))) ->
-  (forall why, allowed_stop name v why -> finished FileCall.result ge lo c l (RuntimeStop name why) v) ->
+  (forall why, allowed_stop name v why -> finished (FileCall.result functions) ge lo c l (RuntimeStop name why) v) ->
   (forall t, valid_call w name v -> borrows w c name v -> call_helper rt name v = Some t ->
     borrowed_storage w c name v t -> amd64_reaches a c (S pc) t ->
     exists next, lreachable ge lo l next /\ run (cut (S pc)) next (S pc) t) -> run false l pc v.

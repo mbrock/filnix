@@ -49,8 +49,8 @@ Qed.
 
 (** Neither move can fault once we know that the caller owns the
     destination slot. The first move leaves RCX and RBP intact. *)
-Lemma pointer_moves {rt code} (a : addresses rt code) hs ge lo cut rep c l pc u rc entry d r off :
-  let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+Lemma pointer_moves {functions : FileCall.table} {rt code} (a : addresses rt code) hs ge lo cut rep c l pc u rc entry d r off :
+  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   let v := set_reg S64 (home_register r) (get_reg S64 RAX u) u in
   let t := set_bytes (write_at S64 (bytes v) (at_slot entry off) (get_reg S64 RCX u)) v in
   nm_find d (rc_reg rc) = Some r -> temp_is_w rc d = false ->

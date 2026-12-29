@@ -21,7 +21,8 @@ Definition split_code prefix jump small large direct done :=
 Section Paths.
 Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout) (l : lconfig)
   (hs : nat -> nat -> havoc) (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop).
-Let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c.
+Context {functions : FileCall.table}.
+Let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c.
 
 Lemma straight pc lines u post :
   let last := pc + List.length lines in

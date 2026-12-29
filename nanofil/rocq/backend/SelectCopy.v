@@ -41,7 +41,7 @@ Proof.
     + apply name_eqb_false in Eq. destruct Write as [[->|[]]|Changed]; congruence.
 Qed.
 
-Theorem coalesced_copy md c {rt code} (addrs : addresses rt code) ge rc idx f st locals cs b rest j m fuel d k src x u r :
+Theorem coalesced_copy {functions : FileCall.table} md c {rt code} (addrs : addresses rt code) ge rc idx f st locals cs b rest j m fuel d k src x u r :
   let lo := allocated_layout (Abi.module_symbols md) in
   let pm := lo_place lo f in
   (k = L \/ k = W /\ temp_is_w rc src = true) ->
@@ -50,7 +50,7 @@ Theorem coalesced_copy md c {rt code} (addrs : addresses rt code) ge rc idx f st
   value_x ge (view pm st) k (Tmp src) = Some (WInt x) ->
   pm_home pm src = pm_home pm d -> st (pm_home pm src) = integer_cell k x ->
   let i := Let d k Copy [Tmp src] in
-  implements md c addrs ge lo (reinst_lines rc b (EPlain idx (PInst (FPlain i))))
+  implements (FileCall.result functions) md c addrs ge lo (reinst_lines rc b (EPlain idx (PInst (FPlain i))))
     (at_inst f st locals cs b (i::rest) j m fuel) u
     (fun dst l => dst = None /\ l = at_inst f st locals cs b rest j m fuel).
 Proof.
@@ -95,7 +95,7 @@ Proof.
     now rewrite Eq.
 Qed.
 
-Theorem register_copy md c s {rt code} (addrs : addresses rt code) ge pl rc idx f st locals cs b rest j m fuel
+Theorem register_copy {functions : FileCall.table} md c s {rt code} (addrs : addresses rt code) ge pl rc idx f st locals cs b rest j m fuel
     d (half : bool) src u a r :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let pm := lo_place lo f in
   let k := if half then W else L in let z := if half then S32 else S64 in
@@ -106,7 +106,7 @@ Theorem register_copy md c s {rt code} (addrs : addresses rt code) ge pl rc idx 
   pm_home pm d = HReg r -> (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves rc)) ->
   value_x ge (view pm st) k (Tmp src) = Some (WInt (wrap z (get_reg S64 (home_register a) u))) ->
   let i := Let d k Copy [Tmp src] in
-  private_impl md c s addrs ge lo (reinst_lines rc b (EPlain idx (PInst (FPlain i))))
+  private_impl functions md c s addrs ge lo (reinst_lines rc b (EPlain idx (PInst (FPlain i))))
     (at_inst f st locals cs b (i::rest) j m fuel) u
     (fun dst l => dst = None /\ exists st', l = at_inst f st' locals cs b rest j m fuel).
 Proof.
@@ -217,8 +217,8 @@ Local Definition at_copy := at_inst cp cells [] [] (TAtom "entry") [instruction]
 Local Definition at_return := at_inst cp cells [] [] (TAtom "entry") [] (JRet (Tmp dest)) memory (-2).
 Local Definition layout_cp := allocated_layout sy.
 
-Example erased_implemented ge {rt code} (addrs : addresses rt code) c :
-  implements [IFunc cp] c addrs ge layout_cp [] at_copy current
+Example erased_implemented {functions : FileCall.table} ge {rt code} (addrs : addresses rt code) c :
+  implements (FileCall.result functions) [IFunc cp] c addrs ge layout_cp [] at_copy current
     (fun dst l => dst = None /\ l = at_return).
 Proof.
   intros _ Rep. exists at_return. split; [|split; [auto|exact Rep]].

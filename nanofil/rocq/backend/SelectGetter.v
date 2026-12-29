@@ -134,14 +134,14 @@ Section Warm.
 Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout)
   (post : option target -> lconfig -> machine -> Prop) (l : lconfig).
 
-Local Lemma load_word d off dst pc op suf args u p tail :
+Local Lemma load_word {functions : FileCall.table} d off dst pc op suf args u p tail :
   let line := Ins op suf args in
   file_decode code line = Some (Extra (LoadLinked (local_cache d) off dst)) ->
   (off = 0 \/ off = 8) -> linked_word rt (local_cache d) off = Some p -> accessible S64 p u = true ->
   (exists before after, code = (before ++ Dir (DSection SBss) :: Dir (DP2align (LInt 4)) ::
     Label (LSym (local_cache d)) :: Dir (DZero (LInt 16)) :: after)%list) ->
-  fragment a c ge lo post tail (S pc) l (set_reg S64 dst (word_at u p) u) ->
-  fragment a c ge lo post (line::tail) pc l u.
+  fragment (FileCall.result functions) a c ge lo post tail (S pc) l (set_reg S64 dst (word_at u p) u) ->
+  fragment (FileCall.result functions) a c ge lo post (line::tail) pc l u.
 Proof.
   intros line Decode Offset Link Map (before & after & Defined) Next. split.
   - eexists. split; [exact Decode|]. intros x n need (At & -> & ->). right. left. left.
@@ -150,12 +150,12 @@ Proof.
     cbn [extra_step]. rewrite Link, Map. exists l. split; [apply rt_refl|left; auto].
 Qed.
 
-Local Lemma register_line pc op suf args tail u (next : havoc -> machine) i :
+Local Lemma register_line {functions : FileCall.table} pc op suf args tail u (next : havoc -> machine) i :
   let line := Ins op suf args in file_decode code line = Some (Basic i) ->
   is_ret line = false -> attempted (Basic i) u = None ->
   (forall h, procedure_step rt h (helper_form line) u = Some (Continue None,next h)) ->
-  (forall h, fragment a c ge lo post tail (S pc) l (next h)) ->
-  fragment a c ge lo post (line::tail) pc l u.
+  (forall h, fragment (FileCall.result functions) a c ge lo post tail (S pc) l (next h)) ->
+  fragment (FileCall.result functions) a c ge lo post (line::tail) pc l u.
 Proof.
   intros line Decode Ret No Step Next. split.
   - exists (Basic i). split; [exact Decode|]. intros p n r Touch. rewrite file_attempted_basic, No in Touch. discriminate.
@@ -168,15 +168,15 @@ Qed.
 (** Neither conditional jump transfers control on a hit. The six
     lines leave the return address untouched. The continuation decides
     whether that address leads back into the file. *)
-Theorem warm_getter d gp base u pc tail w md K ro arrays :
+Theorem warm_getter {functions : FileCall.table} d gp base u pc tail w md K ro arrays :
   SelectRuntime.ready w md c -> retained_on w md c l u K ro arrays -> warm_cache d rt gp base u ->
   (exists before after, code = (before ++ Dir (DSection SBss) :: Dir (DP2align (LInt 4)) ::
     Label (LSym (local_cache d)) :: Dir (DZero (LInt 16)) :: after)%list) ->
   (forall t, retained_on w md c l t K ro arrays -> bytes t = bytes u -> mapped t = mapped u ->
     reg64_at t RAX = base -> reg64_at t RDX = base ->
     (forall r, r <> RAX -> r <> RDX -> reg64_at t r = reg64_at u r) ->
-    fragment a c ge lo post tail (pc+6)%nat l t) ->
-  fragment a c ge lo post (firstn 6 (warm_lines d) ++ tail)%list pc l u.
+    fragment (FileCall.result functions) a c ge lo post tail (pc+6)%nat l t) ->
+  fragment (FileCall.result functions) a c ge lo post (firstn 6 (warm_lines d) ++ tail)%list pc l u.
 Proof.
   intros Ready State Warm Defined Next.
   pose proof (proj2 (warm_value _ _ _ _ _ Warm)) as Nonzero.
@@ -326,11 +326,11 @@ Qed.
 (** The caller receives the global and its lower in RAX and RDX.
     The only write was the return address below its stack pointer.
     No frame root is needed because a hit never calls the runtime. *)
-Theorem fam_getter {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo hs rep l pc u target
+Theorem fam_getter {functions : FileCall.table} {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo hs rep l pc u target
     w md K ro arrays n lk align items linkage flags :
   let code := output_lines outputs in let cut := cuts outputs md in
   let s := call_machine c in let d := LocalData (name_text n) (has_readonly flags) align items in
-  let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   force_pieces (Regs.module_code_allocated md) = Some outputs -> unique_labels code = true ->
   environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c ->
   In (IData n lk align items) md -> linkage_flags lk = Some (linkage,flags) ->
@@ -367,10 +367,10 @@ Proof.
   { eapply warm_stable; [exact Warm|reflexivity|]. intros x R. apply Written.
     pose proof (proj2 (proj2 (initial_data _ _ _ Ready) _ _ _ Entry x R)) as Apart.
     unfold reserved,stack_slack in Apart. fold s in Apart. lia. }
-  eapply (getter_call a c ge lo hs cut rep FileCall.result l pc _ dst u target Target Here Label Bound Reach Range Low Map).
+  eapply (getter_call a c ge lo hs cut rep (FileCall.result functions) l pc _ dst u target Target Here Label Bound Reach Range Low Map).
   intros _ Word. rewrite Interior by lia.
   set (post := fun dst' l' t => dst' = Some (Resume (S pc)) /\ l' = l /\ run (cut (S pc)) l (S pc) t).
-  eapply (placed_continuation FileCall.owned FileCall.result a hs c ge lo cut rep post (dst+7)%nat l
+  eapply (placed_continuation FileCall.owned (FileCall.result functions) a hs c ge lo cut rep post (dst+7)%nat l
     _ (warm_lines d) dst l v); [apply rt_refl|exact Placed|reflexivity|intros; apply Interior; lia|].
   assert (Keep : retained_on w md c l v K ro arrays) by (eapply retained_change; [exact Ready|exact State|reflexivity|exact Private]).
   eapply (warm_getter a c ge lo post l d _ _ v dst [ins0 "ret" []] _ _ _ _ _ Ready Keep Warm' Defined).

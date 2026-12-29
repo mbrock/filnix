@@ -20,7 +20,7 @@ Section Loop.
 Context (w : world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
-Let run := segment FileCall.owned FileCall.result a hs ge lo (cuts os md) (rep os md (inv w md os a ge)).
+Let run := segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo (cuts os md) (rep os md (inv w md os a ge)).
 
 (** A goto still has to take its located jump. A conditional branch
     has already taken it when the processor starts the [[poll]]. Both
@@ -33,7 +33,7 @@ Theorem poll_run x c s u pc p tag dst st locals cs point m fuel :
   In x (items md) -> listing os (index x) f pl rc -> accepts_edge x p dst tag = true ->
   (forall j d, slot (rc_cx rc) KThread = Some d ->
     label_pc (output_lines os) (block_label (rc_cx rc) dst) = Some j ->
-    interval os md a ge hs rc p tag dst j c (rep os md (inv w md os a ge)) pc) ->
+    interval (functions:=SelectRuntime.function_lower w) os md a ge hs rc p tag dst j c (rep os md (inv w md os a ge)) pc) ->
   (forall which, In which ["c";"n"] -> exists addr,
     symbol_address rt (origin_label (cx_name (rc_cx rc)) which) = Some addr /\ 0 <= addr < size_modulus S64) ->
   fuel < 0 -> (local_objects f = [] -> locals = []) -> (forall b, point <> Enter b None) ->
@@ -107,7 +107,7 @@ Proof.
     Chain Parents Member Plan Ctx Test Area Body (entry_aligned _ _ _ _ _ _ _ _ State)
     ltac:(now left) ltac:(rewrite Name in Normal; exact Normal) Size Kept Active Wait)
     as (small & Retained & Current & Older & Slow).
-  refine (poll_edge a hs ge lo (cuts os md) (rep os md (inv w md os a ge)) FileCall.result c curr (exec t) w md
+  refine (poll_edge a hs ge lo (cuts os md) (rep os md (inv w md os a ge)) (FileCall.result (SelectRuntime.function_lower w)) c curr (exec t) w md
     test pm rc p tag d y loc origin s ls t small ro arrays eq_refl Ready Honest
     (ex_intro _ os (conj Built (conj eq_refl Unique))) Outside Machine Code ltac:(intros; apply Inside; unfold test in *; lia) Local Slot Fit Disp Safe Access Word Range Byte
     Chain (body_homes _ _ _ _ _ Body) (body_frame _ _ _ _ _ Body) Retained Map (fun _ => conj Normal (conj Catch Slow)) _).

@@ -28,14 +28,14 @@ Proof.
   now apply Keep.
 Qed.
 
-Theorem payload_segment md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st last locals cs b ins
+Theorem payload_segment {functions : FileCall.table} md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st last locals cs b ins
     locs rest j m fuel u v K ro arrays lw cap p raw n rights al q base off d t k z r pc :
   let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b ins j m fuel in
   let op := Let d k (RawLoad t off) [Tmp q] in
   let before := cursor f last locals cs b (op :: locs ++ rest) j m fuel in
   let x := get_reg S64 RAX v in
-  let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c in
+  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   integer_load t k = Some z -> nm_find d (rc_reg rc) = Some r ->
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->

@@ -27,14 +27,14 @@ Lemma framed_report rc k : rc_framed rc = true ->
     report_lines (check_origin_label (cx_name (rc_cx rc)) k) ++ [ins0 "ud2" []].
 Proof. intro Frame. unfold rcheck_fail_block, rpanic_link. now rewrite Frame. Qed.
 
-Lemma report_run {rt code} (a : addresses rt code) c ge lo pc l u origin address md :
+Lemma report_run {functions : FileCall.table} {rt code} (a : addresses rt code) c ge lo pc l u origin address md :
   FileCall.ready md c -> (limit (call_machine c) <= stack u <= stack (call_machine c))%Z ->
   label_pc code "filc_optimized_access_check_fail" = None ->
   symbol_address rt origin = Some address ->
   (forall t, bytes t = bytes u -> mapped t = mapped u ->
     get_reg S64 RDI t = get_reg S64 RAX u -> get_reg S64 RSI t = get_reg S64 RCX u ->
-    finished FileCall.result ge lo c l (Procedure AccessFailure) t) ->
-  fragment a c ge lo (fun _ _ _ => False) (report_lines origin) pc l u.
+    finished (FileCall.result functions) ge lo c l (Procedure AccessFailure) t) ->
+  fragment (FileCall.result functions) a c ge lo (fun _ _ _ => False) (report_lines origin) pc l u.
 Proof.
   intros Ready Bounds External Link End. unfold report_lines. cbn [fragment_with].
   split; [eexists; split; [reflexivity|intros; discriminate]|].
@@ -148,7 +148,7 @@ End Tail.
 (** The failure branch stays inside the current segment until the
     reporter stops. The IR may have stepped past a [[flight]] to reach
     the failing check, but the check itself must produce this trap. *)
-Theorem failure_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
+Theorem failure_segment {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge lo rep
     w c l last v u K ro arrays cap n r al why :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> rc_framed (context x) = true ->
@@ -159,13 +159,13 @@ Theorem failure_segment os md x {rt} (a : addresses rt (output_lines os)) hs ge 
   supported_check n al -> access_res (lc_mem l) (get_reg S64 RAX u) cap n r al = Some (RTrap why) ->
   lreachable ge lo l last -> lc_mem last = lc_mem l -> lfinal ge lo last (Semantics.Trap why) ->
   exists pc, label_pc (output_lines os) (check_fail_label (rc_cx (context x)) k) = Some pc /\
-    segment FileCall.owned FileCall.result a hs ge lo (cuts os md) rep c (cuts os md pc) l pc u.
+    segment FileCall.owned (FileCall.result functions) a hs ge lo (cuts os md) rep c (cuts os md pc) l pc u.
 Proof.
   intros Built Unique X Frame k Kind Ready Range H Map Same Root Check Fail Path Mem Final.
   destruct (report_position os md x Built X k Unique Frame Kind) as (pc & d & Target & Label & Here & No).
   exists pc. split; [exact Target|]. rewrite (No pc ltac:(cbn [report_lines List.length]; lia)).
   pose proof (linked _ _ a _ _ Label) as Addr.
-  refine (placed_segment FileCall.owned FileCall.result a hs c ge lo (cuts os md) rep
+  refine (placed_segment FileCall.owned (FileCall.result functions) a hs c ge lo (cuts os md) rep
     (fun _ _ _ => False) _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl _ _).
   - intros until j. contradiction.
   - intros j Bounds. apply No. lia.

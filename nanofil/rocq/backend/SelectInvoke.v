@@ -138,7 +138,7 @@ Hypothesis Plain : plain_module md.
 Hypothesis Reads : no_dropped_reads md.
 Hypothesis Env : program_environment md ge.
 
-Theorem invoke_segment hs c s u pc f st b lead rest j cs m fuel pl rc d name sig args xs v
+Theorem invoke_segment {functions : FileCall.table} hs c s u pc f st b lead rest j cs m fuel pl rc d name sig args xs v
     g first bs init dst (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let outer := call_machine c in let pm := lo_place lo f in
   let res := SelectResult.result_binding rc d in
@@ -170,7 +170,7 @@ Theorem invoke_segment hs c s u pc f st b lead rest j cs m fuel pl rc d name sig
     lreachable ge lo l next -> backed c entry -> SelectRetained.resident w md c next entry ->
     incoming_frame w md os a c (mkFunctionCall target g xs m entry) callers fuel ->
     packet g xs entry -> after c next dst entry) ->
-  segment FileCall.owned FileCall.result a hs ge lo (cuts os md) after c false l pc u.
+  segment FileCall.owned (FileCall.result functions) a hs ge lo (cuts os md) after c false l pc u.
 Proof.
   intros outer pm res private target call pt l lf callers resume lines Ready Path Back Roots State Neg Skip
     Member Suffix Plan Ctx Framed Depth Result (zs & Given & FitsBank & V) Find Ret Params Blocks Fixed Load Label Cut
@@ -188,7 +188,7 @@ Proof.
   destruct (current_call c s f cs Cont) as (parent & Eq & Borrow).
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High.
   pose proof (local_run _ _ _ _ _ (local_locations ge lo [] f st [] cs b lead (call::rest) j m fuel Skip)) as Prefix.
-  pose proof (direct_scalar md outer a parent ge pc f st [] b rest j cs m fuel res name dst args xs v
+  pose proof (direct_scalar (functions:=functions) md outer a parent ge pc f st [] b rest j cs m fuel res name dst args xs v
     g first bs init pl rc u ls off l target Prefix) as Run.
   cbn zeta in Run. rewrite <- Eq in Run.
   assert (Unique : forall n k, In (k,n) (fn_params g) -> In (P,n) (fn_params g) -> k = P).
@@ -200,11 +200,11 @@ Proof.
   assert (Input : sent rc s u (view pm st) args xs v) by (do 2 eexists; split; [exact Given|now split]).
   specialize (Run Chain Plan Ctx Body Area Input Find Params Blocks Fixed Unique Load Slot Fits Low Bot Pos Access Label Bound
     Range ltac:(lia) Push ltac:(lia) Limit ltac:(rewrite (proj1 (proj2 Frame)); exact Bounds) ltac:(auto)).
-  match type of Run with fragment _ _ _ _ ?post _ _ _ _ => assert (Outer : fragment a c ge lo post lines pc l u) end.
+  match type of Run with fragment _ _ _ _ _ ?post _ _ _ _ => assert (Outer : fragment (FileCall.result functions) a c ge lo post lines pc l u) end.
   { destruct Borrow as [->|[Borrow [at' Local]]]; [exact Run|]. rewrite Eq in Chain,Local.
     eapply nested_fragment; [exact Chain|exact Borrow|exact Local|exact Run]. }
   destruct lines; [unfold resume,SelectCall.continuation in Len; destruct private; cbn in Len; lia|].
-  refine (placed_segment FileCall.owned FileCall.result a hs c ge lo (cuts os md) after _ resume l _ _ _ _ _
+  refine (placed_segment FileCall.owned (FileCall.result functions) a hs c ge lo (cuts os md) after _ resume l _ _ _ _ _
     (rt_refl _ _ _) Here (eq_sym Len) Inside Outer).
   intros dest next entry where' Reach (-> & -> & [h EqEntry] & Address & SP & [Saved Child] & Args) To.
   change (label_pc (output_lines os) target = Some where') in To. rewrite Label in To. injection To as <-.

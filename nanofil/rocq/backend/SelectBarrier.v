@@ -15,7 +15,8 @@ Section Barrier.
 Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (ge : genv) (lo : layout)
   (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop)
   (c : function_call) (l : lconfig).
-Let run := segment FileCall.owned FileCall.result a hs ge lo cut rep c.
+Context {functions : FileCall.table}.
+Let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c.
 
 (** The linker supplies the address in RAX. The comparison needs
     no assumption about the value the collector left there. *)
