@@ -5,6 +5,7 @@
 #include <netdb.h>
 #include <poll.h>
 #include <signal.h>
+#include <spawn.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,6 +27,9 @@ static int calls;
 static char *message;
 static void handler(int sig) {
     if (sig != SIGUSR1) abort();
+    sigset_t current;
+    if (sigprocmask(SIG_BLOCK, NULL, &current) || !sigismember(&current, sig) ||
+        (!calls && !sigismember(&current, SIGUSR2))) abort();
     message = strdup("delivered");
     ++calls;
     errno = EINVAL;
@@ -122,6 +126,7 @@ int main(int argc, char **argv, char **envp) {
     case 44: return sigfillset((void *)shortbuf);
     case 45: return syscall(SYS_getrandom, shortbuf, 2UL, 0);
     case 46: return syscall(SYS_getrandom, shortbuf, 1UL);
+    case 47: return posix_spawn(NULL, "/missing", (void *)shortbuf, NULL, argv, environ);
     }
 
     struct addrinfo hints = {.ai_flags = AI_CANONNAME, .ai_family = AF_INET}, *list;

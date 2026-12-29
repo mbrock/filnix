@@ -1345,7 +1345,7 @@ long __pz_os_pwrite(int fd, const void *buf, unsigned long n, long off, void *lo
     return pwrite(fd, buf, n, off);
 }
 
-static void *__pz_pointer_arg_lower(va_list ap, void *al) {
+static void *__pz_pointer_arg_lower(const void *ap, void *al) {
     if (__pz_room(al, ap, 0) < sizeof(void *)) __builtin_trap();
     unsigned long off = (unsigned long)ap - (unsigned long)al;
     void **aux = (void **)(((struct __pz_header *)al - 1)->aux & PZ_ADDR_MASK);
@@ -1855,6 +1855,52 @@ static void __pz_drop_vector(char **v) {
     free(v);
 }
 
+// FTLC starts its child on a private stack with a shared address space.
+// It cannot participate in a threaded collection. Copy every argument the
+// child will follow and only use this path in a single-threaded process.
+int __pz_os_posix_spawn(int *pid, const char *path, const posix_spawn_file_actions_t *fa,
+                        const posix_spawnattr_t *at, char *const *argv, char *const *env,
+                        void *pd, void *sd, void *fd, void *td, void *ad, void *ed) {
+    if (at || (__builtin_ftl_threads_used() && __ftl_threaded)) return 95;
+    if (pid) __pz_output(pd, pid, sizeof *pid);
+    posix_spawn_file_actions_t copy = {0};
+    if (fa) __pz_input(fd, fa, &copy, sizeof copy);
+    if (copy.__n < 0) return 22;
+    struct __ftl_spawn_action *actions = copy.__a;
+    copy.__a = 0;
+    if (copy.__n) {
+        void *lower = __pz_pointer_arg_lower(&fa->__a, fd);
+        unsigned long bytes = (unsigned long)copy.__n * sizeof *actions;
+        if (__pz_room(lower, actions, 0) < bytes) __builtin_trap();
+        copy.__a = malloc(bytes);
+        if (!copy.__a) return 12;
+        memcpy(copy.__a, actions, bytes);
+        for (int i = 0; i < copy.__n; ++i) {
+            struct __ftl_spawn_action *a = &copy.__a[i];
+            if ((unsigned)a->kind > 4) __builtin_trap();
+            a->path = a->kind == 2 || a->kind == 3 ?
+                __pz_text(__pz_pointer_arg_lower(&actions[i].path, lower), a->path) : 0;
+        }
+    }
+    char *s = __pz_text(sd, path), **args = __pz_vector(argv, ad), **vars = __pz_vector(env, ed);
+    int child;
+    int rc = posix_spawn(&child, s, &copy, 0, args, vars);
+    for (int i = 0; i < copy.__n; ++i) free(copy.__a[i].path);
+    free(copy.__a);
+    free(s);
+    __pz_drop_vector(args);
+    __pz_drop_vector(vars);
+    if (!rc && pid) __pz_commit(pd, pid, &child, sizeof child);
+    return rc;
+}
+
+int __pz_os_getloadavg(double *out, int n, void *d) {
+    double load[3];
+    int count = getloadavg(load, n);
+    if (count > 0) __pz_commit(d, out, load, count * sizeof *load);
+    return count;
+}
+
 #define PZ_EXEC(fn) int __pz_os_##fn(const char *path, char *const *args, void *pd, void *ad) { \
     char *s = __pz_text(pd, path), **a = __pz_vector(args, ad); \
     int status = fn(s, a); \
@@ -2245,7 +2291,9 @@ long __pz_os_recv(int fd, void *buf, unsigned long n, int flags, void *d) {
     return __pz_os_recvfrom(fd, buf, n, flags, 0, 0, d, 0, 0);
 }
 
-int __pz_os_poll(struct pollfd *fds, unsigned long n, int timeout, void *d) {
+int __pz_poll(struct pollfd *fds, unsigned long n, int timeout) { __builtin_trap(); }
+
+int __pz_os___pz_poll(struct pollfd *fds, unsigned long n, int timeout, void *d) {
     if (n && n > __pz_room(d, fds, 1) / sizeof *fds) __builtin_trap();
     int rc = poll(fds, n, timeout);
     if (rc >= 0 && n) __pz_written(d, fds, n * sizeof *fds);
@@ -2618,7 +2666,7 @@ static void __pz_note(int sig) { __pz_pending[sig] = 1; }
 static int __pz_install(int sig, int kind, int restart, unsigned long mask) {
     // Only defer notification signals. In particular, never return from a
     // synchronous fault to the instruction that caused it.
-    if (kind == 2 && sig != 1 && sig != 2 && sig != 10 && sig != 12 && sig != 13 && sig != 14 &&
+    if (kind == 2 && sig != 1 && sig != 2 && sig != 3 && sig != 10 && sig != 12 && sig != 13 && sig != 14 &&
         sig != 15 && sig != 17 && sig != 20 && sig != 24 && sig != 25) {
         errno = 95;
         return -1;
@@ -2705,10 +2753,23 @@ static void __pz_checked_deliver(void) {
     int saved = errno, sig;
     while ((sig = __pz_take())) {
         __sighandler_t h = __pz_signals.handlers[sig];
-        if (h != SIG_DFL && h != SIG_IGN) h(sig);
+        if (h != SIG_DFL && h != SIG_IGN) {
+            sigset_t mask = {0}, prior;
+            mask.__bits[0] = __pz_signals.masks[sig] | (1UL << (sig - 1));
+            if (sigprocmask(0, &mask, &prior)) __builtin_trap();
+            h(sig);
+            if (sigprocmask(2, &prior, 0)) __builtin_trap();
+        }
     }
     errno = saved;
     __atomic_store_n(&__pz_signals.busy, 0, __ATOMIC_RELEASE);
+}
+
+int __pz_checked_poll(struct pollfd *fds, unsigned long n, int timeout) {
+    __pz_checked_deliver();
+    int rc = __pz_poll(fds, n, timeout);
+    __pz_checked_deliver();
+    return rc;
 }
 
 __sighandler_t __pz_checked_signal(int sig, __sighandler_t h) {

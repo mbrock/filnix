@@ -598,15 +598,23 @@ on new and existing files.
 The [process example](posix.c) forks a child that writes an environment
 value to a pipe. The parent reads it through `fdopen` and checks the exit
 status with `waitpid`. A process can ignore a signal or restore its default
-action. It can install checked handlers for `SIGUSR1`, `SIGUSR2`, `SIGALRM`
-and `SIGCHLD`. For other user handlers, `signal` returns `SIG_ERR` and sets
-`errno` to `ENOTSUP` without changing the previous action.
+action. It can install checked handlers for `SIGHUP`, `SIGINT`, `SIGQUIT`,
+`SIGUSR1`, `SIGUSR2`, `SIGPIPE`, `SIGALRM`, `SIGTERM`, `SIGCHLD`, `SIGTSTP`,
+`SIGXCPU` and `SIGXFSZ`. For other user handlers, `signal` returns `SIG_ERR`
+and sets `errno` to `ENOTSUP` without changing the previous action.
 
 A signal can interrupt a shadow store or a collection, so the native
 handler only sets a pending flag. The checked versions of `raise`, `kill`,
-`signal`, `sleep` and `pause` run pending callbacks as ordinary checked
-calls. Repeated notifications can coalesce, and a loop that never calls
-these functions can postpone a callback indefinitely.
+`signal`, `sigaction`, `poll`, `sleep` and `pause` run pending callbacks as
+ordinary checked calls. Each callback blocks its own signal and the signals
+in its action mask. Repeated notifications can coalesce, and a loop that
+never calls these functions can postpone a callback indefinitely.
+
+Samurai uses `posix_spawn` to run build commands. The runtime copies the
+argument and environment strings, file actions and paths before the child
+starts. The child shares the parent's memory until it calls `exec`, so the
+runtime rejects this operation once the program starts worker threads.
+It also rejects non-null spawn attributes.
 
 ## What a stream can change
 
