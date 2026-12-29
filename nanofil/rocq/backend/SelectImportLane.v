@@ -7,24 +7,32 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64Asm Amd64Flow Amd64Procedure Amd64AuditDecode Amd64AllocatedHome Amd64StaticUsesLines
   Amd64Xmm Amd64File Located LocatedAllocation Gimso SelectRep SelectFile SelectFragment SelectMoves
-  SelectCall SelectStack SelectResult SelectAdapterFrame SelectLanes.
+  SelectCall SelectStack SelectResult SelectAdapterFrame.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
+Definition lane_class p := match p with SingleLane => Single | DoubleLane => Double end.
 Inductive output := General (d : SelectResult.destination) | Lane (p : precision) (d : name).
 Definition channels_of dest := match dest with
-  | General d => result_slots d | Lane p d => ChFloat (floating p) d end.
+  | General d => result_slots d | Lane p d => ChFloat (lane_class p) d end.
 Definition binding_of rc dest := match dest with
-  | General d => result_binding rc d | Lane p d => CResult d (floating p) end.
+  | General d => result_binding rc d | Lane p d => CResult d (lane_class p) end.
 Definition type_of rc dest := match dest with
-  | General d => result_type rc d | Lane p _ => RClass (floating p) end.
+  | General d => result_type rc d | Lane p _ => RClass (lane_class p) end.
 Definition home_of pm rc dest := match dest with
   | General d => call_home pm rc d
-  | Lane p d => In (d,floating p) (pm_temps pm) /\ temp_is_w rc d = false /\
+  | Lane p d => In (d,lane_class p) (pm_temps pm) /\ temp_is_w rc d = false /\
       match nm_find d (rc_reg rc) with
       | Some r => pm_home pm d = HReg r
       | None => exists e, slot (rc_cx rc) (KTmp d) = Some e /\ pm_home pm d = HSlot e end end.
+
+(** A plain result or pointer pair keeps the original return channel,
+    pending binding, type and caller home. Only a lane uses XMM0. *)
+Lemma general_continuation pm rc d :
+  channels_of (General d) = result_slots d /\ binding_of rc (General d) = result_binding rc d /\
+  type_of rc (General d) = result_type rc d /\ (home_of pm rc (General d) <-> call_home pm rc d).
+Proof. now repeat split. Qed.
 
 Definition extracted p h v := set_reg (lane p) RAX (xmm_bits v XMM0) (tested h v).
 
@@ -39,13 +47,13 @@ Lemma resume_lane {result : FileCall.exit_contract} {rt code} (a : addresses rt 
   get_reg S64 RAX v = 0 -> (forall h, exists t, moves a c lo l (extracted p h v)
     (rstore_key rc "rax" (KTmp d)) t /\ post t) ->
   fragment result a c ge lo (fun dst next u => dst = None /\ next = l /\ post u)
-    (rfast_result rc Registers (ChFloat (floating p) d)) pc l v.
+    (rfast_result rc Registers (ChFloat (lane_class p) d)) pc l v.
 Proof.
   intros Clear End. unfold rfast_result. apply result_test; [now apply clear_bit|]. intro h.
   destruct (End h) as (t & Save & Done).
   unfold from_xmm. cbn [app].
-  assert (Decode : file_decode code (ins0 (Layout.xmm_move (floating p))
-    [reg "xmm0";reg (reg_name "a" (match floating p with Single => true | _ => false end))]) =
+  assert (Decode : file_decode code (ins0 (Layout.xmm_move (lane_class p))
+    [reg "xmm0";reg (reg_name "a" (match lane_class p with Single => true | _ => false end))]) =
     Some (Extra (Scalar (FromXmm (lane p) XMM0 RAX)))) by (destruct p; reflexivity).
   split.
   - exists (Extra (Scalar (FromXmm (lane p) XMM0 RAX))). split; [exact Decode|intros; discriminate].

@@ -78,7 +78,7 @@ Proof.
   { unfold lines. destruct Input as [(-> & -> & TypeF)|[(src & x & lw & cap & -> & -> & TypeF & Pair & Value & Root)|
       (half & src & x & -> & -> & TypeF & Word)]].
     - eapply numeric_exit; [exact Frame|exact Area|exact Bound|exact Address|].
-      intros v Same Bytes Clear D C SP BP Top Regs. exists ret. split; [exact Skip|]. split; [reflexivity|].
+      intros v Same Bytes Clear D C _ SP BP Top Regs. exists ret. split; [exact Skip|]. split; [reflexivity|].
       refine (Done v 0 CNone 0 _ Null Bytes Same Clear _ _ SP BP Top Regs); unfold body_value; rewrite TypeF; auto.
     - refine (SelectResult.numeric_pair a inner ge lo pc resume rc b src u x lw l ret _ Skip Frame Area Pair Bound Address _).
       intros v Same Bytes Clear D C SP BP Top Regs. exists ret. split; [apply rt_refl|]. split; [reflexivity|].

@@ -257,7 +257,7 @@ Proof.
     split; [exact BP|]. split; [exact SP|]. split; [exact TP|]. split; [|exact Words].
     intros r CS Miss. specialize (Regs r CS Miss). destruct r; exact Regs.
   - destruct Area. constructor; assumption.
-  - intros v Map Bytes Clear D C. apply Done; [exact Map|exact Bytes|exact Clear| |].
+  - intros v Map Bytes Clear D C _. apply Done; [exact Map|exact Bytes|exact Clear| |].
     + rewrite D,get_set_reg_other by discriminate. rewrite get_set_reg_same by easy. apply wrap_wrap.
     + rewrite C,get_set_reg_same by easy. destruct src; [|destruct Input as [_ ->]; reflexivity|contradiction].
       destruct Input as [_ (off & _ & _ & ->)]. apply wrap_small,read_at_range.

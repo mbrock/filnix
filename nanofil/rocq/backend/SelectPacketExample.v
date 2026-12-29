@@ -70,6 +70,34 @@ Proof.
   1,2: intros [<-|[]]; exact I. intros [].
 Qed.
 
+(** The first answer must survive the next call. The second call
+    passes its last integer on the stack, so the caller releases the
+    argument area before it can save the double from XMM0. *)
+Definition lane_calls := [
+  IFunc ir_fn{ "export" "outer"(Single %"s", Double %"d") -> (RClass Double) {
+    @"entry": call %"x" : Single = $"first"(Single %"s");
+      call %"y" : Double = $"second"(Double %"d", L #1, L #2, L #3, L #4, L #5);
+      %"a" : Double = (ExtF Single) %"x";
+      %"r" : Double = Add %"a", %"y" => ret %"r"
+  } };
+  IFunc ir_fn{ "local" "first"(Single %"s") -> (RClass Single) {
+    @"entry": => ret %"s"
+  } };
+  IFunc ir_fn{ "export" "second"(Double %"d", L %"a", L %"b", L %"c", L %"e", L %"f") -> (RClass Double) {
+    @"entry": => ret %"d"
+  } }].
+
+Example lane_results : validated lane_calls /\ widths lane_calls = [(1%nat,true);(6%nat,true)] /\
+  covered family lane_calls.
+Proof.
+  split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|].
+  split; [intros g [E|[E|[E|[]]]]; injection E as <-; reflexivity|].
+  split; [|vm_compute; reflexivity]. intros g p r bs b i [E|[E|[E|[]]]]; injection E as <-; intros _ _ _ [<-|[]].
+  - intros [<-|[<-|[<-|[<-|[]]]]]; exact I.
+  - intros [].
+  - intros [].
+Qed.
+
 (** A large local array can push the callee's stack check beyond
     the reserve. The call must fail the guard even though the
     argument list is the same as the first one above. *)

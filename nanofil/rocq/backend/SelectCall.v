@@ -570,14 +570,14 @@ Lemma numeric_exit {result : FileCall.exit_contract} {rt code} (a : addresses rt
   (forall v, mapped v = mapped u ->
     (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) ->
     get_reg S64 RAX v = 0 -> get_reg S64 RDX v = get_reg S64 RDX u ->
-    get_reg S64 RCX v = get_reg S64 RCX u -> stack v = wrap S64 (stack s + 8) ->
+    get_reg S64 RCX v = get_reg S64 RCX u -> xmm_bits v = xmm_bits u -> stack v = wrap S64 (stack s + 8) ->
     get_reg S64 RBP v = get_reg S64 RBP s -> top_link s v = top_link s s ->
     (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
     exists next, lreachable ge lo l next /\ post (Some (Resume resume)) next v) ->
   fragment result a c ge lo post (rframe_pop rc ++ rsuccess rc Plan.Registers) pc l u.
 Proof.
   intros s Frame Area Bound Address End. apply unwind; [exact Area|exact Frame|].
-  intros j t Map Bytes Top Base Link RA Saved Word Clear D C _ Regs.
+  intros j t Map Bytes Top Base Link RA Saved Word Clear D C X Regs.
   pose proof (exit_limit _ _ _ Area) as Limit. pose proof (exit_nonneg _ _ _ Area). unfold at_slot in Limit.
   set (v := set_reg S64 RSP (stack s) (set_reg S64 RBP (get_reg S64 RBP s) t)).
   split.
@@ -591,7 +591,7 @@ Proof.
       rewrite Base,Link,Saved. fold s. replace (stack s - 8 + 8) with (stack s) by lia. reflexivity. }
     rewrite Run. exists l. split; [apply rt_refl|]. left. split; [reflexivity|].
     assert (SP : stack v = stack s) by (unfold v,stack; rewrite get_set_reg_same by easy; apply wrap_wrap).
-    destruct (End (set_reg S64 RSP (stack s + 8) v) Map Bytes Clear D C) as (next & Return & Done).
+    destruct (End (set_reg S64 RSP (stack s + 8) v) Map Bytes Clear D C X) as (next & Return & Done).
     + unfold stack at 1. now rewrite get_set_reg_same by easy.
     + change (wrap S64 (wrap S64 (get_reg S64 RBP s)) = get_reg S64 RBP s). unfold get_reg. now rewrite !wrap_wrap.
     + exact Top.
@@ -634,7 +634,7 @@ Proof.
   - split; [exact BP|]. split; [exact SP|]. split; [exact TP|]. split; [|exact Words].
     intros r CS Miss. specialize (Regs r CS Miss). destruct r; exact Regs.
   - destruct Area. constructor; assumption.
-  - intros v Map Bytes Clear D C Stack Base Top Saved. apply Finish.
+  - intros v Map Bytes Clear D C _ Stack Base Top Saved. apply Finish.
     split; [exact Bytes|]. split; [exact Map|]. split; [exact Clear|]. split; [|auto].
     unfold k. rewrite D,(input_value _ _ _ ge _ _ _ half Input),get_set_reg_same by easy.
     now rewrite wrap_wider by (destruct half; cbn; lia).
@@ -711,7 +711,7 @@ Lemma return_empty {result : FileCall.exit_contract} md outer {rt code} (a : add
 Proof.
   intros sy lo s pm pd l Skip Chain Frame Area Suspended State Apart Ret Bound Address Pos Stack Plan Ctx.
   eapply numeric_exit; [exact Frame|exact Area|exact Bound|exact Address|].
-  intros v Map Bytes Clear D C SP BP Top Regs.
+  intros v Map Bytes Clear D C _ SP BP Top Regs.
   fold s in Bytes.
   set (st' := refresh (lf_store lf) v).
   assert (Step : lstep ge lo l (mkLConfig (with_store lf st') cs m fuel)).

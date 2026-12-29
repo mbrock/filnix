@@ -10,6 +10,7 @@ From Backend Require Import Asm Amd64Step Plan Layout Regs Amd64Memory Amd64Word
   SelectLayout SelectFile SelectRep SelectFragment SelectEntry SelectCall SelectDriver
   SelectStack SelectReturn SelectMoves SelectReservation SelectRelease SelectMap SelectMapFlow SelectMapMove SelectMapLocal.
 From Backend Require SelectMapOrigin SelectMapKeep.
+From Backend Require Import SelectImportLane.
 From Backend Require SelectSuspended SelectRuntime SelectHomes SelectInstall SelectWire SelectRetained SelectPoll LocatedNeed LocatedReplay SelectResult.
 From Backend Require Export SelectLiveness SelectFlow SelectAdapterFrame.
 From Backend Require SelectForwardWindow SelectForwardTrace SelectLocalState SelectLocalKeep LocatedMemory.
@@ -193,7 +194,7 @@ Definition saved_continuation inner lf cs m fuel caller d resume :=
   let sy := Abi.module_symbols md in let s := call_machine inner in
   let pm := lo_place lo (lf_fn lf) in
   local_objects (lf_fn lf) = [] /\
-  resume_suffix resume /\ channel_window lf cs caller (SelectResult.result_slots d) (packet_bytes inner) resume /\
+  resume_suffix resume /\ channel_window lf cs caller (channels_of d) (packet_bytes inner) resume /\
   (exists x, site outputs md x (mkLConfig lf cs m fuel) resume) /\
   (forall name pred, lf_at lf <> Enter name pred) /\
   resume < List.length (output_lines outputs) /\ caller_pc s = address_of a resume /\
@@ -201,13 +202,18 @@ Definition saved_continuation inner lf cs m fuel caller d resume :=
   (stack s + 8 + packet_bytes inner = get_reg S64 RBP s - depth caller)%Z /\
   exists pl, Abi.lower_function sy (lf_fn lf) = Some pl /\ allocated_context sy (lf_fn lf) pl = Some caller /\
   match d with
-  | SelectResult.Pair n => exists off, temp_is_w caller n = false /\
+  | Lane p n => temp_is_w caller n = false /\ In (n,lane_class p) (pm_temps pm) /\
+    (forall t, In (n,t) (pm_temps pm) -> t = lane_class p) /\
+    match nm_find n (rc_reg caller) with
+    | Some r => pm_home pm n = HReg r /\ (In r callee_saved_hregs -> exists e, In (r,e) (rc_saves caller))
+    | None => exists e, slot (rc_cx caller) (KTmp n) = Some e /\ pm_home pm n = HSlot e end
+  | General (SelectResult.Pair n) => exists off, temp_is_w caller n = false /\
     slot (rc_cx caller) (KLower (KTmp n)) = Some off /\ pm_lower pm n = HSlot off /\
     In (n,P) (pm_temps pm) /\ (forall t, In (n,t) (pm_temps pm) -> t = P) /\
     ((exists r, nm_find n (rc_reg caller) = Some r /\ pm_home pm n = HReg r /\
       (In r callee_saved_hregs -> exists e, In (r,e) (rc_saves caller))) \/
      (exists e, nm_find n (rc_reg caller) = None /\ slot (rc_cx caller) (KTmp n) = Some e /\ pm_home pm n = HSlot e /\ e <> off))
-  | SelectResult.Plain None => True | SelectResult.Plain (Some d) => let k := if temp_is_w caller d then W else L in
+  | General (SelectResult.Plain None) => True | General (SelectResult.Plain (Some d)) => let k := if temp_is_w caller d then W else L in
     In (d,k) (pm_temps pm) /\ (forall t, In (d,t) (pm_temps pm) -> t = k) /\
     ((exists r, nm_find d (rc_reg caller) = Some r /\ pm_home pm d = HReg r /\
       (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves caller))) \/
@@ -268,8 +274,8 @@ Fixpoint returns_to c s f cs := match cs with
   | (lf,pd)::rest => (exists inner caller d resume,
       s = call_machine inner /\ borrowed c inner /\
       (stack (call_machine c) + 8 <= tls s \/ tls s + 24 <= stack s)%Z /\
-      pd = mkPending (SelectResult.result_binding caller d) None /\
-      (fn_ret f = SelectResult.result_type caller d \/ (fn_ret f = RClass L /\ SelectResult.result_type caller d = RClass W)) /\
+      pd = mkPending (binding_of caller d) None /\
+      (fn_ret f = type_of caller d \/ (fn_ret f = RClass L /\ type_of caller d = RClass W)) /\
       (forall m fuel, saved_continuation inner lf rest m fuel caller d resume) /\
       exists parent before ls,
         suspended md (call_machine c) rest parent before ls caller s s /\
@@ -385,9 +391,16 @@ Inductive phase c : lconfig -> nat -> machine -> Prop :=
 | running l pc u : frame_ready l -> (exists s, active_frame c s l u) -> item_start outputs md pc -> phase c l pc u
 | resuming l pc u rc d : resume_suffix pc ->
     (frame_ready l /\ exists pop, (0 <= pop <= stack_slack - 16)%Z /\
-      result_window (lc_frame l) (lc_callers l) rc d pop pc /\
-      ((forall h, pending_result (fun v => exists s, active_frame c s l v) rc d (released pop h u)) \/
-       spill_pending c l rc d pop u)) ->
+      channel_window (lc_frame l) (lc_callers l) rc (channels_of d) pop pc /\
+      match d with
+      | General (SelectResult.Plain dest) =>
+        (forall h, pending_result (fun v => exists s, active_frame c s l v) rc dest (released pop h u)) \/
+        spill_pending c l rc dest pop u
+      | General (SelectResult.Pair _) => False
+      | Lane p n => forall h, let t := released pop h u in get_reg S64 RAX t = 0%Z /\
+        forall g, exists v, moves a c lo l (extracted p g t) (rstore_key rc "rax" (KTmp n)) v /\
+          backed c v /\ (exists s, active_frame c s l v) /\ SelectRetained.resident w md c l v
+      end) ->
     (forall name pred, lf_at (lc_frame l) <> Enter name pred) -> phase c l pc u.
 
 Definition program_ok := validated md /\ plain_module md /\ no_dropped_reads md /\ program_environment md ge.
@@ -785,7 +798,7 @@ Proof.
     + exists n,init,first. split; [exact Neg|]. split; [exact Start|eapply append_core; eassumption].
     + exact (replay_one _ _ _ Program Ready Replay Step (f_equal m_regions (eq_sym Mem))).
     + unfold backed. now rewrite Same.
-    + refine (resuming c (mkLConfig (with_store lf st') cs m fuel) resume v caller d Suffix _ Point').
+    + refine (resuming c (mkLConfig (with_store lf st') cs m fuel) resume v caller (General (SelectResult.Plain d)) Suffix _ Point').
       split; [exact Control|]. exists pop. split; [exact Room|]. split; [exact Window|].
       destruct Pending as [Pending|[_ Pending]]; [left|now right].
       intro h0. specialize (Pending h0). unfold released in Pending |- *.
@@ -815,7 +828,7 @@ Theorem nested_return (LocalExit : SelectCall.local_exit result) c inner pc u re
   Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
   return_map w K m (call_machine c) s u ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
-  saved_continuation inner lf cs m fuel caller (SelectResult.Plain d) resume ->
+  saved_continuation inner lf cs m fuel caller (General (SelectResult.Plain d)) resume ->
   frame_ready (mkLConfig lf cs m fuel) ->
   (exists parent before rest, suspended md (call_machine c) cs parent before rest caller s s /\
     rc_framed caller = true /\ frame_link caller parent <> 0%Z /\ backed c before /\
@@ -934,7 +947,7 @@ Theorem nested_pair (LocalExit : SelectCall.local_exit result) c inner pc u resu
   Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
   return_map w K m (call_machine c) s u ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
-  saved_continuation inner lf cs m fuel caller (SelectResult.Pair d) resume ->
+  saved_continuation inner lf cs m fuel caller (General (SelectResult.Pair d)) resume ->
   frame_ready (mkLConfig lf cs m fuel) ->
   (exists parent before rest, suspended md (call_machine c) cs parent before rest caller s s /\
     rc_framed caller = true /\ frame_link caller parent <> 0%Z /\ backed c before /\
@@ -1359,6 +1372,35 @@ Proof.
     exact (scalar_roots _ _ _ _ _ _ _ _ _ (get_reg S64 RDX (released pop h u)) Ready Frame Empty Roots Plan Ctx Write Before Good Cell
       (released_bytes pop h u) (released_map pop h u) (released_reg pop h u S64 RBP ltac:(discriminate)) eq_refl
       Origins Program Fn (ex_intro _ n Slot)).
+  - intro H. contradiction.
+Qed.
+
+(** The callee has returned, but its result is still in XMM0. The
+    caller releases any stack arguments, checks the exception flag
+    and saves the low lane before the next instruction starts. *)
+Lemma finish_lane c l pc u rc p n pop :
+  let lines := (release pop ++ rfast_result rc Plan.Registers (channels_of (Lane p n)))%list in
+  let last := pc + List.length lines in
+  inv c l pc u -> frame_ready l -> (0 <= pop <= stack_slack - 16)%Z ->
+  channel_window (lc_frame l) (lc_callers l) rc (channels_of (Lane p n)) pop pc ->
+  local_objects (lf_fn (lc_frame l)) = [] ->
+  (forall h, let t := released pop h u in get_reg S64 RAX t = 0%Z /\
+    forall g, exists v, moves a c lo l (extracted p g t) (rstore_key rc "rax" (KTmp n)) v /\
+      backed c v /\ (exists s, active_frame c s l v) /\ SelectRetained.resident w md c l v) ->
+  segment FileCall.owned result a hs ge lo (cuts outputs md) (rep outputs md inv) c false l pc u.
+Proof.
+  intros lines last [Ready External Origin Path Replay Map _ Roots Program] Frame Room (Here & Interior & Exit) Objects Pending.
+  assert (Run : fragment result a c ge lo (fun dst next v =>
+    dst = None /\ next = l /\ backed c v /\ (exists s, active_frame c s l v) /\ SelectRetained.resident w md c l v) lines pc l u).
+  { apply release_step; [exact Room|]. intro h. destruct (Pending h) as [Clear Save].
+    exact (resume_lane a c ge lo _ _ rc n p l _ Clear Save). }
+  replace false with (match lines with [] => cuts outputs md pc | _ => false end) by
+    (unfold lines,release; destruct (pop >? 0)%Z; reflexivity).
+  refine (placed_continuation FileCall.owned result a hs c ge lo (cuts outputs md) (rep outputs md inv)
+    _ last l _ lines pc l u (rt_refl _ _ _) Here eq_refl Interior Run).
+  intros dst next v j _ (-> & -> & Back & State & Kept) Dst. change (j = last) in Dst. subst j.
+  apply finish_channel; [exact Exit|]. intros j Start. constructor; try assumption.
+  - apply running; auto.
   - intro H. contradiction.
 Qed.
 

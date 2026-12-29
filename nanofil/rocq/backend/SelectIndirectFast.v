@@ -67,7 +67,7 @@ Proof.
   - destruct Reach as (fuel & init & first & Neg & Start & Path). exists fuel,init,first. split; [exact Neg|].
     split; [exact Start|eapply rt_trans; [exact Path|now apply rt_step]].
   - destruct dest as [d|d].
-    + refine (resuming w md os a c next pc v rc d Suffix _ ltac:(intros; discriminate)).
+    + refine (resuming w md os a c next pc v rc (General (Plain d)) Suffix _ ltac:(intros; discriminate)).
       split; [exact Control'|]. exists 0. split; [unfold stack_slack; lia|]. split; [exact Win|].
       destruct Pending as [P|(n & e & -> & Clear & Dest & At & Good & Cell & Write)].
       * left. intro h. destruct d as [d|].

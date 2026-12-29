@@ -30,17 +30,17 @@ Hypothesis Honest : SelectRuntime.honest w rt.
 
 Lemma save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume :
   let outer := call_machine c in let lf := mkLFrame f st [] None (Exec b rest j) in
-  let pd := mkPending (SelectResult.result_binding rc d) None in
+  let pd := mkPending (binding_of rc d) None in
   let pm := lo_place lo f in
   backed c u -> call_machine inner = entry -> borrowed c inner ->
   (stack outer + 8 <= tls entry \/ tls entry + 24 <= stack entry) ->
-  (fn_ret (call_function inner) = SelectResult.result_type rc d \/
-    (fn_ret (call_function inner) = RClass L /\ SelectResult.result_type rc d = RClass W)) ->
+  (fn_ret (call_function inner) = type_of rc d \/
+    (fn_ret (call_function inner) = RClass L /\ type_of rc d = RClass W)) ->
   active_frame w md os a c s (mkLConfig (mkLFrame f st [] None pt) cs m fuel) u ->
   suspended md outer cs s u ls rc entry entry -> rc_framed rc = true -> frame_link rc s <> 0 ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  local_objects f = [] -> call_home pm rc d ->
-  resume_suffix md os resume -> channel_window md os lf cs rc (SelectResult.result_slots d) (packet_bytes inner) resume ->
+  local_objects f = [] -> home_of pm rc d ->
+  resume_suffix md os resume -> channel_window md os lf cs rc (channels_of d) (packet_bytes inner) resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   caller_pc entry = address_of a resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
   stack entry + 8 + packet_bytes inner = get_reg S64 RBP entry - depth rc ->
@@ -52,14 +52,14 @@ Proof.
   split; [reflexivity|]. split; [exact Ret|]. split.
   - intros m' fuel'. split; [exact Objects|]. split; [exact Suffix|]. split; [exact Window|]. split; [apply Site|].
     split; [intros; discriminate|]. split.
-    + destruct Window as [Here _]. unfold release in Here. destruct (packet_bytes inner >? 0),d; specialize (Here 0%nat _ eq_refl); rewrite Nat.add_0_r in Here;
+    + destruct Window as [Here _]. unfold release in Here. destruct (packet_bytes inner >? 0),d as [[]|p n]; specialize (Here 0%nat _ eq_refl); rewrite Nat.add_0_r in Here;
         apply nth_error_Some; congruence.
     + rewrite Machine. split; [exact Address|]. split; [exact Room|]. split; [exact SP|]. exists pl.
       split; [exact Plan|]. split; [exact Ctx|].
       assert (Only : forall n k, In (n,k) (pm_temps pm) -> forall t, In (n,t) (pm_temps pm) -> t = k).
       { intros n k Class t Temp. unfold pm,lo,layout_of in Class,Temp. rewrite LocatedNeed.allocated_inventory in Class,Temp.
         eapply LocatedCuts.unique_class; [exact (valid_function_temps _ _ Valid Member)|exact Temp|exact Class]. }
-      destruct d as [[d|]|d]; [|exact I|].
+      destruct d as [[[d|]|d]|p d]; [|exact I| |].
       * destruct Result as [(r & Dest & Home & Class)|(e & Dest & At & Home & Class)];
           refine (conj Class (conj (Only _ _ Class) _)).
         -- left. exists r. exact (conj Dest (conj Home (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest))).
@@ -69,6 +69,9 @@ Proof.
           exists off; refine (conj Wide (conj Slot (conj Low (conj Class (conj (Only _ _ Class) _))))).
         -- left. exists r. exact (conj Dest (conj Home (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest))).
         -- right. now exists e.
+      * destruct Result as (Class & Wide & Home). refine (conj Wide (conj Class (conj (Only _ _ Class) _))).
+        destruct (nm_find d (rc_reg rc)) as [r|] eqn:Dest; [|exact Home].
+        exact (conj Home (SelectLet.saved_destination _ _ _ _ _ _ Ctx Dest)).
   - exists s,u,ls. split; [exact Suspended|]. split; [exact Linked|]. split; [exact NZ|]. split; [exact Back|].
     split; [reflexivity|]. split; [reflexivity|]. intros. destruct State. constructor; assumption.
 Qed.
@@ -78,7 +81,7 @@ Qed.
     overflow without allocating the rest of the frame. *)
 Lemma push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt target g xs :
   let outer := call_machine c in let lf := mkLFrame f st [] None (Exec b rest j) in
-  let pd := mkPending (SelectResult.result_binding rc d) None in
+  let pd := mkPending (binding_of rc d) None in
   let inner := mkFunctionCall target g xs m entry in let pm := lo_place lo f in
   let l := mkLConfig (mkLFrame f st [] None pt) cs m fuel in
   SelectRuntime.ready w md c -> backed c u -> fuel < 0 -> active_frame w md os a c s l u ->
@@ -86,7 +89,7 @@ Lemma push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt tar
   (forall p, stack s <= p -> bytes entry p = bytes u p) ->
   (stack outer + 8 <= tls entry \/ tls entry + 24 <= stack entry) ->
   limit s - stack_slack + 8 <= stack entry -> stack entry mod 16 = 8 ->
-  (fn_ret g = SelectResult.result_type rc d \/ (fn_ret g = RClass L /\ SelectResult.result_type rc d = RClass W)) ->
+  (fn_ret g = type_of rc d \/ (fn_ret g = RClass L /\ type_of rc d = RClass W)) ->
   List.length xs = List.length (fn_params g) ->
   borrowed c inner -> (forall i, In (LocStack i) (inputs g) -> 0 <= i) ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 8 <= stack entry) ->
@@ -95,8 +98,8 @@ Lemma push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt tar
   suspended md outer cs s u ls rc entry entry -> chain md outer ((lf,pd)::cs) entry entry (frame_link rc s::ls) ->
   rc_framed rc = true -> frame_link rc s <> 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  local_objects f = [] -> call_home pm rc d ->
-  resume_suffix md os resume -> channel_window md os lf cs rc (SelectResult.result_slots d) (packet_bytes inner) resume ->
+  local_objects f = [] -> home_of pm rc d ->
+  resume_suffix md os resume -> channel_window md os lf cs rc (channels_of d) (packet_bytes inner) resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   caller_pc entry = address_of a resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
   stack entry + 8 + packet_bytes inner = get_reg S64 RBP entry - depth rc ->
@@ -114,7 +117,7 @@ Proof.
     Saved eq_refl eq_refl eq_refl Apart) as [Parents Links].
   right. split; [exact Neg|]. split; [exact Borrow|]. split.
   - exists resume. apply (resolve _ _ a). split; [|now symmetry].
-    destruct Window as [Here _]. unfold release in Here. destruct (packet_bytes inner >? 0),d; specialize (Here 0%nat _ eq_refl); rewrite Nat.add_0_r in Here;
+    destruct Window as [Here _]. unfold release in Here. destruct (packet_bytes inner >? 0),d as [[]|p n]; specialize (Here 0%nat _ eq_refl); rewrite Nat.add_0_r in Here;
       apply nth_error_Some; congruence.
   - split; [eexists; split; [exact Child|exact Parents]|]. split; [exact Links|]. split.
     + exact (save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume Back eq_refl Borrow
@@ -225,7 +228,7 @@ Proof.
   { change (stack_bytes (stack_words g) = 0). unfold stack_words,typed_locations.
     rewrite (packed_classes _ _ _ _ _ _ _ _ _ Given Params).
     change (form_short_regs Registers) with (map fst bank). now rewrite (packed_bank _ _ _ _ _ _ _ _ _ Given FitsBank). }
-  refine (push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt target g xs Ready Back Neg State
+  refine (push_snapshot c f st b rest j cs m fuel pl rc s u ls entry (General d) resume pt target g xs Ready Back Neg State
     (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(lia) ltac:(unfold stack_slack; lia) Align' Ret Size _ _ _ _
     Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects (or_introl Result) Resume _ Site Address _ _).
   - right. intros i At. now elim (NoStack i).
@@ -241,7 +244,7 @@ Qed.
 Theorem invoke_segment {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) hs c s u pc f st b lead rest j cs m fuel pl rc d name sig args xs zs
     g first bs init dst (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let outer := call_machine c in let pm := lo_place lo f in
-  let res := SelectResult.result_binding rc d in
+  let res := binding_of rc d in
   let private := private_callee rc name in
   let target := if private then private_label (name_text name) else impl_symbol sig (name_text name) in
   let call := Call res (Global name) args in let pt := Exec b (lead ++ call::rest) j in
@@ -254,7 +257,7 @@ Theorem invoke_segment {result : FileCall.exit_contract} (LocalExit : SelectCall
   active_frame w md os a c s l u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
-  local_objects f = [] -> call_home pm rc d ->
+  local_objects f = [] -> home_of pm rc d ->
   SelectMixed.mixed rc s u (view pm st)
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     args xs zs ->
@@ -262,12 +265,12 @@ Theorem invoke_segment {result : FileCall.exit_contract} (LocalExit : SelectCall
   ((List.length zs <= 4)%nat \/ private = SelectWire.direct_mode md g) ->
   0 <= pop <= stack_slack - 16 ->
   find_fn ge name = Some (Semantics.Defined g) ->
-  fn_ret g = SelectResult.result_type rc d -> map fst (fn_params g) = map arg_class args -> fn_blocks g = first::bs -> variadic_func g = false ->
+  fn_ret g = type_of rc d -> map fst (fn_params g) = map arg_class args -> fn_blocks g = first::bs -> variadic_func g = false ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 8 <= stack u - pop - 8) ->
   (forall entry, packet_at g xs (SelectWire.direct_args md g) entry ->
     loaded (lo_place lo g) (bindings g xs) (init entry)) ->
   label_pc (output_lines os) target = Some dst -> cuts os md dst = true ->
-  resume_suffix md os resume -> channel_window md os lf cs rc (SelectResult.result_slots d) pop resume ->
+  resume_suffix md os resume -> channel_window md os lf cs rc (channels_of d) pop resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   resume = (pc + List.length lines)%nat -> placed_at (output_lines os) pc lines ->
   (forall i, (pc < i < resume)%nat -> cuts os md i = false) ->
@@ -287,7 +290,7 @@ Proof.
   destruct (call_space _ _ _ _ _ _ _ _ Ready Back Chain Frame Area Framed Align Depth)
     as (Range & Floor & Aligned & Push & Apart & NZ & Sep & off & Slot & Fits & Low & Bot & Pos & Access).
   assert (Bound : (resume < List.length (output_lines os))%nat).
-  { destruct Window as [At _]. unfold release in At. destruct (pop >? 0),d; specialize (At 0%nat _ eq_refl); rewrite Nat.add_0_r in At;
+  { destruct Window as [At _]. unfold release in At. destruct (pop >? 0),d as [[]|p n]; specialize (At 0%nat _ eq_refl); rewrite Nat.add_0_r in At;
       apply nth_error_Some; congruence. }
   pose proof (private_bounds md f pl rc s u Valid Member Plan Ctx Framed Area) as Bounds.
   destruct (current_call c s f cs Cont) as (parent & Eq & Borrow).
@@ -453,7 +456,7 @@ Definition named_op idx d target args :=
     AInvoke target Plan.Registers (Abi.fast_args args);
     AResult Plan.Registers (channels_of d); AReleaseResult Plan.Registers]).
 
-Definition scalar_op idx d name sig args := named_op idx (General d) (TImplementation name sig) args.
+Definition scalar_op idx d name sig args := named_op idx d (TImplementation name sig) args.
 
 Definition decode_named op := match op with
   | EPlain idx (PAbi [AOrigin; AReserveResult Plan.Registers;
@@ -481,13 +484,13 @@ Proof.
 Qed.
 
 Definition decode_scalar op := match decode_named op with
-  | Some (idx,General d,TImplementation n sig,args) => Some (idx,d,n,sig,args)
+  | Some (idx,d,TImplementation n sig,args) => Some (idx,d,n,sig,args)
   | _ => None end.
 
 Lemma decode_spec op idx d n sig args : decode_scalar op = Some (idx,d,n,sig,args) ->
   op = scalar_op idx d n sig args.
 Proof.
-  unfold decode_scalar. destruct (decode_named op) as [[[[i [dst|]] target] xs]|] eqn:Dec; try discriminate.
+  unfold decode_scalar. destruct (decode_named op) as [[[[i dst] target] xs]|] eqn:Dec; try discriminate.
   destruct target; try discriminate. injection 1; intros; subst. now apply named_spec.
 Qed.
 

@@ -82,10 +82,10 @@ Proof.
 Qed.
 
 (** When the callee returns, the caller tests the exception flag
-    and copies any result from RDX. The IR waits at the next instruction. *)
+    and copies the result from its return registers. The IR waits at the next instruction. *)
 Lemma call_window os md x n eb b pre g post off op d invoke extra st locals cs pop :
   let pc := start os x in let resume := pc + length invoke in
-  let last := resume + length (release pop ++ rfast_result (context x) Registers (result_slots d)) in
+  let last := resume + length (release pop ++ rfast_result (context x) Registers (channels_of d)) in
   let rest := flat_map source post ++ residual b (pre ++ g :: post) in
   let lf := mkLFrame (fn x) st locals None (Exec (b_label b) rest (b_jump b)) in
   force_pieces (module_code_allocated md) = Some os -> In x (items md) ->
@@ -93,13 +93,13 @@ Lemma call_window os md x n eb b pre g post off op d invoke extra st locals cs p
   nth_error (fn_blocks (fn x)) n = Some b -> nth_error (allocated_blocks (lowered x)) n = Some eb ->
   aligned (lowered x) b eb (pre ++ g :: post) -> flat_map chosen pre = firstn off (eb_insts eb) ->
   chosen g = [op] -> real_head rest ->
-  emitted x = invoke ++ (release pop ++ rfast_result (context x) Registers (result_slots d)) ++ extra ->
+  emitted x = invoke ++ (release pop ++ rfast_result (context x) Registers (channels_of d)) ++ extra ->
   (extra = [] \/ exists name tail, extra = ins0 "jmp" [sym name] :: tail /\
     label_pc (output_lines os) name = Some (last + length extra)) ->
   In resume (resumes os md x) -> (forall j, In j (resumes os md x) -> j = resume \/ last < j) ->
   placed_at (output_lines os) pc (emitted x) ->
   placed_at (output_lines os) pc invoke /\ (forall j, pc < j < resume -> cuts os md j = false) /\
-  resume_suffix md os resume /\ channel_window md os lf cs (context x) (result_slots d) pop resume /\
+  resume_suffix md os resume /\ channel_window md os lf cs (context x) (channels_of d) pop resume /\
   forall m fuel, site os md x (mkLConfig lf cs m fuel) resume.
 Proof.
   intros pc resume last rest lf Built X Listed Act B E Aligned Prefix Pick Head Code Exit Return Returns Here.
@@ -110,11 +110,11 @@ Proof.
   assert (Len : length (flat_map chosen pre) = off) by (rewrite Prefix,length_firstn; lia).
   assert (Next : aligned (lowered x) b eb ((pre ++ [g]) ++ post)) by now rewrite <- app_assoc.
   destruct (call_successor os md x n eb b pre g post off op X Listed Act B E Aligned Prefix Pick Head) as [Cut Site].
-  set (result := release pop ++ rfast_result (context x) Registers (result_slots d)) in *.
+  set (result := release pop ++ rfast_result (context x) Registers (channels_of d)) in *.
   assert (End : finish os x = last + length extra) by (unfold finish,last,resume,pc; rewrite Code,!length_app; lia).
   rewrite End in Cut,Site. rewrite Code in Here. destruct (placed_split _ _ _ _ Here) as [Before Both].
   destruct (placed_split _ _ _ _ Both) as [After Extra].
-  assert (Positive : 0 < length result) by (destruct d; unfold result,rfast_result; rewrite length_app; cbn [result_slots channel pointer_channel app length]; lia).
+  assert (Positive : 0 < length result) by (destruct d as [[]|]; unfold result,rfast_result; rewrite length_app; cbn [channels_of result_slots channel pointer_channel app length]; lia).
   assert (Inside : forall j, pc < j < last + length extra -> j <= last -> j <> resume -> cuts os md j = false).
   { intros j Range Early Diff. destruct (cuts os md j) eqn:Test; [|reflexivity].
     apply existsb_exists in Test as (y & Y & Test). apply existsb_exists in Test as (k & At & Eq).

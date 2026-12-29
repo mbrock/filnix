@@ -191,7 +191,7 @@ Lemma export_void c inner fr lf pd cs m fuel links u K ro arrays rc pc resume :
 Proof.
   intros s outer l Ready Back Chain Links Limit Apart Kept Waiting Slots Free Frame Area Bound Addr.
   eapply numeric_exit; [exact Frame|exact Area|exact Bound|exact Addr|].
-  intros v Map Bytes Clear _ _ SP BP Top Saved. fold s in Bytes.
+  intros v Map Bytes Clear _ _ _ SP BP Top Saved. fold s in Bytes.
   pose proof (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) as TLS.
   assert (Private : private_change outer u v).
   { intros x Out. split; [apply Bytes; lia|now rewrite Map]. }
@@ -225,7 +225,7 @@ Theorem resume_void c inner lf cs m fuel rc resume parent before rest links f st
   program_ok md ge -> SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
   (exists j, label_pc (output_lines os) (call_label c) = Some j) ->
   reached md ge c l -> LocatedReplay.replay md ge c l -> fn_ret f = RVoid ->
-  saved_continuation md os a inner lf cs m fuel rc (SelectResult.Plain None) resume ->
+  saved_continuation md os a inner lf cs m fuel rc (SelectImportLane.General (SelectResult.Plain None)) resume ->
   suspended md (call_machine c) cs parent before rest rc s s ->
   rc_framed rc = true -> frame_link rc parent <> 0 -> backed c before ->
   active_frame w md os a c parent (mkLConfig lf cs m fuel) before ->
@@ -265,7 +265,7 @@ Proof.
   - destruct Path as (z & init & first & Neg & Begin & Reach). exists z,init,first. split; [exact Neg|].
     split; [exact Begin|eapply SelectLiveness.append_core; [exact Reach|now apply rt_step]].
   - exact (replay_one w md ge _ _ _ Program Ready Replay Step eq_refl).
-  - refine (resuming w md os a c next resume v rc None Suffix _ Point). split; [exact Control|].
+  - refine (resuming w md os a c next resume v rc (SelectImportLane.General (SelectResult.Plain None)) Suffix _ Point). split; [exact Control|].
     exists (packet_bytes inner). exact (conj Room (conj Window (or_introl Pending))).
   - pose proof Suspended as (Tail & _ & _ & _ & _ & TLS & Link & _).
     assert (Head : top_link s s = frame_link rc parent).
