@@ -44,8 +44,8 @@ Definition forward_item x e := match e with
         (temp x d P && kept x d) && forward_base x p 0
     | None => false end
   | EPlain _ (PInst (FReused (ALoad d k t off (AtValue (Tmp p))))) =>
-    match integer_load t k, nm_find d (rc_reg (context x)) with
-    | Some _, Some _ => temp x d k && kept x d && forward_base x p off
+    match integer_load t k, SelectLet.has_location (context x) d with
+    | Some _, true => temp x d k && kept x d && forward_base x p off
     | _,_ => false end
   | EPlain _ (PInst (FReused (AStore w off v (AtValue (Tmp p))))) =>
     match integer_store_size w, Semantics.width_value_class w with

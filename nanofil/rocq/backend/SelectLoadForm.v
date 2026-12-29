@@ -1,5 +1,5 @@
 (** The processor can replace a pointer in a register with the integer
-    it loads, or it can use a second register for the result. The
+    it loads, or it can save the result in a frame slot. The
     collector still needs a frame slot for the pointer's [[lower]].
     If the load computes an address itself, the allocator must omit
     the temporary that would have held that address. *)
@@ -10,6 +10,7 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Ma
   Amd64Asm Amd64Flow Amd64File Amd64FlightAdd Amd64RawLoad Amd64AuditEffect Amd64Guarded
   Amd64AllocatedHome Amd64AuditCompiler Located LocatedAllocation SelectDriver SelectAccessSource
   SelectAccessSetup SelectAccessRun SelectAccessPath SelectALU SelectLayout SelectWindows Emit Amd64Survives SelectHalf.
+From Backend Require SelectLet.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -31,9 +32,9 @@ Definition access_offset_ok x delta := match delta with
 
 Definition load_ok x p ptr delta n r al d k t :=
   let rc := context x in
-  match integer_load t k, nm_find p (rc_reg rc), nm_find d (rc_reg rc),
+  match integer_load t k, nm_find p (rc_reg rc), SelectLet.has_location rc d,
     slot (rc_cx rc) (KLower (KTmp p)), access_offset_ok x delta with
-  | Some z, Some _, Some _, Some _, true =>
+  | Some z, Some _, true, Some _, true =>
     SelectPanic.link_ok rc && has_kind x n r al && (operand_size z <=? n) &&
     temp x p P && kept x p && temp x d k && kept x d &&
     match delta with Some _ => temp x ptr P && negb (kept x ptr) | None => name_eqb p ptr end

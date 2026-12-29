@@ -15,7 +15,7 @@ Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
 Inductive transfer (x : plan_item) (q : name) (off : Z) : inst -> access_type -> rights -> list line -> Prop :=
-| reading d k t z r : integer_load t k = Some z -> nm_find d (rc_reg (context x)) = Some r ->
+| reading d k t z : integer_load t k = Some z -> SelectLet.has_location (context x) d = true ->
     temp x d k = true -> kept x d = true ->
     transfer x q off (Let d k (RawLoad t off) [Tmp q]) (XLoad t) Read (rraw_load (context x) t k d)
 | writing w v z k : integer_store_size w = Some z -> Semantics.width_value_class w = Some k ->

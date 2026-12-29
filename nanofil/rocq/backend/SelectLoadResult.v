@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt
   Amd64File Amd64AuditEffect Amd64AllocatedHome Amd64RawLoad Located LocatedAllocation
   SelectRep SelectFile Gimso SelectFootprint SelectFragment SelectCompare SelectLet
-  SelectAccessStep SelectLoadLine SelectDriver Amd64StaticUsesLines.
+  SelectAccessStep SelectLoadLine SelectDriver Amd64StaticUsesLines SelectMoves SelectSpill.
 From Backend Require Amd64IntegerPair Amd64EmitIntegerLoad.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -29,7 +29,7 @@ Proof.
 Qed.
 
 Theorem payload_segment {functions : FileCall.table} md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st last locals cs b ins
-    locs rest j m fuel u v K ro arrays lw cap p raw n rights al q base off d t k z r pc :
+    locs rest j m fuel u v K ro arrays lw cap p raw n rights al q base off d t k z pc :
   let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b ins j m fuel in
   let op := Let d k (RawLoad t off) [Tmp q] in
@@ -37,9 +37,8 @@ Theorem payload_segment {functions : FileCall.table} md {rt code} (a : addresses
   let x := get_reg S64 RAX v in
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
-  integer_load t k = Some z -> nm_find d (rc_reg rc) = Some r ->
+  integer_load t k = Some z -> integer_destination pm rc c entry m u d ->
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
-  pm_home pm d = HReg r -> (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves rc)) ->
   active md entry l u -> bytes v = bytes u -> mapped v = mapped u ->
   (forall s, body pm rc s last u -> body pm rc s last v) ->
   heap_on K m ro arrays u -> lower_on K m ro u lw cap -> In p (next_uses (lf_at (lc_frame l))) ->
@@ -47,28 +46,55 @@ Theorem payload_segment {functions : FileCall.table} md {rt code} (a : addresses
   access_res m x cap n rights al = Some ok -> prepared_insts locs = [] ->
   lreachable ge lo l before -> only_ghosts st last -> lookup q (view pm last) = Some (WPtr (mkPtr base cap)) ->
   raw_address base off = x ->
-  placed_at code pc (rraw_load rc t k d) ->
+  let finish := (pc + length (rraw_load rc t k d))%nat in
+  placed_at code pc (rraw_load rc t k d) -> ((S pc < finish)%nat -> cut (S pc) = false) ->
   (forall next w, lreachable ge lo l next -> after_let f locals cs b rest j m fuel None next ->
     active md entry next w -> private_effect entry l u next w -> private_step ge lo entry before u next w ->
-    run (cut (S pc)) next (S pc) w) -> run false l pc v.
+    run (cut finish) next finish w) -> run false l pc v.
 Proof.
-  intros lo pm l op before x run Plan Ctx Width Reg Member Unique Home Saved Rep Bytes Map Keep
-    Heap Root Use Input Size Pass Skip Path Ghost ProofWord Exact Here Exit.
-  destruct (load_line a c lo l v rc d t k z r K ro arrays u lw cap p raw n rights al
-    Width Reg Heap Root Map Bytes Use Input Size Pass) as (Range & line & Lines & Inst & Permit & Step).
-  rewrite Lines in Here. destruct (placed_tail _ _ _ _ Here) as [At _].
+  intros lo pm l op before x run Plan Ctx Width Dest Member Unique Rep Bytes Map Keep
+    Heap Root Use Input Size Pass Skip Path Ghost ProofWord Exact finish Here Open Exit.
+  destruct (load_line a c lo l v rc d t k z _ K ro arrays u lw cap p raw n rights al
+    Width eq_refl Heap Root Map Bytes Use Input Size Pass) as (Range & line & Lines & Inst & Permit & Step).
+  unfold finish in *. rewrite Lines in Here,Open,Exit. destruct (placed_tail _ _ _ _ Here) as [At Tail].
   destruct line as [| |opname suffix args|]; try contradiction.
   eapply line_rule; [exact At|exact Permit|]. intro h. rewrite Step.
   pose proof (Amd64IntegerPair.integer_access_ok _ _ _ _ rights _ _ Read Size
     ltac:(destruct rights; reflexivity) Pass) as Allowed.
   pose proof (raw_result ge (frame_of lo (lc_frame before)) m q base off x cap t k z d ProofWord Exact Width Allowed) as Eval.
   assert (Kind : k = W \/ k = L) by (apply (Amd64EmitIntegerLoad.integer_class t k); unfold Amd64EmitIntegerLoad.reads_integer; now rewrite Width).
-  destruct (write_result md entry ge f pl rc last locals cs b locs rest j m fuel d k (RawLoad t off) [Tmp q] u v r _
-    Skip Plan Ctx Kind Member Unique Home Saved (ghost_rep _ _ _ _ _ _ _ _ _ _ _ _ _ _ Ghost Rep)
-    Bytes Map Keep Range Eval) as (next & Reach & [After State] & Result).
-  pose proof Result as [(Mem & Callers & Origin & Mapping & Private) _].
-  exists next. assert (Full : lreachable ge lo l next) by (eapply rt_trans; [exact Path|exact Reach]).
-  split; [exact Full|]. apply Exit; [exact Full|exact After|exact State| |exact Result].
-  split; [exact Mem|]. split; [exact Callers|]. split; [|now split].
-  intros h' cap' Cell Nonnull. destruct (Origin _ _ Cell Nonnull) as [src Old]. exact (proj1 Ghost _ _ Old Nonnull).
+  assert (Done : forall next w, lreachable ge lo before next -> after_let f locals cs b rest j m fuel None next ->
+    active md entry next w -> private_step ge lo entry before u next w ->
+    exists after, lreachable ge lo l after /\ run (cut finish) after finish w).
+  { intros next w Reach After State Result. pose proof Result as [(Mem & Callers & Origin & Mapping & Private) _].
+    exists next. assert (Full : lreachable ge lo l next) by (eapply rt_trans; [exact Path|exact Reach]).
+    split; [exact Full|]. unfold finish. rewrite Lines. apply Exit; [exact Full|exact After|exact State| |exact Result].
+    split; [exact Mem|]. split; [exact Callers|]. split; [|now split].
+    intros h' cap' Cell Nonnull. destruct (Origin _ _ Cell Nonnull) as [src Old]. exact (proj1 Ghost _ _ Old Nonnull). }
+  assert (Before : active md entry before u) by (eapply ghost_rep; eassumption).
+  unfold finish in Done. rewrite Lines in Done. unfold integer_destination in Dest. destruct (nm_find d _) as [r|].
+  - destruct Dest as [Home Saved]. cbn [length write_back] in Done. rewrite Nat.add_1_r in Done.
+    destruct (write_result md entry ge f pl rc last locals cs b locs rest j m fuel d k (RawLoad t off) [Tmp q] u v r _
+      Skip Plan Ctx Kind Member Unique Home Saved Before Bytes Map Keep Range Eval) as (next & Reach & [After State] & Result).
+    exact (Done next _ Reach After State Result).
+  - destruct Dest as (e & Slot & Home & Access). unfold write_back,slot_store,with_slot in Tail,Done,Open.
+    rewrite Slot in Tail,Done,Open. cbn [length] in Done,Open. replace (pc+2)%nat with (S (S pc)) in Done by lia.
+    exists l. split; [apply rt_refl|]. rewrite Open by lia.
+    set (val := loaded_integer t k (load_bytes m x (operand_size z))). set (s := set_reg S64 RAX val v).
+    assert (Body : forall a, body pm rc a last u -> body pm rc a last s) by (intros; apply scratch_body; auto).
+    destruct Before as (pl' & rc' & P & C & B).
+    assert (BP : get_reg S64 RBP s = get_reg S64 RBP u).
+    { change (Abi.lower_function (Abi.module_symbols md) f = Some pl') in P. rewrite Plan in P. injection P as <-.
+      change (allocated_context (Abi.module_symbols md) f pl = Some rc') in C. rewrite Ctx in C. injection C as <-.
+      rewrite (proj1 (body_frame _ _ _ _ _ (Body entry B))). symmetry. exact (proj1 (body_frame _ _ _ _ _ B)). }
+    pose proof (store_result a c lo l rc entry e s (slot_access_after _ _ _ _ _ s _ _ _ Access Bytes Map BP)) as Store.
+    assert (Value : get_reg S64 RAX s = val).
+    { unfold s. rewrite get_set_reg_same by easy. change (wrap (integer_size k) val = val) in Range.
+      rewrite <- Range. rewrite wrap_wider by (destruct k; cbn; lia). reflexivity. }
+    rewrite BP,Value in Store. destruct Store as (o & suf & ops & E & Safe & Run). injection E as <- <- <-.
+    destruct (placed_tail _ _ _ _ Tail) as [Save _]. eapply line_rule; [exact Save|exact Safe|]. intro h'. rewrite Run.
+    destruct (write_slot_result md c entry ge f pl rc last locals cs b locs rest j m fuel d k (RawLoad t off) [Tmp q] u s e val
+      Skip Plan Ctx ltac:(unfold scalar_class; tauto) Member Unique Home Access (ex_intro _ pl' (ex_intro _ rc' (conj P (conj C B))))
+      Bytes Map Body Range Eval) as (next & Reach & [After State] & Result).
+    exact (Done next _ Reach After State Result).
 Qed.

@@ -213,8 +213,8 @@ Proof.
              change (out (HSlot dest) = CCap cap') in Value. rewrite Cell in Value. now injection Value as <-. }
   rewrite (Lines _ _ eq_refl) in Placed,Interior,End.
   assert (Nonempty : tail <> []).
-  { clear -Transfer. destruct Transfer as [d k t z r Width Dst _ _|t v z k Width Class Frame Data].
-    - destruct (load_decode _ _ _ _ _ _ Width Dst) as (line & op & -> & _). discriminate.
+  { clear -Transfer. destruct Transfer as [d k t z Width Dst _ _|t v z k Width Class Frame Data].
+    - destruct (load_decode (context x) d _ _ _ _ Width eq_refl) as (line & op & -> & _). discriminate.
     - destruct v as [d|num|]; [| |discriminate].
       + cbn [store_value] in Data. apply andb_true_iff in Data as [_ Reg].
         destruct (nm_find _ _) as [r|] eqn:R; [|discriminate].
@@ -229,23 +229,24 @@ Proof.
   intros Payload Exact. rewrite Address in Exact. rewrite <- Exact in Pass.
   assert (State : active md entry cur u) by (exists (lowered x),(context x); auto).
   assert (Ghost : SelectAccessStep.only_ghosts st st) by (split; [intros h a' Cell _; now exists h|now split]).
-  clear Lines. destruct Transfer as [d k t z r Width Dst DI DH|t d z k Width Class Frame Data].
+  clear Lines. destruct Transfer as [d k t z Width Dst DI DH|t d z k Width Class Frame Data].
   - assert (Size : access_size_align (XLoad t) = (operand_size z,1)).
     { destruct t as [| | | |[]], k; try discriminate; injection Width as <-; reflexivity. }
     rewrite Size in Pass. cbn [fst snd] in Pass. apply temp_member in DI.
-    assert (HD : pm_home pm d = HReg r).
-    { rewrite Pm. cbn [allocated_placement pm_home]. unfold temp_home,key_pm_loc. unfold kept in DH. now rewrite DH,Dst. }
-    assert (Single : List.length (rraw_load (context x) t k d) = 1%nat).
-    { destruct (load_decode _ _ _ _ _ _ Width Dst) as (line & op & -> & _). reflexivity. }
-    rewrite Single,Nat.add_1_r in End. rewrite <- Inventory in DI.
+    rewrite <- Inventory in DI.
+    assert (HD : integer_destination pm (context x) c entry m u d).
+    { apply (load_destination _ x _ _ _ _ _ _ Ctx Pm DH Dst). intros ofs Place.
+      apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
+      eapply (slots _ _ _ _ _ _ _ _ Active _ _ d k ofs Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
     refine (payload_segment md a hs ge (cuts os md) (rep os md (inv w md os a ge)) c entry (fn x) (lowered x)
       (context x) st st locals cs (b_label b) ins (trail ++ extra) rest (b_jump b) m fuel u v K ro arrays _ cap
-      q addr (operand_size z) Read 1 q addr delta d t k z r (S (start os x)) Plan Ctx Width Dst DI _ HD
-      (saved_destination _ _ _ _ _ _ Ctx Dst) State eq_refl eq_refl _ Heap Root (or_introl eq_refl) Q
-      (Z.le_refl _) Pass Last (rt_refl _ _ _) Ghost Q (eq_sym Exact) Payload _).
+      q addr (operand_size z) Read 1 q addr delta d t k z (S (start os x)) Plan Ctx Width HD DI _
+      State eq_refl eq_refl _ Heap Root (or_introl eq_refl) Q
+      (Z.le_refl _) Pass Last (rt_refl _ _ _) Ghost Q (eq_sym Exact) Payload _ _).
     + intros k' J. change (In (d,k') (pm_temps pm)) in J. rewrite Inventory in DI,J.
       exact (LocatedCuts.unique_class _ _ _ _ Unique J DI).
     + intros s OldBody. apply scratch_body; auto.
+    + intro Bound. apply Interior. lia.
     + intros next out More [_ [last ->]] State' [Mem [Callers [Origin' [Mapping Keep]]]] [Eff [results [Steps Flow]]].
       rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
       * destruct Reach as (ticks & init & first & Negative & Start & Run).

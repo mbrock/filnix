@@ -18,7 +18,7 @@ Local Open Scope Z_scope.
 
 Theorem load_segment {functions : FileCall.table} os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c entry
     st locals cs b leading gap locs trailing rest j m fuel u p src off delta amount cap n rights al pc
-    ptr q d t k z r K ro arrays side prior :
+    ptr q d t k z K ro arrays side prior :
   let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
   let pm := lo_place lo f in let cut := cuts os md in
   let raw := Let d k (RawLoad t 0) [Tmp q] in
@@ -31,9 +31,8 @@ Theorem load_segment {functions : FileCall.table} os md x {rt} (a : addresses rt
   In x (items md) -> SelectPanic.link_ok rc = true ->
   In (mkKind n (rights_write rights) al) (access_check_kinds (pl_blocks pl)) ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
-  integer_load t k = Some z -> nm_find d (rc_reg rc) = Some r ->
+  integer_load t k = Some z -> integer_destination pm rc c entry m u d ->
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
-  pm_home pm d = HReg r -> (In r callee_saved_hregs -> exists off, In (r,off) (rc_saves rc)) ->
   prepared_insts leading = [] -> prepared_insts gap = [] -> prepared_insts locs = [] -> prepared_insts trailing = [] ->
   folded pm p ptr delta -> In (q,A) (pm_temps pm) -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
   pm_home pm q = HGhost q false -> supported_check n al -> operand_size z <= n ->
@@ -51,8 +50,8 @@ Theorem load_segment {functions : FileCall.table} os md x {rt} (a : addresses rt
     (exists mid, local_path ge lo [] first mid /\ active md entry mid u /\ lc_mem mid = m /\ private_step ge lo entry mid u next v) ->
     run (cut (pc + length lines)%nat) next (pc + length lines)%nat v) -> run false first pc u.
 Proof.
-  intros f pl rc lo pm cut raw check ins first run tail lines Built Labels X Frame Kind Plan Ctx Width Reg
-    Member Unique Home Saved Lead Gap Skip Trail Fold Q U Ghost N Size Src Index Offset Slot Access Input Lower Root Link
+  intros f pl rc lo pm cut raw check ins first run tail lines Built Labels X Frame Kind Plan Ctx Width Dest
+    Member Unique Lead Gap Skip Trail Fold Q U Ghost N Size Src Index Offset Slot Access Input Lower Root Link
     Earlier H Rep Report Here Inside Exit.
   set (l := cursor f st locals cs b ins j m fuel).
   assert (Start : lreachable ge lo first l) by now apply skip_locations.
@@ -62,25 +61,26 @@ Proof.
   pose proof (access_path ge md f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
     side n rights al prior w c K ro arrays u _ Earlier (retained_heap _ _ _ _ _ _ _ _ H) Root
     Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory) as [Half Path].
-  destruct (load_decode rc d t k z r Width Reg) as (line & op & Lines & _). fold tail in Lines.
+  destruct (load_decode rc d t k z _ Width eq_refl) as (line & op & Lines & _). fold tail in Lines.
   refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p src off delta amount cap side n rights al pc tail
     Built Labels X Frame Kind Report H Root Link
     Src Index Slot Access Start Half N _ Here Inside _ _).
   - now rewrite Lines.
   - intros why Fail. exact (Path _ Fail).
   - intros i t' Pass Placed End Bytes Map Addr _ Keep _.
+    change (i + length tail = pc + length lines)%nat in End.
     destruct (Path ok Pass) as (last & Reach & Only & Value).
     assert (Use : In p (next_uses (lf_at (lc_frame l)))).
     { unfold l,ins,check. cbn [cursor lf_at lc_frame]. now apply (checked_use pm). }
-    assert (One : length tail = 1%nat) by now rewrite Lines.
-    rewrite One, Nat.add_1_r in End.
     unfold v in Value. rewrite <- Addr in Value,Pass.
     refine (payload_segment md a hs ge cut rep c entry f pl rc st last locals cs b ins trailing rest j m fuel u t'
-      K ro arrays _ cap p v n rights al q _ 0 d t k z r i Plan Ctx Width Reg Member Unique Home Saved _ Bytes Map
-      (fun s => Keep pm s last) (retained_heap _ _ _ _ _ _ _ _ H) Root Use Input Size Pass Trail (local_run _ _ _ _ _ Reach) Only Value _ Placed _).
+      K ro arrays _ cap p v n rights al q _ 0 d t k z i Plan Ctx Width Dest Member Unique _ Bytes Map
+      (fun s => Keep pm s last) (retained_heap _ _ _ _ _ _ _ _ H) Root Use Input Size Pass Trail (local_run _ _ _ _ _ Reach) Only Value _ Placed _ _).
     + eapply ghost_rep; [|exact Rep]. split; [intros h a' Cell _; now exists h|now split].
     + unfold raw_address. rewrite Z.add_0_r. apply Z.mod_small, get_reg_range.
-    + intros next out More After State Effect Result. rewrite End. apply Exit; [|exact After|exact State|exact Effect|].
+    + intro Bound. fold tail in Bound. apply Inside. split; [|now rewrite <- End].
+      unfold lines,checked_lines in End. rewrite !length_app in End. lia.
+    + intros next out More After State Effect Result. fold tail. rewrite End. apply Exit; [|exact After|exact State|exact Effect|].
       * eapply rt_trans; eassumption.
       * exists (cursor f last locals cs b (raw :: trailing ++ rest) j m fuel). split; [|split; [|split; [reflexivity|exact Result]]].
         -- eapply rt_trans; [|exact Reach]. now apply local_locations.

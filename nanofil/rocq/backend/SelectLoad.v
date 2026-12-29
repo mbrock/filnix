@@ -1,7 +1,7 @@
 (** A load can overwrite the register that held the pointer. To see
     why the read was safe, we look up the pointer before the processor
     checks it. We then follow the code until it reports an error or
-    puts the integer in its destination register. *)
+    puts the integer in its register or frame slot. *)
 
 From Stdlib Require Import List ZArith Bool Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
@@ -16,6 +16,19 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
 From Backend Require LocatedCuts LocatedFrameDemand SelectPollPath.
 Import ListNotations.
 Local Open Scope Z_scope.
+
+Lemma load_destination sy x pm c entry m u d :
+  allocated_context sy (fn x) (lowered x) = Some (context x) ->
+  pm = allocated_placement (fn x) (lowered x) (context x) -> kept x d = true -> has_location (context x) d = true ->
+  (forall e, pm_home pm d = HSlot e -> slot_access (context x) c entry m u e S64 Write) ->
+  integer_destination pm (context x) c entry m u d.
+Proof.
+  intros Ctx -> Kept Place Slots. unfold has_location in Place. unfold integer_destination.
+  cbn [allocated_placement pm_home] in Slots |- *. unfold temp_home,key_pm_loc in Slots |- *.
+  unfold kept in Kept. rewrite Kept in Slots |- *. destruct (nm_find d _) as [r|] eqn:Reg.
+  - split; [reflexivity|exact (saved_destination _ _ _ _ _ _ Ctx Reg)].
+  - destruct (slot _ _) as [e|]; [|discriminate]. exists e. split; [reflexivity|]. split; [reflexivity|now apply Slots].
+Qed.
 
 Lemma temp_member x n k : temp x n k = true -> In (n,k) (function_temps (fn x)).
 Proof.
@@ -140,7 +153,7 @@ Proof.
     unfold load_ok in Good. cbn zeta in Good.
     destruct (integer_load t k) as [z|] eqn:Width; [|discriminate].
     destruct (nm_find p _) as [src|] eqn:Reg; [|discriminate].
-    destruct (nm_find d _) as [dst|] eqn:Dst; [|discriminate].
+    destruct (has_location (context x) d) eqn:Dst; [|discriminate].
     destruct (slot _ _) as [slotP|] eqn:Slot; [|discriminate].
     destruct (access_offset_ok x delta) eqn:Index; [|discriminate].
     rewrite !andb_true_iff, Z.leb_le in Good. destruct Good as [[[[[[[Frame Kind] Span] PI] PH] DI] DH] Fold].
@@ -149,10 +162,10 @@ Proof.
     assert (Pm : pm = allocated_placement (fn x) (lowered x) (context x)).
     { unfold pm,lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
     assert (Inventory : pm_temps pm = function_temps (fn x)) by now rewrite Pm.
-    assert (Home : pm_home pm p = HReg src /\ pm_lower pm p = HSlot slotP /\ pm_home pm d = HReg dst).
+    assert (Home : pm_home pm p = HReg src /\ pm_lower pm p = HSlot slotP).
     { rewrite Pm. cbn [allocated_placement pm_home pm_lower]. unfold temp_home,lower_home, key_pm_loc.
-      unfold kept in PH,DH. now rewrite PH,DH,Reg,Dst,Slot. }
-    destruct Home as (HP & LP & HD).
+      unfold kept in PH. now rewrite PH,Reg,Slot. }
+    destruct Home as [HP LP].
     assert (Ghost : pm_home pm q = HGhost q false).
     { rewrite Pm. cbn [allocated_placement pm_home]. unfold temp_home. destruct (has_home _ _ _) eqn:H; [|reflexivity].
       exfalso. exact (LocatedFrameDemand.proof_absent _ (lowered x) _ _ Unique H (or_introl eq_refl) Q). }
@@ -189,10 +202,14 @@ Proof.
     destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Initial Strip Old) as (_ & _ & Current).
     rewrite Inventory in PI. destruct (named_operand w md rt K m ro u (lc_frame cur) p _ slotP Honest Current PI Use Bits LP) as [Root Link].
     assert (H : retained_on w md c cur u K ro arrays) by (destruct Ret; constructor; assumption).
+    assert (HD : integer_destination pm (context x) c entry m u d).
+    { apply (load_destination _ x _ _ _ _ _ _ Ctx Pm DH Dst). intros ofs Place.
+      apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
+      eapply (slots _ _ _ _ _ _ _ _ Active _ _ d k ofs Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
     refine (load_segment os md x a hs ge (rep os md (inv w md os a ge)) w c entry st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta amount cap n rights al (start os x)
-      ptr q d t k z dst K ro arrays side prior Built Labels X Frame Kind Plan Ctx Width Dst DI (fun j => U _ _ j DI) HD
-      (saved_destination _ _ _ _ _ _ Ctx Dst) Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span
+      ptr q d t k z K ro arrays side prior Built Labels X Frame Kind Plan Ctx Width HD DI (fun j => U _ _ j DI)
+      Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span
       Reg AtIndex Offset Slot Access Input Lower Root Link (conj Count (fun _ => conj Program (conj Ready
         (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip)))))
       H Rep (report_at w md os a c entry _ u K m ro (lc_frame cur) p _ slotP _ _ _ _
