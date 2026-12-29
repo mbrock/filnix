@@ -1171,6 +1171,7 @@ SelectColdEntry.v
 SelectHelper.v
 SelectCold.v
 SelectScalar.v
+SelectSuspended.v
 SelectInv.v
 SelectFamilies.v
 SelectWindows.v

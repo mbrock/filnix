@@ -14,7 +14,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectWindows SelectAccessSetup SelectAccessRun SelectAccessPath SelectAccessSource
   SelectLoad SelectReturn SelectStoreForm SelectStoreSegment SelectStoreLinks SelectStoreRetained
   SelectLet SelectCompare SelectFootprint SelectInv.
-From Backend Require LocatedCuts LocatedFrameDemand.
+From Backend Require SelectSuspended LocatedCuts LocatedFrameDemand.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -130,7 +130,7 @@ Proof.
       split; [reflexivity|split; [reflexivity|intros y _; reflexivity]]. }
     destruct (private_roots _ _ _ _ _ _ _ _ Ready Bounds Roots Same) as (K & ro & arrays & H & Cells & Parents & Free).
     destruct (retained_operand _ _ _ _ _ _ _ Cells Lower Bits) as [Root Live].
-    destruct Active as [_ Area Slots [ls Chain] Links Cont].
+    destruct Active as [_ Area Slots [ls [Chain Callers]] Links Cont].
     pose proof (Area _ _ Plan Ctx) as Room.
     refine (store_segment os md x a hs ge (rep os md (inv w md os a ge)) w c st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta iv cap n al (start os x)
@@ -140,6 +140,13 @@ Proof.
     { intros next More. apply (Typed _ _ Ready). exists ticks,init,first. split; [exact Negative|].
       split; [exact Start|]. eapply rt_trans; [|exact More]. eapply rt_trans; [exact Path|now apply skip_locations]. }
     intros last v addr val obj next More Only Saved State Mapping Store Kept Found Alive Low High.
+    assert (Floor : limit (call_machine c) <= stack entry).
+    { pose proof (exit_limit _ _ _ Room). pose proof (exit_nonneg _ _ _ Room).
+      unfold at_slot in *. destruct Bounds. lia. }
+    assert (Protected : forall y, SelectRuntime.protected_word w (call_machine c) K m arrays u y -> bytes v y = bytes u y).
+    { intros y Word. rewrite Store. apply write_bytes_outside.
+      pose proof (protected_at _ _ _ _ _ _ _ _ H y Word _ _ Kept Found) as [Away _].
+      unfold operand_size in High. lia. }
     rewrite End, Cut'. apply leaf. split.
     + now apply Site'.
     + constructor; try assumption.
@@ -153,13 +160,10 @@ Proof.
               constructor; try assumption. intros y Hy. unfold accessible. rewrite Mapping. now apply Access'.
            ++ intros pl rc name cls off' f pm' P C InT Occ. destruct (Slots pl rc name cls off' P C InT Occ).
               constructor; try assumption. unfold accessible. now rewrite Mapping.
-           ++ now exists ls.
-           ++ eapply (store_links w md c entry u v K m arrays Ready); [|exact Links|].
-              ** pose proof (exit_limit _ _ _ Room). pose proof (exit_nonneg _ _ _ Room).
-                 unfold at_slot in *. destruct Bounds. lia.
-              ** intros y Word. rewrite Store. apply write_bytes_outside.
-                 pose proof (protected_at _ _ _ _ _ _ _ _ H y Word _ _ Kept Found) as [Away _].
-                 unfold operand_size in High. lia.
+           ++ exists ls. split; [exact Saved|].
+              eapply SelectSuspended.keep_callers; [exact Chain|exact Callers|].
+              intros y Range. apply Protected. apply SelectRuntime.protect_reserved. unfold reserved. lia.
+           ++ exact (store_links w md c entry u v K m arrays Ready Floor Links Protected).
            ++ exact Cont.
       * exact (retained_write w md c cur next u v K ro arrays _ obj addr z val Ready H Cells Parents Free
           eq_refl (proj1 Only) eq_refl Kept Found Alive Low High Mapping Store).

@@ -506,7 +506,7 @@ Proof.
         change (allocated_context sy f pl = Some ctx) in Context. rewrite R in Context. injection Context as <-. subst pm func.
         pose proof (free_at _ _ _ _ _ Free Member' Home) as Test. apply andb_true_iff in Test as [_ Spare].
         exact (spare_ok _ _ _ (incoming_registers pl) _ _ Spare Words Machine Caller Back).
-      * exists []. constructor.
+      * exists []. split; constructor.
       * eapply keep_links; [exact Ready|exact (outer_links _ _ _ Ready)| |].
         -- intros p Away. split; [apply Safe; lia|now rewrite M].
         -- intros p Above Sep'. apply Safe; lia.
@@ -717,7 +717,7 @@ Proof.
   destruct Phase as [fr st pc u Fr Load Seed _|l pc u Control State|l pc u r d Resume _ _].
   - unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].
     injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func _).
-  - destruct Control as (Doom & Locals & _). destruct State as [base [State Areas Slots [ls Chain] Links Cont]].
+  - destruct Control as (Doom & Locals & _). destruct State as [base [State Areas Slots [ls [Chain _]] Links Cont]].
     destruct (item_facts _ _ X) as (_ & _ & P & R & _). rewrite Fn in Areas,Slots,Cont.
     pose proof (Areas _ _ P R) as Area.
     assert (Slot : forall n k d, In (n,k) (pm_temps (placement_of x)) -> pm_home (placement_of x) n = HSlot d ->
@@ -1140,7 +1140,7 @@ Proof.
   pose proof (private_roots _ _ _ _ _ _ _ _ Ready Bounds Roots Eff) as After.
   pose proof (keep_frame _ _ _ _ _ _ _ _ _ _ Ready CurrentFrame (New _ _ State) Eff) as Later.
   assert (Rep0 : represents md (call_machine c) (at_inst (fn x) st locals cs (eb_label eb) [] (JGoto t) m fuel) u).
-  { destruct CurrentFrame as [_ _ _ [ls Chain] _ Cont]. destruct cs as [|[lf pd] cs].
+  { destruct CurrentFrame as [_ _ _ [ls [Chain _]] _ Cont]. destruct cs as [|[lf pd] cs].
     - change (s0 = call_machine c) in Cont. subst s0. split; [reflexivity|exact State].
     - exists s0,ls. exact (conj Chain State). }
   pose proof (direct_goto md c a ge lo (context x) (fn x) st locals cs (eb_label eb) t (following (lowered x) n)

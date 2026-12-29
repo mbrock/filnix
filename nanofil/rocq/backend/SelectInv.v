@@ -9,7 +9,7 @@ From Backend Require Import Asm Amd64Step Plan Regs Amd64Memory Amd64Word Amd64M
   Amd64StaticUsesLines Amd64AuditCompiler Amd64Compiled Amd64File Located LocatedAllocation Gimso
   SelectLayout SelectFile SelectRep SelectFragment SelectEntry SelectCall SelectDriver
   SelectStack SelectReturn SelectMoves.
-From Backend Require SelectRuntime SelectHomes SelectInstall SelectRetained.
+From Backend Require SelectSuspended SelectRuntime SelectHomes SelectInstall SelectRetained.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -127,14 +127,15 @@ Record active_frame c s l u : Prop := {
     Abi.lower_function (Abi.module_symbols md) f = Some pl ->
     allocated_context (Abi.module_symbols md) f pl = Some rc ->
     In (n,k) (pm_temps pm) -> occupies pm n k (HSlot d) -> slot_ok rc s u d;
-  suspended_at : exists ls, chain md (call_machine c) (lc_callers l) s u ls;
+  suspended_at : exists ls, chain md (call_machine c) (lc_callers l) s u ls /\
+    Forall2 (SelectSuspended.caller md rt u) (lc_callers l) ls;
   links : callers_linked w (call_machine c) s u;
   continuation : returns_to c s (lf_fn (lc_frame l)) (lc_callers l)
 }.
 
 Lemma bounds_at c s l u : active_frame c s l u -> within c s.
 Proof.
-  intros [_ _ _ [ls Chain] _ _]. destruct (chain_bounds _ _ _ _ _ _ Chain) as (A & B & _). now split.
+  intros [_ _ _ [ls [Chain _]] _ _]. destruct (chain_bounds _ _ _ _ _ _ Chain) as (A & B & _). now split.
 Qed.
 
 Lemma outer_change c s u v : within c s -> mapped v = mapped u -> local_bytes s u v ->
@@ -146,12 +147,14 @@ Lemma keep_frame c s l u next v : SelectRuntime.ready w md c -> active_frame c s
 Proof.
   intros Ready State Active (_ & CS & _ & Map & Fn & Bytes).
   pose proof (bounds_at _ _ _ _ State) as Bounds.
-  destruct State as [_ Area Slots [ls Chain] Links Cont]. constructor; try assumption.
+  destruct State as [_ Area Slots [ls [Chain Callers]] Links Cont]. constructor; try assumption.
   - rewrite Fn. intros pl rc P C. destruct (Area pl rc P C) as [A B D E F G Access H I].
     constructor; try assumption. intros p Hx. unfold accessible. rewrite Map. now apply Access.
   - rewrite Fn. intros pl rc n k d f pm P C InT Occ. destruct (Slots pl rc n k d P C InT Occ).
     constructor; try assumption. unfold accessible. now rewrite Map.
-  - rewrite CS. exists ls. eapply higher_chain; [exact Chain|]. intros. apply Bytes. lia.
+  - rewrite CS. exists ls. split.
+    + eapply higher_chain; [exact Chain|]. intros. apply Bytes. lia.
+    + eapply SelectSuspended.keep_callers; [exact Chain|exact Callers|]. intros. apply Bytes. lia.
   - eapply keep_links; [exact Ready|exact Links|now apply (outer_change c s)|].
     intros. apply Bytes. lia.
   - now rewrite Fn,CS.
