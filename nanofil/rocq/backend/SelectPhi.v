@@ -151,10 +151,10 @@ Proof.
     + right. split; [|exact Same]. apply name_eqb_false in Eq. intros [Bad|Bad]; [now elim Eq|contradiction].
 Qed.
 
-(** When a [[phi]] keeps the same homes, the old store already
-    implements the new binding. We require the same class because
-    narrowing an L to a W changes the cell even in the same register.
-    A pointer must also keep its capability home. *)
+(** A [[phi]] can reuse a register without a move when the input and
+    result have the same class. Narrowing an L to a W changes how
+    we read the register. For a pointer we also check that the
+    [[capability]] stays in the same slot. *)
 Definition coalesced pm p ph := let '(Phi d k pairs) := ph in
   match lookup p pairs with
   | Some (Tmp n) =>
@@ -320,9 +320,9 @@ Qed.
 
 (** ## The last line of an edge
 
-    An explicit jump and a fallthrough label both advance the located
-    state. We keep that step until after the scheduler has copied the
-    last register, even when the schedule itself is empty. *)
+    The processor finishes every move before it enters the next block.
+    We take the corresponding IR step at the jump or, if the blocks
+    are adjacent, at the next block's label. *)
 Section Edge.
 Context (os : list (list (list line))) (md : Syntax.module).
 Hypothesis Unique : unique_labels (output_lines os) = true.
@@ -354,16 +354,18 @@ Context {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : na
 Hypothesis Built : force_pieces (module_code_allocated md) = Some os.
 Let lo := layout_of md.
 
-Lemma edge_run x n eb b gs l ms j c curr u inv :
+Lemma edge_prefix x n eb b gs l j c curr u inv (post : machine -> Prop) :
   let lines := redge_moves (context x) (eb_label eb) (To l) "j"%string in
   let run := segment FileCall.owned FileCall.result a hs ge lo (cuts os md) inv c in
   In x (items md) -> listing os (index x) (fn x) (lowered x) (context x) ->
   SelectDriver.action x = Terminator n eb -> eb_jump eb = EJumpPlain (PJump (JGoto (To l))) ->
   nth_error (allocated_blocks (lowered x)) n = Some eb -> aligned (lowered x) b eb gs ->
   placed_at (output_lines os) (start os x) (emitted x) -> resumes os md x = [] -> emitted x <> [] ->
-  checked_moves ms lines = true -> label_pc (output_lines os) (block_label (rc_cx (context x)) l) = Some j ->
-  (forall v, unchanged u v -> (forall r, get_reg S64 (home_register r) v =
-    simul_pmoves (fun _ => 0) (pm_mach_env (snapshot u)) ms (PmReg r)) ->
+  (placed_at (output_lines os) (start os x) lines ->
+    (forall k, (start os x < k <= start os x + List.length lines)%nat -> cuts os md k = false) ->
+    (forall v, post v -> run false curr (start os x + List.length lines)%nat v) -> run false curr (start os x) u) ->
+  label_pc (output_lines os) (block_label (rc_cx (context x)) l) = Some j ->
+  (forall v, post v ->
     exists next, lreachable ge lo curr next /\ run (cuts os md j) next j v) ->
   run false curr (start os x) u.
 Proof.
@@ -376,14 +378,14 @@ Proof.
   assert (Inside : forall k, (start os x < k < finish os x)%nat -> cuts os md k = false).
   { intros k Range. apply (window_interior os md x (start os x) k Built X (Nat.le_refl _)).
     unfold window. rewrite No,Nat.sub_diag. exact Range. }
-  eapply (parallel_moves a hs ge lo (cuts os md) inv c curr ms lines _ _ Check).
+  apply Check.
   - intros k op At. apply Here. rewrite Code,nth_error_app1; [exact At|apply nth_error_Some; congruence].
   - intros k Range. destruct fall eqn:F.
     + rewrite app_nil_r in Code. rewrite <- Code in Range. fold (finish os x) in Range.
       destruct (Nat.eq_dec k (finish os x)) as [->|Ne]; [|apply Inside; lia].
       exact (SelectBranch.next_label os md x n eb (To l) Built X Act E F Nonempty No).
     + apply Inside. unfold finish. rewrite Code,length_app. cbn [List.length]. lia.
-  - intros v Same Sim. destruct (End v Same Sim) as (next & Path & Done).
+  - intros v DoneMoves. destruct (End v DoneMoves) as (next & Path & Done).
     destruct fall eqn:F.
     + rewrite app_nil_r in Code. rewrite <- Code.
       pose proof (SelectEdges.fallthrough _ _ _ _ _ Listed n b eb gs (To l) Unique E Aligned F) as Edge.
@@ -401,5 +403,26 @@ Proof.
       * intro h. assert (Go : file_step a h (start os x + List.length lines)%nat (ins0 "jmp"%string [sym name]) v = Some (Go j,v)).
         { change (option_map (fun k => (Go k,v)) (label_pc (output_lines os) name) = Some (Go j,v)). unfold name. now rewrite Label. }
         unfold ins0 in Go. rewrite Go. now exists next.
+Qed.
+
+Lemma edge_run x n eb b gs l ms j c curr u inv :
+  let lines := redge_moves (context x) (eb_label eb) (To l) "j"%string in
+  let run := segment FileCall.owned FileCall.result a hs ge lo (cuts os md) inv c in
+  In x (items md) -> listing os (index x) (fn x) (lowered x) (context x) ->
+  SelectDriver.action x = Terminator n eb -> eb_jump eb = EJumpPlain (PJump (JGoto (To l))) ->
+  nth_error (allocated_blocks (lowered x)) n = Some eb -> aligned (lowered x) b eb gs ->
+  placed_at (output_lines os) (start os x) (emitted x) -> resumes os md x = [] -> emitted x <> [] ->
+  checked_moves ms lines = true -> label_pc (output_lines os) (block_label (rc_cx (context x)) l) = Some j ->
+  (forall v, unchanged u v -> (forall r, get_reg S64 (home_register r) v =
+    simul_pmoves (fun _ => 0) (pm_mach_env (snapshot u)) ms (PmReg r)) ->
+    exists next, lreachable ge lo curr next /\ run (cuts os md j) next j v) ->
+  run false curr (start os x) u.
+Proof.
+  intros lines run X Listed Act Jump E Aligned Here No Nonempty Check Label End.
+  refine (edge_prefix x n eb b gs l j c curr u inv (fun v => unchanged u v /\ forall r,
+    get_reg S64 (home_register r) v = simul_pmoves (fun _ => 0) (pm_mach_env (snapshot u)) ms (PmReg r))
+    X Listed Act Jump E Aligned Here No Nonempty _ Label _).
+  - intros At Inside Next. eapply parallel_moves; [exact Check|exact At|exact Inside|]. intros; apply Next; auto.
+  - intros v [Same Sim]. now apply End.
 Qed.
 End Edge.

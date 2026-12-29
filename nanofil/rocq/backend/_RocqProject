@@ -1251,6 +1251,9 @@ SelectNoLower.v
 SelectAdjust.v
 SelectGoto.v
 SelectPhi.v
+SelectPhiLiteral.v
+SelectPhiBindings.v
+SelectConstPhi.v
 SelectRoutes.v
 SelectShadow.v
 SelectShadowLine.v
