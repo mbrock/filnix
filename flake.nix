@@ -30,7 +30,7 @@
         inherit self nixpkgs nixlib;
         system = "x86_64-linux";
       };
-      mkPkgsFilFtlc =
+      mkPkgsFtlcChecked =
         args:
         import ./flake/fil-ftlc.nix (
           {
@@ -187,11 +187,16 @@
     nixlib.foldl' nixlib.recursiveUpdate { } [
       systemsOut
       {
-        lib.x86_64-linux.mkPkgsFilFtlc = mkPkgsFilFtlc;
-        legacyPackages.x86_64-linux = {
+        lib.x86_64-linux = {
+          inherit mkPkgsFtlcChecked;
+          mkPkgsFilFtlc = mkPkgsFtlcChecked;
+        };
+        legacyPackages.x86_64-linux = rec {
           pkgsFtlc = import ./flake/ftlc.nix { inherit nixpkgs; };
-          pkgsFilFtlc = mkPkgsFilFtlc { };
-          pkgsFilFtlcSmall = mkPkgsFilFtlc { collector = "small"; };
+          pkgsFtlcChecked = mkPkgsFtlcChecked { };
+          pkgsFtlcCheckedSmall = mkPkgsFtlcChecked { collector = "small"; };
+          pkgsFilFtlc = pkgsFtlcChecked;
+          pkgsFilFtlcSmall = pkgsFtlcCheckedSmall;
         };
       }
       (hostTools "aarch64-darwin")
