@@ -29,6 +29,12 @@ __attribute__((noinline)) static void rewrite(unsigned char *p) {
     *p = same;
 }
 
+// Early inlining must not turn this local into storage owned by the caller.
+static void save_local(int **out) {
+    int x = 39;
+    *out = &x;
+}
+
 int main(int argc, char **argv) {
     int a[] = {3, 9}, b[] = {5, 7, 11, 13};
     struct node tail = {a, &root};
@@ -68,6 +74,11 @@ int main(int argc, char **argv) {
     case 16: return **(int **)((char *)v + 1);
     case 17: memcpy(v, v + 1, 16); return 0;
     case 18: return argv[argc + 1] != 0;
-    default: return argv[1][2];
+    case 19: return argv[1][2];
+    default: {
+        int *p;
+        save_local(&p);
+        return *p;
+    }
     }
 }

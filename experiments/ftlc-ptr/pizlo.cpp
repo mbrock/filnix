@@ -602,10 +602,11 @@ struct Pass {
 };
 }
 
-static void pizlo_stack(Module& m, bool stress) {
+static void pizlo_stack(Module& m, bool stress, bool optimize) {
     // The lowerer's cached load locations point into blocks we split below.
     m.global_uses_ready = false;
     bool slots = false;
+    UnorderedMap<Function*, usize> uses;
     for (Function* f : m.funcs) {
         if (!Pizlo::checked(f)) {
             for (Function* g : f->fnptr_table)
@@ -621,6 +622,7 @@ static void pizlo_stack(Module& m, bool stress) {
         promote_allocas(*f);
         compute_rpo(*f);
         verify_ptr(*f);
+        if (optimize) for (Inst* i : insts_of(*f)) if (i->op == Op::Call) ++uses[i->callee];
         slots |= any_inst(*f, [](const Inst* i) { return i->mem == Ty::Ptr; });
         // Register packing would separate an aggregate from its shadow.
         f->arg_pieces.clear();
@@ -628,6 +630,31 @@ static void pizlo_stack(Module& m, bool stress) {
         f->attrs &= ~(FnAttr::Pure | FnAttr::Const);
         f->restrict_params.clear();
         f->deref_params.clear();
+    }
+    // A helper that fills a caller's local can hide a promotable slot. Inline
+    // before instrumentation, but never extend a callee allocation's lifetime.
+    // Leave target-specific decisions to FTLC's normal inliner.
+    if (optimize) for (Function* f : m.funcs) {
+        if (!Pizlo::checked(f) || f->is_runtime || f->low_isa || f->no_popcnt) continue;
+        Vec<Inst*> calls;
+        for (Inst* i : insts_of(*f)) {
+            if (i->op != Op::Call) continue;
+            Function* g = i->callee;
+            if (g == f || g == m.main || g->is_runtime || !Pizlo::checked(g) || uses[g] != 1 ||
+                g->raises_isa || g->avx512_target || (g->attrs & FnAttr::NoInline) ||
+                i->ops.size() != g->params.size() || g->ret_ty != Ty::None ||
+                any_inst(*g, [](const Inst* v) { return v->op == Op::Alloca || v->ty == Ty::V512; }) ||
+                !any_inst(*g, [](const Inst* v) { return v->op == Op::Ret; })) continue;
+            for (Inst* arg : i->ops) if (arg->op == Op::Alloca) {
+                calls.push_back(i);
+                break;
+            }
+        }
+        if (calls.empty()) continue;
+        inline_call_sites(*f, calls);
+        compute_rpo(*f);
+        promote_allocas(*f);
+        verify_ptr(*f);
     }
     // Keep the typed signatures intact until all callers have been rewritten.
     Pizlo::Images images{m, slots, Vec<i32>(m.globals.size(), -1), Vec<i32>(m.strings.size(), -1), stress};

@@ -77,7 +77,7 @@ ftlc.overrideAttrs {
       checked ${./pointers.c}
       checked ${./objects.c} returned-end returned-before global-end string-end readonly \
         escaped-return escaped-store escaped-copy byte-store partial-copy source-end \
-        destination-end cast-store global-escape unaligned overlap argv-end argument-end
+        destination-end cast-store global-escape unaligned overlap argv-end argument-end inline-escape
       for flag in --pizlo-stack --pizlo-stress; do
         mode=$flag checked ${./heap.c} overrun interior-free double-free stack-free forged-free \
           stack-escape empty freed-alias reused-address

@@ -110,6 +110,14 @@ a slot supplied as the last argument. FTLC still uses its own register
 allocator and stack argument handling. The pass disables register packing
 for aggregates so a struct and its shadow stay together.
 
+At `-O2` and `-O3`, FTLC can inline a helper that fills a caller's local
+before it inserts checks. For example, `tsort` passes two local pointers
+by address to `find_vertex`. After inlining, FTLC keeps both pointers and
+their capabilities in SSA values throughout the search. If the helper
+still has stack storage of its own, FTLC waits until after instrumentation
+to inline it. Otherwise a pointer into the helper could stay usable after
+the helper returns.
+
 The [object example](objects.c) builds a list that ends in a self-referential
 global. `walk` can return a pointer into the caller's array or into the global.
 It cannot return a usable pointer into its own frame. A return, store or copy

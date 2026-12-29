@@ -582,7 +582,7 @@
      IR::Module mod = IR::lower(prog, lo);
 +    if (opt.pizlo_stack) {
 +        if (opt.emit_ptr_ir) fatal("--pizlo-stack: use --emit-ir to inspect the instrumented program");
-+        IR::pizlo_stack(mod, opt.pizlo_stress);
++        IR::pizlo_stack(mod, opt.pizlo_stress, opt.opt_level >= 2);
 +    }
 +    if (opt.emit_ptr_ir) {
 +        for (IR::Function* f : mod.funcs) {
