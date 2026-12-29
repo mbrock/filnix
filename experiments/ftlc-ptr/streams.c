@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,6 +40,14 @@ int main(int argc, char **argv) {
         if (snprintf(NULL, 0, "%s", "hello") != 5) return 7;
         if (snprintf(buf, 3, "%s", "hello") != 5 || strcmp(buf, "he")) return 8;
         if (sprintf(buf + 1, "%d", 42) != 2 || strcmp(buf, "h42")) return 9;
+        int exp = 0;
+        if (frexp(6.0, &exp) != 0.75 || exp != 3) return 16;
+        char name[L_tmpnam];
+        char *static_name = tmpnam(NULL);
+        if (!static_name || !static_name[0] || tmpnam(name) != name || !name[0]) return 17;
+        if (strcoll("a", "b") >= 0 || system(NULL) == 0) return 18;
+        FILE *re = fopen("stream.tmp", "w+");
+        if (!re || freopen("stream.tmp", "r+", re) != re || fclose(re)) return 19;
         return fflush(NULL);
     }
     case 2: return **pair;
@@ -63,6 +72,10 @@ int main(int argc, char **argv) {
     }
     case 15: return fprintf(f, "%s", buf + 4);
     case 16: return fstat(fileno(f), malloc(sizeof(struct stat) - 1));
-    default: return fstat(fileno(f), (struct stat *)&readonly);
+    case 17: return fstat(fileno(f), (struct stat *)&readonly);
+    case 18: return freopen("stream.tmp", "r", (FILE *)257) != NULL;
+    case 19: return tmpnam(buf) != NULL;
+    case 20: return frexp(2.5, (int *)buf + 1) != 0;
+    default: buf[3] = 'd'; return system(buf);
     }
 }

@@ -100,9 +100,28 @@ index that the query planner uses to look up rows by number.
 
 Both builds disable threads, memory mapping, extension loading and the
 write-ahead log. The driver cannot interrupt a running query. The checked
-build uses ordinary loads and stores for the interrupt flag and for sums
-because the pass rejects atomic and volatile accesses. The build checks
-that summing `1e16`, `1.0` and `-1e16` still gives `1.0`.
+build uses ordinary loads and stores for the interrupt flag and for sums.
+The build checks that summing `1e16`, `1.0` and `-1e16` still gives `1.0`.
+
+## How to run Lua
+
+The `ftlc-ptr.lua` package builds Lua 5.4.9 in ISO C mode and compares it
+against unmodified Lua built by plain FTLC. The build runs Lua's official test
+suite (`-e"_port=true" all.lua`) on both binaries and checks that both finish
+with `final OK !!!`.
+
+```sh
+lua=$(nix build .#ftlc-ptr.lua --no-link --print-out-paths)
+"$lua/bin/lua" -e 'print("hello from checked Lua", _VERSION)'
+```
+
+Lua's parser stores pointers to nested stack structures inside outer parser
+frames. Because checked FTLC clears capabilities when a deeper stack address
+escapes into an outer frame, the [Lua port](lua.patch) allocates `BlockCnt`
+nodes on the heap and keeps nested `FuncState` frames in an array inside
+`luaY_parser`. Lua's error-handling struct `lua_longjmp` needs no source edits
+because the compiler gives local `setjmp` handlers revocable borrowed
+descriptors.
 
 ## How compression programs lend buffers to a stream
 
@@ -478,8 +497,33 @@ skip an assignment. It checks each store, including the zero that follows
 a string. A number can end on a byte that belongs to the next field.
 The scanner puts that byte back before returning the stream to its caller.
 
+## How `setjmp` and `longjmp` work
+
+Checked FTLC keeps saved register state outside C memory in a private runtime
+scope stack. A `jmp_buf` in C memory holds only a monotonic serial number and
+zero padding, with its shadow words cleared. When a function calls `setjmp`,
+the pass pushes a runtime scope on entry, pops it on every return, and skips
+pre-instrumentation local promotion and early inlining for that function.
+
+Before `setjmp` saves the native register state, the runtime records the
+caller's live root capabilities alongside the jump target so the collector
+keeps them alive across protected calls. On `longjmp`, the runtime checks
+alignment, allocation bounds, the serial number and the zero padding, unwinds
+every inner scope, and traps if the buffer is stale, copied, corrupted,
+uninitialized or already unwound.
+
+Programs such as Lua embed a `jmp_buf` in a local struct and link that struct
+from heap state while the call is active. The pass recognizes local allocations
+that feed `setjmp` directly and gives them revocable borrowed descriptors.
+Those descriptors can escape into heap or global storage while the defining
+frame stays live, and the runtime revokes them when the frame returns or
+unwinds. The [jump example](jumps.c) tests valid jumps, nested scopes,
+collection across jumps, volatile accesses and 22 invalid-buffer and
+revocation traps across `-O0` through `-O3`.
+
 The allocator, collector, numeric parsers and native I/O routines are trusted. The pass
-rejects other runtime calls, native callbacks, `setjmp`, raw system calls
+rejects other runtime calls, native callbacks, `sigsetjmp`, raw system calls
 and thread-local addresses other than `errno`. It checks allocation bounds rather
-than field bounds and traps on unaligned pointer slots. This mode does
-not support concurrent pointer updates.
+than field bounds, checks volatile loads and stores as single-threaded accesses,
+and traps on unaligned pointer slots. This mode does not support concurrent
+pointer updates.

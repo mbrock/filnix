@@ -124,6 +124,8 @@ struct Pass {
     Inst *zero, *depth, *result = nullptr, *empty;
     InstMap<Vec<Inst*>> roots;
     Inst* frame = nullptr;
+    Inst* scope = nullptr;
+    UnorderedSet<Inst*> borrowed;
     Inst *capture = nullptr, *save = nullptr;
     i64 permanent = 0;
 
@@ -157,9 +159,12 @@ struct Pass {
     // checking the owner of a null pointer that is legal to store or return.
     Inst* descriptor(IRBuilder at, Inst* c) { return at.select(at.cmp(Op::Ne, c, zero), c, empty); }
     Inst* transfer(Inst* c, Inst* max_depth) {
-        // Heap and global objects can retain code but never stack storage.
+        // Heap and global objects can retain code and revocable borrowed handlers,
+        // never ordinary stack storage. Bit 63 marks a borrowed handler while its
+        // low bits still keep its frame depth for stores into the handler itself.
+        max_depth = bin(Op::And, max_depth, word(0x7fffffffffffffffLL));
         max_depth = out().select(out().cmp(Op::Ult, max_depth, word(3)), word(3), max_depth);
-        Inst* live = out().cmp(Op::Ule, read(descriptor(out(), c), owner), max_depth);
+        Inst* live = out().cmp(Op::Sle, read(descriptor(out(), c), owner), max_depth);
         return out().select(live, c, zero);
     }
 
@@ -313,14 +318,19 @@ struct Pass {
     }
 
     void access(Inst* i) {
-        bool store = i->op == Op::Store;
-        Inst* addr = i->ops[0];
+        bool atomic = i->op == Op::Syscall;
+        bool store = atomic ? asm_kind(i) == AsmOp::AtomicStore : i->op == Op::Store;
+        Inst* addr = i->ops[atomic ? 1 : 0];
+        if (addr->ty != Ty::Ptr) fatal("--pizlo-stack: %s: non-pointer access", f.name.c_str());
         Inst* d = cap[addr];
-        u32 n = ty_size(i->mem);
-        if (!n) fatal("--pizlo-stack: unknown access width");
-        Inst* off = check(addr, word(n), store, i);
-        if (i->mem == Ty::Ptr && store) pointer_store(addr, off, cap[i->ops[1]]);
-        else if (i->mem == Ty::Ptr) {
+        u32 n = atomic ? u32(asm_arg(i)) : ty_size(i->mem);
+        if (atomic ? (n != 1 && n != 2 && n != 4 && n != 8) : !n)
+            fatal("--pizlo-stack: unknown access width");
+        bool ptr = atomic ? (store ? i->ops[2]->ty == Ty::Ptr : i->ty == Ty::Ptr) : i->mem == Ty::Ptr;
+        if (ptr && n != 8) fatal("--pizlo-stack: invalid pointer access width");
+        Inst* off = check(addr, word(n), store, atomic ? nullptr : i);
+        if (ptr && store) pointer_store(addr, off, cap[i->ops[atomic ? 2 : 1]]);
+        else if (ptr) {
             guard(out().cmp(Op::Eq, bin(Op::And, off, word(7)), zero));
             Inst* slots = read(d, shadow);
             cap[i] = read(out().select(out().cmp(Op::Ne, slots, zero), bin(Op::Add, slots, off), empty));
@@ -345,7 +355,7 @@ struct Pass {
             out().branch(nullptr, done);
             b = done;
         }
-        i->tbaa = 0;
+        if (!atomic) i->tbaa = 0;
         b->append(i);
     }
 
@@ -494,6 +504,22 @@ struct Pass {
                 b->append(i);
                 return;
             }
+            if (g->is_runtime && g->name == "setjmp" && i->ops.size() == 1 && i->ops[0]->ty == Ty::Ptr && i->ty == Ty::I32) {
+                if (!scope) fatal("--pizlo-stack: %s: missing jump scope", f.name.c_str());
+                publish(i);
+                Inst* priv = out().make(Op::Call, Ty::I64, {i->ops[0], cap[i->ops[0]], frame});
+                priv->callee = images.helper("__pz_jump_buffer");
+                set_operand(i, 0, priv);
+                b->append(i);
+                return;
+            }
+            if (g->is_runtime && g->name == "longjmp" && i->ops.size() == 2 && i->ops[0]->ty == Ty::Ptr && i->ops[1]->ty == Ty::I32) {
+                Inst* priv = out().make(Op::Call, Ty::I64, {i->ops[0], cap[i->ops[0]], zero});
+                priv->callee = images.helper("__pz_jump_buffer");
+                set_operand(i, 0, priv);
+                b->append(i);
+                return;
+            }
             // Native wrappers cannot collect. Their original arguments are
             // followed by pointer bounds and, for pointer returns, a slot.
             if (g->is_runtime) {
@@ -612,6 +638,11 @@ struct Pass {
                 g->name == "isprint" || g->name == "isgraph" || g->name == "isascii" || g->name == "toascii" ||
                 g->name == "__builtin_expect" || g->name == "__builtin_clzll" || g->name == "__builtin_ctzll" ||
                 g->name == "__builtin_clz" || g->name == "__builtin_ctz" || g->name == "exit" || g->name == "abort" ||
+                g->name == "acos" || g->name == "asin" || g->name == "atan" || g->name == "atan2" ||
+                g->name == "ceil" || g->name == "cos" || g->name == "exp" || g->name == "fabs" ||
+                g->name == "floor" || g->name == "fmod" || g->name == "ldexp" || g->name == "log" ||
+                g->name == "log10" || g->name == "log2" || g->name == "pow" || g->name == "sin" ||
+                g->name == "sqrt" || g->name == "tan" ||
                 g->name == "rand" || g->name == "srand" || g->name == "getchar")) {
                 if (i->ty == Ty::Ptr || i->ops.size() != g->params.size())
                     fatal("--pizlo-stack: invalid scalar call to %s", g->name.c_str());
@@ -679,6 +710,11 @@ struct Pass {
 
     void run(bool optimize) {
         if (optimize) find_loop_bounds();
+        if (f.calls_setjmp) {
+            for (Inst* i : insts_of(f))
+                if (i->op == Op::Call && i->callee->is_runtime && i->callee->name == "setjmp" && !i->ops.empty())
+                    if (Inst* a = origin(i->ops[0]); a->op == Op::Alloca) borrowed.insert(a);
+        }
         bool collects = images.collects.contains(&f);
         if (collects) find_roots();
         // Preserve the original argument indices. Only the native entry can
@@ -721,7 +757,19 @@ struct Pass {
                     cap[argv]->callee = images.helper("__pz_start");
                 }
                 args_end = b->insts.back();
-                for (Inst* i : old) if (i->op == Op::Alloca) allocation(i);
+                if (f.calls_setjmp) {
+                    scope = local(24); // struct __pz_scope
+                    out().make(Op::Call, Ty::None, {scope, caller, word(i64(borrowed.size())), out().constant(Ty::I32, images.stress)})
+                        ->callee = images.helper("__pz_enter");
+                }
+                for (Inst* i : old) if (i->op == Op::Alloca) {
+                    if (borrowed.contains(i)) {
+                        cap[i] = out().make(Op::Call, Ty::I64, {i, word(i->imm), depth, scope});
+                        cap[i]->callee = images.helper("__pz_borrow");
+                    } else {
+                        allocation(i);
+                    }
+                }
                 if (collects) {
                     frame = local(16);
                     write(frame, 0, caller);
@@ -745,9 +793,20 @@ struct Pass {
                     case Op::Load: case Op::Store: access(i); continue;
                     case Op::Ret:
                         if (result) write(result, 0, transfer(cap[i->ops[0]], out().offset(depth, -1)));
+                        if (scope) out().make(Op::Call, Ty::None, {scope})->callee = images.helper("__pz_leave");
                         break;
-                    case Op::Syscall: case Op::VMem:
-                        if (i->op == Op::Syscall && i->imm == asm_imm(AsmOp::Trap) && i->ops.empty()) break;
+                    case Op::Syscall: {
+                        AsmOp k = asm_kind(i);
+                        if (k == AsmOp::Trap && i->ops.empty()) break;
+                        if (k == AsmOp::Barrier && i->ty == Ty::I64) break;
+                        if ((k == AsmOp::AtomicLoad && i->ops.size() == 2) ||
+                            (k == AsmOp::AtomicStore && i->ops.size() == 3 && i->ty == Ty::I64)) {
+                            access(i);
+                            continue;
+                        }
+                        fatal("--pizlo-stack: %s: unsupported %s", f.name.c_str(), op_name(i->op));
+                    }
+                    case Op::VMem:
                         fatal("--pizlo-stack: %s: unsupported %s", f.name.c_str(), op_name(i->op));
                     default: break;
                 }
@@ -800,15 +859,16 @@ static void pizlo_stack(Module& m, bool stress, bool optimize) {
                     fatal("--pizlo-stack: native callback into %s", i->callee->name.c_str());
             continue;
         }
-        if (f->calls_setjmp || !f->fnptr_table.empty() || f->naked_asm)
+        if (!f->fnptr_table.empty() || f->naked_asm)
             fatal("--pizlo-stack: %s: unsupported control transfer", f->name.c_str());
         verify_ptr(*f);
-        promote_allocas(*f);
+        if (!f->calls_setjmp) promote_allocas(*f);
         compute_rpo(*f);
         bool reads_arg = false, writes_or_calls = false;
         for (Inst* i : insts_of(*f)) {
             if (i->op == Op::Load && i->ops[0]->op == Op::Arg) reads_arg = true;
-            if (i->op == Op::Store || i->op == Op::MemCopy || i->op == Op::Call) writes_or_calls = true;
+            if (i->op == Op::Store || i->op == Op::MemCopy || i->op == Op::Call || is_asm(i, AsmOp::AtomicStore))
+                writes_or_calls = true;
             if (i->op != Op::Call) continue;
             Function* g = i->callee;
             if (g->is_runtime && !g->user_body) {
@@ -822,7 +882,10 @@ static void pizlo_stack(Module& m, bool stress, bool optimize) {
         if (optimize && !f->is_runtime && reads_arg && !writes_or_calls) f->declared_inline = true;
         verify_ptr(*f);
         images.slots |= any_inst(*f, [](const Inst* i) {
-            return i->mem == Ty::Ptr || (Pizlo::parses_number(i) && i->ops.size() > 1 && i->ops[1]->op != Op::Const);
+            return i->mem == Ty::Ptr ||
+                   (is_asm(i, AsmOp::AtomicLoad) && i->ty == Ty::Ptr) ||
+                   (is_asm(i, AsmOp::AtomicStore) && i->ops.size() >= 3 && i->ops[2]->ty == Ty::Ptr) ||
+                   (Pizlo::parses_number(i) && i->ops.size() > 1 && i->ops[1]->op != Op::Const);
         });
         // Register packing would separate an aggregate from its shadow.
         f->arg_pieces.clear();
@@ -835,7 +898,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize) {
     // before instrumentation, but never extend a callee allocation's lifetime.
     // Leave target-specific decisions to FTLC's normal inliner.
     if (optimize) for (Function* f : m.funcs) {
-        if (!Pizlo::checked(f) || f->is_runtime || f->low_isa || f->no_popcnt) continue;
+        if (!Pizlo::checked(f) || f->is_runtime || f->calls_setjmp || f->low_isa || f->no_popcnt) continue;
         Vec<Inst*> calls;
         for (Inst* i : insts_of(*f)) {
             if (i->op != Op::Call) continue;
@@ -846,7 +909,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize) {
                           i->ops.back()->op == Op::GlobalAddr && m.globals[i->ops.back()->imm].code_token;
             if (!search && (g->is_runtime || uses[g] != 1 || g->ret_ty != Ty::None)) continue;
             // Keep dispatcher calls intact until their targets are decoded.
-            if (g == f || g == m.main || g->dispatch_arg >= 0 || !Pizlo::checked(g) ||
+            if (g == f || g == m.main || g->calls_setjmp || g->dispatch_arg >= 0 || !Pizlo::checked(g) ||
                 g->raises_isa || g->avx512_target || (g->attrs & FnAttr::NoInline) ||
                 i->ops.size() != g->params.size() ||
                 any_inst(*g, [](const Inst* v) { return v->op == Op::Alloca || v->ty == Ty::V512; }) ||
@@ -871,7 +934,8 @@ static void pizlo_stack(Module& m, bool stress, bool optimize) {
             Function* g = i->callee;
             if (g->is_runtime && !g->user_body) {
                 const auto& name = g->name;
-                if (name == "malloc" || name == "calloc" || name == "realloc" || name == "__ftlc_collect")
+                if (name == "malloc" || name == "calloc" || name == "realloc" ||
+                    name == "__ftlc_collect" || name == "setjmp")
                     if (images.collects.insert(g).second) work.push_back(g);
             }
             callers[g].push_back(f);

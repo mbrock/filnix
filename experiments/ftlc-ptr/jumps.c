@@ -1,0 +1,369 @@
+#include <setjmp.h>
+#include <stdlib.h>
+#include <string.h>
+
+unsigned long __ftlc_collect(void);
+
+struct Handler {
+    struct Handler *prev;
+    jmp_buf env;
+    volatile int status;
+    int *local;
+};
+
+struct State {
+    struct Handler *top;
+    struct Handler *leaked;
+    int *volatile saved_ptr;
+    int calls;
+};
+
+typedef void (*Callback)(struct State *, void *);
+
+static jmp_buf g_env;
+static jmp_buf g_inner;
+static const long ro_env[10] = {1};
+static int *g_escaped;
+
+static void throw_error(struct State *st, int code) {
+    struct Handler *h = st->top;
+    if (!h) abort();
+    h->status = code;
+    longjmp(h->env, 1);
+}
+
+static int run_protected(struct State *st, Callback fn, void *ud, int leak) {
+    int local_val = 77;
+    struct Handler h;
+    h.status = 0;
+    h.prev = st->top;
+    h.local = &local_val;
+    st->top = &h;
+    if (leak) st->leaked = &h;
+    switch (setjmp(h.env)) {
+        case 0:
+            fn(st, ud);
+            break;
+        default:
+            break;
+    }
+    if (*h.local != 77) abort();
+    st->top = h.prev;
+    return h.status;
+}
+
+static void nested_cb(struct State *st, void *ud) {
+    int depth = *(int *)ud;
+    st->calls++;
+    char *garbage = malloc(128);
+    if (!garbage) abort();
+    garbage[0] = (char)depth;
+    if (depth > 0) {
+        int next = depth - 1;
+        int rc = run_protected(st, nested_cb, &next, 0);
+        if (rc != next + 10) abort();
+    }
+    throw_error(st, depth + 10);
+}
+
+static void gc_then_throw(struct State *st, void *ud) {
+    (void)ud;
+    for (int i = 0; i < 4; ++i) {
+        char *p = malloc(64);
+        if (!p) abort();
+        p[0] = (char)i;
+    }
+    __ftlc_collect();
+    int *v = malloc(sizeof *v);
+    if (!v) abort();
+    *v = 99;
+    st->saved_ptr = v;
+    throw_error(st, 42);
+}
+
+static void save_global_and_return(void) {
+    if (setjmp(g_env) == 0) return;
+}
+
+static void save_heap_and_return(jmp_buf *hb) {
+    if (setjmp(*hb) == 0) return;
+}
+
+static void overwrite_global_and_return(void) {
+    if (setjmp(g_env) == 0) return;
+}
+
+static void unwind_target(struct State *st, void *ud) {
+    (void)ud;
+    struct Handler inner;
+    inner.status = 0;
+    inner.prev = st->top;
+    inner.local = 0;
+    st->leaked = &inner;
+    if (setjmp(inner.env) == 0) {
+        if (setjmp(g_inner) == 0) {
+            throw_error(st, 55);
+        }
+    }
+}
+
+static void free_borrowed_cb(struct State *st, void *ud) {
+    (void)ud;
+    free(st->top);
+}
+
+static void realloc_borrowed_cb(struct State *st, void *ud) {
+    (void)ud;
+    (void)realloc(st->top, 128);
+}
+
+static void escape_same_frame_cb(struct State *st, void *ud) {
+    (void)ud;
+    // Reading a same-frame stack pointer out of a live borrowed handler is legal,
+    // but storing it into a global must strip its capability.
+    if (*st->top->local != 77) abort();
+    g_escaped = st->top->local;
+}
+
+static void noop_cb(struct State *st, void *ud) {
+    (void)st;
+    (void)ud;
+}
+
+static void test_rejump_and_roots(void) {
+    jmp_buf env;
+    volatile int count = 0;
+    int *only_in_catch = malloc(sizeof *only_in_catch);
+    if (!only_in_catch) abort();
+    *only_in_catch = 12345;
+    switch (setjmp(env)) {
+        case 0:
+            for (int i = 0; i < 4; ++i) {
+                char *tmp = malloc(64);
+                if (!tmp) abort();
+                tmp[0] = (char)i;
+            }
+            __ftlc_collect();
+            longjmp(env, 0);
+        case 1:
+            if (count == 0) {
+                count = 1;
+                __ftlc_collect();
+                longjmp(env, 7);
+            }
+            abort();
+        case 7:
+            if (count != 1 || *only_in_catch != 12345) abort();
+            break;
+        default:
+            abort();
+    }
+    // Re-saving to the same jmp_buf in a loop must not leak or fail.
+    for (int i = 0; i < 8; ++i) {
+        volatile int jumped = 0;
+        if (setjmp(env) == 0) {
+            jumped = 1;
+            longjmp(env, i + 2);
+        }
+        if (!jumped) abort();
+    }
+    free(only_in_catch);
+}
+
+static void test_bulk_copy_into_borrowed(void) {
+    int local_x = 88;
+    struct {
+        jmp_buf env;
+        int *p;
+    } h;
+    int *src = &local_x;
+    memcpy(&h.p, &src, sizeof src);
+    if (setjmp(h.env) == 0) {
+        if (*h.p != 88) abort();
+        longjmp(h.env, 1);
+    }
+    if (*h.p != 88) abort();
+}
+
+static void test_volatile_ptr_and_reclaim(void) {
+    struct State *st = calloc(1, sizeof *st);
+    if (!st) abort();
+    int depth = 25;
+    if (run_protected(st, nested_cb, &depth, 0) != 35) abort();
+    if (st->calls != 26) abort();
+    if (run_protected(st, gc_then_throw, 0, 0) != 42) abort();
+    if (!st->saved_ptr || *st->saved_ptr != 99) abort();
+    free(st->saved_ptr);
+    st->saved_ptr = 0;
+
+    // Repeated protected calls must bound dead handler descriptors via collection.
+    for (int i = 0; i < 200; ++i) {
+        if (run_protected(st, noop_cb, 0, 0) != 0) abort();
+    }
+    __ftlc_collect();
+
+    // Unwinding past an inner setjmp frame must cleanly restore outer state.
+    if (run_protected(st, unwind_target, 0, 0) != 55) abort();
+    free(st);
+}
+
+static void test_heap_and_global_jmp_buf(void) {
+    jmp_buf *hb = malloc(sizeof *hb);
+    if (!hb) abort();
+    volatile int seen = 0;
+    if (setjmp(*hb) == 0) {
+        seen = 1;
+        longjmp(*hb, 3);
+    }
+    if (seen != 1) abort();
+    free(hb);
+
+    volatile int gseen = 0;
+    if (setjmp(g_env) == 0) {
+        gseen = 1;
+        longjmp(g_env, 4);
+    }
+    if (gseen != 1) abort();
+}
+
+static void test_atoi_roots_pz_string(void) {
+    if (atoi("42") != 42) abort();
+}
+
+int main(int argc, char **argv) {
+    (void)argv;
+    int fault = argc - 1;
+    if (fault == 0) {
+        test_rejump_and_roots();
+        test_bulk_copy_into_borrowed();
+        test_volatile_ptr_and_reclaim();
+        test_heap_and_global_jmp_buf();
+        test_atoi_roots_pz_string();
+        return 0;
+    }
+
+    if (fault == 1) { // stale-global
+        save_global_and_return();
+        longjmp(g_env, 1);
+    }
+    if (fault == 2) { // stale-heap
+        jmp_buf *hb = malloc(sizeof *hb);
+        save_heap_and_return(hb);
+        longjmp(*hb, 1);
+    }
+    if (fault == 3) { // stale-borrowed-jump
+        struct State *st = calloc(1, sizeof *st);
+        run_protected(st, noop_cb, 0, 1);
+        longjmp(st->leaked->env, 1);
+    }
+    if (fault == 4) { // stale-borrowed-read
+        struct State *st = calloc(1, sizeof *st);
+        run_protected(st, noop_cb, 0, 1);
+        return st->leaked->status;
+    }
+    if (fault == 5) { // stale-borrowed-write
+        struct State *st = calloc(1, sizeof *st);
+        run_protected(st, noop_cb, 0, 1);
+        st->leaked->status = 9;
+        return 0;
+    }
+    if (fault == 6) { // unwound-borrowed
+        struct State *st = calloc(1, sizeof *st);
+        run_protected(st, unwind_target, 0, 0);
+        return st->leaked->status;
+    }
+    if (fault == 7) { // unwound-global
+        struct State *st = calloc(1, sizeof *st);
+        run_protected(st, unwind_target, 0, 0);
+        longjmp(g_inner, 1);
+    }
+    if (fault == 8) { // uninitialized
+        jmp_buf env;
+        memset(&env, 0, sizeof env);
+        longjmp(env, 1);
+    }
+    if (fault == 9) { // corrupted-serial
+        jmp_buf env;
+        if (setjmp(env) == 0) {
+            ((long *)env)[0] ^= 1;
+            longjmp(env, 1);
+        }
+    }
+    if (fault == 10) { // corrupted-padding
+        jmp_buf env;
+        if (setjmp(env) == 0) {
+            ((long *)env)[3] = 1;
+            longjmp(env, 1);
+        }
+    }
+    if (fault == 11) { // copied-buf
+        jmp_buf a, b;
+        if (setjmp(a) == 0) {
+            memcpy(&b, &a, sizeof a);
+            longjmp(b, 1);
+        }
+    }
+    if (fault == 12) { // overwritten-outer
+        long saved = 0;
+        if (setjmp(g_env) == 0) {
+            saved = ((long *)g_env)[0];
+            overwrite_global_and_return();
+            ((long *)g_env)[0] = saved;
+            longjmp(g_env, 1);
+        }
+    }
+    if (fault == 13) { // freed-buf
+        jmp_buf *hb = malloc(sizeof *hb);
+        if (setjmp(*hb) == 0) {
+            free(hb);
+            longjmp(*hb, 1);
+        }
+    }
+    if (fault == 14) { // short-buf
+        long small[4] = {0};
+        if (setjmp(*(jmp_buf *)small) == 0) return 0;
+    }
+    if (fault == 15) { // readonly-buf
+        if (setjmp(*(jmp_buf *)&ro_env) == 0) return 0;
+    }
+    if (fault == 16) { // misaligned-buf
+        char buf[sizeof(jmp_buf) + 16];
+        if (setjmp(*(jmp_buf *)(buf + 1)) == 0) return 0;
+    }
+    if (fault == 17) { // free-borrowed
+        struct State *st = calloc(1, sizeof *st);
+        run_protected(st, free_borrowed_cb, 0, 0);
+    }
+    if (fault == 18) { // realloc-borrowed
+        struct State *st = calloc(1, sizeof *st);
+        run_protected(st, realloc_borrowed_cb, 0, 0);
+    }
+    if (fault == 19) { // freed-across-jump
+        jmp_buf env;
+        int *p = malloc(sizeof *p);
+        *p = 11;
+        if (setjmp(env) == 0) {
+            free(p);
+            longjmp(env, 1);
+        }
+        return *p;
+    }
+    if (fault == 20) { // volatile-oob
+        volatile int a[2] = {1, 2};
+        volatile int idx = 2;
+        return a[idx];
+    }
+    if (fault == 21) { // volatile-shadow-clear
+        int x = 5;
+        int *p = &x;
+        volatile unsigned char *b = (volatile unsigned char *)&p;
+        *b = *b;
+        return *p;
+    }
+    if (fault == 22) { // borrowed-local-escape
+        struct State *st = calloc(1, sizeof *st);
+        run_protected(st, escape_same_frame_cb, 0, 0);
+        return *g_escaped;
+    }
+    return 1;
+}

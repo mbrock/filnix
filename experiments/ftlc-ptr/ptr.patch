@@ -390,7 +390,7 @@
 +        bool code_token = false;
      };
      RareBox<Rare> rare;
-@@ -763,6 +763,21 @@
+@@ -763,6 +763,22 @@
 +// The last argument of a variadic call is already a va_list in FTLC IR.
 +inline String pizlo_libc(StringView name) {
 +    if (name == "__ftl_printf" || name == "printf") name = "vprintf";
@@ -400,6 +400,7 @@
 +    if (name == "__ftl_scanf" || name == "scanf") name = "vscanf";
 +    if (name == "fscanf") name = "vfscanf";
 +    if (name == "sscanf") name = "vsscanf";
++    if (name == "strcoll") name = "strcmp";
 +    if (name == "__ftl_put_fmt_cstr") name = "format";
 +    if (name == "__ftl_put_fmt_str") name = "text";
 +    return "__pz_checked_" + String(name);
@@ -449,7 +450,7 @@
          g->is_const = cxx() ? decl_const(ty, ds) : c_const;
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -94,6 +94,42 @@
+@@ -94,6 +94,44 @@
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
@@ -459,7 +460,8 @@
 +        for (auto& [key, info] : fp_dispatchers_)
 +            if (key.starts_with("Z:")) info.built_fns = SIZE_MAX;
 +        for (const char* f : {"__pz_start", "__pz_alloc", "__pz_free", "__pz_collect", "__pz_realloc",
-+                              "__pz_begin", "__pz_finish", "__pz_file",
++                              "__pz_begin", "__pz_finish", "__pz_file", "__pz_string",
++                              "__pz_enter", "__pz_leave", "__pz_borrow", "__pz_jump_buffer",
 +                              "__pz_checked_text",
 +                              "__pz_read", "__pz_checked_format", "__pz_first_store", "__pz_target"})
 +            prog_.roots.push_back(rt(f));
@@ -475,10 +477,11 @@
 +                                 "openat", "fchmodat", "mknod", "chown", "lchown", "chroot", "pread", "pwrite",
 +                                 "opendir", "fdopendir", "dirfd", "readdir", "closedir", "rewinddir",
 +                                 "uname", "utimes",
-+                                 "clock_gettime", "time", "utime", "fopen", "fdopen", "fork", "setvbuf", "setbuf"})
++                                 "clock_gettime", "time", "utime", "fopen", "fdopen", "fork", "setvbuf", "setbuf",
++                                 "frexp", "freopen", "tmpnam", "system"})
 +            if (auto it = runtime_.find(name); it != runtime_.end() && it->second->referenced)
 +                prog_.roots.push_back(rt("__pz_os_" + String(name)));
-+        for (const char* name : {"strlen", "strcmp", "puts", "strncmp", "strnlen", "memchr", "strchr", "strrchr",
++        for (const char* name : {"strlen", "strcmp", "strcoll", "puts", "strncmp", "strnlen", "memchr", "strchr", "strrchr",
 +                                 "__xpg_basename", "dirname", "strcasecmp", "strncasecmp",
 +                                 "strstr", "strspn", "strcspn", "strpbrk", "strcpy", "strncpy", "strcat", "strncat",
 +                                 "strdup", "strndup", "strtok", "strtok_r", "fputs", "fgets",

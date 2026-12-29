@@ -3,6 +3,7 @@
   bzip2,
   fetchurl,
   ftlc,
+  lua5_4,
   lz4,
   runCommand,
   unzip,
@@ -10,6 +11,10 @@
   zstd,
 }:
 let
+  luaTests = fetchurl {
+    url = "https://www.lua.org/tests/lua-${lua5_4.version}-tests.tar.gz";
+    hash = "sha256-fZcYRfVF/8CfuzEoqGssZSQWHHDQ/fAVShbowAw0P8o=";
+  };
   sqlite = fetchurl {
     url = "https://www.sqlite.org/2026/sqlite-amalgamation-3540000.zip";
     hash = "sha256-aOkTsP6OxrTl85HFlKKIcohOgNbNBCoeUMlXvka1qk0=";
@@ -109,6 +114,38 @@ ftlc.overrideAttrs (
     patches = [ ./ptr.patch ];
     dontPatchELF = true;
     dontStrip = true;
+    passthru.lua = runCommand "ftlc-ptr-lua-${lua5_4.version}" { } ''
+      export FTLC_NOCACHE=1 FTLC_VERIFY_IR=1
+      tar xf ${lua5_4.src}
+      tar xf ${luaTests}
+      cd lua-${lua5_4.version}
+      mkdir -p "$out/bin" "$out/libexec/native"
+      sources=(
+        -O3
+        src/lapi.c src/lcode.c src/lctype.c src/ldebug.c src/ldo.c src/ldump.c
+        src/lfunc.c src/lgc.c src/llex.c src/lmem.c src/lobject.c src/lopcodes.c
+        src/lparser.c src/lstate.c src/lstring.c src/ltable.c src/ltm.c src/lundump.c
+        src/lvm.c src/lzio.c src/lauxlib.c src/lbaselib.c src/lcorolib.c src/ldblib.c
+        src/liolib.c src/lmathlib.c src/loadlib.c src/loslib.c src/lstrlib.c
+        src/ltablib.c src/lutf8lib.c src/linit.c src/lua.c
+      )
+      ${ftlc}/bin/ftlc "''${sources[@]}" -o "$out/libexec/native/lua"
+      patch -p1 < ${./lua.patch}
+      ${final.finalPackage}/bin/ftlc --pizlo-stack "''${sources[@]}" -o "$out/bin/lua"
+      for kind in native checked; do
+        dir="../tests-$kind"
+        cp -R "../lua-${lua5_4.version}-tests" "$dir"
+        chmod -R u+w "$dir"
+        bin="$out/libexec/native/lua"
+        if [ "$kind" = checked ]; then bin="$out/bin/lua"; fi
+        (cd "$dir" && "$bin" -e"_port=true" all.lua) > "../$kind.log"
+        grep -Fx 'final OK !!!' "../$kind.log"
+      done
+      install -Dm644 -t "$out/share/licenses/lua" doc/readme.html src/lua.h
+      echo 'Filnix heap-allocates parser BlockCnt nodes and stores FuncState frames in luaY_parser.' \
+        > "$out/share/licenses/lua/changes"
+      cp -r ${ftlc}/share/licenses/ftlc "$out/share/licenses/"
+    '';
     passthru.sqlite = runCommand "ftlc-ptr-sqlite-3.54.0" { } ''
       export FTLC_NOCACHE=1 FTLC_VERIFY_IR=1
       ${unzip}/bin/unzip -q ${sqlite}
@@ -306,6 +343,15 @@ ftlc.overrideAttrs (
         done
       }
       printf x > input
+      for opt in -O0 -O1 -O2 -O3; do
+        for flag in --pizlo-stack --pizlo-stress; do
+          mode=$flag checked ${./jumps.c} stale-global stale-heap stale-borrowed-jump \
+            stale-borrowed-read stale-borrowed-write unwound-borrowed unwound-global \
+            uninitialized corrupted-serial corrupted-padding copied-buf overwritten-outer \
+            freed-buf short-buf readonly-buf misaligned-buf free-borrowed realloc-borrowed \
+            freed-across-jump volatile-oob volatile-shadow-clear borrowed-local-escape
+        done
+      done
       for opt in -O0 -O3; do
         checked ${./stack.c} overflow past-end underflow cast oversized
         checked ${./pointers.c}
@@ -334,7 +380,8 @@ ftlc.overrideAttrs (
           bad-zone short-format locale-write locale-end short-stamp short-sleep short-clock bad-locale
         mode=--pizlo-stress checked ${./streams.c} partial-element read-past product-overflow \
           read-only bad-stream null-stream sprintf-overrun snprintf-overrun terminator \
-          unterminated-path unterminated-mode bad-fgets inflated-capacity string-past stat-short stat-readonly
+          unterminated-path unterminated-mode bad-fgets inflated-capacity string-past stat-short stat-readonly \
+          bad-freopen short-tmpnam bad-frexp bad-system
         mode=--pizlo-stress checked ${./varargs.c} string-past forged-string exhausted empty \
           unterminated-format open-path missing-mode perror-string remove-path scan-terminator \
           scan-width scan-readonly scan-source scan-forged scan-shadow fixed-call variadic-call erased-call
@@ -496,7 +543,9 @@ ftlc.overrideAttrs (
         'long __pz_target(void *p, struct __pz_desc *d) { return 3; } int main(void) { return 0; }' \
         'int main(void) { long (*f)(void *, struct __pz_desc *) = __pz_target; return f(0, 0); }' \
         'int main(void) { return __pz_target(0, 0); }' \
-        'int main(void) { return __pz_collect(0); }'; do
+        'int main(void) { return __pz_collect(0); }' \
+        '#include <setjmp.h>
+int main(void) { sigjmp_buf b; return sigsetjmp(b, 0); }'; do
         echo "$source" > private.c
         if build/ftlc --pizlo-stack private.c -o unsupported 2>error; then
           echo "Expected rejection: $source" >&2
