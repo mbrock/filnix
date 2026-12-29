@@ -37,10 +37,15 @@ the next file. The check compares both the diagnostic and the bytes it
 copies. `tsort` builds a graph on the heap. The test makes `getline` grow
 its buffer while the collector must keep the graph alive.
 
-Two programs choose a callback at run time. `tail -n 2` saves the last
+Several programs choose a callback at run time. `tail -n 2` saves the last
 two lines, while `tail -n +2` skips the first line. `uuencode` selects
 its base64 encoder when the user passes `-m`. The tests exercise both
 choices in each program.
+
+The build also compiles `wc`, `tr`, `paste`, `expand` and `unexpand` from
+the same sbase sources. `tr` selects a character test from a table of
+function pointers. Both `tr` and `wc` use `bsearch` to look up Unicode
+characters, so one callback can invoke another.
 
 ## Run the checked utilities
 
@@ -51,6 +56,7 @@ same programs built by upstream FTLC in `libexec/native`. Both builds use
 ```sh
 tools=$(nix build .#ftlc-ptr.sbase --no-link --print-out-paths)
 "$tools/bin/seq" -w 8 0.5 10 | "$tools/bin/head" -n 3
+printf 'héλlo\n' | "$tools/bin/tr" '[:lower:]' '[:upper:]'
 python3 experiments/ftlc-ptr/bench.py "$tools"
 ```
 
@@ -58,7 +64,8 @@ The [benchmark](bench.py) alternates the two builds and reports median
 wall times over eleven runs each. Each measurement includes process startup
 and I/O. The script checks the output after stopping the clock. `head` and
 `split` read 4 MiB of text, `seq` prints 100,000 numbers and `tsort` orders
-a chain of 1,100 edges.
+a chain of 1,100 edges. `wc` counts lines, words and characters in 640 KiB
+of UTF-8 text. `tr` converts the same text to uppercase.
 
 ## How the checks work
 
@@ -257,6 +264,10 @@ of `kg`. The pass then checks the store to `end` and gives the suffix
 the original string's capability. The caller can read `end[-1]` and the
 collector can trace the string through `end`. The caller and parser share
 the same four-byte `errno` cell in this single-threaded runtime.
+
+`strerror` gives the caller read-only access through the terminating zero.
+FTLC keeps a separate string for each known error. It reuses one buffer
+for unknown errors, so a later call can change the message in that buffer.
 
 The [libc example](libc.c) grows an array of pointers with `realloc`.
 The new object inherits only complete shadow slots. If allocation fails,

@@ -44,3 +44,6 @@ if __name__ == "__main__":
     measure("split", ["-b", "512K", "-", "chunk"], lines, b"")
     measure("seq", ["100000"], b"", b"".join(b"%d\n" % i for i in range(1, 100001)))
     measure("tsort", [], edges, b"".join(b"%04d\n" % i for i in range(1101)))
+    text = "Héλlo\u2003World\t123\n" * 32768
+    measure("wc", ["-lwm"], text.encode(), b"32768 98304 524288\n")
+    measure("tr", ["[:lower:]", "[:upper:]"], text.encode(), text.upper().encode())

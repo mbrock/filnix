@@ -425,6 +425,15 @@ struct Pass {
                 b->append(i);
                 return;
             }
+            if (g->is_runtime && g->name == "strerror" && i->ty == Ty::Ptr &&
+                i->ops.size() == 1 && i->ops[0]->ty == Ty::I32) {
+                Inst* ret = local(8);
+                i->callee = images.helper("__pz_strerror");
+                add_operand(i, ret);
+                b->append(i);
+                cap[i] = read(ret);
+                return;
+            }
             if (parses_number(i)) {
                 // The native parser sees a terminated string and a private
                 // cursor. Only a checked store can export the cursor to C.

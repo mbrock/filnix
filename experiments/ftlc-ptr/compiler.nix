@@ -28,6 +28,15 @@ let
       FTLC_VERIFY_IR=1 "''${util[@]}" $s/split.c $s/libutil/{strtonum,parseoffset,strlcpy,fshut}.c -o "$bin/split"
       FTLC_VERIFY_IR=1 "''${util[@]}" $s/tail.c $s/libutil/{concat,writeall,ealloc,strtonum}.c $s/libutf/rune.c -o "$bin/tail"
       FTLC_VERIFY_IR=1 "''${util[@]}" $s/uuencode.c $s/libutil/fshut.c -o "$bin/uuencode"
+      local -a utf=("''${util[@]}" $s/libutil/fshut.c $s/libutf/{fgetrune,rune}.c)
+      FTLC_VERIFY_IR=1 "''${utf[@]}" $s/wc.c $s/libutf/{runetype,isspacerune}.c -o "$bin/wc"
+      utf+=($s/libutf/fputrune.c $s/libutil/reallocarray.c)
+      for tool in expand unexpand; do
+        FTLC_VERIFY_IR=1 "''${utf[@]}" "$s/$tool.c" $s/libutil/{ealloc,strtonum,strsep}.c -o "$bin/$tool"
+      done
+      utf+=($s/libutil/unescape.c $s/libutf/{utf,utftorunestr}.c)
+      FTLC_VERIFY_IR=1 "''${utf[@]}" $s/paste.c -o "$bin/paste"
+      FTLC_VERIFY_IR=1 "''${utf[@]}" $s/tr.c $s/libutf/{runetype,is*rune,upperrune,lowerrune}.c -o "$bin/tr"
     }
   '';
 in
@@ -42,7 +51,8 @@ ftlc.overrideAttrs (
       ${buildSbase}
       build_sbase "$out/bin" ${final.finalPackage}/bin/ftlc --pizlo-stack
       build_sbase "$out/libexec/native" ${ftlc}/bin/ftlc
-      install -Dm644 -t "$out/share/licenses/sbase" $s/LICENSE $s/libutil/{strtonum,strlcpy}.c $s/libutf/rune.c
+      install -Dm644 -t "$out/share/licenses/sbase" $s/LICENSE $s/libutil/{strtonum,strlcpy,strsep,reallocarray}.c \
+        $s/libutf/{rune,runetype,utf}.c $s/libutf/runetype.h
       cp -r ${ftlc}/share/licenses/ftlc "$out/share/licenses/"
     '';
     preBuild = ''
@@ -117,7 +127,7 @@ ftlc.overrideAttrs (
         mode=--pizlo-stress checked ${./libc.c} old-realloc interior-realloc unterminated freed-string \
           read-past read-only write-past compare-right compare-left short-read no-shadow \
           strcpy-overrun memchr-overrun freed-duplicate truncated-slot unterminated-number \
-          short-endptr forged-endptr readonly-endptr errno-past stack-endptr
+          short-endptr forged-endptr readonly-endptr errno-past stack-endptr message-write message-end unknown-write
         test "$(cat output)" = atcat
         mode=--pizlo-stress checked ${./streams.c} partial-element read-past product-overflow \
           read-only bad-stream null-stream sprintf-overrun snprintf-overrun terminator \
@@ -205,6 +215,20 @@ ftlc.overrideAttrs (
       printf 'begin 640 msg\n$80!B_P\140\140\n\140\nend\n' | cmp - output
       ./uuencode -m bytes msg > output
       printf 'begin-base64 640 msg\nYQBi/w==\n====\n' | cmp - output
+      printf 'a\tbc\néσ　猫\n' > unicode
+      ./wc -lwm < unicode > output
+      printf '2 4 10\n' | cmp - output
+      ./tr '[:lower:]' '[:upper:]' < unicode > output
+      printf 'A\tBC\nÉΣ　猫\n' | cmp - output
+      ./expand -t 4 unicode > expanded
+      printf 'a   bc\néσ　猫\n' | cmp - expanded
+      ./unexpand -a -t 4 expanded | cmp - unicode
+      ./paste -sd 'λ' unicode > output
+      printf 'a\tbcλéσ　猫\n' | cmp - output
+      status=0
+      ./wc . 2> error || status=$?
+      test "$status" = 1
+      grep -Fx 'fgetrune .: Is a directory' error
       ./split -d -b 0xa numbers chunk
       cat chunk00 chunk01 chunk02 | cmp - numbers
       status=0

@@ -311,6 +311,27 @@ int __pz_remove(const char *path, struct __pz_desc *pd) {
     return remove(path);
 }
 
+// FTLC returns a literal from its 134-entry table or reuses one buffer
+// for unknown errors. Each distinct allocation keeps its own read-only bounds.
+char *__pz_strerror(int error, struct __pz_desc **result) {
+    static struct __pz_desc messages[134], unknown;
+    static char buffer[sizeof __ftl_strerror_buf];
+    char *s = strerror(error);
+    unsigned long size = strlen(s) + 1;
+    struct __pz_desc *d = &unknown;
+    if (s == __ftl_strerror_buf) {
+        // Native perror reuses its buffer without updating our bounds.
+        s = memcpy(buffer, s, size);
+    } else {
+        if ((unsigned)error >= sizeof messages / sizeof *messages) __builtin_trap();
+        d = &messages[error];
+    }
+    d->base = s;
+    d->size = size;
+    *result = d;
+    return s;
+}
+
 void __pz_perror(const char *s, struct __pz_desc *d) {
     unsigned long n = s ? __pz_string(d, s) : 0;
     if (n) {

@@ -460,7 +460,7 @@
 +            if (key.starts_with("Z:")) info.built_fns = SIZE_MAX;
 +        for (const char* f : {"__pz_start", "__pz_alloc", "__pz_free", "__pz_collect", "__pz_realloc",
 +                              "__pz_begin", "__pz_finish", "__pz_fopen", "__pz_file", "__pz_fstat",
-+                              "__pz_open", "__pz_perror", "__pz_remove", "__pz_checked_text",
++                              "__pz_open", "__pz_perror", "__pz_strerror", "__pz_remove", "__pz_checked_text",
 +                              "__pz_read", "__pz_checked_format", "__pz_first_store", "__pz_target"})
 +            prog_.roots.push_back(rt(f));
 +        drain_lazy();

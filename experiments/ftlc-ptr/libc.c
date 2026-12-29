@@ -49,6 +49,12 @@ int main(int argc, char **argv) {
         if (strtol(*suffix, &cursor, 10) || cursor != *suffix || cursor[-1] != '5') return 18;
         errno = 0;
         if (strtoul("18446744073709551616", NULL, 10) != ~0UL || errno != ERANGE) return 17;
+        char *known = strerror(ENOENT), *unknown = strerror(-777);
+        errno = 123456;
+        perror(NULL);
+        __ftlc_collect();
+        if (strcmp(known, "No such file or directory") || strlen(unknown) != sizeof "Unknown error -777" - 1 ||
+            strcmp(unknown, "Unknown error -777")) return 19;
         if (read(0, pair, 16) != 1 || strcmp(pair[1], "at")) return 3;
         if (write(1, pair[1], 2) != 2) return 4;
         puts(s);
@@ -84,10 +90,13 @@ int main(int argc, char **argv) {
     case 19: return strtod("1", (char **)(unsigned long)pair);
     case 20: return strtoll("2", (char **)(void *)"readonly", 10);
     case 21: return *((char *)&errno + sizeof errno);
-    default: {
+    case 22: {
         char text[] = "2kg";
         strtol(text, pair, 10);
         return **pair;
     }
+    case 23: *strerror(ENOENT) = 'x'; return 20;
+    case 24: return strerror(0)[sizeof "Success"];
+    default: *strerror(-777) = 'x'; return 21;
     }
 }
