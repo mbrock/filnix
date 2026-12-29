@@ -1,0 +1,573 @@
+--- a/Include/internal/pycore_pystate.h
++++ b/Include/internal/pycore_pystate.h
+@@ -90,7 +90,9 @@
+    and interpreter state */
+ 
+ #if defined(HAVE_THREAD_LOCAL) && !defined(Py_BUILD_CORE_MODULE)
+-extern _Py_thread_local PyThreadState *_Py_tss_tstate;
++#include <pthread.h>
++extern PyThreadState *_Py_states[256];
++#define _Py_tss_tstate _Py_states[pthread_self()]
+ #endif
+ 
+ #ifndef NDEBUG
+@@ -318,23 +320,16 @@
+ #define _Py_AssertHoldsTstate()
+ #endif
+ 
+-#if !_Py__has_builtin(__builtin_frame_address) && !defined(__GNUC__) && !defined(_MSC_VER)
++// FTLC does not expose the native frame address. Use the portable stack probe.
+ static uintptr_t return_pointer_as_int(char* p) {
+     return (uintptr_t)p;
+ }
+-#endif
+ 
+ static inline uintptr_t
+ _Py_get_machine_stack_pointer(void) {
+-#if _Py__has_builtin(__builtin_frame_address) || defined(__GNUC__)
+-    return (uintptr_t)__builtin_frame_address(0);
+-#elif defined(_MSC_VER)
+-    return (uintptr_t)_AddressOfReturnAddress();
+-#else
+     char here;
+     /* Avoid compiler warning about returning stack address */
+     return return_pointer_as_int(&here);
+-#endif
+ }
+ 
+ static inline intptr_t
+--- a/Include/internal/pycore_tracemalloc.h
++++ b/Include/internal/pycore_tracemalloc.h
+@@ -40,9 +40,6 @@
+ #endif
+ 
+ struct
+-#ifdef __GNUC__
+-__attribute__((packed))
+-#endif
+ tracemalloc_frame {
+     /* filename cannot be NULL: "<unknown>" is used if the Python frame
+        filename is NULL */
+--- a/Include/internal/pycore_code.h
++++ b/Include/internal/pycore_code.h
+@@ -294,7 +294,7 @@
+ // thread-safe.
+ #define ENABLE_SPECIALIZATION_FT 1
+ #else
+-#define ENABLE_SPECIALIZATION 1
++#define ENABLE_SPECIALIZATION 0
+ #define ENABLE_SPECIALIZATION_FT ENABLE_SPECIALIZATION
+ #endif
+ 
+--- a/Include/internal/pycore_gc.h
++++ b/Include/internal/pycore_gc.h
+@@ -144,23 +144,20 @@
+ // Lowest bit of _gc_next is used for flags only in GC.
+ // But it is always 0 for normal code.
+ static inline PyGC_Head* _PyGCHead_NEXT(PyGC_Head *gc) {
+-    uintptr_t next = gc->_gc_next;
+-    return (PyGC_Head*)next;
++    return (PyGC_Head*)gc->next_ptr;
+ }
+ static inline void _PyGCHead_SET_NEXT(PyGC_Head *gc, PyGC_Head *next) {
+-    gc->_gc_next = (uintptr_t)next;
++    gc->next_ptr = (char *)next;
+ }
+ 
+ // Lowest two bits of _gc_prev is used for _PyGC_PREV_MASK_* flags.
+ static inline PyGC_Head* _PyGCHead_PREV(PyGC_Head *gc) {
+-    uintptr_t prev = (gc->_gc_prev & _PyGC_PREV_MASK);
+-    return (PyGC_Head*)prev;
++    return (PyGC_Head*)(gc->prev_ptr - (gc->_gc_prev & ~_PyGC_PREV_MASK));
+ }
+ 
+ static inline void _PyGCHead_SET_PREV(PyGC_Head *gc, PyGC_Head *prev) {
+-    uintptr_t uprev = (uintptr_t)prev;
+-    assert((uprev & ~_PyGC_PREV_MASK) == 0);
++    assert(((uintptr_t)prev & ~_PyGC_PREV_MASK) == 0);
+-    gc->_gc_prev = ((gc->_gc_prev & ~_PyGC_PREV_MASK) | uprev);
++    gc->prev_ptr = (char *)prev + (gc->_gc_prev & ~_PyGC_PREV_MASK);
+ }
+ 
+ static inline int _PyGC_FINALIZED(PyObject *op) {
+@@ -176,7 +174,7 @@
+     _PyObject_SET_GC_BITS(op, _PyGC_BITS_FINALIZED);
+ #else
+     PyGC_Head *gc = _Py_AS_GC(op);
+-    gc->_gc_prev |= _PyGC_PREV_MASK_FINALIZED;
++    if (!(gc->_gc_prev & _PyGC_PREV_MASK_FINALIZED)) gc->prev_ptr++;
+ #endif
+ }
+ static inline void _PyGC_CLEAR_FINALIZED(PyObject *op) {
+@@ -184,7 +182,7 @@
+     _PyObject_CLEAR_GC_BITS(op, _PyGC_BITS_FINALIZED);
+ #else
+     PyGC_Head *gc = _Py_AS_GC(op);
+-    gc->_gc_prev &= ~_PyGC_PREV_MASK_FINALIZED;
++    if (gc->_gc_prev & _PyGC_PREV_MASK_FINALIZED) gc->prev_ptr--;
+ #endif
+ }
+ 
+@@ -225,11 +223,11 @@
+ 
+     struct _gc_runtime_state *gcstate = &_PyInterpreterState_GET()->gc;
+     PyGC_Head *generation0 = gcstate->generation0;
+-    PyGC_Head *last = (PyGC_Head*)(generation0->_gc_prev);
++    PyGC_Head *last = (PyGC_Head*)generation0->prev_ptr;
+     _PyGCHead_SET_NEXT(last, gc);
+     _PyGCHead_SET_PREV(gc, last);
+     _PyGCHead_SET_NEXT(gc, generation0);
+-    generation0->_gc_prev = (uintptr_t)gc;
++    generation0->prev_ptr = (char *)gc;
+     gcstate->heap_size++;
+ #endif
+ }
+--- a/Include/internal/pycore_interp_structs.h
++++ b/Include/internal/pycore_interp_structs.h
+@@ -162,11 +162,11 @@
+ typedef struct {
+     // Tagged pointer to next object in the list.
+     // 0 means the object is not tracked
+-    uintptr_t _gc_next;
++    union { uintptr_t _gc_next; char *next_ptr; };
+ 
+     // Tagged pointer to previous object in the list.
+     // Lowest two bits are used for flags documented later.
+-    uintptr_t _gc_prev;
++    union { uintptr_t _gc_prev; char *prev_ptr; };
+ } PyGC_Head;
+ 
+ #define _PyGC_Head_UNUSED PyGC_Head
+--- a/Include/internal/pycore_stackref.h
++++ b/Include/internal/pycore_stackref.h
+@@ -463,16 +463,16 @@
+ #  error "_Py_IMMORTAL_FLAGS != Py_TAG_REFCNT"
+ #endif
+ 
+-#define BITS_TO_PTR(REF) ((PyObject *)((REF).bits))
+-#define BITS_TO_PTR_MASKED(REF) ((PyObject *)(((REF).bits) & (~Py_TAG_REFCNT)))
++#define BITS_TO_PTR(REF) ((PyObject *)((REF).ptr))
++#define BITS_TO_PTR_MASKED(REF) ((PyObject *)((REF).ptr - ((REF).bits & Py_TAG_REFCNT)))
+ 
+ #define PyStackRef_NULL_BITS Py_TAG_REFCNT
+ static const _PyStackRef PyStackRef_NULL = { .bits = PyStackRef_NULL_BITS };
+ 
+ #define PyStackRef_IsNull(ref) ((ref).bits == PyStackRef_NULL_BITS)
+-#define PyStackRef_True ((_PyStackRef){.bits = ((uintptr_t)&_Py_TrueStruct) | Py_TAG_REFCNT })
+-#define PyStackRef_False ((_PyStackRef){.bits = ((uintptr_t)&_Py_FalseStruct) | Py_TAG_REFCNT })
+-#define PyStackRef_None ((_PyStackRef){.bits = ((uintptr_t)&_Py_NoneStruct) | Py_TAG_REFCNT })
++#define PyStackRef_True ((_PyStackRef){.ptr = (char *)&_Py_TrueStruct + Py_TAG_REFCNT })
++#define PyStackRef_False ((_PyStackRef){.ptr = (char *)&_Py_FalseStruct + Py_TAG_REFCNT })
++#define PyStackRef_None ((_PyStackRef){.ptr = (char *)&_Py_NoneStruct + Py_TAG_REFCNT })
+ 
+ #define PyStackRef_IsTrue(REF) ((REF).bits == (((uintptr_t)&_Py_TrueStruct) | Py_TAG_REFCNT))
+ #define PyStackRef_IsFalse(REF) ((REF).bits == (((uintptr_t)&_Py_FalseStruct) | Py_TAG_REFCNT))
+@@ -524,7 +524,8 @@
+ static inline _PyStackRef
+ PyStackRef_Borrow(_PyStackRef ref)
+ {
+-    return (_PyStackRef){ .bits = ref.bits | Py_TAG_REFCNT };
++    if (!(ref.bits & Py_TAG_REFCNT)) ref.ptr++;
++    return ref;
+ }
+ #endif
+ 
+@@ -548,7 +549,7 @@
+ #else
+     unsigned int tag = _Py_IsImmortal(obj) ? Py_TAG_REFCNT : 0;
+ #endif
+-    _PyStackRef ref = ((_PyStackRef){.bits = ((uintptr_t)(obj)) | tag});
++    _PyStackRef ref = ((_PyStackRef){.ptr = (char *)obj + tag});
+     PyStackRef_CheckValid(ref);
+     return ref;
+ }
+@@ -557,7 +558,7 @@
+ PyStackRef_FromPyObjectBorrow(PyObject *obj)
+ {
+     assert(obj != NULL);
+-    return (_PyStackRef){ .bits = (uintptr_t)obj | Py_TAG_REFCNT };
++    return (_PyStackRef){ .ptr = (char *)obj + Py_TAG_REFCNT };
+ }
+ 
+ static inline _PyStackRef
+@@ -565,7 +566,7 @@
+ {
+     assert(obj != NULL);
+     assert(!_Py_IsImmortal(obj));
+-    _PyStackRef ref = ((_PyStackRef){.bits = ((uintptr_t)(obj)) });
++    _PyStackRef ref = ((_PyStackRef){.ptr = (char *)obj });
+     PyStackRef_CheckValid(ref);
+     return ref;
+ }
+@@ -575,10 +576,10 @@
+ {
+     assert(obj != NULL);
+     if (_Py_IsImmortal(obj)) {
+-        return (_PyStackRef){ .bits = ((uintptr_t)obj) | Py_TAG_REFCNT};
++        return (_PyStackRef){ .ptr = (char *)obj + Py_TAG_REFCNT};
+     }
+     _Py_INCREF_MORTAL(obj);
+-    _PyStackRef ref = (_PyStackRef){ .bits = (uintptr_t)obj };
++    _PyStackRef ref = (_PyStackRef){ .ptr = (char *)obj };
+     PyStackRef_CheckValid(ref);
+     return ref;
+ }
+@@ -589,7 +590,7 @@
+ {
+     assert(obj != NULL);
+     _Py_INCREF_MORTAL(obj);
+-    _PyStackRef ref = (_PyStackRef){ .bits = (uintptr_t)obj };
++    _PyStackRef ref = (_PyStackRef){ .ptr = (char *)obj };
+     PyStackRef_CheckValid(ref);
+     return ref;
+ }
+@@ -600,7 +601,7 @@
+ PyStackRef_FromPyObjectImmortal(PyObject *obj)
+ {
+     assert(_Py_IsImmortal(obj));
+-    return (_PyStackRef){ .bits = (uintptr_t)obj | Py_TAG_REFCNT};
++    return (_PyStackRef){ .ptr = (char *)obj + Py_TAG_REFCNT};
+ }
+ 
+ /* WARNING: This macro evaluates its argument more than once */
+@@ -633,7 +634,7 @@
+     }
+     PyObject *obj = BITS_TO_PTR_MASKED(ref);
+     Py_INCREF(obj);
+-    ref.bits = (uintptr_t)obj;
++    ref.ptr = (char *)obj;
+     PyStackRef_CheckValid(ref);
+     return ref;
+ }
+--- a/Include/internal/pycore_structs.h
++++ b/Include/internal/pycore_structs.h
+@@ -67,6 +67,7 @@
+ #if !defined(Py_GIL_DISABLED) && defined(Py_STACKREF_DEBUG)
+     uint64_t index;
+ #else
++    char *ptr;
+     uintptr_t bits;
+ #endif
+ } _PyStackRef;
+--- a/Include/pymacro.h
++++ b/Include/pymacro.h
+@@ -173,10 +173,9 @@
+ #define _Py_SIZE_ROUND_UP(n, a) (((size_t)(n) + \
+         (size_t)((a) - 1)) & ~(size_t)((a) - 1))
+ /* Round pointer "p" down to the closest "a"-aligned address <= "p". */
+-#define _Py_ALIGN_DOWN(p, a) ((void *)((uintptr_t)(p) & ~(uintptr_t)((a) - 1)))
++#define _Py_ALIGN_DOWN(p, a) ((void *)((char *)(p) - ((uintptr_t)(p) & ((a) - 1))))
+ /* Round pointer "p" up to the closest "a"-aligned address >= "p". */
+-#define _Py_ALIGN_UP(p, a) ((void *)(((uintptr_t)(p) + \
+-        (uintptr_t)((a) - 1)) & ~(uintptr_t)((a) - 1)))
++#define _Py_ALIGN_UP(p, a) ((void *)((char *)(p) + (-(uintptr_t)(p) & ((a) - 1))))
+ /* Check if pointer "p" is aligned to "a"-bytes boundary. */
+ #define _Py_IS_ALIGNED(p, a) (!((uintptr_t)(p) & (uintptr_t)((a) - 1)))
+ 
+--- a/Python/gc.c
++++ b/Python/gc.c
+@@ -64,7 +64,7 @@
+ static inline void
+ gc_clear_collecting(PyGC_Head *g)
+ {
+-    g->_gc_prev &= ~PREV_MASK_COLLECTING;
++    g->prev_ptr -= g->_gc_prev & PREV_MASK_COLLECTING;
+ }
+ 
+ static inline Py_ssize_t
+@@ -114,8 +114,8 @@
+ {
+ #define INIT_HEAD(GEN) \
+     do { \
+-        GEN.head._gc_next = (uintptr_t)&GEN.head; \
+-        GEN.head._gc_prev = (uintptr_t)&GEN.head; \
++        GEN.head.next_ptr = (char *)&GEN.head; \
++        GEN.head.prev_ptr = (char *)&GEN.head; \
+     } while (0)
+ 
+     for (int i = 0; i < NUM_GENERATIONS; i++) {
+@@ -206,8 +206,8 @@
+ {
+     // List header must not have flags.
+     // We can assign pointer by simple cast.
+-    list->_gc_prev = (uintptr_t)list;
+-    list->_gc_next = (uintptr_t)list;
++    list->prev_ptr = (char *)list;
++    list->next_ptr = (char *)list;
+ }
+ 
+ static inline int
+@@ -220,7 +220,7 @@
+ static inline void
+ gc_list_append(PyGC_Head *node, PyGC_Head *list)
+ {
+-    PyGC_Head *last = (PyGC_Head *)list->_gc_prev;
++    PyGC_Head *last = (PyGC_Head *)list->prev_ptr;
+ 
+     // last <-> node
+     _PyGCHead_SET_PREV(node, last);
+@@ -228,7 +228,7 @@
+ 
+     // node <-> list
+     _PyGCHead_SET_NEXT(node, list);
+-    list->_gc_prev = (uintptr_t)node;
++    list->prev_ptr = (char *)node;
+ }
+ 
+ /* Remove `node` from the gc list it's currently in. */
+@@ -259,10 +259,10 @@
+ 
+     /* Relink at end of new list. */
+     // list must not have flags.  So we can skip macros.
+-    PyGC_Head *to_prev = (PyGC_Head*)list->_gc_prev;
++    PyGC_Head *to_prev = (PyGC_Head*)list->prev_ptr;
+     _PyGCHead_SET_PREV(node, to_prev);
+     _PyGCHead_SET_NEXT(to_prev, node);
+-    list->_gc_prev = (uintptr_t)node;
++    list->prev_ptr = (char *)node;
+     _PyGCHead_SET_NEXT(node, list);
+ }
+ 
+@@ -368,7 +368,7 @@
+     PyGC_Head *gc = GC_NEXT(head);
+     while (gc != head) {
+         PyGC_Head *trueprev = GC_PREV(gc);
+-        PyGC_Head *truenext = (PyGC_Head *)(gc->_gc_next  & ~NEXT_MASK_UNREACHABLE);
++        PyGC_Head *truenext = (PyGC_Head *)(gc->next_ptr - (gc->_gc_next & NEXT_MASK_UNREACHABLE));
+         assert(truenext != NULL);
+         assert(trueprev == prev);
+         assert((gc->_gc_prev & PREV_MASK_COLLECTING) == prev_value);
+@@ -526,12 +526,12 @@
+         // Manually unlink gc from unreachable list because the list functions
+         // don't work right in the presence of NEXT_MASK_UNREACHABLE flags.
+         PyGC_Head *prev = GC_PREV(gc);
+-        PyGC_Head *next = (PyGC_Head*)(gc->_gc_next & ~NEXT_MASK_UNREACHABLE);
++        PyGC_Head *next = (PyGC_Head*)(gc->next_ptr - NEXT_MASK_UNREACHABLE);
+         _PyObject_ASSERT(FROM_GC(prev),
+                          prev->_gc_next & NEXT_MASK_UNREACHABLE);
+         _PyObject_ASSERT(FROM_GC(next),
+                          next->_gc_next & NEXT_MASK_UNREACHABLE);
+-        prev->_gc_next = gc->_gc_next;  // copy NEXT_MASK_UNREACHABLE
++        prev->next_ptr = gc->next_ptr;  // copy NEXT_MASK_UNREACHABLE
+         _PyGCHead_SET_PREV(next, prev);
+ 
+         gc_list_append(gc, reachable);
+@@ -618,7 +618,7 @@
+              */
+             // Move gc to unreachable.
+             // No need to gc->next->prev = prev because it is single linked.
+-            prev->_gc_next = gc->_gc_next;
++            prev->next_ptr = gc->next_ptr;
+ 
+             // We can't use gc_list_append() here because we use
+             // NEXT_MASK_UNREACHABLE here.
+@@ -628,17 +628,17 @@
+             // But this may pollute the unreachable list head's 'next' pointer
+             // too. That's semantically senseless but expedient here - the
+             // damage is repaired when this function ends.
+-            last->_gc_next = (NEXT_MASK_UNREACHABLE | (uintptr_t)gc);
++            last->next_ptr = (char *)gc + NEXT_MASK_UNREACHABLE;
+             _PyGCHead_SET_PREV(gc, last);
+-            gc->_gc_next = (NEXT_MASK_UNREACHABLE | (uintptr_t)unreachable);
+-            unreachable->_gc_prev = (uintptr_t)gc;
++            gc->next_ptr = (char *)unreachable + NEXT_MASK_UNREACHABLE;
++            unreachable->prev_ptr = (char *)gc;
+         }
+-        gc = (PyGC_Head*)prev->_gc_next;
++        gc = (PyGC_Head*)prev->next_ptr;
+     }
+     // young->_gc_prev must be last element remained in the list.
+-    young->_gc_prev = (uintptr_t)prev;
++    young->prev_ptr = (char *)prev;
+     // don't let the pollution of the list head's next pointer leak
+-    unreachable->_gc_next &= ~NEXT_MASK_UNREACHABLE;
++    unreachable->next_ptr -= unreachable->_gc_next & NEXT_MASK_UNREACHABLE;
+ }
+ 
+ /* In theory, all tuples should be younger than the
+@@ -694,8 +694,8 @@
+         PyObject *op = FROM_GC(gc);
+ 
+         _PyObject_ASSERT(op, gc->_gc_next & NEXT_MASK_UNREACHABLE);
+-        gc->_gc_next &= ~NEXT_MASK_UNREACHABLE;
+-        next = (PyGC_Head*)gc->_gc_next;
++        gc->next_ptr -= NEXT_MASK_UNREACHABLE;
++        next = (PyGC_Head*)gc->next_ptr;
+ 
+         if (has_legacy_finalizer(op)) {
+             gc_clear_collecting(gc);
+@@ -718,8 +718,8 @@
+     PyGC_Head *gc, *next;
+     for (gc = GC_NEXT(unreachable); gc != unreachable; gc = next) {
+         _PyObject_ASSERT((PyObject*)FROM_GC(gc), gc->_gc_next & NEXT_MASK_UNREACHABLE);
+-        gc->_gc_next &= ~NEXT_MASK_UNREACHABLE;
+-        next = (PyGC_Head*)gc->_gc_next;
++        gc->next_ptr -= NEXT_MASK_UNREACHABLE;
++        next = (PyGC_Head*)gc->next_ptr;
+     }
+     validate_list(unreachable, collecting_set_unreachable_clear);
+ }
+@@ -904,7 +904,7 @@
+         PyObject *temp;
+         PyObject *callback;
+ 
+-        gc = (PyGC_Head*)wrcb_to_call._gc_next;
++        gc = (PyGC_Head*)wrcb_to_call.next_ptr;
+         op = FROM_GC(gc);
+         _PyObject_ASSERT(op, PyWeakref_Check(op));
+         wr = (PyWeakReference *)op;
+--- a/Python/pystate.c
++++ b/Python/pystate.c
+@@ -68,7 +68,7 @@
+ 
+ 
+ #ifdef HAVE_THREAD_LOCAL
+-_Py_thread_local PyThreadState *_Py_tss_tstate = NULL;
++PyThreadState *_Py_states[256];
+ #endif
+ 
+ static inline PyThreadState *
+--- a/Python/thread_pthread.h
++++ b/Python/thread_pthread.h
+@@ -314,7 +314,8 @@
+ _pthread_t_to_ident(pthread_t value) {
+ // Cast through an integer type of the same size to avoid sign-extension.
+ #if SIZEOF_PTHREAD_T == SIZEOF_VOID_P
+-    return (uintptr_t) value;
++    // Checked FTLC numbers the main thread zero. CPython reserves zero for unlocked mutexes.
++    return (uintptr_t) value + 1;
+ #elif SIZEOF_PTHREAD_T == SIZEOF_LONG
+     return (unsigned long) value;
+ #elif SIZEOF_PTHREAD_T == SIZEOF_INT
+@@ -342,12 +343,8 @@
+ unsigned long
+ PyThread_start_new_thread(void (*func)(void *), void *arg)
+ {
+-    pthread_t th = (pthread_t) 0;
+-    if (do_start_joinable_thread(func, arg, &th)) {
+-        return PYTHREAD_INVALID_THREAD_ID;
+-    }
+-    pthread_detach(th);
+-    return (unsigned long) _pthread_t_to_ident(th);;
++    // The checked runtime only supports joinable workers.
++    return PYTHREAD_INVALID_THREAD_ID;
+ }
+ 
+ int
+@@ -357,7 +354,7 @@
+ 
+ int
+ PyThread_detach_thread(PyThread_handle_t th) {
+-    return pthread_detach((pthread_t) th);
++    return ENOTSUP;
+ }
+ 
+ /* XXX This implementation is considered (to quote Tim Peters) "inherently
+@@ -392,7 +389,7 @@
+     (void) pthread_threadid_np(NULL, &native_id);
+ #elif defined(__linux__)
+     pid_t native_id;
+-    native_id = syscall(SYS_gettid);
++    native_id = gettid();
+ #elif defined(__FreeBSD__)
+     int native_id;
+     native_id = pthread_getthreadid_np();
+@@ -436,11 +433,7 @@
+ PyThread_hang_thread(void)
+ {
+     while (1) {
+-#if defined(__wasi__)
+-        sleep(9999999);  // WASI doesn't have pause() ?!
+-#else
+-        pause();
+-#endif
++        sleep(9999999);
+     }
+ }
+ 
+--- a/Python/import.c
++++ b/Python/import.c
+@@ -829,6 +829,7 @@
+    substitute this (if the name actually matches).
+ */
+ 
++#undef HAVE_THREAD_LOCAL
+ #ifdef HAVE_THREAD_LOCAL
+ _Py_thread_local const char *pkgcontext = NULL;
+ # undef PKGCONTEXT
+--- a/Objects/object.c
++++ b/Objects/object.c
+@@ -3084,11 +3084,11 @@
+             _PyObject_GC_UNTRACK(op);
+         }
+     }
+-    uintptr_t tagged_ptr = ((uintptr_t)tstate->delete_later) | tracked;
+ #ifdef Py_GIL_DISABLED
++    uintptr_t tagged_ptr = ((uintptr_t)tstate->delete_later) | tracked;
+     op->ob_tid = tagged_ptr;
+ #else
+-    _Py_AS_GC(op)->_gc_next = tagged_ptr;
++    _Py_AS_GC(op)->next_ptr = (char *)tstate->delete_later + tracked;
+ #endif
+     tstate->delete_later = op;
+ }
+@@ -3106,11 +3106,13 @@
+         uintptr_t tagged_ptr = op->ob_tid;
+         op->ob_tid = 0;
+         _Py_atomic_store_ssize_relaxed(&op->ob_ref_shared, _Py_REF_MERGED);
++        tstate->delete_later = (PyObject *)(tagged_ptr & ~1);
+ #else
+-        uintptr_t tagged_ptr = _Py_AS_GC(op)->_gc_next;
++        char *link = _Py_AS_GC(op)->next_ptr;
++        uintptr_t tagged_ptr = (uintptr_t)link;
+         _Py_AS_GC(op)->_gc_next = 0;
++        tstate->delete_later = (PyObject *)(link - (tagged_ptr & 1));
+ #endif
+-        tstate->delete_later = (PyObject *)(tagged_ptr & ~1);
+         if (tagged_ptr & 1) {
+             _PyObject_GC_TRACK(op);
+         }
+--- a/Python/compile.c
++++ b/Python/compile.c
+@@ -1159,7 +1159,7 @@
+             return ERROR;
+         }
+     }
+-    PyObject *ptr = PyLong_FromVoidPtr((void *)s);
++    PyObject *ptr = PyCapsule_New(s, "AnnAssign", NULL);
+     if (ptr == NULL) {
+         return ERROR;
+     }
+--- a/Python/codegen.c
++++ b/Python/codegen.c
+@@ -759,7 +759,7 @@
+ 
+     for (Py_ssize_t i = 0; i < annotations_len; i++) {
+         PyObject *ptr = PyList_GET_ITEM(deferred_anno, i);
+-        stmt_ty st = (stmt_ty)PyLong_AsVoidPtr(ptr);
++        stmt_ty st = (stmt_ty)PyCapsule_GetPointer(ptr, "AnnAssign");
+         if (st == NULL) {
+             return ERROR;
+         }
+--- a/Include/cpython/longintrepr.h
++++ b/Include/cpython/longintrepr.h
+@@ -156,7 +156,7 @@
+     Py_ssize_t ndigits;
+     const void *digits;
+     // Member used internally, must not be used for other purpose.
+-    Py_uintptr_t _reserved;
++    PyObject *_reserved;
+ } PyLongExport;
+ 
+ PyAPI_FUNC(int) PyLong_Export(
+--- a/Objects/longobject.c
++++ b/Objects/longobject.c
+@@ -6813,7 +6813,7 @@
+             export_long->ndigits = 1;
+         }
+         export_long->digits = self->long_value.ob_digit;
+-        export_long->_reserved = (Py_uintptr_t)Py_NewRef(obj);
++        export_long->_reserved = Py_NewRef(obj);
+     }
+     return 0;
+ }
