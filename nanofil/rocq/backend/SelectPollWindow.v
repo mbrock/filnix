@@ -8,6 +8,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Located LocatedAllocation 
   Amd64Machine Amd64Flow Amd64ProcedureLoop Amd64AuditCompiler Amd64Labels SelectWindows SelectLayout
   SelectEdges Amd64StaticUsesLines Amd64Survives Amd64Compiled Amd64File Amd64Procedure
   Amd64AuditDecode Amd64LoopGuard SelectFile SelectBranch SelectDriver SelectRoutes Fuse.
+From Backend Require SelectExternal Amd64Poll.
 Import ListNotations.
 Local Open Scope list_scope.
 
@@ -24,7 +25,7 @@ Lemma poll_window x n eb b gs l j d c inv :
   In x (items md) -> listing os (index x) (fn x) (lowered x) (context x) ->
   SelectDriver.action x = Terminator n eb -> eb_jump eb = EJumpPlain (PJump (JGoto (Poll l))) ->
   nth_error (allocated_blocks (lowered x)) n = Some eb -> aligned (lowered x) b eb gs ->
-  placed_at (output_lines os) (start os x) (emitted x) -> resumes os md x = [] ->
+  placed_at (output_lines os) (start os x) (emitted x) ->
   redge_moves (context x) (eb_label eb) (To l) "j"%string = [] -> slot cx KThread = Some d ->
   label_pc (output_lines os) (block_label cx l) = Some j ->
   placed_at (output_lines os) (start os x) lines /\
@@ -33,7 +34,7 @@ Lemma poll_window x n eb b gs l j d c inv :
   forall curr next v, lreachable ge (layout_of md) curr next -> run (cuts os md j) next j v ->
     run (cuts os md stop) curr stop v.
 Proof.
-  intros cx lines stop run X Listed Act Jump E Aligned Here No Empty Slot Label.
+  intros cx lines stop run X Listed Act Jump E Aligned Here Empty Slot Label.
   set (fall := to_next (Poll l) (following (lowered x) n)).
   set (name := block_label cx l).
   assert (Moves : redge_moves (context x) (eb_label eb) (Poll l) "j"%string = lines).
@@ -44,6 +45,14 @@ Proof.
   rewrite Code in Here. destruct (placed_split _ _ _ _ Here) as [Placed Tail].
   assert (Length : List.length lines = 8).
   { unfold lines,rpollcheck,slot_load,with_slot. rewrite Slot. reflexivity. }
+  assert (No : resumes os md x = []).
+  { assert (External : plan_call os md (ins0 "call"%string [plt Amd64Poll.poll_helper]) = false).
+    { change (match label_pc (output_lines os) Amd64Poll.poll_helper with
+        | Some pc => entry_at os md pc | None => false end = false).
+      now rewrite (SelectExternal.runtime_external md os Amd64Poll.poll_helper Built eq_refl). }
+    unfold resumes. rewrite Code. unfold lines,rpollcheck,slot_load,with_slot. rewrite Slot.
+    cbn [app origin_store numbered]. unfold Amd64Poll.poll_helper in External. rewrite External.
+    destruct fall; reflexivity. }
   assert (Inside : forall k, start os x < k < finish os x -> cuts os md k = false).
   { intros k Range. apply (window_interior os md x (start os x) k Built X (Nat.le_refl _)).
     unfold window. rewrite No,Nat.sub_diag. exact Range. }
