@@ -1,6 +1,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+
+unsigned long __ftlc_collect(void);
+static const struct stat readonly = {0};
 
 int main(int argc, char **argv) {
     char buf[4] = "abc";
@@ -13,6 +17,11 @@ int main(int argc, char **argv) {
     if (fread(pair, 8, 2, f) || !feof(f) || ferror(f) || *pair[1] != 'b') return 3;
     switch (argc) {
     case 1: {
+        union { struct stat st; char *p; } data;
+        data.p = malloc(17);
+        *data.p = 'x';
+        if (fstat(-1, &data.st) != -1 || *data.p != 'x' || __ftlc_collect()) return 14;
+        if (fstat(fileno(f), &data.st) || data.st.st_size != 1 || __ftlc_collect() != 17) return 15;
         char *line = NULL;
         size_t size = 0;
         rewind(f);
@@ -52,6 +61,8 @@ int main(int argc, char **argv) {
         rewind(f);
         return getline(&line, &size, f);
     }
-    default: return fprintf(f, "%s", buf + 4);
+    case 15: return fprintf(f, "%s", buf + 4);
+    case 16: return fstat(fileno(f), malloc(sizeof(struct stat) - 1));
+    default: return fstat(fileno(f), (struct stat *)&readonly);
     }
 }

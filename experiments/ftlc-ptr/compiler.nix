@@ -26,6 +26,8 @@ let
       FTLC_VERIFY_IR=1 "''${util[@]}" $s/head.c $s/libutil/{strtonum,fshut}.c -o "$bin/head"
       FTLC_VERIFY_IR=1 "''${util[@]}" $s/seq.c $s/libutil/{strtonum,estrtod,fshut}.c -o "$bin/seq"
       FTLC_VERIFY_IR=1 "''${util[@]}" $s/split.c $s/libutil/{strtonum,parseoffset,strlcpy,fshut}.c -o "$bin/split"
+      FTLC_VERIFY_IR=1 "''${util[@]}" $s/tail.c $s/libutil/{concat,writeall,ealloc,strtonum}.c $s/libutf/rune.c -o "$bin/tail"
+      FTLC_VERIFY_IR=1 "''${util[@]}" $s/uuencode.c $s/libutil/fshut.c -o "$bin/uuencode"
     }
   '';
 in
@@ -40,7 +42,7 @@ ftlc.overrideAttrs (
       ${buildSbase}
       build_sbase "$out/bin" ${final.finalPackage}/bin/ftlc --pizlo-stack
       build_sbase "$out/libexec/native" ${ftlc}/bin/ftlc
-      install -Dm644 -t "$out/share/licenses/sbase" $s/LICENSE $s/libutil/{strtonum,strlcpy}.c
+      install -Dm644 -t "$out/share/licenses/sbase" $s/LICENSE $s/libutil/{strtonum,strlcpy}.c $s/libutf/rune.c
       cp -r ${ftlc}/share/licenses/ftlc "$out/share/licenses/"
     '';
     preBuild = ''
@@ -119,7 +121,7 @@ ftlc.overrideAttrs (
         test "$(cat output)" = atcat
         mode=--pizlo-stress checked ${./streams.c} partial-element read-past product-overflow \
           read-only bad-stream null-stream sprintf-overrun snprintf-overrun terminator \
-          unterminated-path unterminated-mode bad-fgets inflated-capacity string-past
+          unterminated-path unterminated-mode bad-fgets inflated-capacity string-past stat-short stat-readonly
         mode=--pizlo-stress checked ${./varargs.c} string-past forged-string exhausted empty \
           unterminated-format open-path missing-mode perror-string remove-path scan-terminator \
           scan-width scan-readonly scan-source scan-forged scan-shadow
@@ -134,6 +136,21 @@ ftlc.overrideAttrs (
           FTLC_VERIFY_IR=1 build/ftlc --pizlo-stress "$opt" src/tools/train/$train.c -o program
           ./program < input > output 2>&1
           cmp expected output
+        done
+      done
+      # A later definition can change the signature without adding a target.
+      echo 'int f(int); int (*fp)(int) = f; int main(void) { return fp(17) != 18; }' > caller.c
+      for order in 'caller.c callee.c' 'callee.c caller.c'; do
+        echo 'int f(int x) { return x + 1; }' > callee.c
+        FTLC_VERIFY_IR=1 build/ftlc -O3 --pizlo-stack $order -o checked
+        ./checked
+        for params in 'int x, int y' 'long x'; do
+          echo "int f($params) { return x + 1; }" > callee.c
+          if build/ftlc -O3 --pizlo-stack $order -o checked 2>error; then
+            echo "Expected rejection: f($params) in $order" >&2
+            exit 1
+          fi
+          grep -F 'incompatible declarations' error
         done
       done
       # Build the library and its example together. Upstream checks the
@@ -179,6 +196,15 @@ ftlc.overrideAttrs (
       ./seq -w 8 0.5 10 > numbers
       ./head -n 3 numbers > output
       printf '08.0\n08.5\n09.0\n' | cmp - output
+      ./tail -n 2 numbers > output
+      printf '09.5\n10.0\n' | cmp - output
+      ./tail -n +2 < numbers > output
+      printf '08.5\n09.0\n09.5\n10.0\n' | cmp - output
+      chmod 640 bytes
+      ./uuencode bytes msg > output
+      printf 'begin 640 msg\n$80!B_P\140\140\n\140\nend\n' | cmp - output
+      ./uuencode -m bytes msg > output
+      printf 'begin-base64 640 msg\nYQBi/w==\n====\n' | cmp - output
       ./split -d -b 0xa numbers chunk
       cat chunk00 chunk01 chunk02 | cmp - numbers
       status=0

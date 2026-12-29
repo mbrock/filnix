@@ -449,13 +449,17 @@
          g->is_const = cxx() ? decl_const(ty, ds) : c_const;
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -94,6 +94,23 @@
+@@ -94,6 +94,27 @@
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
 +    if (parse_setup.pizlo_stack) {
++        // Another unit can change a declaration's linked definition without
++        // changing the number of candidates. Recheck after resolving links.
++        for (auto& [key, info] : fp_dispatchers_)
++            if (key.starts_with("Z:")) info.built_fns = SIZE_MAX;
 +        for (const char* f : {"__pz_start", "__pz_alloc", "__pz_free", "__pz_collect", "__pz_realloc",
-+                              "__pz_begin", "__pz_finish", "__pz_fopen", "__pz_file",
++                              "__pz_begin", "__pz_finish", "__pz_fopen", "__pz_file", "__pz_fstat",
 +                              "__pz_open", "__pz_perror", "__pz_remove", "__pz_checked_text",
 +                              "__pz_read", "__pz_checked_format", "__pz_first_store"})
 +            prog_.roots.push_back(rt(f));
@@ -643,6 +647,20 @@
  #include "ir/simplify.cpp"
  #include "ir/lvn.cpp"
  #include "ir/licm.cpp"
+--- a/src/front/sema_overload.cpp
++++ b/src/front/sema_overload.cpp
+@@ -687,6 +687,11 @@
+                         overload_index_.erase(head);
+                         return nf;
+                     }
++                // Native C can merge declarations that use the same registers.
++                // A checked dispatcher needs the definition's actual signature.
++                if (parse_setup.pizlo_stack && !cxx() && !in_runtime() && !f->runtime &&
++                    !ty->noproto && !f->ty->noproto && sig_key(f->ty) != sig_key(ty))
++                    fatal(loc, "--pizlo-stack: incompatible declarations of '{}'", interner().name(name));
+                 if (!cxx() && tu_main_lines_ && !in_runtime() && !ty->noproto && !f->ty->noproto
+                     && !ty->variadic && !f->ty->variadic && (f->link || f->ty->params.size() != ty->params.size())
+                     && !tu_funcs_.contains(f) && same_register_classes(f->ty, ty)) {
 --- a/src/front/parser_impl.h
 +++ b/src/front/parser_impl.h
 @@ -3476,6 +3476,7 @@

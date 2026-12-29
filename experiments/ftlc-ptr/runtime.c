@@ -17,6 +17,16 @@ long __pz_target(void *p, struct __pz_desc *d) {
 // A heap temporary cannot retain pointers into the caller's stack. Swap
 // whole shadow slots through a small stack buffer, even for large records.
 static void __pz_checked_swap(char *a, char *b, unsigned long width) {
+    // A partial slot cannot carry a capability. Scalar stores clear the
+    // affected slots without copying shadow words through the scratch space.
+    if (width < sizeof(void *)) {
+        for (unsigned long i = 0; i < width; ++i) {
+            char x = a[i];
+            a[i] = b[i];
+            b[i] = x;
+        }
+        return;
+    }
     unsigned long tmp[8];
     while (width) {
         unsigned long n = width < sizeof tmp ? width : sizeof tmp;
@@ -266,6 +276,18 @@ static unsigned long __pz_room(struct __pz_desc *d, const void *p, int writing) 
     unsigned long off = (unsigned long)p - (unsigned long)d->base;
     if (off >= d->size) __builtin_trap();
     return d->size - off;
+}
+
+int __pz_fstat(int fd, struct stat *st, struct __pz_desc *d) {
+    if (__pz_room(d, st, 1) < sizeof *st) __builtin_trap();
+    // A failing call must leave both the bytes and their capabilities alone.
+    struct stat result = {0};
+    int status = fstat(fd, &result);
+    if (!status) {
+        memcpy(st, &result, sizeof result);
+        __pz_clear(d, st, sizeof result);
+    }
+    return status;
 }
 
 static unsigned long __pz_string(struct __pz_desc *d, const char *p) {

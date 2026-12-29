@@ -29,13 +29,18 @@ with the same example compiled by upstream FTLC. It also runs the double
 buffer, ring buffer and line-by-line examples on LZ4's own source file
 and compares each decoded file with the original.
 
-The build compiles `cat`, `echo`, `cmp`, `comm`, `tsort`, `head`, `seq` and
-`split` from [sbase](https://core.suckless.org/sbase/) without source
-changes. When `cat` cannot open a file, it forwards a list
+The build compiles `cat`, `echo`, `cmp`, `comm`, `tsort`, `head`, `seq`,
+`split`, `tail` and `uuencode` from [sbase](https://core.suckless.org/sbase/)
+without source changes. When `cat` cannot open a file, it forwards a list
 of arguments to `vfprintf`, prints the system error and continues with
 the next file. The check compares both the diagnostic and the bytes it
 copies. `tsort` builds a graph on the heap. The test makes `getline` grow
 its buffer while the collector must keep the graph alive.
+
+Two programs choose a callback at run time. `tail -n 2` saves the last
+two lines, while `tail -n +2` skips the first line. `uuencode` selects
+its base64 encoder when the user passes `-m`. The tests exercise both
+choices in each program.
 
 ## Run the checked utilities
 
@@ -165,11 +170,14 @@ The [callback example](callbacks.c) copies a function table to the heap
 and calls through the copy. It also sorts records that hold pointers into
 both the stack and the heap. `qsort` and `qsort_r` swap the records with
 checked copies through a stack buffer, so each pointer keeps its capability.
+An element smaller than a pointer cannot hold a complete shadow slot.
+The sort swaps those elements one byte at a time and skips the buffer.
 `bsearch` returns a pointer with the bounds of the original array.
 
-Checked dispatch requires a fixed prototype. It does not support weak
-function pointers, variadic callbacks or FTLC's native calling convention
-for calls through mismatched function types.
+Checked dispatch requires a fixed prototype. FTLC rejects conflicting C
+prototypes even when the declarations come from different source files
+and use the same machine registers. Checked mode does not support weak
+function pointers or variadic callbacks.
 
 ## What a byte copy preserves
 
@@ -270,6 +278,11 @@ to clear. The [stream example](streams.c) reads one byte back into a pair
 of pointers. The read returns zero complete elements. The first pointer
 loses its capability even though its bits stay the same. The second still
 works.
+
+For `fstat`, the runtime checks that the destination can hold the entire
+structure. It asks the kernel to fill a private copy. On success it copies
+the result and clears the shadow slots it overwrote. On failure the caller
+keeps both the original bytes and their capabilities.
 
 FTLC lowers simple format strings to a sequence of output calls. For
 `fprintf`, `sprintf` and `snprintf`, the pass captures the output in a

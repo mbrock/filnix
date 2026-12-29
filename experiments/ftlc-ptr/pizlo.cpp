@@ -439,6 +439,12 @@ struct Pass {
                 if (i->ty == Ty::Ptr) cap[i] = zero;
                 return;
             }
+            if (g->is_runtime && g->name == "fstat" && i->ops.size() == 2 && i->ops[1]->ty == Ty::Ptr) {
+                i->callee = images.helper("__pz_fstat");
+                add_operand(i, cap[i->ops[1]]);
+                b->append(i);
+                return;
+            }
             if (g->is_runtime && (g->name == "fread" || g->name == "fwrite") && i->ops.size() == 4) {
                 stream(i->ops[3]);
                 i->callee = images.helper("__pz_file");
@@ -489,6 +495,7 @@ struct Pass {
                 g->name == "__ftl_put_fmt_f64" || g->name == "__ftl_put_fmt_int" || g->name == "__ftl_put_fmt_i32" ||
                 g->name == "__ftl_put_fmt_ptr" || g->name == "__ftl_put_fmt_char" || g->name == "__ftl_put_fmt_hexf" ||
                 g->name == "__ftl_pad" || g->name == "close" || g->name == "lseek" || g->name == "isatty" ||
+                g->name == "S_ISREG" || g->name == "S_ISFIFO" || g->name == "sleep" || g->name == "llabs" ||
                 g->name == "isspace" || g->name == "isdigit" || g->name == "isalpha" || g->name == "isalnum" ||
                 g->name == "isupper" || g->name == "islower" || g->name == "toupper" || g->name == "tolower" ||
                 g->name == "isxdigit" || g->name == "isblank" || g->name == "iscntrl" || g->name == "ispunct" ||

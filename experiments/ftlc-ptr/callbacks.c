@@ -34,6 +34,10 @@ static int order(const void *a, const void *b, void *direction) {
     return *(int *)direction * compare(a, b);
 }
 
+static int by_number(const void *a, const void *b) {
+    return *(const int *)a - *(const int *)b;
+}
+
 int main(int argc, char **argv) {
     int count = 0;
     void (*update)(int *) = argc == 14 ? NULL : increment;
@@ -60,6 +64,9 @@ int main(int argc, char **argv) {
         qsort_r(rows, 3, sizeof *rows, order, &reverse);
         for (int i = 0; i < 3; ++i)
             if (*rows[i].key != 3 - i || *rows[i].value != 13 - i) return 3;
+        qsort(keys, 3, sizeof *keys, by_number);
+        if (keys[0] != 1 || keys[1] != 2 || keys[2] != 3 || bsearch(&reverse, keys, 3, sizeof *keys, by_number))
+            return 8;
         return saved[0] != advance || saved[1] == advance;
     }
     case 2: return *apply(NULL, v);
