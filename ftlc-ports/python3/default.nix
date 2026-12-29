@@ -23,6 +23,10 @@ with ports;
     separateDebugInfo = false;
     env.PYTHONHASHSEED = "0";
     postPatch = ''
+      # FTLC can dispatch directly on the opcode when the label table is immutable.
+      substituteInPlace Python/opcode_targets.h \
+        --replace-fail 'static void *opcode_targets[' 'static void *const opcode_targets['
+
       # FTLC defines these constants without the associated types or flags.
       substituteInPlace Modules/fcntlmodule.c --replace-fail '#ifdef F_GETOWN_EX' '#if 0'
       substituteInPlace Modules/socketmodule.{c,h} \

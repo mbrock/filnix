@@ -22,6 +22,8 @@ import nixpkgs {
             patches = [
               ../packages/ftlc-archive-headers.patch
               ../packages/ftlc-prefetch.patch
+              ../packages/ftlc-callbacks.patch
+              ../packages/ftlc-word-slices.patch
             ];
             postCheck = ''
               # A fresh thread has no spare space for the prefetcher's first allocation.
@@ -47,6 +49,38 @@ import nixpkgs {
               echo 'int answer(void); int main(void) { return answer() != 37; }' > consumer.c
               build/ftlc consumer.c -L. -lanswer -o consumer
               ./consumer
+
+              # Only the initializer references the archive member. Its
+              # constructor must run even if nobody calls the callback.
+              cat > callback.c <<'EOF'
+              extern int ran;
+              __attribute__((constructor)) static void init(void) { ran = 37; }
+              int callback(int x) { return x; }
+              EOF
+              cat > table.c <<'EOF'
+              extern int callback(int);
+              int (*p)(int) = callback;
+              int ran;
+              int main(void) { return ran != 37; }
+              EOF
+              build/ftlc -c callback.c -o callback.o
+              ar rcs libcallback.a callback.o
+              build/ftlc -c table.c -o table.o
+              build/ftlc table.o -L. -lcallback -o table
+              ./table
+
+              # Extracting bytes from a word must preserve each byte's signedness.
+              cat > word.c <<'EOF'
+              int main(int argc, char **argv) {
+                  union {
+                      unsigned short word;
+                      struct { unsigned char lo; signed char hi; } bytes;
+                  } u = { .word = 0x81f0 + argc };
+                  return u.bytes.lo != 241 || u.bytes.hi != -127;
+              }
+              EOF
+              build/ftlc -O2 word.c -o word
+              ./word
             '';
           };
       # Some configure scripts accept --enable-shared but ignore the
@@ -99,6 +133,8 @@ import nixpkgs {
           # Only the installed archive has a stable member order.
           cat >> "$out/nix-support/setup-hook" <<'EOF'
           compactFtlcArchives() {
+            # Some outputs, such as Bash's dev directory, do not exist yet.
+            [[ -d "$prefix" ]] || return 0
             find "$prefix" -type f -name '*.a' -exec ${compact} {} +
           }
           fixupOutputHooks+=(compactFtlcArchives)

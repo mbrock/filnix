@@ -1,0 +1,12 @@
+--- a/src/front/parser.cpp
++++ b/src/front/parser.cpp
+@@ -256,4 +256,9 @@
+     if (view_on_) prog_.view = build_view();
+     prog_.fn_ids = first_func_id + i64(func_by_id_.size()) - 1;
++    // An initializer can take a callback's address without calling it in
++    // this unit. Include that dependency in the object's link summary.
++    if (!Plugin::whole_program)
++        for (Func* f : func_by_id_)
++            if (!f->runtime && !f->body) f->referenced = true;
+     return std::move(prog_);
+ }
