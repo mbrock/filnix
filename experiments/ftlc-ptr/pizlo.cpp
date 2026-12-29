@@ -122,6 +122,8 @@ struct Images {
             case 202: return i->ops.size() > 2 && i->ops[2]->is_const(0); // futex, only FUTEX_WAIT
             case 0: case 1: case 17: case 18: case 19: case 20:  // read, write and their variants
             case 35: case 230: case 34: case 130: case 61:       // nanosleep, pause, sigsuspend, wait4
+            case 42: case 43: case 44: case 45: case 48:         // connect, accept, sendto, recvfrom, shutdown
+            case 270: case 271: return true;                     // pselect6, ppoll
             case 72: case 73: case 74: case 75: case 162:        // fcntl, flock, fsync, fdatasync, sync
             case 217: case 257: case 285: return true;           // getdents64, openat, fallocate
             case 221: case 318: return true;                     // fadvise64, getrandom
@@ -137,13 +139,11 @@ struct Images {
             for (Block* b : f->blocks) for (usize k = 0; k < b->insts.size(); ++k) {
                 Inst* i = b->insts[k];
                 if (can_wait(i)) {
-                    for (usize n = 6; n < i->ops.size(); ++n)
-                        if (!i->ops[n]->is_const(0)) fatal("--pizlo-object: %s: unsupported system call", f->name.c_str());
-                    while (i->ops.size() > 6) i->ops.pop_back();
+                    if (i->ops.size() > 7) fatal("--pizlo-object: %s: unsupported system call", f->name.c_str());
                     i->set_op(Op::Call);
                     i->imm = 0;
                     i->callee = helper("__pz_fugc_syscall");
-                    while (i->ops.size() < 6) add_operand(i, IRBuilder(*f).at(b, k).constant(Ty::I64, 0));
+                    while (i->ops.size() < 7) add_operand(i, IRBuilder(*f).at(b, k).constant(Ty::I64, 0));
                 } else if (i->op == Op::Call && i->callee->is_runtime && !i->callee->user_body) {
                     const auto& n = i->callee->name;
                     if (n == "malloc" || n == "calloc" || n == "realloc" || n == "free") i->callee = helper("__pz_fugc_" + n);
@@ -1224,6 +1224,7 @@ struct Pass {
                 g->name == "__ftl_put_fmt_ptr" || g->name == "__ftl_put_fmt_char" || g->name == "__ftl_put_fmt_hexf" ||
                 g->name == "__ftl_pad" || g->name == "close" || g->name == "lseek" || g->name == "isatty" ||
                 g->name == "tcflow" || g->name == "tcflush" ||
+                g->name == "socket" || g->name == "listen" || g->name == "shutdown" ||
                 g->name == "__builtin_unreachable" || g->name == "_exit" || g->name == "getpid" || g->name == "getppid" ||
                 g->name == "getuid" || g->name == "geteuid" || g->name == "getgid" || g->name == "getegid" ||
                 g->name == "dup" || g->name == "dup2" || g->name == "umask" || g->name == "S_ISDIR" ||

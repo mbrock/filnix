@@ -284,7 +284,7 @@ diff --git a/src/front/parser.cpp b/src/front/parser.cpp
 index 54d8572..df339eb 100644
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -95,6 +95,82 @@ Program Parser::run() {
+@@ -95,6 +95,84 @@ Program Parser::run() {
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
@@ -345,6 +345,8 @@ index 54d8572..df339eb 100644
 +        drain_lazy();
 +        for (const char* name : {"fstat", "stat", "lstat", "remove", "strerror", "perror", "mkdir", "mkfifo",
 +                                 "flockfile", "funlockfile", "getc_unlocked",
++                                 "shmget", "shmat", "shmdt", "socketpair", "bind", "connect", "accept", "getsockname", "getpeername",
++                                 "setsockopt", "getsockopt", "send", "recv", "poll", "select",
 +                                 "__ftl_osb_take", "__ftl_ovf",
 +                                 "fstatat", "faccessat", "unlinkat", "linkat", "symlinkat", "creat", "mkstemp",
 +                                 "mkdtemp", "tmpfile", "open", "fcntl", "ioctl", "prctl", "mbrtowc", "mbrlen", "__ftl_assert_fail",

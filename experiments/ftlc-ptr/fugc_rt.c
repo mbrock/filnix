@@ -330,10 +330,10 @@ void __pz_fugc_poll(struct __pz_thread *t, const struct __pz_origin *origin) {
 // The compiler sends every system call that can wait here. The caller roots
 // each object that the kernel reads or writes. FUGC marks a frame's objects
 // even after another worker frees them, so their memory cannot be reused.
-long __pz_fugc_syscall(long nr, long a, long b, long c, long d, long e) {
+long __pz_fugc_syscall(long nr, long a, long b, long c, long d, long e, long f) {
     struct __pz_thread *t = filc_get_my_thread();
     leave(t);
-    long rc = syscall(nr, a, b, c, d, e, 0L);
+    long rc = syscall(nr, a, b, c, d, e, f);
     if (rc < 0) rc = -errno;
     enter(t);
     return rc;

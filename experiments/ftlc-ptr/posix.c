@@ -1,6 +1,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <getopt.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -8,6 +9,9 @@
 #include <strings.h>
 #include <sys/ioctl.h>
 #include <sys/prctl.h>
+#include <sys/select.h>
+#include <sys/shm.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <termios.h>
@@ -105,9 +109,22 @@ int main(int argc, char **argv, char **envp) {
     case 34: return prctl(PR_GET_CHILD_SUBREAPER, shortbuf);
     case 35: return mbrtowc((wchar_t *)shortbuf, "x", 1, &state);
     case 36: return wcscat(text, L"d") != NULL;
+    case 37: return bind(-1, (void *)shortbuf, 2);
+    case 38: return recv(-1, shortbuf, 2, 0);
+    case 39: return poll((void *)shortbuf, 1, 0);
     }
 
     int fds[2], count = 0;
+    if (shmget(0, 1, 0) != -1 || errno != ENOTSUP || shmat(0, NULL, 0) != (void *)-1 ||
+        errno != ENOTSUP || shmdt(NULL) != -1 || errno != ENOTSUP) return 18;
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) || send(fds[1], "x", 1, 0) != 1) return 19;
+    struct pollfd pfd = {fds[0], POLLIN, 0};
+    socklen_t len = 1;
+    struct timeval timeout = {0};
+    if (poll(&pfd, 1, 0) != 1 || !(pfd.revents & POLLIN) || select(0, NULL, NULL, NULL, &timeout) ||
+        getpeername(fds[0], (void *)shortbuf, &len) || len != 2 || shortbuf[0] != AF_UNIX ||
+        recv(fds[0], shortbuf, 1, 0) != 1 || shortbuf[0] != 'x' || shutdown(fds[1], SHUT_WR) ||
+        recv(fds[0], shortbuf, 1, 0) || close(fds[0]) || close(fds[1])) return 20;
     if (pipe(fds) || write(fds[1], "abc", 3) != 3 || ioctl(fds[0], FIONREAD, &count) || count != 3 ||
         ioctl(fds[0], 0, &count) != -1 || errno != ENOTSUP || close(fds[0]) || close(fds[1])) return 17;
 

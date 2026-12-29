@@ -396,7 +396,7 @@ void __pz_fugc_join(unsigned long id) { __builtin_trap(); }
 unsigned long __pz_fugc_self(void) { __builtin_trap(); }
 const int *__pz_fugc_gate(void) { __builtin_trap(); }
 void __pz_fugc_poll(struct __pz_thread *t, const struct __pz_origin *origin) { __builtin_trap(); }
-long __pz_fugc_syscall(long nr, long a, long b, long c, long d, long e) { __builtin_trap(); }
+long __pz_fugc_syscall(long nr, long a, long b, long c, long d, long e, long f) { __builtin_trap(); }
 int __pz_fugc_wait(unsigned long addr, int value, int clock, long sec, long nsec) { __builtin_trap(); }
 void __pz_fugc_wake(unsigned long addr, int n) { __builtin_trap(); }
 void *__pz_fugc_tls(unsigned long offset) { __builtin_trap(); }
@@ -1853,6 +1853,148 @@ int __pz_os_gethostname(char *out, unsigned long n, void *d) {
     int status = gethostname(tmp, n < sizeof tmp ? n : sizeof tmp);
     if (!status) __pz_commit(d, out, tmp, strlen(tmp) + 1);
     return status;
+}
+
+// SysV attachments lack a checked header and shadow. Reject creation too,
+// so a caller taking its fallback path doesn't leak a persistent segment.
+int __pz_os_shmget(int key, unsigned long n, int flags) {
+    errno = 95;
+    return -1;
+}
+
+void *__pz_os_shmat(int id, const void *addr, int flags, void *d, void **ret) {
+    *ret = 0;
+    errno = 95;
+    return (void *)-1;
+}
+
+int __pz_os_shmdt(const void *addr, void *d) {
+    errno = 95;
+    return -1;
+}
+
+int __pz_os_socketpair(int domain, int type, int protocol, int *fds, void *d) {
+    int pair[2];
+    __pz_output(d, fds, sizeof pair);
+    int rc = socketpair(domain, type, protocol, pair);
+    if (!rc) __pz_commit(d, fds, pair, sizeof pair);
+    return rc;
+}
+
+static int __pz_socket_input(int fd, const struct sockaddr *addr, unsigned n, void *d, int local) {
+    struct sockaddr_storage tmp;
+    if (n > sizeof tmp) { errno = 22; return -1; }
+    if (n) __pz_input(d, addr, &tmp, n);
+    return local ? bind(fd, (void *)&tmp, n) : connect(fd, (void *)&tmp, n);
+}
+
+int __pz_os_bind(int fd, const struct sockaddr *addr, unsigned n, void *d) {
+    return __pz_socket_input(fd, addr, n, d, 1);
+}
+
+int __pz_os_connect(int fd, const struct sockaddr *addr, unsigned n, void *d) {
+    return __pz_socket_input(fd, addr, n, d, 0);
+}
+
+// The kernel returns the full address length even when it truncated the
+// copy. Never use that returned length as the caller's capacity.
+static int __pz_socket_output(int fd, struct sockaddr *addr, unsigned *len, void *d, void *l, int op) {
+    struct sockaddr_storage tmp = {0};
+    unsigned cap;
+    __pz_input(l, len, &cap, sizeof cap);
+    __pz_output(l, len, sizeof cap);
+    if (cap > sizeof tmp) cap = sizeof tmp;
+    if (cap) __pz_output(d, addr, cap);
+    unsigned n = cap;
+    int rc = op == 0 ? accept(fd, (void *)&tmp, &n) : op == 1 ? getsockname(fd, (void *)&tmp, &n) : getpeername(fd, (void *)&tmp, &n);
+    if (rc >= 0) {
+        if (cap && n) __pz_commit(d, addr, &tmp, n < cap ? n : cap);
+        __pz_commit(l, len, &n, sizeof n);
+    }
+    return rc;
+}
+
+int __pz_os_accept(int fd, struct sockaddr *addr, unsigned *len, void *d, void *l) {
+    return addr ? __pz_socket_output(fd, addr, len, d, l, 0) : accept(fd, 0, 0);
+}
+
+int __pz_os_getsockname(int fd, struct sockaddr *addr, unsigned *len, void *d, void *l) {
+    return __pz_socket_output(fd, addr, len, d, l, 1);
+}
+
+int __pz_os_getpeername(int fd, struct sockaddr *addr, unsigned *len, void *d, void *l) {
+    return __pz_socket_output(fd, addr, len, d, l, 2);
+}
+
+// Only accept integer options. Some other options embed native pointers.
+static int __pz_int_option(int level, int name) {
+    return (level == 1 && (name == 2 || name == 3 || name == 4 || name == 9 || name == 15)) ||
+           (level == 6 && name == 1) || (level == 41 && name == 26);
+}
+
+int __pz_os_setsockopt(int fd, int level, int name, const void *v, unsigned n, void *d) {
+    int value;
+    if (!__pz_int_option(level, name)) { errno = 95; return -1; }
+    if (n != sizeof value) { errno = 22; return -1; }
+    __pz_input(d, v, &value, sizeof value);
+    return setsockopt(fd, level, name, &value, n);
+}
+
+int __pz_os_getsockopt(int fd, int level, int name, void *v, unsigned *len, void *d, void *l) {
+    int value = 0;
+    unsigned n;
+    if (!__pz_int_option(level, name)) { errno = 95; return -1; }
+    __pz_input(l, len, &n, sizeof n);
+    __pz_output(l, len, sizeof n);
+    if (n > sizeof value) n = sizeof value;
+    if (n) __pz_output(d, v, n);
+    int rc = getsockopt(fd, level, name, &value, &n);
+    if (!rc) {
+        if (n > sizeof value) __builtin_trap();
+        if (n) __pz_commit(d, v, &value, n);
+        __pz_commit(l, len, &n, sizeof n);
+    }
+    return rc;
+}
+
+long __pz_os_send(int fd, const void *buf, unsigned long n, int flags, void *d) {
+    // MSG_ZEROCOPY could retain the buffer after the call returns.
+    if (flags & 0x4000000) { errno = 95; return -1; }
+    if (n && __pz_room(d, buf, 0) < n) __builtin_trap();
+    return send(fd, buf, n, flags);
+}
+
+long __pz_os_recv(int fd, void *buf, unsigned long n, int flags, void *d) {
+    if (n) __pz_output(d, buf, n);
+    long got = recv(fd, buf, n, flags);
+    if (got > 0) __pz_written(d, buf, (unsigned long)got < n ? (unsigned long)got : n);
+    return got;
+}
+
+int __pz_os_poll(struct pollfd *fds, unsigned long n, int timeout, void *d) {
+    if (n && n > __pz_room(d, fds, 1) / sizeof *fds) __builtin_trap();
+    int rc = poll(fds, n, timeout);
+    if (rc >= 0 && n) __pz_written(d, fds, n * sizeof *fds);
+    return rc;
+}
+
+int __pz_os_select(int n, fd_set *r, fd_set *w, fd_set *e, struct timeval *tv,
+                   void *rd, void *wd, void *ed, void *td) {
+    if (n < 0 || n > 8 * sizeof(fd_set)) { errno = 22; return -1; }
+    unsigned bytes = ((n + 63) / 64) * 8;
+    struct timeval tmp;
+    if (tv) { __pz_output(td, tv, sizeof tmp); __pz_input(td, tv, &tmp, sizeof tmp); }
+    if (r && bytes) __pz_output(rd, r, bytes);
+    if (w && bytes) __pz_output(wd, w, bytes);
+    if (e && bytes) __pz_output(ed, e, bytes);
+    int rc = select(n, r, w, e, tv ? &tmp : 0);
+    if (tv) __pz_commit(td, tv, &tmp, sizeof tmp);
+    if (rc >= 0) {
+        if (r) __pz_written(rd, r, bytes);
+        if (w) __pz_written(wd, w, bytes);
+        if (e) __pz_written(ed, e, bytes);
+    }
+    return rc;
 }
 
 int __pz_os_pipe(int *fds, void *d) {

@@ -1,4 +1,4 @@
-// Four workers share FTLC's libc. Mode 1 is a correct program and must finish.
+// Workers share FTLC's libc. Mode 1 is a correct program and must finish.
 // It hangs if a call that waits keeps FUGC or another worker from running.
 // Modes 2 to 4 contain memory errors, and mode 5 misuses a stream.
 #include <errno.h>
@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
@@ -16,7 +17,7 @@ unsigned long __ftlc_collect(void);
 #define CHECK(x) do { if (!(x)) { fprintf(stderr, "waits.c:%d: %s\n", __LINE__, #x); _exit(1); } } while (0)
 
 static atomic_int ready, stop;
-static int bytes[2], input[2];
+static int bytes[2], input[2], sockets[2];
 static pthread_mutex_t lock;
 static pthread_cond_t cond;
 static int turns, queued, taken;
@@ -44,6 +45,8 @@ static void *block(void *arg) {
         CHECK(read(bytes[0], buf, 16) == 1 && *buf == 'x');
     } else if (id == 2) {
         CHECK(fgets(buf, 16, stdin) == buf && !strcmp(buf, "line\n"));
+    } else if (id == 4) {
+        CHECK(recv(sockets[0], buf, 16, 0) == 1 && *buf == 's');
     } else {
         CHECK(!pthread_mutex_lock(&lock));
         while (!turns) CHECK(!pthread_cond_wait(&cond, &lock));
@@ -54,10 +57,11 @@ static void *block(void *arg) {
 }
 
 static void blocked(void) {
-    pthread_t t[4];
+    pthread_t t[5];
+    CHECK(!socketpair(AF_UNIX, SOCK_STREAM, 0, sockets));
     CHECK(!pipe(bytes) && !pipe(input) && dup2(input[0], 0) == 0);
-    for (long i = 0; i < 4; ++i) CHECK(!pthread_create(&t[i], 0, block, (void *)i));
-    while (atomic_load(&ready) < 4) {}
+    for (long i = 0; i < 5; ++i) CHECK(!pthread_create(&t[i], 0, block, (void *)i));
+    while (atomic_load(&ready) < 5) {}
     usleep(100000); // let every worker reach its call
     for (int i = 0; i < 20; ++i) {
         char *p = malloc(100000);
@@ -67,10 +71,12 @@ static void blocked(void) {
         free(p);
     }
     CHECK(write(bytes[1], "x", 1) == 1 && write(input[1], "line\n", 5) == 5);
+    CHECK(send(sockets[1], "s", 1, 0) == 1);
     CHECK(!pthread_mutex_lock(&lock));
     turns = 1;
     CHECK(!pthread_cond_signal(&cond) && !pthread_mutex_unlock(&lock));
-    for (int i = 0; i < 4; ++i) CHECK(!pthread_join(t[i], 0));
+    for (int i = 0; i < 5; ++i) CHECK(!pthread_join(t[i], 0));
+    CHECK(!close(sockets[0]) && !close(sockets[1]));
 }
 
 // Two producers and two consumers hand over one item at a time.
