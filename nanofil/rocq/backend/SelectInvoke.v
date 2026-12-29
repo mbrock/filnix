@@ -193,7 +193,7 @@ Lemma pushed_call c s u f st b lead rest j cs m fuel pl rc d call args xs zs g f
   SelectRuntime.ready w md c -> reached md ge c l -> backed c u -> SelectRetained.resident w md c l u ->
   active_frame w md os a c s l u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function sy f = Some pl ->
-  allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 -> local_objects f = [] -> result_home pm rc d ->
+  allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 -> local_objects f = [] -> call_home pm rc d ->
   packed rc s u (view pm st)
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     args xs zs -> (List.length zs <= List.length bank)%nat ->
@@ -257,7 +257,7 @@ Proof.
     change (form_short_regs Registers) with (map fst bank). now rewrite (packed_bank _ _ _ _ _ _ _ _ _ Given FitsBank). }
   refine (push_snapshot c f st b rest j cs m fuel pl rc s u ls entry (General d) resume pt target g xs Ready Back Neg State
     (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(lia) ltac:(unfold stack_slack; lia) Align' Ret Size _ _ _ _
-    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects (or_introl Result) Resume _ Site Address _ _).
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Result Resume _ Site Address _ _).
   - right. intros i At. now elim (NoStack i).
   - intros i At. now elim (NoStack i).
   - intros p r Lower Alloc. specialize (Reserve _ _ Lower Alloc). unfold outer in Reserve.

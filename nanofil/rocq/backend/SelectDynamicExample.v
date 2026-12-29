@@ -1,6 +1,6 @@
 (** This caller receives a pointer from outside the module. The compiler
     cannot recover the function name from a copy instruction. *)
-From Stdlib Require Import List String Bool.
+From Stdlib Require Import List String Bool ZArith.
 From Nanofil Require Import Term Syntax IRNotation.
 From Backend Require Import Regs Amd64Compiled Amd64AuditCompiler Gimso SelectRep SelectDriver SelectFamilies.
 From Backend Require SelectImport SelectRuntime.
@@ -34,3 +34,18 @@ Proof.
   assert (Built : compiles_to_amd64 Source.md lines) by (eexists; vm_compute; easy).
   exists lines. split; [exact Built|]. intros w imports. exact (SelectFamilies.safe OpenIR.E_safe w imports Source.md lines V Covered Built).
 Qed.
+
+Local Open Scope Z_scope.
+(** The caller keeps six integers live across the indirect call.
+    It saves the answer on the stack while it calls count. *)
+Definition pressure := [IFunc ir_fn{ "export" "pressure"(P %"p", L %"a", L %"b", L %"c", L %"d", L %"e", L %"f") -> (RClass L) {
+  @"entry": %"q" : F = CheckFunction %"p";
+    rawcall %"x" : L = %"q"(L #7, L #3);
+    call %"i" : W = $"count"();
+    call %"j" : W = $"measure"(L %"a", L %"b", L %"c", L %"d", L %"e", L %"f");
+    call %"z" : L = $"send"(L %"a", L %"b", L %"c", L %"d", L %"e", L %"f", L %"x", W %"i") => ret %"z"
+} }].
+
+Example spilled_answer : validated pressure /\
+  existsb (fun x => fam_dynamic pressure x && spilled x (TAtom "x")) (items pressure) = true.
+Proof. vm_compute. now split. Qed.

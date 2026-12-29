@@ -431,7 +431,7 @@ Definition fast_at md x (choose : name -> Z -> option name) := match action x wi
       let rc := context x in
       match choose p sig, slot (rc_cx rc) KAux with
       | Some n,Some aux =>
-        rc_framed rc && (depth rc mod 16 =? 0) && destination_ok x d && packet_ok x args &&
+        rc_framed rc && (depth rc mod 16 =? 0) && call_destination x d && packet_ok x args &&
         pointer_source x (Tmp p) && SelectAuxSlot.aux_slot rc (placement_of x) aux &&
         SelectFastForm.source_ok (SelectDirect.call_suffix b eb off) (placement_of x) (SelectResult.result_binding rc d) p args &&
         SelectFastForm.callee md n sig args (SelectResult.result_type rc d) &&
@@ -442,7 +442,7 @@ Definition fast_at md x (choose : name -> Z -> option name) := match action x wi
   | _ => false end.
 
 Definition fam_fast md x := fast_at md x (fun p _ => SelectFastSource.copied_function (fn x) p).
-Definition fam_dynamic := SelectDynamicForm.admits destination_ok packet_ok pointer_source placement_of.
+Definition fam_dynamic := SelectDynamicForm.admits call_destination packet_ok pointer_source placement_of.
 
 Definition family (md : Syntax.module) x := fam_entry x || fam_body x || fam_return x || fam_flight x || SelectAdjust.fam_adjust x ||
   fam_copy x || SelectAddress.fam_address x || fam_jump x || fam_branch x || fam_phi x || SelectConstPhi.fam_goto_phi x ||
@@ -3209,7 +3209,7 @@ Proof.
   destruct (choose p sig) as [n|] eqn:Copy; [|discriminate]. specialize (Choose p sig n Copy).
   destruct (slot _ _) as [aux|] eqn:Slot; [|discriminate].
   rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[[[Linked Depth] Dest] Input] Pointer] Aux] Source] Callee] Single].
-  destruct (destination_spec _ _ Dest) as [Home Reg].
+  pose proof (call_destination_spec _ _ Dest) as Home.
   set (rc := context x) in *.
   destruct (SelectFastWindow.emitted_fast _ _ _ _ _ _ _ _ _ _ _ _ _ Act HasFast) as [middle Code].
   set (invoke := SelectFastWindow.invoke rc (eb_label eb) idx p sig args) in *.
@@ -3409,7 +3409,7 @@ Proof.
   rewrite !andb_true_iff,!Z.eqb_eq,Z.leb_le,Z.ltb_lt in Ok.
   destruct Ok as [[[[[[[[[[[[[[Linked Depth] Dest] Input] Pointer] Aux] Source] Eq] Low] High] Dispatch] Emitted] Free] Single] Paths].
   subst actual. destruct (SelectMemoryALU.same_lines _ _) as [Slow|]; [|discriminate].
-  destruct (destination_spec _ _ Dest) as [Home Reg].
+  pose proof (call_destination_spec _ _ Dest) as Home.
   set (rc := context x) in *.
   destruct (SelectFastWindow.emitted_fast _ _ _ _ _ _ _ _ _ _ _ _ _ Act HasFast) as [middle Code].
   set (invoke := SelectFastWindow.invoke rc (eb_label eb) idx p sig args) in *.
@@ -3577,7 +3577,7 @@ Proof.
        refine (SelectIndirectRun.send_import (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c here site binding tag adapter base sig _ b q s v (lowered x) rc d xs zs
          (special_label (rc_cx rc) "exc") (local_label (rc_cx rc) (eb_label eb) (decimal idx) "retok") done aux
          Program Ready Honest AtCall CallReplay Outside Origin At Back' Live _ Objects Member InBlock (proj2 Both) Older Plan Ctx
-         Linked Depth (or_introl Home) eq_refl CheckedSite Pin ImportRow Promise Signature Given Fits Slot (slot_range _ _ _ _ Safe)
+         Linked Depth Home eq_refl CheckedSite Pin ImportRow Promise Signature Given Fits Slot (slot_range _ _ _ _ Safe)
          Word Small Unique _).
        - split; [reflexivity|]. split; [reflexivity|]. split; [exact Neg|intros; discriminate].
        - rewrite Z.eqb_sym. cbn [site ExternalMachine.site_args]. fold guard lines. destruct (tag =? sig).
@@ -3619,7 +3619,7 @@ Proof.
     exact (seed_loaded rt (inner ys machine') im _ _ _ env (bounds (from_plan pl (rc_cx ctx))) eq_refl _ Fields Inputs). }
   refine (SelectGenericLocal.local_call (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c s v dst (fn x) last (b_label b) rest (b_jump b) cs m fuel (lowered x)
     rc d q n base aux args xs zs g first bs init (start os body) tag entry bytes ws res (eb_label eb) idx (rep os md rel)
-    Built Unique Valid Honest Plain Reads Env Ready AtCall Back' Live At Neg Member Older Plan Ctx Linked Depth Objects (or_introl Home)
+    Built Unique Valid Honest Plain Reads Env Ready AtCall Back' Live At Neg Member Older Plan Ctx Linked Depth Objects Home
     Q Checked Given Slot (slot_range _ _ _ _ Safe) Word Small Pin Links Dynamic Row Ok Find Obj Blocks Types Ret Len Fit Reserve Load
     TargetLabel InCode Boundary Setup Bound TailAt Open Exit _).
   intros Enough ys t next Size Step Back'' Roots' Incoming Args.
