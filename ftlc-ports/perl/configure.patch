@@ -1,0 +1,24 @@
+--- a/Configure
++++ b/Configure
+@@ -5922,6 +5922,12 @@
+ $cat >findhdr <<EOF
+ $startsh
+ wanted=\$1
++# FTLC has virtual system headers. Give Configure a readable include file.
++probe=hdr-\$(echo "\$wanted" | tr / _)
++echo "#include <\$wanted>" > "\$probe"
++$cc -x c -fsyntax-only "\$probe" >/dev/null 2>&1 && echo "\$probe" && exit 0
++exit 1
++
+ name=''
+ for usrincdir in $incpth
+ do
+@@ -6811,3 +6817,5 @@
+-		echo "$extern_C void *$1$tdc; void *(*(p()))$tdc { return &$1; } int main(int argc, char **argv) { if(p() && p() != (void *)argv[0]) return(0); else return(1); }"> try.c;
+-		$cc -o try $optimize $ccflags $ldflags try.c $libs >/dev/null 2>&1 && tval=true;
+-		$rm_try;
++		for h in stdio stdlib string strings math time locale wchar wctype unistd fcntl dirent signal pwd grp netdb malloc sys/stat sys/time sys/times sys/file sys/wait sys/socket sys/resource sys/mman sys/utsname sys/select sys/uio arpa/inet; do
++			echo "#include <$h.h>";
++		done > try.c;
++		echo "int main(void) { (void)&$1; return 0; }" >> try.c;
++		$cc -fsyntax-only $ccflags try.c >/dev/null 2>&1 && tval=true;
