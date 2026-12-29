@@ -5,12 +5,12 @@
 }:
 stdenv.mkDerivation (finalAttrs: {
   pname = "ftlc";
-  version = "0.4.28";
+  version = "0.5.3";
   src = fetchFromGitHub {
     owner = "rysana-os";
     repo = "ftlc";
     tag = finalAttrs.version;
-    hash = "sha256-QWNNZONNnSjKqysmtKV+iTC65a0H0Jh32XQhNHmAfZE=";
+    hash = "sha256-Wb6IHKuWHEdCI8Tj7kdayqjJgu5N2xlbz0+0k9mOR6k=";
   };
 
   # Stop before self-hosting so the installed compiler keeps stdenv's instrumentation.
@@ -22,7 +22,7 @@ stdenv.mkDerivation (finalAttrs: {
     build/mkembed src build/gen
     $CXX "''${flags[@]}" -O0 src/tools/mkimage.cpp -o build/mkimage
     build/mkimage build/gen/libimage.bin build/gen/libimage_embed.cpp
-    $CXX "''${flags[@]}" src/unity.cpp -o build/ftlc
+    $CXX "''${flags[@]}" src/unity*.cpp -o build/ftlc
     runHook postBuild
   '';
 

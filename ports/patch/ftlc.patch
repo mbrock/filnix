@@ -71,3 +71,76 @@ callee's capability when the inliner clones a call.
 +    else c->imm = i->imm;
      return c;
  }
+
+Instrumenting the whole compiler at once exceeds the orb's memory budget.
+Compile the IR passes and backend separately. Both translation units use
+the worker template, so put its definition with the other parallel helpers.
+
+--- /dev/null
++++ b/src/unity-backend.cpp
+@@ -0,0 +1,2 @@
++#define FTLC_BACKEND_UNIT
++#include "unity.cpp"
+--- a/src/unity.cpp
++++ b/src/unity.cpp
+@@ -4,3 +4,4 @@
+ #include "targets.h"
++#ifndef FTLC_BACKEND_UNIT
+ #include "support/support.cpp"
+ #include "plugin/plugin.cpp"
+@@ -49,4 +50,8 @@
+ #include "front/lint.cpp"
+ #include "front/lifetime.cpp"
++#else
++#include "front/parser.h"
++#include "support/hash.h"
++#include "support/parallel.h"
+ #include "ir/print.cpp"
+ #include "ir/cfg.cpp"
+@@ -126,4 +131,6 @@
+ #include "os/macos/macho.cpp"
+ #endif
++#endif
++#ifndef FTLC_BACKEND_UNIT
+ #include "driver/cache.cpp"
+ #include "driver/include_report.cpp"
+@@ -139,3 +146,4 @@
+ #include "libimage_embed.cpp"
+ static_assert(Ftl::lib_image_layout == Ftl::layout_hash);
+ #include "front/unsupported.cpp"
++#endif
+--- a/src/support/support.cpp
++++ b/src/support/support.cpp
+@@ -211,14 +211,3 @@
+ bool in_parallel_job() { return in_job; }
+ thread_local jmp_buf* worker_fatal_jmp = nullptr;
+-template <class F>
+-static void catch_worker_fatal(F&& fn) {
+-    if (worker_fatal_jmp) return fn();
+-    jmp_buf here;
+-    u32 n_undo = undo_log.n;
+-    if (!setjmp(here)) {
+-        worker_fatal_jmp = &here;
+-        fn();
+-    } else undo_log.replay(n_undo);
+-    worker_fatal_jmp = nullptr;
+-}
+ void run_on_workers(usize extra, const Function<void()>& job) {
+--- a/src/support/parallel.h
++++ b/src/support/parallel.h
+@@ -60,4 +60,15 @@
+ struct SrcLoc;
+ extern thread_local jmp_buf* worker_fatal_jmp;
++template <class F>
++static void catch_worker_fatal(F&& fn) {
++    if (worker_fatal_jmp) return fn();
++    jmp_buf here;
++    u32 n_undo = undo_log.n;
++    if (!setjmp(here)) {
++        worker_fatal_jmp = &here;
++        fn();
++    } else undo_log.replay(n_undo);
++    worker_fatal_jmp = nullptr;
++}
+ [[noreturn]] void worker_fatal(const SrcLoc* loc, const char* msg);
+ void report_worker_fatal();
