@@ -14,7 +14,10 @@ static bool checked(const Function* f) {
     // FTLC also synthesizes native dispatchers for runtime-only callbacks.
     if (f->dispatch_arg >= 0) return f->name.starts_with("__pz_dispatch<") && !f->blocks.empty();
     return !f->blocks.empty() && !f->fnptr_thunk &&
-           (!f->is_runtime || f->user_body || f->name.starts_with("__pz_checked_"));
+           (!f->is_runtime || f->user_body || f->name.starts_with("__pz_checked_") ||
+            // The scanner permutes argv and saves interior pointers in optarg and cluster.
+            f->name == "getopt" || f->name == "getopt_long" || f->name == "getopt_long_only" ||
+            f->name.starts_with("__ftl_getopt_"));
 }
 
 // A checked dispatcher receives a decoded number instead of the target pair.
@@ -176,7 +179,9 @@ struct Images {
     static bool writable(const Global& g) {
         // FTLC lowers simple printf calls to reads of two output counters.
         return !g.readonly && (!g.runtime_data || g.name == "__pz_token" || g.name == "__pz_signals" ||
-                               g.name == "__pz_workers" || errno_cell(g));
+                               g.name == "__pz_workers" || errno_cell(g) || g.name == "optind" ||
+                               g.name == "optarg" || g.name == "opterr" || g.name == "optopt" ||
+                               g.name == "__ftl_getopt_state");
     }
 
     i32 wrap_string(i32 sidx) {
@@ -209,8 +214,7 @@ struct Images {
             // The single-threaded backend also lowers errno to ordinary data.
             // Do it before creating the relocation to its four-byte cell.
             if (errno_cell(g)) g.tls = false;
-            else if (g.tls || (g.runtime_data && g.name != "__ftl_olen" && g.name != "__ftl_oflushed" &&
-                g.name != "__pz_token" && g.name != "__pz_signals" && g.name != "__pz_workers" &&
+            else if (g.tls || (g.runtime_data && !writable(g) && g.name != "__ftl_olen" && g.name != "__ftl_oflushed" &&
                 g.name != "stdin" && g.name != "stdout" && g.name != "stderr"))
                 fatal("--pizlo-stack: unsupported static address %s", g.name.c_str());
         }

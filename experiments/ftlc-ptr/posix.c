@@ -1,5 +1,6 @@
 #include <errno.h>
 #include <fcntl.h>
+#include <getopt.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +21,16 @@ static void handler(int sig) {
 }
 
 int main(int argc, char **argv) {
+    // Both the saved cluster and the arguments moved past the operand need bounds.
+    char *args[] = {"tool", "operand", "-abfoo", "--test=bar", NULL};
+    struct option options[] = {{"test", required_argument, NULL, 't'}, {0}};
+    optind = 0;
+    opterr = 0;
+    if (getopt_long(4, args, "ab:", options, NULL) != 'a' ||
+        getopt_long(4, args, "ab:", options, NULL) != 'b' || strcmp(optarg, "foo") ||
+        getopt_long(4, args, "ab:", options, NULL) != 't' || strcmp(optarg, "bar") ||
+        getopt_long(4, args, "ab:", options, NULL) != -1 || optind != 3 ||
+        strcmp(args[3], "operand")) return 1;
     char shortbuf[1] = {'x'};
     char *value = getenv("PZ_TEST");
     if (!value || strcmp(value, "Abc") || getenv("PZ_ABSENT") ||
