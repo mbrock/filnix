@@ -269,7 +269,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectDriver SelectTyped SelectDriverExample SelectRetained SelectPoll SelectEnsure SelectBarrier SelectGetter SelectGetterExample SelectColdEntry SelectHelper SelectCold SelectGetterCall \
   SelectGetterFrame SelectGetterResult SelectGetterRoots SelectGetterForm SelectGetterSetup SelectGetterRun \
   SelectScalar SelectSuspended SelectLiveness LocatedEvidence SelectFlow SelectInv SelectLocal SelectDirect SelectCallee SelectCallRoots SelectInvoke \
-  SelectFamilies SelectFunctionArgument SelectWindows SelectReport SelectHalf SelectGuard SelectRenew SelectAccessSource SelectAccessStep SelectLoadLine \
+  SelectFamilies SelectFunctionArgument SelectReturnSize SelectWindows SelectReport SelectHalf SelectGuard SelectRenew SelectAccessSource SelectAccessStep SelectLoadLine \
   SelectAccessSetup SelectAccessRun SelectAccessPath SelectLoadResult SelectLoadSegment SelectLoadForm SelectLoad SelectBranch SelectOperands \
   SelectStoreHeap SelectLiteral SelectStoreLine SelectStoreFrame SelectStoreForm SelectStoreResult \
   SelectStoreRetained SelectStoreSegment SelectStoreLinks SelectStore \

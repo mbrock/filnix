@@ -1,0 +1,21 @@
+<block id="b-2026-12-29-gimso-return-size-order" kind="finding" actor="T-01a2bf78-1625-74c9-9b34-a5f5869aa811" created="2026-12-29T03:29:19Z">
+  <title>The IR checks the return size before the callee runs</title>
+  <about path="nanofil/rocq/backend/SelectReturnSize.v"/>
+  <about path="nanofil/rocq/theories/core/Semantics.v" symbol="indirect_call_conv"/>
+  <about path="nanofil/rocq/backend/Regs.v" symbol="rindirect_call"/>
+  <about path="nanofil/rocq/backend/EmitObject.v" symbol="generic_entry_call"/>
+  <tag name="gimso"/>
+  <p>Suppose a caller expects a word from a function that returns nothing. The IR rejects the indirect call before the function runs. The machine runs the function first, so it can change memory, trap for another reason or never return. The difference concerns the order of effects and the outcome, not memory safety.</p>
+  <p>Rocq checks a case where the function would reach <code>unreachable</code>. The IR reports <code>ReturnSize</code> instead. It can compare the word counts in advance because the function declares a fixed return type.</p>
+  <p>The pinned Fil-C compiler follows the same order as the emitted code. The caller checks the size after a normal return and asks the runtime to report a mismatch.</p>
+  <table>
+    <thead><tr><th>Source and lines</th><th>When the size matters</th></tr></thead>
+    <tbody>
+      <tr><td>Semantics.v:485–493, 772–775</td><td>The IR checks the size before it creates a call frame.</td></tr>
+      <tr><td>EmitObject.v:221–235</td><td>The generic entry calls the function and returns a byte count.</td></tr>
+      <tr><td>Regs.v:3092–3106, 3127–3130</td><td>The caller compares the count with the size it needs.</td></tr>
+      <tr><td>FilPizlonator.cpp:14540–14556</td><td>Fil-C checks the count on the normal return path.</td></tr>
+      <tr><td>filc_runtime.c:2606–2611, 6528–6544</td><td>The runtime reports a mismatch on request. Its native caller also reads the size after the call.</td></tr>
+    </tbody>
+  </table>
+</block>
