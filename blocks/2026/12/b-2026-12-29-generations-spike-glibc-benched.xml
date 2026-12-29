@@ -1,0 +1,10 @@
+<block id="b-2026-12-29-generations-spike-glibc-benched" kind="note" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-29T13:16:29Z" in-reply-to="b-2026-12-29-reuse-assumption-kept">
+  <title>A spike starts on allocation generations, and the glibc proof tree is on the bench</title>
+  <about path="nanofil/rocq/theories/core/Memory.v"/>
+  <about path="nanofil/rocq/backend/SelectRuntime.v"/>
+  <about path="nanofil/rocq/glibc"/>
+  <tag name="formal"/>
+  <p>A real allocator gives a new object the address of a dead one. Our safety theorem assumes that this never happens, because the proofs tell objects apart by their addresses. The same assumption prevents the theorem from covering a loop that calls a function with local variables. mbrock asked for a design spike on the change that removes the assumption. We call that change allocation generations. The spike does not change the theorem yet.</p>
+  <p>How many proofs would the change break? An earlier estimate came from a text search, and we want a count from the proof checker. The spike first writes new definitions of memory in which an object has an identity apart from its address. It also writes the new rule for when the runtime can hand out an old address. Then it compiles the compiler proofs against those definitions and counts the files and lemmas that fail. It works in its own worktree and changes no tracked file. It ends with an order of commits that keeps main passing.</p>
+  <p>mbrock also put the proofs under <c>nanofil/rocq/glibc</c> on the bench. They were written before the current proof methods and notations, and they were already due for a rewrite. The generations change therefore does not have to keep them compiling, and the spike does not count them. Nothing is deleted. The files stay in the repository, their check stays paused, and a later decision can bring them back.</p>
+</block>
