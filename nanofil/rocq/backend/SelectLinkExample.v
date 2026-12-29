@@ -240,6 +240,16 @@ Proof.
     intros _ _ _ [<-|[]] [<-|[<-|[<-|[<-|[<-|[]]]]]]; exact I.
 Qed.
 
+(** We check the labels before we expose the assembly list. This keeps
+    the proof checker from comparing two copies of every emitted line. *)
+Lemma build_ok program : match force_pieces (module_code_allocated program) with
+  | Some os => Amd64Labels.unique_labels (output_lines os) | None => false end = true ->
+  exists lines, compiles_to_amd64 program lines.
+Proof.
+  destruct (force_pieces _) as [os|] eqn:Code; [|discriminate].
+  intro Unique. exists (output_lines os),os. auto.
+Qed.
+
 (** Both ends of the small-copy range use ordinary outside calls.
     The second call takes the pointer that the first call returns. *)
 Definition copies := [IFunc ir_fn{ "export" "both"(P %"dest", P %"src") -> (RClass P) {
@@ -258,15 +268,14 @@ Proof.
     - split; [|vm_compute; reflexivity]. intros g p r bs b i [E|[]]. injection E as <-.
       intros _ _ _ [<-|[]] [<-|[<-|[]]]; exact I. }
   split; [exact V|].
-  set (lines := match force_pieces (module_code_allocated copies) with Some os => output_lines os | None => [] end).
-  assert (Built : compiles_to_amd64 copies lines) by (eexists; vm_compute; easy).
+  destruct (build_ok copies ltac:(vm_compute; reflexivity)) as [lines Built].
   exists lines. split; [exact Built|]. intros w imports. exact (SelectFamilies.safe OpenIR.E_safe w imports copies lines V Covered Built).
 Qed.
 
 (** The pointer takes two integer registers. Both register banks fill up,
     so the caller and the thunk must agree on the order of the stack arguments. *)
-Definition mixed_arguments := [IFunc ir_fn{ "export" "both"(P %"p", Double %"d", Single %"s") -> (RClass L) {
-  @"start": call %"r" : L = $"many"(L #1, Single %"s", P %"p", Double %"d", W #2,
+Definition mixed_arguments := [IFunc ir_fn{ "export" "both"(P %"p", Double %"d", Single %"s", L %"i") -> (RClass L) {
+  @"start": call %"r" : L = $"many"(L #1, Single %"s", P %"p", Double %"d", W %"i",
     Double %"d", L #3, Single %"s", Double %"d", Single %"s", Double %"d", Single %"s", Single %"s", Double %"d") => ret %"r"
 } }].
 
@@ -281,7 +290,6 @@ Proof.
     - split; [|vm_compute; reflexivity]. intros g p r bs b i [E|[]]. injection E as <-.
       intros _ _ _ [<-|[]] [<-|[]]; exact I. }
   split; [exact V|].
-  set (lines := match force_pieces (module_code_allocated mixed_arguments) with Some os => output_lines os | None => [] end).
-  assert (Built : compiles_to_amd64 mixed_arguments lines) by (eexists; vm_compute; easy).
+  destruct (build_ok mixed_arguments ltac:(vm_compute; reflexivity)) as [lines Built].
   exists lines. split; [exact Built|]. intros w imports. exact (SelectFamilies.safe OpenIR.E_safe w imports mixed_arguments lines V Covered Built).
 Qed.

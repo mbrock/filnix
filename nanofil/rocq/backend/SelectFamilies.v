@@ -298,6 +298,7 @@ Definition argument_ok x a := match a with
   | _ => false end.
 
 Definition import_argument x a := match a with
+  | Arg W v => integer_source x W v
   | Arg Single v => word_input x Single v
   | Arg Double v => word_input x Double v
   | _ => argument_ok x a end.
@@ -2337,12 +2338,21 @@ Proof.
         as (addr & lw & cap & Pair & Value & Wide & Root).
       assert (Live : roots lw cap) by (intros K ro Active; apply Root; now apply Keep).
       destruct outside; do 2 eexists; [eapply SelectMixed.pointer|eapply SelectPacket.pointer]; eassumption. }
-    assert (Width : exists half, class_half k = Some half /\ word_input x k src = true).
-    { destruct outside,k; try discriminate. all: eexists; split; [reflexivity|exact OkArg]. }
+    assert (Width : exists half, class_half k = Some half /\ integer_source x k src = true).
+    { destruct outside,k; try discriminate. all: eexists; split; [reflexivity|].
+      all: try exact OkArg; apply orb_true_iff; now left. }
     destruct Width as (half & Width & Checked).
-    destruct (scalar_at x s st [] cs (b_label b) (call::rest) (b_jump b) m fuel u half k src Width X Checked
-      (fun n off _ InT Where => free_slot _ _ _ _ _ _ _ _ X State eq_refl InT (or_introl (eq_sym Where)))
-      Used (here _ _ _ _ _ _ _ _ State) (Typed _ _ Ready AtCall)) as [z Word].
+    assert (Read : exists z, input_word half rc s u (view (lo_place lo (fn x)) st) src z).
+    { destruct (class_eqb k W) eqn:Short.
+      - apply Interval.class_eqb_true in Short. subst k. injection Width as <-.
+        exact (integer_at x s st [] cs (b_label b) (call::rest) (b_jump b) m fuel u true src X Checked
+          (fun n k off InT Where => free_slot _ _ _ _ _ _ _ _ X State eq_refl InT (or_introl (eq_sym Where)))
+          Used (here _ _ _ _ _ _ _ _ State) (Typed _ _ Ready AtCall)).
+      - unfold integer_source in Checked. rewrite Short,andb_false_l,orb_false_r in Checked.
+        exact (scalar_at x s st [] cs (b_label b) (call::rest) (b_jump b) m fuel u half k src Width X Checked
+          (fun n off _ InT Where => free_slot _ _ _ _ _ _ _ _ X State eq_refl InT (or_introl (eq_sym Where)))
+          Used (here _ _ _ _ _ _ _ _ State) (Typed _ _ Ready AtCall)). }
+    destruct Read as [z Word].
     destruct outside.
     - do 2 eexists. eapply SelectMixed.scalar; [exact Width|exact Word|exact RestArgs].
     - assert (Kind : k = if half then W else L) by (destruct k; try discriminate; injection Width as <-; reflexivity).
