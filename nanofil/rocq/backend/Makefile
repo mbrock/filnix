@@ -274,7 +274,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectStoreRetained SelectStoreSegment SelectStoreLinks SelectStore \
   SelectLet SelectCompare SelectExtend SelectArith SelectALU SelectSpill SelectScratch SelectCount SelectIdentity SelectDivide SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectLanes SelectFloat SelectTruncate \
   SelectSticky SelectSplit SelectSplitLet SelectUnsigned SelectSubtract SelectLimit SelectRestore \
-  SelectOffset SelectCarry SelectFlightInputs SelectAdjust \
+  SelectOffset SelectCarry SelectFlightInputs SelectNoLower SelectAdjust \
   SelectSpanBounds SelectSpanEnd SelectSpanGuard SelectSpanBranch SelectSpanRun SelectSpan SelectFence \
   SelectPanic SelectUnreachable \
   SelectGoto SelectPhi SelectRoutes SelectFused SelectPair SelectRoots SelectDemand SelectTrace \

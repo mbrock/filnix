@@ -14,9 +14,10 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Definition carry_lines rc n d :=
-  if shared_lower (rc_cx rc) (LowerOf (Tmp n)) d then [] else
-  rlower_load rc (Tmp n) "rcx" ++ slot_store (rc_cx rc) "rcx" (KLower (KTmp d)).
+Definition carry_lines rc lw d :=
+  if shared_lower (rc_cx rc) lw d then [] else
+  match lw with LowerOf v => rlower_load rc v "rcx" | LowerNone => [ins "xor" "l" [reg "ecx";reg "ecx"]] end
+  ++ slot_store (rc_cx rc) "rcx" (KLower (KTmp d)).
 
 Lemma slot_still rc s u v off : mapped v = mapped u -> slot_ok rc s u off -> slot_ok rc s v off.
 Proof. intros Map Slot. destruct Slot. constructor; try assumption. unfold accessible. now rewrite Map. Qed.
@@ -33,7 +34,7 @@ Lemma carry_trace {rt code} (a : addresses rt code) c lo l pm rc s st u n d from
   slot (rc_cx rc) (KLower (KTmp n)) = Some from -> slot (rc_cx rc) (KLower (KTmp d)) = Some dest ->
   slot_ok rc s u from -> slot_ok rc s u dest -> st (HSlot from) = CCap cap ->
   encodes (CCap cap) (contents s u from) ->
-  exists mid v, trace a c lo l (carry_lines rc n d) u (eq v) /\
+  exists mid v, trace a c lo l (carry_lines rc (LowerOf (Tmp n)) d) u (eq v) /\
     changes st mid (HSlot dest) /\ mid (HSlot dest) = CCap cap /\
     body pm rc s mid v /\ carried s u v dest /\ contents s v dest = contents s u from.
 Proof.
@@ -85,33 +86,33 @@ Qed.
     A spilled destination needs RAX until the final store, so the
     processor computes the address first in that case. Both orders
     leave the same two words in the destination homes. *)
-Lemma pair_trace md {rt code} (a : addresses rt code) c l f pl rc s st u n d from dest cap t x y p q
+Lemma pair_trace md {rt code} (a : addresses rt code) c l f pl rc s st u lw d bits dest cap t x y p q
     locals cs b rest j m fuel :
   let lo := layout_of md in let pm := lo_place lo f in
   let dst := nm_find d (rc_reg rc) in let z := adjust_result t (read_input S64 p u) (read_input S64 q u) in
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   within c s -> body pm rc s st u -> output_home pm rc s u d -> pm_home pm d <> HSlot dest ->
-  slot (rc_cx rc) (KLower (KTmp n)) = Some from -> slot (rc_cx rc) (KLower (KTmp d)) = Some dest ->
-  slot_ok rc s u from -> slot_ok rc s u dest -> st (HSlot from) = CCap cap ->
-  encodes (CCap cap) (contents s u from) ->
+  slot_ok rc s u dest ->
+  (forall w, body pm rc s st w -> bytes w = bytes u -> mapped w = mapped u ->
+    trace a c lo l (carry_lines rc lw d) w (fun v => exists mid, changes st mid (HSlot dest) /\
+      mid (HSlot dest) = CCap cap /\ body pm rc s mid v /\ carried s w v dest /\ contents s v dest = bits)) ->
   locate rc (flight_arg_val x) = Some p -> locate rc (flight_arg_val y) = Some q ->
   allowed rc c (lc_mem l) u S64 p -> allowed rc c (lc_mem l) u S64 q ->
   avoids dest p = true -> avoids dest q = true -> offset_ok rc t x y dst p q = true ->
-  trace a c lo l (rflight_lines rc d (adjust_op t) (adjust_args t x y) (LowerOf (Tmp n))) u
+  trace a c lo l (rflight_lines rc d (adjust_op t) (adjust_args t x y) lw) u
     (fun v => exists mid last, changes st mid (HSlot dest) /\ mid (HSlot dest) = CCap cap /\
       changes mid last (pm_home pm d) /\ last (pm_home pm d) = CWord (WInt z) /\
       active md s (cursor f last locals cs b rest j m fuel) v /\ mapped v = mapped u /\
-      local_bytes s u v /\ contents s v dest = contents s u from /\
+      local_bytes s u v /\ contents s v dest = bits /\
       forall e, e <> dest -> e mod 8 = 0 -> HSlot e <> pm_home pm d -> contents s v e = contents s u e).
 Proof.
-  intros lo pm dst z Plan Ctx Bounds Body Out Sep Src Dst From Dest Cell Root X Y A B Px Qy Ok.
+  intros lo pm dst z Plan Ctx Bounds Body Out Sep Dest LowerTrace X Y A B Px Qy Ok.
   assert (Range : wrap S64 z = z) by (unfold z; destruct t; cbn [adjust_result]; first [apply wrap_wrap|apply input_range]).
   unfold output_home in Out. unfold rflight_lines. fold dst in Out |- *.
   destruct dst as [r|].
   - destruct Out as [Home Saved].
-    destruct (carry_trace a c lo l pm rc s st u n d from dest cap Bounds Body Src Dst From Dest Cell Root)
-      as (mid & w & Run & Other & New & Rep & Carry & Lower).
-    eapply trace_app; [exact Run|]. intros v <-.
+    eapply trace_app; [exact (LowerTrace u Body eq_refl eq_refl)|].
+    intros w (mid & Other & New & Rep & Carry & Lower).
     pose proof (proj1 (body_frame _ _ _ _ _ Body)) as BP.
     destruct (carry_input _ _ _ _ _ _ _ _ Carry Px BP A) as [A' Left].
     destruct (carry_input _ _ _ _ _ _ _ _ Carry Qy BP B) as [B' Right].
@@ -131,11 +132,8 @@ Proof.
     eapply trace_app; [exact (offset_trace a c lo l rc t x y None p q u X Y A B Ok)|].
     intros w [Keep Value]. fold z in Value. pose proof (preserve_body _ _ _ _ _ _ Keep Body) as Before.
     destruct Keep as [Bytes [Map Reg]].
-    assert (Read : contents s w from = contents s u from) by (unfold contents; now rewrite Bytes).
-    destruct (carry_trace a c lo l pm rc s st w n d from dest cap Bounds Before Src Dst
-      (slot_still _ _ _ _ _ Map From) (slot_still _ _ _ _ _ Map Dest) Cell ltac:(now rewrite Read))
-      as (mid & v & Run & Other & New & Rep & Carry & Lower).
-    eapply trace_app; [exact Run|]. intros v' <-.
+    eapply trace_app; [exact (LowerTrace w Before Bytes Map)|].
+    intros v (mid & Other & New & Rep & Carry & Lower).
     destruct Carry as [Map' Private Reg' Slots].
     pose proof (slot_still rc s u v off (eq_trans Map' Map) Good) as Valid.
     pose proof (save_slot a c lo l s Bounds rc v off "rax" RAX eq_refl Valid (proj1 (body_frame _ _ _ _ _ Rep))) as Store.
@@ -153,7 +151,7 @@ Proof.
           try reflexivity; rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Rep)) || rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Before)); assumption.
       * split.
         -- rewrite (spill_other s v off z dest ltac:(congruence) (slot_align _ _ _ _ Dest) (slot_align _ _ _ _ Good)).
-           exact (eq_trans Lower Read).
+           exact Lower.
         -- intros e Ne Al Diff. rewrite (spill_other s v off z e ltac:(congruence) Al (slot_align _ _ _ _ Good)).
            rewrite Slots by assumption. unfold contents. now rewrite Bytes.
 Qed.

@@ -1243,6 +1243,7 @@ SelectPanic.v
 SelectUnreachable.v
 SelectCarry.v
 SelectFlightInputs.v
+SelectNoLower.v
 SelectAdjust.v
 SelectGoto.v
 SelectPhi.v

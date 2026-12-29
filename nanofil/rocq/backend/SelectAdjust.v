@@ -1,7 +1,7 @@
 (** A [[flight]] can reuse either address operand and can share a
     [[lower]] slot with the pointer that supplies its [[capability]].
-    We read all three inputs before committing the two result words
-    as a single step of the located machine. *)
+    When no pointer supplies the lower word, the processor writes
+    zero. The located machine records both result words in one step. *)
 
 From Stdlib Require Import List String Bool ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Dominance.
@@ -10,31 +10,31 @@ From Backend Require Import Asm Plan Layout Emit EmitInst Regs Fuse Amd64Word Am
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AllocatedHome Amd64StaticUsesLines
   Amd64File Amd64Compiled Amd64AuditCompiler Amd64Survives Located LocatedAllocation LocatedTyped LocatedNeed
   Gimso SelectRep SelectFile SelectFragment SelectMoves SelectDriver SelectInv SelectLet SelectCompare
-  SelectALU SelectSpill SelectOffset SelectCarry SelectLoadForm SelectLoad SelectFlightInputs SelectLayout SelectWindows.
+  SelectALU SelectSpill SelectOffset SelectCarry SelectLoadForm SelectLoad SelectFlightInputs SelectNoLower SelectLayout SelectWindows.
 From Backend Require Amd64EmitFusion LocatedCuts SelectFused.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Definition adjust d t x y n := Flight d (adjust_op t) (adjust_args t x y) (LowerOf (Tmp n)).
-Definition adjust_ok item d t x y n :=
+Definition adjust d t x y lw := Flight d (adjust_op t) (adjust_args t x y) lw.
+Definition adjust_ok item d t x y lw :=
   let rc := context item in
   match locate rc (flight_arg_val x), locate rc (flight_arg_val y), locate rc (Tmp d),
-        slot (rc_cx rc) (KLower (KTmp n)), slot (rc_cx rc) (KLower (KTmp d)) with
-  | Some p, Some q, Some out, Some _, Some dest =>
-    kept item d && temp item d P && kept item n && temp item n P && arg_ok item x && arg_ok item y &&
+        slot (rc_cx rc) (KLower (KTmp d)) with
+  | Some p, Some q, Some out, Some dest =>
+    kept item d && temp item d P && donor_ok item lw && arg_ok item x && arg_ok item y &&
     avoids dest out && avoids dest p && avoids dest q && offset_ok rc t x y (nm_find d (rc_reg rc)) p q
-  | _,_,_,_,_ => false end.
+  | _,_,_,_ => false end.
 
 Definition active_lines item := match emitted item with [] => false | _ => SelectFused.no_calls item end.
 
 Definition fam_adjust item := match action item with
-  | Instruction _ _ _ (EPlain _ (PInst (FPlain (Flight d o args (LowerOf (Tmp n)))))) =>
+  | Instruction _ _ _ (EPlain _ (PInst (FPlain (Flight d o args lw)))) =>
     match o,args with
-    | Add,[x;y] => adjust_ok item d Increase x y n
-    | Sub,[x;y] => adjust_ok item d Decrease x y n
-    | Copy,[x] => adjust_ok item d Unchanged x x n
+    | Add,[x;y] => adjust_ok item d Increase x y lw
+    | Sub,[x;y] => adjust_ok item d Decrease x y lw
+    | Copy,[x] => adjust_ok item d Unchanged x x lw
     | _,_ => false end && active_lines item
   | _ => false end.
 
@@ -79,7 +79,7 @@ Qed.
 Lemma adjust_impl md {rt code} (a : addresses rt code) ge item c s st locals cs b locs rest j m fuel d t x y n u :
   let f := fn item in let rc := context item in let lo := layout_of md in let pm := lo_place lo f in
   let i := adjust d t x y n in let l := cursor f st locals cs b (i :: locs ++ rest) j m fuel in
-  let lines := rflight_lines rc d (adjust_op t) (adjust_args t x y) (LowerOf (Tmp n)) in
+  let lines := rflight_lines rc d (adjust_op t) (adjust_args t x y) n in
   Abi.lower_function (Abi.module_symbols md) f = Some (lowered item) ->
   allocated_context (Abi.module_symbols md) f (lowered item) = Some rc ->
   prepared_insts locs = [] -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
@@ -97,9 +97,8 @@ Proof.
   destruct (locate rc (flight_arg_val x)) as [p|] eqn:X; [|discriminate].
   destruct (locate rc (flight_arg_val y)) as [q|] eqn:Y; [|discriminate].
   destruct (locate rc (Tmp d)) as [out|] eqn:Out; [|discriminate].
-  destruct (slot _ (KLower (KTmp n))) as [from|] eqn:Src; [|discriminate].
   destruct (slot _ (KLower (KTmp d))) as [dest|] eqn:Dst; [|discriminate].
-  rewrite !andb_true_iff in Ok. destruct Ok as [[[[[[[[[Kd D] Kn] N] A] B] Sep] Px] Qy] Test].
+  rewrite !andb_true_iff in Ok. destruct Ok as [[[[[[[[Kd D] Donor] A] B] Sep] Px] Qy] Test].
   assert (Member : In (d,P) (pm_temps pm)) by (rewrite Pm; exact (temp_member _ _ _ D)).
   assert (Low : pm_lower pm d = HSlot dest).
   { rewrite Pm. cbn [allocated_placement pm_lower]. unfold lower_home. fold (kept item d). fold rc. now rewrite Kd,Dst. }
@@ -114,19 +113,16 @@ Proof.
       cbn [option_map] in Place. split; [exists off; split; [reflexivity|exact (conj Place (Free d P off Member (or_introl (eq_sym Place))))]|].
       apply negb_true_iff,Z.eqb_neq in Sep. congruence. }
   destruct Home as [Home Apart]. pose proof Body as R. pose proof Free as F. rewrite Pm in R,F,Reads.
-  assert (Use : In n (Validate.inst_uses i)).
-  { apply Amd64EmitFusion.value_names. apply in_or_app. right. now left. }
-  pose proof (temp_member _ _ _ N) as InN.
-  destruct (Reads n P Use InN) as (val & _ & Read & _).
-  destruct (donor item s u st i R F Reads ge n from Kn N Src Use) as (cap & Cap & Source & From & Cell & Root).
+  destruct (lower_trace a c lo l item s st u ge d dest t x y n Bounds R F Reads Donor Dst Dest)
+    as (cap & bits & Cap & Origin & Lower).
   destruct (flight_value item c s u st i Bounds R F Reads ge m x p A X) as [Left ValX].
   { intros name Eq. apply Amd64EmitFusion.value_names. apply in_or_app. left. destruct t,x; now left. }
   destruct (flight_value item c s u st i Bounds R F Reads ge m y q B Y) as [Right ValY].
   { intros name Eq. apply Amd64EmitFusion.value_names. apply in_or_app. left. destruct t;
       [right|right|specialize (Unary eq_refl); subst x]; destruct y; now left. }
-  rewrite <- Pm in ValX,ValY,Cap,Source,Read.
-  pose proof (pair_trace md a c l f (lowered item) rc s st u n d from dest cap t x y p q locals cs b rest j m fuel
-    Plan Ctx Bounds Body Home Apart Src Dst From Dest Cell Root X Y Left Right Px Qy Test) as Run.
+  rewrite <- Pm in ValX,ValY,Cap,Origin,Lower.
+  pose proof (pair_trace md a c l f (lowered item) rc s st u n d bits dest cap t x y p q locals cs b rest j m fuel
+    Plan Ctx Bounds Body Home Apart Dest Lower X Y Left Right Px Qy Test) as Run.
   fold lines in Run. destruct lines; [contradiction|]. intros pc _. eapply trace_fragment; [exact NE|exact Run|].
   intros v (mid & last & Change & New & Write & Word & Rep & Map & Private & Same & Slots).
   assert (Path : local_path ge lo [d] l (cursor f last locals cs b rest j m fuel)).
@@ -136,13 +132,19 @@ Proof.
       rewrite ValX,?ValY,Cap; reflexivity. }
   exists (cursor f last locals cs b rest j m fuel). split; [exact (local_run _ _ _ _ _ Path)|].
   split; [split; [split; [reflexivity|now exists last]|exact Rep]|]. split.
-  2: { exists [d]. split; [exact Path|]. eapply copied_slots with (src:=n) (off:=from) (dest:=dest) (cap:=cap);
-         [change (In (n,P) (pm_temps pm)); now rewrite Pm|exact Use|exact Read|exact Source|exact Cell|exact Low| | |exact Same|exact Slots].
-       - exact (eq_trans (Write _ (not_eq_sym Apart)) New).
-       - intros k Bad. pose proof (eq_trans (eq_sym Word) Bad) as Clash. discriminate. }
+  2: { exists [d]. split; [exact Path|]. pose proof (eq_trans (Write _ (not_eq_sym Apart)) New) as Result.
+       destruct Origin as [[Null Zero]|(src & from & val & InN & Use & Read & Source & Cell & Bits)].
+       - intros name e k Slot Al Root. change (pm_lower pm name = HSlot e) in Slot.
+         change (last (HSlot e) = CCap k) in Root.
+         destruct (Z.eq_dec e dest) as [->|Ne]; [right;right;split;congruence|].
+         left. split; [intros [->|[]]; congruence|]. apply Slots; congruence.
+       - rewrite Bits in Same. eapply copied_slots with (src:=src) (off:=from) (dest:=dest) (cap:=cap);
+           [exact InN|exact Use|exact Read|exact Source|exact Cell|exact Low|exact Result| |exact Same|exact Slots].
+         intros k Bad. pose proof (eq_trans (eq_sym Word) Bad) as Clash. discriminate. }
     split; [reflexivity|]. split; [reflexivity|]. split; [|exact (conj Map (conj eq_refl Private))].
     change (inherits st last). intros h k At Nonnull. destruct (integer_inherits _ _ _ L _ Write Word h k At Nonnull) as [r E].
-    destruct (home_dec r (HSlot dest)) as [->|Ne]; [exists (HSlot from); congruence|exists r; now rewrite <- Change].
+    destruct (home_dec r (HSlot dest)) as [->|Ne]; [|exists r; now rewrite <- Change].
+    destruct Origin as [[Null _]|(src & from & val & _ & _ & _ & _ & Cell & _)]; [congruence|exists (HSlot from); congruence].
 Qed.
 
 (** No instruction in the address calculation calls a helper. The
@@ -209,11 +211,13 @@ Definition program := [IFunc ir_fn{ "export" "adjust"(P %"p", L %"index") -> (RC
   @"entry": %"a" = %"p" +p %"index";
             %"b" = %"a" +p #4294967297;
             (Flight (TAtom "c") Sub [FAddress (Tmp (TAtom "b")); FValue (Const 3)] (LowerOf (Tmp (TAtom "b"))));
-            (Flight (TAtom "d") Copy [FValue (Tmp (TAtom "index"))] (LowerOf (Tmp (TAtom "c")))) => ret %"d"
+            (Flight (TAtom "d") Copy [FValue (Tmp (TAtom "index"))] (LowerOf (Tmp (TAtom "c"))));
+            (Flight (TAtom "e") Copy [FAddress (Tmp (TAtom "d"))] LowerNone);
+            (Flight (TAtom "f") Add [FAddress (Tmp (TAtom "e")); FValue (Const 9)] (LowerOf (Const 0))) => ret %"f"
 } }].
 End AdjustExample.
 
 Example selected_adjustments : Validate.valid AdjustExample.program = Some true /\
   match force_pieces (module_code_allocated AdjustExample.program) with Some _ => True | None => False end /\
-  List.length (filter fam_adjust (items AdjustExample.program)) = 4%nat.
+  List.length (filter fam_adjust (items AdjustExample.program)) = 6%nat.
 Proof. vm_compute. repeat split. Qed.
