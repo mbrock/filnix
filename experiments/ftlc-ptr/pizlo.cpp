@@ -538,14 +538,6 @@ struct Pass {
                 b = done;
                 return;
             }
-            if (g->is_runtime && g->name == "open" && i->ops.size() == 3) {
-                i->callee = images.helper("__pz_open");
-                Inst* last = i->ops.back();
-                add_operand(i, cap[i->ops[0]]);
-                add_operand(i, cap[last]);
-                b->append(i);
-                return;
-            }
             if (g->is_runtime && (g->name == "fread" || g->name == "fwrite") && i->ops.size() == 4) {
                 stream(i->ops[3]);
                 i->callee = images.helper("__pz_file");
@@ -601,6 +593,8 @@ struct Pass {
                 g->name == "dup" || g->name == "dup2" || g->name == "umask" || g->name == "S_ISDIR" ||
                 g->name == "S_ISLNK" || g->name == "raise" || g->name == "kill" ||
                 g->name == "fchmod" || g->name == "fchown" ||
+                g->name == "ftruncate" || g->name == "fsync" || g->name == "sync" || g->name == "flock" ||
+                g->name == "S_ISBLK" || g->name == "S_ISCHR" || g->name == "S_ISSOCK" ||
                 g->name == "WIFEXITED" || g->name == "WEXITSTATUS" || g->name == "WIFSIGNALED" || g->name == "WTERMSIG" ||
                 g->name == "S_ISREG" || g->name == "S_ISFIFO" || g->name == "sleep" || g->name == "llabs" ||
                 g->name == "isspace" || g->name == "isdigit" || g->name == "isalpha" || g->name == "isalnum" ||

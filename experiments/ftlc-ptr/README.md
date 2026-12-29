@@ -52,6 +52,13 @@ The filesystem tests use `mkdir`, `mkfifo`, `tee`, `link`, `unlink` and
 and `dirname` handle trailing slashes. They also compare the logical and
 physical paths that `pwd` and `readlink` report for a symbolic link.
 
+The [build](compiler.nix) adjusts three sbase programs in both builds.
+It gives `sort` a comparator with the prototype that `qsort` calls. The
+two 224-bit checksum programs each reserve 28 bytes but ask a helper to
+write 32. The checked builds trap on the excess stores. `sha224sum` now
+requests seven four-byte words. `sha512-224sum` takes the first 28 bytes
+from a temporary that can hold all four eight-byte words.
+
 ## Run the checked utilities
 
 The `ftlc-ptr.sbase` package puts the checked programs in `bin` and the
@@ -72,7 +79,13 @@ and I/O. The script checks the output after stopping the clock. `head` and
 a chain of 1,100 edges. `wc` counts lines, words and characters in 640 KiB
 of UTF-8 text. `tr` converts the same text to uppercase.
 
-## How bzip2 lends buffers to a stream
+## How compression programs lend buffers to a stream
+
+The `ftlc-ptr.zlib` package builds zlib's `minigzip` example. For writes
+below 8 KiB, zlib copies the input. At 8 KiB it starts saving the caller's
+address in a heap stream. The checked command gives both I/O buffers
+static storage so the stream can use them. The build compares gzip output
+with plain FTLC and decodes it with both checked `minigzip` and GNU gzip.
 
 The `ftlc-ptr.bzip2` package builds `bzip2` and `bzip2recover` with checks.
 The build compares compressed and decompressed bytes with the upstream

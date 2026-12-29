@@ -1,4 +1,5 @@
 #include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -39,6 +40,11 @@ int main(int argc, char **argv) {
     case 13: return fdopen(-1, shortbuf) != 0;
     case 14: return strncasecmp(shortbuf, "Xy", 2);
     case 15: return time((time_t *)shortbuf);
+    case 17: return fcntl(0, F_SETFD);
+    case 18: return mkstemp("read-only-XXXXXX");
+    case 19: return mkdtemp(shortbuf) != 0;
+    case 20: return fstatat(AT_FDCWD, ".", (struct stat *)shortbuf, 0);
+    case 21: return symlinkat(".", AT_FDCWD, shortbuf);
     }
 
     if (readlink(".", (char *)pair, sizeof pair) != -1 || **pair != 'A') return 2;
@@ -47,6 +53,12 @@ int main(int argc, char **argv) {
     if (readlink("sym", (char *)pair, sizeof pair) != 1 || unlink("sym") ||
         pair[0] != first || *pair[1] != 'b') return 4;
     if (argc == 16) return **pair;
+
+    FILE *tmp = tmpfile();
+    if (!tmp) return 11;
+    int fd = fileno(tmp);
+    if (fcntl(fd, F_SETFD, FD_CLOEXEC) || fcntl(fd, F_GETFD) != FD_CLOEXEC ||
+        fcntl(fd, F_GETLK, shortbuf) != -1 || errno != ENOTSUP || fclose(tmp)) return 12;
 
     time_t t;
     if (time(&t) <= 0 || !t || clock_gettime(CLOCK_MONOTONIC, &ts) || ts.tv_nsec >= 1000000000) return 5;

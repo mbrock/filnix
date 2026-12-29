@@ -449,7 +449,7 @@
          g->is_const = cxx() ? decl_const(ty, ds) : c_const;
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -94,6 +94,34 @@
+@@ -94,6 +94,36 @@
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
@@ -460,11 +460,13 @@
 +            if (key.starts_with("Z:")) info.built_fns = SIZE_MAX;
 +        for (const char* f : {"__pz_start", "__pz_alloc", "__pz_free", "__pz_collect", "__pz_realloc",
 +                              "__pz_begin", "__pz_finish", "__pz_file",
-+                              "__pz_open", "__pz_checked_text",
++                              "__pz_checked_text",
 +                              "__pz_read", "__pz_checked_format", "__pz_first_store", "__pz_target"})
 +            prog_.roots.push_back(rt(f));
 +        drain_lazy();
 +        for (const char* name : {"fstat", "stat", "lstat", "remove", "strerror", "perror", "mkdir", "mkfifo",
++                                 "fstatat", "faccessat", "unlinkat", "linkat", "symlinkat", "creat", "mkstemp",
++                                 "mkdtemp", "tmpfile", "open", "fcntl", "__ftl_assert_fail",
 +                                 "unlink", "rmdir", "chdir", "chmod", "access", "link", "symlink", "rename",
 +                                 "readlink", "realpath", "getcwd", "getenv", "pipe", "wait", "waitpid",
 +                                 "clock_gettime", "time", "utime", "signal", "fopen", "fdopen"})

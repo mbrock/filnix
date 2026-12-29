@@ -5,6 +5,7 @@
   ftlc,
   lz4,
   runCommand,
+  zlib,
 }:
 let
   sbase = fetchurl {
@@ -14,17 +15,45 @@ let
   buildSbase = ''
     tar xf ${sbase}
     s=sbase-0.1
+    # Both 224-bit tools ask their parent algorithm for 32 bytes. Keep
+    # those bytes in a temporary and export only the declared digest.
+    substituteInPlace $s/libutil/sha224.c --replace-fail 'sha256_sum_n(ctx, md, 8);' 'sha256_sum_n(ctx, md, 7);'
+    substituteInPlace $s/libutil/sha512-224.c --replace-fail 'sha512_sum_n(ctx, md, 4);' \
+      'uint8_t full[32]; sha512_sum_n(ctx, full, 4); for (int i = 0; i < SHA512_224_DIGEST_LENGTH; ++i) md[i] = full[i];'
+    # Give qsort a comparator with its actual prototype.
+    substituteInPlace $s/sort.c --replace-fail 'slinecmp(struct line *a, struct line *b)
+    {' 'slinecmp(const void *aa, const void *bb)
+    {
+        struct line *a = (void *)aa, *b = (void *)bb;'
     build_sbase() {
       local bin=$1
       shift
       mkdir -p "$bin"
       local -a util=("$@" -O3 -I$s $s/libutil/eprintf.c)
-      for tool in basename dirname pwd readlink; do
+      for tool in basename dirname pwd readlink rev cksum; do
         FTLC_VERIFY_IR=1 "''${util[@]}" "$s/$tool.c" $s/libutil/fshut.c -o "$bin/$tool"
       done
-      for tool in link unlink rmdir; do
+      for tool in link unlink rmdir ln true false yes sync; do
         FTLC_VERIFY_IR=1 "''${util[@]}" "$s/$tool.c" -o "$bin/$tool"
       done
+      for tool in test sleep kill; do
+        FTLC_VERIFY_IR=1 "''${util[@]}" "$s/$tool.c" $s/libutil/{strtonum,fshut}.c -o "$bin/$tool"
+      done
+      for tool in md5 sha1 sha224 sha256 sha384 sha512 sha512-224 sha512-256; do
+        local -a hash=($s/libutil/{crypt,fshut}.c "$s/libutil/$tool.c")
+        case $tool in
+          sha224) hash+=($s/libutil/sha256.c);;
+          sha384|sha512-*) hash+=($s/libutil/sha512.c);;
+        esac
+        FTLC_VERIFY_IR=1 "''${util[@]}" "$s/''${tool}sum.c" "''${hash[@]}" -o "$bin/''${tool}sum"
+      done
+      FTLC_VERIFY_IR=1 "''${util[@]}" $s/which.c $s/libutil/ealloc.c -o "$bin/which"
+      FTLC_VERIFY_IR=1 "''${util[@]}" $s/mktemp.c $s/libutil/{strlcat,strlcpy,fshut}.c -o "$bin/mktemp"
+      FTLC_VERIFY_IR=1 "''${util[@]}" $s/sponge.c $s/libutil/{concat,writeall}.c -o "$bin/sponge"
+      FTLC_VERIFY_IR=1 "''${util[@]}" $s/dd.c $s/libutil/{strtonum,ealloc}.c -o "$bin/dd"
+      FTLC_VERIFY_IR=1 "''${util[@]}" $s/od.c $s/libutil/{ealloc,parseoffset,strtonum,fshut}.c -o "$bin/od"
+      FTLC_VERIFY_IR=1 "''${util[@]}" $s/uniq.c $s/libutil/{ealloc,strtonum,fshut}.c -o "$bin/uniq"
+      FTLC_VERIFY_IR=1 "''${util[@]}" $s/uudecode.c $s/libutil/{mode,fshut}.c -o "$bin/uudecode"
       FTLC_VERIFY_IR=1 "''${util[@]}" $s/mkdir.c $s/libutil/{mode,mkdirp,strlcpy}.c -o "$bin/mkdir"
       FTLC_VERIFY_IR=1 "''${util[@]}" $s/mkfifo.c $s/libutil/mode.c -o "$bin/mkfifo"
       FTLC_VERIFY_IR=1 "''${util[@]}" $s/tee.c $s/libutil/{ealloc,writeall}.c -o "$bin/tee"
@@ -41,10 +70,18 @@ let
       local -a utf=("''${util[@]}" $s/libutil/fshut.c $s/libutf/{fgetrune,rune}.c)
       FTLC_VERIFY_IR=1 "''${utf[@]}" $s/wc.c $s/libutf/{runetype,isspacerune}.c -o "$bin/wc"
       utf+=($s/libutf/fputrune.c $s/libutil/reallocarray.c)
+      FTLC_VERIFY_IR=1 "''${utf[@]}" $s/fold.c $s/libutil/strtonum.c $s/libutf/isblankrune.c -o "$bin/fold"
+      FTLC_VERIFY_IR=1 "''${utf[@]}" $s/strings.c $s/libutil/{ealloc,strtonum}.c $s/libutf/{runetype,isprintrune,iscntrlrune}.c -o "$bin/strings"
       for tool in expand unexpand; do
         FTLC_VERIFY_IR=1 "''${utf[@]}" "$s/$tool.c" $s/libutil/{ealloc,strtonum,strsep}.c -o "$bin/$tool"
       done
       utf+=($s/libutil/unescape.c $s/libutf/{utf,utftorunestr}.c)
+      FTLC_VERIFY_IR=1 "''${utf[@]}" $s/printf.c $s/libutil/{ealloc,estrtod,strtonum}.c -o "$bin/printf"
+      for tool in cut join; do
+        FTLC_VERIFY_IR=1 "''${utf[@]}" "$s/$tool.c" $s/libutil/{memmem,strtonum}.c -o "$bin/$tool"
+      done
+      FTLC_VERIFY_IR=1 "''${utf[@]}" $s/sort.c $s/libutil/{ealloc,getlines,linecmp,memmem}.c \
+        $s/libutf/{runetype,is*rune,lowerrune}.c -o "$bin/sort"
       FTLC_VERIFY_IR=1 "''${utf[@]}" $s/paste.c -o "$bin/paste"
       FTLC_VERIFY_IR=1 "''${utf[@]}" $s/tr.c $s/libutf/{runetype,is*rune,upperrune,lowerrune}.c -o "$bin/tr"
     }
@@ -56,6 +93,26 @@ ftlc.overrideAttrs (
     patches = [ ./ptr.patch ];
     dontPatchELF = true;
     dontStrip = true;
+    passthru.zlib = runCommand "ftlc-ptr-zlib-${zlib.version}" { } ''
+      export FTLC_NOCACHE=1 FTLC_VERIFY_IR=1
+      tar xf ${zlib.src}
+      cd zlib-${zlib.version}
+      mkdir -p "$out/bin" "$out/libexec/native"
+      sources=(-O3 -I. adler32.c compress.c crc32.c deflate.c gz*.c inf*.c trees.c uncompr.c zutil.c)
+      ${ftlc}/bin/ftlc "''${sources[@]}" test/minigzip.c -o "$out/libexec/native/minigzip"
+      # At 8 KiB zlib starts borrowing the buffer through a heap stream.
+      substitute test/minigzip.c checked.c --replace-fail 'local char buf[BUFLEN];' 'static char buf[BUFLEN];'
+      ${final.finalPackage}/bin/ftlc --pizlo-stack "''${sources[@]}" checked.c -o "$out/bin/minigzip"
+      cat *.c > input
+      "$out/libexec/native/minigzip" < input > native.gz
+      "$out/bin/minigzip" < input > checked.gz
+      cmp native.gz checked.gz
+      "$out/bin/minigzip" -d < native.gz | cmp - input
+      gzip -dc checked.gz | cmp - input
+      install -Dm644 -t "$out/share/licenses/zlib" LICENSE
+      echo 'Filnix gives the two minigzip buffers static storage.' > "$out/share/licenses/zlib/changes"
+      cp -r ${ftlc}/share/licenses/ftlc "$out/share/licenses/"
+    '';
     passthru.bzip2 = runCommand "ftlc-ptr-bzip2-${bzip2.version}" { } ''
       export FTLC_NOCACHE=1 FTLC_VERIFY_IR=1
       tar xf ${bzip2.src}
@@ -90,7 +147,7 @@ ftlc.overrideAttrs (
       ${buildSbase}
       build_sbase "$out/bin" ${final.finalPackage}/bin/ftlc --pizlo-stack
       build_sbase "$out/libexec/native" ${ftlc}/bin/ftlc
-      install -Dm644 -t "$out/share/licenses/sbase" $s/LICENSE $s/libutil/{strtonum,strlcpy,strsep,reallocarray}.c \
+      install -Dm644 -t "$out/share/licenses/sbase" $s/LICENSE $s/libutil/{strtonum,strlcpy,strlcat,memmem,strsep,reallocarray}.c \
         $s/libutf/{rune,runetype,utf}.c $s/libutf/runetype.h
       cp -r ${ftlc}/share/licenses/ftlc "$out/share/licenses/"
     '';
@@ -171,7 +228,7 @@ ftlc.overrideAttrs (
         test "$(cat output)" = atcat
         PZ_TEST=Abc mode=--pizlo-stress checked ${./posix.c} env-before env-end env-write env-name \
           link-target cwd-size stat-size clock-readonly pipe-size wait-size readlink-size fdopen-mode \
-          case-end time-size readlink-shadow
+          case-end time-size readlink-shadow missing-fcntl temp-readonly temp-name statat-size symlinkat-target
         mode=--pizlo-stress checked ${./streams.c} partial-element read-past product-overflow \
           read-only bad-stream null-stream sprintf-overrun snprintf-overrun terminator \
           unterminated-path unterminated-mode bad-fgets inflated-capacity string-past stat-short stat-readonly
@@ -228,6 +285,36 @@ ftlc.overrideAttrs (
       ./echo -n one two > words
       printf 'one two' | cmp - words
       printf 'a\0b\377' > bytes
+      ./true
+      status=0; ./false || status=$?; test "$status" = 1
+      ./sleep 0
+      test "$(./kill -l 15)" = TERM
+      test "$(PATH=. ./which cat)" = ./cat
+      tmp=$(./mktemp -d dir.XXXXXX)
+      ./test -d "$tmp"
+      ./ln bytes "$tmp"
+      ./ln -sf ../bytes "$tmp/bytes"
+      ./test -L "$tmp/bytes"
+      ./sponge copy < "$tmp/bytes"
+      cmp bytes copy
+      ./dd if=copy bs=2 count=1 2>error | cmp - <(head -c2 bytes)
+      ./od -An -tx1 bytes | xargs | grep -Fx '61 0 62 ff'
+      ./printf '%s:%d\n' cat 42 | ./cut -d: -f2 | grep -Fx 42
+      printf 'c\na\nc\n' | ./sort | ./uniq -c > output
+      printf '      1 a\n      2 c\n' | cmp - output
+      printf 'a 1\nb 2\n' > join-left
+      printf 'b 3\n' | ./join join-left - | grep -Fx 'b 2 3'
+      printf 'aλ猫\n' | ./rev | grep -Fx '猫λa'
+      printf 'abcde\n' | ./fold -w 3 > output
+      printf 'abc\nde\n' | cmp - output
+      printf 'xy\0four\0' | ./strings | grep -Fx four
+      printf 'abc\n' | ./cksum | grep -Fx '1112837078 4'
+      for tool in md5 sha1 sha224 sha256 sha384 sha512; do
+        "./''${tool}sum" bytes > output
+        "''${tool}sum" bytes | cmp - output
+      done
+      printf abc | ./sha512-224sum | grep -Fx '4634270f707b6a54daae7530460842e20e37ed265ceee9a43e8924aa  <stdin>'
+      printf abc | ./sha512-256sum | grep -Fx '53048e2681941ef99b2e29b76b4c7dabe4c2d0c634fc6d46e0e2f13107e7af23  <stdin>'
       ./mkdir -p -m 750 tree/leaf
       ./mkdir -p tree/leaf
       test "$(stat -c %a tree/leaf)" = 750
@@ -277,6 +364,8 @@ ftlc.overrideAttrs (
       printf 'begin 640 msg\n$80!B_P\140\140\n\140\nend\n' | cmp - output
       ./uuencode -m bytes msg > output
       printf 'begin-base64 640 msg\nYQBi/w==\n====\n' | cmp - output
+      ./uudecode -m -o decoded output
+      cmp bytes decoded
       printf 'a\tbc\néσ　猫\n' > unicode
       ./wc -lwm < unicode > output
       printf '2 4 10\n' | cmp - output

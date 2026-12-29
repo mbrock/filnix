@@ -284,14 +284,35 @@ static unsigned long __pz_string(struct __pz_desc *d, const char *p) {
     __builtin_trap();
 }
 
-int __pz_open(const char *path, int flags, va_list ap, struct __pz_desc *pd, struct __pz_desc *ad) {
+static int __pz_int_arg(va_list ap, struct __pz_desc *ad) {
+    int arg;
+    if (__pz_room(ad, ap, 0) < sizeof arg) __builtin_trap();
+    memcpy(&arg, ap, sizeof arg);
+    return arg;
+}
+
+int __pz_os_open(const char *path, int flags, va_list ap, struct __pz_desc *pd, struct __pz_desc *ad) {
     __pz_string(pd, path);
     int mode = 0, tmp = 020000000 | __FTL_O_DIRECTORY;
-    if ((flags & 64) || (flags & tmp) == tmp) {
-        if (__pz_room(ad, ap, 0) < sizeof mode) __builtin_trap();
-        memcpy(&mode, ap, sizeof mode);
-    }
+    if ((flags & 64) || (flags & tmp) == tmp) mode = __pz_int_arg(ap, ad);
     return open(path, flags, mode);
+}
+
+int __pz_os_fcntl(int fd, int cmd, va_list ap, struct __pz_desc *ad) {
+    // Linux F_GETFD/F_GETFL take no argument. Only F_SETFD/F_SETFL,
+    // F_DUPFD and F_DUPFD_CLOEXEC can consume an integer here.
+    if (cmd == 1 || cmd == 3) return fcntl(fd, cmd, 0L);
+    if (cmd == 0 || cmd == 2 || cmd == 4 || cmd == 1030)
+        return fcntl(fd, cmd, (long)__pz_int_arg(ap, ad));
+    errno = 95;
+    return -1;
+}
+
+int __pz_os___ftl_assert_fail(const char *expr, const char *file, int line,
+                              struct __pz_desc *ed, struct __pz_desc *fd) {
+    __pz_string(ed, expr);
+    __pz_string(fd, file);
+    return __ftl_assert_fail(expr, file, line);
 }
 
 // FTLC returns a literal from its 134-entry table or reuses one buffer
@@ -336,6 +357,10 @@ int chmod(const char *, unsigned);
 long readlink(const char *, char *, unsigned long);
 char *getcwd(char *, unsigned long);
 char *realpath(const char *, char *);
+int fstatat(int, const char *, struct stat *, int);
+int faccessat(int, const char *, int, int);
+int unlinkat(int, const char *, int);
+int symlinkat(const char *, int, const char *);
 
 // Check the entire destination before a system call can have side effects.
 // Fixed-size results pass through private storage so a failed call changes
@@ -349,10 +374,10 @@ static void __pz_commit(struct __pz_desc *d, void *p, const void *src, unsigned 
     __pz_clear(d, p, n);
 }
 
-static int __pz_stat(int fd, const char *path, int follow, struct stat *st, struct __pz_desc *d) {
+static int __pz_stat(int fd, const char *path, int flags, struct stat *st, struct __pz_desc *d) {
     __pz_output(d, st, sizeof *st);
     struct stat result = {0};
-    int status = !path ? fstat(fd, &result) : follow ? stat(path, &result) : lstat(path, &result);
+    int status = path ? fstatat(fd, path, &result, flags) : fstat(fd, &result);
     if (!status) __pz_commit(d, st, &result, sizeof result);
     return status;
 }
@@ -361,14 +386,57 @@ int __pz_os_fstat(int fd, struct stat *st, struct __pz_desc *d) {
     return __pz_stat(fd, 0, 0, st, d);
 }
 
-int __pz_os_stat(const char *path, struct stat *st, struct __pz_desc *pd, struct __pz_desc *d) {
+int __pz_os_fstatat(int fd, const char *path, struct stat *st, int flags, struct __pz_desc *pd, struct __pz_desc *d) {
     __pz_string(pd, path);
-    return __pz_stat(-1, path, 1, st, d);
+    return __pz_stat(fd, path, flags, st, d);
+}
+
+int __pz_os_stat(const char *path, struct stat *st, struct __pz_desc *pd, struct __pz_desc *d) {
+    return __pz_os_fstatat(-100, path, st, 0, pd, d);
 }
 
 int __pz_os_lstat(const char *path, struct stat *st, struct __pz_desc *pd, struct __pz_desc *d) {
-    __pz_string(pd, path);
-    return __pz_stat(-1, path, 0, st, d);
+    return __pz_os_fstatat(-100, path, st, 0x100, pd, d);
+}
+
+int __pz_os_faccessat(int fd, const char *path, int mode, int flags, struct __pz_desc *d) {
+    __pz_string(d, path);
+    return faccessat(fd, path, mode, flags);
+}
+
+int __pz_os_unlinkat(int fd, const char *path, int flags, struct __pz_desc *d) {
+    __pz_string(d, path);
+    return unlinkat(fd, path, flags);
+}
+
+int __pz_os_linkat(int fd, const char *a, int to, const char *b, int flags, struct __pz_desc *ad, struct __pz_desc *bd) {
+    __pz_string(ad, a);
+    __pz_string(bd, b);
+    return linkat(fd, a, to, b, flags);
+}
+
+int __pz_os_symlinkat(const char *a, int fd, const char *b, struct __pz_desc *ad, struct __pz_desc *bd) {
+    __pz_string(ad, a);
+    __pz_string(bd, b);
+    return symlinkat(a, fd, b);
+}
+
+static int __pz_temp(char *path, struct __pz_desc *d, int dir) {
+    unsigned long n = __pz_string(d, path);
+    __pz_output(d, path, n + 1);
+    // Even a failed attempt can replace the six trailing Xs.
+    if (n >= 6 && !strcmp(path + n - 6, "XXXXXX")) __pz_clear(d, path + n - 6, 6);
+    return __ftl_mktemp(path, dir, 0);
+}
+
+int __pz_os_mkstemp(char *path, struct __pz_desc *d) {
+    return __pz_temp(path, d, 0);
+}
+
+char *__pz_os_mkdtemp(char *path, struct __pz_desc *d, struct __pz_desc **result) {
+    int status = __pz_temp(path, d, 1);
+    *result = status ? 0 : d;
+    return status ? 0 : path;
 }
 
 #define PZ_PATH(fn) int __pz_os_##fn(const char *path, struct __pz_desc *d) { \
@@ -385,6 +453,7 @@ PZ_MODE(mkdir, unsigned)
 PZ_MODE(mkfifo, unsigned)
 PZ_MODE(chmod, unsigned)
 PZ_MODE(access, int)
+PZ_MODE(creat, int)
 #undef PZ_MODE
 
 #define PZ_PATHS(fn) int __pz_os_##fn(const char *a, const char *b, struct __pz_desc *ad, struct __pz_desc *bd) { \
@@ -494,6 +563,11 @@ __sighandler_t __pz_os_signal(int sig, __sighandler_t h, struct __pz_desc *d, st
     *result = 0;
     if (h != SIG_DFL && h != SIG_IGN) { errno = 95; return SIG_ERR; }
     return signal(sig, h);
+}
+
+FILE *__pz_os_tmpfile(struct __pz_desc **result) {
+    *result = 0;
+    return tmpfile();
 }
 
 FILE *__pz_os_fdopen(int fd, const char *mode, struct __pz_desc *md, struct __pz_desc **result) {
