@@ -2872,6 +2872,18 @@ char *__pz_os_tmpnam(char *buf, void *d, void **result) {
     return __pz_tmpnam.buf;
 }
 
+int __pz_os_getentropy(void *p, unsigned long n, void *d) {
+    unsigned char bytes[256];
+    if (n > sizeof bytes) {
+        errno = 5; // EIO, as in FTLC's getentropy.
+        return -1;
+    }
+    if (n) __pz_output(d, p, n);
+    int status = getentropy(bytes, n);
+    if (!status && n) __pz_commit(d, p, bytes, n);
+    return status;
+}
+
 void __pz_os_arc4random_buf(void *p, unsigned long n, void *d) {
     if (!n) return;
     __pz_output(d, p, n);

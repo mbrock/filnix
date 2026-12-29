@@ -360,7 +360,7 @@ index 54d8572..df339eb 100644
 +                                 "openat", "fchmodat", "mknod", "chown", "lchown", "chroot", "pread", "pwrite",
 +                                 "opendir", "fdopendir", "dirfd", "readdir", "closedir", "rewinddir",
 +                                 "uname", "gethostname", "utimes", "tcgetattr", "tcsetattr", "cfgetospeed", "cfgetispeed", "ttyname", "fnmatch",
-+                                 "arc4random_buf", "ctime", "sigemptyset", "popen", "pclose", "wcrtomb",
++                                 "arc4random_buf", "getentropy", "ctime", "sigemptyset", "popen", "pclose", "wcrtomb",
 +                                 "clock_gettime", "clock_getres", "time", "utime", "fopen", "fdopen", "fork", "setvbuf", "setbuf",
 +                                 "frexp", "modf", "freopen", "tmpnam", "system", "rand", "srand", "fclose", "fflush",
 +                                 "feof", "ferror", "fgetc", "getc", "fputc", "putc", "ungetc", "fileno", "clearerr",

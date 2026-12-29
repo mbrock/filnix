@@ -116,6 +116,7 @@ int main(int argc, char **argv, char **envp) {
     case 39: return poll((void *)shortbuf, 1, 0);
     case 40: return getaddrinfo(shortbuf, NULL, NULL, NULL);
     case 41: return inet_pton(AF_INET, "127.0.0.1", shortbuf);
+    case 42: return getentropy(shortbuf, 2);
     }
 
     struct addrinfo hints = {.ai_flags = AI_CANONNAME, .ai_family = AF_INET}, *list;
@@ -159,6 +160,9 @@ int main(int argc, char **argv, char **envp) {
         cfgetispeed(&tty) != B9600 || tcsetattr(-1, TCSANOW, &tty) != -1) return 16;
 
     sigset_t set;
+    unsigned char entropy[256];
+    if (getentropy(entropy, sizeof entropy) || getentropy(NULL, 0) ||
+        getentropy(entropy, sizeof entropy + 1) != -1 || errno != EIO) return 22;
     arc4random_buf(&set, sizeof set);
     if (sigemptyset(&set) || memcmp(&set, &(sigset_t){0}, sizeof set)) return 17;
     if (readlink(".", (char *)pair, sizeof pair) != -1 || **pair != 'A') return 2;
