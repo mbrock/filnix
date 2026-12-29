@@ -1090,15 +1090,19 @@ Definition data_getter_site w c name v :=
 (** The runtime chooses which calls it accepts. Each helper call that
     the processor reaches under this link must meet that contract and
     borrow only storage that the caller holds. *)
-Definition sites_for w md c {rt code} (addrs : line_addresses rt code) := forall pc l name v m,
+Definition sites_for_by (reach : nat -> machine -> Prop) (outside : Z -> Prop)
+    w md c {rt code} (addrs : line_addresses rt code) := forall pc l name v m,
     honest w rt -> compiles_to_amd64 md code -> returns_outside addrs c ->
-    amd64_reaches addrs c pc v -> nth_error code pc = Some l ->
+    reach pc v -> nth_error code pc = Some l ->
     ((local_call code l = None /\ helper_form l = ins0 "call" [plt name]) \/
      (exists a, file_decode code l = Some (Extra (Indirect a)) /\
         let p := effective_address a v in accessible S64 p v = true /\
-        line_at addrs (word_at v p) = None /\ external_at addrs (word_at v p) = Some name)) ->
+        outside (word_at v p) /\ external_at addrs (word_at v p) = Some name)) ->
     represents_memory w v m -> (site (call_machine c) name v \/ data_getter_site w c name v) ->
     coherent v (lock_state w (bytes v) (tls (call_machine c))) -> valid_call w name v /\ borrows w c name v.
+
+Definition sites_for w md c {rt code} (addrs : line_addresses rt code) :=
+  sites_for_by (amd64_reaches addrs c) (fun x => line_at addrs x = None) w md c addrs.
 
 Definition ready_at_link w md c {rt code} (a : line_addresses rt code) := ready w md c /\ sites_for w md c a.
 Definition ready_all w md c := ready w md c /\ forall rt code (a : line_addresses rt code), sites_for w md c a.

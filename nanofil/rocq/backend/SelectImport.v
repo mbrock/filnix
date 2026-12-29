@@ -87,18 +87,22 @@ Definition registered_at thread inner F D :=
     A normal return advances the caller's IR.
     If the runtime stops instead, it must report an allowed exception.
     The absence of a next step alone does not count as a stop. *)
-Definition imports_by run md origin := forall site b xs m pc u F thread D,
+Definition imports_on (library : Z -> bool) run md origin := forall site b xs m pc u F thread D,
   offered md origin site b xs m pc u F ->
   let k := address_of a (S pc) in let inner := invoke b xs m u k in
   registered_at thread inner F D ->
-  match call_helper rt (symbol_name b) u with
-  | Some v => exists o m', delivered_by run F (rebind w D) (environment b) inner k v o m' /\ LinkedIR.accepted OutsideStep ge site xs m o m'
-  | None => exists why, helper_stop rt (symbol_name b) u = Some why /\
-      runtime_exception (RuntimeStop (symbol_name b) why) u
-  end.
+  if library (word_at u (get_reg S64 RSI u)) then
+    match call_helper rt (symbol_name b) u with
+    | Some v => exists o m', delivered_by run F (rebind w D) (environment b) inner k v o m' /\ LinkedIR.accepted OutsideStep ge site xs m o m'
+    | None => exists why, helper_stop rt (symbol_name b) u = Some why /\
+        runtime_exception (RuntimeStop (symbol_name b) why) u
+    end
+  else True.
 
+Definition imports_by := imports_on (fun _ => true).
 Definition honest_imports md := forall origin, imports_by reachable md origin.
-Definition open_imports := imports_by (ir_runs OutsideStep).
+Definition open_imports_on library := imports_on library (ir_runs OutsideStep).
+Definition open_imports := open_imports_on (fun _ => true).
 
 Lemma unresolved md : (forall n, table n = None) -> honest_imports md.
 Proof. intros Empty origin site b xs m pc u F thread D [[Link _] _]. now rewrite Empty in Link. Qed.
