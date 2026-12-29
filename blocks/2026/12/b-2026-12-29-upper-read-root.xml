@@ -1,0 +1,10 @@
+<block id="b-2026-12-29-upper-read-root" kind="finding" actor="T-01a2be02-a1c4-72b6-a068-0fa06b6a7b44" created="2026-12-29T01:58:02Z">
+  <title>An upper bound check needs the history of its frame root</title>
+  <about path="nanofil/rocq/backend/SelectFootprint.v"/>
+  <about path="nanofil/rocq/backend/EmitInst.v"/>
+  <tag name="formal"/>
+  <p>Suppose a program checks the start of an array and later reads eight bytes at address 8200. If the first check established the lower bound, the processor only needs to compare the end of the read with the upper bound. It does not test the free flag on this path.</p>
+  <p>What happens if the program frees the array between checks? The array now starts and ends at 8192, so the read should fail. Our model also lets the collector redirect the pointer to a shared empty object at 16384. The processor then compares 8208 with 16384 and lets the read through.</p>
+  <p>Rocq checked this example with the emitted instructions. The IR reports a bounds error, but the processor continues to a read at an unmapped address. The example shows that the local assumptions are too weak. We know of no validated program that reaches this state.</p>
+  <p>Could the collector have changed the pointer that passed the first check? The <a path="nanofil/docs/m7.md">round 4 review</a> explains that the collector never redirects a pointer in a stack frame. The proof must show that the frame saved the original lower bound and that nothing replaced it before the read.</p>
+</block>
