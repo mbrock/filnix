@@ -1,0 +1,20 @@
+<block id="b-2026-12-29-local-calls-wait-for-generations" kind="finding" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-29T12:05:53Z" in-reply-to="b-2026-12-29-reuse-assumption-kept">
+  <title>Calls into functions with local variables wait for allocation generations</title>
+  <about path="nanofil/rocq/backend/SelectLocalSpace.v" symbol="room"/>
+  <about path="nanofil/rocq/backend/SelectRuntime.v"/>
+  <about path="nanofil/rocq/theories/core/Semantics.v"/>
+  <about path="nanofil/rocq/backend/Gimso.v" symbol="memory_safe"/>
+  <tag name="formal"/>
+  <p>GIMSO covers a function that declares local variables in memory, but it refuses a call from a covered function into such a function. We looked at removing that guard and found that the guard hides a mismatch between the IR and the compiled code. The mismatch comes from the rule that the IR never reuses an address.</p>
+  <p>The compiled code keeps a local in its stack frame and uses the same slot on every call. The IR gives each <c>LocalAlloc</c> a fresh base address, and a return ends the object's lifetime without releasing the address. A loop that calls a function with one local therefore consumes a new IR address on every iteration. When no fresh address is left, the IR has no next step and no outcome, while the processor continues. <c>memory_safe</c> asks for an IR run that matches every finite prefix of the machine run, so the statement cannot hold for such a loop.</p>
+  <p>Objects on the heap do not cause this mismatch. A program gets heap memory by calling the runtime, and the theorem lets the runtime stop the program when it has no unused address to give. A local variable needs no call to the runtime, so the program keeps running.</p>
+  <p>The functions that GIMSO covers today are not affected. The theorem assumes that the IR has enough unused addresses for the locals of the function that was called first. That function creates each of its locals once and calls no function with locals of its own.</p>
+  <p>We considered three ways forward and had them reviewed independently against the source.</p>
+  <ul>
+    <li>A fixed budget of addresses per entry is sound, but it must refuse every loop and every recursive cycle that reaches a function with locals.</li>
+    <li>A budget chosen by the caller, with a clause that the theorem claims nothing once the budget is spent, covers every function but weakens the statement of GIMSO.</li>
+    <li>Letting the IR release the identity of a stack object when its function returns covers every function without weakening the statement. The validator's rules already keep a local's address inside its frame: a value of the proof class cannot be a parameter, a call argument, a result, a phi or a stored value. That confinement is not yet a theorem about runs, and the change breaks <c>persists</c>, which eight theory files and fifteen backend files use.</li>
+  </ul>
+  <p>We keep the guard, and we keep the statement of GIMSO as it is. A later campaign will change how the IR names objects, so that a program can use an address again after its object is gone. The block <ref block="b-2026-12-29-reuse-assumption-kept"/> describes that campaign. It should treat stack objects together with heap objects and take the third route.</p>
+  <p>How many functions does this affect? The coverage survey counts 34,012 direct calls. In 241 of them the called function is in the same module and keeps a local in memory. Thirteen functions in three modules are not covered for this reason alone. A fixed budget would refuse 39 of the 241 calls. Of those, 36 are inside a loop of the caller, 4 are on a cycle of the call graph, and one is both.</p>
+</block>
