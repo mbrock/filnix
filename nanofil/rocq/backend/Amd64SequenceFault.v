@@ -49,16 +49,16 @@ Proof.
   - rewrite SP. change (8 <= 72 <= 4104). lia.
   - rewrite SP. vm_compute. discriminate.
   - rewrite TP. vm_compute. discriminate.
-  - rewrite SP,TP. right. cbn [addr global_id]; lia.
-  - intros b r Here. destruct (example_region _ _ Here) as [-> ->]. rewrite SP. right. cbn [addr global_id]; lia.
-  - intros b r Here. destruct (example_region _ _ Here) as [-> ->]. rewrite TP. right. cbn [addr global_id]; lia.
+  - rewrite SP,TP. right. cbn [addr]; lia.
+  - intros b r Here. destruct (example_region _ _ Here) as [-> ->]. rewrite SP. right. cbn [addr]; lia.
+  - intros b r Here. destruct (example_region _ _ Here) as [-> ->]. rewrite TP. right. cbn [addr]; lia.
   - exact (objects_apart _ _ (count_layout (read_back_machine 8192 2048)
       eq_refl eq_refl eq_refl eq_refl eq_refl eq_refl)).
   - intros b r Here. destruct (example_region _ _ Here) as [-> ->]. vm_compute. discriminate.
   - intros b r Here. destruct (example_region _ _ Here) as [-> ->].
-    destruct hole; constructor; try reflexivity; try discriminate; cbn [addr global_id]; lia.
+    destruct hole; constructor; try reflexivity; try discriminate; cbn [addr]; lia.
   - intros r [<-|[]]. destruct hole;
-      exact (RegionRoot half_memory writable_objects (global_id 8192) (mkRegion (global_id 8192) 8208 Heap Live) eq_refl).
+      exact (RegionRoot half_memory writable_objects (Oid 8192 O) (mkRegion (Oid 8192 O) 8208 Heap Live) eq_refl).
 Qed.
 
 Lemma load_case_poll hole : poll_contract one_root (load_case_world hole) byte_linkage.

@@ -366,13 +366,19 @@ Definition shadow_ref (K : oid -> Prop) m (arrays : oid -> Z) v lw cap :=
     shadow still points to that object, we need to read both words of
     its header. Neither word may overlap fixed storage or another
     object's header. If the collector changed the pointer, it must now
-    point to the runtime's free singleton. *)
+    point to the runtime's free singleton.
+
+    Two original lowers that point to the same header must name the
+    same generation. This applies even before a load puts the target
+    back in the retained set. Redirected lowers can share the singleton. *)
 Definition shadow_rules w s K m arrays v := (forall lw b flag,
   shadow_ref K m arrays v lw (object_cap b flag) ->
   (lw <> addr b -> lw = singleton w) /\
   (lw = addr b -> accessible S64 (addr b-8) v = true /\
     (forall x, addr b-16 <= x < addr b -> ~ protected_word w s (fun _ => False) m arrays v x) /\
-    forall d cap, shadow_ref K m arrays v d cap -> addr b <> d -> addr b <= d-16 \/ d <= addr b-16)) /\
+    (forall d cap, shadow_ref K m arrays v d cap -> addr b <> d -> addr b <= d-16 \/ d <= addr b-16) /\
+    (forall d obj, K d -> object_region d (m_regions m) = Some obj -> addr d = lw -> d = b) /\
+    (forall d flag', shadow_ref K m arrays v lw (object_cap d flag') -> addr d = lw -> d = b))) /\
   forall lw n, shadow_ref K m arrays v lw (Fn n) -> function_lower w n = Some lw.
 
 Lemma shadow_transport w s K (K' : oid -> Prop) m m' arrays v t :
@@ -393,8 +399,11 @@ Proof.
     - unfold aux_at in *. now rewrite Aux in Cap. }
   destruct Rules as [Rules Pin]. split; [|intros; apply Pin; now apply Old].
   intros lw b flag Ref. destruct (Rules _ _ _ (Old _ _ Ref)) as [Name Full].
-  split; [exact Name|]. intro Eq. destruct (Full Eq) as (Access & Apart & Other).
-  split; [unfold accessible; now rewrite Map|]. split; [|intros; eapply Other; [apply Old|]; eassumption].
+  split; [exact Name|]. intro Eq. destruct (Full Eq) as (Access & Apart & Other & Retained & Original).
+  split; [unfold accessible; now rewrite Map|]. split.
+  2: { split; [intros; eapply Other; [apply Old|]; eassumption|]. split.
+       - intros d obj D R. rewrite Regions in R. exact (Retained d obj (Sub d D) R).
+       - intros d flag' Edge. exact (Original d flag' (Old _ _ Edge)). }
   intros x Range Word. apply (Apart x Range).
   destruct Word as [R|M|Frame|n g flag' Entry Pos|g Pending Pos|u d obj a word Change Bad].
   - now apply protect_reserved.
@@ -444,10 +453,13 @@ Definition ensure_effect v t := thread_call 0 None v t /\
   reg64_at t RAX <> 0 /\ history t m /\
   keeps_heap v t m ro arrays K m ro (fun d => if oid_eqb d b then reg64_at t RAX else arrays d).
 
-(** The allocator returns a header. [fresh] requires a base unused in
-    the whole IR history, even after collection. The real allocator can
-    reuse reclaimed addresses. We therefore need a history witness for
-    the call, not just the bytes of the retained objects. *)
+(** The allocator returns a header. For now [fresh] still excludes
+    every address in the history. Once we allow reuse, [keeps_heap]
+    must restore [shadow_rules] with the new identity in the retained
+    set. The allocator can reuse an address only after the collector
+    has redirected every remaining shadow lower for the former occupant
+    to the free singleton. The collector does this in fugc.h:165–182
+    and 216–234. A direct root still pins the original header. *)
 Definition allocation_effect (aligned : bool) v t :=
   thread_call 0 None v t /\ forall m ro arrays, history v m ->
   rooted w K v (word_at v (top v + 8)) m -> heap_on K m ro arrays v ->
@@ -1255,7 +1267,7 @@ Local Open Scope bool_scope.
 
 Definition arena_byte x := if x =? 48 then 80 else if x =? 80 then 112 else 0.
 Definition slot_base b := b = 64 \/ b = 96.
-Definition slot_object b := mkRegion (Oid b) (b+16) Heap Live.
+Definition slot_object b := mkRegion (Oid b O) (b+16) Heap Live.
 Definition cursor v := bytes v 8.
 
 (** Every heap object sits behind the cursor. The machine adds the two
@@ -1413,7 +1425,11 @@ Proof.
     destruct (arena_used _ _ Hist _ _ Found) as [[Eq _]|(_ & _ & Eq)]; [destruct Slot; lia|exact Eq]. }
   constructor.
   2: { intros b obj d other B D F G Ne. destruct (Used b obj B F) as [Slot E].
-       destruct (Used d other D G) as [Other Eq]. subst. assert (addr b <> addr d) by (destruct b,d; cbn; congruence). destruct Slot, Other; cbn [slot_object r_end]; lia. }
+       destruct (Used d other D G) as [Other Eq]. subst.
+       assert (addr b <> addr d).
+       { intro Same. apply Ne. pose proof (proj1 (lookup_id _ _ _ F)) as Id.
+         rewrite Same in Id. exact (eq_trans (eq_sym Id) (proj1 (lookup_id _ _ _ G))). }
+       destruct Slot, Other; cbn [slot_object r_end]; lia. }
   all: intros b obj Keep Found; destruct (Used b obj Keep Found) as [Slot E];
     destruct (Maps b obj Keep Found) as (_ & RO & Arr).
   - rewrite RO, E. exact (proj1 (arena_slot v m (addr b) Hist Slot)).
@@ -1494,10 +1510,10 @@ Proof.
       - intros x High. destruct (arena_bytes _ _ Hist x High) as (Bound & Aux & Data).
         split; [exact Bound|]. split; [exact Aux|]. destruct Data as [Zero|(b & Other & Lt & Range)]; [now left|].
         right. exists b. change (cursor (bump v (cursor v))) with (cursor v + 32). auto with zarith.
-      - intros b obj. cbn [allocated m_regions object_region r_id]; unfold oid_eqb; cbn [new_id addr].
+      - intros b obj. cbn [allocated m_regions object_region r_id].
         change (cursor (bump v (cursor v))) with (cursor v + 32).
-        destruct b as [b]. cbn [addr]. destruct (Z.eqb_spec (cursor v) b) as [Eq|Ne].
-        + subst b. intro F. injection F as F. subst obj. cbn [addr]. right. split; [exact Slot|]. split; [lia|reflexivity].
+        destruct (oid_eqb (new_id m (cursor v)) b) eqn:B.
+        + apply oid_eqb_eq in B. subst b. intro F. injection F as F. subst obj. cbn [new_id addr]. right. split; [exact Slot|]. split; [lia|reflexivity].
         + intro F. destruct (Used _ _ F) as [Local|(Other & Lt & Eq)]; [now left|right; split; [exact Other|split; [eapply Z.lt_trans; [exact Lt|lia]|exact Eq]]].
       - transitivity (word_at v 0); [|exact (arena_zero _ _ Hist)]. apply read_at_agree. intros i Range. change (0 <= i < 8) in Range.
         cbn [bump set_reg set_bytes bytes]. destruct (Z.eqb_spec (0+i) 8); [lia|reflexivity]. }
@@ -1510,9 +1526,11 @@ Proof.
       - split; [intros c Above _ x Bad; contradiction|].
         intros c Above _ u _ Change. apply All. eapply arena_private; eassumption. }
     intros u Store. apply arena_heap; [exact Store|].
-    intros b obj Keep. cbn [allocated m_regions object_region r_id]; unfold oid_eqb; cbn [new_id addr]. rewrite (Z.eqb_sym (addr b) (cursor v)).
-    destruct b as [b]. cbn [addr]. destruct (Z.eqb_spec (cursor v) b) as [Eq|Ne]; [subst b; cbn [addr]; auto|].
-    intro F. destruct Keep as [Keep|Eq]; [|injection Eq; congruence].
+    intros b obj Keep. cbn [allocated m_regions object_region r_id].
+    destruct (oid_eqb (new_id m (cursor v)) b) eqn:B.
+    { apply oid_eqb_eq in B. subst b. rewrite oid_eqb_refl. cbn [new_id addr]. auto. }
+    apply oid_eqb_neq in B. rewrite (proj2 (oid_eqb_neq _ _) (not_eq_sym B)).
+    intro F. destruct Keep as [Keep|Eq]; [|congruence].
     destruct (arena_retained _ _ _ _ _ Hist Old _ _ Keep F) as (Other & _ & Eq). subst obj. split; [exact Other|].
     destruct (arena_slot _ _ _ Hist Other) as [Header [_ Array]].
     pose proof (headers_on _ _ _ _ _ Old _ _ Keep F) as OldHeader.

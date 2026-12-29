@@ -38,15 +38,20 @@ Open Scope Z_scope.
     types and the functions that coerce a word to a target class or
     read its raw address. *)
 
-(** A capability names an object by its [[identity]]. The model currently
-    uses the object's base address as its identity. *)
-#[projections(primitive)] Record oid := Oid { addr : Z }.
+(** An object's [[identity]] pairs its base address with a generation.
+    Integer comparisons see the address. A capability comparison also
+    checks that the two pointers refer to the same allocation. *)
+#[projections(primitive)] Record oid := Oid { addr : Z; generation : nat }.
 
 (** Two capabilities can name the same object even if their access rights differ. *)
-Definition oid_eqb (i j : oid) : bool := Z.eqb (addr i) (addr j).
+Definition oid_eqb (i j : oid) : bool :=
+  Z.eqb (addr i) (addr j) && Nat.eqb (generation i) (generation j).
 
 Lemma oid_eqb_eq i j : oid_eqb i j = true <-> i = j.
-Proof. destruct i,j. unfold oid_eqb. rewrite Z.eqb_eq. simpl. intuition congruence. Qed.
+Proof.
+  destruct i,j. unfold oid_eqb. rewrite andb_true_iff, Z.eqb_eq, Nat.eqb_eq.
+  simpl. intuition congruence.
+Qed.
 
 Lemma oid_eqb_neq i j : oid_eqb i j = false <-> i <> j.
 Proof. rewrite <- not_true_iff_false, oid_eqb_eq. reflexivity. Qed.
@@ -54,18 +59,17 @@ Proof. rewrite <- not_true_iff_false, oid_eqb_eq. reflexivity. Qed.
 Lemma oid_eqb_refl i : oid_eqb i i = true.
 Proof. apply oid_eqb_eq. reflexivity. Qed.
 
-(** A global object takes its identity from the address assigned at startup. *)
-Definition global_id (base : Z) : oid := Oid base.
+(** Each global object starts at generation zero at its assigned address. *)
+Definition global_id (base : Z) : oid := Oid base O.
 
 (** A [cap] is the [[capability]] that a pointer carries beside its
     integer address to identify which memory object, if any, the pointer
-    may access. An object capability records only the object's
-    [[identity]]—the base address of its [[region]]—and leaves the
-    object's current bounds in memory rather than in the pointer itself. *)
+    may access. An object capability records the object's [[identity]].
+    Its [[region]] in memory holds the current bounds. *)
 Inductive cap : Type :=
 | CNone (* a null or forged pointer with no target object *)
-| Obj (base : oid) (* a writable object identified by its base address *)
-| Ro (base : oid) (* a read-only object identified by its base address *)
+| Obj (base : oid) (* a writable object *)
+| Ro (base : oid) (* a read-only object *)
 | Fn (f : name) (* a function defined in the current module *)
 | External (n : name). (* a symbol defined outside the current module *)
 

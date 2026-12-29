@@ -48,14 +48,14 @@ Qed.
 
 Definition cursor_world :=
   World cursor_machine (byte_heap (fun _ => 0)) (fun _ => false)
-    (fun r => match r with RCX => Obj (global_id 8192) | _ => CNone end).
+    (fun r => match r with RCX => Obj (Oid 8192 O) | _ => CNone end).
 
 Local Lemma one_object base obj :
   object_region base (m_regions (objects cursor_world)) = Some obj ->
-  base = global_id 8192 /\ obj = mkRegion (global_id 8192) 8208 Heap Live.
+  base = Oid 8192 O /\ obj = mkRegion (Oid 8192 O) 8208 Heap Live.
 Proof.
   cbn [cursor_world objects byte_heap m_regions object_region r_id].
-  destruct (oid_eqb (global_id 8192) base) eqn:Here; [|discriminate].
+  destruct (oid_eqb (Oid 8192 O) base) eqn:Here; [|discriminate].
   apply oid_eqb_eq in Here. intro H. now injection H as <-.
 Qed.
 
@@ -78,8 +78,8 @@ Proof.
   - intros base obj Here. destruct (one_object _ _ Here) as [-> ->]. vm_compute. discriminate.
   - intros base obj Here. destruct (one_object _ _ Here) as [-> ->].
     constructor; vm_compute; try split; try reflexivity; discriminate.
-  - intros r [<-|[]]. exact (RegionRoot (objects cursor_world) (read_only cursor_world) (global_id 8192)
-      (mkRegion (global_id 8192) 8208 Heap Live) eq_refl).
+  - intros r [<-|[]]. exact (RegionRoot (objects cursor_world) (read_only cursor_world) (Oid 8192 O)
+      (mkRegion (Oid 8192 O) 8208 Heap Live) eq_refl).
 Qed.
 
 (** ## The observed byte

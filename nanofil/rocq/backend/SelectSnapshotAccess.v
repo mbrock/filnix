@@ -52,7 +52,7 @@ Proof.
       unfold shadow_on in Slot; cbn [addr new_id] in Slot, NZ |-* . rewrite (proj2 (Z.eqb_neq _ _) NZ) in Slot. cbn zeta in Slot.
       replace (8*Z.of_nat i) with (b+8*Z.of_nat i-b) by lia.
       destruct Slot as (Start & Stop & Map & _). split; [lia|]. split; [exact Map|].
-      intros u B M. exact (shadow_owned _ _ _ _ _ _ _ _ (new_id m b) _ _ _ _ _ u Held Authority (Z.le_refl _) Pass NZ B M).
+      intros u B M. exact (shadow_owned _ _ _ _ _ _ _ _ (new_id m b) _ _ _ _ _ u Held Authority ltac:(now rewrite Flag) (Z.le_refl _) Pass NZ B M).
 Qed.
 
 (** Each stack write leaves the [[snapshot]] and its [[aux]] array

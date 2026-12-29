@@ -77,7 +77,7 @@ Defined.
 Definition listing := Eval vm_compute in
   match force_pieces (module_code_allocated pointer_branch) with
   | Some out => output_lines out | None => [] end.
-Definition obj := mkRegion (global_id 64) 72 Heap Live.
+Definition obj := mkRegion (Oid 64 O) 72 Heap Live.
 (** The getter example below also installs a fast address and a signature.
     The plain argument example leaves those words and the table empty. *)
 Section Image.
@@ -91,7 +91,7 @@ Definition state_for := mkMachine (fun r => match r with RDX | RCX => 4096 | _ =
 Definition arg := WPtr (mkPtr 4096 (Fn target)).
 Definition call_for := mkFunctionCall (symbol spec) fn [arg] ArenaEntry.m state_for.
 Definition fixed x := 32 <= x < 36 \/ 56 <= x < 64 \/ 4080 <= x < 4120.
-Definition history_for v m := (forall b r, object_region b (m_regions m) = Some r -> b = global_id 64 /\ r = obj) /\
+Definition history_for v m := (forall b r, object_region b (m_regions m) = Some r -> b = Oid 64 O /\ r = obj) /\
   forall x, fixed x -> bytes v x = image_for x /\ mapped v x = true.
 Definition barrier := "filc_store_barrier_for_lower_slow".
 Definition model_for := SelectRuntime.World (fun n _ => n = poll_helper \/ n = barrier) (fun _ _ _ => True)
@@ -269,11 +269,11 @@ Proof.
     unfold write_at. rewrite write_bytes_outside by (unfold fixed in Fix; lia). exact (Keep x Fix).
   - intros v t m K ro arrays b r a p lw [Region Keep] Heap Kb Found _ [Lo [Hi _]] _ _ _ _ _ Map Write.
     destruct (Region _ _ Found) as [-> ->]. change (64 <= a) in Lo. change (a+8 <= 72) in Hi.
-    assert (Aux : arrays (global_id 64) = 96).
-    { rewrite <- (proj2 (array_on _ _ _ _ _ Heap _ _ Kb Found)). unfold aux_address. cbv [Values.addr global_id].
+    assert (Aux : arrays (Oid 64 O) = 96).
+    { rewrite <- (proj2 (array_on _ _ _ _ _ Heap _ _ Kb Found)). unfold aux_address. cbv [Values.addr].
       rewrite (read_at_agree S64 _ image (64-8)); [reflexivity|].
       intros i Range. apply Keep. change (0 <= i < 8) in Range. unfold fixed. lia. }
-    split; [|reflexivity]. split; [exact Region|]. intros x Fix. rewrite Write,Map,Aux. cbv [Values.addr global_id].
+    split; [|reflexivity]. split; [exact Region|]. intros x Fix. rewrite Write,Map,Aux. cbv [Values.addr].
     unfold write_at. rewrite !write_bytes_outside by (change (Z.of_nat (size_bytes S64)) with 8; unfold fixed in Fix; lia).
     exact (Keep x Fix).
   - apply sample_inline; reflexivity.

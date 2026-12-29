@@ -65,7 +65,7 @@ Definition checked_visit v :=
   fr_fn (c_frame check) = checked_repeat /\ fr_doomed (c_frame check) = None /\
   fr_at (c_frame check) = Exec (TAtom "body") repeat_body repeat_jump /\
   lookup (TAtom "p") (fr_env (c_frame check)) = Some (half_pointer 8192) /\
-  access_res (c_mem check) 8192 (Obj (global_id 8192)) 8 Write 1 = Some ok /\
+  access_res (c_mem check) 8192 (Obj (Oid 8192 O)) 8 Write 1 = Some ok /\
   step repeat_ge check = Next raw /\
   fr_at (c_frame raw) = Exec (TAtom "body") [repeat_store;repeat_sub;repeat_cmp] repeat_jump /\
   value_x repeat_ge (fr_env (c_frame raw)) A (Tmp (TAtom "chk0")) = Some (half_pointer 8192) /\
@@ -121,7 +121,7 @@ Qed.
 Definition body_ready e m x :=
   lookup (TAtom "p") e = Some (half_pointer 8192) /\
   lookup (TAtom "i") e = Some (WInt x) /\
-  access_res m 8192 (Obj (global_id 8192)) 8 Write 1 = Some ok.
+  access_res m 8192 (Obj (Oid 8192 O)) 8 Write 1 = Some ok.
 
 Local Lemma value_count e x :
   lookup (TAtom "i") e = Some (WInt x) -> 0 <= x < size_modulus S64 ->

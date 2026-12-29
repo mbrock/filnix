@@ -84,12 +84,14 @@ Proof.
         assert (N : guard_lines (rc_cx rc) side 8 Read 8 <> []) by (destruct side as [[]|]; discriminate).
         destruct (guard_lines (rc_cx rc) side 8 Read 8); [contradiction|cbn [length]; lia]. } lia. }
     destruct (Amd64NativeReuseSetup.placed_split _ _ reads (rflight_store rc d) Placed) as [ReadAt WriteAt].
-    destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ (retained_heap _ _ _ _ _ _ _ _ H) Root ltac:(lia) Pass) as (id & obj & EqId & _). change (get_reg S64 RCX s = base) in Base. rewrite EqId in Root,Base.
+    destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ (retained_heap _ _ _ _ _ _ _ _ H) Root ltac:(lia) Pass)
+      as (id & obj & EqId & _ & _ & _ & _ & Identity).
+    change (get_reg S64 RCX s = base) in Base. rewrite EqId in Root,Base.
     refine (pointer_read_segment a hs ge lo cut rep c l i s u (rc_cx rc) b index w md K ro arrays id cap p v
-      (raw_address v amount) Labels ReadAt _ H Root Bytes Map Addr Base Use Input Pass _).
+      (raw_address v amount) Labels ReadAt _ H Root Identity Bytes Map Addr Base Use Input Pass _).
     + change (forall h, (i < h < i + 17)%nat -> cut h = false). intros. apply Inside. lia.
     + intros t lw Same Data Word Lowered Source.
-      destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ H Root Pass Lowered Source) as (more & arr & Grow & Prior & State & New).
+      destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ H Root Identity Pass Lowered Source) as (more & arr & Grow & Prior & State & New).
       change (run (cut (i+17)%nat) l (i+17)%nat t). rewrite Inside by lia.
       refine (pointer_result_segment md a hs ge cut rep c entry f pl rc st last locals cs b ins trailing rest j m fuel
         u t (raw_address v amount) 0 (raw_address v amount) cap q d dest (i+17)%nat load_effects (or_introl eq_refl) Plan Ctx Home Wide Dest Member Unique Sep RootSlot

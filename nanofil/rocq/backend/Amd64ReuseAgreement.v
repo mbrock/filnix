@@ -27,7 +27,7 @@ Local Open Scope Z_scope.
 Definition object_byte a := (8192 <=? a) && (a <? 8208).
 Definition byte_heap (data : byte_map) :=
   mkMem (fun a => if object_byte a then data a else 0)
-    [mkRegion (global_id 8192) 8208 Heap Live] (fun _ => CNone).
+    [mkRegion (Oid 8192 O) 8208 Heap Live] (fun _ => CNone).
 
 Definition snapshot (b : byte_map) :=
   map (fun i => b (8192 + Z.of_nat i)) (seq 0 16).
@@ -296,8 +296,8 @@ Definition ir_stored data p :=
 Local Lemma ir_success data p :
   8192 <= p <= 8200 ->
   read_byte_ir data p = Some (Ret (WInt 18)) /\ ir_stored data p /\
-  access_res (byte_heap data) p (Obj (global_id 8192)) 8 Write 1 = Some ok /\
-  access_res (byte_written data p) (p+3) (Obj (global_id 8192)) 1 Read 1 = Some ok.
+  access_res (byte_heap data) p (Obj (Oid 8192 O)) 8 Write 1 = Some ok /\
+  access_res (byte_written data p) (p+3) (Obj (Oid 8192 O)) 1 Read 1 = Some ok.
 Proof.
   intro Range.
   assert (Cases : p = 8192 \/ p = 8193 \/ p = 8194 \/ p = 8195 \/ p = 8196 \/
@@ -309,10 +309,10 @@ Qed.
 Local Lemma ir_failure data p :
   0 <= p < size_modulus S64 -> p < 8192 \/ 8200 < p ->
   read_byte_ir data p = Some (Trap OutOfBounds) /\
-  access_res (byte_heap data) p (Obj (global_id 8192)) 8 Write 1 = Some (RTrap OutOfBounds).
+  access_res (byte_heap data) p (Obj (Oid 8192 O)) 8 Write 1 = Some (RTrap OutOfBounds).
 Proof.
   intros Word Outside.
-  assert (Deny : access_res (byte_heap data) p (Obj (global_id 8192)) 8 Write 1 =
+  assert (Deny : access_res (byte_heap data) p (Obj (Oid 8192 O)) 8 Write 1 =
     Some (RTrap OutOfBounds)).
   { change (Some (if (8192 <=? p) && (p + 8 <=? 8208) then aligned_res p 1
         else RTrap OutOfBounds) = Some (RTrap OutOfBounds)).
@@ -328,7 +328,7 @@ Proof.
   assert (Addr : raw_address p 0 = p).
   { unfold raw_address. rewrite Z.add_0_r. apply Z.mod_small. exact Word. }
   pose proof (test_step byte_ge cfg (TAtom "entry") [write_word] (b_jump write_block)
-    e (byte_heap data) (TAtom "p") (TAtom "chk0") (TAtom "chk0") None p (Obj (global_id 8192))
+    e (byte_heap data) (TAtom "p") (TAtom "chk0") (TAtom "chk0") None p (Obj (Oid 8192 O))
     8 Write 1 _ (conj eq_refl I) Addr eq_refl I Deny) as Rejected.
   change (Semantics.step byte_ge (at_code cfg (TAtom "entry") [word_check;write_word]
     (b_jump write_block) e (byte_heap data)) = Done (Trap OutOfBounds)) in Rejected.
@@ -352,8 +352,8 @@ Definition byte_agrees hs data p :=
       let accesses := byte_trace (byte_machine data p) trace in
       if (8192 <=? p) && (p + 8 <=? 8208) then
         byte_success data p why t accesses /\
-        access_res (byte_heap data) p (Obj (global_id 8192)) 8 Write 1 = Some ok /\
-        access_res (byte_written data p) (p+3) (Obj (global_id 8192)) 1 Read 1 = Some ok /\
+        access_res (byte_heap data) p (Obj (Oid 8192 O)) 8 Write 1 = Some ok /\
+        access_res (byte_written data p) (p+3) (Obj (Oid 8192 O)) 1 Read 1 = Some ok /\
         ir_stored data p /\
         read_byte_ir data p = Some (Ret (WInt (get_reg S64 RDX t)))
       else
@@ -361,7 +361,7 @@ Definition byte_agrees hs data p :=
         get_reg S64 RDI t = p /\ get_reg S64 RSI t = 8192 /\
         symbol_address byte_linkage (check_origin_label "read_byte" byte_kind) =
           Some (get_reg S64 RDX t) /\
-        access_res (byte_heap data) (get_reg S64 RDI t) (Obj (global_id (get_reg S64 RSI t))) 8 Write 1 =
+        access_res (byte_heap data) (get_reg S64 RDI t) (Obj (Oid (get_reg S64 RSI t) O)) 8 Write 1 =
           Some (RTrap OutOfBounds) /\
         read_byte_ir data p = Some (Trap OutOfBounds)
   | None => False

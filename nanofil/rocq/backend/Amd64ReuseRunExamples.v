@@ -48,7 +48,7 @@ Proof. vm_compute. auto. Qed.
     object. The first load reads zero and the store changes the
     final byte at 8207. The pointer remains in register R10. *)
 
-Definition first_word := mkPtr 8192 (Obj (global_id 8192)).
+Definition first_word := mkPtr 8192 (Obj (Oid 8192 O)).
 Definition first_env := [(TAtom "p",WPtr first_word)].
 Definition store_env :=
   put (TAtom "v") (WInt 0) (put (TAtom "q") (WPtr first_word) first_env).
@@ -58,8 +58,8 @@ Definition first_state := set_reg S64 R10 8192 ahead_state.
 Local Lemma memory_fits : Runtime.objects_fit (m_regions ahead_memory).
 Proof.
   intros base r Region. cbn [ahead_memory m_regions object_region r_id] in Region.
-  destruct (oid_eqb (global_id 8192) base) eqn:B; [|discriminate]. apply oid_eqb_eq in B. subst base.
-  injection Region as <-. cbn [r_end addr global_id]. lia.
+  destruct (oid_eqb (Oid 8192 O) base) eqn:B; [|discriminate]. apply oid_eqb_eq in B. subst base.
+  injection Region as <-. cbn [r_end addr]. lia.
 Qed.
 
 Lemma store_site ge :
@@ -118,11 +118,11 @@ Proof.
   intros Bytes Map Frame Address.
   destruct (store_source ge (store_site ge)) as [_ [Q [Evidence [_ [pr [rest Step]]]]]].
   unshelve refine (let Result := allocated_reused_store_correct no_helpers hs ahead_context (TAtom "entry") 1
-    _ pr rest ge store_frame (fun _ => False) s ahead_memory (TAtom "p") first_word (global_id 8192)
+    _ pr rest ge store_frame (fun _ => False) s ahead_memory (TAtom "p") first_word (Oid 8192 O)
     (TAtom "q") Wb 15 (Const 255) 255 W S8 Step eq_refl eq_refl Q Evidence memory_fits
     _ _ _ _ _ I eq_refl _ in _).
-  - exists false, (mkRegion (global_id 8192) 8208 Heap Live). split; [reflexivity|]. split; [reflexivity|].
-    split; [right; cbn [addr global_id]; lia|]. intros x Range. cbn [r_end addr global_id] in Range. split.
+  - exists false, (mkRegion (Oid 8192 O) 8208 Heap Live). split; [reflexivity|]. split; [reflexivity|].
+    split; [right; cbn [addr]; lia|]. intros x Range. cbn [r_end addr] in Range. split.
     + rewrite Map. cbn [mapped ahead_state]. apply orb_true_iff. right.
       rewrite andb_true_iff, Z.leb_le, Z.ltb_lt. lia.
     + rewrite Bytes. split; [reflexivity|]. cbn [m_bytes ahead_memory]. unfold ahead_bytes.

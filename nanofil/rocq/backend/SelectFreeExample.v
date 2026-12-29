@@ -253,15 +253,15 @@ Qed.
 
 (** Free leaves the bytes in place. A second pointer to the same
     object can no longer read them because the object now has size zero. *)
-Definition region end_ life := mkMem (fun _ => 42) [mkRegion (global_id 64) end_ Heap life] (fun _ => Obj (global_id 64)).
+Definition region end_ life := mkMem (fun _ => 42) [mkRegion (Oid 64 O) end_ Heap life] (fun _ => Obj (Oid 64 O)).
 Definition physical upper flags := mkMachine (fun _ => 64) (fun _ => false)
   (fun x => if x =? 48 then upper else if x =? 62 then flags
     else if (48 <=? x) && (x <? 64) then 0 else 42) (fun _ => true).
 
-Example release : free_res (WPtr (mkPtr 64 (Obj (global_id 64)))) (region 80 Live) = Some (ok,region 64 Freed) /\
+Example release : free_res (WPtr (mkPtr 64 (Obj (Oid 64 O)))) (region 80 Live) = Some (ok,region 64 Freed) /\
   writes (physical 80 0) (physical 64 4) 64 /\
-  free_res (WPtr (mkPtr 64 (Obj (global_id 64)))) (region 64 Freed) = Some (RTrap DoubleFree,region 64 Freed) /\
-  free_res (WPtr (mkPtr 65 (Obj (global_id 64)))) (region 80 Live) = Some (RTrap InvalidFree,region 80 Live) /\
+  free_res (WPtr (mkPtr 64 (Obj (Oid 64 O)))) (region 64 Freed) = Some (RTrap DoubleFree,region 64 Freed) /\
+  free_res (WPtr (mkPtr 65 (Obj (Oid 64 O)))) (region 80 Live) = Some (RTrap InvalidFree,region 80 Live) /\
   access_res (region 64 Freed) 64 (aux_at (region 64 Freed) 64) 1 Read 1 = Some (RTrap OutOfBounds).
 Proof.
   split; [reflexivity|]. split; [|repeat split]. split; [intros; vm_compute; easy|].
@@ -270,17 +270,17 @@ Proof.
 Qed.
 
 Definition redirected := set_reg S64 RDX 64 (set_reg S64 RCX 2064 s).
-Example diagnostic : stops_at (region 64 Freed) redirected (mkPtr 64 (Obj (global_id 64))) (FailedFreeGlobal 2064) /\
+Example diagnostic : stops_at (region 64 Freed) redirected (mkPtr 64 (Obj (Oid 64 O))) (FailedFreeGlobal 2064) /\
   ~ runtime_trap (region 80 Live) redirected (FailedFreeGlobal 2064) DoubleFree /\
-  stops_at (region 64 Freed) (set_reg S64 RDX 65 redirected) (mkPtr 65 (Obj (global_id 64))) (FailedFreeGlobal 2064).
+  stops_at (region 64 Freed) (set_reg S64 RDX 65 redirected) (mkPtr 65 (Obj (Oid 64 O))) (FailedFreeGlobal 2064).
 Proof.
   split; [|split].
   - right. exists DoubleFree. split; [reflexivity|]. right. repeat split; try (vm_compute; easy).
-    exists (global_id 64). now split.
+    exists (Oid 64 O). now split.
   - intros (_ & _ & _ & _ & base & Bad & _). cbn [region m_regions object_region r_id] in Bad.
-    destruct (oid_eqb (global_id 64) base); discriminate.
+    destruct (oid_eqb (Oid 64 O) base); discriminate.
   - right. exists InvalidFree. split; [reflexivity|]. right. repeat split; try (vm_compute; easy).
-    exists (global_id 64). now split.
+    exists (Oid 64 O). now split.
 Qed.
 
 From Backend Require SelectFamilies SelectDriver SelectImport.

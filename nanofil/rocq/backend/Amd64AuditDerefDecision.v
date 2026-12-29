@@ -29,13 +29,16 @@ Local Open Scope Z_scope.
     grants no access through the loaded pointer. *)
 
 Definition target_cap form :=
-  match form with Unboxed | Boxed => Obj (global_id 12288) | NoArray | Cleared => CNone end.
+  match form with Unboxed | Boxed => Obj (Oid 12288 O) | NoArray | Cleared => CNone end.
 
 Lemma follow_root form dead c :
-  native_root (follow_objects dead) (fun b => oid_eqb b (global_id 8192)) (target_lower form) c ->
+  native_root (follow_objects dead) (fun b => oid_eqb b (Oid 8192 O)) (target_lower form) c ->
   c = target_cap form.
 Proof.
-  intro Root. inversion Root as [|[d] reg F]; subst; destruct form; cbn [target_lower target_cap addr] in *; try discriminate; subst; first [reflexivity|discriminate F].
+  intro Root. inversion Root as [|d reg F]; subst.
+  - destruct form; first [reflexivity|discriminate].
+  - destruct (follow_regions _ _ _ F) as [[E _]|[E _]]; subst d;
+      destruct form; first [reflexivity|discriminate].
 Qed.
 
 Definition target_accepts form dead x :=

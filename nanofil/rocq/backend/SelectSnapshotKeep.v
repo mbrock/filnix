@@ -50,7 +50,7 @@ Proof.
       destruct (table (new_id m b) =? 0) eqn:Zero.
       - rewrite Slot. split; [left; left; split; [constructor|now left]|now left].
       - destruct Slot as (_ & _ & _ & _ & L). split; [exact L|right; split; [now apply Z.eqb_neq|reflexivity]]. }
-    destruct (retain_read w md c l v mid ro table (new_id m b) _ _ _ Held Authority Pass (proj1 Read) (proj2 Read))
+    destruct (retain_read w md c l v mid ro table (new_id m b) _ _ _ Held Authority ltac:(now rewrite Flag) Pass (proj1 Read) (proj2 Read))
       as (more & arr & Grow & _ & Next & Last).
     exists more,arr. split; [auto|]. split; [exact Next|]. intros i I.
     destruct (Nat.eq_dec i n) as [->|Ne]; [exact Last|].

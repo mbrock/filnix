@@ -189,10 +189,10 @@ Qed.
     lies above its end. Freeing it would move the end past the address
     limit, so we check the order of the bounds before release. *)
 Example inverted_region : let b := 2^48 + 1 in
-  objects_fit [mkRegion (global_id b) 0 Heap Live] /\ ~ objects_fit [mkRegion (global_id b) b Heap Freed].
+  objects_fit [mkRegion (Oid b O) 0 Heap Live] /\ ~ objects_fit [mkRegion (Oid b O) b Heap Freed].
 Proof.
   intros b. split.
-  - intros a r. cbn [object_region r_id]. destruct (oid_eqb (global_id b) a) eqn:B; [|discriminate].
-    apply oid_eqb_eq in B. subst a. intros [= <-]. cbn [r_end addr global_id]. unfold b. lia.
-  - intro Fit. specialize (Fit (global_id b) (mkRegion (global_id b) b Heap Freed) eq_refl). unfold b in Fit. cbn [r_end] in Fit. lia.
+  - intros a r. cbn [object_region r_id]. destruct (oid_eqb (Oid b O) a) eqn:B; [|discriminate].
+    apply oid_eqb_eq in B. subst a. intros [= <-]. cbn [r_end addr]. unfold b. lia.
+  - intro Fit. specialize (Fit (Oid b O) (mkRegion (Oid b O) b Heap Freed) eq_refl). unfold b in Fit. cbn [r_end] in Fit. lia.
 Qed.

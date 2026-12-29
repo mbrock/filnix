@@ -51,7 +51,7 @@ Definition pointer_machine (split : bool) p :=
 
 Definition pointer_world split p :=
   World (pointer_machine split p) half_memory writable_objects
-    (fun r => if gpr_eqb r (root_for split) then Obj (global_id 8192) else CNone).
+    (fun r => if gpr_eqb r (root_for split) then Obj (Oid 8192 O) else CNone).
 
 Definition pointer_linkage := mkLinkage (fun _ => Some 49152) (fun _ _ => None) no_stops.
 Definition pointer_flags : nat -> nat -> havoc := fun _ _ _ => false.
@@ -82,9 +82,9 @@ Proof.
   - rewrite TP. vm_compute. discriminate.
   - rewrite SP,TP. right. lia.
   - intros b reg Region. destruct (example_region _ _ Region) as [-> ->].
-    rewrite SP. right. cbn [addr global_id]; lia.
+    rewrite SP. right. cbn [addr]; lia.
   - intros b reg Region. destruct (example_region _ _ Region) as [-> ->].
-    rewrite TP. right. cbn [addr global_id]; lia.
+    rewrite TP. right. cbn [addr]; lia.
   - intros b reg d obj Region Other Apart.
     destruct (example_region _ _ Region) as [-> ->].
     destruct (example_region _ _ Other) as [-> ->]. contradiction.
@@ -92,7 +92,7 @@ Proof.
     vm_compute. discriminate.
   - intros b reg Region. destruct (example_region _ _ Region) as [-> ->].
     constructor; try reflexivity.
-    + cbn [addr global_id]; lia.
+    + cbn [addr]; lia.
     + now destruct split.
     + now destruct split.
     + discriminate.
@@ -108,8 +108,8 @@ Proof.
   { destruct split,r; cbn [slots_for split_pair full_pair named_slot nth_error] in Name;
       try discriminate; injection Name as <-; now split. }
   destruct Pair as [-> ->]. rewrite (proj1 (proj2 (actual_arguments split p))).
-  destruct split; exact (RegionRoot half_memory writable_objects (global_id 8192)
-    (mkRegion (global_id 8192) 8208 Heap Live) eq_refl).
+  destruct split; exact (RegionRoot half_memory writable_objects (Oid 8192 O)
+    (mkRegion (Oid 8192 O) 8208 Heap Live) eq_refl).
 Qed.
 
 Lemma pointer_caller_layout split p :
@@ -156,7 +156,7 @@ Proof.
   intro Seen. destruct (stack_word_authorized split need _ _ _ _ _
     (pointer_caller_layout split p) (pointer_caller_contract split p) Seen)
     as (obj & EqId & Region & Begin & End & _).
-  destruct (example_region _ _ Region) as [Base ->]. rewrite Base in EqId. cbn [addr global_id] in EqId.
+  destruct (example_region _ _ Region) as [Base ->]. rewrite Base in EqId. cbn [addr] in EqId.
   cbn [r_end] in End. lia.
 Qed.
 

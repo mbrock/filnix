@@ -21,13 +21,13 @@ Definition arena := World (valid_call model) (borrows model)
 Example nonempty : stack_space arena first /\ overflow_backed arena first /\
   represents_memory arena state memory /\ stack_end first = 131416 /\
   (forall x, 131408 <= x < 131416 -> lent first x /\ mapped state x = true) /\
-  object_region (global_id 64) (m_regions memory) = Some obj /\
+  object_region (Oid 64 O) (m_regions memory) = Some obj /\
   heap_on (fun _ => True) memory (fun _ => false) (fun _ => 0) state.
 Proof.
   split.
   - intros v m [[_ [Regions [_ [Zero _]]]] _] K ro arr Heap x X.
     assert (Only : forall b r, K b -> object_region b (m_regions m) = Some r ->
-      b = global_id 64 /\ r = obj /\ arr b = 0).
+      b = Oid 64 O /\ r = obj /\ arr b = 0).
     { intros b r B Found. pose proof (proj2 (array_on _ _ _ _ _ Heap _ _ B Found)) as Eq.
       rewrite Regions in Found. destruct (SelectPublication.only _ _ Found) as [-> ->].
       split; [reflexivity|]. split; [reflexivity|]. now rewrite <- Eq. }
@@ -38,7 +38,7 @@ Proof.
   - split; [intros v m [_ Map] x X; exact (Map x X)|]. split.
     + split; [|intros; reflexivity]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
       split; [reflexivity|]. intros x X. destruct published_hit as (_ & _ & _ & _ & H).
-      exact (proj1 (payload_on _ _ _ _ _ H (global_id 64) obj I eq_refl x X)).
+      exact (proj1 (payload_on _ _ _ _ _ H (Oid 64 O) obj I eq_refl x X)).
     + split; [reflexivity|]. split.
       * intros x X. split; [left; change (98304 <= x < 131416); lia|reflexivity].
       * split; [reflexivity|]. exact (proj2 (proj2 (proj2 (proj2 published_hit)))).
@@ -52,7 +52,7 @@ From Backend Require Import Gimso SelectLocalPath SelectLocalWitness.
 Definition during := allocated (allocated ArenaEntry.m (heap_req 8 16) 64) (local_req 8) 16.
 
 Example local_at_poll : stack_space arena_world c /\ overflow_backed arena_world c /\
-  object_region (global_id 16) (m_regions during) = Some (mkRegion (global_id 16) 24 Stack Live) /\
+  object_region (Oid 16 O) (m_regions during) = Some (mkRegion (Oid 16 O) 24 Stack Live) /\
   exists v, amd64_reaches link c 39 v /\ represents_memory arena_world v during /\
     heap_on (fun id => slot_base (Values.addr id)) during (fun _ => false) (fun _ => 0) v.
 Proof.
@@ -81,10 +81,10 @@ Proof.
         - intros x X. apply forallb_forall with (x:=Z.to_nat x) in Bytes; [|apply in_seq; lia].
           rewrite Z2Nat.id, Bool.andb_true_iff, Z.eqb_eq in Bytes by lia.
           change (bytes v x = arena_byte x + 0 /\ mapped v x = true). now rewrite Z.add_0_r.
-        - intros b r. change (m_regions during) with ([mkRegion (global_id 16) 24 Stack Live;slot_object 64]).
-          cbn [object_region slot_object r_id]. destruct (oid_eqb (global_id 16) b) eqn:B.
-          + apply oid_eqb_eq in B; subst b. intro E. injection E as <-. left. cbn [r_end Values.addr global_id]. lia.
-          + destruct (oid_eqb (Oid 64) b) eqn:C; [apply oid_eqb_eq in C|discriminate]. intro E. injection E as <-.
-            subst b. right. split; [now left|]. rewrite Cursor. split; [cbn [Values.addr global_id]; lia|reflexivity]. }
+        - intros b r. change (m_regions during) with ([mkRegion (Oid 16 O) 24 Stack Live;slot_object 64]).
+          cbn [object_region slot_object r_id]. destruct (oid_eqb (Oid 16 O) b) eqn:B.
+          + apply oid_eqb_eq in B; subst b. intro E. injection E as <-. left. cbn [r_end Values.addr]. lia.
+          + destruct (oid_eqb (Oid 64 O) b) eqn:C; [apply oid_eqb_eq in C|discriminate]. intro E. injection E as <-.
+            subst b. right. split; [now left|]. rewrite Cursor. split; [cbn [Values.addr]; lia|reflexivity]. }
       split; [exact Hist|]. apply arena_heap; [exact Hist|]. auto.
 Qed.

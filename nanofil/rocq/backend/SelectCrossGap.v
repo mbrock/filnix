@@ -19,8 +19,8 @@ Proof.
     apply (proj1 valid_stack). change (131312 <= 131400 < 131408). lia.
 Qed.
 
-Definition addresses_after := mkMem (fun _ => 0) [mkRegion (global_id 131408) 131416 Heap Live] (fun _ => CNone).
-Definition keep_after b := b = global_id 131408.
+Definition addresses_after := mkMem (fun _ => 0) [mkRegion (Oid 131408 O) 131416 Heap Live] (fun _ => CNone).
+Definition keep_after b := b = Oid 131408 O.
 Definition no_aux (_ : oid) := 0.
 
 (** Suppose an allocator places eight bytes just above the caller's
@@ -33,11 +33,11 @@ Example header_overlap : separated saved_bytes keep_after addresses_after no_aux
 Proof.
   split.
   { intros x X b obj -> E. change (131312 <= x < 131408) in X.
-    split; [left; cbv [Values.addr global_id]; lia|intros [Bad _]; now apply Bad]. }
+    split; [left; cbv [Values.addr]; lia|intros [Bad _]; now apply Bad]. }
   split.
-  - intros x Word b obj -> E. change (Some (mkRegion (global_id 131408) 131416 Heap Live) = Some obj) in E.
+  - intros x Word b obj -> E. change (Some (mkRegion (Oid 131408 O) 131416 Heap Live) = Some obj) in E.
     injection E as Eq. subst obj. split; [|intros [Bad _]; now apply Bad].
-    left. cbv [Values.addr global_id]. destruct Word as [R|M|(p & o & Path & Low & At)|n g flag Data X|g Pending X|u b r a lw Change K O P NZ Read Lost X].
+    left. cbv [Values.addr]. destruct Word as [R|M|(p & o & Path & Low & At)|n g flag Data X|g Pending X|u b r a lw Change K O P NZ Read Lost X].
     + change (98304 <= x < 131312 \/ 128 <= x < 152 \/ 256 <= x < 768) in R. lia.
     + pose proof (fixed_addresses x (or_intror M)) as Fixed.
       assert (All : forallb (fun y => y <? 131392) fixed_bytes = true) by (vm_compute; reflexivity).
@@ -50,6 +50,6 @@ Proof.
     + contradiction.
     + contradiction NZ. reflexivity.
   - intro A. specialize (A 131400 (protect_reserved shared input keep_after addresses_after no_aux start 131400 ltac:(left; change (98304 <= 131400 < 131408); lia))
-      (global_id 131408) (mkRegion (global_id 131408) 131416 Heap Live) eq_refl eq_refl).
+      (Oid 131408 O) (mkRegion (Oid 131408 O) 131416 Heap Live) eq_refl eq_refl).
     destruct A as [Bad _]. change (131400 < 131392 \/ 131416 <= 131400) in Bad. lia.
 Qed.

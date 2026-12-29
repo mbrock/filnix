@@ -32,14 +32,14 @@ Definition successor_read :=
   Let (TAtom "d") P (RawLoadPointer 8 load_effects) [Tmp (TAtom "q")].
 Definition next_block :=
   mkBlock (TAtom "next") [] [successor_read] (JRet (Tmp (TAtom "d"))).
-Definition successor_ptr := mkPtr 8192 (Obj (global_id 8192)).
+Definition successor_ptr := mkPtr 8192 (Obj (Oid 8192 O)).
 Definition successor_arg := WPtr successor_ptr.
-Definition successor_result := WPtr (mkPtr 28680 (Obj (global_id 28672))).
+Definition successor_result := WPtr (mkPtr 28680 (Obj (Oid 28672 O))).
 Definition successor_data (a : Z) :=
   if a =? 8200 then 8 else if a =? 8201 then 112 else 0.
 Definition successor_memory :=
-  mkMem successor_data [mkRegion (global_id 8192) 8208 Heap Live; mkRegion (global_id 28672) 28688 Heap Live]
-    (fun a => if a =? 8200 then Obj (global_id 28672) else CNone).
+  mkMem successor_data [mkRegion (Oid 8192 O) 8208 Heap Live; mkRegion (Oid 28672 O) 28688 Heap Live]
+    (fun a => if a =? 8200 then Obj (Oid 28672 O) else CNone).
 Definition successor_input := [(TAtom "p",successor_arg)].
 Definition successor_env :=
   put (TAtom "v") (WInt 0) (put (TAtom "q") successor_arg successor_input).
@@ -57,11 +57,11 @@ Local Lemma ready_memory : InterpRuntime.ready 32768 successor_memory.
 Proof.
   split; [unfold InterpRuntime.address_end; lia|]. split.
   - intros base r Region. cbn [successor_memory m_regions object_region r_id] in Region.
-    destruct (oid_eqb (global_id 8192) base) eqn:B;
-      [|destruct (oid_eqb (global_id 28672) base) eqn:C; [|discriminate]].
-    + apply oid_eqb_eq in B. subst base. injection Region as <-. cbn [r_end r_life addr global_id]. split; [lia|].
+    destruct (oid_eqb (Oid 8192 O) base) eqn:B;
+      [|destruct (oid_eqb (Oid 28672 O) base) eqn:C; [|discriminate]].
+    + apply oid_eqb_eq in B. subst base. injection Region as <-. cbn [r_end r_life addr]. split; [lia|].
       split; [lia|discriminate].
-    + apply oid_eqb_eq in C. subst base. injection Region as <-. cbn [r_end r_life addr global_id]. split; [lia|].
+    + apply oid_eqb_eq in C. subst base. injection Region as <-. cbn [r_end r_life addr]. split; [lia|].
       split; [lia|discriminate].
   - intros a Above. cbn [m_bytes m_aux successor_memory]. unfold successor_data.
     destruct (a =? 8200) eqn:B; [apply Z.eqb_eq in B; lia|].
@@ -193,7 +193,7 @@ Local Lemma successor_inputs s :
   bytes s = successor_bytes -> mapped s = successor_map ->
   regs s RBP = 4096 -> regs s R10 = 8192 ->
   let cx := rc_cx successor_context in
-  payload cx s successor_memory 8192 (mkRegion (global_id 8192) 8208 Heap Live) /\
+  payload cx s successor_memory 8192 (mkRegion (Oid 8192 O) 8208 Heap Live) /\
   frame_encodable cx /\ frame_placed cx s /\
   allocated_pointer successor_context s (TAtom "p") 8192 8192.
 Proof.
@@ -227,12 +227,12 @@ Proof.
   unshelve refine (let Pair := allocated_load_pair successor_ge successor_start (TAtom "entry")
     [] (JGoto (To (TAtom "next"))) successor_input successor_memory (TAtom "p") (TAtom "q")
     (TAtom "q") None (TAtom "v") no_helpers hs successor_context 0 successor_state
-    8192 8192 (Obj (global_id 8192)) (fun _ => False) (PmReg HR11) LdL L S64 16 Read 8
+    8192 8192 (Obj (Oid 8192 O)) (fun _ => False) (PmReg HR11) LdL L S64 16 Read 8
     eq_refl _ _ eq_refl (conj eq_refl I) successor_layout Enc Frame Addr _ _ in _).
   - unfold supported_check. lia.
   - cbn. lia.
-  - apply (ObjectOperand _ _ _ _ _ (global_id 8192) (mkRegion (global_id 8192) 8208 Heap Live) false).
-    + constructor; try reflexivity; try discriminate; cbn [addr global_id]; lia.
+  - apply (ObjectOperand _ _ _ _ _ (Oid 8192 O) (mkRegion (Oid 8192 O) 8208 Heap Live) false).
+    + constructor; try reflexivity; try discriminate; cbn [addr]; lia.
     + reflexivity.
     + exact Data.
     + exact I.
@@ -262,12 +262,12 @@ Proof.
   destruct second_source as [_ [Q [Evidence [_ [pr [rest Step]]]]]].
   unshelve refine (let Result := allocated_reused_pointer_load_correct no_helpers hs
     successor_context (TAtom "next") 0 _ pr rest successor_ge pending_read s successor_memory
-    (TAtom "p") successor_ptr (global_id 8192) (TAtom "q") (TAtom "d") 8 (PmReg HR10) 24 (fun _ => 0)
+    (TAtom "p") successor_ptr (Oid 8192 O) (TAtom "q") (TAtom "d") 8 (PmReg HR10) 24 (fun _ => 0)
     Step Q Evidence (proj1 (proj2 second_block_site)) _ successor_layout Enc Placed _ Addr _ _ in _).
-  - exists false, (mkRegion (global_id 8192) 8208 Heap Live). split; [reflexivity|]. split; [reflexivity|].
+  - exists false, (mkRegion (Oid 8192 O) 8208 Heap Live). split; [reflexivity|]. split; [reflexivity|].
     exact Data.
   - repeat split; discriminate.
-  - cbn [addr global_id]; lia.
+  - cbn [addr]; lia.
   - eapply shadow_kept with (s := successor_state); [exact Bytes|exact Map|].
     vm_compute. repeat split; try reflexivity; discriminate.
   - destruct Result as [IR [u [Run Out]]]. split; [exact IR|].

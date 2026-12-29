@@ -80,6 +80,7 @@ Theorem pointer_read_segment {OutsideStep : OpenIR.effect} {result : FileCall.ex
   unique_labels code = true -> placed_at code pc lines ->
   (forall j, (pc < j < pc + List.length lines)%nat -> cut j = false) ->
   retained_on w md c l u K ro arrays -> lower_on K m ro u (addr base) cap ->
+  cap = object_cap base (ro base) ->
   bytes s = bytes u -> mapped s = mapped u -> get_reg S64 RAX s = x -> get_reg S64 RCX s = addr base ->
   In p (next_uses (lf_at lf)) -> lookup p (view (lo_place lo (lf_fn lf)) (lf_store lf)) = Some (WPtr (mkPtr raw cap)) ->
   access_res m x cap 8 Read 8 = Some ok ->
@@ -88,14 +89,14 @@ Theorem pointer_read_segment {OutsideStep : OpenIR.effect} {result : FileCall.ex
     (aux_at m x = CNone \/ arrays base <> 0 /\ read_at S64 (bytes u) (arrays base + (x-addr base)) = lw) ->
     run (cut (pc + List.length lines)%nat) l (pc + List.length lines)%nat t) -> run false l pc s.
 Proof.
-  intros run lf m lines Unique Here Open State Root Bytes Map A C Use Value Pass Done.
+  intros run lf m lines Unique Here Open State Root Identity Bytes Map A C Use Value Pass Done.
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
   destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ Heap Root ltac:(lia) Pass)
     as (id & obj & SameId & Live & Found & Low & High & Cap).
-  assert (id = base) by (destruct id,base; cbn in SameId; congruence). subst id.
+  assert (id = base) by exact (cap_identity _ _ _ _ (eq_trans (eq_sym Cap) Identity)). subst id.
   pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap base obj Live Found)) as Range.
   pose proof (proj2 (array_on _ _ _ _ _ Heap base obj Live Found)) as Eq.
-  destruct (retained_shadow _ _ _ _ _ _ _ _ 8 _ Heap Root ltac:(lia) Pass) as (lw & Shadow & Lower & Direct).
+  destruct (retained_shadow _ _ _ _ _ _ _ _ 8 _ Heap Root Identity ltac:(lia) Pass) as (lw & Shadow & Lower & Direct).
   destruct (payload_read _ _ _ _ _ _ _ _ 8 _ _ S64 _ _ _ _ Heap Root Use Value ltac:(cbn; lia) Pass)
     as (Through & Access & Data).
   change (List.length lines) with 17%nat in Open,Done.
@@ -107,7 +108,7 @@ Proof.
   - rewrite Bytes,Eq. destruct Direct as [Null|(_ & Word & Even)]; [contradiction|auto].
   - intros t B M. eapply (original_header _ _ _ _ _ _ _ _ base cap t _ _ obj State Root Found Cap);
       [congruence|congruence|lia|lia].
-  - rewrite Bytes,Eq. intros t NZ B M. eapply (shadow_owned _ _ _ _ _ _ _ _ _ _ _ 8 _ _ t State Root);
+  - rewrite Bytes,Eq. intros t NZ B M. eapply (shadow_owned _ _ _ _ _ _ _ _ _ _ _ 8 _ _ t State Root Identity);
       [lia|exact Pass|exact NZ|congruence|congruence].
   - intros v Keep I. change (List.length (pointer_load_effect cx b index AuxRead ++
       pointer_load_effect cx b index LowerResolve)) with 15%nat in Tail |- *.

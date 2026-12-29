@@ -180,16 +180,19 @@ Proof.
     ltac:(intros; discriminate)).
 Qed.
 
+(** Two objects can have the same address if the allocator reuses it
+    after a free. The caller's [[capability]] tells us which object the
+    caller tried to access. The address alone cannot tell us that. *)
 Corollary no_freed_attempt apart entry code site rt hs s m c id reg k pc v l :
   caller_safe apart entry code site ->
   user_mapping s -> caller_input apart s m c ->
-  addr id = get_reg S64 RCX s -> object_region id (m_regions m) = Some reg ->
+  (c = Obj id \/ c = Ro id) -> object_region id (m_regions m) = Some reg ->
   r_life reg = Freed ->
   nth_error code pc = Some l -> through_rax l = true ->
   ~ arrives rt hs entry code s k pc v.
 Proof.
-  intros Safe User Input Lower Region Dead Line Use At.
+  intros Safe User Input Cap Region Dead Line Use At.
   destruct (Safe rt hs s m c k pc v l User Input At Line Use)
     as (off & z & r & Site & [_ [_ (i & obj & ro & L & C & Found & LiveNow & _)]] & _).
-  destruct id, i. cbn in Lower, L. congruence.
+  unfold object_cap in C. destruct ro, Cap; congruence.
 Qed.

@@ -134,8 +134,8 @@ Qed.
 
 Definition back_address (inside : bool) := if inside then 8192 else 8184.
 Definition half_data a := if a =? 8192 then 37 else if a =? 8200 then 95 else 0.
-Definition half_memory := mkMem half_data [mkRegion (global_id 8192) 8208 Heap Live] (fun _ => CNone).
-Definition half_pointer a := WPtr (mkPtr a (Obj (global_id 8192))).
+Definition half_memory := mkMem half_data [mkRegion (Oid 8192 O) 8208 Heap Live] (fun _ => CNone).
+Definition half_pointer a := WPtr (mkPtr a (Obj (Oid 8192 O))).
 Definition half_input inside := [(TAtom "p",half_pointer (back_address inside))].
 Definition half_initial inside :=
   Semantics.mkFrame read_back (half_input inside) [] None (Enter (TAtom "entry") None).
@@ -155,8 +155,8 @@ Lemma half_memory_ready : InterpRuntime.ready 16384 half_memory.
 Proof.
   split; [unfold InterpRuntime.address_end; lia|]. split.
   - intros base r Region. cbn [half_memory m_regions object_region r_id] in Region.
-    destruct (oid_eqb (global_id 8192) base) eqn:B; [|discriminate].
-    apply oid_eqb_eq in B; subst base. injection Region as <-. cbn [r_end r_life addr global_id]. split; [lia|].
+    destruct (oid_eqb (Oid 8192 O) base) eqn:B; [|discriminate].
+    apply oid_eqb_eq in B; subst base. injection Region as <-. cbn [r_end r_life addr]. split; [lia|].
     split; [lia|discriminate].
   - intros a Above. cbn [m_bytes m_aux half_memory]. unfold half_data.
     destruct (a =? 8192) eqn:B; [apply Z.eqb_eq in B; lia|].
@@ -204,7 +204,7 @@ Local Lemma back_inputs inside u rc :
   let cx := rc_cx rc in
   let a := back_address inside in
   frame_encodable cx /\ frame_placed cx u /\ allocated_pointer rc u (TAtom "p") a 8192 /\
-  heap_operand cx u half_memory a 8 8192 (Obj (global_id 8192)) None.
+  heap_operand cx u half_memory a 8 8192 (Obj (Oid 8192 O)) None.
 Proof.
   intros [Bytes [Map [Frame [Address _]]]] [Size [P [Root _]]] cx a. unfold cx.
   split; [unfold frame_encodable; lia|]. split.
@@ -216,12 +216,12 @@ Proof.
       * exists (PmReg HR10). split; [exact P|]. cbn [read_home home_register].
         unfold get_reg. rewrite Address. now destruct inside.
       * exists 40. split; [exact Root|]. unfold slot_address. now rewrite Frame, Bytes.
-    + apply (ObjectOperand _ _ _ _ _ (global_id 8192) (mkRegion (global_id 8192) 8208 Heap Live) false).
+    + apply (ObjectOperand _ _ _ _ _ (Oid 8192 O) (mkRegion (Oid 8192 O) 8208 Heap Live) false).
       * eapply header_reloaded with (s := half_state inside);
           [exact Bytes|exact Map|reflexivity|].
-        constructor; try reflexivity; try discriminate; cbn [addr global_id] in *; lia.
+        constructor; try reflexivity; try discriminate; cbn [addr] in *; lia.
       * reflexivity.
-      * split; [right; cbn [addr global_id] in *; lia|]. intros x Range. cbn [r_end addr global_id] in Range. split.
+      * split; [right; cbn [addr] in *; lia|]. intros x Range. cbn [r_end addr] in Range. split.
         -- rewrite Map. unfold half_map. apply orb_true_iff. right.
            rewrite andb_true_iff, Z.leb_le, Z.ltb_lt. lia.
         -- rewrite Bytes. split.
@@ -279,7 +279,7 @@ Proof.
   destruct Layout as [_ [_ [_ [Dest [Fail [_ Lines]]]]]].
   cbv zeta in Execute. cbn [aligned_check] in Execute. fold (back_choice i) in Execute.
   rewrite Label, (Lines i), Fail in Execute.
-  specialize (Execute no_helpers hs u (back_address inside) 8192 (Obj (global_id 8192)) (fun _ => False)
+  specialize (Execute no_helpers hs u (back_address inside) 8192 (Obj (Oid 8192 O)) (fun _ => False)
     (PmReg HR10) eq_refl Enc Frame Ptr DataObj
     (fun _ => conj (fun _ _ H _ => False_rect _ H) Dest)).
   destruct First as [Data [Map [_ [Addr Old]]]]. destruct inside.

@@ -59,7 +59,7 @@ Proof.
   destruct (SelectCursorRead.advanced m p P 8 _ _ (or_intror (or_intror eq_refl)) eq_refl Get) as (Pass & Stored & _).
   pose proof (SelectCursorRead.cursor_root m p K ro base Member Cap 8 next t Regions Pass) as Authority.
   assert (ReadNext : access_res next addr (aux_at m (ptr_addr p)) 8 Read 8 = Some ok) by (rewrite Stored; exact Pass).
-  destruct (retain_read w md c after t K ro arrays base _ addr lw Heap Authority ReadNext Lower)
+  destruct (retain_read w md c after t K ro arrays base _ addr lw Heap Authority Cap ReadNext Lower)
     as (more & arr & Grow & _ & Keep & Root).
   { destruct Slot as [(_ & _ & Empty)|(NZ & _ & _ & Eq & _)]; [now left|right; now split]. }
   destruct (placed_split _ _ _ _ Here) as [First Tail]. change (placed_at (output_lines os) (pc+10)%nat ([fetch false] ++ rflight_store (context x) d)) in Tail.

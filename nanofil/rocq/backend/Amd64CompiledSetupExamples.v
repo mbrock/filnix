@@ -51,7 +51,7 @@ Local Lemma finish_read inside rt hs rc index prefix :
   let move := emitted_move rc index in
   back_layout rc ->
   guarded rt hs u prefix move failure half_memory (back_address inside) 8192
-    (Obj (global_id 8192)) 8 Read 1 (Validate.XLoad LdL) Read ->
+    (Obj (Oid 8192 O)) 8 Read 1 (Validate.XLoad LdL) Read ->
   exists t,
     run_flow rt hs (prefix ++ move) u =
       Some ((if inside then None else Some failure),t,[]) /\
@@ -134,10 +134,10 @@ Proof.
   pose proof (allocated_reads pl rc Lowered Context) as Layout.
   destruct (Amd64HalfReachExamples.back_inputs inside (reads_machine inside) rc
     (ready_home inside) Layout) as [Enc [Frame [Ptr _]]].
-  assert (Input : guard_input (set_reg S64 RCX 8192 (reads_machine inside)) half_memory 8192 (Obj (global_id 8192))).
-  { apply (GuardObject _ _ (global_id 8192) (mkRegion (global_id 8192) 8208 Heap Live) false); [|reflexivity].
-    constructor; try reflexivity; [cbn [addr global_id]; lia|intro H; discriminate H|intro H; discriminate H]. }
-  destruct (Execute rt hs (reads_machine inside) (back_address inside) 8192 (Obj (global_id 8192))
+  assert (Input : guard_input (set_reg S64 RCX 8192 (reads_machine inside)) half_memory 8192 (Obj (Oid 8192 O))).
+  { apply (GuardObject _ _ (Oid 8192 O) (mkRegion (Oid 8192 O) 8208 Heap Live) false); [|reflexivity].
+    constructor; try reflexivity; [cbn [addr]; lia|intro H; discriminate H|intro H; discriminate H]. }
+  destruct (Execute rt hs (reads_machine inside) (back_address inside) 8192 (Obj (Oid 8192 O))
     eq_refl Enc Frame Ptr Input) as [Native IR].
   destruct (finish_read inside rt hs rc (decimal i)
     (setup ++ guard_lines (rc_cx rc) (Some Lower) 8 Read 1) Layout Native)

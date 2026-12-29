@@ -35,7 +35,7 @@ Proof.
 Qed.
 
 Definition extended_cap (ro : bool) base :=
-  if ro && (base =? 8192) then Ro (global_id base) else Obj (global_id base).
+  if ro && (base =? 8192) then Ro (Oid base O) else Obj (Oid base O).
 
 Definition extended_denial reuse ro m t why :=
   let address := get_reg S64 RDI t in
@@ -60,10 +60,10 @@ Definition extended_denial reuse ro m t why :=
 
 Definition extended_memory src_end dst_end :=
   mkMem (extended_data extended_source)
-    [mkRegion (global_id 8192) src_end Heap Live; mkRegion (global_id 12288) dst_end Heap Live] (fun _ => CNone).
+    [mkRegion (Oid 8192 O) src_end Heap Live; mkRegion (Oid 12288 O) dst_end Heap Live] (fun _ => CNone).
 
 Definition extended_start ge reuse ro m :=
-  let args := [WPtr (mkPtr 8200 (extended_cap ro 8192)); WPtr (mkPtr 12296 (Obj (global_id 12288)))] in
+  let args := [WPtr (mkPtr 8200 (extended_cap ro 8192)); WPtr (mkPtr 12296 (Obj (Oid 12288 O)))] in
   match find_fn ge (TAtom (extended_name reuse)) with
   | Some (Semantics.Defined f) =>
       option_map (fun fr => (mkConfig fr [] m 1,32768)) (call_frame f args)

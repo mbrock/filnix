@@ -74,7 +74,7 @@ Instance oid_eq_dec : EqDecision oid.
 Proof. intros i j. destruct (oid_eqb i j) eqn:E; [left; apply oid_eqb_eq|right; apply oid_eqb_neq]; exact E. Defined.
 
 Instance oid_countable : Countable oid.
-Proof. refine (inj_countable' addr Oid _). by intros []. Qed.
+Proof. refine (inj_countable' (fun i => (addr i, generation i)) (fun p => Oid (fst p) (snd p)) _). by intros []. Qed.
 
 (** To use [piece] as the key type of a finite map, we first show that
     equality on pieces is decidable. *)

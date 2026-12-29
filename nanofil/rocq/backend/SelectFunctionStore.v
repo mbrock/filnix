@@ -63,7 +63,7 @@ Fixpoint run (n pc : nat) (v : machine) : option (nat * machine) :=
 Definition before := mkMem (fun _ => 0) [obj] (fun _ => CNone).
 Definition after := store_aux (store_bytes before 64 8 123) 64 (Fn target).
 Definition request := mkFunctionCall "pizlonatedFIP12777_pass" pass
-  [WPtr (mkPtr 64 (Obj (global_id 64))); WPtr (mkPtr 123 (Fn target))] before start.
+  [WPtr (mkPtr 64 (Obj (Oid 64 O))); WPtr (mkPtr 123 (Fn target))] before start.
 Definition snapshot n := match run n 5 start with Some (_,v) => v | None => start end.
 Definition finish := match file_step link (quiet O O) 117 (ins0 "ret" []) (snapshot 101) with
   | Some (_,v) => v | None => start end.
@@ -89,7 +89,7 @@ Qed.
 
 (** The machine writes different words to the field and the shadow.
     Reading the field as the lower would return 123 instead of 4096. *)
-Definition retained b := b = global_id 64.
+Definition retained b := b = Oid 64 O.
 Definition arrays (_ : oid) := 96.
 Definition writable (_ : oid) := false.
 Lemma stored_heap v : mapped v = (fun _ => true) ->
@@ -108,13 +108,13 @@ Proof.
     assert (Cases : x = 64 \/ x = 65 \/ x = 66 \/ x = 67 \/ x = 68 \/ x = 69 \/ x = 70 \/ x = 71) by lia.
     destruct Cases as [->|[->|[->|[->|[->|[->|[->| ->]]]]]]]; vm_compute; easy.
   - intros x _. now rewrite Map.
-  - split; [unfold accessible; rewrite Map; reflexivity|]. unfold aux_address. cbv [Values.addr global_id].
+  - split; [unfold accessible; rewrite Map; reflexivity|]. unfold aux_address. cbv [Values.addr].
     rewrite (read_at_agree S64 _ (write_at S64 (write_at S64 image 96 4096) 64 123) (64-8)); [reflexivity|].
     intros i I. apply Bytes. change (0 <= i < 8) in I. lia.
   - intros x [_ Range] d other -> Eq. change (Some obj = Some other) in Eq. injection Eq as <-.
     change (96 <= x < 96+(72-64)) in Range. split; [right; change (Z.max 64 72 <= x); lia|congruence].
   - intros a [Lo [Hi _]]. change (a+8 <= 72) in Hi. change (64 <= a) in Lo. assert (a = 64) by lia. subst a.
-    unfold shadow_on. change (arrays (global_id 64)) with 96. change (96 =? 0) with false. cbv [Values.addr global_id]. cbn beta iota zeta.
+    unfold shadow_on. change (arrays (Oid 64 O)) with 96. change (96 =? 0) with false. cbv [Values.addr]. cbn beta iota zeta.
     split; [lia|]. split; [vm_compute; easy|]. split; [unfold accessible; rewrite Map; reflexivity|].
     rewrite (read_at_agree S64 _ (write_at S64 (write_at S64 image 96 4096) 64 123) (96+(64-64))).
     + split; [reflexivity|]. right. exists target. now split.
@@ -166,7 +166,7 @@ Proof.
   split; [now left|]. split; [reflexivity|].
   assert (Poll : function_header (snapshot 61) 4096) by (vm_compute; repeat split; easy).
   split; [exact Poll|]. split; [apply stored; [vm_compute; reflexivity|vm_compute; reflexivity|exact Poll]|].
-  split; [exists (global_id 64),obj,64; vm_compute; repeat split; easy|].
+  split; [exists (Oid 64 O),obj,64; vm_compute; repeat split; easy|].
   split.
   - destruct (reached 101 117 ltac:(vm_compute; reflexivity)) as [k Path].
     exists quiet,k,117%nat,(snapshot 101),"ret",None,[]. split; [exact Path|]. split; [reflexivity|].
@@ -212,14 +212,14 @@ Import RoundTrip.
 
 Definition run_ir f v m :=
   let ge := mkGenv [IFunc f] [] (fun _ _ => None) in
-  match call_frame f [WPtr (mkPtr 64 (Obj (global_id 64))); WPtr v] with
+  match call_frame f [WPtr (mkPtr 64 (Obj (Oid 64 O))); WPtr v] with
   | Some fr => Nat.iter 12 (fun r => match r with Semantics.Next c => Semantics.step ge c | _ => r end)
       (Semantics.Next (mkConfig fr [] m 2))
   | None => Stuck "entry" end.
 
 Example use_stored_pointer :
-  run_ir through (mkPtr 128 (Obj (global_id 128)))
-    (store_bytes (mkMem (fun _ => 0) [obj;mkRegion (global_id 128) 136 Heap Live] (fun _ => CNone)) 128 8 37) = Done (Ret (WInt 37)) /\
+  run_ir through (mkPtr 128 (Obj (Oid 128 O)))
+    (store_bytes (mkMem (fun _ => 0) [obj;mkRegion (Oid 128 O) 136 Heap Live] (fun _ => CNone)) 128 8 37) = Done (Ret (WInt 37)) /\
   run_ir same (mkPtr 123 (Fn target)) before = Done (Ret (WInt 1)).
 Proof. vm_compute; easy. Qed.
 

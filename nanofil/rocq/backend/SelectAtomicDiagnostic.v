@@ -36,25 +36,25 @@ Qed.
 Example probe_safe w : closed_safe w probe (output_lines output).
 Proof. apply safe_all; [closed_calls|exact valid_probe|exact (proj2 selected)|exact compiled]. Qed.
 
-Definition image hi state := mkMem (fun _ => 0) [mkRegion (global_id 64) hi Heap state] (fun _ => CNone).
+Definition image hi state := mkMem (fun _ => 0) [mkRegion (Oid 64 O) hi Heap state] (fun _ => CNone).
 
 Definition lower_test m a :=
-  let p := WPtr (mkPtr a (Obj (global_id 64))) in
-  op_res (HalfCheck Lower 0 8 Read 8) A [WPtr (mkPtr 64 (Obj (global_id 64))); p] m.
+  let p := WPtr (mkPtr a (Obj (Oid 64 O))) in
+  op_res (HalfCheck Lower 0 8 Read 8) A [WPtr (mkPtr 64 (Obj (Oid 64 O))); p] m.
 
 Example misaligned_past_end : let m := image 72 Live in
-  half_passes Lower m 65 8 (Obj (global_id 64)) Read 8 = Some (Some false) /\
+  half_passes Lower m 65 8 (Obj (Oid 64 O)) Read 8 = Some (Some false) /\
   lower_test m 65 = Some (OpRes (RTrap OutOfBounds) m).
 Proof. split; reflexivity. Qed.
 
 Example freed_at_base : let m := image 64 Freed in
-  half_passes Lower m 64 8 (Obj (global_id 64)) Read 8 = Some (Some false) /\
+  half_passes Lower m 64 8 (Obj (Oid 64 O)) Read 8 = Some (Some false) /\
   lower_test m 64 = Some (OpRes (RTrap OutOfBounds) m).
 Proof. split; reflexivity. Qed.
 
 (** The lower test alone misses an aligned address just past the end.
     The validator must rule out this [[unchecked]] step. *)
 Example missed_upper : let m := image 72 Live in
-  half_passes Lower m 72 8 (Obj (global_id 64)) Read 8 = Some (Some true) /\
+  half_passes Lower m 72 8 (Obj (Oid 64 O)) Read 8 = Some (Some true) /\
   lower_test m 72 = Some (OpRes (RUnchecked Half) m).
 Proof. split; reflexivity. Qed.

@@ -76,10 +76,10 @@ Proof.
   pose proof (cursor_root 8 after t eq_refl Pass) as Root.
   change (access_res after a cap 8 Read 8 = Some ok) in Pass.
   destruct (retained_load _ _ _ _ _ _ _ _ _ _ _ S64 After Root (Z.le_refl _) Pass) as [Map Data].
-  destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ After Root ltac:(lia) Pass) as (id & obj & Same & _ & Found & Lo & Hi & _).
-  assert (id = base) by (destruct id,base; cbn in Same; congruence). subst id.
+  destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ After Root ltac:(lia) Pass) as (id & obj & Same & _ & Found & Lo & Hi & Cap).
+  assert (id = base) by exact (cap_identity _ _ _ _ (eq_trans (eq_sym Cap) Lower)). subst id.
   destruct (array_on _ _ _ _ _ After _ _ Kept Found) as [_ Array].
-  destruct (retained_shadow _ _ _ _ _ _ _ _ _ _ After Root (Z.le_refl _) Pass) as (lw & Ref & LowerWord & Slot).
+  destruct (retained_shadow _ _ _ _ _ _ _ _ _ _ After Root Lower (Z.le_refl _) Pass) as (lw & Ref & LowerWord & Slot).
   exists lw. split; [now rewrite Data|]. split; [exact Map|]. split; [exact LowerWord|].
   unfold shadow_at in Ref. rewrite Array in Ref. cbn zeta in Ref.
   destruct Slot as [Zero|(NZ & Eq & Even)].

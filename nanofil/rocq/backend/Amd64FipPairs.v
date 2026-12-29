@@ -113,8 +113,8 @@ Proof.
   - change (4104 + 8 <= 4112). lia.
   - right. change (4112 <= 6144). lia.
   - intros base obj Found. right.
-    change (object_region base [mkRegion (global_id 8192) 8208 Heap Live] = Some obj) in Found.
-    cbn [object_region r_id] in Found. destruct (Values.oid_eqb (Values.global_id 8192) base) eqn:Here; [|discriminate].
+    change (object_region base [mkRegion (Oid 8192 O) 8208 Heap Live] = Some obj) in Found.
+    cbn [object_region r_id] in Found. destruct (Values.oid_eqb (Values.Oid 8192 O) base) eqn:Here; [|discriminate].
     apply Values.oid_eqb_eq in Here as <-. change (4112 <= 8192 - 16). lia.
 Qed.
 

@@ -116,7 +116,10 @@ Proof.
     intro Eq. destruct (Direct Eq) as (Access & Avoid & Others). split; [exact Access|]. split.
     + intros x Range Word. apply (Avoid x Range). destruct Word;
         [constructor|apply protect_metadata|apply protect_frame|eapply protect_data|eapply protect_pending|contradiction]; eauto.
-    + intros d cap Other. apply (Others d cap). now apply earlier.
+    + destruct Others as (Sep & Unique & SameRef). split; [intros d cap Other; apply (Sep d cap); now apply earlier|].
+      split.
+      * intros d obj D R. rewrite Keep in R by assumption. exact (Unique d obj D R).
+      * intros d f H. apply (SameRef d f). now apply earlier.
 Qed.
 Lemma held_after D w c v ro arr : holds D w c m v K ro arr -> holds D w c t v K ro arr.
 Proof.

@@ -105,6 +105,14 @@ Proof.
     + eapply protect_data; eassumption.
     + rewrite Lock in Pending. eapply protect_pending; eassumption.
     + contradiction. }
+  assert (DirectSource : forall d flag, object_cap d flag = tag -> Values.addr d = src ->
+      K d /\ exists r, object_region d (m_regions m) = Some r).
+  { intros d flag Eq Lower. destruct Source as [[[Root D]|(i & r & R & _ & _ & E & Diff & _)]|(f & E & _)].
+    - revert Eq Lower. destruct Root as [|i r R]; [destruct flag; discriminate|].
+      intros Eq _. destruct D as [Bad|(j & E & D)]; unfold object_cap in *; destruct flag,(ro i); try discriminate.
+      all: destruct (ro j); split; [congruence|exists r; congruence|congruence|exists r; congruence].
+    - unfold object_cap in Eq,E. destruct flag,(ro i); congruence.
+    - unfold object_cap in Eq. destruct flag; congruence. }
   destruct Rules as [Rules Pin]. split.
   2: { intros lw n Ref. destruct (Old _ _ Ref) as [[-> Eq]|Before]; [|now apply Pin].
        destruct Source as [[[Root _]|(b & obj' & _ & _ & _ & E & _)]|(f & E & Link & _)].
@@ -122,14 +130,25 @@ Proof.
       * unfold accessible. rewrite Map. exact (aux_mapped _ _ _ _ (headers_on _ _ _ _ _ Heap b r D R)).
       * split.
         -- intros x Range Word. specialize (Safe x (Fixed _ K Word) b r D R). lia.
-        -- intros other cap New Diff. destruct (Old _ _ New) as [[Eq2 _]|Prev]; [congruence|eapply shadow_distance; eassumption].
+        -- split.
+           ++ intros other cap New Diff. destruct (Old _ _ New) as [[Eq2 _]|Prev]; [congruence|eapply shadow_distance; eassumption].
+           ++ split.
+              ** intros d obj' L F Equal. destruct (oid_eqb d b) eqn:n; [now apply oid_eqb_eq|apply oid_eqb_neq in n].
+                 pose proof (disjoint_on _ _ _ _ _ Heap _ _ _ _ L D F R n). lia.
+              ** intros d f New Equal. destruct (Old _ _ New) as [[_ Tag]|Prev].
+                 --- unfold object_cap in Tag,Eq. destruct f,flag; congruence.
+                 --- destruct (proj2 (Rules _ _ _ Prev) (eq_sym Equal)) as (_ & _ & _ & Unique & _).
+                     symmetry. exact (Unique b r D R eq_refl).
     + assert (b = d) by (unfold object_cap in Eq,E; destruct flag,(ro d); congruence).
       split; [now intros|congruence].
     + unfold object_cap in Eq. destruct flag; congruence.
   - destruct (Rules _ _ _ Before) as [Name Full]. split; [exact Name|]. intros Eq. subst lw.
-    destruct (Full eq_refl) as (Access & Apart & Other). split; [unfold accessible; now rewrite Map|]. split.
+    destruct (Full eq_refl) as (Access & Apart & Other & Unique & SameRef). split; [unfold accessible; now rewrite Map|]. split.
     + intros x Range Word. apply (Apart x Range). now apply Fixed.
-    + intros d cap New Diff. destruct (Old _ _ New) as [[-> _]|Previous]; [|eapply Other; eassumption].
+    + split.
+      2: { split; [exact Unique|]. intros d f New Equal. destruct (Old _ _ New) as [[E Cap]|Prev]; [|now apply (SameRef d f)].
+           destruct (DirectSource d f Cap ltac:(congruence)) as [D [r R]]. exact (Unique d r D R Equal). }
+      intros d cap New Diff. destruct (Old _ _ New) as [[-> _]|Previous]; [|eapply Other; eassumption].
       destruct source_kind as [Zero|[(i & r & -> & D & R)|Meta]].
       * destruct Before as (b' & r & p & B & R & P & Array & Read & Cap).
         pose proof (shadows_on _ _ _ _ _ Heap _ _ B R p P) as Shadow. unfold shadow_on in Shadow.

@@ -716,10 +716,10 @@ Definition example_world := World cursor_machine Amd64HalfReachExamples.half_mem
   (read_only cursor_world) (authority cursor_world).
 
 Lemma example_region base obj : object_region base (m_regions (objects example_world)) = Some obj ->
-  base = global_id 8192 /\ obj = mkRegion (global_id 8192) 8208 Heap Live.
+  base = Oid 8192 O /\ obj = mkRegion (Oid 8192 O) 8208 Heap Live.
 Proof.
   cbn [example_world objects Amd64HalfReachExamples.half_memory m_regions object_region r_id].
-  destruct (oid_eqb (global_id 8192) base) eqn:Eq; [|discriminate]. apply oid_eqb_eq in Eq. intro Found.
+  destruct (oid_eqb (Oid 8192 O) base) eqn:Eq; [|discriminate]. apply oid_eqb_eq in Eq. intro Found.
   injection Found as <-. auto.
 Qed.
 
@@ -729,18 +729,18 @@ Proof.
   { destruct (cursor_layout 72 ltac:(lia)) as [A B C D E F G H J K].
     constructor; [exact A|exact B|exact C|exact D|exact E|exact F|exact G|exact H|exact J|].
     intros r [<-|[]]. exact (RegionRoot (objects example_world) (read_only example_world)
-      (global_id 8192) (mkRegion (global_id 8192) 8208 Heap Live) eq_refl). }
-  assert (Null : arrays_of (initial example_world) (global_id 8192) = 0) by (vm_compute; reflexivity).
+      (Oid 8192 O) (mkRegion (Oid 8192 O) 8208 Heap Live) eq_refl). }
+  assert (Null : arrays_of (initial example_world) (Oid 8192 O) = 0) by (vm_compute; reflexivity).
   split; [exact Layout|]. split.
   - constructor; [exact (entry_headers _ _ Layout)|exact (objects_apart _ _ Layout)| | | | | |];
       intros base obj Found; destruct (example_region _ _ Found) as [-> ->].
-    + intros x Range. cbn [r_end addr global_id] in Range.
+    + intros x Range. cbn [r_end addr] in Range.
       cbn [example_world initial objects Amd64HalfReachExamples.half_memory m_bytes].
       change (bytes cursor_machine) with (Amd64ProcedureExamples.read_back_bytes 2048).
       unfold Amd64ProcedureExamples.read_back_bytes, write_at.
       repeat rewrite write_bytes_outside by (cbn; lia). split; [reflexivity|].
       unfold Amd64HalfReachExamples.half_data. destruct (x =? 8192), (x =? 8200); lia.
-    + intros x Range. cbn [r_end addr global_id] in Range.
+    + intros x Range. cbn [r_end addr] in Range.
       change (((3968 <=? x) && (x <? 4112)) || Amd64ProcedureExamples.read_back_mapped x = true)%bool.
       apply orb_true_iff. right. unfold Amd64ProcedureExamples.read_back_mapped.
       apply orb_true_iff. right. apply andb_true_iff. split; [apply Z.leb_le|apply Z.ltb_lt]; lia.
@@ -751,7 +751,7 @@ Proof.
   - split; [vm_compute; reflexivity|]. split.
     + intros x Area b obj Found. destruct (example_region _ _ Found) as [-> ->].
       change (2048 - stack_slack <= x < 4104 + 8 \/ 6144 <= x < 6144 + 24 \/ 6144+128 <= x < 6144+640) in Area.
-      split; [left; cbn [addr global_id]; lia|intros [Nonzero _]; contradiction].
+      split; [left; cbn [addr]; lia|intros [Nonzero _]; contradiction].
     + split; [vm_compute; easy|]. split; [right; vm_compute; discriminate|]. intros x Area.
       change (4104 - 72 <= x < 4104 + 8 \/ 6144 <= x < 6144 + 24) in Area.
       change (((3968 <=? x) && (x <? 4112)) || Amd64ProcedureExamples.read_back_mapped x = true)%bool.
@@ -762,7 +762,7 @@ Proof.
 Qed.
 
 Example payload_attempt :
-  entry_for (fun _ => None) audit_caller md entry fetch [WPtr (mkPtr 8192 (Obj (global_id 8192)))] (objects example_world) cursor_machine /\
+  entry_for (fun _ => None) audit_caller md entry fetch [WPtr (mkPtr 8192 (Obj (Oid 8192 O)))] (objects example_world) cursor_machine /\
   ~ owned cursor_machine (objects example_world) 8192 8 Read /\
   nth_error code 27 = Some (Ins "mov" (Some "q") [OMem (LInt 0) "rax"; OReg "r10"]) /\
   exists u, arrives no_helpers (fun _ _ _ => false) entry code cursor_machine 21 27 u /\
@@ -775,7 +775,7 @@ Proof.
     + intros [(_ & Upper & _)|[(_ & Upper & _)|(b & obj & Found & Kind)]];
         try (vm_compute in Upper; contradiction).
       destruct (example_region _ _ Found) as [-> ->].
-      destruct Kind as [(_ & _ & High)|[Nonzero _]]; [cbn [addr global_id] in High; lia|apply Nonzero; reflexivity].
+      destruct Kind as [(_ & _ & High)|[Nonzero _]]; [cbn [addr] in High; lia|apply Nonzero; reflexivity].
     + split; [reflexivity|].
       set (tr := observe_at 24 no_helpers (fun _ _ _ => false) code 0 5 cursor_machine).
       exists (at_event cursor_machine tr 21). split; [|vm_compute; reflexivity].

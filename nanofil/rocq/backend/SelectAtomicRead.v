@@ -52,7 +52,7 @@ Proof.
   { unfold shadow_on in Shadow. fold m in Shadow. rewrite DX. destruct (arrays id =? 0) eqn:Null.
     - rewrite Shadow. split; [left; left; split; [constructor|now left]|now left].
     - split; [exact (proj2 (proj2 (proj2 (proj2 Shadow))))|right; split; [now apply Z.eqb_neq|reflexivity]]. }
-  destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ State Source Pass (proj1 Entry) (proj2 Entry))
+  destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ State Source Cap Pass (proj1 Entry) (proj2 Entry))
     as (more & arr & Grow & Old & Heap' & New).
   assert (Change : private_change outer v t).
   { intros y Away. split; [apply Bytes; fold outer; lia|now rewrite Mapped]. }

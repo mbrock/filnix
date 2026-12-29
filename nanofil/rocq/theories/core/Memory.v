@@ -7,8 +7,8 @@
     byte loads and stores, deallocation via [free_res], and the
     [[fresh]] allocation predicate.
 
-    A region's bounds run from its base address—which also serves as the
-    object's [[identity]]—up to its end address. Only deallocation
+    A region's bounds run from its base address up to its end address.
+    The object's [[identity]] includes its generation. Only deallocation
     changes an existing region's bounds: freeing a heap object or ending
     a stack frame sets the region's end equal to its base and marks the
     region as [Freed], while leaving all data bytes and stored
@@ -80,7 +80,7 @@ Notation ok := (RVal tt).
     the stack, on the heap, or in global data, and whether it is still
     live. This section defines the [region] and [mem] records and the
     helper functions that look up or update an object's region by its
-    base [[identity]]. *)
+    [[identity]]. *)
 
 (** An object's storage [kind] records whether it lives on the [Stack]
     as a named local for the current invocation, on the [Heap], or in
@@ -99,7 +99,7 @@ Definition kind_eqb (k k' : kind) : bool :=
 Inductive life : Type := Live | Freed.
 
 (** A [region] describes one allocated object in memory, recording its
-    base address, its current end address, its storage [kind], and its
+    identity, its current end address, its storage [kind], and its
     [life] state. *)
 Record region : Type := mkRegion {
   r_id : oid; (* object identity *)
@@ -120,12 +120,12 @@ Record mem : Type := mkMem {
   m_aux : Z -> cap (* capability stored at each 8-byte-aligned aux slot, or [CNone] elsewhere *)
 }.
 
-(** The allocator chooses a base that no region in memory has used,
-    so that base alone identifies the new object. *)
-Definition new_id (_ : mem) (base : Z) : oid := Oid base.
+(** The allocator still requires an unused base address, so each grant
+    starts at generation zero. *)
+Definition new_id (_ : mem) (base : Z) : oid := Oid base O.
 
-(** Given an object's base [[identity]] and a region list,
-    [object_region] returns the first region with that base address, or
+(** Given an object's [[identity]] and a region list,
+    [object_region] returns the first region with that identity, or
     `None` if no such object is registered. *)
 Fixpoint object_region (base : oid) (rs : list region) : option region :=
   match rs with
@@ -157,8 +157,8 @@ Proof.
   destruct (lookup_id _ _ _ E) as [Id I]. exfalso. apply (H _ I). unfold r_base. now rewrite Id.
 Qed.
 
-(** Given an object's base address and a region list, [remove_region]
-    drops the first region with that base address and keeps all other
+(** Given an object's identity and a region list, [remove_region]
+    drops the first region with that identity and keeps all other
     regions in order. *)
 Fixpoint remove_region (base : oid) (rs : list region) : list region :=
   match rs with
@@ -167,9 +167,9 @@ Fixpoint remove_region (base : oid) (rs : list region) : list region :=
   end.
 
 (** When `c: free` or function return ends an object's lifetime,
-    [replace_region] replaces the first region of that base address with
+    [replace_region] replaces the first region of that identity with
     an updated region at the front of the list, or returns `None` if the
-    base address is not registered. *)
+    identity is not registered. *)
 Definition replace_region (base : oid) (r : region) (rs : list region)
   : option (list region) :=
   match object_region base rs with
@@ -297,7 +297,7 @@ Definition aux_at (m : mem) (a : Z) : cap := m_aux m a.
     interpreter's deallocation functions for object capabilities,
     general capabilities, and run-time words. *)
 
-(** Given an object's base [[identity]], a pointer address, and a memory
+(** Given an object's [[identity]], a pointer address, and a memory
     state, [object_free_res] implements `c: free` for a pointer carrying
     an object capability. Passing address 0 is a no-op even when the
     pointer still carries an object's [[lower]] capability. For any
@@ -364,9 +364,9 @@ Record alloc_req : Type := mkReq {
   req_kind : kind
 }.
 
-(** A base address satisfies [fresh] for an allocation request in a
-    memory state when it can serve as the address and [[identity]] of
-    the new object. Even an empty object needs a representable address.
+(** The allocator checks [fresh] against all recorded base addresses,
+    including those of freed objects. Even an empty object needs a
+    representable address.
     The base must be positive, aligned to
     [req_align], unregistered in [m_regions], disjoint from the current
     bounds of every existing object, bounded by `2 ^ 64`, and backed by

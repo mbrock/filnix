@@ -100,7 +100,7 @@ Proof.
     split; [intros r _; reflexivity|]. split.
     + eapply preserves_write with (p := 8195) (n := 1).
       * apply three_layout.
-      * eapply InPayload with (root := RCX) (reg := mkRegion (global_id 8192) 8208 Heap Live) (al := 1);
+      * eapply InPayload with (root := RCX) (reg := mkRegion (Oid 8192 O) 8208 Heap Live) (al := 1);
           [left; reflexivity|reflexivity|vm_compute; discriminate|vm_compute; discriminate|reflexivity].
       * reflexivity.
       * intros x Range. apply write_bytes_outside. exact Range.

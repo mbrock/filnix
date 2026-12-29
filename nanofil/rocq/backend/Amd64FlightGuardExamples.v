@@ -61,7 +61,7 @@ Local Lemma next_inputs rc :
   back_layout rc -> let cx := rc_cx rc in
   frame_encodable cx /\ frame_placed cx last_machine /\
   setup_inputs rc last_machine (TAtom "x") next_choice 8208 8192 /\
-  guard_input (set_reg S64 RCX 8192 last_machine) half_memory 8192 (Obj (global_id 8192)).
+  guard_input (set_reg S64 RCX 8192 last_machine) half_memory 8192 (Obj (Oid 8192 O)).
 Proof.
   intros [Size [P [Root _]]] cx. unfold cx.
   split; [unfold frame_encodable; lia|]. split.
@@ -72,8 +72,8 @@ Proof.
   - split.
     + exists (Const 8), 1, 8, 8200. split; [reflexivity|]. split; [|now split].
       split; [exists (PmReg HR10)|exists 40]; now split.
-    + apply (GuardObject _ _ (global_id 8192) (mkRegion (global_id 8192) 8208 Heap Live) false); [|reflexivity].
-      constructor; try reflexivity; try discriminate; cbn [addr global_id]; lia.
+    + apply (GuardObject _ _ (Oid 8192 O) (mkRegion (Oid 8192 O) 8208 Heap Live) false); [|reflexivity].
+      constructor; try reflexivity; try discriminate; cbn [addr]; lia.
 Qed.
 
 (** We recover the load from the emitted function. Its first
@@ -107,7 +107,7 @@ Proof.
   pose proof (read_back_layout pl rc Lower Context) as Layout.
   destruct (next_inputs _ Layout) as [E [F [Home Input]]].
   destruct Layout as [_ [_ [_ [_ [Fail _]]]]].
-  destruct (Run rt hs last_machine 8208 8192 (Obj (global_id 8192)) eq_refl E F Home Input)
+  destruct (Run rt hs last_machine 8208 8192 (Obj (Oid 8192 O)) eq_refl E F Home Input)
     as [[t [Keep [Bytes [A [B [_ [_ Skip]]]]]]] Trap].
   split; [exact Trap|].
   rewrite Lines in Code. rewrite Code in Compiled. rewrite Fail in Skip.

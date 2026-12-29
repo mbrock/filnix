@@ -25,7 +25,7 @@ Definition letter_bytes (slow : bool) x :=
   else read_back_bytes 2048 x.
 
 Definition letter_memory slow :=
-  mkMem (letter_bytes slow) [mkRegion (global_id 8192) 8208 Heap Live] (fun _ => CNone).
+  mkMem (letter_bytes slow) [mkRegion (Oid 8192 O) 8208 Heap Live] (fun _ => CNone).
 
 Definition letter_mapped hole x :=
   if sample_range x then negb (x =? hole)
@@ -37,7 +37,7 @@ Definition letter_machine count p slow hole :=
 
 Definition letters count p slow hole :=
   World (letter_machine count p slow hole) (letter_memory slow) writable_objects
-    (fun r => match r with RCX => Obj (global_id 8192) | _ => CNone end).
+    (fun r => match r with RCX => Obj (Oid 8192 O) | _ => CNone end).
 
 Lemma letter_stack depth count p slow hole :
   8 <= depth <= 104 -> well_placed (CallBounds depth [RCX]) (letters count p slow hole).
@@ -51,14 +51,14 @@ Proof.
   - rewrite SP. vm_compute. discriminate.
   - rewrite TP. vm_compute. discriminate.
   - rewrite SP,TP. right. lia.
-  - intros b r Here. destruct (example_region _ _ Here) as [-> ->]. rewrite SP. right. cbn [addr global_id]; lia.
-  - intros b r Here. destruct (example_region _ _ Here) as [-> ->]. rewrite TP. right. cbn [addr global_id]; lia.
+  - intros b r Here. destruct (example_region _ _ Here) as [-> ->]. rewrite SP. right. cbn [addr]; lia.
+  - intros b r Here. destruct (example_region _ _ Here) as [-> ->]. rewrite TP. right. cbn [addr]; lia.
   - exact (objects_apart _ _ (sample_layout p hole)).
   - intros b r Here. destruct (example_region _ _ Here) as [-> ->]. vm_compute. discriminate.
   - intros b r Here. destruct (example_region _ _ Here) as [-> ->].
-    constructor; try reflexivity; try discriminate; cbn [addr global_id]; lia.
+    constructor; try reflexivity; try discriminate; cbn [addr]; lia.
   - intros r [<-|[]].
-    exact (RegionRoot (letter_memory slow) writable_objects (global_id 8192) (mkRegion (global_id 8192) 8208 Heap Live) eq_refl).
+    exact (RegionRoot (letter_memory slow) writable_objects (Oid 8192 O) (mkRegion (Oid 8192 O) 8208 Heap Live) eq_refl).
 Qed.
 
 Lemma letter_layout count p slow hole :
@@ -133,7 +133,7 @@ Proof.
   split; [now intros r Other|]. split.
   - constructor.
     + split; [reflexivity|]. intros b r Here x Range.
-      destruct (example_region _ _ Here) as [-> ->]. cbn [addr global_id] in Range.
+      destruct (example_region _ _ Here) as [-> ->]. cbn [addr] in Range.
       change ((if x =? 8192 then 88 else bytes v x) = bytes v x).
       now rewrite (proj2 (Z.eqb_neq x 8192) ltac:(lia)).
     + intros x Range. change (4104 <= x < 4104 + 8) in Range.
@@ -153,7 +153,7 @@ Example letters_changed : ~ quiet_poll (letters 2 8192 true 0) (letter_runtime t
 Proof.
   intro Quiet. set (w := letters 2 8192 true 0).
   assert (Cell : payload_cell w 8192).
-  { exists (global_id 8192),(mkRegion (global_id 8192) 8208 Heap Live). split; [reflexivity|]. cbn [r_end addr global_id]. lia. }
+  { exists (Oid 8192 O),(mkRegion (Oid 8192 O) 8208 Heap Live). split; [reflexivity|]. cbn [r_end addr]. lia. }
   pose proof (Quiet (initial w) (poll_letters true (initial w)) eq_refl eq_refl 8192 Cell) as Same.
   vm_compute in Same. discriminate.
 Qed.

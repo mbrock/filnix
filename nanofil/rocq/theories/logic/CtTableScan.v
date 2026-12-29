@@ -100,8 +100,8 @@ Proof. vm_compute. split; reflexivity. Qed.
 Definition scan_buf_base : Z := 131072.
 Definition scan_tbl_base : Z := 131328.
 
-Definition scan_buf_ptr : ptr := mkPtr scan_buf_base (Ro (global_id scan_buf_base)).
-Definition scan_tbl_ptr : ptr := mkPtr scan_tbl_base (Ro (global_id scan_tbl_base)).
+Definition scan_buf_ptr : ptr := mkPtr scan_buf_base (Ro (Oid scan_buf_base O)).
+Definition scan_tbl_ptr : ptr := mkPtr scan_tbl_base (Ro (Oid scan_tbl_base O)).
 
 (** Deterministic sample table bytes `tbl[0..15]`. *)
 Definition sample_tbl (k : Z) : Z := (17 * k + 5) mod 256.
@@ -124,8 +124,8 @@ Definition scan_mem (buf_fn tbl_fn : Z -> Z) (tbl_size : Z) : mem :=
       else if (scan_tbl_base <=? a) && (a <? scan_tbl_base + tbl_size)
       then tbl_fn (a - scan_tbl_base) mod 256
       else 0)
-    [mkRegion (global_id scan_buf_base) (scan_buf_base + 24) Heap Live;
-     mkRegion (global_id scan_tbl_base) (scan_tbl_base + tbl_size) Heap Live]
+    [mkRegion (Oid scan_buf_base O) (scan_buf_base + 24) Heap Live;
+     mkRegion (Oid scan_tbl_base O) (scan_tbl_base + tbl_size) Heap Live]
     (fun _ => CNone).
 
 (** Entry frame binding the six arguments of `scan_indexed` or `scan_ct`. *)

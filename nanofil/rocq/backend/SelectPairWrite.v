@@ -71,6 +71,7 @@ Theorem pair_write w md v K ro arrays base cap u p raw :
   let slot := arrays base + (x-addr base) in
   let mid := set_bytes (write_at S64 (bytes u) slot (get_reg S64 RSI u)) u in
   retained_on w md c l v K ro arrays -> lower_on K (lc_mem l) ro v (addr base) cap ->
+  cap = object_cap base (ro base) ->
   access_res (lc_mem l) x cap 8 Write 8 = Some ok -> arrays base <> 0 ->
   bytes u = bytes v -> mapped u = mapped v -> get_reg S64 RDX u = arrays base ->
   get_reg S64 R8 u = wrap S64 (x-addr base) -> In p (next_uses (lf_at lf)) ->
@@ -79,17 +80,17 @@ Theorem pair_write w md v K ro arrays base cap u p raw :
   moves a c lo l mid [ins "mov" "q" [reg "r9";mem 0 "rax"]]
     (set_bytes (write_at S64 (bytes mid) x (get_reg S64 R9 u)) mid).
 Proof.
-  intros x lf slot mid State Root Pass NZ Bytes Map Aux Index Use Input.
+  intros x lf slot mid State Root Identity Pass NZ Bytes Map Aux Index Use Input.
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
   destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ Heap Root ltac:(lia) Pass)
-    as (id & obj & Same & Keep & Found & Low & High & _).
-  assert (id = base) by (destruct id,base; cbn in Same; congruence). subst id.
+    as (id & obj & Same & Keep & Found & Low & High & Cap).
+  assert (id = base) by exact (cap_identity _ _ _ _ (eq_trans (eq_sym Cap) Identity)). subst id.
   assert (Pos : pointer_position (addr base) obj x) by (split; [exact Low|split; [exact High|exact (access_aligned _ _ _ _ _ _ Pass)]]).
   pose proof (shadows_on _ _ _ _ _ Heap _ _ Keep Found x Pos) as Shadow.
   unfold shadow_on in Shadow. destruct (Z.eqb_spec (arrays base) 0); [contradiction|].
   destruct Shadow as (Lo & Hi & M & _). split.
   - apply (lower_write u (arrays base) (x-addr base) Aux Index); [unfold slot; lia|unfold accessible; now rewrite Map|].
-    exact (shadow_owned _ _ _ _ _ _ _ _ _ _ _ 8 _ _ u State Root (Z.le_refl _) Pass NZ Bytes Map).
+    exact (shadow_owned _ _ _ _ _ _ _ _ _ _ _ 8 _ _ u State Root Identity (Z.le_refl _) Pass NZ Bytes Map).
   - apply (address_write mid).
     + change (accessible S64 x u = true). unfold accessible. rewrite Map.
       exact (proj1 (retained_load _ _ _ _ _ _ _ _ _ _ _ S64 Heap Root (Z.le_refl _) Pass)).

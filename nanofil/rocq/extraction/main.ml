@@ -195,7 +195,7 @@ let print_placement md names =
             match lookup (TAtom name) globals with
             | None -> fail ("missing symbol " ^ name)
             | Some p ->
-                let end_ = match object_region p.ptr_addr regions with
+                let end_ = match object_region (global_id p.ptr_addr) regions with
                   | Some r -> r.r_end | None -> p.ptr_addr in
                 Printf.printf "(%s, %s, %s)\n" (Gallina.string name)
                   (Gallina.integer p.ptr_addr) (Gallina.integer end_)) names

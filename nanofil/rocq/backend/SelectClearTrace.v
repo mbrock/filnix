@@ -8,7 +8,7 @@ From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs EmitInst Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64File
   Located LocatedAllocation SelectRep SelectFile SelectFragment SelectMoves SelectSpill SelectALU SelectAccessSetup
-  Amd64AllocatedHome SelectFootprint SelectRetained SelectRootedReload SelectPairWrite Gimso.
+  Amd64AllocatedHome Amd64Checks SelectFootprint SelectRetained SelectScalar SelectRootedReload SelectPairWrite Gimso.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -38,7 +38,10 @@ Proof.
   rewrite Base,Array in Load. unfold clear_lines. cbn [flat_map].
   eapply trace_app; [exact Load|]. intros v (Bytes & Map & Regs & Addr & Arr & Index & LowerWord & Num).
   rewrite <- Addr in Pass,Index.
-  destruct (pair_write a c lo l w md u K ro arrays base (Obj base) v p x H Root Pass NZ Bytes Map Arr Index Use Input)
+  destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ (retained_heap _ _ _ _ _ _ _ _ H) Root ltac:(lia) Pass)
+    as (id & obj & _ & _ & _ & _ & _ & Identity).
+  assert (id = base) by (unfold object_cap in Identity; destruct (ro id); congruence). subst id.
+  destruct (pair_write a c lo l w md u K ro arrays base (Obj base) v p x H Root Identity Pass NZ Bytes Map Arr Index Use Input)
     as [Low High].
   eapply trace_prefix; [exact Low|]. rewrite app_nil_r. eapply trace_move; [exact High|].
   exists v. split.

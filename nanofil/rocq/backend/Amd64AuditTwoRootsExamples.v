@@ -32,19 +32,19 @@ Definition two_machine p q :=
 Definition two_objects := extended_memory 8210 12306.
 
 Definition two_grants reg :=
-  match reg with RCX => Obj (global_id 8192) | R9 => Obj (global_id 12288) | _ => CNone end.
+  match reg with RCX => Obj (Oid 8192 O) | R9 => Obj (Oid 12288 O) | _ => CNone end.
 
 Definition two_world p q := World (two_machine p q) two_objects (fun _ => false) two_grants.
 
 Local Lemma two_regions b reg :
   object_region b (m_regions two_objects) = Some reg ->
-  (b = global_id 8192 /\ reg = mkRegion (global_id 8192) 8210 Heap Live) \/
-  (b = global_id 12288 /\ reg = mkRegion (global_id 12288) 12306 Heap Live).
+  (b = Oid 8192 O /\ reg = mkRegion (Oid 8192 O) 8210 Heap Live) \/
+  (b = Oid 12288 O /\ reg = mkRegion (Oid 12288 O) 12306 Heap Live).
 Proof.
   cbn [m_regions two_objects extended_memory object_region r_id].
-  destruct (oid_eqb (global_id 8192) b) eqn:First.
+  destruct (oid_eqb (Oid 8192 O) b) eqn:First.
   - apply oid_eqb_eq in First. intro Found. injection Found as <-. auto.
-  - destruct (oid_eqb (global_id 12288) b) eqn:Second; [|discriminate].
+  - destruct (oid_eqb (Oid 12288 O) b) eqn:Second; [|discriminate].
     apply oid_eqb_eq in Second. intro Found. injection Found as <-. auto.
 Qed.
 
@@ -58,21 +58,21 @@ Proof.
   - rewrite TP. vm_compute. discriminate.
   - rewrite SP,TP. right. lia.
   - intros b reg Region. destruct (two_regions _ _ Region) as [[-> ->]|[-> ->]];
-      rewrite SP; right; cbn [addr global_id r_end]; lia.
+      rewrite SP; right; cbn [addr r_end]; lia.
   - intros b reg Region. destruct (two_regions _ _ Region) as [[-> ->]|[-> ->]];
-      rewrite TP; right; cbn [addr global_id r_end]; lia.
+      rewrite TP; right; cbn [addr r_end]; lia.
   - intros b reg d obj Region Other Apart.
     destruct (two_regions _ _ Region) as [[-> ->]|[-> ->]];
-      destruct (two_regions _ _ Other) as [[-> ->]|[-> ->]]; cbn [r_end]; cbn [addr global_id r_end]; try congruence; lia.
+      destruct (two_regions _ _ Other) as [[-> ->]|[-> ->]]; cbn [r_end]; cbn [addr r_end]; try congruence; lia.
   - intros b reg Region. destruct (two_regions _ _ Region) as [[-> ->]|[-> ->]];
       vm_compute; discriminate.
   - intros b reg Region. destruct (two_regions _ _ Region) as [[-> ->]|[-> ->]];
-      constructor; try reflexivity; try discriminate; cbn [addr global_id r_end]; lia.
+      constructor; try reflexivity; try discriminate; cbn [addr r_end]; lia.
   - intros r [<-|[<-|[]]].
-    + exact (RegionRoot two_objects (fun _ => false) (global_id 8192)
-        (mkRegion (global_id 8192) 8210 Heap Live) eq_refl).
-    + exact (RegionRoot two_objects (fun _ => false) (global_id 12288)
-        (mkRegion (global_id 12288) 12306 Heap Live) eq_refl).
+    + exact (RegionRoot two_objects (fun _ => false) (Oid 8192 O)
+        (mkRegion (Oid 8192 O) 8210 Heap Live) eq_refl).
+    + exact (RegionRoot two_objects (fun _ => false) (Oid 12288 O)
+        (mkRegion (Oid 12288 O) 12306 Heap Live) eq_refl).
 Qed.
 
 Example both_writable :

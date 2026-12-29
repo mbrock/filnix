@@ -18,8 +18,8 @@ Definition reader := ir_fn{ "export" "reader"(P %"box") -> RVoid {
 } }.
 Definition ge := mkGenv [IFunc reader; IFunc inner] [] (fun _ _ => None).
 Definition heap := mkMem (fun x => if x =? 128 then 64 else 0)
-  [mkRegion (global_id 128) 136 Heap Live; mkRegion (global_id 64) 64 Heap Freed]
-  (fun x => if x =? 128 then Obj (global_id 64) else CNone).
+  [mkRegion (Oid 128 O) 136 Heap Live; mkRegion (Oid 64 O) 64 Heap Freed]
+  (fun x => if x =? 128 then Obj (Oid 64 O) else CNone).
 End LoadFreed.
 Import LoadFreed.
 
@@ -27,7 +27,7 @@ Import LoadFreed.
     calls the second function. The IR keeps the original [[capability]].
     Only the machine can redirect the [[lower]] to the free singleton. *)
 Example loaded_argument : validated (ge_module ge) /\ exists first last caller,
-  call_frame reader [WPtr (mkPtr 128 (Obj (global_id 128)))] = Some first /\
+  call_frame reader [WPtr (mkPtr 128 (Obj (Oid 128 O)))] = Some first /\
   call_frame inner xs = Some last /\
   reachable ge (mkConfig first [] heap (-1)) (mkConfig last [caller] heap (-2)).
 Proof.

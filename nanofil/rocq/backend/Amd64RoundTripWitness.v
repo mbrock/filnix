@@ -40,7 +40,8 @@ Proof.
     - change (0 <= 24576 < 2 ^ 48 /\ 24576 mod 2 = 0 /\
                 (24576 = 0 -> Obj (global_id 24576) = CNone)).
       split; [lia|]. split; [reflexivity|discriminate].
-    - intros [i] r Lower Region. cbn in Lower; subst i. change (Some sample_region = Some r) in Region.
+    - intros [i g] r Lower Region. cbn in Lower; subst i. destruct g; [|discriminate].
+      change (Some sample_region = Some r) in Region.
       injection Region as <-. apply sample_requirements. }
   assert (Slots : slot pointer_frame (KTmp (TAtom "d")) = Some 24 /\
                   slot pointer_frame (KLower (KTmp (TAtom "d"))) = Some 48 /\ 24 <> 48).

@@ -177,13 +177,15 @@ Proof.
        { apply Interior. unfold adjust in *. lia. }
        intros v After Keep Effective Lower. fold s in C. rewrite C in Lower.
        destruct (Amd64NativeReuseSetup.placed_split _ _ read (rflight_store (context x) d) After) as [ReadAt WriteAt].
-       destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ (retained_heap _ _ _ _ _ _ _ _ H) Root ltac:(lia) Pass) as (id & obj & EqId & _). unfold SelectRuntime.word_at in EqId,Root. rewrite EqId in Root,Lower.
+       destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ (retained_heap _ _ _ _ _ _ _ _ H) Root ltac:(lia) Pass)
+         as (id & obj & EqId & _ & _ & _ & _ & Identity).
+       unfold SelectRuntime.word_at in EqId,Root. rewrite EqId in Root,Lower.
        refine (pointer_read_segment a hs ge lo (cuts os md) (rep os md (inv w md os a ge)) c cur i v u
          (rc_cx (context x)) (eb_label eb) idx w md K ro arrays id cap q addr (raw_address addr delta)
-         Labels ReadAt _ H Root (proj1 Keep) (proj1 (proj2 Keep)) Effective Lower (or_introl eq_refl) Q Pass _).
+         Labels ReadAt _ H Root Identity (proj1 Keep) (proj1 (proj2 Keep)) Effective Lower (or_introl eq_refl) Q Pass _).
        - change (forall h, (i < h < i + 17)%nat -> cuts os md h = false). intros. apply Interior. unfold i in *. lia.
        - clear Same. intros t lower Same Data Word Lowered SourceAt.
-         destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ H Root Pass Lowered SourceAt) as (more & arr & Grow & OldLive & State & New).
+         destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ H Root Identity Pass Lowered SourceAt) as (more & arr & Grow & OldLive & State & New).
          change (segment FileCall.owned result a hs ge lo (cuts os md)
            (rep os md (inv w md os a ge)) c (cuts os md (i+17)%nat) cur (i+17)%nat t).
          rewrite Interior by (unfold i; lia).

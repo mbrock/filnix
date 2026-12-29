@@ -98,6 +98,8 @@ Proof.
   split; [exact Name|]. intro E. destruct (Original E) as (Access & Away & Others).
   split; [exact Access|]. split.
   - intros x X P. apply (Away x X). exact (subprotected _ x (fun _ B => False_rect _ B) P).
-  - intros d cap R. exact (Others _ _ (Old _ _ R)).
+  - destruct Others as (Sep & Unique & SameRef). split.
+    + intros d cap R. exact (Sep _ _ (Old _ _ R)).
+    + split; [exact Unique|]. intros d f R. exact (SameRef d f (Old _ _ R)).
 Qed.
 End Call.

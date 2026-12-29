@@ -489,7 +489,7 @@ Qed.
     builds that list, and [places_for] states the two facts about it
     that the proofs use. *)
 
-Definition no_place : place := mkPlace (global_id 0) (mkRegion (global_id 0) 0 Heap Live) false.
+Definition no_place : place := mkPlace (Oid 0 O) (mkRegion (Oid 0 O) 0 Heap Live) false.
 
 Definition callee_places (B : list place) (xs : list aval) : list place :=
   firstn nglob B ++ map (fun x => match x with VP o _ => nth o B no_place | _ => no_place end) xs.

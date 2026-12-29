@@ -28,10 +28,13 @@ Lemma header_separate x d other : addr b-16 <= x < addr b -> K d ->
   object_region d (m_regions m) = Some other ->
   (b <> d -> x < addr d-16 \/ Z.max (addr d) (r_end other) <= x) /\ ~ in_array arrays d other x.
 Proof.
-  intros Range D Region. destruct Ref as (p & r & a & P & R & Pos & NZ & Read & Cap).
+  intros Range D Region.
+  pose proof (proj2 (proj1 Rules _ _ _ Ref) eq_refl) as (_ & _ & _ & Unique & _).
+  destruct Ref as (p & r & a & P & R & Pos & NZ & Read & Cap).
   assert (Outside : ~ K b -> (x < addr d-16 \/ Z.max (addr d) (r_end other) <= x) /\ ~ in_array arrays d other x).
   { intro Out. apply Apart; [|exact D|exact Region].
-    eapply (protect_shadow _ _ _ _ _ _ _ v p r a (addr b)); try eassumption; [intros; now split|symmetry; assumption|intros (i & r2 & E & D2 & R2); apply Out; replace b with i by (destruct i,b; cbn in E; congruence); exact D2]. }
+    eapply (protect_shadow _ _ _ _ _ _ _ v p r a (addr b)); try eassumption; [intros; now split|symmetry; assumption|].
+    intros (i & r2 & E & D2 & R2). apply Out. now rewrite <- (Unique i r2 D2 R2 E). }
   split.
   - intro Ne. assert (Sep : K b -> x < addr d-16 \/ Z.max (addr d) (r_end other) <= x).
     { intro B. pose proof (disjoint_on _ _ _ _ _ H _ _ _ _ B D Found Region Ne). lia. }
@@ -99,8 +102,12 @@ Lemma grown_rules : shadow_rules w s More m arr v.
 Proof.
   split; [|intros; apply (proj2 Rules); now apply old_shadow].
   intros lw d flag Edge. destruct (proj1 Rules _ _ _ (old_shadow _ _ Edge)) as [Name Full].
-  split; [exact Name|]. intro Eq. destruct (Full Eq) as (Access & Fixed & Other).
-  split; [exact Access|]. split; [|intros; eapply Other; [apply old_shadow|]; eassumption].
+  split; [exact Name|]. intro Eq. destruct (Full Eq) as (Access & Fixed & Other & Kept & Original).
+  split; [exact Access|]. split.
+  2: { split; [intros; eapply Other; [apply old_shadow|]; eassumption|]. split.
+       - intros i r [D| ->] F Same; [exact (Kept i r D F Same)|].
+         apply (Original b (ro b)); [now rewrite <- Same|exact Same].
+       - intros i flag' E. exact (Original i flag' (old_shadow _ _ E)). }
   intros x Range Word. apply (Fixed x Range).
   destruct Word; try contradiction; eauto using protect_reserved,protect_metadata,protect_frame,protect_data,protect_pending.
 Qed.
@@ -112,7 +119,7 @@ Lemma grown_apart : protected_apart w s More m arr v.
 Proof.
   intros x Word.
   assert (Both : protected_word w s K m arrays v x /\ ~ (addr b-16 <= x < addr b)).
-  { pose proof (proj2 (proj1 Rules _ _ _ Ref) eq_refl) as (_ & Fixed & Other).
+  { pose proof (proj2 (proj1 Rules _ _ _ Ref) eq_refl) as (_ & Fixed & Other & _).
     destruct Word as [R|M|Frame|n g flag Entry Pos|g Pending Pos|u d r a lw Change D F Pos NZ Read Out Range].
     all: try solve [split; [eauto using protect_reserved,protect_metadata,protect_frame,protect_data,protect_pending|
       intro Bad; apply (Fixed _ Bad); eauto using protect_reserved,protect_metadata,protect_frame,protect_data,protect_pending]].
@@ -182,17 +189,18 @@ Qed.
 Lemma retain_read w md c l v K ro arrays base cap x lw :
   let m := lc_mem l in
   retained_on w md c l v K ro arrays -> lower_on K m ro v (addr base) cap ->
+  cap = object_cap base (ro base) ->
   access_res m x cap 8 Read 8 = Some ok -> lower_on K m ro v lw (aux_at m x) ->
   (aux_at m x = CNone \/ arrays base <> 0 /\ read_at S64 (bytes v) (arrays base + (x-addr base)) = lw) ->
   exists (more : Values.oid -> Prop) arr, (forall d, K d -> more d) /\
     (forall d r, object_region d (m_regions m) = Some r -> r_life r = Live -> more d -> K d) /\
     retained_on w md c l v more ro arr /\ home_lower w more m ro v lw (aux_at m x).
 Proof.
-  intros m State Root Pass Lower Source. eapply retain_lower; [exact State|exact Lower|].
+  intros m State Root Identity Pass Lower Source. eapply retain_lower; [exact State|exact Lower|].
   destruct Source as [None|[Some Entry]]; [now left|]. right.
   destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ (retained_heap _ _ _ _ _ _ _ _ State) Root ltac:(lia) Pass)
-    as (i & obj & Eq & Live & Found & Low & High & _).
-  assert (i = base) by (destruct i,base; cbn in Eq; congruence). subst i.
+    as (i & obj & Eq & Live & Found & Low & High & Cap).
+  assert (i = base) by (unfold object_cap in Cap,Identity; destruct (ro i),(ro base); congruence). subst i.
   exists base,obj,x. split; [exact Live|]. split; [exact Found|]. split; [|auto].
   exact (conj Low (conj High (access_aligned _ _ _ _ _ _ Pass))).
 Qed.

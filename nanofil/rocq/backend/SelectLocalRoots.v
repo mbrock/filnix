@@ -91,7 +91,10 @@ Proof.
   split; [exact Access|]. split.
   - intros x Range Word. apply (Apart x Range). destruct Word;
       [constructor|apply protect_metadata|apply protect_frame|eapply protect_data|eapply protect_pending|contradiction]; eauto.
-  - intros d cap Other. apply (Others d cap). now apply old_ref.
+  - destruct Others as (Sep & Unique & SameRef). split; [intros d cap Other; apply (Sep d cap); now apply old_ref|].
+    split.
+    + intros d obj D R. exact (Unique d obj (proj1 D) (known _ _ D R)).
+    + intros d f H. apply (SameRef d f). now apply old_ref.
 Qed.
 End Local.
 
@@ -164,7 +167,8 @@ Proof.
     split; [exact Access|]. split.
     + intros x Range Word. apply (Away x Range). destruct Word;
         [constructor|apply protect_metadata|apply protect_frame|eapply protect_data|eapply protect_pending|contradiction]; eauto.
-    + intros d cap Other. apply (Others d cap). now apply Old.
+    + destruct Others as (Sep & Unique & SameRef). split; [intros d cap Other; apply (Sep d cap); now apply Old|].
+      split; [exact Unique|]. intros d f H. apply (SameRef d f). now apply Old.
   - destruct Outside as [Bytes Slots Sep Links]. constructor; try assumption.
     intros p cap Root. eapply home_change; [exact (Slots _ _ Root)|reflexivity|auto|auto|intros; now split].
 Qed.
