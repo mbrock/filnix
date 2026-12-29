@@ -19,6 +19,7 @@ From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCoun
 From Backend Require SelectRoutes SelectFused SelectPair SelectFlags EmitOps Amd64EmitFusion SelectReport Amd64EmitListing.
 From Backend Require SelectPollStep SelectPollRun SelectPollPath SelectPollWindow SelectRetained SelectEdgeState SelectPhiMoves.
 From Backend Require SelectPointerForm SelectPointerLoad SelectConstPhi SelectAddress SelectWiden SelectPredicate.
+From Backend Require SelectClearForm SelectClear.
 From Backend Require SelectForwardForm SelectForward.
 From Backend Require SelectBinaryFloat SelectSign SelectParity.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
@@ -310,7 +311,7 @@ Definition family (md : Syntax.module) x := fam_entry x || fam_return x || fam_f
   SelectUnsigned.fam_unsigned x || SelectRestore.fam_restore x || SelectFence.fam_fence x ||
   SelectUnreachable.fam_unreachable x || fam_fused x ||
   SelectPair.fam_pair checked_edge x || SelectLoadForm.fam_load x || SelectPointerForm.fam_pointer_load x || SelectStoreForm.fam_store x ||
-  SelectForwardForm.fam_forward x ||
+  SelectClearForm.fam_clear x || SelectForwardForm.fam_forward x ||
   SelectPollStep.accepts x || fam_call md x || SelectGetterForm.fam_get md x || SelectAllocForm.fam_alloc x || fam_silent x.
 
 (** ## Entering the first block
@@ -2145,6 +2146,7 @@ Proof.
     + exact (SelectLoad.load_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectPointerLoad.pointer_load_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectStore.store_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
+    + exact (SelectClear.clear_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectForward.forward_run w md os a ge hs Valid Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (polling Plain Keep (environment_base _ _ _ Env) Honest x c l pc u H Site Cut Machine Inv).
     + exact (call_run Honest x c l pc u H Site Cut Machine Inv).
@@ -2384,6 +2386,34 @@ Proof.
   assert (Built : compiles_to_amd64 chain_calls (output_lines chain_output)).
   { exists chain_output. vm_compute. now repeat split. }
   split; [apply safe|apply outcomes]; try assumption; exact (proj2 chain_covered).
+Qed.
+
+(** Clearing a pointer writes zero to the address and clears its
+    shadow word. The collector can run before the writes. *)
+Definition clear_pointer := [IFunc ir_fn{ "export" "clear"(P %"p") -> RVoid {
+  @"entry": %"q" : A = (Check 0 8 Write 8) %"p";
+    (RawStorePointer 0 (Const 0) (Tmp (TAtom "q")) Validate.store_effects) => ret void
+} }].
+
+Example clear_covered : existsb SelectClearForm.fam_clear (items clear_pointer) = true /\ covered family clear_pointer.
+Proof.
+  split; [vm_compute; reflexivity|]. split.
+  - intros g [E|[]]. injection E as <-. reflexivity.
+  - split; [|vm_compute; reflexivity].
+    intros g p r bs b i [E|[]]. injection E as <-. intros _ _ _ [<-|[]] [<-|[<-|[]]]; exact I.
+Qed.
+
+Definition clear_output := Eval vm_compute in
+  match force_pieces (module_code_allocated clear_pointer) with Some os => os | None => [] end.
+
+Example clear_correct w :
+  memory_safe (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned clear_pointer (output_lines clear_output) /\
+  preserves_outcomes (SelectRuntime.honest w) (SelectRuntime.ready w) (FileCall.result (SelectRuntime.function_lower w)) clear_pointer (output_lines clear_output).
+Proof.
+  assert (Valid : validated clear_pointer) by (vm_compute; reflexivity).
+  assert (Built : compiles_to_amd64 clear_pointer (output_lines clear_output)).
+  { exists clear_output. vm_compute. now repeat split. }
+  split; [apply safe|apply outcomes]; try assumption; exact (proj2 clear_covered).
 Qed.
 
 (** Every iteration needs the pointer that the caller supplied.
