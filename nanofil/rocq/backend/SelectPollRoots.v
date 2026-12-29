@@ -7,7 +7,7 @@ From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64StaticUsesLines Located LocatedAllocation LocatedNeed Gimso SelectRep SelectStack SelectReturn
-  SelectRetained SelectRuntime SelectRuntimePoll SelectPoll SelectCollect SelectPollDemand.
+  SelectRetained SelectRuntime SelectRuntimePoll SelectPoll SelectCollect.
 From Backend Require SelectPollFrame SelectSuspended.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -75,11 +75,11 @@ Proof.
     ltac:(lia) Thread NZ Fn Plan Ctx Framed (Frame _) Symbol (or_introl At)
     (retained_change _ _ _ _ _ v _ _ _ Ready Keep eq_refl ltac:(intros; split; reflexivity))
     (same_demands _ _ _ _ _ u v _ eq_refl eq_refl eq_refl Active)
-    (waiting_after _ _ _ _ _ u v _ _ _ _ _ Chain Parents ltac:(intros; split; reflexivity) ltac:(intros; reflexivity) Wait))
+    (waiting_change _ _ _ _ _ u _ _ _ _ v m Chain Wait eq_refl ltac:(intros; split; reflexivity) ltac:(intros; reflexivity)))
     as (Kept & Roots & Now & Older).
   eexists. split; [exact (retained_change _ _ _ _ _ u _ _ _ Ready Kept eq_refl ltac:(intros; split; reflexivity))|].
   split; [exact (same_demands _ _ _ _ _ v u _ eq_refl eq_refl eq_refl Now)|].
-  split; [exact (waiting_after _ _ _ _ _ v u _ _ _ _ _ Later All ltac:(intros; split; reflexivity) ltac:(intros; reflexivity) Older)|].
+  split; [exact (waiting_change _ _ _ _ _ v _ _ _ _ u m Later Older eq_refl ltac:(intros; split; reflexivity) ltac:(intros; reflexivity))|].
   intros h t p. split; [change (limit outer <= stack v <= stack outer); fold outer in Bounds; lia|].
   split; [exact Aligned|]. split; [exact Protect|]. split; [|exact (conj Addr (conj Low (conj Hi (conj Sep Access))))].
   assert (Loc : reg64_at t RSI = loc) by (unfold reg64_at,t,arg; rewrite get_set_reg_same by easy; now apply wrap_small).

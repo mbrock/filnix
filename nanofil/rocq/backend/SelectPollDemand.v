@@ -6,8 +6,8 @@ From Stdlib Require Import List Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Maps Values Memory Semantics.
 From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64StaticUsesLines Located LocatedAllocation LocatedLive LocatedNeed LocatedCuts Gimso
-  SelectRep SelectStack SelectDriver SelectRetained SelectRuntime SelectRuntimePoll.
-From Backend Require SelectPhi SelectHomes SelectSuspended LivenessTotal.
+  SelectRep SelectDriver SelectRetained SelectRuntime SelectRuntimePoll.
+From Backend Require SelectPhi SelectHomes LivenessTotal.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -32,34 +32,6 @@ Proof.
     + change (read_temp pm st src P = Some (WPtr ptr)). unfold read_temp in *. now rewrite Home,Lower in Read.
     + now rewrite Lower in Slot.
   - apply (Old n ptr Class); try assumption. eapply carry; [exact Ready|apply header; exact Found|exact Need|exact Existing].
-Qed.
-
-(** A suspended caller keeps its frame above the current return
-    address. We use the bounds for that particular call, so recursive
-    calls need not have distinct return instructions. *)
-Lemma waiting_after w md K m ro u v rt outer cs s ls :
-  chain md outer cs s u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
-  metadata_kept w u v -> (forall x, stack s + 8 <= x < stack outer + 8 -> bytes v x = bytes u x) ->
-  Forall2 (waiting w md K m ro u) cs ls -> Forall2 (waiting w md K m ro v) cs ls.
-Proof.
-  intro Chain. induction Chain as [u|lf pd cs parent before t addr u ls pl rc sy f
-    Chain IH Plan Ctx Body Range Order TLS Limit Top Base Regs Keep Args Bounds Link]; [constructor|].
-  intros All Meta Same Wait. rewrite pushed_stack in Same by lia.
-  remember (if rc_framed rc then frame_link rc parent :: ls else ls) as nodes eqn:Eq.
-  destruct nodes as [|p tail]; inversion All as [|? ? ? ? Head Rest]; subst.
-  destruct Head as (_ & _ & Framed & _). rewrite (Framed _ _ Plan Ctx) in Eq. injection Eq as -> ->.
-  inversion Wait as [|? ? ? ? First Later]; subst. constructor.
-  - intros pl' rc' Plan' Ctx' n ptr Class Need Free Read d Slot. cbn [fst] in Plan',Ctx',Slot.
-    fold sy f in Plan',Ctx'. rewrite Plan in Plan'. injection Plan' as <-. rewrite Ctx in Ctx'. injection Ctx' as <-.
-    pose proof (First _ _ Plan Ctx n ptr Class Need Free Read d Slot) as Old.
-    change (pm_lower (function_placement sy f) n = HSlot d) in Slot. unfold function_placement in Slot. rewrite Plan,Ctx in Slot.
-    destruct (home_slot f pl rc n P d (or_intror (conj eq_refl (eq_sym Slot)))) as [key At].
-    specialize (Bounds _ (or_introl (ex_intro _ key (ex_intro _ d (conj At eq_refl))))).
-    pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)).
-    unfold word_at. rewrite (read_at_agree S64 (bytes v) (bytes u) (frame_link rc parent + cx_base (rc_cx rc) - d)).
-    2: { intros i R. cbn in R. apply Same. unfold frame_link,at_slot in *. lia. }
-    eapply home_change; [exact Old|reflexivity|auto|auto|exact Meta].
-  - apply IH; try assumption. intros x R. apply Same. lia.
 Qed.
 
 (** The runtime can overwrite two scratch registers. The allocator

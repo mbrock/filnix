@@ -1243,4 +1243,6 @@ SelectPollLinks.v
 SelectPollStep.v
 SelectPollDemand.v
 SelectPollRoots.v
+SelectPollPath.v
+SelectPollRun.v
 Extract.v
