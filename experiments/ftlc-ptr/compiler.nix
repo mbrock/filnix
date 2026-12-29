@@ -6,6 +6,7 @@
   lz4,
   runCommand,
   zlib,
+  zstd,
 }:
 let
   sbase = fetchurl {
@@ -36,7 +37,7 @@ let
       for tool in link unlink rmdir ln true false yes sync; do
         FTLC_VERIFY_IR=1 "''${util[@]}" "$s/$tool.c" -o "$bin/$tool"
       done
-      for tool in test sleep kill; do
+      for tool in test sleep kill cal touch; do
         FTLC_VERIFY_IR=1 "''${util[@]}" "$s/$tool.c" $s/libutil/{strtonum,fshut}.c -o "$bin/$tool"
       done
       for tool in md5 sha1 sha224 sha256 sha384 sha512 sha512-224 sha512-256; do
@@ -93,6 +94,33 @@ ftlc.overrideAttrs (
     patches = [ ./ptr.patch ];
     dontPatchELF = true;
     dontStrip = true;
+    passthru.zstd = runCommand "ftlc-ptr-zstd-${zstd.version}" { } ''
+      export FTLC_NOCACHE=1 FTLC_VERIFY_IR=1
+      cp -R ${zstd.src}/. .
+      chmod -R u+w lib
+      # The portable match finder uses a C conditional. The CPU probe
+      # reports no optional features rather than executing inline assembly.
+      substituteInPlace lib/compress/zstd_compress_internal.h \
+        --replace-fail '#if defined(__GNUC__) && defined(__x86_64__)' '#if 0'
+      substituteInPlace lib/common/cpu.h \
+        --replace-fail '#elif defined(__x86_64__) || defined(_M_X64) || defined(__i386__)' '#elif 0'
+      mkdir -p "$out/bin" "$out/libexec/native"
+      sources=(-O3 -DNO_PREFETCH -DZSTD_NO_INTRINSICS -DDYNAMIC_BMI2=0 -DZSTD_DISABLE_ASM -DZSTD_TRACE=0
+               -Ilib -Ilib/common lib/{common,compress,decompress}/*.c)
+      for tool in streaming_compression streaming_decompression; do
+        ${ftlc}/bin/ftlc "''${sources[@]}" examples/$tool.c -o "$out/libexec/native/$tool"
+        ${final.finalPackage}/bin/ftlc --pizlo-stack "''${sources[@]}" examples/$tool.c -o "$out/bin/$tool"
+      done
+      cat lib/{common,compress,decompress}/*.c > input
+      "$out/libexec/native/streaming_compression" input
+      mv input.zst native.zst
+      "$out/bin/streaming_compression" input
+      cmp native.zst input.zst
+      "$out/bin/streaming_decompression" native.zst | cmp - input
+      ${zstd}/bin/zstd -dc input.zst | cmp - input
+      install -Dm644 -t "$out/share/licenses/zstd" LICENSE
+      cp -r ${ftlc}/share/licenses/ftlc "$out/share/licenses/"
+    '';
     passthru.zlib = runCommand "ftlc-ptr-zlib-${zlib.version}" { } ''
       export FTLC_NOCACHE=1 FTLC_VERIFY_IR=1
       tar xf ${zlib.src}
@@ -147,6 +175,18 @@ ftlc.overrideAttrs (
       ${buildSbase}
       build_sbase "$out/bin" ${final.finalPackage}/bin/ftlc --pizlo-stack
       build_sbase "$out/libexec/native" ${ftlc}/bin/ftlc
+      export TZ=UTC
+      for dir in bin libexec/native; do
+        "$out/$dir/cal" 2 2024 > calendar
+        grep -q 29 calendar
+        "$out/$dir/touch" -t 202402291234.56 stamp
+        test "$(stat -c %Y stamp)" = 1709210096
+        "$out/$dir/touch" -T 42 stamp
+        test "$(stat -c %Y stamp)" = 42
+        rm stamp
+        mv calendar "$(basename "$dir").cal"
+      done
+      cmp bin.cal native.cal
       install -Dm644 -t "$out/share/licenses/sbase" $s/LICENSE $s/libutil/{strtonum,strlcpy,strlcat,memmem,strsep,reallocarray}.c \
         $s/libutf/{rune,runetype,utf}.c $s/libutf/runetype.h
       cp -r ${ftlc}/share/licenses/ftlc "$out/share/licenses/"
@@ -230,6 +270,8 @@ ftlc.overrideAttrs (
           link-target cwd-size stat-size clock-readonly pipe-size wait-size readlink-size fdopen-mode \
           case-end time-size readlink-shadow missing-fcntl temp-readonly temp-name statat-size symlinkat-target \
           forged-handler short-setvbuf bad-setbuf
+        TZ=UTC mode=--pizlo-stress checked ${./calendar.c} short-time short-tm zone-write zone-end \
+          bad-zone short-format locale-write locale-end short-stamp short-sleep short-clock bad-locale
         mode=--pizlo-stress checked ${./streams.c} partial-element read-past product-overflow \
           read-only bad-stream null-stream sprintf-overrun snprintf-overrun terminator \
           unterminated-path unterminated-mode bad-fgets inflated-capacity string-past stat-short stat-readonly

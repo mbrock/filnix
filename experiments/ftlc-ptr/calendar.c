@@ -1,0 +1,37 @@
+#include <locale.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/time.h>
+#include <time.h>
+
+int main(int argc, char **argv) {
+    time_t t = 1709210096;
+    struct tm tm;
+    struct timespec ts = {0};
+    struct timeval tv;
+    char buf[64], shortbuf[1] = {'x'};
+    struct lconv *lc = localeconv();
+    if (gmtime_r(&t, &tm) != &tm || strcmp(tm.tm_zone, "GMT")) return 1;
+    switch (argc) {
+    case 2: return localtime((time_t *)shortbuf) != 0;
+    case 3: return gmtime_r(&t, (struct tm *)shortbuf) != 0;
+    case 4: return *(char *)tm.tm_zone = 'x';
+    case 5: return tm.tm_zone[4];
+    case 6: tm.tm_zone = shortbuf; return strftime(buf, sizeof buf, "%Z", &tm);
+    case 7: return strftime(shortbuf, 2, "x", &tm);
+    case 8: return *lc->decimal_point = '!';
+    case 9: return lc->negative_sign[1];
+    case 10: return futimens(-1, &ts);
+    case 11: return nanosleep(&ts, (struct timespec *)shortbuf);
+    case 12: return gettimeofday((struct timeval *)shortbuf, 0);
+    case 13: return setlocale(LC_ALL, shortbuf) != 0;
+    }
+    if (!strftime(buf, sizeof buf, "%F %T %Z", &tm) || strcmp(buf, "2024-02-29 12:34:56 GMT")) return 2;
+    if (strcmp(strptime("2024-03-01!", "%F", &tm), "!") || strcmp(tm.tm_zone, "GMT") ||
+        difftime(timegm(&tm), t) != 86400) return 3;
+    if (!localtime_r(&t, &tm) || mktime(&tm) != t || gmtime(&t) != localtime(&t)) return 4;
+    if (strcmp(setlocale(LC_ALL, "POSIX"), "C") || strcmp(setlocale(LC_ALL, 0), "C") ||
+        strcmp(lc->decimal_point, ".") || *lc->negative_sign) return 5;
+    if (nanosleep(&ts, 0) || gettimeofday(&tv, 0) || tv.tv_sec <= 0) return 6;
+    return 0;
+}

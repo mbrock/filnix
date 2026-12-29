@@ -81,6 +81,12 @@ of UTF-8 text. `tr` converts the same text to uppercase.
 
 ## How compression programs lend buffers to a stream
 
+The `ftlc-ptr.zstd` package builds zstd's `streaming_compression` and
+`streaming_decompression` examples. Both builds use portable C instead
+of inline assembly for address selection and disable CPU feature detection,
+intrinsics and prefetching. The build compares the compressed bytes with
+plain FTLC and decodes them with checked FTLC and the system zstd.
+
 The `ftlc-ptr.zlib` package builds zlib's `minigzip` example. For writes
 below 8 KiB, zlib copies the input. At 8 KiB it starts saving the caller's
 address in a heap stream. The checked command gives both I/O buffers
@@ -369,6 +375,13 @@ The wrapper checks each path through its terminating zero. `getcwd` and
 the returned bytes. `getenv` gives each value read-only bounds from the
 first byte after `=` through the terminating zero. Checked code cannot
 change the environment.
+
+The [calendar example](calendar.c) parses and formats dates across a leap
+day. The strings inside `struct tm` and `struct lconv` have their own
+read-only bounds. Before `strftime` reads the time zone, the wrapper
+checks the pointer stored in the caller's `struct tm`. The sbase build
+compares `cal` with plain FTLC and checks the timestamps `touch` sets
+on new and existing files.
 
 The [process example](posix.c) forks a child that writes an environment
 value to a pipe. The parent reads it through `fdopen` and checks the exit

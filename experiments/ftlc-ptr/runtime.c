@@ -105,6 +105,9 @@ static unsigned long __pz_budget = 65536;
 // the original bounds and descriptor identities outside the program's reach.
 static struct __pz_desc *__pz_args;
 static unsigned long __pz_arg_count;
+// The caller can store heap pointers in the shared localtime/gmtime result.
+static struct tm __pz_calendar;
+static struct __pz_desc __pz_calendar_desc = {&__pz_calendar, sizeof(struct tm), 2};
 
 struct __pz_desc *__pz_start(int argc, char **argv) {
     if (__pz_args || argc < 0) __builtin_trap();
@@ -152,6 +155,7 @@ static void __pz_release(struct __pz_desc *d) {
 // back to themselves, so only heap descriptors enter the worklist.
 __attribute__((noinline)) unsigned long __pz_collect(struct __pz_frame *frame) {
     struct __pz_object *work = 0;
+    __pz_scan(&__pz_calendar_desc, &work);
     for (unsigned long i = 0; i < __pz_arg_count; ++i) __pz_scan(&__pz_args[i], &work);
     for (; frame; frame = frame->caller) {
         for (unsigned long i = 0; i < frame->count; i++) {
@@ -556,6 +560,146 @@ int __pz_os_clock_gettime(int id, struct timespec *out, struct __pz_desc *d) {
     int status = clock_gettime(id, &ts);
     if (!status) __pz_commit(d, out, &ts, sizeof ts);
     return status;
+}
+
+int __pz_os_nanosleep(const long *req, long *rem, struct __pz_desc *rd, struct __pz_desc *md) {
+    long left[2];
+    if (__pz_room(rd, req, 0) < sizeof left) __builtin_trap();
+    if (rem) __pz_output(md, rem, sizeof left);
+    int status = nanosleep(req, rem ? left : 0);
+    if (status && errno == 4 && rem) __pz_commit(md, rem, left, sizeof left);
+    return status;
+}
+
+int __pz_os_gettimeofday(struct timeval *tv, void *tz, struct __pz_desc *td, struct __pz_desc *zd) {
+    struct timeval now;
+    int zone[2];
+    if (tv) __pz_output(td, tv, sizeof now);
+    if (tz) __pz_output(zd, tz, sizeof zone);
+    int status = gettimeofday(tv ? &now : 0, tz ? zone : 0);
+    if (!status && tv) __pz_commit(td, tv, &now, sizeof now);
+    if (!status && tz) __pz_commit(zd, tz, zone, sizeof zone);
+    return status;
+}
+
+int __pz_os_utimensat(int fd, const char *path, const struct timespec *ts, int flags,
+                      struct __pz_desc *pd, struct __pz_desc *td) {
+    __pz_string(pd, path);
+    if (ts && __pz_room(td, ts, 0) < 2 * sizeof *ts) __builtin_trap();
+    return utimensat(fd, path, ts, flags);
+}
+
+int __pz_os_futimens(int fd, const struct timespec *ts, struct __pz_desc *td) {
+    if (ts && __pz_room(td, ts, 0) < 2 * sizeof *ts) __builtin_trap();
+    return futimens(fd, ts);
+}
+
+// FTLC returns literals for locale names and UTC, and a fixed table of
+// abbreviations for local time. Keep old pointers valid across calls.
+static struct __pz_desc *__pz_literal(const char *s) {
+    static struct __pz_desc strings[256 + 8];
+    if (!s) return 0;
+    for (int i = 0; i < sizeof strings / sizeof *strings; ++i) {
+        struct __pz_desc *d = &strings[i];
+        if (d->base && d->base != s) continue;
+        d->base = (void *)s;
+        d->size = strlen(s) + 1;
+        return d;
+    }
+    __builtin_trap();
+}
+
+char *__pz_os_setlocale(int cat, const char *name, struct __pz_desc *d, struct __pz_desc **result) {
+    if (name) __pz_string(d, name);
+    char *s = setlocale(cat, name);
+    *result = __pz_literal(s);
+    return s;
+}
+
+struct lconv *__pz_os_localeconv(struct __pz_desc **result) {
+    static struct __pz_desc d, *shadow[(sizeof(struct lconv) + 7) / 8];
+    struct lconv *lc = localeconv();
+    // The first ten members are strings. The rest are single bytes.
+    _Static_assert(__builtin_offsetof(struct lconv, int_frac_digits) == 80, "lconv layout");
+    for (int i = 0; i < 10; ++i) shadow[i] = __pz_literal(((char **)lc)[i]);
+    d.base = lc;
+    d.size = sizeof *lc;
+    d.shadow = shadow;
+    *result = &d;
+    return lc;
+}
+
+static unsigned long __pz_zone_slot(struct __pz_desc *d, const struct tm *tm) {
+    unsigned long off = (unsigned long)&tm->tm_zone - (unsigned long)d->base;
+    if (off % 8) __builtin_trap();
+    return off / 8;
+}
+
+static void __pz_export_tm(struct __pz_desc *d, struct tm *out, struct tm *tmp) {
+    unsigned long slot = __pz_zone_slot(d, out);
+    if (!d->shadow && !__pz_shadow(d)) __builtin_trap();
+    __pz_commit(d, out, tmp, sizeof *tmp);
+    d->shadow[slot] = __pz_literal(tmp->tm_zone);
+}
+
+#define PZ_CALENDAR(fn) \
+struct tm *__pz_os_##fn##_r(const long *t, struct tm *out, struct __pz_desc *td, \
+                            struct __pz_desc *d, struct __pz_desc **result) { \
+    struct tm tmp = {0}; \
+    if (__pz_room(td, t, 0) < sizeof *t) __builtin_trap(); \
+    __pz_output(d, out, sizeof tmp); \
+    *result = 0; \
+    if (!fn##_r(t, &tmp)) return 0; \
+    __pz_export_tm(d, out, &tmp); \
+    *result = d; \
+    return out; \
+} \
+struct tm *__pz_os_##fn(const long *t, struct __pz_desc *td, struct __pz_desc **result) { \
+    return __pz_os_##fn##_r(t, &__pz_calendar, td, &__pz_calendar_desc, result); \
+}
+PZ_CALENDAR(localtime)
+PZ_CALENDAR(gmtime)
+
+static long __pz_normalize(struct tm *tm, struct __pz_desc *d, int utc) {
+    __pz_output(d, tm, sizeof *tm);
+    struct tm tmp = *tm;
+    // Only export a pointer written by libc, including on overflow.
+    tmp.tm_zone = 0;
+    long t = utc ? timegm(&tmp) : mktime(&tmp);
+    if (tmp.tm_zone) __pz_export_tm(d, tm, &tmp);
+    return t;
+}
+long __pz_os_timegm(struct tm *tm, struct __pz_desc *d) { return __pz_normalize(tm, d, 1); }
+long __pz_os_mktime(struct tm *tm, struct __pz_desc *d) { return __pz_normalize(tm, d, 0); }
+
+char *__pz_os_strptime(const char *s, const char *fmt, struct tm *tm, struct __pz_desc *sd,
+                       struct __pz_desc *fd, struct __pz_desc *d, struct __pz_desc **result) {
+    __pz_string(sd, s);
+    __pz_string(fd, fmt);
+    __pz_output(d, tm, sizeof *tm);
+    struct tm tmp = *tm;
+    tmp.tm_zone = 0;
+    char *end = strptime(s, fmt, &tmp);
+    *result = end ? sd : 0;
+    if (end && tmp.tm_zone) __pz_export_tm(d, tm, &tmp);
+    else if (end) __pz_commit(d, tm, &tmp, __builtin_offsetof(struct tm, tm_zone));
+    return end;
+}
+
+unsigned long __pz_os_strftime(char *out, unsigned long n, const char *fmt, const struct tm *tm,
+                               struct __pz_desc *od, struct __pz_desc *fd, struct __pz_desc *d) {
+    __pz_string(fd, fmt);
+    if (__pz_room(d, tm, 0) < sizeof *tm) __builtin_trap();
+    if (tm->tm_zone) __pz_string(d->shadow ? d->shadow[__pz_zone_slot(d, tm)] : 0, tm->tm_zone);
+    if (!n) return 0;
+    __pz_output(od, out, n);
+    // The destination might overlap the format or the zone string.
+    char *buf = malloc(n);
+    if (!buf) return 0;
+    unsigned long len = strftime(buf, n, fmt, tm);
+    if (len || !*fmt) __pz_commit(od, out, buf, len + 1);
+    free(buf);
+    return len;
 }
 
 // A native handler can interrupt the collector or a shadow store. It only
