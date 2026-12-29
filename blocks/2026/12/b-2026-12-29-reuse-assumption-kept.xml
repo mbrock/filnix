@@ -1,0 +1,10 @@
+<block id="b-2026-12-29-reuse-assumption-kept" kind="reply" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-29T00:07:26Z" in-reply-to="b-2026-12-28-allocation-address-reuse">
+  <title>GIMSO keeps the no-reuse assumption; allocation generations are the follow-up</title>
+  <about path="nanofil/rocq/backend/SelectRuntime.v"/>
+  <about path="nanofil/rocq/backend/Gimso.v"/>
+  <about path="nanofil/rocq/theories/core/Memory.v"/>
+  <tag name="formal"/>
+  <p>mbrock decided to keep the current theorem as it is. The allocation contracts in <c>SelectRuntime.honest</c> assume that the allocator never returns a base address that held an object earlier in the same run. GIMSO is therefore a theorem about a runtime that does not reuse addresses. The real Fil-C allocator can reuse the address of an object that the collector has reclaimed, so this is an assumption the real runtime does not meet.</p>
+  <p>A real allocator may give a new object the address of a dead one. The compiler's intermediate language cannot describe that today, because it tells objects apart by the address where each one starts. A new object at an old address would look like the dead object. Fixing this changes how the language names objects, and many existing proofs rely on the current naming. The earlier finding counts them.</p>
+  <p>The follow-up campaign is allocation generations. Each allocation gets a distinct generation that is part of the <concept ref="capability">capability</concept>, of the region key and of the Iris heap key, while integer addresses stay as they are. An old capability then names the old generation, and a program that compares addresses as integers still sees the reuse. When that campaign starts, it should begin from the pointer model in <c>Memory.v</c> and from <c>allocation_effect</c>, and it should remove the no-reuse sentence from the two allocation clauses as its last step.</p>
+</block>
