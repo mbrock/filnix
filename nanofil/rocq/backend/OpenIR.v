@@ -87,32 +87,37 @@ Definition E_safe : effect := fun ge site xs m o m' =>
   exists born extended sources writes releases ys,
     grows m born extended /\
     (forall s, In s (sources ++ writes) -> offered (ptr_cap (span_ptr s))) /\
-    (forall b, In b releases -> offered (Obj b)) /\
+    (forall b, In b releases -> offered (Obj b) /\ exists r,
+      object_region b (m_regions m) = Some r /\ r_kind r = Heap /\ r_life r = Live /\ b <= r_end r) /\
     local_effect sources writes releases born extended m' /\
     LocatedMemory.canonical_memory m' /\ result_packet (site_result site) o ys /\
     Forall (word_authority sources born m) ys.
 
-Definition memory_ok m := LocatedMemory.canonical_memory m /\ objects_fit (m_regions m) /\
-  freed_empty (m_regions m) /\ (forall b r, object_region b (m_regions m) = Some r -> b <= 2^48).
+Definition regions_ok m := objects_fit (m_regions m) /\ freed_empty (m_regions m).
+Definition bounded_bases m := forall b r, object_region b (m_regions m) = Some r -> b <= 2^48.
 
-Lemma grows_memory m born m' : grows m born m' -> memory_ok m -> memory_ok m' /\
+Lemma grows_memory m born m' : grows m born m' -> regions_ok m -> regions_ok m' /\
+  (bounded_bases m -> bounded_bases m') /\
   (forall b r, object_region b (m_regions m) = Some r ->
     object_region b (m_regions m') = Some r /\ ~ In b born) /\
   (forall b, In b born -> 0 < b < 2^64 /\ b <= 2^48).
 Proof.
   intro G. induction G as [m|m align size base bs m' q Size Fresh End More IH]; intro Ok.
   - split; [exact Ok|]. simpl. intuition.
-  - destruct Ok as (Bytes & Fit & Empty & Bases).
+  - destruct Ok as (Fit & Empty).
     destruct Fresh as (Range & _ & _ & Free & _).
     assert (Bound : base <= 2^48).
     { unfold q, heap_req in End. cbn [req_extent] in End.
       assert (0 <= (size + 15) / 16) by (apply Z.div_pos; lia). lia. }
-    destruct IH as (Ok & Keep & New).
-    { split; [exact Bytes|]. split; [|split]; intros b r;
+    destruct IH as (Ok & Bases & Keep & New).
+    { split; intros b r;
         cbn [allocated m_regions object_region r_base]; destruct (base =? b) eqn:B;
-        try solve [apply Fit|apply Empty|apply Bases]; apply Z.eqb_eq in B; subst b;
+        try solve [apply Fit|apply Empty]; apply Z.eqb_eq in B; subst b;
         intros [= <-]; try discriminate; auto. split; [lia|exact End]. }
     split; [exact Ok|]. split.
+    { intro Old. apply Bases. intros b r. cbn [allocated m_regions object_region r_base].
+      destruct (base =? b) eqn:B; [apply Z.eqb_eq in B; congruence|apply Old]. }
+    split.
     + intros b r Found. assert (base <> b) by congruence.
       specialize (Keep b r). cbn [allocated m_regions object_region r_base] in Keep.
       destruct (base =? b) eqn:B; [apply Z.eqb_eq in B; contradiction|].
@@ -120,27 +125,43 @@ Proof.
     + intros b [<-|I]; auto.
 Qed.
 
-Theorem E_safe_memory ge site xs m o m' : E_safe ge site xs m o m' -> memory_ok m ->
-  memory_ok m' /\ persists m m' /\
+Theorem E_safe_memory ge site xs m o m' : E_safe ge site xs m o m' -> regions_ok m ->
+  LocatedMemory.canonical_memory m' /\ regions_ok m' /\ persists m m' /\
+  (bounded_bases m -> bounded_bases m') /\
   forall b r, object_region b (m_regions m) = Some r ->
     r_kind r = Stack \/ r_life r = Freed -> object_region b (m_regions m') = Some r.
 Proof.
-  intros (born & extended & src & wr & rel & ys & G & _ & _ & Local & Bytes & _) Ok.
-  destruct (grows_memory _ _ _ G Ok) as ((_ & Fit & Empty & Bases) & Keep & _).
-  pose proof Local as (Ids & Regions & _). split.
-  - split; [exact Bytes|]. split; [|split]; intros b r Found;
-      destruct (Regions _ _ Found) as (old & Was & [->|(_ & _ & _ & ->)]).
+  intros (born & extended & src & wr & rel & ys & G & _ & Release & Local & Bytes & _) Ok.
+  destruct (grows_memory _ _ _ G Ok) as ((Fit & Empty) & Bases & Keep & New).
+  pose proof Local as (Ids & Regions & _). split; [exact Bytes|]. split.
+  - split; intros b r Found;
+      destruct (Regions _ _ Found) as (old & Was & [->|(Can & _ & _ & ->)]).
     + exact (Fit _ _ Was).
-    + exact (conj (proj1 (Fit _ _ Was)) (Bases _ _ Was)).
+    + split; [exact (proj1 (Fit _ _ Was))|]. apply in_app_iff in Can as [Free|Born].
+      * destruct (Release _ Free) as (_ & obj & Before & _ & _ & Bound).
+        exact (Z.le_trans _ _ _ Bound (proj2 (proj1 Ok _ _ Before))).
+      * exact (proj2 (New _ Born)).
     + exact (Empty _ _ Was).
     + reflexivity.
-    + exact (Bases _ _ Was).
-    + exact (Bases _ _ Was).
   - split.
     + eapply persists_trans; [|exact (kept_ids_persists _ _ (local_effect_kept _ _ _ _ _ _ Local) Ids)].
       intros b r Found. left. exact (proj1 (Keep _ _ Found)).
-    + intros b r Found Protected. destruct (Ids _ _ (proj1 (Keep _ _ Found))) as (r' & After).
+    + split.
+      { intros Old b r Found. destruct (Regions _ _ Found) as (obj & Was & _). exact (Bases Old _ _ Was). }
+      intros b r Found Protected. destruct (Ids _ _ (proj1 (Keep _ _ Found))) as (r' & After).
       destruct (Regions _ _ After) as (old & Was & Change).
       rewrite (proj1 (Keep _ _ Found)) in Was. injection Was as <-.
       destruct Change as [->|(_ & Kind & Life & _)]; [assumption|destruct Protected; congruence].
+Qed.
+
+(** Checking the end alone can miss a malformed heap object whose base
+    lies above its end. Freeing it would move the end past the address
+    limit, so we check the order of the bounds before release. *)
+Example inverted_region : let b := 2^48 + 1 in
+  objects_fit [mkRegion b 0 Heap Live] /\ ~ objects_fit [mkRegion b b Heap Freed].
+Proof.
+  intros b. split.
+  - intros a r. cbn [object_region r_base]. destruct (b =? a) eqn:B; [|discriminate].
+    apply Z.eqb_eq in B. intros [= <-]. cbn [r_end]. unfold b in B. lia.
+  - intro Fit. specialize (Fit b (mkRegion b b Heap Freed) eq_refl). unfold b in Fit. cbn [r_end] in Fit. lia.
 Qed.

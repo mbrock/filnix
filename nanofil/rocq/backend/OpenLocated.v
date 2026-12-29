@@ -250,11 +250,10 @@ Proof.
     + exact Write.
 Qed.
 
-Theorem open_allocated_sound E md : validated md -> plain_module md -> no_dropped_reads md ->
+Lemma open_allocated_run E md : validated md -> plain_module md -> no_dropped_reads md ->
   forall ge f xs m fuel init first, ge_module ge = md -> In (IFunc f) md ->
   starts (layout_of md) f xs m fuel init first -> forall l, open_lreachable E ge (layout_of md) first l ->
-  exists c, open_reachable E ge init c /\ LocatedAllocation.matches (layout_of md) c l /\
-    forall o, lfinal ge (layout_of md) l o -> final ge c o.
+  exists c, open_reachable E ge init c /\ invariant needed (layout_of md) md c l.
 Proof.
   intros V Plain Reads ge f xs m fuel init first <- M (fr & st & Frame & Load & -> & ->) l Path.
   pose proof (needed_layout _ V Plain Reads) as Layout.
@@ -268,6 +267,17 @@ Proof.
       exists d. split; [eapply rt_trans; [exact Steps|now apply rt_step]|exact I].
     - eauto.
     - destruct (IHclos_refl_trans1 _ Steps Inv) as (d & S & I). exact (IHclos_refl_trans2 _ S I). }
-  destruct (Run _ _ Path _ (rt_refl _ _ _) (initial needed _ _ _ (xs,xs) _ _ [] [] m fuel Layout V M Frame Load
-    (empty_stack _ _))) as (d & Steps & Inv). exists d. split; [exact Steps|exact (observe _ _ _ _ _ Layout V Inv)].
+  exact (Run _ _ Path _ (rt_refl _ _ _) (initial needed _ _ _ (xs,xs) _ _ [] [] m fuel Layout V M Frame Load
+    (empty_stack _ _))).
+Qed.
+
+Theorem open_allocated_sound E md : validated md -> plain_module md -> no_dropped_reads md ->
+  forall ge f xs m fuel init first, ge_module ge = md -> In (IFunc f) md ->
+  starts (layout_of md) f xs m fuel init first -> forall l, open_lreachable E ge (layout_of md) first l ->
+  exists c, open_reachable E ge init c /\ LocatedAllocation.matches (layout_of md) c l /\
+    forall o, lfinal ge (layout_of md) l o -> final ge c o.
+Proof.
+  intros V Plain Reads ge f xs m fuel init first <- M Start l Path.
+  destruct (open_allocated_run _ _ V Plain Reads _ _ _ _ _ _ _ eq_refl M Start _ Path) as (d & Run & Inv).
+  exists d. split; [exact Run|exact (observe _ _ _ _ _ (needed_layout _ V Plain Reads) V Inv)].
 Qed.
