@@ -14,6 +14,11 @@ static bool checked(const Function* f) {
            (!f->is_runtime || f->user_body || f->name.starts_with("__pz_checked_"));
 }
 
+// A checked dispatcher receives a decoded number instead of the target pair.
+static bool cap_param(const Function& f, usize k) {
+    return f.params[k] == Ty::Ptr && k != usize(f.dispatch_arg);
+}
+
 static bool parses_number(const Inst* i) {
     if (i->op != Op::Call || !i->callee->is_runtime || i->callee->user_body) return false;
     const auto& name = i->callee->name;
@@ -102,6 +107,8 @@ struct Pass {
     Images& images;
     Function& f;
     InstMap<Inst*> cap;
+    UnorderedMap<Inst*, Inst*> targets;
+    Inst* args_end = nullptr;
     Vec<Inst*> joins;
     Block *b, *trap = nullptr;
     Inst *zero, *depth, *result = nullptr, *empty;
@@ -369,15 +376,27 @@ struct Pass {
         guard(out().cmp(Op::Ule, index, word(nullable ? 256 : 255)));
     }
 
+    Inst* target(Inst* p) {
+        if (p->op == Op::GlobalAddr && images.m.globals[p->imm].code_token) {
+            i64 id;
+            std::memcpy(&id, images.m.globals[p->imm].data.data(), sizeof id);
+            return word(id);
+        }
+        // Read all incoming arguments before the first decoder call. Only
+        // an argument stays constant across iterations, not a reload or phi.
+        bool stable = p->op == Op::Arg;
+        if (stable && targets.contains(p)) return targets[p];
+        auto at = stable ? out().at_index(f.blocks[0], f.blocks[0]->index_of(args_end) + 1) : out();
+        Inst* id = at.make(Op::Call, Ty::I64, {p, cap[p]});
+        id->callee = images.helper("__pz_target");
+        if (stable) targets[p] = id;
+        return id;
+    }
+
     void call(Inst* i) {
         Function* g = i->callee;
         if (capture && images.collects.contains(g)) fatal("--pizlo-stack: collection inside format output");
         if (!checked(g)) {
-            if (f.dispatch_arg >= 0 && g == images.helper("__pz_target") && i->ops.size() == 2) {
-                set_operand(i, 1, cap[i->ops[0]]);
-                b->append(i);
-                return;
-            }
             if (g->is_runtime && i->ty == Ty::Ptr &&
                 ((g->name == "malloc" && i->ops.size() == 1) || (g->name == "calloc" && i->ops.size() == 2) ||
                  (g->name == "realloc" && i->ops.size() == 2 && i->ops[0]->ty == Ty::Ptr))) {
@@ -559,7 +578,8 @@ struct Pass {
         }
         add_operand(i, out().offset(depth, 1));
         for (usize k = 0; k < g->params.size(); ++k)
-            if (g->params[k] == Ty::Ptr) add_operand(i, cap[i->ops[k]]);
+            if (cap_param(*g, k)) add_operand(i, cap[i->ops[k]]);
+        if (g->dispatch_arg >= 0) set_operand(i, g->dispatch_arg, target(i->ops[g->dispatch_arg]));
         Inst* ret = i->ty == Ty::Ptr ? local(8) : nullptr;
         if (ret) add_operand(i, ret);
         b->append(i);
@@ -591,7 +611,7 @@ struct Pass {
                 depth = &f == images.m.main ? word(4) : hidden();
                 Vec<Inst*> args(f.params.size(), zero);
                 if (&f != images.m.main) {
-                    for (usize j = 0; j < f.params.size(); ++j) if (f.params[j] == Ty::Ptr) args[j] = hidden();
+                    for (usize j = 0; j < f.params.size(); ++j) if (cap_param(f, j)) args[j] = hidden();
                     if (f.ret_ty == Ty::Ptr) result = hidden();
                 }
                 Inst *argc = nullptr, *argv = nullptr;
@@ -608,6 +628,7 @@ struct Pass {
                     cap[argv] = out().make(Op::Call, Ty::I64, {argc, argv});
                     cap[argv]->callee = images.helper("__pz_start");
                 }
+                args_end = b->insts.back();
                 for (Inst* i : old) if (i->op == Op::Alloca) allocation(i);
                 if (collects) {
                     frame = local(16);
@@ -710,7 +731,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize) {
         for (Inst* i : insts_of(*f)) {
             if (i->op != Op::Call) continue;
             Function* g = i->callee;
-            // Keep the target check in its dispatcher until it has a capability.
+            // Keep dispatcher calls intact until their targets are decoded.
             if (g == f || g == m.main || g->dispatch_arg >= 0 || g->is_runtime || !Pizlo::checked(g) || uses[g] != 1 ||
                 g->raises_isa || g->avx512_target || (g->attrs & FnAttr::NoInline) ||
                 i->ops.size() != g->params.size() || g->ret_ty != Ty::None ||
@@ -762,7 +783,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize) {
     for (Function* f : m.funcs) {
         if (Pizlo::checked(f) && f != m.main) {
             usize extra = 1 + images.collects.contains(f) + (f->ret_ty == Ty::Ptr);
-            for (Ty t : f->params) extra += t == Ty::Ptr;
+            for (usize k = 0; k < f->params.size(); ++k) extra += Pizlo::cap_param(*f, k);
             f->params.resize(f->params.size() + extra, Ty::I64);
         }
         if (f->ret_ty == Ty::Ptr) f->ret_ty = Ty::I64;

@@ -7,10 +7,10 @@ struct __pz_desc {
     struct __pz_desc **shadow;
 };
 
-// Only a dispatcher may read the private function ID. A code token has
-// zero accessible bytes even when C casts it to an ordinary data pointer.
+// A caller can decode an unused argument. Zero selects the dispatcher's
+// trap arm only if the program actually calls through the pointer.
 long __pz_target(void *p, struct __pz_desc *d) {
-    if (!d || d->owner != 3 || p != d->base) __builtin_trap();
+    if (!d || d->owner != 3 || p != d->base) return 0;
     return *(const long *)p;
 }
 

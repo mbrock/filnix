@@ -461,7 +461,7 @@
 +        for (const char* f : {"__pz_start", "__pz_alloc", "__pz_free", "__pz_collect", "__pz_realloc",
 +                              "__pz_begin", "__pz_finish", "__pz_fopen", "__pz_file", "__pz_fstat",
 +                              "__pz_open", "__pz_perror", "__pz_remove", "__pz_checked_text",
-+                              "__pz_read", "__pz_checked_format", "__pz_first_store"})
++                              "__pz_read", "__pz_checked_format", "__pz_first_store", "__pz_target"})
 +            prog_.roots.push_back(rt(f));
 +        drain_lazy();
 +        for (const char* name : {"strlen", "strcmp", "puts", "strncmp", "strnlen", "memchr", "strchr", "strrchr",
@@ -771,20 +771,17 @@
          bool data_other = data_in && any_of(fp_data_fns_, [&](Func* f) { return vt_key(visible_func_type(f)) != sk; });
          usize to_wide = open ? !fp_wide_fns_.empty() : data_other ? 2 + fp_data_fns_.size() : 0;
          if (info.built_fns == fns.size() && info.built_cls == cls.size() && info.built_raw == from_data
-@@ -1747,7 +1763,11 @@
+@@ -1747,7 +1763,8 @@
          usize args_end = id_last ? d->fp_id : d->params.size();
          Var* idv = d->params[d->fp_id];
          Stmt* sw = mk_stmt(StmtKind::Switch, loc);
 -        Expr* id_e = var_node(idv, long_type, loc);
-+        Func* validator = checked ? rt("__pz_target") : nullptr;
-+        if (checked && (validator->link || validator->user_def || !validator->runtime))
-+            fatal("--pizlo-stack: reserved runtime function");
-+        Expr* id_e = checked ? call(validator, {var_ref(idv, loc), int_lit(0, ptr(void_type), loc)}, loc)
-+                             : var_node(idv, long_type, loc);
++        // The Pizlonator replaces the caller's pointer with a private function number.
++        Expr* id_e = checked ? cast(var_ref(idv, loc), long_type) : var_node(idv, long_type, loc);
          sw->expr = id_e;
          Stmt* body = mk_stmt(StmtKind::Block, loc);
          auto add_case = [&](i64 v) {
-@@ -1826,7 +1843,7 @@
+@@ -1826,7 +1840,7 @@
              if (raw && from_data) raw_fn = runtime_func("__ftl_fnptr_raw");
              i64 span = 0;
              for (Func* f : *all) span = max(span, func_ids_[f]);
@@ -793,7 +790,7 @@
          }
          d->rare.own().fp_table.clear();
          auto unknown = [](const Func* f) { return !f->body && f->ty->noproto; };
-@@ -1927,6 +1944,15 @@
+@@ -1927,6 +1941,15 @@
          };
          if (table) d->rare.own().fp_table.push_back({0, arm_of(nullptr)});
          for (Func* f : *all) {
@@ -809,7 +806,7 @@
              if (table && (open || data_arms || cxx() || f->ty->params.size() - f->hidden == args_end - first)) {
                  Func* t = arm_of(f);
                  Expr* c = mk(ExprKind::Call, info.fty->base, loc);
-@@ -1987,7 +2009,8 @@
+@@ -1987,7 +2006,8 @@
              outer->list().push_back(
                  expr_stmt(cast(lib_call(HookId::lib_throw_bad_function_call, {}, loc), void_type), loc)
              );

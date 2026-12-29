@@ -22,6 +22,14 @@ __attribute__((noinline)) static int *apply(action fn, int *p) {
     return fn(p, 1);
 }
 
+__attribute__((noinline)) static int *walk(action fn, action *next, int *p, int count) {
+    for (int i = 0; i < count; ++i) {
+        p = fn(p, 1);
+        fn = next[i];
+    }
+    return p;
+}
+
 struct row { int *key; char padding[64]; int *value; };
 
 static int compare(const void *a, const void *b) {
@@ -57,6 +65,8 @@ int main(int argc, char **argv) {
             __ftlc_collect();
             if (*result != expected[i]) return 1;
         }
+        if (walk(NULL, saved, v, 0) != v || walk(twice, saved, v, 3) != v + 2) return 9;
+        qsort(v, 1, sizeof *v, (int (*)(const void *, const void *))v);
         qsort(rows, 3, sizeof *rows, compare);
         struct row *hit = bsearch(rows + 1, rows, 3, sizeof *rows, compare);
         if (hit != rows + 1 || *hit[-1].value != 11 || *hit[1].value != 13) return 2;
@@ -90,6 +100,10 @@ int main(int argc, char **argv) {
         *byte = same;
         return *apply(saved[0], v);
     }
+    case 15:
+        saved[1] = (action)(uintptr_t)saved[1];
+        walk(stay, saved, v, 3);
+        return 10;
     default: return 7;
     }
 }

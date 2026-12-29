@@ -159,12 +159,17 @@ When a program takes a function's address, FTLC gives it a pointer to a
 read-only token. The token holds FTLC's function number. Its capability
 permits no data access, so a cast to `char *` cannot expose the number.
 
-FTLC builds a dispatcher for each function pointer signature. It checks
-that the pointer has a code capability and still points to the start of
-its token. Only then can it read the number. Each switch arm calls a
-function with the matching signature. An unknown number traps. Because
-the arms contain direct calls, the pass can see when a callback might
-allocate and which callers need to keep pointers alive.
+The caller checks that the pointer has a code capability and still points
+to the start of its token. Only then can it read the number. For an
+unchanged argument, the caller does this once at function entry. A loop
+that loads a new pointer each time checks each new value.
+
+FTLC builds a dispatcher for each function pointer signature. Each switch
+arm calls a function with that signature. An invalid pointer gives the
+caller the number zero, which traps only if it reaches the dispatcher.
+For example, sorting one element never calls the comparator. The direct
+calls in the switch also tell the pass which callbacks might allocate
+and which callers need to keep pointers alive.
 
 The [callback example](callbacks.c) copies a function table to the heap
 and calls through the copy. It also sorts records that hold pointers into
