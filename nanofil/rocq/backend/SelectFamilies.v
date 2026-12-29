@@ -19,6 +19,7 @@ From Backend Require SelectCompare SelectExtend SelectArith SelectALU SelectCoun
 From Backend Require SelectRoutes SelectFused SelectPair SelectFlags EmitOps Amd64EmitFusion SelectReport Amd64EmitListing.
 From Backend Require SelectPollStep SelectPollRun SelectPollPath SelectPollWindow SelectRetained SelectEdgeState SelectPhiMoves.
 From Backend Require SelectPointerForm SelectPointerLoad SelectConstPhi SelectAddress SelectWiden SelectPredicate.
+From Backend Require SelectForwardForm SelectForward.
 From Backend Require SelectBinaryFloat SelectSign SelectParity.
 From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect.
@@ -303,6 +304,7 @@ Definition family (md : Syntax.module) x := fam_entry x || fam_return x || fam_f
   SelectUnsigned.fam_unsigned x || SelectRestore.fam_restore x || SelectFence.fam_fence x ||
   SelectUnreachable.fam_unreachable x || fam_fused x ||
   SelectPair.fam_pair checked_edge x || SelectLoadForm.fam_load x || SelectPointerForm.fam_pointer_load x || SelectStoreForm.fam_store x ||
+  SelectForwardForm.fam_forward x ||
   SelectPollStep.accepts x || fam_call md x || SelectGetterForm.fam_get md x || fam_silent x.
 
 (** ## Entering the first block
@@ -2090,6 +2092,7 @@ Proof.
     + exact (SelectLoad.load_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectPointerLoad.pointer_load_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectStore.store_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
+    + exact (SelectForward.forward_run w md os a ge hs Valid Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (polling Plain Keep (environment_base _ _ _ Env) Honest x c l pc u H Site Cut Machine Inv).
     + exact (call_run Honest x c l pc u H Site Cut Machine Inv).
     + exact (SelectGetterRun.getter_run w md os a ge hs Honest Valid Built Unique Env
