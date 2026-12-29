@@ -1,7 +1,8 @@
-(** The selector accepts integer loads with a register for the
-    pointer and another or the same register for the result. The
-    [[lower]] must have a root slot, and a folded pointer must have
-    no physical home. *)
+(** The processor can replace a pointer in a register with the integer
+    it loads, or it can use a second register for the result. The
+    collector still needs a frame slot for the pointer's [[lower]].
+    If the load computes an address itself, the allocator must omit
+    the temporary that would have held that address. *)
 
 From Stdlib Require Import List String ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
@@ -41,9 +42,7 @@ Definition load_ok x p ptr delta n r al d k t :=
   | _,_,_,_,_ => false end.
 
 Definition load_item x e := match e with
-  | EPlain _ (PInst (FFused (HalfCheck Upper 0 n Write al) (ALoad d k t 0 (AtValue (Tmp p))))) =>
-      load_ok x p p None n Write al d k t
-  | EPlain _ (PInst (FFused (HalfCheck Lower 0 n r al) (ALoad d k t 0 (AtValue (Tmp p)))))
+  | EPlain _ (PInst (FFused (HalfCheck _ 0 n r al) (ALoad d k t 0 (AtValue (Tmp p)))))
   | EPlain _ (PInst (FFused (Check 0 n r al) (ALoad d k t 0 (AtValue (Tmp p))))) =>
       load_ok x p p None n r al d k t
   | EFlightFused _ _ ptr Add [FAddress (Tmp p); FValue delta] (LowerOf (Tmp base)) ck
@@ -67,7 +66,6 @@ Definition prefix p ptr delta := match delta with
 (** The two shapes give the same address setup and payload, once
     we account for the displacement in the folded case. *)
 Lemma load_shape x e : load_item x e = true -> exists p ptr delta side n r al d k t,
-  (match side with None => True | Some bd => tests_free bd r end) /\
   load_ok x p ptr delta n r al d k t = true /\
   (forall b, reinst_lines (context x) b e = checked_lines (context x) p delta side n r al (rraw_load (context x) t k d)) /\
   forall xs, selected_chunk xs e -> exists q old, xs = prefix p ptr delta ++
@@ -79,8 +77,8 @@ Proof.
   all: try intro Good.
   all: lazymatch type of Good with load_ok _ ?p ?ptr ?delta ?n ?r ?al ?d ?k ?t = true =>
     let side := match goal with |- context [FFused (HalfCheck ?bd _ _ _ _) _] => constr:(Some bd) | _ => constr:(@None bound) end in
-    exists p,ptr,delta,side,n,r,al,d,k,t; split; [unfold tests_free; auto|]; split; [exact Good|]; split;
-    [intro b; try reflexivity; unfold checked_lines; cbn [reinst_lines rpinst_lines access_place rflight_load]; rewrite ?app_assoc; reflexivity|];
+    exists p,ptr,delta,side,n,r,al,d,k,t; split; [exact Good|]; split;
+    [intro label; try reflexivity; unfold checked_lines; cbn [reinst_lines rpinst_lines access_place rflight_load]; rewrite ?app_assoc; reflexivity|];
     intros xs Pick; destruct (selected_check xs _ (prefix p ptr delta) (Tmp ptr) side n r al
       (ALoad d k t 0 (AtValue (Tmp ptr))) Pick eq_refl ltac:(repeat split; try congruence))
       as (q & old & raw & Eq & Access & Size & _); rewrite (load_source _ _ _ _ _ _ Access) in Eq; now exists q,old

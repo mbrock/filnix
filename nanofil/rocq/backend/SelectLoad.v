@@ -86,7 +86,7 @@ Theorem load_run :
 Proof.
   intros Honest Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
   destruct (access_site true load_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
-  destruct (load_shape x e Test) as (p & ptr & delta & side & n & rights & al & d & k & t & Flags & Good & Lines & Source).
+  destruct (load_shape x e Test) as (p & ptr & delta & side & n & rights & al & d & k & t & Good & Lines & Source).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start os x /\ instruction_at x ord eb off e (lf_at (lc_frame l))).
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
@@ -191,7 +191,7 @@ Proof.
     assert (H : retained_on w md c cur u K ro arrays) by (destruct Ret; constructor; assumption).
     refine (load_segment os md x a hs ge (rep os md (inv w md os a ge)) w c entry st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p src slotP delta amount cap n rights al (start os x)
-      ptr q d t k z dst K ro arrays side prior Flags Built Labels X Frame Kind Plan Ctx Width Dst DI (fun j => U _ _ j DI) HD
+      ptr q d t k z dst K ro arrays side prior Built Labels X Frame Kind Plan Ctx Width Dst DI (fun j => U _ _ j DI) HD
       (saved_destination _ _ _ _ _ _ Ctx Dst) Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span
       Reg AtIndex Offset Slot Access Input Lower Root Link (conj Count (fun _ => conj Program (conj Ready
         (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip)))))

@@ -80,11 +80,14 @@ Qed.
     reaches the lower bound, adding even one byte takes it past the
     upper bound. The processor jumps before it can read the flags.
 
-    A half check or a renewal on a function would give [Unchecked],
-    which [current_reuse] rules out at a reachable, non-doomed frame.
-    [AuxEnsure] reads the header of a checked data destination.
-    [LowerBarrier] tests the source lower and reads the marking state
-    without reading the source header. *)
+    A program cannot reuse a bounds check on a function pointer.
+    The IR would report [Unchecked], which [current_reuse] rules out
+    while the frame can still run.
+
+    A program can store a function pointer in a data object. The
+    collector reads the destination header to find its shadow array.
+    The write barrier tests the source [[lower]] and the marking state
+    without reading the function header. *)
 Lemma function_prefix v cx size rights al name :
   let b := get_reg S64 RCX v in
   function_header v b -> symbol_address rt (function_object_symbol (name_text name)) = Some (b-16)%Z ->
@@ -232,7 +235,7 @@ Qed.
 Theorem guard_segment w md s K ro arrays v cap cx side n r al pc :
   retained_on w md c l s K ro arrays -> bytes v = bytes s -> mapped v = mapped s ->
   let lw := get_reg S64 RCX v in lower_on K (lc_mem l) ro s lw cap -> linked_lower rt ro lw cap -> supported_check n al ->
-  (match side with None => True | Some bd => tests_free bd r /\ half_agrees bd (lc_mem l) (get_reg S64 RAX v) n cap r al end) ->
+  (match side with None => True | Some bd => half_agrees bd (lc_mem l) (get_reg S64 RAX v) n cap r al end) ->
   let lines := guard_lines cx side n r al in
   let target := check_fail_label cx (mkKind n (rights_write r) al) in
   let answer := access_res (lc_mem l) (get_reg S64 RAX v) cap n r al in
@@ -246,7 +249,7 @@ Theorem guard_segment w md s K ro arrays v cap cx side n r al pc :
 Proof.
   intros H B M lw Root Link Width Evidence lines target answer after Here Inside Pass Fail.
   destruct (lower_kind _ _ _ _ _ _ Root) as [Data|(f & Eq & Header)].
-  2: { subst cap. destruct side as [bd|]; [destruct Evidence as [_ [pass [Bad _]]]; discriminate|].
+  2: { subst cap. destruct side as [bd|]; [destruct Evidence as [pass [Bad _]]; discriminate|].
        apply (function_segment v cx n r al pc f); try assumption.
        - unfold function_header, accessible in *. rewrite B,M. exact Header.
        - exact (proj2 Link f eq_refl).
@@ -254,9 +257,8 @@ Proof.
   assert (Body : exists body pass, (body = lines \/ body = firstn 4 lines /\ pass = false) /\
     Forall (safe_line v) body /\ access_decision answer = Some pass /\ decides body v target pass).
   { destruct side as [bd|].
-    - destruct Evidence as [Test Match].
-      destruct (retained_half _ _ _ _ _ _ _ cx v bd n r al (retained_heap _ _ _ _ _ _ _ _ H)
-        Root B M eq_refl Width Test Match) as (NZ & pass & Eq & D).
+    - destruct (retained_half _ _ _ _ _ _ _ cx v bd n r al (retained_heap _ _ _ _ _ _ _ _ H)
+        Root B M eq_refl Width Evidence) as (NZ & pass & Eq & D).
       exists lines,pass. split; [now left|]. split; [|now split]. unfold lines. eapply whole_safe; eassumption.
     - destruct (Z.eq_dec lw 0) as [Zero|NZ].
       + exists (firstn 4 lines), false. split; [right; auto|]. split; [apply base_safe|]. split.

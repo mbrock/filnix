@@ -22,7 +22,7 @@ Definition passes pm p q i := evidence_preserving i &&
 
 Definition seed_op o := match o with
   | Check _ _ _ _ | Renew _ _ _ _ | RenewHull _ _ _ _
-  | HalfCheck Lower _ _ _ _ | HalfCheck Upper _ _ Write _ => true
+  | HalfCheck _ _ _ _ _ => true
   | _ => false end.
 
 Definition starts_check p q i := match i, Evidence.check_fact i with

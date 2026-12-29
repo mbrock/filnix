@@ -27,7 +27,6 @@ Theorem load_segment {functions : FileCall.table} os md x {rt} (a : addresses rt
   let first := cursor f st locals cs b (leading ++ ins) j m fuel in
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   let tail := rraw_load rc t k d in let lines := checked_lines rc p delta side n rights al tail in
-  (match side with None => True | Some bd => tests_free bd rights end) ->
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> rc_framed rc = true ->
   In (mkKind n (rights_write rights) al) (access_check_kinds (pl_blocks pl)) ->
@@ -52,7 +51,7 @@ Theorem load_segment {functions : FileCall.table} os md x {rt} (a : addresses rt
     (exists mid, local_path ge lo [] first mid /\ active md entry mid u /\ lc_mem mid = m /\ private_step ge lo entry mid u next v) ->
     run (cut (pc + length lines)%nat) next (pc + length lines)%nat v) -> run false first pc u.
 Proof.
-  intros f pl rc lo pm cut raw check ins first run tail lines Test Built Labels X Frame Kind Plan Ctx Width Reg
+  intros f pl rc lo pm cut raw check ins first run tail lines Built Labels X Frame Kind Plan Ctx Width Reg
     Member Unique Home Saved Lead Gap Skip Trail Fold Q U Ghost N Size Src Index Offset Slot Access Input Lower Root Link
     Earlier H Rep Ready Range Here Inside Exit.
   set (l := cursor f st locals cs b ins j m fuel).
@@ -66,8 +65,7 @@ Proof.
   destruct (load_decode rc d t k z r Width Reg) as (line & op & Lines & _). fold tail in Lines.
   refine (checked_segment os md x a hs ge lo rep w c entry first l u K ro arrays p src off delta amount cap side n rights al pc tail
     Built Labels X Frame Kind Ready Range H Root Link
-    Src Index Slot Access Start _ N _ Here Inside _ _).
-  - destruct side; [now split|exact I].
+    Src Index Slot Access Start Half N _ Here Inside _ _).
   - now rewrite Lines.
   - intros why Fail. exact (Path _ Fail).
   - intros i t' Pass Placed End Bytes Map Addr _ Keep _.

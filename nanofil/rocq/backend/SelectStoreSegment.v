@@ -69,8 +69,7 @@ Proof.
       destruct (integer_immediate false num); [discriminate|]. intro E. apply app_eq_nil in E as [_ E]. discriminate. }
   refine (checked_segment os md x a hs ge lo rep w c s first l u K ro arrays p src off delta amount cap side n Write al pc tail
     Built Labels X Frame Kind Ready (frame_stack _ _ _ _ (proj1 (proj1 Access)) (body_frame _ _ _ _ _ Body) Area)
-    H Rooted Link Src Index Slot Access Start _ N Nonempty Here Inside _ _).
-  - destruct side; [split; [now right|exact Half]|exact I].
+    H Rooted Link Src Index Slot Access Start Half N Nonempty Here Inside _ _).
   - intros why Fail. exact (Path _ Fail).
   - intros i t Pass Placed End Bytes Map Addr _ Keep _.
     destruct (Path ok Pass) as (last & Reach & Only & Value).

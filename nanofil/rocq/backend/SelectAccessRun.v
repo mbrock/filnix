@@ -36,7 +36,7 @@ Theorem checked_segment {functions : FileCall.table} os md x {rt} (a : addresses
   nm_find p (rc_reg rc) = Some src -> offset_at rc u delta amount ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some off -> slot_access rc c entry (lc_mem first) u off S64 Read ->
   lreachable ge lo first l ->
-  (match side with None => True | Some bd => tests_free bd r /\ half_agrees bd (lc_mem l) addr n cap r al end) ->
+  (match side with None => True | Some bd => half_agrees bd (lc_mem l) addr n cap r al end) ->
   supported_check n al -> tail <> [] -> placed_at (output_lines os) pc lines ->
   (forall j, pc < j < pc + List.length lines -> cut j = false) ->
   (forall why, answer = Some (RTrap why) -> exists last, lreachable ge lo l last /\
