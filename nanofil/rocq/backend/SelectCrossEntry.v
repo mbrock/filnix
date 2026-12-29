@@ -1,0 +1,177 @@
+(** A call into another file must leave the caller's stack intact.
+    We show how the second file can start with the stack and heap
+    it receives, even if the caller still holds some garbage. *)
+
+From Stdlib Require Import List String ZArith Lia.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
+From Backend Require Import Plan Abi Layout Amd64Machine Amd64Flow Amd64File Amd64Procedure Gimso SelectRep
+  Amd64Word Amd64Memory Amd64NativeHeap Amd64AuditWorld Amd64AuditInterface SelectHeap SelectFootprint
+  SelectStack SelectRebind SelectRuntime SelectRetained SelectContext SelectAdmission SelectMap SelectMapKeep Amd64Checks
+  SelectCrossHeap SelectCrossStack SelectCrossMap SelectRebase SelectLocalSpace
+  Regs SelectPacket SelectWire SelectImportPacket.
+From Backend Require SelectImport.
+Local Open Scope Z_scope.
+
+Lemma cross_origins w md o F c : let s := call_machine o in
+  static_link w md s (limit s) -> outermost w o s (limit s) -> outer F = s ->
+  entered F w c -> origin_tables w md (call_machine c).
+Proof.
+  intros s Static Outer Base Entry. pose proof Entry as (_ & _ & _ & _ & _ & _ & _ & _ & State & _).
+  pose proof (metadata_intact _ _ _ _ _ _ _ State) as Same. rewrite Base in Same.
+  split.
+  - intros f Member which Kind.
+    destruct (records _ _ _ _ Static f Member which Kind) as (p & info & Found & Counts).
+    exists p,info. split; [exact Found|]. intros pl Plan. specialize (Counts pl Plan).
+    assert (Listed : listed w p info) by (eexists; exact Found).
+    pose proof (proj2 (listed_records _ _ _ _ Static p info Listed)) as Read.
+    rewrite <- Read in Listed,Counts |- *. destruct (counts_kept _ _ _ _ Same Listed) as (_ & _ & Keep).
+    unfold origin_counts. rewrite (proj1 (Keep 16 ltac:(auto))),(proj1 (Keep 36 ltac:(auto))),(proj1 (Keep 40 ltac:(auto))). exact Counts.
+  - split.
+    + intros p info L. destruct (listed_records _ _ _ _ Static p info L) as [NZ Read].
+      split; [exact NZ|]. rewrite <- Read at 1. unfold word_at. apply read_at_agree. intros i I.
+      change (0 <= i < 8) in I. apply Same. right. left. exists p,info. split; [exact L|lia].
+    + intros x X. destruct (image_space _ _ _ _ Outer x X) as [Map Away]. split.
+      * now rewrite (proj2 (Same x X)).
+      * intro Y. apply Away. change (reserved s x). rewrite <- Base. exact (subreserved _ _ _ Entry x Y).
+Qed.
+
+(** A call may be the last use of a pointer. The caller still has its
+    [[lower]] in a slot, even when the argument travels in a register.
+    We follow that word through the two copies of the argument list. *)
+Lemma packet_sources w F c rc s before e args zs :
+  let v := call_machine c in let m := call_memory c in let f := call_function c in
+  packed rc s before e (home_lower w (kept F) m (readonly F) v) args (call_arguments c) zs ->
+  map fst (fn_params f) = map arg_class args ->
+  (forall r, In r (firstn (List.length zs) bank) -> get_reg S64 (snd r) v = get_reg S64 (snd r) (place bank zs before)) ->
+  overflow_words false v (skipn 4 zs) -> SelectRep.intact rc s before v ->
+  (forall n d, In (Arg P (Tmp n)) args -> slot (rc_cx rc) (KLower (KTmp n)) = Some d ->
+    traced_slot w v (saved_origin v) (word_at v (at_slot s d))) -> argument_sources w F c.
+Proof.
+  intros v m f Given Params Regs Extra Keep Slots.
+  set (R := fun lw cap => cap = CNone \/ traced_slot w v (saved_origin v) lw).
+  assert (Strong : packed rc s before e R args (call_arguments c) zs).
+  { clear Params Regs Extra. revert Slots.
+    induction Given as [|half src x args xs zs Read Tail IH|src x lw cap args xs zs Read Val Wrap Home Tail IH]; intro Slots.
+    - constructor.
+    - apply integer; [exact Read|]. apply IH. intros n d I. apply Slots. now right.
+    - eapply pointer; [exact Read|exact Val|exact Wrap| |apply IH; intros n d I; apply Slots; right; exact I].
+      unfold R. destruct src as [n|z|g].
+      + destruct Read as [_ (d & At & _ & ->)]. right. specialize (Slots n d (or_introl eq_refl) At).
+        unfold word_at in Slots. rewrite (read_at_agree S64 _ _ _ (Keep _ (or_introl (ex_intro _ _ (ex_intro _ _ (conj At eq_refl)))))) in Slots.
+        exact Slots.
+      + left. specialize (Val (mkGenv nil nil (fun _ _ => None))). inversion Val. reflexivity.
+      + contradiction. }
+  pose proof (import_received _ _ _ _ _ _ _ _ f (Amd64AuditWorld.World v m (readonly F) (fun _ => CNone))
+    Strong Params Regs Extra) as Packet.
+  intros n p b Bound addr low At Read Cap _. specialize (Packet n). unfold f in Packet. rewrite At,Bound in Packet.
+  destruct Packet as [_ (lw & Word & [Null|Trace])].
+  - rewrite Cap in Null. unfold object_cap in Null. destruct (readonly F b); discriminate.
+  - apply SelectRuntime.direct. change (incoming (Amd64AuditWorld.World v m (readonly F) (fun _ => CNone)) low = Some b) in Read.
+    rewrite Read in Word. injection Word as Eq. now subst lw.
+Qed.
+
+Lemma live_packet w F c : wire F = args_of (call_function c) -> packet_at F w c ->
+  argument_sources w F c -> public_packet w c (live w (kept F) (call_machine c) (call_memory c)) (readonly F).
+Proof.
+  unfold packet_at,public_packet. cbn zeta. intros Wire Packet Sources n. specialize (Packet n). rewrite Wire in Packet.
+  destruct (lookup n (args_of _)) as [[k loc|addr low]|] eqn:L,(lookup n (bindings _ _)) as [[i|p|d]|] eqn:E; try exact Packet.
+  destruct Packet as [Addr (lw & Read & Home)]. split; [exact Addr|]. exists lw. split; [exact Read|].
+  destruct Home as [[[Root [Null|Keep]]|Redirect]|Fn]; [left; left; auto| |left; now right|now right].
+  left. left. split; [exact Root|]. inversion Root; subst; [now left|].
+  right. split; [exact Keep|]. apply (Sources n p lw E addr low L Read); [congruence|exact Keep].
+Qed.
+
+(** The caller cannot tell where the other file keeps its globals.
+    The loader supplies the function addresses, data caches and frame
+    records. It distinguishes local definitions from imports. The
+    runtime keeps imported data live and reserves space for local
+    objects without disturbing the heap. The caller uses the linked
+    signature to identify a fixed argument list and checks that the
+    callee can subtract its frame size without wrapping. *)
+Definition cross_file_entry w md o c := let s := call_machine o in let f := call_function c in
+  static_link w md s (limit s) /\
+  (forall n g sig, local_fast md n g sig -> exists entry, fast_object w n = Some (sig,entry)) /\
+  (forall n, outside_name md n -> imported w n = true /\ exists b, function_lower w n = Some b) /\
+  (forall n lk a items, In (IData n lk a items) md -> existsb (name_eqb n) (imported_data_names w) = false) /\
+  (forall n, value_only_import md n -> exists g flag obj, imported_data w n = Some (g,flag) /\
+    object_region (payload_base g) (m_regions (call_memory c)) = Some obj /\ r_kind obj = GlobalData /\ r_life obj = Live) /\
+  (local_objects f <> nil -> room (local_space w) (call_memory c) (budget (local_objects f)) /\
+    forall v m t, represents_memory w v m -> local_change (local_space w) m t -> represents_memory w v t) /\
+  In (IFunc f) md /\ variadic_func f = false /\
+  exists spec, function_interface (module_symbols md) f = Some spec /\
+    call_label c = symbol spec /\ 8 <= stack_depth (bounds spec) <= stack (call_machine c) + 16.
+
+Theorem cross_ready w src md o F c thread D caller_rt {rt code} (a : line_addresses rt code) :
+  let base := call_machine o in let v := call_machine c in
+  validated src -> ready w src o -> honest w caller_rt -> cross_file_entry w md o c ->
+  outer F = base -> loan F = lent o -> stack v < stack base -> wire F = args_of (call_function c) ->
+  entered F w c -> surviving base v -> rows w src base v (top v) -> mapped_slots w base (kept F) (call_memory c) v ->
+  argument_sources w F c -> SelectImport.registered_at w thread c F D ->
+  sites_for (rebind w D) md c a -> ready_at_link (rebind w D) md c a.
+Proof.
+  intros base v Valid Ready Honest (Static & Fast & Imports & Local & Values & Locals & Member & Fixed & spec & Plan & Label & Range)
+    Base Loan Nested Wire Entry Links Rows Slots Args (Bound & Numbers & Caches & Typed & Space) Sites. split; [|exact Sites].
+  destruct (ready_entered _ _ _ _ Honest Ready) as (_ & Outer & _).
+  pose proof Entry as (_ & Low & _ & Back & _ & Limit & Thread & Depth & State & Free & _ & _ & _ &
+    Bytes & Fit & Empty & Classes & Packet).
+  assert (Below : stack v < stack (outer F)) by now rewrite Base.
+  pose proof (metadata_intact _ _ _ _ _ _ _ State) as Meta. rewrite Base in Meta,Limit,Thread,Back,Depth. rewrite Loan in Back.
+  rewrite Limit in Low. fold v in Low,Thread,Depth.
+  destruct (cross_scan w src o v _ _ Valid Ready Back Links Meta ltac:(fold base; lia) Thread Rows Slots) as [Scan Cover].
+  fold base in Cover. rewrite <- Base in Cover. pose proof (cross_apart _ _ _ Entry Cover) as Apart.
+  pose proof (private_inside_heap _ _ _ Entry) as Private.
+  pose proof (Private v eq_refl (fun _ _ => conj eq_refl eq_refl)) as Heap.
+  pose proof (traced_apart _ _ _ _ _ _ _ (saved_origin v) Apart Heap) as Small.
+  pose proof (initial_cc _ _ _ Ready) as Inline.
+  constructor.
+  - split.
+    + split; [exact Member|]. exists spec, (Amd64AuditWorld.World v (call_memory c) (readonly F) (fun _ => CNone)).
+      refine (conj Plan (conj Label (conj eq_refl (conj eq_refl (conj _ Fixed))))).
+      destruct (cross_entry _ _ _ Entry Below _ _ _ Outer Base Loan _ Range) as [Check Map].
+      split; [exact Check|]. split; [|rewrite <- Limit in Low; exact (conj Low Map)].
+      exists (live w (kept F) v (call_memory c)). split; [intros t M P; apply traced_heap,Private; assumption|]. split.
+      * intros x X. exact (Small x (protect_reserved _ _ _ _ _ _ _ X)).
+      * split; [exact (cross_inputs _ _ _ Entry Below _ _ _ Outer Base Loan _ Inline (fun _ H => proj1 H))|].
+        split.
+        { apply import_map. split; [exact (scan_small _ _ _ _ _ _ _ Scan)|].
+          apply roots_same. exact (proj1 (proj2 (proj2 (scan_roots _ _ _ _ Scan)))). }
+        split; [exact (live_packet _ _ _ Wire Packet Args)|]. split.
+        { intros n g flag Cache. destruct (SelectContext.published _ _ _ _ _ _ _ State n g flag Cache) as (M & N & Hit).
+          split; [exact M|]. split; [exact N|]. intros L R. destruct (Hit L R) as (X & Y & Keep & Rest).
+          split; [exact X|]. split; [exact Y|]. split; [|exact Rest]. split; [exact Keep|].
+          eapply SelectRuntime.registered; [exact Cache|]. unfold SelectRuntime.published,cache_pair. auto. }
+        split; [exact (cross_origins _ _ _ _ _ Static Outer Base Entry)|]. split.
+        { apply rules_same. eapply shadow_transport; [exact (cross_rules _ _ _ Entry Cover)|intros b [B _]; exact B|reflexivity|reflexivity|reflexivity|reflexivity|auto]. }
+        split; [apply apart_same; exact Small|]. split; [intros x X; exact (conj (proj2 (Bound x X)) (Caches x X))|].
+        split; [exact Numbers|]. split; [|exact (scan_typed _ _ _ _ _ _ Heap (proj1 Scan) Numbers Typed)].
+        intros x X b obj [B _] O. unfold in_array,arrays_of. rewrite (proj2 (array_on _ _ _ _ _ (before _ _ _ Entry) b obj B O)).
+        exact (Space x X b obj B O).
+    + split; [exact Classes|]. intros g i G I. rewrite Limit. exact (depths _ _ _ _ Static g i G I).
+  - exact (history _ _ _ _ _ _ _ State).
+  - intros n b x Pin X L. apply (proj2 (image_space _ _ _ _ Outer x (or_intror (or_intror (ex_intro _ n (ex_intro _ b (conj Pin X))))))).
+    change (reserved base x). rewrite <- Base. exact (subloan _ _ _ Entry Below x L).
+  - exact Bytes.
+  - exact (conj Fit Empty).
+  - exact Free.
+  - split.
+    + intros n lk al items l flags Item Flag. destruct (definitions _ _ _ _ Static _ _ _ _ _ _ Item Flag) as [g G].
+      exists g. split; [exact G|now apply (Local _ _ _ _ Item)].
+    + intros n g ro Cache x X. pose proof (proj2 (cache_space _ _ _ _ Outer n g ro Cache x X)) as Away.
+      change (~ reserved base x) in Away. rewrite <- Base in Away.
+      split; intro L; apply Away; [exact (subloan _ _ _ Entry Below x L)|exact (subreserved _ _ _ Entry x L)].
+  - exact (functions _ _ _ _ Static).
+  - exact Fast.
+  - exact Imports.
+  - exact Values.
+  - exact (private_rebased _ _ _ _ _ _ Outer Base Entry).
+  - unfold v in Thread. rewrite Thread. exact (scalar_writes _ _ _ _ Outer).
+  - unfold v in Thread. rewrite Thread. exact (pointer_writes _ _ _ _ Outer).
+  - intro Need. exact (proj1 (Locals Need)).
+  - intro Need. exact (proj2 (Locals Need)).
+  - destruct Inline as [Size Buffer]. unfold inline_space,cc. cbn zeta. fold v. rewrite Thread.
+    split; [exact Size|]. intros x X. destruct (Buffer x X) as [Read ApartStack].
+    split; [exact (eq_trans (Back x (or_intror (or_intror X))) Read)|].
+    unfold v. rewrite Limit. fold v. unfold base in *. lia.
+  - destruct (Z_le_dec (stack v) (stack thread)) as [Le|Gt]; [now exists thread|].
+    exists v. split; [apply Z.le_refl|]. intros x X. destruct (Bound _ X) as [Bounds _]. fold v in Bounds. lia.
+Qed.
