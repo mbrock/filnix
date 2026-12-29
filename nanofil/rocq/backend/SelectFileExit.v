@@ -1,0 +1,126 @@
+(** A caller in another file needs more than the value in the result
+    registers. It must also find its saved pointers in the heap after
+    the callee frees its locals. We recover both facts from the same
+    run of the callee. *)
+
+From Stdlib Require Import List ZArith Lia.
+From Nanofil Require Import Term Syntax Values Memory Runtime Semantics.
+From Backend Require OpenIR.
+From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64AllocatedHome Amd64Procedure Amd64File
+  Amd64StaticUsesLines Located LocatedAllocation Gimso OpenLocated SelectRep SelectTerms SelectStack SelectHeap SelectFootprint
+  SelectRuntime SelectRetained SelectContext SelectMap SelectMapKeep SelectMapChain SelectMapOuter SelectMapLocal SelectMapStack
+  SelectReturn SelectFramed SelectAdmission SelectCopy SelectLiveness SelectDriver SelectReleaseLocals SelectFramedSafety.
+From Backend Require SelectCall.
+From Backend Require SelectInv.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+(** Different callers can name their destinations differently. Each
+    caller whose signature matches the callee receives the same words. *)
+Definition packet signature o := forall r, signature = Abi.result_ret r ->
+  exists ys, OpenIR.result_packet r o ys.
+
+Lemma single k x : OpenIR.result_word k x -> packet (RClass k) (Ret x).
+Proof.
+  intros Word [|n t|ds] Eq; try discriminate. injection Eq as <-. exists [x]. now split.
+Qed.
+
+Lemma pair x y : packet (RTuple [L;L]) (Rets [WInt (wrap S64 x); WInt (wrap S64 y)]).
+Proof.
+  intros [|n k|ds] Eq; try discriminate. injection Eq as Eq.
+  eexists. split; [reflexivity|]. rewrite <- Eq. constructor; [|constructor; [|constructor]].
+  all: split; [apply (wrap_range S64)|split; exact I].
+Qed.
+
+Definition file_result E w ge c why v o m := FileCall.result (function_lower w) c why v o m /\
+  forall j, why = Returned j -> exists t, delivered_open_with E
+    (initial_context c (fun _ => False) (fun _ => false)) w ge c j v o t /\
+    objects_fit (m_regions t) /\ packet (fn_ret (call_function c)) o.
+
+Lemma local_result E w ge : SelectCall.local_exit (file_result E w ge).
+Proof.
+  split.
+  - intros c j v o m [Old _]. exact (proj1 (proj2 Old)).
+  - intros c d v o m [Old _]. split; [exact Old|discriminate].
+Qed.
+
+Lemma failure E w ge : FileCall.accepts_failure (file_result E w ge).
+Proof. intros c v o m H. split; [exact H|discriminate]. Qed.
+
+Section Exit.
+Context (E : OpenIR.effect).
+Context (w : world) (md : Syntax.module) (ge : genv) (c : function_call) (rc : rctx) (l : lconfig) (u : machine)
+  (K : Z -> Prop) (ro : Z -> bool) (arr : Z -> Z).
+Let s := call_machine c.
+Let m := lc_mem l.
+Let ls := lf_locals (lc_frame l).
+Hypothesis Ready : ready w md c.
+Hypothesis Program : SelectInv.program_ok md ge.
+Hypothesis Path : OpenLocated.open_reached E md ge c l.
+Hypothesis Empty : lc_callers l = [].
+Hypothesis Heap : retained_on w md c l u K ro arr.
+Hypothesis Release : forall v, represents_memory w v m -> exists t,
+  invalidate_locals ls m = Some t /\ represents_memory w v t /\ released_locals K m t.
+Hypothesis Out : forall n b, In (n,Some b) ls -> ~ K b.
+Hypothesis Frame : frame rc s u.
+Hypothesis Area : exit_area rc s u.
+Hypothesis Pages : mapped_slots w s K m u.
+Hypothesis Links : SelectInv.callers_linked w s s u.
+Hypothesis Limit : word_at u (tls s) = limit s.
+Hypothesis Lock : lock_state w (bytes u) (tls s) = released.
+Hypothesis Back : backed c u.
+
+Lemma returned_map v : mapped v = mapped u ->
+  (forall x, x < tls s+16 \/ tls s+24 <= x -> bytes v x = bytes u x) ->
+  restored c (caller_pc s) v -> metadata_kept w u v -> retained_on w md c l v K ro arr ->
+  all_slots w K m v (tls s) (stack v) (top_link s v) (word_at v (top_link s v+8)).
+Proof.
+  intros Map Same (_ & SP & _ & _ & Top) Meta Kept. fold s in SP,Top. rewrite Top.
+  pose proof (initial_shape _ _ _ Ready) as Start. fold s in Start.
+  assert (Shape : forall t, retained_on w md c l t K ro arr -> mapped t = mapped u ->
+    scan_shape w t (tls s) (stack s+8) (top_link s s) (word_at t (top_link s s+8))).
+  { intros t H M. refine (proj1 (outer_shape _ _ _ Start (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ H)) _
+      (metadata_at _ _ _ _ _ _ _ _ H))). unfold outer_mapped. rewrite M. exact (proj1 Pages). }
+  split.
+  - eapply lower_floor; [|exact (Shape v Kept Map)]. rewrite SP. unfold wrap at 1. apply Z.mod_le.
+    + pose proof (get_reg_range S64 RSP s). unfold stack. lia.
+    + vm_compute. reflexivity.
+  - refine (saved_map w K m s u v _ Meta (fun p _ Away _ => Same p Away)).
+    split; [exact (Shape u Heap eq_refl)|]. refine (proj2 (proj1 (frame_words w K m s s u u rc eq_refl Frame eq_refl _) (proj2 Pages))).
+    intros Framed. pose proof (proj1 (exit_link _ _ _ Area Framed)). pose proof (exit_low _ _ _ Area).
+    unfold frame_link,at_slot. lia.
+Qed.
+
+Theorem finish o v : objects_fit (m_regions m) -> packet (fn_ret (call_function c)) o ->
+  lfinal ge (layout_of md) l o -> same_exit (Returned (caller_pc s)) o ->
+  mapped v = mapped u -> (forall x, x < tls s+16 \/ tls s+24 <= x -> bytes v x = bytes u x) ->
+  FileCall.result (function_lower w) c (Returned (caller_pc s)) v o m ->
+  words_on w K m ro c (caller_pc s) v o -> file_result E w ge c (Returned (caller_pc s)) v o m.
+Proof.
+  intros Fit Packet Final Exit Map Same Old Words. split; [exact Old|]. intros j Eq. injection Eq as <-.
+  assert (Restore : restored c (caller_pc s) v).
+  { destruct Old as (_ & A & B & C & D & Top & _). exact (conj A (conj B (conj C (conj D Top)))). }
+  assert (Private : private_change s u v).
+  { intros x Away. split; [apply Same; lia|now rewrite Map]. }
+  pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready Heap Map Private) as Kept.
+  pose proof (private_metadata _ _ _ _ _ Ready Private) as Meta.
+  destruct (Release v (history_at _ _ _ _ _ _ _ _ Kept)) as (t & End & Rep & Gone).
+  destruct Program as (V & Plain & Reads & Env).
+  destruct Path as (fuel & init & first & Neg & Start & Run).
+  destruct (open_allocated_sound E _ V Plain Reads _ _ _ _ _ _ _ (proj1 Env)
+    (proj1 (proj1 (initial_call _ _ _ Ready))) Start l Run) as (ir & Steps & [[_ [Locals _]] [Parents [Memory _]]] & Done).
+  rewrite Empty in Parents. inversion Parents. destruct Start as (fr & st & Start & Load & -> & _).
+  exists t. split; [|exact (conj (fit_after _ _ _ Gone Fit) Packet)].
+  exists fr,fuel,ir,K,ro,arr. split; [exact Start|]. split; [exact Neg|]. split; [exact Steps|].
+  split; [congruence|]. split; [now apply Done|]. split; [exact Exit|]. rewrite Locals,Memory.
+  split; [exact End|]. split; [exact Out|]. split; [reflexivity|]. split; [exact Restore|].
+  split; [exact (SelectInv.keep_links _ _ _ _ _ _ Ready Links Private (fun x _ => Same x))|].
+  split; [exact (words_after Gone _ _ _ _ _ _ Words)|].
+  split; [exact (retained_after Gone _ _ _ _ _ Rep (project_heap _ _ _ _ _ _ _ _ Kept))|].
+  split; [exact (eq_trans (proj2 (private_stable _ _ _ Ready u v _ (history_at _ _ _ _ _ _ _ _ Heap) Private)) Lock)|].
+  split; [intros x X; rewrite Map; exact (Back x X)|]. split.
+  - change (word_at v (tls s) = limit s). rewrite <- Limit. apply read_at_agree. intros i I. cbn in I. apply Same. lia.
+  - split; [exact (slots_after Gone _ _ _ _ _ _ (returned_map _ Map Same Restore Meta Kept))|].
+    exact (held_after Gone _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Kept)).
+Qed.
+End Exit.

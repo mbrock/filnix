@@ -64,9 +64,9 @@ Definition suspend md cs ls parent c D :=
 (** The IR reports the memory just before the final return. The caller
     sees that memory after the callee has released its own stack objects.
     The retained set may still contain the caller's stack objects. *)
-Definition delivered_with F w ge c pc v o m := exists fr fuel ir K ro arrays,
+Definition delivered_by (run : genv -> config -> config -> Prop) F w ge c pc v o m := exists fr fuel ir K ro arrays,
   call_frame (call_function c) (call_arguments c) = Some fr /\ fuel < 0 /\
-  reachable ge (mkConfig fr [] (call_memory c) fuel) ir /\ c_callers ir = [] /\ final ge ir o /\
+  run ge (mkConfig fr [] (call_memory c) fuel) ir /\ c_callers ir = [] /\ final ge ir o /\
   same_exit (Returned pc) o /\ invalidate_locals (fr_locals (c_frame ir)) (c_mem ir) = Some m /\
   (forall n b, In (n,Some b) (fr_locals (c_frame ir)) -> ~ K b) /\
   pc = continuation F /\ restored c pc v /\ SelectInv.callers_linked w (outer F) (call_machine c) v /\
@@ -79,6 +79,9 @@ Definition delivered_with F w ge c pc v o m := exists fr fuel ir K ro arrays,
 
 (** An import must use the same result and memory for the caller's IR
     step and the callee's return. A file on its own can hide both. *)
+Definition delivered_with := delivered_by reachable.
+Definition delivered_open_with E := delivered_by (ir_runs E).
+
 Definition delivered F w ge c pc v := exists o m, delivered_with F w ge c pc v o m.
 
 Definition protects {rt code} (a : addresses rt code) F w ge c :=

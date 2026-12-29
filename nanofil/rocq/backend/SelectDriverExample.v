@@ -116,8 +116,8 @@ Proof.
   refine (position_segment (FileCall.result (fun _ => None)) md (call w) rt hs ge lo outputs 0 f pl rc (entry (objects w)) _ 12 lines u
     (fun _ _ => False) _ _ a (fun _ => True) listed (placed_return _) _ (enter ge _) M State _ _ I _ _).
   - discriminate.
-  - refine (scalar_return md (call w) a ge lo rc f st [] (TAtom "start") (objects w) (-2) u (Const 2) 2 false []
-      (ex_intro _ _ eq_refl) _ _ eq_refl eq_refl Ready eq_refl (rt_refl _ _ _) Heap).
+  - refine (scalar_return (functions:=fun _ => None) md (call w) a ge lo rc f st [] (TAtom "start") (objects w) (-2) u (Const 2) 2 false []
+      (ex_intro _ _ eq_refl) _ _ eq_refl eq_refl Ready eq_refl (rt_refl _ _ _) _).
     + exists pl. exact (conj plan_ok context_ok).
     + assert (Image : exists im, SelectInstall.saved_image rc im = true).
       { assert (Ok : SelectHomes.checked_image f pl rc = true) by reflexivity.
@@ -125,6 +125,8 @@ Proof.
         exists im. now apply andb_true_iff in Ok as [Ok _]. }
       destruct Image as [im Saved]. refine (SelectHomes.exit_image rc (call w) w (incoming_registers pl) u im
         _ eq_refl Saved _ eq_refl (caller_space _ _ Caller) M); vm_compute; discriminate.
+    + destruct Heap as (K & ro & arrays & Kept). exists K,ro,arrays. split; [exact Kept|].
+      intros v _ _ _ _ Result _ _. exact Result.
   - intros line _ h pc op before j after _ _ _. exact I.
   - intros j H. unfold SelectDriver.cuts. rewrite gate_items.
     change (((Nat.eqb j 5 || false) || ((Nat.eqb j 12 || false) || false))%bool = false).

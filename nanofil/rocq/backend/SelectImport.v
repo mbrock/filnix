@@ -3,7 +3,7 @@
     address of the next instruction in the thunk, where the runner will
     resume if the function returns. *)
 
-From Stdlib Require Import List String ZArith.
+From Stdlib Require Import List String ZArith Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics ExternalMachine.
 From Nanofil Require IRNotation.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
@@ -86,15 +86,18 @@ Definition registered_at thread inner F D :=
     A normal return advances the caller's IR.
     If the runtime stops instead, it must report an allowed exception.
     The absence of a next step alone does not count as a stop. *)
-Definition honest_imports md := forall origin site b xs m pc u F thread D,
+Definition imports_by run md origin := forall site b xs m pc u F thread D,
   offered md origin site b xs m pc u F ->
   let k := address_of a (S pc) in let inner := invoke b xs m u k in
   registered_at thread inner F D ->
   match call_helper rt (symbol_name b) u with
-  | Some v => exists o m', delivered_with F (rebind w D) (environment b) inner k v o m' /\ LinkedIR.accepted OutsideStep ge site xs m o m'
+  | Some v => exists o m', delivered_by run F (rebind w D) (environment b) inner k v o m' /\ LinkedIR.accepted OutsideStep ge site xs m o m'
   | None => exists why, helper_stop rt (symbol_name b) u = Some why /\
       runtime_exception (RuntimeStop (symbol_name b) why) u
   end.
+
+Definition honest_imports md := forall origin, imports_by reachable md origin.
+Definition open_imports := imports_by (ir_runs OutsideStep).
 
 Lemma unresolved md : (forall n, table n = None) -> honest_imports md.
 Proof. intros Empty origin site b xs m pc u F thread D [[Link _] _]. now rewrite Empty in Link. Qed.
@@ -276,6 +279,27 @@ Definition links OutsideStep w table rt code (a : addresses rt code) md ge :=
   linked_imports w md a ge table /\ honest_imports OutsideStep w rt a ge table md /\
   (dynamic_links w md a ge /\ accounts OutsideStep w md a ge) /\
   SelectFree.free_links w a md ge.
+
+Definition open_links OutsideStep w table rt code (a : addresses rt code) md ge origin :=
+  linked_imports w md a ge table /\ open_imports OutsideStep w rt a ge table md origin /\
+  (dynamic_links w md a ge /\ accounts OutsideStep w md a ge) /\
+  SelectFree.free_links w a md ge.
+
+(** A callee that never uses an outside call can run under any policy
+    for imports. Each step of its closed run is also an ordinary step
+    of the open machine. *)
+Lemma open_closed E w table rt code (a : addresses rt code) md ge origin :
+  links E w table rt code a md ge -> open_links E w table rt code a md ge origin.
+Proof.
+  intros (Rows & Calls & Rest). split; [exact Rows|]. split; [|exact Rest].
+  intros site b xs m pc u F thread D Offer. cbn zeta. intro Registered.
+  specialize (Calls origin site b xs m pc u F thread D Offer Registered).
+  destruct (call_helper rt (symbol_name b) u) as [v|]; [|exact Calls].
+  destruct Calls as (o & t & (fr & fuel & ir & K & ro & arr & Start & Neg & Run & Post) & Accept).
+  exists o,t. split; [|exact Accept]. exists fr,fuel,ir,K,ro,arr.
+  split; [exact Start|]. split; [exact Neg|]. split; [|exact Post].
+  clear -Run. unfold ir_runs,open_reachable. induction Run; eauto using rt_step, rt_trans, rt_refl, open_core.
+Qed.
 
 Lemma no_imports OutsideStep w rt code (a : addresses rt code) md ge :
   (forall n, ~ outside_name md n) /\ needs_dynamic md = false /\ ~ SelectFree.required md ->

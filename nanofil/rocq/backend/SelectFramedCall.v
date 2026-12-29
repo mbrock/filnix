@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64Compiled Amd64AuditCompiler
   Amd64Labels Amd64AuditInterface Amd64AuditWorld Amd64NativeHeap Amd64Survives Located LocatedAllocation
   LocatedTyped SelectTerms Gimso SelectRep SelectFile SelectStack SelectCall SelectDriver
-  SelectFlight SelectReturn SelectFragment SelectInv SelectFamilies SelectRelease.
+  SelectFlight SelectReturn SelectFragment SelectInv SelectFamilies SelectRelease SelectTrack.
 From Backend Require SelectRuntime SelectRetained SelectFramed SelectFramedExample SelectMap SelectMapLocal
   SelectInstall SelectHomes SelectTyped LocatedReplay SelectResult SelectSuspended SelectForwardWindow
   SelectForwardTrace SelectPoll SelectWire SelectImport.
@@ -112,32 +112,35 @@ Proof.
   - intros Has. now elim (Has Empty).
 Qed.
 
-(** The same simulation can start at a nested entry and follow the
-    machine back into its caller. Its access and stop rules apply to
-    every finite prefix, including the five instructions of the stack
-    check. The final outcome still belongs to the outer invocation. *)
+(** We can start inside a nested call and follow the machine back to
+    its caller. We check every step, including the five instructions
+    that check the stack. The path to this point and the rest of the
+    run must agree on what outside calls can do. The outer call
+    determines the final result. *)
 Theorem from_cut table c l pc u :
   validated md -> covered family md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> environment_of md rt ge -> SelectRuntime.honest w rt ->
   SelectImport.links OutsideStep w table rt _ a md ge ->
   cuts os md pc = true -> amd64_reaches a c pc u -> rep os md (settled w md os a ge) c l pc u ->
+  OpenLocated.open_reached OutsideStep md ge c l ->
   exists sel : selected (fun call => SelectRuntime.ready w md call /\ returns_outside a call /\ SelectRuntime.sites_for w md call a)
     FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo,
     sel_rep _ _ _ _ _ _ _ sel c l pc u.
 Proof.
-  intros Valid (Plain & Reads & All) Built Unique Env Honest Link Cut Reach State.
+  intros Valid (Plain & Reads & All) Built Unique Env Honest Link Cut Reach [Point State] Actual.
   assert (Typed : forall call here, SelectRuntime.ready w md call -> reached md ge call here -> located_operands lo here).
   { intros call here Ready (fuel & init & first & Neg & Start & Path). destruct Env as [Env _].
     exact (SelectTyped.open_operands md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Env)
       (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Start
       (SelectTyped.typed_call w md Valid ge call fuel init first Env Ready Neg Start) here Path). }
-  destruct (simulation w md os a ge hs All Built Unique Typed Valid table Plain Reads Env Honest Link) as [Seed Run].
-  set (rel := fun call here j v => rep os md (settled w md os a ge) call here j v /\ amd64_reaches a call j v).
+  destruct (simulation w md os a ge hs All Built Unique Typed Valid table (SelectRuntime.ready w) (FileCall.result (SelectRuntime.function_lower w))
+    (fun _ _ _ _ _ H => proj1 H) Plain Reads Env Honest (fun origin ready => conj ready (SelectImport.open_closed _ _ _ _ _ _ _ _ origin Link))) as [Seed Run].
+  set (rel := fun call here j v => rep os md (tracking OutsideStep md ge (SelectImport.open_links OutsideStep w table rt _ a md ge) (settled w md os a ge)) call here j v /\ amd64_reaches a call j v).
   assert (Step : forall call here j v, cuts os md j = true -> rel call here j v ->
     segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo (cuts os md) rel call false here j v).
   { intros call here j v Boundary [[[x Site] Inv] Path]. apply reached_segment; [|exact Path].
     exact (Run x call here j v (checked family md x All (proj1 Site)) Site Boundary Path Inv). }
-  refine (ex_intro _ (compose _ _ _ _ _ _ _ (cuts os md) rel Step _) (Step _ _ _ _ Cut (conj State Reach))).
+  refine (ex_intro _ (compose _ _ _ _ _ _ _ (cuts os md) rel Step _) (Step _ _ _ _ Cut (conj (conj Point (conj State (conj (SelectImport.open_closed _ _ _ _ _ _ _ _ c Link) Actual))) Reach))).
   Unshelve. intros call j [Ready Outside] At. destruct (Seed call j Ready Outside At) as
     (fr & st & fuel & Frame & Neg & Load & Boundary & Rep).
   exists fr,st,fuel. split; [exact Frame|]. split; [exact Neg|]. split; [exact Load|].

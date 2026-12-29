@@ -43,7 +43,7 @@ Lemma thunk_segment l call sig addr start exit resume pl rc dest parent before l
   let pop := import_pop args in let lines := setup n sig args in let fast := (start + List.length lines)%nat in
   let moves := (release pop ++ rfast_result rc Registers (channels_of dest))%list in let last := (resume + List.length moves)%nat in
   let links := frame_link rc parent :: ls in
-  SelectRuntime.honest w rt -> SelectImport.links OutsideStep w table rt _ a md ge ->
+  SelectRuntime.honest w rt -> SelectImport.open_links OutsideStep w table rt _ a md ge c ->
   inv w md os a ge c initial pc before -> reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l -> frame_ready l ->
   local_objects f = [] ->
   call_at l call -> dispatch n args dest (site_result call) -> Abi.call_signature (site_result call) args = Some sig ->
@@ -221,7 +221,7 @@ Theorem import_segment (LocalExit : SelectCall.local_exit result) s u pc f st la
   let pop := import_pop args in let lines := SelectMixedCaller.invoke rc ws (target n sig) in
   let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
   let moves := (release pop ++ rfast_result rc Registers (channels_of d))%list in let last := (resume + List.length moves)%nat in
-  SelectRuntime.honest w rt -> SelectImport.links OutsideStep w table rt _ a md ge ->
+  SelectRuntime.honest w rt -> SelectImport.open_links OutsideStep w table rt _ a md ge c ->
   inv w md os a ge c initial pc u -> active_frame w md os a c s initial u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->

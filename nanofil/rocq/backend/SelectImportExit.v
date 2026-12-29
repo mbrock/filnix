@@ -65,7 +65,7 @@ Theorem resume_delivery {result : FileCall.exit_contract} {OutsideStep : OpenIR.
   chain md base (waiting_calls l site) entry child links -> length (lc_callers l) = length ls ->
   retained_on w md c l child K ro arrays -> SelectRuntime.origin_links w rt ->
   (forall x, stack entry - 24 <= x < stack base + 8 -> ~ lent inner x) ->
-  SelectFramedSafety.delivered_with F (SelectRuntime.rebind w
+  SelectFramedSafety.delivered_open_with OutsideStep F (SelectRuntime.rebind w
     (SelectFramedSafety.suspend md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w)))
     (environment b) inner k v o m ->
   saved_words entry v /\ back_at (result:=result) w md os a ge c parent rc dest pop pc l site (unwind entry v).

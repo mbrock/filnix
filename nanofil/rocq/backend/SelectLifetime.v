@@ -12,7 +12,7 @@
     leaves every remaining object alive. *)
 
 From Stdlib Require Import List ZArith Relations.
-From Nanofil Require Import Term Syntax Memory Runtime Ops Semantics Machine Steps Identity Walk.
+From Nanofil Require Import Term Maps Syntax Memory Runtime Ops Semantics Machine Steps Identity Walk.
 From Backend Require Import Located LocatedAllocation Gimso SelectDriver SelectLiveness.
 Import ListNotations.
 
@@ -82,7 +82,31 @@ Proof.
           | eapply pointer_store_effects_regions; eassumption].
 Qed.
 
+Definition named f (ls : list (name * option Z)) := forall x value, In (x,value) ls ->
+  exists n, In (x,n) (local_objects f) /\ lookup x ls = Some value.
+
+Lemma start_names f : named f (map (fun p => (fst p,@None Z)) (local_objects f)).
+Proof.
+  intros x value Member. apply in_map_iff in Member as ([y n] & Eq & Member). injection Eq as -> ->.
+  exists n. split; [assumption|]. induction (local_objects f) as [|[z k] rest IH]; [contradiction|].
+  simpl. destruct (name_eqb x z) eqn:E; [reflexivity|]. apply IH.
+  destruct Member as [Eq|M]; [injection Eq as -> _; now rewrite name_eqb_refl in E|exact M].
+Qed.
+
+Lemma bind_name f ls x base : named f ls -> lookup x ls = Some None -> named f (put x (Some base) ls).
+Proof.
+  intros Names Found y v Member. rewrite lookup_put_name. destruct Member as [Eq|Old].
+  - injection Eq as <- <-. rewrite name_eqb_refl.
+    assert (Here : In (x,@None Z) ls).
+    { clear Names. induction ls as [|[z b] rest IH]; [discriminate|]. simpl in *.
+      destruct (name_eqb x z) eqn:E; [apply term_eqb_eq in E; subst; left; congruence|auto]. }
+    destruct (Names _ _ Here) as (n & M & _). now exists n.
+  - apply filter_In in Old as [Old Away]. cbn [fst] in Away. apply Bool.negb_true_iff in Away.
+    rewrite name_eqb_sym,Away. now apply Names.
+Qed.
+
 Definition active c := c_callers c = [] /\ leaf (fr_fn (c_frame c)) = true /\
+  named (fr_fn (c_frame c)) (fr_locals (c_frame c)) /\
   distinct (fr_locals (c_frame c)) (m_regions (c_mem c)) /\
   match fr_at (c_frame c) with Exec _ xs _ => forallb internal xs = true | _ => True end.
 
@@ -96,7 +120,7 @@ Qed.
 
 Lemma next ge c d : step ge c = Next d -> active c -> active d.
 Proof.
-  intros H (Stack & Leaf & Live & Point).
+  intros H (Stack & Leaf & Names & Live & Point).
   destruct (fr_at (c_frame c)) as [xs b|b from|b [|i rest] j] eqn:At.
   - unfold step in H. rewrite At in H. cases H; unstuck H; injection H as <-; repeat split; auto.
   - destruct (step_enter _ _ _ _ _ At H) as (blk & e & B & _ & ->).
@@ -117,7 +141,7 @@ Qed.
     alone. A stack allocation also records its base under one name. *)
 Lemma allocate ge c q k base : step ge c = Fresh q k -> fresh (c_mem c) q base -> active c -> active (k base).
 Proof.
-  intros H (_ & _ & _ & New & _) (Stack & Leaf & Live & Point).
+  intros H (_ & _ & _ & New & _) (Stack & Leaf & Names & Live & Point).
   destruct (grow _ _ _ q New Live) as [Kept FreshBase].
   unfold active. rewrite (step_fresh_regions _ _ _ _ H). cbn [allocated m_regions].
   destruct (fr_at (c_frame c)) as [xs b|b from|b [|i rest] j] eqn:At.
@@ -129,10 +153,11 @@ Proof.
     destruct (step_exec_cons _ _ _ _ _ _ _ At H ltac:(discriminate) ltac:(discriminate)) as (_ & out & od & I & D & N).
     destruct (inst_next_fresh _ _ _ _ _ _ _ _ N) as (cont & Eq & State).
     destruct (doomed_result_out _ _ _ _ _ _ D) as [F|[(env & ls & F)|(o & F)]]; rewrite F in Eq; try discriminate.
-    rewrite Eq in I. rewrite State. destruct (cont base) as [[env ls] m] eqn:Result. cbn. repeat split; auto.
+    rewrite Eq in I. rewrite State. destruct (cont base) as [[env ls] m] eqn:Result. cbn.
+    split; [auto|]. split; [auto|].
     destruct (inst_step_fresh_shape _ _ _ _ _ _ I) as [(d & cls & al & args & -> & L)|(x & size & -> & L)];
       specialize (L base); rewrite Result in L; cbn in L; rewrite L; auto.
-    cbn [inst_step] in I. cases I; injection I as <- _. unfold put. cbn [distinct].
+    cbn [inst_step] in I. cases I; injection I as <- _. split; [now apply bind_name|]. split; [|exact Tail]. unfold put. cbn [distinct].
     split; [exists (mkRegion base (base + size) Memory.Stack Memory.Live); simpl; now rewrite Z.eqb_refl|].
     split; [|now apply select_names]. intro Bad. apply in_map_iff in Bad as (v & E & Member).
     apply filter_In in Member as [Member _]. apply FreshBase. rewrite <- E. now apply in_map.
@@ -142,16 +167,17 @@ Lemma run ge c d : OpenIR.open_reachable LinkedIR.E_boundary ge c d -> active c 
 Proof.
   induction 1; auto. destruct H as [c d S|c site xs o m e Site Args Eff Bind].
   - destruct S; [eapply next|eapply allocate]; eassumption.
-  - intros (_ & _ & _ & Point). destruct (OpenIR.site_instruction _ _ _ Site) as (_ & i & At & Kind).
+  - intros (_ & _ & _ & _ & Point). destruct (OpenIR.site_instruction _ _ _ Site) as (_ & i & At & Kind).
     rewrite At in Point. destruct Kind as [->|[q ->]]; discriminate.
 Qed.
 
-(** When the last function returns, no caller can inspect the memory
-    that remains after the IR frees its locals. We only need to show
-    that the IR can free them all. *)
+(** The caller may still have pointers into the heap. To show that
+    freeing the locals leaves those objects alone, we need a declared
+    name for each local base and a distinct live object at that base. *)
 Theorem release w md ge c l : validated md -> plain_module md -> no_dropped_reads md ->
   program_environment md ge -> SelectRuntime.ready w md c -> reached md ge c l ->
-  leaf (call_function c) = true -> exists m', invalidate_locals (lf_locals (lc_frame l)) (lc_mem l) = Some m'.
+  leaf (call_function c) = true -> named (lf_fn (lc_frame l)) (lf_locals (lc_frame l)) /\
+  distinct (lf_locals (lc_frame l)) (m_regions (lc_mem l)).
 Proof.
   intros V Plain Reads Env Ready Path Leaf.
   destruct (reached_live _ _ _ _ _ V Plain Reads Env Ready Path)
@@ -159,7 +185,8 @@ Proof.
   assert (Start : active (mkConfig fr [] (call_memory c) fuel)).
   { unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].
     injection Frame as <-. unfold active. cbn [c_frame c_callers fr_locals c_mem fr_fn fr_at]. repeat split; auto.
+    - apply start_names.
     - clear -c. induction (local_objects (call_function c)) as [|[x size] xs IH]; cbn; auto.
     - destruct (variadic_func _); exact I. }
-  destruct (run _ _ _ Run Start) as (_ & _ & Live & _). apply ends. inversion Link; subst. exact Live.
+  destruct (run _ _ _ Run Start) as (_ & _ & Names & Live & _). inversion Link; subst. now split.
 Qed.

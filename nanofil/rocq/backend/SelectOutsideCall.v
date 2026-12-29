@@ -34,7 +34,7 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
   let links := frame_link rc parent :: ls in let F := import_context md c l site b k child links K ro arrays in
   let pop := import_pop (site_args site) in
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
-  frame_ready l -> local_objects (lf_fn (lc_frame l)) = [] -> external_site ge (config_of lo l) site -> honest_imports OutsideStep w rt a ge table md ->
+  frame_ready l -> local_objects (lf_fn (lc_frame l)) = [] -> external_site ge (config_of lo l) site -> open_imports OutsideStep w rt a ge table md c ->
   SelectCrossMap.provenance w md c F inner ->
   resolved w rt a ge table site b u -> nth_error (output_lines os) pc = Some fast_line ->
   nth_error (output_lines os) (S pc) = Some (ins0 "jmp" [sym out]) ->
@@ -87,7 +87,7 @@ Proof.
   destruct (SelectStubRoots.register_call w md c inner l _ entry (frame_link rc parent) ls K ro arrays (lent inner) Ready Heap Chain Top All Trace
     ltac:(fold base child; lia) TLS ltac:(intros x H; destruct (Borrow x H); [left; lia|right; now right])
     ltac:(intros x X; apply Away; fold base in X; lia)) as ([thread Confined] & Number & Caches).
-  specialize (Honest c _ _ _ _ _ _ _ thread D Entry). destruct Entry as (_ & _ & _ & _ & _ & _ & Valid & Enter & _).
+  specialize (Honest _ _ _ _ _ _ _ thread D Entry). destruct Entry as (_ & _ & _ & _ & _ & _ & Valid & Enter & _).
   assert (Reg : registered_at w thread inner F D).
   { split; [|split; intros; reflexivity].
     split; [exact Confined|]. split; [exact Number|]. split; [exact Caches|].
