@@ -33,26 +33,26 @@ def after(name, code):
 # A physical identity hit is sufficient. A miss just runs the original code.
 # Nesting one-entry caches retains only the last argument tuple.
 print("""
-let once f =
+let coverage_once f =
   let last = ref None in
   fun x -> match !last with
   | Some (key, value) when key == x -> value
   | _ -> let value = f x in last := Some (x, value); value
 
-let twice f = once (fun x -> once (f x))
-let thrice f = once (fun x -> twice (f x))
+let twice f = coverage_once (fun x -> coverage_once (f x))
+let thrice f = coverage_once (fun x -> twice (f x))
 """)
 for name in ("module_symbols", "module_code_allocated", "force_pieces", "output_lines",
              "items", "allocated_blocks", "local_objects", "single_definitions",
              "function_temps", "fn_doms"):
-    after(name, f"let {name} = once {name}")
+    after(name, f"let {name} = coverage_once {name}")
 for name in ("entry_plan", "materialized", "check"):
     after(name, f"let {name} = twice {name}")
 after("allocated_placement", "let allocated_placement = thrice allocated_placement")
 
 # A call can revisit a callee long after the counter measured its body.
 after("lower_function", """
-let by_function compute = once (fun symbols ->
+let by_function compute = coverage_once (fun symbols ->
   let table = Hashtbl.create 128 in
   fun f -> match Hashtbl.find_opt table f.fn_name with
   | Some (key, value) when key == f -> value
@@ -61,7 +61,7 @@ let by_function compute = once (fun symbols ->
 let lower_function = by_function lower_function
 """)
 after("allocated_context", """
-let allocated_context = by_function (fun sy f -> once (allocated_context sy f))
+let allocated_context = by_function (fun sy f -> coverage_once (allocated_context sy f))
 """)
 
 # The name table belongs to a particular placement, never to the next function.
@@ -88,7 +88,7 @@ replace("""let rec label_pc code target0 =
      | Some _ ->
        option_map (fun x -> Stdlib.Int.succ x) (label_pc rest target0)
      | None -> Some (Stdlib.Int.succ 0))""", """
-let labels = once (fun code ->
+let labels = coverage_once (fun code ->
   let table = Hashtbl.create 512 in
   List.iteri (fun i -> function
     | Label (LSym n) when not (Hashtbl.mem table n) -> Hashtbl.add table n (i+1)
@@ -108,7 +108,7 @@ let prefix_lengths size xs =
   let a = Array.make (List.length xs + 1) 0 in
   List.iteri (fun i x -> a.(i+1) <- a.(i) + size x) xs;
   a
-let offsets = once (prefix_lengths (List.fold_left (fun n lines -> n + List.length lines) 0))
+let offsets = coverage_once (prefix_lengths (List.fold_left (fun n lines -> n + List.length lines) 0))
 let instruction_offsets = twice (fun r eb ->
   prefix_lengths (fun op -> List.length (reinst_lines r eb.eb_label op)) eb.eb_insts)
 let block_offsets = thrice (fun f p r ->
@@ -152,7 +152,7 @@ replace("""let cuts outputs md pc =
   existsb (fun x ->
     existsb ((=) pc) ((start outputs x) :: (resumes outputs md x))) (items md)""", """
 let cuts = positions (fun outputs md x -> start outputs x :: resumes outputs md x)
-let lines_by_pc = once (fun os -> Array.of_list (output_lines os))
+let lines_by_pc = coverage_once (fun os -> Array.of_list (output_lines os))
 let slice os pc size =
   let a = lines_by_pc os in
   if pc >= Array.length a then []
