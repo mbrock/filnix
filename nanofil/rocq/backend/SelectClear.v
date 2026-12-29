@@ -27,7 +27,9 @@ Theorem clear_run : SelectRuntime.honest w rt -> validated md -> force_pieces (m
   run_family w md os a ge hs fam_clear.
 Proof.
   intros Honest Valid Built Labels Typed x c l pc u Ok Site Cut Machine Inv.
-  destruct (clear_site os md x Built Ok) as (ord & eb & off & e & p & n & idx & Act & Good & Empty & Original & Lines & Source).
+  unfold fam_clear in Ok.
+  destruct (clear_site os md x _ Built Ok) as (ord & eb & off & e & p & src & idx & Act & Good & Accepted & Empty & Original & Lines & Source).
+  destruct src as [|n|]; try discriminate.
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start os x /\ instruction_at x ord eb off e (lf_at (lc_frame l))).
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].

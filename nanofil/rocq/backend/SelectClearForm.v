@@ -27,17 +27,31 @@ Definition external_line line := match helper_form line with
   | Ins "call" None [OPlt (LSym name)] => runtime_name name
   | _ => true end.
 
-Definition fam_clear x := match action x with
+(** The barrier can call the collector before the processor reloads
+    the pointer. Its address must survive in a frame slot or a
+    callee-saved register. The collector updates its [[lower]] slot. *)
+Definition saved_source x n := let rc := context x in
+  temp x n P && kept x n &&
+  match slot (rc_cx rc) (KLower (KTmp n)) with
+  | None => false
+  | Some _ => match nm_find n (rc_reg rc) with
+    | Some r => hreg_callee_saved r
+    | None => match slot (rc_cx rc) (KTmp n) with Some _ => true | _ => false end end end.
+
+Definition pointer_store_form (accept : value -> bool) x := match action x with
   | Instruction ord eb off (EPlain _ (PInst (FFused (Check 0 8 Write 8)
-      (AStorePointer 0 (Const _) (AtValue (Tmp p)) [AuxEnsure;LowerBarrier;RootedReload;LowerWrite;AddressWrite]))) as e) =>
-    clear_ok x p && match nth_error (fn_blocks (fn x)) ord with
+      (AStorePointer 0 src (AtValue (Tmp p)) [AuxEnsure;LowerBarrier;RootedReload;LowerWrite;AddressWrite]))) as e) =>
+    clear_ok x p && accept src && match nth_error (fn_blocks (fn x)) ord with
     | Some b => original_at false b eb off e && forallb external_line (emitted x)
     | None => false end
   | _ => false end.
 
-Lemma clear_source raw q p n : proven_access Heap raw q (AtValue p) =
-  Some (AStorePointer 0 (Const n) (AtValue p) Validate.store_effects) ->
-  raw = RawStorePointer 0 (Const n) (Tmp q) Validate.store_effects.
+Definition fam_clear x := pointer_store_form (fun v => match v with Const _ => true | _ => false end) x.
+Definition fam_variable x := pointer_store_form (fun v => match v with Tmp n => saved_source x n | _ => false end) x.
+
+Lemma clear_source raw q p src : proven_access Heap raw q (AtValue p) =
+  Some (AStorePointer 0 src (AtValue p) Validate.store_effects) ->
+  raw = RawStorePointer 0 src (Tmp q) Validate.store_effects.
 Proof.
   unfold proven_access. intro E. repeat match type of E with
   | (if name_eqb ?x ?y && ?test then _ else _) = _ => destruct (name_eqb x y && test) eqn:Same
@@ -46,20 +60,21 @@ Proof.
     apply term_eqb_eq in Eq; subst; reflexivity.
 Qed.
 
-Lemma clear_site os md x : force_pieces (module_code_allocated md) = Some os -> fam_clear x = true ->
-  exists ord eb off e p n index, action x = Instruction ord eb off e /\ clear_ok x p = true /\
+Lemma clear_site os md x accept : force_pieces (module_code_allocated md) = Some os -> pointer_store_form accept x = true ->
+  exists ord eb off e p src index, action x = Instruction ord eb off e /\ clear_ok x p = true /\ accept src = true /\
     resumes os md x = [] /\ (forall b, nth_error (fn_blocks (fn x)) ord = Some b -> original_at false b eb off e = true) /\
     (forall b, reinst_lines (context x) b e = checked_lines (context x) p None None 8 Write 8
-      (flat_map (rpointer_store_effect (context x) b index (Const n) (Tmp p)) Validate.store_effects)) /\
+      (flat_map (rpointer_store_effect (context x) b index src (Tmp p)) Validate.store_effects)) /\
     forall xs, selected_chunk xs e -> exists q, xs = [Let q A (Check 0 8 Write 8) [Tmp p];
-      RawStorePointer 0 (Const n) (Tmp q) Validate.store_effects].
+      RawStorePointer 0 src (Tmp q) Validate.store_effects].
 Proof.
-  intro Built. unfold fam_clear.
+  intro Built. unfold pointer_store_form.
   repeat match goal with |- (match ?v with _ => _ end) = _ -> _ => destruct v; try discriminate end.
-  rewrite andb_true_iff. intros [Good Block].
+  rewrite !andb_true_iff. intros [[Good Accepted] Block].
   lazymatch type of Good with clear_ok x ?p = true =>
     do 4 eexists; exists p; do 2 eexists; split; [reflexivity|]; split; [exact Good|]
   end.
+  split; [exact Accepted|].
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. apply andb_true_iff in Block as [All No].
   split.
   - apply no_resumes. apply Forall_forall. intros l L. apply forallb_forall with (x:=l) in No; [|exact L].
