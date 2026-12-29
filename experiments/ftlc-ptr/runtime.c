@@ -295,11 +295,27 @@ static int __pz_int_arg(va_list ap, struct __pz_desc *ad) {
     return arg;
 }
 
-int __pz_os_open(const char *path, int flags, va_list ap, struct __pz_desc *pd, struct __pz_desc *ad) {
+int __pz_os_openat(int fd, const char *path, int flags, va_list ap, struct __pz_desc *pd, struct __pz_desc *ad) {
     __pz_string(pd, path);
     int mode = 0, tmp = 020000000 | __FTL_O_DIRECTORY;
     if ((flags & 64) || (flags & tmp) == tmp) mode = __pz_int_arg(ap, ad);
-    return open(path, flags, mode);
+    return openat(fd, path, flags, mode);
+}
+
+int __pz_os_open(const char *path, int flags, va_list ap, struct __pz_desc *pd, struct __pz_desc *ad) {
+    return __pz_os_openat(-100, path, flags, ap, pd, ad);
+}
+
+long __pz_os_pread(int fd, void *buf, unsigned long n, long off, struct __pz_desc *d) {
+    if (n && __pz_room(d, buf, 1) < n) __builtin_trap();
+    long got = pread(fd, buf, n, off);
+    if (got > 0) __pz_clear(d, buf, got);
+    return got;
+}
+
+long __pz_os_pwrite(int fd, const void *buf, unsigned long n, long off, struct __pz_desc *d) {
+    if (n && __pz_room(d, buf, 0) < n) __builtin_trap();
+    return pwrite(fd, buf, n, off);
 }
 
 int __pz_os_fcntl(int fd, int cmd, va_list ap, struct __pz_desc *ad) {
@@ -449,6 +465,7 @@ PZ_PATH(remove)
 PZ_PATH(unlink)
 PZ_PATH(rmdir)
 PZ_PATH(chdir)
+PZ_PATH(chroot)
 #undef PZ_PATH
 
 #define PZ_MODE(fn, type) int __pz_os_##fn(const char *path, type mode, struct __pz_desc *d) { \
@@ -466,6 +483,107 @@ PZ_PATHS(link)
 PZ_PATHS(symlink)
 PZ_PATHS(rename)
 #undef PZ_PATHS
+
+int __pz_os_mknod(const char *path, unsigned mode, unsigned long dev, struct __pz_desc *d) {
+    __pz_string(d, path);
+    return mknod(path, mode, dev);
+}
+
+int __pz_os_fchmodat(int fd, const char *path, unsigned mode, int flags, struct __pz_desc *d) {
+    __pz_string(d, path);
+    return fchmodat(fd, path, mode, flags);
+}
+
+int __pz_os_chown(const char *path, unsigned uid, unsigned gid, struct __pz_desc *d) {
+    __pz_string(d, path);
+    return chown(path, uid, gid);
+}
+
+int __pz_os_lchown(const char *path, unsigned uid, unsigned gid, struct __pz_desc *d) {
+    __pz_string(d, path);
+    return lchown(path, uid, gid);
+}
+
+// Keep the native DIR opaque. A directory and its borrowed record have
+// independent lifetimes from the caller's perspective: only the record
+// admits byte reads, and closing the stream revokes both descriptors.
+struct __pz_dir {
+    struct __pz_object handle, *entry;
+    struct __pz_dir *next;
+};
+static struct __pz_dir *__pz_dirs;
+
+static DIR *__pz_register_dir(DIR *p, struct __pz_desc **result) {
+    *result = 0;
+    if (!p) return 0;
+    struct __pz_dir *dir = calloc(1, sizeof *dir);
+    if (!dir || !(dir->entry = calloc(1, sizeof *dir->entry))) __builtin_trap();
+    dir->handle.d.base = p;
+    dir->next = __pz_dirs;
+    __pz_dirs = dir;
+    *result = &dir->handle.d;
+    return p;
+}
+
+DIR *__pz_os_opendir(const char *path, struct __pz_desc *d, struct __pz_desc **result) {
+    __pz_string(d, path);
+    return __pz_register_dir(opendir(path), result);
+}
+
+DIR *__pz_os_fdopendir(int fd, struct __pz_desc **result) {
+    return __pz_register_dir(fdopendir(fd), result);
+}
+
+static struct __pz_dir **__pz_find_dir(DIR *p, struct __pz_desc *d) {
+    struct __pz_dir **link = &__pz_dirs;
+    while (*link && &(*link)->handle.d != d) link = &(*link)->next;
+    if (!*link || d->base != p) __builtin_trap();
+    return link;
+}
+
+struct dirent *__pz_os_readdir(DIR *p, struct __pz_desc *d, struct __pz_desc **result) {
+    struct __pz_desc *entry = &(*__pz_find_dir(p, d))->entry->d;
+    struct dirent *e = readdir(p);
+    *result = 0;
+    if (e) {
+        // Native readdir copies only the variable-length kernel record.
+        unsigned long n = strlen(e->d_name) + 1;
+        memset(e->d_name + n, 0, sizeof *e - __builtin_offsetof(struct dirent, d_name) - n);
+        entry->base = e;
+        entry->size = sizeof *e;
+        *result = entry;
+    }
+    return e;
+}
+
+int __pz_os_dirfd(DIR *p, struct __pz_desc *d) {
+    __pz_find_dir(p, d);
+    return dirfd(p);
+}
+
+void __pz_os_rewinddir(DIR *p, struct __pz_desc *d) {
+    __pz_find_dir(p, d);
+    rewinddir(p);
+}
+
+static void __pz_retire(struct __pz_object *o) {
+    // Reuse the collector's freed-object list until the last alias dies.
+    o->d.base = 0;
+    o->d.size = 0;
+    o->d.owner = 1;
+    o->next = __pz_objects;
+    __pz_objects = o;
+    __pz_budget = __pz_budget > sizeof *o ? __pz_budget - sizeof *o : 0;
+}
+
+int __pz_os_closedir(DIR *p, struct __pz_desc *d) {
+    struct __pz_dir **link = __pz_find_dir(p, d);
+    struct __pz_dir *dir = *link;
+    *link = dir->next;
+    __pz_retire(dir->entry);
+    __pz_retire(&dir->handle);
+    return closedir(p);
+}
 
 long __pz_os_readlink(const char *path, char *buf, unsigned long n, struct __pz_desc *pd, struct __pz_desc *d) {
     __pz_string(pd, path);
@@ -519,6 +637,47 @@ char *__pz_os_getenv(const char *name, struct __pz_desc *d, struct __pz_desc **r
         return s;
     }
     return 0;
+}
+
+// A vector needs an in-bounds null sentinel and a checked string for
+// every non-null element, including when argv starts inside an array.
+static void __pz_vector(char *const *v, struct __pz_desc *d) {
+    unsigned long count = __pz_room(d, v, 0) / sizeof *v;
+    unsigned long off = (unsigned long)v - (unsigned long)d->base;
+    if (off % 8) __builtin_trap();
+    for (unsigned long i = 0; i < count; ++i) {
+        if (!v[i]) return;
+        if (!d->shadow) __builtin_trap();
+        __pz_string(d->shadow[off / 8 + i], v[i]);
+    }
+    __builtin_trap();
+}
+
+#define PZ_EXEC(fn) int __pz_os_##fn(const char *path, char *const *args, struct __pz_desc *pd, struct __pz_desc *ad) { \
+    __pz_string(pd, path); __pz_vector(args, ad); return fn(path, args); }
+PZ_EXEC(execv)
+PZ_EXEC(execvp)
+
+#define PZ_EXEC_ENV(fn) int __pz_os_##fn(const char *path, char *const *args, char *const *env, \
+    struct __pz_desc *pd, struct __pz_desc *ad, struct __pz_desc *ed) { \
+    __pz_string(pd, path); __pz_vector(args, ad); __pz_vector(env, ed); return fn(path, args, env); }
+PZ_EXEC_ENV(execve)
+PZ_EXEC_ENV(execvpe)
+
+long __pz_os_times(struct tms *out, struct __pz_desc *d) {
+    struct tms tmp;
+    if (out) __pz_output(d, out, sizeof tmp);
+    long t = times(&tmp);
+    if (out && t != -1) __pz_commit(d, out, &tmp, sizeof tmp);
+    return t;
+}
+
+int __pz_os_uname(void *out, struct __pz_desc *d) {
+    char tmp[6 * 65] = {0};
+    __pz_output(d, out, sizeof tmp);
+    int status = __ftl_sysret(__builtin_syscall(__FTL_NR_uname, (long)tmp));
+    if (!status) __pz_commit(d, out, tmp, sizeof tmp);
+    return status;
 }
 
 int __pz_os_pipe(int *fds, struct __pz_desc *d) {
@@ -587,6 +746,12 @@ int __pz_os_utimensat(int fd, const char *path, const struct timespec *ts, int f
     __pz_string(pd, path);
     if (ts && __pz_room(td, ts, 0) < 2 * sizeof *ts) __builtin_trap();
     return utimensat(fd, path, ts, flags);
+}
+
+int __pz_os_utimes(const char *path, const struct timeval *tv, struct __pz_desc *pd, struct __pz_desc *td) {
+    __pz_string(pd, path);
+    if (tv && __pz_room(td, tv, 0) < 2 * sizeof *tv) __builtin_trap();
+    return utimes(path, tv);
 }
 
 int __pz_os_futimens(int fd, const struct timespec *ts, struct __pz_desc *td) {

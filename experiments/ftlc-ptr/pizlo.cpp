@@ -594,6 +594,8 @@ struct Pass {
                 g->name == "dup" || g->name == "dup2" || g->name == "umask" || g->name == "S_ISDIR" ||
                 g->name == "S_ISLNK" || g->name == "alarm" ||
                 g->name == "clock" || g->name == "difftime" || g->name == "sysconf" || g->name == "usleep" ||
+                g->name == "getpgrp" || g->name == "setsid" || g->name == "makedev" || g->name == "fchdir" ||
+                g->name == "fdatasync" || g->name == "posix_fallocate" || g->name == "getpagesize" ||
                 (f.is_runtime && (g->name == "__pz_install" || g->name == "__pz_take" ||
                     g->name == "__pz_raise" || g->name == "__pz_kill" || g->name == "__pz_sleep" || g->name == "__pz_pause")) ||
                 g->name == "__builtin_rotateleft64" || g->name == "__builtin_rotateleft32" ||

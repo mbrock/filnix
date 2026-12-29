@@ -376,6 +376,19 @@ the returned bytes. `getenv` gives each value read-only bounds from the
 first byte after `=` through the terminating zero. Checked code cannot
 change the environment.
 
+The [directory example](directories.c) opens a file relative to a directory
+and checks that `pread` and `pwrite` leave the file offset alone. A `DIR *`
+identifies an open stream but grants no access to its bytes. Each stream
+has one read-only `readdir` record. `closedir` revokes both pointers before
+libc can reuse the storage. The collector keeps the invalid descriptors
+until the last aliases disappear.
+
+When `xargs` runs a command, the `execvp` wrapper checks the argument
+vector through its null sentinel and each string through its terminator.
+`execve` and `execvpe` check the environment vector the same way. A
+successful call replaces the process, so the new program runs with
+whatever checks its own compiler supplied.
+
 The [calendar example](calendar.c) parses and formats dates across a leap
 day. The strings inside `struct tm` and `struct lconv` have their own
 read-only bounds. Before `strftime` reads the time zone, the wrapper

@@ -34,7 +34,7 @@ let
       for tool in basename dirname pwd readlink rev cksum; do
         FTLC_VERIFY_IR=1 "''${util[@]}" "$s/$tool.c" $s/libutil/fshut.c -o "$bin/$tool"
       done
-      for tool in link unlink rmdir ln true false yes sync; do
+      for tool in link unlink rmdir ln true false yes sync time flock setsid chroot nohup; do
         FTLC_VERIFY_IR=1 "''${util[@]}" "$s/$tool.c" -o "$bin/$tool"
       done
       for tool in test sleep kill cal touch; do
@@ -49,6 +49,16 @@ let
         FTLC_VERIFY_IR=1 "''${util[@]}" "$s/''${tool}sum.c" "''${hash[@]}" -o "$bin/''${tool}sum"
       done
       FTLC_VERIFY_IR=1 "''${util[@]}" $s/which.c $s/libutil/ealloc.c -o "$bin/which"
+      FTLC_VERIFY_IR=1 "''${util[@]}" $s/uname.c $s/libutil/{fshut,putword}.c -o "$bin/uname"
+      FTLC_VERIFY_IR=1 "''${util[@]}" $s/mknod.c $s/libutil/{strtonum,mode}.c -o "$bin/mknod"
+      FTLC_VERIFY_IR=1 "''${util[@]}" $s/xargs.c $s/libutil/{ealloc,strtonum,fshut,strnsubst,strlcpy}.c -o "$bin/xargs"
+      local -a rec=($s/libutil/{recurse,ealloc,strlcpy}.c)
+      local -a copy=($s/libutil/{cp,enmasse,concat,strlcat,fnck,writeall}.c)
+      FTLC_VERIFY_IR=1 "''${util[@]}" $s/cp.c "''${copy[@]}" $s/libutil/{strlcpy,fshut}.c -o "$bin/cp"
+      FTLC_VERIFY_IR=1 "''${util[@]}" $s/mv.c "''${copy[@]}" "''${rec[@]}" $s/libutil/rm.c -o "$bin/mv"
+      FTLC_VERIFY_IR=1 "''${util[@]}" $s/rm.c "''${rec[@]}" $s/libutil/rm.c -o "$bin/rm"
+      FTLC_VERIFY_IR=1 "''${util[@]}" $s/chmod.c "''${rec[@]}" $s/libutil/mode.c -o "$bin/chmod"
+      FTLC_VERIFY_IR=1 "''${util[@]}" $s/du.c "''${rec[@]}" $s/libutil/{strtonum,fshut,human}.c -o "$bin/du"
       FTLC_VERIFY_IR=1 "''${util[@]}" $s/mktemp.c $s/libutil/{strlcat,strlcpy,fshut}.c -o "$bin/mktemp"
       FTLC_VERIFY_IR=1 "''${util[@]}" $s/sponge.c $s/libutil/{concat,writeall}.c -o "$bin/sponge"
       FTLC_VERIFY_IR=1 "''${util[@]}" $s/dd.c $s/libutil/{strtonum,ealloc}.c -o "$bin/dd"
@@ -176,7 +186,24 @@ ftlc.overrideAttrs (
       build_sbase "$out/bin" ${final.finalPackage}/bin/ftlc --pizlo-stack
       build_sbase "$out/libexec/native" ${ftlc}/bin/ftlc
       export TZ=UTC
+      mkdir -p tree/sub
+      echo content > tree/sub/file
       for dir in bin libexec/native; do
+        bin="$out/$dir"
+        "$bin/cp" -R tree copy
+        "$bin/mv" copy moved
+        "$bin/chmod" -R 700 moved
+        test "$(stat -c %a moved/sub/file)" = 700
+        cmp tree/sub/file moved/sub/file
+        "$bin/du" -a moved | grep -q 'moved/sub/file'
+        "$bin/rm" -r moved
+        test ! -e moved
+        "$bin/mknod" fifo p
+        test -p fifo
+        rm fifo
+        printf 'one two three\n' | "$bin/xargs" -n 2 "$bin/echo" > groups
+        printf 'one two\nthree\n' | cmp - groups
+        test "$("$bin/flock" lock "$bin/uname" -s)" = Linux
         "$out/$dir/cal" 2 2024 > calendar
         grep -q 29 calendar
         "$out/$dir/touch" -t 202402291234.56 stamp
@@ -270,6 +297,8 @@ ftlc.overrideAttrs (
           link-target cwd-size stat-size clock-readonly pipe-size wait-size readlink-size fdopen-mode \
           case-end time-size readlink-shadow missing-fcntl temp-readonly temp-name statat-size symlinkat-target \
           forged-handler short-setvbuf bad-setbuf
+        mode=--pizlo-stress checked ${./directories.c} opaque forged wrong-handle entry-write closed-entry \
+          closed-handle short-read short-write missing-mode unterminated-vector bad-element bad-env
         TZ=UTC mode=--pizlo-stress checked ${./calendar.c} short-time short-tm zone-write zone-end \
           bad-zone short-format locale-write locale-end short-stamp short-sleep short-clock bad-locale
         mode=--pizlo-stress checked ${./streams.c} partial-element read-past product-overflow \

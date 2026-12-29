@@ -449,7 +449,7 @@
          g->is_const = cxx() ? decl_const(ty, ds) : c_const;
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -94,6 +94,39 @@
+@@ -94,6 +94,42 @@
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
@@ -471,7 +471,10 @@
 +                                 "readlink", "realpath", "getcwd", "getenv", "pipe", "wait", "waitpid",
 +                                 "gmtime", "gmtime_r", "localtime", "localtime_r", "timegm", "mktime",
 +                                 "strptime", "strftime", "localeconv", "setlocale", "utimensat", "futimens",
-+                                 "gettimeofday", "nanosleep",
++                                 "gettimeofday", "nanosleep", "times", "execv", "execvp", "execve", "execvpe",
++                                 "openat", "fchmodat", "mknod", "chown", "lchown", "chroot", "pread", "pwrite",
++                                 "opendir", "fdopendir", "dirfd", "readdir", "closedir", "rewinddir",
++                                 "uname", "utimes",
 +                                 "clock_gettime", "time", "utime", "fopen", "fdopen", "fork", "setvbuf", "setbuf"})
 +            if (auto it = runtime_.find(name); it != runtime_.end() && it->second->referenced)
 +                prog_.roots.push_back(rt("__pz_os_" + String(name)));
