@@ -105,7 +105,8 @@ Proof.
     & Var)] [Classes Depths]].
   destruct (initial_data _ _ _ Ready) as [Defs Cache].
   split.
-  - constructor; [exact (initial_functions _ _ _ Ready)|assumption..].
+  - constructor; try assumption; [exact (initial_functions _ _ _ Ready)|].
+    intros n lk a items link flags DataIn Flags. destruct (Defs _ _ _ _ _ _ DataIn Flags) as (g & Row & _). now exists g.
   - split.
     + constructor; try assumption.
       * reflexivity.

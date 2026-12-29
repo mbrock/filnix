@@ -80,6 +80,8 @@ Proof.
     destruct B as [<-|[<-|[]]]; [destruct I as [Bad|[Bad|[]]]; discriminate|contradiction].
   - intros n ((g & b & d & args & [E|[]] & B & I) & _). injection E as <-.
     destruct B as [<-|[<-|[]]]; [destruct I as [Bad|[Bad|[]]]; discriminate|contradiction].
+  - intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-.
+    destruct B as [<-|[<-|[]]]; [destruct I as [Bad|[Bad|[]]]; discriminate|contradiction].
   - intros v t mem Old Change. split; [|reflexivity]. eapply arena_private; [exact Above|exact Old|exact Change].
   - intros v t mem K ro arrays b obj a z value Old Heap Keep Found _ Lo Hi Map Write.
     pose proof (arena_retained _ _ _ _ _ Old Heap _ _ Keep Found) as [Slot _].

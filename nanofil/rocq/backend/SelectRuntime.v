@@ -95,6 +95,9 @@ Record world := World {
   function_lower : name -> option Z;
   fast_object : name -> option (Z * Z);
   imported : name -> bool;
+  (** The link supplies the names it positively classifies as imported data.
+      A file that only copies an address cannot make that distinction. *)
+  imported_data_names : list name;
   (** A caller registers the private bytes and pointer slots it needs
       in suspended frames after the call and does not lend to the callee.
       The linker must confine these bytes to this thread's stack for
@@ -111,7 +114,13 @@ Record world := World {
 
 Definition rebind w D := World (valid_call w) (borrows w) (represents_memory w) (lock_state w)
   (getter_pair w) (data_cache w) (origin_table w) (singleton w) (function_lower w)
-  (fast_object w) (imported w) D (local_space w).
+  (fast_object w) (imported w) (imported_data_names w) D (local_space w).
+
+Definition imported_data w n :=
+  if existsb (name_eqb n) (imported_data_names w) then data_cache w n else None.
+
+Definition data_getter w helper := (String.prefix "pizlonated_" helper &&
+  existsb (fun n => String.eqb helper (getter_symbol (name_text n))) (imported_data_names w))%bool.
 
 (** The generic entry lies between the fast address and the signature.
     The fast path needs neither a loan nor a read of that word. *)
@@ -491,12 +500,19 @@ Definition caches_apart s g := forall a, In a (pending g) ->
     weak declarations and initialization entries use other protocols. *)
 Definition data_tables w md c :=
   (forall n lk align items linkage flags, In (IData n lk align items) md ->
-    linkage_flags lk = Some (linkage,flags) -> exists g, data_cache w n = Some (g,has_readonly flags)) /\
+    linkage_flags lk = Some (linkage,flags) -> exists g, data_cache w n = Some (g,has_readonly flags) /\
+      existsb (name_eqb n) (imported_data_names w) = false) /\
   forall n g ro, data_cache w n = Some (g,ro) ->
     forall x, address g <= x < address g + 16 -> ~ lent c x /\ ~ reserved (call_machine c) x.
 
+(** An earlier outside call can read the object before this file calls
+    its getter. A returning call fixes that object's identity in advance. *)
 Definition data_links w rt := forall n g ro, data_cache w n = Some (g,ro) ->
   let gp := (".LpizlonatedGP_" ++ name_text n)%string in let b := payload_base g in
+  if existsb (name_eqb n) (imported_data_names w) then
+    16 <= b < 2^48 /\ imported w n = false /\ function_lower w n = None /\
+    linked_data_getter rt n b ro
+  else
   linked_word rt gp 0 = Some (address g) /\ linked_word rt gp 8 = Some (address g + 8) /\
   symbol_address rt (data_object_symbol (name_text n)) = Some (b - 16) /\ 16 <= b < 2^48.
 
@@ -516,8 +532,11 @@ Definition cache_state w (K : Z -> Prop) m (ro : Z -> bool) v :=
     As in [survives], we assume an isolated mutator. In particular,
     no other thread publishes a pair during the begin call. Publishing
     helpers must never publish storage that overlaps protected words. *)
+Definition may_publish w helper := (String.eqb helper end_name ||
+  String.eqb helper "filc_execute_constant_relocations" || data_getter w helper)%bool.
+
 Definition cache_effect w c helper v t :=
-  if (String.eqb helper end_name || String.eqb helper "filc_execute_constant_relocations")%bool then
+  if may_publish w helper then
     forall K m ro arrays, represents_memory w v m -> represents_memory w t m ->
       cache_state w K m ro v -> private_heap (call_machine c) K m ro arrays t ->
       protected_apart w (call_machine c) K m arrays v ->
@@ -648,10 +667,12 @@ Definition partial name := In name partial_helpers.
     hidden jump buffer slot. The atomic helpers and callbacks can
     also write through user pointers, so selection must show that
     the bytes it needs lie outside the IR objects in those cases. *)
+Definition writes_origin name :=
+  (String.eqb name poll_helper || String.eqb name begin_name ||
+   String.eqb name "filc_execute_constant_relocations" || data_getter w name)%bool.
+
 Definition hole_at name v :=
-  match name with
-  | "filc_pollcheck_slow" | "filc_global_initialization_start" | "filc_execute_constant_relocations" =>
-      Some (top v + 8)
+  if writes_origin name then Some (top v + 8) else match name with
   | "filc_get_next_ptr_bytes_for_va_arg" => Some (reg64_at v RDI)
   | "filc_jmp_buf_recreate" => Some (reg64_at v RSI)
   | _ => None
@@ -728,7 +749,7 @@ Definition allowed_stop name v (why : stop_reason) :=
   | "filc_store_ptr_atomic_outline" | "filc_strong_cas_ptr_with_manual_tracking" =>
       why = Exhausted \/ exists lw diagnostic, why = FailedCheck lw diagnostic
   | "filc_defer_or_run_global_ctor" | "filc_run_global_dtor" => why = CallbackExit \/ why = Exhausted
-  | _ => False
+  | _ => if data_getter w name then why = BeginOverflow \/ why = Exhausted else False
   end.
 
 (** We assume progress for the initial setjmp return, the handshake,
@@ -757,6 +778,18 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
       call_helper rt (getter_symbol (name_text n)) v = Some t /\ mapped t = mapped v /\
       (forall x, ~ (limit v - stack_slack <= x < stack v) -> bytes t x = bytes v x) /\
       kept_regs v t caller_saved /\ reg64_at t RAX = b /\ reg64_at t RDX = b;
+  (** An isolated mutator can read a warm pair or run initialization.
+      Only the outermost initializer must publish before it returns.
+      We exclude races, thread-local data, indirect function resolvers,
+      callbacks and changes made by the dynamic loader. *)
+  external_data_get : forall n g flag, imported_data w n = Some (g,flag) ->
+    let name := getter_symbol (name_text n) in contract rt (valid_call w) name (fun v t =>
+      let o := if reg64_at v RSI =? 0 then word_at v (top v + 8) else reg64_at v RSI in
+      thread_call 0 (Some (top v + 8)) v t /\
+      (top v <> 0 -> word_at t (top v + 8) = word_at v (top v + 8) \/ word_at t (top v + 8) = o) /\
+      (forall K, survives w K history (loans name v) o v t) /\
+      (view (bytes v) (tls v) = released -> published t g) /\
+      reg64_at t RAX = payload_base g /\ reg64_at t RDX = payload_base g);
   (** The barrier reads four bytes. The collector can change the
       flag between reads, so we require only that the read succeeds. *)
   linked_marking : forall v m, represents_memory w v m -> exists p,
@@ -968,6 +1001,9 @@ Record ready (w : world) md c : Prop := {
   (** The link must supply a function for every direct outside call.
       A data definition in another file cannot satisfy this requirement. *)
   initial_import : forall n, outside_name md n -> imported w n = true /\ exists b, function_lower w n = Some b;
+  initial_imported_value : forall n, value_only_import md n -> exists g flag obj,
+    imported_data w n = Some (g,flag) /\ object_region (payload_base g) (m_regions (call_memory c)) = Some obj /\
+    r_kind obj = GlobalData /\ r_life obj = Live;
   private_stable : forall v t m, represents_memory w v m -> private_change (call_machine c) v t ->
     represents_memory w t m /\
     lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
@@ -995,6 +1031,11 @@ Record ready (w : world) md c : Prop := {
     represents_memory w v m -> local_change (local_space w) m t -> represents_memory w v t
 }.
 
+(** An imported [[getter]] receives the caller's thread and starts on an aligned stack above the limit. *)
+Definition data_getter_site w c name v :=
+  data_getter w name = true /\ limit (call_machine c) <= stack v <= stack (call_machine c) /\
+  stack v mod 16 = 0 /\ reg64_at v RDI = tls (call_machine c).
+
 (** The runtime chooses which calls it accepts. Each helper call that
     the processor reaches under this link must meet that contract and
     borrow only storage that the caller holds. *)
@@ -1005,7 +1046,7 @@ Definition sites_for w md c {rt code} (addrs : line_addresses rt code) := forall
      (exists a, file_decode code l = Some (Extra (Indirect a)) /\
         let p := effective_address a v in accessible S64 p v = true /\
         line_at addrs (word_at v p) = None /\ external_at addrs (word_at v p) = Some name)) ->
-    represents_memory w v m -> site (call_machine c) name v ->
+    represents_memory w v m -> (site (call_machine c) name v \/ data_getter_site w c name v) ->
     coherent v (lock_state w (bytes v) (tls (call_machine c))) -> valid_call w name v /\ borrows w c name v.
 
 Definition ready_at_link w md c {rt code} (a : line_addresses rt code) := ready w md c /\ sites_for w md c a.
@@ -1156,7 +1197,7 @@ Definition sample_symbol (table : list (option (string * string) * Z * Z)) s :=
 
 Definition arena_world := World arena_valid (fun c _ _ => above_arena (call_machine c))
   arena_history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) arena_origins 2064 (fun _ => None)
-  (fun _ => None) (fun _ => false) empty_frame (16,32).
+  (fun _ => None) (fun _ => false) [] empty_frame (16,32).
 
 Lemma arena_meta x : metadata arena_world x -> 512 <= x < 98304.
 Proof.
@@ -1379,7 +1420,7 @@ Proof.
         split.
         { destruct Effect as [->|[-> _]]; [reflexivity|]. apply read_at_agree. intros i R.
           cbn [bump bytes set_reg set_bytes]. destruct (Z.eqb_spec (tls (call_machine c)+i) 8); [lia|reflexivity]. }
-        unfold cache_effect. destruct (_ || _)%bool; [|intros; discriminate].
+        unfold cache_effect. destruct (may_publish _ _); [|intros; discriminate].
         intros K m ro arrays Hist Next _ Old Meta Shadows. exists K,ro,arrays. split; [auto|]. split; [intros; discriminate|].
         split; [auto|]. split; [exact (arena_shadows _ _ _ _ _ _ Next (Old t eq_refl ltac:(intros x _; split; reflexivity)))|].
         split; [exact Old|]. split; [|auto]. exact (arena_apart _ _ _ _ _ _ (conj Lim (conj Th Stack)) Next (Old t eq_refl ltac:(intros x _; split; reflexivity))).
@@ -1567,6 +1608,7 @@ Proof.
   - intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[]]. contradiction.
   - intros n g sig (((h & b & d & [E|[]] & B & I) & _) & _). injection E as <-. destruct B as [<-|[]]. contradiction.
   - intros n ((h & b & d & args & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[]]. contradiction.
+  - intros n ((h & b & d & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[]]. contradiction.
   - intros v t mem Old Change. split; [|reflexivity]. eapply arena_private; [|exact Old|exact Change].
     change (above_arena s). unfold above_arena,stack_slack. lia.
   - intros v t mem K ro arrays b obj a z value Old Heap Keep Found _ Lo Hi Map Write.
@@ -1642,7 +1684,7 @@ Definition model := {| valid_call := fun name _ => name = poll_helper; borrows :
   lock_state := fun _ _ => released;
   getter_pair := fun _ => (64,64); data_cache := table; origin_table := sample_origins "f" 121;
   singleton := 2064; function_lower := fun _ => None; fast_object := fun _ => None; imported := fun _ => false;
-  registered_frame := empty_frame; local_space := (0,0) |}.
+  imported_data_names := []; registered_frame := empty_frame; local_space := (0,0) |}.
 Definition runtime := mkLinkage (fun name =>
   if String.eqb name ".LpizlonatedGP_g" then Some 16 else
   if String.eqb name "pizlonatedDO_g" then Some 48 else sample_symbol (origin_table model) name)
@@ -1666,7 +1708,7 @@ Proof.
   split.
   - split.
     + intros n lk a items link flags [Eq|[Bad|[]]] Flags; [|discriminate].
-      inversion Eq. subst. injection Flags as X Y. subst. exists (Cache 16 64). reflexivity.
+      inversion Eq. subst. injection Flags as X Y. subst. exists (Cache 16 64). split; reflexivity.
     + intros n g flag Found x. destruct (published_entry _ _ _ Found) as (-> & -> & ->).
       change (16 <= x < 16 + 16 -> ~ (98304 <= x < 131400 + 8 + 8*0 \/ 128 <= x < 128 + 24) /\
         ~ (98304 <= x < 131400 + 8 \/ 128 <= x < 128 + 24)). lia.

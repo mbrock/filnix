@@ -179,7 +179,7 @@ Lemma call_loan w md c {rt code} (a : addresses rt code) pc name v m :
 Proof.
   intros H Comp [Out Sites] Reach Here Runtime Hist Site Lock.
   pose proof (SelectExternal.compiled_external md code name Comp Runtime) as External.
-  eapply Sites; try eassumption. left. split; [exact External|reflexivity].
+  eapply Sites; try eassumption; [left; split; [exact External|reflexivity]|now left].
 Qed.
 
 (** The active frame contributes the head. The suspended frames

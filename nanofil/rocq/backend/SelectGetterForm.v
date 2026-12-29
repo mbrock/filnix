@@ -4,6 +4,8 @@
 
 From Stdlib Require Import List String ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
+From Nanofil Require Validate.
+From Backend Require Abi Gimso.
 From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Machine
   Amd64Asm Amd64Flow Amd64File Amd64FlightAdd Amd64AuditEffect Amd64Guarded
   Amd64AllocatedHome Amd64AuditCompiler Located LocatedAllocation SelectDriver SelectAccessSource
@@ -24,36 +26,71 @@ Definition fam_function_get md x := match action x with
   | Instruction _ _ _ (EPlain _ (PAbi [AOrigin; AGetter (GetLocal n) _])) => function_ok md n
   | _ => false end.
 
-Definition fam_get md x := (getter_family md x || fam_function_get md x) && match action x with
-  | Instruction ord eb off (EPlain _ (PAbi [AOrigin; AGetter (GetLocal n) d])) =>
-      SelectAllocForm.result_ok x d && match nth_error (fn_blocks (fn x)) ord with
-      | Some b => copy_at b eb off d n
+Definition imported_ok md n :=
+  match Abi.getter_target (Abi.module_symbols md) n, find_direct n md, find_alias n md with
+  | GetExternal y,None,None => name_eqb n y && negb (Validate.data_named md n) && negb (is_free_name n) &&
+      negb (existsb (fun it => Validate.calls_global it n) md) &&
+      match force_pieces (module_code_allocated md) with
+      | Some os => outside_code (output_lines os) (getter_symbol (name_text n))
       | None => false end
-  | _ => false end.
+  | _,_,_ => false end.
 
-Lemma getter_shape md x : fam_get md x = true -> exists ord eb off idx n d,
-  action x = Instruction ord eb off (EPlain idx (PAbi [AOrigin; AGetter (GetLocal n) d])) /\
-  (getter_ok md n = true \/ function_ok md n = true) /\ SelectAllocForm.result_ok x d = true /\
-  forall b, nth_error (fn_blocks (fn x)) ord = Some b -> copy_at b eb off d n = true.
+Lemma imported_copy md os n : force_pieces (module_code_allocated md) = Some os ->
+  imported_ok md n = true -> (Gimso.copies_global md n -> Gimso.value_only_import md n) /\
+  label_pc (output_lines os) (getter_symbol (name_text n)) = None.
 Proof.
-  unfold fam_get,getter_family,fam_function_get. rewrite andb_true_iff. intros [H T].
-  repeat match type of T with (match ?v with _ => _ end) = _ => destruct v; try discriminate end.
-  apply andb_true_iff in T as [Dest Source]. do 6 eexists. split; [reflexivity|]. split; [now apply orb_true_iff|].
-  split; [exact Dest|]. intros b At. now rewrite At in Source.
+  intros Built Test. unfold imported_ok in Test.
+  destruct (Abi.getter_target (Abi.module_symbols md) n) eqn:Get; try discriminate.
+  destruct (find_direct n md) eqn:Direct; [discriminate|]. destruct (find_alias n md) eqn:Alias; [discriminate|].
+  rewrite Built,!andb_true_iff,!negb_true_iff in Test. destruct Test as [[[[Eq Data] Free] Calls] Target].
+  apply term_eqb_eq in Eq. rewrite <- Eq in Get. split.
+  - intro Copy. unfold Gimso.value_only_import. auto 8.
+  - unfold outside_code in Target. destruct (label_pc _ _); [discriminate|reflexivity].
 Qed.
 
-(** The call returns inside the copy. Its target lies in a data
-    definition or after a function's last block, away from either entry. *)
-Lemma getter_window os md x ord eb off idx n d dest :
+Definition get_kind (remote : bool) := if remote then GetExternal else GetLocal.
+Definition get_operand (remote : bool) n := (if remote then plt else sym) (getter_symbol (name_text n)).
+
+Definition fam_get md x := match action x with
+  | Instruction ord eb off (EPlain _ (PAbi [AOrigin; AGetter kind d])) =>
+      let check := fun n => SelectAllocForm.result_ok x d && match nth_error (fn_blocks (fn x)) ord with
+        | Some b => copy_at b eb off d n
+        | None => false end in
+      match kind with
+      | GetLocal n => (getter_family md x || fam_function_get md x) && check n
+      | GetExternal n => imported_ok md n && check n
+      | GetWeak _ => false end
+  | _ => false end.
+
+Lemma getter_shape md x : fam_get md x = true -> exists ord eb off idx n d remote,
+  action x = Instruction ord eb off (EPlain idx (PAbi [AOrigin; AGetter (get_kind remote n) d])) /\
+  (if remote then imported_ok md n = true else getter_ok md n = true \/ function_ok md n = true) /\
+  SelectAllocForm.result_ok x d = true /\
+  forall b, nth_error (fn_blocks (fn x)) ord = Some b -> copy_at b eb off d n = true.
+Proof.
+  unfold fam_get,getter_family,fam_function_get. cbv zeta. intro T.
+  repeat match type of T with (match ?v with _ => _ end) = _ => destruct v; try discriminate end.
+  all: rewrite !andb_true_iff in T; destruct T as [H [Dest Source]]; do 6 eexists.
+  - exists false. split; [reflexivity|]. split; [now apply orb_true_iff|]. split; [exact Dest|]. intros b At. now rewrite At in Source.
+  - exists true. split; [reflexivity|]. split; [exact H|]. split; [exact Dest|]. intros b At. now rewrite At in Source.
+Qed.
+
+(** The call returns inside the copy. A local getter lies outside the
+    function body. An imported getter has no label in this file. *)
+Lemma getter_window os md x ord eb off idx n d dest remote :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
-  action x = Instruction ord eb off (EPlain idx (PAbi [AOrigin; AGetter (GetLocal n) d])) ->
-  (getter_ok md n = true \/ function_ok md n = true) -> let rc := context x in
+  action x = Instruction ord eb off (EPlain idx (PAbi [AOrigin; AGetter (get_kind remote n) d])) ->
+  (if remote then imported_ok md n = true else getter_ok md n = true \/ function_ok md n = true) -> let rc := context x in
   SelectAllocForm.address_ok rc d dest = true -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some dest ->
   SelectPollFrame.check (allocated_placement (fn x) (lowered x) rc) rc = true ->
-  emitted x = rgetter_call rc (sym (getter_symbol (name_text n))) d /\
+  emitted x = rgetter_call rc (get_operand remote n) d /\
   List.length (emitted x) = 6%nat /\ resumes os md x = [].
 Proof.
   intros Built Labels Act Test rc Reg Wide Slot Check.
+  assert (Call : plan_call os md (ins0 "call" [get_operand remote n]) = false).
+  { destruct remote.
+    { unfold plan_call. change (local_call _ _) with (label_pc (output_lines os) (getter_symbol (name_text n))).
+      now rewrite (proj2 (imported_copy _ _ _ Built Test)). }
   assert (Target : exists dst, label_pc (output_lines os) (getter_symbol (name_text n)) = Some dst /\ cuts os md dst = false).
   { destruct Test as [Data|Function].
     - destruct (checked_getter _ _ Data) as (lk & align & data & link & flags & Member & Flags & _).
@@ -67,8 +104,10 @@ Proof.
   { destruct (entry_at os md dst) eqn:E; [|reflexivity]. apply existsb_exists in E as (y & Y & Eq).
     destruct (action y); try discriminate; apply Nat.eqb_eq in Eq; subst dst;
       pose proof (cut_member os md y _ Y (or_introl eq_refl)); congruence. }
-  assert (Lines : emitted x = rgetter_call rc (sym (getter_symbol (name_text n))) d).
-  { unfold emitted. rewrite Act. cbn [reinst_lines rpinst_lines flat_map raction_lines app]. now rewrite app_nil_r. }
+  unfold plan_call. change (local_call _ _) with (label_pc (output_lines os) (getter_symbol (name_text n))).
+  now rewrite Label. }
+  assert (Lines : emitted x = rgetter_call rc (get_operand remote n) d).
+  { unfold emitted. rewrite Act. destruct remote; cbn [get_kind get_operand reinst_lines rpinst_lines flat_map raction_lines app]; now rewrite app_nil_r. }
   split; [exact Lines|]. unfold SelectPollFrame.check in Check. rewrite !andb_true_iff in Check.
   destruct Check as [[[_ Thread] _] _]. destruct (slot (rc_cx rc) KThread) eqn:T; [|discriminate].
   assert (Save : exists args, rstore_key rc "rax" (KTmp d) = [ins "mov" "q" args]).
@@ -76,16 +115,12 @@ Proof.
     destruct (nm_find d _); [rewrite Wide; eauto|]. destruct (slot _ _); [eauto|discriminate]. }
   destruct Save as [args Save]. unfold resumes. rewrite Lines. unfold rgetter_call,rflight_store,slot_load,slot_store,with_slot.
   rewrite Save,Slot,T. split; [reflexivity|].
-  change (label_pc (output_lines os) (getter_symbol (name_text n)) = Some dst) in Label.
-  assert (Call : plan_call os md (ins0 "call" [sym (getter_symbol (name_text n))]) = false).
-  { unfold plan_call. change (local_call _ _) with (label_pc (output_lines os) (getter_symbol (name_text n))).
-    now rewrite Label. }
   cbn [app numbered]. rewrite Call. reflexivity.
 Qed.
 
-Lemma copy_source pl b eb pre g post off idx n d :
+Lemma copy_source pl b eb pre g post off idx n d kind :
   aligned pl b eb (pre ++ g :: post) -> flat_map chosen pre = firstn off (eb_insts eb) ->
-  chosen g = [EPlain idx (PAbi [AOrigin; AGetter (GetLocal n) d])] -> copy_at b eb off d n = true ->
+  chosen g = [EPlain idx (PAbi [AOrigin; AGetter kind d])] -> copy_at b eb off d n = true ->
   exists lead trail, source g = lead ++ Let d P Copy [Global n] :: trail /\
     prepared_insts lead = [] /\ prepared_insts trail = [].
 Proof.

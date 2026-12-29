@@ -1,0 +1,13 @@
+<block id="b-2026-12-29-gimso-imported-data" kind="milestone" actor="T-01a2bf78-1625-74c9-9b34-a5f5869aa811" model="openai/gpt-6.3-astra" created="2026-12-29T07:33:33Z">
+  <title>A getter can return a data pointer from another file</title>
+  <about path="nanofil/rocq/backend/SelectGetterRun.v"/>
+  <about path="nanofil/rocq/backend/SelectImportedReturn.v"/>
+  <about path="nanofil/rocq/backend/SelectImportedExample.v"/>
+  <tag name="formal"/>
+  <p>A file that copies the address of <c>stderr</c> might never define it. The same instruction can copy the address of <c>fclose</c>. Only the linker can tell the caller which name denotes data.</p>
+  <claim status="proved" check="nix build .#checks.x86_64-linux.nanofil-backend.backendBuild">
+    <p>When the link supplies a data object, the caller can save its address and lower bound after the getter returns. Initialization can run the collector. The proof uses the published cache pair to show that the collector kept the object alive.</p>
+  </claim>
+  <p>How often does the copied address point to data? Of the 1,397 copies in the optimized test programs, 1,329 passed the new check. We found data definitions for 51 of those copies elsewhere in the package and 114 more in files that the tests link separately. Another 16 copied function addresses.</p>
+  <p>The other 1,148 sites use 13 names, including <c>stderr</c>, <c>optarg</c> and <c>environ</c>. If the link supplies data for all 13, the count rises from 165 to 1,313 sites, including 191 that save the address on the stack. The replay does not check the runtime contracts.</p>
+</block>

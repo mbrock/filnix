@@ -16,20 +16,18 @@ Local Open Scope Z_scope.
 
 (** The helper contract controls the result. The call instruction
     itself needs permission to save the return address. *)
-Theorem helper_line {functions : FileCall.table} w md {rt code} (a : addresses rt code) hs ge lo cut rep c l pc v name :
+Theorem borrowed_line {functions : FileCall.table} w md {rt code} (a : addresses rt code) hs ge lo cut rep c l pc v name :
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
-  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
+  SelectRuntime.ready w md c -> honest w rt ->
   amd64_reaches a c pc v -> nth_error code pc = Some (ins0 "call" [plt name]) ->
-  SelectExternal.runtime_name name = true -> ~ reporter name -> SelectRuntime.site (call_machine c) name v ->
-  represents_memory w v (lc_mem l) -> coherent v (lock_state w (bytes v) (tls (call_machine c))) ->
-  (forall why, allowed_stop name v why -> finished (FileCall.result functions) ge lo c l (RuntimeStop name why) v) ->
+  label_pc code name = None -> ~ reporter name -> limit (call_machine c)-16 <= stack v <= stack (call_machine c) ->
+  valid_call w name v -> borrows w c name v ->
+  (forall why, allowed_stop w name v why -> finished (FileCall.result functions) ge lo c l (RuntimeStop name why) v) ->
   (forall t, valid_call w name v -> borrows w c name v -> call_helper rt name v = Some t ->
     borrowed_storage w c name v t -> amd64_reaches a c (S pc) t ->
     exists next, lreachable ge lo l next /\ run (cut (S pc)) next (S pc) t) -> run false l pc v.
 Proof.
-  intros run Ready H Comp Out Reach Here Runtime Ordinary Site Hist Lock Stop Return.
-  pose proof (SelectExternal.compiled_external md code name Comp Runtime) as External.
-  destruct (call_loan _ _ _ a _ _ _ _ H Comp Out Reach Here Runtime Hist Site Lock) as [Valid Loan].
+  intros run Ready H Reach Here External Ordinary Range Valid Loan Stop Return.
   assert (Other : name <> "filc_optimized_access_check_fail") by (intro E; apply Ordinary; subst; unfold reporter; simpl; auto).
   assert (No : reporter_reason name = None).
   { unfold reporter_reason. repeat match goal with |- context [if String.eqb name ?s then _ else _] =>
@@ -38,8 +36,7 @@ Proof.
   eapply line_rule; [exact Here| |].
   - exists (Basic (Invoke name)). split.
     2: { intros p n r Touch. injection Touch as <- <- <-. left.
-         eapply return_slot; [exact (initial_call _ _ _ Ready)|].
-         destruct Site as [Range _]. destruct (_ || _)%bool in Range; lia. }
+         eapply return_slot; [exact (initial_call _ _ _ Ready)|exact Range]. }
     unfold file_decode.
     change (local_call _ _) with (label_pc code name). rewrite External.
     change (extra_decode _) with (option_map Report (reporter_reason name)). rewrite No.
@@ -53,6 +50,24 @@ Proof.
       unfold runtime_stop in Step. rewrite Halt in Step. rewrite Step. apply Stop. eapply stop_ok; eassumption.
 Qed.
 
+Theorem helper_line {functions : FileCall.table} w md {rt code} (a : addresses rt code) hs ge lo cut rep c l pc v name :
+  let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
+  SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
+  amd64_reaches a c pc v -> nth_error code pc = Some (ins0 "call" [plt name]) ->
+  SelectExternal.runtime_name name = true -> ~ reporter name -> SelectRuntime.site (call_machine c) name v ->
+  represents_memory w v (lc_mem l) -> coherent v (lock_state w (bytes v) (tls (call_machine c))) ->
+  (forall why, allowed_stop w name v why -> finished (FileCall.result functions) ge lo c l (RuntimeStop name why) v) ->
+  (forall t, valid_call w name v -> borrows w c name v -> call_helper rt name v = Some t ->
+    borrowed_storage w c name v t -> amd64_reaches a c (S pc) t ->
+    exists next, lreachable ge lo l next /\ run (cut (S pc)) next (S pc) t) -> run false l pc v.
+Proof.
+  intros run Ready H Comp Out Reach Here Runtime Ordinary Site Hist Lock.
+  pose proof (SelectExternal.compiled_external md code name Comp Runtime) as External.
+  destruct (call_loan _ _ _ a _ _ _ _ H Comp Out Reach Here Runtime Hist Site Lock) as [Valid Loan].
+  refine (borrowed_line w md a hs ge lo cut rep c l pc v name Ready H Reach Here External Ordinary _ Valid Loan).
+  destruct Site as [Range _]. destruct (_ || _)%bool in Range; lia.
+Qed.
+
 (** ## The first visit to a global
 
     The getter starts initialization if either word in the cache
@@ -60,6 +75,12 @@ Qed.
     takes responsibility for filling in the cache. *)
 
 Definition miss v g := word_at v (address g) = 0 \/ word_at v (address g + 8) = 0.
+
+Lemma payload_range w rt n g flag : honest w rt -> data_cache w n = Some (g,flag) -> 16 <= payload_base g < 2^48.
+Proof.
+  intros H Row. pose proof (linked_data _ _ H _ _ _ Row) as Link. cbv zeta in Link.
+  destruct (existsb _ _) in Link; tauto.
+Qed.
 
 Lemma first_owner w rt c v t n g flag : honest w rt -> valid_call w begin_name v ->
   borrowed_storage w c begin_name v t -> call_helper rt begin_name v = Some t ->
@@ -74,7 +95,7 @@ Proof.
   assert (Stable : forall p, p = address g \/ p = address g + 8 -> word_at t p = word_at v p).
   { intros p At. apply read_at_agree. intros i Range. change (0 <= i < 8) in Range.
     exact (proj1 (Keep n g flag Entry (p+i) ltac:(lia))). }
-  rewrite Stable in Left,Right by auto. destruct (linked_data _ _ H _ _ _ Entry) as (_ & _ & _ & Range).
+  rewrite Stable in Left,Right by auto. pose proof (payload_range _ _ _ _ _ H Entry).
   unfold miss in Cold. lia.
 Qed.
 
@@ -121,7 +142,7 @@ Proof.
   split; [exact Conv|]. split; [exact Origin|]. split; [exact Active|].
   destruct (Survive K _ _ _ (history_at _ _ _ _ _ _ _ _ State) Roots (retained_heap _ _ _ _ _ _ _ _ State))
     as (Hist & _ & _ & _ & _ & Stable).
-  eapply publication; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|exact State|now right|exact Hist|].
+  eapply publication; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|exact State|reflexivity|exact Hist|].
   exact (Stable c Loan (objects_at _ _ _ _ _ _ _ _ State)).
 Qed.
 
@@ -148,9 +169,9 @@ Proof.
   destruct (Same K _ _ _ (history_at _ _ _ _ _ _ _ _ State) (retained_heap _ _ _ _ _ _ _ _ State))
     as (Hist & _ & _ & _ & _ & Stable).
   destruct (publication _ _ _ _ _ _ _ _ _ _ _ Ready H Valid Loan Call Prefix State
-    (or_introl eq_refl) Hist (Stable c Loan (objects_at _ _ _ _ _ _ _ _ State))) as (K' & ro' & arr & More & Next).
+    eq_refl Hist (Stable c Loan (objects_at _ _ _ _ _ _ _ _ State))) as (K' & ro' & arr & More & Next).
   exists K',ro',arr. split; [exact More|]. split; [exact Next|].
-  destruct Hit as (_ & _ & Left & Right). destruct (linked_data _ _ H _ _ _ Entry) as (_ & _ & _ & Range).
+  destruct Hit as (_ & _ & Left & Right). pose proof (payload_range _ _ _ _ _ H Entry).
   destruct (data_at _ _ _ _ _ _ _ _ Next _ _ _ Entry) as (_ & _ & Pair).
   destruct (Pair ltac:(lia) ltac:(lia)) as (_ & _ & Kept & RO & obj & Found & _).
   split; [exact Kept|]. rewrite <- RO. now apply RegionRoot with obj.

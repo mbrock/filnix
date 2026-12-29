@@ -95,6 +95,7 @@ Proof.
   - exact (initial_functions _ _ _ Old).
   - exact (initial_fast _ _ _ Old).
   - exact (initial_import _ _ _ Old).
+  - exact (initial_imported_value _ _ _ Old).
   - intros v t mem Hist Change. split; [|reflexivity]. eapply arena_private; [|exact Hist|exact Change].
     change (above_arena short_stack). vm_compute. easy.
   - exact (payload_stable _ _ _ Old).

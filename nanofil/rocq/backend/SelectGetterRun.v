@@ -28,13 +28,13 @@ Theorem getter_run : SelectRuntime.honest w rt -> validated md -> force_pieces (
     0 <= loc < size_modulus S64) -> run_family w md os a ge hs (fam_get md).
 Proof.
   intros Honest Valid Built Labels Environment Origins x c l pc u Ok Site Cut Machine Inv.
-  destruct (getter_shape _ _ Ok) as (ord & eb & off & idx & n & d & Act & Test & Dest & Source).
+  destruct (getter_shape _ _ Ok) as (ord & eb & off & idx & n & d & remote & Act & Test & Dest & Source).
   unfold SelectAllocForm.result_ok in Dest. cbn zeta in Dest.
   destruct (slot _ _) as [dest|] eqn:Slot; [|discriminate]. rewrite !andb_true_iff,negb_true_iff in Dest.
   destruct Dest as [[[[Wide Member] Kept] Check] AddrOk]. apply temp_member in Member.
-  destruct (getter_window os md x _ _ _ _ _ _ _ Built Labels Act Test AddrOk Wide Slot Check) as (Lines & Len & Empty).
+  destruct (getter_window os md x _ _ _ _ _ _ _ remote Built Labels Act Test AddrOk Wide Slot Check) as (Lines & Len & Empty).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
-  assert (Here : pc = start os x /\ instruction_at x ord eb off (EPlain idx (PAbi [AOrigin; AGetter (GetLocal n) d])) (lf_at (lc_frame l))).
+  assert (Here : pc = start os x /\ instruction_at x ord eb off (EPlain idx (PAbi [AOrigin; AGetter (get_kind remote n) d])) (lf_at (lc_frame l))).
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
@@ -48,7 +48,7 @@ Proof.
     pose proof (instruction_position os _ _ _ _ _ _ Act Site) as Pos.
     pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Placed.
     destruct Site as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & _).
-    destruct (copy_source _ _ _ _ _ _ _ _ _ _ Aligned Prefix Pick (Source _ B)) as (lead & trail & Code & Lead & Trail).
+    destruct (copy_source _ _ _ _ _ _ _ _ _ _ _ Aligned Prefix Pick (Source _ B)) as (lead & trail & Code & Lead & Trail).
     assert (Next : aligned (lowered x) b eb ((pre ++ [g]) ++ post)) by (now rewrite <- app_assoc).
     destruct (suffix_site os md x X Listing ord b eb (pre ++ [g]) post B E Next)
       as ([Cut' Begin] & extra & rest & Tail & Extra & Site').
@@ -83,20 +83,23 @@ Proof.
     set (curr := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
     set (rel := rep os md (inv w md os a ge)).
     refine (getter_setup a ge hs rel c (start os x) u w md K ro arrays entry curr (lowered x) (context x) loc
-      (sym (getter_symbol (name_text n))) d Ready Plan Ctx Check Active Map Live Wait Heap
+      (get_operand remote n) d Ready Plan Ctx Check Active Map Live Wait Heap
       Symbol Size Machine Placed (Interior (S (start os x)) ltac:(lia)) (Interior (S (S (start os x))) ltac:(lia)) _).
     intros Prepared Back Current Parents Before TLS Addr Reach Here.
     destruct (placed_cons _ _ _ _ Here) as [Call TailLines].
     assert (Room : (S (S (S (start os x))) < List.length (output_lines os))%nat).
     { apply nth_error_Some. rewrite (proj1 (placed_cons _ _ _ _ TailLines)). discriminate. }
-    assert (Local : SelectCold.getter_ok md n = true \/ (SelectFunctionGet.function_ok md n = true /\ local_value md n)).
-    { destruct Test as [Data|Function]; [now left|]. right. split; [exact Function|].
-      eapply SelectFunctionGet.local_copy; [exact Function|exact At|exact (nth_error_In _ _ B)|].
-      rewrite (proj1 (proj2 (proj2 Aligned))). apply in_or_app. left. apply in_flat_map.
-      exists g. split; [apply in_or_app; right; now left|rewrite Code; apply in_or_app; right; now left]. }
-    refine (getter_roots a c ge hs rel (S (S (start os x))) _ w md K ro arrays n entry (fn x) st locals cs (b_label b) ins (b_jump b) m fuel (lowered x) (context x)
-      Valid Plain Reads Built Labels Environment Honest Ready Outside Local At Plan Ctx Check Prepared Back Before Current Parents Free TLS Addr Reach Call Room _).
-    clear Local. intros t base cap more ro' arr after Lookup AX DX Mapped Frame Retained Live' Wait' Lock Root. rewrite Interior by lia.
+    refine (getter_roots a c ge hs rel (S (S (start os x))) _ w md K ro arrays n remote entry (fn x) st locals cs (b_label b) ins (b_jump b) m fuel (lowered x) (context x)
+      Valid Plain Reads Built Labels Environment Honest Ready Outside _ At Plan Ctx Check Prepared Back Before Current Parents Free TLS Addr Reach Call Room _).
+    { assert (Copy : In (Let d P Copy [Global n]) (b_insts b)).
+      { rewrite (proj1 (proj2 (proj2 Aligned))). apply in_or_app. left. apply in_flat_map.
+        exists g. split; [apply in_or_app; right; now left|rewrite Code; apply in_or_app; right; now left]. }
+      destruct remote.
+      - destruct (imported_copy _ _ _ Built Test) as [Value External]. split; [apply Value|exact External].
+        exists (fn x),b,d. split; [exact At|]. split; [exact (nth_error_In _ _ B)|exact Copy].
+      - destruct Test as [Data|Function]; [now left|]. right. split; [exact Function|].
+        eapply SelectFunctionGet.local_copy; [exact Function|exact At|exact (nth_error_In _ _ B)|exact Copy]. }
+    intros t base cap more ro' arr after Lookup AX DX Mapped Frame Retained Live' Wait' Lock Root. rewrite Interior by lia.
     destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & rc & Plan' & Ctx' & Body).
     cbn [after SelectCopy.at_inst lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
     rewrite Ctx in Ctx'. injection Ctx' as <-.

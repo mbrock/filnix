@@ -10,27 +10,29 @@ From Backend Require Import Asm Plan Layout Regs EmitData Amd64Word Amd64Memory 
   Amd64AuditRegisters Amd64Labels Amd64AuditCompiler Amd64Compiled Amd64StaticUsesLines Located LocatedAllocation
   Gimso SelectTerms SelectRep SelectRuntime SelectRetained SelectFile SelectFragment SelectReturn SelectCall
   SelectDriver SelectStack SelectGetter SelectHelper SelectCold SelectGetterCall SelectGetterFrame
-  SelectInv SelectCopy SelectRuntimePoll SelectCollect SelectPoll SelectFunctionGet.
+  SelectInv SelectCopy SelectRuntimePoll SelectCollect SelectPoll SelectFunctionGet SelectGetterForm.
 From Backend Require SelectTrace SelectPollFrame SelectSuspended.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
 Theorem getter_roots {functions : FileCall.table} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u
-    w md K ro arrays n s f st locals cs b ins j m fuel pl rc :
+    w md K ro arrays n (remote : bool) s f st locals cs b ins j m fuel pl rc :
   let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let l := at_inst f st locals cs b ins j m fuel in
   let run := segment FileCall.owned (FileCall.result functions) a hs ge (layout_of md) (cuts os md) rep c in
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c ->
-  returns_outside a c /\ SelectRuntime.sites_for w md c a -> (getter_ok md n = true \/ (function_ok md n = true /\ local_value md n)) ->
+  returns_outside a c /\ SelectRuntime.sites_for w md c a ->
+  (if remote then value_only_import md n /\ label_pc (output_lines os) (getter_symbol (name_text n)) = None
+   else getter_ok md n = true \/ (function_ok md n = true /\ local_value md n)) ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> SelectPollFrame.check pm rc = true ->
   active_frame w md os a c s l u -> backed c u -> retained_on w md c l u K ro arrays ->
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
   lock_state w (bytes u) (tls outer) = released -> tls u = tls s ->
   symbol_address rt (origin_label (name_text (fn_name f)) "c") = Some (reg64_at u RSI) ->
-  amd64_reaches a c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [sym (getter_symbol (name_text n))]) ->
+  amd64_reaches a c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [get_operand remote n]) ->
   (S pc < List.length (output_lines os))%nat ->
   (forall t x cap K' ro' arr, let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
     lookup n (ge_globals ge) = Some (mkPtr x cap) ->
@@ -75,7 +77,7 @@ Proof.
     change (tls (Amd64AuditWorld.initial env)+24 <= limit (Amd64AuditWorld.initial env)-stack_slack \/
       stack (Amd64AuditWorld.initial env)+8 <= tls (Amd64AuditWorld.initial env)) in Apart.
     rewrite <- Init in Apart. unfold stack_slack in Apart. lia. }
-  refine (local_get a c ge _ hs rep l pc u w md _ ro arrays n Built Unique Env H Ready Out Test Kept Entry Reach Line Size
+  refine (getter_call_run a c ge _ hs rep l pc u w md _ ro arrays n remote Built Unique Env H Ready Out Test Kept Entry Reach Line Size
     Space (proj1 Range) Align Sep _ _ _).
   1,2: apply (SelectTrace.stack_word w md c); auto; unfold stack_slack; lia.
   intros t x cap K' ro' arr Lookup Keep Origin Lock Addr Lower Grow New Root.

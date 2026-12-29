@@ -146,6 +146,7 @@ Proof.
   - intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[<-|[]]]; contradiction.
   - intros n f sig (((g & b & d & [E|[]] & B & I) & _) & _). injection E as <-. destruct B as [<-|[<-|[]]]; contradiction.
   - intros n ((g & b & d & args & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[<-|[]]]; contradiction.
+  - intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[<-|[]]]; contradiction.
   - intros v t mem Old Change. split; [|reflexivity]. eapply arena_private; [exact Above|exact Old|exact Change].
   - intros v t mem K ro arrays b obj a z value Old Heap Keep Found _ Lo Hi Map Write.
     pose proof (arena_retained _ _ _ _ _ Old Heap _ _ Keep Found) as [Slot _].
@@ -249,7 +250,7 @@ Proof.
   assert (Lock : coherent v released).
   { split; [constructor|]. split; [intros x Bad; contradiction|]. split; [auto|constructor]. }
   destruct (proj2 loop_ready rt code link 23%nat (ins0 "call" [plt poll_helper]) poll_helper v
-    ArenaEntry.m H compiled eq_refl Reach eq_refl (or_introl (conj eq_refl eq_refl)) Hist Site Lock) as [Valid Loan].
+    ArenaEntry.m H compiled eq_refl Reach eq_refl (or_introl (conj eq_refl eq_refl)) Hist (or_introl Site) Lock) as [Valid Loan].
   exists v. split; [exact Reach|]. split; [reflexivity|]. split; [exact Top|].
   split; [exact Valid|]. split; [exact Loan|]. split; [reflexivity|].
   split; [exact (borrowed_ok _ _ H _ _ _ _ Valid Loan eq_refl)|].

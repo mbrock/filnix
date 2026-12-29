@@ -10,20 +10,21 @@ From Backend Require Import Asm Layout EmitData Amd64Word Amd64Memory Amd64Machi
   Amd64Checks Amd64NativeHeap Amd64File Amd64AuditDecode Amd64LoopGuard Amd64AuditTransfer
   Amd64AuditRegisters Amd64Labels Amd64AuditCompiler Amd64Compiled Located Gimso SelectTerms
   SelectRep SelectRuntime SelectRetained SelectFile SelectFragment SelectReturn SelectCall
-  SelectDriver SelectStack SelectGetter SelectHelper SelectCold SelectFunctionGet.
+  SelectDriver SelectStack SelectGetter SelectHelper SelectCold SelectFunctionGet SelectGetterForm SelectImportedReturn.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Theorem local_get {functions : FileCall.table} {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo hs rep l pc u
-    w md K ro arrays n :
+Theorem getter_call_run {functions : FileCall.table} {rt outputs} (a : addresses rt (output_lines outputs)) c ge lo hs rep l pc u
+    w md K ro arrays n (remote : bool) :
   let code := output_lines outputs in let cut := cuts outputs md in let s := call_machine c in
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   force_pieces (Regs.module_code_allocated md) = Some outputs -> unique_labels code = true ->
   environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c -> returns_outside a c /\ sites_for w md c a ->
-  (getter_ok md n = true \/ (function_ok md n = true /\ local_value md n)) ->
+  (if remote then value_only_import md n /\ label_pc code (getter_symbol (name_text n)) = None
+   else getter_ok md n = true \/ (function_ok md n = true /\ local_value md n)) ->
   retained_on w md c l u K ro arrays -> entry_roots w c l K u ->
-  amd64_reaches a c pc u -> nth_error code pc = Some (ins0 "call" [sym (getter_symbol (name_text n))]) ->
+  amd64_reaches a c pc u -> nth_error code pc = Some (ins0 "call" [get_operand remote n]) ->
   (S pc < List.length code)%nat -> 16 <= stack u <= stack s -> limit s <= stack u -> stack u mod 16 = 0 ->
   (stack s+8 <= tls s \/ tls s+24 <= stack u-16) ->
   accessible S64 (stack u-8) u = true -> accessible S64 (stack u-16) u = true ->
@@ -35,6 +36,36 @@ Theorem local_get {functions : FileCall.table} {rt outputs} (a : addresses rt (o
   run false l pc u.
 Proof.
   intros code cut s run Built Unique Env H Ready Out Test State Roots Reach Here Bound Range Low Align Sep Map Scratch Next.
+  destruct remote.
+  { destruct Test as [Value External].
+    destruct (initial_imported_value _ _ _ Ready n Value) as (g & flag & obj & Row & _).
+    assert (Global : lookup n (ge_globals ge) = Some (mkPtr (payload_base g) (object_cap (payload_base g) flag))).
+    { apply (linked_imported_value _ _ _ Env n _ _ Value). unfold imported_data in Row.
+      destruct (existsb _ _) eqn:Listed; [|discriminate]. pose proof (linked_data _ _ H _ _ _ Row) as Link.
+      rewrite Listed in Link. exact (proj2 (proj2 (proj2 Link))). }
+    pose proof Roots as (Thread & Free & Frame & _ & _ & Prefix & Live).
+    set (name := getter_symbol (name_text n)).
+    assert (Site : data_getter_site w c name u).
+    { split; [exact (classified _ _ _ _ Row)|]. split; [fold s; lia|now split]. }
+    assert (Comp : compiles_to_amd64 md code) by (exists outputs; auto).
+    destruct (proj2 Out pc _ name u _ H Comp (proj1 Out) Reach Here (or_introl (conj External eq_refl))
+      (history_at _ _ _ _ _ _ _ _ State) (or_intror Site) (locks_at _ _ _ _ _ _ _ _ State)) as [Valid Loan].
+    refine (borrowed_line w md a hs ge lo cut rep c l pc u name Ready H Reach Here External _ _ Valid Loan _ _).
+    - unfold reporter,name. simpl. intuition discriminate.
+    - fold s. lia.
+    - intros why Halt. change (if data_getter w name then why = BeginOverflow \/ why = Exhausted else False) in Halt.
+      unfold name in Halt. rewrite (classified _ _ _ _ Row) in Halt. destruct Halt as [-> | ->]; left; exact I.
+    - intros t _ _ Call Storage _. exists l. split; [apply rt_refl|].
+      destruct (external_data_get _ _ H _ _ _ Row _ _ Valid Call) as (Conv & Origin & _ & _ & X & Y).
+      assert (Keep : intact c u t).
+      { eapply intact_helper; [|exact Thread|right; right; right; now exists n|exact Storage|exact Conv].
+        constructor; [intros r _; reflexivity|unfold top; now rewrite Thread|reflexivity|unfold links_kept; auto|intros; reflexivity|intros; reflexivity]. }
+      assert (Lock : lock_state w (bytes u) (tls u) = released) by (change (tls u) with (reg64_at u RDI); now rewrite Thread).
+      destruct (imported_return _ _ _ _ _ _ _ _ _ _ _ _ _ Ready Prefix H Row Valid Loan Call State Live Lock)
+        as (K' & ro' & arr & Grow & After & Kept & Root).
+      eapply Next; [exact Global|exact Keep|apply Origin; lia| |exact X|exact Y|exact Grow|exact After|].
+      + destruct Storage as (_ & _ & _ & Same & _). eapply eq_trans; [apply Same|exact Free]. unfold name; simpl; intuition discriminate.
+      + left. left. split; [exact Root|now right]. }
   set (v := push_address u (address_of a (S pc))).
   assert (SP : stack v = stack u-8) by (apply pushed_stack; lia).
   assert (B : bytes v = write_at S64 (bytes u) (stack u-8) (address_of a (S pc))).
@@ -115,7 +146,7 @@ Proof.
   destruct (checked_getter _ _ Test) as (lk & align & items & linkage & flags & Member & Flags & Fits).
   destruct (In_nth_error _ _ Member) as [i At].
   destruct (getter_position _ _ _ _ _ _ _ _ _ Built Unique At Flags) as (dst & Label & Warm & Cold & Interior & Table & Defined).
-  fold cut in Interior. destruct (data_addresses _ _ _ _ _ _ _ _ _ _ _ Env H Ready Member Flags) as (g & Entry & Global).
+  fold cut in Interior. destruct (data_addresses _ _ _ _ _ _ _ _ _ _ _ Env H Ready Member Flags) as (g & Entry & Local & Global).
   set (d := LocalData (name_text n) (has_readonly flags) align items) in *.
   set (b := payload_base g). specialize (Ret _ _ Global).
   eapply (getter_call a c ge lo hs cut rep (FileCall.result functions) l pc (local_getter d) dst u _ (or_introl eq_refl)
@@ -125,14 +156,14 @@ Proof.
   { unfold miss. destruct (Z.eq_dec (word_at v (address g)) 0), (Z.eq_dec (word_at v (address g+8)) 0); tauto. }
   destruct Case as [Miss|[Left Right]].
   - eapply (cold_getter a hs ge lo cut rep c l w md K ro arrays n g _ align items dst v Ready H
-      (ex_intro _ outputs (conj Built (conj eq_refl Unique))) Out Entry Kept Enter Miss Arrive Warm Cold Interior Table Fits Defined);
+      (ex_intro _ outputs (conj Built (conj eq_refl Unique))) Out Entry Local Kept Enter Miss Arrive Warm Cold Interior Table Fits Defined);
       [fold s; lia|fold s; lia|rewrite SP; replace (stack u-8-8) with (stack u-16) by lia; now rewrite Zminus_mod,Align|
        unfold separate; fold s; lia|rewrite SP; replace (stack u-8-8) with (stack u-16) by lia; exact Scratch|].
     intros j y K' ro' arr _ Line Keep Saved Free X Y Grow After Live Root.
     eapply (placed_continuation FileCall.owned (FileCall.result functions) a hs c ge lo cut rep post (j+1)%nat l
       (Exit _) [ins0 "ret" []] j l y); [apply rt_refl| |reflexivity|intros; lia|exact (Ret _ _ _ _ _ Keep (or_intror Saved) Free X Y Grow After (or_introl (or_introl (conj Root (or_intror Live)))))].
     intros [|[|k]] row Eq; try discriminate. injection Eq as Eq. subst row. now rewrite Nat.add_0_r.
-  - destruct (warm_hit _ _ _ _ _ _ _ _ _ _ _ _ align items H Kept Entry Left Right) as (Hit & Live & Root).
+  - destruct (warm_hit _ _ _ _ _ _ _ _ _ _ _ _ align items H Kept Entry Local Left Right) as (Hit & Live & Root).
     eapply (placed_continuation FileCall.owned (FileCall.result functions) a hs c ge lo cut rep post (dst+7)%nat l
       (Exit _) (warm_lines d) dst l v); [apply rt_refl|exact Warm|reflexivity|intros; apply Interior; lia|].
     eapply (warm_getter a c ge lo post l d _ _ v dst [ins0 "ret" []] _ _ _ _ _ Ready Kept Hit Defined).

@@ -112,8 +112,9 @@ Qed.
 
 Lemma admitted : ready_at_link model md call a.
 Proof.
-  split; [exact (outer_entry true)|]. intros pc l name v m _ _ _ Reach Here Actual _ Site.
-  contradiction (no_helpers _ _ _ _ Reach Here Actual Site).
+  split; [exact (outer_entry true)|]. intros pc l name v m _ _ _ Reach Here Actual _ [Site|[Listed _]].
+  - contradiction (no_helpers _ _ _ _ Reach Here Actual Site).
+  - unfold data_getter in Listed. rewrite Bool.andb_true_iff in Listed. destruct Listed as [_ Bad]. discriminate.
 Qed.
 
 Lemma linked_table : linked_imports model md a env table.

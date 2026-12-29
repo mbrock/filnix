@@ -73,6 +73,7 @@ Proof.
   - intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[]]. contradiction.
   - intros n g sig (((f & b & d & [E|[]] & B & I) & _) & _). injection E as <-. destruct B as [<-|[]]. contradiction.
   - intros n ((h & b & d & args & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[]]. contradiction.
+  - intros n ((h & b & d & [E|[]] & B & I) & _). injection E as <-. destruct B as [<-|[]]. contradiction.
   - exact (private_stable _ _ _ Old).
   - exact (payload_stable _ _ _ Old).
   - exact (pointer_stable _ _ _ Old).

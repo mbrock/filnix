@@ -80,7 +80,7 @@ Definition growth m (K K' : Z -> Prop) (ro ro' : Z -> bool) :=
 Theorem publication w md c l K ro arrays v t name rt :
   SelectRuntime.ready w md c -> honest w rt -> valid_call w name v -> borrows w c name v ->
   call_helper rt name v = Some t -> helper_prefix c v -> retained_on w md c l v K ro arrays ->
-  (name = end_name \/ name = "filc_execute_constant_relocations") ->
+  may_publish w name = true ->
   represents_memory w t (lc_mem l) -> private_heap (call_machine c) K (lc_mem l) ro arrays t ->
   exists (K' : Z -> Prop) (ro' : Z -> bool) arrays',
     growth (lc_mem l) K K' ro ro' /\ retained_on w md c l t K' ro' arrays'.
@@ -88,9 +88,7 @@ Proof.
   intros Ready H Valid Loan Call Prefix [Hist Locks Apart Old Data Meta Shadows Initial Held] Kind Next Private.
   destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (_ & _ & Preserve & _ & Saved & _ & _ & Effect).
   destruct (Preserve Locks Apart) as [Locks' Apart'].
-  assert (Publish : (String.eqb name end_name || String.eqb name "filc_execute_constant_relocations")%bool = true)
-    by (destruct Kind as [->| ->]; reflexivity).
-  unfold cache_effect in Effect. rewrite Publish in Effect.
+  unfold cache_effect in Effect. rewrite Kind in Effect.
   destruct (Effect _ _ _ _ Hist Next Data Private Meta Shadows) as (K' & ro' & arrays' & More & Data' & Dead & Shadows' & New & Meta' & Space).
   exists K',ro',arrays'. split; [exact (conj More Dead)|]. constructor; try assumption.
   - eapply keep_metadata; eassumption.
@@ -108,12 +106,13 @@ Theorem data_addresses md rt ge w c n lk align items linkage flags :
   environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c ->
   In (IData n lk align items) md -> linkage_flags lk = Some (linkage,flags) ->
   exists g, data_cache w n = Some (g,has_readonly flags) /\
+    existsb (name_eqb n) (imported_data_names w) = false /\
     lookup n (ge_globals ge) = Some (mkPtr (payload_base g) (object_cap (payload_base g) (has_readonly flags))).
 Proof.
   intros Env H Ready Member Flags.
-  destruct (proj1 (initial_data _ _ _ Ready) _ _ _ _ _ _ Member Flags) as [g Entry].
-  destruct (linked_data _ _ H _ _ _ Entry) as (_ & _ & Address & _).
-  exists g. split; [exact Entry|].
+  destruct (proj1 (initial_data _ _ _ Ready) _ _ _ _ _ _ Member Flags) as (g & Entry & Local).
+  pose proof (linked_data _ _ H _ _ _ Entry) as Link. rewrite Local in Link. destruct Link as (_ & _ & Address & _).
+  exists g. split; [exact Entry|]. split; [exact Local|].
   pose proof (linked_global _ _ _ Env _ _ _ _ _ _ _ Member Flags Address) as Global.
   now replace (payload_base g - 16 + 16) with (payload_base g) in Global by lia.
 Qed.
@@ -121,13 +120,14 @@ Qed.
 Lemma warm_hit w md rt c l v K ro arrays n g flag align items :
   let d := LocalData (name_text n) flag align items in let b := payload_base g in
   honest w rt -> retained_on w md c l v K ro arrays -> data_cache w n = Some (g,flag) ->
+  existsb (name_eqb n) (imported_data_names w) = false ->
   word_at v (address g) <> 0 -> word_at v (address g+8) <> 0 ->
   warm_cache d rt (address g) b v /\ K b /\ native_root (lc_mem l) ro b (object_cap b flag).
 Proof.
-  intros d b H State Entry Left Right.
+  intros d b H State Entry Local Left Right.
   destruct (data_at _ _ _ _ _ _ _ _ State _ _ _ Entry) as (M & N & Hit).
   destruct (Hit Left Right) as (A & B & Keep & RO & obj & Found & _).
-  destruct (linked_data _ _ H _ _ _ Entry) as (_ & Link & Object & Range).
+  pose proof (linked_data _ _ H _ _ _ Entry) as Links. rewrite Local in Links. destruct Links as (_ & Link & Object & Range).
   unfold linked_word in Link. destruct (symbol_address _ _) as [gp|] eqn:Addr; [|discriminate].
   destruct (_ && _)%bool eqn:Bounds; [|discriminate]. injection Link as E.
   assert (Same : gp = address g) by lia. subst gp. rewrite !Bool.andb_true_iff, !Z.leb_le in Bounds.
@@ -356,9 +356,9 @@ Proof.
   destruct (In_nth_error _ _ Member) as [i At].
   destruct (getter_position _ _ _ _ _ _ _ _ _ Built Unique At Flags) as (dst & Label & Placed & _ & Interior & _ & Defined).
   fold cut in Interior.
-  destruct (data_addresses _ _ _ _ _ _ _ _ _ _ _ Env H Ready Member Flags) as (g & Entry & Global).
+  destruct (data_addresses _ _ _ _ _ _ _ _ _ _ _ Env H Ready Member Flags) as (g & Entry & Local & Global).
   destruct (Hit g Entry) as [Left Right].
-  destruct (warm_hit _ _ _ _ _ _ _ _ _ _ _ _ align items H State Entry Left Right) as (Warm & Kept & Root).
+  destruct (warm_hit _ _ _ _ _ _ _ _ _ _ _ _ align items H State Entry Local Left Right) as (Warm & Kept & Root).
   set (b := payload_base g). set (v := push_address u (address_of a (S pc))).
   assert (SP : stack v = stack u - 8) by (apply pushed_stack; lia).
   assert (Written : forall x, x < stack u - 8 \/ stack u <= x -> bytes v x = bytes u x).

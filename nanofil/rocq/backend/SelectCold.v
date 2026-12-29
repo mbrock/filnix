@@ -498,7 +498,8 @@ Proof.
 Qed.
 
 Lemma intact_helper w c v u y name hole : intact c v u -> reg64_at u RDI = tls (call_machine c) ->
-  (name = begin_name \/ name = relocator \/ name = end_name) -> borrowed_storage w c name u y ->
+  (name = begin_name \/ name = relocator \/ name = end_name \/ exists n, name = getter_symbol (name_text n)) ->
+  borrowed_storage w c name u y ->
   thread_call 0 hole u y -> intact c v y.
 Proof.
   intros Keep Thread Kind (Map & Stack & _ & _ & _ & Frames & Limit & _) (Conv & Head).
@@ -516,8 +517,8 @@ Proof.
   - intros x L. rewrite Map by assumption. exact (intact_maps _ _ _ Keep x L).
   - intros x L A Low Hole. rewrite Stack; [exact (intact_stack _ _ _ Keep x L A Low Hole)|exact L|exact A|].
     rewrite <- Same in Hole. rewrite <- (intact_sp _ _ _ Keep) in Low.
-    destruct Kind as [->|[->| ->]]; split; try (change (stack u + 0 <= x); lia);
-      cbn [hole_at relocator begin_name end_name]; intuition lia.
+    destruct Kind as [->|[->|[->|[n ->]]]]; split; try (change (stack u + 0 <= x); lia).
+    all: split; [unfold hole_at; destruct (writes_origin _ _); [lia|exact I]|exact I].
 Qed.
 
 Lemma subrows {code pc xs} k ys : placed_at code pc xs -> firstn (List.length ys) (skipn k xs) = ys ->
@@ -780,7 +781,8 @@ Theorem cold_getter {functions : FileCall.table} {rt code} (a : addresses rt cod
   let run := segment FileCall.owned (FileCall.result functions) a hs ge lo cut rep c in
   let rs := rev' (snd (payload_items items 0 [])) in let b := payload_base g in
   SelectRuntime.ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
-  data_cache w n = Some (g,flag) -> retained_on w md c l u K ro arrays -> entry_roots w c l K u -> miss u g ->
+  data_cache w n = Some (g,flag) -> existsb (name_eqb n) (imported_data_names w) = false ->
+  retained_on w md c l u K ro arrays -> entry_roots w c l K u -> miss u g ->
   amd64_reaches a c pc u -> placed_at code pc (warm_lines d) -> placed_at code (pc+7)%nat (cold_lines d) ->
   (forall j, (pc <= j < pc+7+List.length (cold_lines d))%nat -> cut j = false) ->
   (rs <> [] -> exists p, label_pc code (table_name d) = Some p) -> immediate_fits S32 (Zlength rs) = true ->
@@ -794,8 +796,8 @@ Theorem cold_getter {functions : FileCall.table} {rt code} (a : addresses rt cod
     retained_on w md c l z K' ro' arr -> K' b -> native_root (lc_mem l) ro' b (object_cap b flag) ->
     run false l j z) -> run false l pc u.
 Proof.
-  intros d s run rs b Ready H Comp Out Entry State Roots Cold Reach Warm Here Inside Table Fits Defined Range Low Align Sep Map Next.
-  destruct (linked_data _ _ H _ _ _ Entry) as (First & Second & Object & Base).
+  intros d s run rs b Ready H Comp Out Entry Local State Roots Cold Reach Warm Here Inside Table Fits Defined Range Low Align Sep Map Next.
+  pose proof (linked_data _ _ H _ _ _ Entry) as Links. rewrite Local in Links. destruct Links as (First & Second & Object & Base).
   destruct (data_at _ _ _ _ _ _ _ _ State _ _ _ Entry) as (Left & Right & _).
   set (batch := relocations_call rs (local_object d) (table_name d)).
   assert (Len : List.length (cold_lines d) = (8 + List.length batch + 7)%nat).

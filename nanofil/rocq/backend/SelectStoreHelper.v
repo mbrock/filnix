@@ -24,7 +24,7 @@ Lemma store_intact w c v t name : frame_helper name ->
 Proof.
   intros Kind Thread Low NZ (Map & Stack & _ & _ & _ & Frames & Limit & _) (Conv & Head).
   unfold frame_storage in Frames. rewrite <- Thread in Frames. fold (top v) in Frames.
-  assert (Saved : hole_at name v = None) by (destruct Kind as [->|[->|[->| ->]]]; reflexivity).
+  assert (Saved : hole_at w name v = None) by (destruct Kind as [->|[->|[->| ->]]]; reflexivity).
   split.
   - constructor.
     + exact (registers_kept _ _ _ _ Conv).
@@ -73,7 +73,7 @@ Theorem framed_call {functions : FileCall.table} {rt os} (a : addresses rt (outp
   SelectPollFrame.check pm rc = true -> active_frame w md os a c s curr u -> backed c u -> retained_on w md c l u K ro arrays ->
   demands w md K m ro u (lc_frame l) (get_reg S64 RBP u) [] -> suspended_demands w md c l u K ro ->
   tls u = tls s -> frame_helper name ->
-  (forall why, allowed_stop name u why -> finished (FileCall.result functions) ge (layout_of md) c l (RuntimeStop name why) u) ->
+  (forall why, allowed_stop w name u why -> finished (FileCall.result functions) ge (layout_of md) c l (RuntimeStop name why) u) ->
   amd64_reaches a c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt name]) ->
   (forall t K', let next := at_inst f (after_poll st t) locals cs b ins j m fuel in
     valid_call w name u -> borrows w c name u -> call_helper rt name u = Some t ->

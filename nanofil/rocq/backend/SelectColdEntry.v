@@ -95,7 +95,7 @@ Definition model := {| valid_call := fun name v => name = begin_name \/ (name = 
   getter_pair := fun _ => (data_base,data_base);
   data_cache := fun n => if name_eqb n node then Some (pair,false) else None;
   origin_table := sample_origins "address" 154; singleton := 2064; function_lower := fun _ => None;
-  fast_object := fun _ => None; imported := fun _ => false;
+  fast_object := fun _ => None; imported := fun _ => false; imported_data_names := [];
   registered_frame := empty_frame; local_space := (0,0) |}.
 Definition addr pc := match pc with
   | 4%nat => data_base-16 | 11%nat => 16 | 14%nat => 96 | _ => sample_address pc end.
@@ -369,7 +369,7 @@ Proof.
   - reflexivity.
   - split.
     + intros n lk align items link flags [Eq|[Bad|[]]] Flags; [|discriminate].
-      inversion Eq. subst. injection Flags as X Y. subst. exists pair. reflexivity.
+      inversion Eq. subst. injection Flags as X Y. subst. exists pair. split; reflexivity.
     + intros n g flag Found x. destruct (entry _ _ _ Found) as (-> & -> & ->).
       change (16 <= x < 16 + 16 -> ~ (98304 <= x < 131400 + 8 + 8*0 \/ 128 <= x < 128 + 24) /\
         ~ (98304 <= x < 131400 + 8 \/ 128 <= x < 128 + 24)). lia.
@@ -379,6 +379,8 @@ Proof.
     destruct B as [<-|[]]. destruct I as [Eq|[]]. injection Eq as <- <-. discriminate.
   - intros n ((g & b & d & args & [E|[E|[]]] & B & I) & _); [discriminate|injection E as <-].
     destruct B as [<-|[]]. destruct I as [Bad|[]]. discriminate.
+  - intros n ((g & b & d & [E|[E|[]]] & B & I) & Get & _); [discriminate|injection E as <-].
+    destruct B as [<-|[]]. destruct I as [Eq|[]]. injection Eq as <- <-. discriminate.
   - intros v t m (Mark & Regions & Array & Hist) Change. split; [|reflexivity]. split.
     { unfold accessible in *. rewrite all_mapped_spec in Mark |- *. intros i I. cbn in I.
       rewrite (proj2 (Change (32+i) ltac:(change (~ (98304 <= 32+i < 131400 \/ 128+16 <= 32+i < 128+24)); lia))). now apply Mark. }

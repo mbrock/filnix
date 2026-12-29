@@ -50,7 +50,7 @@ Theorem ready_rebind md c : ready w md c ->
     registration D w c K ro) ->
   ready next md c.
 Proof.
-  intros R Reg. destruct R as [Init Hist Space Bytes Regions Gen Data Fn Fast Imports Stable Store Pointer].
+  intros R Reg. destruct R as [Init Hist Space Bytes Regions Gen Data Fn Fast Imports Values Stable Store Pointer].
   constructor; try assumption.
   - destruct Init as [(Member & spec & u & Spec & Label & Mem & State &
       (Place & (K & Heap & Apart & Stack & (Links & Frames & Roots & Slots) & Packet & Cache & Tables & Rules & Protect & Before) & Rest) & Args) Typed].
@@ -75,7 +75,7 @@ Record runtime_frame rt : Prop := {
     represents_memory w t m' -> keeps_heap w K (loans w n v) v t m ro a K' m' ro' a' ->
     separated D K m a -> separated D K' m' a';
   published_space : forall c n v t, valid_call w n v -> borrows w c n v ->
-    call_helper rt n v = Some t -> (n = end_name \/ n = "filc_execute_constant_relocations") ->
+    call_helper rt n v = Some t -> may_publish w n = true ->
     cache_effect w c n v t -> cache_effect next c n v t
 }.
 
@@ -127,9 +127,11 @@ Qed.
     can choose a different set of objects after the operation. *)
 Theorem honest_rebind : honest w rt -> honest next rt.
 Proof.
-  intros H. destruct H as [Data Origins Singleton Functions Fast Getter Mark Start End Promote Reloc Cursor Return
+  intros H. destruct H as [Data Origins Singleton Functions Fast Getter Imported Mark Start End Promote Reloc Cursor Return
     Growth Poll Ensure Barrier Alloc Aligned Stops Partial Borrowed Registered Total Stop].
   constructor; try assumption.
+  - intros n g flag Row name v t V C. destruct (Imported n g flag Row v t V C) as (Call & Origin & S & Rest).
+    refine (conj Call (conj Origin (conj _ Rest))). intro K. exact (survive _ _ _ _ _ V C (S K)).
   - intros v t V C. destruct (Start v t V C) as (Call & Change & Origin & S).
     refine (conj Call (conj Change (conj Origin _))). intro K. exact (survive _ _ _ _ _ V C (S K)).
   - intros v t V C. destruct (End v t V C) as (Call & Change & U).
@@ -163,10 +165,8 @@ Proof.
   - intros K v t V C. exact (allocate _ _ _ _ _ V C (Aligned K v t V C)).
   - intros c n v t V L C. destruct (Borrowed c n v t V L C) as (M & B & G & Lock & Meta & Frame & Limit & Cache).
     refine (conj M (conj B (conj G (conj Lock (conj Meta (conj Frame (conj Limit _))))))).
-    unfold cache_effect in Cache |- *.
-    destruct (String.eqb n end_name || String.eqb n "filc_execute_constant_relocations")%bool eqn:E; [|exact Cache].
-    pose proof (published_space _ F c n v t V L C) as Publish. unfold cache_effect in Publish. rewrite E in Publish.
-    apply Publish; [|exact Cache]. now rewrite orb_true_iff,!String.eqb_eq in E.
+    destruct (may_publish w n) eqn:E; [exact (published_space _ F c n v t V L C E Cache)|].
+    unfold cache_effect in Cache |- *. change (may_publish next n) with (may_publish w n). now rewrite E in Cache |- *.
   - exact (saved_bytes _ F).
 Qed.
 End Link.
@@ -181,7 +181,7 @@ Proof.
   - intros c n v t V B C _ x P. contradiction.
   - intros c n v t K m ro a K' m' ro' a' V B C R Map T Keep Sep x P. contradiction.
   - intros c n v t V B C Kind Cache. unfold cache_effect in Cache |- *.
-    destruct (String.eqb n end_name || String.eqb n "filc_execute_constant_relocations")%bool; [|exact Cache].
+    change (may_publish (rebind w empty_frame) n) with (may_publish w n). rewrite Kind in Cache |- *.
     intros K m ro a R T Data Private A S. apply apart_same in A. apply rules_same in S.
     destruct (Cache K m ro a R T Data Private A S) as (K' & ro' & a' & Ext & Pairs & Freed & Rules & Heap & Apart & _).
     exists K',ro',a'. refine (conj Ext (conj Pairs (conj Freed (conj _ (conj Heap (conj _ _)))))).

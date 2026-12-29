@@ -48,7 +48,7 @@ Definition history v m := m_regions m = [] /\ forall x, fixed x -> bytes v x = i
 Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   history (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) (sample_origins "outer" 112) 2064
   (fun n => if name_eqb n inner then Some 4096 else None)
-  (fun n => if name_eqb n inner then Some (135,8193) else None) (fun n => name_eqb n inner) empty_frame (0,0).
+  (fun n => if name_eqb n inner then Some (135,8193) else None) (fun n => name_eqb n inner) [] empty_frame (0,0).
 Definition impl := impl_symbol 135 "inner".
 Definition runtime (fallback : string -> machine -> option machine) := mkLinkage (fun name => match label_pc code name with
   | Some pc => Some (sample_address pc)
@@ -176,6 +176,8 @@ Proof.
   - intros n ((g & b & d & args & [E|[]] & B & I) & _). injection E as <-.
     destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Eq|[]]. injection Eq as _ <- _.
     split; [reflexivity|now exists 4096].
+  - intros n ((g & b & d & [E|[]] & B & I) & _). injection E as <-.
+    destruct B as [<-|[<-|[<-|[]]]]; try contradiction. destruct I as [Bad|[]]. discriminate.
   - intros v t m [Region Keep] Change. split; [|reflexivity]. split; [exact Region|].
     intros x Fix. destruct (Change x) as [B M].
     + change (~ (98304 <= x < 131400 \/ 128+16 <= x < 128+24)). unfold fixed in Fix. lia.
