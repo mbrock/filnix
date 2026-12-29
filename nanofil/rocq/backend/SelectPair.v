@@ -60,19 +60,31 @@ Qed.
 (** The first binding can use several lines. Until its last line
     finishes, each memory operand belongs to the same located state.
     The comparison starts at the very next line, without a cut. *)
+Lemma run_trace_from {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :
+  let run := segment FileCall.owned FileCall.result a hs ge lo cut inv c in
+  trace a c lo l lines u post -> placed_at code pc lines ->
+  (forall j, (pc < j <= pc + List.length lines)%nat -> cut j = false) ->
+  (forall v, post v -> (amd64_reaches a c pc u -> amd64_reaches a c (pc + List.length lines)%nat v) ->
+    run false l (pc + List.length lines)%nat v) -> run false l pc u.
+Proof.
+  intros run. revert pc u. induction lines as [|[| |op suf args|] lines IH]; intros pc u Exec Here Open End; try contradiction.
+  - rewrite Nat.add_0_r in End. apply End; auto.
+  - destruct (placed_cons _ _ _ _ Here) as [At More]. destruct Exec as [Access Step].
+    eapply line_rule; [exact At|exact Access|]. intro h. destruct (Step h pc) as (v & Next & Rest).
+    rewrite Next. exists l. split; [apply rt_refl|]. cbn [List.length] in Open,End.
+    rewrite (Open (S pc) ltac:(lia)). apply (IH _ _ Rest More); [intros; apply Open; lia|].
+    rewrite Nat.add_succ_r in End. intros last Done Reach. apply End; [exact Done|].
+    intro Start. apply Reach. eapply reaches_step; eassumption.
+Qed.
+
 Lemma run_trace {rt code} (a : addresses rt code) hs ge lo cut inv c l pc u lines post :
   let run := segment FileCall.owned FileCall.result a hs ge lo cut inv c in
   trace a c lo l lines u post -> placed_at code pc lines ->
   (forall j, (pc < j <= pc + List.length lines)%nat -> cut j = false) ->
   (forall v, post v -> run false l (pc + List.length lines)%nat v) -> run false l pc u.
 Proof.
-  intros run. revert pc u. induction lines as [|[| |op suf args|] lines IH]; intros pc u Exec Here Open End; try contradiction.
-  - rewrite Nat.add_0_r in End. now apply End.
-  - destruct (placed_cons _ _ _ _ Here) as [At More]. destruct Exec as [Access Step].
-    eapply line_rule; [exact At|exact Access|]. intro h. destruct (Step h pc) as (v & Next & Rest).
-    rewrite Next. exists l. split; [apply rt_refl|]. cbn [List.length] in Open,End.
-    rewrite (Open (S pc) ltac:(lia)). apply (IH _ _ Rest More); [intros; apply Open; lia|].
-    rewrite Nat.add_succ_r in End. exact End.
+  intros run Trace Here Open End. eapply run_trace_from; [exact Trace|exact Here|exact Open|].
+  intros v Done _. exact (End v Done).
 Qed.
 
 (** RAX holds the first result, even when the comparison reads only
@@ -87,7 +99,7 @@ Lemma pair_route md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn
   let prefix := rint_op_into rc o k args None "rax" "eax" in
   let lines := rselected_branch rc cc t f b next in let branch := S (pc + List.length prefix)%nat in
   let dst := fun target last => mkLConfig (mkLFrame fn last locals None (Enter (edge_label target) (Some b))) cs m fuel in
-  local_path ge lo [] initial l -> unique_labels code = true -> prepared_insts mid = [] -> prepared_insts locs = [] ->
+  amd64_reaches a c pc u -> local_path ge lo [] initial l -> unique_labels code = true -> prepared_insts mid = [] -> prepared_insts locs = [] ->
   cond_code cc = Some suffix -> rhs rc half y = Some (op,src) -> (k = W \/ k = L) ->
   NoDup (map fst (pm_temps pm)) -> In (n,k) (pm_temps pm) -> pm_home pm n = HGhost n false ->
   In (d,W) (pm_temps pm) -> pm_home pm d = HGhost d false -> body pm rc s st u ->
@@ -107,20 +119,20 @@ Lemma pair_route md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s fn
       (if take then jt else jf) (to_next target next)) ->
   segment FileCall.owned FileCall.result a hs ge lo cut inv c false initial pc u.
 Proof.
-  intros lo pm i cmp jump l atcmp prefix lines branch dst Start Unique Mid Skip Code Right Width Names N Ghost D Hidden
+  intros lo pm i cmp jump l atcmp prefix lines branch dst Machine Start Unique Mid Skip Code Right Width Names N Ghost D Hidden
     Body Eval Trace Input Here Open T F End.
   destruct (placed_split _ _ _ _ Here) as [First Tail].
   destruct (hidden_let md ge fn st locals cs b mid (cmp::locs) jump m fuel n k o args value rc s u
     Mid Width Names N Ghost Body Eval) as (last & Path & Read & New & Keep).
   assert (Reach : local_path ge lo [] initial (atcmp last)) by (eapply rt_trans; eassumption).
-  unfold branch in Open. eapply run_trace; [exact Trace|exact First|intros; apply Open; lia|].
-  intros v [Same Result]. pose proof (preserve_body _ _ _ _ _ _ Same New) as Rep.
+  unfold branch in Open. eapply run_trace_from; [exact Trace|exact First|intros; apply Open; lia|].
+  intros v [Same Result] Advance. pose proof (preserve_body _ _ _ _ _ _ Same New) as Rep.
   assert (Inputs : compare_inputs rc half n y None ge (view pm last) v).
   { split; [|exact (Input last v (local_run _ _ _ _ _ Reach) Rep)]. unfold value_x,pm,lo. rewrite Read, <- Result. unfold get_reg.
     destruct half; [exact (f_equal (fun z => Some (WInt z)) (wrap_narrower S32 S64 (regs v RAX) ltac:(cbn; lia)))|
       exact (f_equal (fun z => Some (WInt z)) (wrap_wrap S64 (regs v RAX)))]. }
   eapply (compare_from md c a hs ge cut inv _ rc s fn last locals cs b locs d t f m fuel half cc suffix n y v None
-    op src next jt jf initial Reach Unique Skip Code I Right Names D Hidden Rep Inputs Tail (Open branch ltac:(unfold branch; lia)) T F).
+    op src next jt jf initial (Advance Machine) Reach Unique Skip Code I Right Names D Hidden Rep Inputs Tail (Open branch ltac:(unfold branch; lia)) T F).
   intros take final w target Land Homes From Bytes Map. apply End; try assumption.
   - intros h cap Cell Nonnull. destruct (From h cap Cell Nonnull) as [q Old]. exact (Keep q cap Old Nonnull).
   - now rewrite Bytes,(proj1 Same).
@@ -305,7 +317,7 @@ Lemma checked_route md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s
   let prefix := rint_op_into rc o k args None "rax" "eax" in
   let lines := rselected_branch rc cc t f b next in let branch := S (pc + List.length prefix)%nat in
   let dst := fun target last => mkLConfig (mkLFrame fn last locals None (Enter (edge_label target) (Some b))) cs m fuel in
-  pair_ok pm rc n k o args half y = true -> unique_labels code = true ->
+  amd64_reaches a c pc u -> pair_ok pm rc n k o args half y = true -> unique_labels code = true ->
   prepared_insts xs = [Let n k o args; Let d W (Cmp cc (int_class half)) [Tmp n;y]] ->
   cond_code cc = Some suffix -> rhs rc half y = Some (op,src) -> NoDup (map fst (pm_temps pm)) ->
   In (d,W) (pm_temps pm) -> pm_home pm d = HGhost d false -> body pm rc s st u ->
@@ -321,7 +333,7 @@ Lemma checked_route md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s
       (if take then jt else jf) (to_next target next)) ->
   segment FileCall.owned FileCall.result a hs ge lo cut inv c false initial pc u.
 Proof.
-  intros lo pm jump initial prefix lines branch dst Ok Unique Pair Cond Right Names D Hidden Body Typed Here Open T F End.
+  intros lo pm jump initial prefix lines branch dst Machine Ok Unique Pair Cond Right Names D Hidden Body Typed Here Open T F End.
   unfold pair_ok in Ok. rewrite !andb_true_iff in Ok. destruct Ok as [[[Ghost N] Check] Y].
   apply SelectHomes.same_home_eq in Ghost. apply SelectPhi.member_class in N.
   assert (Width : k = W \/ k = L) by (destruct k; auto; discriminate).
@@ -332,7 +344,7 @@ Proof.
   destruct (prefix_run a c ge lo initial rc fn st locals cs b rest jump m fuel n u s k o args Check Body eq_refl
     (Typed _ (local_run _ _ _ _ _ Skip))) as (value & Eval & Trace).
   refine (pair_route md c a hs ge cut inv pc rc s fn st locals cs b mid tail d t f m fuel half cc suffix n y u op src next jt jf
-    initial k o args value Skip Unique Mid Empty Cond Right Width Names N Ghost D Hidden Body Eval Trace _ Here Open T F End).
+    initial k o args value Machine Skip Unique Mid Empty Cond Right Width Names N Ghost D Hidden Body Eval Trace _ Here Open T F End).
   intros last v Reach Rep q EqY r Find. subst y.
   destruct (source_read lo rc s ge fn last locals cs b d W _ [Tmp n;Tmp q] tail jump m fuel v half _ Y
     (or_intror (or_introl eq_refl)) Rep (Typed _ Reach)) as (p & Loc & _ & Read).

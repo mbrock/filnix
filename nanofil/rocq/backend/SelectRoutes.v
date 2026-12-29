@@ -7,7 +7,7 @@ From Stdlib Require Import String List Bool Relations ZArith Lia.
 From Nanofil Require Import Term Syntax Semantics.
 From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Machine Amd64Step
   Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64AuditDecode
-  Amd64Labels Amd64File Located Gimso SelectRep SelectFile SelectCompare SelectJump SelectGoto RegsProof Amd64AllocatedHome.
+  Amd64Labels Amd64File Located Gimso SelectRep SelectFile SelectDriver SelectCompare SelectJump SelectGoto RegsProof Amd64AllocatedHome.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -40,13 +40,17 @@ Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (ge : genv)
   (cut : nat -> bool) (inv : function_call -> lconfig -> nat -> machine -> Prop) (c : function_call) (l : lconfig).
 Let run := segment FileCall.owned FileCall.result a hs ge lo cut inv c.
 
-Definition onward pc u := exists next, lreachable ge lo l next /\ run (cut pc) next pc u.
+(** A [[poll]] on the chosen arm can call the runtime. We extend the
+    machine execution through the conditional jump so that the helper
+    sees a reachable call even when the jump skips the other arm. *)
+Definition onward pc u := amd64_reaches a c pc u ->
+  exists next, lreachable ge lo l next /\ run (cut pc) next pc u.
 
 Lemma jump_flags pc u cc suffix name dst : cond_code cc = Some suffix ->
   nth_error code pc = Some (ins0 ("j" ++ suffix)%string [sym name]) -> label_pc code name = Some dst ->
-  onward (if condition_holds (test_for cc) (flags u) then dst else S pc) u -> run false l pc u.
+  amd64_reaches a c pc u -> onward (if condition_holds (test_for cc) (flags u) then dst else S pc) u -> run false l pc u.
 Proof.
-  intros Code At Label Next. eapply line_rule; [exact At| |].
+  intros Code At Label Reach Next. eapply line_rule; [exact At| |].
   - exists (Basic (Jump (Some (test_for cc)) name)). split.
     + destruct cc; try discriminate; injection Code as <-; reflexivity.
     + intros p n need Touch. rewrite file_attempted_basic in Touch. discriminate.
@@ -55,16 +59,17 @@ Proof.
       option_map (fun j => (Go j,u)) (resume_pc code (S pc)
         (if condition_holds (test_for cc) (flags u) then Some name else None))).
     { destruct cc; try discriminate; injection Code as <-; reflexivity. }
-    unfold ins0 in Step. rewrite Step. destruct (condition_holds _ _); [unfold resume_pc; now rewrite Label|exact Next].
+    unfold ins0 in Step. destruct (condition_holds _ _); [unfold resume_pc in Step; rewrite Label in Step|];
+      rewrite Step; apply Next; eapply reaches_step; eassumption.
 Qed.
 
 Lemma conditional pc u cc suffix name dst tail : cond_code cc = Some suffix ->
-  placed_at code pc (jump_if cc name ++ tail) -> label_pc code name = Some dst ->
+  placed_at code pc (jump_if cc name ++ tail) -> label_pc code name = Some dst -> amd64_reaches a c pc u ->
   (placed_at code (S pc) tail -> onward (if condition_holds (test_for cc) (flags u) then dst else S pc) u) ->
   run false l pc u.
 Proof.
-  intros Code Here Label Next. unfold jump_if in Here. rewrite Code in Here.
-  destruct (placed_cons _ _ _ _ Here) as [At Rest]. exact (jump_flags pc u cc suffix name dst Code At Label (Next Rest)).
+  intros Code Here Label Reach Next. unfold jump_if in Here. rewrite Code in Here.
+  destruct (placed_cons _ _ _ _ Here) as [At Rest]. exact (jump_flags pc u cc suffix name dst Code At Label Reach (Next Rest)).
 Qed.
 
 (** A direct jump can finish the located edge on the conditional
@@ -80,13 +85,13 @@ Definition arm base stop u moves name dst fall :=
 Lemma route pc u rc b next t f cc suffix jt jf :
   let yes := redge_moves rc b t "t" in let no := redge_moves rc b f "f" in
   let lines := rselected_branch rc cc t f b next in let stop := pc + List.length lines in
-  unique_labels code = true -> cond_code cc = Some suffix -> placed_at code pc lines ->
+  amd64_reaches a c pc u -> unique_labels code = true -> cond_code cc = Some suffix -> placed_at code pc lines ->
   label_pc code (edge_name rc t) = Some jt -> label_pc code (edge_name rc f) = Some jf ->
   (condition_holds (test_for cc) (flags u) = true -> arm pc stop u yes (edge_name rc t) jt (to_next t next)) ->
   (condition_holds (test_for cc) (flags u) = false -> arm pc stop u no (edge_name rc f) jf (to_next f next)) ->
   run false l pc u.
 Proof.
-  intros yes no lines stop Unique Code Here T F TrueArm FalseArm.
+  intros yes no lines stop Reach Unique Code Here T F TrueArm FalseArm.
   assert (Neg : exists s, cond_code (negated cc) = Some s /\
     condition_holds (test_for (negated cc)) (flags u) = negb (condition_holds (test_for cc) (flags u))).
   { destruct cc; try discriminate; eexists; split; try reflexivity; cbn [negated test_for condition_holds]; now rewrite negb_involutive. }
@@ -97,24 +102,24 @@ Proof.
   fold (edge_name rc t) (edge_name rc f) in Here,TrueArm,FalseArm.
   destruct yes as [|y ys], no as [|z zs].
   - destruct (to_next t next) eqn:Fall; cbn [andb] in Here,TrueArm,FalseArm.
-    + rewrite <- (app_nil_r (jump_if _ _)) in Here. eapply conditional; [exact N|exact Here|exact F|].
+    + rewrite <- (app_nil_r (jump_if _ _)) in Here. eapply conditional; [exact N|exact Here|exact F|exact Reach|].
       intros Rest. rewrite Flip. destruct (condition_holds _ _) eqn:H.
       * destruct (TrueArm eq_refl) as (_ & _ & Path). apply (Path (S pc) true); [lia|auto|exact Rest|].
         unfold jump_if. rewrite N. cbn [List.length]. lia.
       * exact (proj1 (proj2 (FalseArm eq_refl)) eq_refl).
-    + eapply conditional; [exact Code|exact Here|exact T|]. intros Rest. destruct (condition_holds _ _).
+    + eapply conditional; [exact Code|exact Here|exact T|exact Reach|]. intros Rest. destruct (condition_holds _ _).
       * exact (proj1 (proj2 (TrueArm eq_refl)) eq_refl).
       * destruct (FalseArm eq_refl) as (_ & _ & Path). rewrite (Len _ _ _ _ Code) in Path.
         destruct (to_next f next); [apply (Path (S pc) true)|apply (Path (S pc) false)];
           try discriminate; try reflexivity; try exact Rest; cbn [List.length app]; lia.
   - rewrite andb_false_r in Here,TrueArm,FalseArm. cbn [andb] in Here,TrueArm,FalseArm.
-    eapply conditional; [exact Code|exact Here|exact T|]. intros Rest. destruct (condition_holds _ _).
+    eapply conditional; [exact Code|exact Here|exact T|exact Reach|]. intros Rest. destruct (condition_holds _ _).
     + exact (proj1 (proj2 (TrueArm eq_refl)) eq_refl).
     + destruct (FalseArm eq_refl) as (_ & _ & Path). rewrite (Len _ _ _ _ Code) in Path.
       destruct (to_next f next); [apply (Path (S pc) true)|apply (Path (S pc) false)];
         try discriminate; try reflexivity; try exact Rest; try (rewrite app_nil_r; exact Rest); rewrite ?length_app; cbn [List.length]; lia.
   - rewrite andb_false_r in Here,TrueArm,FalseArm. cbn [andb] in Here,TrueArm,FalseArm.
-    eapply conditional; [exact N|exact Here|exact F|]. intros Rest. rewrite Flip. destruct (condition_holds _ _).
+    eapply conditional; [exact N|exact Here|exact F|exact Reach|]. intros Rest. rewrite Flip. destruct (condition_holds _ _).
     + destruct (TrueArm eq_refl) as (_ & _ & Path). rewrite (Len _ _ _ _ N) in Path.
       destruct (to_next t next); [apply (Path (S pc) true)|apply (Path (S pc) false)];
         try discriminate; try reflexivity; try exact Rest; try (rewrite app_nil_r; exact Rest); rewrite ?length_app; cbn [List.length]; lia.
@@ -123,7 +128,7 @@ Proof.
     unfold jump_if in Here. rewrite N in Here. destruct (placed_cons _ _ _ _ Here) as [At Rest].
     destruct (placed_split _ _ _ _ Rest) as [Moves Tail].
     destruct (placed_cons _ _ _ _ Tail) as [Jump More]. destruct (placed_cons _ _ _ _ More) as [Label Last].
-    eapply jump_flags; [exact N|exact At|exact (local_target _ _ _ Unique Label)|].
+    eapply jump_flags; [exact N|exact At|exact (local_target _ _ _ Unique Label)|exact Reach|].
     rewrite Flip. destruct (condition_holds _ _).
     + destruct (TrueArm eq_refl) as (_ & _ & Path). rewrite (Len _ _ _ _ N) in Path.
       apply (Path (S pc) false); [lia|discriminate| |rewrite length_app; cbn [List.length app]; lia].
@@ -143,16 +148,17 @@ Lemma move_arm base stop u moves name dst fall ms :
   (forall j, base < j < stop -> cut j = false) ->
   (fall = true -> cut stop = false /\ nth_error code stop = Some (label name) /\ dst = S stop) ->
   (forall v, unchanged u v -> (forall r, get_reg S64 (home_register r) v =
-    simul_pmoves (fun _ => 0%Z) (pm_mach_env (snapshot u)) ms (PmReg r)) -> onward dst v) ->
+    simul_pmoves (fun _ => 0%Z) (pm_mach_env (snapshot u)) ms (PmReg r)) ->
+    exists next, lreachable ge lo l next /\ run (cut dst) next dst v) ->
   arm base stop u moves name dst fall.
 Proof.
   intros Label Check Inside Fall End. split; [exact Label|]. split.
-  - intro Empty. unfold checked_moves in Check. rewrite !andb_true_iff in Check.
+  - intros Empty _. unfold checked_moves in Check. rewrite !andb_true_iff in Check.
     destruct Check as [[Ok _] Same]. apply same_moves_eq in Same.
     destruct (compile_pmoves_sound (fun _ => 0%Z) _ _ (independent_wf ms u Ok)) as (last & Exec & _ & Sim).
     rewrite <- Same,Empty in Exec. injection Exec as <-. apply End; [now repeat split|].
     intro r. rewrite <- (Sim (PmReg r) ltac:(discriminate)). reflexivity.
-  - intros pc skip Start Taken Here Range. destruct (placed_split _ _ _ _ Here) as [Placed Tail].
+  - intros pc skip Start Taken Here Range _. destruct (placed_split _ _ _ _ Here) as [Placed Tail].
     assert (Open : forall j, pc <= j <= pc + List.length moves -> cut j = false).
     { intros j Bound. destruct skip; [|apply Inside; lia]. destruct (Nat.eq_dec j stop) as [->|Ne];
         [exact (proj1 (Fall (Taken eq_refl)))|apply Inside; lia]. }

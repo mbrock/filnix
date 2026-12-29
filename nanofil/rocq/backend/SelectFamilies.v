@@ -1459,8 +1459,8 @@ Proof.
       - apply running; [exact Frame|exists s0; eapply keep_frame; [exact Ready|exact CurrentFrame|now apply New|now apply Keep]|exact StartItem].
       - eapply edge_roots; [exact Inv|exact CurrentFrame|exact Point|exact State| |now apply New|now apply Keep|exact Frame|exact (fun K ro => Transfer K ro v)].
         split; [exact Effect|exists []; split; [exact Local|now apply fixed_slots]]. }
-    rewrite Empty. split; [exact Label|]. split; [intro; now exists out|].
-    intros k skip Begin Taken Here Bound. rewrite Nat.add_0_r in Bound. exists entry. split; [apply rt_refl|].
+    rewrite Empty. split; [exact Label|]. split; [intros _ _; now exists out|].
+    intros k skip Begin Taken Here Bound _. rewrite Nat.add_0_r in Bound. exists entry. split; [apply rt_refl|].
     destruct skip.
     + destruct (Fall j Label (Taken eq_refl)) as (Open & At & Eq). subst k j. rewrite Open. eapply cross_label; eassumption.
     + rewrite (Inside k ltac:(lia)). destruct (SelectRoutes.placed_cons _ _ _ _ Here) as [At _].
@@ -1569,7 +1569,7 @@ Proof.
     assert (Names : NoDup (map fst (pm_temps (lo_place lo (fn x))))) by
       (rewrite Pm; exact (valid_function_temps _ _ Valid (nth_error_In _ _ At))).
     eapply (SelectFused.compare_route md c a hs ge _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ half cc suffix q y u left op src _ jt jf _
-      Skip Unique Empty Cond Left Right Names Member Ghost Body Input Here Open T F).
+      Machine Skip Unique Empty Cond Left Right Names Member Ghost Body Input Here Open T F).
     + intros take last v target Steps New Keep Bytes Map. destruct take; [apply (TrueArm last locals cs m fuel v Neg Objects Steps Bytes ltac:(discriminate))|
         apply (FalseArm last locals cs m fuel v Neg Objects Steps Bytes ltac:(discriminate))].
       all: try (exists (lowered x),(context x); exact (conj Plan (conj Context New))).
@@ -1614,7 +1614,7 @@ Proof.
     { intros next Steps. apply (Typed c _ Ready). destruct Reach as (z & init & first & N & Start & Path).
       exists z,init,first. split; [exact N|]. split; [exact Start|]. eapply rt_trans; [exact Path|exact Steps]. }
     eapply (SelectPair.checked_route md c a hs ge _ _ _ (context x) s0 (fn x) st locals cs (eb_label eb) xs d t f m fuel
-      half cc suffix q y u op src _ jt jf k o args Pair Unique Prepared Cond Right Names Member Ghost Body Reads Here Open T F).
+      half cc suffix q y u op src _ jt jf k o args Machine Pair Unique Prepared Cond Right Names Member Ghost Body Reads Here Open T F).
     + intros take last v target Steps New Keep Bytes Map. destruct take; [apply (TrueArm last locals cs m fuel v Neg Objects Steps Bytes ltac:(discriminate))|
         apply (FalseArm last locals cs m fuel v Neg Objects Steps Bytes ltac:(discriminate))].
       all: try (exists (lowered x),(context x); exact (conj Plan (conj Context New))).

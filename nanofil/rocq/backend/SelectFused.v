@@ -106,7 +106,7 @@ Lemma compare_from md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s 
   let l := cursor fn st locals cs b (i::locs) (JBranch (Tmp d) t f) m fuel in
   let lines := rselected_branch rc cc t f b next in
   let dst := fun target last => mkLConfig (mkLFrame fn last locals None (Enter (edge_label target) (Some b))) cs m fuel in
-  local_path ge lo [] initial l -> unique_labels code = true -> prepared_insts locs = [] -> cond_code cc = Some suffix ->
+  amd64_reaches a c pc u -> local_path ge lo [] initial l -> unique_labels code = true -> prepared_insts locs = [] -> cond_code cc = Some suffix ->
   (match left with Some r => nm_find n (rc_reg rc) = Some r | None => True end) -> rhs rc half y = Some (op,src) ->
   NoDup (map fst (pm_temps pm)) -> In (d,W) (pm_temps pm) -> pm_home pm d = HGhost d false ->
   body pm rc s st u ->
@@ -121,7 +121,7 @@ Lemma compare_from md c {rt code} (a : addresses rt code) hs ge cut inv pc rc s 
       (if take then jt else jf) (to_next target next)) ->
   segment FileCall.owned FileCall.result a hs ge lo cut inv c false initial pc u.
 Proof.
-  intros lo pm i l lines dst Prefix Unique Skip Code Left Right Names Member Ghost Body Input Here Open T F End.
+  intros lo pm i l lines dst Machine Prefix Unique Skip Code Left Right Names Member Ghost Body Input Here Open T F End.
   assert (X : value_x ge (view pm st) (int_class half) (Tmp n) = Some (WInt (get_reg (width half) (compare_operand left) u))).
   { destruct left as [r|]; [exact (Input n (or_introl eq_refl) r Left)|exact (proj1 Input)]. }
   destruct (direct_rhs rc half y op src ge (view pm st) u Right) as (Direct & Y & Decode).
@@ -159,7 +159,7 @@ Proof.
   { eapply rt_trans; [exact Prefix|]. eapply rt_trans; [exact Path|]. now apply branch_bit. }
   exists (dst (if take then t else f) last). split; [exact (local_run _ _ _ _ _ Reach)|].
   specialize (End take last (compare h u) Reach (flags_body _ _ _ _ _ _ _ New) Keep eq_refl eq_refl).
-  eapply route; [exact Unique|exact Code|exact Tail|exact T|exact F| |];
+  eapply route; [eapply reaches_step; [exact Machine|exact At|exact (proj1 (proj2 Line h pc u))]|exact Unique|exact Code|exact Tail|exact T|exact F| |];
     fold take; intro Taken; rewrite Taken in End |- *; exact End.
 Qed.
 
