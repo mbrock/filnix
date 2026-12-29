@@ -12,8 +12,7 @@ WORD = re.compile(r"[A-Za-z_][\w']*|:=")
 PARAMETERS = {
     ('hi_atexit/HiAtexitCleanup.v', 'HiCleanupSig'): {'hi_cleanup_rule'},
 }
-# Under theories, only the Runtime module type may declare assumptions.
-# InterpRuntime supplies its fields.
+# InterpRuntime supplies Runtime and the single extra field checked below.
 THEORY_SIGNATURES = {
     ('theories', 'core', 'Runtime.v'): 'Runtime',
 }
@@ -65,6 +64,7 @@ def scan(path, abstract_fix=None):
     text = path.read_text()
     # Preserve the old line filters' rejections, including comments and strings.
     skip = None
+    sparing_lines = set()
     for line, raw in enumerate(text.splitlines(), 1):
         if namespace == 'glibc':
             opening = re.match(r'^Module Type [A-Za-z0-9_]', raw)
@@ -86,6 +86,10 @@ def scan(path, abstract_fix=None):
                     if raw.startswith(f'End {skip}.'):
                         skip = None
                     continue
+        if parts[-3:] == ('theories', 'core', 'Runtime.v') and re.match(r'^\s*Axiom no_victim\s*:', raw):
+            # Only a matching command in the exact scope can clear this finding.
+            sparing_lines.add(line)
+            raw = raw.replace('Axiom', '', 1)
         if re.search(r'\b(?:Admitted|Axiom|Axioms|Parameter|Conjecture)\b', raw):
             errors.append(f'{path}:{line}: legacy assumption filter rejection')
     def inspect(cmd):
@@ -102,6 +106,10 @@ def scan(path, abstract_fix=None):
                     errors.append(f'{path}:{cmd[i][1]}: forbidden Declare Module')
         for i, (w, line) in enumerate(cmd):
             declaration_allowed = theory_signature if namespace == 'theories' else signature
+            if (i == 0 and line in sparing_lines and stack == [('signature', 'SparingRuntime')]
+                    and words[:3] == ['Axiom', 'no_victim', ':']):
+                sparing_lines.remove(line)
+                declaration_allowed = True
             if w in {'Parameter', 'Parameters'}:
                 fields = words[i+1:words.index(':', i+1)] if ':' in words[i+1:] else []
                 listed = PARAMETERS.get(('/'.join(parts[-2:]), signatures[0]), set()) if len(signatures) == 1 and parts[-3] == 'glibc' else set()
@@ -130,6 +138,8 @@ def scan(path, abstract_fix=None):
         else:
             command.append(token)
     inspect(command)
+    for line in sorted(sparing_lines):
+        errors.append(f'{path}:{line}: legacy assumption filter rejection')
     if stack:
         errors.append(f'{path}: unclosed scopes: {stack}')
     return errors

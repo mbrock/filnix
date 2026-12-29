@@ -73,6 +73,20 @@ skip != "" { if ($0 ~ "^End " skip "\\.") skip = ""; next }
     assert not scan(p)
     p.write_text('Module Type Other.\nParameter state : Type.\nEnd Other.')
     assert scan(p)
+    obligation = 'Module Type SparingRuntime.\n  Axiom no_victim : True.\nEnd SparingRuntime.'
+    for rejected in (obligation.replace('no_victim', 'other'),
+                     obligation.replace('SparingRuntime', 'Other'),
+                     obligation.splitlines()[1],
+                     obligation.replace('no_victim', 'no_victim other'),
+                     'Module Outer.\n' + obligation + '\nEnd Outer.'):
+        p.write_text(rejected)
+        assert scan(p), rejected
+    other = p.with_name('Other.v')
+    other.write_text(obligation)
+    assert scan(other)
+    p.write_text(obligation)
+    assert not scan(p), scan(p)
+    print('PASS only the named SparingRuntime field in core/Runtime.v')
     p = Path(d) / 'glibc/hello/HelloGlibcMainLibsCalls.v'
     p.parent.mkdir(parents=True, exist_ok=True)
     for field, sig in [('ST', 'HelloLibsStrSig'), ('NM', 'HelloLibsNameSig')]:
