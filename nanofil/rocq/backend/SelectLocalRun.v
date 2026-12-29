@@ -87,7 +87,7 @@ Proof.
   cbn [at_inst lc_frame lf_fn lf_store] in P,R,Image. rewrite Plan in P. injection P as <-. rewrite Ctx in R. injection R as <-.
   unfold function_placement in Image. rewrite Plan,Ctx in Image.
   rewrite Lines. refine (initialize_checked a c _ curr (fn x) (lowered x) (context x) _ _ (call_machine c) u space base id n done
-    (bounds_at _ _ _ _ _ _ _ _ State) (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) (proj1 (body_frame _ _ _ _ _ Image)) Layout Low High Fresh _).
+    (bounds_at _ _ _ _ _ _ _ _ State) (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) (proj1 (body_frame _ _ _ _ _ Image)) Layout (conj Low Strict) High Fresh _).
   intros obj root t v count Storage Payload Shadow final Installed.
   pose proof (SelectLocalApart.writes_inside _ _ _ _ _ _ _ _ _ _ _ Layout Storage Payload Shadow) as Private.
   assert (Shape : final = set_bytes (bytes final) (set_reg S64 RAX (at_slot (call_machine c) (ls_aux obj)) u)).

@@ -10,8 +10,10 @@ From Backend Require SelectRuntime SelectLocalInit.
 Import ListNotations.
 Local Open Scope Z_scope.
 
+(** The IR must free even a zero-size local when the function returns.
+    Its base must lie inside the arena even when its payload fills no bytes. *)
 Definition installed space rc s u m x n base :=
-  fst space <= base /\ base+n <= snd space /\ base mod 16 = 0 /\
+  fst space <= base < snd space /\ base+n <= snd space /\ base mod 16 = 0 /\
   object_region base (m_regions m) = Some (mkRegion base (base+n) Stack Live) /\
   (forall i, 0 <= i < n -> exclusive m base (base+i)) /\
   exists obj root, nm_find x (cx_locals (rc_cx rc)) = Some obj /\ ls_size obj = n /\

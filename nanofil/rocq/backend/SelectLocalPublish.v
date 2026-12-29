@@ -10,7 +10,7 @@ Local Open Scope Z_scope.
 
 Lemma install space rc s u t v m x size base obj root :
   let p := ls_payload obj in let d := ls_aux obj in let pad := ls_padded obj in let n := pad / 8 in
-  fst space <= base -> base + size <= snd space -> fresh m (local_req size) base ->
+  fst space <= base < snd space -> base + size <= snd space -> fresh m (local_req size) base ->
   storage rc x = Some (obj,root) -> ls_size obj = size -> 0 <= size <= pad -> pad mod 8 = 0 ->
   d = p + pad + 8 -> (d <= root-8 \/ root <= p-pad) -> immediate_fits S64 n = true ->
   slot_ok rc s u d -> cleared s u t p n -> cleared s t v (d-8) n ->
@@ -50,7 +50,7 @@ Qed.
 Lemma initialize_checked {rt code} (a : addresses rt code) c lo l f pl rc b index s u space base x size
     (post : machine -> Prop) :
   within c s -> exit_area rc s u -> get_reg S64 RBP u = stack s - 8 ->
-  layout_ok f pl rc x size = true -> fst space <= base -> base + size <= snd space ->
+  layout_ok f pl rc x size = true -> fst space <= base < snd space -> base + size <= snd space ->
   fresh (lc_mem l) (local_req size) base ->
   (forall obj root t v, let n := ls_padded obj / 8 in
     storage rc x = Some (obj,root) -> cleared s u t (ls_payload obj) n -> cleared s t v (ls_aux obj-8) n ->
@@ -69,4 +69,31 @@ Proof.
   eapply initialize with (obj:=obj) (root:=root) (rc:=rc) (s:=s);
     [exact Bounds|exact (proj1 Found)|exact (proj2 Found)|exact BP|apply Z.div_pos; lia|exact Count|exact D|exact R|exact Slots|].
   intros t v A B. apply (Done obj root t v eq_refl A B). eapply install with (u:=u) (t:=t); eauto; lia.
+Qed.
+
+(** The compiler gives an empty local a root slot and an array length
+    of zero. Its base can be the first address of the arena, but it
+    cannot be the address just past the end. *)
+From Stdlib Require Import String.
+From Nanofil Require Import IRNotation.
+Import ListNotations.
+
+Example zero_size : let f := ir_fn{ "export" "empty"() -> (RClass L) {
+    @"start": alloca "cell" 0 => ret #0
+  } } in
+  let sy := Abi.module_symbols [IFunc f] in
+  let s := mkMachine (fun _ => 128) (fun _ => false) (fun _ => 0) (fun _ => true) in
+  let m := allocated (mkMem (fun _ => 0) [] (fun _ => Values.CNone)) (local_req 0) 16 in
+  let v := published s s 24 32 0 in
+  exists pl rc, Abi.lower_function sy f = Some pl /\
+    Amd64StaticUsesLines.allocated_context sy f pl = Some rc /\
+    installed (16,32) rc s v m (TAtom "cell") 0 16 /\
+    ~ installed (0,16) rc s v m (TAtom "cell") 0 16.
+Proof.
+  intros f sy s m v. eexists. eexists. split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|].
+  split.
+  - split; [cbn; lia|]. split; [cbn; lia|]. split; [reflexivity|]. split; [reflexivity|].
+    split; [intros; lia|]. eexists. eexists. split; [vm_compute; reflexivity|]. split; [reflexivity|].
+    split; [vm_compute; reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; intros i I; cbn in I; lia.
+  - intros [Bound _]. cbn in Bound. lia.
 Qed.
