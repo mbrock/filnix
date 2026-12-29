@@ -1,7 +1,7 @@
 (** A function pointer survives a store, a [[poll]] and a load. We
     follow the emitted instructions for one input, including both slow
-    calls. This is not a covered function: the selection proof does
-    not yet cover the store of a non-null pointer. *)
+    calls. We also check that the selection proof covers a caller
+    that compares the addresses and one that reads through a data pointer. *)
 
 From Stdlib Require Import List String ZArith Bool Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Word Amd64Memory Amd64
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditDecode Amd64AuditDecodeProof
   Amd64AuditTable Amd64File Amd64Poll Amd64Compiled Amd64AuditCompiler Amd64AuditInterface
   Amd64AuditWorld Amd64Checks Amd64Published Amd64Aux SelectHeap SelectFootprint SelectRep Gimso
-  SelectRuntime SelectFunctionArgument.
+  SelectRuntime SelectFunctionArgument SelectDriver SelectFamilies SelectClearForm.
 Import ListNotations Argument.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -181,4 +181,66 @@ Proof.
       assert (Lower : get_reg S64 RCX finish = 4096) by (vm_compute; reflexivity). now rewrite Lower.
     + split; [reflexivity|]. split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|].
       split; [intros r [<-|[<-|[<-|[<-|[<-|[]]]]]]; vm_compute; reflexivity|]. split; vm_compute; reflexivity.
+Qed.
+
+(** ## Using the pointer after collection *)
+
+(** A data pointer must still authorize a read after the program
+    loads it from a field. A function pointer needs no such permission:
+    the program can compare its address with the one it stored. *)
+Module RoundTrip.
+Import IRNotation.
+Definition through := ir_fn{ "export" "through"(P %"box", P %"v") -> (RClass L) {
+  @"entry": %"w" : A = (Check 0 8 Write 8) %"box";
+    store.ptr [%"w" + 0] <- %"v" => goto poll "read";
+  @"read": %"r" : A = (Check 0 8 Read 8) %"box";
+    %"p" : P = (RawLoadPointer 0 [AuxRead;LowerResolve;AddressRead]) %"r";
+    %"q" : A = (Check 0 8 Read 8) %"p";
+    %"x" : L = (RawLoad LdL 0) %"q" => ret %"x"
+} }.
+Definition same := ir_fn{ "export" "same"(P %"box", P %"v") -> (RClass W) {
+  @"entry": %"w" : A = (Check 0 8 Write 8) %"box";
+    store.ptr [%"w" + 0] <- %"v" => goto poll "read";
+  @"read": %"r" : A = (Check 0 8 Read 8) %"box";
+    %"p" : P = (RawLoadPointer 0 [AuxRead;LowerResolve;AddressRead]) %"r";
+    %"a" : L = Ptoi %"p"; %"b" : L = Ptoi %"v";
+    %"x" : W = (Cmp Eq L) %"a", %"b" => ret %"x"
+} }.
+End RoundTrip.
+Import RoundTrip.
+
+Definition run_ir f v m :=
+  let ge := mkGenv [IFunc f] [] (fun _ _ => None) in
+  match call_frame f [WPtr (mkPtr 64 (Obj 64)); WPtr v] with
+  | Some fr => Nat.iter 12 (fun r => match r with Semantics.Next c => Semantics.step ge c | _ => r end)
+      (Semantics.Next (mkConfig fr [] m 2))
+  | None => Stuck "entry" end.
+
+Example use_stored_pointer :
+  run_ir through (mkPtr 128 (Obj 128))
+    (store_bytes (mkMem (fun _ => 0) [obj;mkRegion 128 136 Heap Live] (fun _ => CNone)) 128 8 37) = Done (Ret (WInt 37)) /\
+  run_ir same (mkPtr 123 (Fn target)) before = Done (Ret (WInt 1)).
+Proof. vm_compute; easy. Qed.
+
+Example stores_covered f : In f [pass;through;same] ->
+  let md := [IFunc f] in validated md /\ existsb fam_variable (items md) = true /\ covered family md.
+Proof.
+  intros [<-|[<-|[<-|[]]]] md.
+  all: split; [vm_compute; reflexivity|]; split; [vm_compute; reflexivity|]; split;
+    [intros g [E|[]]; injection E as <-; reflexivity|]; split; [|vm_compute; reflexivity];
+    intros g p r bs b i [E|[]]; injection E as <-;
+    intros _ _ _ [<-|[<-|[]]] H; repeat (destruct H as [<-|H]; [exact I|]); contradiction.
+Qed.
+
+Example stores_correct w f : In f [pass;through;same] ->
+  let md := [IFunc f] in exists asm, compiles_to_amd64 md asm /\
+    memory_safe (honest w) (ready w) FileCall.owned md asm /\
+    preserves_outcomes (honest w) (ready w) (FileCall.result (function_lower w)) md asm.
+Proof.
+  intros Cases md. destruct (stores_covered f Cases) as (Valid & _ & Covered).
+  set (os := match force_pieces (module_code_allocated md) with Some pieces => pieces | None => [] end).
+  assert (Built : compiles_to_amd64 md (output_lines os)).
+  { exists os. destruct Cases as [<-|[<-|[<-|[]]]]; vm_compute; now repeat split. }
+  exists (output_lines os). split; [exact Built|].
+  split; [apply SelectFamilies.safe|apply SelectFamilies.outcomes]; assumption.
 Qed.

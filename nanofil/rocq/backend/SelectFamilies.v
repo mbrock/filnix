@@ -311,7 +311,7 @@ Definition family (md : Syntax.module) x := fam_entry x || fam_return x || fam_f
   SelectUnsigned.fam_unsigned x || SelectRestore.fam_restore x || SelectFence.fam_fence x ||
   SelectUnreachable.fam_unreachable x || fam_fused x ||
   SelectPair.fam_pair checked_edge x || SelectLoadForm.fam_load x || SelectPointerForm.fam_pointer_load x || SelectStoreForm.fam_store x ||
-  SelectClearForm.fam_clear x || SelectForwardForm.fam_forward x ||
+  SelectClearForm.fam_clear x || SelectClearForm.fam_variable x || SelectForwardForm.fam_forward x ||
   SelectPollStep.accepts x || fam_call md x || SelectGetterForm.fam_get md x || SelectAllocForm.fam_alloc x || fam_silent x.
 
 (** ## Entering the first block
@@ -2147,6 +2147,7 @@ Proof.
     + exact (SelectPointerLoad.pointer_load_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectStore.store_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectClear.clear_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
+    + exact (SelectClear.variable_run w md os a ge hs Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectForward.forward_run w md os a ge hs Valid Built Typed x c l pc u H Site Cut Machine Inv).
     + exact (polling Plain Keep (environment_base _ _ _ Env) Honest x c l pc u H Site Cut Machine Inv).
     + exact (call_run Honest x c l pc u H Site Cut Machine Inv).
