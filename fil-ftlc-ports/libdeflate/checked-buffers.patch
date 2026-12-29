@@ -1,0 +1,108 @@
+--- a/common_defs.h
++++ b/common_defs.h
+@@ -81 +81 @@
+-#  if defined(__x86_64__)
++#  if 0 /* Use the portable C paths rather than unchecked x86 intrinsics. */
+--- a/lib/utils.c
++++ b/lib/utils.c
+@@ -49 +49,2 @@
+-		ptr = (void *)ALIGN((uintptr_t)ptr + sizeof(void *), alignment);
++		uintptr_t aligned = ALIGN((uintptr_t)ptr + sizeof(void *), alignment);
++		ptr = (char *)ptr + (aligned - (uintptr_t)ptr);
+--- a/programs/prog_util.c
++++ b/programs/prog_util.c
+@@ -324,58 +324 @@
+-	if (size == 0) /* mmap isn't supported on empty files */
+-		return read_full_contents(strm);
+-
+-	if (size > SIZE_MAX) {
+-		msg("%"TS" is too large to be processed by this program",
+-		    strm->name);
+-		return -1;
+-	}
+-#ifdef _WIN32
+-	strm->mmap_token = CreateFileMapping(
+-				(HANDLE)(intptr_t)_get_osfhandle(strm->fd),
+-				NULL, PAGE_READONLY, 0, 0, NULL);
+-	if (strm->mmap_token == NULL) {
+-		DWORD err = GetLastError();
+-		if (err == ERROR_BAD_EXE_FORMAT) /* mmap unsupported */
+-			return read_full_contents(strm);
+-		msg("Unable create file mapping for %"TS": Windows error %u",
+-		    strm->name, (unsigned int)err);
+-		return -1;
+-	}
+-
+-	strm->mmap_mem = MapViewOfFile((HANDLE)strm->mmap_token,
+-				       FILE_MAP_READ, 0, 0, size);
+-	if (strm->mmap_mem == NULL) {
+-		msg("Unable to map %"TS" into memory: Windows error %u",
+-		    strm->name, (unsigned int)GetLastError());
+-		CloseHandle((HANDLE)strm->mmap_token);
+-		return -1;
+-	}
+-#else /* _WIN32 */
+-	strm->mmap_mem = mmap(NULL, size, PROT_READ, MAP_SHARED, strm->fd, 0);
+-	if (strm->mmap_mem == MAP_FAILED) {
+-		strm->mmap_mem = NULL;
+-		if (errno == ENODEV /* standard */ ||
+-		    errno == EINVAL /* macOS */) {
+-			/* mmap isn't supported on this file */
+-			return read_full_contents(strm);
+-		}
+-		if (errno == ENOMEM) {
+-			msg("%"TS" is too large to be processed by this "
+-			    "program", strm->name);
+-		} else {
+-			msg_errno("Unable to map %"TS" into memory",
+-				  strm->name);
+-		}
+-		return -1;
+-	}
+-
+-#if defined(HAVE_POSIX_MADVISE) || \
+-	/* fallback detection method for direct compilation */ \
+-	(!defined(HAVE_CONFIG_H) && defined(POSIX_MADV_SEQUENTIAL))
+-	(void)posix_madvise(strm->mmap_mem, size, POSIX_MADV_SEQUENTIAL);
+-#endif
+-	strm->mmap_token = strm; /* anything that's not NULL */
+-
+-#endif /* !_WIN32 */
+-	strm->mmap_size = size;
+-	return 0;
++	return read_full_contents(strm);
+@@ -442,11 +385 @@
+-	if (strm->mmap_token != NULL) {
+-#ifdef _WIN32
+-		UnmapViewOfFile(strm->mmap_mem);
+-		CloseHandle((HANDLE)strm->mmap_token);
+-#else
+-		munmap(strm->mmap_mem, strm->mmap_size);
+-#endif
+-		strm->mmap_token = NULL;
+-	} else {
+-		free(strm->mmap_mem);
+-	}
++	free(strm->mmap_mem);
+--- a/programs/test_util.c
++++ b/programs/test_util.c
+@@ -108,13 +108,3 @@
+-	/* Allocate buffer and guard pages. */
+-	base_addr = mmap(NULL, (nr_pages + 2) * pagesize, PROT_READ|PROT_WRITE,
+-			 MAP_PRIVATE|MAP_ANONYMOUS, -1, 0);
+-	if (base_addr == (u8 *)MAP_FAILED) {
+-		msg_errno("Unable to allocate memory (anonymous mmap)");
+-		ASSERT(0);
+-	}
+-	start = base_addr + pagesize;
+-	end = start + (nr_pages * pagesize);
+-
+-	/* Unmap the guard pages. */
+-	munmap(base_addr, pagesize);
+-	munmap(end, pagesize);
++	start = malloc(nr_pages * pagesize);
++	ASSERT(start != NULL);
++	end = start + nr_pages * pagesize;
+@@ -135 +125 @@
+-	munmap(start, end - start);
++	free(start);
