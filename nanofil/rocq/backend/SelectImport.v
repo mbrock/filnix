@@ -227,6 +227,8 @@ Section Indirect.
 Context (OutsideStep : OpenIR.effect).
 Context (w : SelectRuntime.world) (md : Syntax.module) {rt code} (a : addresses rt code) (ge : genv).
 
+(** The symbol is the link map's key for the entry in the getter's
+    object. The library may use another name for that address. *)
 Definition outside_entry addr symbol := line_at a addr = None /\ external_at a addr = Some symbol /\
   reporter_reason symbol = None /\ symbol <> "filc_optimized_access_check_fail".
 

@@ -27,7 +27,11 @@ Record addresses (rt : linkage) (code : list line) := {
     0 <= address_of pc < size_modulus S64;
   resolve : forall a pc, line_at a = Some pc <->
     (pc < List.length code)%nat /\ address_of pc = a;
+  (** The machine selects one helper at each outside address. Two
+      imports can share it if both promise the same returns and stops. *)
   external_at : Z -> option string;
+  (** The key names the entry in the model's link map. A library may
+      call the entry for memset by its private name __GI_memset. *)
   external_linked : forall a name, external_at a = Some name ->
     symbol_address rt name = Some a /\ label_pc code name = None;
   linked : forall name pc, label_pc code name = Some pc ->

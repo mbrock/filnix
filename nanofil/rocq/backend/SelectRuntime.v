@@ -878,6 +878,9 @@ Record honest (rt : Amd64Flow.linkage) : Prop := {
   linked_data : data_links w rt;
   linked_origins : origin_links w rt;
   linked_singleton : symbol_address rt "filc_free_singleton" = Some (singleton w - 16);
+  (** The link map uses the caller's name for the object that the
+      getter returns. For example, the memset getter in glibc returns
+      the object for __GI_memset. *)
   linked_functions : forall n b, function_lower w n = Some b ->
     symbol_address rt (function_object_symbol (name_text n)) = Some (b-16) /\
     forall v m, represents_memory w v m -> function_header v b;
