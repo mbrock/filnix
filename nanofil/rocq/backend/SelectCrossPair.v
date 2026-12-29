@@ -243,6 +243,8 @@ Proof.
   - exists quiet,O. apply at_entry. reflexivity.
 Qed.
 
+(** This example keeps the caller's thunk and excludes links where
+    a definition in the same unit [exports the matching signature](https://filnix.org/stream/b-2026-12-29-weak-thunk-override.html). *)
 Example pair_safe i D c pc v : linked_reachable pair shared source_id call i D c pc v ->
   let A := pair i in recognised (SelectCrossEdge.code A) pc /\ amd64_can_step (SelectCrossEdge.addr A) pc v /\
   exists ir, ir_reaches (LinkedIR.E_link lookup) (SelectCrossEdge.env A) c ir /\ forall access,

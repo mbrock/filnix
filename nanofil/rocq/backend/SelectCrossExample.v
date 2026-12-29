@@ -129,7 +129,9 @@ Qed.
 
 (** We use the same machine state on both sides of each transfer.
     The first file reaches the indirect call, the second file returns
-    to the next line, and the first file returns to its own caller. *)
+    to the next line, and the first file returns to its own caller.
+    This link keeps the caller's thunk, unlike a link where a definition
+    in the same unit [exports the matching signature](https://filnix.org/stream/b-2026-12-29-weak-thunk-override.html). *)
 Theorem two_files : validated md /\ compiles_to_amd64 md code /\ validated dst /\ compiles_to_amd64 dst listing /\
   honest shared caller_rt /\ amd64_reaches caller call 166 at_call /\
   offered shared caller_rt caller env table md call edge row [WInt 0] ArenaEntry.m 166 at_call frame /\

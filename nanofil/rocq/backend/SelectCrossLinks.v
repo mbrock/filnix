@@ -118,7 +118,9 @@ Inductive linked_reachable : Fin.t count -> footprint -> function_call -> nat ->
 (** Each file runs separately. We rely on [dispatches] to connect a
     caller's helper to the state that the callee returns. This proof
     excludes dynamic imports and leaves names that no file defines to
-    the library contract under [LinkedIR.E_link]. *)
+    the library contract under [LinkedIR.E_link].
+    The theorem covers links that keep the caller's thunk and excludes
+    links where a definition in the same unit [exports the matching signature](https://filnix.org/stream/b-2026-12-29-weak-thunk-override.html). *)
 Theorem linked_safety : (forall i, good (files i)) ->
   (forall i, needs_dynamic (program (files i)) = false) ->
   LinkedRows.environments L -> separated_code -> routing -> admitted base (files initial) first ->
