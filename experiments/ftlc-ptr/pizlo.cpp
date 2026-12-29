@@ -1265,10 +1265,6 @@ struct Pass {
                 write(emp, 8, empty_lower);
                 write(emp, 16, word(i64(flag_global | flag_readonly | flag_free)));
 
-                Inst* mp_addr = out().make(Op::GlobalAddr, Ty::I64);
-                mp_addr->imm = images.marking_global;
-                marking_ptr = read(mp_addr, 0);
-
                 usize next = f.params.size();
                 auto hidden = [&] {
                     Inst* a = out().make(Op::Arg, Ty::I64);
@@ -1339,6 +1335,12 @@ struct Pass {
                             if (la.origin == argv) la.origin = new_argv;
                     }
                 }
+
+                // __pz_init selects the collector's marking state. Reading the
+                // pointer earlier would disable every store barrier in main.
+                Inst* mp_addr = out().make(Op::GlobalAddr, Ty::I64);
+                mp_addr->imm = images.marking_global;
+                marking_ptr = read(mp_addr, 0);
 
                 if (has_frame) {
                     i64 total = num_ptr_slots + num_stack_auxes + num_setjmps;

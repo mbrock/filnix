@@ -743,6 +743,11 @@ ftlc.overrideAttrs (
       FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 30 ./parallel 4 > checksum
       grep -Fx 3994369450 checksum
 
+      # Without store barriers in main, FUGC's verifier finds unmarked objects.
+      "$out/bin/ftlc" --pizlo-object -O3 ${./barrier.c} -o barrier.o
+      "$out/bin/ftlc-ptr-link" fugc barrier.o barrier
+      FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 30 ./barrier
+
       # Verify one --pizlo-object ELF links and runs identically on small and FUGC.
       FUGC_VERIFY=1 FUGC_SCRIBBLE=1 timeout 30 ${final.passthru.boxes}/bin/boxes
       "$out/bin/ftlc" --pizlo-object -O3 ${./fugc.c} -o fugc.o
