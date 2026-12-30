@@ -130,6 +130,7 @@ struct __pz_header *__pz_gc_alloc(struct __pz_thread *t, unsigned long size) {
 unsigned long __pz_gc_ensure_aux(struct __pz_thread *t, struct __pz_header *h) {
     unsigned long cur = h->aux & PZ_ADDR_MASK;
     if (cur) return cur;
+    if (h->aux & (1UL << 48)) __builtin_trap();
     return (unsigned long)filc_object_ensure_aux_ptr_slow(t, h);
 }
 

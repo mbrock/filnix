@@ -284,7 +284,7 @@ diff --git a/src/front/parser.cpp b/src/front/parser.cpp
 index 54d8572..df339eb 100644
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -95,6 +95,88 @@ Program Parser::run() {
+@@ -95,6 +95,89 @@ Program Parser::run() {
              prog_.globals.erase(it), prog_.globals.push_back(g);
      if (diag_errors()) diag_finish();
      prog_.roots.push_back(rt(HookId::rt_exit));
@@ -357,10 +357,11 @@ index 54d8572..df339eb 100644
 +                                 "readlink", "realpath", "getcwd", "getenv", "setenv", "unsetenv", "clearenv", "pipe", "pipe2", "wait", "waitpid",
 +                                 "gmtime", "gmtime_r", "localtime", "localtime_r", "timegm", "mktime", "asctime", "setitimer", "getitimer",
 +                                 "strptime", "strftime", "localeconv", "setlocale", "nl_langinfo", "utimensat", "futimens",
-+                                 "gettimeofday", "getrusage", "getrlimit", "statfs", "cfsetospeed", "cfsetispeed", "nanosleep", "times", "execv", "execvp", "execve", "execvpe",
++                                 "gettimeofday", "getrusage", "getrlimit", "setrlimit", "statfs", "cfsetospeed", "cfsetispeed", "nanosleep", "times", "execv", "execvp", "execve", "execvpe",
 +                                 "openat", "fchmodat", "mknod", "mknodat", "chown", "lchown", "chroot", "pread", "pwrite",
 +                                 "opendir", "fdopendir", "dirfd", "readdir", "closedir", "rewinddir",
 +                                 "uname", "gethostname", "utimes", "tcgetattr", "tcsetattr", "cfgetospeed", "cfgetispeed", "ttyname", "fnmatch",
++                                 "confstr", "regcomp", "regexec", "regfree", "regerror",
 +                                 "arc4random_buf", "getentropy", "getrandom", "ctime", "sigemptyset", "sigpending", "popen", "pclose", "wcrtomb", "wctomb",
 +                                 "syscall", "sigfillset", "sigprocmask", "sigtimedwait", "strsignal", "posix_spawn", "getloadavg", "getgroups", "setgroups",
 +                                 "clock_gettime", "clock_getres", "time", "utime", "fopen", "fdopen", "fork", "setvbuf", "setbuf",

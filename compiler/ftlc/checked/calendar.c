@@ -2,12 +2,38 @@
 #include <fnmatch.h>
 #include <langinfo.h>
 #include <locale.h>
+#include <regex.h>
+#include <setjmp.h>
+#include <signal.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <time.h>
+#include <unistd.h>
 #include <wchar.h>
+
+extern void __ftlc_collect(void);
+
+struct small_copy_box {
+    char *p;
+    int val;
+};
+
+static int sub8_global_int = 7;
+static volatile int sig_hits = 0;
+static volatile int sig_do_jump = 0;
+static jmp_buf sig_jmp;
+
+static void sig_alrm_handler(int sig) {
+    (void)sig;
+    ++sig_hits;
+    if (sig_do_jump) {
+        sig_do_jump = 0;
+        longjmp(sig_jmp, 42);
+    }
+}
 
 int main(int argc, char **argv) {
     time_t t = 1709210096;
@@ -46,10 +72,116 @@ int main(int argc, char **argv) {
         char trunc[1] = {'\xe2'};
         return mblen(trunc, 3);
     }
+    case 21: {
+        regex_t re;
+        if (regcomp(&re, "a(b+)c", REG_EXTENDED)) return 0;
+        regfree(&re);
+        return regexec(&re, "abbc", 0, 0, 0);
+    }
+    case 22: {
+        regex_t re;
+        regmatch_t m[1];
+        if (regcomp(&re, "a(b+)c", REG_EXTENDED)) return 0;
+        return regexec(&re, "abbc", 2, m, 0);
+    }
+    case 23: {
+        return regcomp((regex_t *)shortbuf, "a", 0);
+    }
     }
     if (!setlocale(LC_CTYPE, "C.UTF-8") || wcrtomb(buf, 0x20ac, 0) != 3 ||
         memcmp(buf, "\xe2\x82\xac", 3) || wcrtomb(shortbuf, 'a', 0) != 1 || shortbuf[0] != 'a' ||
         fnmatch("a?c", "abc", 0) || !fnmatch("a?c", "ac", 0)) return 8;
+    // Regression: sub-8-byte memcpy from a pointer-bearing heap struct into a
+    // 4-byte global or stack variable must not attach a GC heap aux to it, and
+    // zero-length memset must preserve existing shadow slots.
+    {
+        struct small_copy_box *src = malloc(sizeof *src);
+        src->p = strdup("hello");
+        src->val = 1234;
+        int sub8_local = 0;
+        memcpy(&sub8_global_int, &src->val, sizeof(int));
+        memcpy(&sub8_local, &src->val, sizeof(int));
+        if (sub8_global_int != 1234 || sub8_local != 1234) return 15;
+        __ftlc_collect();
+        struct small_copy_box *peers[32];
+        for (int i = 0; i < 32; ++i) {
+            peers[i] = malloc(sizeof *peers[i]);
+            peers[i]->p = strdup("world");
+            peers[i]->val = i;
+        }
+        sub8_global_int = 99;
+        sub8_local = 88;
+        for (int i = 0; i < 32; ++i) {
+            if (strcmp(peers[i]->p, "world") != 0) return 16;
+            free(peers[i]->p);
+            free(peers[i]);
+        }
+        memset(src, 0, 0);
+        if (strcmp(src->p, "hello") != 0) return 17;
+        free(src->p);
+        free(src);
+    }
+    // GNU getcwd(NULL, 0) and getcwd(NULL, 1) (ERANGE), plus confstr(_CS_PATH).
+    {
+        char *cwd = getcwd(0, 0);
+        if (!cwd || cwd[0] != '/') return 18;
+        free(cwd);
+        errno = 0;
+        if (getcwd(0, 1) != 0 || errno != ERANGE) return 19;
+        char cpath[128];
+        size_t csz = confstr(_CS_PATH, cpath, sizeof cpath);
+        if (csz < 2 || cpath[0] == '\0') return 20;
+    }
+    // Long double formatting (%Lf, %Lg, %Le, %La).
+    {
+        long double ld = 3.25L;
+        char fbuf[64];
+        snprintf(fbuf, sizeof fbuf, "%.2Lf %.2Lg %.1Le", ld, ld, ld);
+        if (strcmp(fbuf, "3.25 3.2 3.2e+00") != 0) return 21;
+        snprintf(fbuf, sizeof fbuf, "%La", ld);
+        if (strstr(fbuf, "0x") == 0) return 22;
+    }
+    // POSIX regex wrappers.
+    {
+        regex_t re;
+        regmatch_t m[3];
+        if (regcomp(&re, "a(b+)c", REG_EXTENDED) != 0 || re.re_nsub != 1) return 23;
+        if (regexec(&re, "xxabbbcyy", 3, m, 0) != 0 ||
+            m[0].rm_so != 2 || m[0].rm_eo != 7 ||
+            m[1].rm_so != 3 || m[1].rm_eo != 6 ||
+            m[2].rm_so != -1 || m[2].rm_eo != -1) return 24;
+        if (regexec(&re, "zzzz", 3, m, 0) != REG_NOMATCH) return 25;
+        char ebuf[64];
+        if (regerror(REG_NOMATCH, &re, ebuf, sizeof ebuf) < 2 || ebuf[0] == '\0') return 26;
+        regfree(&re);
+    }
+    // Deferred signal delivery in a tight pure-C loop, including longjmp out
+    // of a signal handler followed by a second delivered signal.
+    {
+        if (signal(SIGALRM, sig_alrm_handler) == SIG_ERR) return 27;
+        struct itimerval it = {{0, 0}, {0, 10000}};
+        sig_hits = 0;
+        sig_do_jump = 0;
+        if (setitimer(ITIMER_REAL, &it, 0) != 0) return 28;
+        volatile unsigned long spins = 0;
+        while (!sig_hits) ++spins;
+        if (sig_hits != 1) return 29;
+
+        sig_do_jump = 1;
+        int jrc = setjmp(sig_jmp);
+        if (jrc == 0) {
+            if (setitimer(ITIMER_REAL, &it, 0) != 0) return 30;
+            while (1) ++spins;
+        }
+        if (jrc != 42 || sig_hits != 2) return 31;
+        // Verify signal delivery still works after longjmp out of a handler.
+        sigset_t empty;
+        sigemptyset(&empty);
+        sigprocmask(SIG_SETMASK, &empty, 0);
+        if (setitimer(ITIMER_REAL, &it, 0) != 0) return 32;
+        while (sig_hits < 3) ++spins;
+        signal(SIGALRM, SIG_DFL);
+    }
     wchar_t single = 0;
     if (wctomb(0, 0) != 0 || wctomb(buf, 0x20ac) != 3 || memcmp(buf, "\xe2\x82\xac", 3) ||
         wctomb(shortbuf, 'b') != 1 || shortbuf[0] != 'b' ||

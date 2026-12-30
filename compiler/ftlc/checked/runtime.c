@@ -283,6 +283,7 @@ __attribute__((noinline)) unsigned long __pz_gc_ensure_aux(struct __pz_thread *t
     (void)t;
     unsigned long cur = h->aux & PZ_ADDR_MASK;
     if (cur) return cur;
+    if (h->aux & PZ_FLAG_GLOBAL) __builtin_trap();
     unsigned long size = (unsigned long)h->upper - (unsigned long)(h + 1);
     unsigned long words = (size + 7) / 8;
     void *aux = calloc(words ? words : 1, 8);
@@ -1646,6 +1647,21 @@ int chmod(const char *, unsigned);
 long readlink(const char *, char *, unsigned long);
 char *getcwd(char *, unsigned long);
 char *realpath(const char *, char *);
+unsigned long confstr(int, char *, unsigned long);
+typedef int __pz_regoff_t;
+typedef struct { __pz_regoff_t rm_so; __pz_regoff_t rm_eo; } __pz_regmatch_t;
+typedef struct {
+    void *__prog;
+    unsigned long __allocated, __used, __syntax;
+    char *__fastmap;
+    unsigned char *__translate;
+    unsigned long re_nsub;
+    int __cflags, __pad;
+} __pz_regex_t;
+int regcomp(__pz_regex_t *, const char *, int);
+int regexec(const __pz_regex_t *, const char *, unsigned long, __pz_regmatch_t *, int);
+void regfree(__pz_regex_t *);
+unsigned long regerror(int, const __pz_regex_t *, char *, unsigned long);
 int fstatat(int, const char *, struct stat *, int);
 int faccessat(int, const char *, int, int);
 int unlinkat(int, const char *, int);
@@ -1905,13 +1921,148 @@ long __pz_os_readlink(const char *path, char *buf, unsigned long n, void *pd, vo
 }
 
 char *__pz_os_getcwd(char *buf, unsigned long n, void *d, void **result) {
-    __pz_output(d, buf, n);
     char tmp[4096];
     *result = 0;
+    if (!buf && !d) {
+        if (!getcwd(tmp, sizeof tmp)) return 0;
+        unsigned long len = strlen(tmp) + 1;
+        if (n && len > n) { errno = 34; return 0; }
+        unsigned long alloc_n = n ? n : len;
+        struct __pz_header *h = __pz_gc_alloc(__pz_thread_get(), alloc_n);
+        if (!h) { errno = 12; return 0; }
+        memcpy(h + 1, tmp, len);
+        *result = h + 1;
+        return (char *)(h + 1);
+    }
+    __pz_output(d, buf, n);
     if (!getcwd(tmp, n < sizeof tmp ? n : sizeof tmp)) return 0;
     __pz_commit(d, buf, tmp, strlen(tmp) + 1);
     *result = d;
     return buf;
+}
+
+unsigned long __pz_os_confstr(int name, char *buf, unsigned long n, void *d) {
+    if (n) __pz_output(d, buf, n);
+    char tmp[4096];
+    unsigned long len = confstr(name, tmp, sizeof tmp);
+    if (len && n) {
+        unsigned long copy = n < len ? n - 1 : len - 1;
+        if (copy >= sizeof tmp) copy = sizeof tmp - 1;
+        tmp[copy] = 0;
+        __pz_commit(d, buf, tmp, copy + 1);
+    }
+    return len;
+}
+
+struct __pz_regex {
+    struct __pz_regex *next;
+    unsigned long id;
+    __pz_regex_t re;
+};
+static struct __pz_regex *__pz_regexes;
+static unsigned long __pz_regex_seq;
+
+static struct __pz_regex **__pz_find_regex(unsigned long id) {
+    if (!id) __builtin_trap();
+    struct __pz_regex **link = &__pz_regexes;
+    while (*link && (*link)->id != id) link = &(*link)->next;
+    if (!*link) __builtin_trap();
+    return link;
+}
+
+int __pz_os_regcomp(__pz_regex_t *re, const char *pat, int cf, void *rd, void *pd) {
+    __pz_output(rd, re, sizeof *re);
+    char *s = __pz_text(pd, pat);
+    struct __pz_regex *rec = calloc(1, sizeof *rec);
+    if (!rec) { free(s); return 12; }
+    int rc = regcomp(&rec->re, s, cf);
+    free(s);
+    if (rc) { free(rec); return rc; }
+    __pz_hold(1);
+    unsigned long id = ++__pz_regex_seq;
+    if (!id) id = ++__pz_regex_seq;
+    rec->id = id;
+    rec->next = __pz_regexes;
+    __pz_regexes = rec;
+    __pz_hold(0);
+    __pz_regex_t out = {0};
+    out.__syntax = id;
+    out.re_nsub = rec->re.re_nsub;
+    out.__cflags = rec->re.__cflags;
+    __pz_commit(rd, re, &out, sizeof out);
+    return 0;
+}
+
+int __pz_os_regexec(const __pz_regex_t *re, const char *s, unsigned long nm,
+                    __pz_regmatch_t *m, int ef, void *rd, void *sd, void *md) {
+    __pz_regex_t copy;
+    __pz_input(rd, re, &copy, sizeof copy);
+    char *str = __pz_text(sd, s);
+    unsigned long slen = strlen(str);
+    __pz_regmatch_t *tmp = 0;
+    if (ef & 4) {
+        if (!m || !md) __builtin_trap();
+        __pz_regmatch_t range;
+        __pz_input(md, m, &range, sizeof range);
+        if (range.rm_so < 0 || range.rm_eo < range.rm_so || (unsigned long)range.rm_eo > slen) {
+            free(str);
+            return 1;
+        }
+        unsigned long alloc_nm = nm ? nm : 1;
+        if (alloc_nm > 0x7fffffffffffUL / sizeof *tmp) __builtin_trap();
+        if (nm) __pz_output(md, m, nm * sizeof *tmp);
+        tmp = malloc(alloc_nm * sizeof *tmp);
+        if (!tmp) { free(str); return 12; }
+        tmp[0] = range;
+    } else if (nm && (m || md)) {
+        if (nm > 0x7fffffffffffUL / sizeof *tmp) __builtin_trap();
+        __pz_output(md, m, nm * sizeof *tmp);
+        tmp = malloc(nm * sizeof *tmp);
+        if (!tmp) { free(str); return 12; }
+    }
+    __pz_hold(1);
+    struct __pz_regex *rec = *__pz_find_regex(copy.__syntax);
+    int cflags = rec->re.__cflags;
+    int rc = regexec(&rec->re, str, nm, tmp, ef);
+    __pz_hold(0);
+    if (!rc && tmp && nm && !(cflags & 8)) __pz_commit(md, m, tmp, nm * sizeof *tmp);
+    free(tmp);
+    free(str);
+    return rc;
+}
+
+void __pz_os_regfree(__pz_regex_t *re, void *rd) {
+    __pz_regex_t copy;
+    __pz_input(rd, re, &copy, sizeof copy);
+    __pz_output(rd, re, sizeof *re);
+    if (!copy.__syntax) return;
+    __pz_hold(1);
+    struct __pz_regex **link = __pz_find_regex(copy.__syntax);
+    struct __pz_regex *rec = *link;
+    *link = rec->next;
+    regfree(&rec->re);
+    free(rec);
+    __pz_hold(0);
+    __pz_regex_t zeroed = {0};
+    __pz_commit(rd, re, &zeroed, sizeof zeroed);
+}
+
+unsigned long __pz_os_regerror(int e, const __pz_regex_t *re, char *buf, unsigned long n,
+                               void *rd, void *bd) {
+    if (re || rd) {
+        __pz_regex_t copy;
+        __pz_input(rd, re, &copy, sizeof copy);
+    }
+    if (n) __pz_output(bd, buf, n);
+    char tmp[256];
+    unsigned long len = regerror(e, 0, tmp, sizeof tmp);
+    if (n) {
+        unsigned long copy = n < len ? n - 1 : len - 1;
+        if (copy >= sizeof tmp) copy = sizeof tmp - 1;
+        tmp[copy] = 0;
+        __pz_commit(bd, buf, tmp, copy + 1);
+    }
+    return len;
 }
 
 char *__pz_os_realpath(const char *path, char *buf, void *pd, void *d, void **result) {
@@ -2154,9 +2305,16 @@ int __pz_os_statfs(const char *path, struct statfs *out, void *pd, void *d) {
 
 int __pz_os_getrlimit(int resource, struct rlimit *out, void *d) {
     struct rlimit tmp;
+    __pz_output(d, out, sizeof tmp);
     int status = getrlimit(resource, &tmp);
     if (!status) __pz_commit(d, out, &tmp, sizeof tmp);
     return status;
+}
+
+int __pz_os_setrlimit(int resource, const struct rlimit *in, void *d) {
+    struct rlimit tmp;
+    __pz_input(d, in, &tmp, sizeof tmp);
+    return setrlimit(resource, &tmp);
 }
 
 int __pz_os_getrusage(int who, struct rusage *out, void *d) {
@@ -3134,7 +3292,11 @@ unsigned long __pz_os_strftime(char *out, unsigned long n, const char *fmt, cons
 // A native handler can interrupt the collector or a shadow store. It only
 // records a number. Checked callbacks run with ordinary roots and dispatch.
 static volatile int __pz_pending[65];
-static void __pz_note(int sig) { __pz_pending[sig] = 1; }
+volatile int __pz_pending_any;
+static void __pz_note(int sig) {
+    __pz_pending[sig] = 1;
+    __atomic_store_n(&__pz_pending_any, 1, __ATOMIC_RELEASE);
+}
 
 static int __pz_install(int sig, int kind, int restart, unsigned long mask) {
     // Only defer notification signals. In particular, never return from a
@@ -3215,8 +3377,17 @@ int __pz_os_sigemptyset(sigset_t *set, void *d) {
 }
 
 static int __pz_take(void) {
+    __atomic_store_n(&__pz_pending_any, 0, __ATOMIC_SEQ_CST);
     for (int i = 1; i <= 64; ++i) {
-        if (__pz_pending[i] && __atomic_exchange_n(&__pz_pending[i], 0, __ATOMIC_RELAXED)) return i;
+        if (__pz_pending[i] && __atomic_exchange_n(&__pz_pending[i], 0, __ATOMIC_ACQUIRE)) {
+            for (int j = i + 1; j <= 64; ++j) {
+                if (__pz_pending[j]) {
+                    __atomic_store_n(&__pz_pending_any, 1, __ATOMIC_RELEASE);
+                    break;
+                }
+            }
+            return i;
+        }
     }
     return 0;
 }
@@ -3225,11 +3396,9 @@ static struct {
     __sighandler_t handlers[65];
     unsigned long masks[65];
     int flags[65];
-    int busy;
 } __pz_signals;
 
-static void __pz_checked_deliver(void) {
-    if (__atomic_exchange_n(&__pz_signals.busy, 1, __ATOMIC_ACQUIRE)) return;
+void __pz_checked_deliver(void) {
     int saved = errno, sig;
     while ((sig = __pz_take())) {
         __sighandler_t h = __pz_signals.handlers[sig];
@@ -3242,7 +3411,6 @@ static void __pz_checked_deliver(void) {
         }
     }
     errno = saved;
-    __atomic_store_n(&__pz_signals.busy, 0, __ATOMIC_RELEASE);
 }
 
 int __pz_checked_poll(struct pollfd *fds, unsigned long n, int timeout) {
@@ -4153,6 +4321,8 @@ static int __pz_checked_decimal(const char **p) {
     return (int)n;
 }
 
+void __ftl_x87_put_fmt(const char *, int, int, int, int);
+
 static void __pz_checked_render(const char *fmt, va_list ap) {
     while (*fmt) {
         if (*fmt != '%') { __ftl_put_char(*fmt++); continue; }
@@ -4177,13 +4347,16 @@ static void __pz_checked_render(const char *fmt, va_list ap) {
             prec = *fmt == '*' ? (++fmt, va_arg(ap, int)) : __pz_checked_decimal(&fmt);
             if (prec < 0) prec = -1;
         }
-        int bytes = 4;
+        int bytes = 4, bigL = 0;
         if (*fmt == 'h') {
             ++fmt;
             bytes = *fmt == 'h' ? (++fmt, 1) : 2;
         } else if (*fmt == 'l' || *fmt == 'z' || *fmt == 't' || *fmt == 'j') {
             if (*fmt++ == 'l' && *fmt == 'l') ++fmt;
             bytes = 8;
+        } else if (*fmt == 'L') {
+            ++fmt;
+            bigL = 1;
         }
         int c = *fmt++;
         if (c == 's' && bytes == 4) __pz_checked_text(va_arg(ap, char *), width, flags, prec);
@@ -4202,6 +4375,9 @@ static void __pz_checked_render(const char *fmt, va_list ap) {
             if (bytes == 4) v = (unsigned int)v;
             int radix = c == 'x' ? 32 : c == 'X' ? 96 : c == 'o' ? 128 : 0;
             __ftl_put_fmt_int((long)v, width, (flags & ~12) | 16 | radix, prec);
+        } else if (bigL && (c == 'a' || c == 'A' || (c && __pz_checked_strchr("fFeEgG", c)))) {
+            long double v = va_arg(ap, long double);
+            __ftl_x87_put_fmt((const char *)&v, width, flags, prec, c);
         } else if (c == 'a' || c == 'A') {
             __ftl_put_fmt_hexf(va_arg(ap, double), width, flags, prec, c == 'A');
         } else if (c && __pz_checked_strchr("fFeEgG", c)) {

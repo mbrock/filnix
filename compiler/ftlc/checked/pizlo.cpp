@@ -96,7 +96,7 @@ static bool required_alloc(StringView name) {
 }
 
 static bool collecting_os(StringView name) {
-    return name == "fork" || name == "localtime" || name == "localtime_r" ||
+    return name == "fork" || name == "getcwd" || name == "localtime" || name == "localtime_r" ||
            name == "gmtime" || name == "gmtime_r" || name == "mktime" ||
            name == "timegm" || name == "strptime";
 }
@@ -162,6 +162,8 @@ struct Images {
     bool threaded = false;
     bool boxes = false;
     bool environment = false;
+    i32 pending_global = -1;
+    Function* sig_deliver = nullptr;
     UnorderedMap<String, Function*> helpers;
     UnorderedSet<Function*> collects;
     UnorderedMap<Function*, UnorderedSet<Inst*>> borrows;
@@ -905,9 +907,24 @@ struct Pass {
             Inst* s0 = fill ? zero : get_cap(src);
             Inst* dest_slots0 = bin(Op::And, read(d0, hdr_aux), word(i64(addr_mask)));
             Inst* src_slots0 = fill ? zero : bin(Op::And, read(s0, hdr_aux), word(i64(addr_mask)));
+            Inst* need_copy = out().cmp(Op::Ne, dest_slots0, zero);
+            if (!fill) {
+                // Only allocate a destination shadow when the copy spans at least
+                // one whole 8-byte-aligned word at matching source alignment.
+                // Shorter copies can target sub-8-byte globals/allocas that have
+                // no collector root slot and can never hold a pointer.
+                Inst* end0 = bin(Op::Add, to, n);
+                Inst* aligned_to = bin(Op::And, out().offset(to, 7), word(-8));
+                Inst* can_xfer = both(
+                    out().cmp(Op::Ne, src_slots0, zero),
+                    both(out().cmp(Op::Eq, bin(Op::And, bin(Op::Xor, to, from), word(7)), zero),
+                         out().cmp(Op::Ule, out().offset(aligned_to, 8), end0)));
+                need_copy = out().make(Op::Or, Ty::I32, {need_copy, can_xfer});
+            }
+            need_copy = both(out().cmp(Op::Ne, n, zero), need_copy);
             Block* copy = f.new_block();
             Block* done = f.new_block();
-            out().branch(out().cmp(Op::Ne, bin(Op::Or, src_slots0, dest_slots0), zero), copy, done);
+            out().branch(need_copy, copy, done);
             b = copy;
             Inst *d_cur = d0, *s_cur = s0, *dest_slots = dest_slots0, *src_slots = src_slots0;
             if (!fill) {
@@ -986,7 +1003,7 @@ struct Pass {
         if (g->name == "realloc") return true;
         if (images.slots && (g->name == "memcpy" || g->name == "memmove")) return true;
         if (exports_cursor(i)) return true;
-        if (collecting_os(g->name) && g->name != "fork") return true;
+        if (collecting_os(g->name) && g->name != "fork" && g->name != "getcwd") return true;
         return false;
     }
 
@@ -1149,7 +1166,7 @@ struct Pass {
                 g->name == "__ftl_ld_add" || g->name == "__ftl_ld_sub" || g->name == "__ftl_ld_mul" ||
                 g->name == "__ftl_ld_neg" || g->name == "__ftl_ld_to_i64" || g->name == "__ftl_ld_to_u64" ||
                 g->name == "__ftl_ld_div" || g->name == "__ftl_ld_cmp" || g->name == "__ftl_ld_cmps" ||
-                g->name == "__ftl_ld_to_f64" || g->name == "__ftl_put_fmt_ld" || g->name == "nexttoward" ||
+                g->name == "__ftl_ld_to_f64" || g->name == "__ftl_put_fmt_ld" || g->name == "__ftl_x87_put_fmt" || g->name == "nexttoward" ||
                 g->name == "__ftl_u128_from" || g->name == "__ftl_u128_mul" ||
                 g->name == "__ftl_u128_shl" || g->name == "__ftl_u128_lshr" || g->name == "__ftl_u128_ashr" ||
                 g->name == "__ftl_u128_add" || g->name == "__ftl_u128_sub" || g->name == "__ftl_u128_neg" ||
@@ -1165,7 +1182,7 @@ struct Pass {
                 for (usize k = 0; k < i->ops.size(); ++k) {
                     if (i->ops[k]->ty != g->params[k]) fatal("--pizlo-stack: invalid 128-bit argument");
                     if (g->params[k] != Ty::Ptr) continue;
-                    bool store = !k && i->ty == Ty::None && g->name != "__ftl_put_fmt_ld";
+                    bool store = !k && i->ty == Ty::None && g->name != "__ftl_put_fmt_ld" && g->name != "__ftl_x87_put_fmt";
                     Inst* off = check(i->ops[k], word(16), store);
                     if (images.slots && store) clear_slots(i->ops[k], off, 16);
                 }
@@ -1244,7 +1261,7 @@ struct Pass {
                         if (arg->ty == Ty::Ptr) {
                             Inst* ac = get_cap(arg);
                             // Keep tm output buffer rooted across __pz_gc_ensure_aux in __pz_export_tm.
-                            if (os_collects && g->name != "fork" && k + 1 == n && !used0)
+                            if (os_collects && g->name != "fork" && g->name != "getcwd" && k + 1 == n && !used0)
                                 slot_addr(arg, ac, scratch0, used0);
                             add_operand(i, ac);
                         }
@@ -1701,19 +1718,45 @@ struct Pass {
             if (is_loop_header[k] && frame) {
                 Inst* st = out().load(Ty::I8, Ty::I8, out().offset(thread, 8));
                 Inst* st32 = out().make(Op::ZExt, Ty::I32, {st});
-                Inst* masked = out().make(Op::And, Ty::I32, {st32, out().constant(Ty::I32, 14)});
-                if (images.threaded) masked = out().make(Op::Or, Ty::I32, {masked, out().load(Ty::I32, Ty::I32, gate_ptr)});
+                Inst* gc_need = out().make(Op::And, Ty::I32, {st32, out().constant(Ty::I32, 14)});
+                if (images.threaded) gc_need = out().make(Op::Or, Ty::I32, {gc_need, out().load(Ty::I32, Ty::I32, gate_ptr)});
+                Inst* masked = gc_need;
+                Inst* sig_addr = nullptr;
+                if (images.sig_deliver && images.pending_global >= 0 && &f != images.sig_deliver) {
+                    sig_addr = out().make(Op::GlobalAddr, Ty::I64);
+                    sig_addr->imm = images.pending_global;
+                    masked = out().make(Op::Or, Ty::I32, {masked, out().load(Ty::I32, Ty::I32, sig_addr)});
+                }
                 Inst* need = out().cmp(Op::Ne, masked, out().constant(Ty::I32, 0));
                 Block* slow = f.new_block();
                 slow->cold = true;
                 Block* cont = f.new_block();
                 out().branch(need, slow, cont);
                 b = slow;
-                Inst* orig = out().make(Op::GlobalAddr, Ty::I64);
-                orig->imm = origin_gid;
-                out().make(Op::Call, Ty::None, {thread, orig})
-                    ->callee = images.helper(images.threaded ? "__pz_fugc_poll" : "__pz_gc_poll");
-                out().branch(nullptr, cont);
+                if (sig_addr) {
+                    Block* do_gc = f.new_block();
+                    Block* check_sig = f.new_block();
+                    Block* do_sig = f.new_block();
+                    out().branch(out().cmp(Op::Ne, gc_need, out().constant(Ty::I32, 0)), do_gc, check_sig);
+                    b = do_gc;
+                    Inst* orig = out().make(Op::GlobalAddr, Ty::I64);
+                    orig->imm = origin_gid;
+                    out().make(Op::Call, Ty::None, {thread, orig})
+                        ->callee = images.helper(images.threaded ? "__pz_fugc_poll" : "__pz_gc_poll");
+                    out().branch(nullptr, check_sig);
+                    b = check_sig;
+                    Inst* sig_flag = out().load(Ty::I32, Ty::I32, sig_addr);
+                    out().branch(out().cmp(Op::Ne, sig_flag, out().constant(Ty::I32, 0)), do_sig, cont);
+                    b = do_sig;
+                    out().make(Op::Call, Ty::None, {thread, out().offset(depth, 1)})->callee = images.sig_deliver;
+                    out().branch(nullptr, cont);
+                } else {
+                    Inst* orig = out().make(Op::GlobalAddr, Ty::I64);
+                    orig->imm = origin_gid;
+                    out().make(Op::Call, Ty::None, {thread, orig})
+                        ->callee = images.helper(images.threaded ? "__pz_fugc_poll" : "__pz_gc_poll");
+                    out().branch(nullptr, cont);
+                }
                 b = cont;
                 on_safepoint();
             }
@@ -1831,6 +1874,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
         else if (m.globals[i].name == "__pz_gate_ptr") images.gate_global = i32(i);
         else if (m.globals[i].name == "__pz_stack_lo") images.stack_lo_global = i32(i);
         else if (m.globals[i].name == "__pz_stack_size") images.stack_size_global = i32(i);
+        else if (m.globals[i].name == "__pz_pending_any") images.pending_global = i32(i);
     }
     Vec<int> cxx_slots;
     for (auto& g : m.globals) cxx_slots.push_back(Pizlo::Images::cxx_tls(g));
@@ -1838,6 +1882,8 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
         fatal("--pizlo-stack: missing runtime state globals");
     for (Function* f : m.funcs)
         if (f->is_runtime && !f->user_body && f->name.starts_with("__pz_")) images.helpers[f->name] = f;
+    if (auto it = images.helpers.find("__pz_checked_deliver"); it != images.helpers.end())
+        images.sig_deliver = it->second;
     images.threaded = images.helpers.contains("__pz_checked_worker");
     m.shared_memory = images.threaded;
     if (images.threaded && !object_mode) fatal("pthread_create requires --pizlo-object and ftlc-ptr-link fugc");

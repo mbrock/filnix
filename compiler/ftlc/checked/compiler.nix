@@ -511,7 +511,8 @@ ftlc.overrideAttrs (
                 closed-handle short-read short-write missing-mode unterminated-vector bad-element bad-env
               TZ=UTC mode=--pizlo-stress checked ${./calendar.c} short-time short-tm zone-write zone-end \
                 bad-zone short-format locale-write locale-end short-stamp short-sleep short-clock bad-locale short-ctime \
-                short-encoding unterminated-name short-wctomb short-mbtowc-src short-mbtowc-dst short-mblen
+                short-encoding unterminated-name short-wctomb short-mbtowc-src short-mbtowc-dst short-mblen \
+                regex-use-after-free regex-short-match regex-short-buf
               mode=--pizlo-stress checked ${./streams.c} partial-element read-past product-overflow \
                 read-only bad-stream null-stream sprintf-overrun snprintf-overrun terminator \
                 unterminated-path unterminated-mode bad-fgets inflated-capacity string-past stat-short stat-readonly \

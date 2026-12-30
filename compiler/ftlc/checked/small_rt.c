@@ -184,6 +184,7 @@ unsigned long __pz_gc_ensure_aux(struct __pz_thread *t, struct __pz_header *h) {
     (void)t;
     unsigned long cur = h->aux & PZ_ADDR_MASK;
     if (cur) return cur;
+    if (h->aux & PZ_FLAG_GLOBAL) __builtin_trap();
     unsigned long size = (unsigned long)h->upper - (unsigned long)(h + 1);
     unsigned long words = (size + 7) / 8;
     void *aux = calloc(words ? words : 1, 8);
