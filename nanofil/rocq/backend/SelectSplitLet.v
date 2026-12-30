@@ -25,7 +25,7 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt} (a : addresses rt (output_lines os)) (ge : genv) (route : routing a).
 Let lo := layout_of md.
 Let cut := cuts os md.
-Let run := run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut (rep os md (inv_by w md os a ge allow_locals route)).
+Let run m := run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut (region_post m (rep os md (inv_by w md os a ge allow_locals route))).
 
 Lemma run_split_let accept : validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some os ->
@@ -44,8 +44,8 @@ Lemma run_split_let accept : validated md -> plain_module md -> no_dropped_reads
       inst_step ge (frame_of lo (lc_frame l)) m i = Some (IContinue (put d (WInt y) (view pm st)) locals m) /\
       forall pc, let last := (pc + List.length lines)%nat in placed_at (output_lines os) pc lines ->
         (forall j, (pc < j < last)%nat -> cut j = false) ->
-        (forall v, delivered u RAX y v -> run c (cut last) l last v) -> run c false l pc u) ->
-  linked_family_by w md os a ge allow_locals route (result:=result) (let_family accept).
+        (forall v, delivered u RAX y v -> run m c (cut last) l last v) -> run m c false l pc u) ->
+  linked_preserving_by w md os a ge allow_locals route (result:=result) (let_family accept).
 Proof.
   intros V Plain Keep Built Typed Form Local.
   assert (Sites : let_sites_by (allow_locals:=allow_locals) w md os a ge route accept typed_use).
@@ -79,9 +79,9 @@ Proof.
     by (intro s; exact (preserve_body _ _ s _ _ _ (conj Bytes (conj Map Other)))).
   assert (Finish : forall next t, lreachable ge lo cur next ->
     (after_let f locals cs b rest j m fuel None next /\ active md entry next t) ->
-    private_step ge lo entry cur u next t -> run c (cut (S mid)) next (S mid) t).
+    private_step ge lo entry cur u next t -> run m c (cut (S mid)) next (S mid) t).
   { intros next t Reach [Next Active] [Effect Flow]. destruct (Exit None next _ Reach Next eq_refl) as [[Cut' Begin] [Site' Frame]].
-    unfold run,cut. rewrite Cut'. apply local_leaf. split; [exact Site'|]. destruct Inv as [Ready Outside Origin Path Replay Back _ Roots Program Locals Bank].
+    unfold run,cut. rewrite Cut'. apply local_leaf. split; [now rewrite (proj1 Effect)|]. split; [exact Site'|]. destruct Inv as [Ready Outside Origin Path Replay Back _ Roots Program Locals Bank].
     constructor; try assumption.
     - destruct Path as (ticks & init & first & Neg & Start & Path). exists ticks,init,first.
       split; [exact Neg|]. split; [exact Start|eapply SelectLiveness.append_core; eassumption].

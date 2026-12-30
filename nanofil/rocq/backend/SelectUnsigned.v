@@ -156,7 +156,7 @@ Theorem run_unsigned_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family_by w md os a ge allow_locals route (result:=result) fam_unsigned.
+  linked_preserving_by w md os a ge allow_locals route (result:=result) fam_unsigned.
 Proof.
   intros V Plain Keep Built Labels Typed. apply (run_split_let w md os a ge route _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.
@@ -191,7 +191,7 @@ Proof.
       { eapply trace_move; [exact Load|]. split; [split; [reflexivity|split; [reflexivity|]]|].
         - intros r Obs Ne. now rewrite get_set_reg_other by assumption.
         - rewrite get_set_reg_same by easy. apply input_range. }
-      pose proof (straight (result:=result) a c ge (layout_of md) l route (cuts os md) (rep os md (inv_by w md os a ge allow_locals route))
+      pose proof (straight (result:=result) a c ge (layout_of md) l route (cuts os md) (region_post m (rep os md (inv_by w md os a ge allow_locals route)))
         _ _ _ _ Start ltac:(intros; apply Open; lia) (load_stays route rc arg L "a") Pre) as Head.
       fold first in Head. rewrite Open in Head by lia.
       replace false with (match rload rc arg L "a" with [] => cuts os md pc | _ => false end)
@@ -200,7 +200,7 @@ Proof.
       fold mid. intros t Lane. rewrite Open by lia.
       assert (Size : last = (mid + List.length (from_xmm (floating p) "xmm0" "a"))%nat)
         by (destruct p; cbn; lia).
-      rewrite Size in End. pose proof (straight (result:=result) a c ge (layout_of md) l route (cuts os md) (rep os md (inv_by w md os a ge allow_locals route))
+      rewrite Size in End. pose proof (straight (result:=result) a c ge (layout_of md) l route (cuts os md) (region_post m (rep os md (inv_by w md os a ge allow_locals route)))
         _ _ _ _ Stop ltac:(intros; apply Open; lia) ltac:(destruct p; (apply ins_stays; [discriminate|intros line []])) (extract_trace a c _ _ _ _ _ _ Lane) End) as Done.
       destruct p; exact Done.
 Qed.
@@ -209,7 +209,7 @@ Theorem run_unsigned {result : FileCall.exit_contract} {OutsideStep : OpenIR.eff
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge allow_locals hs (result:=result) fam_unsigned.
+  linked_preserving w md os a ge allow_locals hs (result:=result) fam_unsigned.
 Proof. exact (run_unsigned_by w md os a ge (FileRun a hs)). Qed.
 
 Import IRNotation.

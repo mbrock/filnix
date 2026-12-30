@@ -54,7 +54,7 @@ Theorem getter_run_by {result : FileCall.exit_contract} (mode : routing a) : Sel
   forall x l pc u, fam_get md x = true -> site os md x l pc -> cuts os md pc = true -> reaches mode c pc u ->
     inv_by w md os a ge allow_locals mode c l pc u ->
     run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
-      (rep os md (inv_by w md os a ge allow_locals mode)) c false l pc u.
+      (region_post (lc_mem l) (rep os md (inv_by w md os a ge allow_locals mode))) c false l pc u.
 Proof.
   intros Honest Valid Built Labels Environment Weak Imports Origins LocalRoute c Cross x l pc u Ok Site Cut Machine Inv.
   destruct (getter_shape _ _ Ok) as (ord & eb & off & idx & n & d & remote & Act & Test & Dest & Source).
@@ -111,7 +111,7 @@ Proof.
     destruct Roots as (K & ro & arrays & Heap & Exclude & [Live _] & Wait & Scanned & Free). destruct (Origins x X) as (loc & Symbol & Size).
     rewrite Lines in Placed.
     set (curr := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
-    set (rel := rep os md (inv_by w md os a ge allow_locals mode)).
+    set (rel := region_post m (rep os md (inv_by w md os a ge allow_locals mode))).
     refine (getter_setup_by a ge mode rel c (start os x) u w md K ro arrays entry curr (lowered x) (context x) loc
       (get_operand remote n) d Ready Plan Ctx Check Active Map Live Wait Heap
       Symbol Size Machine Placed (Interior (S (start os x)) ltac:(lia)) (Interior (S (S (start os x))) ltac:(lia)) _).
@@ -177,7 +177,7 @@ Proof.
       t v more more ro' arr dest base _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready Frame Plan Ctx Live' Wait' Lock State M Private (fun _ H => H) (fun _ _ _ _ H => H)
       Retained Root Update (or_intror (conj (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ _ _ _ Active Locals
         ltac:(discriminate) Plan Ctx ltac:(intros e Safe _ _; apply KeepWords; destruct Safe; constructor; assumption)) Words)) Prior) as [Frame' Resident].
-    rewrite End,Cut'. apply as_tree,SelectRun.leaf. split; [now apply Site'|]. constructor; try assumption.
+    rewrite End,Cut'. apply as_tree,SelectRun.leaf. split; [reflexivity|]. split; [now apply Site'|]. constructor; try assumption.
     + exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Local).
     + unfold backed. rewrite M. exact Mapped.
     + apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
@@ -217,7 +217,7 @@ Theorem getter_run (hs : nat -> nat -> havoc) {result : FileCall.exit_contract} 
   (forall n, value_only_import md n \/ SelectRuntime.outside_name md n -> copies_global md n -> forall base,
     SelectRuntime.function_lower w n = Some base -> lookup n (ge_globals ge) = Some (mkPtr base (Fn n))) ->
   (forall x, In x (items md) -> exists loc, symbol_address rt (origin_label (cx_name (rc_cx (context x))) "c") = Some loc /\
-    0 <= loc < size_modulus S64) -> run_family w md os a ge allow_locals hs (result:=result) (fam_get md).
+    0 <= loc < size_modulus S64) -> preserving w md os a ge allow_locals hs (result:=result) (fam_get md).
 Proof.
   intros H V B U E W I O x c l pc u.
   refine (getter_run_by (FileRun a hs) H V B U E W I O _ c _ x l pc u).

@@ -61,11 +61,12 @@ Theorem getter_row c borrowed : built A -> image_linked files locate units reloc
     SelectFamilies.row (OutsideStep:=LinkedIR.E_link L) w md os a ge borrowed mode (fun d => d = c) (fam_get md).
 Proof.
   intros (Valid & _ & (pieces & Produced & Listing & Unique) & Env) Linked Links Entry Ready Weak Visible Resolve
-    os a mode Built Code Policy x d l pc u -> _.
+    os a mode Built Code Policy x d l pc u -> _ Ok Site Cut Machine Inv.
   rewrite Code in Unique.
+  apply (SelectInv.forget_regions mode).
   refine (getter_run_by w md os a ge mode (proj1 Entry) Valid Built Unique Env Weak
     _
-    (fun y Y => SelectFamilies.origin_address md os a Built y "c" Y (or_introl eq_refl)) _ c _ x l pc u).
+    (fun y Y => SelectFamilies.origin_address md os a Built y "c" Y (or_introl eq_refl)) _ c _ x l pc u Ok Site Cut Machine Inv).
   - intros n [Value|Outside].
     + intros _ b. exact (proj2 (proj2 Weak) n b Value).
     + exact (function_lookup files locate units relocate V L i D c Links Entry n Outside).

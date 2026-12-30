@@ -47,7 +47,7 @@ Lemma read_local_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effe
   (forall i, (pc < i < finish)%nat -> cuts os md i = false) -> ordinary_cut os md finish ->
   (forall out, exists y, site os md y (cursor f out locals cs b rest j m fuel) finish) ->
   run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
-    (rep os md (inv_by w md os a ge allow_locals mode)) c false l pc v.
+    (region_post m (rep os md (inv_by w md os a ge allow_locals mode))) c false l pc v.
 Proof.
   intros f rc pl lo pm raw check ins l before p h reads lines finish Plan Ctx Origins At Pm Home Image Same PAddr HAddr Access Aux Own Priv Data Pass
     Lead Gap Skip Run Ghost Word Exact Q Start End Member Lookup Layout Storage Framed Test Params Neg Active
@@ -116,7 +116,7 @@ Proof.
       destruct (pair_frame w md os a c s f st st out locals cs b ins rest j m fuel u v' K K ro arrays dest _ _ _ _ Valid At Origins Scanned Ready Active Plan Ctx Current Wait Free State M Local
         (fun _ H => H) (fun _ _ _ _ H => H) Heap Root Update (or_intror (conj (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ u _ _ Active Live ltac:(discriminate) Plan Ctx ltac:(intros ? ? ? ?; reflexivity)) Words)) Prior)
         as [Frame New].
-      rewrite Boundary. apply local_leaf. split; [apply Site|]. constructor; try assumption.
+      rewrite Boundary. apply local_leaf. split; [reflexivity|]. split; [apply Site|]. constructor; try assumption.
       * destruct Path as (ticks & init & first & Negative & BeginPath & Reach). exists ticks,init,first.
         split; [exact Negative|]. split; [exact BeginPath|eapply SelectLiveness.append_core; [exact Reach|exact (local_run _ _ _ _ _ More)]].
       * exact (replay_local _ _ _ _ _ _ _ Program Ready Replay More).

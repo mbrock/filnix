@@ -57,7 +57,7 @@ Hypothesis goto_local : forall f st locals cs b xs t m fuel, prepared_insts xs =
 
 Theorem run_goto_phi_by {result : FileCall.exit_contract} : validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   unique_labels (output_lines os) = true -> force_pieces (module_code_allocated md) = Some os ->
-  linked_family_by w md os a ge allow_locals route (result:=result) fam_goto_phi.
+  linked_preserving_by w md os a ge allow_locals route (result:=result) fam_goto_phi.
 Proof.
   intros Valid Plain Reads Env Unique Built Origins x c l pc u Ok Site Cut Machine Inv. pose proof Site as (X & _ & Listed & _).
   unfold fam_goto_phi in Ok. destruct (action x) as [| | |n eb|] eqn:Act; try discriminate.
@@ -96,7 +96,7 @@ Proof.
   pose proof (local_run _ _ _ _ _ Strip) as Steps.
   destruct (SelectForwardKeep.follow_body w md ge c first out K ro v Valid Plain Reads Env Ready Reached Strip Active)
     as (Final & Last).
-  exists out. split; [eapply rt_trans; eassumption|]. rewrite Boundary. apply local_leaf. split; [now apply Next|].
+  exists out. split; [eapply rt_trans; eassumption|]. rewrite Boundary. apply local_leaf. split; [reflexivity|]. split; [now apply Next|].
   constructor; try assumption.
   - exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_one _ _ _ _ _ _ Program Ready AtReplay One eq_refl) Strip).
   - apply running; [|exists s0;destruct Frame;now constructor|exact StartItem].

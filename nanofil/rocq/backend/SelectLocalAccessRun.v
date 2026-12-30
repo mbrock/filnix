@@ -67,7 +67,7 @@ Qed.
 Theorem run_local_access_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routing a) :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family_by w md os a ge allow_locals mode (result:=result) fam_local_access.
+  linked_preserving_by w md os a ge allow_locals mode (result:=result) fam_local_access.
 Proof.
   intros Built Labels Typed Origins x c l pc u Ok Site Cut Machine Inv.
   destruct (local_site _ _ _ Built Ok) as (ord & eb & k & idx & id & off & n & r & al & ac & obj & size & Act & Scalar & Empty & Original & Member & Found & Params & Pass & Limit & Fits).
@@ -146,7 +146,7 @@ Proof.
       * unfold readable. rewrite Address. split; [left; intros; apply Owned|now split].
       * intros I. apply Inside. lia.
       * intros next final More [_ [out ->]] State Effect (Eff & results & Steps & Preserved & Flow).
-        destruct Boundary as [Boundary Begin]. rewrite Boundary. apply local_leaf. split; [now apply Next|].
+        destruct Boundary as [Boundary Begin]. rewrite Boundary. apply local_leaf. split; [reflexivity|]. split; [now apply Next|].
         constructor; try assumption.
         -- destruct Path as (ticks & init & first & Negative & BeginPath & Reach). exists ticks,init,first.
            split; [exact Negative|]. split; [exact BeginPath|eapply SelectLiveness.append_core; eassumption].

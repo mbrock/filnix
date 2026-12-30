@@ -42,7 +42,7 @@ Lemma store_local_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.eff
   (forall i, (pc < i < finish)%nat -> cuts os md i = false) -> ordinary_cut os md finish ->
   (forall mem, exists y, site os md y (cursor f last locals cs b rest j mem fuel) finish) ->
   run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
-    (rep os md (inv_by w md os a ge allow_locals mode)) c false l pc v.
+    (region_post m (rep os md (inv_by w md os a ge allow_locals mode))) c false l pc v.
 Proof.
   intros lo pm l before p lines finish Plan Ctx Origins MemberF Pm Width Class Operand Body Same Address Access Grant Size Pass
     Skip Path Ghost Typed ProofWord Exact Start End Member Lookup Layout Storage Installed Low High Neg Active
@@ -62,8 +62,8 @@ Proof.
   assert (Stop : match lines with [] => cuts os md pc | _ => false end = false) by (unfold lines; destruct (rraw_store _ _ _); congruence).
   pose proof (SelectStoreResult.store_stays mode rc width d z Width) as Local.
   rewrite <- Stop. refine (segment_local mode c ge lo
-    (cuts os md) (rep os md (inv_by w md os a ge allow_locals mode)) exit finish l _ _ _ l v Local (rt_refl _ _ _) Here eq_refl Inside _).
-  { intros dst l' t i _ [-> [-> Result]] Target. cbn [destination] in Target. subst i. split; [exact Boundary|]. split; [apply Site|exact Result]. }
+    (cuts os md) (region_post m (rep os md (inv_by w md os a ge allow_locals mode))) exit finish l _ _ _ l v Local (rt_refl _ _ _) Here eq_refl Inside _).
+  { intros dst l' t i _ [-> [-> Result]] Target. cbn [destination] in Target. subst i. split; [exact Boundary|]. split; [reflexivity|]. split; [apply Site|exact Result]. }
   refine (trace_fragment a c lo l ge pc _ v _ exit Nonempty Trace _).
   intros t (mid & data & [B [M Reg]] & -> & Bits). exists next. split; [exact (local_run _ _ _ _ _ Full)|].
   split; [reflexivity|]. split; [reflexivity|]. destruct Same as (Bytes & Map & Other). rewrite Bytes in B. rewrite Map in M.

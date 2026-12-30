@@ -124,7 +124,7 @@ Theorem run_restore_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.e
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family_by w md os a ge allow_locals route (result:=result) fam_restore.
+  linked_preserving_by w md os a ge allow_locals route (result:=result) fam_restore.
 Proof.
   intros V Plain Keep Built Labels Typed. apply (run_split_let w md os a ge route _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.
@@ -151,7 +151,7 @@ Proof.
     + unfold l,i. unfold pm in Value. destruct p; cbn -[value_x view lo_place op_res sse_integer wrap] in Value |- *;
         rewrite Value; reflexivity.
     + intros pc last Here Open End. set (site := local_label (rc_cx rc) b (decimal idx)).
-      refine (split_run a c ge (layout_of md) l route (cuts os md) (rep os md (inv_by w md os a ge allow_locals route)) pc u
+      refine (split_run a c ge (layout_of md) l route (cuts os md) (region_post m (rep os md (inv_by w md os a ge allow_locals route))) pc u
         (compare_code rc p arg) "jb" (site "small") (adjust_code p) (truncate_float (floating p) L) (site "converted")
         CondB (compared u p x) _ Labels Here Open Nonempty ltac:(destruct p; discriminate) ltac:(discriminate)
         ltac:(discriminate) _ _ _
@@ -170,7 +170,7 @@ Theorem run_restore {result : FileCall.exit_contract} {OutsideStep : OpenIR.effe
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge allow_locals hs (result:=result) fam_restore.
+  linked_preserving w md os a ge allow_locals hs (result:=result) fam_restore.
 Proof. exact (run_restore_by w md os a ge (FileRun a hs)). Qed.
 
 Import IRNotation.

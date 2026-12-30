@@ -27,7 +27,7 @@ Context {OutsideStep : OpenIR.effect}.
 Context (w : world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (mode : routing a).
 Let lo := layout_of md.
-Let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) (rep os md (inv_by w md os a ge allow_locals mode)).
+Let run m := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) (region_post m (rep os md (inv_by w md os a ge allow_locals mode))).
 
 (** The compiler can break a cycle of [[phi]] moves by saving a
     register. Neither that save nor a move can call another file. *)
@@ -69,7 +69,7 @@ Theorem poll_run_by x c s u pc p tag dst st locals cs point m fuel :
   In x (items md) -> listing os (index x) f pl rc -> accepts_edge x p dst tag = true ->
   (forall j d, slot (rc_cx rc) KThread = Some d ->
     label_pc (output_lines os) (block_label (rc_cx rc) dst) = Some j ->
-    interval_by (result:=result) os md a ge mode rc p tag dst j c (rep os md (inv_by w md os a ge allow_locals mode)) pc) ->
+    interval_by (result:=result) os md a ge mode rc p tag dst j c (region_post m (rep os md (inv_by w md os a ge allow_locals mode))) pc) ->
   (forall which, In which ["c";"n"] -> exists addr,
     symbol_address rt (origin_label (cx_name (rc_cx rc)) which) = Some addr /\ 0 <= addr < size_modulus S64) ->
   fuel < 0 -> (local_objects f = [] -> locals = []) -> (forall b, point <> Enter b None) ->
@@ -78,7 +78,7 @@ Theorem poll_run_by x c s u pc p tag dst st locals cs point m fuel :
   reached md ge c curr -> LocatedReplay.replay md ge c curr -> reaches mode c pc u ->
   backed c u -> active_frame w md os a c s curr u ->
   resident w md c curr u -> SelectLocalState.live w md c curr u -> pending_locals curr = [] ->
-  SelectLocalJump.clear f dst -> run c false curr pc u.
+  SelectLocalJump.clear f dst -> run m c false curr pc u.
 Proof.
   intros f rc pl curr Reserved Program Honest Built Unique X Listed Check Window Origins Neg Locals Point Jump Ready Outside Origin Path Replay Machine Map State Roots.
   intros LocalState Pending Clear. pose proof Program as (Valid & Plain & Reads & Env).
@@ -104,7 +104,7 @@ Proof.
   enough (Suffix : forall t y, reaches mode c test y -> backed c y -> active_frame w md os a c s (exec t) y ->
     SelectLocalState.live w md c (exec t) y ->
     resident w md c (exec t) y -> (forall v t', t' = t \/ t' = after_poll t v -> lstep ge lo entry (exec t')) ->
-    run c false curr test y).
+    run m c false curr test y).
   { destruct (redge_moves rc p (To dst) tag) eqn:Moves in Prefix.
     2: { rewrite <- Moves in Prefix.
       destruct (SelectEdgeState.edge_trace w md os rt a ge c s x st locals cs p dst m fuel target u point _
@@ -157,7 +157,7 @@ Proof.
   pose proof (collect_map w md os rt a c s (exec t) y arg K ro arrays pl rc "n" loc Valid Ready
     (SelectRuntime.linked_origins _ _ Honest) Map Member Plan Ctx Framed State Kept Scanned
     (proj2 (argument_top _ _ _ _)) eq_refl eq_refl ltac:(now left) ltac:(rewrite Name in Normal; exact Normal)) as [Rows Trace].
-  refine (poll_edge_by a mode ge lo (cuts os md) (rep os md (inv_by w md os a ge allow_locals mode)) result c curr (exec t) w md
+  refine (poll_edge_by a mode ge lo (cuts os md) (region_post m (rep os md (inv_by w md os a ge allow_locals mode))) result c curr (exec t) w md
     test pm rc p tag d y loc origin s ls t small ro arrays eq_refl Ready Honest
     (ex_intro _ os (conj Built (conj eq_refl Unique))) Outside Machine Code ltac:(intros; apply Inside; unfold test in *; lia) Local Slot Fit Disp Safe Access Word Range Byte
     Chain (body_homes _ _ _ _ _ Body) (body_frame _ _ _ _ _ Body) Retained Map (fun _ => conj Normal (conj Catch Slow)) _).
@@ -184,7 +184,7 @@ Proof.
   exists first. split; [eapply rt_trans; [exact Goto|now apply rt_step]|].
   assert (Control : frame_ready out).
   { split; [reflexivity|]. split; [exact Locals|]. split; [change (fuel-1 < 0); lia|intros; discriminate]. }
-  eapply Tail; [exact Steps|]. rewrite Boundary. apply local_leaf. split; [now apply Next|]. constructor; try assumption.
+  eapply Tail; [exact Steps|]. rewrite Boundary. apply local_leaf. split; [reflexivity|]. split; [now apply Next|]. constructor; try assumption.
   - pose proof (replay_local _ _ _ _ _ _ _ Program Ready Replay Jump) as Entry.
     exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_one _ _ _ _ _ _ Program Ready Entry Step eq_refl) Strip).
   - apply running; [exact Control|now exists s|exact StartItem].

@@ -41,6 +41,7 @@ Lemma file_branch x l pc u : fam_branch x = true -> site os md x l pc -> cuts os
 Proof.
   intros Kind Site Cut Reach Inv h. destruct (files_good source_id) as (V & [P [R _]] & (_ & _ & _ & Unique) & Env).
   assert (Base : program_environment md ge) by exact (environment_base _ _ _ Env).
+  apply (forget_regions (FileRun caller (fun _ _ => h))).
   refine (branch_run (OutsideStep:=E) shared md os caller ge (fun _ _ => h) false eq_refl Unique _ V P R Base
     (proj1 first_call) x call l pc u Kind Site Cut Reach Inv).
   intros f m Ok (fuel & init & first & Neg & Start & Path).

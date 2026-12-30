@@ -45,7 +45,7 @@ Lemma write_local_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.eff
   (forall i, (pc < i < finish)%nat -> cuts os md i = false) -> ordinary_cut os md finish ->
   (forall mem, exists y, site os md y (cursor f last locals cs b rest j mem fuel) finish) ->
   run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
-    (rep os md (inv_by w md os a ge allow_locals mode)) c false l pc v.
+    (region_post m (rep os md (inv_by w md os a ge allow_locals mode))) c false l pc v.
 Proof.
   intros f rc pl lo pm l raw before p h lines finish Plan Ctx Origins At Pm Home Body Same Shadow PAddr HAddr Access Aux Own Priv Pass
     Skip Run Ghost Typed Word Exact Start End Member Lookup Layout Storage Installed Low High Align Neg Active
@@ -86,8 +86,8 @@ Proof.
     - exact (SelectAccessSetup.word_load_stays a mode _ _ _ _ B t).
     - apply ordinary_here. discriminate. }
   rewrite <- Stop. refine (segment_local mode c ge lo
-    (cuts os md) (rep os md (inv_by w md os a ge allow_locals mode)) exit finish l _ _ _ l v Local (rt_refl _ _ _) Here eq_refl Inside _).
-  { intros dst l' t i _ [-> [-> Result]] Target. cbn [destination] in Target. subst i. split; [exact Boundary|]. split; [apply Site|exact Result]. }
+    (cuts os md) (region_post m (rep os md (inv_by w md os a ge allow_locals mode))) exit finish l _ _ _ l v Local (rt_refl _ _ _) Here eq_refl Inside _).
+  { intros dst l' t i _ [-> [-> Result]] Target. cbn [destination] in Target. subst i. split; [exact Boundary|]. split; [reflexivity|]. split; [apply Site|exact Result]. }
   refine (trace_fragment a c lo l ge pc _ v _ exit Nonempty Trace _).
   intros t <-. exists next. split; [exact (local_run _ _ _ _ _ Full)|]. split; [reflexivity|]. split; [reflexivity|].
   set (stored := pair_stored v p h addr lw). set (data := set_bytes (write_at S64 (bytes u) p value) u).
