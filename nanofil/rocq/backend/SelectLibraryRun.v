@@ -185,7 +185,7 @@ Proof.
     assert (Kind : fn_ret (call_function inner) = result_type rc dest).
     { change (fn_ret (callee b) = result_type rc dest). rewrite Ret. unfold res. destruct dest as [[x|]|x]; reflexivity. }
     assert (RBX : get_reg S64 RBX v' = tls base) by (exact (eq_trans (Regs HRbx ltac:(simpl; auto)) BX)).
-    refine (SelectLibrarySpan.receive (result:=result) (rebind w D) md os a hs c ge rel l after v' exit p rc dest adapter srcs
+    refine (SelectLibrarySpan.receive (OutsideStep:=OutsideStep) (result:=result) (rebind w D) md os a (SelectRouting.FileRun a hs) c ge rel l after v' exit p rc dest adapter srcs
       inner K' m' ro' o k Result Copies Unique Exit Return (initial_cc _ _ _ Ready) Back' RBX ThreadMid Kind ClearBit Payload _).
     intros y BY MY BPY RegY Words Root.
     assert (Control : frame_ready l) by (split; [reflexivity|]; split; [exact Names|]; split; [exact Neg|intros; discriminate]).

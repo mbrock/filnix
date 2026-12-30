@@ -371,7 +371,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   History Ledger ExitHistory ThroughExit Lift ReturnCut Dispatch \
   DirectInventory DirectEntry StackWindow StackObstruction \
   DirectReturn DirectCall DirectPolicy DirectFrame DirectHistory DirectMachine DirectManifest \
-  LibraryMixed LibraryOffer LibraryReceipt LibraryRegistered LibraryCut LibraryFree LibrarySegment LibraryTransmit \
+  LibraryMixed LibraryOffer LibraryGeneric LibraryReceipt LibraryRegistered LibraryCut LibraryFree LibrarySegment LibraryTransmit \
+  LibraryPacket LibraryBuffer \
   DirectGetter DirectSelect DirectCheck DirectPrefix DirectResources LibraryChoice LibraryEmpty LibrarySafety \
   DirectSafety DirectNarrow DirectGrants DirectBuild DirectControl DirectPoll StackPair LibraryPolarity LibraryNested
 

@@ -1942,12 +1942,15 @@ DirectMachine.v
 DirectManifest.v
 LibraryMixed.v
 LibraryOffer.v
+LibraryGeneric.v
 LibraryReceipt.v
 LibraryRegistered.v
 LibraryCut.v
 LibraryFree.v
 LibrarySegment.v
 LibraryTransmit.v
+LibraryPacket.v
+LibraryBuffer.v
 DirectGetter.v
 DirectSelect.v
 DirectCheck.v

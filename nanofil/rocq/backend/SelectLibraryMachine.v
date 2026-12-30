@@ -107,6 +107,42 @@ Qed.
 (** The library needs to know which arguments the caller sent. We
     check the byte count and both arrays, then show what the library
     would see if the processor pushed the return address. *)
+Theorem packet_trace pc entry alloc rc parent before e R packet xs zs n base v (accept : machine -> Prop) :
+  let sp := stack entry in let bottom := sp-24-alloc in
+  let last := (pc + List.length (SelectNamedSend.lines packet))%nat in
+  SelectRuntime.ready w md c -> function_lower w n = Some base -> (last < List.length code)%nat ->
+  guarded w s entry bottom (lc_mem l) n zs v -> backed c entry ->
+  8 + 8*Z.of_nat (List.length zs) <= alloc <= stack_slack ->
+  8 <= bottom -> limit s - stack_slack <= bottom-8 -> sp+8 <= stack s ->
+  packed rc parent before e R packet xs zs -> (List.length packet <= 32)%nat ->
+  (forall u, let mid := push_address u (address_of a last) in
+    stack u = bottom -> represents_memory w u (lc_mem l) -> get_reg S64 RSI u = base ->
+    get_reg S64 RDX u = 8 * Z.of_nat (List.length packet) -> tls u = tls s ->
+    sent c entry alloc R packet xs (address_of a last) mid -> accept u) ->
+  trace a c lo l (SelectThunkPacket.setup packet) v accept.
+Proof.
+  intros sp bottom last Ready Pin Resume Guard Back Fit Low Floor Top Pack Count Reply.
+  pose proof Guard as (Saved & SP & M & Bytes & BX & Reg & Hist & (b & Row & Obj) & Words).
+  rewrite Pin in Row. injection Row as <-.
+  pose proof (proj1 Saved) as BP. fold sp in BP. assert (Map : backed c v) by (unfold backed; now rewrite M).
+  assert (All : saved c v 0 0 zs).
+  { intros i z N. specialize (Words i z N). assert (I : (i < List.length zs)%nat) by (apply nth_error_Some; congruence).
+    unfold cell. rewrite Z.add_0_l. cbn zeta. repeat split; fold s; try lia. apply (SelectTrace.stack_word _ _ _ _ _ Ready Map); fold s; lia. }
+  assert (Object : cell c v 0 (-1) base).
+  { unfold cell. replace (get_reg S64 RBP v - 32 - 8 * -1) with (get_reg S64 RBP v - 24) by lia.
+    cbn zeta. repeat split; fold s; try lia. apply (SelectTrace.stack_word _ _ _ _ _ Ready Map); fold s; lia. }
+  rewrite <- (app_nil_r (SelectThunkPacket.setup packet)). eapply trace_app.
+  { exact (SelectThunkPacket.setup_run a c lo l (initial_cc _ _ _ Ready) _ _ _ _ _ _ _ _ v base Pack Count Map BX All Object). }
+  intros u [Prep Packet]. pose proof Prep as (Mu & TLS & Base & Size & Same & G).
+  assert (SU : stack u = bottom) by (unfold stack; rewrite G by (simpl; auto); exact SP).
+  assert (History : represents_memory w u (lc_mem l)).
+  { refine (proj1 (private_stable _ _ _ Ready v u _ Hist _)). intros p Away. split; [apply Same; tauto|now rewrite Mu]. }
+  apply (Reply u SU History Base Size TLS). eapply SelectNamedSend.pushed; try eassumption; try lia.
+  apply wrap_small. now apply address_word.
+Qed.
+
+(** In one file the processor always calls the runtime here. The image
+    proof checks the destination after the packet trace instead. *)
 Theorem send pc entry alloc rc parent before e R args packet xs zs n base dest logical v (accept : machine -> Prop) :
   let sp := stack entry in let bottom := sp-24-alloc in
   let last := (pc + List.length (SelectNamedSend.lines args))%nat in
@@ -127,25 +163,13 @@ Theorem send pc entry alloc rc parent before e R args packet xs zs n base dest l
   fragment result a c ge lo (fun d next t => d = None /\ next = l /\ accept t) (SelectNamedSend.lines args) pc l v.
 Proof.
   intros sp bottom last H Ready Pin [Max Read] Addr Resume Guard Back Fit Low Floor Top Lines Pack Count Reply.
-  unfold last in *. rewrite <- Lines in Resume,Reply |- *.
-  pose proof Guard as (Saved & SP & M & Bytes & BX & Reg & Hist & (b & Row & Obj) & Words).
-  rewrite Pin in Row. injection Row as <-.
-  pose proof (proj1 Saved) as BP. fold sp in BP. assert (Map : backed c v) by (unfold backed; now rewrite M).
-  assert (All : saved c v 0 0 zs).
-  { intros i z N. specialize (Words i z N). assert (I : (i < List.length zs)%nat) by (apply nth_error_Some; congruence).
-    unfold cell. rewrite Z.add_0_l. cbn zeta. repeat split; fold s; try lia. apply (SelectTrace.stack_word _ _ _ _ _ Ready Map); fold s; lia. }
-  assert (Object : cell c v 0 (-1) base).
-  { unfold cell. replace (get_reg S64 RBP v - 32 - 8 * -1) with (get_reg S64 RBP v - 24) by lia.
-    cbn zeta. repeat split; fold s; try lia. apply (SelectTrace.stack_word _ _ _ _ _ Ready Map); fold s; lia. }
-  unfold SelectNamedSend.lines. eapply prefix_trace.
-  { exact (SelectThunkPacket.setup_run a c lo l (initial_cc _ _ _ Ready) _ _ _ _ _ _ _ _ v base Pack Count Map BX All Object). }
-  intros u [Prep Packet]. pose proof Prep as (Mu & TLS & Base & Size & Same & G).
-  assert (SU : stack u = bottom) by (unfold stack; rewrite G by (simpl; auto); exact SP).
-  assert (History : represents_memory w u (lc_mem l)).
-  { refine (proj1 (private_stable _ _ _ Ready v u _ Hist _)). intros p Away. split; [apply Same; tauto|now rewrite Mu]. }
-  destruct (Read _ _ History) as (_ & _ & Access & Word).
-  eapply outside with (logical:=logical); [exact H|exact Pin|exact Base|exact Max|exact Access|rewrite Word; exact Addr|lia|lia|].
-  apply (Reply u SU History Base Size TLS). eapply SelectNamedSend.pushed; try eassumption; try lia.
-  apply wrap_small. now apply address_word.
+  unfold last in *. rewrite <- Lines in Resume,Reply |- *. unfold SelectNamedSend.lines.
+  eapply prefix_trace with (mid:=fun u => fragment result a c ge lo
+    (fun d next t => d = None /\ next = l /\ accept t) [generic_line] (pc + List.length (SelectThunkPacket.setup packet))%nat l u).
+  - refine (packet_trace pc entry alloc rc parent before e R packet xs zs n base v _ Ready Pin Resume Guard Back Fit Low Floor Top Pack Count _).
+    intros u mid SU History Base Size TLS Sent. destruct (Read _ _ History) as (_ & _ & Access & Word).
+    eapply outside with (logical:=logical); [exact H|exact Pin|exact Base|exact Max|exact Access|rewrite Word; exact Addr|lia|lia|].
+    exact (Reply u SU History Base Size TLS Sent).
+  - auto.
 Qed.
 End Thunk.

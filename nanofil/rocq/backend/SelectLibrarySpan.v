@@ -150,8 +150,8 @@ Qed.
 (** A pointer uses two registers on return. We prove that the lower
     in RCX still names the object that the library returned. *)
 Theorem receive {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md os {rt}
-    (a : addresses rt (output_lines os)) hs c ge rep l pc v exit (label : string) rc d res srcs inner K m ro o k :
-  let cut := cuts os md in let run := @segment OutsideStep FileCall.owned result rt (output_lines os) a hs ge (layout_of md) cut rep c in
+    (a : addresses rt (output_lines os)) (mode : SelectRouting.routing a) c ge rep l pc v exit (label : string) rc d res srcs inner K m ro o k :
+  let cut := cuts os md in let run := SelectRouting.run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) cut rep c in
   Abi.adapter_return (SelectResult.result_type rc d) = Some res -> channel_offsets (ar_copies res) = Some srcs ->
   unique_labels (output_lines os) = true -> label_pc (output_lines os) (label ++ ".out") = Some exit ->
   straight md os pc (returning_at label (SelectResult.result_binding rc d) res srcs) ->
@@ -168,7 +168,7 @@ Proof.
   intros cut run Res Off Unique Exit [Here Inside] Space Back BX TLS Kind
     Clear (body & Size & x & low & cap & [Data Shadow] & Root & Raw & Value) Done.
   rewrite TLS in Data,Shadow.
-  refine (thunk_result a (SelectRouting.FileRun a hs) c ge (layout_of md) cut rep l pc v (label ++ ".out")%string (label ++ ".retok")%string
+  refine (thunk_result a mode c ge (layout_of md) cut rep l pc v (label ++ ".out")%string (label ++ ".retok")%string
     (label ++ ".exc")%string exit rc d res srcs x low Res Off Unique Here Inside Space Back BX Exit Clear Size Data Shadow _).
   intros t Bytes Map BP Regs Zero Words.
   assert (Home : home_lower w K m ro t low cap).
