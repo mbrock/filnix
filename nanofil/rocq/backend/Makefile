@@ -337,6 +337,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   OverrideReplay OverrideSites OverrideLinks OverrideOuter OverrideRows OverrideSupply OverrideEntries \
   OverrideBranch OverrideArgument OverrideRequest OverrideDelivery OverrideFrame OverrideOutside OverridePair \
   ImageLibrary ImageLibraryLines ImageLibraryRow \
+  ImageRedirectPacket ImageRedirectReturn ImageRedirectCall ImageRedirectSetup ImageRedirect \
   PacketImage PacketHeap PacketRuntime PacketPlacement PacketSpace PacketLinks PacketFirst PacketFacts PacketStates \
   PacketScan PacketEntry PacketAsk PacketTrace PacketIR PacketSeed PacketEnter PacketFrame PacketHeld PacketResident \
   PacketBody PacketSurvive PacketDelivery PacketReturn PacketReplay PacketInputs PacketAccounts PacketPost PacketRestore \
