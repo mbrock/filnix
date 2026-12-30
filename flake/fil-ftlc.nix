@@ -15,6 +15,8 @@ mkPkgsFilc {
   crossOverlays = [
     (final: prev: {
       ftlc = final.stdenv.cc.cc;
+      # FTLC supplies its own libc, so glibc's iconv.h has no implementation.
+      libiconv = final.libiconvReal;
       # The GC and static-module patches target CPython 3.14, not the
       # Fil-C port's 3.12. Use the patched interpreter for its scope too.
       python3 = prev.python314;
@@ -26,6 +28,20 @@ mkPkgsFilc {
       # runtimeShell needs the same configure probes and pointer fixes.
       bashNonInteractive = final.bash.override { interactive = false; };
     })
+    # Nixpkgs passes the target's -static to native GCC too. These packages
+    # build generators with GCC, whose libc has no static archive. FTLC
+    # already links target archives statically without this flag.
+    (
+      final: prev:
+      prev.lib.genAttrs [ "gmp" "busybox" "toybox" "libcap" "libpsl" ] (
+        name:
+        prev.${name}.overrideAttrs (old: {
+          env = old.env // {
+            NIX_CFLAGS_LINK = prev.lib.removeSuffix " -static" old.env.NIX_CFLAGS_LINK;
+          };
+        })
+      )
+    )
     (import ../ftlc-ports "common.nix")
     (import ../ftlc-ports "checked.nix")
   ]
