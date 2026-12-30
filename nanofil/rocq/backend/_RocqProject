@@ -1936,6 +1936,8 @@ ReturnCut.v
 Dispatch.v
 DirectReturn.v
 DirectCall.v
+DirectProvider.v
+DirectProviderExample.v
 DirectPolicy.v
 DirectFrame.v
 DirectInventory.v
@@ -1943,6 +1945,7 @@ DirectEntry.v
 StackWindow.v
 StackObstruction.v
 DirectHistory.v
+DirectVisit.v
 DirectMachine.v
 DirectManifest.v
 LibraryMixed.v

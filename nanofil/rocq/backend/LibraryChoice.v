@@ -82,8 +82,7 @@ Proof.
     unfold LibrarySegment.row,named. cbn [site_name]. rewrite term_eqb_refl. exact Row.
 Qed.
 
-Let provide := DirectGetter.library files V i.
-Definition checks s os :=
+Definition checks_with provide s os :=
   let t := fun f => s f && no_local_objects f in
   ((DirectFrame.flat md s && SelectScope.all_on (family_with true false) md s &&
     SelectScope.all_on (DirectSelect.selected_by enabled provide os) md s) ||
@@ -91,17 +90,19 @@ Definition checks s os :=
     SelectScope.closed_calls md t && ImageLocalBindings.checked md (code A) t &&
     SelectScope.all_on (family_with true false) md t && SelectScope.all_on (DirectSelect.mixed_by enabled provide os) md t)) &&
   SelectScope.all_on (fun prog x => negb (fam_outside prog x) || check x) md s.
-Theorem start s os p : (forall j, built (files j)) -> image_linked files locate units relocate ->
+Definition checks := checks_with (DirectGetter.library files V i).
+Theorem start provide s os p : DirectGetter.supply files locate relocate V i D c provide ->
+  (forall j, built (files j)) -> image_linked files locate units relocate ->
   DirectManifest.providers_ok raw units V providers = true -> ge_free ge = free_res -> PacketRoot.stack_space w c -> grants s ->
   services_at files locate V i -> LinkedRows.environments L ->
-  force_pieces (Regs.module_code_allocated md) = Some os -> checks s os = true -> s (call_function c) = true ->
+  force_pieces (Regs.module_code_allocated md) = Some os -> checks_with provide s os = true -> s (call_function c) = true ->
   SelectRuntime.honest w (rt A) -> returns_outside (addr A) c -> ImagePolicy.selected_sites files locate relocate w i c ->
   SelectRuntime.ready w md c -> label_pc (code A) (call_label c) = Some p ->
   DirectMachine.cursor files locate units relocate V L i D c p (call_machine c).
 Proof.
-  intros All Linker Ok Free Space Grants Services Envs Built Checks Admit Honest Outside Sites Ready At.
-  unfold checks in Checks. apply andb_true_iff in Checks as [Cases Resolve].
-  assert (Scope : exists sc, (SelectScope.all_on (family_with true false) md sc = true /\ DirectSelect.cases_by files V i enabled sc os) /\ sc (call_function c) = true /\
+  intros Supply All Linker Ok Free Space Grants Services Envs Built Checks Admit Honest Outside Sites Ready At.
+  unfold checks_with in Checks. apply andb_true_iff in Checks as [Cases Resolve].
+  assert (Scope : exists sc, (SelectScope.all_on (family_with true false) md sc = true /\ DirectSelect.cases_by files i enabled provide sc os) /\ sc (call_function c) = true /\
     (forall f, sc f = true -> s f = true)).
   { apply orb_true_iff in Cases as [Flat|Nested].
     - rewrite !andb_true_iff in Flat. destruct Flat as [[F Fam] Sel].
@@ -115,7 +116,7 @@ Proof.
         change (negb (s (call_function c)) || no_local_objects (call_function c) = true) in N.
         now rewrite Admit in N |- *. }
   destruct Scope as (sc & [Family Good] & Entry & Sub).
-  refine (DirectSelect.start_by files locate units relocate V L i D c enabled sc os p All Linker Space
+  refine (DirectSelect.start_by files locate units relocate V L i D c enabled provide sc os p Supply All Linker Space
     (DirectManifest.owned_route raw units V providers locate relocate Linker Ok i D c)
     Services Envs Built Family Good _ _ Entry Honest Outside Sites Ready At).
   { intros x X Here On Call. split; [|exact (conj Free (proj2 (Grants x X (Sub _ Here)) On Call))].

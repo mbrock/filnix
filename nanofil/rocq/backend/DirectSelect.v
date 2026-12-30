@@ -219,7 +219,7 @@ Proof.
     rewrite Policy. split; [now rewrite Dst|]. split; [now rewrite Dst|]. split.
     + cbn [DirectPolicy.policy SelectRun.leaves]. unfold ImagePolicy.leaves.
       now rewrite (ImageRoutes.redirect files locate units relocate i Linker (ins0 "call" [sym target]) v target other point eq_refl Route).
-    + pose proof (DirectPolicy.public files units V L i D c p _ _ _ _ _ _ _ _ _ _ _ Route Push Ask) as Offer.
+    + pose proof (DirectPolicy.public files locate units relocate V L i D c p _ _ _ _ _ _ _ _ _ _ _ Route Push Ask) as Offer.
       unfold DirectPolicy.answer in Offer. fold A in Offer. rewrite Listing in Offer. exact Offer.
   - split; [reflexivity|]. split; [reflexivity|]. split; [exact Neg|intros; discriminate].
   - intros Bad. exact (False_rect _ (Bad Objects)).
@@ -375,11 +375,10 @@ Proof.
   destruct (local_objects (fn x)); [auto|discriminate].
 Qed.
 
-Let provide := DirectGetter.library files V i.
-Definition cases_by enabled s os := (DirectFrame.flat md s = true /\ SelectScope.all_on (selected_by enabled provide os) md s = true) \/
+Definition cases_by enabled provide s os := (DirectFrame.flat md s = true /\ SelectScope.all_on (selected_by enabled provide os) md s = true) \/
    (SelectScope.closed_calls md s = true /\ (forall f, s f = true -> local_objects f = []) /\
     ImageLocalBindings.checked md (code A) s = true /\ SelectScope.all_on (mixed_by enabled provide os) md s = true).
-Definition cases := cases_by false.
+Definition cases := cases_by false (DirectGetter.library files V i).
 Definition checks s os := SelectScope.all_on (family_with true false) md s = true /\ cases s os /\
   forall x, In x (items md) -> s (fn x) = true -> fam_outside md x = true -> resolved x.
 Let E := LinkedIR.E_link L.
@@ -387,11 +386,12 @@ Let result := ReturnCut.result L w ge.
 (** Local calls can leave a caller waiting for a pointer result. Both
     kinds of outside calls use the same cursor, including its pending
     pointer state and its rule for a local [[getter]]. *)
-Theorem start_by enabled s os p : (forall j, built (files j)) -> image_linked files locate units relocate ->
+Theorem start_by enabled provide s os p : DirectGetter.supply files locate relocate V i D c provide ->
+  (forall j, built (files j)) -> image_linked files locate units relocate ->
   PacketRoot.stack_space w c -> DirectPolicy.routes files units V L i D c ->
   services_at files locate V i -> LinkedRows.environments L ->
   force_pieces (Regs.module_code_allocated md) = Some os ->
-  SelectScope.all_on (family_with true false) md s = true -> cases_by enabled s os ->
+  SelectScope.all_on (family_with true false) md s = true -> cases_by enabled provide s os ->
   (forall x, In x (items md) -> s (fn x) = true -> enabled = true -> fam_free md x = true -> release files locate units relocate V i D) ->
   (forall x, In x (items md) -> s (fn x) = true -> fam_outside md x = true -> path files locate units relocate V L i D c x) ->
   s (call_function c) = true ->
@@ -399,7 +399,7 @@ Theorem start_by enabled s os p : (forall j, built (files j)) -> image_linked fi
   SelectRuntime.ready w md c -> label_pc (code A) (call_label c) = Some p ->
   DirectMachine.cursor files locate units relocate V L i D c p (call_machine c).
 Proof.
-  intros All Linker Space Routes Services Envs Built Family Cases Release Resolve Admit Honest Outside Sites Ready At.
+  intros Supply All Linker Space Routes Services Envs Built Family Cases Release Resolve Admit Honest Outside Sites Ready At.
   pose proof (All i) as Good. fold A in Good. destruct Good as (Valid & [Plain Reads] & (out & Build & Listing & Unique) & Env).
   fold md in Build. rewrite Built in Build. injection Build as <-.
   pose proof (proj1 (DirectPolicy.extends files locate units relocate V L i D) c p At) as Pre.
@@ -495,8 +495,8 @@ Proof.
       + exact (row_by files locate units relocate V L i D c Envs Space false
           (All i) Linker Routes Honest Ready os a m Built Eq Policy x l pc u Call NoneHere (Resolve x (proj1 Site) Here Call) Site Cut Prefix Empty State).
     - apply (Carry normal _ _ _ (fun _ _ _ h => or_introl h) Trace Actual).
-      refine (DirectGetter.run files locate units relocate V i D os a m c x l pc u Linker Services
-        Valid Built Listing Unique Env Honest (f_equal SelectRun.leaves Policy) Get Site Cut Prefix Inv). }
+      refine (DirectGetter.run files locate units relocate V i D L provide os a m c x l pc u Linker Services
+        Valid Built Listing Unique Env Honest Ready Policy Supply Get Site Cut Prefix Inv). }
   destruct (Seed c p (conj Ready Admit) (conj O Service) At) as (fr & st & fuel & Frame & _ & _ & Cut & Init).
   exists (cuts os md),(rep os md settled), (mkLConfig (Located.placed fr st) [] (call_memory c) fuel).
   split; [exact Restart|]. split; [exact (proj2 (proj2 (proj2 Init)))|].
@@ -513,7 +513,7 @@ Theorem start s os p : (forall j, built (files j)) -> image_linked files locate 
   DirectMachine.cursor files locate units relocate V L i D c p (call_machine c).
 Proof.
   intros All Linker (Rows & Space & Routes) Services Envs Built (Family & Cases & Resolve).
-  refine (start_by false s os p All Linker Space Routes Services Envs Built Family Cases ltac:(discriminate) _).
+  refine (start_by false (DirectGetter.library files V i) s os p (fun n H => or_introl H) All Linker Space Routes Services Envs Built Family Cases ltac:(discriminate) _).
   intros x X Here Call. destruct (Resolve x X Here Call) as (j & n & sig & r & args & dst & q & Request & Object & Route).
   exists n,sig,r,args. split; [exact Request|left]. exists j,dst,q. auto.
 Qed.

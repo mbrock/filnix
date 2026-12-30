@@ -370,7 +370,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ImageBuild ImagePrivate PrivateControl Ownership Placement GetterReturn Resolution ReplayControl PlacementControl ResolutionControl \
   History Ledger ExitHistory ThroughExit Lift ReturnCut Dispatch \
   DirectInventory DirectEntry StackWindow StackObstruction \
-  DirectReturn DirectCall DirectPolicy DirectFrame DirectHistory DirectMachine DirectManifest \
+  DirectReturn DirectCall DirectProvider DirectProviderExample DirectPolicy DirectFrame DirectHistory DirectVisit DirectMachine DirectManifest \
   LibraryMixed LibraryOffer LibraryGeneric LibraryReceipt LibraryRegistered LibraryCut LibraryFree LibrarySegment LibraryTransmit \
   LibraryPacket LibraryBuffer \
   DirectGetter DirectSelect DirectCheck DirectPrefix DirectResources LibraryChoice LibraryEmpty LibrarySafety \

@@ -10,7 +10,7 @@ From Backend Require Import Asm Amd64Flow Amd64File Gimso SelectTerms SelectRunt
 From Backend Require Resolution ImageBuild Ownership LinkedRows PacketRoot SelectReturn Placement ImageEnvironment ImageLines.
 From Backend Require DirectManifest DirectSafety DirectNarrow DirectGrants ImagePolicy LibraryOffer LibrarySafety LibraryEmpty.
 From Backend Require Import SelectRep.
-From Backend Require StackWindow.
+From Backend Require StackWindow DirectGetter DirectProvider ImageEnter.
 
 (** The machine checks each compiled step. For a helper outside the
     image, the runtime must keep the root stack mapped if it returns. *)
@@ -77,21 +77,53 @@ Let grants sites := LibrarySafety.grants raw units V providers locate relocate s
     entries it must also keep stack arguments mapped. Each nested call
     needs space for local objects, live imported data and the runtime
     and site contracts in the callee's view. *)
-Lemma library_safe_by (sites : world -> Fin.t count -> function_call -> Prop)
+Lemma library_using provide (sites : world -> Fin.t count -> function_call -> Prop)
   (use : forall w i c, sites w i c -> ImagePolicy.selected_sites files locate relocate w i c)
   (root : sites (at_file V start) start first) :
+  forallb (LibrarySafety.accepts_with raw units V providers locate relocate library scope provide) (Ownership.enumerate count) = true ->
+  (forall i D c, ImageEnter.called files locate units relocate V L start first i D c ->
+    ImageAdmission.entry_with files sites (active_world V i D) i c -> ready (active_world V i D) (program (files i)) c ->
+    DirectGetter.supply files locate relocate V i D c (provide i)) ->
   grants sites -> DirectSafety.resources_for raw units V providers locate relocate start first sites ->
   safe_execution files locate units relocate V L start first.
 Proof.
-  intros Offers Resources.
+  intros Check Supply Offers Resources.
   destruct (Resolution.combined T base listing points count unit_at patches choose Resolve source Accepted H
     (DirectManifest.imports_at raw V providers) pairs Place Library) as (Good & Placed & Linked).
   assert (Returns : returns_outside (addr (files start)) first).
   { change (Amd64File.line_at (addr (files start)) (SelectReturn.caller_pc (call_machine first)) = None).
     destruct (Amd64File.line_at _ _) as [p|] eqn:At; [|reflexivity].
     destruct (proj2 Placed _ start p At) as [Hit|(j & q & Hit & _)]; unfold locate in Outside; rewrite Outside in Hit; discriminate. }
-  exact (LibrarySafety.safe raw units V providers locate relocate start first sites library scope use Good (fun _ => eq_refl)
-    Placed Linked Services Owned Inventory Resources Offers (conj Honest (conj (or_introl Fixed) (conj Returns root))) Fixed Outside Checked).
+  exact (LibrarySafety.supplied raw units V providers locate relocate start first sites library scope provide Supply use Good (fun _ => eq_refl)
+    Placed Linked Services Owned Inventory Resources Offers (conj Honest (conj (or_introl Fixed) (conj Returns root))) Fixed Outside Check).
+Qed.
+
+Lemma library_safe_by (sites : world -> Fin.t count -> function_call -> Prop)
+  (use : forall w i c, sites w i c -> ImagePolicy.selected_sites files locate relocate w i c)
+  (root : sites (at_file V start) start first) :
+  grants sites -> DirectSafety.resources_for raw units V providers locate relocate start first sites ->
+  safe_execution files locate units relocate V L start first.
+Proof.
+  exact (library_using (DirectGetter.library files V) sites use root Checked (fun _ _ _ _ _ _ _ H => or_introl H)).
+Qed.
+
+(** A compiled data getter can initialize an empty cache. Only the
+    checked routes of a reachable caller need the provider's runtime
+    contract. The caller and provider must agree on the cache and its
+    read-only bit before the first call. *)
+Theorem compiled_safe :
+  forallb (LibrarySafety.accepts_with raw units V providers locate relocate library scope
+    (DirectGetter.provided files locate relocate V)) (Ownership.enumerate count) = true ->
+  (forall i D c, ImageEnter.called files locate units relocate V L start first i D c ->
+    ImageAdmission.entry_with files (image_sites files locate relocate) (active_world V i D) i c ->
+    ready (active_world V i D) (program (files i)) c -> DirectProvider.contract files locate relocate V i D c) ->
+  grants (image_sites files locate relocate) -> DirectSafety.resources raw units V providers locate relocate start first ->
+  safe_execution files locate units relocate V L start first.
+Proof.
+  intros Check ProvidersOk. refine (library_using (DirectGetter.provided files locate relocate V)
+    (image_sites files locate relocate) (ImagePolicy.sites files locate relocate) RootSites Check _).
+  intros i D c Called Entry Ready n Test. apply Bool.orb_true_iff in Test as [Lib|Data]; [now left|right].
+  apply Bool.andb_true_iff in Data as [Agree Route]. exact (conj Agree (conj Route (ProvidersOk _ _ _ Called Entry Ready))).
 Qed.
 
 Theorem library_safe : grants (image_sites files locate relocate) ->

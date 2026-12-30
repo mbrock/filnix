@@ -61,6 +61,67 @@ Proof.
   split; [exact (RegionRoot _ _ _ _ Found)|right; eexists; now split].
 Qed.
 
+(** A function and a published data object both return a register pair.
+    An empty data cache instead needs the caller's live roots while the
+    provider initializes the object. Both calling policies use this rule. *)
+Theorem receive c l u K ro arrays n j :
+  let s := call_machine c in let line := ins0 "call" [plt (getter_symbol (name_text n))] in
+  ((exists b, function_binding files w i j n b) \/
+   exists g flag, data_binding files w i j n g /\ imported_data w n = Some (g,flag) /\
+     (miss u g -> no_relocations files j n flag)) ->
+  (outside_name md n -> forall b, function_lower w n = Some b -> Term.lookup n (ge_globals ge) = Some (mkPtr b (Fn n))) ->
+  honest w (rt A) -> ready w md c -> FunctionImage.room c u ->
+  retained_on w md c l u K ro arrays -> SelectCold.entry_roots w c l K u ->
+  (forall t, kept_regs u t caller_saved -> mapped t = mapped u ->
+    (forall x, ~ (limit s - stack_slack <= x < stack u) -> bytes t x = bytes u x) -> intact w c u t) ->
+  exists accept, getter_request files w c i j n line u accept /\ forall t, accept t ->
+    getter_return w md ge c n u l K ro t.
+Proof.
+  intros s line Binding Function Honest Ready Room State Roots Preserve.
+  pose proof Room as (Range & Align & Limit & Low & Sep & Access). fold s in Range,Limit,Low,Sep.
+  assert (Pair : forall b cap, Term.lookup n (ge_globals ge) = Some (mkPtr b cap) ->
+    (function_binding files w i j n b \/ exists g, data_binding files w i j n g /\ published u g /\ b = payload_base g) ->
+    home_lower w K (lc_mem l) ro u b cap ->
+    exists accept, getter_request files w c i j n line u accept /\ forall t, accept t ->
+      getter_return w md ge c n u l K ro t).
+  { intros b cap Lookup Bind Root. eexists. split; [apply getter_pair_request with (b:=b); exact Bind|].
+    intros t (Mapped & Bytes & Saved & AX & DX). rewrite Limit in Bytes.
+    assert (Private : private_change s u t) by (intros x Away; split; [apply Bytes; lia|now rewrite Mapped]).
+    pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready State Mapped Private) as After.
+    exists b,cap,K,ro,arrays. split; [exact Lookup|]. split; [now apply Preserve|]. split.
+    - left. apply read_at_agree. intros k I. apply Bytes. pose proof (proj1 (proj2 (proj2 Roots))). cbn in I. lia.
+    - split; [exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ State) Private)) (proj1 (proj2 Roots)))|].
+      split; [exact AX|]. split; [exact DX|]. split; [split; auto|]. split; [exact After|].
+      eapply home_change; [exact Root|reflexivity|auto|auto|].
+      exact (intact_meta _ _ _ _ (Preserve t Saved Mapped Bytes)). }
+  destruct Binding as [(b & Bind)|(g & flag & Bind & Row & Cold)].
+  - pose proof Bind as (Kind & _ & _ & Lower & _).
+    assert (Lookup : Term.lookup n (ge_globals ge) = Some (mkPtr b (Fn n))).
+    { destruct Kind as [Outside|[_ Value]]; [exact (Function Outside b Lower)|exact Value]. }
+    apply (Pair b (Fn n) Lookup (or_introl Bind)).
+    right. exists n. split; [reflexivity|]. split; [exact Lower|].
+    exact (proj2 (linked_functions _ _ Honest n b Lower) _ _ (history_at _ _ _ _ _ _ _ _ State)).
+  - pose proof Bind as (_ & flag' & _ & Other & _ & _ & Lookup). rewrite Row in Other. injection Other as <-.
+    assert (Cache : data_cache w n = Some (g,flag)) by (unfold imported_data in Row; destruct (existsb _ _) eqn:E; [exact Row|discriminate]).
+    assert (Case : miss u g \/ (word_at u (address g) <> 0 /\ word_at u (address g+8) <> 0)).
+    { unfold miss. destruct (Z.eq_dec (word_at u (address g)) 0), (Z.eq_dec (word_at u (address g+8)) 0); tauto. }
+    destruct Case as [Miss|[Left Right]].
+    + pose proof (ImagePoint.fixed_not_adapter _ _ _ Ready) as Fixed.
+      eexists. split; [eapply getter_cold_request; [reflexivity| |exact Bind|exact Row|exact (Cold Miss)|exact Miss|exact Room|exact State|exact Roots]|].
+      { unfold ImageOrigin.source. rewrite Fixed. exact Ready. }
+      intros t (Keep & _ & Word & Lock & Pub & X & Y & K' & ro' & arr & Grow & After & _).
+      unfold ImageOrigin.lender in Keep. rewrite Fixed in Keep.
+      exists (payload_base g),(object_cap (global_id (payload_base g)) flag),K',ro',arr.
+      split; [exact Lookup|]. split; [exact Keep|]. split; [now right|]. split; [exact Lock|].
+      split; [exact X|]. split; [exact Y|]. split; [exact Grow|]. split; [exact After|].
+      destruct Pub as (_ & _ & AX & DX). pose proof (linked_data _ _ Honest _ _ _ Cache) as Data.
+      unfold imported_data in Row. destruct (existsb _ _) eqn:E; [|discriminate].
+      destruct Data as [RangeData _].
+      apply (proj2 (data_home _ _ _ _ _ _ _ _ _ After Cache ltac:(lia) ltac:(lia))).
+    + destruct (data_home _ _ _ _ _ _ _ _ _ State Cache Left Right) as [Pub Root].
+      eapply Pair; [exact Lookup|right; exists g; auto|exact Root].
+Qed.
+
 Theorem offer c l pc u K ro arrays n :
   let s := call_machine c in let line := ins0 "call" [plt (getter_symbol (name_text n))] in
   let policy := ImagePolicy.policy files locate units relocate w L i in
@@ -80,54 +141,13 @@ Proof.
   2: { unfold outside_call in Leaves. cbn [line helper_form ins0 plt] in Leaves.
        unfold A in Label. rewrite Label in Leaves. discriminate. }
   destruct (Resolve u j q Foreign) as [Route Binding].
-  pose proof Room as (Range & Align & Limit & Low & Sep & Access). fold s in Range,Limit,Low,Sep.
-  assert (Ask : forall accept, getter_request files w c i j n line u accept ->
-    SelectRun.request policy c pc line u accept).
-  { intros accept Request. split.
-    - split; [exact Bound|]. split; [lia|apply Access; now left].
-    - eapply ImagePolicy.getter_call; [exact Label|reflexivity|exact Foreign|exact Route|exact Align|exact Limit|
-        rewrite Limit; unfold stack_slack; lia|exact (proj2 Range)|exact (history_at _ _ _ _ _ _ _ _ State)|exact Request]. }
-  pose proof (proj1 Entry) as Honest.
-  assert (Pair : forall b cap, Term.lookup n (ge_globals ge) = Some (mkPtr b cap) ->
-    (function_binding files w i j n b \/ exists g, data_binding files w i j n g /\ published u g /\ b = payload_base g) ->
-    home_lower w K (lc_mem l) ro u b cap ->
-    exists accept, SelectRun.request policy c pc line u accept /\ forall t, accept t ->
-      getter_return w md ge c n u l K ro t).
-  { intros b cap Lookup Bind Root. eexists. split; [apply Ask; apply getter_pair_request with (b:=b); exact Bind|].
-    intros t (Mapped & Bytes & Saved & AX & DX). rewrite Limit in Bytes.
-    assert (Private : private_change s u t) by (intros x Away; split; [apply Bytes; lia|now rewrite Mapped]).
-    pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready State Mapped Private) as After.
-    exists b,cap,K,ro,arrays. split; [exact Lookup|]. split; [now apply Preserve|]. split.
-    - left. apply read_at_agree. intros k I. apply Bytes. pose proof (proj1 (proj2 (proj2 Roots))). cbn in I. lia.
-    - split; [exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ State) Private)) (proj1 (proj2 Roots)))|].
-      split; [exact AX|]. split; [exact DX|]. split; [split; auto|]. split; [exact After|].
-      eapply home_change; [exact Root|reflexivity|auto|auto|].
-      exact (intact_meta _ _ _ _ (Preserve t Saved Mapped Bytes)). }
-  destruct Binding as [(b & Bind)|(g & flag & Bind & Row & Cold)].
-  - pose proof Bind as (Kind & _ & _ & Lower & _).
-    assert (Lookup : Term.lookup n (ge_globals ge) = Some (mkPtr b (Fn n))).
-    { destruct Kind as [Outside|[_ Value]]; [exact (function_lookup c Links Entry n Outside Copy b Lower)|exact Value]. }
-    apply (Pair b (Fn n) Lookup (or_introl Bind)).
-    right. exists n. split; [reflexivity|]. split; [exact Lower|].
-    exact (proj2 (linked_functions _ _ Honest n b Lower) _ _ (history_at _ _ _ _ _ _ _ _ State)).
-  - pose proof Bind as (_ & flag' & _ & Other & _ & _ & Lookup). rewrite Row in Other. injection Other as <-.
-    assert (Cache : data_cache w n = Some (g,flag)) by (unfold imported_data in Row; destruct (existsb _ _) eqn:E; [exact Row|discriminate]).
-    assert (Case : miss u g \/ (word_at u (address g) <> 0 /\ word_at u (address g+8) <> 0)).
-    { unfold miss. destruct (Z.eq_dec (word_at u (address g)) 0), (Z.eq_dec (word_at u (address g+8)) 0); tauto. }
-    destruct Case as [Miss|[Left Right]].
-    + pose proof (ImagePoint.fixed_not_adapter _ _ _ Ready) as Fixed.
-      eexists. split; [apply Ask; eapply getter_cold_request; [reflexivity| |exact Bind|exact Row|exact (Cold Miss)|exact Miss|exact Room|exact State|exact Roots]|].
-      { unfold ImageOrigin.source. rewrite Fixed. exact Ready. }
-      intros t (Keep & _ & Word & Lock & Pub & X & Y & K' & ro' & arr & Grow & After & _).
-      unfold ImageOrigin.lender in Keep. rewrite Fixed in Keep.
-      exists (payload_base g),(object_cap (global_id (payload_base g)) flag),K',ro',arr.
-      split; [exact Lookup|]. split; [exact Keep|]. split; [now right|]. split; [exact Lock|].
-      split; [exact X|]. split; [exact Y|]. split; [exact Grow|]. split; [exact After|].
-      destruct Pub as (_ & _ & AX & DX). pose proof (linked_data _ _ Honest _ _ _ Cache) as Data.
-      unfold imported_data in Row. destruct (existsb _ _) eqn:E; [|discriminate].
-      destruct Data as [RangeData _].
-      apply (proj2 (data_home _ _ _ _ _ _ _ _ _ After Cache ltac:(lia) ltac:(lia))).
-    + destruct (data_home _ _ _ _ _ _ _ _ _ State Cache Left Right) as [Pub Root].
-      eapply Pair; [exact Lookup|right; exists g; auto|exact Root].
+  destruct (receive c l u K ro arrays n j Binding (fun Out => function_lookup c Links Entry n Out Copy)
+    (proj1 Entry) Ready Room State Roots Preserve) as (accept & Request & Return).
+  exists accept. split; [|exact Return].
+  destruct Room as (Range & Align & Limit & Low & Sep & Access). fold s in Range,Limit,Low,Sep.
+  split.
+  - split; [exact Bound|]. split; [lia|apply Access; now left].
+  - eapply ImagePolicy.getter_call; [exact Label|reflexivity|exact Foreign|exact Route|exact Align|exact Limit|
+      rewrite Limit; unfold stack_slack; lia|exact (proj2 Range)|exact (history_at _ _ _ _ _ _ _ _ State)|exact Request].
 Qed.
 End Image.

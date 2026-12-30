@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64File Gimso SelectRep SelectRuntime SelectTerms
   SelectCrossEdge SelectImport FunctionImage ImageViews Amd64Compiled Regs Amd64ProcedureLoop.
 From Backend Require LinkedIR LinkedRows SelectReturn PacketRoot ImageEnter Ownership ImageAdmission ImagePolicy.
-From Backend Require DirectResources DirectMachine.
+From Backend Require DirectResources DirectMachine DirectGetter.
 From Backend Require LibraryChoice LibraryOffer DirectManifest DirectPrefix.
 Section Direct.
 Context {count:nat}.
@@ -60,9 +60,10 @@ Qed.
 
 Variable library : id -> LibraryOffer.manifest.
 Variable scope : id -> func -> bool.
-Definition accepts i := match force_pieces (module_code_allocated (program (files i))) with
-  | Some os => LibraryChoice.checks raw locate units relocate V providers library i (scope i) os
+Definition accepts_with provide i := match force_pieces (module_code_allocated (program (files i))) with
+  | Some os => LibraryChoice.checks_with raw locate units relocate V providers library i (provide i) (scope i) os
   | None => false end.
+Definition accepts := accepts_with (DirectGetter.library files V).
 Definition checked := forallb accepts (Ownership.enumerate count).
 (** The entry must lie in the checked scope. For each library call in
     that scope the runtime must stop with a permitted exception or
@@ -71,6 +72,32 @@ Definition grants := forall i D c, called i D c -> admitted (W i D) i c ->
   ready (W i D) (program (files i)) c -> scope i (call_function c) = true /\
   LibraryChoice.grants raw locate relocate V providers library i D c (scope i).
 
+Theorem supplied provide :
+  (forall i D c, called i D c -> admitted (W i D) i c -> ready (W i D) (program (files i)) c ->
+    DirectGetter.supply files locate relocate V i D c (provide i)) ->
+  (forall w i c, sites w i c -> ImagePolicy.selected_sites files locate relocate w i c) ->
+  (forall i, built (files i)) -> (forall i, ge_free (env (raw i)) = free_res) ->
+  placed files locate units relocate -> image_linked files locate units relocate -> direct_services files locate V ->
+  DirectManifest.providers_ok raw units V providers = true -> DirectResources.inventory raw V providers first = true ->
+  DirectResources.resources_for raw units V providers locate relocate start first sites -> grants ->
+  ImageAdmission.entry_with files sites (at_file V start) start first -> ready (at_file V start) (program (files start)) first ->
+  locate (SelectReturn.caller_pc (call_machine first)) = None -> forallb (accepts_with provide) (Ownership.enumerate count) = true ->
+  safe_execution files locate units relocate V L start first.
+Proof.
+  intros Supply Use Good Free Place Linked Services Ok Inv Resources Grants Entry Fixed Outside Check.
+  refine (safe_by Good Free Place Linked Ok Inv Resources Entry Fixed Outside _).
+  pose proof (DirectManifest.environments raw V providers Good Free) as Envs.
+  intros i D c p Here Called Ready Stack Label.
+  destruct (Grants i D c Called Here Ready) as [Selected Grant].
+  pose proof (proj1 (forallb_forall _ _) Check i (Ownership.full _ i)) as Test. unfold accepts_with in Test.
+  destruct (force_pieces _) as [os|] eqn:Build; [|discriminate].
+  exact (LibraryChoice.start raw locate units relocate V providers library i D c (provide i) (scope i) os p (Supply i D c Called Here Ready) Good Linked
+    Ok (Free i) Stack Grant (Services i) Envs Build Test Selected
+    (proj1 Here) (proj1 (proj2 (proj2 Here))) (Use _ _ _ (proj2 (proj2 (proj2 Here)))) Ready Label).
+Qed.
+
+(** If no compiled file supplies an imported getter, the caller's
+    library contract suffices. No provider needs a separate contract. *)
 Theorem safe :
   (forall w i c, sites w i c -> ImagePolicy.selected_sites files locate relocate w i c) ->
   (forall i, built (files i)) -> (forall i, ge_free (env (raw i)) = free_res) ->
@@ -81,15 +108,6 @@ Theorem safe :
   locate (SelectReturn.caller_pc (call_machine first)) = None -> checked = true ->
   safe_execution files locate units relocate V L start first.
 Proof.
-  intros Use Good Free Place Linked Services Ok Inv Resources Grants Entry Fixed Outside Check.
-  refine (safe_by Good Free Place Linked Ok Inv Resources Entry Fixed Outside _).
-  pose proof (DirectManifest.environments raw V providers Good Free) as Envs.
-  intros i D c p Here Called Ready Stack Label.
-  destruct (Grants i D c Called Here Ready) as [Selected Grant].
-  pose proof (proj1 (forallb_forall _ _) Check i (Ownership.full _ i)) as Test. unfold accepts in Test.
-  destruct (force_pieces _) as [os|] eqn:Build; [|discriminate].
-  exact (LibraryChoice.start raw locate units relocate V providers library i D c (scope i) os p Good Linked
-    Ok (Free i) Stack Grant (Services i) Envs Build Test Selected
-    (proj1 Here) (proj1 (proj2 (proj2 Here))) (Use _ _ _ (proj2 (proj2 (proj2 Here)))) Ready Label).
+  exact (supplied (DirectGetter.library files V) (fun _ _ _ _ _ _ _ H => or_introl H)).
 Qed.
 End Direct.

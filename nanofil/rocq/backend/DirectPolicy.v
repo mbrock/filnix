@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
   SelectContext SelectFramedSafety SelectImport SelectCrossEntry SelectCrossEdge FunctionImage FileCuts ImageViews.
-From Backend Require LinkedIR LinkedRows ImagePolicy ImageAdmission ImageRoutes ImageCore SelectRun SelectRouting
+From Backend Require DirectProvider LinkedIR LinkedRows ImagePolicy ImageAdmission ImageRoutes ImageCore SelectRun SelectRouting
   UniqueCheck StructureCheck ImageOpcode SelectFileExit SelectReturn PacketRoot ReturnCut.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -28,11 +28,21 @@ Let w := active_world V i D.
 Let k p := address_of (addr A) (S p).
 Definition answer c j D' b xs m u p v := SelectCrossProtect.slots_at c v /\ exists o last,
   ReturnCut.result L (active_world V j D') (environment b) (invoke b xs m u (k p)) (Returned (k p)) v o last.
+Definition visiting c p n j q u receive := let line := ins0 "call" [plt (DirectProvider.sym_of n)] in
+  DirectProvider.check files locate relocate V i n = true /\
+  (value_only_import (program A) n \/ outside_name (program A) n) /\
+  foreign files locate relocate i line u = Some (j,q) /\ getter_route files locate i j q n /\
+  pushable files i p u /\ stack u mod 16 = 0 /\ limit u = limit (call_machine c) /\
+  limit u - stack_slack <= stack u - 8 /\ stack u <= stack (call_machine c) /\
+  (exists m, represents_memory w u m) /\ DirectProvider.contract files locate relocate V i D c /\
+  getter_request files w c i j n line u receive.
 Inductive request (c:function_call) (p:nat) : line -> machine -> (machine -> Prop) -> Prop :=
 | public name j q site b xs m F thread D' u :
   overrides files units i name j q -> pushable files i p u ->
   direct_ask w A c site b xs m p u F thread D' name ->
-  request c p (ins0 "call" [sym name]) u (answer c j D' b xs m u p).
+  request c p (ins0 "call" [sym name]) u (answer c j D' b xs m u p)
+| getter n j q u receive : visiting c p n j q u receive ->
+  request c p (ins0 "call" [plt (DirectProvider.sym_of n)]) u receive.
 Definition policy := SelectRun.Policy (ImagePolicy.prefix files locate relocate i)
   (ImagePolicy.leaves files locate relocate i) request (fun _ _ => True).
 Lemma extends : SelectRun.extends_here (addr A) policy.

@@ -37,7 +37,7 @@ Lemma empty_checked : DirectManifest.check raw units V providers = true -> check
   LibrarySafety.checked raw units V providers locate relocate LibraryEmpty.empty (fun _ _ => true) = true.
 Proof.
   intros Ok Check. apply forallb_forall. intros i I. pose proof (proj1 (forallb_forall _ _) Check i I) as Test.
-  unfold accepts in Test. unfold LibrarySafety.accepts. fold files.
+  unfold accepts in Test. unfold LibrarySafety.accepts,LibrarySafety.accepts_with. fold files.
   destruct (force_pieces _) as [os|]; [|discriminate].
   exact (LibraryEmpty.checks raw units V providers Ok i locate relocate os Test).
 Qed.

@@ -8,7 +8,7 @@ From Nanofil Require Import Syntax Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
   SelectImport SelectCrossEdge FunctionImage FileCuts ImageViews SelectFile Located OpenLocated SelectTrack SelectDriver.
-From Backend Require LinkedIR ImagePolicy SelectRun SelectReturn ImageHistory ImageRoutes.
+From Backend Require DirectProvider LinkedIR ImagePolicy SelectRun SelectReturn ImageHistory ImageRoutes.
 From Backend Require ReturnCut DirectPolicy DirectHistory ImagePoint ImageAccess UniqueCheck PacketRoot.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -62,8 +62,9 @@ Proof.
     + specialize (Halted h why v I Step). destruct why as [[k| |]| | | |]; try exact I.
       destruct Halted as (last & o & _ & _ & _ & Done). now exists o,(lc_mem last).
   - unfold x,y in *. rewrite At in Here. injection Here as <- <- <-.
-    change (DirectPolicy.request files units V L i D c p (Ins op suf args) u accept) in Ask.
-    inversion Ask as [name j q site b xs m F thread D' t Over Push Direct]; subst.
+    change (DirectPolicy.request files locate units relocate V L i D c p (Ins op suf args) u accept) in Ask.
+    inversion Ask as [name j q site b xs m F thread D' t Over Push Direct|n j q t receive Visit]; subst.
+    2: { destruct Visit as (_ & _ & Hit & _). discriminate (eq_trans (eq_sym Hit) Away). }
     pose proof (ImageRoutes.redirect files locate units relocate i Linked (ins0 "call" [sym name]) u name j q eq_refl Over) as Hit.
     discriminate (eq_trans (eq_sym Hit) Away).
 Qed.
@@ -121,15 +122,19 @@ Proof.
       destruct (locate k) as [[j q]|]; eexists; eexists; reflexivity.
   - unfold x in *. destruct (Check l Path) as [Rec Safe]; [intros op' suf' args' At; rewrite Here in At; injection At as <- <- <-; exact Access|].
     split; [exact Rec|]. split; [|exact Safe]. intros op' suf' args' At h. fold A in At. rewrite Here in At. injection At as <- <- <-.
-    inversion Ask as [name j q site b xs m F thread B t Over Push Direct]; subst.
+    inversion Ask as [name j q site b xs m F thread B t Over Push Direct|n j q t receive Visit]; subst.
+    2: { destruct Visit as (_ & _ & Hit & _ & Room & _). exact (ImagePolicy.push files locate relocate i p u j q _ Hit Room h). }
     exact (ImagePolicy.push files locate relocate i p u j q _
       (ImageRoutes.redirect files locate units relocate i Linked (ins0 "call" [sym name]) u name j q eq_refl Over) Push h).
 Qed.
 Lemma choose p u op suf args h j q v : cur p u -> nth_error (code A) p = Some (Ins op suf args) ->
   step files locate relocate i p h (Ins op suf args) u = Some (next j q (Some (into i p u j q)),v) ->
-  exists name site b xs m F thread B, Ins op suf args = ins0 "call" [sym name] /\ overrides files units i name j q /\
+  (exists name site b xs m F thread B, Ins op suf args = ins0 "call" [sym name] /\ overrides files units i name j q /\
     direct_ask w A c site b xs m p u F thread B name /\ pushable files i p u /\
-    forall t, DirectPolicy.answer files V L i c j B b xs m u p t -> ImageHistory.replay files locate relocate i p u i (S p) t -> cur (S p) t.
+    forall t, DirectPolicy.answer files V L i c j B b xs m u p t -> ImageHistory.replay files locate relocate i p u i (S p) t -> cur (S p) t) \/
+  exists n receive, Ins op suf args = ins0 "call" [plt (DirectProvider.sym_of n)] /\
+    DirectPolicy.visiting files locate relocate V i D c p n j q u receive /\
+    forall t, receive t -> ImageHistory.replay files locate relocate i p u i (S p) t -> cur (S p) t.
 Proof.
   intros (Prefix & cut & rep & l & Restart & Path & Tree) At Push.
   pose proof (proj1 (UniqueCheck.away files locate relocate i _ _ _ _ _ _ _ Push)) as Away.
@@ -139,14 +144,19 @@ Proof.
     change (ImagePolicy.leaves files locate relocate i (Ins op suf args) u = false) in Local.
     unfold ImagePolicy.leaves in Local. rewrite Away in Local. discriminate.
   - unfold y in *. rewrite At in Here. injection Here as <- <- <-.
-    change (DirectPolicy.request files units V L i D c p (Ins op suf args) u accept) in Ask.
-    inversion Ask as [name dst pc site b xs m F thread B t Over Room Direct]; subst.
+    change (DirectPolicy.request files locate units relocate V L i D c p (Ins op suf args) u accept) in Ask.
+    assert (Continue : forall t, accept t -> ImageHistory.replay files locate relocate i p u i (S p) t -> cur (S p) t).
+    { intros t Answer Replay. destruct Prefix as (log & Past & Depth).
+      pose proof (Replay _ _ _ _ Past Depth) as P. destruct (Resume t Answer P) as (m' & Move & Tail).
+      split; [exact P|]. exists cut,rep,m'. split; [exact Restart|]. split; [eapply extend_run; eassumption|now apply Restart]. }
+    inversion Ask as [name dst pc site b xs m F thread B t Over Room Direct|n dst pc t receive Visit]; subst.
+    2: { pose proof (proj1 (proj2 (proj2 Visit))) as Hit. injection (eq_trans (eq_sym Hit) Away) as -> ->.
+         right. exists n,accept. auto. }
+    left.
     pose proof (ImageRoutes.redirect files locate units relocate i Linked (ins0 "call" [sym name]) u name dst pc eq_refl Over) as Route.
     injection (eq_trans (eq_sym Route) Away) as -> ->.
     exists name,site,b,xs,m,F,thread,B. split; [reflexivity|]. split; [exact Over|]. split; [exact Direct|]. split; [exact Room|].
-    intros t Answer Replay. destruct Prefix as (log & Past & Depth).
-    pose proof (Replay _ _ _ _ Past Depth) as P. destruct (Resume t Answer P) as (m' & Move & Tail).
-    split; [exact P|]. exists cut,rep,m'. split; [exact Restart|]. split; [eapply extend_run; eassumption|now apply Restart].
+    exact Continue.
 Qed.
 Lemma move p u op suf args h q v : cur p u -> nth_error (code A) p = Some (Ins op suf args) ->
   step files locate relocate i p h (Ins op suf args) u = Some (next i q None,v) -> cur q v.

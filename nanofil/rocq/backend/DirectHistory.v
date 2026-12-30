@@ -28,8 +28,11 @@ Local Abbreviation seen := (ImageHistory.seen files locate units V L start first
 Local Abbreviation same := (ImageHistory.same files locate units V L start first).
 Definition actual i D c v := exists o m, ReturnCut.result L (ImageViews.active_world V i D) (env (files i)) c
   (Returned (SelectReturn.caller_pc (call_machine c))) v o m.
+(** A getter runs in the provider's file on behalf of the caller. It
+    satisfies the saved frame without returning from an IR function. *)
 Definition accepts_all log i j q v := forall rest caller D c, account log rest i caller D c ->
-  exists frame tail, rest = frame :: tail /\ j = owner frame /\ q = resume frame /\ accepts frame v /\ actual i D c v /\ StackWindow.full first v.
+  exists frame tail, rest = frame :: tail /\ j = owner frame /\ q = resume frame /\ accepts frame v /\
+    (caller = i -> actual i D c v) /\ StackWindow.full first v.
 
 Local Abbreviation replay := (ImageHistory.replay files locate relocate).
 Local Abbreviation returning := (ImageHistory.returning files locate relocate).
@@ -58,7 +61,8 @@ Definition suspend log i p u j q := forall rest caller D c, account log rest i c
   caller = i /\ exists frame owner' D' child,
     account (into i p u j q :: log) (frame :: rest) j owner' D' child /\
     owner frame = i /\ resume frame = S p /\ saved frame = D /\ parent frame = c /\
-    forall v, actual j D' child v -> StackWindow.full first v -> replay i p u i (S p) v -> holds rest i i D c (S p) v.
+    forall v, accepts frame v -> (owner' = j -> actual j D' child v) -> StackWindow.full first v ->
+      replay i p u i (S p) v -> holds rest i i D c (S p) v.
 
 Lemma enter log i p u op suf args h j q v :
   stack log i p u -> nth_error (code (files i)) p = Some (Ins op suf args) ->
