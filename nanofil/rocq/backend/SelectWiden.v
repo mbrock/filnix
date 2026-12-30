@@ -15,6 +15,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition source_name t (src : option hreg) := match src with
   | Some r => hreg_ext_from r t | None => ext_from t end.
 Definition widen_line t op suf to_a src dst := ins op suf [reg (source_name t src);
@@ -96,7 +99,7 @@ Qed.
 Theorem run_widen {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge hs (result:=result) fam_widen.
+  linked_family w md os a ge allow_locals hs (result:=result) fam_widen.
 Proof.
   intros V Plain Keep Built Typed. apply (run_let_homes w md os a ge hs _ V Plain Keep Built Typed).
   - intros x ord eb off idx d k o args Act Ok.
@@ -139,3 +142,4 @@ Example selected_widen : validated widen_example /\
   | Some _ => List.length (filter fam_widen (items widen_example)) = 2%nat
   | None => False end.
 Proof. vm_compute. now split. Qed.
+End CallerMode.

@@ -20,12 +20,12 @@ Proof.
   - refine (channel E w dst leaf_env (pieces dst) target r c eq_refl Honest eq_refl Valid
       (proj1 Cover) (proj1 (proj2 Cover)) Unique Env _).
     intros f [Eq|[]]. injection Eq as <-. intros b i [<-|[]] Bad. contradiction.
-  - change (Forall (SelectFamilies.row (OutsideStep:=E) w dst (pieces dst) target leaf_env r (fun d => d = c)) [fam_entry]).
+  - change (Forall (SelectFamilies.row (OutsideStep:=E) w dst (pieces dst) target leaf_env false r (fun d => d = c)) [fam_entry]).
     constructor; [exact (entry E w dst leaf_env (pieces dst) target r c eq_refl Honest eq_refl Labels)|constructor].
 Qed.
 
 Definition task E (r : routing caller) := SelectFamilies.row (OutsideStep:=E) shared md (pieces md) caller
-  SelectStubExample.env r (fun d => d = call).
+  SelectStubExample.env false r (fun d => d = call).
 
 Lemma source E (r : routing caller) : (forall name v, stays r (label name) v) ->
   task E r fam_branch -> task E r (fam_outside md) ->

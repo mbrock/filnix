@@ -44,7 +44,7 @@ Theorem resume_generic {result : FileCall.exit_contract} {OutsideStep : OpenIR.e
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> SelectImportLane.dynamic_home pm rc dest -> site_result site = SelectImportLane.binding_of rc dest ->
   active_frame w md os a c parent fresh v -> backed c v -> chain md base (lc_callers l) parent v ls ->
-  length (lc_callers l) = length ls ->
+  waiting_all w md K m ro v (lc_callers l) ls ->
   typed (projection md (waiting_calls l site) (frame_link rc parent :: ls) base entry) w K m ro v ->
   retained_world w md c m v K ro arrays -> origin_links w rt -> SelectMap.mapped_slots w base K m v ->
   lock_state w (bytes v) (tls base) = released -> tls (call_machine inner) = tls base ->
@@ -122,7 +122,7 @@ Proof.
           split; [intros r CS Miss; destruct r; now apply Rest|exact Words]. }
         assert (Roots : resident_with [d] w md c next z).
         { refine (recover_roots w md c l site out m z entry parent pl rc ls K ro arrays [d] 0 (fun n A B C => proj2 (Keep n A B C))
-            (empty_locals _ _ _ (resume_at l site m out) _ _ _ Objects) Plan Ctx Framed Before (chain_above _ _ _ _ _ _ z Chain ltac:(intros; reflexivity)) Size _ _ _ Lock _ _).
+            (empty_locals _ _ _ (resume_at l site m out) _ _ _ Objects) Plan Ctx Framed Before (chain_above _ _ _ _ _ _ z Chain ltac:(intros; reflexivity)) (SelectRest.waiting_bytes w md K m ro v z (lc_callers l) ls eq_refl ltac:(intros; now split) Size) _ _ _ Lock _ _).
           - intros p q Slot. eapply home_change; [exact (Saved _ _ Slot)|reflexivity|auto|auto|intros; now split].
           - exact (retained_change _ _ _ _ _ z _ _ _ Ready World eq_refl ltac:(intros; now split)).
           - exact (SelectMapLocal.same_words _ _ _ _ v z eq_refl eq_refl Scan).

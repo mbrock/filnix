@@ -19,6 +19,9 @@ Local Open Scope Z_scope.
 
 (** The difference of two words can wrap at most once. The zero flag
     tests equality even when the mathematical difference is negative. *)
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Lemma difference z d : - size_modulus z < d < size_modulus z ->
   wrap z d = if d <? 0 then d + size_modulus z else d.
 Proof.
@@ -180,9 +183,9 @@ Proof.
     now apply Update.
 Qed.
 
-(** A spill commits the entire result word, including the zero high
-    half of a W. The entry certificate separates that word from the
-    saved frame, and the located step changes just one home. *)
+(** Saving a 32-bit result writes eight bytes and clears the high half.
+    We check that all eight bytes fit in the result slot and leave the
+    saved frame intact. *)
 Lemma write_slot_result md c entry ge f pl rc st locals cs b locs rest j m fuel d k o args u v off x :
   let sy := Abi.module_symbols md in let lo := layout_of md in let pm := lo_place lo f in
   let i := Let d k o args in let l := cursor f st locals cs b (i :: locs ++ rest) j m fuel in
@@ -373,7 +376,7 @@ Definition boundaries x l pc lines successor :=
 Definition let_sites accept (use : op -> class -> list value -> name -> class -> Prop) := forall x c l pc u ord eb off idx d k o args,
   action x = Instruction ord eb off (EPlain idx (PInst (FPlain (Let d k o args)))) ->
   accept (context x) d k o args = true -> site outputs md x l pc -> cuts outputs md pc = true ->
-  inv w md outputs a ge c l pc u ->
+  inv w md outputs a ge allow_locals c l pc u ->
   let f := fn x in let rc := context x in let pm := lo_place (layout_of md) f in
   exists entry, exists st locals cs locs rest j m fuel,
     l = cursor f st locals cs (eb_label eb) (Let d k o args::locs ++ rest) j m fuel /\ prepared_insts locs = [] /\
@@ -386,9 +389,9 @@ Definition let_sites accept (use : op -> class -> list value -> name -> class ->
       integer_input ge pm rc c entry m st u n t) /\
     boundaries x l pc (emitted x) (after_let f locals cs (eb_label eb) rest j m fuel).
 
-(** An instruction that emits no call can start only at its own cut.
-    We advance past erased locations after the write, leaving the
-    next proof at the first instruction of its source group. *)
+(** When the compiler omits an instruction, the processor has no work
+    to do for it. After writing the result we skip these instructions
+    to find where the next group starts. *)
 Lemma home_sites accept use : validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
@@ -501,7 +504,7 @@ Lemma run_let {result : FileCall.exit_contract} hs accept : let_sites accept uni
     let i := Let d k o args in let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
     lines <> [] /\ private_impl result md c entry a ge lo lines
       (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel)) ->
-  linked_family w md outputs a ge hs (result:=result) (let_family accept).
+  linked_family w md outputs a ge allow_locals hs (result:=result) (let_family accept).
 Proof.
   intros Sites Local Origins x c l pc u Ok Site Cut _ Inv. unfold let_family in Ok.
   destruct (action x) as [| |ord eb off ei| |] eqn:Act; try discriminate.
@@ -515,12 +518,12 @@ Proof.
     ltac:(intros n Use r Reg; specialize (Input n _ (conj Use eq_refl)); unfold has_location,integer_input in Input;
       rewrite Reg in Input; apply Input; reflexivity))
     as (Nonempty & Impl).
-  exact (run_position w md outputs a ge hs x c entry _ pc u _ _ Origins Site Inv Pos Nonempty Rep ltac:(discriminate) Impl Interior Exit).
+  exact (run_position w md outputs a ge allow_locals hs x c entry _ pc u _ _ Origins Site Inv Pos Nonempty Rep ltac:(discriminate) Impl Interior Exit).
 Qed.
 
-(** The caller supplies the frame certificate once for the family.
-    A local proof then needs only the emitter's choice of locations.
-    The operand proof takes each width from the validated instruction. *)
+(** Several instructions can use the same proof that the stack frame
+    has enough space. For each instruction we check where the compiler
+    put its operands and how many bytes each one occupies. *)
 Lemma run_let_homes {result : FileCall.exit_contract} hs accept : validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
@@ -537,7 +540,7 @@ Lemma run_let_homes {result : FileCall.exit_contract} hs accept : validated md -
     let i := Let d k o args in let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
     lines <> [] /\ private_impl result md c entry a ge lo lines
       (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel)) ->
-  linked_family w md outputs a ge hs (result:=result) (let_family accept).
+  linked_family w md outputs a ge allow_locals hs (result:=result) (let_family accept).
 Proof.
   intros V Plain Keep Built Typed Form Local.
   assert (Sites : let_sites accept typed_use).
@@ -555,7 +558,7 @@ Proof.
     (fun Loc => Home Loc)
     (fun classes n t Classes Pair Kind Loc => Input n t (ex_intro _ classes (conj Classes (conj Pair Kind))) Loc))
     as (Nonempty & Impl).
-  exact (run_position w md outputs a ge hs x c entry _ pc u _ _ Origins Site Inv Pos Nonempty Rep ltac:(discriminate) Impl Interior Exit).
+  exact (run_position w md outputs a ge allow_locals hs x c entry _ pc u _ _ Origins Site Inv Pos Nonempty Rep ltac:(discriminate) Impl Interior Exit).
 Qed.
 
 Lemma compare_form x ord eb off idx d k o args :
@@ -583,7 +586,7 @@ Qed.
 Theorem run_compare {result : FileCall.exit_contract} hs : validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs (result:=result) fam_compare.
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_compare.
 Proof.
   intros V Plain Keep Built Typed. apply run_let; [exact (integer_sites _ V Plain Keep Built Typed compare_form)|].
   intros c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
@@ -601,3 +604,4 @@ Proof.
         left dest op src Plan Context Skip Code Left Right Dest Member Unique Place Saved Input) end.
 Qed.
 End Sites.
+End CallerMode.

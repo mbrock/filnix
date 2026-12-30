@@ -91,7 +91,7 @@ Proof.
   set (small := fun x => K x /\ traced w K u (word_at u (top u+8)) m x).
   assert (Current : retained_on w md c curr u K ro arrays) by (destruct Heap; constructor; assumption).
   destruct (collect_frame w md rt c curr s u ls _ which pl rc K ro arrays original Valid Plain Reads Ready H Map Chain Parents
-    ltac:(lia) TLS NZ Fn Plan Ctx Framed Body Either Symbol Current Live All) as (Kept & Roots & Now & Older).
+    ltac:(lia) TLS NZ Fn Plan Ctx Framed Body Either Symbol Current Live (proj2 (proj2 Scanned)) All) as (Kept & Roots & Now & Older).
   assert (Before : retained_on w md c l u small ro arrays) by (destruct Kept; constructor; assumption).
   eapply (invoke_update_by w md a mode ge _ _ rep c l pc u false); [exact Ready|exact H|exact Built|exact Out|
     exact (history_at _ _ _ _ _ _ _ _ Heap)|exact (locks_at _ _ _ _ _ _ _ _ Heap)|change (limit (call_machine c) - 0 <= stack u <= stack (call_machine c)); lia|

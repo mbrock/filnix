@@ -54,12 +54,11 @@ Definition links ge s w table rt asm a program env :=
 
 Lemma call_sources w md ge c l site xs :
   program_ok md ge -> SelectRuntime.ready w md c -> initial ge c ->
-  open_reached flagged md ge c l -> call_at l site ->
-  external_site ge (config_of (layout_of md) l) site ->
+  open_reached flagged md ge c l -> open_site ge (config_of (layout_of md) l) site ->
   map_option (arg_x ge (view (lo_place (layout_of md) (lf_fn (lc_frame l))) (lf_store (lc_frame l))))
     (site_args site) = Some xs -> sources_ok ge xs (lc_mem l).
 Proof.
-  intros (V & Plain & Reads & Env) Ready [Init Free] (fuel & start & first & Neg & Start & Path) At Site Args.
+  intros (V & Plain & Reads & Env) Ready [Init Free] (fuel & start & first & Neg & Start & Path) Site Args.
   destruct (open_allocated_run _ _ V Plain Reads _ _ _ _ _ _ _ (proj1 Env)
     (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Start _ Path) as (state & Run & Inv).
   destruct Start as (fr & st & Frame & Load & -> & _).
@@ -67,11 +66,16 @@ Proof.
     (fun g s ys m o t E => safe_keeps _ _ _ _ _ _ (proj1 E))
     (fun g s ys m o t E => safe_canonical _ _ _ _ _ _ (proj1 E)) flagged_keeps Run
     (source_entry _ _ _ _ _ _ V Env Ready Init Frame)) as Good.
-  pose proof (source_site _ _ _ _ _ V Plain Reads Inv (or_introl Site)) as Actual.
+  pose proof (source_site _ _ _ _ _ V Plain Reads Inv Site) as Actual.
+  destruct (site_instruction _ _ _ Site) as (_ & i & At & Kind).
   destruct Inv as [f e store ls why pt cs ds m fuel' D M Stack R Cov A].
-  unfold call_at in At. cbn [lc_frame lf_at] in At. subst pt.
+  cbn [config_of frame_of c_frame fr_at lc_frame lf_at] in At. subst pt.
   refine (proj1 (at_call ge _ site xs ltac:(rewrite (proj1 Env); exact V) Good Actual _)).
-  rewrite <- Args. apply (LocatedLive.arguments _ _ _ (Global (site_name site))).
+  rewrite <- Args.
   pose proof (SelectLiveness.needed_layout md V Plain Reads) as Layout.
-  intros n U. apply A. split; [exact (operands _ _ _ _ V M R n U)|exact (proj1 (reads _ _ _ Layout _ _ _ M R) n U)].
+  destruct Kind as [->|[q ->]].
+  - apply (LocatedLive.arguments _ _ _ (Global (site_name site))).
+    intros n U. apply A. split; [exact (operands _ _ _ _ V M R n U)|exact (proj1 (reads _ _ _ Layout _ _ _ M R) n U)].
+  - apply (LocatedLive.arguments _ _ _ (Tmp q)).
+    intros n U. apply A. split; [exact (operands _ _ _ _ V M R n U)|exact (proj1 (reads _ _ _ Layout _ _ _ M R) n U)].
 Qed.

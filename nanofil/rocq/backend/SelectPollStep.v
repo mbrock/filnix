@@ -160,6 +160,7 @@ Proof.
   unfold sy in Plan,Ctx.
   constructor.
   - unfold SelectRep.active. rewrite Fn. now exists pl,rc.
+  - rewrite Fn,CS. exact (paid _ _ _ _ _ _ _ _ State).
   - rewrite Fn. intros pl' rc' P R. replace pl' with pl in R by congruence. now replace rc' with rc by congruence.
   - rewrite Fn. intros pl' rc' n k d f' pm' P R M O. subst f'.
     assert (pl' = pl) by congruence. subst pl'. assert (rc' = rc) by congruence. subst rc'.

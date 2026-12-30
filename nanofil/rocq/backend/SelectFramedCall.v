@@ -27,7 +27,7 @@ Let lo := layout_of md.
     sent, which can differ from the one the loader supplied. *)
 Definition packet c inner l :=
   let s := call_machine inner in let m := call_memory inner in
-  lc_mem l = m /\ lc_callers l <> [] /\
+  lc_mem l = m /\ lc_callers l <> [] /\ SelectLocalState.entry_credit w md c s (call_function inner) (lc_callers l) /\
   limit s - stack_slack + 8 <= stack s /\ stack s mod 16 = 8 /\ backed c s /\
   SelectCall.packet_at (call_function inner) (call_arguments inner) (SelectWire.direct_args md (call_function inner)) s /\
   (exists j, line_at a (caller_pc s) = Some j) /\
@@ -51,9 +51,9 @@ Lemma pushed_packet c inner fr cs fuel :
   incoming_frame w md os a c inner cs fuel -> backed c s ->
   SelectRetained.resident w md c l s -> packet c inner l.
 Proof.
-  intros l s Nonempty [b At] [(Eq & Bad & _)|(Neg & Loan & PC & (ls & Chain & Saves) & Links & Ret & Bound & Align & Space & Args & _ & Size)] Back
+  intros l s Nonempty [b At] [Credit [(Eq & Bad & _)|(Neg & Loan & PC & (ls & Chain & Saves) & Links & Ret & Bound & Align & Space & Args & _ & Size)]] Back
     (K & ro & arrays & Heap & _ & [Active _] & Parents & Slots & Lock); [contradiction|].
-  split; [reflexivity|]. split; [exact Nonempty|]. split; [exact Bound|]. split; [exact Align|].
+  split; [reflexivity|]. split; [exact Nonempty|]. split; [exact Credit|]. split; [exact Bound|]. split; [exact Align|].
   split; [exact Back|]. split; [exact Args|]. split; [exact PC|]. split; [exact Ret|].
   split; [exact Neg|]. split; [exact Loan|]. split; [exact Links|]. split; [exact Space|].
   split; [exact Size|]. split; [now exists ls|].
@@ -80,10 +80,11 @@ Lemma reenter c inner fr st cs fuel pc x :
   | PrivateEntry => SelectInstall.before_setup rt inner SelectInstall.Original s
   | _ => False end ->
   local_objects (fr_fn fr) = [] -> SelectRuntime.preserves w (call_memory c) (call_memory inner) ->
-  packet c inner l -> rep os md (settled w md os a ge) c l pc s.
+  Forall (fun p => local_objects (lf_fn (fst p)) = [] /\ lf_locals (fst p) = []) cs ->
+  packet c inner l -> rep os md (settled w md os a ge false) c l pc s.
 Proof.
   intros l s Ready Outside Start Path Replay Program Frame Load Seed Site [b Entered] Kind Empty Reserved
-    (_ & Nonempty & Bound & Align & Back & Args & PC & Ret & Neg & Loan & Links & Space & Size &
+    Older (_ & Nonempty & Credit & Bound & Align & Back & Args & PC & Ret & Neg & Loan & Links & Space & Size &
       (ls & Chain & Saves) & K & ro & arrays & Heap & Active & Parents & Slots & Lock).
   assert (Here : pc = start os x).
   { destruct Site as (_ & _ & _ & Match). unfold matches in Match.
@@ -95,7 +96,7 @@ Proof.
   - change (cs <> []) in Nonempty.
     refine (arriving w md os a c inner fr st cs fuel pc s Frame Load _ _ _).
     + now destruct cs.
-    + right. split; [exact Neg|]. split; [exact Loan|]. split; [exact PC|]. split; [now exists ls|].
+    + split; [exact Credit|]. right. split; [exact Neg|]. split; [exact Loan|]. split; [exact PC|]. split; [now exists ls|].
       split; [exact Links|]. split; [exact Ret|]. split; [exact Bound|]. split; [exact Align|].
       split; [exact Space|]. split; [exact Args|]. now split.
     + exists x. split; [exact (proj1 Site)|]. split; [exact Here|]. destruct (action x); try contradiction.
@@ -111,7 +112,7 @@ Proof.
         destruct cs; [now elim Nonempty|exact Active].
     + split; [exact Parents|]. split; [exact Slots|]. now rewrite <- (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))).
   - intros Has. now elim (Has Empty).
-  - now apply SelectBank.resume.
+  - split; [exact Older|now apply SelectBank.resume].
 Qed.
 
 (** We can start inside a nested call and follow the machine back to
@@ -123,7 +124,7 @@ Theorem from_cut table c l pc u :
   validated md -> covered family md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> environment_of md rt ge -> SelectRuntime.honest w rt ->
   SelectLibrary.links OutsideStep w table rt _ a md ge ->
-  cuts os md pc = true -> amd64_reaches a c pc u -> rep os md (settled w md os a ge) c l pc u ->
+  cuts os md pc = true -> amd64_reaches a c pc u -> rep os md (settled w md os a ge false) c l pc u ->
   OpenLocated.open_reached OutsideStep md ge c l ->
   exists sel : selected (fun call => SelectRuntime.ready w md call /\ returns_outside a call /\ SelectRuntime.sites_for w md call a)
     FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo,
@@ -139,7 +140,7 @@ Proof.
   destruct (simulation_for w md os a ge hs false false Built Unique Typed Valid table _ (SelectRuntime.ready w) (FileCall.result (SelectRuntime.function_lower w))
     ltac:(discriminate) ltac:(discriminate) Closed Checks (unrestricted md ge (SelectRuntime.ready w md)) (fun _ _ _ _ _ H => proj1 H) Plain Reads Env Honest
     (fun origin ready => conj ready (conj eq_refl (SelectLibrary.open_closed _ _ _ _ _ _ _ _ origin Link)))) as [Seed Run].
-  set (rel := fun call here j v => rep os md (tracking OutsideStep md ge (SelectRuntime.ready w md) (settled w md os a ge)) call here j v /\ amd64_reaches a call j v).
+  set (rel := fun call here j v => rep os md (tracking OutsideStep md ge (SelectRuntime.ready w md) (settled w md os a ge false)) call here j v /\ amd64_reaches a call j v).
   assert (Step : forall call here j v, cuts os md j = true -> rel call here j v ->
     segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) a hs ge lo (cuts os md) rel call false here j v).
   { intros call here j v Boundary [[[x Site] Inv] Path]. apply reached_segment; [|exact Path].
@@ -173,7 +174,7 @@ Definition returned_void c inner l links v :=
   (forall x, stack s + 8 <= x < stack outer + 8 -> bytes v x = bytes s x) /\
   get_reg S64 RAX v = 0 /\ exists K ro arrays,
     SelectRetained.retained_on w md c l v K ro arrays /\
-    Forall2 (SelectRetained.waiting w md K (lc_mem l) ro v) (lc_callers l) links /\
+    SelectRetained.waiting_all w md K (lc_mem l) ro v (lc_callers l) links /\
     SelectMap.mapped_slots w outer K (lc_mem l) v /\
     SelectRuntime.lock_state w (bytes v) (tls outer) = SelectRuntime.released.
 
@@ -187,7 +188,7 @@ Lemma export_void c inner fr lf pd cs m fuel links u K ro arrays rc pc resume :
   callers_linked w outer s u -> SelectRuntime.word_at u (tls s) = limit s ->
   (stack outer + 8 <= tls s \/ tls s + 24 <= stack s) ->
   SelectRetained.retained_on w md c l u K ro arrays ->
-  Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
+  SelectRetained.waiting_all w md K m ro u ((lf,pd)::cs) links ->
   SelectMapLocal.return_map w K m outer s u ->
   SelectRuntime.lock_state w (bytes u) (tls outer) = SelectRuntime.released ->
   frame rc s u -> exit_area rc s u -> (resume < List.length (output_lines os))%nat ->
@@ -214,7 +215,7 @@ Proof.
   assert (Meta : SelectRuntime.metadata_kept w u v).
   { intros x H. apply Private. destruct (proj2 (proj2 (SelectRuntime.initial_origins _ _ _ Ready)) x H) as [_ Outside].
     unfold reserved,cc,cc_at in Outside. unfold outer,cc,cc_at. lia. }
-  split; [exact (SelectRetained.waiting_change _ _ _ _ _ _ _ _ _ _ _ _ Chain Waiting eq_refl Meta Same)|].
+  split; [exact (SelectRetained.waiting_change _ _ _ _ _ _ _ _ _ _ _ _ Chain Waiting eq_refl (SelectRetained.same_rows _ _) Meta Same)|].
   split.
   - refine (SelectMapLocal.unlink_map _ _ _ _ _ _ _ Slots _ Meta Map Bytes).
     unfold top_link at 1. rewrite <- TLS. exact Top.
@@ -225,7 +226,7 @@ Qed.
 (** A void call has no result move. Even so, the caller must test
     the exception flag, refresh its volatile registers and recover
     the [[lower]] of every pointer that it still needs. *)
-Theorem resume_void c inner lf cs m fuel rc resume parent before rest links f st b v :
+Theorem resume_void allow_locals c inner lf cs m fuel rc resume parent before rest links f st b v :
   let s := call_machine inner in let pd := mkPending CVoid None in
   let l := mkLConfig (mkLFrame f st [] None (Exec b [] JRetVoid)) ((lf,pd)::cs) m fuel in
   let next := mkLConfig (with_store lf (refresh (lf_store lf) v)) cs m fuel in
@@ -238,13 +239,13 @@ Theorem resume_void c inner lf cs m fuel rc resume parent before rest links f st
   active_frame w md os a c parent (mkLConfig lf cs m fuel) before ->
   frame_ready (mkLConfig lf cs m fuel) -> chain md (call_machine c) ((lf,pd)::cs) s s links ->
   (stack (call_machine c) + 8 <= tls s \/ tls s + 24 <= stack s) ->
-  SelectRuntime.preserves w (call_memory c) m -> returned_void c inner l links v ->
+  saved_locals md c lf cs -> balance w allow_locals c lf cs m -> returned_void c inner l links v ->
   lstep ge lo l next /\ segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w))
-    a hs ge lo (cuts os md) (rep os md (inv w md os a ge)) c false next resume v.
+    a hs ge lo (cuts os md) (rep os md (inv w md os a ge allow_locals)) c false next resume v.
 Proof.
   intros s pd l next [Valid [Plain [Reads Env]]] Ready Outside Start Path Replay Ret
-    (Empty & Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & _)
-    Suspended Framed NZ Back Old Control Chain Apart Reserved
+    (_ & Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & _)
+    Suspended Framed NZ Back Old Control Chain Apart Saved Reserved
     ([_ [SP [BP [Regs Top]]]] & Map & Limit & Links & Same & Clear & K & ro & arrays & Heap & Waiting & Slots & Free).
   pose proof Old as [(p & q & P & Q & Body) _ _ _ _ _ _ _ _].
   cbn [lc_frame lf_fn] in P,Q. rewrite Plan in P. injection P as <-. rewrite Ctx in Q. injection Q as <-.
@@ -266,19 +267,20 @@ Proof.
     all: refine (restore_parent w md os a c s parent before lf cs m fuel rc pl rest v _ _ pd links
       Ready After Links Limit Apart Suspended Plan Ctx Framed NZ Back _ _ _ Old _);
       [exact Map|intros; split; reflexivity|intros; reflexivity|exists pl,rc; split; [exact Plan|]; split; [exact Ctx|]; now apply flags_body]. }
-  split; [exact Step|]. refine (finish_register w md os a ge hs c next resume v rc None _ _ Control Room Window Empty Pending).
+  split; [exact Step|]. refine (finish_register w md os a ge allow_locals hs c next resume v rc None _ _ Control Room Window Pending).
   assert (Program : program_ok md ge) by (exact (conj Valid (conj Plain (conj Reads Env)))).
-  constructor; try assumption.
+  assert (Roots : SelectRetained.resident w md c next v /\ SelectLocalState.live w md c next v).
+  2: { destruct Roots. constructor; try assumption.
   - destruct Path as (z & init & first & Neg & Begin & Reach). exists z,init,first. split; [exact Neg|].
     split; [exact Begin|eapply SelectLiveness.append_core; [exact Reach|now apply rt_step]].
   - exact (replay_one w md ge _ _ _ Program Ready Replay Step eq_refl).
   - refine (resuming w md os a c next resume v rc (SelectImportLane.General (SelectResult.Plain None)) Suffix _ Point). split; [exact Control|].
-    exists (packet_bytes inner). exact (conj Room (conj Window (or_introl Pending))).
-  - pose proof Suspended as (Tail & _ & _ & _ & _ & TLS & Link & _).
+    exists (packet_bytes inner). exact (conj Room (conj Window (or_introl Pending))). }
+  pose proof Suspended as (Tail & _ & _ & _ & _ & TLS & Link & _).
     assert (Head : top_link s s = frame_link rc parent).
     { unfold top_link at 1. rewrite TLS. rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed in Link. exact Link. }
     refine (return_roots w md ge c s parent v v rc pl pd [] lf cs m fuel _ (lc_frame l) K ro arrays links
-      Valid Plain Reads Env Ready Path Step After Waiting Heap (fun _ _ => Slots) Free Empty Plan Ctx Framed _ Point Head
+      Valid Plain Reads Env Ready Path Step After Waiting Heap (fun _ _ => Slots) Free Saved Plan Ctx Framed _ Point Head
       (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Tail))) Apart eq_refl _ _ _ _).
     + intros n Class _ [].
     + intros; split; reflexivity.
@@ -288,8 +290,6 @@ Proof.
     + intros _ Active. apply SelectRetained.at_cut.
       * exact (SelectForwardTrace.caller_cut _ _ _ _ _ _ _ _ _ _ Valid Plain Reads Env Ready Path).
       * apply (proj1 (in_body w md c next v K ro (fun n => Point n None))). exact Active.
-  - intros Has. now elim (Has Empty).
-  - now apply SelectBank.resume.
 Qed.
 
 End Nested.

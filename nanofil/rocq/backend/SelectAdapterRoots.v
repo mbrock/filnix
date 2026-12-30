@@ -74,7 +74,7 @@ Lemma installed_roots prior K ro arrays x cap lw out t :
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   SelectRuntime.ready w md c -> reached md ge c (mkLConfig fr ((lf,pd)::cs) prior fuel) -> lstep ge lo (mkLConfig fr ((lf,pd)::cs) prior fuel) next ->
   chain md (call_machine c) ((lf,pd)::cs) s u links ->
-  Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
+  SelectRetained.waiting_all w md K m ro u ((lf,pd)::cs) links ->
   SelectRetained.retained_on w md c l u K ro arrays ->
   SelectRuntime.origin_links w rt ->
   (top_link (call_machine c) v = top_link s s -> SelectRuntime.metadata_kept w u v ->
@@ -94,6 +94,8 @@ Proof.
   intros next Valid Plain Keep Env Ready Path Step Chain Waiting Roots Origins Slots Free Member Objects Home Plan Ctx Framed
     Control Head TLS Apart Map Private Same Frame State Root LW (Body & Local & Map' & Writes).
   pose proof (proj2 (proj2 (proj2 Control))) as Point.
+  assert (Saved : saved_locals md c lf cs).
+  { split; [destruct links; [contradiction|exact (proj1 (proj2 (proj1 Waiting)))]|congruence]. }
   pose proof (SelectForwardTrace.caller_cut _ _ _ _ _ _ _ _ _ _ Valid Plain Keep Env Ready Path) as Empty.
   assert (Keeps : forall mid, preserved_lowers parent v mid out -> forall n a k e,
     read_temp pm out n P = Some (WPtr (mkPtr a k)) -> pm_lower pm n = HSlot e ->
@@ -102,9 +104,9 @@ Proof.
   destruct (copy_cases x cap lw out t Valid Member Home (conj Body (conj Local (conj Map' Writes)))) as [[Unique Scalar]|[d Eq]].
   - rewrite <- LocatedNeed.allocated_inventory with (sy:=Abi.module_symbols md) in Unique.
     assert (Prior : SelectRetained.resident w md c next v).
-    { refine (return_roots w md ge c s parent u v caller pl pd [] lf cs m fuel out fr K ro arrays links
-        Valid Plain Keep Env Ready Path Step Chain Waiting Roots Slots Free Objects Plan Ctx Framed (fun n C _ => Unique n C)
-        Point Head TLS Apart Map Private Same (ex_intro _ v (conj Frame (conj eq_refl eq_refl))) _).
+    { refine (proj1 (return_roots w md ge c s parent u v caller pl pd [] lf cs m fuel out fr K ro arrays links
+        Valid Plain Keep Env Ready Path Step Chain Waiting Roots Slots Free Saved Plan Ctx Framed (fun n C _ => Unique n C)
+        Point Head TLS Apart Map Private Same (ex_intro _ v (conj Frame (conj eq_refl eq_refl))) _)).
       intros _ Active. apply SelectRetained.at_cut; [exact Empty|].
       apply (in_body w md c next v K ro (fun n => Point n None)). exact Active. }
     exact (scalar_copy_roots out t Objects (conj Valid (conj Plain (conj Keep Env))) Ready Origins Member Plan Ctx
@@ -113,10 +115,10 @@ Proof.
     set (z := set_reg S64 RCX lw v).
     assert (Word : get_reg S64 RCX z = lw) by (unfold z; rewrite get_set_reg_same by easy; exact LW).
     assert (Prior : SelectRetained.resident_with [d] w md c next z).
-    { refine (return_roots w md ge c s parent u z caller pl pd [d] lf cs m fuel out fr K ro arrays links
+    { refine (proj1 (return_roots w md ge c s parent u z caller pl pd [d] lf cs m fuel out fr K ro arrays links
         Valid Plain Keep Env Ready Path Step Chain Waiting Roots
-        (fun Head Meta => SelectMapLocal.same_words _ _ _ _ v z eq_refl eq_refl (Slots Head Meta)) Free Objects Plan Ctx Framed (fun _ _ N => N)
-        Point Head TLS Apart Map Private Same (ex_intro _ v (conj Frame (conj eq_refl eq_refl))) _).
+        (fun Head Meta => SelectMapLocal.same_words _ _ _ _ v z eq_refl eq_refl (Slots Head Meta)) Free Saved Plan Ctx Framed (fun _ _ N => N)
+        Point Head TLS Apart Map Private Same (ex_intro _ v (conj Frame (conj eq_refl eq_refl))) _)).
       intros Meta Active. split; [exact Active|]. eexists. split; [exact Read|]. rewrite Word.
       eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|exact Meta]. }
     refine (empty_pointer_roots w md os addr ge c next z t d parent off pl caller v mid Objects Ready Control Empty Prior Plan Ctx State Low

@@ -26,14 +26,14 @@ Lemma start_live w md c f st cs m fuel b bs locs rest u s :
   SelectRep.active md s (at_inst f st (pending f) cs (b_label b) rest (b_jump b) m fuel) u -> fn_blocks f = b :: bs ->
   b_insts b = locs ++ rest -> prepared_insts locs = [] ->
   (local_objects f <> [] -> (cs <> [] -> nested_kind md f) /\ (f = call_function c \/ SelectRuntime.nested md) /\
-    room (SelectRuntime.local_space w) m (budget (local_objects f)) /\ once f = true /\
+    room (local_cursor (fst (SelectRuntime.local_space w)) cs,snd (SelectRuntime.local_space w)) m (cost f) /\ once f = true /\
     forall pl rc, lower_function (module_symbols md) f = Some pl ->
       Amd64StaticUsesLines.allocated_context (module_symbols md) f pl = Some rc -> locals_ok f pl rc = true /\
       forall x n, In (x,n) (local_objects f) -> uninstalled rc s u x) ->
   live w md c (at_inst f st (pending f) cs (b_label b) rest (b_jump b) m fuel) u.
 Proof.
   intros Active Blocks Insts Empty At. unfold live. rewrite (active_base _ _ _ _ Active).
-  cbn [at_inst lc_frame lf_fn lc_mem lc_callers lf_at lf_locals remaining].
+  cbn [used_to at_inst lc_frame lf_fn lc_mem lc_callers lf_at lf_locals remaining].
   intro Nonempty. destruct (At Nonempty) as [Kind [Fn [Room [Once Layout]]]].
   destruct (entry_only _ _ _ Once Blocks) as [Decl _]. rewrite Insts in Decl.
   pose proof (no_declarations _ Empty) as Skip. unfold declarations in Decl,Skip.
@@ -42,8 +42,12 @@ Proof.
   split; [exact Kind|]. split; [exact Fn|]. split; [exact Once|]. split.
   { split; [intros x n y k base Member _ Eq|intros x n base Member Eq];
       rewrite (undeclared _ _ _ Member) in Eq; discriminate. }
-  split.
-  - intros _. exists (fst (SelectRuntime.local_space w)). split; [lia|]. now rewrite <- surjective_pairing.
+  assert (Offset : forall a : Z, (match local_objects f with [] => a | ls => a + budget ls - budget (local_objects f) end) = a).
+  { intro a. destruct (local_objects f); lia. }
+  rewrite Offset. split; [apply cursor_low|]. split.
+  { unfold cost. pose proof (budget_nonnegative (local_objects f)). lia. }
+  split; [exact (proj1 (proj2 (proj2 Room)))|]. split.
+  - intros _. exact Room.
   - intros pl rc Plan Ctx x n Member. assert (Seen : existsb (fun p => name_eqb x (fst p)) (local_objects f) = true).
     { apply existsb_exists. exists (x,n). split; [exact Member|apply Walk.name_eqb_refl]. }
     destruct (Layout pl rc Plan Ctx) as [Check Zero].

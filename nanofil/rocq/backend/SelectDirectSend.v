@@ -81,13 +81,13 @@ Qed.
 (** A call pushes the return address just below the arguments. The
     caller keeps its own frame above them, and the callee can read
     every argument from its incoming register or stack slot. *)
-Theorem direct_transmit {result : FileCall.exit_contract} md outer {rt code} (a : addresses rt code) c ge pc f st b rest j cs m fuel
+Theorem direct_transmit {result : FileCall.exit_contract} md outer {rt code} (a : addresses rt code) c ge pc f st locals b rest j cs m fuel
     res name dst args xs zs R g first bs init pl rc u links d start target :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let s := call_machine c in
   let private := private_callee rc name in let ws := Abi.fast_args args in let pop := reservation ws in
-  let saved := mkLFrame f st [] None (Exec b rest j) in let callers := (saved,mkPending res None)::cs in
+  let saved := mkLFrame f st locals None (Exec b rest j) in let callers := (saved,mkPending res None)::cs in
   let resume := continuation private (pc + List.length (direct_setup rc private ws))%nat in
-  lreachable ge lo start (mkLConfig (mkLFrame f st [] None
+  lreachable ge lo start (mkLConfig (mkLFrame f st locals None
     (Exec b (Call res (Global name) args::rest) j)) cs m fuel) ->
   chain md outer cs s u links -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   body (lo_place lo f) rc s st u -> exit_area rc s u -> SelectMixed.mixed rc s u (view (lo_place lo f) st) R args xs zs ->

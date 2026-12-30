@@ -16,6 +16,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition shift_op kind := match kind with ShiftLeft => Shl | ShiftRight => Shr | ShiftSigned => Sar end.
 Definition shift_name kind := match kind with ShiftLeft => "shl" | ShiftRight => "shr" | ShiftSigned => "sar" end.
 Definition count half y := y mod size_bits (width half).
@@ -182,7 +185,7 @@ Theorem run_shift {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs (result:=result) fam_shift.
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_shift.
 Proof.
   intros V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.
@@ -209,6 +212,8 @@ Proof.
     + unfold pm,lo in *. destruct kind,half;
         cbn -[value_x view lo_place read_input] in A,B |- *; rewrite A,B; reflexivity.
 Qed.
+
+End CallerMode.
 
 Module CountExample.
 Import IRNotation.

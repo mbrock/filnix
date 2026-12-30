@@ -13,7 +13,7 @@ From Backend Require SelectRuntime SelectMap.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem resume_free {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p m t entry parent pl rc ls K ro arrays pc :
+Theorem resume_free {allow_locals : bool} {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p m t entry parent pl rc ls K ro arrays pc :
   let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in
   let st := refresh (lf_store lf) t in let next := resume_at l site m st in let links := frame_link rc parent :: ls in
   program_ok md ge -> SelectRuntime.ready w md c -> reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
@@ -21,10 +21,10 @@ Theorem resume_free {result : FileCall.exit_contract} {OutsideStep : OpenIR.effe
   free_res (WPtr p) (lc_mem l) = Some (ok,m) -> objects_fit (m_regions m) -> freed_empty (m_regions m) ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> active_frame w md os a c parent (mkLConfig (with_store lf st) (lc_callers l) (lc_mem l) (lc_fuel l)) t ->
-  backed c t -> chain md base (lc_callers l) parent t ls -> length (lc_callers l) = length ls ->
+  backed c t -> chain md base (lc_callers l) parent t ls -> waiting_all w md K m ro t (lc_callers l) ls ->
   SelectRuntime.typed (projection md (waiting_calls l site) links base entry) w K m ro t ->
   retained_on w md c next t K ro arrays -> SelectMap.mapped_slots w base K m t -> SelectRuntime.lock_state w (bytes t) (tls base) = SelectRuntime.released ->
-  Z.land (get_reg S8 RAX t) 1 = 0 -> back_at (result:=result) w md os a ge c parent rc (SelectImportLane.General (Plain None)) 0 pc l site t.
+  Z.land (get_reg S8 RAX t) 1 = 0 -> back_at (allow_locals:=allow_locals) (result:=result) w md os a ge c parent rc (SelectImportLane.General (Plain None)) 0 pc l site t.
 Proof.
   intros base lf f st next links Program Ready Reach Replay Control Objects At Void Site Free Fit Empty Plan Ctx Framed State Back
     Chain Size Saved Heap Slots Lock Clear.
@@ -32,7 +32,9 @@ Proof.
   pose proof (continued _ _ _ _ _ _ t m Site Free) as Step. fold lf st next in Step.
   pose proof (located_core LinkedIR.E_boundary _ _ _ _ Step) as Open.
   split; [reflexivity|]. split; [reflexivity|]. exists m. split.
-  { intro Spare. rewrite (proj1 (proj2 Control) Objects) in Spare.
+  { unfold balance. destruct allow_locals.
+    - intro Spare. exact (SelectBank.free_spare _ _ _ _ _ Spare (free_res_lifetime _ _ _ _ Free)).
+    - intros [Old Spare]. split; [exact Old|]. rewrite (proj1 (proj2 Control) Objects) in Spare.
     exact (SelectBank.resume _ _ _ _ (SelectBank.chain _ _ _ _ (SelectBank.refund w c [] _ _ Spare eq_refl)
       (SelectBank.freeing _ _ _ (free_res_lifetime _ _ _ _ Free)))). }
   exists st. split; [now apply located_core|]. split.

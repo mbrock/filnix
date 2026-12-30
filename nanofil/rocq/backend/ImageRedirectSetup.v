@@ -22,7 +22,7 @@ Let base := call_machine c.
 Let lo := layout_of md.
 Context {result : FileCall.exit_contract}.
 Let cut := cuts os md.
-Let routed mode := rep os md (inv_by w md os a ge mode).
+Let routed mode := rep os md (inv_by w md os a ge false mode).
 Let via mode := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut (routed mode) c.
 
 Theorem setup mode (LocalExit : SelectCall.local_exit result) s u pc f st label lead rest j cs m fuel pl rc d n symbol args xs zs :
@@ -34,7 +34,7 @@ Theorem setup mode (LocalExit : SelectCall.local_exit result) s u pc f st label 
   let pop := import_pop args in let lines := SelectMixedCaller.invoke rc ws symbol in
   let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
   let moves := (release pop ++ rfast_result rc Registers (channels_of d))%list in
-  inv_by w md os a ge mode c initial pc u -> active_frame w md os a c s initial u -> Fuse.prepared_insts lead = [] ->
+  inv_by w md os a ge false mode c initial pc u -> active_frame w md os a c s initial u -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
   import_room args = true ->
@@ -50,7 +50,7 @@ Proof.
   intros res insts initial l ws pop lines resume moves Inv State Skip Member Plan Ctx Framed Depth Room Given Len Here Inside Tail Next.
   pose proof Inv as [Ready _ _ Path Replay Back _ (K & ro & arrays & Heap & _ & [Active _] & Older & Slots & Free) Program].
   pose proof Program as (V & Plain & Reads & Env).
-  pose proof State as [(p & q & P & Q & Body) Area _ [ls [Chain Count]] _ Cont Align Limit _].
+  pose proof State as [(p & q & P & Q & Body) _ Area _ [ls [Chain Count]] _ Cont Align Limit _].
   change (Abi.lower_function (Abi.module_symbols md) f = Some p) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context (Abi.module_symbols md) f pl = Some q) in Q. rewrite Ctx in Q. injection Q as <-.
   specialize (Area _ _ Plan Ctx). pose proof (body_frame _ _ _ _ _ Body) as Frame.

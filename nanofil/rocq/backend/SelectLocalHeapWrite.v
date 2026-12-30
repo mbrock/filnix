@@ -21,7 +21,7 @@ Lemma exclude_stack w md c f pl rc st locals cs b ins j m fuel u K (more : Value
 Proof.
   intros l State Plan Ctx Old Prior x n base Member At New.
   assert (Nonempty : local_objects f <> []) by (intro E; change (In (x,n) (local_objects f)) in Member; now rewrite E in Member).
-  destruct (State Nonempty) as (_ & _ & _ & _ & _ & All).
+  destruct (State Nonempty) as (_ & _ & _ & _ & _ & _ & _ & _ & All).
   destruct (All pl rc Plan Ctx x n Member) as [_ Value].
   destruct (existsb _ _) in Value; [destruct Value; congruence|].
   destruct Value as (base' & Eq & _ & _ & _ & Reg & _).
@@ -54,12 +54,13 @@ Lemma heap_write w md c f pl rc st last locals cs b ins rest j m t fuel s u v K 
 Proof.
   intros l Old BP BP' Plan Ctx Area Words Decl Excluded Kept Found Regions Write Objects.
   unfold live in Old. rewrite BP in Old. rewrite BP'.
-  destruct (Old Objects) as (Outer & Fn & Once & Unique & Pending & All).
+  destruct (Old Objects) as (Outer & Fn & Once & Unique & L & Span & H & Pending & All).
   split; [exact Outer|]. split; [exact Fn|].
   split; [exact Once|]. split; [exact Unique|].
-  cbn [l at_inst lc_frame lf_fn lf_locals lf_at lc_mem remaining] in *. rewrite <- Decl. split.
-  - intros More. destruct (Pending More) as (lo & Bound & A & B & C & D & Room).
-    exists lo. split; [exact Bound|]. split; [exact A|]. split; [exact B|]. split; [exact C|]. split; [exact D|].
+  cbn [used_to l at_inst lc_frame lc_callers lf_fn lf_locals lf_at lc_mem remaining] in *. rewrite <- Decl.
+  split; [exact L|]. split; [exact Span|]. split; [exact H|]. split.
+  - intros More. destruct (Pending More) as (A & B & C & D & Room).
+    split; [exact A|]. split; [exact B|]. split; [exact C|]. split; [exact D|].
     intros a Range. rewrite Regions. exact (Room a Range).
   - intros p r P R x n Member. rewrite Plan in P. injection P as <-. rewrite Ctx in R. injection R as <-.
     destruct (All pl rc Plan Ctx x n Member) as [Layout Init]. split; [exact Layout|].

@@ -14,6 +14,9 @@ From Backend Require SelectRuntime SelectRetained SelectRun.
 Import ListNotations.
 Local Open Scope nat_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Section Segment.
 Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (hs : nat -> nat -> havoc) (c : function_call) (ge : genv) (lo : layout)
@@ -68,8 +71,8 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
 Context {result : FileCall.exit_contract}.
 Let lo := layout_of md.
 Let cut := cuts os md.
-Let rel := rep os md (inv w md os a ge).
-Let routed mode := rep os md (inv_by w md os a ge mode).
+Let rel := rep os md (inv w md os a ge allow_locals).
+Let routed mode := rep os md (inv_by w md os a ge allow_locals mode).
 Let run mode := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut (routed mode) c.
 
 Definition straight pc lines := placed_at (output_lines os) pc lines /\
@@ -80,12 +83,12 @@ Definition straight pc lines := placed_at (output_lines os) pc lines /\
 Theorem leave_thunk_by mode parent rc dest pop resume l call exit z initial start u :
   let moves := rfast_result rc Registers (channels_of dest) in
   let last := resume + length (release pop ++ moves) in
-  inv_by w md os a ge mode c initial start u -> SelectBank.spare w c (lf_locals (lc_frame l)) (lc_mem l) ->
+  inv_by w md os a ge allow_locals mode c initial start u -> balance w allow_locals c (lc_frame l) (lc_callers l) (lc_mem l) ->
   straight resume (release pop ++ moves) ->
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
   straight exit epilogue ->
   fragment result a c ge lo (fun ret at_ret t => ret = Some (Resume resume) /\ at_ret = l /\
-    back_at (result:=result) w md os a ge c parent rc dest pop resume l call t) epilogue exit l z ->
+    back_at (allow_locals:=allow_locals) (result:=result) w md os a ge c parent rc dest pop resume l call t) epilogue exit l z ->
   run mode (cut exit) l exit z.
 Proof.
   intros moves last [Ready Outside Origin _ _ _ _ _ Program] Reserve [Tail Quiet] [Cut Start] Site [End Clear] Ret.
@@ -118,24 +121,24 @@ Qed.
 Theorem leave_thunk parent rc dest pop resume l call exit z initial start u :
   let moves := rfast_result rc Registers (channels_of dest) in
   let last := resume + length (release pop ++ moves) in
-  inv w md os a ge c initial start u -> SelectBank.spare w c (lf_locals (lc_frame l)) (lc_mem l) ->
+  inv w md os a ge allow_locals c initial start u -> balance w allow_locals c (lc_frame l) (lc_callers l) (lc_mem l) ->
   straight resume (release pop ++ moves) ->
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
   straight exit epilogue ->
   fragment result a c ge lo (fun ret at_ret t => ret = Some (Resume resume) /\ at_ret = l /\
-    back_at (result:=result) w md os a ge c parent rc dest pop resume l call t) epilogue exit l z ->
+    back_at (allow_locals:=allow_locals) (result:=result) w md os a ge c parent rc dest pop resume l call t) epilogue exit l z ->
   segment FileCall.owned result a hs ge lo cut rel c (cut exit) l exit z.
 Proof. exact (leave_thunk_by (FileRun a hs) parent rc dest pop resume l call exit z initial start u). Qed.
 
 Theorem import_return_by mode parent rc dest pop resume l call out exit pc v initial start u :
   let moves := rfast_result rc Registers (channels_of dest) in
   let last := resume + length (release pop ++ moves) in
-  stays mode fast_line v -> inv_by w md os a ge mode c initial start u -> SelectBank.spare w c (lf_locals (lc_frame l)) (lc_mem l) ->
+  stays mode fast_line v -> inv_by w md os a ge allow_locals mode c initial start u -> balance w allow_locals c (lc_frame l) (lc_callers l) (lc_mem l) ->
   straight resume (release pop ++ moves) ->
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
   straight exit epilogue -> label_pc (output_lines os) out = Some exit ->
   straight pc [fast_line;ins0 "jmp" [sym out]] ->
-  fragment result a c ge lo (after_import (result:=result) w md os a ge c parent rc dest pop resume l call out exit pc) [fast_line] pc l v ->
+  fragment result a c ge lo (after_import (allow_locals:=allow_locals) (result:=result) w md os a ge c parent rc dest pop resume l call out exit pc) [fast_line] pc l v ->
   run mode (cut pc) l pc v.
 Proof.
   intros moves last Local Inv Reserve Tail Cut Site End Label [Pair No] [Safe Step].
@@ -157,12 +160,13 @@ Qed.
 Theorem import_return parent rc dest pop resume l call out exit pc v initial start u :
   let moves := rfast_result rc Registers (channels_of dest) in
   let last := resume + length (release pop ++ moves) in
-  inv w md os a ge c initial start u -> SelectBank.spare w c (lf_locals (lc_frame l)) (lc_mem l) ->
+  inv w md os a ge allow_locals c initial start u -> balance w allow_locals c (lc_frame l) (lc_callers l) (lc_mem l) ->
   straight resume (release pop ++ moves) ->
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
   straight exit epilogue -> label_pc (output_lines os) out = Some exit ->
   straight pc [fast_line;ins0 "jmp" [sym out]] ->
-  fragment result a c ge lo (after_import (result:=result) w md os a ge c parent rc dest pop resume l call out exit pc) [fast_line] pc l v ->
+  fragment result a c ge lo (after_import (allow_locals:=allow_locals) (result:=result) w md os a ge c parent rc dest pop resume l call out exit pc) [fast_line] pc l v ->
   segment FileCall.owned result a hs ge lo cut rel c (cut pc) l pc v.
 Proof. exact (import_return_by (FileRun a hs) parent rc dest pop resume l call out exit pc v initial start u eq_refl). Qed.
 End Return.
+End CallerMode.

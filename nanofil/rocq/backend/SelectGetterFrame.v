@@ -97,14 +97,7 @@ Proof.
   symmetry. apply read_at_agree. intros i I. cbn in I. apply Meta. right. left. exists o,(word_at u o). split; [exact Listed|left; lia].
 Qed.
 
-Lemma grow_waiting w md K K' m ro ro' u cs ls : growth m K K' ro ro' ->
-  Forall2 (waiting w md K m ro u) cs ls -> Forall2 (waiting w md K' m ro' u) cs ls.
-Proof.
-  intros (Grow & Dead & _) All. induction All as [|caller link cs ls Head Tail IH]; constructor; [|exact IH].
-  intros pl rc Plan Ctx n p Class Live Skip Read e Slot.
-  eapply home_change; [exact (Head pl rc Plan Ctx n p Class Live Skip Read e Slot)|reflexivity|exact Grow|exact Dead|].
-  intros x M. now split.
-Qed.
+From Backend Require SelectPointerDemand.
 
 (** The getter can overwrite the scratch registers before the caller
     saves the result. We account for those registers in the store,
@@ -123,7 +116,7 @@ Theorem returned w md os rt (a : addresses rt (output_lines os)) c s f st locals
   intact w c u t -> (word_at t (top u+8) = word_at u (top u+8) \/
     symbol_address rt (origin_label (name_text (fn_name f)) "c") = Some (word_at t (top u+8))) ->
   metadata_kept w u t -> growth m K K' ro ro' ->
-  demands w md K m ro u (with_store (lc_frame l) original) (get_reg S64 RBP u) [] -> Forall2 (waiting w md K m ro u) cs ls ->
+  demands w md K m ro u (with_store (lc_frame l) original) (get_reg S64 RBP u) [] -> waiting_all w md K m ro u cs ls ->
   backed c t /\ active_frame w md os a c s next t /\ suspended_demands w md c next t K' ro' /\
   demands w md K' m ro' t (with_store (lc_frame l) original) (get_reg S64 RBP t) [] /\ mapped_slots w outer K' m t.
 Proof.
@@ -143,6 +136,7 @@ Proof.
     destruct (frame_mapping c s u t rc Map Back High Bound TLS Area) as [Exit Slots].
     constructor; cbn [next at_inst lc_frame lf_fn lc_callers].
     + exact After.
+    + exact (paid _ _ _ _ _ _ _ _ State).
     + intros pl' rc' P C. unfold sy in Plan,Ctx. rewrite Plan in P. injection P as <-. rewrite Ctx in C. now injection C as <-.
     + intros pl' rc' n k d P C M O. unfold sy in Plan,Ctx. rewrite Plan in P. injection P as <-.
       rewrite Ctx in C. injection C as <-. apply Slots. exact (slots _ _ _ _ _ _ _ _ State _ _ _ _ _ Plan Ctx M O).
@@ -157,7 +151,7 @@ Proof.
       * exists "c". split; [right; now left|exact Changed]. }
   split; [exact Back|]. split; [exact Resume|]. split.
   - eapply waiting_intro; [exact Later|exact After|].
-      eapply waiting_change; [exact Chain|exact (grow_waiting _ _ _ _ _ _ _ _ _ _ Grow Wait)|reflexivity|exact Meta|intros; apply Bytes; lia].
+      eapply waiting_change; [exact Chain|eapply SelectPointerDemand.waiting_move; [exact Chain|apply same_rows|intros lw cap H; eapply home_change; [exact H|reflexivity|exact (proj1 Grow)|exact (proj1 (proj2 Grow))|intros; now split]|intros h e Row New; exact (proj2 (proj2 Grow) h _ New Row eq_refl)|exact Wait]|reflexivity|apply same_rows|exact Meta|intros; apply Bytes; lia].
   - split.
     + intros n p Class Need Free Read d Slot.
       pose proof (Active n p Class Need Free Read d Slot) as Old.

@@ -18,6 +18,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Lemma consume_shape x : fam_consume x = true -> exists ord eb pos idx k q n d,
   action x = Instruction ord eb pos (EPlain idx (PAbi [AOrigin; AConsumeVa k (Tmp q) n d])) /\
   source_ok x q = true /\ SelectPollFrame.check (allocated_placement (fn x) (lowered x) (context x)) (context x) = true /\
@@ -34,7 +37,7 @@ Qed.
 
 Theorem consume_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
-  unique_labels (output_lines os) = true -> run_family w md os a ge hs (result:=result) fam_consume.
+  unique_labels (output_lines os) = true -> run_family w md os a ge allow_locals hs (result:=result) fam_consume.
 Proof.
   intros Honest Built Labels x c l pc u Ok Site Cut Machine Inv.
   destruct (consume_shape _ Ok) as (ord & eb & pos & idx & k & q & n & d & Act & Source & Check & No & Dest).
@@ -108,7 +111,7 @@ Proof.
   - destruct (suspended_at _ _ _ _ _ _ _ _ Frame) as (ls & Chain & Saved).
     eapply waiting_intro; [exact (chain_bytes _ _ _ _ _ _ g Chain eq_refl)|exact After|].
     eapply waiting_change; [exact Chain|exact (waiting_at _ _ _ _ _ _ _ _ _ Chain (here _ _ _ _ _ _ _ _ Frame) Saved Parents)|
-      reflexivity|intros; now split|intros; reflexivity].
+      reflexivity|apply same_rows|intros; now split|intros; reflexivity].
   - exact (SelectMapLocal.same_words _ _ _ _ u g eq_refl eq_refl Scanned).
   - intros t base value next after Cap KeptBase AX DX Get Regions Back Active World Demands Wait Scan Lock.
     pose proof (SelectCursorRead.payload m (mkPtr addr cap) K ro arr u base (retained_heap _ _ _ _ _ _ _ _ Heap) KeptBase Cap
@@ -134,3 +137,4 @@ Proof.
     all: intros out r last Local; replace (S (S (S (pc + List.length prefix)))) with (pc + (List.length prefix + S 2))%nat by lia;
       intros Final Backed; exact (Exit out r next Local Final Backed (fun Has => False_rect _ (Has Objects))).
 Qed.
+End CallerMode.

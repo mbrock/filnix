@@ -21,10 +21,12 @@ Lemma declared w md c f pl rc st locals cs b before lead rest m fuel u q x off n
 Proof.
   intros check l Live Member At Body Skip Plan Ctx Active.
   assert (Objects : local_objects f <> []) by (intro E; rewrite E in Member; contradiction).
-  destruct (Live Objects) as (_ & _ & Once & _ & _ & All). rewrite (active_base _ _ _ _ Active) in All.
+  destruct (Live Objects) as (_ & _ & Once & _ & Low & Span & High & _ & All). rewrite (active_base _ _ _ _ Active) in All.
   specialize (All pl rc Plan Ctx x size Member). cbn [l cursor lf_at lc_frame remaining] in All.
   rewrite (skip_declarations _ _ Skip) in All. rewrite app_assoc in Body.
-  rewrite (past_prefix _ _ _ _ _ Once At Body ltac:(intros; reflexivity)) in All. exact All.
+  rewrite (past_prefix _ _ _ _ _ Once At Body ltac:(intros; reflexivity)) in All.
+  destruct All as (Test & base & Found & Value). split; [exact Test|]. exists base. split; [exact Found|].
+  eapply widen; [exact Low|eapply Z.le_trans; [exact (proj2 Span)|exact High]|exact Value].
 Qed.
 
 Lemma checked_local ge md f pl rc st locals cs b locs rest j m fuel q x off n r al base :

@@ -36,6 +36,7 @@ Theorem enter_body c s u f st b lead rest j cs m fuel pl rc d q args g first bs 
     SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     (fn_params g) [] (SelectWire.direct_args md g) (bindings g ys)) ->
   fn_blocks g = first::bs -> variadic_func g = false ->
+  (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> SelectRuntime.local_target g r = true) ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 8 <= stack entry) ->
   (packet_at g ys (SelectWire.direct_args md g) entry -> loaded (lo_place lo g) (bindings g ys) init) ->
   chain md outer cs s u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
@@ -49,7 +50,7 @@ Theorem enter_body c s u f st b lead rest j cs m fuel pl rc d q args g first bs 
   incoming_frame w md os a c inner callers fuel /\ packet_at g ys (SelectWire.direct_args md g) entry.
 Proof.
   intros outer pm res pt l lf pd callers next inner Valid Plain Reads Env Honest Ready Path Back Roots State Neg Skip
-    Member Suffix Plan Ctx Framed NZ Objects Home Len Pair Blocks Fixed Depth Load Chain Count Link Child Window
+    Member Suffix Plan Ctx Framed NZ Objects Home Len Pair Blocks Fixed Target Depth Load Chain Count Link Child Window
     Apart HighStack Floor Align Map Change Same.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & r & P0 & C & Body).
   change (Abi.lower_function sy f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
@@ -70,7 +71,7 @@ Proof.
     split; [exact (Load n P _ Temp Val)|]. split; [exact Word|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
   pose proof (push_live w md ge c f st [] b lead rest j cs m fuel res (pd_conv pd) (RawCall res (Tmp q) args) g first bs init
-    pl rc s u ls _ entry (Single.raw_call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain
+    pl rc s u ls _ entry (empty_done lf Objects eq_refl Suffix) Framed ltac:(contradiction) (Single.raw_call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain
     (ex_intro _ rt Count) (proj1 Link) eq_refl Child Map Change Same (ex_intro _ os (ex_intro _ rt (ex_intro _ a
       (conj (SelectRuntime.linked_origins _ _ Honest) (conj Back (conj Member State)))))) Incoming) as NextRoots.
   split; [intros x X; rewrite Map; now apply Back|]. split; [exact NextRoots|]. split; [|exact Args].
@@ -94,6 +95,11 @@ Proof.
     pose proof (proj1 (proj2 (proj2 (proj2 Link)))) as Pos.
     change (0 <= i /\ 8*i+8 <= stack_bytes (SelectHomes.stack_words g)) in Slots.
     cbn [inner call_machine]. fold outer. lia. }
+  split.
+  { refine (SelectRest.credit_at_call w md c s lf cs entry g pd pl rc (paid _ _ _ _ _ _ _ _ State) Plan Ctx _ _ Target).
+    - pose proof (proj2 (proj1 (proj2 (proj2 (proj1 Link))))) as Down. change (stack entry + 8 <= stack u) in Down.
+      pose proof (proj1 (proj2 (body_frame _ _ _ _ _ Body))). unfold at_slot in *. lia.
+    - rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))), (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Chain))). reflexivity. }
   right. split; [exact Neg|]. split; [exact Borrow|]. split.
   - exists resume. apply (resolve _ _ a). unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
     destruct Window as (_ & _ & res' & done & retok & exc & finish & last & _ & _ & _ & Bound & Addr & _). split; [exact Bound|now symmetry].

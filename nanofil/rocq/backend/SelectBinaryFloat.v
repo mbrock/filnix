@@ -15,6 +15,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition binary_op o := match o with FAdd => Add | FSub => Sub | FMul => Mul | FDiv => Div end.
 Definition binary_lines p o :=
   let name := match o with FAdd => "add" | FSub => "sub" | FMul => "mul" | FDiv => "div" end in
@@ -84,7 +87,7 @@ Theorem run_binary_float {result : FileCall.exit_contract} {OutsideStep : OpenIR
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs (result:=result) fam_binary_float.
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_binary_float.
 Proof.
   intros V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k op args Act Ok.
@@ -111,6 +114,8 @@ Proof.
     + replace (integer_size (floating p)) with (lane p) by (destruct p; reflexivity). apply binary_range; apply input_range.
     + rewrite Dest. apply binary_trace; assumption.
 Qed.
+
+End CallerMode.
 
 Module BinaryFloatExample.
 Import IRNotation.

@@ -44,29 +44,18 @@ Definition saved_row (cs : list (lframe * Semantics.pending)) b :=
   exists k lf pd x n, nth_error cs k = Some (lf,pd) /\ In (x,n) (local_objects (lf_fn lf)) /\
     lookup x (lf_locals lf) = Some (Some b).
 
+Lemma no_saved cs : Forall (fun p => local_objects (lf_fn (fst p)) = [] /\ lf_locals (fst p) = []) cs ->
+  forall i, ~ saved_row cs i.
+Proof.
+  intros Empty i (j & fr & pd & x & n & At & Decl & _). apply nth_error_In in At.
+  apply Forall_forall with (x:=(fr,pd)) in Empty; [|exact At].
+  cbn [fst] in Empty. rewrite (proj1 Empty) in Decl. contradiction.
+Qed.
+
 Definition local_projection md cs ls t base s := RegisteredFrame
   (fun x => stack s + 8 <= x < stack base + 8)
   (fun q cap => slot_of md cs ls q cap \/ aux_slot_of md cs ls t q cap)
   (fun _ => False) (saved_row cs).
-
-(** The current return rules admit only callers without local objects.
-    Each rule gives us the continuation for the next older frame. *)
-Lemma empty_callers w md os rt (a : Amd64File.addresses rt (Amd64AuditCompiler.output_lines os)) c s f cs :
-  SelectInv.returns_to w md os a c s f cs -> forall b, ~ saved_row cs b.
-Proof.
-  revert s f. induction cs as [|[lf pd] cs IH]; intros s f Return b ([|k] & fr & next & x & n & At & Decl & Get); try discriminate.
-  - injection At as <- <-. assert (Empty : lf_locals lf = []).
-    { destruct Return as [(inner & caller & d & resume & _ & _ & _ & _ & _ & Saved & _ & parent & before & ls & _ & _ & _ & _ & _ & [Done _] & _)|[[_ A]|[A|A]]].
-      - exact (Done (proj1 (Saved (call_memory c) 0))).
-      - unfold SelectInv.adapter_case in A. repeat destruct A as [? A]; assumption.
-      - unfold SelectInv.thunk_case in A. repeat destruct A as [? A]; assumption.
-      - unfold SelectInv.promoted_case in A. cbn zeta in A. repeat destruct A as [? A]; assumption. }
-    rewrite Empty in Get. discriminate.
-  - assert (Older : exists parent, SelectInv.returns_to w md os a c parent (lf_fn lf) cs).
-    { destruct Return as [A|[[_ A]|[A|A]]]; unfold SelectInv.adapter_case, SelectInv.thunk_case, SelectInv.promoted_case in A;
-        cbn zeta in A; repeat destruct A as [? A]; eexists; exact (SelectInv.continuation _ _ _ _ _ _ _ _ (A (call_memory c) 0)). }
-    destruct Older as [parent R]. apply (IH _ _ R b). exists k,fr,next,x,n. auto.
-Qed.
 
 (** A caller can suspend the same function more than once. We use the
     position of the frame in the chain to find the right local object
@@ -81,13 +70,6 @@ Definition waiting_arrays w md K m ro s (cs : list (lframe * Semantics.pending))
   SelectLocalInit.layout_ok f pl rc x n = true /\
   (exists space, SelectLocalState.installed_at space rc bp s m x n b) /\
   home_lower w K m ro s (word_at s (bp-(ls_aux obj-8-8*j))) (SelectLocalHomes.local_cap m b n j).
-
-Lemma empty_arrays w md K m ro s cs ls : (forall b, ~ saved_row cs b) ->
-  waiting_arrays w md K m ro s cs ls.
-Proof.
-  intros Empty k lf pd p pl rc x n b obj root j f bp At _ _ _ Decl Get.
-  exfalso. apply (Empty b). exists k,lf,pd,x,n. auto.
-Qed.
 
 Lemma projected_aux w md K m ro s cs ls : waiting_arrays w md K m ro s cs ls ->
   forall x cap, aux_slot_of md cs ls m x cap -> home_lower w K m ro s (word_at s x) cap.

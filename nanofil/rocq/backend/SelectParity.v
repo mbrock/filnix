@@ -17,6 +17,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition predicate fc := match fc with
   | FEq => Eq | FNe => Ne | FLt => Lt | FLe => Le | FGt => Gt | FGe => Ge | FOrd => Ord | FUnord => Unord end.
 Definition first_test fc := match fc with
@@ -138,7 +141,7 @@ Theorem run_parity {result : FileCall.exit_contract} {OutsideStep : OpenIR.effec
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs (result:=result) fam_parity.
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_parity.
 Proof.
   intros V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k op args Act Ok.
@@ -169,6 +172,8 @@ Proof.
     + apply predicate_range.
     + apply parity_trace; assumption.
 Qed.
+
+End CallerMode.
 
 Module ParityExample.
 Import IRNotation.

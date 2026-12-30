@@ -58,7 +58,7 @@ Theorem free_row : built A -> image_linked files locate units relocate ->
     force_pieces (Regs.module_code_allocated (program A)) = Some os ->
     A = File (program A) (output_lines os) (rt A) a (env A) (table A) ->
     SelectRun.leaves (policy_of mode) = ImagePolicy.leaves files locate relocate i ->
-    SelectFamilies.row (OutsideStep:=LinkedIR.E_link L) w (program A) os a (env A) mode
+    SelectFamilies.row (OutsideStep:=LinkedIR.E_link L) w (program A) os a (env A) false mode
       (fun d => d = c) (SelectFamilies.fam_free (program A)).
 Proof.
   intros Good Linker OutsideFree Links Entry os a mode Built Listing Policy.
@@ -89,7 +89,7 @@ Proof.
   4: { contradiction. }
   { unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
     injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func _). }
-  2: { exact (finish_pending_by (OutsideStep:=effect) w md os a ge mode c l pc u caller dest pop (SelectRuntime.linked_origins _ _ Honest) Inv Frame Size Window ltac:(now rewrite Fn) Pending). }
+  2: { exact (finish_pending_by (OutsideStep:=effect) w md os a ge false mode c l pc u caller dest pop (SelectRuntime.linked_origins _ _ Honest) Inv Frame Size Window Pending). }
   destruct l as [[f st locals doom pt] cs m fuel]. destruct Control as (Doom & Local & Neg & _).
   cbn [lc_frame lf_fn lf_locals lf_doomed lf_at] in Fn,Match,Doom,Local. subst f doom. specialize (Local Objects). subst locals.
   destruct pt as [|label [pred|]|]; try contradiction. destruct Match as [[-> At]|[Bad _]]; [|now elim (scalar_start os md x pc invoke d Built X Start Code)].
@@ -105,7 +105,7 @@ Proof.
   set (call := Call res (Global name) args) in *.
   pose proof (local_locations ge lo [] (fn x) st [] cs (b_label b) lead (call::rest) (b_jump b) m fuel Skip) as Loc.
   destruct (carry_path _ _ _ _ _ _ _ Valid Plain Reads Env Ready Path Loc) as [AtCall _].
-  destruct (packet_at_call w md os a ge Typed x c s st [] cs b lead call rest m fuel u args true X Ready State AtCall Input (incl_refl _)
+  destruct (packet_at_call w md os a ge false false Typed x c s st [] cs b lead call rest m fuel u args true X Ready State AtCall Input (incl_refl _)
     ltac:(intros K ro Active; exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Loc Active)))))
     as (xs & zs & Given).
   assert (InBlock : In b (fn_blocks (fn x))) by now apply nth_error_In in B.
@@ -164,16 +164,16 @@ Proof.
     LocalCall Honest Machine Inv State Neg Skip Member Older Plan Ctx Linked Depth Room Given Target Len Here _ _ _).
   { intros; apply Quiet; lia. }
   { now rewrite Len. }
-  intros ls child K ro arrays links _ Reach History Bound Address NZ Sep State' Saved SP Base Range Aligned Map Bytes Live Homes Active Packet Heap' New Slots Scan Lock Child Parents Connected All.
-  refine (thunk_segment_by w md os a ge (fun _ => None) c mode
+  intros ls child K ro arrays links _ Reach History Bound Address NZ Sep State' Saved SP Base Range Aligned Map Bytes Live Homes Active Packet Heap' New Slots Scan Lock Child Parents Connected Frames All.
+  refine (thunk_segment_by (OutsideStep:=effect) w md os a ge (fun _ => None) c mode
     (mkLConfig (mkLFrame (fn x) st [] None (Exec (b_label b) (call::rest) (b_jump b))) cs m fuel)
     (mkCallSite (b_label b) res free_name args rest (b_jump b)) 1065 dst entry exit
     (SelectCall.continuation false (start os x + List.length (SelectMixedCaller.setup rc (Abi.fast_args args)))%nat) (lowered x) rc d s u ls child xs zs K ro arrays _ _
     Honest _ _ Free LocalSetup LocalFast Inv Bank
-    Reach History _ Live Homes ltac:(intros [Has|[row Found]]; exfalso;
-      [exact (Has Objects)|exact (SelectProjection.empty_callers _ _ _ _ _ _ _ _ _ (SelectInv.continuation _ _ _ _ _ _ _ _ State) row Found)])
+    Reach History _ Live Homes ltac:(split; [intros i0 SavedRow; exact (False_rect _ (SelectProjection.no_saved _ (proj1 Bank) i0 SavedRow))|];
+      split; [intro Has; exfalso; exact (Has Objects)|discriminate])
     eq_refl Route Sig Object NoGetter Setup Fast Out End _ _ _
-    Bound Address Plan Ctx Linked NZ Home eq_refl State' Saved (eq_trans SP Base) _ Aligned Room _ _ eq_refl Active _ Packet Heap' New Scan Lock Child Parents Connected All).
+    Bound Address Plan Ctx Linked NZ Home eq_refl State' Saved (eq_trans SP Base) _ Aligned Room _ _ eq_refl Active _ Packet Heap' New Scan Lock Child Parents Connected Frames All).
   - discriminate.
   - intros site binding values mem pc v F thread D' [[Bad _] _]. discriminate.
   - split; [reflexivity|]. split; [reflexivity|]. split; [exact Neg|intros; discriminate].

@@ -115,6 +115,7 @@ Theorem local_call {result : FileCall.exit_contract} (LocalExit : SelectCall.loc
   SelectRuntime.function_lower w n = Some base -> SelectImport.dynamic_links w md a ge -> SelectImport.needs_dynamic md = true ->
   SelectRuntime.fast_object w n = Some (tag,addr) -> SelectFunctionGet.function_ok md n = true ->
   find_direct n md = Some (Semantics.Defined g) -> Abi.public_object g = Some (FastAndGeneric tag need ws res) ->
+  (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> SelectRuntime.local_target g r = true) ->
   fn_blocks g = first::bs -> Forall (fun p => In (fst p) [W;L;P;Double]) (fn_params g) ->
   In (fn_ret g) [RVoid;RClass W;RClass L;RClass P;RClass Double] ->
   (List.length args <= 32)%nat ->
@@ -137,7 +138,7 @@ Theorem local_call {result : FileCall.exit_contract} (LocalExit : SelectCall.loc
 Proof.
   intros sy lo outer pm r call l lf pd callers code target lines last tail pop R Built Unique Valid Honest Plain Reads Env Ready Machine Path
     Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Home Q Checked Given Sent Aux Off Word Small Pin Links Dynamic Row
-    Ok Find Object Blocks Types Ret Len Fit Reserve Load Label Bound Cut Here Last There Free Exit End.
+    Ok Find Object Paid Blocks Types Ret Len Fit Reserve Load Label Bound Cut Here Last There Free Exit End.
   refine (setup_segment LocalExit w md os a ge hs c s u l pc pl rc off base _ R args xs zs after Ready Back Roots State Plan Ctx Framed
     Aux Off Word Small Given Len Here ltac:(intros; apply Free; unfold last,lines; lia) Machine _).
   intros v _ Prep Packet Mapped Hist Line. pose proof Prep as (_ & Thread & Base & Size & _ & Regs).
@@ -160,7 +161,7 @@ Proof.
     rewrite saved_conversion in Conv.
     destruct (arrive w md os a ge c s u f st b rest j cs m fuel pl rc d q n base args xs g first bs (init ys) target last
       resume v need h ys words t res (".L" ++ name_text n ++ "..generic")%string block idx Valid Honest Plain Reads Env Ready Path
-      Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Home Prep Q Checked Sent Found Blocks Fixed Enough Ret Conv
+      Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Home Prep Q Checked Sent Found Blocks Fixed Paid Enough Ret Conv
       Count Receipt Len Stores ltac:(intros p z P0 A; specialize (Reserve Enough p z P0 A); fold outer pop; lia) (Load Enough ys) Return Protocol Index At Inside Last
       There ltac:(intros i I; apply Free; fold tail in I; unfold last; split; [lia|exact (proj2 I)]) Exit) as (Step & Back' & Live & Incoming & Args & Room & Bot & Top).
     eexists. split; [exact (rt_step _ _ _ _ Step)|].

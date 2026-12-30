@@ -63,10 +63,11 @@ Lemma after_write w md c f pl rc st last locals cs b ins rest j m fuel s u v x n
   live w md c (at_inst f last locals cs b rest j next fuel) v.
 Proof.
   intros next BP BP' Plan Context Live Start End Member At X Low High Access Store.
-  unfold live in *. rewrite BP in Live. rewrite BP'. cbn [at_inst lc_frame lc_callers lc_mem lf_fn lf_at lf_locals remaining] in *.
+  unfold live in *. rewrite BP in Live. rewrite BP'. cbn [used_to at_inst lc_frame lc_callers lc_mem lf_fn lf_at lf_locals remaining] in *.
   rewrite Start in Live. rewrite End. intro Objects.
-  destruct (Live Objects) as (Kind & Fn & Once & Unique & _ & All).
-  split; [exact Kind|]. split; [exact Fn|]. split; [exact Once|]. split; [exact Unique|]. split; [contradiction|].
+  destruct (Live Objects) as (Kind & Fn & Once & Unique & L & Span & H & _ & All).
+  split; [exact Kind|]. split; [exact Fn|]. split; [exact Once|]. split; [exact Unique|].
+  split; [exact L|]. split; [exact Span|]. split; [exact H|]. split; [contradiction|].
   intros pl' rc' P C y k Other. rewrite Plan in P. injection P as <-. rewrite Context in C. injection C as <-.
   destruct (All pl rc Plan Context y k Other) as (Layout & p & Place & Old).
   split; [exact Layout|]. exists p. split; [exact Place|].

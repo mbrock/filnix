@@ -1,6 +1,7 @@
-(** The helper can retain a freed object whose [[lower]] it read from
-    the old pair. That object cannot be a live local. The updated pair
-    belongs to the destination, so it leaves local shadow words alone. *)
+(** An atomic pointer update must leave the caller's locals intact.
+    The old pointer may still name a freed object. We can keep its
+    [[lower]] without confusing that object with a live local. *)
+From Backend Require SelectPointerDemand.
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
@@ -46,7 +47,7 @@ Proof.
     + intros p r P C _. split; [exact (area _ _ _ _ _ _ _ _ State _ _ P C)|intros d _ _ _; reflexivity].
     + intros y n d Y D i I Fit. cbn [next cursor lc_mem store_atomic m_aux].
       destruct (Z.eqb_spec (Values.addr d+8*i) addr) as [Eq|]; [|reflexivity].
-      destruct (Installed ltac:(change (local_objects f <> []); rewrite E; discriminate)) as (_ & _ & _ & _ & _ & All).
+      destruct (Installed ltac:(change (local_objects f <> []); rewrite E; discriminate)) as (_ & _ & _ & _ & _ & _ & _ & _ & All).
       change (lookup y locals = Some (Some d)) in D.
       destruct (All _ _ Plan Ctx y n Y) as [_ Data]. destruct (existsb _ _) in Data.
       * destruct Data as [Empty _]. change (lookup y locals = Some None) in Empty. congruence.
@@ -56,9 +57,12 @@ Proof.
     + intros lw cap Home. eapply home_change; [exact Home|reflexivity|auto|auto|intros; now split].
   - split; [exact Roots|]. split.
     + destruct Parents as (ls & Wait & Links). exists ls. split; [|exact Links].
-      cbn [cur next cursor lc_callers lc_mem] in Wait |- *. clear -Wait Grow.
-      induction Wait as [|caller link callers ls Head Tail IH]; constructor; [|exact IH].
-      intros pl ctx Plan Ctx n p Class Live Skip Read e Slot.
-      eapply home_change; [exact (Head pl ctx Plan Ctx n p Class Live Skip Read e Slot)|reflexivity|auto|auto|intros; now split].
+      destruct (suspended_at _ _ _ _ _ _ _ _ State) as (links & Chain & _).
+      eapply SelectPointerDemand.waiting_move; [exact Chain| | |intros h e Row; exact (Old h _ Row eq_refl)|exact Wait].
+      * eapply SelectPointerDemand.written_rows; [exact Kept|exact Found|reflexivity|].
+        intros pos Away. cbn [next cursor lc_mem store_atomic store_bytes m_bytes m_aux]. unfold pointer_position in Pos.
+        destruct (_ && _)%bool eqn:E; [rewrite Bool.andb_true_iff,Z.leb_le,Z.ltb_lt in E; lia|].
+        destruct (Z.eqb_spec pos addr); [lia|auto].
+      * intros lw cap Home. eapply home_change; [exact Home|reflexivity|auto|auto|intros; now split].
     + split; [|exact Free]. eapply SelectAuxCut.grow; [exact Rows|]. intros h r Keep R. split; [auto|now exists r].
 Qed.

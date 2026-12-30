@@ -40,13 +40,11 @@ Theorem protect w md os {rt} (a : addresses rt (output_lines os)) ge c l site b 
   typed (saved F) w K m ro entry /\ separated (saved F) K m arrays entry /\
   metadata_kept w u entry /\ (forall x, stack u <= x < stack base+8 -> ~ loan x) /\
   stack entry < stack base /\ surviving base entry /\ SelectCrossMap.rows w md base entry (top entry) /\
-  SelectMap.outer_mapped base entry /\ Forall2 (waiting w md K m ro entry) cs nodes /\
+  SelectMap.outer_mapped base entry /\ SelectLibraryLocals.prior_frames w md c l s u ls K ro /\ Forall2 (waiting w md K m ro entry) cs nodes /\
   active_demands w md c l u (SelectCrossMap.live w K entry m) ro.
 Proof.
   intros base f m entry inner cs nodes F pop loan D Program Ready Honest Reach Site State Empty Member Suffix Plan Ctx Framed Depth
     Chain Count Heap Active Older Back Slots Free Room Even Map SP Thread Bytes BP Regs.
-  pose proof (empty_waiting _ _ _ _ _ _ _ _ _ site State Empty) as NoneSaved.
-  pose proof (empty_arrays w md K m ro entry cs nodes NoneSaved) as Aux.
   pose proof Program as (Valid & Plain & Reads & Env).
   destruct (here _ _ _ _ _ _ _ _ State) as (p & z & P0 & A & Body).
   change (Abi.lower_function (Abi.module_symbols md) f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
@@ -77,12 +75,11 @@ Proof.
     unfold write_at. rewrite write_bytes_outside by (cbn; lia). apply Bytes. destruct fast; [lia|]. unfold cc. now rewrite TLS. }
   destruct (stub_live LinkedIR.E_boundary w md os a ge c l site pl rc s u ls entry K ro arrays Program Ready Honest Reach Site State Member
     Suffix Plan Ctx Framed Chain Count Saved Map Same ltac:(fold base; lia) Heap Active Older Back Slots Free)
-    as (Scan & New & Lock & Parents & Linked & All).
+    as (Scan & New & Lock & Parents & Linked & Frames & All).
   assert (Back' : backed c entry) by (intros x X; change (mapped v x = mapped base x); rewrite Map; now apply Back).
   assert (Eq : tls entry = tls base) by (unfold entry; now rewrite pushed_tls,Thread).
   destruct (thunk_roots w md rt c l entry entry cs nodes K ro arrays Valid Plain Reads Ready Honest Child Parents Linked
     Back' New Scan Lock All ltac:(fold base; lia) Eq eq_refl ltac:(auto)) as (_ & Top & _ & _ & _ & _ & _ & Trace & Shape).
-  specialize (Trace Aux).
   assert (Borrow : forall x, loan x -> x < stack u \/ tls base <= x < tls base+24 \/ cc base x).
   { intros x L. unfold loan in L. unfold pop in SP. destruct fast.
     - destruct L as [L|L]; [left|right; unfold cc; now rewrite <- Eq].
@@ -98,6 +95,11 @@ Proof.
   assert (Zsp : stack z = stack u).
   { unfold z,stack. rewrite get_set_reg_same by easy. apply wrap_small,get_reg_range. }
   assert (Gsp : stack ghost = stack u - 8) by (unfold ghost; rewrite pushed_stack; lia).
+  destruct (SelectLibraryLocals.save_locals w md os rt a c l site s u ghost entry ls pl rc K ro State
+    (fun H => False_rect _ (H Empty)) Frames Plan Ctx Framed ltac:(lia)
+    ltac:(intros x X; destruct (metadata_at _ _ _ _ _ _ _ _ New x X) as [A B], (metadata_at _ _ _ _ _ _ _ _ Heap x X) as [C E]; now rewrite A,B,C,E)
+    (proj1 (proj2 (proj2 (proj2 Saved))))) as [Aux LocalRows].
+  specialize (Trace Aux).
   assert (Ztls : tls z = tls s) by (unfold z,tls; rewrite get_set_reg_other by easy; exact Thread).
   assert (Gbytes : forall x, stack u <= x < stack base+8 \/ tls s <= x < tls s+24 -> bytes ghost x = bytes u x).
   { intros x X. unfold ghost,push_address. rewrite wrap_small.
@@ -118,7 +120,7 @@ Proof.
   { destruct Saved as (_ & _ & _ & _ & _ & Parent & Head & _). transitivity (top_link entry entry); [exact Top|].
     unfold top_link. unfold ghost at 2. rewrite pushed_tls,Ztls,Parent. exact (eq_trans Head (eq_sym Gtop)). }
   destruct (register_call w md c inner l cs ghost (frame_link rc s) ls K ro arrays loan Ready New Ghost Ghead All
-    eq_refl (empty_rows _ _ _ _ _ _ _ NoneSaved) Trace ltac:(change (limit base - stack_slack <= stack entry <= stack ghost); lia) Eq
+    eq_refl LocalRows Trace ltac:(change (limit base - stack_slack <= stack entry <= stack ghost); lia) Eq
     ltac:(intros x L; destruct (Borrow x L); [left; lia|right; now right]) ltac:(intros x X; fold base in X; apply Away; lia))
     as ([thread Confined] & Number & Caches & Hide & Alive).
   assert (Current : typed (saved F) w K m ro entry)
@@ -139,7 +141,7 @@ Proof.
        pose proof (linked_origins _ _ Honest) as Origins. pose proof (metadata_at _ _ _ _ _ _ _ _ New) as Images.
        split; [exact Away|]. split; [lia|]. split; [exact (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ New))|].
        split; [exact (SelectCrossMap.suspended_rows _ _ _ _ _ _ _ _ Ready Origins Images Child Parents ltac:(lia))|].
-       split; [exact (proj1 Scan)|]. split; [exact All|]. destruct Site as [i [At _]]. unfold active_demands in *. rewrite At in Active |- *.
+       split; [exact (proj1 Scan)|]. split; [exact Frames|]. split; [exact All|]. destruct Site as [i [At _]]. unfold active_demands in *. rewrite At in Active |- *.
        destruct Saved as (_ & Keep & _ & _ & _ & Parent & Head & _).
        assert (First : top entry = frame_link rc s).
        { change (top_link entry entry = frame_link rc s). unfold top_link at 1. rewrite Parent.

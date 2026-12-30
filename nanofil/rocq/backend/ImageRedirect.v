@@ -100,7 +100,7 @@ Theorem fast_row : built A -> image_linked files locate units relocate ->
     policy_of mode = ImagePolicy.policy files locate units relocate w L i ->
     forall pick : plan_item -> bool,
       (forall x, In x (items (program A)) -> pick x = true -> resolution x) ->
-      SelectFamilies.row (OutsideStep:=LinkedIR.E_link L) w (program A) os a (env A) mode (fun d => d = c)
+      SelectFamilies.row (OutsideStep:=LinkedIR.E_link L) w (program A) os a (env A) false mode (fun d => d = c)
         (fun x => candidate (program A) (program B) x && pick x).
 Proof.
   intros Good Linker Links Entry Fixed os a mode Built Listing Policy pick Resolve.
@@ -135,7 +135,7 @@ Proof.
   4: { contradiction. }
   { unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
     injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func _). }
-  2: { exact (finish_pending_by (OutsideStep:=effect) w md os a ge mode c l pc u caller dest pop (SelectRuntime.linked_origins _ _ Honest) Inv Frame Size Window ltac:(now rewrite Fn) Pending). }
+  2: { exact (finish_pending_by (OutsideStep:=effect) w md os a ge false mode c l pc u caller dest pop (SelectRuntime.linked_origins _ _ Honest) Inv Frame Size Window Pending). }
   destruct l as [[f st locals doom pt] cs m fuel]. destruct Control as (Doom & Local & Neg & _).
   cbn [lc_frame lf_fn lf_locals lf_doomed lf_at] in Fn,Match,Doom,Local. subst f doom. specialize (Local Objects). subst locals.
   destruct pt as [|label [pred|]|]; try contradiction. destruct Match as [[-> At]|[Bad _]]; [|now elim (scalar_start os md x pc invoke d Built X Start Code)].
@@ -154,7 +154,7 @@ Proof.
   set (atcall := mkLConfig (mkLFrame (fn x) st [] None (Exec (b_label b) (call::rest) (b_jump b))) cs m fuel).
   assert (State' : active_frame w md os a c s atcall u).
   { eapply keep_frame_local; [exact Ready|exact State|exact (here _ _ _ _ _ _ _ _ State)|reflexivity|reflexivity|reflexivity|intros p Away; reflexivity]. }
-  destruct (packet_at_call w md os a ge Typed x c s st [] cs b [] call rest m fuel u args true X Ready State' AtCall Input (incl_refl _)
+  destruct (packet_at_call w md os a ge false false Typed x c s st [] cs b [] call rest m fuel u args true X Ready State' AtCall Input (incl_refl _)
     (fun _ _ H => H))
     as (xs & zs & Given).
   assert (InBlock : In b (fn_blocks (fn x))) by now apply nth_error_In in Index.
@@ -201,7 +201,7 @@ Proof.
   intros p v Resume Range Space Packet Bound Line Open.
   refine (ImageRedirectCall.cross files locate units relocate i L w md os a ge (table A) c mode atcall
     (mkCallSite (b_label b) res name args rest (b_jump b)) binding xs zs s u (lowered x) rc d sig target j point p v _ _
-    Listing Policy Linker Over Honest Inv (SelectBank.refund w c [] m m Bank eq_refl) AtCall
+    Listing Policy Linker Over Honest Inv Bank AtCall
     (replay_local w md ge c _ _ [] Program Ready Replay Loc) _ Objects State' eq_refl Member Older Plan Ctx Linked Depth Home eq_refl
     _ Row External Named Ret Params Sig eq_refl Impl Given _ eq_refl Range (fun _ _ H => H) Space Packet Bound Line _ Open _ _ _).
   - split; [reflexivity|]. split; [reflexivity|]. split; [exact Neg|intros; discriminate].
@@ -228,7 +228,7 @@ Theorem redirected_row {count} (files : Fin.t count -> file) locate units reloca
     policy_of mode = ImagePolicy.policy files locate units relocate w L i ->
     forall pick : Fin.t count -> plan_item -> bool,
       (forall j x, In x (items (program A)) -> pick j x = true -> resolution files units V i j D x) ->
-      SelectFamilies.row (OutsideStep:=LinkedIR.E_link L) w (program A) os a (env A) mode (fun d => d = c)
+      SelectFamilies.row (OutsideStep:=LinkedIR.E_link L) w (program A) os a (env A) false mode (fun d => d = c)
         (fun x => fam_outside (program A) x && redirected files i pick x).
 Proof.
   intros A w Good Linker Links Entry Ready os a mode Built Listing Policy pick Resolve x d l pc u Allowed Path Pass.

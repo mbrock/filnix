@@ -1,6 +1,7 @@
-(** The two conversion paths meet with the result in RAX. The final
-    move writes that value to a register or a private slot. It also
-    advances the located machine, which sees just one conversion. *)
+(** The processor can take two paths to convert a value. Both leave
+    the result in RAX. We show that copying it to the chosen register
+    or stack slot completes the conversion that the interpreter performs
+    in one step. *)
 
 From Stdlib Require Import List String ZArith Bool Lia Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Dominance.
@@ -14,6 +15,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Section Conversion.
 Context {result : FileCall.exit_contract}.
 Context {OutsideStep : OpenIR.effect}.
@@ -21,7 +25,7 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 Let cut := cuts os md.
-Let run := segment FileCall.owned result a hs ge lo cut (rep os md (inv w md os a ge)).
+Let run := segment FileCall.owned result a hs ge lo cut (rep os md (inv w md os a ge allow_locals)).
 
 Lemma run_split_let accept : validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some os ->
@@ -41,10 +45,10 @@ Lemma run_split_let accept : validated md -> plain_module md -> no_dropped_reads
       forall pc, let last := (pc + List.length lines)%nat in placed_at (output_lines os) pc lines ->
         (forall j, (pc < j < last)%nat -> cut j = false) ->
         (forall v, delivered u RAX y v -> run c (cut last) l last v) -> run c false l pc u) ->
-  linked_family w md os a ge hs (result:=result) (let_family accept).
+  linked_family w md os a ge allow_locals hs (result:=result) (let_family accept).
 Proof.
   intros V Plain Keep Built Typed Form Local.
-  assert (Sites : let_sites w md os a ge accept typed_use).
+  assert (Sites : let_sites (allow_locals:=allow_locals) w md os a ge accept typed_use).
   { apply (home_sites _ _ _ _ _ _ _ V Plain Keep Built Typed). intros x ord eb off idx d k o args Act Ok.
     destruct (Form _ _ _ _ _ _ _ _ _ Act Ok) as [Kind Empty]. split; [exact Kind|]. split; [|exact Empty].
     intros f Valid n t. exact (typed_arg _ _ _ _ _ _ _ _ Kind Valid). }
@@ -94,7 +98,7 @@ Proof.
         exact Rep|exact Active|exact Meta|exact (proj1 Effect)|exact Old].
     - destruct Flow as (results & Steps & Preserved & _). eapply keep_locals; [exact State|exact Active|exact Locals|discriminate|
         exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact Effect|exact Preserved].
-    - destruct Flow as (results & Steps & [Same _] & _). rewrite Same,(proj1 Effect). exact Bank. }
+    - destruct Flow as (results & Steps & [Same _] & _). unfold balance in *. now rewrite Same,(proj1 Effect),(proj1 (proj2 Effect)). }
   unfold rstore_key in Store. destruct (nm_find d (rc_reg rc)) as [r|] eqn:D.
   - destruct (Full r eq_refl) as [-> Wide]. rewrite Wide in Store. destruct Home as [Place Saved].
     destruct (write_result md entry ge f (lowered x) rc st locals cs b locs rest j m fuel d L o args u v r y
@@ -113,3 +117,4 @@ Proof.
       as (next & Reach & Next & Effect). exists next. split; [exact Reach|exact (Finish _ _ Reach Next Effect)].
 Qed.
 End Conversion.
+End CallerMode.

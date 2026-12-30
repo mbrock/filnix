@@ -1286,6 +1286,8 @@ SelectFlow.v
 SelectResult.v
 SelectBank.v
 SelectBankGrow.v
+SelectRest.v
+SelectReserved.v
 SelectInv.v
 SelectLocal.v
 SelectImportLane.v
@@ -1366,6 +1368,7 @@ SelectDataCall.v
 SelectDataSetup.v
 SelectDataRun.v
 SelectFamilies.v
+SelectRecursive.v
 SelectDataExample.v
 SelectTupleExample.v
 SelectPacketExample.v

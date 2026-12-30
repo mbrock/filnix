@@ -39,7 +39,7 @@ Lemma setup_segment {result : FileCall.exit_contract} (LocalExit : SelectCall.lo
 Proof.
   intros outer lo f sy lines last Ready Back Roots State Plan Ctx Framed Aux Range Word Small Given Size Here Inside Reach Next.
   destruct (placed_split _ _ _ _ Here) as [Start Call]. destruct (placed_cons _ _ _ _ Call) as [Line _].
-  pose proof State as [(p & z & P0 & A & Body) Area _ [ls [Chain Count]] _ Cont Align Limit _].
+  pose proof State as [(p & z & P0 & A & Body) _ Area _ [ls [Chain Count]] _ Cont Align Limit _].
   change (Abi.lower_function sy f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
   change (allocated_context sy f pl = Some z) in A. rewrite Ctx in A. injection A as <-.
   specialize (Area _ _ Plan Ctx). pose proof (body_frame _ _ _ _ _ Body) as Frame.

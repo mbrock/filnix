@@ -76,6 +76,7 @@ Proof.
       eapply resuming with (rc:=rc) (d:=SelectImportLane.General (SelectResult.Plain (Some n))); [exact Suffix| |exact Point].
       split; [exact Control|]. exists outgoing. split; [exact Room|]. split; [exact Window|]. right. split; [exact Empty|].
       exists n,pl,parent,e. split; [reflexivity|]. split; [exact Plan|]. split; [exact Ctx|]. split; [exact Dest|]. split; [exact At|].
+      split; [eexists; exact (conj Member Home)|].
       split; [change (forall k, out (HSlot e) <> CCap k); rewrite Cell; destruct (temp_is_w _ _); discriminate|].
       split; [exact (bounds_at _ _ _ _ _ _ _ _ Current)|]. intro h. split; [now rewrite released_reg by easy|].
       split; [unfold t,released in Frame |- *; destruct (outgoing >? 0); exact Frame|].
@@ -104,8 +105,8 @@ Proof.
     + destruct (SelectResult.bind_pointer md ge t parent pl rc f st b _ lf cs m fuel n r off cap Plan Ctx Fresh Ret Value Home Lower Slot Member Only Saved)
         as (out & Step & Read & Write).
       exists out. split; [exact Step|]. split; [|exact Read].
-      refine (resuming_pointer w md os a c (mkLConfig (with_store lf out) cs m fuel) resume v n rc outgoing Objects Suffix Control Room Empty Window (ex_intro _ pl (conj Plan Ctx)) _).
-      left. intro h. split; [now rewrite released_reg by easy|]. exists parent,r,off.
+      refine (resuming_pointer w md os a c (mkLConfig (with_store lf out) cs m fuel) resume v n rc outgoing Suffix Control Room Empty Window (ex_intro _ pl (conj Plan Ctx)) _).
+      split; [exact Member|]. left. intro h. split; [now rewrite released_reg by easy|]. exists parent,r,off.
       split; [exact (bounds_at _ _ _ _ _ _ _ _ Current)|]. split; [exact Dest|]. split; [exact Wide|]. split; [exact Low|].
       split; [unfold t,released in Slot |- *; destruct (outgoing >? 0); destruct Slot; constructor; assumption|].
       split; [unfold t,released in Frame |- *; destruct (outgoing >? 0); exact Frame|].
@@ -119,8 +120,8 @@ Proof.
       destruct (SelectResult.bind_spilled_pointer md ge t parent pl rc f st b _ lf cs m fuel n e off cap Plan Ctx Fresh Ret Value Home Lower Distinct Good Slot Member Only)
         as (out & Step & Read & Write).
       exists out. split; [exact Step|]. split; [|exact Read].
-      refine (resuming_pointer w md os a c (mkLConfig (with_store lf out) cs m fuel) resume v n rc outgoing Objects Suffix Control Room Empty Window (ex_intro _ pl (conj Plan Ctx)) _).
-      right. exists parent,e,off. split; [exact Dest|]. split; [exact At|]. split; [exact Low|]. split; [exact Lower|]. split.
+      refine (resuming_pointer w md os a c (mkLConfig (with_store lf out) cs m fuel) resume v n rc outgoing Suffix Control Room Empty Window (ex_intro _ pl (conj Plan Ctx)) _).
+      split; [exact Member|]. right. exists parent,e,off. split; [exact Dest|]. split; [exact At|]. split; [exact Low|]. split; [exact Lower|]. split; [exact Home|]. split.
       { change (forall k, out (HSlot e) <> CCap k).
         change (read_temp (lo_place (layout_of md) (lf_fn lf)) out n P = Some (WPtr (mkPtr (get_reg S64 RDX t) cap))) in Read.
         unfold read_temp in Read. rewrite Home in Read. intros k E. now rewrite E in Read. }

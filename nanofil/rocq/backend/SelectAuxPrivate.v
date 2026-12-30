@@ -1,6 +1,7 @@
-(** Before an allocation, its slot in the [[frame]] contains zero. Afterwards
-    the slot points to a counted array inside the local. Neither kind
-    of slot can be a temporary or the scratch word for a heap store. *)
+(** The collector needs to find pointers stored in a local variable.
+    A slot in the [[frame]] points to their array once the function
+    allocates the variable. Until then the slot holds zero. We show
+    that temporary values and heap stores cannot overwrite the slot. *)
 From Stdlib Require Import List Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Plan Abi Layout Regs Amd64Machine Amd64Word Amd64Memory Amd64Step
@@ -23,7 +24,7 @@ Proof.
   intros f Live Top Body Plan Ctx F x n Member.
   destruct (Live ltac:(intro E; unfold f in Member; now rewrite E in Member)) as (Outer & _ & State).
   rewrite Top in State. unfold f in *. destruct (lf_at (lc_frame l)) as [|b [p|]|]; try now elim (Body b).
-  all: destruct State as (_ & _ & _ & All); destruct (All pl rc Plan Ctx x n Member) as [Test Data];
+  all: destruct State as (_ & _ & _ & _ & _ & _ & All); destruct (All pl rc Plan Ctx x n Member) as [Test Data];
     split; [exact Test|]; destruct (existsb _ _) in Data.
   all: try solve [unfold layout_ok in Test; destruct (storage _ _) as [[obj d]|] eqn:E; [|discriminate];
     exists obj,d; split; [reflexivity|left; exact (proj2 Data F obj d E)]].

@@ -245,7 +245,7 @@ Theorem entry_domain w md os {rt} (a : addresses rt (output_lines os)) c inner c
 Proof.
   intros s sy spec Ready Incoming Back F Ctx Plan Spec Pos. subst s f.
   pose proof (SelectRuntime.ready_at _ _ _ Ready) as File.
-  destruct Incoming as [(-> & -> & ->)|(Neg & Borrow & Local & [ls [Chain Callers]] & Links & Cont & Room & Align & [Index Extent] & Args & Nonempty & Len)].
+  destruct Incoming as [_ [(-> & -> & ->)|(Neg & Borrow & Local & [ls [Chain Callers]] & Links & Cont & Room & Align & [Index Extent] & Args & Nonempty & Len)]].
   - destruct File as [(_ & actual & env & Iface & _ & _ & Machine & (Well & (K & _ & _ & Stack & _) & Room & Mapping) & _) _].
     fold sy in Iface. rewrite Spec in Iface. injection Iface as <-.
     split; [lia|]. split; [now left|]. split; [exists []; split; constructor|].
@@ -286,29 +286,4 @@ Proof.
   split; [eapply chain_above; [exact Chain|intros; apply Safe; lia]|].
   split; [eapply SelectSuspended.keep_callers; [exact Chain|exact Callers|intros; apply Safe; lia]|].
   split; [eapply keep_links; [exact Ready|exact Links|exact Private|intros; apply Safe; lia]|exact Private].
-Qed.
-
-From Backend Require Import Amd64Procedure SelectTerms SelectLocalSpace SelectRuntime.
-
-(** A child can fail its stack check before it installs a local. Only
-    a successful check lets us charge the child's locals to its frame.
-    The caller has no locals of its own on this path. *)
-Lemma child_room w md c cs s v links f rc m :
-  SelectRuntime.ready w md c -> nested md -> local_objects f <> [] -> local_target f rc = true ->
-  chain md (call_machine c) cs s v links -> exit_area rc s v ->
-  SelectRuntime.preserves w (call_memory c) m ->
-  room (local_space w) m (budget (local_objects f)).
-Proof.
-  intros Ready Nested Has Target Chain Area Kept.
-  pose proof (initial_locals _ _ _ Ready) as Entry.
-  pose proof (exit_limit _ _ _ Area) as Fit. unfold at_slot in Fit.
-  destruct (chain_bounds _ _ _ _ _ _ Chain) as (Down & Limit & _).
-  assert (Paid : budget (local_objects f) <= depth rc).
-  { unfold local_target in Target. destruct (local_objects f); [contradiction|now apply Z.leb_le]. }
-  assert (Bound : budget (local_objects f) <= local_credit c).
-  { unfold local_credit,stack_slack. pose proof (budget_nonnegative (local_objects (call_function c))). lia. }
-  apply Kept; [exact (local_high _ _ _ Entry Nested)|exact (local_stable _ _ _ Entry (or_intror Nested))|apply budget_nonnegative|].
-  pose proof (nested_room _ _ _ Entry Nested) as Room. destruct (local_space w) as [lo hi].
-  destruct Room as (P & A & End & Top & Free). repeat split; try assumption; try lia.
-  intros x Range. apply Free. lia.
 Qed.

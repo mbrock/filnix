@@ -16,16 +16,16 @@ Local Open Scope Z_scope.
 
 Lemma fuel_negative l p u : phase shared md os caller call l p u -> lc_fuel l < 0.
 Proof.
-  intro Phase. destruct Phase as [inner fr st cs z pc v Fr Load Seed [[_ [_ ->]]|[Neg _]] At|
+  intro Phase. destruct Phase as [inner fr st cs z pc v Fr Load Seed [_ [[_ [_ ->]]|[Neg _]]] At|
     l pc v (_ & _ & Neg & _) State Start|l pc v rc d S [[_ [_ [Neg _]]] _] N|
-    inner f b st cs z pc v (_ & _ & _ & Neg & _)]; [reflexivity|exact Neg|exact Neg|exact Neg|exact Neg].
+    inner f b st cs z pc v (_ & _ & _ & _ & Neg & _)]; [reflexivity|exact Neg|exact Neg|exact Neg|exact Neg].
 Qed.
 
 Section Image.
 Context (Linked : FunctionImage.image_linked pair locate units relocate)
   (Services : FunctionImage.services_at pair locate (ImageViews.constant shared) source_id).
 Let r := routed Linked Services.
-Let current := inv_by shared md os caller ge r.
+Let current := inv_by shared md os caller ge false r.
 Let tree := SelectRun.tree caller E (policy_of r) FileCall.owned OverrideBranch.result ge lo call (cuts os md) (rep os md current).
 Let prefix := SelectRouting.reaches r call.
 

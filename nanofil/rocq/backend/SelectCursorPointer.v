@@ -15,13 +15,16 @@ Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Section File.
 Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 Let run := segment FileCall.owned result a hs ge lo (cuts os md)
-  (rep os md (inv w md os a ge)).
+  (rep os md (inv w md os a ge allow_locals)).
 
 Lemma pointer_tail x c s st locals cs b lead trail rest j m next fuel d q p pc t (K : oid -> Prop) ro arrays base value none have :
   let f := fn x in let pm := lo_place lo f in let seq := Let d P VaArg [Tmp q] :: trail ++ rest in
@@ -60,7 +63,7 @@ Proof.
   pose proof (SelectCursorRead.cursor_root m p K ro base Member Cap 8 next t Regions Pass) as Authority.
   assert (ReadNext : access_res next addr (aux_at m (ptr_addr p)) 8 Read 8 = Some ok) by (rewrite Stored; exact Pass).
   destruct (retain_read w md c after t K ro arrays base _ addr lw Heap Authority Cap ReadNext Lower)
-    as (more & arr & Grow & _ & Keep & Root).
+    as (more & arr & Grow & OldLive & Keep & Root).
   { destruct Slot as [(_ & _ & Empty)|(NZ & _ & _ & Eq & _)]; [now left|right; now split]. }
   destruct (placed_split _ _ _ _ Here) as [First Tail]. change (placed_at (output_lines os) (pc+10)%nat ([fetch false] ++ rflight_store (context x) d)) in Tail.
   destruct (placed_split _ _ _ _ Tail) as [Load Save].
@@ -85,7 +88,7 @@ Proof.
       destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Link & _ & History).
       assert (Kept : retained_on w md c (cursor f st locals cs b (lead ++ seq) j next fuel) t more ro arr) by (destruct Keep; now constructor).
       destruct (pair_frame w md os a c s f st (after_poll st t) final locals cs b (lead ++ seq) rest j next fuel t r K more ro arr dest lw _ _ _
-        Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Ready Frame Plan Ctx Live Wait Free Active M Private Grow Kept Root Update (or_introl Objects))
+        Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Ready Frame Plan Ctx Live Wait Free Active M Private Grow OldLive Kept Root Update (or_introl Objects))
         as [Frame' (H & Current & Susp)].
       * intros n e Class Need SlotN Ne. assert (Other : ~ In n [d]).
         { intros [E|[]]. subst n. change (pm_lower pm d = HSlot dest) in D. change (pm_lower pm d = HSlot e) in SlotN. congruence. }
@@ -98,3 +101,4 @@ Proof.
         exact (SelectForwardKeep.past_helper f defs b lead (Let d P VaArg [Tmp q]) trail rest j R ltac:(discriminate) Trail).
 Qed.
 End File.
+End CallerMode.

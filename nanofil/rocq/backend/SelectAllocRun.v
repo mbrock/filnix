@@ -11,17 +11,20 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64Compiled Amd64StaticUsesLines Amd64Labels Amd64EmitListing SelectLayout SelectDriver
   Amd64AuditCompiler Amd64AuditEffect Amd64Survives SelectMoves SelectLoadForm SelectRoutes
   SelectWindows SelectLoad SelectLet SelectCompare SelectInv LocatedNeed SelectTyped SelectTerms
-  SelectGetterForm SelectAllocate SelectAllocForm SelectAllocResult SelectLiveness SelectRuntimePoll SelectPointerFrame
+  SelectAllocate SelectAllocForm SelectAllocResult SelectLiveness SelectRuntimePoll SelectPointerFrame
   SelectSpill SelectFlightInputs SelectAccessStep.
-From Backend Require SelectLocalApart SelectLocalHeapWrite SelectLocalKeep LocatedCuts SelectRuntime SelectMapLocal SelectEndLocals.
+From Backend Require SelectReserved SelectLocalApart SelectLocalHeapWrite SelectLocalKeep LocatedCuts SelectRuntime SelectMapLocal SelectEndLocals.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Theorem alloc_run {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
-  unique_labels (output_lines os) = true -> run_family w md os a ge hs (result:=result) fam_alloc.
+  unique_labels (output_lines os) = true -> run_family w md os a ge allow_locals hs (result:=result) fam_alloc.
 Proof.
   intros Honest Valid Built Labels x c l pc u Ok Site Cut Machine Inv.
   destruct (alloc_shape _ Ok) as (ord & eb & off & idx & d & al & n & src & Act & Align & Input & Dest & Loc).
@@ -81,7 +84,7 @@ Proof.
     destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Rel & _ & History).
     destruct Roots as (K & ro & arrays & Heap & Exclude & [Live _] & Wait & Scanned & Free). rewrite Lines in Placed.
     set (curr := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
-    set (rel := rep os md (inv w md os a ge)).
+    set (rel := rep os md (inv w md os a ge allow_locals)).
     set (i := Let d P (Alloc al) [n]).
     pose proof (local_locations ge (layout_of md) [] (fn x) st locals cs (b_label b) lead
       (i :: (trail ++ extra) ++ rest) (b_jump b) m fuel Lead) as PrefixIR.
@@ -141,7 +144,7 @@ Proof.
     { intros e Safe _ _. rewrite (KeepWords e (slot_range _ _ _ _ Safe)). unfold arguments. destruct (al >=? sixteen); reflexivity. }
     pose proof (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ _ _ _ Active Locals ltac:(discriminate) Plan Ctx BeforeWords) as Heads.
     destruct (pair_frame w md os a c entry (fn x) st (after_poll st t) out locals cs (b_label b) ins rest (b_jump b) mem' fuel
-      t v more more flags arr dest base _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready Frame Plan Ctx Live' Wait' Lock State M Private (fun _ H => H)
+      t v more more flags arr dest base _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready Frame Plan Ctx Live' Wait' Lock State M Private (fun _ H => H) (fun _ _ _ _ H => H)
       Keep Root Update (or_intror (conj Heads Words)) Prior) as [Frame' Resident].
     rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
     + unfold backed. rewrite M. exact Mapped.
@@ -166,7 +169,7 @@ Proof.
           eapply SelectAuxCut.result_homes; [exact Active|exact (here _ _ _ _ _ _ _ _ Frame')|exact Plan|exact Ctx|exact Homes|reflexivity|reflexivity|
             |exact BeforeWords|exact Words|].
           { intros y k h MemberY Lookup j Lo Hi.
-            destruct (Locals ltac:(intro NoLocal; rewrite NoLocal in MemberY; contradiction)) as (_ & _ & _ & _ & _ & All).
+            destruct (Locals ltac:(intro NoLocal; rewrite NoLocal in MemberY; contradiction)) as (_ & _ & _ & _ & _ & _ & _ & _ & All).
             pose proof (proj2 (All _ _ Plan Ctx y k MemberY)) as Value.
             destruct (existsb _ _) in Value; [destruct Value as [Bad _]; congruence|].
             destruct Value as (id & LookupId & _ & _ & _ & Found & Bytes & _).
@@ -177,21 +180,24 @@ Proof.
       split; [|exact Parents'].
       apply at_cut; [|exact Active']. destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path) as [_ [D R]].
       exact (SelectForwardKeep.past_helper (fn x) D (b_label b) lead (Let d P (Alloc al) [n]) (trail ++ extra) rest (b_jump b) R ltac:(discriminate) Last).
-    + intros Has. destruct (Locals Has) as (Outer & Caller & Once & UniqueBases & Future & All).
+    + intros Has. destruct (Locals Has) as (Outer & Caller & Once & UniqueBases & Low & Span & High & Future & All).
       split; [exact Outer|]. split; [exact Caller|]. split; [exact Once|]. split; [exact UniqueBases|].
+      split; [exact Low|].
       assert (Decl : SelectLocalPrefix.declarations ins = SelectLocalPrefix.declarations rest).
       { unfold ins. rewrite (skip_declarations _ _ Lead). exact (skip_declarations _ _ Last). }
-      cbn [SelectLocalState.remaining lc_frame lf_at] in Future,All. rewrite Decl in Future,All.
+      cbn [SelectLocalState.used_to SelectLocalState.remaining lc_frame lf_at] in Future,All,Span. rewrite Decl in Future,All,Span.
+      cbn [next cursor SelectLocalState.used_to SelectLocalState.remaining lc_frame lc_callers lf_fn lf_at].
+      split; [exact Span|]. split; [exact High|].
       split.
-      * intros Pending. destruct (Future Pending) as (low & Start & Space). exists low. split; [exact Start|].
+      * intros Pending. pose proof (Future Pending) as Space.
         apply Room; [apply (SelectRuntime.local_stable _ _ _ (SelectRuntime.initial_locals _ _ _ Ready)); destruct Caller as [Caller|Nested]; [left; now rewrite <- Caller|now right]|
-          exact Start|exact (history_at _ _ _ _ _ _ _ _ Before)|exact Space].
+          eapply Z.le_trans; [exact Low|exact (proj1 Span)]|exact (history_at _ _ _ _ _ _ _ _ Before)|exact Space].
       * intros pl rc Lower Context y k MemberY. cbn [next cursor lc_frame lf_fn] in Lower,Context.
         rewrite Plan in Lower. injection Lower as <-. rewrite Ctx in Context. injection Context as <-.
         destruct (All _ _ Plan Ctx y k MemberY) as [Layout Value]. split; [exact Layout|].
         rewrite (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ Active)) in Value.
         rewrite (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ Frame')).
-        pose proof (SelectLocalKeep.kept_binding (SelectRuntime.local_space w) _ _ _ _ u v m _ _ Layout (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)
+        pose proof (SelectLocalKeep.kept_binding (SelectLocalState.local_cursor (fst (SelectRuntime.local_space w)) cs,SelectLocalState.used_to w next) _ _ _ _ u v m _ _ Layout (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)
           (fun e Safe Away No => eq_trans (Words e (slot_align _ _ _ _ Safe) ltac:(cbn [lf_fn] in Away; rewrite <- Pm in Away; exact Away))
             (BeforeWords e Safe Away No))) as Both.
         cbn [next cursor lc_frame lf_at SelectLocalState.remaining]. destruct (existsb _ _) in Value |- *.
@@ -199,12 +205,25 @@ Proof.
         destruct Value as (old & LookupOld & Installed). exists old. split; [exact LookupOld|].
         eapply SelectLocalApart.allocated_local with (s:=entry); [exact Grant|].
         exact (proj2 Both old Installed).
-    + intros High Stable count Nonnegative Initial.
-      destruct (proj2 (SelectEndLocals.end_locals w md ge c (fn x) st locals cs (b_label b) ins (b_jump b) m fuel u _ _ K
+    + destruct (proj2 (SelectEndLocals.end_locals w md ge c (fn x) st locals cs (b_label b) ins (b_jump b) m fuel u _ _ K
         Program Ready Path Plan Ctx Objects Locals (proj1 Exclude)) _ (history_at _ _ _ _ _ _ _ _ Before)) as (alt & Pop & Hist & _).
-      pose proof (Spare High Stable count Nonnegative Initial) as Slice.
-      pose proof (Room Stable _ count alt (Z.le_refl _) Hist (SelectBank.restore _ _ _ _ _ _ Slice Pop)) as Clear.
-      eapply SelectBank.after_grant; [exact Slice|exact Clear].
+      unfold balance in Spare |- *. destruct allow_locals.
+      * intros High Stable low count StartLow Nonnegative Initial.
+        destruct (suspended_at _ _ _ _ _ _ _ _ Active) as (ls & Chain & Count).
+        destruct Wait as (links0 & Waiting & _).
+        pose proof (SelectReserved.waiting_rows _ _ _ _ _ _ _ _ _ _ _ Chain Waiting
+          (SelectReserved.older_names _ _ _ _ _ Valid Plain Reads Env Ready Path)) as Rows.
+        pose proof (SelectBank.pop_spare w c locals _ m alt Spare Pop High Stable low count StartLow Nonnegative Initial) as After.
+        assert (Left : SelectReserved.local_rows w alt (flat_map (fun p => lf_locals (fst p)) cs)).
+        { intros oid0 I r Found Life. destruct (proj1 (Machine.invalidate_locals_kept _ _ _ Pop) _ _ Found) as (old & Was & [->|[_ ->]]);
+            [exact (Rows oid0 I old Was Life)|discriminate]. }
+        destruct (SelectReserved.clear_rows _ _ _ _ _ _ _ Stable Hist Left After) as (empty & Rep & FreeSpace).
+        eapply SelectBank.after_grant; [exact (Spare High Stable low count StartLow Nonnegative Initial)|exact (Room Stable _ count empty StartLow Rep FreeSpace)].
+      * destruct Spare as [EmptyCallers Spare]. split; [exact EmptyCallers|]. intros High Stable count Nonnegative Initial.
+        pose proof (Spare High Stable count Nonnegative Initial) as Slice.
+        pose proof (Room Stable _ count alt (Z.le_refl _) Hist (SelectBank.restore _ _ _ _ _ _ Slice Pop)) as Clear.
+        eapply SelectBank.after_grant; [exact Slice|exact Clear].
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
+End CallerMode.

@@ -20,7 +20,7 @@ Definition os := pieces md.
 Definition ge := SelectStubExample.env.
 Definition lo := layout_of md.
 Definition result := SelectFileExit.file_result E shared ge.
-Definition plain := rep os md (inv shared md os caller ge).
+Definition plain := rep os md (inv shared md os caller ge false).
 Definition run h := @segment E FileCall.owned result _ _ caller (fun _ _ => h) ge lo (cuts os md) plain call.
 
 Lemma one h l p u op suf args : let line := Ins op suf args in
@@ -37,11 +37,11 @@ Proof.
 Qed.
 
 Lemma file_branch x l pc u : fam_branch x = true -> site os md x l pc -> cuts os md pc = true ->
-  amd64_reaches caller call pc u -> inv shared md os caller ge call l pc u -> forall h, run h false l pc u.
+  amd64_reaches caller call pc u -> inv shared md os caller ge false call l pc u -> forall h, run h false l pc u.
 Proof.
   intros Kind Site Cut Reach Inv h. destruct (files_good source_id) as (V & [P [R _]] & (_ & _ & _ & Unique) & Env).
   assert (Base : program_environment md ge) by exact (environment_base _ _ _ Env).
-  refine (branch_run (OutsideStep:=E) shared md os caller ge (fun _ _ => h) eq_refl Unique _ V P R Base
+  refine (branch_run (OutsideStep:=E) shared md os caller ge (fun _ _ => h) false eq_refl Unique _ V P R Base
     (proj1 first_call) x call l pc u Kind Site Cut Reach Inv).
   intros f m Ok (fuel & init & first & Neg & Start & Path).
   exact (SelectTyped.open_operands md ge _ _ _ _ _ _ V P R (proj1 Base)
@@ -74,7 +74,7 @@ Section Image.
 Context (Linked : FunctionImage.image_linked pair locate units relocate)
   (Services : FunctionImage.services_at pair locate (ImageViews.constant shared) source_id).
 Let r := routed Linked Services.
-Let current := inv_by shared md os caller ge r.
+Let current := inv_by shared md os caller ge false r.
 Let tree := SelectRun.tree caller E (policy_of r) FileCall.owned result ge lo call (cuts os md) (rep os md current).
 
 Lemma end_branch h l p u : run h true l p u -> tree true l p u.
@@ -90,7 +90,7 @@ Theorem branch : task E r fam_branch.
 Proof.
   intros x c l p u -> _ Kind Site Cut Machine Inv. pose proof (position _ _ _ Kind Site) as Eq. subst p.
   destruct Machine as (log & Reach & _). destruct (OverrideReplay.checkpoint _ _ _ Reach eq_refl) as (_ & _ & Empty).
-  assert (State : inv shared md os caller ge call l 19 u).
+  assert (State : inv shared md os caller ge false call l 19 u).
   { destruct Inv as [Ready [Outside _] Origin Path Replay Back Phase Roots Good Live].
     constructor; try assumption. split; [exact Outside|exact (proj2 (proj1 (proj2 first_call)))]. }
   pose proof (file_branch _ _ _ _ Kind Site Cut (proj2 (OverrideReplay.local_prefix _ _ _ _ Reach (Empty ltac:(vm_compute; lia)))) State) as File.

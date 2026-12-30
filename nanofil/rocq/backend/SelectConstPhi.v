@@ -17,6 +17,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition goto_edge x p dst target :=
   let pm := allocated_placement (fn x) (lowered x) (context x) in
   SelectPhiMoves.edge_ok pm (context x) p (b_phis target) (redge_moves (context x) p (To dst) "j") &&
@@ -41,7 +44,7 @@ Let lo := layout_of md.
     its incoming values. Neither fact depends on the move schedule. *)
 Hypothesis jump_start : forall x c l pc u n eb j, action x = Terminator n eb -> eb_jump eb = EJumpPlain (PJump j) ->
   (match j with JGoto _ | JBranch _ _ _ => True | _ => False end) ->
-  site os md x l pc -> inv w md os a ge c l pc u ->
+  site os md x l pc -> inv w md os a ge allow_locals c l pc u ->
   exists s0 st locals cs xs m fuel b gs, pc = start os x /\
     l = at_inst (fn x) st locals cs (eb_label eb) xs j m fuel /\
     fuel < 0 /\ (local_objects (fn x) = [] -> locals = []) /\
@@ -53,7 +56,7 @@ Hypothesis goto_local : forall f st locals cs b xs t m fuel, prepared_insts xs =
 
 Theorem run_goto_phi {result : FileCall.exit_contract} : validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   unique_labels (output_lines os) = true -> force_pieces (module_code_allocated md) = Some os ->
-  linked_family w md os a ge hs (result:=result) fam_goto_phi.
+  linked_family w md os a ge allow_locals hs (result:=result) fam_goto_phi.
 Proof.
   intros Valid Plain Reads Env Unique Built Origins x c l pc u Ok Site Cut Machine Inv. pose proof Site as (X & _ & Listed & _).
   unfold fam_goto_phi in Ok. destruct (action x) as [| | |n eb|] eqn:Act; try discriminate.
@@ -105,6 +108,8 @@ Proof.
     rewrite NoneLeft,(SelectLocalJump.prepared xs),Empty. reflexivity.
 Qed.
 End Edge.
+
+End CallerMode.
 
 Module ConstantEdges.
 Import IRNotation.

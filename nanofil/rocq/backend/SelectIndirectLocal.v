@@ -73,6 +73,7 @@ Theorem invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (out
   SelectGenericRead.adapted
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     (fn_params g) ys zs -> fn_blocks g = first::bs -> variadic_func g = false ->
+  (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> SelectRuntime.local_target g r = true) ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> pop + 16 + depth r <= limit outer) ->
   (forall entry, packet_at g ys (direct_args md g) entry -> loaded (lo_place lo g) (bindings g ys) (init entry)) ->
   label_pc (output_lines os) target = Some dst -> cuts os md dst = true ->
@@ -88,13 +89,13 @@ Theorem invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (out
 Proof.
   intros sy lo outer pm res call l lf callers ws pop lines resume Valid Honest Plain Reads Env Ready Path Back Roots State Neg
     Member Suffix Plan Ctx Framed Depth Objects Result Given Room Q Checked Aux Off Word Small Link Target Find Ret Conv Match Sent Blocks
-    Fixed Reserve Load Label Cut Resume Window Site Here Inside Exit.
+    Fixed PaidTarget Reserve Load Label Cut Resume Window Site Here Inside Exit.
   refine (fast_segment LocalExit w md os a ge hs c s u l pc pl rc off base _ _ args xs zs after
     Ready Back Roots State Plan Ctx Framed Aux Off Word Given Room Here Inside _).
   intros k v t End Hist (_ & Map & BP & Reg) Top Bytes _ Wire At Open.
   change (S k = resume) in End. change (stack v + pop = stack u) in Top.
   destruct (Target _ Hist) as [Accessible Addr].
-  pose proof State as [(p & r & P & R & Body) Area _ [ls [Chain Count]] _ Cont Align Limit _].
+  pose proof State as [(p & r & P & R & Body) _ Area _ [ls [Chain Count]] _ Cont Align Limit _].
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context sy f pl = Some r) in R. rewrite Ctx in R. injection R as <-.
   specialize (Area _ _ Plan Ctx). pose proof (body_frame _ _ _ _ _ Body) as Frame.
@@ -186,7 +187,7 @@ Proof.
     exists addr,low,p,lw. split; [exact Src|]. split; [now apply Loaded|]. split; [exact Word'|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
   pose proof (push_live w md ge c f st [] b [] rest j cs m fuel res None call g first bs (init entry)
-    pl rc s u ls entry entry (Single.raw_call_defs _ _ _) Valid Plain Reads Env Ready Path Roots eq_refl Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
+    pl rc s u ls entry entry (SelectCallRoots.empty_done lf Objects eq_refl Suffix) Framed ltac:(contradiction) (Single.raw_call_defs _ _ _) Valid Plain Reads Env Ready Path Roots eq_refl Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
     Saved eq_refl Child Mapped Change (fun p H _ => Same p H) (ex_intro _ os (ex_intro _ rt (ex_intro _ a
       (conj (SelectRuntime.linked_origins _ _ Honest) (conj Back (conj Member State)))))) Incoming) as NextRoots.
   refine (Exit t _ Step Back' NextRoots _ Args ltac:(fold pre; lia) ltac:(fold pre entry; lia) ltac:(fold pre entry; lia)).
@@ -198,10 +199,10 @@ Proof.
   { change (inputs g = SelectMixedWire.locations ws) in Layout. rewrite Layout. exact Indices. }
   pose proof (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))) as EntryLimit. fold outer in EntryLimit.
   assert (Home : local_home pm rc d) by (destruct d as [|[|] dst'|]; contradiction || exact Result).
-  refine (push_snapshot w md os a Valid Honest c f st b rest j cs m fuel pl rc s u ls entry d resume
+  refine (push_snapshot w md os a Valid Honest c f st [] b rest j cs m fuel pl rc s u ls entry d resume
     (Exec b (call::rest) j) target g ys Ready Back Neg State
     (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(fold outer; lia) ltac:(lia) Align' Ret Size _ _ _ Args
-    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Home Resume _ Site (saved_address a pre resume Bound) _ _ Fixed).
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx (conj (SelectCallRoots.empty_done lf Objects eq_refl Suffix) ltac:(intro Has; exact (False_rect _ (Has Objects)))) Home Resume _ Site (saved_address a pre resume Bound) _ _ Fixed PaidTarget).
   - right. intros i Hit. specialize (Slots i Hit). cbn [call_machine]. fold outer. lia.
   - intros i Hit. exact (proj1 (Slots i Hit)).
   - intros p r Lower Alloc. specialize (Reserve _ _ Lower Alloc). lia.

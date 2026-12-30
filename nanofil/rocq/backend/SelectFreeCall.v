@@ -15,7 +15,7 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Theorem free_call_run {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p pc u entry parent before
+Theorem free_call_run {allow_locals : bool} {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p pc u entry parent before
     pl rc ls K ro arrays out exit resume addr :
   let base := call_machine c in let lo := layout_of md in let f := lf_fn (lc_frame l) in
   let links := frame_link rc parent :: ls in
@@ -29,17 +29,17 @@ Theorem free_call_run {result : FileCall.exit_contract} {OutsideStep : OpenIR.ef
   suspended md base (lc_callers l) parent before ls rc entry entry -> stack entry + 8 = get_reg S64 RBP entry - depth rc ->
   thunk_saves entry u -> tls u = tls base -> top_link base u = top_link entry entry ->
   chain md base (waiting_calls l site) entry u links -> callers_linked w base u u -> backed c u ->
-  Forall2 (waiting w md K (lc_mem l) ro u) (waiting_calls l site) links -> retained_on w md c l u K ro arrays ->
+  SelectLibraryLocals.prior_frames w md c l parent before ls K ro -> Forall2 (waiting w md K (lc_mem l) ro u) (waiting_calls l site) links -> retained_on w md c l u K ro arrays ->
   SelectMap.mapped_slots w base K (lc_mem l) u ->
   SelectRuntime.lock_state w (bytes u) (tls base) = SelectRuntime.released -> offered w c K (lc_mem l) ro arrays u p ->
   (match call_helper rt implementation u with
    | Some t => returns w c K (lc_mem l) ro arrays u p t
    | None => exists stop, helper_stop rt implementation u = Some stop /\ stops_at (lc_mem l) u p stop end) ->
   fragment result a c ge lo
-    (after_import (result:=result) w md os a ge c parent rc (SelectImportLane.General (Plain None)) 0 resume l site out exit pc) [fast_line] pc l u.
+    (after_import (allow_locals:=allow_locals) (result:=result) w md os a ge c parent rc (SelectImportLane.General (Plain None)) 0 resume l site out exit pc) [fast_line] pc l u.
 Proof.
   intros base lo f links Program Ready Reach Replay Control Objects At Void Site Honest Access Word Local External Label Bound Addr
-    Plan Ctx Framed NZ State Map Suspended SP Saves TLS Head Chain Linked Back All Heap Slots Lock Offer Library.
+    Plan Ctx Framed NZ State Map Suspended SP Saves TLS Head Chain Linked Back Frames All Heap Slots Lock Offer Library.
   pose proof Offer as (Range & _ & _ & _ & _ & Row & _). fold base in Range.
   pose proof (proj1 (SelectRuntime.linked_functions _ _ Honest _ _ Row)) as Symbol.
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High.
@@ -63,8 +63,8 @@ Proof.
   2: { destruct Library as (why & Stop & Allowed). unfold runtime_stop. rewrite Stop.
        destruct (stopped _ _ _ _ Allowed) as [->|(reason & Trap & Match)]; [now left|].
        right. exists l,reason. split; [apply rt_refl|]. split; [exact (refused _ _ _ _ _ _ _ Site Trap)|now left]. }
-  destruct (free_exit (result:=result) w md os a ge c l site src p u v entry parent before pl rc ls K ro arrays resume Program Ready Reach Replay
-    Control Objects At Void Site Plan Ctx Framed NZ State Map Suspended SP Saves TLS Head Chain Linked Back All Heap Slots Lock Offer Library)
+  destruct (free_exit (allow_locals:=allow_locals) (result:=result) w md os a ge c l site src p u v entry parent before pl rc ls K ro arrays resume Program Ready Reach Replay
+    Control Objects At Void Site Plan Ctx Framed NZ State Map Suspended SP Saves TLS Head Chain Linked Back Frames All Heap Slots Lock Offer Library)
     as [Saved Done].
   exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
   apply jump_line with (last:=l); [now exists exit|apply rt_refl|]. split; [reflexivity|]. split; [reflexivity|].

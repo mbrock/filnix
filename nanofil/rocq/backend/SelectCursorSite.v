@@ -19,12 +19,15 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Section File.
 Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
-Let rel := inv w md os a ge.
+Let rel := inv w md os a ge allow_locals.
 Let run := segment FileCall.owned result a hs ge lo (cuts os md) (rep os md rel).
 
 Lemma window_at x c l pc u ord eb off idx actions i :
@@ -86,8 +89,9 @@ Proof.
       * destruct Program as (V & Plain & Reads & Env). exact (proj1 (carry_path _ _ _ _ _ _ _ V Plain Reads Env Ready Path Steps)).
       * exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Steps).
       * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
-      * eapply SelectBank.change; [exact Reserved|exact (SelectForwardKeep.regions _ _ _ _ _ Steps)].
+      * unfold balance,SelectBank.spare,SelectBank.base_spare,SelectBank.reserved in *. rewrite (SelectForwardKeep.regions _ _ _ _ _ Steps). exact Reserved.
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
 End File.
+End CallerMode.

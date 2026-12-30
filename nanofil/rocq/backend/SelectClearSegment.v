@@ -131,7 +131,7 @@ Proof.
     assert (Wait : suspended_demands w md c l v K ro).
     { destruct (suspended_at _ _ _ _ _ _ _ _ Active) as (ls & Chain & Callers).
       eapply local_callers; [exact Chain|exact Callers|exact (chain_bytes _ _ _ _ _ _ _ Chain Bytes)|
-        exact (here _ _ _ _ _ _ _ _ Active)|exact Rep|reflexivity|reflexivity|intros y _; now rewrite Bytes|
+        exact (here _ _ _ _ _ _ _ _ Active)|exact Rep|reflexivity|reflexivity|apply same_rows|intros y _; now rewrite Bytes|
         intros y _; now rewrite Bytes,Map|exact Parents]. }
     assert (Current : demands w md K m ro v (lc_frame l) (get_reg S64 RBP v) []).
     { rewrite (proj1 (body_frame _ _ _ _ _ Before)). eapply slot_demands with (u:=u).

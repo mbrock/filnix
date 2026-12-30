@@ -15,10 +15,13 @@ From Backend Require SelectFreeLocated SelectMap SelectMixedWire SelectMixed.
 Import ListNotations.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Theorem resume {E : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site p t k parent before u pl rc ls K ro arrays pc :
   let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place (layout_of md) f in
   let entry := push_address u k in let links := frame_link rc parent :: ls in let cs := waiting_calls l site in
-  SelectRuntime.preserves w (call_memory c) (lc_mem l) -> program_ok md ge -> ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
+  balance w allow_locals c (lc_frame l) (lc_callers l) (lc_mem l) -> program_ok md ge -> ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   returns_outside a c /\ sites_for w md c a -> (exists start, label_pc (output_lines os) (call_label c) = Some start) ->
   frame_ready l -> local_objects f = [] -> indirect_site ge (config_of (layout_of md) l) site -> site_result site = CVoid ->
   map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some [WPtr p] ->
@@ -29,16 +32,16 @@ Theorem resume {E : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines 
   rc_framed rc = true -> active_frame w md os a c parent l before -> backed c before ->
   suspended md base (lc_callers l) parent before ls rc entry entry -> stack entry + 8 = stack before ->
   chain md base cs entry entry links -> callers_linked w base entry entry ->
-  Forall2 (waiting w md K (lc_mem l) ro entry) cs links -> retained_on w md c l entry K ro arrays ->
+  SelectLibraryLocals.prior_frames w md c l parent before ls K ro -> Forall2 (waiting w md K (lc_mem l) ro entry) cs links -> retained_on w md c l entry K ro arrays ->
   retained_on w md c l u K ro arrays -> backed c u -> bytes u = bytes before -> stack u = stack before ->
   SelectMap.mapped_slots w base K (lc_mem l) u -> lock_state w (bytes u) (tls base) = released ->
   offered w c K (lc_mem l) ro arrays u p -> returns w c K (lc_mem l) ro arrays u p t ->
   resume_suffix md os pc -> (forall st m, let next := resume_at l site m st in
     channel_window md os (lc_frame next) (lc_callers next) rc (result_slots (Plain None)) 0 pc /\ exists x, SelectDriver.site os md x next pc) ->
-  exists next, open_lstep E ge (layout_of md) l next /\ rep os md (inv_at w md os a ge []) c next pc t.
+  exists next, open_lstep E ge (layout_of md) l next /\ rep os md (inv_at w md os a ge allow_locals []) c next pc t.
 Proof.
   intros base lf f pm entry links cs Reserve Program Ready Reach Replay Outside Origin Control Objects Site Void Args Name External Conv Linked
-    Plan Ctx Framed State Map Saved Pos Child Old All Prior Heap Back Same SP [Pages Words] Lock Offer
+    Plan Ctx Framed State Map Saved Pos Child Old Frames All Prior Heap Back Same SP [Pages Words] Lock Offer
     (m & Free & [Call Top] & Clear & Map' & Writes & Loan & Held & Hist & Kept) Suffix Window.
   pose proof Offer as (Range & _ & Thread & Limit & _ & _ & _ & Home & _ & Image & _).
   pose proof Loan as (_ & Private & _ & _ & Meta & Storage & Bound & _).
@@ -91,9 +94,15 @@ Proof.
     ltac:(intros r InR; destruct r; apply Regs; clear -InR; simpl in *; intuition discriminate) Stack New TLS Link
     ltac:(unfold limit at 1 in Limit; rewrite Thread in Limit; exact (eq_trans Bound Limit))) as Restored.
   assert (Older : chain md base (lc_callers l) parent t ls) by (eapply chain_above; [exact Tail|intros; apply Bytes; lia]).
-  assert (Size : length (lc_callers l) = length ls) by (pose proof (Forall2_length All) as Len; unfold cs,waiting_calls,links in Len; now injection Len).
   set (st := refresh (lf_store lf) t). set (next := resume_at l site m st).
   destruct (retained_after w md c l next K ro arrays u t p Ready Heap Prefix Free Loan Held Hist Kept) as [After Unlocked].
+  destruct Frames as (Prev & Waiting & Images).
+  assert (Size : waiting_all w md K m ro t (lc_callers l) ls).
+  { refine (SelectPointerDemand.waiting_move _ _ _ _ _ _ _ _ _ _ _ _ _ _ Older (SelectLibraryLocals.free_rows _ _ _ _ _ Free) _ (fun _ _ _ H => H) _).
+    - intros lw cap Root. exact (lower_after _ _ _ _ _ t t _ _ p Free ltac:(intros; now split) Root).
+    - refine (waiting_change _ _ _ _ _ _ _ _ _ _ _ _ Prev Waiting eq_refl (same_rows _ _) _ _).
+      + intros x X. destruct (metadata_at _ _ _ _ _ _ _ _ After x X) as [A C], (Images x X) as [Eq0 G]. now rewrite A,C,Eq0,G.
+      + intros x X. fold base in X. rewrite Bytes by lia. apply Intact. pose proof (suspended_floor _ _ _ Frame Bounds). lia. }
   pose proof (bounds_after _ _ _ _ _ _ _ _ _ Home Image Free (proj1 Replay) (proj1 (proj2 Replay))) as Fit.
   assert (Success : SelectFreeLocated.success ge l site [WPtr p] m).
   { split; [exact Name|]. split; [exact External|]. split; [exists p,None; auto|exact Fit]. }
@@ -124,7 +133,10 @@ Proof.
       * symmetry. apply read_at_agree. intros i I. cbn in I. apply Bytes. lia.
     + intros. rewrite Void. easy.
   - intro Has. exact (False_rect _ (Has Objects)).
-  - apply SelectBank.resume. exact (SelectBank.chain _ _ _ _ Reserve (SelectBank.freeing _ _ _ (Runtime.free_res_lifetime _ _ _ _ Free))).
+  - change (balance w allow_locals c (lc_frame l) (lc_callers l) m). unfold balance in *. destruct allow_locals.
+    + exact (SelectBank.free_spare _ _ _ _ _ Reserve (Runtime.free_res_lifetime _ _ _ _ Free)).
+    + destruct Reserve as [No Spare]. split; [exact No|]. rewrite (proj1 (proj2 Control) Objects) in Spare.
+      apply SelectBank.resume. exact (SelectBank.chain _ _ _ _ (SelectBank.refund w c [] _ _ Spare eq_refl) (SelectBank.freeing _ _ _ (Runtime.free_res_lifetime _ _ _ _ Free))).
 Qed.
 
 Local Open Scope string_scope.
@@ -184,3 +196,4 @@ Proof.
     refine (SelectFreeLocated.failed md ge l site _ p None Site Args _ _ Conv (Linked p _) reason Trap);
       fold n; now rewrite Name.
 Qed.
+End CallerMode.

@@ -15,6 +15,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition commutative t := match t with Calc Minus | Calc Opposite => false | _ => true end.
 Definition swapped rc half t x y dst p := commutative t && check_rhs rc half t y x dst p &&
   (if same_lines (core rc half t x y dst) (core rc half t y x dst) then true else false).
@@ -107,7 +110,7 @@ Theorem run_staged {result : FileCall.exit_contract} {OutsideStep : OpenIR.effec
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs (result:=result) fam_staged.
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_staged.
 Proof.
   apply (run_arithmetic w md outputs a ge hs staged).
   - intros rc half t x y dst p q Check.
@@ -123,6 +126,8 @@ Proof.
         end; repeat constructor.
   - intros c lo l rc half t x y dst p q u X Y _. exact (staged_trace a c lo l rc half t x y dst p q u X Y).
 Qed.
+
+End CallerMode.
 
 Module StagedExample.
 Import IRNotation.

@@ -17,6 +17,9 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
 From Backend Require LocatedCuts LocatedFrameDemand SelectPollPath.
 Import ListNotations.
 Local Open Scope Z_scope.
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Section File.
 Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
@@ -28,7 +31,7 @@ Theorem pointer_store_run {result : FileCall.exit_contract} (Failure : FileCall.
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge hs (result:=result) (fun x => pointer_store_form atomic (accept x) x).
+  run_family w md os a ge allow_locals hs (result:=result) (fun x => pointer_store_form atomic (accept x) x).
 Proof.
   intros Accept Honest Valid Built Labels Typed x c l pc u Ok Site Cut Machine Inv.
   destruct (clear_site os md x _ _ Built Ok) as (ord & eb & off & e & p & n & idx & side & Act & Good & Accepted & Empty & Original & Lines & Source).
@@ -129,7 +132,7 @@ Proof.
     assert (Last : prepared_insts (trail ++ extra) = []).
     { unfold prepared_insts in *. now rewrite flat_map_app,Trail,Extra. }
     assert (HereHeap : retained_on w md c cur u K ro arrays) by (destruct H; now constructor).
-    refine (clear_segment Failure w md os a hs ge (rep os md (inv w md os a ge)) x c entry st locals cs (b_label b)
+    refine (clear_segment Failure w md os a hs ge (rep os md (inv w md os a ge allow_locals)) x c entry st locals cs (b_label b)
       lead locs (trail ++ extra) rest (b_jump b) m fuel u K ro arrays p addr slotP atomic cap q n (b_label b) idx (start os x) side prior
       Program Honest Built Labels X At Ready Outside Reach Machine Plan Ctx Poll Kind Active Body Map HereHeap Current Wait Scanned Free
       Excluded Locals Spare Slot Access Saved PI LP Input Lower Bits Lead Skip Last Q Ghost (fun k => U _ _ k Q)
@@ -143,14 +146,14 @@ Proof.
       * exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip) More).
       * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|].
         split; [exact Neg|discriminate].
-      * eapply SelectBank.change; [exact Bank|destruct atomic; reflexivity].
+      * unfold balance,SelectBank.spare,SelectBank.base_spare,SelectBank.reserved in *; destruct atomic; exact Bank.
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
 Theorem clear_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge hs (result:=result) fam_clear.
+  run_family w md os a ge allow_locals hs (result:=result) fam_clear.
 Proof.
   apply (pointer_store_run Failure false (fun _ v => match v with Const _ => true | _ => false end)).
   intros x [| |]; easy.
@@ -159,7 +162,7 @@ Qed.
 Theorem variable_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge hs (result:=result) fam_variable.
+  run_family w md os a ge allow_locals hs (result:=result) fam_variable.
 Proof.
   apply (pointer_store_run Failure false (fun x v => match v with Tmp n => saved_source x n | _ => false end)).
   intros x [| |]; easy.
@@ -168,9 +171,10 @@ Qed.
 Theorem atomic_store_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge hs (result:=result) fam_atomic_store.
+  run_family w md os a ge allow_locals hs (result:=result) fam_atomic_store.
 Proof.
   apply (pointer_store_run Failure true (fun x v => match v with Tmp n => saved_source x n | Const _ => true | Global _ => false end)).
   intros x [| |]; easy.
 Qed.
 End File.
+End CallerMode.

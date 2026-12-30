@@ -43,7 +43,7 @@ Proof.
       pose proof (Z.mod_pos_bound (ls_padded other) 8 ltac:(lia)). lia. }
     assert (Same : local_cap next d k i = local_cap m d k i).
     { unfold local_cap. destruct (8*i+8 <=? k) eqn:Fit; [|reflexivity]. apply Z.leb_le in Fit.
-      destruct (Live ltac:(change (local_objects f <> []); intro Bad; rewrite Bad in Member; contradiction)) as (_ & _ & _ & _ & _ & All).
+      destruct (Live ltac:(change (local_objects f <> []); intro Bad; rewrite Bad in Member; contradiction)) as (_ & _ & _ & _ & _ & _ & _ & _ & All).
       destruct (All pl rc Plan Ctx y k Member) as [_ Own]. cbn [at_inst lc_frame lf_locals lc_mem] in Own.
       destruct (existsb _ _) in Own; [destruct Own as [H _]; congruence|].
       destruct Own as (d' & Eq & _ & _ & _ & Reg & Ex & _). rewrite At in Eq. injection Eq as <-.

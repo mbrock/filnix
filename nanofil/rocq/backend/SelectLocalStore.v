@@ -10,9 +10,12 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectSpill SelectLiteral SelectScalar SelectInv SelectLiveness SelectLocalPrefix SelectLocalInit
   SelectLocalState SelectLocalPrivate SelectLocalRoots SelectLocalWrite SelectRetained.
 From Backend Require Amd64IntegerPair SelectALU SelectLocalApart SelectRuntime SelectForwardKeep SelectAuxPrivate.
-From Backend Require SelectPromotionRoots.
+From Backend Require SelectReserved.
 Import ListNotations.
 Local Open Scope Z_scope.
+
+Section CallerMode.
+Context {allow_locals : bool}.
 
 Lemma store_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) hs ge c s f pl rc st last locals cs b ins
     locs rest j m fuel u v q id size base obj root off d width k z pc n al :
@@ -33,15 +36,15 @@ Lemma store_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect
   In (id,size) (local_objects f) -> lookup id locals = Some (Some base) -> layout_ok f pl rc id size = true ->
   storage rc id = Some (obj,root) -> installed (SelectRuntime.local_space w) rc s u m id size base ->
   0 <= off -> off+n <= size -> fuel < 0 -> active_frame w md os a c s l u ->
-  (exists start, inv w md os a ge c l start u) -> placed_at (output_lines os) pc lines ->
+  (exists start, inv w md os a ge allow_locals c l start u) -> placed_at (output_lines os) pc lines ->
   (forall i, (pc < i < finish)%nat -> cuts os md i = false) -> ordinary_cut os md finish ->
   (forall mem, exists y, site os md y (cursor f last locals cs b rest j mem fuel) finish) ->
   segment FileCall.owned result a hs ge lo (cuts os md)
-    (rep os md (inv w md os a ge)) c false l pc v.
+    (rep os md (inv w md os a ge allow_locals)) c false l pc v.
 Proof.
   intros lo pm l before p lines finish Plan Ctx Origins MemberF Pm Width Class Operand Body Same Address Access Grant Size Pass
     Skip Path Ghost Typed ProofWord Exact Start End Member Lookup Layout Storage Installed Low High Neg Active
-    [start [Ready Outside Origin Initial Replay Back _ Roots Program Live]] Here Inside [Boundary Begin] Site.
+    [start [Ready Outside Origin Initial Replay Back _ Roots Program Live Bank]] Here Inside [Boundary Begin] Site.
   pose proof (ghost_body _ _ _ _ _ _ Ghost Body) as Image.
   pose proof (Amd64IntegerPair.integer_access_ok _ _ _ _ Write _ _ Write Size eq_refl Pass) as Allowed.
   rewrite <- Address in Access,Grant.
@@ -52,11 +55,11 @@ Proof.
     Skip Width Class Eval ProofWord Exact Allowed) as Done.
   set (next := cursor f last locals cs b rest j (store_bytes m (Values.addr base+off) (operand_size z) val) fuel).
   assert (Full : local_path ge lo [] l next) by (eapply rt_trans; [exact Path|exact Done]).
-  set (exit := fun (dst : option target) l' t => dst = None /\ l' = next /\ inv w md os a ge c next finish t).
+  set (exit := fun (dst : option target) l' t => dst = None /\ l' = next /\ inv w md os a ge allow_locals c next finish t).
   pose proof (store_nonempty rc width z d Width) as Nonempty.
   assert (Stop : match lines with [] => cuts os md pc | _ => false end = false) by (unfold lines; destruct (rraw_store _ _ _); congruence).
   rewrite <- Stop. refine (placed_segment FileCall.owned result a hs c ge lo
-    (cuts os md) (rep os md (inv w md os a ge)) exit finish l _ _ _ l v (rt_refl _ _ _) Here eq_refl Inside _).
+    (cuts os md) (rep os md (inv w md os a ge allow_locals)) exit finish l _ _ _ l v (rt_refl _ _ _) Here eq_refl Inside _).
   { intros dst l' t i _ [-> [-> Result]] Target. cbn [destination] in Target. subst i. split; [exact Boundary|]. split; [apply Site|exact Result]. }
   refine (trace_fragment a c lo l ge pc _ v _ exit Nonempty Trace _).
   intros t (mid & data & [B [M Reg]] & -> & Bits). exists next. split; [exact (local_run _ _ _ _ _ Full)|].
@@ -99,7 +102,11 @@ Proof.
     rewrite BP in Homes. rewrite BP'. unfold contents,at_slot in Same. rewrite Same. eapply home_change; [exact Homes|reflexivity|auto|auto|exact Meta]. }
   assert (Older : suspended_demands w md c next u K ro).
   { destruct Wait as (links & Waiting & Prefix). exists links. split; [|exact Prefix].
-    eapply SelectPromotionRoots.waiting_more; [|exact Waiting]. split; [auto|intros; now split]. }
+    pose proof (SelectReserved.local_low w md c l u pl rc id size base b ins j eq_refl Live Plan Ctx Member Lookup) as Bound.
+    eapply SelectReserved.waiting_below; [exact Waiting|intros i r F; exists r; split; auto|intros; reflexivity| |].
+    - intros y Y. cbn [lc_callers next l cursor] in Y,Bound. cbn [lc_mem lc_callers next cursor store_aux store_bytes m_bytes m_aux].
+      rewrite (proj2 (Z.leb_gt (Values.addr base+off) y) ltac:(lia)),?(proj2 (Z.eqb_neq y (Values.addr base+off)) ltac:(lia)). now split.
+    - intros lw0 cap H. eapply home_change; [exact H|reflexivity|auto|auto|intros; now split]. }
   destruct (after_private w md os a c s f pl rc l last locals cs b rest j (store_bytes m (Values.addr base+off) (operand_size z) val) fuel u stored K ro arrays id size obj root
     Ready Plan Ctx eq_refl eq_refl Active Image Layout Storage M Private
     (fun r => Regs _ (or_intror (or_intror (ex_intro _ r eq_refl))) ltac:(destruct r; discriminate))
@@ -110,3 +117,4 @@ Proof.
     + change (backed c mid). unfold backed. now rewrite M.
     + apply running; [|now exists s|exact Begin]. split; [reflexivity|]. split; [intro No; now elim (Has No)|]. split; [exact Neg|intros; discriminate].
 Qed.
+End CallerMode.

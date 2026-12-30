@@ -13,6 +13,9 @@ From Backend Require SelectResult SelectRetained SelectRuntime LocatedReplay Sel
 Import ListNotations.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Section Return.
 Context {result : FileCall.exit_contract}.
 Context {OutsideStep : OpenIR.effect}.
@@ -22,19 +25,19 @@ Let lo := layout_of md.
 Let code := output_lines os.
 Let cut := cuts os md.
 Let run skip := segment FileCall.owned result a hs ge lo cut
-  (rep os md (inv_at w md os a ge skip)).
+  (rep os md (inv_at w md os a ge allow_locals skip)).
 
 Theorem nested_adapter (LocalExit : SelectCall.local_exit result) c s pc u f st locals after b j prefix lf pd cs m fuel rc links q K ro arrays :
   let l := mkLConfig (mkLFrame f st locals None (Exec b prefix j)) ((lf,pd)::cs) m fuel in
   let ret := mkLConfig (mkLFrame f st locals None (Exec b [] j)) ((lf,pd)::cs) m fuel in
   let lines := rejump_lines rc b None (EJumpPlain q) in
   unique_labels code = true -> program_ok md ge -> local_path ge lo [] l ret ->
-  invalidate_locals locals m = Some after -> SelectReleaseLocals.released_locals K m after -> SelectReleaseLocals.spares_hidden w m after -> SelectRuntime.represents_memory w u after ->
-  SelectRuntime.preserves w (call_memory c) after ->
+  invalidate_locals locals m = Some after -> SelectReleaseLocals.released_locals K m after -> SelectEndLocals.returned_rows w ((lf,pd)::cs) m after -> SelectRuntime.represents_memory w u after ->
+  balance w allow_locals c lf cs after ->
   SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
   (exists entry, label_pc code (call_label c) = Some entry) -> reached md ge c l ->
   LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
-  Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
+  SelectRetained.waiting_all w md K m ro u ((lf,pd)::cs) links ->
   SelectRuntime.origin_links w rt -> SelectMapLocal.return_map w K m (call_machine c) s u ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
   chain md (call_machine c) ((lf,pd)::cs) s u links -> callers_linked w (call_machine c) s u ->
@@ -87,7 +90,7 @@ Proof.
       + rewrite Pair. exists res,done,retok,exc,finish,last. cbn [save_size]. rewrite Z.add_0_r. exact (conj Res (conj Kind Tail)).
       + destruct Link as (Susp & Drop & _ & Gap & BX & Save). unfold saved_link. cbn [save_size]. rewrite Z.add_0_r.
         refine (conj Susp (conj _ (conj Gap (conj BX (conj Save I))))). lia.
-    - destruct Thunk as (inner & caller & d & last & parent & before & ls & entry & mid & outgoing & alloc & drop & Eq & Borrow & Apart & Pending & TypeF & _ & Saved & Link & Window & Framed & NZ & Back & Normal & Empty & Old).
+    - destruct Thunk as (inner & caller & d & last & parent & before & ls & entry & mid & outgoing & alloc & drop & Eq & Borrow & Apart & Pending & TypeF & _ & Saved & Link & Window & Framed & NZ & Back & Normal & Empty & Objects & Old).
       subst pd. specialize (Saved after fuel). pose proof Saved as (_ & _ & _ & _ & Point & Last & PC & _).
       pose proof Window as (res & srcs & done & out & retok & exc & resume & retpc & exit & _ & _ & _ & _ & Bound & Address & _).
       exists inner,resume,(pending_names d). refine (conj Eq (conj Borrow (conj Bound (conj Address (conj _ _))))).
@@ -96,14 +99,14 @@ Proof.
         assert (NoLane : double_result (fn_ret f) = false) by
           (rewrite TypeF; destruct d as [[n|]|n]; cbn [SelectResult.result_type destination_type]; try destruct (temp_is_w caller n); reflexivity).
         unfold staged in Data,Shadow. rewrite NoLane in Data,Shadow.
-        refine (thunk_back w md os a hs c ge (rep os md (inv_at w md os a ge (pending_names d))) ret lf _ cs s u links parent before ls caller entry mid outgoing alloc drop d f v last x lw
+        refine (thunk_back w md os a hs c ge (rep os md (inv_at w md os a ge allow_locals (pending_names d))) ret lf _ cs s u links parent before ls caller entry mid outgoing alloc drop d f v last x lw
           Unique Ready Chain Link Window TypeF Last PC Apart Low ltac:(unfold backed; rewrite Same; exact Map) Bytes Clear Data Shadow SP BP Regs _ resume Address Bound).
         intros y Agree Pages FrameBP Stack Registers Zero Words.
         assert (Size : forall sh, wrap S64 (result_half sh (clear_half (fn_ret f) sh) v) = result_half sh (clear_half (fn_ret f) sh) v).
         { intro sh. unfold result_half. destruct (clear_half (fn_ret f) sh); [reflexivity|apply wrap_small,get_reg_range]. }
         destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & Thread).
         refine (finish_thunk w md os a ge hs c s parent before u entry mid caller lf cs m after locals fuel f st b j d outgoing alloc drop links ls K ro arrays last y x cap lw
-          Pop Gone Rows History Bank Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Slots Free Chain Child Limit Apart Low Saved Link Framed NZ Back
+          Pop Gone Rows History Bank Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Slots Free Chain Child Limit Apart Low Objects Saved Link Framed NZ Back
           (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old after fuel) TypeF Value Root _ (eq_trans Pages Same) _ FrameBP Stack Registers Zero _ _).
         * destruct Roots; constructor; assumption.
         * intros p Away N. rewrite Agree by exact N. now apply Bytes.
@@ -152,7 +155,8 @@ Proof.
   pose proof (nested_fragment LocalExit md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow ltac:(apply (resolve _ _ a); auto) Run) as Whole.
   enough (run skip c false l pc u) by (destruct Kind as [->|(n & ->)]; [now left|right; now exists n]).
   destruct lines; [contradiction|]. refine (placed_continuation FileCall.owned result a hs c ge lo cut
-    (rep os md (inv_at w md os a ge skip)) _ _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl Interior Whole).
+    (rep os md (inv_at w md os a ge allow_locals skip)) _ _ l _ _ _ _ _ (rt_refl _ _ _) Here eq_refl Interior Whole).
   intros dst next v i _ [-> End] Dst. change (i = resume) in Dst. now subst i.
 Qed.
 End Return.
+End CallerMode.

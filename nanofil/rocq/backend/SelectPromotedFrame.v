@@ -29,6 +29,7 @@ Lemma protect w md os {rt} (a : addresses rt (output_lines os)) ge c l site pl r
   frame_link rc s <> 0 /\ frame_link rc s <> tls s + 16 /\
   suspended md outer (lc_callers l) s u ls rc entry entry /\ stack entry + 8 = stack u /\
   chain md outer cs entry entry nodes /\ Forall2 (SelectSuspended.caller md rt entry) cs nodes /\
+  SelectLibraryLocals.prior_frames w md c l s u ls K ro /\
   Forall2 (waiting w md K m ro entry) cs nodes /\ retained_on w md c l entry K ro arrays /\
   limit outer <= stack u <= stack outer /\ stack t mod 16 = 0 /\
   backed c t /\ retained_on w md c l t K ro arrays /\ lock_state w (bytes t) (tls outer) = released /\
@@ -62,9 +63,9 @@ Proof.
       unfold write_at. rewrite write_bytes_outside by (cbn; lia). apply Bytes. unfold cc. now rewrite Parent. }
     destruct (stub_live LinkedIR.E_boundary w md os a ge c l site pl rc s u ls entry K ro arrays Program Ready Honest Reach Site State Member
       Suffix Plan Ctx Framed Chain Count Saved Map Same ltac:(fold outer; unfold stack_slack; lia) Heap Active Older Back Slots Free)
-      as (_ & New & Lock & Parents & Linked & All).
+      as (_ & New & Lock & Parents & Linked & Frames & All).
     split; [exact NZ|]. split; [exact Sep|]. split; [exact Saved|]. split; [lia|]. split; [exact Child|].
-    split; [inversion Parents; constructor; assumption|]. split; [inversion All; constructor; assumption|].
+    split; [inversion Parents; constructor; assumption|]. split; [exact Frames|]. split; [inversion All; constructor; assumption|].
     split; [exact New|]. split; [lia|]. pose proof Save as (At & M & Keep & _). split.
     + replace (stack t) with (stack u-32) by lia. rewrite Zminus_mod,Align. reflexivity.
     + exact (start w md os rt a c l s u entry t lf pd ls rc K ro arrays (proj1 Program) Ready Honest Back Member State Framed

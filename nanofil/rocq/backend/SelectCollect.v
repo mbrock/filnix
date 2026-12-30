@@ -8,6 +8,8 @@ From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine 
   Amd64Step Amd64AuditWorld Amd64Survives Amd64StaticUsesLines Located LocatedAllocation LocatedNeed Gimso
   SelectRep SelectStack SelectRuntime SelectRetained SelectTrace SelectDriver.
 From Backend Require SelectCold SelectRoots SelectSuspended.
+From Backend Require Import SelectMap SelectAuxRow SelectMapOrigin.
+From Backend Require SelectLocalTrace SelectLocalInit.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -62,6 +64,47 @@ Proof.
     intros n d Class Need _ Slot. destruct (Words O _ n eq_refl Class Need) as (q & Position & Root).
     injection Position as <-. exact (traced_word _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Ready H Kept Root Plan Ctx Slot).
   - apply IH. intros k. exact (Words (S k)).
+Qed.
+
+(** Each saved frame names its own array. We follow the machine link
+    and the IR caller together, even when two calls run the same code. *)
+Lemma waiting_locals w md rt c l v origin K ro arrays cs s ls (keep : oid -> Prop) :
+  let m := lc_mem l in let small := fun b => K b /\ traced w K v origin m b in
+  validated md -> ready w md c -> honest w rt -> retained_on w md c l v K ro arrays ->
+  chain md (call_machine c) cs s v ls -> Forall2 (SelectSuspended.caller md rt v) cs ls ->
+  waiting_all w md K m ro v cs ls -> Forall2 (waiting w md small m ro v) cs ls ->
+  (forall p, In p ls -> linked_frame v origin p (word_at v (p+8)) /\
+    array_row w (call_machine c) K m v p (word_at v (p+8))) ->
+  (forall d, small d -> keep d) -> (forall d, keep d -> K d) -> waiting_all w md keep m ro v cs ls.
+Proof.
+  intros m small Valid Ready H Heap Chain. unfold small in *. clear small.
+  induction Chain as [v|lf pd cs parent before u pc v ls pl rc sy f Chain IH Plan Ctx Body Range Order]; [auto|].
+  intros Callers All Temps Rows Grow Sub.
+  remember (if rc_framed rc then frame_link rc parent :: ls else ls) as nodes eqn:Eq.
+  destruct nodes as [|p tail]; inversion Callers as [|? ? ? ? Caller Rest]; subst.
+  destruct Caller as (Fn & _ & Framed & which & Kind & Symbol).
+  rewrite (Framed pl rc Plan Ctx) in Eq. injection Eq as -> ->.
+  inversion Temps as [|? ? ? ? Head More]; subst.
+  destruct All as [[_ [Done Cases]] Older]. split; [|apply IH; auto; intros; apply Rows; now right].
+  split; [|split; [exact Done|]].
+  { intros q r P C n ptr Class Need Skip Read d Slot. eapply home_change;
+      [exact (Head q r P C n ptr Class Need Skip Read d Slot)|reflexivity|auto|auto|intros; now split]. }
+  intro Ne.
+  destruct (Cases Ne) as (Once & Unique & Out & Lo & Hi & Layout).
+  split; [exact Once|]. split; [exact Unique|]. split; [intros x n b X B New; exact (Out x n b X B (Sub b New))|].
+  split; [exact Lo|]. split; [exact Hi|]. intros q r P C. cbn zeta. intros x n Member.
+  cbn [fst] in P,C. unfold sy,f in *. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
+  destruct (Layout pl rc Plan Ctx x n Member) as (Test & b & obj & root & At & Installed & Store & Homes).
+  split; [exact Test|]. exists b,obj,root. split; [exact At|]. split; [exact Installed|]. split; [exact Store|].
+  intros j J. eapply (home_change w (fun b => K b /\ traced w K v origin (lc_mem l) b) keep (lc_mem l) (lc_mem l) ro ro v v); [|reflexivity|intros; split; [apply Grow; eassumption|reflexivity]|auto|intros; now split]. apply (SelectLocalTrace.retain_target _ _ _ _ _ _ _ _ _ _ (retained_heap _ _ _ _ _ _ _ _ Heap) (Homes j J)).
+  destruct (Rows _ (or_introl eq_refl)) as [Link Row].
+  pose proof (loaded_origin _ _ _ _ _ _ _ _ _ Ready (linked_origins _ _ H) (metadata_at _ _ _ _ _ _ _ _ Heap) Fn Plan Kind Symbol) as Loaded.
+  assert (Low : 0 <= frame_link rc parent).
+  { clear -Link. unfold linked_frame in Link. induction Link; apply (proj1 (read_at_range S64 _ _)). }
+  replace (frame_link rc parent + cx_base (rc_cx rc)) with (stack parent-8) in * by (unfold frame_link,at_slot; lia).
+  refine (SelectLocalTrace.local_target _ _ _ _ _ _ parent _ _ _ _ _ _ _ _ _ _ j Valid Fn Plan Ctx Member Store eq_refl eq_refl Link Loaded Row ltac:(lia) Low _ _ J).
+  all: destruct Installed as (_ & _ & _ & _ & _ & o & d & Obj & _ & Slot & Ptr & Size & _);
+    unfold SelectLocalInit.storage in Store; rewrite Obj,Slot in Store; injection Store as <- <-; assumption.
 Qed.
 
 (** A deeper call preserves both the address of the caller's array and
@@ -140,11 +183,11 @@ Theorem collect_frame w md rt c l s v ls origin which pl rc K ro arrays original
   rc_framed rc = true -> body (function_placement sy f) rc s (lf_store lf) v ->
   In which ["n";"c"] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some origin ->
   retained_on w md c l v K ro arrays -> demands w md K m ro v (with_store lf original) (get_reg S64 RBP v) [] ->
-  Forall2 (waiting w md K m ro v) (lc_callers l) ls ->
+  (let h := top_link (call_machine c) v in mapped_aux w (call_machine c) K m v h (word_at v (h+8))) -> waiting_all w md K m ro v (lc_callers l) ls ->
   retained_on w md c l v small ro arrays /\ rooted w small v origin m /\
-  demands w md small m ro v (with_store lf original) (get_reg S64 RBP v) [] /\ Forall2 (waiting w md small m ro v) (lc_callers l) ls.
+  demands w md small m ro v (with_store lf original) (get_reg S64 RBP v) [] /\ waiting_all w md small m ro v (lc_callers l) ls.
 Proof.
-  intros lf f sy m small Valid Plain Reads Ready Honest Map Chain All Range Thread Head Fn Plan Ctx Framed Body Kind Symbol Kept Active Suspended.
+  intros lf f sy m small Valid Plain Reads Ready Honest Map Chain All Range Thread Head Fn Plan Ctx Framed Body Kind Symbol Kept Active Scanned Suspended.
   pose proof (body_frame _ _ _ _ _ Body) as Frame.
   pose proof (suspended_prefix _ _ _ _ _ _ _ Chain Frame) as Prefix.
   rewrite Framed in Prefix.
@@ -162,7 +205,13 @@ Proof.
       now rewrite (frame_top _ _ _ Frame),Framed. }
     replace (get_reg S64 RBP v) with (top v + cx_base (rc_cx rc)); [exact Trace|].
     rewrite Top,(proj1 Frame). unfold frame_link,at_slot. lia.
-  - eapply waiting_slots; [exact Ready|exact Honest|exact Kept|exact Suspended|].
-    apply (suspended_word w md rt c _ _ _ _ origin Valid Plain Reads Ready Map Chain All); [unfold stack_slack; lia|].
-    exact (older_frames _ _ _ _ _ _ _ _ Chain Frame Framed Thread Head).
+  - eapply waiting_locals; [exact Valid|exact Ready|exact Honest|exact Kept|exact Chain|exact All|exact Suspended| | |exact (fun _ X => X)|exact (fun _ X => proj1 X)].
+    + eapply waiting_slots; [exact Ready|exact Honest|exact Kept|exact (waiting_all_temps _ _ _ _ _ _ _ _ Suspended)|].
+      apply (suspended_word w md rt c _ _ _ _ origin Valid Plain Reads Ready Map Chain All); [unfold stack_slack; lia|].
+      exact (older_frames _ _ _ _ _ _ _ _ Chain Frame Framed Thread Head).
+    + intros p Member. split; [exact (older_frames _ _ _ _ _ _ _ _ Chain Frame Framed Thread Head p Member)|].
+      cbn zeta in Scanned. rename Scanned into Rows.
+      replace (top_link (call_machine c) v) with (top v) in Rows by
+        (change (top_link v v = top_link (call_machine c) v); unfold top_link; rewrite Thread,(proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))); reflexivity).
+      apply (proj1 (mapped_rows _ _ _ _ _ _ _) Rows). exact (older_frames _ _ _ _ _ _ _ _ Chain Frame Framed Thread Head p Member).
 Qed.

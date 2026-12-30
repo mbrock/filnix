@@ -2,6 +2,7 @@
     collector may have discarded other objects during the call, so we
     add the new [[lower]] to the set that survived collection. *)
 
+From Backend Require SelectPointerDemand.
 From Stdlib Require Import List Bool String ZArith Lia Relations.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
@@ -144,10 +145,12 @@ Proof.
         unfold retire,victim. destruct (req_kind q); reflexivity.
     + exact (old_demands m q base small Safe _ _ _ _ _ _ _ Active).
     + destruct Suspended as (ls & All & Links). exists ls. split; [|exact Links].
-      change (Forall2 (waiting w md small m ro t) cs ls) in All.
-      change (Forall2 (waiting w md more (allocated m q base) flags t) cs ls).
-      clear -All Safe. induction All; constructor; [|assumption]. intros pl rc P C.
-      apply (old_demands m q base small Safe). exact (H pl rc P C).
+      destruct (suspended_at _ _ _ _ _ _ _ _ After) as (links & Chain & _).
+      eapply SelectPointerDemand.waiting_move; [exact Chain| |apply (old_home m q base small Safe)| |exact All].
+      * intros d n _ Found Own. split.
+        -- change (object_region d (m_regions (allocated m q base)) = Some (mkRegion d (Values.addr d+n) Memory.Stack Memory.Live)). rewrite (lookup_old m q base _ _ Found). unfold retire,victim. destruct (req_kind q); reflexivity.
+        -- intros i I. exact (SelectLocalFrame.old_byte _ _ _ _ _ _ Grant Found eq_refl eq_refl (Own i I)).
+      * intros d e Found [Kept|Eq]; [exact Kept|]. subst d. now rewrite unused_id in Found.
     + eapply SelectAuxCut.grow; [exact (conj Outer Slots)|].
       intros x obj Keep Found. split; [now left|]. exists obj. exact (proj1 (spared_region _ _ _ _ _ _ Safe Found (or_introl Keep))).
     + unfold outer. rewrite Same; [exact Free|destruct aligned; intros [Bad|[Bad|[Bad|[]]]]; discriminate].

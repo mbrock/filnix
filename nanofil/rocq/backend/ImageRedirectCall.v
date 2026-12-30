@@ -33,7 +33,7 @@ Context {result : FileCall.exit_contract} (mode : routing a).
 Let base := call_machine c.
 Let lo := layout_of md.
 Let cut := cuts os md.
-Let rel := rep os md (inv_by w md os a ge mode).
+Let rel := rep os md (inv_by w md os a ge false mode).
 Let E := LinkedIR.E_link L.
 
 Lemma cross l site b xs zs s u pl rc d sig symbol j q p v start initial :
@@ -45,8 +45,8 @@ Lemma cross l site b xs zs s u pl rc d sig symbol j q p v start initial :
   files i = SelectCrossEdge.File md (output_lines os) rt a ge table ->
   policy_of mode = ImagePolicy.policy files locate units relocate w L i ->
   FunctionImage.image_linked files locate units relocate -> FunctionImage.overrides files units i symbol j q ->
-  SelectRuntime.honest w rt -> inv_by w md os a ge mode c initial start u ->
-  SelectRuntime.preserves w (call_memory c) (lc_mem l) -> open_reached LinkedIR.E_boundary md ge c l ->
+  SelectRuntime.honest w rt -> inv_by w md os a ge false mode c initial start u ->
+  SelectInv.balance w false c (lc_frame l) (lc_callers l) (lc_mem l) -> open_reached LinkedIR.E_boundary md ge c l ->
   open_replay LinkedIR.E_boundary md ge c l -> frame_ready l -> local_objects f = [] ->
   active_frame w md os a c s l u -> call_at l site -> In (IFunc f) md ->
   SelectSuspended.call_suffix (resume_frame_at site (lc_frame l) (lf_store (lc_frame l))) ->
@@ -85,7 +85,7 @@ Proof.
     (Phase _ _ Older) Back Slots Lock ltac:(rewrite <- Amount in Room; exact Room) ltac:(change (packet_bytes inner mod 16 = 0); now rewrite Amount)
     Map ltac:(change (stack v + packet_bytes inner = stack u); now rewrite Amount) Thread Bytes BP Regs)
     as (Saved & Child & Pos & Align & Safe & Page & New & Free & Context & [thread Reg]
-      & Typed & Apart & Meta & Away & Strict & Past & Rows & Pages & _ & Live).
+      & Typed & Apart & Meta & Away & Strict & Past & Rows & Pages & Frames & _ & Live).
   fold child in Saved,Child,Pos,Align,Safe,Page,New,Free,Context,Reg,Typed,Meta,Away,Live.
   change (stack child + 8 + packet_bytes inner = stack u) in Pos. rewrite Amount in Pos.
   set (links := frame_link rc s :: ls).
@@ -138,7 +138,7 @@ Proof.
     destruct Delivery as (o & m & Delivered & Accepted).
     pose proof (ImageRedirectReturn.delivered (result:=result) w md os a ge c l site b xs o m v s u pl rc ls K ro arrays d k (S p) t
       Program Ready Reach Replay Control Objects Site (mixed_values _ _ _ _ _ _ _ _ ge Given) Accepted Plan Ctx Framed Home Res Ret
-      Amount State Back Saved Pos Room Child (Forall2_length Count) New (SelectRuntime.linked_origins _ _ Honest) Away Context Delivered) as Return.
+      Amount State Back Saved Pos Room Child Frames Reserve New (SelectRuntime.linked_origins _ _ Honest) Away Context Delivered) as Return.
     destruct (ImageRedirectReturn.resume w md os a ge c mode s rc d pop (S p) l site t initial start u Inv Reserve Objects Tail Done Next Return)
       as (next & Step & Run). exists next. split; [exact Step|]. rewrite <- Policy. now apply as_tree.
 Qed.

@@ -10,9 +10,13 @@ From Backend Require Import Text Asm Plan Layout Emit Regs Fuse EmitInst Amd64Wo
   SelectLocalWindow SelectLocalPrefix SelectLocalInit SelectLocalState SelectLocalSpace SelectLocalGrant
   SelectLocalZero SelectLocalPublish SelectLocalPrivate SelectLocalRoots SelectLocalSource SelectLocalAdvance SelectAuxLayout SelectLocalFresh.
 From Backend Require SelectRuntime SelectRetained SelectALU SelectLocalApart SelectMap SelectAuxCut SelectAuxPrivate.
+From Backend Require SelectPointerDemand.
 From Backend Require SelectLifetime.
 Import ListNotations.
 Local Open Scope Z_scope.
+
+Section CallerMode.
+Context {allow_locals : bool}.
 
 Lemma lines_local os md x : fam_local x = true ->
   exists eb k idx id, action x = Instruction O eb k (EPlain idx (PAbi [AInitializeLocal id])) /\
@@ -34,7 +38,7 @@ Proof.
 Qed.
 
 Theorem run_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
-  force_pieces (module_code_allocated md) = Some os -> linked_family w md os a ge hs (result:=result) fam_local.
+  force_pieces (module_code_allocated md) = Some os -> linked_family w md os a ge allow_locals hs (result:=result) fam_local.
 Proof.
   intros Built Origins x c l pc u Ok Site Cut Machine Inv.
   destruct (lines_local os md _ Ok) as (eb & k & idx & id & Act & Check & Empty & Nonempty & Lines).
@@ -59,11 +63,12 @@ Proof.
   assert (Member : In (id,n) (local_objects (fn x))) by (rewrite Decl; apply in_or_app; right; now left).
   assert (Has : local_objects (fn x) <> []) by (intro Bad; now rewrite Bad in Member).
   pose proof (last_declaration _ _ _ _ _ _ Valid At Decl) as Last.
-  destruct (Live Has) as (_ & Fn & _ & _ & Reserve & Checks).
+  destruct (Live Has) as (_ & Fn & _ & _ & Low & Span & _ & Reserve & Checks).
   pose proof (active_base _ _ _ _ (here _ _ _ _ _ _ _ _ State)) as BP. rewrite BP in Checks.
-  specialize (Checks _ _ Plan Ctx id n Member). cbn [at_inst lc_frame lc_mem lf_fn lf_at lf_locals remaining] in Checks,Reserve,Fn.
+  specialize (Checks _ _ Plan Ctx id n Member). cbn [at_inst lc_frame lc_mem lf_fn lf_at lf_locals remaining] in Checks,Reserve,Fn,Span,Low.
   rewrite Later in Checks,Reserve. cbn [existsb fst] in Checks. rewrite Walk.name_eqb_refl in Checks.
-  destruct Checks as [Layout Pending]. destruct (Reserve ltac:(discriminate)) as (base & Low & Room).
+  destruct Checks as [Layout Pending]. pose proof (Reserve ltac:(discriminate)) as Room.
+  set (base := used_to w (at_inst (fn x) st locals cs (b_label b) ins (b_jump b) m fuel)) in *.
   assert (Pos : 0 <= n).
   { unfold layout_ok in Layout. destruct (storage _ _) as [[o r]|]; [|discriminate].
     rewrite !andb_true_iff,Z.leb_le in Layout. tauto. }
@@ -76,11 +81,11 @@ Proof.
   set (curr := at_inst (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
   set (next := at_inst (fn x) st (put id (Some (new_id m base)) locals) cs (b_label b) rest (b_jump b) (allocated m (local_req n) base) fuel).
   set (last := (start os x + length (emitted x))%nat).
-  set (done := fun v => inv w md os a ge c next last v).
+  set (done := fun v => inv w md os a ge allow_locals c next last v).
   set (exit := fun (dst : option target) l' v => dst = None /\ l' = next /\ done v).
   assert (Stop : match emitted x with [] => cuts os md (start os x) | _ => false end = false) by (destruct (emitted x); congruence).
   rewrite <- Stop. refine (placed_segment FileCall.owned result a hs c ge (layout_of md)
-    (cuts os md) (rep os md (inv w md os a ge)) exit last curr _ _ _ curr u (rt_refl _ _ _) Here eq_refl Inside _).
+    (cuts os md) (rep os md (inv w md os a ge allow_locals)) exit last curr _ _ _ curr u (rt_refl _ _ _) Here eq_refl Inside _).
   { intros dst l' v j _ [-> [-> Done]] Target. cbn [destination] in Target. subst j. split; [exact End|]. split; [now apply Next|exact Done]. }
   refine (trace_fragment a c (layout_of md) curr ge _ _ u done exit Nonempty _ _).
   2: { intros v Done. exists next. split; [exact Run|]. unfold exit. now auto. }
@@ -88,7 +93,7 @@ Proof.
   cbn [at_inst lc_frame lf_fn lf_store] in P,R,Image. rewrite Plan in P. injection P as <-. rewrite Ctx in R. injection R as <-.
   unfold function_placement in Image. rewrite Plan,Ctx in Image.
   rewrite Lines. refine (initialize_checked a c _ curr (fn x) (lowered x) (context x) _ _ s u space base id n done
-    (bounds_at _ _ _ _ _ _ _ _ State) (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) (proj1 (body_frame _ _ _ _ _ Image)) Layout (conj Low Strict) High Fresh (proj1 (proj2 Replay)) _).
+    (bounds_at _ _ _ _ _ _ _ _ State) (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) (proj1 (body_frame _ _ _ _ _ Image)) Layout (conj (Z.le_trans _ _ _ Low (proj1 Span)) Strict) High Fresh (proj1 (proj2 Replay)) _).
   intros obj root t v count Storage Payload Shadow final [Installed Zero].
   pose proof (SelectLocalApart.writes_inside _ _ _ _ _ _ _ _ _ _ _ Layout Storage Payload Shadow) as Private.
   assert (Shape : final = set_bytes (bytes final) (set_reg S64 RAX (at_slot s (ls_aux obj)) u)).
@@ -101,19 +106,22 @@ Proof.
     intros y ob LiveY Found. destruct (old_region m base n (unused_id m base) y ob Found) as [New Ne].
     split; [now split|now exists ob]. }
   assert (Keep : SelectRetained.retained_on w md c next u (fun d => K d /\ d <> new_id m base) ro arrays).
-  { refine (retain_local w md c curr next u K ro arrays base n Ready _ (local_begin space m base n Low Strict Pos High Fresh)
+  { refine (retain_local w md c curr next u K ro arrays base n Ready _ (local_begin space m base n (Z.le_trans _ _ _ Low (proj1 Span)) Strict Pos High Fresh)
       eq_refl (unused_id m base) Fresh (proj1 (proj2 Replay)) Heap). destruct Fn as [Fn|Nested]; [left; now rewrite <- Fn|now right]. }
   assert (Exclude : SelectRetained.excludes_locals (lc_frame next) (fun d => K d /\ d <> new_id m base)).
   { intros y size d InY Eq [InK Different]. cbn [next at_inst lc_frame lf_locals] in Eq. rewrite lookup_put_name in Eq.
     destruct (name_eqb y id); [congruence|exact (Excluded y size d InY Eq InK)]. }
   assert (Older : SelectRetained.suspended_demands w md c next u (fun d => K d /\ d <> new_id m base) ro).
   { destruct Wait as (ls & Waiting & Links). exists ls. split; [|exact Links].
-    change (Forall2 (SelectRetained.waiting w md K m ro u) cs ls) in Waiting.
-    cbn [next at_inst lc_callers lc_mem]. clear -Waiting. induction Waiting as [|caller link callers ls Head Tail IH]; constructor; [|exact IH].
-    intros p r P C y ptr Class Need Skip Read d Slot. eapply old_home; [apply unused_id|exact (Head p r P C y ptr Class Need Skip Read d Slot)]. }
+    destruct (suspended_at _ _ _ _ _ _ _ _ State) as (links & Chain & _).
+    eapply SelectPointerDemand.waiting_move; [exact Chain| | |intros h e Row InH; exact (proj1 InH)|exact Waiting].
+    - intros d len _ Found Own. split.
+      + exact (proj1 (old_region m base n (unused_id m base) d _ Found)).
+      + intros i I. exact (SelectLocalFrame.old_byte _ _ _ _ _ _ Fresh Found eq_refl eq_refl (Own i I)).
+    - intros lw cap H. eapply old_home; [apply unused_id|exact H]. }
   assert (NotHidden : ~ SelectRuntime.hidden (SelectRuntime.registered_frame w) (new_id m base)).
   { intro D. destruct (SelectRetained.hidden_at _ _ _ _ _ _ _ _ Heap _ D) as [e F]. now rewrite unused_id in F. }
-  assert (Alive : SelectLocalState.live w md c next final) by (eapply advance; eassumption).
+  assert (Alive : SelectLocalState.live w md c next final) by (eapply advance; try eassumption; reflexivity).
   destruct (after_private w md os a c s (fn x) (lowered x) (context x) curr st _ cs _ _ _ _ _ u final _ _ _ _ _ _ _
     Ready Plan Ctx eq_refl eq_refl State Image Layout Storage Map Private
     ltac:(intros r; rewrite Shape; destruct r; reflexivity) ltac:(rewrite Shape; reflexivity) ltac:(rewrite Shape; reflexivity)
@@ -124,7 +132,12 @@ Proof.
   unfold done. constructor; try assumption.
   - unfold backed. now rewrite Map.
   - apply running; [|now exists s|exact Begin]. split; [reflexivity|]. split; [intro No; now elim (Has No)|]. split; [exact Neg|intros; discriminate].
-  - intros HighSpace Stable size Nonneg RoomAtEntry. apply SelectBank.install_frame; [exact (Bank HighSpace Stable size Nonneg RoomAtEntry)|exact (proj1 Pending)|].
-    destruct Program as (_ & Plain & Reads & Env). intros y i MemberY.
-    destruct (proj1 (SelectLifetime.reached_names _ _ _ _ _ Valid Plain Reads Env Ready Path) y (Some i) MemberY) as (sz & _ & Found). exact Found.
+  - assert (Names : forall y i, In (y,Some i) locals -> lookup y locals = Some (Some i)).
+    { destruct Program as (_ & Plain & Reads & Env). intros y i MemberY.
+      destruct (proj1 (SelectLifetime.reached_names _ _ _ _ _ Valid Plain Reads Env Ready Path) y (Some i) MemberY) as (sz & _ & Found). exact Found. }
+    unfold balance in *. destruct allow_locals.
+    + eapply SelectBank.install_spare; [exact Bank|exact (proj1 Pending)|exact Names].
+    + destruct Bank as [OlderEmpty Bank]. split; [exact OlderEmpty|]. intros HighSpace Stable size Nonneg RoomAtEntry.
+      apply SelectBank.install_frame; [exact (Bank HighSpace Stable size Nonneg RoomAtEntry)|exact (proj1 Pending)|exact Names].
 Qed.
+End CallerMode.

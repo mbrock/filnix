@@ -47,17 +47,17 @@ Theorem prepare_poll w md rt c l s u ls loc which pl rc K ro arrays :
   SelectPollFrame.check pm rc = true -> exit_area rc s u -> body pm rc s (lf_store lf) u -> stack s mod 16 = 8 ->
   In which ["n";"c"] -> symbol_address rt (origin_label (name_text (fn_name f)) which) = Some loc -> 0 <= loc < size_modulus S64 ->
   retained_on w md c l u K ro arrays -> demands w md K m ro u lf (get_reg S64 RBP u) [] ->
-  Forall2 (waiting w md K m ro u) (lc_callers l) ls ->
+  SelectMap.mapped_slots w outer K m u -> waiting_all w md K m ro u (lc_callers l) ls ->
   let small := fun b => K b /\ traced w K (arg (fun _ => false)) loc m b in
     retained_on w md c l u small ro arrays /\
-    demands w md small m ro u lf (get_reg S64 RBP u) [] /\ Forall2 (waiting w md small m ro u) (lc_callers l) ls /\
+    demands w md small m ro u lf (get_reg S64 RBP u) [] /\ waiting_all w md small m ro u (lc_callers l) ls /\
     forall h, let v := arg h in let p := top v + 8 in
     limit outer <= stack v <= stack outer /\ stack v mod 16 = 0 /\ protected pm rc s v /\
     rc_framed rc = true /\ top v <> 0 /\
     rooted w small v (reg64_at v RSI) m /\ effective_address (mkAddress RBP (eight - cx_base (rc_cx rc))) v = p /\
     stack v <= p /\ p + 8 <= stack s /\ (stack outer + 8 <= tls outer \/ tls outer + 24 <= stack v) /\ accessible S64 p outer = true.
 Proof.
-  intros outer lf f sy pm m arg Valid Plain Reads Ready Honest Map Chain Parents Fn Plan Ctx Test Area Body Align Kind Symbol Range Keep Active Wait.
+  intros outer lf f sy pm m arg Valid Plain Reads Ready Honest Map Chain Parents Fn Plan Ctx Test Area Body Align Kind Symbol Range Keep Active Scanned Wait.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & TLS).
   set (v := arg (fun _ => false)).
   assert (Frame : forall h, body pm rc s (lf_store lf) (arg h)).
@@ -72,15 +72,16 @@ Proof.
   assert (All : Forall2 (SelectSuspended.caller md rt v) (lc_callers l) ls).
   { eapply SelectSuspended.keep_callers; [exact Chain|exact Parents|intros; reflexivity]. }
   assert (Framed : rc_framed rc = true) by (unfold SelectPollFrame.check in Test; rewrite !andb_true_iff in Test; tauto).
+  pose proof (proj2 (proj2 (SelectMapLocal.same_words w K m outer u v eq_refl eq_refl Scanned))) as Arrays.
   destruct (collect_frame w md rt c l s v ls loc which pl rc K ro arrays (lf_store lf) Valid Plain Reads Ready Honest Map Later All
     ltac:(lia) Thread NZ Fn Plan Ctx Framed (Frame _) Kind Symbol
     (retained_change _ _ _ _ _ v _ _ _ Ready Keep eq_refl ltac:(intros; split; reflexivity))
-    (same_demands _ _ _ _ _ u v _ eq_refl eq_refl eq_refl Active)
-    (waiting_change _ _ _ _ _ u _ _ _ _ v m Chain Wait eq_refl ltac:(intros; split; reflexivity) ltac:(intros; reflexivity)))
+    (same_demands _ _ _ _ _ u v _ eq_refl eq_refl eq_refl Active) Arrays
+    (waiting_change _ _ _ _ _ u _ _ _ _ v m Chain Wait eq_refl (same_rows _ _) ltac:(intros; split; reflexivity) ltac:(intros; reflexivity)))
     as (Kept & Roots & Now & Older).
   split; [exact (retained_change _ _ _ _ _ u _ _ _ Ready Kept eq_refl ltac:(intros; split; reflexivity))|].
   split; [exact (same_demands _ _ _ _ _ v u _ eq_refl eq_refl eq_refl Now)|].
-  split; [exact (waiting_change _ _ _ _ _ v _ _ _ _ u m Later Older eq_refl ltac:(intros; split; reflexivity) ltac:(intros; reflexivity))|].
+  split; [exact (waiting_change _ _ _ _ _ v _ _ _ _ u m Later Older eq_refl (same_rows _ _) ltac:(intros; split; reflexivity) ltac:(intros; reflexivity))|].
   intros h t p. split; [change (limit outer <= stack v <= stack outer); fold outer in Bounds; lia|].
   split; [exact Aligned|]. split; [exact Protect|]. split; [exact Framed|]. split; [exact NZ|].
   split; [|exact (conj Addr (conj Low (conj Hi (conj Sep Access))))].

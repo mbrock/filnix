@@ -10,10 +10,13 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Machine Amd64Pro
 Import ListNotations.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Lemma instruction_window w md os {rt} (a : addresses rt (output_lines os)) ge {sites} x c l pc u ord eb k op :
   let last := (start os x + length (emitted x))%nat in
   force_pieces (module_code_allocated md) = Some os -> action x = Instruction ord eb k op ->
-  resumes os md x = [] -> site os md x l pc -> inv_with w md os a ge sites [] c l pc u ->
+  resumes os md x = [] -> site os md x l pc -> inv_with w md os a ge allow_locals sites [] c l pc u ->
   exists entry st locals cs b pre g post extra rest m fuel,
     pc = start os x /\ l = at_inst (fn x) st locals cs (b_label b) (source g ++ extra ++ rest) (b_jump b) m fuel /\
     frame_ready l /\ active_frame w md os a c entry l u /\
@@ -56,3 +59,4 @@ Proof.
   - subst pc. destruct Resume as (y & Y & At & Bound). pose proof (resume_bound os md _ _ At).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
+End CallerMode.

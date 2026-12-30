@@ -7,6 +7,7 @@
 From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Walk Dominance.
 From Backend Require SelectWire SelectInstall SelectHomes SelectForwardWindow SelectLocalStart SelectLocalHomes.
+From Backend Require SelectLocalState SelectLocalInit SelectLocalPrefix.
 From Nanofil Require Single.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Checks Amd64NativeHeap Amd64StaticUsesLines Amd64AuditWorld
@@ -76,15 +77,58 @@ Definition waiting w md K m ro v (caller : lframe * Semantics.pending) link :=
   forall pl rc, Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
     demands w md K m ro v (fst caller) (link + cx_base (rc_cx rc)) (Single.result_names (pd_res (snd caller))).
 
+Definition excludes_locals fr (K : oid -> Prop) := forall x n b,
+  In (x,n) (local_objects (lf_fn fr)) -> lookup x (lf_locals fr) = Some (Some b) -> ~ K b.
+
+(** A call within this file leaves the registration unchanged. Only
+    callers outside this run registered hidden objects. The suspended
+    caller's own locals must be distinct from those objects, and
+    [excludes_locals] keeps them out of the collector's retained set. *)
+Definition resting w md K m ro v p (saved : lframe * Semantics.pending) link :=
+  let fr := fst saved in let f := lf_fn fr in let ls := lf_locals fr in
+  waiting w md K m ro v saved link /\ SelectLocalState.done_at fr /\
+  (local_objects f <> [] -> SelectLocalPrefix.once f = true /\
+    (SelectLocalState.unique_bases f ls /\
+      forall x n b, In (x,n) (local_objects f) -> lookup x ls = Some (Some b) ->
+        ~ SelectRuntime.hidden (SelectRuntime.registered_frame w) b) /\
+    excludes_locals fr K /\ fst (local_space w) <= p /\
+    p + SelectLocalState.cost f <= snd (local_space w) /\
+    forall pl rc, lower_function (module_symbols md) f = Some pl ->
+      allocated_context (module_symbols md) f pl = Some rc ->
+      let bp := link + cx_base (rc_cx rc) in
+      forall x n, In (x,n) (local_objects f) -> SelectLocalInit.layout_ok f pl rc x n = true /\
+        exists b obj root, lookup x ls = Some (Some b) /\
+          SelectLocalState.installed_at (p,p+SelectLocalState.cost f) rc bp v m x n b /\
+          SelectLocalInit.storage rc x = Some (obj,root) /\
+          forall j, 0 <= j < ls_padded obj / 8 ->
+            home_lower w K m ro v (word_at v (bp-(ls_aux obj-8-8*j)))
+              (SelectLocalHomes.local_cap m b n j)).
+
+Fixpoint waiting_all w md K m ro v cs links :=
+  match cs,links with
+  | [],[] => True
+  | saved::rest,link::tail =>
+      resting w md K m ro v (SelectLocalState.local_cursor (fst (local_space w)) rest) saved link /\
+      waiting_all w md K m ro v rest tail
+  | _,_ => False end.
+
 (** The collector follows a link for each suspended caller. The
     active function may have added its own link, so we skip that
     link before matching the callers to their stack slots. *)
 Definition suspended_demands w md c l v K ro :=
   let s := call_machine c in let f := lf_fn (lc_frame l) in let sy := Abi.module_symbols md in
-  exists ls, Forall2 (waiting w md K (lc_mem l) ro v) (lc_callers l) ls /\
+  exists ls, waiting_all w md K (lc_mem l) ro v (lc_callers l) ls /\
     (lc_callers l <> [] -> forall pl rc, Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
       linked_prefix v (top_link s s)
         (if rc_framed rc then word_at v (top_link s v) else top_link s v) ls).
+
+Lemma waiting_all_temps w md K m ro v cs ls : waiting_all w md K m ro v cs ls ->
+  Forall2 (waiting w md K m ro v) cs ls.
+Proof.
+  revert ls. induction cs as [|[lf pd] cs IH]; intros [|link ls] Whole; try contradiction; constructor.
+  - exact (proj1 (proj1 Whole)).
+  - exact (IH ls (proj2 Whole)).
+Qed.
 
 Lemma prefix_unique v tail head xs ys : linked_prefix v tail head xs -> linked_prefix v tail head ys ->
   length xs = length ys -> xs = ys.
@@ -95,7 +139,7 @@ Qed.
 
 Lemma waiting_intro w md c l v K ro entry ls :
   chain md (call_machine c) (lc_callers l) entry v ls -> SelectRep.active md entry l v ->
-  Forall2 (waiting w md K (lc_mem l) ro v) (lc_callers l) ls -> suspended_demands w md c l v K ro.
+  waiting_all w md K (lc_mem l) ro v (lc_callers l) ls -> suspended_demands w md c l v K ro.
 Proof.
   intros Chain (pl & rc & P & C & Body) All. exists ls. split; [exact All|].
   intros _ plan ctx Plan Ctx. rewrite P in Plan. injection Plan as <-. rewrite C in Ctx. injection Ctx as <-.
@@ -105,20 +149,80 @@ Qed.
 
 Lemma waiting_at w md c l v K ro entry ls {A : (lframe * Semantics.pending) -> Z -> Prop} :
   chain md (call_machine c) (lc_callers l) entry v ls -> SelectRep.active md entry l v -> Forall2 A (lc_callers l) ls ->
-  suspended_demands w md c l v K ro -> Forall2 (waiting w md K (lc_mem l) ro v) (lc_callers l) ls.
+  suspended_demands w md c l v K ro -> waiting_all w md K (lc_mem l) ro v (lc_callers l) ls.
 Proof.
   intros Chain (pl & rc & P & C & Body) Count (nodes & All & Read).
   destruct (lc_callers l) as [|x xs] eqn:CS; [inversion Count; constructor|].
   specialize (Read ltac:(discriminate) pl rc P C).
   pose proof (suspended_prefix _ _ _ _ _ _ _ Chain (body_frame _ _ _ _ _ Body)) as Seen.
   unfold top_link in *. rewrite (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))) in Seen.
-  rewrite (prefix_unique _ _ _ _ _ Seen Read (eq_trans (eq_sym (Forall2_length Count)) (Forall2_length All))). exact All.
+  rewrite (prefix_unique _ _ _ _ _ Seen Read (eq_trans (eq_sym (Forall2_length Count))
+    (Forall2_length (waiting_all_temps _ _ _ _ _ _ _ _ All)))). exact All.
+Qed.
+
+From Backend Require SelectAuxSlot SelectLocalFrame SelectLocalKeep.
+
+Lemma slot_range rc pm d : SelectLocalInit.local_slot rc pm d = true -> 8 <= d <= depth rc.
+Proof.
+  unfold SelectLocalInit.local_slot,SelectAuxSlot.aux_slot,SelectHomes.spare,SelectInstall.slot_test.
+  rewrite !andb_true_iff,!Z.leb_le. tauto.
+Qed.
+
+Definition keeps_rows (K : oid -> Prop) m t := forall b n,
+  ~ K b -> object_region b (m_regions m) = Some (mkRegion b (addr b+n) Stack Live) ->
+  (forall i, 0 <= i < n -> SelectLocalFrame.exclusive m b (addr b+i)) ->
+  object_region b (m_regions t) = Some (mkRegion b (addr b+n) Stack Live) /\
+  forall i, 0 <= i < n -> SelectLocalFrame.exclusive t b (addr b+i) /\
+    m_bytes t (addr b+i) = m_bytes m (addr b+i) /\ m_aux t (addr b+i) = m_aux m (addr b+i).
+
+Lemma same_rows K m : keeps_rows K m m.
+Proof. intros b n _ Found Own. split; [exact Found|]. intros i I. split; [now apply Own|auto]. Qed.
+
+Lemma saved_cell w K m ro v K' t ro' u space f pl rc bp x n b obj root :
+  SelectLocalInit.layout_ok f pl rc x n = true -> SelectLocalInit.storage rc x = Some (obj,root) ->
+  ~ K b -> keeps_rows K m t ->
+  (forall lw cap, home_lower w K m ro v lw cap -> home_lower w K' t ro' u lw cap) ->
+  (forall a, bp-depth rc <= a < bp -> bytes u a = bytes v a) ->
+  SelectLocalState.installed_at space rc bp v m x n b ->
+  (forall j, 0 <= j < ls_padded obj / 8 -> home_lower w K m ro v
+    (word_at v (bp-(ls_aux obj-8-8*j))) (SelectLocalHomes.local_cap m b n j)) ->
+  SelectLocalState.installed_at space rc bp u t x n b /\
+  forall j, 0 <= j < ls_padded obj / 8 -> home_lower w K' t ro' u
+    (word_at u (bp-(ls_aux obj-8-8*j))) (SelectLocalHomes.local_cap t b n j).
+Proof.
+  intros Test Storage Out Rows Move Bytes (Low & End & Align & Row & Own & o & d & Obj & Size & Root & Ptr & Count & Data) Homes.
+  destruct (Rows _ _ Out Row Own) as [Found Cells].
+  unfold SelectLocalInit.layout_ok in Test. rewrite Storage in Test.
+  unfold SelectLocalInit.storage in Storage. rewrite Obj,Root in Storage. injection Storage as -> ->.
+  rewrite !andb_true_iff in Test. destruct Test as [[[[[[[[[_ Bound] Pad] _] _] _] D] R] Words] _].
+  apply Z.leb_le in Bound. apply Z.eqb_eq in Pad.
+  assert (Same : forall q, SelectLocalInit.local_slot rc (allocated_placement f pl rc) q = true ->
+    word_at u (bp-q) = word_at v (bp-q)).
+  { intros q Good. pose proof (slot_range _ _ _ Good). apply read_at_agree. intros i I. cbn in I. apply Bytes. lia. }
+  assert (Both : forall j, 0 <= j < ls_padded obj / 8 ->
+    word_at u (bp-(ls_payload obj-8*j)) = word_at v (bp-(ls_payload obj-8*j)) /\
+    word_at u (bp-(ls_aux obj-8-8*j)) = word_at v (bp-(ls_aux obj-8-8*j))).
+  { intros j J. apply forallb_forall with (x:=Z.to_nat j) in Words; [|apply in_seq; lia].
+    rewrite Z2Nat.id in Words by lia. apply andb_true_iff in Words as [P A]. split; now apply Same. }
+  split.
+  - split; [exact Low|]. split; [exact End|]. split; [exact Align|]. split; [exact Found|].
+    split; [intros i I; exact (proj1 (Cells i I))|]. exists obj,root.
+    split; [exact Obj|]. split; [exact Size|]. split; [exact Root|].
+    split; [rewrite <- Ptr; now apply Same|]. split; [rewrite <- Count; now apply Same|].
+    intros i I. rewrite (proj1 (proj2 (Cells i I))), <- (Data i I).
+    pose proof (Z.div_mod i 8 ltac:(lia)). pose proof (Z.mod_pos_bound i 8 ltac:(lia)).
+    pose proof (Z.div_mod (ls_padded obj) 8 ltac:(lia)).
+    replace (bp-ls_payload obj+i) with (bp-(ls_payload obj-8*(i/8))+i mod 8) by lia.
+    exact (SelectLocalKeep.same_byte _ _ _ 8 (i mod 8) (proj1 (Both (i/8) ltac:(lia))) ltac:(lia)).
+  - intros j J. rewrite (proj2 (Both j J)). apply Move. specialize (Homes j J).
+    unfold SelectLocalHomes.local_cap in *. destruct (8*j+8 <=? n) eqn:Inside; [|exact Homes].
+    apply Z.leb_le in Inside. now rewrite (proj2 (proj2 (Cells (8*j) ltac:(lia)))).
 Qed.
 
 (** A callee can write below its return address. The caller's
     [[lower]] slots lie above that address, so each caller can still
     read the same word when the callee gives control back. *)
-Lemma waiting_change w md outer cs entry v ls K m ro t m' :
+Lemma waiting_temps_change w md outer cs entry v ls K m ro t m' :
   chain md outer cs entry v ls -> Forall2 (waiting w md K m ro v) cs ls ->
   m_regions m' = m_regions m -> metadata_kept w v t ->
   (forall p, stack entry + 8 <= p < stack outer + 8 -> bytes t p = bytes v p) ->
@@ -143,6 +247,37 @@ Proof.
     unfold word_at in *. rewrite (read_at_agree S64 (bytes t) (bytes v)); [eapply home_change; eauto|].
     intros i I. cbn in I. apply Same. unfold frame_link,at_slot in *. lia.
   - apply IH; try assumption. intros. apply Same. lia.
+Qed.
+
+Lemma waiting_change w md outer cs entry v ls K m ro t m' :
+  chain md outer cs entry v ls -> waiting_all w md K m ro v cs ls ->
+  m_regions m' = m_regions m -> keeps_rows K m m' -> metadata_kept w v t ->
+  (forall p, stack entry + 8 <= p < stack outer + 8 -> bytes t p = bytes v p) ->
+  waiting_all w md K m' ro t cs ls.
+Proof.
+  intros Chain All Regions Rows Meta Same.
+  pose proof (waiting_temps_change _ _ _ _ _ _ _ _ _ _ _ _ Chain
+    (waiting_all_temps _ _ _ _ _ _ _ _ All) Regions Meta Same) as Temps.
+  induction Chain as [v|lf pd cs parent before u addr v ls pl rc sy f
+    Chain IH Plan Ctx Body Range Order TLS Limit Top Regs Keep Args Bounds Link]; [exact I|].
+  rewrite pushed_stack in Same by lia. destruct (rc_framed rc) eqn:Framed.
+  2: { assert (Size : (length ls <= length cs)%nat).
+       { clear -Chain. induction Chain; [reflexivity|]. destruct (rc_framed rc); simpl; lia. }
+       pose proof (Forall2_length Temps). simpl in *. lia. }
+  inversion Temps as [|? ? ? ? Head Rest]; subst.
+  destruct All as [[_ [Done Cases]] More]. split; [|apply IH; try assumption; intros; apply Same; lia].
+  split; [exact Head|]. split; [exact Done|]. intro Nonempty.
+  destruct (Cases Nonempty) as (Once & Unique & Out & Lo & Hi & Layout).
+  split; [exact Once|]. split; [exact Unique|]. split; [exact Out|].
+  split; [exact Lo|]. split; [exact Hi|]. intros plan ctx P C. cbn zeta. intros x n Member.
+  cbn [fst] in P,C. unfold sy,f in *. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
+  destruct (Layout pl rc Plan Ctx x n Member) as (Test & b & obj & root & At & Installed & S & Homes).
+  split; [exact Test|]. exists b,obj,root. split; [exact At|].
+  destruct (saved_cell w K m ro v K m' ro t _ _ _ rc (frame_link rc parent + cx_base (rc_cx rc)) _ _ _ _ _ Test S
+    (Out x n b Member At) Rows ltac:(intros; eapply home_change; eauto)
+    ltac:(intros a A; apply Same; pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain));
+      pose proof (proj1 (proj2 (body_frame _ _ _ _ _ Body))); unfold frame_link,at_slot in *; lia)
+    Installed Homes) as [New Aux]. auto.
 Qed.
 
 Lemma lent_stack c x : limit (call_machine c) - stack_slack <= x < stack (call_machine c) + 8 -> lent c x.
@@ -391,7 +526,7 @@ Definition active_demands w md c l v K ro :=
     still points to the youngest caller. *)
 Definition caller_demands w md c l v K ro :=
   match lf_at (lc_frame l) with
-  | Enter _ None => exists ls, Forall2 (waiting w md K (lc_mem l) ro v) (lc_callers l) ls /\
+  | Enter _ None => exists ls, waiting_all w md K (lc_mem l) ro v (lc_callers l) ls /\
       linked_prefix v (top_link (call_machine c) (call_machine c)) (top_link (call_machine c) v) ls
   | _ => suspended_demands w md c l v K ro
   end.
@@ -411,9 +546,6 @@ Definition current_demands skip w md c l v K ro :=
 
 (** The machine stores a local in its own [[frame]]. The collector must
     never rely on finding the same bytes at the base that the IR chose. *)
-Definition excludes_locals fr (K : oid -> Prop) := forall x n b,
-  In (x,n) (local_objects (lf_fn fr)) -> lookup x (lf_locals fr) = Some (Some b) -> ~ K b.
-
 Definition local_roots w md c l v K ro := excludes_locals (lc_frame l) K /\
   SelectLocalHomes.local_homes w md c l v K ro.
 

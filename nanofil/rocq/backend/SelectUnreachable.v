@@ -15,6 +15,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope nat_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition fam_unreachable x := match action x with
   | Terminator _ eb => match eb_jump eb with
     | EJumpPlain (PJump JUnreachable) => has_unreachable (pl_blocks (lowered x)) && link_ok (context x)
@@ -95,7 +98,7 @@ End File.
 
 Theorem run_unreachable {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
-  run_family w md os a ge hs (result:=result) fam_unreachable.
+  run_family w md os a ge allow_locals hs (result:=result) fam_unreachable.
 Proof.
   intros Built Unique x c l pc u Ok (X & Fn & Listing & Match) Cut Machine [Ready _ _ _ _ _ Phase _].
   unfold fam_unreachable in Ok. destruct (action x) as [| | |n eb|] eqn:Act; try discriminate.
@@ -162,3 +165,4 @@ Example leaf_error : let file := [IFunc ir_fn{ "export" "stop"() -> (RClass W) {
   match force_pieces (module_code_allocated file) with Some _ => True | None => False end /\
   existsb (fun x => fam_unreachable x && negb (rc_framed (context x))) (items file) = true.
 Proof. vm_compute. repeat split. Qed.
+End CallerMode.

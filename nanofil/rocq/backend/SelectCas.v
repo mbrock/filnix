@@ -17,15 +17,18 @@ From Backend Require SelectMap SelectMapActive SelectMapOuter SelectMapKeep Sele
 From Backend Require SelectSuspended LocatedCuts LocatedFrameDemand SelectLocalKeep SelectLocalHeapWrite SelectAuxCut.
 Import ListNotations.
 Local Open Scope Z_scope.
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Section File.
 Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 
-(** The processor saves the old integer after the heap has changed.
-    A spill can replace a dead scalar, but the allocator keeps every
-    [[lower]] and every word in the collector's row outside that slot. *)
+(** Saving the old integer on the stack must not overwrite a pointer
+    the collector needs. The compiler can reuse a slot that held an
+    unused integer because it keeps the collector's words elsewhere. *)
 Lemma save_old x c s prior last locals cs b rest j m fuel mid v d :
   let f := fn x in let rc := context x in let pm := lo_place lo f in
   let before := cursor f prior locals cs b rest j m fuel in
@@ -80,14 +83,14 @@ Proof.
       exact (Forward _ _ _ Win off Low).
   - destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Count).
     refine (SelectFlow.local_callers w md c s before mid next v K ro ls Chain Count _ (here _ _ _ _ _ _ _ _ State)
-      Rep eq_refl eq_refl Local Meta Parents). eapply higher_chain; [exact Chain|]. intros. apply Local. lia.
+      Rep eq_refl eq_refl (same_rows _ _) Local Meta Parents). eapply higher_chain; [exact Chain|]. intros. apply Local. lia.
 Qed.
 
 Theorem cas_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) :
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge hs (result:=result) fam_cas.
+  run_family w md os a ge allow_locals hs (result:=result) fam_cas.
 Proof.
   intros Honest Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
   destruct (access_site true cas_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
@@ -205,7 +208,7 @@ Proof.
       apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ d (int_class half) ofs Plan Ctx);
         cbn [lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
-    refine (cas_segment Failure os md x a hs ge (rep os md (inv w md os a ge)) w c st locals cs (b_label b)
+    refine (cas_segment Failure os md x a hs ge (rep os md (inv w md os a ge allow_locals)) w c st locals cs (b_label b)
       lead locs (trail ++ extra) rest (b_jump b) m fuel u p baseAddr slotP cap n al (start os x)
       q d half t expected new z entry ls K ro arrays side prior Built Labels X Frame Kind Width HD Dest DI
       (fun j => U _ _ j DI) (DataOK _ Expected) (DataOK _ New)
@@ -223,9 +226,12 @@ Proof.
     assert (Aftermath : active_frame w md os a c entry (cursor (fn x) preSave locals cs (b_label b) rest (b_jump b) (lc_mem next) fuel) mid /\
       resident w md c next mid /\ SelectLocalKeep.local_words (context x) (allocated_placement (fn x) (lowered x) (context x)) entry u mid).
     { refine (protected_before_result w md os a x c entry st locals cs (b_label b) lead ins rest (b_jump b) m fuel u mid K ro arrays ls last (lc_mem next) preSave
-        Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping _ _ _ Live Excluded
+        Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping _ _ _ _ Live Excluded
         ltac:(intros; destruct hit; reflexivity)).
       - destruct hit; reflexivity.
+      - destruct hit; [|apply same_rows]. eapply SelectPointerDemand.written_rows; [exact Kept|exact Found|reflexivity|].
+        intros loc Away0. cbn [next cursor lc_mem store_bytes m_bytes m_aux]. destruct (_ && _)%bool eqn:InsideRange; [|auto].
+        rewrite Bool.andb_true_iff,Z.leb_le,Z.ltb_lt in InsideRange. lia.
       - intros y Word. destruct hit; [|now rewrite Store]. rewrite Store. apply write_bytes_outside.
         pose proof (protected_at _ _ _ _ _ _ _ _ H y Word _ _ Kept Found) as [Away _]. unfold operand_size in High. lia.
       - destruct hit.
@@ -256,9 +262,10 @@ Proof.
         -- intros y Away. destruct hit; [|now split]. split; [|reflexivity]. unfold store_bytes. cbn [m_bytes].
            destruct ((addr <=? y) && (y <? addr + operand_size z)) eqn:Inside; [|reflexivity].
            rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in Inside. lia.
-      * eapply SelectBank.change; [exact Bank|destruct hit; reflexivity].
+      * unfold balance,SelectBank.spare,SelectBank.base_spare,SelectBank.reserved in *; destruct hit; exact Bank.
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
 
 End File.
+End CallerMode.

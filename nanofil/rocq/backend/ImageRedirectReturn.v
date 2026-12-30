@@ -35,15 +35,17 @@ Lemma delivered l site b xs o m u parent before pl rc ls K ro arrays dest k pc v
   active_frame w md os a c parent l before -> backed c before ->
   suspended md base (lc_callers l) parent before ls rc child child ->
   stack child + 8 + pop = stack before -> 0 <= pop <= stack_slack - 16 ->
-  chain md base (waiting_calls l site) child child links -> length (lc_callers l) = length ls ->
+  chain md base (waiting_calls l site) child child links ->
+  SelectLibraryLocals.prior_frames w md c l parent before ls K ro ->
+  balance w false c lf (lc_callers l) (lc_mem l) ->
   retained_on w md c l child K ro arrays -> SelectRuntime.origin_links w rt ->
   (forall x, stack before <= x < stack base + 8 -> ~ lent inner x) ->
   SelectFramedSafety.valid_context w F inner ->
   SelectFramedSafety.delivered_open_with OutsideStep F (SelectRuntime.rebind w D) (environment b) inner k v o m ->
-  back_at (result:=result) (OutsideStep:=OutsideStep) w md os a ge c parent rc dest pop pc l site v.
+  back_at (allow_locals:=false) (result:=result) (OutsideStep:=OutsideStep) w md os a ge c parent rc dest pop pc l site v.
 Proof.
   intros lf f pm inner child links F pop D Program Ready Reach Replay Control Objects Site Args Safe Plan Ctx Framed Home Res
-    Ret Amount State Map Saved SP Room Chain Size Prior Origins Away Context Delivery.
+    Ret Amount State Map Saved SP Room Chain Frames [Empty _] Prior Origins Away Context Delivery.
   assert (Returned : SelectIndirectExit.returned_at F (SelectRuntime.rebind w D) inner k v site o m true).
   { destruct Delivery as (fr & fuel & ir & K' & ro' & arrays' & _ & _ & _ & _ & _ & _ & _ & _ & _ & Rest).
     now exists K',ro',arrays'. }
@@ -52,13 +54,14 @@ Proof.
   { intros d e Found. pose proof (proj2 Safe (conj (proj1 Replay) (proj1 (proj2 Replay)))) as Boundary.
     apply (proj1 (LinkedIR.lifetimes site (lc_mem l) o m Boundary) d _ Found). left. discriminate. }
   destruct (SelectIndirectExit.restore w md os a c l site b xs o m parent before pl rc ls K ro arrays k child (symbol_name b) v true
-    Ready Plan Ctx Framed State Map Saved ltac:(rewrite <- Amount in SP; exact SP) Chain Prior Away Context Returned Stacks)
-    as (Current & Back & Old & K' & ro' & arrays' & Trace & World & Scan & Free & Reserve & Words & Root).
+    Ready Plan Ctx Framed State Map Saved ltac:(rewrite <- Amount in SP; exact SP) Chain Prior Away Frames
+    (fun i Row => False_rect _ (no_saved _ Empty i Row)) Context Returned Stacks)
+    as (Current & Back & Old & K' & ro' & arrays' & Waiting & Trace & World & Scan & Free & Reserve & Words & Root).
   change (mkFunctionCall (symbol_name b) (callee b) xs (lc_mem l) child) with inner in Current,Words.
   rewrite Amount in Current.
   unfold back_at. rewrite <- (app_nil_r (release pop)). apply release_step; [exact Room|].
   intro h. split; [reflexivity|]. split; [reflexivity|]. exists m. split.
-  { intro Spare. rewrite (proj1 (proj2 Control) Objects) in Spare.
+  { intros [_ Spare]. split; [exact Empty|]. rewrite (proj1 (proj2 Control) Objects) in Spare.
     exact (SelectBank.resume _ _ _ _ (SelectBank.chain _ _ _ _ (SelectBank.refund w c [] _ _ Spare eq_refl) Reserve)). }
   set (t := released pop h v).
   assert (B : bytes t = bytes v) by apply released_bytes.
@@ -69,7 +72,7 @@ Proof.
   replace (refresh (lf_store (lc_frame l)) v) with (refresh (lf_store (lc_frame l)) t) in Current
     by (unfold t,released; destruct (pop >? 0); reflexivity).
   refine (resume_import w md os a ge c l site xs o m t child parent pl rc ls K' ro' arrays' dest k _ Program Ready Reach Replay
-    Control _ (or_introl Site) Args Safe Plan Ctx Framed Home Res Current _ _ Size _ _ Origins
+    Control _ (or_introl Site) Args Safe Plan Ctx Framed Home Res Current _ _ (SelectRest.waiting_bytes _ _ _ _ _ _ _ _ _ B Meta Waiting) _ _ Origins
     (SelectMapLocal.same_words _ _ _ _ _ _ B M Scan) ltac:(rewrite B; exact Free) _ _).
   - intro st. split; [intro Has; exact (False_rect _ (Has Objects))|now apply empty_locals].
   - unfold backed. now rewrite M.
@@ -90,17 +93,17 @@ Proof.
 Qed.
 Local Open Scope nat_scope.
 Let cut := cuts os md.
-Let routed mode := rep os md (inv_by w md os a ge mode).
+Let routed mode := rep os md (inv_by w md os a ge false mode).
 
 (** If the packet fits in registers, the call itself takes the IR step.
     Otherwise the stack adjustment takes that step before the first move. *)
 Lemma resume mode parent rc dest pop resume l call r initial start u :
   let moves := rfast_result rc Registers (channels_of dest) in
   let last := resume + length (release pop ++ moves) in
-  inv_by w md os a ge mode c initial start u -> SelectRuntime.preserves w (call_memory c) (lc_mem l) ->
+  inv_by w md os a ge false mode c initial start u -> balance w false c (lc_frame l) (lc_callers l) (lc_mem l) ->
   local_objects (lf_fn (lc_frame l)) = [] -> straight md os resume (release pop ++ moves) ->
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
-  back_at (OutsideStep:=OutsideStep) (result:=result) w md os a ge c parent rc dest pop resume l call r ->
+  back_at (allow_locals:=false) (OutsideStep:=OutsideStep) (result:=result) w md os a ge c parent rc dest pop resume l call r ->
   advance_by (OutsideStep:=OutsideStep) a c ge lo cut (routed mode) result mode l resume r.
 Proof.
   intros moves last [Ready Outside Origin _ _ _ _ _ Program] Reserve Objects [Tail Quiet] [Cut Start] Site Back.
@@ -122,7 +125,7 @@ Proof.
       _ (line::tail) _ next t ltac:(intros x H; apply Here; apply in_or_app; now right) (rt_refl _ _ _) Moves ltac:(lia) ltac:(intros; apply Quiet; lia) Read).
     intros dst mid t' j _ (-> & -> & Backed & State & Roots & Live) To. cbn [SelectFragment.destination] in To. subst j.
     split; [exact Cut|]. split; [apply Site|]. constructor; try assumption. apply running; eauto.
-    exact (Kept (SelectBank.resume _ _ _ _ Reserve)). }
+    exact (Kept Reserve). }
   destruct (release pop); [exact Done|exists l; split; [apply rt_refl|exact Done]].
 Qed.
 End Return.

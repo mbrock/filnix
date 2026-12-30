@@ -14,6 +14,9 @@ From Backend Require Import Asm Plan Layout Emit EmitInst Regs Fuse Amd64Word Am
 Import ListNotations.
 Local Open Scope list_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition address_lines rc d arg := let dst := nm_find d (rc_reg rc) in
   rload_into rc arg false (target_full dst) (target_low dst).
 
@@ -45,10 +48,10 @@ Qed.
 Theorem run_address {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge hs (result:=result) fam_address.
+  linked_family w md os a ge allow_locals hs (result:=result) fam_address.
 Proof.
   intros V Plain Keep Built Typed.
-  assert (Sites : let_sites w md os a ge address_ok (fun _ _ _ _ _ => False)).
+  assert (Sites : let_sites (allow_locals:=allow_locals) w md os a ge address_ok (fun _ _ _ _ _ => False)).
   { apply (home_sites _ _ _ _ _ _ _ V Plain Keep Built Typed).
     intros x ord eb off idx d k o args Act Ok.
     destruct (address_shape _ _ _ _ _ Ok) as (arg & -> & -> & -> & _).
@@ -69,7 +72,7 @@ Proof.
   destruct (Sites x c l pc u _ _ _ _ _ _ _ _ Act Ok Site Cut Inv) as
     (entry & st & locals & cs & locs & rest & j & m & fuel & -> & Skip & State & Plan & Ctx & Member & Unique & Home & _ & Pos & Interior & Exit).
   unfold emitted in Pos,Interior,Exit. rewrite Act,address_code in Pos,Interior,Exit.
-  refine (run_position w md os a ge hs x c entry _ pc u _ _ Origins Site Inv Pos _ State ltac:(discriminate) _ Interior Exit).
+  refine (run_position w md os a ge allow_locals hs x c entry _ pc u _ _ Origins Site Inv Pos _ State ltac:(discriminate) _ Interior Exit).
   - intro E. apply app_eq_nil in E. exact (NE (proj1 E)).
   - pose proof (bounds_at _ _ _ _ _ _ _ _ State) as Bounds.
     destruct (here _ _ _ _ _ _ _ _ State) as (pl & rc & P0 & C0 & Body).
@@ -117,3 +120,4 @@ Example selected_addresses : validated addresses_example /\
   | Some _ => List.length (filter fam_address (items addresses_example)) = 2%nat
   | None => False end.
 Proof. vm_compute. now split. Qed.
+End CallerMode.

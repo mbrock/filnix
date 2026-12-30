@@ -18,6 +18,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Lemma snapshot_shape x : fam_snapshot x = true -> exists ord eb pos idx off d,
   action x = Instruction ord eb pos (EPlain idx (PAbi [ASnapshotCursor off d])) /\
   cursor_home x va_snapshot = true /\ result_ok x d = true /\ forallb (uninterrupted runtime_name) (emitted x) = true.
@@ -40,7 +43,7 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
 Let lo := layout_of md.
 
 Theorem snapshot_run {result : FileCall.exit_contract} : SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
-  run_family w md os a ge hs (result:=result) fam_snapshot.
+  run_family w md os a ge allow_locals hs (result:=result) fam_snapshot.
 Proof.
   intros Honest Built x c l pc u Ok Site Cut _ Inv.
   destruct (snapshot_shape _ Ok) as (ord & eb & pos & idx & off & d & Act & Source & Dest & No).
@@ -97,7 +100,7 @@ Proof.
     destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Link & _ & History).
     destruct (pair_frame w md os a c s (fn x) st st out locals cs b (lead ++ seq) rest j m fuel u v K K ro arr dest lw cap _ _
       Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Ready Frame Plan Ctx Live Parents Free State M Local
-      (fun _ H => H) Heap Root Update (or_intror (conj
+      (fun _ H => H) (fun _ _ _ _ H => H) Heap Root Update (or_intror (conj
         (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ u _ _ Frame Locals ltac:(discriminate) Plan Ctx ltac:(intros ? ? ? ?; reflexivity)) Words))) as [Frame' (H & Active & Susp)].
     + intros n h' Class Need SlotN Ne. assert (Other : ~ In n [d]).
       { intros [E|[]]. subst n. change (pm_lower pm d = HSlot dest) in LD. change (pm_lower pm d = HSlot h') in SlotN. congruence. }
@@ -123,3 +126,4 @@ Proof.
         (body_frame _ _ _ _ _ Body) State eq_refl eq_refl LD Root Update).
 Qed.
 End File.
+End CallerMode.

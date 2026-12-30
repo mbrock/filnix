@@ -18,6 +18,9 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Section File.
 Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
@@ -29,7 +32,7 @@ Theorem getter_run {result : FileCall.exit_contract} : SelectRuntime.honest w rt
   (forall n, SelectRuntime.outside_name md n -> copies_global md n -> forall base,
     SelectRuntime.function_lower w n = Some base -> lookup n (ge_globals ge) = Some (mkPtr base (Fn n))) ->
   (forall x, In x (items md) -> exists loc, symbol_address rt (origin_label (cx_name (rc_cx (context x))) "c") = Some loc /\
-    0 <= loc < size_modulus S64) -> run_family w md os a ge hs (result:=result) (fam_get md).
+    0 <= loc < size_modulus S64) -> run_family w md os a ge allow_locals hs (result:=result) (fam_get md).
 Proof.
   intros Honest Valid Built Labels Environment Weak Imports Origins x c l pc u Ok Site Cut Machine Inv.
   destruct (getter_shape _ _ Ok) as (ord & eb & off & idx & n & d & remote & Act & Test & Dest & Source).
@@ -86,7 +89,7 @@ Proof.
     destruct Roots as (K & ro & arrays & Heap & Exclude & [Live _] & Wait & Scanned & Free). destruct (Origins x X) as (loc & Symbol & Size).
     rewrite Lines in Placed.
     set (curr := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
-    set (rel := rep os md (inv w md os a ge)).
+    set (rel := rep os md (inv w md os a ge allow_locals)).
     refine (getter_setup a ge hs rel c (start os x) u w md K ro arrays entry curr (lowered x) (context x) loc
       (get_operand remote n) d Ready Plan Ctx Check Active Map Live Wait Heap
       Symbol Size Machine Placed (Interior (S (start os x)) ltac:(lia)) (Interior (S (S (start os x))) ltac:(lia)) _).
@@ -136,7 +139,7 @@ Proof.
       pose proof (proj1 (Earlier y Need Class Other e SlotY)) as LiveY.
       split; [exact LiveY|exact (needed_pointer _ _ _ _ _ _ _ Valid Plain Env Ready Rel History Class LiveY)]. }
     destruct (pair_frame w md os a c entry (fn x) st (after_poll st t) out locals cs (b_label b) ins rest (b_jump b) m fuel
-      t v more more ro' arr dest base _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready Frame Plan Ctx Live' Wait' Lock State M Private (fun _ H => H)
+      t v more more ro' arr dest base _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready Frame Plan Ctx Live' Wait' Lock State M Private (fun _ H => H) (fun _ _ _ _ H => H)
       Retained Root Update (or_intror (conj (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ _ _ _ Active Locals
         ltac:(discriminate) Plan Ctx ltac:(intros e Safe _ _; apply KeepWords; destruct Safe; constructor; assumption)) Words)) Prior) as [Frame' Resident].
     rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
@@ -171,3 +174,4 @@ Proof.
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
 End File.
+End CallerMode.

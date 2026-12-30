@@ -1,6 +1,6 @@
-(** The variadic helper returns the address of the argument and the
-    address of its [[aux]] slot. It does not collect. The same roots
-    remain live when the processor reads the value from the packet. *)
+(** To read the next argument, the processor needs to know where the
+    caller stored the value and its [[aux]] slot. The helper returns
+    both addresses without running the collector. *)
 
 From Stdlib Require Import List Bool String ZArith Lia Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics.
@@ -96,7 +96,14 @@ Proof.
     + intros name ptr Class Need Free Read e Lower. eapply home_change; [exact (Current name ptr Class Need Free Read e Lower)|exact Regions|auto|auto|intros; now split].
     + destruct (suspended_at _ _ _ _ _ _ _ _ Active) as (links & Later & Saved).
       eapply waiting_intro; [exact Later|exact (here _ _ _ _ _ _ _ _ Active)|].
-      eapply waiting_change; [exact Later|exact (waiting_at _ _ _ _ _ _ _ _ _ Later (here _ _ _ _ _ _ _ _ Active) Saved Susp)|exact Regions|intros; now split|auto].
+      eapply waiting_change; [exact Later|exact (waiting_at _ _ _ _ _ _ _ _ _ Later (here _ _ _ _ _ _ _ _ Active) Saved Susp)|exact Regions| |intros; now split|auto].
+      destruct Input as (_ & Heap0 & _ & Lower & _).
+      destruct (SelectCursorRead.advanced m p k n x next Kind Size Get) as (_ & Eq & _).
+      unfold va_arg_res in Get. destruct (access_res m (ptr_addr p) (ptr_cap p) 8 Read 8) as [[[]| |]|] eqn:Pass; try discriminate.
+      destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ Heap0 Lower ltac:(lia) Pass) as (cursor_id & cursor_obj & ECursor & CursorKept & CursorFound & CursorLo & CursorHi & _).
+      eapply SelectPointerDemand.written_rows; [exact CursorKept|exact CursorFound|exact Regions|].
+      intros loc Outside. rewrite Eq. cbn [at_inst lc_mem store_bytes m_bytes m_aux]. destruct ((ptr_addr p <=? loc) && (loc <? ptr_addr p+8))%bool eqn:InsideRange; [|auto].
+      rewrite Bool.andb_true_iff,Z.leb_le,Z.ltb_lt in InsideRange. lia.
     + unfold mapped_slots,slot_words,classified,mapped_aux,aux_rows. now rewrite Regions.
 Qed.
 

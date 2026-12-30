@@ -18,13 +18,16 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Section Loop.
 Context {result : FileCall.exit_contract}.
 Context {OutsideStep : OpenIR.effect}.
 Context (w : world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (mode : routing a).
 Let lo := layout_of md.
-Let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) (rep os md (inv_by w md os a ge mode)).
+Let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) (rep os md (inv_by w md os a ge allow_locals mode)).
 
 (** The compiler can break a cycle of [[phi]] moves by saving a
     register. Neither that save nor a move can call another file. *)
@@ -60,13 +63,13 @@ Qed.
 Theorem poll_run_by x c s u pc p tag dst st locals cs point m fuel :
   let f := fn x in let rc := context x in let pl := lowered x in
   let curr := mkLConfig (mkLFrame f st locals None point) cs m fuel in
-  SelectBank.spare w c locals m ->
+  balance w allow_locals c (lc_frame curr) cs m ->
   program_ok md ge -> honest w rt ->
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> listing os (index x) f pl rc -> accepts_edge x p dst tag = true ->
   (forall j d, slot (rc_cx rc) KThread = Some d ->
     label_pc (output_lines os) (block_label (rc_cx rc) dst) = Some j ->
-    interval_by (result:=result) os md a ge mode rc p tag dst j c (rep os md (inv_by w md os a ge mode)) pc) ->
+    interval_by (result:=result) os md a ge mode rc p tag dst j c (rep os md (inv_by w md os a ge allow_locals mode)) pc) ->
   (forall which, In which ["c";"n"] -> exists addr,
     symbol_address rt (origin_label (cx_name (rc_cx rc)) which) = Some addr /\ 0 <= addr < size_modulus S64) ->
   fuel < 0 -> (local_objects f = [] -> locals = []) -> (forall b, point <> Enter b None) ->
@@ -146,7 +149,7 @@ Proof.
   pose proof (context_name _ _ _ _ Plan Ctx) as Name.
   destruct (prepare_poll w md rt c (exec t) s y ls loc "n" pl rc K ro arrays Valid Plain Reads Ready Honest Map
     Chain Parents Member Plan Ctx Test Area Body (entry_aligned _ _ _ _ _ _ _ _ State)
-    ltac:(now left) ltac:(rewrite Name in Normal; exact Normal) Size Kept Active Wait)
+    ltac:(now left) ltac:(rewrite Name in Normal; exact Normal) Size Kept Active Scanned Wait)
     as (Retained & Current & Older & Slow).
   set (arg := set_reg S64 RSI loc (tested y (tls (call_machine c)) (fun _ => false))).
   set (small := fun b => K b /\ traced w K arg loc m b).
@@ -154,7 +157,7 @@ Proof.
   pose proof (collect_map w md os rt a c s (exec t) y arg K ro arrays pl rc "n" loc Valid Ready
     (SelectRuntime.linked_origins _ _ Honest) Map Member Plan Ctx Framed State Kept Scanned
     (proj2 (argument_top _ _ _ _)) eq_refl eq_refl ltac:(now left) ltac:(rewrite Name in Normal; exact Normal)) as [Rows Trace].
-  refine (poll_edge_by a mode ge lo (cuts os md) (rep os md (inv_by w md os a ge mode)) result c curr (exec t) w md
+  refine (poll_edge_by a mode ge lo (cuts os md) (rep os md (inv_by w md os a ge allow_locals mode)) result c curr (exec t) w md
     test pm rc p tag d y loc origin s ls t small ro arrays eq_refl Ready Honest
     (ex_intro _ os (conj Built (conj eq_refl Unique))) Outside Machine Code ltac:(intros; apply Inside; unfold test in *; lia) Local Slot Fit Disp Safe Access Word Range Byte
     Chain (body_homes _ _ _ _ _ Body) (body_frame _ _ _ _ _ Body) Retained Map (fun _ => conj Normal (conj Catch Slow)) _).
@@ -208,7 +211,7 @@ Proof.
            exact (slow_map w md os rt a c s (exec t) y small ro arrays pl rc ls out loc flags z origin Valid Ready Honest
              Map Member Plan Ctx State Retained Rows Chain (body_frame _ _ _ _ _ Body) Framed Call Loan Run Bounds NZ Addr HighSlot Sep Meta Back eq_refl Resume). }
     eapply waiting_intro; [exact Later|exact (here _ _ _ _ _ _ _ _ Resume)|].
-    exact (waiting_change _ _ _ _ _ _ _ _ _ _ _ m Chain Older eq_refl Meta Same).
+    exact (waiting_change _ _ _ _ _ _ _ _ _ _ _ m Chain Older eq_refl (same_rows _ _) Meta Same).
   - eapply SelectLocalJump.cross; [exact State|exact Installed|discriminate|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| | |exact (here _ _ _ _ _ _ _ _ Resume)].
     + intro Once. change (SelectLocalPrefix.declarations rest = SelectLocalPrefix.declarations (b_insts target)).
       now rewrite Insts,(skip_declarations _ _ Skip).
@@ -220,3 +223,4 @@ End Loop.
 (** In a single file the processor follows the file schedule at each step. *)
 Definition poll_run {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :=
   @poll_run_by result OutsideStep w md os rt a ge (FileRun a hs).
+End CallerMode.

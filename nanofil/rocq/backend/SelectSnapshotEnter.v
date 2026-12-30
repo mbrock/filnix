@@ -59,7 +59,8 @@ Theorem enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w 
     let init := seed rt inner im (lo_place lo g) (body_sources g) (bindings fn ys) in
     let next := mkLConfig (mkLFrame g init (SelectLocalStart.pending g) None (Enter (b_label first) None)) callers mem fuel in
     lreachable ge lo l next -> LocatedReplay.replay md ge c next ->
-    (forall d, K d -> more d) -> retained_on w md c next v more ro arr ->
+    (forall d, K d -> more d) -> (forall d e, object_region d (m_regions mem) = Some (mkRegion d e Stack Live) -> more d -> K d) ->
+    retained_on w md c next v more ro arr ->
     Forall2 (fun p x => word_at_class (fst p) x = Some x) (fn_params fn) ys ->
     loaded (lo_place lo g) (bindings fn ys) init ->
     (private_change s v t -> limit t - stack_slack <= stack t -> stack t + 8 + pop k <= stack s ->
@@ -77,7 +78,7 @@ Proof.
     Range Floor Pack Types Enough Count Fit Var Unique Plan Ctx Inputs Object Ret Link Own Read Bound Labels Here Open Done.
   set (tmp := mkLConfig (lc_frame l) (lc_callers l) mem fuel).
   destruct (packet_values w md c tmp v K ro arrays m xs b _ _ _ _ _ _ _ g _ Pack Types Var Enough eq_refl Fresh Empty Root (Held tmp eq_refl))
-    as (more & arr & zs & Grow & New & Given & Fetch).
+    as (more & arr & zs & Grow & Prior & New & Given & Fetch).
   change (Forall2 (fetch v b mem n) (params 0 ps) zs) in Fetch.
   pose proof (length_body _ _ _ _ _ Var Given) as Len. fold ps k in Len.
   destruct (split_body generic g need ws res _ _ _ _ Var Object Ret Fetch) as (Return & Reg & Form & Split).
@@ -126,7 +127,7 @@ Proof.
   assert (Pair : forall world, initial world = t -> paired_at world (SelectRuntime.home_lower w more mem ro v) (fn_params fn) [] (args_of fn) (bindings fn ys)).
   { intros world Eq. exact (packet_entry world _ fn ys zs y h body _ Given Wide Unique Scratch ltac:(lia) Extra Eq). }
   specialize (Done y resume more arr values h). cbn zeta in Done. rewrite Init in Done.
-  refine (Done Step Past Grow Start Typed Load _ SP Pages Same Kept Size Image Last End _).
+  refine (Done Step Past Grow Prior Start Typed Load _ SP Pages Same Kept Size Image Last End _).
   - intros Private Low High.
     pose proof (private_metadata _ _ _ _ _ Ready Private) as Meta.
     destruct (roots w md g (b_label first) init ys mem ro t more v Var Load Meta Pair) as [Args Incoming].

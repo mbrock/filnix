@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64StaticUsesLines Located LocatedAllocation LocatedNeed LocatedLive Gimso SelectRep SelectStack SelectEntry
   SelectCall SelectRuntime SelectDriver SelectRetained SelectLiveness SelectInv SelectLocal OpenIR OpenLocated
   Amd64AuditCompiler OpenReplay SelectImportResult SelectImportRoots.
-From Backend Require SelectSuspended SelectMapActive.
+From Backend Require SelectSuspended SelectMapActive SelectLibraryLocals.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -42,7 +42,7 @@ Theorem stub_live E w md os {rt} (a : addresses rt (output_lines os)) ge c l sit
   SelectMap.mapped_slots w outer K (lc_mem l) entry /\
   retained_on w md c l entry K ro arrays /\ lock_state w (bytes entry) (tls outer) = released /\
   Forall2 (SelectSuspended.caller md rt entry) cs links /\ callers_linked w outer entry entry /\
-  Forall2 (waiting w md K (lc_mem l) ro entry) cs links.
+  SelectLibraryLocals.prior_frames w md c l s u ls K ro /\ Forall2 (waiting w md K (lc_mem l) ro entry) cs links.
 Proof.
   intros outer sy fr f lf cs nodes Program Ready Honest Path Site State Member Suffix Plan Ctx Framed Chain Count
     Saved Map Bytes Low Heap Active Older Back Slots Free.
@@ -76,9 +76,11 @@ Proof.
   split; [exact Parents|]. split; [exact Links|].
   destruct Site as (i & At & Kind).
   unfold active_demands in Active. unfold caller_demands in Older. rewrite At in Active,Older.
+  pose proof (waiting_at w md c l u K ro s ls Chain (here _ _ _ _ _ _ _ _ State) Count Older) as Prev.
+  split; [exact (conj Chain (conj Prev (metadata_at _ _ _ _ _ _ _ _ Heap)))|].
   constructor.
-  2: { pose proof (waiting_at w md c l u K ro s ls Chain (here _ _ _ _ _ _ _ _ State) Count Older) as Prev.
-       eapply waiting_change; [exact Chain|exact Prev|reflexivity|exact Meta|intros; apply Same; lia]. }
+  2: {
+       apply waiting_all_temps. eapply waiting_change; [exact Chain|exact Prev|reflexivity|apply same_rows|exact Meta|intros; apply Same; lia]. }
   intros plan ctx Lower Alloc n p Class Need Skip Read off LowSlot.
   change (Abi.lower_function sy f = Some plan) in Lower. rewrite Plan in Lower. injection Lower as <-.
   change (allocated_context sy f pl = Some ctx) in Alloc. rewrite Ctx in Alloc. injection Alloc as <-.

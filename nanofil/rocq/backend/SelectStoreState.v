@@ -89,7 +89,7 @@ Proof.
   - destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Parents).
     change (suspended_demands w md c (physical l t) t K ro).
     eapply local_callers; [exact Chain|exact Parents| |exact (here _ _ _ _ _ _ _ _ State)|exact Active|
-      reflexivity|reflexivity|exact Bytes|exact Meta|exact Wait].
+      reflexivity|reflexivity|apply same_rows|exact Bytes|exact Meta|exact Wait].
     eapply higher_chain; [exact Chain|]. intros. apply Bytes. lia.
   - exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ Heap) Change)) Free).
   - intros K' New. apply Dest. eapply slot_demands; [| |exact New].

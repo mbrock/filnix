@@ -3,6 +3,7 @@
     the selector must recover the caller chain and the retained heap
     before execution can continue at the next instruction. *)
 
+From Backend Require SelectPointerDemand.
 From Stdlib Require Import List ZArith Bool Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
 From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine
@@ -21,6 +22,9 @@ Local Open Scope Z_scope.
 
 (** A temporary can share a frame slot with an earlier value. We use
     its current home and the active frame to justify a reload. *)
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Lemma store_home x pm c s u k d :
   pm = allocated_placement (fn x) (lowered x) (context x) -> within c s ->
   store_value x d k = true ->
@@ -65,7 +69,7 @@ Lemma protected_before_result x c entry st locals cs b lead ins rest j m fuel u 
     (SelectRuntime.word_at u (top_link (call_machine c) u+8)) ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
   chain md (call_machine c) cs entry v ls -> body pm rc entry represented v -> mapped v = mapped u ->
-  m_regions mem = m_regions m ->
+  m_regions mem = m_regions m -> keeps_rows K m mem ->
   (forall y, SelectRuntime.protected_word w (call_machine c) K m arrays u y -> bytes v y = bytes u y) ->
   (retained_on w md c next v K ro arrays /\
    SelectRuntime.lock_state w (bytes v) (tls (call_machine c)) = SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) /\
@@ -76,9 +80,9 @@ Lemma protected_before_result x c entry st locals cs b lead ins rest j m fuel u 
   active_frame w md os a c entry (cursor f represented locals cs b rest j mem fuel) v /\ resident w md c next v /\
   SelectLocalKeep.local_words rc (allocated_placement f (lowered x) rc) entry u v.
 Proof.
-  intros f pm rc cur next Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping Regions Protected (New & Lock & Meta) [Live Forward] [Excluded Homes] Aux.
+  intros f pm rc cur next Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping Regions Rows Protected (New & Lock & Meta) [Live Forward] [Excluded Homes] Aux.
   pose proof (bounds_at _ _ _ _ _ _ _ _ Active) as Bounds.
-  destruct Active as [Rep Area Slots _ Links Cont Align Limit OriginAt].
+  destruct Active as [Rep Paid Area Slots _ Links Cont Align Limit OriginAt].
   pose proof (Area _ _ Plan Ctx) as Room.
   assert (Pm : pm = allocated_placement f (lowered x) rc).
   { unfold pm,lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
@@ -88,6 +92,7 @@ Proof.
   split.
   - constructor.
     + exists (lowered x),rc. exact (conj Plan (conj Ctx State)).
+    + exact Paid.
     + intros pl r P C. destruct (Area pl r P C) as [A' B' D' E' F' G' Access' I' J'].
       constructor; try assumption. intros y Hy. unfold accessible. rewrite Mapping. now apply Access'.
     + intros pl r name cls off' f' pm' P C InT Occ. destruct (Slots pl r name cls off' P C InT Occ).
@@ -140,7 +145,7 @@ Proof.
       pose proof (waiting_at _ _ _ (cursor f st locals cs b (lead ++ ins) j m fuel) _ _ _ _ _ Chain Rep Callers Parents) as Wait.
       change (suspended_demands w md c (cursor f represented locals cs b rest j mem fuel) v K ro).
       eapply waiting_intro; [exact Saved|exists (lowered x),rc; exact (conj Plan (conj Ctx State))|].
-      eapply waiting_change; [exact Chain|exact Wait|exact Regions|exact Meta|].
+      eapply waiting_change; [exact Chain|exact Wait|exact Regions|exact Rows|exact Meta|].
       intros y Range. apply Protected, SelectRuntime.protect_reserved. left. unfold stack_slack. lia.
 Qed.
 
@@ -171,7 +176,10 @@ Lemma store_after x c entry st locals cs b lead ins rest j m fuel u v K ro array
 Proof.
   intros f pm rc cur next Ready Plan Ctx Active Body Chain Callers H Parents Scanned Shape Free Saved State Mapping Store Kept Found Alive Low High Live Excluded.
   refine (protected_after x c entry st locals cs b lead ins rest j m fuel u v K ro arrays ls last (lc_mem next)
-    Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping eq_refl _ _ Live Excluded ltac:(intros; reflexivity)).
+    Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved State Mapping eq_refl _ _ _ Live Excluded ltac:(intros; reflexivity)).
+  - eapply SelectPointerDemand.written_rows; [exact Kept|exact Found|reflexivity|].
+    intros p Away. cbn [next cursor lc_mem store_bytes m_bytes m_aux]. destruct (_ && _)%bool eqn:E; [|auto].
+    rewrite Bool.andb_true_iff,Z.leb_le,Z.ltb_lt in E. lia.
   - intros y Word. rewrite Store. apply write_bytes_outside.
     pose proof (protected_at _ _ _ _ _ _ _ _ H y Word _ _ Kept Found) as [Away _].
     unfold operand_size in High. lia.
@@ -183,7 +191,7 @@ Theorem store_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge hs (result:=result) fam_store.
+  run_family w md os a ge allow_locals hs (result:=result) fam_store.
 Proof.
   intros Honest Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
   destruct (access_site true store_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
@@ -303,7 +311,7 @@ Proof.
     assert (H : retained_on w md c cur u K ro arrays) by (destruct Ret; constructor; assumption).
     destruct (suspended_at _ _ _ _ _ _ _ _ Active) as [ls [Chain Callers]].
     pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Room.
-    refine (store_segment Failure os md x a hs ge (rep os md (inv w md os a ge)) w c st locals cs (b_label b)
+    refine (store_segment Failure os md x a hs ge (rep os md (inv w md os a ge allow_locals)) w c st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p baseAddr slotP delta amount cap n al (start os x)
       ptr q d t k z entry ls K ro arrays side prior Built Labels X Frame Kind Width Class DataOK
       Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span (Move _) Fits Offset Slot Access Input Lower
@@ -336,3 +344,4 @@ Proof.
 Qed.
 
 End File.
+End CallerMode.

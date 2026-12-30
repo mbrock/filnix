@@ -16,8 +16,12 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-(** The allocator gives neither half of the copied pointer a machine
-    home. The located IR still writes both halves before the check. *)
+(** The interpreter copies the pointer before checking it. The compiler
+    needs no register or stack slot for the copy, so we must account
+    for both halves of the pointer in the interpreter alone. *)
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Lemma copied_null ge lo f st locals cs b rest j m fuel d arg lw x :
   let pm := lo_place lo f in
   flight_arg_x ge (view pm st) arg = Some (WInt x) ->
@@ -192,7 +196,7 @@ Theorem run_null_load_by {result : FileCall.exit_contract} (Failure : FileCall.a
     {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routing a) :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  run_family_by w md os a ge mode (result:=result) fam_null_load.
+  run_family_by w md os a ge allow_locals mode (result:=result) fam_null_load.
 Proof.
   intros Built Labels Typed x c l pc u Ok Site Cut Machine Inv.
   destruct (access_site false null_item os md x Ok) as (ord & eb & k & e & Act & Test & Empty & Original).
@@ -244,7 +248,7 @@ Proof.
         unfold final. cbn [app Semantics.step config_of with_store c_frame c_mem lc_frame lc_mem frame_of lf_at lf_doomed fr_at fr_doomed inst_step fr_env lf_store lf_fn value_x map2_option op_arg_classes].
         now rewrite Read. }
   destruct Stop as (Access & last & Run & Mem & Final).
-  refine (null_segment_by Failure os md x a mode ge lo (rep os md (inv_by w md os a ge mode)) w c s _ last u K ro arrays n r al
+  refine (null_segment_by Failure os md x a mode ge lo (rep os md (inv_by w md os a ge allow_locals mode)) w c s _ last u K ro arrays n r al
     (start os x) _ tail pm st Built Labels X Link Kind Ready Bounds TLS Image (SelectInv.area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)
     Ret Size _ _ (rt_trans _ _ _ _ _ Strip Run) Mem Final Here Inside).
   - intros z Member t. apply in_app_iff in Member as [Load|Clear].
@@ -254,3 +258,4 @@ Proof.
     + destruct literal; destruct Clear as [<-|[]]; apply ordinary_here; discriminate.
   - eapply null_setup; eassumption.
 Qed.
+End CallerMode.

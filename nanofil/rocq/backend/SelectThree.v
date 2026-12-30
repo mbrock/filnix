@@ -16,6 +16,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition triple half t dst p q :=
   let d := reg (destination dst half) in
   let lea arg := ins "lea" (class_suffix half) [arg;d] in
@@ -128,7 +131,7 @@ Theorem run_three {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs (result:=result) fam_three.
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_three.
 Proof.
   apply (run_arithmetic w md outputs a ge hs three).
   - intros rc half t x y dst p q Check. destruct (matching_line _ _ _ _ _ _ _ _ Check) as (line & E & ->).
@@ -139,6 +142,8 @@ Proof.
       injection E as <-; repeat constructor.
   - intros c lo l rc half t x y dst p q u _ _ _. exact (three_trace a c lo l rc half t x y dst p q u).
 Qed.
+
+End CallerMode.
 
 Module ThreeExample.
 Import IRNotation.

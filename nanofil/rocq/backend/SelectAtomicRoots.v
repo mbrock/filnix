@@ -103,10 +103,10 @@ Proof.
       assert (Before : retained_on w md c l r K ro arrays).
       { eapply retained_change; [exact Ready|exact Heap|exact M|intros y _; split; [now rewrite <- B|now rewrite <- M]]. }
       destruct (suspended_at _ _ _ _ _ _ _ _ State) as (prior & First & Earlier).
-      assert (All : Forall2 (waiting w md K m ro r) cs ls).
+      assert (All : waiting_all w md K m ro r cs ls).
       { refine (waiting_at w md c l r K ro s ls Chain (here _ _ _ _ _ _ _ _ Current) Parents _).
         eapply waiting_intro; [exact (chain_bytes _ _ _ _ _ _ r First B)|exact (here _ _ _ _ _ _ _ _ Current)|].
-        eapply waiting_change; [exact First|exact (waiting_at _ _ _ _ _ _ _ _ _ First (here _ _ _ _ _ _ _ _ State) Earlier Wait)|reflexivity|
+        eapply waiting_change; [exact First|exact (waiting_at _ _ _ _ _ _ _ _ _ First (here _ _ _ _ _ _ _ _ State) Earlier Wait)|reflexivity|apply same_rows|
           intros y _; split; [now rewrite <- B|now rewrite <- M]|intros y _; now rewrite <- B]. }
       assert (Label : symbol_address rt (origin_label (name_text (fn_name f)) "c") = Some (word_at t (top r+8))).
       { rewrite Origin. now rewrite (context_name _ _ _ _ Plan Ctx) in Symbol. }

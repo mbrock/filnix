@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Located LocatedAllocation Gimso SelectRep SelectFile SelectStack SelectCall SelectDriver SelectInv SelectResult
   SelectRetained SelectProjection SelectRuntime SelectLiveness OpenIR OpenLocated OpenReplay SelectImportRoots
   SelectImportResult SelectImportExit SelectImportFrame SelectThunkExit SelectFree SelectFreeStep SelectFreeHeap SelectFreeResume.
-From Backend Require SelectMap SelectMapKeep SelectMapLocal SelectAuxRow SelectAuxKeep.
+From Backend Require SelectPointerDemand SelectLibraryLocals SelectMap SelectMapKeep SelectMapLocal SelectAuxRow SelectAuxKeep.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -82,7 +82,7 @@ Proof.
   destruct (region_after _ _ _ _ _ Free Found) as [Same|(_ & _ & Changed)]; eauto.
 Qed.
 
-Theorem free_exit {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p u v entry parent before
+Theorem free_exit {allow_locals : bool} {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site src p u v entry parent before
     pl rc ls K ro arrays pc :
   let base := call_machine c in let f := lf_fn (lc_frame l) in let links := frame_link rc parent :: ls in
   program_ok md ge -> SelectRuntime.ready w md c -> reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
@@ -92,17 +92,17 @@ Theorem free_exit {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect
   suspended md base (lc_callers l) parent before ls rc entry entry -> stack entry + 8 = get_reg S64 RBP entry - depth rc ->
   thunk_saves entry u -> tls u = tls base -> top_link base u = top_link entry entry ->
   chain md base (waiting_calls l site) entry u links -> callers_linked w base u u -> backed c u ->
-  Forall2 (waiting w md K (lc_mem l) ro u) (waiting_calls l site) links -> retained_on w md c l u K ro arrays ->
+  SelectLibraryLocals.prior_frames w md c l parent before ls K ro -> Forall2 (waiting w md K (lc_mem l) ro u) (waiting_calls l site) links -> retained_on w md c l u K ro arrays ->
   SelectMap.mapped_slots w base K (lc_mem l) u ->
   lock_state w (bytes u) (tls base) = released -> offered w c K (lc_mem l) ro arrays u p ->
   returns w c K (lc_mem l) ro arrays u p v ->
-  saved_words entry v /\ back_at (result:=result) w md os a ge c parent rc (SelectImportLane.General (Plain None)) 0 pc l site (unwind entry v).
+  saved_words entry v /\ back_at (allow_locals:=allow_locals) (result:=result) w md os a ge c parent rc (SelectImportLane.General (Plain None)) 0 pc l site (unwind entry v).
 Proof.
   intros base f links Program Ready Reach Replay Control Objects At Void Site Plan Ctx Framed NZ State Map Suspended SP Saves
-    TLS Head Chain Linked Back All Heap [Pages Words] Lock Offer (m & Free & [Conv Top] & Clear & Map' & Writes & Loan & Held & Hist & Kept).
+    TLS Head Chain Linked Back Frames All Heap [Pages Words] Lock Offer (m & Free & [Conv Top] & Clear & Map' & Writes & Loan & Held & Hist & Kept).
   pose proof Offer as (Range & _ & Thread & Limit & _ & _ & _ & Home & _ & Image & _).
   pose proof Loan as (_ & Private & _ & _ & Meta & Storage & Bound & _).
-  pose proof Suspended as (Tail & _ & Order & _ & Bounds & Thread' & Link & BP & _).
+  pose proof Suspended as (Tail & _ & Order & Above & Bounds & Thread' & Link & BP & _).
   destruct (chain_bounds _ _ _ _ _ _ Tail) as (High & _ & Parent).
   pose proof (limit_apart _ _ _ _ _ _ _ Ready (chain_nil md base base)) as Apart.
   pose proof Saves as (_ & Low & _). fold base in Range,High,Apart,Parent,Thread,Limit.
@@ -143,8 +143,14 @@ Proof.
     ltac:(unfold top_link in Head,Link |- *; rewrite Thread',Parent in Head; rewrite Parent in Link |- *; congruence)
     ltac:(unfold limit at 1 in Limit; rewrite TLS in Limit; exact (eq_trans Bound Limit))) as Restored.
   assert (Older : chain md base (lc_callers l) parent t ls) by (eapply chain_above; [exact Tail|intros; apply Bytes; lia]).
-  assert (Size : length (lc_callers l) = length ls).
-  { pose proof (Forall2_length All) as Eq. unfold waiting_calls,links in Eq. now injection Eq. }
+  destruct Frames as (Prev & Waiting & Images).
+  assert (Size : waiting_all w md K m ro t (lc_callers l) ls).
+  { refine (SelectPointerDemand.waiting_move _ _ _ _ _ _ _ _ _ _ _ _ _ _ Older (SelectLibraryLocals.free_rows _ _ _ _ _ Free) _ (fun _ _ _ H => H) _).
+    - intros lw cap Root. exact (lower_after _ _ _ _ _ t t _ _ p Free ltac:(intros; now split) Root).
+    - refine (waiting_change _ _ _ _ _ _ _ _ _ _ _ _ Prev Waiting eq_refl (same_rows _ _) _ _).
+      + intros x X. destruct (metadata_at _ _ _ _ _ _ _ _ Heap x X) as [A C], (Images x X) as [E G], (Meta x X) as [J L].
+        exact (conj (eq_trans J (eq_trans A (eq_sym E))) (eq_trans L (eq_trans C (eq_sym G)))).
+      + intros x X. fold base in X. rewrite Bytes by lia. apply Above. pose proof (suspended_floor _ _ _ (body_frame _ _ _ _ _ Body) Bounds). lia. }
   assert (Prefix : helper_prefix c u).
   { pose proof (chain_links _ _ _ _ _ _ Chain) as [Eq [_ Rest]]. unfold helper_prefix. fold base. rewrite Head,Eq.
     pose proof (Bounds (frame_link rc parent + 8) (or_intror (or_intror (conj Framed eq_refl)))).

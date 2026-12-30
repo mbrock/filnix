@@ -16,6 +16,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition span_ok item rc d k o args := match k,o,args with
   | W,SpanTest _ _,[Tmp p] => match nm_find p (rc_reg rc),nm_find d (rc_reg rc),slot (rc_cx rc) (KLower (KTmp p)) with
     | Some _,Some _,Some _ => temp item p P && kept item p
@@ -57,10 +60,10 @@ Theorem run_span {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  run_family w md os a ge hs (result:=result) fam_span.
+  run_family w md os a ge allow_locals hs (result:=result) fam_span.
 Proof.
   intros Honest Valid Plain Keep Built Labels Typed x c l pc u Ok Site Cut _ Inv.
-  assert (Sites : let_sites w md os a ge (span_ok x) (fun _ _ _ _ _ => False)).
+  assert (Sites : let_sites (allow_locals:=allow_locals) w md os a ge (span_ok x) (fun _ _ _ _ _ => False)).
   { apply (home_sites _ _ _ _ _ _ _ Valid Plain Keep Built Typed).
     intros y ord eb off idx d k o args Act Test.
     destruct (span_shape _ _ _ _ _ _ Test) as (low & high & p & src & dst & delta & -> & -> & -> & R & D & S & _).
@@ -101,7 +104,7 @@ Proof.
   { unfold emitted. rewrite Act. apply span_lines. }
   rewrite Lines in Here,Interior,Exit. unfold has_location,integer_destination in Home. rewrite Dst in Home.
   destruct (Home eq_refl) as [Place Saved].
-  refine (span_run a c ge (layout_of md) cur hs (cuts os md) (rep os md (inv w md os a ge)) w md K ro arrays
+  refine (span_run a c ge (layout_of md) cur hs (cuts os md) (rep os md (inv w md os a ge allow_locals)) w md K ro arrays
     entry rc b (decimal idx) low high p d src dst off cap pc u Reg Dst Slot Access Labels Here Interior Heap Root Link _).
   set (addr := get_reg S64 (home_register src) u) in *.
   set (lw := read_at S64 (bytes u) (get_reg S64 RBP u-off)) in *.
@@ -129,7 +132,7 @@ Proof.
     eapply local_demands; [exact Valid|exact Plain|exact Keep|exact Env|exact Ready|exact Path|exact Steps|exact Flow|
       exact Rep|exact Active|exact Meta|exact (proj1 Effect)|exact Old].
   - eapply keep_locals; [exact State|exact Active|exact Local|discriminate|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact Effect|exact Preserved].
-  - now rewrite (proj1 Preserved),(proj1 Effect).
+  - unfold balance in *. now rewrite (proj1 Preserved),(proj1 Effect),(proj1 (proj2 Effect)).
 Qed.
 
 Import IRNotation.
@@ -139,3 +142,4 @@ Example wide_span : let file := [IFunc ir_fn{ "export" "span"(P %"p") -> (RClass
   match force_pieces (module_code_allocated file) with Some _ => True | None => False end /\
   existsb fam_span (items file) = true.
 Proof. vm_compute. repeat split. Qed.
+End CallerMode.

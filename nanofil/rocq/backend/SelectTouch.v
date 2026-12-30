@@ -15,6 +15,9 @@ From Backend Require LocatedCuts LocatedFrameDemand SelectPollPath SelectRuntime
 Import ListNotations.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition touch_ok x p n r al :=
   let rc := context x in
   match slot (rc_cx rc) (KLower (KTmp p)) with
@@ -74,7 +77,7 @@ Theorem run_touch {result : FileCall.exit_contract} (Failure : FileCall.accepts_
   SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  run_family w md os a ge hs (result:=result) fam_touch.
+  run_family w md os a ge allow_locals hs (result:=result) fam_touch.
 Proof.
   intros Honest Built Labels Typed x c l pc u Ok Site Cut Machine Inv.
   destruct (access_site true touch_item os md x Ok) as (ord & eb & k & e & Act & Test & Empty & Original).
@@ -148,7 +151,7 @@ Proof.
   set (next := cursor (fn x) out locals cs (b_label b) code (b_jump b) m fuel).
   assert (Heap : retained_on w md c next u K ro arrays) by (destruct Ret; constructor; assumption).
   pose proof (rt_trans _ _ _ _ _ Strip Run) as Steps.
-  refine (checked_segment Failure os md x a hs ge lo (rep os md (inv w md os a ge)) w c s
+  refine (checked_segment Failure os md x a hs ge lo (rep os md (inv w md os a ge allow_locals)) w c s
     (at_inst (fn x) st locals cs (b_label b) (lead ++ ins) (b_jump b) m fuel) next u K ro arrays p addr off None 0 cap side n r al (start os x) []
     Built Labels X Frame Kind (report_at w md os a c s _ u K m ro (lc_frame cur) p _ off _ _ _ _ Ready Active Plan Ctx Image Current PI Use Bits LP)
     Heap Root Link (Move _) Slot Access (local_run _ _ _ _ _ Steps) Half Size Here Inside _ _).
@@ -172,3 +175,4 @@ Proof.
       split; [reflexivity|]. split; [|apply unchanged_words; exact Bytes]. symmetry.
       exact (access_declarations lead p p None gap q side n r al prior locs (Touch q) tail rest Lead Gap Skip Last I).
 Qed.
+End CallerMode.

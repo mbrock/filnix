@@ -1,6 +1,6 @@
-(** Suppose a caller saves its only pointer to an object in a local
-    before a [[poll]]. We follow the declaration to its slot and then
-    follow that slot to the word that keeps the object alive. *)
+(** The collector must keep an object alive even if only one local
+    variable points to it. We show how the collector finds that
+    pointer on the stack at a [[poll]]. *)
 From Stdlib Require Import List Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Plan Abi Layout Regs Amd64Machine Amd64Word Amd64Memory Amd64Step
@@ -78,7 +78,7 @@ Proof.
   rewrite BP. refine (local_target _ _ _ _ _ _ s _ _ _ _ _ _ _ _ _ _ j Valid Fn Plan Ctx Member X B M Link Loaded Row Stack Low _ _ J).
   all: unfold live in State; rewrite BP in State.
   all: destruct (State Any) as (_ & _ & Data); destruct (lf_at (lc_frame l)) as [|label [p|]|]; try now elim (Body label).
-  all: destruct Data as (_ & _ & _ & All); destruct (All pl rc Plan Ctx x n Member) as [_ Data];
+  all: destruct Data as (_ & _ & _ & _ & _ & _ & All); destruct (All pl rc Plan Ctx x n Member) as [_ Data];
     destruct (existsb _ _) in Data; [destruct Data; congruence|];
     destruct Data as (base & _ & _ & _ & _ & _ & _ & other & d & Obj & _ & R & Ptr & Count & _);
     unfold storage in X; rewrite Obj,R in X; injection X as -> ->; assumption.

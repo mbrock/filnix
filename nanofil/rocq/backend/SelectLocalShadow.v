@@ -1,6 +1,6 @@
-(** A pointer store changes two parts of a local. The payload write
-    preserves the [[aux]] array. The shadow write changes exactly one
-    word in that array and leaves the count alone. *)
+(** Storing a pointer in a local variable takes two writes. The first
+    saves the address without touching the [[aux]] array. The second
+    updates one array element without changing the element count. *)
 From Stdlib Require Import List Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
 From Backend Require Import Plan Abi Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64StaticUsesLines
@@ -21,12 +21,11 @@ Lemma shadow_live w md c f pl rc last locals cs b rest j m fuel s u v x n obj ro
 Proof.
   intros h BP BP' Plan Ctx Live End Test X Low High Same.
   unfold live in *. rewrite BP in Live. rewrite BP'. cbn [at_inst lc_frame lc_callers lc_mem lf_fn lf_at lf_locals remaining] in *.
-  rewrite End in Live |- *. intro Any. destruct (Live Any) as (Kind & Fn & Once & Unique & _ & All).
-  split; [exact Kind|]. split; [exact Fn|]. split; [exact Once|]. split; [exact Unique|]. split; [contradiction|].
+  rewrite End in Live |- *. intro Any. destruct (Live Any) as (Kind & Fn & Once & Unique & Lo0 & Span & Upper & _ & All).
+  split; [exact Kind|]. split; [exact Fn|]. split; [exact Once|]. split; [exact Unique|]. split; [exact Lo0|]. split; [exact Span|]. split; [exact Upper|]. split; [contradiction|].
   intros pl' rc' P C y k Other. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
   destruct (All pl rc Plan Ctx y k Other) as (Layout & base & Place & Old).
   split; [exact Layout|]. exists base. split; [exact Place|].
-  change (installed (SelectRuntime.local_space w) rc s v m y k base).
   destruct (name_eqb x y) eqn:Eq.
   - apply name_eqb_true in Eq. subst y.
     destruct Old as (Lo & Hi & Al & Reg & Ex & o & r & Obj & Size & Root & Ptr & Count & Data).
@@ -65,7 +64,7 @@ Proof.
   cbn [at_inst lc_frame lf_fn lf_locals] in P,C,Y,At,Layout. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
   specialize (Homes pl rc Plan Ctx F y k d o r Y At Layout Found i I).
   assert (Any : local_objects f <> []) by (intro Bad; now rewrite Bad in Member).
-  destruct (Live Any) as (_ & _ & _ & [Unique _] & _ & All). specialize (All pl rc Plan Ctx y k Y).
+  destruct (Live Any) as (_ & _ & _ & [Unique _] & _ & _ & _ & _ & All). specialize (All pl rc Plan Ctx y k Y).
   cbn [at_inst lc_frame lf_at remaining lf_locals lc_mem] in All. rewrite Start in All. destruct All as (_ & d' & D & Installed).
   rewrite At in D. injection D as <-. pose proof Installed as (_ & _ & _ & _ & Own & _).
   assert (Fit : k <= ls_padded o /\ ls_aux o = ls_payload o + ls_padded o + 8).

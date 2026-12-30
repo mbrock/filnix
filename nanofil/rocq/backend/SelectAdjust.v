@@ -17,6 +17,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition adjust d t x y lw := Flight d (adjust_op t) (adjust_args t x y) lw.
 Definition adjust_ok item d t x y lw :=
   let rc := context item in
@@ -162,7 +165,7 @@ Qed.
 Theorem run_adjust {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   validated md -> force_pieces (module_code_allocated md) = Some os ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge hs (result:=result) fam_adjust.
+  linked_family w md os a ge allow_locals hs (result:=result) fam_adjust.
 Proof.
   intros V Built Typed Origins item c l pc u Ok Site Cut Machine Inv.
   destruct (adjustment _ Ok) as (ord & eb & off & idx & d & t & x & y & n & Act & Check & Lines & Unary).
@@ -194,7 +197,7 @@ Proof.
        List.length (flat_map (reinst_lines (context item) (eb_label eb)) (flat_map chosen (pre ++ [g]))))%nat).
     { unfold start,emitted. rewrite Act,flat_map_app,Prefix,flat_map_app,length_app.
       cbn [flat_map]. rewrite Pick,app_nil_r. cbn [flat_map]. rewrite app_nil_r. lia. }
-    refine (run_position w md os a ge hs item c entry _ _ u (emitted item)
+    refine (run_position w md os a ge allow_locals hs item c entry _ _ u (emitted item)
       (after_let (fn item) locals cs (eb_label eb) rest (b_jump b) m fuel) Origins Site Inv Pos NE State ltac:(discriminate) _ _ _).
     + unfold emitted in NE |- *. rewrite Act in NE |- *.
       refine (adjust_impl md a ge item c entry st locals cs (eb_label eb) locs rest (b_jump b) m fuel d t x y n u
@@ -214,6 +217,8 @@ Proof.
   - subst pc. destruct Resume as (other & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md item other Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
+
+End CallerMode.
 
 Module AdjustExample.
 Import IRNotation.

@@ -94,11 +94,12 @@ Lemma local_callers w md c s l u next v K ro ls {A : (lframe * Semantics.pending
   chain md (call_machine c) (lc_callers l) s v ls ->
   SelectRep.active md s l u -> SelectRep.active md s next v ->
   lc_callers next = lc_callers l -> m_regions (lc_mem next) = m_regions (lc_mem l) ->
+  keeps_rows K (lc_mem l) (lc_mem next) ->
   local_bytes s u v -> metadata_kept w u v ->
   suspended_demands w md c l u K ro -> suspended_demands w md c next v K ro.
 Proof.
-  intros Chain Count New Before After CS Regions Bytes Meta Old.
+  intros Chain Count New Before After CS Regions Rows Bytes Meta Old.
   pose proof (waiting_at _ _ _ _ _ _ _ _ _ Chain Before Count Old) as Wait.
   eapply waiting_intro with (ls:=ls) (entry:=s); [now rewrite CS|exact After|rewrite CS].
-  eapply waiting_change; [exact Chain|exact Wait|exact Regions|exact Meta|]. intros. apply Bytes. lia.
+  eapply waiting_change; [exact Chain|exact Wait|exact Regions|exact Rows|exact Meta|]. intros. apply Bytes. lia.
 Qed.

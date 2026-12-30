@@ -20,7 +20,7 @@ Context (E : OpenIR.effect) (w : SelectRuntime.world) (md : Syntax.module)
   (ge : genv) {rt : linkage} (os : list (list (list line))) (a : addresses rt (output_lines os))
   (mode : routing a) (c : function_call).
 Let allowed := fun d => d = c.
-Let task := row (OutsideStep:=E) w md os a ge mode allowed.
+Let task := row (OutsideStep:=E) w md os a ge false mode allowed.
 Hypothesis Built : force_pieces (Regs.module_code_allocated md) = Some os.
 Hypothesis Honest : SelectRuntime.honest w rt.
 Hypothesis Checks : forallb (local_item md) (items md) = true.
@@ -38,7 +38,7 @@ Qed.
 
 Lemma entry (Labels : forall name u, stays mode (label name) u) : task fam_entry.
 Proof.
-  intros x d l pc u _ _. refine (entry_run_by (OutsideStep:=E) w md os a ge Built mode _ Labels Honest x d l pc u).
+  intros x d l pc u _ _. refine (entry_run_by (OutsideStep:=E) w md os a ge (fun _ _ _ => false) false false Built mode _ Labels Honest x d l pc u).
   intros y Y Kind. apply stays_here; [exact Y|tauto].
 Qed.
 
@@ -60,7 +60,7 @@ Qed.
 Lemma channel : validated md -> plain_module md -> no_dropped_reads md ->
   unique_labels (output_lines os) = true -> environment_of md rt ge ->
   (forall f, In (IFunc f) md -> SelectScope.outgoing md (fun _ => false) f) ->
-  channel_on (OutsideStep:=E) w md os a ge mode allowed (fun _ => true).
+  channel_on (OutsideStep:=E) w md os a ge false mode allowed (fun _ => true).
 Proof.
   intros Valid Plain Reads Unique Env Imports x d l pc u _ Actual _ Kind Site Cut Machine Inv.
   pose proof (proj1 (forallb_forall _ _) Checks x (proj1 Site)) as Check.
@@ -75,10 +75,10 @@ Proof.
   assert (Top : lc_callers l = []).
   { destruct Inv as [Ready _]. pose proof (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) as Member.
     refine (OverrideOuter.outer ge _ E d l _ _); rewrite (proj1 Base); assumption. }
-  destruct (return_run_by (OutsideStep:=E) w md os a ge Built Unique Typed mode
+  destruct (return_run_by (OutsideStep:=E) w md os a ge (fun _ _ _ => false) false false Built Unique Typed mode
     (SelectRuntime.linked_origins _ _ Honest) Valid Plain Reads Base x d l pc u Kind Site Cut Machine Inv Actual
     (stays_here x (proj1 Site) (or_intror (or_intror Kind))) ltac:(contradiction)) as [Normal|Pair]; [left|now right].
-  eapply settle_by with (before:=rep os md (inv_by w md os a ge mode)); [|exact Normal].
+  eapply settle_by with (before:=rep os md (inv_by w md os a ge false mode)); [|exact Normal].
   intros last j v _ [At State]. exists last. split; [apply rt_refl|]. split; [exact At|now left].
 Qed.
 End Rows.

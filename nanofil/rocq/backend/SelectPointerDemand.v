@@ -12,14 +12,40 @@ Local Open Scope Z_scope.
 
 (** Adding a header to the retained set cannot invalidate a pointer
     in a suspended caller. Its slot still contains the same word. *)
-Lemma waiting_grow w md K (more : Values.oid -> Prop) m ro u cs ls :
-  (forall b, K b -> more b) -> Forall2 (waiting w md K m ro u) cs ls ->
-  Forall2 (waiting w md more m ro u) cs ls.
+Lemma waiting_move w md K (more : Values.oid -> Prop) m t ro ro' u cs ls outer s links :
+  chain md outer cs s u links ->
+  keeps_rows K m t ->
+  (forall lw cap, home_lower w K m ro u lw cap -> home_lower w more t ro' u lw cap) ->
+  (forall b e, object_region b (m_regions m) = Some (mkRegion b e Stack Live) -> more b -> K b) ->
+  waiting_all w md K m ro u cs ls -> waiting_all w md more t ro' u cs ls.
 Proof.
-  intros Grow All. induction All as [|caller link cs ls Head Tail IH]; constructor; [|exact IH].
-  intros pl rc Plan Ctx n p Class Live Skip Read e Slot.
-  eapply home_change; [exact (Head pl rc Plan Ctx n p Class Live Skip Read e Slot)|reflexivity|auto|auto|].
-  intros x M. now split.
+  intros Chain Rows Move Old. revert ls.
+  induction Chain as [v|lf pd cs parent before u pc v links pl rc sy f Chain IH Plan Context];
+    intros [|link ls] All; try contradiction; [exact I|].
+  destruct All as [[Head [Done Cases]] Tail]. split; [|now apply IH]. split.
+  - intros q r P C n p Class Need Skip Read e Slot.
+    exact (Move _ _ (Head q r P C n p Class Need Skip Read e Slot)).
+  - split; [exact Done|]. intro Ne. destruct (Cases Ne) as (Once & Unique & Out & Lo & Hi & Layout).
+    split; [exact Once|]. split; [exact Unique|]. split.
+    + intros x n b Member At New. apply (Out x n b Member At).
+      destruct (Layout pl rc Plan Context x n Member) as [_ (base & obj & root & Get & Installed & _)].
+      rewrite At in Get. injection Get as <-. destruct Installed as (_ & _ & _ & Row & _). eapply Old; eassumption.
+    + split; [exact Lo|]. split; [exact Hi|]. intros q r P C bp x n Member.
+      destruct (Layout q r P C x n Member) as (Test & b & obj & root & At & Installed & S & Homes).
+      split; [exact Test|]. exists b,obj,root. split; [exact At|].
+      destruct (saved_cell _ _ _ _ _ _ _ _ v _ _ _ r bp _ _ _ _ _ Test S (Out x n b Member At)
+        Rows Move ltac:(intros; reflexivity) Installed Homes) as [New Aux]. auto.
+Qed.
+
+Lemma written_rows (K : oid -> Prop) m t b r : K b -> object_region b (m_regions m) = Some r ->
+  m_regions t = m_regions m ->
+  (forall a, ~ Values.addr b <= a < r_end r -> m_bytes t a = m_bytes m a /\ m_aux t a = m_aux m a) ->
+  keeps_rows K m t.
+Proof.
+  intros Kept Found Regions Away d n Out Row Own. split; [now rewrite Regions|].
+  intros i I. split.
+  - unfold SelectLocalFrame.exclusive, Runtime.in_object. rewrite Regions. exact (Own i I).
+  - apply Away. intro Inside. apply Out. now rewrite <- (proj2 (Own i I) b r Found Inside).
 Qed.
 
 (** The address may go to a second slot. That slot contains an integer

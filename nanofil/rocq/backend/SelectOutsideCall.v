@@ -17,6 +17,7 @@ Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
 Section Outside.
+Context {allow_locals : bool}.
 Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (table : imports) (c : function_call).
@@ -27,7 +28,7 @@ Context {result : FileCall.exit_contract}.
 Definition after_import parent rc dest pop resume l site out exit pc (dst : option target) last v :=
   dst = None /\ last = l /\ fragment result a c ge lo (fun jmp here u => jmp = Some (Named out) /\ here = l /\
     fragment result a c ge lo (fun ret at_ret t => ret = Some (Resume resume) /\ at_ret = l /\
-      back_at (result:=result) w md os a ge c parent rc dest pop resume l site t) epilogue exit here u) [ins0 "jmp" [sym out]] (S pc) last v.
+      back_at (allow_locals:=allow_locals) (result:=result) w md os a ge c parent rc dest pop resume l site t) epilogue exit here u) [ins0 "jmp" [sym out]] (S pc) last v.
 
 Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays dest xs zs out exit resume :
   let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place lo f in
@@ -35,7 +36,7 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
   let links := frame_link rc parent :: ls in let F := import_context md c l site b k child links K ro arrays in
   let pop := import_pop (site_args site) in
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
-  frame_ready l -> SelectLocalState.live w md c l before -> SelectLibraryLocals.library_step OutsideStep md ge l site xs ->
+  frame_ready l -> SelectLocalState.live w md c l before -> SelectLibraryLocals.library_step allow_locals OutsideStep md ge l site xs ->
   external_site ge (config_of lo l) site -> open_imports OutsideStep w rt a ge table md c ->
   SelectCrossMap.provenance w md c F inner ->
   resolved w rt a ge table site b u -> nth_error (output_lines os) pc = Some fast_line ->
@@ -54,7 +55,7 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
   limit child = limit base -> tls child = tls base ->
   retained_on w md c l child K ro arrays -> SelectRuntime.lock_state w (bytes child) (tls base) = SelectRuntime.released ->
   chain md base (waiting_calls l site) entry child links -> top_link base child = top_link entry entry ->
-  Forall2 (waiting w md K (lc_mem l) ro child) (waiting_calls l site) links ->
+  SelectLibraryLocals.prior_frames w md c l parent before ls K ro -> Forall2 (waiting w md K (lc_mem l) ro child) (waiting_calls l site) links ->
   waiting_arrays w md K (lc_mem l) ro child (waiting_calls l site) links ->
   SelectStubRoots.local_rows md (waiting_calls l site) links (lc_mem l) K base entry ->
   callers_linked w base child child -> registered w child links (SelectContext.saved F) ->
@@ -63,7 +64,7 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
   fragment result a c ge lo (after_import parent rc dest pop resume l site out exit pc) [fast_line] pc l u.
 Proof.
   intros lf f pm k inner child links F pop Program Ready Reach Replay Control Live Local Site Honest Origin Link Here Jump Label Bound Addr Floor
-    Plan Ctx Framed NZ Home Res State Map Suspended SP Saves SizeEq CheckRoom Given Packet Align Back Limit TLS Heap Lock Chain Top All Arrays Rows Linked Trace Origins Scan.
+    Plan Ctx Framed NZ Home Res State Map Suspended SP Saves SizeEq CheckRoom Given Packet Align Back Limit TLS Heap Lock Chain Top Frames All Arrays Rows Linked Trace Origins Scan.
   set (D := SelectFramedSafety.suspend md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w) K).
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High.
   pose proof Link as (_ & _ & _ & _ & _ & _ & _ & _ & Params & _).
@@ -124,8 +125,6 @@ Proof.
   destruct Honest as (o & m & Delivery & Safe).
   assert (ReturnType : fn_ret (callee b) = type_of rc dest).
   { rewrite Ret,Res. destruct dest as [[[d|]|d]|p d|x y]; reflexivity. }
-  assert (Size : List.length (lc_callers l) = List.length ls).
-  { pose proof (Forall2_length All) as Eq. unfold waiting_calls,links in Eq. now injection Eq. }
   destruct Delivery as (fr & fuel & ir & K' & ro' & arrays' & _ & _ & _ & _ & _ & _ & _ & _ & _ & (_ & _ & BP & Regs & Head) &
       Child & (Words & Root) & New & Lock' & Back' & Limit' & Slots & Held & Reserve).
   change (FileCall.returned_words K' ro' m inner k v o) in Words.
@@ -134,11 +133,11 @@ Proof.
   assert (Result : FileCall.registers K' ro' m (type_of rc dest) k v o).
   { destruct dest as [[[d|]|d]|p d|x y]; cbn [type_of result_type destination_type] in Words |- *;
       try destruct (temp_is_w rc d); exact Words. }
-  destruct (resume_delivery (result:=result) w md os a ge c l site b xs o m u entry parent before pl rc ls K ro arrays dest k resume
+  destruct (resume_delivery (allow_locals:=allow_locals) (result:=result) w md os a ge c l site b xs o m u entry parent before pl rc ls K ro arrays dest k resume
     v v (lent inner) K' ro' arrays' Program Ready Reach Replay Control Live
-    ltac:(intro Has; destruct (Local (or_introl Has)) as (_ & Sources & Effect & Test); exact (conj Sources (conj (Effect _ _ (proj1 Safe)) Test)))
+    Local
     Site (SelectMixed.mixed_values _ _ _ _ _ _ _ _ _ Given)
-    Safe Plan Ctx Framed NZ Home Res State Map Suspended SP Room Saves TLS Top Chain Size Heap Origins Away Valid
+    Safe Plan Ctx Framed NZ Home Res State Map Suspended SP Room Saves TLS Top Chain Frames Heap Origins Away Valid
     eq_refl eq_refl BP Regs Head Child (or_introl Result) ltac:(intros p Eq; subst o; exact Root) New Lock' Back' Limit' Slots Held Reserve) as [Saved Done].
   exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
   apply jump_line with (last:=l); [now exists exit|apply rt_refl|]. split; [reflexivity|]. split; [reflexivity|].

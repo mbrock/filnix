@@ -16,6 +16,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition sign_op (flip : bool) := if flip then Neg else Copy.
 Definition mask_of p := sign_bits (format_of p) 1.
 Definition signed_bits (flip : bool) p x := if flip then ieee_neg (format_of p) x else x.
@@ -93,7 +96,7 @@ Theorem run_sign {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs (result:=result) fam_sign.
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_sign.
 Proof.
   intros V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k op args Act Ok.
@@ -119,6 +122,8 @@ Proof.
     + replace (integer_size (floating p)) with (width (short p)) by (destruct p; reflexivity). apply sign_range,input_range.
     + rewrite Dest. exact Run.
 Qed.
+
+End CallerMode.
 
 Module SignExample.
 Import IRNotation.

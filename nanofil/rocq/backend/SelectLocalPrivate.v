@@ -121,7 +121,7 @@ Proof.
       { destruct (suspended_at _ _ _ _ _ _ _ _ Active) as (ls & Chain & Count). rewrite CS in Chain,Count.
         assert (Before : active md s next u).
         { exists pl,rc. split; [exact Plan|]. split; [exact Ctx|]. change (body (function_placement (Abi.module_symbols md) f) rc s st u). now rewrite Pm. }
-        eapply local_callers with (l:=next); [exact Chain|exact Count| |exact Before|exact (here _ _ _ _ _ _ _ _ After)|reflexivity|reflexivity|exact Private|exact (private_metadata _ _ _ _ _ Ready Change)|exact Wait].
+        eapply local_callers with (l:=next); [exact Chain|exact Count| |exact Before|exact (here _ _ _ _ _ _ _ _ After)|reflexivity|reflexivity|apply same_rows|exact Private|exact (private_metadata _ _ _ _ _ Ready Change)|exact Wait].
         eapply higher_chain; [exact Chain|]. intros. apply Private. lia. }
       split.
       { pose proof (private_metadata _ _ _ _ _ Ready Change) as Meta.

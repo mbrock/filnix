@@ -19,6 +19,9 @@ Local Open Scope Z_scope.
 
 (** Each line must reach the ordinary decoder. In particular, a
     helper or a special file instruction must not intercept it. *)
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition ordinary code line i := match line with
   | Ins _ _ _ => local_call code line = None /\ extra_decode line = None /\ helper_form line = line /\
     is_ret line = false /\ audit_decode line = Some (Ordinary i) /\
@@ -169,7 +172,7 @@ Theorem run_divide {result : FileCall.exit_contract} {OutsideStep : OpenIR.effec
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs (result:=result) fam_divide.
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_divide.
 Proof.
   intros V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.
@@ -199,6 +202,8 @@ Proof.
     + unfold pm,lo in *. destruct sg,rem,half;
         cbn -[value_x view lo_place read_input Ops.alu] in A,B,Eval |- *; rewrite A,B,Eval; reflexivity.
 Qed.
+
+End CallerMode.
 
 Module DivideExample.
 Import IRNotation.

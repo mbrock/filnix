@@ -56,7 +56,11 @@ Proof.
   destruct (store_frame md (call_machine c) cs s _ ls pm rc (after_poll last u) u S64 addr value
     Links State (SelectPanic.framed_link _ Framed) Room (fun y R => proj1 (Away y (SelectRuntime.protect_reserved _ _ _ _ _ _ _ R)))) as [Saved Final].
   refine (protected_after w md os a x c s (after_poll st u) locals cs b [] ins rest j m fuel u t K ro arrays ls (after_poll last u) (lc_mem next)
-    Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved Final Map eq_refl _ _ Live Local _).
+    Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved Final Map eq_refl _ _ _ Live Local _).
+  - eapply SelectPointerDemand.written_rows; [exact Kept|exact Found|reflexivity|].
+    intros loc Outside. cbn [next cursor lc_mem store_aux store_bytes m_bytes m_aux]. unfold pointer_position in Pos.
+    destruct (_ && _)%bool eqn:E; [rewrite Bool.andb_true_iff,Z.leb_le,Z.ltb_lt in E; lia|].
+    destruct (Z.eqb_spec loc addr); [lia|auto].
   - intros y Word. destruct (Away y Word) as [Data Shadow]. rewrite Store. unfold write_at.
     rewrite !write_bytes_outside; assumption || reflexivity.
   - exact (retained_pointer w md c cur next u t K ro arrays base obj addr value lw tag Ready H eq_refl Source Kept
@@ -64,7 +68,7 @@ Proof.
   - intros y n d Y E i I Fit. cbn [next cursor lc_mem store_aux store_bytes m_aux].
     destruct (Z.eqb_spec (Values.addr d+8*i) addr) as [Eq|]; [|reflexivity].
     change (In (y,n) (local_objects f)) in Y.
-    destruct (Installed ltac:(change (local_objects f <> []); intro Bad; now rewrite Bad in Y)) as (_ & _ & _ & _ & _ & All).
+    destruct (Installed ltac:(change (local_objects f <> []); intro Bad; now rewrite Bad in Y)) as (_ & _ & _ & _ & _ & _ & _ & _ & All).
     destruct (All _ _ Plan Ctx y n Y) as [_ Data]. destruct (existsb _ _) in Data.
     + destruct Data as [Empty _]. change (lookup y locals = Some None) in Empty. congruence.
     + destruct Data as (d' & At & _ & _ & _ & _ & Own & _). change (lookup y locals = Some (Some d')) in At.

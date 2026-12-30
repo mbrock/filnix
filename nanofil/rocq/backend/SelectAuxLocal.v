@@ -44,7 +44,7 @@ Proof.
   { intros d [Range Al _ Low Limit Read _ _]. pose proof (Z.div_mod (stack s) 16 ltac:(lia)). pose proof (Z.div_mod d 8 ltac:(lia)).
     refine (stack_array_word w md c v _ Ready Sep _ _ Low _ Read); fold outer; unfold at_slot,stack_slack in *; try lia.
     apply Z.mod_divide; [lia|exists (2*(stack s/16)-d/8); lia]. }
-  destruct (State ltac:(intro Bad; change (local_objects f = []) in Bad; now rewrite Bad in Member)) as (_ & _ & _ & _ & _ & All).
+  destruct (State ltac:(intro Bad; change (local_objects f = []) in Bad; now rewrite Bad in Member)) as (_ & _ & _ & _ & _ & _ & _ & _ & All).
   destruct (All pl rc Plan Ctx x n Member) as [_ Data]. cbn [at_inst lc_frame lf_at remaining] in Data.
   destruct (existsb _ _) in Data.
   { pose proof (proj2 Data F obj root X) as Zero. change (word_at v (at_slot s root) = 0) in Zero.

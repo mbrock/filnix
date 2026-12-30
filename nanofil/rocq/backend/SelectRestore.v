@@ -17,6 +17,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition threshold p := if short p then single_two63 else double_two63.
 Definition compare_code rc p arg := rload rc arg (int_class (short p)) "a" ++
   to_xmm (floating p) "a" "xmm0" ++ load (rc_cx rc) (Const (threshold p)) (floating p) "a" ++
@@ -120,7 +123,7 @@ Theorem run_restore {result : FileCall.exit_contract} {OutsideStep : OpenIR.effe
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge hs (result:=result) fam_restore.
+  linked_family w md os a ge allow_locals hs (result:=result) fam_restore.
 Proof.
   intros V Plain Keep Built Labels Typed. apply (run_split_let w md os a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.
@@ -147,7 +150,7 @@ Proof.
     + unfold l,i. unfold pm in Value. destruct p; cbn -[value_x view lo_place op_res sse_integer wrap] in Value |- *;
         rewrite Value; reflexivity.
     + intros pc last Here Open End. set (site := local_label (rc_cx rc) b (decimal idx)).
-      refine (split_run a c ge (layout_of md) l hs (cuts os md) (rep os md (inv w md os a ge)) pc u
+      refine (split_run a c ge (layout_of md) l hs (cuts os md) (rep os md (inv w md os a ge allow_locals)) pc u
         (compare_code rc p arg) "jb" (site "small") (adjust_code p) (truncate_float (floating p) L) (site "converted")
         CondB (compared u p x) _ Labels Here Open Nonempty ltac:(destruct p; discriminate) ltac:(discriminate)
         eq_refl (fun _ _ _ => eq_refl) (compare_trace a c _ l rc p arg src u X Access) _ End).
@@ -171,3 +174,4 @@ Example unsigned_outputs : let file := [IFunc ir_fn{ "export" "truncate"(L %"x")
   match force_pieces (module_code_allocated file) with Some _ => True | None => False end /\
   List.length (filter fam_restore (items file)) = 2%nat.
 Proof. vm_compute. auto. Qed.
+End CallerMode.

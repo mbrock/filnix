@@ -16,13 +16,16 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Section File.
 Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 Let run := segment FileCall.owned result a hs ge lo (cuts os md)
-  (rep os md (inv w md os a ge)).
+  (rep os md (inv w md os a ge allow_locals)).
 
 Lemma scalar_tail x c s st locals cs b lead trail rest j m next fuel d q p k pc t (K : oid -> Prop) ro arrays base value :
   let f := fn x in let pm := lo_place lo f in let rc := context x in let seq := Let d k VaArg [Tmp q] :: trail ++ rest in
@@ -135,9 +138,10 @@ Proof.
       - intros y Away. unfold v. cbn [set_bytes bytes]. rewrite Bytes. exact (private_slot _ _ _ _ z Good Before y Away). }
     apply (Exit out v PathD New); [unfold backed,v; cbn [mapped set_bytes]; now rewrite Pages|].
     assert (Control' : frame_ready last) by (destruct Control as (_ & Ls & Neg & _); split; [reflexivity|split; [exact Ls|split; [exact Neg|intros; discriminate]]]).
-    eapply empty_scalar_roots with (z:=z); [exact Objects|exact Ready|exact Control'|exact Empty|exact Roots|exact Plan|exact Ctx|exact New|exact Before|exact Good| |
-      reflexivity|exact Pages|reflexivity| |exact (SelectRuntime.linked_origins _ _ Honest)|exact (conj Valid (conj Plain (conj Reads Env)))|exact At|now exists d].
+    eapply (fun A B C D E F G H I J K0 L M N O P Q R S => proj1 (scalar_roots w md os a ge c last t s (lowered x) rc t e v z A B C D E F G H I J K0 L M N O P Q R S)) ; [intros Ne; exact (False_rect _ (Ne Objects))|exact Ready|exact Control'|exact Empty|exact Roots|exact Plan|exact Ctx|exact New|exact Before|exact Good| |
+      reflexivity|exact Pages|reflexivity| |exact (SelectRuntime.linked_origins _ _ Honest)|exact (conj Valid (conj Plain (conj Reads Env)))|exact At|exists d,k; auto].
     + intro cap. change (out (HSlot e) <> CCap cap). rewrite Cell. destruct Kind as [->|[->| ->]]; discriminate.
     + unfold v. cbn [set_bytes bytes]. now rewrite Bytes.
 Qed.
 End File.
+End CallerMode.

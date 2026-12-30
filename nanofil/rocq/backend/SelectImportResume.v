@@ -49,7 +49,7 @@ Theorem resume_import l site xs o m t entry parent pl rc ls K ro arrays dest k p
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> home_of pm rc dest -> site_result site = binding_of rc dest ->
   active_frame w md os a c parent fresh t -> backed c t -> chain md base (lc_callers l) parent t ls ->
-  length (lc_callers l) = length ls ->
+  waiting_all w md K m ro t (lc_callers l) ls ->
   SelectRuntime.typed (projection md (waiting_calls l site) (frame_link rc parent :: ls) base entry) w K m ro t ->
   SelectFramed.retained_world w md c m t K ro arrays -> SelectRuntime.origin_links w rt ->
   SelectMap.mapped_slots w base K m t -> SelectRuntime.lock_state w (bytes t) (tls base) = SelectRuntime.released ->

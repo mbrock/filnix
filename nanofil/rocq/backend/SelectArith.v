@@ -17,6 +17,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition add_ok rc d k o args := match k,o,args with
   | (W|L),Add,[Tmp n;y] =>
     match nm_find n (rc_reg rc), nm_find d (rc_reg rc), rhs rc (match k with W => true | _ => false end) y with
@@ -166,7 +169,7 @@ Theorem run_add {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} 
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs (result:=result) fam_add.
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_add.
 Proof.
   intros V Plain Keep Built Typed. apply run_let.
   - apply (integer_sites w md outputs a ge _ V Plain Keep Built Typed).
@@ -209,6 +212,8 @@ Proof.
     + destruct (Finish (set_flags h eff u) eq_refl eq_refl (fun _ H => flags_body _ _ _ _ _ _ _ H)) as (next & Path & End).
       exists next. split; [exact Path|]. left. split; [reflexivity|exact End].
 Qed.
+
+End CallerMode.
 
 Module AddExample.
 Import IRNotation.

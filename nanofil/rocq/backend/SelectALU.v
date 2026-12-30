@@ -17,6 +17,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition observed r := r = RBP \/ r = RSP \/ exists x, r = home_register x.
 
 Definition unchanged u v dst := bytes v = bytes u /\ mapped v = mapped u /\
@@ -402,7 +405,7 @@ Theorem run_alu {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} 
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs (result:=result) fam_alu.
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_alu.
 Proof.
   intros V Plain Keep Built Typed. apply run_let.
   - apply (integer_sites w md outputs a ge _ V Plain Keep Built Typed).
@@ -428,6 +431,8 @@ Proof.
     + unfold pm,lo in *. destruct t,half;
         cbn -[value_x view lo_place get_reg source_value] in Left,Right |- *; rewrite Left,?Right; reflexivity.
 Qed.
+
+End CallerMode.
 
 Module AluExample.
 Import IRNotation.

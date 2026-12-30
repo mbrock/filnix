@@ -21,15 +21,21 @@ Lemma advance w md c f pl rc st locals cs b ins rest j m fuel s u v x n base obj
   existsb (fun p => name_eqb x (fst p)) (declarations rest) = false ->
   layout_ok f pl rc x n = true -> storage rc x = Some (obj,root) ->
   ~ SelectRuntime.hidden (SelectRuntime.registered_frame w) (new_id m base) ->
-  fresh m (local_req n) base -> fst space <= base ->
+  fresh m (local_req n) base -> base = used_to w (at_inst f st locals cs b ins j m fuel) ->
   room (base+stride n,snd space) next (budget (declarations rest)) ->
   (forall a, ~ occupies s obj root a -> bytes v a = bytes u a) ->
   installed space rc s v next x n (new_id m base) ->
   live w md c (at_inst f st (put x (Some (new_id m base)) locals) cs b rest j next fuel) v.
 Proof.
-  intros space next Plan Context Live Before After Decl Last Test X NotHidden Fresh Lo Room Keep New.
-  unfold live in *. rewrite Before in Live. rewrite After. cbn [at_inst lc_frame lc_callers lc_mem lf_fn lf_at lf_locals remaining] in *.
-  intro Objects. destruct (Live Objects) as (Kind & Fn & Once & [Unique Separate] & _ & All).
+  intros space next Plan Context Live Before After Decl Last Test X NotHidden Fresh Start Room Keep New.
+  unfold live in *. rewrite Before in Live. rewrite After.
+  intro Objects. change (local_objects f <> []) in Objects. destruct (Live Objects) as (Kind & Fn & Once & [Unique Separate] & Low & Span & High & _ & All).
+  rewrite <- Start in Span,All. cbn [at_inst lc_callers] in Span.
+  assert (End : used_to w (at_inst f st (put x (Some (new_id m base)) locals) cs b rest j next fuel) = base + stride n).
+  { rewrite Start at 2. cbn [used_to at_inst lc_frame lf_at lf_fn lc_callers remaining].
+    rewrite Decl. destruct (local_objects f); [contradiction|]. cbn [budget]. lia. }
+  rewrite End. cbn [at_inst lc_frame lc_callers lc_mem lf_fn lf_at lf_locals remaining] in *.
+  pose proof (stride_spec n) as Stride.
   split; [exact Kind|]. split; [exact Fn|]. split; [exact Once|]. split.
   { split.
     2: { intros y k d Y. rewrite lookup_put_name. destruct (name_eqb y x).
@@ -45,8 +51,12 @@ Proof.
     - specialize (Absent _ _ Z). congruence.
     - specialize (Absent _ _ Y). congruence.
     - exact (Unique _ _ _ _ _ Y Z). }
-  split.
-  - intros _. exists (base+stride n). split; [pose proof (stride_spec n); unfold space in *; lia|exact Room].
+  split; [exact Low|]. split.
+  { unfold used_to in Start. cbn [at_inst lc_frame lf_fn lc_callers lf_at remaining] in Start.
+    rewrite Decl in Start. unfold cost in *. destruct (local_objects f); [contradiction|].
+    pose proof (budget_nonnegative (declarations rest)). cbn [budget] in *. lia. }
+  split; [exact High|]. split.
+  - intros _. exact Room.
   - intros pl' rc' P C y size Member. rewrite Plan in P. injection P as <-. rewrite Context in C. injection C as <-.
     destruct (All pl rc Plan Context y size Member) as [Layout Prior]. split; [exact Layout|].
     rewrite Decl in Prior. cbn [existsb fst] in Prior.
@@ -55,7 +65,8 @@ Proof.
       assert (size = n).
       { unfold layout_ok in Test,Layout. rewrite X in Test,Layout.
         rewrite !andb_true_iff,!Z.eqb_eq in Test,Layout. lia. }
-      subst size. exists (new_id m base). split; [now rewrite lookup_put_name,Walk.name_eqb_refl|exact New].
+      subst size. exists (new_id m base). split; [now rewrite lookup_put_name,Walk.name_eqb_refl|].
+      destruct New as (_ & _ & Rest). cbn [fst snd new_id addr]. unfold installed_at. cbn [fst snd new_id addr]. split; [lia|]. split; [lia|exact Rest].
     + cbn [orb] in Prior. destruct (existsb (fun p => name_eqb y (fst p)) (declarations rest)).
       { destruct Prior as [At Zero]. split; [now rewrite lookup_put_name,Eq|].
         intros F other d Y. rewrite <- (Zero F other d Y). apply read_at_agree. intros i Range.
@@ -68,5 +79,5 @@ Proof.
       apply allocated_local; [exact Fresh|]. eapply unchanged_local; [exact Layout|exact Y| |].
       * intros a Inside. apply Keep. eapply apart; [exact Test|exact X|exact Member| |exact Y|exact Inside].
         apply name_eqb_false in Eq. congruence.
-      * exact Old.
+      * eapply widen; [| |exact Old]; cbn [fst snd]; lia.
 Qed.

@@ -64,7 +64,7 @@ Proof.
     + exact (same_demands _ _ _ _ _ u v _ eq_refl eq_refl eq_refl Live).
     + eapply waiting_intro; [exact (chain_bytes _ _ _ _ _ _ v Chain eq_refl)|exact After|].
       eapply waiting_change; [exact Chain|exact (waiting_at _ _ _ _ _ _ _ _ _ Chain (here _ _ _ _ _ _ _ _ State) Parents Wait)|
-        reflexivity|intros; split; reflexivity|intros; reflexivity].
+        reflexivity|apply same_rows|intros; split; reflexivity|intros; reflexivity].
     + eapply retained_change; [exact Ready|exact Heap|reflexivity|intros; split; reflexivity].
     + rewrite TLS. change (get_reg S64 RDI (set_reg S64 RDI thread u) = thread).
       rewrite get_set_reg_same by easy. apply wrap_small,get_reg_range.

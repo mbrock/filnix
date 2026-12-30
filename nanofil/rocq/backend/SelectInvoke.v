@@ -37,19 +37,19 @@ Hypothesis Honest : SelectRuntime.honest w rt.
 
 (** A direct call and a call through a thunk resume at the same kind
     of result move. The caller reserves the outgoing area in both cases. *)
-Lemma save_resume outgoing f st b rest j cs pl rc entry d resume :
-  let lf := mkLFrame f st [] None (Exec b rest j) in
+Lemma save_resume outgoing f st locals b rest j cs pl rc entry d resume :
+  let lf := mkLFrame f st locals None (Exec b rest j) in
   let pm := lo_place lo f in
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  local_objects f = [] -> local_home pm rc d ->
+  SelectLocalState.done_at lf -> local_home pm rc d ->
   resume_suffix md os resume -> channel_window md os lf cs rc (channels_of d) outgoing resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   caller_pc entry = address_of a resume -> 0 <= outgoing <= stack_slack - 16 ->
   stack entry + 8 + outgoing = get_reg S64 RBP entry - depth rc ->
   forall m fuel, saved_continuation md os a entry outgoing lf cs m fuel rc d resume.
 Proof.
-  intros lf pm Member Plan Ctx Objects Result Suffix Window Site Address Room SP.
-  - intros m' fuel'. split; [exact Objects|]. split; [exact Suffix|]. split; [exact Window|]. split; [apply Site|].
+  intros lf pm Member Plan Ctx Local Result Suffix Window Site Address Room SP.
+  - intros m' fuel'. split; [exact Local|]. split; [exact Suffix|]. split; [exact Window|]. split; [apply Site|].
     split; [intros; discriminate|]. split.
     + destruct Window as [Here _]. unfold release in Here. destruct (outgoing >? 0),d as [[]|p n|x y]; specialize (Here 0%nat _ eq_refl); rewrite Nat.add_0_r in Here;
         apply nth_error_Some; congruence.
@@ -80,48 +80,41 @@ Proof.
         destruct Result as (X & Y & Apart). exact (conj (Long _ X) (conj (Long _ Y) Apart)).
 Qed.
 
-Lemma save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume :
-  let outer := call_machine c in let lf := mkLFrame f st [] None (Exec b rest j) in
+Lemma save_caller c inner f st locals pt b rest j cs m fuel pl rc s u ls entry d resume :
+  let outer := call_machine c in let lf := mkLFrame f st locals None (Exec b rest j) in
   let pd := mkPending (binding_of rc d) None in
   let pm := lo_place lo f in
   backed c u -> call_machine inner = entry -> borrowed c inner ->
   (stack outer + 8 <= tls entry \/ tls entry + 24 <= stack entry) ->
   SelectResult.compatible_result (fn_ret (call_function inner)) (type_of rc d) ->
-  active_frame w md os a c s (mkLConfig (mkLFrame f st [] None pt) cs m fuel) u ->
+  active_frame w md os a c s (mkLConfig (mkLFrame f st locals None pt) cs m fuel) u ->
   suspended md outer cs s u ls rc entry entry -> rc_framed rc = true -> frame_link rc s <> 0 ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  local_objects f = [] -> local_home pm rc d ->
+  saved_locals md c lf cs -> local_home pm rc d ->
   resume_suffix md os resume -> channel_window md os lf cs rc (channels_of d) (packet_bytes inner) resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   caller_pc entry = address_of a resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
   stack entry + 8 + packet_bytes inner = get_reg S64 RBP entry - depth rc ->
-  variadic_func (call_function inner) = false -> SelectSuspended.call_suffix lf -> returns_to w md os a c entry (call_function inner) ((lf,pd)::cs).
+  variadic_func (call_function inner) = false -> returns_to w md os a c entry (call_function inner) ((lf,pd)::cs).
 Proof.
   intros outer lf pd pm Back Machine Borrow Apart Ret State Suspended Linked NZ Member Plan Ctx
-    Objects Result Suffix Window Site Address Room SP Fixed AtCall.
+    Local Result Suffix Window Site Address Room SP Fixed.
   left. exists inner,rc,d,resume. split; [now symmetry|]. split; [exact Borrow|]. split; [exact Apart|].
   split; [reflexivity|]. split; [exact Ret|]. split.
-  - rewrite Machine. exact (save_resume _ _ _ _ _ _ _ _ _ _ _ _ Member Plan Ctx Objects Result Suffix Window Site Address Room SP).
+  - rewrite Machine. exact (save_resume _ _ _ _ _ _ _ _ _ _ _ _ _ Member Plan Ctx (proj1 Local) Result Suffix Window Site Address Room SP).
   - split; [exact Fixed|]. exists s,u,ls. split; [exact Suspended|]. split; [exact Linked|]. split; [exact NZ|]. split; [exact Back|].
     split; [reflexivity|]. split; [|intros; destruct State; constructor; assumption].
-    split; [reflexivity|]. destruct AtCall as (block & lead & op & tail & MemberB & Body & _ & Point).
-    rewrite Point. cbn [SelectLocalState.remaining].
-    destruct (SelectLocalPrefix.declarations tail) as [|[x n] more] eqn:E; [reflexivity|].
-    exfalso. assert (Bad : In (x,n) (local_objects f)).
-    { unfold local_objects. apply in_flat_map. exists block. split; [exact MemberB|].
-      rewrite Body,flat_map_app. apply in_or_app. right. cbn [flat_map]. apply in_or_app. right.
-      change (In (x,n) (SelectLocalPrefix.declarations tail)). rewrite E. now left. }
-    now rewrite Objects in Bad.
+    exact Local.
 Qed.
 
 (** The callee inherits the same stack limit, even if the push has
     crossed it. The first check in the prologue can then report an
     overflow without allocating the rest of the frame. *)
-Lemma push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt target g xs :
-  let outer := call_machine c in let lf := mkLFrame f st [] None (Exec b rest j) in
+Lemma push_snapshot c f st locals b rest j cs m fuel pl rc s u ls entry d resume pt target g xs :
+  let outer := call_machine c in let lf := mkLFrame f st locals None (Exec b rest j) in
   let pd := mkPending (binding_of rc d) None in
   let inner := mkFunctionCall target g xs m entry in let pm := lo_place lo f in
-  let l := mkLConfig (mkLFrame f st [] None pt) cs m fuel in
+  let l := mkLConfig (mkLFrame f st locals None pt) cs m fuel in
   SelectRuntime.ready w md c -> backed c u -> fuel < 0 -> active_frame w md os a c s l u ->
   SelectRuntime.metadata_kept w outer entry -> private_change outer u entry ->
   (forall p, stack s <= p -> bytes entry p = bytes u p) ->
@@ -136,15 +129,17 @@ Lemma push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt tar
   suspended md outer cs s u ls rc entry entry -> chain md outer ((lf,pd)::cs) entry entry (frame_link rc s::ls) ->
   rc_framed rc = true -> frame_link rc s <> 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  local_objects f = [] -> local_home pm rc d ->
+  saved_locals md c lf cs -> local_home pm rc d ->
   resume_suffix md os resume -> channel_window md os lf cs rc (channels_of d) (packet_bytes inner) resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   caller_pc entry = address_of a resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
   stack entry + 8 + packet_bytes inner = get_reg S64 RBP entry - depth rc ->
-  variadic_func g = false -> incoming_frame w md os a c inner ((lf,pd)::cs) fuel.
+  variadic_func g = false ->
+  (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> SelectRuntime.local_target g r = true) ->
+  incoming_frame w md os a c inner ((lf,pd)::cs) fuel.
 Proof.
   intros outer lf pd inner pm l Ready Back Neg State Meta Change Same Apart Floor Align Ret Len Borrow Index Depth Args
-    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Result Resume Window Site Address Room SP Fixed.
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Local Result Resume Window Site Address Room SP Fixed Target.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & q & P & Q & Body).
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context sy f pl = Some q) in Q. rewrite Ctx in Q. injection Q as <-.
@@ -153,13 +148,17 @@ Proof.
     Member Suffix Plan Ctx Framed (body_frame _ _ _ _ _ Body)
     (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) (current_origin _ _ _ _ _ _ _ _ State _ _ Plan Ctx Framed)
     Saved eq_refl eq_refl eq_refl Apart) as [Parents Links].
+  split.
+  { refine (SelectRest.credit_at_call w md c s lf cs entry g pd pl rc (paid _ _ _ _ _ _ _ _ State) Plan Ctx _ _ Target).
+    - pose proof (proj2 (proj1 (proj2 (proj2 Saved)))). pose proof (proj1 (proj2 (body_frame _ _ _ _ _ Body))). unfold at_slot in *. lia.
+    - rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))), (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Chain))). reflexivity. }
   right. split; [exact Neg|]. split; [exact Borrow|]. split.
   - exists resume. apply (resolve _ _ a). split; [|now symmetry].
     destruct Window as [Here _]. unfold release in Here. destruct (packet_bytes inner >? 0),d as [[]|p n| ]; specialize (Here 0%nat _ eq_refl); rewrite Nat.add_0_r in Here;
       apply nth_error_Some; congruence.
   - split; [eexists; split; [exact Child|exact Parents]|]. split; [exact Links|]. split.
-    + exact (save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume Back eq_refl Borrow
-        Apart Ret State Saved Framed NZ Member Plan Ctx Objects Result Resume Window Site Address Room SP Fixed Suffix).
+    + exact (save_caller c inner f st locals pt b rest j cs m fuel pl rc s u ls entry d resume Back eq_refl Borrow
+        Apart Ret State Saved Framed NZ Member Plan Ctx Local Result Resume Window Site Address Room SP Fixed).
     + split.
       * change (limit entry - stack_slack + 8 <= stack entry). rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))),
           <- (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Chain))). exact Floor.
@@ -207,6 +206,7 @@ Lemma pushed_call c s u f st b lead rest j cs m fuel pl rc d call args xs zs g f
   SelectResult.compatible_result (fn_ret g) (SelectResult.result_type rc d) ->
   map fst (fn_params g) = map arg_class args -> fn_blocks g = first::bs -> variadic_func g = false ->
   (forall n k, In (k,n) (fn_params g) -> In (P,n) (fn_params g) -> k = P) ->
+  (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> SelectRuntime.local_target g r = true) ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 24 <= limit outer) ->
   (forall entry, packet g xs entry -> loaded (lo_place lo g) (bindings g xs) (init entry)) ->
   resume_suffix md os resume -> channel_window md os lf cs rc (SelectResult.result_slots d) 0 resume ->
@@ -220,7 +220,7 @@ Lemma pushed_call c s u f st b lead rest j cs m fuel pl rc d call args xs zs g f
   incoming_frame w md os a c (mkFunctionCall target g xs m entry) callers fuel.
 Proof.
   intros outer pm res pt l lf callers next Defs Ready Path Back Roots State Neg Skip Member Suffix Plan Ctx Framed Depth
-    Objects Result Given FitsBank Ret Params Blocks Fixed Unique Reserve Load Resume Window Site Chain Count Saved Child Args Address SP
+    Objects Result Given FitsBank Ret Params Blocks Fixed Unique Target Reserve Load Resume Window Site Chain Count Saved Child Args Address SP
     (t & EqEntry & Stack & Bytes & Mapped) Lanes.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & q & P & Q & Body).
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
@@ -252,7 +252,7 @@ Proof.
     split; [now apply Loaded|]. split; [exact Word|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
   pose proof (push_live w md ge c f st [] b lead rest j cs m fuel res None call g first bs (init entry)
-    pl rc s u ls entry entry Defs Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
+    pl rc s u ls entry entry (empty_done lf Objects eq_refl Suffix) Framed ltac:(contradiction) Defs Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
     Saved eq_refl Child Map Change (fun p P _ => Same p P) (ex_intro _ os (ex_intro _ rt (ex_intro _ a
       (conj (SelectRuntime.linked_origins _ _ Honest) (conj Back (conj Member State)))))) Incoming) as NextRoots.
   split; [exact Back'|]. split; [exact NextRoots|].
@@ -262,9 +262,9 @@ Proof.
   { change (stack_bytes (stack_words g) = 0). unfold stack_words,typed_locations.
     rewrite (packed_classes _ _ _ _ _ _ _ _ _ Given Params).
     change (form_short_regs Registers) with (map fst bank). now rewrite (packed_bank _ _ _ _ _ _ _ _ _ Given FitsBank). }
-  refine (push_snapshot c f st b rest j cs m fuel pl rc s u ls entry (General d) resume pt target g xs Ready Back Neg State
+  refine (push_snapshot c f st [] b rest j cs m fuel pl rc s u ls entry (General d) resume pt target g xs Ready Back Neg State
     (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(lia) ltac:(unfold stack_slack; lia) Align' Ret Size _ _ _ _
-    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Result Resume _ Site Address _ _ Fixed).
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx (conj (empty_done lf Objects eq_refl Suffix) ltac:(intro Has; exact (False_rect _ (Has Objects)))) Result Resume _ Site Address _ _ Fixed Target).
   - right. intros i At. now elim (NoStack i).
   - intros i At. now elim (NoStack i).
   - intros p r Lower Alloc. specialize (Reserve _ _ Lower Alloc). unfold outer in Reserve.
@@ -275,15 +275,15 @@ Proof.
   - rewrite Zero,Z.add_0_r. rewrite wrap_small in SP; [exact SP|]. pose proof (get_reg_range S64 RSP u). unfold stack in *. lia.
 Qed.
 
-Theorem invoke_segment {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) hs c s u pc f st b lead rest j cs m fuel pl rc d name sig args xs zs
+Theorem invoke_segment {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) hs c s u pc f st locals b lead rest j cs m fuel pl rc d name sig args xs zs
     g first bs init dst (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let outer := call_machine c in let pm := lo_place lo f in
   let res := binding_of rc d in
   let private := private_callee rc name in
   let target := if private then private_label (name_text name) else impl_symbol sig (name_text name) in
   let call := Call res (Global name) args in let pt := Exec b (lead ++ call::rest) j in
-  let l := mkLConfig (mkLFrame f st [] None pt) cs m fuel in
-  let lf := mkLFrame f st [] None (Exec b rest j) in let callers := (lf,mkPending res None)::cs in
+  let l := mkLConfig (mkLFrame f st locals None pt) cs m fuel in
+  let lf := mkLFrame f st locals None (Exec b rest j) in let callers := (lf,mkPending res None)::cs in
   let ws := Abi.fast_args args in let pop := reservation ws in
   let resume := SelectCall.continuation private (pc + List.length (direct_setup rc private ws))%nat in
   let lines := direct_send rc private ws target in
@@ -291,7 +291,7 @@ Theorem invoke_segment {result : FileCall.exit_contract} (LocalExit : SelectCall
   active_frame w md os a c s l u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
-  local_objects f = [] -> local_home pm rc d ->
+  saved_locals md c lf cs -> (local_objects f <> [] -> SelectLocalState.live w md c l u /\ SelectLocalState.done_at (lc_frame l)) -> local_home pm rc d ->
   SelectMixed.mixed rc s u (view pm st)
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     args xs zs ->
@@ -300,6 +300,7 @@ Theorem invoke_segment {result : FileCall.exit_contract} (LocalExit : SelectCall
   0 <= pop <= stack_slack - 16 ->
   find_fn ge name = Some (Semantics.Defined g) ->
   fn_ret g = type_of rc d -> map fst (fn_params g) = map arg_class args -> fn_blocks g = first::bs -> variadic_func g = false ->
+  (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> SelectRuntime.local_target g r = true) ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 8 <= stack u - pop - 8) ->
   (forall entry, packet_at g xs (SelectWire.direct_args md g) entry ->
     loaded (lo_place lo g) (bindings g xs) (init entry)) ->
@@ -315,9 +316,9 @@ Theorem invoke_segment {result : FileCall.exit_contract} (LocalExit : SelectCall
   segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
 Proof.
   intros outer pm res private target call pt l lf callers ws pop resume lines Ready Path Back Roots State Neg Skip
-    Member Suffix Plan Ctx Framed Depth Objects Result Given Types Mode Room Find Ret Params Blocks Fixed Reserve Load Label Cut
+    Member Suffix Plan Ctx Framed Depth Complete Alive Result Given Types Mode Room Find Ret Params Blocks Fixed Target Reserve Load Label Cut
     Resume Window Site Len Here Inside Exit.
-  pose proof State as [(p & q & P & Q & Body) Area _ [ls [Chain Count]] _ Cont Align Limit _].
+  pose proof State as [(p & q & P & Q & Body) _ Area _ [ls [Chain Count]] _ Cont Align Limit _].
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context sy f pl = Some q) in Q. rewrite Ctx in Q. injection Q as <-.
   specialize (Area _ _ Plan Ctx). pose proof (body_frame _ _ _ _ _ Body) as Frame.
@@ -337,8 +338,8 @@ Proof.
   fold outer in High,SameLimit,SameThread.
   assert (AccessAll : forall p, stack u - pop - 8 <= p -> p + 8 <= stack u -> accessible S64 p u = true).
   { intros. apply (SelectTrace.stack_word _ _ _ _ _ Ready Back); fold outer; lia. }
-  pose proof (local_run _ _ _ _ _ (local_locations ge lo [] f st [] cs b lead (call::rest) j m fuel Skip)) as Prefix.
-  pose proof (direct_transmit (result:=result) md outer a parent ge pc f st b rest j cs m fuel res name dst args xs zs
+  pose proof (local_run _ _ _ _ _ (local_locations ge lo [] f st locals cs b lead (call::rest) j m fuel Skip)) as Prefix.
+  pose proof (direct_transmit (result:=result) md outer a parent ge pc f st locals b rest j cs m fuel res name dst args xs zs
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     g first bs init pl rc u ls off l target Prefix) as Run.
   cbn zeta in Run. rewrite <- Eq in Run.
@@ -386,8 +387,8 @@ Proof.
     exists addr,low,p,lw. split; [exact Src|].
     split; [now apply Loaded|]. split; [exact Word|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
-  pose proof (push_live w md ge c f st [] b lead rest j cs m fuel res None call g first bs (init entry)
-    pl rc s u ls entry entry (Single.call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
+  pose proof (push_live w md ge c f st locals b lead rest j cs m fuel res None call g first bs (init entry)
+    pl rc s u ls entry entry (proj1 Complete) Framed Alive (Single.call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
     Saved eq_refl Child Map Change (fun p P _ => Same p P) (ex_intro _ os (ex_intro _ rt (ex_intro _ a
       (conj (SelectRuntime.linked_origins _ _ Honest) (conj Back (conj Member State)))))) Incoming) as NextRoots.
   apply Exit; [exact Reach|exact Back'|exact NextRoots| |exact Args].
@@ -399,9 +400,9 @@ Proof.
   assert (Slots : forall i, In (LocStack i) (inputs g) -> 0 <= i /\ 8*i + 8 <= pop).
   { unfold inputs,typed_locations. rewrite (SelectMixed.mixed_classes _ _ _ _ _ _ _ _ _ Given Params). exact Indices. }
   pose proof (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))) as EntryLimit. fold outer in EntryLimit.
-  refine (push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt target g xs Ready Back Neg State
+  refine (push_snapshot c f st locals b rest j cs m fuel pl rc s u ls entry d resume pt target g xs Ready Back Neg State
     (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(fold outer; lia) ltac:(lia) Align' (or_introl Ret) Size _ _ _ Args
-    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Result Resume _ Site Address _ _ Fixed).
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Complete Result Resume _ Site Address _ _ Fixed Target).
   - right. intros i At. specialize (Slots i At). cbn [call_machine]. fold outer. lia.
   - intros i At. exact (proj1 (Slots i At)).
   - intros p r Lower Alloc. specialize (Reserve _ _ Lower Alloc). lia.

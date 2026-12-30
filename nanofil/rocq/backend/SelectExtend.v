@@ -14,6 +14,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition extend_ok rc d k o args := match o,args with
   | Ext t,[Tmp n] =>
     match k,ext_op t k,nm_find n (rc_reg rc),nm_find d (rc_reg rc) with
@@ -113,7 +116,7 @@ Theorem run_extend {result : FileCall.exit_contract} {OutsideStep : OpenIR.effec
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs (result:=result) fam_extend.
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_extend.
 Proof.
   intros V Plain Keep Built Typed. apply run_let;
     [exact (integer_sites w md outputs a ge _ V Plain Keep Built Typed (extend_form md outputs))|].
@@ -131,3 +134,4 @@ Proof.
   - exact (extend_register md c entry a ge pl rc idx f st locals cs b locs rest j m fuel d false narrow_type n u src dst op suf to_a
       Plan Context Skip Form Src Dst Member Unique Place Saved Input).
 Qed.
+End CallerMode.

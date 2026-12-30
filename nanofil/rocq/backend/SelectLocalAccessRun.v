@@ -1,6 +1,7 @@
-(** A local [[check]] uses different addresses in the two machines.
-    We match the reserved IR bytes to the payload in the active
-    [[frame]]. A pointer access also reads or writes a shadow word. *)
+(** The interpreter and the processor store a local variable at different
+    addresses. We show that a [[check]] in the interpreter covers the
+    bytes that the processor reads or writes in its stack [[frame]].
+    For pointers we also account for the shadow word. *)
 From Stdlib Require Import List Bool ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
 From Backend Require Import Text Asm Plan Layout Regs Fuse EmitInst Emit Amd64Word Amd64Memory Amd64Machine
@@ -15,6 +16,9 @@ From Backend Require Import Text Asm Plan Layout Regs Fuse EmitInst Emit Amd64Wo
 From Backend Require LocatedCuts SelectRuntime SelectForwardKeep.
 Import ListNotations.
 Local Open Scope Z_scope.
+
+Section CallerMode.
+Context {allow_locals : bool}.
 
 Lemma access_lines x n r al ac b i q raw :
   let tail := rlocal_raw_access (context x) b i ac in
@@ -62,7 +66,7 @@ Qed.
 Theorem run_local_access {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge hs (result:=result) fam_local_access.
+  linked_family w md os a ge allow_locals hs (result:=result) fam_local_access.
 Proof.
   intros Built Labels Typed Origins x c l pc u Ok Site Cut Machine Inv.
   destruct (local_site _ _ _ Built Ok) as (ord & eb & k & idx & id & off & n & r & al & ac & obj & size & Act & Scalar & Empty & Original & Member & Found & Params & Pass & Limit & Fits).
@@ -161,7 +165,7 @@ Proof.
            split; [reflexivity|]. split; [change (declarations rest = declarations ins); congruence|exact (proj2 (proj2 Preserved))].
     + refine (store_local w md os a hs ge c s (fn x) _ _ st last locals cs (b_label b) ins locs rest (b_jump b) m fuel u v q id size base obj root off d width cls z _ n al
         Plan Ctx Origins At Pm Store Class _ Image Same Address Access _ Width Allowed Skip Run Ghost _ Word Exact Start End Member Lookup Layout Storage Installed Low High Neg Active
-        (ex_intro (fun pc => inv w md os a ge c curr pc u) (start os x) Inv) Placed _ Boundary _).
+        (ex_intro (fun pc => inv w md os a ge allow_locals c curr pc u) (start os x) Inv) Placed _ Boundary _).
       * apply (store_home x pm c s u cls d Pm Bounds Home). intros name src ofs Temp Place.
         eapply (slots _ _ _ _ _ _ _ _ Active _ _ name src ofs Plan Ctx); cbn [at_inst lc_frame lf_fn]; rewrite <- Pm; [exact Temp|now left].
       * left. intros; apply Owned.
@@ -179,16 +183,17 @@ Proof.
       * refine (read_local w md os a hs ge c s x st last locals cs (b_label b) lead gap locs rest (b_jump b) m fuel u v q id size base obj root off d _
           Plan Ctx Origins At Pm Home Image Same Address Shadow Access Aux (fun t => Owned t Read) (Priv v Read) Data Allowed Lead Gap Skip Run Ghost Word Exact
           Q Start End Member Lookup Layout Storage Framed Test Params Neg Active
-          (ex_intro (fun pc => inv w md os a ge c curr pc u) (start os x) Inv) Placed _ Boundary _).
+          (ex_intro (fun pc => inv w md os a ge allow_locals c curr pc u) (start os x) Inv) Placed _ Boundary _).
         -- intros i I. apply Inside. lia.
         -- intros. now apply Next.
       * refine (write_local w md os a hs ge c s x st last locals cs (b_label b) ins locs rest (b_jump b) m fuel u v q id size base obj root off src _
           Plan Ctx Origins At Pm Home Image Same Slot Address Shadow Access Aux (fun t => Owned t Write) (fun t => Priv t Write) Allowed Skip Run Ghost _ Word Exact
           Start End Member Lookup Layout Storage Installed Low High Align Neg Active
-          (ex_intro (fun pc => inv w md os a ge c curr pc u) (start os x) Inv) Nonempty Placed _ Boundary _).
+          (ex_intro (fun pc => inv w md os a ge allow_locals c curr pc u) (start os x) Inv) Nonempty Placed _ Boundary _).
         -- apply (Typed c _ Ready). destruct Path as (ticks & init & first & Negative & StartPath & Reach).
            exists ticks,init,first. split; [exact Negative|]. split; [exact StartPath|].
            eapply SelectLiveness.append_core; [exact Reach|exact (local_run _ _ _ _ _ Run)].
         -- intros i I. apply Inside. lia.
         -- intros. now apply Next.
 Qed.
+End CallerMode.

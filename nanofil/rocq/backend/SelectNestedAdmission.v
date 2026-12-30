@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Mem
   Amd64File Amd64Procedure Amd64AuditWorld Amd64AuditCompiler Amd64Survives Located LocatedAllocation Gimso
   SelectRep SelectStack SelectInstall SelectHomes SelectPacket SelectCall SelectDriver SelectRuntime
   SelectRetained SelectLiveness SelectEntry SelectInv SelectFramed SelectContext SelectProjection.
-From Backend Require LocatedMemory LocatedReplay LocatedNeed SelectWire SelectFramedCall SelectMapActive.
+From Backend Require LocatedMemory LocatedReplay LocatedNeed SelectWire SelectFramedCall SelectMapActive SelectLibraryLocals.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -48,14 +48,15 @@ Proof.
   destruct Program as (V & Plain & Reads & Env). destruct Replay as [Fit [Empty _]].
   destruct (SelectFramedCall.pushed_packet w md os a c inner (lc_frame l) callers fuel
     ltac:(discriminate) (ex_intro _ (b_label first) eq_refl) Incoming Back Resident)
-    as (_ & _ & Bound & Align & _ & Args & _ & Ret & _ & Loan & _ & _ & _ &
+    as (_ & _ & _ & Bound & Align & _ & Args & _ & Ret & _ & Loan & _ & _ & _ &
       (ls & Chain & Saves) & K & ro & arrays & Heap & Roots & Parents & Slots & Lock).
   change (chain md (call_machine c) callers v v ls) in Chain.
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (Below & Limit & TLS).
   pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix.
   assert (Top : top_link v v = top_link (call_machine c) v) by (unfold top_link; now rewrite TLS).
   rewrite Top in Prefix.
-  destruct Parents as (ls' & All & Linked).
+  destruct Parents as (ls' & Rows & Linked).
+  pose proof (waiting_all_temps _ _ _ _ _ _ _ _ Rows) as All.
   assert (Same : ls = ls').
   { eapply prefix_unique; [exact Prefix|exact Linked|]. now rewrite <- (Forall2_length Saves),<- (Forall2_length All). }
   subst ls'.
@@ -65,7 +66,7 @@ Proof.
   split.
   - intros x cap Slot. refine (projected_trace w md rt c l (lc_callers l) v v ls K ro arrays V Plain Reads Ready Honest Back Chain
       (Z.le_refl _) eq_refl Saves ltac:(rewrite <- Limit; exact Bound) Heap _ All
-      (empty_arrays _ _ _ _ _ _ _ _ (empty_callers _ _ _ _ _ _ _ _ _ Ret)) x cap (or_introl Slot)).
+      (SelectLibraryLocals.auxiliary_at _ _ _ _ _ _ _ _ Rows) x cap (or_introl Slot)).
     change (top v) with (top_link v v). rewrite Top. exact (proj1 (proj2 (proj2 Slots))).
   - unfold entered. cbn [SelectContext.outer SelectContext.continuation SelectContext.links saved kept readonly SelectContext.arrays].
     split; [exact PC|]. split; [exact Bound|]. split; [exact Align|]. split; [exact Back|].

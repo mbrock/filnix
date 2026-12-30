@@ -15,6 +15,9 @@ From Backend Require LocatedCuts SelectRuntime SelectForwardKeep SelectPair Sele
 Import ListNotations.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Lemma read_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) hs ge c s x st last locals cs b lead gap
     locs rest j m fuel u v q id size base obj root off d pc :
   let f := fn x in let rc := context x in let pl := lowered x in
@@ -39,11 +42,11 @@ Lemma read_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
   In (id,size) (local_objects f) -> lookup id locals = Some (Some base) -> layout_ok f pl rc id size = true ->
   storage rc id = Some (obj,root) -> rc_framed rc = true -> local_pass off size 8 8 = true -> local_parameters off 8 8 ->
   fuel < 0 -> active_frame w md os a c s l u ->
-  (exists start, inv w md os a ge c l start u) -> placed_at (output_lines os) pc lines ->
+  (exists start, inv w md os a ge allow_locals c l start u) -> placed_at (output_lines os) pc lines ->
   (forall i, (pc < i < finish)%nat -> cuts os md i = false) -> ordinary_cut os md finish ->
   (forall out, exists y, site os md y (cursor f out locals cs b rest j m fuel) finish) ->
   segment FileCall.owned result a hs ge lo (cuts os md)
-    (rep os md (inv w md os a ge)) c false l pc v.
+    (rep os md (inv w md os a ge allow_locals)) c false l pc v.
 Proof.
   intros f rc pl lo pm raw check ins l before p h reads lines finish Plan Ctx Origins At Pm Home Image Same PAddr HAddr Access Aux Own Priv Data Pass
     Lead Gap Skip Run Ghost Word Exact Q Start End Member Lookup Layout Storage Framed Test Params Neg Active
@@ -110,7 +113,7 @@ Proof.
       { unfold t. rewrite get_set_reg_other by discriminate. rewrite get_set_reg_same by reflexivity. rewrite wrap_small by apply read_at_range. now rewrite (proj1 Same). }
       rewrite Lower in Update.
       destruct (pair_frame w md os a c s f st st out locals cs b ins rest j m fuel u v' K K ro arrays dest _ _ _ _ Valid At Origins Scanned Ready Active Plan Ctx Current Wait Free State M Local
-        (fun _ H => H) Heap Root Update (or_intror (conj (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ u _ _ Active Live ltac:(discriminate) Plan Ctx ltac:(intros ? ? ? ?; reflexivity)) Words)) Prior)
+        (fun _ H => H) (fun _ _ _ _ H => H) Heap Root Update (or_intror (conj (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ u _ _ Active Live ltac:(discriminate) Plan Ctx ltac:(intros ? ? ? ?; reflexivity)) Words)) Prior)
         as [Frame New].
       rewrite Boundary. apply leaf. split; [apply Site|]. constructor; try assumption.
       * destruct Path as (ticks & init & first & Negative & BeginPath & Reach). exists ticks,init,first.
@@ -129,3 +132,4 @@ Proof.
       * eapply SelectLocalKeep.private_live; [exact Live|exact (here _ _ _ _ _ _ _ _ Active)|exact (here _ _ _ _ _ _ _ _ Frame)|exact (area _ _ _ _ _ _ _ _ Active)|discriminate|discriminate|reflexivity|reflexivity|reflexivity|].
         split; [reflexivity|]. split; [change (declarations rest = declarations ins); congruence|exact Words].
 Qed.
+End CallerMode.

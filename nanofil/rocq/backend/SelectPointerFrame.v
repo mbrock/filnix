@@ -24,7 +24,9 @@ Theorem pair_frame w md os {rt} (a : addresses rt (output_lines os)) c entry f s
   demands w md K m ro u (lc_frame first) (get_reg S64 RBP u) [] -> suspended_demands w md c first u K ro ->
   lock_state w (bytes u) (tls (call_machine c)) = released ->
   SelectRep.active md entry next v -> mapped v = mapped u -> local_bytes entry u v ->
-  (forall h, K h -> more h) -> retained_on w md c first u more ro arr -> home_lower w more m ro u lw cap ->
+  (forall h, K h -> more h) ->
+  (forall h r, object_region h (m_regions m) = Some r -> r_life r = Live -> more h -> K h) ->
+  retained_on w md c first u more ro arr -> home_lower w more m ro u lw cap ->
   lower_update rc entry u v st out off lw cap -> result_words md f pl rc entry u v ->
   (forall n e, In (n,P) (function_temps f) -> LocatedNeed.needed f (Exec b rest j) n -> pm_lower pm n = HSlot e -> e <> off ->
     LocatedNeed.needed f (Exec b ins j) n /\ exists p, read_temp pm st n P = Some (WPtr p)) ->
@@ -33,7 +35,7 @@ Theorem pair_frame w md os {rt} (a : addresses rt (output_lines os)) c entry f s
   mapped_slots w (call_machine c) more m v /\
   lock_state w (bytes v) (tls (call_machine c)) = released.
 Proof.
-  intros pm first next Valid Fn Origins Scanned Ready State Plan Ctx Roots Parents Free Active Map Local Grow Heap Root Update Saved Prior.
+  intros pm first next Valid Fn Origins Scanned Ready State Plan Ctx Roots Parents Free Active Map Local Grow OldLive Heap Root Update Saved Prior.
   pose proof (outer_change _ _ _ _ (bounds_at _ _ _ _ _ _ _ _ State) Map Local) as Private.
   assert (Meta : metadata_kept w u v).
   { exact (SelectRetained.private_metadata _ _ _ _ _ Ready Private). }
@@ -53,7 +55,7 @@ Proof.
       * destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Callers).
         pose proof (waiting_at _ _ _ _ _ _ _ _ _ Chain (here _ _ _ _ _ _ _ _ State) Callers Parents) as All.
         eapply waiting_intro; [eapply higher_chain; [exact Chain|intros; apply Local; lia]|exact Active|].
-        eapply waiting_change; [exact Chain|eapply waiting_grow; eassumption|reflexivity|exact Meta|].
+        eapply waiting_change; [exact Chain|eapply waiting_move; [exact Chain|apply same_rows|intros lw0 cap0 H; eapply home_change; [exact H|reflexivity|intros h Hh; exact (conj (Grow h Hh) eq_refl)|auto|intros; now split]|intros h e Row; exact (OldLive h _ Row eq_refl)|exact All]|reflexivity|apply same_rows|exact Meta|].
         intros. apply Local. lia.
       * split; [|exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ Heap) Private)) Free)].
         destruct (here _ _ _ _ _ _ _ _ State) as (pl1 & rc1 & P1 & C1 & Body1).
@@ -92,7 +94,9 @@ Corollary pointer_frame w md os {rt} (a : addresses rt (output_lines os)) c entr
   demands w md K m ro u (lc_frame first) (get_reg S64 RBP u) [] -> suspended_demands w md c first u K ro ->
   lock_state w (bytes u) (tls (call_machine c)) = released ->
   SelectRep.active md entry next v -> mapped v = mapped u -> local_bytes entry u v ->
-  (forall h, K h -> more h) -> retained_on w md c first u more ro arr -> home_lower w more m ro u lw cap ->
+  (forall h, K h -> more h) ->
+  (forall h r, object_region h (m_regions m) = Some r -> r_life r = Live -> more h -> K h) ->
+  retained_on w md c first u more ro arr -> home_lower w more m ro u lw cap ->
   result_words md f pl rc entry u v -> off mod 8 = 0 -> wrap S64 lw = lw -> bytes v = write_at S64 (bytes u) (at_slot entry off) lw ->
   out (HSlot off) = CCap cap -> (forall e, e <> off -> out (HSlot e) = st (HSlot e)) ->
   (forall n e, In (n,P) (function_temps f) -> LocatedNeed.needed f (Exec b rest j) n -> pm_lower pm n = HSlot e -> e <> off ->
@@ -102,9 +106,9 @@ Corollary pointer_frame w md os {rt} (a : addresses rt (output_lines os)) c entr
   mapped_slots w (call_machine c) more m v /\
   lock_state w (bytes v) (tls (call_machine c)) = released.
 Proof.
-  intros pm first next Valid Fn Origins Scanned Ready State Plan Ctx Roots Parents Free Active Map Local Grow Heap Root Saved Align Range Bytes Cell Same.
+  intros pm first next Valid Fn Origins Scanned Ready State Plan Ctx Roots Parents Free Active Map Local Grow OldLive Heap Root Saved Align Range Bytes Cell Same.
   apply (pair_frame w md os a c entry f st current out locals cs b ins rest j m fuel u v K more ro arr off lw cap pl rc
-    Valid Fn Origins Scanned Ready State Plan Ctx Roots Parents Free Active Map Local Grow Heap Root); [|exact Saved].
+    Valid Fn Origins Scanned Ready State Plan Ctx Roots Parents Free Active Map Local Grow OldLive Heap Root); [|exact Saved].
   split; [unfold contents; now rewrite Bytes,read_write_at_same,Range|]. split; [exact Cell|].
   split.
   { intros e Ne Al _. unfold contents. rewrite Bytes. exact (spill_other entry u off lw e Ne Al Align). }

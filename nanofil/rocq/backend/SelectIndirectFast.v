@@ -15,11 +15,14 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Theorem resume_fast {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l call xs o m v entry parent pl rc
     ls K ro arrays dest k pc pop :
   let lo := layout_of md in let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place lo f in
   let fresh := mkLConfig (with_store lf (refresh (lf_store lf) v)) (lc_callers l) (lc_mem l) (lc_fuel l) in
-  SelectRuntime.preserves w (call_memory c) m ->
+  balance w allow_locals c (lc_frame l) (lc_callers l) m ->
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   returns_outside a c /\ SelectRuntime.sites_for w md c a -> (exists start, label_pc (output_lines os) (call_label c) = Some start) ->
   frame_ready l -> local_objects f = [] -> open_site ge (config_of lo l) call ->
@@ -28,7 +31,7 @@ Theorem resume_fast {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt
   rc_framed rc = true -> dynamic_home pm rc dest -> site_result call = binding_of rc dest ->
   0 <= pop <= stack_slack - 16 -> (forall h, active_frame w md os a c parent fresh (released pop h v)) ->
   backed c v -> chain md base (lc_callers l) parent v ls ->
-  length (lc_callers l) = length ls ->
+  waiting_all w md K m ro v (lc_callers l) ls ->
   SelectRuntime.typed (projection md (waiting_calls l call) (frame_link rc parent :: ls) base entry) w K m ro v ->
   SelectFramed.retained_world w md c m v K ro arrays -> SelectMap.mapped_slots w base K m v ->
   SelectRuntime.lock_state w (bytes v) (tls base) = SelectRuntime.released ->
@@ -36,7 +39,7 @@ Theorem resume_fast {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt
   (forall p, o = Ret (WPtr p) -> SelectRuntime.home_lower w K m ro v (get_reg S64 RCX v) (ptr_cap p)) ->
   resume_suffix md os pc -> (forall st, let next := resume_at l call m st in
     channel_window md os (lc_frame next) (lc_callers l) rc (channels_of dest) pop pc /\ exists x, site os md x next pc) ->
-  exists next, open_lstep OutsideStep ge lo l next /\ rep os md (inv_at w md os a ge
+  exists next, open_lstep OutsideStep ge lo l next /\ rep os md (inv_at w md os a ge allow_locals
     (match dest with General (Pair d) => [d] | _ => [] end)) c next pc v.
 Proof.
   intros lo base lf f pm fresh Reserved Program Ready Reach Replay Outside Origin Control Objects Site Args Safe Plan Ctx Framed Home Res
@@ -109,7 +112,10 @@ Proof.
            destruct (Write g) as (p & q & Plan' & Ctx' & [Homes F]). exists p,q. split; [exact Plan'|]. split; [exact Ctx'|].
            unfold v,released in Homes,F |- *. destruct (pop >? 0); constructor; assumption.
       * right. split; [exact Empty|]. exists n,pl,parent,e. split; [reflexivity|]. split; [exact Plan|]. split; [exact Ctx|].
-        split; [exact Dest|]. split; [exact At|]. split; [exact Cell|]. split; [exact Bounds|].
+        split; [exact Dest|]. split; [exact At|]. split.
+        { destruct Home as [(r & Get & _)|(i & _ & Slot & Place' & Temp)]; [congruence|].
+          rewrite At in Slot. injection Slot as <-. eexists. exact (conj Temp Place'). }
+        split; [exact Cell|]. split; [exact Bounds|].
         intro h. split; [now rewrite RegEq by easy|]. split; [now apply FrameAt|]. split; [now apply GoodAt|]. intro g.
         apply Restore.
         -- destruct (Write g) as (p & q & Plan' & Ctx' & [Homes F]). exists p,q. split; [exact Plan'|]. split; [exact Ctx'|].
@@ -117,8 +123,9 @@ Proof.
         -- unfold v,released. destruct (pop >? 0); reflexivity.
         -- pose proof (private_slot _ _ _ _ (get_reg S64 RDX v) Good Frame) as Local.
            unfold v,released in Local |- *. destruct (pop >? 0); exact Local.
-    + refine (resuming_pointer w md os a c next pc raw d rc pop Objects Suffix Control' Room
+    + refine (resuming_pointer w md os a c next pc raw d rc pop Suffix Control' Room
         Empty Win (ex_intro _ pl (conj Plan Ctx)) _).
+      split; [destruct Home as [(r & i & _ & _ & _ & _ & _ & T)|(e & i & _ & _ & _ & _ & _ & _ & _ & T)]; exact T|].
       destruct Pending as [_ [(Clear & s & r & off & Bound & Reg & Wide & Slot & Good & Before & Write)|
         (e & off & Clear & Dest & At & Slot & Low & Good & Ok & Cell & Write)]].
       * left. intro h. split; [now rewrite RegEq by easy|]. exists s,r,off. split; [exact Bound|]. split; [exact Reg|]. split; [exact Wide|].
@@ -130,6 +137,7 @@ Proof.
         -- pose proof (private_slot _ _ _ _ (get_reg S64 RCX v) Good Frame) as Local.
            unfold v,released in Local |- *. destruct (pop >? 0); exact Local.
       * right. exists parent,e,off. split; [exact Dest|]. split; [exact At|]. split; [exact Slot|]. split; [exact Low|].
+        split; [destruct Home as [(r & i & Get & _)|(i & j & _ & Slot' & Place' & _)]; [congruence|rewrite At in Slot'; now injection Slot' as <-]|].
         split; [exact Cell|]. split; [exact Bounds|]. intro h. split; [now rewrite RegEq by easy|]. split; [now apply FrameAt|].
         split; [now apply GoodAt|]. split; [now apply GoodAt|]. intro g. apply Restore.
         -- destruct (Write g) as (p & q & Plan' & Ctx' & [Homes F]). exists p,q. split; [exact Plan'|]. split; [exact Ctx'|].
@@ -149,7 +157,8 @@ Proof.
            ++ exists parent. apply Restore; [|unfold t,v,released; destruct (pop >? 0); reflexivity|intros p Away; unfold t,v,released; destruct (pop >? 0); reflexivity].
               destruct (Write g) as (q & z & Low & Ctx' & [Homes F]). exists q,z. split; [exact Low|]. split; [exact Ctx'|].
               unfold t,v,released in Homes,F |- *. destruct (pop >? 0); constructor; assumption.
-           ++ eapply register_roots; [exact Ready|exact LaneRoots|intros; discriminate| | |]; unfold t,released; destruct (pop >? 0),r; reflexivity.
+           ++ split; [|intro Has; exact (False_rect _ (Has Objects))].
+              eapply register_roots; [exact Ready|exact LaneRoots|intros; discriminate| | |]; unfold t,released; destruct (pop >? 0),r; reflexivity.
       * destruct Write as (e & At & Good & Cell & Write). unfold slot_store,with_slot. rewrite At.
         assert (Ok : slot_ok rc parent (extracted DoubleLane g t) e) by (pose proof (GoodAt parent e h Good) as G; destruct G; constructor; assumption).
         pose proof (FrameAt parent h Frame) as Before.
@@ -163,9 +172,9 @@ Proof.
             unfold word,t,v,released in Homes,F |- *. destruct (pop >? 0); constructor; assumption.
           - unfold t,v,released. destruct (pop >? 0); reflexivity.
           - pose proof (private_slot _ _ _ _ word Good Frame) as Local. unfold t,v,released in Local |- *. destruct (pop >? 0); exact Local. }
-        split; [now exists parent|]. eapply empty_scalar_roots with (z:=word);
-          [exact Objects|exact Ready|exact Control'|exact Empty|exact LaneRoots|exact Plan|exact Ctx|exact Current|exact Frame|exact Good|exact Cell|
-           | | | |exact Origins|exact Program|exact Member|now exists d]; unfold t,v,released; destruct (pop >? 0); reflexivity.
+        split; [now exists parent|]. eapply scalar_roots with (z:=word);
+          [intro Has; exact (False_rect _ (Has Objects))|exact Ready|exact Control'|exact Empty|exact LaneRoots|exact Plan|exact Ctx|exact Current|exact Frame|exact Good|exact Cell|
+           | | | |exact Origins|exact Program|exact Member|destruct H as (i & Slot & Place'); rewrite At in Slot; injection Slot as <-; exists d,(lane_class DoubleLane); auto]; unfold t,v,released; destruct (pop >? 0); reflexivity.
   - destruct dest as [[d|d]|[|] d|]; try contradiction.
     3: exact (LaneRoots d eq_refl).
     + refine (recover_roots w md c l call st m raw entry parent pl rc ls K ro arrays [] pop (fun n A B C => proj2 (Keep n A B C))
@@ -182,5 +191,5 @@ Proof.
       * intros n Class Other. rewrite Res. exact Other.
       * intro Active. split; [exact Active|]. eexists. split; [exact Read|exact (Root _ Ret)].
   - intro Has. exact (False_rect _ (Has Objects)).
-  - now apply SelectBank.resume.
 Qed.
+End CallerMode.

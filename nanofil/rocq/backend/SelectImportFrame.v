@@ -62,7 +62,7 @@ Theorem restored_frame w md os {rt} (a : addresses rt (output_lines os)) c l par
   SelectRuntime.word_at t (tls base) = limit base -> active_frame w md os a c parent next t.
 Proof.
   intros base lf f next State Map Back Plan Ctx Framed NZ Suspended Bytes BP Top Regs SP Links TLS Head Limit.
-  destruct State as [(p & r & P & R & Body) Area Slots [ls [Older Callers]] Old Cont Align _ Origin].
+  destruct State as [(p & r & P & R & Body) Paid Area Slots [ls [Older Callers]] Old Cont Align _ Origin].
   unfold f,lf in *. rewrite Plan in P. injection P as <-. rewrite Ctx in R. injection R as <-.
   destruct (pop_frame md base (lc_frame l) _ entry t parent rest pl rc before entry Suspended Bytes Plan Ctx Body BP Top Regs SP)
     as (_ & Homes & Frame).

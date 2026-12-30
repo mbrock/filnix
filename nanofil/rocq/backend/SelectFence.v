@@ -13,6 +13,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope nat_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition fence i := match i with
   | Fence | AsmFixed (FxLfence | FxSfence | FxPause) [] [] => true
   | _ => false end.
@@ -53,7 +56,7 @@ Proof.
 Qed.
 
 Theorem run_fence {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
-  force_pieces (module_code_allocated md) = Some os -> linked_family w md os a ge hs (result:=result) fam_fence.
+  force_pieces (module_code_allocated md) = Some os -> linked_family w md os a ge allow_locals hs (result:=result) fam_fence.
 Proof.
   intros Built Origins x c l pc u Ok Site Cut Machine Inv. unfold fam_fence in Ok.
   destruct (action x) as [| |ord eb off e| |] eqn:Act; try discriminate.
@@ -93,7 +96,7 @@ Proof.
        List.length (flat_map (reinst_lines (context x) (eb_label eb)) (flat_map chosen (pre ++ [g])))).
     { unfold start,emitted. rewrite Act,flat_map_app,Prefix,flat_map_app,length_app.
       cbn [flat_map]. rewrite Pick,app_nil_r. cbn [flat_map]. rewrite app_nil_r. lia. }
-    refine (run_position w md os a ge hs x c entry _ _ u (emitted x)
+    refine (run_position w md os a ge allow_locals hs x c entry _ _ u (emitted x)
       (after_let (fn x) locals cs (eb_label eb) rest (b_jump b) m fuel) Origins Site Inv Pos _ State ltac:(discriminate) _ _ _).
     + rewrite Lines. discriminate.
     + rewrite Lines. intros _ Active postcondition j Placed. cbn [fragment_with].
@@ -129,3 +132,4 @@ Example selected_fence : let file := [IFunc ir_fn{ "export" "barrier"() -> (RCla
   match force_pieces (module_code_allocated file) with Some _ => True | None => False end /\
   existsb fam_fence (items file) = true.
 Proof. vm_compute. repeat split. Qed.
+End CallerMode.

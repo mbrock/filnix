@@ -172,11 +172,12 @@ Theorem call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w m
   (List.length args <= 32)%nat -> packet_at c (home_lower w K m ro v) v 0 args xs ->
   retained_on w md c l v (small w K v m xs) ro arrays -> helper_prefix c v -> Runtime.freed_empty (m_regions m) ->
   (forall t more flags arr, let b := reg64_at t RAX in let next := SelectVariadicStep.promoted m xs b in
-    SelectRuntime.preserves w m next -> borrowed_storage w c helper v t -> thread_call 0 None v t -> reg64_at t RDX = b ->
+    (stable w -> forall p n, fst (local_space w) <= p -> SelectLocalSpace.room (p,snd (local_space w)) m n -> SelectLocalSpace.room (p,snd (local_space w)) next n) -> borrowed_storage w c helper v t -> thread_call 0 None v t -> reg64_at t RDX = b ->
     forallb snapshot_word xs = true -> (xs <> [] -> fresh m (SelectVariadicStep.packet_request xs) b) ->
     (xs <> [] -> b + req_extent (SelectVariadicStep.packet_request xs) <= 2^48) ->
     (xs = [] -> b = 0) -> (xs <> [] -> more (new_id m b) /\ flags (new_id m b) = true) ->
-    extends (fun d => K d /\ traced w K v (saved_origin v) m d) m ro more next flags ->
+    extends (small w K v m xs) m ro more next flags ->
+    (forall d e, object_region d (m_regions m) = Some (mkRegion d e Stack Live) -> more d -> small w K v m xs d) ->
     (forall cfg, lc_mem cfg = next -> retained_on w md c cfg t more flags arr) ->
     amd64_reaches a c (S pc) t -> exists cfg, lreachable ge lo l cfg /\ run (cut (S pc)) cfg (S pc) t) ->
   run false l pc v.
@@ -193,16 +194,16 @@ Proof.
     destruct (packet_words _ _ _ _ _ _ _ _ Thread Count Packet) as (Len & W & Cells).
     destruct (packet_cut w _ _ _ _ _ Cells) as [Roots Narrow]. rewrite <- Len in Size.
     set (J := small w K v m xs) in *.
-    assert (Sub : forall d, K d /\ traced w K v (saved_origin v) m d -> J d) by (intros d [I T]; split; [exact I|now left]).
-    assert (Space : SelectRuntime.preserves w m (SelectVariadicStep.promoted m xs (reg64_at t RAX))).
-    { intros _ Stable n _ Room. rewrite (surjective_pairing (local_space w)) in Room |- *.
-      exact (SelectBankGrow.promote_room w J m ro arrays v t xs _ _ n Stable (Z.le_refl _) eq_refl Room Empty Size W Narrow Roots History Heap (promote_ok _ _ H _ _ Valid Run)). }
+    assert (Space : stable w -> forall p n, fst (local_space w) <= p -> SelectLocalSpace.room (p,snd (local_space w)) m n ->
+      SelectLocalSpace.room (p,snd (local_space w)) (SelectVariadicStep.promoted m xs (reg64_at t RAX)) n).
+    { intros Stable p n Start Room.
+      exact (SelectBankGrow.promote_room w J m ro arrays v t xs _ _ n Stable Start eq_refl Room Empty Size W Narrow Roots History Heap (promote_ok _ _ H _ _ Valid Run)). }
     destruct (promote_packet w J m ro arrays v t xs Size W Narrow Roots History Heap (promote_ok _ _ H _ _ Valid Run))
       as (Call & Pair & Words & Fresh & End & Safe & Hist & array & Kept).
     pose proof (retain w md rt c l v t J ro arrays) as Keep.
     destruct xs as [|x xs].
     + destruct Kept as [Zero Same]. assert (Ext : extends J m ro J m ro) by (split; auto).
-      exact (Next t J ro arrays Space Storage Call Pair Words Fresh End (fun _ => Zero) ltac:(contradiction) (conj Sub (fun _ _ F _ => conj F eq_refl))
+      exact (Next t J ro arrays Space Storage Call Pair Words Fresh End (fun _ => Zero) ltac:(contradiction) Ext (fun _ _ _ X => X)
         (Keep _ _ _ _ R H State Prefix Valid Loan Run Storage Hist Ext (fun _ _ F => conj F (fun X => X)) Same) At).
     + set (b := reg64_at t RAX) in *. set (more := fun d => J d \/ d = new_id m b).
       set (flags := fun d => if oid_eqb d (new_id m b) then true else ro d). set (arr := fun d => if oid_eqb d (new_id m b) then array else arrays d).
@@ -210,10 +211,10 @@ Proof.
       { split; [intros; now left|]. intros d obj Found Protected.
         destruct (spared_region _ _ _ _ _ _ (Safe ltac:(discriminate)) Found Protected) as [At' Diff].
         unfold SelectVariadicStep.promoted,flags. rewrite snapshot_values_regions, Diff. auto. }
-      refine (Next t more flags arr Space Storage Call Pair Words Fresh End ltac:(discriminate) _ _
+      refine (Next t more flags arr Space Storage Call Pair Words Fresh End ltac:(discriminate) _ Ext _
         (Keep _ _ _ _ R H State Prefix Valid Loan Run Storage Hist Ext _ Kept) At).
       * intro. split; [now right|unfold flags; now rewrite oid_eqb_refl].
-      * split; [intros; apply (proj1 Ext),Sub; assumption|]. intros i obj At' [Kt|F]; apply (proj2 Ext _ _ At'); auto.
+      * intros d e F [Old|Eq]; [exact Old|]. subst d. now rewrite unused_id in F.
       * intros d e F. split.
         -- unfold SelectVariadicStep.promoted. rewrite snapshot_values_regions, (lookup_old _ _ _ _ _ F). reflexivity.
         -- intros [Old|Eq]; [exact Old|]. subst d. now rewrite unused_id in F.

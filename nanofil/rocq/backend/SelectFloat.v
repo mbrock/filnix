@@ -16,6 +16,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition choose_conversion p o := match o with
   | IntToFloat W Signed => Some (SignedInput true)
   | IntToFloat L Signed => Some (SignedInput false)
@@ -86,7 +89,7 @@ Theorem run_float {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs (result:=result) fam_float.
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_float.
 Proof.
   intros V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.
@@ -118,6 +121,8 @@ Qed.
 (** A single-precision result must overwrite the high bits left by
     a previous 64-bit value. We keep eight integers live so that the
     allocator puts one on the stack, then reuses its slot. *)
+End CallerMode.
+
 Module FloatExample.
 Import IRNotation.
 Definition program := [IFunc ir_fn{ "export" "reuse"() -> (RClass W) {

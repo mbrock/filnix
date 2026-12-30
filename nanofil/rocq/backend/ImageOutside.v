@@ -48,7 +48,7 @@ Definition listing_row (test : plan_item -> bool) :=
     force_pieces (Regs.module_code_allocated md) = Some os ->
     A = File md (output_lines os) (rt A) a (env A) (table A) ->
     policy_of mode = ImagePolicy.policy files locate units relocate w L i ->
-    row (OutsideStep:=E) w md os a (env A) mode (fun d => d = c) test.
+    row (OutsideStep:=E) w md os a (env A) false mode (fun d => d = c) test.
 
 Let other_row (g : plan_item -> bool) := listing_row (fun x => fam_outside md x && g x).
 
@@ -63,7 +63,7 @@ Lemma remainder :
     force_pieces (Regs.module_code_allocated md) = Some os ->
     A = File md (output_lines os) (rt A) a (env A) (table A) ->
     policy_of mode = ImagePolicy.policy files locate units relocate w L i ->
-    routes os -> row (OutsideStep:=E) w md os a (env A) mode (fun d => d = c) rest.
+    routes os -> row (OutsideStep:=E) w md os a (env A) false mode (fun d => d = c) rest.
 Proof.
   intros Good Linked Links Entry Ready Rows os a mode Built Listing Policy [Resolve Cover]
     x d l pc u -> Path Test Site.
@@ -89,8 +89,8 @@ Definition fixed_inputs s :=
     force_pieces (Regs.module_code_allocated md) = Some os ->
     A = File md (output_lines os) (rt A) a (env A) (table A) ->
     policy_of mode = ImagePolicy.policy files locate units relocate w L i ->
-    let task := row (OutsideStep:=E) w md os a (env A) mode (fun d => d = c) in
-    routes os /\ channel_on (OutsideStep:=E) w md os a (env A) mode (fun d => d = c) s /\
+    let task := row (OutsideStep:=E) w md os a (env A) false mode (fun d => d = c) in
+    routes os /\ channel_on (OutsideStep:=E) w md os a (env A) false mode (fun d => d = c) s /\
     (task (fam_outside md) -> task (fam_free md) -> Forall task (present_for md false false s)).
 End Caller.
 

@@ -15,6 +15,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Definition bit_lines suffix dst := [ins0 ("set" ++ suffix)%string [reg "al"];
   ins "movzb" "l" [reg "al"; reg (target_low dst)]].
 
@@ -86,7 +89,7 @@ Qed.
 Theorem run_predicate {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge hs (result:=result) fam_predicate.
+  linked_family w md os a ge allow_locals hs (result:=result) fam_predicate.
 Proof.
   intros V Plain Keep Built Typed. apply (run_let_homes w md os a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.
@@ -144,3 +147,4 @@ Example selected_predicate : validated predicate_example /\
   | Some _ => List.length (filter fam_predicate (items predicate_example)) = 2%nat
   | None => False end.
 Proof. vm_compute. now split. Qed.
+End CallerMode.

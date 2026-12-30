@@ -219,7 +219,7 @@ Proof.
     + exact (same_demands _ _ _ _ _ u v _ Bytes Mapped BP Live).
     + eapply waiting_intro; [exact (chain_bytes _ _ _ _ _ _ v Chain Bytes)|exact After|].
       eapply waiting_change; [exact Chain|exact (waiting_at _ _ _ _ _ _ _ _ _ Chain (here _ _ _ _ _ _ _ _ State) Parents Wait)|
-        reflexivity|unfold SelectRuntime.metadata_kept; intros; now rewrite Bytes,Mapped|intros; now rewrite Bytes].
+        reflexivity|apply same_rows|unfold SelectRuntime.metadata_kept; intros; now rewrite Bytes,Mapped|intros; now rewrite Bytes].
     + eapply retained_change; [exact Ready|exact Heap|exact Mapped|unfold private_change; intros; now rewrite Bytes,Mapped].
     + rewrite TLS. unfold v,arguments. destruct (al >=? sixteen); change (get_reg S64 RDI t = thread);
         unfold t; rewrite get_set_reg_same by easy; apply wrap_small,get_reg_range.

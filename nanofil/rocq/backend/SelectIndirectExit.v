@@ -50,17 +50,19 @@ Theorem restore w md os {rt} (a : addresses rt (output_lines os)) c l site b xs 
   suspended md base (lc_callers l) parent before ls rc entry entry -> stack entry + 8 + pop = stack before ->
   chain md base cs entry entry links -> retained_on w md c l entry K ro arrays ->
   (forall x, stack before <= x < stack base+8 -> ~ loan x) ->
+  SelectLibraryLocals.prior_frames w md c l parent before ls K ro ->
+  (forall i, saved_row (lc_callers l) i -> keeps_rows K (lc_mem l) m) ->
   valid_context w F inner -> returned_at F (rebind w D) inner k v site o m fast ->
   (forall d e, object_region d (m_regions (lc_mem l)) = Some (mkRegion d e Stack Live) ->
     object_region d (m_regions m) = Some (mkRegion d e Stack Live)) ->
   (forall h, active_frame w md os a c parent fresh (SelectRelease.released pop h v)) /\
   backed c v /\ chain md base (lc_callers l) parent v ls /\
-  exists K' ro' arrays', typed (projection md cs links base entry) w K' m ro' v /\
+  exists K' ro' arrays', waiting_all w md K' m ro' v (lc_callers l) ls /\ typed (projection md cs links base entry) w K' m ro' v /\
     retained_world w md c m v K' ro' arrays' /\ SelectMap.mapped_slots w base K' m v /\
     lock_state w (bytes v) (tls base) = released /\ SelectRuntime.preserves w (lc_mem l) m /\
     if fast then words_on w K' m ro' inner k v o else exists body, buffer_result w K' m ro' inner v (site_result site) body o.
 Proof.
-  intros base lf f inner links cs F pop loan D fresh Ready Plan Ctx Framed State Map Saved SP Chain Prior Away Context Return Stacks.
+  intros base lf f inner links cs F pop loan D fresh Ready Plan Ctx Framed State Map Saved SP Chain Prior Away (Prev & Waiting & Images) Local Context Return Stacks.
   destruct Return as (K' & ro' & arrays' & (_ & Stack & BP & Regs & Top) & Child & Words & Heap & Lock & Back & Limit & [[Shape Slots] More] & Held & Reserve).
   change (call_machine inner) with entry in Stack,BP,Regs,Top.
   change (outer F) with base in Limit,Shape,Slots. change (call_machine inner) with entry in Child.
@@ -70,7 +72,7 @@ Proof.
   pose proof (proj1 (proj2 Prefix)) as NZ.
   pose proof (older_holds w md c inner cs ls (frame_link rc parent) v K _ _ _ _ _ _
     loan Ready High (metadata_at _ _ _ _ _ _ _ _ Prior) (outside_at _ _ _ _ _ _ _ _ Prior) Prefix Held) as Old.
-  destruct Held as [Private Typed _ Survive].
+  destruct Held as [Private Typed _ Survive _ Hidden].
   assert (Scan : SelectMap.mapped_slots w base K' m v).
   { split.
     2: { split; [exact Slots|]. refine (SelectAuxDelivery.resume_arrays w base entry K (lc_mem l) v K' m _ TLS High Survive
@@ -105,7 +107,15 @@ Proof.
       destruct Frame as (BP0 & At & _). now rewrite At,BP0. }
   split; [exact Back|].
   split; [eapply chain_above; [exact Tail|intros; apply Bytes; lia]|].
-  exists K',ro',arrays'. split; [intros x cap Slot; exact (Typed x cap (or_intror (or_introl Slot)))|].
+  exists K',ro',arrays'. split.
+  { refine (SelectLibraryLocals.restore_older _ _ _ _ _ _ _ _ _ _ _ _ _ entry _
+      (SelectImportResult.resume_frame_at site lf (lf_store lf),mkPending (site_result site) None) (frame_link rc parent) Prev Waiting _ _ _ _ Local).
+    - intros x X. destruct (Images x X) as [A0 C], (metadata_intact _ _ _ _ _ _ _ Heap x X) as [E G].
+      exact (conj (eq_trans E (eq_sym A0)) (eq_trans G (eq_sym C))).
+    - intros x X. fold base in X. rewrite Bytes by lia. apply (proj1 (proj2 (proj2 (proj2 Saved)))). lia.
+    - intros x cap Slot. exact (Typed x cap (or_intror Slot)).
+    - intros d H. exact (Hidden d (or_intror H)). }
+  split; [intros x cap Slot; exact (Typed x cap (or_intror (or_introl Slot)))|].
   split; [|exact (conj Scan (conj Lock (conj Reserve Words)))].
   exists (mkLConfig lf (lc_callers l) m (lc_fuel l)). split; [reflexivity|].
   destruct Heap as [Hist Locks Caches Storage Data Apart Shadows Info].

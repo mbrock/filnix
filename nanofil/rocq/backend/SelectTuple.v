@@ -78,7 +78,7 @@ Lemma save_long c lf cs m fuel s rc pl st after out t d reg :
   out (pm_home pm d) = after (pm_home pm d) -> reg = RDX \/ reg = RCX ->
   exists v, moves a c lo next t (rstore_key rc (match reg with RDX => "rdx" | _ => "rcx" end) (KTmp d)) v /\
     active_frame w md os a c s (at_store after) v /\ get_reg S64 RCX v = get_reg S64 RCX t /\
-    mapped v = mapped t /\ local_bytes s t v /\ keeps_bounds rc s out t v.
+    mapped v = mapped t /\ local_bytes s t v /\ keeps_bounds rc s out t v /\ (forall i, i mod 8 = 0 -> (forall n k, In (n,k) (pm_temps pm) -> ~ occupies pm n k (HSlot i)) -> contents s v i = contents s t i).
 Proof.
   intros pm next at_store Ready Plan Ctx State (Wide & Class & _ & Home) Other Cell Final Which.
   destruct (here _ _ _ _ _ _ _ _ State) as (q & r & A & B & Body).
@@ -110,14 +110,17 @@ Proof.
           (slot_align _ _ _ _ Good) (slot_clear _ _ _ _ Good)).
         rewrite Cell,wrap_small by apply get_reg_range. reflexivity.
       * split; [reflexivity|]. split; [reflexivity|]. split; [exact (private_slot _ _ _ _ _ Good Frame)|].
-        intros i Al Away. apply spill_other; [|exact Al|exact (slot_align _ _ _ _ Good)].
-        intros ->. destruct Away as [Free|[k Eq]]; [exact (Free d At)|congruence].
+        split.
+        -- intros i Al Away. apply spill_other; [|exact Al|exact (slot_align _ _ _ _ Good)].
+          intros ->. destruct Away as [Free|[k Eq]]; [exact (Free d At)|congruence].
+        -- intros i Al Free. apply spill_other; [|exact Al|exact (slot_align _ _ _ _ Good)].
+           intro Eq. subst i. apply (Free d L Class). left. auto.
 Qed.
 
 Lemma save_both ge c lf cs m fuel s rc pl v t x y first out :
   let pm := lo_place lo (lf_fn lf) in let next := mkLConfig (with_store lf out) cs m fuel in
   let fresh := mkLConfig (with_store lf (refresh (lf_store lf) t)) cs m fuel in
-  local_objects (lf_fn lf) = [] -> program_ok md ge -> SelectRuntime.ready w md c -> SelectRuntime.origin_links w rt ->
+  SelectLocalState.live w md c next v -> program_ok md ge -> SelectRuntime.ready w md c -> SelectRuntime.origin_links w rt ->
   In (IFunc (lf_fn lf)) md -> frame_ready next -> SelectForwardWindow.vacant (lf_fn lf) (lf_at lf) ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl -> allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some rc ->
   active_frame w md os a c s fresh t -> backed c t -> SelectRetained.resident w md c next v ->
@@ -127,9 +130,9 @@ Lemma save_both ge c lf cs m fuel s rc pl v t x y first out :
   changes first out (pm_home pm y) -> out (pm_home pm y) = CWord (WInt (get_reg S64 RCX t)) ->
   forall g, exists mid u, moves a c lo next (tested g t) (rstore_key rc "rdx" (KTmp x)) mid /\
     get_reg S64 RCX mid = get_reg S64 RCX t /\ moves a c lo next mid (rstore_key rc "rcx" (KTmp y)) u /\
-    backed c u /\ (exists parent, active_frame w md os a c parent next u) /\ SelectRetained.resident w md c next u.
+    backed c u /\ (exists parent, active_frame w md os a c parent next u) /\ SelectRetained.resident w md c next u /\ SelectLocalState.live w md c next u.
 Proof.
-  intros pm next fresh Objects Program Ready Origins Member Control Empty Plan Ctx State Back Roots Bytes Map BP X Y Ne DX CX DY CY g.
+  intros pm next fresh Alive Program Ready Origins Member Control Empty Plan Ctx State Back Roots Bytes Map BP X Y Ne DX CX DY CY g.
   assert (Frame : forall st z, active_frame w md os a c s (mkLConfig (with_store lf st) cs m fuel) z -> frame rc s z).
   { intros st z Active. destruct (here _ _ _ _ _ _ _ _ Active) as (q & r & A & B & Body).
     cbn [lc_frame with_store lf_fn] in A,B. rewrite Plan in A. injection A as <-. rewrite Ctx in B. injection B as <-.
@@ -139,14 +142,20 @@ Proof.
     destruct (here _ _ _ _ _ _ _ _ State) as (q & r & A & B & Body). exists q,r. split; [exact A|]. split; [exact B|].
     eapply preserve_body; [|exact Body]. split; [reflexivity|]. split; [reflexivity|]. intros rr _ _. reflexivity. }
   destruct (save_long c lf cs m fuel s rc pl _ first out _ x RDX Ready Plan Ctx Flags X DX CX (DY _ Ne) (or_introl eq_refl))
-    as (mid & First & Active & Second & Map1 & Local1 & Kept1).
+    as (mid & First & Active & Second & Map1 & Local1 & Kept1 & Words1).
   change (get_reg S64 RCX mid = get_reg S64 RCX t) in Second. rewrite <- Second in CY.
   destruct (save_long c lf cs m fuel s rc pl first out out mid y RCX Ready Plan Ctx Active Y DY CY eq_refl (or_intror eq_refl))
-    as (u & Last & Done & _ & Map2 & Local2 & Kept2).
+    as (u & Last & Done & _ & Map2 & Local2 & Kept2 & Words2).
   exists mid,u. split; [exact First|]. split; [exact Second|]. split; [exact Last|].
   split; [unfold backed; rewrite Map2,Map1; exact Back|]. split; [now exists s|].
-  refine (empty_numeric_roots w md os a ge c next v s pl rc t u Objects Ready Control Empty Roots Plan Ctx Done (Frame _ _ State)
+  refine (numeric_roots w md os a ge c next v s pl rc t u Alive _ Ready Control Empty Roots Plan Ctx Done (Frame _ _ State)
     _ Bytes _ BP Origins Program Member _).
+  - intros i Safe Free Aux. unfold contents. rewrite <- Bytes.
+    change (read_at S64 (bytes t) (at_slot s i)) with (contents s (tested g t) i).
+    fold (contents s u i). assert (Eq : pm = allocated_placement (lf_fn lf) pl rc) by
+      (unfold pm,lo,layout_of; cbn [allocated_layout lo_place]; unfold function_placement; now rewrite Plan,Ctx).
+    change (forall n k, In (n,k) (pm_temps (allocated_placement (lf_fn lf) pl rc)) -> ~ occupies (allocated_placement (lf_fn lf) pl rc) n k (HSlot i)) in Free.
+    rewrite <- Eq in Free. rewrite (Words2 i (slot_align _ _ _ _ Safe) Free). exact (Words1 i (slot_align _ _ _ _ Safe) Free).
   - intros i Away. assert (Top : top_link s mid = top_link s t) by
       (rewrite (frame_top _ _ _ (Frame _ _ Active)),(frame_top _ _ _ (Frame _ _ State)); reflexivity).
     assert (Eq : top_link s t = top_link s v) by (unfold top_link; now rewrite Bytes).

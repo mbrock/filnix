@@ -59,13 +59,14 @@ Lemma packet_values w md c l v K ro arrays m xs b rc s u e R args raw g ys :
   variadic_func g = true -> (n <= length xs)%nat -> lc_mem l = promoted m xs b ->
   (xs <> [] -> fresh m (packet_request xs) b) -> (xs = [] -> b = 0) ->
   (xs <> [] -> K (Memory.new_id m b) /\ ro (Memory.new_id m b) = true) -> retained_on w md c l v K ro arrays ->
-  exists more arr zs, (forall d, K d -> more d) /\ retained_on w md c l v more ro arr /\
+  exists more arr zs, (forall d, K d -> more d) /\ (forall d e, object_region d (m_regions (lc_mem l)) = Some (mkRegion d e Stack Live) -> more d -> K d) /\
+    retained_on w md c l v more ro arr /\
     delivered (home_lower w more (lc_mem l) ro v) (fn_params body) (ys ++ [hidden m xs b]) (zs ++ [b;b]) /\
     Forall2 (fetch v b (lc_mem l) n) (params 0 ps) zs.
 Proof.
   intros ps n body Given Classes Var Enough Mem Fresh Empty Root Held.
   destruct (keep_prefix w md c l v ro m xs b Mem Fresh n K arrays Held Root Enough)
-    as (more & arr & Grow & State & Roots).
+    as (more & arr & Grow & Prior & State & Roots).
   assert (Words : forall i x, nth_error xs i = Some x -> snapshot_word x = true ->
     stored (lc_mem l) (b+8*Z.of_nat (0+i)) x).
   { intros i x At Word. rewrite Mem. destruct xs as [|y tail]; [destruct i; discriminate|].
@@ -79,7 +80,7 @@ Proof.
       intros i z At. rewrite Mem. apply (integer_shadow m xs b i z); [apply Fresh|exact At].
       intros ->. destruct i; discriminate. }
   destruct Prefix as (zs & Fixed & Fetch).
-  exists more,arr,zs. split; [exact Grow|]. split; [exact State|]. split; [|exact Fetch].
+  exists more,arr,zs. split; [exact Grow|]. split; [exact Prior|]. split; [exact State|]. split; [|exact Fetch].
   unfold body,private_body. cbn [fn_params]. unfold Abi.body_params. rewrite Var.
   destruct xs as [|x xs].
   - specialize (Empty eq_refl). subst b. apply append_pair; [exact Fixed|left; left; split; [constructor|now left]].

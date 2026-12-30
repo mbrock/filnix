@@ -57,6 +57,12 @@ Lemma recovered : active_frame shared md os caller call input next v.
 Proof.
   constructor.
   - exact active_after.
+  - intros (outer & block & g & d & args & _ & _ & Member & Has & _).
+    assert (Empty : forallb (fun item => match item with IFunc fn => SelectInvoke.no_local_objects fn | _ => true end) md = true)
+      by (vm_compute; reflexivity).
+    apply forallb_forall with (x:=IFunc g) in Empty; [|exact Member].
+    exfalso. apply Has. change (SelectInvoke.no_local_objects g = true) in Empty.
+    unfold SelectInvoke.no_local_objects in Empty. destruct (local_objects g); [reflexivity|discriminate Empty].
   - intros p r Lower Ctx. change (lower_function (module_symbols md) f = Some p) in Lower.
     rewrite lowered_at in Lower. injection Lower as <-. change (allocated_context (module_symbols md) f pl = Some r) in Ctx.
     rewrite allocated_at in Ctx. injection Ctx as <-. constructor.

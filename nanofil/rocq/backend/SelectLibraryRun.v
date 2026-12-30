@@ -22,6 +22,9 @@ Local Open Scope Z_scope.
 
 (** The caller has already saved the bits from the argument registers
     and the stack. A double now occupies one word, just like a long. *)
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Lemma buffered rc s u e R args xs zs :
   forallb (fun arg => match arg with Arg (W | L | P | Double) _ => true | _ => false end) args = true ->
   SelectMixed.mixed rc s u e R args xs zs -> packed rc s u e R (SelectLibrary.buffer_args args) xs zs.
@@ -63,7 +66,7 @@ Theorem library_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_co
     (a : addresses rt (output_lines os)) ge hs table c (LocalExit : SelectCall.local_exit result)
     s u pc f st locals label lead rest j cs m fuel pl rc d n tag args xs zs b obj addr :
   let code := output_lines os in let base := call_machine c in let lo := layout_of md in
-  let cut := cuts os md in let rel := rep os md (inv w md os a ge) in
+  let cut := cuts os md in let rel := rep os md (inv w md os a ge allow_locals) in
   let run := @segment OutsideStep FileCall.owned result rt code a hs ge lo cut rel c in
   let res := binding_of rc d in let call := mkCallSite label res n args rest j in
   let body := Call res (Global n) args :: rest in
@@ -76,11 +79,11 @@ Theorem library_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_co
   let moves := release pop ++ rfast_result rc Registers (channels_of d) in let last := (resume + List.length moves)%nat in
   let R := fun lw cap => forall K ro, active_demands w md c initial u K ro -> home_lower w K m ro u lw cap in
   honest w rt -> SelectLibrary.library_imports w md a ge table OutsideStep c -> unique_labels code = true ->
-  amd64_reaches a c pc u -> inv w md os a ge c initial pc u -> active_frame w md os a c s initial u ->
+  amd64_reaches a c pc u -> inv w md os a ge allow_locals c initial pc u -> active_frame w md os a c s initial u ->
   fuel < 0 -> Fuse.prepared_insts lead = [] -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> depth rc mod 16 = 0 -> (local_objects f = [] -> locals = []) ->
-  SelectLibraryLocals.library_step OutsideStep md ge l call xs -> home_of (lo_place lo f) rc d ->
+  SelectLibraryLocals.library_step allow_locals OutsideStep md ge l call xs -> home_of (lo_place lo f) rc d ->
   SelectMixed.mixed rc s u (view (lo_place lo f) st) R args xs zs ->
   (exists block, In block (fn_blocks f) /\ In (Call res (Global n) args) (b_insts block)) ->
   table n = Some b -> outside_name md n -> find_fn ge n = None -> external_target ge n = true -> is_free_name n = false ->
@@ -109,7 +112,7 @@ Proof.
   assert (Room : import_room args = true) by (unfold import_room,stack_slack; apply Z.leb_le; fold pop alloc; lia).
   refine (transmit_segment w md os a ge hs c LocalExit s u pc f st locals label lead rest j cs m fuel pl rc (General dest) n (SelectLibrarySpan.symbol_for n tag) args xs zs start
     Honest Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Mixed Label Len Here Inside (proj1 Tail) _).
-  intros ls entry K ro arrays links Route Reach Replay SizePC Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Locals Homes Active Packet Old New Slots Scan Lock Child Parents Linked All.
+  intros ls entry K ro arrays links Route Reach Replay SizePC Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Locals Homes Active Packet Old New Slots Scan Lock Child Parents Linked Frames All.
   fold pop in SP. fold base in Range. fold l cut rel run.
   destruct (chain_bounds _ _ _ _ _ _ Child) as (High & Limit & Thread).
   pose proof (limit_apart _ _ _ _ _ _ _ Ready (chain_nil md base base)) as Apart. fold base in Apart.
@@ -154,7 +157,7 @@ Proof.
       rewrite Zminus_mod,(Zminus_mod (stack entry) alloc),Aligned,Align. reflexivity. }
     destruct (SelectLibraryFrame.protect w md os a ge c l call b pl rc s u ls K ro arrays entry child alloc (address_of a after)
       _ xs R (lc_frame initial) Program Ready Honest Reach Replay Frame Back Member Plan Ctx Framed NZ Saved Old Slots Child Parents
-      Linked New Lock All eq_refl Locals Homes Bytes Map ltac:(fold base; lia) AlignedMid Cells Sent eq_refl ltac:(intros J Live lw cap Root; now apply Root) Active)
+      Linked New Lock Frames All eq_refl Locals Homes Bytes Map ltac:(fold base; lia) AlignedMid Cells Sent eq_refl ltac:(intros J Live lw cap Root; now apply Root) Active)
       as (Heap & Head & Chain & Away & Valid & OriginRow & Enter & thread & Reg).
     set (k := address_of a after).
     set (inner := SelectImport.invoke b xs m t k).
@@ -187,17 +190,16 @@ Proof.
     intros y BY MY BPY RegY Words Root.
     assert (Control : frame_ready l) by (split; [reflexivity|]; split; [exact Names|]; split; [exact Neg|intros; discriminate]).
     assert (Site : external_site ge (config_of lo l) call) by (split; [reflexivity|]; split; [reflexivity|]; split; [exact Find|now split]).
-    assert (CountLs : List.length cs = List.length ls).
-    { pose proof (Forall2_length All) as Eq. unfold waiting_calls,links in Eq. now injection Eq. }
-    destruct (resume_delivery (result:=result) w md os a ge c l call b xs o m' t entry s u pl rc ls K ro arrays (General dest) k resume
+    destruct (resume_delivery (allow_locals:=allow_locals) (result:=result) w md os a ge c l call b xs o m' t entry s u pl rc ls K ro arrays (General dest) k resume
       v' y (reserved child) K' ro' arrays' Program Ready Reach Replay Control Locals
-      ltac:(intro Has; destruct (Effects (or_introl Has)) as (_ & Sources & Effect & Test); exact (conj Sources (conj (Effect _ _ (proj1 Safe)) Test)))
+      Effects
       Site (SelectMixed.mixed_values _ _ _ _ _ _ _ _ _ Mixed)
       Safe Plan Ctx Framed NZ Home eq_refl Frame Back Saved (eq_trans SP Base) ltac:(change (0 <= pop <= stack_slack - 16); unfold stack_slack; lia)
-      Saves ThreadMid Head Chain CountLs Heap (linked_origins _ _ Honest) Away Valid BY MY (eq_trans BPY BP)
+      Saves ThreadMid Head Chain Frames Heap (linked_origins _ _ Honest) Away Valid BY MY (eq_trans BPY BP)
       ltac:(intros r In; rewrite RegY; [now apply Regs|destruct r; simpl in In |- *; intuition discriminate]) Top Parents' Words Root
       NewHeap Lock' Back' Limit' Slots' Held Reserve) as [SavedWords Done].
     refine (leave_thunk w md os a ge hs c s rc (General dest) pop resume l call exit y initial pc u Inv Spare Tail Cut Next End _).
       eapply conclude; [exact (return_to_caller a c ge lo l exit resume entry y ltac:(lia) ltac:(fold base; lia) SavedWords SizePC Address)|].
       intros dst last' z (-> & -> & ->). split; [reflexivity|]. split; [reflexivity|exact Done].
 Qed.
+End CallerMode.

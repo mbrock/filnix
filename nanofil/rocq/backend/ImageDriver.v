@@ -33,13 +33,13 @@ Context (E : OpenIR.effect) (w : SelectRuntime.world) (md : Syntax.module)
   (ge : genv) {rt : linkage} (os : list (list (list line))) (a : addresses rt (output_lines os))
   (mode : routing a) (c : function_call) (s : func -> bool).
 Let allowed := fun d => d = c.
-Let task := SelectFamilies.row (OutsideStep:=E) w md os a ge mode allowed.
+Let task := SelectFamilies.row (OutsideStep:=E) w md os a ge false mode allowed.
 
 Theorem start : validated md -> SelectScope.covered_on SelectFamilies.family md s ->
   force_pieces (Regs.module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   environment_of md rt ge -> SelectRuntime.honest w rt -> SelectRuntime.ready w md c -> s (call_function c) = true ->
   returns_outside a c -> services mode w md c ->
-  SelectFamilies.channel_on (OutsideStep:=E) w md os a ge mode allowed s -> Forall task (SelectFamilies.present_for md false false s) ->
+  SelectFamilies.channel_on (OutsideStep:=E) w md os a ge false mode allowed s -> Forall task (SelectFamilies.present_for md false false s) ->
   started E w md ge a (policy_of mode) c.
 Proof.
   intros Valid (Plain & Reads & Closed & All) Built Unique Env Honest Ready Admit Outside Sites Channel Rows.
@@ -56,9 +56,9 @@ Proof.
       (SelectTyped.typed_call w md Valid ge d fuel init first Base Ok Neg Start) l Reach). }
   destruct (SelectFamilies.simulation_on_for (OutsideStep:=E) w md os a ge false false Built Unique Typed Valid
     mode allowed s (fun _ d => d = c) (SelectFileExit.file_result E w ge) All Bound (fun _ _ _ _ _ h => h)
-    Plain Reads Env Honest Policy (SelectFamilies.complete_channel _ _ _ _ _ _ _ _ Bound Channel)
+    Plain Reads Env Honest Policy (SelectFamilies.complete_channel _ _ _ _ _ _ _ _ _ Bound Channel)
     (SelectFamilies.complete_for _ _ _ _ _ false false _ _ _ Bound Rows)) as [Seed Run].
-  exists (cuts os md), (rep os md (tracking E md ge allowed (SelectFamilies.settled_by w md os a ge (services mode w md)))).
+  exists (cuts os md), (rep os md (tracking E md ge allowed (SelectFamilies.settled_by w md os a ge false (services mode w md)))).
   split.
   - intros p At. destruct (Seed c p eq_refl (conj Outside Sites) At) as (fr & st & fuel & _ & _ & _ & Cut & State).
     rewrite Cut. eexists. split; [|apply SelectRun.leaf; exact State]. exact (proj2 (proj2 (proj2 State))).

@@ -16,6 +16,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Inductive output := SignedResult (half : bool) | UnsignedResult | Bits.
 Definition narrow kind p := match kind with
   | SignedResult half => half | UnsignedResult => true | Bits => short p end.
@@ -142,7 +145,7 @@ Theorem run_truncate {result : FileCall.exit_contract} {OutsideStep : OpenIR.eff
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs (result:=result) fam_truncate.
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_truncate.
 Proof.
   intros V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.
@@ -173,6 +176,8 @@ Proof.
       apply trunc_range.
     + exact (trunc_step ge f _ locals b (locs ++ rest) j m d kind p arg _ Value).
 Qed.
+
+End CallerMode.
 
 Module TruncateExample.
 Import IRNotation.

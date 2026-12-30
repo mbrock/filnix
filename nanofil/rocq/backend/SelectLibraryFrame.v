@@ -28,7 +28,7 @@ Theorem protect w md os {rt} (a : addresses rt (output_lines os)) ge c l site b 
   retained_on w md c l u K ro arrays -> SelectMap.mapped_slots w base K m u ->
   chain md base cs entry entry nodes -> Forall2 (SelectSuspended.caller md rt entry) cs nodes ->
   callers_linked w base entry entry -> retained_on w md c l entry K ro arrays ->
-  lock_state w (bytes entry) (tls base) = released -> Forall2 (waiting w md K m ro entry) cs nodes ->
+  lock_state w (bytes entry) (tls base) = released -> SelectLibraryLocals.prior_frames w md c l s u ls K ro -> Forall2 (waiting w md K m ro entry) cs nodes ->
   call_at l site -> SelectLocalState.live w md c l u -> local_roots w md c l u K ro ->
   (forall x, stack u <= x -> bytes entry x = bytes u x) -> mapped entry = mapped u ->
   limit base - stack_slack + 8 <= stack child <= stack entry - 32 -> stack child mod 16 = 8 ->
@@ -43,7 +43,7 @@ Theorem protect w md os {rt} (a : addresses rt (output_lines os)) ge c l site b 
   exists thread, registered_generic w thread inner F D.
 Proof.
   intros base f m inner cs nodes F D Program Ready Honest Reach Replay Frame Back Member Plan Ctx Framed NZ Saved
-    Old Slots Chain Parents Linked Heap Lock All Site Locals Homes Above Map Range Align Count
+    Old Slots Chain Parents Linked Heap Lock Frames All Site Locals Homes Above Map Range Align Count
     (SP & PC & Saves & Map' & Same & BX & TLS & Size & Packet) Initial From Active.
   pose proof Program as (V & Plain & Reads & Env).
   destruct (SelectPromotionStart.start w md os rt a c l s u entry child _ _ ls rc K ro arrays V Ready Honest Back Member
@@ -60,13 +60,13 @@ Proof.
     exact (proj2 (proj2 Space x Loan) ltac:(lia)). }
   assert (Meta : metadata_kept w entry child) by (eapply private_metadata; [exact Ready|]; intros x X;
     split; [apply Same; [tauto|fold base in X; lia]|now rewrite Map']).
-  pose proof (waiting_change _ _ _ _ _ _ _ _ _ _ child m Chain All eq_refl Meta ltac:(intros; apply Stack; lia)) as Wait.
+  pose proof (waiting_temps_change _ _ _ _ _ _ _ _ _ _ child m Chain All eq_refl Meta ltac:(intros; apply Stack; lia)) as Wait.
   assert (Eq : top child = top entry) by (change (top_link child child = top_link entry entry);
     unfold top_link at 1; now rewrite TLS).
   pose proof (metadata_at _ _ _ _ _ _ _ _ New) as Images.
   pose proof Saved as (_ & _ & [_ Level] & _).
   destruct (SelectLibraryLocals.save_locals w md os rt a c l site s u entry child ls pl rc K ro
-    Frame Site Locals Homes Plan Ctx Framed Level
+    Frame (fun _ => conj Site (conj Locals Homes)) Frames Plan Ctx Framed Level
     ltac:(intros x X; destruct (Images x X) as [A B], (metadata_at _ _ _ _ _ _ _ _ Old x X) as [C E]; now rewrite A,B,C,E)
     ltac:(intros x X; fold base in X; rewrite Stack by lia; apply Above; lia)) as [Arrays Rows].
   pose proof (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ New)) as Older.

@@ -17,6 +17,9 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Inductive math := Plus | Calc (t : calculation).
 Definition operator t := match t with Plus => Add | Calc q => operation q end.
 Definition arguments t (x y : value) := match t with Calc Opposite => [x] | _ => [x;y] end.
@@ -217,7 +220,7 @@ Lemma run_arithmetic {result : FileCall.exit_contract} {OutsideStep : OpenIR.eff
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs (result:=result) (let_family (spill_ok check)).
+  linked_family w md outputs a ge allow_locals hs (result:=result) (let_family (spill_ok check)).
 Proof.
   intros Form Run V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.
@@ -249,11 +252,13 @@ Theorem run_spill {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge hs (result:=result) fam_spill.
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_spill.
 Proof.
   apply (run_arithmetic w md outputs a ge hs direct (fun rc half t x y dst _ q =>
     spill_form _ rc half t x y dst q) (spill_trace a)).
 Qed.
+
+End CallerMode.
 
 Module SpillExample.
 Import IRNotation.

@@ -19,6 +19,9 @@ From Backend Require SelectLocalHeapWrite SelectLocalKeep LocatedCuts LocatedFra
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Section File.
 Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
@@ -29,7 +32,7 @@ Theorem pointer_load_run {result : FileCall.exit_contract} (Failure : FileCall.a
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
   (forall x, In x (items md) -> exists loc, symbol_address rt (origin_label (cx_name (rc_cx (context x))) "c"%string) = Some loc /\
-    0 <= loc < size_modulus S64) -> run_family w md os a ge hs (result:=result) fam_pointer_load.
+    0 <= loc < size_modulus S64) -> run_family w md os a ge allow_locals hs (result:=result) fam_pointer_load.
 Proof.
   intros Honest Valid Built Labels Typed Origins x c l pc u Ok Site Cut Machine Inv.
   destruct (pointer_site os md x Built Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
@@ -163,7 +166,7 @@ Proof.
     destruct Cases as [->|[-> Check]].
     2: {
       set (firstLoad := cursor (fn x) st locals cs (b_label b) (lead ++ ins) (b_jump b) m fuel).
-      set (rel := rep os md (inv w md os a ge)).
+      set (rel := rep os md (inv w md os a ge allow_locals)).
       set (tail := flat_map (pointer_load_effect (rc_cx (context x)) (b_label b) idx) [AtomicRead] ++ rflight_store (context x) d).
       assert (Earlier : reuse_at w md ge c cur side prior).
       { exact (conj Count (fun _ => conj Program (conj Ready (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip))))). }
@@ -220,7 +223,7 @@ Proof.
             { split; [exact Written|]. split; [exact Cap|]. split; [exact Away|].
               intros e' k Ne Al Read. rewrite <- (proj2 (proj2 Only)). exact (Same e' k Ne Al Read). }
             destruct (pair_frame w md os a c entry (fn x) st (after_poll st t) out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
-              t v K more ro arr dest _ _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready FrameT Plan Ctx LiveT Parents Lock State M Private Grow
+              t v K more ro arr dest _ _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready FrameT Plan Ctx LiveT Parents Lock State M Private Grow OldLive
               HeapT New Update (or_intror (conj (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ _ _ _ Active Locals
                 ltac:(discriminate) Plan Ctx ltac:(intros e' Safe _ _; apply KeepWords; destruct Safe; constructor; assumption)) Words)) Prior) as [Frame' Resident].
             replace (S (S (S (i+5)))) with (i+8)%nat by lia. rewrite Finish,End,Cut'. apply leaf. split; [now apply Site'|].
@@ -250,7 +253,7 @@ Proof.
                   intros e' Safe Away' _. rewrite (Words e' (slot_align _ _ _ _ Safe) ltac:(cbn [lf_fn] in Away'; rewrite <- Pm in Away'; exact Away')).
                   apply KeepWords. destruct Safe. constructor; assumption.
     }
-    refine (pointer_segment Failure os md x a hs ge (rep os md (inv w md os a ge)) w c entry st locals cs (b_label b)
+    refine (pointer_segment Failure os md x a hs ge (rep os md (inv w md os a ge allow_locals)) w c entry st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p baseAddr slotP delta amount cap (start os x)
       ptr q d dest idx K ro arrays side prior Built Labels X Frame Kind Plan Ctx Out Wide Dest DI (fun j => U _ _ j DI) Sep LD
       Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost
@@ -261,7 +264,7 @@ Proof.
       Placed Interior _).
     intros out v more arr lw k next More State M Local Grow OldLive Kept New Update Words.
     destruct (pair_frame w md os a c entry (fn x) st st out locals cs (b_label b) (lead ++ ins) rest (b_jump b) m fuel
-      u v K more ro arr dest lw k _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Ready Active Plan Ctx Live Wait Free State M Local Grow
+      u v K more ro arr dest lw k _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Ready Active Plan Ctx Live Wait Free State M Local Grow OldLive
       ltac:(destruct Kept; now constructor) New Update (or_intror (conj
         (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ u _ _ Active Locals ltac:(discriminate) Plan Ctx ltac:(intros ? ? ? ?; reflexivity)) Words)) Prior) as [Frame' Resident].
     unfold load_effects in End. rewrite End, Cut'. apply leaf. split.
@@ -293,3 +296,4 @@ Proof.
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
 End File.
+End CallerMode.

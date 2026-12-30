@@ -44,7 +44,7 @@ Proof.
     rewrite Eq. intros p o Seen. destruct (Links p o Seen) as (A & B & Rest). rewrite Thread. intuition lia. }
   assert (Map' : backed c child) by (unfold backed; now rewrite Map).
   pose proof (retained_change _ _ _ _ _ _ _ _ _ Ready Heap Map Change) as Heap'.
-  pose proof (waiting_change _ _ _ _ _ _ _ _ _ _ child (lc_mem l) Chain Roots eq_refl Meta
+  pose proof (waiting_temps_change _ _ _ _ _ _ _ _ _ _ child (lc_mem l) Chain Roots eq_refl Meta
     ltac:(intros; apply Same; lia)) as All.
   refine (conj New (conj Head (conj Linked' (conj Map' (conj Heap' (conj _ (conj All _))))))).
   - exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ Heap) Change)) Free).

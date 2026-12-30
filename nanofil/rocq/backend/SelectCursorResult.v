@@ -17,13 +17,16 @@ Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
+Section CallerMode.
+Context {allow_locals : bool}.
+
 Section File.
 Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 Let run := segment FileCall.owned result a hs ge lo (cuts os md)
-  (rep os md (inv w md os a ge)).
+  (rep os md (inv w md os a ge allow_locals)).
 
 Lemma pair_cells pm st current d dest addr cap :
   In (d,P) (pm_temps pm) -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
@@ -121,3 +124,4 @@ Proof.
   - intros e Al Free. rewrite (Words e Al Free). unfold contents. now rewrite Bytes.
 Qed.
 End File.
+End CallerMode.
