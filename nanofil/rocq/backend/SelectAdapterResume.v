@@ -19,7 +19,7 @@ Proof.
   replace (bytes (restored c r v before extra h)) with (bytes (restored c r v before false h))
     by (destruct extra; reflexivity).
   unfold restored,extra_restored,pop,result_buffer,save_half,cc,cc_at. cbn [bytes set_reg set_bytes].
-  intro Away. unfold write_at. rewrite write_bytes_outside; [apply write_bytes_outside|];
+  intro Away. unfold staged. destruct (double_result r); unfold write_at; rewrite write_bytes_outside; [apply write_bytes_outside| |apply write_bytes_outside|];
     change (Z.of_nat (size_bytes S64)) with 8; change (offset true 0) with 384;
     change (offset false 0) with 128; lia.
 Qed.
@@ -106,14 +106,14 @@ Proof.
     pose proof (proj1 (proj2 Link)) as RangeDrop.
     intros p Range. unfold t. rewrite restored_bytes; [rewrite released_bytes; apply Same; lia|].
     intro In. exact (proj2 (proj2 (SelectRuntime.initial_cc _ _ _ Ready) p In) ltac:(fold outer; lia)).
-  - destruct extra; change (get_reg S64 RBP (released drop g v) = get_reg S64 RBP entry); now rewrite released_reg by easy.
+  - unfold t,restored,staged. destruct extra,(double_result r); change (get_reg S64 RBP (released drop g v) = get_reg S64 RBP entry); now rewrite released_reg by easy.
   - enough (top_link entry t = top_link entry entry) by (destruct extra; exact H).
     rewrite <- Top. apply read_at_agree.
     intros i I. cbn in I. unfold t. rewrite restored_bytes; [now rewrite released_bytes|]. unfold cc,cc_at. fold outer. lia.
   - intros reg CS. specialize (Regs reg CS).
     rewrite <- (released_reg drop g v S64 (home_register reg) ltac:(destruct reg; discriminate)) in Regs.
-    destruct extra,reg; try exact Regs; reflexivity.
-  - replace (get_reg S64 RBP t) with (get_reg S64 RBP (released drop g v)) by (destruct extra; reflexivity).
+    unfold t,restored,staged. destruct extra,reg,(double_result r); try exact Regs; reflexivity.
+  - replace (get_reg S64 RBP t) with (get_reg S64 RBP (released drop g v)) by (unfold t,restored,staged; destruct extra,(double_result r); reflexivity).
     rewrite released_reg by easy. rewrite BP.
     destruct Frame as (Base & Stack & _). destruct Suspended as (_ & _ & _ & _ & _ & _ & _ & Saved & _).
     assert (SameBP : get_reg S64 RBP entry = get_reg S64 RBP before) by (destruct extra; exact Saved).

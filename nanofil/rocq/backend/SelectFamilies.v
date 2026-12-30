@@ -1539,8 +1539,8 @@ Proof.
                TLS Frame eq_refl NZ) Scan)).
            - exact (proj2 (proj1 (SelectAuxRow.frame_arrays _ _ _ _ _ _ _ _ TLS Frame eq_refl NZ) Aux)). }
          destruct Cont as [Direct|Adapter].
-         2: { destruct Form as [Form|Wide].
-              2: { destruct Adapter as [Adapter|[Thunk|Promoted]].
+         2: { assert (Only : wide_exit x q = true -> fn_ret (fn x) = RClass Double).
+              { intro Wide. destruct Adapter as [Adapter|[Thunk|Promoted]].
                    2: { destruct Thunk as (inner & caller & d & resume & parent & before & ls' & entry' & mid & outgoing & alloc & pop & _ & _ & _ & _ & Return & _).
                         cbn [lc_frame lf_fn] in Return. unfold wide_exit in Wide. rewrite Return in Wide.
                         destruct d as [[dest|]|]; cbn [SelectResult.result_type SelectCall.destination_type] in Wide;
@@ -1551,7 +1551,10 @@ Proof.
                    2: destruct Promoted as (_ & inner & caller & d & resume & parent & before & ls' & _ & _ & _ & _ & _ & _ & _ & Window & _);
                       unfold promoted_window in Window.
                    all: destruct (Abi.generic_result _) in Window.
-                   1: destruct Window as (_ & _ & Window).
+                   1: { destruct Window as (_ & _ & res & done & retok & exc & finish & last & _ & _ & Kind & _).
+                        cbn [lc_frame lf_fn] in Kind. destruct Kind as [Ty|[Ty|[Ty|[Ty|[Ty|[]]]]]]; [ | | | |now symmetry];
+                          unfold wide_exit in Wide; rewrite <- Ty in Wide; destruct q; repeat match goal with
+                          | Wide : match ?t with _ => _ end = true |- _ => destruct t end; discriminate. }
                    all: destruct Window as (res & done & retok & exc & finish & last & _ & _ & Kind & _);
                    cbn [lc_frame lf_fn] in Kind; unfold wide_exit in Wide;
                    destruct Kind as [Ty|[Ty|[Ty|[Ty|[]]]]]; rewrite <- Ty in Wide;
@@ -1567,6 +1570,16 @@ Proof.
                 - left. exact (conj (Free Fixed) Adapter).
                 - right. now left.
                 - right. right. exact (conj (Locals EmptyG) Promoted). }
+              destruct Form as [Form|Wide].
+              2: { specialize (Only Wide).
+                   destruct (wide_jump _ _ _ _ _ J Wide) as [(half & src & Q & Ret & Sig & Input)|[(v & z & k & h & _ & _ & Sig & _)|(front & half & src & z & _ & _ & Sig & _)]]; try congruence.
+                   destruct half; [congruence|]. rewrite Ret in Skip,Path |- *.
+                   pose proof Path as (t & init & first & Neg & Start & Reach).
+                   destruct (scalar_at x base st locals _ (b_label b) [] (JRet src) m fuel u false Double src eq_refl X Input
+                     (fun n off _ => Slot n _ off) ltac:(intros nm ->; now left) State
+                     (Typed _ _ Ready (ex_intro _ t (ex_intro _ init (ex_intro _ first
+                       (conj Neg (conj Start (append_core _ _ _ _ _ Reach Skip)))))))) as [z Value].
+                   right. right. left. exists src,z. exact (conj Q (conj eq_refl (conj Only Value))). }
               destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|[(src & -> & Ret & RetType & Input)|(half & src & -> & Ret & RetType & Input)]].
               - left. split; [reflexivity|]. split; [exact Void|]. unfold exit_ok in Form. destruct (fn_ret (fn x)); discriminate || reflexivity.
               - rewrite Ret in Path,ReturnPath,Cells |- *.
@@ -1578,7 +1591,7 @@ Proof.
                 destruct (integer_at x base st locals _ (b_label b) [] (JRet src) m fuel u half src X Input Slot
                   ltac:(intros v ->; now left) State (Typed _ _ Ready (ex_intro _ t (ex_intro _ init (ex_intro _ first
                     (conj Neg (conj Start (append_core _ _ _ _ _ Reach Skip)))))))) as [z Value].
-                right. right. exists half,src,z. exact (conj eq_refl (conj eq_refl (conj RetType Value))). }
+                right. right. right. exists half,src,z. exact (conj eq_refl (conj eq_refl (conj RetType Value))). }
          destruct Direct as (inner & caller & d & resume & Eq & Borrow & Apart & Pending & Return & Saved & Fixed &
            parent & before & rest & Suspended & Framed & NZ & Back & Normal & EmptyLocals & Old).
          specialize (Free Fixed). subst locals.
@@ -3839,7 +3852,7 @@ Proof.
   assert (Common : exists ctx, allocated_context (Abi.module_symbols md) g pl = Some ctx /\ local_objects g = [] /\
     SelectFunctionGet.function_ok md n = true /\
     SelectDynamicForm.generic_inputs g = true /\
-    (match fn_ret g with RVoid | RClass (W | L | P) => true | _ => false end) = true /\
+    (match fn_ret g with RVoid | RClass (W | L | P | Double) => true | _ => false end) = true /\
     ((List.length (fn_params g) <= List.length args)%nat -> SelectDynamicForm.private_inputs md g pl ctx = true) /\
     (if tag =? sig then fn_name g = n /\ List.length (fn_params g) = List.length args /\
       SelectResult.compatible_result (fn_ret g) (SelectResult.result_type rc d) /\

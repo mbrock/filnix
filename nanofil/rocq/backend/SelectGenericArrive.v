@@ -35,7 +35,7 @@ Theorem arrive w md os {rt} (a : addresses rt (output_lines os)) ge c s u f st b
   local_objects f = [] -> call_home pm rc d -> prepared s u v base args -> lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
   function_check_res ge (mkPtr base (Fn n)) = Some ok -> map_option (arg_x ge (view pm st)) args = Some xs ->
   find_fn ge n = Some (Semantics.Defined g) -> fn_blocks g = first::bs -> variadic_func g = false ->
-  (List.length (fn_params g) <= List.length args)%nat -> In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] ->
+  (List.length (fn_params g) <= List.length args)%nat -> In (fn_ret g) [RVoid;RClass W;RClass L;RClass P;RClass Double] ->
   convert (fn_params g) args xs = Some ys ->
   List.length ys = List.length (fn_params g) ->
   SelectGenericRead.receipt (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro ->

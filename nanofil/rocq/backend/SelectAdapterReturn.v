@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64StaticUsesLines Amd64File Amd64AuditCompiler Located LocatedAllocation Gimso SelectRep
   SelectStack SelectCall SelectReturn SelectDriver SelectInv SelectFile SelectFragment SelectMoves
   SelectAdapterStep SelectAdapterExit SelectAdapterResume SelectAdapterFinish SelectThunkBack SelectThunkBind SelectThunkFinish.
-From Backend Require SelectResult SelectRetained SelectRuntime LocatedReplay SelectReleaseLocals.
+From Backend Require SelectResult SelectRetained SelectRuntime LocatedReplay SelectReleaseLocals SelectLaneReturn Amd64Xmm.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -46,6 +46,8 @@ Theorem nested_adapter (LocalExit : SelectCall.local_exit result) c s pc u f st 
    (exists src x lw cap, q = PReturnValue (RClass P) src Registers /\ j = JRet src /\ fn_ret f = RClass P /\
      pair_input rc s u src x lw /\ value_x ge (view (lo_place lo f) st) P src = Some (WPtr (mkPtr (wrap S64 x) cap)) /\
      SelectRuntime.home_lower w K m ro u lw cap) \/
+   (exists src x, q = PReturnValue (RClass Double) src Registers /\ j = JRet src /\ fn_ret f = RClass Double /\
+     input_word false rc s u (view (lo_place lo f) st) src x) \/
    exists (half : bool) src x, let k := if half then W else L in
      q = PReturnValue (RClass k) src Registers /\ j = JRet src /\ fn_ret f = RClass k /\
      input_word half rc s u (view (lo_place lo f) st) src x) ->
@@ -66,7 +68,8 @@ Proof.
     forall v x cap lw, body_value ge (view (lo_place lo f) st) f j x cap -> SelectRuntime.home_lower w K m ro u lw cap ->
     (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) ->
     mapped v = mapped u -> get_reg S64 RAX v = 0 ->
-    result_half false (clear_half (fn_ret f) false) v = x -> result_half true (clear_half (fn_ret f) true) v = lw ->
+    result_half false (clear_half (fn_ret f) false) (staged (fn_ret f) v) = x ->
+    result_half true (clear_half (fn_ret f) true) (staged (fn_ret f) v) = lw ->
     stack v = wrap S64 (stack s + 8) -> get_reg S64 RBP v = get_reg S64 RBP s -> top_link s v = top_link s s ->
     (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
     run skip c (cut resume) ret resume v).
@@ -91,6 +94,9 @@ Proof.
       exists inner,resume,(pending_names d). refine (conj Eq (conj Borrow (conj Bound (conj Address (conj _ _))))).
       + destruct d; [now left|right; eexists; reflexivity].
       + intros v x cap lw Value Root Bytes Same Clear Data Shadow SP BP Top Regs.
+        assert (NoLane : double_result (fn_ret f) = false) by
+          (rewrite TypeF; destruct d as [[n|]|n]; cbn [SelectResult.result_type destination_type]; try destruct (temp_is_w caller n); reflexivity).
+        unfold staged in Data,Shadow. rewrite NoLane in Data,Shadow.
         refine (thunk_back w md os a hs c ge (rep os md (inv_at w md os a ge (pending_names d))) ret lf _ cs s u links parent before ls caller entry mid outgoing alloc drop d f v last x lw
           Unique Ready Chain Link Window TypeF Last PC Apart Low ltac:(unfold backed; rewrite Same; exact Map) Bytes Clear Data Shadow SP BP Regs _ resume Address Bound).
         intros y Agree Pages FrameBP Stack Registers Zero Words.
@@ -118,7 +124,7 @@ Proof.
         Objects Home _ _ Framed NZ Back (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old m fuel) Low).
       + destruct Roots; constructor; assumption.
       + rewrite Pair. exists res,done,retok,exc,finish,last. cbn [save_size].
-        replace (stack s+pop+16+16) with (stack s+pop+32) by lia. exact (conj Res (conj Kind Tail)).
+        replace (stack s+pop+16+16) with (stack s+pop+32) by lia. refine (conj Res (conj _ Tail)). cbn in Kind |- *. tauto.
       + refine (conj Susp (conj Drop (conj _ (conj BX (conj _ (conj Save13 _)))))); cbn [save_size].
         * lia.
         * replace (stack s+pop+16+8) with (stack s+pop+24) by lia. exact SaveBX.
@@ -128,13 +134,19 @@ Proof.
   assert (Run : fragment result a inner ge lo
       (fun dst next v => dst = Some (Resume resume) /\ run skip c (cut resume) next resume v) lines pc l u).
   { unfold lines. destruct Input as [(-> & -> & TypeF)|[(src & x & lw & cap & -> & -> & TypeF & Pair & Value & Root)|
-      (half & src & x & -> & -> & TypeF & Word)]].
+      [(src & x & -> & -> & TypeF & Word)|(half & src & x & -> & -> & TypeF & Word)]]].
     - eapply numeric_exit; [exact Frame|exact Area|exact Bound|exact Address|].
       intros v Same Bytes Clear D C _ SP BP Top Regs. exists ret. split; [exact Skip|]. split; [reflexivity|].
       refine (Done v 0 CNone 0 _ Null Bytes Same Clear _ _ SP BP Top Regs); unfold body_value; rewrite TypeF; auto.
     - refine (SelectResult.numeric_pair a inner ge lo pc resume rc b src u x lw l ret _ Skip Frame Area Pair Bound Address _).
       intros v Same Bytes Clear D C SP BP Top Regs. exists ret. split; [apply rt_refl|]. split; [reflexivity|].
       refine (Done v (wrap S64 x) cap lw _ Root Bytes Same Clear _ _ SP BP Top Regs); unfold body_value; rewrite TypeF; eassumption.
+    - refine (SelectLaneReturn.return_lane a inner ge lo pc resume f st locals b src l lf _ cs m fuel rc u x Amd64Xmm.DoubleLane _ Skip Frame Area Word Bound Address _).
+      intros v Bytes Same Clear Value SP BP Top Regs. exists ret. split; [apply rt_refl|]. split; [reflexivity|].
+      refine (Done v (wrap S64 (xmm_bits v XMM0)) CNone 0 _ Null Bytes Same Clear _ _ SP BP Top Regs);
+        unfold body_value; rewrite TypeF; try reflexivity; try exact (conj Value eq_refl).
+      change (get_reg S64 RDX (set_reg S64 RDX (wrap S64 (xmm_bits v XMM0)) v) = wrap S64 (xmm_bits v XMM0)).
+      rewrite get_set_reg_same by easy. apply wrap_wrap.
     - refine (return_scalar a inner ge lo pc resume f st locals b src l lf _ cs m fuel rc u x half _ Skip Frame Area Word Bound Address _).
       intros v (Bytes & Same & Clear & Value & SP & BP & Top & Regs). exists ret. split; [apply rt_refl|]. split; [reflexivity|].
       refine (Done v (get_reg S64 RDX v) CNone 0 _ Null Bytes Same Clear _ _ SP BP Top Regs);

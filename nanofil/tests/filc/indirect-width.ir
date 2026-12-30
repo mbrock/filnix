@@ -29,3 +29,15 @@ func(wide_result, export, l, [param(l,tmp(x))], [
         call(result(tmp(y),l), global(send_long), [arg(p,tmp(f)),arg(l,tmp(x))])], ret(tmp(y)))
 ]).
 run(wide_result, [4294967303]).
+
+% The return classes force the adapter path. Both doubles have the
+% same low bits, so copying only half of XMM0 returns 37 twice.
+func(as_double, local, d, [param(l,tmp(x))], [
+    block(s, [], [let(tmp(d), d, cast, [tmp(x)])], ret(tmp(d)))
+]).
+func(mismatched, export, l, [param(l,tmp(x))], [
+    block(s, [], [let(tmp(f), p, copy, [global(as_double)]),
+        call(result(tmp(y),l), global(send_long), [arg(p,tmp(f)),arg(l,tmp(x))])], ret(tmp(y)))
+]).
+run(mismatched, [4607182418800017445]).
+run(mismatched, [4611686018427387941]).

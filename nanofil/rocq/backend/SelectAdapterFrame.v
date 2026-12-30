@@ -70,7 +70,7 @@ Definition adapter_window md os {rt} (a : addresses rt (output_lines os)) lf cs 
   Forall (fun p => In (fst p) [W;L;P;Double]) (fn_params f) /\
   exists res done retok exc finish last,
     Abi.adapter_return (fn_ret f) = Some res /\ ar_return res = Registers /\
-    In (fn_ret f) [RVoid; RClass W; RClass L; RClass P] /\
+    In (fn_ret f) [RVoid; RClass W; RClass L; RClass P; RClass Double] /\
     (resume < List.length code)%nat /\ caller_pc s = address_of a resume /\
     (last < List.length code)%nat /\ read_at S64 (bytes s) (stack s+pop+16) = address_of a last /\
     let body := tl (generic_entry_call res pop done) ++ [ins "pop" "q" [reg "rbx"]; ins0 "ret" []] in

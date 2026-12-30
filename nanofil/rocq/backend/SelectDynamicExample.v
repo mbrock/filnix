@@ -37,6 +37,36 @@ Example matched_tag : validated Width.program /\ existsb (fam_dynamic Width.prog
   Width.accepts [Arg P (Const 0); Arg P (Const 1)] = false /\ Width.accepts [Arg P (Const 0)] = false.
 Proof. vm_compute. now repeat split. Qed.
 
+(** The caller reads a long. A word result takes the fast path because
+    both integer widths share a signature. A double takes the adapter
+    path, which must save all 64 bits from XMM0. *)
+Module Returns.
+Definition caller := ir_fn{ "export" "send"(P %"fn", L %"x") -> (RClass L) {
+  @"entry": %"q" : F = CheckFunction %"fn";
+    rawcall %"r" : L = %"q"(L %"x") => ret %"r"
+} }.
+Definition narrow := ir_fn{ "local" "narrow"(W %"x") -> (RClass W) {
+  @"entry": => ret %"x"
+} }.
+Definition bits := ir_fn{ "local" "bits"(L %"x") -> (RClass Double) {
+  @"entry": %"d" : Double = Cast %"x" => ret %"d"
+} }.
+Definition md := [IFunc caller; IFunc narrow; IFunc bits].
+Definition other k := ir_fn{ "local" "other"(L %"x") -> (RClass k) {
+  @"entry": %"value" : k = (IntToFloat L Signed) %"x" => ret %"value"
+} }.
+Definition accepts k := let code := [IFunc caller; IFunc (other k)] in existsb (fam_dynamic code) (items code).
+End Returns.
+
+Example selected : validated Returns.md /\
+  (match force_pieces (module_code_allocated Returns.md) with Some _ => True | None => False end) /\
+  existsb (fam_dynamic Returns.md) (items Returns.md) = true /\ forallb (family Returns.md) (items Returns.md) = true.
+Proof. vm_compute. now repeat split. Qed.
+
+Example result_classes : validated [IFunc Returns.caller; IFunc (Returns.other Single)] /\
+  Returns.accepts Double = true /\ Returns.accepts Single = false /\ Returns.accepts Extended = false.
+Proof. vm_compute. now repeat split. Qed.
+
 (** Lua calls its writer with four arguments. We must check every
     local target, including the two-argument function that writes a
     number. The proof does not predict which target the writer names. *)

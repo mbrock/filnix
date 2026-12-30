@@ -11,14 +11,14 @@ Import ListNotations.
 Local Open Scope Z_scope.
 
 Lemma conversion g res args xs ys : (List.length (fn_params g) <= List.length args)%nat ->
-  In (fn_ret g) [RVoid; RClass W; RClass L; RClass P] -> convert (fn_params g) args xs = Some ys ->
+  In (fn_ret g) [RVoid; RClass W; RClass L; RClass P; RClass Double] -> convert (fn_params g) args xs = Some ys ->
   indirect_call_conv g res args xs = Some (Converted ys (pd_conv (converted_pending res (fn_ret g)))).
 Proof.
   intros Enough Ret Eq. unfold indirect_call_conv. cbv zeta. rewrite length_map.
   apply Nat.ltb_ge in Enough. rewrite Enough. unfold convert in Eq.
   change (map (fun a => match a with Arg k _ => k end) (firstn (length (fn_params g)) args)) with
     (map SelectPacket.arg_class (firstn (length (fn_params g)) args)).
-  rewrite Eq. destruct Ret as [<-|[<-|[<-|[<-|[]]]]]; reflexivity.
+  rewrite Eq. destruct Ret as [<-|[<-|[<-|[<-|[<-|[]]]]]]; reflexivity.
 Qed.
 
 Lemma suspend ge lo f st locals b rest j cs m fuel res q n base args g xs ys first bs init :
@@ -26,7 +26,7 @@ Lemma suspend ge lo f st locals b rest j cs m fuel res q n base args g xs ys fir
   let saved := mkLFrame f st locals None (Exec b rest j) in
   lookup q e = Some (WPtr (mkPtr base (Fn n))) -> function_check_res ge (mkPtr base (Fn n)) = Some ok ->
   map_option (arg_x ge e) args = Some xs -> find_fn ge n = Some (Semantics.Defined g) ->
-  (length (fn_params g) <= length args)%nat -> In (fn_ret g) [RVoid; RClass W; RClass L; RClass P] ->
+  (length (fn_params g) <= length args)%nat -> In (fn_ret g) [RVoid; RClass W; RClass L; RClass P; RClass Double] ->
   convert (fn_params g) args xs = Some ys -> length ys = length (fn_params g) ->
   fn_blocks g = first :: bs -> variadic_func g = false -> loaded (lo_place lo g) (bindings g ys) init ->
   lstep ge lo (mkLConfig (mkLFrame f st locals None (Exec b (RawCall res (Tmp q) args :: rest) j)) cs m fuel)

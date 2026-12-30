@@ -50,7 +50,7 @@ Theorem finish_adapter K ro arrays resume v x cap lw drop extra :
   local_objects (lf_fn lf) = [] -> call_home pm caller dest ->
   (let '(need,results) := Abi.generic_result (SelectResult.result_binding caller dest) in
    exists res done retok exc finish last,
-     Abi.adapter_return (fn_ret f) = Some res /\ In (fn_ret f) [RVoid; RClass W; RClass L; RClass P] /\
+     Abi.adapter_return (fn_ret f) = Some res /\ In (fn_ret f) [RVoid; RClass W; RClass L; RClass P; RClass Double] /\
      (last < List.length code)%nat /\ read_at S64 (bytes s) (stack s+drop+save_size extra+16) = address_of a last /\
      let body := tl (generic_entry_call res drop done) ++ extra_pops extra ++ [ins "pop" "q" [reg "rbx"]; ins0 "ret" []] in
      let tail := [ins "test" "b" [imm 1; reg "al"]; ins0 "jnz" [sym exc]] ++
@@ -66,7 +66,8 @@ Theorem finish_adapter K ro arrays resume v x cap lw drop extra :
   body_value ge (view (lo_place lo f) st) f j x cap -> SelectRuntime.home_lower w K m ro u lw cap ->
   (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) ->
   mapped v = mapped u -> get_reg S64 RAX v = 0 ->
-  result_half false (clear_half (fn_ret f) false) v = x -> result_half true (clear_half (fn_ret f) true) v = lw ->
+  result_half false (clear_half (fn_ret f) false) (staged (fn_ret f) v) = x ->
+  result_half true (clear_half (fn_ret f) true) (staged (fn_ret f) v) = lw ->
   stack v = wrap S64 (stack s + 8) -> get_reg S64 RBP v = get_reg S64 RBP s -> top_link s v = top_link s s ->
   (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
   run (cut resume) l resume v.
@@ -99,12 +100,12 @@ Proof.
   intros dst next t i _ (-> & -> & g & h & ->) Dst. change (i = last) in Dst. subst i.
   set (z := restored c (fn_ret f) (released drop g v) before extra h).
   pose proof (adapter_body w md c Ready lf pd cs s u links parent before ls caller Chain drop extra Link Frame Apart v SP Bytes Floor Regs pl (fn_ret f) g h Plan Ctx Body BP Top) as Fresh.
-  assert (Pages : mapped z = mapped u) by (destruct extra; change (mapped (released drop g v) = mapped u); now rewrite released_map).
+  assert (Pages : mapped z = mapped u) by (unfold z,restored,staged; destruct extra,(double_result (fn_ret f)); change (mapped (released drop g v) = mapped u); now rewrite released_map).
   assert (BackZ : backed c z) by (unfold backed; now rewrite Pages).
-  assert (Zero : get_reg S64 RAX z = 0) by (destruct extra; change (get_reg S64 RAX (released drop g v) = 0); now rewrite released_reg by easy).
-  assert (Word : forall sh, read_at S64 (bytes z) (tls outer + offset sh 0) = result_half sh (clear_half (fn_ret f) sh) v).
-  { intro sh. unfold z,outer. rewrite restored_word. unfold result_half. destruct (clear_half (fn_ret f) sh); [reflexivity|].
-    apply released_reg. now destruct sh. }
+  assert (Zero : get_reg S64 RAX z = 0) by (unfold z,restored,staged; destruct extra,(double_result (fn_ret f)); change (get_reg S64 RAX (released drop g v) = 0); now rewrite released_reg by easy).
+  assert (Word : forall sh, read_at S64 (bytes z) (tls outer + offset sh 0) = result_half sh (clear_half (fn_ret f) sh) (staged (fn_ret f) v)).
+  { intro sh. unfold z,outer. rewrite restored_word. unfold staged,released.
+    destruct (double_result (fn_ret f)),(drop >? 0),sh; reflexivity. }
   pose proof (body_frame _ _ _ _ _ Fresh) as Before.
   pose proof (proj1 Link) as Susp. pose proof Susp as (Tail & _ & _ & _ & _ & TLS & Head & _).
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & Thread).
@@ -123,7 +124,7 @@ Proof.
     - rewrite <- Limit. apply read_at_agree. intros i I. cbn in I. apply Agree; [lia|unfold cc,cc_at; lia].
     - exists pl,caller. exact (conj Plan (conj Ctx Fresh)). }
   pose proof (channel_member _ _ _ _ _ Exit) as Member.
-  assert (Size : forall sh, wrap S64 (result_half sh (clear_half (fn_ret f) sh) v) = result_half sh (clear_half (fn_ret f) sh) v).
+  assert (Size : forall sh, wrap S64 (result_half sh (clear_half (fn_ret f) sh) (staged (fn_ret f) v)) = result_half sh (clear_half (fn_ret f) sh) (staged (fn_ret f) v)).
   { intro sh. unfold result_half. destruct (clear_half (fn_ret f) sh); [reflexivity|apply wrap_small,get_reg_range]. }
   assert (LW : wrap S64 lw = lw) by (rewrite <- Shadow; apply Size).
   refine (copy_result a hs c ge cut (rep os md (inv w md os a ge)) result md l lf x lw cap

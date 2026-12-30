@@ -15,10 +15,10 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma return_lane {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c ge lo pc resume f st b src first
+Lemma return_lane {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c ge lo pc resume f st locals b src first
     lf pd cs m fuel rc u x p (post : option target -> lconfig -> machine -> Prop) :
   let s := call_machine c in let k := lane_class p in let pm := lo_place lo f in
-  let l := mkLConfig (mkLFrame f st [] None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel in
+  let l := mkLConfig (mkLFrame f st locals None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel in
   lreachable ge lo first l -> frame rc s u -> exit_area rc s u -> input_word (short p) rc s u (view pm st) src x ->
   (resume < List.length code)%nat -> caller_pc s = address_of a resume ->
   (forall v, (forall q, q < tls s + 16 \/ tls s + 24 <= q -> bytes v q = bytes u q) ->
@@ -164,7 +164,7 @@ Proof.
     split; [exact Start|eapply append_core; eassumption]. }
   assert (Run : fragment result a inner ge lo
       (fun dst next v => dst = Some (Resume resume) /\ rep os md (inv w md os a ge) c next resume v) lines pc l u).
-  { refine (return_lane a inner ge lo pc resume f st b src l lf pd cs m fuel rc u x p _ Skip Frame Area Word Bound Address _).
+  { refine (return_lane a inner ge lo pc resume f st [] b src l lf pd cs m fuel rc u x p _ Skip Frame Area Word Bound Address _).
     intros v Bytes Same Clear Value SP BP Top Regs. fold s in Bytes.
     set (pm := lo_place lo (lf_fn lf)). set (z := read_lane p XMM0 v).
     destruct (replace_cell (refresh (lf_store lf) v) (pm_home pm d) (CWord (WInt z))) as (out & Other & Cell).

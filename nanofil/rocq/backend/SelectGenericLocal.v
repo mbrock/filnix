@@ -107,7 +107,7 @@ Theorem local_call {result : FileCall.exit_contract} (LocalExit : SelectCall.loc
   SelectRuntime.fast_object w n = Some (tag,addr) -> SelectFunctionGet.function_ok md n = true ->
   find_direct n md = Some (Semantics.Defined g) -> Abi.public_object g = Some (FastAndGeneric tag need ws res) ->
   fn_blocks g = first::bs -> Forall (fun p => In (fst p) [W;L;P;Double]) (fn_params g) ->
-  In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] ->
+  In (fn_ret g) [RVoid;RClass W;RClass L;RClass P;RClass Double] ->
   (List.length args <= 32)%nat ->
   (((List.length args < List.length (fn_params g))%nat /\ 8 * Z.of_nat (List.length (fn_params g)) < 2147483648) \/
     ((List.length (fn_params g) <= 32)%nat /\ pop + 32 <= stack_slack)) ->

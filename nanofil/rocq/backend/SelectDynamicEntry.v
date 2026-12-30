@@ -17,9 +17,9 @@ Lemma body_target os md n g tag need ws res pl rc :
   Abi.public_object g = Some (FastAndGeneric tag need ws res) ->
   Abi.lower_function (Abi.module_symbols md) g = Some pl -> allocated_context (Abi.module_symbols md) g pl = Some rc ->
   SelectDynamicForm.generic_inputs g = true ->
-  (match fn_ret g with RVoid | RClass (W | L | P) => true | _ => false end) = true ->
+  (match fn_ret g with RVoid | RClass (W | L | P | Double) => true | _ => false end) = true ->
   Forall (fun p => In (fst p) [W;L;P;Double]) (fn_params g) /\
-  In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] /\
+  In (fn_ret g) [RVoid;RClass W;RClass L;RClass P;RClass Double] /\
   ((stack_words g <= 0)%Z -> forall i, ~ In (LocStack i) (inputs g)) /\
   exists i, let y := Item i g pl rc Entry in
     In y (items md) /\ listing os i g pl rc /\ label_pc (output_lines os) (impl_symbol tag (name_text n)) = Some (start os y) /\

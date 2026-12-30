@@ -1,6 +1,6 @@
 (** The adapter returns one word even when the body returns void.
-    It clears both halves of that word for void and clears the
-    [[lower]] for an integer. Only a pointer supplies both halves. *)
+    It clears both halves for void and clears the [[lower]] for an
+    integer or a double. Only a pointer supplies both halves. *)
 
 From Stdlib Require Import List String ZArith Relations Lia.
 From Nanofil Require Import Syntax Values Memory Semantics.
@@ -75,14 +75,28 @@ Qed.
 Definition clear_half (r : ret_type) (shadow : bool) :=
   match r with RVoid => true | RClass P => false | _ => shadow end.
 
-Lemma exit_lines r res done n : In r [RVoid; RClass W; RClass L; RClass P] ->
+(** A double arrives in XMM0. After the exception test, the adapter
+    moves all 64 bits to RDX and uses the same stores as for a long. *)
+Definition double_result r := match r with RClass Double => true | _ => false end.
+Definition staged r v := if double_result r then set_reg S64 RDX (wrap S64 (xmm_bits v XMM0)) v else v.
+Definition stage_lines r := if double_result r then from_xmm Double "xmm0" "d" else [].
+
+Lemma stage_result {result : FileCall.exit_contract} r v tail pc post :
+  (forall i, fragment result a c ge lo post tail i l (staged r v)) ->
+  fragment result a c ge lo post (stage_lines r ++ tail) pc l v.
+Proof.
+  unfold staged,stage_lines. destruct (double_result r); intro More; [|apply More].
+  eapply before_report; [exact (floating_word v Double eq_refl)|apply More].
+Qed.
+
+Lemma exit_lines r res done n : In r [RVoid; RClass W; RClass L; RClass P; RClass Double] ->
   Abi.adapter_return r = Some res ->
   tl (generic_entry_call res n done) = release n ++
-    [ins "test" "b" [imm 1;reg "al"]; ins0 "jnz" [sym done];
-     ins "mov" "q" [source_arg false (clear_half r false); mem (offset false 0) "rbx"];
+    [ins "test" "b" [imm 1;reg "al"]; ins0 "jnz" [sym done]] ++ stage_lines r ++
+    [ins "mov" "q" [source_arg false (clear_half r false); mem (offset false 0) "rbx"];
      ins "mov" "q" [source_arg true (clear_half r true); mem (offset true 0) "rbx"];
      ins "mov" "l" [imm 8;reg "edx"];label done].
-Proof. intros [<-|[<-|[<-|[<-|[]]]]] H; injection H as <-; reflexivity. Qed.
+Proof. intros [<-|[<-|[<-|[<-|[<-|[]]]]]] H; injection H as <-; reflexivity. Qed.
 
 Definition result_buffer r v := save_half s (save_half s v false (clear_half r false)) true (clear_half r true).
 
@@ -111,7 +125,7 @@ Definition extra_restored (extra : bool) before p v := if extra then
   pop R12 (p+8) (get_reg S64 R12 before) (pop R13 p (get_reg S64 R13 before) v) else v.
 
 Definition restored r v before extra h :=
-  let u := set_reg S64 RDX 8 (result_buffer r (tested h v)) in
+  let u := set_reg S64 RDX 8 (result_buffer r (staged r (tested h v))) in
   let p := stack v + save_size extra in
   set_reg S64 RSP (p + 16) (pop RBX p (get_reg S64 RBX before) (extra_restored extra before (stack v) u)).
 
@@ -120,7 +134,7 @@ Definition restored r v before extra h :=
     After copying the result it restores its registers in reverse order. *)
 Theorem exit_adapter {result : FileCall.exit_contract} r res done pc v before last drop extra :
   let start := stack v + drop in let p := start + save_size extra in
-  In r [RVoid; RClass W; RClass L; RClass P] -> Abi.adapter_return r = Some res ->
+  In r [RVoid; RClass W; RClass L; RClass P; RClass Double] -> Abi.adapter_return r = Some res ->
   inline_space c -> backed c v -> get_reg S64 RBX v = tls s -> get_reg S64 RAX v = 0 ->
   0 <= drop <= 496 -> limit s - stack_slack <= stack v -> p + 8 <= stack s ->
   (forall x, start <= x <= p+8 -> accessible S64 x v = true) -> extra_words extra before v start ->
@@ -136,22 +150,26 @@ Proof.
   assert (Pos : 0 <= save_size extra) by (destruct extra; cbn; lia).
   pose proof (get_reg_range S64 RSP s) as Max. pose proof (get_reg_range S64 RSP v) as Min.
   fold (stack s) in Max. fold (stack v) in Min.
-  rewrite (exit_lines r res done _ Kind Res), <- app_assoc. apply release_step; [unfold stack_slack; lia|].
+  rewrite (exit_lines r res done _ Kind Res), <- !app_assoc. apply release_step; [unfold stack_slack; lia|].
   intro g. set (w := released drop g v).
   assert (SP : stack w = start) by (unfold w; rewrite released_stack,wrap_small by lia; reflexivity).
   assert (Back' : backed c w) by (unfold backed,w; rewrite released_map; exact Back).
   assert (Base' : get_reg S64 RBX w = tls s) by (unfold w; rewrite released_reg by discriminate; exact Base).
   apply result_test; [apply clear_bit; unfold w; rewrite released_reg by discriminate; exact Clear|]. intro h.
-  set (t := tested h w). set (u := set_reg S64 RDX 8 (result_buffer r t)).
+  apply stage_result. intro ip.
+  set (t := staged r (tested h w)). set (u := set_reg S64 RDX 8 (result_buffer r t)).
+  assert (Bt : backed c t) by (unfold t,staged; destruct (double_result r); exact Back').
+  assert (Xt : get_reg S64 RBX t = tls s) by (unfold t,staged; destruct (double_result r); exact Base').
   assert (Read : forall x, start <= x <= p+8 -> read_at S64 (bytes u) x = read_at S64 (bytes v) x).
   { intros x Span. change (read_at S64 (bytes (result_buffer r t)) x = read_at S64 (bytes v) x).
-    rewrite buffer_stack by (try exact Space; try exact Back'; lia). unfold t,w,tested. now rewrite bytes_set_flags,released_bytes. }
-  assert (Maps : mapped u = mapped v) by (change (mapped w = mapped v); apply released_map).
-  eapply before_report; [apply save_result; [exact Space|exact Back'|exact Base']|].
-  eapply before_report; [apply save_result; [exact Space|exact Back'|exact Base']|].
+    rewrite buffer_stack by (try exact Space; try exact Bt; lia). unfold t,staged; destruct (double_result r);
+      change (read_at S64 (bytes w) x = read_at S64 (bytes v) x); unfold w; now rewrite released_bytes. }
+  assert (Maps : mapped u = mapped v) by (unfold u,t,staged; destruct (double_result r); exact (released_map drop g v)).
+  eapply before_report; [apply save_result; [exact Space|exact Bt|exact Xt]|].
+  eapply before_report; [apply save_result; [exact Space|exact Bt|exact Xt]|].
   eapply before_report with (v:=u); [apply small_constant; [unfold two32; lia|reflexivity]|].
   set (y := extra_restored extra before start u).
-  assert (Stack : stack u = start) by exact SP.
+  assert (Stack : stack u = start) by (unfold u,t,staged; destruct (double_result r); exact SP).
   assert (Next : stack y = p).
   { unfold y,p. destruct extra; [|cbn [extra_restored save_size]; lia].
     unfold extra_restored,pop,stack. rewrite get_set_reg_other,get_set_reg_same by easy.
@@ -189,11 +207,14 @@ Qed.
 
 Lemma restored_word r v before extra h shadow :
   read_at S64 (bytes (restored r v before extra h)) (tls s + offset shadow 0) =
-    result_half shadow (clear_half r shadow) v.
+    result_half shadow (clear_half r shadow) (staged r v).
 Proof.
   unfold restored,pop. cbn [bytes set_reg].
-  replace (bytes (extra_restored extra before (stack v) (set_reg S64 RDX 8 (result_buffer r (tested h v)))))
-    with (bytes (result_buffer r (tested h v))) by (destruct extra; reflexivity).
+  replace (bytes (extra_restored extra before (stack v) (set_reg S64 RDX 8 (result_buffer r (staged r (tested h v))))))
+    with (bytes (result_buffer r (staged r (tested h v)))) by (destruct extra; reflexivity).
+  replace (result_half shadow (clear_half r shadow) (staged r v)) with
+    (result_half shadow (clear_half r shadow) (staged r (tested h v))) by
+    (unfold staged; destruct (double_result r),shadow; reflexivity).
   unfold result_buffer,save_half. rewrite !bytes_set_bytes. destruct shadow.
   - rewrite read_write_at_same. unfold result_half. destruct (clear_half r true);
       [reflexivity|apply wrap_small,get_reg_range].

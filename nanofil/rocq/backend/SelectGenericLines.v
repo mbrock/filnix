@@ -26,7 +26,7 @@ Definition epilogue name res pop := tl (generic_entry_call res pop (name ++ ".do
 Lemma split_entry name f tag need ws res :
   let pop := stack_bytes (SelectHomes.stack_words f) in
   Abi.public_object f = Some (FastAndGeneric tag need ws res) ->
-  In (fn_ret f) [RVoid; RClass W; RClass L; RClass P] ->
+  In (fn_ret f) [RVoid; RClass W; RClass L; RClass P; RClass Double] ->
   variadic_func f = false /\ need = 8 * Z.of_nat (List.length (fn_params f)) /\
   ws = Abi.generic_params (map fst (fn_params f)) /\
   Abi.adapter_return (fn_ret f) = Some res /\ ar_return res = Plan.Registers /\
@@ -40,11 +40,11 @@ Proof.
   injection Obj as <- <- <- <-. split; [reflexivity|]. split; [now rewrite Zlength_correct,length_map|]. split; [reflexivity|].
   split; [reflexivity|].
   assert (Reg : ar_return r = Plan.Registers).
-  { destruct Result as [E|[E|[E|[E|[]]]]]; rewrite <- E in Return; injection Return as <-; reflexivity. }
+  { destruct Result as [E|[E|[E|[E|[E|[]]]]]]; rewrite <- E in Return; injection Return as <-; reflexivity. }
   split; [exact Reg|].
   assert (Call : generic_entry_call r pop (name ++ ".done")%string =
     indirect_line :: tl (generic_entry_call r pop (name ++ ".done")%string)).
-  { destruct Result as [E|[E|[E|[E|[]]]]]; rewrite <- E in Return; injection Return as <-; reflexivity. }
+  { destruct Result as [E|[E|[E|[E|[E|[]]]]]]; rewrite <- E in Return; injection Return as <-; reflexivity. }
   assert (Same : typed_locations (Abi.generic_params (map fst (fn_params f))) Plan.Registers =
     typed_locations (Abi.fast_params (fn_params f)) Plan.Registers).
   { unfold typed_locations. now rewrite (classes _ 0). }

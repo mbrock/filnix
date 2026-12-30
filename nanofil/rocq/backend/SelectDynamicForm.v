@@ -49,7 +49,7 @@ Definition local_path md sig args result item := match item with
       else match allocated_context sy g pl,local_objects g with
       | Some rc,[] => SelectFunctionGet.function_ok md n &&
         generic_inputs g &&
-        match fn_ret g with RVoid | RClass (W | L | P) => true | _ => false end &&
+        match fn_ret g with RVoid | RClass (W | L | P | Double) => true | _ => false end &&
         ((Nat.ltb (List.length args) (List.length (fn_params g)) &&
           (8 * Z.of_nat (List.length (fn_params g)) <? 2147483648)) ||
          (Nat.leb (List.length (fn_params g)) 32 &&
@@ -130,7 +130,7 @@ Lemma local_spec md sig args result n g :
     else exists rc, allocated_context (Abi.module_symbols md) g pl = Some rc /\ local_objects g = [] /\
       SelectFunctionGet.function_ok md n = true /\
       generic_inputs g = true /\
-      (match fn_ret g with RVoid | RClass (W | L | P) => true | _ => false end) = true /\
+      (match fn_ret g with RVoid | RClass (W | L | P | Double) => true | _ => false end) = true /\
       (((List.length args < List.length (fn_params g))%nat /\ 8 * Z.of_nat (List.length (fn_params g)) < 2147483648) \/
        ((List.length (fn_params g) <= 32)%nat /\
         Layout.stack_bytes (SelectHomes.stack_words g) + 32 + Z.max 0 (depth rc) <= stack_slack /\

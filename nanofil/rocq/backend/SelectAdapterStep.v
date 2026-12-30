@@ -13,7 +13,7 @@ Definition body_value ge e f j x cap :=
   match fn_ret f, j with
   | RVoid, JRetVoid => x = 0 /\ cap = CNone
   | RClass P, JRet src => value_x ge e P src = Some (WPtr (mkPtr x cap))
-  | RClass (W as k), JRet src | RClass (L as k), JRet src =>
+  | RClass (W as k), JRet src | RClass (L as k), JRet src | RClass (Double as k), JRet src =>
       value_x ge e k src = Some (WInt x) /\ cap = CNone
   | _, _ => False end.
 
@@ -44,8 +44,8 @@ Proof.
     cbn -[value_x view return_step converted_pending]; try rewrite Ret;
     cbn -[value_x view return_step converted_pending] in *; first [rewrite V|rewrite Value];
     intros [->|(d & k & -> & [<-|[<-|[<-|[]]]])]; try reflexivity.
-  change (Next (finish (put d (WInt (wrap S32 (wrap S32 x))) old)) = Next (finish (put d (WInt (wrap S32 x)) old))).
-  now rewrite wrap_wrap.
+  all: change (Next (finish (put d (WInt (wrap S32 (wrap S32 x))) old)) = Next (finish (put d (WInt (wrap S32 x)) old)));
+    now rewrite wrap_wrap.
 Qed.
 
 (** The located caller forgets the two scratch registers whether or

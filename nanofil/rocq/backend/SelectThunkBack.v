@@ -85,8 +85,9 @@ Proof.
   assert (Start : pc = first).
   { rewrite Address in Addr. eapply (address_injective a); eassumption. }
   subst pc.
+  assert (NoLane : double_result (fn_ret f) = false) by (destruct Kind as [<-|[<-|[<-|[<-|[]]]]]; reflexivity).
   pose proof (exit_adapter a c ge lo l (result:=result) (fn_ret f) res done first v mid last drop true
-    Kind Res Space Map (eq_trans (Regs HRbx ltac:(cbn; auto)) (eq_trans BX TLS)) Clear (proj1 Amount) ltac:(fold outer; lia)) as Run.
+    ltac:(cbn in Kind |- *; tauto) Res Space Map (eq_trans (Regs HRbx ltac:(cbn; auto)) (eq_trans BX TLS)) Clear (proj1 Amount) ltac:(fold outer; lia)) as Run.
   cbn [save_size extra_words extra_pops] in Run.
   specialize (Run ltac:(fold outer; lia) ltac:(intros; apply Pages; lia)
     ltac:(rewrite !Same by lia; replace (stack v + drop) with (stack s + drop + 8) by lia;
@@ -101,11 +102,11 @@ Proof.
     (rt_refl _ _ _) Body eq_refl ltac:(intros; apply Inside; lia) Run).
   intros dst next t i _ (-> & -> & g & h & ->) Dst. change (i = last) in Dst. subst i.
   set (z := restored c (fn_ret f) (released drop g v) mid true h).
-  assert (ZMap : mapped z = mapped v) by (change (mapped (released drop g v) = mapped v); apply released_map).
+  assert (ZMap : mapped z = mapped v) by (unfold z,restored,staged; rewrite NoLane; apply (released_map drop g v)).
   assert (ZBytes : forall p, ~ cc outer p -> bytes z p = bytes v p).
   { intros p Away. unfold z. rewrite restored_bytes by exact Away. now rewrite released_bytes. }
   assert (ZWord : forall sh, read_at S64 (bytes z) (tls outer + offset sh 0) = result_half sh (clear_half (fn_ret f) sh) v).
-  { intro sh. unfold z,outer. rewrite restored_word. unfold result_half. destruct (clear_half (fn_ret f) sh); [reflexivity|].
+  { intro sh. unfold z,outer. rewrite restored_word. unfold staged. rewrite NoLane. unfold result_half. destruct (clear_half (fn_ret f) sh); [reflexivity|].
     apply released_reg. now destruct sh. }
   rewrite TypeF in Res.
   refine (thunk_result a hs c ge lo cut rep l last z out retok exc exit caller d res srcs x low Res Offsets Unique Read Rest
@@ -116,7 +117,7 @@ Proof.
     { assert (ReadY : forall p, stack entry - 24 <= p <= stack entry -> read_at S64 (bytes y) p = read_at S64 (bytes s) p).
       { intros p P. rewrite YBytes, <- Same by lia. apply read_at_agree. intros i I. cbn in I. apply ZBytes.
         intro In. exact (proj2 (proj2 Space _ In) ltac:(fold outer; lia)). }
-      split; [rewrite YBP; change (get_reg S64 RBP (released drop g v) = stack entry - 8); rewrite released_reg by easy; congruence|].
+      split; [rewrite YBP; unfold z,restored,staged; rewrite NoLane; change (get_reg S64 RBP (released drop g v) = stack entry - 8); rewrite released_reg by easy; congruence|].
       split; [intros; unfold accessible; rewrite YMap,ZMap; apply Pages; lia|]. rewrite !ReadY by lia. auto. }
     unfold cut. rewrite End by (cbn [epilogue List.length]; lia).
     refine (placed_continuation FileCall.owned result a hs c ge lo cut rep _ _ l _ _ _ _ _
@@ -131,7 +132,7 @@ Proof.
     + intros r InR. unfold unwind,pop. destruct r; try solve [simpl in InR; intuition discriminate];
         cbn [home_register]; repeat rewrite get_set_reg_other by discriminate;
         try solve [rewrite get_set_reg_same by easy; apply wrap_small,get_reg_range];
-        rewrite YRegs by (cbn; auto); unfold z,restored,extra_restored,pop; repeat rewrite get_set_reg_other by discriminate;
+        rewrite YRegs by (cbn; auto); unfold z,restored,extra_restored,pop,staged; rewrite NoLane; repeat rewrite get_set_reg_other by discriminate;
         try solve [rewrite get_set_reg_same by easy; rewrite wrap_small by apply get_reg_range; apply Kept; cbn; auto].
       * change (get_reg S64 R14 (released drop g v) = get_reg S64 R14 entry). rewrite released_reg by easy.
         exact (eq_trans (Regs HR14 InR) (eq_trans (High R14 ltac:(cbn; auto)) (Kept R14 ltac:(cbn; auto)))).
@@ -141,7 +142,7 @@ Proof.
     + destruct d as [[n|]|n]; exact Value. }
   - unfold backed. rewrite ZMap. exact Map.
   - unfold z,restored,pop. rewrite get_set_reg_other,get_set_reg_same by easy. rewrite wrap_small by apply get_reg_range. exact (eq_trans Thread TLS).
-  - apply clear_bit. change (get_reg S64 RAX (released drop g v) = 0). now rewrite released_reg by easy.
+  - apply clear_bit. unfold z,restored,staged. rewrite NoLane. change (get_reg S64 RAX (released drop g v) = 0). now rewrite released_reg by easy.
   - reflexivity.
 Qed.
 End Back.

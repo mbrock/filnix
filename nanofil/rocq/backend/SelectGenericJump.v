@@ -70,7 +70,7 @@ Theorem jump {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w m
   SelectImport.dynamic_links w md a ge -> SelectImport.needs_dynamic md = true ->
   SelectRuntime.fast_object w n = Some (tag,entry) -> SelectFunctionGet.function_ok md n = true ->
   find_direct n md = Some (Semantics.Defined f) -> Abi.public_object f = Some (FastAndGeneric tag need ws res) ->
-  R 0 CNone -> Forall (fun p => In (fst p) [W;L;P;Double]) ps -> In (fn_ret f) [RVoid;RClass W;RClass L;RClass P] ->
+  R 0 CNone -> Forall (fun p => In (fst p) [W;L;P;Double]) ps -> In (fn_ret f) [RVoid;RClass W;RClass L;RClass P;RClass Double] ->
   (List.length args <= 32)%nat ->
   (((List.length args < List.length ps)%nat /\ 8 * Z.of_nat (List.length ps) < 2147483648) \/
     ((List.length ps <= 32)%nat /\ 0 <= pop /\ pop + 24 <= stack v /\ limit s - stack_slack <= stack v - pop - 24)) ->
