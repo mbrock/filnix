@@ -234,6 +234,7 @@ Definition thunk_term (t : thunk) : term :=
   TApp "thunk" [th_name t;
                 atom (match th_ref t with
                       | RefWeak => "weak" | RefLocal => "local" | RefStrong => "strong"
+                      | RefLocalWeak => "local_weak"
                       end);
                 sigref_term (th_sig t); TList (map word_term (th_words t));
                 TList (map cell_term (th_cells t)); TInt (th_args_size t);

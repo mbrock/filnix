@@ -669,6 +669,7 @@ item(_, data(Name, tls(Linkage), Align, Items)) --> !,
     thread_local_object(Name, Linkage, Align, Items).
 item(_, data(Name, init(Kind, Prio), _, [item(p, sym(F, 0))])) --> !,
     init_entry(Name, Kind, Prio, F).
+item(_, data(_, extern(variadic), _, [])) --> !.
 item(_, data(Name, extern(weak), _, [])) --> !,
     { abi_symbol(getter, Name, Getter) }, [weak(Getter)].
 item(_, data(Name, Linkage, Align, Items)) -->
@@ -2801,7 +2802,7 @@ thunk(thunk(F,Ref,Sig,Ts,Cells,ArgsSize,Result,Need)) -->
       saved_words(Ts,0,Saved),length(Ts,NW),Alloc is ((8+8*NW+15)//16)*16,
       field(function_object,generic_entry,rsi,GenericEntry) },
     [section(text),p2align(4)],
-    ( { Ref == local } -> [] ; [hidden(FI),weak(FI)] ),
+    ( { memberchk(Ref, [local,local_weak]) } -> [] ; [hidden(FI),weak(FI)] ),
     [type(FI,function),label(FI),
      ins(push,q,[reg(rbp)]),ins(mov,q,[reg(rsp),reg(rbp)]),
      ins(push,q,[reg(rbx)]),ins(push,q,[reg(r12)]),
@@ -2832,6 +2833,7 @@ thunk(thunk(F,Ref,Sig,Ts,Cells,ArgsSize,Result,Need)) -->
 % The callee's function object in %rax:%rcx. A weak declaration's
 % getter may be null, and then so is the object: the function check
 % fails, as clang's thunk does.
+thunk_getter(local_weak,Getter,G) --> thunk_getter(weak,Getter,G).
 thunk_getter(local,Getter,G) --> thunk_getter(strong,Getter,G).
 thunk_getter(strong,Getter,_) -->
     [ins(xor,l,[reg(esi),reg(esi)]),ins(call,none,[plt(Getter)]),

@@ -244,6 +244,7 @@ let linkage = function
   | LTls x -> app "LTls" [term x]
   | LInit (which, priority) -> app "LInit" [term which; term priority]
   | LExternWeak -> "LExternWeak"
+  | LExternVariadic -> "LExternVariadic"
   | LOther x -> app "LOther" [term x]
 
 let data_item = function

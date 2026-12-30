@@ -40,7 +40,7 @@ Lemma local_definition_sound it d :
 Proof.
   destruct it as [| |n lk al its|]; try discriminate.
   destruct n as [|name| |]; try discriminate.
-  destruct lk as [| | |t| | | |]; try discriminate.
+  destruct lk as [| | |t| | | | |]; try discriminate.
   - intro Same. injection Same as <-. reflexivity.
   - destruct t as [|kind| |]; try discriminate.
     cbn [local_definition].

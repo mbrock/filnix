@@ -70,13 +70,15 @@ Proof.
       destruct i; try discriminate. match type of Call with context [match ?v with Global _ => _ | _ => _ end] => destruct v end;
         try discriminate. apply term_eqb_eq in Call. subst. do 4 eexists. eauto.
     + repeat split; try assumption. intros lk al items Member.
-      assert (Weak : lk = LExternWeak).
+      assert (Weak : lk = LExternWeak \/ lk = LExternVariadic).
       { unfold Validate.data_named in Data. clear -Data Member. induction md as [|it md IH]; [contradiction|].
         destruct Member as [->|Tail].
-        - destruct lk; try reflexivity; cbn [Validate.first_data_linkage] in Data; rewrite term_eqb_refl in Data; discriminate.
+        - destruct lk; try (left; reflexivity); try (right; reflexivity);
+            cbn [Validate.first_data_linkage] in Data; rewrite term_eqb_refl in Data; discriminate.
         - apply IH; [|exact Tail]. destruct it as [| |x k a ds|]; try exact Data.
           destruct k; cbn [Validate.first_data_linkage] in Data; try exact Data;
             destruct (name_eqb x n); try discriminate; exact Data. }
+      destruct Weak as [Weak|Hint]; [exfalso|exact Hint].
       subst lk. unfold Gimso.validated,Validate.valid,Validate.valid_items in Valid. destruct (existsb _ _); [discriminate|].
       injection Valid as Valid. apply andb_true_iff in Valid as [_ All]. rewrite forallb_forall in All.
       specialize (All _ Member). cbn [Validate.valid_data] in All. unfold Validate.valid_data in All.

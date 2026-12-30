@@ -1733,13 +1733,13 @@ Fixpoint first_func_linkage (g : name) (md : module) : option term :=
 
 (** Given a symbol name g and a module md, [first_data_linkage] returns the
     linkage of the first global data definition named g in md, skipping
-    `extern(weak)` declarations because they do not define an object. *)
+    external declarations because they do not define an object. *)
 Fixpoint first_data_linkage (g : name) (md : module) : option linkage :=
   match md with
   | [] => None
   | IData n lk _ _ :: rest =>
       match lk with
-      | LExternWeak => first_data_linkage g rest
+      | LExternWeak | LExternVariadic => first_data_linkage g rest
       | _ => if name_eqb n g then Some lk else first_data_linkage g rest
       end
   | _ :: rest => first_data_linkage g rest
@@ -2267,7 +2267,7 @@ Definition data_linkage_ok (lk : linkage) (its : list data_item) : bool :=
   | LExport | LLocal | LWeak => true
   | LRo (TAtom ("export" | "local" | "weak")) => true
   | LTls (TAtom ("export" | "local")) => true
-  | LExternWeak => match its with [] => true | _ => false end
+  | LExternWeak | LExternVariadic => match its with [] => true | _ => false end
   | LInit k prio =>
       match k with TAtom ("ctor" | "dtor") => true | _ => false end
       && match prio with
@@ -2314,8 +2314,8 @@ Fixpoint pointer_items_aligned (off : Z) (its : list data_item) : bool :=
 Definition func_named (md : module) (n : name) : bool :=
   match first_func_linkage n md with Some _ => true | None => false end.
 
-(** Given a module md and a symbol name n, [data_named] returns `true` when
-    md defines a non-`extern(weak)` data object named n. *)
+(** Only a data definition supplies storage for the symbol. Neither
+    kind of external declaration counts as a definition. *)
 Definition data_named (md : module) (n : name) : bool :=
   match first_data_linkage n md with Some _ => true | None => false end.
 
@@ -2418,13 +2418,13 @@ Definition valid_alias (md : module) (n : name) (lk : term) (target : name) : bo
     all item checks into the top-level [valid] judgment. *)
 
 (** Given a module item it, [defined_name] returns the global symbol name
-    that it defines, or `None` for an `extern(weak)` declaration, which
+    that it defines, or `None` for an external declaration, which
     declares a symbol without defining it. *)
 Definition defined_name (it : item) : option name :=
   match it with
   | IFunc f => Some (fn_name f)
   | IOutside n _ => Some n
-  | IData _ LExternWeak _ _ => None
+  | IData _ (LExternWeak | LExternVariadic) _ _ => None
   | IData n _ _ _ => Some n
   | IAlias n _ _ => Some n
   end.

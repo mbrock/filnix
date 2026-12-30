@@ -70,9 +70,13 @@ objects([Spec|Specs], [O|Objects], Archive) :-
 % object(+Spec, -Object): OBJECT=FILE's items, its locals renamed.
 object(Spec, object(Obj, File, Items)) :-
     atomic_list_concat([Obj, File], '=', Spec),
-    read_file_to_terms(File, [module(Items0)], [encoding(utf8)]),
+    read_file_to_terms(File, [module(Raw)], [encoding(utf8)]),
+    % A thunk's binding affects only the object file that emits it.
+    exclude(variadic_hint, Raw, Items0),
     convlist(local_name, Items0, Locals),
     maplist(rename(Obj, Locals), Items0, Items).
+
+variadic_hint(data(_, extern(variadic), _, [])).
 
 check_ctors(true, _) :- !.
 check_ctors(false, object(Obj, _, Items0)) :-

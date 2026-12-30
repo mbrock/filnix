@@ -1302,7 +1302,7 @@ Definition local_fast md n g sig := local_value md n /\ find_direct n md = Some 
 Definition outside_name (md : Syntax.module) n :=
   (exists f b d args, In (IFunc f) md /\ In b (fn_blocks f) /\ In (Call d (Global n) args) (b_insts b)) /\
   find_direct n md = None /\ find_alias n md = None /\ getter_target (module_symbols md) n = GetExternal n /\
-  (forall lk align items, ~ In (IData n lk align items) md) /\ is_free_name n = false.
+  (forall lk align items, In (IData n lk align items) md -> lk = LExternVariadic) /\ is_free_name n = false.
 
 From Backend Require Import SelectLocalSpace.
 

@@ -30,6 +30,7 @@ Definition enc_linkage (lk : linkage) : term :=
   | LTls l => TApp "tls" [l]
   | LInit w p => TApp "init" [w; p]
   | LExternWeak => TApp "extern" [TAtom "weak"]
+  | LExternVariadic => TApp "extern" [TAtom "variadic"]
   | LOther t => t
   end.
 

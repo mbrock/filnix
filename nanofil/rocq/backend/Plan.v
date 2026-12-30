@@ -262,7 +262,7 @@ Inductive object : Type :=
     (* `generic_only(promote_incoming(Need, Words, Result))`: a variadic function *)
 
 (** How a thunk refers to its callee. *)
-Inductive thunk_ref : Type := RefWeak | RefLocal | RefStrong.
+Inductive thunk_ref : Type := RefWeak | RefLocal | RefStrong | RefLocalWeak.
 
 (** As `thunk(F, Ref, Sig, Words, Cells, ArgsSize, Result, Need)`:
     the weak thunk of a symbol and signature that the module calls

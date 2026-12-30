@@ -129,6 +129,13 @@ clause_texts(Cs, [T|Ts]) :-
 clause_term(T, X) :- read_term_from_chars(T, X, []).
 
 test(abi_products) :- abi_products.
+test(variadic_declarations) :-
+    c_tokens("int v(int, ...) __asm__(\"renamed\"); int fixed(int,int);
+              int unused(int,...); int here(int a,...) { return a; }
+              int f(void) { return v(1,2)+v(3,4)+fixed(1,2)+here(1,2); }", 'calls.c', Ts),
+    c_parse(Ts, C), c_module(C, M), valid_module(M), M = module(Items),
+    findall(N, member(data(N, extern(variadic), 1, []), Items), [here,renamed]),
+    \+ data_named(M, renamed), \+ weak_declared(M, renamed).
 test(local_storage_selection) :- local_selection.
 test(scalar_cache) :- scalar_cache.
 test(regs_checker) :- regs_checker.

@@ -446,6 +446,9 @@ Inductive linkage : Type :=
 | LRo (l : term) | LTls (l : term)
 | LInit (which prio : term) (* a constructor or destructor table entry rather than a data object *)
 | LExternWeak (* a weak declaration of a symbol defined elsewhere *)
+| LExternVariadic (** An empty [extern(variadic)] declaration keeps a directly called function's
+                     [[thunk]] in this file. It defines no object and says nothing about
+                     whether the getter can be null. The thunk still checks the signature. *)
 | LOther (t : term). (* an unrecognized linkage term that module validation rejects *)
 
 (** A [data_item] represents one piece of a global data object's static

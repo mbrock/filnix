@@ -1191,7 +1191,7 @@ Definition data_linkage_codes : list (term * Z) :=
    (TApp "ro" [TAtom "export"], 3); (TApp "ro" [TAtom "local"], 4); (TApp "ro" [TAtom "weak"], 5);
    (TApp "tls" [TAtom "export"], 6); (TApp "tls" [TAtom "local"], 7);
    (TApp "init" [TAtom "ctor"; TAtom "none"], 10); (TApp "init" [TAtom "dtor"; TAtom "none"], 11);
-   (TApp "extern" [TAtom "weak"], 12)].
+   (TApp "extern" [TAtom "weak"], 12); (TApp "extern" [TAtom "variadic"], 13)].
 
 (** The value of the term key t in the association list xs. *)
 Fixpoint tassoc (t : term) (xs : list (term * Z)) : option Z :=

@@ -80,7 +80,7 @@ Definition linkage_flags (lk : Syntax.linkage) : option (term * list object_flag
   | LExport => Some (TAtom "export", [])
   | LLocal => Some (TAtom "local", [])
   | LWeak => Some (TAtom "weak", [])
-  | LTls _ | LInit _ _ | LExternWeak | LOther _ => None
+  | LTls _ | LInit _ _ | LExternWeak | LExternVariadic | LOther _ => None
   end.
 
 (** As `memberchk(readonly, Flags)`. *)
@@ -449,6 +449,7 @@ Definition data_lines (n : name) (lk : Syntax.linkage) (align : Z) (items : list
   | LTls l, _ => thread_local_object n l align items
   | LInit kind prio, [Sym f 0] => init_entry n kind prio f
   | LExternWeak, [] => [Dir (DWeak (LSym (getter_symbol (name_text n))))]
+  | LExternVariadic, [] => []
   | _, _ => data_object n lk align items
   end.
 

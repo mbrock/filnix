@@ -125,7 +125,9 @@ c_module(Items00, module(Funcs), Attributes, Env) :-
     filc_directives(Items00, Directives),
     module_asm_symbols(Directives, Funcs3, Funcs4, Final),
     unprototyped_calls(Funcs4, Funcs5),
-    launder_module(Funcs5, Funcs),
+    launder_module(Funcs5, Funcs6),
+    variadic_declarations(Env, Final, Funcs6, Decls),
+    append(Funcs6, Decls, Funcs),
     env_defs(Env, Defs),
     findall(S-always_inline, ( gen_assoc(inline_attribute(S0), Defs, always_inline),
                                final_symbol(Final, S0, S),
@@ -135,6 +137,16 @@ c_module(Items00, module(Funcs), Attributes, Env) :-
                           memberchk(func(S, _, _, _, _), Funcs) ), Never0),
     sort(Never0, Never),
     append(Never, Always, Attributes).
+
+% A fixed function can also take the argument snapshot. Use the C
+% prototype and the final assembler name to identify variadic calls.
+variadic_declarations(e(Ords, _, _, _), Final, Items, Decls) :-
+    findall(S, ( gen_assoc(_, Ords, fn(func(_, _, variadic), S0, _)),
+                 final_symbol(Final, S0, S) ), Names),
+    findall(data(F, extern(variadic), 1, []),
+            ( member(func(_, _, _, _, Bs), Items), member(block(_, _, Is, _), Bs),
+              member(call(_, global(F), _), Is), memberchk(F, Names) ), Raw),
+    sort(Raw, Decls).
 
 /* unprototyped_calls(+Items0, -Items): a direct call made without a
    prototype in scope (callee unproto(S), from lower_node//3's call)

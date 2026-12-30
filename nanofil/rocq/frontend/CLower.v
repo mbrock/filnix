@@ -4559,6 +4559,23 @@ Definition weak_linkage (weak : list string) (items0 : list term) : list term :=
       app items1 decls
   end.
 
+(** A fixed prototype can also need the argument snapshot, for example
+    when it takes more than sixteen words. Use the C declaration to
+    distinguish those calls, and match the final assembler symbol. *)
+Definition variadic_declarations (env : c_type_env) (fin : nmap string) (items : list term) :=
+  let names := fold_left (fun acc p => match snd p with
+    | BFn (TFunc _ _ true) s _ => smap_add (final_symbol fin (TAtom s)) tt acc
+    | _ => acc end) (flat_map snd (CParse.ZMap.elements (sc_ords (te_scope env)))) smap_empty in
+  let calls := flat_map (fun it => match it with
+    | TApp "func" [_; _; _; _; TList bs] => flat_map (fun b => match b with
+      | TApp "block" [_; _; TList insts; _] => flat_map (fun i => match i with
+        | TApp "call" [_; TApp "global" [TAtom s]; _] =>
+            match smap_find s names with Some _ => [s] | None => [] end
+        | _ => [] end) insts
+      | _ => [] end) bs
+    | _ => [] end) items in
+  map (fun s => ir_data s (TApp "extern" [TAtom "variadic"]) 1 []) (sort_strings_unique calls).
+
 Definition is_variadic_func_term (f_t : term) : bool :=
   match f_t with
   | TApp fn [_; _; _; _; TList blks] =>
@@ -4829,7 +4846,8 @@ Definition c_module_opts (opts : c_lower_opts) (items00 : list c_item) : c_tr c_
                                           end in
                                         fold_left (fun a s => ins s a) raw [] in
                                       let never := map (fun s => (s, "noinline")) never_syms in
-                                      TOk (mkCModuleRes funcs (app never always) env2)
+                                      let decls := variadic_declarations env2 fin funcs in
+                                      TOk (mkCModuleRes (app funcs decls) (app never always) env2)
                                   end
                               end
                           end

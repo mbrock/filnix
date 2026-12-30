@@ -186,4 +186,10 @@ routing :-
                     thunk(wdecl,weak,1,[],[],0,
                          adapter_result(registers,void,8,packet([],[data(0),aux(0)])),0),
                     thunk(wdef,strong,1,[],[],0,
-                         adapter_result(registers,void,8,packet([],[data(0),aux(0)])),0)]).
+                         adapter_result(registers,void,8,packet([],[data(0),aux(0)])),0)]),
+    % Binding a thunk locally must preserve the weak getter's null check.
+    M = module(Items),
+    lower_thunks(module([data(ext,extern(variadic),1,[]),
+                         data(wdecl,extern(variadic),1,[])|Items]),
+                 [thunk(ext,local,134,_,_,_,_,_), _,
+                  thunk(wdecl,local_weak,1,_,_,_,_,_), thunk(wdef,strong,1,_,_,_,_,_)]).

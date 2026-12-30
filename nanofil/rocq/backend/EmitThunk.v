@@ -104,7 +104,7 @@ Definition thunk_getter_call (getter : string) : list line :=
 Definition thunk_getter (ref : thunk_ref) (getter g : string) : list line :=
   match ref with
   | RefLocal | RefStrong => thunk_getter_call getter
-  | RefWeak =>
+  | RefWeak | RefLocalWeak =>
       let null := (g ++ ".null")%string in
       let got := (g ++ ".got")%string in
       [ins "cmp" "q" [imm 0; gotpcrel getter]; ins0 "je" [sym null]]
@@ -319,7 +319,7 @@ Definition thunk_lines (t : thunk) : list line :=
   | Some srcs, Some _ =>
       [Dir (DSection SText); p2align4]
       ++ match th_ref t with
-         | RefLocal => []
+         | RefLocal | RefLocalWeak => []
          | _ => [Dir (DHidden (LSym fi)); Dir (DWeak (LSym fi))]
          end
       ++ [Dir (DType (LSym fi) (LSym "function")); label fi;

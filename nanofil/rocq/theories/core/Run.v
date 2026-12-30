@@ -41,7 +41,7 @@ Definition data_cap (lk : linkage) (base : Z) : option cap :=
   match lk with
   | LExport | LLocal | LWeak | LTls _ => Some (Obj (global_id base))
   | LRo _ | LInit _ _ => Some (Ro (global_id base))
-  | LExternWeak | LOther _ => None
+  | LExternWeak | LExternVariadic | LOther _ => None
   end.
 
 (** Given the running layout state and a top-level module [item],
@@ -57,7 +57,7 @@ Definition layout (st : option (Z * list (name * ptr) * list region)) (it : item
   let* s := st in
   let '(a0, globals, rs) := s in
   match it with
-  | IData _ LExternWeak _ [] => Some s
+  | IData _ (LExternWeak | LExternVariadic) _ [] => Some s
   | IData n lk al items =>
       let align := Z.max al 16 in
       let base := align_up a0 align in
@@ -126,7 +126,7 @@ Definition contents (globals : list (name * ptr)) (st : option mem) (it : item)
   : option mem :=
   let* m := st in
   match it with
-  | IData _ LExternWeak _ [] => Some m
+  | IData _ (LExternWeak | LExternVariadic) _ [] => Some m
   | IData n _ _ items =>
       let* p := lookup n globals in
       let* r := fold_left (item_contents globals) items (Some (ptr_addr p, m)) in

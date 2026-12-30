@@ -147,6 +147,7 @@ Proof.
   - destruct items as [|[| |s [| |]| |] [|i rest]]; try apply global_labels.
     apply init_labels.
   - unfold labels_obey. rewrite weak_no_labels. constructor.
+  - destruct items; constructor.
 Qed.
 
 Theorem alias_labels sy n lk target :

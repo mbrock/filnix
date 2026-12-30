@@ -16,10 +16,10 @@ Local Open Scope Z_scope.
 (** The compiler puts the generic label after the fast call's jump.
     No allocation separates that label from the first copy when all
     the arguments fit in the thread buffer. *)
-Lemma emitted sy n sig d args t :
+Lemma emitted sy md n sig d args t :
   let ks := map Validate.arg_class args in let label := (prefix_name n sig ++ ".generic")%string in
   generic_capable d args = true ->
-  Abi.lower_thunk sy (mkThunkCall n (SigNumber sig) (Abi.result_ret d) ks) = Some t ->
+  Abi.lower_thunk sy md (mkThunkCall n (SigNumber sig) (Abi.result_ret d) ks) = Some t ->
   exists res srcs before after, Abi.adapter_return (Abi.result_ret d) = Some res /\
     channel_offsets (ar_copies res) = Some srcs /\
     EmitThunk.thunk_lines t = before ++ [Layout.label label] ++ SelectNamedSend.lines args ++

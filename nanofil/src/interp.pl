@@ -1819,7 +1819,7 @@ plain_contents(_, func(_, _, _, _, _), Bytes, Bytes).
 % the next address from A0 aligned to 16 or, if stricter, its Align.
 % A weak declaration (extern(weak)) takes no space: its symbol stays
 % undefined, a null pointer (undefined_symbol/3).
-filc_layout(data(_, extern(weak), _, []), State, State) :- !.
+filc_layout(data(_, extern(_), _, []), State, State) :- !.
 filc_layout(data(Name, Linkage, Align0, Items), A0-Globals0-Rs0,
             A-Globals-[region(Base, End, global, live)|Rs0]) :-
     Align is max(Align0, 16),
@@ -1843,7 +1843,7 @@ data_cap(ro(_), Base, ro(Base)).
 data_cap(tls(_), Base, obj(Base)).      % one thread: one instance
 data_cap(init(_, _), Base, ro(Base)).   % a table entry, never run here
 
-filc_contents(_, data(_, extern(weak), _, []), State, State) :- !.
+filc_contents(_, data(_, extern(_), _, []), State, State) :- !.
 filc_contents(Globals, data(Name, _, _, Items), Bytes0-Aux0, Bytes-Aux) :-
     get_assoc(Name, Globals, ptr(Base, _)),
     foldl(filc_item_contents(Globals), Items, Base-Bytes0-Aux0, _-Bytes-Aux).

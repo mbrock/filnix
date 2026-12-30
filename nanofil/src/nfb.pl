@@ -76,7 +76,7 @@ nfb_code(func_linkage, L, C) :- nth0(C, [export, local, weak], L).
 nfb_code(data_linkage, L, C) :-
     nth0(C, [export, local, weak, ro(export), ro(local), ro(weak), tls(export),
              tls(local), init(ctor, priority), init(dtor, priority), init(ctor, none),
-             init(dtor, none), extern(weak)], L).
+             init(dtor, none), extern(weak), extern(variadic)], L).
 nfb_code(alias_linkage, export, 0). nfb_code(alias_linkage, weak, 2).
 
 narrow_code(T, C) :- nth0(I, [sw, uw, sh, uh, sb, ub], T), C is 16 + I.

@@ -180,7 +180,7 @@ integers, distinct, each outside the inline range and each used.
 | Kind | Means | Linkage | Extra |
 | --- | --- | --- | --- |
 | 0 | function defined here | `export`, `local`, `weak` | 0 |
-| 1 | data defined here | `export`, `local`, `ro(...)`, `tls(...)`, `weak`, `ro(weak)`, `init(...)`, `extern(weak)` | the priority of an `init` linkage, else 0 |
+| 1 | data or declaration | `export`, `local`, `ro(...)`, `tls(...)`, `weak`, `ro(weak)`, `init(...)`, `extern(weak)`, `extern(variadic)` | the priority of an `init` linkage, else 0 |
 | 2 | alias | `export`, `weak` | the target's symbol id |
 | 3 | named but not defined | none | 0 |
 
@@ -721,7 +721,7 @@ Align, size and line are one word each.
 | mnemonic | 0 `cpuid` 1 `xgetbv` 2 `rdtsc` 3 `rdtscp` 4 `lfence` 5 `sfence` 6 `pause` |
 | register | 0 `a`, 1 `b`, 2 `c`, 3 `d` |
 | function linkage | 0 `export`, 1 `local`, 2 `weak` |
-| data linkage | 0 `export` 1 `local` 2 `weak` 3 `ro(export)` 4 `ro(local)` 5 `ro(weak)` 6 `tls(export)` 7 `tls(local)` 8 `init(ctor, P)` 9 `init(dtor, P)` 10 `init(ctor, none)` 11 `init(dtor, none)` 12 `extern(weak)` |
+| data linkage | 0 `export` 1 `local` 2 `weak` 3 `ro(export)` 4 `ro(local)` 5 `ro(weak)` 6 `tls(export)` 7 `tls(local)` 8 `init(ctor, P)` 9 `init(dtor, P)` 10 `init(ctor, none)` 11 `init(dtor, none)` 12 `extern(weak)` 13 `extern(variadic)` |
 | alias linkage | 0 `export`, 2 `weak` |
 
 A symbol's second word is its kind in the low 8 bits and its linkage

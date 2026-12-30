@@ -326,7 +326,15 @@
     It is not an object. Beside a definition of Name, `global(Name)` is
     the definition, which may not have local linkage: the declaration
     would make its symbols weak and global, and another object's Name
-    could replace them. Align is 1, 2, 4, 8 or 16. Items is a list of:
+    could replace them.
+
+    `data(Name, extern(variadic), 1, [])` keeps a directly called
+    variadic function's [[thunk]] in the caller's file. The declaration
+    defines no object. A separate `extern(weak)` declaration still
+    requires a null check. Without the hint, external calls keep their
+    shared thunks. Both forms check the function signature.
+
+    Align is 1, 2, 4, 8 or 16. Items is a list of:
 
     | Item | Means |
     |---|---|
@@ -338,9 +346,9 @@
 
     Each item is one of these, with integer N and Off, an atom Name and
     W a width of width_bytes/2; a pointer item `item(p, sym(_, _))`
-    starts at a multiple of 8 bytes into the object. No two items of a
-    module, functions, data other than an `extern(weak)` declaration,
-    and aliases, define the same name (unique_names/1).
+    starts at a multiple of 8 bytes into the object. Functions, data
+    objects and aliases share a namespace (unique_names/1). External
+    declarations do not define names.
 
     ## Modes
 
@@ -762,7 +770,7 @@ func_named(symbols(Index), Name, Func) :-
 %  Name.
 
 data_named(module(Items), Name) :-
-    member(data(Name, Linkage, _, _), Items), Linkage \== extern(weak), !.
+    member(data(Name, Linkage, _, _), Items), Linkage \= extern(_), !.
 data_named(symbols(Index), Name) :-
     get_assoc(data(Name), Index, _).
 
@@ -783,7 +791,7 @@ weak_defined(Symbols, Name) :-
         memberchk(Linkage, [weak, ro(weak)])
     ).
 data_item(module(Items), Name, D) :-
-    D = data(Name, Linkage, _, _), member(D, Items), Linkage \== extern(weak), !.
+    D = data(Name, Linkage, _, _), member(D, Items), Linkage \= extern(_), !.
 data_item(symbols(Index), Name, D) :-
     get_assoc(data(Name), Index, D).
 
@@ -823,7 +831,9 @@ symbol_entry(A, alias(Name), A) :-
     A = alias(Name, _, _).
 symbol_entry(D, Key, D) :-
     D = data(Name, Linkage, _, _),
-    ( Linkage == extern(weak) -> Key = weak(Name) ; Key = data(Name) ).
+    ( Linkage == extern(weak) -> Key = weak(Name)
+    ; Linkage == extern(variadic) -> Key = variadic(Name)
+    ; Key = data(Name) ).
 
 first_of_keys([], []).
 first_of_keys([K-V|Ps0], [K-V|Ps]) :- drop_key(K, Ps0, Ps1), first_of_keys(Ps1, Ps).
@@ -954,8 +964,8 @@ valid_module(M) :-
     valid_contexts(All).
 
 % unique_names(+Items): no two items define the same name. Functions,
-% data and aliases share one namespace; an extern(weak) declaration
-% defines nothing. The interpreter's layout, the symbol table and the
+% data and aliases share one namespace. External declarations define
+% nothing. The interpreter's layout, the symbol table and the
 % assembler would otherwise each pick a different item of the name.
 unique_names(Items) :-
     findall(N, ( member(I, Items), defined_name(I, N) ), Ns),
@@ -966,7 +976,7 @@ unique_names(Items) :-
     ).
 
 defined_name(func(N, _, _, _, _), N).
-defined_name(data(N, L, _, _), N) :- L \== extern(weak).
+defined_name(data(N, L, _, _), N) :- L \= extern(_).
 defined_name(alias(N, _, _), N).
 
 %! module_stage(+M, -Stage) is det.
@@ -1072,6 +1082,10 @@ valid_item(Symbols, Mode, _, data(Name, Linkage, Align, Items)) :-
     ;   memberchk(Linkage, [weak, ro(weak)])
     ->  (   Mode == filc -> true
         ;   fn_error(Name, 'weak linkage needs a Fil-C module', [])
+        )
+    ;   Linkage == extern(variadic)
+    ->  (   Mode == filc, Items == [] -> true
+        ;   fn_error(Name, 'a variadic declaration has no items, in a Fil-C module', [])
         )
     ;   Linkage == extern(weak)
     ->  (   Mode == filc, Items == [] -> true

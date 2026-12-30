@@ -150,7 +150,7 @@ Definition module_symbols (md : module) : symbols :=
            match outside_entry t with Some fe => func n fe | None => sy end
        | IData n LExternWeak _ [] =>
            mkSymbols (sy_funcs sy) (sy_data sy) (nm_add n tt (sy_weak sy))
-       | IData _ LExternWeak _ _ => sy
+       | IData _ (LExternWeak | LExternVariadic) _ _ => sy
        | IData n lk _ _ =>
            if nm_mem n (sy_data sy) then sy
            else mkSymbols (sy_funcs sy) (nm_add n lk (sy_data sy)) (sy_weak sy)
@@ -742,19 +742,20 @@ Fixpoint thunk_cells (ks : list class) (i w : Z) : list cell :=
   | k :: ks' => Cell i k (CellSaved w) None :: thunk_cells ks' (i + 1) (w + 1)
   end.
 
-(** As `lower_thunk/3`: the plan of the weak thunk for the call c.
-    It is `weak` if the callee is declared weak, since its getter may
-    be null; `local` if this module defines the callee with local
-    linkage, so that the thunk never merges with another object's;
-    else `strong`. *)
-Definition lower_thunk (sy : symbols) (c : thunk_call) : option thunk :=
+(** The linker can merge two copies of a [[thunk]] and send both
+    callers to one copy. Keep each variadic caller's return address
+    in its own file. A weak getter still needs its null check. *)
+Definition lower_thunk (sy : symbols) (md : module) (c : thunk_call) : option thunk :=
   let f := tc_name c in
+  let private := existsb (fun it => match it with
+    | IData n LExternVariadic _ [] => name_eqb n f | _ => false end) md in
   let local_data := match nm_find f (sy_data sy) with
                     | Some LLocal => true
                     | Some (LRo l) | Some (LTls l) => is_atom "local" l
                     | _ => false
                     end in
-  let ref := if nm_mem f (sy_weak sy) then RefWeak
+  let ref := if nm_mem f (sy_weak sy) then (if private then RefLocalWeak else RefWeak)
+             else if private then RefLocal
              else if match nm_find f (sy_funcs sy) with
                      | Some fe => is_atom "local" (fe_linkage fe)
                      | None => false
@@ -768,11 +769,10 @@ Definition lower_thunk (sy : symbols) (c : thunk_call) : option thunk :=
                 (fast_params (map (fun ik => (snd ik, TInt (fst ik))) (indexed 0 ks)))
                 (thunk_cells ks 0 0) (8 * Zlength ks) res (8 * Zlength rks)).
 
-(** As `lower_thunks/2`: the plans of the weak thunks the module md
-    needs, one for each symbol and signature of a direct call to a
-    function it does not implement, in the standard order of
-    `t(F, Sig, Ret, Ks)`. *)
+(** The module needs one thunk per symbol and signature for calls
+    that cannot use a body directly. We order the plans as Prolog
+    orders the terms `t(F, Sig, Ret, Ks)` in `lower_thunks/2`. *)
 Definition lower_thunks (sy : symbols) (md : module) : option (list thunk) :=
   let calls := map (fun c => (thunk_call_term c, c)) (module_thunk_calls sy md) in
-  all_some (lower_thunk sy)
+  all_some (lower_thunk sy md)
            (one_per_symbol (sort (fun a b => term_compare (fst a) (fst b)) calls)).

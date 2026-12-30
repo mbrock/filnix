@@ -153,10 +153,11 @@ Definition copy_ok md i rs n := match named rs n with
         match obj with Function _ => true | Data _ _ => negb (existsb (fun it => Validate.calls_global it n) md) end
     | _,_,_,_ => false end end.
 Definition item_ok md i rs it := match it with
-  | IData n lk _ _ => match EmitData.linkage_flags lk, named rs n with
+  | IData n lk _ items => match EmitData.linkage_flags lk, named rs n with
     | Some (tag,fs), Some r => owns i r &&
         (match readers r with [] => true | _ => term_eqb tag (TAtom "export") end) &&
         match value r with Data _ ro => Bool.eqb ro (EmitData.has_readonly fs) | _ => false end
+    | None,_ => match lk,items with LExternVariadic,[] => true | _,_ => false end
     | _,_ => false end
   | IFunc f => forallb (fun b => forallb (fun ins => match ins with
       | Let _ P Copy [Global n] => copy_ok md i rs n | _ => true end) (b_insts b)) (fn_blocks f)

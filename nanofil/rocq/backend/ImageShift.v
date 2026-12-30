@@ -132,7 +132,7 @@ Proof.
     unfold copy_ok in *. rewrite named_shift. destruct (named (rows T i) n) as [r|] eqn:N; [|discriminate]. cbn [option_map].
     pose proof (kind r (Named n r N)) as K. change (owns i (sh r)) with (owns i r). change (reads i (sh r)) with (reads i r).
     destruct (value r), (value (sh r)); try contradiction; exact All.
-  - rewrite named_shift. destruct (EmitData.linkage_flags lk) as [[tag fs]|]; [|discriminate].
+  - rewrite named_shift. destruct (EmitData.linkage_flags lk) as [[tag fs]|]; [|exact (fun H => H)].
     destruct (named (rows T i) n) as [r|] eqn:N; [|discriminate]. cbn [option_map].
     change (owns i (sh r)) with (owns i r). change (readers (sh r)) with (readers r). rewrite !andb_true_iff. intros [[Own Tag] Kind].
     split; [now split|]. unfold sh,shift,owns in *. cbn. destruct (provider r); [|discriminate]. destruct (value r); exact Kind.

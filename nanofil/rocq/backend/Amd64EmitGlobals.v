@@ -167,7 +167,7 @@ Proof.
     + assert (Same : x = n) by (destruct lk; inversion Name; reflexivity).
       subst x. exists n. split; [reflexivity|].
       exact (proj1 (Forall_forall _ _) (data_labels _ _ _ _) _ Present).
-    + destruct lk; try discriminate. rewrite weak_no_labels in Present. contradiction.
+    + destruct lk; try discriminate; destruct items; contradiction.
   - cbn [item_code_allocated] in Emit. injection Emit as <-.
     exists n. split; [reflexivity|].
     exact (proj1 (Forall_forall _ _) (alias_labels _ _ _ _) _ Present).

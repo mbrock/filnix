@@ -503,6 +503,7 @@ Definition dlinkage (t : term) : option linkage :=
   | TApp "tls" [l] => Some (LTls l)
   | TApp "init" [w; p] => Some (LInit w p)
   | TApp "extern" [TAtom "weak"] => Some LExternWeak
+  | TApp "extern" [TAtom "variadic"] => Some LExternVariadic
   | _ => Some (LOther t)
   end.
 

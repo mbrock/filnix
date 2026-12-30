@@ -475,10 +475,10 @@ public_object(Func, _, Object) :-
 
 %! lower_thunks(+Module, -Thunks) is det.
 %
-%  Thunks are the plans of the weak external thunks Module needs: one
-%  per symbol and signature for each direct call to a function the
-%  module does not define, as clang emits one per external callee
-%  (docs/abi-findings.md, Weak thunks are shared by signature).
+%  Module needs one thunk per symbol and signature for direct calls
+%  that cannot use a body directly. The linker can share weak thunks
+%  across files. A variadic declaration keeps the thunk local even
+%  when the getter is weak and needs a null check.
 lower_thunks(Module, Thunks) :-
     Module = module(Items), module_symbols(Module, Symbols),
     findall(t(F,Sig,Ret,Ks),
@@ -488,7 +488,7 @@ lower_thunks(Module, Thunks) :-
              result_ret(Res,Ret),findall(K,member(arg(K,_),Args),Ks),
              signature(Ret,Ks,Sig0), call_symbol_signature(Res,Args,Sig0,Sig)), Ts0),
     sort(Ts0,Ts1), one_per_symbol(Ts1,Ts),
-    maplist(lower_thunk(Symbols),Ts,Thunks).
+    maplist(lower_thunk(Symbols,Items),Ts,Thunks).
 one_per_symbol([], []).
 one_per_symbol([T|Ts0], [T|Ts]) :-
     T = t(F,Sig,_,_), exclude(same_symbol(F,Sig),Ts0,Ts1), one_per_symbol(Ts1,Ts).
@@ -500,9 +500,11 @@ same_symbol(F,Sig,t(F,Sig,_,_)).
 % Local data called directly is the same: its thunk calls this module's
 % getter, whose function check traps, and another object's function d
 % must not replace it.
-lower_thunk(Symbols, t(F,Sig,Ret,Ks),
+lower_thunk(Symbols, Items, t(F,Sig,Ret,Ks),
             thunk(F,Ref,Sig,Words,Cells,ArgsSize,Result,Need)) :-
-    (   weak_declared(Symbols,F) -> Ref = weak
+    (   memberchk(data(F,extern(variadic),_,[]),Items)
+    ->  ( weak_declared(Symbols,F) -> Ref = local_weak ; Ref = local )
+    ;   weak_declared(Symbols,F) -> Ref = weak
     ;   func_named(Symbols,F,func(_,local,_,_,_)) -> Ref = local
     ;   ir:data_item(Symbols,F,data(_,L,_,_)), memberchk(L,[local,ro(local),tls(local)])
     ->  Ref = local

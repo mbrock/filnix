@@ -18,7 +18,7 @@ Definition argument src := match src with Tmp _ | Const 0 => true | _ => false e
 Definition required (md : Syntax.module) :=
   find_direct free_name md = None /\ find_alias free_name md = None /\
   getter_target (module_symbols md) free_name = GetExternal free_name /\
-  (forall lk align items, ~ In (IData free_name lk align items) md) /\
+  (forall lk align items, In (IData free_name lk align items) md -> lk = LExternVariadic) /\
   exists f b src, In (IFunc f) md /\ In b (fn_blocks f) /\
     In (Call CVoid (Global free_name) [Arg P src]) (b_insts b) /\ argument src = true.
 
