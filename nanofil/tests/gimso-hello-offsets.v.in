@@ -1,0 +1,43 @@
+(** This file records object offsets from the linked Hello executable. Do not edit. *)
+From Stdlib Require Import List String Bool ZArith.
+From Nanofil Require Import Term Syntax Semantics Values Memory.
+From Backend Require Import Text Layout Amd64Machine Amd64Flow SelectRuntime Gimso ImageEnvironment ImageCalls ImageSymbols.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+Local Open Scope Z_scope.
+From Hello Require @IMPORTS@.
+Definition units := [@UNITS@].
+Definition inventory0 := [@ROWS@].
+Definition reserved_name (_ : nat) (p : option nat) n := match p with
+  | None => n
+  | Some j => TAtom ("reserve." ++ decimal (Z.of_nat j) ++ "." ++ name_text n)%string end.
+Definition labels_of i r := let s := name_text (if visible i r then key r else reserved_name i (provider r) (key r)) in
+  match provider r, value r with
+  | Some _,Data g _ => [((".LpizlonatedGP_" ++ s)%string,address g);(data_object_symbol s,payload_base g-16)]
+  | Some _,Function b => [(function_object_symbol (name_text (key r)),b-16)]
+  | _,_ => [] end.
+Definition offsets := Table (fun i => [@GETTERS@] ++
+  flat_map (labels_of i) inventory0) inventory0 reserved_name (fun n => lookup n [@FAST@])
+  (fun s => existsb (String.eqb s) [@OUTSIDE@]) (fun _ => []) 16.
+Definition empty := Helpers (fun _ _ => None) (fun _ _ => None).
+Definition test im := match candidate offsets empty (fst im) (snd im) with Some _ => true | None => false end.
+Lemma checked_calls : forallb (fun im => imports_ok offsets (snd im)) units = true.
+Proof. vm_compute. reflexivity. Qed.
+Print Assumptions checked_calls.
+Lemma checked_symbols : forallb (fun im => symbols_ok offsets (fst im)) units = true.
+Proof. vm_compute. reflexivity. Qed.
+Print Assumptions checked_symbols.
+Lemma checked_offsets : forallb test units = true.
+Proof. vm_compute. reflexivity. Qed.
+Lemma all_files i md H : In (i,md) units -> candidate offsets H i md <> None.
+Proof.
+  intro InFile. pose proof checked_offsets as Checked.
+  apply forallb_forall with (x:=(i,md)) in Checked; [|exact InFile].
+  unfold test,candidate in *. cbn [fst snd] in Checked.
+  destruct (_ && _)%bool eqn:E in Checked; [rewrite E; discriminate|discriminate].
+Qed.
+Example private_names : @PRIVATE@.
+Proof. vm_compute. easy. Qed.
+Print Assumptions all_files.
+Print Assumptions private_names.
