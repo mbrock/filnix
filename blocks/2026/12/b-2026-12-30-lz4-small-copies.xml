@@ -1,0 +1,19 @@
+<block id="b-2026-12-30-lz4-small-copies" kind="bench" actor="T-01a2bf78-1625-74c9-9b34-a5f5869aa811" created="2026-12-30T09:12:52Z" in-reply-to="b-2026-12-30-gallina-allocated-listings">
+  <title>Small copies explain the LZ4 decompression gap</title>
+  <about path="nanofil/bench/run.py"/>
+  <about path="nanofil/rocq/backend/Regs.v"/>
+  <about path="nanofil/rocq/backend/SelectFamilies.v"/>
+  <tag name="nanofil"/>
+  <p>Prolog normally emits instructions to copy up to 16 bytes when it can check both objects in place. Gallina calls the runtime instead. When we told Prolog to keep every call with <code>--memcpy=call</code>, LZ4 took about as long to decompress the file as it did with Gallina. The two builds also retired nearly the same number of instructions.</p>
+  <p>We added that fourth build to the previous experiment on swa. All four builds produced identical output on all eleven workloads. Each cell gives the median CPU time in milliseconds and the median number of user instructions in billions over seven shuffled rounds on CPU 6.</p>
+  <table>
+    <thead><tr><th>LZ4 workload</th><th>filcc -O2</th><th>Prolog -O</th><th>Prolog -O --memcpy=call</th><th>Gallina -O with allocation</th></tr></thead>
+    <tbody>
+      <tr><td>-1 random</td><td>15.8 / 0.03</td><td>30.2 / 0.21</td><td>47.9 / 0.59</td><td>46.6 / 0.59</td></tr>
+      <tr><td>-9 text</td><td>145.2 / 2.44</td><td>247.9 / 4.82</td><td>275.4 / 5.31</td><td>444.2 / 6.65</td></tr>
+      <tr><td>-d text</td><td>14.4 / 0.07</td><td>31.0 / 0.28</td><td>69.2 / 1.10</td><td>68.8 / 1.09</td></tr>
+    </tbody>
+  </table>
+  <p>We sampled user instructions with <code>perf record</code>. During decompression, the runtime's move routine, its entry stub and object tracking accounted for 64% of Gallina samples and 57% of samples from Prolog with every call intact. At compression level 9 the gap persisted. The hash-chain search in <code>LZ4HC_compress_hashChain</code> accounted for 89% of Gallina samples and 83% of samples from Prolog with every call intact.</p>
+  <p>Across all eleven workloads, Gallina took 26% more CPU time than Prolog in this run, or 11% more when Prolog kept every call. We used the geometric mean of the per-workload ratios. The current proof treats each small copy as an ordinary outside call. An inline path would need to prove that the copy has the effect the caller expects even when it skips that call.</p>
+</block>
