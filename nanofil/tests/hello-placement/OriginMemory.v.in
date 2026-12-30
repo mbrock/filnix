@@ -1,0 +1,117 @@
+(** The loader adds the load address to a pointer in each [[origin]]
+    record. It leaves the three counts in the companion record alone.
+    We ask about these bytes only, without assuming that the collector
+    can read them or that a later call preserves them. *)
+From Stdlib Require Import List String Bool ZArith Lia.
+From Nanofil Require Import Term Syntax Memory.
+From Backend Require Import Plan Abi Layout Regs Amd64Machine Amd64Memory SelectRuntime ImageEnvironment ImageViews ImageRows ImageSymbols.
+From Hello Require Import HelloOffsets.
+Require Import Bridge HelloTargets OriginCheck HelloOrigins OriginBytes PlanCompare HelloOrdinary HelloFiles.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+Definition holds (s : machine) a width v := forall d, 0 <= d < width -> bytes s (a+d) = byte_of v d.
+Definition loaded L s := forall i n k o a r t l,
+  In (i,n,k,o,a,r,t,l) observed ->
+  holds s (bias L + o) 8 (bias L + a) /\ holds s (bias L + a + 16) 4 r /\
+  holds s (bias L + a + 36) 4 t /\ holds s (bias L + a + 40) 4 l.
+Definition words L (Ad : admissible L offsets) w valid loan s i :=
+  let v := at_file (views_at L Ad w valid loan) i in
+  (forall f, In (IFunc f) (source i) -> forall k, In k ["c";"n"] ->
+    exists o a, In (Some (name_text (fn_name f),k),o,a) (origin_table v) /\
+      forall pl, lower_function (module_symbols (source i)) f = Some pl ->
+        origin_counts s a (if setjmp_func f then pl else share_param_lowers f pl)) /\
+  (forall o a, listed v o a -> o <> 0 /\ word_at s o = a).
+Definition claim := forall L (Ad : admissible L offsets) w valid loan s,
+  loaded L s -> forall i, words L Ad w valid loan s i.
+
+(** The image fits below the address limit. We check the offsets and
+    field widths before interpreting the bytes as unsigned integers. *)
+Lemma ranges : forallb (fun '(_,_,_,o,a,r,t,l) =>
+  (0 <? o) && (0 <? a) && (a <? 2^48) &&
+  (0 <=? r) && (r <? 2^32) && (0 <=? t) && (t <? 2^32) && (0 <=? l) && (l <? 2^32)) observed = true.
+Proof. vm_compute. reflexivity. Qed.
+Local Opaque observed offsets units.
+Lemma read s a n v : holds s a (Z.of_nat n) v -> 0 <= v < 2^(8*Z.of_nat n) ->
+  read_bytes n (bytes s) a = v.
+Proof.
+  intros Here Bounds. rewrite <- (Z.mod_small v _ Bounds) at 1. rewrite <- (read_bytes_byte_of n v a).
+  apply read_bytes_agree. intros d D. rewrite Z.add_simpl_l. apply Here. exact D.
+Qed.
+
+Lemma location L i md s a : In (i,md) units -> outside offsets s = false ->
+  PlanCompare.label i s = Some a -> HelloOrigins.address_of L i s = bias L + a.
+Proof.
+  intros File Local Hit. unfold PlanCompare.label in Hit.
+  destruct (find _ _) as [[n x]|] eqn:E; [|discriminate]. injection Hit as A. subst a.
+  apply find_some in E as [Here Eq]. cbn [fst] in Eq. apply String.eqb_eq in Eq. subst n.
+  pose proof (proj1 (forallb_forall _ _) checked_symbols _ File) as Check.
+  pose proof (symbols_move offsets L i Check) as Unique. apply andb_true_iff in Unique as [Unique _].
+  set (y := bias L + x). assert (In (s,y) (names (relocate L offsets) i)) as Name.
+  { unfold names. apply in_or_app. left. cbn [relocate labels]. apply in_map_iff.
+    exists (s,x). split; [unfold place; cbn [fst snd]; now rewrite Local|exact Here]. }
+  unfold HelloOrigins.address_of,symbol. change s with (fst (s,y)) at 1.
+  rewrite (single _ _ (s,y) Unique Name). reflexivity.
+Qed.
+
+(** The owner and every other file see the same two addresses. Only
+    the owner needs to relate the counts to its function's plan. *)
+Section Image.
+Variable L : layout.
+Hypothesis Ad : admissible L offsets.
+Variable s : machine.
+Hypothesis Bytes : loaded L s.
+Lemma row i md f k : In (i,md) units -> In (IFunc f) md -> In k ["c";"n"] ->
+  let n := name_text (fn_name f) in
+  let o := HelloOrigins.address_of L i (origin_label n k) in
+  let a := HelloOrigins.address_of L i (companion n k) in
+  (o <> 0 /\ word_at s o = a) /\ forall pl, lower_function (module_symbols md) f = Some pl ->
+    origin_counts s a (if setjmp_func f then pl else share_param_lowers f pl).
+Proof.
+  intros File Func K n. cbv zeta. pose proof (proj1 (forallb_forall _ _) matched _ File) as Check.
+  unfold PlanCompare.compare in Check. pose proof (proj1 (forallb_forall _ _) Check _ Func) as Test.
+  cbn beta iota in Test. destruct (lower_function _ _) as [p|] eqn:Lower in Test; [|discriminate].
+  pose proof (proj1 (forallb_forall _ _) Test _ K) as Match. cbn beta in Match. fold n in Match.
+  assert (Key : In (n,k) (keys md)).
+  { unfold keys. apply in_flat_map. exists (IFunc f). split; [exact Func|].
+    destruct K as [<-|[<-|[]]]; [now left|right; now left]. }
+  pose proof (proj1 (forallb_forall _ _) OriginCheck.checked _ File) as C.
+  unfold complete in C. apply (proj1 (forallb_forall _ _) C) in Key.
+  unfold present in Key. cbn [fst snd] in Key. rewrite !andb_true_iff,!negb_true_iff in Key.
+  destruct Key as [[O _] [A _]]. unfold PlanCompare.test in Match.
+  destruct (PlanCompare.label i (origin_label n k)) as [o|] eqn:Origin in Match; [|discriminate Match].
+  destruct (PlanCompare.label i (companion n k)) as [a|] eqn:Info in Match; [|discriminate Match].
+  rewrite (location L _ _ _ _ File O Origin),(location L _ _ _ _ File A Info).
+  apply existsb_exists in Match as ([[[[[[[j m] u] x] y] r] t] l] & Member & Eq).
+  cbn beta iota in Eq. rewrite !andb_true_iff,!Z.eqb_eq in Eq.
+  destruct Eq as [[[[[_ X] Y] R] T] Local].
+  subst x y. pose proof (proj1 (forallb_forall _ _) ranges _ Member) as Range.
+  cbn beta iota in Range. rewrite !andb_true_iff,!Z.ltb_lt,!Z.leb_le in Range.
+  destruct (Bytes _ _ _ _ _ _ _ _ Member) as (Ptr & Roots & Sites & Locals).
+  pose proof (HelloFiles.small L Ad) as Bound. split.
+  - split; [lia|]. exact (read s _ 8 _ Ptr ltac:(change (0 <= bias L + a < 2^64); lia)).
+  - intros pl E. rewrite Lower in E. injection E as <-. unfold origin_counts.
+    rewrite !Zlength_correct,<- R,<- T,<- Local. repeat split; apply (read s _ 4); try assumption;
+      change (8 * Z.of_nat 4) with 32; lia.
+Qed.
+End Image.
+
+Theorem contents : claim.
+Proof.
+  intros L Ad w valid loan s Bytes i. split.
+  - intros f F k K. destruct (both L Ad w valid loan i f F k K) as (o & a & Here).
+    exists o,a. split; [exact Here|].
+    destruct (links L Ad w valid loan i empty _ _ _ _ Here) as [O A].
+    change (symbol (relocate L offsets) (idx i) (companion (name_text (fn_name f)) k) = Some a) in A.
+    pose proof (proj2 (row L Ad s Bytes _ _ _ _ (member i) F K)) as Counts.
+    unfold HelloOrigins.address_of in Counts. rewrite A in Counts. exact Counts.
+  - intros o a [key Here]. change (In (key,o,a) (map (row_at L (idx i)) sequence)) in Here.
+    apply in_map_iff in Here as ([j [n k]] & E & Seq). unfold row_at in E. injection E as Name O A. subst o a.
+    unfold sequence in Seq. apply in_flat_map in Seq as ([u md] & File & Key).
+    apply in_map_iff in Key as ([m t] & Eq & Key). cbn [fst snd] in Eq,Key. injection Eq as J M T. subst u m t.
+    unfold keys in Key. apply in_flat_map in Key as (item & Func & K). destruct item as [f| | | ]; try contradiction.
+    destruct K as [Eq|[Eq|[]]]; injection Eq as N Which; subst n k.
+    + exact (proj1 (row L Ad s Bytes _ _ _ "c" File Func (or_introl eq_refl))).
+    + exact (proj1 (row L Ad s Bytes _ _ _ "n" File Func (or_intror (or_introl eq_refl)))).
+Qed.
+Print Assumptions contents.

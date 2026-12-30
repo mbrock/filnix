@@ -18,6 +18,7 @@ mkdir -- "$out"
 mkdir "$out/data" "$out/proofs"
 python3 "$tests/watch.py" --label hello-lines -- python3 "$src/observe.py" "$root" "$built/objects" "$out/data"
 python3 "$src/ranges.py" "$root" "$built/objects" "$out/data/layout.tsv" >"$out/data/FoldRanges.v"
+python3 -B "$tests/gimso-hello-origins.py" "$root/bin/hello" "$built/HelloOffsets.v" >"$out/data/OriginBytes.v"
 for source in "$src"/*.v.in; do
   name=${source##*/}
   cp "$source" "$out/proofs/${name%.in}"
@@ -33,7 +34,7 @@ tables() {
   for file; do compile "$file"; done
 }
 tables "$out"/data/Bytes*.v "$out"/data/Widths.v & widths=$!
-tables "$out"/data/Offsets*.v "$out"/data/{Observed,Certificates,FoldRanges,GetterData}.v
+tables "$out"/data/Offsets*.v "$out"/data/{Observed,Certificates,FoldRanges,GetterData,OriginBytes}.v
 wait "$widths"
 proofs() {
   for name; do compile "$out/proofs/$name.v"; done
@@ -56,12 +57,15 @@ proofs Controls
 proofs HelloPlacement | tee "$out/placement.log"
 wait "$getters"
 proofs HelloTargets RouteChecks CopyChecks HelloLinks HelloImports HelloBindings & routes=$!
+proofs OriginCheck PlanCompare & plans=$!
 proofs Archive
 wait "$declarations"
 proofs Ordinary HelloLinked | tee "$out/linkage.log"
 proofs Joint & joint=$!
 wait "$routes"
-proofs HelloOrdinary HelloValues OriginCheck HelloOrigins
+proofs HelloOrdinary HelloValues
+wait "$plans"
+proofs HelloOrigins OriginMemory
 wait "$joint"
 proofs OriginJoint
 wait "$bytes"
@@ -94,3 +98,5 @@ closed HelloOrigins links origin-links.log
 closed HelloOrigins both origin-rows.log
 closed OriginJoint joint origin-joint.log
 closed OriginJoint disagreement origin-control.log
+closed OriginMemory contents origin-memory.log
+closed PlanCompare controls origin-mutations.log

@@ -1,0 +1,36 @@
+(** The collector reads the number of roots, sites and locals from the
+    executable. We compare these fields with the plan for each function
+    after the compiler decides whether to share parameter slots. *)
+From Stdlib Require Import List String Bool ZArith.
+From Nanofil Require Import Term Syntax.
+From Backend Require Import Plan Abi Layout Regs ImageEnvironment.
+From Hello Require Import HelloOffsets.
+Require Import OriginCheck OriginBytes.
+Import ListNotations.
+Local Open Scope string_scope.
+Definition label i s := option_map snd (find (fun p => String.eqb s (fst p)) (labels offsets i)).
+Definition test rows i n k p :=
+  match label i (origin_label n k), label i (companion n k) with
+  | Some o,Some a => existsb (fun '(j,m,t,x,y,r,s,l) =>
+      Nat.eqb i j && String.eqb n m && String.eqb k t && Z.eqb o x && Z.eqb a y &&
+      Z.eqb r (Z.of_nat (List.length (fr_roots (pl_frame p)))) &&
+      Z.eqb s (Z.of_nat (List.length (pl_sites p))) && Z.eqb l (pl_nlocals p)) rows
+  | _,_ => false end.
+Definition compare rows im := let '(i,md) := im in
+  let sy := module_symbols md in forallb (fun item => match item with
+  | IFunc f => match lower_function sy f with
+    | Some p => let actual := if setjmp_func f then p else share_param_lowers f p in
+      forallb (fun k => test rows i (name_text (fn_name f)) k actual) ["c";"n"]
+    | None => false end
+  | _ => true end) md.
+Lemma matched : forallb (compare observed) units = true.
+Proof. vm_compute. reflexivity. Qed.
+
+(** Changing either the relocation addend or the root count must make
+    the first file disagree with its compiled plan. *)
+Definition altered da dr := match observed with
+  | (i,n,k,o,a,r,s,l) :: rest => (i,n,k,o,(a+da)%Z,(r+dr)%Z,s,l) :: rest
+  | [] => [] end.
+Example controls : let first := hd (O,[]) units in
+  compare (altered 8 0) first = false /\ compare (altered 0 1) first = false.
+Proof. vm_compute. split; reflexivity. Qed.
