@@ -9,6 +9,7 @@ From Backend Require Import Asm Plan Layout EmitInst Emit Regs Amd64Word Amd64Me
   Amd64AuditEffect Amd64File Amd64Labels Amd64AllocatedHome Located Gimso SelectRep SelectFile SelectFragment
   SelectRoutes SelectALU SelectSpanBounds SelectSpanGuard SelectSpanBranch SelectFootprint SelectRetained
   SelectScalar SelectAccessSetup SelectLet SelectMoves.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -28,9 +29,9 @@ Qed.
 Section Run.
 Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout) (l : lconfig)
-  (hs : nat -> nat -> havoc) (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop).
+  (route : routing a) (cut : nat -> bool) (rep : function_call -> lconfig -> nat -> machine -> Prop).
 Context {result : FileCall.exit_contract}.
-Let run := segment FileCall.owned result a hs ge lo cut rep c.
+Let run := run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c.
 
 Lemma result_move rc d dst v bit : nm_find d (rc_reg rc) = Some dst ->
   get_reg S64 RAX v = bit -> wrap S32 bit = bit ->
@@ -63,7 +64,7 @@ Proof.
   set (tests := span_paths (site "span0") (site "span1") low high).
   set (tail := tests ++ rstore_key rc "rax" (KTmp d)).
   assert (Nonempty : tail <> []) by discriminate.
-  refine (setup_segment a c lo l entry rc p x None 0 off u hs ge cut rep pc tail l
+  refine (setup_segment_by a c lo l entry rc p x None 0 off u route ge cut rep pc tail l
     (address_move a c lo l rc u p src Reg) Slot Access
     (rt_refl _ _ _) Here Nonempty Open _).
   intros Len Placed A C _. destruct (placed_split _ _ _ _ Placed) as [Test Move].
@@ -80,6 +81,6 @@ Proof.
     { unfold bit,probe,span_bit. destruct (lw =? 0); [reflexivity|]. destruct (_ && _ && _)%bool; reflexivity. }
     destruct (result_move _ _ _ v bit Dst (proj2 Result) Small) as (op & suf & args & Eq & Safe & Step).
     rewrite Eq in Move. destruct (placed_cons _ _ _ _ Move) as [At _].
-    eapply line_rule; [exact At|exact Safe|]. intro h. rewrite Step. rewrite Stop in End. now apply End.
+    eapply routed_line; [exact At|apply ordinary_here; unfold rstore_key in Eq; rewrite Dst in Eq; inversion Eq; discriminate|exact Safe|]. intro h. rewrite Step. rewrite Stop in End. now apply End.
 Qed.
 End Run.

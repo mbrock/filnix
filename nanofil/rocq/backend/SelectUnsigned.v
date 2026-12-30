@@ -11,6 +11,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mem
   Amd64AuditEffect Amd64LoopGuard Amd64Labels Gimso SelectFragment Amd64ProcedureLoop
   SelectSplitLet SelectRoutes SelectInv SelectDriver LocatedAllocation LocatedTyped Fuse Amd64Compiled Amd64AuditCompiler.
 From Nanofil Require Validate IRNotation.
+From Backend Require Import SelectRouting SelectLetRoute.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -95,17 +96,19 @@ Qed.
 
 Definition paths small done p := split_code test "jns" small (halve ++ twice p) (direct p) done.
 
-Lemma unsigned_run {result : FileCall.exit_contract} ge hs cut rep small done p pc u v x :
+Lemma unsigned_run {result : FileCall.exit_contract} ge (route : routing a) cut rep small done p pc u v x :
   let lines := paths small done p in let last := (pc + List.length lines)%nat in
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let run := run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   unique_labels code = true -> placed_at code pc lines -> (forall j, (pc < j < last)%nat -> cut j = false) ->
   delivered u RAX x v -> (forall t, lane_ready u p (ieee_from_int (format_of p) x) t -> run (cut last) l last t) ->
   run false l pc v.
 Proof.
   intros lines last run Unique Here Open A End.
-  refine (split_run a c ge lo l hs cut rep pc v test "jns" small (halve ++ twice p) (direct p) done CondNS
+  refine (split_run a c ge lo l route cut rep pc v test "jns" small (halve ++ twice p) (direct p) done CondNS
     (tested u x) _ Unique Here Open ltac:(discriminate) ltac:(destruct p; discriminate) ltac:(discriminate)
+    ltac:(discriminate) _ _ _
     eq_refl (fun _ _ _ => eq_refl) (test_trace _ _ _ A) _ End).
+  all: try solve [destruct p; repeat first [apply append_stays | apply ins_stays; [discriminate|] | solve [intros line []]]].
   intros t [[Keep Value] Flag]. cbn [condition_holds]. rewrite Flag.
   pose proof (get_reg_range S64 RAX t) as R. rewrite Value in R.
   unfold sign_bit. rewrite wrap_small by exact R. destruct (Z.leb_spec (size_modulus S64 / 2) x).
@@ -149,13 +152,13 @@ Lemma unsigned_emitted rc b idx p arg d :
     unsigned_lines rc b (Text.decimal idx) p arg ++ rstore_key rc "rax" (KTmp d).
 Proof. destruct p; reflexivity. Qed.
 
-Theorem run_unsigned {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_unsigned_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (route : routing a) :
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge allow_locals hs (result:=result) fam_unsigned.
+  linked_family_by w md os a ge allow_locals route (result:=result) fam_unsigned.
 Proof.
-  intros V Plain Keep Built Labels Typed. apply (run_split_let w md os a ge hs _ V Plain Keep Built Typed).
+  intros V Plain Keep Built Labels Typed. apply (run_split_let w md os a ge route _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.
     destruct (unsigned_shape _ _ _ _ _ Ok) as (p & arg & src & -> & -> & -> & Dest & _).
     split; [right; destruct p; auto|]. apply no_resumes. unfold emitted. rewrite Act,unsigned_emitted.
@@ -188,8 +191,8 @@ Proof.
       { eapply trace_move; [exact Load|]. split; [split; [reflexivity|split; [reflexivity|]]|].
         - intros r Obs Ne. now rewrite get_set_reg_other by assumption.
         - rewrite get_set_reg_same by easy. apply input_range. }
-      pose proof (straight (result:=result) a c ge (layout_of md) l hs (cuts os md) (rep os md (inv w md os a ge allow_locals))
-        _ _ _ _ Start ltac:(intros; apply Open; lia) Pre) as Head.
+      pose proof (straight (result:=result) a c ge (layout_of md) l route (cuts os md) (rep os md (inv_by w md os a ge allow_locals route))
+        _ _ _ _ Start ltac:(intros; apply Open; lia) (load_stays route rc arg L "a") Pre) as Head.
       fold first in Head. rewrite Open in Head by lia.
       replace false with (match rload rc arg L "a" with [] => cuts os md pc | _ => false end)
         by (destruct (rload _ _ _ _); contradiction || reflexivity). apply Head. intros v A.
@@ -197,10 +200,17 @@ Proof.
       fold mid. intros t Lane. rewrite Open by lia.
       assert (Size : last = (mid + List.length (from_xmm (floating p) "xmm0" "a"))%nat)
         by (destruct p; cbn; lia).
-      rewrite Size in End. pose proof (straight (result:=result) a c ge (layout_of md) l hs (cuts os md) (rep os md (inv w md os a ge allow_locals))
-        _ _ _ _ Stop ltac:(intros; apply Open; lia) (extract_trace a c _ _ _ _ _ _ Lane) End) as Done.
+      rewrite Size in End. pose proof (straight (result:=result) a c ge (layout_of md) l route (cuts os md) (rep os md (inv_by w md os a ge allow_locals route))
+        _ _ _ _ Stop ltac:(intros; apply Open; lia) ltac:(destruct p; (apply ins_stays; [discriminate|intros line []])) (extract_trace a c _ _ _ _ _ _ Lane) End) as Done.
       destruct p; exact Done.
 Qed.
+
+Theorem run_unsigned {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+  validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
+  unique_labels (output_lines os) = true ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  linked_family w md os a ge allow_locals hs (result:=result) fam_unsigned.
+Proof. exact (run_unsigned_by w md os a ge (FileRun a hs)). Qed.
 
 Import IRNotation.
 Example unsigned_inputs : let file := [IFunc ir_fn{ "export" "round"(L %"x") -> (RClass L) {

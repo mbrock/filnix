@@ -22,10 +22,10 @@ Section Conversion.
 Context {result : FileCall.exit_contract}.
 Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
-  {rt} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
+  {rt} (a : addresses rt (output_lines os)) (ge : genv) (route : routing a).
 Let lo := layout_of md.
 Let cut := cuts os md.
-Let run := segment FileCall.owned result a hs ge lo cut (rep os md (inv w md os a ge allow_locals)).
+Let run := run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut (rep os md (inv_by w md os a ge allow_locals route)).
 
 Lemma run_split_let accept : validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some os ->
@@ -45,11 +45,11 @@ Lemma run_split_let accept : validated md -> plain_module md -> no_dropped_reads
       forall pc, let last := (pc + List.length lines)%nat in placed_at (output_lines os) pc lines ->
         (forall j, (pc < j < last)%nat -> cut j = false) ->
         (forall v, delivered u RAX y v -> run c (cut last) l last v) -> run c false l pc u) ->
-  linked_family w md os a ge allow_locals hs (result:=result) (let_family accept).
+  linked_family_by w md os a ge allow_locals route (result:=result) (let_family accept).
 Proof.
   intros V Plain Keep Built Typed Form Local.
-  assert (Sites : let_sites_by (allow_locals:=allow_locals) w md os a ge (FileRun a hs) accept typed_use).
-  { apply (home_sites_by _ _ _ _ _ (FileRun a hs) _ _ V Plain Keep Built Typed). intros x ord eb off idx d k o args Act Ok.
+  assert (Sites : let_sites_by (allow_locals:=allow_locals) w md os a ge route accept typed_use).
+  { apply (home_sites_by _ _ _ _ _ route _ _ V Plain Keep Built Typed). intros x ord eb off idx d k o args Act Ok.
     destruct (Form _ _ _ _ _ _ _ _ _ Act Ok) as [Kind Empty]. split; [exact Kind|]. split; [|exact Empty].
     intros f Valid n t. exact (typed_arg _ _ _ _ _ _ _ _ Kind Valid). }
   intros Origins x c l pc u Ok Site Cut _ Inv. unfold let_family in Ok.
@@ -81,7 +81,7 @@ Proof.
     (after_let f locals cs b rest j m fuel None next /\ active md entry next t) ->
     private_step ge lo entry cur u next t -> run c (cut (S mid)) next (S mid) t).
   { intros next t Reach [Next Active] [Effect Flow]. destruct (Exit None next _ Reach Next eq_refl) as [[Cut' Begin] [Site' Frame]].
-    unfold run,cut. rewrite Cut'. apply leaf. split; [exact Site'|]. destruct Inv as [Ready Outside Origin Path Replay Back _ Roots Program Locals Bank].
+    unfold run,cut. rewrite Cut'. apply local_leaf. split; [exact Site'|]. destruct Inv as [Ready Outside Origin Path Replay Back _ Roots Program Locals Bank].
     constructor; try assumption.
     - destruct Path as (ticks & init & first & Neg & Start & Path). exists ticks,init,first.
       split; [exact Neg|]. split; [exact Start|eapply SelectLiveness.append_core; eassumption].
@@ -103,7 +103,7 @@ Proof.
   - destruct (Full r eq_refl) as [-> Wide]. rewrite Wide in Store. destruct Home as [Place Saved].
     destruct (write_result md entry ge f (lowered x) rc st locals cs b locs rest j m fuel d L o args u v r y
       Skip Plan Ctx (or_intror eq_refl) Member Unique Place Saved Rep Bytes Map Save Small Eval) as (next & Reach & Next & Effect).
-    destruct (placed_cons _ _ _ _ Store) as [At _]. eapply line_rule; [exact At| |].
+    destruct (placed_cons _ _ _ _ Store) as [At _]. eapply routed_line; [exact At|apply ordinary_here; discriminate| |].
     + exists (Basic (Ordinary (IMov S64 (SReg RAX) (home_register r)))). split; [destruct r; reflexivity|].
       intros p n need E. rewrite file_attempted_basic in E. discriminate.
     + intro h. rewrite <- Value in Next,Effect. destruct r; exists next; exact (conj Reach (Finish _ _ Reach Next Effect)).
@@ -111,7 +111,7 @@ Proof.
     assert (BP : get_reg S64 RBP v = get_reg S64 RBP u) by (apply Other; [now left|discriminate]).
     destruct (store_result a c lo cur rc entry delta v (slot_access_after rc c entry m u v delta S64 Write Access Bytes Map BP))
       as (op & suf & operands & E & Safe & Step). rewrite E in Store. destruct (placed_cons _ _ _ _ Store) as [At _].
-    eapply line_rule; [exact At|exact Safe|]. intro h. rewrite Step,BP,Value.
+    eapply routed_line; [exact At|apply ordinary_here; inversion E; discriminate|exact Safe|]. intro h. rewrite Step,BP,Value.
     destruct (write_slot_result md c entry ge f (lowered x) rc st locals cs b locs rest j m fuel d k o args u v delta y
       Skip Plan Ctx (proj1 (Form _ _ _ _ _ _ _ _ _ Act Ok)) Member Unique Place Access Rep Bytes Map Save Small Eval)
       as (next & Reach & Next & Effect). exists next. split; [exact Reach|exact (Finish _ _ Reach Next Effect)].

@@ -12,6 +12,7 @@ From Backend Require Import Text Asm Plan Layout Emit EmitOps Regs Amd64Word Amd
   SelectCompare SelectALU SelectSpill SelectScratch SelectLanes SelectSplit SelectLimit
   Amd64AuditEffect Amd64LoopGuard Amd64Labels Gimso SelectFragment Amd64ProcedureLoop
   SelectSplitLet SelectRoutes SelectInv SelectDriver LocatedAllocation LocatedTyped Fuse Amd64Compiled Amd64AuditCompiler.
+From Backend Require Import SelectRouting SelectLetRoute.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -119,13 +120,13 @@ Proof.
     do 2 eexists; repeat split; eassumption.
 Qed.
 
-Theorem run_restore {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_restore_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (route : routing a) :
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge allow_locals hs (result:=result) fam_restore.
+  linked_family_by w md os a ge allow_locals route (result:=result) fam_restore.
 Proof.
-  intros V Plain Keep Built Labels Typed. apply (run_split_let w md os a ge hs _ V Plain Keep Built Typed).
+  intros V Plain Keep Built Labels Typed. apply (run_split_let w md os a ge route _ V Plain Keep Built Typed).
   - intros item ord eb off idx d k o args Act Ok.
     destruct (restore_shape _ _ _ _ _ Ok) as (p & arg & src & -> & -> & -> & _).
     split; [left; auto|]. apply no_resumes. unfold emitted. rewrite Act,restore_emitted.
@@ -150,10 +151,12 @@ Proof.
     + unfold l,i. unfold pm in Value. destruct p; cbn -[value_x view lo_place op_res sse_integer wrap] in Value |- *;
         rewrite Value; reflexivity.
     + intros pc last Here Open End. set (site := local_label (rc_cx rc) b (decimal idx)).
-      refine (split_run a c ge (layout_of md) l hs (cuts os md) (rep os md (inv w md os a ge allow_locals)) pc u
+      refine (split_run a c ge (layout_of md) l route (cuts os md) (rep os md (inv_by w md os a ge allow_locals route)) pc u
         (compare_code rc p arg) "jb" (site "small") (adjust_code p) (truncate_float (floating p) L) (site "converted")
         CondB (compared u p x) _ Labels Here Open Nonempty ltac:(destruct p; discriminate) ltac:(discriminate)
+        ltac:(discriminate) _ _ _
         eq_refl (fun _ _ _ => eq_refl) (compare_trace a c _ l rc p arg src u X Access) _ End).
+      all: try solve [destruct p; try unfold compare_code; repeat first [apply append_stays | apply load_stays | apply ins_stays; [discriminate|] | solve [intros line []]]].
       intros v C. pose proof C as [[B [M Other]] [A [T Flag]]].
       cbn [condition_holds]. rewrite Flag, <- (unsigned_agrees (format_of p) x ltac:(destruct p; reflexivity) Fit).
       destruct (below _ _); [|now apply adjust_trace].
@@ -162,6 +165,13 @@ Proof.
       * split; [exact B|]. split; [exact M|]. intros r Obs Ne. rewrite get_set_reg_other by exact Ne. now apply Other.
       * now rewrite get_set_reg_same by easy.
 Qed.
+
+Theorem run_restore {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+  validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
+  unique_labels (output_lines os) = true ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  linked_family w md os a ge allow_locals hs (result:=result) fam_restore.
+Proof. exact (run_restore_by w md os a ge (FileRun a hs)). Qed.
 
 Import IRNotation.
 Example unsigned_outputs : let file := [IFunc ir_fn{ "export" "truncate"(L %"x") -> (RClass L) {
