@@ -122,9 +122,10 @@ Qed.
 
 (** We can reuse a proof about a list of instructions if none of
     them can call another file. Each step the old proof takes in the
-    IR is still available when we allow outside calls. *)
-Theorem local_fragment_lift r post lines p l u :
-  Forall (fun x => forall v, leaves r x v = false) lines ->
+    IR is still available when we allow outside calls. The processor
+    skips labels without consulting the router. *)
+Theorem instruction_fragment_lift r post lines p l u :
+  Forall (fun x => match x with Ins _ _ _ => forall v, leaves r x v = false | _ => True end) lines ->
   SelectFragment.fragment_with owned result a c ge lo post lines p l u ->
   fragment_with a E r owned result ge lo c post lines p l u.
 Proof.
@@ -137,5 +138,14 @@ Proof.
       destruct Next as (m & Path & [ [Same Tail] | Exit ]).
       * exists m. split; [now apply OpenLocated.lift_run|]. left. split; [exact Same|now apply IH].
       * exists m. split; [now apply OpenLocated.lift_run|now right].
+Qed.
+
+Theorem local_fragment_lift r post lines p l u :
+  Forall (fun x => forall v, leaves r x v = false) lines ->
+  SelectFragment.fragment_with owned result a c ge lo post lines p l u ->
+  fragment_with a E r owned result ge lo c post lines p l u.
+Proof.
+  intro Local. apply instruction_fragment_lift. eapply Forall_impl; [|exact Local].
+  intros x Here. destruct x; auto.
 Qed.
 End Bridge.
