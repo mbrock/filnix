@@ -106,6 +106,9 @@ let
           END { print "summary", program, "files", files, "library", files-length(library),
                       "getter", files-length(getter), "before-narrow", l, g }
         ' $out/report | tee -a $out/report
+        # The report keeps each refusal. The cover counts a file only when
+        # the proposed rules remove every blocker on its compiled route.
+        python3 ${./direct-cover.py} $out/report >$out/cover
         # Zero cannot accommodate the first frame. The same image with the
         # original stack limit must accept the inventory in the zlib control.
         ${pkgs.lib.optionalString (program == "example") ''

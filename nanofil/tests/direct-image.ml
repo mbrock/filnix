@@ -214,6 +214,9 @@ let failure id =
   let i = num id in
   let md = source i and ls = listing i and os = outputs.(i) and w = at_file count views id in
   let item test = Option.map item_name (first_bad test md) in
+  let refusal f pos stage kind target =
+    Printf.printf "refusal\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n" check objects.(i)
+      (name_text f.fn_name) pos stage kind target in
   match check with
   | "build" ->
     if check_file table zero source listing points i then None
@@ -257,30 +260,52 @@ let failure id =
       else (if check="getter" then accepts id else library_file count raw unit_at views providers locate rel library scope id),
            library_route count raw locate unit_at rel views providers library id in
     if accepted then None else
-    let bad test = first_bad test (items md) in
+    let plan = items md in
     let free = check<>"select" && free_enabled count raw locate rel views providers library id in
     let site stage x =
       let kind = if fam_free md x then "free" else if fam_variadic md x then "variadic"
         else if fam_call md x then "local" else if fam_outside md x then "outside"
         else if fam_get md x then "getter" else if fam_return x then "return"
-        else if fam_dynamic_for true md x || fam_fast md x then "indirect" else "other" in
-      let dst = match request x with
-        | Some (((n,_),_),_) -> name_text n
-        | None -> Option.fold ~none:"-" ~some:name_text (external_name x) in
+        else if thunk_with true false false false md x then "borrowed"
+        else match x.action0 with
+          | Instruction (_,_,_,EPlain (_,PAbi acts)) when List.exists (function ADispatch _ -> true | _ -> false) acts -> "indirect"
+          | _ -> "other" in
+      let dst = match request x, x.action0 with
+        | Some (((n,_),_),_),_ -> name_text n
+        | None,Instruction (_,_,_,op) -> (match decode_named (unmark op) with
+          | Some ((_,TImplementation (n,_)),_) -> name_text n
+          | _ -> Option.fold ~none:"-" ~some:name_text (external_name x))
+        | _ -> "-" in
+      let kind = match stage, List.assoc_opt (TAtom dst) providers with
+        | "route",Some j when (match Hashtbl.find defs (num j,dst) with Function _,None -> true | _ -> false) -> "image-variadic"
+        | _ -> kind in
+      if check<>"select" then refusal x.fn (string_of_int (start os x)) stage kind dst;
       Some (Printf.sprintf "%s:%s:%d:%s:%s" stage (name_text x.fn.fn_name) (start os x) kind dst) in
-    let rec diagnose = function
-      | [] -> Some "missing-plan"
-      | (stage,p)::rest -> match bad p with Some x -> site stage x | None -> diagnose rest in
     let flat = is_flat md and provide = if check="getter" then compiled id else getter_provide count linked views id in
-    if not flat && not (List.for_all (includes mixed_scope) md) then Option.map ((^) "locals:") (item (includes mixed_scope))
-    else diagnose ["binding",(fun x -> flat || (not (fam_variadic md x) &&
+    let first = ref None in
+    let record reason = if !first=None then first := reason in
+    if not flat then List.iter (function IFunc f when not (mixed_scope f) ->
+      if check<>"select" then refusal f "-" "scope" "locals" "-";
+      record (Some ("locals:" ^ name_text f.fn_name)) | _ -> ()) md;
+    List.iter (fun (stage,test) -> List.iter (fun x ->
+      if (check<>"select" || !first=None) && not (test x) then record (site stage x)) plan)
+      ["binding",(fun x -> flat || (not (fam_variadic md x) &&
         (not (fam_call md x) || List.for_all (local_line ls) (emitted x))));
       "family",family_site md; "selection",(if flat then direct_site free provide os md else mixed_site free provide os md);
-      "route",(fun x -> not (fam_outside md x) || route x)]
+      "route",(fun x -> not (fam_outside md x) || route x)];
+    if !first=None then Some "missing-plan" else !first
   | "inventory" ->
     if entry_file count views first id md then None else
     (match item (inventory_item w md machine) with None -> item (entry_item views.shared_world md) | r -> r)
-  | "narrow" -> if narrow_file w md then None else item (narrow_item w md)
+  | "narrow" -> if narrow_file w md then None else begin
+      List.iter (function IFunc f ->
+        if not (mixed_scope f) then refusal f "-" "scope" "locals" "-";
+        List.iteri (fun b block -> List.iteri (fun j op -> match op with
+          | Let (_,P,Copy,[Global n]) when not (pinned w md op) ->
+            refusal f (Printf.sprintf "%d:%d" b j) "import" "unpinned" (name_text n)
+          | _ -> ()) block.b_insts) f.fn_blocks | _ -> ()) md;
+      item (narrow_item w md)
+    end
   | _ -> invalid_arg check
 let () =
   if check="library" then List.iter (fun id ->
