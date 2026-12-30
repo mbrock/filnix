@@ -15,7 +15,7 @@ Variable files : id -> file.
 Variable units : id -> nat.
 Variable V : @views count.
 Definition accepts i := match force_pieces (module_code_allocated (program (files i))) with
- | Some os => DirectCheck.check files units V i (fun _ => true) os
+ | Some os => orb (DirectCheck.check files units V i (fun _ => true) os) (DirectCheck.mixed files units V i os)
  | None => false end.
 Definition checked := forallb accepts (Ownership.enumerate count).
 End Checks.
@@ -75,8 +75,9 @@ Proof.
   - intros i D c p _ Here Called Ready Stack Label.
     pose proof (proj1 (forallb_forall _ _) Check i (Ownership.full _ i)) as Test. unfold accepts in Test.
     destruct (force_pieces _) as [os|] eqn:Build; [|discriminate].
-    exact (DirectSelect.start files locate units relocate V L i D c (fun _ => true) os p Good Linked
-      (Links i D c Called Here Ready Stack) (Services i) Envs Build (DirectCheck.checked files units V i D _ _ Test) eq_refl
+    destruct (DirectCheck.admitted files units V i D os _ (proj1 (proj1 (ready_at _ _ _ Ready))) Test) as (s & Cases & Admit).
+    exact (DirectSelect.start files locate units relocate V L i D c s os p Good Linked
+      (Links i D c Called Here Ready Stack) (Services i) Envs Build Cases Admit
       (proj1 Here) (proj1 (proj2 (proj2 Here))) (Use _ _ _ (proj2 (proj2 (proj2 Here)))) Ready Label).
 Qed.
 End Direct.

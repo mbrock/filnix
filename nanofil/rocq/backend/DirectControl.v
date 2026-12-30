@@ -7,7 +7,8 @@ From Nanofil Require Validate IRNotation.
 From Backend Require Import Asm Amd64Compiled Amd64AuditCompiler Amd64Machine Amd64Memory Amd64Word
   SelectTerms SelectCrossEdge SelectCrossPair SelectLinkExample OverrideExample.
 From Backend Require Regs ImageLines ResolutionControl Resolution ImageBuild Placement SelectStubExample
-  SelectCrossImage ImageViews DirectSafety DirectNarrow DirectManifest DirectGrants.
+  SelectCrossImage ImageViews DirectSafety DirectNarrow DirectManifest DirectGrants DirectFrame
+  SelectFamilies SelectDriver ImageLocalBindings SelectInvoke.
 Import ListNotations.
 Local Open Scope Z_scope.
 Local Open Scope string_scope.
@@ -32,6 +33,44 @@ Example positive H :
   DirectSafety.checked (DirectManifest.image (raw H) views providers) units views = true /\
   DirectSafety.inventory (raw H) views providers call = true /\ DirectNarrow.checked (raw H) views providers = true.
 Proof. vm_compute. repeat split. Qed.
+
+(** The root calls outer in its own file. When outer calls inner in
+    the other file, the root still waits on the stack. The original
+    check rules out this stack even though neither caller owns locals. *)
+Section Mixed.
+Import IRNotation.
+Definition root := ir_fn{ "export" "root"(W %"x") -> (RClass W) {
+  @"start": call %"y" : W = $"outer"(W %"x") => ret %"y"
+} }.
+Definition mixed_caller := IFunc root :: SelectStubExample.md.
+Definition mixed_source i := if Nat.eqb i 0 then mixed_caller else program (pair leaf_id).
+Definition mixed_text := Eval vm_compute in match force_pieces (Regs.module_code_allocated mixed_caller) with
+  | Some os => output_lines os | None => [] end.
+Definition mixed_listing i := if Nat.eqb i 0 then mixed_text else code (pair leaf_id).
+Definition mixed_symbols := ResolutionControl.symbols mixed_listing.
+Definition mixed_points := ResolutionControl.points mixed_listing.
+Lemma mixed_accepted : ImageBuild.check mixed_symbols 0 mixed_source mixed_listing mixed_points 2 = true.
+Proof. vm_compute. reflexivity. Qed.
+Definition mixed_raw H := ImageBuild.files mixed_symbols 0 mixed_source mixed_listing mixed_points 2 mixed_accepted (fun _ _ => None) H (fun _ _ => None).
+Example nested H :
+  Resolution.check mixed_symbols 0 mixed_listing mixed_points 2 ResolutionControl.same patch (fun _ _ => None) = true /\
+  Placement.check mixed_symbols 0 mixed_source mixed_listing mixed_points 2 ResolutionControl.same (Resolution.resolve mixed_symbols patch) [] = true /\
+  DirectManifest.check (mixed_raw H) units views providers = true /\
+  DirectSafety.checked (DirectManifest.image (mixed_raw H) views providers) units views = true /\
+  DirectNarrow.checked (mixed_raw H) views providers = true /\ DirectFrame.flat mixed_caller (fun _ => true) = false /\
+  List.length (filter (SelectFamilies.fam_call mixed_caller) (SelectDriver.items mixed_caller)) = 1%nat /\
+  List.length (filter (SelectFamilies.fam_outside mixed_caller) (SelectDriver.items mixed_caller)) = 1%nat.
+Proof. vm_compute. repeat split. Qed.
+
+(** The linker may replace a weak target. Keep the labels and the
+    instructions in place and change only the binding directives. *)
+Definition weaken l := match l with
+  | Ins "call" None [OSym (ELit (LSym n))] => [Dir (DWeak (LSym n))]
+  | _ => [] end.
+Example binding : ImageLocalBindings.checked mixed_caller mixed_text SelectInvoke.no_local_objects = true /\
+  ImageLocalBindings.checked mixed_caller (List.app mixed_text (flat_map weaken mixed_text)) SelectInvoke.no_local_objects = false.
+Proof. vm_compute. split; reflexivity. Qed.
+End Mixed.
 
 (** Neither file needs a loan. The caller invokes the leaf through a
     function import, and the failure reporters stop execution. *)

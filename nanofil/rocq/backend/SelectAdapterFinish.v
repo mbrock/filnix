@@ -37,7 +37,7 @@ Let outer := call_machine c.
 Let code := output_lines os.
 Let cut := cuts os md.
 Let run := run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut
-  (rep os md (inv_by w md os a ge allow_locals route)) c.
+  (region_post m (rep os md (inv_by w md os a ge allow_locals route))) c.
 
 Theorem finish_adapter K ro arrays resume v x cap lw drop extra :
   invalidate_locals locals prior = Some m -> SelectReleaseLocals.released_locals K prior m -> SelectEndLocals.returned_rows w ((lf,pd)::cs) prior m -> SelectRuntime.represents_memory w u m ->
@@ -102,7 +102,7 @@ Proof.
   replace (cut resume) with (match lines with [] => cut resume | _ => false end)
     by (destruct lines; [reflexivity|symmetry; apply Interior; cbn [List.length]; lia]).
   refine (placed_by route FileCall.owned result ge lo cut
-    (rep os md (inv_by w md os a ge allow_locals route)) c _ (resume + List.length lines)%nat l _ lines resume l v (rt_refl _ _ _) BodyAt eq_refl ltac:(intros; apply Interior; lia)
+    (region_post m (rep os md (inv_by w md os a ge allow_locals route))) c _ (resume + List.length lines)%nat l _ lines resume l v (rt_refl _ _ _) BodyAt eq_refl ltac:(intros; apply Interior; lia)
     (routed_exit a c ge lo l route (fn_ret f) res done drop extra _ resume v Kind Res Run)).
   intros dst next t i _ (-> & -> & g & h & ->) Dst. change (i = last) in Dst. subst i.
   set (z := restored c (fn_ret f) (released drop g v) before extra h).
@@ -134,7 +134,7 @@ Proof.
   assert (Size : forall sh, wrap S64 (result_half sh (clear_half (fn_ret f) sh) (staged (fn_ret f) v)) = result_half sh (clear_half (fn_ret f) sh) (staged (fn_ret f) v)).
   { intro sh. unfold result_half. destruct (clear_half (fn_ret f) sh); [reflexivity|apply wrap_small,get_reg_range]. }
   assert (LW : wrap S64 lw = lw) by (rewrite <- Shadow; apply Size).
-  refine (copy_result a route c ge cut (rep os md (inv_by w md os a ge allow_locals route)) result md l lf x lw cap
+  refine (copy_result a route c ge cut (region_post m (rep os md (inv_by w md os a ge allow_locals route))) result md l lf x lw cap
     parent z caller pl dest last exc retok finish Unique _ _ Valid Member Ctx Space BackZ (bounds_at w md os a _ _ _ _ Current) Parent
     Framed (area w md rt _ _ _ _ _ Current pl caller Plan Ctx) Fresh _ Home Zero ltac:(destruct extra; reflexivity) _ LW _ _ _).
   - unfold copy_lines. rewrite <- Pair. exact TailAt.
@@ -159,7 +159,7 @@ Proof.
     assert (State : active_frame w md os a c parent next t).
     { refine (keep_frame_local w md os a _ _ _ _ next t Ready Current _ eq_refl Map' eq_refl Local).
       exists pl,caller. exact (conj Plan (conj Ctx New)). }
-    apply finish_channel_by; [unfold copy_lines; rewrite <- Pair; exact Exit|]. intros pc StartAt.
+    refine (finish_channel_by (result:=result) (OutsideStep:=OutsideStep) w md os a ge allow_locals route c next _ t _ _); [unfold copy_lines; rewrite <- Pair; exact Exit|]. intros pc StartAt.
     enough (Both : SelectRetained.resident w md c next t /\ SelectLocalState.live w md c next t).
     { destruct Both. constructor; try assumption.
     + destruct Path as (n & init & first & Neg & Init & Reach). exists n,init,first. split; [exact Neg|].

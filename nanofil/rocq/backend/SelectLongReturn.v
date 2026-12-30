@@ -49,7 +49,7 @@ Theorem nested_longs_by (route : routing a) (LocalExit : SelectCall.local_exit r
   input_word false rc s u (view (lo_place lo f) st) arg y ->
   lines <> [] -> Amd64LoopGuard.placed_at (output_lines os) pc lines ->
   (forall j, (pc < j < pc + List.length lines)%nat -> cuts os md j = false) ->
-  run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) (rep os md (inv_by w md os a ge allow_locals route)) c false l pc u.
+  run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) (region_post m (rep os md (inv_by w md os a ge allow_locals route))) c false l pc u.
 Proof.
   intros s pd fr l ret lines Stay Program Local Bank SavedLF Ready External Origin Path Replay Map Roots Parents Origins Slots Free
     (Objects & Suffix & Window & Site & Point & Address & Room & Stack & pl & Plan & Ctx & Dst & Dst' & Ne)
@@ -62,7 +62,7 @@ Proof.
   { destruct Path as (z & init & first & Neg & Start & Reach). exists z,init,first. split; [exact Neg|].
     split; [exact Start|eapply append_core; eassumption]. }
   assert (Run : fragment result a inner ge lo
-      (fun dst next v => dst = Some (Resume resume) /\ rep os md (inv_by w md os a ge allow_locals route) c next resume v) lines pc l u).
+      (fun dst next v => dst = Some (Resume resume) /\ region_post m (rep os md (inv_by w md os a ge allow_locals route)) c next resume v) lines pc l u).
   { unfold lines. rewrite SelectNumericReturn.emitted by reflexivity.
     refine (SelectNumericReturn.move_number inner a ge lo rc f st _ l l pc L src x false false u _ eq_refl Word (proj1 Frame) (rt_refl _ _ _) _).
     intro i. refine (SelectNumericReturn.move_number inner a ge lo rc f st _ l ret i L arg y true false _ _ eq_refl
@@ -120,7 +120,7 @@ Proof.
         exact (body_frame _ _ _ _ _ Body').
       - intros _ Active. apply SelectRetained.at_cut; [exact Empty|]. eapply in_body; [exact (fun n => Point n None)|exact Active]. }
     destruct Restored as [Resident Alive].
-    exists next. split; [now apply rt_step|]. split; [reflexivity|]. split; [exact Site|].
+    exists next. split; [now apply rt_step|]. split; [reflexivity|]. split; [reflexivity|]. split; [exact Site|].
     constructor; try assumption.
     - exact (replay_one _ _ _ _ _ _ Program Ready (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Step eq_refl).
     - unfold backed. now rewrite Same.
@@ -137,7 +137,7 @@ Proof.
   pose proof (nested_fragment LocalExit md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow
     Address Run) as Whole.
   destruct lines; [contradiction|].
-  refine (segment_local route c ge lo (cuts os md) (rep os md (inv_by w md os a ge allow_locals route))
+  refine (segment_local route c ge lo (cuts os md) (region_post m (rep os md (inv_by w md os a ge allow_locals route)))
     _ _ l _ _ _ _ _ Stay (rt_refl _ _ _) Here eq_refl Interior Whole).
   intros dst next v j Reach (-> & Done) Target. change (j = resume) in Target. subst j. split; [|exact Done].
   destruct Suffix as (item & Y & InR & _). apply existsb_exists. exists item. split; [exact Y|].

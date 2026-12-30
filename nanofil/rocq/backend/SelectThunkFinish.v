@@ -79,7 +79,7 @@ Let pd := mkPending (SelectResult.result_binding rc d) None.
 Let fr := mkLFrame f st locals None (Exec b [] j).
 Let l := mkLConfig fr ((lf,pd)::cs) prior fuel.
 Let run := run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
-  (rep os md (inv_at_by w md os a ge allow_locals route (pending_names d))) c.
+  (region_post m (rep os md (inv_at_by w md os a ge allow_locals route (pending_names d)))) c.
 
 Theorem finish_thunk K ro arrays resume v x cap lw :
   invalidate_locals locals prior = Some m -> SelectReleaseLocals.released_locals K prior m -> SelectEndLocals.returned_rows w ((lf,pd)::cs) prior m -> SelectRuntime.represents_memory w u m ->
@@ -150,7 +150,7 @@ Proof.
   assert (Cut : cuts os md resume = true).
   { destruct Suffix as (y & Y & InR & _). apply existsb_exists. exists y. split; [exact Y|].
     apply existsb_exists. exists resume. split; [now right|apply Nat.eqb_refl]. }
-  rewrite Cut. apply as_tree, SelectRun.leaf. split; [exact Site|].
+  rewrite Cut. apply as_tree, SelectRun.leaf. split; [reflexivity|]. split; [exact Site|].
   enough (Both : SelectRetained.resident_with (pending_names d) w md c next v /\ SelectLocalState.live w md c next v).
   { destruct Both. constructor; try assumption.
     - destruct Reach as (n & init & first & Neg & Start & Path). exists n,init,first. split; [exact Neg|].

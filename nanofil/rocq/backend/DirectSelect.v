@@ -2,7 +2,7 @@
     external function. We follow the caller's argument moves to the
     call instruction and match the linker's destination with the IR
     call. The caller can resume only with a result from that body. *)
-From Stdlib Require Import List String Bool ZArith Lia.
+From Stdlib Require Import List String Bool ZArith Lia Relations.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance ExternalMachine.
 From Backend Require Import SelectTerms SelectCrossEdge FunctionImage.
@@ -23,7 +23,7 @@ Local Open Scope Z_scope.
 From Backend Require Import ImageRedirect OpenLocated SelectTrack.
 From Backend Require SelectCrossProtect LinkedRows InitialCaps Marked FileCuts.
 From Backend Require Lift ReturnCut Dispatch ExitHistory PacketRoot DirectFrame DirectMachine.
-From Backend Require DirectCall DirectPolicy.
+From Backend Require DirectCall DirectPolicy ImageLocalBindings SelectLifetime SelectReserved.
 Section Image.
 Context {count : nat}.
 Local Abbreviation id := (Fin.t count).
@@ -57,7 +57,8 @@ Theorem straight_row : built A -> image_linked files locate units relocate ->
     forall x l pc u, fam_outside md x = true -> resumes os md x = [] ->
     (exists n sig r args dst q, request x = Some (n,sig,r,args) /\ SelectRuntime.fast_object w n = Some (sig,dst) /\
       overrides files units i (SelectOutsideForm.target n sig) j q) ->
-    site os md x l pc -> cuts os md pc = true -> reaches mode c pc u -> lc_callers l = [] ->
+    site os md x l pc -> cuts os md pc = true -> reaches mode c pc u ->
+    Forall (fun p => local_objects (lf_fn (fst p)) = [] /\ lf_locals (fst p) = []) (lc_callers l) ->
     let state := tracking effect md ge (fun _ => True) (Lift.recorded w L (inv_by w md os a ge true mode)) in
     state c l pc u -> run_by mode (OutsideStep:=effect) FileCall.owned (ReturnCut.result L w ge) ge lo
       (cuts os md) (rep os md state) c false l pc u.
@@ -216,8 +217,29 @@ Definition selected os prog x := Dispatch.handles prog x ||
   (fam_outside prog x && match resumes os prog x with [] => true | _ => false end).
 Definition resolved x := exists j n sig r args dst q, request x = Some (n,sig,r,args) /\
   SelectRuntime.fast_object w n = Some (sig,dst) /\ overrides files units i (SelectOutsideForm.target n sig) j q.
-Definition checks s os := DirectFrame.flat md s = true /\ SelectScope.all_on (family_with true false) md s = true /\
-  SelectScope.all_on (selected os) md s = true /\
+(** A file may keep local objects if it never suspends a caller in
+    that file. Otherwise we check that each local call stays in the
+    file and that no suspended function can own local objects. *)
+Definition mixed os prog x := selected os prog x || fam_call prog x.
+
+Lemma empty_names f ls : local_objects f = [] -> SelectLifetime.named f ls -> ls = [].
+Proof.
+  intros Empty Names. destruct ls as [|[n value] rest]; [reflexivity|].
+  destruct (Names n value (or_introl eq_refl)) as (len & Decl & _). rewrite Empty in Decl. contradiction.
+Qed.
+
+Lemma local_call x : fam_call md x = true -> fam_call_for true md x = true.
+Proof.
+  unfold fam_call_for,fam_call,no_local_objects. destruct (action x) as [| |idx_block eb off op| |]; try discriminate.
+  destruct (decode_scalar op) as [[[[[idx d] name] sig] args]|]; try discriminate.
+  destruct (nth_error (fn_blocks (fn x)) idx_block); try discriminate.
+  destruct (local_objects (fn x)); [auto|discriminate].
+Qed.
+
+Definition checks s os := SelectScope.all_on (family_with true false) md s = true /\
+  ((DirectFrame.flat md s = true /\ SelectScope.all_on (selected os) md s = true) \/
+   (SelectScope.closed_calls md s = true /\ (forall f, s f = true -> local_objects f = []) /\
+    ImageLocalBindings.checked md (code A) s = true /\ SelectScope.all_on (mixed os) md s = true)) /\
   forall x, In x (items md) -> s (fn x) = true -> fam_outside md x = true -> resolved x.
 Let E := LinkedIR.E_link L.
 Let result := ReturnCut.result L w ge.
@@ -229,7 +251,7 @@ Theorem start s os p : (forall j, built (files j)) -> image_linked files locate 
   SelectRuntime.ready w md c -> label_pc (code A) (call_label c) = Some p ->
   DirectMachine.cursor files locate units relocate V L i D c p (call_machine c).
 Proof.
-  intros All Linker Links Services Envs Built (Flat & Family & Cases & Resolve) Admit Honest Outside Sites Ready At.
+  intros All Linker Links Services Envs Built (Family & Cases & Resolve) Admit Honest Outside Sites Ready At.
   pose proof (All i) as Good. fold A in Good. destruct Good as (Valid & [Plain Reads] & (out & Build & Listing & Unique) & Env).
   fold md in Build. rewrite Built in Build. injection Build as <-.
   pose proof (proj1 (DirectPolicy.extends files locate units relocate V L i D) c p At) as Pre.
@@ -244,24 +266,72 @@ Proof.
       (SelectTyped.typed_call w md Valid ge d fuel init first Base Ok Neg Start) l Reach). }
   pose proof (environment_base _ _ _ Env) as Base.
   destruct (DirectFrame.seeded L w md os a ge m s false Valid Plain Reads Built Unique Honest Typed Family Base) as [Seed Run].
-  set (state := tracking E md ge (fun _ => True) (Lift.recorded w L (inv_by w md os a ge true m))).
+  set (normal := inv_by w md os a ge true m).
+  set (pending := fun d => inv_at_by w md os a ge true m [d]).
+  set (track := fun inv => tracking E md ge (fun _ => True) (Lift.recorded w L inv)).
+  set (state := fun d l j v => track normal d l j v \/ exists dest, track (pending dest) d l j v).
+  set (step := fun inv => run_by m (OutsideStep:=E) FileCall.owned result ge lo (cuts os md) (rep os md inv) c false).
+  assert (Embed : forall inv l pc u, (forall last j v, track inv c last j v -> state c last j v) ->
+    step (track inv) l pc u -> step state l pc u).
+  { intros inv l pc u Into Tree. unfold step in *. eapply settle_by; [|exact Tree].
+    intros last j v _ [Y S]. exists last. split; [apply rt_refl|exact (conj Y (Into _ _ _ S))]. }
+  assert (Carry : forall inv l pc u, (forall last j v, track inv c last j v -> state c last j v) ->
+    ExitHistory.trace w L (call_memory c) (lc_mem l) -> open_reached E md ge c l ->
+    run_by m (OutsideStep:=E) FileCall.owned result ge lo (cuts os md) (region_post (lc_mem l) (rep os md inv)) c false l pc u -> step state l pc u).
+  { intros inv l pc u Into H Actual Tree. apply (Embed inv _ _ _ Into).
+    exact (track_by a m ge (fun _ => True) _ _ _ _ _ _ result result (fun _ _ _ _ _ h => h)
+      (Lift.lift m E _ result ge lo _ os md inv c l pc u w L Tree H) I Actual). }
   set (branch := SelectRun.tree a E (policy_of m) FileCall.owned result ge lo c (cuts os md) (rep os md state)).
   assert (Restart : forall l pc u, reaches m c pc u -> branch (cuts os md pc) l pc u -> branch false l pc u).
   { intros l pc u Prefix Tree. destruct (cuts os md pc) eqn:Cut; [|exact Tree].
     inversion Tree as [l' p' u' [[x Site] State]| | |]; subst.
-    pose proof State as [[Trace Inv] [_ Actual]].
-    destruct (DirectFrame.reached_inside E md ge (fun d => d = c) s (proj1 Base) Flat
-      ltac:(intros d ->; exact (conj (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Admit)) c l eq_refl Actual) as [Here Empty].
-    rewrite (proj1 (proj2 Site)) in Here.
-    pose proof (SelectScope.checked_on _ _ _ _ Cases (proj1 Site) Here) as Test.
-    unfold selected in Test. rewrite !orb_true_iff,!andb_true_iff in Test. apply as_tree.
+    apply as_tree. destruct State as [State|[dest [[Trace Pend] [_ Actual]]]].
+    2: { apply (Carry normal _ _ _ (fun _ _ _ h => or_introl h) Trace Actual).
+         exact (finish_pointer_by w md os a ge true m c l pc u dest (SelectRuntime.linked_origins _ _ Honest) Pend). }
+    pose proof State as [[Trace Inv] [_ Actual]]. pose proof Inv as [_ _ _ Path].
+    assert (Entry : forall d, d = c -> In (IFunc (call_function d)) md /\ s (call_function d) = true).
+    { intros d ->. exact (conj (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Admit). }
+    assert (Class : s (fn x) = true /\ (lc_callers l = [] \/ lf_locals (lc_frame l) = []) /\
+      Forall (fun p => local_objects (lf_fn (fst p)) = [] /\ lf_locals (fst p) = []) (lc_callers l) /\
+      (selected os md x = true \/ (fam_call md x = true /\ SelectScope.outgoing md s (fn x) /\ stays_on m (emitted x)))).
+    { destruct Cases as [[Flat Rows]|(Closed & Nil & Bind & Rows)].
+      - destruct (DirectFrame.reached_inside E md ge _ s (proj1 Base) Flat Entry c l eq_refl Actual) as [Here Empty].
+        rewrite (proj1 (proj2 Site)) in Here. rewrite Empty. split; [exact Here|]. split; [now left|].
+        split; [constructor|]. left. exact (SelectScope.checked_on _ _ _ _ Rows (proj1 Site) Here).
+      - destruct (SelectScope.reached_inside E md ge _ s (proj1 Base) Closed Entry c l eq_refl Actual) as [Here Older].
+        split; [now rewrite <- (proj1 (proj2 Site))|]. split.
+        { right. exact (empty_names _ _ (Nil _ Here) (proj1 (SelectLifetime.reached_names w md ge c l Valid Plain Reads Base Ready Path))). }
+        split.
+        + pose proof (SelectReserved.older_names w md ge c l Valid Plain Reads Base Ready Path) as Names.
+          rewrite Forall_forall in Older, Names |- *. intros pair Hit. specialize (Names pair Hit).
+          pose proof (Nil _ (Older pair Hit)) as Empty. exact (conj Empty (empty_names _ _ Empty Names)).
+        + rewrite (proj1 (proj2 Site)) in Here.
+          pose proof (SelectScope.checked_on _ _ _ _ Rows (proj1 Site) Here) as Test.
+          apply orb_true_iff in Test as [Ok|Call]; [now left|]. right. split; [exact Call|].
+          split; [exact (SelectScope.outgoing_at _ _ _ Closed (proj1 Site) Here)|].
+          pose proof (proj1 (ImageLocalBindings.bindings files locate units relocate i V D s Bind)) as Bindings.
+          intros line Hit v. destruct (Bindings x (proj1 Site) (proj2 (andb_true_iff _ _) (conj Here Call)) line Hit)
+            as [(op & suf & args & -> & Other)|(name & -> & q & Label & Size & Local & Inside)].
+          * now apply ordinary_here.
+          * unfold stays. rewrite Policy. exact (ImageLibrary.direct_here files locate i units relocate name q v Linker Local Inside Label Size). }
+    destruct Class as (Here & Free & Empty & [Test|(LocalCall & Calls & Stay)]).
+    2: { apply (Carry normal _ _ _ (fun _ _ _ h => or_introl h) Trace Actual).
+         exact (call_preserving (OutsideStep:=E) w md os a ge (fun _ _ _ => false) true false Built Unique Typed Valid s Family
+           (ReturnCut.local L w ge) m Honest x c l pc u Calls (local_call _ LocalCall) Site Cut Prefix Inv Stay). }
+    unfold selected in Test. rewrite !orb_true_iff,!andb_true_iff in Test.
     destruct Test as [[Ok|[Ret Local]]|[Call NoneLeft]].
-    - exact (Run x c l pc u Ok Site Cut Prefix State).
-    - refine (SelectFamilies.return_top_at (OutsideStep:=E) w md os a ge (fun _ _ _ => false) true false Built Unique Typed (rep os md state) m
-        (SelectRuntime.linked_origins _ _ Honest) Valid Plain Reads Base x c l pc u Ret Site Cut Prefix Inv Actual Empty
-        (ImageLibraryLines.plain m _ Local) result (ReturnCut.local L w ge) _).
-      intros why v o Done. exists (lf_locals (lc_frame l)). split; [exact Done|]. intros k _. exact (ExitHistory.account _ _ _ _ Trace).
+    - exact (Embed normal _ _ _ (fun _ _ _ h => or_introl h) (Run x c l pc u Ok Site Cut Prefix State)).
+    - pose proof (return_preserving (OutsideStep:=E) w md os a ge (fun _ _ _ => false) true false Built Unique Typed m
+        (SelectRuntime.linked_origins _ _ Honest) Valid Plain Reads Base x c l pc u Ret Site Cut Prefix Inv Actual
+        (ImageLibraryLines.plain m _ Local) result (ReturnCut.local L w ge)
+        (fun why v o Done => ex_intro _ _ (conj Done (fun k _ => ExitHistory.account _ _ _ _ Trace)))) as Back.
+      destruct (lc_callers l); [apply Back|]. destruct Free as [Bad|Nil]; [discriminate|].
+      destruct Back as (after & Pop & Next). rewrite Nil in Pop.
+      injection Pop as <-. destruct Next as [Next|[d Next]].
+      + exact (Carry normal _ _ _ (fun _ _ _ h => or_introl h) Trace Actual Next).
+      + exact (Carry (pending d) _ _ _ (fun _ _ _ h => or_intror (ex_intro _ d h)) Trace Actual Next).
     - destruct (Resolve x (proj1 Site) Here Call) as [dst Route].
+      apply (Embed normal _ _ _ (fun _ _ _ h => or_introl h)).
       pose proof Links as (_ & Space & Overflow & _).
       pose proof (SelectRuntime.initial_call _ _ _ Ready) as [[_ (spec & u0 & _ & _ & _ & _ & _ & Fixed)] _].
       unfold PacketRoot.stack_space,PacketRoot.overflow_backed,PacketRoot.stack_end,PacketRoot.adapter in Space,Overflow. rewrite Fixed in Space,Overflow.
@@ -271,6 +341,7 @@ Proof.
   destruct (Seed c p (conj Ready Admit) (conj O Service) At) as (fr & st & fuel & _ & _ & _ & Cut & Init).
   exists (cuts os md),(rep os md state), (mkLConfig (Located.placed fr st) [] (call_memory c) fuel).
   split; [exact Restart|]. split; [exact (proj2 (proj2 (proj2 Init)))|].
-  apply Restart; [unfold reaches; rewrite Policy; exact Pre|]. rewrite Cut. now apply SelectRun.leaf.
+  apply Restart; [unfold reaches; rewrite Policy; exact Pre|]. rewrite Cut. apply SelectRun.leaf.
+  exact (conj (proj1 Init) (or_introl (proj2 Init))).
 Qed.
 End Image.

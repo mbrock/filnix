@@ -1531,8 +1531,10 @@ Qed.
 (** The compiler emits no code for source locations, so the IR skips
     them before it returns. If a caller is waiting on the stack, its
     saved return address identifies the next instructions in this file.
-    The caller may still have to copy the result to its destination. *)
-Theorem return_run_at (route : routing a) (Origins : SelectRuntime.origin_links w rt) (V : validated md) (Plain : plain_module md) (Keep : no_dropped_reads md)
+    The caller may still have to copy the result to its destination.
+    Both paths keep the regions that remain after the callee releases
+    its local objects. *)
+Theorem return_preserving (route : routing a) (Origins : SelectRuntime.origin_links w rt) (V : validated md) (Plain : plain_module md) (Keep : no_dropped_reads md)
     (Env : program_environment md ge) : forall x c l pc u, fam_return x = true -> site os md x l pc ->
   cuts os md pc = true -> reaches route c pc u -> (inv_by w md os a ge borrowed route) c l pc u ->
   OpenLocated.open_reached OutsideStep md ge c l ->
@@ -1540,10 +1542,11 @@ Theorem return_run_at (route : routing a) (Origins : SelectRuntime.origin_links 
   (forall why v o, SelectFileExit.cleanup_result OutsideStep w ge (lf_locals (lc_frame l)) c why v o (lc_mem l) -> result c why v o (lc_mem l)) ->
   match lc_callers l with
   | [] => forall leaf, run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) leaf c false l pc u
-  | _ :: _ => run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
-    (rep os md (inv_by w md os a ge borrowed route)) c false l pc u \/
-  exists d, run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
-    (rep os md (inv_at_by w md os a ge borrowed route [d])) c false l pc u
+  | _ :: _ => exists after, invalidate_locals (lf_locals (lc_frame l)) (lc_mem l) = Some after /\
+    (run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+      (region_post after (rep os md (inv_by w md os a ge borrowed route))) c false l pc u \/
+     exists d, run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+      (region_post after (rep os md (inv_at_by w md os a ge borrowed route [d]))) c false l pc u)
   end.
 Proof.
   intros x c l pc u Ok (X & Fn & List & Match) Cut _ [Ready Outside [entry At] Path Replay Map Phase Roots Program LiveState Bank] Actual Stay result LocalExit Project.
@@ -1669,6 +1672,7 @@ Proof.
               destruct (end_locals w md ge c (fn x) st locals ((lf,pd)::cs) (b_label b) xs (b_jump b) m fuel u _ _ K
                 Program Ready Path P R Locals LiveState Out) as [[_ HiddenRows] Release].
               destruct (Release u (SelectRetained.history_at _ _ _ _ _ _ _ _ Kept)) as (after & Pop & History & Gone).
+              exists after. split; [exact Pop|].
               refine (SelectAdapterReturn.nested_adapter_by w md os a ge route LocalExit c base _ u (fn x) st locals after (b_label b) (b_jump b) xs lf pd cs m fuel
                 (context x) ls q K ro arrays Stay Unique (conj V (conj Plain (conj Keep Env))) ReturnPath Pop Gone (HiddenRows after Pop) History (Refund after Pop) Ready Outside (ex_intro _ entry At)
                 Path Replay Map Kept Waiting Origins SavedMap Released Chain Links Limit Negative (body_frame _ _ _ _ _ Body0) Area _ _ (proj2 Lines) Here Interior).
@@ -1700,9 +1704,10 @@ Proof.
          specialize (Free Fixed). pose proof (proj1 (proj1 EmptyLocals)) as Names.
          cbn [lc_frame lf_fn] in Return. subst base pd.
          destruct d as [d|p d|d e].
-         3: { left. destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try discriminate.
+         3: { destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try discriminate.
               change (fn_ret (fn x) = RTuple [L;L]) in Return.
               specialize (Free ltac:(now rewrite Return)). subst locals.
+              exists m. split; [reflexivity|]. left.
               pose proof (Refund m eq_refl) as ReturnedSpace.
               destruct Form as [Form|Wide].
               { destruct (exit_jump _ _ _ _ _ J Form) as [[Q _]|[(src & _ & _ & Ty & _)|(half & src & _ & _ & Ty & _)]]; try congruence.
@@ -1725,9 +1730,10 @@ Proof.
                 (body_frame _ _ _ _ _ Body0) Area Apart Return Left Right (proj2 Lines) Here Interior).
               - destruct (Saved m fuel) as (_ & _ & _ & _ & Point & _). exact (conj Normal (conj Names (conj Negative Point))).
               - exists parent,before,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old m fuel))))). }
-         2: { left. destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try (destruct p; discriminate).
+         2: { destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try (destruct p; discriminate).
               change (fn_ret (fn x) = RClass (lane_class p)) in Return.
               specialize (Free ltac:(rewrite Return; destruct p; reflexivity)). subst locals.
+              exists m. split; [reflexivity|]. left.
               pose proof (Refund m eq_refl) as ReturnedSpace.
               destruct Form as [Form|Wide].
               { destruct (exit_jump _ _ _ _ _ J Form) as [[Q _]|[(src & _ & _ & Ty & _)|(half & src & _ & _ & Ty & _)]].
@@ -1757,9 +1763,10 @@ Proof.
                 try destruct (temp_is_w _ _); destruct q; repeat match goal with
                 | Wide : match ?t with _ => _ end = true |- _ => destruct t end; discriminate. }
          destruct d as [d|d].
-         2: { right. exists d. destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try discriminate.
+         2: { destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try discriminate.
               change (fn_ret (fn x) = RClass Syntax.P) in Return.
               specialize (Free ltac:(now rewrite Return)). subst locals.
+              exists m. split; [reflexivity|]. right. exists d.
               pose proof (Refund m eq_refl) as ReturnedSpace.
               destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|[(src & -> & Ret & RetType & Input)|(half & src & -> & Ret & RetType & Input)]].
               - unfold exit_ok in Form. now rewrite Return in Form.
@@ -1775,10 +1782,11 @@ Proof.
                 + destruct (Saved m fuel) as (_ & _ & _ & _ & Point & _). exact (conj Normal (conj Names (conj Negative Point))).
                 + exists parent,before,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old m fuel))))).
               - destruct half; congruence. }
-         left. cbn [SelectResult.result_type] in Return.
+         cbn [SelectResult.result_type] in Return.
          destruct (end_locals w md ge c (fn x) st locals _ (b_label b) xs (b_jump b) m fuel u _ _ K
            Program Ready Path P R Locals LiveState Out) as [[_ HiddenRows] Release].
          destruct (Release u (SelectRetained.history_at _ _ _ _ _ _ _ _ Kept)) as (after & Pop & History & Gone).
+         exists after. split; [exact Pop|]. left.
          destruct (SelectThunkFinish.pop_roots w md c _ _ m after fuel u K ro arrays ls Gone (HiddenRows after Pop) History Kept Waiting)
            as (Older & Held & Grow).
          refine (nested_return_by w md os a ge borrowed (fun _ _ _ => false) route LocalExit c inner _ u resume (fn x) st locals (b_label b) (b_jump b) xs lf cs m after fuel caller d
@@ -1903,6 +1911,27 @@ Proof.
         (ex_intro _ _ (conj P R)) Area Entry RetType (proj1 Outside) Value Skip _). exists K,ro,arrays. split; [exact Heap|apply Report; [|exact I]].
       rewrite RetType. apply SelectFileExit.single. split; [destruct half; [exact (wrap_range S32 z)|exact (wrap_range S64 z)]|split; exact I].
   - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction. destruct Match as [-> _]. now elim (fresh_cut _ X).
+Qed.
+
+Corollary return_run_at (route : routing a) (Origins : SelectRuntime.origin_links w rt) (V : validated md) (Plain : plain_module md) (Keep : no_dropped_reads md)
+    (Env : program_environment md ge) : forall x c l pc u, fam_return x = true -> site os md x l pc ->
+  cuts os md pc = true -> reaches route c pc u -> inv_by w md os a ge borrowed route c l pc u ->
+  OpenLocated.open_reached OutsideStep md ge c l ->
+  stays_on route (emitted x) -> forall result : FileCall.exit_contract, SelectCall.local_exit result ->
+  (forall why v o, SelectFileExit.cleanup_result OutsideStep w ge (lf_locals (lc_frame l)) c why v o (lc_mem l) -> result c why v o (lc_mem l)) ->
+  match lc_callers l with
+  | [] => forall leaf, run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) leaf c false l pc u
+  | _ :: _ => run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+    (rep os md (inv_by w md os a ge borrowed route)) c false l pc u \/
+  exists d, run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+    (rep os md (inv_at_by w md os a ge borrowed route [d])) c false l pc u
+  end.
+Proof.
+  intros x c l pc u Ok Site Cut Machine Inv Actual Stay result LocalExit Project.
+  pose proof (return_preserving route Origins V Plain Keep Env x c l pc u Ok Site Cut Machine Inv Actual Stay result LocalExit Project) as Run.
+  destruct (lc_callers l); [exact Run|]. destruct Run as (after & _ & [Next|[d Next]]).
+  - left. now apply (forget_regions_from route after).
+  - right. exists d. now apply (forget_regions_from route after).
 Qed.
 
 (** With no caller left in this file, the return ends the run. The
@@ -3539,12 +3568,15 @@ Proof.
 Qed.
 
 
-Theorem call_run_by (route : routing a) : SelectRuntime.honest w rt -> forall x c l pc u,
+(** A local call pushes a frame without allocating any objects. The
+    callee starts with the caller's regions and the same exit contract. *)
+Theorem call_preserving {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result)
+    (route : routing a) : SelectRuntime.honest w rt -> forall x c l pc u,
   SelectScope.outgoing md scope (fn x) -> fam_call_for borrowed md x = true -> site os md x l pc ->
   cuts os md pc = true -> reaches route c pc u -> inv_by w md os a ge borrowed route c l pc u ->
   stays_on route (emitted x) ->
-  run_by route (OutsideStep:=OutsideStep) FileCall.owned (SelectFileExit.file_result OutsideStep w ge)
-    ge lo (cuts os md) (rep os md (inv_by w md os a ge borrowed route)) c false l pc u.
+  run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+    (region_post (lc_mem l) (rep os md (inv_by w md os a ge borrowed route))) c false l pc u.
 Proof.
   intros Honest x c l pc u Calls Ok (X & Fn & List & Match) Cut Machine Inv Stay.
   unfold fam_call_for in Ok. destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
@@ -3567,7 +3599,7 @@ Proof.
   4: { contradiction. }
   { unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
     injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func _). }
-  2: { exact (finish_pending_by w md os a ge borrowed route c l pc u caller dest pop (SelectRuntime.linked_origins _ _ Honest) Inv Frame Room Window Pending). }
+  2: { exact (finish_pending_preserving w md os a ge borrowed route c l pc u caller dest pop (SelectRuntime.linked_origins _ _ Honest) Inv Frame Room Window Pending). }
   destruct l as [[f st locals doom pt] cs m fuel]. destruct Control as (Doom & Local & Neg & _).
   cbn [lc_frame lf_fn lf_locals lf_doomed lf_at] in Fn,Match,Doom,Local. subst f doom.
   destruct pt as [|label [pred|]|]; try contradiction. destruct Match as [[-> At]|[Bad _]]; [|now elim (scalar_start os md x pc invoke d Built X Start Code)].
@@ -3675,12 +3707,12 @@ Proof.
   { intro Has. split; [exact LiveState|]. split; [exact Local|].
     change (SelectLocalPrefix.declarations (lead ++ call::rest) = []). rewrite (skip_declarations _ _ Skip).
     exact (proj2 (proj1 SavedLocal)). }
-  refine (invoke_segment w md os a ge Valid Honest Plain Reads Env (SelectFileExit.local_result OutsideStep w ge) route c s u (start os x) (fn x) st locals (b_label b) lead rest
-    (b_jump b) cs m fuel (lowered x) rc d name sig args xs zs g first bs init (start os body) (rep os md (inv_by w md os a ge borrowed route))
+  refine (invoke_segment w md os a ge Valid Honest Plain Reads Env LocalExit route c s u (start os x) (fn x) st locals (b_label b) lead rest
+    (b_jump b) cs m fuel (lowered x) rc d name sig args xs zs g first bs init (start os body) (region_post m (rep os md (inv_by w md os a ge borrowed route)))
     _ Ready Path Back Roots State Neg Skip Member Older Plan Ctx Linked Depth SavedLocal Alive Home Given Support Mode Room Found Ret Params Blocks Fixed
     (fixed_paid g pl ctx Lower Alloc Empty) Reserve Load Target Boundary Suffix Window (fun mem t => ex_intro _ x (Site mem t)) Len Here Inside _).
   - intros line InLine. apply Stay. rewrite Code. apply in_or_app. now left.
-  - intros v next Reach Back' Roots' Incoming Args. split.
+  - intros v next Reach Back' Roots' Incoming Args. split; [reflexivity|]. split.
     + exists body. split; [exact Y|]. split; [reflexivity|]. split; [exact Listed|].
       unfold matches,body. destruct (has_private_entry _); split; [reflexivity|now exists first,bs|reflexivity|now exists first,bs].
     + constructor; try assumption.
@@ -3709,6 +3741,17 @@ Proof.
       * refine (push_balance c (mkLFrame (fn x) st locals None (Exec (b_label b) rest (b_jump b))) cs m _ _ ReserveSpace _).
         intro Off. rewrite Off in Eligible. rewrite andb_false_l,orb_false_r in Eligible.
         unfold no_local_objects in Eligible. destruct (local_objects (fn x)) eqn:NoneHere; [split; [exact NoneHere|exact (Local eq_refl)]|discriminate].
+Qed.
+
+Corollary call_run_by (route : routing a) : SelectRuntime.honest w rt -> forall x c l pc u,
+  SelectScope.outgoing md scope (fn x) -> fam_call_for borrowed md x = true -> site os md x l pc ->
+  cuts os md pc = true -> reaches route c pc u -> inv_by w md os a ge borrowed route c l pc u ->
+  stays_on route (emitted x) ->
+  run_by route (OutsideStep:=OutsideStep) FileCall.owned (SelectFileExit.file_result OutsideStep w ge)
+    ge lo (cuts os md) (rep os md (inv_by w md os a ge borrowed route)) c false l pc u.
+Proof.
+  intros Honest x c l pc u Calls Ok Site Cut Machine Inv Stay. apply (forget_regions route).
+  exact (call_preserving (SelectFileExit.local_result OutsideStep w ge) route Honest x c l pc u Calls Ok Site Cut Machine Inv Stay).
 Qed.
 
 Lemma raw_entries f b r v args : SelectScope.outgoing md scope f -> In b (fn_blocks f) ->
@@ -4654,7 +4697,7 @@ Proof.
     3: { eapply settle_by with (before:=rep os md current); [intros last j v _; apply (run_silent_by (services mode w md) Origins)|].
          now apply bridge_run. }
     2: { eapply settle_by with (before:=rep os md current); [intros last j v _; apply (run_silent_by (services mode w md) Origins)|].
-         exact (finish_pointer_by w md os a ge borrowed mode c l pc u d Origins Pending). }
+         apply (forget_regions mode). exact (finish_pointer_by w md os a ge borrowed mode c l pc u d Origins Pending). }
     destruct (fam_return x || fam_dynamic_for borrowed md x) eqn:Channel.
     { destruct (Channels x c l pc u Link Actual Channel Site Cut Machine Inv) as [Normal|[d Pair]].
       - eapply settle_by; [|exact Normal]. intros last j v _ [At [State|B]].

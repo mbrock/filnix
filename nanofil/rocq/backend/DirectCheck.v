@@ -4,8 +4,9 @@
     [DirectManifest] separately connects that definition to the IR. *)
 From Stdlib Require Import List String Bool ZArith Lia.
 From Stdlib Require Fin.
+From Nanofil Require Import Syntax.
 From Backend Require Import Asm Amd64ProcedureLoop SelectCrossEdge SelectFamilies SelectDriver ImageRedirect.
-From Backend Require ImageViews SelectRuntime SelectOutsideForm SelectScope DirectSelect DirectFrame Ownership.
+From Backend Require ImageViews SelectRuntime SelectOutsideForm SelectScope DirectSelect DirectFrame Ownership SelectInvoke ImageLocalBindings.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -62,12 +63,40 @@ Proof.
   exists k,n,sig,r,args,dst,q. split; [exact Req|]. split; [exact Obj|].
   split; [assumption|]. split; [exact Same|]. exact (conj (directives _ _ Weak) (conj G End)).
 Qed.
+Definition routes s := SelectScope.all_on (fun prog x => negb (fam_outside prog x) || route x) md s.
+Lemma routed s : routes s = true -> forall x, In x (items md) -> s (fn x) = true ->
+    fam_outside md x = true -> DirectSelect.resolved files units V i D x.
+Proof.
+  intros Routes x X Here Call. unfold routes in Routes.
+  pose proof (SelectScope.checked_on _ _ _ _ Routes X Here) as H. cbn beta in H. rewrite Call in H. now apply sound.
+Qed.
+
 Definition check s os := DirectFrame.flat md s && SelectScope.all_on (family_with true false) md s &&
-  SelectScope.all_on (DirectSelect.selected os) md s && SelectScope.all_on (fun prog x => negb (fam_outside prog x) || route x) md s.
+  SelectScope.all_on (DirectSelect.selected os) md s && routes s.
 Lemma checked s os : check s os = true -> DirectSelect.checks files units V i D s os.
 Proof.
   unfold check. rewrite !andb_true_iff. intros [[[Flat Family] Cases] Routes].
-  split; [exact Flat|]. split; [exact Family|]. split; [exact Cases|]. intros x X Here Call.
-  pose proof (SelectScope.checked_on _ _ _ _ Routes X Here) as H. cbn beta in H. change (fam_outside md x = true) in Call. rewrite Call in H. now apply sound.
+  exact (conj Family (conj (or_introl (conj Flat Cases)) (routed s Routes))).
+Qed.
+
+(** A weak symbol can send a local call to another file. The mixed
+    check requires a strong local target for every such call. Imports
+    still need the linker's override and the provider's definition. *)
+Let scope := SelectInvoke.no_local_objects.
+Definition mixed os := forallb (SelectScope.includes scope) md && SelectScope.closed_calls md scope &&
+  ImageLocalBindings.checked md (code A) scope && SelectScope.all_on (family_with true false) md scope &&
+  SelectScope.all_on (DirectSelect.mixed os) md scope && routes scope.
+
+Lemma admitted os f : In (IFunc f) md -> check (fun _ => true) os || mixed os = true ->
+  exists s, DirectSelect.checks files units V i D s os /\ s f = true.
+Proof.
+  intros Member Test. apply orb_true_iff in Test as [Flat|Test].
+  - exists (fun _ => true). exact (conj (checked _ _ Flat) eq_refl).
+  - unfold mixed in Test. rewrite !andb_true_iff in Test.
+    destruct Test as [[[[[All Closed] Bind] Family] Cases] Routes].
+    exists scope. split; [|exact (proj1 (forallb_forall _ _) All _ Member)].
+    split; [exact Family|]. split; [right|exact (routed scope Routes)].
+    split; [exact Closed|]. split; [|now split].
+    intros g. unfold scope,SelectInvoke.no_local_objects. destruct (local_objects g); congruence.
 Qed.
 End Image.

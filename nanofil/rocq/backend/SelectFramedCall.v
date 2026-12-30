@@ -267,7 +267,8 @@ Proof.
     all: refine (restore_parent w md os a c s parent before lf cs m fuel rc pl rest v _ _ pd links
       Ready After Links Limit Apart Suspended Plan Ctx Framed NZ Back _ _ _ Old _);
       [exact Map|intros; split; reflexivity|intros; reflexivity|exists pl,rc; split; [exact Plan|]; split; [exact Ctx|]; now apply flags_body]. }
-  split; [exact Step|]. refine (finish_register w md os a ge allow_locals hs c next resume v rc None _ _ Control Room Window Pending).
+  split; [exact Step|]. apply (forget_regions (SelectRouting.FileRun a hs)).
+  refine (finish_register w md os a ge allow_locals hs c next resume v rc None _ _ Control Room Window Pending).
   assert (Program : program_ok md ge) by (exact (conj Valid (conj Plain (conj Reads Env)))).
   assert (Roots : SelectRetained.resident w md c next v /\ SelectLocalState.live w md c next v).
   2: { destruct Roots. constructor; try assumption.

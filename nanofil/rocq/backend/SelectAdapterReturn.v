@@ -25,8 +25,8 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
 Let lo := layout_of md.
 Let code := output_lines os.
 Let cut := cuts os md.
-Let run skip := run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut
-  (rep os md (inv_at_by w md os a ge allow_locals route skip)).
+Let run m skip := run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut
+  (region_post m (rep os md (inv_at_by w md os a ge allow_locals route skip))).
 
 Theorem nested_adapter_by (LocalExit : SelectCall.local_exit result) c s pc u f st locals after b j prefix lf pd cs m fuel rc links q K ro arrays :
   let l := mkLConfig (mkLFrame f st locals None (Exec b prefix j)) ((lf,pd)::cs) m fuel in
@@ -56,7 +56,7 @@ Theorem nested_adapter_by (LocalExit : SelectCall.local_exit result) c s pc u f 
      q = PReturnValue (RClass k) src Registers /\ j = JRet src /\ fn_ret f = RClass k /\
      input_word half rc s u (view (lo_place lo f) st) src x) ->
   lines <> [] -> placed_at code pc lines -> (forall i, (pc < i < pc + List.length lines)%nat -> cut i = false) ->
-  run [] c false l pc u \/ exists n, run [n] c false l pc u.
+  run after [] c false l pc u \/ exists n, run after [n] c false l pc u.
 Proof.
   intros l ret lines Stay Unique Program Local Pop Gone Rows History Bank Ready Outside Origin Path Replay Map Roots Waiting Origins Slots Free Chain Child Limit Negative Frame Area
     Cases Input Nonempty Here Interior.
@@ -76,7 +76,7 @@ Proof.
     result_half true (clear_half (fn_ret f) true) (staged (fn_ret f) v) = lw ->
     stack v = wrap S64 (stack s + 8) -> get_reg S64 RBP v = get_reg S64 RBP s -> top_link s v = top_link s s ->
     (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
-    run skip c (cut resume) ret resume v).
+    run after skip c (cut resume) ret resume v).
   { destruct Cases as [Adapter|[Thunk|Promoted]].
     - destruct Adapter as (inner & caller & d & resume & parent & before & ls & Eq & Borrow & Apart & Pending & (pl & Plan & Ctx) & Home & Window & Link &
         Framed & NZ & Back & Normal & Objects & Point & Old). subst pd.
@@ -100,7 +100,7 @@ Proof.
         assert (NoLane : double_result (fn_ret f) = false) by
           (rewrite TypeF; destruct d as [[n|]|n]; cbn [SelectResult.result_type destination_type]; try destruct (temp_is_w caller n); reflexivity).
         unfold staged in Data,Shadow. rewrite NoLane in Data,Shadow.
-        refine (thunk_back w md os a route c ge (rep os md (inv_at_by w md os a ge allow_locals route (pending_names d))) ret lf _ cs s u links parent before ls caller entry mid outgoing alloc drop d f v last x lw
+        refine (thunk_back w md os a route c ge (region_post after (rep os md (inv_at_by w md os a ge allow_locals route (pending_names d)))) ret lf _ cs s u links parent before ls caller entry mid outgoing alloc drop d f v last x lw
           Unique Ready Chain Link Window TypeF PC Apart Low ltac:(unfold backed; rewrite Same; exact Map) Bytes Clear Data Shadow SP BP Regs _ resume Address).
         intros y Agree Pages FrameBP Stack Registers Zero Words.
         assert (Size : forall sh, wrap S64 (result_half sh (clear_half (fn_ret f) sh) v) = result_half sh (clear_half (fn_ret f) sh) v).
@@ -134,7 +134,7 @@ Proof.
   destruct Continue as (inner & resume & skip & -> & Borrow & Address & Kind & Done).
   assert (Null : SelectRuntime.home_lower w K m ro u 0 CNone) by (apply null_home; reflexivity).
   assert (Run : fragment result a inner ge lo
-      (fun dst next v => dst = Some (Resume resume) /\ run skip c (cut resume) next resume v) lines pc l u).
+      (fun dst next v => dst = Some (Resume resume) /\ run after skip c (cut resume) next resume v) lines pc l u).
   { unfold lines. destruct Input as [(-> & -> & TypeF)|[(src & x & lw & cap & -> & -> & TypeF & Pair & Value & Root)|
       [(src & x & -> & -> & TypeF & Word)|(half & src & x & -> & -> & TypeF & Word)]]].
     - eapply numeric_exit; [exact Frame|exact Area|exact Address|].
@@ -154,9 +154,9 @@ Proof.
       refine (Done v (get_reg S64 RDX v) CNone 0 _ Null Bytes Same Clear _ _ SP BP Top Regs);
         unfold body_value; rewrite TypeF; destruct half; auto. }
   pose proof (nested_fragment LocalExit md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow Address Run) as Whole.
-  enough (run skip c false l pc u) by (destruct Kind as [->|(n & ->)]; [now left|right; now exists n]).
+  enough (run after skip c false l pc u) by (destruct Kind as [->|(n & ->)]; [now left|right; now exists n]).
   destruct lines; [contradiction|]. refine (placed_local route c ge lo cut
-    (rep os md (inv_at_by w md os a ge allow_locals route skip)) _ _ l _ _ _ _ _ Stay (rt_refl _ _ _) Here eq_refl Interior Whole).
+    (region_post after (rep os md (inv_at_by w md os a ge allow_locals route skip))) _ _ l _ _ _ _ _ Stay (rt_refl _ _ _) Here eq_refl Interior Whole).
   intros dst next v i _ [-> End] Dst. change (i = resume) in Dst. now subst i.
 Qed.
 End Return.

@@ -57,7 +57,8 @@ Lemma cross l site b xs zs s u pl rc d sig symbol p v start initial :
     SelectRun.request (policy_of mode) c p (ins0 "call" [sym symbol]) v (accepts b D inner k)) ->
   SelectRuntime.honest w rt -> inv_by w md os a ge true mode c initial start u ->
   open_reached E md ge c l -> ExitHistory.trace w L (call_memory c) (lc_mem l) ->
-  local_objects f = [] -> lc_callers l = [] ->
+  local_objects f = [] ->
+  Forall (fun p => local_objects (lf_fn (fst p)) = [] /\ lf_locals (fst p) = []) (lc_callers l) ->
   SelectInv.balance w true c (lc_frame l) (lc_callers l) (lc_mem l) -> open_reached LinkedIR.E_boundary md ge c l ->
   open_replay LinkedIR.E_boundary md ge c l -> frame_ready l -> SelectLocalState.live w md c l u ->
   (forall K ro, local_roots w md c initial u K ro -> local_roots w md c l u K ro) ->
@@ -82,7 +83,7 @@ Lemma cross l site b xs zs s u pl rc d sig symbol p v start initial :
   (forall m st, exists y, SelectDriver.site os md y (resume_at l site m st) last) ->
   run_by mode (OutsideStep:=E) FileCall.owned result ge lo cut rel c (cut p) l p v.
 Proof.
-  intros f args n k child inner pop moves last Listing Transfer Honest Inv Actual Before Objects Empty Reserve Reach Replay Control Alive Roots NoDecl State At Member
+  intros f args n k child inner pop moves last Listing Transfer Honest Inv Actual Before Objects Old Reserve Reach Replay Control Alive Roots NoDecl State At Member
     Suffix Plan Ctx Framed Depth Home Res Site Row Outside Name Ret Params Sig Entry Impl Given Keep Mem Range Phase
     Room (Map & SP & Thread & Bytes & BP & Regs & Zero & Floor & Low & Access & Packet) Bound Line Label Open Tail Done Next.
   unfold rel. refine (SelectTrack.track_by a mode ge _ _ _ _ _ _ _ result result (fun _ _ _ _ _ h => h) _ I Actual).
@@ -159,10 +160,12 @@ Proof.
       Envs Link Name FoundFn Ret Ready Space Overflow eq_refl eq_refl Context Enter Past Reg Before (Book k eq_refl) Moved)
       as (m & Delivered & Accepted & Paid & Trace).
     assert (Scoped : SelectLibraryLocals.scoped (waiting_calls l site) (lc_mem l) m).
-    { unfold waiting_calls. rewrite Empty. intros z size ([|[|k0]] & lf & pd & x & len & N & Obj & _); try discriminate.
-      injection N as <- <-. change (In (x,len) (local_objects f)) in Obj. rewrite Objects in Obj. contradiction. }
+    { intros z size SavedRow. exfalso. refine (no_saved _ _ z SavedRow).
+      constructor; [exact (conj Objects (proj1 (proj2 Control) Objects))|exact Old]. }
     assert (LocalRows:SelectReserved.local_rows w (lc_mem l) (lf_locals (lc_frame l) ++ flat_map (fun p => lf_locals (fst p)) (lc_callers l))).
-    { rewrite Empty,(proj1 (proj2 Control) Objects). intros z H. contradiction. }
+    { rewrite (proj1 (proj2 Control) Objects). intros z H. apply in_map_iff in H as ([x opt] & _ & Hit).
+      apply in_flat_map in Hit as (pair & InP & Hit). apply Forall_forall with (x:=pair) in Old; [|exact InP].
+      rewrite (proj2 Old) in Hit. contradiction. }
     pose proof (DirectReturn.delivered (result:=result) (OutsideStep:=E) w md os a ge c true l site b xs o m v s u pl rc ls K ro arrays d k (S p) t
       Program Ready Reach Replay Control ltac:(discriminate) Alive NoDecl (fun _ => Scoped) (fun _ => proj2 Paid c _ LocalRows Reserve) Site Args Accepted Plan Ctx Framed Home Res Ret
       Amount State Back Saved Pos Room Child Frames Reserve New (SelectRuntime.linked_origins _ _ Honest) Away Context Delivered) as Return.
