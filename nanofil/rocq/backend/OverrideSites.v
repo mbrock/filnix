@@ -130,8 +130,17 @@ Qed.
 Lemma child_sites w c : call_label c = impl -> 8 <= stack (call_machine c) ->
   image_sites pair locate relocate w leaf_id c.
 Proof.
-  intros Name Low log j p l name u m A Honest Build Outside Run [-> Level] At Actual.
-  destruct (leaf_path_only _ _ _ _ _ Name Low Outside Run O Level) as [_ [_ Reach]].
-  eapply SelectCrossLeaf.any_sites; [exact Name|exact Low|exact Honest|exact Build|exact Outside|exact Reach|exact At|].
-  destruct Actual as [[Local [Form _]]|(a & _ & _ & _ & Bad)]; [left; now split|discriminate].
+  intros Name Low log j p l name u m A Honest Build Outside Run [-> Level] At Actual Mem Site Lock.
+  assert (One : forall d, call_label d = impl -> call_machine d = call_machine c ->
+    reaches pair locate relocate leaf_id d log leaf_id p u -> valid_call w name u /\ borrows w d name u).
+  { intros d N E R. assert (L : 8 <= stack (call_machine d)) by now rewrite E.
+    assert (Out : returns_outside target d) by (unfold returns_outside; rewrite E; exact Outside).
+    destruct (leaf_path_only _ _ _ _ _ N L Out R O Level) as [_ [_ Reach]].
+    eapply SelectCrossLeaf.any_sites; [exact N|exact L|exact Honest|exact Build|exact Out|exact Reach|exact At| |exact Mem| |].
+    - destruct Actual as [[Local [Form _]]|(a & _ & _ & _ & Bad)]; [left; now split|discriminate].
+    - unfold data_getter_site. rewrite E. exact Site.
+    - rewrite E. exact Lock. }
+  destruct (One c Name eq_refl Run) as [Valid Loan]. split; [exact Valid|]. split; [exact Loan|].
+  apply (One (ImageOrigin.lender c)); [| |apply reach_lender; exact Run];
+    unfold ImageOrigin.lender; destruct (PacketRoot.adapter c); easy.
 Qed.

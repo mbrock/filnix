@@ -76,7 +76,8 @@ Lemma sites D i c : above (call_machine c) -> image_sites pair locate relocate (
 Proof.
   intros Above log j p l name v t. cbn zeta. intros _ _ _ _ _ Here Actual _ [Site|[Data _]] _.
   2: { unfold data_getter in Data. cbn [rebind shared imported_data_names existsb] in Data. rewrite andb_false_r in Data. discriminate. }
-  split; [|exact Above]. destruct Actual as [[Local [Form _]]|(a & _ & _ & Miss & Ext)].
+  split; [|split; [exact Above|unfold ImageOrigin.lender; destruct (PacketRoot.adapter c); exact Above]].
+  destruct Actual as [[Local [Form _]]|(a & _ & _ & Miss & Ext)].
   - assert (All : forall line, In line (code (pair j)) -> match local_call (code (pair j)) line,helper_form line with
       | None,Ins "call" None [OPlt (LSym s)] => existsb (String.eqb s)
         [promote_name;"filc_cc_args_check_failure";"filc_check_function_call_fail";"pizlonated_leaf"]

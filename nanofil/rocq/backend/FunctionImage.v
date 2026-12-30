@@ -280,6 +280,16 @@ Inductive reaches (start : id) (first : function_call) : list event -> id -> nat
     step i p h (Ins op suf args) u = Some (next j q change,v) ->
     reaches start first (match change with Some e => e :: log | None => log end) j q v.
 
+(** The helper sees the same entry label and machine state even when
+    the adapter reads all its arguments from a buffer. We can replay
+    the same instructions with that smaller stack loan. *)
+Lemma reach_lender i c log j p u : reaches i c log j p u -> reaches i (ImageOrigin.lender c) log j p u.
+Proof.
+  unfold ImageOrigin.lender. destruct (PacketRoot.adapter c); [|easy].
+  intro R; induction R; try (econstructor; eassumption).
+  exact (begin_at i (PacketTransfer.physical c) p H).
+Qed.
+
 Definition progress i p u := forall op suf args,
   nth_error (code (files i)) p = Some (Ins op suf args) ->
   forall h, exists a v, step i p h (Ins op suf args) u = Some (a,v).
@@ -306,7 +316,8 @@ Definition image_sites w i c := forall log j p l name u m, let A := files j in
       let x := effective_address a u in accessible S64 x u = true /\
       locate (word_at u x) = None /\ external_at (addr A) (word_at u x) = Some name)) ->
   represents_memory w u m -> (site (call_machine c) name u \/ data_getter_site w c name u) ->
-  coherent u (lock_state w (bytes u) (tls (call_machine c))) -> valid_call w name u /\ borrows w c name u.
+  coherent u (lock_state w (bytes u) (tls (call_machine c))) ->
+  valid_call w name u /\ borrows w c name u /\ borrows w (ImageOrigin.lender c) name u.
 
 Variable V : @ImageViews.views count.
 Variable L : LinkedIR.links.

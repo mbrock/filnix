@@ -89,8 +89,26 @@ Lemma sites c : image_sites files locate relocate w i c ->
   sites_for_by (fun p u => prefix c p u /\ forall l, nth_error (code A) p = Some l -> leaves l u = false)
     (fun x => locate x = None) w (program A) c (addr A).
 Proof.
-  intros Sites p l name u m Honest Built Outside [(log & Run & Depth) Here] At Kind.
-  apply (Sites log i p l name u m Honest Built Outside Run (conj eq_refl Depth) At).
+  intros Sites p l name u m Honest Built Outside [(log & Run & Depth) Here] At Kind Mem Site Lock.
+  refine (let R := Sites log i p l name u m Honest Built Outside Run (conj eq_refl Depth) At _ Mem Site Lock in
+    conj (proj1 R) (proj1 (proj2 R))).
+  destruct Kind as [[Local Form]|Indirect]; [|now right].
+  left. split; [exact Local|]. split; [exact Form|]. specialize (Here l At).
+  unfold leaves in Here. destruct (foreign files locate relocate i l u); [discriminate|reflexivity].
+Qed.
+
+(** An adapter takes its arguments from a buffer. Its helpers borrow
+    no incoming stack words, but the run still starts at the public entry. *)
+Lemma lender_sites c : image_sites files locate relocate w i c ->
+  sites_for_by (fun p u => prefix c p u /\ forall l, nth_error (code A) p = Some l -> leaves l u = false)
+    (fun x => locate x = None) w (program A) (ImageOrigin.lender c) (addr A).
+Proof.
+  intros Sites p l name u m Honest Built Outside [(log & Run & Depth) Here] At Kind Mem Site Lock.
+  assert (Same : call_machine (ImageOrigin.lender c) = call_machine c)
+    by (unfold ImageOrigin.lender; destruct (PacketRoot.adapter c); reflexivity).
+  unfold returns_outside in Outside. unfold data_getter_site in Site. rewrite Same in Outside,Site,Lock.
+  refine (let R := Sites log i p l name u m Honest Built Outside Run (conj eq_refl Depth) At _ Mem Site Lock in
+    conj (proj1 R) (proj2 (proj2 R))).
   destruct Kind as [[Local Form]|Indirect]; [|now right].
   left. split; [exact Local|]. split; [exact Form|]. specialize (Here l At).
   unfold leaves in Here. destruct (foreign files locate relocate i l u); [discriminate|reflexivity].
