@@ -1664,6 +1664,14 @@ ViewGetter.v
 FileCuts.v
 ImageCore.v
 ImageAdmission.v
+ImageCold.v
+ColdPath.v
+ColdViews.v
+ColdLines.v
+ColdSteps.v
+ColdInit.v
+ColdVisit.v
+ViewCold.v
 ImageGetter.v
 BodyCheck.v
 OrdinaryCheck.v

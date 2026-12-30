@@ -126,7 +126,7 @@ Proof.
       * split.
         -- intros j q n _ _. split.
            ++ apply runtime_ok. exact (proj1 (proj2 (PacketSpace.bounds _ _ _ R))).
-           ++ intros g flag _ Import. discriminate.
+           ++ split; [intros g flag _ Import|intros p u g flag _ _ _ Import]; discriminate.
         -- intros site b vs t p u F thread D' [ [(Row & _ & _ & _ & _ & _ & Fixed & _) _] _].
            destruct (row _ _ _ Row) as [_ [_ ->]]. discriminate.
 Qed.

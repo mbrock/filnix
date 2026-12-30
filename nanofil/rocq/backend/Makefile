@@ -331,7 +331,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   ImageViews ViewTransport \
   FunctionImage OverrideExample FoldExample \
   ViewFiles ViewHonest ViewReady ViewRun ViewSites ViewGetter \
-  FileCuts ImageCore ImageAdmission ImageGetter BodyCheck OrdinaryCheck OrdinaryBound UniqueCheck StructureCheck \
+  FileCuts ImageCore ImageAdmission ColdPath ColdViews ColdLines ColdSteps ColdInit ColdVisit ViewCold \
+  ImageGetter BodyCheck OrdinaryCheck OrdinaryBound UniqueCheck StructureCheck \
   ImageAccess ImageDriver ImagePolicy ImageOpcode ImageRoutes ImageArms ImageSelection \
   PacketTransfer PacketCore PacketAdmission \
   ImageHistory ImagePoint ImagePush ImageEnter ImageSafety \
@@ -372,7 +373,7 @@ CHECKS = HalfCheckProof CheckReuseProof CheckRenewProof CheckGuardProof CheckHoi
 
 # These definitions have no theorems for closed.sh.
 PROOFS = $(REGS:=.vo) NfbProof.vo NfbTotal.vo $(PIZLONATE:=.vo) $(CHECKS:=.vo) $(AMD64:=.vo) \
-  SelectOutside.vo SelectIndirectLink.vo PacketRoot.vo PacketFixture.vo PacketBodyCut.vo
+  SelectOutside.vo SelectIndirectLink.vo PacketRoot.vo PacketFixture.vo PacketBodyCut.vo ImageCold.vo
 
 all: nanofil-backend RegsProof.vo SelectOutside.vo .regs-assumptions .pizlonate-assumptions .checks-assumptions .amd64-assumptions
 

@@ -43,7 +43,7 @@ Inductive offer (c : function_call) (p : nat) (u : machine) : line -> (machine -
     stack u mod 16 = 0 -> limit u = limit (call_machine c) ->
     limit u - stack_slack <= stack u - 8 -> stack u <= stack (call_machine c) ->
     represents_memory w u m ->
-    getter_request files w i j n u receive -> offer c p u l receive
+    getter_request files w c i j n l u receive -> offer c p u l receive
 | fast_call site b xs m F thread D' sig :
     ask w A c site b xs m p u F thread D' ->
     Abi.call_signature (site_result site) (site_args site) = Some sig ->

@@ -97,7 +97,7 @@ Definition getter_cut inv := forall p u l name j q,
   limit u - stack_slack <= stack u - 8 /\ stack u <= stack (call_machine c) /\
   exists n m receive, name = getter_symbol (name_text n) /\ getter_route files locate i j q n /\
     represents_memory w u m /\
-    getter_request files w i j n u receive /\ forall v, receive v -> inv (S p) v.
+    getter_request files w c i j n l u receive /\ forall v, receive v -> inv (S p) v.
 
 (** A caller needs the result of the current instruction. It should
     not have to replay any earlier calls to find out what happened.
@@ -141,15 +141,18 @@ Definition weak_structure : Prop := built A -> forall name a body,
 
 (** A getter runs in the other file without starting another IR call.
     We charge its stack read to the original caller and its cache
-    reads to the defining file. Every step either stays in the getter
-    or returns the requested address to that caller. *)
-Definition getter_structure : Prop := forall j q n p u m receive,
+    reads to the defining file. A helper can stop the processor
+    before the getter returns the requested address. *)
+Definition getter_structure : Prop := forall j q n p x u m receive,
   let B := files j in built B -> honest (active_world V j D) (rt B) ->
   (forall key g flag, data_cache w key = Some (g,flag) -> forall x, address g <= x < address g + 16 ->
     ~ (limit (call_machine c) - stack_slack <= x < stack (call_machine c) + 8)) ->
   getter_route files locate i j q n -> getter_binding files w i j n ->
   provider_row files w (at_file V j) i j n ->
-  represents_memory w u m -> getter_request files w i j n u receive -> unique_line files locate i (S p) ->
+  cold_sites files locate relocate w (active_world V j D) i c j q n ->
+  nth_error (code A) p = Some x -> foreign files locate relocate i x u = Some (j,q) ->
+  (exists log, reaches files locate relocate i c log i p u /\ depth log O) ->
+  represents_memory w u m -> getter_request files w c i j n x u receive -> unique_line files locate i (S p) ->
   pushable p u -> stack u mod 16 = 0 -> limit u = limit (call_machine c) ->
   limit u - stack_slack <= stack u - 8 -> stack u <= stack (call_machine c) ->
   exists state : nat -> machine -> Prop,
@@ -157,11 +160,15 @@ Definition getter_structure : Prop := forall j q n p u m receive,
     forall r t, state r t -> recognised (code B) r /\ progress files locate relocate j r t /\
       (forall ir access, amd64_attempts (addr B) r t access ->
         owns PacketRoot.image_owned (rt B) (code B) c ir t access) /\
-      (exists op suf args, nth_error (code B) r = Some (Ins op suf args)) /\
-      forall l h action v, nth_error (code B) r = Some l ->
+      ((exists op suf args, nth_error (code B) r = Some (Ins op suf args)) \/
+       (exists name, nth_error (code B) r = Some (Label (LSym name)) /\ state (S r) t)) /\
+      forall op suf args h action v, let l := Ins op suf args in nth_error (code B) r = Some l ->
         step files locate relocate j r h l t = Some (action,v) ->
         (exists k, action = next j k None /\ state k v) \/
-        (action = next i (S p) (Some (back j i (S p) v)) /\ receive v).
+        (action = next i (S p) (Some (back j i (S p) v)) /\ receive v) \/
+        exists name why, l = ins0 "call" [plt name] /\ action = done (RuntimeStop name why) /\
+          call_helper (rt B) name t = None /\ helper_stop (rt B) name t = Some why /\
+          allowed_stop (active_world V j D) name t why.
 
 (** When the processor enters another file, the address it pushed
     must name just one line. The same rule covers a direct call,

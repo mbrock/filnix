@@ -94,7 +94,8 @@ Proof.
       change (limit u <= stack u + 0) in Room. lia. }
     split.
     { intros j q n Route _. split; [apply honest_at|].
-      exact (external_owner pair locate i j q n w _ (no_external_data i) Route). }
+      split; [exact (external_owner pair locate i j q n w _ (no_external_data i) Route)|].
+      intros pc v g flag _ _ _ Import. discriminate. }
     intros site b xs m p u F thread D' c x [[Resolved [Here [[out Jump] [_ [Room [_ [_ [Enter Source]]]]]]]] Reg].
     destruct Resolved as (Row & _ & _ & _ & _ & _ & _ & _ & Args & _ & _ & _ & _ & (_ & key & Target & _) & _).
     unfold c,w,A in *. destruct (either_file i) as [->| ->]; [|discriminate].

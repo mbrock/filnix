@@ -1,5 +1,5 @@
-(** A successful call reads both cache words. Neither a cold pair nor
-    a partially published pair explains this return. *)
+(** A warm [[getter]] needs both words to hold the payload address.
+    If either word is zero, only the cold path can explain the call. *)
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Syntax Values Memory Semantics Term.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
@@ -24,15 +24,20 @@ Qed.
 
 (** The call at line 22 enters the provider at line 153. Its request
     must explain both words that the provider reads there. *)
-Definition explains_get D u receive := exists n l,
+Definition explains_get D c u receive := exists n l,
   getter_route files locate src dst 153 n /\ nth_error (listing src) 22 = Some l /\
   helper_form l = ins0 "call" [plt (getter_symbol (name_text n))] /\
-  FunctionImage.getter_request files (active_world V src D) src dst n u receive.
-Lemma zero_excludes D u receive : word_at u 16 = 0 \/ word_at u 24 = 0 -> ~ explains_get D u receive.
+  FunctionImage.getter_request files (active_world V src D) c src dst n l u receive.
+Lemma zero_is_cold D c u receive : word_at u 16 = 0 \/ word_at u 24 = 0 -> explains_get D c u receive ->
+  exists l K ro, receive = cold_result files (active_world V src D) src c l K ro u (Cache 16 64) false.
 Proof.
-  intros Zero (n & l & _ & _ & _ & Request). destruct Request as [b [(_ & _ & Bad & _)|(g & ([Copy _] & flag & _ & Cache & _) & (_ & _ & A & B) & _)]]; [discriminate|].
-  destruct (copied src n Copy) as [_ ->]. change (Some (SelectRuntime.Cache 16 64,false) = Some (g,flag)) in Cache.
-  injection Cache as <- <-. change (word_at u 16 = 64) in A. change (word_at u 24 = 64) in B. lia.
+  intros Zero (n & l & _ & _ & _ & Request).
+  destruct Request as [b [(_ & _ & Bad & _)|(g & ([Copy _] & flag & _ & Cache & _) & (_ & _ & A & B) & _)]|
+    loc K ro arr g flag _ _ [[Copy _] _] Cache _ _ _ _ _]; [discriminate| |];
+    destruct (copied src n Copy) as [_ ->]; change (Some (SelectRuntime.Cache 16 64,false) = Some (g,flag)) in Cache;
+    injection Cache as <- <-.
+  - change (word_at u 16 = 64) in A. change (word_at u 24 = 64) in B. lia.
+  - now exists loc,K,ro.
 Qed.
 Lemma binding D : data_binding files (active_world V src D) src dst key (Cache 16 64).
 Proof.
@@ -59,7 +64,7 @@ Proof.
       exfalso; apply Not; unfold caller_saved; simpl; auto 12.
 Qed.
 Theorem crossed : reached [] src 22 before /\ reached events src 23 after /\
-  exists receive, explains_get empty_frame before receive /\ receive after.
+  exists receive, explains_get empty_frame (entry src) before receive /\ receive after.
 Proof.
   split; [exact start|]. split; [exact path|]. eexists. split.
   - exists key,(Ins "call" None [OPlt (LSym getter)]). split.

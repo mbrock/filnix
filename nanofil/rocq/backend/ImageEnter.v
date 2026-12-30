@@ -59,7 +59,7 @@ Lemma visitor rest i D c p u l j q n receive inv : scope i = true ->
   active files locate relocate i c inv p u -> nth_error (code (files i)) p = Some l ->
   foreign files locate relocate i l u = Some (j,q) -> unique_line files locate i (S p) ->
   getter_route files locate i j q n -> helper_form l = ins0 "call" [plt (getter_symbol (name_text n))] ->
-  getter_request files (ImageViews.active_world V i D) i j n u receive ->
+  getter_request files (ImageViews.active_world V i D) c i j n l u receive ->
   holds (Suspend i (S p) D c receive :: rest) j i D c q (push_address u (address_of (addr (files i)) (S p))).
 Proof.
   intros InScope Entry (_ & _ & _ & [_ Inside] & Transfer) Active At Away Unique Route Form Request.
@@ -70,17 +70,19 @@ Proof.
     line name k r m answer Local Getter Actual Target Align Limit Low High Mem Chosen| |]; [| |discriminate|discriminate].
   - destruct Ask as (_ & _ & _ & _ & _ & sig & _). destruct sig as [sig [_ [-> _]]]. discriminate.
   - assert (Bind : getter_binding files (ImageViews.active_world V i D) i j n).
-    { destruct Request as [b [Function|(g & Data & _)]]; [left; now exists b|right; now exists g]. }
+    { destruct Request as [b [Function|(g & Data & _)]|loc K ro arrays g flag _ _ Data _ _ _ _ _ _];
+        [left; now exists b|right; now exists g|right; now exists g]. }
     destruct (Links i InScope D c Entry) as (_ & _ & _ & _ & _ & Honest & _).
-    destruct (Honest _ _ _ Route Bind) as [Runtime Provider].
+    destruct (Honest _ _ _ Route Bind) as (Runtime & Provider & Sites).
     pose proof (cache_clear _ _ _ (proj1 (proj2 Entry))) as Ready.
-    destruct (ImageGetter.getter files locate relocate V i D c j q n p u m receive (Good j ThereIn) Runtime
-      Ready Route Bind Provider Mem Request Unique Room Align Limit Low High) as (state & Here & All).
+    destruct (ImageGetter.getter files locate relocate V i D c j q n p line u m receive (Good j ThereIn) Runtime
+      Ready Route Bind Provider Sites At Away (proj2 Active) Mem Request Unique Room Align Limit Low High) as (state & Here & All).
     right. split; [now exists ir|]. exists state. split; [exact Here|]. intros pc t H.
     destruct (All _ _ H) as (Rec & Prog & Own & Line & Run).
     split; [exact Rec|]. split; [exact Prog|]. split; [exact Own|]. split; [exact Line|].
-    intros l h action v Here' Step. destruct (Run _ _ _ _ Here' Step) as [Next|[Back Return]]; [now left|].
-    right. exists i,(S p). split; [exact Back|]. exists (Suspend i (S p) D c receive),rest.
+    intros op suf args h action v x Here' Step. destruct (Run _ _ _ _ _ _ Here' Step) as [Next|[[Back Return]|Stop]];
+      [now left| |right; right; exact Stop].
+    right. left. exists i,(S p). split; [exact Back|]. exists (Suspend i (S p) D c receive),rest.
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|exact Return].
 Qed.
 
@@ -103,7 +105,8 @@ Proof.
     log' tail src old origin pc t dst r n receive line Parent Route Here Form Request|]; subst caller D c; subst.
   all: destruct (Cover _ _ _ _ Parent) as [InScope [(_ & Entry & End & inv & Cuts & Active)|[_ [state [Start All]]]]];
     [|destruct (All _ _ Start) as (_ & _ & _ & _ & Run);
-      destruct (Run _ _ _ _ At Step) as [(k' & Eq & _)|(k' & r' & Eq & _)]; discriminate].
+      destruct l as [| |op suf args|]; try discriminate;
+      destruct (Run _ _ _ _ _ _ At Step) as [(k' & Eq & _)|[(k' & r' & Eq & _)|(nm & why & _ & Eq & _)]]; discriminate].
   all: pose proof Cuts as (Direct & Thunk & Getter & Inside & Transfer);
     pose proof (conj Place (conj (Links i InScope) Entry)) as Admit;
     pose proof (StructureCheck.unique files locate units relocate V L i old origin (Good i InScope) Admit Linked inv Direct Getter Thunk

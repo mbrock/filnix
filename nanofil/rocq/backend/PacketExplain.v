@@ -36,7 +36,7 @@ Lemma inspect log rest i j D c : account log rest i j D c -> match log with
       SelectLibrary.generic_ask (rebind shared D0) (program (pair a)) (addr (pair a)) (table (pair a)) origin site0 bind vs m0 pc s C th D /\
       j = b /\ c = call /\ rest = Suspend a (S pc) D0 origin (generic_receives lookup (pair a) (pair b) (rebind shared D0) D C call (address_of (addr (pair a)) (S pc)) site0 vs m0) :: R) \/
     (exists n accept l, getter_route pair locate a b t n /\ nth_error (code (pair a)) pc = Some l /\ helper_form l = ins0 "call" [plt (getter_symbol (name_text n))] /\
-     getter_request pair (rebind shared D0) a b n s accept /\ j = a /\ c = origin /\ rest = Suspend a (S pc) D0 origin accept :: R))
+     getter_request pair (rebind shared D0) origin a b n l s accept /\ j = a /\ c = origin /\ rest = Suspend a (S pc) D0 origin accept :: R))
  | back a b q t :: tail => exists f j0 D0 c0, account tail (f::rest) a j0 D0 c0 /\ j = owner f /\ D = FunctionImage.saved f /\ c = parent f
  end.
 Proof.
@@ -64,7 +64,7 @@ Proof.
     + discriminate.
     + destruct Ask as (_ & _ & _ & _ & _ & _ & _ & Bad & _). discriminate.
     + split; [reflexivity|]. split; [reflexivity|]. eexists. split; [reflexivity|]. split; [repeat split|].
-      exact (begin_get _ _ _ _ _ _ Route Request At Step).
+      exact (begin_get _ _ _ _ _ _ _ Route Request At Step).
 Qed.
 Lemma entering log hs v : justified Home log src p (before hs) ->
   justified Leaf (into src p (before hs) dst q :: log) dst q v.

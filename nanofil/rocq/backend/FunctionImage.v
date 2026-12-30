@@ -16,6 +16,7 @@ From Stdlib Require Import List String ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require ImageViews.
+From Backend Require SelectCold SelectGetter SelectHelper SelectRetained Amd64GetterCold Located.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
   SelectContext SelectFramedSafety SelectImport SelectCrossEntry SelectCrossProtect
@@ -426,7 +427,7 @@ Definition packet_links (view : id -> world) i w origin :=
 
     A shared thunk leaves two possible owners for the continuation.
     Neither caller can then establish [unique_line]. *)
-Definition links_with (view : id -> world) (getters : world -> id -> footprint -> Prop) i := forall D origin,
+Definition links_with (view : id -> world) (getters : world -> id -> footprint -> function_call -> Prop) i := forall D origin,
   let A := files i in let w := rebind (view i) D in entry w i origin ->
   (SelectLibrary.linked_imports w (program A) (addr A) (env A) (table A) /\
    packet_links view i w origin /\
@@ -445,7 +446,7 @@ Definition links_with (view : id -> world) (getters : world -> id -> footprint -
       find_fn (env B) (site_name site) = Some (Semantics.Defined (callee b))) /\
     cross_file_entry (rebind (view j) D) (program B) origin c /\
     honest (rebind (view j) D') (rt B) /\ image_sites (rebind (view j) D') j c) /\
-  getters w i D /\
+  getters w i D origin /\
   forall site b xs m p u F thread D',
     let c := invoke b xs m u (address_of (addr A) (S p)) in
     let x := word_at u (get_reg S64 RSI u) in
@@ -457,9 +458,34 @@ Definition links_with (view : id -> world) (getters : world -> id -> footprint -
       (exists r, getter_route i j r (site_name site))) \/
     ((forall j, ~ defines (files j) site) /\ locate x = None /\ L (env A) (site_name site) = None /\
       SelectCrossEdge.answer (LinkedIR.E_link L) w A site b xs m p u F D').
-Definition links_under (view : id -> world) := links_with view (fun w i D =>
+
+(** The getter runs below the caller's entry, so [image_sites] does
+    not cover its helper calls. The provider authorizes them only
+    while this getter is the most recent crossing. *)
+Definition provider_sites W i c j q p u := let B := files j in
+  forall log r name v m, depth log O ->
+    reaches i c (into i p u j q :: log) j r v ->
+    nth_error (code B) r = Some (ins0 "call" [plt name]) ->
+    In name [Amd64GetterCold.begin_name;Amd64GetterCold.end_name] ->
+    represents_memory W v m -> site (call_machine c) name v ->
+    coherent v (lock_state W (bytes v) (tls (call_machine c))) ->
+    foreign j (ins0 "call" [plt name]) v = None /\ valid_call W name v /\ borrows W c name v.
+
+Definition no_relocations j n flag := exists lk a items fs,
+  In (IData n lk a items) (program (files j)) /\
+  EmitData.linkage_flags lk = Some (TAtom "export",fs) /\ flag = EmitData.has_readonly fs /\
+  snd (EmitData.payload_items items 0 []) = [].
+
+Definition cold_sites w W i c j q n := forall p u g flag,
+  nth_error (code (files i)) p = Some (ins0 "call" [plt (getter_symbol (name_text n))]) ->
+  foreign i (ins0 "call" [plt (getter_symbol (name_text n))]) u = Some (j,q) ->
+  data_binding w i j n g -> imported_data w n = Some (g,flag) ->
+  no_relocations j n flag -> SelectHelper.miss u g -> provider_sites W i c j q p u.
+
+Definition links_under (view : id -> world) := links_with view (fun w i D c =>
   forall j q n, getter_route i j q n -> getter_binding w i j n ->
-    honest (rebind (view j) D) (rt (files j)) /\ provider_row w (view j) i j n).
+    honest (rebind (view j) D) (rt (files j)) /\ provider_row w (view j) i j n /\
+    cold_sites w (rebind (view j) D) i c j q n).
 Definition links_at i := links_under (ImageViews.at_file V) i.
 Definition image_links := forall i, links_at i.
 Definition image_links_on (s : id -> bool) := forall i, s i = true -> links_at i.
@@ -467,7 +493,7 @@ Definition image_links_on (s : id -> bool) := forall i, s i = true -> links_at i
 (** If all value imports resolve outside the image, only the original
     function clause can apply. No ownership fact about a private row
     in an unentered file is needed. *)
-Definition function_links := links_with (ImageViews.at_file V) (fun w i D =>
+Definition function_links := links_with (ImageViews.at_file V) (fun w i D _ =>
   forall j q n, getter_route i j q n ->
     (outside_name (program (files i)) n /\ function_ok (program (files j)) n = true /\ imported w n = true /\
       exists b, function_lower w n = Some b /\
@@ -480,7 +506,10 @@ Proof.
   destruct (Old D c Entry) as (Library & Free & Space & Overflow & Direct & Get & Thunk).
   split; [exact Library|]. split; [exact Free|]. split; [exact Space|]. split; [exact Overflow|].
   split; [exact Direct|]. split; [|exact Thunk]. intros j q n Route Binding.
-  split; [|exact (external_owner i j q n w _ External Route)].
+  split.
+  2: { split; [exact (external_owner i j q n w _ External Route)|].
+       intros p u g flag _ _ [Value _]. destruct Route as (_ & _ & x & Sym & Hit).
+       rewrite (External n Value x Sym) in Hit. discriminate. }
   destruct Binding as [(b & Outside & Ok & Import & Row & Symbol)|(g & Value & _)].
   - apply (Get j q n Route). split; [exact Outside|]. split; [exact Ok|]. split; [exact Import|]. now exists b.
   - destruct Route as (_ & _ & x & Sym & Hit). rewrite (External n Value x Sym) in Hit. discriminate.
@@ -495,23 +524,46 @@ Record suspended := Suspend {
   accepts : machine -> Prop
 }.
 
-(** A [[getter]] for data reads two words from the cache. Just before
-    the call, both words must hold the payload. [cache_state] allows
-    a zero word, so the usual checks on the caller and runtime do not
-    suffice. [ViewRun.facts] checks both words in a concrete run.
+(** The caller reserves space for its return address, the saved RBX,
+    the helper's return address and a spare word. *)
+Definition room c u := let s := call_machine c in
+  32 <= stack u <= stack s /\ stack u mod 16 = 0 /\ limit u = limit s /\ limit s <= stack u /\
+  (stack s + 8 <= tls s \/ tls s + 24 <= stack u - 32) /\
+  forall off, In off [8;16;24;32] -> accessible S64 (stack u - off) u = true.
 
-    When a function finds both words in the cache on entry, it can
-    track them until the getter runs. It can also start tracking them
-    when the outermost call returns with both words in place. A helper
-    that updates the cache can change them, as can a call into another
-    file, either directly or through a [[thunk]]. *)
-Inductive getter_request (w : world) (i j : id) (n : name) (u : machine)
+Definition cold_result w i c l K ro u g flag t :=
+  SelectCold.intact w c u t /\ frame_unchanged (registered_frame w) u t /\
+  word_at t (top u + 8) = SelectHelper.passed u /\ lock_state w (bytes t) (tls (call_machine c)) = released /\
+  SelectRuntime.published t g /\ reg64_at t RAX = payload_base g /\ reg64_at t RDX = payload_base g /\
+  exists K' ro' arrays', SelectGetter.growth (Located.lc_mem l) K K' ro ro' /\
+    SelectRetained.retained_on w (program (files i)) c l t K' ro' arrays' /\ K' (global_id (payload_base g)) /\
+    ro' (global_id (payload_base g)) = flag.
+
+(** The caller tests both cache words at the crossing. A miss permits
+    initialization only when the defining object needs no relocations.
+    The request records this caller's roots and actual instruction.
+    A function that takes its arguments in a buffer can call a data
+    getter in another file only when the pair is already published.
+    The theorem makes no claim about a miss in that case. *)
+Inductive getter_request (w : world) (c : function_call) (i j : id) (n : name) (x : line) (u : machine)
     : (machine -> Prop) -> Prop :=
 | getter_pair_request b : (function_binding w i j n b \/
     exists g, data_binding w i j n g /\ SelectRuntime.published u g /\ b = payload_base g) ->
-    getter_request w i j n u (fun t => mapped t = mapped u /\
+    getter_request w c i j n x u (fun t => mapped t = mapped u /\
       (forall x, ~ (limit u - stack_slack <= x < stack u) -> bytes t x = bytes u x) /\
-      kept_regs u t caller_saved /\ reg64_at t RAX = b /\ reg64_at t RDX = b).
+      kept_regs u t caller_saved /\ reg64_at t RAX = b /\ reg64_at t RDX = b)
+(** With exactly one zero word the pinned runtime fails an assertion
+    in the start helper (filc_runtime.c:6742-6744, 6761). The contract
+    can only describe that as a stop. An isolated mutator never sees
+    such a pair. *)
+| getter_cold_request l K ro arrays g flag :
+    x = ins0 "call" [plt (getter_symbol (name_text n))] ->
+    ready w (program (files i)) c ->
+    data_binding w i j n g -> imported_data w n = Some (g,flag) ->
+    no_relocations j n flag -> SelectHelper.miss u g -> room c u ->
+    SelectRetained.retained_on w (program (files i)) c l u K ro arrays ->
+    SelectCold.entry_roots w c l K u ->
+    getter_request w c i j n x u (cold_result w i c l K ro u g flag).
 
 (** At a real crossing the service table identifies the provider even
     if the same symbol has several IR spellings. The caller's import
@@ -523,7 +575,7 @@ Lemma function_request_at i j q n D c u b l :
   helper_form l = ins0 "call" [plt (getter_symbol (name_text n))] -> getter_route i j q n ->
   outside_name (program (files i)) n -> function_ok (program (files j)) n = true ->
   function_lower w n = Some b ->
-  getter_request w i j n u (fun t => mapped t = mapped u /\
+  getter_request w c i j n l u (fun t => mapped t = mapped u /\
     (forall x, ~ (limit u - stack_slack <= x < stack u) -> bytes t x = bytes u x) /\
     kept_regs u t caller_saved /\ reg64_at t RAX = b /\ reg64_at t RDX = b).
 Proof.
@@ -584,7 +636,7 @@ Inductive explains : list event -> list suspended -> id -> id -> footprint -> fu
 | get log rest i D origin p u j q n receive l :
     explains log rest i i D origin -> getter_route i j q n ->
     nth_error (code (files i)) p = Some l -> helper_form l = ins0 "call" [plt (getter_symbol (name_text n))] ->
-    getter_request (ImageViews.active_world V i D) i j n u receive ->
+    getter_request (ImageViews.active_world V i D) origin i j n l u receive ->
     explains (into i p u j q :: log) (Suspend i (S p) D origin receive :: rest) j i D origin
 | pop log rest frame j caller D c v :
     explains log (frame :: rest) j caller D c -> accepts frame v ->

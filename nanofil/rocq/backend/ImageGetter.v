@@ -10,7 +10,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditRegisters Amd64AuditTransfer Gimso SelectTerms
   SelectRep SelectRuntime SelectStack SelectReturn SelectCrossEdge SelectFunctionGet FunctionImage FileCuts.
 From Backend Require Import Amd64GetterLayout Amd64GetterCache.
-From Backend Require SelectCall SelectGetter SelectRetained Amd64GetterLeaf.
+From Backend Require SelectCall SelectGetter SelectRetained Amd64GetterLeaf ColdVisit ImageCold.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -80,11 +80,29 @@ Proof.
     unfold state. rewrite Run. reflexivity.
 Qed.
 
-Theorem getter : getter_structure files locate relocate V i D c.
+(** A published pair needs no helper. The packet example can therefore
+    replay a warm call without a history of helper permissions. *)
+Lemma warm j q n p u m b : let B := files j in built B -> honest (ImageViews.active_world V j D) (rt B) ->
+  (forall key g flag, data_cache w key = Some (g,flag) -> forall x, address g <= x < address g + 16 ->
+    ~ (limit (call_machine c) - stack_slack <= x < stack (call_machine c) + 8)) ->
+  getter_route files locate i j q n -> provider_row files w (ImageViews.at_file V j) i j n ->
+  represents_memory w u m -> (function_binding files w i j n b \/
+    exists g, data_binding files w i j n g /\ published u g /\ b = payload_base g) ->
+  unique_line files locate i (S p) -> pushable files i p u -> limit u = limit (call_machine c) ->
+  limit u - stack_slack <= stack u - 8 -> stack u <= stack (call_machine c) ->
+  exists state : nat -> machine -> Prop, state q (push_address u (address_of (addr A) (S p))) /\
+    forall r t, state r t -> recognised (code B) r /\ progress files locate relocate j r t /\
+      (forall ir access, amd64_attempts (addr B) r t access -> owns PacketRoot.image_owned (rt B) (code B) c ir t access) /\
+      (exists op suf args, nth_error (code B) r = Some (Ins op suf args)) /\
+      forall l h action v, nth_error (code B) r = Some l -> step files locate relocate j r h l t = Some (action,v) ->
+        (exists k, action = next j k None /\ state k v) \/
+        (action = next i (S p) (Some (back j i (S p) v)) /\ mapped v = mapped u /\
+         (forall x, ~ (limit u - stack_slack <= x < stack u) -> bytes v x = bytes u x) /\
+         kept_regs u v caller_saved /\ reg64_at v RAX = b /\ reg64_at v RDX = b).
 Proof.
-  intros j q n p u m receive B (_ & _ & (os & Built & Code & Unique) & _) Honest Ready
-    (Ne & Label & _) _ Provider History Request [Hit Apart] (Bound & Room & Map) _ Limit Low High.
-  destruct Request as [b [(Outside & Test & Import & Row & Symbol')|(g & Data & Published & ->)]].
+  intros B (_ & _ & (os & Built & Code & Unique) & _) Honest Ready (Ne & Label & _) Provider History Pair
+    [Hit Apart] (Bound & Room & Map) Limit Low High.
+  destruct Pair as [(Outside & Test & Import & Row & Symbol')|(g & Data & Published & ->)].
   2: {
     pose proof Data as (_ & flag & (lk & a & items & fs & Member & Flags & Flag) & Entry & Sym & Obj & _).
     destruct (Provider g flag Data Entry) as [Cache Local].
@@ -213,5 +231,23 @@ Proof.
       (Syntax.Read = Write -> wrap S64 (stack y + 0) + 8 <= stack (call_machine c))).
     rewrite Z.add_0_r,wrap_small by apply get_reg_range. lia.
   - rewrite Ret in Run. inversion Run; subst. right. split; [reflexivity|exact (popped u k b Room Small Low)].
+Qed.
+
+Theorem getter : getter_structure files locate relocate V i D c.
+Proof.
+  intros j q n p line u m receive B Build Honest Ready Route _ Provider Sites AtCall Away Reach History Request Pc Push _ Limit Low High.
+  destruct Request as [b Pair|l K ro arrays g flag -> Fixed Data Import Plain Miss Space State Roots].
+  - destruct (warm j q n p u m b Build Honest Ready Route Provider History Pair Pc Push Limit Low High) as (state & Start & Visit).
+    exists state. split; [exact Start|]. intros r t Here.
+    destruct (Visit r t Here) as (Rec & Prog & Own & Form & Next).
+    split; [exact Rec|]. split; [exact Prog|]. split; [exact Own|]. split; [now left|].
+    intros op suf args h action v x At Step. destruct (Next _ _ _ _ At Step); [now left|right; now left].
+  - pose proof (Sites p u g flag AtCall Away Data Import Plain Miss) as Helpers.
+    destruct (ColdVisit.visit files locate relocate V D i c j p u q n l K ro arrays g flag
+      (cold_result files w i c l K ro u g flag) ltac:(unfold ImageCold.request; repeat first [assumption|reflexivity|split]))
+      as (state & Visit & Start).
+    exists state. split; [exact Start|]. intros r t Here.
+    destruct (Visit r t Here) as (Rec & Prog & Line & Own & _ & Next).
+    split; [exact Rec|]. split; [exact Prog|]. split; [exact Own|]. split; [exact Line|exact Next].
 Qed.
 End Getter.

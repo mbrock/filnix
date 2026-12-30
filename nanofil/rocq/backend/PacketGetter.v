@@ -31,20 +31,19 @@ Lemma get_fixed hs : fixed (get_in hs).
 Proof. apply checked; [vm_compute; reflexivity|intros x; reflexivity]. Qed.
 Lemma push_only u l s h : foreign pair locate relocate src l u = Some (dst,r) -> step pair locate relocate src 201 h l u = Some (next dst r (Some (into src 201 u dst r)),s) -> push_address u (address_of (addr A) 202) = s.
 Proof. intros Hit Step. unfold step in Step. rewrite Hit in Step. unfold enter_local in Step. destruct (_ && _); [|discriminate]. injection Step as Eq. exact Eq. Qed.
-Lemma begin_get hs n receive h l s : getter_route pair locate src dst r n -> getter_request pair shared src dst n (get_in hs) receive ->
+Lemma begin_get hs n receive h l s line : getter_route pair locate src dst r n -> getter_request pair shared first src dst n line (get_in hs) receive ->
   nth_error (code A) 201 = Some l -> step pair locate relocate src 201 h l (get_in hs) = Some (next dst r (Some (into src 201 (get_in hs) dst r)),s) -> get_state r s receive.
 Proof.
-  intros Route Request At Step. assert (N : n = name).
-  { destruct Request as [b [(Out & _)|(g & (_ & flag & _ & Row & _) & _)]]; [exact (proj2 (external src n Out))|discriminate]. }
+  intros Route Request At Step. destruct Request as [b Pair|loc K ro arr g flag _ _ _ Bad _ _ _ _ _]; [|discriminate].
+  assert (N : n = name).
+  { destruct Pair as [(Out & _)|(g & (_ & flag & _ & Row & _) & _)]; [exact (proj2 (external src n Out))|discriminate]. }
   subst n.
   assert (Unique : unique_line pair locate src 202) by (split; [reflexivity|intros i Ne; destruct (either_file i) as [->| ->]; [contradiction|reflexivity]]).
   assert (Hist : represents_memory shared (get_in hs) m) by (split; [intros x X; reflexivity|split; [apply get_fixed|left; vm_compute; easy]]).
-  assert (Bind : getter_binding pair shared src dst name).
-  { left. exists 41168. split; [exact PacketLinks.outside|]. repeat split. }
   assert (Provider : provider_row pair shared shared src dst name) by (intros g flag _ Row; discriminate).
-  pose proof (ImageGetter.getter pair locate relocate (ImageViews.constant shared) src empty_frame first dst r name 201%nat (get_in hs) m receive (build dst)
-    (runtime_ok empty_frame dst ltac:(intros x Bad; contradiction)) (cache_clear _ _ _ (or_introl first_ready)) Route Bind Provider Hist Request Unique
-    ltac:(split; [vm_compute; lia|split; [vm_compute; easy|vm_compute; reflexivity]]) ltac:(vm_compute;reflexivity)
+  pose proof (ImageGetter.warm pair locate relocate (ImageViews.constant shared) src empty_frame first dst r name 201%nat (get_in hs) m b (build dst)
+    (runtime_ok empty_frame dst ltac:(intros x Bad; contradiction)) (cache_clear _ _ _ (or_introl first_ready)) Route Provider Hist Pair Unique
+    ltac:(split; [vm_compute; lia|split; [vm_compute; easy|vm_compute; reflexivity]])
     ltac:(vm_compute;reflexivity) ltac:(vm_compute;easy) ltac:(vm_compute;easy)) as (State & Init & More).
   assert (Hit : foreign pair locate relocate src l (get_in hs) = Some (dst,r)).
   { change (Some (ins0 "call" [plt "pizlonated_leaf"]) = Some l) in At. injection At as <-. reflexivity. }

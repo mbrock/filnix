@@ -47,8 +47,12 @@ Lemma chosen log i p u l h j q v : all log i p u -> nth_error (code (files i)) p
 Proof.
   intros Cover At Step rest caller D c Parent.
   destruct (Cover _ _ _ _ Parent) as [InScope [(-> & Entry & End & inv & Cuts & Active)|[_ [state [Here All]]]]].
-  2: { destruct (All _ _ Here) as (_ & _ & _ & _ & Run).
-       destruct (Run _ _ _ _ At Step) as [(k & Eq & _)|(k & r & Eq & _)]; discriminate. }
+  2: { destruct (All _ _ Here) as (_ & _ & _ & Form & Run).
+       destruct Form as [(op & suf & args & InsAt)|(name & LabelAt & _)].
+       - rewrite At in InsAt. injection InsAt as ->.
+         destruct (Run _ _ _ _ _ _ At Step) as [(k & Eq & _)|[(k & r & Eq & _)|(n & why & _ & Eq & _)]]; discriminate.
+       - rewrite At in LabelAt. injection LabelAt as ->.
+         pose proof (proj1 (UniqueCheck.away files locate relocate i _ _ _ _ _ _ _ Step)). discriminate. }
   split; [reflexivity|]. pose proof Cuts as (Direct & Thunk & Getter & Inside & Transfer).
   assert (Admit : admitted_here files locate units relocate V L i D c) by exact (conj Place (conj (Links i InScope) Entry)).
   pose proof (StructureCheck.unique files locate units relocate V L i D c (Good i InScope) Admit Linked inv Direct Getter Thunk

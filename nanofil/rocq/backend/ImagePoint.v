@@ -82,19 +82,24 @@ Definition finish rest i D c := forall x v o m, x = SelectReturn.caller_pc (call
   | None => rest = [] /\ x = SelectReturn.caller_pc (call_machine first)
   end.
 
-Definition visiting rest i caller c p u := let A := files i in
+Definition visiting rest i caller D c p u := let A := files i in
   (exists ir, ir_reaches E (env (files caller)) c ir) /\
   exists state : nat -> machine -> Prop, state p u /\
     forall r t, state r t -> recognised (code A) r /\ progress files locate relocate i r t /\
       (forall ir access, amd64_attempts (addr A) r t access -> owns PacketRoot.image_owned (rt A) (code A) c ir t access) /\
-      (exists op suf args, nth_error (code A) r = Some (Ins op suf args)) /\
-      forall l h action v, nth_error (code A) r = Some l -> step files locate relocate i r h l t = Some (action,v) ->
+      ((exists op suf args, nth_error (code A) r = Some (Ins op suf args)) \/
+       (exists name, nth_error (code A) r = Some (Label (LSym name)) /\ state (S r) t)) /\
+      forall op suf args h action v, let l := Ins op suf args in
+        nth_error (code A) r = Some l -> step files locate relocate i r h l t = Some (action,v) ->
         (exists k, action = next i k None /\ state k v) \/
-        exists j q, action = next j q (Some (back i j q v)) /\ resumes rest j q v.
+        (exists j q, action = next j q (Some (back i j q v)) /\ resumes rest j q v) \/
+        exists name why, l = ins0 "call" [plt name] /\ action = done (RuntimeStop name why) /\
+          call_helper (rt A) name t = None /\ helper_stop (rt A) name t = Some why /\
+          allowed_stop (ImageViews.active_world V i D) name t why.
 
 Definition point rest i caller D c p u :=
   (caller = i /\ entry files locate relocate (ImageViews.active_world V i D) i c /\ finish rest i D c /\
-   exists inv, cuts i D c inv /\ active files locate relocate i c inv p u) \/ visiting rest i caller c p u.
+   exists inv, cuts i D c inv /\ active files locate relocate i c inv p u) \/ visiting rest i caller D c p u.
 
 Definition scoped_point (scope : id -> bool) rest i caller D c p u :=
   scope i = true /\ point rest i caller D c p u.
@@ -116,9 +121,10 @@ Proof.
     + inversion Step; subst. now apply (proj1 Run q v).
     + destruct why as [[x| |]| | | |]; try discriminate. destruct (locate x) as [[j r]|]; discriminate.
   - right. split; [exact IR|]. exists state. split; [|exact All].
-    destruct (All _ _ Here) as (_ & _ & _ & (op & suf & args & At) & Run).
-    destruct Way as [(name & Eq & _)|(op' & suf' & args' & h & Eq & Step)]; [congruence|].
-    destruct (Run _ _ _ _ Eq Step) as [(k & Eq' & Next)|(j & r & Eq' & _)]; congruence.
+    destruct (All _ _ Here) as (_ & _ & _ & Form & Run).
+    destruct Way as [(name & Eq & -> & ->)|(op & suf & args & h & Eq & Step)].
+    + destruct Form as [(a & b & d & At)|(n & At & Next)]; congruence.
+    + destruct (Run _ _ _ _ _ _ Eq Step) as [(k & Eq' & Next)|[(j & r & Eq' & _)|(n & why & _ & Eq' & _)]]; congruence.
 Qed.
 
 Lemma observe rest i caller D c p u : point rest i caller D c p u -> let A := files i in
@@ -143,8 +149,8 @@ Proof.
       specialize (End _ _ _ _ Pc Result); rewrite Hit in End; inversion Step; subst; exact End.
   - destruct (All _ _ Here) as (Rec & Prog & Access & _ & Run).
     split; [exact Rec|]. split; [exact Prog|]. split; [|split].
-    + intros op suf args h x v At Step. destruct (Run _ _ _ _ At Step) as [(k & Eq & _)|(j & r & Eq & _)]; discriminate.
-    + intros op suf args h j q v At Step. destruct (Run _ _ _ _ At Step) as [(k & Eq & _)|(k & r & Eq & Back)]; congruence.
+    + intros op suf args h x v At Step. destruct (Run _ _ _ _ _ _ At Step) as [(k & Eq & _)|[(j & r & Eq & _)|(n & why & _ & Eq & _)]]; discriminate.
+    + intros op suf args h j q v At Step. destruct (Run _ _ _ _ _ _ At Step) as [(k & Eq & _)|[(k & r & Eq & Back)|(n & why & _ & Eq & _)]]; congruence.
     + exists ir. split; [exact IR|]. intros a Touch. left. exact (Access _ _ Touch).
 Qed.
 End Points.
