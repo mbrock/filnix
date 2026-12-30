@@ -116,6 +116,49 @@ static bool atomic_access(const Inst* i) {
             is_asm(i, AsmOp::AtomicXor) || is_asm(i, AsmOp::AtomicNand));
 }
 
+// A private scalar used for one memcpy cannot overlap the other operand:
+// no other instruction can obtain its address. An integer load cannot observe
+// a copied capability, and an integer store supplies none. Expose the access
+// before promotion and before propagating collecting calls to callers.
+static void scalar_copies(Function& f) {
+    Vec<Inst*> copies;
+    for (Inst* i : insts_of(f)) {
+        if (i->op != Op::Call || !i->callee->is_runtime || i->callee->user_body ||
+            i->callee->name != "memcpy" || i->ops.size() != 3 || !i->ops[2]->is_const() ||
+            i->ops[0]->ty != Ty::Ptr || i->ops[1]->ty != Ty::Ptr || i->ops[2]->ty != Ty::I64) continue;
+        if (i->ops[0]->op == Op::Alloca || i->ops[1]->op == Op::Alloca) copies.push_back(i);
+    }
+    if (copies.empty()) return;
+    InstMap<u32> uses(f);
+    for (Inst* i : insts_of(f)) for (Inst* v : i->ops) ++uses[v];
+    for (Inst* i : copies) {
+        if (uses[i]) continue;
+        i64 n = i->ops[2]->imm;
+        if (n != 1 && n != 2 && n != 4 && n != 8) continue;
+        Ty mem = n == 1 ? Ty::I8 : n == 2 ? Ty::I16 : n == 4 ? Ty::I32 : Ty::I64;
+        auto& seq = i->block->insts;
+        usize k = i->block->index_of(i);
+        auto scalar = [&](Inst* a, Op op) {
+            if (a->op != Op::Alloca || a->imm != n || uses[a] != 2) return false;
+            // Lowering the other argument can separate the copy from its
+            // only other use. Neither access moves across those instructions.
+            usize begin = op == Op::Store ? 0 : k + 1;
+            usize end = op == Op::Store ? k : seq.size();
+            for (usize j = begin; j < end; ++j) {
+                Inst* access = seq[j];
+                if (access->op == op && !access->lifetime && access->mem == mem && access->ops[0] == a)
+                    return true;
+            }
+            return false;
+        };
+        if (!scalar(i->ops[0], Op::Load) && !scalar(i->ops[1], Op::Store)) continue;
+        auto at = IRBuilder(f).before(i);
+        Inst* value = at.load(n == 8 ? Ty::I64 : Ty::I32, mem, i->ops[1]);
+        at.store(mem, i->ops[0], value);
+        i->block->erase_inst(i);
+    }
+}
+
 // Match __pz_header / Fil-C struct filc_object in runtime.c. Every checked
 // pointer carries its payload base (lower); the 16-byte header sits directly
 // below it at lower - 16 (upper) and lower - 8 (aux ptr | flags). Ordinary
@@ -166,7 +209,9 @@ struct Images {
     Function* sig_deliver = nullptr;
     UnorderedMap<String, Function*> helpers;
     UnorderedSet<Function*> collects;
+    UnorderedSet<Function*> stable_bounds;
     UnorderedMap<Function*, UnorderedSet<Inst*>> borrows;
+    UnorderedSet<Inst*> shadowless;
     UnorderedMap<Function*, bool> waiting;
 
     // Linux x86-64 system calls that can wait for a device, another process or
@@ -622,9 +667,8 @@ struct Pass {
         b = done;
     }
 
-    // Analyze the original graph before guards split its blocks. A call can
-    // free an alias, resize a buffer or collect. A plain store can change a
-    // shadow slot, but never the bounds of the header itself.
+    // Analyze the original graph before guards split its blocks. A checked
+    // callee can change the payload without changing the bounds of the header.
     void find_loop_bounds() {
         compute_dominators(f);
         Vec<Block*> latches, outside, body;
@@ -633,12 +677,13 @@ struct Pass {
             loop_entries(h, latches, outside);
             if (latches.empty() || outside.size() != 1) continue;
             loop_body(h, latches, body, inside);
-            bool calls = false;
+            bool unstable = false;
             for (Block* x : body) {
                 inside[x->id] = 0;
-                for (Inst* i : x->insts) calls |= i->op == Op::Call;
+                for (Inst* i : x->insts)
+                    if (i->op == Op::Call && !images.stable_bounds.contains(i->callee)) unstable = true;
             }
-            if (calls) continue;
+            if (unstable) continue;
             Block* pre = outside[0];
             for (Block* x : body) for (Inst* i : x->insts) {
                 if (i->op != Op::Load && i->op != Op::Store) continue;
@@ -741,7 +786,7 @@ struct Pass {
         cap[i] = i;
         write(i, stack_depth_off, depth);
         write(i, hdr_upper, out().offset(i, orig_sz));
-        if (images.slots && orig_sz >= 8) {
+        if (images.slots && orig_sz >= 8 && !images.shadowless.contains(i)) {
             i64 nwords = (orig_sz + 7) / 8;
             if (8 + nwords * 8 > 0x7fffffff) fatal("--pizlo-stack: stack aux too large");
             Inst* sa = local(8 + nwords * 8, 8);
@@ -858,7 +903,7 @@ struct Pass {
             Inst* slots = bin(Op::And, read(d, hdr_aux), word(i64(addr_mask)));
             Inst* c = shadow_lower(out().select(out().cmp(Op::Ne, slots, zero), bin(Op::Add, slots, off), empty_zero));
             def_cap(i, c);
-        } else if (images.slots && store) {
+        } else if (images.slots && store && !images.shadowless.contains(root_base(addr))) {
             clear_slots(addr, off, n);
         }
         if (!atomic) i->tbaa = 0;
@@ -1493,8 +1538,8 @@ struct Pass {
     }
 
     void run(bool optimize) {
-        // A different worker can revoke an object at a loop poll.
-        if (optimize && !images.threaded) find_loop_bounds();
+        // A worker or a signal handler can revoke an object at a loop poll.
+        if (optimize && !images.threaded && !images.sig_deliver) find_loop_bounds();
         if (auto it = images.borrows.find(&f); it != images.borrows.end()) borrowed = it->second;
         is_loop_header.assign(f.blocks.size(), 0);
         for (usize k = 1; k < f.blocks.size(); ++k)
@@ -1508,7 +1553,8 @@ struct Pass {
             find_roots();
             if (images.slots) {
                 for (Inst* i : f.blocks[0]->insts)
-                    if (i->op == Op::Alloca && !borrowed.contains(i) && i->imm >= 8) ++num_stack_auxes;
+                    if (i->op == Op::Alloca && !borrowed.contains(i) && i->imm >= 8 &&
+                        !images.shadowless.contains(i)) ++num_stack_auxes;
             }
             for (Inst* i : insts_of(f))
                 if (i->op == Op::Call && i->callee->is_runtime && i->callee->name == "setjmp" &&
@@ -1882,8 +1928,13 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
         fatal("--pizlo-stack: missing runtime state globals");
     for (Function* f : m.funcs)
         if (f->is_runtime && !f->user_body && f->name.starts_with("__pz_")) images.helpers[f->name] = f;
-    if (auto it = images.helpers.find("__pz_checked_deliver"); it != images.helpers.end())
-        images.sig_deliver = it->second;
+    // Other wrappers can pull in the delivery routine, but only these two
+    // register the native handler that sets __pz_pending_any. Without them
+    // loop polls need only check the collector.
+    if (!optimize || images.helpers.contains("__pz_checked_signal") || images.helpers.contains("__pz_checked_sigaction")) {
+        if (auto it = images.helpers.find("__pz_checked_deliver"); it != images.helpers.end())
+            images.sig_deliver = it->second;
+    }
     images.threaded = images.helpers.contains("__pz_checked_worker");
     m.shared_memory = images.threaded;
     if (images.threaded && !object_mode) fatal("pthread_create requires --pizlo-object and ftlc-ptr-link fugc");
@@ -1928,6 +1979,7 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
             for (Inst* i : exits) IRBuilder(*f).before(i).make(Op::Call, Ty::None)->callee = it->second;
         }
         verify_ptr(*f);
+        if (optimize && !f->calls_setjmp) Pizlo::scalar_copies(*f);
         promote_allocas(*f);
         compute_rpo(*f);
         bool reads_arg = false, writes_or_calls = false;
@@ -2104,6 +2156,12 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
         auto it = captures.find(g);
         return (it == captures.end()) || (k >= it->second.size()) || it->second[k];
     };
+    // An argument may need a shadow without escaping: a callee can write
+    // through it. Propagate this separate effect back over the same call graph.
+    UnorderedMap<Function*, Vec<u8>> shadow_args;
+    UnorderedSet<Inst*> needs_shadow;
+    if (optimize && images.slots)
+        for (auto& [fn, params] : captures) shadow_args[fn].assign(params.size(), 0);
     Vec<Function*> cap_work;
     UnorderedSet<Function*> in_cap_work;
     for (Function* f : m.funcs) {
@@ -2116,6 +2174,13 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
         in_cap_work.erase(f);
         auto& fcap = captures[f];
         bool changed = false;
+        auto require_shadow = [&](Inst* root) {
+            if (root->op == Op::Alloca) needs_shadow.insert(root);
+            else if (root->op == Op::Arg && !shadow_args[f][root->imm]) {
+                shadow_args[f][root->imm] = 1;
+                changed = true;
+            }
+        };
         auto mark = [&](Inst* root) {
             if (root->op == Op::Arg && usize(root->imm) < fcap.size() && !fcap[root->imm]) {
                 fcap[root->imm] = 1;
@@ -2123,6 +2188,22 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
             }
         };
         for (Inst* i : insts_of(*f)) {
+            if (optimize && images.slots) {
+                // Only follow addresses through operations understood by
+                // trace_back. A stored or returned address can acquire aliases
+                // we cannot follow. Treat opaque calls and atomics likewise.
+                if (i->op == Op::Call) {
+                    auto it = shadow_args.find(i->callee);
+                    for (usize k = 0; k < i->ops.size(); ++k) {
+                        if (i->ops[k]->ty != Ty::Ptr) continue;
+                        if (it == shadow_args.end() || k >= it->second.size() || it->second[k])
+                            trace_back(i->ops[k], require_shadow);
+                    }
+                } else if (i->op == Op::MemCopy || i->op == Op::Syscall || i->op == Op::Ret ||
+                           (i->op == Op::Store && i->mem == Ty::Ptr)) {
+                    for (Inst* v : i->ops) if (v->ty == Ty::Ptr) trace_back(v, require_shadow);
+                }
+            }
             if (i->op == Op::Store && i->mem == Ty::Ptr && i->ops.size() >= 2)
                 trace_back(i->ops[1], mark);
             else if (Pizlo::atomic_pointer_store(i))
@@ -2206,11 +2287,26 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
                 }
             }
         }
+        if (optimize && images.slots)
+            for (Inst* a : f->blocks[0]->insts)
+                if (a->op == Op::Alloca && !fborrows.contains(a) && !needs_shadow.contains(a))
+                    images.shadowless.insert(a);
         if (!fborrows.empty()) seed(f);
     }
     while (!work.empty())
         for (Function* caller : callers[take_back(work)])
             seed(caller);
+    // Even a non-collecting call can free an alias. Remove every function
+    // that can reach native code, including through recursive dispatchers.
+    if (optimize && !images.threaded && !images.sig_deliver) {
+        for (auto& [fn, params] : captures)
+            if (!images.collects.contains(fn)) images.stable_bounds.insert(fn);
+        for (auto& [callee, sites] : callers)
+            if (!images.stable_bounds.contains(callee)) work.push_back(callee);
+        while (!work.empty())
+            for (Function* caller : callers.at(take_back(work)))
+                if (images.stable_bounds.erase(caller) && callers.contains(caller)) work.push_back(caller);
+    }
     images.build_init_tables();
 
     // Promotion can leave cycles of phis that only feed each other. Keeping

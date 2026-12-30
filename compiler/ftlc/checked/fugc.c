@@ -109,6 +109,41 @@ __attribute__((noinline)) static int revoke_in_loop(int *p, int *alias, int n) {
     return sum;
 }
 
+__attribute__((noinline)) static unsigned read_word(const void *p) {
+    unsigned value;
+    memcpy(&value, p, sizeof value);
+    return value;
+}
+
+__attribute__((noinline)) static void write_word(void *p, unsigned value) {
+    memcpy(p, &value, sizeof value);
+}
+
+__attribute__((noinline)) static uintptr_t read_bits(const void *p) {
+    uintptr_t value;
+    memcpy(&value, p, sizeof value);
+    return value;
+}
+
+__attribute__((noinline)) static void write_bits(void *p, uintptr_t value) {
+    memcpy(p, &value, sizeof value);
+}
+
+__attribute__((noinline)) static void install(int **slot, int *p) { *slot = p; }
+__attribute__((noinline)) static void forward(int **slots, int *p) { install(slots + 1, p); }
+
+__attribute__((noinline)) static void release(int *p) { free(p); }
+__attribute__((noinline)) static void maybe_release(int *p, int i) { if (!i) release(p); }
+
+__attribute__((noinline)) static int read_twice(int *p, int *alias) {
+    int sum = 0;
+    for (int i = 0; i < 2; ++i) {
+        sum += p[i];
+        maybe_release(alias, i);
+    }
+    return sum;
+}
+
 __attribute__((noinline)) static void store_local(int **box) {
     int local = 8;
     *box = &local;
@@ -191,6 +226,13 @@ int main(int argc, char **argv) {
         int *live = 0;
         if (borrow_live(&live) != 42) return 4;
         if (check_borrowed_locals()) return 5;
+        unsigned char bytes[9];
+        write_word(bytes + 5, 0x12345678);
+        if (read_word(bytes + 5) != 0x12345678) return 6;
+        int *slots[2];
+        forward(slots, calloc(4, sizeof(int)));
+        __ftlc_collect();
+        if (*slots[1] != 0) return 7;
         map_pages();
         return 0;
     }
@@ -234,6 +276,17 @@ int main(int argc, char **argv) {
     }
     case 17: atomic_store(&published, p + 7); return atomic_load(&published)[1];
     case 18: return *map_pages();                   // read after munmap
+    case 19: return read_word((char *)p + 29);
+    case 20: write_word((char *)p + 29, 0); break;
+    case 21: free(p); return read_word(p);
+    case 22: write_word(box, read_word(box)); return **box;
+    case 23: return read_twice(p, *box);
+    case 24: {
+        unsigned char bytes[9];
+        write_word(bytes + 6, 42);
+        break;
+    }
+    case 25: write_bits(box, read_bits(box)); return **box;
     default: return 0;
     }
     return 7;

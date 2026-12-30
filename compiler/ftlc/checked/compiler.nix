@@ -843,7 +843,7 @@ ftlc.overrideAttrs (
       "$out/bin/ftlc-ptr-link" fugc fugc.o fugc-real
       ./fugc-small
       FUGC_VERIFY=1 FUGC_SCRIBBLE=1 ./fugc-real
-      for n in $(seq 2 18); do
+      for n in $(seq 2 25); do
         args=$(seq 2 "$n")
         for bin in ./fugc-small ./fugc-real; do
           status=0
