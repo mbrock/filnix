@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64Flow Amd64ProcedureLoop Amd64AllocatedHome Amd64File Gimso SelectRep SelectStack
   SelectPacket SelectStubFrame SelectGenericSetup SelectGenericEntry SelectCall SelectOutgoing
   SelectWire SelectInstall SelectHomes SelectEntry SelectGenericRead Amd64AuditWorld.
-From Backend Require SelectTransmit SelectRetained SelectGenericWords SelectReservation.
+From Backend Require SelectRetained SelectGenericWords SelectMixedWire SelectMixedCaller SelectMixed.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -67,10 +67,10 @@ Proof.
   all: split; [reflexivity|]; split; [reflexivity|]; intros r A B; now rewrite ?get_set_reg_other by assumption.
 Qed.
 
-Lemma before_body md g c s u v b args addr need h zs t :
+Lemma before_body md g c s u v b args addr need h t :
   let adapter := push_address v addr in let a := ready_bank c adapter need h in
-  let pop := stack_bytes (stack_words g) in let out := preload md g (place bank zs t) in
-  prepared s u v b args -> tls s = tls (call_machine c) -> 24 <= stack u -> installed a t pop zs ->
+  let pop := stack_bytes (stack_words g) in let out := preload md g t in
+  prepared s u v b args -> tls s = tls (call_machine c) -> 24 <= stack u -> SelectGenericRead.installed a t pop ->
   mapped out = mapped u /\ stack out + pop = stack u - 16 /\ tls out = tls s /\
   (forall x, (x < stack out \/ stack u <= x) -> ~ cc s x -> bytes out x = bytes u x) /\
   get_reg S64 RBP out = get_reg S64 RBP u /\ get_reg S64 RBX out = tls s /\
@@ -78,93 +78,127 @@ Lemma before_body md g c s u v b args addr need h zs t :
   read_at S64 (bytes out) (stack out+pop+8) = wrap S64 addr /\
   (forall r, In r callee_saved_hregs -> r <> HRbx -> get_reg S64 (home_register r) out = get_reg S64 (home_register r) u).
 Proof.
-  intros adapter a pop out Prep TLS Low (Room & _ & Pos & Map & Keep & Same & _).
+  intros adapter a pop out Prep TLS Low (Room & _ & Pos & Map & Keep & Same).
   destruct (before_loads c s u v b args addr need h Prep TLS Low) as (M & SP & Thread & B & BP & BX & Saved & Addr & Reg).
   fold adapter a in M,SP,Thread,B,BP,BX,Saved,Addr,Reg.
-  destruct (preload_fields md g (place bank zs t)) as (Bytes & Pages & Other). fold out in Bytes,Pages,Other.
-  destruct (placed t bank zs (incl_refl _)) as (Image & Maps & Lanes).
-  assert (Stack : stack out = stack t) by (unfold stack; rewrite Other,Lanes by (cbn; intuition discriminate); reflexivity).
+  destruct (preload_fields md g t) as (Bytes & Pages & Other). fold out in Bytes,Pages,Other.
+  assert (Stack : stack out = stack t) by (unfold stack; rewrite Other by (cbn; intuition discriminate); reflexivity).
   assert (Above : forall d, stack a <= d -> read_at S64 (bytes out) d = read_at S64 (bytes a) d).
-  { intros d D. rewrite Bytes,Image. apply read_at_agree. intros; apply Same; lia. }
+  { intros d D. rewrite Bytes. apply read_at_agree. intros; apply Same; lia. }
   split; [congruence|]. split; [lia|]. split.
-  - unfold tls at 1. rewrite Other,Lanes,Keep by (cbn; intuition discriminate). exact Thread.
-  - split; [intros x X C; rewrite Bytes,Image,Same by lia; apply B; auto; lia|].
-    split; [rewrite Other,Lanes,Keep by (cbn; intuition discriminate); exact BP|].
-    split; [rewrite Other,Lanes,Keep by (cbn; intuition discriminate); exact BX|].
+  - unfold tls at 1. rewrite Other,Keep by (cbn; intuition discriminate). exact Thread.
+  - split; [intros x X C; rewrite Bytes,Same by lia; apply B; auto; lia|].
+    split; [rewrite Other,Keep by (cbn; intuition discriminate); exact BP|].
+    split; [rewrite Other,Keep by (cbn; intuition discriminate); exact BX|].
     replace (stack out+pop) with (stack a) by lia. rewrite !Above by lia.
     split; [exact Saved|]. split; [exact Addr|]. intros r R Ne.
-    rewrite Other,Lanes,Keep by (destruct r; cbn in R |- *; intuition discriminate). now apply Reg.
+    rewrite Other,Keep by (destruct r; cbn in R |- *; intuition discriminate). now apply Reg.
 Qed.
 
-Lemma stack_packet md g s v zs u addr :
-  let t := place bank zs u in let entry := push_address (preload md g t) addr in
-  Forall2 (SelectGenericWords.fetch s v) (SelectGenericWords.params 0 (fn_params g)) zs ->
-  stack_values u (stack u) (skipn 4 zs) -> 8 <= stack (preload md g t) ->
-  overflow_words (direct_mode md g) entry (skipn 4 zs) /\
-  (forall r, In r bank -> get_reg S64 (snd r) entry = get_reg S64 (snd r) t).
+(** A private entry reads each public word from the same slot or
+    from the register that the shim loaded from that slot. *)
+Lemma preload_inputs md g t addr w :
+  let entry := push_address (preload md g t) addr in
+  let pub := World (push_address t addr) (objects w) (read_only w) (authority w) in
+  8 <= stack t -> initial w = entry -> forall loc, In loc (inputs g) ->
+    incoming w (direct_location (direct_mode md g) loc) = incoming pub loc.
 Proof.
-  intros t entry Fetch Values Low.
-  assert (Count : stack_words g = Z.of_nat (length (skipn 4 zs))).
-  { set (ws := SelectGenericWords.params 0 (fn_params g)) in *.
-    assert (Int : Forall (fun k => float_class k = false) (map word_class ws)).
-    { clear -Fetch. induction Fetch as [|op z xs zs (_ & _ & _ & K & _) Tail IH]; constructor; [destruct K as [->| ->]; reflexivity|exact IH]. }
-    pose proof (SelectReservation.integer_locations _ (form_short_regs Registers) 0 Int) as L.
-    unfold stack_words,typed_locations. rewrite (SelectGenericWords.classes _ 0). fold ws.
-    destruct (bank_locations _ _ _ _) as [[ls n] nx]. cbn [snd fst].
-    rewrite length_map,(Forall2_length Fetch) in L. rewrite length_skipn. exact (proj1 L). }
-  destruct (placed u bank zs (incl_refl _)) as (B & M & G). fold t in B,G.
-  assert (Stack : stack t = stack u) by (apply G; cbn; intuition discriminate).
-  destruct (preload_fields md g t) as (Bytes & _ & Reg).
-  assert (P : stack (preload md g t) = stack t) by (apply Reg; discriminate).
-  assert (Top : stack entry+8 = stack t) by (unfold entry; rewrite pushed_stack; lia).
-  assert (Words : stack_values entry (stack t) (skipn 4 zs)).
-  { eapply SelectTransmit.stack_equal with (u:=u); [|now rewrite Stack].
-    intros x X. unfold entry,push_address. cbn [bytes set_reg set_bytes]. rewrite Bytes,B,P.
-    rewrite wrap_small by (pose proof (get_reg_range S64 RSP t); fold (stack t) in *; lia).
-    apply write_bytes_outside. right. change (stack t - 8 + 8 <= x). lia. }
-  split.
-  2: { intros r R. unfold entry,push_address. rewrite get_set_reg_other by (destruct R as [<-|[<-|[<-|[<-|[]]]]]; discriminate).
-       apply Reg; destruct R as [<-|[<-|[<-|[<-|[]]]]]; discriminate. }
-  unfold overflow_words. destruct (direct_mode md g) eqn:Mode; [|now rewrite Top].
-  rewrite <- Stack in Values. assert (Copy : stack_values t (stack t) (skipn 4 zs)).
-  { eapply SelectTransmit.stack_equal; [intros; now rewrite B|exact Values]. }
-  replace (stack entry+24) with (stack t+8+8) by lia. unfold entry,preload in Words |- *. rewrite Mode,Count in Words |- *.
-  destruct (skipn 4 zs) as [|x [|y rest]]; [now split| |].
-  - split; [split; [|exact I]|exact I]. change (wrap S64 (wrap S64 (read_at S64 (bytes t) (stack t))) = x).
-    rewrite wrap_wrap,wrap_small by apply read_at_range. exact (proj1 Copy).
-  - split; [split|exact (proj2 (proj2 Words))].
-    all: assert (N : (1 <? Z.of_nat (length (x :: y :: rest))) = true) by (apply Z.ltb_lt; rewrite !length_cons; lia).
-    all: assert (M0 : (0 <? Z.of_nat (length (x :: y :: rest))) = true) by (apply Z.ltb_lt; rewrite !length_cons; lia).
-    all: rewrite M0,N.
-    + change (wrap S64 (wrap S64 (read_at S64 (bytes t) (stack t))) = x).
-      rewrite wrap_wrap,wrap_small by apply read_at_range. exact (proj1 Copy).
-    + change (wrap S64 (wrap S64 (read_at S64 (bytes t) (stack t+8))) = y).
-      rewrite wrap_wrap,wrap_small by apply read_at_range. exact (proj1 (proj2 Copy)).
+  intros entry pub Low Init.
+  assert (Transfer : forall loc, In loc (inputs g) ->
+    incoming w (direct_location (direct_mode md g) loc) = incoming pub loc).
+  { pose proof (SelectMixedWire.distinct_lanes (map word_class (Abi.fast_params (fn_params g))) bank 0 0
+      (incl_refl _) ltac:(repeat constructor; cbn; intuition discriminate) ltac:(lia)) as L.
+    change (map fst bank) with (form_short_regs Plan.Registers) in L.
+    assert (Range : forall loc, In loc (inputs g) -> match loc with
+      | LocReg r => In r (map fst bank) | LocXmm _ => True | LocStack i => 0 <= i < stack_words g end).
+    { unfold inputs,stack_words,typed_locations. destruct (bank_locations _ _ _ _) as [[ls top] nx].
+      intros loc Hit. pose proof (proj2 (proj2 (proj2 L)) loc Hit) as H. destruct loc; auto. }
+    intros loc Hit. specialize (Range loc Hit). destruct (preload_fields md g t) as (Bytes & _ & Reg).
+    assert (SP : stack (preload md g t) = stack t) by (apply Reg; discriminate).
+    destruct loc as [r|r|i].
+    - destruct Range as [<-|[<-|[<-|[<-|[]]]]]; unfold incoming,root_word; rewrite Init;
+        unfold entry,preload; destruct (_ && _)%bool; try destruct (1 <? stack_words g); destruct (direct_mode md g); reflexivity.
+    - now destruct (direct_mode md g).
+    - assert (Copy : incoming w (LocStack i) = incoming pub (LocStack i)).
+      { unfold incoming,Amd64AuditWorld.sp,pub. cbn [initial]. rewrite Init. fold (stack entry) (stack (push_address t addr)).
+        unfold entry. rewrite !pushed_stack by lia. unfold push_address. cbn [bytes set_reg set_bytes].
+        now rewrite Bytes,SP. }
+      rewrite <- Copy. destruct (direct_mode md g) eqn:Mode; [|reflexivity].
+      assert (Value : incoming w (LocStack i) = Some (read_at S64 (bytes t) (stack t + 8*i))).
+      { rewrite Copy. change (Some (read_at S64 (bytes (push_address t addr)) (stack (push_address t addr)+8+8*i)) =
+          Some (read_at S64 (bytes t) (stack t + 8*i))).
+        rewrite pushed_stack by assumption. replace (stack t-8+8) with (stack t) by lia.
+        unfold push_address. cbn [bytes set_reg set_bytes]. rewrite wrap_small by (pose proof (get_reg_range S64 RSP t); unfold stack in *; lia).
+        rewrite read_write_at_apart; [reflexivity|change (Z.of_nat (size_bytes S64)) with 8; lia]. }
+      cbn [direct_location]. destruct (i =? 0) eqn:Zero; [apply Z.eqb_eq in Zero; subst i|destruct (i =? 1) eqn:One; [apply Z.eqb_eq in One; subst i|reflexivity]].
+      all: rewrite Value; unfold incoming,root_word; rewrite Init; unfold entry,preload; rewrite Mode,(proj2 (Z.ltb_lt 0 (stack_words g)) ltac:(lia)).
+      + change (8*0) with 0. rewrite Z.add_0_r. destruct (1 <? stack_words g);
+          change (Some (wrap S64 (wrap S64 (read_at S64 (bytes t) (stack t)))) = Some (read_at S64 (bytes t) (stack t)));
+          now rewrite wrap_wrap,wrap_small by apply read_at_range.
+      + rewrite (proj2 (Z.ltb_lt 1 (stack_words g)) ltac:(lia)).
+        change (Some (wrap S64 (wrap S64 (read_at S64 (bytes t) (stack t+8)))) = Some (read_at S64 (bytes t) (stack t+8))).
+        now rewrite wrap_wrap,wrap_small by apply read_at_range. }
+  exact Transfer.
 Qed.
 
-Lemma paired_packet md g c v R ys zs u addr :
-  let t := preload md g (place bank zs u) in let entry := push_address t addr in
-  receipt c R v (fn_params g) ys zs u -> stack_values u (stack u) (skipn 4 zs) -> 8 <= stack t ->
+Lemma bind_packet w R all ps ys zs mode : adapted R ps ys zs ->
+  incl ps all -> (forall n k, In (k,n) all -> In (P,n) all -> k = P) ->
+  forall i ls src env,
+  Forall2 (fun wl z => SelectMixed.arrived w (word_class (fst wl)) (direct_location mode (snd wl)) z)
+    (combine (SelectGenericWords.params i ps) ls) zs -> paired_at w R all ps src env ->
+  paired_at w R all [] (sources ps (map (direct_location mode) ls) src)
+    (fold_left (fun e px => Term.put (snd (fst px)) (snd px) e) (combine ps ys) env).
+Proof.
+  intro Given. induction Given; intros Sub Unique i ls src env Lines Old; [exact Old|..].
+  - destruct H as [<-|[<-|[<-|[]]]]; destruct ls as [|loc ls]; inversion Lines as [|? ? ? ? Word Rest]; subst.
+    all: cbn [sources map combine fold_left fst snd]; eapply IHGiven with (i:=i+1);
+      [intros p M; apply Sub; now right|exact Unique|exact Rest|eapply paired_next; [exact Old|]];
+      split; [intro Bad; discriminate (Unique _ _ (Sub _ (or_introl eq_refl)) Bad)|].
+    + cbn [SelectRep.describes]. cbn [SelectMixed.arrived fst snd word_class] in Word. now rewrite Word.
+    + exact Word.
+    + exact Word.
+  - destruct ls as [|loc [|low ls]]; inversion Lines as [|? ? ? ? Word Rest]; subst;
+      inversion Rest as [|? ? ? ? Lower End]; subst.
+    cbn [sources map combine fold_left fst snd]. eapply IHGiven with (i:=i+1);
+      [intros p M; apply Sub; now right|exact Unique|exact End|].
+    eapply paired_next; [exact Old|]. split; [apply Sub; now left|]. split; [exact Word|now exists lw].
+Qed.
+
+Lemma paired_packet md g R ys zs u addr :
+  let t := preload md g u in let entry := push_address t addr in
+  receipt R (fn_params g) ys zs u -> 8 <= stack t ->
   (forall n k, In (k,n) (fn_params g) -> In (P,n) (fn_params g) -> k = P) ->
-  forall world, initial world = entry -> paired_at world R (fn_params g) [] (direct_args md g) (bindings g ys).
+  forall w, initial w = entry -> paired_at w R (fn_params g) [] (direct_args md g) (bindings g ys).
 Proof.
-  intros t entry [[Given Fetch]|[-> (p & d & z & lw & cap & bits & Shape & -> & Data & Low & Root & Lane)]]
-    Values Bound Unique world Init.
-  - destruct (stack_packet md g (call_machine c) v zs u addr Fetch Values Bound) as [Overflow Lanes].
-    eapply SelectGenericWords.received; [exact Given|exact Fetch|now rewrite Init|exact Unique|].
-    intros r At. rewrite Init. apply Lanes. rewrite <- (firstn_skipn (length zs) bank). apply in_or_app. now left.
-  - assert (E : initial world = push_address u addr).
-    { rewrite Init. unfold entry,t,preload,stack_words. rewrite Shape. reflexivity. }
-    unfold direct_args,inputs,bindings. rewrite Shape in Unique |- *.
-    destruct (direct_mode md g).
-    all: change (paired_at world R [(P,p);(Double,d)] []
-      (Term.put d (Integer Double (LocXmm (xmm_reg 0))) (Term.put p (Pointer (LocReg "d"%string) (LocReg "c"%string)) []))
-      (Term.put d (WInt bits) (Term.put p (WPtr (mkPtr z cap)) []))).
-    all: eapply paired_next with (k:=Double); [eapply paired_next with (k:=P); [now intros n|]|].
-    all: try (split; [now left|]; split; [unfold incoming,root_word; rewrite E; exact (f_equal (@Some Z) Data)|
-      exists lw; split; [unfold incoming,root_word; rewrite E; exact (f_equal (@Some Z) Low)|exact Root]]).
-    all: split; [intro Bad; discriminate (Unique d Double (or_intror (or_introl eq_refl)) Bad)|].
-    all: unfold describes,incoming_float; rewrite E; exact (f_equal (@Some Z) Lane).
+  intros t entry (Given & Fits & Packet) Bound Unique w Init.
+  assert (Low : 8 <= stack u).
+  { unfold stack,t in Bound. now rewrite (proj2 (proj2 (preload_fields md g u))) in Bound by discriminate. }
+  set (pub := World (push_address u addr) (objects w) (read_only w) (authority w)).
+  set (ws := SelectGenericWords.params 0 (fn_params g)) in *.
+  assert (Sent : SelectMixedWire.packet ws zs (initial pub) (sp pub+8)).
+  { change (sp pub) with (stack (push_address u addr)). rewrite pushed_stack by assumption.
+    replace (stack u-8+8) with (stack u) by ring. eapply SelectMixedWire.packet_change; [exact Packet| |reflexivity|].
+    - intros r Hit. unfold pub,push_address. cbn [initial]. rewrite get_set_reg_other;
+        [reflexivity|destruct Hit as [<-|[<-|[<-|[<-|[]]]]]; discriminate].
+    - intros q Q _. unfold pub,push_address. cbn [initial bytes set_reg set_bytes].
+      rewrite wrap_small by (pose proof (get_reg_range S64 RSP u); unfold stack in *; lia).
+      apply write_bytes_outside. right. change (stack u - 8 + 8 <= q). lia. }
+  pose proof (SelectMixedCaller.received pub ws zs Fits _ (proj1 (proj2 (SelectMixedWire.wire_layout ws))) Sent) as Read.
+  assert (Layout : inputs g = SelectMixedWire.locations ws).
+  { unfold inputs,SelectMixedWire.locations,typed_locations. now rewrite (SelectGenericWords.classes _ 0). }
+  rewrite <- Layout in Read. pose proof (preload_inputs md g u addr w Low Init) as Transfer.
+  assert (X : xmm_bits (initial w) = xmm_bits (initial pub)).
+  { rewrite Init. unfold entry,t,preload. destruct (_ && _)%bool; try destruct (1 <? stack_words g); reflexivity. }
+  unfold direct_args,bindings. eapply bind_packet with (i:=0); [exact Given|apply incl_refl|exact Unique| |now intros n].
+  fold ws. clear -Read Transfer X. fold pub in Transfer. clearbody ws. revert Transfer zs Read. generalize (inputs g).
+  induction ws as [|op ws IH]; intros [|loc ls] Transfer zs Read;
+    inversion Read as [|? ? ? ? Word Rest]; subst; constructor.
+  - specialize (Transfer loc (or_introl eq_refl)). cbn [fst snd] in Word |- *.
+    unfold SelectMixed.arrived,incoming_float in Word |- *. destruct loc; destruct (direct_mode md g);
+      cbn [direct_location] in Transfer |- *;
+      repeat match goal with | |- context [if ?b then _ else _] => destruct b end;
+      now rewrite ?Transfer,?X.
+  - apply IH; [intros l Hit; apply Transfer; now right|exact Rest].
 Qed.
 
 Lemma shim_setup rt md g u addr target ys m :

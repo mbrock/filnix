@@ -62,7 +62,7 @@ Proof.
   intros Low B M G Loads Fits. induction Fits as [|w z ws zs Fit Fits IH]; intro j; [exact I|].
   inversion Loads as [|? ? ? ? Read Rest]; subst. split; [|now apply IH].
   intros v (Map & Same & Reg). apply (from_home a c lo l rc j u w z v Read Fit).
-  apply intact_homes; [exact Low|congruence|now rewrite B in Same|].
+  apply intact_homes; [exact Low|congruence|intros p P; rewrite Same by auto; now rewrite B|].
   intros r Away. rewrite Reg,G; cbn [In] in *; tauto.
 Qed.
 

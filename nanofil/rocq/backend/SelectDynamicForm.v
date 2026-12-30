@@ -26,12 +26,10 @@ Definition private_inputs md g pl rc :=
     | None => false end
   else true.
 
-(** The integer adapter fills the general registers and stack slots.
-    We also cover an adapter that takes a pointer in RDX and RCX
-    and a double in XMM0. *)
+(** The adapter reads full words from the thread buffer. A single
+    would require another instruction to clear the high half. *)
 Definition generic_inputs g :=
-  forallb (fun p => match fst p with W | L | P => true | _ => false end) (fn_params g) ||
-  (same_classes (map fst (fn_params g)) [P;Double] && same_return (fn_ret g) RVoid).
+  forallb (fun p => match fst p with W | L | P | Double => true | _ => false end) (fn_params g).
 
 (** If the caller supplies too few arguments, the adapter reports the
     error before it reserves any stack slots. The byte count must still

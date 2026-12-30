@@ -2891,7 +2891,7 @@ Definition bridge c l pc u :=
     let v := load RSI 8 u in let t := if (1 <? stack_words f)%Z then load RAX 16 v else v in
     site os md x l pc /\ lc_callers l <> [] /\ variadic_func f = false /\ setjmp_func f = false /\
     has_private_entry (entry_plan f pl) = true /\ (0 < stack_words f)%Z /\
-    Forall (fun p => In (fst p) [W;L;P]) (fn_params f) /\
+    Forall (fun p => In (fst p) [W;L;P;Double]) (fn_params f) /\
     (forall d, d = 8%Z \/ (d = 16%Z /\ (1 < stack_words f)%Z) ->
       (limit (call_machine c) - stack_slack <= stack u+d /\ stack u+d+8 <= stack (call_machine c))%Z /\
       accessible S64 (stack u+d) u = true) /\
@@ -3873,7 +3873,7 @@ Proof.
       as (ys & Conv & Sent).
     assert (Same : pop = outgoing) by exact (proj1 (SelectIndirectWords.matching_layout _ _ _ _ _ _ _ _ _ _ Given Sent)).
     split.
-    - apply orb_true_iff. left. clear -Sent. generalize dependent (fn_params g). intros ps D. induction D; cbn; auto.
+    - unfold SelectDynamicForm.generic_inputs. clear -Sent. generalize dependent (fn_params g). intros ps D. induction D; cbn; auto.
     - split.
       + destruct Ret as [->|[-> _]]; [destruct d as [[z|]|z]; cbn [SelectResult.result_type SelectCall.destination_type]; try destruct (temp_is_w rc z)|]; reflexivity.
       + assert (More : SelectDynamicForm.private_inputs md g pl ctx = true /\
@@ -4009,9 +4009,7 @@ Proof.
   assert (SP : stack (SelectGenericStack.preload md g pre') = stack pre') by (apply Other; discriminate).
   rewrite SP in PushLow. exists i,g,pl,ctx. split; [exact Public|]. split; [discriminate|]. split; [exact Fixed|].
   split; [exact Simple|]. split; [exact Private|]. split; [exact Positive|]. split.
-  { destruct Types as [Types|Shape]; [exact Types|].
-    unfold stack_words in Positive. destruct (fn_params g) as [|[k p1] [|[j1 p2] [|param more]]]; try discriminate.
-    injection Shape as -> ->. now apply (Z.lt_irrefl 0) in Positive. }
+  { exact Types. }
   split.
   - intros off' Offset. assert (Equal : stack (push_address pre' addr') = stack t).
     { unfold t. rewrite !SelectStack.pushed_stack; lia. }

@@ -67,7 +67,7 @@ Definition adapter_window md os {rt} (a : addresses rt (output_lines os)) lf cs 
   let '(need,results) := Abi.generic_result r in
   let pop := stack_bytes (SelectHomes.stack_words f) in
   (List.length (fn_params f) <= 32)%nat /\
-  (Forall (fun p => In (fst p) [W;L;P]) (fn_params f) \/ map fst (fn_params f) = [P;Double]) /\
+  Forall (fun p => In (fst p) [W;L;P;Double]) (fn_params f) /\
   exists res done retok exc finish last,
     Abi.adapter_return (fn_ret f) = Some res /\ ar_return res = Registers /\
     In (fn_ret f) [RVoid; RClass W; RClass L; RClass P] /\

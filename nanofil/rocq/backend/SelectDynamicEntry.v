@@ -18,7 +18,7 @@ Lemma body_target os md n g tag need ws res pl rc :
   Abi.lower_function (Abi.module_symbols md) g = Some pl -> allocated_context (Abi.module_symbols md) g pl = Some rc ->
   SelectDynamicForm.generic_inputs g = true ->
   (match fn_ret g with RVoid | RClass (W | L | P) => true | _ => false end) = true ->
-  (Forall (fun p => In (fst p) [W;L;P]) (fn_params g) \/ map fst (fn_params g) = [P;Double]) /\
+  Forall (fun p => In (fst p) [W;L;P;Double]) (fn_params g) /\
   In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] /\
   ((stack_words g <= 0)%Z -> forall i, ~ In (LocStack i) (inputs g)) /\
   exists i, let y := Item i g pl rc Entry in
@@ -29,9 +29,8 @@ Proof.
   unfold function_ok in Ok. rewrite Find in Ok. destruct (Abi.getter_target _ _); try discriminate.
   rewrite andb_true_iff,name_eqb_true,negb_true_iff in Ok. destruct Ok as [Name Simple].
   split.
-  { apply orb_true_iff in Types as [Types|Both].
-    - left. rewrite forallb_forall in Types. apply Forall_forall. intros p At. specialize (Types p At). destruct (fst p); cbn; intuition discriminate.
-    - right. apply andb_true_iff in Both as [Eq _]. now apply SelectInvoke.same_classes_eq. }
+  { unfold SelectDynamicForm.generic_inputs in Types. rewrite forallb_forall in Types.
+    apply Forall_forall. intros p At. specialize (Types p At). destruct (fst p); cbn; intuition discriminate. }
   split; [destruct (fn_ret g) as [[]| |ks|]; cbn; intuition discriminate|]. split.
   { intros Fits i At. destruct (SelectMixedWire.wire_layout (Abi.fast_params (fn_params g))) as (_ & _ & _ & _ & Slots).
     specialize (Slots i At). change (0 <= i /\ 8*i+8 <= stack_bytes (stack_words g))%Z in Slots.

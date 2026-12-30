@@ -15,48 +15,39 @@ Local Open Scope Z_scope.
 Definition fifth := ins "mov" "q" [mem 8 "rsp"; reg "rsi"].
 Definition sixth := ins "mov" "q" [mem 16 "rsp"; reg "rax"].
 
-Lemma stack_moves ws : Forall (fun w => word_class w = W \/ word_class w = L) ws ->
-  forall i acc, 0 <= i ->
-  let '(ls,n,_) := bank_locations (map word_class ws) [] 0 i in
+(** Each register bank advances independently. Once either bank fills,
+    its next argument takes the next slot on the shared stack. *)
+Lemma stack_moves ws : Forall (fun w => exists h, class_half (word_class w) = Some h) ws ->
+  forall rs x i acc, 0 <= i ->
+  let '(ls,n,_) := bank_locations (map word_class ws) rs x i in
   i <= n /\ private_shim_acc ws ls acc = rev acc ++
     (if (i =? 0) && (0 <? n) then [fifth] else []) ++
     (if (i <=? 1) && (1 <? n) then [sixth] else []).
 Proof.
-  intro Types. induction Types as [|[k src] ws K Types IH]; intros i acc Pos.
+  intro Types. induction Types as [|[k src] ws [h H] Types IH]; intros rs x i acc Pos.
   - cbn [map bank_locations private_shim_acc]. unfold rev'. rewrite <- rev_alt.
     destruct (Z.eqb_spec i 0), (Z.leb_spec i 1), (Z.ltb_spec 0 i), (Z.ltb_spec 1 i);
       try lia; now rewrite app_nil_r.
-  - cbn [word_class] in K. assert (Int : float_class k = false) by (destruct K as [->| ->]; reflexivity).
-    assert (Half : exists h, class_half k = Some h) by (destruct K as [->| ->]; eexists; reflexivity).
-    specialize (IH (i+1)). cbn [map word_class bank_locations]. rewrite Int.
-    destruct (bank_locations _ _ _ _) as [[ls n] nx]. cbn [private_shim_acc].
-    destruct Half as [h H]. unfold private_reg at 1. cbn [word_class]. rewrite H.
-    pose proof (proj1 (IH [] ltac:(lia))) as Bound. split; [lia|].
-    rewrite (fun a => proj2 (IH a ltac:(lia))),rev_append_rev,rev_app_distr,rev_involutive,<- app_assoc.
-    rewrite (proj2 (Z.ltb_lt 0 n) ltac:(lia)), (proj2 (Z.eqb_neq (i+1) 0) ltac:(lia)).
-    destruct (Z.eqb_spec i 0) as [->|NZ]; [reflexivity|].
-    rewrite (proj2 (Z.leb_gt (i+1) 1) ltac:(lia)), (proj2 (Z.ltb_lt 1 n) ltac:(lia)).
-    destruct (Z.eqb_spec i 1) as [->|NE]; [reflexivity|].
-    now rewrite (proj2 (Z.leb_gt i 1) ltac:(lia)).
-Qed.
-
-Lemma bank_moves ws : Forall (fun w => word_class w = W \/ word_class w = L) ws ->
-  forall rs, let '(ls,n,_) := bank_locations (map word_class ws) rs 0 0 in
-  private_shim_acc ws ls [] = (if 0 <? n then [fifth] else []) ++ (if 1 <? n then [sixth] else []).
-Proof.
-  intros Types rs. revert ws Types. induction rs as [|r rs IH]; intros ws Types.
-  - pose proof (stack_moves ws Types 0 [] ltac:(lia)) as H.
-    destruct (bank_locations _ _ _ _) as [[ls n] x]. exact (proj2 H).
-  - destruct Types as [|[k src] ws K Types]; [reflexivity|].
-    specialize (IH ws Types). cbn [word_class] in K.
-    assert (Int : float_class k = false) by (destruct K as [->| ->]; reflexivity).
-    cbn [map word_class bank_locations]. rewrite Int.
-    destruct (bank_locations _ _ _ _) as [[ls n] x]. exact IH.
+  - cbn [map word_class bank_locations]. destruct (float_class k).
+    1: destruct (x <? eight).
+    3: destruct rs as [|r rs].
+    1: { specialize (IH rs (x+1) i acc Pos). destruct (bank_locations _ _ _ _) as [[ls n] nx]. exact IH. }
+    3: { specialize (IH rs x i acc Pos). destruct (bank_locations _ _ _ _) as [[ls n] nx]. exact IH. }
+    1: specialize (IH rs x (i+1)).
+    2: specialize (IH [] x (i+1)).
+    all: destruct (bank_locations _ _ _ _) as [[ls n] nx]; cbn [private_shim_acc]; unfold private_reg at 1; rewrite H.
+    all: pose proof (proj1 (IH [] ltac:(lia))) as Bound; split; [lia|].
+    all: rewrite (fun a => proj2 (IH a ltac:(lia))),rev_append_rev,rev_app_distr,rev_involutive,<- app_assoc.
+    all: rewrite (proj2 (Z.ltb_lt 0 n) ltac:(lia)), (proj2 (Z.eqb_neq (i+1) 0) ltac:(lia)).
+    all: destruct (Z.eqb_spec i 0) as [->|NZ]; [reflexivity|].
+    all: rewrite (proj2 (Z.leb_gt (i+1) 1) ltac:(lia)), (proj2 (Z.ltb_lt 1 n) ltac:(lia)).
+    all: destruct (Z.eqb_spec i 1) as [->|NE]; [reflexivity|].
+    all: now rewrite (proj2 (Z.leb_gt i 1) ltac:(lia)).
 Qed.
 
 Lemma shim_lines sy f pl rc : variadic_func f = false -> Abi.lower_function sy f = Some pl ->
   has_private_entry (entry_plan f pl) = true -> 0 < stack_words f ->
-  Forall (fun p => In (fst p) [W;L;P]) (fn_params f) ->
+  Forall (fun p => In (fst p) [W;L;P;Double]) (fn_params f) ->
   shim f pl rc = fifth :: (if 1 <? stack_words f then [sixth] else []) ++
     [label (private_label (cx_name (rc_cx rc)))].
 Proof.
@@ -64,15 +55,15 @@ Proof.
   assert (Words : pl_incoming (entry_plan f pl) = Abi.fast_params (fn_params f)).
   { pose proof (lowered_words _ _ _ Lower) as E. unfold Abi.body_params in E. rewrite Fixed in E.
     unfold entry_plan,share_param_lowers. destruct (shared_flights _); exact E. }
-  assert (Kinds : Forall (fun w => word_class w = W \/ word_class w = L) (Abi.fast_params (fn_params f))).
+  assert (Kinds : Forall (fun w => exists h, class_half (word_class w) = Some h) (Abi.fast_params (fn_params f))).
   { clear -Params. induction Params as [|[k src] ps K T IH]; [constructor|].
-    cbn [fst In] in K. destruct K as [<-|[<-|[<-|[]]]]; constructor; [now left|exact IH|now right|exact IH|now right|].
-    constructor; [now right|exact IH]. }
+    cbn [fst In] in K. destruct K as [<-|[<-|[<-|[<-|[]]]]]; constructor; try exact IH; try (eexists; reflexivity).
+    constructor; [eexists; reflexivity|exact IH]. }
   unfold shim. rewrite Private,Words. unfold has_private_entry in Private.
   apply andb_true_iff in Private as [_ Ret]. destruct (pl_return _) eqn:R; [|discriminate].
-  pose proof (bank_moves _ Kinds (form_short_regs Registers)) as Moves.
+  pose proof (stack_moves _ Kinds (form_short_regs Registers) 0 0 [] ltac:(lia)) as Moves.
   unfold stack_words,typed_locations in Positive |- *. destruct (bank_locations _ _ _ _) as [[ls n] x].
-  cbn [fst snd] in Positive |- *. now rewrite Moves,(proj2 (Z.ltb_lt 0 n) Positive).
+  cbn [fst snd] in Positive |- *. now rewrite (proj2 Moves),(proj2 (Z.ltb_lt 0 n) Positive).
 Qed.
 
 (** The outgoing packet belongs to the outer call's stack. The

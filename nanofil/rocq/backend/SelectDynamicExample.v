@@ -57,12 +57,45 @@ Definition swapped := ir_fn{ "local" "swapped"(Double %"x", P %"out") -> RVoid {
 Definition status := ir_fn{ "local" "status"(P %"out", Double %"x") -> (RClass W) {
   @"entry": => ret #1
 } }.
+Definition extended := ir_fn{ "local" "extended"(Extended %"x") -> RVoid {
+  @"entry": => ret void
+} }.
+Definition reserved := ir_fn{ "local" "reserved"(Double %"x") -> RVoid {
+  @"entry": alloca "cell" 8 => ret void
+} }.
 Definition program g := [IFunc caller; IFunc g].
 Definition accepts g := existsb (fam_dynamic (program g)) (items (program g)).
 End Writer.
 
 Example writer_targets : validated (Writer.program Writer.number) /\ Writer.accepts Writer.number = true /\
-  Writer.accepts Writer.single = false /\ Writer.accepts Writer.swapped = false /\ Writer.accepts Writer.status = false.
+  Writer.accepts Writer.swapped = true /\ Writer.accepts Writer.status = true /\
+  Writer.accepts Writer.single = false /\ Writer.accepts Writer.extended = false /\ Writer.accepts Writer.reserved = false.
+Proof. vm_compute. now repeat split. Qed.
+
+(** Eight doubles and four integers fill both banks. The next two
+    doubles occupy the slots that a private entry copies into RSI
+    and RAX. A final integer stays on the stack. The home checker
+    accepts those doubles on the public stack but cannot yet trace
+    them from the two integer registers into their assigned slots. *)
+Module Banks.
+Definition full := ir_fn{ "local" "full"(Double %"a", Double %"b", L %"c", Double %"d", Double %"e", L %"f",
+    Double %"g", Double %"h", L %"i", Double %"j", Double %"k", L %"l") -> (RClass L) {
+  @"entry": => ret %"l"
+} }.
+Definition overflow := ir_fn{ "local" "overflow"(Double %"a", Double %"b", L %"c", Double %"d", Double %"e", L %"f",
+    Double %"g", Double %"h", L %"i", Double %"j", Double %"k", L %"l", Double %"m", Double %"n", L %"o") -> (RClass L) {
+  @"entry": => ret %"o"
+} }.
+Definition public := mkFunc (fn_name overflow) (TAtom "export") (fn_ret overflow) (fn_params overflow) (fn_blocks overflow).
+Definition accepts g := let args := repeat (Arg L (Const 1)) (List.length (fn_params g)) in
+  match Abi.call_signature (CResult (TAtom "r") L) args with
+  | Some sig => SelectDynamicForm.local_path [IFunc g] sig args (RClass L) (IFunc g)
+  | None => false end.
+End Banks.
+
+Example mixed_slots : SelectHomes.stack_words Banks.full = 0%Z /\ SelectHomes.stack_words Banks.overflow = 3%Z /\
+  Banks.accepts Banks.full = true /\ Banks.accepts Banks.public = true /\
+  SelectWire.direct_mode [IFunc Banks.overflow] Banks.overflow = true /\ Banks.accepts Banks.overflow = false.
 Proof. vm_compute. now repeat split. Qed.
 
 (** The safety theorem covers this caller without knowing which

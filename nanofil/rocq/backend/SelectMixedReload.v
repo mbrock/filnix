@@ -20,7 +20,7 @@ Proof.
   intro Fits. induction Fits as [|w z ws zs Fit Fits IH]; intros j All; [exact I|]. split.
   - intros v (M & B & G). apply (from_cell a c lo l _ _ _ _ _ top); [|exact Fit].
     pose proof (All 0%nat z eq_refl) as First. rewrite Z.add_0_r in First.
-    eapply (intact c t v); [exact M|apply G; cbn; intuition discriminate|exact B|exact First].
+    eapply (intact c t v); [exact M|apply G; cbn; intuition discriminate|intros; apply B; auto|exact First].
   - apply IH. intros i x N. specialize (All (S i) x N). rewrite Nat2Z.inj_succ in All.
     replace (j+1+Z.of_nat i) with (j+Z.succ (Z.of_nat i)) by lia. exact All.
 Qed.

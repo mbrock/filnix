@@ -1,6 +1,6 @@
-(** The caller loads words from their homes. The thunk loads them
-    from consecutive slots in its own frame. Both senders write the
-    stack packet first and fill the two banks of registers last. *)
+(** The caller loads words from their homes, the thunk from its frame
+    and the adapter from the thread buffer. All three write the stack
+    packet first and fill the two banks of registers last. *)
 
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Syntax Memory.
@@ -14,10 +14,13 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Inductive sender := Caller (rc : rctx) | Thunk (g : string).
+Inductive sender := Caller (rc : rctx) | Thunk (g : string) | Adapter.
 
 Definition load from j w name := match from,w with
   | Caller rc,Wf _ src => rword_reg_load rc src name
+  | Adapter,Wf _ src => match channel_offset src with
+    | Some off => [ins "mov" "q" [mem off "rbx"; reg (reg64 name)]]
+    | None => todo "adapter source" end
   | Thunk g,Wf k _ => if String.eqb name "a" then adapter_load k (AoMem (-32-8*j) "rbp") g
     else [fetch j (reg64 name)] end.
 
@@ -116,7 +119,7 @@ Proof.
 Qed.
 
 Definition preserves start top v := mapped v = mapped start /\
-  (forall p, top <= p -> bytes v p = bytes start p) /\ kept_regs start v (RAX::map snd bank).
+  (forall p, p < stack start \/ top <= p -> bytes v p = bytes start p) /\ kept_regs start v (RAX::map snd bank).
 
 Fixpoint supply start top from j ws zs := match ws,zs with
   | [],[] => True

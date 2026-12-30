@@ -25,7 +25,7 @@ Theorem arrive w md os {rt} (a : addresses rt (output_lines os)) ge c s u f st b
   let lf := mkLFrame f st [] None (Exec b rest j) in let pd := converted_pending r (fn_ret g) in
   let callers := (lf,pd)::cs in let adapter := push_address v (address_of a last) in
   let pop := stack_bytes (stack_words g) in
-  let t := preload md g (place bank zs installed) in let entry := push_address t (address_of a resume) in
+  let t := preload md g installed in let entry := push_address t (address_of a resume) in
   let next := entry_state g (init entry) first callers m fuel in let code := output_lines os in
   let tail := return_lines rc block idx d in let body := epilogue name res pop in
   validated md -> SelectRuntime.honest w rt -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
@@ -38,9 +38,9 @@ Theorem arrive w md os {rt} (a : addresses rt (output_lines os)) ge c s u f st b
   (List.length (fn_params g) <= List.length args)%nat -> In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] ->
   convert (fn_params g) args xs = Some ys ->
   List.length ys = List.length (fn_params g) ->
-  SelectGenericRead.receipt c (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro ->
-    SelectRuntime.home_lower w K m ro u lw cap) adapter (fn_params g) ys zs installed -> (List.length args <= 32)%nat ->
-  SelectGenericRead.installed (ready_bank c adapter need h) installed pop zs ->
+  SelectGenericRead.receipt (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro ->
+    SelectRuntime.home_lower w K m ro u lw cap) (fn_params g) ys zs installed -> (List.length args <= 32)%nat ->
+  SelectGenericRead.installed (ready_bank c adapter need h) installed pop ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> pop + depth r + 32 <= limit outer) ->
   (forall e, packet_at g ys (SelectWire.direct_args md g) e -> loaded (lo_place lo g) (bindings g ys) (init e)) ->
   Abi.adapter_return (fn_ret g) = Some res -> ar_return res = Plan.Registers ->
@@ -69,8 +69,8 @@ Proof.
       [[_ (spec & world & _ & _ & _ & Init & (_ & _ & _ & Low & Separate & _) & _)] _].
     unfold outer. rewrite Init. now split. }
   unfold stack_slack in Low.
-  pose proof Stores as (Room & Multiple & _ & _ & _ & _ & Values).
-  destruct (before_body md g c s u v base args (address_of a last) need h zs installed Prep Thread ltac:(lia) Stores)
+  pose proof Stores as (Room & Multiple & _).
+  destruct (before_body md g c s u v base args (address_of a last) need h installed Prep Thread ltac:(lia) Stores)
     as (Map & SP & TLS & Bytes & BP & BX & Saved & Addr & Regs).
   fold adapter pop t in Map,SP,TLS,Bytes,BP,BX,Saved,Addr,Regs.
   assert (Pos : stack entry = stack t - 8) by (apply pushed_stack; lia).
@@ -92,9 +92,7 @@ Proof.
     destruct (Abi.generic_result (SelectResult.result_binding rc d)) as [amount out].
     fold pop. split; [lia|].
     split.
-    { destruct Receipt as [[Given _]|[_ (ptr & dbl & val & lw & cap & bits & Shape & _)]].
-      - left. clear -Given. induction Given; constructor; cbn; auto.
-      - right. now rewrite Shape. }
+    { destruct Receipt as [Given _]. clear -Given. induction Given; constructor; cbn in *; intuition. }
     exists res,(name ++ ".done")%string,(local_label (rc_cx rc) block (decimal idx) "retok"),
       (special_label (rc_cx rc) "exc"),(local_label (rc_cx rc) block (decimal idx) "done"),last.
     split; [exact Return|]. split; [exact Reg|]. split; [exact Ret|]. split; [exact Bound|].
@@ -116,7 +114,7 @@ Proof.
     - now exists (P,x). }
   assert (Mod : stack entry mod 16 = 8).
   { replace (stack entry) with (stack u - pop - 24) by lia. rewrite Zminus_mod,(Zminus_mod (stack u) pop 16),Aligned,Multiple. reflexivity. }
-  pose proof (paired_packet md g c adapter _ ys zs installed (address_of a resume) Receipt Values ltac:(fold t; lia) Unique) as Pair.
+  pose proof (paired_packet md g _ ys zs installed (address_of a resume) Receipt ltac:(fold t; lia) Unique) as Pair.
   destruct (enter_body w md os a ge c s u f st b [] rest j cs m fuel pl rc d q args g first bs (init entry) target resume
     ls entry ys Valid Plain Reads Env Honest Ready Path Back Roots State Neg
     eq_refl Member Suffix Plan Ctx Framed NZ Objects Home Size Pair Blocks Fixed

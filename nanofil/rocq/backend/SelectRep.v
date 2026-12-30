@@ -108,11 +108,13 @@ Definition incoming_cap T w loc c :=
   end.
 
 (** The fast calling convention passes a floating argument in an XMM
-    register or a stack word. Only the bits of its precision matter. *)
+    register or a stack word. The private entry shim can copy either
+    of the first two stack words into RSI or RAX. We describe those
+    bits even for unused arguments. The entry check still rejects a
+    live floating-point home supplied by either integer register. *)
 Definition incoming_float w z loc := option_map (wrap z) (match loc with
   | LocXmm x => option_map (xmm_bits (initial w)) (Amd64Xmm.xmm_register x)
-  | LocStack _ => incoming w loc
-  | LocReg _ => None end).
+  | LocStack _ | LocReg _ => incoming w loc end).
 
 Fixpoint arguments T w (ps : list (class * name)) (xs : list word) (ls : list location) : Prop :=
   match ps, xs, ls with
