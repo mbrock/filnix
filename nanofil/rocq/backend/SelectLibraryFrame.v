@@ -66,7 +66,7 @@ Proof.
   pose proof (metadata_at _ _ _ _ _ _ _ _ New) as Images.
   pose proof Saved as (_ & _ & [_ Level] & _).
   destruct (SelectLibraryLocals.save_locals w md os rt a c l site s u entry child ls pl rc K ro
-    Frame (fun _ => conj Site (conj Locals Homes)) Frames Plan Ctx Framed Level
+    Frame (fun _ => conj (SelectImportRoots.direct_at _ _ Site) (conj Locals Homes)) Frames Plan Ctx Framed Level
     ltac:(intros x X; destruct (Images x X) as [A B], (metadata_at _ _ _ _ _ _ _ _ Old x X) as [C E]; now rewrite A,B,C,E)
     ltac:(intros x X; fold base in X; rewrite Stack by lia; apply Above; lia)) as [Arrays Rows].
   pose proof (links_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ New)) as Older.

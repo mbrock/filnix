@@ -171,7 +171,7 @@ Proof.
       now rewrite A,B,C,D. }
     pose proof Suspended as (_ & _ & [_ Level] & Above & _).
     destruct (SelectLibraryLocals.save_locals w md os rt a c l call parent before entry child ls pl rc K ro
-      State (fun _ => conj At (conj LocalState Homes)) Frames Plan Ctx Framed Level Meta
+      State (fun _ => conj (SelectImportRoots.direct_at _ _ At) (conj LocalState Homes)) Frames Plan Ctx Framed Level Meta
       ltac:(intros x X; rewrite (suspended_stack _ _ _ _ _ _ _ _ Chain' x (conj (Z.le_trans _ _ _ Level (proj1 X)) (proj2 X))); exact (Above x X))) as [Arrays Rows].
     specialize (Registered Arrays).
     assert (Packed : mixed rc parent before (view (lo_place lo f) (lf_store (lc_frame l)))

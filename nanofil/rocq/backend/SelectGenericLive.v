@@ -19,18 +19,19 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
 Let sy := Abi.module_symbols md.
 Let lo := layout_of md.
 
-Theorem enter_body c s u f st b lead rest j cs m fuel pl rc d q args g first bs init target resume ls entry ys :
+Theorem enter_body c s u f st locals b lead rest j cs m fuel pl rc d q args g first bs init target resume ls entry ys :
   let outer := call_machine c in let pm := lo_place lo f in
   let res := SelectImportLane.binding_of rc d in let pt := Exec b (lead ++ RawCall res (Tmp q) args :: rest) j in
-  let l := mkLConfig (mkLFrame f st [] None pt) cs m fuel in
-  let lf := mkLFrame f st [] None (Exec b rest j) in let pd := converted_pending res (fn_ret g) in
+  let l := mkLConfig (mkLFrame f st locals None pt) cs m fuel in
+  let lf := mkLFrame f st locals None (Exec b rest j) in let pd := converted_pending res (fn_ret g) in
   let callers := (lf,pd)::cs in let next := entry_state g init first callers m fuel in
   let inner := mkFunctionCall target g ys m entry in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   SelectRuntime.honest w rt -> SelectRuntime.ready w md c -> reached md ge c l -> backed c u ->
   SelectRetained.resident w md c l u -> active_frame w md os a c s l u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function sy f = Some pl ->
-  allocated_context sy f pl = Some rc -> rc_framed rc = true -> frame_link rc s <> 0 -> local_objects f = [] -> SelectImportLane.dynamic_home pm rc d ->
+  allocated_context sy f pl = Some rc -> rc_framed rc = true -> frame_link rc s <> 0 -> saved_locals md c lf cs ->
+  (local_objects f <> [] -> SelectLocalState.live w md c l u /\ SelectLocalState.done_at (lc_frame l)) -> SelectImportLane.dynamic_home pm rc d ->
   length ys = length (fn_params g) ->
   (forall world, initial world = entry -> paired_at world (fun lw cap => forall K ro,
     SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
@@ -50,7 +51,7 @@ Theorem enter_body c s u f st b lead rest j cs m fuel pl rc d q args g first bs 
   incoming_frame w md os a c inner callers fuel /\ packet_at g ys (SelectWire.direct_args md g) entry.
 Proof.
   intros outer pm res pt l lf pd callers next inner Valid Plain Reads Env Honest Ready Path Back Roots State Neg Skip
-    Member Suffix Plan Ctx Framed NZ Objects Home Len Pair Blocks Fixed Target Depth Load Chain Count Link Child Window
+    Member Suffix Plan Ctx Framed NZ Objects Live Home Len Pair Blocks Fixed Target Depth Load Chain Count Link Child Window
     Apart HighStack Floor Align Map Change Same.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & r & P0 & C & Body).
   change (Abi.lower_function sy f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
@@ -70,8 +71,8 @@ Proof.
     exists addr,low,p,lw. split; [exact Src|].
     split; [exact (Load n P _ Temp Val)|]. split; [exact Word|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
-  pose proof (push_live w md ge c f st [] b lead rest j cs m fuel res (pd_conv pd) (RawCall res (Tmp q) args) g first bs init
-    pl rc s u ls _ entry (empty_done lf Objects eq_refl Suffix) Framed ltac:(contradiction) (Single.raw_call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain
+  pose proof (push_live w md ge c f st locals b lead rest j cs m fuel res (pd_conv pd) (RawCall res (Tmp q) args) g first bs init
+    pl rc s u ls _ entry (proj1 Objects) Framed Live (Single.raw_call_defs _ _ _) Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain
     (ex_intro _ rt Count) (proj1 Link) eq_refl Child Map Change Same (ex_intro _ os (ex_intro _ rt (ex_intro _ a
       (conj (SelectRuntime.linked_origins _ _ Honest) (conj Back (conj Member State)))))) Incoming) as NextRoots.
   split; [intros x X; rewrite Map; now apply Back|]. split; [exact NextRoots|]. split; [|exact Args].
@@ -104,7 +105,7 @@ Proof.
   - exists resume. apply (resolve _ _ a). unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
     destruct Window as (_ & _ & res' & done & retok & exc & finish & last & _ & _ & _ & Bound & Addr & _). split; [exact Bound|now symmetry].
   - split; [eexists; split; [exact Child|exact Parents]|]. split; [exact Links|]. split.
-    + exact (save_adapter w md os a c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume
+    + exact (save_adapter w md os a c inner f st locals pt b rest j cs m fuel pl rc s u ls entry d resume
         Back eq_refl Borrow Apart State Link Framed NZ Plan Ctx Home Objects Window Fixed).
     + split; [change (limit entry - stack_slack + 8 <= stack entry); now rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child)))|].
       split; [exact Align|]. split; [split; [intros i At; exact (proj1 (Slots i At))|exact Depth]|]. split.

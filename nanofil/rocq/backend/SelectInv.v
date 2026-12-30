@@ -370,7 +370,7 @@ Definition adapter_case c s f lf pd rest (prior : machine -> Prop) :=
     adapter_window md outputs a lf rest caller (binding_of caller d) f s resume /\
     adapter_link md (call_machine c) rest parent before ls caller s (Layout.stack_bytes (SelectHomes.stack_words f)) /\
     rc_framed caller = true /\ frame_link caller parent <> 0%Z /\ backed c before /\
-    lf_doomed lf = None /\ lf_locals lf = [] /\ local_objects (lf_fn lf) = [] /\ (forall name pred, lf_at lf <> Enter name pred) /\
+    lf_doomed lf = None /\ saved_locals c lf rest /\ (forall name pred, lf_at lf <> Enter name pred) /\
     forall m fuel, frame_at (prior parent) c parent (mkLConfig lf rest m fuel) before.
 
 (** The caller passes every argument to the thunk. Only the fixed
@@ -412,7 +412,7 @@ Definition promoted_case c s f lf pd rest (prior : machine -> Prop) :=
     read_at S64 (bytes s) (stack s+pop+16) = get_reg S64 R12 before /\
     read_at S64 (bytes s) (stack s+pop+24) = get_reg S64 RBX before /\
     rc_framed caller = true /\ frame_link caller parent <> 0%Z /\ backed c before /\
-    lf_doomed lf = None /\ lf_locals lf = [] /\ local_objects (lf_fn lf) = [] /\
+    lf_doomed lf = None /\ saved_locals c lf rest /\
     (forall name pred, lf_at lf <> Enter name pred) /\
     forall m fuel, frame_at (prior parent) c parent (mkLConfig lf rest m fuel) before.
 

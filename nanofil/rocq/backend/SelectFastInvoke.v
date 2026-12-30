@@ -15,18 +15,19 @@ Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
 Theorem fast_invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result)
-    (route : routing a) c s u pc f st b rest j cs m fuel pl rc d q n base off args xs zs g first bs init dst target
+    (route : routing a) c s u pc f st locals b rest j cs m fuel pl rc d q n base off args xs zs g first bs init dst target
     (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let sy := Abi.module_symbols md in let lo := layout_of md in let outer := call_machine c in let pm := lo_place lo f in
   let res := SelectResult.result_binding rc d in let call := RawCall res (Tmp q) args in
-  let l := mkLConfig (mkLFrame f st [] None (Exec b (call::rest) j)) cs m fuel in
-  let lf := mkLFrame f st [] None (Exec b rest j) in let callers := (lf,mkPending res None)::cs in
+  let l := mkLConfig (mkLFrame f st locals None (Exec b (call::rest) j)) cs m fuel in
+  let lf := mkLFrame f st locals None (Exec b rest j) in let callers := (lf,mkPending res None)::cs in
   let lines := rfast_call rc Plan.Registers (Abi.fast_args args) None in let resume := (pc + List.length lines)%nat in
   validated md -> SelectRuntime.honest w rt -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   SelectRuntime.ready w md c -> reached md ge c l -> backed c u -> SelectRetained.resident w md c l u ->
   active_frame w md os a c s l u -> fuel < 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
-  local_objects f = [] -> call_home pm rc d -> packed rc s u (view pm st)
+  saved_locals md c lf cs ->
+  (local_objects f <> [] -> SelectLocalState.live w md c l u /\ SelectLocalState.done_at (lc_frame l)) -> call_home pm rc d -> packed rc s u (view pm st)
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     args xs zs -> (List.length zs <= List.length bank)%nat ->
   lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) -> function_check_res ge (mkPtr base (Fn n)) = Some ok ->
@@ -50,7 +51,7 @@ Theorem fast_invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt
   run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) after c false l pc u.
 Proof.
   intros sy lo outer pm res call l lf callers lines resume Valid Honest Plain Reads Env Ready Path Back Roots State Neg
-    Member Suffix Plan Ctx Framed Depth Objects Result Given Fits Q Checked Aux Off Word Small Link Map Addr Find Ret Params Blocks
+    Member Suffix Plan Ctx Framed Depth Objects Cells Result Given Fits Q Checked Aux Off Word Small Link Map Addr Find Ret Params Blocks
     Fixed PaidTarget Reserve Load Label Cut Resume Window Site Here Inside LocalTarget Exit.
   pose proof State as [(p & r & P & R & Body) _ Area _ [ls [Chain Count]] _ Cont Align Limit _].
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
@@ -99,9 +100,9 @@ Proof.
   { destruct Frame as (BP & SP & _). unfold entry. rewrite pushed_stack by (change (8 <= stack v); lia).
     change (wrap S64 (stack v - 8 + 8) = get_reg S64 RBP v - depth rc).
     replace (stack v - 8 + 8) with (stack v) by lia. rewrite wrap_small by apply get_reg_range. now rewrite Stack,Base,BP,SP. }
-  destruct (pushed_call w md os a ge Valid Honest Plain Reads Env c s u f st b [] rest j cs m fuel pl rc d call args xs zs
+  destruct (pushed_call w md os a ge Valid Honest Plain Reads Env c s u f st locals b [] rest j cs m fuel pl rc d call args xs zs
     g first bs init target resume ls entry (Single.raw_call_defs _ _ _) Ready Path Back Roots State Neg eq_refl Member Suffix Plan
-    Ctx Framed Depth Objects Result Given Fits Ret Params Blocks Fixed Unique PaidTarget Reserve Load Resume Window Site Chain Count Saved Child Args
+    Ctx Framed Depth Objects Cells Result Given Fits Ret Params Blocks Fixed Unique PaidTarget Reserve Load Resume Window Site Chain Count Saved Child Args
     (saved_address a t resume Bound) SP (ex_intro _ t (conj eq_refl (conj Stack (conj Bytes Mapped)))) Lanes)
     as (Back' & NextRoots & Incoming).
   set (post := fun dest l' t' => dest = Some (Named target) /\ l' = next /\ t' = entry).

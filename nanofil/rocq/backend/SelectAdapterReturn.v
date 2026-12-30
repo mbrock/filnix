@@ -79,14 +79,14 @@ Proof.
     run skip c (cut resume) ret resume v).
   { destruct Cases as [Adapter|[Thunk|Promoted]].
     - destruct Adapter as (inner & caller & d & resume & parent & before & ls & Eq & Borrow & Apart & Pending & (pl & Plan & Ctx) & Home & Window & Link &
-        Framed & NZ & Back & Normal & Empty & Objects & Point & Old). subst pd.
+        Framed & NZ & Back & Normal & Objects & Point & Old). subst pd.
       unfold adapter_window in Window. destruct (Abi.generic_result _) as [need cells] eqn:Pair in Window.
       destruct Window as (_ & _ & res & done & retok & exc & finish & last & Res & _ & Kind & Bound & Address & Tail).
       exists inner,resume,[]. refine (conj Eq (conj Borrow (conj Bound (conj Address (conj (or_introl eq_refl) _))))).
       intros v x cap lw. refine (finish_adapter w md os a ge route c s parent before u caller pl lf cs m after locals fuel f st b j d links ls K ro arrays resume v x cap lw
       (stack_bytes (SelectHomes.stack_words f)) false Pop Gone Rows History Bank
       Unique Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Origins Slots Free Chain Child Limit Apart Plan Ctx
-      Objects Home _ _ Framed NZ Back (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old after fuel) Low).
+      Objects Home _ _ Framed NZ Back (conj Normal (conj (proj1 (proj1 Objects)) (conj Negative Point))) (Old after fuel) Low).
       + destruct Roots; constructor; assumption.
       + rewrite Pair. exists res,done,retok,exc,finish,last. cbn [save_size]. rewrite Z.add_0_r. exact (conj Res (conj Kind Tail)).
       + destruct Link as (Susp & Drop & _ & Gap & BX & Save). unfold saved_link. cbn [save_size]. rewrite Z.add_0_r.
@@ -116,14 +116,14 @@ Proof.
         * intros n ->. rewrite <- Shadow, <- (Size true),Shadow. exact (proj2 Words).
     - destruct Promoted as (inner & caller & d & resume & parent & before & ls & Eq & Borrow & Apart & Variadic & Pending &
         (pl & Plan & Ctx) & Home & Window & Susp & Drop & Align & Gap & BX & Save13 & Save12 & SaveBX &
-        Framed & NZ & Back & Normal & Empty & Objects & Point & Old). subst pd.
+        Framed & NZ & Back & Normal & Objects & Point & Old). subst pd.
       set (pop := stack_bytes (Z.of_nat (List.length (Abi.fast_params (fn_params f)) - 2))) in *.
       unfold promoted_window in Window. destruct (Abi.generic_result _) as [need cells] eqn:Pair in Window.
       destruct Window as (res & done & retok & exc & finish & last & Res & _ & Kind & Bound & Address & Tail).
       exists inner,resume,[]. refine (conj Eq (conj Borrow (conj Bound (conj Address (conj (or_introl eq_refl) _))))).
       intros v x cap lw. refine (finish_adapter w md os a ge route c s parent before u caller pl lf cs m after locals fuel f st b j d links ls K ro arrays resume v x cap lw pop true
         Pop Gone Rows History Bank Unique Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Origins Slots Free Chain Child Limit Apart Plan Ctx
-        Objects Home _ _ Framed NZ Back (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old after fuel) Low).
+        Objects Home _ _ Framed NZ Back (conj Normal (conj (proj1 (proj1 Objects)) (conj Negative Point))) (Old after fuel) Low).
       + destruct Roots; constructor; assumption.
       + rewrite Pair. exists res,done,retok,exc,finish,last. cbn [save_size].
         replace (stack s+pop+16+16) with (stack s+pop+32) by lia. refine (conj Res (conj _ Tail)). cbn in Kind |- *. tauto.

@@ -189,17 +189,18 @@ Hypothesis Env : program_environment md ge.
 (** Once the processor pushes the return address, the collector can
     find the callee's pointers in the argument registers. It can also
     find the pointers the caller will need after the call returns. *)
-Lemma pushed_call c s u f st b lead rest j cs m fuel pl rc d call args xs zs g first bs init target resume ls entry :
+Lemma pushed_call c s u f st locals b lead rest j cs m fuel pl rc d call args xs zs g first bs init target resume ls entry :
   let outer := call_machine c in let pm := lo_place lo f in
   let res := SelectResult.result_binding rc d in let pt := Exec b (lead ++ call::rest) j in
-  let l := mkLConfig (mkLFrame f st [] None pt) cs m fuel in
-  let lf := mkLFrame f st [] None (Exec b rest j) in let callers := (lf,mkPending res None)::cs in
+  let l := mkLConfig (mkLFrame f st locals None pt) cs m fuel in
+  let lf := mkLFrame f st locals None (Exec b rest j) in let callers := (lf,mkPending res None)::cs in
   let next := entry_state g (init entry) first callers m fuel in
   map fst (Validate.inst_temp_defs call) = Single.result_names res ->
   SelectRuntime.ready w md c -> reached md ge c l -> backed c u -> SelectRetained.resident w md c l u ->
   active_frame w md os a c s l u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function sy f = Some pl ->
-  allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 -> local_objects f = [] -> call_home pm rc d ->
+  allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 -> saved_locals md c lf cs ->
+  (local_objects f <> [] -> SelectLocalState.live w md c l u /\ SelectLocalState.done_at (lc_frame l)) -> call_home pm rc d ->
   packed rc s u (view pm st)
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     args xs zs -> (List.length zs <= List.length bank)%nat ->
@@ -220,7 +221,7 @@ Lemma pushed_call c s u f st b lead rest j cs m fuel pl rc d call args xs zs g f
   incoming_frame w md os a c (mkFunctionCall target g xs m entry) callers fuel.
 Proof.
   intros outer pm res pt l lf callers next Defs Ready Path Back Roots State Neg Skip Member Suffix Plan Ctx Framed Depth
-    Objects Result Given FitsBank Ret Params Blocks Fixed Unique Target Reserve Load Resume Window Site Chain Count Saved Child Args Address SP
+    Objects Cells Result Given FitsBank Ret Params Blocks Fixed Unique Target Reserve Load Resume Window Site Chain Count Saved Child Args Address SP
     (t & EqEntry & Stack & Bytes & Mapped) Lanes.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & q & P & Q & Body).
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
@@ -251,8 +252,8 @@ Proof.
     exists addr,low,p,lw. split; [cbn [next entry_state lc_frame lf_fn]; now rewrite SelectWire.register_args|].
     split; [now apply Loaded|]. split; [exact Word|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
-  pose proof (push_live w md ge c f st [] b lead rest j cs m fuel res None call g first bs (init entry)
-    pl rc s u ls entry entry (empty_done lf Objects eq_refl Suffix) Framed ltac:(contradiction) Defs Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
+  pose proof (push_live w md ge c f st locals b lead rest j cs m fuel res None call g first bs (init entry)
+    pl rc s u ls entry entry (proj1 Objects) Framed Cells Defs Valid Plain Reads Env Ready Path Roots Skip Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
     Saved eq_refl Child Map Change (fun p P _ => Same p P) (ex_intro _ os (ex_intro _ rt (ex_intro _ a
       (conj (SelectRuntime.linked_origins _ _ Honest) (conj Back (conj Member State)))))) Incoming) as NextRoots.
   split; [exact Back'|]. split; [exact NextRoots|].
@@ -262,9 +263,9 @@ Proof.
   { change (stack_bytes (stack_words g) = 0). unfold stack_words,typed_locations.
     rewrite (packed_classes _ _ _ _ _ _ _ _ _ Given Params).
     change (form_short_regs Registers) with (map fst bank). now rewrite (packed_bank _ _ _ _ _ _ _ _ _ Given FitsBank). }
-  refine (push_snapshot c f st [] b rest j cs m fuel pl rc s u ls entry (General d) resume pt target g xs Ready Back Neg State
+  refine (push_snapshot c f st locals b rest j cs m fuel pl rc s u ls entry (General d) resume pt target g xs Ready Back Neg State
     (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(lia) ltac:(unfold stack_slack; lia) Align' Ret Size _ _ _ _
-    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx (conj (empty_done lf Objects eq_refl Suffix) ltac:(intro Has; exact (False_rect _ (Has Objects)))) Result Resume _ Site Address _ _ Fixed Target).
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Result Resume _ Site Address _ _ Fixed Target).
   - right. intros i At. now elim (NoStack i).
   - intros i At. now elim (NoStack i).
   - intros p r Lower Alloc. specialize (Reserve _ _ Lower Alloc). unfold outer in Reserve.

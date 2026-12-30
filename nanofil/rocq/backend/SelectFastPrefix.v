@@ -28,7 +28,7 @@ Lemma fast_prefix {result : FileCall.exit_contract} (LocalExit : SelectCall.loca
   only_ghosts (lf_store (lc_frame l)) (lf_store (lc_frame next)) ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   body pm rc s (lf_store (lc_frame l)) u -> aux_slot rc pm d = true -> slot (rc_cx rc) KAux = Some d ->
-  SelectLocalState.live w md c l u ->
+  SelectLocalState.live w md c l u -> pending_locals next = pending_locals l ->
   pair_input rc s u (Tmp p) base base -> function_header u base ->
   symbol_address rt (function_object_symbol (name_text n)) = Some (base-16) ->
   SelectRuntime.function_lower w n = Some base ->
@@ -40,12 +40,12 @@ Lemma fast_prefix {result : FileCall.exit_contract} (LocalExit : SelectCall.loca
   reaches route c pc u ->
   (forall v, reaches route c (if tag =? sig then last else dst) v ->
     active_frame w md os a c s next v -> backed c v -> SelectRetained.resident w md c next v ->
-    contents s v d = base -> run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) (cuts os md) after c false next
+    SelectLocalState.live w md c next v -> contents s v d = base -> run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) (cuts os md) after c false next
       (if tag =? sig then last else dst) v) ->
   run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) (cuts os md) after c false l pc u.
 Proof.
   intros f sy pm lines last V Plain Reads Env Honest Ready Path State Back Roots Steps Mem CS Fn Locals First Last Ghost
-    Plan Ctx Body Aux Slot Alive Pair Header Link Lower Row Branch Here Inside Reach Exit.
+    Plan Ctx Body Aux Slot Alive Pending Pair Header Link Lower Row Branch Here Inside Reach Exit.
   pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
   destruct (aux_slot_ok _ _ _ _ _ Aux Area) as [Safe _].
   assert (Read : forall v m, SelectRuntime.represents_memory w v m ->
@@ -57,7 +57,7 @@ Proof.
   destruct (current_call w md os a c s f (lc_callers l) (SelectInv.continuation _ _ _ _ _ _ _ _ State)) as (parent & Eq & Borrow).
   set (label := local_label (rc_cx rc) b (decimal idx) "generic") in *.
   set (post := fun dest l' v => dest = (if tag =? sig then None else Some (Named label)) /\ l' = next /\ active_frame w md os a c s next v /\
-    backed c v /\ SelectRetained.resident w md c next v /\ contents s v d = base).
+    backed c v /\ SelectRetained.resident w md c next v /\ SelectLocalState.live w md c next v /\ contents s v d = base).
   assert (Nonempty : lines <> []).
   { unfold lines,prefix,guard_lines. intros E. apply app_eq_nil in E as [_ E]. discriminate. }
   assert (Run : fragment result a parent ge (layout_of md) post lines pc l u).
@@ -65,7 +65,7 @@ Proof.
     specialize (Guard Area (proj1 (body_frame _ _ _ _ _ Body)) Pair Header Link Slot Safe).
     unfold lines,prefix. eapply SelectSpanGuard.prefix_trace; [exact Guard|]. intros t (v & Same & C & ->).
     destruct (saved_guard w md os a ge c s l next u v pl rc d base V Plain Reads Env Ready Path State Back Roots Steps
-      Mem CS Fn Locals First Last Ghost Plan Ctx Body Aux Same (SelectRuntime.linked_origins _ _ Honest) Slot Alive) as (At & Back' & Live & Word).
+      Mem CS Fn Locals First Last Ghost Plan Ctx Body Aux Same (SelectRuntime.linked_origins _ _ Honest) Slot Alive Pending) as (At & Back' & Live & Cells & Word).
     set (t := set_bytes (write_at S64 (bytes v) (at_slot s d) base) v) in *.
     pose proof Live as (K & ro & arrays & Heap & _).
     destruct (Read _ _ (SelectRetained.history_at _ _ _ _ _ _ _ _ Heap)) as [Map Tag].
@@ -81,7 +81,10 @@ Proof.
     - split; [unfold backed; rewrite Mapped; exact Back'|]. split.
       + eapply register_roots; [exact Ready|exact Live|intros x E; now elim (Last x E)|exact Bytes|exact Mapped|].
         apply Reg; [now left|discriminate].
-      + unfold contents in Word |- *. rewrite Bytes,Word. apply wrap_small. pose proof (proj1 Header). change (0 <= base < 2^64). lia. }
+      + split.
+        * unfold SelectLocalState.live,SelectLocalState.uninstalled_at,SelectLocalState.installed_at. cbn zeta.
+          rewrite Bytes,(Reg RBP ltac:(now left) ltac:(discriminate)). exact Cells.
+        * unfold contents in Word |- *. rewrite Bytes,Word. apply wrap_small. pose proof (proj1 Header). change (0 <= base < 2^64). lia. }
   assert (Outer : fragment result a c ge (layout_of md) post lines pc l u).
   { destruct Borrow as [->|[Borrow [at' Local]]]; [exact Run|].
     destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & _). rewrite Eq in Chain,Local.
@@ -102,7 +105,7 @@ Proof.
   refine (placed_local route c ge (layout_of md) (cuts os md) after _ last l _ _ _ _ _
     Stay (rt_refl _ _ _) Here eq_refl ltac:(intros; apply Inside; lia)
     (SelectImportRun.follows_by md os a ge c (result:=result) route post _ _ _ _ _ Stay Here eq_refl Reach Outer)).
-  intros dest l' t j _ [(-> & -> & At & B & R & Word) Follow] To.
+  intros dest l' t j _ [(-> & -> & At & B & R & Cells & Word) Follow] To.
   specialize (Follow j To).
   destruct (Z.eqb_spec tag sig) as [Same|Diff].
   - change (j = last) in To. rewrite To in Follow |- *. rewrite Open. now apply Exit.

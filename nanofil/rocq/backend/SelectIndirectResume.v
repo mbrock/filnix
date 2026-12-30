@@ -37,7 +37,8 @@ Theorem resume_generic {result : FileCall.exit_contract} {OutsideStep : OpenIR.e
   let fresh := mkLConfig (with_store lf (refresh (lf_store lf) v)) (lc_callers l) (lc_mem l) (lc_fuel l) in
   let lines := copy_lines rc dest exc retok finish in let last := (pc + length lines)%nat in
   program_ok md ge -> ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
-  frame_ready l -> local_objects f = [] -> SelectImport.indirect_site ge (config_of lo l) site ->
+  frame_ready l -> (forall st, let next := resume_at l site m st in
+    SelectLocalState.live w md c next v /\ local_roots w md c next v K ro) -> SelectImport.indirect_site ge (config_of lo l) site ->
   map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs ->
   (if is_free_name (site_name site) then SelectFreeLocated.success ge l site xs m /\ fn_ret (call_function inner) = RVoid
    else LinkedIR.accepted OutsideStep ge site xs (lc_mem l) o m) ->
@@ -51,7 +52,8 @@ Theorem resume_generic {result : FileCall.exit_contract} {OutsideStep : OpenIR.e
   buffer_result w K m ro inner v (site_result site) body o -> unique_labels (output_lines os) = true ->
   placed_at (output_lines os) pc lines -> (forall i, (pc <= i < last)%nat -> cuts os md i = false) ->
   (forall st t, let next := resume_at l site m st in open_reached LinkedIR.E_boundary md ge c next -> open_replay LinkedIR.E_boundary md ge c next ->
-    frame_ready next -> backed c t -> active_frame w md os a c parent next t -> resident w md c next t ->
+    frame_ready next -> backed c t -> active_frame w md os a c parent next t ->
+    resident w md c next t /\ SelectLocalState.live w md c next t ->
     segment FileCall.owned result a hs ge lo (cuts os md) after c (cuts os md last) next last t) ->
   segment FileCall.owned result a hs ge lo (cuts os md) after c (cuts os md pc) l pc v.
 Proof.
@@ -100,7 +102,7 @@ Proof.
       exists pl,rc. exact (conj Plan (conj Ctx New)). }
     assert (Control' : frame_ready next).
     { destruct Control as (_ & Locals & Fuel & _). split; [reflexivity|]. split; [exact Locals|]. split; [exact Fuel|intros; discriminate]. }
-    apply (End out t); try assumption.
+    destruct (Objects out) as [Live Homes]. apply (End out t); try assumption.
     + destruct Reach as (fuel & init & first & Neg & Start & Path). exists fuel,init,first. split; [exact Neg|].
       split; [exact Start|eapply rt_trans; [exact Path|now apply rt_step]].
     + unfold backed. now rewrite Map.
@@ -109,12 +111,12 @@ Proof.
       { destruct Heap as (cfg & Eq & Heap). destruct Heap. rewrite Eq in *. constructor; assumption. }
       destruct (copy_cases md parent v rc lf dest x cap lw out t V Member Home Installed) as [[Separate Scalar]|[d Eq]].
       * refine (scalar_copy_roots w md os a ge c parent v rc pl (resume_frame_at site lf (lf_store lf)) (lc_callers l)
-          m (lc_fuel l) out t Objects Program Ready Origins Member Plan Ctx Control' Empty _ Frame Current
+          m (lc_fuel l) out t Live Program Ready Origins Member Plan Ctx Control' Empty _ Frame Current
           (conj New (conj Local (conj Map Scalar)))).
         refine (recover_roots w md c l site out m v entry parent pl rc ls K ro arrays [] 0 (fun n A B C => proj2 (Keep n A B C))
-          (empty_locals _ _ _ (resume_at l site m out) _ _ _ Objects) Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
+          Homes Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
         intros n Class _. rewrite Res. exact (Separate n Class).
-      * subst dest. destruct Writes as (off & mid & Low & Good & Read & Bytes & Old & Payload).
+      * subst dest. destruct Writes as (off & mid & Low & Good & Read & Bytes & Old & Temp & Payload & Away).
         set (z := set_reg S64 RCX lw v).
         assert (Word : get_reg S64 RCX z = lw) by (unfold z; rewrite get_set_reg_same by easy; exact LW).
         assert (Before : frame rc parent z).
@@ -122,14 +124,17 @@ Proof.
           split; [intros r CS Miss; destruct r; now apply Rest|exact Words]. }
         assert (Roots : resident_with [d] w md c next z).
         { refine (recover_roots w md c l site out m z entry parent pl rc ls K ro arrays [d] 0 (fun n A B C => proj2 (Keep n A B C))
-            (empty_locals _ _ _ (resume_at l site m out) _ _ _ Objects) Plan Ctx Framed Before (chain_above _ _ _ _ _ _ z Chain ltac:(intros; reflexivity)) (SelectRest.waiting_bytes w md K m ro v z (lc_callers l) ls eq_refl ltac:(intros; now split) Size) _ _ _ Lock _ _).
+            _ Plan Ctx Framed Before (chain_above _ _ _ _ _ _ z Chain ltac:(intros; reflexivity)) (SelectRest.waiting_bytes w md K m ro v z (lc_callers l) ls eq_refl ltac:(intros; now split) Size) _ _ _ Lock _ _).
+          - split; [exact (proj1 Homes)|]. intros p r A B C y n b obj root D E F G i I.
+            eapply home_change; [exact (proj2 Homes p r A B C y n b obj root D E F G i I)|reflexivity|auto|auto|intros; now split].
           - intros p q Slot. eapply home_change; [exact (Saved _ _ Slot)|reflexivity|auto|auto|intros; now split].
           - exact (retained_change _ _ _ _ _ z _ _ _ Ready World eq_refl ltac:(intros; now split)).
           - exact (SelectMapLocal.same_words _ _ _ _ v z eq_refl eq_refl Scan).
           - intros n Class Other. rewrite Res. exact Other.
           - intro Active. split; [exact Active|]. eexists. split; [exact Read|]. rewrite Word.
             eapply home_change; [exact Root|reflexivity|auto|auto|intros; now split]. }
-        refine (empty_pointer_roots w md os a ge c next z t d parent off pl rc v mid Objects Ready Control' Empty Roots Plan Ctx Current Low
-          Frame Good eq_refl eq_refl Local _ Map Origins Program Member Payload _); [now rewrite Word|].
+        refine (pointer_roots w md os a ge c next z t d parent off pl rc v mid _ Temp Ready Control' Empty Roots Plan Ctx Current Low
+          Frame Good eq_refl eq_refl Local _ Map Origins Program Member Away Payload _); [|now rewrite Word|].
+        { unfold SelectLocalState.live,SelectLocalState.uninstalled_at,SelectLocalState.installed_at in *. exact Live. }
         intros n y k e R L. apply (Old e k). rewrite <- L. now apply (LocatedLive.lower_read _ _ _ y).
 Qed.

@@ -23,7 +23,10 @@ Theorem resume {E : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines 
   let entry := push_address u k in let links := frame_link rc parent :: ls in let cs := waiting_calls l site in
   balance w allow_locals c (lc_frame l) (lc_callers l) (lc_mem l) -> program_ok md ge -> ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   returns_outside a c /\ sites_for w md c a -> (exists start, label_pc (output_lines os) (call_label c) = Some start) ->
-  frame_ready l -> local_objects f = [] -> indirect_site ge (config_of (layout_of md) l) site -> site_result site = CVoid ->
+  frame_ready l -> (allow_locals = false -> local_objects f = []) ->
+  SelectLocalState.live w md c l before -> local_roots w md c l before K ro ->
+  (local_objects f <> [] -> SelectLocalPrefix.declarations (site_rest site) = []) ->
+  indirect_site ge (config_of (layout_of md) l) site -> site_result site = CVoid ->
   map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some [WPtr p] ->
   is_free_name (site_name site) = true -> external_target ge (site_name site) = true ->
   indirect_call_conv (free_signature (site_name site)) (site_result site) (site_args site) [WPtr p] = Some (Converted [WPtr p] None) ->
@@ -40,7 +43,7 @@ Theorem resume {E : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines 
     channel_window md os (lc_frame next) (lc_callers next) rc (result_slots (Plain None)) 0 pc /\ exists x, SelectDriver.site os md x next pc) ->
   exists next, open_lstep E ge (layout_of md) l next /\ rep os md (inv_at w md os a ge allow_locals []) c next pc t.
 Proof.
-  intros base lf f pm entry links cs Reserve Program Ready Reach Replay Outside Origin Control Objects Site Void Args Name External Conv Linked
+  intros base lf f pm entry links cs Reserve Program Ready Reach Replay Outside Origin Control Objects Live Homes Done Site Void Args Name External Conv Linked
     Plan Ctx Framed State Map Saved Pos Child Old Frames All Prior Heap Back Same SP [Pages Words] Lock Offer
     (m & Free & [Call Top] & Clear & Map' & Writes & Loan & Held & Hist & Kept) Suffix Window.
   pose proof Offer as (Range & _ & Thread & Limit & _ & _ & _ & Home & _ & Image & _).
@@ -96,6 +99,26 @@ Proof.
   assert (Older : chain md base (lc_callers l) parent t ls) by (eapply chain_above; [exact Tail|intros; apply Bytes; lia]).
   set (st := refresh (lf_store lf) t). set (next := resume_at l site m st).
   destruct (retained_after w md c l next K ro arrays u t p Ready Heap Prefix Free Loan Held Hist Kept) as [After Unlocked].
+  pose proof (SelectFreeLocated.invocation _ _ _ _ Site) as At.
+  assert (ToEntry : metadata_kept w before entry).
+  { intros x X. destruct (metadata_at _ _ _ _ _ _ _ _ Prior x X) as [A0 C], (proj2 (proj2 Frames) x X) as [D E0].
+    exact (conj (eq_trans A0 (eq_sym D)) (eq_trans C (eq_sym E0))). }
+  destruct (SelectLibraryLocals.save_locals w md os rt a c l site parent before entry entry ls pl rc K ro State
+    (fun _ => conj At (conj Live Homes)) Frames Plan Ctx Framed ltac:(lia) ToEntry Intact) as [Aux Rows].
+  assert (Locals : SelectLocalState.live w md c next t /\ local_roots w md c next t K ro).
+  { refine (SelectLibraryLocals.restore_locals w md os rt a c l site parent before t m st pl rc ls entry K ro
+      State At Live Plan Ctx (eq_trans BPt (eq_trans BP (proj1 Frame))) _
+      (fun _ => SelectLibraryLocals.free_rows _ _ _ _ _ Free) (fun H N => False_rect _ (N (Done H))) _ _).
+    - pose proof (proj1 (proj2 Frame)) as Floor. intros d [Span] _ _. apply read_at_agree. intros i I.
+      change (0 <= i < 8) in I. unfold at_slot,base in *. rewrite Bytes by lia. apply Intact. lia.
+    - intros x cap Slot. assert (Word : stack entry+8 <= x <= stack base /\ home_lower w K (lc_mem l) ro entry (word_at entry x) cap).
+      { destruct Slot as [Slot|Slot]; [exact (projected_words _ _ _ _ _ _ _ _ _ _ Child All x cap Slot)|].
+        exact (conj (proj2 Rows _ _ Slot) (projected_aux _ _ _ _ _ _ _ _ Aux _ _ Slot)). }
+      destruct Word as [Span Root]. replace (word_at t x) with (word_at entry x).
+      + refine (lower_after _ _ _ _ _ entry t _ _ p Free _ Root). intros y Y.
+        destruct (metadata_at _ _ _ _ _ _ _ _ Prior y Y) as [A0 C], (metadata_at _ _ _ _ _ _ _ _ After y Y) as [D E0]. now rewrite A0,C,D,E0.
+      + symmetry. apply read_at_agree. intros i I. cbn in I. apply Bytes. lia.
+    - intros d H. exact (proj1 (proj1 Rows _ H)). }
   destruct Frames as (Prev & Waiting & Images).
   assert (Size : waiting_all w md K m ro t (lc_callers l) ls).
   { refine (SelectPointerDemand.waiting_move _ _ _ _ _ _ _ _ _ _ _ _ _ _ Older (SelectLibraryLocals.free_rows _ _ _ _ _ Free) _ (fun _ _ _ H => H) _).
@@ -114,7 +137,7 @@ Proof.
   - destruct Reach as (fuel & init & first & Neg & Start & Path). exists fuel,init,first. split; [exact Neg|].
     split; [exact Start|eapply rt_trans; [exact Path|now apply rt_step]].
   - refine (resuming w md os a c next pc t rc (General (Plain None)) Suffix _ ltac:(intros; discriminate)).
-    split; [destruct Control as (_ & Locals & Fuel & _); split; [reflexivity|]; split; [exact Locals|]; split; [exact Fuel|intros; discriminate]|].
+    split; [destruct Control as (_ & Empty & Fuel & _); split; [reflexivity|]; split; [exact Empty|]; split; [exact Fuel|intros; discriminate]|].
     exists 0. split; [unfold stack_slack; lia|]. split; [exact Win|]. left. intro h. split; [exact Clear|]. intro g. exists parent.
     eapply keep_frame_local; [exact Ready|exact Restored| | | | | ].
     destruct (here _ _ _ _ _ _ _ _ Restored) as (q & r & Q & R & Current).
@@ -124,7 +147,7 @@ Proof.
     change (Abi.lower_function (Abi.module_symbols md) f = Some q) in Q. rewrite Plan in Q. injection Q as <-.
     change (allocated_context (Abi.module_symbols md) f pl = Some r) in R. rewrite Ctx in R. injection R as <-.
     refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] 0 (fun n A B C => proj2 (Keep n A B C))
-      (empty_locals _ _ _ (resume_at l site m st) _ _ _ Objects) Plan Ctx Framed (body_frame _ _ _ _ _ Current) Older Size _ After Slots (eq_trans Unlocked Lock) _ (at_cut _ _ _ _ _ _ _ Cut)).
+      (proj2 Locals) Plan Ctx Framed (body_frame _ _ _ _ _ Current) Older Size _ After Slots (eq_trans Unlocked Lock) _ (at_cut _ _ _ _ _ _ _ Cut)).
     + intros x cap Slot. destruct (projected_words _ _ _ _ _ _ _ _ _ _ Child All x cap Slot) as [X Root].
       replace (word_at t x) with (word_at entry x).
       * refine (lower_after _ _ _ _ _ entry t _ _ p Free _ Root). intros y Y.
@@ -132,10 +155,10 @@ Proof.
         now rewrite A,B,C,D.
       * symmetry. apply read_at_agree. intros i I. cbn in I. apply Bytes. lia.
     + intros. rewrite Void. easy.
-  - intro Has. exact (False_rect _ (Has Objects)).
+  - exact (proj1 Locals).
   - change (balance w allow_locals c (lc_frame l) (lc_callers l) m). unfold balance in *. destruct allow_locals.
     + exact (SelectBank.free_spare _ _ _ _ _ Reserve (Runtime.free_res_lifetime _ _ _ _ Free)).
-    + destruct Reserve as [No Spare]. split; [exact No|]. rewrite (proj1 (proj2 Control) Objects) in Spare.
+    + destruct Reserve as [No Spare]. split; [exact No|]. rewrite (proj1 (proj2 Control) (Objects eq_refl)) in Spare.
       apply SelectBank.resume. exact (SelectBank.chain _ _ _ _ (SelectBank.refund w c [] _ _ Spare eq_refl) (SelectBank.freeing _ _ _ (Runtime.free_res_lifetime _ _ _ _ Free))).
 Qed.
 

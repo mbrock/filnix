@@ -22,7 +22,8 @@ Theorem protect w md os {rt} (a : addresses rt (output_lines os)) ge c l site b 
   let loan := if fast then lent inner else reserved entry in
   let D := snapshot md cs nodes c inner (registered_frame w) loan K in
   program_ok md ge -> ready w md c -> honest w rt -> open_reached LinkedIR.E_boundary md ge c l ->
-  invocation_at l site -> active_frame w md os a c s l u -> lf_locals (lc_frame l) = [] -> In (IFunc f) md ->
+  invocation_at l site -> active_frame w md os a c s l u ->
+  SelectLocalState.live w md c l u -> local_roots w md c l u K ro -> In (IFunc f) md ->
   SelectSuspended.call_suffix (resume_frame_at site (lc_frame l) (lf_store (lc_frame l))) ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> depth rc mod 16 = 0 -> chain md base (lc_callers l) s u ls ->
@@ -43,7 +44,7 @@ Theorem protect w md os {rt} (a : addresses rt (output_lines os)) ge c l site b 
   SelectMap.outer_mapped base entry /\ SelectLibraryLocals.prior_frames w md c l s u ls K ro /\ Forall2 (waiting w md K m ro entry) cs nodes /\
   active_demands w md c l u (SelectCrossMap.live w K entry m) ro.
 Proof.
-  intros base f m entry inner cs nodes F pop loan D Program Ready Honest Reach Site State Empty Member Suffix Plan Ctx Framed Depth
+  intros base f m entry inner cs nodes F pop loan D Program Ready Honest Reach Site State Locals Homes Member Suffix Plan Ctx Framed Depth
     Chain Count Heap Active Older Back Slots Free Room Even Map SP Thread Bytes BP Regs.
   pose proof Program as (Valid & Plain & Reads & Env).
   destruct (here _ _ _ _ _ _ _ _ State) as (p & z & P0 & A & Body).
@@ -96,7 +97,7 @@ Proof.
   { unfold z,stack. rewrite get_set_reg_same by easy. apply wrap_small,get_reg_range. }
   assert (Gsp : stack ghost = stack u - 8) by (unfold ghost; rewrite pushed_stack; lia).
   destruct (SelectLibraryLocals.save_locals w md os rt a c l site s u ghost entry ls pl rc K ro State
-    (fun H => False_rect _ (H Empty)) Frames Plan Ctx Framed ltac:(lia)
+    (fun _ => conj Site (conj Locals Homes)) Frames Plan Ctx Framed ltac:(lia)
     ltac:(intros x X; destruct (metadata_at _ _ _ _ _ _ _ _ New x X) as [A B], (metadata_at _ _ _ _ _ _ _ _ Heap x X) as [C E]; now rewrite A,B,C,E)
     (proj1 (proj2 (proj2 (proj2 Saved))))) as [Aux LocalRows].
   specialize (Trace Aux).

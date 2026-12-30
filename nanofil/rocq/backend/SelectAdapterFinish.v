@@ -53,7 +53,7 @@ Theorem finish_adapter K ro arrays resume v x cap lw drop extra :
   stack outer + 8 <= tls s \/ tls s + 24 <= stack s ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl ->
   allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some caller ->
-  local_objects (lf_fn lf) = [] -> SelectImportLane.dynamic_home pm caller dest ->
+  saved_locals md c lf cs -> SelectImportLane.dynamic_home pm caller dest ->
   (let '(need,results) := Abi.generic_result (SelectImportLane.binding_of caller dest) in
    exists res done retok exc finish last,
      Abi.adapter_return (fn_ret f) = Some res /\ In (fn_ret f) [RVoid; RClass W; RClass L; RClass P; RClass Double] /\
@@ -159,12 +159,14 @@ Proof.
     assert (State : active_frame w md os a c parent next t).
     { refine (keep_frame_local w md os a _ _ _ _ next t Ready Current _ eq_refl Map' eq_refl Local).
       exists pl,caller. exact (conj Plan (conj Ctx New)). }
-    apply finish_channel_by; [unfold copy_lines; rewrite <- Pair; exact Exit|]. intros pc StartAt. constructor; try assumption.
+    apply finish_channel_by; [unfold copy_lines; rewrite <- Pair; exact Exit|]. intros pc StartAt.
+    enough (Both : SelectRetained.resident w md c next t /\ SelectLocalState.live w md c next t).
+    { destruct Both. constructor; try assumption.
     + destruct Path as (n & init & first & Neg & Init & Reach). exists n,init,first. split; [exact Neg|].
       split; [exact Init|eapply append_core; [exact Reach|now apply rt_step]].
     + exact (replay_pop _ _ _ _ _ _ _ _ Program Ready Replay Step Pop Gone).
     + unfold backed. rewrite Map'. exact BackZ.
-    + apply running; [exact Control|now exists parent|exact StartAt].
+    + apply running; [exact Control|now exists parent|exact StartAt]. }
     + destruct (SelectThunkFinish.pop_roots w md c fr _ prior m fuel u K ro arrays links Gone Rows History Roots Waiting)
         as (Older & Held & Grow).
       refine (installed_roots w md os a ge c s parent u z caller pl lf cs m fuel fr dest links prior K ro arrays x cap lw out t
@@ -180,7 +182,6 @@ Proof.
       assert (ThreadEq : tls s = tls parent) by (destruct extra; exact TLS).
       unfold top_link at 1. rewrite ThreadEq.
       rewrite (frame_top _ _ _ Frame),Framed in Head. destruct extra; exact Head.
-    + intros HasLocals. exact (False_rect _ (HasLocals Objects)).
 Qed.
 End Finish.
 End CallerMode.

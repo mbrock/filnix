@@ -25,7 +25,8 @@ Theorem resume_fast {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt
   balance w allow_locals c (lc_frame l) (lc_callers l) m ->
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   returns_outside a c /\ SelectRuntime.sites_for w md c a -> (exists start, label_pc (output_lines os) (call_label c) = Some start) ->
-  frame_ready l -> local_objects f = [] -> open_site ge (config_of lo l) call ->
+  frame_ready l -> (forall st, let next := resume_at l call m st in
+    SelectLocalState.live w md c next v /\ local_roots w md c next v K ro) -> open_site ge (config_of lo l) call ->
   map_option (arg_x ge (view pm (lf_store lf))) (site_args call) = Some xs -> LinkedIR.accepted OutsideStep ge call xs (lc_mem l) o m ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> dynamic_home pm rc dest -> site_result call = binding_of rc dest ->
@@ -73,6 +74,7 @@ Proof.
     Bounds Body Slots Place Res Packet Returned) as (st & Move & Pending).
   destruct (open_replay_import _ _ _ _ _ _ _ _ _ _ V PlainOK Reads Env Ready Replay Move Safe) as (Actual & Step & After).
   destruct (Window st) as [Win Point]. set (next := resume_at l call m st) in *.
+  destruct (Objects st) as [Live LocalRoots].
   pose proof (import_cut _ _ _ _ _ _ call st m Program Ready Reach (proj2 (site_instruction _ _ _ Site))) as Empty.
   pose proof (proj2 (import_pointer _ _ _ _ _ _ _ _ V PlainOK Reads Env Ready Reach Site Step)) as Keep.
   assert (Control' : frame_ready next).
@@ -91,7 +93,7 @@ Proof.
   assert (LaneRoots : forall d, dest = Lane DoubleLane d -> resident w md c next raw).
   { intros d Eq. subst dest. destruct Home as (Temp & Wide & Home).
     refine (recover_roots w md c l call st m raw entry parent pl rc ls K ro arrays [] pop (fun n A B C => proj2 (Keep n A B C))
-      (empty_locals _ _ _ (resume_at l call m st) _ _ _ Objects) Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
+      LocalRoots Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
     intros n Class _. rewrite Res. intros [Eq|[]]. subst n.
     unfold pm,lo,layout_of in Temp. rewrite LocatedNeed.allocated_inventory in Temp.
     discriminate (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ V Member) Temp Class). }
@@ -157,8 +159,10 @@ Proof.
            ++ exists parent. apply Restore; [|unfold t,v,released; destruct (pop >? 0); reflexivity|intros p Away; unfold t,v,released; destruct (pop >? 0); reflexivity].
               destruct (Write g) as (q & z & Low & Ctx' & [Homes F]). exists q,z. split; [exact Low|]. split; [exact Ctx'|].
               unfold t,v,released in Homes,F |- *. destruct (pop >? 0); constructor; assumption.
-           ++ split; [|intro Has; exact (False_rect _ (Has Objects))].
+           ++ split.
               eapply register_roots; [exact Ready|exact LaneRoots|intros; discriminate| | |]; unfold t,released; destruct (pop >? 0),r; reflexivity.
+              unfold SelectLocalState.live,SelectLocalState.uninstalled_at,SelectLocalState.installed_at in Live |- *.
+              unfold t,released. destruct (pop >? 0),r; exact Live.
       * destruct Write as (e & At & Good & Cell & Write). unfold slot_store,with_slot. rewrite At.
         assert (Ok : slot_ok rc parent (extracted DoubleLane g t) e) by (pose proof (GoodAt parent e h Good) as G; destruct G; constructor; assumption).
         pose proof (FrameAt parent h Frame) as Before.
@@ -173,12 +177,12 @@ Proof.
           - unfold t,v,released. destruct (pop >? 0); reflexivity.
           - pose proof (private_slot _ _ _ _ word Good Frame) as Local. unfold t,v,released in Local |- *. destruct (pop >? 0); exact Local. }
         split; [now exists parent|]. eapply scalar_roots with (z:=word);
-          [intro Has; exact (False_rect _ (Has Objects))|exact Ready|exact Control'|exact Empty|exact LaneRoots|exact Plan|exact Ctx|exact Current|exact Frame|exact Good|exact Cell|
+          [exact Live|exact Ready|exact Control'|exact Empty|exact LaneRoots|exact Plan|exact Ctx|exact Current|exact Frame|exact Good|exact Cell|
            | | | |exact Origins|exact Program|exact Member|destruct H as (i & Slot & Place'); rewrite At in Slot; injection Slot as <-; exists d,(lane_class DoubleLane); auto]; unfold t,v,released; destruct (pop >? 0); reflexivity.
   - destruct dest as [[d|d]|[|] d|]; try contradiction.
     3: exact (LaneRoots d eq_refl).
     + refine (recover_roots w md c l call st m raw entry parent pl rc ls K ro arrays [] pop (fun n A B C => proj2 (Keep n A B C))
-        (empty_locals _ _ _ (resume_at l call m st) _ _ _ Objects) Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
+        LocalRoots Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
       intros n Class _. rewrite Res. destruct d as [d|]; [|easy]. intros [Eq|[]]. subst n.
       assert (Temp : In (d,if temp_is_w rc d then W else L) (pm_temps pm)) by
         (destruct Home as [(r & _ & _ & H)|(e & _ & _ & _ & H)]; exact H).
@@ -187,9 +191,8 @@ Proof.
       destruct (temp_is_w rc d); discriminate.
     + destruct Pending as [(cap & Ret & Read) _]. unfold v in Read. rewrite released_reg in Read by easy.
       refine (recover_roots w md c l call st m raw entry parent pl rc ls K ro arrays [d] pop (fun n A B C => proj2 (Keep n A B C))
-        (empty_locals _ _ _ (resume_at l call m st) _ _ _ Objects) Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ _).
+        LocalRoots Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ _).
       * intros n Class Other. rewrite Res. exact Other.
       * intro Active. split; [exact Active|]. eexists. split; [exact Read|exact (Root _ Ret)].
-  - intro Has. exact (False_rect _ (Has Objects)).
 Qed.
 End CallerMode.

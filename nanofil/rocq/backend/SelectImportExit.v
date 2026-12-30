@@ -187,8 +187,8 @@ Proof.
   refine (resume_import w md os a ge c l site xs o m t child parent pl rc ls K' ro' arrays' dest k _ Program Ready Reach Replay
     Control _ (or_introl Site) Args Safe Plan Ctx Framed Home Res Restored Mapped Older Size _ _ Origins
     (SelectMapLocal.same_words _ _ _ _ _ _ B M Scan) ltac:(rewrite B; exact Lock) _ _).
-  - intro st. refine (SelectLibraryLocals.restore_locals w md os rt a c l site parent before t ge xs o m st pl rc ls child K' ro'
-      State (proj1 (proj2 Site)) Live Plan Ctx (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ Restored)) _ _ _ _ _).
+  - intro st. refine (SelectLibraryLocals.restore_locals w md os rt a c l site parent before t m st pl rc ls child K' ro'
+      State (SelectImportRoots.direct_at _ _ (proj1 (proj2 Site))) Live Plan Ctx (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ Restored)) _ _ _ _ _).
     + destruct (here _ _ _ _ _ _ _ _ State) as (q & r & A & C & Body).
       change (Abi.lower_function (Abi.module_symbols md) f = Some q) in A. rewrite Plan in A. injection A as <-.
       change (allocated_context (Abi.module_symbols md) f pl = Some r) in C. rewrite Ctx in C. injection C as <-.
@@ -196,7 +196,7 @@ Proof.
       intros d [Range] _ _. apply read_at_agree. intros i I. change (0 <= i < 8) in I.
       unfold at_slot in *. rewrite Bytes by lia. apply SameEntry. lia.
     + intro Has. destruct (Local Has) as (Sources & Effect & _).
-      exact (conj Sources (conj (conj (proj1 Replay) (proj1 (proj2 Replay))) Effect)).
+      exact (SelectLibraryLocals.outside_rows _ _ _ _ _ _ _ Sources (conj (proj1 Replay) (proj1 (proj2 Replay))) Effect).
     + intros Has Pending low n. destruct (Local Has) as (_ & Effect & Test).
       destruct Program as (Valid & Plain & Reads & Env).
       pose proof (proj1 (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Reach)) as Member.

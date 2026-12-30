@@ -78,7 +78,7 @@ Lemma save_locals w md os rt (a : addresses rt (output_lines os)) c l site s u e
   let f := lf_fn (lc_frame l) in let m := lc_mem l in let base := call_machine c in
   let cs := waiting_calls l site in let nodes := frame_link rc s :: ls in
   active_frame w md os a c s l u ->
-  (lf_locals (lc_frame l) <> [] -> call_at l site /\ SelectLocalState.live w md c l u /\ local_roots w md c l u K ro) ->
+  (lf_locals (lc_frame l) <> [] -> invocation_at l site /\ SelectLocalState.live w md c l u /\ local_roots w md c l u K ro) ->
   prior_frames w md c l s u ls K ro ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   allocated_context (Abi.module_symbols md) f pl = Some rc -> rc_framed rc = true ->
@@ -89,7 +89,7 @@ Proof.
   intros f m base cs nodes State Current (Chain & All & _) Plan Ctx Framed Floor Meta Same.
   fold base in Chain. fold m in All.
   assert (Saved : forall x b, lookup x (lf_locals (lc_frame l)) = Some (Some b) ->
-      call_at l site /\ SelectLocalState.live w md c l u /\ local_roots w md c l u K ro).
+      invocation_at l site /\ SelectLocalState.live w md c l u /\ local_roots w md c l u K ro).
   { intros x b At. apply Current. intro E. rewrite E in At. discriminate. }
   pose proof (SelectInv.area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & q & P0 & C0 & Body).
@@ -110,7 +110,7 @@ Proof.
       (SelectLocalState.local_cursor (fst (local_space w)) (lc_callers l),SelectLocalState.used_to w l) rc s child m x n b).
   { intros x n b Decl Get. destruct (Saved x b Get) as (Site & Live & _).
     specialize (Live ltac:(fold f; intro E; rewrite E in Decl; contradiction)).
-    unfold call_at in Site. cbn zeta in Live. rewrite Site in Live.
+    destruct Site as (i & At & _). cbn zeta in Live. rewrite At in Live.
     destruct Live as (_ & _ & _ & _ & _ & _ & _ & _ & Layout). destruct (Layout _ _ Plan Ctx _ _ Decl) as [Test Case].
     destruct (existsb _ _) in Case.
     - rewrite Get in Case. discriminate (proj1 Case).
@@ -165,13 +165,13 @@ Definition library_step (allow : bool) (E : effect) md ge l site xs :=
     object when every capability it can obtain has a known source.
     The collector returns the lower words for the old auxiliary array,
     so we also check that each one describes the new IR memory. *)
-Lemma restore_locals w md os rt (a : addresses rt (output_lines os)) c l site s u t ge xs o m st pl rc ls entry K ro :
+Lemma restore_locals w md os rt (a : addresses rt (output_lines os)) c l site s u t m st pl rc ls entry K ro :
   let f := lf_fn (lc_frame l) in let next := resume_at l site m st in
   let D := local_projection md (waiting_calls l site) (frame_link rc s :: ls) (lc_mem l) (call_machine c) entry in
-  active_frame w md os a c s l u -> call_at l site -> live w md c l u ->
+  active_frame w md os a c s l u -> invocation_at l site -> live w md c l u ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   get_reg S64 RBP t = stack s - 8 -> local_words rc (allocated_placement f pl rc) s u t ->
-  (local_objects f <> [] -> sources_ok ge xs (lc_mem l) /\ regions_ok (lc_mem l) /\ E_safe ge site xs (lc_mem l) o m) ->
+  (local_objects f <> [] -> keeps_rows (fun _ => False) (lc_mem l) m) ->
   (local_objects f <> [] -> declarations (site_rest site) <> [] -> forall low n, fst (local_space w) <= low ->
     room (low,snd (local_space w)) (lc_mem l) n -> room (low,snd (local_space w)) m n) ->
   typed D w K m ro t -> (forall b, hidden D b -> ~ K b) ->
@@ -181,11 +181,14 @@ Proof.
   destruct (local_objects f) as [|h tail] eqn:Decls.
   { split; [intro H; contradiction|apply empty_locals; exact Decls]. }
   assert (Has : local_objects f <> []) by congruence.
-  destruct (Safe ltac:(discriminate)) as (Sources & Ok & Effect).
-  specialize (Live Has). unfold call_at in Site. cbn zeta in Live. rewrite Site in Live.
+  specialize (Safe ltac:(discriminate)).
+  destruct Site as (ins & Site & Kind).
+  assert (Rest : remaining (Exec (site_label site) (ins :: site_rest site) (site_jump site)) = declarations (site_rest site)).
+  { destruct Kind as [->|[q ->]]; reflexivity. }
+  specialize (Live Has). cbn zeta in Live. rewrite Site,Rest in Live.
   destruct Live as (Nested & Entry & Once & Unique & Low & Span & High & Space & All).
   assert (Cost : used_to w next = used_to w l).
-  { unfold used_to. cbn [next resume_at resume_frame_at lc_frame lf_at lf_fn lc_callers]. rewrite Site. reflexivity. }
+  { unfold used_to. cbn [next resume_at resume_frame_at lc_frame lf_at lf_fn lc_callers]. rewrite Site. destruct Kind as [->|[q ->]]; reflexivity. }
   pose proof (SelectInv.area _ _ _ _ _ _ _ _ State pl rc Plan Ctx) as Area.
   pose proof (active_base _ _ _ _ (here _ _ _ _ _ _ _ _ State)) as Old.
   specialize (All pl rc Plan Ctx). rewrite Old in All.
@@ -197,14 +200,12 @@ Proof.
     destruct Case as (z & Find & Obj). rewrite Get in Find. injection Find as <-.
     destruct (kept_local _ _ _ _ _ _ _ _ _ _ _ Test Area Words Obj) as
       (Lo & Hi & Align & At & Own & obj & root & Find & Size & Slot & Ptr & Count & Payload).
-    assert (Own' : forall x, addr b <= x < addr b+n -> SelectLocalFrame.exclusive (lc_mem l) b x).
-    { intros y Y. replace y with (addr b+(y-addr b)) by lia. apply Own. lia. }
-    destruct (library_object _ _ _ _ _ _ _ _ Sources Ok At Own' Effect) as [Row Same].
-    split; [|intros i I; exact (proj2 (proj2 (Same (addr b+i) ltac:(lia))))].
+    destruct (Safe b n (fun H => H) At Own) as [Row Same].
+    split; [|intros i I; exact (proj2 (proj2 (Same i I)))].
     split; [exact Lo|]. split; [exact Hi|]. split; [exact Align|]. split; [exact Row|].
-    split; [intros i I; exact (proj1 (Same (addr b+i) ltac:(lia)))|].
+    split; [intros i I; exact (proj1 (Same i I))|].
     exists obj,root. split; [exact Find|]. split; [exact Size|]. split; [exact Slot|].
-    split; [exact Ptr|]. split; [exact Count|]. intros i I. rewrite (proj1 (proj2 (Same (addr b+i) ltac:(lia)))). exact (Payload i I). }
+    split; [exact Ptr|]. split; [exact Count|]. intros i I. rewrite (proj1 (proj2 (Same i I))). exact (Payload i I). }
   split.
   - intros _. cbn [next resume_at resume_frame_at lc_frame lf_at lf_fn lf_locals lc_callers lc_mem remaining].
     split; [exact Nested|]. split; [exact Entry|]. split; [exact Once|]. split; [exact Unique|]. split.

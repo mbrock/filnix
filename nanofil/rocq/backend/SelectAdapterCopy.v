@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64StaticUsesLines Amd64File Located LocatedAllocation LocatedLive Gimso SelectRep SelectFragment
   SelectFile SelectMoves SelectReturn SelectStack SelectCall SelectFlight SelectSpill SelectInline
   SelectAdapterFrame SelectAdapterRead SelectAdapterStep SelectAdapterBind SelectAdapterTail OpenIR OpenLocated SelectImportLane.
-From Backend Require SelectResult LocatedCuts LocatedNeed.
+From Backend Require SelectResult LocatedCuts LocatedNeed SelectLocalKeep.
 From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -22,14 +22,17 @@ Definition preserved_lowers parent v t (out : store) :=
 Definition outside_data rc parent v t := forall e, e mod 8 = 0 ->
   (forall n, slot (rc_cx rc) (KTmp n) <> Some e) -> contents parent t e = contents parent v e.
 
-Lemma data_only c rc parent d v :
-  (nm_find d (rc_reg rc) = None -> exists off, slot (rc_cx rc) (KTmp d) = Some off /\ slot_ok rc parent v off) ->
-  outside_data rc parent v (save_data c rc parent d v).
+Lemma data_only c pm rc parent d v :
+  data_home pm rc parent v d ->
+  outside_data rc parent v (save_data c rc parent d v) /\
+  (forall e, e mod 8 = 0 -> pm_home pm d <> HSlot e -> contents parent (save_data c rc parent d v) e = contents parent v e).
 Proof.
-  intros Spill e Al Away. unfold save_data. destruct (nm_find _ _) as [r|]; [reflexivity|].
-  destruct (Spill eq_refl) as (off & At & Good). rewrite At.
-  refine (spill_other parent (fetch c v false) off _ e _ Al (slot_align _ _ _ _ Good)).
-  specialize (Away d). congruence.
+  intros [(r & R & H)|(off & R & At & H & Good)]; unfold save_data; rewrite R.
+  - unfold outside_data. split; intros; reflexivity.
+  - rewrite At. split; intros e Al Away;
+      refine (spill_other parent (fetch c v false) off _ e _ Al (slot_align _ _ _ _ Good)).
+    + specialize (Away d). congruence.
+    + congruence.
 Qed.
 
 Definition installed pm rc parent v dest x cap lw out t :=
@@ -38,8 +41,9 @@ Definition installed pm rc parent v dest x cap lw out t :=
   | General (SelectResult.Pair d) => exists off mid,
       pm_lower pm d = HSlot off /\ slot_ok rc parent v off /\
       read_temp pm out d P = Some (WPtr (mkPtr x cap)) /\
-      bytes t = write_at S64 (bytes mid) (at_slot parent off) lw /\ preserved_lowers parent v mid out /\ outside_data rc parent v mid
-  | _ => preserved_lowers parent v t out /\ outside_data rc parent v t end.
+      bytes t = write_at S64 (bytes mid) (at_slot parent off) lw /\ preserved_lowers parent v mid out /\ In (d,P) (pm_temps pm) /\
+      outside_data rc parent v mid /\ (forall e, e mod 8 = 0 -> pm_home pm d <> HSlot e -> contents parent mid e = contents parent v e)
+  | _ => preserved_lowers parent v t out /\ outside_data rc parent v t /\ SelectLocalKeep.local_words rc pm parent v t end.
 
 Definition copy_lines rc dest exc retok finish :=
   let '(need,cells) := Abi.generic_result (binding_of rc dest) in
@@ -115,7 +119,7 @@ Proof.
   2: { refine (discard_result a route c ge lo cut rep result start pc v exc finish Here Interior Clear _).
        intro h. apply (End (refresh (lf_store lf) v)); [reflexivity|].
        split; [exact (flags_body _ _ _ _ _ _ _ Body)|]. split; [unfold local_bytes; reflexivity|]. split; [reflexivity|].
-       split; unfold preserved_lowers,outside_data; reflexivity. }
+       unfold preserved_lowers,outside_data,SelectLocalKeep.local_words. repeat split; intros; reflexivity. }
   1: set (k := if temp_is_w rc d then W else L); assert (Kind : k = (if temp_is_w rc d then W else L) \/ (k = Double /\ temp_is_w rc d = false)) by now left.
   1: assert (Dest : data_home pm rc parent v d /\ In (d,k) (pm_temps pm)).
     { destruct Home as [(r & Dest & H & Class)|(e & Dest & At & H & Class)]; split; try assumption.
@@ -143,7 +147,10 @@ Proof.
     [exact (copy_cell a c lo start rc parent d z k None Space Back Bounds (Base h h') (proj1 Frame) Spill ltac:(discriminate))|];
     destruct (bind_scalar c sy lf x cap parent z rc pl bind (Bind h h') Ctx (checked_body _ _ _ _ _ _ _ _ Body) Data Only d k Kind Home' Class)
         as (out & Step & State & Local & Map & Writes); apply (End out); [exact Step|];
-    exact (conj State (conj Local (conj Map (conj Writes (data_only c rc parent d z Spill)))))).
+    destruct (data_only c pm rc parent d z Home') as [Payload Other];
+    refine (conj State (conj Local (conj Map (conj Writes (conj Payload _)))));
+    intros e Good Away _; apply Other; [exact (slot_align _ _ _ _ Good)|];
+    intro E; exact (Away d k Class (or_introl (eq_sym E)))).
   - assert (Dest : exists off, data_home pm rc parent v d /\ In (d,P) (pm_temps pm) /\
       temp_is_w rc d = false /\ slot (rc_cx rc) (KLower (KTmp d)) = Some off /\
       pm_lower pm d = HSlot off /\ pm_home pm d <> HSlot off).
@@ -174,7 +181,7 @@ Proof.
         as (out & Step & Result & State & Local & Map & Keeps).
       apply (End out); [exact Step|].
       split; [exact State|]. split; [exact Local|]. split; [exact Map|]. exists off,mid.
-      split; [exact Low|]. split; [exact Good|]. split; [exact Result|]. split; [|exact (conj Keeps (data_only c rc parent d z Spill))].
+      split; [exact Low|]. split; [exact Good|]. split; [exact Result|]. split; [|exact (conj Keeps (conj Class (data_only c pm rc parent d z Home')))].
       unfold save_lower,fetch. rewrite bytes_set_bytes,get_set_reg_same by easy. now rewrite Read,LW.
 Qed.
 End Copy.

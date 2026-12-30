@@ -47,19 +47,20 @@ Qed.
     its return must release exactly those bytes. *)
 Theorem invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge
     {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result)
-    hs c s u pc f st b rest j cs m fuel pl rc d q n base off args xs ys zs g first bs init dst target
+    hs c s u pc f st locals b rest j cs m fuel pl rc d q n base off args xs ys zs g first bs init dst target
     (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let sy := Abi.module_symbols md in let lo := layout_of md in let outer := call_machine c in let pm := lo_place lo f in
   let res := SelectImportLane.binding_of rc d in let call := RawCall res (Tmp q) args in
-  let l := mkLConfig (mkLFrame f st [] None (Exec b (call::rest) j)) cs m fuel in
-  let lf := mkLFrame f st [] None (Exec b rest j) in let callers := (lf,mkPending res None)::cs in
+  let l := mkLConfig (mkLFrame f st locals None (Exec b (call::rest) j)) cs m fuel in
+  let lf := mkLFrame f st locals None (Exec b rest j) in let callers := (lf,mkPending res None)::cs in
   let ws := Abi.fast_args args in let pop := reservation ws in
   let lines := fast_send rc ws in let resume := (pc + List.length lines)%nat in
   validated md -> SelectRuntime.honest w rt -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   SelectRuntime.ready w md c -> reached md ge c l -> backed c u -> SelectRetained.resident w md c l u ->
   active_frame w md os a c s l u -> fuel < 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
-  local_objects f = [] -> SelectImportLane.dynamic_home pm rc d -> SelectMixed.mixed rc s u (view pm st)
+  saved_locals md c lf cs ->
+  (local_objects f <> [] -> SelectLocalState.live w md c l u /\ SelectLocalState.done_at (lc_frame l)) -> SelectImportLane.dynamic_home pm rc d -> SelectMixed.mixed rc s u (view pm st)
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     args xs zs -> 0 <= pop <= stack_slack - 16 ->
   lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) -> function_check_res ge (mkPtr base (Fn n)) = Some ok ->
@@ -88,7 +89,7 @@ Theorem invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (out
   segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
 Proof.
   intros sy lo outer pm res call l lf callers ws pop lines resume Valid Honest Plain Reads Env Ready Path Back Roots State Neg
-    Member Suffix Plan Ctx Framed Depth Objects Result Given Room Q Checked Aux Off Word Small Link Target Find Ret Conv Match Sent Blocks
+    Member Suffix Plan Ctx Framed Depth Objects Cells Result Given Room Q Checked Aux Off Word Small Link Target Find Ret Conv Match Sent Blocks
     Fixed PaidTarget Reserve Load Label Cut Resume Window Site Here Inside Exit.
   refine (fast_segment LocalExit w md os a ge hs c s u l pc pl rc off base _ _ args xs zs after
     Ready Back Roots State Plan Ctx Framed Aux Off Word Given Room Here Inside _).
@@ -186,8 +187,8 @@ Proof.
     destruct (packet_root _ _ _ _ _ Paired Param) as (addr & low & p & lw & Src & Val & Word' & Root).
     exists addr,low,p,lw. split; [exact Src|]. split; [now apply Loaded|]. split; [exact Word'|].
     eapply SelectRetained.home_change with (K:=K) (m:=m) (ro:=ro); [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
-  pose proof (push_live w md ge c f st [] b [] rest j cs m fuel res None call g first bs (init entry)
-    pl rc s u ls entry entry (SelectCallRoots.empty_done lf Objects eq_refl Suffix) Framed ltac:(contradiction) (Single.raw_call_defs _ _ _) Valid Plain Reads Env Ready Path Roots eq_refl Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
+  pose proof (push_live w md ge c f st locals b [] rest j cs m fuel res None call g first bs (init entry)
+    pl rc s u ls entry entry (proj1 Objects) Framed Cells (Single.raw_call_defs _ _ _) Valid Plain Reads Env Ready Path Roots eq_refl Blocks Plan Ctx Body Chain (ex_intro _ rt Count)
     Saved eq_refl Child Mapped Change (fun p H _ => Same p H) (ex_intro _ os (ex_intro _ rt (ex_intro _ a
       (conj (SelectRuntime.linked_origins _ _ Honest) (conj Back (conj Member State)))))) Incoming) as NextRoots.
   refine (Exit t _ Step Back' NextRoots _ Args ltac:(fold pre; lia) ltac:(fold pre entry; lia) ltac:(fold pre entry; lia)).
@@ -199,10 +200,10 @@ Proof.
   { change (inputs g = SelectMixedWire.locations ws) in Layout. rewrite Layout. exact Indices. }
   pose proof (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))) as EntryLimit. fold outer in EntryLimit.
   assert (Home : local_home pm rc d) by (destruct d as [|[|] dst'|]; contradiction || exact Result).
-  refine (push_snapshot w md os a Valid Honest c f st [] b rest j cs m fuel pl rc s u ls entry d resume
+  refine (push_snapshot w md os a Valid Honest c f st locals b rest j cs m fuel pl rc s u ls entry d resume
     (Exec b (call::rest) j) target g ys Ready Back Neg State
     (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(fold outer; lia) ltac:(lia) Align' Ret Size _ _ _ Args
-    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx (conj (SelectCallRoots.empty_done lf Objects eq_refl Suffix) ltac:(intro Has; exact (False_rect _ (Has Objects)))) Home Resume _ Site (saved_address a pre resume Bound) _ _ Fixed PaidTarget).
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Home Resume _ Site (saved_address a pre resume Bound) _ _ Fixed PaidTarget).
   - right. intros i Hit. specialize (Slots i Hit). cbn [call_machine]. fold outer. lia.
   - intros i Hit. exact (proj1 (Slots i Hit)).
   - intros p r Lower Alloc. specialize (Reserve _ _ Lower Alloc). lia.

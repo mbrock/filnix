@@ -24,12 +24,12 @@ Section CallerMode.
 Context {allow_locals : bool}.
 
 Theorem invoke {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect}
-    w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routing a) c s u pc f st b rest j cs m fuel pl rc d q n base off
+    w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routing a) c s u pc f st locals b rest j cs m fuel pl rc d q n base off
     args xs zs g first bs need ws res block idx x im body :
   let sy := Abi.module_symbols md in let lo := layout_of md in let outer := call_machine c in let pm := lo_place lo f in
   let r := SelectImportLane.binding_of rc d in let call := RawCall r (Tmp q) args in
-  let l := mkLConfig (mkLFrame f st [] None (Exec b (call::rest) j)) cs m fuel in
-  let lf := mkLFrame f st [] None (Exec b rest j) in let pd := converted_pending r (fn_ret g) in
+  let l := mkLConfig (mkLFrame f st locals None (Exec b (call::rest) j)) cs m fuel in
+  let lf := mkLFrame f st locals None (Exec b rest j) in let pd := converted_pending r (fn_ret g) in
   let code := output_lines os in let generic := impl_symbol 0 (name_text n) in
   let lines := setup rc args in let last := S (pc + List.length lines)%nat in let tail := return_lines rc block idx d in
   let k := List.length (Abi.fast_params (fn_params g)) in let after := rep os md (inv_by w md os a ge allow_locals mode) in
@@ -41,7 +41,8 @@ Theorem invoke {result : FileCall.exit_contract} (LocalExit : SelectCall.local_e
   LocatedReplay.replay md ge c l -> backed c u -> resident w md c l u ->
   active_frame w md os a c s l u -> fuel < 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
-  local_objects f = [] -> SelectImportLane.dynamic_home pm rc d -> lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
+  (allow_locals = false -> local_objects f = []) -> saved_locals md c lf cs ->
+  (local_objects f <> [] -> SelectLocalState.live w md c l u /\ SelectLocalState.done_at (lc_frame l)) -> SelectImportLane.dynamic_home pm rc d -> lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
   lookup n (ge_globals ge) = Some (mkPtr base (Fn n)) -> packed rc s u (view pm st) R (SelectImport.buffer_args args) xs zs ->
   map_option (arg_x ge (view pm st)) args = Some xs ->
   slot (rc_cx rc) KAux = Some off -> 8 <= off <= depth rc -> contents s u off = base -> wrap S64 base = base ->
@@ -65,7 +66,7 @@ Theorem invoke {result : FileCall.exit_contract} (LocalExit : SelectCall.local_e
   run_by mode FileCall.owned result ge lo (cuts os md) after c false l pc u.
 Proof.
   intros sy lo outer pm r call l lf pd code generic lines last tail k after R Built Unique Reserve Paid Program Honest Ready External Origin
-    Machine Path Replay Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Home Q Global Given Actual Aux Off Word Small
+    Machine Path Replay Back Roots State Neg Member Suffix Plan Ctx Framed Depth PlainOnly Objects Live Home Q Global Given Actual Aux Off Word Small
     Pin Links Dynamic Strong Ok Find Object Blocks Types Ret Nested Var Sep [Enough Len] Room X Fn Act Listing Image Lower Context
     Inputs Link Own Read Bound Here Last There Free Exit Generic Private.
   refine (setup_segment_by LocalExit w md os a ge mode c s u l pc pl rc off base _ R args xs zs after Ready Back Roots State Plan Ctx Framed
@@ -102,7 +103,7 @@ Proof.
     ltac:(fold outer; lia) ltac:(fold outer; unfold stack_slack; lia) (eq_trans Thread TLS) Size Cells Len ltac:(lia) Body Inside _).
   intros t at_call Protected TLS' BX RSI Passed Reached Call Tail Silent.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Count).
-  destruct Roots as (K & ro & arrays & Old & _ & [Active _] & Older & Slots & Lock).
+  destruct Roots as (K & ro & arrays & Old & Homes & [Active _] & Older & Slots & Lock).
   set (site := mkCallSite b r n args rest j).
   assert (At : invocation_at l site) by (exists call; split; [reflexivity|right; now exists q]).
   destruct (SelectPromotedFrame.protect w md os a ge c l site pl rc s u ls K ro arrays v (address_of a last) t base (pd_conv pd)
@@ -117,19 +118,26 @@ Proof.
   destruct (separate_spec _ Sep) as [Fresh Distinct]. pose proof (proj1 Protected) as T.
   pose proof (proj1 (packed_size _ _ _ _ _ _ _ _ Given)) as Length.
   assert (Found : find_fn ge n = Some (Semantics.Defined g)) by (unfold find_fn; now rewrite (proj1 (proj2 (proj2 (proj2 Program)))),Find).
-  refine (SelectNamedBody.invoke (result:=result) w md os a mode ge c at_call t K ro arrays f st [] b rest j cs m fuel d
+  refine (SelectNamedBody.invoke (result:=result) w md os a mode ge c at_call t K ro arrays f st locals b rest j cs m fuel d
     (Exec b (call::rest) j) pd saved g xs ys first bs rc s u R zs pl im generic need ws res body x entry ls
-    Reserve (conj (SelectCallRoots.empty_done lf Objects eq_refl Suffix) (fun H => False_rect _ (H Objects))) (fun _ => Objects) Paid Program Ready Honest (ex_intro _ os (conj Built (conj eq_refl Unique))) External Origin Path Replay Neg Back State Framed NZ Apart Plan Ctx Saved _
-    Child Parents (SelectNamedRun.waiting_on_entry w md c l s u entry ls pl rc K ro arrays lf pd (fun Temps => conj Temps (conj (SelectCallRoots.empty_done lf Objects eq_refl Suffix) (fun H => False_rect _ (H Objects)))) Plan Ctx (here _ _ _ _ _ _ _ _ State) Saved Frames New Wait) New Map Heap FreeT Head Lim Help Linked Scan Above TLS' BX RSI Payload Len Reached Call
+    Reserve Objects PlainOnly Paid Program Ready Honest (ex_intro _ os (conj Built (conj eq_refl Unique))) External Origin Path Replay Neg Back State Framed NZ Apart Plan Ctx Saved _
+    Child Parents (SelectNamedRun.waiting_on_entry w md c l s u entry ls pl rc K ro arrays lf pd _ Plan Ctx (here _ _ _ _ _ _ _ _ State) Saved Frames New Wait) New Map Heap FreeT Head Lim Help Linked Scan Above TLS' BX RSI Payload Len Reached Call
     _ _ Align _ Given (or_intror (conj Types Conv)) _ _ Width Blocks Nested Var _ Distinct X Fn Act Listing Image Lower
     Context Inputs Object Ret Link Own Read Private Bound Unique Tail Silent _); try (fold outer k; lia).
+  - destruct (here _ _ _ _ _ _ _ _ State) as (p0 & r0 & P0 & C0 & Body0).
+    change (Abi.lower_function sy f = Some p0) in P0. rewrite Plan in P0. injection P0 as <-.
+    change (allocated_context sy f pl = Some r0) in C0. rewrite Ctx in C0. injection C0 as <-.
+    refine (SelectCallRoots.suspend_cells w md c f st locals b (call::rest) rest j cs m fuel pl rc s u ls entry K ro pd
+      (proj1 Objects) Framed Live Homes Plan Ctx Body0 Chain _ (proj1 (proj2 (proj2 (proj2 Saved))))).
+    intros z Z. destruct (metadata_at _ _ _ _ _ _ _ _ New z Z) as [A B], (metadata_at _ _ _ _ _ _ _ _ Old z Z) as [C D].
+    exact (conj (eq_trans A (eq_sym C)) (eq_trans B (eq_sym D))).
   - intros base' init Extent Words FreshB Load.
     unfold saved in Conv. rewrite saved_conversion in Conv.
-    destruct (SelectVariadicStep.indirect_receipt w md c ge f st [] b rest j cs m fuel r q args n base g xs ys (pd_conv pd) first bs init base'
+    destruct (SelectVariadicStep.indirect_receipt w md c ge f st locals b rest j cs m fuel r q args n base g xs ys (pd_conv pd) first bs init base'
       Program Ready Replay Extent ltac:(unfold value_x; fold lo pm; now rewrite Q) Global Actual Found
       (conversion _ _ _ _ _ Enough ltac:(cbn in Ret |- *; tauto) Conv) Blocks Var (Fresh ys) Load Words FreshB) as (One & Two & Past).
     split; [eapply rt_trans; [apply rt_step; exact One|apply rt_step; exact Two]|exact Past].
-  - right. split; [reflexivity|]. split; [exact Objects|]. split; [exact Home|]. split; [exact Send|]. split; [exact Protected|].
+  - right. split; [reflexivity|]. split; [exact Home|]. split; [exact Send|]. split; [exact Protected|].
     intros t' resume Addr Fits End Clear SavedPC. unfold promoted_window,tail,return_lines in *.
     destruct (Abi.generic_result (SelectImportLane.binding_of rc d)).
     exists res,(generic ++ ".done")%string,(local_label (rc_cx rc) block (decimal idx) "retok"),

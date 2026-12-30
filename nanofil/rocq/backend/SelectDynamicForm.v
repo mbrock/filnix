@@ -117,12 +117,14 @@ Definition slow_lines rc b idx args d :=
    label (local_label (rc_cx rc) b (decimal idx) "generic")] ++
   SelectGenericSetup.setup rc args ++ SelectAdapterCall.generic_line :: return_lines rc b idx d.
 
-Definition admits (destination_ok : plan_item -> output -> bool)
+Definition admits (borrowed : bool) (done_call : Syntax.block -> eblock -> nat -> bool)
+    (destination_ok : plan_item -> output -> bool)
     (packet_ok : plan_item -> list arg -> bool) (pointer_source : plan_item -> value -> bool)
     (placement_of : plan_item -> placement) md x := match action x with
   | Instruction ord eb off op =>
-    match decode op,nth_error (fn_blocks (fn x)) ord,local_objects (fn x) with
-    | Some (idx,d,p,sig,args,size,cells,need,results),Some b,[] =>
+    match decode op,nth_error (fn_blocks (fn x)) ord with
+    | Some (idx,d,p,sig,args,size,cells,need,results),Some b =>
+      (no_local_objects (fn x) || (borrowed && done_call b eb off)) &&
       let rc := context x in let r := binding_of rc d in
       match slot (rc_cx rc) KAux,Abi.call_signature r args with
       | Some aux,Some actual =>
@@ -146,7 +148,7 @@ Definition admits (destination_ok : plan_item -> output -> bool)
           | _ => false end
         end
       | _,_ => false end
-    | _,_,_ => false end
+    | _,_ => false end
   | _ => false end.
 
 Definition path_facts md sig args result n g :=

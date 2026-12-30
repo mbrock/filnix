@@ -80,7 +80,7 @@ Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w
     0 <= outgoing /\ 0 <= alloc /\ outgoing + alloc + 64 <= 1072 /\
     thunk_saves entry mid /\ protected mid u /\ get_reg S64 RBX mid = tls s /\
     window (fun t _ => thunk_window md os a rc dest g mid t (pop k))) \/
-   (pd = SelectAdapterFrame.converted_pending r (fn_ret g) /\ local_objects f = [] /\
+   (pd = SelectAdapterFrame.converted_pending r (fn_ret g) /\
     dynamic_home (lo_place lo f) rc d /\ stack entry + 8 = stack before /\ protected entry u /\
     window (fun t last => read_at S64 (bytes t) (stack t + pop k + 32) = caller_pc entry ->
       SelectAdapterFrame.promoted_window md os a lf cs rc r g t last (pop k)))) ->
@@ -177,7 +177,7 @@ Proof.
     (forall p, stack entry <= p < stack s+8 -> bytes t p = bytes entry p) /\
     (stack s+8 <= tls t \/ tls t+24 <= stack t -> returns_to w md os a c t g callers)).
   { destruct Route as [(dest & mid & outgoing & alloc & resume & -> & Pending & ResultType & Saved & Send & Adapter & Out & Size & Room & Saves & Protect & Reg & Window)|
-      (Pending & EmptyF & Home & Send & Protect & Window)].
+      (Pending & Home & Send & Protect & Window)].
     - destruct (SelectNamedFrame.frame w md c parent before cs lf pd ls pl rc entry mid u v y body (address_of a last) k h _ zs outgoing alloc
         Ready Map Loan Call TLS Limit BX Fit ltac:(fold s; lia) ltac:(fold s; lia) Align SP Pages Outside Keep Len Bank Susp Send Adapter
         Out Size Room Saves Protect Reg Head Top Same Plan Ctx Body Framed NZ Apart)
@@ -209,8 +209,8 @@ Proof.
       split.
       { change (read_at S64 (bytes t) (stack t + pop k + 24) = get_reg S64 RBX before).
         replace (stack t + pop k + 24) with (stack t + pop k + 16 + 8) by lia. exact OldBX. }
-      split; [exact Framed|]. split; [exact NZ|]. split; [exact Back|]. split; [reflexivity|]. split; [exact (proj1 (proj1 SavedLocal) EmptyF)|].
-      split; [exact EmptyF|]. split; [discriminate|]. intros. destruct State. constructor; assumption. }
+      split; [exact Framed|]. split; [exact NZ|]. split; [exact Back|]. split; [reflexivity|].
+      split; [exact SavedLocal|]. split; [discriminate|]. intros. destruct State. constructor; assumption. }
   destruct Frames as (Child & Older & Resume).
   assert (NoNew : forall i e, object_region i (m_regions m) = Some (mkRegion i e Memory.Stack Live) -> final i -> PacketKeep i).
   { intros i e Found InFinal. apply (Prior i e Found). apply (Previous i e); [|exact InFinal].
@@ -226,7 +226,8 @@ Proof.
   assert (Paid : SelectLocalState.entry_credit w md c t g callers).
   { refine (SelectRest.credit_at_call w md c parent lf cs t g pd pl rc (paid _ _ _ _ _ _ _ _ State) Plan Ctx _ _ _).
     - pose proof (proj1 (proj2 (body_frame _ _ _ _ _ Body))) as SP0. unfold at_slot in SP0.
-      destruct Route as [(dest & mid & outgoing & alloc & resume & _ & _ & _ & _ & Send & _ & Out & _)|(_ & _ & _ & Send & _)]; lia.
+      destruct Route as [(dest & mid & outgoing & alloc & resume & _ & _ & _ & _ & Send & Adapter & Out & Size & _ & _ & Protect & _)|(_ & _ & Send & Protect & _)];
+        pose proof (proj1 Protect); lia.
     - rewrite Limit'. exact (eq_sym (proj1 (proj2 (chain_bounds _ _ _ _ _ _ (proj1 Susp))))).
     - intros gp gc A C. fold sy in A,C. rewrite Lower in A. injection A as <-. rewrite CtxG in C. injection C as <-. exact BudgetOK. }
   assert (NextReach : reached md ge c next).

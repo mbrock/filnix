@@ -49,10 +49,10 @@ Qed.
 
 (** A short packet cannot reach the instruction that promotes the
     arguments. The caller needs no address for the private body. *)
-Lemma only_short {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s u pc f st b rest j cs m fuel pl rc r q n base off
+Lemma only_short {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s u pc f st locals b rest j cs m fuel pl rc r q n base off
     args xs zs R g need ws res (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let sy := Abi.module_symbols md in let lo := layout_of md in let pm := lo_place lo f in
-  let l := mkLConfig (mkLFrame f st [] None (Exec b (RawCall r (Tmp q) args::rest) j)) cs m fuel in
+  let l := mkLConfig (mkLFrame f st locals None (Exec b (RawCall r (Tmp q) args::rest) j)) cs m fuel in
   let code := output_lines os in let lines := setup rc args in let last := (pc + List.length lines)%nat in
   force_pieces (module_code_allocated md) = Some os -> unique_labels code = true ->
   SelectRuntime.honest w rt -> program_environment md ge -> SelectRuntime.ready w md c -> amd64_reaches a c pc u ->
@@ -90,15 +90,15 @@ Proof.
     Built Unique Ready Mapped _ _ Body Inside _ _ _); try lia.
   1: change (get_reg S64 RDX v < need); lia.
   assert (Found : find_fn ge n = Some (Semantics.Defined g)) by (unfold find_fn; now rewrite (proj1 Env),Find).
-  exact (short_call ge lo f st [] b rest j cs m fuel r q n base args g xs Q Checked Sent Found Few).
+  exact (short_call ge lo f st locals b rest j cs m fuel r q n base args g xs Q Checked Sent Found Few).
 Qed.
 
-Theorem local_call {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s u pc f st b rest j cs m fuel pl rc d q n base off
+Theorem local_call {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s u pc f st locals b rest j cs m fuel pl rc d q n base off
     args xs zs g first bs init dst tag addr need ws res block idx (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let sy := Abi.module_symbols md in let lo := layout_of md in let outer := call_machine c in let pm := lo_place lo f in
   let r := SelectImportLane.binding_of rc d in let call := RawCall r (Tmp q) args in
-  let l := mkLConfig (mkLFrame f st [] None (Exec b (call::rest) j)) cs m fuel in
-  let lf := mkLFrame f st [] None (Exec b rest j) in let pd := converted_pending r (fn_ret g) in
+  let l := mkLConfig (mkLFrame f st locals None (Exec b (call::rest) j)) cs m fuel in
+  let lf := mkLFrame f st locals None (Exec b rest j) in let pd := converted_pending r (fn_ret g) in
   let callers := (lf,pd)::cs in let code := output_lines os in let target := impl_symbol tag (name_text n) in
   let lines := setup rc args in let last := S (pc + List.length lines)%nat in let tail := return_lines rc block idx d in
   let pop := stack_bytes (stack_words g) in
@@ -108,7 +108,8 @@ Theorem local_call {result : FileCall.exit_contract} (LocalExit : SelectCall.loc
   SelectRuntime.ready w md c -> amd64_reaches a c pc u -> reached md ge c l -> backed c u -> SelectRetained.resident w md c l u ->
   active_frame w md os a c s l u -> fuel < 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
-  local_objects f = [] -> SelectImportLane.dynamic_home pm rc d -> lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
+  saved_locals md c lf cs ->
+  (local_objects f <> [] -> SelectLocalState.live w md c l u /\ SelectLocalState.done_at (lc_frame l)) -> SelectImportLane.dynamic_home pm rc d -> lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
   function_check_res ge (mkPtr base (Fn n)) = Some ok -> packed rc s u (view pm st) R (SelectImport.buffer_args args) xs zs ->
   map_option (arg_x ge (view pm st)) args = Some xs ->
   slot (rc_cx rc) KAux = Some off -> 8 <= off <= depth rc -> contents s u off = base -> wrap S64 base = base ->
@@ -137,7 +138,7 @@ Theorem local_call {result : FileCall.exit_contract} (LocalExit : SelectCall.loc
   segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
 Proof.
   intros sy lo outer pm r call l lf pd callers code target lines last tail pop R Built Unique Valid Honest Plain Reads Env Ready Machine Path
-    Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Home Q Checked Given Sent Aux Off Word Small Pin Links Dynamic Row
+    Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Cells Home Q Checked Given Sent Aux Off Word Small Pin Links Dynamic Row
     Ok Find Object Paid Blocks Types Ret Len Fit Reserve Load Label Bound Cut Here Last There Free Exit End.
   refine (setup_segment LocalExit w md os a ge hs c s u l pc pl rc off base _ R args xs zs after Ready Back Roots State Plan Ctx Framed
     Aux Off Word Small Given Len Here ltac:(intros; apply Free; unfold last,lines; lia) Machine _).
@@ -156,12 +157,12 @@ Proof.
   - destruct Fit as [Short|[Full Space]]; [now left|]. right. split; [exact Full|].
     pose proof (SelectMixedWire.wire_layout (Abi.fast_params (fn_params g))) as (_ & _ & _ & Nonneg & _).
     change (0 <= pop) in Nonneg. fold pop outer. lia.
-  - exact (short_call ge lo f st [] b rest j cs m fuel r q n base args g xs Q Checked Sent Found).
+  - exact (short_call ge lo f st locals b rest j cs m fuel r q n base args g xs Q Checked Sent Found).
   - intros resume h ys words t Enough Fixed Return Protocol Conv Count Receipt Stores Index At Inside.
     rewrite saved_conversion in Conv.
-    destruct (arrive w md os a ge c s u f st b rest j cs m fuel pl rc d q n base args xs g first bs (init ys) target last
+    destruct (arrive w md os a ge c s u f st locals b rest j cs m fuel pl rc d q n base args xs g first bs (init ys) target last
       resume v need h ys words t res (".L" ++ name_text n ++ "..generic")%string block idx Valid Honest Plain Reads Env Ready Path
-      Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Home Prep Q Checked Sent Found Blocks Fixed Paid Enough Ret Conv
+      Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Cells Home Prep Q Checked Sent Found Blocks Fixed Paid Enough Ret Conv
       Count Receipt Len Stores ltac:(intros p z P0 A; specialize (Reserve Enough p z P0 A); fold outer pop; lia) (Load Enough ys) Return Protocol Index At Inside Last
       There ltac:(intros i I; apply Free; fold tail in I; unfold last; split; [lia|exact (proj2 I)]) Exit) as (Step & Back' & Live & Incoming & Args & Room & Bot & Top).
     eexists. split; [exact (rt_step _ _ _ _ Step)|].

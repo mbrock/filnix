@@ -65,10 +65,11 @@ Lemma saved_guard w md os {rt} (a : addresses rt (output_lines os)) ge c s l nex
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   body pm rc s (lf_store (lc_frame l)) u -> aux_slot rc pm d = true -> unchanged u v RAX ->
   SelectRuntime.origin_links w rt -> slot (rc_cx rc) KAux = Some d -> SelectLocalState.live w md c l u ->
+  pending_locals next = pending_locals l ->
   active_frame w md os a c s next t /\ backed c t /\ SelectRetained.resident w md c next t /\
-  contents s t d = wrap S64 base.
+  SelectLocalState.live w md c next t /\ contents s t d = wrap S64 base.
 Proof.
-  intros f sy pm t V Plain Reads Env Ready Path State Back Roots Steps Mem CS Fn Locals First Last Ghost Plan Ctx Body Aux Same Origins Key Alive.
+  intros f sy pm t V Plain Reads Env Ready Path State Back Roots Steps Mem CS Fn Locals First Last Ghost Plan Ctx Body Aux Same Origins Key Alive Pending.
   pose proof (ghost_body _ _ _ _ _ _ Ghost Body) as Mid.
   pose proof (preserve_body _ _ _ _ _ _ Same Mid) as [Homes Frame].
   destruct Same as (Bytes & Map & _).
@@ -88,14 +89,22 @@ Proof.
     intros x Away. change (write_at S64 (bytes v) (at_slot s d) base x = bytes u x). rewrite Bytes.
     exact (private_slot _ _ _ _ base Slot (body_frame _ _ _ _ _ Body) x Away). }
   split; [exact (keep_frame _ _ _ _ _ _ _ _ _ _ Ready State Active Effect)|].
-  split; [intros x H; change (mapped v x = mapped (call_machine c) x); rewrite Map; now apply Back|]. split; [|apply read_write_at_same].
-  eapply private_roots_except_aux; [exact Ready|exact State|exact Active|exact Roots|exact Effect|exact Locals|exact First|exact Last|
-    exact Origins|exact (conj V (conj Plain (conj Reads Env)))|exact Path|exact Alive| | |].
-  { intros p q g Lower Alloc i Safe _ Away.
-    change (Abi.lower_function sy f = Some p) in Lower. rewrite Plan in Lower. injection Lower as <-.
-    change (allocated_context sy f pl = Some q) in Alloc. rewrite Ctx in Alloc. injection Alloc as <-.
+  split; [intros x H; change (mapped v x = mapped (call_machine c) x); rewrite Map; now apply Back|].
+  assert (Words : SelectLocalKeep.local_words rc (allocated_placement f pl rc) s u t).
+  { intros i Safe _ Away.
     unfold t. rewrite (spill_other s v d base i ltac:(congruence) (slot_align _ _ _ _ Safe) (slot_align _ _ _ _ Slot)).
     unfold contents. now rewrite Bytes. }
+  split.
+  2: { split; [|apply read_write_at_same].
+       refine (SelectLocalState.carry w md c l u next t s Alive Fn CS Locals First Last Pending ltac:(now rewrite Mem)
+         (proj1 (body_frame _ _ _ _ _ Body)) (proj1 Frame) _).
+       intros p q g Lower Alloc x n Test. change (Abi.lower_function sy f = Some p) in Lower. rewrite Plan in Lower. injection Lower as <-.
+       change (allocated_context sy f pl = Some q) in Alloc. rewrite Ctx in Alloc. injection Alloc as <-.
+       rewrite Mem. exact (SelectLocalKeep.kept_binding _ _ _ _ _ _ _ _ _ _ Test (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) Words). }
+  eapply private_roots_except_aux; [exact Ready|exact State|exact Active|exact Roots|exact Effect|exact Locals|exact First|exact Last|
+    exact Origins|exact (conj V (conj Plain (conj Reads Env)))|exact Path|exact Alive| | |].
+  { intros p q g Lower Alloc. change (Abi.lower_function sy f = Some p) in Lower. rewrite Plan in Lower. injection Lower as <-.
+    change (allocated_context sy f pl = Some q) in Alloc. rewrite Ctx in Alloc. now injection Alloc as <-. }
   { intros K ro p q g Lower Alloc Meta _ _ i Al Away Old.
     change (Abi.lower_function sy f = Some p) in Lower. rewrite Plan in Lower. injection Lower as <-.
     change (allocated_context sy f pl = Some q) in Alloc. rewrite Ctx in Alloc. injection Alloc as <-.

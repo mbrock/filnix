@@ -17,12 +17,12 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Theorem arrive w md os {rt} (a : addresses rt (output_lines os)) ge c s u f st b rest j cs m fuel pl rc d q n base args xs
+Theorem arrive w md os {rt} (a : addresses rt (output_lines os)) ge c s u f st locals b rest j cs m fuel pl rc d q n base args xs
     g first bs init target last resume v need h ys zs installed res name block idx :
   let sy := Abi.module_symbols md in let lo := layout_of md in let outer := call_machine c in let pm := lo_place lo f in
   let r := SelectImportLane.binding_of rc d in let call := RawCall r (Tmp q) args in
-  let l := mkLConfig (mkLFrame f st [] None (Exec b (call::rest) j)) cs m fuel in
-  let lf := mkLFrame f st [] None (Exec b rest j) in let pd := converted_pending r (fn_ret g) in
+  let l := mkLConfig (mkLFrame f st locals None (Exec b (call::rest) j)) cs m fuel in
+  let lf := mkLFrame f st locals None (Exec b rest j) in let pd := converted_pending r (fn_ret g) in
   let callers := (lf,pd)::cs in let adapter := push_address v (address_of a last) in
   let pop := stack_bytes (stack_words g) in
   let t := preload md g installed in let entry := push_address t (address_of a resume) in
@@ -32,7 +32,8 @@ Theorem arrive w md os {rt} (a : addresses rt (output_lines os)) ge c s u f st b
   SelectRuntime.ready w md c -> reached md ge c l -> backed c u -> SelectRetained.resident w md c l u ->
   active_frame w md os a c s l u -> fuel < 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
-  local_objects f = [] -> SelectImportLane.dynamic_home pm rc d -> prepared s u v base args -> lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
+  saved_locals md c lf cs ->
+  (local_objects f <> [] -> SelectLocalState.live w md c l u /\ SelectLocalState.done_at (lc_frame l)) -> SelectImportLane.dynamic_home pm rc d -> prepared s u v base args -> lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
   function_check_res ge (mkPtr base (Fn n)) = Some ok -> map_option (arg_x ge (view pm st)) args = Some xs ->
   find_fn ge n = Some (Semantics.Defined g) -> fn_blocks g = first::bs -> variadic_func g = false ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> SelectRuntime.local_target g r = true) ->
@@ -55,7 +56,7 @@ Theorem arrive w md os {rt} (a : addresses rt (output_lines os)) ge c s u f st b
   8 <= stack t /\ limit outer - stack_slack <= stack entry /\ stack entry + 24 <= stack outer.
 Proof.
   intros sy lo outer pm r call l lf pd callers adapter pop t entry next code tail body Valid Honest Plain Reads Env Ready Path
-    Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Home Prep Q Checked Sent Find Blocks Fixed PaidTarget Enough Ret Conv
+    Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Cells Home Prep Q Checked Sent Find Blocks Fixed PaidTarget Enough Ret Conv
     Size Receipt Len Stores Reserve Load Return Reg Bound Here Inside Last There Free Exit.
   pose proof State as [(p & z & P0 & R & Body) _ Area _ [ls [Chain Count]] _ Cont Align Limit _].
   change (Abi.lower_function sy f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
@@ -116,9 +117,9 @@ Proof.
   assert (Mod : stack entry mod 16 = 8).
   { replace (stack entry) with (stack u - pop - 24) by lia. rewrite Zminus_mod,(Zminus_mod (stack u) pop 16),Aligned,Multiple. reflexivity. }
   pose proof (paired_packet md g _ ys zs installed (address_of a resume) Receipt ltac:(fold t; lia) Unique) as Pair.
-  destruct (enter_body w md os a ge c s u f st b [] rest j cs m fuel pl rc d q args g first bs (init entry) target resume
+  destruct (enter_body w md os a ge c s u f st locals b [] rest j cs m fuel pl rc d q args g first bs (init entry) target resume
     ls entry ys Valid Plain Reads Env Honest Ready Path Back Roots State Neg
-    eq_refl Member Suffix Plan Ctx Framed NZ Objects Home Size Pair Blocks Fixed PaidTarget
+    eq_refl Member Suffix Plan Ctx Framed NZ Objects Cells Home Size Pair Blocks Fixed PaidTarget
     ltac:(intros p z P0 Z; specialize (Reserve p z P0 Z); lia) (Load entry) Chain Count Link Child Window Apart
     ltac:(fold outer; lia) ltac:(fold outer; unfold stack_slack; lia) Mod Map Private Above)
     as (Back' & NextRoots & Incoming & Packet).
