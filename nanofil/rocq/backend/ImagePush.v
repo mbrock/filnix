@@ -4,6 +4,7 @@
 From Stdlib Require Import List String ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Syntax Semantics ExternalMachine.
+From Backend Require ImageViews.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime SelectImport
   SelectCrossEdge FunctionImage FileCuts ImagePolicy ImageHistory ImagePoint.
@@ -18,17 +19,17 @@ Variable files : id -> file.
 Variable locate : Z -> option (id * nat).
 Variable units : id -> nat.
 Variable relocate : id -> string -> option Z.
-Variable base : world.
+Variable V : @ImageViews.views count.
 Variable L : LinkedIR.links.
 Variable start : id.
 Variable first : function_call.
 Variable scope : id -> bool.
-Let holds := scoped_point files locate units relocate base L first scope.
-Let all := covers files locate units base L start first holds.
+Let holds := scoped_point files locate units relocate V L first scope.
+Let all := covers files locate units V L start first holds.
 Hypothesis Good : forall i, scope i = true -> built (files i).
 Hypothesis Place : placed files locate units relocate.
 Hypothesis Linked : image_linked files locate units relocate.
-Hypothesis Links : image_links_on files locate units relocate base L scope.
+Hypothesis Links : image_links_on files locate units relocate V L scope.
 
 Lemma indirect i u j q : foreign files locate relocate i fast_line u = Some (j,q) ->
   locate (word_at u (get_reg S64 RSI u)) = Some (j,q).
@@ -42,15 +43,15 @@ Qed.
 
 Lemma chosen log i p u l h j q v : all log i p u -> nth_error (code (files i)) p = Some l ->
   step files locate relocate i p h l u = Some (next j q (Some (into i p u j q)),v) ->
-  suspend files locate units relocate base L start first holds log i p u j q.
+  suspend files locate units relocate V L start first holds log i p u j q.
 Proof.
   intros Cover At Step rest caller D c Parent.
   destruct (Cover _ _ _ _ Parent) as [InScope [(-> & Entry & End & inv & Cuts & Active)|[_ [state [Here All]]]]].
   2: { destruct (All _ _ Here) as (_ & _ & _ & _ & Run).
        destruct (Run _ _ _ _ At Step) as [(k & Eq & _)|(k & r & Eq & _)]; discriminate. }
   split; [reflexivity|]. pose proof Cuts as (Direct & Thunk & Getter & Inside & Transfer).
-  assert (Admit : admitted_here files locate units relocate base L i D c) by exact (conj Place (conj (Links i InScope) Entry)).
-  pose proof (StructureCheck.unique files locate units relocate base L i D c (Good i InScope) Admit Linked inv Direct Getter Thunk
+  assert (Admit : admitted_here files locate units relocate V L i D c) by exact (conj Place (conj (Links i InScope) Entry)).
+  pose proof (StructureCheck.unique files locate units relocate V L i D c (Good i InScope) Admit Linked inv Direct Getter Thunk
     p u l h j q v Active At Step) as Unique.
   pose proof (proj1 (UniqueCheck.away files locate relocate i _ _ _ _ _ _ _ Step)) as Away.
   destruct (Transfer _ _ _ _ _ Active At Away) as (_ & receive & Offer & Resume).
@@ -63,7 +64,7 @@ Proof.
     site b xs m F thread D' sig Ask Sig Jump].
   - pose proof (ImageRoutes.redirect files locate units relocate i Linked (ins0 "call" [sym name]) u name k r eq_refl Over) as Hit.
     rewrite Away in Hit. injection Hit as J Q. subst k r.
-    destruct (ImageAdmission.direct files locate units relocate base L i D c Admit _ _ _ _ _ _ _ _ _ _ _ _ Unique Ask Over)
+    destruct (ImageAdmission.direct files locate units relocate V L i D c Admit _ _ _ _ _ _ _ _ _ _ _ _ Unique Ask Over)
       as [Target _].
     eexists. exists j,D'. eexists. split; [eapply FunctionImage.direct; eassumption|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
@@ -71,7 +72,7 @@ Proof.
   - rewrite Away in Route. injection Route as J Q. subst k r.
     exists (Suspend i (S p) D c receive),i,D,c. split; [eapply FunctionImage.get; eassumption|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. now split.
-  - destruct (ImageAdmission.thunk files locate units relocate base L i D c Admit _ _ _ _ _ _ _ _ _ _ _ Unique Ask
+  - destruct (ImageAdmission.thunk files locate units relocate V L i D c Admit _ _ _ _ _ _ _ _ _ _ _ Unique Ask
       (indirect _ _ _ _ Away)) as (Target & Label & _).
     eexists. exists j,D'. eexists. split; [eapply FunctionImage.push; eassumption|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].

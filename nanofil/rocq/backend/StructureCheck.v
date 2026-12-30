@@ -61,6 +61,6 @@ Proof.
         exists (th_sig t),(name_text (th_name t)). now split.
 Qed.
 
-Theorem unique {count} (files : Fin.t count -> file) locate units relocate base L i D c :
-  unique_continuation files locate units relocate base L i D c.
+Theorem unique {count} (files : Fin.t count -> file) locate units relocate V L i D c :
+  unique_continuation files locate units relocate V L i D c.
 Proof. apply continuation_unique, structure. Qed.

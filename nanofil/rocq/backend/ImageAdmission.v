@@ -8,7 +8,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
   SelectContext SelectFramedSafety SelectImport SelectCrossEntry SelectCrossEdge FunctionImage FileCuts ImageCore.
 From Backend Require Import SelectCrossProtect SelectCrossRestore ImageViews.
-From Backend Require LinkedIR LinkedRows SelectCrossMap.
+From Backend Require LinkedIR LinkedRows SelectCrossMap ViewTransport.
 Local Open Scope Z_scope.
 
 Section Calls.
@@ -18,33 +18,32 @@ Variable files : id -> file.
 Variable locate : Z -> option (id * nat).
 Variable unit_of : id -> nat.
 Variable relocate : id -> string -> option Z.
-Variable base : world.
+Variable V : @ImageViews.views count.
 Variable L : LinkedIR.links.
 Variable i : id.
 Variable D : footprint.
 Variable c : function_call.
 Let A := files i.
-Let w := rebind base D.
+Let w := ImageViews.active_world V i D.
 
 Lemma child j p F thread D' inner :
   i <> j -> unique_line files locate i (S p) -> honest w (rt A) ->
   continuation F = address_of (addr A) (S p) -> wire F = args_of (call_function inner) ->
   valid_context w F inner -> entered F w inner -> SelectCrossMap.provenance w (program A) c F inner ->
-  registered_at w thread inner F D' -> cross_file_entry w (program (files j)) c inner ->
-  honest (rebind w D') (rt (files j)) -> image_sites files locate relocate (rebind w D') j inner ->
-  entry files locate relocate (rebind w D') j inner.
+  registered_at w thread inner F D' -> cross_file_entry (active_world V j D) (program (files j)) c inner ->
+  honest (active_world V j D') (rt (files j)) -> image_sites files locate relocate (active_world V j D') j inner ->
+  entry files locate relocate (active_world V j D') j inner.
 Proof.
   intros Ne [_ Apart] Honest Cont Wire Context Enter (Valid & Ready & Base & Loan & Less & Links & Rows & Mapped & Args)
     Reg Entry Runtime Sites. split; [exact Runtime|]. split.
-  - pose proof (cross_ready_without_sites (constant base) D i j (program A) (program (files j)) c F inner thread D' (rt A)) as Start.
-    unfold active_world in Start. rewrite !constant_file in Start.
-    refine (Start Valid Ready Honest Entry Base Loan Less Wire Enter Links Rows _ Args Reg).
+  - refine (cross_ready_without_sites V D i j (program A) (program (files j)) c F inner thread D' (rt A)
+      Valid Ready Honest Entry Base Loan Less Wire Enter Links Rows _ Args Reg).
     split; [exact Mapped|]. destruct Context as (_ & _ & _ & _ & Words). now rewrite Base in Words.
   - split; [|exact Sites]. change (line_at (addr (files j)) (SelectReturn.caller_pc (call_machine inner)) = None).
     rewrite (proj1 Enter), Cont. exact (Apart j Ne).
 Qed.
 
-Theorem direct : direct_admission files locate unit_of relocate base L i D c.
+Theorem direct : direct_admission files locate unit_of relocate V L i D c.
 Proof.
   intros (_ & Links & Start) site b xs m p u F thread D' name j q inner Unique Ask Over.
   destruct (Links D c Start) as (_ & _ & _ & _ & Route & _).
@@ -56,7 +55,7 @@ Proof.
   - exact (child j p F thread D' inner (proj1 Over) Unique (proj1 Start) Cont Wire Context Enter Source Reg Entry Runtime Sites).
 Qed.
 
-Theorem thunk : thunk_admission files locate unit_of relocate base L i D c.
+Theorem thunk : thunk_admission files locate unit_of relocate V L i D c.
 Proof.
   intros (_ & Links & Start) site b xs m p u F thread D' j q inner Unique Ask Hit.
   destruct (Links D c Start) as (_ & _ & _ & _ & _ & _ & Route).
@@ -77,10 +76,11 @@ Lemma accept j site b xs m p u F thread D' :
   fn_name (callee b) = site_name site -> find_fn (env (files j)) (site_name site) = Some (Semantics.Defined (callee b)) ->
   fn_ret (callee b) = Abi.result_ret (site_result site) -> continuation F = address_of (addr A) (S p) ->
   valid_context w F inner -> entered F w inner -> SelectCrossMap.provenance w (program A) c F inner ->
-  registered_at w thread inner F D' -> returned files base L i D j site b xs m p u F D'.
+  registered_at w thread inner F D' -> returned files V L i D j site b xs m p u F D'.
 Proof.
   intros inner Envs Space Overflow Link Name Found Sig Cont Context Enter (_ & Ready & Base & Loan & _ & Survive & _)
-    Registered x v o before [_ Report].
+    Registered x v o before Result.
+  destruct (ViewTransport.returned V D' j i _ _ _ _ _ _ _ Result) as [_ Report].
   destruct (Report x eq_refl) as (t & Delivered & Fit & Typed).
   pose proof (restore (LinkedIR.E_link L) w (program A) c inner F thread D' (env (files j)) x v o t Ready Space Overflow
     Base Loan Context Enter Survive Registered Delivered) as Whole.
@@ -97,7 +97,7 @@ Proof.
   exact (LinkedRows.E_link_boundary _ _ _ _ _ _ _ Envs Effect Canonical Empty Fit (ex_intro _ ys Packet)).
 Qed.
 
-Theorem direct_return : direct_acceptance files locate unit_of relocate base L i D c.
+Theorem direct_return : direct_acceptance files locate unit_of relocate V L i D c.
 Proof.
   intros Envs (_ & Links & Start) site b xs m p u F thread D' name j q Ask Over.
   destruct (Links D c Start) as (_ & _ & Space & Overflow & Route & _).
@@ -106,7 +106,7 @@ Proof.
   exact (accept j site b xs m p u F thread D' Envs Space Overflow Link Name Found Sig Cont Context Enter Source Reg).
 Qed.
 
-Theorem thunk_return : thunk_acceptance files locate unit_of relocate base L i D c.
+Theorem thunk_return : thunk_acceptance files locate unit_of relocate V L i D c.
 Proof.
   intros Envs (_ & Links & Start) site b xs m p u F thread D' j q Ask Hit.
   destruct (Links D c Start) as (_ & _ & Space & Overflow & _ & _ & Route).

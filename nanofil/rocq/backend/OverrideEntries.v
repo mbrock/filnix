@@ -2,6 +2,7 @@
     file may receive any arguments that its contract admits. *)
 From Stdlib Require Import List String ZArith Bool.
 From Nanofil Require Import Syntax Semantics.
+From Backend Require ImageViews.
 From Backend Require Import Asm Layout Amd64File Amd64AuditInterface Amd64ProcedureLoop
   Gimso SelectRuntime SelectDriver SelectTerms SelectRouting SelectFamilies SelectCrossEdge
   SelectStubExample SelectLinkExample SelectCrossRun SelectCrossImage SelectCrossExample
@@ -10,7 +11,7 @@ From Backend Require OverrideReplay LinkedIR ImageSafety ImageEnter.
 Import ListNotations.
 
 Lemma root D c : ready (rebind shared D) md c ->
-  ImageEnter.called pair locate units relocate shared SelectCrossPair.lookup source_id call source_id D c ->
+  ImageEnter.called pair locate units relocate (ImageViews.constant shared) SelectCrossPair.lookup source_id call source_id D c ->
   D = registered_frame shared /\ c = call.
 Proof.
   intros Ready (log & rest & p & Run & At & Why).
@@ -24,16 +25,16 @@ Proof.
 Qed.
 
 Definition E := LinkedIR.E_link SelectCrossPair.lookup.
-Definition routed Linked Services := mode pair locate units relocate shared SelectCrossPair.lookup source_id
+Definition routed Linked Services := mode pair locate units relocate (ImageViews.constant shared) SelectCrossPair.lookup source_id
   (registered_frame shared) Linked Services.
 Lemma rows : (forall Linked Services, task E (routed Linked Services) fam_branch) ->
   (forall Linked Services, task E (routed Linked Services) (fam_outside md)) ->
-  ImageSafety.rows_on pair locate units relocate shared SelectCrossPair.lookup source_id call (fun _ => true).
+  ImageSafety.rows_on pair locate units relocate (ImageViews.constant shared) SelectCrossPair.lookup source_id call (fun _ => true).
 Proof.
   intros Branch Outside _ Linked Services _ _ _ _ _ _ _ i D c Active A w [Honest [Ready _]] Called.
   unfold w,A in *. destruct (either_file i) as [->| ->].
   - destruct (root _ _ Ready Called) as [-> ->].
     exact (source E (routed Linked (Services _ Active)) (fun _ _ => eq_refl) (Branch _ _) (Outside _ _)).
-  - exact (leaf E (rebind shared D) c (mode pair locate units relocate shared SelectCrossPair.lookup leaf_id D
+  - exact (leaf E (rebind shared D) c (mode pair locate units relocate (ImageViews.constant shared) SelectCrossPair.lookup leaf_id D
       Linked (Services _ Active)) Honest (fun _ _ => eq_refl)).
 Qed.

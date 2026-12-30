@@ -10,6 +10,7 @@
 From Stdlib Require Import List Bool String ZArith Relations Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance ExternalMachine.
+From Backend Require ImageViews.
 From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory Amd64Machine Amd64AllocatedHome
   Amd64Step Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64Labels Amd64AuditCompiler
   Amd64Compiled Amd64File Located LocatedAllocation LocatedTyped Gimso SelectRep SelectFile SelectLayout
@@ -30,13 +31,13 @@ Variable files : id -> SelectCrossEdge.file.
 Variable locate : Z -> option (id * nat).
 Variable units : id -> nat.
 Variable relocate : id -> string -> option Z.
-Variable base : SelectRuntime.world.
+Variable V : @ImageViews.views count.
 Variable L : LinkedIR.links.
 Variable i : id.
 Variable D : SelectRuntime.footprint.
 Variable c : function_call.
 Let A := files i.
-Let w := SelectRuntime.rebind base D.
+Let w := ImageViews.active_world V i D.
 Let effect := LinkedIR.E_link L.
 Let md := SelectCrossEdge.program A.
 Let ge := SelectCrossEdge.env A.
@@ -46,7 +47,7 @@ Let sy := Abi.module_symbols md.
 Let lo := layout_of md.
 Hypothesis Good : FunctionImage.built A.
 Hypothesis Linker : FunctionImage.image_linked files locate units relocate.
-Hypothesis Links : FunctionImage.links_at files locate units relocate base L i.
+Hypothesis Links : FunctionImage.links_at files locate units relocate V L i.
 Hypothesis Entry : FunctionImage.entry files locate relocate w i c.
 
 (** We keep the grouping of the listing until the driver has checked
@@ -133,8 +134,9 @@ Proof.
   rewrite <- Rest in Next. unfold finish in Done,Next. rewrite Code,length_app,Nat.add_assoc in Done,Next.
   destruct (routes files locate i w name sig units Guard) as
     ((dst & Object & OutOfImage) & (g & Symbol & OutsideGetter) & NoOverride & Absent).
-  pose proof (answers files locate i units relocate base L D c name Links Entry Absent) as Imports.
+  pose proof (answers files locate i units relocate V L D c name Links Entry Absent) as Imports.
   destruct (Links D c Entry) as [[Rows _] [Free _]].
+  fold (ImageViews.active_world V i D) in Rows.
   fold A in Rows,Free,Imports. rewrite Listing in Rows,Free,Imports.
   cbn [SelectCrossEdge.program SelectCrossEdge.rt SelectCrossEdge.addr SelectCrossEdge.env SelectCrossEdge.table] in Rows,Free,Imports.
   destruct Rows as [Lookup Call]. apply negb_true_iff in Kind.
@@ -185,7 +187,7 @@ Qed.
 (** For each function scope in [ImageSafety.rows_on], the caller can
     now leave fast library calls out of the outside row. The other
     rows and the return channels still need their own proofs. *)
-Lemma supply_scope (Services : FunctionImage.services_at files locate base i) s :
+Lemma supply_scope (Services : FunctionImage.services_at files locate V i) s :
   s (call_function c) = true -> SelectScope.covered_on family md s ->
   (forall os (a : addresses rt (output_lines os)) (mode : routing a),
     force_pieces (module_code_allocated md) = Some os ->
@@ -196,7 +198,7 @@ Lemma supply_scope (Services : FunctionImage.services_at files locate base i) s 
     task (fun x => fam_outside md x && negb (fast_library files locate i w x)) /\
     (task (fam_outside md) -> Forall task (present_for md false s))) ->
   ImageSelection.supplied effect w md ge rt c (SelectCrossEdge.addr A)
-    (ImageSelection.mode files locate units relocate base L i D Linker Services).
+    (ImageSelection.mode files locate units relocate V L i D Linker Services).
 Proof.
   intros Active Covered Other.
   destruct (proj1 (proj2 (proj2 Good))) as (os & Built & Listing & _).

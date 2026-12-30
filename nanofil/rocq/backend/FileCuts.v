@@ -22,13 +22,13 @@ Variable files : id -> file.
 Variable locate : Z -> option (id * nat).
 Variable unit_of : id -> nat.
 Variable relocate : id -> string -> option Z.
-Variable base : world.
+Variable V : @ImageViews.views count.
 Variable L : LinkedIR.links.
 Variable i : id.
 Variable D : footprint.
 Variable c : function_call.
 Let A := files i.
-Let w := rebind base D.
+Let w := ImageViews.active_world V i D.
 Let E := LinkedIR.E_link L.
 
 (** The caller can name a symbol directly or through the linkage
@@ -115,7 +115,7 @@ Definition inside_cut inv :=
     call and check its return against each one. This covers every
     pending frame, including the one the caller chose before the call.
     For that choice, [resume_call] restores the caller's invariant. *)
-Definition admitted_here := placed files locate unit_of relocate /\ links_at files locate unit_of relocate base L i /\
+Definition admitted_here := placed files locate unit_of relocate /\ links_at files locate unit_of relocate V L i /\
   entry files locate relocate w i c.
 
 (** The compiler emits the ordinary pieces before the thunks. A call
@@ -138,7 +138,7 @@ Definition weak_structure : Prop := built A -> forall name a body,
     original caller. Every step either stays in the getter or
     returns the requested address to that caller. *)
 Definition getter_structure : Prop := forall j q n p u m receive,
-  let B := files j in built B -> honest w (rt B) -> ready w (program A) c ->
+  let B := files j in built B -> honest (active_world V j D) (rt B) -> ready w (program A) c ->
   getter_route files locate i j q n -> getter_binding files w i j n ->
   represents_memory w u m -> getter_request files w i j n u receive -> unique_line files locate i (S p) ->
   pushable p u -> stack u mod 16 = 0 -> limit u = limit (call_machine c) ->
@@ -171,7 +171,7 @@ Definition direct_admission : Prop := admitted_here -> forall site b xs m p u F 
   unique_line files locate i (S p) ->
   direct_ask w A c site b xs m p u F thread D' name -> overrides files unit_of i name j q ->
   direct_route L A (files j) site b q /\ get_reg S64 RSI (call_machine child) = 0 /\
-  entry files locate relocate (rebind w D') j child.
+  entry files locate relocate (active_world V j D') j child.
 
 (** The return address must tell us which file made the call.
     We can tell from the execution that this thunk belongs to one
@@ -181,14 +181,14 @@ Definition thunk_admission : Prop := admitted_here -> forall site b xs m p u F t
   unique_line files locate i (S p) ->
   ask w A c site b xs m p u F thread D' -> locate (word_at u (get_reg S64 RSI u)) = Some (j,q) ->
   routes L A (files j) site b u /\ label_pc (code (files j)) (symbol_name b) = Some q /\
-  entry files locate relocate (rebind w D') j child.
+  entry files locate relocate (active_world V j D') j child.
 
 (** The callee reports its memory before it releases its locals. The
     caller receives the memory after that release. We keep the same
     outcome and require both contracts to use the same final memory. *)
 Definition returned j site b xs m p u F D' :=
   let B := files j in let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
-  forall x v o before, SelectFileExit.file_result E (rebind w D') (env B) child (Returned x) v o before ->
+  forall x v o before, SelectFileExit.file_result E (active_world V j D') (env B) child (Returned x) v o before ->
     x = k /\ exists t, delivered_open_with E F (rebind w D') (env B) child k v o t /\
       LinkedIR.accepted E (env A) site xs m o t.
 

@@ -4,6 +4,7 @@
 
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Syntax Values Memory Semantics ExternalMachine.
+From Backend Require ImageViews.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File SelectTerms SelectRuntime SelectImport SelectCrossEdge
   FunctionImage FileCuts.
@@ -15,7 +16,7 @@ Local Open Scope nat_scope.
 Section Image.
 Context {count : nat} (files : Fin.t count -> file) (locate : Z -> option (Fin.t count * nat))
   (units : Fin.t count -> nat) (relocate : Fin.t count -> string -> option Z)
-  (base : world) (L : LinkedIR.links) (i : Fin.t count) (D : footprint) (c : function_call).
+  (V : @ImageViews.views count) (L : LinkedIR.links) (i : Fin.t count) (D : footprint) (c : function_call).
 Let A := files i.
 Let share p j q := folded files locate units relocate i p j q \/ folded files locate units relocate j q i p.
 
@@ -92,7 +93,7 @@ Proof.
   destruct (accessible _ _ _); [|discriminate]. left. eexists. split; [reflexivity|now apply Found].
 Qed.
 
-Theorem continuation_unique : weak_structure files i -> unique_continuation files locate units relocate base L i D c.
+Theorem continuation_unique : weak_structure files i -> unique_continuation files locate units relocate V L i D c.
 Proof.
   intros Shape Good Entry Link inv Direct Getter Thunk p u l h j q v Active At Step.
   destruct (away _ _ _ _ _ _ _ Step) as [Away Bound].

@@ -4,6 +4,7 @@
 From Stdlib Require Import List String ZArith Bool Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
+From Backend Require ImageViews.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64File Amd64Machine
   Amd64Word Amd64Memory Amd64Procedure Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64ProcedureLoop
   Gimso SelectRuntime SelectRep SelectRebind SelectRetained SelectContext SelectFramed SelectFramedSafety
@@ -59,7 +60,7 @@ Qed.
 (** The link must also explain offers at the indirect instruction
     in the unused thunk. Its return address differs from the one
     that the direct call pushes. Both addresses belong to the caller. *)
-Lemma linked : image_links pair locate units relocate shared SelectCrossPair.lookup.
+Lemma linked : image_links pair locate units relocate (ImageViews.constant shared) SelectCrossPair.lookup.
 Proof.
   intros i D origin A w (_ & Ready & _). destruct (stack_laws i D origin Ready) as [Space Overflow].
   assert (Fast : linked_imports w (program A) (SelectCrossEdge.addr A) (SelectCrossEdge.env A) (SelectCrossEdge.table A)).
@@ -86,9 +87,9 @@ Proof.
       destruct (site_args site) as [|[cl val] [|arg rest]]; try discriminate. injection Args as Eq. subst cl.
       change (limit u <= stack u + 0) in Room. lia. }
     split; [intros; apply honest_at|].
-    intros site b xs m p u F thread D' c W x [[Resolved [Here [[out Jump] [_ [Room [_ [_ [Enter Source]]]]]]]] Reg].
+    intros site b xs m p u F thread D' c x [[Resolved [Here [[out Jump] [_ [Room [_ [_ [Enter Source]]]]]]]] Reg].
     destruct Resolved as (Row & _ & _ & _ & _ & _ & _ & _ & Args & _ & _ & _ & _ & (_ & key & Target & _) & _).
-    unfold c,W,w,A in *. destruct (either_file i) as [->| ->]; [|discriminate].
+    unfold c,w,A in *. destruct (either_file i) as [->| ->]; [|discriminate].
     change (imports (site_name site) = Some b) in Row. unfold imports in Row.
     destruct (name_eqb (site_name site) inner) eqn:Name; [|discriminate]. injection Row as <-.
     change (external_at caller x = Some key) in Target. cbn [caller link external_at] in Target.

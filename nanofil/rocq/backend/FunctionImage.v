@@ -15,6 +15,7 @@
 From Stdlib Require Import List String ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
+From Backend Require ImageViews.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
   SelectContext SelectFramedSafety SelectImport SelectCrossEntry SelectCrossProtect
@@ -265,7 +266,7 @@ Definition image_sites w i c := forall log j p l name u m, let A := files j in
   represents_memory w u m -> (site (call_machine c) name u \/ data_getter_site w c name u) ->
   coherent u (lock_state w (bytes u) (tls (call_machine c))) -> valid_call w name u /\ borrows w c name u.
 
-Variable base : world.
+Variable V : @ImageViews.views count.
 Variable L : LinkedIR.links.
 
 (** The caller knows the payload address. The defining file locates
@@ -288,10 +289,11 @@ Definition external_data_on (s : id -> bool) := forall i, s i = true -> data_at 
 (** A name without a local label cannot lead back into the caller's
     file. A library address misses the image, and [getter_route]
     requires the getter to belong to a different file. *)
-Definition services_at i := forall l name, let A := files i in
+Definition services_under w i := forall l name, let A := files i in
   In l (code A) -> local_call (code A) l = None -> helper_form l = ins0 "call" [plt name] ->
   (forall x, symbol_address (rt A) name = Some x -> locate x = None) \/
-  (exists j q n, name = getter_symbol (name_text n) /\ getter_route i j q n /\ getter_binding base i j n).
+  (exists j q n, name = getter_symbol (name_text n) /\ getter_route i j q n /\ getter_binding w i j n).
+Definition services_at i := services_under (ImageViews.at_file V i) i.
 Definition direct_services := forall i, services_at i.
 Definition direct_services_on (s : id -> bool) := forall i, s i = true -> services_at i.
 
@@ -337,8 +339,8 @@ Definition direct_route A B site b q := L (env A) (site_name site) = Some (env B
 
     A generic call into a compiled file has no account yet. An entry
     that reaches one cannot satisfy [rows_on]. *)
-Definition links_at i := forall D origin,
-  let A := files i in let w := rebind base D in entry w i origin ->
+Definition links_under (view : id -> world) i := forall D origin,
+  let A := files i in let w := rebind (view i) D in entry w i origin ->
   (SelectLibrary.linked_imports w (program A) (addr A) (env A) (table A) /\
    forall site b xs m p u F thread D',
      SelectLibrary.generic_ask w (program A) (addr A) (table A) origin site b xs m p u F thread D' ->
@@ -353,20 +355,21 @@ Definition links_at i := forall D origin,
     direct_ask w A origin site b xs m p u F thread D' name -> overrides i name j q ->
     (direct_route A B site b q /\
       find_fn (env B) (site_name site) = Some (Semantics.Defined (callee b))) /\
-    cross_file_entry w (program B) origin c /\
-    honest (rebind w D') (rt B) /\ image_sites (rebind w D') j c) /\
-  (forall j q n, getter_route i j q n -> getter_binding w i j n -> honest w (rt (files j))) /\
+    cross_file_entry (rebind (view j) D) (program B) origin c /\
+    honest (rebind (view j) D') (rt B) /\ image_sites (rebind (view j) D') j c) /\
+  (forall j q n, getter_route i j q n -> getter_binding w i j n -> honest (rebind (view j) D) (rt (files j))) /\
   forall site b xs m p u F thread D',
-    let c := invoke b xs m u (address_of (addr A) (S p)) in let W := rebind w D' in
+    let c := invoke b xs m u (address_of (addr A) (S p)) in
     let x := word_at u (get_reg S64 RSI u) in
     ask w A origin site b xs m p u F thread D' ->
     (exists j q, let B := files j in i <> j /\ locate x = Some (j,q) /\
       label_pc (code B) (symbol_name b) = Some q /\ defines B site /\
-      routes L A B site b u /\ cross_file_entry w (program B) origin c /\
-      honest W (rt B) /\ image_sites W j c /\ unique_line i (S p) /\
+      routes L A B site b u /\ cross_file_entry (rebind (view j) D) (program B) origin c /\
+      honest (rebind (view j) D') (rt B) /\ image_sites (rebind (view j) D') j c /\ unique_line i (S p) /\
       (exists r, getter_route i j r (site_name site))) \/
     ((forall j, ~ defines (files j) site) /\ locate x = None /\ L (env A) (site_name site) = None /\
       SelectCrossEdge.answer (LinkedIR.E_link L) w A site b xs m p u F D').
+Definition links_at i := links_under (ImageViews.at_file V) i.
 Definition image_links := forall i, links_at i.
 Definition image_links_on (s : id -> bool) := forall i, s i = true -> links_at i.
 
@@ -400,16 +403,16 @@ Definition receives A B w D' F c k site xs m v := exists o t,
     space. We track which file supplies the instructions and which file
     owns the IR call separately. Returning restores both to the caller. *)
 Inductive explains : list event -> list suspended -> id -> id -> footprint -> function_call -> Prop :=
-| initial : explains [] [] start start (registered_frame base) first
+| initial : explains [] [] start start (registered_frame (ImageViews.at_file V start)) first
 | direct log rest i D origin p u j q site b xs m F thread D' name :
-    let A := files i in let B := files j in let w := rebind base D in
+    let A := files i in let B := files j in let w := ImageViews.active_world V i D in
     let k := address_of (addr A) (S p) in let c := invoke b xs m u k in
     explains log rest i i D origin -> overrides i name j q ->
     direct_ask w A origin site b xs m p u F thread D' name -> direct_route A B site b q ->
     explains (into i p u j q :: log)
       (Suspend i (S p) D origin (receives A B w D' F c k site xs m) :: rest) j j D' c
 | push log rest i D origin p u j q site b xs m F thread D' :
-    let A := files i in let B := files j in let w := rebind base D in
+    let A := files i in let B := files j in let w := ImageViews.active_world V i D in
     let k := address_of (addr A) (S p) in let c := invoke b xs m u k in
     let receive := receives A B w D' F c k site xs m in
     explains log rest i i D origin -> ask w A origin site b xs m p u F thread D' ->
@@ -418,7 +421,7 @@ Inductive explains : list event -> list suspended -> id -> id -> footprint -> fu
 | get log rest i D origin p u j q n receive l :
     explains log rest i i D origin -> getter_route i j q n ->
     nth_error (code (files i)) p = Some l -> helper_form l = ins0 "call" [plt (getter_symbol (name_text n))] ->
-    getter_request (rebind base D) i j n u receive ->
+    getter_request (ImageViews.active_world V i D) i j n u receive ->
     explains (into i p u j q :: log) (Suspend i (S p) D origin receive :: rest) j i D origin
 | pop log rest frame j caller D c v :
     explains log (frame :: rest) j caller D c -> accepts frame v ->
@@ -464,13 +467,14 @@ Definition safe_execution : Prop :=
 Definition image_safety_on s : Prop := closed_scope s ->
   (forall i, s i = true -> built (files i)) -> (forall i, s i = true -> needs_dynamic (program (files i)) = false) ->
   LinkedRows.environments L -> placed -> image_linked -> external_free_on s -> external_data_on s ->
-  direct_services_on s -> image_links_on s -> entry base start first ->
+  direct_services_on s -> image_links_on s -> entry (ImageViews.at_file V start) start first ->
   locate (SelectReturn.caller_pc (call_machine first)) = None ->
   safe_execution.
 
 Definition image_safety : Prop :=
   (forall i, built (files i)) -> (forall i, needs_dynamic (program (files i)) = false) ->
-  LinkedRows.environments L -> placed -> image_linked -> external_free -> external_data -> direct_services -> image_links -> entry base start first ->
+  LinkedRows.environments L -> placed -> image_linked -> external_free -> external_data -> direct_services -> image_links ->
+  entry (ImageViews.at_file V start) start first ->
   locate (SelectReturn.caller_pc (call_machine first)) = None ->
   safe_execution.
 End Image.

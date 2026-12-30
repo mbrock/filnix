@@ -6,6 +6,7 @@
 From Stdlib Require Import List String ZArith Bool Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
+From Backend Require ImageViews.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64File Amd64Machine
   Amd64Word Amd64Memory Amd64Procedure Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64ProcedureLoop
   Gimso SelectRuntime SelectRep SelectRebind SelectRetained SelectContext SelectFramed SelectFramedSafety
@@ -17,13 +18,13 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Theorem pair_safe : safe_execution pair locate units relocate shared SelectCrossPair.lookup source_id call.
+Theorem pair_safe : safe_execution pair locate units relocate (ImageViews.constant shared) SelectCrossPair.lookup source_id call.
 Proof.
   pose proof (OverrideEntries.rows OverrideBranch.branch OverrideOutside.outside) as Rows.
   assert (Free : external_free pair locate units) by (intros j Need; contradiction (no_free j Need)).
   assert (Static : forall j, needs_dynamic (program (pair j)) = false) by
     (intro j; destruct (either_file j) as [->| ->]; reflexivity).
-  refine (ImageSafety.safe_on pair locate units relocate shared SelectCrossPair.lookup source_id call (fun _ => true) Rows
+  refine (ImageSafety.safe_on pair locate units relocate (ImageViews.constant shared) SelectCrossPair.lookup source_id call (fun _ => true) Rows
     _ _ (fun i _ => Static i) environments layout linked_pair (fun i _ => Free i) (fun i _ => no_external_data i)
     (fun i _ => services i) (fun i _ => linked i) OverrideSites.initial eq_refl).
   - repeat split; reflexivity.
@@ -34,7 +35,7 @@ Fixpoint outer (rest : list (@suspended 2)) i c := match rest with
   | [] => i = source_id /\ c = call
   | f :: tail => outer tail (owner f) (parent f) end.
 
-Lemma original log rest i j D c : explains pair locate units shared SelectCrossPair.lookup source_id call log rest i j D c ->
+Lemma original log rest i j D c : explains pair locate units (ImageViews.constant shared) SelectCrossPair.lookup source_id call log rest i j D c ->
   outer rest j c.
 Proof. intro Why. induction Why; [now split|exact IHWhy|exact IHWhy|exact IHWhy|exact IHWhy]. Qed.
 

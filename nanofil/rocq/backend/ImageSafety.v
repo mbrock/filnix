@@ -5,6 +5,7 @@
 From Stdlib Require Import List String ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Syntax Semantics ExternalMachine.
+From Backend Require ImageViews.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
   SelectImport SelectCrossEdge FunctionImage FileCuts ImageHistory ImagePoint ImageSelection.
@@ -18,21 +19,21 @@ Variable files : id -> file.
 Variable locate : Z -> option (id * nat).
 Variable units : id -> nat.
 Variable relocate : id -> string -> option Z.
-Variable base : world.
+Variable V : @ImageViews.views count.
 Variable L : LinkedIR.links.
 Variable start : id.
 Variable first : function_call.
 Section Scope.
 Variable scope : id -> bool.
-Let holds := scoped_point files locate units relocate base L first scope.
-Let live := ImageHistory.stack files locate units relocate base L start first holds.
+Let holds := scoped_point files locate units relocate V L first scope.
+Let live := ImageHistory.stack files locate units relocate V L start first holds.
 
 Lemma execution : closed_scope files locate units start scope ->
   (forall i, scope i = true -> built (files i)) -> LinkedRows.environments L -> placed files locate units relocate ->
-  image_linked files locate units relocate -> direct_services_on files locate base scope -> image_links_on files locate units relocate base L scope ->
-  entry files locate relocate base start first -> locate (SelectReturn.caller_pc (call_machine first)) = None ->
-  (forall i D c, scope i = true -> entry files locate relocate (rebind base D) i c ->
-    ImageEnter.called files locate units relocate base L start first i D c -> exists inv, cuts files locate units relocate base L i D c inv) ->
+  image_linked files locate units relocate -> direct_services_on files locate V scope -> image_links_on files locate units relocate V L scope ->
+  entry files locate relocate (ImageViews.at_file V start) start first -> locate (SelectReturn.caller_pc (call_machine first)) = None ->
+  (forall i D c, scope i = true -> entry files locate relocate (ImageViews.active_world V i D) i c ->
+    ImageEnter.called files locate units relocate V L start first i D c -> exists inv, cuts files locate units relocate V L i D c inv) ->
   forall log i p u, reaches files locate relocate start first log i p u -> live log i p u.
 Proof.
   intros Closed Good Envs Place Linked Services Links Entry Outside Select log i p u Run.
@@ -40,8 +41,8 @@ Proof.
   - constructor.
     + do 4 eexists. apply initial.
     + intros rest caller D c Why. inversion Why; subst rest caller D c.
-      apply (ImageEnter.begin files locate units relocate base L start first scope Select); [exact (proj1 Closed)| | | |exact Label].
-      * destruct base. exact Entry.
+      apply (ImageEnter.begin files locate units relocate V L start first scope Select); [exact (proj1 Closed)| | | |exact Label].
+      * exact Entry.
       * exists [],[],p. split; [now apply begin_at|]. split; [exact Label|apply initial].
       * intros x t o m -> _. rewrite Outside. now split.
     + intros later j q v Same All Return. destruct (All _ _ _ _ (initial _ _ _ _ _ _ _)) as (frame & tail & Eq & _). discriminate.
@@ -58,8 +59,8 @@ Proof.
       eapply advance; [exact Before|exact Replay|]. intros rest caller D c Why.
       split; [exact (proj1 (Cover _ _ _ _ Why))|]. eapply move; [exact (proj2 (Cover _ _ _ _ Why))|exact Replay|]. right. now exists op,suf,args,h.
     + eapply ImageHistory.enter; [exact Before|exact At|exact Step| |].
-      * exact (ImagePush.chosen files locate units relocate base L start first scope Good Place Linked Links _ _ _ _ _ _ _ _ _ Cover At Step).
-      * exact (ImageEnter.every files locate units relocate base L start first scope Good Place Linked Links Envs Services Closed Select
+      * exact (ImagePush.chosen files locate units relocate V L start first scope Good Place Linked Links _ _ _ _ _ _ _ _ _ Cover At Step).
+      * exact (ImageEnter.every files locate units relocate V L start first scope Good Place Linked Links Envs Services Closed Select
           _ _ _ _ _ _ _ _ _ Cover At Step
           (execute files locate relocate start first log i p u op suf args h j q (Some (into i p u j q)) v Run At Step)).
     + apply Resume; [unfold same; intros; reflexivity| |].
@@ -78,26 +79,26 @@ Qed.
     rows contain the access checks. The theorem below adds only the
     bookkeeping across files. *)
 Definition rows_on := closed_scope files locate units start scope ->
-  forall (Linked : image_linked files locate units relocate) (Services : direct_services_on files locate base scope),
+  forall (Linked : image_linked files locate units relocate) (Services : direct_services_on files locate V scope),
   (forall i, scope i = true -> built (files i)) -> (forall i, scope i = true -> needs_dynamic (program (files i)) = false) ->
   LinkedRows.environments L -> placed files locate units relocate -> external_free_on files locate units scope ->
-  external_data_on files locate scope -> image_links_on files locate units relocate base L scope ->
-  forall i D c (InScope : scope i = true), let A := files i in let w := rebind base D in entry files locate relocate w i c ->
-    ImageEnter.called files locate units relocate base L start first i D c ->
+  external_data_on files locate scope -> image_links_on files locate units relocate V L scope ->
+  forall i D c (InScope : scope i = true), let A := files i in let w := ImageViews.active_world V i D in entry files locate relocate w i c ->
+    ImageEnter.called files locate units relocate V L start first i D c ->
     supplied (LinkedIR.E_link L) w (program A) (env A) (rt A) c (addr A)
-      (mode files locate units relocate base L i D Linked (Services i InScope)).
+      (mode files locate units relocate V L i D Linked (Services i InScope)).
 
-Theorem safe_on : rows_on -> image_safety_on files locate units relocate base L start first scope.
+Theorem safe_on : rows_on -> image_safety_on files locate units relocate V L start first scope.
 Proof.
   intros Rows Closed Good Static Envs Place Linked Free Data Services Links Entry Outside log i p u Run A.
-  assert (Select : forall j D c, scope j = true -> entry files locate relocate (rebind base D) j c ->
-      ImageEnter.called files locate units relocate base L start first j D c ->
-      exists inv, cuts files locate units relocate base L j D c inv).
+  assert (Select : forall j D c, scope j = true -> entry files locate relocate (ImageViews.active_world V j D) j c ->
+      ImageEnter.called files locate units relocate V L start first j D c ->
+      exists inv, cuts files locate units relocate V L j D c inv).
   { intros j D c InScope Start Called. specialize (Rows Closed Linked Services Good Static Envs Place Free Data Links j D c InScope Start Called).
     destruct Start as (Honest & Ready & External & Sites). pose proof (Good j InScope) as (Valid & _ & Built & Env).
     destruct (start_file _ _ _ _ _ _ _ _ _ Rows Valid Built Env Honest Ready External
-      (ImagePolicy.sites files locate relocate (rebind base D) j c Sites)) as (cut & state & Seed & Restart).
-    exists (ImageArms.inv files locate units relocate base L j D c cut state). split.
+      (ImagePolicy.sites files locate relocate (ImageViews.active_world V j D) j c Sites)) as (cut & state & Seed & Restart).
+    exists (ImageArms.inv files locate units relocate V L j D c cut state). split.
     - apply ImageArms.direct; [exact Restart|exact (ImageRoutes.redirect files locate units relocate j Linked)].
     - split; [now apply ImageArms.thunk|]. split; [now apply ImageArms.getter|]. split.
       + apply ImageArms.inside; [exact Restart|exact (Good j InScope)|exact Ready|exact Seed].
@@ -112,16 +113,16 @@ End Scope.
 
 (** Taking every file includes every possible callee. The caller then
     needs no separate proof that the set is closed. *)
-Definition rows := forall (Linked : image_linked files locate units relocate) (Services : direct_services files locate base),
+Definition rows := forall (Linked : image_linked files locate units relocate) (Services : direct_services files locate V),
   (forall i, built (files i)) -> (forall i, needs_dynamic (program (files i)) = false) ->
   LinkedRows.environments L -> placed files locate units relocate -> external_free files locate units ->
-  external_data files locate -> image_links files locate units relocate base L ->
-  forall i D c, let A := files i in let w := rebind base D in entry files locate relocate w i c ->
-    ImageEnter.called files locate units relocate base L start first i D c ->
+  external_data files locate -> image_links files locate units relocate V L ->
+  forall i D c, let A := files i in let w := ImageViews.active_world V i D in entry files locate relocate w i c ->
+    ImageEnter.called files locate units relocate V L start first i D c ->
     supplied (LinkedIR.E_link L) w (program A) (env A) (rt A) c (addr A)
-      (mode files locate units relocate base L i D Linked (Services i)).
+      (mode files locate units relocate V L i D Linked (Services i)).
 
-Theorem safe : rows -> image_safety files locate units relocate base L start first.
+Theorem safe : rows -> image_safety files locate units relocate V L start first.
 Proof.
   intros Rows Good Static Envs Place Linked Free Data Services Links.
   refine (safe_on (fun _ => true) _ _ (fun i _ => Good i) (fun i _ => Static i) Envs Place Linked
@@ -132,3 +133,68 @@ Proof.
   - repeat split; reflexivity.
 Qed.
 End Image.
+
+(** An image whose files share one table still has the original
+    entry and instruction obligations. Each file sees [base] with
+    just the current registration substituted for the old one. *)
+Section Shared.
+Context {count : nat}.
+Local Abbreviation id := (Fin.t count).
+Variable files : id -> file.
+Variable locate : Z -> option (id * nat).
+Variable units : id -> nat.
+Variable relocate : id -> string -> option Z.
+Variable base : world.
+Variable L : LinkedIR.links.
+Variable start : id.
+Variable first : function_call.
+Let V := @ImageViews.constant count base.
+
+Lemma services_at_shared i : services_at files locate V i = services_under files locate base i.
+Proof. unfold services_at,V. now rewrite ImageViews.constant_file. Qed.
+
+Lemma links_at_shared i : links_at files locate units relocate V L i =
+  links_under files locate units relocate L (fun _ => base) i.
+Proof. unfold links_at,V. destruct base. reflexivity. Qed.
+
+Corollary safe_on_shared scope :
+  (closed_scope files locate units start scope ->
+   forall (Linked : image_linked files locate units relocate) (Services : direct_services_on files locate V scope),
+   (forall i, scope i = true -> built (files i)) -> (forall i, scope i = true -> needs_dynamic (program (files i)) = false) ->
+   LinkedRows.environments L -> placed files locate units relocate -> external_free_on files locate units scope ->
+   external_data_on files locate scope -> image_links_on files locate units relocate V L scope ->
+   forall i D c (InScope : scope i = true), let A := files i in let w := rebind base D in entry files locate relocate w i c ->
+     ImageEnter.called files locate units relocate V L start first i D c ->
+     supplied (LinkedIR.E_link L) w (program A) (env A) (rt A) c (addr A)
+       (mode files locate units relocate V L i D Linked (Services i InScope))) ->
+  closed_scope files locate units start scope ->
+  (forall i, scope i = true -> built (files i)) -> (forall i, scope i = true -> needs_dynamic (program (files i)) = false) ->
+  LinkedRows.environments L -> placed files locate units relocate -> image_linked files locate units relocate ->
+  external_free_on files locate units scope -> external_data_on files locate scope ->
+  direct_services_on files locate V scope -> image_links_on files locate units relocate V L scope ->
+  entry files locate relocate base start first -> locate (SelectReturn.caller_pc (call_machine first)) = None ->
+  safe_execution files locate units relocate V L start first.
+Proof.
+  intro Rows. pose proof (safe_on files locate units relocate V L start first scope Rows) as Safe.
+  unfold image_safety_on,V in Safe. rewrite ImageViews.constant_file in Safe. exact Safe.
+Qed.
+
+Corollary safe_shared :
+  (forall (Linked : image_linked files locate units relocate) (Services : direct_services files locate V),
+   (forall i, built (files i)) -> (forall i, needs_dynamic (program (files i)) = false) ->
+   LinkedRows.environments L -> placed files locate units relocate -> external_free files locate units ->
+   external_data files locate -> image_links files locate units relocate V L ->
+   forall i D c, let A := files i in let w := rebind base D in entry files locate relocate w i c ->
+     ImageEnter.called files locate units relocate V L start first i D c ->
+     supplied (LinkedIR.E_link L) w (program A) (env A) (rt A) c (addr A)
+       (mode files locate units relocate V L i D Linked (Services i))) ->
+  (forall i, built (files i)) -> (forall i, needs_dynamic (program (files i)) = false) ->
+  LinkedRows.environments L -> placed files locate units relocate -> image_linked files locate units relocate ->
+  external_free files locate units -> external_data files locate -> direct_services files locate V ->
+  image_links files locate units relocate V L -> entry files locate relocate base start first ->
+  locate (SelectReturn.caller_pc (call_machine first)) = None -> safe_execution files locate units relocate V L start first.
+Proof.
+  intro Rows. pose proof (safe files locate units relocate V L start first Rows) as Safe.
+  unfold image_safety,V in Safe. rewrite ImageViews.constant_file in Safe. exact Safe.
+Qed.
+End Shared.

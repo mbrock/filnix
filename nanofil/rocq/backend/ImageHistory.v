@@ -5,6 +5,7 @@
 From Stdlib Require Import List String ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Syntax Semantics.
+From Backend Require ImageViews.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64Procedure Amd64File Gimso SelectRuntime
   SelectCrossEdge FunctionImage.
 From Backend Require LinkedIR.
@@ -17,11 +18,11 @@ Variable files : id -> file.
 Variable locate : Z -> option (id * nat).
 Variable units : id -> nat.
 Variable relocate : id -> string -> option Z.
-Variable base : world.
+Variable V : @ImageViews.views count.
 Variable L : LinkedIR.links.
 Variable start : id.
 Variable first : function_call.
-Let account := explains files locate units base L start first.
+Let account := explains files locate units V L start first.
 Let run := reaches files locate relocate.
 
 Definition seen log i := exists rest caller D c, account log rest i caller D c.

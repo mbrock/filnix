@@ -5,6 +5,7 @@
 From Stdlib Require Import List String ZArith Bool Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
+From Backend Require ImageViews.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64File Amd64Machine
   Amd64Word Amd64Memory Amd64Procedure Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64ProcedureLoop
   Gimso SelectRuntime SelectRep SelectRebind SelectRetained SelectContext SelectFramed SelectFramedSafety
@@ -65,7 +66,7 @@ Proof.
   - destruct Block as [<-|[]]. contradiction.
 Qed.
 
-Lemma services : direct_services pair locate shared.
+Lemma services : direct_services pair locate (ImageViews.constant shared).
 Proof.
   intros i l name A Member Local Form.
   assert (Check : forallb (fun x => match local_call (SelectCrossEdge.code A) x,helper_form x with

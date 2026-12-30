@@ -5,6 +5,7 @@
 From Stdlib Require Import List String ZArith Relations.
 From Stdlib Require Fin.
 From Nanofil Require Import Syntax Values Memory Semantics ExternalMachine.
+From Backend Require ImageViews.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Located LocatedAllocation Gimso OpenLocated SelectFile
   SelectRep SelectRuntime SelectDriver SelectTrack SelectContext SelectFramedSafety SelectImport
@@ -21,13 +22,13 @@ Variable files : id -> file.
 Variable locate : Z -> option (id * nat).
 Variable unit_of : id -> nat.
 Variable relocate : id -> string -> option Z.
-Variable base : world.
+Variable V : @ImageViews.views count.
 Variable L : LinkedIR.links.
 Variable i : id.
 Variable D : footprint.
 Variable c : function_call.
 Let A := files i.
-Let w := rebind base D.
+Let w := ImageViews.active_world V i D.
 Let E := LinkedIR.E_link L.
 Let r := policy files locate unit_of relocate w L i.
 Let path := open_reached E (program A) (env A) c.
@@ -66,7 +67,7 @@ Qed.
 
 Lemma direct : (forall l u name j q, helper_form l = ins0 "call" [plt name] ->
     overrides files unit_of i name j q -> foreign files locate relocate i l u = Some (j,q)) ->
-  direct_cut files locate unit_of relocate base L i D c inv.
+  direct_cut files locate unit_of relocate V L i D c inv.
 Proof.
   intros Route p u l name j q Active At Form Override.
   destruct (transfer _ _ _ _ _ Active At (Route _ u _ _ _ Form Override)) as [Room [accept [Ask Resume]]].
@@ -77,7 +78,7 @@ Proof.
     rewrite Form in Local. change (label_pc (code (files i)) name = None) in Local. congruence.
 Qed.
 
-Lemma getter : getter_cut files locate relocate base i D c inv.
+Lemma getter : getter_cut files locate relocate V i D c inv.
 Proof.
   intros p u l name j q Active At Local Form Away.
   destruct (transfer _ _ _ _ _ Active At Away) as [Room [accept [Ask Resume]]].
@@ -96,7 +97,7 @@ Qed.
 (** A call through an object uses an address in memory. A direct
     call or a call to a getter names a symbol instead. The saved
     offer therefore supplies the jump back to this thunk's exit. *)
-Lemma thunk : thunk_cut files locate relocate base L i D c inv.
+Lemma thunk : thunk_cut files locate relocate V L i D c inv.
 Proof.
   intros p u l a j q Active At Decode Away.
   destruct (transfer _ _ _ _ _ Active At Away) as [Room [accept [Ask Resume]]].
@@ -123,7 +124,7 @@ Qed.
 Lemma inside : built A -> ready w (program A) c ->
   (forall p, label_pc (code A) (call_label c) = Some p -> exists l,
     path l /\ branch cut state (cut p) l p (call_machine c)) ->
-  inside_cut files locate relocate base L i D c inv.
+  inside_cut files locate relocate V L i D c inv.
 Proof.
   intros [Valid [Covered [_ Env]]] Ready Start. split.
   - intros p At. destruct (Start p At) as (l & Path & Tree). eapply resume; eassumption.

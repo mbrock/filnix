@@ -3,6 +3,7 @@
     with the choice the processor made for the test. *)
 From Stdlib Require Import List String ZArith Bool Relations Lia.
 From Nanofil Require Import Syntax Semantics.
+From Backend Require ImageViews.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File
   Amd64AuditCompiler Amd64Compiled Amd64Labels Located LocatedAllocation Gimso
   OpenLocated SelectRep SelectFile SelectDriver SelectRouting SelectTrack SelectInv SelectFamilies
@@ -71,7 +72,7 @@ Qed.
 
 Section Image.
 Context (Linked : FunctionImage.image_linked pair locate units relocate)
-  (Services : FunctionImage.services_at pair locate shared source_id).
+  (Services : FunctionImage.services_at pair locate (ImageViews.constant shared) source_id).
 Let r := routed Linked Services.
 Let current := inv_by shared md os caller ge r.
 Let tree := SelectRun.tree caller E (policy_of r) FileCall.owned result ge lo call (cuts os md) (rep os md current).

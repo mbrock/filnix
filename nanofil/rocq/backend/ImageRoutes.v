@@ -5,6 +5,7 @@
 From Stdlib Require Import List String ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Syntax Values Memory Semantics.
+From Backend Require ImageViews.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditDecode Gimso SelectTerms SelectRep SelectRuntime
   SelectCrossEdge FunctionImage FileCuts ImagePolicy.
@@ -19,7 +20,7 @@ Variable files : id -> file.
 Variable locate : Z -> option (id * nat).
 Variable unit_of : id -> nat.
 Variable relocate : id -> string -> option Z.
-Variable base : world.
+Variable V : @ImageViews.views count.
 Variable i : id.
 Let A := files i.
 Hypothesis Linked : image_linked files locate unit_of relocate.
@@ -35,7 +36,7 @@ Proof.
   destruct (Fin.eq_dec i k); [contradiction|reflexivity].
 Qed.
 
-Lemma runtime : services_at files locate base i -> forall p name u,
+Lemma runtime : services_at files locate V i -> forall p name u,
   nth_error (code A) p = Some (ins0 "call" [plt name]) -> label_pc (code A) name = None ->
   SelectExternal.runtime_name name = true -> leaves files locate relocate i (ins0 "call" [plt name]) u = false.
 Proof.

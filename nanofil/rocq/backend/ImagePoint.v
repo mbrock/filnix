@@ -4,6 +4,7 @@
 From Stdlib Require Import List String ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Syntax Semantics ExternalMachine.
+From Backend Require ImageViews.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
   SelectCrossEdge FunctionImage FileCuts ImagePolicy ImageHistory.
@@ -17,24 +18,24 @@ Variable files : id -> file.
 Variable locate : Z -> option (id * nat).
 Variable units : id -> nat.
 Variable relocate : id -> string -> option Z.
-Variable base : world.
+Variable V : @ImageViews.views count.
 Variable L : LinkedIR.links.
 Variable first : function_call.
 Let E := LinkedIR.E_link L.
 
-Definition cuts i D c inv := direct_cut files locate units relocate base L i D c inv /\
-  thunk_cut files locate relocate base L i D c inv /\ getter_cut files locate relocate base i D c inv /\
-  inside_cut files locate relocate base L i D c inv /\
+Definition cuts i D c inv := direct_cut files locate units relocate V L i D c inv /\
+  thunk_cut files locate relocate V L i D c inv /\ getter_cut files locate relocate V i D c inv /\
+  inside_cut files locate relocate V L i D c inv /\
   forall p u l j q, active files locate relocate i c inv p u -> nth_error (code (files i)) p = Some l ->
     foreign files locate relocate i l u = Some (j,q) -> pushable files i p u /\
-    exists receive, offer files locate units relocate (rebind base D) L i c p u l receive /\
+    exists receive, offer files locate units relocate (ImageViews.active_world V i D) L i c p u l receive /\
       forall v, receive v -> inv (S p) v.
 
 Definition resumes (rest : list (@suspended count)) j q v :=
   exists frame tail, rest = frame :: tail /\ j = owner frame /\ q = resume frame /\ accepts frame v.
 
 Definition finish rest i D c := forall x v o m, x = SelectReturn.caller_pc (call_machine c) ->
-  SelectFileExit.file_result E (rebind base D) (env (files i)) c (Returned x) v o m ->
+  SelectFileExit.file_result E (ImageViews.active_world V i D) (env (files i)) c (Returned x) v o m ->
   match locate x with
   | Some (j,q) => resumes rest j q v
   | None => rest = [] /\ x = SelectReturn.caller_pc (call_machine first)
@@ -51,7 +52,7 @@ Definition visiting rest i caller c p u := let A := files i in
         exists j q, action = next j q (Some (back i j q v)) /\ resumes rest j q v.
 
 Definition point rest i caller D c p u :=
-  (caller = i /\ entry files locate relocate (rebind base D) i c /\ finish rest i D c /\
+  (caller = i /\ entry files locate relocate (ImageViews.active_world V i D) i c /\ finish rest i D c /\
    exists inv, cuts i D c inv /\ active files locate relocate i c inv p u) \/ visiting rest i caller c p u.
 
 Definition scoped_point (scope : id -> bool) rest i caller D c p u :=

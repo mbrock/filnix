@@ -4,6 +4,7 @@
 From Stdlib Require Import List String ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Syntax Semantics.
+From Backend Require ImageViews.
 From Backend Require Import Asm Amd64Machine Amd64Flow Amd64File Amd64AuditCompiler
   Amd64Compiled Gimso SelectRuntime SelectDriver SelectRouting SelectCrossEdge FunctionImage
   FileCuts ImageDriver ImagePolicy ImageOpcode ImageRoutes ImageArms.
@@ -38,32 +39,32 @@ Variable files : id -> file.
 Variable locate : Z -> option (id * nat).
 Variable unit_of : id -> nat.
 Variable relocate : id -> string -> option Z.
-Variable base : world.
+Variable V : @ImageViews.views count.
 Variable L : LinkedIR.links.
 Variable i : id.
 Variable D : footprint.
 Variable c : function_call.
 Hypothesis Linked : image_linked files locate unit_of relocate.
-Hypothesis Services : services_at files locate base i.
+Hypothesis Services : services_at files locate V i.
 Let A := files i.
-Let w := rebind base D.
+Let w := ImageViews.active_world V i D.
 Let E := LinkedIR.E_link L.
 
 Definition mode := ImageRun (addr A) (policy files locate unit_of relocate w L i) (fun x => locate x = None)
   (ImagePolicy.extend files locate unit_of relocate w L i) (ImageOpcode.ordinary files locate relocate i)
-  (ImageRoutes.runtime files locate unit_of relocate base i Linked Services).
+  (ImageRoutes.runtime files locate unit_of relocate V i Linked Services).
 
 Theorem four : built A -> entry files locate relocate w i c ->
   supplied E w (program A) (env A) (rt A) c (addr A) mode ->
-  exists inv, direct_cut files locate unit_of relocate base L i D c inv /\
-    thunk_cut files locate relocate base L i D c inv /\
-    getter_cut files locate relocate base i D c inv /\ inside_cut files locate relocate base L i D c inv.
+  exists inv, direct_cut files locate unit_of relocate V L i D c inv /\
+    thunk_cut files locate relocate V L i D c inv /\
+    getter_cut files locate relocate V i D c inv /\ inside_cut files locate relocate V L i D c inv.
 Proof.
   intros Good (Honest & Ready & Outside & Sites) Rows.
   destruct Good as [Valid [Covered [Built Env]]].
   destruct (start_file _ _ _ _ _ _ _ _ _ Rows Valid Built Env Honest Ready Outside
     (ImagePolicy.sites files locate relocate w i c Sites)) as (cut & state & Seed & Restart).
-  exists (ImageArms.inv files locate unit_of relocate base L i D c cut state). split.
+  exists (ImageArms.inv files locate unit_of relocate V L i D c cut state). split.
   - apply ImageArms.direct; [exact Restart|exact (redirect files locate unit_of relocate i Linked)].
   - split; [now apply ImageArms.thunk|]. split.
     + now apply ImageArms.getter.

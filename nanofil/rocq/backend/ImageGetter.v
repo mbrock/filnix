@@ -4,6 +4,7 @@
 From Stdlib Require Import List String ZArith Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
+From Backend Require ImageViews.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64AuditRegisters Amd64AuditTransfer Gimso SelectTerms
   SelectRep SelectRuntime SelectStack SelectReturn SelectCrossEdge SelectFunctionGet FunctionImage FileCuts.
@@ -37,14 +38,14 @@ Local Abbreviation id := (Fin.t count).
 Variable files : id -> file.
 Variable locate : Z -> option (id * nat).
 Variable relocate : id -> string -> option Z.
-Variable base : world.
+Variable V : @ImageViews.views count.
 Variable i : id.
 Variable D : footprint.
 Variable c : function_call.
 Let A := files i.
-Let w := rebind base D.
+Let w := ImageViews.active_world V i D.
 
-Theorem getter : getter_structure files locate relocate base i D c.
+Theorem getter : getter_structure files locate relocate V i D c.
 Proof.
   intros j q n p u m receive B (_ & _ & (os & Built & Code & Unique) & _) Honest _
     (Ne & Label & _) (_ & Test & _) History Request [Hit Apart] (Bound & Room & Map) _ Limit Low High.

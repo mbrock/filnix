@@ -4,6 +4,7 @@
 From Stdlib Require Import List String Bool ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Semantics ExternalMachine.
+From Backend Require ImageViews.
 From Backend Require Import Asm Plan Layout Amd64Flow Amd64Procedure Amd64ProcedureLoop
   Amd64File SelectDriver SelectRuntime SelectImport SelectCrossEdge SelectCrossLinks FunctionImage.
 From Backend Require SelectFamilies SelectInvoke SelectOutsideForm LinkedIR ImagePush ImagePolicy.
@@ -81,10 +82,10 @@ Qed.
     We hide those rows before applying the file's import proof. *)
 Definition only n : imports := fun k => if term_eqb k n then table A k else None.
 
-Lemma answers units relocate base L D c n :
-  links_at files locate units relocate base L i -> entry files locate relocate (rebind base D) i c ->
+Lemma answers units relocate V L D c n :
+  links_at files locate units relocate V L i -> entry files locate relocate (ImageViews.active_world V i D) i c ->
   (forall j site, site_name site = n -> ~ defines (files j) site) ->
-  open_imports (LinkedIR.E_link L) (rebind base D) (rt A) (addr A) (env A) (only n) (program A) c.
+  open_imports (LinkedIR.E_link L) (ImageViews.active_world V i D) (rt A) (addr A) (env A) (only n) (program A) c.
 Proof.
   intros Links Start Absent site b xs m p u F thread R [[Row Rest] Offer] k inner Registered.
   unfold only in Row. destruct (term_eqb (site_name site) n) eqn:Name; [|discriminate].
