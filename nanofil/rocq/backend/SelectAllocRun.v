@@ -22,11 +22,28 @@ Local Open Scope Z_scope.
 Section CallerMode.
 Context {allow_locals : bool}.
 
-Theorem alloc_run {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routing a) :
+(** A caller may need to know which address the allocator returned.
+    The caller proves a property of the memory at that address, and
+    the four moves after the call carry it to the next cut. *)
+Theorem alloc_run_with {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routing a) :
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
-  unique_labels (output_lines os) = true -> run_family_by w md os a ge allow_locals mode (result:=result) fam_alloc.
+  unique_labels (output_lines os) = true -> forall x c l pc u,
+  fam_alloc x = true -> site os md x l pc -> cuts os md pc = true -> reaches mode c pc u ->
+  inv_by w md os a ge allow_locals mode c l pc u ->
+  forall post : Memory.mem -> nat -> Prop,
+  (forall ord eb off idx d al n src v t, let p := call_at al (start os x) in
+    let name := allocator (al >=? sixteen) in let size := read_input S64 src u in
+    let base := SelectRuntime.reg64_at t RAX + 16 in
+    action x = Instruction ord eb off (EPlain idx (PInst (FPlain (Let d P (Alloc al) [n])))) ->
+    locate (context x) n = Some src -> reaches mode c p v ->
+    nth_error (output_lines os) p = Some (ins0 "call" [plt name]) ->
+    SelectRuntime.represents_memory w v (lc_mem l) -> SelectRuntime.valid_call w name v ->
+    call_helper rt name v = Some t -> SelectRuntime.reg64_at v RSI = size -> fresh (lc_mem l) (heap_req al size) base ->
+    post (allocated (lc_mem l) (heap_req al size) base) (S (S (S (S (S p)))))) ->
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) (cuts os md)
+    (fun k r j v => post (lc_mem r) j /\ rep os md (inv_by w md os a ge allow_locals mode) k r j v) c false l pc u.
 Proof.
-  intros Honest Valid Built Labels x c l pc u Ok Site Cut Machine Inv.
+  intros Honest Valid Built Labels x c l pc u Ok Site Cut Machine Inv Evidence Done.
   destruct (alloc_shape _ Ok) as (ord & eb & off & idx & d & al & n & src & Act & Align & Input & Dest & Loc).
   apply andb_true_iff in Dest as [Dest Check]. unfold result_ok in Dest. cbn zeta in Dest.
   destruct (slot _ _) as [dest|] eqn:Slot; [|discriminate]. rewrite !andb_true_iff,negb_true_iff in Dest.
@@ -84,7 +101,7 @@ Proof.
     destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Rel & _ & History).
     destruct Roots as (K & ro & arrays & Heap & Exclude & [Live _] & Wait & Scanned & Free). rewrite Lines in Placed.
     set (curr := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
-    set (rel := rep os md (inv_by w md os a ge allow_locals mode)).
+    set (rel := fun k r j v => Evidence (lc_mem r) j /\ rep os md (inv_by w md os a ge allow_locals mode) k r j v).
     set (i := Let d P (Alloc al) [n]).
     pose proof (local_locations ge (layout_of md) [] (fn x) st locals cs (b_label b) lead
       (i :: (trail ++ extra) ++ rest) (b_jump b) m fuel Lead) as PrefixIR.
@@ -117,7 +134,7 @@ Proof.
       unfold Semantics.final. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem lc_frame lc_mem lf_at lf_doomed
         i inst_step op_arg_classes map2_option lf_fn lf_store fr_env]. fold pm. rewrite Eval.
       cbn [op_res op_res_int]. apply Z.ltb_lt in Big. now rewrite Big. }
-    intros t more flags arr base mem' after Size Grant Fit Mapped Frame Growth Trace KeepWords Room Retained Live' Wait' Slots Lock Root. rewrite Interior by lia.
+    intros t more flags arr base mem' after ValidCall Returned Size Grant Fit Mapped Frame Growth Trace KeepWords Room Retained Live' Wait' Slots Lock Root. rewrite Interior by lia.
     destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & rc & Plan' & Ctx' & Body).
     cbn [after SelectCopy.at_inst lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
     rewrite Ctx in Ctx'. injection Ctx' as <-.
@@ -146,7 +163,9 @@ Proof.
     destruct (pair_frame w md os a c entry (fn x) st (after_poll st t) out locals cs (b_label b) ins rest (b_jump b) mem' fuel
       t v more more flags arr dest base _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready Frame Plan Ctx Live' Wait' Lock State M Private (fun _ H => H) (fun _ _ _ _ H => H)
       Keep Root Update (or_intror (conj Heads Words)) Prior) as [Frame' Resident].
-    rewrite End,Cut'. apply as_tree. apply SelectRun.leaf. split; [now apply Site'|]. constructor; try assumption.
+    rewrite End,Cut'. apply as_tree. apply SelectRun.leaf. split.
+    { rewrite <- End. exact (Done _ _ _ _ _ _ _ _ _ t Act Loc Reach Call (history_at _ _ _ _ _ _ _ _ Before) ValidCall Returned Arg Grant). }
+    split; [now apply Site'|]. constructor; try assumption.
     + unfold backed. rewrite M. exact Mapped.
     + apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
     + destruct Resident as (Heap' & Active' & Parents'). exists more,flags,arr. split; [exact Heap'|]. split.
@@ -225,5 +244,17 @@ Proof.
         eapply SelectBank.after_grant; [exact Slice|exact Clear].
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
+Qed.
+
+(** Callers that do not track the returned address can forget it
+    once the machine has saved both words of the pointer. *)
+Corollary alloc_run {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routing a) :
+  SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
+  unique_labels (output_lines os) = true -> run_family_by w md os a ge allow_locals mode (result:=result) fam_alloc.
+Proof.
+  intros Honest Valid Built Labels x c l pc u Ok Site Cut Reach Inv.
+  pose proof (alloc_run_with (result:=result) (OutsideStep:=OutsideStep) w md os a ge mode
+    Honest Valid Built Labels x c l pc u Ok Site Cut Reach Inv (fun _ _ => True) ltac:(intros; exact I)) as Run.
+  eapply settle_by; [|exact Run]. intros last j v _ [_ Rep]. exists last. split; [apply rt_refl|exact Rep].
 Qed.
 End CallerMode.

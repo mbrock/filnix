@@ -73,6 +73,7 @@ Theorem allocate_call_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_c
   reaches mode c pc u -> nth_error (output_lines os) pc = Some (ins0 "call" [plt (allocator aligned)]) ->
   (forall t K' flags arr, let base := reg64_at t RAX + 16 in let mem' := allocated m q base in
     let next := at_inst f (after_poll st t) locals cs b ins j mem' fuel in
+    valid_call w (allocator aligned) u -> call_helper rt (allocator aligned) u = Some t ->
     0 <= size <= max_allocation_size -> fresh m q base -> base + req_extent q <= 2^48 -> backed c t -> active_frame w md os a c s next t ->
     (forall d, K' d -> K d \/ d = new_id m base) ->
     (SelectLocalState.live w md c l u -> local_roots w md c l u K ro ->
@@ -112,7 +113,7 @@ Proof.
     set (base := reg64_at t RAX + 16). set (more := fun x => small x \/ x = new_id m base).
     set (flags := fun x => if oid_eqb x (new_id m base) then false else ro x).
     assert (Nonneg : 0 <= size) by (rewrite <- Arg; apply get_reg_range).
-    apply (Done t more flags (fun x => if oid_eqb x (new_id m base) then 0 else arrays x) (conj Nonneg Size) Grant End Back).
+    apply (Done t more flags (fun x => if oid_eqb x (new_id m base) then 0 else arrays x) ValidCall Call (conj Nonneg Size) Grant End Back).
     + destruct After. constructor; assumption.
     + intros d [Old|Eq]; auto.
     + intros Alive Local. exists small. split; [exact (proj2 (Trace Alive Local))|].
