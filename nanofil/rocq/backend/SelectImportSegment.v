@@ -80,15 +80,15 @@ Definition straight pc lines := placed_at (output_lines os) pc lines /\
 Theorem leave_thunk_by mode parent rc dest pop resume l call exit z initial start u :
   let moves := rfast_result rc Registers (channels_of dest) in
   let last := resume + length (release pop ++ moves) in
-  inv_by w md os a ge mode c initial start u -> SelectRuntime.preserves w (call_memory c) (lc_mem l) ->
-  local_objects (lf_fn (lc_frame l)) = [] -> straight resume (release pop ++ moves) ->
+  inv_by w md os a ge mode c initial start u -> SelectBank.spare w c (lf_locals (lc_frame l)) (lc_mem l) ->
+  straight resume (release pop ++ moves) ->
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
   straight exit epilogue ->
   fragment result a c ge lo (fun ret at_ret t => ret = Some (Resume resume) /\ at_ret = l /\
     back_at (result:=result) w md os a ge c parent rc dest pop resume l call t) epilogue exit l z ->
   run mode (cut exit) l exit z.
 Proof.
-  intros moves last [Ready Outside Origin _ _ _ _ _ Program] Reserve Objects [Tail Quiet] [Cut Start] Site [End Clear] Ret.
+  intros moves last [Ready Outside Origin _ _ _ _ _ Program] Reserve [Tail Quiet] [Cut Start] Site [End Clear] Ret.
   destruct (placed_split _ _ _ _ Tail) as [Pop Moves].
   rewrite length_app in Quiet. unfold last in Cut,Start,Site. rewrite length_app in Cut,Start,Site.
   assert (Local : stays_on mode epilogue).
@@ -109,17 +109,17 @@ Proof.
     destruct moves as [|line tail]; [inversion Pos|].
     refine (segment_local mode c ge lo cut (routed mode) _ (resume + (length (release pop) + length (line::tail))) next
       _ (line::tail) _ next t' ltac:(intros x H; apply Here; apply in_or_app; now right) (rt_refl _ _ _) Moves ltac:(lia) ltac:(intros; apply Quiet; lia) Read).
-    intros dst mid t'' j _ (-> & -> & Backed & State & Roots) To. cbn [SelectFragment.destination] in To. subst j.
-    split; [exact Cut|]. split; [apply Site|]. constructor; try assumption. apply running; eauto. intro Has. exact (False_rect _ (Has Objects)).
-    exact (SelectBank.resume _ _ _ _ (SelectBank.chain _ _ _ _ Reserve Kept)). }
+    intros dst mid t'' j _ (-> & -> & Backed & State & Roots & Live) To. cbn [SelectFragment.destination] in To. subst j.
+    split; [exact Cut|]. split; [apply Site|]. constructor; try assumption. apply running; eauto.
+    exact (Kept Reserve). }
   destruct (release pop); [exact Done|exists l; split; [apply rt_refl|exact Done]].
 Qed.
 
 Theorem leave_thunk parent rc dest pop resume l call exit z initial start u :
   let moves := rfast_result rc Registers (channels_of dest) in
   let last := resume + length (release pop ++ moves) in
-  inv w md os a ge c initial start u -> SelectRuntime.preserves w (call_memory c) (lc_mem l) ->
-  local_objects (lf_fn (lc_frame l)) = [] -> straight resume (release pop ++ moves) ->
+  inv w md os a ge c initial start u -> SelectBank.spare w c (lf_locals (lc_frame l)) (lc_mem l) ->
+  straight resume (release pop ++ moves) ->
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
   straight exit epilogue ->
   fragment result a c ge lo (fun ret at_ret t => ret = Some (Resume resume) /\ at_ret = l /\
@@ -130,15 +130,15 @@ Proof. exact (leave_thunk_by (FileRun a hs) parent rc dest pop resume l call exi
 Theorem import_return_by mode parent rc dest pop resume l call out exit pc v initial start u :
   let moves := rfast_result rc Registers (channels_of dest) in
   let last := resume + length (release pop ++ moves) in
-  stays mode fast_line v -> inv_by w md os a ge mode c initial start u -> SelectRuntime.preserves w (call_memory c) (lc_mem l) ->
-  local_objects (lf_fn (lc_frame l)) = [] -> straight resume (release pop ++ moves) ->
+  stays mode fast_line v -> inv_by w md os a ge mode c initial start u -> SelectBank.spare w c (lf_locals (lc_frame l)) (lc_mem l) ->
+  straight resume (release pop ++ moves) ->
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
   straight exit epilogue -> label_pc (output_lines os) out = Some exit ->
   straight pc [fast_line;ins0 "jmp" [sym out]] ->
   fragment result a c ge lo (after_import (result:=result) w md os a ge c parent rc dest pop resume l call out exit pc) [fast_line] pc l v ->
   run mode (cut pc) l pc v.
 Proof.
-  intros moves last Local Inv Reserve Objects Tail Cut Site End Label [Pair No] [Safe Step].
+  intros moves last Local Inv Reserve Tail Cut Site End Label [Pair No] [Safe Step].
   destruct (placed_split _ pc [fast_line] [ins0 "jmp" [sym out]] Pair) as [Fast Jump].
   rewrite Nat.add_1_r in Jump. rewrite No by (cbn; lia).
   specialize (Fast 0 _ eq_refl). rewrite Nat.add_0_r in Fast.
@@ -151,14 +151,14 @@ Proof.
     ltac:(intros line [<-|[]] u'; apply ordinary_here; discriminate) (rt_refl _ _ _) Jump ltac:(cbn; lia) ltac:(intros; lia) More).
   intros dst mid z j _ (-> & -> & Ret) At. change (label_pc (output_lines os) out = Some j) in At.
   rewrite Label in At. injection At as <-.
-  exact (leave_thunk_by mode parent rc dest pop resume l call exit z initial start u Inv Reserve Objects Tail Cut Site End Ret).
+  exact (leave_thunk_by mode parent rc dest pop resume l call exit z initial start u Inv Reserve Tail Cut Site End Ret).
 Qed.
 
 Theorem import_return parent rc dest pop resume l call out exit pc v initial start u :
   let moves := rfast_result rc Registers (channels_of dest) in
   let last := resume + length (release pop ++ moves) in
-  inv w md os a ge c initial start u -> SelectRuntime.preserves w (call_memory c) (lc_mem l) ->
-  local_objects (lf_fn (lc_frame l)) = [] -> straight resume (release pop ++ moves) ->
+  inv w md os a ge c initial start u -> SelectBank.spare w c (lf_locals (lc_frame l)) (lc_mem l) ->
+  straight resume (release pop ++ moves) ->
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
   straight exit epilogue -> label_pc (output_lines os) out = Some exit ->
   straight pc [fast_line;ins0 "jmp" [sym out]] ->

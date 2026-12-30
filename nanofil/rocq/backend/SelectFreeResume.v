@@ -32,7 +32,9 @@ Proof.
   pose proof (continued _ _ _ _ _ _ t m Site Free) as Step. fold lf st next in Step.
   pose proof (located_core LinkedIR.E_boundary _ _ _ _ Step) as Open.
   split; [reflexivity|]. split; [reflexivity|]. exists m. split.
-  { exact (SelectBank.freeing _ _ _ (free_res_lifetime _ _ _ _ Free)). }
+  { intro Spare. rewrite (proj1 (proj2 Control) Objects) in Spare.
+    exact (SelectBank.resume _ _ _ _ (SelectBank.chain _ _ _ _ (SelectBank.refund w c [] _ _ Spare eq_refl)
+      (SelectBank.freeing _ _ _ (free_res_lifetime _ _ _ _ Free)))). }
   exists st. split; [now apply located_core|]. split.
   { destruct Reach as (fuel & init & first & Neg & Start & Path). exists fuel,init,first. split; [exact Neg|].
     split; [exact Start|eapply rt_trans; [exact Path|now apply rt_step]]. }
@@ -47,7 +49,7 @@ Proof.
   change (allocated_context (Abi.module_symbols md) f pl = Some r) in B. rewrite Ctx in B. injection B as <-.
   pose proof (import_cut _ _ _ _ _ _ site st m Program Ready Reach (direct_at _ _ At)) as Cut.
   assert (Roots : resident w md c next t).
-  { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] 0 _ Objects Plan Ctx Framed
+  { refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] 0 _ (empty_locals _ _ _ next _ _ _ Objects) Plan Ctx Framed
       (body_frame _ _ _ _ _ Body) Chain Size Saved Heap Slots Lock _ (at_cut _ _ _ _ _ _ _ Cut)).
     - intros n Need Class Other. apply (proj2 (carry_pointer w md ge c l next V Normal Reads Env Ready Reach Step eq_refl) n Need Class).
       unfold call_at in At. rewrite At,Void. easy.
@@ -58,5 +60,5 @@ Proof.
   intros dst last v (-> & -> & Active & Bytes & Map & BP). split; [reflexivity|]. split; [reflexivity|].
   split; [unfold backed; rewrite Map; exact Back|]. split.
   - eapply keep_frame_local; [exact Ready|exact State|exact Active|reflexivity|exact Map|reflexivity|intros x Away; now rewrite Bytes].
-  - eapply register_roots; [exact Ready|exact Roots|intros; discriminate|exact Bytes|exact Map|exact BP].
+  - split; [|intro H; contradiction]. eapply register_roots; [exact Ready|exact Roots|intros; discriminate|exact Bytes|exact Map|exact BP].
 Qed.

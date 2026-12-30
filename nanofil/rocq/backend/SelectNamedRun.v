@@ -91,9 +91,9 @@ Proof.
   { unfold import_room,stack_slack. apply Z.leb_le. fold outgoing alloc. lia. }
   destruct (spans_spec os md a name sig args rc d g need ws res Object Result Spans)
     as (entry_pc & send & Label & [Prefix Clear] & Send & [Transfer Quiet] & Last & Finish).
-  refine (transmit_segment w md os a ge hs c Local parent u pc f st label lead tail j cs m fuel pl rc (General d) name (SelectOutsideForm.target name sig) args xs raw entry_pc
+  refine (transmit_segment w md os a ge hs c Local parent u pc f st [] label lead tail j cs m fuel pl rc (General d) name (SelectOutsideForm.target name sig) args xs raw entry_pc
     Honest Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Mixed Label Len Here Inside (proj1 Window) _).
-  intros ls entry K ro arrays links Route Reach Replay SizePC Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Active Packet Old New Slots Scan Lock Child Parents Linked All.
+  intros ls entry K ro arrays links Route Reach Replay SizePC Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes _ _ Active Packet Old New Slots Scan Lock Child Parents Linked All.
   fold outgoing in SP. fold base in Range.
   pose proof (save_resume md os a (proj1 Program) outgoing f st label tail j cs pl rc entry (General d) resume Member Plan Ctx Objects Home
     Resume Window Next Address ltac:(unfold stack_slack; lia) (eq_trans SP Base)) as Continue.

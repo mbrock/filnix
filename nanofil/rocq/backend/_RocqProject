@@ -1820,8 +1820,13 @@ SelectPromotedFrame.v
 SelectPromotedRun.v
 SelectLibrarySpan.v
 SelectLibraryMachine.v
+SelectLibraryRoom.v
+SelectLibraryLocals.v
+SelectLibrarySite.v
 SelectLibraryFrame.v
 SelectLibraryRun.v
+SelectLibraryCell.v
+SelectLibraryWitness.v
 SelectLibraryExample.v
 SelectLibraryChecks.v
 SelectScopedExample.v

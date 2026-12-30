@@ -22,7 +22,7 @@ Theorem protect w md os {rt} (a : addresses rt (output_lines os)) ge c l site b 
   let loan := if fast then lent inner else reserved entry in
   let D := snapshot md cs nodes c inner (registered_frame w) loan K in
   program_ok md ge -> ready w md c -> honest w rt -> open_reached LinkedIR.E_boundary md ge c l ->
-  invocation_at l site -> active_frame w md os a c s l u -> In (IFunc f) md ->
+  invocation_at l site -> active_frame w md os a c s l u -> lf_locals (lc_frame l) = [] -> In (IFunc f) md ->
   SelectSuspended.call_suffix (resume_frame_at site (lc_frame l) (lf_store (lc_frame l))) ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> depth rc mod 16 = 0 -> chain md base (lc_callers l) s u ls ->
@@ -43,8 +43,10 @@ Theorem protect w md os {rt} (a : addresses rt (output_lines os)) ge c l site b 
   SelectMap.outer_mapped base entry /\ Forall2 (waiting w md K m ro entry) cs nodes /\
   active_demands w md c l u (SelectCrossMap.live w K entry m) ro.
 Proof.
-  intros base f m entry inner cs nodes F pop loan D Program Ready Honest Reach Site State Member Suffix Plan Ctx Framed Depth
+  intros base f m entry inner cs nodes F pop loan D Program Ready Honest Reach Site State Empty Member Suffix Plan Ctx Framed Depth
     Chain Count Heap Active Older Back Slots Free Room Even Map SP Thread Bytes BP Regs.
+  pose proof (empty_waiting _ _ _ _ _ _ _ _ _ site State Empty) as NoneSaved.
+  pose proof (empty_arrays w md K m ro entry cs nodes NoneSaved) as Aux.
   pose proof Program as (Valid & Plain & Reads & Env).
   destruct (here _ _ _ _ _ _ _ _ State) as (p & z & P0 & A & Body).
   change (Abi.lower_function (Abi.module_symbols md) f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
@@ -80,6 +82,7 @@ Proof.
   assert (Eq : tls entry = tls base) by (unfold entry; now rewrite pushed_tls,Thread).
   destruct (thunk_roots w md rt c l entry entry cs nodes K ro arrays Valid Plain Reads Ready Honest Child Parents Linked
     Back' New Scan Lock All ltac:(fold base; lia) Eq eq_refl ltac:(auto)) as (_ & Top & _ & _ & _ & _ & _ & Trace & Shape).
+  specialize (Trace Aux).
   assert (Borrow : forall x, loan x -> x < stack u \/ tls base <= x < tls base+24 \/ cc base x).
   { intros x L. unfold loan in L. unfold pop in SP. destruct fast.
     - destruct L as [L|L]; [left|right; unfold cc; now rewrite <- Eq].
@@ -115,16 +118,17 @@ Proof.
   { destruct Saved as (_ & _ & _ & _ & _ & Parent & Head & _). transitivity (top_link entry entry); [exact Top|].
     unfold top_link. unfold ghost at 2. rewrite pushed_tls,Ztls,Parent. exact (eq_trans Head (eq_sym Gtop)). }
   destruct (register_call w md c inner l cs ghost (frame_link rc s) ls K ro arrays loan Ready New Ghost Ghead All
-    Trace ltac:(change (limit base - stack_slack <= stack entry <= stack ghost); lia) Eq
+    eq_refl (empty_rows _ _ _ _ _ _ _ NoneSaved) Trace ltac:(change (limit base - stack_slack <= stack entry <= stack ghost); lia) Eq
     ltac:(intros x L; destruct (Borrow x L); [left; lia|right; now right]) ltac:(intros x X; fold base in X; apply Away; lia))
     as ([thread Confined] & Number & Caches & Hide & Alive).
   assert (Current : typed (saved F) w K m ro entry)
-    by (intros x cap Slot; exact (proj2 (projected_words _ _ _ _ _ _ _ _ _ _ Child All x cap Slot))).
+    by (intros x cap [Slot|Slot]; [exact (proj2 (projected_words _ _ _ _ _ _ _ _ _ _ Child All x cap Slot))|
+      exact (projected_aux _ _ _ _ _ _ _ _ Aux x cap Slot)]).
   assert (Separate : separated (saved F) K m arrays entry).
   { intros x X p obj Live Found. change (stack entry+8 <= x < stack base+8) in X.
     assert (Span : reserved base x) by (left; lia).
-    destruct (protected_at _ _ _ _ _ _ _ _ New x (protect_reserved _ _ _ _ _ _ _ Span) p obj Live Found) as [H Aux].
-    split; [lia|exact Aux]. }
+    destruct (protected_at _ _ _ _ _ _ _ _ New x (protect_reserved _ _ _ _ _ _ _ Span) p obj Live Found) as [H Other].
+    split; [lia|exact Other]. }
   split; [exact Saved|]. split; [exact Child|]. split; [lia|]. split.
   { replace (stack entry) with (stack u-pop-8) by lia. now rewrite Zminus_mod,(Zminus_mod (stack u) pop),Align,Even. }
   split; [exact Low|]. split; [exact Back'|]. split; [exact New|]. split; [exact Lock|].

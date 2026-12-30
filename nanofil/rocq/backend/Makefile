@@ -350,6 +350,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectPromotionRoots SelectPromotionStart SelectThunkChain SelectSnapshotFrame SelectSnapshotLive SelectSnapshotLines SelectSnapshotSeed SelectSnapshotEnter \
   SelectNamedEntry SelectNamedFrame SelectNamedBody SelectNamedSpan SelectLibrary SelectNamedTarget SelectNamedRun \
   SelectPromotedFrame SelectPromotedRun \
+  SelectLibraryRoom SelectLibraryLocals SelectLibrarySite SelectLibraryCell SelectLibraryWitness \
   SelectLibrarySpan SelectLibraryMachine SelectLibraryFrame SelectLibraryRun SelectLibraryExample SelectLibraryChecks SelectScopedExample \
   SelectFreeIndirect SelectFreeLocated SelectFreeDelivery SelectFreeFast SelectFreeLink \
   VariadicDiagnostic SelectCursorForm SelectCursorMoves SelectCursorRead \

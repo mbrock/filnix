@@ -135,7 +135,7 @@ Proof.
       - intros y Away. unfold v. cbn [set_bytes bytes]. rewrite Bytes. exact (private_slot _ _ _ _ z Good Before y Away). }
     apply (Exit out v PathD New); [unfold backed,v; cbn [mapped set_bytes]; now rewrite Pages|].
     assert (Control' : frame_ready last) by (destruct Control as (_ & Ls & Neg & _); split; [reflexivity|split; [exact Ls|split; [exact Neg|intros; discriminate]]]).
-    eapply scalar_roots with (z:=z); [exact Objects|exact Ready|exact Control'|exact Empty|exact Roots|exact Plan|exact Ctx|exact New|exact Before|exact Good| |
+    eapply empty_scalar_roots with (z:=z); [exact Objects|exact Ready|exact Control'|exact Empty|exact Roots|exact Plan|exact Ctx|exact New|exact Before|exact Good| |
       reflexivity|exact Pages|reflexivity| |exact (SelectRuntime.linked_origins _ _ Honest)|exact (conj Valid (conj Plain (conj Reads Env)))|exact At|now exists d].
     + intro cap. change (out (HSlot e) <> CCap cap). rewrite Cell. destruct Kind as [->|[->| ->]]; discriminate.
     + unfold v. cbn [set_bytes bytes]. now rewrite Bytes.

@@ -145,7 +145,7 @@ Proof.
     as (u & Last & Done & _ & Map2 & Local2 & Kept2).
   exists mid,u. split; [exact First|]. split; [exact Second|]. split; [exact Last|].
   split; [unfold backed; rewrite Map2,Map1; exact Back|]. split; [now exists s|].
-  refine (numeric_roots w md os a ge c next v s pl rc t u Objects Ready Control Empty Roots Plan Ctx Done (Frame _ _ State)
+  refine (empty_numeric_roots w md os a ge c next v s pl rc t u Objects Ready Control Empty Roots Plan Ctx Done (Frame _ _ State)
     _ Bytes _ BP Origins Program Member _).
   - intros i Away. assert (Top : top_link s mid = top_link s t) by
       (rewrite (frame_top _ _ _ (Frame _ _ Active)),(frame_top _ _ _ (Frame _ _ State)); reflexivity).

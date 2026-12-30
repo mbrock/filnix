@@ -117,7 +117,7 @@ Proof.
         refine (spill pm caller parent _ _ out e (get_reg S64 RAX (extracted p g t)) Body' Other _
           (slot_range _ _ _ _ Good) (slot_align _ _ _ _ Good) (slot_clear _ _ _ _ Good)).
         rewrite Cell,wrap_small by apply get_reg_range. now rewrite extracted_word. }
-      split; [now exists parent|]. eapply scalar_roots with (z:=get_reg S64 RAX (extracted p g t));
+      split; [now exists parent|]. eapply empty_scalar_roots with (z:=get_reg S64 RAX (extracted p g t));
         [exact Objects|exact Ready|exact Control|exact Empty|exact Roots|exact Plan|exact Ctx|exact Current|exact Frame|exact Good| |exact Bytes|exact Map|exact BP|reflexivity|exact Origins|exact Program|exact Member|now exists d].
       change (forall cap, out (HSlot e) <> CCap cap). rewrite Cell. discriminate.
 Qed.

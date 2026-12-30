@@ -136,8 +136,8 @@ Proof.
       (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Start
       (SelectTyped.typed_call w md Valid ge call fuel init first Env Ready Neg Start) here Path). }
   destruct (proj2 (SelectScope.whole family md) (conj Plain (conj Reads All))) as (_ & _ & Closed & Checks).
-  destruct (simulation_for w md os a ge hs false Built Unique Typed Valid table _ (SelectRuntime.ready w) (FileCall.result (SelectRuntime.function_lower w))
-    ltac:(discriminate) Closed Checks (unrestricted md ge (SelectRuntime.ready w md)) (fun _ _ _ _ _ H => proj1 H) Plain Reads Env Honest
+  destruct (simulation_for w md os a ge hs false false Built Unique Typed Valid table _ (SelectRuntime.ready w) (FileCall.result (SelectRuntime.function_lower w))
+    ltac:(discriminate) ltac:(discriminate) Closed Checks (unrestricted md ge (SelectRuntime.ready w md)) (fun _ _ _ _ _ H => proj1 H) Plain Reads Env Honest
     (fun origin ready => conj ready (conj eq_refl (SelectLibrary.open_closed _ _ _ _ _ _ _ _ origin Link)))) as [Seed Run].
   set (rel := fun call here j v => rep os md (tracking OutsideStep md ge (SelectRuntime.ready w md) (settled w md os a ge)) call here j v /\ amd64_reaches a call j v).
   assert (Step : forall call here j v, cuts os md j = true -> rel call here j v ->

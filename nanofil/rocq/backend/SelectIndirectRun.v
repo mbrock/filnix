@@ -89,7 +89,7 @@ Proof.
   assert (Even : pop mod 16 = 0).
   { unfold pop. destruct fast; [exact (proj1 (proj2 (proj2 (SelectMixedWire.wire_layout _))))|reflexivity]. }
   destruct (protect w md os a ge c l call b pl rc parent u ls K ro arrays v k symbol ys fast Program Ready Honest Reach
-    (SelectFreeLocated.invocation _ _ _ _ Site) State Member Suffix Plan Ctx Framed Depth Chain Count Heap Active Older Back Slots Lock
+    (SelectFreeLocated.invocation _ _ _ _ Site) State (proj1 (proj2 Control) Objects) Member Suffix Plan Ctx Framed Depth Chain Count Heap Active Older Back Slots Lock
     ltac:(fold entry inner; rewrite Amount; exact Room) ltac:(fold entry inner; rewrite Amount; exact Even)
     Map ltac:(fold entry inner; rewrite Amount; exact SP) Thread Bytes BP Regs)
     as (Saved & Child & Pos & Align & Low & Back' & Prior & Free & Context & [thread Reg]

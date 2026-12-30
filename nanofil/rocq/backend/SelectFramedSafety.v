@@ -59,7 +59,7 @@ Qed.
     The callee can use the argument area, so we exclude that loan from
     the bytes it must preserve. *)
 Definition suspend md cs ls parent c D K :=
-  let fresh := projection md cs ls (call_machine parent) (call_machine c) in
+  let fresh := local_projection md cs ls (call_memory c) (call_machine parent) (call_machine c) in
   capture (fun x => private D x \/ (private fresh x /\ ~ lent c x))
     (fun x cap => roots D x cap \/ roots fresh x cap)
     (fun b => hidden D b \/ hidden fresh b) c K.

@@ -115,7 +115,7 @@ Proof.
     change (Abi.lower_function (Abi.module_symbols md) f = Some q) in Q. rewrite Plan in Q. injection Q as <-.
     change (allocated_context (Abi.module_symbols md) f pl = Some r) in R. rewrite Ctx in R. injection R as <-.
     refine (recover_roots w md c l site st m t entry parent pl rc ls K ro arrays [] 0 (fun n A B C => proj2 (Keep n A B C))
-      Objects Plan Ctx Framed (body_frame _ _ _ _ _ Current) Older Size _ After Slots (eq_trans Unlocked Lock) _ (at_cut _ _ _ _ _ _ _ Cut)).
+      (empty_locals _ _ _ (resume_at l site m st) _ _ _ Objects) Plan Ctx Framed (body_frame _ _ _ _ _ Current) Older Size _ After Slots (eq_trans Unlocked Lock) _ (at_cut _ _ _ _ _ _ _ Cut)).
     + intros x cap Slot. destruct (projected_words _ _ _ _ _ _ _ _ _ _ Child All x cap Slot) as [X Root].
       replace (word_at t x) with (word_at entry x).
       * refine (lower_after _ _ _ _ _ entry t _ _ p Free _ Root). intros y Y.

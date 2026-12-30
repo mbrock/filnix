@@ -70,13 +70,13 @@ Proof.
       (SelectTyped.typed_call w md Valid ge d fuel init first Env Ok Neg Start) here Reach). }
   apply andb_true_iff in Pass as [Ok Guard].
   (* This is the invocation decoder from SelectFamilies.thunk_run. *)
-  unfold fast_library in Guard. unfold fam_outside,thunk_family,thunk_for in Ok. destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
+  unfold fast_library in Guard. unfold fam_outside,thunk_family,thunk_for,thunk_with in Ok. destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
   destruct (decode_named (unmark op)) as [[[[idx d] [|name tag]] args]|] eqn:Dec; try discriminate.
   destruct tag as [sig|r k]; [|discriminate].
   apply named_spec in Dec. destruct (unmark_spec op (context x) (eb_label eb)) as [Lines Count].
   rewrite Dec in Lines,Count.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. destruct (local_objects _) eqn:Objects; [|discriminate].
-  rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[[Kind Linked] Depth] Dest] Input] Source] Room] Check].
+  apply andb_true_iff in Ok as [_ Ok]. rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[[Kind Linked] Depth] Dest] Input] Source] Room] Check].
   set (rc := context x) in *. set (res := binding_of rc d) in *.
   set (target := SelectOutsideForm.target name sig) in *.
   set (invoke := SelectCall.direct_lines rc false (Abi.fast_args args) target).
@@ -105,7 +105,7 @@ Proof.
   set (call := Call res (Global name) args) in *.
   pose proof (local_locations ge lo [] (fn x) st [] cs (b_label b) lead (call::rest) (b_jump b) m fuel Skip) as Loc.
   destruct (carry_path _ _ _ _ _ _ _ Valid Plain Reads Env Ready Path Loc) as [AtCall _].
-  destruct (packet_at_call w md os a ge Typed x c s st cs b lead call rest m fuel u args true X Ready State AtCall Input (incl_refl _)
+  destruct (packet_at_call w md os a ge Typed x c s st [] cs b lead call rest m fuel u args true X Ready State AtCall Input (incl_refl _)
     ltac:(intros K ro Active; exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Loc Active)))))
     as (xs & zs & Given).
   assert (InBlock : In b (fn_blocks (fn x))) by now apply nth_error_In in B.
@@ -157,17 +157,19 @@ Proof.
   assert (LocalFast : forall v, SelectRuntime.word_at v (get_reg S64 RSI v) = dst -> stays mode SelectImport.fast_line v).
   { intros v Word. unfold stays. rewrite Policy. exact (fast_here files locate i relocate v dst Word OutOfImage). }
   refine (transmit_segment_by w md os a ge c mode (SelectFileExit.local_result effect w ge)
-    s u (start os x) (fn x) st (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name target args xs zs entry
+    s u (start os x) (fn x) st [] (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name target args xs zs entry
     LocalCall Honest Machine Inv State Neg Skip Member Older Plan Ctx Linked Depth Room Given Target Len Here _ _ _).
   { intros; apply Quiet; lia. }
   { now rewrite Len. }
-  intros ls child K ro arrays links _ Reach History Bound Address NZ Sep State' Saved SP Base Range Aligned Map Bytes Active Packet Heap' New Slots Scan Lock Child Parents Connected All.
+  intros ls child K ro arrays links _ Reach History Bound Address NZ Sep State' Saved SP Base Range Aligned Map Bytes Live Homes Active Packet Heap' New Slots Scan Lock Child Parents Connected All.
   refine (thunk_segment_by w md os a ge (only files i name) c mode
     (mkLConfig (mkLFrame (fn x) st [] None (Exec (b_label b) (call::rest) (b_jump b))) cs m fuel)
     (mkCallSite (b_label b) res name args rest (b_jump b)) sig dst entry exit
     (SelectCall.continuation false (start os x + List.length (SelectMixedCaller.setup rc (Abi.fast_args args)))%nat) (lowered x) rc d s u ls child xs zs K ro arrays _ _
-    Honest _ Imports Free LocalSetup LocalFast Inv (SelectBank.refund w c [] m m Bank eq_refl)
-    Reach History _ Objects eq_refl Route Sig Object NoGetter Setup Fast Out End _ _ _
+    Honest _ Imports Free LocalSetup LocalFast Inv Bank
+    Reach History _ Live Homes ltac:(intros [Has|[row Found]]; exfalso;
+      [exact (Has Objects)|exact (SelectProjection.empty_callers _ _ _ _ _ _ _ _ _ (SelectInv.continuation _ _ _ _ _ _ _ _ State) row Found)])
+    eq_refl Route Sig Object NoGetter Setup Fast Out End _ _ _
     Bound Address Plan Ctx Linked NZ Home eq_refl State' Saved (eq_trans SP Base) _ Aligned Room _ _ eq_refl Active _ Packet Heap' New Scan Lock Child Parents Connected All).
   - intros b' R. change (only files i name name = Some b') in R. unfold only in R. rewrite term_eqb_refl in R.
     destruct (Lookup name b' R) as (Ext & Find & Global & _ & NotFree & Named & Reporter & CheckKey & Dispatch).
@@ -196,7 +198,7 @@ Lemma supply_scope (Services : FunctionImage.services_at files locate V i) s :
     let task := row (OutsideStep:=effect) w md os a ge mode (fun d => d = c) in
     channel_on (OutsideStep:=effect) w md os a ge mode (fun d => d = c) s /\
     task (fun x => fam_outside md x && negb (fast_library files locate i w x)) /\
-    (task (fam_outside md) -> Forall task (present_for md false s))) ->
+    (task (fam_outside md) -> Forall task (present_for md false false s))) ->
   ImageSelection.supplied effect w md ge rt c (SelectCrossEdge.addr A)
     (ImageSelection.mode files locate units relocate V L i D Linker Services).
 Proof.

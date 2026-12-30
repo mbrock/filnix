@@ -29,7 +29,7 @@ Qed.
 
 Definition import_context md c l site b k child links K ro arrays :=
   let base := call_machine c in
-  Context base (lent c) k links (projection md (waiting_calls l site) links base child) K ro arrays (args_of (callee b)).
+  Context base (lent c) k links (local_projection md (waiting_calls l site) links (lc_mem l) base child) K ro arrays (args_of (callee b)).
 
 Theorem admit_import w md {rt code} (a : addresses rt code) ge table c l site b pc u entry links K ro arrays
     rc parent before xs zs :
@@ -49,12 +49,13 @@ Theorem admit_import w md {rt code} (a : addresses rt code) ge table c l site b 
   retained_on w md c l child K ro arrays -> lock_state w (bytes child) (tls base) = released ->
   chain md base (waiting_calls l site) entry child links -> top_link base child = top_link entry entry ->
   Forall2 (waiting w md K m ro child) (waiting_calls l site) links ->
+  waiting_arrays w md K m ro child (waiting_calls l site) links ->
   callers_linked w base child child -> registered w child links (saved F) ->
   SelectFramedSafety.context_slots w base K m child (stack child+8) ->
   SelectCrossMap.provenance w md c F inner -> offered w rt a ge table md c site b xs m pc u F.
 Proof.
   intros base k m inner child F lf pm Program Ready Reach Replay Resolved Here Jump Given Packet Fits Depth Low Align Back
-    Limit TLS Heap Lock Chain Top All Linked Trace Scan Origin.
+    Limit TLS Heap Lock Chain Top All Aux Linked Trace Scan Origin.
   pose proof Resolved as (_ & _ & _ & _ & _ & _ & Fixed & _ & Params & _).
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as Hi.
   assert (Range : (S pc < length code)%nat) by (apply nth_error_Some; destruct Jump as [out ->]; discriminate).
@@ -70,12 +71,13 @@ Proof.
   split; [exact Limit|]. split; [exact TLS|]. split; [change (stack child <= stack base); lia|].
   split; [exact (project_heap _ _ _ _ _ _ _ _ Heap)|]. split; [rewrite <- TLS in Lock; exact Lock|]. split.
   { pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix. rewrite <- Top in Prefix. exact Prefix. }
-  split; [intros x cap Slot; exact (proj2 (projected_words _ _ _ _ _ _ _ _ _ _ Chain All x cap Slot))|].
+  split; [intros x cap [Slot|Slot]; [exact (proj2 (projected_words _ _ _ _ _ _ _ _ _ _ Chain All x cap Slot))|
+    exact (projected_aux _ _ _ _ _ _ _ _ Aux x cap Slot)]|].
   split.
   { intros x Private p obj Keep Found. change (stack child + 8 <= x < stack base + 8) in Private.
     assert (Space : reserved base x) by (left; lia).
     destruct (protected_at _ _ _ _ _ _ _ _ Heap x (protect_reserved _ _ _ _ _ _ _ Space) p obj Keep Found)
-      as [Away Aux]. split; [lia|exact Aux]. }
+      as [Away Separate]. split; [lia|exact Separate]. }
   split; [exact (open_bytes _ _ _ _ _ Program Ready Reach)|]. split; [exact (proj1 Replay)|].
   split; [exact (proj1 (proj2 Replay))|]. split; [exact (SelectMixed.sent _ _ _ _ _ _ _ _ _ Given Params)|].
   set (env := Amd64AuditWorld.World child m ro (fun _ => CNone)).

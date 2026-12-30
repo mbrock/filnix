@@ -105,7 +105,7 @@ Proof.
       destruct Frame as (BP0 & At & _). now rewrite At,BP0. }
   split; [exact Back|].
   split; [eapply chain_above; [exact Tail|intros; apply Bytes; lia]|].
-  exists K',ro',arrays'. split; [intros x cap Slot; exact (Typed x cap (or_intror Slot))|].
+  exists K',ro',arrays'. split; [intros x cap Slot; exact (Typed x cap (or_intror (or_introl Slot)))|].
   split; [|exact (conj Scan (conj Lock (conj Reserve Words)))].
   exists (mkLConfig lf (lc_callers l) m (lc_fuel l)). split; [reflexivity|].
   destruct Heap as [Hist Locks Caches Storage Data Apart Shadows Info].

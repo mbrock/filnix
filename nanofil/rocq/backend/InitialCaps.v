@@ -4,9 +4,9 @@
     caller's local object as soon as the caller allocates it. We require
     each such identity to have a region before execution starts.
 
-    We propose [initially] as an opt-in premise for one future case:
-    a caller that keeps local objects across a library call. No existing
-    compiler correctness theorem assumes it. *)
+    A caller can then keep a pointer in a local cell while a library
+    function runs. Only the theorems that cover these calls require
+    this extra condition at entry. *)
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Runtime Semantics Identity ExternalCalls.
 From Backend Require Import SelectTerms OpenIR SelectLocalFrame SelectRuntime.

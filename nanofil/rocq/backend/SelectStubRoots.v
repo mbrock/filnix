@@ -21,7 +21,8 @@ Theorem thunk_roots w md rt c l entry child cs ls K ro arrays :
   chain md base cs entry child ls /\ top_link base child = top_link entry entry /\
   callers_linked w base child child /\ backed c child /\ retained_on w md c l child K ro arrays /\
   lock_state w (bytes child) (tls base) = released /\ Forall2 (waiting w md K (lc_mem l) ro child) cs ls /\
-  registered w child ls (projection md cs ls base child) /\
+  (waiting_arrays w md K (lc_mem l) ro child cs ls ->
+   registered w child ls (local_projection md cs ls (lc_mem l) base child)) /\
   SelectFramedSafety.context_slots w base K (lc_mem l) child (stack child+8).
 Proof.
   intros base low Valid Plain Reads Ready Honest Chain Saved Linked Back Heap (Pages & Words & Aux) Free Roots Range Thread Map Same.
@@ -47,8 +48,10 @@ Proof.
     ltac:(intros; apply Same; lia)) as All.
   refine (conj New (conj Head (conj Linked' (conj Map' (conj Heap' (conj _ (conj All _))))))).
   - exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ (history_at _ _ _ _ _ _ _ _ Heap) Change)) Free).
-  - split; [exact (projected_trace w md rt c l cs entry child ls K ro arrays Valid Plain Reads Ready Honest Map'
-      New (proj2 Range) Eq Callers (proj1 Range) Heap' All)|].
+  - enough (Shape : SelectFramedSafety.context_slots w base K (lc_mem l) child (stack child+8)).
+    { split; [|exact Shape]. refine (projected_trace w md rt c l cs entry child ls K ro arrays Valid Plain Reads Ready Honest Map'
+        New (proj2 Range) Eq Callers (proj1 Range) Heap' _ All).
+      change (top child) with (top_link child child). unfold top_link. rewrite Thread. exact (proj1 (proj2 (proj2 Shape))). }
     assert (Floor : limit base - stack_slack <= stack entry+8) by (unfold low in Range; lia).
     unfold SelectFramedSafety.context_slots. rewrite Head. split.
     + pose proof (SelectMapActive.caller_shape _ _ _ _ _ _ _ _ Valid Ready (linked_origins _ _ Honest) Map'
@@ -69,7 +72,7 @@ Qed.
     We follow the new links down to the old head and read each old
     slot at its original address. *)
 Definition snapshot md cs ls parent c D (loan : Z -> Prop) K :=
-  let fresh := projection md cs ls (call_machine parent) (call_machine c) in
+  let fresh := local_projection md cs ls (call_memory c) (call_machine parent) (call_machine c) in
   capture (fun x => private D x \/ (private fresh x /\ ~ loan x))
     (fun x cap => SelectRuntime.roots D x cap \/ SelectRuntime.roots fresh x cap)
     (fun b => hidden D b \/ hidden fresh b) c K.
@@ -78,8 +81,8 @@ Lemma suspend_numbered md cs ls parent c D w K m ro arrays chain_tail (loan : Z 
   let s := call_machine parent in let v := call_machine c in
   ready w md parent -> numbered_roots D w s -> holds D w parent m v K ro arrays -> metadata_kept w s v ->
   top v <> 0 -> linked_prefix v (top s) (word_at v (top v)) chain_tail ->
-  registered w v ls (projection md cs ls s v) ->
-  (forall p cap, slot_of md cs ls p cap -> forall x, p <= x < p+8 -> ~ loan x) ->
+  registered w v ls (local_projection md cs ls (call_memory c) s v) ->
+  (forall p cap, SelectRuntime.roots (local_projection md cs ls (call_memory c) s v) p cap -> forall x, p <= x < p+8 -> ~ loan x) ->
   numbered_roots (snapshot md cs ls parent c D loan K) w v.
 Proof.
   intros s v Ready Old [Same _ _ Links] Meta NZ Tail New Away p cap [Older|Fresh].
@@ -108,6 +111,18 @@ Proof.
       * right. exists a,o,i,j. auto 6.
 Qed.
 
+Definition local_rows md cs ls m K base entry :=
+  (forall b, saved_row cs b -> ~ K b /\ exists e,
+    object_region b (m_regions m) = Some (mkRegion b e Stack Live)) /\
+  (forall p cap, aux_slot_of md cs ls m p cap -> stack entry+8 <= p <= stack base).
+
+Lemma empty_rows md cs ls m K base entry : (forall b, ~ saved_row cs b) -> local_rows md cs ls m K base entry.
+Proof.
+  intro Empty. split; [intros b B; now destruct (Empty b B)|].
+  intros p cap (k & lf & pd & q & pl & rc & x & n & b & obj & root & j & At & _ & _ & _ & Decl & Get & _).
+  exfalso. apply (Empty b). exists k,lf,pd,x,n. auto.
+Qed.
+
 (** The new slots all lie above the space that the thunk lends to
     the callee. Older slots lie above this file's entry stack pointer. *)
 Lemma register_call w md c inner l cs entry link ls K ro arrays (loan : Z -> Prop) :
@@ -116,7 +131,8 @@ Lemma register_call w md c inner l cs entry link ls K ro arrays (loan : Z -> Pro
   ready w md c -> retained_on w md c l child K ro arrays ->
   chain md base cs entry child (link::ls) -> top_link base child = top_link entry entry ->
   Forall2 (waiting w md K (lc_mem l) ro child) cs (link::ls) ->
-  registered w child (link::ls) (projection md cs (link::ls) base child) ->
+  call_memory inner = lc_mem l -> local_rows md cs (link::ls) (lc_mem l) K base entry ->
+  registered w child (link::ls) (local_projection md cs (link::ls) (lc_mem l) base child) ->
   limit base - stack_slack <= stack child <= stack entry -> tls child = tls base ->
   (forall x, loan x -> x < stack entry + 8 \/ lent c x) ->
   (forall x, stack entry + 8 <= x < stack base + 8 -> ~ loan x) ->
@@ -127,7 +143,8 @@ Lemma register_call w md c inner l cs entry link ls K ro arrays (loan : Z -> Pro
   forall b, hidden D b -> exists e,
     object_region b (m_regions (lc_mem l)) = Some (mkRegion b e Stack Live).
 Proof.
-  intros base child D Ready Heap Chain Top All New Range TLS Loan Away.
+  intros base child D Ready Heap Chain Top All Mem [Rows Bounds] New Range TLS Loan Away.
+  rewrite <- Mem in New,Bounds.
   destruct (registered_entry _ _ _ Ready) as (_ & _ & Old & Numbers & _).
   destruct (registered_confined _ _ _ Ready) as (thread & Upper & Bound).
   pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as High. fold base in Upper.
@@ -142,12 +159,15 @@ Proof.
     destruct Prefix as [Eq [NZ Tail]]. change (top child = link) in Eq. subst link.
     refine (suspend_numbered md cs _ c inner _ w K _ ro arrays ls loan Ready Numbers
       (outside_at _ _ _ _ _ _ _ _ Heap) (metadata_at _ _ _ _ _ _ _ _ Heap) NZ Tail New _).
-    intros p cap Fresh x X. apply Away.
-    pose proof (proj1 (projected_words _ _ _ _ _ _ _ _ _ _ Chain All p cap Fresh)) as Slot. lia.
+    intros p cap [Fresh|Fresh] x X; apply Away.
+    + pose proof (proj1 (projected_words _ _ _ _ _ _ _ _ _ _ Chain All p cap Fresh)) as Slot. lia.
+    + specialize (Bounds _ _ Fresh). lia.
   - split.
-    2: { split; intros b [B|Bad]; try contradiction.
+    2: { split; intros b [B|Fresh].
          - exact (rows_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Heap) b B).
-         - exact (hidden_at _ _ _ _ _ _ _ _ Heap b B). }
+         - exact (proj1 (Rows b Fresh)).
+         - exact (hidden_at _ _ _ _ _ _ _ _ Heap b B).
+         - exact (proj2 (Rows b Fresh)). }
     intros x [Older|[Fresh _]]; [exact (proj2 (Old x Older))|].
     change (stack child+8 <= x < stack base+8) in Fresh. intros n g flag Row.
     destruct (Z_lt_ge_dec x (address g)); [now left|]. destruct (Z_lt_ge_dec x (address g+16)); [|right; lia].

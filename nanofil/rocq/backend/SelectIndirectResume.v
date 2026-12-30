@@ -112,7 +112,7 @@ Proof.
           m (lc_fuel l) out t Objects Program Ready Origins Member Plan Ctx Control' Empty _ Frame Current
           (conj New (conj Local (conj Map Scalar)))).
         refine (recover_roots w md c l site out m v entry parent pl rc ls K ro arrays [] 0 (fun n A B C => proj2 (Keep n A B C))
-          Objects Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
+          (empty_locals _ _ _ (resume_at l site m out) _ _ _ Objects) Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
         intros n Class _. rewrite Res. exact (Separate n Class).
       * subst dest. destruct Writes as (off & mid & Low & Good & Read & Bytes & Old & Payload).
         set (z := set_reg S64 RCX lw v).
@@ -122,14 +122,14 @@ Proof.
           split; [intros r CS Miss; destruct r; now apply Rest|exact Words]. }
         assert (Roots : resident_with [d] w md c next z).
         { refine (recover_roots w md c l site out m z entry parent pl rc ls K ro arrays [d] 0 (fun n A B C => proj2 (Keep n A B C))
-            Objects Plan Ctx Framed Before (chain_above _ _ _ _ _ _ z Chain ltac:(intros; reflexivity)) Size _ _ _ Lock _ _).
+            (empty_locals _ _ _ (resume_at l site m out) _ _ _ Objects) Plan Ctx Framed Before (chain_above _ _ _ _ _ _ z Chain ltac:(intros; reflexivity)) Size _ _ _ Lock _ _).
           - intros p q Slot. eapply home_change; [exact (Saved _ _ Slot)|reflexivity|auto|auto|intros; now split].
           - exact (retained_change _ _ _ _ _ z _ _ _ Ready World eq_refl ltac:(intros; now split)).
           - exact (SelectMapLocal.same_words _ _ _ _ v z eq_refl eq_refl Scan).
           - intros n Class Other. rewrite Res. exact Other.
           - intro Active. split; [exact Active|]. eexists. split; [exact Read|]. rewrite Word.
             eapply home_change; [exact Root|reflexivity|auto|auto|intros; now split]. }
-        refine (pointer_roots w md os a ge c next z t d parent off pl rc v mid Objects Ready Control' Empty Roots Plan Ctx Current Low
+        refine (empty_pointer_roots w md os a ge c next z t d parent off pl rc v mid Objects Ready Control' Empty Roots Plan Ctx Current Low
           Frame Good eq_refl eq_refl Local _ Map Origins Program Member Payload _); [now rewrite Word|].
         intros n y k e R L. apply (Old e k). rewrite <- L. now apply (LocatedLive.lower_read _ _ _ y).
 Qed.

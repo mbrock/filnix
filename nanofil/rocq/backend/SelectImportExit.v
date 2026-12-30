@@ -11,6 +11,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   SelectRetained SelectProjection SelectInvoke OpenIR OpenLocated OpenReplay SelectImportRoots SelectThunkExit
   SelectImportFrame SelectImport SelectImportEntry SelectImportResume SelectImportResult SelectReservation SelectRelease SelectImportPacket SelectImportLane.
 From Backend Require SelectRuntime SelectFramed SelectContext SelectFramedSafety SelectRebind SelectMapChain SelectMapOuter SelectMapLocal SelectStubRoots SelectAuxDelivery.
+From Backend Require SelectLocalState SelectLocalPrefix SelectLibraryRoom SelectLibraryLocals InitialCaps SelectBank.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -19,7 +20,9 @@ Local Open Scope Z_scope.
     result still describes the same IR step. *)
 Definition back_at {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c parent rc dest pop resume l site t :=
   let lo := layout_of md in
-  fragment result a c ge lo (fun dst here v => dst = None /\ here = l /\ exists m, SelectRuntime.preserves w (lc_mem l) m /\ exists st, let next := resume_at l site m st in
+  fragment result a c ge lo (fun dst here v => dst = None /\ here = l /\ exists m,
+    (SelectBank.spare w c (lf_locals (lc_frame l)) (lc_mem l) -> SelectBank.spare w c (lf_locals (lc_frame l)) m) /\
+    exists st, let next := resume_at l site m st in
     open_lstep OutsideStep ge lo l next /\ open_reached LinkedIR.E_boundary md ge c next /\ open_replay LinkedIR.E_boundary md ge c next /\
     frame_ready next /\ fragment result a c ge lo (resumed w md os a c parent next)
       (rfast_result rc Registers (channels_of dest)) (resume + length (release pop))%nat next v)
@@ -68,7 +71,10 @@ Theorem resume_delivery {result : FileCall.exit_contract} {OutsideStep : OpenIR.
   let D := SelectStubRoots.snapshot md (waiting_calls l site) links c inner (SelectRuntime.registered_frame w) loan K in
   let W := SelectRuntime.rebind w D in
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
-  frame_ready l -> local_objects (lf_fn (lc_frame l)) = [] -> external_site ge (config_of (layout_of md) l) site ->
+  frame_ready l -> SelectLocalState.live w md c l before ->
+  (local_objects f <> [] -> InitialCaps.sources_ok ge xs (lc_mem l) /\ E_safe ge site xs (lc_mem l) o m /\
+    (SelectLocalPrefix.declarations (site_rest site) <> [] -> SelectLibraryRoom.nesting md = true)) ->
+  external_site ge (config_of (layout_of md) l) site ->
   map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some xs -> LinkedIR.accepted OutsideStep ge site xs (lc_mem l) o m ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> frame_link rc parent <> 0 -> home_of pm rc dest ->
@@ -92,7 +98,7 @@ Theorem resume_delivery {result : FileCall.exit_contract} {OutsideStep : OpenIR.
   SelectRuntime.preserves w (lc_mem l) m ->
   saved_words entry y /\ back_at (result:=result) w md os a ge c parent rc dest pop pc l site (unwind entry y).
 Proof.
-  intros base lf f pm inner child links F pop D W Program Ready Reach Replay Control Objects Site Args Safe Plan Ctx Framed NZ Home Res
+  intros base lf f pm inner child links F pop D W Program Ready Reach Replay Control Live Local Site Args Safe Plan Ctx Framed NZ Home Res
     State Map Suspended SP Room Saves TLS Head Chain Size Prior Origins Away Context BY MY BP Regs Top
     Child Words Root Heap Lock Back Limit [[Shape Slots] More] Held Reserve.
   pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix. rewrite <- Head in Prefix.
@@ -101,7 +107,7 @@ Proof.
   pose proof (older_holds w md c inner (waiting_calls l site) ls (frame_link rc parent) v K _ _ _ _ _ _
     loan Ready ltac:(change (stack child <= stack base); lia) (metadata_at _ _ _ _ _ _ _ _ Prior)
     (outside_at _ _ _ _ _ _ _ _ Prior) Prefix Held) as Old.
-  destruct Held as [Private Typed _ Survive]. fold child in BP,Regs,Top,Child,Private.
+  destruct Held as [Private Typed _ Survive _ Rows]. fold child in BP,Regs,Top,Child,Private.
   assert (Scan : SelectMap.mapped_slots w base K' m v).
   { split.
     2: { split; [exact Slots|]. refine (SelectAuxDelivery.resume_arrays w base child K (lc_mem l) v K' m _ TLS _ Survive
@@ -150,12 +156,34 @@ Proof.
     ltac:(unfold top_link in Head,Link |- *; rewrite Thread,Thread' in Head; rewrite Thread' in Link |- *; congruence)
     ltac:(unfold SelectRuntime.word_at; rewrite B; exact Limit)) as Restored.
   assert (Older : chain md base (lc_callers l) parent t ls) by (eapply chain_above; [exact Tail|intros; apply Bytes; lia]).
-  exists m. split; [exact Reserve|].
+  exists m. split.
+  { intro Spare. destruct (local_objects f) eqn:Decls.
+    - pose proof (proj1 (proj2 Control) Decls) as Names. rewrite Names in Spare.
+      exact (SelectBank.resume _ _ _ _ (SelectBank.chain _ _ _ _ (SelectBank.refund w c [] _ _ Spare eq_refl) Reserve)).
+    - destruct (Local ltac:(discriminate)) as (_ & Effect & _). intros H Stable n N Space.
+      exact (SelectLibraryRoom.library_reserved _ _ _ _ _ _ _ _ _ _ Effect H (Spare H Stable n N Space)). }
   refine (resume_import w md os a ge c l site xs o m t child parent pl rc ls K' ro' arrays' dest k _ Program Ready Reach Replay
-    Control Objects (or_introl Site) Args Safe Plan Ctx Framed Home Res Restored Mapped Older Size _ _ Origins
+    Control _ (or_introl Site) Args Safe Plan Ctx Framed Home Res Restored Mapped Older Size _ _ Origins
     (SelectMapLocal.same_words _ _ _ _ _ _ B M Scan) ltac:(rewrite B; exact Lock) _ _).
+  - intro st. refine (SelectLibraryLocals.restore_locals w md os rt a c l site parent before t ge xs o m st pl rc ls child K' ro'
+      State (proj1 (proj2 Site)) Live Plan Ctx (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ Restored)) _ _ _ _ _).
+    + destruct (here _ _ _ _ _ _ _ _ State) as (q & r & A & C & Body).
+      change (Abi.lower_function (Abi.module_symbols md) f = Some q) in A. rewrite Plan in A. injection A as <-.
+      change (allocated_context (Abi.module_symbols md) f pl = Some r) in C. rewrite Ctx in C. injection C as <-.
+      destruct (body_frame _ _ _ _ _ Body) as (_ & SP' & _). destruct Suspended as (_ & _ & _ & SameEntry & _).
+      intros d [Range] _ _. apply read_at_agree. intros i I. change (0 <= i < 8) in I.
+      unfold at_slot in *. rewrite Bytes by lia. apply SameEntry. lia.
+    + intro Has. destruct (Local Has) as (Sources & Effect & _).
+      exact (conj Sources (conj (conj (proj1 Replay) (proj1 (proj2 Replay))) Effect)).
+    + intros Has Pending low n. destruct (Local Has) as (_ & Effect & Test).
+      destruct Program as (Valid & Plain & Reads & Env).
+      pose proof (proj1 (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Reach)) as Member.
+      exact (SelectLibraryRoom.pending_room _ _ _ _ _ _ _ _ _ _ _ _ Ready Member Has (Test Pending) Effect).
+    + intros x cap Slot. unfold SelectRuntime.word_at. rewrite B.
+      eapply home_change; [exact (Typed x cap (or_intror Slot))|reflexivity|auto|auto|exact Meta].
+    + intros b' H. exact (Rows b' (or_intror H)).
   - intros x cap Slot. unfold SelectRuntime.word_at. rewrite B.
-    eapply home_change; [exact (Typed x cap (or_intror Slot))|reflexivity|auto|auto|exact Meta].
+    eapply home_change; [exact (Typed x cap (or_intror (or_introl Slot)))|reflexivity|auto|auto|exact Meta].
   - set (last := mkLConfig lf (lc_callers l) m (lc_fuel l)).
     assert (World : retained_on w md c last v K' ro' arrays').
     { destruct Heap as [Hist Locks Caches Storage Data Apart Shadows Info].

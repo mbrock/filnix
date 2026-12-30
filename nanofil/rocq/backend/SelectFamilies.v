@@ -30,6 +30,7 @@ From Backend Require SelectGetterForm SelectGetterRun SelectDriverExample.
 From Backend Require SelectAllocForm SelectAllocRun SelectOutermost SelectWideReturn SelectNumericReturn SelectPointerLane.
 From Backend Require SelectCursorForm SelectSnapshot SelectConsume.
 From Backend Require SelectBodyEntry SelectBodyShim SelectNamedTarget SelectNamedSpan SelectNamedRun SelectLibrarySpan SelectLibrary SelectLibraryRun.
+From Backend Require SelectLibraryRoom SelectLibrarySite SelectLibraryLocals SelectLocalPrefix Flavours.
 From Backend Require SelectPromotedRun Amd64WordFile.
 From Backend Require SelectLaneReturn SelectLongReturn.
 From Backend Require SelectDataFrame SelectDataExit SelectDataRun SelectExternal SelectPanic.
@@ -402,12 +403,17 @@ Qed.
 (** A long call uses the same caller instructions as a numeric call.
     The two codes in its label choose the thunk that knows which
     saved words carry pointers. *)
-Definition thunk_for (extended builtin variadic : bool) md x := match action x with
+Definition thunk_with (borrowed extended builtin variadic : bool) md x := match action x with
   | Instruction ord eb off op =>
-    match decode_named (unmark op),nth_error (fn_blocks (fn x)) ord,local_objects (fn x) with
-    | Some (_,d,TEntry name tag,args),Some b,[] =>
+    match decode_named (unmark op),nth_error (fn_blocks (fn x)) ord with
+    | Some (_,d,TEntry name tag,args),Some b =>
       let rc := context x in let result := binding_of rc d in
-      (if builtin then match d,args with
+      (match local_objects (fn x) with
+       | [] => true
+       | _ => borrowed && negb builtin && negb variadic &&
+           match SelectLocalPrefix.declarations (SelectDirect.call_suffix b eb off) with
+           | [] => true | _ => SelectLibraryRoom.nesting md end end) &&
+      ((if builtin then match d,args with
        | General (SelectResult.Plain None),[Arg P src] => name_eqb name free_name && SelectFree.argument src
        | _,_ => false end else negb (is_free_name name)) &&
       rc_framed rc && (depth rc mod 16 =? 0) && import_destination x d &&
@@ -426,10 +432,11 @@ Definition thunk_for (extended builtin variadic : bool) md x := match action x w
           (sig =? actual) && SelectOutsideForm.thunk_spans os md name sig args &&
           (builtin || SelectLibrarySpan.check os md name sig args rc d)
       | _,_ => false end
-      end
-    | _,_,_ => false end
+      end)
+    | _,_ => false end
   | _ => false end.
 
+Definition thunk_for := thunk_with false.
 Definition thunk_family := thunk_for false.
 Definition fam_outside := thunk_family false false.
 Definition fam_long md x := match action x with
@@ -463,7 +470,7 @@ Definition dynamic_packet x args := Nat.leb (List.length args) 32 &&
   (reservation (Abi.fast_args args) + 16 <=? stack_slack).
 Definition fam_dynamic := SelectDynamicForm.admits import_destination dynamic_packet pointer_source placement_of.
 
-Definition family_for enabled (md : Syntax.module) x := fam_entry x || fam_body x || fam_return x || fam_flight x || SelectAdjust.fam_adjust x ||
+Definition family_with borrowed enabled (md : Syntax.module) x := fam_entry x || fam_body x || fam_return x || fam_flight x || SelectAdjust.fam_adjust x ||
   fam_copy x || SelectAddress.fam_address x || fam_jump x || fam_branch x || fam_phi x || SelectConstPhi.fam_goto_phi x ||
   SelectCompare.fam_compare x || SelectPredicate.fam_predicate x || SelectExtend.fam_extend x || SelectWiden.fam_widen x ||
   SelectArith.fam_add x || SelectALU.fam_alu x ||
@@ -476,9 +483,11 @@ Definition family_for enabled (md : Syntax.module) x := fam_entry x || fam_body 
   SelectCasForm.fam_cas x ||
   SelectNullLoad.fam_null_load x || SelectTouch.fam_touch x || SelectLocalInit.fam_local x || SelectLocalForm.fam_local_access x ||
   SelectClearForm.fam_clear x || SelectClearForm.fam_variable x || SelectClearForm.fam_atomic_store x || SelectForwardForm.fam_forward x ||
-  SelectPollStep.accepts x || fam_call md x || thunk_for enabled false false md x || fam_free md x || fam_variadic md x || fam_fast md x || fam_dynamic md x ||
+  SelectPollStep.accepts x || fam_call md x || thunk_with borrowed enabled false false md x || fam_free md x || fam_variadic md x || fam_fast md x || fam_dynamic md x ||
   SelectGetterForm.fam_get md x || SelectAllocForm.fam_alloc x ||
   SelectCursorForm.fam_snapshot x || SelectCursorForm.fam_consume x || fam_data x || fam_silent x.
+
+Definition family_for := family_with false.
 
 (** ## Entering the first block
 
@@ -526,8 +535,8 @@ Section Simulation.
 Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
-Context (enabled : bool).
-Let family := family_for enabled.
+Context (borrowed enabled : bool).
+Let family := family_with borrowed enabled.
 Let sy := Abi.module_symbols md.
 Let lo := layout_of md.
 Let rel := inv w md os a ge.
@@ -552,7 +561,7 @@ Qed.
 Lemma entry_forms i f pl rc act : family md (Item i f pl rc act) = true ->
   (act = Entry \/ act = PrivateEntry) -> entry_ok f pl rc = true \/ SelectBodyEntry.body_ok f pl rc = true.
 Proof.
-  intros H [->| ->]; unfold family,family_for in H;
+  intros H [->| ->]; unfold family,family_with in H;
     repeat (apply orb_true_iff in H; destruct H as [H|H]; [|discriminate]);
     now apply orb_true_iff in H.
 Qed.
@@ -2985,9 +2994,9 @@ Proof.
   now split.
 Qed.
 
-Lemma packet_at_call x c s st cs b lead call rest m fuel u args (use_mixed : bool) :
-  let l := at_inst (fn x) st [] cs (b_label b) (lead ++ call::rest) (b_jump b) m fuel in
-  let next := at_inst (fn x) st [] cs (b_label b) (call::rest) (b_jump b) m fuel in
+Lemma packet_at_call x c s st locals cs b lead call rest m fuel u args (use_mixed : bool) :
+  let l := at_inst (fn x) st locals cs (b_label b) (lead ++ call::rest) (b_jump b) m fuel in
+  let next := at_inst (fn x) st locals cs (b_label b) (call::rest) (b_jump b) m fuel in
   let roots := fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro ->
       SelectRuntime.home_lower w K m ro u lw cap in
   In x (items md) -> SelectRuntime.ready w md c -> active_frame w md os a c s l u ->
@@ -3010,7 +3019,7 @@ Proof.
     destruct (class_eqb k P) eqn:IsPtr.
     { apply Interval.class_eqb_true in IsPtr. subst k.
       assert (Ptr : pointer_source x src = true) by (destruct use_mixed; exact OkArg).
-      destruct (pair_at x s st [] cs (b_label b) (call::rest) (b_jump b) m fuel u src X Ptr
+      destruct (pair_at x s st locals cs (b_label b) (call::rest) (b_jump b) m fuel u src X Ptr
         (here _ _ _ _ _ _ _ _ State) (Typed _ _ Ready AtCall) Used)
         as (addr & lw & cap & Pair & Value & Wide & Root).
       assert (Live : roots lw cap) by (intros K ro Active; apply Root; now apply Keep).
@@ -3022,11 +3031,11 @@ Proof.
     assert (Read : exists z, input_word half rc s u (view (lo_place lo (fn x)) st) src z).
     { destruct (class_eqb k W) eqn:Short.
       - apply Interval.class_eqb_true in Short. subst k. injection Width as <-.
-        exact (integer_at x s st [] cs (b_label b) (call::rest) (b_jump b) m fuel u true src X Checked
+        exact (integer_at x s st locals cs (b_label b) (call::rest) (b_jump b) m fuel u true src X Checked
           (fun n k off InT Where => free_slot _ _ _ _ _ _ _ _ X State eq_refl InT (or_introl (eq_sym Where)))
           Used (here _ _ _ _ _ _ _ _ State) (Typed _ _ Ready AtCall)).
       - unfold integer_source in Checked. rewrite Short,andb_false_l,orb_false_r in Checked.
-        exact (scalar_at x s st [] cs (b_label b) (call::rest) (b_jump b) m fuel u half k src Width X Checked
+        exact (scalar_at x s st locals cs (b_label b) (call::rest) (b_jump b) m fuel u half k src Width X Checked
           (fun n off _ InT Where => free_slot _ _ _ _ _ _ _ _ X State eq_refl InT (or_introl (eq_sym Where)))
           Used (here _ _ _ _ _ _ _ _ State) (Typed _ _ Ready AtCall)). }
     destruct Read as [z Word].
@@ -3082,19 +3091,20 @@ Section Calls.
 Context (scope : func -> bool).
 Hypothesis Checks : SelectScope.all_on family md scope = true.
 
-Theorem thunk_run table extended builtin variadic : (extended = true -> SelectLibrary.long_generic w) -> SelectRuntime.honest w rt -> forall x c l pc u,
+Theorem thunk_run table allow extended builtin variadic : (extended = true -> SelectLibrary.long_generic w) -> SelectRuntime.honest w rt -> forall x c l pc u,
   scope (fn x) = true -> SelectScope.outgoing md scope (fn x) ->
   SelectLibrary.open_links_on scope extended OutsideStep w table rt _ a md ge c ->
-  thunk_for (if builtin || variadic then false else extended) builtin variadic md x = true -> site os md x l pc -> cuts os md pc = true -> amd64_reaches a c pc u ->
+  (allow = true -> OutsideStep = Flavours.flagged /\ SelectLibrarySite.initial ge c /\ OpenLocated.open_reached OutsideStep md ge c l) ->
+  thunk_with allow (if builtin || variadic then false else extended) builtin variadic md x = true -> site os md x l pc -> cuts os md pc = true -> amd64_reaches a c pc u ->
   inv w md os a ge c l pc u -> segment FileCall.owned (SelectFileExit.file_result OutsideStep w ge) a hs ge lo
     (cuts os md) (rep os md (inv w md os a ge)) c false l pc u.
 Proof.
-  intros Long Honest x c l pc u InScope Calls Link Ok (X & Fn & List & Match) Cut Machine Inv.
-  unfold thunk_for in Ok. destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
+  intros Long Honest x c l pc u InScope Calls Link Borrow Ok (X & Fn & List & Match) Cut Machine Inv.
+  unfold thunk_with in Ok. destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
   destruct (decode_named (unmark op)) as [[[[idx d] [|name tag]] args]|] eqn:Dec; try discriminate.
   apply named_spec in Dec. destruct (unmark_spec op (context x) (eb_label eb)) as [Lines Count].
   rewrite Dec in Lines,Count.
-  destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. destruct (local_objects _) eqn:Objects; [|discriminate].
+  destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. apply andb_true_iff in Ok as [PermitLocals Ok].
   rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[[Kind Linked] Depth] Dest] Input] Source] Room] Check].
   set (rc := context x) in *. set (res := binding_of rc d) in *.
   set (target := SelectLibrarySpan.symbol_for name tag) in *.
@@ -3102,15 +3112,34 @@ Proof.
   assert (Code : emitted x = invoke ++ rfast_result rc Plan.Registers (channels_of d)).
   { unfold emitted. rewrite Act. unfold rc in Lines. rewrite Lines. unfold named_op.
     cbn [reinst_lines rpinst_lines flat_map raction_lines app]. now rewrite app_nil_r. }
+  assert (OutsideOnly : local_objects (fn x) <> [] -> allow = true /\ builtin = false /\ variadic = false /\
+      (SelectLocalPrefix.declarations (SelectDirect.call_suffix b eb off) <> [] -> SelectLibraryRoom.nesting md = true) /\
+      SelectStubGetter.external md (output_lines os) RefStrong name = true /\ resumes os md x = []).
+  { intro Has. destruct (local_objects (fn x)) eqn:Decl; [contradiction|].
+    rewrite !andb_true_iff,!negb_true_iff in PermitLocals. destruct PermitLocals as [[[A Builtin] Var] Test]. subst builtin variadic.
+    split; [exact A|]. split; [reflexivity|]. split; [reflexivity|]. split.
+    { intro Pending. destruct (SelectLocalPrefix.declarations _); [contradiction|exact Test]. }
+    destruct tag as [sig|r k].
+    - destruct (Abi.call_signature _ _) eqn:Sig; [|discriminate]. rewrite Built,!andb_true_iff in Check.
+      destruct (SelectOutsideForm.thunk_spec _ _ _ _ _ (proj2 (proj1 Check))) as (Getter & entry & exit & Label & Quiet & _).
+      split; [exact Getter|exact (SelectLibrarySite.outside_only os md x rc target entry d (Abi.fast_args args) Label Quiet Code)].
+    - destruct extended; [|discriminate]. rewrite Built in Check.
+      destruct (SelectLibrarySpan.long_spec _ _ _ _ _ _ _ _ Check) as (_ & _ & _ & _ & Getter & entry & Label & Quiet).
+      split; [exact Getter|exact (SelectLibrarySite.outside_only os md x rc target entry d (Abi.fast_args args) Label Quiet Code)]. }
   unfold matches in Match. rewrite Act in Match.
   pose proof Inv as [Ready Outside Origin Path Replay Back Phase Roots Program].
-  destruct Phase as [inner fr st cs fuel pc u Fr _ _ _ _|l pc u Control [s State] Start|l pc u caller dest Resume [Frame (pop & Size & Window & Pending)] _|].
+  destruct Phase as [inner fr st cs fuel pc u Fr _ _ _ _|l pc u Control [s State] Start|l pc u caller dest Resume [Frame (pop & Size & Window & Pending)] NotEnter|].
   4: { contradiction. }
   { unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
     injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func _). }
-  2: { exact (finish_pending w md os a ge hs c l pc u caller dest pop (SelectRuntime.linked_origins _ _ Honest) Inv Frame Size Window ltac:(now rewrite Fn) Pending). }
+  2: { refine (finish_pending w md os a ge hs c l pc u caller dest pop (SelectRuntime.linked_origins _ _ Honest) Inv Frame Size Window _ Pending).
+       rewrite Fn. destruct (local_objects (fn x)) eqn:Decl; [reflexivity|].
+       destruct (OutsideOnly ltac:(discriminate)) as (_ & _ & _ & _ & _ & No).
+       destruct (lf_at (lc_frame l)); try contradiction. destruct Match as [[-> _]|[At _]].
+       - exact (False_rect _ (fresh_cut x X Resume)).
+       - now rewrite No in At. }
   destruct l as [[f st locals doom pt] cs m fuel]. destruct Control as (Doom & Local & Neg & _).
-  cbn [lc_frame lf_fn lf_locals lf_doomed lf_at] in Fn,Match,Doom,Local. subst f doom. specialize (Local Objects). subst locals.
+  cbn [lc_frame lf_fn lf_locals lf_doomed lf_at] in Fn,Match,Doom,Local. subst f doom.
   destruct pt as [|label [pred|]|]; try contradiction. destruct Match as [[-> At]|[Bad _]]; [|now elim (scalar_start os md x pc invoke d Built X Start Code)].
   pose proof (instruction_position os _ _ _ _ _ _ Act At) as Pos.
   destruct At as (block & pre & group & post & Block & E & Align & Prefix & Pick & Point & _).
@@ -3122,9 +3151,9 @@ Proof.
   destruct Program as (_ & Plain & Reads & Env).
   destruct (item_facts _ _ X) as (Member & _ & Plan & Ctx & _). apply nth_error_In in Member.
   set (call := Call res (Global name) args) in *.
-  pose proof (local_locations ge lo [] (fn x) st [] cs (b_label b) lead (call::rest) (b_jump b) m fuel Skip) as Loc.
+  pose proof (local_locations ge lo [] (fn x) st locals cs (b_label b) lead (call::rest) (b_jump b) m fuel Skip) as Loc.
   destruct (carry_path _ _ _ _ _ _ _ Valid Plain Reads Env Ready Path Loc) as [AtCall _].
-  destruct (packet_at_call x c s st cs b lead call rest m fuel u args true X Ready State AtCall Input (incl_refl _)
+  destruct (packet_at_call x c s st locals cs b lead call rest m fuel u args true X Ready State AtCall Input (incl_refl _)
     ltac:(intros K ro Active; exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Loc Active)))))
     as (xs & zs & Given).
   assert (InBlock : In b (fn_blocks (fn x))) by now apply nth_error_In in B.
@@ -3136,7 +3165,25 @@ Proof.
   destruct (exit_link _ _ _ (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) Linked) as (_ & q & Slot & _).
   pose proof (position_lines _ _ _ _ _ List _ _ _ Pos) as Placed.
   rewrite Rest in Real.
-  assert (Older : SelectSuspended.call_suffix (mkLFrame (fn x) st [] None (Exec (b_label b) rest (b_jump b)))).
+  assert (Effects : SelectLibraryLocals.library_step OutsideStep md ge
+    (at_inst (fn x) st locals cs (b_label b) (call::rest) (b_jump b) m fuel)
+    (ExternalMachine.mkCallSite (b_label b) res name args rest (b_jump b)) xs).
+  { intros [Has|[row Saved]].
+    2: { exact (False_rect _ (SelectProjection.empty_callers _ _ _ _ _ _ _ _ _
+           (SelectInv.continuation _ _ _ _ _ _ _ _ State) row Saved)). }
+    destruct (OutsideOnly Has) as (Allow & Builtin & _ & Test & Getter & _).
+    destruct (Borrow Allow) as (Effect & Init & Actual). rewrite Builtin in Kind. apply negb_true_iff in Kind.
+    destruct (SelectStubGetter.external_spec _ _ _ _ Getter) as (_ & _ & Direct & Alias & Get & Data).
+    assert (External : SelectRuntime.outside_name md name) by (split; [exists (fn x),b,res,args; auto|auto 6]).
+    destruct (proj2 (proj1 Link) name _ _ res args External Member InBlock InCall) as (binding & actual & Row & _).
+    destruct (proj1 (proj1 Link) name binding Row) as (_ & Find & Global & _).
+    split; [change (name <> free_name); intros ->; discriminate|]. split.
+    - rewrite Effect in Actual. refine (SelectLibrarySite.call_sources w md ge c _ (ExternalMachine.mkCallSite (b_label b) res name args rest (b_jump b)) xs (conj Valid (conj Plain (conj Reads Env))) Ready Init
+        (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Loc))) eq_refl _
+        (SelectMixed.mixed_values _ _ _ _ _ _ _ _ _ Given)).
+      split; [reflexivity|]. split; [reflexivity|]. split; [exact Find|now split].
+    - split; [rewrite Effect; intros o t Answer; exact (proj1 Answer)|]. now rewrite Orig in Test. }
+  assert (Older : SelectSuspended.call_suffix (mkLFrame (fn x) st locals None (Exec (b_label b) rest (b_jump b)))).
   { exists b,(flat_map source pre ++ lead),call,rest. split; [exact InBlock|]. split; [exact SourceAt|now split]. }
   assert (Pm : lo_place lo (fn x) = placement_of x).
   { change (function_placement sy (fn x) = placement_of x). unfold function_placement,sy. now rewrite Plan,Ctx. }
@@ -3159,9 +3206,9 @@ Proof.
     destruct (proj1 (proj1 Link) name binding Row) as (_ & Find & Global & _ & Free & _ & _ & _ & Header).
     rewrite Object in Header. destruct Header as (obj & addr & Pin & Words & Entry).
     refine (SelectLibraryRun.library_segment w md os a ge hs table c (SelectFileExit.local_result OutsideStep w ge)
-      s u (start os x) (fn x) st (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name tag args xs zs
+      s u (start os x) (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name tag args xs zs
       binding obj addr Honest (proj2 (proj1 (proj2 Link))) Unique Machine Inv State Neg Skip Member Older Plan Ctx
-      Linked Depth Objects Home Given (ex_intro _ b (conj InBlock InCall)) Row External Find Global Free Ret Symbol Object
+      Linked Depth Local Effects Home Given (ex_intro _ b (conj InBlock InCall)) Row External Find Global Free Ret Symbol Object
       Pin Words Entry NoGetter Eligible Span Len Here _ _ _ _).
     - intros; apply Quiet; lia.
     - rewrite Len. split; [exact Moves|]. intros j J. apply Quiet. unfold SelectImportPacket.import_pop in J.
@@ -3182,7 +3229,9 @@ Proof.
   change target with (SelectOutsideForm.target name sig) in *. clear target.
   set (target := SelectOutsideForm.target name sig) in *.
   destruct variadic.
-  { destruct d as [d|p dst| ]; [|discriminate|discriminate].
+  { assert (Objects : local_objects (fn x) = []).
+    { destruct (local_objects (fn x)); [reflexivity|]. destruct (OutsideOnly ltac:(discriminate)) as (_ & _ & Bad & _). discriminate. }
+    specialize (Local Objects). subst locals. destruct d as [d|p dst| ]; [|discriminate|discriminate].
     destruct (SelectNamedTarget.accepted _ _ _ _ _ _ _ Built Check) as
       (g & pl & ctx & need & ws & out & Find & Var & Fixed & Limit & Width & Sig & Get & Sep & Classes & Params & Ret & Result & Lower & Alloc & KindOf & Obj & Enough & Budget & Thunk & Spans).
     destruct (SelectNamedSpan.spans_spec os md a name sig args rc d g need ws out Obj Result Spans) as (entry & send & Target & _).
@@ -3255,8 +3304,8 @@ Proof.
        unfold SelectLibrary.generic_capable in Eligible. unfold Abi.call_symbol_signature in Eligible |- *.
        rewrite Sig in Eligible |- *. cbn iota in Eligible |- *. destruct (sig =? Abi.never_signature); [|reflexivity].
        destruct (Abi.word_codes _ _); discriminate. }
-  refine (SelectImportRun.import_segment w md os a ge hs table c (SelectFileExit.local_result OutsideStep w ge) s u (start os x) (fn x) st (b_label b) lead rest (b_jump b) cs m fuel
-    (lowered x) rc d name sig args xs zs addr entry exit Honest Link Machine Inv State Neg Skip Member Older Plan Ctx Linked Depth Objects Home Room Given
+  refine (SelectImportRun.import_segment w md os a ge hs table c (SelectFileExit.local_result OutsideStep w ge) s u (start os x) (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel
+    (lowered x) rc d name sig args xs zs addr entry exit Honest Link Machine Inv State Neg Skip Member Older Plan Ctx Linked Depth Local Effects Home Room Given
     Route Sig Object NoGetter Target Setup Fast Out End Len Here _ _ _ _).
   - intros; apply Quiet; lia.
   - rewrite Len. split; [exact Moves|]. intros j J. apply Quiet. unfold SelectImportPacket.import_pop in J.
@@ -3306,7 +3355,7 @@ Proof.
   set (call := Call (binding_of rc d) (Global name) args) in *.
   pose proof (local_locations ge lo [] (fn x) st [] cs (b_label b) lead (call::rest) (b_jump b) m fuel Skip) as Loc.
   destruct (carry_path _ _ _ _ _ _ _ Valid Plain Reads Env Ready Path Loc) as [AtCall _].
-  destruct (packet_at_call x c s st cs b lead call rest m fuel u args true X Ready State AtCall Input (incl_refl _)
+  destruct (packet_at_call x c s st [] cs b lead call rest m fuel u args true X Ready State AtCall Input (incl_refl _)
     ltac:(intros K ro Active; exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Loc Active)))))
     as (xs & zs & Given).
   destruct (SelectMixed.mixed_size _ _ _ _ _ _ _ _ Given) as [Count Length].
@@ -3557,7 +3606,7 @@ Proof.
   destruct (SelectRuntime.linked_fast _ _ Honest _ _ _ Row) as (base' & generic & Pin' & _ & _ & Read').
   rewrite Pin in Pin'. injection Pin' as <-. destruct (Read' _ _ Hist) as [Map _].
   unfold packet_ok in Input. apply andb_true_iff in Input as [Fits Input]. apply Nat.leb_le in Fits.
-  destruct (packet_at_call x c s last cs b [] call rest m fuel v args false X Ready At AtCall Input
+  destruct (packet_at_call x c s last [] cs b [] call rest m fuel v args false X Ready At AtCall Input
     ltac:(intros z InZ; now right) ltac:(intros; assumption)) as (xs & zs & Given).
   destruct (SelectPacket.packed_size _ _ _ _ _ _ _ _ Given) as [Count Length]. rewrite Length in Fits.
   destruct (SelectAuxSlot.aux_slot_ok _ _ _ _ _ Aux (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx)) as [Safe _].
@@ -3812,7 +3861,7 @@ Proof.
   { unfold SelectIndirectWords.supported. rewrite Forall_forall,forallb_forall. rewrite forallb_forall in Input.
     split; intros [k z] Hit; specialize (Input _ Hit); destruct k; try discriminate; simpl; auto. }
   destruct KindsIn as [Supported Mixed].
-  destruct (packet_at_call x c s last cs b [] call rest m fuel v args true X Ready At AtCall Mixed
+  destruct (packet_at_call x c s last [] cs b [] call rest m fuel v args true X Ready At AtCall Mixed
     ltac:(intros z InZ; now right) ltac:(intros; assumption)) as (xs & zs & Given).
   pose proof (SelectIndirectRun.saved_packet _ _ _ _ _ _ _ _ Supported Given) as Buffered.
   pose proof (SelectMixed.mixed_values _ _ _ _ _ _ _ _ ge Given) as ValuesIn.
@@ -4099,7 +4148,7 @@ Definition ordinary_tests : list (plan_item -> bool) :=
    SelectPointerForm.fam_pointer_load; SelectStoreForm.fam_store; SelectCasForm.fam_cas;
    SelectNullLoad.fam_null_load; SelectTouch.fam_touch; SelectLocalInit.fam_local; SelectLocalForm.fam_local_access;
    SelectClearForm.fam_clear; SelectClearForm.fam_variable; SelectClearForm.fam_atomic_store;
-   SelectForwardForm.fam_forward; SelectPollStep.accepts; fam_call md; thunk_for enabled false false md;
+   SelectForwardForm.fam_forward; SelectPollStep.accepts; fam_call md; thunk_with borrowed enabled false false md;
    fam_free md; fam_variadic md; fam_fast md; SelectGetterForm.fam_get md;
    SelectAllocForm.fam_alloc; SelectCursorForm.fam_snapshot;
    SelectCursorForm.fam_consume; fam_data].
@@ -4109,7 +4158,7 @@ Lemma ordinary_item x : family md x = true -> fam_silent x = false ->
   exists test, In test ordinary_tests /\ test x = true.
 Proof.
   intros H Silent Channel. apply orb_false_iff in Channel as [Return Dynamic].
-  unfold family,family_for in H. rewrite Silent,Return,Dynamic,!orb_false_r in H.
+  unfold family,family_with in H. rewrite Silent,Return,Dynamic,!orb_false_r in H.
   apply existsb_exists with (f:=fun test => test x).
   cbn [ordinary_tests existsb]. rewrite orb_false_r, !orb_assoc. exact H.
 Qed.
@@ -4305,6 +4354,7 @@ End Dispatch.
     contract supplies the facts about calls to outside functions. *)
 Theorem simulation_for table s (admit : Syntax.module -> function_call -> Prop) (target : FileCall.exit_contract) :
   (enabled = true -> SelectLibrary.long_generic w) ->
+  (borrowed = true -> OutsideStep = Flavours.flagged /\ forall c, admit md c -> SelectLibrarySite.initial ge c) ->
   SelectScope.closed_calls md s = true -> SelectScope.all_on family md s = true ->
   SelectScope.confined OutsideStep md ge (admit md) s ->
   (forall c why v o m, SelectFileExit.file_result OutsideStep w ge c why v o m -> target c why v o m) -> plain_module md -> no_dropped_reads md -> environment_of md rt ge -> SelectRuntime.honest w rt ->
@@ -4312,7 +4362,7 @@ Theorem simulation_for table s (admit : Syntax.module -> function_call -> Prop) 
   family_sound (OutsideStep:=OutsideStep) family admit FileCall.owned target
     (fun _ _ addr program c => SelectRuntime.sites_for w program c addr) md os a hs ge (tracking OutsideStep md ge (admit md) settled).
 Proof.
-  intros Long Closed Checks Bound Project Plain Keep Env Honest Policy.
+  intros Long Borrow Closed Checks Bound Project Plain Keep Env Honest Policy.
   pose proof (SelectRuntime.linked_origins _ _ Honest) as Origins.
   assert (Active : forall x c l pc, admit md c -> OpenLocated.open_reached OutsideStep md ge c l ->
     site os md x l pc -> s (fn x) = true).
@@ -4385,12 +4435,12 @@ Proof.
     + exact (SelectForward.forward_run w md os a ge hs Valid Built Unique Typed Origins x c l pc u H Site Cut Machine Inv).
     + exact (polling Plain Keep (environment_base _ _ _ Env) Honest x c l pc u H Site Cut Machine Inv).
     + exact (call_run s Checks Honest x c l pc u (Calls _ _ _ _ Allowed Actual Site) H Site Cut Machine Inv).
-    + exact (thunk_run s Checks table enabled false false Long Honest x c l pc u (Active _ _ _ _ Allowed Actual Site) (Calls _ _ _ _ Allowed Actual Site)
-        (proj2 (proj2 (Policy c Allowed))) H Site Cut Machine Inv).
-    + exact (thunk_run s Checks table enabled true false Long Honest x c l pc u (Active _ _ _ _ Allowed Actual Site) (Calls _ _ _ _ Allowed Actual Site)
-        (proj2 (proj2 (Policy c Allowed))) H Site Cut Machine Inv).
-    + exact (thunk_run s Checks table enabled false true Long Honest x c l pc u (Active _ _ _ _ Allowed Actual Site) (Calls _ _ _ _ Allowed Actual Site)
-        (proj2 (proj2 (Policy c Allowed))) H Site Cut Machine Inv).
+    + exact (thunk_run s Checks table borrowed enabled false false Long Honest x c l pc u (Active _ _ _ _ Allowed Actual Site) (Calls _ _ _ _ Allowed Actual Site)
+        (proj2 (proj2 (Policy c Allowed))) (fun B => conj (proj1 (Borrow B)) (conj (proj2 (Borrow B) c Allowed) Actual)) H Site Cut Machine Inv).
+    + exact (thunk_run s Checks table false enabled true false Long Honest x c l pc u (Active _ _ _ _ Allowed Actual Site) (Calls _ _ _ _ Allowed Actual Site)
+        (proj2 (proj2 (Policy c Allowed))) ltac:(discriminate) H Site Cut Machine Inv).
+    + exact (thunk_run s Checks table false enabled false true Long Honest x c l pc u (Active _ _ _ _ Allowed Actual Site) (Calls _ _ _ _ Allowed Actual Site)
+        (proj2 (proj2 (Policy c Allowed))) ltac:(discriminate) H Site Cut Machine Inv).
     + exact (fast_run s Checks Env Honest x c l pc u (Calls _ _ _ _ Allowed Actual Site) H Site Cut Machine Inv).
     + destruct (Policy c Allowed) as (_ & _ & [Rows Direct] & _ & _ & _ & _ & Weak).
       refine (SelectGetterRun.getter_run w md os a ge hs Honest Valid Built Unique Env Weak _
@@ -4420,7 +4470,7 @@ Proof.
   rewrite Plan in All. destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate].
   assert (X : In (Item i f pl rc Entry) (items md)).
   { apply item_origin. exists i,f,pl,rc. repeat split; try assumption. now left. }
-  destruct (entry_forms md false _ _ _ _ _ (SelectScope.checked_on _ _ _ _ Checks X Active) (or_introl eq_refl)) as [Fixed|Body].
+  destruct (entry_forms md false false _ _ _ _ _ (SelectScope.checked_on _ _ _ _ Checks X Active) (or_introl eq_refl)) as [Fixed|Body].
   - destruct (entry_spec _ _ _ Fixed) as (b & bs & im & _ & _ & _ & Reg & _). exact Reg.
   - destruct (SelectBodyEntry.body_spec _ _ _ Body) as (_ & _ & _ & _ & _ & _ & _ & Reg & _). exact Reg.
 Qed.
@@ -4453,7 +4503,7 @@ Proof.
   apply SelectScope.whole in Covered as (Plain & Reads & Closed & All).
   destruct (Policy _ _ a ge Link) as [Imports Project].
   exists (tracking OutsideStep md ge (admit md) (settled w md os a ge)).
-  refine (simulation_for w md os a ge hs false Built Unique _ Valid table _ admit target ltac:(discriminate) Closed All
+  refine (simulation_for w md os a ge hs false false Built Unique _ Valid table _ admit target ltac:(discriminate) ltac:(discriminate) Closed All
     (unrestricted md ge (admit md)) Project Plain Reads Env Honest _).
   2: { intros c Allowed. destruct (Imports c Allowed). auto. }
   intros c l Ready (fuel & init & first & Neg & Start & Reach).
@@ -4514,6 +4564,34 @@ Definition covered_at := covered_at_for false.
 Lemma entry_allocates md f : covered_at md f -> plain_module md /\ no_dropped_reads md.
 Proof. intros (s & _ & Plain & Reads & _). now split. Qed.
 
+Lemma selection_with (s : func -> bool) borrowed enabled w table (Long : enabled = true -> SelectLibrary.long_generic w)
+    (ready : Syntax.module -> function_call -> Prop) md code rt (a : line_addresses rt code) hs ge f :
+  (forall c, ready md c -> SelectRuntime.ready w md c) ->
+  (borrowed = true -> OutsideStep = Flavours.flagged /\ forall c, ready md c -> SelectLibrarySite.initial ge c) ->
+  validated md -> In (IFunc f) md -> s f = true /\ SelectScope.covered_on (family_with borrowed enabled) md s -> compiles_to_amd64 md code ->
+  environment_of md rt ge -> SelectRuntime.honest w rt -> SelectLibrary.links_on_for s enabled OutsideStep w table rt code a md ge ->
+  inhabited (SelectFile.selected (OutsideStep:=OutsideStep) (fun c => from_entry ready f md c /\
+    returns_outside a c /\ sites w rt code a md c) FileCall.owned (FileCall.result (SelectRuntime.function_lower w))
+    a hs ge (layout_of md)).
+Proof.
+  intros BaseReady Borrow Valid Member (Active & Plain & Reads & Closed & Checks) (os & Built & -> & Unique) Env Honest Link.
+  set (admit := from_entry ready f).
+  assert (Bound : SelectScope.confined OutsideStep md ge (admit md) s).
+  { apply SelectScope.reached_inside; [exact (proj1 (environment_base _ _ _ Env))|exact Closed|].
+    intros c [_ ->]. now split. }
+  refine (drive (family_with borrowed enabled) admit FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) (sites w)
+    md os rt a hs ge (tracking OutsideStep md ge (admit md) (settled w md os a ge)) _ _).
+  - refine (simulation_for w md os a ge hs borrowed enabled Built Unique _ Valid table s admit _ Long _ Closed Checks Bound _ Plain Reads Env Honest _).
+    + intros c l Ready (fuel & init & first & Neg & Start & Reach). destruct Env as [Base _].
+      exact (SelectTyped.open_operands md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Base)
+        (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Start
+        (SelectTyped.typed_call w md Valid ge c fuel init first Base Ready Neg Start) l Reach).
+    + intro B. destruct (Borrow B) as [E Init]. split; [exact E|]. intros c [Ready _]. now apply Init.
+    + intros c why v o m [Result _]. exact Result.
+    + intros c [Ready Eq]. split; [now apply BaseReady|]. split; [now rewrite Eq|now apply SelectLibrary.open_closed_on].
+  - intros x c l pc u Site [_ [Allowed Path]]. exact (checked_site_for _ _ _ borrowed enabled _ _ _ _ _ _ Checks Bound Allowed Path Site).
+Qed.
+
 Lemma selection_entry_on (s : func -> bool) enabled w table (Long : enabled = true -> SelectLibrary.long_generic w) md code rt (a : line_addresses rt code) hs ge f :
   validated md -> In (IFunc f) md -> s f = true /\ SelectScope.covered_on (family_for enabled) md s -> compiles_to_amd64 md code ->
   environment_of md rt ge -> SelectRuntime.honest w rt -> SelectLibrary.links_on_for s enabled OutsideStep w table rt code a md ge ->
@@ -4521,21 +4599,8 @@ Lemma selection_entry_on (s : func -> bool) enabled w table (Long : enabled = tr
     returns_outside a c /\ sites w rt code a md c) FileCall.owned (FileCall.result (SelectRuntime.function_lower w))
     a hs ge (layout_of md)).
 Proof.
-  intros Valid Member (Active & Plain & Reads & Closed & Checks) (os & Built & -> & Unique) Env Honest Link.
-  set (admit := from_entry (SelectRuntime.ready w) f).
-  assert (Bound : SelectScope.confined OutsideStep md ge (admit md) s).
-  { apply SelectScope.reached_inside; [exact (proj1 (environment_base _ _ _ Env))|exact Closed|].
-    intros c [_ ->]. now split. }
-  refine (drive (family_for enabled) admit FileCall.owned (FileCall.result (SelectRuntime.function_lower w)) (sites w)
-    md os rt a hs ge (tracking OutsideStep md ge (admit md) (settled w md os a ge)) _ _).
-  - refine (simulation_for w md os a ge hs enabled Built Unique _ Valid table s admit _ Long Closed Checks Bound _ Plain Reads Env Honest _).
-    + intros c l Ready (fuel & init & first & Neg & Start & Reach). destruct Env as [Base _].
-      exact (SelectTyped.open_operands md ge _ _ _ _ _ _ Valid Plain Reads (proj1 Base)
-        (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Start
-        (SelectTyped.typed_call w md Valid ge c fuel init first Base Ready Neg Start) l Reach).
-    + intros c why v o m [Result _]. exact Result.
-    + intros c [Ready Eq]. split; [exact Ready|]. split; [now rewrite Eq|now apply SelectLibrary.open_closed_on].
-  - intros x c l pc u Site [_ [Allowed Path]]. exact (checked_site_for _ _ _ enabled _ _ _ _ _ _ Checks Bound Allowed Path Site).
+  exact (selection_with s false enabled w table Long (SelectRuntime.ready w) md code rt a hs ge f
+    (fun _ H => H) ltac:(discriminate)).
 Qed.
 
 (** The same set of functions governs instruction selection and the
@@ -4628,6 +4693,52 @@ Proof.
     entry_allocates (selection_entry w table) md code f).
 Qed.
 End Application.
+
+(** A caller may keep local objects while a named library function runs.
+    We use the same environment to check the initial pointers and to
+    interpret each outside call. The ordinary entry theorems do not
+    require these checks. *)
+Section LibraryEntry.
+Context (ge : genv) (w : SelectRuntime.world) (table : SelectImport.imports).
+
+Lemma selection_library (s : func -> bool) md code rt (a : line_addresses rt code) hs env f :
+  validated md -> In (IFunc f) md -> s f = true /\ SelectScope.covered_on (family_with true false) md s ->
+  compiles_to_amd64 md code -> environment_of md rt env -> SelectRuntime.honest w rt ->
+  SelectLibrarySite.links ge s w table rt code a md env ->
+  inhabited (SelectFile.selected (OutsideStep:=Flavours.flagged) (fun c => from_entry (SelectLibrarySite.caller_ready ge w) f md c /\
+    returns_outside a c /\ sites w rt code a md c) FileCall.owned (FileCall.result (SelectRuntime.function_lower w))
+    a hs env (layout_of md)).
+Proof.
+  intros Valid Member Checks Built Env Honest [-> Link].
+  exact (selection_with Flavours.flagged s true false w table ltac:(discriminate) (SelectLibrarySite.caller_ready ge w)
+    md code rt a hs ge f (fun _ H => proj1 H) (fun _ => conj eq_refl (fun _ H => proj2 H)) Valid Member Checks Built Env Honest Link).
+Qed.
+
+Theorem safe_library_entry md code f (s : func -> bool) :
+  validated md -> In (IFunc f) md -> s f = true -> SelectScope.covered_on (family_with true false) md s ->
+  compiles_to_amd64 md code -> memory_safe Flavours.flagged (SelectRuntime.honest w)
+    (from_entry (SelectLibrarySite.caller_ready ge w) f) FileCall.owned (SelectLibrarySite.links ge s w table) (sites w) md code.
+Proof.
+  intros Valid Member Active Checks.
+  refine (GIMSO_entry Flavours.flagged (fun program g => s g = true /\ SelectScope.covered_on (family_with true false) program s)
+    (SelectRuntime.honest w) (SelectLibrarySite.caller_ready ge w) FileCall.owned (FileCall.result (SelectRuntime.function_lower w))
+    (SelectLibrarySite.links ge s w table) (sites w) _ (selection_library s) md code f Valid Member (conj Active Checks)).
+  intros program g (_ & Plain & Reads & _). now split.
+Qed.
+
+Theorem outcomes_library_entry md code f (s : func -> bool) :
+  validated md -> In (IFunc f) md -> s f = true -> SelectScope.covered_on (family_with true false) md s ->
+  compiles_to_amd64 md code -> preserves_outcomes Flavours.flagged (SelectRuntime.honest w)
+    (from_entry (SelectLibrarySite.caller_ready ge w) f) (FileCall.result (SelectRuntime.function_lower w))
+    (SelectLibrarySite.links ge s w table) (sites w) md code.
+Proof.
+  intros Valid Member Active Checks.
+  refine (partial_correctness_entry Flavours.flagged (fun program g => s g = true /\ SelectScope.covered_on (family_with true false) program s)
+    (SelectRuntime.honest w) (SelectLibrarySite.caller_ready ge w) FileCall.owned (FileCall.result (SelectRuntime.function_lower w))
+    (SelectLibrarySite.links ge s w table) (sites w) _ (selection_library s) md code f Valid Member (conj Active Checks)).
+  intros program g (_ & Plain & Reads & _). now split.
+Qed.
+End LibraryEntry.
 
 (** We exclude outside calls that need an import table, dynamic and
     variadic calls that need the linker to identify local function

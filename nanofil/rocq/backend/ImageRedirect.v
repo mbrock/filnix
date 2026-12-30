@@ -114,7 +114,7 @@ Proof.
       (SelectTyped.typed_call w md Valid ge d fuel init first Env Ok Neg Start) here Reach). }
   unfold candidate in Pass. rewrite !andb_true_iff in Pass. destruct Pass as [[Ok _] Chosen].
   destruct (Resolve x X Chosen) as (n & number & result & actuals & g & point & dst & Request & Over & Object & Table).
-  unfold request in Request. unfold fam_outside,thunk_family,thunk_for in Ok.
+  unfold request in Request. unfold fam_outside,thunk_family,thunk_for,thunk_with in Ok.
   destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
   destruct (decode_named (unmark op)) as [[[[idx d] [|name tag]] args]|] eqn:Dec; try discriminate.
   destruct tag as [sig|r k]; [|discriminate].
@@ -122,7 +122,7 @@ Proof.
   apply named_spec in Dec. destruct (unmark_spec op (context x) (eb_label eb)) as [Lines Count].
   rewrite Dec in Lines,Count.
   destruct (nth_error _ _) as [b|] eqn:Index; [|discriminate]. destruct (local_objects _) eqn:Objects; [|discriminate].
-  rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[[Kind Linked] Depth] Dest] Input] Source] Room] Check].
+  apply andb_true_iff in Ok as [_ Ok]. rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[[Kind Linked] Depth] Dest] Input] Source] Room] Check].
   set (rc := context x) in *. set (res := binding_of rc d) in *.
   set (target := SelectOutsideForm.target name sig) in *.
   set (invoke := SelectCall.direct_lines rc false (Abi.fast_args args) target).
@@ -154,7 +154,7 @@ Proof.
   set (atcall := mkLConfig (mkLFrame (fn x) st [] None (Exec (b_label b) (call::rest) (b_jump b))) cs m fuel).
   assert (State' : active_frame w md os a c s atcall u).
   { eapply keep_frame_local; [exact Ready|exact State|exact (here _ _ _ _ _ _ _ _ State)|reflexivity|reflexivity|reflexivity|intros p Away; reflexivity]. }
-  destruct (packet_at_call w md os a ge Typed x c s st cs b [] call rest m fuel u args true X Ready State' AtCall Input (incl_refl _)
+  destruct (packet_at_call w md os a ge Typed x c s st [] cs b [] call rest m fuel u args true X Ready State' AtCall Input (incl_refl _)
     (fun _ _ H => H))
     as (xs & zs & Given).
   assert (InBlock : In b (fn_blocks (fn x))) by now apply nth_error_In in Index.

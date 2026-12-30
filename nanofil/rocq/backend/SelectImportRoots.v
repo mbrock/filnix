@@ -16,6 +16,14 @@ Local Open Scope Z_scope.
 Definition waiting_calls l site := (resume_frame_at site (lc_frame l) (lf_store (lc_frame l)),
   mkPending (site_result site) None) :: lc_callers l.
 
+Lemma empty_waiting w md os rt (a : addresses rt (Amd64AuditCompiler.output_lines os)) c s l u site :
+  active_frame w md os a c s l u -> lf_locals (lc_frame l) = [] -> forall b, ~ saved_row (waiting_calls l site) b.
+Proof.
+  intros State Empty b ([|k] & lf & pd & x & n & At & Decl & Get).
+  - injection At as <- <-. cbn [resume_frame_at lf_locals] in Get. rewrite Empty in Get. discriminate.
+  - apply (empty_callers _ _ _ _ _ _ _ _ _ (continuation _ _ _ _ _ _ _ _ State) b). exists k,lf,pd,x,n. auto.
+Qed.
+
 Definition call_at l site := lf_at (lc_frame l) = Exec (site_label site)
   (Call (site_result site) (Global (site_name site)) (site_args site) :: site_rest site) (site_jump site).
 
@@ -48,7 +56,7 @@ Theorem recover_roots w md c l site st m t entry parent pl rc ls K ro arrays ski
   (forall n, needed f (lf_at (lc_frame next)) n -> In (n,P) (function_temps f) ->
     ~ In n (result_names (site_result site)) ->
     read_temp (lo_place (layout_of md) f) st n P = read_temp (lo_place (layout_of md) f) (lf_store (lc_frame l)) n P) ->
-  local_objects f = [] ->
+  local_roots w md c next t K ro ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   rc_framed rc = true -> frame rc parent (SelectRelease.released pop (fun _ => false) t) -> chain md base (lc_callers l) parent t ls ->
   length (lc_callers l) = length ls -> SelectRuntime.typed (projection md (waiting_calls l site) links base entry) w K m ro t ->
@@ -58,10 +66,10 @@ Theorem recover_roots w md c l site st m t entry parent pl rc ls K ro arrays ski
   (demands w md K m ro t (lc_frame next) (get_reg S64 RBP t) skip -> current_demands skip w md c next t K ro) ->
   resident_with skip w md c next t.
 Proof.
-  intros base f next links ReadBack Objects Plan Ctx Framed Frame Chain Size Saved Heap Slots Lock Unique Finish.
+  intros base f next links ReadBack Locals Plan Ctx Framed Frame Chain Size Saved Heap Slots Lock Unique Finish.
   pose proof (recover_words w md (waiting_calls l site) links K m ro t (f_equal S Size) Saved) as All.
   unfold waiting_calls,links in All. inversion All as [|? ? ? ? First Rest]; subst.
-  exists K,ro,arrays. split; [exact Heap|]. split; [apply empty_locals; exact Objects|]. split; [|split; [|exact (conj Slots Lock)]].
+  exists K,ro,arrays. split; [exact Heap|]. split; [exact Locals|]. split; [|split; [|exact (conj Slots Lock)]].
   - apply Finish. intros n p Class Need Old Read off Low.
     pose proof (Unique n Class Old) as Other.
     pose proof (ReadBack n Need Class Other) as Eq.

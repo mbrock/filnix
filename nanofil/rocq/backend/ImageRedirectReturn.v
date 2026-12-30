@@ -57,7 +57,9 @@ Proof.
   change (mkFunctionCall (symbol_name b) (callee b) xs (lc_mem l) child) with inner in Current,Words.
   rewrite Amount in Current.
   unfold back_at. rewrite <- (app_nil_r (release pop)). apply release_step; [exact Room|].
-  intro h. split; [reflexivity|]. split; [reflexivity|]. exists m. split; [exact Reserve|].
+  intro h. split; [reflexivity|]. split; [reflexivity|]. exists m. split.
+  { intro Spare. rewrite (proj1 (proj2 Control) Objects) in Spare.
+    exact (SelectBank.resume _ _ _ _ (SelectBank.chain _ _ _ _ (SelectBank.refund w c [] _ _ Spare eq_refl) Reserve)). }
   set (t := released pop h v).
   assert (B : bytes t = bytes v) by apply released_bytes.
   assert (M : mapped t = mapped v) by apply released_map.
@@ -67,8 +69,9 @@ Proof.
   replace (refresh (lf_store (lc_frame l)) v) with (refresh (lf_store (lc_frame l)) t) in Current
     by (unfold t,released; destruct (pop >? 0); reflexivity).
   refine (resume_import w md os a ge c l site xs o m t child parent pl rc ls K' ro' arrays' dest k _ Program Ready Reach Replay
-    Control Objects (or_introl Site) Args Safe Plan Ctx Framed Home Res Current _ _ Size _ _ Origins
+    Control _ (or_introl Site) Args Safe Plan Ctx Framed Home Res Current _ _ Size _ _ Origins
     (SelectMapLocal.same_words _ _ _ _ _ _ B M Scan) ltac:(rewrite B; exact Free) _ _).
+  - intro st. split; [intro Has; exact (False_rect _ (Has Objects))|now apply empty_locals].
   - unfold backed. now rewrite M.
   - eapply chain_above; [exact Old|intros; now rewrite B].
   - intros x cap Slot. unfold SelectRuntime.word_at. rewrite B.
@@ -117,9 +120,9 @@ Proof.
     destruct moves as [|line tail]; [inversion Pos|].
     refine (segment_local mode c ge lo cut (routed mode) _ (resume + (length (release pop) + length (line::tail))) next
       _ (line::tail) _ next t ltac:(intros x H; apply Here; apply in_or_app; now right) (rt_refl _ _ _) Moves ltac:(lia) ltac:(intros; apply Quiet; lia) Read).
-    intros dst mid t' j _ (-> & -> & Backed & State & Roots) To. cbn [SelectFragment.destination] in To. subst j.
-    split; [exact Cut|]. split; [apply Site|]. constructor; try assumption. apply running; eauto. intro Has. exact (False_rect _ (Has Objects)).
-    exact (SelectBank.resume _ _ _ _ (SelectBank.chain _ _ _ _ Reserve Kept)). }
+    intros dst mid t' j _ (-> & -> & Backed & State & Roots & Live) To. cbn [SelectFragment.destination] in To. subst j.
+    split; [exact Cut|]. split; [apply Site|]. constructor; try assumption. apply running; eauto.
+    exact (Kept (SelectBank.resume _ _ _ _ Reserve)). }
   destruct (release pop); [exact Done|exists l; split; [apply rt_refl|exact Done]].
 Qed.
 End Return.

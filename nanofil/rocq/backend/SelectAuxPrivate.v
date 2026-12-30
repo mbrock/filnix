@@ -14,15 +14,15 @@ Definition headers f pl rc s u := rc_framed rc = true -> forall x n, In (x,n) (l
   layout_ok f pl rc x n = true /\ exists obj root, storage rc x = Some (obj,root) /\
   (contents s u root = 0 \/ contents s u root = at_slot s (ls_aux obj) /\ contents s u (ls_aux obj) = ls_padded obj/8).
 
-Lemma live_headers w md c l s u pl rc : let f := lf_fn (lc_frame l) in
-  SelectLocalState.live w md c l u -> SelectRep.active md s l u ->
+Lemma headers_at w md c l s u pl rc : let f := lf_fn (lc_frame l) in
+  SelectLocalState.live w md c l u -> get_reg S64 RBP u = stack s - 8 ->
   (forall b, lf_at (lc_frame l) <> Enter b None) ->
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
   headers f pl rc s u.
 Proof.
   intros f Live Top Body Plan Ctx F x n Member.
   destruct (Live ltac:(intro E; unfold f in Member; now rewrite E in Member)) as (Outer & _ & State).
-  rewrite (active_base _ _ _ _ Top) in State. unfold f in *. destruct (lf_at (lc_frame l)) as [|b [p|]|]; try now elim (Body b).
+  rewrite Top in State. unfold f in *. destruct (lf_at (lc_frame l)) as [|b [p|]|]; try now elim (Body b).
   all: destruct State as (_ & _ & _ & All); destruct (All pl rc Plan Ctx x n Member) as [Test Data];
     split; [exact Test|]; destruct (existsb _ _) in Data.
   all: try solve [unfold layout_ok in Test; destruct (storage _ _) as [[obj d]|] eqn:E; [|discriminate];
@@ -30,6 +30,13 @@ Proof.
   all: destruct Data as (base & _ & _ & _ & _ & _ & _ & obj & root & Obj & _ & Key & Ptr & Count & _);
     exists obj,root; split; [unfold storage; now rewrite Obj,Key|now right].
 Qed.
+
+Lemma live_headers w md c l s u pl rc : let f := lf_fn (lc_frame l) in
+  SelectLocalState.live w md c l u -> SelectRep.active md s l u ->
+  (forall b, lf_at (lc_frame l) <> Enter b None) ->
+  lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
+  headers f pl rc s u.
+Proof. intros f Live Active. exact (headers_at _ _ _ _ _ _ _ _ Live (active_base _ _ _ _ Active)). Qed.
 
 Lemma keep_headers f pl rc s u v : headers f pl rc s u -> exit_area rc s u ->
   local_words rc (allocated_placement f pl rc) s u v -> headers f pl rc s v.

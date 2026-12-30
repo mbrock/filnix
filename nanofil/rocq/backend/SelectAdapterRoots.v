@@ -54,7 +54,7 @@ Lemma scalar_copy_roots out t :
 Proof.
   intros next Objects Program Ready Origins Member Plan Ctx Control Empty Prior Frame State (Body & Local & Map' & Writes & Payload).
   pose proof (proj2 (proj2 (proj2 Control))) as Point.
-  refine (result_roots w md os addr ge [] c next v t parent pl caller v Objects Ready Control Empty Prior Plan Ctx State Frame eq_refl Local Map'
+  refine (empty_result_roots w md os addr ge [] c next v t parent pl caller v Objects Ready Control Empty Prior Plan Ctx State Frame eq_refl Local Map'
     Origins Program Member _ _).
   { intros K' ro' Meta _ e Al Away Old. rewrite (Payload e Al (fun n => Away (KTmp n) (or_intror (ex_intro _ n eq_refl)))).
     eapply SelectMapKeep.classified_more; [exact Meta| |exact Old]. intros y obj Live At. split; [exact Live|now exists obj]. }
@@ -119,7 +119,7 @@ Proof.
         Point Head TLS Apart Map Private Same (ex_intro _ v (conj Frame (conj eq_refl eq_refl))) _).
       intros Meta Active. split; [exact Active|]. eexists. split; [exact Read|]. rewrite Word.
       eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|exact Meta]. }
-    refine (pointer_roots w md os addr ge c next z t d parent off pl caller v mid Objects Ready Control Empty Prior Plan Ctx State Low
+    refine (empty_pointer_roots w md os addr ge c next z t d parent off pl caller v mid Objects Ready Control Empty Prior Plan Ctx State Low
       Frame Good eq_refl eq_refl Local _ Map' Origins (conj Valid (conj Plain (conj Keep Env))) Member Payload (Keeps mid Old)). now rewrite Word.
 Qed.
 End Roots.

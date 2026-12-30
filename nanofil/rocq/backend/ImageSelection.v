@@ -19,7 +19,7 @@ Inductive supplied (E : OpenIR.effect) (w : world) (md : Syntax.module) (ge : ge
     force_pieces (Regs.module_code_allocated md) = Some os ->
     s (call_function c) = true -> SelectScope.covered_on SelectFamilies.family md s ->
     SelectFamilies.channel_on (OutsideStep:=E) w md os a ge mode (fun d => d = c) s ->
-    Forall (SelectFamilies.row (OutsideStep:=E) w md os a ge mode (fun d => d = c)) (SelectFamilies.present_for md false s) ->
+    Forall (SelectFamilies.row (OutsideStep:=E) w md os a ge mode (fun d => d = c)) (SelectFamilies.present_for md false false s) ->
     supplied E w md ge rt c a mode.
 
 Lemma start_file E w md ge rt c lines (a : addresses rt lines) mode :

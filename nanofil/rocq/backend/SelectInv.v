@@ -1398,8 +1398,10 @@ Qed.
 (** Saving a result must leave every pointer that an older caller
     needs intact. The caller writes only to its own frame, so neither
     word of a pointer result can overwrite those pointers. *)
-Lemma result_roots skip c l u v s pl rc t :
-  local_objects (lf_fn (lc_frame l)) = [] ->
+Lemma result_roots_by skip c l u v s pl rc t :
+  SelectLocalState.live w md c l u ->
+  (local_objects (lf_fn (lc_frame l)) <> [] -> get_reg S64 RBP t = get_reg S64 RBP u /\
+    SelectLocalKeep.local_words rc (allocated_placement (lf_fn (lc_frame l)) pl rc) s u v) ->
   SelectRuntime.ready w md c -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
   SelectRetained.resident_with skip w md c l u ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
@@ -1410,19 +1412,37 @@ Lemma result_roots skip c l u v s pl rc t :
     keeps_row w K (lc_mem l) rc s u v) ->
   (forall K ro, SelectRuntime.metadata_kept w u v -> SelectRetained.current_demands skip w md c l u K ro ->
     SelectRetained.demands w md K (lc_mem l) ro v (lc_frame l) (get_reg S64 RBP v) []) ->
-  SelectRetained.resident w md c l v.
+  SelectRetained.resident w md c l v /\ SelectLocalState.live w md c l v.
 Proof.
-  intros Objects Ready (_ & _ & _ & Point) Empty Roots Plan Ctx State Before Same Local Map Origins [V _] Member Row Update.
+  intros Live Kept Ready (_ & _ & _ & Point) Empty Roots Plan Ctx State Before Same Local Map Origins [V _] Member Row Update.
+  assert (Base : local_objects (lf_fn (lc_frame l)) <> [] -> get_reg S64 RBP u = (stack s - 8)%Z)
+    by (intro Has; rewrite <- (proj1 (Kept Has)); exact (proj1 Before)).
+  pose proof (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ State)) as After.
+  assert (Area : exit_area rc s u).
+  { destruct (area _ _ _ _ State _ _ Plan Ctx) as [A B C D E F Access G H].
+    constructor; try assumption. intros p Range. unfold accessible. rewrite <- Map. now apply Access. }
+  split.
+  2: { intro Has. specialize (Base Has). pose proof (proj2 (Kept Has)) as Words.
+       refine (SelectLocalState.carry w md c l u l v s Live eq_refl eq_refl eq_refl (fun b => Point b None) (fun b => Point b None) eq_refl (fun _ _ H => H) Base After _ Has).
+       intros p r f P R x n Test. unfold f in *. rewrite Plan in P. injection P as <-. rewrite Ctx in R. injection R as <-.
+       exact (SelectLocalKeep.kept_binding _ _ _ _ _ _ _ _ _ _ Test Area Words). }
   eapply change_roots; [exact Ready|exact Roots|reflexivity|exact Map|exact (outer_change _ _ _ _ (bounds_at _ _ _ _ State) Map Local)|reflexivity|reflexivity| |].
-  { intros. now apply SelectLocalHomes.absent. }
+  { intros K ro Meta Homes. destruct (local_objects (lf_fn (lc_frame l))) eqn:Objs; [now apply SelectLocalHomes.absent|].
+    specialize (Base ltac:(discriminate)). specialize (Kept ltac:(discriminate)) as [_ Keep].
+    eapply SelectLocalHomes.keep_homes; [exact Base|exact After|exact Homes|reflexivity|reflexivity| |intros; reflexivity|].
+    - intros plan ctx P R _. rewrite Plan in P. injection P as <-. rewrite Ctx in R. injection R as <-. now split.
+    - intros. eapply SelectRetained.home_change; eauto. }
   intros K ro Meta Old Waiting Init Words. split.
   { refine (local_map _ _ _ _ _ _ _ _ _ Ready Origins V Member
       Plan Ctx State Before Same Local Map Init Meta _ (fun d _ => Row _ _ Meta Old d) Words).
-    intros F o Loaded Young. pose proof Loaded as (_ & _ & List & _).
-    eapply SelectAuxRow.update_row; [exact Meta|exact List|exact Young|].
-    intros i I. destruct (SelectAuxPrivate.array_name _ _ _ _ _ s _ _ _ V Member Plan Ctx
-      ltac:(intros _ x n H; now rewrite Objects in H) F Loaded I) as (x & n & obj & root & H & _).
-    now rewrite Objects in H. }
+    destruct (local_objects (lf_fn (lc_frame l))) eqn:Objs.
+    - intros F o Loaded Young. pose proof Loaded as (_ & _ & List & _).
+      eapply SelectAuxRow.update_row; [exact Meta|exact List|exact Young|].
+      intros i I. destruct (SelectAuxPrivate.array_name _ _ _ _ _ s _ _ _ V Member Plan Ctx
+        ltac:(intros _ x n H; now rewrite Objs in H) F Loaded I) as (x & n & obj & root & H & _).
+      now rewrite Objs in H.
+    - exact (SelectAuxPrivate.private_arrays _ _ _ _ _ _ _ _ _ _ _ V Member Plan Ctx Meta Map
+        (SelectAuxPrivate.headers_at _ _ _ _ _ _ _ _ Live (Base ltac:(discriminate)) (fun b => Point b None) Plan Ctx) Area (proj2 (Kept ltac:(discriminate)))). }
   destruct (in_body c l v K ro (fun b => Point b None)) as [Now Parents]. split.
   - apply SelectRetained.at_cut; [exact Empty|]. apply Now. now apply Update.
   - apply Parents. destruct (suspended_at _ _ _ _ State) as (ls & Chain & Count).
@@ -1439,6 +1459,43 @@ Proof.
     { induction ls0; intros tail head H; [exact H|]. simpl in *. rewrite Same in H. intuition. }
     apply Move in Seen.
     rewrite (SelectRetained.prefix_unique _ _ _ _ _ Seen Prefix (eq_trans (eq_sym (Forall2_length Count)) (Forall2_length All))). exact All.
+Qed.
+
+Lemma result_roots skip c l u v s pl rc t :
+  SelectLocalState.live w md c l u -> get_reg S64 RBP t = get_reg S64 RBP u ->
+  SelectLocalKeep.local_words rc (allocated_placement (lf_fn (lc_frame l)) pl rc) s u v ->
+  SelectRuntime.ready w md c -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
+  SelectRetained.resident_with skip w md c l u ->
+  Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
+  allocated_context (Abi.module_symbols md) (lf_fn (lc_frame l)) pl = Some rc ->
+  active_frame c s l v -> frame rc s t -> bytes t = bytes u -> local_bytes s u v -> mapped v = mapped u ->
+  SelectRuntime.origin_links w rt -> program_ok -> In (IFunc (lf_fn (lc_frame l))) md ->
+  (forall K ro, SelectRuntime.metadata_kept w u v -> SelectRetained.current_demands skip w md c l u K ro ->
+    keeps_row w K (lc_mem l) rc s u v) ->
+  (forall K ro, SelectRuntime.metadata_kept w u v -> SelectRetained.current_demands skip w md c l u K ro ->
+    SelectRetained.demands w md K (lc_mem l) ro v (lc_frame l) (get_reg S64 RBP v) []) ->
+  SelectRetained.resident w md c l v /\ SelectLocalState.live w md c l v.
+Proof.
+  intros Live BP Kept. exact (result_roots_by skip c l u v s pl rc t Live (fun _ => conj BP Kept)).
+Qed.
+
+Lemma empty_result_roots skip c l u v s pl rc t :
+  local_objects (lf_fn (lc_frame l)) = [] ->
+  SelectRuntime.ready w md c -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
+  SelectRetained.resident_with skip w md c l u ->
+  Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
+  allocated_context (Abi.module_symbols md) (lf_fn (lc_frame l)) pl = Some rc ->
+  active_frame c s l v -> frame rc s t -> bytes t = bytes u -> local_bytes s u v -> mapped v = mapped u ->
+  SelectRuntime.origin_links w rt -> program_ok -> In (IFunc (lf_fn (lc_frame l))) md ->
+  (forall K ro, SelectRuntime.metadata_kept w u v -> SelectRetained.current_demands skip w md c l u K ro ->
+    keeps_row w K (lc_mem l) rc s u v) ->
+  (forall K ro, SelectRuntime.metadata_kept w u v -> SelectRetained.current_demands skip w md c l u K ro ->
+    SelectRetained.demands w md K (lc_mem l) ro v (lc_frame l) (get_reg S64 RBP v) []) ->
+  SelectRetained.resident w md c l v.
+Proof.
+  intros Nil Ready Frame Empty Roots Plan Ctx State Before Same Local Map Origins Program Member Row Update.
+  exact (proj1 (result_roots_by skip c l u v s pl rc t (fun H => False_rect _ (H Nil)) (fun H => False_rect _ (H Nil))
+    Ready Frame Empty Roots Plan Ctx State Before Same Local Map Origins Program Member Row Update)).
 Qed.
 
 (** An indirect call jumps over the generic adapter after copying
@@ -1476,9 +1533,9 @@ Qed.
 (** If two names share the result slot, the located store gives both
     pointers the same capability. Every other root keeps its word,
     even if the caller first spills the address. *)
-Lemma pointer_roots c l u v d s off pl rc t mid :
+Lemma pointer_roots_by c l u v d s off pl rc t mid :
   let pm := lo_place lo (lf_fn (lc_frame l)) in
-  local_objects (lf_fn (lc_frame l)) = [] ->
+  SelectLocalState.live w md c l u -> (local_objects (lf_fn (lc_frame l)) <> [] -> In (d,P) (pm_temps pm)) ->
   SelectRuntime.ready w md c -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
   SelectRetained.resident_with [d] w md c l u ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
@@ -1487,13 +1544,22 @@ Lemma pointer_roots c l u v d s off pl rc t mid :
   frame rc s t -> slot_ok rc s t off -> bytes t = bytes u -> get_reg S64 RBP t = get_reg S64 RBP u ->
   local_bytes s u v -> bytes v = write_at S64 (bytes mid) (at_slot s off) (get_reg S64 RCX u) -> mapped v = mapped u ->
   SelectRuntime.origin_links w rt -> program_ok -> In (IFunc (lf_fn (lc_frame l))) md ->
+  (local_objects (lf_fn (lc_frame l)) <> [] -> forall e, (e mod 8 = 0)%Z -> pm_home pm d <> HSlot e -> contents s mid e = contents s t e) ->
   (forall e, (e mod 8 = 0)%Z -> (forall n, slot (rc_cx rc) (KTmp n) <> Some e) -> contents s mid e = contents s t e) ->
   (forall n x k e, read_temp pm (lf_store (lc_frame l)) n P = Some (WPtr (mkPtr x k)) ->
     pm_lower pm n = HSlot e -> (e mod 8 = 0)%Z -> contents s mid e = contents s t e) ->
-  SelectRetained.resident w md c l v.
+  SelectRetained.resident w md c l v /\ SelectLocalState.live w md c l v.
 Proof.
-  intros pm Objects Ready Frame Empty Roots Plan Ctx State Dest Before Slot Same BP Local Bytes Map Origins Program Fn Payload Other.
-  refine (result_roots [d] _ _ _ _ _ _ _ _ Objects Ready Frame Empty Roots Plan Ctx State Before Same Local Map Origins Program Fn _ _).
+  intros pm Live Temp Ready Frame Empty Roots Plan Ctx State Dest Before Slot Same BP Local Bytes Map Origins Program Fn AwayHome Payload Other.
+  refine (result_roots_by [d] _ _ _ _ _ _ _ _ Live _ Ready Frame Empty Roots Plan Ctx State Before Same Local Map Origins Program Fn _ _).
+  { intro Has. specialize (Temp Has). specialize (AwayHome Has). split; [exact BP|].
+    intros i Good Free _. assert (Eq : pm = allocated_placement (lf_fn (lc_frame l)) pl rc).
+    { unfold pm,lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
+    rewrite <- Eq in Free. specialize (Free d P Temp).
+    assert (Ne : i <> off) by (intros ->; apply Free; right; auto).
+    pose proof (spill_other s mid off (get_reg S64 RCX u) i Ne (slot_align _ _ _ _ Good) (slot_align _ _ _ _ Slot)) as Kept.
+    rewrite (AwayHome i (slot_align _ _ _ _ Good) ltac:(intro E; apply Free; left; auto)) in Kept.
+    unfold contents in Kept |- *. cbn [set_bytes bytes] in Kept. now rewrite Bytes,Kept,Same. }
   { intros K ro Meta [_ [ptr [_ Root]]] e Al Away Old. unfold contents. rewrite Bytes.
     eapply SelectMapKeep.classified_more with (K:=K) (m:=lc_mem l); [exact Meta| |].
     - intros x obj Keep At. split; [exact Keep|now exists obj].
@@ -1517,6 +1583,50 @@ Proof.
     + specialize (Other n x k e Read Low Align). unfold contents,at_slot in Other. rewrite Other,Same.
       eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|exact Meta].
     + pose proof (slot_align _ _ _ _ Slot). unfold at_slot. cbn. pose proof (Z.div_mod e 8 ltac:(lia)). pose proof (Z.div_mod off 8 ltac:(lia)). lia.
+Qed.
+
+Lemma pointer_roots c l u v d s off pl rc t mid :
+  let pm := lo_place lo (lf_fn (lc_frame l)) in
+  SelectLocalState.live w md c l u -> In (d,P) (pm_temps pm) ->
+  SelectRuntime.ready w md c -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
+  SelectRetained.resident_with [d] w md c l u ->
+  Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
+  allocated_context (Abi.module_symbols md) (lf_fn (lc_frame l)) pl = Some rc ->
+  active_frame c s l v -> pm_lower pm d = HSlot off ->
+  frame rc s t -> slot_ok rc s t off -> bytes t = bytes u -> get_reg S64 RBP t = get_reg S64 RBP u ->
+  local_bytes s u v -> bytes v = write_at S64 (bytes mid) (at_slot s off) (get_reg S64 RCX u) -> mapped v = mapped u ->
+  SelectRuntime.origin_links w rt -> program_ok -> In (IFunc (lf_fn (lc_frame l))) md ->
+  (forall e, (e mod 8 = 0)%Z -> pm_home pm d <> HSlot e -> contents s mid e = contents s t e) ->
+  (forall e, (e mod 8 = 0)%Z -> (forall n, slot (rc_cx rc) (KTmp n) <> Some e) -> contents s mid e = contents s t e) ->
+  (forall n x k e, read_temp pm (lf_store (lc_frame l)) n P = Some (WPtr (mkPtr x k)) ->
+    pm_lower pm n = HSlot e -> (e mod 8 = 0)%Z -> contents s mid e = contents s t e) ->
+  SelectRetained.resident w md c l v /\ SelectLocalState.live w md c l v.
+Proof.
+  intros pm Live Temp Ready Frame Empty Roots Plan Ctx State Dest Before Slot Same BP Local Bytes Map Origins Program Fn Away.
+  exact (pointer_roots_by c l u v d s off pl rc t mid Live (fun _ => Temp) Ready Frame Empty Roots Plan Ctx State Dest
+    Before Slot Same BP Local Bytes Map Origins Program Fn (fun _ => Away)).
+Qed.
+
+Lemma empty_pointer_roots c l u v d s off pl rc t mid :
+  let pm := lo_place lo (lf_fn (lc_frame l)) in
+  local_objects (lf_fn (lc_frame l)) = [] ->
+  SelectRuntime.ready w md c -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
+  SelectRetained.resident_with [d] w md c l u ->
+  Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
+  allocated_context (Abi.module_symbols md) (lf_fn (lc_frame l)) pl = Some rc ->
+  active_frame c s l v -> pm_lower pm d = HSlot off ->
+  frame rc s t -> slot_ok rc s t off -> bytes t = bytes u -> get_reg S64 RBP t = get_reg S64 RBP u ->
+  local_bytes s u v -> bytes v = write_at S64 (bytes mid) (at_slot s off) (get_reg S64 RCX u) -> mapped v = mapped u ->
+  SelectRuntime.origin_links w rt -> program_ok -> In (IFunc (lf_fn (lc_frame l))) md ->
+  (forall e, (e mod 8 = 0)%Z -> (forall n, slot (rc_cx rc) (KTmp n) <> Some e) -> contents s mid e = contents s t e) ->
+  (forall n x k e, read_temp pm (lf_store (lc_frame l)) n P = Some (WPtr (mkPtr x k)) ->
+    pm_lower pm n = HSlot e -> (e mod 8 = 0)%Z -> contents s mid e = contents s t e) ->
+  SelectRetained.resident w md c l v.
+Proof.
+  intros pm Nil Ready Frame Empty Roots Plan Ctx State Dest Before Slot Same BP Local Bytes Map Origins Program Fn Payload Other.
+  exact (proj1 (pointer_roots_by c l u v d s off pl rc t mid (fun H => False_rect _ (H Nil)) (fun H => False_rect _ (H Nil))
+    Ready Frame Empty Roots Plan Ctx State Dest Before Slot Same BP Local Bytes Map Origins Program Fn
+    (fun H => False_rect _ (H Nil)) Payload Other)).
 Qed.
 
 Lemma finish_pointer_by c l pc u d : SelectRuntime.origin_links w rt -> inv_at_by mode [d] c l pc u ->
@@ -1543,7 +1653,7 @@ Proof.
        apply finish_channel_by; [exact Exit|]. intros j Start. constructor; try assumption.
        - change (backed c (released pop h u)). unfold backed. rewrite released_map. exact Map.
        - apply running; eauto.
-       - refine (pointer_roots _ _ _ _ _ _ _ _ _ _ (SelectResult.install_slot s e g (released pop h u)) Objects Ready Frame Empty Roots
+       - refine (empty_pointer_roots _ _ _ _ _ _ _ _ _ _ (SelectResult.install_slot s e g (released pop h u)) Objects Ready Frame Empty Roots
            Plan Ctx Write Lower Before Root (released_bytes _ _ _) _ _ _ (released_map pop h u) Origins Program Member _ _).
          + apply released_reg. discriminate.
          + intros p Away. rewrite <- (released_bytes pop h u). apply (pair_local _ _ _ _ _ g Before Good Root).
@@ -1576,7 +1686,7 @@ Proof.
   apply finish_channel_by; [exact Exit|]. intros j Start. constructor; try assumption.
   - unfold backed. rewrite Effect. exact Map.
   - apply running; eauto.
-  - refine (pointer_roots _ _ _ _ _ _ _ _ _ _ t Objects Ready Frame Empty Roots Plan Ctx Body Dest Before Slot
+  - refine (empty_pointer_roots _ _ _ _ _ _ _ _ _ _ t Objects Ready Frame Empty Roots Plan Ctx Body Dest Before Slot
       (released_bytes _ _ _) _ _ _ Effect Origins Program Member ltac:(reflexivity) ltac:(reflexivity)).
     + apply released_reg. discriminate.
     + intros p Away. rewrite Bytes,<- (released_bytes pop flags u). apply (private_slot _ _ _ _ (get_reg S64 RCX u) Slot Before).
@@ -1619,8 +1729,8 @@ Definition keeps_bounds rc s st u v := forall i, (i mod 8 = 0)%Z ->
   ((forall n, slot (rc_cx rc) (KTmp n) <> Some i) \/ exists cap, st (HSlot i) = CCap cap) ->
   contents s v i = contents s u i.
 
-Lemma numeric_roots c l u s pl rc t v :
-  local_objects (lf_fn (lc_frame l)) = [] ->
+Lemma numeric_roots_by c l u s pl rc t v :
+  SelectLocalState.live w md c l u -> (local_objects (lf_fn (lc_frame l)) <> [] -> SelectLocalKeep.local_words rc (allocated_placement (lf_fn (lc_frame l)) pl rc) s u v) ->
   SelectRuntime.ready w md c -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
   SelectRetained.resident w md c l u ->
   Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
@@ -1629,10 +1739,10 @@ Lemma numeric_roots c l u s pl rc t v :
   bytes t = bytes u -> mapped v = mapped u -> get_reg S64 RBP t = get_reg S64 RBP u ->
   SelectRuntime.origin_links w rt -> program_ok -> In (IFunc (lf_fn (lc_frame l))) md ->
   keeps_bounds rc s (lf_store (lc_frame l)) u v ->
-  SelectRetained.resident w md c l v.
+  SelectRetained.resident w md c l v /\ SelectLocalState.live w md c l v.
 Proof.
-  intros Objects Ready Frame Empty Roots Plan Ctx Write Before Local Bytes Map BP Origins Program Fn Stable.
-  refine (result_roots [] _ _ _ _ _ _ _ _ Objects Ready Frame Empty Roots Plan Ctx Write Before Bytes Local Map Origins Program Fn _ _).
+  intros Live Kept Ready Frame Empty Roots Plan Ctx Write Before Local Bytes Map BP Origins Program Fn Stable.
+  refine (result_roots_by [] _ _ _ _ _ _ _ _ Live (fun H => conj BP (Kept H)) Ready Frame Empty Roots Plan Ctx Write Before Bytes Local Map Origins Program Fn _ _).
   - intros K ro Meta _ i Al Away Old.
     rewrite (Stable i Al (or_introl (fun n => Away (KTmp n) (or_intror (ex_intro _ n eq_refl))))).
     eapply SelectMapKeep.classified_more; [exact Meta| |exact Old].
@@ -1653,7 +1763,89 @@ Proof.
     eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|exact Meta].
 Qed.
 
+Lemma numeric_roots c l u s pl rc t v :
+  SelectLocalState.live w md c l u -> SelectLocalKeep.local_words rc (allocated_placement (lf_fn (lc_frame l)) pl rc) s u v ->
+  SelectRuntime.ready w md c -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
+  SelectRetained.resident w md c l u ->
+  Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
+  allocated_context (Abi.module_symbols md) (lf_fn (lc_frame l)) pl = Some rc ->
+  active_frame c s l v -> frame rc s t -> local_bytes s u v ->
+  bytes t = bytes u -> mapped v = mapped u -> get_reg S64 RBP t = get_reg S64 RBP u ->
+  SelectRuntime.origin_links w rt -> program_ok -> In (IFunc (lf_fn (lc_frame l))) md ->
+  keeps_bounds rc s (lf_store (lc_frame l)) u v ->
+  SelectRetained.resident w md c l v /\ SelectLocalState.live w md c l v.
+Proof.
+  intros Live Kept. exact (numeric_roots_by c l u s pl rc t v Live (fun _ => Kept)).
+Qed.
+
+Lemma empty_numeric_roots c l u s pl rc t v :
+  local_objects (lf_fn (lc_frame l)) = [] ->
+  SelectRuntime.ready w md c -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
+  SelectRetained.resident w md c l u ->
+  Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
+  allocated_context (Abi.module_symbols md) (lf_fn (lc_frame l)) pl = Some rc ->
+  active_frame c s l v -> frame rc s t -> local_bytes s u v ->
+  bytes t = bytes u -> mapped v = mapped u -> get_reg S64 RBP t = get_reg S64 RBP u ->
+  SelectRuntime.origin_links w rt -> program_ok -> In (IFunc (lf_fn (lc_frame l))) md ->
+  keeps_bounds rc s (lf_store (lc_frame l)) u v ->
+  SelectRetained.resident w md c l v.
+Proof.
+  intros Nil Ready Frame Empty Roots Plan Ctx Write Before Local Bytes Map BP Origins Program Fn Stable.
+  exact (proj1 (numeric_roots_by c l u s pl rc t v (fun H => False_rect _ (H Nil)) (fun H => False_rect _ (H Nil))
+    Ready Frame Empty Roots Plan Ctx Write Before Local Bytes Map BP Origins Program Fn Stable)).
+Qed.
+
+Lemma scalar_roots_by c l u s pl rc t e v z :
+  SelectLocalState.live w md c l u ->
+  SelectRuntime.ready w md c -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
+  SelectRetained.resident w md c l u ->
+  Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
+  allocated_context (Abi.module_symbols md) (lf_fn (lc_frame l)) pl = Some rc ->
+  active_frame c s l v -> frame rc s t -> slot_ok rc s t e ->
+  (forall cap, lf_store (lc_frame l) (HSlot e) <> CCap cap) ->
+  bytes t = bytes u -> mapped v = mapped u -> get_reg S64 RBP t = get_reg S64 RBP u ->
+  bytes v = write_at S64 (bytes t) (at_slot s e) z ->
+  SelectRuntime.origin_links w rt -> program_ok -> In (IFunc (lf_fn (lc_frame l))) md ->
+  (exists n, slot (rc_cx rc) (KTmp n) = Some e /\ (local_objects (lf_fn (lc_frame l)) <> [] ->
+    exists k, In (n,k) (pm_temps (lo_place lo (lf_fn (lc_frame l)))) /\ pm_home (lo_place lo (lf_fn (lc_frame l))) n = HSlot e)) ->
+  SelectRetained.resident w md c l v /\ SelectLocalState.live w md c l v.
+Proof.
+  intros Live Ready Frame Empty Roots Plan Ctx Write Before Good Cell Bytes Map BP Stored Origins Program Fn (n & Slot & Named).
+  refine (numeric_roots_by _ _ _ _ _ _ _ _ Live _ Ready Frame Empty Roots Plan Ctx Write Before _ Bytes Map BP Origins Program Fn _).
+  - intros Has i Safe Free _. destruct (Named Has) as (kind & Temp & Home). unfold lo,layout_of in Temp,Home. cbn [allocated_layout lo_place] in Temp,Home.
+    unfold function_placement in Temp,Home. rewrite Plan,Ctx in Temp,Home.
+    assert (Ne : i <> e) by (intros ->; apply (Free n kind Temp); left; auto).
+    pose proof (spill_other s t e z i Ne (slot_align _ _ _ _ Safe) (slot_align _ _ _ _ Good)) as Kept.
+    unfold contents in Kept |- *. cbn [set_bytes bytes] in Kept. now rewrite Stored,Kept,Bytes.
+  - intros p Away. rewrite Stored, <- Bytes. apply (private_slot _ _ _ _ z Good Before).
+    unfold top_link. now rewrite Bytes.
+  - intros i Al Away. assert (Ne : i <> e).
+    { intros ->. destruct Away as [Free|[k Eq]]; [exact (Free n Slot)|exact (Cell k Eq)]. }
+    pose proof (spill_other s t e z i Ne Al (slot_align _ _ _ _ Good)) as Kept.
+    unfold contents in Kept |- *. cbn [set_bytes bytes] in Kept. now rewrite Stored,Kept,Bytes.
+Qed.
+
 Lemma scalar_roots c l u s pl rc t e v z :
+  SelectLocalState.live w md c l u ->
+  SelectRuntime.ready w md c -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
+  SelectRetained.resident w md c l u ->
+  Abi.lower_function (Abi.module_symbols md) (lf_fn (lc_frame l)) = Some pl ->
+  allocated_context (Abi.module_symbols md) (lf_fn (lc_frame l)) pl = Some rc ->
+  active_frame c s l v -> frame rc s t -> slot_ok rc s t e ->
+  (forall cap, lf_store (lc_frame l) (HSlot e) <> CCap cap) ->
+  bytes t = bytes u -> mapped v = mapped u -> get_reg S64 RBP t = get_reg S64 RBP u ->
+  bytes v = write_at S64 (bytes t) (at_slot s e) z ->
+  SelectRuntime.origin_links w rt -> program_ok -> In (IFunc (lf_fn (lc_frame l))) md ->
+  (exists n k, slot (rc_cx rc) (KTmp n) = Some e /\ In (n,k) (pm_temps (lo_place lo (lf_fn (lc_frame l)))) /\
+     pm_home (lo_place lo (lf_fn (lc_frame l))) n = HSlot e) ->
+  SelectRetained.resident w md c l v /\ SelectLocalState.live w md c l v.
+Proof.
+  intros Live Ready Frame Empty Roots Plan Ctx Write Before Good Cell Bytes Map BP Stored Origins Program Fn (n & kind & Slot & Temp & Home).
+  refine (scalar_roots_by c l u s pl rc t e v z Live Ready Frame Empty Roots Plan Ctx Write Before Good Cell Bytes Map BP Stored Origins Program Fn _).
+  exists n. split; [exact Slot|]. intro. now exists kind.
+Qed.
+
+Lemma empty_scalar_roots c l u s pl rc t e v z :
   local_objects (lf_fn (lc_frame l)) = [] ->
   SelectRuntime.ready w md c -> frame_ready l -> SelectForwardWindow.vacant (lf_fn (lc_frame l)) (lf_at (lc_frame l)) ->
   SelectRetained.resident w md c l u ->
@@ -1667,14 +1859,10 @@ Lemma scalar_roots c l u s pl rc t e v z :
   (exists n, slot (rc_cx rc) (KTmp n) = Some e) ->
   SelectRetained.resident w md c l v.
 Proof.
-  intros Objects Ready Frame Empty Roots Plan Ctx Write Before Good Cell Bytes Map BP Stored Origins Program Fn [n Slot].
-  refine (numeric_roots _ _ _ _ _ _ _ _ Objects Ready Frame Empty Roots Plan Ctx Write Before _ Bytes Map BP Origins Program Fn _).
-  - intros p Away. rewrite Stored, <- Bytes. apply (private_slot _ _ _ _ z Good Before).
-    unfold top_link. now rewrite Bytes.
-  - intros i Al Away. assert (Ne : i <> e).
-    { intros ->. destruct Away as [Free|[k Eq]]; [exact (Free n Slot)|exact (Cell k Eq)]. }
-    pose proof (spill_other s t e z i Ne Al (slot_align _ _ _ _ Good)) as Kept.
-    unfold contents in Kept |- *. cbn [set_bytes bytes] in Kept. now rewrite Stored,Kept,Bytes.
+  intros Nil Ready Frame Empty Roots Plan Ctx Write Before Good Cell Bytes Map BP Stored Origins Program Fn [n Slot].
+  refine (proj1 (scalar_roots_by c l u s pl rc t e v z (fun H => False_rect _ (H Nil)) Ready Frame Empty Roots
+    Plan Ctx Write Before Good Cell Bytes Map BP Stored Origins Program Fn _)).
+  exists n. split; [exact Slot|contradiction].
 Qed.
 
 
@@ -1704,7 +1892,7 @@ Proof.
   - apply running; eauto.
   - pose proof Program as (V & Plain & Reads & Env).
     pose proof (proj1 (reached_ready _ _ _ _ _ V Plain Reads Env Ready Path)) as Fn.
-    exact (scalar_roots _ _ _ _ _ _ _ _ _ (get_reg S64 RDX (released pop h u)) Objects Ready Frame Empty Roots Plan Ctx Write Before Good Cell
+    exact (empty_scalar_roots _ _ _ _ _ _ _ _ _ (get_reg S64 RDX (released pop h u)) Objects Ready Frame Empty Roots Plan Ctx Write Before Good Cell
       (released_bytes pop h u) (released_map pop h u) (released_reg pop h u S64 RBP ltac:(discriminate)) eq_refl
       Origins Program Fn (ex_intro _ n Slot)).
   - intro H. contradiction.

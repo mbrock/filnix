@@ -63,9 +63,10 @@ Proof.
     as (child & resume & _ & _ & Range & PC).
   exists resume,ls,K,ro,arrays. split; [exact Range|]. split; [exact (Forall2_length Saves)|].
   split.
-  - exact (projected_trace w md rt c l (lc_callers l) v v ls K ro arrays V Plain Reads Ready Honest Back Chain
-      (Z.le_refl _) eq_refl Saves
-      ltac:(rewrite <- Limit; exact Bound) Heap All).
+  - intros x cap Slot. refine (projected_trace w md rt c l (lc_callers l) v v ls K ro arrays V Plain Reads Ready Honest Back Chain
+      (Z.le_refl _) eq_refl Saves ltac:(rewrite <- Limit; exact Bound) Heap _ All
+      (empty_arrays _ _ _ _ _ _ _ _ (empty_callers _ _ _ _ _ _ _ _ _ Ret)) x cap (or_introl Slot)).
+    change (top v) with (top_link v v). rewrite Top. exact (proj1 (proj2 (proj2 Slots))).
   - unfold entered. cbn [SelectContext.outer SelectContext.continuation SelectContext.links saved kept readonly SelectContext.arrays].
     split; [exact PC|]. split; [exact Bound|]. split; [exact Align|]. split; [exact Back|].
     split; [destruct Loan as [Eq|Loan]; [left; rewrite Eq; split; reflexivity|now right]|].

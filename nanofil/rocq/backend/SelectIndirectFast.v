@@ -88,7 +88,7 @@ Proof.
   assert (LaneRoots : forall d, dest = Lane DoubleLane d -> resident w md c next raw).
   { intros d Eq. subst dest. destruct Home as (Temp & Wide & Home).
     refine (recover_roots w md c l call st m raw entry parent pl rc ls K ro arrays [] pop (fun n A B C => proj2 (Keep n A B C))
-      Objects Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
+      (empty_locals _ _ _ (resume_at l call m st) _ _ _ Objects) Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
     intros n Class _. rewrite Res. intros [Eq|[]]. subst n.
     unfold pm,lo,layout_of in Temp. rewrite LocatedNeed.allocated_inventory in Temp.
     discriminate (LocatedCuts.unique_class _ _ _ _ (valid_function_temps _ _ V Member) Temp Class). }
@@ -163,13 +163,13 @@ Proof.
             unfold word,t,v,released in Homes,F |- *. destruct (pop >? 0); constructor; assumption.
           - unfold t,v,released. destruct (pop >? 0); reflexivity.
           - pose proof (private_slot _ _ _ _ word Good Frame) as Local. unfold t,v,released in Local |- *. destruct (pop >? 0); exact Local. }
-        split; [now exists parent|]. eapply scalar_roots with (z:=word);
+        split; [now exists parent|]. eapply empty_scalar_roots with (z:=word);
           [exact Objects|exact Ready|exact Control'|exact Empty|exact LaneRoots|exact Plan|exact Ctx|exact Current|exact Frame|exact Good|exact Cell|
            | | | |exact Origins|exact Program|exact Member|now exists d]; unfold t,v,released; destruct (pop >? 0); reflexivity.
   - destruct dest as [[d|d]|[|] d|]; try contradiction.
     3: exact (LaneRoots d eq_refl).
     + refine (recover_roots w md c l call st m raw entry parent pl rc ls K ro arrays [] pop (fun n A B C => proj2 (Keep n A B C))
-        Objects Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
+        (empty_locals _ _ _ (resume_at l call m st) _ _ _ Objects) Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ (at_cut _ _ _ _ _ _ _ Empty)).
       intros n Class _. rewrite Res. destruct d as [d|]; [|easy]. intros [Eq|[]]. subst n.
       assert (Temp : In (d,if temp_is_w rc d then W else L) (pm_temps pm)) by
         (destruct Home as [(r & _ & _ & H)|(e & _ & _ & _ & H)]; exact H).
@@ -178,7 +178,7 @@ Proof.
       destruct (temp_is_w rc d); discriminate.
     + destruct Pending as [(cap & Ret & Read) _]. unfold v in Read. rewrite released_reg in Read by easy.
       refine (recover_roots w md c l call st m raw entry parent pl rc ls K ro arrays [d] pop (fun n A B C => proj2 (Keep n A B C))
-        Objects Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ _).
+        (empty_locals _ _ _ (resume_at l call m st) _ _ _ Objects) Plan Ctx Framed Frame Chain Size Saved World Scan Lock _ _).
       * intros n Class Other. rewrite Res. exact Other.
       * intro Active. split; [exact Active|]. eexists. split; [exact Read|exact (Root _ Ret)].
   - intro Has. exact (False_rect _ (Has Objects)).
