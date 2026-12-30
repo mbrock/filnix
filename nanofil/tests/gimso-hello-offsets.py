@@ -7,6 +7,8 @@ import subprocess
 import sys
 import tempfile
 
+from hello_elf import relro
+
 
 def symbols(path):
     text = subprocess.check_output(['nm', '-n', path], text=True)
@@ -113,6 +115,8 @@ def row(i, key, value):
 rows = [row(i, key, f'Data (Cache {gp:#x} {b:#x}) {str(flag.startswith("ro")).lower()}')
         for (i, key), (gp, b, flag) in data.items()]
 fast = []
+generic = []
+read, writes = relro(exe.read_bytes())
 headers = {}
 # The loader supplies the helpers and fast entries. The weak FI1065_free
 # thunk stays in the image and calls the getter supplied by the free row.
@@ -142,9 +146,20 @@ for i, k in readers:
         base = one(addresses['pizlonatedFO_' + k]) + 16
         headers['pizlonatedFO_' + k] = base - 16
         rows.append(row(i, k, f'Function {base:#x}'))
-        # A private generic entry marks a variadic body. Its public
-        # adapter does not certify a fixed fast signature.
-        if addresses['pizlonatedFIP0_' + k]:
+        # A caller needs the adapter's implementation name even though
+        # only the public alias is exported. It has no fast signature.
+        adapter = 'pizlonatedFIP0_' + k
+        if addresses[adapter]:
+            target = one(addresses[adapter])
+            alias = 'pizlonatedFI0_' + k
+            if alias not in exports or one(addresses[alias]) != target:
+                raise ValueError(f'conflicting generic alias: {k}')
+            # The loader must write exactly one R_X86_64_RELATIVE word.
+            if any(writes.get(a) != (base + 8, 8, target) for a in range(base + 8, base + 16)):
+                raise ValueError(f'conflicting generic relocation: {k}')
+            if read(base + 16, 8) or any(a in writes for a in range(base + 16, base + 24)):
+                raise ValueError(f'nonzero or relocated generic signature: {k}')
+            generic.append((adapter, target))
             continue
         for n in sorted(exports):
             match = re.fullmatch(r'pizlonatedFIP(\d+)_' + re.escape(k), n)
@@ -154,6 +169,7 @@ if len({k for k, _, _ in fast}) != len(fast):
     raise ValueError('ambiguous fast entry')
 getters = [('pizlonated_' + k, one(addresses['pizlonated_' + k])) for i, k in readers if i is not None]
 getters.extend((f'pizlonatedFIP{sig}_{k}', a) for k, sig, a in fast)
+getters.extend(generic)
 getters.extend((s, 0) for s in outside)
 
 # The executable no longer names private branches. Keep them when assembling
