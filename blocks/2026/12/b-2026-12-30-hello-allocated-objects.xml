@@ -4,6 +4,6 @@
   <about path="nanofil/rocq/backend/tests/regs.sh"/>
   <about path="nanofil/nix/nanofil-cc.nix"/>
   <tag name="nanofil"/>
-  <p>The <code>main</code> we linked with <code>nanofil -O cc</code> subtracts 336 bytes from the stack pointer. The listing that the Rocq proof uses subtracts 272 at the same instruction. We assembled the listings that the extracted <code>module_code_allocated</code> produced from the saved <code>-O</code> terms and compared the object files byte for byte. Only the three data-only objects matched.</p>
+  <p>The GNU Hello executable we measured for the linked-program proof was not assembled from the code that the proof describes. The <code>main</code> we linked with <code>nanofil -O cc</code> subtracts 336 bytes from the stack pointer. The listing that the Rocq proof uses subtracts 272 at the same instruction. We assembled the listings that the extracted <code>module_code_allocated</code> produced from the saved <code>-O</code> terms and compared the object files byte for byte. Only the three data-only objects matched.</p>
   <p>The register allocation test, <code>regs.sh</code>, checks which inputs the compiler accepts, whether the assembler accepts the output and how runnable programs behave. It does not compare the allocated listings. To tie the linked code to the proof, the build could assemble the extracted listing for each saved term or reject any byte difference between the two listings before assembly.</p>
 </block>
