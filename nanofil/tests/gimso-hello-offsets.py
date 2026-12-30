@@ -35,12 +35,12 @@ dis = subprocess.check_output(['objdump', '-d', exe], text=True)
 targets = {int(a, 16): int(b, 16) for a, b in re.findall(r'^\s*([0-9a-f]+):[^\n]*# ([0-9a-f]+) ', dis, re.M)}
 
 # A direct import needs the function object's address even when the
-# caller never copies it. The runtime handles free separately.
+# caller never copies it. The free thunk also needs the library object.
 scan = r'''current_prolog_flag(argv,Files),forall(nth0(I,Files,F),(
     read_file_to_terms(F,[module(Is)],[]),
     forall(member(data(N,L,_,_),Is),format('~w data ~w ~w~n',[I,N,L])),
     forall(member(func(N,L,_,_,_),Is),format('~w fn ~w ~w~n',[I,N,L])),
-    forall((sub_term(call(_,global(K),_),Is),K\=free,K\=zgc_free),format('~w call ~w~n',[I,K])),
+    forall((sub_term(call(_,global(K),_),Is),K\=zgc_free),format('~w call ~w~n',[I,K])),
     forall(sub_term(let(_,p,copy,[global(K)]),Is),format('~w copy ~w~n',[I,K]))))'''
 inventory = subprocess.check_output(['swipl', '-q', '-g', scan, '-t', 'halt', '--',
                                      *(terms / f for f in files)], text=True, stdin=subprocess.DEVNULL)
@@ -102,7 +102,20 @@ def row(i, key, value):
 rows = [row(i, key, f'Data (Cache {gp:#x} {b:#x}) {str(flag.startswith("ro")).lower()}')
         for (i, key), (gp, b, flag) in data.items()]
 fast = []
-outside = ['filc_free_singleton', 'filc_current_marking_state', 'pizlonatedFIP1066_atexit']
+# The loader supplies the helpers and fast entries. The weak FI1065_free
+# thunk stays in the image and calls the getter supplied by the free row.
+outside = [
+    'filc_free_singleton', 'filc_current_marking_state',
+    'filc_allocate', 'filc_allocate_with_alignment',
+    'filc_cc_args_check_failure', 'filc_cc_rets_check_failure',
+    'filc_check_function_call_fail', 'filc_error',
+    'filc_execute_constant_relocations', 'filc_get_next_ptr_bytes_for_va_arg',
+    'filc_global_initialization_end', 'filc_global_initialization_start',
+    'filc_object_ensure_aux_ptr_outline', 'filc_optimized_access_check_fail',
+    'filc_optimized_stack_access_check_fail', 'filc_pollcheck_slow',
+    'filc_promote_args_to_heap', 'filc_store_barrier_for_lower_slow',
+    'pizlonatedFIP1066_atexit', 'pizlonatedFIP1065_free',
+]
 for i, k in readers:
     if i is None:
         outside.append('pizlonated_' + k)
