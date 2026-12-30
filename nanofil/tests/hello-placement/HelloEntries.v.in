@@ -1,0 +1,75 @@
+(** A binding chooses the same function as the definition in the receiving
+    file. A direct call uses the alias, while the generic path reads the
+    entry from a function object. *)
+From Stdlib Require Import List String ZArith Bool Lia.
+From Nanofil Require Import Term Syntax Semantics ExternalMachine Steps.
+From Backend Require Import Layout Plan Amd64ProcedureLoop Amd64File ImageEnvironment SelectRuntime SelectCrossEdge SelectCrossLinks FunctionImage.
+From Backend Require ImageLines SelectImport.
+From Hello Require Import HelloOffsets.
+Require Import Observed Bridge Owners OwnerProof Decisions Declarations HelloFiles HelloTargets HelloLinks HelloImports HelloBindings EntryCheck.
+Require Archive HelloLinked.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+Local Opaque source offsets all aliases enumerate listing points exports.
+Section Image.
+Variable L : layout.
+Variable H : helpers.
+Variable choose : Fin.t 38 -> Z -> option string.
+Hypothesis Ad : admissible L offsets.
+Variable libs : Fin.t 38 -> SelectImport.imports.
+Let key := Archive.archive_key L choose.
+Let rows := bindings L H key Ad libs.
+Let image := files L H key Ad rows.
+Let links := K L H key Ad rows.
+
+Theorem entry i site b j g : table (image i) (site_name site) = Some b ->
+  In (IFunc g) (source j) -> fn_name g = site_name site ->
+  let n := site_name site in
+  find_fn (env (image j)) n = Some (Defined (SelectImport.callee b)) /\
+  (variadic_func g = true -> tag n = 0) /\
+  exists q, direct_route links (image i) (image j) site b q /\
+    unique_line image (locate (bias L)) j q /\
+    (forall k r, overrides image (fun _ => O) i (published n) k r -> k = j /\ r = q).
+Proof.
+  intros Row M N n. pose proof (selected L H key Ad libs i n b Row) as Out.
+  pose proof (checked_at i n j g Out M N) as C. unfold entry_check in C. cbv zeta in C.
+  destruct (find_direct n (source j)) as [[f|]|] eqn:F; try discriminate.
+  destruct (label j (target n)) as [q|] eqn:Q; [|discriminate].
+  destruct (label i (target n)) eqn:Miss; [discriminate|].
+  destruct (proj1 (andb_true_iff _ _) C) as [D Alias].
+  destruct (proj1 (andb_true_iff _ _) D) as [R Place].
+  destruct (proj1 (andb_true_iff _ _) R) as [Name Var]. apply term_eqb_eq in Name.
+  pose proof (find_direct_in _ _ _ F) as Mf.
+  pose proof (compiled L H key Ad libs i n j g Out M N) as G.
+  pose proof (compiled L H key Ad libs i n j f Out Mf Name) as B.
+  pose proof (eq_trans (eq_sym G) B) as Same. injection Same as E. subst f.
+  pose proof (eq_trans (eq_sym G) Row) as Chosen. injection Chosen as <-.
+  split.
+  - unfold find_fn. change (ge_module (env (image j))) with (source j). now rewrite F.
+  - split; [intro V; rewrite V in Var; now apply Z.eqb_eq|].
+    exists q. split.
+    + exact (conj (resolves L H key Ad rows (env (image i)) i n j g Out M N) (conj eq_refl Q)).
+    + split.
+      * destruct (proj1 (andb_true_iff _ _) Place) as [Pair _].
+        destruct (proj1 (andb_true_iff _ _) Pair) as [One _].
+        destruct (distinct (bias L) j q _ One) as [Own Others].
+        change (locate (bias L) (bias L + at_pc j q) = Some (j,q) /\ forall k, j <> k ->
+          ImageLines.lookup (points (idx k)) (bias L + at_pc j q - bias L) = None).
+        split; [exact Own|]. replace (bias L + at_pc j q - bias L) with (at_pc j q) by lia. exact Others.
+      * intros k r Ovr. pose proof (HelloLinked.candidate_in L H choose Ad rows i _ k r Ovr) as I.
+        apply (proj1 (forallb_forall _ _) Alias) in I. cbn [fst snd] in I.
+        now rewrite andb_true_iff,Fin.eqb_eq,Nat.eqb_eq in I.
+Qed.
+
+Theorem generic i site b j : table (image i) (site_name site) = Some b -> defines_packet (image j) site ->
+  exists q, generic_route links (image i) (image j) site b q /\ unique_line image (locate (bias L)) j q.
+Proof.
+  intros Row (g & M & N & V & _).
+  destruct (entry i site b j g Row M N) as (Find & Var & q & (Link & Env & Label) & Unique & _).
+  exists q. split; [|exact Unique].
+  refine (conj Link (conj Env (conj Find (conj _ Label)))).
+  destruct (agreement L H key Ad libs i site b j Row (ex_intro _ g (conj M N))) as (_ & _ & S).
+  unfold HelloBindings.target in S. now rewrite (Var V) in S.
+Qed.
+End Image.

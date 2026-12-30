@@ -1,0 +1,28 @@
+(** The loader can extend its helper table without changing any call
+    whose destination already had the same name. *)
+From Stdlib Require Import List String ZArith Bool.
+From Backend Require Import ImageEnvironment SelectCrossEdge.
+From Backend Require SelectImport.
+Require Import HelloFiles Archive CompiledKeys JointCheck.
+Require Joint.
+Local Open Scope Z_scope.
+Local Opaque keys Joint.entries.
+
+Lemma move L H Ad bindings i s x f g : f i x = g i x ->
+  SelectImport.entry_for (addr (files L H f Ad bindings i)) x s ->
+  SelectImport.entry_for (addr (files L H g Ad bindings i)) x s.
+Proof.
+  intros E [Line (k & Ext & Rest)]. split; [exact Line|]. exists k. split; [|exact Rest].
+  change (helper L g i x = Some k). unfold helper. rewrite <- E. exact Ext.
+Qed.
+
+Theorem library_entry H bindings i s x : In (s,x) Joint.entries ->
+  SelectImport.entry_for (addr (files Joint.sample H (archive_key Joint.sample (pick Joint.sample Joint.pick))
+    Joint.good bindings i)) x s.
+Proof.
+  intro I. pose proof separate as C. unfold disjoint in C.
+  pose proof (proj1 (forallb_forall _ _) C _ I) as Miss. unfold misses in Miss. cbn [snd] in Miss.
+  destruct (reverse keys (x - Joint.base)) eqn:R; [discriminate Miss|].
+  refine (move _ _ _ _ _ _ _ (archive_key Joint.sample Joint.pick) _ _ (Joint.library_entry H bindings i s x I)).
+  unfold archive_key,pick. change (bias Joint.sample) with Joint.base. rewrite R. reflexivity.
+Qed.

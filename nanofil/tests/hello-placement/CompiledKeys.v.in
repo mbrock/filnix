@@ -1,0 +1,30 @@
+(** The caller sees a compiled entry as an external helper. We recover
+    its name from the address, leaving the loader's choice alone at
+    every address outside the compiled entries. *)
+From Stdlib Require Import List String ZArith Bool Lia.
+From Nanofil Require Import Term Syntax Semantics ExternalMachine Steps.
+From Backend Require Import Layout Plan Amd64ProcedureLoop Amd64File ImageEnvironment SelectRuntime SelectCrossEdge SelectCrossLinks FunctionImage.
+From Backend Require ImageLines SelectImport.
+From Hello Require Import HelloOffsets.
+Require Import Observed Bridge Owners OwnerProof Decisions Declarations HelloFiles HelloTargets HelloLinks HelloImports HelloBindings.
+Require Archive LocalSymbols.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+Definition keys := flat_map (fun e => let j := fst e in let t := target (fn_name (snd e)) in
+  match label j t with Some q => [(at_pc j q,t)] | None => [] end) exports.
+Definition reverse (ks : list (Z * string)) x := option_map snd (find (fun e => Z.eqb x (fst e)) ks).
+Definition pick L (choose : id -> Z -> option string) i x :=
+  match reverse keys (x - bias L) with Some t => Some t | None => choose i x end.
+Definition key_check ks i n j g := let t := target n in
+  match label j t, named (functions offsets) n with
+  | Some q, Some r => let x := at_pc j q in
+    match provider r, reverse ks x with
+    | Some _, Some s => String.eqb t s && negb (ImageEnvironment.outside offsets t) &&
+      existsb (fun p => String.eqb (fst p) t && Z.eqb (snd p) x) (labels offsets (idx i)) &&
+      match fast offsets n with Some (_,y) => Z.eqb x y | None => variadic_func g end
+    | _,_ => false end
+  | _,_ => false end.
+Lemma checked_keys : let ks := keys in forallb (fun i => forallb (fun n => if requested (source i) n then
+  forallb (fun p => key_check ks i n (fst p) (snd p)) (matches n) else true) (calls (source i))) (enumerate 38) = true.
+Proof. vm_compute. reflexivity. Qed.

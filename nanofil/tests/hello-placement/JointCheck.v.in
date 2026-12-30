@@ -1,0 +1,10 @@
+(** We check that no library entry uses a compiled address. *)
+From Stdlib Require Import List String ZArith Bool.
+Require Import CompiledKeys.
+Require Joint.
+Local Open Scope Z_scope.
+Definition misses (ks : list (Z * string)) (p : string * Z) :=
+  match reverse ks (snd p - Joint.base) with None => true | Some _ => false end.
+Definition disjoint ks entries := forallb (misses ks) entries.
+Lemma separate : disjoint keys Joint.entries = true.
+Proof. vm_compute. reflexivity. Qed.

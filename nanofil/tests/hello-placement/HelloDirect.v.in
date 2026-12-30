@@ -1,0 +1,73 @@
+(** A strong alias can replace a weak [[thunk]] only at the signature
+    that the defining file publishes. We check the entire source name
+    after the signature, including any underscores within that name. *)
+From Stdlib Require Import List String Ascii ZArith Bool.
+From Nanofil Require Import Term Syntax Semantics ExternalMachine Steps.
+From Backend Require Import Layout Plan Text Amd64EmitSymbols ImageEnvironment SelectRuntime SelectCrossEdge SelectCrossLinks FunctionImage.
+From Backend Require SelectImport.
+From Hello Require Import HelloOffsets.
+Require Import Observed Bridge Owners OwnerProof Decisions Declarations HelloFiles HelloTargets HelloLinks HelloImports HelloBindings EntryCheck HelloEntries.
+Require Archive HelloLinked.
+Import ListNotations.
+Local Open Scope string_scope.
+Fixpoint suffix s := match s with
+  | EmptyString => EmptyString
+  | String c rest => if Ascii.eqb c "_"%char then rest else suffix rest end.
+Lemma skipped x y : excludes "_"%char x = true -> suffix (x ++ String "_"%char y) = y.
+Proof.
+  induction x as [|c x IH]; [reflexivity|]. cbn [excludes String.append suffix].
+  destruct (Ascii.eqb c "_"%char); [discriminate|exact IH].
+Qed.
+Lemma stripped sig n : suffix (entry_symbol (SigNumber sig) (name_text n)) = name_text n.
+Proof. change (suffix (decimal sig ++ String "_"%char (name_text n)) = name_text n). apply skipped, signature_field. Qed.
+
+Definition reviewed (xs : list (string * id * nat)) n := forallb (fun e => let s := fst (fst e) in
+  if String.eqb (suffix s) (name_text n) then
+    match matches n with [] => false | _ => String.eqb s (published n) end
+  else true) xs.
+Lemma verified : let a := aliases in forallb (fun i => let xs := flat_map (candidates a i) (names i) in
+  forallb (fun n => if requested (source i) n then reviewed xs n else true)
+  (calls (source i))) (enumerate 38) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Local Opaque source offsets all aliases enumerate listing points exports names.
+Section Image.
+Variable L : layout.
+Variable H : helpers.
+Variable choose : Fin.t 38 -> Z -> option string.
+Hypothesis Ad : admissible L offsets.
+Variable libs : Fin.t 38 -> SelectImport.imports.
+Let key := Archive.archive_key L choose.
+Let rows := bindings L H key Ad libs.
+Let image := files L H key Ad rows.
+Let links := K L H key Ad rows.
+
+Theorem direct i w origin site b xs m p u F thread D s j q :
+  direct_ask w (image i) origin site b xs m p u F thread D s ->
+  overrides image (fun _ => O) i s j q ->
+  direct_route links (image i) (image j) site b q /\
+  find_fn (env (image j)) (site_name site) = Some (Defined (SelectImport.callee b)).
+Proof.
+  intros (Row & Out & _ & _ & _ & (sig & _ & E & _) & _) Over.
+  pose proof (HelloLinked.candidate_in L H choose Ad rows i s j q Over) as I.
+  destruct Over as (Ne & Unit & (r & W) & Rest).
+  pose proof (HelloLinked.declared L H choose Ad rows i s r W) as Weak.
+  pose proof (proj2 (request (source i) _) Out) as R.
+  pose proof (proj1 (andb_true_iff _ _) R) as [T _].
+  apply existsb_exists in T as (n & T & N). apply term_eqb_eq in N. subst n.
+  pose proof verified as V. cbv zeta in V.
+  pose proof (proj1 (forallb_forall _ _) V i (full _ i)) as C.
+  apply (proj1 (forallb_forall _ _) C) in T. cbn beta in T. rewrite R in T.
+  assert (M : In (s,j,q) (flat_map (candidates aliases i) (names i))).
+  { apply in_flat_map. exists s. exact (conj Weak I). }
+  apply (proj1 (forallb_forall _ _) T) in M. cbn [fst snd] in M.
+  rewrite E,stripped,String.eqb_refl in M.
+  destruct (matches (site_name site)) as [|[k g] tail] eqn:G; [discriminate|].
+  apply String.eqb_eq in M. rewrite <- E in M.
+  assert (J : In (k,g) (matches (site_name site))) by (rewrite G; left; reflexivity).
+  apply filter_In in J as [J Eq]. apply HelloLinks.member in J as [J _]. cbn [snd] in Eq. apply term_eqb_eq in Eq.
+  destruct (HelloEntries.entry L H choose Ad libs i site b k g Row J (eq_sym Eq)) as (Find & _ & a & Route & _ & Only).
+  rewrite <- M in Only. destruct (Only j q (conj Ne (conj Unit (conj (ex_intro _ r W) Rest)))) as [-> ->].
+  exact (conj Route Find).
+Qed.
+End Image.

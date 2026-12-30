@@ -63,13 +63,22 @@ wait "$declarations"
 proofs Ordinary HelloLinked | tee "$out/linkage.log"
 proofs Joint & joint=$!
 wait "$routes"
+proofs EntryCheck HelloEntries HelloDirect & direct=$!
+proofs CompiledKeys FastWord & keys=$!
+proofs PacketCheck & packets=$!
 proofs FreeCalls Census HelloFree & free=$!
 proofs HelloOrdinary HelloValues
 proofs ServiceCheck HelloServices & services=$!
 wait "$plans"
 proofs HelloOrigins OriginMemory
 wait "$joint"
+wait "$keys"
+proofs JointCheck JointMove & combined=$!
 proofs OriginJoint
+wait "$direct"
+wait "$packets"
+proofs HelloFast HelloPacketEntry
+wait "$combined"
 wait "$services"
 wait "$free"
 wait "$bytes"
@@ -86,6 +95,13 @@ closed HelloLinks environments_at environments.log
 closed HelloLinks outside outside.log
 closed HelloImports resolves resolves.log
 closed HelloBindings agreement agreement.log
+closed HelloDirect direct direct-entry.log
+closed FastWord fast_word fast-word.log
+closed HelloFast indirect indirect-entry.log
+closed HelloFast import_entry import-entry.log
+closed HelloEntries generic generic-entry.log
+closed HelloPacketEntry packet_entry packet-entry.log
+closed JointMove library_entry combined-entry.log
 closed HelloPlacement placement closure.log
 closed HelloTargets targets_at targets.log
 closed RouteChecks checked_at checked.log

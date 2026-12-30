@@ -1,0 +1,47 @@
+(** The import table and the packet route use the same generic header.
+    We pin the entry to the adapter observed in the file. Agreement on
+    helper results alone would allow another address. *)
+From Stdlib Require Import List String ZArith Bool.
+From Nanofil Require Import Term Syntax Semantics ExternalMachine Steps.
+From Backend Require Import Layout Amd64Word Amd64Machine Amd64File SelectRep ImageEnvironment SelectRuntime SelectCrossEdge SelectCrossLinks FunctionImage.
+From Backend Require SelectImport SelectLibrary.
+From Hello Require Import HelloOffsets.
+Require Import Observed Bridge Owners OwnerProof Decisions HelloFiles HelloTargets HelloLinks HelloBindings HelloEntries PacketCheck.
+Require Archive.
+Local Open Scope Z_scope.
+Local Opaque source offsets all aliases enumerate listing points exports.
+Section Image.
+Variable L : layout.
+Variable H : helpers.
+Variable choose : Fin.t 38 -> Z -> option string.
+Hypothesis Ad : admissible L offsets.
+Variable libs : Fin.t 38 -> SelectImport.imports.
+Let key := Archive.archive_key L choose.
+Let rows := bindings L H key Ad libs.
+Let image := files L H key Ad rows.
+Let links := K L H key Ad rows.
+Theorem packet_entry i w origin site b xs m p u F thread D j :
+  (idx i = 5%nat -> exists base, function_lower w version = Some base /\
+    SelectImport.generic_header w base (bias L + adapter)) ->
+  SelectLibrary.generic_ask w (program (image i)) (addr (image i)) (table (image i)) origin site b xs m p u F thread D ->
+  defines_packet (image j) site ->
+  exists q, locate (bias L) (SelectLibrary.target u) = Some (j,q) /\
+    generic_route links (image i) (image j) site b q.
+Proof.
+  intros Header (Row & _ & _ & Pin & History & _) Def.
+  destruct (generic L H choose Ad libs i site b j Row Def) as (q & Route & (Here & _)).
+  exists q. split; [|exact Route].
+  destruct Def as (g & M & N & V & _).
+  pose proof (selected L H key Ad libs i _ b Row) as Out.
+  pose proof (packet i _ j g Out M N V) as E. unfold expected in E.
+  destruct (proj1 (andb_true_iff _ _) E) as [A B].
+  destruct (proj1 (andb_true_iff _ _) A) as [I Name]. apply Nat.eqb_eq in I. apply term_eqb_eq in Name.
+  destruct (agreement L H key Ad libs i site b j Row (ex_intro _ g (conj M N))) as (_ & _ & S).
+  destruct Route as (_ & _ & _ & _ & Label). rewrite S in Label.
+  change (label j (target (site_name site)) = Some q) in Label. rewrite Label in B. apply Z.eqb_eq in B.
+  destruct (Header I) as (base & Lower & _ & Read). rewrite Name,Lower in Pin. injection Pin as Eq. subst base.
+  destruct (Read u m History) as (_ & _ & _ & Word).
+  change (locate (bias L) (bias L + at_pc j q) = Some (j,q)) in Here. rewrite B in Here.
+  unfold SelectLibrary.target,function_object_generic_entry. rewrite Word. exact Here.
+Qed.
+End Image.

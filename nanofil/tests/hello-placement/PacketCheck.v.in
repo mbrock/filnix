@@ -1,0 +1,32 @@
+(** Only one file imports a compiled variadic function in Hello.
+    We identify both the reader and the address of the adapter so
+    that the runtime need only preserve one word for that reader. *)
+From Stdlib Require Import List String ZArith Bool.
+From Nanofil Require Import Term Syntax Semantics ExternalMachine.
+From Backend Require Import Layout SelectRuntime.
+Require Import Bridge Owners OwnerProof Decisions HelloTargets HelloLinks HelloImports HelloBindings.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+Definition version := TAtom "version_etc".
+Definition adapter := 0x309bf.
+Definition expected i n j := Nat.eqb (idx i) 5 && name_eqb n version &&
+  match label j (target n) with Some q => Z.eqb (at_pc j q) adapter | None => false end.
+Lemma packets : forallb (fun i => forallb (fun n => if requested (source i) n then
+  forallb (fun p => if variadic_func (snd p) then expected i n (fst p) else true) (matches n)
+  else true) (calls (source i))) (enumerate 38) = true.
+Proof. vm_compute. reflexivity. Qed.
+Local Opaque source exports enumerate.
+Lemma packet i n j g : outside_name (source i) n -> In (IFunc g) (source j) ->
+  fn_name g = n -> variadic_func g = true -> expected i n j = true.
+Proof.
+  intros Out M N Var. pose proof (proj2 (request _ _) Out) as R.
+  pose proof (proj1 (andb_true_iff _ _) R) as [I _].
+  apply existsb_exists in I as (t & I & Eq). apply term_eqb_eq in Eq. subst t.
+  pose proof (proj1 (forallb_forall _ _) packets i (full _ i)) as C.
+  apply (proj1 (forallb_forall _ _) C) in I. cbn beta in I. rewrite R in I.
+  assert (J : In (j,g) (matches n)).
+  { apply filter_In. split.
+    - apply HelloLinks.member. exact (conj M (exported _ _ _ _ Out M N)).
+    - cbn [snd]. rewrite N. apply term_eqb_refl. }
+  apply (proj1 (forallb_forall _ _) I) in J. cbn [fst snd] in J. rewrite Var in J. exact J.
+Qed.

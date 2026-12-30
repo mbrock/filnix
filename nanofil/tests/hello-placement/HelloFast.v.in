@@ -1,0 +1,131 @@
+(** A fast [[thunk]] loads a function object from another file. The
+    name that the caller assigns to the entry address must agree with
+    the label that the defining file puts there. *)
+From Stdlib Require Import List String ZArith Bool Lia.
+From Nanofil Require Import Term Syntax Semantics ExternalMachine Steps.
+From Backend Require Import Layout Plan Amd64ProcedureLoop Amd64File Amd64Word Amd64Machine SelectRep ImageEnvironment SelectRuntime SelectCrossEdge SelectCrossLinks FunctionImage.
+From Backend Require ImageLines SelectImport.
+From Hello Require Import HelloOffsets.
+Require Import Observed Bridge Owners OwnerProof Decisions Declarations HelloFiles HelloTargets HelloLinks HelloImports HelloBindings EntryCheck HelloEntries FastWord CompiledKeys.
+Require Archive LocalSymbols PacketCheck.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+Local Opaque source offsets all aliases enumerate listing points exports keys.
+Lemma key_at i n j g : outside_name (source i) n -> In (IFunc g) (source j) ->
+  fn_name g = n -> key_check keys i n j g = true.
+Proof.
+  intros Out M N. pose proof (proj2 (request _ _) Out) as R.
+  pose proof (proj1 (andb_true_iff _ _) R) as [I _].
+  apply existsb_exists in I as (t & I & Eq). apply term_eqb_eq in Eq. subst t.
+  pose proof checked_keys as V. cbv zeta in V.
+  pose proof (proj1 (forallb_forall _ _) V i (full _ i)) as C.
+  apply (proj1 (forallb_forall _ _) C) in I. cbn beta in I. rewrite R in I.
+  apply (proj1 (forallb_forall _ _) I (j,g)). apply filter_In. split.
+  - apply HelloLinks.member. exact (conj M (exported _ _ _ _ Out M N)).
+  - cbn [snd]. rewrite N. apply term_eqb_refl.
+Qed.
+
+Section Image.
+Variable L : layout.
+Variable H : helpers.
+Variable choose : Fin.t 38 -> Z -> option string.
+Hypothesis Ad : admissible L offsets.
+Variable libs : Fin.t 38 -> SelectImport.imports.
+Let key := Archive.archive_key L (pick L choose).
+Let rows := bindings L H key Ad libs.
+Let image := files L H key Ad rows.
+Let links := K L H key Ad rows.
+
+Lemma address i n j g q : outside_name (source i) n -> In (IFunc g) (source j) ->
+  fn_name g = n -> label j (target n) = Some q ->
+  let x := address_of (addr (image j)) q in
+  external_at (addr (image i)) x = Some (target n) /\
+  (variadic_func g = false -> exists sig, fast (relocate L offsets) n = Some (sig,x)).
+Proof.
+  intros Out M N Q x. pose proof (key_at i n j g Out M N) as C.
+  unfold key_check in C. cbv zeta in C. rewrite Q in C.
+  destruct (named (functions offsets) n) as [r|] eqn:R; [|discriminate].
+  destruct (provider r) as [k|] eqn:P; [|discriminate].
+  destruct (reverse keys (at_pc j q)) as [s|] eqn:Rev; [|discriminate].
+  destruct (proj1 (andb_true_iff _ _) C) as [Data Fast].
+  destruct (proj1 (andb_true_iff _ _) Data) as [Pair Labels].
+  destruct (proj1 (andb_true_iff _ _) Pair) as [S Inside].
+  apply String.eqb_eq in S. subst s. apply negb_true_iff in Inside.
+  apply existsb_exists in Labels as ([t y] & Hit & E). cbn [fst snd] in E.
+  rewrite andb_true_iff,String.eqb_eq,Z.eqb_eq in E. destruct E as [-> ->].
+  pose proof (checked_at i n j g Out M N) as D. unfold entry_check in D. cbv zeta in D.
+  rewrite Q in D. destruct (find_direct n (source j)) as [[|]|]; [|discriminate D|discriminate D].
+  destruct (label i (target n)) eqn:Miss; [discriminate D|].
+  assert (X : x = bias L + at_pc j q) by reflexivity.
+  split.
+  - assert (Away : at_pc j q <> Z.pos Archive.archive).
+    { destruct (proj1 (andb_true_iff _ _) D) as [A _].
+      destruct (proj1 (andb_true_iff _ _) A) as [_ B].
+      destruct (proj1 (andb_true_iff _ _) B) as [B1 _].
+      destruct (proj1 (andb_true_iff _ _) B1) as [_ B2]. apply negb_true_iff,Pos.eqb_neq in B2.
+      unfold at_pc,ImageLines.offset. intros [= Clash]. exact (B2 Clash). }
+    assert (K : key i x = Some (target n)).
+    { unfold key,Archive.archive_key,pick,biased. rewrite X.
+      assert (E : Z.eqb (bias L + at_pc j q) (bias L + Z.pos Archive.archive) = false) by (apply Z.eqb_neq; lia).
+      rewrite E,andb_false_r,Z.add_comm,Z.add_simpl_r,Rev. reflexivity. }
+    pose proof (LocalSymbols.label_symbol L _ _ _ (bound i) Hit) as Sym.
+    unfold place in Sym. cbn [fst snd] in Sym. rewrite Inside in Sym.
+    change (helper L key i x = Some (target n)). unfold helper. rewrite K,Sym.
+    change (label_pc (listing (idx i)) (target n) = None) in Miss. rewrite Miss,X,Z.eqb_refl. reflexivity.
+  - intro Fixed. cbn [relocate fast]. rewrite R,P.
+    destruct (fast offsets n) as [[sig y]|] eqn:F; [|rewrite Fixed in Fast; discriminate Fast].
+    apply Z.eqb_eq in Fast. subst y. exists sig. reflexivity.
+Qed.
+
+Theorem import_entry i site b j g :
+  table (image i) (site_name site) = Some b -> In (IFunc g) (source j) -> fn_name g = site_name site ->
+  exists q, let x := address_of (addr (image j)) q in
+    SelectImport.entry_for (addr (image i)) x (SelectImport.symbol_name b) /\
+    (variadic_func g = false -> exists sig, fast (relocate L offsets) (site_name site) = Some (sig,x)) /\
+    (variadic_func g = true -> x = bias L + PacketCheck.adapter).
+Proof.
+  intros Row M N. pose proof (selected L H key Ad libs i _ b Row) as Out.
+  destruct (HelloEntries.entry L H (pick L choose) Ad libs i site b j g Row M N)
+    as (_ & _ & q & (_ & _ & Label) & (_ & Miss) & _).
+  destruct (agreement L H key Ad libs i site b j Row (ex_intro _ g (conj M N))) as (_ & _ & S).
+  rewrite S in Label. change (label j (target (site_name site)) = Some q) in Label.
+  destruct (address i _ j g q Out M N Label) as [Ext Fast].
+  exists q. cbv zeta. split.
+  - rewrite S. split.
+    + apply Miss. intro Equal. subst j.
+      pose proof (proj2 (external_linked _ _ (addr (image i)) _ _ Ext)) as Bad.
+      pose proof (eq_trans (eq_sym Bad) Label) as Clash. discriminate Clash.
+    + exists (target (site_name site)). split; [exact Ext|]. split; [reflexivity|].
+      split; [discriminate|]. intro v. split; reflexivity.
+  - split; [exact Fast|]. intro V.
+    pose proof (PacketCheck.packet i _ j g Out M N V) as E. unfold PacketCheck.expected in E.
+    destruct (proj1 (andb_true_iff _ _) E) as [_ B]. rewrite Label in B. apply Z.eqb_eq in B.
+    rewrite <- B. reflexivity.
+Qed.
+
+Theorem indirect i w origin site b xs m p u F thread D j :
+  honest w (rt (image i)) -> fast_object w = fast (relocate L offsets) ->
+  ask w (image i) origin site b xs m p u F thread D -> defines (image j) site ->
+  exists q, i <> j /\ locate (bias L) (word_at u (get_reg S64 RSI u)) = Some (j,q) /\
+    label_pc (code (image j)) (SelectImport.symbol_name b) = Some q /\
+    routes links (image i) (image j) site b u.
+Proof.
+  intros Honest View Ask (g & M & N).
+  pose proof (proj1 (proj1 (proj1 Ask))) as Row.
+  pose proof (selected L H key Ad libs i _ b Row) as Out.
+  destruct (HelloEntries.entry L H (pick L choose) Ad libs i site b j g Row M N)
+    as (Find & _ & q & (Link & Env & Label) & (Place & _) & _).
+  pose proof (compiled L H key Ad libs i _ j g Out M N) as G.
+  pose proof (eq_trans (eq_sym G) Row) as Same. injection Same as <-.
+  destruct (address i _ j g q Out M N Label) as [Ext Fast].
+  destruct (proj1 (proj1 Ask)) as (_ & _ & _ & _ & _ & _ & Fixed & _).
+  destruct (Fast Fixed) as [sig Dest]. rewrite <- View in Dest.
+  pose proof (fast_word _ _ _ _ _ _ _ _ _ _ _ _ _ _ Honest Ask Dest) as Word.
+  exists q. split.
+  - intro E. subst j. pose proof (proj1 (proj2 (proj1 (proj1 Ask)))) as Missing.
+    pose proof (eq_trans (eq_sym Missing) Find) as Bad. discriminate Bad.
+  - rewrite Word. split; [exact Place|]. split; [exact Label|].
+    split; [exact Link|]. split; [exact Env|]. exists q. exact (conj Label (conj Ext (eq_sym Word))).
+Qed.
+End Image.

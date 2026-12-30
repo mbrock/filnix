@@ -1,0 +1,36 @@
+(** Saving the return address on the stack cannot overwrite the address
+    of the function we want to call. The [[thunk]] reads that address
+    from a function object that the caller keeps outside the stack. *)
+From Stdlib Require Import List ZArith Lia.
+From Nanofil Require Import Term Syntax Semantics ExternalMachine Steps.
+From Backend Require Import Amd64Word Amd64Memory Amd64Machine Amd64Flow Amd64File
+  SelectTerms SelectRep SelectRuntime SelectContext SelectCrossEdge.
+From Backend Require SelectImport SelectCrossMap.
+Local Open Scope Z_scope.
+Lemma fast_word w A origin site b xs m p u F thread D sig x :
+  honest w (rt A) -> ask w A origin site b xs m p u F thread D ->
+  fast_object w (site_name site) = Some (sig,x) -> word_at u (get_reg S64 RSI u) = x.
+Proof.
+  intros Honest [(Resolved & _ & _ & _ & _ & _ & _ & Enter & Prov) _] Fast.
+  destruct Resolved as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Pin & _).
+  destruct (linked_fast _ _ Honest _ _ _ Fast) as (a & generic & Base & _ & _ & Read).
+  rewrite Pin in Base. injection Base as <-.
+  destruct Enter as (_ & Low & _ & _ & _ & Limit & _ & _ & Ret & _).
+  destruct Prov as (_ & Ready & Outer & _ & High & _).
+  pose proof (proj1 (proj2 (Read _ _ (history _ _ _ _ _ _ _ Ret)))) as Word.
+  set (v := push_address u (address_of (addr A) (S p))).
+  change (word_at v (get_reg S64 RSI u) = x) in Word.
+  change (limit v - stack_slack + 8 <= stack v) in Low.
+  change (limit v = limit (outer F)) in Limit. rewrite Outer in Limit.
+  change (stack v < stack (call_machine origin)) in High.
+  symmetry. rewrite <- Word. apply read_at_agree. intros i R.
+  assert (Pos : stack v = wrap S64 (stack u - 8)).
+  { unfold v,stack,push_address. rewrite get_set_reg_same by easy. apply wrap_wrap. }
+  unfold v,push_address. cbn [bytes set_reg set_bytes]. unfold write_at. apply write_bytes_outside.
+  rewrite <- Pos. change (Z.of_nat (size_bytes S64)) with 8 in *.
+  pose proof (proj2 (proj2 (initial_origins _ _ _ Ready)) (get_reg S64 RSI u + i)) as Away.
+  assert (M : metadata w (get_reg S64 RSI u + i)).
+  { right. right. exists (site_name site),(get_reg S64 RSI u). split; [exact Pin|].
+    right. split; [eauto|lia]. }
+  specialize (Away M). unfold reserved in Away. lia.
+Qed.

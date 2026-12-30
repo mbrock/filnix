@@ -1,0 +1,45 @@
+(** We compare the entry in each imported function object with the
+    implementation label in its defining file. We also check that the
+    caller can name the entry without finding a local instruction there. *)
+From Stdlib Require Import List String ZArith Bool Lia.
+From Nanofil Require Import Term Syntax Semantics ExternalMachine Steps.
+From Backend Require Import Layout Plan Amd64ProcedureLoop ImageEnvironment SelectRuntime.
+From Backend Require ImageLines SelectImport.
+From Hello Require Import HelloOffsets.
+Require Archive.
+Require Import Observed Bridge Owners OwnerProof Decisions Declarations HelloFiles HelloTargets HelloLinks HelloImports HelloBindings.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+Definition published n := entry_symbol (SigNumber (tag n)) (name_text n).
+Definition entry_check i n j := let t := target n in
+  match find_direct n (source j),label j t,label i t with
+  | Some (Defined f),Some q,None =>
+    name_eqb (fn_name f) n &&
+    (if variadic_func f then Z.eqb (tag n) 0 else true) &&
+    (match at_pc j q with
+     | Z.pos a => Decisions.alone all j q a && negb (Pos.eqb a Archive.archive) &&
+        match fast offsets n with Some (_,x) => Z.eqb x (Z.pos a) | None => true end
+     | _ => false end) &&
+    forallb (fun e => Fin.eqb (snd (fst e)) j && Nat.eqb (snd e) q)
+      (candidates aliases i (published n))
+  | _,_,_ => false end.
+Definition check_file i := forallb (fun n => if requested (source i) n then
+  forallb (fun p => entry_check i n (fst p)) (matches n) else true) (calls (source i)).
+Lemma checked : forallb check_file (enumerate 38) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Local Opaque source offsets all aliases enumerate listing points exports.
+Lemma checked_at i n j g : outside_name (source i) n -> In (IFunc g) (source j) ->
+  fn_name g = n -> entry_check i n j = true.
+Proof.
+  intros Out M N. pose proof (proj2 (request _ _) Out) as R.
+  pose proof (proj1 (andb_true_iff _ _) R) as [I _].
+  apply existsb_exists in I as (t & I & Eq). apply term_eqb_eq in Eq. subst t.
+  pose proof (proj1 (forallb_forall _ _) checked i (full _ i)) as C. unfold check_file in C.
+  apply (proj1 (forallb_forall _ _) C) in I. cbn beta in I. rewrite R in I.
+  apply (proj1 (forallb_forall _ _) I (j,g)). apply filter_In. split.
+  - apply HelloLinks.member. exact (conj M (exported _ _ _ _ Out M N)).
+  - cbn [snd]. rewrite N. apply term_eqb_refl.
+Qed.
