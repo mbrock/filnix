@@ -7,6 +7,9 @@ with ports;
     preConfigure = (old.preConfigure or "") + ''
       export CXX="$NIX_CC/bin/c++"
       substituteInPlace gmp-h.in --replace-fail '#if defined (FILE)' '#if defined (FILE) || defined (EOF)'
+      # GMP handles %n itself in printf/doprnt.c. Probe libc's truncation
+      # without %n so GMP avoids its fallback, which loses embedded NULs.
+      substituteInPlace configure --replace-fail " 'int n; return check (\"%nhello world\", &n);'" ""
       # The test allocator locates its guard words by byte offset.
       substituteInPlace tests/memory.c --replace-fail '(gmp_intptr_t)' '(unsigned char *)'
       # Discard the result inside a function with the callback's signature.
