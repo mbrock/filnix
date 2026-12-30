@@ -1663,6 +1663,8 @@ ImageBinding.v
 ImageSightings.v
 ImageLines.v
 ImageBytes.v
+SharedLayout.v
+SharedBranches.v
 OverrideExample.v
 FoldExample.v
 BoundExample.v

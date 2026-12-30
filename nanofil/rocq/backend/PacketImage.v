@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64Fi
   Amd64Word Amd64Memory Amd64Procedure Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64ProcedureLoop
   Gimso SelectRuntime SelectRep SelectContext SelectImport SelectCrossEdge SelectCrossLinks
   FunctionImage PacketFixture.
-From Backend Require LinkedIR SelectLibrary.
+From Backend Require LinkedIR SelectLibrary SharedLayout ImageLines.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -41,34 +41,29 @@ Definition helper name v := if String.eqb name "pizlonated_leaf" then
     Some (set_reg S64 RDX 41040 (set_reg S64 RAX 41040 v))
   else if String.eqb name promote_name && available v then Some (reply v) else None.
 Definition loc b p := b + 64 * Z.of_nat p.
-Definition labels b ls name := match label_pc ls name with Some i => Some (loc b i) | None =>
+Definition labels rows ls name := match label_pc ls name with Some i => Some (ImageLines.offset rows i) | None =>
   if String.eqb name "pizlonated_leaf" then Some 35840 else
   if String.eqb name "pizlonatedFIP0_leaf" then Some 36224 else
   if String.eqb name "pizlonatedFO_leaf" then Some 41024 else sample_symbol origins name end.
-Definition runtime b ls := mkLinkage (labels b ls) helper
+Definition runtime rows ls := mkLinkage (labels rows ls) helper
   (fun name _ => if String.eqb name promote_name then Some Exhausted else None).
-Definition index b x := Z.to_nat ((x-b)/64).
-Definition slots b ls (Bound : loc b (List.length ls) < size_modulus S64) (Base : 0 <= b)
+Definition slots rows ls (Check : ImageLines.checked ls rows = true)
     (ext : Z -> option string) (Ext : forall x n, ext x = Some n ->
-      labels b ls n = Some x /\ label_pc ls n = None) : addresses (runtime b ls) ls.
+      labels rows ls n = Some x /\ label_pc ls n = None) : addresses (runtime rows ls) ls.
 Proof.
-  refine (exact_addresses (runtime b ls) ls (loc b) (fun x => if (Nat.ltb (index b x) (List.length ls) &&
-    (loc b (index b x) =? x)) then Some (index b x) else None) _ _ ext Ext _).
-  - unfold loc in *. intros; lia.
-  - intros x pc. split.
-    + destruct (_ && _) eqn:Test; [|discriminate]. rewrite andb_true_iff,Nat.ltb_lt,Z.eqb_eq in Test.
-      intro Eq. injection Eq as E. now subst pc.
-    + intros [H <-]. assert (Inv : index b (loc b pc) = pc).
-      { unfold index,loc. replace (b+64*Z.of_nat pc-b) with (Z.of_nat pc*64) by lia.
-        now rewrite Z.div_mul,Nat2Z.id by lia. }
-      rewrite Inv,Z.eqb_refl. apply Nat.ltb_lt in H. now rewrite H.
+  refine (ImageLines.build ls rows Check 0 _ (runtime rows ls) ext Ext _).
+  - lia.
   - intros name pc H. cbn [runtime symbol_address]. unfold labels. now rewrite H.
 Defined.
-Definition caller := slots 4096 left_code ltac:(vm_compute; easy) ltac:(lia)
+Definition left_rows := Eval vm_compute in SharedLayout.sample_rows (loc 4096) left_code O None.
+Definition right_rows := Eval vm_compute in SharedLayout.sample_rows (loc 32768) right_code O None.
+Definition caller := slots left_rows left_code ltac:(vm_compute; reflexivity)
   (fun x => if x =? 36224 then Some "pizlonatedFIP0_leaf" else None)
   ltac:(intros x n; cbv beta; destruct (Z.eqb_spec x 36224); [subst x|discriminate]; intros [= <-]; now split).
-Definition target := slots 32768 right_code ltac:(vm_compute; easy) ltac:(lia)
+Definition target := slots right_rows right_code ltac:(vm_compute; reflexivity)
   (fun _ => None) ltac:(discriminate).
+Example both_assembled : assembled caller /\ assembled target.
+Proof. split; apply ImageLines.faithful. Qed.
 Definition src : Fin.t 2 := Fin.F1.
 Definition dst : Fin.t 2 := Fin.FS Fin.F1.
 Lemma either_file (i : Fin.t 2) : i = src \/ i = dst.

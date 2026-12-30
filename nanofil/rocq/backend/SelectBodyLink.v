@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Layout Plan Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Amd64Compiled Amd64AuditCompiler
   Gimso SelectRep SelectRuntime SelectImport SelectFamilies SelectBodyClosed.
-From Backend Require SelectLibrary.
+From Backend Require SelectLibrary SharedLayout.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -15,22 +15,25 @@ Local Open Scope Z_scope.
 Definition code := Eval vm_compute in output_lines assembly.
 Definition target := TAtom "consume".
 Definition ge := mkGenv used [(target,mkPtr 128 (Fn target))] (fun _ _ => None).
-Definition rt := mkLinkage (fun name => option_map sample_address (label_pc code name))
-  (fun _ _ => None) (fun _ _ => None).
-Definition index_of x := Z.to_nat ((x-4096)/256).
-Definition a : addresses rt code.
-Proof.
-  refine (exact_addresses rt code sample_address (fun x => if (Nat.ltb (index_of x) (List.length code) &&
-    (sample_address (index_of x) =? x)) then Some (index_of x) else None) _ _ (fun _ => None) _ _).
-  - intros pc Bound. change (pc < 477)%nat in Bound. change (0 <= sample_address pc < 18446744073709551616).
-    unfold sample_address. lia.
-  - intros x pc. split.
-    + destruct (_ && _) eqn:Test; [|discriminate]. rewrite andb_true_iff,Nat.ltb_lt,Z.eqb_eq in Test.
-      intro Eq. injection Eq as E. now subst pc.
-    + intros [Bound <-]. unfold index_of. rewrite sample_inverse,Z.eqb_refl. apply Nat.ltb_lt in Bound. now rewrite Bound.
-  - discriminate.
-  - intros name pc At. cbn [rt symbol_address]. now rewrite At.
-Defined.
+Definition rows := Eval vm_compute in SharedLayout.sample_rows sample_address code O None.
+Definition rt := SharedLayout.runtime code rows.
+Definition a := SharedLayout.layout code rows ltac:(vm_compute; reflexivity).
+
+(** The fast entry and the private branch name the same instruction.
+    Two branches in the variadic body also reach one instruction. *)
+Example entries : assembled a /\
+  symbol_address rt "pizlonatedFIP1073_consume" = Some (sample_address 149) /\
+  symbol_address rt ".Lconsume..direct" = Some (sample_address 149) /\
+  symbol_address rt ".Lconsume.entry..3.va_have" = Some (sample_address 245) /\
+  symbol_address rt ".Lconsume.entry..3.va_none" = Some (sample_address 245).
+Proof. split; [apply SharedLayout.zero_width|vm_compute; repeat split]. Qed.
+
+(** The call pushes the address of the next instruction. The machine
+    resumes at the intervening label and skips it. *)
+Example resume : (exists suf args, nth_error code 209 = Some (Ins "call" suf args)) /\
+  (exists name, nth_error code 210 = Some (Label (LSym name))) /\
+  line_at a (address_of a 211) = Some 210%nat.
+Proof. vm_compute. split; [do 2 eexists; reflexivity|]. split; [eexists|]; reflexivity. Qed.
 
 Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   (fun v m => accessible S64 144 v = true /\ word_at v 144 = 0 /\

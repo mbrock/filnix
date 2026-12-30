@@ -34,9 +34,14 @@ Proof.
   intro At. unfold locate. destruct (either_file i) as [->| ->].
   - change (line_at caller x = Some p) in At. now rewrite At.
   - change (line_at target x = Some p) in At. rewrite At. destruct (line_at caller x) eqn:E; [|reflexivity].
-    apply Amd64File.located in E as [L Eq]. apply Amd64File.located in At as [_ Eq'].
-    change (loc 4096 n = x) in Eq. change (loc 32768 p = x) in Eq'.
-    assert (Bound : (List.length left_code < 400)%nat) by (vm_compute; lia). unfold loc in *. lia.
+    apply Amd64File.located in E as [L Eq]. apply Amd64File.located in At as [R Eq'].
+    assert (Left : forallb (fun k => address_of caller k <? 32768) (seq 0 (List.length left_code)) = true)
+      by (vm_compute; reflexivity).
+    assert (Right : forallb (fun k => 32768 <=? address_of target k) (seq 0 (List.length right_code)) = true)
+      by (vm_compute; reflexivity).
+    apply forallb_forall with (x:=n) in Left; [|rewrite in_seq; lia].
+    apply forallb_forall with (x:=p) in Right; [|rewrite in_seq; lia].
+    rewrite Eq,Z.ltb_lt in Left. rewrite Eq',Z.leb_le in Right. lia.
 Qed.
 Lemma layout : placed pair locate units relocate.
 Proof.

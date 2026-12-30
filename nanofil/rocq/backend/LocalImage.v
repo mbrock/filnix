@@ -8,14 +8,17 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64Fi
   Amd64Word Amd64Memory Amd64Procedure Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64ProcedureLoop
   Gimso SelectRuntime SelectRep SelectContext SelectImport SelectCrossEdge SelectCrossLinks
   FunctionImage PacketFixture.
-From Backend Require LinkedIR SelectLibrary.
+From Backend Require LinkedIR SelectLibrary SharedLayout ImageLines.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 From Backend Require Import PacketImage PacketHeap PacketRuntime.
 Definition together := [IFunc leaf; IFunc sender].
 Definition listing := Eval vm_compute in emitted together.
-Definition map0 := slots 32768 listing ltac:(vm_compute; easy) ltac:(lia) (fun _ => None) ltac:(discriminate).
+Definition rows := Eval vm_compute in SharedLayout.sample_rows (loc 32768) listing O None.
+Definition map0 := slots rows listing ltac:(vm_compute; reflexivity) (fun _ => None) ltac:(discriminate).
+Example zero_width : assembled map0.
+Proof. apply ImageLines.faithful. Qed.
 Definition files (i : Fin.t 2) := if Fin.eq_dec i src then
   File together listing _ map0 (mkGenv together [] free_res) (fun _ => None) else A.
 Definition unit (i : Fin.t 2) := if Fin.eq_dec i src then O else 1%nat.
