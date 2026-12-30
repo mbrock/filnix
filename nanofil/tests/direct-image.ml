@@ -282,9 +282,10 @@ let failure id =
       if check<>"select" then refusal x.fn (string_of_int (start os x)) stage kind dst;
       Some (Printf.sprintf "%s:%s:%d:%s:%s" stage (name_text x.fn.fn_name) (start os x) kind dst) in
     let flat = is_flat md and provide = if check="getter" then compiled id else getter_provide count linked views id in
+    let eligible = if check="select" then mixed_scope else library_scope in
     let first = ref None in
     let record reason = if !first=None then first := reason in
-    if not flat then List.iter (function IFunc f when not (mixed_scope f) ->
+    if not flat then List.iter (function IFunc f when not (eligible f) ->
       if check<>"select" then refusal f "-" "scope" "locals" "-";
       record (Some ("locals:" ^ name_text f.fn_name)) | _ -> ()) md;
     List.iter (fun (stage,test) -> List.iter (fun x ->

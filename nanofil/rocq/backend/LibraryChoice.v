@@ -83,10 +83,10 @@ Proof.
 Qed.
 
 Definition checks_with provide s os :=
-  let t := fun f => s f && no_local_objects f in
+  let t := fun f => s f && DirectSelect.nested f in
   ((DirectFrame.flat md s && SelectScope.all_on (family_with true false) md s &&
     SelectScope.all_on (DirectSelect.selected_by enabled provide os) md s) ||
-   (forallb (SelectScope.includes (fun f => negb (s f) || no_local_objects f)) md &&
+   (forallb (SelectScope.includes (fun f => negb (s f) || DirectSelect.nested f)) md &&
     SelectScope.closed_calls md t && ImageLocalBindings.checked md (code A) t &&
     SelectScope.all_on (family_with true false) md t && SelectScope.all_on (DirectSelect.mixed_by enabled provide os) md t)) &&
   SelectScope.all_on (fun prog x => negb (fam_outside prog x) || check x) md s.
@@ -108,12 +108,12 @@ Proof.
     - rewrite !andb_true_iff in Flat. destruct Flat as [[F Fam] Sel].
       exists s. split; [split; [exact Fam|left; now split]|auto].
     - rewrite !andb_true_iff in Nested. destruct Nested as [[[[Names Closed] Bind] Fam] Sel].
-      exists (fun f => s f && no_local_objects f). split.
+      exists (fun f => s f && DirectSelect.nested f). split.
       + split; [exact Fam|right]. split; [exact Closed|]. split; [|now split].
-        intros f H. apply andb_true_iff in H as [_ H]. unfold no_local_objects in H. destruct (local_objects f); congruence.
+        intros f H. now apply andb_true_iff in H as [_ H].
       + split; [|intros f H; now apply andb_true_iff in H as [H _]].
         pose proof (proj1 (forallb_forall _ _) Names _ (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready)))) as N.
-        change (negb (s (call_function c)) || no_local_objects (call_function c) = true) in N.
+        change (negb (s (call_function c)) || DirectSelect.nested (call_function c) = true) in N.
         now rewrite Admit in N |- *. }
   destruct Scope as (sc & [Family Good] & Entry & Sub).
   refine (DirectSelect.start_by files locate units relocate V L i D c enabled provide sc os p Supply All Linker Space

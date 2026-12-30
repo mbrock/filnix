@@ -98,6 +98,6 @@ Proof.
     exists scope. split; [|exact (proj1 (forallb_forall _ _) All _ Member)].
     split; [exact Family|]. split; [right|exact (routed scope Routes)].
     split; [exact Closed|]. split; [|now split].
-    intros g. unfold scope,SelectInvoke.no_local_objects. destruct (local_objects g); congruence.
+    intros g Pass. unfold DirectSelect.nested. apply orb_true_iff. now left.
 Qed.
 End Image.

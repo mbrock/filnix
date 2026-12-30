@@ -7,7 +7,7 @@ From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Semantics.
 From Backend Require Import Plan SelectCrossEdge SelectDriver SelectFamilies SelectInvoke ImageRedirect.
 From Backend Require SelectDirect SelectWindows SelectScope SelectOutsideForm SelectStubGetter
-  ImageViews SelectRuntime LibraryChoice DirectCheck DirectManifest Ownership.
+  ImageViews SelectRuntime LibraryChoice DirectCheck DirectManifest DirectSelect ImageLocalBindings Ownership.
 Import ListNotations.
 
 Lemma suffix xs n : incl (SelectDirect.seek n xs) xs.
@@ -97,6 +97,18 @@ Proof.
   apply in_flat_map. exists (Some xs). now split.
 Qed.
 
+(** The direct check excludes all local objects. Its scope therefore
+    includes every function the registered check visits in this file. *)
+Lemma widen test : forallb (SelectScope.includes no_local_objects) md = true ->
+  SelectScope.all_on test md no_local_objects = true -> SelectScope.all_on test md DirectSelect.nested = true.
+Proof.
+  intros All Pass. unfold SelectScope.all_on in *. apply forallb_forall. intros bit Hit.
+  apply numbered_in in Hit as (k & it & At & Hit).
+  apply (proj1 (forallb_forall _ _) Pass). apply numbered_in. exists k,it. split; [exact At|].
+  rewrite (proj1 (forallb_forall _ _) All _ (nth_error_In _ _ At)).
+  destruct (SelectScope.includes _ _) in Hit; [exact Hit|contradiction].
+Qed.
+
 Lemma checks os : DirectCheck.check files units V i (fun _ => true) os || DirectCheck.mixed files units V i os = true ->
   LibraryChoice.checks raw locate units relocate V providers empty i (fun _ => true) os = true.
 Proof.
@@ -105,7 +117,25 @@ Proof.
     apply routes with (s:=fun _ => true); [|exact Test].
     apply forallb_forall. intros it _. now destruct it.
   - apply andb_true_iff in Mixed as [Cases Test].
-    pose proof Cases as All. repeat apply andb_true_iff in All as [All _].
-    apply andb_true_iff. split; [apply orb_true_iff; now right|]. exact (routes _ All Test).
+    rewrite !andb_true_iff in Cases. destruct Cases as [[[[All Closed] Bind] Fam] Sel].
+    apply andb_true_iff. split; [apply orb_true_iff; right|exact (routes _ All Test)].
+    assert (Full : forallb (SelectScope.includes DirectSelect.nested) md = true).
+    { apply forallb_forall. intros it Hit. pose proof (proj1 (forallb_forall _ _) All _ Hit) as Active.
+      destruct it as [f| | |]; try reflexivity. apply orb_true_iff. now left. }
+    rewrite !andb_true_iff. repeat split; [exact Full| | |exact (widen _ All Fam)|exact (widen _ All Sel)].
+    + apply forallb_forall. intros it Member. destruct it as [f| | |]; try reflexivity.
+      pose proof (proj1 (forallb_forall _ _) Closed _ Member) as Calls.
+      assert (Here : no_local_objects f = true) by exact (proj1 (forallb_forall _ _) All _ Member).
+      cbn [SelectScope.includes] in Calls. rewrite Here in Calls. cbn [negb orb] in Calls.
+      apply orb_true_iff. right. apply forallb_forall. intros b B.
+      apply forallb_forall. intros op Op.
+      pose proof (proj1 (forallb_forall _ _) (proj1 (forallb_forall _ _) Calls _ B) _ Op) as Stay.
+      destruct op; try reflexivity; [|exact Full]. destruct callee; try reflexivity.
+      cbn [SelectScope.stays] in Stay |- *. destruct (find_fn _ _) as [[g|]|]; try reflexivity.
+      apply orb_true_iff. now left.
+    + apply forallb_forall. intros x Hit. pose proof (proj1 (forallb_forall _ _) Bind _ Hit) as Pass.
+      pose proof (proj1 (SelectWindows.item_facts _ _ Hit)) as At.
+      assert (Here : no_local_objects (fn x) = true) by exact (proj1 (forallb_forall _ _) All _ (nth_error_In _ _ At)).
+      cbn beta in Pass. rewrite Here in Pass. apply orb_true_iff. now right.
 Qed.
 End Empty.

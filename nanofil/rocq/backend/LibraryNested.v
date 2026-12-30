@@ -80,3 +80,44 @@ Example registered : let rel := ImageEnvironment.symbol free_table in
   free_check [(free_name,source_id)] (free_spec 8193) rel = false /\
   free_check [] (free_spec 8194) rel = false /\ free_check [] (free_spec 8193) (fun _ _ => Some 8193) = false.
 Proof. vm_compute. repeat split. Qed.
+
+(** The worker returns a value through a local cell. If it makes
+    another call before returning, the caller would have to preserve
+    the cell across that call. The nested check refuses that case. *)
+From Nanofil Require IRNotation.
+From Backend Require SelectLibraryExample SelectCrossEdge Amd64Flow Amd64File.
+Module Cells.
+Import IRNotation.
+Definition wrapper := ir_fn{ "export" "wrapper"(W %"x") -> (RClass W) {
+  @"start": call %"y" : W = $"work"(W %"x") => ret %"y"
+} }.
+Definition worker := ir_fn{ "local" "work"(W %"x") -> (RClass W) {
+  @"start": alloca "cell" 4;
+    %"write" : A = (CheckLocal (TAtom "cell") 0 4 Write 4);
+    store Ww [%"write" + 0] <- %"x";
+    %"read" : A = (CheckLocal (TAtom "cell") 0 4 Read 4);
+    %"r" : W = (RawLoad (LdNarrow Sw) 0) %"read" => ret %"r"
+} }.
+Definition forwarding := ir_fn{ "local" "work"(W %"x") -> (RClass W) {
+  @"start": alloca "cell" 4;
+    call %"r" : W = $"finish"(W %"x") => ret %"r"
+} }.
+Definition finish := ir_fn{ "local" "finish"(W %"x") -> (RClass W) {
+  @"start": => ret %"x"
+} }.
+Definition source (extra : bool) := IFunc wrapper ::
+  (if extra then [IFunc forwarding; IFunc finish] else [IFunc worker]).
+Definition text extra := Amd64AuditCompiler.output_lines (SelectDriverExample.build (source extra)).
+Definition link extra := SelectLibraryExample.link_for (text extra) SelectLibraryExample.helper
+  ltac:(destruct extra; reflexivity) ltac:(destruct extra; reflexivity).
+Definition check extra := let md := source extra in let ls := text extra in
+  let rt := SelectLibraryExample.runtime ls SelectLibraryExample.helper in
+  let file := SelectCrossEdge.File md ls rt (link extra) (mkGenv md [] Memory.free_res) (fun _ => None) in
+  LibrarySafety.checked (fun _ => file) (fun _ => O) LibraryPolarity.one []
+    (fun x => option_map (fun p => (Fin.F1,p)) (Amd64File.line_at (link extra) x))
+    (fun _ => Amd64Flow.symbol_address rt) (fun _ _ => None) (fun _ _ => true).
+End Cells.
+Lemma cells_built extra : ImageBuild.replay (Cells.source extra) (Cells.text extra) = true.
+Proof. destruct extra; vm_compute; reflexivity. Qed.
+Example leaf_only : Cells.check false = true /\ Cells.check true = false.
+Proof. vm_compute. split; reflexivity. Qed.

@@ -4,7 +4,7 @@
 From Stdlib Require Import ZArith.
 From Nanofil Require Import Values Memory Semantics Runtime Identity.
 From Backend Require Import Amd64Word Amd64Machine Amd64Flow SelectRuntime SelectLocalSpace LinkedIR.
-From Backend Require SelectAllocate SelectBank History Ledger.
+From Backend Require SelectAllocate SelectBank SelectReserved History Ledger.
 Local Open Scope Z_scope.
 
 Section Exits.
@@ -24,6 +24,7 @@ Inductive trace (m : Memory.mem) : Memory.mem -> Prop :=
     call_helper rt helper v = Some t ->
     trace m (allocated u (heap_req al (reg64_at v RSI)) (reg64_at t RAX+16))
 | freed u x t : trace m u -> free_res x u = Some (ok,t) -> trace m t
+| popped u ls t : trace m u -> invalidate_locals ls u = Some t -> trace m t
 | returned u ge site xs o t : trace m u -> accepted E ge site xs u o t ->
     History.paid w u t -> trace m t.
 
@@ -38,6 +39,8 @@ Proof.
     split; [apply lifetime_ids_persists; [exact Life|]|intros c ls _ Bank; exact (SelectBank.free_spare _ _ _ _ _ Bank Life)].
     intros b r At. pose proof (free_res_keeps_ids _ _ _ _ H0 b ltac:(congruence)).
     destruct (object_region b (m_regions t)); [eauto|contradiction].
+  - eapply Ledger.advance; [exact IHtrace|]. eapply History.finish; [|exact H0].
+    split; [apply persists_refl|]. intros c older _ Bank. now apply SelectReserved.extend.
   - eapply Ledger.advance; eassumption.
 Qed.
 End Exits.
