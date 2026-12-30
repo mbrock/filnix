@@ -47,10 +47,10 @@ Proof.
 Qed.
 Lemma binding D : SelectImport.variadic_link (rebind shared D) together map0 (TAtom "leaf") leaf.
 Proof.
-  exists 41168,40960,36224. split; [reflexivity|]. split; [apply generic|]. split.
+  exists 41040,41472,36224. split; [reflexivity|]. split; [apply generic|]. split.
   - intros pc Label. vm_compute in Label. injection Label as <-. reflexivity.
   - split; [reflexivity|]. intros v m (_ & Fix & _).
-    destruct (read_fixed v 40960 Fix ltac:(lia) ltac:(lia)) as [M H]. split; [exact M|].
+    destruct (read_fixed v 41472 Fix ltac:(lia) ltac:(lia)) as [M H]. split; [exact M|].
     intros pl pc Lower At. vm_compute in Lower. injection Lower as <-. vm_compute in At. injection At as <-. exact H.
 Qed.
 Example selected D : validated together /\ List.length chosen = 1%nat /\

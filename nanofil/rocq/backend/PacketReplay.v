@@ -27,7 +27,7 @@ Definition permits (inside : bool) i (a len : Z) (r0 : rights) :=
   ((98304 <=? a) && (a+len <=? sp + (if rd then 8 else 0))) ||
   ((128 <=? a) && (a+len <=? 152) && (rd || ((a =? 144) && (len =? 8)))) ||
   ((len =? 8) && (256 <=? a) && (a <? 768) && (a mod 8 =? 0)) ||
-  (rd && (len =? 8) && (if Fin.eq_dec i src then (a =? 41176) || (a =? 41160) || (a =? 41184) else a =? 40960)) ||
+  (rd && (len =? 8) && (if Fin.eq_dec i src then (a =? 41048) || (a =? 41032) || (a =? 41056) else a =? 41472)) ||
   (inside && rd && (len =? 8) && ((a =? 8) || (a =? 16) || (a =? 24) || (a =? 32) || (a =? 40))).
 Definition state n hs := snd (execute_n n hs).
 Definition before hs := state 154 hs.

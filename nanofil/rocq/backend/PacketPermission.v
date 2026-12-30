@@ -54,10 +54,10 @@ Proof.
     pose proof (Z.div_mod a 8 ltac:(lia)).
     destruct (Z_lt_ge_dec a 512); [exists (a/8-32)|exists (a/8-64)]; split; [lia|left; lia|lia|right; lia].
   - destruct r0; [|discriminate]. subst n. destruct (either_file i) as [->| ->]; cbn [Fin.eq_dec] in File.
-    + left. do 4 right. split; [reflexivity|]. split; [reflexivity|]. exists name,41152. split; [reflexivity|].
-      change (((a =? 41176) || (a =? 41160) || (a =? 41184)) = true) in File. rewrite !orb_true_iff,!Z.eqb_eq in File. simpl. lia.
-    + left. right. left. right. change ((a =? 40960) = true) in File. apply Z.eqb_eq in File. subst a.
-      destruct (adapter empty_frame) as (x & E0 & B0 & _). change (Some 40960 = Some x) in E0. injection E0 as <-. exact B0.
+    + left. do 4 right. split; [reflexivity|]. split; [reflexivity|]. exists name,41024. split; [reflexivity|].
+      change (((a =? 41048) || (a =? 41032) || (a =? 41056)) = true) in File. rewrite !orb_true_iff,!Z.eqb_eq in File. simpl. lia.
+    + left. right. left. right. change ((a =? 41472) = true) in File. apply Z.eqb_eq in File. subst a.
+      destruct (adapter empty_frame) as (x & E0 & B0 & _). change (Some 41472 = Some x) in E0. injection E0 as <-. exact B0.
   - destruct r0; [|discriminate]. subst n. destruct (IR In) as (m0 & Empty & ->).
     destruct Read0 as [[[[->| ->]| ->]| ->]| ->]; try (apply snapread; [exact Empty|lia]). apply header_read; [exact Empty|now apply Header].
 Qed.

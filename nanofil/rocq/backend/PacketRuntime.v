@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64Fi
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
-Lemma pin D n b : function_lower (rebind shared D) n = Some b -> n = TAtom "leaf" /\ b = 41168.
+Lemma pin D n b : function_lower (rebind shared D) n = Some b -> n = TAtom "leaf" /\ b = 41040.
 Proof.
   cbn [shared rebind function_lower]. destruct (name_eqb n (TAtom "leaf")) eqn:E; [|discriminate].
   apply term_eqb_eq in E. intros [= <-]. auto.
@@ -18,11 +18,11 @@ Lemma read_fixed v a : fixed v -> 2048 <= a -> a+8 <= 45000 -> accessible S64 a 
 Proof.
   intros Fix L H. split; [apply all_mapped_spec|apply read_at_agree]; intros i I; apply Fix; change (0 <= i < 8) in I; lia.
 Qed.
-Lemma generic D : generic_header (rebind shared D) 41168 36224.
+Lemma generic D : generic_header (rebind shared D) 41040 36224.
 Proof.
   split; [vm_compute; easy|]. intros v t (_ & Fix & _).
-  destruct (read_fixed v 41184 Fix ltac:(lia) ltac:(lia)) as [M H].
-  destruct (read_fixed v 41176 Fix ltac:(lia) ltac:(lia)) as [N G]. exact (conj M (conj H (conj N G))).
+  destruct (read_fixed v 41056 Fix ltac:(lia) ltac:(lia)) as [M H].
+  destruct (read_fixed v 41048 Fix ltac:(lia) ltac:(lia)) as [N G]. exact (conj M (conj H (conj N G))).
 Qed.
 Lemma borrowed D c v : above (call_machine c) -> 128 <= stack v ->
   borrowed_storage (rebind shared D) c promote_name v (reply v).
@@ -57,10 +57,10 @@ Proof.
     constructor; try (unfold contract; intros; discriminate); try reflexivity.
   all: try solve [intros n which o info [E|[E|[E|[E|[]]]]]; inversion E; subst; split; reflexivity].
   all: try solve [intros n b Row; destruct (pin _ _ _ Row) as [-> ->]; split; [reflexivity|]; intros v t (_ & Fix & _);
-    destruct (read_fixed v 41152 Fix ltac:(lia) ltac:(lia)) as [A B]; destruct (read_fixed v 41160 Fix ltac:(lia) ltac:(lia)) as [C E];
+    destruct (read_fixed v 41024 Fix ltac:(lia) ltac:(lia)) as [A B]; destruct (read_fixed v 41032 Fix ltac:(lia) ltac:(lia)) as [C E];
     split; [vm_compute; easy|exact (conj eq_refl (conj A (conj B (conj C E))))]].
   all: try solve [intros n b v t _ Row _ _ _ _; destruct (pin _ _ _ Row) as [-> ->];
-    exists (set_reg S64 RDX 41168 (set_reg S64 RAX 41168 v)); repeat split; try reflexivity;
+    exists (set_reg S64 RDX 41040 (set_reg S64 RAX 41040 v)); repeat split; try reflexivity;
     intros r Other; destruct r; try reflexivity; exfalso; apply Other; cbn; auto].
   all: try solve [intros v t [M _]; exists 32; split; [reflexivity|]; split; [vm_compute; easy|];
     apply all_mapped_spec; intros j I; change (0 <= j < 4) in I; apply M; lia].

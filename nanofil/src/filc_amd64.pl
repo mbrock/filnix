@@ -3218,8 +3218,9 @@ variadic_object(Name, Linkage, Adapter, Impl) -->
     linkage_alias(Linkage, FI, Generic, Getter),
     object_getter(Getter, FO),
     variadic_adapter(Generic, BodyObject, Adapter),
-    [section(data_rel_ro), p2align(4), label(BodyObject), quad(Impl)],
-    function_object_data(FO, 0, Generic, 0).
+    [section(data_rel_ro), p2align(4)],
+    function_object_data(FO, 0, Generic, 0),
+    [label(BodyObject), quad(Impl)].
 
 variadic_adapter(Generic, BodyObject, promote_incoming(Need,Words,Result)) -->
     { Result = adapter_result(Return,Channel,RetSize,Packet),

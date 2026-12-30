@@ -87,6 +87,6 @@ Proof.
   split; [vm_compute;reflexivity|]. split; [vm_compute;reflexivity|]. split; [vm_compute;easy|]. split; [vm_compute;easy|].
   exists name,m. eexists. split; [now injection Form|]. split; [exact (proj1 (proj2 PacketAsk.packet_entry))|].
   split; [split; [intros x X; reflexivity|split; [apply get_fixed|left; vm_compute; easy]]|].
-  split; [eapply getter_pair_request with (b:=41168); left; split; [exact PacketLinks.outside|]; repeat split|].
+  split; [eapply getter_pair_request with (b:=41040); left; split; [exact PacketLinks.outside|]; repeat split|].
   intros v _. left. repeat split.
 Qed.

@@ -24,9 +24,9 @@ Definition image x := match x with
   | 130 => 2 | 11984 | 12944 => 1 | 41936 | 42896 => 5
   | 12672 | 42624 => 192 | 12673 => 46 | 13632 | 43584 => 128 | 13633 => 50
   | 42625 => 163 | 43585 => 167
-  | 40960 => 64 | 40961 => 129
-  | 41152 | 41160 => 208 | 41153 | 41161 => 160 | 41166 => 131
-  | 41176 => 128 | 41177 => 141 | _ => 0 end.
+  | 41024 | 41032 => 80 | 41025 | 41033 => 160 | 41038 => 131
+  | 41048 => 128 | 41049 => 141
+  | 41472 => 64 | 41473 => 129 | _ => 0 end.
 Definition input := mkMachine (fun r => match r with RSP => 132424 | RDI => 128 | _ => 0 end)
   (fun _ => false) image (fun _ => true).
 Definition promote_name := "filc_promote_args_to_heap".
@@ -38,13 +38,13 @@ Definition grant x := match x with 0 => 96 | 14 => 2 | _ => 0 end.
 Definition reply v := set_reg S64 RDX 16 (set_reg S64 RAX 16
   (mkMachine (regs v) (flags v) (fun x => if (0 <=? x) && (x <? 96) then grant x else bytes v x) (mapped v))).
 Definition helper name v := if String.eqb name "pizlonated_leaf" then
-    Some (set_reg S64 RDX 41168 (set_reg S64 RAX 41168 v))
+    Some (set_reg S64 RDX 41040 (set_reg S64 RAX 41040 v))
   else if String.eqb name promote_name && available v then Some (reply v) else None.
 Definition loc b p := b + 64 * Z.of_nat p.
 Definition labels b ls name := match label_pc ls name with Some i => Some (loc b i) | None =>
   if String.eqb name "pizlonated_leaf" then Some 35840 else
   if String.eqb name "pizlonatedFIP0_leaf" then Some 36224 else
-  if String.eqb name "pizlonatedFO_leaf" then Some 41152 else sample_symbol origins name end.
+  if String.eqb name "pizlonatedFO_leaf" then Some 41024 else sample_symbol origins name end.
 Definition runtime b ls := mkLinkage (labels b ls) helper
   (fun name _ => if String.eqb name promote_name then Some Exhausted else None).
 Definition index b x := Z.to_nat ((x-b)/64).

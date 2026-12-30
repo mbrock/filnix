@@ -3,6 +3,7 @@
 
 From Stdlib Require Import List String ZArith.
 From Backend Require Import Asm Layout Amd64Machine Amd64Procedure.
+From Backend Require EmitObject.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics.
 From Backend Require Import Located LocatedAllocation.
 Import ListNotations.
@@ -24,14 +25,15 @@ Definition getter_read (rt : Amd64Flow.linkage) (code : list line) (p n : Z) (ne
     code = (before ++ Dir (DSection SBss) :: Dir (DP2align (LInt 4)) ::
       Label (LSym gp) :: Dir (DZero (LInt 16)) :: after)%list.
 
-(** The variadic function's object holds its private entry word in
-    read-only data. The linker must resolve that exact word. *)
+(** The adapter reads the private entry address from the word after
+    the aligned function object. The linker must resolve that exact word. *)
 Definition body_read (rt : Amd64Flow.linkage) (code : list line) (p n : Z) (need : rights) :=
   need = Read /\ n = 8%Z /\ exists name sig before after,
       let body := (impl_symbol 0 name ++ ".body")%string in
       linked_word rt body 0 = Some p /\
-      code = (before ++ Dir (DSection SDataRelRo) :: Dir (DP2align (LInt 4)) ::
-        Label (LSym body) :: quad_sym (impl_symbol sig name) :: after)%list.
+      code = (before ++ [Dir (DSection SDataRelRo); Dir (DP2align (LInt 4))] ++
+        EmitObject.function_object_data (function_object_symbol name) None (impl_symbol 0 name) 0 ++
+        [Label (LSym body); quad_sym (impl_symbol sig name)] ++ after)%list.
 
 Definition file_read rt code p n need := getter_read rt code p n need \/ body_read rt code p n need.
 

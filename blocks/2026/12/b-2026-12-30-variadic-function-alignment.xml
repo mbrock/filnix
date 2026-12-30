@@ -1,0 +1,11 @@
+<block id="b-2026-12-30-variadic-function-alignment" kind="finding" actor="T-01a2bf78-1625-74c9-9b34-a5f5869aa811" model="openai/gpt-6.3-astra" created="2026-12-30T06:27:25Z">
+  <title>A private entry word displaced GNU Hello’s function object by eight bytes</title>
+  <about path="nanofil/src/filc_amd64.pl"/>
+  <about path="nanofil/rocq/backend/EmitObject.v"/>
+  <about path="nanofil/docs/abi-findings.md"/>
+  <tag name="nanofil"/>
+  <p>GNU Hello takes the address of <c>version_etc</c>. The proof requires that address to be divisible by 16. Nanofil put an eight-byte word before the function object, shifting the address by eight bytes.</p>
+  <p>For <c>long pick(long n, ...) { return n; }</c>, Clang placed the object at offset zero in a 16-byte-aligned <code>.data.rel.ro</code> section. Both nanofil emitters now put the 40-byte object first and the private word immediately after it.</p>
+  <p>The old layout violated the ABI and blocked the proof. We found no fault in the runtime paths we checked. The runtime locates the header by subtraction and skips global objects during marking. The call checks the function type without testing alignment.</p>
+  <p>The runtime defines the alignment and header layout in <code>filc_runtime.h</code> at lines 144, 2614–2618, 2691–2708 and 2830–2834. We checked how it uses those objects in <code>filc_runtime.c</code> at lines 2563–2599, 4295–4311 and 4795–4798.</p>
+</block>

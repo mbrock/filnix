@@ -35,7 +35,7 @@ Proof.
   - intros n b R. destruct (row _ _ _ R) as [-> [-> ->]]. cbn zeta. split; [exact outside|].
     split; [reflexivity|]. split; [reflexivity|]. split; [intro Bad; exact (False_rect _ (nocopy _ _ Bad))|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [discriminate|].
-    exists 41168,36224. split; [reflexivity|]. split; [apply generic|]. split; [reflexivity|].
+    exists 41040,36224. split; [reflexivity|]. split; [apply generic|]. split; [reflexivity|].
     exists "pizlonatedFIP0_leaf". repeat split; discriminate.
   - intros n f b d xs Out Member Block Inst. destruct (external _ _ Out) as [-> ->].
     destruct Member as [E|[]]. injection E as <-. destruct Block as [<-|[]]. destruct Inst as [Eq|[]].
@@ -60,9 +60,9 @@ Proof.
 Qed.
 Lemma adapter D : adapter_link (rebind shared D) B leaf.
 Proof.
-  exists 40960. split; [reflexivity|]. split.
-  - split; [reflexivity|]. split; [reflexivity|]. exists "leaf",1557697,(firstn 125 right_code),(skipn 129 right_code). now split.
-  - intros v t (_ & Fix & _). destruct (read_fixed v 40960 Fix ltac:(lia) ltac:(lia)) as [M H]. split; [exact M|].
+  exists 41472. split; [reflexivity|]. split.
+  - split; [reflexivity|]. split; [reflexivity|]. exists "leaf",1557697,(firstn 125 right_code),(skipn 137 right_code). now split.
+  - intros v t (_ & Fix & _). destruct (read_fixed v 41472 Fix ltac:(lia) ltac:(lia)) as [M H]. split; [exact M|].
     intros pl pc Lower At. vm_compute in Lower. injection Lower as <-. vm_compute in At. injection At as <-. exact H.
 Qed.
 Lemma static D D' origin child : ready (rebind shared D) md origin -> call_function child = leaf ->

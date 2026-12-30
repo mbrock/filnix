@@ -2486,7 +2486,11 @@ test(raw_call_snapshot_width) :-
             let(tmp(q), f, check_function, [tmp(p)]),
             raw_call(result(tmp(r), l), tmp(q), [arg(l, const(4294967297))])], ret(tmp(r)))])
     ], M),
-    once(run(M, g, [], 20, ret(4294967297))).
+    once(run(M, g, [], 20, ret(4294967297))),
+    % The adapter's private entry word must not displace the function
+    % object from the 16-byte boundary promised by its header.
+    filc_module_asm(M, Lines),
+    append(_, [p2align(4), type(pizlonatedFO_f, object), label(pizlonatedFO_f)|_], Lines).
 
 % An indirect call whose site reads w from a callee returning p goes
 % through the generic entry and reads the pointer's address as an

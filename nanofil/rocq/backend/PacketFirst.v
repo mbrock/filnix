@@ -67,7 +67,7 @@ Proof.
   - split; [intros n lk a items l flags [Bad|[]]; discriminate|intros; discriminate].
   - intros n [Bad _]. contradiction (nocopy src n).
   - intros n g sig [[Bad _] _]. contradiction (nocopy src n).
-  - intros n Out. destruct (external src n Out) as [_ ->]. split; [reflexivity|now exists 41168].
+  - intros n Out. destruct (external src n Out) as [_ ->]. split; [reflexivity|now exists 41040].
   - intros n [Bad _]. contradiction (nocopy src n).
   - intros v u t H C. split; [exact (preserve input v u t eq_refl eq_refl H C)|reflexivity].
   - intros. split; [eapply payload; eassumption|reflexivity].

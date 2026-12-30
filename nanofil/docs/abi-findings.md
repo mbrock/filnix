@@ -169,6 +169,20 @@ should reproduce.
 The function object's aux flags `0x0083` are GLOBAL | READONLY |
 special type FUNCTION (`1 << 7`).
 
+Clang puts the 40-byte object for `long pick(long n, ...) { return n; }`
+at offset zero in a 16-byte-aligned `.data.rel.ro` section. Nanofil puts
+the address of the private body after the object. Putting that word first
+left the object eight bytes short of the next alignment boundary.
+
+The old layout violated the ABI and blocked the proof. We found no fault
+in the runtime paths we checked. The runtime locates the header by
+subtraction and skips global objects during marking. The call checks
+the function type without testing alignment.
+
+The runtime defines the alignment and header layout in `filc_runtime.h`
+at lines 144, 2614–2618, 2691–2708 and 2830–2834. We checked how it uses
+those objects in `filc_runtime.c` at lines 2563–2599, 4295–4311 and 4795–4798.
+
 **Generic entry.** `{i1, i64 ret_size} generic(thread, callee_lower,
 args_size)`. Arguments arrive in `thread+128` (data) and `thread+384`
 (aux), and results go back the same way. An entry must check

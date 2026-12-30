@@ -20,7 +20,7 @@ Definition above s := 128 + stack_slack <= limit s /\ 96 <= tls s /\ 128 <= stac
 Definition valid name (_ : machine) := name = promote_name \/ reporter name.
 Definition shared := SelectRuntime.World valid (fun c _ _ => above (call_machine c)) history
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) origins 2064
-  (fun n => if name_eqb n (TAtom "leaf") then Some 41168 else None)
+  (fun n => if name_eqb n (TAtom "leaf") then Some 41040 else None)
   (fun _ => None) (fun n => name_eqb n (TAtom "leaf")) [] empty_frame (0,0).
 Definition high D := forall x, private D x -> 96 <= x.
 Lemma metadata_range D x : metadata (rebind shared D) x -> 2048 <= x < 45000.

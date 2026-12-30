@@ -411,8 +411,9 @@ Definition variadic_object (name : string) (l : linkage) (need : Z) (ws : list w
   linkage_alias l fi generic getter
   ++ object_getter getter fo
   ++ variadic_adapter generic body need ws res
-  ++ [Dir (DSection SDataRelRo); p2align4; label body; quad_sym impl]
-  ++ function_object_data fo None generic 0.
+  ++ [Dir (DSection SDataRelRo); p2align4]
+  ++ function_object_data fo None generic 0
+  ++ [label body; quad_sym impl].
 
 (** As `body_function_object//4`. *)
 Definition function_object_lines (cx : ctx) (p : plan) (impl : string) : list line :=

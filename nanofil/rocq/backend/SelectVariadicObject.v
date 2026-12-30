@@ -25,7 +25,8 @@ Lemma body_word need ws res :
   force_pieces (module_code_allocated md) = Some os -> In x (items md) ->
   pl_object pl = GenericOnly need ws res ->
   exists before after, output_lines os = before ++ variadic_adapter generic body need ws res ++
-    [Dir (DSection SDataRelRo); p2align4; label body; quad_sym (impl_symbol (pl_sig pl) name)] ++ after.
+    [Dir (DSection SDataRelRo); p2align4] ++ function_object_data (function_object_symbol name) None generic 0 ++
+    [label body; quad_sym (impl_symbol (pl_sig pl) name)] ++ after.
 Proof.
   intros Built Member Kind.
   destruct (proj1 (tail_listing os md x Built Member)) as [post File].

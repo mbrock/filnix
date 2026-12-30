@@ -35,7 +35,7 @@ Defined.
 Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
   (fun v m => accessible S64 144 v = true /\ word_at v 144 = 0 /\
     accessible S64 136 v = true /\ word_at v 136 = sample_address 283 /\
-    accessible S64 89088 v = true /\ word_at v 89088 = sample_address 149) (fun _ _ => released)
+    accessible S64 91136 v = true /\ word_at v 91136 = sample_address 149) (fun _ _ => released)
   (fun _ => (0,0)) (fun _ => None) [] 2064
   (fun n => if name_eqb n target then Some 128 else None)
   (fun _ => None) (fun _ => false) [] empty_frame (0,0).
@@ -45,7 +45,7 @@ Definition model := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
 Example image : exists v m, represents_memory model v m.
 Proof.
   exists (mkMachine (fun _ => 0) (fun _ => false)
-    (fun x => match x with 137 => 43 | 138 => 1 | 89089 => 165 | _ => 0 end) (fun _ => true)),
+    (fun x => match x with 137 => 43 | 138 => 1 | 91137 => 165 | _ => 0 end) (fun _ => true)),
     (mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None)). now repeat split.
 Qed.
 
@@ -71,7 +71,7 @@ Proof.
     + intros (_ & _ & _ & _ & f & b & src & F & B & At & _). pose proof (named _ _ _ _ _ F B At). discriminate.
     + intros n g (Find & _ & f & b & d & args & F & B & At).
       rewrite (named _ _ _ _ _ F B At) in Find |- *. change (Some (Semantics.Defined consume) = Some (Semantics.Defined g)) in Find.
-      injection Find as <-. exists 128,89088,(sample_address 283). split; [reflexivity|]. split.
+      injection Find as <-. exists 128,91136,(sample_address 283). split; [reflexivity|]. split.
       * split; [vm_compute; discriminate|]. intros v m (A & B' & C & D & _). now repeat split.
       * split.
         { intros pc Label. vm_compute in Label. now injection Label as <-. }
