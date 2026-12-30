@@ -60,9 +60,10 @@ with ports;
       # declarations against SQLite's definitions at link time.
       export ac_cv_lib_sqlite3_sqlite3_column_double=yes
       export ac_cv_lib_sqlite3_sqlite3_value_double=yes
-      # The initscr probe also declares a char return instead of WINDOW *.
-      # pkg-config already supplies the ncursesw linker flags.
+      # The probes declare initscr and update_panels as returning char.
+      # pkg-config already supplies the ncursesw and panelw linker flags.
       export ac_cv_search_initscr='none required'
+      export ac_cv_search_update_panels='none required'
       # FTLC provides the xattr calls but omits the Linux buffer limits.
       export CPPFLAGS='-DXATTR_SIZE_MAX=65536 -DXATTR_LIST_MAX=65536'
       ./configure --prefix="$out" --disable-shared --without-static-libpython \

@@ -52,7 +52,9 @@ with ports;
       for fn in bind_double column_decltype complete progress_handler result_double set_authorizer trace_v2 serialize; do
         export ac_cv_lib_sqlite3_sqlite3_$fn=yes
       done
-      export ac_cv_search_update_panels='none required'
+      # FTLC declares sockaddr_alg, but sendmsg_afalg needs the ancillary
+      # message support that we disable in socketmodule.c above.
+      export ac_cv_struct_sockaddr_alg=no
       export ac_cv_gcc_asm_for_x64=no ac_cv_gcc_asm_for_x87=no
       export ac_cv_header_sys_xattr_h=no ac_cv_header_sys_syscall_h=no ac_cv_header_sys_resource_h=no
       # Readline uses setjmp, which checked FTLC rejects in threaded programs.

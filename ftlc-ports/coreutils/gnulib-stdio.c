@@ -7,13 +7,15 @@
 #include "freading.h"
 #include "fseterr.h"
 
+#define STREAM_COUNT (sizeof __ftl_files / sizeof __ftl_files[0])
+
 void
 fseterr (FILE *fp)
 {
   unsigned int fd = fileno (fp);
   if (fd < 3)
     __ftl_std_err |= 1 << fd;
-  else if (fd < 256)
+  else if (fd < STREAM_COUNT)
     __ftl_files[fd].err = 1;
 }
 
@@ -23,7 +25,7 @@ freadahead (FILE *fp)
   unsigned int fd = fileno (fp);
   if (fd == 0)
     return __ftl_ilen - __ftl_ipos;
-  if (fd < 3 || fd >= 256)
+  if (fd < 3 || fd >= STREAM_COUNT)
     return 0;
   struct __ftl_stream *s = &__ftl_files[fd];
   long end = s->boff + s->len;
@@ -34,7 +36,7 @@ bool
 freading (FILE *fp)
 {
   unsigned int fd = fileno (fp);
-  if (fd < 3 || fd >= 256)
+  if (fd < 3 || fd >= STREAM_COUNT)
     return fd == 0;
   struct __ftl_stream *s = &__ftl_files[fd];
   /* A newly opened update stream is readable but has not read yet. */
@@ -50,7 +52,7 @@ fpurge (FILE *fp)
     __ftl_ipos = __ftl_ilen;
   else if (fd == 1)
     __ftl_olen = __ftl_osynced = 0;
-  else if (3 <= fd && fd < 256)
+  else if (3 <= fd && fd < STREAM_COUNT)
     {
       struct __ftl_stream *s = &__ftl_files[fd];
       s->pos += freadahead (fp);

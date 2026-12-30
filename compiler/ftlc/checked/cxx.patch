@@ -68,8 +68,7 @@
      temp_dtor(t);
 --- a/src/front/sema_library.cpp
 +++ b/src/front/sema_library.cpp
-@@ -477,7 +477,8 @@
-                 Expr* eq = rt_call(HookId::rt_str_eq_raw, {a, p, int_lit(n, long_type)}, loc);
+@@ -457,5 +457,6 @@
                  return bin(op == ExprKind::Eq ? ExprKind::Ne : ExprKind::Eq, cmp_type(), eq, int_lit(0, int_type));
              }
 -            cmp = rt_call(HookId::rt_str_cmp_lit, {a, p, int_lit(n, long_type)}, loc);
@@ -77,8 +76,7 @@
 +                          {a, p, int_lit(n, long_type)}, loc);
          } else if (r->ty->is_string()) {
              if (op == ExprKind::Eq || op == ExprKind::Ne) {
-                 Expr* eq = rt_call(HookId::rt_str_eq, {a, addr_of(materialize(r))}, loc);
-@@ -529,4 +530,8 @@
+@@ -514,4 +515,8 @@
      Type* pt = cxx() && obj_const(s) ? ptr(Types::qual(char_type, Type::cv_const)) : char_ptr_type;
      Expr* heap = member(s, str_off(HookId::str_data), char_ptr_type);
 +    if (parse_setup.pizlo_stack) {
@@ -87,8 +85,7 @@
 +    }
      return cast(str_select(s, cast(heap, long_type), cast(addr_of(s), long_type)), pt);
  }
-@@ -2046,8 +2051,9 @@
-         Var* ps = new_temp(ptr(vt), loc);
+@@ -1682,6 +1687,7 @@
          Expr* seq = assign(var_ref(ps, loc), addr_of(m));
          for (u32 off = 0; off < vt->size; off += 8) {
 -            Expr* from = member(deref(var_ref(ps, loc), loc), off, long_type);
@@ -98,18 +95,14 @@
 +            seq = comma(seq, assign(member(ve, off, slot), from));
              seq = comma(
                  seq, assign(member(deref(var_ref(ps, loc), loc), off, long_type), int_lit(0, long_type, loc))
-             );
-@@ -2124,7 +2131,7 @@
-         descending = is_hook(ct->name, HookId::lib_greater);
+@@ -1757,5 +1763,5 @@
          comparator_is_less = is_hook(ct->name, HookId::lib_less);
      }
 -    bool fast = !et->is_enum
 +    bool fast = !parse_setup.pizlo_stack && !et->is_enum
          && (et->kind == TypeKind::Int || et->kind == TypeKind::Long || et->kind == TypeKind::UInt || et->kind == TypeKind::ULong
              || (et->kind == TypeKind::Double && !lex_options.strict_std) || et->is_string());
-     bool stable = name == "stable_sort";
-@@ -4352,7 +4357,9 @@
-         expect(Tok::RParen);
+@@ -3999,5 +4005,7 @@
          return vec_convert(v, to, loc);
      }
 -    if (nullary("__builtin_ftl_optimizing")) return int_lit(lex_options.optimize ? 1 : 0, bool_type, loc);
@@ -117,21 +110,17 @@
 +    // The optimized B-tree encodes its iterator position in pointer bits.
 +    if (nullary("__builtin_ftl_optimizing")) return int_lit(lex_options.optimize && !parse_setup.pizlo_stack, bool_type, loc);
      if (nullary("__builtin_ftl_cxx26")) return int_lit(lex_options.cxx26 ? 1 : 0, bool_type, loc);
-     if (nullary("__builtin_ftl_stack_protector")) return int_lit(stack_protector, int_type, loc);
-     if (nullary("__builtin_ftl_hardened")) {
+     if (name == "__builtin_ftl_callback" && peek(1).kind == Tok::LParen) {
 --- a/src/front/sema_exceptions.cpp
 +++ b/src/front/sema_exceptions.cpp
-@@ -35,7 +35,7 @@
-     prog_.throw_point = throw_point_;
-     exc_isa_ = fn("__ftl_exc_isa", int_type, {int_type, int_type});
+@@ -36,5 +36,5 @@
+     exc_isa_ = fn("__ftl_exc_isa", long_type, {int_type, int_type});
      exc_end_ = fn("__ftl_exc_end", void_type, {ptr(long_type)});
 -    exc_free_ = fn("__ftl_exc_free", void_type, {long_type, long_type});
 +    exc_free_ = fn("__ftl_exc_free", void_type, {ptr(void_type), long_type});
  }
 
- static u32 exc_header_size(const Type* t) { return t->align > 16 ? t->align : 16; }
-@@ -45,14 +45,14 @@
-     i64 n = (t->size ? t->size : 1) + hs;
+@@ -46,12 +46,12 @@
      Expr* raw = hs == 16 ? rt_call(HookId::rt_exc_alloc, {int_lit(n, long_type)}, loc)
                           : rt_call("aligned_alloc", {int_lit(hs, ulong_type, loc), int_lit(n, ulong_type, loc)}, loc);
 -    Expr* a = assign(var_ref(p, loc), cast(bin(ExprKind::Add, long_type, cast(raw, long_type), int_lit(hs, long_type)), ptr(t)));
@@ -147,9 +136,7 @@
 +    Expr* at = bin(ExprKind::Sub, char_ptr_type, var_ref(o, loc), int_lit(16, long_type));
      if (!by) return asm_expr(AsmOp::AtomicLoad, 8, {int_lit(0, long_type, loc), at}, loc);
      return asm_expr(AsmOp::AtomicXadd, 8, {int_lit(0, long_type, loc), at, int_lit(by, long_type, loc)}, loc);
- }
-@@ -63,18 +63,18 @@
- }
+@@ -64,16 +64,16 @@
 
  Expr* Parser::exc_pin(Expr* obj, SrcLoc loc) {
 -    Var* o = new_temp(long_type, loc);
@@ -170,9 +157,7 @@
 +    return comma(assign(var_ref(o, loc), cast(obj, ptr(void_type))), c);
  }
 
- bool Parser::class_ptr_catch(Type* thrown, Type* caught) {
-@@ -261,9 +261,11 @@
-             rec->rare.own().cleanup = exc_end_;
+@@ -264,7 +264,9 @@
              Expr* ri = nullptr;
              Var* from[] = {exc_obj_, exc_type_, outer_obj, outer_type, outer_active, exc_hobj_, exc_htype_};
 -            for (usize k = 0; k < 7; ++k)
@@ -185,18 +170,14 @@
 +            }
              ri = comma(ri, assign(var_ref(exc_hobj_, hl), var_ref(exc_obj_, hl)));
              ri = comma(ri, assign(var_ref(exc_htype_, hl), var_ref(exc_type_, hl)));
-             rec_init = expr_stmt(ri, hl);
-@@ -323,7 +325,7 @@
-                     objp = cast(comma(comma(raw, assign(var_ref(slot, hl), adj)), addr_of(var_ref(slot, hl))), ptr(base));
+@@ -327,5 +329,5 @@
                  } else if (base->is_struct())
                      objp = cast(
 -                        bin(ExprKind::Add, long_type, cast(var_ref(exc_obj_, hl), long_type),
 +                        bin(ExprKind::Add, char_ptr_type, var_ref(exc_obj_, hl),
-                             cast(bin(ExprKind::Sub, int_type,
-                                      call(exc_isa_, {var_ref(exc_type_, hl), int_lit(caught, int_type, hl)}, hl),
-                                      int_lit(1, int_type, hl)),
-@@ -591,7 +593,8 @@
-         Override no_check(no_exc_check_, true);
+                             bin(ExprKind::Sub, long_type,
+                                 call(exc_isa_, {var_ref(exc_type_, hl), int_lit(caught, int_type, hl)}, hl),
+@@ -599,5 +601,6 @@
          Stmt* b = mk_stmt(StmtKind::Block, loc);
          Var* rec = exc_end_->params[0];
 -        Expr* obj = index(var_ref(rec, loc), int_lit(0, long_type), loc);
@@ -204,34 +185,27 @@
 +        Expr* obj = saved(0);
          Expr* ty = index(var_ref(rec, loc), int_lit(1, long_type), loc);
          b->list().push_back(expr_stmt(exc_unref(obj, ty, loc), loc));
-         {
-@@ -599,7 +602,7 @@
-             s->expr = bin(ExprKind::Eq, int_type, var_ref(exc_active_, loc), int_lit(0, int_type));
+@@ -607,5 +610,5 @@
              Stmt* then = mk_stmt(StmtKind::Block, loc);
              then->list().push_back(expr_stmt(
 -                assign(var_ref(exc_obj_, loc), cast(index(var_ref(rec, loc), int_lit(2, long_type), loc), ptr(void_type))), loc));
 +                assign(var_ref(exc_obj_, loc), saved(2)), loc));
              then->list().push_back(expr_stmt(
                  assign(var_ref(exc_type_, loc), cast(index(var_ref(rec, loc), int_lit(3, long_type), loc), int_type)), loc));
-             then->list().push_back(expr_stmt(
-@@ -608,7 +611,7 @@
-             b->list().push_back(s);
+@@ -616,5 +619,5 @@
          }
          {
 -            Expr* idx5 = index(var_ref(rec, loc), int_lit(5, long_type), loc);
 +            Expr* idx5 = saved(5);
              Expr* idx6 = index(var_ref(rec, loc), int_lit(6, long_type), loc);
              b->list().push_back(expr_stmt(assign(var_ref(exc_hobj_, loc), cast(idx5, ptr(void_type))), loc));
-             b->list().push_back(expr_stmt(assign(var_ref(exc_htype_, loc), cast(idx6, int_type)), loc));
-@@ -633,7 +636,7 @@
-                 int_lit(exc_header_size(exc_types_[a]), long_type), hs}, loc);
+@@ -641,5 +644,5 @@
          }
          fb->list().push_back(
 -            expr_stmt(rt_call("free", {cast(bin(ExprKind::Sub, long_type, fobj, hs), ptr(void_type))}, loc), loc)
 +            expr_stmt(rt_call("free", {bin(ExprKind::Sub, char_ptr_type, fobj, hs)}, loc), loc)
          );
          exc_free_->body = fb;
-     }
 --- a/src/front/parse_decls.cpp
 +++ b/src/front/parse_decls.cpp
 @@ -10100,9 +10100,10 @@

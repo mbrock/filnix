@@ -750,6 +750,21 @@ ftlc.overrideAttrs (
       # CMake probes the C++ linker even for some C-only builds.
       echo 'int main() { return 0; }' > probe.cpp
       "$out/bin/ftlc" --pizlo-object probe.cpp -o probe.o
+      # A nontrivial destructor makes emplace_back use __ftl_vecx_slot.
+      cat > vector.cpp <<'EOF'
+      #include <vector>
+      struct X {
+          int x;
+          X(int n) : x(n) {}
+          ~X() {}
+      };
+      int main() {
+          std::vector<X> v;
+          v.emplace_back(42);
+          return v[0].x != 42;
+      }
+      EOF
+      "$out/bin/ftlc" --pizlo-object vector.cpp -o vector.o
       echo 'int invoke(int (*fn)(const char *)) { return fn("abc"); }' > invoke.c
       cat > callback.cpp <<'EOF'
       extern "C" int invoke(int (*fn)(const char *));
@@ -761,6 +776,8 @@ ftlc.overrideAttrs (
       for collector in small fugc; do
         "$out/bin/ftlc-ptr-link" "$collector" probe.o probe
         ./probe
+        "$out/bin/ftlc-ptr-link" "$collector" vector.o vector
+        ./vector
         "$out/bin/ftlc-ptr-link" "$collector" callback.o callback
         ./callback
         "$out/bin/ftlc-ptr-link" "$collector" containers.o containers

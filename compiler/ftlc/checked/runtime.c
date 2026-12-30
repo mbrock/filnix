@@ -3645,7 +3645,7 @@ unsigned __pz_checked_sleep(unsigned seconds) {
 // its position, flags or buffers. Hold the lock for the whole operation.
 // stdin's position is thread-local, so taking its lock also loads it.
 static struct __ftl_flock *__pz_claim(FILE *fp) {
-    if ((unsigned long)fp - 1 >= 256) __builtin_trap();
+    if ((unsigned long)fp - 1 >= __FTL_STREAMS) __builtin_trap();
     if (__builtin_ftl_threads_used() && __ftl_threaded)
         return (long)fp == 1 ? __ftl_sin_take() : __ftl_flock_take(fp);
     return 0;
@@ -3659,7 +3659,7 @@ static void __pz_unclaim(FILE *fp, struct __ftl_flock *l) {
 // These let a checked loop keep the stream to itself. The loop then reads with
 // __pz_next, which relies on this check of the handle.
 static void __pz_hold_stream(long fp) {
-    if ((unsigned long)fp - 1 >= 256) __builtin_trap();
+    if ((unsigned long)fp - 1 >= __FTL_STREAMS) __builtin_trap();
     flockfile((FILE *)fp);
 }
 static void __pz_drop_stream(long fp) { funlockfile((FILE *)fp); }
@@ -3668,7 +3668,7 @@ static int __pz_next(long fp) { return getc_unlocked((FILE *)fp); }
 void __pz_os___ftl_osb_take(void) { __ftl_osb_take(); }
 void __pz_os_flockfile(FILE *fp, void *fd) { __pz_hold_stream((long)fp); }
 void __pz_os_funlockfile(FILE *fp, void *fd) {
-    if ((unsigned long)fp - 1 >= 256) __builtin_trap();
+    if ((unsigned long)fp - 1 >= __FTL_STREAMS) __builtin_trap();
     __pz_drop_stream((long)fp);
 }
 
@@ -3677,7 +3677,7 @@ void __pz_os_funlockfile(FILE *fp, void *fd) {
 unsigned long __freadahead(FILE *fp) {
     unsigned fd = fileno(fp);
     if (!fd) return __ftl_ilen - __ftl_ipos;
-    if (fd < 3 || fd >= 256) return 0;
+    if (fd < 3 || fd >= __FTL_STREAMS) return 0;
     struct __ftl_stream *s = &__ftl_files[fd];
     long end = s->boff + s->len;
     return s->boff <= s->pos && s->pos < end ? end - s->pos : 0;
@@ -3685,7 +3685,7 @@ unsigned long __freadahead(FILE *fp) {
 
 int __freading(FILE *fp) {
     unsigned fd = fileno(fp);
-    if (fd < 3 || fd >= 256) return fd == 0;
+    if (fd < 3 || fd >= __FTL_STREAMS) return fd == 0;
     struct __ftl_stream *s = &__ftl_files[fd];
     return s->readable && !s->wn && (s->len || s->eof || (fcntl(fd, 3) & 3) == 0);
 }
@@ -3693,14 +3693,14 @@ int __freading(FILE *fp) {
 void __fseterr(FILE *fp) {
     unsigned fd = fileno(fp);
     if (fd < 3) __ftl_std_err |= 1 << fd;
-    else if (fd < 256) __ftl_files[fd].err = 1;
+    else if (fd < __FTL_STREAMS) __ftl_files[fd].err = 1;
 }
 
 void __fpurge(FILE *fp) {
     unsigned fd = fileno(fp);
     if (!fd) __ftl_ipos = __ftl_ilen;
     else if (fd == 1) __ftl_olen = __ftl_osynced = 0;
-    else if (fd >= 3 && fd < 256) {
+    else if (fd >= 3 && fd < __FTL_STREAMS) {
         struct __ftl_stream *s = &__ftl_files[fd];
         s->pos += __freadahead(fp);
         s->len = s->wn = s->ungot = 0;
@@ -3731,7 +3731,7 @@ PZ_PUT(ungetc)
 #undef PZ_PUT
 
 int __pz_os_fileno(FILE *fp, void *fd) {
-    if ((unsigned long)fp - 1 >= 256) __builtin_trap();
+    if ((unsigned long)fp - 1 >= __FTL_STREAMS) __builtin_trap();
     return fileno(fp);
 }
 #define PZ_STREAM_VOID(fn) void __pz_os_##fn(FILE *fp, void *fd) { \
@@ -3792,7 +3792,7 @@ FILE *__pz_os_fdopen(int fd, const char *mode, void *md, void **result) {
     char *m = __pz_text(md, mode);
     *result = 0;
     FILE *fp = 0;
-    if (fd >= 256) errno = 24;
+    if (fd >= __FTL_STREAMS) errno = 24;
     else fp = fdopen(fd, m);
     free(m);
     return fp;
@@ -3829,7 +3829,7 @@ FILE *__pz_os_fopen(const char *path, const char *mode, void *pd,
     free(s);
     free(m);
     // FTLC can also open write-only streams outside its stream table.
-    if ((unsigned long)fp > 256) return __ftl_no_stream(fileno(fp));
+    if ((unsigned long)fp > __FTL_STREAMS) return __ftl_no_stream(fileno(fp));
     return fp;
 }
 
@@ -3843,7 +3843,7 @@ FILE *__pz_os_freopen(const char *path, const char *mode, FILE *fp,
     __pz_unclaim(fp, l);
     free(s);
     free(m);
-    if ((unsigned long)out > 256) return __ftl_no_stream(fileno(out));
+    if ((unsigned long)out > __FTL_STREAMS) return __ftl_no_stream(fileno(out));
     return out;
 }
 
@@ -4098,6 +4098,20 @@ unsigned long __pz_checked_wcslen(const int *s) {
     unsigned long n = 0;
     while (s[n]) ++n;
     return n;
+}
+
+unsigned long __pz_checked_wcsnlen(const int *s, unsigned long limit) {
+    unsigned long n = 0;
+    while (n < limit && s[n]) ++n;
+    return n;
+}
+
+int *__pz_checked_wcsstr(const int *s, const int *needle) {
+    unsigned long n = __pz_checked_wcslen(needle);
+    if (!n) return (int *)s;
+    for (; *s; ++s)
+        if (!wcsncmp(s, needle, n)) return (int *)s;
+    return 0;
 }
 
 int *__pz_checked_wcscpy(int *d, const int *s) {

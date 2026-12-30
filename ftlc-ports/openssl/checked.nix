@@ -25,10 +25,6 @@ with ports;
       # reader-writer locks. Readers and writers both take the same lock.
       substituteInPlace crypto/threads_pthread.c --replace-fail \
         '#if defined(PTHREAD_RWLOCK_INITIALIZER)' '#if 0'
-      # On Linux bio_local.h maps the opaque tag to addrinfo. Give callers
-      # the same tag, even when they only include the public header.
-      substituteInPlace include/openssl/bio.h.in \
-        --replace-fail 'struct bio_addrinfo_st BIO_ADDRINFO;' 'struct addrinfo BIO_ADDRINFO;'
       # Subtract the misalignment so the aligned address keeps the capability
       # that rounding through an integer would drop.
       substituteInPlace crypto/mem.c \

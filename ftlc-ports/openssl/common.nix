@@ -15,6 +15,12 @@ final.lib.optionals (!(final.stdenv.hostPlatform.isFtlcChecked or false)) [
   # that exercise the command without linking separate test tools.
   (addMakeFlag "PROGRAMS=apps/openssl")
   (use (old: {
+    postPatch = (old.postPatch or "") + ''
+      # On Linux bio_local.h maps the opaque tag to addrinfo. Give callers
+      # the same tag, even when they only include the public header.
+      substituteInPlace include/openssl/bio.h.in \
+        --replace-fail 'struct bio_addrinfo_st BIO_ADDRINFO;' 'struct addrinfo BIO_ADDRINFO;'
+    '';
     checkFlags = [ "VERBOSE_FAILURE_PROGRESS=1" ];
     # The shared port uses unstructured attributes. Keep the space-separated
     # list in one make argument instead of splitting it into build targets.

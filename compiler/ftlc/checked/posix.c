@@ -114,7 +114,7 @@ int main(int argc, char **argv, char **envp) {
         signal(SIGUSR1, (void (*)(int))(unsigned long)handler);
         return raise(SIGUSR1);
     case 23: return setvbuf(stdout, shortbuf, _IOFBF, 2);
-    case 24: setbuf((FILE *)257, NULL); return 1;
+    case 24: setbuf((FILE *)1025, NULL); return 1;
     case 25: return **entry = 'x';
     case 26: *entry = NULL; return 1;
     case 27: return tcgetattr(-1, (struct termios *)shortbuf);

@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 unsigned long __ftlc_collect(void);
 static const struct stat readonly = {0};
@@ -33,6 +34,12 @@ int main(int argc, char **argv) {
         if (getline(&line, &size, f) != 1 || strcmp(line, "b")) return 12;
         if (getline(&line, &size, f) != -1) return 13;
         free(line);
+        // A descriptor past the old 256-stream limit must work through checked stdio.
+        if (dup2(fileno(f), 256) != 256) return 21;
+        FILE *high = fdopen(256, "r");
+        if (!high || fileno(high) != 256) return 22;
+        rewind(high);
+        if (fgetc(high) != 'a' || fclose(high)) return 23;
         rewind(f);
         if (fprintf(f, "%s %d\n", "x", 4) != 4 || ftell(f) != 4) return 4;
         rewind(f);
@@ -57,7 +64,7 @@ int main(int argc, char **argv) {
     case 3: return fread(buf, 2, 3, f);
     case 4: return fwrite(buf, (size_t)-1 / 2 + 1, 2, f);
     case 5: return fread((char *)"a", 1, 1, f);
-    case 6: return fgetc((FILE *)257);
+    case 6: return fgetc((FILE *)1025);
     case 7: return fclose(NULL);
     case 8: return sprintf(buf, "%s", "abcd");
     case 9: return snprintf(buf + 2, 3, "%d", 42);
@@ -66,7 +73,7 @@ int main(int argc, char **argv) {
         return *pair[1];
     case 11: buf[3] = 'd'; return fopen(buf, "r") != NULL;
     case 12: buf[3] = 'd'; return fopen("stream.tmp", buf) != NULL;
-    case 13: return fgets(buf, 1, (FILE *)257) != NULL;
+    case 13: return fgets(buf, 1, (FILE *)1025) != NULL;
     case 14: {
         size_t size = 100;
         char *line = malloc(1);
@@ -76,7 +83,7 @@ int main(int argc, char **argv) {
     case 15: return fprintf(f, "%s", buf + 4);
     case 16: return fstat(fileno(f), malloc(sizeof(struct stat) - 1));
     case 17: return fstat(fileno(f), (struct stat *)&readonly);
-    case 18: return freopen("stream.tmp", "r", (FILE *)257) != NULL;
+    case 18: return freopen("stream.tmp", "r", (FILE *)1025) != NULL;
     case 19: return tmpnam(buf) != NULL;
     case 20: return frexp(2.5, (int *)buf + 1) != 0;
     case 21: return modf(2.5, (double *)buf) != 0;

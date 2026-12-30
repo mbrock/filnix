@@ -43,16 +43,16 @@
  typedef struct __user_cap_header_struct* cap_user_header_t;
 --- a/src/rt/runtime/posix.c
 +++ b/src/rt/runtime/posix.c
-@@ -574,2 +574,4 @@
+@@ -596,4 +596,6 @@
+ struct in_addr { in_addr_t s_addr; };
  struct ip_mreq { struct in_addr imr_multiaddr; struct in_addr imr_interface; };
 +struct ip_mreq_source { struct in_addr imr_multiaddr, imr_interface, imr_sourceaddr; };
 +struct group_source_req { unsigned int gsr_interface; struct sockaddr_storage gsr_group, gsr_source; };
- struct sockaddr_in { sa_family_t sin_family; in_port_t sin_port; struct in_addr sin_addr; unsigned char sin_zero[8]; };
-@@ -589,2 +591,3 @@
- int IN6_IS_ADDR_MULTICAST(const struct in6_addr* a) { return a->s6_addr[0] == 0xff; }
-+int IN6_IS_ADDR_MC_LINKLOCAL(const struct in6_addr* a) { return IN6_IS_ADDR_MULTICAST(a) && (a->s6_addr[1] & 15) == 2; }
- int IN6_IS_ADDR_V4COMPAT(const struct in6_addr* a) {
-@@ -1683,2 +1686,10 @@
+ struct sockaddr_in { __FTL_APPLE(unsigned char sin_len;) sa_family_t sin_family; in_port_t sin_port; struct in_addr sin_addr; unsigned char sin_zero[8]; };
+ struct in6_addr {
+@@ -1714,4 +1716,12 @@
+   return r;
+ }
 +long telldir(DIR* d) {
 +  return d->pos ? d->entry.d_off : lseek(d->fd, 0, 1);
 +}

@@ -71,7 +71,7 @@ index df71018..3f63067 100644
  
  }
 diff --git a/src/backend/backend.h b/src/backend/backend.h
-index 7fd1a38..986ff16 100644
+index 20f007e0..b8ec6b9b 100644
 --- a/src/backend/backend.h
 +++ b/src/backend/backend.h
 @@ -18,6 +18,7 @@ struct CodegenOptions {
@@ -82,19 +82,19 @@ index 7fd1a38..986ff16 100644
      int stack_protector = 0;
      IR::Function* stack_chk_fail = nullptr;
  };
-@@ -195,6 +196,7 @@ struct StartFixups {
- };
+@@ -197,6 +198,7 @@ struct StartFixups {
  StartFixups start_fixups(const LinkImage& img, const IR::Module& m);
+ usize text_start(const LinkImage& img);
  void write_executable(const char* path, LinkImage& img, IR::Module& m);
 +void write_object(const char* path, LinkImage& img, IR::Module& m);
  
  String object_file(const String& payload);
  StringView object_unit_section(StringView o);
 diff --git a/src/driver/main.cpp b/src/driver/main.cpp
-index c6a38e3..ece9aa9 100644
+index 8ab96601..b79bd450 100644
 --- a/src/driver/main.cpp
 +++ b/src/driver/main.cpp
-@@ -277,6 +277,10 @@ struct Options {
+@@ -281,6 +281,10 @@ struct Options {
      bool dep_phony = false;
      u8 strict_ansi = 0;
      bool emit_ir = false;
@@ -105,7 +105,7 @@ index c6a38e3..ece9aa9 100644
      bool time_phases = false;
      bool time_json = false;
      bool strict_std = false;
-@@ -1106,6 +1110,10 @@ Options parse_args(int argc, char** argv) {
+@@ -1133,6 +1137,10 @@ Options parse_args(int argc, char** argv) {
              else if (l == "assembler-with-cpp") o.lang = Options::Lang::AsmCpp;
              else option_error("'-x %s': expected c, c++, assembler or assembler-with-cpp", l.c_str());
          } else if (a == "--emit-ir") o.emit_ir = true;
@@ -116,16 +116,18 @@ index c6a38e3..ece9aa9 100644
          else if (a.starts_with("-I") && (a.size() > 2 || i + 1 < argc))
              o.include_dirs.push_back(a.size() > 2 ? a.substr(2) : String(argv[++i]));
          else if (a.starts_with("--embed-dir=") || a.starts_with("--embed-directory=")
-@@ -3321,6 +3329,8 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
+@@ -3369,6 +3377,10 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
          emitters = Plugin::with_hook(lx.plugins_used, true);
      Plugin::whole_program = !object;
      parse_setup.main_optional = opt.assembly || object || opt.reactor;
++    if (opt.pizlo_stack && opt.link.glibc_bridge)
++        Ftl::fatal("-fdlopen is incompatible with checked pointers");
 +    parse_setup.keep_ptr = opt.emit_ptr_ir || opt.pizlo_stack;
 +    parse_setup.pizlo_stack = opt.pizlo_stack;
      Program prog = parse(lx, user_start, cxx);
      if (opt.test_crash == 1) raise(SIGSEGV);
      if (opt.test_crash == 2) Ftl::fatal("internal: a check failed (--test-crash=internal)");
-@@ -3406,11 +3416,11 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
+@@ -3454,11 +3466,11 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
  
      IR::LowerOptions lo;
      lo.lifetime_marks = opt.opt_level > 0;
@@ -140,7 +142,7 @@ index c6a38e3..ece9aa9 100644
      Vec<String> unit_names;
      if (units && units->size() > 1) {
          String cwd = current_dir();
-@@ -3426,10 +3436,28 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
+@@ -3474,10 +3486,28 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
      Vec<IR::UndefinedUse> undefined_uses;
      lo.undefined = &undefined_uses;
      lo.link = !opt.assembly;
@@ -169,10 +171,10 @@ index c6a38e3..ece9aa9 100644
      if (opt.pgo != Options::Pgo::None) {
          String path = opt.profile.empty() ? opt.output + ".ftlprof" : opt.profile;
          if (String cwd = current_dir(); !path.starts_with("/") && !cwd.empty()) path = cwd + "/" + path;
-@@ -3484,12 +3509,13 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
+@@ -3532,12 +3562,13 @@ int compile(Options& opt, Vec<Unit>* units, const char* object) {
      co.stack_protector = Ftl::stack_protector;
      co.frame_pointer = opt.link.frame_pointer;
-     co.pie = opt.link.pie;
+     co.pie = opt.link.pie && !opt.link.glibc_bridge;
 +    co.pizlo_object = opt.pizlo_object;
      Backend::Executable exe(co);
      bool inline_notes = opt.opt_level > 0 && warn_on(Warn::Perf);
@@ -184,7 +186,7 @@ index c6a38e3..ece9aa9 100644
          && !co.symbols && !debug_env().syms) {
  #if defined(FTL_ARCH_X64)
          exe.copies = true;
-@@ -3706,7 +3732,7 @@ StringView uncached_variable() {
+@@ -3754,7 +3785,7 @@ StringView uncached_variable() {
  
  bool cache_key(const Options& opt, int argc, char** argv, const Ftl::BuildCache::Config& cfg, Ftl::Hash128& key,
                 Ftl::Hash128& pack) {
@@ -326,8 +328,8 @@ index 54d8572..df339eb 100644
 +                prog_.roots.push_back(rt(f));
 +        }
 +        for (const char* name : {"strlen", "strcmp", "strcoll", "puts", "strncmp", "strnlen", "memchr", "memmem", "strchr", "strchrnul", "strrchr",
-+                                 "__xpg_basename", "dirname", "strcasecmp", "strncasecmp", "wcslen", "wcscpy", "wcscat",
-+                                 "wcscmp", "wcsncmp", "wcscoll", "wcsncpy", "wcschr", "wcsrchr", "wcstol",
++                                 "__xpg_basename", "dirname", "strcasecmp", "strncasecmp", "wcslen", "wcsnlen", "wcscpy", "wcscat",
++                                 "wcscmp", "wcsncmp", "wcscoll", "wcsncpy", "wcschr", "wcsrchr", "wcstol", "wcsstr",
 +                                 "wmemchr", "wmemcmp", "wmemcpy", "wcstok", "wcstombs", "mbstowcs", "mbsrtowcs", "wcsrtombs",
 +                                 "strstr", "strspn", "strcspn", "strpbrk", "strcpy", "stpcpy", "strncpy", "strcat", "strncat",
 +                                 "strdup", "strndup", "strtok", "strtok_r", "fputs", "fgets", "execl", "execlp",
@@ -492,10 +494,10 @@ index 0e6cd38..8d358a2 100644
              seq = comma(seq, assign(slot, cast(x, long_type)));
          } else if (x->ty->is_struct() && (x->ty->size <= 8 || !cxx())) {
 diff --git a/src/front/sema_funcptr.cpp b/src/front/sema_funcptr.cpp
-index 48a27f2..cb3482d 100644
+index 3340ce44..85afbb95 100644
 --- a/src/front/sema_funcptr.cpp
 +++ b/src/front/sema_funcptr.cpp
-@@ -128,6 +128,19 @@ Expr* Parser::func_address(Func* f, SrcLoc loc) {
+@@ -134,6 +134,19 @@ Expr* Parser::func_address(Func* f, SrcLoc loc) {
          f->used_from = fn_;
      }
      i64 id = func_id(f, vt);
@@ -515,7 +517,7 @@ index 48a27f2..cb3482d 100644
      {
          if ((f->attrs & FnAttr::Weak) && !f->runtime && !((!fn_ || static_init_) && f->body)) {
              Var* g = nullptr;
-@@ -272,21 +284,25 @@ Func* Parser::target_overload(const Expr* e, Type* fty) {
+@@ -278,21 +291,25 @@ Func* Parser::target_overload(const Expr* e, Type* fty) {
  }
  
  Func* Parser::dispatcher_for(Type* fty, bool wrapper, bool noproto) {
@@ -545,7 +547,7 @@ index 48a27f2..cb3482d 100644
      Func* d = internal_func(name, fty->base, ps);
      d->ty->variadic = fty->variadic && !wrapper;
      d->hidden = sret ? 1 : 0;
-@@ -1001,7 +1017,8 @@ Expr* Parser::call_dispatcher(Func* d, Expr* fp, Vec<Expr*> a, SrcLoc loc) {
+@@ -997,7 +1014,8 @@ Expr* Parser::call_dispatcher(Func* d, Expr* fp, Vec<Expr*> a, SrcLoc loc) {
          pre = assign(var_ref(t, loc), fp);
          fp = var_ref(t, loc);
      }
@@ -555,16 +557,16 @@ index 48a27f2..cb3482d 100644
      Expr* c = call_func(d, std::move(a), loc);
      if (!pre) return c;
      if (c->kind != ExprKind::Comma) {
-@@ -1654,7 +1671,7 @@ bool Parser::build_fn_dispatchers() {
+@@ -1849,7 +1867,7 @@ bool Parser::build_fn_dispatchers() {
          for (auto& [k, fs] : addr_taken_)
              if (auto f = find_if(fs, [](Func* f) { return !f->cls || f->is_static; }); f != fs.end())
                  by_bare[bare(visible_func_type(*f))].push_back(k);
--    changed |= build_fp_wide();
-+    if (!parse_setup.pizlo_stack) changed |= build_fp_wide();
+-    if (peek().kind == Tok::Eof) changed |= build_fp_wide();
++    if (!parse_setup.pizlo_stack && peek().kind == Tok::Eof) changed |= build_fp_wide();
+     changed |= build_callbacks();
      bool cands_checked = false;
      auto data_sigs = fp_to_data_ ? fp_cast_from_.find(String()) : fp_cast_from_.end();
-     for (auto& [key, info] : fp_dispatchers_) {
-@@ -1668,8 +1685,10 @@ bool Parser::build_fn_dispatchers() {
+@@ -1864,8 +1882,10 @@ bool Parser::build_fn_dispatchers() {
              info.sk = sig_key(&t);
          }
          const String& sk = info.sk;
@@ -577,16 +579,16 @@ index 48a27f2..cb3482d 100644
          if (open) {
              if (fp_cands_.size() != func_by_id_.size()) {
                  usize from = fp_cands_.size();
-@@ -1743,7 +1761,7 @@ bool Parser::build_fn_dispatchers() {
+@@ -1942,7 +1962,7 @@ bool Parser::build_fn_dispatchers() {
              return upcast(v, cls);
          };
          auto& cls = wrapper_users_[info.wrapper ? wrap_key(info.fty) : sk];
--        bool from_data = asm_code_addrs_ || fp_raw_.contains(sk);
-+        bool from_data = !parse_setup.pizlo_stack && (asm_code_addrs_ || fp_raw_.contains(sk));
+-        bool from_data = asm_code_addrs_ || loads_libraries() || fp_raw_.contains(sk);
++        bool from_data = !parse_setup.pizlo_stack && (asm_code_addrs_ || loads_libraries() || fp_raw_.contains(sk));
          bool data_other = data_in && any_of(fp_data_fns_, [&](Func* f) { return vt_key(visible_func_type(f)) != sk; });
          usize to_wide = open ? !fp_wide_fns_.empty() : data_other ? 2 + fp_data_fns_.size() : 0;
          if (info.built_fns == fns.size() && info.built_cls == cls.size() && info.built_raw == from_data
-@@ -1775,7 +1793,8 @@ bool Parser::build_fn_dispatchers() {
+@@ -1974,7 +1994,8 @@ bool Parser::build_fn_dispatchers() {
          usize args_end = id_last ? d->fp_id : d->params.size();
          Var* idv = d->params[d->fp_id];
          Stmt* sw = mk_stmt(StmtKind::Switch, loc);
@@ -596,16 +598,16 @@ index 48a27f2..cb3482d 100644
          sw->expr = id_e;
          Stmt* body = mk_stmt(StmtKind::Block, loc);
          auto add_case = [&](i64 v) {
-@@ -1854,7 +1873,7 @@ bool Parser::build_fn_dispatchers() {
-             if (raw && from_data) raw_fn = runtime_func("__ftl_fnptr_raw");
+@@ -2053,7 +2074,7 @@ bool Parser::build_fn_dispatchers() {
+             raw &= ints <= 5 && floats <= 8;
              i64 span = 0;
              for (Func* f : *all) span = max(span, func_ids_[f]);
--            table = raw && all->size() >= fp_table_min && usize(span) <= 32 * all->size() + 256;
-+            table = !parse_setup.pizlo_stack && raw && all->size() >= fp_table_min && usize(span) <= 32 * all->size() + 256;
+-            table = raw && !info.wrapper && all->size() >= fp_table_min && usize(span) <= 32 * all->size() + 256;
++            table = !parse_setup.pizlo_stack && raw && !info.wrapper && all->size() >= fp_table_min && usize(span) <= 32 * all->size() + 256;
          }
          d->rare.own().fp_table.clear();
          auto unknown = [](const Func* f) { return !f->body && f->ty->noproto; };
-@@ -1955,6 +1974,36 @@ bool Parser::build_fn_dispatchers() {
+@@ -2172,6 +2193,36 @@ bool Parser::build_fn_dispatchers() {
          };
          if (table) d->rare.own().fp_table.push_back({0, arm_of(nullptr)});
          for (Func* f : *all) {
@@ -642,7 +644,7 @@ index 48a27f2..cb3482d 100644
              if (table && (open || data_arms || cxx() || f->ty->params.size() - f->hidden == args_end - first)) {
                  Func* t = arm_of(f);
                  Expr* c = mk(ExprKind::Call, info.fty->base, loc);
-@@ -2015,7 +2043,8 @@ bool Parser::build_fn_dispatchers() {
+@@ -2233,7 +2284,8 @@ bool Parser::build_fn_dispatchers() {
              outer->list().push_back(
                  expr_stmt(cast(lib_call(HookId::lib_throw_bad_function_call, {}, loc), void_type), loc)
              );
@@ -796,7 +798,7 @@ index 72c9d0f..e79067f 100644
  [[nodiscard]] bool verify_enabled();
  [[nodiscard]] inline bool verify_memos() { return verify_memo_on; }
 diff --git a/src/ir/lower.cpp b/src/ir/lower.cpp
-index 5219d73..cde54fe 100644
+index eb8d2489..c106a96c 100644
 --- a/src/ir/lower.cpp
 +++ b/src/ir/lower.cpp
 @@ -33,12 +33,8 @@ constexpr Ty mem_tys[] = {Ty::I64, Ty::I8,  Ty::I8,  Ty::I8,  Ty::I16, Ty::I16,
@@ -812,7 +814,7 @@ index 5219d73..cde54fe 100644
  
  [[gnu::noinline]] static void mark_musttail(Function& f, Inst* c, SrcLoc at) {
      c->musttail = true;
-@@ -382,7 +378,12 @@ class Lowerer {
+@@ -383,7 +379,12 @@ class Lowerer {
              return !f->body;
          };
          for (auto& [f, g] : prog.weak_addrs)
@@ -826,16 +828,16 @@ index 5219d73..cde54fe 100644
          for (auto& [g, off, f] : prog.weak_inits)
              if (weak_undef(f)) std::fill_n(g->data().begin() + off, target_ptr_size, 0);
          Vec<Pair<Var*, u32>> bounds = prog.section_vars.empty() ? Vec<Pair<Var*, u32>>{} : section_bounds(prog);
-@@ -390,6 +391,8 @@ class Lowerer {
-         for (Var* g : prog.globals) {
+@@ -392,6 +393,8 @@ class Lowerer {
              Global& gl = mod.globals.emplace_back();
              gl.name = String(interner().name(g->name));
+             if (g->own_name && gl.name == "environ") gl.name += '.';
 +            gl.runtime_data = opts.keep_ptr && prog.runtime_data.contains(g);
 +            gl.code_token = g->rare.get().code_token;
              if (!g->cdata().empty()) gl.data = std::move(g->data());
              gl.size = u32(max<usize>(g->ty->size, gl.data.size()));
              u32 by_size = gl.size >= 64 ? 64 : gl.size >= 16 ? 16 : 1;
-@@ -693,6 +691,17 @@ class Lowerer {
+@@ -701,6 +704,17 @@ class Lowerer {
      const LowerOptions& opts_;
      LoweredRefs& refs_;
  
@@ -853,7 +855,7 @@ index 5219d73..cde54fe 100644
      Function* f_ = nullptr;
      Func* src_ = nullptr;
      Vec<Pair<Inst*, String>> ub_sites_;
-@@ -767,7 +776,7 @@ class Lowerer {
+@@ -775,7 +789,7 @@ class Lowerer {
                      irf->arg_pieces.push_back(
                          {static_cast<u8>(i), u8(max<u32>(p->align, 8)), rp});
              }
@@ -862,7 +864,7 @@ index 5219d73..cde54fe 100644
          irf->is_runtime = f->runtime;
          irf->c_runtime = f->c_runtime;
          irf->grows = f->runtime && f->name && (f->name == prog_.vec_grow[0] || f->name == prog_.vec_grow[1]);
-@@ -863,7 +872,7 @@ class Lowerer {
+@@ -871,7 +885,7 @@ class Lowerer {
      }
      Inst* global_addr(i64 id) {
          names_addr_ = true;
@@ -871,7 +873,7 @@ index 5219d73..cde54fe 100644
          g->imm = id;
          return g;
      }
-@@ -923,7 +932,7 @@ class Lowerer {
+@@ -931,7 +945,7 @@ class Lowerer {
      Block* new_block() { Block* b = f_->new_block(); b->insts.reserve(16); return b; }
  
      Inst* new_alloca(u32 size, u32 align) {
@@ -880,7 +882,7 @@ index 5219d73..cde54fe 100644
          a->imm = size ? size : 1;
          a->set_align(align ? align : 1);
          entry_->insert_at(alloca_count_++, a);
-@@ -1081,6 +1090,7 @@ class Lowerer {
+@@ -1089,6 +1103,7 @@ class Lowerer {
      Inst* load(const Type* t, Inst* addr, u8 tb = TbaaAny, bool vol = false) {
          if (barrier_access(t, vol)) {
              Ty ft = t->kind == TypeKind::Double ? Ty::F64 : t->kind == TypeKind::Float ? Ty::F32 : Ty::I64;
@@ -888,7 +890,7 @@ index 5219d73..cde54fe 100644
              Inst* r = asm_op(AsmOp::AtomicLoad, access_width(t), {iconst(0, Ty::I64), addr}, ft);
              if (ft == Ty::F64) return r;
              if (ft == Ty::F32) return emit(Op::FExt, Ty::F64, {r});
-@@ -1088,7 +1098,7 @@ class Lowerer {
+@@ -1096,7 +1111,7 @@ class Lowerer {
          }
          if (t->vol || vol) asm_barrier({addr});
          Inst* l = emit(Op::Load, value_ty(t), {addr});
@@ -897,7 +899,7 @@ index 5219d73..cde54fe 100644
          l->mem_signed = !t->is_unsigned() && !(target_ptr_size == 4 && t->kind == TypeKind::Ref);
          l->tbaa = tb;
          l->boolean = t->kind == TypeKind::Bool;
-@@ -1107,7 +1117,7 @@ class Lowerer {
+@@ -1115,7 +1130,7 @@ class Lowerer {
              return;
          }
          Inst* s = emit(Op::Store, Ty::None, {addr, v});
@@ -906,7 +908,7 @@ index 5219d73..cde54fe 100644
          s->tbaa = tb;
          if (t->vol || vol) asm_barrier({addr});
      }
-@@ -1573,7 +1583,7 @@ class Lowerer {
+@@ -1581,7 +1596,7 @@ class Lowerer {
                      Inst* v = value(s->expr);
                      if (ub_ && s->expr->ty->kind == TypeKind::Ptr && san(SanReturnsNonnull)
                          && (nonnull_of(src_) >> 63)) [[unlikely]]
@@ -915,7 +917,7 @@ index 5219d73..cde54fe 100644
                                   nullptr, nullptr);
                      if (f_->ret_ty == Ty::F32) v = to_f32(v);
                      emit(Op::Ret, Ty::None, {v});
-@@ -1656,7 +1666,7 @@ class Lowerer {
+@@ -1664,7 +1679,7 @@ class Lowerer {
          br(it->block);
      }
      Inst* const_table_index(Inst* v) {
@@ -924,7 +926,7 @@ index 5219d73..cde54fe 100644
          Inst* g = v->ops[0]->ops[0];
          Inst* m = v->ops[0]->ops[1];
          if (g->op != Op::GlobalAddr || m->op != Op::Mul || !m->ops[1]->is_const(target_ptr_size))
-@@ -2012,7 +2022,8 @@ class Lowerer {
+@@ -2020,7 +2035,8 @@ class Lowerer {
      }
      void zero_fill(Inst* addr, u32 size) {
          if (size > 4096 && prog_.memset) {
@@ -934,7 +936,7 @@ index 5219d73..cde54fe 100644
              return;
          }
          u32 o = 0;
-@@ -2216,7 +2227,7 @@ class Lowerer {
+@@ -2224,7 +2240,7 @@ class Lowerer {
  
      Inst* offset(Inst* base, i64 off) {
          if (off == 0) return base;
@@ -943,7 +945,7 @@ index 5219d73..cde54fe 100644
      }
      void asm_barrier(InitList<Inst*> addrs) {
          Inst* bar = emit(Op::Syscall, Ty::I64, addrs);
-@@ -2647,7 +2658,7 @@ class Lowerer {
+@@ -2655,7 +2671,7 @@ class Lowerer {
          switch (e->kind) {
              case ExprKind::Var:
                  if (e->var->weak_undef) [[unlikely]]
@@ -952,7 +954,7 @@ index 5219d73..cde54fe 100644
                  if (e->var->undefined && !names_statics(e->var->ty)) [[unlikely]]
                      refs_.undefined.push_back(e->var);
                  return e->var->global ? var_addr(e->var) : var_slot(e->var);
-@@ -2660,7 +2671,7 @@ class Lowerer {
+@@ -2668,7 +2684,7 @@ class Lowerer {
              case ExprKind::Str: {
                  refs_.strings.push_back(i32(e->ival));
                  names_addr_ = true;
@@ -961,7 +963,7 @@ index 5219d73..cde54fe 100644
                  s->imm = e->ival;
                  return s;
              }
-@@ -2685,6 +2696,7 @@ class Lowerer {
+@@ -2693,6 +2709,7 @@ class Lowerer {
      bool san(u32 check) const { return ub_ && (sanitize.checks & check); }
      Inst* ub_wide(Inst* v, bool is_unsigned) {
          if (!v) return iconst(0, Ty::I64);
@@ -969,7 +971,7 @@ index 5219d73..cde54fe 100644
          if (v->ty == Ty::I32) return emit(is_unsigned ? Op::ZExt : Op::SExt, Ty::I64, {v});
          return v;
      }
-@@ -2702,7 +2714,7 @@ class Lowerer {
+@@ -2710,7 +2727,7 @@ class Lowerer {
          else if (t) text += ubsan_type_name(t, prog_.cxx).substr(0, 400);
          text += "\x1f" + std::to_string(kind);
          names_addr_ = true;
@@ -978,7 +980,7 @@ index 5219d73..cde54fe 100644
          ub_sites_.push_back({at, std::move(text)});
          Function* callee = func_of(prog_.ubsan);
          Inst* c = f_->new_inst(Op::Call, callee->ret_ty);
-@@ -2825,8 +2837,8 @@ class Lowerer {
+@@ -2833,8 +2850,8 @@ class Lowerer {
              usize param = k - first;
              if (param >= 63 || !(bits >> param & 1) || args[k]->ty->kind != TypeKind::Ptr) continue;
              Inst* v = c->ops[k];
@@ -989,7 +991,7 @@ index 5219d73..cde54fe 100644
                       iconst(i64(param + 1), Ty::I64), nullptr);
          }
      }
-@@ -2839,8 +2851,8 @@ class Lowerer {
+@@ -2847,8 +2864,8 @@ class Lowerer {
          u32 align = t->is_struct() ? t->align : std::min(t->align, max<u32>(t->size, 1));
          if (p->op == Op::Alloca && p->align() >= align) return;
          bool null = san(SanNull), mis = align > 1 && san(SanAlignment) && kind != UbNullRef;
@@ -1000,7 +1002,7 @@ index 5219d73..cde54fe 100644
                                                      iconst(0, ptr_ty)})
                             : nullptr;
          if (!is_null || !is_mis) {
-@@ -2956,6 +2968,15 @@ class Lowerer {
+@@ -2964,6 +2981,15 @@ class Lowerer {
          }
          Ty ft = value_ty(from), tt = value_ty(to);
          if (to->kind == TypeKind::Bool) return from->kind == TypeKind::Bool ? v : zero_test(v);
@@ -1016,7 +1018,7 @@ index 5219d73..cde54fe 100644
          if (tt == Ty::F64) {
              if (ft == Ty::F64) return v;
              if (from->is_unsigned()) {
-@@ -3016,6 +3037,7 @@ class Lowerer {
+@@ -3025,6 +3051,7 @@ class Lowerer {
          switch (e->kind) {
              case ExprKind::Int: {
                  Ty t = value_ty(e->ty);
@@ -1024,7 +1026,7 @@ index 5219d73..cde54fe 100644
                  if constexpr (target_ptr_size == 4)
                      if (e->ty->kind == TypeKind::Ptr) return iconst(i64(u32(e->ival)), Ty::I64);
                  return iconst(e->ival, t == Ty::None ? Ty::I32 : t);
-@@ -3087,9 +3109,10 @@ class Lowerer {
+@@ -3096,9 +3123,10 @@ class Lowerer {
              case ExprKind::Ge: {
                  Inst* a = value(e->a);
                  if ((e->kind == ExprKind::Eq || e->kind == ExprKind::Ne) && e->b->kind == ExprKind::Int
@@ -1036,7 +1038,7 @@ index 5219d73..cde54fe 100644
                  return emit(cmp_op(e->kind, e->a->ty), Ty::I32, {a, b});
              }
              case ExprKind::LogAnd:
-@@ -3190,7 +3213,8 @@ class Lowerer {
+@@ -3199,7 +3227,8 @@ class Lowerer {
                      if (ub_ && ub_signed_int(e->ty) && san(SanSignedOverflow)) [[unlikely]] {
                          nv = ub_inc(e, old);
                      } else {
@@ -1046,7 +1048,7 @@ index 5219d73..cde54fe 100644
                          add->nsw = !signed_wrap && old->ty == Ty::I32 && !e->ty->is_unsigned() && e->ty->kind != TypeKind::Ptr;
                          nv = narrow(add, e->ty);
                      }
-@@ -3327,7 +3351,7 @@ class Lowerer {
+@@ -3340,7 +3369,7 @@ class Lowerer {
                      if (asm_op_is_x86_only(asm_imm_kind(e->ival)))
                          fatal(e->loc, "this x86 instruction (cpuid, rdtsc, xgetbv, lfence, sfence, x87) "
                                        "has no equivalent on {}", target_name());
@@ -1055,7 +1057,7 @@ index 5219d73..cde54fe 100644
                  c->imm = e->ival;
                  f_->constant_p |= asm_imm_kind(e->ival) == AsmOp::ConstantP;
                  f_->naked_asm |= asm_imm_kind(e->ival) == AsmOp::NakedBlob;
-@@ -3479,16 +3503,18 @@ class Lowerer {
+@@ -3472,7 +3501,8 @@ class Lowerer {
      }
  
      Inst* conditional_value(Expr* e) {
@@ -1065,8 +1067,7 @@ index 5219d73..cde54fe 100644
          if (e->ty->kind == TypeKind::Void) ty = Ty::None;
          if (e->kind == ExprKind::Cond && e->eager_select)
              return emit(Op::Select, ty, {value(e->a), value(e->b), value(e->c)});
-         if (e->kind == ExprKind::Cond && (ty == Ty::I32 || ty == Ty::I64) && e->b->kind == ExprKind::Int
-             && e->c->kind == ExprKind::Int && e->a->kind == ExprKind::Var && !e->a->ty->is_float() && in_loop_cond_) {
+@@ -3481,7 +3511,8 @@ class Lowerer {
              return emit(Op::Select, ty, {zero_test(value(e->a)),iconst(e->b->ival, ty), iconst(e->c->ival, ty)});
          }
          Inst* slot = ty == Ty::None ? nullptr : new_alloca(8, 8);
@@ -1423,7 +1424,7 @@ index 5bc5b1e..ea53baf 100644
      const char shstr[] = "\0.ftlc.tu\0.shstrtab";
      u64 data = 64, strtab = data + payload.size(), shoff = (strtab + sizeof shstr + 7) & ~u64{7};
 diff --git a/src/rt/runtime/input.c b/src/rt/runtime/input.c
-index d1a0ec3..dd1be88 100644
+index ab320064..9af300ba 100644
 --- a/src/rt/runtime/input.c
 +++ b/src/rt/runtime/input.c
 @@ -285,7 +285,7 @@ void __ftl_scan_lit(int ch) {
@@ -1432,11 +1433,11 @@ index d1a0ec3..dd1be88 100644
  struct __ftl_fsave { char* src; struct __ftl_stream* file; long pos, len, hits; int eof; struct __ftl_flock* lock; };
 -struct __ftl_flock { int owner, depth, waiters; };
 +struct __ftl_flock { _Alignas(64) int owner; int depth, waiters; };
- extern struct __ftl_flock __ftl_flocks[257];
+ extern struct __ftl_flock __ftl_flocks[__FTL_STREAMS + 1];
  extern __thread int __ftl_tid;
  __attribute__((always_inline)) static struct __ftl_flock* __ftl_flock_take(FILE* fp) {
 diff --git a/src/rt/runtime/posix.c b/src/rt/runtime/posix.c
-index 599a93f..d7b1daa 100644
+index 44311351..8641e696 100644
 --- a/src/rt/runtime/posix.c
 +++ b/src/rt/runtime/posix.c
 @@ -3,6 +3,8 @@
@@ -1450,13 +1451,14 @@ index 599a93f..d7b1daa 100644
    r->eof = r->err = r->wmode = r->orient = 0;
 @@ -14,6 +16,7 @@ static void __ftl_stream_open(long fd, long at, int readable, int append) {
    r->kown = !readable;
-   r->noseek = __builtin_syscall(__FTL_NR_lseek, fd, 0, 1) < 0;
+   r->noseek = -1;
    if (append && !readable) r->pos = __builtin_syscall(__FTL_NR_lseek, fd, 0, 2);
 +  if (__builtin_ftl_threads_used() && __ftl_threaded) funlockfile((FILE*)(fd + 1));
  }
- static FILE* __ftl_no_stream(long fd) {
-   __builtin_syscall(__FTL_NR_close, fd);
-@@ -1008,7 +1011,7 @@ int getaddrinfo(const char* node, const char* service, const struct addrinfo* hints, struct addrinfo** res) {
+ static int __ftl_noseek(struct __ftl_stream* r) {
+   if (r->noseek < 0) r->noseek = __builtin_syscall(__FTL_NR_lseek, r - __ftl_files, 0, 1) < 0;
+@@ -1033,7 +1036,7 @@ int getaddrinfo(const char* node, const char* service, const struct addrinfo* hi
+     else if (!(gflags & 4)) n = __ftl_hosts(node, family, addrs, fams, 8);
      if (family == 10 && (gflags & 8) && (!n || (gflags & 16))) {
        int from = n;
 -      if (__ftl_pton4(node, addrs[n])) fams[n++] = 2;
@@ -1464,8 +1466,7 @@ index 599a93f..d7b1daa 100644
        else if (!(gflags & 4) && n < 8) n += __ftl_hosts(node, 2, addrs + n, fams + n, 8 - n);
        for (int k = from; k < n; k++) {
          unsigned char v4[4];
-         memcpy(v4, addrs[k], 4);
-@@ -1543,6 +1546,7 @@ int system(const char* command) {
+@@ -1572,6 +1575,7 @@ int system(const char* command) {
      sigaction(2, &__ftl_sys_int, 0);
      sigaction(3, &__ftl_sys_quit, 0);
      __builtin_syscall(__FTL_NR_rt_sigprocmask, 2, (long)&old_mask, 0, 8);
@@ -1490,19 +1491,19 @@ diff --git a/src/rt/runtime/posix_more.c b/src/rt/runtime/posix_more.c
  int addmntent(FILE* f, const struct mntent* m) {
    fseek(f, 0, 2);
 diff --git a/src/rt/runtime/printf.c b/src/rt/runtime/printf.c
-index fa825d3..fa36a31 100644
+index 17421352..7afc4791 100644
 --- a/src/rt/runtime/printf.c
 +++ b/src/rt/runtime/printf.c
-@@ -326,7 +326,7 @@ int sprintf(char* buf, const char* f, ...) {
- }
- #define __FTL_WBUF_SIZE 16384
+@@ -331,7 +331,7 @@ int sprintf(char* buf, const char* f, ...) {
+ #define __FTL_STREAMS 1024
+ #endif
  struct __ftl_stream {
 -  int wmu;
 +  _Alignas(64) int wmu;
    int orient;
    char *data, *base;
    long len, pos, boff, cap, bufsz;
-@@ -357,10 +357,17 @@ int __ftl_wflush(long fd, struct __ftl_stream* rf) {
+@@ -362,10 +362,17 @@ int __ftl_wflush(long fd, struct __ftl_stream* rf) {
    if (locked) __ftl_mutex_unlock(&rf->wmu);
    return off == n ? 0 : -1;
  }
@@ -1510,8 +1511,8 @@ index fa825d3..fa36a31 100644
 +void funlockfile(FILE* f);
  int __ftl_fflush_all(void) {
    int r = 0;
--  for (long fd = 3; fd < 256; fd++)
-+  for (long fd = 3; fd < 256; fd++) {
+-  for (long fd = 3; fd < __FTL_STREAMS; fd++)
++  for (long fd = 3; fd < __FTL_STREAMS; fd++) {
 +    if (!__ftl_files[fd].used || !__ftl_files[fd].wn) continue;
 +    // fclose frees the buffer while it holds this lock.
 +    if (__builtin_ftl_threads_used() && __ftl_threaded) flockfile((FILE*)(fd + 1));
@@ -1522,18 +1523,18 @@ index fa825d3..fa36a31 100644
  }
  __attribute__((noinline)) int __ftl_fbuf_write_locked(long fd, struct __ftl_stream* rf, const char* p, long n) {
 diff --git a/src/rt/runtime/threads.c b/src/rt/runtime/threads.c
-index 293f194..adaefbb 100644
+index a575b09b..1522144f 100644
 --- a/src/rt/runtime/threads.c
 +++ b/src/rt/runtime/threads.c
-@@ -401,7 +401,7 @@ void __ftl_fork_after(int child) {
+@@ -404,7 +404,7 @@ void __ftl_fork_after(int child) {
      __ftl_out_mu = 0;
      __ftl_tid = 0;
      __ftl_par_workers = -1, __ftl_par_users = 0, __ftl_par_lock = 0, __ftl_par_cur = 0;
--    extern struct __ftl_flock { int owner, depth, waiters; } __ftl_flocks[257];
-+    extern struct __ftl_flock { _Alignas(64) int owner; int depth, waiters; } __ftl_flocks[257];
+-    extern struct __ftl_flock { int owner, depth, waiters; } __ftl_flocks[__FTL_STREAMS + 1];
++    extern struct __ftl_flock { _Alignas(64) int owner; int depth, waiters; } __ftl_flocks[__FTL_STREAMS + 1];
      memset(__ftl_flocks, 0, sizeof __ftl_flocks);
      if (__ftl_threaded)
-       for (int i = 0; i < 256; i++) __ftl_files[i].wmu = 0;
+       for (int i = 0; i < __FTL_STREAMS; i++) __ftl_files[i].wmu = 0;
 diff --git a/src/rt/runtime/string.c b/src/rt/runtime/string.c
 --- a/src/rt/runtime/string.c
 +++ b/src/rt/runtime/string.c

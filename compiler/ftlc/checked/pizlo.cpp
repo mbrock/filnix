@@ -15,7 +15,7 @@ static bool checked(const Function* f) {
     if (f->dispatch_arg >= 0) return f->name.starts_with("__pz_dispatch<") && !f->blocks.empty();
     return !f->blocks.empty() && !f->fnptr_thunk &&
            (!f->is_runtime || f->user_body || pizlo_callbacks(f->name) ||
-            f->name == "wcsnlen" || f->name == "wcsstr" || f->name == "mbsinit" ||
+            f->name == "mbsinit" ||
             f->name == "basename" || f->name == "strverscmp" ||
             f->name.starts_with("IN6_IS_ADDR_") ||
             f->name == "wcswidth" || f->name == "wcsdup" ||
@@ -44,6 +44,7 @@ static bool checked(const Function* f) {
                                f->name.starts_with("operator") || f->name == "endl" ||
                                f->name == "ws" || f->name == "noskipws" || f->name == "skipws" ||
                                f->name == "uppercase" || f->name == "nouppercase" ||
+                               f->name == "__ftl_ctab" ||
                                f->name == "__ftl_inbuf" || f->name == "__ftl_put_pad" || f->name == "setw" ||
                                f->name == "stoi" || f->name == "__ftl_sto_fail" || f->name == "__ftl_dec_prefix8" ||
                                f->name == "hex" || f->name == "oct" || f->name == "dec" || f->name == "__ftl_space" ||
@@ -332,6 +333,7 @@ struct Images {
                                g.name == "cin" || g.name == "cout" || g.name == "cerr" || g.name == "clog" || g.name == "__ftl_outbuf_obj" ||
                                g.name == "__ftl_ios_fail_p" || g.name == "__ftl_lazy_sync" ||
                                g.name == "__ftl_loc_put" || g.name == "__ftl_loc_get" ||
+                               g.name == "__ftl_loc_tab" || g.name == "__ftl_loc_ct" ||
                                g.name == "__ftl_put_pad_p" || g.name == "__ftl_tie_flush_p" || g.name == "__ftl_vb_sub");
     }
 
@@ -2021,7 +2023,12 @@ static void pizlo_stack(Module& m, bool stress, bool optimize, bool object_mode 
             if (i->op != Op::Call) continue;
             Function* g = i->callee;
             if (g->is_runtime && !g->user_body) {
-                auto it = images.helpers.find(pizlo_libc(g->name == "__ftl_memeq32" || g->name == "__ftl_memeq_long" ? "__ftl_memeq" : g->name));
+                StringView name = g->name;
+                if (name == "__ftl_memeq32" || name == "__ftl_memeq_long") name = "__ftl_memeq";
+                // The aligned helper passes the low bit of the element size.
+                // The checked allocator extracts that same bit again.
+                if (name == "__ftl_vec_alloc_aligned") name = "__ftl_vec_alloc";
+                auto it = images.helpers.find(pizlo_libc(name));
                 if (it != images.helpers.end()) i->callee = it->second;
             }
             if (optimize && !i->callee->is_runtime) ++uses[i->callee];

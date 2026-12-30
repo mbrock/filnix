@@ -15,6 +15,10 @@ with ports;
   (patch ./configure.patch)
   (use (old: {
     postPatch = old.postPatch + ''
+      # FTLC defines FILE without defining _STDIO_H. Keep Perl's ban on
+      # stdio calls but use the same FILE type as perlio.c.
+      substituteInPlace nostdio.h --replace-fail '!defined(_STDIO_H)' '!defined(EOF) && !defined(_STDIO_H)'
+
       # Grepping FTLC's preprocessor output misses typedefs, so Configure
       # falls back to 32-bit string lengths and 16-bit user and group IDs.
       substituteInPlace Configure \

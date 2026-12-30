@@ -235,7 +235,7 @@ int main(int argc, char **argv) {
         size_t size = 0;
         char *line = 0;
         run(lookup, 1);
-        return getline(&line, &size, (FILE *)257);
+        return getline(&line, &size, (FILE *)1025);
     }
     default:
         for (int i = 0; i < 100; ++i) {

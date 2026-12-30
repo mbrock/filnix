@@ -123,7 +123,7 @@ Match glibc's SIG_IGN value and reserve the same space for jmp_buf.
              g->global = true;
 +            g->filc_data = g->filc_local = !in_runtime();
              g->tls = ds.is_tls;
-             g->is_const = c_const;
+             g->is_const = cxx() ? decl_const(ty, ds) : c_const;
 --- a/src/front/sema_exprs.cpp
 +++ b/src/front/sema_exprs.cpp
 @@ -278,2 +278,3 @@
