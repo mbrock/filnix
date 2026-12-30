@@ -70,7 +70,7 @@ Proof.
       * unfold t,released. destruct (outgoing >? 0); reflexivity.
       * unfold t,released,local_bytes. destruct (outgoing >? 0); reflexivity.
     + pose proof (Slots n k e Member (or_introl (eq_sym Home))) as Good.
-      destruct (SelectResult.bind_spilled md ge t parent pl rc f st b src lf cs m fuel n e _ Plan Ctx Fresh Ret Read Home Good Member Only)
+      destruct (SelectResult.bind_spilled md ge t parent pl rc f st b src lf cs m fuel n e _ [] m eq_refl Plan Ctx Fresh Ret Read Home Good Member Only)
         as (out & Step & Cell & Write).
       exists out. split; [exact Step|]. split; [|exact I].
       eapply resuming with (rc:=rc) (d:=SelectImportLane.General (SelectResult.Plain (Some n))); [exact Suffix| |exact Point].

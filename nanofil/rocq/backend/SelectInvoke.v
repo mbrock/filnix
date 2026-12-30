@@ -95,15 +95,23 @@ Lemma save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   caller_pc entry = address_of a resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
   stack entry + 8 + packet_bytes inner = get_reg S64 RBP entry - depth rc ->
-  variadic_func (call_function inner) = false -> returns_to w md os a c entry (call_function inner) ((lf,pd)::cs).
+  variadic_func (call_function inner) = false -> SelectSuspended.call_suffix lf -> returns_to w md os a c entry (call_function inner) ((lf,pd)::cs).
 Proof.
   intros outer lf pd pm Back Machine Borrow Apart Ret State Suspended Linked NZ Member Plan Ctx
-    Objects Result Suffix Window Site Address Room SP Fixed.
+    Objects Result Suffix Window Site Address Room SP Fixed AtCall.
   left. exists inner,rc,d,resume. split; [now symmetry|]. split; [exact Borrow|]. split; [exact Apart|].
   split; [reflexivity|]. split; [exact Ret|]. split.
   - rewrite Machine. exact (save_resume _ _ _ _ _ _ _ _ _ _ _ _ Member Plan Ctx Objects Result Suffix Window Site Address Room SP).
   - split; [exact Fixed|]. exists s,u,ls. split; [exact Suspended|]. split; [exact Linked|]. split; [exact NZ|]. split; [exact Back|].
-    split; [reflexivity|]. split; [reflexivity|]. intros. destruct State. constructor; assumption.
+    split; [reflexivity|]. split; [|intros; destruct State; constructor; assumption].
+    split; [reflexivity|]. destruct AtCall as (block & lead & op & tail & MemberB & Body & _ & Point).
+    rewrite Point. cbn [SelectLocalState.remaining].
+    destruct (SelectLocalPrefix.declarations tail) as [|[x n] more] eqn:E; [reflexivity|].
+    exfalso. assert (Bad : In (x,n) (local_objects f)).
+    { unfold local_objects. apply in_flat_map. exists block. split; [exact MemberB|].
+      rewrite Body,flat_map_app. apply in_or_app. right. cbn [flat_map]. apply in_or_app. right.
+      change (In (x,n) (SelectLocalPrefix.declarations tail)). rewrite E. now left. }
+    now rewrite Objects in Bad.
 Qed.
 
 (** The callee inherits the same stack limit, even if the push has
@@ -151,7 +159,7 @@ Proof.
       apply nth_error_Some; congruence.
   - split; [eexists; split; [exact Child|exact Parents]|]. split; [exact Links|]. split.
     + exact (save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume Back eq_refl Borrow
-        Apart Ret State Saved Framed NZ Member Plan Ctx Objects Result Resume Window Site Address Room SP Fixed).
+        Apart Ret State Saved Framed NZ Member Plan Ctx Objects Result Resume Window Site Address Room SP Fixed Suffix).
     + split.
       * change (limit entry - stack_slack + 8 <= stack entry). rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))),
           <- (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Chain))). exact Floor.
@@ -458,7 +466,7 @@ Definition scalar_target md private target name args result :=
     match Abi.lower_function sy g with
     | Some pl => match allocated_context sy g pl with
       | Some rc =>
-          no_local_objects g && negb (setjmp_func g) && negb (variadic_func g) &&
+          (no_local_objects g || (SelectRuntime.local_target g rc && same_return (fn_ret g) (RClass L))) && negb (setjmp_func g) && negb (variadic_func g) &&
           same_classes (map fst (fn_params g)) (map arg_class args) && same_return (fn_ret g) result &&
           String.eqb (body_label g pl rc) target &&
           packet_target md private g pl rc (Abi.fast_args args)
@@ -467,7 +475,8 @@ Definition scalar_target md private target name args result :=
   | _ => false end.
 
 Lemma target_spec md private target name args result : scalar_target md private target name args result = true ->
-  exists g pl rc, find_direct name md = Some (Semantics.Defined g) /\ setjmp_func g = false /\ variadic_func g = false /\ local_objects g = [] /\
+  exists g pl rc, find_direct name md = Some (Semantics.Defined g) /\ setjmp_func g = false /\ variadic_func g = false /\
+    (local_objects g <> [] -> fn_ret g = RClass L /\ SelectRuntime.local_target g rc = true) /\
     Abi.lower_function (Abi.module_symbols md) g = Some pl /\
     allocated_context (Abi.module_symbols md) g pl = Some rc /\
     map fst (fn_params g) = map arg_class args /\ fn_ret g = result /\
@@ -477,7 +486,11 @@ Proof.
   destruct (Abi.lower_function _ _) as [pl|] eqn:Plan; [|discriminate].
   destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate].
   rewrite !andb_true_iff,!negb_true_iff,String.eqb_eq. intros [[[[[[Empty Plain] Fixed] Arg] Result] Label] Shim].
-  apply same_classes_eq in Arg. apply same_return_eq in Result. subst. exists g,pl,rc. repeat split; try assumption; try reflexivity. unfold no_local_objects in Empty. now destruct (local_objects g).
+  apply same_classes_eq in Arg. apply same_return_eq in Result. subst. exists g,pl,rc.
+  split; [reflexivity|]. split; [exact Plain|]. split; [exact Fixed|]. split; [|repeat split; assumption].
+  intro Has. apply orb_true_iff in Empty as [NoneHere|Both].
+  - unfold no_local_objects in NoneHere. destruct (local_objects g); congruence.
+  - apply andb_true_iff in Both as [Paid Kind]. split; [now apply same_return_eq|exact Paid].
 Qed.
 
 Definition named_op idx d target args :=

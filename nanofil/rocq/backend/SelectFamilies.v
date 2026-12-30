@@ -35,7 +35,7 @@ From Backend Require SelectLaneReturn SelectLongReturn.
 From Backend Require SelectDataFrame SelectDataExit SelectDataRun SelectExternal SelectPanic.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect SelectReservation SelectImportLane.
 From Backend Require SelectTransmit SelectMixed SelectMixedCaller SelectDirectPacket SelectDirectSend SelectMixedWire.
-From Backend Require SelectAdapterReturn.
+From Backend Require SelectAdapterReturn SelectReleaseLocals SelectContext SelectPromotionRoots SelectAuxCut.
 From Backend Require SelectResult SelectImport SelectImportPacket SelectOutsideForm SelectStubGetter SelectImportRun SelectFree.
 From Backend Require Import Amd64Checks Text.
 From Backend Require SelectFastSource SelectFastForm SelectFastWindow SelectFastTarget SelectFastPrefix SelectFastInvoke
@@ -637,7 +637,7 @@ Lemma setup_run_by c inner i f pl rc act b bs st cs fuel v0 g start_regs actual 
   act = (if has_private_entry (entry_plan f pl) then PrivateEntry else Entry) ->
   current_entry c l (start os (Item i f pl rc act)) v0 ->
   fn_blocks f = b::bs -> b_phis b = [] -> (no_local_objects f || SelectLocalInit.locals_ok f pl rc) = true ->
-  (variadic_func f = true -> SelectRuntime.local_target f rc = true /\ (local_objects f <> [] -> SelectRuntime.nested md)) ->
+  (cs <> [] -> local_objects f <> [] -> SelectRuntime.local_target f rc = true /\ SelectRuntime.nested md) ->
   pl_return pl = Plan.Registers -> 0 <= depth rc -> fits_signed S32 (depth rc) = true -> 0 <= stack_words g ->
   free_homes rc (allocated_placement f pl rc) = true ->
   call_function inner = g -> before_setup rt inner start_regs v0 ->
@@ -854,7 +854,7 @@ Proof.
       { destruct cs as [|caller cs].
         - destruct Args as [Eq [Same _]]. rewrite Eq,Same in F. rewrite Eq. rewrite <- F in Has |- *.
           exact (SelectRuntime.local_room _ _ _ (SelectRuntime.initial_locals _ _ _ Ready) Has).
-        - destruct (TargetSize (Outer ltac:(discriminate))) as [Paid Nested].
+        - destruct (TargetSize ltac:(discriminate) Has) as [Paid Nested].
           assert (Back : backed inner v) by (intros p _; now rewrite M).
           rewrite <- F in Words. eapply SelectLocal.child_room; [exact Ready|now apply Nested|exact Has|exact Paid|exact Older|
             exact (exit_image rc inner world regs v actual Pos Fits Saves Words Machine Space Back)|exact Mem]. }
@@ -1000,8 +1000,11 @@ Proof.
   destruct ImageAt as (actual & Run & Saves & ActualOrigin & SlotTest & Checked & Store).
   rewrite F in Load.
   refine (setup_run_by c inner i f pl rc act b bs st cs fuel v0 f start_regs actual world regs ls sources checked
-    Honest X List BodyEntry Inv Blocks Phis Locals ltac:(congruence) Ret Pos Fits Words Free F Setup Run Saves ActualOrigin SlotTest Checked
+    Honest X List BodyEntry Inv Blocks Phis Locals _ Ret Pos Fits Words Free F Setup Run Saves ActualOrigin SlotTest Checked
     Store Load _ Negative Local Chain Callers Links Cont Align Machine Stack Extent Room Top Thread Mapping Place).
+  { intros Nonempty Has. destruct (proj1 (StateLocals Has) Nonempty) as [Bad|(_ & Nested & Paid)].
+    - change (variadic_func f = true) in Bad. congruence.
+    - exact (conj (Paid _ _ P R) Nested). }
   unfold sources,checked. destruct cs; [now repeat split|].
   rewrite Var,(SelectRetained.fixed_body_params _ Var). split; [reflexivity|]. split; [reflexivity|].
   split; [exact Args|]. intros K ro. apply (proj1 (SelectGenericStack.setup_roots rt inner v0 w md K _ ro _ Setup)).
@@ -1015,7 +1018,7 @@ Lemma setup_run c inner i f pl rc act b bs st cs fuel v0 g start_regs actual wor
   act = (if has_private_entry (entry_plan f pl) then PrivateEntry else Entry) ->
   rel c l (start os (Item i f pl rc act)) v0 ->
   fn_blocks f = b::bs -> b_phis b = [] -> (no_local_objects f || SelectLocalInit.locals_ok f pl rc) = true ->
-  (variadic_func f = true -> SelectRuntime.local_target f rc = true /\ (local_objects f <> [] -> SelectRuntime.nested md)) ->
+  (cs <> [] -> local_objects f <> [] -> SelectRuntime.local_target f rc = true /\ SelectRuntime.nested md) ->
   pl_return pl = Plan.Registers -> 0 <= depth rc -> fits_signed S32 (depth rc) = true -> 0 <= stack_words g ->
   free_homes rc (allocated_placement f pl rc) = true ->
   call_function inner = g -> before_setup rt inner start_regs v0 ->
@@ -1154,7 +1157,7 @@ Proof.
   refine (setup_run c inner i f pl rc act b bs st cs fuel v0 (private_body f) rs im world [] ls (SelectRetained.body_sources f)
     (CallBounds (depth rc + 24) (incoming_registers pl)) Honest X List BodyEntry Inv Blocks Phis Layout _ Ret Pos Fits Words Free F Setup Image Saved OriginTest Slots Params
     Store Load _ Negative (or_intror (conj Borrow (ex_intro _ resume Target))) Chain Callers Links Cont Align eq_refl Stack Size Space Top Thread Mapping Place).
-  - intros _. now split.
+  - intros _ Has. split; [exact TargetSize|now apply Nested].
   - destruct cs; [contradiction|]. rewrite Var. split; [reflexivity|]. split; [reflexivity|]. split; [exact Packet|].
     unfold entry_state. cbn [lc_frame]. intros K ro. eapply SelectBodyShim.recover; eassumption.
 Qed.
@@ -1430,11 +1433,10 @@ Proof.
   destruct k; try discriminate; intro; (split; [first [exact (wrap_range S32 y)|exact (wrap_range S64 y)]|split; exact I]).
 Qed.
 
-(** A terminator can follow any number of erased source locations.
-    The return proof skips those locations before the IR finishes.
-    An outer return can use any routing policy that keeps the epilogue
-    in this file. When the located stack still holds a caller, the proof
-    uses [FileRun] to resume that caller. *)
+(** The compiler emits no code for source locations, so the IR skips
+    them before it returns. The outermost function can return by any
+    route that keeps its final instructions in this file. If a caller
+    is waiting on the stack, [FileRun] resumes it in this file. *)
 Theorem return_run_by (route : routing a) (Origins : SelectRuntime.origin_links w rt) (V : validated md) (Plain : plain_module md) (Keep : no_dropped_reads md)
     (Env : program_environment md ge) : forall x c l pc u, fam_return x = true -> site os md x l pc ->
   cuts os md pc = true -> reaches route c pc u -> (inv_by w md os a ge route) c l pc u ->
@@ -1515,10 +1517,10 @@ Proof.
             try discriminate; apply (exit_lines _ (S (start os x))). }
     destruct cs as [|[lf pd] cs].
     2: { destruct (Nested ltac:(discriminate)) as [schedule ->].
-         assert (Free : variadic_func (fn x) = false -> locals = []).
-         { intro Fixed. apply Locals. destruct (local_objects (fn x)) eqn:Eq; [reflexivity|].
+         assert (Free : variadic_func (fn x) = false -> fn_ret (fn x) <> RClass L -> locals = []).
+         { intros Fixed Other. apply Locals. destruct (local_objects (fn x)) eqn:Eq; [reflexivity|].
            exfalso. specialize (LiveState ltac:(change (local_objects (fn x) <> []); rewrite Eq; discriminate)).
-           pose proof (proj1 LiveState ltac:(discriminate)) as Var. cbn [lc_frame lf_fn] in Var. congruence. }
+           destruct (proj1 LiveState ltac:(discriminate)) as [Var|[Kind _]]; cbn [lc_frame lf_fn] in *; congruence. }
          destruct Roots as (K & ro & arrays & Kept & [Out _] & [Cells _] & Parents & (Pages & Scan & Aux) & Released).
          pose proof (straight _ _ X eq_refl (proj1 Lines)) as Interior. rewrite Code in Here,Interior,Lines.
          pose proof (SelectRetained.waiting_at w md c _ u K ro _ ls Chain State Count Parents) as Waiting.
@@ -1566,8 +1568,8 @@ Proof.
               refine (SelectAdapterReturn.nested_adapter w md os a ge schedule (SelectFileExit.local_result OutsideStep w ge) c base _ u (fn x) st locals after (b_label b) (b_jump b) xs lf pd cs m fuel
                 (context x) ls q K ro arrays Unique (conj V (conj Plain (conj Keep Env))) ReturnPath Pop Gone History (SelectBank.refund w c locals m after Bank Pop) Ready Outside (ex_intro _ entry At)
                 Path Replay Map Kept Waiting Origins SavedMap Released Chain Links Limit Negative (body_frame _ _ _ _ _ Body0) Area _ _ (proj2 Lines) Here Interior).
-              { destruct Adapter as [[Fixed Adapter]|[Thunk|[EmptyG Promoted]]].
-                - left. exact (conj (Free Fixed) Adapter).
+              { destruct Adapter as [[[Fixed NoObjects] Adapter]|[Thunk|[EmptyG Promoted]]].
+                - left. exact (conj (Locals NoObjects) Adapter).
                 - right. now left.
                 - right. right. exact (conj (Locals EmptyG) Promoted). }
               destruct Form as [Form|Wide].
@@ -1594,12 +1596,13 @@ Proof.
                 right. right. right. exists half,src,z. exact (conj eq_refl (conj eq_refl (conj RetType Value))). }
          destruct Direct as (inner & caller & d & resume & Eq & Borrow & Apart & Pending & Return & Saved & Fixed &
            parent & before & rest & Suspended & Framed & NZ & Back & Normal & EmptyLocals & Old).
-         specialize (Free Fixed). subst locals.
-         pose proof (SelectBank.refund w c [] m m Bank eq_refl) as ReturnedSpace.
+         specialize (Free Fixed). apply proj1 in EmptyLocals.
          cbn [lc_frame lf_fn] in Return. subst base pd.
          destruct d as [d|p d|d e].
          3: { left. destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try discriminate.
               change (fn_ret (fn x) = RTuple [L;L]) in Return.
+              specialize (Free ltac:(congruence)). subst locals.
+              pose proof (SelectBank.refund w c [] m m Bank eq_refl) as ReturnedSpace.
               destruct Form as [Form|Wide].
               { destruct (exit_jump _ _ _ _ _ J Form) as [[Q _]|[(src & _ & _ & Ty & _)|(half & src & _ & _ & Ty & _)]]; try congruence.
                 unfold exit_ok in Form. now rewrite Q,Return in Form. }
@@ -1619,10 +1622,12 @@ Proof.
                 (context x) ls K ro arrays y y' (conj V (conj Plain (conj Keep Env))) ReturnPath ReturnedSpace Ready Outside (ex_intro _ entry At)
                 Path Replay Map Kept Waiting Origins SavedMap Released (Saved m fuel) _ _ Links Limit Chain Borrow
                 (body_frame _ _ _ _ _ Body0) Area Apart Return Left Right (proj2 Lines) Here Interior).
-              - destruct (Saved m fuel) as (_ & _ & _ & _ & Point & _). exact (conj Normal (conj (fun _ => EmptyLocals) (conj Negative Point))).
+              - destruct (Saved m fuel) as (_ & _ & _ & _ & Point & _). exact (conj Normal (conj EmptyLocals (conj Negative Point))).
               - exists parent,before,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old m fuel))))). }
          2: { left. destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try (destruct p; discriminate).
               change (fn_ret (fn x) = RClass (lane_class p)) in Return.
+              specialize (Free ltac:(rewrite Return; destruct p; discriminate)). subst locals.
+              pose proof (SelectBank.refund w c [] m m Bank eq_refl) as ReturnedSpace.
               destruct Form as [Form|Wide].
               { destruct (exit_jump _ _ _ _ _ J Form) as [[Q _]|[(src & _ & _ & Ty & _)|(half & src & _ & _ & Ty & _)]].
                 - unfold exit_ok in Form. now rewrite Q,Return in Form.
@@ -1643,7 +1648,7 @@ Proof.
                 (context x) ls K ro arrays y (conj V (conj Plain (conj Keep Env))) ReturnPath ReturnedSpace Ready Outside (ex_intro _ entry At)
                 Path Replay Map Kept Waiting Origins SavedMap Released (Saved m fuel) _ _ Links Limit Chain Borrow
                 (body_frame _ _ _ _ _ Body0) Area Apart Return Value (proj2 Lines) Here Interior).
-              - destruct (Saved m fuel) as (_ & _ & _ & _ & Point & _). exact (conj Normal (conj (fun _ => EmptyLocals) (conj Negative Point))).
+              - destruct (Saved m fuel) as (_ & _ & _ & _ & Point & _). exact (conj Normal (conj EmptyLocals (conj Negative Point))).
               - exists parent,before,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old m fuel))))). }
          cbn [type_of] in Return. destruct Form as [Form|Wide].
          2: { unfold wide_exit in Wide. destruct Return as [Return|[[Return _]|[Return _]]]; rewrite Return in Wide;
@@ -1653,6 +1658,8 @@ Proof.
          destruct d as [d|d].
          2: { right. exists d. destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try discriminate.
               change (fn_ret (fn x) = RClass Syntax.P) in Return.
+              specialize (Free ltac:(congruence)). subst locals.
+              pose proof (SelectBank.refund w c [] m m Bank eq_refl) as ReturnedSpace.
               destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|[(src & -> & Ret & RetType & Input)|(half & src & -> & Ret & RetType & Input)]].
               - unfold exit_ok in Form. now rewrite Return in Form.
               - rewrite Ret in Path,Skip,ReturnPath,Cells,Replay,Kept |- *.
@@ -1664,22 +1671,34 @@ Proof.
                   (context x) ls K ro arrays addr lw cap (conj V (conj Plain (conj Keep Env))) ReturnPath Ready Outside ReturnedSpace
                   (ex_intro _ entry At) Path Replay Map Kept Waiting SavedMap Released (Saved m fuel) _ _ Links Limit Chain Borrow
                   (body_frame _ _ _ _ _ Body0) Area Apart Return Pair (Value ge) (Root K ro Current) (proj2 Lines) Here Interior).
-                + destruct (Saved m fuel) as (_ & _ & _ & _ & Point & _). exact (conj Normal (conj (fun _ => EmptyLocals) (conj Negative Point))).
+                + destruct (Saved m fuel) as (_ & _ & _ & _ & Point & _). exact (conj Normal (conj EmptyLocals (conj Negative Point))).
                 + exists parent,before,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old m fuel))))).
               - destruct half; congruence. }
          left. cbn [SelectResult.result_type] in Return.
-         refine (nested_return w md os a ge schedule (SelectFileExit.local_result OutsideStep w ge) c inner _ u resume (fn x) st (b_label b) (b_jump b) xs lf cs m fuel caller d
-           (context x) ls q K ro arrays V Plain Keep Env ReturnPath ReturnedSpace Ready Outside (ex_intro _ entry At) Path Replay Map Kept Waiting SavedMap Released
-           (Saved m fuel) _ _ Links Limit Chain Borrow (body_frame _ _ _ _ _ Body0) Area Apart _ (proj2 Lines) Here Interior).
-         - destruct (Saved m fuel) as (_ & _ & _ & _ & Point & _). exact (conj Normal (conj (fun _ => EmptyLocals) (conj Negative Point))).
-         - exists parent,before,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old m fuel))))).
+         destruct (end_locals w md ge c (fn x) st locals _ (b_label b) xs (b_jump b) m fuel u _ _ K
+           Program Ready Path P R Locals LiveState Out) as [_ Release].
+         destruct (Release u (SelectRetained.history_at _ _ _ _ _ _ _ _ Kept)) as (after & Pop & History & Gone).
+         refine (nested_return w md os a ge schedule (SelectFileExit.local_result OutsideStep w ge) c inner _ u resume (fn x) st locals (b_label b) (b_jump b) xs lf cs m after fuel caller d
+           (context x) ls q K ro arrays V Plain Keep Env ReturnPath Pop Gone _ _ (SelectBank.refund w c locals m after Bank Pop) Ready Outside (ex_intro _ entry At) Path Replay Map _ _ SavedMap Released
+           (Saved after fuel) _ _ Links Limit Chain Borrow (body_frame _ _ _ _ _ Body0) Area Apart _ (proj2 Lines) Here Interior).
+         - intros ->. apply Free. destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try discriminate. rewrite Return. discriminate.
+         - intros v Slots0. eapply SelectAuxCut.grow; [exact Slots0|]. intros i r KeptI Found. split; [exact KeptI|]. exists r. now rewrite (SelectReleaseLocals.kept_region _ _ _ Gone i KeptI).
+         - pose proof (SelectReleaseLocals.retained_after Gone w (call_machine c) u ro arrays History (SelectContext.project_heap _ _ _ _ _ _ _ _ Kept)) as NewHeap.
+           pose proof (SelectReleaseLocals.held_after Gone _ _ _ _ _ _ (SelectRetained.outside_at _ _ _ _ _ _ _ _ Kept)).
+           destruct NewHeap. constructor; assumption.
+         - eapply SelectPromotionRoots.waiting_more; [|exact Waiting]. split; [auto|].
+           intros i obj Found [KeptI|Dead]; split; try reflexivity.
+           + now rewrite (SelectReleaseLocals.kept_region _ _ _ Gone i KeptI).
+           + exact (SelectReleaseLocals.dead_region _ _ _ Gone i obj Found Dead).
+         - destruct (Saved after fuel) as (_ & _ & _ & _ & Point & _). exact (conj Normal (conj EmptyLocals (conj Negative Point))).
+         - exists parent,before,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old after fuel))))).
          - destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|[(src & -> & Ret & RetType & Input)|(half & src & -> & Ret & RetType & Input)]].
            + unfold exit_ok in Form. destruct Return as [Return|[[Return _]|[Return _]]]; rewrite Return in Form; destruct d; discriminate || auto.
            + destruct Return as [Return|[[Return _]|[Return _]]]; rewrite Return in RetType; destruct d as [dest|]; cbn [SelectCall.destination_type] in RetType;
                try discriminate; destruct (temp_is_w caller dest); congruence.
            + destruct d as [dest|]; [|destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try discriminate; rewrite Return in RetType; discriminate].
              rewrite Ret in Skip,Path. pose proof Path as (t & init & first & Neg & Start & Reach).
-             destruct (integer_at x (call_machine inner) st [] _ (b_label b) [] (JRet src) m fuel u _ src X Input Slot
+             destruct (integer_at x (call_machine inner) st locals _ (b_label b) [] (JRet src) m fuel u _ src X Input Slot
                ltac:(intros v ->; now left) State (Typed _ _ Ready (ex_intro _ t (ex_intro _ init (ex_intro _ first
                  (conj Neg (conj Start (append_core _ _ _ _ _ Reach Skip)))))))) as [z Value].
              exists half,src,z. split; [exact Ret|]. split; [reflexivity|exact (conj RetType Value)]. }
@@ -3387,15 +3406,22 @@ Proof.
           (fr:=Semantics.mkFrame g (bindings g xs) (map (fun xs => (fst xs,None)) (local_objects g)) None
             (Enter (b_label first) None)); [|exact Found|exact (SelectCall.packet_frame_at _ _ _ _ Size Blocks Fixed)|exact (Load v Args)].
         exact (SelectMixed.mixed_values _ _ _ _ _ _ _ _ ge Given).
-      * set (fr := Semantics.mkFrame g (bindings g xs) [] None (Enter (b_label first) None)).
-        unfold next,entry_state. rewrite Empty. refine (arriving w md os a c (inner v) fr (init v) _ _ _ _ _ (Load v Args) _ Incoming _).
-        -- change (call_frame g xs = Some fr). now rewrite (SelectCall.packet_frame_at _ _ _ _ Size Blocks Fixed),Empty.
+      * set (fr := Semantics.mkFrame g (bindings g xs) (SelectLocalStart.pending g) None (Enter (b_label first) None)).
+        unfold next,entry_state. refine (arriving w md os a c (inner v) fr (init v) _ _ _ _ _ (Load v Args) _ Incoming _).
+        -- exact (SelectCall.packet_frame_at _ _ _ _ Size Blocks Fixed).
         -- exists pl,ctx,image. split; [exact Lower|]. split; [exact Alloc|]. split; [exact Direct|now split].
         -- exists body. split; [exact Y|]. split; [reflexivity|]. unfold body. destruct (has_private_entry _) eqn:Private.
            ++ unfold before_setup,same_base. repeat split; reflexivity.
            ++ split; [reflexivity|]. cbn [fn lowered]. congruence.
       * exact (conj Valid (conj Plain (conj Reads Env))).
-      * intros Has. exact (False_rect _ (Has Empty)).
+      * intro Has. destruct (Empty Has) as [Kind Paid].
+        assert (Nested : SelectRuntime.nested md).
+        { exists (fn x),b,g,(binding_of rc d),args. split; [exact Member|]. split; [exact (nth_error_In _ _ B)|].
+          split; [exact (Steps.find_direct_in _ _ _ Find)|]. split; [exact Has|]. left. now exists name. }
+        split; [|split; [now right|exact (SelectBank.refund w c [] m m ReserveSpace eq_refl)]].
+        intros _. right. split; [exact Kind|]. split; [exact Nested|]. intros p r P0 R0.
+        change (Abi.lower_function (Abi.module_symbols md) g = Some p) in P0. rewrite Lower in P0. injection P0 as <-.
+        change (allocated_context (Abi.module_symbols md) g pl = Some r) in R0. rewrite Alloc in R0. now injection R0 as <-.
       * exact (SelectBank.resume w c m _ (SelectBank.refund w c [] m m ReserveSpace eq_refl)).
 Qed.
 
@@ -3985,7 +4011,7 @@ Proof.
       refine (SelectGenericLocal.local_call (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c s v dst (fn x) last (b_label b) rest (b_jump b) cs m fuel (lowered x)
     rc d q n base aux args xs zs g first bs init (start os body) tag entry bytes ws res (eb_label eb) idx (rep os md (finish_call []))
     Built Unique Valid Honest Plain Reads Env Ready Reached AtCall Back' Live At Neg Member Older Plan Ctx Linked Depth Objects Home
-    Q Checked Given Slot (slot_range _ _ _ _ Safe) Word Small Pin Links Dynamic Row Ok Find Obj Blocks Types Ret Len _ Reserve Load
+    Q Checked Given Slot (slot_range _ _ _ _ Safe) Word Small Pin Links Dynamic Row Ok Find Obj Blocks Empty Types Ret Len _ Reserve Load
     TargetLabel InCode Boundary Setup Bound TailAt Open Exit _).
       + destruct Fit as [Short|[CountG Room]]; [now left|right; split; [exact CountG|lia]].
       + intros Enough ys pre' addr' t next Size Step Back'' Roots' Incoming Args PushLow PacketLow PacketTop.

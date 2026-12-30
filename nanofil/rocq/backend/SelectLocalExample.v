@@ -4,8 +4,8 @@
 From Stdlib Require Import List String ZArith.
 From Nanofil Require Import Term Syntax IRNotation Validate.
 From Backend Require Import Regs SelectLocalForm SelectDriver SelectLocalInit Amd64Compiled Amd64AuditCompiler
-  Gimso SelectFamilies.
-From Backend Require Amd64LocalAccessExamples SelectLocalPath.
+  Gimso SelectRep SelectFamilies.
+From Backend Require Amd64LocalAccessExamples SelectLocalPath SelectLibrary SelectRuntime.
 Import ListNotations.
 Local Open Scope Z_scope.
 Local Open Scope string_scope.
@@ -137,3 +137,56 @@ Example after_jump : SelectLocalPrefix.once ir_fn{ "local" "later"() -> RVoid {
   @"body": alloca "cell" 8 => ret void
 } } = false.
 Proof. reflexivity. Qed.
+
+(** Each caller adds one to the result after the callee releases its local.
+    The second callee stores a pointer, so the local must also hold its
+    [[capability]] until the load. *)
+Definition caller := ir_fn{ "export" "parent"(L %"x") -> (RClass L) {
+  @"entry": call %"r" : L = $"child"(L %"x");
+    %"answer" : L = Add %"r", #1 => ret %"answer"
+} }.
+
+Definition direct := [IFunc caller; IFunc ir_fn{ "export" "child"(L %"arg") -> (RClass L) {
+  @"entry": alloca "cell" 8;
+    %"write" : A = (CheckLocal (TAtom "cell") 0 8 Write 8);
+    store Wl [%"write" + 0] <- %"arg";
+    %"read" : A = (CheckLocal (TAtom "cell") 0 8 Read 8);
+    %"out" : L = (RawLoad LdL 0) %"read" => ret %"out"
+} }].
+
+Definition pointer_caller := ir_fn{ "export" "parent"(P %"x") -> (RClass L) {
+  @"entry": call %"r" : L = $"child"(P %"x");
+    %"answer" : L = Add %"r", #1 => ret %"answer"
+} }.
+
+Definition direct_pointer := [IFunc pointer_caller; IFunc ir_fn{ "export" "child"(P %"arg") -> (RClass L) {
+  @"entry": alloca "cell" 8;
+    %"write" : A = (CheckLocal (TAtom "cell") 0 8 Write 8);
+    (RawStorePointer 0 (Tmp (TAtom "arg")) (Tmp (TAtom "write")) local_store_effects);
+    %"read" : A = (CheckLocal (TAtom "cell") 0 8 Read 8);
+    %"ptr" : P = (RawLoadPointer 0 local_load_effects) %"read";
+    %"out" : L = Ptoi %"ptr" => ret %"out"
+} }].
+
+Definition direct_output := Eval vm_compute in
+  match force_pieces (module_code_allocated direct) with Some os => os | None => [] end.
+Definition direct_pointer_output := Eval vm_compute in
+  match force_pieces (module_code_allocated direct_pointer) with Some os => os | None => [] end.
+
+Definition direct_safe w f md os := memory_safe OpenIR.E_safe (SelectRuntime.honest w)
+  (from_entry (SelectRuntime.ready w) f) FileCall.owned
+  (SelectLibrary.links_on (fun _ => true) OpenIR.E_safe w (fun _ => None)) (SelectFamilies.sites w) md (output_lines os).
+
+Local Ltac check_direct os :=
+  unfold direct_safe; apply safe_scoped_entry;
+  [vm_compute; reflexivity | now left | reflexivity | | exists os; vm_compute; easy];
+  split; [intros g [E|[E|[]]]; injection E as <-; reflexivity|];
+  split; [|vm_compute; easy];
+  intros g pl rc bs b i [E|[E|[]]]; injection E as <-; intros _ _ _ [<-|[]] I0;
+  repeat destruct I0 as [<-|I0]; first [exact I | inversion I0].
+
+Example child_local w : direct_safe w caller direct direct_output.
+Proof. check_direct direct_output. Qed.
+
+Example child_pointer w : direct_safe w pointer_caller direct_pointer direct_pointer_output.
+Proof. check_direct direct_pointer_output. Qed.

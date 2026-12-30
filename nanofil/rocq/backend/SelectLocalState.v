@@ -39,11 +39,16 @@ Definition uninstalled rc s := uninstalled_at rc (stack s - 8).
 Lemma active_base md s l u : active md s l u -> get_reg S64 RBP u = stack s - 8.
 Proof. intros (pl & rc & _ & _ & Body). exact (proj1 (body_frame _ _ _ _ _ Body)). Qed.
 
+Definition nested_kind md f := variadic_func f = true \/
+  (fn_ret f = RClass L /\ SelectRuntime.nested md /\
+   forall pl rc, lower_function (module_symbols md) f = Some pl ->
+     allocated_context (module_symbols md) f pl = Some rc -> SelectRuntime.local_target f rc = true).
+
 Definition live w md c l u :=
   let fr := lc_frame l in let f := lf_fn fr in let bp := get_reg S64 RBP u in
   let space := SelectRuntime.local_space w in let m := lc_mem l in
   let later := remaining (lf_at fr) in
-  local_objects f <> [] -> (lc_callers l <> [] -> variadic_func f = true) /\
+  local_objects f <> [] -> (lc_callers l <> [] -> nested_kind md f) /\
   (f = call_function c \/ SelectRuntime.nested md) /\
   match lf_at fr with
   | Enter _ None => if lc_callers l is nil then m = call_memory c else SelectRuntime.preserves w (call_memory c) m

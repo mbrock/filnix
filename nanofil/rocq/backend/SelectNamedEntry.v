@@ -60,6 +60,6 @@ Proof.
       * split; [exact Floor|]. split; [exact Align|]. split; [exact Index|]. exists x,im.
         split; [exact Member|]. split; [exact F|]. split; [reflexivity|]. split; [exact Depth|].
         split; [exact Image|]. split; [reflexivity|now left].
-    + intro Has. split; [intros; exact Var|]. split; [right; now apply Nested|exact Reserved].
+    + intro Has. split; [intros; left; exact Var|]. split; [right; now apply Nested|exact Reserved].
     + now apply SelectBank.resume.
 Qed.

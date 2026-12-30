@@ -1,6 +1,6 @@
-(** The caller keeps its original arguments until the adapter has
-    read them. When the body starts, the IR binds the converted
-    arguments and remembers the two return types for the size check. *)
+(** The caller keeps its arguments until the adapter reads them.
+    The callee receives the converted values. When it returns, the IR
+    checks that the result fits the space the caller expects. *)
 
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Dominance.
@@ -55,10 +55,10 @@ Lemma save_adapter w md os {rt} (a : addresses rt (output_lines os)) c inner f s
   adapter_link md outer cs s u ls rc entry (stack_bytes (SelectHomes.stack_words g)) -> rc_framed rc = true -> frame_link rc s <> 0 ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl ->
   allocated_context (Abi.module_symbols md) f pl = Some rc -> call_home (lo_place (layout_of md) f) rc d ->
-  local_objects f = [] -> adapter_window md os a lf cs rc d g entry resume -> variadic_func g = false -> returns_to w md os a c entry g ((lf,pd)::cs).
+  local_objects f = [] -> adapter_window md os a lf cs rc d g entry resume -> variadic_func g = false -> local_objects g = [] -> returns_to w md os a c entry g ((lf,pd)::cs).
 Proof.
   intros outer lf g pd Back Machine Borrow Apart State Link Framed NZ Plan Ctx Home Objects Window.
-  intro Fixed. right. left. split; [exact Fixed|]. exists inner,rc,d,resume,s,u,ls. split; [now symmetry|]. split; [exact Borrow|]. split; [exact Apart|].
+  intros Fixed Empty. right. left. split; [now split|]. exists inner,rc,d,resume,s,u,ls. split; [now symmetry|]. split; [exact Borrow|]. split; [exact Apart|].
   split; [reflexivity|]. split; [now exists pl|]. split; [exact Home|]. split; [exact Window|].
   split; [exact Link|]. split; [exact Framed|]. split; [exact NZ|]. split; [exact Back|].
   split; [reflexivity|]. split; [reflexivity|]. split; [exact Objects|]. split; [intros; discriminate|]. intros. destruct State. constructor; assumption.

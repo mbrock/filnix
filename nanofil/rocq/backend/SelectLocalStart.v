@@ -25,7 +25,7 @@ Qed.
 Lemma start_live w md c f st cs m fuel b bs locs rest u s :
   SelectRep.active md s (at_inst f st (pending f) cs (b_label b) rest (b_jump b) m fuel) u -> fn_blocks f = b :: bs ->
   b_insts b = locs ++ rest -> prepared_insts locs = [] ->
-  (local_objects f <> [] -> (cs <> [] -> variadic_func f = true) /\ (f = call_function c \/ SelectRuntime.nested md) /\
+  (local_objects f <> [] -> (cs <> [] -> nested_kind md f) /\ (f = call_function c \/ SelectRuntime.nested md) /\
     room (SelectRuntime.local_space w) m (budget (local_objects f)) /\ once f = true /\
     forall pl rc, lower_function (module_symbols md) f = Some pl ->
       Amd64StaticUsesLines.allocated_context (module_symbols md) f pl = Some rc -> locals_ok f pl rc = true /\

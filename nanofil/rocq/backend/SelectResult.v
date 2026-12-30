@@ -175,11 +175,12 @@ Qed.
 (** The caller writes all of RDX even for a narrow integer. In that
     case the located cell records only the low 32 bits, exactly the
     part that the next integer instruction reads. *)
-Lemma bind_spilled md ge v parent pl rc f st b src lf cs m fuel d e source :
+Lemma bind_spilled md ge v parent pl rc f st b src lf cs m fuel d e source locals prior :
   let sy := Abi.module_symbols md in let lo := allocated_layout sy in let pm := lo_place lo (lf_fn lf) in
   let half := temp_is_w rc d in let k := if half then W else L in
-  let l := mkLConfig (mkLFrame f st [] None (Exec b [] (JRet src)))
-    ((lf,mkPending (CResult d k) None)::cs) m fuel in
+  let l := mkLConfig (mkLFrame f st locals None (Exec b [] (JRet src)))
+    ((lf,mkPending (CResult d k) None)::cs) prior fuel in
+  invalidate_locals locals prior = Some m ->
   Abi.lower_function sy (lf_fn lf) = Some pl -> allocated_context sy (lf_fn lf) pl = Some rc ->
   body pm rc parent (refresh (lf_store lf) v) v -> fn_ret f = RClass source ->
   value_x ge (view (lo_place lo f) st) source src = Some (WInt (get_reg S64 RDX v)) ->
@@ -189,11 +190,11 @@ Lemma bind_spilled md ge v parent pl rc f st b src lf cs m fuel d e source :
     lstep ge lo l next /\ out (HSlot e) = integer_cell k (get_reg (width half) RDX v) /\
     forall h, active md parent next (install_slot parent e h v).
 Proof.
-  intros sy lo pm half k l Plan Ctx Body Ret Value Home Slot Member Only.
+  intros sy lo pm half k l Pop Plan Ctx Body Ret Value Home Slot Member Only.
   set (x := get_reg (width half) RDX v).
   destruct (replace_cell (refresh (lf_store lf) v) (HSlot e) (integer_cell k x)) as (out & Other & Cell).
   exists out. split.
-  - refine (bind_result ge sy f st [] b src lf cs m m fuel d source k _ (WInt x) v out Ret Value eq_refl _ Member Only _ _).
+  - refine (bind_result ge sy f st locals b src lf cs prior m fuel d source k _ (WInt x) v out Ret Value Pop _ Member Only _ _).
     + transitivity (Some (WInt (wrap (width half) (get_reg S64 RDX v)))); [unfold k; destruct half; reflexivity|].
       unfold x,get_reg. now rewrite wrap_narrower by (destruct half; cbn; lia).
     + change (read_temp pm out d k = Some (WInt x)). unfold k. destruct half; unfold read_temp; now rewrite Home,Cell.
