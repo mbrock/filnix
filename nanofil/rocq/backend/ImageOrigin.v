@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Flo
   Amd64File Amd64AuditCompiler Amd64ProcedureLoop Located Gimso SelectTerms SelectRep
   SelectRuntime SelectContext SelectDriver SelectRouting.
 From Backend Require SelectCrossMap SelectMap SelectRetained SelectGenericSend PacketRoot
-  SelectLibrary SelectIndirectLink SelectVariadicDepth SelectPacket.
+  SelectLibrary SelectIndirectLink SelectVariadicDepth SelectPacket PacketTransfer.
 From Backend Require Import Amd64Step.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -20,6 +20,18 @@ Definition source w md o := if PacketRoot.adapter o then PacketRoot.Generic.read
   else SelectRuntime.ready w md o.
 Definition lent o := if PacketRoot.adapter o then PacketRoot.lent o else SelectRep.lent o.
 Definition backed o v := forall x, lent o x -> mapped v x = mapped (call_machine o) x.
+
+(** A helper counts incoming stack words from the function's parameters.
+    An adapter receives its arguments in a buffer, so we give the helper
+    a call with no parameters and the same machine state. *)
+Definition lender o := if PacketRoot.adapter o then PacketTransfer.physical o else o.
+
+(** The helper may borrow exactly the bytes that the entry supplied. *)
+Lemma lender_loan o x : SelectRep.lent (lender o) x <-> lent o x.
+Proof.
+  unfold lender, lent. destruct (PacketRoot.adapter o) eqn:A; [|reflexivity].
+  symmetry. exact (PacketTransfer.physical_loan o x A).
+Qed.
 
 (** A function can allocate objects while its caller waits. The linker
     must keep those objects off the stack and preserve the mapping of
