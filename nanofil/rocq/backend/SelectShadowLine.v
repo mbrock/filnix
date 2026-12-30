@@ -9,6 +9,7 @@ From Backend Require Import Asm Plan Layout EmitInst Amd64Word Amd64Memory Amd64
   Amd64AuditDecode Amd64AuditDecodeProof Amd64AuditEffect Amd64File Amd64NativeHeap Amd64Checks
   Amd64Guarded Amd64ProcedureFlow Amd64AuditGuardArrival Amd64ShadowRead Located SelectRep SelectFile
   SelectFootprint SelectRetained SelectScalar SelectTerms SelectMoves Gimso.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -44,8 +45,8 @@ Qed.
 (** The processor first copies the address so that subtracting the
     start of the object will not destroy the address it needs later.
     The subtraction changes the flags, but the next test replaces them. *)
-Lemma offset_segment {result : FileCall.exit_contract} hs ge cut rep pc s x base aux :
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+Lemma offset_segment_by {result : FileCall.exit_contract} (mode : routing a) ge cut rep pc s x base aux :
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   let slot := aux + (x-base) in
   get_reg S64 RAX s = x -> get_reg S64 RCX s = base -> get_reg S64 RDX s = aux ->
   0 <= slot < size_modulus S64 -> accessible S64 slot s = true ->
@@ -61,11 +62,11 @@ Proof.
   destruct (placed_tail _ _ _ _ Rest) as [Second Tail].
   destruct (placed_tail _ _ _ _ Tail) as [Third _].
   set (u := set_reg S64 RSI (get_reg S64 RAX s) s).
-  eapply line_rule; [exact First| |].
+  eapply routed_line; [exact First|apply ordinary_here; discriminate| |].
   - exists (Basic (Ordinary (IMov S64 (SReg RAX) RSI))). split; [reflexivity|].
     intros p n r Touch. rewrite file_attempted_basic in Touch. discriminate.
   - intro h. change (exists next, lreachable ge lo l next /\ run (cut (S pc)) next (S pc) u).
-    exists l. split; [apply rt_refl|]. rewrite One. eapply line_rule; [exact Second| |].
+    exists l. split; [apply rt_refl|]. rewrite One. eapply routed_line; [exact Second|apply ordinary_here; discriminate| |].
     + exists (Basic (Ordinary (IBinary BSub S64 (SReg RCX) RSI))). split; [reflexivity|].
       intros p n r Touch. rewrite file_attempted_basic in Touch. discriminate.
     + intro h'. set (i := get_reg S64 RSI u). set (j := get_reg S64 RCX u).
@@ -78,7 +79,7 @@ Proof.
       { unfold v. rewrite get_reg_set_flags,get_set_reg_same by reflexivity. now rewrite wrap_wrap,I,J. }
       destruct (indexed_move v aux (x-base) D Delta Range Map (Own v eq_refl eq_refl))
         as (op & suf & args & Line & Permit & Step). injection Line as <- <- <-.
-      eapply line_rule; [exact Third|exact Permit|]. intro h''. rewrite Step. exists l. split; [apply rt_refl|].
+      eapply routed_line; [exact Third|apply ordinary_here; discriminate|exact Permit|]. intro h''. rewrite Step. exists l. split; [apply rt_refl|].
       apply Done.
       * split; [reflexivity|]. split; [reflexivity|]. intros g _ N.
         unfold v,u. now rewrite regs_set_reg_other,regs_set_flags,!regs_set_reg_other by assumption.

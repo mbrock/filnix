@@ -73,17 +73,18 @@ Qed.
 
 (** Both address calculations and pointer stores can load a word
     from a register, a slot or a constant without a call. *)
-Lemma word_load_stays (mode : routing a) rc v dst : stays_on mode (rload rc v L dst).
+Lemma value_load_stays (mode : routing a) rc v k dst : stays_on mode (rload rc v k dst).
 Proof.
-  intros x Member u. destruct v as [n|z|g]; cbn [rload class_half] in Member.
+  intros x Member u. destruct v as [n|z|g]; unfold rload in Member; destruct (class_half k);
+    try solve [destruct Member as [<-|[]]; apply ordinary_here; discriminate].
     - destruct (nm_find n _) as [r|]; unfold with_slot in Member;
         try match type of Member with context [slot ?cx ?k] => destruct (slot cx k) end;
         destruct Member as [<-|[]]; apply ordinary_here; discriminate.
     - unfold load_const_reg in Member. cbn zeta in Member.
       repeat match type of Member with context [if ?b then _ else _] => destruct b end;
         destruct Member as [<-|[]]; apply ordinary_here; discriminate.
-    - destruct Member as [<-|[]]. apply ordinary_here. discriminate.
 Qed.
+Definition word_load_stays (mode : routing a) rc v := value_load_stays mode rc v L.
 
 (** A [[flight]] can pick a single address calculation or a sequence
     of loads and additions. None of those instructions makes a call. *)

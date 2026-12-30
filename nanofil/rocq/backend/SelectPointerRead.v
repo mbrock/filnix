@@ -11,6 +11,7 @@ From Backend Require Import Asm Plan Layout EmitInst Regs Amd64Word Amd64Memory 
   Amd64Guarded Amd64Aux Amd64Shadow Amd64ShadowRead Amd64Labels Amd64AllocatedHome Amd64PointerCheck
   Located LocatedAllocation SelectTerms SelectRep SelectFile SelectRoutes SelectFootprint SelectScalar SelectRetained
   SelectShadow SelectShadowBranch SelectALU Gimso.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -29,8 +30,8 @@ Qed.
 
 (** The address is the last word the processor reads. It overwrites
     RAX with that word and copies the lower from RSI into RCX. *)
-Lemma address_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) hs ge lo cut rep c l pc s u cx b index x lw :
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+Lemma address_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) (mode : routing a) ge lo cut rep c l pc s u cx b index x lw :
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   let lf := lc_frame l in
   get_reg S64 RAX s = x -> shadow_keeps s u -> get_reg S64 RSI u = lw ->
   access_through (view (lo_place lo (lf_fn lf)) (lf_store lf)) (lc_mem l) (next_uses (lf_at lf)) x 8 Read ->
@@ -45,7 +46,7 @@ Proof.
     unfold get_reg. rewrite G by discriminate. exact A. }
   assert (Map : accessible S64 x u = true) by (unfold accessible; now rewrite M).
   unfold pointer_load_effect in Here. destruct (placed_cons _ _ _ _ Here) as [Load Rest].
-  destruct (placed_cons _ _ _ _ Rest) as [Copy _]. eapply line_rule; [exact Load| |].
+  destruct (placed_cons _ _ _ _ Rest) as [Copy _]. eapply routed_line; [exact Load|apply ordinary_here; discriminate| |].
   - exists (Basic (Ordinary (ILoad S64 (mkAddress RAX 0) RAX))). split; [reflexivity|].
     intros p n r Touch. rewrite file_attempted_basic in Touch. injection Touch as <- <- <-.
     rewrite At. right. right. split; [reflexivity|]. split; [reflexivity|now left].
@@ -56,7 +57,7 @@ Proof.
         Some (Ordinary (ILoad S64 (mkAddress RAX 0) RAX))) by reflexivity.
       rewrite (audit_decode_sound rt h _ _ u Decode). cbn [audit_step Amd64Step.step]. now rewrite At,Map. }
     unfold ins in Step. rewrite Step. exists l. split; [apply rt_refl|]. rewrite Open.
-    eapply line_rule; [exact Copy| |].
+    eapply routed_line; [exact Copy|apply ordinary_here; discriminate| |].
     + exists (Basic (Ordinary (IMov S64 (SReg RSI) RCX))). split; [reflexivity|].
       intros p n r Touch. rewrite file_attempted_basic in Touch. discriminate.
     + intro h'. exists l. split; [apply rt_refl|].
@@ -72,9 +73,9 @@ Qed.
     pointer to justify the payload read and the object's header to
     justify the array read. A [[flight]] may have changed the address
     between the two IR instructions. *)
-Theorem pointer_read_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) hs ge lo cut rep c l pc s u cx b index
+Theorem pointer_read_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) (mode : routing a) ge lo cut rep c l pc s u cx b index
     w md K ro arrays base cap p raw x :
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   let lf := lc_frame l in let m := lc_mem l in
   let lines := flat_map (pointer_load_effect cx b index) [AuxRead;LowerResolve;AddressRead] in
   unique_labels code = true -> placed_at code pc lines ->
@@ -102,7 +103,7 @@ Proof.
   change (List.length lines) with 17%nat in Open,Done.
   destruct (placed_split code pc (pointer_load_effect cx b index AuxRead ++ pointer_load_effect cx b index LowerResolve)
     (pointer_load_effect cx b index AddressRead) Here) as [Prefix Tail].
-  refine (shadow_segment a c lo l hs ge cut rep cx b index pc s (addr base) x lw Unique Prefix _ A C Range _ _ _ _ _).
+  refine (shadow_segment_by a c lo l ge cut rep mode cx b index pc s (addr base) x lw Unique Prefix _ A C Range _ _ _ _ _).
   - change (forall j, (pc < j < pc + 15)%nat -> cut j = false). intros. apply Open. lia.
   - eapply shadow_kept; eassumption.
   - rewrite Bytes,Eq. intros NZ tag Odd t B M. eapply (box_owned c _ _ _ _ u base obj x
@@ -114,7 +115,7 @@ Proof.
       [lia|exact Pass|exact NZ|congruence|congruence].
   - intros v Keep I. change (List.length (pointer_load_effect cx b index AuxRead ++
       pointer_load_effect cx b index LowerResolve)) with 15%nat in Tail |- *.
-    rewrite Open by lia. eapply (address_segment a hs ge lo cut rep c l _ s v cx b index x lw A Keep I Through);
+    rewrite Open by lia. eapply (address_segment_by a mode ge lo cut rep c l _ s v cx b index x lw A Keep I Through);
       [unfold accessible; now rewrite Map|exact Tail|apply Open; lia|].
     intros t Same Addr Bound. replace (S (S (pc+15)%nat)) with (pc+17)%nat by lia.
     apply (Done t lw Same); [now rewrite Addr,Bytes,Data|exact Bound|exact Lower|].

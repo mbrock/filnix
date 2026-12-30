@@ -15,6 +15,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectLet SelectCompare SelectFootprint SelectInv SelectLiteral.
 From Backend Require SelectMap SelectMapActive SelectMapOuter SelectMapKeep SelectFlow LocatedSlots SelectStoreRetained.
 From Backend Require SelectSuspended LocatedCuts LocatedFrameDemand SelectLocalKeep SelectLocalHeapWrite SelectAuxCut.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section CallerMode.
@@ -86,11 +87,11 @@ Proof.
       Rep eq_refl eq_refl (same_rows _ _) Local Meta Parents). eapply higher_chain; [exact Chain|]. intros. apply Local. lia.
 Qed.
 
-Theorem cas_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) :
+Theorem cas_run_by (mode : routing a) {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) :
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge allow_locals hs (result:=result) fam_cas.
+  run_family_by w md os a ge allow_locals mode (result:=result) fam_cas.
 Proof.
   intros Honest Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
   destruct (access_site true cas_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
@@ -208,7 +209,7 @@ Proof.
       apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ d (int_class half) ofs Plan Ctx);
         cbn [lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
-    refine (cas_segment Failure os md x a hs ge (rep os md (inv w md os a ge allow_locals)) w c st locals cs (b_label b)
+    refine (cas_segment_by Failure os md x a mode ge (rep os md (inv_by w md os a ge allow_locals mode)) w c st locals cs (b_label b)
       lead locs (trail ++ extra) rest (b_jump b) m fuel u p baseAddr slotP cap n al (start os x)
       q d half t expected new z entry ls K ro arrays side prior Built Labels X Frame Kind Width HD Dest DI
       (fun j => U _ _ j DI) (DataOK _ Expected) (DataOK _ New)
@@ -251,7 +252,7 @@ Proof.
       (fun i Safe F _ => SavedWords i (slot_align _ _ _ _ Safe) F) Keep) as [After Resident].
     assert (Words : SelectLocalKeep.local_words (context x) (allocated_placement (fn x) (lowered x) (context x)) entry u v).
     { intros i Safe F Aux. rewrite <- (PriorWords i Safe F Aux). exact (SavedWords i (slot_align _ _ _ _ Safe) F). }
-    rewrite End, Cut'. apply leaf. split.
+    rewrite End, Cut'. apply local_leaf. split.
     + now apply Site'.
     + constructor; try assumption.
       * exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip) More).
@@ -267,5 +268,6 @@ Proof.
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
 
+Definition cas_run {result : FileCall.exit_contract} := @cas_run_by (FileRun a hs) result.
 End File.
 End CallerMode.

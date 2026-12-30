@@ -10,6 +10,7 @@ From Backend Require Import Asm Plan Layout EmitInst Amd64Word Amd64Memory Amd64
   Amd64ByteFamily Amd64AllocatedHome Located Gimso SelectRep SelectFile SelectFragment
   SelectMoves SelectSpill SelectRoutes SelectALU SelectPair.
 From Backend Require Amd64ReadbackByte.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -151,9 +152,9 @@ Qed.
 (** The successful branch skips the entire reporter. The raw access
     starts with the payload address in RAX and the address of the
     corresponding [[shadow]] word in RDX. *)
-Lemma check_segment {result : FileCall.exit_contract} hs ge cut rep pc u cx b i x obj off n r al tail :
+Lemma check_segment_by {result : FileCall.exit_contract} (mode : routing a) ge cut rep pc u cx b i x obj off n r al tail :
   let lines := local_check cx b i x off (mkKind n (rights_write r) al) in
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   nm_find x (cx_locals cx) = Some obj -> local_pass off (ls_size obj) n al = true ->
   ls_size obj-n < 2^63 -> 1 <= al <= 16 -> local_encodable obj off = true ->
   unique_labels code = true -> placed_at code pc (lines ++ tail) ->
@@ -175,14 +176,16 @@ Proof.
   assert (At : nth_error code (mid+7)%nat = Some (label good)) by (apply Branch; reflexivity).
   pose proof (SelectRoutes.local_target _ _ _ Unique At) as Target. rewrite <- Nat.add_succ_r in Target.
   pose proof (proj1 (placed_cons _ _ _ _ Branch)) as Jump.
-  eapply run_trace; [exact (prefix cx off _ n _ fail u Pass Bound Align)|exact Tests| |].
+  eapply run_trace_by; [|exact (prefix cx off _ n _ fail u Pass Bound Align)|exact Tests| |].
+  - intros op Member t. destruct Member as [<-|[<-|[<-|[<-|[<-|[<-|[<-|[<-|[<-|[]]]]]]]]]]; apply ordinary_here; discriminate.
   - intros j Range. apply Open. fold mid in Range. lia.
-  - intros v Same. eapply line_rule; [exact Jump| |].
+  - intros v Same. eapply routed_line; [exact Jump|apply ordinary_here; discriminate| |].
     + exists (Basic (Amd64AuditDecode.Jump None good)). split; [reflexivity|]. intros p z need T. rewrite file_attempted_basic in T. discriminate.
     + intro h. assert (GoTo : file_step a h mid (ins0 "jmp" [sym good]) v = Some (Go (mid+8)%nat,v)).
       { change (option_map (fun j => (Go j,v)) (label_pc code good) = Some (Go (mid+8)%nat,v)). now rewrite Target. }
       unfold ins0 in GoTo. fold mid. rewrite GoTo. exists l. split; [apply rt_refl|]. rewrite Open by lia.
-      eapply run_trace; [exact (addresses_trace _ _ _ _ v Pass Fits)|exact Addr|intros; apply Open; lia|].
+      eapply run_trace_by; [|exact (addresses_trace _ _ _ _ v Pass Fits)|exact Addr|intros; apply Open; lia|].
+      { intros op Member w. unfold local_addresses,local_address in Member. destruct (_ && _)%bool; destruct Member as [<-|[<-|[]]]; apply ordinary_here; discriminate. }
       intros t <-. apply Next.
       * destruct Same as (B & M & R). split; [exact B|]. split; [exact M|].
         intros reg Obs Ne. rewrite <- (R _ Obs Ne). destruct Obs as [->|[->|[[] ->]]]; reflexivity.

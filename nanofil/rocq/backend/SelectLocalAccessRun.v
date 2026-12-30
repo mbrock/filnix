@@ -14,6 +14,7 @@ From Backend Require Import Text Asm Plan Layout Regs Fuse EmitInst Emit Amd64Wo
   SelectLocalPair SelectLocalRead SelectLocalPointerStore
   SelectLoadLine SelectLoadResult SelectLoad SelectStoreForm SelectStore SelectLet SelectFootprint.
 From Backend Require LocatedCuts SelectRuntime SelectForwardKeep.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -63,10 +64,10 @@ Proof.
       right. exists src. repeat split. destruct src as [|[]|]; try discriminate; auto.
 Qed.
 
-Theorem run_local_access {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_local_access_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routing a) :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge allow_locals hs (result:=result) fam_local_access.
+  linked_family_by w md os a ge allow_locals mode (result:=result) fam_local_access.
 Proof.
   intros Built Labels Typed Origins x c l pc u Ok Site Cut Machine Inv.
   destruct (local_site _ _ _ Built Ok) as (ord & eb & k & idx & id & off & n & r & al & ac & obj & size & Act & Scalar & Empty & Original & Member & Found & Params & Pass & Limit & Fits).
@@ -125,7 +126,7 @@ Proof.
   set (tail := rlocal_raw_access (context x) (eb_label eb) (decimal idx) ac) in *.
   assert (Eq : emitted x = lines ++ tail) by (unfold emitted; now rewrite Act).
   rewrite Eq in Here,Inside,Boundary,Next. rewrite length_app,Nat.add_assoc in Inside,Boundary,Next.
-  refine (check_segment a c lo curr hs ge _ _ (start os x) u _ _ _ _ obj off n r al tail Found Pass Limit _ Fits Labels Here _ _).
+  refine (check_segment_by a c lo curr mode ge _ _ (start os x) u _ _ _ _ obj off n r al tail Found Pass Limit _ Fits Labels Here _ _).
   - destruct Params as (_ & _ & H). lia.
   - intros i Range. fold lines in Range. apply Inside. destruct tail; [contradiction|cbn [length]; lia].
   - intros v Same Address Shadow Placed. fold lines in Placed |- *. rewrite Addr in Address.
@@ -137,7 +138,7 @@ Proof.
       { apply (load_destination _ x _ _ _ _ _ _ Ctx Pm DH Dst). intros ofs Place.
         apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Image))].
         eapply (slots _ _ _ _ _ _ _ _ Active _ _ d cls ofs Plan Ctx); cbn [at_inst lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
-      refine (payload_segment md a hs ge _ _ c s (fn x) _ _ st last locals cs (b_label b) ins locs rest (b_jump b)
+      refine (payload_segment_by md a mode ge _ _ c s (fn x) _ _ st last locals cs (b_label b) ins locs rest (b_jump b)
         m fuel u v (Values.addr base+off) (Obj base) n r al q (Values.addr base+off) 0 d t cls z _ Plan Ctx Load HD DI _ Rep (proj1 Same) (proj1 (proj2 Same))
         (fun s => preserve_body _ _ _ _ _ _ Same) _ Width Allowed Skip (local_run _ _ _ _ _ Run) Ghost Word Exact Placed _ _).
       * intros j J. change (In (d,j) (pm_temps pm)) in J. rewrite Inventory in DI,J.
@@ -145,7 +146,7 @@ Proof.
       * unfold readable. rewrite Address. split; [left; intros; apply Owned|now split].
       * intros I. apply Inside. lia.
       * intros next final More [_ [out ->]] State Effect (Eff & results & Steps & Preserved & Flow).
-        destruct Boundary as [Boundary Begin]. rewrite Boundary. apply leaf. split; [now apply Next|].
+        destruct Boundary as [Boundary Begin]. rewrite Boundary. apply local_leaf. split; [now apply Next|].
         constructor; try assumption.
         -- destruct Path as (ticks & init & first & Negative & BeginPath & Reach). exists ticks,init,first.
            split; [exact Negative|]. split; [exact BeginPath|eapply SelectLiveness.append_core; eassumption].
@@ -163,9 +164,9 @@ Proof.
              eapply ghost_rep; [exact Ghost|exact Rep]|exact State|exact Meta|exact (proj1 Eff)|exact Current].
         -- eapply keep_locals; [exact Active|exact State|exact Live|discriminate|discriminate|exact Effect|].
            split; [reflexivity|]. split; [change (declarations rest = declarations ins); congruence|exact (proj2 (proj2 Preserved))].
-    + refine (store_local w md os a hs ge c s (fn x) _ _ st last locals cs (b_label b) ins locs rest (b_jump b) m fuel u v q id size base obj root off d width cls z _ n al
+    + refine (store_local_by w md os a mode ge c s (fn x) _ _ st last locals cs (b_label b) ins locs rest (b_jump b) m fuel u v q id size base obj root off d width cls z _ n al
         Plan Ctx Origins At Pm Store Class _ Image Same Address Access _ Width Allowed Skip Run Ghost _ Word Exact Start End Member Lookup Layout Storage Installed Low High Neg Active
-        (ex_intro (fun pc => inv w md os a ge allow_locals c curr pc u) (start os x) Inv) Placed _ Boundary _).
+        (ex_intro (fun pc => inv_by w md os a ge allow_locals mode c curr pc u) (start os x) Inv) Placed _ Boundary _).
       * apply (store_home x pm c s u cls d Pm Bounds Home). intros name src ofs Temp Place.
         eapply (slots _ _ _ _ _ _ _ _ Active _ _ name src ofs Plan Ctx); cbn [at_inst lc_frame lf_fn]; rewrite <- Pm; [exact Temp|now left].
       * left. intros; apply Owned.
@@ -180,20 +181,22 @@ Proof.
       destruct (shadow_access _ _ _ m _ _ _ Bounds Slot (proj1 (body_frame _ _ _ _ _ Image))) as (Target & Aux & Priv).
       rewrite Target in Shadow.
       destruct Pair as [(d & -> & -> & Lines & Home)|(src & -> & -> & Lines & Home)]; rewrite Lines in Nonempty,Placed,Inside,Boundary,Next.
-      * refine (read_local w md os a hs ge c s x st last locals cs (b_label b) lead gap locs rest (b_jump b) m fuel u v q id size base obj root off d _
+      * refine (read_local_by w md os a mode ge c s x st last locals cs (b_label b) lead gap locs rest (b_jump b) m fuel u v q id size base obj root off d _
           Plan Ctx Origins At Pm Home Image Same Address Shadow Access Aux (fun t => Owned t Read) (Priv v Read) Data Allowed Lead Gap Skip Run Ghost Word Exact
           Q Start End Member Lookup Layout Storage Framed Test Params Neg Active
-          (ex_intro (fun pc => inv w md os a ge allow_locals c curr pc u) (start os x) Inv) Placed _ Boundary _).
+          (ex_intro (fun pc => inv_by w md os a ge allow_locals mode c curr pc u) (start os x) Inv) Placed _ Boundary _).
         -- intros i I. apply Inside. lia.
         -- intros. now apply Next.
-      * refine (write_local w md os a hs ge c s x st last locals cs (b_label b) ins locs rest (b_jump b) m fuel u v q id size base obj root off src _
+      * refine (write_local_by w md os a mode ge c s x st last locals cs (b_label b) ins locs rest (b_jump b) m fuel u v q id size base obj root off src _
           Plan Ctx Origins At Pm Home Image Same Slot Address Shadow Access Aux (fun t => Owned t Write) (fun t => Priv t Write) Allowed Skip Run Ghost _ Word Exact
           Start End Member Lookup Layout Storage Installed Low High Align Neg Active
-          (ex_intro (fun pc => inv w md os a ge allow_locals c curr pc u) (start os x) Inv) Nonempty Placed _ Boundary _).
+          (ex_intro (fun pc => inv_by w md os a ge allow_locals mode c curr pc u) (start os x) Inv) Nonempty Placed _ Boundary _).
         -- apply (Typed c _ Ready). destruct Path as (ticks & init & first & Negative & StartPath & Reach).
            exists ticks,init,first. split; [exact Negative|]. split; [exact StartPath|].
            eapply SelectLiveness.append_core; [exact Reach|exact (local_run _ _ _ _ _ Run)].
         -- intros i I. apply Inside. lia.
         -- intros. now apply Next.
 Qed.
+Definition run_local_access {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :=
+  @run_local_access_by result OutsideStep w md os rt a ge (FileRun a hs).
 End CallerMode.

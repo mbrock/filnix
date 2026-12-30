@@ -15,6 +15,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectLoad SelectLet SelectCompare SelectFootprint SelectInv SelectTerms
   SelectClearForm SelectClearTrace SelectClearSegment SelectClearPayload SelectClearStep.
 From Backend Require LocatedCuts LocatedFrameDemand SelectPollPath.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section CallerMode.
@@ -26,12 +27,12 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 
-Theorem pointer_store_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) atomic (accept : plan_item -> value -> bool) :
+Theorem pointer_store_run_by (mode : routing a) {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) atomic (accept : plan_item -> value -> bool) :
   (forall x val, accept x val = true -> stored_source x val) ->
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge allow_locals hs (result:=result) (fun x => pointer_store_form atomic (accept x) x).
+  run_family_by w md os a ge allow_locals mode (result:=result) (fun x => pointer_store_form atomic (accept x) x).
 Proof.
   intros Accept Honest Valid Built Labels Typed x c l pc u Ok Site Cut Machine Inv.
   destruct (clear_site os md x _ _ Built Ok) as (ord & eb & off & e & p & n & idx & side & Act & Good & Accepted & Empty & Original & Lines & Source).
@@ -132,7 +133,7 @@ Proof.
     assert (Last : prepared_insts (trail ++ extra) = []).
     { unfold prepared_insts in *. now rewrite flat_map_app,Trail,Extra. }
     assert (HereHeap : retained_on w md c cur u K ro arrays) by (destruct H; now constructor).
-    refine (clear_segment Failure w md os a hs ge (rep os md (inv w md os a ge allow_locals)) x c entry st locals cs (b_label b)
+    refine (clear_segment_by Failure w md os a mode ge (rep os md (inv_by w md os a ge allow_locals mode)) x c entry st locals cs (b_label b)
       lead locs (trail ++ extra) rest (b_jump b) m fuel u K ro arrays p addr slotP atomic cap q n (b_label b) idx (start os x) side prior
       Program Honest Built Labels X At Ready Outside Reach Machine Plan Ctx Poll Kind Active Body Map HereHeap Current Wait Scanned Free
       Excluded Locals Spare Slot Access Saved PI LP Input Lower Bits Lead Skip Last Q Ghost (fun k => U _ _ k Q)
@@ -140,7 +141,7 @@ Proof.
       (Accept _ _ Accepted) (fun z => Typed c z Ready) _).
     intros last t value tag next More Back State Resident Private.
     destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Reach More Current) as (_ & Later & _).
-    rewrite End, Cut'. apply leaf. split.
+    rewrite End, Cut'. apply as_tree, SelectRun.leaf. split.
     + now apply Site'.
     + constructor; try assumption.
       * exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip) More).
@@ -150,31 +151,34 @@ Proof.
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
-Theorem clear_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
+Theorem clear_run_by (mode : routing a) {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge allow_locals hs (result:=result) fam_clear.
+  run_family_by w md os a ge allow_locals mode (result:=result) fam_clear.
 Proof.
-  apply (pointer_store_run Failure false (fun _ v => match v with Const _ => true | _ => false end)).
+  apply (pointer_store_run_by mode Failure false (fun _ v => match v with Const _ => true | _ => false end)).
   intros x [| |]; easy.
 Qed.
 
-Theorem variable_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
+Theorem variable_run_by (mode : routing a) {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge allow_locals hs (result:=result) fam_variable.
+  run_family_by w md os a ge allow_locals mode (result:=result) fam_variable.
 Proof.
-  apply (pointer_store_run Failure false (fun x v => match v with Tmp n => saved_source x n | _ => false end)).
+  apply (pointer_store_run_by mode Failure false (fun x v => match v with Tmp n => saved_source x n | _ => false end)).
   intros x [| |]; easy.
 Qed.
 
-Theorem atomic_store_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
+Theorem atomic_store_run_by (mode : routing a) {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge allow_locals hs (result:=result) fam_atomic_store.
+  run_family_by w md os a ge allow_locals mode (result:=result) fam_atomic_store.
 Proof.
-  apply (pointer_store_run Failure true (fun x v => match v with Tmp n => saved_source x n | Const _ => true | Global _ => false end)).
+  apply (pointer_store_run_by mode Failure true (fun x v => match v with Tmp n => saved_source x n | Const _ => true | Global _ => false end)).
   intros x [| |]; easy.
 Qed.
+Definition clear_run {result : FileCall.exit_contract} := @clear_run_by (FileRun a hs) result.
+Definition variable_run {result : FileCall.exit_contract} := @variable_run_by (FileRun a hs) result.
+Definition atomic_store_run {result : FileCall.exit_contract} := @atomic_store_run_by (FileRun a hs) result.
 End File.
 End CallerMode.

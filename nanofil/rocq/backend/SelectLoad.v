@@ -15,6 +15,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectLoadSegment SelectLet SelectCompare SelectFootprint SelectInv.
 From Backend Require LocatedCuts LocatedFrameDemand SelectPollPath SelectPair SelectOffset.
 From Backend Require Import SelectSpill SelectAccessStep.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -177,11 +178,11 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 
-Theorem load_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) :
+Theorem load_run_by (mode : routing a) {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) :
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge allow_locals hs (result:=result) fam_load.
+  run_family_by w md os a ge allow_locals mode (result:=result) fam_load.
 Proof.
   intros Honest Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
   destruct (access_site true load_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
@@ -297,7 +298,7 @@ Proof.
     { apply (load_destination _ x _ _ _ _ _ _ Ctx Pm DH Dst). intros ofs Place.
       apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ d k ofs Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
-    refine (load_segment Failure os md x a hs ge (rep os md (inv w md os a ge allow_locals)) w c entry st locals cs (b_label b)
+    refine (load_segment_by Failure os md x a mode ge (rep os md (inv_by w md os a ge allow_locals mode)) w c entry st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p addr slotP delta amount cap n rights al (start os x)
       ptr q d t k z K ro arrays side prior Built Labels X Frame Kind Plan Ctx Width HD DI (fun j => U _ _ j DI)
       Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span
@@ -307,7 +308,7 @@ Proof.
         Ready Active Plan Ctx Body Current PI Use Bits LP)
       Placed Interior _).
     intros next v More [_ [last ->]] State Effect (mid & PrefixRun & Mid & Mem & Eff & results & Steps & Preserved & Flow).
-    rewrite End, Cut'. apply leaf. split.
+    rewrite End, Cut'. apply as_tree, SelectRun.leaf. split.
     + now apply Site'.
     + constructor; try assumption.
       * exists ticks,init,first. split; [exact Negative|]. split; [exact Start|eapply SelectLiveness.append_core; eassumption].
@@ -334,6 +335,8 @@ Proof.
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
+
+Definition load_run {result : FileCall.exit_contract} := @load_run_by (FileRun a hs) result.
 
 End File.
 End CallerMode.

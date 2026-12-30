@@ -17,6 +17,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
 From Backend Require Import SelectPointerRead SelectPointerResult SelectPointerFrame SelectPointerLive
   SelectShadowKeep SelectSpill SelectTyped LocatedNeed SelectTerms.
 From Backend Require SelectLocalHeapWrite SelectLocalKeep LocatedCuts LocatedForward SelectPollPath Amd64NativeReuseSetup Amd64Reused.
+From Backend Require Import SelectRouting SelectAccessSetup.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -29,11 +30,11 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 
-Theorem forward_run {result : FileCall.exit_contract} :
+Theorem forward_run_by (mode : routing a) {result : FileCall.exit_contract} :
   validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  linked_family w md os a ge allow_locals hs (result:=result) fam_forward.
+  linked_family_by w md os a ge allow_locals mode (result:=result) fam_forward.
 Proof.
   intros Valid Built Labels Typed Origins x c l pc u Ok Site Cut _ Inv.
   destruct (access_site true forward_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
@@ -167,15 +168,15 @@ Proof.
        fold read tail in Placed,Interior,End.
        set (first := cursor (fn x) st locals cs (b_label b) (lead ++ ins) (b_jump b) m fuel).
        set (adjust := Amd64Reused.offset_lines delta) in *.
-       refine (setup_segment a c lo first entry (context x) p addr None 0 slotP u hs ge (cuts os md)
-         (rep os md (inv w md os a ge allow_locals)) (start os x) (adjust ++ tail) cur
+       refine (setup_segment_by a c lo first entry (context x) p addr None 0 slotP u mode ge (cuts os md)
+         (rep os md (inv_by w md os a ge allow_locals mode)) (start os x) (adjust ++ tail) cur
          (Move first) Slot Access (local_run _ _ _ _ _ Strip)
          Placed ltac:(destruct adjust; discriminate) Interior _).
        intros Size Here A C _. cbn [address_lines] in Size. rewrite Size,(length_app adjust tail),Len in End,Interior.
        set (i := (S (S (start os x)) + List.length adjust)%nat).
        set (s := set_reg S64 RCX (read_at S64 (bytes u) (get_reg S64 RBP u - slotP))
          (set_reg S64 RAX (raw_address addr 0) u)).
-       refine (adjust_address a hs ge lo (cuts os md) (rep os md (inv w md os a ge allow_locals)) c cur s
+       refine (adjust_address_by a mode ge lo (cuts os md) (rep os md (inv_by w md os a ge allow_locals mode)) c cur s
          (S (S (start os x))) addr delta tail Fits (eq_trans A Small) Here _ _).
        { apply Interior. unfold adjust in *. lia. }
        intros v After Keep Effective Lower. fold s in C. rewrite C in Lower.
@@ -183,17 +184,17 @@ Proof.
        destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ (retained_heap _ _ _ _ _ _ _ _ H) Root ltac:(lia) Pass)
          as (id & obj & EqId & _ & _ & _ & _ & Identity).
        unfold SelectRuntime.word_at in EqId,Root. rewrite EqId in Root,Lower.
-       refine (pointer_read_segment a hs ge lo (cuts os md) (rep os md (inv w md os a ge allow_locals)) c cur i v u
+       refine (pointer_read_segment_by a mode ge lo (cuts os md) (rep os md (inv_by w md os a ge allow_locals mode)) c cur i v u
          (rc_cx (context x)) (eb_label eb) idx w md K ro arrays id cap q addr (raw_address addr delta)
          Labels ReadAt _ H Root Identity (proj1 Keep) (proj1 (proj2 Keep)) Effective Lower (or_introl eq_refl) Q Pass _).
        - change (forall h, (i < h < i + 17)%nat -> cuts os md h = false). intros. apply Interior. unfold i in *. lia.
        - clear Same. intros t lower Same Data Word Lowered SourceAt.
          destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ H Root Identity Pass Lowered SourceAt) as (more & arr & Grow & OldLive & State & New).
-         change (segment FileCall.owned result a hs ge lo (cuts os md)
-           (rep os md (inv w md os a ge allow_locals)) c (cuts os md (i+17)%nat) cur (i+17)%nat t).
+         change (run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+           (rep os md (inv_by w md os a ge allow_locals mode)) c (cuts os md (i+17)%nat) cur (i+17)%nat t).
          rewrite Interior by (unfold i; lia).
          assert (Ghost : SelectAccessStep.only_ghosts st st) by (split; [intros h a' Cell _; now exists h|now split]).
-         refine (pointer_result_segment md a hs ge (cuts os md) (rep os md (inv w md os a ge allow_locals)) c entry (fn x)
+         refine (pointer_result_segment_by md a mode ge (cuts os md) (rep os md (inv_by w md os a ge allow_locals mode)) c entry (fn x)
            (lowered x) (context x) st st locals cs (b_label b) ins (trail ++ extra) rest (b_jump b) m fuel u t
            addr delta (raw_address addr delta) cap q d dest (i+17)%nat load_effects (or_introl eq_refl) Plan Ctx Out Wide Dest DI _ Sep LD
            Bounds Good (ex_intro _ (lowered x) (ex_intro _ (context x)
@@ -226,7 +227,7 @@ Proof.
              ltac:(destruct State; now constructor) New Update (or_intror (conj
                (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ u _ _ Active Locals ltac:(discriminate) Plan Ctx ltac:(intros ? ? ? ?; reflexivity)) Words)) Prior) as [Frame' Resident].
            assert (All : local_path ge lo [d] first next) by (eapply rt_trans; [exact (local_prefix _ _ _ _ _ Strip)|exact More]).
-           rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
+           rewrite End,Cut'. apply local_leaf. split; [now apply Site'|]. constructor; try assumption.
            * destruct Path as (ticks & init & initial & Negative & Start & Run). exists ticks,init,initial.
              split; [exact Negative|]. split; [exact Start|]. eapply SelectLiveness.append_core; [exact Run|exact (local_run _ _ _ _ _ All)].
            * exact (replay_local _ _ _ _ _ _ _ Program Ready Replay All).
@@ -260,7 +261,7 @@ Proof.
     - destruct (load_decode (context x) d _ _ _ _ Width eq_refl) as (line & op & -> & _). discriminate.
     - exact (store_nonempty _ _ _ _ Width). }
   cbn [SelectAccessStep.index_base] in Move. rewrite Small in Move.
-  refine (forward_move a hs ge lo (cuts os md) (rep os md (inv w md os a ge allow_locals)) c _ cur u (start os x)
+  refine (forward_move_by a mode ge lo (cuts os md) (rep os md (inv_by w md os a ge allow_locals mode)) c _ cur u (start os x)
     (context x) p addr delta tail Fits Placed (local_run _ _ _ _ _ Strip) Nonempty Interior Address (Move _) Small _).
   intros pc v PastBase Len Payload SameHomes Exact. rewrite Len in Interior,End. rewrite <- Exact in Pass.
   assert (State : active md entry cur u) by (exists (lowered x),(context x); auto).
@@ -274,7 +275,7 @@ Proof.
     { apply (load_destination _ x _ _ _ _ _ _ Ctx Pm DH Dst). intros ofs Place.
       apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ d k ofs Plan Ctx); cbn [lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
-    refine (payload_segment md a hs ge (cuts os md) (rep os md (inv w md os a ge allow_locals)) c entry (fn x) (lowered x)
+    refine (payload_segment_by md a mode ge (cuts os md) (rep os md (inv_by w md os a ge allow_locals mode)) c entry (fn x) (lowered x)
       (context x) st st locals cs (b_label b) ins (trail ++ extra) rest (b_jump b) m fuel u v (get_reg S64 RAX v) cap
       (operand_size z) Read 1 q addr delta d t k z pc Plan Ctx Width HD DI _
       State (proj1 SameHomes) (proj1 (proj2 SameHomes)) _ (heap_read c lo _ u v z K ro arrays _ cap q addr (operand_size z) Read 1
@@ -285,7 +286,7 @@ Proof.
     + intros s OldBody. eapply preserve_body; eassumption.
     + intro Bound. apply Interior. lia.
     + intros next out More [_ [last ->]] State' [Mem [Callers [Origin' [Mapping Keep]]]] [Eff [results [Steps [Preserved Flow]]]].
-      rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
+      rewrite End,Cut'. apply local_leaf. split; [now apply Site'|]. constructor; try assumption.
       * destruct Reach as (ticks & init & first & Negative & Start & Run).
         exists ticks,init,first. split; [exact Negative|]. split; [exact Start|eapply SelectLiveness.append_core; eassumption].
       * exact (replay_local _ _ _ _ _ _ _ Program Ready History Steps).
@@ -312,7 +313,7 @@ Proof.
     destruct (suspended_at _ _ _ _ _ _ _ _ Active) as [ls [Chain Callers]].
     pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Room.
     destruct (written_live _ _ _ _ _ _ _ _ z Heap Root Pass) as (ident & obj & EqBase & Kept & Found & Alive & Low & High). rewrite EqBase in Low.
-    refine (store_payload md a hs ge (cuts os md) (rep os md (inv w md os a ge allow_locals)) c (fn x) (context x)
+    refine (store_payload_by md a mode ge (cuts os md) (rep os md (inv_by w md os a ge allow_locals mode)) c (fn x) (context x)
       st st locals cs (b_label b) ins (trail ++ extra) rest (b_jump b) m fuel u v K ro arrays _ cap q addr
       (operand_size z) 1 q addr delta d t k z pc entry ls Width Class DataOK Chain Body Link Room
       (proj1 SameHomes) (proj1 (proj2 SameHomes)) _ Heap Root (Doomed.raw_access_uses _ _ _ _ _ Raw) Q (Z.le_refl _) Pass Last (rt_refl _ _ _) Ghost Q
@@ -326,7 +327,7 @@ Proof.
       destruct (store_after w md os a x c entry st locals cs (b_label b) lead ins rest (b_jump b) m fuel u out K ro arrays ls st
         (get_reg S64 RAX v) z val _ obj Ready Plan Ctx Active Body Chain Callers H Parents Scanned CoverMap Free Saved State' Mapping
         Store Kept Found Alive Low High Now Exclude) as (After & Resident & Words).
-      rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
+      rewrite End,Cut'. apply local_leaf. split; [now apply Site'|]. constructor; try assumption.
       * exact (replay_local _ _ _ _ _ _ _ Program Ready History More).
       * unfold backed. rewrite Mapping. exact Map.
       * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
@@ -335,5 +336,6 @@ Proof.
            destruct ((get_reg S64 RAX v <=? y) && (y <? get_reg S64 RAX v + operand_size z)) eqn:Inside; [|reflexivity].
            rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in Inside. unfold operand_size in Inside. lia.
 Qed.
+Definition forward_run {result : FileCall.exit_contract} := @forward_run_by (FileRun a hs) result.
 End File.
 End CallerMode.

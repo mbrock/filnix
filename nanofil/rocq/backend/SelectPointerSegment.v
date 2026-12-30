@@ -14,10 +14,11 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectAccessRun SelectAccessPath SelectAccessSource SelectLet SelectCompare SelectFootprint SelectInv
   SelectPointerRead SelectPointerResult SelectPointerDemand SelectShadowKeep SelectSpill.
 From Backend Require Amd64NativeReuseSetup.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem pointer_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c entry
+Theorem pointer_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) os md x {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge rep w c entry
     st locals cs b leading gap locs trailing rest j m fuel u p v off delta amount cap pc
     ptr q d dest index K ro arrays side prior :
   let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
@@ -27,7 +28,7 @@ Theorem pointer_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_co
   let ins := prefix_code p ptr delta gap (check :: locs ++ raw :: trailing ++ rest) in
   let first := cursor f st locals cs b (leading ++ ins) j m fuel in
   let l := cursor f st locals cs b ins j m fuel in
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   let reads := flat_map (pointer_load_effect (rc_cx rc) b index) [AuxRead;LowerResolve;AddressRead] in
   let tail := reads ++ rflight_store rc d in let lines := checked_lines rc p delta side 8 Read 8 tail in
   let base := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
@@ -65,7 +66,7 @@ Proof.
   pose proof (access_path ge md f st locals cs b gap locs (raw :: trailing ++ rest) j m fuel p ptr delta amount q v cap
     side 8 Read 8 prior w c K ro arrays u base Earlier (retained_heap _ _ _ _ _ _ _ _ H) Root
     Offset Gap Skip Fold Input Lower Fits ltac:(lia) Q U Ghost Inventory) as [Half Path].
-  refine (checked_segment Failure os md x a hs ge lo rep w c entry first l u K ro arrays p (SelectAccessStep.index_base delta v) off delta amount cap side 8 Read 8 pc tail
+  refine (checked_segment_by Failure os md x a mode ge lo rep w c entry first l u K ro arrays p (SelectAccessStep.index_base delta v) off delta amount cap side 8 Read 8 pc tail
     Built Labels X Frame Kind Report H Root Link Move
     Slot Access Start Half _ Here Inside _ _).
   - unfold supported_check. intuition lia.
@@ -87,13 +88,13 @@ Proof.
     destruct (retained_range _ _ _ _ _ _ _ _ 8 _ _ (retained_heap _ _ _ _ _ _ _ _ H) Root ltac:(lia) Pass)
       as (id & obj & EqId & _ & _ & _ & _ & Identity).
     change (get_reg S64 RCX s = base) in Base. rewrite EqId in Root,Base.
-    refine (pointer_read_segment a hs ge lo cut rep c l i s u (rc_cx rc) b index w md K ro arrays id cap p v
+    refine (pointer_read_segment_by a mode ge lo cut rep c l i s u (rc_cx rc) b index w md K ro arrays id cap p v
       (raw_address (SelectAccessStep.index_base delta v) amount) Labels ReadAt _ H Root Identity Bytes Map Addr Base Use Input Pass _).
     + change (forall h, (i < h < i + 17)%nat -> cut h = false). intros. apply Inside. lia.
     + intros t lw Same Data Word Lowered Source.
       destruct (retain_read _ _ _ _ _ _ _ _ _ _ _ _ H Root Identity Pass Lowered Source) as (more & arr & Grow & Prior & State & New).
       change (run (cut (i+17)%nat) l (i+17)%nat t). rewrite Inside by lia.
-      refine (pointer_result_segment md a hs ge cut rep c entry f pl rc st last locals cs b ins trailing rest j m fuel
+      refine (pointer_result_segment_by md a mode ge cut rep c entry f pl rc st last locals cs b ins trailing rest j m fuel
         u t (raw_address (SelectAccessStep.index_base delta v) amount) 0 (raw_address (SelectAccessStep.index_base delta v) amount) cap q d dest (i+17)%nat load_effects (or_introl eq_refl) Plan Ctx Home Wide Dest Member Unique Sep RootSlot
         Bounds Good Rep _ _ _ Data _ Pass Trail Reach Only Value WriteAt _ _).
       * now rewrite (proj1 (proj2 Same)).

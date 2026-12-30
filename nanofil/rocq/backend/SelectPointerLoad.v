@@ -16,6 +16,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectLoad SelectLet SelectCompare SelectFootprint SelectInv LocatedNeed SelectTyped
   SelectPointerForm SelectPointerLive SelectPointerFrame SelectPointerSegment SelectTerms.
 From Backend Require SelectLocalHeapWrite SelectLocalKeep LocatedCuts LocatedFrameDemand SelectPollPath.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -28,11 +29,11 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 
-Theorem pointer_load_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
+Theorem pointer_load_run_by (mode : routing a) {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
   (forall x, In x (items md) -> exists loc, symbol_address rt (origin_label (cx_name (rc_cx (context x))) "c"%string) = Some loc /\
-    0 <= loc < size_modulus S64) -> run_family w md os a ge allow_locals hs (result:=result) fam_pointer_load.
+    0 <= loc < size_modulus S64) -> run_family_by w md os a ge allow_locals mode (result:=result) fam_pointer_load.
 Proof.
   intros Honest Valid Built Labels Typed Origins x c l pc u Ok Site Cut Machine Inv.
   destruct (pointer_site os md x Built Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
@@ -166,7 +167,7 @@ Proof.
     destruct Cases as [->|[-> Check]].
     2: {
       set (firstLoad := cursor (fn x) st locals cs (b_label b) (lead ++ ins) (b_jump b) m fuel).
-      set (rel := rep os md (inv w md os a ge allow_locals)).
+      set (rel := rep os md (inv_by w md os a ge allow_locals mode)).
       set (tail := flat_map (pointer_load_effect (rc_cx (context x)) (b_label b) idx) [AtomicRead] ++ rflight_store (context x) d).
       assert (Earlier : reuse_at w md ge c cur side prior).
       { exact (conj Count (fun _ => conj Program (conj Ready (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip))))). }
@@ -174,7 +175,7 @@ Proof.
         m fuel p ptr delta amount q baseAddr cap side 8 Read 8 prior w c K ro arrays u _ Earlier
         (retained_heap _ _ _ _ _ _ _ _ HereHeap) Root Offset Gap Skip F Input Lower Fits ltac:(lia) Q (fun j => U _ _ j Q) Ghost Inventory)
         as [Half Guard].
-      refine (checked_segment Failure os md x a hs ge lo rel w c entry firstLoad firstLoad u K ro arrays p (index_base delta baseAddr) slotP delta amount cap side 8 Read 8 (start os x) tail
+      refine (checked_segment_by Failure os md x a mode ge lo rel w c entry firstLoad firstLoad u K ro arrays p (index_base delta baseAddr) slotP delta amount cap side 8 Read 8 (start os x) tail
         Built Labels X Frame Kind (report_at w md os a c entry _ u K m ro (lc_frame cur) p _ slotP _ _ _ _
           Ready Active Plan Ctx Body Current PI Use Bits LP) H Root Link (Move _) Slot Access (rt_refl _ _ _) Half _ Placed Interior _ _).
       - unfold supported_check. intuition lia.
@@ -189,7 +190,7 @@ Proof.
         assert (Range : (start os x <= i)%nat).
         { unfold checked_lines in Finish. rewrite !length_app,Len in Finish. lia. }
         destruct (Origins x X) as (loc & Symbol & Size). rewrite <- Pm in Check.
-        refine (atomic_roots a c ge hs rel i u z w md K ro arrays entry (fn x) st locals cs (b_label b) (lead ++ ins) (b_jump b) m fuel
+        refine (atomic_roots_by a c ge mode rel i u z w md K ro arrays entry (fn x) st locals cs (b_label b) (lead ++ ins) (b_jump b) m fuel
           (lowered x) (context x) loc _ cap (raw_address (index_base delta baseAddr) amount) idx d Valid (ex_intro _ os (conj Built (conj eq_refl Labels)))
           Honest Ready Outside At Plan Ctx Check Active Map H Live Wait Scanned Free Symbol Size Root Pass Bytes MapZ (Keep _ _ _ Body)
           AddrZ BaseZ (Arrive Machine) Here _ _).
@@ -205,7 +206,7 @@ Proof.
           { apply (SelectAllocForm.address_home _ x _ _ _ _ _ Ctx Pm DH Addr). intros ofs Place.
             eapply (slots _ _ _ _ _ _ _ _ FrameT _ _ d P ofs Plan Ctx); cbn [after SelectCopy.at_inst lc_frame lf_fn];
               rewrite <- Pm; [exact DI|now left]. }
-          refine (helper_moves md a hs ge (cuts os md) rel c entry (fn x) (lowered x) (context x) last locals cs (b_label b) firstLoad
+          refine (helper_moves_by md a mode ge (cuts os md) rel c entry (fn x) (lowered x) (context x) last locals cs (b_label b) firstLoad
             (trail ++ extra) rest (b_jump b) m fuel t d (RawLoadPointer 0 [AtomicRead]) [Tmp q] dest (i+5)%nat _ _ (aux_at m (raw_address (index_base delta baseAddr) amount))
             Plan Ctx (proj1 OutT) Wide Dest DI (fun j => U _ _ j DI) Sep LD Bounds GoodT _ _ Last ltac:(discriminate) _ AX eq_refl Stores _ _ _).
           * destruct BodyT as [Image Fr]. constructor; [|exact Fr]. intros n k h Member Occ. specialize (Image n k h Member Occ).
@@ -226,7 +227,7 @@ Proof.
               t v K more ro arr dest _ _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready FrameT Plan Ctx LiveT Parents Lock State M Private Grow OldLive
               HeapT New Update (or_intror (conj (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ _ _ _ Active Locals
                 ltac:(discriminate) Plan Ctx ltac:(intros e' Safe _ _; apply KeepWords; destruct Safe; constructor; assumption)) Words)) Prior) as [Frame' Resident].
-            replace (S (S (S (i+5)))) with (i+8)%nat by lia. rewrite Finish,End,Cut'. apply leaf. split; [now apply Site'|].
+            replace (S (S (S (i+5)))) with (i+8)%nat by lia. rewrite Finish,End,Cut'. apply as_tree, SelectRun.leaf. split; [now apply Site'|].
             constructor; try assumption.
             -- exists ticks,init,first. split; [exact Negative|]. split; [exact Start|].
                eapply SelectLiveness.append_core; [exact Path|exact (local_run _ _ _ _ _ More)].
@@ -253,7 +254,7 @@ Proof.
                   intros e' Safe Away' _. rewrite (Words e' (slot_align _ _ _ _ Safe) ltac:(cbn [lf_fn] in Away'; rewrite <- Pm in Away'; exact Away')).
                   apply KeepWords. destruct Safe. constructor; assumption.
     }
-    refine (pointer_segment Failure os md x a hs ge (rep os md (inv w md os a ge allow_locals)) w c entry st locals cs (b_label b)
+    refine (pointer_segment_by Failure os md x a mode ge (rep os md (inv_by w md os a ge allow_locals mode)) w c entry st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p baseAddr slotP delta amount cap (start os x)
       ptr q d dest idx K ro arrays side prior Built Labels X Frame Kind Plan Ctx Out Wide Dest DI (fun j => U _ _ j DI) Sep LD
       Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost
@@ -267,7 +268,7 @@ Proof.
       u v K more ro arr dest lw k _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Scanned Ready Active Plan Ctx Live Wait Free State M Local Grow OldLive
       ltac:(destruct Kept; now constructor) New Update (or_intror (conj
         (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ u _ _ Active Locals ltac:(discriminate) Plan Ctx ltac:(intros ? ? ? ?; reflexivity)) Words)) Prior) as [Frame' Resident].
-    unfold load_effects in End. rewrite End, Cut'. apply leaf. split.
+    unfold load_effects in End. rewrite End, Cut'. apply as_tree, SelectRun.leaf. split.
     + now apply Site'.
     + constructor; try assumption.
       * exists ticks,init,first. split; [exact Negative|]. split; [exact Start|].
@@ -295,5 +296,7 @@ Proof.
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
+Definition pointer_load_run {result : FileCall.exit_contract} := @pointer_load_run_by (FileRun a hs) result.
+
 End File.
 End CallerMode.

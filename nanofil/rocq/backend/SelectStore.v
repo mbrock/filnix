@@ -17,6 +17,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectLet SelectCompare SelectFootprint SelectInv SelectLiteral.
 From Backend Require SelectMap SelectMapActive SelectMapOuter.
 From Backend Require SelectSuspended LocatedCuts LocatedFrameDemand SelectLocalKeep SelectLocalHeapWrite.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -187,11 +188,11 @@ Proof.
       eq_refl Kept Found Alive Low High Mapping Store).
 Qed.
 
-Theorem store_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) :
+Theorem store_run_by (mode : routing a) {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) :
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge allow_locals hs (result:=result) fam_store.
+  run_family_by w md os a ge allow_locals mode (result:=result) fam_store.
 Proof.
   intros Honest Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
   destruct (access_site true store_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
@@ -311,7 +312,7 @@ Proof.
     assert (H : retained_on w md c cur u K ro arrays) by (destruct Ret; constructor; assumption).
     destruct (suspended_at _ _ _ _ _ _ _ _ Active) as [ls [Chain Callers]].
     pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Room.
-    refine (store_segment Failure os md x a hs ge (rep os md (inv w md os a ge allow_locals)) w c st locals cs (b_label b)
+    refine (store_segment_by Failure os md x a mode ge (rep os md (inv_by w md os a ge allow_locals mode)) w c st locals cs (b_label b)
       lead gap locs (trail ++ extra) rest (b_jump b) m fuel u p baseAddr slotP delta amount cap n al (start os x)
       ptr q d t k z entry ls K ro arrays side prior Built Labels X Frame Kind Width Class DataOK
       Lead Gap Skip Last F Q (fun j => U _ _ j Q) Ghost Size Span (Move _) Fits Offset Slot Access Input Lower
@@ -328,7 +329,7 @@ Proof.
     destruct (store_after x c entry st locals cs (b_label b) lead ins rest (b_jump b) m fuel u v K ro arrays ls last
       addr z val id obj Ready Plan Ctx Active Body Chain Callers H Parents Scanned Shape Free Saved State Mapping Store Kept Found
       Alive Low High Live Excluded) as (After & Resident & Words).
-    rewrite End, Cut'. apply leaf. split.
+    rewrite End, Cut'. apply local_leaf. split.
     + now apply Site'.
     + constructor; try assumption.
       * exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip) More).
@@ -343,5 +344,6 @@ Proof.
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
 
+Definition store_run {result : FileCall.exit_contract} := @store_run_by (FileRun a hs) result.
 End File.
 End CallerMode.

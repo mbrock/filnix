@@ -9,7 +9,8 @@ From Backend Require Import Asm Plan Layout EmitInst Amd64Word Amd64Memory Amd64
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt
   Amd64AuditDecode Amd64AuditDecodeProof Amd64AuditEffect Amd64File Amd64NativeHeap Amd64Checks
   Amd64Guarded Amd64ProcedureFlow Amd64AuditGuardArrival Amd64Aux Amd64Shadow Amd64ShadowRead
-  Amd64Labels Located SelectRep SelectFile SelectGuard SelectRoutes SelectShadowLine Gimso SelectRouting.
+  Amd64Labels Located SelectRep SelectFile SelectGuard SelectRoutes SelectShadowLine Gimso.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -18,10 +19,10 @@ Local Open Scope Z_scope.
 Section Branch.
 Context {OutsideStep : OpenIR.effect}.
 Context {rt code} (a : addresses rt code) (c : function_call) (lo : layout) (l : lconfig)
-  (hs : nat -> nat -> havoc) (ge : genv) (cut : nat -> bool)
+  (ge : genv) (cut : nat -> bool)
   (rep : function_call -> lconfig -> nat -> machine -> Prop).
-Context {result : FileCall.exit_contract}.
-Let run := segment FileCall.owned result a hs ge lo cut rep c.
+Context {result : FileCall.exit_contract} (mode : routing a).
+Let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c.
 
 Lemma aux_segment pc s base :
   get_reg S64 RCX s = base -> 16 <= base < 2^48 -> accessible S64 (base-8) s = true ->
@@ -35,7 +36,8 @@ Proof.
   assert (Addr : forall u, get_reg S64 RCX u = base -> effective_address (mkAddress RCX (-8)) u = base-8).
   { intros u B. unfold effective_address. cbn [address_base address_displacement].
     rewrite B,wrap_small; [ring|change (0 <= base + -8 < 2^64); lia]. }
-  eapply (check_tree a c lo l hs ge cut rep s aux_of_lower pc s Here).
+  refine (check_tree_by a c lo l mode ge cut rep s aux_of_lower pc s _ Here _ _ _ _ _ _).
+  - intros x [<-|[<-|[<-|[]]]] u; apply ordinary_here; discriminate.
   - repeat constructor.
   - repeat apply Forall_cons; [intros rt' h u; reflexivity..|constructor].
   - unfold aux_of_lower. repeat apply Forall_cons; try apply Forall_nil.
@@ -69,12 +71,11 @@ Qed.
 
 (** A taken branch resumes just after the matching label. Falling
     through the same label takes one more step in the file. *)
-Lemma zero_branch_by (mode : routing a) pc s name dst :
-  let run := run_by mode FileCall.owned result ge lo cut rep c in
+Lemma zero_branch_by pc s name dst :
   nth_error code pc = Some (ins0 "jz" [sym name]) -> label_pc code name = Some dst ->
   (let j := if flags s ZF then dst else S pc in run (cut j) l j s) -> run false l pc s.
 Proof.
-  intros routed At Label Next. eapply routed_line; [exact At|apply ordinary_here; discriminate| |].
+  intros At Label Next. eapply routed_line; [exact At|apply ordinary_here; discriminate| |].
   - exists (Basic (Jump (Some CondE) name)). split; [reflexivity|].
     intros p n r Touch. rewrite file_attempted_basic in Touch. discriminate.
   - intro h. assert (Step : file_step a h pc (ins0 "jz" [sym name]) s =
@@ -85,16 +86,10 @@ Proof.
     unfold ins0 in Step. rewrite Step. exists l. split; [apply rt_refl|exact Next].
 Qed.
 
-Lemma zero_branch pc s name dst :
-  nth_error code pc = Some (ins0 "jz" [sym name]) -> label_pc code name = Some dst ->
-  (let j := if flags s ZF then dst else S pc in run (cut j) l j s) -> run false l pc s.
-Proof. exact (zero_branch_by (FileRun a hs) pc s name dst). Qed.
-
 (** Both the cursor and the ordinary load clear the tag and read the
     second word. The cursor uses the heap after the IR step because
     its helper has already advanced the argument list. *)
-Lemma read_box_by (mode : routing a) pc s r name tag lw next :
-  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
+Lemma read_box_by pc s r name tag lw next :
   ((r = RSI /\ name = "rsi") \/ (r = RCX /\ name = "rcx")) ->
   nth_error code pc = Some (ins "and" "q" [imm (-2);reg name]) ->
   nth_error code (S pc) = Some (ins "mov" "q" [mem 8 name;reg name]) ->
@@ -104,7 +99,7 @@ Lemma read_box_by (mode : routing a) pc s r name tag lw next :
   (forall t, bytes t = bytes s -> mapped t = mapped s -> (forall g, g <> r -> regs t g = regs s g) ->
     get_reg S64 r t = lw -> run (cut (S (S pc))) l (S (S pc)) t) -> run false l pc s.
 Proof.
-  intros routed Reg Mask Load Open Step Value Odd Entry Own Done. unfold entry_lower in Entry. rewrite Odd in Entry.
+  intros Reg Mask Load Open Step Value Odd Entry Own Done. unfold entry_lower in Entry. rewrite Odd in Entry.
   destruct Entry as (Range & Access & ->). eapply routed_line; [exact Mask|apply ordinary_here; discriminate| |].
   - exists (Basic (Ordinary (IBinary BAnd S64 (SImm (-2)) r))). split; [destruct Reg as [[-> ->]|[-> ->]]; reflexivity|].
     intros p n need Touch. rewrite file_attempted_basic in Touch. discriminate.
@@ -124,24 +119,22 @@ Proof.
         Some (Ordinary (ILoad S64 (mkAddress r 8) r))) by (destruct Reg as [[-> ->]|[-> ->]]; reflexivity).
       rewrite (audit_decode_sound rt h' _ _ u Decode). cbn [audit_step Amd64Step.step]. rewrite At.
       change (accessible S64 (tag-1+8) u = true) in Access. now rewrite Access. }
-    unfold ins in Move. apply as_tree. eapply SelectRun.local_step; [exact Load| |apply (ordinary_here mode); discriminate| | |].
+    unfold ins in Move. apply as_tree. eapply SelectRun.local_step; [exact Load| |apply ordinary_here; discriminate| | |].
     + destruct Step as [<-|Step]; [left|right; exists next; split; [exact Step|]];
         exists (Basic (Ordinary (ILoad S64 (mkAddress r 8) r)));
         (split; [destruct Reg as [[-> ->]|[-> ->]]; reflexivity|]); intros p n need Touch;
         rewrite file_attempted_basic in Touch; injection Touch as <- <- <-; rewrite At; left; now apply Own.
-    + intros tick j v _. rewrite Move. intros [= <- <-]. exists l. split; [apply rt_refl|].
-      apply as_tree. apply Done; try reflexivity.
+    + intros tick j v _. rewrite Move. intros [= <- <-]. exists l. split; [apply rt_refl|apply as_tree].
+      apply Done; try reflexivity.
       * intros g Ne. unfold t,u. now rewrite regs_set_reg_other,regs_set_flags,regs_set_reg_other.
       * unfold t. now rewrite get_set_reg_same,wrap_small by (try reflexivity; apply read_at_range).
     + intros tick why v _. rewrite Move. discriminate.
     + intros tick _. rewrite Move. eauto.
 Qed.
 
-Definition read_box := read_box_by (FileRun a hs).
-
 (** Both paths reach the address load with the lower in RSI.
     The direct path skips the box read because the entry is even. *)
-Lemma shadow_segment cx b index pc s base x lw :
+Lemma shadow_segment_by cx b index pc s base x lw :
   let aux := aux_address (bytes s) base in
   let slot := aux + (x-base) in
   let lines := pointer_load_effect cx b index AuxRead ++ pointer_load_effect cx b index LowerResolve in
@@ -174,16 +167,16 @@ Proof.
   destruct (placed_cons _ _ _ _ Clear) as [Zero Last].
   destruct (placed_cons _ _ _ _ Last) as [End _].
   eapply (aux_segment pc s base C Range Map Header Prefix); [apply Open; lia|apply Open; lia|].
-  intros t Keep D Z. rewrite Open by lia. eapply zero_branch; [exact Jump|exact (local_target _ _ _ Unique Empty)|].
+  intros t Keep D Z. rewrite Open by lia. eapply zero_branch_by; [exact Jump|exact (local_target _ _ _ Unique Empty)|].
   cbn zeta. rewrite Z. fold aux in Entry |- *. destruct (aux =? 0) eqn:Null.
-  - rewrite Open by lia. eapply line_rule; [exact Zero| |].
+  - rewrite Open by lia. eapply routed_line; [exact Zero|apply ordinary_here; discriminate| |].
     + exists (Basic (Ordinary (IBinary BXor S32 (SReg RSI) RSI))). split; [reflexivity|].
       intros p n r Touch. rewrite file_attempted_basic in Touch. discriminate.
     + intro h. set (y := get_reg S32 RSI t).
       set (v := set_flags h (binary_flags BXor S32 y y) (set_reg S32 RSI (Z.lxor y y) t)).
       exists l. split; [apply rt_refl|].
       match goal with |- context [cut ?j] => change (run (cut j) l j v) end.
-      rewrite Open by lia. eapply skip_label; [exact End|].
+      rewrite Open by lia. eapply routed_skip; [exact End|].
       match goal with |- context [cut ?j] => replace j with (pc+15)%nat by lia end.
       apply Done.
       * eapply shadow_trans; [exact Keep|]. split; [reflexivity|]. split; [reflexivity|].
@@ -191,26 +184,26 @@ Proof.
       * unfold v. rewrite Z.lxor_nilpotent,Entry. reflexivity.
   - apply Z.eqb_neq in Null. specialize (Box Null).
     destruct Entry as (Bound & Access & Lower). destruct Keep as (B & M & G).
-    rewrite Open by lia. eapply (offset_segment a c lo l hs ge cut rep _ t x base aux);
+    rewrite Open by lia. eapply (offset_segment_by a c lo l mode ge cut rep _ t x base aux);
       [unfold get_reg; rewrite G by discriminate; exact A|unfold get_reg; rewrite G by discriminate; exact C|
        exact D|exact Bound|unfold accessible; now rewrite M| |exact Offset|apply Open; lia|apply Open; lia|].
     + intros u Bytes Mapped. apply Array; congruence.
     + intros u Pres I. rewrite B in I. fold slot in I,Lower. set (tag := read_at S64 (bytes s) slot) in *.
-      rewrite Open by lia. eapply line_rule; [exact Test| |].
+      rewrite Open by lia. eapply routed_line; [exact Test|apply ordinary_here; discriminate| |].
       * exists (Basic (Ordinary (IBinary BTest S8 (SImm 1) RSI))). split; [reflexivity|].
         intros p n r Touch. rewrite file_attempted_basic in Touch. discriminate.
       * intro h. set (v := set_flags h (binary_flags BTest S8 (get_reg S8 RSI u) 1) u).
         exists l. split; [apply rt_refl|].
         match goal with |- context [cut ?j] => change (run (cut j) l j v) end.
-        rewrite Open by lia. eapply zero_branch; [exact Have|exact (local_target _ _ _ Unique End)|].
+        rewrite Open by lia. eapply zero_branch_by; [exact Have|exact (local_target _ _ _ Unique End)|].
         assert (Flag : flags v ZF = (tag mod 2 =? 0)) by exact (test_tag u tag I).
         assert (Stable : shadow_keeps s v) by (eapply shadow_trans; [exact (conj B (conj M G))|exact Pres]).
         cbn zeta. rewrite Flag. destruct (tag mod 2 =? 0) eqn:Odd.
-        2: { rewrite Open by lia. refine (read_box _ v RSI "rsi" tag lw l (or_introl (conj eq_refl eq_refl))
+        2: { rewrite Open by lia. refine (read_box_by _ v RSI "rsi" tag lw l (or_introl (conj eq_refl eq_refl))
                Mask Load ltac:(apply Open; lia) (or_introl eq_refl) I Odd _ _ _).
              - unfold entry_lower,accessible. rewrite (proj1 Stable),(proj1 (proj2 Stable)). exact Lower.
              - intros z ZB ZM. apply (Box Odd); [now rewrite ZB,(proj1 Stable)|now rewrite ZM,(proj1 (proj2 Stable))].
-             - intros z ZB ZM ZG Value. rewrite Open by lia. eapply line_rule; [exact JumpEnd| |].
+             - intros z ZB ZM ZG Value. rewrite Open by lia. eapply routed_line; [exact JumpEnd|apply ordinary_here; discriminate| |].
                + match type of JumpEnd with context [sym ?name] => exists (Basic (Amd64AuditDecode.Jump None name)) end.
                  split; [reflexivity|]. intros p n r Touch. rewrite file_attempted_basic in Touch. discriminate.
                + intro h'. pose proof (local_target _ _ _ Unique End) as Target.

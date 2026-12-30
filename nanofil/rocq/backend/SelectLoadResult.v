@@ -10,6 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectRep SelectFile Gimso SelectFootprint SelectFragment SelectCompare SelectLet
   SelectAccessStep SelectLoadLine SelectDriver Amd64StaticUsesLines SelectMoves SelectSpill SelectScalar.
 From Backend Require Amd64IntegerPair.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -59,13 +60,13 @@ Proof.
   split; [now right|exact Data].
 Qed.
 
-Theorem payload_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st last locals cs b ins
+Theorem payload_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md {rt code} (a : addresses rt code) (mode : routing a) ge cut rep c entry f pl rc st last locals cs b ins
     locs rest j m fuel u v x cap n rights al q base off d t k z pc :
   let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b ins j m fuel in
   let op := Let d k (RawLoad t off) [Tmp q] in
   let before := cursor f last locals cs b (op :: locs ++ rest) j m fuel in
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   scalar_load t k = Some z -> integer_destination pm rc c entry m u d ->
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
@@ -88,7 +89,10 @@ Proof.
     Width eq_refl Grant Access Data) as (Range & line & Lines & Inst & Permit & Step). clear Access.
   unfold finish in *. rewrite Lines in Here,Open,Exit. destruct (placed_tail _ _ _ _ Here) as [At Tail].
   destruct line as [| |opname suffix args|]; try contradiction.
-  eapply line_rule; [exact At|exact Permit|]. intro h. rewrite Step.
+  eapply routed_line; [exact At| |exact Permit|].
+  { apply ordinary_here. unfold rraw_load in Lines. destruct t as [| | | |[]], k; try discriminate Width;
+      destruct (nm_find d (rc_reg rc)); injection Lines as <-; discriminate. }
+  intro h. rewrite Step.
   pose proof (Amd64IntegerPair.integer_access_ok _ _ _ _ rights _ _ Read Size
     ltac:(destruct rights; reflexivity) Pass) as Allowed.
   pose proof (scalar_result ge (frame_of lo (lc_frame before)) m q base off x cap t k z d ProofWord Exact Width Allowed) as Eval.
@@ -126,7 +130,7 @@ Proof.
     { unfold s. rewrite get_set_reg_same by easy. change (wrap (integer_size k) val = val) in Range.
       rewrite <- Range. rewrite wrap_wider by (destruct k; cbn; lia). reflexivity. }
     rewrite BP,Value in Store. destruct Store as (o & suf & ops & E & Safe & Run). injection E as <- <- <-.
-    destruct (placed_tail _ _ _ _ Tail) as [Save _]. eapply line_rule; [exact Save|exact Safe|]. intro h'. rewrite Run.
+    destruct (placed_tail _ _ _ _ Tail) as [Save _]. eapply routed_line; [exact Save|apply ordinary_here; discriminate|exact Safe|]. intro h'. rewrite Run.
     destruct (write_slot_result md c entry ge f pl rc last locals cs b locs rest j m fuel d k (RawLoad t off) [Tmp q] u s e val
       Skip Plan Ctx Kind Member Unique Home Access (ex_intro _ pl' (ex_intro _ rc' (conj P (conj C B))))
       Bytes Map Body Range Eval) as (next & Reach & [After State] & Result).

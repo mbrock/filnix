@@ -14,10 +14,11 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectWindows SelectAccessSetup SelectAccessRun SelectAccessPath SelectStoreLine SelectLiteral
   SelectStoreResult SelectLet SelectCompare SelectFootprint SelectInv SelectAccessStep
   Amd64NativeHeap SelectStoreRetained SelectAccessSource SelectHalf.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem store_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) os md x {rt} (a : addresses rt (output_lines os)) hs ge rep w c
+Theorem store_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) os md x {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge rep w c
     st locals cs b leading gap locs trailing rest j m fuel u p v off delta amount cap n al pc
     ptr q d width k z s links K ro arrays side prior :
   let f := fn x in let pl := lowered x in let rc := context x in let lo := layout_of md in
@@ -27,7 +28,7 @@ Theorem store_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_cont
   let ins := prefix_code p ptr delta gap (check :: locs ++ raw :: trailing ++ rest) in
   let first := cursor f st locals cs b (leading ++ ins) j m fuel in
   let l := cursor f st locals cs b ins j m fuel in
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   let tail := rraw_store rc width d in let lines := checked_lines rc p delta side n Write al tail in
   let lw := read_at S64 (bytes u) (get_reg S64 RBP u - off) in
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
@@ -62,7 +63,7 @@ Proof.
     side n Write al prior w c K ro arrays u lw Earlier (retained_heap _ _ _ _ _ _ _ _ H) Rooted
     Offset Gap Skip Fold Input Lower Fits (proj1 (proj1 N)) Q U Ghost Inventory) as [Half Path].
   pose proof (store_nonempty rc width z d Width) as Nonempty.
-  refine (checked_segment Failure os md x a hs ge lo rep w c s first l u K ro arrays p (SelectAccessStep.index_base delta v) off delta amount cap side n Write al pc tail
+  refine (checked_segment_by Failure os md x a mode ge lo rep w c s first l u K ro arrays p (SelectAccessStep.index_base delta v) off delta amount cap side n Write al pc tail
     Built Labels X Frame Kind Ready
     H Rooted Link Move Slot Access Start Half N Here Inside _ _).
   - intros why Fail. exact (Path _ Fail).
@@ -73,7 +74,7 @@ Proof.
     rewrite <- Addr in Value,Pass.
     pose proof (retained_heap _ _ _ _ _ _ _ _ H) as Heap.
     pose proof (written_live K m ro arrays u lw cap (get_reg S64 RAX t) z Heap Rooted) as Range.
-    refine (store_payload md a hs ge cut rep c f rc st last locals cs b ins trailing rest j m fuel u t
+    refine (store_payload_by md a mode ge cut rep c f rc st last locals cs b ins trailing rest j m fuel u t
       K ro arrays lw cap p v n al q _ 0 d width k z i s links Width Class Operand Chain Body Frame Area
       Bytes Map (Keep pm s last) Heap Rooted Use Input Size Pass Trail Reach Only Value _ (Typed _ (local_run _ _ _ _ _ Reach)) Placed Nonempty _ _ _).
     + unfold raw_address. rewrite Z.add_0_r. apply Z.mod_small, get_reg_range.

@@ -10,17 +10,19 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectRep SelectFile Gimso SelectFootprint SelectFragment SelectCompare SelectLet SelectReturn
   SelectAccessStep SelectStoreLine SelectDriver Amd64StaticUsesLines SelectSpill SelectLiteral SelectScalar
   SelectCasTrace SelectCasFrame SelectCasValue SelectMoves EmitInst.
+From Backend Require Import SelectRouting.
+From Backend Require SelectInv SelectAccessSetup.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem cas_payload {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md {rt code} (a : addresses rt code) hs ge cut rep c f rc st last locals cs b ins
+Theorem cas_payload_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md {rt code} (a : addresses rt code) (mode : routing a) ge cut rep c f rc st last locals cs b ins
     locs rest j m fuel u v K ro arrays lw cap p raw q d half kind e n z pc s links :
   let lo := layout_of md in let pm := lo_place lo f in let k := int_class half in
   let l := cursor f st locals cs b ins j m fuel in
   let op := Let d k (RawCas kind 0) [Tmp q;e;n] in
   let before := cursor f last locals cs b (op :: locs ++ rest) j m fuel in
   let x := get_reg S64 RAX v in let size := operand_size z in
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   let lines := rraw_cas rc kind k d e n in let endpc := (pc + length lines)%nat in
   integer_cas kind k = Some z -> integer_destination pm rc c s m u d -> temp_is_w rc d = half ->
   In (d,k) (pm_temps pm) -> (forall t, In (d,t) (pm_temps pm) -> t = k) ->
@@ -67,8 +69,16 @@ Proof.
     by (eapply rt_trans; [exact Path|exact Done]).
   set (post := fun (dst : option target) next t => dst = None /\ run (cut endpc) next endpc t).
   assert (Start : match lines with [] => cut pc | _ => false end = false) by (destruct lines; congruence).
-  rewrite <- Start. refine (placed_continuation FileCall.owned result a hs c ge lo cut rep post endpc l
-    _ _ pc l v (rt_refl _ _ _) Here eq_refl Inside _).
+  assert (Local : stays_on mode lines).
+  { intros line0 InOp t0. unfold lines,rraw_cas,k in InOp. destruct half,kind as [| |[]]; try discriminate Size;
+      cbn [int_class cas_operand] in InOp; repeat rewrite in_app_iff in InOp;
+      repeat match type of InOp with or _ _ => destruct InOp as [InOp|InOp] end;
+      try solve [eapply SelectAccessSetup.value_load_stays; exact InOp];
+      unfold rstore_key,slot_store,with_slot in InOp;
+      repeat match type of InOp with context [match ?x with _ => _ end] => destruct x end;
+      try contradiction; destruct InOp as [<-|[]]; apply ordinary_here; discriminate. }
+  rewrite <- Start. refine (SelectInv.placed_local mode c ge lo cut rep post endpc l
+    _ _ pc l v Local (rt_refl _ _ _) Here eq_refl Inside _).
   - intros dst next t i _ [-> Continue] Target. cbn [destination] in Target. now subst i.
   - refine (trace_fragment a c lo l ge pc _ v _ post Nonempty Trace _).
     intros t (mid & Result & Mapping & Data & Same).

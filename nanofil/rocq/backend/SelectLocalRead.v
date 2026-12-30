@@ -12,13 +12,14 @@ From Backend Require Import Asm Plan Layout Regs Fuse EmitInst Amd64Word Amd64Me
   SelectLoadForm SelectLoad SelectLet SelectFootprint SelectPointerLive SelectPointerFrame SelectPointerResult
   SelectLiveness SelectTyped SelectRetained SelectReturn SelectTerms.
 From Backend Require LocatedCuts SelectRuntime SelectForwardKeep SelectPair SelectAllocForm SelectLocalKeep.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope Z_scope.
 
 Section CallerMode.
 Context {allow_locals : bool}.
 
-Lemma read_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) hs ge c s x st last locals cs b lead gap
+Lemma read_local_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge c s x st last locals cs b lead gap
     locs rest j m fuel u v q id size base obj root off d pc :
   let f := fn x in let rc := context x in let pl := lowered x in
   let lo := layout_of md in let pm := lo_place lo f in
@@ -42,11 +43,11 @@ Lemma read_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
   In (id,size) (local_objects f) -> lookup id locals = Some (Some base) -> layout_ok f pl rc id size = true ->
   storage rc id = Some (obj,root) -> rc_framed rc = true -> local_pass off size 8 8 = true -> local_parameters off 8 8 ->
   fuel < 0 -> active_frame w md os a c s l u ->
-  (exists start, inv w md os a ge allow_locals c l start u) -> placed_at (output_lines os) pc lines ->
+  (exists start, inv_by w md os a ge allow_locals mode c l start u) -> placed_at (output_lines os) pc lines ->
   (forall i, (pc < i < finish)%nat -> cuts os md i = false) -> ordinary_cut os md finish ->
   (forall out, exists y, site os md y (cursor f out locals cs b rest j m fuel) finish) ->
-  segment FileCall.owned result a hs ge lo (cuts os md)
-    (rep os md (inv w md os a ge allow_locals)) c false l pc v.
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+    (rep os md (inv_by w md os a ge allow_locals mode)) c false l pc v.
 Proof.
   intros f rc pl lo pm raw check ins l before p h reads lines finish Plan Ctx Origins At Pm Home Image Same PAddr HAddr Access Aux Own Priv Data Pass
     Lead Gap Skip Run Ghost Word Exact Q Start End Member Lookup Layout Storage Framed Test Params Neg Active
@@ -93,11 +94,11 @@ Proof.
   destruct (Amd64NativeReuseSetup.placed_split _ _ reads (rflight_store rc d) Here) as [ReadAt WriteAt].
   assert (Trace : trace a c lo l reads v (eq (set_reg S64 RAX (read_at S64 (bytes v) p) (set_reg S64 RCX (read_at S64 (bytes v) h) v)))).
   { apply read_pair; try assumption; unfold accessible; now rewrite (proj1 (proj2 Same)). }
-  refine (SelectPair.finish_trace a hs ge lo _ _ c l pc v reads _ ltac:(discriminate) Trace ReadAt _ _).
+  refine (SelectPair.finish_trace_by a mode ge lo _ _ c l pc v reads _ ltac:(intros op [<-|[<-|[]]] t; apply ordinary_here; discriminate) ltac:(discriminate) Trace ReadAt _ _).
   - intros i Range. change (pc < i <= pc+2)%nat in Range. apply Inside. lia.
   - intros t <- _. exists l. split; [apply rt_refl|].
     set (t := set_reg S64 RAX _ _).
-    refine (pointer_result_segment md a hs ge _ _ c s f pl rc st last locals cs b ins locs rest j m fuel u t (Values.addr base+off) 0 (Values.addr base+off) (Obj base) q d dest _
+    refine (pointer_result_segment_by md a mode ge _ _ c s f pl rc st last locals cs b ins locs rest j m fuel u t (Values.addr base+off) 0 (Values.addr base+off) (Obj base) q d dest _
       [AuxRead;AddressRead] (or_intror eq_refl) Plan Ctx Out Wide Dest DI _ Sep LD (bounds_at _ _ _ _ _ _ _ _ Active) Good (here _ _ _ _ _ _ _ _ Active)
       (proj1 (proj2 Same)) (proj1 Same) _ _ Exact Pass Skip Run Ghost Word WriteAt _ _).
     + intros k J. change (In (d,k) (pm_temps pm)) in J. rewrite Inventory in DI,J.
@@ -115,7 +116,7 @@ Proof.
       destruct (pair_frame w md os a c s f st st out locals cs b ins rest j m fuel u v' K K ro arrays dest _ _ _ _ Valid At Origins Scanned Ready Active Plan Ctx Current Wait Free State M Local
         (fun _ H => H) (fun _ _ _ _ H => H) Heap Root Update (or_intror (conj (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ u _ _ Active Live ltac:(discriminate) Plan Ctx ltac:(intros ? ? ? ?; reflexivity)) Words)) Prior)
         as [Frame New].
-      rewrite Boundary. apply leaf. split; [apply Site|]. constructor; try assumption.
+      rewrite Boundary. apply local_leaf. split; [apply Site|]. constructor; try assumption.
       * destruct Path as (ticks & init & first & Negative & BeginPath & Reach). exists ticks,init,first.
         split; [exact Negative|]. split; [exact BeginPath|eapply SelectLiveness.append_core; [exact Reach|exact (local_run _ _ _ _ _ More)]].
       * exact (replay_local _ _ _ _ _ _ _ Program Ready Replay More).

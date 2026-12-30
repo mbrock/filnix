@@ -12,13 +12,15 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectLocalPairStore SelectLocalForm SelectLocalPairSource SelectLocalShadow.
 From Backend Require Amd64IntegerPair SelectALU SelectLocalApart SelectRuntime SelectForwardKeep SelectAuxPrivate.
 From Backend Require SelectReserved.
+From Backend Require Import SelectRouting.
+From Backend Require SelectAccessSetup.
 Import ListNotations.
 Local Open Scope Z_scope.
 
 Section CallerMode.
 Context {allow_locals : bool}.
 
-Lemma write_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) hs ge c s x st last locals cs b ins
+Lemma write_local_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge c s x st last locals cs b ins
     locs rest j m fuel u v q id size base obj root off src pc :
   let f := fn x in let rc := context x in let pl := lowered x in
   let lo := layout_of md in let pm := lo_place lo f in
@@ -39,11 +41,11 @@ Lemma write_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect
   In (id,size) (local_objects f) -> lookup id locals = Some (Some base) -> layout_ok f pl rc id size = true ->
   storage rc id = Some (obj,root) -> installed (SelectRuntime.local_space w) rc s u m id size base ->
   0 <= off -> off+8 <= size -> off mod 8 = 0 -> fuel < 0 -> active_frame w md os a c s l u ->
-  (exists start, inv w md os a ge allow_locals c l start u) -> lines <> [] -> placed_at (output_lines os) pc lines ->
+  (exists start, inv_by w md os a ge allow_locals mode c l start u) -> lines <> [] -> placed_at (output_lines os) pc lines ->
   (forall i, (pc < i < finish)%nat -> cuts os md i = false) -> ordinary_cut os md finish ->
   (forall mem, exists y, site os md y (cursor f last locals cs b rest j mem fuel) finish) ->
-  segment FileCall.owned result a hs ge lo (cuts os md)
-    (rep os md (inv w md os a ge allow_locals)) c false l pc v.
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+    (rep os md (inv_by w md os a ge allow_locals mode)) c false l pc v.
 Proof.
   intros f rc pl lo pm l raw before p h lines finish Plan Ctx Origins At Pm Home Body Same Shadow PAddr HAddr Access Aux Own Priv Pass
     Skip Run Ghost Typed Word Exact Start End Member Lookup Layout Storage Installed Low High Align Neg Active
@@ -74,10 +76,17 @@ Proof.
       fold pm. change (value_x ge (view pm last) P src = Some (WPtr (mkPtr value tag))) in Eval.
       rewrite Eval,Word. cbn [word_at_class ptr_addr ptr_cap]. now rewrite Exact,Pass.
     - apply writes_same. }
-  set (exit := fun (dst : option target) l' t => dst = None /\ l' = next /\ inv w md os a ge allow_locals c next finish t).
+  set (exit := fun (dst : option target) l' t => dst = None /\ l' = next /\ inv_by w md os a ge allow_locals mode c next finish t).
   assert (Stop : match lines with [] => cuts os md pc | _ => false end = false) by (destruct lines; congruence).
-  rewrite <- Stop. refine (placed_segment FileCall.owned result a hs c ge lo
-    (cuts os md) (rep os md (inv w md os a ge allow_locals)) exit finish l _ _ _ l v (rt_refl _ _ _) Here eq_refl Inside _).
+  assert (Local : stays_on mode lines).
+  { intros op Seen t. unfold lines in Seen. cbn [flat_map local_store_eff_lines] in Seen.
+    repeat rewrite in_app_iff in Seen. destruct Seen as [[A|[<-|[]]]|[[B|[<-|[]]]|[]]].
+    - exact (SelectAccessSetup.lower_stays a mode _ _ _ _ A t).
+    - apply ordinary_here. discriminate.
+    - exact (SelectAccessSetup.word_load_stays a mode _ _ _ _ B t).
+    - apply ordinary_here. discriminate. }
+  rewrite <- Stop. refine (segment_local mode c ge lo
+    (cuts os md) (rep os md (inv_by w md os a ge allow_locals mode)) exit finish l _ _ _ l v Local (rt_refl _ _ _) Here eq_refl Inside _).
   { intros dst l' t i _ [-> [-> Result]] Target. cbn [destination] in Target. subst i. split; [exact Boundary|]. split; [apply Site|exact Result]. }
   refine (trace_fragment a c lo l ge pc _ v _ exit Nonempty Trace _).
   intros t <-. exists next. split; [exact (local_run _ _ _ _ _ Full)|]. split; [reflexivity|]. split; [reflexivity|].

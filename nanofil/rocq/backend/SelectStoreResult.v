@@ -11,17 +11,29 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectRep SelectFile Gimso SelectFootprint SelectFragment SelectCompare SelectLet SelectReturn
   SelectAccessStep SelectStoreLine SelectStoreFrame SelectDriver Amd64StaticUsesLines SelectSpill SelectLiteral SelectScalar.
 From Backend Require Amd64IntegerPair.
+From Backend Require Import SelectRouting.
+From Backend Require SelectInv SelectAccessSetup.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem store_payload {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md {rt code} (a : addresses rt code) hs ge cut rep c f rc st last locals cs b ins
+Lemma store_stays {rt code} {a : addresses rt code} (mode : routing a) rc w d z :
+  scalar_store_size w = Some z -> stays_on mode (rraw_store rc w d).
+Proof.
+  intros Width line0 InOp t0. destruct d, w; try discriminate Width; cbn [rraw_store EmitInst.width_value_class EmitOps.width_suffix] in InOp;
+      repeat match type of InOp with context [match ?x with _ => _ end] => destruct x end;
+      try apply in_app_or in InOp as [Load|InOp];
+      try solve [eapply SelectAccessSetup.value_load_stays; exact Load];
+      destruct InOp as [<-|[]]; apply ordinary_here; discriminate.
+Qed.
+
+Theorem store_payload_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md {rt code} (a : addresses rt code) (mode : routing a) ge cut rep c f rc st last locals cs b ins
     locs rest j m fuel u v K ro arrays lw cap p raw n al q base off d w k z pc s links :
   let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b ins j m fuel in
   let op := RawStore w off d (Tmp q) in
   let before := cursor f last locals cs b (op :: locs ++ rest) j m fuel in
   let x := get_reg S64 RAX v in
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   let endpc := (pc + length (rraw_store rc w d))%nat in
   scalar_store_size w = Some z -> Semantics.width_value_class w = Some k -> store_operand pm rc c s u k d ->
   chain md (call_machine c) cs s u links -> body pm rc s st u -> SelectPanic.link_ok rc = true -> exit_area rc s u ->
@@ -59,8 +71,9 @@ Proof.
   set (post := fun (dst : option target) next t => dst = None /\ run (cut endpc) next endpc t).
   assert (Start : match rraw_store rc w d with [] => cut pc | _ => false end = false)
     by (destruct (rraw_store rc w d); congruence).
-  rewrite <- Start. refine (placed_continuation FileCall.owned result a hs c ge lo cut rep post endpc l
-    _ _ pc l v (rt_refl _ _ _) Here eq_refl Inside _).
+  pose proof (store_stays mode rc w d z Width) as Local.
+  rewrite <- Start. refine (SelectInv.placed_local mode c ge lo cut rep post endpc l
+    _ _ pc l v Local (rt_refl _ _ _) Here eq_refl Inside _).
   - intros dst next t i _ [-> Continue] Target. cbn [destination] in Target. now subst i.
   - refine (trace_fragment a c lo l ge pc _ v _ post Nonempty Trace _).
     intros t (mid & data & Same & -> & Bits).

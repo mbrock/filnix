@@ -11,13 +11,15 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectLocalState SelectLocalPrivate SelectLocalRoots SelectLocalWrite SelectRetained.
 From Backend Require Amd64IntegerPair SelectALU SelectLocalApart SelectRuntime SelectForwardKeep SelectAuxPrivate.
 From Backend Require SelectReserved.
+From Backend Require Import SelectRouting.
+From Backend Require SelectStoreResult.
 Import ListNotations.
 Local Open Scope Z_scope.
 
 Section CallerMode.
 Context {allow_locals : bool}.
 
-Lemma store_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) hs ge c s f pl rc st last locals cs b ins
+Lemma store_local_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge c s f pl rc st last locals cs b ins
     locs rest j m fuel u v q id size base obj root off d width k z pc n al :
   let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b ins j m fuel in
@@ -36,11 +38,11 @@ Lemma store_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect
   In (id,size) (local_objects f) -> lookup id locals = Some (Some base) -> layout_ok f pl rc id size = true ->
   storage rc id = Some (obj,root) -> installed (SelectRuntime.local_space w) rc s u m id size base ->
   0 <= off -> off+n <= size -> fuel < 0 -> active_frame w md os a c s l u ->
-  (exists start, inv w md os a ge allow_locals c l start u) -> placed_at (output_lines os) pc lines ->
+  (exists start, inv_by w md os a ge allow_locals mode c l start u) -> placed_at (output_lines os) pc lines ->
   (forall i, (pc < i < finish)%nat -> cuts os md i = false) -> ordinary_cut os md finish ->
   (forall mem, exists y, site os md y (cursor f last locals cs b rest j mem fuel) finish) ->
-  segment FileCall.owned result a hs ge lo (cuts os md)
-    (rep os md (inv w md os a ge allow_locals)) c false l pc v.
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+    (rep os md (inv_by w md os a ge allow_locals mode)) c false l pc v.
 Proof.
   intros lo pm l before p lines finish Plan Ctx Origins MemberF Pm Width Class Operand Body Same Address Access Grant Size Pass
     Skip Path Ghost Typed ProofWord Exact Start End Member Lookup Layout Storage Installed Low High Neg Active
@@ -55,11 +57,12 @@ Proof.
     Skip Width Class Eval ProofWord Exact Allowed) as Done.
   set (next := cursor f last locals cs b rest j (store_bytes m (Values.addr base+off) (operand_size z) val) fuel).
   assert (Full : local_path ge lo [] l next) by (eapply rt_trans; [exact Path|exact Done]).
-  set (exit := fun (dst : option target) l' t => dst = None /\ l' = next /\ inv w md os a ge allow_locals c next finish t).
+  set (exit := fun (dst : option target) l' t => dst = None /\ l' = next /\ inv_by w md os a ge allow_locals mode c next finish t).
   pose proof (store_nonempty rc width z d Width) as Nonempty.
   assert (Stop : match lines with [] => cuts os md pc | _ => false end = false) by (unfold lines; destruct (rraw_store _ _ _); congruence).
-  rewrite <- Stop. refine (placed_segment FileCall.owned result a hs c ge lo
-    (cuts os md) (rep os md (inv w md os a ge allow_locals)) exit finish l _ _ _ l v (rt_refl _ _ _) Here eq_refl Inside _).
+  pose proof (SelectStoreResult.store_stays mode rc width d z Width) as Local.
+  rewrite <- Stop. refine (segment_local mode c ge lo
+    (cuts os md) (rep os md (inv_by w md os a ge allow_locals mode)) exit finish l _ _ _ l v Local (rt_refl _ _ _) Here eq_refl Inside _).
   { intros dst l' t i _ [-> [-> Result]] Target. cbn [destination] in Target. subst i. split; [exact Boundary|]. split; [apply Site|exact Result]. }
   refine (trace_fragment a c lo l ge pc _ v _ exit Nonempty Trace _).
   intros t (mid & data & [B [M Reg]] & -> & Bits). exists next. split; [exact (local_run _ _ _ _ _ Full)|].

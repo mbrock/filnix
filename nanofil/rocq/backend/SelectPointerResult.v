@@ -9,17 +9,18 @@ From Backend Require Import Asm Plan Layout EmitInst Regs Fuse Amd64Word Amd64Me
   Amd64File Amd64Checks Amd64AllocatedHome Located LocatedAllocation SelectRep SelectFile
   SelectFragment SelectMoves SelectLet SelectCompare SelectPointerWrite Amd64StaticUsesLines
   SelectAccessStep SelectDriver SelectWindows Gimso SelectPointerDemand.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Theorem pointer_result_segment {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st last
+Theorem pointer_result_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md {rt code} (a : addresses rt code) (mode : routing a) ge cut rep c entry f pl rc st last
     locals cs b ins locs rest j m fuel u t base delta x cap q d off pc es :
   let lo := layout_of md in let pm := lo_place lo f in
   let l := cursor f st locals cs b ins j m fuel in
   let op := Let d P (RawLoadPointer delta es) [Tmp q] in
   let before := cursor f last locals cs b (op :: locs ++ rest) j m fuel in
   let lw := get_reg S64 RCX t in let addr := get_reg S64 RAX t in
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   (es = load_effects \/ es = local_load_effects) ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   output_home pm rc entry u d -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some off ->
@@ -56,7 +57,7 @@ Proof.
     - exact Address.
     - now rewrite <- Lower in Root.
     - fold lo pm. unfold read_temp. rewrite Lower,Cell,Root,Word,Value by assumption. reflexivity. }
-  refine (save_pair a hs ge lo cut rep c l pc t pm rc entry last mid out d off _ Member Lower Out Wide Slot Bounds Still Current
+  refine (save_pair_by a mode ge lo cut rep c l pc t pm rc entry last mid out d off _ Member Lower Out Wide Slot Bounds Still Current
     Address Word Root Cell Here Open _).
   intros v Final M Local (Written & Cap & Away & Same) Words. exists next. split; [exact (local_run _ _ _ _ _ Reach)|].
   apply Exit; [exact Reach|exists pl,rc; auto|congruence| | |].
