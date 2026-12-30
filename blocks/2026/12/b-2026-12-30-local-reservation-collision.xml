@@ -1,0 +1,7 @@
+<block id="b-2026-12-30-local-reservation-collision" kind="finding" actor="T-01a2bf78-1625-74c9-9b34-a5f5869aa811" created="2026-12-30T23:31:23Z">
+  <title>Two IR memories can explain the same call but disagree about space for locals</title>
+  <about path="nanofil/rocq/backend/LocalObstruction.v" symbol="impossible"/>
+  <tag name="formal"/>
+  <p>Where can a function put its first local variable? The machine stack alone cannot answer that question. Suppose the caller passes no arguments, saves no pointers and starts with an empty list of objects. The IR can add a zero-byte object at the first reserved address without changing the machine state. The callee can no longer use that address.</p>
+  <p>Both memories fit the same call log, so we cannot demand that both leave the address free. The checker still rejects functions that need space for local objects.</p>
+</block>
