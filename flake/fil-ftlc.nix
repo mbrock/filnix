@@ -61,6 +61,19 @@ mkPkgsFilc {
           build/ftlc --pizlo-stack consumer.c -L. -lanswer -o consumer
           ./consumer
 
+          # gnulib's wchar.h probe rewrites the included file between units.
+          echo '#include "generated.c"' > first.c
+          cp first.c second.c
+          echo 'int zero(void); int main(void) { return zero(); }' > generated.c
+          build/ftlc -c first.c
+          echo 'int zero(void) { return 0; }' > generated.c
+          build/ftlc -c second.c
+          build/ftlc --pizlo-stack first.o second.o -o rewritten
+          ./rewritten
+          rm generated.c
+          build/ftlc --pizlo-stack second.o first.o -o removed
+          ./removed
+
           # Only the initializer references the archive member. Its
           # constructor must run even if nobody calls the callback.
           cat > cb_member.c <<'EOF'
