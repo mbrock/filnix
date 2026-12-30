@@ -9,6 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64StaticUsesLines Amd64File Amd64AuditCompiler Located LocatedAllocation Gimso SelectRep
   SelectStack SelectCall SelectReturn SelectDriver SelectInv SelectFile SelectFragment SelectMoves
   SelectAdapterStep SelectAdapterExit SelectAdapterFinish SelectThunkBack SelectThunkBind SelectThunkFinish.
+From Backend Require SelectReleaseLocals.
 From Backend Require SelectResult SelectRetained SelectRuntime LocatedReplay.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -24,12 +25,13 @@ Let cut := cuts os md.
 Let run skip := segment FileCall.owned result a hs ge lo cut
   (rep os md (inv_at w md os a ge skip)).
 
-Theorem nested_adapter (LocalExit : SelectCall.local_exit result) c s pc u f st b j prefix lf pd cs m fuel rc links q K ro arrays :
-  let l := mkLConfig (mkLFrame f st [] None (Exec b prefix j)) ((lf,pd)::cs) m fuel in
-  let ret := mkLConfig (mkLFrame f st [] None (Exec b [] j)) ((lf,pd)::cs) m fuel in
+Theorem nested_adapter (LocalExit : SelectCall.local_exit result) c s pc u f st locals after b j prefix lf pd cs m fuel rc links q K ro arrays :
+  let l := mkLConfig (mkLFrame f st locals None (Exec b prefix j)) ((lf,pd)::cs) m fuel in
+  let ret := mkLConfig (mkLFrame f st locals None (Exec b [] j)) ((lf,pd)::cs) m fuel in
   let lines := rejump_lines rc b None (EJumpPlain q) in
   unique_labels code = true -> program_ok md ge -> local_path ge lo [] l ret ->
-  SelectRuntime.preserves w (call_memory c) m ->
+  invalidate_locals locals m = Some after -> SelectReleaseLocals.released_locals K m after -> SelectRuntime.represents_memory w u after ->
+  SelectRuntime.preserves w (call_memory c) after ->
   SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
   (exists entry, label_pc code (call_label c) = Some entry) -> reached md ge c l ->
   LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
@@ -38,7 +40,7 @@ Theorem nested_adapter (LocalExit : SelectCall.local_exit result) c s pc u f st 
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
   chain md (call_machine c) ((lf,pd)::cs) s u links -> callers_linked w (call_machine c) s u ->
   SelectRuntime.word_at u (tls s) = limit s -> fuel < 0 -> frame rc s u -> exit_area rc s u ->
-  adapter_case w md os a c s f lf pd cs (fun parent => returns_to w md os a c parent (lf_fn lf) cs) \/
+  (locals = [] /\ adapter_case w md os a c s f lf pd cs (fun parent => returns_to w md os a c parent (lf_fn lf) cs)) \/
   thunk_case w md os a c s f lf pd cs (fun parent => returns_to w md os a c parent (lf_fn lf) cs) ->
   ((q = PReturnVoid Registers /\ j = JRetVoid /\ fn_ret f = RVoid) \/
    (exists src x lw cap, q = PReturnValue (RClass P) src Registers /\ j = JRet src /\ fn_ret f = RClass P /\
@@ -50,7 +52,7 @@ Theorem nested_adapter (LocalExit : SelectCall.local_exit result) c s pc u f st 
   lines <> [] -> placed_at code pc lines -> (forall i, (pc < i < pc + List.length lines)%nat -> cut i = false) ->
   run [] c false l pc u \/ exists n, run [n] c false l pc u.
 Proof.
-  intros l ret lines Unique Program Local Bank Ready Outside Origin Path Replay Map Roots Waiting Origins Slots Free Chain Child Limit Negative Frame Area
+  intros l ret lines Unique Program Local Pop Gone History Bank Ready Outside Origin Path Replay Map Roots Waiting Origins Slots Free Chain Child Limit Negative Frame Area
     Cases Input Nonempty Here Interior.
   pose proof (local_run _ _ _ _ _ Local) as Skip.
   assert (Reach : reached md ge c ret).
@@ -69,7 +71,7 @@ Proof.
     (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
     run skip c (cut resume) ret resume v).
   { destruct Cases as [Adapter|Thunk].
-    - destruct Adapter as (inner & caller & d & resume & parent & before & ls & Eq & Borrow & Apart & Pending & (pl & Plan & Ctx) & Home & Window & Link &
+    - destruct Adapter as [NoLocals Adapter]. subst locals. change (Some m = Some after) in Pop. injection Pop as <-. destruct Adapter as (inner & caller & d & resume & parent & before & ls & Eq & Borrow & Apart & Pending & (pl & Plan & Ctx) & Home & Window & Link &
         Framed & NZ & Back & Normal & Empty & Objects & Point & Old). subst pd.
       pose proof Window as Wnd. unfold adapter_window in Wnd. destruct (Abi.generic_result _) as [need cells] in Wnd.
       destruct Wnd as (_ & _ & res & done & retok & exc & finish & last & _ & _ & _ & Bound & Address & _).
@@ -79,7 +81,7 @@ Proof.
       Objects Home Window Link Framed NZ Back (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old m fuel) Low).
       destruct Roots; constructor; assumption.
     - destruct Thunk as (inner & caller & d & last & parent & before & ls & entry & mid & outgoing & alloc & drop & Eq & Borrow & Apart & Pending & TypeF & _ & Saved & Link & Window & Framed & NZ & Back & Normal & Empty & Old).
-      subst pd. specialize (Saved m fuel). pose proof Saved as (_ & _ & _ & _ & Point & Last & PC & _).
+      subst pd. specialize (Saved after fuel). pose proof Saved as (_ & _ & _ & _ & Point & Last & PC & _).
       pose proof Window as (res & srcs & done & out & retok & exc & resume & retpc & exit & _ & _ & _ & _ & Bound & Address & _).
       exists inner,resume,(pending_names d). refine (conj Eq (conj Borrow (conj Bound (conj Address (conj _ _))))).
       + destruct d; [now left|right; eexists; reflexivity].
@@ -90,9 +92,9 @@ Proof.
         assert (Size : forall sh, wrap S64 (result_half sh (clear_half (fn_ret f) sh) v) = result_half sh (clear_half (fn_ret f) sh) v).
         { intro sh. unfold result_half. destruct (clear_half (fn_ret f) sh); [reflexivity|apply wrap_small,get_reg_range]. }
         destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & Thread).
-        refine (finish_thunk w md os a ge hs c s parent before u entry mid caller lf cs m fuel f st b j d outgoing alloc drop links ls K ro arrays last y x cap lw
-          Bank Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Slots Free Chain Child Limit Apart Low Saved Link Framed NZ Back
-          (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old m fuel) TypeF Value Root _ (eq_trans Pages Same) _ FrameBP Stack Registers Zero _ _).
+        refine (finish_thunk w md os a ge hs c s parent before u entry mid caller lf cs m after locals fuel f st b j d outgoing alloc drop links ls K ro arrays last y x cap lw
+          Pop Gone History Bank Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Slots Free Chain Child Limit Apart Low Saved Link Framed NZ Back
+          (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old after fuel) TypeF Value Root _ (eq_trans Pages Same) _ FrameBP Stack Registers Zero _ _).
         * destruct Roots; constructor; assumption.
         * intros p Away N. rewrite Agree by exact N. now apply Bytes.
         * rewrite <- Top. apply read_at_agree. intros i I. cbn in I. apply Agree. unfold cc,cc_at. lia.
@@ -110,7 +112,7 @@ Proof.
     - refine (SelectResult.numeric_pair a inner ge lo pc resume rc b src u x lw l ret _ Skip Frame Area Pair Bound Address _).
       intros v Same Bytes Clear D C SP BP Top Regs. exists ret. split; [apply rt_refl|]. split; [reflexivity|].
       refine (Done v (wrap S64 x) cap lw _ Root Bytes Same Clear _ _ SP BP Top Regs); unfold body_value; rewrite TypeF; eassumption.
-    - refine (return_scalar a inner ge lo pc resume f st [] b src l lf _ cs m fuel rc u x half _ Skip Frame Area Word Bound Address _).
+    - refine (return_scalar a inner ge lo pc resume f st locals b src l lf _ cs m fuel rc u x half _ Skip Frame Area Word Bound Address _).
       intros v (Bytes & Same & Clear & Value & SP & BP & Top & Regs). exists ret. split; [apply rt_refl|]. split; [reflexivity|].
       refine (Done v (get_reg S64 RDX v) CNone 0 _ Null Bytes Same Clear _ _ SP BP Top Regs);
         unfold body_value; rewrite TypeF; destruct half; auto. }

@@ -84,7 +84,7 @@ Proof.
     assert (Words : frame_words rc s v t).
     { intros d D. apply read_at_agree. intros i I. cbn in I. pose proof (exit_apart _ _ _ Area).
       pose proof (proj1 (proj2 Frame)). unfold at_slot in *. apply Stack; lia. }
-    destruct (keep_private a w md c s l ro J v t Active (Trace Alive Private) Alive Point
+    destruct (keep_private a w md c s l ro J v t Active (here _ _ _ _ _ _ _ _ Current) (Trace Alive Private) Alive Point
       (proj1 (proj2 (proj2 (proj2 (proj2 Storage))))) ltac:(intros pl r g P C; change (Abi.lower_function (Abi.module_symbols md) f = Some pl) in P;
         rewrite Plan in P; injection P as <-; change (allocated_context (Abi.module_symbols md) f (lowered x) = Some r) in C;
         rewrite Ctx in C; injection C as <-; intros d Safe _ _; apply Words; exact (slot_range _ _ _ _ Safe))) as (Local & Installed & _).

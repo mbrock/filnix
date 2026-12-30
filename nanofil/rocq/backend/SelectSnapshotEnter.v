@@ -3,6 +3,7 @@
     pointer to the copy then authorizes those reads. *)
 
 From Stdlib Require Import List String ZArith Lia.
+From Backend Require SelectLocalStart.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64AuditInterface Amd64StaticUsesLines Amd64AuditWorld Amd64File Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard
@@ -35,7 +36,7 @@ Theorem enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w 
   let run := segment FileCall.owned result a hs ge lo cut rep c in
   let program := rest generic need ws res in
   (forall init, loaded (lo_place lo g) (put va_snapshot (SelectVariadicStep.hidden m xs b) (bindings g prefix_values)) init ->
-    let next := mkLConfig (mkLFrame g init [] None (Enter (b_label first) None)) callers mem fuel in
+    let next := mkLConfig (mkLFrame g init (SelectLocalStart.pending g) None (Enter (b_label first) None)) callers mem fuel in
     lreachable ge lo l next /\ LocatedReplay.replay md ge c next) ->
   SelectRuntime.ready w md c -> backed c v -> (forall cfg, lc_mem cfg = mem -> retained_on w md c cfg v K ro arrays) ->
   (xs <> [] -> fresh m (packet_request xs) b) -> (xs = [] -> b = 0) -> (xs <> [] -> K (Memory.new_id m b) /\ ro (Memory.new_id m b) = true) ->
@@ -56,7 +57,7 @@ Theorem enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w 
   (forall y resume more arr words h,
     let inner := child generic g ys mem y body (address_of a resume) in let t := call_machine inner in
     let init := seed rt inner im (lo_place lo g) (body_sources g) (bindings fn ys) in
-    let next := mkLConfig (mkLFrame g init [] None (Enter (b_label first) None)) callers mem fuel in
+    let next := mkLConfig (mkLFrame g init (SelectLocalStart.pending g) None (Enter (b_label first) None)) callers mem fuel in
     lreachable ge lo l next -> LocatedReplay.replay md ge c next ->
     (forall d, K d -> more d) -> retained_on w md c next v more ro arr ->
     Forall2 (fun p x => word_at_class (fst p) x = Some x) (fn_params fn) ys ->
@@ -103,7 +104,7 @@ Proof.
   { intros world Eq. apply (packet_pair fn ys world (SelectRuntime.home_lower w more mem ro v)).
     exact (packet_entry world _ fn ys zs z h body _ Given Wide Unique (filled bank ts values h Size) ltac:(lia) Extra Eq). }
   pose proof (installed rt md generic g ys mem z body _ pl ctx im Plan Ctx Inputs Packet) as Load. fold inner fn lo init in Load.
-  set (next := mkLConfig (mkLFrame g init [] None (Enter (b_label first) None)) callers mem fuel).
+  set (next := mkLConfig (mkLFrame g init (SelectLocalStart.pending g) None (Enter (b_label first) None)) callers mem fuel).
   pose proof (classes _ _ _ _ Given Wide) as Typed.
   assert (CountFixed : List.length prefix_values = List.length (fn_params g)).
   { pose proof (Forall2_length Typed) as SizeFixed. cbn [private_body fn_params] in SizeFixed.

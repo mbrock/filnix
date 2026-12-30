@@ -8,6 +8,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64AuditWorld Amd64AuditInterface Amd64AuditCompiler Amd64Compiled Amd64File
   Amd64Survives Located LocatedAllocation Gimso SelectRep SelectStack SelectEntry SelectCall
   SelectReturn SelectInv SelectFragment SelectFile SelectInstall SelectHomes SelectDriver SelectBodyShim.
+From Backend Require SelectInvoke SelectRuntime SelectLocalInit.
 From Backend Require SelectRetained SelectMapEntry.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -23,19 +24,19 @@ Proof.
 Qed.
 
 Definition body_ok f pl rc :=
-  match fn_blocks f, local_objects f, pl_return pl, body_image f pl rc,
+  match fn_blocks f, pl_return pl, body_image f pl rc,
         shim_regs (private_body f) Original (shim f pl rc) with
-  | mkBlock _ [] _ _ :: _, [], Registers, Some im, Some rs =>
-      variadic_func f &&
+  | mkBlock _ [] _ _ :: _, Registers, Some im, Some rs =>
+      variadic_func f && (SelectInvoke.no_local_objects f || SelectLocalInit.locals_ok f pl rc) && SelectRuntime.local_target f rc &&
       (0 <=? depth rc) && fits_signed S32 (depth rc) && (0 <=? stack_words (private_body f)) &&
       free_homes rc (allocated_placement f pl rc) && saved_image rc im && origin_image f rc im &&
       SelectMapEntry.check_entry_slots rc pl im (SelectRetained.body_sources f) &&
       parameters im (allocated_placement f pl rc) (SelectRetained.body_sources f) (incoming_registers pl) &&
       forallb (fun entry => unchanged_lower rs (snd entry)) (SelectRetained.body_sources f)
-  | _,_,_,_,_ => false end.
+  | _,_,_,_ => false end.
 
 Lemma body_spec f pl rc : body_ok f pl rc = true ->
-  exists b bs im rs, fn_blocks f = b::bs /\ b_phis b = [] /\ local_objects f = [] /\
+  exists b bs im rs, fn_blocks f = b::bs /\ b_phis b = [] /\ ((SelectInvoke.no_local_objects f || SelectLocalInit.locals_ok f pl rc) = true /\ SelectRuntime.local_target f rc = true) /\
     pl_return pl = Registers /\ body_image f pl rc = Some im /\
     shim_regs (private_body f) Original (shim f pl rc) = Some rs /\ variadic_func f = true /\
     0 <= depth rc /\ fits_signed S32 (depth rc) = true /\ 0 <= stack_words (private_body f) /\
@@ -45,8 +46,8 @@ Lemma body_spec f pl rc : body_ok f pl rc = true ->
     forallb (fun entry => unchanged_lower rs (snd entry)) (SelectRetained.body_sources f) = true.
 Proof.
   unfold body_ok. destruct (fn_blocks f) as [|[n [|ph ps] ins j] bs]; try discriminate.
-  destruct (local_objects f), (pl_return pl), (body_image f pl rc) as [im|],
+  destruct (pl_return pl), (body_image f pl rc) as [im|],
     (shim_regs _ _ _) as [rs|]; try discriminate.
-  rewrite !andb_true_iff,!Z.leb_le. intros [[[[[[[[[Var Pos] Fits] Words] Free] Saved] Origin] Slots] Params] Test].
+  rewrite !andb_true_iff,!Z.leb_le. intros [[[[[[[[[[[Var Layout] Target] Pos] Fits] Words] Free] Saved] Origin] Slots] Params] Test].
   do 4 eexists. repeat split; assumption.
 Qed.

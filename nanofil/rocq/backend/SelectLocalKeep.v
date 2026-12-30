@@ -49,9 +49,9 @@ Proof.
   { intros i Range. apply forallb_forall with (x:=Z.to_nat i) in Words; [|apply in_seq; lia].
     rewrite Z2Nat.id in Words by lia. apply andb_true_iff in Words as [P A]. split; now apply Same. }
   split; [exact Lo|]. split; [exact Hi|]. split; [exact Align|]. split; [exact Reg|]. split; [exact Bytes|].
-  exists obj,root. rewrite (Same _ R),(Same _ D). split; [exact Obj|]. split; [exact Size|]. split; [exact Root|].
+  exists obj,root. unfold contents,at_slot in Same. rewrite (Same _ R),(Same _ D). split; [exact Obj|]. split; [exact Size|]. split; [exact Root|].
   split; [exact Ptr|]. split; [exact Count|]. intros i Range.
-  rewrite (same_range s u v _ (ls_padded obj/8) (fun k H => proj1 (Both k H)) i ltac:(lia)). now apply Data.
+  fold (at_slot s (ls_payload obj)). rewrite (same_range s u v _ (ls_padded obj/8) (fun k H => proj1 (Both k H)) i ltac:(lia)). now apply Data.
 Qed.
 
 Lemma kept_binding space f pl rc s u v m x n :
@@ -63,11 +63,11 @@ Proof.
   intros Zero F obj root X. specialize (Zero F obj root X).
   unfold layout_ok in Test. rewrite X in Test. rewrite !andb_true_iff in Test.
   destruct Test as [[[_ R] _] _]. destruct (local_slot_ok _ _ _ _ _ R Area) as [Slot [Free Scratch]].
-  now rewrite (Words root Slot Free Scratch).
+  change (contents s v root = 0). now rewrite (Words root Slot Free Scratch).
 Qed.
 
 Lemma private_live w md c s l u next v : live w md c l u ->
-  (lc_callers l = [] -> s = call_machine c) ->
+  active md s l u -> active md s next v ->
   (forall pl rc, let f := lf_fn (lc_frame l) in lower_function (module_symbols md) f = Some pl ->
     allocated_context (module_symbols md) f pl = Some rc -> exit_area rc s u) ->
   (forall label, lf_at (lc_frame l) <> Enter label None) ->
@@ -75,12 +75,10 @@ Lemma private_live w md c s l u next v : live w md c l u ->
   lc_mem next = lc_mem l -> lc_callers next = lc_callers l -> lf_fn (lc_frame next) = lf_fn (lc_frame l) ->
   preserves_locals (layout_of md) s l u next v -> live w md c next v.
 Proof.
-  intros Old Top Area A B Mem CS Fn (Locals & Later & Words).
-  destruct (local_objects (lf_fn (lc_frame l))) as [|o obs] eqn:E.
-  { unfold live. rewrite Fn,E. contradiction. }
-  specialize (Top (proj1 (Old ltac:(rewrite E; discriminate)))).
-  eapply carry; [exact Old|exact Fn|exact CS|exact Locals|exact A|exact B|exact Later|now rewrite Mem|].
-  intros pl rc f Plan Ctx x n Check. rewrite Mem,<- Top.
+  intros Old Before After Area A B Mem CS Fn (Locals & Later & Words).
+  eapply carry; [exact Old|exact Fn|exact CS|exact Locals|exact A|exact B|exact Later|now rewrite Mem|
+    exact (active_base _ _ _ _ Before)|exact (active_base _ _ _ _ After)|].
+  intros pl rc f Plan Ctx x n Check. rewrite Mem.
   unfold layout_of in Words. cbn [allocated_layout lo_place] in Words.
   unfold function_placement in Words. fold f in Words. rewrite Plan,Ctx in Words.
   eapply kept_binding; [exact Check|exact (Area pl rc Plan Ctx)|].

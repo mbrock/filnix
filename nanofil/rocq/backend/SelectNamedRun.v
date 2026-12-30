@@ -67,7 +67,7 @@ Theorem named_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract
   channel_window md os lf cs rc (channels_of (General d)) outgoing resume ->
   (forall m fuel, exists y, SelectDriver.site os md y (mkLConfig lf cs m fuel) resume) ->
   find_fn ge name = Some (Semantics.Defined g) -> map fst (fn_params g) = firstn n (map arg_class args) ->
-  (n <= List.length args)%nat -> (k <= 64)%nat -> fn_blocks g = first::bs -> local_objects g = [] ->
+  (n <= List.length args)%nat -> (k <= 64)%nat -> fn_blocks g = first::bs -> (local_objects g <> [] -> SelectRuntime.nested md) ->
   fn_ret g = SelectResult.result_type rc d -> lookup va_snapshot (bindings g (firstn n xs)) = None ->
   (forall x k, In (k,x) (fn_params (private_body g)) -> In (P,x) (fn_params (private_body g)) -> k = P) ->
   In x (items md) -> fn x = g -> action x = Entry -> SelectLayout.listing os (index x) g (lowered x) (context x) ->
@@ -83,7 +83,7 @@ Proof.
   intros code base sy lo r insts initial lf cut k n generic target_pc words outgoing alloc lines resume R
     Local Honest Comp Built Unique Links Site Ok Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth
     Objects Home Pack Count Sig Enough Budget Spans Len Here Inside Resume Window Next Find Params Fixed Small Blocks
-    Empty Ret Fresh Distinct X Fn Act Listing Image Lower Context Installed Object Result Link Read Word Bound.
+    Nested Ret Fresh Distinct X Fn Act Listing Image Lower Context Installed Object Result Link Read Word Bound.
   pose proof Inv as [Ready External Origin _ _ Back _ _ Program _ Spare].
   destruct (general_words _ _ _ _ _ _ _ _ Pack) as [Mixed _].
   destruct (packed_size _ _ _ _ _ _ _ _ Pack) as [Size Width].
@@ -147,7 +147,7 @@ Proof.
         rc parent u R raw pl im generic need ws res body x entry mid outgoing alloc resume ls
         (SelectBank.refund w c [] m m Spare eq_refl) Program Ready Honest Comp External Origin Reach Replay Neg Back Frame Framed NZ Sep Plan Ctx Continue Saved SP Mid Out Alloc Total
         Saves Protected RBX Child Parents All New BackT Held Free Head Lim Help Callers ScanT Above TLS BX RSI Payload Count Reached Call
-        (proj1 RangeT) _ _ _ Pack Find Params _ _ Small Blocks Empty (proj1 (proj2 Site)) Ret Fresh Distinct X Fn Act Listing Image Lower
+        (proj1 RangeT) _ _ _ Pack Find Params _ _ Small Blocks Nested (proj1 (proj2 Site)) Ret Fresh Distinct X Fn Act Listing Image Lower
         Context Installed Object Result Link Read Word Bound Unique Tail Silent _).
       * fold base. unfold stack_slack in Low. lia.
       * exact AlignedT.

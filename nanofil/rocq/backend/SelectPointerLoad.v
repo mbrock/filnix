@@ -233,7 +233,7 @@ Proof.
             -- destruct Resident as (Heap' & Active' & Parents'). exists more,ro,arr. split; [exact Heap'|].
                split.
                { split; [exact (SelectLocalHeapWrite.exclude_live _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx (proj1 Exclude) OldLive)|].
-                 eapply SelectAuxCut.result_homes; [exact Active|exact Locals|exact Plan|exact Ctx|exact (proj2 Exclude)|
+                 eapply SelectAuxCut.result_homes; [exact Active|exact (here _ _ _ _ _ _ _ _ Frame')|exact Plan|exact Ctx|exact (proj2 Exclude)|
                    reflexivity|reflexivity|reflexivity| |exact Words|].
                  - intros e' Safe _ _. apply KeepWords. destruct Safe. constructor; assumption.
                  - intros lw' cap' Old. eapply home_change; [exact Old|reflexivity|auto|auto|].
@@ -242,13 +242,10 @@ Proof.
                set (before := lead ++ prefix_code p ptr delta gap (check :: locs)).
                apply (SelectForwardKeep.past_helper (fn x) D (b_label b) before raw (trail ++ extra) rest (b_jump b)); [|discriminate|exact Last].
                unfold before. rewrite <- app_assoc. unfold ins in R. destruct delta; cbn [prefix_code app]; try rewrite <- (app_assoc gap); exact R.
-            -- intro Nonempty. assert (Outer : cs = []) by exact (proj1 (Locals Nonempty)). revert Nonempty.
-               subst cs. eapply SelectLocalState.carry; [exact Locals|reflexivity|reflexivity|reflexivity|discriminate|discriminate| |auto|].
+            -- eapply SelectLocalState.carry; [exact Locals|reflexivity|reflexivity|reflexivity|discriminate|discriminate| |auto|exact (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ Active))|exact (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ Frame'))|].
                ++ symmetry. exact (access_declarations lead p ptr delta gap q side 8 Read 8 prior locs raw (trail ++ extra) rest Lead Gap Skip Last I).
                ++ intros pl rc f Lower' Context LayoutName k Layout. unfold f in Lower',Context,Layout. cbn [lc_frame lf_fn] in Lower',Context,Layout.
                   rewrite Plan in Lower'. injection Lower' as <-. rewrite Ctx in Context. injection Context as <-.
-                  pose proof (continuation _ _ _ _ _ _ _ _ Active) as Top.
-                  change (entry = call_machine c) in Top. rewrite <- Top.
                   eapply SelectLocalKeep.kept_binding; [exact Layout|exact (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)|].
                   intros e' Safe Away' _. rewrite (Words e' (slot_align _ _ _ _ Safe) ltac:(cbn [lf_fn] in Away'; rewrite <- Pm in Away'; exact Away')).
                   apply KeepWords. destruct Safe. constructor; assumption.
@@ -279,7 +276,7 @@ Proof.
       * destruct Resident as (Heap & Active' & Parents'). exists more,ro,arr. split; [exact Heap|].
         split.
         { split; [exact (SelectLocalHeapWrite.exclude_live _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx (proj1 Exclude) OldLive)|].
-          eapply SelectAuxCut.result_homes; [exact Active|exact Locals|exact Plan|exact Ctx|exact (proj2 Exclude)|
+          eapply SelectAuxCut.result_homes; [exact Active|exact (here _ _ _ _ _ _ _ _ Frame')|exact Plan|exact Ctx|exact (proj2 Exclude)|
             reflexivity|reflexivity|reflexivity| |exact Words|].
           - intros ? ? ? ?. reflexivity.
           - intros lw' cap' Old. eapply home_change; [exact Old|reflexivity|auto|auto|].
@@ -289,8 +286,7 @@ Proof.
           exact More|exact Grow|exact Live|exact Retained|exact Homes|].
         exact (SelectPointerDemand.held_update w md more m ro entry u v (fn x) st out dest lw k (context x) d next
           (body_frame _ _ _ _ _ Body) State eq_refl eq_refl LD New Update).
-      * eapply SelectLocalKeep.private_live; [exact Locals| |exact (area _ _ _ _ _ _ _ _ Active)|discriminate|discriminate|reflexivity|reflexivity|reflexivity|].
-        -- intro Top. change (cs = []) in Top. pose proof (continuation _ _ _ _ _ _ _ _ Active) as Cont. subst cs. exact Cont.
+      * eapply SelectLocalKeep.private_live; [exact Locals|exact (here _ _ _ _ _ _ _ _ Active)|exact (here _ _ _ _ _ _ _ _ Frame')|exact (area _ _ _ _ _ _ _ _ Active)|discriminate|discriminate|reflexivity|reflexivity|reflexivity|].
         -- split; [reflexivity|]. split; [|exact Words]. symmetry.
            exact (access_declarations lead p ptr delta gap q side 8 Read 8 prior locs raw (trail ++ extra) rest Lead Gap Skip Last I).
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).

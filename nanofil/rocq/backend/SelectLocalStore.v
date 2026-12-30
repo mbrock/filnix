@@ -10,14 +10,15 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectSpill SelectLiteral SelectScalar SelectInv SelectLiveness SelectLocalPrefix SelectLocalInit
   SelectLocalState SelectLocalPrivate SelectLocalRoots SelectLocalWrite SelectRetained.
 From Backend Require Amd64IntegerPair SelectALU SelectLocalApart SelectRuntime SelectForwardKeep SelectAuxPrivate.
+From Backend Require SelectPromotionRoots.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Lemma store_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) hs ge c f pl rc st last locals b ins
+Lemma store_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) hs ge c s f pl rc st last locals cs b ins
     locs rest j m fuel u v q id size base obj root off d width k z pc n al :
-  let lo := layout_of md in let pm := lo_place lo f in let s := call_machine c in
-  let l := cursor f st locals [] b ins j m fuel in
-  let before := cursor f last locals [] b (RawStore width 0 d (Tmp q) :: locs ++ rest) j m fuel in
+  let lo := layout_of md in let pm := lo_place lo f in
+  let l := cursor f st locals cs b ins j m fuel in
+  let before := cursor f last locals cs b (RawStore width 0 d (Tmp q) :: locs ++ rest) j m fuel in
   let p := at_slot s (ls_payload obj)+off in let lines := rraw_store rc width d in
   let finish := (pc + length lines)%nat in
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
@@ -28,18 +29,18 @@ Lemma store_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect
   operand_size z <= n -> access_res m (Values.addr base+off) (Obj base) n Write al = Some ok ->
   prepared_insts locs = [] -> local_path ge lo [] l before -> only_ghosts st last -> located_operands lo before ->
   lookup q (view pm last) = Some (WPtr (mkPtr (Values.addr base+off) (Obj base))) -> raw_address (Values.addr base+off) 0 = Values.addr base+off ->
-  f = call_function c -> declarations ins = [] -> declarations rest = [] ->
+  declarations ins = [] -> declarations rest = [] ->
   In (id,size) (local_objects f) -> lookup id locals = Some (Some base) -> layout_ok f pl rc id size = true ->
   storage rc id = Some (obj,root) -> installed (SelectRuntime.local_space w) rc s u m id size base ->
   0 <= off -> off+n <= size -> fuel < 0 -> active_frame w md os a c s l u ->
   (exists start, inv w md os a ge c l start u) -> placed_at (output_lines os) pc lines ->
   (forall i, (pc < i < finish)%nat -> cuts os md i = false) -> ordinary_cut os md finish ->
-  (forall mem, exists y, site os md y (cursor f last locals [] b rest j mem fuel) finish) ->
+  (forall mem, exists y, site os md y (cursor f last locals cs b rest j mem fuel) finish) ->
   segment FileCall.owned result a hs ge lo (cuts os md)
     (rep os md (inv w md os a ge)) c false l pc v.
 Proof.
-  intros lo pm s l before p lines finish Plan Ctx Origins MemberF Pm Width Class Operand Body Same Address Access Grant Size Pass
-    Skip Path Ghost Typed ProofWord Exact Fn Start End Member Lookup Layout Storage Installed Low High Neg Active
+  intros lo pm l before p lines finish Plan Ctx Origins MemberF Pm Width Class Operand Body Same Address Access Grant Size Pass
+    Skip Path Ghost Typed ProofWord Exact Start End Member Lookup Layout Storage Installed Low High Neg Active
     [start [Ready Outside Origin Initial Replay Back _ Roots Program Live]] Here Inside [Boundary Begin] Site.
   pose proof (ghost_body _ _ _ _ _ _ Ghost Body) as Image.
   pose proof (Amd64IntegerPair.integer_access_ok _ _ _ _ Write _ _ Write Size eq_refl Pass) as Allowed.
@@ -47,9 +48,9 @@ Proof.
   destruct (store_trace a c lo l v rc d width z k pm last s ge u Width Class Operand (preserve_body _ _ _ _ _ _ Same Image)
     ltac:(intros name src E; subst d; exact (Typed name src (or_introl eq_refl))) (proj1 (proj2 Same)) Access Grant)
     as (val & Eval & Trace).
-  pose proof (raw_store_path ge lo f last locals [] b locs rest j m fuel width z d q (Values.addr base+off) 0 k _ _ val
+  pose proof (raw_store_path ge lo f last locals cs b locs rest j m fuel width z d q (Values.addr base+off) 0 k _ _ val
     Skip Width Class Eval ProofWord Exact Allowed) as Done.
-  set (next := cursor f last locals [] b rest j (store_bytes m (Values.addr base+off) (operand_size z) val) fuel).
+  set (next := cursor f last locals cs b rest j (store_bytes m (Values.addr base+off) (operand_size z) val) fuel).
   assert (Full : local_path ge lo [] l next) by (eapply rt_trans; [exact Path|exact Done]).
   set (exit := fun (dst : option target) l' t => dst = None /\ l' = next /\ inv w md os a ge c next finish t).
   pose proof (store_nonempty rc width z d Width) as Nonempty.
@@ -68,17 +69,19 @@ Proof.
     unfold layout_ok in Layout. rewrite Storage in Layout. rewrite !andb_true_iff,!Z.leb_le,!Z.eqb_eq in Layout.
     unfold SelectLocalApart.occupies,p,at_slot in *. lia. }
   pose proof Program as (Valid & Plain & Reads & Env).
-  destruct Roots as (K & ro & arrays & Heap & [Exclude Homes] & Cells & _ & Scanned & Lock).
+  destruct Roots as (K & ro & arrays & Heap & [Exclude Homes] & Cells & Wait & Scanned & Lock).
   destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Initial Full Cells) as [Reached New].
   pose proof Installed as (Lo & Hi & _ & Region & Own & _).
   assert (Has : local_objects f <> []) by (intro Bad; now rewrite Bad in Member).
-  pose proof (retain_write w md c l next u K ro arrays base size off (operand_size z) val (m_aux m) (atomic_address m) Ready ltac:(now rewrite <- Fn)
+  pose proof (retain_write w md c l next u K ro arrays base size off (operand_size z) val (m_aux m) (atomic_address m) Ready ltac:(destruct (proj1 (proj2 (Live Has))) as [Fn|Nested]; [left; now rewrite <- Fn|now right])
     (proj1 Lo) Hi Region Own (Exclude id size base Member Lookup) Low ltac:(lia) (fun _ _ => conj eq_refl eq_refl) eq_refl Heap) as Kept.
   rewrite Pm in Image.
   assert (Regs : forall r, SelectALU.observed r -> r <> RAX -> get_reg S64 r mid = get_reg S64 r u).
   { intros r Obs Ne. now rewrite Reg,Other. }
+  pose proof (proj1 (body_frame _ _ _ _ _ Body)) as BP.
+  assert (BP' : get_reg S64 RBP stored = stack s - 8) by (rewrite <- BP; exact (Regs _ (or_introl eq_refl) ltac:(discriminate))).
   assert (Alive : SelectLocalState.live w md c next stored).
-  { eapply after_write; [exact Plan|exact Ctx|exact Live|exact Start|exact End|exact Member|exact Lookup|exact Storage|exact Low|lia|exact Allowed|exact Store]. }
+  { eapply after_write; [exact BP|exact BP'|exact Plan|exact Ctx|exact Live|exact Start|exact End|exact Member|exact Lookup|exact Storage|exact Low|lia|exact Allowed|exact Store]. }
   assert (Later : SelectRuntime.metadata_kept w u stored -> SelectLocalHomes.local_homes w md c next stored K ro).
   { intros Meta pl' rc' P C F y k' d' o r Y At Test Found i I.
     change (Abi.lower_function (Abi.module_symbols md) f = Some pl') in P. rewrite Plan in P. injection P as <-.
@@ -93,12 +96,15 @@ Proof.
         rewrite !andb_true_iff,!Z.leb_le,!Z.eqb_eq in Layout. unfold p,at_slot in *. lia.
       - apply Private. eapply SelectLocalApart.apart; [exact Layout|exact Storage|exact Y|now apply name_eqb_false|exact Found|].
         left. unfold at_slot. lia. }
-    fold s. rewrite Same. eapply home_change; [exact Homes|reflexivity|auto|auto|exact Meta]. }
-  destruct (after_private w md os a c f pl rc l last locals b rest j (store_bytes m (Values.addr base+off) (operand_size z) val) fuel u stored K ro arrays id size obj root
+    rewrite BP in Homes. rewrite BP'. unfold contents,at_slot in Same. rewrite Same. eapply home_change; [exact Homes|reflexivity|auto|auto|exact Meta]. }
+  assert (Older : suspended_demands w md c next u K ro).
+  { destruct Wait as (links & Waiting & Prefix). exists links. split; [|exact Prefix].
+    eapply SelectPromotionRoots.waiting_more; [|exact Waiting]. split; [auto|intros; now split]. }
+  destruct (after_private w md os a c s f pl rc l last locals cs b rest j (store_bytes m (Values.addr base+off) (operand_size z) val) fuel u stored K ro arrays id size obj root
     Ready Plan Ctx eq_refl eq_refl Active Image Layout Storage M Private
     (fun r => Regs _ (or_intror (or_intror (ex_intro _ r eq_refl))) ltac:(destruct r; discriminate))
-    (Regs _ (or_introl eq_refl) ltac:(discriminate)) (Regs _ (or_intror (or_introl eq_refl)) ltac:(discriminate)) Kept Exclude New Origins Valid MemberF Scanned Lock
-    (SelectAuxPrivate.live_headers w md c l _ _ _ _ Live ltac:(reflexivity) ltac:(discriminate) Plan Ctx) Alive Later) as [Frame Resident].
+    (Regs _ (or_introl eq_refl) ltac:(discriminate)) (Regs _ (or_intror (or_introl eq_refl)) ltac:(discriminate)) Kept Exclude New Older Origins Valid MemberF Scanned Lock
+    (SelectAuxPrivate.live_headers w md c l _ _ _ _ Live (here _ _ _ _ _ _ _ _ Active) ltac:(discriminate) Plan Ctx) Alive Later) as [Frame Resident].
   constructor; try assumption.
     + exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Full).
     + change (backed c mid). unfold backed. now rewrite M.

@@ -10,22 +10,23 @@ From Backend Require SelectRuntime.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Lemma shadow_live w md c f pl rc last locals b rest j m fuel u v x n obj root off a tag :
-  let s := call_machine c in let h := at_slot s (ls_aux obj)+8+off in
+Lemma shadow_live w md c f pl rc last locals cs b rest j m fuel s u v x n obj root off a tag :
+  let h := at_slot s (ls_aux obj)+8+off in
+  get_reg S64 RBP u = stack s - 8 -> get_reg S64 RBP v = stack s - 8 ->
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
-  live w md c (at_inst f last locals [] b rest j m fuel) u -> declarations rest = [] ->
+  live w md c (at_inst f last locals cs b rest j m fuel) u -> declarations rest = [] ->
   layout_ok f pl rc x n = true -> storage rc x = Some (obj,root) -> 0 <= off -> off+8 <= n ->
   (forall z, z < h \/ h+8 <= z -> bytes v z = bytes u z) ->
-  live w md c (at_inst f last locals [] b rest j (store_aux m a tag) fuel) v.
+  live w md c (at_inst f last locals cs b rest j (store_aux m a tag) fuel) v.
 Proof.
-  intros s h Plan Ctx Live End Test X Low High Same.
-  unfold live in *. cbn [at_inst lc_frame lc_callers lc_mem lf_fn lf_at lf_locals remaining] in *.
-  rewrite End in Live |- *. intro Any. destruct (Live Any) as (_ & Fn & Once & Unique & _ & All).
-  split; [reflexivity|]. split; [exact Fn|]. split; [exact Once|]. split; [exact Unique|]. split; [contradiction|].
+  intros h BP BP' Plan Ctx Live End Test X Low High Same.
+  unfold live in *. rewrite BP in Live. rewrite BP'. cbn [at_inst lc_frame lc_callers lc_mem lf_fn lf_at lf_locals remaining] in *.
+  rewrite End in Live |- *. intro Any. destruct (Live Any) as (Kind & Fn & Once & Unique & _ & All).
+  split; [exact Kind|]. split; [exact Fn|]. split; [exact Once|]. split; [exact Unique|]. split; [contradiction|].
   intros pl' rc' P C y k Other. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
   destruct (All pl rc Plan Ctx y k Other) as (Layout & base & Place & Old).
   split; [exact Layout|]. exists base. split; [exact Place|].
-  change (installed (SelectRuntime.local_space w) rc s v m y k base). fold s in Old.
+  change (installed (SelectRuntime.local_space w) rc s v m y k base).
   destruct (name_eqb x y) eqn:Eq.
   - apply name_eqb_true in Eq. subst y.
     destruct Old as (Lo & Hi & Al & Reg & Ex & o & r & Obj & Size & Root & Ptr & Count & Data).
@@ -46,20 +47,21 @@ Proof.
     unfold occupies,h in *. lia.
 Qed.
 
-Lemma shadow_homes w md c f pl rc st last locals b ins rest j m fuel u v x n base obj root off addr tag lw K ro :
-  let s := call_machine c in let h := at_slot s (ls_aux obj)+8+off in let p := at_slot s (ls_payload obj)+off in
+Lemma shadow_homes w md c f pl rc st last locals cs b ins rest j m fuel s u v x n base obj root off addr tag lw K ro :
+  let h := at_slot s (ls_aux obj)+8+off in let p := at_slot s (ls_payload obj)+off in
   let next := store_aux (store_bytes m (Values.addr base+off) 8 addr) (Values.addr base+off) tag in
+  get_reg S64 RBP u = stack s - 8 -> get_reg S64 RBP v = stack s - 8 ->
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
-  live w md c (at_inst f st locals [] b ins j m fuel) u -> declarations ins = [] ->
-  local_homes w md c (at_inst f st locals [] b ins j m fuel) u K ro ->
+  live w md c (at_inst f st locals cs b ins j m fuel) u -> declarations ins = [] ->
+  local_homes w md c (at_inst f st locals cs b ins j m fuel) u K ro ->
   In (x,n) (local_objects f) -> lookup x locals = Some (Some base) ->
   layout_ok f pl rc x n = true -> storage rc x = Some (obj,root) -> 0 <= off -> off+8 <= n -> off mod 8 = 0 ->
   access_res m (Values.addr base+off) (Obj base) 8 Write 8 = Some ok ->
   SelectRuntime.home_lower w K m ro u lw tag -> read_at S64 (bytes v) h = lw ->
   (forall z, (z < h \/ h+8 <= z) -> (z < p \/ p+8 <= z) -> bytes v z = bytes u z) ->
-  SelectRuntime.metadata_kept w u v -> local_homes w md c (at_inst f last locals [] b rest j next fuel) v K ro.
+  SelectRuntime.metadata_kept w u v -> local_homes w md c (at_inst f last locals cs b rest j next fuel) v K ro.
 Proof.
-  intros s h p next Plan Ctx Live Start Homes Member Lookup Test X Low High Align Access Root Written Same Meta pl' rc' P C F y k d o r Y At Layout Found i I.
+  intros h p next BP BP' Plan Ctx Live Start Homes Member Lookup Test X Low High Align Access Root Written Same Meta pl' rc' P C F y k d o r Y At Layout Found i I.
   cbn [at_inst lc_frame lf_fn lf_locals] in P,C,Y,At,Layout. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
   specialize (Homes pl rc Plan Ctx F y k d o r Y At Layout Found i I).
   assert (Any : local_objects f <> []) by (intro Bad; now rewrite Bad in Member).
@@ -73,7 +75,7 @@ Proof.
   { intro Different. apply read_at_agree. intros z Z. change (0 <= z < 8) in Z.
     pose proof (apart s _ _ _ _ _ _ _ _ _ _ _ Test X Y Different Found (at_slot s (ls_aux o-8-8*i)+z) ltac:(left; unfold at_slot; lia)).
     unfold layout_ok in Test. rewrite X in Test. rewrite !andb_true_iff,!Z.leb_le,!Z.eqb_eq in Test. apply Same; unfold occupies,p,h,at_slot in *; lia. }
-  cbn [at_inst lc_mem]. fold s. unfold local_cap,next. cbn [store_aux store_bytes m_aux].
+  cbn [at_inst lc_mem]. rewrite BP in Homes. rewrite BP'. change (SelectRuntime.home_lower w K next ro v (contents s v (ls_aux o-8-8*i)) (local_cap next d k i)). unfold local_cap,next. cbn [store_aux store_bytes m_aux].
   destruct (Z.eqb_spec (Values.addr d+8*i) (Values.addr base+off)) as [E|Ne].
   - destruct (8*i+8 <=? k) eqn:Full.
     + apply Z.leb_le in Full. pose proof (write_owner _ _ _ _ _ _ _ (Own (8*i) ltac:(lia)) Access ltac:(lia)) as Eq.

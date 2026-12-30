@@ -232,7 +232,7 @@ Proof.
            * destruct Resident as (Ret' & Active' & Parents'). exists more,ro,arr. split; [exact Ret'|].
              split.
              { split; [exact (SelectLocalHeapWrite.exclude_live _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx (proj1 Exclude) OldLive)|].
-               eapply SelectAuxCut.result_homes; [exact Active|exact Locals|exact Plan|exact Ctx|exact (proj2 Exclude)|
+               eapply SelectAuxCut.result_homes; [exact Active|exact (here _ _ _ _ _ _ _ _ Frame')|exact Plan|exact Ctx|exact (proj2 Exclude)|
                  reflexivity|reflexivity|reflexivity| |exact Words|].
                - intros ? ? ? ?. reflexivity.
                - intros lw' cap' Before'. eapply home_change; [exact Before'|reflexivity|auto|auto|].
@@ -242,8 +242,7 @@ Proof.
                exact All|exact Grow|exact Live|exact Retained|exact Homes|].
              exact (SelectPointerDemand.held_update w md more m ro entry u machine (fn x) st out dest lower _ (context x) d next
                (body_frame _ _ _ _ _ Body) State' eq_refl eq_refl LD New Update).
-           * eapply SelectLocalKeep.private_live; [exact Locals| |exact (area _ _ _ _ _ _ _ _ Active)|discriminate|discriminate|reflexivity|reflexivity|reflexivity|].
-             -- intro Top. change (cs = []) in Top. pose proof (continuation _ _ _ _ _ _ _ _ Active) as Cont. subst cs. exact Cont.
+           * eapply SelectLocalKeep.private_live; [exact Locals|exact (here _ _ _ _ _ _ _ _ Active)|exact (here _ _ _ _ _ _ _ _ Frame')|exact (area _ _ _ _ _ _ _ _ Active)|discriminate|discriminate|reflexivity|reflexivity|reflexivity|].
              -- exact (conj eq_refl (conj (eq_sym Decl) Words)). }
   assert (AddrCell : st (pm_home pm p) = CWord (WInt addr)).
   { unfold read_temp in ReadP. destruct (st (pm_home pm p)) as [[z| |]| |]; try discriminate.
@@ -298,7 +297,7 @@ Proof.
         destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K' ro' u Valid Plain Reads Env Ready Path Strip Before) as [_ Current'].
         eapply local_demands; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Reach|exact Steps|exact Flow|
           exact State|exact State'|exact Meta|exact Mem|exact Current'].
-      * eapply keep_locals; [exact Active|exact Locals|discriminate|discriminate|exact Eff|].
+      * eapply keep_locals; [exact Active|exact State'|exact Locals|discriminate|discriminate|exact Eff|].
         exact (conj eq_refl (conj (eq_sym Decl) (proj2 (proj2 Preserved)))).
   - assert (Size : access_size_align (XWidth t) = (operand_size z,1)).
     { destruct t; try discriminate; injection Width as <-; reflexivity. }
@@ -323,13 +322,12 @@ Proof.
       destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Reach More Current) as [Later Now].
       destruct (store_after w md os a x c entry st locals cs (b_label b) lead ins rest (b_jump b) m fuel u out K ro arrays ls st
         (get_reg S64 RAX v) z val _ obj Ready Plan Ctx Active Body Chain Callers H Parents Scanned CoverMap Free Saved State' Mapping
-        Store Kept Found Alive Low High Now Exclude (fun H => proj1 (Locals H))) as (After & Resident & Words).
+        Store Kept Found Alive Low High Now Exclude) as (After & Resident & Words).
       rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
       * exact (replay_local _ _ _ _ _ _ _ Program Ready History More).
       * unfold backed. rewrite Mapping. exact Map.
       * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
-      * eapply SelectLocalHeapWrite.heap_write; [exact Locals| |exact Plan|exact Ctx|exact Room|exact Words|exact Decl|exact (proj1 Exclude)|exact Kept|exact Found|reflexivity|].
-        -- intro Top. change (cs = []) in Top. pose proof (continuation _ _ _ _ _ _ _ _ Active) as Cont. subst cs. exact Cont.
+      * eapply SelectLocalHeapWrite.heap_write; [exact Locals|exact (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ Active))|exact (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ After))|exact Plan|exact Ctx|exact Room|exact Words|exact Decl|exact (proj1 Exclude)|exact Kept|exact Found|reflexivity|].
         -- intros y Away. split; [|reflexivity]. unfold store_bytes. cbn [m_bytes].
            destruct ((get_reg S64 RAX v <=? y) && (y <? get_reg S64 RAX v + operand_size z)) eqn:Inside; [|reflexivity].
            rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in Inside. unfold operand_size in Inside. lia.

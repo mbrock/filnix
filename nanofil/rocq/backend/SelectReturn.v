@@ -158,6 +158,25 @@ Definition reports functions (result : FileCall.exit_contract)
   (match FileCall.returned_pointer o with Some _ => get_reg S64 RCX v = lw | _ => True end) ->
   result c (Returned (caller_pc s)) v o (lc_mem last).
 
+Lemma read_saved_at {rt code} (a : addresses rt code) c lo l rc s u : within c s -> exit_area rc s u ->
+  forall v d name r x, 8 <= d <= depth rc -> spells name r ->
+  get_reg S64 RBP v = stack s - 8 -> mapped v = mapped u -> contents s v d = x ->
+  moves a c lo l v [ins "mov" "q" [Layout.mem (-d) "rbp";reg name]] (set_reg S64 r x v).
+Proof.
+  intros [Upper Same] Area v d name r x Range Name BP Map Cell. destruct Area as [_ Low Limit _ _ Fit Back _ _].
+  assert (Addr : effective_address (mkAddress RBP (-d)) v = at_slot s d).
+  { unfold effective_address. cbn [address_base address_displacement]. pose proof (get_reg_range S64 RBP v).
+    rewrite BP,wrap_small; unfold at_slot in *; lia. }
+  eapply decoded_move with (i:=ILoad S64 (mkAddress RBP (-d)) r); [auto| | |].
+  - apply decode_stack_load; [|exact Name]. apply fits_signed_iff in Fit. apply fits_signed_iff. lia.
+  - intros p n need Touch. cbn [attempted touches ordinary_footprint] in Touch. rewrite Addr in Touch.
+    injection Touch as <- <- <-. left. change (operand_size S64) with 8. unfold at_slot in *.
+    unfold stack_slack. split; [lia|]. split; [lia|discriminate].
+  - intro h. cbn [Amd64Step.step]. rewrite Addr. unfold accessible. rewrite Map.
+    specialize (Back (at_slot s d) ltac:(left; unfold at_slot; lia)). unfold accessible in Back. rewrite Back.
+    unfold contents in Cell. now rewrite Cell.
+Qed.
+
 Section Restore.
 Context {rt code} (a : addresses rt code) (c : function_call) (ge : genv) (lo : layout)
   (post : option target -> lconfig -> machine -> Prop) (l : lconfig) (rc : rctx) (u : machine).
@@ -167,20 +186,7 @@ Hypothesis Area : exit_area rc s u.
 Lemma read_saved v d name r x : 8 <= d <= depth rc -> spells name r ->
   get_reg S64 RBP v = stack s - 8 -> mapped v = mapped u -> contents s v d = x ->
   moves a c lo l v [ins "mov" "q" [Layout.mem (-d) "rbp";reg name]] (set_reg S64 r x v).
-Proof.
-  intros Range Name BP Map Cell. destruct Area as [_ Low Limit _ _ Fit Back _ _].
-  assert (Addr : effective_address (mkAddress RBP (-d)) v = at_slot s d).
-  { unfold effective_address. cbn [address_base address_displacement]. pose proof (get_reg_range S64 RBP v).
-    rewrite BP,wrap_small; unfold at_slot in *; lia. }
-  eapply decoded_move with (i:=ILoad S64 (mkAddress RBP (-d)) r); [auto| | |].
-  - apply decode_stack_load; [|exact Name]. apply fits_signed_iff in Fit. apply fits_signed_iff. lia.
-  - intros p n need Touch. cbn [attempted touches ordinary_footprint] in Touch. rewrite Addr in Touch.
-    injection Touch as <- <- <-. left. fold s. change (operand_size S64) with 8. unfold at_slot in *.
-    unfold stack_slack. split; [lia|]. split; [lia|discriminate].
-  - intro h. cbn [Amd64Step.step]. rewrite Addr. unfold accessible. rewrite Map.
-    specialize (Back (at_slot s d) ltac:(left; unfold at_slot; lia)). unfold accessible in Back. rewrite Back.
-    unfold contents in Cell. now rewrite Cell.
-Qed.
+Proof. exact (read_saved_at a c lo l rc s u (conj (Z.le_refl _) eq_refl) Area v d name r x). Qed.
 
 Lemma restore_list {result : FileCall.exit_contract} waiting pc v : incl waiting (rc_saves rc) -> get_reg S64 RBP v = stack s - 8 ->
   mapped v = mapped u ->

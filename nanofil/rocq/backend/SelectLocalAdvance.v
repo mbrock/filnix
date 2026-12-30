@@ -3,7 +3,7 @@
     in the reservation, and no later declaration can reuse the name. *)
 From Stdlib Require Import List Bool ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Validate Dominance.
-From Backend Require Import Plan Abi Layout Regs Amd64Machine Amd64Memory Amd64StaticUsesLines Located Gimso SelectCopy SelectRep
+From Backend Require Import Plan Abi Layout Regs Amd64Word Amd64Machine Amd64Memory Amd64StaticUsesLines Located Gimso SelectCopy SelectRep
   SelectLocalFrame SelectLocalState SelectLocalInit SelectLocalPrefix SelectLocalZero
   SelectLocalApart SelectLocalSpace.
 From Backend Require SelectRuntime.
@@ -11,11 +11,12 @@ Import ListNotations.
 Local Open Scope Z_scope.
 
 
-Lemma advance w md c f pl rc st locals b ins rest j m fuel u v x n base obj root :
-  let space := SelectRuntime.local_space w in let s := call_machine c in
+Lemma advance w md c f pl rc st locals cs b ins rest j m fuel s u v x n base obj root :
+  let space := SelectRuntime.local_space w in
   let next := allocated m (local_req n) base in
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
-  live w md c (at_inst f st locals [] b ins j m fuel) u ->
+  live w md c (at_inst f st locals cs b ins j m fuel) u ->
+  get_reg S64 RBP u = stack s - 8 -> get_reg S64 RBP v = stack s - 8 ->
   declarations ins = (x,n)::declarations rest ->
   existsb (fun p => name_eqb x (fst p)) (declarations rest) = false ->
   layout_ok f pl rc x n = true -> storage rc x = Some (obj,root) ->
@@ -23,12 +24,12 @@ Lemma advance w md c f pl rc st locals b ins rest j m fuel u v x n base obj root
   room (base+stride n,snd space) next (budget (declarations rest)) ->
   (forall a, ~ occupies s obj root a -> bytes v a = bytes u a) ->
   installed space rc s v next x n (new_id m base) ->
-  live w md c (at_inst f st (put x (Some (new_id m base)) locals) [] b rest j next fuel) v.
+  live w md c (at_inst f st (put x (Some (new_id m base)) locals) cs b rest j next fuel) v.
 Proof.
-  intros space s next Plan Context Live Decl Last Test X Fresh Lo Room Keep New.
-  unfold live in *. cbn [at_inst lc_frame lc_callers lc_mem lf_fn lf_at lf_locals remaining] in *.
-  intro Objects. destruct (Live Objects) as (_ & Fn & Once & Unique & _ & All).
-  split; [reflexivity|]. split; [exact Fn|]. split; [exact Once|]. split.
+  intros space next Plan Context Live Before After Decl Last Test X Fresh Lo Room Keep New.
+  unfold live in *. rewrite Before in Live. rewrite After. cbn [at_inst lc_frame lc_callers lc_mem lf_fn lf_at lf_locals remaining] in *.
+  intro Objects. destruct (Live Objects) as (Kind & Fn & Once & Unique & _ & All).
+  split; [exact Kind|]. split; [exact Fn|]. split; [exact Once|]. split.
   { assert (Absent : forall y k, In (y,k) (local_objects f) -> lookup y locals <> Some (Some (new_id m base))).
     { intros y k Member At. destruct (All pl rc Plan Context y k Member) as [_ Prior].
       destruct (existsb _ (declarations ins)); [destruct Prior; congruence|].
@@ -54,7 +55,7 @@ Proof.
       { destruct Prior as [At Zero]. split; [now rewrite lookup_put_name,Eq|].
         intros F other d Y. rewrite <- (Zero F other d Y). apply read_at_agree. intros i Range.
         apply Keep. eapply (apart s f pl rc x n obj root y size other d);
-          [exact Test|exact X|exact Member| |exact Y|right; unfold s; cbn in Range; lia].
+          [exact Test|exact X|exact Member| |exact Y|right; unfold at_slot; cbn in Range; lia].
         apply name_eqb_false in Eq. congruence. }
       destruct Prior as (p & At & Old). exists p. split; [now rewrite lookup_put_name,Eq|].
       pose proof Old as (_ & _ & _ & _ & _ & o & r & Obj & _ & Root & _).

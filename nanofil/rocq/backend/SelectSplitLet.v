@@ -92,7 +92,7 @@ Proof.
       intros K ro Meta Old. destruct Program as (_ & _ & _ & Env). destruct Flow as (results & Steps & _ & Slots).
       eapply local_demands; [exact V|exact Plain|exact Keep|exact Env|exact Ready|exact Path|exact Steps|exact Slots|
         exact Rep|exact Active|exact Meta|exact (proj1 Effect)|exact Old].
-    - destruct Flow as (results & Steps & Preserved & _). eapply keep_locals; [exact State|exact Locals|discriminate|
+    - destruct Flow as (results & Steps & Preserved & _). eapply keep_locals; [exact State|exact Active|exact Locals|discriminate|
         exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact Effect|exact Preserved].
     - destruct Flow as (results & Steps & [Same _] & _). rewrite Same,(proj1 Effect). exact Bank. }
   unfold rstore_key in Store. destruct (nm_find d (rc_reg rc)) as [r|] eqn:D.

@@ -9,19 +9,19 @@ From Backend Require LocatedFrameDemand LocatedCuts SelectRuntime.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Lemma declared w md c f pl rc st locals cs b before lead rest m fuel u q x off n r al size :
+Lemma declared w md c f pl rc st locals cs b before lead rest m fuel u q x off n r al size s :
   let check := Let q A (CheckLocal x off n r al) [] in
   let l := cursor f st locals cs (b_label b) (lead ++ check::rest) (b_jump b) m fuel in
   live w md c l u -> In (x,size) (local_objects f) -> In b (fn_blocks f) ->
   b_insts b = before ++ lead ++ check::rest -> prepared_insts lead = [] ->
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
-  cs = [] /\ f = call_function c /\ layout_ok f pl rc x size = true /\
+  active md s l u -> layout_ok f pl rc x size = true /\
   exists base, lookup x locals = Some (Some base) /\
-    installed (SelectRuntime.local_space w) rc (call_machine c) u m x size base.
+    installed (SelectRuntime.local_space w) rc s u m x size base.
 Proof.
-  intros check l Live Member At Body Skip Plan Ctx.
+  intros check l Live Member At Body Skip Plan Ctx Active.
   assert (Objects : local_objects f <> []) by (intro E; rewrite E in Member; contradiction).
-  destruct (Live Objects) as (Outer & Fn & Once & _ & _ & All). split; [exact Outer|]. split; [exact Fn|].
+  destruct (Live Objects) as (_ & _ & Once & _ & _ & All). rewrite (active_base _ _ _ _ Active) in All.
   specialize (All pl rc Plan Ctx x size Member). cbn [l cursor lf_at lc_frame remaining] in All.
   rewrite (skip_declarations _ _ Skip) in All. rewrite app_assoc in Body.
   rewrite (past_prefix _ _ _ _ _ Once At Body ltac:(intros; reflexivity)) in All. exact All.

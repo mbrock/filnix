@@ -15,15 +15,15 @@ From Backend Require LocatedCuts SelectRuntime SelectForwardKeep SelectPair Sele
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Lemma read_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) hs ge c x st last locals b lead gap
+Lemma read_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) hs ge c s x st last locals cs b lead gap
     locs rest j m fuel u v q id size base obj root off d pc :
   let f := fn x in let rc := context x in let pl := lowered x in
-  let lo := layout_of md in let pm := lo_place lo f in let s := call_machine c in
+  let lo := layout_of md in let pm := lo_place lo f in
   let raw := Let d P (RawLoadPointer 0 [AuxRead;AddressRead]) [Tmp q] in
   let check := Let q A (CheckLocal id off 8 Read 8) [] in
   let ins := lead ++ check :: gap ++ raw :: locs ++ rest in
-  let l := cursor f st locals [] b ins j m fuel in
-  let before := cursor f last locals [] b (raw :: locs ++ rest) j m fuel in
+  let l := cursor f st locals cs b ins j m fuel in
+  let before := cursor f last locals cs b (raw :: locs ++ rest) j m fuel in
   let p := at_slot s (ls_payload obj)+off in let h := at_slot s (ls_aux obj)+8+off in
   let reads := flat_map local_load_eff_lines [AuxRead;AddressRead] in
   let lines := reads ++ rflight_store rc d in let finish := (pc + length lines)%nat in
@@ -41,11 +41,11 @@ Lemma read_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
   fuel < 0 -> active_frame w md os a c s l u ->
   (exists start, inv w md os a ge c l start u) -> placed_at (output_lines os) pc lines ->
   (forall i, (pc < i < finish)%nat -> cuts os md i = false) -> ordinary_cut os md finish ->
-  (forall out, exists y, site os md y (cursor f out locals [] b rest j m fuel) finish) ->
+  (forall out, exists y, site os md y (cursor f out locals cs b rest j m fuel) finish) ->
   segment FileCall.owned result a hs ge lo (cuts os md)
     (rep os md (inv w md os a ge)) c false l pc v.
 Proof.
-  intros f rc pl lo pm s raw check ins l before p h reads lines finish Plan Ctx Origins At Pm Home Image Same PAddr HAddr Access Aux Own Priv Data Pass
+  intros f rc pl lo pm raw check ins l before p h reads lines finish Plan Ctx Origins At Pm Home Image Same PAddr HAddr Access Aux Own Priv Data Pass
     Lead Gap Skip Run Ghost Word Exact Q Start End Member Lookup Layout Storage Framed Test Params Neg Active
     [start [Ready Outside Origin Path Replay Back _ Roots Program Live]] Here Inside [Boundary Begin] Site.
   pose proof Program as (Valid & Plain & Reads & Env).
@@ -73,7 +73,7 @@ Proof.
     unfold layout_ok in Layout. rewrite Storage in Layout. rewrite !andb_true_iff,!Z.leb_le,!Z.eqb_eq in Layout.
     specialize (Cell ltac:(lia)). unfold SelectLocalHomes.local_cap in Cell. replace (8*(off/8)) with off in Cell by lia.
     rewrite (proj2 (Z.leb_le _ _) High) in Cell.
-    replace h with (at_slot s (ls_aux obj-8-off)) by (unfold h,at_slot; lia). exact Cell. }
+    replace h with (at_slot s (ls_aux obj-8-off)) by (unfold h,at_slot; lia). rewrite (proj1 (body_frame _ _ _ _ _ Image)) in Cell. exact Cell. }
   destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path) as [_ [D R]].
   destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Rel & _ & History).
   assert (Prior : forall n e, In (n,P) (function_temps f) -> needed f (Exec b rest j) n ->
@@ -94,7 +94,7 @@ Proof.
   - intros i Range. change (pc < i <= pc+2)%nat in Range. apply Inside. lia.
   - intros t <- _. exists l. split; [apply rt_refl|].
     set (t := set_reg S64 RAX _ _).
-    refine (pointer_result_segment md a hs ge _ _ c s f pl rc st last locals [] b ins locs rest j m fuel u t (Values.addr base+off) 0 (Values.addr base+off) (Obj base) q d dest _
+    refine (pointer_result_segment md a hs ge _ _ c s f pl rc st last locals cs b ins locs rest j m fuel u t (Values.addr base+off) 0 (Values.addr base+off) (Obj base) q d dest _
       [AuxRead;AddressRead] (or_intror eq_refl) Plan Ctx Out Wide Dest DI _ Sep LD (bounds_at _ _ _ _ _ _ _ _ Active) Good (here _ _ _ _ _ _ _ _ Active)
       (proj1 (proj2 Same)) (proj1 Same) _ _ Exact Pass Skip Run Ghost Word WriteAt _ _).
     + intros k J. change (In (d,k) (pm_temps pm)) in J. rewrite Inventory in DI,J.
@@ -109,7 +109,7 @@ Proof.
       assert (Lower : get_reg S64 RCX t = read_at S64 (bytes u) h).
       { unfold t. rewrite get_set_reg_other by discriminate. rewrite get_set_reg_same by reflexivity. rewrite wrap_small by apply read_at_range. now rewrite (proj1 Same). }
       rewrite Lower in Update.
-      destruct (pair_frame w md os a c s f st st out locals [] b ins rest j m fuel u v' K K ro arrays dest _ _ _ _ Valid At Origins Scanned Ready Active Plan Ctx Current Wait Free State M Local
+      destruct (pair_frame w md os a c s f st st out locals cs b ins rest j m fuel u v' K K ro arrays dest _ _ _ _ Valid At Origins Scanned Ready Active Plan Ctx Current Wait Free State M Local
         (fun _ H => H) Heap Root Update (or_intror (conj (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ u _ _ Active Live ltac:(discriminate) Plan Ctx ltac:(intros ? ? ? ?; reflexivity)) Words)) Prior)
         as [Frame New].
       rewrite Boundary. apply leaf. split; [apply Site|]. constructor; try assumption.
@@ -119,13 +119,13 @@ Proof.
       * unfold backed. now rewrite M.
       * apply running; [|now exists s|exact Begin]. split; [reflexivity|]. split; [intro Bad; change (local_objects f = []) in Bad; now rewrite Bad in Member|]. split; [exact Neg|discriminate].
       * destruct New as (Heap' & Active' & Parents'). exists K,ro,arrays. split; [exact Heap'|]. split.
-        { split; [exact Away|]. eapply SelectAuxCut.result_homes; [exact Active|exact Live|exact Plan|exact Ctx|exact Homes|reflexivity|reflexivity|reflexivity| |exact Words|].
+        { split; [exact Away|]. eapply SelectAuxCut.result_homes; [exact Active|exact (here _ _ _ _ _ _ _ _ Frame)|exact Plan|exact Ctx|exact Homes|reflexivity|reflexivity|reflexivity| |exact Words|].
           - intros ? ? ? ?. reflexivity.
           - intros lw cap Old. eapply home_change; [exact Old|reflexivity|auto|auto|].
             intros y Y. destruct (metadata_at _ _ _ _ _ _ _ _ Heap y Y),(metadata_at _ _ _ _ _ _ _ _ Heap' y Y). split; congruence. }
         split; [|exact Parents']. split; [exact Active'|]. eapply SelectForwardKeep.keep; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Path|
           exact More|exact (fun z (H : K z) => H)|exact Current|exact Retained|exact Held|].
         exact (SelectPointerDemand.held_update w md K m ro s u v' f st out dest _ _ rc d next (body_frame _ _ _ _ _ Image) State eq_refl eq_refl LD Root Update).
-      * eapply SelectLocalKeep.private_live; [exact Live|intros; reflexivity|exact (area _ _ _ _ _ _ _ _ Active)|discriminate|discriminate|reflexivity|reflexivity|reflexivity|].
+      * eapply SelectLocalKeep.private_live; [exact Live|exact (here _ _ _ _ _ _ _ _ Active)|exact (here _ _ _ _ _ _ _ _ Frame)|exact (area _ _ _ _ _ _ _ _ Active)|discriminate|discriminate|reflexivity|reflexivity|reflexivity|].
         split; [reflexivity|]. split; [change (declarations rest = declarations ins); congruence|exact Words].
 Qed.

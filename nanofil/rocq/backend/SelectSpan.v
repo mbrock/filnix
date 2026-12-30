@@ -128,7 +128,7 @@ Proof.
     intros K' ro' Meta Old. destruct Program as (_ & _ & _ & Env).
     eapply local_demands; [exact Valid|exact Plain|exact Keep|exact Env|exact Ready|exact Path|exact Steps|exact Flow|
       exact Rep|exact Active|exact Meta|exact (proj1 Effect)|exact Old].
-  - eapply keep_locals; [exact State|exact Local|discriminate|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact Effect|exact Preserved].
+  - eapply keep_locals; [exact State|exact Active|exact Local|discriminate|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact Effect|exact Preserved].
   - now rewrite (proj1 Preserved),(proj1 Effect).
 Qed.
 

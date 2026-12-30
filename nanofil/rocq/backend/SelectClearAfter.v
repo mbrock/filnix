@@ -56,7 +56,7 @@ Proof.
   destruct (store_frame md (call_machine c) cs s _ ls pm rc (after_poll last u) u S64 addr value
     Links State (SelectPanic.framed_link _ Framed) Room (fun y R => proj1 (Away y (SelectRuntime.protect_reserved _ _ _ _ _ _ _ R)))) as [Saved Final].
   refine (protected_after w md os a x c s (after_poll st u) locals cs b [] ins rest j m fuel u t K ro arrays ls (after_poll last u) (lc_mem next)
-    Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved Final Map eq_refl _ _ Live Local (fun A => proj1 (Installed A)) _).
+    Ready Plan Ctx Active Body Chain Callers Parents Scanned Shape Free Saved Final Map eq_refl _ _ Live Local _).
   - intros y Word. destruct (Away y Word) as [Data Shadow]. rewrite Store. unfold write_at.
     rewrite !write_bytes_outside; assumption || reflexivity.
   - exact (retained_pointer w md c cur next u t K ro arrays base obj addr value lw tag Ready H eq_refl Source Kept

@@ -99,7 +99,7 @@ Proof.
     destruct Window as (_ & _ & res' & done & retok & exc & finish & last & _ & _ & _ & Bound & Addr & _). split; [exact Bound|now symmetry].
   - split; [eexists; split; [exact Child|exact Parents]|]. split; [exact Links|]. split.
     + exact (save_adapter w md os a c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume
-        Back eq_refl Borrow Apart State Link Framed NZ Plan Ctx Home Objects Window).
+        Back eq_refl Borrow Apart State Link Framed NZ Plan Ctx Home Objects Window Fixed).
     + split; [change (limit entry - stack_slack + 8 <= stack entry); now rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child)))|].
       split; [exact Align|]. split; [split; [intros i At; exact (proj1 (Slots i At))|exact Depth]|]. split.
       * exact Args.

@@ -98,7 +98,7 @@ Proof.
     split; [reflexivity|]. split; [exact Locals|]. split; [change (fuel-1 < 0); lia|intros; discriminate].
   - exists K,ro,arrays. split; [destruct Kept; now constructor|]. split; [exact Exclude|]. split; [|exact (conj Parents (conj Scanned Free))].
     exact Last.
-  - eapply SelectLocalJump.by_moves; [exact CurrentFrame|exact LocalState|discriminate|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| |exact Words].
+  - eapply SelectLocalJump.by_moves; [exact CurrentFrame|exact LocalState|discriminate|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| |exact Words|exact (here _ _ _ _ _ _ _ _ Frame)].
     intro Once. pose proof (SelectLocalJump.target_of _ _ _ _ _ _ _ _ _ _ _ _ _ (To dst) Program Ready Path (or_introl eq_refl) Once target Found) as NoneLeft.
     rewrite Insts,(skip_declarations _ _ Skip) in NoneLeft.
     change (SelectLocalPrefix.declarations rest = SelectLocalPrefix.declarations xs).

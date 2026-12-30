@@ -11,15 +11,16 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectLocalState SelectLocalPrivate SelectLocalRoots SelectLocalWrite SelectRetained SelectReturn
   SelectLocalPairStore SelectLocalForm SelectLocalPairSource SelectLocalShadow.
 From Backend Require Amd64IntegerPair SelectALU SelectLocalApart SelectRuntime SelectForwardKeep SelectAuxPrivate.
+From Backend Require SelectPromotionRoots.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Lemma write_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) hs ge c x st last locals b ins
+Lemma write_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) hs ge c s x st last locals cs b ins
     locs rest j m fuel u v q id size base obj root off src pc :
   let f := fn x in let rc := context x in let pl := lowered x in
-  let lo := layout_of md in let pm := lo_place lo f in let s := call_machine c in
-  let l := cursor f st locals [] b ins j m fuel in let raw := RawStorePointer 0 src (Tmp q) [LowerWrite;AddressWrite] in
-  let before := cursor f last locals [] b (raw :: locs ++ rest) j m fuel in
+  let lo := layout_of md in let pm := lo_place lo f in
+  let l := cursor f st locals cs b ins j m fuel in let raw := RawStorePointer 0 src (Tmp q) [LowerWrite;AddressWrite] in
+  let before := cursor f last locals cs b (raw :: locs ++ rest) j m fuel in
   let p := at_slot s (ls_payload obj)+off in let h := at_slot s (ls_aux obj)+8+off in
   let lines := flat_map (local_store_eff_lines rc src) [LowerWrite;AddressWrite] in let finish := (pc + length lines)%nat in
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
@@ -31,39 +32,39 @@ Lemma write_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect
   access_res m (Values.addr base+off) (Obj base) 8 Write 8 = Some ok ->
   prepared_insts locs = [] -> local_path ge lo [] l before -> only_ghosts st last -> located_operands lo before ->
   lookup q (view pm last) = Some (WPtr (mkPtr (Values.addr base+off) (Obj base))) -> raw_address (Values.addr base+off) 0 = Values.addr base+off ->
-  f = call_function c -> declarations ins = [] -> declarations rest = [] ->
+  declarations ins = [] -> declarations rest = [] ->
   In (id,size) (local_objects f) -> lookup id locals = Some (Some base) -> layout_ok f pl rc id size = true ->
   storage rc id = Some (obj,root) -> installed (SelectRuntime.local_space w) rc s u m id size base ->
   0 <= off -> off+8 <= size -> off mod 8 = 0 -> fuel < 0 -> active_frame w md os a c s l u ->
   (exists start, inv w md os a ge c l start u) -> lines <> [] -> placed_at (output_lines os) pc lines ->
   (forall i, (pc < i < finish)%nat -> cuts os md i = false) -> ordinary_cut os md finish ->
-  (forall mem, exists y, site os md y (cursor f last locals [] b rest j mem fuel) finish) ->
+  (forall mem, exists y, site os md y (cursor f last locals cs b rest j mem fuel) finish) ->
   segment FileCall.owned result a hs ge lo (cuts os md)
     (rep os md (inv w md os a ge)) c false l pc v.
 Proof.
-  intros f rc pl lo pm s l raw before p h lines finish Plan Ctx Origins At Pm Home Body Same Shadow PAddr HAddr Access Aux Own Priv Pass
-    Skip Run Ghost Typed Word Exact Fn Start End Member Lookup Layout Storage Installed Low High Align Neg Active
+  intros f rc pl lo pm l raw before p h lines finish Plan Ctx Origins At Pm Home Body Same Shadow PAddr HAddr Access Aux Own Priv Pass
+    Skip Run Ghost Typed Word Exact Start End Member Lookup Layout Storage Installed Low High Align Neg Active
     [start [Ready Outside Origin Path Replay Back _ Roots Program Live]] Nonempty Here Inside [Boundary Begin] Site.
   pose proof Program as (Valid & Plain & Reads & Env).
-  destruct Roots as (K & ro & arrays & Heap & [Exclude Homes] & Cells & _ & Scanned & Lock).
+  destruct Roots as (K & ro & arrays & Heap & [Exclude Homes] & Cells & Wait & Scanned & Lock).
   destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Path Run Cells) as [_ Current].
   pose proof (ghost_body _ _ _ _ _ _ Ghost Body) as Image.
   pose proof (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx) as Area.
-  destruct (pair_source w md ge c x last locals b (locs ++ rest) j m fuel u v src q K ro id size obj root off
+  destruct (pair_source w md ge s x last locals cs b (locs ++ rest) j m fuel u v src q K ro id size obj root off
     Pm Layout Storage Low High Shadow Area Image Same Home Typed Current) as (addr & lw & tag & Input & Eval & Small & Root & Apart).
   pose proof (preserve_body _ _ _ _ _ _ Same Image) as After.
   destruct Same as (Bytes & Map & Reg).
   assert (Frame : exit_area rc s v).
   { destruct Area as [A B C D E F G H I]. constructor; try assumption. intros z J. unfold accessible. rewrite Map. now apply G. }
-  pose proof (write_pair a c lo l rc v p h src addr lw Frame (proj1 (body_frame _ _ _ _ _ After)) Input Apart PAddr HAddr
+  pose proof (write_pair a c lo l rc s v p h src addr lw (bounds_at _ _ _ _ _ _ _ _ Active) Frame (proj1 (body_frame _ _ _ _ _ After)) Input Apart PAddr HAddr
     ltac:(unfold accessible; now rewrite Map) ltac:(unfold accessible; now rewrite Map) Own Priv) as Trace.
   set (value := wrap S64 addr). set (mem := store_aux (store_bytes m (Values.addr base+off) 8 value) (Values.addr base+off) tag).
-  set (next := cursor f last locals [] b rest j mem fuel).
+  set (next := cursor f last locals cs b rest j mem fuel).
   assert (Full : local_path ge lo [] l next).
-  { eapply rt_trans; [exact Run|]. eapply rt_trans; [|exact (local_locations ge lo [] f last locals [] b locs rest j mem fuel Skip)].
+  { eapply rt_trans; [exact Run|]. eapply rt_trans; [|exact (local_locations ge lo [] f last locals cs b locs rest j mem fuel Skip)].
     apply rt_step. split; [|split; [reflexivity|split; [reflexivity|intros name _ []]]].
     eapply lstep_local with (s0:=last) (s1:=last) (s2:=last)
-      (c':=mkConfig (Semantics.mkFrame f (view pm last) locals None (Exec b (locs ++ rest) j)) (callers_of lo []) mem fuel);
+      (c':=mkConfig (Semantics.mkFrame f (view pm last) locals None (Exec b (locs ++ rest) j)) (callers_of lo cs) mem fuel);
       try apply loses_same; try reflexivity.
     - apply step_next. unfold before,raw,cursor. cbn [Semantics.step config_of with_store c_frame frame_of fr_at fr_doomed c_mem
         lc_frame lc_mem lf_at lf_doomed inst_step fr_env value_x lf_store lf_fn].
@@ -91,26 +92,31 @@ Proof.
   assert (Written : read_at S64 (bytes stored) h = lw).
   { unfold stored,pair_stored. cbn [set_reg set_bytes bytes]. rewrite read_write_at_apart; [now rewrite read_write_at_same|].
     left. change (h+8 <= p). unfold h,p,at_slot. lia. }
+  pose proof (proj1 (body_frame _ _ _ _ _ Body)) as BP.
+  assert (BP' : get_reg S64 RBP stored = stack s - 8) by exact (proj1 (body_frame _ _ _ _ _ After)).
   assert (Alive : SelectLocalState.live w md c next stored).
-  { eapply shadow_live with (u:=data); [exact Plan|exact Ctx| |exact End|exact Layout|exact Storage|exact Low|exact High|exact Keep].
-    eapply after_write; [exact Plan|exact Ctx|exact Live|exact Start|exact End|exact Member|exact Lookup|exact Storage|exact Low|exact High| |intros; reflexivity].
+  { eapply shadow_live with (u:=data); [exact BP|exact BP'|exact Plan|exact Ctx| |exact End|exact Layout|exact Storage|exact Low|exact High|exact Keep].
+    eapply after_write; [exact BP|exact BP|exact Plan|exact Ctx|exact Live|exact Start|exact End|exact Member|exact Lookup|exact Storage|exact Low|exact High| |intros; reflexivity].
     exact (Amd64IntegerPair.integer_access_ok _ _ _ _ Write _ _ Write (Z.le_refl _) eq_refl Pass). }
   destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Path Full Cells) as [Reached New].
   pose proof Installed as (Lo & Hi & _ & Region & OwnBytes & _).
   assert (Has : local_objects f <> []) by (intro Bad; now rewrite Bad in Member).
   assert (Kept : retained_on w md c next u K ro arrays).
-  { refine (retain_write w md c l next u K ro arrays base size off 8 value (m_aux mem) (atomic_address mem) Ready ltac:(now rewrite <- Fn)
+  { refine (retain_write w md c l next u K ro arrays base size off 8 value (m_aux mem) (atomic_address mem) Ready ltac:(destruct (proj1 (proj2 (Live Has))) as [Fn|Nested]; [left; now rewrite <- Fn|now right])
       (proj1 Lo) Hi Region OwnBytes (Exclude id size base Member Lookup) Low High _ eq_refl Heap).
     intros z Away. unfold mem. cbn [store_aux store_bytes m_aux atomic_address].
     rewrite (proj2 (Z.eqb_neq z (Values.addr base+off)) ltac:(lia)). split; reflexivity. }
   rewrite Pm in Image.
-  destruct (after_private w md os a c f pl rc l last locals b rest j mem fuel u stored K ro arrays id size obj root
+  assert (Older : suspended_demands w md c next u K ro).
+  { destruct Wait as (links & Waiting & Prefix). exists links. split; [|exact Prefix].
+    eapply SelectPromotionRoots.waiting_more; [|exact Waiting]. split; [auto|intros; now split]. }
+  destruct (after_private w md os a c s f pl rc l last locals cs b rest j mem fuel u stored K ro arrays id size obj root
     Ready Plan Ctx eq_refl eq_refl Active Image Layout Storage Map Private
     ltac:(intros r; transitivity (get_reg S64 (home_register r) v); [destruct r; reflexivity|apply Reg; [right; right; now exists r|destruct r; discriminate]])
-    (Reg _ (or_introl eq_refl) ltac:(discriminate)) (Reg _ (or_intror (or_introl eq_refl)) ltac:(discriminate)) Kept Exclude New Origins Valid At Scanned Lock
-    (SelectAuxPrivate.live_headers w md c l _ _ _ _ Live ltac:(reflexivity) ltac:(discriminate) Plan Ctx) Alive
-    (shadow_homes w md c f pl rc st last locals b ins rest j m fuel u stored id size base obj root off value tag lw K ro
-      Plan Ctx Live Start Homes Member Lookup Layout Storage Low High Align Pass Root Written Same)) as [Final Resident].
+    (Reg _ (or_introl eq_refl) ltac:(discriminate)) (Reg _ (or_intror (or_introl eq_refl)) ltac:(discriminate)) Kept Exclude New Older Origins Valid At Scanned Lock
+    (SelectAuxPrivate.live_headers w md c l _ _ _ _ Live (here _ _ _ _ _ _ _ _ Active) ltac:(discriminate) Plan Ctx) Alive
+    (shadow_homes w md c f pl rc st last locals cs b ins rest j m fuel s u stored id size base obj root off value tag lw K ro
+      BP BP' Plan Ctx Live Start Homes Member Lookup Layout Storage Low High Align Pass Root Written Same)) as [Final Resident].
   constructor; try assumption.
   - exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Full).
   - change (backed c v). unfold backed. now rewrite Map.

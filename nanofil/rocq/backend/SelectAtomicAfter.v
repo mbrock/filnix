@@ -41,11 +41,9 @@ Proof.
   split; [exact Active|]. exists J,ro,arr. split; [exact New|]. split.
   - split; [exact (SelectLocalHeapWrite.exclude_live w md c f (lowered x) rc st locals cs b ins j m fuel t K J Installed Plan Ctx (proj1 Local) Old)|].
     destruct (local_objects f) as [|decl ds] eqn:E; [apply SelectLocalHomes.absent; exact E|].
-    pose proof (continuation _ _ _ _ _ _ _ _ State) as Cont.
-    assert (cs = []) by (apply (proj1 (Installed ltac:(change (local_objects f <> []); rewrite E; discriminate)))).
-    subst cs. change (s = call_machine c) in Cont.
-    refine (SelectLocalHomes.keep_homes w md c l t K ro next t J ro (proj2 Local) eq_refl eq_refl _ _ _).
-    + intros p r P C _. rewrite <- Cont. split; [exact (area _ _ _ _ _ _ _ _ State _ _ P C)|intros d _ _ _; reflexivity].
+    pose proof (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ State)) as BP.
+    refine (SelectLocalHomes.keep_homes w md c l t K ro next t J ro s BP BP (proj2 Local) eq_refl eq_refl _ _ _).
+    + intros p r P C _. split; [exact (area _ _ _ _ _ _ _ _ State _ _ P C)|intros d _ _ _; reflexivity].
     + intros y n d Y D i I Fit. cbn [next cursor lc_mem store_atomic m_aux].
       destruct (Z.eqb_spec (Values.addr d+8*i) addr) as [Eq|]; [|reflexivity].
       destruct (Installed ltac:(change (local_objects f <> []); rewrite E; discriminate)) as (_ & _ & _ & _ & _ & All).

@@ -14,8 +14,8 @@ Definition pair_stored u p q x lw :=
   let v := set_bytes (write_at S64 (bytes u) q lw) (set_reg S64 RCX lw u) in
   set_bytes (write_at S64 (bytes v) p (wrap S64 x)) (set_reg S64 RSI (wrap S64 x) v).
 
-Lemma write_pair {rt code} (a : addresses rt code) c lo l rc u p q src x lw :
-  let s := call_machine c in
+Lemma write_pair {rt code} (a : addresses rt code) c lo l rc s u p q src x lw :
+  within c s ->
   exit_area rc s u -> get_reg S64 RBP u = stack s - 8 -> pair_input rc s u src x lw ->
   (forall n d, src = Tmp n -> nm_find n (rc_reg rc) = None -> slot (rc_cx rc) (KTmp n) = Some d ->
     at_slot s d + 8 <= q \/ q + 8 <= at_slot s d) ->
@@ -25,13 +25,13 @@ Lemma write_pair {rt code} (a : addresses rt code) c lo l rc u p q src x lw :
   trace a c lo l (flat_map (local_store_eff_lines rc src) [LowerWrite;AddressWrite]) u
     (eq (pair_stored u p q x lw)).
 Proof.
-  intros s Area BP Input Apart P Q A B OwnP OwnQ.
+  intros Bounds Area BP Input Apart P Q A B OwnP OwnQ.
   set (t := set_reg S64 RCX lw u). set (v := set_bytes (write_at S64 (bytes u) q lw) t).
   set (z := set_reg S64 RSI (wrap S64 x) v).
   assert (Lower : moves a c lo l u (rlower_load rc src "rcx") t /\ wrap S64 lw = lw).
   { destruct src as [n|num|]; [| |contradiction].
     - destruct Input as [_ (d & Slot & Range & Cell)]. unfold rlower_load,lower_load,slot_load,with_slot. rewrite Slot.
-      split; [exact (read_saved a c lo l rc u Area u d "rcx" RCX lw Range eq_refl BP eq_refl (eq_sym Cell))|].
+      split; [exact (read_saved_at a c lo l rc s u Bounds Area u d "rcx" RCX lw Range eq_refl BP eq_refl (eq_sym Cell))|].
       rewrite Cell. apply wrap_small,read_at_range.
     - destruct Input as [_ ->]. split; [|reflexivity]. eapply decoded_move with (i:=IMov S64 (SImm 0) RCX);
         [auto|reflexivity|intros; discriminate|reflexivity]. }
@@ -50,7 +50,7 @@ Proof.
           [auto|destruct r; reflexivity|intros; discriminate|].
         intro h. unfold get_reg. rewrite wrap_wrap. destruct r; reflexivity.
       + destruct Addr as (d & Slot & Range & Cell). unfold with_slot,z. rewrite Slot,Cell.
-        rewrite wrap_small by apply read_at_range. apply (read_saved a c lo l rc u Area v d "rsi" RSI _ Range eq_refl BP eq_refl).
+        rewrite wrap_small by apply read_at_range. apply (read_saved_at a c lo l rc s u Bounds Area v d "rsi" RSI _ Range eq_refl BP eq_refl).
         apply bytes_agree. intros i I. change (0 <= i < 8) in I. specialize (Apart n d eq_refl Place Slot).
         unfold v,write_at. cbn [bytes set_bytes]. rewrite write_bytes_outside; [reflexivity|].
         change (at_slot s d+i < q \/ q+8 <= at_slot s d+i). lia.

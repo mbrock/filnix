@@ -149,24 +149,21 @@ Proof.
         - refine (SelectLocalHeapWrite.exclude_stack _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Locals Plan Ctx (proj1 Exclude) _).
           intros h obj Found _ KindOf New. exact (OldStack h obj New Found KindOf).
         - eapply SelectAuxCut.result_homes with (K:=more) (ro:=ro');
-            [exact Active|exact Locals|exact Plan|exact Ctx| |reflexivity|reflexivity|reflexivity|
+            [exact Active|exact (here _ _ _ _ _ _ _ _ Frame')|exact Plan|exact Ctx| |reflexivity|reflexivity|reflexivity|
              |exact Words|].
-          + eapply SelectAuxCut.registers; [| |apply Trace; [exact Locals|split; [exact (proj1 Exclude)|]]]; try reflexivity.
-            eapply SelectAuxCut.registers; [| |exact (proj2 Exclude)]; reflexivity.
+          + eapply SelectAuxCut.registers; [| | |apply Trace; [exact Locals|split; [exact (proj1 Exclude)|]]]; try reflexivity.
+            eapply SelectAuxCut.registers; [| | |exact (proj2 Exclude)]; reflexivity.
           + intros e Safe _ _. apply KeepWords. destruct Safe. constructor; assumption.
           + intros lw k Old. eapply home_change; [exact Old|reflexivity|auto|auto|].
             intros q Q. destruct (metadata_at _ _ _ _ _ _ _ _ Heap q Q), (metadata_at _ _ _ _ _ _ _ _ Heap' q Q). split; congruence. }
       split; [|exact Parents'].
       apply at_cut; [|exact Active']. destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path) as [_ [D R]].
       exact (SelectForwardKeep.past_helper (fn x) D (b_label b) lead (Let d P Copy [Global n]) (trail ++ extra) rest (b_jump b) R ltac:(discriminate) Last).
-    + intro Nonempty. assert (Outer : cs = []) by exact (proj1 (Locals Nonempty)). revert Nonempty.
-      subst cs. eapply SelectLocalState.carry; [exact Locals|reflexivity|reflexivity|reflexivity|discriminate|discriminate| |auto|].
+    + eapply SelectLocalState.carry; [exact Locals|reflexivity|reflexivity|reflexivity|discriminate|discriminate| |auto|exact (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ Active))|exact (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ Frame'))|].
       * symmetry. unfold ins. cbn [SelectLocalState.remaining next cursor lc_frame lf_at].
         rewrite (skip_declarations _ _ Lead). exact (skip_declarations _ _ Last).
       * intros pl rc f Lower Context y k Layout. unfold f in Lower,Context,Layout. cbn [lc_frame lf_fn] in Lower,Context,Layout.
         rewrite Plan in Lower. injection Lower as <-. rewrite Ctx in Context. injection Context as <-.
-        pose proof (continuation _ _ _ _ _ _ _ _ Active) as Top.
-        change (entry = call_machine c) in Top. rewrite <- Top.
         eapply SelectLocalKeep.kept_binding; [exact Layout|exact (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)|].
         intros e Safe Away _. rewrite (Words e (slot_align _ _ _ _ Safe) ltac:(cbn [lf_fn] in Away; rewrite <- Pm in Away; exact Away)).
         apply KeepWords. destruct Safe. constructor; assumption.

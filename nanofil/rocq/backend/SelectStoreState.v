@@ -49,24 +49,23 @@ Record pending_store (K : oid -> Prop) arrays t : Prop := {
 }.
 
 Lemma keep_private K u t : active_frame w md os a c s (physical l u) u ->
+  SelectRep.active md s (physical l t) t ->
   local_roots w md c l u K ro -> SelectLocalState.live w md c l u ->
   (forall b, lf_at (lc_frame l) <> Enter b None) -> metadata_kept w u t ->
   (forall pl rc, let f := lf_fn (lc_frame l) in Abi.lower_function (Abi.module_symbols md) f = Some pl ->
     allocated_context (Abi.module_symbols md) f pl = Some rc -> SelectLocalKeep.local_words rc (allocated_placement f pl rc) s u t) ->
   local_roots w md c l t K ro /\ SelectLocalState.live w md c l t /\ forall b, lf_at (lc_frame l) <> Enter b None.
 Proof.
-  intros State [Away Homes] Alive Point Meta Words. split; [split; [exact Away|]|split; [|exact Point]].
-  - destruct (local_objects (lf_fn (lc_frame l))) eqn:E; [now apply SelectLocalHomes.absent|].
-    pose proof (continuation _ _ _ _ _ _ _ _ State) as Top. cbn [physical lc_callers] in Top.
-    rewrite (proj1 (Alive ltac:(rewrite E; discriminate))) in Top. change (s = call_machine c) in Top.
-    refine (SelectLocalHomes.keep_homes w md c l u K ro l t K ro Homes eq_refl eq_refl _ _ _).
-    + intros pl rc P C _. rewrite <- Top. exact (conj (area _ _ _ _ _ _ _ _ State _ _ P C) (Words _ _ P C)).
+  intros State Active [Away Homes] Alive Point Meta Words.
+  pose proof (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ State)) as Before.
+  pose proof (SelectLocalState.active_base _ _ _ _ Active) as After.
+  split; [split; [exact Away|]|split; [|exact Point]].
+  - refine (SelectLocalHomes.keep_homes w md c l u K ro l t K ro s Before After Homes eq_refl eq_refl _ _ _).
+    + intros pl rc P C _. exact (conj (area _ _ _ _ _ _ _ _ State _ _ P C) (Words _ _ P C)).
     + reflexivity.
     + intros lw cap Old. eapply home_change; [exact Old|reflexivity|auto|auto|exact Meta].
-  - intros Any. pose proof (continuation _ _ _ _ _ _ _ _ State) as Top. cbn [physical lc_callers] in Top.
-    rewrite (proj1 (Alive Any)) in Top. change (s = call_machine c) in Top. revert Any.
-    eapply SelectLocalState.carry; [exact Alive|reflexivity|reflexivity|reflexivity|exact Point|exact Point|reflexivity|auto|].
-    intros pl rc f P C x n Test. rewrite <- Top.
+  - eapply SelectLocalState.carry; [exact Alive|reflexivity|reflexivity|reflexivity|exact Point|exact Point|reflexivity|auto|exact Before|exact After|].
+    intros pl rc f P C x n Test.
     eapply SelectLocalKeep.kept_binding; [exact Test|exact (area _ _ _ _ _ _ _ _ State _ _ P C)|exact (Words _ _ P C)].
 Qed.
 
@@ -96,7 +95,7 @@ Proof.
   - intros K' New. apply Dest. eapply slot_demands; [| |exact New].
     + intros n k d InT Occ. symmetry. now apply (Slots n k d).
     + intros x M. destruct (Meta x M). now split.
-  - exact (keep_private _ _ _ State Apart Alive Point Meta Words).
+  - exact (keep_private _ _ _ State Active Apart Alive Point Meta Words).
 Qed.
 
 (** We use the same register description on both paths. If the

@@ -78,9 +78,8 @@ Proof.
   destruct (item_facts _ _ (proj1 Site)) as (At & _ & Plan & Ctx & _). apply nth_error_In in At. apply nth_error_In in B.
   pose proof Inv as [Ready Outside Origin Path Replay Back _ Roots Program Live].
   pose proof Program as (Valid & Plain & Reads & Env).
-  destruct (declared w md c (fn x) _ _ st locals cs b (flat_map source pre) lead _ m fuel u q id off n r al size
-    Live Member B Body Lead Plan Ctx) as (-> & Fn & Layout & base & Lookup & Installed).
-  pose proof (continuation _ _ _ _ _ _ _ _ Active) as Top. change (s = call_machine c) in Top. subst s.
+  destruct (declared w md c (fn x) _ _ st locals cs b (flat_map source pre) lead _ m fuel u q id off n r al size s
+    Live Member B Body Lead Plan Ctx (here _ _ _ _ _ _ _ _ Active)) as (Layout & base & Lookup & Installed).
   assert (Has : local_objects (fn x) <> []) by (intro Bad; now rewrite Bad in Member).
   assert (Start : declarations ins = []).
   { unfold ins in Body |- *. rewrite (skip_declarations _ _ Lead). rewrite app_assoc in Body.
@@ -97,7 +96,7 @@ Proof.
   assert (Pm : pm = allocated_placement (fn x) (lowered x) (context x)).
   { unfold pm,lo,layout_of. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
   pose proof (here _ _ _ _ _ _ _ _ Active) as Rep. pose proof (bounds_at _ _ _ _ _ _ _ _ Active) as Bounds.
-  assert (Image : body pm (context x) (call_machine c) st u).
+  assert (Image : body pm (context x) s st u).
   { destruct Rep as (pl & rc & P & R & Image). cbn [at_inst lc_frame lf_fn lf_store] in P,R,Image.
     rewrite Plan in P. injection P as <-. rewrite Ctx in R. injection R as <-. exact Image. }
   pose proof Installed as (_ & _ & _ & Region & _ & o & root & Find & Size & Root & _).
@@ -112,10 +111,10 @@ Proof.
   assert (Exact : raw_address (Values.addr base+off) 0 = Values.addr base+off).
   { destruct (proj1 Replay _ _ Region) as [Lo Hi]. cbn [r_end] in Hi. unfold raw_address. rewrite Z.add_0_r. apply Z.mod_small.
     destruct Params as (_ & Pos & _). lia. }
-  destruct (checked_local ge md (fn x) _ _ st locals [] (b_label b) gap (raw::locs ++ rest) (b_jump b) m fuel q id off n r al base
+  destruct (checked_local ge md (fn x) _ _ st locals cs (b_label b) gap (raw::locs ++ rest) (b_jump b) m fuel q id off n r al base
     Valid At Pm Q Gap Lookup Allowed) as (last & Checked & Ghost & Word).
-  set (curr := cursor (fn x) st locals [] (b_label b) ins (b_jump b) m fuel).
-  set (before := cursor (fn x) last locals [] (b_label b) (raw::locs ++ rest) (b_jump b) m fuel).
+  set (curr := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
+  set (before := cursor (fn x) last locals cs (b_label b) (raw::locs ++ rest) (b_jump b) m fuel).
   assert (Run : local_path ge lo [] curr before).
   { eapply rt_trans; [|exact Checked]. now apply local_locations. }
   set (lines := local_check (rc_cx (context x)) (eb_label eb) (decimal idx) id off (mkKind n (rights_write r) al)).
@@ -130,11 +129,11 @@ Proof.
       try rewrite Lines in Placed,Inside,Boundary,Next.
     + assert (Inventory : pm_temps pm = function_temps (fn x)) by now rewrite Pm.
       rewrite <- Inventory in DI.
-      assert (HD : integer_destination pm (context x) c (call_machine c) m u d).
+      assert (HD : integer_destination pm (context x) c s m u d).
       { apply (load_destination _ x _ _ _ _ _ _ Ctx Pm DH Dst). intros ofs Place.
         apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Image))].
         eapply (slots _ _ _ _ _ _ _ _ Active _ _ d cls ofs Plan Ctx); cbn [at_inst lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
-      refine (payload_segment md a hs ge _ _ c (call_machine c) (fn x) _ _ st last locals [] (b_label b) ins locs rest (b_jump b)
+      refine (payload_segment md a hs ge _ _ c s (fn x) _ _ st last locals cs (b_label b) ins locs rest (b_jump b)
         m fuel u v (Values.addr base+off) (Obj base) n r al q (Values.addr base+off) 0 d t cls z _ Plan Ctx Load HD DI _ Rep (proj1 Same) (proj1 (proj2 Same))
         (fun s => preserve_body _ _ _ _ _ _ Same) _ Width Allowed Skip (local_run _ _ _ _ _ Run) Ghost Word Exact Placed _ _).
       * intros j J. change (In (d,j) (pm_temps pm)) in J. rewrite Inventory in DI,J.
@@ -148,7 +147,7 @@ Proof.
            split; [exact Negative|]. split; [exact BeginPath|eapply SelectLiveness.append_core; eassumption].
         -- exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_local _ _ _ _ _ _ _ Program Ready Replay Run) Steps).
         -- unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Back.
-        -- apply running; [|exists (call_machine c); eapply keep_frame; eassumption|exact Begin].
+        -- apply running; [|exists s; eapply keep_frame; eassumption|exact Begin].
            split; [reflexivity|]. split; [intro Bad; now elim (Has Bad)|]. split; [exact Neg|discriminate].
         -- eapply private_roots; [exact Ready|exact Active|exact State|exact Roots|exact Effect|reflexivity|discriminate|discriminate|exact Origins|exact Program|exact Path|exact Live|exact (proj2 (proj2 Preserved))| |].
            { intros K ro pl rc f Lower Ctx0 Meta BP Before.
@@ -158,12 +157,12 @@ Proof.
            destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K ro u Valid Plain Reads Env Ready Path Run Old) as [Reached Current].
            eapply local_demands; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Reached|exact Steps|exact Flow|
              eapply ghost_rep; [exact Ghost|exact Rep]|exact State|exact Meta|exact (proj1 Eff)|exact Current].
-        -- eapply keep_locals; [exact Active|exact Live|discriminate|discriminate|exact Effect|].
+        -- eapply keep_locals; [exact Active|exact State|exact Live|discriminate|discriminate|exact Effect|].
            split; [reflexivity|]. split; [change (declarations rest = declarations ins); congruence|exact (proj2 (proj2 Preserved))].
-    + refine (store_local w md os a hs ge c (fn x) _ _ st last locals (b_label b) ins locs rest (b_jump b) m fuel u v q id size base obj root off d width cls z _ n al
-        Plan Ctx Origins At Pm Store Class _ Image Same Address Access _ Width Allowed Skip Run Ghost _ Word Exact Fn Start End Member Lookup Layout Storage Installed Low High Neg Active
+    + refine (store_local w md os a hs ge c s (fn x) _ _ st last locals cs (b_label b) ins locs rest (b_jump b) m fuel u v q id size base obj root off d width cls z _ n al
+        Plan Ctx Origins At Pm Store Class _ Image Same Address Access _ Width Allowed Skip Run Ghost _ Word Exact Start End Member Lookup Layout Storage Installed Low High Neg Active
         (ex_intro (fun pc => inv w md os a ge c curr pc u) (start os x) Inv) Placed _ Boundary _).
-      * apply (store_home x pm c (call_machine c) u cls d Pm Bounds Home). intros name src ofs Temp Place.
+      * apply (store_home x pm c s u cls d Pm Bounds Home). intros name src ofs Temp Place.
         eapply (slots _ _ _ _ _ _ _ _ Active _ _ name src ofs Plan Ctx); cbn [at_inst lc_frame lf_fn]; rewrite <- Pm; [exact Temp|now left].
       * left. intros; apply Owned.
       * apply (Typed c _ Ready). destruct Path as (ticks & init & first & Negative & StartPath & Reach).
@@ -177,15 +176,15 @@ Proof.
       destruct (shadow_access _ _ _ m _ _ _ Bounds Slot (proj1 (body_frame _ _ _ _ _ Image))) as (Target & Aux & Priv).
       rewrite Target in Shadow.
       destruct Pair as [(d & -> & -> & Lines & Home)|(src & -> & -> & Lines & Home)]; rewrite Lines in Nonempty,Placed,Inside,Boundary,Next.
-      * refine (read_local w md os a hs ge c x st last locals (b_label b) lead gap locs rest (b_jump b) m fuel u v q id size base obj root off d _
+      * refine (read_local w md os a hs ge c s x st last locals cs (b_label b) lead gap locs rest (b_jump b) m fuel u v q id size base obj root off d _
           Plan Ctx Origins At Pm Home Image Same Address Shadow Access Aux (fun t => Owned t Read) (Priv v Read) Data Allowed Lead Gap Skip Run Ghost Word Exact
           Q Start End Member Lookup Layout Storage Framed Test Params Neg Active
           (ex_intro (fun pc => inv w md os a ge c curr pc u) (start os x) Inv) Placed _ Boundary _).
         -- intros i I. apply Inside. lia.
         -- intros. now apply Next.
-      * refine (write_local w md os a hs ge c x st last locals (b_label b) ins locs rest (b_jump b) m fuel u v q id size base obj root off src _
+      * refine (write_local w md os a hs ge c s x st last locals cs (b_label b) ins locs rest (b_jump b) m fuel u v q id size base obj root off src _
           Plan Ctx Origins At Pm Home Image Same Slot Address Shadow Access Aux (fun t => Owned t Write) (fun t => Priv t Write) Allowed Skip Run Ghost _ Word Exact
-          Fn Start End Member Lookup Layout Storage Installed Low High Align Neg Active
+          Start End Member Lookup Layout Storage Installed Low High Align Neg Active
           (ex_intro (fun pc => inv w md os a ge c curr pc u) (start os x) Inv) Nonempty Placed _ Boundary _).
         -- apply (Typed c _ Ready). destruct Path as (ticks & init & first & Negative & StartPath & Reach).
            exists ticks,init,first. split; [exact Negative|]. split; [exact StartPath|].

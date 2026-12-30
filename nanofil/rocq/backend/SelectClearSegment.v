@@ -154,8 +154,8 @@ Proof.
         - intros y Lent. rewrite Map. now apply Back.
         - exact (same_words _ _ _ _ _ _ Bytes Map Scanned).
         - now rewrite Bytes.
-        - split; [split; [exact (proj1 Excluded)|exact (SelectAuxCut.registers _ _ _ _ _ _ _ _ Bytes Map (proj2 Excluded))]|].
-          split; [|discriminate]. eapply SelectLocalJump.cross; [exact Active|exact Locals|discriminate|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| |].
+        - split; [split; [exact (proj1 Excluded)|exact (SelectAuxCut.registers _ _ _ _ _ _ _ _ Bytes Map (eq_trans (proj1 (body_frame _ _ _ _ _ Before)) (eq_sym (proj1 (body_frame _ _ _ _ _ Body)))) (proj2 Excluded))]|].
+          split; [|discriminate]. eapply SelectLocalJump.cross; [exact Active|exact Locals|discriminate|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| | |exact Rep].
           + intro Once. symmetry. exact (skip_declarations _ _ Lead).
           + intros pl r g P Context e Good _ _. unfold contents. now rewrite Bytes. }
       refine (atomic_payload_by w md os a mode ge rep x c s st last locals cs b ins trail rest j m fuel v K ro arrays p addr base obj q n block index i
@@ -165,8 +165,7 @@ Proof.
       - intros k Range. apply Inside. lia.
       - intros out value tag next More Backed After Resident Words. rewrite <- End in Exit.
         apply (Exit _ out value tag More Backed After Resident).
-        eapply SelectLocalHeapWrite.heap_write; [exact Locals| |exact Plan|exact Ctx|exact (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)| | |exact (proj1 Excluded)|exact Kept|exact Found|reflexivity|].
-        + intro Top. pose proof (continuation _ _ _ _ _ _ _ _ Active) as Cont. subst cs. exact Cont.
+        eapply SelectLocalHeapWrite.heap_write; [exact Locals|exact (proj1 (body_frame _ _ _ _ _ Body))|exact (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ After))|exact Plan|exact Ctx|exact (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)| | |exact (proj1 Excluded)|exact Kept|exact Found|reflexivity|].
         + intros e Good Unused Ne. assert (At : slot_ok rc s v e) by (destruct Good; constructor; try assumption; unfold accessible; now rewrite Map).
           rewrite (Words e At Unused Ne). unfold contents. now rewrite Bytes.
         + exact (access_declarations lead p p None [] q side 8 Write 8 prior locs raw trail rest Lead eq_refl Skip Trail I).
@@ -184,8 +183,8 @@ Proof.
       n (Tmp p) aux Site State _ Hv Current Wait (same_words _ _ _ _ _ _ Bytes Map Scanned) _ _ _ _ Dest (eq_trans C EqBase) Aux Safe Apart _ Labels (Advance Machine) Helpers _ _).
     + intros y Lent. rewrite Map. now apply Back.
     + now rewrite Bytes.
-    + split; [exact (proj1 Excluded)|]. exact (SelectAuxCut.registers _ _ _ _ _ _ _ _ Bytes Map (proj2 Excluded)).
-    + eapply SelectLocalJump.cross; [exact Active|exact Locals|discriminate|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| |].
+    + split; [exact (proj1 Excluded)|]. exact (SelectAuxCut.registers _ _ _ _ _ _ _ _ Bytes Map (eq_trans (proj1 (body_frame _ _ _ _ _ Before)) (eq_sym (proj1 (body_frame _ _ _ _ _ Body)))) (proj2 Excluded)).
+    + eapply SelectLocalJump.cross; [exact Active|exact Locals|discriminate|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| | |exact Rep].
       * intro Once. symmetry. exact (skip_declarations _ _ Lead).
       * intros pl r g P Context e Good _ _. unfold contents. now rewrite Bytes.
     + refine (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ v _ _ Active Locals ltac:(discriminate) Plan Ctx _).
@@ -210,8 +209,7 @@ Proof.
       * intros k Range. apply Inside. change (i+19 <= k < i+19+length (clear_lines rc block index n p))%nat in Range. lia.
       * intros out value tag next More Backed After Resident Words. rewrite <- End,Nat.add_assoc in Exit.
         apply (Exit _ out value tag More Backed After Resident).
-        eapply SelectLocalHeapWrite.heap_write; [exact Locals| |exact Plan|exact Ctx|exact (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)| | |exact (proj1 Excluded)|exact Kept|exact Found|reflexivity|].
-        -- intro Top. pose proof (continuation _ _ _ _ _ _ _ _ Active) as Cont. subst cs. exact Cont.
+        eapply SelectLocalHeapWrite.heap_write; [exact Locals|exact (proj1 (body_frame _ _ _ _ _ Body))|exact (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ After))|exact Plan|exact Ctx|exact (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)| | |exact (proj1 Excluded)|exact Kept|exact Found|reflexivity|].
         -- intros e Good Unused Ne. assert (At : slot_ok rc s v e).
            { destruct Good. constructor; try assumption. unfold accessible. now rewrite Map. }
            destruct (Other e At Ne) as [Safe' Eq]. rewrite (Words e Safe' Unused Ne),Eq. unfold contents. now rewrite Bytes.

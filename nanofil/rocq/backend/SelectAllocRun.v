@@ -154,16 +154,16 @@ Proof.
         - assert (Saved : exists J, SelectLocalHomes.local_homes w md c curr u J ro /\
             forall lw cap, SelectRuntime.home_lower w J m ro u lw cap -> SelectRuntime.home_lower w more mem' flags u lw cap).
           { destruct (Trace ltac:(unfold arguments; destruct (al >=? sixteen); exact Locals)
-              ltac:(split; [exact (proj1 Exclude)|]; eapply SelectAuxCut.registers; [| |exact (proj2 Exclude)];
+              ltac:(split; [exact (proj1 Exclude)|]; eapply SelectAuxCut.registers; [| | |exact (proj2 Exclude)];
                 unfold arguments; destruct (al >=? sixteen); reflexivity)) as (J & Local & Move).
             exists J. split.
-            - eapply SelectAuxCut.registers; [| |exact Local]; unfold arguments; destruct (al >=? sixteen); reflexivity.
+            - eapply SelectAuxCut.registers; [| | |exact Local]; unfold arguments; destruct (al >=? sixteen); reflexivity.
             - intros lw cap Old. eapply home_change; [apply Move|reflexivity|auto|auto|].
               + eapply home_change; [exact Old|reflexivity|auto|auto|].
                 intros z Z. unfold arguments. destruct (al >=? sixteen); now split.
               + intros z Z. unfold arguments. destruct (al >=? sixteen); now split. }
           destruct Saved as (J & Homes & Move).
-          eapply SelectAuxCut.result_homes; [exact Active|exact Locals|exact Plan|exact Ctx|exact Homes|reflexivity|reflexivity|
+          eapply SelectAuxCut.result_homes; [exact Active|exact (here _ _ _ _ _ _ _ _ Frame')|exact Plan|exact Ctx|exact Homes|reflexivity|reflexivity|
             |exact BeforeWords|exact Words|].
           { intros y k h MemberY Lookup j Lo Hi.
             destruct (Locals ltac:(intro NoLocal; rewrite NoLocal in MemberY; contradiction)) as (_ & _ & _ & _ & _ & All).
@@ -184,20 +184,20 @@ Proof.
       cbn [SelectLocalState.remaining lc_frame lf_at] in Future,All. rewrite Decl in Future,All.
       split.
       * intros Pending. destruct (Future Pending) as (low & Start & Space). exists low. split; [exact Start|].
-        apply Room; [apply (SelectRuntime.local_stable _ _ _ (SelectRuntime.initial_locals _ _ _ Ready)); left; now rewrite <- Caller|
+        apply Room; [apply (SelectRuntime.local_stable _ _ _ (SelectRuntime.initial_locals _ _ _ Ready)); destruct Caller as [Caller|Nested]; [left; now rewrite <- Caller|now right]|
           exact Start|exact (history_at _ _ _ _ _ _ _ _ Before)|exact Space].
       * intros pl rc Lower Context y k MemberY. cbn [next cursor lc_frame lf_fn] in Lower,Context.
         rewrite Plan in Lower. injection Lower as <-. rewrite Ctx in Context. injection Context as <-.
         destruct (All _ _ Plan Ctx y k MemberY) as [Layout Value]. split; [exact Layout|].
-        change (cs = []) in Outer. subst cs. pose proof (continuation _ _ _ _ _ _ _ _ Active) as Top.
-        change (entry = call_machine c) in Top. rewrite <- Top in Value |- *.
+        rewrite (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ Active)) in Value.
+        rewrite (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ Frame')).
         pose proof (SelectLocalKeep.kept_binding (SelectRuntime.local_space w) _ _ _ _ u v m _ _ Layout (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)
           (fun e Safe Away No => eq_trans (Words e (slot_align _ _ _ _ Safe) ltac:(cbn [lf_fn] in Away; rewrite <- Pm in Away; exact Away))
             (BeforeWords e Safe Away No))) as Both.
         cbn [next cursor lc_frame lf_at SelectLocalState.remaining]. destruct (existsb _ _) in Value |- *.
         { exact (conj (proj1 Value) (proj1 Both (proj2 Value))). }
         destruct Value as (old & LookupOld & Installed). exists old. split; [exact LookupOld|].
-        eapply SelectLocalApart.allocated_local; [exact Grant|].
+        eapply SelectLocalApart.allocated_local with (s:=entry); [exact Grant|].
         exact (proj2 Both old Installed).
     + intros High Stable count Nonnegative Initial.
       destruct (proj2 (SelectEndLocals.end_locals w md ge c (fn x) st locals cs (b_label b) ins (b_jump b) m fuel u _ _ K

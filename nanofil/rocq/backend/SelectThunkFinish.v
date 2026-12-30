@@ -9,40 +9,65 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64AllocatedHome Amd64Flow Amd64ProcedureLoop Amd64StaticUsesLines Amd64File Amd64AuditCompiler
   Located LocatedAllocation Gimso SelectRep SelectStack SelectCall SelectReturn SelectDriver SelectInv
   SelectFile SelectFragment SelectMoves SelectRelease SelectAdapterStep SelectThunkBind.
+From Nanofil Require Machine Identity.
+From Backend Require SelectReleaseLocals SelectContext SelectPromotionRoots SelectAuxCut.
 From Backend Require SelectRuntime SelectResult SelectForwardTrace SelectRetained LocatedReplay.
 Import ListNotations.
 Local Open Scope Z_scope.
+
+(** The return instruction first releases the locals and then binds
+    the result. A scalar or pointer result depends only on the store,
+    so the binding proof can start with the released memory. *)
+Lemma pop_step ge lo f st locals b j lf pd cs prior m fuel out x cap :
+  invalidate_locals locals prior = Some m -> body_value ge (view (lo_place lo f) st) f j x cap ->
+  lstep ge lo (mkLConfig (mkLFrame f st [] None (Exec b [] j)) ((lf,pd)::cs) m fuel) (mkLConfig (with_store lf out) cs m fuel) ->
+  lstep ge lo (mkLConfig (mkLFrame f st locals None (Exec b [] j)) ((lf,pd)::cs) prior fuel) (mkLConfig (with_store lf out) cs m fuel).
+Proof.
+  intros Pop Value Step.
+  assert (Eq : Semantics.step ge (config_of lo (mkLConfig (mkLFrame f st locals None (Exec b [] j)) ((lf,pd)::cs) prior fuel)) =
+    Semantics.step ge (config_of lo (mkLConfig (mkLFrame f st [] None (Exec b [] j)) ((lf,pd)::cs) m fuel))).
+  { unfold body_value in Value. unfold Semantics.step,jump_step. cbn -[value_x view return_step returned_data].
+    destruct (fn_ret f) as [k| |ks|]; try destruct k; destruct j; try contradiction;
+      unfold return_step; cbn -[value_x view invalidate_locals]; rewrite Pop; reflexivity. }
+  generalize dependent (with_store lf out). intros target Step.
+  inversion Step; subst; try solve [match goal with H : _ :: _ = _ |- _ => apply (f_equal (@length _)) in H; simpl in H; lia end].
+  eapply lstep_return; try eassumption.
+  match goal with H : step_rel _ _ _ |- _ => inversion H; subst end.
+  - apply step_next. now rewrite Eq.
+  - exfalso. match goal with H : Semantics.step _ _ = Fresh _ _ |- _ => exact (Machine.jump_step_not_fresh _ _ _ _ _ _ H) end.
+Qed.
 
 Section Finish.
 Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}
   (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc)
   (c : function_call) (s parent before u entry mid : machine) (rc : rctx)
-  (lf : lframe) (cs : list (lframe * pending)) (m : Memory.mem) (fuel : Z)
+  (lf : lframe) (cs : list (lframe * pending)) (prior m : Memory.mem) (locals : list (name * option oid)) (fuel : Z)
   (f : func) (st : store) (b : name) (j : jump) (d : SelectResult.destination)
   (outgoing alloc drop : Z) (links ls : list Z).
 Let outer := call_machine c.
 Let lo := layout_of md.
 Let pd := mkPending (SelectResult.result_binding rc d) None.
-Let fr := mkLFrame f st [] None (Exec b [] j).
-Let l := mkLConfig fr ((lf,pd)::cs) m fuel.
+Let fr := mkLFrame f st locals None (Exec b [] j).
+Let l := mkLConfig fr ((lf,pd)::cs) prior fuel.
 Let run := segment FileCall.owned result a hs ge lo (cuts os md)
   (rep os md (inv_at w md os a ge (pending_names d))) c.
 
 Theorem finish_thunk K ro arrays resume v x cap lw :
+  invalidate_locals locals prior = Some m -> SelectReleaseLocals.released_locals K prior m -> SelectRuntime.represents_memory w u m ->
   SelectRuntime.preserves w (call_memory c) m ->
   program_ok md ge -> SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
   (exists i, label_pc (output_lines os) (call_label c) = Some i) -> reached md ge c l ->
   LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
-  Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
-  SelectMapLocal.return_map w K m outer s u -> SelectRuntime.lock_state w (bytes u) (tls outer) = SelectRuntime.released ->
+  Forall2 (SelectRetained.waiting w md K prior ro u) ((lf,pd)::cs) links ->
+  SelectMapLocal.return_map w K prior outer s u -> SelectRuntime.lock_state w (bytes u) (tls outer) = SelectRuntime.released ->
   chain md outer ((lf,pd)::cs) s u links -> callers_linked w outer s u -> SelectRuntime.word_at u (tls s) = limit s ->
   stack outer + 8 <= tls s \/ tls s + 24 <= stack s -> limit outer - stack_slack <= stack s + 8 ->
   saved_continuation md os a entry outgoing lf cs m fuel rc (SelectImportLane.General d) resume ->
   thunk_link md outer cs parent before ls rc entry mid s outgoing alloc drop ->
   rc_framed rc = true -> frame_link rc parent <> 0 -> backed c before -> frame_ready (mkLConfig lf cs m fuel) ->
   active_frame w md os a c parent (mkLConfig lf cs m fuel) before -> fn_ret f = SelectResult.result_type rc d ->
-  body_value ge (view (lo_place lo f) st) f j x cap -> SelectRuntime.home_lower w K m ro u lw cap ->
+  body_value ge (view (lo_place lo f) st) f j x cap -> SelectRuntime.home_lower w K prior ro u lw cap ->
   (forall p, p < tls s + 16 \/ tls s + 24 <= p -> ~ cc outer p -> bytes v p = bytes u p) ->
   mapped v = mapped u -> top_link s v = top_link s s -> get_reg S64 RBP v = get_reg S64 RBP entry ->
   stack v = wrap S64 (stack entry + 8) ->
@@ -51,7 +76,7 @@ Theorem finish_thunk K ro arrays resume v x cap lw :
   (forall n, d = SelectResult.Pair n -> get_reg S64 RCX v = lw) ->
   exists next, lreachable ge lo l next /\ run (cuts os md resume) next resume v.
 Proof.
-  intros Bank Program Ready Outside Origin Reach Replay Map Roots Waiting (Pages & TLS0 & Slots & Arrays) Free Chain Child Limit Apart Low
+  intros Pop Gone History Bank Program Ready Outside Origin Reach Replay Map Roots Waiting (Pages & TLS0 & Slots & Arrays) Free Chain Child Limit Apart Low
     Saved (Susp & Head & Mem & Out & Alloc & Drop & Amount & Pos & Nonneg & _) Framed NZ Back Control Old Ret Value Root
     Agree Same Top BP SP Regs Clear Data Shadow.
   pose proof Program as (Valid & Plain & Reads & Env).
@@ -89,8 +114,18 @@ Proof.
     - exists pl,rc. auto. }
   pose proof (SelectForwardTrace.caller_cut _ _ _ _ _ _ _ _ _ _ Valid Plain Reads Env Ready Reach) as Empty.
   destruct (thunk_bind w md os a ge c parent entry rc lf cs m fuel f st b j outgoing resume v (hs 0 0) d x cap
-    Ready Saved Control Empty Current Ret Value Clear Data) as (out & Step & Phase & Read).
+    Ready Saved Control Empty Current Ret Value Clear Data) as (out & BoundStep & Phase & Read).
   set (next := mkLConfig (with_store lf out) cs m fuel).
+  pose proof (pop_step ge lo f st locals b j lf pd cs prior m fuel out x cap Pop Value BoundStep) as Step.
+  assert (Older : Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links).
+  { eapply SelectPromotionRoots.waiting_more; [|exact Waiting]. split; [auto|].
+    intros i obj At [Kept|Dead]; split; try reflexivity.
+    - now rewrite (SelectReleaseLocals.kept_region _ _ _ Gone i Kept).
+    - exact (SelectReleaseLocals.dead_region _ _ _ Gone i obj At Dead). }
+  assert (Held : SelectRetained.retained_on w md c (mkLConfig fr ((lf,pd)::cs) m fuel) u K ro arrays).
+  { pose proof (SelectReleaseLocals.retained_after Gone w outer u ro arrays History (SelectContext.project_heap _ _ _ _ _ _ _ _ Roots)) as Kept.
+    pose proof (SelectReleaseLocals.held_after Gone _ _ _ _ _ _ (SelectRetained.outside_at _ _ _ _ _ _ _ _ Roots)).
+    destruct Kept. constructor; assumption. }
   exists next. split; [now apply rt_step|].
   assert (Cut : cuts os md resume = true).
   { destruct Suffix as (y & Y & InR & _). apply existsb_exists. exists y. split; [exact Y|].
@@ -98,12 +133,17 @@ Proof.
   rewrite Cut. apply leaf. split; [exact Site|]. constructor; try assumption.
   - destruct Reach as (n & init & first & Neg & Start & Path). exists n,init,first. split; [exact Neg|].
     split; [exact Start|eapply append_core; [exact Path|now apply rt_step]].
-  - exact (replay_one _ _ _ _ _ _ Program Ready Replay Step eq_refl).
+  - eapply LocatedReplay.replay_step; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Replay|exact Step| | |].
+    + exact (Identity.region_ids_persists _ _ (proj1 (Machine.invalidate_locals_kept _ _ _ Pop)) (Identity.invalidate_locals_ids _ _ _ Pop)).
+    + exact (SelectReleaseLocals.fit_after _ _ _ Gone (proj1 Replay)).
+    + intros i r Found. destruct (proj1 (Machine.invalidate_locals_kept _ _ _ Pop) _ _ Found) as (o & Was & [->|[_ ->]]);
+        [exact (proj1 (proj2 Replay) _ _ Was)|reflexivity].
+
   - unfold backed. now rewrite Same.
   - refine (return_roots w md ge c s parent u v rc pl pd (pending_names d) lf cs m fuel out fr K ro arrays links
-      Valid Plain Reads Env Ready Reach Step Chain Waiting Roots _ Free Objects Plan Ctx Framed _ Point _ Parent Apart Same Private Stack
+      Valid Plain Reads Env Ready Reach Step Chain Older Held _ Free Objects Plan Ctx Framed _ Point _ Parent Apart Same Private Stack
       (ex_intro _ t (conj (body_frame _ _ _ _ _ Fresh) (conj (released_bytes _ _ _) (released_reg _ _ _ S64 RBP ltac:(discriminate))))) _).
-    + intros New Meta. split; [unfold SelectMap.outer_mapped; now rewrite Same|]. rewrite New. split.
+    + intros New Meta. eapply SelectAuxCut.grow with (K:=K) (m:=prior). 2: { intros i r Kept Found. split; [exact Kept|]. exists r. now rewrite (SelectReleaseLocals.kept_region _ _ _ Gone i Kept). } split; [unfold SelectMap.outer_mapped; now rewrite Same|]. rewrite New. split.
       2: { eapply SelectMapLocal.private_aux with (base:=outer) (low:=stack s+8); [|rewrite <- Thread; exact (proj1 Slots)|exact Arrays|exact Meta|exact Same|].
            - pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)). unfold outer in *. lia.
            - intros p _ Away Buffer. apply Agree; [now rewrite Thread|exact Buffer]. }
@@ -115,7 +155,7 @@ Proof.
     + intros Meta Active. destruct d as [n|n].
       * apply SelectRetained.at_cut; [exact Empty|]. apply (in_body w md c next v K ro (fun n => Point n None)). exact Active.
       * split; [exact Active|]. eexists. split; [exact Read|]. rewrite (Shadow n eq_refl).
-        eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|exact Meta].
+        eapply SelectRetained.home_change; [exact (SelectReleaseLocals.home Gone _ _ _ _ _ Root)|reflexivity|auto|auto|exact Meta].
   - intro Has. exact (False_rect _ (Has Objects)).
   - now apply SelectBank.resume.
 Qed.

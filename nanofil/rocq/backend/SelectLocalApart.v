@@ -49,8 +49,8 @@ Proof.
   rewrite !andb_true_iff,!Z.leb_le,!Z.eqb_eq in Test.
   split; [exact Lo|]. split; [exact Hi|]. split; [exact Al|]. split; [exact Reg|]. split; [exact Ex|].
   exists obj,root. split; [exact Obj|]. split; [exact Size|]. split; [exact Root|].
-  split; [rewrite <- Ptr; apply bytes_agree; intros i I; change (0 <= i < 8) in I; rewrite Same; [reflexivity|unfold occupies; lia]|].
-  split; [rewrite <- Count; apply bytes_agree; intros i I; change (0 <= i < 8) in I; rewrite Same; [reflexivity|unfold occupies; lia]|].
+  split; [rewrite <- Ptr; apply bytes_agree; intros i I; change (0 <= i < 8) in I; rewrite Same; [reflexivity|unfold occupies,at_slot; lia]|].
+  split; [rewrite <- Count; apply bytes_agree; intros i I; change (0 <= i < 8) in I; rewrite Same; [reflexivity|unfold occupies,at_slot; lia]|].
   intros i I. rewrite Same; [now apply Data|unfold occupies,at_slot; lia].
 Qed.
 

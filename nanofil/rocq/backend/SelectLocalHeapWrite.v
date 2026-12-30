@@ -44,7 +44,7 @@ Qed.
 
 Lemma heap_write w md c f pl rc st last locals cs b ins rest j m t fuel s u v K base obj :
   let l := at_inst f st locals cs b ins j m fuel in
-  live w md c l u -> (cs = [] -> s = call_machine c) ->
+  live w md c l u -> get_reg Amd64Word.S64 RBP u = stack s - 8 -> get_reg Amd64Word.S64 RBP v = stack s - 8 ->
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
   exit_area rc s u -> local_words rc (allocated_placement f pl rc) s u v ->
   declarations ins = declarations rest -> excludes_locals (lc_frame l) K ->
@@ -52,9 +52,10 @@ Lemma heap_write w md c f pl rc st last locals cs b ins rest j m t fuel s u v K 
   (forall a, ~ Values.addr base <= a < r_end obj -> m_bytes t a = m_bytes m a /\ m_aux t a = m_aux m a) ->
   live w md c (at_inst f last locals cs b rest j t fuel) v.
 Proof.
-  intros l Old Top Plan Ctx Area Words Decl Excluded Kept Found Regions Write Objects.
+  intros l Old BP BP' Plan Ctx Area Words Decl Excluded Kept Found Regions Write Objects.
+  unfold live in Old. rewrite BP in Old. rewrite BP'.
   destruct (Old Objects) as (Outer & Fn & Once & Unique & Pending & All).
-  specialize (Top Outer). subst s. split; [exact Outer|]. split; [exact Fn|].
+  split; [exact Outer|]. split; [exact Fn|].
   split; [exact Once|]. split; [exact Unique|].
   cbn [l at_inst lc_frame lf_fn lf_locals lf_at lc_mem remaining] in *. rewrite <- Decl. split.
   - intros More. destruct (Pending More) as (lo & Bound & A & B & C & D & Room).

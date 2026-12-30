@@ -224,7 +224,7 @@ Proof.
   refine (push_snapshot w md os a Valid Honest c f st b rest j cs m fuel pl rc s u ls entry (SelectImportLane.General d) resume
     (Exec b (call::rest) j) target g ys Ready Back Neg State
     (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(fold outer; lia) ltac:(lia) Align' Ret Size _ _ _ Args
-    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Result Resume _ Site (saved_address a pre resume Bound) _ _).
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Result Resume _ Site (saved_address a pre resume Bound) _ _ Fixed).
   - right. intros i Hit. specialize (Slots i Hit). cbn [call_machine]. fold outer. lia.
   - intros i Hit. exact (proj1 (Slots i Hit)).
   - intros p r Lower Alloc. specialize (Reserve _ _ Lower Alloc). lia.

@@ -65,6 +65,15 @@ Proof.
     intros _ _ _ [<-|[]] InI; repeat destruct InI as [<-|InI]; try contradiction; exact I.
 Qed.
 
+(** The caller passes an extra argument. The callee reserves a local
+    in its own frame and returns the cursor into the [[snapshot]]. *)
+Example nested_local : let md := [IFunc ir_fn{ "export" "send"(L %"x") -> (RClass P) {
+    @"entry": call %"result" : P = $"receive"(L %"x") => ret %"result"
+  } }; IFunc ir_fn{ "local" "receive"() -> (RClass P) {
+    @"entry": alloca "cell" 8; %"cursor" : P = VaArgs #0 => ret %"cursor"
+  } }] in validated md /\ all_in_family family md = true.
+Proof. vm_compute. now split. Qed.
+
 (** The adapter rejects an empty packet when it needs the list pointer.
     The proof covers only calls that reach the promotion helper. *)
 Definition short := [IFunc ir_fn{ "export" "pass"() -> (RClass P) {

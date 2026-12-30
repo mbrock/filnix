@@ -3,6 +3,7 @@
     every [[lower]] in a register also keeps its original value. *)
 
 From Stdlib Require Import List String ZArith Bool.
+From Backend Require SelectLocalStart.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Layout Plan Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64AuditWorld Located Gimso SelectRep SelectEntry SelectInstall SelectRetained.
@@ -38,8 +39,8 @@ Qed.
 Lemma preserve w md f st b rt c rs v K m ro : variadic_func f = true ->
   before_setup rt c rs v -> forallb (fun entry => unchanged_lower rs (snd entry)) (body_sources f) = true ->
   SelectRuntime.metadata_kept w (call_machine c) v ->
-  incoming_roots w md K m ro (call_machine c) (mkLFrame f st [] None (Enter b None)) ->
-  incoming_roots w md K m ro v (mkLFrame f st [] None (Enter b None)).
+  incoming_roots w md K m ro (call_machine c) (mkLFrame f st (SelectLocalStart.pending f) None (Enter b None)) ->
+  incoming_roots w md K m ro v (mkLFrame f st (SelectLocalStart.pending f) None (Enter b None)).
 Proof.
   intros Var Setup Test Meta Roots. unfold incoming_roots in *. cbn [lf_fn] in *. rewrite Var in Roots |- *.
   intros n InP. destruct (Roots n InP) as (addr & low & p & lw & Src & Read & Word & Root).
@@ -52,8 +53,8 @@ Qed.
     as its address. We check that each pointer keeps its [[lower]]. *)
 Lemma recover w md f st b rt c rs v K m ro : variadic_func f = true ->
   before_setup rt c rs v -> forallb (fun entry => unchanged_lower rs (snd entry)) (body_sources f) = true ->
-  incoming_roots w md K m ro v (mkLFrame f st [] None (Enter b None)) ->
-  incoming_roots w md K m ro (call_machine c) (mkLFrame f st [] None (Enter b None)).
+  incoming_roots w md K m ro v (mkLFrame f st (SelectLocalStart.pending f) None (Enter b None)) ->
+  incoming_roots w md K m ro (call_machine c) (mkLFrame f st (SelectLocalStart.pending f) None (Enter b None)).
 Proof.
   intros Var Setup Test Roots. unfold incoming_roots in *. cbn [lf_fn] in *. rewrite Var in Roots |- *.
   intros n InP. destruct (Roots n InP) as (addr & low & p & lw & Src & Read & Word & Root).

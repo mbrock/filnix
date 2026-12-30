@@ -95,8 +95,8 @@ Proof.
   destruct (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready At) as [_ [D R]].
   set (exec := fun t => at_inst f t locals cs dst (b_insts target) (b_jump target) m (fuel-1)).
   set (test := (pc + List.length (redge_moves rc p (To dst) tag))%nat).
-  assert (Advance : forall t y, untouched_words (lo_place lo f) s u y -> SelectLocalState.live w md c (exec t) y).
-  { intros t y Kept. eapply SelectLocalJump.by_moves; [exact State|exact LocalState|exact Point|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| |exact Kept].
+  assert (Advance : forall t y, untouched_words (lo_place lo f) s u y -> SelectRep.active md s (exec t) y -> SelectLocalState.live w md c (exec t) y).
+  { intros t y Kept Rep. eapply SelectLocalJump.by_moves; [exact State|exact LocalState|exact Point|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| |exact Kept|exact Rep].
     intro Once. rewrite Pending. exact (Clear Once _ Found). }
   enough (Suffix : forall t y, reaches mode c test y -> backed c y -> active_frame w md os a c s (exec t) y ->
     SelectLocalState.live w md c (exec t) y ->
@@ -113,10 +113,10 @@ Proof.
       eapply SelectPair.run_trace_from_by; [apply edge_stays|exact Trace|exact Here| |].
       - intros k Range. apply Inside. unfold rpollcheck. rewrite !length_app. cbn [List.length app]. lia.
       - intros v Done Reach. destruct (End v Done) as (last & Back & After & Live & Kept & Step).
-        refine (Suffix last v (Reach Machine) Back After (Advance _ _ Kept) Live _). intros z t Way. apply Step.
+        refine (Suffix last v (Reach Machine) Back After (Advance _ _ Kept (here _ _ _ _ _ _ _ _ After)) Live _). intros z t Way. apply Step.
         fold f. rewrite Polls. destruct Way as [->| ->]; [apply loses_same|apply poll_loses]. }
     rename Prefix into Silent. rewrite <- Place in Silent. unfold test in Suffix. rewrite Moves,Nat.add_0_r in Suffix.
-    refine (Suffix st u Machine Map _ (Advance _ _ (unchanged_words _ _ _ _ eq_refl)) _ _).
+    refine (Suffix st u Machine Map _ (Advance _ _ (unchanged_words _ _ _ _ eq_refl) (here _ _ _ _ _ _ _ _ State)) _ _).
     - destruct State. now constructor.
     - destruct Roots as (K & ro & arrays & Kept & Exclude & [Active _] & OlderRoots & Free).
       destruct (in_body w md c curr u K ro Point) as [A B]. apply A in Active. apply B in OlderRoots.
@@ -189,13 +189,12 @@ Proof.
     split.
     { destruct (Trace ltac:(discriminate) Installed Exclude) as [Away Saved]. split; [exact Away|].
       destruct (local_objects f) eqn:E; [apply SelectLocalHomes.absent; exact E|].
-      pose proof (continuation _ _ _ _ _ _ _ _ State) as C.
-      rewrite (proj1 (Installed ltac:(change (local_objects f <> []); rewrite E; discriminate))) in C.
-      change (s = call_machine c) in C.
-      refine (SelectLocalHomes.keep_homes _ _ _ _ _ _ _ _ _ _ _ Saved eq_refl eq_refl _ _ _).
+      refine (SelectLocalHomes.keep_homes _ _ _ _ _ _ _ _ _ _ _ s
+        (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ State))
+        (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ Resume)) Saved eq_refl eq_refl _ _ _).
       - intros p' r' P' C' _. change (Abi.lower_function sy f = Some p') in P'. rewrite Plan in P'. injection P' as <-.
         change (allocated_context sy f pl = Some r') in C'. rewrite Ctx in C'. injection C' as <-.
-        rewrite <- C. split; [exact Area|]. intros d' Slot' _ _. now apply Words.
+        split; [exact Area|]. intros d' Slot' _ _. now apply Words.
       - reflexivity.
       - intros lw cap Old. eapply home_change; [exact Old|reflexivity|auto|auto|exact Meta]. }
     split.
@@ -210,7 +209,7 @@ Proof.
              Map Member Plan Ctx State Retained Rows Chain (body_frame _ _ _ _ _ Body) Framed Call Loan Run Bounds NZ Addr HighSlot Sep Meta Back eq_refl Resume). }
     eapply waiting_intro; [exact Later|exact (here _ _ _ _ _ _ _ _ Resume)|].
     exact (waiting_change _ _ _ _ _ _ _ _ _ _ _ m Chain Older eq_refl Meta Same).
-  - eapply SelectLocalJump.cross; [exact State|exact Installed|discriminate|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| |].
+  - eapply SelectLocalJump.cross; [exact State|exact Installed|discriminate|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| | |exact (here _ _ _ _ _ _ _ _ Resume)].
     + intro Once. change (SelectLocalPrefix.declarations rest = SelectLocalPrefix.declarations (b_insts target)).
       now rewrite Insts,(skip_declarations _ _ Skip).
     + intros p' r' f' P' C'. change (Abi.lower_function sy f = Some p') in P'. rewrite Plan in P'. injection P' as <-.

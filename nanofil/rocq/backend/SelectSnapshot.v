@@ -105,14 +105,13 @@ Proof.
       split; [exact Old|exact (needed_pointer _ _ _ _ _ _ _ Valid Plain Env Ready Link History Class Old)].
     + replace (S (S (pc + List.length prefix))) with (pc + (List.length prefix + 2))%nat by lia.
       apply (Exit out v m More Frame'); [unfold backed; now rewrite M| |].
-      { eapply SelectLocalKeep.private_live; [exact Locals| |exact (area _ _ _ _ _ _ _ _ Frame)|discriminate|discriminate|reflexivity|reflexivity|reflexivity|].
-        - intro Top. change (cs = []) in Top. pose proof (continuation _ _ _ _ _ _ _ _ Frame) as Cont. subst cs. exact Cont.
+      { eapply SelectLocalKeep.private_live; [exact Locals|exact (here _ _ _ _ _ _ _ _ Frame)|exact (here _ _ _ _ _ _ _ _ Frame')|exact (area _ _ _ _ _ _ _ _ Frame)|discriminate|discriminate|reflexivity|reflexivity|reflexivity|].
         - split; [reflexivity|]. split; [|exact Words]. symmetry.
           change (SelectLocalPrefix.declarations (lead ++ seq) = SelectLocalPrefix.declarations rest).
           rewrite (skip_declarations _ _ Lead). exact (skip_declarations _ _ Trail). }
       exists K,ro,arr. split; [exact H|]. split.
       { split; [exact (proj1 Exclude)|].
-        eapply SelectAuxCut.result_homes; [exact Frame|exact Locals|exact Plan|exact Ctx|exact (proj2 Exclude)|
+        eapply SelectAuxCut.result_homes; [exact Frame|exact (here _ _ _ _ _ _ _ _ Frame')|exact Plan|exact Ctx|exact (proj2 Exclude)|
           reflexivity|reflexivity|reflexivity| |exact Words|].
         - intros ? ? ? ?. reflexivity.
         - intros lw' cap' Old. eapply home_change; [exact Old|reflexivity|auto|auto|].

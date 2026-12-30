@@ -55,9 +55,9 @@ Proof.
   pose proof (switch_origin _ _ _ _ _ _ _ _ _ _ Old New (conj Shape Words)) as Passed.
   split.
   2: { intros At Live [Exclude Homes]. split; [intros x n b X Y Z; exact (Exclude x n b X Y (proj1 Z))|].
-       refine (SelectLocalTrace.trace_homes w md c l u v K ro arrays origin origin pl rc Valid Fn Plan Ctx At Live Homes
+       refine (SelectLocalTrace.trace_homes w md c l u v K ro arrays origin origin pl rc s (proj1 (body_frame _ _ _ _ _ Body)) Valid Fn Plan Ctx At Live Homes
          (retained_heap _ _ _ _ _ _ _ _ Heap) B M _).
-       intros Any F. pose proof (proj1 (Live Any)) as Empty. rewrite Empty in Chain. inversion Chain; subst s.
+       intros Any F.
        pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
        assert (Pos : 0 < h).
        { rewrite Link. pose proof (proj1 (exit_link _ _ _ Area F)). pose proof (exit_low _ _ _ Area).
@@ -65,7 +65,7 @@ Proof.
        fold base in Link |- *. rewrite <- Link. split; [unfold linked_frame; rewrite Top; constructor; lia|].
        split; [exact New|]. split.
        - apply (proj1 (SelectAuxRow.mapped_rows _ _ _ _ _ _ _ ) (switch_aux _ _ _ _ _ _ _ _ _ Old New Arrays)). constructor; lia.
-       - pose proof (get_reg_range S64 RSP base). unfold stack. lia. }
+       - pose proof (get_reg_range S64 RSP s). unfold stack. lia. }
   split; [exact Outer|]. split.
   - exact (proj2 (switch_origin _ _ _ _ _ _ _ _ _ _ New Old (scan_argument _ _ _ _ _ _ _ _ _ Top B M Passed))).
   - destruct (switch_aux _ _ _ _ _ _ _ _ _ Old New Arrays) as [Rows Cover].

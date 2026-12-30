@@ -374,12 +374,13 @@ Fixpoint returns_to c s f cs := match cs with
       pd = mkPending (binding_of caller d) None /\
       (fn_ret f = type_of caller d \/ (fn_ret f = RClass L /\ type_of caller d = RClass W)) /\
       (forall m fuel, saved_continuation (call_machine inner) (packet_bytes inner) lf rest m fuel caller d resume) /\
+      variadic_func f = false /\
       exists parent before ls,
         suspended md (call_machine c) rest parent before ls caller s s /\
         rc_framed caller = true /\ frame_link caller parent <> 0%Z /\
         backed c before /\ lf_doomed lf = None /\ lf_locals lf = [] /\
         forall m fuel, frame_at (returns_to c parent (lf_fn lf) rest) c parent (mkLConfig lf rest m fuel) before)
-    \/ adapter_case c s f lf pd rest (fun parent => returns_to c parent (lf_fn lf) rest)
+    \/ (variadic_func f = false /\ adapter_case c s f lf pd rest (fun parent => returns_to c parent (lf_fn lf) rest))
     \/ thunk_case c s f lf pd rest (fun parent => returns_to c parent (lf_fn lf) rest)
   end.
 
@@ -394,7 +395,7 @@ Proof.
   - destruct Direct as (inner & caller & d & pc & -> & Loan & _ & _ & _ & Saved & _).
     destruct (Saved (call_memory c) 0%Z) as (_ & _ & _ & _ & _ & Bound & PC & _).
     exists inner,pc. auto.
-  - destruct Adapter as (inner & caller & d & pc & parent & before & ls & Eq & Loan & _ & _ & _ & _ & Window & _).
+  - destruct Adapter as (_ & inner & caller & d & pc & parent & before & ls & Eq & Loan & _ & _ & _ & _ & Window & _).
     unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
     destruct Window as (_ & _ & res & done & ok & exc & finish & last & _ & _ & _ & Bound & PC & _).
     exists inner,pc. auto.
@@ -455,13 +456,12 @@ Proof.
   eapply keep_frame_local; eassumption.
 Qed.
 
-Lemma keep_locals c s l u next v : active_frame c s l u -> SelectLocalState.live w md c l u ->
+Lemma keep_locals c s l u next v : active_frame c s l u -> active md s next v -> SelectLocalState.live w md c l u ->
   (forall b, lf_at (lc_frame l) <> Enter b None) -> (forall b, lf_at (lc_frame next) <> Enter b None) ->
   private_effect s l u next v -> preserves_locals lo s l u next v -> SelectLocalState.live w md c next v.
 Proof.
-  intros State Live First Last Effect Keep.
-  eapply SelectLocalKeep.private_live; [exact Live| |exact (area _ _ _ _ State)|exact First|exact Last|exact (proj1 Effect)|exact (proj1 (proj2 Effect))|exact (proj1 (proj2 (proj2 (proj2 (proj2 Effect)))))|exact Keep].
-  intro Top. pose proof (continuation _ _ _ _ State) as Cont. rewrite Top in Cont. exact Cont.
+  intros State After Live First Last Effect Keep.
+  eapply SelectLocalKeep.private_live; [exact Live|exact (here _ _ _ _ State)|exact After|exact (area _ _ _ _ State)|exact First|exact Last|exact (proj1 Effect)|exact (proj1 (proj2 Effect))|exact (proj1 (proj2 (proj2 (proj2 (proj2 Effect)))))|exact Keep].
 Qed.
 
 (** An internal call pushes a return address and leaves its caller
@@ -497,7 +497,7 @@ Definition promoted_entry c inner f first st cs fuel pc u :=
   let xs := call_arguments inner in let s := call_machine inner in
   let src := SelectRetained.body_sources f in let e := bindings body xs in
   call_function inner = body /\ variadic_func f = true /\ cs <> [] /\ (fuel < 0)%Z /\
-  (exists bs, fn_blocks f = first::bs) /\ local_objects f = [] /\
+  (exists bs, fn_blocks f = first::bs) /\ (local_objects f <> [] -> SelectRuntime.nested md) /\
   Forall2 (fun p x => word_at_class (fst p) x = Some x) (Abi.body_params f) xs /\
   loaded (lo_place lo f) e st /\ packet_at body xs src s /\ borrowed c inner /\
   (exists ls, chain md (call_machine c) cs s s ls /\ Forall2 (SelectSuspended.caller md rt s) cs ls) /\
@@ -761,9 +761,9 @@ Proof.
   eapply change_roots; [exact Ready|exact Roots|exact Mem|exact Map|exact (outer_change _ _ _ _ (bounds_at _ _ _ _ State) Map Bytes)|exact Fn|exact Locals| |].
   { intros K ro Meta Homes. destruct (local_objects (lf_fn (lc_frame l))) eqn:Empty.
     - apply SelectLocalHomes.absent. now rewrite Fn.
-    - pose proof (continuation _ _ _ _ State) as Cont. rewrite (proj1 (Alive ltac:(rewrite Empty; discriminate))) in Cont.
-      refine (SelectLocalHomes.keep_homes _ _ _ _ _ _ _ _ _ _ _ Homes Fn Locals _ _ _).
-      + intros pl rc P C _. change (s = call_machine c) in Cont. rewrite <- Cont.
+    - refine (SelectLocalHomes.keep_homes _ _ _ _ _ _ _ _ _ _ _ s (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ State))
+        (SelectLocalState.active_base _ _ _ _ After) Homes Fn Locals _ _ _).
+      + intros pl rc P C _.
         exact (conj (area _ _ _ _ State _ _ P C) (Kept _ _ P C)).
       + intros. now rewrite Mem.
       + intros lw cap Old. rewrite Mem. eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|exact Meta]. }
@@ -777,8 +777,7 @@ Proof.
     - now rewrite Fn.
     - now rewrite Fn.
     - rewrite Fn. eapply SelectAuxPrivate.private_arrays; [exact Valid|exact (proj1 (reached_ready _ _ _ _ _ Valid Plain Reads Env Ready Path))|exact Plan|exact Ctx|exact Meta|exact Map| |exact (area _ _ _ _ State _ _ Plan Ctx)|].
-      + eapply SelectAuxPrivate.live_headers; [exact Alive| |exact First|exact Plan|exact Ctx].
-        intro Top. pose proof (continuation _ _ _ _ State) as Cont. now rewrite Top in Cont.
+      + eapply SelectAuxPrivate.live_headers; [exact Alive|exact (here _ _ _ _ State)|exact First|exact Plan|exact Ctx].
       + exact (Kept pl rc Plan Ctx).
     - rewrite Mem. intros d _. exact (Row K ro _ _ Plan Ctx Meta (proj1 Before) (conj (proj1 A Active) Forward) d).
     - now rewrite Mem. }
@@ -842,7 +841,7 @@ Proof.
     + destruct (SelectRuntime.ready_at _ _ _ Ready) as [[_ (spec & world & _ & _ & _ & _ & _ & NV)] _].
       unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|].
       destruct (fn_blocks (call_function c)); [discriminate|]. rewrite NV in Frame.
-      injection Frame as <-. intros _. repeat split.
+      injection Frame as <-. intros _. split; [intros Bad; now elim Bad|]. split; [now left|reflexivity].
     + apply SelectBank.start.
 Qed.
 
@@ -924,13 +923,13 @@ Qed.
 (** The caller has just become active. Its saved link identifies the
     stack slots that the collector visited during the call. The older
     callers still use the rest of the same list. *)
-Lemma return_roots c s parent u v caller pl pd skip lf cs m fuel st fr K ro arrays links :
-  let l := mkLConfig fr ((lf,pd)::cs) m fuel in let next := mkLConfig (with_store lf st) cs m fuel in
+Lemma return_roots c s parent u v caller pl pd skip lf cs m fuel st fr K ro arrays links {prior : Memory.mem} :
+  let l := mkLConfig fr ((lf,pd)::cs) prior fuel in let next := mkLConfig (with_store lf st) cs m fuel in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   SelectRuntime.ready w md c -> reached md ge c l -> lstep ge lo l next ->
   chain md (call_machine c) ((lf,pd)::cs) s u links ->
   Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
-  SelectRetained.retained_on w md c l u K ro arrays ->
+  SelectRetained.retained_on w md c (mkLConfig fr ((lf,pd)::cs) m fuel) u K ro arrays ->
   (top_link (call_machine c) v = top_link s s -> SelectRuntime.metadata_kept w u v ->
     mapped_slots w (call_machine c) K m v) ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
@@ -1319,7 +1318,7 @@ Lemma register_roots c l u v : SelectRuntime.ready w md c -> SelectRetained.resi
   SelectRetained.resident w md c l v.
 Proof.
   intros Ready Roots Outside Bytes Map BP. eapply change_roots; [exact Ready|exact Roots|reflexivity|exact Map|intros x _; now rewrite Bytes,Map|reflexivity|reflexivity| |].
-  { intros K ro Meta Homes pl rc P C F x n b obj root Member At Test X i I. unfold contents. rewrite Bytes.
+  { intros K ro Meta Homes pl rc P C F x n b obj root Member At Test X i I. rewrite Bytes,BP.
     eapply SelectRetained.home_change; [exact (Homes _ _ P C F _ _ _ _ _ Member At Test X i I)|reflexivity|auto|auto|exact Meta]. }
   intros K ro Meta [Current Forward] Parents _ Words. split; [exact (same_words _ _ _ _ _ _ Bytes Map Words)|].
   assert (Move : forall fr bp skip, SelectRetained.demands w md K (lc_mem l) ro u fr bp skip ->
@@ -1748,7 +1747,7 @@ Proof.
     eapply local_demands; [exact V|exact Plain|exact Reads|exact Env|exact Ready|exact Path|exact Local|exact Slots|
       exact (here _ _ _ _ State)|exact Rep|exact Meta|exact (proj1 Effect)|exact Old].
   - destruct Flow as (results & Local & Keep & Slots).
-    eapply keep_locals; [exact State|exact Live|exact First|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact Effect|exact Keep].
+    eapply keep_locals; [exact State|exact Rep|exact Live|exact First|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact Effect|exact Keep].
   - destruct Flow as (results & Local & [Same _] & _). now rewrite Same,(proj1 Effect).
 Qed.
 End Routed.

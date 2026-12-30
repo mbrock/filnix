@@ -96,14 +96,14 @@ Lemma save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   caller_pc entry = address_of a resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
   stack entry + 8 + packet_bytes inner = get_reg S64 RBP entry - depth rc ->
-  returns_to w md os a c entry (call_function inner) ((lf,pd)::cs).
+  variadic_func (call_function inner) = false -> returns_to w md os a c entry (call_function inner) ((lf,pd)::cs).
 Proof.
   intros outer lf pd pm Back Machine Borrow Apart Ret State Suspended Linked NZ Member Plan Ctx
-    Objects Result Suffix Window Site Address Room SP.
+    Objects Result Suffix Window Site Address Room SP Fixed.
   left. exists inner,rc,d,resume. split; [now symmetry|]. split; [exact Borrow|]. split; [exact Apart|].
   split; [reflexivity|]. split; [exact Ret|]. split.
   - rewrite Machine. exact (save_resume _ _ _ _ _ _ _ _ _ _ _ _ Member Plan Ctx Objects Result Suffix Window Site Address Room SP).
-  - exists s,u,ls. split; [exact Suspended|]. split; [exact Linked|]. split; [exact NZ|]. split; [exact Back|].
+  - split; [exact Fixed|]. exists s,u,ls. split; [exact Suspended|]. split; [exact Linked|]. split; [exact NZ|]. split; [exact Back|].
     split; [reflexivity|]. split; [reflexivity|]. intros. destruct State. constructor; assumption.
 Qed.
 
@@ -134,10 +134,10 @@ Lemma push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt tar
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) ->
   caller_pc entry = address_of a resume -> 0 <= packet_bytes inner <= stack_slack - 16 ->
   stack entry + 8 + packet_bytes inner = get_reg S64 RBP entry - depth rc ->
-  incoming_frame w md os a c inner ((lf,pd)::cs) fuel.
+  variadic_func g = false -> incoming_frame w md os a c inner ((lf,pd)::cs) fuel.
 Proof.
   intros outer lf pd inner pm l Ready Back Neg State Meta Change Same Apart Floor Align Ret Len Borrow Index Depth Args
-    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Result Resume Window Site Address Room SP.
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Result Resume Window Site Address Room SP Fixed.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & q & P & Q & Body).
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context sy f pl = Some q) in Q. rewrite Ctx in Q. injection Q as <-.
@@ -152,7 +152,7 @@ Proof.
       apply nth_error_Some; congruence.
   - split; [eexists; split; [exact Child|exact Parents]|]. split; [exact Links|]. split.
     + exact (save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume Back eq_refl Borrow
-        Apart Ret State Saved Framed NZ Member Plan Ctx Objects Result Resume Window Site Address Room SP).
+        Apart Ret State Saved Framed NZ Member Plan Ctx Objects Result Resume Window Site Address Room SP Fixed).
     + split.
       * change (limit entry - stack_slack + 8 <= stack entry). rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))),
           <- (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Chain))). exact Floor.
@@ -257,7 +257,7 @@ Proof.
     change (form_short_regs Registers) with (map fst bank). now rewrite (packed_bank _ _ _ _ _ _ _ _ _ Given FitsBank). }
   refine (push_snapshot c f st b rest j cs m fuel pl rc s u ls entry (General d) resume pt target g xs Ready Back Neg State
     (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(lia) ltac:(unfold stack_slack; lia) Align' Ret Size _ _ _ _
-    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Result Resume _ Site Address _ _).
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Result Resume _ Site Address _ _ Fixed).
   - right. intros i At. now elim (NoStack i).
   - intros i At. now elim (NoStack i).
   - intros p r Lower Alloc. specialize (Reserve _ _ Lower Alloc). unfold outer in Reserve.
@@ -394,7 +394,7 @@ Proof.
   pose proof (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))) as EntryLimit. fold outer in EntryLimit.
   refine (push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt target g xs Ready Back Neg State
     (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(fold outer; lia) ltac:(lia) Align' (or_introl Ret) Size _ _ _ Args
-    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Result Resume _ Site Address _ _).
+    Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Result Resume _ Site Address _ _ Fixed).
   - right. intros i At. specialize (Slots i At). cbn [call_machine]. fold outer. lia.
   - intros i At. exact (proj1 (Slots i At)).
   - intros p r Lower Alloc. specialize (Reserve _ _ Lower Alloc). lia.

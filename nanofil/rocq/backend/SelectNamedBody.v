@@ -49,7 +49,7 @@ Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w
   limit s - stack_slack + 16 + pop k + depth (context x) <= stack u ->
   packed rc parent before (view (lo_place lo f) st) R args xs raw -> find_fn ge name = Some (Semantics.Defined g) ->
   map fst (fn_params g) = firstn n (map arg_class args) -> (n <= List.length xs)%nat -> (n <= 32)%nat -> (k <= 64)%nat ->
-  fn_blocks g = first::bs -> local_objects g = [] -> variadic_func g = true -> fn_ret g = SelectResult.result_type rc d ->
+  fn_blocks g = first::bs -> (local_objects g <> [] -> SelectRuntime.nested md) -> variadic_func g = true -> fn_ret g = SelectResult.result_type rc d ->
   lookup va_snapshot (bindings g (firstn n xs)) = None ->
   (forall x k, In (k,x) (fn_params (private_body g)) -> In (P,x) (fn_params (private_body g)) -> k = P) ->
   In x (items md) -> fn x = g -> action x = Entry -> SelectLayout.listing os (index x) g (lowered x) (context x) ->
@@ -131,7 +131,7 @@ Proof.
     eq_refl Pair Words ltac:(fold s; lia) ltac:(fold s; lia) Pack (or_introl (conj Types eq_refl)) Enough Small Fit Var Unique Lower CtxG Inputs
     Object Ret Link Own (fun h => Read h _) Bound Labels HerePC Open _).
   { intros init Load. eapply SelectVariadicStep.receipt; [exact Program|exact Ready|exact Replay|exact Extent|
-      exact (packed_values _ _ _ _ _ _ _ _ _ Pack)|exact Find|exact Enough|exact Blocks|exact Var|exact Locals|
+      exact (packed_values _ _ _ _ _ _ _ _ _ Pack)|exact Find|exact Enough|exact Blocks|exact Var|
       exact Absent|exact Load|exact Words|exact Fresh]. }
   intros y last final arrays' zs h inner t init next Steps Past Grow New Typed Load Receive SP Pages Outside Keep Len Bank Last End Clear.
   destruct (SelectNamedFrame.frame w md c parent before cs lf pd ls pl rc entry mid u v y body (address_of a last) k h _ zs outgoing alloc
@@ -142,7 +142,7 @@ Proof.
   pose proof (pop_size k Fit) as Drop.
   destruct (Receive Change ltac:(lia) ltac:(fold s k; lia)) as (Args & Incoming & Borrow & Index).
   destruct (SelectSnapshotLive.live w md rt c l entry u v t callers links g first bs init fuel mem J ro more flags arrays' final
-    Ready ltac:(discriminate) Blocks Locals Chain Parents WaitJ OldMeta Child Older Ext Grow New Incoming TLS ltac:(fold s; lia) Top Head' Links Scan Free Mapped Change Above)
+    Ready ltac:(discriminate) Blocks Chain Parents WaitJ OldMeta Child Older Ext Grow New Incoming TLS ltac:(fold s; lia) Top Head' Links Scan Free Mapped Change Above)
     as (Roots & Stack' & All).
   assert (BackT : backed c t) by (intros p L; change (mapped t = mapped v) in Mapped; rewrite Mapped; now apply BackV).
   assert (Return : caller_pc t = address_of a last) by exact (saved_address a _ _ Last).

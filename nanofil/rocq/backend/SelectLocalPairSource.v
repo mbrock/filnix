@@ -12,10 +12,10 @@ From Backend Require SelectRuntime SelectAllocForm SelectLocalApart.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Lemma pair_source w md ge c x st locals b rest j m fuel u v src q K ro id n obj root off :
-  let rc := context x in let f := fn x in let pl := lowered x in let s := call_machine c in
+Lemma pair_source w md ge s x st locals cs b rest j m fuel u v src q K ro id n obj root off :
+  let rc := context x in let f := fn x in let pl := lowered x in
   let pm := lo_place (layout_of md) f in let h := at_slot s (ls_aux obj)+8+off in
-  let l := cursor f st locals [] b (RawStorePointer 0 src (Tmp q) [LowerWrite;AddressWrite] :: rest) j m fuel in
+  let l := cursor f st locals cs b (RawStorePointer 0 src (Tmp q) [LowerWrite;AddressWrite] :: rest) j m fuel in
   pm = allocated_placement f pl rc -> layout_ok f pl rc id n = true -> storage rc id = Some (obj,root) ->
   0 <= off -> off+8 <= n -> slot_ok rc s u (ls_aux obj-8-off) -> exit_area rc s u -> body pm rc s st u -> SelectALU.unchanged u v RAX ->
   (match src with Tmp d => pointer_home x d = true | Const 0 => True | _ => False end) ->
@@ -26,7 +26,7 @@ Lemma pair_source w md ge c x st locals b rest j m fuel u v src q K ro id n obj 
     forall name d, src = Tmp name -> nm_find name (rc_reg rc) = None -> slot (rc_cx rc) (KTmp name) = Some d ->
       at_slot s d + 8 <= h \/ h + 8 <= at_slot s d.
 Proof.
-  intros rc f pl s pm h l Pm Test X Low High Shadow Area Body [Bytes [Map Reg]] Home Typed [Roots _].
+  intros rc f pl pm h l Pm Test X Low High Shadow Area Body [Bytes [Map Reg]] Home Typed [Roots _].
   destruct src as [name|[]|]; try contradiction.
   2: { exists 0,0,CNone. split; [now split|]. split; [reflexivity|]. split; [reflexivity|]. split; [|intros; discriminate].
        left. left. split; [constructor|now left]. }

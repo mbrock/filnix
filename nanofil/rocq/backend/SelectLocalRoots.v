@@ -129,7 +129,7 @@ End Local.
     They still point to the same objects after the function allocates
     a local. *)
 Lemma retain_local w md c l next v K ro arrays base n :
-  ready w md c -> local_objects (call_function c) <> nil ->
+  ready w md c -> local_objects (call_function c) <> nil \/ nested md ->
   SelectLocalSpace.local_change (local_space w) (lc_mem l) (lc_mem next) ->
   lc_mem next = allocated (lc_mem l) (local_req n) base ->
   object_region (new_id (lc_mem l) base) (m_regions (lc_mem l)) = None ->
@@ -139,7 +139,7 @@ Lemma retain_local w md c l next v K ro arrays base n :
 Proof.
   intros Ready Locals Change Eq Free Fresh Empty [History Lock Cache Heap Data Apart Shadows Meta Outside].
   constructor; try assumption.
-  - exact (local_stable _ _ _ (initial_locals _ _ _ Ready) (or_introl Locals) v _ _ History Change).
+  - exact (local_stable _ _ _ (initial_locals _ _ _ Ready) Locals v _ _ History Change).
   - rewrite Eq. intros t Map Private. eapply old_heap; [exact Free|exact Fresh|exact Empty|now apply Heap].
   - rewrite Eq. now apply old_cache.
   - rewrite Eq. now apply old_protected.
@@ -156,7 +156,7 @@ Qed.
     Neither range belongs to an object the collector must retain. *)
 Lemma retain_write w md c l next v K ro arrays base n off width val aux boxes :
   let m := lc_mem l in let space := local_space w in
-  ready w md c -> local_objects (call_function c) <> nil ->
+  ready w md c -> local_objects (call_function c) <> nil \/ nested md ->
   fst space <= addr base -> addr base+n <= snd space ->
   object_region base (m_regions m) = Some (mkRegion base (addr base+n) Stack Live) ->
   (forall i, 0 <= i < n -> exclusive m base (addr base+i)) -> ~ K base ->
@@ -171,7 +171,7 @@ Proof.
   { intros b obj x B Found Inside. apply Same. intro I. unfold pointer_position in Inside.
     destruct (Own (x-addr base) ltac:(lia)) as [_ Only]. apply Out. rewrite <- (Only b obj Found ltac:(lia)). exact B. }
   constructor; try assumption; rewrite Eq.
-  - apply (local_stable _ _ _ (initial_locals _ _ _ Ready) (or_introl Locals) v _ _ History).
+  - apply (local_stable _ _ _ (initial_locals _ _ _ Ready) Locals v _ _ History).
     eapply local_write; [exact Low|exact High|exact At|reflexivity|].
     intros x Away. split; [|exact (Same x Away)]. cbn [store_bytes m_bytes].
     destruct (_ && _) eqn:E; [rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in E; lia|reflexivity].

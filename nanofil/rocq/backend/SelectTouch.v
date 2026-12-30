@@ -168,7 +168,7 @@ Proof.
       * intros K0 ro0 pl rc f Lower0 Ctx0 Meta BP Before. pose proof (proj1 Before) as Current0. rewrite BP in Current0.
         eapply SelectMapFlow.flow_row with (last:=out); [exact Lower0|exact Ctx0|apply fixed_slots; exact Bytes|exact Meta|exact Current0].
       * intros K0 ro0 Meta Before. eapply local_demands; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Path|exact Steps|apply fixed_slots; exact Bytes|exact Rep|exact State|exact Meta|reflexivity|exact Before].
-    + eapply keep_locals; [exact Active|exact Live|discriminate|discriminate|exact Effect|].
+    + eapply keep_locals; [exact Active|exact State|exact Live|discriminate|discriminate|exact Effect|].
       split; [reflexivity|]. split; [|apply unchanged_words; exact Bytes]. symmetry.
       exact (access_declarations lead p p None gap q side n r al prior locs (Touch q) tail rest Lead Gap Skip Last I).
 Qed.

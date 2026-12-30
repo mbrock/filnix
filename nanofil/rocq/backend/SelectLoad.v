@@ -323,7 +323,7 @@ Proof.
         destruct (SelectForwardKeep.follow_body _ _ _ _ _ _ K' ro' u Valid Plain Reads Env Ready Initial PrefixRun Before) as [Reached Live].
         eapply local_demands; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Reached|exact Steps|exact Flow|
           exact Mid|exact State|exact Meta|exact (proj1 Eff)|exact Live].
-      * eapply keep_locals; [exact Active|exact Locals|discriminate|discriminate|exact Effect|].
+      * eapply keep_locals; [exact Active|exact State|exact Locals|discriminate|discriminate|exact Effect|].
         split; [reflexivity|]. split.
         -- symmetry. exact (access_declarations lead p ptr delta gap q side n rights al prior locs raw (trail ++ extra) rest Lead Gap Skip Last I).
         -- destruct Eff as (_ & _ & _ & _ & Fn' & _). destruct Preserved as (_ & _ & Words).

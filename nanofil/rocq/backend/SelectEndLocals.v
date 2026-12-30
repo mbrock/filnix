@@ -26,7 +26,7 @@ Proof.
     intros v Rep. exists m. split; [reflexivity|]. split; [exact Rep|constructor; auto].
   - assert (Nonempty : local_objects f <> []) by (rewrite Objs; discriminate).
     destruct (State Nonempty) as (_ & Entry & _ & Unique & _ & Installed).
-    change (f = call_function c) in Entry.
+    change (f = call_function c \/ nested md) in Entry.
     pose proof (reached_names _ _ _ _ _ V Plain Reads Env Ready Path) as Bindings.
     pose proof (proj1 Bindings) as Names.
     assert (Away : forall x a, In (x,Some a) ls -> ~ K a).
@@ -41,7 +41,7 @@ Proof.
       unfold layout_ok in Layout. destruct (storage _ _) as [[obj root]|]; [|discriminate].
       repeat rewrite andb_true_iff in Layout. assert ((0 <=? n) = true) by tauto. apply Z.leb_le in H0. lia. }
     split; [exact Away|]. intros v Rep. refine (release_all w v K ls m Rep _ _ _).
-    + rewrite Entry in Nonempty. exact (local_stable _ _ _ (initial_locals _ _ _ Ready) (or_introl Nonempty) v).
+    + apply (local_stable _ _ _ (initial_locals _ _ _ Ready)); destruct Entry as [->|Nested]; auto.
     + refine (installed_distinct f ls _ Bindings Unique _). intros x a H.
       destruct (Objects _ _ H) as (_ & e & _ & At). eexists. split; [exact At|now split].
     + intros x a H. exact (conj (Away _ _ H) (Objects _ _ H)).

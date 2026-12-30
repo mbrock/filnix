@@ -79,15 +79,16 @@ Proof.
     destruct Args as [[-> _]| ->]; change (stack u + 0 <= stack s - 8 - d + i /\ True /\ True); intuition lia. }
   assert (Slots : same_slots (function_placement (Abi.module_symbols md) f) s u t).
   { intros n k d M O. apply Words. exact (proj1 (proj2 (body_homes _ _ _ _ _ Body n k _ M O))). }
+  assert (Normal : active_frame w md os a c s (physical l t) t).
+  { eapply normalize with (st:=after_poll (after_poll st u) t); [exact Ready|exact Active|].
+    intros [r| |] X Y; try reflexivity. destruct r; try reflexivity; congruence. }
   apply (Done t K' arr At); try assumption. constructor; try assumption.
-  - eapply normalize with (st:=after_poll (after_poll st u) t); [exact Ready|exact Active|].
-    intros [r| |] X Y; try reflexivity. destruct r; try reflexivity; congruence.
   - destruct (here _ _ _ _ _ _ _ _ Active) as (pl' & rc' & P & C & After).
     rewrite (proj1 (body_frame _ _ _ _ _ After)) in Live. exact Live.
   - intros J New. apply Dest. eapply slot_demands; [| |exact New].
     + intros n k d M O. symmetry. now apply (Slots n k d).
     + intros x M. destruct (Meta x M). now split.
-  - eapply keep_private; [exact State|exact (Trace Alive Apart)|exact Alive|exact Point|exact Meta|].
+  - eapply keep_private; [exact State|exact (here _ _ _ _ _ _ _ _ Normal)|exact (Trace Alive Apart)|exact Alive|exact Point|exact Meta|].
     intros p r g P C. change (Abi.lower_function (Abi.module_symbols md) f = Some p) in P.
     rewrite Plan in P. injection P as <-. change (allocated_context (Abi.module_symbols md) f pl = Some r) in C.
     rewrite Ctx in C. injection C as <-. intros d Safe _ _. apply Words. exact (slot_range _ _ _ _ Safe).

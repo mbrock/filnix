@@ -3,6 +3,7 @@
     return through the code that prepared its arguments. *)
 
 From Stdlib Require Import List ZArith Lia.
+From Backend Require SelectLocalStart.
 From Nanofil Require Import Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Machine Amd64Procedure Amd64Flow Amd64AuditCompiler
   Amd64AuditInterface Amd64StaticUsesLines Amd64File Amd64ProcedureLoop Located LocatedAllocation Gimso SelectLayout
@@ -20,14 +21,14 @@ Lemma enter w md os {rt} (a : addresses rt (output_lines os)) ge c f st label re
   let inner := child generic g ys mem y body addr in let t := call_machine inner in
   let fn' := private_body g in let bindings' := bindings fn' ys in
   let init := seed rt inner im (lo_place lo g) (SelectRetained.body_sources g) bindings' in
-  let next := mkLConfig (mkLFrame g init [] None (Enter (b_label first) None)) callers mem fuel in
+  let next := mkLConfig (mkLFrame g init (SelectLocalStart.pending g) None (Enter (b_label first) None)) callers mem fuel in
   SelectRuntime.preserves w (call_memory c) mem ->
   program_ok md ge -> SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
   (exists i, label_pc (output_lines os) (call_label c) = Some i) -> reached md ge c l ->
   lreachable ge lo l next -> LocatedReplay.replay md ge c next -> fuel < 0 ->
   backed c before -> active_frame w md os a c parent l before -> rc_framed rc = true -> frame_link rc parent <> 0 ->
   (forall m fuel, saved_continuation md os a entry outgoing lf cs m fuel rc (General d) resume) ->
-  fn_ret g = SelectResult.result_type rc d -> variadic_func g = true -> fn_blocks g = first::bs -> local_objects g = [] ->
+  fn_ret g = SelectResult.result_type rc d -> variadic_func g = true -> fn_blocks g = first::bs -> (local_objects g <> [] -> SelectRuntime.nested md) ->
   thunk_link md s cs parent before ls rc entry mid t outgoing alloc drop -> thunk_window md os a rc d g mid t drop ->
   In x (items md) -> fn x = g -> action x = Entry -> listing os (index x) g (lowered x) (context x) ->
   body_image g (lowered x) (context x) = Some im ->
@@ -40,7 +41,7 @@ Lemma enter w md os {rt} (a : addresses rt (output_lines os)) ge c f st label re
   SelectRetained.resident w md c next t -> rep os md (inv w md os a ge) c next pc t.
 Proof.
   intros s lo pc lf l callers inner t fn' bindings' init next Reserved Program Ready External Origin Reach Path Replay Neg Back State
-    Framed NZ Saved Ret Var Blocks Empty Link Window Member F EntryAt List Image Typed Load Packet Borrow Index Floor Align Depth
+    Framed NZ Saved Ret Var Blocks Nested Link Window Member F EntryAt List Image Typed Load Packet Borrow Index Floor Align Depth
     Map Chain Parents Links Roots.
   split.
   - exists x. split; [exact Member|]. split; [now symmetry|]. split; [now rewrite F|].
@@ -48,10 +49,10 @@ Proof.
   - constructor; try assumption.
     + destruct Reach as (ticks & initial & start & Negative & First & Run). exists ticks,initial,start.
       split; [exact Negative|]. split; [exact First|exact (append_core _ _ _ _ _ Run Path)].
-    + replace next with (SelectEntry.entry_state g init first callers mem fuel) by (unfold SelectEntry.entry_state; now rewrite Empty).
+    + replace next with (SelectEntry.entry_state g init first callers mem fuel) by reflexivity.
       apply promoted with (inner:=inner). unfold promoted_entry. cbn zeta.
       split; [reflexivity|]. split; [exact Var|]. split; [discriminate|]. split; [exact Neg|].
-      split; [now exists bs|]. split; [exact Empty|]. split; [exact Typed|]. split; [exact Load|].
+      split; [now exists bs|]. split; [exact Nested|]. split; [exact Typed|]. split; [exact Load|].
       split; [exact Packet|]. split; [exact Borrow|]. split; [now exists (frame_link rc parent::ls)|].
       split; [exact Links|]. split.
       * right. right. exists inner,rc,d,resume,parent,before,ls,entry,mid,outgoing,alloc,drop.
@@ -66,6 +67,6 @@ Proof.
       * split; [exact Floor|]. split; [exact Align|]. split; [exact Index|]. exists x,im.
         split; [exact Member|]. split; [exact F|]. split; [reflexivity|]. split; [exact Depth|].
         split; [exact Image|]. split; [reflexivity|now left].
-    + intro Has. exact (False_rect _ (Has Empty)).
+    + intro Has. split; [intros; exact Var|]. split; [right; now apply Nested|exact Reserved].
     + now apply SelectBank.resume.
 Qed.

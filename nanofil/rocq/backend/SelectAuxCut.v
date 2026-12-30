@@ -28,8 +28,7 @@ Lemma prior_headers w md os rt (a : Amd64File.addresses rt (output_lines os)) c 
   headers f pl rc s v.
 Proof.
   intros f sy State Alive Point Plan Ctx Words. eapply keep_headers; [|exact (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx)|exact Words].
-  eapply live_headers; [exact Alive| |exact Point|exact Plan|exact Ctx].
-  intro Top. pose proof (continuation _ _ _ _ _ _ _ _ State) as Cont. now rewrite Top in Cont.
+  eapply live_headers; [exact Alive|exact (here _ _ _ _ _ _ _ _ State)|exact Point|exact Plan|exact Ctx].
 Qed.
 
 Definition result_words md f pl rc s u v := local_objects f = [] \/
@@ -39,7 +38,7 @@ Definition result_words md f pl rc s u v := local_objects f = [] \/
     temporaries. Both leave the local's shadow words in place. *)
 Lemma result_homes w md os rt (a : Amd64File.addresses rt (output_lines os)) c l s u t v pl rc K ro next K' ro' :
   let f := lf_fn (lc_frame l) in let sy := Abi.module_symbols md in
-  active_frame w md os a c s l u -> SelectLocalState.live w md c l u ->
+  active_frame w md os a c s l u -> SelectRep.active md s next v ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   local_homes w md c l u K ro -> lf_fn (lc_frame next) = f ->
   lf_locals (lc_frame next) = lf_locals (lc_frame l) ->
@@ -49,24 +48,22 @@ Lemma result_homes w md os rt (a : Amd64File.addresses rt (output_lines os)) c l
   (forall lw cap, home_lower w K (lc_mem l) ro u lw cap -> home_lower w K' (lc_mem next) ro' v lw cap) ->
   local_homes w md c next v K' ro'.
 Proof.
-  intros f sy State Alive Plan Ctx Homes Fn Locals Aux Before After Move.
-  destruct (local_objects f) eqn:E; [apply absent; now rewrite Fn|].
-  pose proof (continuation _ _ _ _ _ _ _ _ State) as Top.
-  rewrite (proj1 (Alive ltac:(fold f; rewrite E; discriminate))) in Top. change (s = call_machine c) in Top.
-  rewrite <- E in Aux.
-  refine (keep_homes _ _ _ _ _ _ _ _ _ _ _ Homes Fn Locals _ Aux Move).
+  intros f sy State Active Plan Ctx Homes Fn Locals Aux Before After Move.
+  refine (keep_homes _ _ _ _ _ _ _ _ _ _ _ s (SelectLocalState.active_base _ _ _ _ (here _ _ _ _ _ _ _ _ State))
+    (SelectLocalState.active_base _ _ _ _ Active) Homes Fn Locals _ Aux Move).
   intros p' r P C _. fold f sy in P,C. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
-  rewrite <- Top. split; [exact (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx)|].
+  split; [exact (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx)|].
   unfold layout_of in After. cbn [allocated_layout lo_place] in After. unfold function_placement in After.
   fold sy in After. rewrite Plan,Ctx in After. intros d Safe Away Scratch.
   rewrite (After d (slot_align _ _ _ _ Safe) Away). now apply Before.
 Qed.
 
 Lemma registers w md c l u v K ro : bytes v = bytes u -> mapped v = mapped u ->
+  get_reg Amd64Word.S64 RBP v = get_reg Amd64Word.S64 RBP u ->
   local_homes w md c l u K ro -> local_homes w md c l v K ro.
 Proof.
-  intros B M Homes.
-  intros pl rc P C F y k d o e Y E T X i I. unfold contents. rewrite B.
+  intros B M BP Homes.
+  intros pl rc P C F y k d o e Y E T X i I. rewrite B,BP.
   eapply home_change; [exact (Homes pl rc P C F y k d o e Y E T X i I)|reflexivity|auto|auto|].
   intros q Q. now rewrite B,M.
 Qed.

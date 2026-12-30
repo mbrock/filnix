@@ -54,17 +54,16 @@ Lemma cross w md os {rt} (a : addresses rt (output_lines os)) c s l u next v :
   (once (lf_fn (lc_frame l)) = true -> pending_locals next = pending_locals l) ->
   (forall pl rc, let f := lf_fn (lc_frame l) in Abi.lower_function (Abi.module_symbols md) f = Some pl ->
     allocated_context (Abi.module_symbols md) f pl = Some rc -> local_words rc (allocated_placement f pl rc) s u v) ->
-  live w md c next v.
+  active md s next v -> live w md c next v.
 Proof.
-  intros State Old A B Mem CS Fn Local Later Words.
+  intros State Old A B Mem CS Fn Local Later Words After.
   destruct (local_objects (lf_fn (lc_frame l))) eqn:E.
   { unfold live. rewrite Fn,E. contradiction. }
-  destruct (Old ltac:(rewrite E; discriminate)) as (Outer & _ & Body).
-  pose proof (continuation _ _ _ _ _ _ _ _ State) as Top. rewrite Outer in Top.
-  change (s = call_machine c) in Top.
-  eapply carry; [exact Old|exact Fn|exact CS|exact Local|exact A|exact B| |now rewrite Mem|].
+  destruct (Old ltac:(rewrite E; discriminate)) as (_ & _ & Body).
+  eapply carry; [exact Old|exact Fn|exact CS|exact Local|exact A|exact B| |now rewrite Mem|
+    exact (active_base _ _ _ _ (here _ _ _ _ _ _ _ _ State))|exact (active_base _ _ _ _ After)|].
   - apply Later. destruct (lf_at (lc_frame l)) as [|b [pred|]|]; try exact (proj1 Body). now elim (A b).
-  - intros pl rc f Plan Ctx x n Check. rewrite Mem,<- Top.
+  - intros pl rc f Plan Ctx x n Check. rewrite Mem.
     exact (kept_binding _ _ _ _ _ _ _ _ _ _ Check (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) (Words _ _ Plan Ctx)).
 Qed.
 
@@ -74,10 +73,10 @@ Lemma by_moves w md os {rt} (a : addresses rt (output_lines os)) c s l u next v 
   lc_mem next = lc_mem l -> lc_callers next = lc_callers l -> lf_fn (lc_frame next) = lf_fn (lc_frame l) ->
   lf_locals (lc_frame next) = lf_locals (lc_frame l) ->
   (once (lf_fn (lc_frame l)) = true -> pending_locals next = pending_locals l) ->
-  untouched_words (lo_place (layout_of md) (lf_fn (lc_frame l))) s u v -> live w md c next v.
+  untouched_words (lo_place (layout_of md) (lf_fn (lc_frame l))) s u v -> active md s next v -> live w md c next v.
 Proof.
-  intros State Old A B Mem CS Fn Local Later Words.
-  eapply cross; [exact State|exact Old|exact A|exact B|exact Mem|exact CS|exact Fn|exact Local|exact Later|].
+  intros State Old A B Mem CS Fn Local Later Words After.
+  eapply cross; [exact State|exact Old|exact A|exact B|exact Mem|exact CS|exact Fn|exact Local|exact Later| |exact After].
   intros pl rc f Plan Ctx d Slot Free _. unfold layout_of in Words. cbn [allocated_layout lo_place] in Words.
   unfold function_placement in Words. fold f in Words. rewrite Plan,Ctx in Words.
   exact (Words d (slot_align _ _ _ _ Slot) Free).

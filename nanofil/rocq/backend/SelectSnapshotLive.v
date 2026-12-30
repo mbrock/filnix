@@ -3,6 +3,7 @@
     [[snapshot]] and the pointers that earlier callers saved. *)
 
 From Stdlib Require Import List ZArith Lia.
+From Backend Require SelectLocalStart.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64AuditWorld
   Amd64File Located LocatedAllocation Gimso SelectRep SelectStack SelectCall SelectInv SelectMap SelectDriver
@@ -25,7 +26,7 @@ Proof.
 Qed.
 
 Lemma roots w md g first st ys m ro t K h :
-  let f := private_body g in let fr := mkLFrame g st [] None (Enter first None) in
+  let f := private_body g in let fr := mkLFrame g st (SelectLocalStart.pending g) None (Enter first None) in
   variadic_func g = true -> loaded (lo_place (layout_of md) g) (bindings f ys) st ->
   metadata_kept w h t ->
   (forall world, initial world = t -> paired_at world (home_lower w K m ro h) (fn_params f) [] (args_of f) (bindings f ys)) ->
@@ -43,9 +44,9 @@ Proof.
 Qed.
 
 Lemma live w md rt c l entry u v t cs ls g first bs st fuel m K ro more flags arr final :
-  let s := call_machine c in let fr := mkLFrame g st [] None (Enter (b_label first) None) in
+  let s := call_machine c in let fr := mkLFrame g st (SelectLocalStart.pending g) None (Enter (b_label first) None) in
   let next := mkLConfig fr cs m fuel in
-  ready w md c -> cs <> [] -> fn_blocks g = first::bs -> local_objects g = [] ->
+  ready w md c -> cs <> [] -> fn_blocks g = first::bs ->
   chain md s cs entry entry ls -> Forall2 (SelectSuspended.caller md rt entry) cs ls ->
   Forall2 (waiting w md K (lc_mem l) ro entry) cs ls -> metadata_kept w s entry ->
   chain md s cs t t ls -> (forall p, stack entry <= p < stack s+8 -> bytes t p = bytes entry p) ->
@@ -56,7 +57,7 @@ Lemma live w md rt c l entry u v t cs ls g first bs st fuel m K ro more flags ar
   mapped t = mapped v -> private_change s v t -> (forall p, stack u <= p -> bytes t p = bytes v p) ->
   resident w md c next t /\ Forall2 (SelectSuspended.caller md rt t) cs ls /\ callers_linked w s t t.
 Proof.
-  intros s fr next Ready Nonempty Blocks Empty Chain Parents Wait Old Child Same Ext Grow Held Incoming
+  intros s fr next Ready Nonempty Blocks Chain Parents Wait Old Child Same Ext Grow Held Incoming
     Thread Low Head Top Links Slots Lock Map Change High.
   pose proof (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Child))) as TLS.
   destruct (below _ _ _ _ _ _ _ _ _ Ready Thread TLS Low Head Top Links Slots Grow Map Change High) as [Linked Scan].
@@ -64,7 +65,11 @@ Proof.
   assert (Meta : metadata_kept w entry t).
   { intros x X. destruct (Old _ X) as [A B], (metadata_at _ _ _ _ _ _ _ _ New _ X) as [C D]. now rewrite A,B,C,D. }
   split; [|split; [now apply (SelectSuspended.keep_callers _ _ _ _ _ _ _ _ Chain Parents)|exact Linked]].
-  exists final,flags,arr. split; [exact New|]. split; [now apply empty_locals|]. split.
+  exists final,flags,arr. split; [exact New|]. split.
+  { split; [intros x n d Member Eq|intros pl rc P C F x n d o r Member Eq];
+      change (lookup x (SelectLocalStart.pending g) = Some (Some d)) in Eq;
+      rewrite (SelectLocalStart.undeclared g x n Member) in Eq; discriminate. }
+  split.
   - apply at_cut; [exact (SelectForwardWindow.arrival _ _ _ _ Blocks)|].
     unfold active_demands,next,fr. cbn [lc_frame lf_at lc_callers lc_mem]. destruct cs; [contradiction|exact Incoming].
   - split.
