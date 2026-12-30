@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# nanofil on the chosen Prolog host.
+# nanofil uses the extracted compiler for optimized assembly.
 #
 #   nanofil ARG...                  main.pl's commands (cc, compile, ...)
 #   nanofil --script FILE ARG...    load a Prolog file that runs itself
@@ -15,18 +15,33 @@
 # or trealla (TPL or tpl on PATH). Run from nanofil/src when a goal or
 # script loads modules by name.
 #
-# NANOFIL_COMPILER=gallina runs `cc` and Fil-C `compile` on the compiler extracted from Rocq
-# instead, the nanofil-frontend that NANOFIL_GALLINA names (default:
+# With -O, `cc` and Fil-C `compile` use the compiler extracted from Rocq.
+# NANOFIL_COMPILER=prolog selects the deprecated compiler instead.
+# NANOFIL_GALLINA names the extracted binary (default:
 # nanofil-frontend on PATH; nix/frontend.nix builds it). The options are
 # translated: -O and --registers=stack|pointers choose its emission,
 # --checks, --simplify and --inline pass through, NANOFIL_STD=c23 becomes
 # --c23, and an option it does not have is refused rather than ignored.
 set -euo pipefail
-case ${NANOFIL_COMPILER:-prolog} in
+compiler=${NANOFIL_COMPILER:-}
+if [[ -z $compiler ]]; then
+  compiler=prolog
+  optimized=
+  for arg in "$@"; do
+    case $arg in
+      -O) optimized=1 ;;
+      --script|--goal|--save-state) break ;;
+      -*) ;;
+      cc|compile) [[ -z $optimized ]] || compiler=gallina; break ;;
+      *) break ;;
+    esac
+  done
+fi
+case $compiler in
   prolog|gallina) ;;
   *) echo 'nanofil: NANOFIL_COMPILER must be prolog or gallina' >&2; exit 2 ;;
 esac
-if [[ ${NANOFIL_COMPILER:-prolog} == gallina ]]; then
+if [[ $compiler == gallina ]]; then
   unsupported() { echo "nanofil: NANOFIL_COMPILER=gallina does not support $1" >&2; exit 2; }
   for key in NANOFIL_{REGISTERS_LIMIT,OPERANDS,SLOW_CALLS,BRANCHES,BOUNDS,SHARE,LOWERS}; do
     [[ -z ${!key-} ]] || unsupported "$key=${!key}"

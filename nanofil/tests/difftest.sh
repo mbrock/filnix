@@ -46,7 +46,8 @@ for f in "$@"; do
   (cd "$src" && NANOFIL_COMPILER=prolog "$nanofil" ${NANOFIL_OPT:-} difftest "$f" "$d" </dev/null)
   if [ "$(cat "$d/mode")" = filc ]; then
     if [ -z "$filcc" ]; then echo "$f: Fil-C module, set FILCC" >&2; exit 2; fi
-    if [[ -n $csrc && ${NANOFIL_COMPILER:-prolog} == gallina ]]; then
+    if [[ -n $csrc && ( ${NANOFIL_COMPILER:-} == gallina ||
+          ( -z ${NANOFIL_COMPILER:-} && " ${NANOFIL_OPT:-} " == *' -O '* ) ) ]]; then
       (cd "$src" && "$nanofil" ${NANOFIL_OPT:-} cc "$csrc" </dev/null) >"$d/filc.s"
     else
       (cd "$src" && "$nanofil" ${NANOFIL_OPT:-} compile "$f" </dev/null) >"$d/filc.s"

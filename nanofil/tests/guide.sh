@@ -21,7 +21,8 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 nanofil=$here/../bin/nanofil
 export FILCC=${FILCC:?set FILCC to a filcc clang}
-# The outputs are those of the defaults, from the sources.
+# The walkthrough follows the Prolog reference implementation.
+export NANOFIL_COMPILER=prolog
 unset NANOFIL_STATE NANOFIL_OPT NANOFIL_REGISTERS NANOFIL_BRANCHES NANOFIL_CHECKS NANOFIL_SHARE \
   NANOFIL_MEMCPY NANOFIL_INLINE NANOFIL_SIMPLIFY NANOFIL_VECTORS NANOFIL_STD
 cd "$here/../docs/guide"

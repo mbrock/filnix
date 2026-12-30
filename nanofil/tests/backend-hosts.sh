@@ -13,7 +13,7 @@ for f in "${files[@]}"; do inputs+=("$here/filc/$f.ir"); done
 for host in swi trealla; do
   (
     cd "$src"
-    export NANOFIL_HOST=$host
+    export NANOFIL_HOST=$host NANOFIL_COMPILER=prolog
     unset NANOFIL_STATE NANOFIL_PROFILE NANOFIL_REGISTERS NANOFIL_BRANCHES \
       NANOFIL_CHECKS NANOFIL_MEMCPY NANOFIL_INLINE NANOFIL_SIMPLIFY \
       NANOFIL_SHARE NANOFIL_BOUNDS NANOFIL_LOWERS NANOFIL_OPERANDS \

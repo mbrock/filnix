@@ -646,7 +646,7 @@ let () =
     build_opt_level ~opt_enabled:!opt_enabled ~opt_level_str:!opt_level_str
       ~inline_str:!inline_str ~simplify_str:!simplify_str ~passes ~attrs in
   let rounds = 8 in
-  let mode = Option.value !asm_mode ~default:`Plain in
+  let mode = Option.value !asm_mode ~default:(if !opt_enabled then `Allocated else `Plain) in
   let emit_tokens phase = function
     | CErr message when audit -> Audit.fail !audit_report (1, "translation-failed", message)
     | CErr message -> Printf.eprintf "%s error: %s\n" phase message; exit 1
