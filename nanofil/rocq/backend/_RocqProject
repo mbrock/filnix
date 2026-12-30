@@ -1988,3 +1988,9 @@ Pointwise.v
 ThroughPacket.v
 NarrowReturn.v
 VoidReturn.v
+FastEvent.v
+ImageExtended.v
+FastPair.v
+FastEntry.v
+FastFrame.v
+FastReplay.v
