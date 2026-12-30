@@ -1517,7 +1517,7 @@ Proof.
             try discriminate; apply (exit_lines _ (S (start os x))). }
     destruct cs as [|[lf pd] cs].
     2: { destruct (Nested ltac:(discriminate)) as [schedule ->].
-         assert (Free : variadic_func (fn x) = false -> fn_ret (fn x) <> RClass L -> locals = []).
+         assert (Free : variadic_func (fn x) = false -> SelectLocalState.local_return (fn_ret (fn x)) = false -> locals = []).
          { intros Fixed Other. apply Locals. destruct (local_objects (fn x)) eqn:Eq; [reflexivity|].
            exfalso. specialize (LiveState ltac:(change (local_objects (fn x) <> []); rewrite Eq; discriminate)).
            destruct (proj1 LiveState ltac:(discriminate)) as [Var|[Kind _]]; cbn [lc_frame lf_fn] in *; congruence. }
@@ -1601,7 +1601,7 @@ Proof.
          destruct d as [d|p d|d e].
          3: { left. destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try discriminate.
               change (fn_ret (fn x) = RTuple [L;L]) in Return.
-              specialize (Free ltac:(congruence)). subst locals.
+              specialize (Free ltac:(now rewrite Return)). subst locals.
               pose proof (SelectBank.refund w c [] m m Bank eq_refl) as ReturnedSpace.
               destruct Form as [Form|Wide].
               { destruct (exit_jump _ _ _ _ _ J Form) as [[Q _]|[(src & _ & _ & Ty & _)|(half & src & _ & _ & Ty & _)]]; try congruence.
@@ -1626,7 +1626,7 @@ Proof.
               - exists parent,before,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old m fuel))))). }
          2: { left. destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try (destruct p; discriminate).
               change (fn_ret (fn x) = RClass (lane_class p)) in Return.
-              specialize (Free ltac:(rewrite Return; destruct p; discriminate)). subst locals.
+              specialize (Free ltac:(rewrite Return; destruct p; reflexivity)). subst locals.
               pose proof (SelectBank.refund w c [] m m Bank eq_refl) as ReturnedSpace.
               destruct Form as [Form|Wide].
               { destruct (exit_jump _ _ _ _ _ J Form) as [[Q _]|[(src & _ & _ & Ty & _)|(half & src & _ & _ & Ty & _)]].
@@ -1658,7 +1658,7 @@ Proof.
          destruct d as [d|d].
          2: { right. exists d. destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try discriminate.
               change (fn_ret (fn x) = RClass Syntax.P) in Return.
-              specialize (Free ltac:(congruence)). subst locals.
+              specialize (Free ltac:(now rewrite Return)). subst locals.
               pose proof (SelectBank.refund w c [] m m Bank eq_refl) as ReturnedSpace.
               destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|[(src & -> & Ret & RetType & Input)|(half & src & -> & Ret & RetType & Input)]].
               - unfold exit_ok in Form. now rewrite Return in Form.
@@ -1681,7 +1681,7 @@ Proof.
          refine (nested_return w md os a ge schedule (SelectFileExit.local_result OutsideStep w ge) c inner _ u resume (fn x) st locals (b_label b) (b_jump b) xs lf cs m after fuel caller d
            (context x) ls q K ro arrays V Plain Keep Env ReturnPath Pop Gone _ _ (SelectBank.refund w c locals m after Bank Pop) Ready Outside (ex_intro _ entry At) Path Replay Map _ _ SavedMap Released
            (Saved after fuel) _ _ Links Limit Chain Borrow (body_frame _ _ _ _ _ Body0) Area Apart _ (proj2 Lines) Here Interior).
-         - intros ->. apply Free. destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try discriminate. rewrite Return. discriminate.
+         - intros ->. apply Free. destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try discriminate. now rewrite Return.
          - intros v Slots0. eapply SelectAuxCut.grow; [exact Slots0|]. intros i r KeptI Found. split; [exact KeptI|]. exists r. now rewrite (SelectReleaseLocals.kept_region _ _ _ Gone i KeptI).
          - pose proof (SelectReleaseLocals.retained_after Gone w (call_machine c) u ro arrays History (SelectContext.project_heap _ _ _ _ _ _ _ _ Kept)) as NewHeap.
            pose proof (SelectReleaseLocals.held_after Gone _ _ _ _ _ _ (SelectRetained.outside_at _ _ _ _ _ _ _ _ Kept)).

@@ -190,3 +190,22 @@ Proof. check_direct direct_output. Qed.
 
 Example child_pointer w : direct_safe w pointer_caller direct_pointer direct_pointer_output.
 Proof. check_direct direct_pointer_output. Qed.
+
+Definition word_caller := ir_fn{ "export" "parent"(W %"x") -> (RClass W) {
+  @"entry": call %"r" : W = $"child"(W %"x");
+    %"answer" : W = Add %"r", #1 => ret %"answer"
+} }.
+
+Definition direct_word := [IFunc word_caller; IFunc ir_fn{ "export" "child"(W %"arg") -> (RClass W) {
+  @"entry": alloca "cell" 4;
+    %"write" : A = (CheckLocal (TAtom "cell") 0 4 Write 4);
+    store Ww [%"write" + 0] <- %"arg";
+    %"read" : A = (CheckLocal (TAtom "cell") 0 4 Read 4);
+    %"out" : W = (RawLoad (LdNarrow Sw) 0) %"read" => ret %"out"
+} }].
+
+Definition word_output := Eval vm_compute in
+  match force_pieces (module_code_allocated direct_word) with Some os => os | None => [] end.
+
+Example child_word w : direct_safe w word_caller direct_word word_output.
+Proof. check_direct word_output. Qed.

@@ -12,7 +12,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Located LocatedAllocation Gimso SelectRep SelectStack SelectEntry SelectCall SelectReturn SelectMoves
   SelectDriver SelectInv SelectLocal SelectFragment SelectFile SelectCallRoots SelectDirect SelectLiveness.
 From Backend Require Import SelectTransmit SelectImportLane SelectDirectSend SelectDirectPacket.
-From Backend Require SelectMixed SelectMixedWire.
+From Backend Require SelectMixed SelectMixedWire SelectLocalState.
 From Backend Require Export SelectAdapterFrame.
 From Backend Require SelectSuspended SelectRuntime SelectRetained SelectLet LocatedCuts SelectResult SelectWire SelectTrace.
 Import ListNotations.
@@ -466,7 +466,7 @@ Definition scalar_target md private target name args result :=
     match Abi.lower_function sy g with
     | Some pl => match allocated_context sy g pl with
       | Some rc =>
-          (no_local_objects g || (SelectRuntime.local_target g rc && same_return (fn_ret g) (RClass L))) && negb (setjmp_func g) && negb (variadic_func g) &&
+          (no_local_objects g || (SelectRuntime.local_target g rc && SelectLocalState.local_return (fn_ret g))) && negb (setjmp_func g) && negb (variadic_func g) &&
           same_classes (map fst (fn_params g)) (map arg_class args) && same_return (fn_ret g) result &&
           String.eqb (body_label g pl rc) target &&
           packet_target md private g pl rc (Abi.fast_args args)
@@ -476,7 +476,7 @@ Definition scalar_target md private target name args result :=
 
 Lemma target_spec md private target name args result : scalar_target md private target name args result = true ->
   exists g pl rc, find_direct name md = Some (Semantics.Defined g) /\ setjmp_func g = false /\ variadic_func g = false /\
-    (local_objects g <> [] -> fn_ret g = RClass L /\ SelectRuntime.local_target g rc = true) /\
+    (local_objects g <> [] -> SelectLocalState.local_return (fn_ret g) = true /\ SelectRuntime.local_target g rc = true) /\
     Abi.lower_function (Abi.module_symbols md) g = Some pl /\
     allocated_context (Abi.module_symbols md) g pl = Some rc /\
     map fst (fn_params g) = map arg_class args /\ fn_ret g = result /\
@@ -490,7 +490,7 @@ Proof.
   split; [reflexivity|]. split; [exact Plain|]. split; [exact Fixed|]. split; [|repeat split; assumption].
   intro Has. apply orb_true_iff in Empty as [NoneHere|Both].
   - unfold no_local_objects in NoneHere. destruct (local_objects g); congruence.
-  - apply andb_true_iff in Both as [Paid Kind]. split; [now apply same_return_eq|exact Paid].
+  - apply andb_true_iff in Both as [Paid Kind]. now split.
 Qed.
 
 Definition named_op idx d target args :=
