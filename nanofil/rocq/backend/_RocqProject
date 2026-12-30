@@ -1757,6 +1757,7 @@ ImageGetterRow.v
 ImageGet.v
 ImageGetterBindings.v
 ImageGetterOwner.v
+ImageValue.v
 ImageOrdinary.v
 LockResolution.v
 PacketFixture.v
