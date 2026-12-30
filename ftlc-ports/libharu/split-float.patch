@@ -1,0 +1,31 @@
+--- a/src/hpdf_utils.c
++++ b/src/hpdf_utils.c
+@@ -181,3 +181,12 @@
++static float split_float(float value, float *whole)
++{
++    double integral;
++    double fraction = modf(value, &integral);
++    *whole = (float)integral;
++    return (float)fraction;
++}
++
++
+ char*
+ HPDF_FToA  (char       *s,
+             HPDF_REAL   val,
+@@ -218,2 +227,2 @@
+     /* separate an integer part and a fractional part. */
+-    fpart_val = modff(val, &int_val);
++    fpart_val = split_float(val, &int_val);
+@@ -221,3 +230,3 @@
+     /* process integer part */
+     do {
+-        dig = modff(int_val/10.0f, &int_val);
++        dig = split_float(int_val/10.0f, &int_val);
+@@ -235,5 +244,5 @@
+         HPDF_UINT32 i;
+         for (i = 0; i < prec; i++) {
+-            fpart_val = modff(fpart_val*10.0f, &int_val);
++            fpart_val = split_float(fpart_val*10.0f, &int_val);
+             *s++ = (char)(int_val + 0.5) + '0';
+         }
