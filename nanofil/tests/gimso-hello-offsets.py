@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import tempfile
 
 
 def symbols(path):
@@ -49,8 +50,15 @@ functions = {}
 calls = set()
 uses = set()
 names = []
+basenames = []
+retained = set()
+sections = {(obj, section): (int(start, 16), int(size, 16))
+            for section, start, size, obj in re.findall(
+                r'^ (\.\S+) +(0x\w+) +(0x\w+) (?:src/|lib/libhello\.a\()(\S+?\.o)\)?$',
+                (root / 'hello.map').read_text(), re.M)}
 for i, f in enumerate(files):
     obj = f.split('-', 1)[1].removesuffix('.terms')
+    basenames.append(obj)
     name = 'In' + obj.removeprefix('libhello_a-').removesuffix('.o').replace('-', '')
     if not re.fullmatch(r'In\w+', name) or name in names:
         raise ValueError(f'bad module name: {name}')
@@ -59,6 +67,9 @@ for i, f in enumerate(files):
     # All exported getters must give the same text contribution. Local
     # names alone cannot distinguish the three occurrences of str.54.
     base = one({one(addresses[n]) - a for a, k, n in sy if k == 'T' and n.startswith('pizlonated_')})
+    if base != sections[obj, '.text'][0]:
+        raise ValueError(f'conflicting text base: {obj}')
+    retained.update(n for a, k, n in sy if k == 'W' and one(addresses[n]) == base + a)
     for line in inventory.splitlines():
         if not line.startswith(f'{i} '):
             continue
@@ -102,6 +113,7 @@ def row(i, key, value):
 rows = [row(i, key, f'Data (Cache {gp:#x} {b:#x}) {str(flag.startswith("ro")).lower()}')
         for (i, key), (gp, b, flag) in data.items()]
 fast = []
+headers = {}
 # The loader supplies the helpers and fast entries. The weak FI1065_free
 # thunk stays in the image and calls the getter supplied by the free row.
 outside = [
@@ -120,9 +132,15 @@ for i, k in readers:
     if i is None:
         outside.append('pizlonated_' + k)
         # Relocation replaces these placeholders with the loader's values.
-        rows.append(row(i, k, 'Function 16' if any(n == k for _, n in calls) else 'Data (Cache 0 16) false'))
+        if any(n == k for _, n in calls):
+            rows.append(row(i, k, 'Function 16'))
+            headers['pizlonatedFO_' + k] = None
+        else:
+            rows.append(row(i, k, 'Data (Cache 0 16) false'))
+            headers['pizlonatedDO_' + k] = headers['.LpizlonatedGP_' + k] = None
     elif (i, k) in functions:
         base = one(addresses['pizlonatedFO_' + k]) + 16
+        headers['pizlonatedFO_' + k] = base - 16
         rows.append(row(i, k, f'Function {base:#x}'))
         # A private generic entry marks a variadic body. Its public
         # adapter does not certify a fixed fast signature.
@@ -134,9 +152,61 @@ for i, k in readers:
                 fast.append((k, int(match[1]), one(addresses[n])))
 if len({k for k, _, _ in fast}) != len(fast):
     raise ValueError('ambiguous fast entry')
-getters = [f'("pizlonated_{k}",{one(addresses["pizlonated_" + k]):#x})' for i, k in readers if i is not None]
-getters.extend(f'("pizlonatedFIP{sig}_{k}",{a:#x})' for k, sig, a in fast)
-getters.extend(f'("{s}",0)' for s in outside)
+getters = [('pizlonated_' + k, one(addresses['pizlonated_' + k])) for i, k in readers if i is not None]
+getters.extend((f'pizlonatedFIP{sig}_{k}', a) for k, sig, a in fast)
+getters.extend((s, 0) for s in outside)
+
+# The executable no longer names private branches. Keep them when assembling
+# the same listing, then add each input section's offset from the link map.
+definitions = []
+branches = []
+for i, obj in enumerate(basenames):
+    asm = root / 'asm' / (obj + '.s')
+    with tempfile.TemporaryDirectory() as tmp:
+        kept = Path(tmp) / obj
+        subprocess.run([root / 'bin/as', '-L', '-o', kept, asm], check=True)
+        elf = subprocess.check_output(['readelf', '-WSs', kept], text=True)
+    section_names = dict(re.findall(r'^ *\[ *(\d+)\] (\.\S+)', elf, re.M))
+    positions = defaultdict(list)
+    for value, index, name in re.findall(r'^ *\d+: (\w+) +\d+ \w+ +\w+ +\w+ +(\d+) (\S+)$', elf, re.M):
+        positions[name].append((section_names[index], int(value, 16)))
+
+    # Mirror labels_of and library_labels. Never turn an external placeholder
+    # into a local address, or merge two different names at the same address.
+    known = dict(getters) | headers
+    for (j, key), (gp, b, _) in data.items():
+        s = key if i == j or i in readers.get((j, key), []) else f'reserve.{j}.{key}'
+        known['.LpizlonatedGP_' + s] = gp
+        known['pizlonatedDO_' + s] = b - 16
+    pairs = []
+    shift = 0
+    for line in asm.read_text().splitlines():
+        if line.startswith('\t.size '):
+            shift = 0
+        if not line.endswith(':'):
+            continue
+        name = line[:-1]
+        section, offset = one(positions.pop(name))
+        start, size = sections[obj, section]
+        if offset >= size or not re.fullmatch(r'[.\w$]+', name):
+            raise ValueError(f'invalid listing label: {obj}: {name}')
+        # Move the entire weak body only if the linker chose a copy from
+        # these files. An archive override redirects calls, not local labels.
+        if name in retained:
+            shift = one(addresses[name]) - (start + offset)
+        x = start + offset + shift
+        if name in known:
+            if name in outside or known[name] != x:
+                raise ValueError(f'conflicting label: {obj}: {name}')
+        else:
+            pairs.append(f'("{name}",{x:#x})')
+    chunks = []
+    for p in range(0, len(pairs), 100):
+        chunk = f'local_{i}_{p}'
+        definitions.append(f'Definition {chunk} : list (string * Z) := [' + ';'.join(pairs[p:p+100]) + '].')
+        chunks.append(chunk)
+    branches.append(f'  | {i}%nat => List.concat [' + ';'.join(chunks) + ']')
+
 private = [(i, gp, b) for (i, k), (gp, b, _) in data.items() if k == 'str.54']
 if len({b for _, _, b in private}) != 3:
     raise ValueError('expected three private str.54 payloads')
@@ -144,7 +214,9 @@ template = Path(__file__).with_suffix('.v.in').read_text()
 text = (template.replace('@IMPORTS@', ' '.join(names))
         .replace('@UNITS@', ';\n  '.join(f'({i}%nat,{n}.source)' for i, n in enumerate(names)))
         .replace('@ROWS@', ';\n  '.join(rows))
-        .replace('@GETTERS@', ';'.join(getters))
+        .replace('@LOCAL_DEFINITIONS@', '\n'.join(definitions))
+        .replace('@LOCAL_BRANCHES@', '\n'.join(branches))
+        .replace('@GETTERS@', ';'.join(f'("{n}",{x:#x})' if x else f'("{n}",0)' for n, x in getters))
         .replace('@OUTSIDE@', ';'.join(f'"{s}"' for s in outside))
         .replace('@FAST@', ';'.join(f'(TAtom "{k}",({sig},{a:#x}))' for k, sig, a in fast))
         .replace('@PRIVATE@', ' /\\\n  '.join(f'cache_at offsets {i} (TAtom "str.54") = Some (Cache {gp:#x} {b:#x},true)'

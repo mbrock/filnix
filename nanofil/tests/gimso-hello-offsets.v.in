@@ -17,8 +17,12 @@ Definition labels_of i r := let s := name_text (if visible i r then key r else r
   | Some _,Data g _ => [((".LpizlonatedGP_" ++ s)%string,address g);(data_object_symbol s,payload_base g-16)]
   | Some _,Function b => [(function_object_symbol (name_text (key r)),b-16)]
   | _,_ => [] end.
+@LOCAL_DEFINITIONS@
+Definition local_labels (i : nat) : list (string * Z) := match i with
+@LOCAL_BRANCHES@
+  | _ => [] end.
 Definition offsets := Table (fun i => [@GETTERS@] ++
-  flat_map (labels_of i) inventory0) inventory0 reserved_name (fun n => lookup n [@FAST@])
+  flat_map (labels_of i) inventory0 ++ local_labels i) inventory0 reserved_name (fun n => lookup n [@FAST@])
   (fun s => existsb (String.eqb s) [@OUTSIDE@]) (fun _ => []) 16.
 Definition empty := Helpers (fun _ _ => None) (fun _ _ => None).
 Definition test im := match candidate offsets empty (fst im) (snd im) with Some _ => true | None => false end.
