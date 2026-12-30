@@ -1,4 +1,4 @@
-# nix build --impure -f nanofil/tests/direct-image.nix --argstr rev "$(git rev-parse HEAD)" example
+# nix build --max-jobs 6 --impure -f nanofil/tests/direct-image.nix --argstr rev "$(git rev-parse HEAD)" example
 # Other reports: minigzip, hello, lua, luac. Set --arg cached false to
 # compare the unmodified extraction. Reports are measurements, not proofs.
 {
@@ -89,11 +89,23 @@ let
         python3 observe.py ${root} $dir/objects $dir ${program}
         python3 ${./direct-image.py} ${root} $dir >$dir/table
         echo 'revision=${rev} cached=${builtins.toJSON cached} image=${root} tls_limit=1048576' >$out/report
-        for check in build resolve place manifest provided select library inventory narrow; do
+        for check in build resolve place manifest provided select library getter inventory narrow; do
           python3 ${./watch.py} --label ${program}-$check --timeout 3600 -- \
             ${pkgs.time}/bin/time -f "cost $check %e %M" -o cost ${driver} ${root} "$dir" 1048576 "$check" | tee -a $out/report
           cat cost >>$out/report
         done
+        # Keep the checks independent. A getter can pass selection and still
+        # fail narrow when the caller copies an unpinned import.
+        awk -v program=${program} '
+          $1 == "file" && $2 == "build" { files++ }
+          $1 == "file" && $2 != "select" && $2 != "manifest" && $4 != "pass" {
+            if ($2 != "getter") library[$3] = 1
+            if ($2 != "library") getter[$3] = 1
+          }
+          $1 == "image" && $2 == "narrow" { l = files - length(library); g = files - length(getter) }
+          END { print "summary", program, "files", files, "library", files-length(library),
+                      "getter", files-length(getter), "before-narrow", l, g }
+        ' $out/report | tee -a $out/report
         # Zero cannot accommodate the first frame. The same image with the
         # original stack limit must accept the inventory in the zlib control.
         ${pkgs.lib.optionalString (program == "example") ''

@@ -41,6 +41,7 @@ def library(path, bias, needed):
     if not keys:
         return
     syms = symbols(path)
+    relocations = output('readelf', '-rW', path)
     data = path.read_bytes()
     ph = struct.unpack_from('<Q', data, 32)[0]
     count = struct.unpack_from('<H', data, 56)[0]
@@ -63,7 +64,15 @@ def library(path, bias, needed):
             require(chunk(a + 7, 4) == b'\x48\x89\xc2\xc3', f'unknown getter {k}')
             require(struct.unpack('<QQ', chunk(b - 16, 16)) == (b, b + (131 << 48)), f'bad header {k}')
             sig = int.from_bytes(chunk(b + 16, 8), 'little')
-            print('function', -1, k, bias + b, sig, bias + int.from_bytes(chunk(b, 8), 'little'))
+            # A tag-zero object supplies its generic entry in the second word.
+            slot = b if sig else b + 8
+            dest = int.from_bytes(chunk(slot, 8), 'little')
+            if not sig:
+                require(dest and re.search(rf'^0*{slot:x}\s+\S+\s+R_X86_64_RELATIVE\s+0*{dest:x}$',
+                                           relocations, re.M), f'bad generic relocation {k}')
+                require(any(n.startswith(('pizlonatedFI0_', 'native_thunk_')) and x == dest
+                            for n, x in syms.items()), f'unknown generic entry {k}')
+            print('function', -1, k, bias + b, sig, bias + dest)
         else:
             require(chunk(a, 3) in (b'\x48\x8b\x15', b'\x48\x8b\x05') and
                     abs(rip(a, 7) - rip(a + 7, 7)) == 8, f'unknown data getter {k}')

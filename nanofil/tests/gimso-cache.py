@@ -23,6 +23,13 @@ def replace(old, new):
     source = source.replace(old, new)
 
 
+def unique_names(pattern, text):
+    matches = re.findall(pattern, text, re.M)
+    if len(matches) != 1:
+        sys.exit(f"Review the coverage index: expected one match for {pattern}")
+    return matches[0]
+
+
 def definition(name):
     # The extractor emits blank lines inside string matches.
     matches = re.findall(rf"^let (?:rec )?{name} .*?\n\n(?=\S)", source, re.M | re.S)
@@ -89,9 +96,9 @@ after("variadic_thunk", take("variadic_thunk_fast") +
       "let variadic_thunk = coverage_once variadic_thunk_fast")
 
 # label_pc returns the line after the first matching symbolic label.
-target, = re.findall(r'^let seek (target\d+) = function', source, re.M)
-code, = re.findall(r'^let rec label_pc (code\d*) target\d+ =', source, re.M)
-index, = re.findall(r'^let head outputs (index\d+) f pl rc =', source, re.M)
+target = unique_names(r'^let seek (target\d+) = function', source)
+code = unique_names(r'^let rec label_pc (code\d*) target\d+ =', source)
+index = unique_names(r'^let head outputs (index\d+) f pl rc =', source)
 require(f"""let seek {target} = function
 | Label s ->
   (match s with
@@ -137,25 +144,21 @@ let block_offsets = thrice (fun f p r ->
 """)
 replace("List.length (before_block outputs i f p r n0)",
         "(offsets outputs).(i) + (block_offsets f p r).(n0)")
-prefixes = re.findall(r"List\.length \(flat_map \(reinst_lines r eb\.eb_label\) (prefix[123])\)", source)
-if len(prefixes) != 1:
-    sys.exit("Review the coverage index: expected one instruction prefix length")
-prefix = prefixes[0]
-require(f"let body = fun n0 eb {prefix} ->")
+body, prefix = unique_names(r"let (body\d*) = fun n0 eb (prefix\d+) ->", definition('start'))
 replace(f"List.length (flat_map (reinst_lines r eb.eb_label) {prefix})",
         f"(instruction_offsets r eb).({prefix})")
-replace("body n0 eb (firstn k eb.eb_insts)", "body n0 eb k")
-replace("body n0 eb eb.eb_insts", "body n0 eb (List.length eb.eb_insts)")
-replace("body n0 eb []", "body n0 eb 0")
+replace(f"{body} n0 eb (firstn k eb.eb_insts)", f"{body} n0 eb k")
+replace(f"{body} n0 eb eb.eb_insts", f"{body} n0 eb (List.length eb.eb_insts)")
+replace(f"{body} n0 eb []", f"{body} n0 eb 0")
 for tail in ("(symbol_lines (entry_plan f p) r.rc_cx)",
              "(app (symbol_lines (entry_plan f p) r.rc_cx) (shim f p r))"):
     replace(f"List.length\n       (app (output_lines (firstn i outputs))\n         {tail})",
             f"(offsets outputs).(i) + List.length {tail}")
 
 # Like firstn, stop at the end even for a shorter output list.
-context, = re.findall(r'head os x.index x.fn x.lowered x.(context\d*)\)', source)
-replace(f"List.length (head os x.index x.fn x.lowered x.{context})",
-        "(let a = offsets os in a.(min x.index (Array.length a - 1)) + "
+field, context = unique_names(r'head os x\.(index\d*) x\.fn x\.lowered x\.(context\d*)\)', source)
+replace(f"List.length (head os x.{field} x.fn x.lowered x.{context})",
+        f"(let a = offsets os in a.(min x.{field} (Array.length a - 1)) + "
         f"List.length (allocated_head x.fn x.lowered x.{context}))")
 after("quiet", """
 let lines_by_pc = coverage_once (fun os -> Array.of_list (output_lines os))
@@ -167,12 +170,13 @@ replace("firstn size1 (skipn pc (output_lines os))", "slice os pc size1")
 if 'let build_image =' in source:
     # Every address lookup visits the same immutable line tables. Share
     # their indices across the files of this one image, never across runs.
-    after('index0', '''
-let index0 =
+    name = unique_names(r'^let rec (index\d*) xs p =', source)
+    after(name, f'''
+let {name} =
   let tables = ref [] in fun xs p ->
     match List.find_opt (fun (ys,q,_) -> xs == ys && p == q) !tables with
     | Some (_,_,t) -> t
-    | None -> let t = index0 xs p in tables := (xs,p,t)::!tables; t''')
+    | None -> let t = {name} xs p in tables := (xs,p,t)::!tables; t''')
     after('all', 'let all = twice all')
     after('visible0', 'let visible0 = coverage_once visible0')
     # Resolution asks each object about every weak name. Only these three

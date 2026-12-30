@@ -25,7 +25,6 @@ let code = Array.mapi (fun i os ->
   let ls = output_lines os in
   let asm = read (root ^ "asm/" ^ objects.(i) ^ ".s") in
   assert (String.concat "" (rev_lines_parts (List.rev ls) []) = asm); ls) outputs
-let listing i = code.(i)
 let layout = In_channel.with_open_bin (dir ^ "layout.tsv") (fun ch ->
   Array.mapi (fun i ls -> List.mapi (fun p _ ->
     match String.split_on_char '\t' (input_line ch) with
@@ -44,13 +43,17 @@ let bytes = Hashtbl.create 1024
 let store a size v = for j = 0 to size - 1 do
   Hashtbl.replace bytes (a+j) (Big.big_int_of_int ((v lsr (8*j)) land 255)) done
 let defs = Hashtbl.create 1024
+let generics = Hashtbl.create 16
 let () = records "table" (function
   | ["origin";i;n;k;o;a;r;s;l] ->
     origins := (int i,n,k,z o,z a)::!origins;
     store (int a+16) 4 (int r); store (int a+36) 4 (int s); store (int a+40) 4 (int l)
   | ["function";i;n;b;tag;x] ->
+    assert (original (TAtom n));
+    if tag="0" && i="-1" then Hashtbl.add generics n (z x);
     Hashtbl.add defs (int i,n) (Function (z b), if tag="0" then None else Some (z tag,z x))
   | ["data";i;n;gp;b] ->
+    assert (original (TAtom n));
     let ro = int i >= 0 && List.exists (function
       | IData (k,lk,_,_) when name_text k = n -> has_readonly (snd (Option.get (linkage_flags lk)))
       | _ -> false) (source (int i)) in
@@ -68,6 +71,7 @@ let exports = Hashtbl.create 128
 let uses = Hashtbl.create 128
 let () = Array.iteri (fun i md -> List.iter (function
   | IFunc f when f.fn_linkage = TAtom "export" -> Hashtbl.add exports (name_text f.fn_name) i
+  | IData (_,LExternVariadic,_,[]) -> ()
   | IData (n,lk,_,_) when fst (Option.get (linkage_flags lk)) = TAtom "export" -> Hashtbl.add exports (name_text n) i
   | _ -> ()) md) modules
 let () = Array.iteri (fun i md ->
@@ -78,13 +82,13 @@ let () = Array.iteri (fun i md ->
     let rs = Option.value ~default:[] (Hashtbl.find_opt uses (j,k)) in
     Hashtbl.replace uses (j,k) (if i=j || List.mem i rs then rs else i::rs) in
   List.iter (function
+    | IData (_,LExternVariadic,_,[]) -> ()
     | IData (n,_,_,_) -> use n
     | IFunc f -> List.iter (fun b -> List.iter (function
-        | Call (_,Global n,_) when find_direct n md=None && find_alias n md=None && not (is_free_name n) -> use n
+        | Call (_,Global n,_) when find_direct n md=None && find_alias n md=None -> use n
         | Let (_,P,Copy,[Global n]) -> use n
         | _ -> ()) b.b_insts) f.fn_blocks
     | _ -> ()) md) modules
-let fasts = Hashtbl.create 128
 let providers = ref []
 let inventory = Hashtbl.fold (fun (j,k) readers acc ->
   let value0,fast = Hashtbl.find defs (j,k) in
@@ -92,7 +96,6 @@ let inventory = Hashtbl.fold (fun (j,k) readers acc ->
   (match value0 with
    | Function b ->
      Option.iter (fun (tag,x) ->
-       Hashtbl.add fasts key1 (tag,x);
        List.iter (fun i -> add i (impl_symbol tag k) x) readers) fast;
      if j >= 0 then begin
        List.iter (fun i -> add i ("pizlonatedFO_"^k) (Big.sub_big_int b (z "16"))) readers;
@@ -101,6 +104,32 @@ let inventory = Hashtbl.fold (fun (j,k) readers acc ->
    | Data _ -> ());
   { key1; provider=(if j<0 then None else Some j); readers; value0 }::acc) uses []
 let providers = !providers
+(* Check the original names and emitted bytes before qualifying private
+   definitions. The relabelling changes names, never line addresses. *)
+let mappings = Array.of_list (Option.get (private_prepare (Array.to_list modules)))
+let () = assert (private_rows (Array.to_list mappings) inventory)
+let renamed i n = private_rename mappings.(i) n
+let fasts = Hashtbl.create 128
+let inventory = List.map (fun r ->
+  let j = Option.value ~default:(-1) r.provider in
+  let key1 = if j<0 then r.key1 else renamed j r.key1 in
+  Option.iter (fun x -> Hashtbl.replace fasts key1 x) (snd (Hashtbl.find defs (j,name_text r.key1)));
+  {r with key1}) inventory
+let () = origins := List.map (fun (i,n,k,o,a) -> i,name_text (renamed i (TAtom n)),k,o,a) !origins
+let code = Array.mapi (fun i ls ->
+  let updated = Option.get (private_relabel mappings.(i) (source i) ls) in
+  let sym = Hashtbl.create 32 in
+  List.iter2 (fun x y -> match x,y with
+   | Label (LSym s),Label (LSym t) when s<>t -> Hashtbl.add sym s t
+   | _ -> ()) ls updated;
+  labels.(i) <- List.map (fun (s,x) -> Option.value ~default:s (Hashtbl.find_opt sym s),x) labels.(i);
+  Hashtbl.iter (fun k dst ->
+    if List.mem_assoc (getter_symbol k) labels.(i) then add i (impl_symbol zero k) dst) generics;
+  updated) code
+let modules = Array.mapi (fun i md -> private_qualify mappings.(i) md) modules
+let source i = modules.(i)
+let listing i = code.(i)
+let outputs = Array.map (fun md -> Option.get (force_pieces (module_code_allocated md))) modules
 let table = {labels0=(fun i -> labels.(i)); inventory;
   reserve=(fun _ j n -> TAtom (Printf.sprintf "reserve.%d.%s" (Option.value ~default:(-1) j) (name_text n)));
   fast=Hashtbl.find_opt fasts; outside=(fun _ -> false);
@@ -143,8 +172,27 @@ let registrations = Array.mapi (fun i md ->
        | _ -> ())
     | _ -> ()) b.b_insts) f.fn_blocks | _ -> ()) md;
   fun n -> Option.join (Hashtbl.find_opt found n)) modules
-let library id = registrations.(num id)
+(* ELF supplies generic addresses but no result type or fixed prefix.
+   These declarations are assumptions of the measured candidate. *)
+let generic_abi = function
+  | "zmemmove" -> Some (RVoid, [P; P; L])
+  | "error" -> Some (RVoid, [W; W; P])
+  | "printf" | "wprintf" -> Some (RClass W, [P])
+  | "sprintf" | "fprintf" -> Some (RClass W, [P; P])
+  | "snprintf" -> Some (RClass W, [P; L; P])
+  | "open" -> Some (RClass W, [P; W])
+  | "fcntl" -> Some (RClass W, [W; W])
+  | _ -> None
+let library id n =
+  let k = name_text n and i = num id in
+  match Hashtbl.find_opt generics k, generic_abi k with
+  | Some destination1, Some (result,params) ->
+    Option.map (fun getter1 -> {signature0=zero; getter1; destination1; result; params})
+      (List.assoc_opt (getter_symbol k) labels.(i))
+  | _ -> registrations.(i) n
 let check = Sys.argv.(4)
+let compiled = getter_compiled count linked locate rel views
+let accepts = getter_file count raw unit_at views providers locate rel library scope compiled
 let whole () = match check with
   | "build" -> build_image table zero source listing points count
   | "resolve" -> resolve_image table zero listing points count unit_at patches choose
@@ -152,6 +200,7 @@ let whole () = match check with
   | "manifest" -> manifest_image count raw unit_at views providers
   | "provided" -> provided_image count raw unit_at views providers
   | "library" -> library_image count raw unit_at views providers locate rel library scope
+  | "getter" -> List.for_all accepts ids
   | "select" -> select_image count linked unit_at views
   | "inventory" -> inventory_image count raw views providers first
   | "narrow" -> narrow_image count raw views providers
@@ -202,22 +251,31 @@ let failure id =
       match first_bad (op id) b.b_insts with
       | Some (Call (_,Global n,_)) -> Some (name_text f.fn_name ^ ":" ^ name_text n)
       | _ -> None) f.fn_blocks | _ -> None) md
-  | "select" | "library" ->
+  | "select" | "library" | "getter" ->
     let accepted,route = if check="select" then
         select_file count linked unit_at views id, direct_route count linked unit_at views id
-      else library_file count raw unit_at views providers locate rel library scope id,
+      else (if check="getter" then accepts id else library_file count raw unit_at views providers locate rel library scope id),
            library_route count raw locate unit_at rel views providers library id in
     if accepted then None else
     let bad test = first_bad test (items md) in
-    let site stage x = Some (Printf.sprintf "%s:%s:%d" stage (name_text x.fn.fn_name) (start os x)) in
+    let free = check<>"select" && free_enabled count raw locate rel views providers library id in
+    let site stage x =
+      let kind = if fam_free md x then "free" else if fam_variadic md x then "variadic"
+        else if fam_call md x then "local" else if fam_outside md x then "outside"
+        else if fam_get md x then "getter" else if fam_return x then "return"
+        else if fam_dynamic_for true md x || fam_fast md x then "indirect" else "other" in
+      let dst = match request x with
+        | Some (((n,_),_),_) -> name_text n
+        | None -> Option.fold ~none:"-" ~some:name_text (external_name x) in
+      Some (Printf.sprintf "%s:%s:%d:%s:%s" stage (name_text x.fn.fn_name) (start os x) kind dst) in
     let rec diagnose = function
       | [] -> Some "missing-plan"
       | (stage,p)::rest -> match bad p with Some x -> site stage x | None -> diagnose rest in
-    let flat = is_flat md and provide = getter_provide count linked views id in
-    if not flat && not (List.for_all (includes mixed_scope) md) then item (includes mixed_scope)
+    let flat = is_flat md and provide = if check="getter" then compiled id else getter_provide count linked views id in
+    if not flat && not (List.for_all (includes mixed_scope) md) then Option.map ((^) "locals:") (item (includes mixed_scope))
     else diagnose ["binding",(fun x -> flat || (not (fam_variadic md x) &&
         (not (fam_call md x) || List.for_all (local_line ls) (emitted x))));
-      "family",family_site md; "selection",(if flat then direct_site provide os md else mixed_site provide os md);
+      "family",family_site md; "selection",(if flat then direct_site free provide os md else mixed_site free provide os md);
       "route",(fun x -> not (fam_outside md x) || route x)]
   | "inventory" ->
     if entry_file count views first id md then None else
@@ -225,6 +283,10 @@ let failure id =
   | "narrow" -> if narrow_file w md then None else item (narrow_item w md)
   | _ -> invalid_arg check
 let () =
+  if check="library" then List.iter (fun id ->
+    if library id (TAtom "free")<>None then
+      Printf.printf "free %s %b\n%!" objects.(num id)
+        (free_enabled count raw locate rel views providers library id)) ids;
   let start = Unix.gettimeofday () in
   let ok = whole () in
   Printf.printf "image %s %b %.6f\n%!" check ok (Unix.gettimeofday () -. start);
