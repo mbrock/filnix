@@ -10,7 +10,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   Amd64Procedure Amd64ProcedureLoop Amd64File Located LocatedAllocation Gimso OpenLocated SelectFile
   SelectRep SelectRuntime SelectDriver SelectTrack SelectContext SelectFramedSafety SelectImport
   SelectCrossEntry SelectCrossEdge FunctionImage FileCuts ImageDriver ImagePolicy.
-From Backend Require SelectRun SelectFileExit SelectReturn LinkedIR ImageAccess UniqueCheck.
+From Backend Require SelectRun SelectFileExit SelectReturn LinkedIR ImageAccess UniqueCheck ImagePoint.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -72,7 +72,7 @@ Proof.
   intros Route p u l name j q Active At Form Override.
   destruct (transfer _ _ _ _ _ Active At (Route _ u _ _ _ Form Override)) as [Room [accept [Ask Resume]]].
   split; [exact Room|]. destruct Ask as [s j' q' site b xs m F thread D' Over Args|
-    l n j' q' m receive Local Getter Rest|]; [| |discriminate Form].
+    l n j' q' m receive Local Getter Rest| |]; [| |discriminate Form|discriminate Form].
   - injection Form as Eq. subst s. exists site,b,xs,m,F,thread,D'. now split.
   - destruct Override as (_ & _ & [a [_ [_ Label]]] & _). unfold local_call in Local.
     rewrite Form in Local. change (label_pc (code (files i)) name = None) in Local. congruence.
@@ -83,13 +83,14 @@ Proof.
   intros p u l name j q Active At Local Form Away.
   destruct (transfer _ _ _ _ _ Active At Away) as [Room [accept [Ask Resume]]].
   split; [exact Room|]. destruct Ask as [s j' q' site b xs m F thread D' Over Args|
-    l n j' q' m receive NoLabel Getter Route Target Align Limit Low High Mem Request|].
+    l n j' q' m receive NoLabel Getter Route Target Align Limit Low High Mem Request| |].
   - destruct Over as (_ & _ & [a [_ [_ Label]]] & _).
     change (label_pc (code (files i)) s = None) in Local. congruence.
   - rewrite Away in Route. injection Route as J Q. subst j' q'.
     rewrite Getter in Form. injection Form as Name. subst name.
     split; [exact Align|]. split; [exact Limit|]. split; [exact Low|]. split; [exact High|].
     exists n,m,receive. split; [reflexivity|]. split; [exact Target|]. split; [exact Mem|]. now split.
+  - discriminate Form.
   - discriminate Form.
 Qed.
 
@@ -104,7 +105,7 @@ Proof.
   destruct (extra_decode l) eqn:Extra; [|destruct (Amd64AuditDecode.audit_decode _); discriminate].
   injection Decode as Eq. subst.
   destruct Ask as [s j' q' site b xs m F thread D' Over Args|
-    l n j' q' m receive NoLabel Getter Rest|site b xs m F thread D' sig Request Sig Jump].
+    l n j' q' m receive NoLabel Getter Rest|site b xs m F thread D' sig Request Sig Jump|site b xs m F thread D' j' q' rr kk Ask Route Def Hit].
   - change (option_map Report (reporter_reason s) = Some (Indirect a)) in Extra.
     destruct (reporter_reason s); discriminate.
   - destruct (FileCuts.direct_shape _ _ Getter) as [args ->].
@@ -113,8 +114,10 @@ Proof.
     | (match ?x with _ => _ end) = _ => destruct x
     end; try discriminate.
     all: match type of Extra with option_map _ ?x = _ => destruct x; discriminate end.
-  - split; [reflexivity|]. split; [exact Room|]. exists site,b,xs,m,F,thread,D',sig.
+  - split; [exact Room|]. left. split; [reflexivity|]. exists site,b,xs,m,F,thread,D',sig.
     split; [exact Request|]. split; [exact Sig|]. now split.
+  - rewrite Away in Hit. injection Hit as J Q. subst j' q'. split; [exact Room|]. right. split; [reflexivity|].
+    exists site,b,xs,m,F,thread,D',rr. split; [exact Ask|]. split; [exact Route|]. now split.
 Qed.
 
 (** For an ordinary step the processor stays in this file. A call
@@ -132,8 +135,10 @@ Proof.
       (forall op suf args, nth_error (code A) p = Some (Ins op suf args) ->
        permitted FileCall.owned (addr A) (layout_of (program A)) c last u (Ins op suf args)) ->
       recognised (code A) p /\ exists ir, ir_reaches E (env A) c ir /\ forall access,
-        amd64_attempts (addr A) p u access -> owns FileCall.owned (rt A) (code A) c ir u access \/ capability_permits ir access).
-    { intros last. exact (ImageAccess.audit E w _ _ (addr A) c p u last Valid Covered Env Ready). }
+        amd64_attempts (addr A) p u access -> owns PacketRoot.image_owned (rt A) (code A) c ir u access \/ capability_permits ir access).
+    { intros last Path0 Perm. destruct (ImageAccess.audit E w _ _ (addr A) c p u last Valid Covered Env Ready Path0 Perm) as (Rec & ir & Reach0 & Safe).
+      split; [exact Rec|]. exists ir. split; [exact Reach0|]. intros a Hit. destruct (Safe _ Hit) as [[Own|Other]|Cap]; [left; left|left; now right|now right].
+      exact (proj2 (ImagePoint.fixed_owned _ _ _ _ _ _ (ImagePoint.fixed_not_adapter _ _ _ Ready)) Own). }
     inversion Tree as [|l0 m p0 u0 n Label Run Tail|l0 p0 u0 op suf args x Here Access Local Next Halt Progress|
       l0 p0 u0 op suf args accept x Here Access Leave Ask Resume]; subst.
     + destruct (Check l Path) as [Recognised Safe]; [intros op suf args At; congruence|].
@@ -157,7 +162,7 @@ Proof.
       * intros j v Step. destruct (Next h j v I Step) as (m & Move & Tail).
         apply (resume m); [|exact Tail]. eapply extend_run; eassumption.
       * intros k v Step. destruct (Halt h _ v I Step) as (last' & o & _ & _ & _ & Result).
-        split; [exact (proj1 (proj2 (proj1 Result)))|]. now exists o,(lc_mem last').
+        split; [exact (proj1 (proj2 (proj1 Result)))|]. exists o,(lc_mem last'). unfold PacketRoot.result. now rewrite (ImagePoint.fixed_not_adapter _ _ _ Ready).
     + unfold x in *. destruct (Check l Path) as [Recognised Safe].
       { intros op' suf' args' At. rewrite Here in At. injection At as O Suf Args. now subst. }
       change (leaves files locate relocate i (Ins op suf args) u = true) in Leave.

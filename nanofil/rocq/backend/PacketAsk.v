@@ -66,7 +66,7 @@ Proof.
   split.
   { exists leaf. split; [now left|]. do 5 (split; [reflexivity|]). split.
     - split; [vm_compute; lia|]. split; [reflexivity|]. do 9 (constructor; [right; right; now left|]). constructor.
-    - split; [intros n lk a items [Bad|[]]; discriminate|intros n [Bad _]; contradiction (nocopy dst n)]. }
+    - eexists. eexists. split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|vm_compute; easy]. }
   split; [vm_compute; reflexivity|]. split; [exact unique|].
   split; [exact generic_start|]. split.
   - split; [exact (runtime_ok D' dst high_D)|]. split; [right; exact generic_start|]. split; [vm_compute; reflexivity|].

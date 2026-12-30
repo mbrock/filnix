@@ -1,53 +1,52 @@
-(** We check each memory access on every execution of the two files.
-    Both files use the same view, so this example does not test a change
-    of names on return. *)
-From Stdlib Require Import List String Bool ZArith Lia.
-From Nanofil Require Import Term Maps Syntax Values Memory Runtime Semantics ExternalMachine.
-From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64File Amd64Machine
-  Amd64Word Amd64Memory Amd64Procedure Amd64AuditInterface Amd64ProcedureLoop SelectFootprint
-  Gimso SelectTerms SelectRuntime SelectRep SelectContext SelectImport SelectCrossEdge SelectCrossLinks
-  SelectStack SelectMap SelectFramedSafety FunctionImage PacketFixture PacketImage PacketHeap PacketRuntime
-  PacketPlacement PacketSpace PacketLinks PacketFirst PacketStates PacketFacts PacketScan.
-From Backend Require PacketRoot SelectLibrary SelectIndirectLink.
+(** The sender passes nine pointers to a variadic function in another
+    file. We use [safe_on_packets] to check the memory accesses in
+    both files. The two files agree on the names of the objects. *)
+From Stdlib Require Import List String Bool ZArith.
+From Nanofil Require Import Syntax.
+From Backend Require Import Asm Layout Amd64Flow Amd64File Amd64Machine Amd64ProcedureLoop
+  SelectCrossEdge FunctionImage PacketFixture PacketImage PacketHeap PacketPlacement PacketLinks
+  PacketFirst PacketIR PacketCuts ImageSafety.
+From Backend Require PacketAsk.
 Import ListNotations.
 Local Open Scope string_scope.
-Local Open Scope Z_scope.
-From Backend Require Import PacketReplay PacketInputs PacketHeld PacketSurvive PacketDelivery PacketIR Amd64NativeHeap.
-From Backend Require SelectRetained SelectGenericSend SelectFramed OpenIR LinkedRows.
-From Backend Require Import PacketAccounts PacketPost.
-From Backend Require Import PacketMode PacketReceive ImageGetter.
-From Backend Require Import PacketGetter.
-From Backend Require Import PacketExplain PacketTrace.
-From Backend Require Import PacketProgress PacketPermission.
-From Stdlib Require Import Relations.
-Lemma ir_allowed d pc s rest j D c : describes d pc s rest j D c ->
-  exists ir, ir_reaches E (env (pair j)) c ir /\ allowance (adapter_phase d) s c ir.
+
+Lemma services : direct_services pair locate (ImageViews.constant shared).
 Proof.
-  assert (Start : exists ir, ir_reaches E (env A) first ir /\ allowance false s first ir).
-  { eexists. split; [eexists; exists (-1); split; [reflexivity|apply rt_refl]|]. repeat split; discriminate. }
-  destruct d.
-  - intros (_ & -> & _ & ->). exact Start.
-  - intros (-> & -> & _). exact Start.
-  - intros (-> & hs & m0 & f & _ & _ & -> & Empty & _). exists (snap m0). split.
-    + exists fr,(-1). split; [reflexivity|now apply snapshot].
-    + split; [apply sp_push|]. split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|]. intro. now exists m0.
+  intros i l nm A Member Local Form.
+  assert (Check : forallb (fun x => match local_call (code A) x,helper_form x with
+    | None, Ins "call" None [OPlt (LSym s)] => match symbol_address (rt A) s with
+      | Some y => match locate y with None => true | Some _ =>
+        if Fin.eq_dec i src then String.eqb s "pizlonated_leaf" else false end
+      | None => true end
+    | _,_ => true end) (code A) = true).
+  { unfold A. destruct (either_file i) as [->| ->]; vm_compute; reflexivity. }
+  apply forallb_forall with (x:=l) in Check; [|exact Member]. rewrite Local, Form in Check.
+  cbn [ins0 plt] in Check.
+  destruct (symbol_address (rt A) nm) as [y|] eqn:Sym; [|left; congruence].
+  destruct (locate y) as [[j q]|] eqn:Found; [|left; congruence].
+  destruct (Fin.eq_dec i src) as [->|]; [|discriminate]. apply String.eqb_eq in Check. subst nm.
+  right. exists dst,PacketStates.r,name. split; [reflexivity|]. split; [exact (proj1 (proj2 PacketAsk.packet_entry))|].
+  left. exists 41168%Z. split; [exact PacketLinks.outside|]. repeat split.
 Qed.
+
 Theorem pair_safe : safe_execution pair locate units relocate (ImageViews.constant shared) lookup src first.
 Proof.
-  intros log i pc s Run file. unfold file. destruct (walk _ _ _ _ Run) as (fuel & n & hs & d & Tail & Hist & J).
-  cbn [cert] in Tail. split.
-  - intros op suf args At. rewrite At in Tail. destruct Tail as [Test _]. unfold check in Test. destruct (file_decode _ _); [eexists; reflexivity|discriminate].
-  - split.
-    + intros op suf args At h. rewrite At in Tail. specialize (proj2 Tail h) as More. destruct (step _ _ _ _ _ _ _ _) as [[a v]|]; [now exists a,v|contradiction].
-    + split; [exact (proj1 (proj2 J))|]. intros rest j D c Why. pose proof (proj2 (proj2 J) _ _ _ _ Why) as Shape. split.
-      * intros op suf args h x v At Step. rewrite At in Tail. specialize (proj2 Tail h) as More. rewrite Step in More.
-        destruct More as [-> ->]. split; [exact (proj1 Shape)|reflexivity].
-      * split.
-        -- intros op suf args h a t v At Step. rewrite At in Tail. specialize (proj2 Tail h) as More. rewrite Step in More.
-           destruct More as (-> & Place & _). assert (Next : execute_n (S n) (h::hs) = (src,t,v)) by (cbn [execute_n tl hd]; rewrite Hist,At; cbn [hd]; now rewrite Step).
-           destruct (returning n _ _ _ _ _ _ _ _ _ _ J At Step Place Next _ _ _ _ Why) as (f & -> & (Own & Pc & _) & Ok).
-           exists f,[]. exact (conj eq_refl (conj (eq_sym Own) (conj (eq_sym Pc) Ok))).
-        -- destruct (ir_allowed _ _ _ _ _ _ _ Shape) as (ir & Reach & Allow). exists ir. split; [exact Reach|].
-           intros [x z need] (op & suf & args & effect & At & Decode & Attempt). rewrite At in Tail. destruct Tail as [Test _]. unfold check in Test. rewrite Decode in Test.
-           exact (allowed _ _ _ _ _ _ _ _ Allow (audited _ _ _ _ _ _ _ Test Attempt)).
+  destruct pair_links as (Build & Place & Link & Rows & Entry & Outside).
+  apply (safe_on_packets pair locate units relocate (ImageViews.constant shared) lookup src first (fun _ => true)).
+  - intros until c. intros InScope A w _ Called _. right. now apply leaf_cuts.
+  - intros until c. intros _ w _ Called _. now apply leaf_cuts.
+  - split; [reflexivity|intros; split; reflexivity].
+  - intros i _. apply Build.
+  - intros i _. destruct (either_file i) as [->| ->]; reflexivity.
+  - exact environments.
+  - exact Place.
+  - exact Link.
+  - intros i _. unfold free_at. cbn zeta. intros (_ & _ & _ & _ & f & block & a & Member & Block & Inst & _).
+    destruct (either_file i) as [->| ->]; destruct Member as [Eq|[]]; injection Eq as <-;
+      destruct Block as [<-|[]]; destruct Inst as [Bad|[]]; discriminate.
+  - intros i _ n [Bad _]. contradiction (nocopy i n).
+  - intros i _. apply services.
+  - intros i _. apply Rows.
+  - exact Entry.
+  - exact Outside.
 Qed.

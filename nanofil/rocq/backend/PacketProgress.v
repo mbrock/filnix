@@ -31,7 +31,7 @@ Proof.
   destruct d; [contradiction| |].
   - destruct All as (_ & _ & f & Eq & Base & Get). destruct (next_get _ _ _ _ _ _ _ Get At Step) as [(a & Bad & _)|[_ Ok]]; [discriminate|].
     change (t = 202%nat) in Place. subst t. now exists f.
-  - destruct All as (_ & ks & m0 & f & Eq & Base & _ & _ & Receive). destruct Place as [-> ->].
+  - destruct All as (_ & ks & m0 & f & Eq & Base & _ & _ & _ & Receive). destruct Place as [-> ->].
     exists f. split; [exact Eq|]. split; [exact Base|]. rewrite (replay_state _ _ _ _ _ Hist). exact (Receive hs).
 Qed.
 Lemma resumed log i t v : (exists rest j D c, account log rest i j D c) ->

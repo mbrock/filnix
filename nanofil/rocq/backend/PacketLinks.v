@@ -70,10 +70,15 @@ Lemma static D D' origin child : ready (rebind shared D) md origin -> call_funct
 Proof.
   intros R Fn. unfold generic_static. cbn zeta. rewrite Fn.
   destruct (initial_history _ _ _ R) as (_ & Fix & _). pose proof (fixed_floor _ _ _ R) as [Lo _].
-  split; [intros n [Bad _]; contradiction (nocopy dst n)|].
-  split; [apply (records D' dst _ Fix)|]. split; [exact (listed_ok D' _ Fix)|]. split.
-  - intros f spec [E|[]] Spec. injection E as <-. vm_compute in Spec. injection Spec as <-.
-    eapply Z.le_trans; [|exact Lo]. vm_compute; easy.
+  split.
+  { constructor.
+    - intros n [Bad _]; contradiction (nocopy dst n).
+    - intros n lk a items linkage flags [Bad|[]]; discriminate.
+    - apply (records D' dst _ Fix).
+    - exact (listed_ok D' _ Fix).
+    - intros f spec [E|[]] Spec. injection E as <-. vm_compute in Spec. injection Spec as <-.
+      eapply Z.le_trans; [|exact Lo]. vm_compute; easy. }
+  split; [intros n lk a items [Bad|[]]; discriminate|]. split; [intros n [Bad _]; contradiction (nocopy dst n)|].
   - split; [apply adapter|]. split; [apply flat_locals; [rewrite Fn; reflexivity|intros g [E|[]]; injection E as <-; reflexivity]|].
     split; [intros n g sig [[Bad _] _]; contradiction (nocopy dst n)|].
     intros n Out. destruct (external dst n Out) as [Bad _]. discriminate.
@@ -103,8 +108,7 @@ Proof.
   exists 54%nat. split; [rewrite Target; reflexivity|]. split; [unfold generic_route; cbn zeta; rewrite N; repeat split|].
   split; [exact unique|]. split; [eapply (static D D'); [exact R|reflexivity]|]. split.
   - apply runtime_ok. intros x Priv. specialize (Conf x Priv). unfold above in Above. lia.
-  - split; [apply sites; exact Above|]. rewrite <- Args. eexists. eexists. split; [vm_compute; reflexivity|].
-    split; [vm_compute; reflexivity|vm_compute; easy].
+  - apply sites; exact Above.
 Qed.
 Lemma image : image_links pair locate units relocate (ImageViews.constant shared) lookup.
 Proof.

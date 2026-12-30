@@ -11,6 +11,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   SelectContext SelectFramedSafety SelectImport SelectCrossEntry SelectCrossEdge FunctionImage ImageViews.
 From Backend Require LinkedIR LinkedRows SelectReturn SelectMap SelectRetained SelectCrossMap SelectFileExit.
 From Backend Require Plan Abi SelectOutsideForm SelectWindows Regs Amd64Compiled.
+From Backend Require SelectLibrary SelectIndirectLink PacketRoot.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -75,11 +76,16 @@ Definition direct_cut inv := forall p u l name j q,
 Definition thunk_cut inv := forall p u l a j q,
   active inv p u -> nth_error (code A) p = Some l -> file_decode (code A) l = Some (Extra (Indirect a)) ->
   foreign files locate relocate i l u = Some (j,q) ->
-  l = fast_line /\ pushable p u /\
-  exists site b xs m F thread D' sig, ask w A c site b xs m p u F thread D' /\
+  pushable p u /\
+  ((l = fast_line /\ exists site b xs m F thread D' sig, ask w A c site b xs m p u F thread D' /\
     Abi.call_signature (site_result site) (site_args site) = Some sig /\
     nth_error (code A) (S p) = Some (ins0 "jmp" [sym (SelectOutsideForm.out (site_name site) sig)]) /\
-    resume_call inv p u site b xs m F D'.
+    resume_call inv p u site b xs m F D') \/
+   (l = SelectIndirectLink.generic_line /\ exists site b xs m F thread D' r,
+    let k := address_of (addr A) (S p) in
+    SelectLibrary.generic_ask w (program A) (addr A) (table A) c site b xs m p u F thread D' /\
+    getter_route files locate i j r (site_name site) /\ defines_packet (files j) site /\
+    forall v, generic_receives L A (files j) w D' F (invoke b xs m u k) k site xs m v -> inv (S p) v)).
 
 (** How does the getter find its way back to the caller? The call
     must have room to save a return address on the stack. The caller
@@ -101,14 +107,14 @@ Definition inside_cut inv :=
   forall p u, active inv p u ->
     recognised (code A) p /\ progress files locate relocate i p u /\
     (exists ir, ir_reaches E (env A) c ir /\ forall access, amd64_attempts (addr A) p u access ->
-      owns FileCall.owned (rt A) (code A) c ir u access \/ capability_permits ir access) /\
+      owns PacketRoot.image_owned (rt A) (code A) c ir u access \/ capability_permits ir access) /\
     (forall name, nth_error (code A) p = Some (Label (LSym name)) -> inv (S p) u) /\
     forall op suf args h, let l := Ins op suf args in nth_error (code A) p = Some l ->
       foreign files locate relocate i l u = None ->
       (forall q v, file_step (addr A) h p l u = Some (Go q,v) -> inv q v) /\
       forall k v, file_step (addr A) h p l u = Some (Halt (Procedure (Returned k)),v) ->
         k = SelectReturn.caller_pc (call_machine c) /\
-        exists o m, SelectFileExit.file_result E w (env A) c (Returned k) v o m.
+        exists o m, PacketRoot.result E w (env A) c (Returned k) v o m.
 
 (** The machine's registers need not tell us which IR arguments the
     caller sent. We let the callee start for every explanation of the
@@ -138,7 +144,9 @@ Definition weak_structure : Prop := built A -> forall name a body,
     reads to the defining file. Every step either stays in the getter
     or returns the requested address to that caller. *)
 Definition getter_structure : Prop := forall j q n p u m receive,
-  let B := files j in built B -> honest (active_world V j D) (rt B) -> ready w (program A) c ->
+  let B := files j in built B -> honest (active_world V j D) (rt B) ->
+  (forall key g flag, data_cache w key = Some (g,flag) -> forall x, address g <= x < address g + 16 ->
+    ~ (limit (call_machine c) - stack_slack <= x < stack (call_machine c) + 8)) ->
   getter_route files locate i j q n -> getter_binding files w i j n ->
   provider_row files w (at_file V j) i j n ->
   represents_memory w u m -> getter_request files w i j n u receive -> unique_line files locate i (S p) ->
@@ -148,7 +156,7 @@ Definition getter_structure : Prop := forall j q n p u m receive,
     state q (push_address u (address_of (addr A) (S p))) /\
     forall r t, state r t -> recognised (code B) r /\ progress files locate relocate j r t /\
       (forall ir access, amd64_attempts (addr B) r t access ->
-        owns FileCall.owned (rt B) (code B) c ir t access) /\
+        owns PacketRoot.image_owned (rt B) (code B) c ir t access) /\
       (exists op suf args, nth_error (code B) r = Some (Ins op suf args)) /\
       forall l h action v, nth_error (code B) r = Some l ->
         step files locate relocate j r h l t = Some (action,v) ->
@@ -189,7 +197,7 @@ Definition thunk_admission : Prop := admitted_here -> forall site b xs m p u F t
     outcome and require both contracts to use the same final memory. *)
 Definition returned j site b xs m p u F D' :=
   let B := files j in let k := address_of (addr A) (S p) in let child := invoke b xs m u k in
-  forall x v o before, SelectFileExit.file_result E (active_world V j D') (env B) child (Returned x) v o before ->
+  forall x v o before, PacketRoot.result E (active_world V j D') (env B) child (Returned x) v o before ->
     x = k /\ exists t, delivered_open_with E F (rebind w D') (env B) child k v o t /\
       LinkedIR.accepted E (env A) site xs m o t.
 
@@ -202,6 +210,7 @@ Definition thunk_acceptance : Prop := LinkedRows.environments L -> admitted_here
   forall site b xs m p u F thread D' j q,
     ask w A c site b xs m p u F thread D' -> locate (word_at u (get_reg S64 RSI u)) = Some (j,q) ->
     returned j site b xs m p u F D'.
+
 End Cuts.
 
 (** Can the function start with the stack and arguments it received?

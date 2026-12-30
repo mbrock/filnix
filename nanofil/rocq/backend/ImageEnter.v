@@ -8,7 +8,7 @@ From Backend Require ImageViews.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime SelectImport
   SelectCrossEdge FunctionImage FileCuts ImagePolicy ImageHistory ImagePoint.
-From Backend Require ImagePush ImageGetter UniqueCheck StructureCheck ImageAdmission LinkedIR LinkedRows.
+From Backend Require ImagePush ImageGetter PacketAdmission UniqueCheck StructureCheck ImageAdmission LinkedIR LinkedRows.
 Import ListNotations.
 Local Open Scope string_scope.
 
@@ -32,7 +32,6 @@ Hypothesis Linked : image_linked files locate units relocate.
 Hypothesis Links : image_links_on files locate units relocate V L scope.
 Hypothesis Envs : LinkedRows.environments L.
 Hypothesis Closed : closed_scope files locate units start scope.
-Hypothesis Fixed : forall i, scope i = true -> fixed_file (files i).
 (** A file may export functions that this program never calls. We
     ask for their instruction proofs only when the processor reaches
     their entry with a matching account of the arguments. *)
@@ -68,16 +67,16 @@ Proof.
   destruct (Inside _ _ Active) as (_ & _ & (ir & Reach & _) & _).
   destruct (Transfer _ _ _ _ _ Active At Away) as (Room & accept & Offer & _).
   destruct Offer as [s k r site b xs m F thread D' Over Ask|
-    line name k r m answer Local Getter Actual Target Align Limit Low High Mem Chosen|]; [| |discriminate].
+    line name k r m answer Local Getter Actual Target Align Limit Low High Mem Chosen| |]; [| |discriminate|discriminate].
   - destruct Ask as (_ & _ & _ & _ & _ & sig & _). destruct sig as [sig [_ [-> _]]]. discriminate.
   - assert (Bind : getter_binding files (ImageViews.active_world V i D) i j n).
     { destruct Request as [b [Function|(g & Data & _)]]; [left; now exists b|right; now exists g]. }
     destruct (Links i InScope D c Entry) as (_ & _ & _ & _ & _ & Honest & _).
     destruct (Honest _ _ _ Route Bind) as [Runtime Provider].
-    pose proof (fixed_ready _ _ _ (Fixed i InScope) (proj1 (proj2 Entry))) as Ready.
+    pose proof (cache_clear _ _ _ (proj1 (proj2 Entry))) as Ready.
     destruct (ImageGetter.getter files locate relocate V i D c j q n p u m receive (Good j ThereIn) Runtime
       Ready Route Bind Provider Mem Request Unique Room Align Limit Low High) as (state & Here & All).
-    right. split; [split; [exact (fixed_not_adapter _ _ _ Ready)|now exists ir]|]. exists state. split; [exact Here|]. intros pc t H.
+    right. split; [now exists ir|]. exists state. split; [exact Here|]. intros pc t H.
     destruct (All _ _ H) as (Rec & Prog & Own & Line & Run).
     split; [exact Rec|]. split; [exact Prog|]. split; [exact Own|]. split; [exact Line|].
     intros l h action v Here' Step. destruct (Run _ _ _ _ Here' Step) as [Next|[Back Return]]; [now left|].
@@ -102,9 +101,6 @@ Proof.
     log' tail src old origin pc t dst r site b xs m F thread D' A B W K C R Parent Ask Target Label|
     log' tail src old origin pc t dst r site b xs m F thread D' rr A B W K C Parent Ask Route Packet Target|
     log' tail src old origin pc t dst r n receive line Parent Route Here Form Request|]; subst caller D c; subst.
-  3: { pose proof (proj1 (Cover _ _ _ _ Parent)) as InScope.
-       pose proof (proj2 (proj2 Closed i InScope) _ _ _ Route) as There.
-       destruct Packet as (g & Member & _ & Var & _). rewrite (Fixed j There g Member) in Var. discriminate. }
   all: destruct (Cover _ _ _ _ Parent) as [InScope [(_ & Entry & End & inv & Cuts & Active)|[_ [state [Start All]]]]];
     [|destruct (All _ _ Start) as (_ & _ & _ & _ & Run);
       destruct (Run _ _ _ _ At Step) as [(k' & Eq & _)|(k' & r' & Eq & _)]; discriminate].
@@ -134,6 +130,16 @@ Proof.
     destruct (ImageAdmission.thunk_return files locate units relocate V L i old origin Envs Admit _ _ _ _ _ _ _ _ _ _ _
       Ask Hit x y o before Result) as [-> Delivery]. rewrite (proj1 Unique).
     eexists. exists tail. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|now exists o].
+  - pose proof (proj2 (proj2 Closed i InScope) _ _ _ Route) as There.
+    destruct (Links i InScope old origin Entry) as ((_ & Packets & _) & _).
+    destruct (Packets _ _ _ _ _ _ _ _ _ _ _ Ask Route Packet) as (t & Hit & (_ & _ & _ & _ & Label0) & _).
+    pose proof Target as (_ & _ & _ & _ & Label). unfold B in Label. rewrite Label in Label0. injection Label0 as <-.
+    destruct (PacketAdmission.transfer files locate units relocate V L i old origin _ _ _ _ _ _ _ _ _ _ _ _
+      (Good j There) (Links i InScope) Entry Envs Ask Route Packet Hit) as (_ & _ & Child & Accept).
+    apply begin; [exact There|exact Child| | |exact Label].
+    { do 3 eexists. split; [exact Reach|]. split; [exact Label|exact Why]. }
+    intros x y o before Pc Result. destruct (Accept _ _ _ _ Result) as [-> Delivery]. rewrite (proj1 Unique).
+    eexists. exists tail. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|now exists o,before].
   - rewrite At in Here. injection Here as <-. eapply visitor; eassumption.
 Qed.
 End Calls.

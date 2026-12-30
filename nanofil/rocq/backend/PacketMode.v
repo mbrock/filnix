@@ -41,7 +41,7 @@ Fixpoint cert (fuel n:nat) d i pc s : Prop := match fuel with
          Some d' => cert fuel' (S n) d' j q t | None => False end
      | Some (next j q (Some (back _ _ _ _)),t) => j = src /\
          (match d with Home => False | Getter => q = 202%nat | Leaf => n = 243%nat /\ q = 297%nat end) /\ cert fuel' (S n) Home j q t
-     | Some (done (Procedure (Returned x)),_) => d = Home /\ x = 0
+     | Some (done (Procedure (Returned x)),_) => d = Home /\ x = 0 /\ n = 261%nat /\ pc = 64%nat
      | _ => False end
    | _ => False end end.
 Lemma certified : cert 262 0 Home src 5 input.

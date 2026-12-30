@@ -95,7 +95,7 @@ Proof.
     fold B in Sym. unfold linked_word in Link. rewrite Sym in Link.
     destruct (_ && _)%bool eqn:Bounds; [|discriminate]. rewrite !Bool.andb_true_iff, !Z.leb_le in Bounds.
     unfold imported_data in Entry. destruct (existsb _ _) eqn:Imported; [|discriminate].
-    pose proof (proj2 (initial_data _ _ _ Ready) _ _ _ Entry) as Away.
+    pose proof (Ready _ _ _ Entry) as Away.
     destruct (In_nth_error _ _ Member) as [idx At]. fold B in Label,At. rewrite Code in Label,Unique.
     destruct (SelectGetter.getter_position _ _ _ _ _ _ _ _ _ Built Unique At Flags)
       as (dst & Where & Lines & _ & _ & _ & before & after & Defined).
@@ -106,9 +106,7 @@ Proof.
     assert (Keep : forall x, address g <= x <= address g + 8 -> word_at v x = word_at u x).
     { intros x X. apply read_at_agree. intros t T. cbn in T. unfold v,push_address. cbn [bytes set_bytes set_reg].
       rewrite wrap_small by (unfold stack in *; pose proof (get_reg_range S64 RSP u); lia).
-      apply write_bytes_outside. cbn. destruct (Away (x+t) ltac:(lia)) as [Disjoint _].
-      assert (~ (limit (call_machine c) - stack_slack <= x+t < stack (call_machine c)+8))
-        by (intro H; apply Disjoint; now apply SelectRetained.lent_stack). lia. }
+      apply write_bytes_outside. cbn. specialize (Away (x+t) ltac:(lia)). lia. }
     destruct Published as (Left & Right & ReadL & ReadR).
     assert (Warm : warm_cache d (rt B) (address g) b v).
     { constructor; [exact Sym|exact Obj|lia|exact Range|exact Left|exact Right| |].

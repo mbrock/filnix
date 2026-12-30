@@ -14,7 +14,7 @@ Local Open Scope Z_scope.
 From Backend Require Import PacketReplay PacketInputs PacketHeld PacketSurvive PacketDelivery PacketIR Amd64NativeHeap.
 From Backend Require SelectRetained SelectGenericSend SelectFramed OpenIR LinkedRows.
 From Backend Require Import PacketAccounts PacketPost.
-From Backend Require Import PacketMode PacketReceive ImageGetter.
+From Backend Require Import PacketMode PacketReceive ImageGetter ImagePoint.
 Definition account := explains pair locate units (ImageViews.constant shared) lookup src first.
 Definition base_frame (f : @suspended 2) resume0 := owner f = src /\ resume f = resume0 /\ FunctionImage.saved f = empty_frame /\ parent f = first.
 Definition get_state pc s (receive : machine -> Prop) := exists State : nat -> machine -> Prop,
@@ -43,7 +43,7 @@ Proof.
   { left. exists 41168. split; [exact PacketLinks.outside|]. repeat split. }
   assert (Provider : provider_row pair shared shared src dst name) by (intros g flag _ Row; discriminate).
   pose proof (ImageGetter.getter pair locate relocate (ImageViews.constant shared) src empty_frame first dst r name 201%nat (get_in hs) m receive (build dst)
-    (runtime_ok empty_frame dst ltac:(intros x Bad; contradiction)) first_ready Route Bind Provider Hist Request Unique
+    (runtime_ok empty_frame dst ltac:(intros x Bad; contradiction)) (cache_clear _ _ _ (or_introl first_ready)) Route Bind Provider Hist Request Unique
     ltac:(split; [vm_compute; lia|split; [vm_compute; easy|vm_compute; reflexivity]]) ltac:(vm_compute;reflexivity)
     ltac:(vm_compute;reflexivity) ltac:(vm_compute;easy) ltac:(vm_compute;easy)) as (State & Init & More).
   assert (Hit : foreign pair locate relocate src l (get_in hs) = Some (dst,r)).

@@ -1677,6 +1677,9 @@ ImageOpcode.v
 ImageRoutes.v
 ImageArms.v
 ImageSelection.v
+PacketTransfer.v
+PacketCore.v
+PacketAdmission.v
 ImageHistory.v
 ImagePoint.v
 ImagePush.v
@@ -1741,7 +1744,12 @@ PacketMode.v
 PacketExplain.v
 PacketProgress.v
 PacketPermission.v
+PacketExit.v
+PacketHost.v
+PacketWitness.v
+PacketCuts.v
 PacketSafety.v
+PacketNonleaf.v
 SelectFree.v
 SelectFreeHeap.v
 SelectFreeStep.v

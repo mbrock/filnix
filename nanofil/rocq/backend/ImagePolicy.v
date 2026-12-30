@@ -48,7 +48,14 @@ Inductive offer (c : function_call) (p : nat) (u : machine) : line -> (machine -
     ask w A c site b xs m p u F thread D' ->
     Abi.call_signature (site_result site) (site_args site) = Some sig ->
     nth_error (code A) (S p) = Some (ins0 "jmp" [sym (SelectOutsideForm.out (site_name site) sig)]) ->
-    offer c p u fast_line (delivery p u site b xs m F D').
+    offer c p u fast_line (delivery p u site b xs m F D')
+| generic_call site b xs m F thread D' j q r :
+    let k := address_of (addr A) (S p) in
+    SelectLibrary.generic_ask w (program A) (addr A) (table A) c site b xs m p u F thread D' ->
+    getter_route files locate i j r (site_name site) -> defines_packet (files j) site ->
+    foreign files locate relocate i SelectIndirectLink.generic_line u = Some (j,q) ->
+    offer c p u SelectIndirectLink.generic_line
+      (generic_receives L A (files j) w D' F (invoke b xs m u k) k site xs m).
 
 Definition policy := SelectRun.Policy prefix leaves
   (fun c p l u accept => pushable files i p u /\ offer c p u l accept) (fun _ _ => True).

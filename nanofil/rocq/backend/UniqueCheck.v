@@ -98,7 +98,9 @@ Proof.
   intros Shape Good Entry Link inv Direct Getter Thunk p u l h j q v Active At Step.
   destruct (away _ _ _ _ _ _ _ Step) as [Away Bound].
   destruct (named_or_indirect _ _ _ _ Away) as [(a & Dec & Here)|(s & x & Call & Rel & Here)].
-  - destruct (Thunk _ _ _ _ _ _ Active At Dec Away) as (Eq & _ & site & b & xs & m & F & thread & R & sig & Ask & _).
+  - destruct (Thunk _ _ _ _ _ _ Active At Dec Away) as [_ [(Eq & site & b & xs & m & F & thread & R & sig & Ask & _)|(_ & site & b & xs & m & F & thread & R & r & Ask & GetterAt & Def & _)]].
+    2: { destruct Entry as (_ & Links & Start). destruct (Links D c Start) as ((_ & Packets & _) & _).
+         destruct (Packets _ _ _ _ _ _ _ _ _ _ _ Ask GetterAt Def) as (t & _ & _ & Unique & _). exact Unique. }
     subst l. change (Some (Extra (Indirect (mkAddress RSI 0))) = Some (Extra (Indirect a))) in Dec.
     injection Dec as <-. unfold effective_address in Here. cbn [address_base address_displacement] in Here.
     rewrite Z.add_0_r, wrap_small in Here by apply get_reg_range.

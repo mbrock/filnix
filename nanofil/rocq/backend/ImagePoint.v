@@ -1,7 +1,7 @@
 (** A function owns the accesses of its own instructions. A [[getter]]
     borrows its caller's stack instead. We keep the caller's IR state
     while the getter runs, so both cases justify the same machine step. *)
-From Stdlib Require Import List String ZArith.
+From Stdlib Require Import List String ZArith Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Syntax Semantics ExternalMachine.
 From Backend Require ImageViews.
@@ -10,6 +10,16 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   SelectCrossEdge FunctionImage FileCuts ImagePolicy ImageHistory.
 From Backend Require SelectFileExit SelectReturn LinkedIR.
 Import ListNotations.
+
+Lemma cache_clear w md c : ready w md c \/ PacketRoot.Generic.ready w md c ->
+  forall key g flag, data_cache w key = Some (g,flag) -> forall x, (address g <= x < address g + 16)%Z ->
+    ~ (limit (call_machine c) - stack_slack <= x < SelectRep.stack (call_machine c) + 8)%Z.
+Proof.
+  intros [R|R] key g flag Cache x X Stack.
+  - apply (proj1 (proj2 (initial_data _ _ _ R) _ _ _ Cache x X)). now apply SelectRetained.lent_stack.
+  - apply (proj1 (proj2 (PacketRoot.Generic.initial_data _ _ _ R) _ _ _ Cache x X)).
+    left. unfold PacketRoot.stack_end. destruct (PacketRoot.adapter c); lia.
+Qed.
 
 Definition fixed_file (A : file) := forall f, In (IFunc f) (program A) -> variadic_func f = false.
 Lemma fixed_ready A w c : fixed_file A -> (ready w (program A) c \/ PacketRoot.Generic.ready w (program A) c) -> ready w (program A) c.
@@ -48,15 +58,17 @@ Proof.
   rewrite (All j f Member) in Var. discriminate.
 Qed.
 
-(** Only callers with a fixed argument list can call another file here.
-    This restriction also applies when the caller just wants the address
-    of a function. A function that takes its arguments in a buffer must
-    therefore be a leaf in the examples below. *)
+(** A function that takes its arguments in a buffer can be entered from
+    another file, and it can call a getter in another file. It cannot
+    yet call a library routine or a function in another file. [ask],
+    [direct_ask] and [SelectLibrary.generic_ask] each require the
+    fixed form of [ready] for the function that makes the call. *)
 Definition cuts i D c inv := direct_cut files locate units relocate V L i D c inv /\
   thunk_cut files locate relocate V L i D c inv /\ getter_cut files locate relocate V i D c inv /\
   inside_cut files locate relocate V L i D c inv /\
   forall p u l j q, active files locate relocate i c inv p u -> nth_error (code (files i)) p = Some l ->
-    foreign files locate relocate i l u = Some (j,q) -> pushable files i p u /\
+    foreign files locate relocate i l u = Some (j,q) ->
+    pushable files i p u /\
     exists receive, offer files locate units relocate (ImageViews.active_world V i D) L i c p u l receive /\
       forall v, receive v -> inv (S p) v.
 
@@ -64,17 +76,17 @@ Definition resumes (rest : list (@suspended count)) j q v :=
   exists frame tail, rest = frame :: tail /\ j = owner frame /\ q = resume frame /\ accepts frame v.
 
 Definition finish rest i D c := forall x v o m, x = SelectReturn.caller_pc (call_machine c) ->
-  SelectFileExit.file_result E (ImageViews.active_world V i D) (env (files i)) c (Returned x) v o m ->
+  PacketRoot.result E (ImageViews.active_world V i D) (env (files i)) c (Returned x) v o m ->
   match locate x with
   | Some (j,q) => resumes rest j q v
   | None => rest = [] /\ x = SelectReturn.caller_pc (call_machine first)
   end.
 
 Definition visiting rest i caller c p u := let A := files i in
-  (PacketRoot.adapter c = false /\ exists ir, ir_reaches E (env (files caller)) c ir) /\
+  (exists ir, ir_reaches E (env (files caller)) c ir) /\
   exists state : nat -> machine -> Prop, state p u /\
     forall r t, state r t -> recognised (code A) r /\ progress files locate relocate i r t /\
-      (forall ir access, amd64_attempts (addr A) r t access -> owns FileCall.owned (rt A) (code A) c ir t access) /\
+      (forall ir access, amd64_attempts (addr A) r t access -> owns PacketRoot.image_owned (rt A) (code A) c ir t access) /\
       (exists op suf args, nth_error (code A) r = Some (Ins op suf args)) /\
       forall l h action v, nth_error (code A) r = Some l -> step files locate relocate i r h l t = Some (action,v) ->
         (exists k, action = next i k None /\ state k v) \/
@@ -117,9 +129,9 @@ Lemma observe rest i caller D c p u : point rest i caller D c p u -> let A := fi
   (forall op suf args h j q v, nth_error (code A) p = Some (Ins op suf args) ->
     step files locate relocate i p h (Ins op suf args) u = Some (next j q (Some (back i j q v)),v) -> resumes rest j q v) /\
   exists ir, ir_reaches E (env (files caller)) c ir /\ forall access, amd64_attempts (addr A) p u access ->
-    owns FileCall.owned (rt A) (code A) c ir u access \/ capability_permits ir access.
+    owns PacketRoot.image_owned (rt A) (code A) c ir u access \/ capability_permits ir access.
 Proof.
-  intros [(-> & Entry & End & inv & (_ & _ & _ & [_ Inside] & _) & Active)|[[_ [ir IR]] [state [Here All]]]] A.
+  intros [(-> & Entry & End & inv & (_ & _ & _ & [_ Inside] & _) & Active)|[[ir IR] [state [Here All]]]] A.
   - destruct (Inside _ _ Active) as (Rec & Prog & Access & _ & Run).
     split; [exact Rec|]. split; [exact Prog|]. split; [|split; [|exact Access]].
     all: intros op suf args h; intros until v; intros At Step; unfold step in Step;

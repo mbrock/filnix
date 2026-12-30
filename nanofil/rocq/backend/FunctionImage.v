@@ -365,17 +365,19 @@ Definition direct_ask w A origin site b xs m p u F thread D name :=
 Definition direct_route A B site b q := L (env A) (site_name site) = Some (env B,callee b) /\
   environment b = env B /\ label_pc (code B) (symbol_name b) = Some q.
 
-(** The caller can pass a double as a word after the last named
-    argument. For each named argument, the type in the buffer must
-    match the type the function expects. We first check this for a
-    file that neither defines nor imports data. *)
+(** The adapter receives a word and a lower for each argument. A
+    double can travel in the variable tail as a word, but the fixed
+    parameters must match the buffer classes. The leaf example needs
+    neither data definitions nor imported data in the callee. *)
 Definition defines_packet B site := exists g,
   In (IFunc g) (program B) /\ fn_name g = site_name site /\
   variadic_func g = true /\ local_objects g = [] /\ SelectNamedTarget.separate g = true /\
   function_ok (program B) (site_name site) = true /\
   PacketRoot.prefix_ok g (SelectLibrary.buffer_args (site_args site)) /\
-  (forall n lk a items, ~ In (IData n lk a items) (program B)) /\
-  (forall n, ~ value_only_import (program B) n).
+  let sy := Abi.module_symbols (program B) in
+  exists pl rc, Abi.lower_function sy g = Some pl /\ Amd64StaticUsesLines.allocated_context sy g pl = Some rc /\
+    SelectVariadicDepth.promotion_depth (SelectLibrary.buffer_args (site_args site)) +
+      PacketRoot.drop g + 16 + Z.max 0 (SelectRep.depth rc) <= stack_slack.
 
 Definition generic_route A B site b q := let n := site_name site in
   L (env A) n = Some (env B,callee b) /\ environment b = env B /\
@@ -392,14 +394,10 @@ Definition adapter_link W B g := let name := impl_symbol 0 (name_text (fn_name g
 
 Definition generic_static W B origin child :=
   let md := program B in let s := call_machine origin in
-  (forall n, local_value md n -> exists b, function_lower W n = Some b) /\
-  (forall f, In (IFunc f) md -> forall which, In which ["c";"n"] ->
-    exists o info, In (Some (name_text (fn_name f),which),o,info) (origin_table W) /\
-      forall pl, Abi.lower_function (Abi.module_symbols md) f = Some pl ->
-        origin_counts s info (if setjmp_func f then pl else Regs.share_param_lowers f pl)) /\
-  (forall o info, listed W o info -> o <> 0 /\ word_at s o = info) /\
-  (forall f spec, In (IFunc f) md -> function_interface (Abi.module_symbols md) f = Some spec ->
-    Amd64AuditWorld.stack_depth (bounds spec) <= limit s) /\
+  static_link W md s (limit s) /\
+  (forall n lk a items, In (IData n lk a items) md -> existsb (name_eqb n) (imported_data_names W) = false) /\
+  (forall n, value_only_import md n -> exists g flag obj, imported_data W n = Some (g,flag) /\
+    object_region (global_id (payload_base g)) (m_regions (call_memory child)) = Some obj /\ r_kind obj = GlobalData /\ r_life obj = Live) /\
   adapter_link W B (call_function child) /\
   local_requirements W md child /\
   (forall n g sig, local_fast md n g sig -> exists entry, fast_object W n = Some (sig,entry)) /\
@@ -411,17 +409,13 @@ Definition generic_static W B origin child :=
     must also tell us which file to resume. *)
 Definition packet_links (view : id -> world) i w origin :=
   let A := files i in forall site b xs m p u F thread D' j r,
-    let B := files j in let W := rebind (view j) D' in let g := callee b in
-    let sy := Abi.module_symbols (program B) in
+    let B := files j in let W := rebind (view j) D' in
     let c := invoke b xs m u (address_of (addr A) (S p)) in
     SelectLibrary.generic_ask w (program A) (addr A) (table A) origin site b xs m p u F thread D' ->
     getter_route i j r (site_name site) -> defines_packet B site ->
     exists q, locate (SelectLibrary.target u) = Some (j,q) /\
       generic_route A B site b q /\ unique_line i (S p) /\
-      generic_static W B origin c /\ honest W (rt B) /\ image_sites W j c /\
-      exists pl rc, Abi.lower_function sy g = Some pl /\ Amd64StaticUsesLines.allocated_context sy g pl = Some rc /\
-        SelectVariadicDepth.promotion_depth (SelectLibrary.buffer_args (site_args site)) +
-          PacketRoot.drop g + 16 + Z.max 0 (SelectRep.depth rc) <= stack_slack.
+      generic_static W B origin c /\ honest W (rt B) /\ image_sites W j c.
 
 (** The linker identifies the file and the line after the entry label.
     The caller sees an external symbol there. The processor sees code.
@@ -501,14 +495,16 @@ Record suspended := Suspend {
   accepts : machine -> Prop
 }.
 
-(** The data case needs both words to hold the payload just before
-    the call. Neither [ready], [honest] nor the invariant of a row
-    supplies that fact, because [cache_state] allows a zero word.
-    A proof can supply it for a concrete run, as [ViewRun.facts] does.
-    Otherwise it must carry the pair in its own invariant from an entry
-    state or an outermost end that published it. A publishing helper or
-    a direct or thunk call into another file loses the fact, because
-    the runtime contract does not keep a published pair. *)
+(** A [[getter]] for data reads two words from the cache. Just before
+    the call, both words must hold the payload. [cache_state] allows
+    a zero word, so the usual checks on the caller and runtime do not
+    suffice. [ViewRun.facts] checks both words in a concrete run.
+
+    When a function finds both words in the cache on entry, it can
+    track them until the getter runs. It can also start tracking them
+    when the outermost call returns with both words in place. A helper
+    that updates the cache can change them, as can a call into another
+    file, either directly or through a [[thunk]]. *)
 Inductive getter_request (w : world) (i j : id) (n : name) (u : machine)
     : (machine -> Prop) -> Prop :=
 | getter_pair_request b : (function_binding w i j n b \/
@@ -644,11 +640,10 @@ Definition image_safety : Prop :=
   locate (SelectReturn.caller_pc (call_machine first)) = None ->
   safe_execution.
 
-(** An image that excludes foreign data getters satisfies the new
-    premises when its views list no function getter of another file
-    as imported data. For such a view the link clauses are asked of
-    the same origins as before. The rows of [ImageSafety.safe_on]
-    must still be proved for the new service table. *)
+(** Suppose a file calls only function getters in other files. If it
+    never lists those functions as imported data, the linker checks
+    the same callers as before. We still need to check the calls
+    against the new service table to apply [ImageSafety.safe_on]. *)
 Definition function_services i := forall l name, let A := files i in let w := ImageViews.at_file V i in
   In l (code A) -> local_call (code A) l = None -> helper_form l = ins0 "call" [plt name] ->
   (forall x, symbol_address (rt A) name = Some x -> locate x = None) \/

@@ -5,8 +5,8 @@
 
     When a caller passes arguments in a buffer, we still need to prove
     that the callee can read them and the caller can accept the result.
-    Since [explains] now includes these calls between compiled files,
-    the image theorems require a scope without variadic definitions. *)
+    [safe_on_packets] asks for separate proofs at fixed and variadic
+    entries. [safe_on] handles files with only fixed entries. *)
 From Stdlib Require Import List String ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Syntax Semantics ExternalMachine.
@@ -30,7 +30,6 @@ Variable start : id.
 Variable first : function_call.
 Section Scope.
 Variable scope : id -> bool.
-Hypothesis FixedFiles : forall i, scope i = true -> fixed_file (files i).
 Let holds := scoped_point files locate units relocate V L first scope.
 Let live := ImageHistory.stack files locate units relocate V L start first holds.
 
@@ -66,7 +65,7 @@ Proof.
       split; [exact (proj1 (Cover _ _ _ _ Why))|]. eapply move; [exact (proj2 (Cover _ _ _ _ Why))|exact Replay|]. right. now exists op,suf,args,h.
     + eapply ImageHistory.enter; [exact Before|exact At|exact Step| |].
       * exact (ImagePush.chosen files locate units relocate V L start first scope Good Place Linked Links _ _ _ _ _ _ _ _ _ Cover At Step).
-      * exact (ImageEnter.every files locate units relocate V L start first scope Good Place Linked Links Envs Closed FixedFiles Select
+      * exact (ImageEnter.every files locate units relocate V L start first scope Good Place Linked Links Envs Closed Select
           _ _ _ _ _ _ _ _ _ Cover At Step
           (execute files locate relocate start first log i p u op suf args h j q (Some (into i p u j q)) v Run At Step)).
     + apply Resume; [unfold same; intros; reflexivity| |].
@@ -92,15 +91,44 @@ Definition rows_on := closed_scope files locate units start scope ->
     supplied (LinkedIR.E_link L) w (program A) (env A) (rt A) c (addr A)
       (mode files locate units relocate V L i D Linked (Services i InScope)).
 
-Theorem safe_on : rows_on -> image_safety_on files locate units relocate V L start first scope.
+(** The selection driver normally supplies the fixed caller. A hand-certified
+    sender can instead justify its instructions directly, as the packet
+    example does for a call through a compiled adapter. *)
+Definition fixed_rows_on := closed_scope files locate units start scope ->
+  forall (Linked : image_linked files locate units relocate) (Services : direct_services_on files locate V scope),
+  (forall i, scope i = true -> built (files i)) -> (forall i, scope i = true -> needs_dynamic (program (files i)) = false) ->
+  LinkedRows.environments L -> placed files locate units relocate -> external_free_on files locate units scope ->
+  value_links_on files locate V scope -> image_links_on files locate units relocate V L scope ->
+  forall i D c (InScope : scope i = true), let A := files i in let w := ImageViews.active_world V i D in entry files locate relocate w i c ->
+    ImageEnter.called files locate units relocate V L start first i D c ->
+    ready w (program A) c ->
+    supplied (LinkedIR.E_link L) w (program A) (env A) (rt A) c (addr A)
+      (mode files locate units relocate V L i D Linked (Services i InScope)) \/ exists inv, cuts files locate units relocate V L i D c inv.
+
+(** In [PacketSafety.pair_safe], a caller passes nine pointers to a
+    function in another file. That function makes no calls of its own
+    to other files. It is the only variadic function for which we have
+    proved this condition so far. *)
+Definition packet_rows_on := closed_scope files locate units start scope ->
+  image_linked files locate units relocate -> direct_services_on files locate V scope ->
+  (forall i, scope i = true -> built (files i)) -> (forall i, scope i = true -> needs_dynamic (program (files i)) = false) ->
+  LinkedRows.environments L -> placed files locate units relocate -> external_free_on files locate units scope ->
+  value_links_on files locate V scope -> image_links_on files locate units relocate V L scope ->
+  forall i D c, scope i = true -> let w := ImageViews.active_world V i D in entry files locate relocate w i c ->
+    ImageEnter.called files locate units relocate V L start first i D c ->
+    PacketRoot.Generic.ready w (program (files i)) c -> exists inv, cuts files locate units relocate V L i D c inv.
+
+Theorem safe_on_packets : fixed_rows_on -> packet_rows_on -> image_safety_on files locate units relocate V L start first scope.
 Proof.
-  intros Rows Closed Good Static Envs Place Linked Free Data Services Links Entry Outside log i p u Run A.
+  intros Rows Packets Closed Good Static Envs Place Linked Free Data Services Links Entry Outside log i p u Run A.
   assert (Select : forall j D c, scope j = true -> entry files locate relocate (ImageViews.active_world V j D) j c ->
       ImageEnter.called files locate units relocate V L start first j D c ->
       exists inv, cuts files locate units relocate V L j D c inv).
-  { intros j D c InScope Start Called. specialize (Rows Closed Linked Services Good Static Envs Place Free Data Links j D c InScope Start Called).
+  { intros j D c InScope Start Called. destruct (proj1 (proj2 Start)) as [Ready|Generic].
+    2: { exact (Packets Closed Linked Services Good Static Envs Place Free Data Links j D c InScope Start Called Generic). }
+    specialize (Rows Closed Linked Services Good Static Envs Place Free Data Links j D c InScope Start Called Ready).
+    destruct Rows as [Rows|Done]; [|exact Done].
     destruct Start as (Honest & Either & External & Sites). pose proof (Good j InScope) as (Valid & _ & Built & Env).
-    pose proof (fixed_ready _ _ _ (FixedFiles j InScope) Either) as Ready.
     destruct (start_file _ _ _ _ _ _ _ _ _ Rows Valid Built Env Honest Ready External
       (ImagePolicy.sites files locate relocate (ImageViews.active_world V j D) j c Sites)) as (cut & state & Seed & Restart).
     exists (ImageArms.inv files locate units relocate V L j D c cut state). split.
@@ -114,12 +142,17 @@ Proof.
   split; [exact Rec|]. split; [exact Prog|]. split; [exact Seen|]. intros rest caller D c Account.
   pose proof (proj2 (Cover _ _ _ _ Account)) as Point.
   destruct (observe _ _ _ _ _ _ _ _ _ _ _ _ _ _ Point) as (_ & _ & Outer & Back & ir & Reach & Safe).
-  assert (Fixed : PacketRoot.adapter c = false).
-  { destruct Point as [(_ & (_ & Either & _) & _)|[[Eq _] _]]; [|exact Eq].
-    exact (fixed_not_adapter _ _ _ (fixed_ready _ _ _ (FixedFiles i (proj1 (Cover _ _ _ _ Account))) Either)). }
-  split; [exact Outer|]. split; [exact Back|]. exists ir. split; [exact Reach|]. intros x Touch.
-  destruct (Safe _ Touch) as [[Own|Other]|Cap]; [left; left|left; now right|now right].
-  exact (proj2 (fixed_owned _ _ _ _ _ _ Fixed) Own).
+  split; [exact Outer|]. split; [exact Back|]. now exists ir.
+Qed.
+Hypothesis FixedFiles : forall i, scope i = true -> fixed_file (files i).
+Theorem safe_on : rows_on -> image_safety_on files locate units relocate V L start first scope.
+Proof.
+  intro Rows. apply safe_on_packets.
+  - intros Closed Linked Services Good Static Envs Place Free Data Links j D c InScope A w Start Called _.
+    left. exact (Rows Closed Linked Services Good Static Envs Place Free Data Links j D c InScope Start Called).
+  - intros Closed Linked Services Good Static Envs Place Free Data Links j D c InScope w Start Called Generic.
+    destruct (PacketRoot.Generic.initial_call _ _ _ Generic) as (In0 & Adapter & _).
+    unfold PacketRoot.adapter in Adapter. rewrite (FixedFiles j InScope _ In0) in Adapter. discriminate.
 Qed.
 End Scope.
 

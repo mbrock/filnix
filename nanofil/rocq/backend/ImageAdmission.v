@@ -72,14 +72,16 @@ Qed.
 Lemma accept j site b xs m p u F thread D' :
   let inner := invoke b xs m u (address_of (addr A) (S p)) in
   LinkedRows.environments L -> PacketRoot.stack_space w c -> PacketRoot.overflow_backed w c ->
+  variadic_func (callee b) = false ->
   L (env A) (site_name site) = Some (env (files j),callee b) ->
   fn_name (callee b) = site_name site -> find_fn (env (files j)) (site_name site) = Some (Semantics.Defined (callee b)) ->
   fn_ret (callee b) = Abi.result_ret (site_result site) -> continuation F = address_of (addr A) (S p) ->
   valid_context w F inner -> entered F w inner -> SelectCrossMap.provenance w (program A) c F inner ->
   registered_at w thread inner F D' -> returned files V L i D j site b xs m p u F D'.
 Proof.
-  intros inner Envs Space Overflow Link Name Found Sig Cont Context Enter (_ & Ready & Base & Loan & _ & Survive & _)
+  intros inner Envs Space Overflow Nonvar Link Name Found Sig Cont Context Enter (_ & Ready & Base & Loan & _ & Survive & _)
     Registered x v o before Result.
+  unfold PacketRoot.result,PacketRoot.adapter in Result. cbn [invoke call_function] in Result. rewrite Nonvar in Result.
   destruct (ViewTransport.returned V D' j i _ _ _ _ _ _ _ Result) as [_ Report].
   destruct (Report x eq_refl) as (t & Delivered & Fit & Typed).
   pose proof (initial_call _ _ _ Ready) as [[_ (spec & u0 & _ & _ & _ & _ & _ & Fixed)] _].
@@ -103,20 +105,22 @@ Theorem direct_return : direct_acceptance files locate unit_of relocate V L i D 
 Proof.
   intros Envs (_ & Links & Start) site b xs m p u F thread D' name j q Ask Over.
   destruct (Links D c Start) as (_ & _ & Space & Overflow & Route & _).
-  destruct (Route _ _ _ _ _ _ _ _ _ _ _ _ Ask Over) as ([[Link _] Found] & _).
+  destruct (Route _ _ _ _ _ _ _ _ _ _ _ _ Ask Over) as ([[Link _] Found] & Entry & _).
   destruct Ask as (_ & _ & Name & Sig & _ & _ & _ & _ & _ & Cont & _ & _ & Context & Enter & Source & Reg).
-  exact (accept j site b xs m p u F thread D' Envs Space Overflow Link Name Found Sig Cont Context Enter Source Reg).
+  destruct Entry as (_ & _ & _ & _ & _ & _ & _ & Nonvar & _).
+  exact (accept j site b xs m p u F thread D' Envs Space Overflow Nonvar Link Name Found Sig Cont Context Enter Source Reg).
 Qed.
 
 Theorem thunk_return : thunk_acceptance files locate unit_of relocate V L i D c.
 Proof.
   intros Envs (_ & Links & Start) site b xs m p u F thread D' j q Ask Hit.
   destruct (Links D c Start) as (_ & _ & Space & Overflow & _ & _ & Route).
-  destruct (Route _ _ _ _ _ _ _ _ _ Ask) as [(k & r & _ & Found & _ & _ & [Link [Env _]] & _)|(_ & Miss & _)];
+  destruct (Route _ _ _ _ _ _ _ _ _ Ask) as [(k & r & _ & Found & _ & _ & [Link [Env _]] & Entry & _)|(_ & Miss & _)];
     [|rewrite Hit in Miss; discriminate].
   rewrite Hit in Found. inversion Found; subst k r.
   destruct Ask as [(Resolve & _ & _ & Cont & _ & _ & Context & Enter & Source) Reg].
   destruct Resolve as (_ & _ & _ & _ & Name & Target & _ & Sig & _). rewrite Env in Target.
-  exact (accept j site b xs m p u F thread D' Envs Space Overflow Link Name Target Sig Cont Context Enter Source Reg).
+  destruct Entry as (_ & _ & _ & _ & _ & _ & _ & Nonvar & _).
+  exact (accept j site b xs m p u F thread D' Envs Space Overflow Nonvar Link Name Target Sig Cont Context Enter Source Reg).
 Qed.
 End Calls.

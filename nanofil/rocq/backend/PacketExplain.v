@@ -20,7 +20,7 @@ Definition describes d pc s (rest : list (@suspended 2)) caller D c : Prop := ma
   | Home => rest = [] /\ caller = src /\ D = empty_frame /\ c = first
   | Getter => caller = src /\ c = first /\ exists f, rest = [f] /\ base_frame f 202 /\ get_state pc s (accepts f)
   | Leaf => caller = dst /\ exists hs m0 f, rest = [f] /\ base_frame f 297 /\ c = targetcall hs xs m0 /\ m_regions m0 = [] /\
-      forall ks, accepts f (answer ks)
+      (exists si C th, asked hs si binding xs m0 C th D) /\ forall ks, accepts f (answer ks)
   end.
 Definition file_of d := match d with Home => src | _ => dst end.
 Definition justified d log i pc s := i = file_of d /\ (exists rest j D c, account log rest i j D c) /\
@@ -79,6 +79,6 @@ Proof.
     + discriminate.
     + change (asked hs si b vs m0 C th D) in Ask. destruct (shape _ _ _ _ _ _ _ _ Ask) as (-> & _ & _ & _ & Empty).
       pose proof (values _ _ _ _ _ _ _ Ask) as Eq. subst vs. split; [reflexivity|]. exists hs,m0. eexists.
-      split; [reflexivity|]. split; [repeat split|]. split; [reflexivity|]. split; [exact Empty|]. intro ks. exact (receive hs ks _ _ _ _ _ _ _ Ask).
+      split; [reflexivity|]. split; [repeat split|]. split; [reflexivity|]. split; [exact Empty|]. split; [now exists si,C,th|]. intro ks. exact (receive hs ks _ _ _ _ _ _ _ Ask).
     + change (Some SelectIndirectLink.generic_line = Some line) in At. injection At as <-. discriminate.
 Qed.

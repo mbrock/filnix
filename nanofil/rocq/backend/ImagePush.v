@@ -1,7 +1,7 @@
 (** When control leaves a file, the caller saves the result it needs
     to continue. The callee may admit several explanations of the
     argument words. One of them must be the caller's own choice. *)
-From Stdlib Require Import List String ZArith.
+From Stdlib Require Import List String ZArith Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Syntax Semantics ExternalMachine.
 From Backend Require ImageViews.
@@ -61,7 +61,7 @@ Proof.
     destruct Active as [_ (history & Run & Depth)]. exact (Replay _ _ _ _ Run Depth). }
   clear Resume. destruct Offer as [name k r site b xs m F thread D' Over Ask|
     line n k r m receive Local Form Route Target Align Limit Low High Mem Request|
-    site b xs m F thread D' sig Ask Sig Jump].
+    site b xs m F thread D' sig Ask Sig Jump|site b xs m F thread D' j' q' r k Ask Route Def Hit].
   - pose proof (ImageRoutes.redirect files locate units relocate i Linked (ins0 "call" [sym name]) u name k r eq_refl Over) as Hit.
     rewrite Away in Hit. injection Hit as J Q. subst k r.
     destruct (ImageAdmission.direct files locate units relocate V L i D c Admit _ _ _ _ _ _ _ _ _ _ _ _ Unique Ask Over)
@@ -77,5 +77,18 @@ Proof.
     eexists. exists j,D'. eexists. split; [eapply FunctionImage.push; eassumption|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
     destruct Target as [_ [Env _]]. unfold delivery in Continue. rewrite Env in Continue. exact Continue.
+  - rewrite Away in Hit. injection Hit as J Q. subst j' q'.
+    destruct (Links i InScope D c Entry) as ((_ & Packets & _) & _).
+    destruct (Packets _ _ _ _ _ _ _ _ _ _ _ Ask Route Def) as (t & Found & Target & _).
+    pose proof Ask as (_ & _ & _ & Lower & Mem & _).
+    pose proof (proj1 (proj2 (linked_functions _ _ (proj1 Entry) _ _ Lower) u m Mem)) as Range.
+    destruct (UniqueCheck.named_or_indirect files locate relocate i _ _ _ _ Away)
+      as [(a & Dec & Here)|(s & x & Call & _)]; [|discriminate].
+    change (Some (Extra (Indirect (mkAddress RSI 8))) = Some (Extra (Indirect a))) in Dec.
+    injection Dec as <-. unfold effective_address in Here. cbn [address_base address_displacement] in Here.
+    rewrite wrap_small in Here by (cbn in Range |- *; lia).
+    change (locate (SelectLibrary.target u) = Some (j,q)) in Here. rewrite Here in Found. injection Found as <-.
+    eexists. exists j,D'. eexists. split; [eapply FunctionImage.generic_push; eassumption|].
+    split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. now split.
 Qed.
 End Calls.
