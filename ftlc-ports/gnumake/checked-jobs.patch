@@ -1,0 +1,34 @@
+--- a/src/job.c
++++ b/src/job.c
+@@ -2337,10 +2337,5 @@
+   {
+-    /* The child may clobber environ so remember ours and restore it.  */
+-    char **parent_env = environ;
+-    pid = vfork ();
++    pid = fork ();
+     if (pid != 0)
+-      {
+-        environ = parent_env;
+-        return pid;
+-      }
++      return pid;
+   }
+@@ -2603,4 +2598,15 @@
+-  /* Run the program.  Don't use execvpe() as we want the search for argv[0]
+-     to use the new PATH, but execvpe() searches before resetting PATH.  */
+-  environ = envp;
++  /* Checked environ is read-only. Install the job's PATH before execvp
++     searches for the command. Only the forked child sees these changes.  */
++  if (clearenv ())
++    _exit (127);
++  for (char **p = envp; *p; ++p)
++    {
++      char *eq = strchr (*p, '=');
++      if (!eq)
++        continue;
++      char *name = strndup (*p, eq - *p);
++      if (!name || setenv (name, eq + 1, 1))
++        _exit (127);
++      free (name);
++    }
+   execvp (argv[0], argv);
