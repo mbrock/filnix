@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Amd64AuditCompiler Amd64Compiled Amd64File Amd64StaticUsesLines Amd64LoopGuard
   Located LocatedAllocation Gimso SelectRep SelectStack SelectEntry SelectCall SelectReturn SelectMoves
   SelectDriver SelectInv SelectLocal SelectFragment SelectFile SelectCallRoots SelectDirect SelectLiveness.
-From Backend Require Import SelectTransmit SelectImportLane SelectDirectSend SelectDirectPacket.
+From Backend Require Import SelectTransmit SelectImportLane SelectDirectSend SelectDirectPacket SelectRouting.
 From Backend Require SelectMixed SelectMixedWire SelectLocalState.
 From Backend Require Export SelectAdapterFrame.
 From Backend Require SelectSuspended SelectRuntime SelectRetained SelectLet LocatedCuts SelectResult SelectWire SelectTrace.
@@ -275,7 +275,7 @@ Proof.
   - rewrite Zero,Z.add_0_r. rewrite wrap_small in SP; [exact SP|]. pose proof (get_reg_range S64 RSP u). unfold stack in *. lia.
 Qed.
 
-Theorem invoke_segment {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) hs c s u pc f st locals b lead rest j cs m fuel pl rc d name sig args xs zs
+Theorem invoke_segment {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) (route : routing a) c s u pc f st locals b lead rest j cs m fuel pl rc d name sig args xs zs
     g first bs init dst (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let outer := call_machine c in let pm := lo_place lo f in
   let res := binding_of rc d in
@@ -287,6 +287,7 @@ Theorem invoke_segment {result : FileCall.exit_contract} (LocalExit : SelectCall
   let ws := Abi.fast_args args in let pop := reservation ws in
   let resume := SelectCall.continuation private (pc + List.length (direct_setup rc private ws))%nat in
   let lines := direct_send rc private ws target in
+  stays_on route lines ->
   SelectRuntime.ready w md c -> reached md ge c l -> backed c u -> SelectRetained.resident w md c l u ->
   active_frame w md os a c s l u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function sy f = Some pl ->
@@ -313,9 +314,9 @@ Theorem invoke_segment {result : FileCall.exit_contract} (LocalExit : SelectCall
     lreachable ge lo l next -> backed c entry -> SelectRetained.resident w md c next entry ->
     incoming_frame w md os a c (mkFunctionCall target g xs m entry) callers fuel ->
     packet_at g xs (SelectWire.direct_args md g) entry -> after c next dst entry) ->
-  segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
+  run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) after c false l pc u.
 Proof.
-  intros outer pm res private target call pt l lf callers ws pop resume lines Ready Path Back Roots State Neg Skip
+  intros outer pm res private target call pt l lf callers ws pop resume lines Stay Ready Path Back Roots State Neg Skip
     Member Suffix Plan Ctx Framed Depth Complete Alive Result Given Types Mode Room Find Ret Params Blocks Fixed Target Reserve Load Label Cut
     Resume Window Site Len Here Inside Exit.
   pose proof State as [(p & q & P & Q & Body) _ Area _ [ls [Chain Count]] _ Cont Align Limit _].
@@ -356,8 +357,8 @@ Proof.
   { destruct Borrow as [->|[Borrow [at' Local]]]; [exact Run|]. rewrite Eq in Chain,Local.
     eapply (nested_fragment LocalExit); [exact Chain|exact Borrow|exact Local|exact Run]. }
   destruct lines; [unfold resume,SelectCall.continuation in Len; destruct private; cbn in Len; lia|].
-  refine (placed_segment FileCall.owned result a hs c ge lo (cuts os md) after _ resume l _ _ _ _ _
-    (rt_refl _ _ _) Here (eq_sym Len) Inside Outer).
+  refine (segment_local route c ge lo (cuts os md) after _ resume l _ _ _ _ _
+    Stay (rt_refl _ _ _) Here (eq_sym Len) Inside Outer).
   intros dest next entry where' Reach (-> & -> & Address & SP & Base & Map & Bytes & [Saved Child] & Pair) To.
   change (label_pc (output_lines os) target = Some where') in To. rewrite Label in To. injection To as <-.
   rewrite Framed in Child. split; [exact Cut|].

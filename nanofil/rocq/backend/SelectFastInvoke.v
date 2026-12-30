@@ -8,14 +8,14 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   Amd64Step Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AuditWorld Amd64AuditCompiler Amd64File
   Amd64StaticUsesLines Amd64LoopGuard Located LocatedAllocation Gimso SelectRep SelectStack SelectEntry SelectCall
   SelectReturn SelectMoves SelectDriver SelectInv SelectLocal SelectFragment SelectFile SelectDirect SelectLiveness
-  SelectInvoke SelectPacket SelectFastStep SelectFastCall SelectInstall SelectHomes.
-From Backend Require SelectSuspended SelectRuntime SelectRetained SelectResult.
+  SelectInvoke SelectPacket SelectFastStep SelectFastCall SelectInstall SelectHomes SelectRouting.
+From Backend Require SelectSuspended SelectRuntime SelectRetained SelectResult SelectRoutes ImageLibraryLines.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
 Theorem fast_invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result)
-    hs c s u pc f st b rest j cs m fuel pl rc d q n base off args xs zs g first bs init dst target
+    (route : routing a) c s u pc f st b rest j cs m fuel pl rc d q n base off args xs zs g first bs init dst target
     (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let sy := Abi.module_symbols md in let lo := layout_of md in let outer := call_machine c in let pm := lo_place lo f in
   let res := SelectResult.result_binding rc d in let call := RawCall res (Tmp q) args in
@@ -43,14 +43,15 @@ Theorem fast_invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt
   resume_suffix md os resume -> channel_window md os lf cs rc (SelectResult.result_slots d) 0 resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) -> placed_at (output_lines os) pc lines ->
   (forall i, (pc < i < resume)%nat -> cuts os md i = false) ->
+  (forall v, line_at a (SelectRuntime.word_at v (get_reg S64 RSI v)) = Some dst -> stays route indirect_line v) ->
   (forall entry, let next := entry_state g (init entry) first callers m fuel in
     lstep ge lo l next -> backed c entry -> SelectRetained.resident w md c next entry ->
     incoming_frame w md os a c (mkFunctionCall target g xs m entry) callers fuel -> packet g xs entry -> after c next dst entry) ->
-  segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
+  run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) after c false l pc u.
 Proof.
   intros sy lo outer pm res call l lf callers lines resume Valid Honest Plain Reads Env Ready Path Back Roots State Neg
     Member Suffix Plan Ctx Framed Depth Objects Result Given Fits Q Checked Aux Off Word Small Link Map Addr Find Ret Params Blocks
-    Fixed PaidTarget Reserve Load Label Cut Resume Window Site Here Inside Exit.
+    Fixed PaidTarget Reserve Load Label Cut Resume Window Site Here Inside LocalTarget Exit.
   pose proof State as [(p & r & P & R & Body) _ Area _ [ls [Chain Count]] _ Cont Align Limit _].
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context sy f pl = Some r) in R. rewrite Ctx in R. injection R as <-.
@@ -110,12 +111,35 @@ Proof.
     args xs zs td off base target n dst next) as Run. cbn zeta in Run. rewrite <- Eq,<- Len in Run.
   specialize (Run Area Frame Given Fits Thread Extent Aux Off Word Small Label Link Map Addr Bound Range ltac:(lia) Push
     (rt_step _ _ _ _ Step) ltac:(repeat split)).
-  assert (Outer : fragment result a c ge lo post lines pc l u).
-  { destruct Borrow as [->|[Borrow [at' Local]]]; [exact Run|]. rewrite Eq in Chain,Local.
-    eapply (nested_fragment LocalExit); [exact Chain|exact Borrow|exact Local|exact Run]. }
-  destruct lines; [cbn [List.length] in Len; unfold resume in Len; cbn [List.length] in Len; lia|].
-  refine (placed_segment FileCall.owned result a hs c ge lo (cuts os md) after _ resume l _ _ _ _ _
-    (rt_refl _ _ _) Here eq_refl Inside Outer).
-  intros dest l' t' dst' _ (-> & -> & ->) To. change (label_pc (output_lines os) target = Some dst') in To.
-  rewrite Label in To. injection To as <-. exact (conj Cut (Exit entry Step Back' NextRoots Incoming Args)).
+  set (moves := fast_moves rc args td off).
+  set (at_call := (pc + List.length moves)%nat).
+  assert (SizeMoves : at_call = S (S (pc + List.length zs))).
+  { unfold at_call,moves,fast_moves. rewrite length_app,(proj1 (load_shapes _ _ _ _ _ _ _ _ bank [] Given Fits)). cbn. lia. }
+  assert (Parts : lines = moves ++ [indirect_line]).
+  { unfold lines,moves,fast_moves. rewrite (fast_lines _ _ _ _ _ _ _ _ _ _ Given Fits Thread Aux),<- app_assoc. reflexivity. }
+  rewrite Parts in Here. destruct (SelectRoutes.placed_split _ _ _ _ Here) as [Setup Call]. fold at_call in Call.
+  assert (Stay : stays_on route moves).
+  { apply ImageLibraryLines.plain. unfold moves,fast_moves. apply ImageLibraryLines.append. split; [|reflexivity].
+    clear - rc args. generalize bank. generalize (Abi.fast_args args). induction l as [|[k src] ws IH]; intros [|r rs]; try reflexivity.
+    cbn [loads]. apply ImageLibraryLines.append. split; [apply ImageLibraryLines.load_word|apply IH]. }
+  assert (Outer : fragment result a c ge lo (fun dest m z => dest = None /\ m = l /\ z = t) moves pc l u /\
+    fragment result a c ge lo post [indirect_line] at_call l t).
+  { rewrite SizeMoves. destruct Borrow as [->|[Borrow [at' Local]]]; [exact Run|]. rewrite Eq in Chain,Local.
+    split; eapply (nested_fragment LocalExit); [exact Chain|exact Borrow|exact Local|exact (proj1 Run)|exact Chain|exact Borrow|exact Local|exact (proj2 Run)]. }
+  destruct Outer as [Moves [Permit Go]].
+  assert (Interior : cuts os md at_call = false) by (apply Inside; lia).
+  assert (Nonempty : moves <> []) by (intro Bad; unfold at_call in SizeMoves; rewrite Bad in SizeMoves; cbn in SizeMoves; lia).
+  destruct moves; [contradiction|].
+  refine (placed_local route c ge lo (cuts os md) after _ at_call l _ _ _ _ _ Stay
+    (rt_refl _ _ _) Setup eq_refl ltac:(intros; apply Inside; lia) Moves).
+  intros dest l' t' dst' _ (-> & -> & ->) To. change (dst' = at_call) in To. rewrite To,Interior.
+  refine (routed_line route FileCall.owned result ge lo (cuts os md) after c l at_call t _ _ _ _ _ Permit _).
+  - specialize (Call O _ eq_refl). now rewrite Nat.add_0_r in Call.
+  - apply LocalTarget. unfold t,prepare_fast. rewrite get_set_reg_same,Small by reflexivity.
+    change (line_at a (read_at S64 (bytes v) base) = Some dst). now rewrite Bytes.
+  - intro h. specialize (Go h). match goal with |- context[file_step _ _ _ ?line _] => change indirect_line with line in Go; destruct (file_step a h at_call line t) as [[[j'|why] z]|]; try exact Go end.
+    destruct Go as (m' & Path' & [[_ [Bad _]]|(name & Target & Eq' & -> & ->)]); [discriminate|].
+    injection Eq' as ->. change (label_pc (output_lines os) target = Some j') in Target.
+    rewrite Label in Target. injection Target as <-. exists next. split; [exact Path'|]. rewrite Cut.
+    apply local_leaf. exact (Exit entry Step Back' NextRoots Incoming Args).
 Qed.

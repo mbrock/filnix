@@ -93,6 +93,12 @@ Proof.
   exact Done.
 Qed.
 
+(** The router reads the function object after the last argument move.
+    We stop the first fragment there so the second one can use the
+    address that the processor actually reads. *)
+Definition fast_moves rc args d off := loads rc (Abi.fast_args args) bank ++
+  [ins "mov" "q" [Layout.mem (-d) "rbp";reg "rdi"];ins "mov" "q" [Layout.mem (-off) "rbp";reg "rsi"]].
+
 Lemma fast_packet {result : FileCall.exit_contract} {rt code} (a : addresses rt code) c ge lo
     (post : option target -> lconfig -> machine -> Prop) pc l rc u e R args xs zs
     d off base name n dst next :
@@ -106,16 +112,18 @@ Lemma fast_packet {result : FileCall.exit_contract} {rt code} (a : addresses rt 
   (resume < List.length code)%nat -> 8 <= stack u <= stack s -> limit s - 16 <= stack u - 8 ->
   accessible S64 (stack u - 8) u = true -> lreachable ge lo l next ->
   post (Some (Named name)) next (push_address t (address_of a resume)) ->
-  fragment result a c ge lo post (rfast_call rc Plan.Registers (Abi.fast_args args) None) pc l u.
+  fragment result a c ge lo (fun dest m z => dest = None /\ m = l /\ z = t) (fast_moves rc args d off) pc l u /\
+  fragment result a c ge lo post [indirect_line] (S (S (pc + List.length zs))) l t.
 Proof.
   intros s v t resume Area Frame Given Fits Thread Range Aux Other Word Small Label Link Map Addr Bound Stack Low Push Reach Done.
-  rewrite (fast_lines _ _ _ _ _ _ _ _ _ _ Given Fits Thread Aux).
-  eapply fast_setup; [exact Area|exact Frame|exact Given|exact Fits|exact Thread|exact Range|exact Aux|exact Other|exact Word|].
+  split.
+  { unfold fast_moves. eapply fast_setup; [exact Area|exact Frame|exact Given|exact Fits|exact Thread|exact Range|exact Aux|exact Other|exact Word|].
+    repeat split. }
   destruct (placed u bank zs (incl_refl _)) as (Bytes & Mapped & G). fold v in Bytes,Mapped,G.
   assert (SP : stack v = stack u) by (apply G; cbn; intuition discriminate).
   replace resume with (S (S (S (pc + List.length zs)))) in Bound,Done by (unfold resume; lia).
   eapply indirect; [exact Label|exact Link| | | |exact Bound| | | |exact Reach|exact Done].
-  - unfold prepare_fast. rewrite get_set_reg_same by reflexivity. exact Small.
+  - unfold t,prepare_fast. rewrite get_set_reg_same by reflexivity. exact Small.
   - change (accessible S64 base v = true). unfold accessible. now rewrite Mapped.
   - change (line_at a (read_at S64 (bytes v) base) = Some dst). now rewrite Bytes.
   - now rewrite <- SP in Stack.

@@ -8,14 +8,14 @@ From Backend Require Import Asm Text Plan Layout EmitInst Regs Amd64Word Amd64Me
   Amd64Step Amd64Flow Amd64ProcedureLoop Amd64StaticUsesLines Amd64AuditCompiler Amd64LoopGuard Amd64File
   Located LocatedAllocation Gimso SelectRep SelectFile SelectFragment SelectMoves SelectReturn SelectALU SelectSpill
   SelectFootprint SelectFastGuard SelectFastSetup SelectFastWindow SelectAccessStep SelectDriver SelectInv SelectFlow
-  SelectLiveness SelectAuxSlot SelectCall SelectInvoke.
-From Backend Require SelectRuntime SelectRetained SelectSpanGuard SelectMismatch SelectImport SelectNamedGetter.
+  SelectLiveness SelectAuxSlot SelectCall SelectInvoke SelectRouting.
+From Backend Require SelectRuntime SelectRetained SelectSpanGuard SelectMismatch SelectImport SelectImportRun.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma fast_prefix {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s l next u pl rc d p n base sig tag entry dst
+Lemma fast_prefix {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (route : routing a) c s l next u pl rc d p n base sig tag entry dst
     pc b idx (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let f := lf_fn (lc_frame l) in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let lines := prefix rc b idx p sig in let last := (pc + List.length lines)%nat in
@@ -37,12 +37,12 @@ Lemma fast_prefix {result : FileCall.exit_contract} (LocalExit : SelectCall.loca
   (tag <> sig -> 0 <= sig < size_modulus S64 /\
     label_pc (output_lines os) (local_label (rc_cx rc) b (decimal idx) "generic") = Some dst /\ cuts os md dst = false) ->
   placed_at (output_lines os) pc lines -> (forall j, (pc < j <= last)%nat -> cuts os md j = false) ->
-  amd64_reaches a c pc u ->
-  (forall v, amd64_reaches a c (if tag =? sig then last else dst) v ->
+  reaches route c pc u ->
+  (forall v, reaches route c (if tag =? sig then last else dst) v ->
     active_frame w md os a c s next v -> backed c v -> SelectRetained.resident w md c next v ->
-    contents s v d = base -> segment FileCall.owned result a hs ge (layout_of md) (cuts os md) after c false next
+    contents s v d = base -> run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) (cuts os md) after c false next
       (if tag =? sig then last else dst) v) ->
-  segment FileCall.owned result a hs ge (layout_of md) (cuts os md) after c false l pc u.
+  run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) (cuts os md) after c false l pc u.
 Proof.
   intros f sy pm lines last V Plain Reads Env Honest Ready Path State Back Roots Steps Mem CS Fn Locals First Last Ghost
     Plan Ctx Body Aux Slot Alive Pair Header Link Lower Row Branch Here Inside Reach Exit.
@@ -88,10 +88,20 @@ Proof.
     eapply (nested_fragment LocalExit); [exact Chain|exact Borrow|exact Local|exact Run]. }
   assert (Open : cuts os md last = false).
   { apply Inside. unfold last. destruct lines; [contradiction|cbn [List.length]; lia]. }
+  assert (Stay : stays_on route lines).
+  { intros x X t. unfold lines,prefix,guard_lines,rflight_load in X.
+    repeat rewrite in_app_iff in X. destruct X as [[[Load|LowerLoad]|[Test|Store]]|Compare].
+    - unfold rload,with_slot in Load. destruct (nm_find p (rc_reg rc)); [|destruct (slot (rc_cx rc) (KTmp p))];
+        destruct Load as [<-|[]]; apply ordinary_here; discriminate.
+    - unfold rlower_load,lower_load,slot_load,with_slot in LowerLoad. destruct (slot (rc_cx rc) (KLower (KTmp p)));
+        destruct LowerLoad as [<-|[]]; apply ordinary_here; discriminate.
+    - repeat destruct Test as [<-|Test]; try contradiction; apply ordinary_here; discriminate.
+    - unfold slot_store,with_slot in Store. rewrite Slot in Store. destruct Store as [<-|[]]. apply ordinary_here; discriminate.
+    - destruct Compare as [<-|[<-|[<-|[]]]]; apply ordinary_here; discriminate. }
   destruct lines; [contradiction|].
-  refine (placed_continuation FileCall.owned result a hs c ge (layout_of md) (cuts os md) after _ last l _ _ _ _ _
-    (rt_refl _ _ _) Here eq_refl ltac:(intros; apply Inside; lia)
-    (SelectNamedGetter.follows a c ge _ result post _ _ _ _ _ Here eq_refl Reach Outer)).
+  refine (placed_local route c ge (layout_of md) (cuts os md) after _ last l _ _ _ _ _
+    Stay (rt_refl _ _ _) Here eq_refl ltac:(intros; apply Inside; lia)
+    (SelectImportRun.follows_by md os a ge c (result:=result) route post _ _ _ _ _ Stay Here eq_refl Reach Outer)).
   intros dest l' t j _ [(-> & -> & At & B & R & Word) Follow] To.
   specialize (Follow j To).
   destruct (Z.eqb_spec tag sig) as [Same|Diff].
