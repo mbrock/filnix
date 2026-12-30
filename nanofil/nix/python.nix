@@ -32,6 +32,9 @@
 # each in the plain build, past 64 MB.
 { pkgs, filcc }:
 let
+  ccFor = (import ./program-check.nix { inherit pkgs; }).mkCcSelector {
+    inherit filcc;
+  };
   src = pkgs.fetchurl {
     url = "https://www.python.org/ftp/python/3.12.5/Python-3.12.5.tar.xz";
     hash = "sha256-+oouEsXmILCfU+ZbzYdVDS5aHi4Ev4upkdzFUROHY5c=";
@@ -117,12 +120,7 @@ let
         ];
       }
       ''
-        cc=${
-          import ./nanofil-cc.nix {
-            inherit pkgs filcc;
-            compiler = if pkgs.lib.hasPrefix "gallina" label then "gallina" else "prolog";
-          }
-        }
+        cc=${ccFor label}
         (cd $NIX_BUILD_TOP && tar -xf ${reference}/ref.tar)
         ${unpack "python"}
         echo "== python, nanofil ${opt}"

@@ -12,6 +12,9 @@
 { pkgs, filcc }:
 assert pkgs.sqlite.version == "3.54.0";
 let
+  ccFor = (import ./program-check.nix { inherit pkgs; }).mkCcSelector {
+    inherit filcc;
+  };
   flags = "-DSQLITE_THREADSAFE=0 -DSQLITE_OMIT_LOAD_EXTENSION -DSQLITE_ENABLE_FTS5 -DSQLITE_ENABLE_MATH_FUNCTIONS";
   workload = ../tests/sqlite/workload.sql;
   # The nixpkgs source is the canonical tree; generate the amalgamation
@@ -47,12 +50,7 @@ let
   configuration =
     name: opt:
     pkgs.runCommandCC "nanofil-sqlite-${name}" { } ''
-      cc=${
-        import ./nanofil-cc.nix {
-          inherit pkgs filcc;
-          compiler = if pkgs.lib.hasPrefix "gallina" name then "gallina" else "prolog";
-        }
-      }
+      cc=${ccFor name}
       cp ${amalgamation}/* .
       echo "== SQLite 3.54.0, nanofil ${opt}"
       export NANOFIL_OPT="${opt}" NANOFIL_LOG=$PWD/nanofil.log
@@ -81,7 +79,7 @@ let
     pkgs.lib.replaceStrings [ "-DSQLITE_ENABLE_STMT_SCANSTATUS" ] [ "" ]
       pkgs.sqlite.NIX_CFLAGS_COMPILE;
   port = pkgs.runCommandCC "nanofil-sqlite-port-flags" { } ''
-    cc=${import ./nanofil-cc.nix { inherit pkgs filcc; }}
+    cc=${ccFor "plain"}
     cp ${amalgamation}/* .
     $cc -c ${portFlags} -I. sqlite3.c -o sqlite3.o
     touch $out

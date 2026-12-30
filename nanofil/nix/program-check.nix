@@ -46,7 +46,13 @@ let
         // srcArg
       );
     in
-    label: if pkgs.lib.hasPrefix "gallina" label then gallina else prolog;
+    label:
+    if
+      label == "O" || label == "optimized" || pkgs.lib.hasPrefix "gallina" label
+    then
+      gallina
+    else
+      prolog;
 
   # Compare sorted object filenames (not just counts) so no object can silently
   # come from clang, and export `objects` as the count for downstream hooks.

@@ -56,6 +56,7 @@ let
     "actual ensure-aux exits"
     "difftest c/*.c"
     "reject"
+    "Gallina reject"
     "arith slice"
     "bounds edges split plain"
     "bounds edges split -O"
@@ -180,6 +181,9 @@ pkgs.runCommandCC
     # src/, so both paths are tested.
     bin/nanofil --save-state "$TMPDIR/nanofil.state"
     export NANOFIL_STATE=$TMPDIR/nanofil.state
+    export NANOFIL_GALLINA=${
+      (import ./frontend.nix { inherit pkgs; }).compiler
+    }/bin/nanofil-frontend
     # Generated inputs, described at the steps that use them.
     (cd src && ../bin/nanofil --script ../tests/gen.pl 1 200 </dev/null) > gen1.ir
     python3 -I tests/bigfn.py 1 300 > big1.c
@@ -195,6 +199,9 @@ pkgs.runCommandCC
       python3 -I tests/bigfn.py 2 100 > big2.c
     ''}
     steps() {
+    # Keep the host comparisons and Prolog-only optimization matrices on
+    # their own compiler. Exercise the wrapper default in the -O suite.
+    export NANOFIL_COMPILER=prolog
     step "check watchdog" bash -c 'python3 tests/watch_test.py && python3 tests/harness_test.py'
     step unit bash -c '(cd src && ../bin/nanofil --script ../tests/unit.pl </dev/null) | tee unit.log && grep -q "tests ok$" unit.log'
     step "Trealla backend parity" bash tests/backend-hosts.sh
@@ -225,6 +232,7 @@ pkgs.runCommandCC
     step "nfb round trip" tests/par.sh tests/nfb.sh tests/filc/*.ir tests/fixtures/*.ir tests/backend/*.ir tests/float/*.ir tests/c/*.c tests/c/prog/*.c
     step "-O nfb round trip" env NANOFIL_OPT=-O tests/par.sh tests/nfb.sh tests/filc/*.ir tests/fixtures/*.ir tests/backend/*.ir tests/float/*.ir tests/c/*.c tests/c/prog/*.c
     step reject tests/reject.sh
+    step "Gallina reject" env NANOFIL_COMPILER=gallina tests/reject.sh
     # const_eval, the IR and clang on generated integer expressions (docs/arith.md).
     step "arith slice" tests/arith.sh slice
     programs progtest
@@ -290,6 +298,7 @@ pkgs.runCommandCC
     # test is an interval lookup, not a walk per (check, source) pair
     # (docs/perf.md, item 18), 10 s where the walk took 189 s.
     step "-O ifchain 600 compile time" env COMPILE_TIMEOUT=60 tests/progtest.sh ifchain.c
+    unset NANOFIL_COMPILER
     step "-O difftest float SSE2" env CC=$CC tests/difftest.sh tests/float/*.ir
     step "-O difftest fixtures+gen1" env CC=$CC tests/par.sh tests/difftest.sh tests/fixtures/*.ir gen1.ir
     step "-O difftest backend" env CC=$CC tests/par.sh tests/difftest.sh tests/backend/*.ir
@@ -301,10 +310,11 @@ pkgs.runCommandCC
     step "-O actual ensure-aux exits" tests/filc/trace-pointer-effects.sh
     programs "-O progtest"
     programs "-O progtest gc-stress" env RUN_ENV="env FUGC_SCRIBBLE=1 FUGC_VERIFY=1"
+    step "-O run-c gc gc-stress" env RUN_ENV="FUGC_SCRIBBLE=1 FUGC_VERIFY=1" tests/filc/run-c.sh gc
+    export NANOFIL_COMPILER=prolog
     # The merged and or bounds checks (docs/bounds.md), opt-in.
     programs "-O merged bounds programs" env NANOFIL_BOUNDS=merged
     programs "-O or bounds programs" env NANOFIL_BOUNDS=or
-    step "-O run-c gc gc-stress" env RUN_ENV="FUGC_SCRIBBLE=1 FUGC_VERIFY=1" tests/filc/run-c.sh gc
     # Wide inlining (docs/perf.md items 4 and 20) is the -O default, so
     # the -O suites above inline; these keep -O --inline=none, the
     # uninlined path, and then small, item 4's leaves.

@@ -11,6 +11,13 @@ on:
       - "nanofil/src/**"
       - "nanofil/bin/**"
       - "nanofil/tests/**"
+      - "nanofil/rocq/frontend/**"
+      - "nanofil/rocq/opt/**"
+      - "nanofil/rocq/backend/**"
+      - "nanofil/rocq/theories/**"
+      - nanofil/nix/frontend.nix
+      - nanofil/nix/backend.nix
+      - nanofil/nix/rocq-packages.nix
       - nanofil/nix/check.nix
       - nanofil/nix/corpus.nix
       - nanofil/nix/trealla.nix

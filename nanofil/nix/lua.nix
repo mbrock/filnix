@@ -8,6 +8,9 @@
 { pkgs, filcc }:
 assert pkgs.lua5_4.version == "5.4.9";
 let
+  ccFor = (import ./program-check.nix { inherit pkgs; }).mkCcSelector {
+    inherit filcc;
+  };
   src = pkgs.lua5_4.src;
   officialTests = pkgs.fetchurl {
     url = "https://www.lua.org/tests/lua-5.4.9-tests.tar.gz";
@@ -45,12 +48,7 @@ in
 (import ./configurations.nix { inherit pkgs; } "nanofil-lua" configurations (
   label: opt:
   pkgs.runCommandCC "nanofil-lua-${label}" { inherit src; } ''
-    cc=${
-      import ./nanofil-cc.nix {
-        inherit pkgs filcc;
-        compiler = if pkgs.lib.hasPrefix "gallina" label then "gallina" else "prolog";
-      }
-    }
+    cc=${ccFor label}
     mkdir official $out
     tar -xf ${officialTests} -C official --strip-components=1
     echo "== Lua 5.4.9, nanofil ${opt}"

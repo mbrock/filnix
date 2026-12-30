@@ -18,13 +18,12 @@
 # 0.26 s. With terms = true (rocq-gate.nix) a compile instead writes the
 # checked module nanofil would emit (`checked-terms`) into
 # $NANOFIL_TERMS and takes the object from filcc, so the build still
-# links. With compiler = "gallina", every compile runs on the compiler
-# extracted from Rocq (frontend.nix's compiler; bin/nanofil says how
-# the options translate) instead of the Prolog compiler.
+# links. By default, -O uses the compiler extracted from Rocq. Set
+# compiler to "gallina" or "prolog" to pin either compiler for all inputs.
 {
   pkgs,
   filcc,
-  compiler ? "prolog",
+  compiler ? if terms then "prolog" else "auto",
   # Pre-built Gallina frontend derivation (frontend.nix's compiler); avoids
   # re-evaluating frontend.nix across program checks.
   gallinaCompiler ? null,
@@ -39,6 +38,12 @@
   },
   terms ? false,
 }:
+assert builtins.elem compiler [
+  "auto"
+  "gallina"
+  "prolog"
+];
+assert !terms || compiler == "prolog";
 let
   isGallina = compiler == "gallina";
   gallinaBin =
@@ -73,13 +78,20 @@ pkgs.writeShellScript "nanofil-cc" ''
   ${
     if isGallina then
       ''
-        export NANOFIL_COMPILER=gallina NANOFIL_GALLINA=${gallinaBin}/bin/nanofil-frontend FILCC=${filcc}/bin/clang
+        export NANOFIL_COMPILER=gallina
       ''
     else
       ''
         export NANOFIL_STATE=''${NANOFIL_STATE-${nanofil}/nanofil.state}
+        ${pkgs.lib.optionalString (
+          compiler == "prolog"
+        ) "export NANOFIL_COMPILER=prolog"}
       ''
-  }  out= src= compile= copies= inline= args=()
+  }
+  ${pkgs.lib.optionalString (compiler != "prolog") ''
+    export NANOFIL_GALLINA=${gallinaBin}/bin/nanofil-frontend FILCC=${filcc}/bin/clang
+  ''}
+  out= src= compile= copies= inline= args=()
   while [ $# -gt 0 ]; do
     case $1 in
       -c) compile=1 ;;

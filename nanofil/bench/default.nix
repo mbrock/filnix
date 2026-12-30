@@ -16,7 +16,8 @@
 }:
 let
   # The flake's copy of nanofil: tracked files only, not out/ or results.
-  cc = import "${flake}/nanofil/nix/nanofil-cc.nix" { inherit pkgs filcc; };
+  cc = import "${flake}/nanofil/nix/program-check.nix" { inherit pkgs; };
+  ccFor = cc.mkCcSelector { inherit filcc; };
   programs = import "${flake}/nanofil/bench/programs.nix" {
     inherit pkgs filcc;
   };
@@ -28,6 +29,7 @@ let
   modes = {
     off = "";
     O = "-O";
+    O-prolog = "-O";
     O-reuse = "-O --checks=reuse";
     O-refchecks = "-O --checks=reference";
     O-guard = "-O --checks=guard";
@@ -114,7 +116,7 @@ pkgs.linkFarm "nanofil-bench" (
       ]
       ++ pkgs.lib.mapAttrsToList (mode: opt: {
         name = "${name}/${mode}";
-        path = programs.build name mode cc opt "";
+        path = programs.build name mode (ccFor mode) opt "";
       }) chosen
     ) programs.progs
   )
