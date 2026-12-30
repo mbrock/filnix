@@ -1,0 +1,56 @@
+% The adapter narrows the named argument but copies its full word.
+% The unnamed pointer must keep its original capability through the copy.
+run(promote, [0]).
+run(promote, [1]).
+func(promote, export, l, [param(w, tmp(drop))], [
+    block(start, [], [
+        let(tmp(p), p, alloc(8), [const(8)]),
+        store(l, const(31), tmp(p))
+    ], branch(tmp(drop), release, invoke)),
+    block(release, [], [call(void, global(free), [arg(p, tmp(p))])], goto(invoke)),
+    block(invoke, [], [
+        let(tmp(f), p, copy, [global(read_copy)]),
+        call(result(tmp(v), l), global(pass), [arg(p, tmp(f)), arg(p, tmp(p))])
+    ], ret(tmp(v)))
+]).
+func(pass, export, l, [param(p, tmp(f)), param(p, tmp(p))], [
+    block(start, [], [
+        call(result(tmp(v), l), tmp(f), [arg(l, const(4294967303)), arg(p, tmp(p))])
+    ], ret(tmp(v)))
+]).
+func(read_copy, local, l, [param(w, tmp(n))], [
+    block(start, [], [
+        let(tmp(args), p, va_args, [const(8)]),
+        let(tmp(first), p, add, [tmp(args), const(-8)]),
+        let(tmp(raw), l, load(l), [tmp(first)]),
+        let(tmp(p), p, load(p), [tmp(args)]),
+        let(tmp(v), l, load(l), [tmp(p)]),
+        let(tmp(low), l, ext(uw), [tmp(n)]),
+        let(tmp(sum), l, add, [tmp(raw), tmp(low)]),
+        let(tmp(answer), l, add, [tmp(sum), tmp(v)])
+    ], ret(tmp(answer)))
+]).
+
+% A pointer passed as an integer must not lend its capability to the
+% integer in the next slot, even when both words have the same address.
+run(swapped, []).
+func(swapped, export, l, [], [
+    block(start, [], [
+        let(tmp(p), p, alloc(8), [const(8)]),
+        store(l, const(79), tmp(p)),
+        let(tmp(f), p, copy, [global(read_bits)]),
+        call(result(tmp(v), l), global(swap), [arg(p, tmp(f)), arg(p, tmp(p))])
+    ], ret(tmp(v)))
+]).
+func(swap, export, l, [param(p, tmp(f)), param(p, tmp(p))], [
+    block(start, [], [
+        let(tmp(bits), l, ptoi, [tmp(p)]),
+        call(result(tmp(v), l), tmp(f), [arg(p, tmp(p)), arg(l, tmp(bits))])
+    ], ret(tmp(v)))
+]).
+func(read_bits, local, l, [param(l, tmp(n)), param(p, tmp(p))], [
+    block(start, [], [
+        let(tmp(args), p, va_args, [const(16)]),
+        let(tmp(v), l, load(l), [tmp(p)])
+    ], ret(tmp(v)))
+]).
