@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64Fi
   SelectImportPacket SelectImport SelectCrossEntry SelectCrossProtect SelectCrossEdge SelectCrossLinks
   SelectNine SelectStubExample SelectLinkExample SelectCrossRun SelectCrossImage SelectCrossCut SelectCrossExample
   SelectCrossPair FunctionImage OverrideExample OverrideSites.
-From Backend Require SelectInv SelectStack SelectFree SelectCrossMap.
+From Backend Require SelectInv SelectStack SelectFree SelectCrossMap SelectLibrary.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -62,9 +62,14 @@ Qed.
 Lemma linked : image_links pair locate units relocate shared SelectCrossPair.lookup.
 Proof.
   intros i D origin A w (_ & Ready & _). destruct (stack_laws i D origin Ready) as [Space Overflow].
+  assert (Fast : linked_imports w (program A) (SelectCrossEdge.addr A) (SelectCrossEdge.env A) (SelectCrossEdge.table A)).
+  { unfold A. destruct (either_file i) as [->| ->]; [exact (rows D)|]. split; [intros; discriminate|].
+    intros n f b d args H. contradiction (closed_leaf _ H). }
   split.
-  - unfold A. destruct (either_file i) as [->| ->]; [exact (rows D)|]. split; [intros; discriminate|].
-    intros n f b d args H. contradiction (closed_leaf _ H).
+  - split; [now apply SelectLibrary.fast_table|].
+    intros site b xs m p u F thread D' (Row & No & _) _ _.
+    destruct (proj1 Fast _ _ Row) as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & tag & dest & Object & _).
+    congruence.
   - split.
     { intros Need. contradiction (no_free i Need). }
     split; [exact Space|]. split; [exact Overflow|]. split.
@@ -73,7 +78,9 @@ Proof.
       destruct Ask as (Row & _ & _ & _ & Args & _ & _ & _ & _ & _ & _ & Room & _ & Enter & (_ & _ & Base & _) & _).
       change (imports (site_name site) = Some b) in Row. unfold imports in Row.
       destruct (name_eqb (site_name site) inner) eqn:Name; [|discriminate]. injection Row as <-.
-      split; [split; [unfold SelectCrossPair.lookup; rewrite Name; reflexivity|now split]|].
+      split.
+      { split; [split; [unfold SelectCrossPair.lookup; rewrite Name; reflexivity|now split]|].
+        apply term_eqb_eq in Name. rewrite Name. reflexivity. }
       refine (arrive D origin xs m u (address_of caller (S p)) D' Ready _).
       eapply room; [exact Ready|exact Base|exact Enter|]. left.
       destruct (site_args site) as [|[cl val] [|arg rest]]; try discriminate. injection Args as Eq. subst cl.

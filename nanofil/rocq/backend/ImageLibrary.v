@@ -32,10 +32,11 @@ Variable locate : Z -> option (id * nat).
 Variable i : id.
 Let A := files i.
 
-(** The definition in the IR decides who can answer the call. The
+(** A definition or alias in the IR can lead to compiled code. The
     global symbol in the listing decides whether the caller enters
     its own [[thunk]]. We check both names independently. *)
 Definition absent n sig j :=
+  match find_alias n (program (files j)) with None => true | _ => false end &&
   negb (existsb (fun it => match it with IFunc f => term_eqb (fn_name f) n | _ => false end)
     (program (files j))) &&
   negb (existsb (fun l => match l with
@@ -71,7 +72,7 @@ Proof.
     apply negb_true_iff in H. apply Bool.not_true_iff_false in H. apply H.
     apply existsb_exists. eexists. split; [exact Public|apply String.eqb_refl].
   - intros j site Name (f & Member & Fn).
-    pose proof (every_at _ All j) as H. apply andb_true_iff in H as [H _].
+    pose proof (every_at _ All j) as H. apply andb_true_iff in H as [H _]. apply andb_true_iff in H as [_ H].
     apply negb_true_iff in H. apply Bool.not_true_iff_false in H. apply H.
     apply existsb_exists. eexists. split; [exact Member|]. cbn. now rewrite Fn,Name,term_eqb_refl.
 Qed.

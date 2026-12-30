@@ -47,7 +47,7 @@ Theorem direct : direct_admission files locate unit_of relocate base L i D c.
 Proof.
   intros (_ & Links & Start) site b xs m p u F thread D' name j q inner Unique Ask Over.
   destruct (Links D c Start) as (_ & _ & _ & _ & Route & _).
-  destruct (Route _ _ _ _ _ _ _ _ _ _ _ _ Ask Over) as (Target & Entry & Runtime & Sites).
+  destruct (Route _ _ _ _ _ _ _ _ _ _ _ _ Ask Over) as ([Target _] & Entry & Runtime & Sites).
   destruct Ask as (_ & _ & _ & _ & _ & _ & _ & _ & Zero & Cont & Wire & _ & Context & Enter & Source & Reg).
   split; [exact Target|]. split.
   - unfold inner, invoke. cbn [call_machine push_address]. unfold push_address.
@@ -99,10 +99,9 @@ Qed.
 Theorem direct_return : direct_acceptance files locate unit_of relocate base L i D c.
 Proof.
   intros Envs (_ & Links & Start) site b xs m p u F thread D' name j q Ask Over.
-  destruct (Links D c Start) as ([Imports _] & _ & Space & Overflow & Route & _).
-  destruct (Route _ _ _ _ _ _ _ _ _ _ _ _ Ask Over) as ([Link [Env _]] & _).
-  destruct Ask as (Table & _ & Name & Sig & _ & _ & _ & _ & _ & Cont & _ & _ & Context & Enter & Source & Reg).
-  destruct (Imports _ _ Table) as (_ & _ & _ & _ & _ & _ & Found & _). rewrite Env in Found.
+  destruct (Links D c Start) as (_ & _ & Space & Overflow & Route & _).
+  destruct (Route _ _ _ _ _ _ _ _ _ _ _ _ Ask Over) as ([[Link _] Found] & _).
+  destruct Ask as (_ & _ & Name & Sig & _ & _ & _ & _ & _ & Cont & _ & _ & Context & Enter & Source & Reg).
   exact (accept j site b xs m p u F thread D' Envs Space Overflow Link Name Found Sig Cont Context Enter Source Reg).
 Qed.
 

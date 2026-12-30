@@ -134,14 +134,14 @@ Proof.
   destruct (routes files locate i w name sig units Guard) as
     ((dst & Object & OutOfImage) & (g & Symbol & OutsideGetter) & NoOverride & Absent).
   pose proof (answers files locate i units relocate base L D c name Links Entry Absent) as Imports.
-  destruct (Links D c Entry) as [Rows [Free _]].
+  destruct (Links D c Entry) as [[Rows _] [Free _]].
   fold A in Rows,Free,Imports. rewrite Listing in Rows,Free,Imports.
   cbn [SelectCrossEdge.program SelectCrossEdge.rt SelectCrossEdge.addr SelectCrossEdge.env SelectCrossEdge.table] in Rows,Free,Imports.
   destruct Rows as [Lookup Call]. apply negb_true_iff in Kind.
   assert (External : SelectRuntime.outside_name md name).
   { split; [exists (fn x),b,res,args; auto|]. auto 6. }
-  destruct (Call name _ _ res args External Member InBlock InCall) as (binding & tag & addr & Row & Signature & Word & Ret & Params & _).
-  fold w in Word. rewrite Object in Word. injection Word as <- <-.
+  destruct (Call name _ _ res args External Member InBlock InCall) as (binding & tag & Row & Signature & Ret & Dispatch).
+  fold w in Dispatch. rewrite Object in Dispatch. destruct Dispatch as (_ & Params & _).
   assert (Route : SelectImportRun.dispatch md (only files i name) name args d res).
   { left. exists binding. unfold only. rewrite term_eqb_refl. auto. }
   assert (InRange : (entry < List.length (output_lines os))%nat).
@@ -167,8 +167,9 @@ Proof.
     Honest _ Imports Free LocalSetup LocalFast Inv Reach History _ Objects eq_refl Route Sig Object NoGetter Setup Fast Out End _ _ _
     Bound Address Plan Ctx Linked NZ Home eq_refl State' Saved (eq_trans SP Base) _ Aligned Room _ _ eq_refl Active _ Packet Heap' New Scan Lock Child Parents Connected All).
   - intros b' R. change (only files i name name = Some b') in R. unfold only in R. rewrite term_eqb_refl in R.
-    destruct (Lookup name b' R) as (Ext & Find & Global & _ & NotFree & Named & Found & Fixed & Reporter & CheckKey & tag & addr & Obj & Sym & Key).
-    fold w in Obj. rewrite Object in Obj. injection Obj as <- <-. repeat (first [assumption | split]).
+    destruct (Lookup name b' R) as (Ext & Find & Global & _ & NotFree & Named & Reporter & CheckKey & Dispatch).
+    fold w in Dispatch. rewrite Object in Dispatch. destruct Dispatch as (Found & Fixed & Sym & Key).
+    repeat (first [assumption | split]).
   - split; [reflexivity|]. split; [reflexivity|]. split; [exact Neg|intros; discriminate].
   - rewrite Len. split; [exact Moves|]. intros j J. apply Quiet. cbn [site_args] in J. unfold SelectImportPacket.import_pop in J.
     unfold SelectCall.continuation in Len. lia.

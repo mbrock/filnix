@@ -20,7 +20,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   SelectContext SelectFramedSafety SelectImport SelectCrossEntry SelectCrossProtect
   SelectCrossEdge SelectCrossLinks Amd64AuditRegisters Amd64AuditTransfer
   SelectFunctionGet.
-From Backend Require LinkedIR LinkedRows SelectFree SelectCrossMap SelectPacket SelectImportPacket Plan Abi EmitThunk LocatedAllocation.
+From Backend Require LinkedIR LinkedRows SelectFree SelectLibrary SelectCrossMap SelectPacket SelectImportPacket Plan Abi EmitThunk LocatedAllocation.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -331,16 +331,29 @@ Definition direct_route A B site b q := L (env A) (site_name site) = Some (env B
 (** The linker identifies the file and the line after the entry label.
     The caller sees an external symbol there. The processor sees code.
     The runtime still supplies the registered memory and stack laws.
-    A library can answer an indirect call only if no file defines it. *)
+    A library can answer an indirect call only if no file defines it.
+    For a generic call we also check that the [[getter]] lies outside
+    the image, since an alias can lead back to a compiled function.
+
+    A generic call into a compiled file has no account yet. An entry
+    that reaches one cannot satisfy [rows_on]. *)
 Definition links_at i := forall D origin,
   let A := files i in let w := rebind base D in entry w i origin ->
-  linked_imports w (program A) (addr A) (env A) (table A) /\
+  (SelectLibrary.linked_imports w (program A) (addr A) (env A) (table A) /\
+   forall site b xs m p u F thread D',
+     SelectLibrary.generic_ask w (program A) (addr A) (table A) origin site b xs m p u F thread D' ->
+     (forall x, symbol_address (rt A) (getter_symbol (name_text (site_name site))) = Some x -> locate x = None) ->
+     (forall j, ~ defines (files j) site) ->
+     locate (SelectLibrary.target u) = None /\ L (env A) (site_name site) = None /\
+     SelectLibrary.library_answer w (addr A) (env A) (LinkedIR.E_link L) site b xs m p u F D') /\
   SelectFree.free_links w (addr A) (program A) (env A) /\
   stack_space w origin /\ overflow_backed w origin /\
   (forall site b xs m p u F thread D' name j q,
     let B := files j in let c := invoke b xs m u (address_of (addr A) (S p)) in
     direct_ask w A origin site b xs m p u F thread D' name -> overrides i name j q ->
-    direct_route A B site b q /\ cross_file_entry w (program B) origin c /\
+    (direct_route A B site b q /\
+      find_fn (env B) (site_name site) = Some (Semantics.Defined (callee b))) /\
+    cross_file_entry w (program B) origin c /\
     honest (rebind w D') (rt B) /\ image_sites (rebind w D') j c) /\
   (forall j q n, getter_route i j q n -> getter_binding w i j n -> honest w (rt (files j))) /\
   forall site b xs m p u F thread D',
