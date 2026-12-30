@@ -31,8 +31,10 @@ Proof.
   let value := eval vm_compute in (function_interface (module_symbols program) spin) in
   lazymatch value with Some ?x => exact x end.
 Defined.
-(** The suspended caller starts at 131456, above the entry return
-    address at 131400. Its sole lower slot holds a null pointer. *)
+(** The collector must also check the caller's stack while the caller
+    waits. We put a null pointer in the one slot it needs to inspect.
+    The caller's frame starts at 131456, above the return address at
+    131400. *)
 Definition s := set_bytes (fun x => if x =? 136 then 2 else if x =? 144 then 128 else
   if x =? 145 then 1 else if x =? 146 then 2 else if x =? 131465 then 6 else bytes ArenaEntry.s x) ArenaEntry.s.
 Definition c := mkFunctionCall (symbol spec) spin [] ArenaEntry.m s.
@@ -177,9 +179,9 @@ Qed.
 
 (** ## The first slow call
 
-    The linker assigns distinct addresses above the arena and below
-    the stack. The runner takes one fixed choice for undefined flags and
-    stops before the helper, so the proof can inspect its arguments. *)
+    We place the code between the arena and the stack. We fix the
+    values of undefined flags and run the instructions up to the call
+    so we can check the arguments the helper receives. *)
 
 Definition index_of x := Z.to_nat ((x-4096)/256).
 Definition rt := arena_runtime (fun name => match label_pc code name with

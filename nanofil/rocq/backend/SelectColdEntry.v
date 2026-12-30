@@ -494,9 +494,9 @@ Qed.
 
 (** ## The first request
 
-    We assign the three data labels the addresses used by the cold
-    image. A concrete execution can then check the arguments that
-    the slow path passes to the runtime. *)
+    We give the three data labels their addresses in the initial
+    memory image. We can then run the getter with an empty cache and
+    check which arguments it passes to the runtime. *)
 
 Definition index_of x := if x =? data_base-16 then 4%nat else if x =? 16 then 11%nat
   else if x =? 96 then 14%nat else Z.to_nat ((x-4096)/256).

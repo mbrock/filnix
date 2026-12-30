@@ -87,9 +87,9 @@ Proof.
     + refine (proj1 (private_stable _ _ _ R z t _ New _)). intros q _. now rewrite B,M.
 Qed.
 
-(** The thunk saves its arguments before it calls the getter. On
-    return, the signature test branches past the fast call. Neither
-    operation advances the source program. *)
+(** The thunk saves its arguments and calls the getter. When the
+    signature check rules out the fast call, the machine skips it.
+    The source program still waits at the same call. *)
 Theorem named_prefix {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md os {rt}
     (a : addresses rt (output_lines os)) c ge (mode : routing a) rep l pc entry n g ws alloc zs fail sig generic dst :
   let lo := layout_of md in let code := output_lines os in let cut := cuts os md in let s := call_machine c in

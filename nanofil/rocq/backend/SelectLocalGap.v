@@ -1,7 +1,7 @@
-(** A named local needs a [[fresh]] base in the IR. The machine
-    initializes its [[frame]] directly, without asking the allocator.
-    This caller leaves no zero byte for the IR to allocate. The grant
-    clears the bytes it claims, so the IR can take the same step. *)
+(** This caller fills memory with nonzero bytes. The compiled function
+    can still initialize a local variable in its stack [[frame]]. The
+    interpreter requests [[fresh]] storage for the same variable. It
+    can proceed because the allocator clears the bytes it hands out. *)
 From Stdlib Require Import List String ZArith Bool Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Nanofil Require IRNotation.
@@ -151,9 +151,9 @@ Qed.
 Example dirty_room : room (64,80) dirty 16.
 Proof. repeat split; try (vm_compute; easy); intros; discriminate. Qed.
 
-(** The IR enters the first block and requests eight bytes for the
-    local variable. The grant clears the first byte and leaves the
-    byte immediately beyond the object alone. *)
+(** The interpreter asks for eight bytes. We check that the allocator
+    clears the first byte of the variable and preserves the byte just
+    past its end. *)
 Example proceeds : validated md /\ compiles_to_amd64 md listing /\
   forall ge, exists fr c k, call_frame f [] = Some fr /\
     Semantics.step ge (mkConfig fr [] dirty (-1)) = Semantics.Next c /\
