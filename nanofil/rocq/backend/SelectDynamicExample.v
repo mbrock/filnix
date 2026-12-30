@@ -37,6 +37,34 @@ Example matched_tag : validated Width.program /\ existsb (fam_dynamic Width.prog
   Width.accepts [Arg P (Const 0); Arg P (Const 1)] = false /\ Width.accepts [Arg P (Const 0)] = false.
 Proof. vm_compute. now repeat split. Qed.
 
+(** Lua calls its writer with four arguments. We must check every
+    local target, including the two-argument function that writes a
+    number. The proof does not predict which target the writer names. *)
+Module Writer.
+Definition caller := ir_fn{ "export" "send"(P %"fn", P %"out", P %"data", L %"n", P %"ctx") -> (RClass W) {
+  @"entry": %"q" : F = CheckFunction %"fn";
+    rawcall %"r" : W = %"q"(P %"out", P %"data", L %"n", P %"ctx") => ret %"r"
+} }.
+Definition number := ir_fn{ "local" "number"(P %"out", Double %"x") -> RVoid {
+  @"entry": => ret void
+} }.
+Definition single := ir_fn{ "local" "single"(P %"out", Single %"x") -> RVoid {
+  @"entry": => ret void
+} }.
+Definition swapped := ir_fn{ "local" "swapped"(Double %"x", P %"out") -> RVoid {
+  @"entry": => ret void
+} }.
+Definition status := ir_fn{ "local" "status"(P %"out", Double %"x") -> (RClass W) {
+  @"entry": => ret #1
+} }.
+Definition program g := [IFunc caller; IFunc g].
+Definition accepts g := existsb (fam_dynamic (program g)) (items (program g)).
+End Writer.
+
+Example writer_targets : validated (Writer.program Writer.number) /\ Writer.accepts Writer.number = true /\
+  Writer.accepts Writer.single = false /\ Writer.accepts Writer.swapped = false /\ Writer.accepts Writer.status = false.
+Proof. vm_compute. now repeat split. Qed.
+
 (** The safety theorem covers this caller without knowing which
     function the pointer names or whether the check will succeed. *)
 Example parameter_safe : validated Source.md /\ exists lines, compiles_to_amd64 Source.md lines /\

@@ -3776,7 +3776,7 @@ Proof.
   set (pop := stack_bytes (stack_words g)).
   assert (Common : exists ctx, allocated_context (Abi.module_symbols md) g pl = Some ctx /\ local_objects g = [] /\
     SelectFunctionGet.function_ok md n = true /\
-    forallb (fun p => match fst p with W | L | P => true | _ => false end) (fn_params g) = true /\
+    SelectDynamicForm.generic_inputs g = true /\
     (match fn_ret g with RVoid | RClass (W | L | P) => true | _ => false end) = true /\
     ((List.length (fn_params g) <= List.length args)%nat -> SelectDynamicForm.private_inputs md g pl ctx = true) /\
     (if tag =? sig then fn_name g = n /\ List.length (fn_params g) = List.length args /\
@@ -3811,7 +3811,7 @@ Proof.
       as (ys & Conv & Sent).
     assert (Same : pop = outgoing) by exact (proj1 (SelectIndirectWords.matching_layout _ _ _ _ _ _ _ _ _ _ Given Sent)).
     split.
-    - clear -Sent. generalize dependent (fn_params g). intros ps D. induction D; cbn; auto.
+    - apply orb_true_iff. left. clear -Sent. generalize dependent (fn_params g). intros ps D. induction D; cbn; auto.
     - split.
       + destruct Ret as [->|[-> _]]; [destruct d as [[z|]|z]; cbn [SelectResult.result_type SelectCall.destination_type]; try destruct (temp_is_w rc z)|]; reflexivity.
       + assert (More : SelectDynamicForm.private_inputs md g pl ctx = true /\
@@ -3945,7 +3945,11 @@ Proof.
   pose proof (SelectGenericStack.preload_fields md g pre') as (B0 & M0 & Other).
   assert (SP : stack (SelectGenericStack.preload md g pre') = stack pre') by (apply Other; discriminate).
   rewrite SP in PushLow. exists i,g,pl,ctx. split; [exact Public|]. split; [discriminate|]. split; [exact Fixed|].
-  split; [exact Simple|]. split; [exact Private|]. split; [exact Positive|]. split; [exact Types|]. split.
+  split; [exact Simple|]. split; [exact Private|]. split; [exact Positive|]. split.
+  { destruct Types as [Types|Shape]; [exact Types|].
+    unfold stack_words in Positive. destruct (fn_params g) as [|[k p1] [|[j1 p2] [|param more]]]; try discriminate.
+    injection Shape as -> ->. now apply (Z.lt_irrefl 0) in Positive. }
+  split.
   - intros off' Offset. assert (Equal : stack (push_address pre' addr') = stack t).
     { unfold t. rewrite !SelectStack.pushed_stack; lia. }
     assert (Map : backed c (push_address pre' addr')).

@@ -1,0 +1,18 @@
+% The writer call in Lua's dumpBlock has four arguments. Exercise the
+% case where its function pointer names a two-argument void function.
+data(output, local, 8, [zero(8)]).
+func(record, local, void, [param(p,tmp(out)), param(d,tmp(x))], [
+    block(s, [], [store(d,tmp(x),tmp(out))], ret)
+]).
+func(write, local, w, [param(p,tmp(fn)), param(p,tmp(out)), param(p,tmp(data))], [
+    block(s, [], [call(result(tmp(status),w),tmp(fn),
+        [arg(p,tmp(out)),arg(p,tmp(data)),arg(l,const(8)),arg(p,const(0))])], ret(tmp(status)))
+]).
+func(observe, export, l, [], [
+    block(s, [], [let(tmp(fn),p,copy,[global(record)]),
+        let(tmp(out),p,copy,[global(output)]),
+        let(tmp(data),p,copy,[const(4294967303)]),
+        call(result(tmp(status),w),global(write),[arg(p,tmp(fn)),arg(p,tmp(out)),arg(p,tmp(data))]),
+        let(tmp(bits),l,load(l),[tmp(out)])], ret(tmp(bits)))
+]).
+run(observe, []).

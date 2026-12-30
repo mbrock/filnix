@@ -67,14 +67,14 @@ Theorem adapter_prefix {result : FileCall.exit_contract} w md u pc name dst f ar
   let pop := stack_bytes (SelectHomes.stack_words f) in
   let loads := reserve_stack pop ++ adapter_stack ts ls name ++ adapter_registers ts ls name in
   let short := (name ++ ".short")%string in
-  R 0 CNone -> Forall (fun p => In (fst p) [W;L;P]) ps ->
+  R 0 CNone -> (Forall (fun p => In (fst p) [W;L;P]) ps \/ map fst ps = [P;Double]) ->
   (List.length ps <= List.length args <= 32)%nat -> SelectRuntime.ready w md c ->
   inline_space c -> backed c u -> SelectGenericSend.packet_at c R u 0 args xs ->
   tls u = tls s -> get_reg S64 RDX u = 8 * Z.of_nat (List.length args) ->
   0 <= pop -> pop + 8 <= stack u <= stack s -> limit s - stack_slack <= stack u - pop - 8 ->
   accessible S64 (stack u - 8) u = true -> label_pc code short = Some dst ->
-  (forall h ys zs t, convert ps args xs = Some ys -> delivered R ps ys zs ->
-    Forall2 (fetch s u) ws zs -> installed (ready_bank u need h) t pop zs ->
+  (forall h ys zs t, convert ps args xs = Some ys -> List.length ys = List.length ps ->
+    receipt c R u ps ys zs t -> installed (ready_bank u need h) t pop zs ->
     fragment result a c ge lo post tail (pc + 4 + List.length loads)%nat l (place bank zs t)) ->
   fragment result a c ge lo post
     (start short need ++ ins "mov" "q" [reg "rdi";reg "rbx"] :: loads ++ tail) pc l u.
@@ -95,11 +95,21 @@ Proof.
   assert (SP : stack t = stack u-8).
   { change (wrap S64 (wrap S64 (stack u - 8)) = stack u - 8).
     rewrite wrap_wrap. apply wrap_small. pose proof (get_reg_range S64 RSP u). unfold stack in *. lia. }
-  destruct (read_packet a c lo l Space w md u t R f args xs name Zero Types Len Ready
-    ltac:(fold s pop; lia) ltac:(fold s pop; lia) Sent Back BX Same) as (ys & zs & Eq & Given & Fetch & Run).
   eapply prefix_trace with (lines:=[ins "mov" "q" [reg "rdi";reg "rbx"]]) (tail:=loads ++ tail)
     (mid:=eq t); [eapply trace_move; [exact Move|reflexivity]|]. intros v <-.
-  eapply prefix_trace; [exact Run|]. intros v (b & Init & ->). cbn [List.length].
-  replace (S (S (S pc)) + 1)%nat with (pc+4)%nat by lia. exact (Next h ys zs b Eq Given Fetch Init).
+  cbn [List.length]. replace (S (S (S pc)) + 1)%nat with (pc+4)%nat by lia.
+  destruct Types as [Types|Shape].
+  - destruct (read_packet a c lo l Space w md u t R f args xs name Zero Types Len Ready
+      ltac:(fold s pop; lia) ltac:(fold s pop; lia) Sent Back BX Same) as (ys & zs & Eq & Given & Fetch & Run).
+    eapply prefix_trace; [exact Run|]. intros v (b & Init & ->).
+    exact (Next h ys zs b Eq (proj1 (locations _ _ _ _ Given)) (or_introl (conj Given Fetch)) Init).
+  - destruct (read_mixed a c lo l Space u t R ps args xs name Zero Shape (proj1 Len) Sent Back BX Same) as (ys & Eq & Run).
+    assert (Drop : pop = 0).
+    { unfold pop,SelectHomes.stack_words,Abi.fast_params. unfold ps in Shape.
+      destruct (fn_params f) as [|[k p] [|[j d] [|q rest]]]; try discriminate. injection Shape as -> ->. reflexivity. }
+    unfold loads in *. rewrite Drop in *. cbn [reserve_stack app].
+    eapply prefix_trace; [exact Run|]. intros v [Mixed Init].
+    refine (Next h ys [] v Eq _ (or_intror (conj eq_refl Mixed)) Init).
+    destruct Mixed as (p & d & z & lw & cap & bits & -> & -> & _). reflexivity.
 Qed.
 End Adapter.

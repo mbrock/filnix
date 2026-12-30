@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Semantics Steps Dominance.
 From Backend Require Import Asm Plan Layout Regs Amd64ProcedureLoop Amd64Labels Amd64StaticUsesLines
   Amd64Survives Amd64AuditCompiler Amd64Compiled SelectLayout SelectDriver SelectWindows SelectRep
   SelectCallee SelectPacket SelectHomes SelectFunctionGet SelectPollStep.
-From Backend Require SelectMixedWire.
+From Backend Require SelectMixedWire SelectDynamicForm SelectInvoke.
 Import ListNotations.
 Local Open Scope nat_scope.
 
@@ -16,9 +16,10 @@ Lemma body_target os md n g tag need ws res pl rc :
   find_direct n md = Some (Defined g) -> function_ok md n = true ->
   Abi.public_object g = Some (FastAndGeneric tag need ws res) ->
   Abi.lower_function (Abi.module_symbols md) g = Some pl -> allocated_context (Abi.module_symbols md) g pl = Some rc ->
-  forallb (fun p => match fst p with W | L | P => true | _ => false end) (fn_params g) = true ->
+  SelectDynamicForm.generic_inputs g = true ->
   (match fn_ret g with RVoid | RClass (W | L | P) => true | _ => false end) = true ->
-  Forall (fun p => In (fst p) [W;L;P]) (fn_params g) /\ In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] /\
+  (Forall (fun p => In (fst p) [W;L;P]) (fn_params g) \/ map fst (fn_params g) = [P;Double]) /\
+  In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] /\
   ((stack_words g <= 0)%Z -> forall i, ~ In (LocStack i) (inputs g)) /\
   exists i, let y := Item i g pl rc Entry in
     In y (items md) /\ listing os i g pl rc /\ label_pc (output_lines os) (impl_symbol tag (name_text n)) = Some (start os y) /\
@@ -27,9 +28,11 @@ Proof.
   intros Built Unique Find Ok Object Lower Alloc Types Ret.
   unfold function_ok in Ok. rewrite Find in Ok. destruct (Abi.getter_target _ _); try discriminate.
   rewrite andb_true_iff,name_eqb_true,negb_true_iff in Ok. destruct Ok as [Name Simple].
-  assert (Kinds : Forall (fun p => In (fst p) [W;L;P]) (fn_params g)).
-  { rewrite forallb_forall in Types. apply Forall_forall. intros p At. specialize (Types p At). destruct (fst p); cbn; intuition discriminate. }
-  split; [exact Kinds|]. split; [destruct (fn_ret g) as [[]| |ks|]; cbn; intuition discriminate|]. split.
+  split.
+  { apply orb_true_iff in Types as [Types|Both].
+    - left. rewrite forallb_forall in Types. apply Forall_forall. intros p At. specialize (Types p At). destruct (fst p); cbn; intuition discriminate.
+    - right. apply andb_true_iff in Both as [Eq _]. now apply SelectInvoke.same_classes_eq. }
+  split; [destruct (fn_ret g) as [[]| |ks|]; cbn; intuition discriminate|]. split.
   { intros Fits i At. destruct (SelectMixedWire.wire_layout (Abi.fast_params (fn_params g))) as (_ & _ & _ & _ & Slots).
     specialize (Slots i At). change (0 <= i /\ 8*i+8 <= stack_bytes (stack_words g))%Z in Slots.
     unfold stack_bytes,sixteen in Slots.

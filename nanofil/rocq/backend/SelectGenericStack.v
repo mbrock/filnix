@@ -2,7 +2,7 @@
     both return addresses and the saved value of RBX fit below the
     lowest slot the caller uses. *)
 
-From Stdlib Require Import List ZArith Lia Bool.
+From Stdlib Require Import String List ZArith Lia Bool.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Flow Amd64ProcedureLoop Amd64AllocatedHome Amd64File Gimso SelectRep SelectStack
@@ -140,6 +140,31 @@ Proof.
       rewrite wrap_wrap,wrap_small by apply read_at_range. exact (proj1 Copy).
     + change (wrap S64 (wrap S64 (read_at S64 (bytes t) (stack t+8))) = y).
       rewrite wrap_wrap,wrap_small by apply read_at_range. exact (proj1 (proj2 Copy)).
+Qed.
+
+Lemma paired_packet md g c v R ys zs u addr :
+  let t := preload md g (place bank zs u) in let entry := push_address t addr in
+  receipt c R v (fn_params g) ys zs u -> stack_values u (stack u) (skipn 4 zs) -> 8 <= stack t ->
+  (forall n k, In (k,n) (fn_params g) -> In (P,n) (fn_params g) -> k = P) ->
+  forall world, initial world = entry -> paired_at world R (fn_params g) [] (direct_args md g) (bindings g ys).
+Proof.
+  intros t entry [[Given Fetch]|[-> (p & d & z & lw & cap & bits & Shape & -> & Data & Low & Root & Lane)]]
+    Values Bound Unique world Init.
+  - destruct (stack_packet md g (call_machine c) v zs u addr Fetch Values Bound) as [Overflow Lanes].
+    eapply SelectGenericWords.received; [exact Given|exact Fetch|now rewrite Init|exact Unique|].
+    intros r At. rewrite Init. apply Lanes. rewrite <- (firstn_skipn (length zs) bank). apply in_or_app. now left.
+  - assert (E : initial world = push_address u addr).
+    { rewrite Init. unfold entry,t,preload,stack_words. rewrite Shape. reflexivity. }
+    unfold direct_args,inputs,bindings. rewrite Shape in Unique |- *.
+    destruct (direct_mode md g).
+    all: change (paired_at world R [(P,p);(Double,d)] []
+      (Term.put d (Integer Double (LocXmm (xmm_reg 0))) (Term.put p (Pointer (LocReg "d"%string) (LocReg "c"%string)) []))
+      (Term.put d (WInt bits) (Term.put p (WPtr (mkPtr z cap)) []))).
+    all: eapply paired_next with (k:=Double); [eapply paired_next with (k:=P); [now intros n|]|].
+    all: try (split; [now left|]; split; [unfold incoming,root_word; rewrite E; exact (f_equal (@Some Z) Data)|
+      exists lw; split; [unfold incoming,root_word; rewrite E; exact (f_equal (@Some Z) Low)|exact Root]]).
+    all: split; [intro Bad; discriminate (Unique d Double (or_intror (or_introl eq_refl)) Bad)|].
+    all: unfold describes,incoming_float; rewrite E; exact (f_equal (@Some Z) Lane).
 Qed.
 
 Lemma shim_setup rt md g u addr target ys m :

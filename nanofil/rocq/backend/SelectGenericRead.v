@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout EmitObject Regs Amd64Word Amd64Memor
   Amd64AllocatedHome Amd64StaticUsesLines Amd64File Located Gimso SelectRep SelectFile
   SelectFragment SelectMoves SelectPacket SelectSpill SelectInline SelectGenericWords
   SelectOutgoing SelectWire SelectReservation.
-From Backend Require SelectTrace SelectRuntime SelectSnapshotLayout SelectHomes SelectStubReload.
+From Backend Require SelectTrace SelectRuntime SelectSnapshotLayout SelectHomes SelectStubReload SelectMixedBank Amd64Xmm.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -116,7 +116,7 @@ Qed.
 Definition installed u t pop zs :=
   8 * Z.of_nat (List.length (skipn 4 zs)) <= pop <= 480 /\ pop mod 16 = 0 /\
   stack t = stack u - pop /\ mapped t = mapped u /\
-  (forall r, r <> RAX -> r <> RSP -> get_reg S64 r t = get_reg S64 r u) /\
+  (forall r, r <> RAX -> r <> RSP -> r <> RDX -> r <> RCX -> get_reg S64 r t = get_reg S64 r u) /\
   (forall x, x < stack t \/ stack u <= x -> bytes t x = bytes u x) /\
   stack_values t (stack t) (skipn 4 zs).
 
@@ -167,7 +167,7 @@ Proof.
   assert (Pos : stack t = stack b) by (apply Keep; discriminate).
   assert (Init : installed u t pop zs).
   { split; [exact Room|]. split; [exact Aligned|]. split; [lia|]. split; [congruence|]. split.
-    - intros r A P. rewrite Keep,Reg; cbn; intuition congruence.
+    - intros r A P D C. rewrite Keep,Reg; cbn; intuition congruence.
     - split; [intros x X; rewrite Out by lia; now rewrite Bytes|now rewrite Pos]. }
   assert (Fresh : forall x, cc s x -> bytes t x = bytes v x).
   { intros x X. pose proof (proj2 (proj2 Space x X)) as A. fold s in A. rewrite Out by lia. rewrite Bytes. now apply Same. }
@@ -177,5 +177,60 @@ Proof.
     by (destruct (List.length zs) as [|[|[|[|[|j]]]]]; reflexivity).
   rewrite <- (app_nil_r (adapter_registers _ _ _)). eapply trace_app; [exact Run|]. intros out <-.
   exists t. split; [exact Init|]. destruct zs as [|x [|y [|z [|q tail]]]]; reflexivity.
+Qed.
+(** A pointer followed by a double occupies three registers. The
+    adapter takes the bits of the double from the second payload
+    even when the caller put a pointer in that cell. *)
+Definition mixed R (ps : list (class * name)) ys (t : machine) := exists p d z lw cap bits,
+  ps = [(P,p);(Double,d)] /\ ys = [WPtr (mkPtr z cap);WInt bits] /\
+  get_reg S64 RDX t = z /\ get_reg S64 RCX t = lw /\ R lw cap /\ wrap S64 (xmm_bits t XMM0) = bits.
+
+Definition receipt R v ps ys zs t :=
+  (delivered R ps ys zs /\ Forall2 (fetch s v) (params 0 ps) zs) \/
+  (zs = [] /\ mixed R ps ys t).
+
+Lemma read_mixed v u (R : Z -> cap -> Prop) ps args xs g :
+  let ws := Abi.generic_params (map (@fst class name) ps) in
+  let ts := map (adapter_word false) ws in let ls := fst (fst (typed_locations ws Plan.Registers)) in
+  R 0 CNone -> map fst ps = [P;Double] -> (List.length ps <= List.length args)%nat ->
+  SelectGenericSend.packet_at c R v 0 args xs -> backed c u -> get_reg S64 RBX u = tls s ->
+  (forall x, cc s x -> bytes u x = bytes v x) ->
+  exists ys, convert ps args xs = Some ys /\
+    trace a c lo l (adapter_stack ts ls g ++ adapter_registers ts ls g) u
+      (fun t => mixed R ps ys t /\ installed u t 0 []).
+Proof.
+  intros ws ts ls Zero Shape Len Sent Back Base Same.
+  destruct ps as [|[k p] [|[j d] [|q ps]]]; try discriminate. injection Shape as -> ->.
+  destruct args as [|[i src] [|[m arg] args]]; try (cbn in Len; lia).
+  destruct xs as [|x [|y xs]]; [contradiction|now destruct Sent|].
+  destruct Sent as [(z & lw & [Data Low] & Desc) [(bits & aux & [Bits _] & Second) _]].
+  assert (Pointer : exists cap, generic_word i P x = Some (WPtr (mkPtr z cap)) /\ R lw cap).
+  { destruct i,x; cbn [SelectGenericSend.describes] in Desc; try contradiction.
+    1,2: destruct Desc as [-> [-> _]]; now exists CNone.
+    destruct p0 as [val cap]. destruct Desc as [-> Root]. now exists cap. }
+  destruct Pointer as (cap & First & Root).
+  assert (Number : generic_word m Double y = Some (WInt (wrap S64 bits))).
+  { destruct m,y; cbn [SelectGenericSend.describes] in Second; try contradiction;
+      destruct Second as [-> _]; reflexivity. }
+  exists [WPtr (mkPtr z cap);WInt (wrap S64 bits)]. split.
+  - unfold convert. cbn [List.length firstn map combine map2_option fst snd arg_class].
+    rewrite First,Number. now destruct args,xs.
+  - set (b := set_reg S64 RDX z u). set (e := set_reg S64 RCX lw b). set (f := set_reg S64 RAX bits e).
+    assert (Fit : wrap S64 bits = bits) by (rewrite <- Bits; apply wrap_small,read_at_range).
+    change (adapter_stack ts ls g ++ adapter_registers ts ls g) with
+      ([ins "mov" "q" [mem (offset false 0) "rbx";reg "rdx"]] ++
+       [ins "mov" "q" [mem (offset true 0) "rbx";reg "rcx"]] ++
+       [ins "mov" "q" [mem (offset false 1) "rbx";reg "rax"]] ++ to_xmm Double "a" (xmm_reg 0)).
+    eapply trace_app with (mid:=eq b); [eapply trace_move; [exact (fetch_lane v u 0 false z ("d",RDX) ltac:(cbn; auto) Back Base Same ltac:(lia) Data)|reflexivity]|]. intros b' <-.
+    eapply trace_app with (mid:=eq e); [eapply trace_move; [exact (fetch_lane v b 0 true lw ("c",RCX) ltac:(cbn; auto) Back Base Same ltac:(lia) Low)|reflexivity]|]. intros e' <-.
+    eapply trace_app with (mid:=eq f); [eapply trace_move; [exact (fetch_lane v e 1 false bits ("a",RAX) (or_introl eq_refl) Back Base Same ltac:(lia) Bits)|reflexivity]|]. intros f' <-.
+    eapply trace_move; [exact (SelectMixedBank.to_lane a c lo l f Double 0 XMM0 bits eq_refl ltac:(lia) eq_refl Fit ltac:(unfold f; rewrite get_set_reg_same by easy; exact Fit))|].
+    split.
+    + exists p,d,z,lw,cap,(wrap S64 bits). split; [reflexivity|]. split; [reflexivity|].
+      split; [change (wrap S64 (wrap S64 z) = z); rewrite wrap_wrap,<- Data; apply wrap_small,read_at_range|].
+      split; [change (wrap S64 (wrap S64 lw) = lw); rewrite wrap_wrap,<- Low; apply wrap_small,read_at_range|].
+      split; [exact Root|]. change (wrap S64 (wrap S64 bits) = wrap S64 bits). apply wrap_wrap.
+    + split; [cbn; lia|]. split; [reflexivity|]. split; [now rewrite Z.sub_0_r|]. split; [reflexivity|].
+      split; [intros r A S D C; destruct r; congruence || reflexivity|now split].
 Qed.
 End Read.

@@ -37,9 +37,9 @@ Theorem arrive w md os {rt} (a : addresses rt (output_lines os)) ge c s u f st b
   find_fn ge n = Some (Semantics.Defined g) -> fn_blocks g = first::bs -> variadic_func g = false ->
   (List.length (fn_params g) <= List.length args)%nat -> In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] ->
   convert (fn_params g) args xs = Some ys ->
-  delivered (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro ->
-    SelectRuntime.home_lower w K m ro u lw cap) (fn_params g) ys zs ->
-  Forall2 (fetch outer adapter) (params 0 (fn_params g)) zs -> (List.length args <= 32)%nat ->
+  List.length ys = List.length (fn_params g) ->
+  SelectGenericRead.receipt c (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro ->
+    SelectRuntime.home_lower w K m ro u lw cap) adapter (fn_params g) ys zs installed -> (List.length args <= 32)%nat ->
   SelectGenericRead.installed (ready_bank c adapter need h) installed pop zs ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> pop + depth r + 32 <= limit outer) ->
   (forall e, packet_at g ys (SelectWire.direct_args md g) e -> loaded (lo_place lo g) (bindings g ys) (init e)) ->
@@ -55,7 +55,7 @@ Theorem arrive w md os {rt} (a : addresses rt (output_lines os)) ge c s u f st b
 Proof.
   intros sy lo outer pm r call l lf pd callers adapter pop t entry next code tail body Valid Honest Plain Reads Env Ready Path
     Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Home Prep Q Checked Sent Find Blocks Fixed Enough Ret Conv
-    Given Fetch Len Stores Reserve Load Return Reg Bound Here Inside Last There Free Exit.
+    Size Receipt Len Stores Reserve Load Return Reg Bound Here Inside Last There Free Exit.
   pose proof State as [(p & z & P0 & R & Body) Area _ [ls [Chain Count]] _ Cont Align Limit _].
   change (Abi.lower_function sy f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
   change (allocated_context sy f pl = Some z) in R. rewrite Ctx in R. injection R as <-.
@@ -91,7 +91,10 @@ Proof.
   { unfold adapter_window. unfold tail,return_lines in There,Free,Exit.
     destruct (Abi.generic_result (SelectResult.result_binding rc d)) as [amount out].
     fold pop. split; [lia|].
-    split; [clear -Given; induction Given; constructor; cbn; auto|].
+    split.
+    { destruct Receipt as [[Given _]|[_ (ptr & dbl & val & lw & cap & bits & Shape & _)]].
+      - left. clear -Given. induction Given; constructor; cbn; auto.
+      - right. now rewrite Shape. }
     exists res,(name ++ ".done")%string,(local_label (rc_cx rc) block (decimal idx) "retok"),
       (special_label (rc_cx rc) "exc"),(local_label (rc_cx rc) block (decimal idx) "done"),last.
     split; [exact Return|]. split; [exact Reg|]. split; [exact Ret|]. split; [exact Bound|].
@@ -113,14 +116,14 @@ Proof.
     - now exists (P,x). }
   assert (Mod : stack entry mod 16 = 8).
   { replace (stack entry) with (stack u - pop - 24) by lia. rewrite Zminus_mod,(Zminus_mod (stack u) pop 16),Aligned,Multiple. reflexivity. }
-  destruct (stack_packet md g outer adapter zs installed (address_of a resume) Fetch Values ltac:(fold t; lia)) as [Overflow Lanes].
+  pose proof (paired_packet md g c adapter _ ys zs installed (address_of a resume) Receipt Values ltac:(fold t; lia) Unique) as Pair.
   destruct (enter_body w md os a ge c s u f st b [] rest j cs m fuel pl rc d q args g first bs (init entry) target resume
-    ls entry ys zs adapter installed Valid Plain Reads Env Honest Ready Path Back Roots State Neg
-    eq_refl Member Suffix Plan Ctx Framed NZ Objects Home Given Fetch Overflow Blocks Fixed Unique
+    ls entry ys Valid Plain Reads Env Honest Ready Path Back Roots State Neg
+    eq_refl Member Suffix Plan Ctx Framed NZ Objects Home Size Pair Blocks Fixed
     ltac:(intros p z P0 Z; specialize (Reserve p z P0 Z); lia) (Load entry) Chain Count Link Child Window Apart
-    ltac:(fold outer; lia) ltac:(fold outer; unfold stack_slack; lia) Mod Map Private Above Lanes)
+    ltac:(fold outer; lia) ltac:(fold outer; unfold stack_slack; lia) Mod Map Private Above)
     as (Back' & NextRoots & Incoming & Packet).
   split; [|split; [exact Back'|]; split; [exact NextRoots|]; split; [exact Incoming|]; split; [exact Packet|unfold stack_slack; lia]].
   eapply suspend; [exact Q|exact Checked|exact Sent|exact Find|exact Enough|exact Ret|exact Conv| |exact Blocks|exact Fixed|exact (Load entry Packet)].
-  clear -Given. induction Given; cbn; congruence.
+  exact Size.
 Qed.

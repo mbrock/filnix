@@ -69,7 +69,7 @@ Theorem jump {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w m
   SelectImport.dynamic_links w md a ge -> SelectImport.needs_dynamic md = true ->
   SelectRuntime.fast_object w n = Some (tag,entry) -> SelectFunctionGet.function_ok md n = true ->
   find_direct n md = Some (Semantics.Defined f) -> Abi.public_object f = Some (FastAndGeneric tag need ws res) ->
-  R 0 CNone -> Forall (fun p => In (fst p) [W;L;P]) ps -> In (fn_ret f) [RVoid;RClass W;RClass L;RClass P] ->
+  R 0 CNone -> (Forall (fun p => In (fst p) [W;L;P]) ps \/ map fst ps = [P;Double]) -> In (fn_ret f) [RVoid;RClass W;RClass L;RClass P] ->
   (List.length args <= 32)%nat ->
   (((List.length args < List.length ps)%nat /\ 8 * Z.of_nat (List.length ps) < 2147483648) \/
     ((List.length ps <= 32)%nat /\ 0 <= pop /\ pop + 24 <= stack v /\ limit s - stack_slack <= stack v - pop - 24)) ->
@@ -81,7 +81,7 @@ Theorem jump {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w m
   ((List.length args < List.length ps)%nat -> lfinal ge lo l (Semantics.Trap ArgumentSize)) ->
   (forall resume h ys zs t, (List.length ps <= List.length args)%nat -> variadic_func f = false ->
     Abi.adapter_return (fn_ret f) = Some res -> ar_return res = Plan.Registers ->
-    convert ps args xs = Some ys -> delivered R ps ys zs -> Forall2 (fetch s u) (params 0 ps) zs ->
+    convert ps args xs = Some ys -> List.length ys = List.length ps -> SelectGenericRead.receipt c R u ps ys zs t ->
     SelectGenericRead.installed (ready_bank c u need h) t pop zs -> (resume < List.length code)%nat -> placed_at code resume tail ->
     (forall j, (resume <= j < resume + List.length tail)%nat -> cut j = false) ->
     exists next, lreachable ge lo l next /\ after c next target

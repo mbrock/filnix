@@ -26,6 +26,13 @@ Definition private_inputs md g pl rc :=
     | None => false end
   else true.
 
+(** The integer adapter fills the general registers and stack slots.
+    We also cover an adapter that takes a pointer in RDX and RCX
+    and a double in XMM0. *)
+Definition generic_inputs g :=
+  forallb (fun p => match fst p with W | L | P => true | _ => false end) (fn_params g) ||
+  (same_classes (map fst (fn_params g)) [P;Double] && same_return (fn_ret g) RVoid).
+
 (** If the caller supplies too few arguments, the adapter reports the
     error before it reserves any stack slots. The byte count must still
     fit the signed 32-bit immediate of the comparison. The signature
@@ -43,7 +50,7 @@ Definition local_path md sig args result item := match item with
          | None => false end)
       else match allocated_context sy g pl,local_objects g with
       | Some rc,[] => SelectFunctionGet.function_ok md n &&
-        forallb (fun p => match fst p with W | L | P => true | _ => false end) (fn_params g) &&
+        generic_inputs g &&
         match fn_ret g with RVoid | RClass (W | L | P) => true | _ => false end &&
         ((Nat.ltb (List.length args) (List.length (fn_params g)) &&
           (8 * Z.of_nat (List.length (fn_params g)) <? 2147483648)) ||
@@ -109,7 +116,7 @@ Lemma local_spec md sig args result n g :
         private_inputs md g pl rc = true)
     else exists rc, allocated_context (Abi.module_symbols md) g pl = Some rc /\ local_objects g = [] /\
       SelectFunctionGet.function_ok md n = true /\
-      forallb (fun p => match fst p with W | L | P => true | _ => false end) (fn_params g) = true /\
+      generic_inputs g = true /\
       (match fn_ret g with RVoid | RClass (W | L | P) => true | _ => false end) = true /\
       (((List.length args < List.length (fn_params g))%nat /\ 8 * Z.of_nat (List.length (fn_params g)) < 2147483648) \/
        ((List.length (fn_params g) <= 32)%nat /\

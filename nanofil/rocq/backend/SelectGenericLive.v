@@ -19,7 +19,7 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
 Let sy := Abi.module_symbols md.
 Let lo := layout_of md.
 
-Theorem enter_body c s u f st b lead rest j cs m fuel pl rc d q args g first bs init target resume ls entry ys zs v t :
+Theorem enter_body c s u f st b lead rest j cs m fuel pl rc d q args g first bs init target resume ls entry ys :
   let outer := call_machine c in let pm := lo_place lo f in
   let res := SelectResult.result_binding rc d in let pt := Exec b (lead ++ RawCall res (Tmp q) args :: rest) j in
   let l := mkLConfig (mkLFrame f st [] None pt) cs m fuel in
@@ -31,12 +31,11 @@ Theorem enter_body c s u f st b lead rest j cs m fuel pl rc d q args g first bs 
   SelectRetained.resident w md c l u -> active_frame w md os a c s l u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function sy f = Some pl ->
   allocated_context sy f pl = Some rc -> rc_framed rc = true -> frame_link rc s <> 0 -> local_objects f = [] -> call_home pm rc d ->
-  delivered (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro ->
-    SelectRuntime.home_lower w K m ro u lw cap) (fn_params g) ys zs ->
-  Forall2 (fetch outer v) (params 0 (fn_params g)) zs ->
-  SelectWire.overflow_words (SelectWire.direct_mode md g) entry (skipn 4 zs) ->
+  length ys = length (fn_params g) ->
+  (forall world, initial world = entry -> paired_at world (fun lw cap => forall K ro,
+    SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
+    (fn_params g) [] (SelectWire.direct_args md g) (bindings g ys)) ->
   fn_blocks g = first::bs -> variadic_func g = false ->
-  (forall n k, In (k,n) (fn_params g) -> In (P,n) (fn_params g) -> k = P) ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 8 <= stack entry) ->
   (packet_at g ys (SelectWire.direct_args md g) entry -> loaded (lo_place lo g) (bindings g ys) init) ->
   chain md outer cs s u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
@@ -46,21 +45,16 @@ Theorem enter_body c s u f st b lead rest j cs m fuel pl rc d q args g first bs 
   stack u <= stack outer -> limit outer - stack_slack + 8 <= stack entry -> stack entry mod 16 = 8 ->
   mapped entry = mapped u -> private_change outer u entry ->
   (forall x, stack s <= x -> ~ cc outer x -> bytes entry x = bytes u x) ->
-  (forall r, In r bank -> get_reg S64 (snd r) entry = get_reg S64 (snd r) (place bank zs t)) ->
   backed c entry /\ SelectRetained.resident w md c next entry /\
   incoming_frame w md os a c inner callers fuel /\ packet_at g ys (SelectWire.direct_args md g) entry.
 Proof.
   intros outer pm res pt l lf pd callers next inner Valid Plain Reads Env Honest Ready Path Back Roots State Neg Skip
-    Member Suffix Plan Ctx Framed NZ Objects Home Given Fetch Fits Blocks Fixed Unique Depth Load Chain Count Link Child Window
-    Apart HighStack Floor Align Map Change Same Lanes.
+    Member Suffix Plan Ctx Framed NZ Objects Home Len Pair Blocks Fixed Depth Load Chain Count Link Child Window
+    Apart HighStack Floor Align Map Change Same.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & r & P0 & C & Body).
   change (Abi.lower_function sy f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
   change (allocated_context sy f pl = Some r) in C. rewrite Ctx in C. injection C as <-.
-  destruct (locations _ _ _ _ Given) as [Len _].
   destruct (SelectMixedWire.wire_layout (Abi.fast_params (fn_params g))) as (_ & _ & _ & _ & Slots).
-  pose proof (fun world (E : initial world = entry) => SelectGenericWords.received md world _ g ys zs outer v t
-    Given Fetch ltac:(now rewrite E) Unique ltac:(intros r R; rewrite E; apply Lanes; rewrite <- (firstn_skipn (length zs) bank);
-      apply in_or_app; now left)) as Pair.
   assert (Args : packet_at g ys (SelectWire.direct_args md g) entry) by (intros world E; exact (packet_pair _ _ _ _ (Pair world E))).
   specialize (Load Args).
   assert (Incoming : forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.metadata_kept w u entry ->

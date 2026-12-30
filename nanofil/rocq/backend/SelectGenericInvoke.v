@@ -21,7 +21,7 @@ Theorem invoke {result : FileCall.exit_contract} w md {rt code} (a : addresses r
   let resume := (pc + List.length lines)%nat in let impl := impl_symbol tag (name_text n) in
   SelectRuntime.ready w md c -> SelectRuntime.honest w rt -> SelectRuntime.function_lower w n = Some base ->
   SelectRuntime.fast_object w n = Some (tag,entry) ->
-  R 0 CNone -> Forall (fun p => In (fst p) [W;L;P]) ps ->
+  R 0 CNone -> (Forall (fun p => In (fst p) [W;L;P]) ps \/ map fst ps = [P;Double]) ->
   (List.length ps <= List.length args <= 32)%nat -> 0 <= pop ->
   inline_space c -> backed c u -> SelectGenericSend.packet_at c R u 0 args xs ->
   tls u = tls s -> get_reg S64 RDX u = 8 * Z.of_nat (List.length args) -> get_reg S64 RSI u = base ->
@@ -29,8 +29,8 @@ Theorem invoke {result : FileCall.exit_contract} w md {rt code} (a : addresses r
   label_pc code (name ++ ".short")%string = Some dst -> label_pc code impl = Some target ->
   accessible S64 base u = true -> line_at a (read_at S64 (bytes u) base) = Some target ->
   (resume < List.length code)%nat ->
-  (forall h ys zs t, convert ps args xs = Some ys -> delivered R ps ys zs ->
-    Forall2 (fetch s u) ws zs -> SelectGenericRead.installed (ready_bank c u need h) t pop zs ->
+  (forall h ys zs t, convert ps args xs = Some ys -> List.length ys = List.length ps ->
+    SelectGenericRead.receipt c R u ps ys zs t -> SelectGenericRead.installed (ready_bank c u need h) t pop zs ->
     exists next, lreachable ge lo l next /\ post (Some (Named impl)) next
       (push_address (place bank zs t) (address_of a resume))) ->
   fragment result a c ge lo post lines pc l u.

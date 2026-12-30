@@ -102,7 +102,8 @@ Theorem local_call {result : FileCall.exit_contract} (LocalExit : SelectCall.loc
   SelectRuntime.function_lower w n = Some base -> SelectImport.dynamic_links w md a ge -> SelectImport.needs_dynamic md = true ->
   SelectRuntime.fast_object w n = Some (tag,addr) -> SelectFunctionGet.function_ok md n = true ->
   find_direct n md = Some (Semantics.Defined g) -> Abi.public_object g = Some (FastAndGeneric tag need ws res) ->
-  fn_blocks g = first::bs -> Forall (fun p => In (fst p) [W;L;P]) (fn_params g) -> In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] ->
+  fn_blocks g = first::bs -> (Forall (fun p => In (fst p) [W;L;P]) (fn_params g) \/ map fst (fn_params g) = [P;Double]) ->
+  In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] ->
   (List.length args <= 32)%nat ->
   (((List.length args < List.length (fn_params g))%nat /\ 8 * Z.of_nat (List.length (fn_params g)) < 2147483648) \/
     ((List.length (fn_params g) <= 32)%nat /\ pop + 32 <= stack_slack)) ->
@@ -140,12 +141,12 @@ Proof.
     pose proof (SelectMixedWire.wire_layout (Abi.fast_params (fn_params g))) as (_ & _ & _ & Nonneg & _).
     change (0 <= pop) in Nonneg. fold pop outer. lia.
   - exact (short_call ge lo f st [] b rest j cs m fuel r q n base args g xs Q Checked Sent Found).
-  - intros resume h ys words t Enough Fixed Return Protocol Conv Delivered Fetch Stores Index At Inside.
+  - intros resume h ys words t Enough Fixed Return Protocol Conv Count Receipt Stores Index At Inside.
     destruct (arrive w md os a ge c s u f st b rest j cs m fuel pl rc d q n base args xs g first bs (init ys) target last
       resume v need h ys words t res (".L" ++ name_text n ++ "..generic")%string block idx Valid Honest Plain Reads Env Ready Path
       Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Home Prep Q Checked Sent Found Blocks Fixed Enough Ret Conv
-      Delivered Fetch Len Stores ltac:(intros p z P0 A; specialize (Reserve Enough p z P0 A); fold outer pop; lia) (Load Enough ys) Return Protocol Index At Inside Last
+      Count Receipt Len Stores ltac:(intros p z P0 A; specialize (Reserve Enough p z P0 A); fold outer pop; lia) (Load Enough ys) Return Protocol Index At Inside Last
       There ltac:(intros i I; apply Free; fold tail in I; unfold last; split; [lia|exact (proj2 I)]) Exit) as (Step & Back' & Live & Incoming & Args & Room & Bot & Top).
     eexists. split; [exact (rt_step _ _ _ _ Step)|].
-    exact (End Enough ys (place bank words t) (address_of a resume) (proj1 (locations _ _ _ _ Delivered)) Step Back' Live Incoming Args Room Bot Top).
+    exact (End Enough ys (place bank words t) (address_of a resume) Count Step Back' Live Incoming Args Room Bot Top).
 Qed.
