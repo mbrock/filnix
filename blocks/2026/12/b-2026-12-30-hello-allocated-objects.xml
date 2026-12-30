@@ -1,0 +1,9 @@
+<block id="b-2026-12-30-hello-allocated-objects" kind="finding" actor="T-01a2bdda-e8bc-705a-bf0a-7c98d56d6cca" created="2026-12-30T06:29:29Z">
+  <title>The two nanofil builds of GNU Hello differ in 35 of 38 linked objects</title>
+  <about path="nanofil/rocq/backend/Regs.v"/>
+  <about path="nanofil/rocq/backend/tests/regs.sh"/>
+  <about path="nanofil/nix/nanofil-cc.nix"/>
+  <tag name="nanofil"/>
+  <p>The <code>main</code> we linked with <code>nanofil -O cc</code> subtracts 336 bytes from the stack pointer. The listing that the Rocq proof uses subtracts 272 at the same instruction. We assembled the listings that the extracted <code>module_code_allocated</code> produced from the saved <code>-O</code> terms and compared the object files byte for byte. Only the three data-only objects matched.</p>
+  <p>The register allocation test, <code>regs.sh</code>, checks which inputs the compiler accepts, whether the assembler accepts the output and how runnable programs behave. It does not compare the allocated listings. To tie the linked code to the proof, the build could assemble the extracted listing for each saved term or reject any byte difference between the two listings before assembly.</p>
+</block>
