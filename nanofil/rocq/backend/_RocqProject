@@ -1708,6 +1708,7 @@ ImageRedirectReturn.v
 ImageRedirectCall.v
 ImageRedirectSetup.v
 ImageRedirect.v
+ImageOutside.v
 PacketFixture.v
 PacketImage.v
 PacketHeap.v

@@ -1,0 +1,154 @@
+(** A file can call a library and a compiled function through different
+    [[thunk|thunks]]. We must choose the proof for each call, even when both
+    calls occur in the same function. A call to [free] has its own row
+    because it changes the heap without returning a value. *)
+From Stdlib Require Import List String Bool ZArith.
+From Stdlib Require Fin.
+From Nanofil Require Import Syntax Semantics.
+From Backend Require Import SelectTerms SelectCrossEdge FunctionImage Amd64File
+  Amd64AuditCompiler Amd64Compiled SelectRouting SelectDriver SelectFamilies.
+From Backend Require ImageViews ImagePolicy ImageSelection ImageLibrary ImageRedirect
+  ImageEnter ImageLibraryRow ImageFreeRow ImageSafety SelectScope SelectRuntime Regs LinkedIR OpenLocated.
+
+Section File.
+Context {count : nat}.
+Local Abbreviation id := (Fin.t count).
+Variable files : id -> file.
+Variable locate : Z -> option (id * nat).
+Variable units : id -> nat.
+Variable relocate : id -> string -> option Z.
+Variable V : @ImageViews.views count.
+Variable L : LinkedIR.links.
+Section Listing.
+Variable i : id.
+Let A := files i.
+Let md := program A.
+Let E := LinkedIR.E_link L.
+
+Section Caller.
+Variable D : SelectRuntime.footprint.
+Variable c : function_call.
+Let w := ImageViews.active_world V i D.
+Variable pick : id -> plan_item -> bool.
+Variable others : list (plan_item -> bool).
+Let redirect := ImageRedirect.redirected files i pick.
+Let rest x := fam_outside md x && negb (ImageLibrary.fast_library files locate i w x).
+
+(** Two files can define the same name. A proof about the wrong file
+    tells us nothing about the call, so we check the linker's choice.
+    Each reachable call that skips both standard proofs needs another
+    proof from the caller's list. *)
+Definition routes os :=
+  (forall j x, In x (items md) -> pick j x = true -> ImageRedirect.resolution files units V i j D x) /\
+  forall x l pc, OpenLocated.open_reached E md (env A) c l -> site os md x l pc ->
+    rest x = true -> redirect x = false -> existsb (fun g => g x) others = true.
+
+Definition listing_row (test : plan_item -> bool) :=
+  forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
+    force_pieces (Regs.module_code_allocated md) = Some os ->
+    A = File md (output_lines os) (rt A) a (env A) (table A) ->
+    policy_of mode = ImagePolicy.policy files locate units relocate w L i ->
+    row (OutsideStep:=E) w md os a (env A) mode (fun d => d = c) test.
+
+Let other_row (g : plan_item -> bool) := listing_row (fun x => fam_outside md x && g x).
+
+(** The caller may have several proofs for a single instruction. Each
+    proof must follow the same routing policy, so we can use any one
+    whose guard accepts the instruction. *)
+Lemma remainder :
+  built A -> image_linked files locate units relocate -> links_at files locate units relocate V L i ->
+  entry files locate relocate w i c -> SelectRuntime.ready w md c ->
+  Forall other_row others ->
+  forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
+    force_pieces (Regs.module_code_allocated md) = Some os ->
+    A = File md (output_lines os) (rt A) a (env A) (table A) ->
+    policy_of mode = ImagePolicy.policy files locate units relocate w L i ->
+    routes os -> row (OutsideStep:=E) w md os a (env A) mode (fun d => d = c) rest.
+Proof.
+  intros Good Linked Links Entry Ready Rows os a mode Built Listing Policy [Resolve Cover]
+    x d l pc u -> Path Test Site.
+  pose proof Test as Outside. unfold rest in Outside. apply andb_true_iff in Outside as [Outside _].
+  destruct (redirect x) eqn:Chosen.
+  - refine (ImageRedirect.redirected_row files locate units relocate V L i D c Good Linked Links Entry Ready
+      os a mode Built Listing Policy pick Resolve x c l pc u eq_refl Path _ Site).
+    exact (proj2 (andb_true_iff _ _) (conj Outside Chosen)).
+  - destruct (proj1 (existsb_exists _ _) (Cover x l pc Path Site Test Chosen)) as (g & Member & Pass).
+    rewrite Forall_forall in Rows.
+    exact (Rows g Member os a mode Built Listing Policy x c l pc u eq_refl Path
+      (proj2 (andb_true_iff _ _) (conj Outside Pass)) Site).
+Qed.
+
+(** After the call returns, the caller still has to read its result
+    and continue with the next instruction. The proof for the file
+    supplies these steps. It can use our proofs for calls to [free]
+    and to functions outside the file. *)
+Definition fixed_inputs s :=
+  s (call_function c) = true /\ SelectScope.covered_on family md s /\
+  Forall other_row others /\
+  forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
+    force_pieces (Regs.module_code_allocated md) = Some os ->
+    A = File md (output_lines os) (rt A) a (env A) (table A) ->
+    policy_of mode = ImagePolicy.policy files locate units relocate w L i ->
+    let task := row (OutsideStep:=E) w md os a (env A) mode (fun d => d = c) in
+    routes os /\ channel_on (OutsideStep:=E) w md os a (env A) mode (fun d => d = c) s /\
+    (task (fam_outside md) -> task (fam_free md) -> Forall task (present_for md false false s)).
+End Caller.
+
+(** The proof for a fixed entry uses its own calling convention. A
+    caller that receives a buffer still needs a separate proof. *)
+Lemma file_rows :
+  forall (Linked : image_linked files locate units relocate) (Services : services_at files locate V i),
+  built A -> free_at files locate units i -> links_at files locate units relocate V L i ->
+  forall D c, let w := ImageViews.active_world V i D in
+    entry files locate relocate w i c -> SelectRuntime.ready w md c ->
+    (exists pick others s, fixed_inputs D c pick others s) ->
+    ImageSelection.supplied E w md (env A) (rt A) c (addr A)
+      (ImageSelection.mode files locate units relocate V L i D Linked Services).
+Proof.
+  intros Linked Services Good Free Links D c w Entry Ready (pick & others & s & Active & Covered & Extra & Rows).
+  apply (ImageLibraryRow.supply_scope files locate units relocate V L i D c Good Linked Links Entry Services s Active Covered).
+  intros os a mode Built Listing Policy.
+  destruct (Rows os a mode Built Listing Policy) as (Routes & Channels & Ordinary).
+  split; [exact Channels|]. split.
+  - exact (remainder D c pick others Good Linked Links Entry Ready Extra os a mode Built Listing Policy Routes).
+  - intro Outside. apply (Ordinary Outside).
+    apply (ImageFreeRow.free_row files locate units relocate V L i D c Good Linked Free Links Entry os a mode Built Listing).
+    now rewrite Policy.
+Qed.
+End Listing.
+
+Variable start : id.
+Variable first : function_call.
+Variable scope : id -> bool.
+
+(** Different callers can reach different parts of the same file.
+    For each entry with a fixed argument list, we still have to prove
+    that its instructions run safely and return the expected results. *)
+Definition scope_inputs := forall i D c, scope i = true ->
+  let w := ImageViews.active_world V i D in
+  entry files locate relocate w i c -> ImageEnter.called files locate units relocate V L start first i D c ->
+  SelectRuntime.ready w (program (files i)) c -> exists pick others s, fixed_inputs i D c pick others s.
+
+Theorem assemble : scope_inputs ->
+  forall (Linked : image_linked files locate units relocate) (Services : direct_services_on files locate V scope),
+  (forall i, scope i = true -> built (files i)) -> external_free_on files locate units scope ->
+  image_links_on files locate units relocate V L scope ->
+  forall i D c (InScope : scope i = true), let A := files i in let w := ImageViews.active_world V i D in
+    entry files locate relocate w i c -> ImageEnter.called files locate units relocate V L start first i D c ->
+    SelectRuntime.ready w (program A) c ->
+    ImageSelection.supplied (LinkedIR.E_link L) w (program A) (env A) (rt A) c (addr A)
+      (ImageSelection.mode files locate units relocate V L i D Linked (Services i InScope)).
+Proof.
+  intros Inputs Linked Services Good Free Links i D c InScope A w Entry Called Ready.
+  exact (file_rows i Linked (Services i InScope) (Good i InScope) (Free i InScope) (Links i InScope)
+    D c Entry Ready (Inputs i D c InScope Entry Called Ready)).
+Qed.
+
+(** The image proof can use the instruction proofs directly. It does
+    not need a separate invariant for each fixed entry. *)
+Theorem fixed_rows : scope_inputs -> ImageSafety.fixed_rows_on files locate units relocate V L start first scope.
+Proof.
+  intros Inputs _ Linked Services Good _ _ _ Free _ Links i D c InScope A w Entry Called Ready.
+  left. exact (assemble Inputs Linked Services Good Free Links i D c InScope Entry Called Ready).
+Qed.
+End File.
