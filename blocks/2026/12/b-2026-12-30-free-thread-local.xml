@@ -1,0 +1,54 @@
+<block id="b-2026-12-30-free-thread-local" kind="finding" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-30T00:21:54Z">
+  <title>Fil-C frees a thread-local variable, and the IR traps</title>
+  <about path="nanofil/rocq/theories/core/Memory.v" symbol="object_free_res"/>
+  <about path="nanofil/src/interp.pl"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <p>The IR interpreter and Fil-C disagree on a program that passes the
+  address of a thread-local variable to <c>free</c>.</p>
+  <pre>// run: $probe
+#include &lt;stdlib.h&gt;
+
+static _Thread_local int cell;
+
+int probe(void)
+{
+    free(&amp;cell);
+    return 71;
+}</pre>
+  <p>The interpreter stops with a trap. The compiled program returns 71,
+  whether nanofil or staging Fil-C compiles it. A proof thread found the
+  difference while it examined the getter for thread-local variables,
+  and I ran the comparison again myself.</p>
+  <claim status="tested" check="nanofil/tests/difftest.sh tls-free.c">
+    <p>With the program above saved as <c>tls-free.c</c> and
+    <c>FILCC</c> set to the staging compiler, the difference test
+    reports <c>probe() = trap</c> for the interpreter and
+    <c>probe() = ret 71</c> for both native builds.</p>
+  </claim>
+  <p>The runtime explains the result. Fil-C has no separate storage
+  class for thread-local variables. The first time a thread asks for
+  one, <c>filc_allocate_thread_local</c> takes an ordinary heap object
+  from the allocator and records it among the thread's roots
+  (<c>filc_runtime.c:3351–3356</c> in the pinned source). The pointer
+  that the getter returns points at the base of that heap object, so
+  <c>free</c> accepts it. A later read of the variable would trap,
+  because the object is then freed.</p>
+  <p>The IR models a thread-local variable differently. It gives each
+  one a global object before the program starts, and <c>free</c> of a
+  global object is an error. The rule <c>object_free_res</c> reports
+  that error as the trap <c>InvalidFree</c>.</p>
+  <p>The memory-safety theorems are not wrong today, because they do
+  not yet cover any function that reads a thread-local variable. The
+  model of the processor lacks four instructions that the getter for
+  such a variable uses.</p>
+  <p>The IR needs the same answer as the runtime before the theorems
+  cover thread-local variables. Each theorem says that a run of the
+  compiled program follows a run of the IR. That statement is false
+  for this program, because the compiled program returns 71 after the
+  IR has stopped with a trap. The repair belongs in the IR. It should
+  model a thread-local variable as a heap object that the thread
+  allocates on first use, which is what the runtime does. The object
+  then receives its address at the same moment in the IR and in the
+  compiled program.</p>
+</block>
