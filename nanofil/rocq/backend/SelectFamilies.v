@@ -4435,6 +4435,22 @@ Proof.
   intros program g (_ & Plain & Reads & _). now split.
 Qed.
 
+(** A long call uses the generic entry even when the provider also
+    offers a fast entry. We check the transfer in the caller's scope
+    and exclude the reserved signature across the whole link. *)
+Theorem safe_scoped_long_entry w table md code f (s : func -> bool) : SelectLibrary.long_generic w ->
+  validated md -> In (IFunc f) md -> s f = true -> SelectScope.covered_on (family_for true) md s ->
+  compiles_to_amd64 md code -> memory_safe OutsideStep (SelectRuntime.honest w)
+    (from_entry (SelectRuntime.ready w) f) FileCall.owned (SelectLibrary.links_on_for s true OutsideStep w table) (sites w) md code.
+Proof.
+  intros Long Valid Member Active Checks.
+  refine (GIMSO_entry OutsideStep (fun program g => s g = true /\ SelectScope.covered_on (family_for true) program s)
+    (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned (FileCall.result (SelectRuntime.function_lower w))
+    (SelectLibrary.links_on_for s true OutsideStep w table) (sites w) _
+    (selection_entry_on s true w table (fun _ => Long)) md code f Valid Member (conj Active Checks)).
+  intros program g (_ & Plain & Reads & _). now split.
+Qed.
+
 Lemma selection_entry_for enabled w table (Long : enabled = true -> SelectLibrary.long_generic w) md code rt (a : line_addresses rt code) hs ge f :
   validated md -> In (IFunc f) md -> covered_at_for enabled md f -> compiles_to_amd64 md code ->
   environment_of md rt ge -> SelectRuntime.honest w rt -> SelectLibrary.links_for enabled OutsideStep w table rt code a md ge ->

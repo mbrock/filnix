@@ -36,6 +36,12 @@ Proof.
   unfold generic_capable,long_capable. destruct (Abi.call_symbol_signature _ _) as [[sig|]|]; easy.
 Qed.
 
+(** A [[thunk]] can skip the fast entry for a long call because no
+    fast entry uses the all-ones signature. Nanofil gives such a
+    function only a generic entry. The pinned Fil-C compiler limits
+    fast signatures to sixteen arguments and two result digits, so
+    their encoding falls below that word. Runtime forwarders store
+    zero. The linker must check hand-written assembly separately. *)
 Definition long_generic w := forall n sig dest,
   fast_object w n = Some (sig,dest) -> sig <> Abi.never_signature.
 

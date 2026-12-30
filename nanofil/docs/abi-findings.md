@@ -1,6 +1,6 @@
 # Fil-C ABI findings at the filnix pin
 
-Nanofil requires **staging Fil-C 0.687**, core revision `af81305` of
+Nanofil requires **staging Fil-C 0.687**, core revision `99e2a57` of
 `mbrock/fil-c` branch `filnix-staging`
 ([lib/filc-staging.json](../../lib/filc-staging.json)). There is no 0.686
 compatibility path. The original probes below were established at
@@ -389,6 +389,32 @@ zero in both the fast entry and the signature of each such function
 object. The test in `tests/filc/globals.ir` shows why even a function
 with a fixed parameter list needs this rule. Its caller passes 17
 integers and the function expects 17 pointers.
+
+**No fast entry uses the all-ones signature.** Nanofil reserves that
+word for calls with more than 16 arguments. When a definition would
+get that signature, Nanofil emits a generic entry with signature zero.
+See `src/filc_abi.pl:102–120,473–474` and `src/filc_amd64.pl:3222,3283,3328–3335`.
+The Rocq compiler makes the same choice in `rocq/backend/Abi.v:53,79–81,590–598`
+and writes the three words in `rocq/backend/EmitObject.v:342–349,400,415`.
+
+At the staging pin, `llvm/lib/Transforms/Instrumentation/FilPizlonator.cpp`
+encodes each type as a digit from 1 to 11 in bijective base 11
+(lines 122–123 and 1203–1258). The pass accepts at most two result
+digits and sixteen argument digits (lines 6709–6733). Even if every
+digit were 11, the signature would be at most
+133 + 133 × 11 × (11¹⁶ − 1) / 10 = 6,722,445,479,040,607,141.
+That fits below the reserved word, 18,446,744,073,709,551,615.
+The pass gives variadic functions and signatures it cannot encode a
+null fast address and signature zero (lines 17737–17745 and 17812–17816).
+
+The runtime can put a nonzero address in the first word even when it
+offers only a generic entry. In `libpas/src/libpas`, the forwarders in
+`generate_pizlonated_forwarders.rb:1433–1435` put the same address in
+both slots and set the signature to zero (`filc_runtime.h:704–710`).
+A closure copies the original descriptor (`filc_runtime.c:8751–8764`).
+The `long_generic` premise of the selection proof concerns the signature
+word. These producers satisfy it. A link that includes hand-written
+assembly needs a separate check of its function objects.
 
 **The inline packet holds 32 arguments.** The caller stores the first
 256 bytes in the thread itself. It puts the rest in two buffers. The
