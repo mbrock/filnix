@@ -1,0 +1,32 @@
+(** When the loader moves a file, a jump to a local label must still
+    reach the line after that label. We check every name against the
+    symbol table that the loader uses for [[getter]] calls. *)
+From Stdlib Require Import List String ZArith Bool Lia.
+From Backend Require Import ImageEnvironment ImageRows ImageSymbols Amd64ProcedureLoop ImageLines.
+From Hello Require Import HelloOffsets.
+Require Import LabelCheck Observed AllLines.
+Local Open Scope Z_scope.
+
+Lemma names_checked : forallb (LabelCheck.checked offsets) ids = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Lemma linked L i n p : (i < 38)%nat -> label_pc (listing i) n = Some p ->
+  symbol (relocate L offsets) i n = Some (bias L + offset (points i) p).
+Proof.
+  intros B Line. pose proof names_checked as C.
+  apply forallb_forall with (x:=i) in C; [|unfold ids; apply in_seq; lia].
+  destruct (checked_at _ _ _ _ C Line) as [Label Local].
+  assert (U : In i (map fst units)).
+  { change (In i (seq 0 38)). apply in_seq. lia. }
+  apply in_map_iff in U as ([j md] & E & InFile). cbn [fst] in E. subst j.
+  pose proof checked_symbols as Check. apply forallb_forall with (x:=(i,md)) in Check; [|exact InFile].
+  pose proof (symbols_move offsets L i Check) as Unique. apply andb_true_iff in Unique as [Unique _].
+  set (x := bias L + offset (points i) p).
+  assert (Here : In (n,x) (names (relocate L offsets) i)).
+  { unfold names. apply in_or_app. left. cbn [relocate labels].
+    apply in_map_iff. exists (n,offset (points i) p). split;
+      [unfold place; cbn [fst snd]; now rewrite Local|exact Label]. }
+  unfold symbol. change n with (fst (n,x)) at 1.
+  rewrite (single _ _ (n,x) Unique Here). reflexivity.
+Qed.
+Print Assumptions linked.

@@ -1,0 +1,27 @@
+(** A return to the wrong line can skip an instruction. These examples
+    change one address, one line number or one function length and check
+    that the proof rejects each change. *)
+From Stdlib Require Import List String ZArith.
+From Backend Require Import ImageFold Amd64ProcedureLoop ImageLines.
+From Hello Require Import HelloOffsets.
+Require Import Observed ReplayDirect LabelCheck Owners HelloFold.
+Local Open Scope string_scope.
+Local Open Scope nat_scope.
+
+Example archive_override : label_pc (listing 5) fi = Some 3359 /\
+  offset (points 5) 3359 = 0xd500%Z /\ first (seen 5) fi = Some 0x594b0%positive /\
+  label_pc (listing 5) fip = None /\ target 0x594b0 = true /\ target 0xd500 = false.
+Proof. vm_compute. easy. Qed.
+
+Definition name := "pizlonatedFI2___ctype_get_mb_cur_max".
+Example wrong_label : LabelCheck.agrees offsets 1 name 96960 = true /\
+  LabelCheck.agrees offsets 1 name 96961 = false.
+Proof. vm_compute. easy. Qed.
+
+Example wrong_owner : selected all (1,13336,0,19030,58,name) = true /\
+  selected all (1,13336,0,19031,58,name) = false.
+Proof. vm_compute. easy. Qed.
+
+Example short_body : let check := check_pair 38 listing points plan outside_call in
+  check (1,13336,0,19030,58,name) = true /\ check (1,13336,0,19030,57,name) = false.
+Proof. vm_compute. easy. Qed.

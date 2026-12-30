@@ -148,4 +148,6 @@ for job in "${jobs[@]}"; do wait "$job"; done
 
 if [[ -n $image ]]; then
   compile HelloOffsets
+  # Placement must read the same executable, listings and linker map.
+  sha256sum <"$image/SHA256SUMS" >"$out/image.sha256"
 fi

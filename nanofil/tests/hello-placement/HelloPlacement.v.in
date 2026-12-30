@@ -1,0 +1,75 @@
+(** GNU Hello links the input objects into a single executable. Every
+    address that two files share must belong to matching copies of a
+    weak [[thunk]]. We check their external calls before using that fact. *)
+From Stdlib Require Import List String Bool ZArith Lia.
+From Backend Require Import Amd64Flow Amd64File SelectCrossEdge ImageEnvironment Service.
+From Backend Require FunctionImage ImageLines SelectImport.
+From Hello Require Import HelloOffsets.
+Require Import Observed ReplayDirect AllLines Routes Bridge HelloFold HelloFiles Owners OwnerProof.
+Local Open Scope Z_scope.
+Local Opaque listing seen points offsets all.
+
+Lemma sighting i s a : first (seen i) s = Some a -> exists p, In (p,s,a) (seen i).
+Proof.
+  unfold first. destruct (find _ _) as [[[p t] x]|] eqn:E; [|discriminate].
+  intros [= <-]. apply find_some in E as [Hit Eq]. cbn [fst snd] in Eq.
+  apply String.eqb_eq in Eq. subst t. now exists p.
+Qed.
+
+Section Hello.
+Variable L : layout.
+Variable H : helpers.
+Variable choose : Fin.t 38 -> Z -> option string.
+Hypothesis Ad : admissible L offsets.
+Variable bindings : Fin.t 38 -> SelectImport.imports.
+Variable other : nat -> string -> option Z.
+Variable extra : nat -> list string.
+Variables (chosen : Term.name -> option (Z * Z)) (loaded : Term.name -> option (SelectRuntime.cache * bool))
+  (entered : Term.name -> option Z).
+Hypothesis Fidelity : loader_fidelity L offsets (referenced extra) (resolved L other) chosen loaded entered.
+Let U := relocate L offsets.
+Let image := files L H choose Ad bindings.
+Let global := locate (bias L).
+Let reloc i := relocation L other (idx i).
+
+Lemma miss a : target a = true -> global (biased L a) = None.
+Proof.
+  intro Out. destruct (global _) as [[j q]|] eqn:E; [|reflexivity].
+  pose proof (sound _ _ _ _ E) as Hit.
+  pose proof (no_line _ a (biased L a) (bias L) (bound j) Out eq_refl) as Miss.
+  change (ImageLines.lookup (points (idx j)) (biased L a - bias L) = Some q) in Hit.
+  rewrite Miss in Hit. discriminate.
+Qed.
+Lemma external_agreement i j s a :
+  first (seen (idx i)) s = Some a -> first (seen (idx j)) s = Some a ->
+  via_plt (idx i) s = true -> via_plt (idx j) s = true -> s <> fi -> target a = true ->
+  exists y, reloc i s = Some y /\ reloc j s = Some y /\ global y = None /\
+    symbol_address (rt (image i)) s = Some y /\ symbol_address (rt (image j)) s = Some y.
+Proof.
+  intros I J P Q Ne Out. destruct (sighting _ _ _ I) as (p & A).
+  destruct (sighting _ _ _ J) as (q & B).
+  destruct (plt_agrees _ _ _ _ _ _ _ Fidelity _ _ _ _ (bound i) A P Ne) as [S R].
+  destruct (plt_agrees _ _ _ _ _ _ _ Fidelity _ _ _ _ (bound j) B Q Ne) as [T V].
+  exists (biased L a). split; [exact R|]. split; [exact V|]. split; [now apply miss|].
+  split; [exact S|exact T].
+Qed.
+
+Theorem placement : FunctionImage.placed image global (fun _ => O) reloc.
+Proof.
+  split.
+  - intros x j q E. exact (sound _ _ _ _ E).
+  - intros x i p F. destruct (covered_at (bias L) x i p F) as [Same|Shared]; [now left|].
+    destruct Shared as (j & a & b & n & name & d & Pair & D & -> & Hit).
+    right. exists j, (b+d)%nat. split; [exact Hit|].
+    refine (shared image global (fun _ => O) reloc L U (graft U H)
+      (fun _ => eq_refl) (fun _ _ => eq_refl) (fun _ _ => eq_refl) (fun _ => eq_refl)
+      external_agreement i a j b n name Pair _ d D).
+    intros k K y Line. apply (canonical (bias L) i a j b n name Pair k K).
+    change (ImageLines.lookup (points (idx i))
+      (bias L + ImageLines.offset (points (idx i)) (a+k) - bias L) = Some (a+k)%nat) in Line.
+    replace (bias L + ImageLines.offset (points (idx i)) (a+k) - bias L)
+      with (ImageLines.offset (points (idx i)) (a+k)) in Line by lia. exact Line.
+Qed.
+End Hello.
+Check placement.
+Print Assumptions placement.

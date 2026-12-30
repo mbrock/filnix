@@ -1,0 +1,46 @@
+(** The call operand names the weak thunk. Its relocation names the
+    strong implementation, whose library symbol has a different name. *)
+From Stdlib Require Import List String ZArith Bool Lia.
+From Stdlib Require Fin.
+From Backend Require Import Amd64ProcedureLoop ImageEnvironment Service.
+From Backend Require ImageLines.
+From Hello Require Import HelloOffsets.
+Require Import Observed ReplayDirect Routes.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+Definition idx (i : Fin.t 38) := proj1_sig (Fin.to_nat i).
+Lemma bound i : (idx i < 38)%nat.
+Proof. exact (proj2_sig (Fin.to_nat i)). Qed.
+
+Section Loaded.
+Variable L : layout.
+Variable other : nat -> string -> option Z.
+Definition biased a := bias L + Z.pos a.
+Definition relocation i s := match first (seen i) s with
+  | Some a => Some (biased a) | None => other i s end.
+(** In hello.o, the local atexit [[thunk]] keeps its label. The call
+    through that name reaches the implementation from the archive. *)
+Definition resolved i s :=
+  if Nat.eqb i 5 && String.eqb s fip then relocation i fi
+  else if Nat.eqb i 5 && String.eqb s fi then
+    option_map (fun p => bias L + ImageLines.offset (points i) p) (label_pc (listing i) fi)
+  else if via_plt i s then relocation i s else other i s.
+
+Variable T : ImageEnvironment.table.
+Variable extra : nat -> list string.
+Definition referenced i := (refs i ++ extra i)%list.
+Variables (selected : Term.name -> option (Z * Z)) (loaded : Term.name -> option (SelectRuntime.cache * bool))
+  (entered : Term.name -> option Z).
+Hypothesis Fidelity : loader_fidelity L T referenced resolved selected loaded entered.
+
+Lemma plt_agrees i p s a : (i < 38)%nat -> In (p,s,a) (seen i) -> via_plt i s = true -> s <> fi ->
+  symbol (relocate L T) i s = Some (biased a) /\ relocation i s = Some (biased a).
+Proof.
+  intros B Hit Plt Ne. destruct (observed i p s a B Hit) as (Ref & First & _).
+  destruct (routes i p s a B Hit) as (Alias & _).
+  rewrite (referenced_symbol _ _ _ _ _ _ _ i s Fidelity) by (apply in_or_app; now left).
+  apply String.eqb_neq in Ne. unfold resolved. rewrite Alias,Ne,!andb_false_r,Plt.
+  unfold relocation. rewrite First. now split.
+Qed.
+End Loaded.

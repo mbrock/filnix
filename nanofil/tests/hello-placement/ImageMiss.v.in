@@ -1,0 +1,22 @@
+(** A library call must miss every line in every file. The loader adds
+    the same bias to the first hop and to each line in the executable. *)
+From Stdlib Require Import List ZArith Bool Lia FMapPositive.
+From Backend Require Import ImageLines.
+Local Open Scope Z_scope.
+
+Definition misses (targets : list positive) (xs : rows) :=
+  let ix := index xs 0 in
+  forallb (fun a => match PositiveMap.find a ix with
+                    | None => true | Some _ => false end) targets.
+
+Lemma direct_miss targets files xs a x bias :
+  forallb (misses targets) files = true -> In xs files -> In a targets ->
+  x = bias + Z.pos a -> lookup xs (x - bias) = None.
+Proof.
+  intros Checked File Target ->. replace (bias + Z.pos a - bias) with (Z.pos a) by lia.
+  apply forallb_forall with (x := xs) in Checked; auto.
+  unfold misses in Checked. apply forallb_forall with (x := a) in Checked; auto.
+  cbv beta zeta in Checked. cbn [lookup].
+  destruct (PositiveMap.find a (index xs 0)); [discriminate|reflexivity].
+Qed.
+Print Assumptions direct_miss.

@@ -1,0 +1,53 @@
+(** When the linker keeps one copy of a [[thunk]], several files can
+    look up the same address. We choose the first file in input order
+    and check that every other match belongs to a shared body. *)
+From Stdlib Require Import List String ZArith Bool Lia FMapPositive.
+From Stdlib Require Fin.
+From Backend Require Import ImageLines.
+Require Import Observed FoldRanges.
+Import ListNotations.
+Local Open Scope Z_scope.
+Definition id := Fin.t 38.
+Definition number (i : id) := proj1_sig (Fin.to_nat i).
+Fixpoint enumerate n : list (Fin.t n) := match n with
+  | O => [] | S m => Fin.F1 :: map Fin.FS (enumerate m) end.
+Definition indices := list (id * PositiveMap.t Z).
+Definition ix i := index (points (number i)) 0.
+Definition all := map (fun i => (i,ix i)) (enumerate 38).
+Fixpoint owner (ls : indices) x := match ls with
+  | [] => None
+  | (i,t)::rest => match PositiveMap.find x t with
+    | Some q => Some (i,q) | None => owner rest x end end.
+Definition locate bias x := match x - bias with
+  | Z.pos a => option_map (fun iq => (fst iq,Z.to_nat (snd iq))) (owner all a)
+  | _ => None end.
+
+Definition span := (nat * nat * nat * nat * nat * string)%type.
+Definition within i p j q (r : span) := let '(u,a,v,b,n,_) := r in
+  if Nat.eqb i u && Nat.eqb j v then let d := p - Z.of_nat a in
+    (0 <=? d) && (d <? Z.of_nat n) && (q =? Z.of_nat b + d) else false.
+Definition classified ls i (e : positive * Z) := let '(x,p) := e in
+  match owner ls x with
+  | Some (j,q) => if Fin.eqb i j then true else existsb (within (number i) p (number j) q) pairs
+  | None => false end.
+Definition covered (ls : indices) := forallb (fun '(i,t) =>
+  forallb (classified ls i) (PositiveMap.elements t)) ls.
+Lemma hits : covered all = true.
+Proof. vm_compute. reflexivity. Qed.
+
+(** A shared body can contain several labels at one address. Only the
+    line chosen by the caller's lookup has to lead to the owner. *)
+Definition selected ls (r : span) := let '(i,a,j,b,n,_) := r in
+  let xs := points i in let t := index xs 0 in
+  forallb (fun k => let p := (a+k)%nat in
+    let x := fst (nth p xs (1%positive,false)) in
+    match PositiveMap.find x t with
+    | None => true
+    | Some q => negb (q =? Z.of_nat p) ||
+      match owner ls x with
+      | Some (v,w) => Nat.eqb (number v) j && (w =? Z.of_nat (b+k))
+      | None => false end end) (seq 0 n).
+Lemma choices : forallb (selected all) pairs = true.
+Proof. vm_compute. reflexivity. Qed.
+Print Assumptions hits.
+Print Assumptions choices.

@@ -1,0 +1,62 @@
+(** The loader chooses the name of an external helper at each address.
+    The machine accepts that choice only if the name resolves to that
+    address and the listing has no local definition for it. *)
+From Stdlib Require Import List String ZArith Bool Lia.
+From Nanofil Require Import Term Syntax Values Memory Semantics.
+From Backend Require Import Amd64Flow Amd64File Amd64ProcedureLoop ImageEnvironment
+  SelectCrossEdge ImageLines.
+From Backend Require SelectImport.
+From Hello Require Import HelloOffsets.
+Require Import Observed Bridge AllLines LocalSymbols.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+
+(** The loader must keep the first global variable below the address
+    limit. Its offset bounds the amount the loader can add to any line. *)
+Lemma small L : admissible L offsets -> 0 <= bias L < 2^48.
+Proof.
+  intros [Low [_ All]]. split; [exact Low|].
+  specialize (All (hd (Row (TAtom "") None [] (Function 0)) inventory0) (or_introl eq_refl)).
+  change (bias L + 0x643c0 < 2^48) in All. lia.
+Qed.
+
+Local Opaque listing points offsets units.
+Lemma accepted i : checked (listing (idx i)) (points (idx i)) = true.
+Proof.
+  pose proof checks as C. apply forallb_forall with (x:=idx i) in C; [exact C|].
+  unfold ids. apply in_seq. pose proof (bound i). lia.
+Qed.
+
+Section Image.
+Variable L : layout.
+Variable H : helpers.
+Variable choose : Fin.t 38 -> Z -> option string.
+Let U := relocate L offsets.
+Definition helper i x := match choose i x with
+  | Some s => match symbol U (idx i) s, label_pc (listing (idx i)) s with
+    | Some y,None => if Z.eqb x y then Some s else None
+    | _,_ => None end
+  | None => None end.
+Lemma valid i x s : helper i x = Some s ->
+  symbol U (idx i) s = Some x /\ label_pc (listing (idx i)) s = None.
+Proof.
+  unfold helper. destruct (choose i x) as [t|]; [|discriminate].
+  destruct (symbol U (idx i) t) as [y|] eqn:E; [|discriminate].
+  destruct (label_pc _ t) eqn:F; [discriminate|].
+  destruct (Z.eqb x y) eqn:G; [|discriminate]. apply Z.eqb_eq in G. intros [= <-]. now subst.
+Qed.
+Hypothesis Ad : admissible L offsets.
+Variable bindings : Fin.t 38 -> SelectImport.imports.
+Definition files i := let md := snd (List.nth (idx i) units (O,nil)) in
+  let r := runtime U (graft U H) (idx i) in
+  File md (listing (idx i)) r
+    (build _ _ (accepted i) _ (small L Ad) r (helper i) (valid i)
+      (fun n p => LocalSymbols.linked L (idx i) n p (bound i)))
+    (mkGenv md (globals U (idx i)) free_res) (bindings i).
+Lemma local_layout i : assembled (addr (files i)).
+Proof. apply faithful. Qed.
+Lemma lines i x : line_at (addr (files i)) x = lookup (points (idx i)) (x-bias L).
+Proof. reflexivity. Qed.
+End Image.
+Print Assumptions local_layout.

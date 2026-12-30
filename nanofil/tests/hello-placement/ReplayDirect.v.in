@@ -1,0 +1,49 @@
+(** For each direct call that the generator reports, we check the name
+    against the listing and compare destinations for repeated uses of
+    that name. This check cannot detect an omitted call. *)
+From Stdlib Require Import List String ZArith Bool Lia.
+From Backend Require Import Asm Amd64File ImageLines.
+Require Import Observed.
+Import ListNotations.
+Local Open Scope string_scope.
+
+Definition fi := "pizlonatedFI1066_atexit".
+Definition fip := "pizlonatedFIP1066_atexit".
+Definition operand (l : line) := match helper_form l with
+  | Ins "call" None [OPlt (LSym s)] => [s] | _ => [] end.
+Definition refs i := flat_map operand (listing i).
+Definition first (obs : list (nat * string * positive)) s :=
+  option_map snd (find (fun t => String.eqb (snd (fst t)) s) obs).
+Definition direct (l : line) := match l with
+  | Ins "call" None [OPlt (LSym _)] => true | _ => false end.
+Definition target a := existsb (Pos.eqb a) targets.
+Definition valid (code : list line) obs (t : nat * string * positive) :=
+  let '(p,s,a) := t in
+  match nth_error code p, first obs s with
+  | Some l, Some b => existsb (String.eqb s) (operand l) && Pos.eqb a b &&
+      (if String.eqb s fi then Pos.eqb a 0x594b0 && target a
+       else if target a then direct l else true)
+  | _,_ => false end.
+Definition check i := forallb (valid (listing i) (seen i)) (seen i).
+Lemma all_calls : forallb check (seq 0 38) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Lemma observed i p s a : i < 38 -> In (p,s,a) (seen i) ->
+  In s (refs i) /\ first (seen i) s = Some a /\
+  (s = fi -> a = 0x594b0%positive) /\
+  (s <> fi -> target a = true -> exists l, nth_error (listing i) p = Some l /\ direct l = true).
+Proof.
+  intros Bound Here. pose proof all_calls as All.
+  apply forallb_forall with (x:=i) in All; [|apply in_seq; lia].
+  unfold check in All. apply forallb_forall with (x:=(p,s,a)) in All; [|exact Here].
+  unfold valid in All. destruct (nth_error (listing i) p) as [l|] eqn:E; [|discriminate].
+  destruct (first (seen i) s) as [b|]; [|discriminate].
+  rewrite !andb_true_iff in All. destruct All as [[Used Eq] Case].
+  apply Pos.eqb_eq in Eq. subst b. split.
+  - apply existsb_exists in Used as (v & H & V). apply String.eqb_eq in V. subst v.
+    unfold refs. apply in_flat_map. exists l. split; [eapply nth_error_In; exact E|exact H].
+  - split; [reflexivity|]. destruct (String.eqb s fi) eqn:Test.
+    + apply andb_true_iff in Case as [C _]. apply Pos.eqb_eq in C.
+      apply String.eqb_eq in Test. split; [auto|congruence].
+    + apply String.eqb_neq in Test. split; [congruence|]. intros _ T. rewrite T in Case. now exists l.
+Qed.

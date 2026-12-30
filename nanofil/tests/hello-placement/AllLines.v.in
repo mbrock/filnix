@@ -1,0 +1,20 @@
+(** A return must resume on the line after the call. We check that
+    lookup selects that line and that no file contains a listed outside
+    destination. The generator checks instruction widths separately. *)
+From Stdlib Require Import List Bool ZArith Lia.
+From Backend Require Import ImageLines.
+Require Import ImageMiss Observed ReplayDirect.
+Definition ids := seq 0 38.
+Lemma checks : forallb (fun i => checked (listing i) (points i)) ids = true.
+Proof. vm_compute. reflexivity. Qed.
+Lemma tables : forallb (misses targets) (map points ids) = true.
+Proof. vm_compute. reflexivity. Qed.
+Lemma no_line i a x bias : i < 38 -> target a = true ->
+  x = (bias + Z.pos a)%Z -> lookup (points i) (x - bias) = None.
+Proof.
+  intros Bound Member Eq. eapply direct_miss; [exact tables| | |exact Eq].
+  - apply in_map. unfold ids. apply in_seq. lia.
+  - apply existsb_exists in Member as (v & V & E). now apply Pos.eqb_eq in E as ->.
+Qed.
+Print Assumptions checks.
+Print Assumptions no_line.

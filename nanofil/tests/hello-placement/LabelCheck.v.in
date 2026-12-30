@@ -1,0 +1,38 @@
+(** A private label can have a different address in each input file.
+    We compare the name and offset together, so two labels can name
+    the same instruction without hiding a missing name. *)
+From Stdlib Require Import List String ZArith Bool Lia.
+From Backend Require Import Asm Amd64ProcedureLoop ImageLines ImageEnvironment.
+Require Import AllLines Observed.
+Import ListNotations.
+Local Open Scope Z_scope.
+
+Definition agrees T i s x := negb (outside T s) &&
+  existsb (fun t => Z.eqb x (snd t) && String.eqb s (fst t)) (labels T i).
+Fixpoint scan (check : string -> Z -> bool) (code : list line) (xs : ImageLines.rows) :=
+  match code,xs with
+  | [],[] => true
+  | l::ls,_::ys => match l with
+    | Label (LSym s) => check s (offset ys O) | _ => true end && scan check ls ys
+  | _,_ => false end.
+Definition checked T i := scan (agrees T i) (listing i) (points i).
+
+Lemma scan_at check code xs p n : scan check code xs = true ->
+  nth_error code p = Some (Label (LSym n)) -> check n (offset xs (S p)) = true.
+Proof.
+  revert code xs. induction p; intros [|l ls] [|x ys] Test Line; try discriminate;
+    cbn [scan] in Test; apply andb_true_iff in Test as [Head Tail].
+  - injection Line as ->. exact Head.
+  - exact (IHp _ _ Tail Line).
+Qed.
+
+Lemma checked_at T i n p : checked T i = true -> label_pc (listing i) n = Some p ->
+  In (n,offset (points i) p) (labels T i) /\ outside T n = false.
+Proof.
+  intros C L. destruct (on_label _ _ _ L) as (k & -> & Line).
+  unfold checked in C. pose proof (scan_at _ _ _ _ _ C Line) as Test.
+  apply andb_true_iff in Test as [N Hit]. apply negb_true_iff in N.
+  apply existsb_exists in Hit as ([s x] & InList & H).
+  apply andb_true_iff in H as [A B]. cbn [fst snd] in A,B.
+  apply Z.eqb_eq in A. apply String.eqb_eq in B. subst x s. now split.
+Qed.

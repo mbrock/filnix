@@ -1,0 +1,64 @@
+(** We check each shared range against the thunk that Hello emits.
+    The loader supplies the addresses and resolves the external calls. *)
+From Stdlib Require Import List String ZArith Bool.
+From Stdlib Require Fin.
+From Backend Require Import Asm Layout Amd64Flow Amd64ProcedureLoop Amd64File SelectCrossEdge ImageEnvironment FunctionImage.
+From Backend Require Abi ImageLines.
+From Hello Require HelloOffsets.
+Require Import Observed ReplayDirect Routes Bridge FoldRanges.
+From Backend Require Import ImageFold.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope nat_scope.
+
+Definition plan j s :=
+  let md := snd (nth j HelloOffsets.units (0,[])) in
+  match Abi.lower_thunks (Abi.module_symbols md) md with
+  | Some ts => find (fun t => String.eqb (ident t) s) ts
+  | None => None end.
+Definition outside_call i j s := match first (seen i) s, first (seen j) s with
+  | Some x, Some y => Pos.eqb x y && via_plt i s && via_plt j s && negb (String.eqb s fi) && target x
+  | _,_ => false end.
+Lemma verified : forallb (check_pair 38 listing points plan outside_call) pairs = true.
+Proof. vm_compute. reflexivity. Qed.
+Print Assumptions verified.
+Local Opaque listing seen points pairs plan HelloOffsets.offsets.
+Section Placement.
+Variable files : Fin.t 38 -> file.
+Variable locate : Z -> option (Fin.t 38 * nat).
+Variable units : Fin.t 38 -> nat.
+Variable reloc : Fin.t 38 -> string -> option Z.
+Variable L : layout.
+Variable T : table.
+Variable H : helpers.
+Hypothesis Code : forall i, code (files i) = listing (idx i).
+Hypothesis Address : forall i p, address_of (addr (files i)) p = (bias L + ImageLines.offset (points (idx i)) p)%Z.
+Hypothesis Unit : forall i j, units i = units j.
+Hypothesis Runtime : forall i, rt (files i) = runtime T H (idx i).
+Hypothesis External : forall i j s x,
+  first (seen (idx i)) s = Some x -> first (seen (idx j)) s = Some x ->
+  via_plt (idx i) s = true -> via_plt (idx j) s = true -> s <> fi -> target x = true ->
+  exists y, reloc i s = Some y /\ reloc j s = Some y /\ locate y = None /\
+    symbol_address (rt (files i)) s = Some y /\ symbol_address (rt (files j)) s = Some y.
+
+Lemma outside_ok i j s : outside_call (idx i) (idx j) s = true ->
+  same_operand files locate reloc i j (OPlt (LSym s)).
+Proof.
+  unfold outside_call. destruct (first (seen (idx i)) s) as [x|] eqn:A; [|discriminate].
+  destruct (first (seen (idx j)) s) as [y|] eqn:B; [|discriminate].
+  rewrite !andb_true_iff, Pos.eqb_eq, negb_true_iff, String.eqb_neq.
+  intros [[[[<- P] Q] Ne] Out]. destruct (External i j s x A B P Q Ne Out) as (z & R & S & Miss & U & V).
+  exists z. do 5 (split; [assumption|]). rewrite !Runtime. split; reflexivity.
+Qed.
+Lemma shared i a j b n name : In (idx i,a,idx j,b,n,name) pairs ->
+  (forall k, k < n -> let x := address_of (addr (files i)) (a+k) in
+    line_at (addr (files i)) x = Some (a+k) -> locate x = Some (j,b+k)) ->
+  forall d, d < n -> folded files locate units reloc i (a+d) j (b+d).
+Proof.
+  intro Pair. pose proof verified as V.
+  apply forallb_forall with (x:=(idx i,a,idx j,b,n,name)) in V; [|exact Pair].
+  exact (ImageFold.shared 38 listing points plan outside_call files locate units reloc
+    (bias L) Code Address outside_ok i a j b n name (Unit i j) V).
+Qed.
+End Placement.
+Print Assumptions shared.

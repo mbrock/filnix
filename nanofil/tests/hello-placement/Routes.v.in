@@ -1,0 +1,33 @@
+(** The loader resolves a call through the linkage table to its first hop.
+    A weak thunk retains its local symbol even when a relocation bypasses it. *)
+From Stdlib Require Import List String Bool ZArith Lia.
+From Backend Require Import Asm Amd64File Amd64Flow Amd64ProcedureLoop ImageLines ImageEnvironment.
+From Hello Require Import HelloOffsets.
+Require Import Observed ReplayDirect AllLines.
+Import ListNotations.
+Local Open Scope string_scope.
+
+Definition plt_names i := flat_map (fun l => if direct l then operand l else []) (listing i).
+Definition via_plt i s := existsb (String.eqb s) (plt_names i).
+Definition classify i := let names := plt_names i in
+  forallb (fun '(p,s,a) =>
+    negb (String.eqb s fip) &&
+    Bool.eqb (target a) (outside offsets s || String.eqb s fi) &&
+    (negb (outside offsets s) || existsb (String.eqb s) names) &&
+    (negb (String.eqb s fi) || (Nat.eqb i 5 && Nat.eqb p 173))) (seen i).
+Lemma census : forallb classify ids = true.
+Proof. vm_compute. reflexivity. Qed.
+Lemma routes i p s a : i < 38 -> In (p,s,a) (seen i) ->
+  String.eqb s fip = false /\ target a = (outside offsets s || String.eqb s fi) /\
+  (outside offsets s = true -> via_plt i s = true) /\ (s = fi -> i = 5 /\ p = 173).
+Proof.
+  intros Bound Hit. pose proof census as C. apply forallb_forall with (x:=i) in C;
+    [|unfold ids; apply in_seq; lia]. unfold classify in C.
+  apply forallb_forall with (x:=(p,s,a)) in C; [|exact Hit]. cbv beta iota zeta in C.
+  rewrite !andb_true_iff in C. destruct C as [[[Alias Class] Plt] Site].
+  apply negb_true_iff in Alias. apply Bool.eqb_prop in Class. split; [exact Alias|].
+  split; [exact Class|]. split.
+  - intro O. rewrite O in Plt. exact Plt.
+  - intros ->. rewrite String.eqb_refl in Site. cbn [negb orb] in Site.
+    rewrite andb_true_iff,!Nat.eqb_eq in Site. exact Site.
+Qed.
