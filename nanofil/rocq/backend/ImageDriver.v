@@ -50,7 +50,8 @@ Proof.
   intros Valid Plain Reads Built Unique Env Honest Checks x d l pc u _ Actual Selected Kind Site Cut Machine Inv.
   unfold returns_only in Checks. pose proof (proj1 (forallb_forall _ _) Checks x (proj1 Site)) as Check.
   cbn beta in Check. rewrite Selected in Check. cbn [negb orb] in Check. apply andb_true_iff in Check as [No Test].
-  apply negb_true_iff in No. rewrite No,orb_false_r in Kind. rewrite Kind in Test.
+  apply negb_true_iff in No. unfold SelectFamilies.fam_dynamic in No.
+  rewrite No,orb_false_r in Kind. rewrite Kind in Test.
   assert (Typed : forall d l, SelectRuntime.ready w md d -> SelectLiveness.reached md ge d l ->
     LocatedTyped.located_operands (layout_of md) l).
   { intros f m Ok (fuel & init & first & Neg & Start & Reach). destruct Env as [Base _].

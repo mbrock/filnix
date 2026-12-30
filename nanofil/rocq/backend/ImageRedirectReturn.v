@@ -55,8 +55,10 @@ Proof.
     apply (proj1 (LinkedIR.lifetimes site (lc_mem l) o m Boundary) d _ Found). left. discriminate. }
   destruct (SelectIndirectExit.restore w md os a c l site b xs o m parent before pl rc ls K ro arrays k child (symbol_name b) v true
     Ready Plan Ctx Framed State Map Saved ltac:(rewrite <- Amount in SP; exact SP) Chain Prior Away Frames
+    (direct_at _ _ (proj1 (proj2 Site))) (fun Has => False_rect _ (Has Objects))
+    (fun Has => False_rect _ (Has Objects))
     (fun i Row => False_rect _ (no_saved _ Empty i Row)) Context Returned Stacks)
-    as (Current & Back & Old & K' & ro' & arrays' & Waiting & Trace & World & Scan & Free & Reserve & Words & Root).
+    as (Current & Back & Old & K' & ro' & arrays' & Waiting & Trace & _ & World & Scan & Free & Reserve & Words & Root).
   change (mkFunctionCall (symbol_name b) (callee b) xs (lc_mem l) child) with inner in Current,Words.
   rewrite Amount in Current.
   unfold back_at. rewrite <- (app_nil_r (release pop)). apply release_step; [exact Room|].

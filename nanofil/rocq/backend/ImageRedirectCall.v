@@ -81,7 +81,8 @@ Proof.
   { destruct Heap. constructor; rewrite <- ?Mem; eassumption. }
   rewrite Mem in Slots.
   destruct (SelectIndirectFrame.protect w md os a ge c l site b pl rc s u ls K ro arrays v k (symbol_name b) xs true
-    Program Ready Honest Reach (direct_at _ _ At) State (proj1 (proj2 Control) Objects) Member Suffix Plan Ctx Framed Depth Chain Count Prior (Keep K ro Active)
+    Program Ready Honest Reach (direct_at _ _ At) State (fun Has => False_rect _ (Has Objects))
+    (empty_locals _ _ _ _ _ _ _ Objects) Member Suffix Plan Ctx Framed Depth Chain Count Prior (Keep K ro Active)
     (Phase _ _ Older) Back Slots Lock ltac:(rewrite <- Amount in Room; exact Room) ltac:(change (packet_bytes inner mod 16 = 0); now rewrite Amount)
     Map ltac:(change (stack v + packet_bytes inner = stack u); now rewrite Amount) Thread Bytes BP Regs)
     as (Saved & Child & Pos & Align & Safe & Page & New & Free & Context & [thread Reg]
