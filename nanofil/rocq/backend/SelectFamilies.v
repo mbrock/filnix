@@ -41,6 +41,7 @@ From Backend Require SelectLaneReturn SelectLongReturn.
 From Backend Require SelectDataFrame SelectDataExit SelectDataRun SelectExternal SelectPanic.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect SelectReservation SelectImportLane.
 From Backend Require SelectTransmit SelectMixed SelectMixedCaller SelectDirectPacket SelectDirectSend SelectMixedWire.
+From Backend Require SelectAdapterCall SelectFastCall.
 From Backend Require SelectAdapterReturn SelectThunkFinish.
 From Backend Require SelectResult SelectImport SelectImportPacket SelectOutsideForm SelectStubGetter SelectImportRun SelectFree.
 From Backend Require Import Amd64Checks Text.
@@ -3232,18 +3233,25 @@ Section Calls.
 Context (scope : func -> bool).
 Hypothesis Checks : SelectScope.all_on family md scope = true.
 
-Theorem thunk_run table extended builtin variadic : (extended = true -> SelectLibrary.long_generic w) -> SelectRuntime.honest w rt -> forall x c l pc u,
+Theorem thunk_run_by (mode : routing a) table extended builtin variadic : (extended = true -> SelectLibrary.long_generic w) -> SelectRuntime.honest w rt -> forall x c l pc u,
   scope (fn x) = true -> SelectScope.outgoing md scope (fn x) ->
-  SelectLibrary.open_links_on scope extended OutsideStep w table rt _ a md ge c ->
+  (variadic = false -> (exists schedule, mode = FileRun a schedule) /\ SelectLibrary.open_links_on scope extended OutsideStep w table rt _ a md ge c) ->
+  (variadic = true -> forall ord eb off op idx d name sig args g,
+    action x = Instruction ord eb off op -> decode_named (unmark op) = Some (idx,d,TEntry name (SigNumber sig),args) ->
+    SelectImport.variadic_site md name g -> SelectImport.variadic_link w md a name g /\
+    stays_on mode (SelectMixedCaller.invoke (context x) (Abi.fast_args args) (SelectOutsideForm.target name sig)) /\
+    (forall v, stays mode (ins0 "call" [plt (getter_symbol (name_text name))]) v) /\
+    (forall v dst, line_at a (SelectRuntime.word_at v (effective_address (mkAddress RSI 8) v)) = Some dst -> stays mode SelectAdapterCall.generic_line v) /\
+    (forall v dst, line_at a (SelectRuntime.word_at v (get_reg S64 RSI v)) = Some dst -> stays mode SelectFastCall.indirect_line v)) ->
   (builtin = false -> variadic = false -> borrowed = true -> OutsideStep = Flavours.flagged /\ SelectLibrarySite.initial ge c /\ OpenLocated.open_reached OutsideStep md ge c l) ->
-  thunk_with (if builtin then false else borrowed) (if builtin || variadic then false else extended) builtin variadic md x = true -> site os md x l pc -> cuts os md pc = true -> amd64_reaches a c pc u ->
-  inv w md os a ge borrowed c l pc u -> segment FileCall.owned (SelectFileExit.file_result OutsideStep w ge) a hs ge lo
-    (cuts os md) (rep os md (inv w md os a ge borrowed)) c false l pc u.
+  thunk_with (if builtin then false else borrowed) (if builtin || variadic then false else extended) builtin variadic md x = true -> site os md x l pc -> cuts os md pc = true -> reaches mode c pc u ->
+  inv_by w md os a ge borrowed mode c l pc u -> run_by mode FileCall.owned (SelectFileExit.file_result OutsideStep w ge) ge lo
+    (cuts os md) (rep os md (inv_by w md os a ge borrowed mode)) c false l pc u.
 Proof.
-  intros Long Honest x c l pc u InScope Calls Link Borrow Ok (X & Fn & List & Match) Cut Machine Inv.
+  intros Long Honest x c l pc u InScope Calls OrdinaryLink NamedLink Borrow Ok (X & Fn & List & Match) Cut Machine Inv.
   unfold thunk_with in Ok. destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
   destruct (decode_named (unmark op)) as [[[[idx d] [|name tag]] args]|] eqn:Dec; try discriminate.
-  apply named_spec in Dec. destruct (unmark_spec op (context x) (eb_label eb)) as [Lines Count].
+  pose proof Dec as Decoded. apply named_spec in Dec. destruct (unmark_spec op (context x) (eb_label eb)) as [Lines Count].
   rewrite Dec in Lines,Count.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. apply andb_true_iff in Ok as [PermitLocals Ok].
   rewrite !andb_true_iff,Z.eqb_eq in Ok. destruct Ok as [[[[[[[Kind Linked] Depth] Dest] Input] Source] Room] Check].
@@ -3265,7 +3273,7 @@ Proof.
   4: { contradiction. }
   { unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
     injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func _). }
-  2: { exact (finish_pending w md os a ge borrowed hs c l pc u caller dest pop (SelectRuntime.linked_origins _ _ Honest) Inv Frame Size Window Pending). }
+  2: { exact (finish_pending_by w md os a ge borrowed mode c l pc u caller dest pop (SelectRuntime.linked_origins _ _ Honest) Inv Frame Size Window Pending). }
   destruct l as [[f st locals doom pt] cs m fuel]. destruct Control as (Doom & Local & Neg & _).
   cbn [lc_frame lf_fn lf_locals lf_doomed lf_at] in Fn,Match,Doom,Local. subst f doom.
   destruct pt as [|label [pred|]|]; try contradiction. destruct Match as [[-> At]|[Bad _]]; [|now elim (scalar_start os md x pc invoke d Built X Start Code)].
@@ -3325,6 +3333,7 @@ Proof.
     table name = Some binding -> fn_ret (SelectImport.callee binding) = Abi.result_ret res ->
     Abi.call_symbol_signature res args = Some tag -> Goal) end.
   { intros -> entry binding Target NoEntry NoGetter External Object Span Eligible Row Ret Symbol.
+    destruct (OrdinaryLink eq_refl) as [[schedule ->] Link].
     destruct (scalar_resume os md x rc false target _ d q (Abi.fast_args args) _ (mixed_free rc (Abi.fast_args args) _) Slot Target Code) as [Len Returns].
     rewrite NoEntry in Returns. fold (SelectMixedCaller.invoke rc (Abi.fast_args args) target) invoke in Len.
     rewrite Code in Placed. destruct (SelectRoutes.placed_split _ _ _ _ Placed) as [Here Moves].
@@ -3333,7 +3342,7 @@ Proof.
     rewrite <- Rest in Next. unfold finish in Done,Next. rewrite Code,length_app,Nat.add_assoc in Done,Next.
     destruct (proj1 (proj1 Link) name binding Row) as (_ & Find & Global & _ & Free & _ & _ & _ & Header).
     rewrite Object in Header. destruct Header as (obj & addr & Pin & Words & Entry).
-    refine (SelectLibraryRun.library_segment w md os a ge hs table c (SelectFileExit.local_result OutsideStep w ge)
+    refine (SelectLibraryRun.library_segment w md os a ge schedule table c (SelectFileExit.local_result OutsideStep w ge)
       s u (start os x) (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name tag args xs zs
       binding obj addr Honest (proj2 (proj1 (proj2 Link))) Unique Machine Inv State Neg Skip Member Older Plan Ctx
       Linked Depth Local (Effects eq_refl) Home Given (ex_intro _ b (conj InBlock InCall)) Row External Find Global Free Ret Symbol Object
@@ -3344,7 +3353,7 @@ Proof.
     - now rewrite Len.
     - rewrite Len. intros; apply Next; reflexivity. }
   destruct tag as [sig|r k].
-  2: { destruct extended,builtin,variadic; try discriminate. rewrite Built in Check.
+  2: { destruct variadic; [destruct extended,builtin; discriminate|]. destruct (OrdinaryLink eq_refl) as [_ Link]. destruct extended,builtin; try discriminate. rewrite Built in Check.
        destruct (SelectLibrarySpan.long_spec _ _ _ _ _ _ _ _ Check) as (Symbol & Sig & Eligible & Span & Getter & entry & Target & NoEntry).
        destruct (SelectStubGetter.external_spec _ _ _ _ Getter) as (_ & NoGetter & Direct & Alias & Get & Data).
        apply negb_true_iff in Kind. assert (External : SelectRuntime.outside_name md name).
@@ -3383,8 +3392,8 @@ Proof.
     rewrite <- Rest in Window,Site. rewrite <- Len in Inside,Suffix,Window,Site.
     assert (Direct : SelectImport.variadic_site md name g).
     { split; [exact Find|]. split; [exact Var|]. exists (fn x),b,res,args. auto. }
-    pose proof (proj1 (proj2 (proj2 (proj2 (proj2 Link))))) as Links.
-    destruct (Links _ _ Direct) as (addr & word & adapter & _ & _ & _ & Cell & Contents).
+    destruct (NamedLink eq_refl ord eb off op idx (General d) name sig args g eq_refl Decoded Direct) as (Links & Invoke & Getter & Generic & Private).
+    pose proof Links as (addr & word & adapter & _ & _ & _ & Cell & Contents).
     destruct (SelectNamedTarget.target os md a w name g pl ctx need ws out Built Unique Find Get
       (ex_intro _ word (conj Cell Contents)) Lower Alloc KindOf)
       as (i & body & Y & Listed & Body & Permit & Read & InCode).
@@ -3398,12 +3407,13 @@ Proof.
       split; [exact (nth_error_In _ _ (proj1 (item_facts _ _ Y)))|]. split; [exact Has|]. left. now exists name. }
     destruct (SelectNamedTarget.separate_spec _ Sep) as [Fresh Distinct].
     assert (Found : find_fn ge name = Some (Semantics.Defined g)) by (unfold find_fn; now rewrite (proj1 Env),Find).
-    exact (SelectNamedRun.named_run w md os a hs ge c (start os x) u (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel d name sig args (SelectLibrary.buffer_args args) g xs first bs
+    exact (SelectNamedRun.named_run w md os a mode ge c (start os x) u (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel d name sig args (SelectLibrary.buffer_args args) g xs first bs
       rc s zs (lowered x) im need ws out body (Item i g pl ctx Entry) (SelectFileExit.local_result OutsideStep w ge) Honest
       (ex_intro _ os (conj Built (conj eq_refl Unique))) Built Unique Links Direct Get Machine Inv State Neg Skip Member Older Plan Ctx Linked Depth
       SavedLocal Objects Home Given (SelectLibraryRun.buffered _ _ _ _ _ _ _ _ Classes Given) (SelectLibraryRun.same_lines args)
       Limit Sig Enough Budget Spans Len Here Inside Suffix Window (fun m fuel => ex_intro _ x (Site m fuel))
-      Found Params Fixed Width Blocks Nested Paid Ret (Fresh _) Distinct Y eq_refl eq_refl Listed Image Lower Alloc Installed Obj Result Body Permit Read InCode). }
+      Found Params Fixed Width Blocks Nested Paid Ret (Fresh _) Distinct Y eq_refl eq_refl Listed Image Lower Alloc Installed Obj Result Body Permit Read InCode Invoke Getter Generic (fun v => Private v _)). }
+  destruct (OrdinaryLink eq_refl) as [[schedule ->] Link].
   destruct (Abi.call_signature _ _) as [actual|] eqn:Sig; [|discriminate]. rewrite Built,!andb_true_iff,Z.eqb_eq in Check.
   destruct Check as [[[Safe Eq] Thunk] Generic]. subst actual.
   destruct (SelectOutsideForm.thunk_spec _ _ _ _ _ Thunk) as (Getter & entry & exit & Target & NoEntry & Out & Setup & Fast & End).
@@ -3442,7 +3452,7 @@ Proof.
        unfold SelectLibrary.generic_capable in Eligible. unfold Abi.call_symbol_signature in Eligible |- *.
        rewrite Sig in Eligible |- *. cbn iota in Eligible |- *. destruct (sig =? Abi.never_signature); [|reflexivity].
        destruct (Abi.word_codes _ _); discriminate. }
-  refine (SelectImportRun.import_segment w md os a ge hs table c (SelectFileExit.local_result OutsideStep w ge) s u (start os x) (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel
+  refine (SelectImportRun.import_segment w md os a ge schedule table c (SelectFileExit.local_result OutsideStep w ge) s u (start os x) (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel
     (lowered x) rc d name sig args xs zs addr entry exit Honest Link Machine Inv State Neg Skip Member Older Plan Ctx Linked Depth Local (Effects eq_refl) Home Room Given
     Route Sig Object NoGetter Target Setup Fast Out End Len Here _ _ _ _).
   - intros; apply Quiet; lia.
@@ -3451,6 +3461,23 @@ Proof.
   - now rewrite Len.
   - rewrite Len. intros; apply Next; reflexivity.
 Qed.
+
+Theorem thunk_run table extended builtin variadic : (extended = true -> SelectLibrary.long_generic w) -> SelectRuntime.honest w rt -> forall x c l pc u,
+  scope (fn x) = true -> SelectScope.outgoing md scope (fn x) ->
+  SelectLibrary.open_links_on scope extended OutsideStep w table rt _ a md ge c ->
+  (builtin = false -> variadic = false -> borrowed = true -> OutsideStep = Flavours.flagged /\ SelectLibrarySite.initial ge c /\ OpenLocated.open_reached OutsideStep md ge c l) ->
+  thunk_with (if builtin then false else borrowed) (if builtin || variadic then false else extended) builtin variadic md x = true -> site os md x l pc -> cuts os md pc = true -> amd64_reaches a c pc u ->
+  inv w md os a ge borrowed c l pc u -> segment FileCall.owned (SelectFileExit.file_result OutsideStep w ge) a hs ge lo
+    (cuts os md) (rep os md (inv w md os a ge borrowed)) c false l pc u.
+Proof.
+  intros Long Honest x c l pc u Active Calls Link.
+  refine (thunk_run_by (FileRun a hs) table extended builtin variadic Long Honest x c l pc u Active Calls
+    (fun _ => conj (ex_intro _ hs eq_refl) Link) _).
+  intros _ ord eb off op idx d name sig args g _ _ Site. split.
+  - exact (proj1 (proj2 (proj2 (proj2 (proj2 Link)))) name g Site).
+  - split; [apply file_stays|]. repeat split; intros; reflexivity.
+Qed.
+
 
 Theorem call_run_by (route : routing a) : SelectRuntime.honest w rt -> forall x c l pc u,
   SelectScope.outgoing md scope (fn x) -> fam_call_for borrowed md x = true -> site os md x l pc ->
@@ -4118,13 +4145,13 @@ Proof.
          assert (Nested : local_objects g <> [] -> SelectRuntime.nested md).
          { intro Has. exists (fn x),b,g,(binding_of rc d),args. split; [exact Member|]. split; [exact InBlock|].
            split; [exact (Steps.find_direct_in _ _ _ Find)|]. split; [exact Has|]. right. right. exists (Tmp q). exact (proj2 Both). }
-         apply (Lift []). refine (SelectPromotedRun.invoke (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c s v dst
+         apply (Lift []). refine (SelectPromotedRun.invoke (SelectFileExit.local_result OutsideStep w ge) w md os a ge (FileRun a hs) c s v dst
            (fn x) last (b_label b) rest (b_jump b) cs m fuel (lowered x) rc d q n base aux args xs zs g first bs sz params out
            (eb_label eb) idx (Item i g pl ctx Entry) im' body Built Unique Spare PaidTarget
            Program Honest Ready Outside Origin Reached AtCall CallReplay Back' Live
            At Neg Member Older Plan Ctx Linked Depth Objects Home Q GlobalOk Buffered ValuesIn Slot (slot_range _ _ _ _ Safe) Word Small Pin Links Dynamic
            Strong Ok Find Obj' Blocks Types Ret Nested Var Sep Enough Room Y eq_refl eq_refl Listed Image' Lower Alloc Installed Cell Permit ReadBody
-           InCode Setup Bound TailAt _ Exit).
+           InCode Setup Bound TailAt _ Exit (fun _ _ _ => eq_refl) (fun _ _ => eq_refl)).
          intros i' I. apply Open. split; [unfold ret in *; lia|exact (proj2 I)]. }
     refine (SelectGenericLocal.only_short (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c s v dst (fn x) last (b_label b) rest (b_jump b) cs m fuel (lowered x)
       rc (binding_of rc d) q n base aux args xs zs _ g sz params out (rep os md (finish_call []))

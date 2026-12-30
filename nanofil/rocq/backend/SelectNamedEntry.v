@@ -15,7 +15,7 @@ Local Open Scope Z_scope.
 Section CallerMode.
 Context {allow_locals : bool}.
 
-Lemma enter w md os {rt} (a : addresses rt (output_lines os)) ge c f st locals label rest j cs m fuel pt parent
+Lemma enter w md os {rt} (a : addresses rt (output_lines os)) (mode : SelectRouting.routing a) ge c f st locals label rest j cs m fuel pt parent
     rc pd ls generic g first bs ys mem y body addr im x :
   let s := call_machine c in let lo := layout_of md in let pc := start os x in
   let lf := mkLFrame f st locals None (Exec label rest j) in
@@ -26,7 +26,7 @@ Lemma enter w md os {rt} (a : addresses rt (output_lines os)) ge c f st locals l
   let init := seed rt inner im (lo_place lo g) (SelectRetained.body_sources g) bindings' in
   let next := mkLConfig (mkLFrame g init (SelectLocalStart.pending g) None (Enter (b_label first) None)) callers mem fuel in
   SelectLocalState.entry_credit w md c t g callers -> balance w allow_locals c (lc_frame next) callers mem ->
-  program_ok md ge -> SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
+  program_ok md ge -> SelectRuntime.ready w md c -> returns_outside a c /\ SelectRouting.services mode w md c ->
   (exists i, label_pc (output_lines os) (call_label c) = Some i) -> reached md ge c l ->
   lreachable ge lo l next -> LocatedReplay.replay md ge c next -> fuel < 0 ->
   variadic_func g = true -> fn_blocks g = first::bs -> (local_objects g <> [] -> SelectRuntime.nested md) ->
@@ -39,7 +39,7 @@ Lemma enter w md os {rt} (a : addresses rt (output_lines os)) ge c f st locals l
   limit t - stack_slack + 8 <= stack t -> stack t mod 16 = 8 -> depth (context x) + 8 <= stack t ->
   backed c t -> chain md s callers t t (frame_link rc parent::ls) ->
   Forall2 (SelectSuspended.caller md rt t) callers (frame_link rc parent::ls) -> callers_linked w s t t ->
-  SelectRetained.resident w md c next t -> rep os md (inv w md os a ge allow_locals) c next pc t.
+  SelectRetained.resident w md c next t -> rep os md (inv_by w md os a ge allow_locals mode) c next pc t.
 Proof.
   intros s lo pc lf l callers inner t fn' bindings' init next Credit Reserved Program Ready External Origin Reach Path Replay Neg
     Var Blocks Nested Return Member F EntryAt List Image Typed Load Packet Borrow Index Floor Align Depth

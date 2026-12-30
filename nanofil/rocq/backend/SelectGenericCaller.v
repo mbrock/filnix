@@ -9,7 +9,8 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64StaticUsesLines Amd64LoopGuard Located LocatedAllocation Gimso SelectRep SelectStack SelectCall
   SelectReturn SelectDriver SelectInv SelectLocal SelectFragment SelectFile SelectInvoke SelectPacket
   SelectSpill SelectGenericSend SelectGenericSetup SelectAdapterCall SelectRoutes.
-From Backend Require SelectRuntime SelectRetained SelectNamedGetter.
+From Backend Require SelectRuntime SelectRetained SelectImportRun ImageLibraryLines.
+From Backend Require Import SelectRouting EmitInst.
 From Backend Require Import SelectImport.
 Import ListNotations.
 Local Open Scope list_scope.
@@ -22,7 +23,7 @@ Proof.
   destruct k; cbn [map Abi.indexed flat_map]; now rewrite IH.
 Qed.
 
-Lemma setup_segment {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s u l pc pl rc off base e R args xs zs
+Lemma setup_segment_by {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routing a) c s u l pc pl rc off base e R args xs zs
     (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let outer := call_machine c in let lo := layout_of md in let f := lf_fn (lc_frame l) in
   let sy := Abi.module_symbols md in let lines := setup rc args in let last := (pc + length lines)%nat in
@@ -31,11 +32,11 @@ Lemma setup_segment {result : FileCall.exit_contract} (LocalExit : SelectCall.lo
   slot (rc_cx rc) KAux = Some off -> 8 <= off <= depth rc -> contents s u off = base -> wrap S64 base = base ->
   packed rc s u e R (buffer_args args) xs zs -> (length args <= 32)%nat -> placed_at (output_lines os) pc (lines ++ [generic_line]) ->
   (forall i, (pc < i <= last)%nat -> cuts os md i = false) ->
-  amd64_reaches a c pc u ->
-  (forall v, amd64_reaches a c last v -> prepared s u v base args -> packet_at c R v 0 (buffer_args args) xs -> backed c v ->
+  reaches mode c pc u ->
+  (forall v, reaches mode c last v -> prepared s u v base args -> packet_at c R v 0 (buffer_args args) xs -> backed c v ->
     SelectRuntime.represents_memory w v (lc_mem l) -> nth_error (output_lines os) last = Some generic_line ->
-    segment FileCall.owned result a hs ge lo (cuts os md) after c false l last v) ->
-  segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
+    run_by mode FileCall.owned result ge lo (cuts os md) after c false l last v) ->
+  run_by mode FileCall.owned result ge lo (cuts os md) after c false l pc u.
 Proof.
   intros outer lo f sy lines last Ready Back Roots State Plan Ctx Framed Aux Range Word Small Given Size Here Inside Reach Next.
   destruct (placed_split _ _ _ _ Here) as [Start Call]. destruct (placed_cons _ _ _ _ Call) as [Line _].
@@ -61,10 +62,20 @@ Proof.
   { destruct Borrow as [->|[Borrow [at' Local]]]; [exact Run|]. rewrite Eq in Chain,Local.
     eapply (nested_fragment LocalExit); [exact Chain|exact Borrow|exact Local|exact Run]. }
   assert (Open : cuts os md last = false) by (apply Inside; unfold last; destruct lines; [contradiction|cbn [length]; lia]).
+  assert (Stay : stays_on mode lines).
+  { apply ImageLibraryLines.plain. unfold lines,setup. rewrite !ImageLibraryLines.append.
+    split.
+    - clear -rc args. induction (Abi.generic_args args) as [|[i k [v|j] low] cells IH]; [reflexivity| |].
+      all: cbn [flat_map]; apply ImageLibraryLines.append; split; [|exact IH].
+      + unfold rgeneric_call_arg. rewrite !ImageLibraryLines.append. split; [apply ImageLibraryLines.load_value|].
+        split; [destruct low as [[p|p]|]; try reflexivity; unfold rlower_load,lower_load,slot_load,with_slot; destruct p; try reflexivity; destruct (slot _ _); reflexivity|].
+        split; [unfold slot_load,with_slot; destruct (slot _ _); reflexivity|unfold cell_stores; destruct (i <? inline_cells); reflexivity].
+      + reflexivity.
+    - unfold slot_load,with_slot. destruct (slot (rc_cx rc) KThread), (slot (rc_cx rc) KAux); repeat split. }
   destruct lines; [contradiction|].
-  refine (placed_continuation FileCall.owned result a hs c ge lo (cuts os md) after _ last l _ _ _ _ _
-    (rt_refl _ _ _) Start eq_refl ltac:(intros; apply Inside; lia)
-    (SelectNamedGetter.follows a c ge lo result post _ _ _ _ _ Start eq_refl Reach Outer)).
+  refine (placed_local mode c ge lo (cuts os md) after _ last l _ _ _ _ _
+    Stay (rt_refl _ _ _) Start eq_refl ltac:(intros; apply Inside; lia)
+    (SelectImportRun.follows_by md os a ge c (result:=result) mode post _ _ _ _ _ Stay Start eq_refl Reach Outer)).
   intros dst cfg v i _ [(-> & -> & Prep & Packet) Follow] To. change (i = last) in To. rewrite To,Open.
   specialize (Follow last eq_refl).
   pose proof Prep as [Map [_ [_ [_ [Bytes _]]]]]. apply Next; try assumption.
@@ -73,3 +84,18 @@ Proof.
     refine (proj1 (SelectRuntime.private_stable _ _ _ Ready _ v _ (SelectRetained.history_at _ _ _ _ _ _ _ _ Heap) _)).
     intros x Away. split; [apply Bytes; unfold cc; rewrite TLS; intro Hit; apply Away; right; now right|now rewrite Map].
 Qed.
+Lemma setup_segment {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result) {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs c s u l pc pl rc off base e R args xs zs
+    (after : function_call -> lconfig -> nat -> machine -> Prop) :
+  let outer := call_machine c in let lo := layout_of md in let f := lf_fn (lc_frame l) in
+  let sy := Abi.module_symbols md in let lines := setup rc args in let last := (pc + length lines)%nat in
+  SelectRuntime.ready w md c -> backed c u -> SelectRetained.resident w md c l u -> active_frame w md os a c s l u ->
+  Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true ->
+  slot (rc_cx rc) KAux = Some off -> 8 <= off <= depth rc -> contents s u off = base -> wrap S64 base = base ->
+  packed rc s u e R (buffer_args args) xs zs -> (length args <= 32)%nat -> placed_at (output_lines os) pc (lines ++ [generic_line]) ->
+  (forall i, (pc < i <= last)%nat -> cuts os md i = false) ->
+  amd64_reaches a c pc u ->
+  (forall v, amd64_reaches a c last v -> prepared s u v base args -> packet_at c R v 0 (buffer_args args) xs -> backed c v ->
+    SelectRuntime.represents_memory w v (lc_mem l) -> nth_error (output_lines os) last = Some generic_line ->
+    segment FileCall.owned result a hs ge lo (cuts os md) after c false l last v) ->
+  segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
+Proof. exact (setup_segment_by LocalExit w md os a ge (FileRun a hs) c s u l pc pl rc off base e R args xs zs after). Qed.

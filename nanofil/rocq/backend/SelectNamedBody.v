@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
-From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Memory Amd64Machine Amd64Step
+From Backend Require Import SelectRouting Asm Plan Layout Regs EmitObject Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64AuditCompiler Amd64AuditInterface Amd64StaticUsesLines Amd64AuditWorld Amd64File Amd64Procedure
   Amd64ProcedureLoop Amd64LoopGuard Amd64Labels Located LocatedAllocation Gimso SelectRep SelectStack
   SelectDriver SelectCall SelectPacket SelectFile SelectRoutes SelectRetained SelectHomes SelectImportLane SelectReturn
@@ -23,17 +23,17 @@ Section CallerMode.
 Context {allow_locals : bool}.
 
 Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md os {rt}
-    (a : addresses rt (output_lines os)) hs ge c pc u K ro arrays f st locals label tail j cs m fuel d pt pd args g xs ys first bs
+    (a : addresses rt (output_lines os)) (mode : routing a) ge c pc u K ro arrays f st locals label tail j cs m fuel d pt pd args g xs ys first bs
     rc parent before R raw pl im generic need ws res body x entry ls :
   let code := output_lines os in let s := call_machine c in let sy := Abi.module_symbols md in let lo := layout_of md in
   let r := binding_of rc d in
   let l := mkLConfig (mkLFrame f st locals None pt) cs m fuel in let lf := mkLFrame f st locals None (Exec label tail j) in
   let callers := (lf,pd)::cs in let links := frame_link rc parent::ls in
   let k := List.length (Abi.fast_params (fn_params g)) in let n := List.length (fn_params g) in
-  let target := start os x in let cut := cuts os md in let rel := rep os md (inv w md os a ge allow_locals) in
+  let target := start os x in let cut := cuts os md in let rel := rep os md (inv_by w md os a ge allow_locals mode) in
   let program := SelectVariadicRoute.rest generic need ws res in
   balance w allow_locals c lf cs m -> saved_locals md c lf cs -> (allow_locals = false -> local_objects f = []) -> local_target g (context x) = true ->
-  program_ok md ge -> ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
+  program_ok md ge -> ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ services mode w md c ->
   (exists i, label_pc code (call_label c) = Some i) -> reached md ge c l -> LocatedReplay.replay md ge c l -> fuel < 0 ->
   backed c before -> active_frame w md os a c parent l before -> rc_framed rc = true -> frame_link rc parent <> 0 ->
   frame_link rc parent <> tls parent+16 -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
@@ -46,7 +46,7 @@ Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w
   (forall p, stack entry <= p < stack s+8 -> bytes u p = bytes entry p) ->
   tls u = tls s -> get_reg S64 RBX u = tls s -> get_reg S64 RSI u = 8 * Z.of_nat (List.length args) ->
   SelectGenericSend.packet_at c (home_lower w K m ro u) u 0 args xs -> (List.length args <= 32)%nat ->
-  amd64_reaches a c pc u -> nth_error code pc = Some SelectVariadicRoute.helper ->
+  reaches mode c pc u -> nth_error code pc = Some SelectVariadicRoute.helper ->
   limit s - 1072 <= stack u -> 504 <= stack u <= stack s-24 -> stack u mod 16 = 0 ->
   limit s - stack_slack + 16 + pop k + depth (context x) <= stack u ->
   packed rc parent before (view (lo_place lo f) st) R args xs raw ->
@@ -67,6 +67,7 @@ Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w
   Abi.public_object g = Some (GenericOnly need ws res) -> In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] ->
   linked_word rt (generic ++ ".body") 0 = Some body -> body_read rt code body 8 Read ->
   (forall v m, represents_memory w v m -> accessible S64 body v = true /\ read_at S64 (bytes v) body = address_of a target) ->
+  (forall state, line_at a (SelectRuntime.word_at state (get_reg S64 RSI state)) = Some target -> stays mode SelectFastCall.indirect_line state) ->
   (target < List.length code)%nat -> unique_labels code = true -> placed_at code (S pc) program ->
   (forall i, (S pc <= i < S pc + List.length program)%nat -> cut i = false) ->
   (let window := fun (W : machine -> nat -> Prop) => forall t last, caller_pc t = address_of a last -> (last < List.length code)%nat ->
@@ -83,13 +84,13 @@ Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w
     dynamic_home (lo_place lo f) rc d /\ stack entry + 8 = stack before /\ protected entry u /\
     window (fun t last => read_at S64 (bytes t) (stack t + pop k + 32) = caller_pc entry ->
       SelectAdapterFrame.promoted_window md os a lf cs rc r g t last (pop k)))) ->
-  segment FileCall.owned result a hs ge lo cut rel c false l pc u.
+  run_by mode FileCall.owned result ge lo cut rel c false l pc u.
 Proof.
   intros code s sy lo r l lf callers links k n target cut rel program Reserve SavedLocal Objects BudgetOK Program Ready Honest Built External Origin Reach Replay Neg
     Back State Framed NZ Apart Plan Ctx Susp Below Chain Parents Wait Old
     Map Heap Lock Head Limit Prefix Linked Slots Same TLS BX Length Packet Count Path Line Low Range Align Depth
     Pack Types Enough Small Fit Blocks Locals Var Receipt Unique Member F EntryAt Listed Image Lower CtxG Inputs
-    Object Ret Link Own Read Bound Labels HerePC Open Route.
+    Object Ret Link Own Read LocalTarget Bound Labels HerePC Open Route.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & q & P & Q & Body).
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context sy f pl = Some q) in Q. rewrite Ctx in Q. injection Q as <-.
@@ -148,7 +149,7 @@ Proof.
   assert (WaitJ : waiting_all w md PacketKeep m ro entry callers links).
   { eapply waiting_change; [exact Here|exact WaitU|reflexivity|apply same_rows| |intros; symmetry; apply Same; lia].
     intros z Z. destruct (MetaU z Z). split; congruence. }
-  refine (SelectPromotion.call w md a hs ge lo cut rel c l pc u args xs K ro arrays Ready Honest Built External Path Line
+  refine (SelectPromotion.call w md a mode ge lo cut rel c l pc u args xs K ro arrays Ready Honest Built External Path Line
     ltac:(fold s; lia) Align TLS Length Count Packet Reduced Prefix (proj1 (proj2 Replay)) _).
   intros v more flags arr b mem Space Loan Call Pair Words Fresh Extent Empty Root Ext Prior Held At.
   destruct (above _ _ _ _ _ Ready Map ltac:(fold s; lia) Loan Call) as (Stack & BackV & _).
@@ -157,10 +158,10 @@ Proof.
   { split; [intros; apply (proj1 Ext),Sub; assumption|]. intros i obj RowF [T|D]; apply (proj2 Ext _ _ RowF); [left; now apply Sub|now right]. }
   destruct (older w md c l u v J ro arrays more mem flags Ready TLS Prefix Linked Traced ScanU Lock Loan Call TraceExt)
     as (Links & Scan & Top & Free). fold s in Links,Scan,Top,Free.
-  refine (SelectSnapshotEnter.enter w md a hs ge cut rel c (S pc) v more flags arr l callers m fuel (view (lo_place lo f) st) args g xs ys first b
+  refine (SelectSnapshotEnter.enter w md a mode ge cut rel c (S pc) v more flags arr l callers m fuel (view (lo_place lo f) st) args g xs ys first b
     rc parent before R raw (lowered x) (context x) im generic need ws res body target (fun init => Receipt b init Extent Words Fresh) Ready BackV Held Fresh Empty Root
     eq_refl Pair Words ltac:(fold s; lia) ltac:(fold s; lia) Pack Types Enough Small Fit Var Unique Lower CtxG Inputs
-    Object Ret Link Own (fun h => Read h _) Bound Labels HerePC Open _).
+    Object Ret Link Own (fun h => Read h _) LocalTarget Bound Labels HerePC Open _).
   intros y last final arrays' zs h inner t init next Steps Past Grow Previous New Typed Load Receive SP Pages Outside Keep Len Bank Last End Clear.
   destruct (SelectSnapshotFrame.pushed w md c u v y body (address_of a last) k h _ zs Ready Map Loan Call TLS Limit BX Fit
     ltac:(fold s; lia) ltac:(fold s; lia) SP Pages Outside Keep Len Bank)
@@ -240,8 +241,8 @@ Proof.
       apply SelectBank.resume. eapply SelectBank.chain; [exact (SelectBank.refund w c [] m m Before eq_refl)|].
       intros _ Stable count _ FreeSpace. rewrite (surjective_pairing (local_space w)) in FreeSpace |- *.
       exact (Space Stable _ _ (Z.le_refl _) FreeSpace). }
-  rewrite Cut. apply leaf.
-  exact (SelectNamedEntry.enter w md os a ge c f st locals label tail j cs m fuel pt parent rc pd ls
+  rewrite Cut. apply local_leaf.
+  exact (SelectNamedEntry.enter w md os a mode ge c f st locals label tail j cs m fuel pt parent rc pd ls
     generic g first bs _ mem y body (address_of a last) im x Paid Credit Program Ready External Origin Reach Steps Past Neg
     Var Blocks Locals Resume Member F EntryAt Listed Image Typed Load Args Borrow Index
     ltac:(change (limit t - stack_slack + 8 <= stack t); lia) Aligned

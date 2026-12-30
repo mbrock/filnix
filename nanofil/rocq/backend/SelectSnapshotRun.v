@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Syntax Values Memory Semantics.
-From Backend Require Import Asm Plan Layout EmitObject Amd64Word Amd64Memory Amd64Machine Amd64Step
+From Backend Require Import SelectRouting Asm Plan Layout EmitObject Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64Labels Amd64File Located Gimso SelectRep
   SelectTerms SelectRetained SelectFile SelectPacket SelectRoutes SelectVariadicStep SelectSnapshotAccess
   SelectSnapshotArgs SelectSnapshotLoad SelectSnapshotBank SelectSnapshotLayout SelectSnapshotStack
@@ -28,9 +28,9 @@ Proof.
 Qed.
 
 Theorem execute {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code}
-    (a : addresses rt code) hs ge lo cut rep c l pc v K ro arrays m xs b g k ws zs ops vals n body target :
+    (a : addresses rt code) (mode : routing a) ge lo cut rep c l pc v K ro arrays m xs b g k ws zs ops vals n body target :
   let s := call_machine c in let t := staged k ops vals v b in let program := lines k ws zs ops vals g in
-  let resume := (pc + List.length program)%nat in let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let resume := (pc + List.length program)%nat in let run := run_by mode FileCall.owned result ge lo cut rep c in
   SelectRuntime.ready w md c -> retained_on w md c l v K ro arrays -> backed c v ->
   lc_mem l = promoted m xs b -> (xs <> [] -> fresh m (packet_request xs) b) -> (xs = [] -> b = 0) ->
   (xs <> [] -> K (Memory.new_id m b) /\ ro (Memory.new_id m b) = true) -> get_reg S64 RAX v = b -> get_reg S64 RDX v = b ->
@@ -43,13 +43,14 @@ Theorem execute {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} 
   List.length vals = spills k ->
   linked_word rt (g ++ ".body") 0 = Some body -> body_read rt code body 8 Read ->
   accessible S64 body t = true -> read_at S64 (bytes t) body = address_of a target ->
+  (forall u, line_at a (SelectRuntime.word_at u (get_reg S64 RSI u)) = Some target -> stays mode SelectFastCall.indirect_line u) ->
   (target < List.length code)%nat -> (resume < List.length code)%nat ->
   unique_labels code = true -> placed_at code pc program -> (forall j, (pc < j < resume)%nat -> cut j = false) ->
   (forall z, bare z = fill bank ws zs t ->
     run (cut target) l target (push_address (prepared z body) (address_of a resume))) -> run false l pc v.
 Proof.
   intros s t program resume run Ready Held Back Mem Fresh Empty Root A D Fit Range Floor Enough Count Len
-    Stable Fetch Stack Slots Link Own Map Word Bound Last Unique Here Open Done.
+    Stable Fetch Stack Slots Link Own Map Word LocalTarget Bound Last Unique Here Open Done.
   assert (Small : wrap S64 b = b) by (rewrite <- A; apply wrap_small,get_reg_range).
   destruct (stage a w md c lo l v b k ops vals K ro arrays m xs Ready Held Back Mem Fresh Root A Fit Range Floor
     (Forall2_length Stack) Slots (full_words _ _ _ _ _ _ Stack Small))
@@ -64,13 +65,14 @@ Proof.
   apply placed_split in Here as [Header Here]. apply placed_split in Here as [Reserve Here].
   apply placed_split in Here as [Stores Here]. apply placed_split in Here as [Load Jump].
   change (List.length (header (g ++ ".aux"))) with 8%nat in Reserve,Stores,Load,Jump.
-  refine (read_header w md a hs ge lo cut rep c l pc v K ro arrays m xs b _ Held Mem Fresh Empty Root A D Unique Header
+  refine (read_header w md a mode ge lo cut rep c l pc v K ro arrays m xs b _ Held Mem Fresh Empty Root A D Unique Header
     ltac:(intros; apply Open; lia) _). intros u Image. rewrite Open by lia.
   destruct (fields _ _ A) as (Bytes & M & R12b & R13a & Reg).
   assert (Pos : stack u = stack v) by (change (stack (bare u) = stack v); rewrite Image; apply Reg; discriminate).
   assert (Mu : mapped u = mapped v) by (change (mapped (bare u) = mapped v); now rewrite Image).
   pose proof (allocate a c lo l k u Fit ltac:(lia)) as Trace.
-  refine (SelectPair.run_trace a hs ge lo cut rep c l _ u _ _ Trace Reserve ltac:(intros; apply Open; lia) _).
+  refine (SelectPair.run_trace_by a mode ge lo cut rep c l _ u _ _ _ Trace Reserve ltac:(intros; apply Open; lia) _).
+  { unfold reserve_stack. destruct (pop k >? 0); intros line H state; cbn in H; [destruct H as [<-|[]]|contradiction]. apply ordinary_here. discriminate. }
   intros x (Exact & At & Bx & Mx & _ & Saved).
   assert (Bu : bytes u = bytes v) by (change (bytes (bare u) = bytes v); now rewrite Image).
   assert (Private : private_change s v x) by (intros p _; now rewrite Mx,Mu,Bx,Bu).
@@ -79,11 +81,11 @@ Proof.
   assert (Array : (0 < n)%nat -> get_reg S64 R13 x = Amd64Aux.aux_address (Amd64Machine.bytes v) b).
   { intro N. rewrite Saved by (cbn; intuition discriminate). change (get_reg S64 R13 (bare u) = Amd64Aux.aux_address (Amd64Machine.bytes v) b).
     rewrite Image. apply R13a. destruct (Fresh ltac:(intro E; rewrite E in Enough; cbn in Enough; lia)) as [[Low _] _]. lia. }
-  refine (spill a c lo l hs ge cut rep b n g Count Unique w md v Ready Back Stable ops vals Stack _ x 0
+  refine (spill a c lo l mode ge cut rep b n g Count Unique w md v Ready Back Stable ops vals Stack _ x 0
     (eq_trans Mx Mu) Private Ptr Array ltac:(lia) ltac:(lia) ltac:(fold s; lia) ltac:(fold s; lia) Stores
     ltac:(intros; apply Open; unfold stores; lia) _).
   intros y Final. assert (Y : bare y = t) by (unfold t,staged,stacked; rewrite <- Image; change (bare y = written ops vals 0 (reserved k u)); now rewrite <- Exact,written_bare).
-  refine (registers a c lo l hs ge cut rep t b n g Reads Count Unique ws zs Bank bank _ y (incl_refl _) Len
+  refine (registers a c lo l mode ge cut rep t b n g Reads Count Unique ws zs Bank bank _ y (incl_refl _) Len
     _ _ _ _ Load ltac:(intros; apply Open; unfold load in *; lia) _).
   - now rewrite <- Y.
   - now rewrite <- Y.
@@ -93,7 +95,7 @@ Proof.
     assert (Same : bytes z = bytes t /\ mapped z = mapped t).
     { rewrite <- Y,B,P. destruct zs as [|x0 [|x' [|x'' [|x''' tail]]]]; now split. }
     assert (ZP : stack z = stack t) by (unfold stack; rewrite Regs,place_other by (cbn; intuition discriminate); now rewrite <- Y).
-    refine (enter a hs ge lo cut rep c l _ z _ body target Link Own _ _ Bound Last ltac:(fold s; lia)
+    refine (enter a mode ge lo cut rep c l _ z _ body target Link Own _ _ LocalTarget Bound Last ltac:(fold s; lia)
       ltac:(fold s; lia) _ Jump ltac:(apply Open; lia) ltac:(apply Open; lia) _).
     + unfold accessible. now rewrite (proj2 Same).
     + now rewrite (proj1 Same).

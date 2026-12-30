@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List String ZArith Lia Relations.
 From Nanofil Require Import Syntax Values Memory Semantics Identity.
-From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Flow Amd64File Amd64NativeHeap
+From Backend Require Import SelectRouting Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Flow Amd64File Amd64NativeHeap
   Amd64Procedure Amd64ProcedureLoop Amd64Checks Located Gimso SelectFile SelectGetter SelectHelper
   SelectRep SelectHeap SelectFootprint SelectRuntime SelectRetained SelectInline SelectGenericSend.
 From Backend Require SelectVariadicStep SelectBankGrow.
@@ -163,10 +163,10 @@ Proof.
 Qed.
 
 Theorem call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code}
-    (a : addresses rt code) hs ge lo cut rep c l pc v args xs K ro arrays :
-  let s := call_machine c in let m := lc_mem l in let run := segment FileCall.owned result a hs ge lo cut rep c in
-  ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
-  amd64_reaches a c pc v -> nth_error code pc = Some (ins0 "call" [plt helper]) ->
+    (a : addresses rt code) (mode : routing a) ge lo cut rep c l pc v args xs K ro arrays :
+  let s := call_machine c in let m := lc_mem l in let run := run_by mode FileCall.owned result ge lo cut rep c in
+  ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ services mode w md c ->
+  reaches mode c pc v -> nth_error code pc = Some (ins0 "call" [plt helper]) ->
   limit s - 1072 <= stack v <= stack s -> stack v mod 16 = 0 ->
   reg64_at v RDI = tls s -> reg64_at v RSI = 8 * Z.of_nat (List.length args) ->
   (List.length args <= 32)%nat -> packet_at c (home_lower w K m ro v) v 0 args xs ->
@@ -179,13 +179,13 @@ Theorem call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w m
     extends (small w K v m xs) m ro more next flags ->
     (forall d e, object_region d (m_regions m) = Some (mkRegion d e Stack Live) -> more d -> small w K v m xs d) ->
     (forall cfg, lc_mem cfg = next -> retained_on w md c cfg t more flags arr) ->
-    amd64_reaches a c (S pc) t -> exists cfg, lreachable ge lo l cfg /\ run (cut (S pc)) cfg (S pc) t) ->
+    reaches mode c (S pc) t -> exists cfg, lreachable ge lo l cfg /\ run (cut (S pc)) cfg (S pc) t) ->
   run false l pc v.
 Proof.
   intros s m run R H Built Sites Reach Line Range Align Thread Size Count Packet State Prefix Empty Next.
   pose proof (history_at _ _ _ _ _ _ _ _ State) as History. pose proof (locks_at _ _ _ _ _ _ _ _ State) as Lock.
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
-  eapply (helper_line w md a hs ge lo cut rep c l pc v helper);
+  eapply (helper_line_by w md a mode ge lo cut rep c l pc v helper);
     [exact R|exact H|exact Built|exact Sites|exact Reach|exact Line|reflexivity|discriminate| | |exact History|exact Lock| |].
   - unfold helper,reporter; simpl; intuition discriminate.
   - split; [exact Range|]. split; [exact Align|]. split; [now left|]. right. right. unfold helper,site_helpers. simpl. tauto.

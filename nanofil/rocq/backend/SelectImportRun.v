@@ -270,9 +270,9 @@ Proof.
   rewrite Object in Fast. exact (conj Outside (conj Find (conj Global (conj Free (conj Name (conj Reporter (conj Check Fast))))))).
 Qed.
 
-(** We follow the processor to the thunk's entry as in
-    [SelectNamedGetter.follows]. In a linked image each call along
-    that path must stay in the file. *)
+(** A jump can skip the last lines of a fragment. We follow the
+    processor to the actual destination and check that each call
+    along the way stays in the file. *)
 Lemma follows_by (mode : routing a) post lines pc l u last :
   stays_on mode lines -> placed_at (output_lines os) pc lines -> (pc + List.length lines)%nat = last -> reaches mode c pc u ->
   fragment result a c ge lo post lines pc l u ->

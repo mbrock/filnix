@@ -83,8 +83,8 @@ Proof.
     - injection Object as <- _ _. now rewrite Zlength_correct,length_map.
     - destruct (Abi.signature _ _) as [sg|]; [|discriminate]. destruct (Z.eqb sg Abi.never_signature); [|discriminate].
       injection Object as <- _ _. now rewrite Zlength_correct,length_map. }
-  refine (only_jump w md os a c ge lo hs l v last g n base need ws res after Built Unique Ready Honest Pin Links Dynamic
-    Strong Ok Find Object Mapped Hist Base Path _ _ Line Last _); try lia.
+  refine (only_jump w md os a c ge lo (SelectRouting.FileRun a hs) l v last g n base need ws res after Built Unique Ready Honest Pin Links Dynamic
+    Strong Ok Find Object Mapped Hist Base Path _ _ Line Last (fun _ _ => eq_refl) _); try lia.
   intros index _ Pos Body Inside.
   refine (SelectGenericRoute.early_stop w md os a c ge lo hs l (push_address v (address_of a (S last))) index (impl_symbol 0 (name_text n)) need ws res true after
     Built Unique Ready Mapped _ _ Body Inside _ _ _); try lia.

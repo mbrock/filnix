@@ -63,14 +63,16 @@ Definition lines args := setup args ++ [generic_line].
 Theorem send_run {result : FileCall.exit_contract} ge pc entry alloc rc parent before e R args xs zs n g dst v :
   let name := impl_symbol 0 (name_text n) in let sp := stack entry in let bottom := sp-24-alloc in
   let last := (pc + List.length (lines args))%nat in
-  honest w rt -> ready w md c -> variadic_links w md a -> variadic_site md n g ->
+  honest w rt -> ready w md c -> variadic_link w md a n g -> variadic_site md n g ->
   label_pc code name = Some dst -> (dst < List.length code)%nat -> (last < List.length code)%nat ->
   guarded w s entry bottom (lc_mem l) n zs v -> backed c entry ->
   8 + 8*Z.of_nat (List.length zs) <= alloc <= stack_slack ->
   8 <= bottom -> limit s - stack_slack <= bottom-8 -> sp+8 <= stack s ->
   packed rc parent before e R args xs zs -> (List.length args <= 32)%nat ->
-  fragment result a c ge lo (fun d next mid => d = Some (Named name) /\ next = l /\ sent c entry alloc R args xs (address_of a last) mid)
-    (lines args) pc l v.
+  trace a c lo l (setup args) v (fun u =>
+    line_at a (word_at u (effective_address (mkAddress RSI 8) u)) = Some dst /\
+    fragment result a c ge lo (fun d next mid => d = Some (Named name) /\ next = l /\ sent c entry alloc R args xs (address_of a last) mid)
+      [generic_line] (pc + List.length (setup args))%nat l u).
 Proof.
   intros name sp bottom last H Ready Links Site Label Bound Resume Guard Back Fit Low Floor Top Pack Count.
   pose proof Guard as (Saved & SP & M & Bytes & BX & Reg & Hist & (b & Pin & Obj) & Words).
@@ -81,15 +83,18 @@ Proof.
   assert (Object : cell c v 0 (-1) b).
   { unfold cell. replace (get_reg S64 RBP v - 32 - 8 * -1) with (get_reg S64 RBP v - 24) by lia.
     cbn zeta. repeat split; fold s; try lia. apply (SelectTrace.stack_word _ _ _ _ _ Ready Map); fold s; lia. }
-  unfold lines. eapply prefix_trace.
+  rewrite <- (app_nil_r (setup args)) at 1. eapply trace_app.
   { exact (setup_run a c lo l (initial_cc _ _ _ Ready) _ _ _ _ _ _ _ _ v b Pack Count Map BX All Object). }
   intros u [Prep Packet]. pose proof Prep as (Mu & TLS & Base & Size & Same & G).
   assert (SU : stack u = bottom) by (unfold stack; rewrite G by (simpl; auto); exact SP).
   assert (History : represents_memory w u (lc_mem l)).
   { refine (proj1 (private_stable _ _ _ Ready v u _ Hist _)). intros p Away. split; [apply Same; tauto|now rewrite Mu]. }
-  destruct (Links _ _ Site) as (b' & body & adapter & Pin' & [Max Read] & Address & _). rewrite Pin in Pin'. injection Pin' as <-.
+  destruct Links as (b' & body & adapter & Pin' & [Max Read] & Address & _). rewrite Pin in Pin'. injection Pin' as <-.
   destruct (Read _ _ History) as (_ & _ & Access & Word).
   assert (End : S (pc + List.length (setup args)) = last) by (unfold last,lines; rewrite length_app; cbn [List.length]; lia).
+  split.
+  { unfold effective_address. cbn [address_base address_displacement]. pose proof (get_reg_range S64 RSI u).
+    rewrite Base,wrap_small by lia. apply resolve. split; [exact Bound|symmetry; exact (eq_trans Word (Address _ Label))]. }
   eapply (enter_generic w a c ge lo result _ _ n name b dst u l H Pin Max Access (eq_trans Word (Address _ Label)) Base Label Bound);
     [lia|fold s; lia|fold s; lia|unfold accessible; rewrite Mu; apply (SelectTrace.stack_word _ _ _ _ _ Ready Map); fold s; lia|].
   rewrite End. split; [reflexivity|]. split; [reflexivity|]. eapply pushed; try eassumption; try lia.

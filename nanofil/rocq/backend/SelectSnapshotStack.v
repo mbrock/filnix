@@ -5,7 +5,7 @@
 
 From Stdlib Require Import List String ZArith Lia Relations.
 From Nanofil Require Import Syntax Values Memory Semantics.
-From Backend Require Import Asm Plan Layout EmitObject Amd64Word Amd64Memory Amd64Machine
+From Backend Require Import SelectRouting Asm Plan Layout EmitObject Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Flow Amd64AuditTransfer Amd64AuditDecode Amd64AuditDecodeProof Amd64File Located Gimso SelectRep SelectFile
   Amd64Labels Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard SelectRoutes SelectWire
   SelectMoves SelectSpill SelectOutgoing SelectStubReload SelectRootedReload SelectSnapshotLayout SelectSnapshotLoad
@@ -94,9 +94,9 @@ Definition get w g := match adapter_word true w with
 Section Stores.
 Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}.
 Context {rt code} (a : addresses rt code) (c : function_call) (lo : layout) (l : lconfig)
-  (hs : nat -> nat -> havoc) (ge : genv) (cut : nat -> bool)
+  (mode : routing a) (ge : genv) (cut : nat -> bool)
   (rep : function_call -> lconfig -> nat -> machine -> Prop).
-Let run := segment FileCall.owned result a hs ge lo cut rep c.
+Let run := run_by mode FileCall.owned result ge lo cut rep c.
 Context (b : Z) (n : nat) (g : string).
 Hypothesis Count : (n <= 32)%nat.
 Hypothesis Unique : unique_labels code = true.
@@ -112,12 +112,12 @@ Proof.
   - destruct (payload a c lo l s b n Read Count s i ("a",RAX) (or_introl eq_refl) I eq_refl eq_refl Base)
       as (op & suf & args & Eq & Permit & Move). injection Eq as <- <- <-.
     destruct Kind as [->| ->]; apply placed_cons in Here as [Line _].
-    all: eapply line_rule; [exact Line|exact Permit|intro h; rewrite Move; exists l; split; [apply rt_refl|]].
+    all: eapply routed_line; [exact Line|apply ordinary_here; discriminate|exact Permit|intro h; rewrite Move; exists l; split; [apply rt_refl|]].
     all: change (List.length (get _ g)) with 1%nat in Done; rewrite Nat.add_1_r in Done; apply Done;
       [split; [reflexivity|]; split; [reflexivity|]; intros r Ne; now apply get_set_reg_other|
        rewrite get_set_reg_same by reflexivity; apply wrap_small,read_at_range|reflexivity].
-  - exact (shadow a c lo l hs ge cut rep s b n Read Count pc s g i I eq_refl eq_refl (Aux ltac:(lia)) Unique Here Open Done).
-  - apply placed_cons in Here as [Line _]. eapply line_rule; [exact Line| |].
+  - exact (shadow a c lo l mode ge cut rep s b n Read Count pc s g i I eq_refl eq_refl (Aux ltac:(lia)) Unique Here Open Done).
+  - apply placed_cons in Here as [Line _]. eapply routed_line; [exact Line|apply ordinary_here; discriminate| |].
     + eexists. split; [reflexivity|intros p size rights Touch; discriminate].
     + intro h. exists l. split; [apply rt_refl|]. change (List.length (get _ g)) with 1%nat in Done.
       rewrite Nat.add_1_r in Done. change (run (cut (S pc)) l (S pc) (set_reg S64 RAX (get_reg S64 R12 s) s)).
@@ -160,7 +160,7 @@ Proof.
     pose proof (get_reg_range S64 RSP u) as Range. fold (stack u) in Range.
     destruct (write_argument a c lo l t (8*i) ltac:(unfold stack_slack; lia) ltac:(lia) ltac:(lia) ltac:(lia)
       (SelectTrace.stack_word world md c t (stack t+8*i) Ready Pages ltac:(lia) ltac:(lia))) as (op & suf & args & Eq & Permit & Move).
-    injection Eq as <- <- <-. eapply line_rule; [exact Line|exact Permit|]. intro h. rewrite Move,Value,SP,B.
+    injection Eq as <- <- <-. eapply routed_line; [exact Line|apply ordinary_here; discriminate|exact Permit|]. intro h. rewrite Move,Value,SP,B.
     exists l. split; [apply rt_refl|]. rewrite Open by lia.
     set (next := set_bytes (write_at S64 (bytes u) (stack u+8*i) z) t).
     assert (Pos : stack next = stack u) by exact SP.

@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List String ZArith Lia Relations.
 From Nanofil Require Import Syntax Values Memory Semantics.
-From Backend Require Import Asm Plan Layout EmitInst Amd64Word Amd64Memory Amd64Machine
+From Backend Require Import SelectRouting Asm Plan Layout EmitInst Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt
   Amd64AuditDecode Amd64AuditDecodeProof Amd64AuditEffect Amd64File Amd64Labels Amd64Checks
   Amd64NativeHeap Amd64Aux Amd64ShadowRead Located Gimso SelectTerms SelectRep SelectFile
@@ -40,8 +40,8 @@ Proof.
 Qed.
 
 Theorem read_header {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code}
-    (a : addresses rt code) hs ge lo cut rep c l pc v K ro arrays m xs b g :
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+    (a : addresses rt code) (mode : routing a) ge lo cut rep c l pc v K ro arrays m xs b g :
+  let run := run_by mode FileCall.owned result ge lo cut rep c in
   retained_on w md c l v K ro arrays -> lc_mem l = promoted m xs b ->
   (xs <> [] -> fresh m (packet_request xs) b) -> (xs = [] -> b = 0) ->
   (xs <> [] -> K (Memory.new_id m b) /\ ro (Memory.new_id m b) = true) -> get_reg S64 RAX v = b -> get_reg S64 RDX v = b ->
@@ -52,18 +52,18 @@ Proof.
   intros run Held Mem Fresh Empty Root A D Unique Here Open Done.
   unfold header in Here. repeat match goal with H : placed_at _ _ (_::_) |- _ => apply placed_cons in H as [? H] end.
   replace (pc+8)%nat with (S (S (S (S (S (S (S (S pc)))))))) in Done by lia.
-  eapply line_rule; [eassumption|eexists; split; [reflexivity|intros; discriminate]|].
+  eapply routed_line; [eassumption|apply ordinary_here; discriminate|eexists; split; [reflexivity|intros; discriminate]|].
   intro h. exists l. split; [apply rt_refl|]. set (s := set_reg S64 R12 (get_reg S64 RAX v) v).
   change (run (cut (S pc)) l (S pc) s). rewrite Open by lia.
-  eapply line_rule; [eassumption|eexists; split; [reflexivity|intros; discriminate]|].
+  eapply routed_line; [eassumption|apply ordinary_here; discriminate|eexists; split; [reflexivity|intros; discriminate]|].
   intro h1. exists l. split; [apply rt_refl|]. set (y := get_reg S32 R13 s).
   set (u := set_flags h1 (binary_flags BXor S32 y y) (set_reg S32 R13 (Z.lxor y y) s)).
   change (run (cut (S (S pc))) l (S (S pc)) u). rewrite Open by lia.
-  eapply line_rule; [eassumption|eexists; split; [reflexivity|intros; discriminate]|].
+  eapply routed_line; [eassumption|apply ordinary_here; discriminate|eexists; split; [reflexivity|intros; discriminate]|].
   intro h2. exists l. split; [apply rt_refl|]. set (x := get_reg S64 RDX v).
   set (t := set_flags h2 (binary_flags BTest S64 x x) u).
   change (run (cut (S (S (S pc)))) l (S (S (S pc))) t). rewrite Open by lia.
-  eapply zero_branch; [eassumption|eapply local_target; [exact Unique|eassumption]|].
+  eapply zero_branch_by; [eassumption|eapply local_target; [exact Unique|eassumption]|].
   assert (ZF0 : flags t ZF = (b =? 0)) by (change ((Z.land x x =? 0) = (b =? 0)); now rewrite Z.land_diag,<- D).
   assert (Image : bare t = saved v b) by (unfold t,u,s; rewrite Z.lxor_nilpotent,A; reflexivity).
   cbn zeta. rewrite ZF0. unfold opened in Done. destruct (Z.eqb_spec b 0) as [Null|NZ]; [now apply Done|].
@@ -83,16 +83,16 @@ Proof.
     - intro h3. cbn [step]. rewrite Addr. change (accessible S64 (b-8) t) with (accessible S64 (b-8) v).
       assert (Map : accessible S64 (b-8) v = true) by exact (aux_mapped _ _ _ _ Header). now rewrite Map. }
   destruct Load as (op & suf & args & Eq & Permit & Step). injection Eq as <- <- <-.
-  rewrite Open by lia. eapply line_rule; [eassumption|exact Permit|]. intro h3. rewrite Step. exists l. split; [apply rt_refl|].
-  rewrite Open by lia. eapply line_rule; [eassumption|eexists; split; [reflexivity|intros; discriminate]|].
+  rewrite Open by lia. eapply routed_line; [eassumption|apply ordinary_here; discriminate|exact Permit|]. intro h3. rewrite Step. exists l. split; [apply rt_refl|].
+  rewrite Open by lia. eapply routed_line; [eassumption|apply ordinary_here; discriminate|eexists; split; [reflexivity|intros; discriminate]|].
   intro h4. exists l. split; [apply rt_refl|]. set (word := read_at S64 (bytes v) (b-8)).
   set (z := set_reg S64 RAX aux_pointer_mask (set_reg S64 R13 word t)).
   change (run (cut (S (S (S (S (S (S pc))))))) l (S (S (S (S (S (S pc)))))) z). rewrite Open by lia.
-  eapply line_rule; [eassumption|eexists; split; [reflexivity|intros; discriminate]|].
+  eapply routed_line; [eassumption|apply ordinary_here; discriminate|eexists; split; [reflexivity|intros; discriminate]|].
   intro h5. exists l. split; [apply rt_refl|]. set (r := get_reg S64 R13 z). set (q := get_reg S64 RAX z).
   set (out := set_flags h5 (binary_flags BAnd S64 r q) (set_reg S64 R13 (Z.land r q) z)).
   change (run (cut (S (S (S (S (S (S (S pc)))))))) l (S (S (S (S (S (S (S pc))))))) out).
-  rewrite Open by lia. eapply skip_label; [eassumption|]. apply Done.
+  rewrite Open by lia. eapply routed_skip; [eassumption|]. apply Done.
   assert (Mask : Z.land r q = Amd64Aux.aux_address (Amd64Machine.bytes v) b).
   { unfold r,q,z. rewrite get_set_reg_other by discriminate. rewrite !get_set_reg_same by reflexivity.
     rewrite (wrap_small S64 word) by apply read_at_range. change (Z.land word aux_pointer_mask = word mod 2^48). apply aux_mask. }

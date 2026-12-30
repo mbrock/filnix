@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List String ZArith Lia Relations.
 From Nanofil Require Import Syntax Values Memory Semantics.
-From Backend Require Import Asm Text Plan Layout EmitObject Amd64Word Amd64Memory Amd64Machine
+From Backend Require Import SelectRouting Asm Text Plan Layout EmitObject Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt
   Amd64AuditDecode Amd64AuditDecodeProof Amd64AuditEffect Amd64File Amd64Labels Located Gimso
   SelectRep SelectFile SelectMoves SelectPacket SelectRoutes SelectShadowBranch SelectSnapshotKeep SelectSnapshotAccess.
@@ -26,9 +26,9 @@ Definition read_aux s z := let t := set_reg S32 RAX 0 s in
 Section Load.
 Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}.
 Context {rt code} (a : addresses rt code) (c : function_call) (lo : layout) (l : lconfig)
-  (hs : nat -> nat -> havoc) (ge : genv) (cut : nat -> bool)
+  (mode : routing a) (ge : genv) (cut : nat -> bool)
   (rep : function_call -> lconfig -> nat -> machine -> Prop).
-Let run := segment FileCall.owned result a hs ge lo cut rep c.
+Let run := run_by mode FileCall.owned result ge lo cut rep c.
 Context (v : machine) (b : Z) (n : nat).
 Hypothesis Readable : reads c lo l v b n.
 Hypothesis Count : (n <= 32)%nat.
@@ -71,18 +71,18 @@ Proof.
   destruct (Readable i I) as (_ & _ & _ & _ & Slot). pose proof (displacement i I) as Fits.
   cbn [snapshot_load] in Here. apply placed_cons in Here as [Clear Rest]. apply placed_cons in Rest as [Test Rest].
   apply placed_cons in Rest as [Jump Rest]. apply placed_cons in Rest as [Load Rest]. apply placed_cons in Rest as [Have _].
-  eapply line_rule; [exact Clear| |].
+  eapply routed_line; [exact Clear|apply ordinary_here; discriminate| |].
   - exists (Basic (Ordinary (IBinary BXor S32 (SReg RAX) RAX))). split; [reflexivity|].
     intros p z r Touch. rewrite file_attempted_basic in Touch. discriminate.
   - intro h. exists l. split; [apply rt_refl|].
     set (y := get_reg S32 RAX s). set (t := set_flags h (binary_flags BXor S32 y y) (set_reg S32 RAX (Z.lxor y y) s)).
-    change (run (cut (S pc)) l (S pc) t). rewrite Open by lia. eapply line_rule; [exact Test| |].
+    change (run (cut (S pc)) l (S pc) t). rewrite Open by lia. eapply routed_line; [exact Test|apply ordinary_here; discriminate| |].
     + exists (Basic (Ordinary (IBinary BTest S64 (SReg R13) R13))). split; [reflexivity|].
       intros p z r Touch. rewrite file_attempted_basic in Touch. discriminate.
     + intro h'. exists l. split; [apply rt_refl|].
       set (x := get_reg S64 R13 s). set (u := set_flags h' (binary_flags BTest S64 x x) t).
       change (run (cut (S (S pc))) l (S (S pc)) u). rewrite Open by lia.
-      eapply zero_branch; [exact Jump|exact (local_target _ _ _ Unique Have)|].
+      eapply zero_branch_by; [exact Jump|exact (local_target _ _ _ Unique Have)|].
       assert (ZF0 : flags u ZF = (x =? 0)) by (change ((Z.land x x =? 0) = (x =? 0)); now rewrite Z.land_diag).
       assert (Same : scratch s u).
       { split; [reflexivity|]. split; [reflexivity|]. intros r Ne. unfold get_reg,u,t. now rewrite !regs_set_flags,regs_set_reg_other. }
@@ -103,8 +103,8 @@ Proof.
             assert (Map : accessible S64 (x+d) u = true) by (change (accessible S64 (x+d) s = true); unfold accessible; now rewrite Pages).
             rewrite Addr,Map. change (bytes u) with (bytes s). now rewrite Bytes. }
         destruct Move as (op & suf & args & Eq & Permit & Step). injection Eq as <- <- <-.
-        eapply line_rule; [exact Load|exact Permit|]. intro h0. rewrite Step. exists l. split; [apply rt_refl|].
-        rewrite Open by lia. eapply skip_label; [exact Have|]. apply Done.
+        eapply routed_line; [exact Load|apply ordinary_here; discriminate|exact Permit|]. intro h0. rewrite Step. exists l. split; [apply rt_refl|].
+        rewrite Open by lia. eapply routed_skip; [exact Have|]. apply Done.
         -- split; [reflexivity|]. split; [reflexivity|]. intros r Ne. rewrite get_set_reg_other by exact Ne. now apply Same.
         -- rewrite get_set_reg_same by reflexivity. apply wrap_small. apply read_at_range.
         -- unfold u,t. rewrite Z.lxor_nilpotent. reflexivity.

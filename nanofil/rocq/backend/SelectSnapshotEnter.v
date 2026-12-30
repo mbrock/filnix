@@ -5,7 +5,7 @@
 From Stdlib Require Import List String ZArith Lia.
 From Backend Require SelectLocalStart.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
-From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Memory Amd64Machine Amd64Step
+From Backend Require Import SelectRouting Asm Plan Layout Regs EmitObject Amd64Word Amd64Memory Amd64Machine Amd64Step
   Amd64AuditInterface Amd64StaticUsesLines Amd64AuditWorld Amd64File Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard
   Amd64Labels Located LocatedAllocation Gimso SelectRep SelectStack SelectDriver SelectCall SelectPacket
   SelectFile SelectRoutes SelectRetained SelectGenericWords SelectHomes SelectVariadicStep SelectVariadicRoute
@@ -28,12 +28,12 @@ Proof.
 Qed.
 
 Theorem enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code}
-    (a : addresses rt code) hs ge cut rep c pc v K ro arrays l callers m fuel e args g xs prefix_values first b
+    (a : addresses rt code) (mode : routing a) ge cut rep c pc v K ro arrays l callers m fuel e args g xs prefix_values first b
     rc parent before R raw pl ctx im generic need ws res body target :
   let s := call_machine c in let sy := Abi.module_symbols md in let lo := layout_of md in
   let ps := fn_params g in let n := List.length ps in let k := List.length (Abi.fast_params ps) in
   let mem := promoted m xs b in let ys := prefix_values ++ [SelectVariadicStep.hidden m xs b] in let fn := private_body g in
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let run := run_by mode FileCall.owned result ge lo cut rep c in
   let program := rest generic need ws res in
   (forall init, loaded (lo_place lo g) (put va_snapshot (SelectVariadicStep.hidden m xs b) (bindings g prefix_values)) init ->
     let next := mkLConfig (mkLFrame g init (SelectLocalStart.pending g) None (Enter (b_label first) None)) callers mem fuel in
@@ -52,6 +52,7 @@ Theorem enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w 
   Abi.public_object g = Some (GenericOnly need ws res) -> In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] ->
   linked_word rt (generic ++ ".body") 0 = Some body -> body_read rt code body 8 Read ->
   (forall h, SelectRuntime.represents_memory w h mem -> accessible S64 body h = true /\ read_at S64 (bytes h) body = address_of a target) ->
+  (forall state, line_at a (SelectRuntime.word_at state (get_reg S64 RSI state)) = Some target -> stays mode SelectFastCall.indirect_line state) ->
   (target < List.length code)%nat -> unique_labels code = true -> placed_at code pc program ->
   (forall i, (pc <= i < pc + List.length program)%nat -> cut i = false) ->
   (forall y resume more arr words h,
@@ -75,7 +76,7 @@ Theorem enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w 
     run (cut target) next target t) -> exists cfg, lreachable ge lo l cfg /\ run (cut pc) cfg pc v.
 Proof.
   intros s sy lo ps n k mem ys fn run program Receipt Ready Back Held Fresh Empty Root A D Words
-    Range Floor Pack Types Enough Count Fit Var Unique Plan Ctx Inputs Object Ret Link Own Read Bound Labels Here Open Done.
+    Range Floor Pack Types Enough Count Fit Var Unique Plan Ctx Inputs Object Ret Link Own Read LocalTarget Bound Labels Here Open Done.
   set (tmp := mkLConfig (lc_frame l) (lc_callers l) mem fuel).
   destruct (packet_values w md c tmp v K ro arrays m xs b _ _ _ _ _ _ _ g _ Pack Types Var Enough eq_refl Fresh Empty Root (Held tmp eq_refl))
     as (more & arr & zs & Grow & Prior & New & Given & Fetch).
@@ -116,9 +117,9 @@ Proof.
   pose proof (after_spill w md c lo next v K ro arrays m xs b (b_label first) Ready (Held next eq_refl) eq_refl Fresh
     Root Enough Var eq_refl (snapshot m md g xs b init _ Var CountFixed Load)) as Reads.
   exists next. split; [exact Step|]. rewrite Open by (unfold finish; rewrite !length_app; cbn [List.length]; lia).
-  refine (execute w md a hs ge lo cut rep c next pc v K ro arrays m xs b generic k ts values ops vals n body target
+  refine (execute w md a mode ge lo cut rep c next pc v K ro arrays m xs b generic k ts values ops vals n body target
     Ready (Held next eq_refl) Back eq_refl Fresh Empty Root A D Fit ltac:(fold s; lia) ltac:(fold s; lia) Enough Count
-    ltac:(unfold values; rewrite length_firstn; lia) Reads Bank Stack Slots Link Own Map Word Bound Last Labels Head
+    ltac:(unfold values; rewrite length_firstn; lia) Reads Bank Stack Slots Link Own Map Word LocalTarget Bound Last Labels Head
     ltac:(intros; apply Open; unfold prefix in *; lia) _).
   intros y Image. fold h z in Image. set (t := push_address (prepared y body) (address_of a resume)).
   assert (Init : seed rt (child generic g ys mem y body (address_of a resume)) im (lo_place lo g) (body_sources g) (bindings fn ys) = init).

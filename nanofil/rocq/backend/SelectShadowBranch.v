@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout EmitInst Amd64Word Amd64Memory Amd64
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt
   Amd64AuditDecode Amd64AuditDecodeProof Amd64AuditEffect Amd64File Amd64NativeHeap Amd64Checks
   Amd64Guarded Amd64ProcedureFlow Amd64AuditGuardArrival Amd64Aux Amd64Shadow Amd64ShadowRead
-  Amd64Labels Located SelectRep SelectFile SelectGuard SelectRoutes SelectShadowLine Gimso.
+  Amd64Labels Located SelectRep SelectFile SelectGuard SelectRoutes SelectShadowLine Gimso SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -69,11 +69,12 @@ Qed.
 
 (** A taken branch resumes just after the matching label. Falling
     through the same label takes one more step in the file. *)
-Lemma zero_branch pc s name dst :
+Lemma zero_branch_by (mode : routing a) pc s name dst :
+  let run := run_by mode FileCall.owned result ge lo cut rep c in
   nth_error code pc = Some (ins0 "jz" [sym name]) -> label_pc code name = Some dst ->
   (let j := if flags s ZF then dst else S pc in run (cut j) l j s) -> run false l pc s.
 Proof.
-  intros At Label Next. eapply line_rule; [exact At| |].
+  intros routed At Label Next. eapply routed_line; [exact At|apply ordinary_here; discriminate| |].
   - exists (Basic (Jump (Some CondE) name)). split; [reflexivity|].
     intros p n r Touch. rewrite file_attempted_basic in Touch. discriminate.
   - intro h. assert (Step : file_step a h pc (ins0 "jz" [sym name]) s =
@@ -83,6 +84,11 @@ Proof.
       destruct (flags s ZF); [unfold resume_pc; now rewrite Label|reflexivity]. }
     unfold ins0 in Step. rewrite Step. exists l. split; [apply rt_refl|exact Next].
 Qed.
+
+Lemma zero_branch pc s name dst :
+  nth_error code pc = Some (ins0 "jz" [sym name]) -> label_pc code name = Some dst ->
+  (let j := if flags s ZF then dst else S pc in run (cut j) l j s) -> run false l pc s.
+Proof. exact (zero_branch_by (FileRun a hs) pc s name dst). Qed.
 
 (** Both the cursor and the ordinary load clear the tag and read the
     second word. The cursor uses the heap after the IR step because

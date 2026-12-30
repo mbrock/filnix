@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List String ZArith Lia Relations.
 From Nanofil Require Import Syntax Values Memory Semantics.
-From Backend Require Import Asm Plan Layout EmitObject Amd64Word Amd64Memory Amd64Machine
+From Backend Require Import SelectRouting Asm Plan Layout EmitObject Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard
   Amd64AuditDecode Amd64File Amd64Labels Located Gimso SelectRep SelectFile SelectMoves SelectPacket
   SelectRoutes SelectSnapshotKeep SelectSnapshotAccess SelectSnapshotLoad SelectSnapshotArgs.
@@ -37,9 +37,9 @@ Fixpoint fill (rs : list lane) ws zs s := match rs,ws,zs with
 Section Bank.
 Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}.
 Context {rt code} (a : addresses rt code) (c : function_call) (lo : layout) (l : lconfig)
-  (hs : nat -> nat -> havoc) (ge : genv) (cut : nat -> bool)
+  (mode : routing a) (ge : genv) (cut : nat -> bool)
   (rep : function_call -> lconfig -> nat -> machine -> Prop).
-Let run := segment FileCall.owned result a hs ge lo cut rep c.
+Let run := run_by mode FileCall.owned result ge lo cut rep c.
 Context (v : machine) (b : Z) (n : nat) (g : string).
 Hypothesis Readable : reads c lo l v b n.
 Hypothesis Count : (n <= 32)%nat.
@@ -50,7 +50,7 @@ Lemma copy pc s r z : In r bank -> get_reg S64 RAX s = z ->
   run (cut (S pc)) l (S pc) (set_reg S64 (snd r) z s) -> run false l pc s.
 Proof.
   intros Lane <- Here Next. destruct Lane as [<-|[<-|[<-|[<-|[]]]]].
-  all: eapply line_rule; [exact Here| |intro h; exists l; split; [apply rt_refl|exact Next]].
+  all: eapply routed_line; [exact Here|apply ordinary_here; discriminate| |intro h; exists l; split; [apply rt_refl|exact Next]].
   all: eexists; split; [reflexivity|intros p size rights Touch; discriminate].
 Qed.
 
@@ -63,19 +63,19 @@ Proof.
   intros Lane Fetch B M Base Array lines last Here Open Done. unfold last,lines,line_for in *. destruct Fetch as [i k I Kind|i I|].
   - destruct (payload a c lo l v b n Readable Count s i r (or_intror Lane) I B M Base) as (op & suf & args & Eq & Permit & Move).
     injection Eq as <- <- <-. destruct Kind as [->| ->]; apply placed_cons in Here as [Line _].
-    all: eapply line_rule; [exact Line|exact Permit|intro h; rewrite Move; exists l; split; [apply rt_refl|]].
+    all: eapply routed_line; [exact Line|apply ordinary_here; discriminate|exact Permit|intro h; rewrite Move; exists l; split; [apply rt_refl|]].
     all: cbn [adapter_registers adapter_word adapter_operand_of loc fst snd is_single app List.length] in Done;
       rewrite Nat.add_1_r in Done; apply Done; repeat split; auto.
   - change (placed_at code pc (snapshot_load (AoSnapshotLower (8*Z.of_nat i)) g ++
       [ins "mov" "q" [reg "rax";reg (reg64 (fst r))]])) in Here.
     destruct (placed_split _ _ _ _ Here) as [First Tail]. apply placed_cons in Tail as [Last _].
     cbn [adapter_registers adapter_load snapshot_load adapter_word adapter_operand_of loc fst snd is_single app List.length] in Open,Done.
-    refine (shadow a c lo l hs ge cut rep v b n Readable Count pc s g i I B M (Array ltac:(lia)) Unique First ltac:(intros; apply Open; lia) _).
+    refine (shadow a c lo l mode ge cut rep v b n Readable Count pc s g i I B M (Array ltac:(lia)) Unique First ltac:(intros; apply Open; lia) _).
     intros t Same Word Exact. rewrite Open by lia. eapply copy; [exact Lane|exact Word|exact Last|].
     replace (pc+6)%nat with (S (pc+5)) in Done by lia. now apply Done.
   - apply placed_cons in Here as [First Tail]. apply placed_cons in Tail as [Last _].
     cbn [adapter_registers adapter_load snapshot_load adapter_word adapter_operand_of loc fst snd is_single app List.length] in Open,Done.
-    eapply line_rule; [exact First| |].
+    eapply routed_line; [exact First|apply ordinary_here; discriminate| |].
     + eexists. split; [reflexivity|intros p size rights Touch; discriminate].
     + intro h. exists l. split; [apply rt_refl|]. set (t := set_reg S64 RAX (get_reg S64 R12 s) s).
       change (run (cut (S pc)) l (S pc) t). rewrite Open by lia. eapply copy; [exact Lane| |exact Last|].

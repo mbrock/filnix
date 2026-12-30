@@ -9,7 +9,8 @@ From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Memor
   Amd64StaticUsesLines Amd64AuditCompiler Amd64Compiled Located Gimso SelectRep SelectFile SelectDriver
   SelectFragment SelectPacket SelectFastCall SelectGenericWords SelectGenericEntry SelectGenericLines
   SelectGenericPosition SelectGenericRoute SelectGenericSetup SelectStack SelectAdapterCall SelectRoutes.
-From Backend Require SelectFunctionGet SelectGenericSend SelectTrace SelectRuntime SelectImport SelectNamedGetter.
+From Backend Require SelectFunctionGet SelectGenericSend SelectTrace SelectRuntime SelectImport.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -17,7 +18,7 @@ Local Open Scope Z_scope.
 
 (** A generic-only object has no fast entry. Its second word points to
     the size check, even when no caller names this function directly. *)
-Lemma only_jump {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) c ge lo hs l v pc f n base
+Lemma only_jump {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) c ge lo (mode : routing a) l v pc f n base
     need ws res (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let s := call_machine c in let code := output_lines os in let cut := cuts os md in
   let name := impl_symbol 0 (name_text n) in let u := push_address v (address_of a (S pc)) in
@@ -28,15 +29,16 @@ Lemma only_jump {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} 
   Abi.weak_defined (Abi.module_symbols md) n = false -> SelectFunctionGet.function_ok md n = true ->
   find_direct n md = Some (Semantics.Defined f) -> Abi.public_object f = Some (GenericOnly need ws res) ->
   backed c v -> SelectRuntime.represents_memory w v (lc_mem l) -> get_reg S64 RSI v = base ->
-  amd64_reaches a c pc v ->
+  reaches mode c pc v ->
   40 <= stack v <= stack s -> limit s - stack_slack <= stack v - 40 ->
   nth_error code pc = Some generic_line -> (S pc < List.length code)%nat ->
-  (forall index, amd64_reaches a c index u -> stack u = stack v - 8 -> placed_at code index body ->
+  (forall dst, line_at a (SelectRuntime.word_at v (effective_address (mkAddress RSI 8) v)) = Some dst -> stays mode generic_line v) ->
+  (forall index, reaches mode c index u -> stack u = stack v - 8 -> placed_at code index body ->
     (forall j, (index <= j < index + List.length body)%nat -> cut j = false) ->
-    segment FileCall.owned result a hs ge lo cut after c (cut index) l index u) ->
-  segment FileCall.owned result a hs ge lo cut after c false l pc v.
+    run_by mode FileCall.owned result ge lo cut after c (cut index) l index u) ->
+  run_by mode FileCall.owned result ge lo cut after c false l pc v.
 Proof.
-  intros s code cut name u body Built Unique Ready Honest Pin Links Dynamic Strong Ok Find Object Back Hist Base Path Range Floor Here Last Next.
+  intros s code cut name u body Built Unique Ready Honest Pin Links Dynamic Strong Ok Find Object Back Hist Base Path Range Floor Here Last LocalTarget Next.
   destruct (variadic_position _ _ _ _ _ _ _ Built Unique Ok Find Object) as (index & At & Body & Inside).
   fold name code in At,Body.
   assert (Index : (index < List.length code)%nat).
@@ -49,13 +51,15 @@ Proof.
   assert (Push : accessible S64 (stack v-8) v = true) by (apply (SelectTrace.stack_word _ _ _ _ _ Ready Back); fold s; lia).
   pose proof (enter_generic w a c ge lo result post pc n name base index v l Honest Pin Top Map Word Base At Index Last
     ltac:(fold s; lia) ltac:(fold s; lia) Push ltac:(repeat split)) as Run.
-  assert (Line : placed_at code pc [generic_line]).
-  { intros [|[|k]] op E; try discriminate. injection E as <-. now rewrite Nat.add_0_r. }
-  refine (placed_continuation FileCall.owned _ a hs c ge lo cut after _ (S pc) l _ [generic_line] pc l v
-    (rt_refl _ _ _) Line ltac:(cbn; lia) ltac:(intros; lia)
-    (SelectNamedGetter.follows a c ge lo result post _ _ _ _ (S pc) Line ltac:(cbn; lia) Path Run)).
-  intros dst cfg t i _ [(-> & -> & ->) Reach] To. change (label_pc code name = Some i) in To. rewrite At in To. injection To as <-.
-  refine (Next index (Reach index At) _ Body Inside). apply pushed_stack. lia.
+  assert (Local : stays mode generic_line v).
+  { apply (LocalTarget index). unfold effective_address. cbn [address_base address_displacement].
+    pose proof (get_reg_range S64 RSI v). rewrite Base,wrap_small by lia. apply resolve. now split. }
+  destruct Run as [Permit Go]. eapply routed_line; [exact Here|exact Local|exact Permit|].
+  intro h. specialize (Go h). match goal with |- context[file_step _ _ _ ?line _] =>
+    change generic_line with line in Go,Local; destruct (file_step a h pc line v) as [[[j|why] mid]|] eqn:Step; try exact Go end.
+  destruct Go as (cfg & PathIR & [[_ [Bad _]]|(d & To & Eq & -> & ->)]); [discriminate|].
+  injection Eq as ->. change (label_pc code name = Some j) in To. rewrite At in To. injection To as <-.
+  exists l. split; [exact PathIR|]. refine (Next index _ _ Body Inside); [eapply reach_step; eassumption|apply pushed_stack; lia].
 Qed.
 
 Theorem jump {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) c ge lo hs l v pc f args xs R n base tag entry target

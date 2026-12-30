@@ -5,9 +5,9 @@
 From Stdlib Require Import List String Bool ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Syntax Semantics.
-From Backend Require Import Asm Layout Amd64Memory Amd64Word Amd64Machine Amd64Step Amd64Flow Amd64ProcedureLoop Gimso SelectTerms SelectCrossEdge FunctionImage Amd64File
+From Backend Require Import Asm Plan Layout Amd64Memory Amd64Word Amd64Machine Amd64Step Amd64Flow Amd64ProcedureLoop Gimso SelectTerms SelectCrossEdge FunctionImage Amd64File
   Amd64AuditCompiler Amd64Compiled SelectRouting SelectDriver SelectFamilies.
-From Backend Require SelectRun SelectImport SelectTyped LocatedTyped SelectLiveness ImageViews ImagePolicy ImageSelection ImageLibrary ImageRedirect ImageDriver
+From Backend Require SelectInvoke SelectOutsideForm ImageLibraryLines SelectRun SelectImport SelectTyped LocatedTyped SelectLiveness ImageViews ImagePolicy ImageSelection ImageLibrary ImageRedirect ImageDriver
   ImageEnter ImageLibraryRow ImageFreeRow ImageSafety SelectScope SelectRuntime Regs LinkedIR OpenLocated.
 
 Import ListNotations.
@@ -53,13 +53,24 @@ Definition listing_row (test : plan_item -> bool) :=
 
 Let other_row (g : plan_item -> bool) := listing_row (fun x => fam_outside md x && g x).
 
+Lemma call_operands : built A -> forall d l, SelectRuntime.ready w md d ->
+  SelectLiveness.reached md (env A) d l -> LocatedTyped.located_operands (layout_of md) l.
+Proof.
+  intros (Valid & [Plain Reads] & _ & [Base _]) f m Ok (fuel & init & first & Neg & Start & Reach).
+  exact (SelectTyped.open_operands md (env A) _ _ _ _ _ _ Valid Plain Reads (proj1 Base)
+    (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ok))) Start
+    (SelectTyped.typed_call w md Valid (env A) f fuel init first Base Ok Neg Start) m Reach).
+Qed.
+
 (** A local label does not settle where a call goes. Another file can
     override a weak definition. We check the binding only at the sites
     that use the local proof. *)
+Definition local_binding name := exists p, label_pc (code A) name = Some p /\
+  (p < List.length (code A))%nat /\ forall j q, ~ overrides files units i name j q.
+
 Definition direct_binding x := forall line, In line (emitted x) ->
   (exists op suf args, line = Ins op suf args /\ op <> "call"%string) \/
-  exists name p, line = ins0 "call" [sym name] /\ label_pc (code A) name = Some p /\
-    (p < List.length (code A))%nat /\ forall j q, ~ overrides files units i name j q.
+  exists name, line = ins0 "call" [sym name] /\ local_binding name.
 
 Lemma local_calls s choose : built A -> image_linked files locate units relocate ->
   entry files locate relocate w i c -> SelectRuntime.ready w md c ->
@@ -67,19 +78,15 @@ Lemma local_calls s choose : built A -> image_linked files locate units relocate
   (forall x, In x (items md) -> choose x = true -> direct_binding x) ->
   listing_row (fun x => fam_fast md x || (fam_call md x && choose x)).
 Proof.
-  intros (Valid & [Plain Reads] & (parts & Build & Code & Unique) & Env) Linked [Honest _] Ready
+  intro FileBuilt. pose proof (call_operands FileBuilt) as Typed.
+  destruct FileBuilt as (Valid & _ & (parts & Build & Code & Unique) & Env).
+  intros Linked [Honest _] Ready
     (_ & _ & Closed & All) Active Bind os a mode Built Listing Policy x d l pc u -> Path Pass Site Cut Machine Inv.
   change (force_pieces (Regs.module_code_allocated md) = Some parts) in Build.
   rewrite Built in Build. injection Build as <-. rewrite Code in Unique.
   assert (Bound : SelectScope.confined E md (env A) (fun d => d = c) s).
   { apply SelectScope.reached_inside; [exact (proj1 (environment_base _ _ _ Env))|exact Closed|].
     intros d ->. exact (conj (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Active). }
-  assert (Typed : forall d l, SelectRuntime.ready w md d -> SelectLiveness.reached md (env A) d l ->
-    LocatedTyped.located_operands (layout_of md) l).
-  { intros f m Ok (fuel & init & first & Neg & Start & Reach). destruct Env as [Base _].
-    exact (SelectTyped.open_operands md (env A) _ _ _ _ _ _ Valid Plain Reads (proj1 Base)
-      (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ok))) Start
-      (SelectTyped.typed_call w md Valid (env A) f fuel init first Base Ok Neg Start) m Reach). }
   assert (Calls : SelectScope.outgoing md s (fn x)).
   { apply (SelectScope.outgoing_at _ _ _ Closed (proj1 Site)). destruct Site as [_ [<- _]]. exact (proj1 (Bound c l eq_refl Path)). }
   apply orb_true_iff in Pass as [Fast|Direct].
@@ -95,9 +102,64 @@ Proof.
   apply andb_true_iff in Direct as [Call Pick]. rewrite <- fam_call_false in Call.
   refine (call_run_by (OutsideStep:=E) w md os a (env A) (fun _ _ _ => false) false false Built Unique Typed Valid s All mode Honest x c l pc u Calls Call Site Cut Machine Inv _).
   intros line Member v. destruct (Bind x (proj1 Site) Pick line Member) as [(op & suf & args & -> & Other)|
-      (name & p & -> & Label & Size & Local)].
+      (name & -> & p & Label & Size & Local)].
     + now apply ordinary_here.
     + unfold stays. rewrite Policy. exact (ImageLibrary.direct_here files locate i units relocate name p v Linked Local Label Size).
+Qed.
+
+(** The runtime describes the two words before a function object.
+    The loader also supplies its base, its zero signature, the address
+    of the adapter and the private body address that the adapter reads.
+    We need those facts only where the linker keeps both calls local. *)
+Definition named_binding x := forall ord eb off op idx d name sig args g,
+  action x = Instruction ord eb off op ->
+  SelectInvoke.decode_named (unmark op) = Some (idx,d,TEntry name (SigNumber sig),args) ->
+  SelectImport.variadic_site md name g ->
+  local_binding (SelectOutsideForm.target name sig) /\ local_binding (getter_symbol (name_text name)) /\
+  SelectImport.variadic_link w md (addr A) name g.
+
+Lemma named_calls s choose : built A -> image_linked files locate units relocate ->
+  entry files locate relocate w i c -> SelectRuntime.ready w md c ->
+  SelectScope.covered_on family md s -> s (call_function c) = true ->
+  (forall x, In x (items md) -> choose x = true -> named_binding x) ->
+  listing_row (fun x => fam_variadic md x && choose x).
+Proof.
+  intro FileBuilt. pose proof (call_operands FileBuilt) as Typed.
+  destruct FileBuilt as (Valid & _ & (parts & Build & Code & Unique) & Env).
+  intros Linked [Honest _] Ready
+    (_ & _ & Closed & All) Active Bind os a mode Built Listing Policy x d l pc u -> Path Pass Site Cut Machine Inv.
+  change (force_pieces (Regs.module_code_allocated md) = Some parts) in Build.
+  rewrite Built in Build. injection Build as <-. rewrite Code in Unique.
+  assert (Bound : SelectScope.confined E md (env A) (fun d => d = c) s).
+  { apply SelectScope.reached_inside; [exact (proj1 (environment_base _ _ _ Env))|exact Closed|].
+    intros d ->. exact (conj (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Active). }
+  assert (Scope : s (fn x) = true).
+  { destruct Site as [_ [<- _]]. exact (proj1 (Bound c l eq_refl Path)). }
+  apply andb_true_iff in Pass as [Pass Pick].
+  refine (thunk_run_by (OutsideStep:=E) w md os a (env A) (fun _ _ _ => false) false false Built Unique Typed Valid s All mode
+    (table A) false false true ltac:(discriminate) Honest x c l pc u Scope
+    (SelectScope.outgoing_at _ _ _ Closed (proj1 Site) Scope) ltac:(discriminate) _ ltac:(discriminate) Pass Site Cut Machine Inv).
+  intros _ ord eb off op idx dest name sig args g Act Decode Direct.
+  destruct (Bind x (proj1 Site) Pick _ _ _ _ _ _ _ _ _ _ Act Decode Direct) as
+    ((p & Label & Size & Local) & (q & Get & Last & Here) & Link).
+  split; [rewrite Listing in Link; exact Link|]. split.
+  - apply ImageLibraryLines.caller. intro v. unfold stays. rewrite Policy.
+    exact (ImageLibrary.direct_here files locate i units relocate _ p v Linked Local Label Size).
+  - split.
+    + intro v. unfold stays. rewrite Policy.
+      change (ImagePolicy.leaves files locate relocate i (ins0 "call" [plt (getter_symbol (name_text name))]) v = false).
+      pose proof (ImageLibrary.direct_here files locate i units relocate _ q v Linked Here Get Last) as At.
+      unfold ImagePolicy.leaves,foreign,destination,file_decode,local_call in At |- *. cbn [helper_form ins0 plt sym] in At |- *.
+      unfold A in Get. now rewrite Get in At |- *.
+    + split; intros v dst At; unfold stays; rewrite Policy; unfold ImagePolicy.policy; cbn [SelectRun.leaves];
+        unfold ImagePolicy.leaves,foreign,destination; fold A; rewrite Listing; cbn [code].
+      * assert (D0 : file_decode (output_lines os) SelectAdapterCall.generic_line = Some (Extra (Indirect (mkAddress RSI 8)))) by reflexivity.
+        rewrite D0. assert (Found : line_at (addr A) (SelectRuntime.word_at v (effective_address (mkAddress RSI 8) v)) = Some dst) by (rewrite Listing; exact At). unfold FunctionImage.lookup. fold A. rewrite Found.
+        destruct (accessible S64 _ _); [destruct (Fin.eq_dec i i); [reflexivity|contradiction]|reflexivity].
+      * assert (D0 : file_decode (output_lines os) SelectFastCall.indirect_line = Some (Extra (Indirect (mkAddress RSI 0)))) by reflexivity.
+        rewrite D0. unfold effective_address. cbn [address_base address_displacement]. rewrite Z.add_0_r,wrap_small by apply get_reg_range.
+        assert (Found : line_at (addr A) (SelectRuntime.word_at v (get_reg S64 RSI v)) = Some dst) by (rewrite Listing; exact At). unfold FunctionImage.lookup. fold A. rewrite Found.
+        destruct (accessible S64 _ _); [destruct (Fin.eq_dec i i); [reflexivity|contradiction]|reflexivity].
 Qed.
 
 (** The caller may have several proofs for a single instruction. Each

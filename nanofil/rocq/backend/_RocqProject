@@ -1782,6 +1782,7 @@ ImageTwoCalls.v
 ImageReplay.v
 ImageOuterChain.v
 ImageEnteringTest.v
+LocalImage.v
 SelectFree.v
 SelectFreeHeap.v
 SelectFreeStep.v
