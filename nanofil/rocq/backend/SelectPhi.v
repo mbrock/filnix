@@ -10,7 +10,7 @@ From Backend Require Import Abi Regs Located LocatedAllocation LocatedLive Locat
   Plan Layout RegsProof Amd64Word Amd64Machine Amd64AllocatedHome SelectGoto SelectHeap SelectMoves
   SelectCopy SelectJump Amd64Flow Amd64ProcedureLoop Amd64AuditCompiler Amd64Labels SelectWindows SelectLayout
   SelectEdges Amd64StaticUsesLines Amd64Survives Amd64Compiled Asm Emit Amd64File Amd64Procedure
-  Amd64AuditDecode Amd64LoopGuard SelectFile SelectBranch Fuse.
+  Amd64AuditDecode Amd64LoopGuard SelectFile SelectBranch Fuse SelectRouting.
 From Backend Require LocatedMemory LocatedResult LocatedBindings SelectRuntime SelectHomes.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -344,13 +344,13 @@ Proof.
   intros. now apply Site.
 Qed.
 
-Context {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
+Context {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (route : routing a).
 Hypothesis Built : force_pieces (module_code_allocated md) = Some os.
 Let lo := layout_of md.
 
-Lemma edge_prefix {result : FileCall.exit_contract} x n eb b gs l j c curr u inv (post : machine -> Prop) :
+Lemma edge_prefix_by {result : FileCall.exit_contract} x n eb b gs l j c curr u inv (post : machine -> Prop) :
   let lines := redge_moves (context x) (eb_label eb) (To l) "j"%string in
-  let run := segment FileCall.owned result a hs ge lo (cuts os md) inv c in
+  let run := run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) inv c in
   In x (items md) -> listing os (index x) (fn x) (lowered x) (context x) ->
   SelectDriver.action x = Terminator n eb -> eb_jump eb = EJumpPlain (PJump (JGoto (To l))) ->
   nth_error (allocated_blocks (lowered x)) n = Some eb -> aligned (lowered x) b eb gs ->
@@ -388,10 +388,10 @@ Proof.
       cbn [List.length] in Edge. rewrite Nat.add_succ_r in Edge. destruct Edge as [At Target].
       change (label_pc (output_lines os) name = Some j) in Label. fold name in Target.
       unfold start,emitted. rewrite Act. unfold name in Label,Target. cbn [edge_label] in Target.
-      rewrite Label in Target. injection Target as Eq. subst j. eapply cross_label; [exact At|exact Path|exact Done].
+      rewrite Label in Target. injection Target as Eq. subst j. eapply routed_label; [exact At|exact Path|exact Done].
     + assert (At : nth_error (output_lines os) (start os x + List.length lines)%nat = Some (ins0 "jmp"%string [sym name])).
       { apply Here. rewrite Code,nth_error_app2,Nat.sub_diag; [reflexivity|lia]. }
-      eapply line_rule; [exact At| |].
+      eapply routed_line; [exact At|apply ordinary_here; discriminate| |].
       * exists (Basic (Amd64AuditDecode.Jump None name)). split; [reflexivity|].
         intros addr size need Touch. rewrite file_attempted_basic in Touch. discriminate.
       * intro h. assert (Go : file_step a h (start os x + List.length lines)%nat (ins0 "jmp"%string [sym name]) v = Some (Go j,v)).
@@ -399,9 +399,9 @@ Proof.
         unfold ins0 in Go. rewrite Go. now exists next.
 Qed.
 
-Lemma edge_run {result : FileCall.exit_contract} x n eb b gs l ms j c curr u inv :
+Lemma edge_run_by {result : FileCall.exit_contract} x n eb b gs l ms j c curr u inv :
   let lines := redge_moves (context x) (eb_label eb) (To l) "j"%string in
-  let run := segment FileCall.owned result a hs ge lo (cuts os md) inv c in
+  let run := run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) inv c in
   In x (items md) -> listing os (index x) (fn x) (lowered x) (context x) ->
   SelectDriver.action x = Terminator n eb -> eb_jump eb = EJumpPlain (PJump (JGoto (To l))) ->
   nth_error (allocated_blocks (lowered x)) n = Some eb -> aligned (lowered x) b eb gs ->
@@ -413,10 +413,15 @@ Lemma edge_run {result : FileCall.exit_contract} x n eb b gs l ms j c curr u inv
   run false curr (start os x) u.
 Proof.
   intros lines run X Listed Act Jump E Aligned Here No Nonempty Check Label End.
-  refine (edge_prefix x n eb b gs l j c curr u inv (fun v => unchanged u v /\ forall r,
+  refine (edge_prefix_by x n eb b gs l j c curr u inv (fun v => unchanged u v /\ forall r,
     get_reg S64 (home_register r) v = simul_pmoves (fun _ => 0) (pm_mach_env (snapshot u)) ms (PmReg r))
     X Listed Act Jump E Aligned Here No Nonempty _ Label _).
-  - intros At Inside Next. eapply parallel_moves; [exact Check|exact At|exact Inside|]. intros; apply Next; auto.
+  - intros At Inside Next. eapply parallel_moves_by; [exact Check|exact At|exact Inside|]. intros; apply Next; auto.
   - intros v [Same Sim]. now apply End.
 Qed.
 End Edge.
+
+Definition edge_prefix {OutsideStep : OpenIR.effect} os md unique {rt : linkage} (a : addresses rt (output_lines os)) ge hs built {result : FileCall.exit_contract} :=
+  @edge_prefix_by OutsideStep os md unique rt a ge (FileRun a hs) built result.
+Definition edge_run {OutsideStep : OpenIR.effect} os md unique {rt : linkage} (a : addresses rt (output_lines os)) ge hs built {result : FileCall.exit_contract} :=
+  @edge_run_by OutsideStep os md unique rt a ge (FileRun a hs) built result.

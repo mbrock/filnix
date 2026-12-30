@@ -10,7 +10,8 @@ From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Machin
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64Labels Amd64AuditCompiler Amd64Survives
   Amd64StaticUsesLines Amd64Compiled Amd64File Located LocatedAllocation LocatedTyped LocatedCuts LocatedNeed
   Gimso SelectRep SelectFile SelectLayout SelectFragment SelectCopy SelectMoves SelectJump SelectDriver SelectInv
-  SelectWindows SelectLiveness.
+  SelectWindows SelectLiveness SelectRouting.
+From Backend Require SelectPollRun.
 From Backend Require SelectPhi SelectFused SelectPair SelectPhiMoves SelectEdgeState SelectForwardKeep SelectMoveExamples SelectLocalJump.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -36,7 +37,7 @@ Definition fam_goto_phi x := match action x with
 Section Edge.
 Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line))) {rt : linkage}
-  (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
+  (a : addresses rt (output_lines os)) (ge : genv) (route : routing a).
 Let lo := layout_of md.
 
 (** The dispatcher identifies the jump at the current cut. It also
@@ -44,7 +45,7 @@ Let lo := layout_of md.
     its incoming values. Neither fact depends on the move schedule. *)
 Hypothesis jump_start : forall x c l pc u n eb j, action x = Terminator n eb -> eb_jump eb = EJumpPlain (PJump j) ->
   (match j with JGoto _ | JBranch _ _ _ => True | _ => False end) ->
-  site os md x l pc -> inv w md os a ge allow_locals c l pc u ->
+  site os md x l pc -> inv_by w md os a ge allow_locals route c l pc u ->
   exists s0 st locals cs xs m fuel b gs, pc = start os x /\
     l = at_inst (fn x) st locals cs (eb_label eb) xs j m fuel /\
     fuel < 0 /\ (local_objects (fn x) = [] -> locals = []) /\
@@ -54,9 +55,9 @@ Hypothesis jump_start : forall x c l pc u n eb j, action x = Terminator n eb -> 
 Hypothesis goto_local : forall f st locals cs b xs t m fuel, prepared_insts xs = [] ->
   local_path ge lo [] (at_inst f st locals cs b xs (JGoto t) m fuel) (enter_at f st locals cs b t m fuel).
 
-Theorem run_goto_phi {result : FileCall.exit_contract} : validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
+Theorem run_goto_phi_by {result : FileCall.exit_contract} : validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   unique_labels (output_lines os) = true -> force_pieces (module_code_allocated md) = Some os ->
-  linked_family w md os a ge allow_locals hs (result:=result) fam_goto_phi.
+  linked_family_by w md os a ge allow_locals route (result:=result) fam_goto_phi.
 Proof.
   intros Valid Plain Reads Env Unique Built Origins x c l pc u Ok Site Cut Machine Inv. pose proof Site as (X & _ & Listed & _).
   unfold fam_goto_phi in Ok. destruct (action x) as [| | |n eb|] eqn:Act; try discriminate.
@@ -77,9 +78,10 @@ Proof.
   destruct (SelectEdgeState.edge_trace w md os rt a ge c s0 x st locals cs (eb_label eb) dst m fuel target u
     (Exec (eb_label eb) xs (JGoto (To dst))) _ Origins Program Ready X Found Neg ltac:(discriminate) Path Goto
     CurrentFrame Roots Map LocalState Moves) as (post & Run & End).
-  refine (SelectPhi.edge_prefix os md Unique a ge hs Built x n eb b gs dst j c curr u _ _
+  refine (SelectPhi.edge_prefix_by os md Unique a ge route Built x n eb b gs dst j c curr u _ _
     X Listed Act Jump E Aligned Here No Nonempty
-    (SelectPair.run_trace a hs ge lo (cuts os md) _ c curr (start os x) u _ _ Run) Label _).
+    (SelectPair.run_trace_by a route ge lo (cuts os md) _ c curr (start os x) u _ _
+      (SelectPollRun.edge_stays os a route _ _ _ _) Run) Label _).
   intros v Done. destruct (End v Done) as (last & Mapped & Frame & Live & Words & Step).
   set (first := at_inst (fn x) last locals cs dst (b_insts target) (b_jump target) m (fuel-1)).
   set (out := at_inst (fn x) last locals cs dst rest (b_jump target) m (fuel-1)).
@@ -94,7 +96,7 @@ Proof.
   pose proof (local_run _ _ _ _ _ Strip) as Steps.
   destruct (SelectForwardKeep.follow_body w md ge c first out K ro v Valid Plain Reads Env Ready Reached Strip Active)
     as (Final & Last).
-  exists out. split; [eapply rt_trans; eassumption|]. rewrite Boundary. apply leaf. split; [now apply Next|].
+  exists out. split; [eapply rt_trans; eassumption|]. rewrite Boundary. apply local_leaf. split; [now apply Next|].
   constructor; try assumption.
   - exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_one _ _ _ _ _ _ Program Ready AtReplay One eq_refl) Strip).
   - apply running; [|exists s0;destruct Frame;now constructor|exact StartItem].
@@ -110,6 +112,9 @@ Qed.
 End Edge.
 
 End CallerMode.
+
+Definition run_goto_phi {allow_locals : bool} {OutsideStep : OpenIR.effect} w md os {rt : linkage} (a : addresses rt (output_lines os)) ge hs start goto {result : FileCall.exit_contract} :=
+  @run_goto_phi_by allow_locals OutsideStep w md os rt a ge (FileRun a hs) start goto result.
 
 Module ConstantEdges.
 Import IRNotation.

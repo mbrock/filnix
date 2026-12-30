@@ -2277,7 +2277,8 @@ Proof.
   intros x obj Live Found. split; [exact Live|now exists obj].
 Qed.
 
-Lemma edge_roots (Origins : SelectRuntime.origin_links w rt) c s l pc u mid v next : rel c l pc u -> active_frame w md os a c s l u ->
+Lemma edge_roots_by (route : routing a) (Origins : SelectRuntime.origin_links w rt) c s l pc u mid v next :
+  inv_by w md os a ge borrowed route c l pc u -> active_frame w md os a c s l u ->
   (forall b, lf_at (lc_frame l) <> Enter b None) -> active md s mid v ->
   (private_effect s l u mid v /\ exists results, local_path ge lo results l mid /\ slot_flow lo s l u (lf_store (lc_frame mid)) v results) ->
   active md s next v -> private_effect s l u next v -> frame_ready next ->
@@ -2291,6 +2292,8 @@ Proof.
   intros K ro Meta Old. apply Transfer. eapply local_demands; [exact Valid|exact SimpleModule|exact ReadsKept|exact Environment|
     exact Ready|exact Path|exact Steps|exact Slots|exact (here _ _ _ _ _ _ _ _ State)|exact Mid|exact Meta|exact (proj1 Effect)|exact Old].
 Qed.
+
+Definition edge_roots := edge_roots_by (FileRun a hs).
 
 Lemma landing x eb t tag st locals cs m fuel : In x (items md) ->
   listing os (index x) (fn x) (lowered x) (context x) -> simple_edge x eb t tag = true ->
@@ -2347,9 +2350,9 @@ Proof.
       specialize (Clear Once b Found). now rewrite Insts,(skip_declarations _ _ Empty) in Clear.
 Qed.
 
-Lemma jump_start x c l pc u n eb j : action x = Terminator n eb -> eb_jump eb = EJumpPlain (PJump j) ->
+Lemma jump_start_by (route : routing a) x c l pc u n eb j : action x = Terminator n eb -> eb_jump eb = EJumpPlain (PJump j) ->
   (match j with JGoto _ | JBranch _ _ _ => True | _ => False end) ->
-  site os md x l pc -> rel c l pc u ->
+  site os md x l pc -> inv_by w md os a ge borrowed route c l pc u ->
   exists s0 st locals cs xs m fuel b gs, pc = start os x /\
     l = at_inst (fn x) st locals cs (eb_label eb) xs j m fuel /\
     fuel < 0 /\ (local_objects (fn x) = [] -> locals = []) /\
@@ -2383,7 +2386,10 @@ Proof.
   - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction. destruct Match as [-> _]. now elim (fresh_cut _ X).
 Qed.
 
-Theorem jump_run (Origins : SelectRuntime.origin_links w rt) : run_family w md os a ge borrowed hs (result:=(SelectFileExit.file_result OutsideStep w ge)) fam_jump.
+Definition jump_start := jump_start_by (FileRun a hs).
+
+Theorem jump_run_by (route : routing a) (Origins : SelectRuntime.origin_links w rt) :
+  run_family_by w md os a ge borrowed route (result:=SelectFileExit.file_result OutsideStep w ge) fam_jump.
 Proof.
   intros x c l pc u Ok Site Cut Machine Inv. pose proof Site as (X & _ & Listed & Match).
   unfold fam_jump in Ok. destruct (action x) as [| | |n eb|n eb] eqn:Act; try discriminate.
@@ -2398,7 +2404,7 @@ Proof.
   destruct (eb_jump eb) as [p| |] eqn:Jump; try discriminate. destruct p; try discriminate.
   match type of Jump with context [PJump ?j] => destruct j as [t| | | | |] end; try discriminate.
   rename Ok into Simple.
-  destruct (jump_start x c l pc u n eb (JGoto t) Act Jump I Site Inv)
+  destruct (jump_start_by route x c l pc u n eb (JGoto t) Act Jump I Site Inv)
     as (s0 & st & locals & cs & xs & m & fuel & b & gs & -> & -> & Neg & Locals & CurrentFrame & Empty & E & Aligned & Here).
   pose proof (here _ _ _ _ _ _ _ _ CurrentFrame) as State. pose proof (bounds_at _ _ _ _ _ _ _ _ CurrentFrame) as Bounds.
   destruct (landing x eb t "j" st locals cs m fuel X Listed Simple Neg Locals)
@@ -2419,7 +2425,7 @@ Proof.
   { apply Effect. split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At _; now exists h|].
     split; [reflexivity|]. split; [reflexivity|intros p Away; reflexivity]. }
   assert (After : SelectRetained.resident w md c next u).
-  { eapply (edge_roots Origins); [exact Inv|exact CurrentFrame|discriminate| | |exact (New _ _ State)|exact Eff|exact Frame|exact SameLocal|apply unchanged_words; reflexivity|exact (fun K ro => Transfer K ro u)].
+  { eapply (edge_roots_by route Origins); [exact Inv|exact CurrentFrame|discriminate| | |exact (New _ _ State)|exact Eff|exact Frame|exact SameLocal|apply unchanged_words; reflexivity|exact (fun K ro => Transfer K ro u)].
     - exact State.
     - split; [|exists []; split; [exact Local|now apply fixed_slots]].
       split; [reflexivity|]. split; [reflexivity|]. split; [intros h cap At _; now exists h|].
@@ -2450,14 +2456,14 @@ Proof.
     rewrite Fall,Moves,Nat.add_0_r in Edge. destruct Edge as [At Target].
     unfold edge_name in Label. rewrite Label in Target. injection Target as Eq. subst dst.
     pose proof (Continue Reach) as Steps.
-    unfold start. rewrite Act. eapply cross_label; [exact At|exact Steps|].
+    unfold start. rewrite Act. eapply routed_label; [exact At|exact Steps|].
     replace (cuts os md _) with true by (symmetry; exact Boundary).
-    apply leaf. split; [exact Next|]. constructor; try assumption.
+    apply local_leaf. split; [exact Next|]. constructor; try assumption.
     - exists z,init,first. split; [exact Zneg|]. split; [exact Start|eapply append_core; eassumption].
     - apply running; [assumption|now exists s0|exact StartItem]. }
   specialize (Impl _ Here).
   pose proof (Here O _ eq_refl) as At. rewrite Nat.add_0_r in At.
-  destruct Impl as [Safe Step]. eapply line_rule; [exact At| |].
+  destruct Impl as [Safe Step]. eapply routed_line; [exact At|apply ordinary_here; discriminate| |].
   - exists (Basic (Amd64AuditDecode.Jump None (edge_name (context x) t))). split; [reflexivity|].
     intros p size need Touch. rewrite file_attempted_basic in Touch. discriminate.
   - intro h. specialize (Step h).
@@ -2466,10 +2472,12 @@ Proof.
     unfold edge_name in Go. rewrite Go in Step. unfold ins0 in Go. rewrite Go.
     destruct Step as (last & Reach & [[_ [[Bad _] _]]|(name & _ & [[_ ->] Rep])]); [discriminate|].
     pose proof (Continue Reach) as Steps.
-    exists next. split; [exact Steps|]. rewrite Boundary. apply leaf. split; [exact Next|]. constructor; try assumption.
+    exists next. split; [exact Steps|]. rewrite Boundary. apply local_leaf. split; [exact Next|]. constructor; try assumption.
     + exists z,init,first. split; [exact Zneg|]. split; [exact Start|eapply append_core; eassumption].
     + apply running; [assumption|now exists s0|exact StartItem].
 Qed.
+
+Definition jump_run := jump_run_by (FileRun a hs).
 
 (** A direct arm uses the original store. A scheduled arm first
     changes the homes of its phi results. Both arms hand control to
@@ -2802,8 +2810,8 @@ Proof.
 Qed.
 End Direct.
 
-Theorem phi_run (Origins : SelectRuntime.origin_links w rt) : plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  run_family w md os a ge borrowed hs (result:=(SelectFileExit.file_result OutsideStep w ge)) fam_phi.
+Theorem phi_run_by (route : routing a) (Origins : SelectRuntime.origin_links w rt) : plain_module md -> no_dropped_reads md -> program_environment md ge ->
+  run_family_by w md os a ge borrowed route (result:=SelectFileExit.file_result OutsideStep w ge) fam_phi.
 Proof.
   intros Plain Reads Env x c l pc u Ok Site Cut Machine Inv. pose proof Site as (X & _ & Listed & _).
   unfold fam_phi in Ok. destruct (action x) as [| | |n eb|] eqn:Act; try discriminate.
@@ -2812,19 +2820,20 @@ Proof.
   destruct (find_block _ _) as [target|] eqn:Found; [|discriminate].
   apply andb_true_iff in Ok as [Ok Lines]. apply andb_true_iff in Ok as [Complete Check].
   destruct (plain_facts x Lines) as (Nonempty & No & _).
-  destruct (jump_start x c l pc u n eb (JGoto (To dst)) Act Jump I Site Inv)
+  destruct (jump_start_by route x c l pc u n eb (JGoto (To dst)) Act Jump I Site Inv)
     as (s0 & st & locals & cs & xs & m & fuel & b & gs & -> & -> & Neg & Locals & CurrentFrame & Empty & E & Aligned & Here).
   pose proof (here _ _ _ _ _ _ _ _ CurrentFrame) as State. pose proof (bounds_at _ _ _ _ _ _ _ _ CurrentFrame) as Bounds.
   destruct (SelectPhi.target_site os md Unique x dst target X Listed Found)
     as (j & locs & rest & Label & [Boundary StartItem] & Insts & Skip & Next).
-  pose proof Inv as [Ready Outside Origin (z & init & first & Zneg & Start & Path) Replay Map _ Roots Program _ ReserveSpace].
+  destruct Inv as [Ready Outside Origin Original Replay Map _ Roots Program LocalState ReserveSpace].
+  pose proof Original as (z & init & first & Zneg & Start & Path).
   set (curr := at_inst (fn x) st locals cs (eb_label eb) xs (JGoto (To dst)) m fuel).
   set (entry := enter_at (fn x) st locals cs (eb_label eb) (To dst) m fuel).
   assert (Local : local_path ge lo [] curr entry) by now apply goto_local.
   pose proof (local_run _ _ _ _ _ Local) as Goto.
   assert (At : reached md ge c entry).
   { exists z,init,first. split; [exact Zneg|]. split; [exact Start|]. eapply append_core; eassumption. }
-  refine (SelectPhi.edge_run os md Unique a ge hs Built x n eb b gs dst _ j c curr u _
+  refine (SelectPhi.edge_run_by os md Unique a ge route Built x n eb b gs dst _ j c curr u _
     X Listed Act Jump E Aligned Here No Nonempty Check Label _).
   intros v Same Sim. unfold SelectGoto.checked_moves in Check. apply andb_true_iff in Check as [Check _].
   apply andb_true_iff in Check as [Independent _].
@@ -2840,25 +2849,26 @@ Proof.
     + change (inherits st last). intros h cap Cell _. exists h. unfold last,SelectPhi.after_moves in Cell.
       destruct h; try assumption. destruct (RegsProof.find_pmove_dst _ _) as [mv|]; [destruct (pmv_half mv); discriminate|assumption].
     + destruct Same as (Bytes & M & _). split; [exact M|]. split; [reflexivity|]. intros addr Away. now rewrite Bytes. }
-  exists out. split; [exact Steps|]. rewrite Boundary. apply leaf. split; [now apply Next|]. constructor; try assumption.
+  exists out. split; [exact Steps|]. rewrite Boundary. apply local_leaf. split; [now apply Next|]. constructor; try assumption.
   - exists z,init,first. split; [exact Zneg|]. split; [exact Start|]. eapply append_core; eassumption.
   - exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Path').
   - unfold backed. rewrite (proj1 (proj2 Same)). exact Map.
   - apply running; [|exists s0; eapply keep_frame; [exact Ready|exact CurrentFrame|exact New|exact Eff]|exact StartItem].
     split; [reflexivity|]. split; [exact Locals|]. split; [change (fuel-1 < 0); lia|intros; discriminate].
   - eapply private_roots; [exact Ready|exact CurrentFrame|exact New|exact Roots|exact Eff|reflexivity|discriminate|discriminate|
-      exact Origins|exact Program|exact (path _ _ _ _ _ _ _ _ _ Inv)|destruct Inv; assumption|apply unchanged_words; exact (proj1 Same)| |].
+      exact Origins|exact Program|exact Original|exact LocalState|apply unchanged_words; exact (proj1 Same)| |].
     { intros. apply fixed_row; [exact (proj1 Same)|assumption]. }
     intros K ro Meta Old. eapply local_demands with (u:=u); [exact Valid|exact Plain|exact Reads|exact Env|
-      exact Ready|exact (path _ _ _ _ _ _ _ _ _ Inv)|exact Path'|apply fixed_slots; exact (proj1 Same)|
+      exact Ready|exact Original|exact Path'|apply fixed_slots; exact (proj1 Same)|
       exact State|exact New|exact Meta|reflexivity|exact Old].
-  - destruct Inv as [_ _ _ Original _ _ _ _ _ LocalState].
-    eapply SelectLocalJump.by_moves; [exact CurrentFrame|exact LocalState|discriminate|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| |intros d _ _; unfold contents; now rewrite (proj1 Same)|exact New].
+  - eapply SelectLocalJump.by_moves; [exact CurrentFrame|exact LocalState|discriminate|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| |intros d _ _; unfold contents; now rewrite (proj1 Same)|exact New].
     intro Once. pose proof (SelectLocalJump.target_of _ _ _ _ _ _ _ _ _ _ _ _ _ (To dst) Program Ready Original (or_introl eq_refl) Once target Found) as NoneLeft.
     rewrite Insts,(skip_declarations _ _ Skip) in NoneLeft.
     change (SelectLocalPrefix.declarations rest = SelectLocalPrefix.declarations xs).
     now rewrite NoneLeft,(SelectLocalJump.prepared xs),Empty.
 Qed.
+
+Definition phi_run := phi_run_by (FileRun a hs).
 
 (** ## Advancing without a machine instruction
 
