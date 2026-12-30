@@ -105,7 +105,7 @@ Proof.
     injection Dec as <-. unfold effective_address in Here. cbn [address_base address_displacement] in Here.
     rewrite Z.add_0_r, wrap_small in Here by apply get_reg_range.
     destruct Entry as (_ & Links & Start).
-    destruct (Links D c Start) as (_ & _ & _ & _ & _ & _ & _ & Calls).
+    destruct (Links D c Start) as (_ & _ & _ & _ & _ & _ & _ & _ & _ & Calls).
     destruct (Calls _ _ _ _ _ _ _ _ _ Ask) as [(t & r & _ & _ & _ & _ & _ & _ & _ & _ & Unique & _)|(_ & Miss & _)];
       [exact Unique|congruence].
   - apply unshared; [exact (proj1 Entry)|exact Bound|]. intros k r Share.

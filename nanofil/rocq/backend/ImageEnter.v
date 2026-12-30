@@ -126,7 +126,7 @@ Proof.
     destruct (ImageAdmission.thunk files locate units relocate V L i old origin Admit _ _ _ _ _ _ _ _ _ _ _ Unique Ask Hit)
       as (_ & _ & Child).
     apply begin; [|exact Child| | |exact Label].
-    { destruct (Links i InScope old origin Entry) as (_ & _ & _ & _ & _ & _ & _ & Route).
+    { destruct (Links i InScope old origin Entry) as (_ & _ & _ & _ & _ & _ & _ & _ & _ & Route).
       destruct (Route _ _ _ _ _ _ _ _ _ Ask) as [(k & r & _ & Found & _ & _ & _ & _ & _ & _ & _ & t & GetterAt)|(_ & Miss & _)];
         [|rewrite Hit in Miss; discriminate].
       rewrite Hit in Found. inversion Found; subst k r. exact (proj2 (proj2 Closed i InScope) _ _ _ GetterAt). }

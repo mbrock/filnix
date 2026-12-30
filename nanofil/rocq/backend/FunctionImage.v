@@ -16,6 +16,7 @@ From Stdlib Require Import List String ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require ImageViews.
+From Backend Require ImageOrigin.
 From Backend Require SelectCold SelectGetter SelectHelper SelectRetained Amd64GetterCold Located.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
@@ -490,6 +491,16 @@ Definition links_with (view : id -> world) (getters : world -> id -> footprint -
     (exists sig, fast_object w (site_name site) = Some (sig,x)) /\
     SelectCrossEdge.answer (LinkedIR.E_link L) w A site b xs m p u F D') /\
   getters w i D origin /\
+  (forall site b xs m p u F thread D', PacketRoot.adapter origin = true ->
+    ImageOrigin.generic_ask w (program A) (addr A) (table A) origin site b xs m p u F thread D' ->
+    (forall x, symbol_address (rt A) (getter_symbol (name_text (site_name site))) = Some x -> locate x = None) ->
+    (forall j, ~ defines (files j) site) ->
+    locate (SelectLibrary.target u) = None /\ L (env A) (site_name site) = None /\
+    SelectLibrary.library_answer w (addr A) (env A) (LinkedIR.E_link L) site b xs m p u F D') /\
+  (forall site b xs m p u F thread D', PacketRoot.adapter origin = true ->
+    ImageOrigin.ask w A origin site b xs m p u F thread D' -> (forall j, ~ defines (files j) site) ->
+    locate (word_at u (get_reg S64 RSI u)) = None /\ L (env A) (site_name site) = None /\
+    SelectCrossEdge.answer (LinkedIR.E_link L) w A site b xs m p u F D') /\
   forall site b xs m p u F thread D',
     let c := invoke b xs m u (address_of (addr A) (S p)) in
     let x := word_at u (get_reg S64 RSI u) in

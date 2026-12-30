@@ -65,5 +65,7 @@ Proof.
            change (Some 153%nat = Some q) in Label. injection Label as <-.
            split; [exact (LockHelpers.runtime dst D DH)|]. split; [|exact (LockSites.sites D c H)].
            intros d flag _ Row. change (Some (pair,false) = Some (d,flag)) in Row. injection Row as <- <-. split; reflexivity.
-        -- intros site b vs t p u F thread D' [[ [Bad _] _] _]. discriminate.
+        -- split; [intros site b vs t p u F thread D' _ [Bad _]; discriminate|].
+           split; [intros site b vs t p u F thread D' _ [[Bad _] _]; discriminate|].
+           intros site b vs t p u F thread D' [[ [Bad _] _] _]. discriminate.
 Qed.

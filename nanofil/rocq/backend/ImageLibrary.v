@@ -96,7 +96,7 @@ Proof.
   intros Links Start Absent site b xs m p u F thread R [[Row Rest] Offer] k inner Registered.
   unfold only in Row. destruct (term_eqb (site_name site) n) eqn:Name; [|discriminate].
   apply term_eqb_eq in Name.
-  destruct (Links D c Start) as (_ & _ & _ & _ & _ & _ & _ & Calls).
+  destruct (Links D c Start) as (_ & _ & _ & _ & _ & _ & _ & _ & _ & Calls).
   destruct (Calls site b xs m p u F thread R (conj (conj (conj Row Rest) Offer) Registered))
     as [(j & q & _ & _ & _ & Defined & _)|(_ & _ & _ & Answer)].
   - exact (False_rect _ (Absent j site Name Defined)).
