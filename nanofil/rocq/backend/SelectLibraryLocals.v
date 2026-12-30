@@ -161,17 +161,37 @@ Definition library_step (allow : bool) (E : effect) md ge l site xs :=
   sources_ok ge xs (lc_mem l) /\
   (forall o m, E ge site xs (lc_mem l) o m -> E_safe ge site xs (lc_mem l) o m)).
 
-(** A library can change the heap. It cannot write to a live stack
-    object when every capability it can obtain has a known source.
-    The collector returns the lower words for the old auxiliary array,
-    so we also check that each one describes the new IR memory. *)
-Lemma restore_locals w md os rt (a : addresses rt (output_lines os)) c l site s u t m st pl rc ls entry K ro :
+(** A callee may write to other objects. To restore the suspended
+    [[frame]]s, we need only the bytes and complete pointer slots of
+    their saved locals. The last partial word has no capability. *)
+Definition scoped cs m t := forall b n, saved_row cs b ->
+  object_region b (m_regions m) = Some (mkRegion b (addr b+n) Stack Memory.Live) ->
+  (forall i, 0 <= i < n -> SelectLocalFrame.exclusive m b (addr b+i)) ->
+  object_region b (m_regions t) = Some (mkRegion b (addr b+n) Stack Memory.Live) /\
+  (forall i, 0 <= i < n -> SelectLocalFrame.exclusive t b (addr b+i) /\
+    m_bytes t (addr b+i) mod 256 = m_bytes m (addr b+i) mod 256) /\
+  forall j, 0 <= j -> SelectLocalHomes.local_cap t b n j = SelectLocalHomes.local_cap m b n j.
+
+Lemma scope_rows cs K m t : (forall b, saved_row cs b -> ~ K b) ->
+  (forall b, saved_row cs b -> keeps_rows K m t) -> scoped cs m t.
+Proof.
+  intros Hidden Rows b n Saved Row Own.
+  destruct (Rows b Saved b n (Hidden b Saved) Row Own) as [After Same].
+  split; [exact After|]. split.
+  - intros i I. destruct (Same i I) as [Here [Bytes _]]. now rewrite Bytes.
+  - intros j J. unfold SelectLocalHomes.local_cap. destruct (8*j+8 <=? n) eqn:E; [|reflexivity].
+    apply Z.leb_le in E. exact (proj2 (proj2 (Same (8*j) ltac:(lia)))).
+Qed.
+
+(** The collector returns the lower words for the old auxiliary array.
+    We check that each one still describes the new IR memory. *)
+Lemma restore_locals_scoped w md os rt (a : addresses rt (output_lines os)) c l site s u t m st pl rc ls entry K ro :
   let f := lf_fn (lc_frame l) in let next := resume_at l site m st in
   let D := local_projection md (waiting_calls l site) (frame_link rc s :: ls) (lc_mem l) (call_machine c) entry in
   active_frame w md os a c s l u -> invocation_at l site -> live w md c l u ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   get_reg S64 RBP t = stack s - 8 -> local_words rc (allocated_placement f pl rc) s u t ->
-  (local_objects f <> [] -> keeps_rows (fun _ => False) (lc_mem l) m) ->
+  (local_objects f <> [] -> scoped (waiting_calls l site) (lc_mem l) m) ->
   (local_objects f <> [] -> declarations (site_rest site) <> [] -> forall low n, fst (local_space w) <= low ->
     room (low,snd (local_space w)) (lc_mem l) n -> room (low,snd (local_space w)) m n) ->
   typed D w K m ro t -> (forall b, hidden D b -> ~ K b) ->
@@ -194,18 +214,20 @@ Proof.
   specialize (All pl rc Plan Ctx). rewrite Old in All.
   assert (Keep : forall x n b, In (x,n) (local_objects f) -> lookup x (lf_locals (lc_frame l)) = Some (Some b) ->
       installed (local_cursor (fst (local_space w)) (lc_callers l),used_to w l) rc s t m x n b /\
-      forall i, 0 <= i < n -> m_aux m (addr b+i) = m_aux (lc_mem l) (addr b+i)).
+      forall j, 0 <= j -> SelectLocalHomes.local_cap m b n j = SelectLocalHomes.local_cap (lc_mem l) b n j).
   { intros x n b Decl Get. destruct (All x n Decl) as [Test Case].
     destruct (existsb _ _) in Case; [rewrite Get in Case; discriminate (proj1 Case)|].
     destruct Case as (z & Find & Obj). rewrite Get in Find. injection Find as <-.
     destruct (kept_local _ _ _ _ _ _ _ _ _ _ _ Test Area Words Obj) as
       (Lo & Hi & Align & At & Own & obj & root & Find & Size & Slot & Ptr & Count & Payload).
-    destruct (Safe b n (fun H => H) At Own) as [Row Same].
-    split; [|intros i I; exact (proj2 (proj2 (Same i I)))].
+    assert (Here : saved_row (waiting_calls l site) b).
+    { exists O,(resume_frame_at site (lc_frame l) (lf_store (lc_frame l))), (mkPending (site_result site) None),x,n. auto. }
+    destruct (Safe b n Here At Own) as [Row [Same Aux]].
+    split; [|exact Aux].
     split; [exact Lo|]. split; [exact Hi|]. split; [exact Align|]. split; [exact Row|].
     split; [intros i I; exact (proj1 (Same i I))|].
     exists obj,root. split; [exact Find|]. split; [exact Size|]. split; [exact Slot|].
-    split; [exact Ptr|]. split; [exact Count|]. intros i I. rewrite (proj1 (proj2 (Same i I))). exact (Payload i I). }
+    split; [exact Ptr|]. split; [exact Count|]. intros i I. rewrite (proj2 (Same i I)). exact (Payload i I). }
   split.
   - intros _. cbn [next resume_at resume_frame_at lc_frame lf_at lf_fn lf_locals lc_callers lc_mem remaining].
     split; [exact Nested|]. split; [exact Entry|]. split; [exact Once|]. split; [exact Unique|]. split.
@@ -224,8 +246,7 @@ Proof.
       change (Abi.lower_function (Abi.module_symbols md) f = Some p) in P. rewrite Plan in P. injection P as <-.
       change (allocated_context (Abi.module_symbols md) f pl = Some q) in Q. rewrite Ctx in Q. injection Q as <-.
       assert (Cap : SelectLocalHomes.local_cap m b n j = SelectLocalHomes.local_cap (lc_mem l) b n j).
-      { unfold SelectLocalHomes.local_cap. destruct (8*j+8 <=? n) eqn:E; [|reflexivity].
-        apply Z.leb_le in E. apply (proj2 (Keep x n b Decl Get)). lia. }
+      { apply (proj2 (Keep x n b Decl Get)). lia. }
       change (lc_mem next) with m. rewrite Cap,BP. apply Typed. right.
       exists O, (resume_frame_at site (lc_frame l) (lf_store (lc_frame l))), (mkPending (site_result site) None),
         (frame_link rc s),pl,rc,x,n,b,obj,root,j. cbn zeta.
@@ -233,6 +254,24 @@ Proof.
       split; [exact Decl|]. split; [exact Get|]. split; [exact Store|]. split; [exact J|].
       split; [unfold frame_link,at_slot; lia|reflexivity].
 Qed.
+
+Corollary restore_locals w md os rt (a : addresses rt (output_lines os)) c l site s u t m st pl rc ls entry K ro :
+  let f := lf_fn (lc_frame l) in let next := resume_at l site m st in
+  let D := local_projection md (waiting_calls l site) (frame_link rc s :: ls) (lc_mem l) (call_machine c) entry in
+  active_frame w md os a c s l u -> invocation_at l site -> live w md c l u ->
+  Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
+  get_reg S64 RBP t = stack s - 8 -> local_words rc (allocated_placement f pl rc) s u t ->
+  (local_objects f <> [] -> keeps_rows (fun _ => False) (lc_mem l) m) ->
+  (local_objects f <> [] -> declarations (site_rest site) <> [] -> forall low n, fst (local_space w) <= low ->
+    room (low,snd (local_space w)) (lc_mem l) n -> room (low,snd (local_space w)) m n) ->
+  typed D w K m ro t -> (forall b, hidden D b -> ~ K b) ->
+  live w md c next t /\ local_roots w md c next t K ro.
+Proof.
+  intros f next D State Site Live Plan Ctx BP Words Safe.
+  refine (restore_locals_scoped w md os rt a c l site s u t m st pl rc ls entry K ro State Site Live Plan Ctx BP Words _).
+  intro Has. exact (scope_rows _ (fun _ => False) _ _ (fun _ _ h => h) (fun _ _ => Safe Has)).
+Qed.
+
 Lemma recover_frames w md K m ro v cs ls K' t ro' u base entry :
   waiting_all w md K m ro v cs ls ->
   typed (local_projection md cs ls m base entry) w K' t ro' u ->
@@ -270,16 +309,15 @@ Proof.
     + intros b Found. exact (Keep b (Lift b Found)).
 Qed.
 
-Lemma restore_older w md K m ro v cs ls K' t ro' u base entry s head link :
+Lemma restore_older_scoped w md K m ro v cs ls K' t ro' u base entry s head link :
   chain md base cs s v ls -> waiting_all w md K m ro v cs ls ->
   metadata_kept w v u -> (forall p, stack s+8 <= p < stack base+8 -> bytes u p = bytes v p) ->
   typed (local_projection md (head::cs) (link::ls) m base entry) w K' t ro' u ->
   (forall b, saved_row (head::cs) b -> ~ K' b) ->
-  (forall b, saved_row cs b -> keeps_rows K m t) -> waiting_all w md K' t ro' u cs ls.
+  scoped cs m t -> waiting_all w md K' t ro' u cs ls.
 Proof.
   intros Chain All Meta Bytes Slots Hidden Rows.
   pose proof (waiting_change _ _ _ _ _ _ _ _ _ _ _ m Chain All eq_refl (same_rows _ _) Meta Bytes) as New.
-  destruct (older_rows _ _ _ _ _ _ _ _ _ _ _ Chain All) as [Out _].
   refine (recover_frames _ _ _ _ _ _ _ _ _ _ _ _ base entry New _ _ _).
   - intros q cap [Ord|Aux].
     + destruct Ord as (k & g & next & p & pl & rc & n & b & d & Facts).
@@ -288,14 +326,25 @@ Proof.
       apply Slots. right. exists (S k),g,next,p,pl,rc,x,n,b,obj,root,j. exact Facts.
   - intros b (k & g & next & x & n & Pos & Decl & At). apply Hidden. exists (S k),g,next,x,n. auto.
   - intros b Saved space rc bp x n (Low & End & Align & Row & Own & obj & root & Find & Size & Slot & Ptr & Count & Payload).
-    destruct (Rows b Saved b n (proj1 (Out b Saved)) Row Own) as [After Same].
+    destruct (Rows b n Saved Row Own) as [After [Same Aux]].
     split.
     + split; [exact Low|]. split; [exact End|]. split; [exact Align|]. split; [exact After|].
       split; [intros i I; exact (proj1 (Same i I))|]. exists obj,root. split; [exact Find|]. split; [exact Size|].
       split; [exact Slot|]. split; [exact Ptr|]. split; [exact Count|]. intros i I.
-      rewrite (proj1 (proj2 (Same i I))). exact (Payload i I).
-    + intros j J. unfold SelectLocalHomes.local_cap. destruct (8*j+8 <=? n) eqn:E; [|reflexivity].
-      apply Z.leb_le in E. exact (proj2 (proj2 (Same (8*j) ltac:(lia)))).
+      rewrite (proj2 (Same i I)). exact (Payload i I).
+    + exact Aux.
+Qed.
+
+Corollary restore_older w md K m ro v cs ls K' t ro' u base entry s head link :
+  chain md base cs s v ls -> waiting_all w md K m ro v cs ls ->
+  metadata_kept w v u -> (forall p, stack s+8 <= p < stack base+8 -> bytes u p = bytes v p) ->
+  typed (local_projection md (head::cs) (link::ls) m base entry) w K' t ro' u ->
+  (forall b, saved_row (head::cs) b -> ~ K' b) ->
+  (forall b, saved_row cs b -> keeps_rows K m t) -> waiting_all w md K' t ro' u cs ls.
+Proof.
+  intros Chain All Meta Bytes Slots Hidden Rows.
+  refine (restore_older_scoped w md K m ro v cs ls K' t ro' u base entry s head link Chain All Meta Bytes Slots Hidden _).
+  exact (scope_rows _ K _ _ (fun b H => proj1 (proj1 (older_rows _ _ _ _ _ _ _ _ _ _ _ Chain All) b H)) Rows).
 Qed.
 
 Lemma outside_rows ge site xs m o t K : sources_ok ge xs m -> regions_ok m -> E_safe ge site xs m o t ->

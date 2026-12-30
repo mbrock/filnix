@@ -1921,3 +1921,10 @@ Resolution.v
 ReplayControl.v
 PlacementControl.v
 ResolutionControl.v
+History.v
+Ledger.v
+ExitHistory.v
+ThroughExit.v
+Lift.v
+ReturnCut.v
+Dispatch.v

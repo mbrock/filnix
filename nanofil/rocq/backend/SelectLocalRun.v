@@ -37,10 +37,19 @@ Proof.
     intro Nil. apply app_eq_nil in Nil as [_ Nil]. apply app_eq_nil in Nil as [_ Nil]. discriminate.
 Qed.
 
-Theorem run_local_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (route : routing a) :
-  force_pieces (module_code_allocated md) = Some os -> linked_family_by w md os a ge allow_locals route (result:=result) fam_local.
+(** The next cut records the address that the frame reserved for the
+    local. A caller can use its bounds without replaying the stores. *)
+Theorem run_local_with {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (route : routing a) :
+  force_pieces (module_code_allocated md) = Some os -> SelectRuntime.origin_links w rt ->
+  forall x c l pc u, fam_local x = true -> site os md x l pc -> cuts os md pc = true -> reaches route c pc u ->
+  inv_by w md os a ge allow_locals route c l pc u ->
+  forall post : function_call -> lconfig -> nat -> machine -> Prop,
+  (forall base n r j v, fst (SelectRuntime.local_space w) <= base < snd (SelectRuntime.local_space w) ->
+    0 <= n -> base+n <= snd (SelectRuntime.local_space w) -> lc_mem r = allocated (lc_mem l) (local_req n) base ->
+    rep os md (inv_by w md os a ge allow_locals route) c r j v -> post c r j v) ->
+  run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) (cuts os md) post c false l pc u.
 Proof.
-  intros Built Origins x c l pc u Ok Site Cut Machine Inv.
+  intros Built Origins x c l pc u Ok Site Cut Machine Inv postcondition RecordLocal.
   destruct (lines_local os md _ Ok) as (eb & k & idx & id & Act & Check & Empty & Nonempty & Lines).
   destruct (instruction_window _ _ _ _ _ _ _ _ _ _ _ _ _ _ Built Act Empty Site Inv)
     as (s & st & locals & cs & b & pre & g & post & extra & rest & m & fuel & -> & -> & (_ & _ & Neg & _) & State & B & Aligned & Prefix & Pick & One & Extra & Body & Here & Inside & [End Begin] & Next).
@@ -86,7 +95,9 @@ Proof.
   assert (Stop : match emitted x with [] => cuts os md (start os x) | _ => false end = false) by (destruct (emitted x); congruence).
   rewrite <- Stop. refine (segment_local route c ge (layout_of md)
     (cuts os md) _ exit last curr _ _ _ curr u _ (rt_refl _ _ _) Here eq_refl Inside _).
-  { intros dst l' v j _ [-> [-> Done]] Target. cbn [destination] in Target. subst j. split; [exact End|]. split; [now apply Next|exact Done]. }
+  { intros dst l' v j _ [-> [-> Done]] Target. cbn [destination] in Target. subst j. split; [exact End|].
+    refine (RecordLocal base n next last v (conj (Z.le_trans _ _ _ Low (proj1 Span)) Strict) Pos High eq_refl _).
+    split; [now apply Next|exact Done]. }
   { rewrite Lines. cbn [raction_lines]. destruct (nm_find _ _) as [obj|].
     - assert (Zeros : forall count off, stays_on route (zero_words count off)).
       { induction count; intro off; [intros ? []|apply ins_stays; [discriminate|apply IHcount]]. }
@@ -145,6 +156,14 @@ Proof.
     + eapply SelectBank.install_spare; [exact Bank|exact (proj1 Pending)|exact Names].
     + destruct Bank as [OlderEmpty Bank]. split; [exact OlderEmpty|]. intros HighSpace Stable size Nonneg RoomAtEntry.
       apply SelectBank.install_frame; [exact (Bank HighSpace Stable size Nonneg RoomAtEntry)|exact (proj1 Pending)|exact Names].
+Qed.
+
+Corollary run_local_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (route : routing a) :
+  force_pieces (module_code_allocated md) = Some os -> linked_family_by w md os a ge allow_locals route (result:=result) fam_local.
+Proof.
+  intros Built Origins x c l pc u Ok Site Cut Machine Inv.
+  exact (run_local_with w md os a ge route Built Origins x c l pc u Ok Site Cut Machine Inv _
+    (fun _ _ _ _ _ _ _ _ _ State => State)).
 Qed.
 
 Theorem run_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :

@@ -1451,16 +1451,16 @@ Proof.
     specialize (Root Exact off Low). rewrite (proj1 (body_frame _ _ _ _ _ Body)) in Root. exact Root.
 Qed.
 
-Lemma stop_segment_by {result : FileCall.exit_contract} (route : routing a) c l u x : stays_on route (emitted x) -> In x (items md) -> resumes os md x = [] -> emitted x <> [] ->
+Lemma stop_segment_by {result : FileCall.exit_contract} {leaf} (route : routing a) c l u x : stays_on route (emitted x) -> In x (items md) -> resumes os md x = [] -> emitted x <> [] ->
   placed_at (output_lines os) (start os x) (emitted x) -> backed c u -> represents md (call_machine c) l u ->
   implements result md c a ge lo (emitted x) l u (fun _ _ => False) ->
   run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
-    (rep os md (inv_by w md os a ge borrowed route)) c false l (start os x) u.
+    leaf c false l (start os x) u.
 Proof.
   intros Stay X NoCall Nonempty Here Map State Impl. specialize (Impl Map State).
   pose proof (straight _ _ X eq_refl NoCall) as Interior.
   destruct (emitted x) as [|line lines]; [contradiction|].
-  refine (segment_local (OutsideStep:=OutsideStep) (result:=result) route c ge lo (cuts os md) (rep os md (inv_by w md os a ge borrowed route))
+  refine (segment_local (OutsideStep:=OutsideStep) (result:=result) route c ge lo (cuts os md) leaf
     (fun _ last v => False /\ represents md (call_machine c) last v)
     (start os x + List.length (line :: lines))%nat l _ (line :: lines) (start os x) l u Stay (rt_refl _ _ _) Here eq_refl
     Interior (Impl _ Here)). intros dst last v j Reach [Bad _]. contradiction.
@@ -1532,16 +1532,19 @@ Qed.
     them before it returns. If a caller is waiting on the stack, its
     saved return address identifies the next instructions in this file.
     The caller may still have to copy the result to its destination. *)
-Theorem return_run_for (route : routing a) (Origins : SelectRuntime.origin_links w rt) (V : validated md) (Plain : plain_module md) (Keep : no_dropped_reads md)
+Theorem return_run_at (route : routing a) (Origins : SelectRuntime.origin_links w rt) (V : validated md) (Plain : plain_module md) (Keep : no_dropped_reads md)
     (Env : program_environment md ge) : forall x c l pc u, fam_return x = true -> site os md x l pc ->
   cuts os md pc = true -> reaches route c pc u -> (inv_by w md os a ge borrowed route) c l pc u ->
   OpenLocated.open_reached OutsideStep md ge c l ->
   stays_on route (emitted x) -> forall result : FileCall.exit_contract, SelectCall.local_exit result ->
-  (forall why v o m, SelectFileExit.cleanup_result OutsideStep w ge (lf_locals (lc_frame l)) c why v o m -> result c why v o m) ->
-  run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+  (forall why v o, SelectFileExit.cleanup_result OutsideStep w ge (lf_locals (lc_frame l)) c why v o (lc_mem l) -> result c why v o (lc_mem l)) ->
+  match lc_callers l with
+  | [] => forall leaf, run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) leaf c false l pc u
+  | _ :: _ => run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
     (rep os md (inv_by w md os a ge borrowed route)) c false l pc u \/
   exists d, run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
-    (rep os md (inv_at_by w md os a ge borrowed route [d])) c false l pc u.
+    (rep os md (inv_at_by w md os a ge borrowed route [d])) c false l pc u
+  end.
 Proof.
   intros x c l pc u Ok (X & Fn & List & Match) Cut _ [Ready Outside [entry At] Path Replay Map Phase Roots Program LiveState Bank] Actual Stay result LocalExit Project.
   destruct (exit_spec x Ok) as (n & eb & q & Act & Jump & Form).
@@ -1793,7 +1796,7 @@ Proof.
                ltac:(intros v ->; now left) State (Typed _ _ Ready (ex_intro _ t (ex_intro _ init (ex_intro _ first
                  (conj Neg (conj Start (append_core _ _ _ _ _ Reach Skip)))))))) as [z Value].
              exists half,src,z. split; [exact Ret|]. split; [reflexivity|exact (conj RetType Value)]. }
-    left. change (base = call_machine c) in Cont. subst base.
+    intro leaf. change (base = call_machine c) in Cont. subst base.
     destruct Roots as (K & ro & arrays & Kept & [Out _] & [Cells _] & Parents & Pages & Released).
     destruct (end_locals w md ge c (fn x) st locals [] (b_label b) xs (b_jump b) m fuel u _ _ K Program Ready Path P R Locals
       LiveState Out) as [[Away _] Release].
@@ -1900,6 +1903,41 @@ Proof.
         (ex_intro _ _ (conj P R)) Area Entry RetType (proj1 Outside) Value Skip _). exists K,ro,arrays. split; [exact Heap|apply Report; [|exact I]].
       rewrite RetType. apply SelectFileExit.single. split; [destruct half; [exact (wrap_range S32 z)|exact (wrap_range S64 z)]|split; exact I].
   - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction. destruct Match as [-> _]. now elim (fresh_cut _ X).
+Qed.
+
+(** With no caller left in this file, the return ends the run. The
+    driver can choose any invariant for the next cut because the
+    machine never reaches one. *)
+Corollary return_top_at leaf (route : routing a) (Origins : SelectRuntime.origin_links w rt) (V : validated md) (Plain : plain_module md) (Keep : no_dropped_reads md)
+    (Env : program_environment md ge) : forall x c l pc u, fam_return x = true -> site os md x l pc ->
+  cuts os md pc = true -> reaches route c pc u -> inv_by w md os a ge borrowed route c l pc u ->
+  OpenLocated.open_reached OutsideStep md ge c l -> lc_callers l = [] ->
+  stays_on route (emitted x) -> forall result : FileCall.exit_contract, SelectCall.local_exit result ->
+  (forall why v o, SelectFileExit.cleanup_result OutsideStep w ge (lf_locals (lc_frame l)) c why v o (lc_mem l) -> result c why v o (lc_mem l)) ->
+  run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) leaf c false l pc u.
+Proof.
+  intros x c l pc u Ok Site Cut Machine Inv Actual Empty Stay result LocalExit Project.
+  pose proof (return_run_at route Origins V Plain Keep Env x c l pc u Ok Site Cut Machine Inv Actual Stay result LocalExit Project) as Run.
+  rewrite Empty in Run. exact (Run leaf).
+Qed.
+
+(** A caller that accepts cleanup in any memory can use the memory
+    at the return instruction in particular. *)
+Corollary return_run_for (route : routing a) (Origins : SelectRuntime.origin_links w rt) (V : validated md) (Plain : plain_module md) (Keep : no_dropped_reads md)
+    (Env : program_environment md ge) : forall x c l pc u, fam_return x = true -> site os md x l pc ->
+  cuts os md pc = true -> reaches route c pc u -> (inv_by w md os a ge borrowed route) c l pc u ->
+  OpenLocated.open_reached OutsideStep md ge c l ->
+  stays_on route (emitted x) -> forall result : FileCall.exit_contract, SelectCall.local_exit result ->
+  (forall why v o m, SelectFileExit.cleanup_result OutsideStep w ge (lf_locals (lc_frame l)) c why v o m -> result c why v o m) ->
+  run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+    (rep os md (inv_by w md os a ge borrowed route)) c false l pc u \/
+  exists d, run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+    (rep os md (inv_at_by w md os a ge borrowed route [d])) c false l pc u.
+Proof.
+  intros x c l pc u Ok Site Cut Machine Inv Actual Stay result LocalExit Project.
+  pose proof (return_run_at route Origins V Plain Keep Env x c l pc u Ok Site Cut Machine Inv Actual Stay result LocalExit
+    (fun why v o => Project why v o (lc_mem l))) as Run.
+  destruct (lc_callers l); [left; apply Run|exact Run].
 Qed.
 
 (** A caller that needs only the returned words and heap can forget
@@ -4555,6 +4593,38 @@ Proof.
   - split; [now exists y|exact State].
 Qed.
 
+(** Both drivers start at the same entry instruction. They differ in
+    what they record about the memory as execution proceeds. *)
+Lemma seed_entry s c pc : SelectScope.all_on family md s = true -> program_ok md ge ->
+  SelectRuntime.ready w md c -> s (call_function c) = true -> returns_outside a c /\ services mode w md c ->
+  label_pc (output_lines os) (call_label c) = Some pc ->
+  exists fr st x, call_frame (call_function c) (call_arguments c) = Some fr /\
+    loaded (lo_place lo (call_function c)) (fr_env fr) st /\ cuts os md pc = true /\
+    site os md x (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc /\ fam_silent x = false /\
+    current c (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc (call_machine c).
+Proof.
+  intros Checks Program Ready Selected Outside At.
+  destruct (initial_item_on s c pc Checks Selected (SelectRuntime.ready_at _ _ _ Ready) At)
+    as (i & pl & rc & world & Machine & _ & X & List & Ok & Start).
+  destruct (entry_spec _ _ _ Ok) as (b & bs & im & Blocks & _ & Locals & _ & _ & Var & _ & _ & _ & _ & Image & _ & _ & _ & Params).
+  pose proof (call_start _ _ _ _ _ (SelectRuntime.ready_at _ _ _ Ready) eq_refl Blocks Var) as Frame.
+  set (fr := Semantics.mkFrame (call_function c) (bindings (call_function c) (call_arguments c)) (SelectLocalStart.pending (call_function c)) None (Enter (b_label b) None)).
+  set (st := initial_store rt sy c (fr_env fr)).
+  assert (Load : loaded (lo_place lo (call_function c)) (fr_env fr) st).
+  { destruct (item_facts _ _ X) as (_ & _ & P & R & _). cbn [fn lowered context] in P,R.
+    change (loaded (function_placement (Abi.module_symbols md) (call_function c)) (fr_env fr) st).
+    unfold st,initial_store,sy,function_placement. rewrite P,R,Image.
+    destruct (SelectRuntime.initial_packet _ _ _ Ready) as (K & ro & Packet).
+    exact (seed_loaded rt c im _ _ _ _ (bounds (from_plan pl (rc_cx rc))) (eq_sym Machine) _
+      (SelectRetained.public_pair _ _ _ _ _ (eq_sym Machine) Packet) Params). }
+  exists fr,st,(Item i (call_function c) pl rc Entry). split; [exact Frame|]. split; [exact Load|].
+  assert (Site : site os md (Item i (call_function c) pl rc Entry) (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc).
+  { split; [exact X|]. split; [reflexivity|]. split; [exact List|]. split; [exact Start|]. now exists b,bs. }
+  destruct (seed_at_by w md os a ge borrowed mode c pc fr st (Item i (call_function c) pl rc Entry)
+    Program Ready Outside At Frame Load eq_refl eq_refl Start Site)
+    as (Cut & Point & State). exact (conj Cut (conj Site (conj eq_refl State))).
+Qed.
+
 (** Two instructions can start at the same address if the first
     emits no code. We advance the IR until we find the instruction
     that the processor will execute. *)
@@ -4571,26 +4641,11 @@ Proof.
   pose proof (SelectRuntime.linked_origins _ _ Honest) as Origins.
   constructor.
   - intros c pc Allowed Outside At. destruct (Policy c Allowed) as (Ready & Link & Selected).
-    destruct (initial_item_on s c pc Checks Selected (SelectRuntime.ready_at _ _ _ Ready) At)
-      as (i & pl & rc & world & Machine & _ & X & List & Ok & Start).
-    destruct (entry_spec _ _ _ Ok) as (b & bs & im & Blocks & _ & Locals & _ & _ & Var & _ & _ & _ & _ & Image & _ & _ & _ & Params).
-    pose proof (call_start _ _ _ _ _ (SelectRuntime.ready_at _ _ _ Ready) eq_refl Blocks Var) as Frame.
-    set (fr := Semantics.mkFrame (call_function c) (bindings (call_function c) (call_arguments c)) (SelectLocalStart.pending (call_function c)) None (Enter (b_label b) None)).
-    set (st := initial_store rt sy c (fr_env fr)).
-    assert (Load : loaded (lo_place lo (call_function c)) (fr_env fr) st).
-    { destruct (item_facts _ _ X) as (_ & _ & P & R & _). cbn [fn lowered context] in P,R.
-      change (loaded (function_placement (Abi.module_symbols md) (call_function c)) (fr_env fr) st).
-      unfold st,initial_store,sy,function_placement. rewrite P,R,Image.
-      destruct (SelectRuntime.initial_packet _ _ _ Ready) as (K & ro & Packet).
-      exact (seed_loaded rt c im _ _ _ _ (bounds (from_plan pl (rc_cx rc))) (eq_sym Machine) _
-        (SelectRetained.public_pair _ _ _ _ _ (eq_sym Machine) Packet) Params). }
-    exists fr,st,(-1). split; [exact Frame|]. split; [lia|]. split; [exact Load|].
-    assert (Site : site os md (Item i (call_function c) pl rc Entry) (mkLConfig (placed fr st) [] (call_memory c) (-1)) pc).
-    { split; [exact X|]. split; [reflexivity|]. split; [exact List|]. split; [exact Start|]. now exists b,bs. }
-    destruct (seed_at_by w md os a ge borrowed mode c pc fr st (Item i (call_function c) pl rc Entry)
-      (conj Valid (conj Plain (conj Keep (environment_base _ _ _ Env)))) Ready Outside At Frame Load eq_refl eq_refl Start Site)
-      as (Cut & Point & State). split; [exact Cut|]. split; [exact Point|]. split.
-    + left. split; [exact State|]. eexists. split; [exact Site|reflexivity].
+    destruct (seed_entry s c pc Checks (conj Valid (conj Plain (conj Keep (environment_base _ _ _ Env)))) Ready Selected Outside At)
+      as (fr & st & x & Frame & Load & Cut & Site & Active & State).
+    exists fr,st,(-1). split; [exact Frame|]. split; [lia|]. split; [exact Load|]. split; [exact Cut|].
+    split; [now exists x|]. split.
+    + left. split; [exact State|]. now exists x.
     + split; [exact Link|]. exists (-1),(mkConfig fr [] (call_memory c) (-1)),(mkLConfig (placed fr st) [] (call_memory c) (-1)).
       split; [lia|]. split; [exists fr,st; auto|apply rt_refl].
   - intros _x c l pc u _ _ Cut Machine [Current [Link Actual]].

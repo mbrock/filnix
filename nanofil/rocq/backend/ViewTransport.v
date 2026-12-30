@@ -52,11 +52,14 @@ Proof.
   - destruct (row _ j _ _ E) as [k E']. eapply SelectRuntime.registered; eassumption.
   - eapply through_shadow; eassumption.
 Qed.
-Lemma returned i j E ge c why v o m : file_result E (W i) ge c why v o m -> file_result E (W j) ge c why v o m.
+
+(** The caller and callee use different names for globals. Changing
+    views preserves the delivered memory itself, so the caller can
+    still identify the objects the callee released. *)
+Lemma transport i j E ge c pc v o t :
+  compiled_delivery E (W i) ge c pc v o t -> compiled_delivery E (W j) ge c pc v o t.
 Proof.
-  intros [Exit Run]. split; [exact Exit|]. intros pc Eq. destruct (Run pc Eq) as (t & Delivery & Rest).
-  exists t. split; [|exact Rest].
-  destruct Delivery as (fr & fuel & ir & K & ro & a & Frame & Neg & Path & Nil & Final & Same & Drop & Out & Pc & Restore & Links & Words & Heap & Lock & Loan & Limit & (Scan & Cells & Aux) & Hold).
+  intros (fr & fuel & ir & K & ro & a & Frame & Neg & Path & Nil & Final & Same & Drop & Out & Pc & Restore & Links & Words & Heap & Lock & Loan & Limit & (Scan & Cells & Aux) & Hold).
   exists fr,fuel,ir,K,ro,a. do 10 (split; [assumption|]). split.
   - intros p q C. destruct (Links p q C) as (A & B & L & Tail). exact (conj A (conj B (conj (origin _ j _ _ L) Tail))).
   - split; [exact Words|]. split; [exact (keep _ j _ _ _ _ _ _ Heap)|].
@@ -65,6 +68,13 @@ Proof.
     destruct Hold as [[Bytes Slots Space Survive Pins Rows] Room]. split; [|exact Room].
     constructor; [exact Bytes|exact Slots|exact Space|exact Survive|exact Pins|exact Rows].
 Qed.
+
+Lemma returned i j E ge c why v o m : file_result E (W i) ge c why v o m -> file_result E (W j) ge c why v o m.
+Proof.
+  intros [Exit Run]. split; [exact Exit|]. intros pc Eq. destruct (Run pc Eq) as (t & Delivery & Rest).
+  exists t. exact (conj (transport i j E ge c pc v o t Delivery) Rest).
+Qed.
+
 Lemma packet_returned i j E ge c why v o m :
   PacketRoot.result E (W i) ge c why v o m -> PacketRoot.result E (W j) ge c why v o m.
 Proof.
