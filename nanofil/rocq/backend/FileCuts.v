@@ -8,7 +8,7 @@ From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
-  SelectContext SelectFramedSafety SelectImport SelectCrossEntry SelectCrossEdge FunctionImage.
+  SelectContext SelectFramedSafety SelectImport SelectCrossEntry SelectCrossEdge FunctionImage ImageViews.
 From Backend Require LinkedIR LinkedRows SelectReturn SelectMap SelectRetained SelectCrossMap SelectFileExit.
 From Backend Require Plan Abi SelectOutsideForm SelectWindows Regs Amd64Compiled.
 Import ListNotations.
@@ -206,10 +206,11 @@ End Cuts.
 (** Can the function start with the stack and arguments it received?
     We can answer that question without knowing which library routines
     it will call later. *)
-Definition cross_ready_without_sites : Prop := forall w src md o F c thread D caller_rt,
+Definition cross_ready_without_sites : Prop := forall count (V : @views count) old i j src md o F c thread D caller_rt,
+  let w := active_world V i old in let dst := active_world V j old in
   let base := call_machine o in let v := call_machine c in
-  validated src -> ready w src o -> honest w caller_rt -> cross_file_entry w md o c ->
+  validated src -> ready w src o -> honest w caller_rt -> cross_file_entry dst md o c ->
   outer F = base -> loan F = lent o -> stack v < stack base -> wire F = args_of (call_function c) ->
   entered F w c -> SelectRetained.surviving base v -> SelectCrossMap.rows w src base v (top v) ->
   SelectMap.mapped_slots w base (kept F) (call_memory c) v -> SelectCrossMap.argument_sources w F c ->
-  registered_at w thread c F D -> ready (rebind w D) md c.
+  registered_at w thread c F D -> ready (rebind dst D) md c.

@@ -7,7 +7,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
   SelectContext SelectFramedSafety SelectImport SelectCrossEntry SelectCrossEdge FunctionImage FileCuts ImageCore.
-From Backend Require Import SelectCrossProtect SelectCrossRestore.
+From Backend Require Import SelectCrossProtect SelectCrossRestore ImageViews.
 From Backend Require LinkedIR LinkedRows SelectCrossMap.
 Local Open Scope Z_scope.
 
@@ -36,8 +36,9 @@ Lemma child j p F thread D' inner :
 Proof.
   intros Ne [_ Apart] Honest Cont Wire Context Enter (Valid & Ready & Base & Loan & Less & Links & Rows & Mapped & Args)
     Reg Entry Runtime Sites. split; [exact Runtime|]. split.
-  - refine (cross_ready_without_sites w (program A) (program (files j)) c F inner thread D' (rt A)
-      Valid Ready Honest Entry Base Loan Less Wire Enter Links Rows _ Args Reg).
+  - pose proof (cross_ready_without_sites (constant base) D i j (program A) (program (files j)) c F inner thread D' (rt A)) as Start.
+    unfold active_world in Start. rewrite !constant_file in Start.
+    refine (Start Valid Ready Honest Entry Base Loan Less Wire Enter Links Rows _ Args Reg).
     split; [exact Mapped|]. destruct Context as (_ & _ & _ & _ & Words). now rewrite Base in Words.
   - split; [|exact Sites]. change (line_at (addr (files j)) (SelectReturn.caller_pc (call_machine inner)) = None).
     rewrite (proj1 Enter), Cont. exact (Apart j Ne).

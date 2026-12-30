@@ -11,25 +11,58 @@ From Backend Require Import Plan Abi Layout Amd64Machine Amd64Flow Amd64File Amd
   Regs SelectPacket SelectWire SelectImportPacket.
 From Backend Require SelectImport SelectMixed SelectMixedWire.
 Local Open Scope Z_scope.
-From Backend Require Import SelectCrossEntry.
+From Backend Require Import SelectCrossEntry ImageViews ViewTransport.
+Section Transfer.
+Context {count : nat} (V : @views count) (old : footprint).
+Local Abbreviation W i := (active_world V i old).
+Lemma outer_view i j o s l : outermost (W i) o s l -> outermost (W j) o s l.
+Proof.
+  intros [Floor Agree Space Header Cache Reserve Private Scalar Pointer].
+  constructor; [exact Floor| | |exact Header| |exact Reserve|exact Private|exact Scalar|exact Pointer].
+  - intros x X. exact (Agree x (meta V old j i x X)).
+  - intros x X. exact (Space x (meta V old j i x X)).
+  - intros n g flag E. destruct (row V old j i _ _ E) as [k Found]. exact (Cache k g flag Found).
+Qed.
+Lemma entered_view i j F c : entered F (W i) c -> entered F (W j) c.
+Proof.
+  intros (A & B & C & E & G & H & L & M & State & Tail).
+  do 8 (split; [assumption|]). split; [exact (keep V old i j _ _ _ _ _ _ State)|exact Tail].
+Qed.
+Lemma numbers_view i j D s : numbered_roots D (W i) s -> numbered_roots D (W j) s.
+Proof.
+  intros N p cap R. destruct (N p cap R) as [A [B C]]. split; [exact A|]. split; [exact B|].
+  intros Nonzero. destruct (C Nonzero) as (a & o & k & Link & L & Rest).
+  exists a,o,k. exact (conj Link (conj (origin V old i j _ _ L) Rest)).
+Qed.
 (** The callee can start with the stack and arguments it received.
     We do not need to know which library routines it calls later. *)
-Theorem cross_ready_without_sites w src md o F c thread D caller_rt :
+Theorem cross_ready_without_sites i j src md o F c thread D caller_rt :
+  let w := W i in let dst := W j in
   let base := call_machine o in let v := call_machine c in
-  validated src -> ready w src o -> honest w caller_rt -> cross_file_entry w md o c ->
+  validated src -> ready w src o -> honest w caller_rt -> cross_file_entry dst md o c ->
   outer F = base -> loan F = lent o -> stack v < stack base -> wire F = args_of (call_function c) ->
   entered F w c -> surviving base v -> rows w src base v (top v) -> mapped_slots w base (kept F) (call_memory c) v ->
-  argument_sources w F c -> SelectImport.registered_at w thread c F D -> ready (rebind w D) md c.
+  argument_sources w F c -> SelectImport.registered_at w thread c F D -> ready (rebind dst D) md c.
 Proof.
-  intros base v Valid Ready Honest (Static & Fast & Imports & Local & Values & Locals & Member & Fixed & spec & Plan & Label & Range)
-    Base Loan Nested Wire Entry Links Rows Slots Args ((Bound & Numbers & Caches & Typed & Space) & _ & _ & Pins).
-  destruct (ready_entered _ _ _ _ Honest Ready) as (_ & Outer & _).
+  intros srcw w base v Valid Ready Honest (Static & Fast & Imports & Local & Values & Locals & Member & Fixed & spec & Plan & Label & Range)
+    Base Loan Nested Wire Start Links Rows Slots Sources ((Bound & OldNumbers & OldCaches & Typed & Space) & _ & _ & Pins).
+  destruct (ready_entered _ _ _ _ Honest Ready) as (_ & Initial & _).
+  pose proof (outer_view i j _ _ _ Initial) as Outer.
+  pose proof (entered_view i j _ _ Start) as Entry.
+  pose proof (numbers_view i j _ _ OldNumbers) as Numbers.
+  assert (Caches : forall x, private D x -> forall n g flag, data_cache w n = Some (g,flag) -> x < address g \/ address g+16 <= x).
+  { intros x X n g flag E. destruct (row V old j i _ _ E) as [k Found]. exact (OldCaches x X k g flag Found). }
+  assert (Args : argument_sources w F c).
+  { intros n p b A addr low B C E K. exact (trace V old i j _ _ _ _ _ (Sources n p b A addr low B C E K)). }
   pose proof Entry as (_ & Low & _ & Back & _ & Limit & Thread & Depth & State & Free & _ & _ & _ &
     Bytes & Fit & Empty & Classes & Packet).
   assert (Below : stack v < stack (outer F)) by now rewrite Base.
   pose proof (metadata_intact _ _ _ _ _ _ _ State) as Meta. rewrite Base in Meta,Limit,Thread,Back,Depth. rewrite Loan in Back.
   rewrite Limit in Low. fold v in Low,Thread,Depth.
-  destruct (cross_scan w src o v _ _ Valid Ready Back Links Meta ltac:(fold base; lia) Thread Rows Slots) as (Scan & Aux & Cover).
+  assert (OldMeta : metadata_kept srcw base v) by (intros x X; exact (Meta x (meta V old i j x X))).
+  destruct (cross_scan srcw src o v _ _ Valid Ready Back Links OldMeta ltac:(fold base; lia) Thread Rows Slots) as ([Shape Cells] & Aux & Cover).
+  pose proof (conj (shape V old i j _ _ _ _ _ Shape) Cells : all_slots w (kept F) (call_memory c) v (tls v) (stack v+8) (top v) (saved_origin v)) as Scan.
+  change (aux_rows w (kept F) (call_memory c) v (tls v) (stack v+8) (top v) (saved_origin v)) in Aux. clear Cells.
   fold base in Cover. rewrite <- Base in Cover. pose proof (cross_apart _ _ _ Entry Cover) as Apart.
   pose proof (private_inside_heap _ _ _ Entry) as Private.
   pose proof (Private v eq_refl (fun _ _ => conj eq_refl eq_refl)) as Heap.
@@ -59,14 +92,14 @@ Proof.
         split; [apply apart_same; exact Small|]. split; [intros x X; exact (conj (proj2 (Bound x X)) (Caches x X))|].
         split; [exact Numbers|]. split.
         2: { split; [exact (scan_typed _ _ _ _ _ _ Heap (proj1 Scan) Numbers Typed)|].
-             intros i Pin. destruct (proj1 (Pins i) Pin) as [Word [I [obj Fnd]]].
+             intros k Pin. destruct (proj1 (Pins k) Pin) as [Word [I [obj Fnd]]].
              split; [exact Word|]. split; [split; [exact I|]|now exists obj].
              pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ I Fnd)).
-             refine (proj1 (frozen_trace w v v _ _ (kept F) (call_memory c) (saved_origin v) (private D) i
+             refine (proj1 (frozen_trace w v v _ _ (kept F) (call_memory c) (saved_origin v) (private D) k
                (scan_roots _ _ _ _ Scan Aux) _ _ _ _ Word) ltac:(lia)); intros; repeat split; try reflexivity; assumption. }
         intros x X b obj [B _] O. unfold in_array,box_at,arrays_of. rewrite (proj2 (array_on _ _ _ _ _ (before _ _ _ Entry) b obj B O)).
         exact (Space x X b obj B O).
-    + split; [exact Classes|]. intros g i G I. rewrite Limit. exact (depths _ _ _ _ Static g i G I).
+    + split; [exact Classes|]. intros g k G I. rewrite Limit. exact (depths _ _ _ _ Static g k G I).
   - exact (history _ _ _ _ _ _ _ State).
   - intros n b x Pin X L. apply (proj2 (image_space _ _ _ _ Outer x (or_intror (or_intror (ex_intro _ n (ex_intro _ b (conj Pin X))))))).
     change (reserved base x). rewrite <- Base. exact (subloan _ _ _ Entry Below x L).
@@ -94,3 +127,4 @@ Proof.
   - destruct (Z_le_dec (stack v) (stack thread)) as [Le|Gt]; [now exists thread|].
     exists v. split; [apply Z.le_refl|]. intros x X. destruct (Bound _ X) as [Bounds _]. fold v in Bounds. lia.
 Qed.
+End Transfer.
