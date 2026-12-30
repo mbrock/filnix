@@ -42,6 +42,9 @@ static bool checked(const Function* f) {
             // C helpers that never inspect native allocator metadata join it.
             (!f->c_runtime && (f->name.find("::") != String::npos || f->name.find('<') != String::npos ||
                                f->name.starts_with("operator") || f->name == "endl" ||
+                               f->name == "ws" || f->name == "noskipws" || f->name == "skipws" ||
+                               f->name == "hex" || f->name == "oct" || f->name == "dec" || f->name == "__ftl_space" ||
+                               f->name == "__ftl_throw_bad_cast" || f->name.starts_with("__ftl_cb_") ||
                                f->name == "__ftl_tie_flush" || f->name == "__ftl_tie_flush_slow" || f->name == "__ftl_errbuf" ||
                                f->name == "__ftl_alloc_guard" || f->name == "__ftl_buckets" ||
                                f->name == "__ftl_exc_current" || f->name == "__ftl_exc_what" ||
@@ -321,7 +324,8 @@ struct Images {
                                g.name == "program_invocation_name" || g.name == "program_invocation_short_name" ||
                                g.name == "h_errno" || g.name == "__ftl_terminate_handler" || g.name == "__ftl_new_handler" ||
                                g.name == "cout" || g.name == "cerr" || g.name == "clog" || g.name == "__ftl_outbuf_obj" ||
-                               g.name == "__ftl_ios_fail_p" || g.name == "__ftl_lazy_sync" || g.name == "__ftl_loc_put" ||
+                               g.name == "__ftl_ios_fail_p" || g.name == "__ftl_lazy_sync" ||
+                               g.name == "__ftl_loc_put" || g.name == "__ftl_loc_get" ||
                                g.name == "__ftl_put_pad_p" || g.name == "__ftl_tie_flush_p" || g.name == "__ftl_vb_sub");
     }
 

@@ -3,6 +3,8 @@
 #include <unordered_map>
 #include <cstdio>
 #include <iostream>
+#include <memory>
+#include <sstream>
 #ifdef THREADED
 #include <pthread.h>
 static int caught;
@@ -54,6 +56,15 @@ int main(int argc, char **) {
     text.replace(1, 1, text);
     if (text != "aabcdefghijklmnopqrstuvwxyzcdefghijklmnopqrstuvwxyz") return 7;
     if (argc == 5) return old[1];
+    std::istringstream input("  2a");
+    auto value = std::shared_ptr<int>(new int(0));
+    int *raw = value.get();
+    auto copy = value;
+    value.reset();
+    input >> std::ws >> std::hex >> *copy;
+    if (*raw != 42 || path.compare("a/") <= 0) return 8;
+    copy.reset();
+    if (argc == 6) return *raw;
     int *p = new int(73);
     if (argc == 2) delete p;
 #ifdef THREADED
