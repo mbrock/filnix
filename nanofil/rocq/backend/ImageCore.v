@@ -31,8 +31,9 @@ Qed.
 Lemma numbers_view i j D s : numbered_roots D (W i) s -> numbered_roots D (W j) s.
 Proof.
   intros N p cap R. destruct (N p cap R) as [A [B C]]. split; [exact A|]. split; [exact B|].
-  intros Nonzero. destruct (C Nonzero) as (a & o & k & Link & L & Rest).
-  exists a,o,k. exact (conj Link (conj (origin V old i j _ _ L) Rest)).
+  intros Nonzero. destruct (C Nonzero) as [(a & o & k & Link & L & Rest)|(a & o & k & n & Link & L & Rest)].
+  - left. exists a,o,k. exact (conj Link (conj (origin V old i j _ _ L) Rest)).
+  - right. exists a,o,k,n. exact (conj Link (conj (origin V old i j _ _ L) Rest)).
 Qed.
 (** The callee can start with the stack and arguments it received.
     We do not need to know which library routines it calls later. *)
@@ -45,7 +46,7 @@ Theorem cross_ready_without_sites i j src md o F c thread D caller_rt :
   argument_sources w F c -> SelectImport.registered_at w thread c F D -> ready (rebind dst D) md c.
 Proof.
   intros srcw w base v Valid Ready Honest (Static & Fast & Imports & Local & Values & Locals & Member & Fixed & spec & Plan & Label & Range)
-    Base Loan Nested Wire Start Links Rows Slots Sources ((Bound & OldNumbers & OldCaches & Typed & Space) & _ & _ & Pins).
+    Base Loan Nested Wire Start Links Rows Slots Sources ((Bound & OldNumbers & OldCaches & Typed & Space & Hidden & Active) & _ & _ & _ & Pins).
   destruct (ready_entered _ _ _ _ Honest Ready) as (_ & Initial & _).
   pose proof (outer_view i j _ _ _ Initial) as Outer.
   pose proof (entered_view i j _ _ Start) as Entry.
@@ -91,7 +92,8 @@ Proof.
         { apply rules_same. eapply shadow_transport; [exact (cross_rules _ _ _ Entry Cover)|exact Heap|intros b [B _]; exact B|reflexivity|reflexivity|reflexivity|reflexivity|auto]. }
         split; [apply apart_same; exact Small|]. split; [intros x X; exact (conj (proj2 (Bound x X)) (Caches x X))|].
         split; [exact Numbers|]. split.
-        2: { split; [exact (scan_typed _ _ _ _ _ _ Heap (proj1 Scan) Numbers Typed)|].
+        2: { split; [exact (scan_typed _ _ _ _ _ _ Heap (proj1 Scan) Aux Numbers Typed)|].
+             split; [|split; [intros b B [Keep _]; exact (Hidden b B Keep)|exact Active]].
              intros k Pin. destruct (proj1 (Pins k) Pin) as [Word [I [obj Fnd]]].
              split; [exact Word|]. split; [split; [exact I|]|now exists obj].
              pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ I Fnd)).

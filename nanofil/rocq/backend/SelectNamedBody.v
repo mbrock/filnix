@@ -94,7 +94,7 @@ Proof.
   assert (TopU : top u = top_link s u) by (change (top_link u u = top_link s u); unfold top_link; now rewrite TLS).
   assert (NZU : top u <> 0) by (rewrite TopU; exact (proj1 (proj2 Prefix))).
   assert (Seen : forall p cap, roots (registered_frame w) p cap -> word_at u p <> 0 ->
-      traced_slot w u (saved_origin u) (word_at u p)).
+      traced_slot w u (saved_origin u) (word_at u p) \/ aux_target w u (saved_origin u) (word_at u p)).
   { destruct Prefix as (_ & _ & _ & nodes & L). eapply SelectCollect.numbered_trace;
       [exact Ready|exact Heap|exact NZU|rewrite TopU; exact L]. }
   assert (Pins : forall i, pins (registered_frame w) i -> traced w K u (saved_origin u) m i).

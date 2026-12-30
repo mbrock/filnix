@@ -53,7 +53,7 @@ Lemma deliver w F label m s site program origin src k xs :
 Proof.
   intros EmptyHeap Released NoCache Ready Base c Result Args (Links & _ & _ & ((ls & End) & Frames) & Words & Rows)
     (Pc & _ & _ & Back & Limit & TLS & _ & Heap & Lock & _ & _ & _ & _ & _ & _ & _ & _ & _ & Packet)
-    thread D ((Private & Number & _ & Roots & Sep) & _ & _ & Pins).
+    thread D ((Private & Number & _ & Roots & Sep & Hide & _) & _ & _ & _ & Pins).
   cbn [c call_machine call_arguments call_memory] in *.
   destruct xs as [|[z| |] xs]; try contradiction;
     destruct Packet as [(x & lw & Cell & Desc) Rest]; try contradiction.
@@ -148,6 +148,7 @@ Proof.
     split; [exact (proj1 A)|]. split; [exact (proj1 B)|]. intros q (i & I & Valid & Loc).
     apply Word. exact (proj2 (proj1 (proj2 (proj2 (proj1 Rows _ _ Path) i I)) q Loc)).
   - intros i Pin. exact (proj2 (proj1 (Pins i) Pin)).
+  - exact Hide.
 Qed.
 
 Definition md := [IFunc caller].

@@ -64,12 +64,44 @@ Proof.
   - apply IH. intros k. exact (Words (S k)).
 Qed.
 
-(** The original caller may come from another file. Its registration
-    identifies each ordinary slot by its physical frame and index. *)
+(** A deeper call preserves both the address of the caller's array and
+    the count at that address. The same index still names the element. *)
+Lemma numbered_array w md c v a o i j : let s := call_machine c in
+  ready w md c -> surviving s v -> metadata_kept w s v ->
+  linked_frame s (saved_origin s) a o -> listed w o (word_at s o) ->
+  aux_index s (word_at s o) i -> word_at s (a+16+8*i) <> 0 ->
+  0 <= j < word_at s (word_at s (a+16+8*i)) ->
+  listed w o (word_at v o) /\ aux_index v (word_at v o) i /\
+  valid_aux v 0 a (word_at v o) (a+16+8*i) /\
+  word_at v (a+16+8*i) = word_at s (a+16+8*i) /\
+  0 <= j < word_at v (word_at s (a+16+8*i)).
+Proof.
+  intros s Ready Old Meta Link List I NZ J.
+  destruct (initial_call _ _ _ Ready) as [[_ (spec & u & _ & _ & _ & _ &
+    (_ & (k & _ & _ & _ & (_ & _ & _ & Rows & _) & _) & _) & _)] _].
+  pose proof (proj1 (proj2 (Rows _ _ Link) i I)) as Valid. fold s in Valid.
+  assert (Keep : forall q, aux_locations s (a+16+8*i) q -> same_word s v q).
+  { intros q Q. apply (proj2 (proj2 (Old _ _ Link))). exists i. auto. }
+  destruct (SelectMapKeep.counts_kept _ _ _ _ Meta List) as (Eq & _ & Counts).
+  rewrite Eq. split; [exact List|]. split.
+  - unfold aux_index. now rewrite (proj1 (Counts 16 ltac:(auto))),
+      (proj1 (Counts 36 ltac:(auto))), (proj1 (Counts 40 ltac:(auto))).
+  - split.
+    + refine (proj1 (SelectAuxKeep.array_kept s v 0 a (word_at s o) _
+        (proj1 (Counts 16 ltac:(auto))) _ Keep)).
+      destruct Valid as [Read [Zero|[_ [Size Rest]]]]; [contradiction|].
+      split; [exact Read|]. right. split; [left; exact (proj1 Size)|auto].
+    + split; [exact (proj1 (Keep _ (or_introl eq_refl)))|].
+      now rewrite (proj1 (Keep _ (or_intror (conj NZ (or_introl eq_refl))))).
+Qed.
+
+(** The original caller registers an ordinary slot by index and an
+    array element by the indices of both its slot and its element. *)
 Lemma numbered_trace w md c l v K ro arrays ls origin : let s := call_machine c in
   ready w md c -> retained_on w md c l v K ro arrays ->
   top v <> 0 -> linked_prefix v (top s) (word_at v (top v)) ls ->
-  forall p cap, roots (registered_frame w) p cap -> word_at v p <> 0 -> traced_slot w v origin (word_at v p).
+  forall p cap, roots (registered_frame w) p cap -> word_at v p <> 0 ->
+    traced_slot w v origin (word_at v p) \/ aux_target w v origin (word_at v p).
 Proof.
   intros s Ready State Top Prefix p cap Root NZ.
   destruct (registered_entry _ _ _ Ready) as (_ & _ & _ & Number & _).
@@ -77,7 +109,15 @@ Proof.
   destruct (Number p cap Root) as (Span & Access & Find).
   assert (Word : word_at v p = word_at s p).
   { apply read_at_agree. intros i I. change (0 <= i < 8) in I. apply Same,Span. lia. }
-  fold s in Find. destruct (Find ltac:(congruence)) as (a & o & i & Link & Listed & Index & Eq).
+  fold s in Find. destruct (Find ltac:(congruence)) as
+    [(a & o & i & Link & Listed & Index & Eq)|(a & o & i & j & Link & Listed & I & Nonzero & J & At)].
+  2: { right. destruct (numbered_array w md c v a o i j Ready Older
+         (metadata_at _ _ _ _ _ _ _ _ State) Link Listed I Nonzero J) as (List & Idx & Valid & Eq & Range).
+       exists a,o. split; [exact (surviving_chain _ _ _ origin _ Older Top Prefix _ _ Link)|].
+       split; [exact (proj1 (proj1 (proj2 (initial_origins _ _ _ Ready)) _ _ Listed))|].
+       split; [exact List|]. exists i. split; [exact Idx|]. split; [exact Valid|].
+       cbn zeta. rewrite Eq. split; [exact Nonzero|]. exists j. rewrite At in NZ |- *; auto. }
+  left.
   pose proof (proj1 (proj2 (initial_origins _ _ _ Ready)) _ _ Listed) as [Nonzero Value].
   destruct (SelectCold.slot_counts _ _ _ _ _ (metadata_at _ _ _ _ _ _ _ _ State) Listed Index) as [Info Now].
   exists a,o. split; [exact (surviving_chain _ _ _ origin _ Older Top Prefix _ _ Link)|].

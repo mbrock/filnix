@@ -76,7 +76,10 @@ Definition registration_valid thread inner F D :=
   (forall x, private D x -> forall n g flag, data_cache w n = Some (g,flag) ->
     x < address g \/ address g+16 <= x) /\
   typed D w (kept F) (call_memory inner) (readonly F) (call_machine inner) /\
-  separated D (kept F) (call_memory inner) (arrays F) (call_machine inner).
+  separated D (kept F) (call_memory inner) (arrays F) (call_machine inner) /\
+  (forall b, hidden D b -> ~ kept F b) /\
+  forall b, hidden D b -> exists e,
+    object_region b (m_regions (call_memory inner)) = Some (mkRegion b e Stack Live).
 
 (** Checking the words on a list cannot tell us whether someone left
     a word off it. Each caller adds the bytes above the return address
@@ -86,6 +89,7 @@ Definition registered_at thread inner F D :=
   (forall x, private D x <-> private (registered_frame w) x \/
     (stack (call_machine inner) + 8 <= x < stack (outer F) + 8 /\ ~ lent inner x)) /\
   (forall x cap, roots D x cap <-> roots (registered_frame w) x cap \/ roots (saved F) x cap) /\
+  (forall b, hidden D b <-> hidden (registered_frame w) b \/ hidden (saved F) b) /\
   (forall i, SelectRuntime.pins D i <-> frozen (private D) (call_machine inner) (Values.addr i) /\ present (kept F) (call_memory inner) i).
 
 (** The collector can scan the caller's stack while an imported function
@@ -326,10 +330,14 @@ Definition registered_generic thread inner F D :=
   (forall x, private D x -> forall n g flag, data_cache w n = Some (g,flag) ->
     x < address g \/ address g+16 <= x) /\
   typed D w (kept F) (call_memory inner) (readonly F) s /\
-  separated D (kept F) (call_memory inner) (arrays F) s) /\
+  separated D (kept F) (call_memory inner) (arrays F) s /\
+  (forall b, hidden D b -> ~ kept F b) /\
+  (forall b, hidden D b -> exists e,
+    object_region b (m_regions (call_memory inner)) = Some (mkRegion b e Stack Live))) /\
   (forall x, private D x <-> private (registered_frame w) x \/
     (stack s + 8 <= x < stack (outer F) + 8 /\ ~ reserved s x)) /\
   (forall x cap, roots D x cap <-> roots (registered_frame w) x cap \/ roots (saved F) x cap) /\
+  (forall b, hidden D b <-> hidden (registered_frame w) b \/ hidden (saved F) b) /\
   (forall i, SelectRuntime.pins D i <-> frozen (private D) s (Values.addr i) /\ present (kept F) (call_memory inner) i).
 
 (** The adapter has not installed the body's parameters yet. The caller

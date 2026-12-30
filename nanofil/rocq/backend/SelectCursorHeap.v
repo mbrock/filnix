@@ -82,7 +82,7 @@ Lemma cursor_retained w md c l last v t K ro arrays rt :
   retained_on w md c last t K ro arrays /\
   lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c)).
 Proof.
-  intros m next Ready H Valid Loan Call Prefix [_ Lock Apart Private Data Meta Shadows Initial Held]
+  intros m next Ready H Valid Loan Call Prefix [_ Lock Apart Private Data Meta Shadows Initial Held Hidden]
     (_ & _ & Locks & Same & Saved & _ & _ & Caches) Regions Hist (_ & Rules & Protect & Space & Stable).
   destruct (Locks Lock Apart) as [Lock' Apart']. split.
   - constructor; try assumption.
@@ -92,7 +92,8 @@ Proof.
     + exact (Protect c Loan Meta).
     + exact (Rules c Loan Shadows).
     + eapply keep_metadata; eassumption.
-    + eapply held_helper with (name:=helper); [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|].
+    + eapply held_helper with (name:=helper); [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|auto|].
       intros lw cap Meta' Lower. eapply home_change; [exact Lower|exact Regions|auto|auto|exact Meta'].
+    + unfold next in Regions. rewrite Regions. exact Hidden.
   - apply Same. intros [Bad|[Bad|[Bad|[]]]]; discriminate.
 Qed.

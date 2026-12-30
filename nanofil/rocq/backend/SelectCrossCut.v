@@ -81,7 +81,7 @@ Proof.
   - intros x X. change (131312 <= x < 131408) in X. split; [exact X|].
     change (~ (98304 <= x < 131312 \/ 128 <= x < 152 \/ 256 <= x < 768)). lia.
   - split; [intros p cap Bad; contradiction|]. split; [intros x X n g flag; discriminate|].
-    split; [intros p cap Bad; contradiction|intros x X b obj Bad; contradiction].
+    split; [intros p cap Bad; contradiction|]. split; [intros x X b obj Bad|split; intros i Bad]; contradiction.
 Qed.
 
 Lemma registered_stack : SelectImport.registered_at shared input child frame saved_bytes.
@@ -90,6 +90,7 @@ Proof.
   - intro x. split; [intro X; right; exact (proj1 valid_stack x X)|].
     intros [Bad|[X _]]; [contradiction|exact X].
   - split; [intros x cap; change (False <-> False \/ False); tauto|].
+    split; [intros b; change (False <-> False \/ False); tauto|].
     intros i. split; [intros Bad; contradiction|intros [_ [Bad _]]; contradiction].
 Qed.
 

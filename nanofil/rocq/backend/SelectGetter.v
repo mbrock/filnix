@@ -87,15 +87,16 @@ Theorem publication w md c l K ro arrays v t name rt :
   exists (K' : oid -> Prop) (ro' : oid -> bool) arrays',
     growth (lc_mem l) K K' ro ro' /\ retained_on w md c l t K' ro' arrays'.
 Proof.
-  intros Ready H Valid Loan Call Prefix [Hist Locks Apart Old Data Meta Shadows Initial Held] Kind Next Private.
+  intros Ready H Valid Loan Call Prefix [Hist Locks Apart Old Data Meta Shadows Initial Held Hidden] Kind Next Private.
   destruct (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) as (_ & _ & Preserve & _ & Saved & _ & _ & Effect).
   destruct (Preserve Locks Apart) as [Locks' Apart'].
   unfold cache_effect in Effect. rewrite Kind in Effect.
   destruct (Effect _ _ _ _ Hist Next Data Private Meta Shadows) as (K' & ro' & arrays' & More & Data' & Dead & Shadows' & New & Meta' & Space & StackOld).
   exists K',ro',arrays'. split; [exact (conj More (conj Dead StackOld))|]. constructor; try assumption.
   - eapply keep_metadata; eassumption.
-  - eapply held_helper; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|exact Space|].
-    intros lw cap Same Lower. eapply home_change; [exact Lower|reflexivity|exact More|exact Dead|exact Same].
+  - eapply held_helper; [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|exact Space| |].
+    + intros b B NewB. destruct (Hidden b B) as [e F]. exact (StackOld b _ NewB F eq_refl).
+    + intros lw cap Same Lower. eapply home_change; [exact Lower|reflexivity|exact More|exact Dead|exact Same].
 Qed.
 
 (** ## The cache hit

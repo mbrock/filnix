@@ -58,7 +58,7 @@ Proof.
   - now rewrite Mem.
   - eapply keep_metadata; [exact (metadata_at _ _ _ _ _ _ _ _ H)|exact Meta].
   - pose proof (outside_at _ _ _ _ _ _ _ _ H) as Held. rewrite Mem.
-    eapply held_change; [exact Ready|exact Held| | | |].
+    eapply held_change; [exact Ready|exact Held| | | |auto|].
     + intros x X. split; [apply Same; now right|now rewrite Map].
     + intros p o Link. destruct (links_held _ _ _ _ _ _ _ _ Held _ _ Link) as (A & B & Arrays). rewrite <- A,<- B.
       destruct (initial_call _ _ _ Ready) as [[_ (spec & u & _ & _ & _ & _ &
@@ -73,6 +73,7 @@ Proof.
       destruct (space_held _ _ _ _ _ _ _ _ Held x X b obj B F) as (Out & A & Q).
       split; [exact Out|]. split; [exact A|]. intros p q Box. exact (Q p q (Boxes b p q B Box)).
     + intros lw cap Word. eapply home_change; [exact Word|exact Regions|auto|auto|exact Meta].
+  - rewrite Mem, Regions. exact (hidden_at _ _ _ _ _ _ _ _ H).
 Qed.
 
 Theorem retained_write w md c l next v t K ro arrays base obj a z val :

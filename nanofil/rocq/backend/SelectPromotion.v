@@ -137,11 +137,13 @@ Lemma retain w md rt c l v t K ro arrays more next flags arr :
   let m := lc_mem l in ready w md c -> honest w rt -> retained_on w md c l v K ro arrays ->
   helper_prefix c v -> valid_call w helper v -> loans w helper v c -> call_helper rt helper v = Some t ->
   borrowed_storage w c helper v t -> represents_memory w t next -> extends K m ro more next flags ->
+  (forall d e, object_region d (m_regions m) = Some (mkRegion d e Stack Live) ->
+    object_region d (m_regions next) = Some (mkRegion d e Stack Live) /\ (more d -> K d)) ->
   keeps_heap w K (loans w helper v) v t m ro arrays more next flags arr ->
   forall cfg, lc_mem cfg = next -> retained_on w md c cfg t more flags arr.
 Proof.
-  intros m R H [_ Lock Apart Heap Cache Protect Rules Meta Held] Prefix Valid Loan Run
-    (_ & _ & Locks & _ & Saved & _ & _ & Caches) History Extension (_ & Shadow & Safe & Space & Private) cfg Eq.
+  intros m R H [_ Lock Apart Heap Cache Protect Rules Meta Held Hidden] Prefix Valid Loan Run
+    (_ & _ & Locks & _ & Saved & _ & _ & Caches) History Extension Stacks (_ & Shadow & Safe & Space & Private) cfg Eq.
   destruct (Locks Lock Apart) as [Lock' Apart']. constructor; try assumption; try rewrite Eq.
   - exact History.
   - exact (Private c Loan Heap).
@@ -154,8 +156,10 @@ Proof.
   - exact (Safe c Loan Protect).
   - exact (Shadow c Loan Rules).
   - eapply keep_metadata; eassumption.
-  - eapply held_helper with (name:=helper); [exact R|exact H|exact Valid|exact Loan|exact Run|exact Prefix|exact Meta|exact Held|apply (Space c Loan)|].
-    intros lw tag. now apply old_home.
+  - eapply held_helper with (name:=helper); [exact R|exact H|exact Valid|exact Loan|exact Run|exact Prefix|exact Meta|exact Held|apply (Space c Loan)| |].
+    + intros d D. destruct (Hidden d D) as [e F]. exact (proj2 (Stacks d e F)).
+    + intros lw tag. now apply old_home.
+  - intros d D. destruct (Hidden d D) as [e F]. exists e. exact (proj1 (Stacks d e F)).
 Qed.
 
 Theorem call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code}
@@ -199,7 +203,7 @@ Proof.
     destruct xs as [|x xs].
     + destruct Kept as [Zero Same]. assert (Ext : extends J m ro J m ro) by (split; auto).
       exact (Next t J ro arrays Space Storage Call Pair Words Fresh End (fun _ => Zero) ltac:(contradiction) (conj Sub (fun _ _ F _ => conj F eq_refl))
-        (Keep _ _ _ _ R H State Prefix Valid Loan Run Storage Hist Ext Same) At).
+        (Keep _ _ _ _ R H State Prefix Valid Loan Run Storage Hist Ext (fun _ _ F => conj F (fun X => X)) Same) At).
     + set (b := reg64_at t RAX) in *. set (more := fun d => J d \/ d = new_id m b).
       set (flags := fun d => if oid_eqb d (new_id m b) then true else ro d). set (arr := fun d => if oid_eqb d (new_id m b) then array else arrays d).
       assert (Ext : extends J m ro more (SelectVariadicStep.promoted m (x::xs) b) flags).
@@ -207,7 +211,10 @@ Proof.
         destruct (spared_region _ _ _ _ _ _ (Safe ltac:(discriminate)) Found Protected) as [At' Diff].
         unfold SelectVariadicStep.promoted,flags. rewrite snapshot_values_regions, Diff. auto. }
       refine (Next t more flags arr Space Storage Call Pair Words Fresh End ltac:(discriminate) _ _
-        (Keep _ _ _ _ R H State Prefix Valid Loan Run Storage Hist Ext Kept) At).
+        (Keep _ _ _ _ R H State Prefix Valid Loan Run Storage Hist Ext _ Kept) At).
       * intro. split; [now right|unfold flags; now rewrite oid_eqb_refl].
       * split; [intros; apply (proj1 Ext),Sub; assumption|]. intros i obj At' [Kt|F]; apply (proj2 Ext _ _ At'); auto.
+      * intros d e F. split.
+        -- unfold SelectVariadicStep.promoted. rewrite snapshot_values_regions, (lookup_old _ _ _ _ _ F). reflexivity.
+        -- intros [Old|Eq]; [exact Old|]. subst d. now rewrite unused_id in F.
 Qed.

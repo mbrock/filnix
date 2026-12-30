@@ -12,7 +12,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectImport SelectImportResult SelectImportRoots SelectImportEntry SelectImportSegment SelectStubRoots
   SelectIndirectLink SelectIndirectCall SelectIndirectFrame SelectIndirectEntry SelectIndirectExit SelectIndirectResume SelectIndirectFast SelectImportLane.
 From Backend Require SelectGenericSend SelectSuspended SelectFreeFast SelectFreeLocated SelectFree SelectMapLocal
-  SelectGenericRead SelectIndirectWords SelectMixed SelectMixedWire SelectReservation SelectRelease SelectLibraryRun.
+  SelectGenericRead SelectIndirectWords SelectMixed SelectMixedWire SelectReservation SelectRelease SelectLibraryRun SelectFreeHeap.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -187,8 +187,16 @@ Proof.
   - intros [|[|i]] op Eq; try discriminate. injection Eq as <-. now rewrite Nat.add_0_r.
   - intros i I. cbn in I. replace i with pc by lia. exact Open.
   - intros dst here t i (-> & -> & o & m & Delivery & Safe) To. change (i = pc + 1)%nat in To. rewrite Nat.add_1_r in To. subst i.
+    assert (Stacks : forall d e, object_region d (m_regions (lc_mem l)) = Some (mkRegion d e Stack Memory.Live) ->
+      object_region d (m_regions m) = Some (mkRegion d e Stack Memory.Live)).
+    { intros d e F. fold n in Safe. destruct (is_free_name n).
+      - destruct Safe as [(_ & _ & (p & words & _ & _ & Freed) & _) _].
+        destruct (SelectFreeHeap.region_after _ _ _ _ _ Freed F) as [AtD|[Bad _]]; [exact AtD|discriminate].
+      - assert (Ok : regions_ok (lc_mem l)) by exact (conj (proj1 Replay) (proj1 (proj2 Replay))).
+        pose proof (proj2 Safe Ok) as Boundary.
+        apply (proj1 (LinkedIR.lifetimes call (lc_mem l) _ m Boundary) d _ F). left. discriminate. }
     destruct (restore w md os a c l call b ys o m parent u pl rc ls K ro arrays k entry symbol t fast Ready Plan Ctx Framed
-      State Back Saved Pos Child Prior Away Context Delivery) as (Current & Map' & Old & K' & ro' & arrays' & Trace & World & Scan & Free' & Space & Words).
+      State Back Saved Pos Child Prior Away Context Delivery Stacks) as (Current & Map' & Old & K' & ro' & arrays' & Trace & World & Scan & Free' & Space & Words).
     pose proof (SelectBank.chain _ _ _ _ Reserve Space) as RestoredSpace.
     unfold after. fold fast n in Safe. destruct fast.
     + rewrite (Ordinary eq_refl) in Safe.

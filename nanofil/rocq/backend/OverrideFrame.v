@@ -87,8 +87,9 @@ Lemma roots_after : SelectForwardWindow.vacant f (lf_at (lc_frame next)) -> resi
 Proof.
   intro Empty. exists K,(readonly (OverrideRequest.frame hs)),(arrays (OverrideRequest.frame hs)). split.
   - destruct (OverrideRequest.retained_image hs v (or_intror eq_refl)) as [A B C D F G H I].
-    refine (Build_retained_on shared md call next v _ _ _ A B C D F G H I _).
-    constructor; [intros x Bad|intros p cap Bad|intros x Bad|exact (OverrideRequest.outer_links v)|intros i Bad];
+    refine (Build_retained_on shared md call next v _ _ _ A B C D F G H I _ _).
+    2: { intros b Bad. contradiction. }
+    constructor; [intros x Bad|intros p cap Bad|intros x Bad|exact (OverrideRequest.outer_links v)|intros i Bad|intros b Bad];
       exact (False_rect _ Bad).
   - split; [apply empty_locals; reflexivity|]. split.
     + apply at_cut; [exact Empty|]. intros n p Member. change (In (n,P) [(TAtom "x",W);(TAtom "y",W)]) in Member.

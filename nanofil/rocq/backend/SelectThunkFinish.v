@@ -41,14 +41,14 @@ Qed.
     intact. Both the named thunk and the indirect adapter must show
     this before they copy the result. *)
 Lemma pop_roots w md c fr cs prior m fuel u K ro arrays links :
-  SelectReleaseLocals.released_locals K prior m -> SelectRuntime.represents_memory w u m ->
+  SelectReleaseLocals.released_locals K prior m -> SelectReleaseLocals.spares_hidden w prior m -> SelectRuntime.represents_memory w u m ->
   SelectRetained.retained_on w md c (mkLConfig fr cs prior fuel) u K ro arrays ->
   Forall2 (SelectRetained.waiting w md K prior ro u) cs links ->
   Forall2 (SelectRetained.waiting w md K m ro u) cs links /\
   SelectRetained.retained_on w md c (mkLConfig fr cs m fuel) u K ro arrays /\
   forall v, SelectMap.mapped_slots w (call_machine c) K prior v -> SelectMap.mapped_slots w (call_machine c) K m v.
 Proof.
-  intros Gone History Roots Waiting. split.
+  intros Gone Rows History Roots Waiting. split.
   { eapply SelectPromotionRoots.waiting_more; [|exact Waiting]. split; [auto|].
     intros i obj At [Kept|Dead]; split; try reflexivity.
     - now rewrite (SelectReleaseLocals.kept_region _ _ _ Gone i Kept).
@@ -56,7 +56,8 @@ Proof.
   split.
   { pose proof (SelectReleaseLocals.retained_after Gone w (call_machine c) u ro arrays History (SelectContext.project_heap _ _ _ _ _ _ _ _ Roots)) as Kept.
     pose proof (SelectReleaseLocals.held_after Gone _ _ _ _ _ _ (SelectRetained.outside_at _ _ _ _ _ _ _ _ Roots)).
-    destruct Kept. constructor; assumption. }
+    destruct Kept. constructor; try assumption. intros d D. cbn [lc_mem]. rewrite (Rows d D).
+    exact (SelectRetained.hidden_at _ _ _ _ _ _ _ _ Roots d D). }
   intros v Slots. eapply SelectAuxCut.grow; [exact Slots|]. intros i r Kept Found.
   split; [exact Kept|]. exists r. now rewrite (SelectReleaseLocals.kept_region _ _ _ Gone i Kept).
 Qed.
@@ -78,7 +79,7 @@ Let run := segment FileCall.owned result a hs ge lo (cuts os md)
   (rep os md (inv_at w md os a ge (pending_names d))) c.
 
 Theorem finish_thunk K ro arrays resume v x cap lw :
-  invalidate_locals locals prior = Some m -> SelectReleaseLocals.released_locals K prior m -> SelectRuntime.represents_memory w u m ->
+  invalidate_locals locals prior = Some m -> SelectReleaseLocals.released_locals K prior m -> SelectReleaseLocals.spares_hidden w prior m -> SelectRuntime.represents_memory w u m ->
   SelectRuntime.preserves w (call_memory c) m ->
   program_ok md ge -> SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
   (exists i, label_pc (output_lines os) (call_label c) = Some i) -> reached md ge c l ->
@@ -100,7 +101,7 @@ Theorem finish_thunk K ro arrays resume v x cap lw :
   (forall n, d = SelectResult.Pair n -> get_reg S64 RCX v = lw) ->
   exists next, lreachable ge lo l next /\ run (cuts os md resume) next resume v.
 Proof.
-  intros Pop Gone History Bank Program Ready Outside Origin Reach Replay Map Roots Waiting (Pages & TLS0 & Slots & Arrays) Free Chain Child Limit Apart Low
+  intros Pop Gone Rows History Bank Program Ready Outside Origin Reach Replay Map Roots Waiting (Pages & TLS0 & Slots & Arrays) Free Chain Child Limit Apart Low
     Saved (Susp & Head & Mem & Out & Alloc & Drop & Amount & Pos & Nonneg & _) Framed NZ Back Control Old Ret Value Root
     Agree Same Top BP SP Regs Clear Data Shadow.
   pose proof Program as (Valid & Plain & Reads & Env).
@@ -141,7 +142,7 @@ Proof.
     Ready Saved Control Empty Current Ret Value Clear Data) as (out & BoundStep & Phase & Read).
   set (next := mkLConfig (with_store lf out) cs m fuel).
   pose proof (pop_step ge lo f st locals b j lf pd cs prior m fuel out x cap Pop Value BoundStep) as Step.
-  destruct (pop_roots w md c fr _ prior m fuel u K ro arrays links Gone History Roots Waiting) as (Older & Held & Grow).
+  destruct (pop_roots w md c fr _ prior m fuel u K ro arrays links Gone Rows History Roots Waiting) as (Older & Held & Grow).
   exists next. split; [now apply rt_step|].
   assert (Cut : cuts os md resume = true).
   { destruct Suffix as (y & Y & InR & _). apply existsb_exists. exists y. split; [exact Y|].

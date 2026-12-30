@@ -36,7 +36,7 @@ Lemma older_holds w md c inner cs ls link v K ro arrays m' K' ro' arrays' (loan 
   holds D (SelectRuntime.rebind w D) inner m' v K' ro' arrays' ->
   holds (SelectRuntime.registered_frame w) w c m' v K' ro' arrays'.
 Proof.
-  intros s t D Ready Low Meta [Old _ _ Links Held] [Eq [NZ Tail]] [Bytes Slots Space Survive Returned]. constructor.
+  intros s t D Ready Low Meta [Old _ _ Links Held] [Eq [NZ Tail]] [Bytes Slots Space Survive Returned Rows]. constructor.
   - intros x X. destruct (Old x X) as [A B], (Bytes x (or_introl X)) as [C E].
     exact (conj (eq_trans C A) (eq_trans E B)).
   - intros p cap Root. exact (Slots p cap (or_introl Root)).
@@ -50,12 +50,13 @@ Proof.
     exact (conj (eq_trans W' W) (eq_trans M' M)).
   - intros i Pin. apply Returned. split; [|exact (Held i Pin)].
     destruct (SelectRuntime.initial_call _ _ _ Ready) as [[_ (spec & u & _ & _ & _ & _ &
-      (_ & (B & _ & _ & _ & Roots & _ & _ & _ & _ & _ & _ & _ & _ & _ & Pins) & _) & _)] _].
+      (_ & (B & _ & _ & _ & Roots & _ & _ & _ & _ & _ & _ & _ & _ & _ & Pins & _) & _) & _)] _].
     change (SelectRuntime.top t = link) in Eq. subst link.
     pose proof (proj2 (frozen_trace _ _ _ _ _ K (call_memory inner) (SelectRuntime.saved_origin t) _ i Roots Meta Links Old
       (surviving_chain _ _ _ _ _ Links NZ Tail) (proj1 (Pins i Pin))) eq_refl) as (p & o & L & j & Item).
     exists p,o. split; [exact L|]. exists j. destruct Item as [(I & Span & Word)|A]; [left|now right].
     split; [exact I|]. split; [intros x X; left; now apply Span|exact Word].
+  - intros b B. exact (Rows b (or_introl B)).
 Qed.
 
 Theorem resume_delivery {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site b xs o m u entry parent before
@@ -158,9 +159,13 @@ Proof.
   - set (last := mkLConfig lf (lc_callers l) m (lc_fuel l)).
     assert (World : retained_on w md c last v K' ro' arrays').
     { destruct Heap as [Hist Locks Caches Storage Data Apart Shadows Info].
-      constructor; [exact Hist|exact Locks|exact Caches|exact Storage|exact Data| | |exact Info|exact Old].
+      constructor; [exact Hist|exact Locks|exact Caches|exact Storage|exact Data| | |exact Info|exact Old|].
       - exact (proj2 (SelectRebind.apart_same w _ _ _ _ _ _) Apart).
-      - exact (proj2 (SelectRebind.rules_same w _ _ _ _ _ _) Shadows). }
+      - exact (proj2 (SelectRebind.rules_same w _ _ _ _ _ _) Shadows).
+      - intros d D0. destruct (hidden_at _ _ _ _ _ _ _ _ Prior d D0) as [e F0]. exists e.
+        assert (Ok : regions_ok (lc_mem l)) by exact (conj (proj1 Replay) (proj1 (proj2 Replay))).
+        pose proof (proj2 Safe Ok) as Boundary.
+        apply (proj1 (LinkedIR.lifetimes site (lc_mem l) o m Boundary) d _ F0). left. discriminate. }
     exists last. split; [reflexivity|exact (retained_change _ _ _ _ _ t _ _ _ Ready World M Change)].
   - destruct Words as [Words|[Width [Clear Value]]].
     2: { right. split; [exact Width|]. split; [now rewrite Read by discriminate|].

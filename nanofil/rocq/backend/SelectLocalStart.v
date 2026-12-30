@@ -40,7 +40,8 @@ Proof.
   rewrite flat_map_app,Skip in Decl. simpl in Decl.
   change (local_objects f = declarations rest) in Decl. rewrite <- Decl.
   split; [exact Kind|]. split; [exact Fn|]. split; [exact Once|]. split.
-  { intros x n y k base Member _ Eq. rewrite (undeclared _ _ _ Member) in Eq. discriminate. }
+  { split; [intros x n y k base Member _ Eq|intros x n base Member Eq];
+      rewrite (undeclared _ _ _ Member) in Eq; discriminate. }
   split.
   - intros _. exists (fst (SelectRuntime.local_space w)). split; [lia|]. now rewrite <- surjective_pairing.
   - intros pl rc Plan Ctx x n Member. assert (Seen : existsb (fun p => name_eqb x (fst p)) (local_objects f) = true).

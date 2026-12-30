@@ -20,17 +20,22 @@ Lemma advance w md c f pl rc st locals cs b ins rest j m fuel s u v x n base obj
   declarations ins = (x,n)::declarations rest ->
   existsb (fun p => name_eqb x (fst p)) (declarations rest) = false ->
   layout_ok f pl rc x n = true -> storage rc x = Some (obj,root) ->
+  ~ SelectRuntime.hidden (SelectRuntime.registered_frame w) (new_id m base) ->
   fresh m (local_req n) base -> fst space <= base ->
   room (base+stride n,snd space) next (budget (declarations rest)) ->
   (forall a, ~ occupies s obj root a -> bytes v a = bytes u a) ->
   installed space rc s v next x n (new_id m base) ->
   live w md c (at_inst f st (put x (Some (new_id m base)) locals) cs b rest j next fuel) v.
 Proof.
-  intros space next Plan Context Live Before After Decl Last Test X Fresh Lo Room Keep New.
+  intros space next Plan Context Live Before After Decl Last Test X NotHidden Fresh Lo Room Keep New.
   unfold live in *. rewrite Before in Live. rewrite After. cbn [at_inst lc_frame lc_callers lc_mem lf_fn lf_at lf_locals remaining] in *.
-  intro Objects. destruct (Live Objects) as (Kind & Fn & Once & Unique & _ & All).
+  intro Objects. destruct (Live Objects) as (Kind & Fn & Once & [Unique Separate] & _ & All).
   split; [exact Kind|]. split; [exact Fn|]. split; [exact Once|]. split.
-  { assert (Absent : forall y k, In (y,k) (local_objects f) -> lookup y locals <> Some (Some (new_id m base))).
+  { split.
+    2: { intros y k d Y. rewrite lookup_put_name. destruct (name_eqb y x).
+         - intros [= <-]. exact NotHidden.
+         - exact (Separate y k d Y). }
+    assert (Absent : forall y k, In (y,k) (local_objects f) -> lookup y locals <> Some (Some (new_id m base))).
     { intros y k Member At. destruct (All pl rc Plan Context y k Member) as [_ Prior].
       destruct (existsb _ (declarations ins)); [destruct Prior; congruence|].
       destruct Prior as (p & Eq & _ & _ & _ & Region & _). rewrite At in Eq. injection Eq as <-.

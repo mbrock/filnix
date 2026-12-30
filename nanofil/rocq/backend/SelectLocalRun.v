@@ -111,6 +111,8 @@ Proof.
     change (Forall2 (SelectRetained.waiting w md K m ro u) cs ls) in Waiting.
     cbn [next at_inst lc_callers lc_mem]. clear -Waiting. induction Waiting as [|caller link callers ls Head Tail IH]; constructor; [|exact IH].
     intros p r P C y ptr Class Need Skip Read d Slot. eapply old_home; [apply unused_id|exact (Head p r P C y ptr Class Need Skip Read d Slot)]. }
+  assert (NotHidden : ~ SelectRuntime.hidden (SelectRuntime.registered_frame w) (new_id m base)).
+  { intro D. destruct (SelectRetained.hidden_at _ _ _ _ _ _ _ _ Heap _ D) as [e F]. now rewrite unused_id in F. }
   assert (Alive : SelectLocalState.live w md c next final) by (eapply advance; eassumption).
   destruct (after_private w md os a c s (fn x) (lowered x) (context x) curr st _ cs _ _ _ _ _ u final _ _ _ _ _ _ _
     Ready Plan Ctx eq_refl eq_refl State Image Layout Storage Map Private

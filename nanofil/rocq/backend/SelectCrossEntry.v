@@ -113,7 +113,7 @@ Theorem cross_ready w src md o F c thread D caller_rt {rt code} (a : line_addres
   sites_for (rebind w D) md c a -> ready_at_link (rebind w D) md c a.
 Proof.
   intros base v Valid Ready Honest (Static & Fast & Imports & Local & Values & Locals & Member & Fixed & spec & Plan & Label & Range)
-    Base Loan Nested Wire Entry Links Rows Slots Args ((Bound & Numbers & Caches & Typed & Space) & _ & _ & Pins) Sites. split; [|exact Sites].
+    Base Loan Nested Wire Entry Links Rows Slots Args ((Bound & Numbers & Caches & Typed & Space & Hidden & Active) & _ & _ & _ & Pins) Sites. split; [|exact Sites].
   destruct (ready_entered _ _ _ _ Honest Ready) as (_ & Outer & _).
   pose proof Entry as (_ & Low & _ & Back & _ & Limit & Thread & Depth & State & Free & _ & _ & _ &
     Bytes & Fit & Empty & Classes & Packet).
@@ -149,7 +149,8 @@ Proof.
         { apply rules_same. eapply shadow_transport; [exact (cross_rules _ _ _ Entry Cover)|exact Heap|intros b [B _]; exact B|reflexivity|reflexivity|reflexivity|reflexivity|auto]. }
         split; [apply apart_same; exact Small|]. split; [intros x X; exact (conj (proj2 (Bound x X)) (Caches x X))|].
         split; [exact Numbers|]. split.
-        2: { split; [exact (scan_typed _ _ _ _ _ _ Heap (proj1 Scan) Numbers Typed)|].
+        2: { split; [exact (scan_typed _ _ _ _ _ _ Heap (proj1 Scan) Aux Numbers Typed)|].
+             split; [|split; [intros b B [Keep _]; exact (Hidden b B Keep)|exact Active]].
              intros i Pin. destruct (proj1 (Pins i) Pin) as [Word [I [obj Fnd]]].
              split; [exact Word|]. split; [split; [exact I|]|now exists obj].
              pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ I Fnd)).

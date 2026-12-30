@@ -51,6 +51,8 @@ Theorem restore w md os {rt} (a : addresses rt (output_lines os)) c l site b xs 
   chain md base cs entry entry links -> retained_on w md c l entry K ro arrays ->
   (forall x, stack before <= x < stack base+8 -> ~ loan x) ->
   valid_context w F inner -> returned_at F (rebind w D) inner k v site o m fast ->
+  (forall d e, object_region d (m_regions (lc_mem l)) = Some (mkRegion d e Stack Live) ->
+    object_region d (m_regions m) = Some (mkRegion d e Stack Live)) ->
   (forall h, active_frame w md os a c parent fresh (SelectRelease.released pop h v)) /\
   backed c v /\ chain md base (lc_callers l) parent v ls /\
   exists K' ro' arrays', typed (projection md cs links base entry) w K' m ro' v /\
@@ -58,7 +60,7 @@ Theorem restore w md os {rt} (a : addresses rt (output_lines os)) c l site b xs 
     lock_state w (bytes v) (tls base) = released /\ SelectRuntime.preserves w (lc_mem l) m /\
     if fast then words_on w K' m ro' inner k v o else exists body, buffer_result w K' m ro' inner v (site_result site) body o.
 Proof.
-  intros base lf f inner links cs F pop loan D fresh Ready Plan Ctx Framed State Map Saved SP Chain Prior Away Context Return.
+  intros base lf f inner links cs F pop loan D fresh Ready Plan Ctx Framed State Map Saved SP Chain Prior Away Context Return Stacks.
   destruct Return as (K' & ro' & arrays' & (_ & Stack & BP & Regs & Top) & Child & Words & Heap & Lock & Back & Limit & [[Shape Slots] More] & Held & Reserve).
   change (call_machine inner) with entry in Stack,BP,Regs,Top.
   change (outer F) with base in Limit,Shape,Slots. change (call_machine inner) with entry in Child.
@@ -107,7 +109,8 @@ Proof.
   split; [|exact (conj Scan (conj Lock (conj Reserve Words)))].
   exists (mkLConfig lf (lc_callers l) m (lc_fuel l)). split; [reflexivity|].
   destruct Heap as [Hist Locks Caches Storage Data Apart Shadows Info].
-  constructor; [exact Hist|exact Locks|exact Caches|exact Storage|exact Data| | |exact Info|exact Old].
+  constructor; [exact Hist|exact Locks|exact Caches|exact Storage|exact Data| | |exact Info|exact Old|].
   - exact (proj2 (SelectRebind.apart_same w _ _ _ _ _ _) Apart).
   - exact (proj2 (SelectRebind.rules_same w _ _ _ _ _ _) Shadows).
+  - intros d B. destruct (hidden_at _ _ _ _ _ _ _ _ Prior d B) as [e F0]. exists e. now apply Stacks.
 Qed.

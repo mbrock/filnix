@@ -20,11 +20,12 @@ Lemma update_retained w md c l last v t K ro arrays J arr rt cas :
   call_helper rt name v = Some t -> helper_prefix c v -> retained_on w md c l v K ro arrays ->
   borrowed_storage w c name v t -> m_regions next = m_regions m -> represents_memory w t next ->
   (forall b, K b -> J b) -> keeps_heap w K (loans w name v) v t m ro arrays J next ro arr ->
+  (forall i r, object_region i (m_regions m) = Some r -> r_life r = Live -> J i -> K i) ->
   retained_on w md c last t J ro arr /\
   lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c)).
 Proof.
-  intros name m next Ready H Valid Loan Call Prefix [_ Lock Apart Private Data Meta Shadows Initial Held]
-    (_ & _ & Locks & Same & Saved & _ & _ & Caches) Regions Hist Grow (_ & Rules & Protect & Space & Stable).
+  intros name m next Ready H Valid Loan Call Prefix [_ Lock Apart Private Data Meta Shadows Initial Held Hidden]
+    (_ & _ & Locks & Same & Saved & _ & _ & Caches) Regions Hist Grow (_ & Rules & Protect & Space & Stable) Back.
   destruct (Locks Lock Apart) as [Lock' Apart']. split.
   - constructor; try assumption.
     + now apply (Stable c Loan).
@@ -36,8 +37,10 @@ Proof.
     + exact (Protect c Loan Meta).
     + exact (Rules c Loan Shadows).
     + eapply keep_metadata; eassumption.
-    + eapply held_helper with (name:=name); [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|].
-      intros lw cap Meta' Lower. eapply home_change; [exact Lower|exact Regions|auto|auto|exact Meta'].
+    + eapply held_helper with (name:=name); [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)| |].
+      * intros i I. destruct (Hidden _ I) as [e F]. exact (Back _ _ F eq_refl).
+      * intros lw cap Meta' Lower. eapply home_change; [exact Lower|exact Regions|auto|auto|exact Meta'].
+    + unfold next in Regions. rewrite Regions. exact Hidden.
   - apply Same. unfold name. destruct cas; intros [Bad|[Bad|[Bad|[]]]]; discriminate.
 Qed.
 
@@ -92,16 +95,19 @@ Proof.
   assert (Regions : m_regions (lc_mem last) = m_regions m) by
     (rewrite Last; unfold next,updated; destruct (if cas then atomic_addr m x =? expected else true); reflexivity).
   rewrite <- Last in Hist,Stable.
-  destruct (update_retained w md c l last v t K ro arrays _ _ rt cas Ready H Valid Loan Call Prefix State
-    (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) Regions Hist (fun i I => or_introl I) Stable) as [After Locks].
-  split; [exact Locks|]. eexists _,_. split; [|split; [|split; [exact After|]]].
-  - intros i I. now left.
-  - intros i r F Live [I|(_ & _ & Eq)]; [exact I|].
+  assert (Back : forall i r, object_region i (m_regions m) = Some r -> r_life r = Live ->
+    K i \/ (cas = true /\ snd (atomic_pair v x (arrays b) (addr b)) = addr i /\ aux_at m x = object_cap i (ro i)) -> K i).
+  { intros i r F Live [I|(_ & _ & Eq)]; [exact I|].
     destruct Prev as [[[_ [Bad|(j & E & Keep)]]|(j & obj' & O & Dead & _ & E & _)]|(? & Bad & _)].
     + unfold object_cap in Eq. destruct (ro i); congruence.
     + unfold object_cap in Eq,E. destruct (ro i),(ro j); congruence.
     + assert (i = j) by (unfold object_cap in Eq,E; destruct (ro i),(ro j); congruence).
       subst j. rewrite F in O. injection O as <-. congruence.
-    + unfold object_cap in Eq. destruct (ro i); congruence.
+    + unfold object_cap in Eq. destruct (ro i); congruence. }
+  destruct (update_retained w md c l last v t K ro arrays _ _ rt cas Ready H Valid Loan Call Prefix State
+    (borrowed_ok _ _ H _ _ _ _ Valid Loan Call) Regions Hist (fun i I => or_introl I) Stable Back) as [After Locks].
+  split; [exact Locks|]. eexists _,_. split; [|split; [|split; [exact After|]]].
+  - intros i I. now left.
+  - exact Back.
   - intro Compare. destruct (Result Compare) as (AX & DX & Home). rewrite DX. now split.
 Qed.

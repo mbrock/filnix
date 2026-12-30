@@ -1564,10 +1564,10 @@ Proof.
                      destruct q; repeat match goal with
                      | Wide : match ?t with _ => _ end = true |- _ => destruct t end; discriminate. }
               destruct (end_locals w md ge c (fn x) st locals ((lf,pd)::cs) (b_label b) xs (b_jump b) m fuel u _ _ K
-                Program Ready Path P R Locals LiveState Out) as [_ Release].
+                Program Ready Path P R Locals LiveState Out) as [[_ HiddenRows] Release].
               destruct (Release u (SelectRetained.history_at _ _ _ _ _ _ _ _ Kept)) as (after & Pop & History & Gone).
               refine (SelectAdapterReturn.nested_adapter w md os a ge schedule (SelectFileExit.local_result OutsideStep w ge) c base _ u (fn x) st locals after (b_label b) (b_jump b) xs lf pd cs m fuel
-                (context x) ls q K ro arrays Unique (conj V (conj Plain (conj Keep Env))) ReturnPath Pop Gone History (SelectBank.refund w c locals m after Bank Pop) Ready Outside (ex_intro _ entry At)
+                (context x) ls q K ro arrays Unique (conj V (conj Plain (conj Keep Env))) ReturnPath Pop Gone (HiddenRows after Pop) History (SelectBank.refund w c locals m after Bank Pop) Ready Outside (ex_intro _ entry At)
                 Path Replay Map Kept Waiting Origins SavedMap Released Chain Links Limit Negative (body_frame _ _ _ _ _ Body0) Area _ _ (proj2 Lines) Here Interior).
               { destruct Adapter as [[_ Adapter]|Other]; [now left|now right]. }
               destruct Form as [Form|Wide].
@@ -1674,9 +1674,9 @@ Proof.
               - destruct half; congruence. }
          left. cbn [SelectResult.result_type] in Return.
          destruct (end_locals w md ge c (fn x) st locals _ (b_label b) xs (b_jump b) m fuel u _ _ K
-           Program Ready Path P R Locals LiveState Out) as [_ Release].
+           Program Ready Path P R Locals LiveState Out) as [[_ HiddenRows] Release].
          destruct (Release u (SelectRetained.history_at _ _ _ _ _ _ _ _ Kept)) as (after & Pop & History & Gone).
-         destruct (SelectThunkFinish.pop_roots w md c _ _ m after fuel u K ro arrays ls Gone History Kept Waiting)
+         destruct (SelectThunkFinish.pop_roots w md c _ _ m after fuel u K ro arrays ls Gone (HiddenRows after Pop) History Kept Waiting)
            as (Older & Held & Grow).
          refine (nested_return w md os a ge schedule (SelectFileExit.local_result OutsideStep w ge) c inner _ u resume (fn x) st locals (b_label b) (b_jump b) xs lf cs m after fuel caller d
            (context x) ls q K ro arrays V Plain Keep Env ReturnPath Pop Gone Grow (SelectBank.refund w c locals m after Bank Pop) Ready Outside (ex_intro _ entry At) Path Replay Map Held Older SavedMap Released
@@ -1696,7 +1696,7 @@ Proof.
     left. change (base = call_machine c) in Cont. subst base.
     destruct Roots as (K & ro & arrays & Kept & [Out _] & [Cells _] & Parents & Pages & Released).
     destruct (end_locals w md ge c (fn x) st locals [] (b_label b) xs (b_jump b) m fuel u _ _ K Program Ready Path P R Locals
-      LiveState Out) as [Away Release].
+      LiveState Out) as [[Away _] Release].
     pose proof (SelectRetained.objects_at _ _ _ _ _ _ _ _ Kept) as Heap.
     assert (Free : exists m', invalidate_locals locals m = Some m').
     { destruct (Release u (SelectRetained.history_at _ _ _ _ _ _ _ _ Kept)) as (t & Ended & _). now exists t. }
@@ -1890,7 +1890,7 @@ Proof.
     (Typed _ _ Ready Live) ltac:(intros nm ->; now left)) as (addr & lw & cap & Pair & Value & Fits & Root).
   specialize (Value ge). specialize (Root K ro Current).
   destruct (end_locals w md ge c (fn x) st locals [] (b_label b) xs (JRet src) m fuel u _ _ K Program Ready Path P R Locals
-    LiveState Out) as [Away Release].
+    LiveState Out) as [[Away _] Release].
   assert (Entry : call_function c = fn x) by (symmetry; exact (SelectOutermost.entry_function _ _ _ _ Path eq_refl)).
   destruct State as (pl & ctx & Plan & Ctx & Body0). cbn [lc_frame lf_fn] in Plan,Ctx.
   rewrite P in Plan. injection Plan as <-. rewrite R in Ctx. injection Ctx as <-.

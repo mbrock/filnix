@@ -47,7 +47,7 @@ Theorem delivered w o F D inner u p v m' args thread :
 Proof.
   intros s base W K ro arr Base Map NZ (Old & _ & _ & Shape & Words & Rows)
     (_ & _ & _ & Back & Limit & TLS & High & Heap & Released & _)
-    ((_ & Number & _ & Typed & Space) & _ & _ & Pins)
+    ((_ & Number & _ & Typed & Space & Hide & _) & _ & _ & _ & Pins)
     (Free & _ & Mapped & (_ & Stack & _ & _ & Top) & _ & _ & _ & _ & Lock & History &
      (_ & Shadow & Protect & Sep & Storage) & Same & Meta & Frames & Bound & Cache).
   fold s base K ro arr in Old,Shape,Words,Rows,Back,Limit,TLS,High,Heap,Stack,Top,Lock,Frames,Bound,Typed.
@@ -96,7 +96,7 @@ Proof.
       * rewrite Stack. eapply Z.le_trans; [apply Z.mod_le; [pose proof (get_reg_range S64 RSP s); unfold stack; lia|easy]|].
         rewrite <- (proj1 Origin) in Path. exact (proj1 (New _ _ Path)).
       * exact (proj2 (Map' _ _ Path)).
-  - constructor; [exact Same| |exact (Sep o eq_refl Space)| |].
+  - constructor; [exact Same| |exact (Sep o eq_refl Space)| | |exact Hide].
     + intros x cap At. replace (word_at v x) with (word_at s x).
       * exact (lower_after w _ _ _ _ _ _ _ _ _ Free Meta (Typed _ _ At)).
       * symmetry. apply read_at_agree. intros i I. cbn in I. apply Same, (proj1 (Number _ _ At)). lia.

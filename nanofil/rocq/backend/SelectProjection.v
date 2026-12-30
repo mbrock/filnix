@@ -4,12 +4,12 @@
     so recursive calls can suspend the same instruction twice. *)
 
 From Stdlib Require Import List ZArith Lia.
-From Nanofil Require Import Term Syntax Values Memory Semantics Dominance.
+From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
 From Nanofil Require Single.
 From Backend Require Import Plan Layout Regs Amd64Word Amd64Memory Amd64Machine Amd64Flow
   Amd64Step Amd64Survives Amd64StaticUsesLines Amd64AllocatedHome Located LocatedAllocation LocatedNeed
   Gimso SelectRep SelectStack SelectRuntime SelectRetained SelectTrace SelectDriver SelectCollect SelectFramed.
-From Backend Require SelectCold SelectRoots SelectSuspended.
+From Backend Require SelectCold SelectRoots SelectSuspended SelectLocalInit SelectLocalHomes.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -22,6 +22,30 @@ Definition slot_of md cs ls x cap := exists k lf pd link pl rc n p d,
   x = link + cx_base (rc_cx rc) - d /\ cap = ptr_cap p.
 
 Definition projection md cs ls base s := Footprint (fun x => stack s + 8 <= x < stack base + 8) (slot_of md cs ls).
+
+Definition aux_slot_of md (cs : list (lframe * Semantics.pending)) ls t q cap :=
+  exists k lf pd link pl rc x n b obj root j,
+  let f := lf_fn lf in
+  nth_error cs k = Some (lf,pd) /\ nth_error ls k = Some link /\
+  Abi.lower_function (Abi.module_symbols md) f = Some pl /\
+  allocated_context (Abi.module_symbols md) f pl = Some rc /\
+  In (x,n) (local_objects f) /\ lookup x (lf_locals lf) = Some (Some b) /\
+  SelectLocalInit.storage rc x = Some (obj,root) /\ 0 <= j < ls_padded obj / 8 /\
+  q = link + cx_base (rc_cx rc) - (ls_aux obj-8-8*j) /\
+  cap = SelectLocalHomes.local_cap t b n j.
+
+Definition claims D md cs ls t q cap :=
+  roots D q cap \/ slot_of md cs ls q cap \/ aux_slot_of md cs ls t q cap.
+
+Definition saved_row (cs : list (lframe * Semantics.pending)) b :=
+  exists k lf pd x, nth_error cs k = Some (lf,pd) /\
+    lookup x (lf_locals lf) = Some (Some b).
+
+Definition local_projection md cs ls t base s := RegisteredFrame
+  (fun x => stack s + 8 <= x < stack base + 8)
+  (fun q cap => slot_of md cs ls q cap \/ aux_slot_of md cs ls t q cap)
+  (fun _ => False) (saved_row cs).
+
 
 Lemma projected_words w md base cs s v ls K m ro : chain md base cs s v ls ->
   Forall2 (waiting w md K m ro v) cs ls -> forall x cap, slot_of md cs ls x cap ->
@@ -66,7 +90,10 @@ Qed.
 Definition registered w s ls F := forall x cap, roots F x cap ->
   (forall i, 0 <= i < 8 -> private F (x+i)) /\ accessible S64 x s = true /\
   exists link o i, In link ls /\ linked_frame s (saved_origin s) link o /\ o <> 0 /\
-    listed w o (word_at s o) /\ ordinary s (word_at s o) i /\ x = link+16+8*i.
+    listed w o (word_at s o) /\
+    ((ordinary s (word_at s o) i /\ x = link+16+8*i) \/
+     (aux_index s (word_at s o) i /\ let arr := word_at s (link+16+8*i) in
+      arr <> 0 /\ exists j, 0 <= j < word_at s arr /\ x = arr+8+8*j)).
 
 (** A thunk can move the stack pointer below the suspended caller's
     return address. The collector still follows the same chain and
@@ -109,5 +136,5 @@ Proof.
     (loaded_index _ _ _ _ _ Counts Range)) as [Same Ordinary].
   rewrite <- Same in Listed. replace (p + cx_base (rc_cx rc) - d) with (p+16+8*i) by (unfold frame_link,at_slot in *; lia).
   split; [exact Access|]. exists p,o,i. split; [eapply nth_error_In; exact Pos|].
-  exact (conj Link (conj Nonzero (conj Listed (conj Ordinary eq_refl)))).
+  exact (conj Link (conj Nonzero (conj Listed (or_introl (conj Ordinary eq_refl))))).
 Qed.

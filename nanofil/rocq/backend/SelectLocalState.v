@@ -46,6 +46,9 @@ Definition nested_kind md f := variadic_func f = true \/
    forall pl rc, lower_function (module_symbols md) f = Some pl ->
      allocated_context (module_symbols md) f pl = Some rc -> SelectRuntime.local_target f rc = true).
 
+(** A recursive call may install a local with the same name as its
+    caller's local. The two objects must have distinct identities so
+    that returning from the call leaves the caller's object live. *)
 Definition live w md c l u :=
   let fr := lc_frame l in let f := lf_fn fr in let bp := get_reg S64 RBP u in
   let space := SelectRuntime.local_space w in let m := lc_mem l in
@@ -54,7 +57,9 @@ Definition live w md c l u :=
   (f = call_function c \/ SelectRuntime.nested md) /\
   match lf_at fr with
   | Enter _ None => if lc_callers l is nil then m = call_memory c else SelectRuntime.preserves w (call_memory c) m
-  | _ => once f = true /\ unique_bases f (lf_locals fr) /\
+  | _ => once f = true /\ (unique_bases f (lf_locals fr) /\
+      forall x n b, In (x,n) (local_objects f) -> lookup x (lf_locals fr) = Some (Some b) ->
+        ~ SelectRuntime.hidden (SelectRuntime.registered_frame w) b) /\
       (later <> [] -> exists low, fst space <= low /\ room (low,snd space) m (budget later)) /\
       forall pl rc, lower_function (module_symbols md) f = Some pl ->
         allocated_context (module_symbols md) f pl = Some rc ->

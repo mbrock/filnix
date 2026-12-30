@@ -61,7 +61,8 @@ Qed.
 Definition suspend md cs ls parent c D K :=
   let fresh := projection md cs ls (call_machine parent) (call_machine c) in
   capture (fun x => private D x \/ (private fresh x /\ ~ lent c x))
-    (fun x cap => roots D x cap \/ roots fresh x cap) c K.
+    (fun x cap => roots D x cap \/ roots fresh x cap)
+    (fun b => hidden D b \/ hidden fresh b) c K.
 
 (** The pinned runtime visits every [[lower]] in a nonempty stack array
     in filc_runtime_inlines.h:480–496. A callee must therefore retain

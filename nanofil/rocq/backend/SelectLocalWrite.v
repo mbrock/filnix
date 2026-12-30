@@ -75,7 +75,7 @@ Proof.
   - apply name_eqb_true in Eq. subst y. rewrite At in Place. injection Place as <-.
     assert (k = n) by (unfold layout_ok in Test,Layout; rewrite X in Test,Layout; rewrite !andb_true_iff,!Z.eqb_eq in Test,Layout; lia).
     subst k. exact (written _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Layout X Low High Store Old).
-  - apply name_eqb_false in Eq. apply elsewhere with (s:=s); [intro E; subst p; exact (Eq (Unique _ _ _ _ _ Member Other At Place))|exact Access|].
+  - apply name_eqb_false in Eq. apply elsewhere with (s:=s); [intro E; subst p; exact (Eq (proj1 Unique _ _ _ _ _ Member Other At Place))|exact Access|].
     pose proof Old as (_ & _ & _ & _ & _ & o & r & Obj & _ & Root & _).
     assert (Y : storage rc y = Some (o,r)) by (unfold storage; now rewrite Obj,Root).
     eapply unchanged_local; [exact Layout|exact Y| |exact Old].

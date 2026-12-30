@@ -66,13 +66,16 @@ Definition published v c := cache_pair v c (payload_base c).
 
 (** The caller names the bytes it needs after the call and the slots
     that hold pointers. It also records which allocation each suspended
-    [[lower]] names, since two allocations can share an address. *)
+    [[lower]] names, since two allocations can share an address.
+    The caller hides its stack objects from the callee, but the collector
+    still follows the pointers that these objects contain. *)
 Record footprint := RegisteredFrame {
   private : Z -> Prop;
   roots : Z -> cap -> Prop;
-  pins : oid -> Prop
+  pins : oid -> Prop;
+  hidden : oid -> Prop
 }.
-Definition Footprint bytes slots := RegisteredFrame bytes slots (fun _ => False).
+Definition Footprint bytes slots := RegisteredFrame bytes slots (fun _ => False) (fun _ => False).
 Definition empty_frame := Footprint (fun _ => False) (fun _ _ => False).
 Definition frame_unchanged F s v := forall x, private F x ->
   bytes v x = bytes s x /\ mapped v x = mapped s x.
@@ -1219,10 +1222,18 @@ Definition public_packet w c K ro :=
 Definition typed F w K m ro v := forall p cap, roots F p cap ->
   home_lower w K m ro v (word_at v p) cap.
 
+(** A stack map can name a [[root]] directly or point to a counted
+    array. In the second case the collector reads the element itself,
+    so the caller must identify its index within the array. *)
 Definition numbered_roots D w s := forall p cap, roots D p cap ->
   (forall x, p <= x < p+8 -> private D x) /\ accessible S64 p s = true /\
-  (word_at s p <> 0 -> exists a o i, linked_frame s (saved_origin s) a o /\
-    listed w o (word_at s o) /\ ordinary s (word_at s o) i /\ p = a+16+8*i).
+  (word_at s p <> 0 ->
+    (exists a o i, linked_frame s (saved_origin s) a o /\
+      listed w o (word_at s o) /\ ordinary s (word_at s o) i /\ p = a+16+8*i) \/
+    (exists a o i j, linked_frame s (saved_origin s) a o /\
+      listed w o (word_at s o) /\ aux_index s (word_at s o) i /\
+      let arr := word_at s (a+16+8*i) in
+      arr <> 0 /\ 0 <= j < word_at s arr /\ p = arr+8+8*j)).
 
 (** The caller may lend an ordinary slot to the callee. We keep only
     the ordinary words whose eight bytes stay private. The callee must
@@ -1239,17 +1250,20 @@ Definition present (K : oid -> Prop) m i := K i /\ exists r, object_region i (m_
 Definition pinned (K : oid -> Prop) m b J t := forall i r, addr i = b -> K i ->
   object_region i (m_regions m) = Some r -> present J t i.
 
-Definition capture keep slots c K := RegisteredFrame keep slots
-  (fun i => frozen keep (call_machine c) (addr i) /\ present K (call_memory c) i).
+Definition capture keep slots rows c K := RegisteredFrame keep slots
+  (fun i => frozen keep (call_machine c) (addr i) /\ present K (call_memory c) i) rows.
 
 Definition registration D w c K ro := let s := call_machine c in let m := call_memory c in
   (forall x, private D x -> ~ lent c x /\
     forall n g flag, data_cache w n = Some (g,flag) -> x < address g \/ address g+16 <= x) /\
   numbered_roots D w s /\ separated D K m (arrays_of s) s /\ typed D w K m ro s /\
-  forall i, pins D i -> frozen (private D) s (addr i) /\ present K m i.
+  (forall i, pins D i -> frozen (private D) s (addr i) /\ present K m i) /\
+  (forall b, hidden D b -> ~ K b) /\
+  forall b, hidden D b -> exists e,
+    object_region b (m_regions m) = Some (mkRegion b e Stack Live).
 
 Lemma empty_registration w c K ro : registration empty_frame w c K ro.
-Proof. split; [intros x Bad|split; [intros p cap Bad|split; [intros x Bad|split; [intros p cap Bad|intros i Bad]]]]; contradiction. Qed.
+Proof. split; [intros x Bad|split; [intros p cap Bad|split; [intros x Bad|split; [intros p cap Bad|split; [intros i Bad|split; intros b Bad]]]]]; contradiction. Qed.
 
 (** Suspended callers keep their private bytes above this call on
     the same thread's stack. The outermost call has no such bytes. *)

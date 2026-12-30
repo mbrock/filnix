@@ -36,7 +36,7 @@ Let run := segment FileCall.owned result a hs ge lo cut
   (rep os md (inv w md os a ge)) c.
 
 Theorem finish_adapter K ro arrays resume v x cap lw drop extra :
-  invalidate_locals locals prior = Some m -> SelectReleaseLocals.released_locals K prior m -> SelectRuntime.represents_memory w u m ->
+  invalidate_locals locals prior = Some m -> SelectReleaseLocals.released_locals K prior m -> SelectReleaseLocals.spares_hidden w prior m -> SelectRuntime.represents_memory w u m ->
   SelectRuntime.preserves w (call_memory c) m ->
   unique_labels code = true -> program_ok md ge -> SelectRuntime.ready w md c ->
   returns_outside a c /\ SelectRuntime.sites_for w md c a ->
@@ -74,7 +74,7 @@ Theorem finish_adapter K ro arrays resume v x cap lw drop extra :
   (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
   run (cut resume) l resume v.
 Proof.
-  intros Pop Gone History Bank Unique Program Ready Outside Origin Path Replay Map Roots Waiting Origins (OldPages & TLS0 & Slots & Arrays) Free Chain Child Limit Apart Plan Ctx Objects Home
+  intros Pop Gone Rows History Bank Unique Program Ready Outside Origin Path Replay Map Roots Waiting Origins (OldPages & TLS0 & Slots & Arrays) Free Chain Child Limit Apart Plan Ctx Objects Home
     Window Link Framed NZ Back Control Old Low Value Root Bytes Same Clear Data Shadow SP BP Top Regs.
   pose proof Program as (Valid & Plain & Keep & Env).
   pose proof (here w md rt _ _ _ _ _ Old) as (p & q & P0 & Q0 & Body).
@@ -160,7 +160,7 @@ Proof.
     + exact (replay_pop _ _ _ _ _ _ _ _ Program Ready Replay Step Pop Gone).
     + unfold backed. rewrite Map'. exact BackZ.
     + apply running; [exact Control|now exists parent|exact StartAt].
-    + destruct (SelectThunkFinish.pop_roots w md c fr _ prior m fuel u K ro arrays links Gone History Roots Waiting)
+    + destruct (SelectThunkFinish.pop_roots w md c fr _ prior m fuel u K ro arrays links Gone Rows History Roots Waiting)
         as (Older & Held & Grow).
       refine (installed_roots w md os a ge c s parent u z caller pl lf cs m fuel fr dest links prior K ro arrays x cap lw out t
         Valid Plain Keep Env Ready Path Step Chain Older Held Origins _ Free Member Objects Home Plan Ctx Framed Control _ Parent Apart Pages Private Stack Before State (SelectReleaseLocals.home Gone _ _ _ _ _ Root) LW Writes).

@@ -118,9 +118,10 @@ Qed.
 
 Lemma scan_typed w K v m ro D : heap_on K m ro (arrays_of v) v ->
   scan_shape w v (tls v) (stack v+8) (top v) (saved_origin v) ->
+  aux_rows w K m v (tls v) (stack v+8) (top v) (saved_origin v) ->
   numbered_roots D w v -> typed D w K m ro v -> typed D w (live w K v m) m ro v.
 Proof.
-  intros Heap [_ Map] Numbers Words p cap Root.
+  intros Heap [_ Map] Aux Numbers Words p cap Root.
   destruct (Words _ _ Root) as [[[Native [Null|Keep]]|Redirect]|Fn]; [left; left; auto| |left; now right|now right].
   left. left. split; [exact Native|].
   destruct (cap_eqb cap CNone) eqn:Null.
@@ -130,7 +131,14 @@ Proof.
   { revert E. inversion Native as [|b obj Found]; intro E; [destruct (ro id); discriminate|].
     assert (b = id) by (unfold object_cap in E; destruct (ro id),(ro b); congruence). subst b. split; [reflexivity|now exists obj]. }
   destruct A as [A [obj Found]]. assert (NZ : word_at v p <> 0) by (pose proof (lower_range _ _ _ _ (headers_on _ _ _ _ _ Heap _ _ Keep Found)); lia).
-  destruct (Numbers _ _ Root) as (_ & Access & Find). destruct (Find NZ) as (a & o & i & Link & List & I & Eq).
+  destruct (Numbers _ _ Root) as (_ & Access & Find). destruct (Find NZ) as
+    [(a & o & i & Link & List & I & Eq)|(a & o & i & j & Link & List & I & Nonzero & J & Eq)].
+  2: { apply SelectRuntime.auxiliary. rewrite A. exists a,o. split; [exact Link|].
+       split; [exact (proj1 (proj2 (proj2 (proj2 (proj2 (Map _ _ Link))))))|].
+       split; [exact List|]. exists i. split; [exact I|]. split.
+       - destruct (proj1 (proj2 (Aux _ _ Link) i I)) as [Read [Zero|[_ [Size Rest]]]]; [contradiction|].
+         split; [exact Read|]. right. split; [left; exact (proj1 Size)|auto].
+       - split; [exact Nonzero|]. exists j. rewrite <- Eq. auto. }
   apply SelectRuntime.direct. rewrite A. exists a,o. split; [exact Link|]. split; [exact (proj1 (proj2 (proj2 (proj2 (proj2 (Map _ _ Link))))))|].
   split; [exact List|]. exists i. rewrite <- Eq. auto.
 Qed.

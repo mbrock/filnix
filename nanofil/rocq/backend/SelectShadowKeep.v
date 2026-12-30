@@ -180,14 +180,14 @@ Proof.
       { intros d r At Alive [Known|Eq]; [exact Known|congruence]. }
       split.
       * pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Objects.
-        destruct State as [Hist Locks Cache Heap Data Apart Rules Meta Held]. constructor; try assumption.
+        destruct State as [Hist Locks Cache Heap Data Apart Rules Meta Held Hidden]. constructor; try assumption.
         -- eapply grown_heap; eassumption.
         -- intros n g flag Link. destruct (Data _ _ _ Link) as (A & B & Published).
            split; [exact A|]. split; [exact B|]. intros X Y. destruct (Published X Y) as (P & Q & Live & Rest).
            exact (conj P (conj Q (conj (or_introl Live) Rest))).
         -- eapply grown_apart; eassumption.
         -- eapply grown_rules; eassumption.
-        -- destruct Held as [Same Slots Space Links Pins]. constructor; try assumption.
+        -- destruct Held as [Same Slots Space Links Pins Rows]. constructor; try assumption.
            ++ intros p cap Root. eapply home_change; [exact (Slots _ _ Root)|reflexivity|auto|auto|intros; split; reflexivity].
            ++ intros x X d r [D|Eq] Region.
               ** specialize (Space x X d r D Region). unfold box_at,arrays_of,in_array in *.
@@ -196,6 +196,8 @@ Proof.
                  split; [lia|]. split; [unfold in_array; lia|]. intros a q (o & R & P & _).
                  replace o with obj in P by congruence. unfold pointer_position in P. lia.
            ++ intros i Pin. destruct (Pins i Pin) as [Keep R]. split; [now left|exact R].
+           ++ intros d D [Old|Eq]; [exact (Rows d D Old)|]. subst d.
+              destruct (Hidden _ D) as [e F]. rewrite Found in F. injection F as E. rewrite E in Dead. discriminate.
       * left. left. split; [econstructor; exact Found|right; exists b; split; [reflexivity|now right]].
     + exists K,arrays. split; [auto|]. split; [auto|]. split; [exact State|].
       pose proof (proj1 (proj1 (shadows_at _ _ _ _ _ _ _ _ State) _ _ _ Edge) Ne) as Name.

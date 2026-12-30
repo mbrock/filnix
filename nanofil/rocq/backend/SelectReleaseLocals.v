@@ -10,6 +10,9 @@ From Backend Require Import Amd64Word Amd64Memory Amd64Machine Amd64Checks Amd64
 Import ListNotations.
 Local Open Scope Z_scope.
 
+Definition spares_hidden w m t := forall b, hidden (registered_frame w) b ->
+  object_region b (m_regions t) = object_region b (m_regions m).
+
 Record released_locals (K : oid -> Prop) m t : Prop := {
   payload : m_bytes t = m_bytes m;
   aux : m_aux t = m_aux m;
@@ -129,7 +132,7 @@ Proof.
 Qed.
 Lemma held_after D w c v ro arr : holds D w c m v K ro arr -> holds D w c t v K ro arr.
 Proof.
-  intros [Same Slots Sep Links Pins]. constructor; try assumption.
+  intros [Same Slots Sep Links Pins Rows]. constructor; try assumption.
   - intros p cap At. apply home. now apply Slots.
   - intros x X b obj B O. rewrite Keep in O by assumption. unfold box_at. setoid_rewrite (Keep b B). exact (Sep x X b obj B O).
   - intros i Pin. destruct (Pins i Pin) as [I [r F]]. split; [exact I|]. exists r. now rewrite Keep.

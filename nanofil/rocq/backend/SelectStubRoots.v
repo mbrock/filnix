@@ -71,17 +71,18 @@ Qed.
 Definition snapshot md cs ls parent c D (loan : Z -> Prop) K :=
   let fresh := projection md cs ls (call_machine parent) (call_machine c) in
   capture (fun x => private D x \/ (private fresh x /\ ~ loan x))
-    (fun x cap => SelectRuntime.roots D x cap \/ SelectRuntime.roots fresh x cap) c K.
+    (fun x cap => SelectRuntime.roots D x cap \/ SelectRuntime.roots fresh x cap)
+    (fun b => hidden D b \/ hidden fresh b) c K.
 
 Lemma suspend_numbered md cs ls parent c D w K m ro arrays chain_tail (loan : Z -> Prop) :
   let s := call_machine parent in let v := call_machine c in
-  numbered_roots D w s -> holds D w parent m v K ro arrays -> metadata_kept w s v ->
+  ready w md parent -> numbered_roots D w s -> holds D w parent m v K ro arrays -> metadata_kept w s v ->
   top v <> 0 -> linked_prefix v (top s) (word_at v (top v)) chain_tail ->
   registered w v ls (projection md cs ls s v) ->
   (forall p cap, slot_of md cs ls p cap -> forall x, p <= x < p+8 -> ~ loan x) ->
   numbered_roots (snapshot md cs ls parent c D loan K) w v.
 Proof.
-  intros s v Old [Same _ _ Links] Meta NZ Tail New Away p cap [Older|Fresh].
+  intros s v Ready Old [Same _ _ Links] Meta NZ Tail New Away p cap [Older|Fresh].
   - destruct (Old _ _ Older) as (Span & Access & Find).
     split; [intros x X; left; now apply Span|]. split.
     + apply all_mapped_spec. intros i I.
@@ -89,14 +90,22 @@ Proof.
       exact (proj1 (all_mapped_spec _ _ _) Access i I).
     + assert (Eq : word_at v p = word_at s p).
       { apply read_at_agree. intros i I. apply Same,Span. change (0 <= i < 8) in I. lia. }
-      rewrite Eq. intro Nonzero. destruct (Find Nonzero) as (a & o & i & Link & Listed & Ord & At).
+      rewrite Eq. intro Nonzero. destruct (Find Nonzero) as
+        [(a & o & i & Link & Listed & Ord & At)|(a & o & i & j & Link & Listed & I & Nonnull & J & At)].
+      2: { right. destruct (SelectCollect.numbered_array w md parent v a o i j Ready Links Meta Link Listed I Nonnull J)
+             as (List & Idx & _ & SameSlot & Range).
+           exists a,o,i,j. split; [exact (surviving_chain _ _ _ (saved_origin v) _ Links NZ Tail _ _ Link)|].
+           split; [exact List|]. split; [exact Idx|]. cbn zeta. rewrite SameSlot. auto. }
+      left.
       destruct (SelectCold.slot_counts _ _ _ _ _ Meta Listed Ord) as [Info Now].
       exists a,o,i. split; [exact (surviving_chain _ _ _ (saved_origin v) _ Links NZ Tail _ _ Link)|].
       split; [now rewrite Info|auto].
-  - destruct (New _ _ Fresh) as (Span & Access & a & o & i & InList & Link & Nonzero & Listed & Ord & At).
+  - destruct (New _ _ Fresh) as (Span & Access & a & o & i & InList & Link & Nonzero & Listed & Index).
     split.
     + intros x X. right. split; [replace x with (p+(x-p)) by lia; apply Span; lia|exact (Away _ _ Fresh x X)].
-    + split; [exact Access|]. intro. exists a,o,i. auto.
+    + split; [exact Access|]. intro. destruct Index as [Ord|[I [NZ' (j & J & At)]]].
+      * left. exists a,o,i. auto.
+      * right. exists a,o,i,j. auto 6.
 Qed.
 
 (** The new slots all lie above the space that the thunk lends to
@@ -113,7 +122,10 @@ Lemma register_call w md c inner l cs entry link ls K ro arrays (loan : Z -> Pro
   (forall x, stack entry + 8 <= x < stack base + 8 -> ~ loan x) ->
   (exists thread, forall x, private D x -> stack child+8 <= x < stack thread+8 /\ ~ loan x) /\ numbered_roots D w child /\
   (forall x, private D x -> forall n g flag, data_cache w n = Some (g,flag) ->
-    x < address g \/ address g+16 <= x).
+    x < address g \/ address g+16 <= x) /\
+  (forall b, hidden D b -> ~ K b) /\
+  forall b, hidden D b -> exists e,
+    object_region b (m_regions (lc_mem l)) = Some (mkRegion b e Stack Live).
 Proof.
   intros base child D Ready Heap Chain Top All New Range TLS Loan Away.
   destruct (registered_entry _ _ _ Ready) as (_ & _ & Old & Numbers & _).
@@ -128,11 +140,15 @@ Proof.
   - pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix. rewrite <- Top in Prefix.
     replace (top_link base child) with (top_link child child) in Prefix by (unfold top_link; now rewrite TLS).
     destruct Prefix as [Eq [NZ Tail]]. change (top child = link) in Eq. subst link.
-    refine (suspend_numbered md cs _ c inner _ w K _ ro arrays ls loan Numbers
+    refine (suspend_numbered md cs _ c inner _ w K _ ro arrays ls loan Ready Numbers
       (outside_at _ _ _ _ _ _ _ _ Heap) (metadata_at _ _ _ _ _ _ _ _ Heap) NZ Tail New _).
     intros p cap Fresh x X. apply Away.
     pose proof (proj1 (projected_words _ _ _ _ _ _ _ _ _ _ Chain All p cap Fresh)) as Slot. lia.
-  - intros x [Older|[Fresh _]]; [exact (proj2 (Old x Older))|].
+  - split.
+    2: { split; intros b [B|Bad]; try contradiction.
+         - exact (rows_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Heap) b B).
+         - exact (hidden_at _ _ _ _ _ _ _ _ Heap b B). }
+    intros x [Older|[Fresh _]]; [exact (proj2 (Old x Older))|].
     change (stack child+8 <= x < stack base+8) in Fresh. intros n g flag Row.
     destruct (Z_lt_ge_dec x (address g)); [now left|]. destruct (Z_lt_ge_dec x (address g+16)); [|right; lia].
     exfalso. apply (proj2 (proj2 (initial_data _ _ _ Ready) n g flag Row x ltac:(lia))). left. fold base. lia.

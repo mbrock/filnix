@@ -56,7 +56,7 @@ Lemma store_retained w md c l v t name K ro arrays arr rt :
   represents_memory w t (lc_mem l) -> keeps_heap w K (loans w name v) v t (lc_mem l) ro arrays K (lc_mem l) ro arr ->
   retained_on w md c l t K ro arr /\ lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c)).
 Proof.
-  intros Kind Ready H Valid Call Prefix [_ Lock Apart Private Data Meta Shadows Initial Held] Loan
+  intros Kind Ready H Valid Call Prefix [_ Lock Apart Private Data Meta Shadows Initial Held Hidden] Loan
     (_ & _ & Locks & Same & Saved & _ & _ & Caches) Hist (_ & Rules & Protect & Space & Stable).
   destruct (Locks Lock Apart) as [Lock' Apart']. split.
   - constructor; try assumption.
@@ -65,7 +65,7 @@ Proof.
     + exact (Protect c Loan Meta).
     + exact (Rules c Loan Shadows).
     + eapply keep_metadata; eassumption.
-    + eapply held_helper with (name:=name); [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|].
+    + eapply held_helper with (name:=name); [exact Ready|exact H|exact Valid|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|auto|].
       intros lw cap Meta' Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|exact Meta'].
   - apply Same. destruct Kind as [[->| ->]| ->]; intros [Bad|[Bad|[Bad|[]]]]; discriminate.
 Qed.

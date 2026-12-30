@@ -79,7 +79,7 @@ Proof.
       * change (~ (98304 <= x < 131408 + 8*0 \/ 128 <= x < 152 \/ 256 <= x < 768)). lia.
       * intros n g flag Entry. destruct (published_entry _ _ _ Entry) as (_ & -> & _). right. change (32 <= x). lia.
     + split; [intros p cap [-> ->]; split; [intros x X; exact X|split; [reflexivity|intro Bad; elim Bad; reflexivity]]|].
-      split; [intros x _ b r Bad; contradiction|]. split; [|intros i Bad; contradiction]. intros p cap [-> ->]. left. left. split; [constructor|now left].
+      split; [intros x _ b r Bad; contradiction|]. split; [|split; [intros i Bad|split; intros b Bad]; contradiction]. intros p cap [-> ->]. left. left. split; [constructor|now left].
   - split.
     + intros x X. change (131472 <= x < 131480) in X. split; [|reflexivity].
       cbn [state set_bytes bytes]. destruct (Z.eqb_spec x 16), (Z.eqb_spec x 24); try lia. reflexivity.

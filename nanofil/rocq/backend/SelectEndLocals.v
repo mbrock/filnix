@@ -6,7 +6,7 @@ From Stdlib Require Import List ZArith Lia Bool.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics.
 From Backend Require Import Abi Regs Amd64StaticUsesLines Amd64Procedure Located LocatedAllocation
   SelectTerms SelectCopy SelectRuntime SelectRetained SelectLiveness SelectLocalInit SelectLocalState SelectLifetime SelectReleaseLocals.
-From Backend Require SelectInv.
+From Backend Require SelectInv SelectLocalFrame.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -16,16 +16,18 @@ Lemma end_locals w md ge c f st ls cs b xs j m fuel u pl rc K :
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
   (local_objects f = [] -> ls = []) ->
   SelectLocalState.live w md c l u -> excludes_locals (lc_frame l) K ->
-  (forall x a, In (x,Some a) ls -> ~ K a) /\
+  ((forall x a, In (x,Some a) ls -> ~ K a) /\
+    forall t, invalidate_locals ls m = Some t -> spares_hidden w m t) /\
   forall v, represents_memory w v m -> exists t,
     invalidate_locals ls m = Some t /\ represents_memory w v t /\ released_locals K m t.
 Proof.
   intros l (V & Plain & Reads & Env) Ready Path Plan Ctx Empty State Out.
   destruct (local_objects f) eqn:Objs.
-  - rewrite (Empty eq_refl). split; [intros x a H; contradiction|].
+  - rewrite (Empty eq_refl). split.
+    { split; [intros x a H; contradiction|]. intros t [= <-] d D. reflexivity. }
     intros v Rep. exists m. split; [reflexivity|]. split; [exact Rep|constructor; auto].
   - assert (Nonempty : local_objects f <> []) by (rewrite Objs; discriminate).
-    destruct (State Nonempty) as (_ & Entry & _ & Unique & _ & Installed).
+    destruct (State Nonempty) as (_ & Entry & _ & [Unique Separate] & _ & Installed).
     change (f = call_function c \/ nested md) in Entry.
     pose proof (reached_names _ _ _ _ _ V Plain Reads Env Ready Path) as Bindings.
     pose proof (proj1 Bindings) as Names.
@@ -40,7 +42,11 @@ Proof.
       split; [exact Bound|]. exists (addr a+n). split; [|exact Region].
       unfold layout_ok in Layout. destruct (storage _ _) as [[obj root]|]; [|discriminate].
       repeat rewrite andb_true_iff in Layout. assert ((0 <=? n) = true) by tauto. apply Z.leb_le in H0. lia. }
-    split; [exact Away|]. intros v Rep. refine (release_all w v K ls m Rep _ _ _).
+    split.
+    { split; [exact Away|]. intros t Pop d D. refine (proj1 (SelectLocalFrame.return_other ls d m t _ Pop)).
+      intro Hit. apply in_map_iff in Hit. destruct Hit as ([x opt] & Eq & Member). cbn in Eq. subst opt.
+      destruct (Names _ _ Member) as (n & Decl & Found). exact (Separate x n d Decl Found D). }
+    intros v Rep. refine (release_all w v K ls m Rep _ _ _).
     + apply (local_stable _ _ _ (initial_locals _ _ _ Ready)); destruct Entry as [->|Nested]; auto.
     + refine (installed_distinct f ls _ Bindings Unique _). intros x a H.
       destruct (Objects _ _ H) as (_ & e & _ & At). eexists. split; [exact At|now split].

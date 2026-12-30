@@ -117,7 +117,7 @@ Proof.
   destruct (register_call w md c inner l cs ghost (frame_link rc s) ls K ro arrays loan Ready New Ghost Ghead All
     Trace ltac:(change (limit base - stack_slack <= stack entry <= stack ghost); lia) Eq
     ltac:(intros x L; destruct (Borrow x L); [left; lia|right; now right]) ltac:(intros x X; fold base in X; apply Away; lia))
-    as ([thread Confined] & Number & Caches).
+    as ([thread Confined] & Number & Caches & Hide & Alive).
   assert (Current : typed (saved F) w K m ro entry)
     by (intros x cap Slot; exact (proj2 (projected_words _ _ _ _ _ _ _ _ _ _ Child All x cap Slot))).
   assert (Separate : separated (saved F) K m arrays entry).
@@ -148,9 +148,9 @@ Proof.
          exact (SelectMapOrigin.loaded_origin _ _ _ _ _ _ _ _ _ Ready Origins Images Member Plan Kind Symbol).
        - unfold saved_origin. rewrite (proj2 (Z.eqb_neq _ _) Nonzero),Eq.
          change (top_link base entry = top entry) in Top. rewrite <- Top. exact (proj1 Shape). }
-  exists thread. unfold D,loan in *. destruct fast; split; try solve [split; [intros; reflexivity|split; intros; reflexivity]].
+  exists thread. unfold D,loan in *. destruct fast; split; try solve [split; [intros; reflexivity|split; [intros; reflexivity|split; intros; reflexivity]]].
   all: split; [exact Confined|split; [exact Number|split; [exact Caches|]]];
     destruct (outside_at _ _ _ _ _ _ _ _ New) as [_ Prior Old _]; split;
     [intros x cap [A|A]; [exact (Prior x cap A)|exact (Current x cap A)]|
-     intros x [A|[A _]]; [exact (Old x A)|exact (Separate x A)]].
+     split; [|exact (conj Hide Alive)]; intros x [A|[A _]]; [exact (Old x A)|exact (Separate x A)]].
 Qed.

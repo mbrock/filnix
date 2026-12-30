@@ -137,19 +137,21 @@ Lemma retain_local w md c l next v K ro arrays base n :
   retained_on w md c l v K ro arrays ->
   retained_on w md c next v (fun b => K b /\ b <> new_id (lc_mem l) base) ro arrays.
 Proof.
-  intros Ready Locals Change Eq Free Fresh Empty [History Lock Cache Heap Data Apart Shadows Meta Outside].
+  intros Ready Locals Change Eq Free Fresh Empty [History Lock Cache Heap Data Apart Shadows Meta Outside Hidden].
   constructor; try assumption.
   - exact (local_stable _ _ _ (initial_locals _ _ _ Ready) Locals v _ _ History Change).
   - rewrite Eq. intros t Map Private. eapply old_heap; [exact Free|exact Fresh|exact Empty|now apply Heap].
   - rewrite Eq. now apply old_cache.
   - rewrite Eq. now apply old_protected.
   - rewrite Eq. now apply old_shadows.
-  - destruct Outside as [Bytes Slots Sep Links Pins]. rewrite Eq. constructor; try assumption.
+  - destruct Outside as [Bytes Slots Sep Links Pins Rows]. rewrite Eq. constructor; try assumption.
     + intros p cap At. apply old_home; [exact Free|now apply Slots].
     + intros x X b obj B Found. destruct (Sep x X b obj (proj1 B) (known _ _ n K b obj B Found)) as (Out & Array & Boxes).
       split; [exact Out|]. split; [exact Array|]. intros a q Box. apply (Boxes a q). exact (old_box _ _ n K _ _ _ _ _ B Box).
     + intros i Pin. destruct (Pins _ Pin) as [I [obj At]]. split; [split; [exact I|congruence]|].
       exists obj. exact (lookup_old _ (local_req n) base _ _ At).
+    + intros b B [Old _]. exact (Rows b B Old).
+  - rewrite Eq. intros b B. destruct (Hidden _ B) as [e F]. exists e. exact (lookup_old _ (local_req n) base _ _ F).
 Qed.
 
 (** A local write can change the payload and the [[aux]] array.
@@ -165,7 +167,7 @@ Lemma retain_write w md c l next v K ro arrays base n off width val aux boxes :
   lc_mem next = mkMem (m_bytes (store_bytes m (addr base+off) width val)) (m_regions m) aux boxes ->
   retained_on w md c l v K ro arrays -> retained_on w md c next v K ro arrays.
 Proof.
-  intros m space Ready Locals Low High At Own Out Start End Same Eq [History Lock Cache Heap Data Apart Shadows Meta Outside].
+  intros m space Ready Locals Low High At Own Out Start End Same Eq [History Lock Cache Heap Data Apart Shadows Meta Outside Hidden].
   assert (Unchanged : forall b obj x, K b -> object_region b (m_regions m) = Some obj ->
     pointer_position (addr b) obj x -> aux x = m_aux m x /\ boxes x = atomic_address m x).
   { intros b obj x B Found Inside. apply Same. intro I. unfold pointer_position in Inside.
@@ -201,6 +203,7 @@ Proof.
         [constructor|apply protect_metadata|apply protect_frame|eapply protect_data|eapply protect_pending|contradiction]; eauto.
     + destruct Others as (Sep & Unique & SameRef). split; [intros d cap Other; apply (Sep d cap); now apply Old|].
       split; [exact Unique|]. intros d f H. apply (SameRef d f). now apply Old.
-  - destruct Outside as [Bytes Slots Sep Links Pins]. constructor; try assumption.
+  - destruct Outside as [Bytes Slots Sep Links Pins Rows]. constructor; try assumption.
     intros p cap Root. eapply home_change; [exact (Slots _ _ Root)|reflexivity|auto|auto|intros; now split].
+  - exact Hidden.
 Qed.

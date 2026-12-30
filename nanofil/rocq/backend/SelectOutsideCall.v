@@ -85,15 +85,15 @@ Proof.
     exact (proj2 (proj2 (SelectRuntime.initial_cc _ _ _ Ready) x Inline) ltac:(fold base; lia)). }
   destruct (SelectStubRoots.register_call w md c inner l _ entry (frame_link rc parent) ls K ro arrays (lent inner) Ready Heap Chain Top All Trace
     ltac:(fold base child; lia) TLS ltac:(intros x H; destruct (Borrow x H); [left; lia|right; now right])
-    ltac:(intros x X; apply Away; fold base in X; lia)) as ([thread Confined] & Number & Caches).
+    ltac:(intros x X; apply Away; fold base in X; lia)) as ([thread Confined] & Number & Caches & Hide & Alive).
   specialize (Honest _ _ _ _ _ _ _ thread D Entry). destruct Entry as (_ & _ & _ & _ & _ & _ & Valid & Enter & _).
   assert (Reg : registered_at w thread inner F D).
-  { split; [|split; [intros; reflexivity|split; intros; reflexivity]].
+  { split; [|split; [intros; reflexivity|split; [intros; reflexivity|split; intros; reflexivity]]].
     split; [exact Confined|]. split; [exact Number|]. split; [exact Caches|].
     pose proof Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Current & Space & _).
     destruct (outside_at _ _ _ _ _ _ _ _ Heap) as [_ Prior Old _]. split.
     - intros x cap [A|A]; [exact (Prior x cap A)|exact (Current x cap A)].
-    - intros x [A|[A _]]; [exact (Old x A)|exact (Space x A)]. }
+    - split; [|exact (conj Hide Alive)]. intros x [A|[A _]]; [exact (Old x A)|exact (Space x A)]. }
   specialize (Honest Reg).
   split; [exact Valid|]. split; [exact Enter|].
   destruct Link as (_ & _ & _ & _ & _ & _ & _ & Ret & _ & _ & _ & Symbol & Access &

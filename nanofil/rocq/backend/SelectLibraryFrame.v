@@ -124,10 +124,10 @@ Proof.
     + destruct (register_call w md c inner l cs entry (frame_link rc s) ls K ro arrays (reserved child) Ready New NewChain Head Wait
         Trace ltac:(change (limit base - stack_slack <= stack child <= stack entry); lia) TLS
         ltac:(intros x [Loan|Loan]; [left; lia|right; right; unfold cc in Loan; now rewrite TLS in Loan])
-        ltac:(intros x X; fold base in X; apply Away; lia)) as ([thread Confined] & Number & Caches).
-      exists thread. split; [|split; [intros; reflexivity|split; intros; reflexivity]].
+        ltac:(intros x X; fold base in X; apply Away; lia)) as ([thread Confined] & Number & Caches & Hide & Alive).
+      exists thread. split; [|split; [intros; reflexivity|split; [intros; reflexivity|split; intros; reflexivity]]].
       split; [exact Confined|]. split; [exact Number|]. split; [exact Caches|].
       destruct (outside_at _ _ _ _ _ _ _ _ New) as [_ Prior OldSpace _]. split.
       * intros x cap [A|A]; [exact (Prior x cap A)|exact (Current x cap A)].
-      * intros x [A|[A _]]; [exact (OldSpace x A)|exact (Separate x A)].
+      * split; [|exact (conj Hide Alive)]. intros x [A|[A _]]; [exact (OldSpace x A)|exact (Separate x A)].
 Qed.

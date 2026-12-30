@@ -40,7 +40,7 @@ Theorem restore E w md origin c F thread D ge pc v o m :
   compiled_delivery E (rebind w D) ge c pc v o m ->
   delivered_open_with E F (rebind w D) ge c pc v o m.
 Proof.
-  intros a s Ready Space Overflow Base Loan Valid Entry Links (_ & Complete & _ & Pins)
+  intros a s Ready Space Overflow Base Loan Valid Entry Links (_ & Complete & _ & _ & Pins)
     (fr & fuel & ir & K & ro & arr & Start & Neg & Run & Empty & Done & Exit & Free & Out & _ &
       Restore & Parents & Words & Small & Lock & Back & End & Slots & Held & Reserve).
   pose proof Entry as (Addr & _ & _ & _ & _ & Limit & Thread & High & _).

@@ -62,7 +62,7 @@ Proof.
   - split; [exact Words|]. split; [exact (keep _ j _ _ _ _ _ _ Heap)|].
     split; [exact Lock|]. split; [exact Loan|]. split; [exact Limit|].
     split; [exact (conj (shape _ j _ _ _ _ _ Scan) (conj Cells Aux))|].
-    destruct Hold as [[Bytes Slots Space Survive Pins] Room]. split; [|exact Room].
-    constructor; [exact Bytes|exact Slots|exact Space|exact Survive|exact Pins].
+    destruct Hold as [[Bytes Slots Space Survive Pins Rows] Room]. split; [|exact Room].
+    constructor; [exact Bytes|exact Slots|exact Space|exact Survive|exact Pins|exact Rows].
 Qed.
 End Transfer.

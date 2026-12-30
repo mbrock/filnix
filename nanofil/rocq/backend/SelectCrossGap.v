@@ -14,7 +14,7 @@ Example missing : registration_valid shared input child frame empty_frame /\
 Proof.
   split.
   - split; [intros x Bad; contradiction|]. split; [intros x cap Bad; contradiction|].
-    split; [intros x Bad; contradiction|]. split; [intros x cap Bad; contradiction|intros x Bad; contradiction].
+    split; [intros x Bad; contradiction|]. split; [intros x cap Bad; contradiction|]. split; [intros x Bad|split; intros b Bad]; contradiction.
   - intros (_ & Complete & _). apply (proj2 (Complete 131400)). right.
     apply (proj1 valid_stack). change (131312 <= 131400 < 131408). lia.
 Qed.

@@ -65,7 +65,7 @@ Proof.
   cbn [at_inst lc_frame lf_fn lf_locals] in P,C,Y,At,Layout. rewrite Plan in P. injection P as <-. rewrite Ctx in C. injection C as <-.
   specialize (Homes pl rc Plan Ctx F y k d o r Y At Layout Found i I).
   assert (Any : local_objects f <> []) by (intro Bad; now rewrite Bad in Member).
-  destruct (Live Any) as (_ & _ & _ & Unique & _ & All). specialize (All pl rc Plan Ctx y k Y).
+  destruct (Live Any) as (_ & _ & _ & [Unique _] & _ & All). specialize (All pl rc Plan Ctx y k Y).
   cbn [at_inst lc_frame lf_at remaining lf_locals lc_mem] in All. rewrite Start in All. destruct All as (_ & d' & D & Installed).
   rewrite At in D. injection D as <-. pose proof Installed as (_ & _ & _ & _ & Own & _).
   assert (Fit : k <= ls_padded o /\ ls_aux o = ls_payload o + ls_padded o + 8).

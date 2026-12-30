@@ -84,7 +84,7 @@ Lemma retained_after w md c l next K ro arrays v t p :
   retained_on w md c next t K ro arrays /\
   lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c)).
 Proof.
-  intros Ready [_ Lock Apart Storage Data Safe Rules Info Held] (SP & NZ & Low & ls & Prefix)
+  intros Ready [_ Lock Apart Storage Data Safe Rules Info Held Hidden] (SP & NZ & Low & ls & Prefix)
     Free Loan Saved Hist (_ & Shadows & Protect & Space & Private).
   destruct Loan as (_ & _ & Coherent & Same & Meta & Frames & _ & Caches).
   destruct (Coherent Lock Apart) as [Lock' Apart'].
@@ -95,8 +95,10 @@ Proof.
   - exact (Protect c eq_refl Safe).
   - exact (Shadows c eq_refl Rules).
   - exact (keep_metadata _ _ _ _ Info Meta).
-  - eapply held_change; [exact Ready|exact Held|exact Saved| | |].
+  - eapply held_change; [exact Ready|exact Held|exact Saved| | |auto|].
     + eapply helper_surviving; [exact Ready|exact (links_held _ _ _ _ _ _ _ _ Held)|eassumption..].
     + exact (Space c eq_refl (space_held _ _ _ _ _ _ _ _ Held)).
     + intros lw cap. eapply lower_after; eassumption.
+  - intros b B. destruct (Hidden b B) as [e F]. exists e.
+    destruct (region_after _ _ _ _ _ Free F) as [At|[Bad _]]; [exact At|discriminate].
 Qed.

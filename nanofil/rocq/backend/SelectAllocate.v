@@ -105,7 +105,7 @@ Proof.
     cbn zeta in Reserve. rewrite Arg,Request in Reserve.
     destruct Reserve as (Size & Grant & End & Safe & Hist & _ & Rules & Protect & Space & Stable).
     destruct (Recover Conv) as (Back & After & Suspended & Active & Outer & Slots).
-    destruct Before as [_ Lock Apart Private Data Meta Shadows Initial Held].
+    destruct Before as [_ Lock Apart Private Data Meta Shadows Initial Held Hidden].
     destruct Storage as (_ & Stack & Locks & Same & Saved & _ & _ & Caches).
     destruct (Locks Lock Apart) as [Lock' Apart'].
     set (base := reg64_at t RAX + 16). set (more := fun x => small x \/ x = new_id m base).
@@ -136,9 +136,12 @@ Proof.
       * exact (Protect c Loan Meta).
       * exact (Rules c Loan Shadows).
       * eapply keep_metadata; eassumption.
-      * eapply held_helper with (name:=allocator aligned); [exact Ready|exact H|destruct aligned; exact ValidCall|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)|].
-        intros lw cap Meta' Lower. apply (old_home m q base small Safe).
-        eapply home_change; [exact Lower|reflexivity|auto|auto|exact Meta'].
+      * eapply held_helper with (name:=allocator aligned); [exact Ready|exact H|destruct aligned; exact ValidCall|exact Loan|exact Call|exact Prefix|eassumption|exact Held|apply (Space c Loan)| |].
+        -- intros d D [Old|Eq]; [exact Old|]. subst d. destruct (Hidden _ D) as [e F]. now rewrite unused_id in F.
+        -- intros lw cap Meta' Lower. apply (old_home m q base small Safe).
+           eapply home_change; [exact Lower|reflexivity|auto|auto|exact Meta'].
+      * intros d D. destruct (Hidden _ D) as [e F]. exists e. change (object_region d (m_regions (allocated m q base)) = Some (mkRegion d e Memory.Stack Memory.Live)). rewrite (lookup_old m q base _ _ F).
+        unfold retire,victim. destruct (req_kind q); reflexivity.
     + exact (old_demands m q base small Safe _ _ _ _ _ _ _ Active).
     + destruct Suspended as (ls & All & Links). exists ls. split; [|exact Links].
       change (Forall2 (waiting w md small m ro t) cs ls) in All.

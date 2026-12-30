@@ -89,6 +89,7 @@ Proof.
     destruct Only as [-> ->]. split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|].
     intros q (i & (_ & _ & Range) & _). change (0 <= i < 0) in Range. lia.
   - intros i Bad. contradiction.
+  - intros b Bad. contradiction.
 Qed.
 
 Lemma built : validated dst /\ compiles_to_amd64 dst listing /\ SelectDriver.covered SelectFamilies.family dst.
