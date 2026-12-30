@@ -17,6 +17,7 @@ From Opt Require Import Provenance Alias Opt.
 From Frontend Require Import CAst CAttrs CLex CIeee CParse CCanon CPp
   CTypeAst CTypeTables CTypes CTypeCanon CLaunder CLowerState CLowerInit
   CLowerAsm CLowerBuiltins CLower CLayouts CAudit CAuditCalls.
+From Backend Require Certified.
 
 Extract Inlined Constant Ascii.eqb => "(=)".
 Extract Inlined Constant String.eqb => "String.equal".
@@ -107,5 +108,6 @@ Extraction "nanofil_frontend.ml"
   CAuditCalls.calls_tokens CAuditCalls.calls_chars Amd64FipStride.required_stride
   CAudit.audit_tokens CAudit.audit_chars Amd64AuditPointerCompiler.pointer_offsets
   Amd64AuditIncomingCompiler.argument_offsets
+  Amd64AuditClaims.claim_rect
   Amd64Asm.register_rows Amd64StaticUsesReport.proof_map
-  Asm.rev_lines_parts.
+  Asm.rev_lines_parts Certified.copied Certified.full.

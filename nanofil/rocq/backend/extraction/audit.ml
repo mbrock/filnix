@@ -17,10 +17,11 @@ let operation n right =
 let area = function
   | Frame -> "stack" | Thread -> "thread" | Header -> "header" | Payload -> "object"
 
-let claim = function
-  | Nonzero r -> reg r ^ " is nonzero"
-  | Span (r, start, n, need, al) ->
-      sprintf "%s at %s via %s (alignment %s)" (operation n need) (origin start) (reg r) (z al)
+(* The two extractions give the Span constructor different OCaml names. *)
+let claim = claim_rect
+  (fun r -> reg r ^ " is nonzero")
+  (fun r start n need al ->
+      sprintf "%s at %s via %s (alignment %s)" (operation n need) (origin start) (reg r) (z al))
 
 let permission = function
   | Unrestored rs ->

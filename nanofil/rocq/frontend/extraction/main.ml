@@ -474,6 +474,11 @@ let line_writer () =
   emit_lines
 
 let emit_asm mode checks lvl m =
+  (* The certified path checks the whole listing before the first write. *)
+  let certified = function
+    | None -> Refused "--certified could not establish GIMSO coverage for the whole module"
+    | Some lines -> Pieces [fun () -> Some [lines]]
+  in
   let compiled =
     match lvl with
     | Some _ -> (
@@ -481,16 +486,18 @@ let emit_asm mode checks lvl m =
         match mode with
         | `Plain -> checked_lines_checks checks false m
         | `Promoted -> checked_lines_checks checks true m
+        | `Certified -> certified (copied checks m)
         | `Allocated -> checked_lines_allocated_checks checks m)
     | None -> (
         match mode with
         | `Plain -> cc_checks checks false m
         | `Promoted -> cc_checks checks true m
+        | `Certified -> certified (full checks m)
         | `Allocated -> cc_allocated_checks checks m)
   in
   match compiled with
   | Refused why -> Printf.eprintf "backend refused: %s\n" why; exit 1
-  | Outside why -> Printf.eprintf "backend outside subset: %s\n" why; exit 1
+  | Outside0 why -> Printf.eprintf "backend outside subset: %s\n" why; exit 1
   | Pieces ps ->
       let emit_lines = line_writer () in
       List.iter
@@ -509,6 +516,8 @@ let emit_asm_module mode checks levels items =
   | TOk res -> (
       match c_toplevel_asm items with
       | TErr err -> Printf.eprintf "asm error: %s\n" (l_tr_msg unknown_loc err); exit 1
+      | TOk (_ :: _) when mode = `Certified ->
+          prerr_endline "--certified cannot include file-scope assembly"; exit 1
       | TOk asm_lines ->
           let ir_items = without_symver_aliases asm_lines res.cm_items in
           emit_asm mode checks (levels res.cm_attrs) (TApp ("module", [ TList ir_items ]));
@@ -556,6 +565,7 @@ let () =
   let c23 = ref false in
   let no_profile = ref false in
   let asm_mode = ref None in
+  let certified = ref false in
   let audited = ref false and audit_report = ref false and contracts = ref false and calls = ref false in
   let opt_enabled = ref false in
   let opt_level_str = ref None in
@@ -577,6 +587,7 @@ let () =
     else if arg = "--plain" then asm_mode := Some `Plain
     else if arg = "--promoted" then asm_mode := Some `Promoted
     else if arg = "--allocated" then asm_mode := Some `Allocated
+    else if arg = "--certified" then certified := true
     else if arg = "--audited" then audited := true
     else if arg = "--audit-report" then audit_report := true
     else if arg = "--contracts" then contracts := true
@@ -638,6 +649,10 @@ let () =
   let audit = !audited || !audit_report in
   let args = List.rev !pos in
   let assembly = match args with [("cc-asm" | "pp-cc-asm"); _] -> true | _ -> false in
+  if !certified && (audit || !contracts || !calls ||
+      (!asm_mode <> None && !asm_mode <> Some `Allocated) ||
+      not (assembly || match args with ["compile"; _] -> true | _ -> false)) then (
+    prerr_endline "--certified requires allocated assembly without audit options"; exit 2);
   if (!audited && !audit_report) || (!contracts && !calls) || ((!contracts || !calls) && not audit) ||
      (audit && (not assembly || (!asm_mode <> None && !asm_mode <> Some `Allocated))) then (
     prerr_endline "usage: nanofil-frontend [--audited | --audit-report] [--contracts | --calls] [--checks=NAME] [-O] (cc-asm | pp-cc-asm) FILE";
@@ -646,7 +661,8 @@ let () =
     build_opt_level ~opt_enabled:!opt_enabled ~opt_level_str:!opt_level_str
       ~inline_str:!inline_str ~simplify_str:!simplify_str ~passes ~attrs in
   let rounds = 8 in
-  let mode = Option.value !asm_mode ~default:(if !opt_enabled then `Allocated else `Plain) in
+  let mode = if !certified then `Certified else
+    Option.value !asm_mode ~default:(if !opt_enabled then `Allocated else `Plain) in
   let emit_tokens phase = function
     | CErr message when audit -> Audit.fail !audit_report (1, "translation-failed", message)
     | CErr message -> Printf.eprintf "%s error: %s\n" phase message; exit 1
@@ -669,7 +685,9 @@ let () =
       | TApp ("module", [ TList items ]) as m ->
           if not (List.for_all func_named_by_atom items) then (
             prerr_endline "a function's name is not an atom"; exit 1);
-          if not (module_filc items) then exit 3;
+          if not (module_filc items) then (
+            if !certified then (prerr_endline "--certified requires Fil-C IR"; exit 1);
+            exit 3);
           emit_asm mode checks (levels !cli_attrs) m
       | _ -> prerr_endline "not a module"; exit 1)
   | [ "opt"; file ] ->
@@ -1043,6 +1061,7 @@ let () =
         "Gallina-OCaml pp+parse: %d ok, %d err | %d tokens, %d items | %.1f ms (profile %.1f ms)\n"
         !ok !err !total_toks !total_items dt dprof
   | _ ->
+      prerr_endline "usage: nanofil-frontend --certified [-O] (cc-asm | pp-cc-asm | compile) FILE";
       prerr_endline "usage: nanofil-frontend [--audited | --audit-report] [--contracts | --calls] [-O] (cc-asm | pp-cc-asm) FILE";
       prerr_endline
         "usage: nanofil-frontend [--c23] [--no-profile] [--clang PATH] [-I DIR] [-D NAME[=VAL]] (lex | parse | pp | pp-parse | ieee-batch | typecheck | pp-typecheck | bench | pp-only-bench | pp-bench) FILE...";

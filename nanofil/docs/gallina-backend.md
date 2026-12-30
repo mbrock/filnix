@@ -25,11 +25,11 @@ read explicit. [The register allocator](../rocq/backend/Regs.v) chooses
 where the loop's live values will go. In the assembly, look for the
 label ending in `_sum`.
 
-The shell wrapper still defaults to the [Prolog reference compiler](guide.md).
-To use the extracted compiler for its `cc` command, run this in the same shell.
+The shell wrapper selects the extracted compiler for `-O cc`.
+To run it in the same shell, use this command.
 
 ```sh
-NANOFIL_COMPILER=gallina NANOFIL_GALLINA="$cc" nanofil/bin/nanofil -O cc "$file"
+NANOFIL_GALLINA="$cc" nanofil/bin/nanofil -O cc "$file"
 ```
 
 ## Where else the backend runs
@@ -67,6 +67,25 @@ The validator also reserves the temporary names `hidden(va_snapshot)`,
 saved jump buffers and pending traps. These names can arrive through
 binary IR. The [examples](../rocq/backend/Amd64ReservedNames.v) check
 the binary round trip and rejection at validation.
+
+## Require GIMSO coverage
+
+Run `nanofil/bin/nanofil --certified -O cc file.c` to print assembly only
+if the AMD64 safety proof covers the whole translation unit. You can omit
+`-O` or use `compile file.ir` for Fil-C IR. Both paths use the extracted
+register allocator. Neither falls back to Prolog.
+
+For example, the ordinary compiler can emit `rdtsc` to read the processor's
+timestamp counter. The safety proof does not cover that instruction yet.
+If only the last function uses it, the [certified compiler](../rocq/backend/Certified.v)
+still refuses the entire file. It also refuses file-scope assembly.
+
+On success, you get the same AMD64 listing as ordinary allocated
+compilation with the same options. [GIMSO](../rocq/backend/Gimso.v)
+still requires the caller, linker and runtime to meet their contracts.
+The proof starts at the IR and ends at the modeled instructions. It does
+not establish that the frontend translated the C correctly or that a
+particular linked executable meets those contracts.
 
 ## What the extra assembly check proves
 

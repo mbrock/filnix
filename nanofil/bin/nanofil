@@ -24,19 +24,22 @@
 # --c23, and an option it does not have is refused rather than ignored.
 set -euo pipefail
 compiler=${NANOFIL_COMPILER:-}
-if [[ -z $compiler ]]; then
-  compiler=prolog
-  optimized=
-  for arg in "$@"; do
-    case $arg in
-      -O) optimized=1 ;;
-      --script|--goal|--save-state) break ;;
-      -*) ;;
-      cc|compile) [[ -z $optimized ]] || compiler=gallina; break ;;
-      *) break ;;
-    esac
-  done
-fi
+optimized=
+for arg in "$@"; do
+  case $arg in
+    --certified)
+      if [[ $compiler == prolog ]]; then
+        echo 'nanofil: --certified requires the extracted compiler' >&2; exit 2
+      fi
+      compiler=${compiler:-gallina} ;;
+    -O) optimized=1 ;;
+    --script|--goal|--save-state) break ;;
+    -*) ;;
+    cc|compile) [[ -z $optimized ]] || compiler=${compiler:-gallina}; break ;;
+    *) break ;;
+  esac
+done
+compiler=${compiler:-prolog}
 case $compiler in
   prolog|gallina) ;;
   *) echo 'nanofil: NANOFIL_COMPILER must be prolog or gallina' >&2; exit 2 ;;
@@ -47,7 +50,7 @@ if [[ $compiler == gallina ]]; then
     [[ -z ${!key-} ]] || unsupported "$key=${!key}"
   done
   opt= registers=${NANOFIL_REGISTERS-} checks=${NANOFIL_CHECKS-} inline=${NANOFIL_INLINE-} cmd= file=
-  simplify=${NANOFIL_SIMPLIFY-} audit=
+  simplify=${NANOFIL_SIMPLIFY-} audit= certified=
   original=("$@")
   # Both extracted emitters always make the call (--memcpy=call).
   # The planner's small-copy markers emit no instructions.
@@ -64,6 +67,7 @@ if [[ $compiler == gallina ]]; then
       --no-vectors|--vectors=off) export NANOFIL_VECTORS=0 ;;
       --memcpy=call) ;;
       --audited) audit=1 ;;
+      --certified) certified=1 ;;
       cc|compile) [[ -z $cmd ]] || unsupported "$1"; cmd=$1 ;;
       -*) unsupported "$1" ;;
       *) [[ -n $cmd && -z $file ]] || { echo "nanofil: expected cc FILE or compile FILE" >&2; exit 2; }
@@ -77,6 +81,7 @@ if [[ $compiler == gallina ]]; then
   args=()
   [[ -n $opt ]] && args+=(-O)
   [[ -n $audit ]] && args+=(--audited)
+  [[ -n $certified ]] && args+=(--certified)
   case $registers in
     stack) args+=(--plain) ;;
     '') [[ -n $opt ]] && args+=(--allocated) ;;
@@ -95,7 +100,7 @@ if [[ $compiler == gallina ]]; then
   # Only plain SysV input (exit 3) belongs to the Prolog backend.
   status=0
   "${NANOFIL_GALLINA:-nanofil-frontend}" "${args[@]}" compile "$file" || status=$?
-  [[ $status == 3 ]] || exit "$status"
+  [[ $status == 3 && -z $certified ]] || exit "$status"
   set -- "${original[@]}"
 fi
 src=$(cd "$(dirname "${BASH_SOURCE[0]}")/../src" && pwd)

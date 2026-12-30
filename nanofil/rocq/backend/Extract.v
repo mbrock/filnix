@@ -80,4 +80,5 @@ Extraction "nanofil_backend.ml" dline rev_lines_parts
   Amd64GetterLayout.local_object Amd64GetterLayout.local_cache Amd64GetterLayout.local_getter
   Amd64CursorReport.compile_cursor_report_with_sites Amd64CursorWitnesses.report_witnesses
   Amd64AuditPointerCompiler.pointer_offsets Amd64AuditIncomingCompiler.argument_offsets
+  Amd64AuditClaims.claim_rect
   Amd64Asm.register_rows Amd64StaticUsesReport.proof_map.

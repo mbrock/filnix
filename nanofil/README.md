@@ -150,11 +150,15 @@ nanofil/bin/nanofil -O cc nanofil/web/play/examples/sum.c
 
 Both `-O cc` and `-O compile` use register allocation by default. The
 extracted compiler keeps calls to `memcpy` and `memmove`, even for small
-copies. Use `--audited` with `cc` to require the backend's coverage check.
-The audit rejects assembly at file scope. A missing binary or a refusal
-stops compilation. Plain SysV IR, the interpreter and commands without
-`-O` still use Prolog. Set `NANOFIL_COMPILER=gallina` to select the
-extracted compiler without `-O`.
+copies. Plain SysV IR, the interpreter and commands without `-O` normally
+use Prolog. Set `NANOFIL_COMPILER=gallina` to select the extracted
+compiler without `-O`.
+
+Use `--certified` with `cc` or Fil-C `compile` to require
+[GIMSO coverage](docs/gallina-backend.md#require-gimso-coverage) for the
+whole file. With or without `-O`, this selects the extracted register
+allocator and refuses uncovered files without printing assembly. The
+separate `--audited` option checks the emitted instructions for `cc`.
 
 ### The Prolog reference compiler
 
