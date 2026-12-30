@@ -4654,7 +4654,7 @@ Proof.
     + exact (SelectUnsigned.run_unsigned w md os a ge hs Valid Plain Keep Built Unique Typed Origins x c l pc u H Site Cut Machine Inv).
     + exact (SelectRestore.run_restore w md os a ge hs Valid Plain Keep Built Unique Typed Origins x c l pc u H Site Cut Machine Inv).
     + exact (SelectFence.run_fence w md os a ge hs Built Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectUnreachable.run_unreachable w md os a ge hs Built Unique x c l pc u H Site Cut Machine Inv).
+    + exact (SelectUnreachable.run_unreachable w md os a ge (FileRun a hs) Built Unique x c l pc u H Site Cut Machine Inv).
     + exact (fused_run Plain Keep (environment_base _ _ _ Env) Honest x c l pc u H Site Cut Machine Inv).
     + exact (pair_run Plain Keep (environment_base _ _ _ Env) Honest x c l pc u H Site Cut Machine Inv).
     + exact (SelectLoad.load_run w md os a ge hs (SelectFileExit.failure OutsideStep w ge) Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).

@@ -5,7 +5,7 @@
 From Stdlib Require Import List String ZArith Relations Lia Bool.
 From Nanofil Require Import Syntax Values Memory Semantics.
 From Nanofil Require Validate IRNotation.
-From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine
+From Backend Require Import SelectRouting Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64AuditDecode
   Amd64AuditEffect Amd64File Located LocatedAllocation SelectRep SelectFile Gimso EmitInst SelectFragment
   Emit Amd64Compiled Amd64StaticUsesLines Amd64Survives Amd64Labels Amd64AuditCompiler Amd64EmitListing
@@ -96,9 +96,9 @@ Proof.
 Qed.
 End File.
 
-Theorem run_unreachable {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_unreachable {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routing a) :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
-  run_family w md os a ge allow_locals hs (result:=result) fam_unreachable.
+  run_family_by w md os a ge allow_locals mode (result:=result) fam_unreachable.
 Proof.
   intros Built Unique x c l pc u Ok (X & Fn & Listing & Match) Cut Machine [Ready _ _ _ _ _ Phase _].
   unfold fam_unreachable in Ok. destruct (action x) as [| | |n eb|] eqn:Act; try discriminate.
@@ -128,7 +128,7 @@ Proof.
     assert (At : nth_error (output_lines os) (start os x) = Some (ins0 "jmp" [sym dst])).
     { unfold start. rewrite Act. pose proof (Here O (ins0 "jmp" [sym dst]) eq_refl) as Hit. now rewrite Nat.add_0_r in Hit. }
     destruct (handler md os a Built Unique x X Has) as (pc & p & q & r & Target & Msg & Loc & Origin & Place & Interior).
-    eapply line_rule; [exact At|eexists; split; [reflexivity|intros; discriminate]|]. intro h.
+    eapply routed_line; [exact At|apply ordinary_here; discriminate|eexists; split; [reflexivity|intros; discriminate]|]. intro h.
     assert (Go : file_step a h (start os x) (ins0 "jmp" [sym dst]) u = Some (Go pc,u)).
     { change (option_map (fun j => (Go j,u)) (label_pc (output_lines os) dst) = Some (Go pc,u)). unfold dst,rc. now rewrite Target. }
     unfold ins0 in Go. rewrite Go.
@@ -145,11 +145,19 @@ Proof.
     assert (Nonempty : lines <> []) by (unfold lines; intro Bad; apply app_eq_nil in Bad; destruct Bad as [_ Bad]; discriminate).
     rewrite (Interior pc ltac:(destruct lines; [contradiction|cbn [List.length]; lia])).
     replace false with (match lines with [] => cuts os md pc | _ => false end) by (destruct lines; [contradiction|reflexivity]).
-    refine (placed_segment FileCall.owned result a hs c ge (layout_of md) (cuts os md) _
+    refine (placed_by mode FileCall.owned result ge (layout_of md) (cuts os md) _ c
       (fun _ _ _ => False) _ _ _ lines pc _ _ (rt_refl _ _ _) Place eq_refl _ _).
-    + intros until j. contradiction.
+    + intros dst' m' v j Path Bad. contradiction.
     + intros j Bounds. apply Interior. lia.
-    + eapply link_run; [exact Link|exact (body_frame _ _ _ _ _ Active)|exact Area|now split|exact TLS|exact Origin|].
+    + apply SelectRun.instruction_fragment_lift.
+      { apply Forall_forall. intros line InLine. destruct (In_nth_error _ _ InLine) as [k AtLine].
+        pose proof (Place k line AtLine) as Placed. unfold lines in InLine. apply in_app_iff in InLine as [PrefixLine|Error].
+        - unfold rpanic_link,slot_load,with_slot in PrefixLine. destruct (rc_framed _); [contradiction|].
+          destruct (slot _ _); cbn in PrefixLine; repeat destruct PrefixLine as [<-|PrefixLine]; try contradiction;
+            try exact I; intros state; apply (ordinary_here mode); discriminate.
+        - destruct Error as [<-|[<-|[<-|[]]]]; intro state; try (apply (ordinary_here mode); discriminate).
+          eapply (runtime_here mode); [exact Placed|now apply (runtime_external md _ _ Built)|reflexivity]. }
+      eapply link_run; [exact Link|exact (body_frame _ _ _ _ _ Active)|exact Area|now split|exact TLS|exact Origin|].
       intros j v SP _ _ _ _. eapply error_run; [exact (SelectRuntime.ready_file _ _ _ Ready)| |now apply (runtime_external md _ _ Built)|exact Msg|exact Loc|].
       { rewrite SP. eapply SelectReturn.frame_stack with (s:=s); [now split|exact (body_frame _ _ _ _ _ Active)|exact Area]. }
       exists st. split; [apply loses_same|]. rewrite Same. reflexivity.
