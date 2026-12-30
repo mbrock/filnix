@@ -1968,3 +1968,4 @@ DirectPoll.v
 StackPair.v
 LibraryPolarity.v
 LibraryNested.v
+LibraryVariadic.v

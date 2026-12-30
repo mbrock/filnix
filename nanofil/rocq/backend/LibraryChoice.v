@@ -8,7 +8,7 @@ From Backend Require Import SelectTerms SelectCrossEdge FunctionImage ImageRedir
   Amd64ProcedureLoop Amd64File Gimso SelectRep SelectDriver SelectInvoke SelectFamilies.
 From Backend Require ImageViews SelectRuntime SelectScope ImagePolicy LinkedRows PacketRoot
   DirectFrame DirectMachine DirectSelect DirectManifest ImageLocalBindings Regs.
-From Backend Require LibraryMixed LibraryOffer LibrarySegment LibraryFree DirectCheck.
+From Backend Require LibraryMixed LibraryOffer LibrarySegment LibraryGeneric LibraryFree DirectCheck.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section Image.
@@ -33,13 +33,16 @@ Let ge := env A.
 Definition check x := match request x with
   | Some (n,sig,d,args) => match DirectManifest.owner providers n with
     | Some _ => DirectManifest.row raw units V providers i n d args && DirectCheck.route files units V i x
-    | None => LibraryMixed.runtime raw V providers locate relocate library i n sig d args end
+    | None => LibraryMixed.runtime raw V providers locate relocate library i n sig d args ||
+        LibraryGeneric.check raw locate relocate V providers library i n sig d args end
   | None => false end.
 Definition named n : LibraryOffer.manifest := fun k => if term_eqb k n then library i n else None.
 Definition grant x := forall n sig d args, request x = Some (n,sig,d,args) ->
   DirectManifest.owner providers n = None ->
-  LibraryMixed.runtime raw V providers locate relocate library i n sig d args = true ->
-  LibraryOffer.contract w (addr A) ge (named n) md c.
+  if LibraryMixed.runtime raw V providers locate relocate library i n sig d args
+  then LibraryOffer.contract w (addr A) ge (named n) md c
+  else LibraryGeneric.check raw locate relocate V providers library i n sig d args = true ->
+       LibraryGeneric.grant raw V providers library i D c n.
 (** Free has its own runtime contract. We ask for it only when a
     selected function uses the registered implementation. *)
 Definition enabled := match library i free_name, DirectManifest.owner providers free_name with
@@ -64,11 +67,16 @@ Proof.
     rewrite Request in Req. injection Req as <- <- <- <-.
     exists j,dst,q. split; [exact Fast|]. split; [exact Over|].
     apply (DirectManifest.owned_rows raw units V providers Ok i D n). congruence.
-  - right. destruct (LibraryMixed.checked_runtime raw units V providers locate relocate library i n sig d args Owner Test) as [r Bound].
+  - right. specialize (Grant n sig d args Request Owner).
+    destruct (LibraryMixed.runtime _ _ _ _ _ _ _ _ _ _ _) eqn:Fast.
+    2: { cbn [orb] in Test.
+      destruct (LibraryGeneric.checked raw locate relocate V providers library i units D c n sig d args Test (Grant Test))
+        as (lib & b & obj & dst & g & Law & Miss & Row & Find & Ext & Free & Ret & Object & Pin & Header & Entry & Cap & Gone & Symbol & Outside & NoOverride & NoBound).
+      exists dst,g. do 6 (split; [assumption|]). right. exists lib,b,obj. repeat (first [assumption | split]). }
+    destruct (LibraryMixed.checked_runtime raw units V providers locate relocate library i n sig d args Owner Fast) as [r Bound].
     pose proof Bound as (_ & _ & Miss & _ & _ & _ & _ & _ & _ & _ & _ & _ & Gone & Symbol & Outside & _ & _ & _ & NoOverride & NoBound & _).
-    exists (named n),(LibraryMixed.destination r),(LibraryMixed.getter r).
-    split; [exact (Grant n sig d args Request Owner Test)|]. split; [exact Miss|].
-    split; [|repeat (first [assumption | split])].
+    exists (LibraryMixed.destination r),(LibraryMixed.getter r). do 6 (split; [assumption|]).
+    left. exists (named n). split; [exact Grant|].
     intros label rest jump. set (site := mkCallSite label d n args rest jump).
     destruct (LibrarySegment.checked raw units V providers locate relocate library i D site sig r Bound) as (_ & _ & Row).
     unfold LibrarySegment.row,named. cbn [site_name]. rewrite term_eqb_refl. exact Row.

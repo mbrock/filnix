@@ -25,7 +25,8 @@ From Backend Require SelectCrossProtect LinkedRows InitialCaps Marked FileCuts.
 From Backend Require Lift ReturnCut Dispatch ExitHistory PacketRoot DirectFrame DirectMachine.
 From Backend Require DirectCall DirectPolicy ImageLocalBindings SelectLifetime SelectReserved.
 From Backend Require DirectGetter.
-From Backend Require LibraryOffer LibraryReceipt LibrarySegment LibraryTransmit SelectProjection.
+From Backend Require LibraryOffer LibraryReceipt LibrarySegment LibraryTransmit SelectProjection
+  LibraryBuffer LibraryPacket SelectLibrary.
 Section Image.
 Context {count : nat}.
 Local Abbreviation id := (Fin.t count).
@@ -48,15 +49,23 @@ Let lo := layout_of md.
 Hypothesis Envs : LinkedRows.environments L.
 Hypothesis StackSpace : SelectCrossProtect.stack_space w c.
 Let effect := LinkedIR.E_link L.
+Definition buffer_path n r args dst :=
+  exists lib b obj, SelectLibrary.library_imports w md (addr A) ge lib OpenIR.E_safe c /\
+    lib n = Some b /\ find_fn ge n = None /\ external_target ge n = true /\ is_free_name n = false /\
+    fn_ret (SelectImport.callee b) = Abi.result_ret r /\ SelectRuntime.fast_object w n = None /\
+    SelectRuntime.function_lower w n = Some obj /\ SelectImport.generic_header w obj dst /\
+    SelectImport.entry_for (addr A) dst (SelectImport.symbol_name b) /\ SelectLibrary.generic_capable r args = true.
 (** The runtime must answer for this specific function. The linker
     must leave the call at its local thunk and place both the getter
     and the implementation outside the compiled image. *)
 Definition library_path n sig r args := let target := SelectOutsideForm.target n sig in
-  exists lib dst g, LibraryOffer.contract w (addr A) ge lib md c /\ L ge n = None /\
-    (forall label rest jump, LibrarySegment.row w (addr A) ge lib (mkCallSite label r n args rest jump) sig dst) /\
+  exists dst g, L ge n = None /\
     locate dst = None /\ symbol_address (rt A) (getter_symbol (name_text n)) = Some g /\ locate g = None /\
     (forall k q, ~ overrides files units i target k q) /\
-    (forall z, ~ bound_outside files locate units relocate i target z).
+    (forall z, ~ bound_outside files locate units relocate i target z) /\
+    ((exists lib, LibraryOffer.contract w (addr A) ge lib md c /\
+      forall label rest jump, LibrarySegment.row w (addr A) ge lib (mkCallSite label r n args rest jump) sig dst) \/
+     buffer_path n r args dst).
 Definition path x := exists n sig r args, request x = Some (n,sig,r,args) /\
   ((exists k dst q, SelectRuntime.fast_object w n = Some (sig,dst) /\
     overrides files units i (SelectOutsideForm.target n sig) k q /\ DirectPolicy.rows_for files i w n) \/
@@ -80,7 +89,7 @@ Proof.
   intros Good Linker Resolve Honest Fixed os a mode Built Listing Policy x l pc u Passed NoResume
     Choice
     (X & Fn & List & Match) Cut Machine Empty tracked [[Before Inv] [_ Actual]].
-  destruct Good as (Valid & [Ordinary ReadsOk] & _ & Environment).
+  destruct Good as (Valid & [Ordinary ReadsOk] & (_ & _ & _ & Unique) & Environment).
   assert (Typed : forall d l, SelectRuntime.ready w md d -> reached md ge d l -> located_operands lo l).
   { intros d here Ok (fuel & init & first & Neg & Start & Reach). destruct Environment as [Env _].
     exact (SelectTyped.open_operands md ge _ _ _ _ _ _ Valid Ordinary ReadsOk (proj1 Env)
@@ -158,8 +167,9 @@ Proof.
   rewrite <- Rest in Next. unfold finish in Done,Next. rewrite Code,length_app,Nat.add_assoc in Done,Next.
   assert (Paths : (exists other dst point, SelectRuntime.fast_object w name = Some (sig,dst) /\
     overrides files units i target other point /\ DirectPolicy.rows_for files i w name /\ SelectRuntime.outside_name md name) \/
-    exists lib dst g, SelectRuntime.fast_object w name = Some (sig,dst) /\
-      LibrarySegment.route L w md os a ge lib c atcall (mkCallSite (b_label b) res name args rest (b_jump b)) sig dst d /\
+    exists dst g, ((exists lib, SelectRuntime.fast_object w name = Some (sig,dst) /\
+      LibrarySegment.route L w md os a ge lib c atcall (mkCallSite (b_label b) res name args rest (b_jump b)) sig dst d) \/
+      (builtin = false /\ L ge name = None /\ SelectRuntime.outside_name md name /\ buffer_path name res args dst)) /\
       locate dst = None /\ symbol_address (rt A) (getter_symbol (name_text name)) = Some g /\ locate g = None /\
       (forall k q, ~ overrides files units i target k q) /\ (forall z, ~ bound_outside files locate units relocate i target z)).
   { destruct builtin.
@@ -174,19 +184,21 @@ Proof.
       specialize (Lib Required). unfold ge in Lib. rewrite Listing in Lib.
       pose proof Lib as (_ & _ & _ & _ & _ & (dst & Object & _ & Key) & _).
       pose proof (proj1 (external_linked _ _ a _ _ Key)) as At. fold A in AddressOf.
-      exists (fun _ => None),dst,g. split; [exact Object|]. split; [right|].
-      + split; [reflexivity|]. split; [reflexivity|]. split; [now exists src|]. exact (conj Objects (conj FreeOp Lib)).
+      exists dst,g. split.
+      + left. exists (fun _ => None). split; [exact Object|]. right.
+        split; [reflexivity|]. split; [reflexivity|]. split; [now exists src|]. exact (conj Objects (conj FreeOp Lib)).
       + split; [congruence|]. auto 7.
     - apply negb_true_iff in Kind.
       assert (External : SelectRuntime.outside_name md name).
       { split; [exists (fn x),b,res,args; auto|]. auto 6. }
       destruct Choice as (n & number & result & actuals & Req & Either). rewrite Request in Req. injection Req as <- <- <- <-.
-      destruct Either as [(j' & dst & point & Object & Route & Rows)|(lib & dst & g & Imports & Miss & Rows & Rest')].
+      destruct Either as [(j' & dst & point & Object & Route & Rows)|(dst & g & Miss & Gone & Symbol & GetterAway & NoOverride & NoBound & Branch)].
       + left. exists j',dst,point. auto.
-      + right. pose proof (Rows (b_label b) rest (b_jump b)) as Named.
+      + right. exists dst,g. split; [|auto 6]. destruct Branch as [(lib & Imports & Rows)|Buffer]; [left|right; auto].
+        pose proof (Rows (b_label b) rest (b_jump b)) as Named.
         unfold ge,md in Imports,Named. rewrite Listing in Imports,Named.
         pose proof Named as (r & _ & _ & _ & _ & _ & _ & _ & _ & Object & _).
-        exists lib,dst,g. split; [exact Object|]. split; [left; repeat (first [assumption|split])|exact Rest']. }
+        exists lib. split; [exact Object|]. left. repeat (first [assumption|split]). }
   destruct Paths as [(other & dst & point & Object & Route & Rows & External)|Library].
   { destruct (Rows _ _ res args sig dst External Member InBlock InCall Object)
     as (binding & Row & Find & Global & NotFree & Named & Ret & Params & Impl).
@@ -219,7 +231,7 @@ Proof.
     unfold SelectImportPacket.import_pop in H. unfold SelectCall.continuation in Len. lia.
   - rewrite <- Resume,Len; exact Done.
   - rewrite <- Resume,Len. intros; apply Next; reflexivity. }
-  destruct Library as (lib & dst & g & Object & Route & OutOfImage & Symbol & OutsideGetter & NoOverride & NoBound).
+  destruct Library as (dst & g & Branch & OutOfImage & Symbol & OutsideGetter & NoOverride & NoBound).
   assert (InRange : (entry < List.length (output_lines os))%nat).
   { pose proof (proj1 Setup O _ eq_refl) as At. rewrite Nat.add_0_r in At. apply nth_error_Some. congruence. }
   assert (LocalCall : stays_on mode invoke).
@@ -228,6 +240,27 @@ Proof.
   assert (LocalSetup : stays_on mode (SelectOutsideForm.setup name sig args)).
   { apply ImageLibraryLines.setup_here. intro v. unfold stays. rewrite Policy.
     refine (getter_here files locate i units relocate name g v Linker _ Symbol OutsideGetter). fold A; rewrite Listing; exact NoGetter. }
+  destruct Branch as [(lib & Object & Route)|(OrdinaryCall & Miss & External & lib & binding & obj & Imports & Row & Find & Global & Free & Ret & Object & Pin & Header & Entry & Capable)].
+  2: { rewrite OrdinaryCall in Generic. cbn [orb] in Generic.
+    unfold ge,md in Imports. rewrite Listing in Imports,Entry,Unique.
+    refine (LibraryBuffer.library_segment L w md os a ge lib c mode s u (start os x) (fn x) st [] (b_label b) lead rest (b_jump b) cs m fuel
+      (lowered x) rc d name sig args xs zs binding obj dst Honest Imports Unique Miss Before
+      (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Loc))) LocalCall LocalSetup _
+      Machine Inv State Neg Skip Member Older Plan Ctx Linked Depth (fun _ => eq_refl) _ Home _ _ Row External Find Global Free Ret _
+      Object Pin Header Entry NoGetter Capable Generic Len Here _ _ _ _).
+    - intros v Word. unfold stays. rewrite Policy. exact (LibraryPacket.here files locate i relocate v dst Word OutOfImage).
+    - split; [|contradiction]. intros key Found. exact (False_rect _ (SelectProjection.no_saved _ Empty key Found)).
+    - eapply transfer_mixed; [exact Given|]. intros lw cap Root K ro H. apply Root.
+      exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Loc H))).
+    - exists b. auto.
+    - fold res. unfold SelectLibrary.generic_capable in Capable. unfold Abi.call_symbol_signature in Capable |- *.
+      rewrite Sig in Capable |- *. cbn iota in Capable |- *. destruct (sig =? Abi.never_signature); [|reflexivity].
+      destruct (Abi.word_codes _ _); discriminate.
+    - intros; apply Quiet; lia.
+    - rewrite Len. split; [exact Moves|]. intros k J. apply Quiet. unfold SelectImportPacket.import_pop in J.
+      unfold SelectCall.continuation in Len. lia.
+    - rewrite Len; exact Done.
+    - rewrite Len. intros; apply Next; reflexivity. }
   assert (LocalFast : forall v, SelectRuntime.word_at v (get_reg S64 RSI v) = dst -> stays mode SelectImport.fast_line v).
   { intros v Word. unfold stays. rewrite Policy. exact (fast_here files locate i relocate v dst Word OutOfImage). }
   refine (LibraryTransmit.transmit_segment_by L w md os a ge c mode (ReturnCut.local L w ge)
