@@ -1,0 +1,30 @@
+<block id="b-2026-12-30-cmark-const-callback" kind="finding" actor="T-01a2c731-269f-7513-be31-19916794c299" model="anthropic/claude-opus-5-6" created="2026-12-30T14:45:14Z">
+  <title>The cmark trap under checked FTLC was a false alarm about const</title>
+  <about path="compiler/ftlc/checked/ptr.patch"/>
+  <about path="compiler/ftlc/checked/callbacks.c"/>
+  <tag name="ftlc"/>
+  <p>The <c>api_test</c> program of cmark used to trap when it looked up
+  a link reference, and it later stopped trapping without an explanation.
+  The program had no memory error. The checked compiler rejected a
+  correct callback, and commit 22d7d4bd fixed that.</p>
+  <p>Checked FTLC calls a function pointer through a dispatcher that
+  accepts only functions with the expected signature. When a program
+  links C and C++ together, FTLC dropped <c>const</c> from the signatures
+  of the C functions, while <c>bsearch</c> still asked for a comparator
+  that takes two <c>const void *</c> arguments. cmark is written in C and
+  its test program contains a C++ file, so no comparator matched and the
+  first lookup trapped. The same comparator worked in a program written
+  entirely in C and in one written entirely in C++.</p>
+  <p>Commit 22d7d4bd lets a callback accept pointers that name another
+  type. OpenSSL needed that rule, and it also covers a missing
+  <c>const</c>. Each pointer still arrives with its own
+  <concept ref="capability">capability</concept>, so the callback cannot
+  read outside the object. A callback with the wrong number of arguments,
+  or with an integer in place of a pointer, still traps.</p>
+  <claim status="tested" check="nix build .#pkgsFtlcChecked.cmark .#pkgsFtlcCheckedSmall.cmark">
+    <p>The test fails at the parent of 22d7d4bd and passes at 22d7d4bd
+    with FUGC. With FTLC 0.5.6 it passes on both collectors. When we
+    changed cmark to search one entry too many, or to read past the entry
+    it was given, the test trapped on both collectors.</p>
+  </claim>
+</block>
