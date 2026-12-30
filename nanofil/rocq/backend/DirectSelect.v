@@ -1,7 +1,7 @@
-(** The compiler can emit a direct call where the source names an
-    external function. We follow the caller's argument moves to the
-    call instruction and match the linker's destination with the IR
-    call. The caller can resume only with a result from that body. *)
+(** An external call can reach a compiled definition or a library
+    [[thunk]]. Both paths start with the same argument moves and
+    resume the caller at the same instruction. We follow those moves
+    once and use the linker to decide which path proves the return. *)
 From Stdlib Require Import List String Bool ZArith Lia Relations.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance ExternalMachine.
@@ -25,6 +25,7 @@ From Backend Require SelectCrossProtect LinkedRows InitialCaps Marked FileCuts.
 From Backend Require Lift ReturnCut Dispatch ExitHistory PacketRoot DirectFrame DirectMachine.
 From Backend Require DirectCall DirectPolicy ImageLocalBindings SelectLifetime SelectReserved.
 From Backend Require SelectCold SelectGetterForm SelectGetterRun ImageGet.
+From Backend Require LibraryOffer LibraryReceipt LibrarySegment LibraryTransmit SelectProjection.
 Section Image.
 Context {count : nat}.
 Local Abbreviation id := (Fin.t count).
@@ -48,24 +49,36 @@ Hypothesis Envs : LinkedRows.environments L.
 Hypothesis StackSpace : SelectCrossProtect.stack_space w c.
 Hypothesis Overflow : SelectCrossProtect.overflow_backed w c.
 Let effect := LinkedIR.E_link L.
-Theorem straight_row : built A -> image_linked files locate units relocate ->
-  DirectPolicy.links files units V L i D c -> SelectRuntime.honest w (rt A) ->
+(** The runtime must answer for this specific function. The linker
+    must leave the call at its local thunk and place both the getter
+    and the implementation outside the compiled image. *)
+Definition library_path n sig r args := let target := SelectOutsideForm.target n sig in
+  exists lib dst g, LibraryOffer.contract w (addr A) ge lib md c /\ L ge n = None /\
+    (forall label rest jump, LibrarySegment.row w (addr A) ge lib (mkCallSite label r n args rest jump) sig dst) /\
+    locate dst = None /\ symbol_address (rt A) (getter_symbol (name_text n)) = Some g /\ locate g = None /\
+    (forall k q, ~ overrides files units i target k q) /\
+    (forall z, ~ bound_outside files locate units relocate i target z).
+Definition path x := exists n sig r args, request x = Some (n,sig,r,args) /\
+  ((exists k dst q, SelectRuntime.fast_object w n = Some (sig,dst) /\
+    overrides files units i (SelectOutsideForm.target n sig) k q /\ DirectPolicy.rows_for files i w n) \/
+   library_path n sig r args).
+Theorem row_by : built A -> image_linked files locate units relocate ->
+  DirectPolicy.routes files units V L i D c -> SelectRuntime.honest w (rt A) ->
   SelectRuntime.ready w (program A) c ->
   forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
     force_pieces (Regs.module_code_allocated md) = Some os ->
     A = File md (output_lines os) (rt A) a ge (table A) ->
     policy_of mode = DirectPolicy.policy files locate units relocate V L i D ->
     forall x l pc u, fam_outside md x = true -> resumes os md x = [] ->
-    (exists n sig r args dst q, request x = Some (n,sig,r,args) /\ SelectRuntime.fast_object w n = Some (sig,dst) /\
-      overrides files units i (SelectOutsideForm.target n sig) j q) ->
+    path x ->
     site os md x l pc -> cuts os md pc = true -> reaches mode c pc u ->
     Forall (fun p => local_objects (lf_fn (fst p)) = [] /\ lf_locals (fst p) = []) (lc_callers l) ->
     let state := tracking effect md ge (fun _ => True) (Lift.recorded w L (inv_by w md os a ge true mode)) in
     state c l pc u -> run_by mode (OutsideStep:=effect) FileCall.owned (ReturnCut.result L w ge) ge lo
       (cuts os md) (rep os md state) c false l pc u.
 Proof.
-  intros Good Linker Links Honest Fixed os a mode Built Listing Policy x l pc u Passed NoResume
-    (n & number & result & actuals & dst & point & Request & Object & Route)
+  intros Good Linker Resolve Honest Fixed os a mode Built Listing Policy x l pc u Passed NoResume
+    (n & number & result & actuals & Request & Paths)
     (X & Fn & List & Match) Cut Machine Empty tracked [[Before Inv] [_ Actual]].
   destruct Good as (Valid & [Ordinary ReadsOk] & _ & Environment).
   assert (Typed : forall d l, SelectRuntime.ready w md d -> reached md ge d l -> located_operands lo l).
@@ -142,11 +155,11 @@ Proof.
   pose proof (SelectFamilies.straight md os Built _ _ X Code Returns) as Quiet. rewrite length_app in Quiet.
   destruct (call_successor os md x ord eb b pre group post off op X List Act Index E Align Prefix Pick Real) as [Done Next].
   rewrite <- Rest in Next. unfold finish in Done,Next. rewrite Code,length_app,Nat.add_assoc in Done,Next.
-  destruct Links as (Rows & _ & _ & Resolve).
   apply negb_true_iff in Kind.
   assert (External : SelectRuntime.outside_name md name).
   { split; [exists (fn x),b,res,args; auto|]. auto 6. }
-  destruct (Rows name _ _ res args sig dst External Member InBlock InCall Object)
+  destruct Paths as [(other & dst & point & Object & Route & Rows)|Library].
+  { destruct (Rows _ _ res args sig dst External Member InBlock InCall Object)
     as (binding & Row & Find & Global & NotFree & Named & Ret & Params & Impl).
   refine (DirectCall.setup (OutsideStep:=effect) w md os a ge c (rep os md tracked) mode (ReturnCut.local L w ge)
     s u (start os x) (fn x) st (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name target args xs zs
@@ -154,7 +167,7 @@ Proof.
   { intros; apply Quiet; lia. }
   { now rewrite Len. }
   intros p v Resume Range Space Packet Bound Line Open.
-  refine (DirectCall.cross files i j V D L md os a ge (table A) c mode Envs StackSpace Overflow atcall
+  refine (DirectCall.cross files i other V D L md os a ge (table A) c mode Envs StackSpace Overflow atcall
     (mkCallSite (b_label b) res name args rest (b_jump b)) binding xs zs s u (lowered x) rc d sig target p v _ _
     Listing _ Honest Inv (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Loc))) Before Objects Empty Bank AtCall
     (replay_local w md ge c _ _ [] Program Ready Replay Loc) _ _ (fun _ _ H => H) _ State' eq_refl Member Older Plan Ctx Linked Depth Home eq_refl
@@ -164,7 +177,7 @@ Proof.
     destruct (Resolve _ _ _ _ _ _ _ _ _ _ _ _ Ask Route) as [[Hit [Dst _]] Found].
     rewrite Policy. split; [now rewrite Dst|]. split; [now rewrite Dst|]. split.
     + cbn [DirectPolicy.policy SelectRun.leaves]. unfold ImagePolicy.leaves.
-      now rewrite (ImageRoutes.redirect files locate units relocate i Linker (ins0 "call" [sym target]) v target j point eq_refl Route).
+      now rewrite (ImageRoutes.redirect files locate units relocate i Linker (ins0 "call" [sym target]) v target other point eq_refl Route).
     + pose proof (DirectPolicy.public files units V L i D c p _ _ _ _ _ _ _ _ _ _ _ Route Push Ask) as Offer.
       unfold DirectPolicy.answer in Offer. fold A in Offer. rewrite Listing in Offer. exact Offer.
   - split; [reflexivity|]. split; [reflexivity|]. split; [exact Neg|intros; discriminate].
@@ -176,7 +189,68 @@ Proof.
   - rewrite <- Resume,Len. split; [exact Moves|]. intros k H. apply Quiet. cbn [site_args] in H.
     unfold SelectImportPacket.import_pop in H. unfold SelectCall.continuation in Len. lia.
   - rewrite <- Resume,Len; exact Done.
-  - rewrite <- Resume,Len. intros; apply Next; reflexivity.
+  - rewrite <- Resume,Len. intros; apply Next; reflexivity. }
+  destruct Library as (lib & dst & g & Imports & Miss & Rows & OutOfImage & Symbol & OutsideGetter & NoOverride & NoBound).
+  pose proof (Rows (b_label b) rest (b_jump b)) as Named.
+  unfold ge,md in Imports,Named. rewrite Listing in Imports,Named.
+  assert (InRange : (entry < List.length (output_lines os))%nat).
+  { pose proof (proj1 Setup O _ eq_refl) as At. rewrite Nat.add_0_r in At. apply nth_error_Some. congruence. }
+  assert (LocalCall : stays_on mode invoke).
+  { apply ImageLibraryLines.caller. intro v. unfold stays. rewrite Policy.
+    refine (direct_here files locate i units relocate target entry v Linker NoOverride NoBound _ _); fold A; rewrite Listing; [exact Target|exact InRange]. }
+  assert (LocalSetup : stays_on mode (SelectOutsideForm.setup name sig args)).
+  { apply ImageLibraryLines.setup_here. intro v. unfold stays. rewrite Policy.
+    refine (getter_here files locate i units relocate name g v Linker _ Symbol OutsideGetter). fold A; rewrite Listing; exact NoGetter. }
+  assert (LocalFast : forall v, SelectRuntime.word_at v (get_reg S64 RSI v) = dst -> stays mode SelectImport.fast_line v).
+  { intros v Word. unfold stays. rewrite Policy. exact (fast_here files locate i relocate v dst Word OutOfImage). }
+  refine (LibraryTransmit.transmit_segment_by L w md os a ge c mode (ReturnCut.local L w ge)
+    s u (start os x) (fn x) st [] (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name target args xs zs entry
+    LocalCall Honest Machine Inv State Neg Skip Member Older Plan Ctx Linked Depth Room _ Target Len Here _ _ _).
+  { eapply transfer_mixed; [exact Given|]. intros lw cap Root K ro H. apply Root.
+    exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Loc H))). }
+  { intros; apply Quiet; lia. }
+  { now rewrite Len. }
+  clear State'.
+  intros ls child K ro arrays links _ Reach History Address NZ Sep State' Saved SP Base Range Aligned Map Bytes Live Homes Active Packet Heap' New Slots Scan Lock Child Parents Connected Frames All.
+  refine (LibrarySegment.thunk_segment_by L w md os a ge lib c mode atcall
+    (mkCallSite (b_label b) res name args rest (b_jump b)) sig dst entry exit
+    (SelectCall.continuation false (start os x + List.length (SelectMixedCaller.setup rc (Abi.fast_args args)))%nat) (lowered x) rc d s u ls child xs zs K ro arrays _ _
+    Honest External Named Imports Miss Before (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ (local_run _ _ _ _ _ Loc))) LocalSetup LocalFast Inv Bank
+    Reach History _ Live Homes _ eq_refl Sig NoGetter Setup Fast Out End _ _ _
+    Address Plan Ctx Linked NZ Home eq_refl State' Saved (eq_trans SP Base) _ Aligned Room _ _ eq_refl Active _ Packet Heap' New Scan Lock Child Parents Connected Frames All).
+  - split; [reflexivity|]. split; [reflexivity|]. split; [exact Neg|intros; discriminate].
+  - split; [|contradiction]. intros key Found. exact (False_rect _ (SelectProjection.no_saved _ Empty key Found)).
+  - rewrite Len. split; [exact Moves|]. intros k J. apply Quiet. cbn [site_args] in J. unfold SelectImportPacket.import_pop in J.
+    unfold SelectCall.continuation in Len. lia.
+  - rewrite Len; exact Done.
+  - rewrite Len. intros; apply Next; reflexivity.
+  - change (limit (call_machine c) <= stack child + 8 + SelectImportPacket.import_pop args <= stack (call_machine c)). lia.
+  - unfold backed. now rewrite Map.
+  - eapply transfer_mixed; [exact Given|]. intros lw cap Root. apply Root.
+    exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Loc Active))).
+  - intros J Small. eapply transfer_mixed; [exact Given|]. intros lw cap Root. apply Root.
+    exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ J m ro u Valid Plain Reads Env Ready Path Loc Small))).
+Qed.
+Theorem straight_row : built A -> image_linked files locate units relocate ->
+  DirectPolicy.links files units V L i D c -> SelectRuntime.honest w (rt A) ->
+  SelectRuntime.ready w (program A) c ->
+  forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
+    force_pieces (Regs.module_code_allocated md) = Some os ->
+    A = File md (output_lines os) (rt A) a ge (table A) ->
+    policy_of mode = DirectPolicy.policy files locate units relocate V L i D ->
+    forall x l pc u, fam_outside md x = true -> resumes os md x = [] ->
+    (exists n sig r args dst q, request x = Some (n,sig,r,args) /\ SelectRuntime.fast_object w n = Some (sig,dst) /\
+      overrides files units i (SelectOutsideForm.target n sig) j q) ->
+    site os md x l pc -> cuts os md pc = true -> reaches mode c pc u ->
+    Forall (fun p => local_objects (lf_fn (fst p)) = [] /\ lf_locals (fst p) = []) (lc_callers l) ->
+    let state := tracking effect md ge (fun _ => True) (Lift.recorded w L (inv_by w md os a ge true mode)) in
+    state c l pc u -> run_by mode (OutsideStep:=effect) FileCall.owned (ReturnCut.result L w ge) ge lo
+      (cuts os md) (rep os md state) c false l pc u.
+Proof.
+  intros Good Linker (Rows & _ & _ & Resolve) Honest Fixed os a mode Built Listing Policy x l pc u Passed NoResume
+    (n & sig & r & args & dst & q & Request & Object & Route).
+  refine (row_by Good Linker Resolve Honest Fixed os a mode Built Listing Policy x l pc u Passed NoResume _).
+  exists n,sig,r,args. split; [exact Request|left]. exists j,dst,q. auto.
 Qed.
 End Image.
 
@@ -239,22 +313,28 @@ Proof.
   destruct (local_objects (fn x)); [auto|discriminate].
 Qed.
 
-Definition checks s os := SelectScope.all_on (family_with true false) md s = true /\
-  ((DirectFrame.flat md s = true /\ SelectScope.all_on (selected os) md s = true) \/
+Definition cases s os := (DirectFrame.flat md s = true /\ SelectScope.all_on (selected os) md s = true) \/
    (SelectScope.closed_calls md s = true /\ (forall f, s f = true -> local_objects f = []) /\
-    ImageLocalBindings.checked md (code A) s = true /\ SelectScope.all_on (mixed os) md s = true)) /\
+    ImageLocalBindings.checked md (code A) s = true /\ SelectScope.all_on (mixed os) md s = true).
+Definition checks s os := SelectScope.all_on (family_with true false) md s = true /\ cases s os /\
   forall x, In x (items md) -> s (fn x) = true -> fam_outside md x = true -> resolved x.
 Let E := LinkedIR.E_link L.
 Let result := ReturnCut.result L w ge.
-Theorem start s os p : (forall j, built (files j)) -> image_linked files locate units relocate ->
-  DirectPolicy.links files units V L i D c ->
+(** Local calls can leave a caller waiting for a pointer result. Both
+    kinds of outside calls use the same cursor, including its pending
+    pointer state and its rule for a local [[getter]]. *)
+Theorem start_by s os p : (forall j, built (files j)) -> image_linked files locate units relocate ->
+  PacketRoot.stack_space w c -> PacketRoot.overflow_backed w c -> DirectPolicy.routes files units V L i D c ->
   services_at files locate V i -> LinkedRows.environments L ->
-  force_pieces (Regs.module_code_allocated md) = Some os -> checks s os -> s (call_function c) = true ->
+  force_pieces (Regs.module_code_allocated md) = Some os ->
+  SelectScope.all_on (family_with true false) md s = true -> cases s os ->
+  (forall x, In x (items md) -> s (fn x) = true -> fam_outside md x = true -> path files locate units relocate V L i D c x) ->
+  s (call_function c) = true ->
   SelectRuntime.honest w (rt A) -> returns_outside (addr A) c -> ImagePolicy.selected_sites files locate relocate w i c ->
   SelectRuntime.ready w md c -> label_pc (code A) (call_label c) = Some p ->
   DirectMachine.cursor files locate units relocate V L i D c p (call_machine c).
 Proof.
-  intros All Linker Links Services Envs Built (Family & Cases & Resolve) Admit Honest Outside Sites Ready At.
+  intros All Linker Space Overflow Routes Services Envs Built Family Cases Resolve Admit Honest Outside Sites Ready At.
   pose proof (All i) as Good. fold A in Good. destruct Good as (Valid & [Plain Reads] & (out & Build & Listing & Unique) & Env).
   fold md in Build. rewrite Built in Build. injection Build as <-.
   pose proof (proj1 (DirectPolicy.extends files locate units relocate V L i D) c p At) as Pre.
@@ -333,13 +413,11 @@ Proof.
       injection Pop as <-. destruct Next as [Next|[d Next]].
       + exact (Carry normal _ _ _ (fun _ _ _ h => or_introl h) Trace Actual Next).
       + exact (Carry (pending d) _ _ _ (fun _ _ _ h => or_intror (ex_intro _ d h)) Trace Actual Next).
-    - destruct (Resolve x (proj1 Site) Here Call) as [dst Route].
-      apply (Embed normal _ _ _ (fun _ _ _ h => or_introl h)).
-      pose proof Links as (_ & Space & Overflow & _).
+    - apply (Embed normal _ _ _ (fun _ _ _ h => or_introl h)).
       pose proof (SelectRuntime.initial_call _ _ _ Ready) as [[_ (spec & u0 & _ & _ & _ & _ & _ & Fixed)] _].
       unfold PacketRoot.stack_space,PacketRoot.overflow_backed,PacketRoot.stack_end,PacketRoot.adapter in Space,Overflow. rewrite Fixed in Space,Overflow.
-      refine (straight_row files locate units relocate V L i dst D c Envs Space Overflow
-        (All i) Linker Links Honest Ready os a m Built Eq Policy x l pc u Call _ Route Site Cut Prefix Empty State).
+      refine (row_by files locate units relocate V L i D c Envs Space Overflow
+        (All i) Linker Routes Honest Ready os a m Built Eq Policy x l pc u Call _ (Resolve x (proj1 Site) Here Call) Site Cut Prefix Empty State).
       change (resumes os md x = []). now destruct (resumes os md x).
     - apply (Carry normal _ _ _ (fun _ _ _ h => or_introl h) Trace Actual).
       refine (SelectGetterRun.getter_run_by w md os a ge m Honest Valid Built Unique Env
@@ -352,5 +430,18 @@ Proof.
   split; [exact Restart|]. split; [exact (proj2 (proj2 (proj2 Init)))|].
   apply Restart; [unfold reaches; rewrite Policy; exact Pre|]. rewrite Cut. apply SelectRun.leaf.
   exact (conj (proj1 Init) (or_introl (proj2 Init))).
+Qed.
+Theorem start s os p : (forall j, built (files j)) -> image_linked files locate units relocate ->
+  DirectPolicy.links files units V L i D c ->
+  services_at files locate V i -> LinkedRows.environments L ->
+  force_pieces (Regs.module_code_allocated md) = Some os -> checks s os -> s (call_function c) = true ->
+  SelectRuntime.honest w (rt A) -> returns_outside (addr A) c -> ImagePolicy.selected_sites files locate relocate w i c ->
+  SelectRuntime.ready w md c -> label_pc (code A) (call_label c) = Some p ->
+  DirectMachine.cursor files locate units relocate V L i D c p (call_machine c).
+Proof.
+  intros All Linker (Rows & Space & Overflow & Routes) Services Envs Built (Family & Cases & Resolve).
+  refine (start_by s os p All Linker Space Overflow Routes Services Envs Built Family Cases _).
+  intros x X Here Call. destruct (Resolve x X Here Call) as (j & n & sig & r & args & dst & q & Request & Object & Route).
+  exists n,sig,r,args. split; [exact Request|left]. exists j,dst,q. auto.
 Qed.
 End Image.

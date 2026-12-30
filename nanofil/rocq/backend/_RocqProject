@@ -1934,9 +1934,16 @@ DirectPolicy.v
 DirectFrame.v
 DirectHistory.v
 DirectMachine.v
+DirectManifest.v
+LibraryMixed.v
+LibraryOffer.v
+LibraryReceipt.v
+LibraryRegistered.v
+LibraryCut.v
+LibrarySegment.v
+LibraryTransmit.v
 DirectSelect.v
 DirectCheck.v
-DirectManifest.v
 DirectInventory.v
 DirectEntry.v
 DirectPrefix.v
@@ -1946,3 +1953,7 @@ DirectGrants.v
 DirectBuild.v
 DirectControl.v
 DirectPoll.v
+LibraryChoice.v
+LibrarySafety.v
+LibraryPolarity.v
+LibraryNested.v

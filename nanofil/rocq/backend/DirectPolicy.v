@@ -42,12 +42,20 @@ Definition mode (S : services_at files locate V i) := SelectRouting.ImageRun (ad
   (fun x => locate x = None) extends (ImageOpcode.ordinary files locate relocate i)
   (ImageRoutes.runtime files locate units relocate V i Linked S).
 Hypothesis Good : built A.
-Definition fast_rows W := forall n f block d args sig dst,
+Definition rows_for W n := forall f block d args sig dst,
   outside_name (program A) n -> In (IFunc f) (program A) -> In block (fn_blocks f) ->
   In (Call d (Global n) args) (b_insts block) -> fast_object W n = Some (sig,dst) ->
   exists b, table A n = Some b /\ find_fn (env A) n = None /\ external_target (env A) n = true /\
     is_free_name n = false /\ fn_name (callee b) = n /\ fn_ret (callee b) = Abi.result_ret d /\
     map fst (fn_params (callee b)) = map SelectPacket.arg_class args /\ symbol_name b = impl_symbol sig (name_text n).
+Definition fast_rows W := forall n, rows_for W n.
+
+(** Only a call that crosses into a compiled file needs a destination
+    in the image. A library call stays with the caller's [[thunk]]. *)
+Definition routes (B:footprint) (origin:function_call) := forall site b xs m p u F thread D' name j q,
+  let T := files j in
+  direct_ask (active_world V i B) A origin site b xs m p u F thread D' name -> overrides files units i name j q ->
+  direct_route L A T site b q /\ find_fn (env T) (site_name site) = Some (Semantics.Defined (callee b)).
 
 (** A program can contain calls that it never makes. We check where
     every call would go, but require space for the callee only when
@@ -55,10 +63,7 @@ Definition fast_rows W := forall n f block d args sig dst,
 Definition links (B:footprint) (origin:function_call) := let W := active_world V i B in
   fast_rows W /\
   PacketRoot.stack_space W origin /\ PacketRoot.overflow_backed W origin /\
-  forall site b xs m p u F thread D' name j q,
-    let T := files j in
-    direct_ask W A origin site b xs m p u F thread D' name -> overrides files units i name j q ->
-    (direct_route L A T site b q /\ find_fn (env T) (site_name site) = Some (Semantics.Defined (callee b))).
+  routes B origin.
 Hypothesis Place : placed files locate units relocate.
 Lemma admit (sites : world -> id -> function_call -> Prop) c site b xs m p u F thread D' name j q :
   let inner := invoke b xs m u (k p) in
