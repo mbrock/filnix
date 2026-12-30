@@ -118,5 +118,22 @@ Qed.
 
 Example late_allocation : let md := [IFunc ir_fn{ "export" "late"() -> (RClass L) {
   @"entry": %"n" : L = Add #2, #3; alloca "one" 8 => ret %"n"
-} }] in rejected md /\ existsb fam_local (items md) = false.
+} }] in valid md = Some true /\ existsb fam_local (items md) = true.
 Proof. vm_compute. repeat split. Qed.
+
+Example after_check : SelectLocalPrefix.once ir_fn{ "local" "checked"() -> RVoid {
+  @"entry": alloca "first" 8; %"q" : A = (CheckLocal (TAtom "first") 0 8 Read 8);
+    alloca "second" 8 => ret void
+} } = false.
+Proof. reflexivity. Qed.
+
+Example after_indirect : SelectLocalPrefix.once ir_fn{ "local" "indirect"(P %"p") -> RVoid {
+  @"entry": %"f" : F = CheckFunction %"p"; rawcall void %"f"(); alloca "cell" 8 => ret void
+} } = false.
+Proof. reflexivity. Qed.
+
+Example after_jump : SelectLocalPrefix.once ir_fn{ "local" "later"() -> RVoid {
+  @"entry": => goto "body";
+  @"body": alloca "cell" 8 => ret void
+} } = false.
+Proof. reflexivity. Qed.

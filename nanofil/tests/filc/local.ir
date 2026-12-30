@@ -95,3 +95,22 @@ func(local_callee, local, p, [param(p, tmp(doomed))], [block(start, [], [
     local_alloc(x, 8), call(void, global(free), [arg(p, tmp(doomed))]),
     let(tmp(fresh), p, alloc(8), [const(8)]), store(l, const(29), tmp(fresh))
 ], ret(tmp(fresh))) ]).
+
+% The callee allocates its local after two library calls and a heap store.
+run(nested_late, [37]).
+run(nested_late, [193]).
+func(nested_late, export, w, [param(w, tmp(v))], [
+    block(start, [], [call(result(tmp(r), w), global(late), [arg(w, tmp(v))])], ret(tmp(r)))
+]).
+func(late, local, w, [param(w, tmp(x))], [
+    block(start, [], [
+        let(tmp(p), p, alloc(8), [const(8)]),
+        let(tmp(q), p, alloc(8), [const(8)]),
+        call(void, global(free), [arg(p, tmp(p))]),
+        store(w, tmp(x), tmp(q)),
+        let(tmp(y), w, load(sw), [tmp(q)]),
+        call(void, global(free), [arg(p, tmp(q))]),
+        local_alloc(cell, 8), local_store(w, tmp(y), cell, 0),
+        local_load(tmp(z), w, sw, cell, 0)
+    ], ret(tmp(z)))
+]).

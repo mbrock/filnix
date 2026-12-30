@@ -1,8 +1,9 @@
 (** If a loop allocates a local twice, the second allocation can
     exhaust the space the caller reserved. We check that no jump
     returns to the first [[block]] and that the function allocates
-    all its locals there before doing anything except allocating
-    heap objects. *)
+    all its locals there before it checks any local address. The
+    call family must also show that each direct call before the last
+    allocation leaves room for the remaining locals. *)
 From Stdlib Require Import List ZArith Bool Lia.
 From Nanofil Require Import Term Syntax Validate Dominance.
 Import ListNotations.
@@ -11,7 +12,10 @@ Fixpoint prefix (ins : list inst) (left : nat) :=
   match left, ins with
   | O, _ => true
   | S k, LocalAlloc _ _ :: rest => prefix rest k
-  | S _, Let _ P (Alloc _) [_] :: rest => prefix rest left
+  | S _, Let _ _ (CheckLocal _ _ _ _ _) _ :: _ => false
+  | S _, Call _ (Global _) _ :: rest => prefix rest left
+  | S _, Call _ _ _ :: _ | S _, RawCall _ _ _ :: _ => false
+  | S _, _ :: rest => prefix rest left
   | _, _ => false end.
 
 Definition once f := match fn_blocks f with
@@ -27,10 +31,9 @@ Definition declarations ins := flat_map (fun i => match i with
 Lemma enough ins left : prefix ins left = true -> (left <= length (declarations ins))%nat.
 Proof.
   revert left. induction ins as [|i ins IH]; intros [|k] H; try discriminate; try lia.
-  destruct i; try discriminate.
-  - match goal with |- context [Let _ ?cls ?op ?args] =>
-      destruct cls; try discriminate; destruct op; try discriminate; destruct args as [|a [|b rest]]; try discriminate end.
-    exact (IH _ H).
+  destruct i; try discriminate; try exact (IH _ H).
+  - destruct o; try discriminate; exact (IH _ H).
+  - destruct callee; try discriminate; exact (IH _ H).
   - simpl. now apply le_n_S,IH.
 Qed.
 
@@ -46,7 +49,7 @@ Proof.
     apply forallb_forall with (x:=t) in Edges; [|exact Edge]. now apply negb_true_iff,name_eqb_false in Edges.
 Qed.
 
-(** At the first operation other than an allocation the prefix must
+(** At the first check of a local address the prefix must
     already have accounted for every declaration. This also holds
     for a suffix in any of the other blocks. *)
 Lemma past_prefix f b before i rest : once f = true -> In b (fn_blocks f) ->
@@ -61,10 +64,9 @@ Proof.
     assert (Bound : forall xs k, prefix (xs ++ i::rest) k = true -> (k <= length (declarations xs))%nat).
     { induction xs as [|a xs IH]; intros [|k] H; try lia.
       - cbn [app] in H. rewrite (Stop k) in H. discriminate.
-      - destruct a; try discriminate.
-        + match goal with |- context [Let _ ?cls ?op ?args] =>
-            destruct cls; try discriminate; destruct op; try discriminate; destruct args as [|a [|a' args]]; try discriminate end.
-          exact (IH _ H).
+      - destruct a; try discriminate; try exact (IH _ H).
+        + destruct o; try discriminate; exact (IH _ H).
+        + destruct callee; try discriminate; exact (IH _ H).
         + simpl. now apply le_n_S,IH. }
     specialize (Bound _ _ Check). unfold declarations in Bound. rewrite flat_map_app,length_app in Bound.
     apply length_zero_iff_nil. unfold declarations. lia.
