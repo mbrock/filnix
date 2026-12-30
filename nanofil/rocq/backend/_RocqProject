@@ -1977,3 +1977,14 @@ StackPair.v
 LibraryPolarity.v
 LibraryNested.v
 LibraryVariadic.v
+BufferEntry.v
+BufferBody.v
+BufferCells.v
+BufferSize.v
+Receipt.v
+BufferReturn.v
+BufferCross.v
+Pointwise.v
+ThroughPacket.v
+NarrowReturn.v
+VoidReturn.v
