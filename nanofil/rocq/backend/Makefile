@@ -332,6 +332,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   FileCuts ImageCore ImageAdmission ImageGetter BodyCheck OrdinaryCheck OrdinaryBound UniqueCheck StructureCheck \
   ImageAccess ImageDriver ImagePolicy ImageOpcode ImageRoutes ImageArms ImageSelection \
   ImageHistory ImagePoint ImagePush ImageEnter ImageSafety \
+  ImageLibrary ImageLibraryLines ImageLibraryRow \
   SelectFree SelectFreeHeap SelectFreeStep SelectFreePacket SelectFreeResume SelectFreeExit SelectFreeCall SelectFreeExample \
   SelectBodyShim SelectBodyEntry SelectBodyExample SelectBodyClosed SelectBodyLink SelectVariadicObject SelectVariadicStep \
   SelectPromotion SelectVariadicDepth SelectNamedGetter SelectThunkCell SelectThunkPacket SelectVariadicSave SelectNamedSend SelectVariadicRoute \

@@ -1670,6 +1670,9 @@ ImagePoint.v
 ImagePush.v
 ImageEnter.v
 ImageSafety.v
+ImageLibrary.v
+ImageLibraryLines.v
+ImageLibraryRow.v
 SelectFree.v
 SelectFreeHeap.v
 SelectFreeStep.v
