@@ -8,7 +8,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64File Amd64Checks Amd64AuditRegisters
   Amd64AuditTransfer Amd64NativeHeap Located Gimso SelectTerms SelectRep SelectRuntime
   SelectRetained SelectHelper SelectCold SelectGetter SelectGetterRoots SelectCrossEdge FunctionImage ImageViews.
-From Backend Require ImagePolicy FileCuts SelectRun LinkedIR.
+From Backend Require ImagePolicy FileCuts SelectRun LinkedIR ImageOrigin ImagePoint.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -115,8 +115,11 @@ Proof.
     assert (Case : miss u g \/ (word_at u (address g) <> 0 /\ word_at u (address g+8) <> 0)).
     { unfold miss. destruct (Z.eq_dec (word_at u (address g)) 0), (Z.eq_dec (word_at u (address g+8)) 0); tauto. }
     destruct Case as [Miss|[Left Right]].
-    + eexists. split; [apply Ask; eapply getter_cold_request; [reflexivity|exact Ready|exact Bind|exact Row|exact (Cold Miss)|exact Miss|exact Room|exact State|exact Roots]|].
+    + pose proof (ImagePoint.fixed_not_adapter _ _ _ Ready) as Fixed.
+      eexists. split; [apply Ask; eapply getter_cold_request; [reflexivity| |exact Bind|exact Row|exact (Cold Miss)|exact Miss|exact Room|exact State|exact Roots]|].
+      { unfold ImageOrigin.source. rewrite Fixed. exact Ready. }
       intros t (Keep & _ & Word & Lock & Pub & X & Y & K' & ro' & arr & Grow & After & _).
+      unfold ImageOrigin.lender in Keep. rewrite Fixed in Keep.
       exists (payload_base g),(object_cap (global_id (payload_base g)) flag),K',ro',arr.
       split; [exact Lookup|]. split; [exact Keep|]. split; [now right|]. split; [exact Lock|].
       split; [exact X|]. split; [exact Y|]. split; [exact Grow|]. split; [exact After|].

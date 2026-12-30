@@ -15,6 +15,7 @@ Local Open Scope string_scope.
 From Stdlib Require Fin.
 From Backend Require Import SelectCold SelectCrossEdge ImageViews FunctionImage FileCuts ImageCold.
 From Backend Require Import ColdPath ColdViews ColdSteps.
+From Backend Require ImageOrigin ColdOrigin.
 Section Cold.
 Context {count : nat}.
 Local Abbreviation id := (Fin.t count).
@@ -43,10 +44,10 @@ Local Ltac row k := let E := fresh in let P := match goal with P : placed_at _ _
   pose proof (P k _ eq_refl) as E; rewrite ?Nat.add_succ_r, ?Nat.add_0_r in E; exact E.
 
 Lemma initialize d pc v l K ro arrays n g flag :
-  ready w (program A) c -> honest W (rt B) -> compiles_to_amd64 (program B) (code B) ->
+  ImageOrigin.source w (program A) c -> honest W (rt B) -> compiles_to_amd64 (program B) (code B) ->
   provider_sites files locate relocate W i c j q p u ->
   placed_at (code B) pc (skipn 5 (slow_lines d)) -> at_pc pc v ->
-  limit s - 32 <= stack v <= stack s -> stack v mod 16 = 0 -> reg64_at v RBX = tls s ->
+  8 <= stack v -> limit s - 32 <= stack v <= stack s -> stack v mod 16 = 0 -> reg64_at v RBX = tls s ->
   reg64_at v RSI = reg64_at u RSI -> data_cache w n = Some (g,flag) -> data_cache W n = Some (g,flag) ->
   begin_pair v = g -> miss v g -> retained_on w (program A) c l v K ro arrays -> entry_roots w c l K v ->
   top v <> 0 ->
@@ -56,13 +57,13 @@ Lemma initialize d pc v l K ro arrays n g flag :
     K' (global_id (payload_base g)) -> ro' (global_id (payload_base g)) = flag ->
     run (pc+6)%nat y) -> run pc v.
 Proof.
-  intros Ready H Comp Sites Here Reach Range Align BX RSI Entry Provider Pair Cold Ret
+  intros Ready H Comp Sites Here Reach Low Range Align BX RSI Entry Provider Pair Cold Ret
     (Thread & Free & Frame & High & Bounds & Prefix & Support & Roots) NZ Next.
   fold s in Thread, Free.
-  eapply (invoke_helper files locate relocate V D i c j p u receive q pc v begin_name _ Ready H Comp Sites Reach);
+  eapply (invoke_helper files locate relocate V D i c j p u receive q pc v begin_name _ Low H Comp Sites Reach);
     [row 0%nat|now left|exact Range|exact Align|exact Thread|auto|exact (history_at _ _ _ _ _ _ _ _ Ret)|exact (locks_at _ _ _ _ _ _ _ _ Ret)|].
-  intros t Valid Loan Call Storage R1.
-  destruct (ColdViews.begin_return files V D i c j Ready H _ _ _ _ _ _ Prefix Valid Loan Call Ret Roots NZ) as (Conv & Saved & State).
+  intros t Valid Loan Physical Call Storage R1.
+  destruct (ColdViews.begin_return files V D i c j Ready H _ _ _ _ _ _ Prefix Valid Loan Physical Call Ret Roots NZ) as (Conv & Saved & State).
   rewrite <- Thread in Free. destruct (first_owner _ _ _ _ _ _ _ _ H Valid Storage Call Provider Pair Cold Free) as [Own Held].
   rewrite Thread in Held.
   assert (Keep : intact w c v t).
@@ -85,11 +86,11 @@ Proof.
     rewrite (intact_regs _ _ _ _ Keep RBX) by (simpl; intuition discriminate). exact BX. }
   assert (Head : top x = top v) by (unfold top at 1; rewrite T; exact (intact_top _ _ _ _ U)).
   assert (After : retained_on w (program A) c l x K ro arrays).
-  { eapply retained_change; [exact Ready|exact State|reflexivity|]. intros a _. split; reflexivity. }
+  { eapply retained_change_by; [exact (ColdOrigin.source_preservation _ _ _ Ready)|exact State|reflexivity|]. intros a _. split; reflexivity. }
   assert (SP := intact_sp _ _ _ _ U).
-  eapply (invoke_helper files locate relocate V D i c j p u receive q _ x end_name _ Ready H Comp Sites R4);
+  eapply (invoke_helper files locate relocate V D i c j p u receive q _ x end_name _ ltac:(now rewrite SP) H Comp Sites R4);
     [row 4%nat|right; now left|now rewrite SP|now rewrite SP|exact T|discriminate|exact (history_at _ _ _ _ _ _ _ _ After)|exact (locks_at _ _ _ _ _ _ _ _ After)|].
-  intros y Valid' Loan' Call' Storage' R5.
+  intros y Valid' Loan' Physical' Call' Storage' R5.
   assert (Carry : helper_prefix c x).
   { eapply copy_prefix; [exact Prefix|exact Thread|lia|exact (intact_top _ _ _ _ U)|].
     intros a o Link. exact (proj1 (intact_links _ _ _ _ U _ Bounds _ _ Link)). }
@@ -98,7 +99,7 @@ Proof.
     unfold reg64_at. rewrite (intact_regs _ _ _ _ U RBP) by (simpl; intuition discriminate). unfold reg64_at in High. intuition lia. }
   assert (Act : SelectRuntime.active (lock_state w (bytes x) (reg64_at x RDI)) = [g]).
   { rewrite T. exact (f_equal SelectRuntime.active Held). }
-  destruct (ColdViews.end_return files V D i c j Ready H _ _ _ _ _ _ _ _ _ Carry Valid' Loan' Call' After Entry Provider Act Slot)
+  destruct (ColdViews.end_return files V D i c j Ready H _ _ _ _ _ _ _ _ _ Carry Valid' Loan' Physical' Call' After Entry Provider Act Slot)
     as (Conv' & Origin & Release & Hit & K' & ro' & arr & More & Final & Kept & Flag).
   rewrite T in Release. rewrite Head in Origin. change (word_at y (top v+8) = word_at t (top v+8)) in Origin. rewrite Saved in Origin.
   assert (Label : nth_error (code B) (S (S (S (S (S pc))))) = Some (label (local_done d))) by (row 5%nat).

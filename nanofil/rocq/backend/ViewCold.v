@@ -4,8 +4,8 @@
     both helpers meet the runtime contract. [LockLinks.linked] checks
     both files for every admitted caller and registration, and
     [LockReady.admitted] admits this caller with an empty cache.
-    A caller that receives its arguments in a packet has no proof
-    for a cache miss under this contract. *)
+    We replay the same getter instructions for a fixed caller and
+    for a caller that receives its arguments in a packet. *)
 From Stdlib Require Import List String ZArith Bool Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
@@ -54,24 +54,33 @@ Lemma crosses u : nth_error (listing src) 22 = Some (Ins "call" None [OPlt (LSym
   foreign files locate reloc src (Ins "call" None [OPlt (LSym getter)]) u = Some (dst,153%nat).
 Proof. vm_compute. easy. Qed.
 Definition quiet : havoc := fun _ => false.
-Fixpoint run (fuel : nat) log i p u := match fuel with
+Section Replay.
+Variable image : Fin.t 2 -> file.
+Variable find_line : Z -> option (Fin.t 2 * nat).
+Variable resolve : Fin.t 2 -> string -> option Z.
+Variable request : function_call.
+Fixpoint replay (fuel : nat) log i p u := match fuel with
   | O => Some (log,i,p,u)
-  | S n => match nth_error (listing i) p with
-    | Some (Label (LSym _)) => run n log i (S p) u
-    | Some (Ins op suf args) => match step files locate reloc i p quiet (Ins op suf args) u with
-      | Some (next j q change,v) => run n (match change with Some e => e::log | None => log end) j q v
+  | S n => match nth_error (code (image i)) p with
+    | Some (Label (LSym _)) => replay n log i (S p) u
+    | Some (Ins op suf args) => match step image find_line resolve i p quiet (Ins op suf args) u with
+      | Some (next j q change,v) => replay n (match change with Some e => e::log | None => log end) j q v
       | _ => None end
     | _ => None end end.
-Definition reached := reaches files locate reloc src origin.
-Lemma follows n log i p u out j q v : reached log i p u -> run n log i p u = Some (out,j,q,v) -> reached out j q v.
+Local Abbreviation started := (reaches image find_line resolve src request).
+Lemma replay_steps n log i p u out j q v : started log i p u -> replay n log i p u = Some (out,j,q,v) -> started out j q v.
 Proof.
-  revert log i p u. induction n as [|n IH]; intros log i p u Run; cbn [run].
+  revert log i p u. induction n as [|n IH]; intros log i p u Run; cbn [replay].
   - intros [= <- <- <- <-]. exact Run.
   - destruct (nth_error _ _) as [[name|fixed|op suf args|dir]|] eqn:At; try discriminate.
     + destruct name; try discriminate. eapply IH. eapply skip; [exact Run|exact At].
     + destruct (step _ _ _ _ _ _ _ _) as [[[k r change|why] t]|] eqn:Step; try discriminate.
       eapply IH. eapply FunctionImage.execute; [exact Run|exact At|exact Step].
 Qed.
+End Replay.
+Abbreviation run := (replay files locate reloc).
+Definition reached := reaches files locate reloc src origin.
+Definition follows := replay_steps files locate reloc origin.
 
 Definition before := match run 17 [] src 5 cold with Some (_,_,_,u) => u | _ => cold end.
 Definition after := match run 19 [] src 22 before with Some (_,_,_,u) => u | _ => cold end.

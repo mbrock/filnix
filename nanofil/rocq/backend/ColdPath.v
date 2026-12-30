@@ -14,7 +14,7 @@ Import ListNotations.
 Local Open Scope string_scope.
 From Stdlib Require Fin.
 From Backend Require Import SelectCold SelectCrossEdge ImageViews FunctionImage FileCuts ImageCold.
-From Backend Require ImagePoint ImageOpcode.
+From Backend Require ImagePoint ImageOpcode PacketRoot.
 Section Cold.
 Context {count : nat}.
 Local Abbreviation id := (Fin.t count).
@@ -43,7 +43,7 @@ Inductive path : nat -> machine -> Prop :=
 | line_path r v op suf args effect : let x := Ins op suf args in
     nth_error (code B) r = Some x -> file_decode (code B) x = Some effect ->
     (forall ir access, file_attempted (addr B) effect v (access_address access) (access_size access) (access_rights access) ->
-      owns FileCall.owned (rt B) (code B) c ir v access) ->
+      owns PacketRoot.image_owned (rt B) (code B) c ir v access) ->
     (forall name, x = ins0 "call" [plt name] -> local_call (code B) x = None /\
       foreign files locate relocate j x v = None /\ helper V D c j (reg64_at u RSI) name v) ->
     (forall h, exists a t, step files locate relocate j r h x v = Some (a,t) /\
@@ -52,9 +52,9 @@ Inductive path : nat -> machine -> Prop :=
        exists name why, x = ins0 "call" [plt name] /\ a = done (RuntimeStop name why) /\ stopped files V D j name v why)) ->
     path r v.
 
-Lemma covers : ready w (program A) c -> visits files locate relocate V D i c j p u receive path.
+Lemma covers : visits files locate relocate V D i c j p u receive path.
 Proof.
-  intros Ready r v P. cbv zeta. unfold progress. fold B.
+  intros r v P. cbv zeta. unfold progress. fold B.
   destruct P as [r v name At Tail|r v op suf args effect x At Decode Own Help Go].
   2: subst x.
   - split; [intros a b d E; rewrite At in E; discriminate|]. split; [intros a b d E; rewrite At in E; discriminate|].
@@ -65,8 +65,7 @@ Proof.
     + intros a b d E h. rewrite At in E. injection E as <- <- <-. destruct (Go h) as (k & t & G & _). now exists k,t.
     + split; [left; now exists op,suf,args|]. split.
       * intros ir access (a & b & d & e & E & Dec & Touch). rewrite At in E. injection E as <- <- <-.
-        rewrite Decode in Dec. injection Dec as <-. unfold owns.
-        rewrite (ImagePoint.fixed_owned _ _ _ _ _ _ (ImagePoint.fixed_not_adapter _ _ _ Ready)). now apply Own.
+        rewrite Decode in Dec. injection Dec as <-. now apply Own.
       * split.
         -- intros n E. rewrite At in E. injection E as -> -> ->. now apply Help.
         -- intros a b d h act t E G. rewrite At in E. injection E as <- <- <-.
@@ -77,7 +76,7 @@ Lemma forward r v op suf args effect : let x := Ins op suf args in
   here r v -> nth_error (code B) r = Some x -> file_decode (code B) x = Some effect -> op <> "call" ->
   foreign files locate relocate j x v = None ->
   (forall ir access, file_attempted (addr B) effect v (access_address access) (access_size access) (access_rights access) ->
-    owns FileCall.owned (rt B) (code B) c ir v access) ->
+    owns PacketRoot.image_owned (rt B) (code B) c ir v access) ->
   (forall h, exists k t, file_step (addr B) h r x v = Some (Go k,t) /\ (here k t -> path k t)) -> path r v.
 Proof.
   intros x (log & Depth & Reach) At Decode Other Local Own Go.

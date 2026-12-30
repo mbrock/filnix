@@ -19,20 +19,31 @@ Proof.
   intros [M E] a A. split; [apply read_at_agree|unfold accessible; now rewrite M].
   intros i I. apply E. lia.
 Qed.
-Lemma unchanged_heap i D v t name : high_frame D -> preserves v t -> unchanged (W i D) name v t.
+Lemma fixed_header v t : function_header v 40976 ->
+  (forall a, 40960 <= a <= 40968 -> same_word v t a) -> function_header t 40976.
 Proof.
-  intros Dhi [M E] K m ro arr Hist Heap. pose proof (shape _ _ _ _ _ Hist Heap) as S.
+  intros (B & A & M & L & N & U) S.
+  destruct (S (40976-16) ltac:(lia)) as [E F], (S (40976-8) ltac:(lia)) as [G H].
+  unfold word_at in *. unfold function_header. now rewrite E,F,G,H.
+Qed.
+Lemma unchanged_heap packet i D v t name : high_frame D -> preserves v t -> unchanged (configured packet i D) name v t.
+Proof.
+  intros Dhi Keep K m ro arr Rep Heap. pose proof (underlying packet v m Rep) as Hist.
+  pose proof (shape _ _ _ _ _ Hist Heap) as S. destruct Keep as [M E].
   assert (Next : history t m) by (apply (move _ _ _ Hist); intros; [now rewrite M|apply E; lia]).
-  split; [exact Next|]. split; [now apply single|].
+  split.
+  { destruct packet; [|exact Next]. split; [exact Next|].
+    apply (fixed_header _ _ (proj2 Rep)). intros a A. apply word; [now split|lia]. }
+  split; [now apply single|].
   split; [intros; exact (rules _ _ _ _ _ _ _ Next S)|].
-  split; [intros c H _; exact (apart _ _ _ _ _ _ _ _ H Next S)|].
+  split; [intros c H _; exact (apart_by packet i D _ _ _ _ _ _ H Next S)|].
   split; [intros; exact (away D _ _ _ _ _ Dhi Next S)|].
   intros c H _. exact (local_heap _ _ _ _ _ _ H Next S).
 Qed.
-Lemma publication i D c v : high_frame D -> high (call_machine c) -> cache_effect (W i D) c end_name v (finish v).
+Lemma publication packet i D c v : high_frame D -> high (call_machine c) -> cache_effect (configured packet i D) c end_name v (finish v).
 Proof.
-  intros Dhi H. unfold cache_effect. change (may_publish (W i D) end_name) with true.
-  intros K m ro arr Hist Next Cache Private _ _.
+  intros Dhi H. unfold cache_effect. change (may_publish (configured packet i D) end_name) with true.
+  intros K m ro arr Hist Rep Cache Private _ _. pose proof (underlying packet _ m Rep) as Next.
   assert (Heap : heap_on K m ro arr (finish v)) by (apply Private; [reflexivity|intros; now split]).
   pose proof (shape _ _ _ _ _ Next Heap) as S.
   set (flags := fun b => if oid_eqb b (global_id 64) then false else ro b).
@@ -54,7 +65,7 @@ Proof.
   split; [intros b r Found; rewrite R in Found; destruct (only_object _ _ Found) as [_ ->]; discriminate|].
   split; [exact (rules _ _ _ _ _ _ _ Next New)|].
   split; [exact (local_heap _ _ _ _ _ _ H Next New)|].
-  split; [exact (apart _ _ _ _ _ _ _ _ H Next New)|].
+  split; [exact (apart_by packet i D _ _ _ _ _ _ H Next New)|].
   split; [intros; exact (away D _ _ _ _ _ Dhi Next New)|].
   intros b r _ Found. rewrite R in Found. destruct (only_object _ _ Found) as [_ ->]. discriminate.
 Qed.

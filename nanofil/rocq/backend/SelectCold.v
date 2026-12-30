@@ -702,9 +702,9 @@ Qed.
 
 (** The getter saves a register below its return address. The same
     argument recovers each of these two words when the getter pops it. *)
-Lemma restore_word w md c u v y z x :
+Lemma restore_word_by w md c u v y z x :
   let s := call_machine c in
-  SelectRuntime.ready w md c -> intact w c v y -> stack v = stack u-8 -> top v = top u -> mapped v = mapped u ->
+  preservation w md c -> intact w c v y -> stack v = stack u-8 -> top v = top u -> mapped v = mapped u ->
   bytes v = write_at S64 (bytes u) (stack u-8) x -> 0 <= x < size_modulus S64 ->
   bytes z = bytes y -> mapped z = mapped y -> (word_at y (stack y) = x -> kept_regs u z caller_saved) ->
   limit s - 32 <= stack v -> stack u <= stack s -> stack u <= top u -> separate c u ->
@@ -713,7 +713,7 @@ Lemma restore_word w md c u v y z x :
 Proof.
   intros s Ready Keep SP Head M B Size Bytes Maps Regs Low High Frame Sep Map.
   assert (Meta : metadata_kept w u v).
-  { eapply private_metadata; [exact Ready|]. intros q Away. split; [|now rewrite M].
+  { eapply private_metadata_by; [exact Ready|]. intros q Away. split; [|now rewrite M].
     rewrite B. apply write_bytes_outside. fold s in Away. unfold stack_slack in *. cbn. lia. }
   assert (Words : forall q, stack u <= q -> word_at v q = word_at u q).
   { intros q Q. apply read_at_agree. intros i I. rewrite B. apply write_bytes_outside. right. cbn. lia. }
@@ -778,12 +778,22 @@ Proof.
       destruct (Old q Q) as [E F]. unfold same_word,word_at,accessible in *. rewrite Bytes,Maps. split; congruence.
 Qed.
 
+Corollary restore_word w md c u v y z x :
+  let s := call_machine c in
+  SelectRuntime.ready w md c -> intact w c v y -> stack v = stack u-8 -> top v = top u -> mapped v = mapped u ->
+  bytes v = write_at S64 (bytes u) (stack u-8) x -> 0 <= x < size_modulus S64 ->
+  bytes z = bytes y -> mapped z = mapped y -> (word_at y (stack y) = x -> kept_regs u z caller_saved) ->
+  limit s - 32 <= stack v -> stack u <= stack s -> stack u <= top u -> separate c u ->
+  accessible S64 (stack u-8) u = true ->
+  word_at y (stack y) = x /\ accessible S64 (stack y) y = true /\ intact w c u z.
+Proof. intros s R. exact (restore_word_by w md c u v y z x (fixed_preservation _ _ _ R)). Qed.
+
 (** A stack push changes no links or slots above the old stack
     pointer. Even the counts that describe those slots lie outside
     the scratch space, by the origin table at entry. *)
-Lemma push_roots w md c u v K m :
+Lemma push_roots_by w md c u v K m :
   let s := call_machine c in let links := fun t p o => linked_frame t (passed u) p o in
-  SelectRuntime.ready w md c -> limit s - 32 <= stack v -> stack u <= stack s ->
+  preservation w md c -> limit s - 32 <= stack v -> stack u <= stack s ->
   top v = top u -> mapped v = mapped u ->
   (forall x, x < stack v \/ stack u <= x -> bytes v x = bytes u x) ->
   (forall p o, links u p o -> stack u <= p /\ word_at u p <> top u) ->
@@ -808,7 +818,7 @@ Proof.
   - intros p o Link. apply Chain in Link. destruct (Bounds _ _ Link) as [P Q]. now rewrite Head, Word by assumption.
   - assert (Meta : metadata_kept w u v).
     { intros x M. split; [apply Bytes|now rewrite Map].
-      pose proof (proj2 (proj2 (proj2 (initial_origins _ _ _ Ready)) _ M)) as Apart.
+      pose proof (proj2 (proj2 (proj2 (entry_origins _ _ _ Ready)) _ M)) as Apart.
       unfold reserved,stack_slack in Apart. fold s in Apart. lia. }
     assert (KeepArray : forall p o, links u p o -> top u <= p -> forall i, cell w u (tls s) (top u+16) p o i ->
       forall q, aux_locations u (p+16+8*i) q -> same_word u v q).
@@ -833,11 +843,22 @@ Proof.
     + eapply registered; [exact Entry|].
       assert (Stable : forall p, p = address g \/ p = address g+8 -> word_at v p = word_at u p).
       { intros p At. apply read_at_agree. intros i R. change (0 <= i < 8) in R. apply Bytes.
-        pose proof (proj2 (proj2 (initial_data _ _ _ Ready) _ _ _ Entry (p+i) ltac:(lia))) as Apart.
+        pose proof (entry_cache _ _ _ Ready _ _ _ Entry (p+i) ltac:(lia)) as Apart.
         unfold reserved,stack_slack in Apart. fold s in Apart. lia. }
       unfold published, cache_pair, accessible in *. rewrite Map, !Stable by auto. exact Hit.
     + eapply through_shadow; eassumption.
 Qed.
+
+Corollary push_roots w md c u v K m :
+  let s := call_machine c in let links := fun t p o => linked_frame t (passed u) p o in
+  SelectRuntime.ready w md c -> limit s - 32 <= stack v -> stack u <= stack s ->
+  top v = top u -> mapped v = mapped u ->
+  (forall x, x < stack v \/ stack u <= x -> bytes v x = bytes u x) ->
+  (forall p o, links u p o -> stack u <= p /\ word_at u p <> top u) ->
+  stack u <= top u -> supported w u (tls s) (passed u) -> rooted w K u (passed u) m ->
+  (forall p o, links v p o -> stack u <= p /\ word_at v p <> top v) /\
+    supported w v (tls s) (passed u) /\ rooted w K v (passed u) m.
+Proof. intros s links R. exact (push_roots_by w md c u v K m (fixed_preservation _ _ _ R)). Qed.
 
 (** The getter has no frame of its own. Its caller supplies the
     linked roots and the origin that describes the current slots. *)
@@ -848,9 +869,9 @@ Definition entry_roots w c l K u :=
   (forall p o, linked_frame u (passed u) p o -> stack u <= p /\ word_at u p <> top u) /\
   helper_prefix c u /\ supported w u (tls s) (passed u) /\ rooted w K u (passed u) (lc_mem l).
 
-Lemma push_facts w md c l K u v :
+Lemma push_facts_by w md c l K u v :
   let s := call_machine c in
-  SelectRuntime.ready w md c -> represents_memory w u (lc_mem l) -> entry_roots w c l K u ->
+  preservation w md c -> represents_memory w u (lc_mem l) -> entry_roots w c l K u ->
   limit s-32 <= stack v -> stack v = stack u-8 -> stack u <= stack s -> separate c u ->
   reg64_at v RDI = reg64_at u RDI -> reg64_at v RSI = reg64_at u RSI -> reg64_at v RBP = reg64_at u RBP ->
   mapped v = mapped u -> (forall x, x < stack v \/ stack u <= x -> bytes v x = bytes u x) ->
@@ -864,14 +885,23 @@ Proof.
   assert (Arg : passed v = passed u).
   { unfold passed. rewrite I, Head. destruct (_ =? 0); [|reflexivity]. apply read_at_agree. intros i R. apply Bytes. right. lia. }
   assert (Private : private_change s u v) by (intros x Outside; unfold stack_slack in Outside; split; [apply Bytes; lia|now rewrite Map]).
-  destruct (push_roots _ _ _ _ _ _ _ Ready Low Limit Head Map Bytes Bounds Frame Support Roots) as [Chain Traced].
+  destruct (push_roots_by _ _ _ _ _ _ _ Ready Low Limit Head Map Bytes Bounds Frame Support Roots) as [Chain Traced].
   split; [exact Head|]. split; [exact Arg|]. split; [|exact Private]. unfold entry_roots. fold s. rewrite D, Arg, P.
-  split; [exact Thread|]. split; [exact (eq_trans (proj2 (private_stable _ _ _ Ready _ _ _ Hist Private)) Free)|].
+  split; [exact Thread|]. split; [exact (eq_trans (proj2 (entry_stable _ _ _ Ready _ _ _ Hist Private)) Free)|].
   split; [lia|]. split; [lia|]. split; [intros p o Link; specialize (Chain p o Link); lia|].
   split; [|exact Traced]. eapply copy_prefix; [exact Prefix|exact Thread|lia| |].
   - rewrite <- Head. unfold top_link. fold s. rewrite <- Thread,<- D. reflexivity.
   - intros p o Link. apply read_at_agree. intros i R. apply Bytes. right. specialize (Bounds _ _ Link). lia.
 Qed.
+
+Corollary push_facts w md c l K u v :
+  let s := call_machine c in
+  SelectRuntime.ready w md c -> represents_memory w u (lc_mem l) -> entry_roots w c l K u ->
+  limit s-32 <= stack v -> stack v = stack u-8 -> stack u <= stack s -> separate c u ->
+  reg64_at v RDI = reg64_at u RDI -> reg64_at v RSI = reg64_at u RSI -> reg64_at v RBP = reg64_at u RBP ->
+  mapped v = mapped u -> (forall x, x < stack v \/ stack u <= x -> bytes v x = bytes u x) ->
+  top v = top u /\ passed v = passed u /\ entry_roots w c l K v /\ private_change s u v.
+Proof. intros s R. exact (push_facts_by w md c l K u v (fixed_preservation _ _ _ R)). Qed.
 
 Theorem cold_getter_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) (mode : routing a) ge lo cut rep c l w md K ro arrays n g flag align items pc u :
   let d := LocalData (name_text n) flag align items in let s := call_machine c in

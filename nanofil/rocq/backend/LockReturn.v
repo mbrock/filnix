@@ -7,32 +7,36 @@ From Backend Require Import Asm Amd64Machine Amd64Step Amd64Flow Amd64File Selec
   LockHeap LockReady LockRoots LockRequest.
 From Backend Require ImageCold ColdVisit.
 Import ListNotations PublishedData.
+Section Return.
+Variable image : Stdlib.Vectors.Fin.t 2 -> file.
+Variable find_line : Z -> option (Stdlib.Vectors.Fin.t 2 * nat).
+Variable resolve : Stdlib.Vectors.Fin.t 2 -> string -> option Z.
 Fixpoint returning (fuel : nat) p v := match fuel with
   | O => false
-  | S n => match nth_error (listing dst) p with
+  | S n => match nth_error (code (image dst)) p with
     | Some (Label (LSym _)) => returning n (S p) v
-    | Some (Ins op suf args as l) => match step files locate reloc dst p quiet l v with
+    | Some (Ins op suf args as l) => match step image find_line resolve dst p quiet l v with
       | Some (next _ q None,t) => returning n q t
       | Some (next _ _ (Some _),_) => Nat.eqb n 0
       | _ => false end
     | _ => false end end.
-Lemma follow state : ImageCold.visits files locate reloc views2 empty_frame src origin dst 22 before receive state ->
+Lemma follow V D c line u result state : ImageCold.visits image find_line resolve V D src c dst line u result state ->
   forall n p v log, state p v -> returning n p v = true ->
-  match run n log dst p v with Some (_,_,_,t) => receive t | _ => False end.
+  match replay image find_line resolve n log dst p v with Some (_,_,_,t) => result t | _ => False end.
 Proof.
   intro Visit. induction n as [|n IH]; intros p v log State; [discriminate|].
   destruct (Visit _ _ State) as (_ & _ & Line & _ & _ & Next).
-  cbn [run returning]. destruct Line as [(op & suf & args & At)|(name & At & Later)];
-    cbn [files SelectCrossEdge.code] in At; rewrite At.
+  cbn [replay returning]. destruct Line as [(op & suf & args & At)|(name & At & Later)]; rewrite At.
   - destruct (step _ _ _ _ _ _ _ _) as [[a t]|] eqn:Step; [|discriminate].
     destruct (Next op suf args quiet a t At Step) as [(k & -> & More)|[(-> & Result)|(s & why & _ & -> & _)]]; [now apply IH| |discriminate].
     destruct n; [exact (fun _ => Result)|discriminate].
   - now apply IH.
 Qed.
+End Return.
 Lemma push n : run (S n) [] src 22 before = run n [into src 22 before dst 153] dst 153
     (push_address before (ViewFiles.addr src 23)).
 Proof.
-  cbn [run]. rewrite (proj1 (crosses before)).
+  cbn [replay files SelectCrossEdge.code]. rewrite (proj1 (crosses before)).
   assert (Call : step files locate reloc src 22 quiet (Ins "call"%string None [OPlt (LSym getter)]) before =
     Some (next dst 153 (Some (into src 22 before dst 153)),push_address before (ViewFiles.addr src 23))) by reflexivity.
   now rewrite Call.
@@ -43,7 +47,7 @@ Proof.
   destruct (ColdVisit.visit files locate reloc views2 empty_frame src origin dst 22 before 153 key
     point none (fun _ => false) (arrays_of cold) pair false receive offer) as (state & Visit & Start).
   set (v := push_address before (ViewFiles.addr src 23)) in *.
-  pose proof (follow state Visit 18 153 v [into src 22 before dst 153] Start ltac:(vm_compute; reflexivity)) as Result.
+  pose proof (follow _ _ _ _ _ _ _ _ _ state Visit 18 153 v [into src 22 before dst 153] Start ltac:(vm_compute; reflexivity)) as Result.
   unfold after. rewrite push. fold v.
   destruct (run _ _ _ _ _) as [[[[log i] p] u]|]; [exact Result|contradiction].
 Qed.

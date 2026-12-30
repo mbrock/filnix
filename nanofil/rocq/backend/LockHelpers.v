@@ -61,6 +61,9 @@ Proof.
   - constructor; [exact Reg|]. intros a [Low _]. apply (word _ _ Kept). unfold stack,reg64_at in *. lia.
   - apply (proj1 (word _ _ Kept (reg64_at v RDI + thread_top_frame) ltac:(rewrite R; vm_compute; easy))).
 Qed.
+Section Provider.
+Variable packet : bool.
+Local Abbreviation W := (configured packet).
 Lemma storage i D c name v t : high_frame D -> high (call_machine c) -> permit name v ->
   call_helper (rt i) name v = Some t -> borrowed_storage (W i D) c name v t.
 Proof.
@@ -76,7 +79,7 @@ Proof.
         split; [apply acquired; repeat split; assumption|]. intros g [<-|[]] x Range. apply clear; [exact H|]. change (16 <= x < 16+16) in Range. lia.
       * split; [apply clean|intros g Bad; contradiction].
     + split; [intro Bad; exfalso; apply Bad; destruct P as [[-> _]|[-> _]]; simpl; auto|].
-      split; [intros x Meta; split; [apply E; pose proof (metadata_high i D x Meta); lia|now rewrite Map]|].
+      split; [intros x Meta; split; [apply E; pose proof (metadata_high packet i D x Meta); lia|now rewrite Map]|].
       split.
       * split.
         -- intros o p a _ Low. split; [apply Same; lia|]. split; [intro; apply Same; lia|]. intros _ k [A _]. apply Same. lia.
@@ -90,15 +93,17 @@ Qed.
 
 (** Both files protect the same bytes. The consumer lists a library
     symbol as well, but neither file calls the library as a helper. *)
-Theorem runtime i D : high_frame D -> honest (W i D) (rt i).
+Theorem runtime_by i D : high_frame D -> (packet = true -> i = dst) -> honest (W i D) (rt i).
 Proof.
-  intro DH. constructor; try solve [intros; discriminate | unfold contract; intros v t [[Bad _]|[Bad _]]; discriminate].
+  intros DH Provider. constructor; try solve [intros; discriminate | unfold contract; intros v t [[Bad _]|[Bad _]]; discriminate].
   - intros n g flag E. change (data_cache (w i) n = Some (g,flag)) in E.
-    pose proof (links i n g flag E) as L. rows_cases i E; exact L.
+    pose proof (links i n g flag E) as L. rows_cases i E; destruct packet; exact L.
   - exact (linked_origins _ _ (honest_views i)).
   - exact (linked_singleton _ _ (honest_views i)).
+  - intros n b Row. destruct (pin packet n b Row) as [P [-> ->]]. specialize (Provider P). subst i.
+    split; [reflexivity|intros v m H; rewrite P in H; exact (proj2 H)].
   - intros n g flag Found name v t [[Bad _]|[Bad _]]; unfold name,getter_symbol in Bad; discriminate.
-  - intros v m [Map _]. exists 32. split; [both i; vm_compute; reflexivity|]. split; [vm_compute; easy|].
+  - intros v m Rep. destruct (underlying packet v m Rep) as [Map _]. exists 32. split; [both i; vm_compute; reflexivity|]. split; [vm_compute; easy|].
     apply all_mapped_spec. intros k I. change (0 <= k < 4) in I. apply Map. lia.
   - intros v t P Call. destruct (helper i _ _ _ P Call) as [(_ & A & ->)|[Bad _]]; [|discriminate].
     destruct (allowed_facts _ A) as (R & _ & _ & _ & _ & _ & T & O).
@@ -106,7 +111,7 @@ Proof.
     + destruct P as [[_ [M N]]|[Bad _]]; [now apply lock_return|discriminate].
     + split.
       * intros _. rewrite (proj1 (word _ _ (starts v) (top v+8) ltac:(lia))). destruct (reg64_at v RSI =? 0); auto.
-      * intros K m ro arr Hist _ Heap. exact (unchanged_heap i D v _ begin_name DH (starts v) K m ro arr Hist Heap).
+      * intros K m ro arr Hist _ Heap. exact (unchanged_heap packet i D v _ begin_name DH (starts v) K m ro arr Hist Heap).
   - intros v t P Call. destruct (helper i _ _ _ P Call) as [[Bad _]|[_ ->]]; [discriminate|].
     pose proof P as Valid. destruct Valid as [[Bad _]|(_ & R & S & L & C)]; [discriminate|].
     split; [exact (convention_ok i _ _ _ _ P Call R)|].
@@ -123,3 +128,6 @@ Proof.
   - unfold atomic_update. intros c v K m ro arrays b p Input. apply checked_valid in Input as [[Bad _]|[Bad _]]; discriminate.
   - intros name c v K m ro arrays [[Bad _]|[Bad _]]; discriminate.
 Qed.
+End Provider.
+Corollary runtime i D : high_frame D -> honest (W i D) (rt i).
+Proof. intro H. apply runtime_by; [exact H|discriminate]. Qed.

@@ -21,11 +21,24 @@ Definition high s := 80 <= limit s - stack_slack /\ tls s = 128 /\ 80 <= stack s
 Definition high_frame D := forall x, private D x -> 80 <= x.
 Definition permit name v := (name = Amd64GetterCold.begin_name /\ accessible S64 16 v = true /\ accessible S64 24 v = true) \/
   (name = Amd64GetterCold.end_name /\ reg64_at v RDI = 128 /\ 80 <= stack v /\ bytes v 40 = 1 /\ cache_pair v pair 0).
-Definition base := World permit (fun c _ _ => high (call_machine c)) history generation
-  (getter_pair model) table [] 2064 (fun _ => None) (fun _ => None) (fun _ => false) [] empty_frame (0,0).
-Definition views2 := Views base (fun _ => permit) (fun _ c _ _ => high (call_machine c))
+(** The adapter receives a pointer to its function object. Its file and
+    the provider protect the header even while the lock is held. *)
+Definition represented (packet : bool) v m := if packet then history v m /\ function_header v 40976 else history v m.
+Definition lower (packet : bool) n := if packet && name_eqb n (TAtom "address") then Some 40976 else None.
+Definition base packet := World permit (fun c _ _ => high (call_machine c)) (represented packet) generation
+  (getter_pair model) table [] 2064 (lower packet) (fun _ => None) (fun _ => false) [] empty_frame (0,0).
+Definition settings packet := Views (base packet) (fun _ => permit) (fun _ c _ _ => high (call_machine c))
   (rows_of V) (imports_of V) (origins_of V) (same_rows V) (same_origins V).
-Definition W i D := active_world views2 i D.
+Definition configured packet i D := active_world (settings packet) i D.
+Definition views2 := settings false.
+Definition W := configured false.
+Lemma underlying packet v m : represented packet v m -> history v m.
+Proof. destruct packet; [apply proj1|auto]. Qed.
+Lemma pin packet n b : lower packet n = Some b -> packet = true /\ n = TAtom "address" /\ b = 40976.
+Proof.
+  unfold lower. destruct (_ && _) eqn:E; [|discriminate]. apply andb_true_iff in E as [P N].
+  apply term_eqb_eq in N. intros [= <-]. auto.
+Qed.
 Lemma low_map v m : history v m -> forall a, 0 <= a <= 72 -> accessible S64 a v = true.
 Proof. intros [M _] a R. apply all_mapped_spec. intros i I. change (0 <= i < 8) in I. apply M. lia. Qed.
 Lemma header v m : history v m -> header_at (set_reg S64 RCX 64 v) 64 obj false /\ arrays_of v (global_id 64) = 0.
@@ -107,20 +120,20 @@ Proof.
   destruct (only_object _ _ Found) as [-> ->]. destruct (S Keep) as [_ Null].
   split; [right; exact (H x Priv)|]. split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; contradiction.
 Qed.
-Lemma metadata_high i D x : metadata (W i D) x -> 896 <= x < 98304.
+Lemma metadata_high packet i D x : metadata (configured packet i D) x -> 896 <= x < 98304.
 Proof.
-  intros [Free|[(o & info & (key' & E) & Range)|(n & d & Bad & _)]];
-    [change (2048 <= x < 2064) in Free; lia| |discriminate].
+  intros [Free|[(o & info & (key' & E) & Range)|(n & d & Row & [Range|[[entry Bad] _]])]];
+    [change (2048 <= x < 2064) in Free; lia| |destruct (pin packet n d Row) as [_ [_ ->]]; lia|discriminate].
   both i; destruct E as [E|[E|[E|[E|[]]]]]; injection E as A B C; subst; unfold sample_address in *; lia.
 Qed.
-Lemma apart i D s v m K ro arr : high s -> history v m -> describes K ro arr -> protected_apart (W i D) s K m arr v.
+Lemma apart_by packet i D s v m K ro arr : high s -> history v m -> describes K ro arr -> protected_apart (configured packet i D) s K m arr v.
 Proof.
   intros High (_ & _ & R & _) S x Word b r Keep Found. rewrite R in Found.
   destruct (only_object _ _ Found) as [-> ->]. destruct (S Keep) as [_ Null].
   split; [change (x < 48 \/ 80 <= x)|split; [intros [Bad _]|intros a q (o & _ & _ & Bad & _)]; contradiction].
   destruct Word as [Range|Meta|Frame|n g flag Entry Range|g Pending Range|u b r a lw Change Keep' F P NZ].
   - destruct High. unfold reserved,cc,cc_at in Range. lia.
-  - pose proof (metadata_high _ _ _ Meta). lia.
+  - pose proof (metadata_high _ _ _ _ Meta). lia.
   - destruct Frame as (p & o & _ & HighP & Range). destruct High as [_ [_ H]].
     destruct Range as [[Range|(j & [Lo _] & Range)]|(q & Aux & Range)]; try lia.
     pose proof (storage_floor s (stack s+8) p o q 80 ltac:(lia) ltac:(lia) Aux). lia.
@@ -130,3 +143,4 @@ Proof.
       try contradiction; destruct Pending as [<-|[]]; change (16 <= x < 16+16) in Range; lia.
   - rewrite R in F. destruct (only_object _ _ F) as [-> _]. contradiction.
 Qed.
+Definition apart := apart_by false.

@@ -15,7 +15,7 @@ Local Open Scope string_scope.
 From Stdlib Require Fin.
 From Backend Require Import SelectCold SelectCrossEdge ImageViews FunctionImage FileCuts ImageCold.
 From Backend Require Import ColdPath ColdViews.
-From Backend Require SelectExternal.
+From Backend Require SelectExternal ImageOrigin.
 Section Cold.
 Context {count : nat}.
 Local Abbreviation id := (Fin.t count).
@@ -97,19 +97,20 @@ Proof.
     + rewrite !Nat.add_succ_r, Nat.add_0_r in Next. intro R3. apply Next; [exact R3|row 3%nat].
 Qed.
 
-Lemma invoke_helper pc v name m : ready w (program A) c -> honest W (rt B) ->
+Lemma invoke_helper pc v name m : 8 <= stack v -> honest W (rt B) ->
   compiles_to_amd64 (program B) (code B) -> provider_sites files locate relocate W i c j q p u -> at_pc pc v ->
   nth_error (code B) pc = Some (ins0 "call" [plt name]) -> In name [begin_name;end_name] ->
   limit s-32 <= stack v <= stack s -> stack v mod 16 = 0 -> reg64_at v RDI = tls s ->
   (name = begin_name -> reg64_at v RSI = reg64_at u RSI) -> represents_memory w v m ->
   coherent v (lock_state w (bytes v) (tls s)) ->
-  (forall t, valid_call W name v -> borrows W c name v -> call_helper (rt B) name v = Some t ->
+  (forall t, valid_call W name v -> borrows W c name v -> borrows W (ImageOrigin.lender c) name v ->
+    call_helper (rt B) name v = Some t ->
     borrowed_storage W c name v t -> at_pc (S pc) t -> run (S pc) t) -> run pc v.
 Proof.
-  intros Ready H Comp Sites (log & Depth & Reach) At Names Range Align Thread Origin Hist Lock Next.
+  intros Low H Comp Sites (log & Depth & Reach) At Names Range Align Thread Origin Hist Lock Next.
   assert (Site : site s name v).
   { destruct Names as [<-|[<-|[]]]; (split; [exact Range|split; [exact Align|split; [now left|right; right; simpl; auto]]]). }
-  destruct (Sites _ _ _ _ _ Depth Reach At Names Hist Site Lock) as (Foreign & Valid & Loan).
+  destruct (Sites _ _ _ _ _ Depth Reach At Names Hist Site Lock) as (Foreign & Valid & Loan & Physical).
   assert (Local : label_pc (code B) name = None).
   { eapply SelectExternal.compiled_external; [exact Comp|]. destruct Names as [<-|[<-|[]]]; reflexivity. }
   assert (Input : checked_input W name v) by (destruct Names as [<-|[<-|[]]]; exact Valid).
@@ -117,7 +118,10 @@ Proof.
   - unfold file_decode. change (local_call _ _) with (label_pc (code (files j)) name). fold B. rewrite Local.
     destruct Names as [<-|[<-|[]]]; reflexivity.
   - intros ir access Touch. injection Touch as Addr Size Rights. left. rewrite <- Addr,<- Size,<- Rights.
-    eapply return_slot; [exact (initial_call _ _ _ Ready)|fold s; lia].
+    left. change (limit s - stack_slack <= wrap S64 (stack v-8) /\ wrap S64 (stack v-8)+8 <= stack s+8 /\
+      (Write = Write -> wrap S64 (stack v-8)+8 <= stack s)).
+    pose proof (get_reg_range S64 RSP v) as Bound. fold (stack v) in Bound.
+    rewrite wrap_small by lia. unfold stack_slack. lia.
   - intros n E. injection E as <-. split; [exact Local|]. split; [exact Foreign|]. unfold helper. fold W s. tauto.
   - intro h. pose proof (external_plt (addr B) h pc name v Local ltac:(destruct Names as [<-|[<-|[]]]; discriminate)) as Step.
     assert (No : reporter_reason name = None) by (destruct Names as [<-|[<-|[]]]; reflexivity).
@@ -127,7 +131,7 @@ Proof.
     + assert (Run : step files locate relocate j pc h (ins0 "call" [plt name]) v = Some (next j (S pc) None,t)).
       { unfold step. fold B. rewrite Foreign,Silent,Step. reflexivity. }
       do 2 eexists. split; [exact Run|]. left. exists (S pc). split; [reflexivity|].
-      apply (Next t Valid Loan eq_refl (borrowed_ok _ _ H _ _ _ _ Input Loan Call)).
+      apply (Next t Valid Loan Physical eq_refl (borrowed_ok _ _ H _ _ _ _ Input Loan Call)).
       exists log. split; [exact Depth|]. exact (FunctionImage.execute _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Reach At Run).
     + assert (Ordinary : ~ reporter name) by (destruct Names as [<-|[<-|[]]]; unfold reporter; simpl; intuition discriminate).
       destruct (total _ _ H name v Input Ordinary Call) as [why Halt]. unfold runtime_stop in Step. rewrite Halt in Step.

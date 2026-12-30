@@ -51,7 +51,7 @@ Proof.
           destruct Kind as [<-|[<-|[]]]; eexists; eexists; (split;
             [first [left; reflexivity|right; left; reflexivity]|intros pl Lower; vm_compute in Lower; injection Lower as Eq; subst pl; repeat split]).
         - split; [intros o info (k & E); destruct E as [E|[E|[E|[E|[]]]]]; injection E as A B C; subst; vm_compute; easy|].
-          intros x Meta. split; [reflexivity|]. pose proof (metadata_high src empty_frame x Meta).
+          intros x Meta. split; [reflexivity|]. pose proof (metadata_high false src empty_frame x Meta).
           change (~ (98304 <= x < 131400+8 \/ 128 <= x < 128+24 \/ 256 <= x < 768)). lia. }
       split; [apply (rules _ _ _ _ _ (fun _ => false)); [exact initial|intros Bad; contradiction]|].
       split; [apply (apart _ _ _ _ _ _ (fun _ => false)); [exact above|exact initial|intros Bad; contradiction]|apply empty_registration].

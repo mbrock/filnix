@@ -535,9 +535,10 @@ Definition links_with (view : id -> world) (getters : world -> id -> footprint -
     ((forall j, ~ defines (files j) site) /\ locate x = None /\ L (env A) (site_name site) = None /\
       SelectCrossEdge.answer (LinkedIR.E_link L) w A site b xs m p u F D').
 
-(** The getter runs below the caller's entry, so [image_sites] does
-    not cover its helper calls. The provider authorizes them only
-    while this getter is the most recent crossing. *)
+(** The caller's [image_sites] covers its own instructions. The
+    provider must authorize both helper calls in its [[getter]].
+    A packet adapter lends no stack arguments, so the second loan
+    protects even the first byte above the public return address. *)
 Definition provider_sites W i c j q p u := let B := files j in
   forall log r name v m, depth log O ->
     reaches i c (into i p u j q :: log) j r v ->
@@ -545,7 +546,8 @@ Definition provider_sites W i c j q p u := let B := files j in
     In name [Amd64GetterCold.begin_name;Amd64GetterCold.end_name] ->
     represents_memory W v m -> site (call_machine c) name v ->
     coherent v (lock_state W (bytes v) (tls (call_machine c))) ->
-    foreign j (ins0 "call" [plt name]) v = None /\ valid_call W name v /\ borrows W c name v.
+    foreign j (ins0 "call" [plt name]) v = None /\ valid_call W name v /\ borrows W c name v /\
+    borrows W (ImageOrigin.lender c) name v.
 
 Definition no_relocations j n flag := exists lk a items fs,
   In (IData n lk a items) (program (files j)) /\
@@ -608,19 +610,18 @@ Definition room c u := let s := call_machine c in
   forall off, In off [8;16;24;32] -> accessible S64 (stack u - off) u = true.
 
 Definition cold_result w i c l K ro u g flag t :=
-  SelectCold.intact w c u t /\ frame_unchanged (registered_frame w) u t /\
+  SelectCold.intact w (ImageOrigin.lender c) u t /\ frame_unchanged (registered_frame w) u t /\
   word_at t (top u + 8) = SelectHelper.passed u /\ lock_state w (bytes t) (tls (call_machine c)) = released /\
   SelectRuntime.published t g /\ reg64_at t RAX = payload_base g /\ reg64_at t RDX = payload_base g /\
   exists K' ro' arrays', SelectGetter.growth (Located.lc_mem l) K K' ro ro' /\
     SelectRetained.retained_on w (program (files i)) c l t K' ro' arrays' /\ K' (global_id (payload_base g)) /\
     ro' (global_id (payload_base g)) = flag.
 
-(** The caller tests both cache words at the crossing. A miss permits
-    initialization only when the defining object needs no relocations.
-    The request records this caller's roots and actual instruction.
-    A function that takes its arguments in a buffer can call a data
-    getter in another file only when the pair is already published.
-    The theorem makes no claim about a miss in that case. *)
+(** The getter returns a function address or a published data address
+    without changing the caller's memory outside the scratch area.
+    On a cache miss, the caller supplies its roots and the provider
+    must show that the object needs no relocations. A packet adapter
+    remains the caller while its private body runs. *)
 Inductive getter_request (w : world) (c : function_call) (i j : id) (n : name) (x : line) (u : machine)
     : (machine -> Prop) -> Prop :=
 | getter_pair_request b : (function_binding w i j n b \/
@@ -628,13 +629,12 @@ Inductive getter_request (w : world) (c : function_call) (i j : id) (n : name) (
     getter_request w c i j n x u (fun t => mapped t = mapped u /\
       (forall x, ~ (limit u - stack_slack <= x < stack u) -> bytes t x = bytes u x) /\
       kept_regs u t caller_saved /\ reg64_at t RAX = b /\ reg64_at t RDX = b)
-(** With exactly one zero word the pinned runtime fails an assertion
-    in the start helper (filc_runtime.c:6742-6744, 6761). The contract
-    can only describe that as a stop. An isolated mutator never sees
-    such a pair. *)
+(** If exactly one cache word is zero, the start helper fails an
+    assertion in filc_runtime.c at lines 6742–6744 or 6761. The
+    contract permits the helper to stop in that case. *)
 | getter_cold_request l K ro arrays g flag :
     x = ins0 "call" [plt (getter_symbol (name_text n))] ->
-    ready w (program (files i)) c ->
+    ImageOrigin.source w (program (files i)) c ->
     data_binding w i j n g -> imported_data w n = Some (g,flag) ->
     no_relocations j n flag -> SelectHelper.miss u g -> room c u ->
     SelectRetained.retained_on w (program (files i)) c l u K ro arrays ->

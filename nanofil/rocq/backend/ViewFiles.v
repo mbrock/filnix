@@ -65,6 +65,7 @@ Definition symbols i s := match label_pc (listing i) s with
     if String.eqb s ".LpizlonatedGP_hidden" then Some (if consumer i then 832 else 816) else
     if String.eqb s "pizlonatedDO_hidden" then Some (if consumer i then 2240 else 2176) else
     if String.eqb s ".LpizlonatedGP_stderr" then Some 800 else
+    if String.eqb s "pizlonatedFO_address" then Some 40960 else
     if String.eqb s "pizlonatedDO_stderr" then Some 80 else sample_symbol [] s end.
 (** The library summary supplies a successful lookup for each listed
     [[getter]]. Only the consumer may call the library on a cold cache.

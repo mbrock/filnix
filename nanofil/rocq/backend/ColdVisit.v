@@ -15,6 +15,7 @@ Local Open Scope string_scope.
 From Stdlib Require Fin.
 From Backend Require Import SelectCold SelectCrossEdge ImageViews FunctionImage FileCuts ImageCold.
 From Backend Require Import ColdPath ColdViews ColdSteps ColdLines ColdInit.
+From Backend Require ColdOrigin.
 Section Cold.
 Context {count : nat}.
 Local Abbreviation id := (Fin.t count).
@@ -38,14 +39,14 @@ Local Open Scope Z_scope.
 
 (** Neither the return address nor the saved register can overwrite
     either cache word. The caller keeps the cache outside its stack. *)
-Lemma push_miss n g flag x y : ready w (program A) c -> data_cache w n = Some (g,flag) ->
+Lemma push_miss n g flag x y : preservation w (program A) c -> data_cache w n = Some (g,flag) ->
   limit s - 32 <= stack y -> stack x <= stack s ->
   (forall a, a < stack y \/ stack x <= a -> bytes y a = bytes x a) -> miss x g -> miss y g.
 Proof.
   intros Ready Entry Low High Outside Miss.
   assert (Stable : forall a, a = address g \/ a = address g+8 -> word_at y a = word_at x a).
   { intros a Q. apply read_at_agree. intros r R. change (0 <= r < 8) in R. apply Outside.
-    pose proof (proj2 (proj2 (initial_data _ _ _ Ready) _ _ _ Entry (a+r) ltac:(lia))) as Apart.
+    pose proof (entry_cache _ _ _ Ready _ _ _ Entry (a+r) ltac:(lia)) as Apart.
     unfold reserved,stack_slack in Apart. fold s in Apart. lia. }
   unfold miss. now rewrite !Stable by auto.
 Qed.
@@ -55,11 +56,12 @@ Qed.
 Theorem visit n l K ro arrays g flag receive :
   cold_structure files locate relocate V D i c j q n p u l K ro arrays g flag receive.
 Proof.
-  intros (Line & Route & (log & Reach & Depth) & Ready & (_ & _ & (os & Built & Code & Unique) & _) & H &
+  intros (Line & Route & (log & Reach & Depth) & Source & (_ & _ & (os & Built & Code & Unique) & _) & H &
     (Ne & Label & _) & (Hit & Apart) & (Bound & Low & Page) & (Range & Align & _ & Limit & Sep & Maps) &
     Data & Import & Provider & (lk & a & items & fs & Member & Flags & Flag & Empty) & Sites & Miss & State & Roots & Eq).
   subst receive. exists (ColdPath.path files locate relocate V D i c j p u (cold_result files w i c l K ro u g flag)).
-  split; [now apply ColdPath.covers|]. fold A B w W s in Ready,Code,Unique,H,Label,Bound,Range,Limit,Sep,Import,State,Roots,Member.
+  split; [apply ColdPath.covers|]. fold A B w W s in Source,Code,Unique,H,Label,Bound,Range,Limit,Sep,Import,State,Roots,Member.
+  pose proof (ColdOrigin.source_preservation _ _ _ Source) as Ready.
   assert (Comp : compiles_to_amd64 (program B) (code B)) by (exists os; now auto).
   destruct (Provider g flag Data Import) as [Cache Local].
   pose proof (linked_data _ _ H _ _ _ Cache) as Links.
@@ -94,9 +96,9 @@ Proof.
   { intros r R. rewrite WriteX. apply write_bytes_outside. cbn. lia. }
   assert (SepU : separate c u) by (unfold separate; fold s; lia).
   assert (SepX : separate c x) by (unfold separate; fold s; lia).
-  destruct (push_facts w (program A) c l K u x Ready (history_at _ _ _ _ _ _ _ _ State) Roots
+  destruct (push_facts_by w (program A) c l K u x Ready (history_at _ _ _ _ _ _ _ _ State) Roots
     ltac:(fold s; lia) X (proj2 Range) SepU eq_refl eq_refl eq_refl eq_refl Far) as (TopX & ArgX & RootsX & PrivateX).
-  pose proof (retained_change _ _ _ _ _ x _ _ _ Ready State eq_refl PrivateX) as StateX.
+  pose proof (retained_change_by _ _ _ _ _ x _ _ _ Ready State eq_refl PrivateX) as StateX.
   pose proof (push_miss n g flag u x Ready Import ltac:(lia) (proj2 Range) Far Miss) as MissX.
   eapply (ColdLines.cache _ _ _ _ _ _ _ _ _ _ _ _ d g q x Start Warm Target First Second Left Right MissX);
     [now exists before,after|].
@@ -121,7 +123,7 @@ Proof.
   { intros r R Y C B' S'. unfold v, begin_args, push_address, reg64_at. rewrite !get_set_reg_other by assumption. now apply Regs. }
   assert (Outside : forall r, r < stack v \/ stack x <= r -> bytes v r = bytes x r).
   { intros r R. rewrite WriteV. apply write_bytes_outside. cbn. lia. }
-  destruct (push_facts w (program A) c l K x v Ready (history_at _ _ _ _ _ _ _ _ StateX) RootsX
+  destruct (push_facts_by w (program A) c l K x v Ready (history_at _ _ _ _ _ _ _ _ StateX) RootsX
     ltac:(fold s; lia) P ltac:(fold s; lia) SepX ltac:(apply Keep; discriminate) ltac:(apply Keep; discriminate)
     ltac:(apply Keep; discriminate) M Outside) as (Head & Arg & RootsV & Private).
   assert (Pair : begin_pair v = g).
@@ -133,12 +135,12 @@ Proof.
     rewrite !get_set_reg_other by discriminate. rewrite get_set_reg_same by reflexivity.
     rewrite wrap_small by apply get_reg_range. apply Regs; discriminate. }
   pose proof (proj1 (proj2 (proj2 Roots))) as Frame.
-  eapply (ColdInit.initialize files locate relocate V D i c j p u _ q d _ v l K ro arrays n g flag Ready H Comp Sites);
-    [eapply subrows; [exact Slow|reflexivity]|exact Begin|fold s; lia| |exact BX| |exact Import|exact Cache|exact Pair| | |exact RootsV|lia|].
+  eapply (ColdInit.initialize files locate relocate V D i c j p u _ q d _ v l K ro arrays n g flag Source H Comp Sites);
+    [eapply subrows; [exact Slow|reflexivity]|exact Begin|lia|fold s; lia| |exact BX| |exact Import|exact Cache|exact Pair| | |exact RootsV|lia|].
   - rewrite P,X. replace (stack u-8-8) with (stack u + -1*16) by lia. now rewrite Z.mod_add by lia.
   - rewrite Keep by discriminate. reflexivity.
   - exact (push_miss n g flag x v Ready Import ltac:(lia) ltac:(lia) Outside MissX).
-  - eapply retained_change; [exact Ready|exact StateX|exact M|exact Private].
+  - eapply retained_change_by; [exact Ready|exact StateX|exact M|exact Private].
   - intros y K' ro' arr Arrive Intact Saved Release Published More After Kept Readonly.
     rewrite Head,Arg,TopX,ArgX in Saved. set (b := payload_base g).
     assert (Restores : word_at y (stack y) = reg64_at x RBX -> kept_regs x (SelectCold.answer y b) caller_saved).
@@ -152,7 +154,7 @@ Proof.
         + rewrite get_set_reg_other by assumption. rewrite (intact_regs _ _ _ _ Intact _ Safe).
           apply Keep; try assumption; intro E; subst r; apply Safe; simpl; auto 10. }
     set (z := SelectCold.answer y b) in *.
-    destruct (restore_word w (program A) c x v y z _ Ready Intact P Head M WriteV (get_reg_range _ _ _) eq_refl eq_refl Restores
+    destruct (restore_word_by w (program A) c x v y z _ Ready Intact P Head M WriteV (get_reg_range _ _ _) eq_refl eq_refl Restores
       ltac:(fold s; lia) ltac:(fold s; lia) ltac:(lia) SepX PageX) as (_ & Access & Restored).
     assert (Valid : 0 <= b < size_modulus S64) by (change (0 <= payload_base g < 2^64); lia).
     replace (q+7+5+6)%nat with (q+7+11)%nat in Arrive |- * by lia.
@@ -166,7 +168,7 @@ Proof.
       - rewrite get_set_reg_same by reflexivity. apply wrap_small, get_reg_range.
       - rewrite get_set_reg_other by assumption. rewrite (intact_regs _ _ _ _ Restored _ Safe).
         unfold x,push_address. now rewrite get_set_reg_other by assumption. }
-    destruct (restore_word w (program A) c u x z out k Ready Restored X TopX eq_refl WriteX
+    destruct (restore_word_by w (program A) c u x z out k Ready Restored X TopX eq_refl WriteX
       (address_word _ _ (addr A) _ Bound) eq_refl eq_refl RegsOut ltac:(fold s; lia) (proj2 Range) Frame SepU Page)
       as (Word & Read & Done).
     assert (Zsp : stack z = stack u-8) by now rewrite (intact_sp _ _ _ _ Restored),X.
@@ -178,7 +180,7 @@ Proof.
     + intro h. exists (next i (S p) (Some (back j i (S p) out))),out. split.
       * unfold step. rewrite SelectReturn.pop_address by exact Read. change (caller_pc z = k) in Word.
         rewrite Word,Zsp,Z.sub_add. unfold k,A. rewrite (Apart j Ne),Hit. reflexivity.
-      * right. left. split; [reflexivity|]. split; [exact Done|]. split.
+      * right. left. split; [reflexivity|]. split; [now apply ColdOrigin.intact_weaker|]. split.
         -- intros r Priv. destruct (outside_at _ _ _ _ _ _ _ _ State) as [Old _ _ _ _].
            destruct (outside_at _ _ _ _ _ _ _ _ After) as [New _ _ _ _].
            destruct (Old r Priv) as [O1 O2]. destruct (New r Priv) as [N1 N2].
@@ -190,6 +192,6 @@ Proof.
               ** unfold out,z,SelectCold.answer,reg64_at. rewrite get_set_reg_other by discriminate.
                  rewrite get_set_reg_same by reflexivity. now apply wrap_small.
               ** exists K',ro',arr. split; [exact More|]. split; [|now split].
-                 eapply retained_change; [exact Ready|exact After|reflexivity|]. intros r _. split; reflexivity.
+                 eapply retained_change_by; [exact Ready|exact After|reflexivity|]. intros r _. split; reflexivity.
 Qed.
 End Cold.

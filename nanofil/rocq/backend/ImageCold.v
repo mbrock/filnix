@@ -9,7 +9,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   Amd64Procedure Amd64ProcedureLoop Amd64File Amd64Checks Amd64AuditRegisters Amd64AuditTransfer
   Located Gimso SelectTerms SelectRep SelectRuntime SelectRetained SelectHelper SelectCold Amd64GetterCold
   SelectCrossEdge FunctionImage ImageViews FileCuts.
-From Backend Require SelectGetter EmitData.
+From Backend Require SelectGetter EmitData ImageOrigin.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -36,7 +36,7 @@ Definition request j q n p u l K ro arrays g flag receive :=
   nth_error (code A) p = Some (ins0 "call" [plt (getter_symbol (name_text n))]) /\
   foreign files locate relocate i (ins0 "call" [plt (getter_symbol (name_text n))]) u = Some (j,q) /\
   (exists log, reaches files locate relocate i c log i p u /\ depth log O) /\
-  ready w (program A) c /\ built (files j) /\ honest (active_world V j D) (rt (files j)) /\
+  ImageOrigin.source w (program A) c /\ built (files j) /\ honest (active_world V j D) (rt (files j)) /\
   getter_route files locate i j q n /\ unique_line files locate i (S p) /\
   pushable files i p u /\ FunctionImage.room c u /\ data_binding files w i j n g /\
   imported_data w n = Some (g,flag) /\ provider_row files w (at_file V j) i j n /\

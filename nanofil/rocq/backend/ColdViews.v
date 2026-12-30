@@ -14,7 +14,7 @@ Import ListNotations.
 Local Open Scope string_scope.
 From Stdlib Require Fin.
 From Backend Require Import SelectCold SelectCrossEdge ImageViews FunctionImage FileCuts ImageCold.
-From Backend Require ViewTransport.
+From Backend Require ViewTransport ImageOrigin ColdOrigin.
 Section Cold.
 Context {count : nat}.
 Local Abbreviation id := (Fin.t count).
@@ -67,10 +67,10 @@ Proof.
         split; [exact (shadow j i _ _ _ _ Shadow')|]. split; [exact Heap'|]. split; [exact (apart j i _ _ _ _ Space')|]. now split.
 Qed.
 
-Hypothesis Ready : ready w (program A) c.
+Hypothesis Ready : ImageOrigin.source w (program A) c.
 Hypothesis H : honest W (rt B).
 Lemma held name v t K m ro arr K' ro' arr' :
-  checked_input W name v -> borrows W c name v -> call_helper (rt B) name v = Some t ->
+  checked_input W name v -> borrows W (ImageOrigin.lender c) name v -> call_helper (rt B) name v = Some t ->
   borrowed_storage w c name v t -> helper_prefix c v -> metadata_kept w s v ->
   holds D w c m v K ro arr ->
   (separated D K m arr v -> separated D K' m arr' t) ->
@@ -79,21 +79,23 @@ Lemma held name v t K m ro arr K' ro' arr' :
   holds D w c m t K' ro' arr'.
 Proof.
   intros Valid Loan Call (_ & _ & _ & _ & Meta & Frames & _) (SP & NZ & Low & ls & Prefix) Initial Held Space Back Move.
-  apply (held_change w (program A) c v t K m ro arr K' m ro' arr' Ready Held);
+  pose proof (ColdOrigin.source_preservation _ _ _ Ready) as Facts.
+  apply (held_change_by w (program A) c v t K m ro arr K' m ro' arr' Facts Held);
     [apply (registered_ok _ _ H _ _ _ _ Valid Loan Call)| | |exact Back|].
-  - destruct (registered_entry _ _ _ Ready) as (_ & _ & Range & _). intros x X. exact (proj1 (Range x X)).
-  - eapply helper_surviving; [exact Ready|exact (links_held _ _ _ _ _ _ _ _ Held)|eassumption..].
+  - exact (ColdOrigin.private_outside _ _ _ Ready).
+  - eapply helper_surviving_by; [exact Facts|exact (links_held _ _ _ _ _ _ _ _ Held)|eassumption..].
   - apply Space. exact (space_held _ _ _ _ _ _ _ _ Held).
   - intros lw cap. now apply Move.
 Qed.
 
 Lemma begin_return l v t K ro arrays : helper_prefix c v ->
-  valid_call W begin_name v -> borrows W c begin_name v -> call_helper (rt B) begin_name v = Some t ->
+  valid_call W begin_name v -> borrows W c begin_name v -> borrows W (ImageOrigin.lender c) begin_name v ->
+  call_helper (rt B) begin_name v = Some t ->
   retained_on w (program A) c l v K ro arrays -> rooted w K v (passed v) (lc_mem l) -> top v <> 0 ->
   thread_call 0 (Some (top v + 8)) v t /\ word_at t (top v + 8) = passed v /\
   retained_on w (program A) c l t K ro arrays.
 Proof.
-  intros Prefix Valid Loan Call State Roots Frame.
+  intros Prefix Valid Loan Physical Call State Roots Frame.
   destruct (start_ok _ _ H v t Valid Call) as (Conv & _ & Origin & Survive).
   pose proof (storage _ _ _ (or_introl eq_refl) (borrowed_ok _ _ H _ begin_name _ _ Valid Loan Call)) as Storage.
   pose proof Storage as (_ & _ & Locks & _ & Saved & _ & _ & Caches).
@@ -108,12 +110,13 @@ Proof.
     exact (cache_unchanged _ _ _ _ _ _ Data Caches)| | |eapply keep_metadata; eassumption| |exact Hidden].
   - exact (apart j i _ _ _ _ (Protect c Loan (apart i j _ _ _ _ Meta))).
   - exact (shadow j i _ _ _ _ (Rules c Loan (shadow i j _ _ _ _ Shadows))).
-  - apply (held begin_name v t K _ ro arrays K ro arrays Valid Loan Call Storage Prefix Initial Held (Space c Loan)); [auto|].
+  - apply (held begin_name v t K _ ro arrays K ro arrays Valid Physical Call Storage Prefix Initial Held (Space c Loan)); [auto|].
     intros lw cap Same Lower. eapply home_change; [exact Lower|reflexivity|auto|auto|exact Same].
 Qed.
 
 Lemma end_return l v t K ro arrays n g flag : helper_prefix c v ->
-  valid_call W end_name v -> borrows W c end_name v -> call_helper (rt B) end_name v = Some t ->
+  valid_call W end_name v -> borrows W c end_name v -> borrows W (ImageOrigin.lender c) end_name v ->
+  call_helper (rt B) end_name v = Some t ->
   retained_on w (program A) c l v K ro arrays -> data_cache w n = Some (g,flag) ->
   data_cache W n = Some (g,flag) -> SelectRuntime.active (lock_state w (bytes v) (reg64_at v RDI)) = [g] ->
   stack_word v 0 None (top v+8) ->
@@ -122,7 +125,7 @@ Lemma end_return l v t K ro arrays n g flag : helper_prefix c v ->
   exists K' ro' arrays', growth (lc_mem l) K K' ro ro' /\ retained_on w (program A) c l t K' ro' arrays' /\
     K' (global_id (payload_base g)) /\ ro' (global_id (payload_base g)) = flag.
 Proof.
-  intros Prefix Valid Loan Call State Entry Provider Active Word.
+  intros Prefix Valid Loan Physical Call State Entry Provider Active Word.
   destruct (end_ok _ _ H v t Valid Call) as (Conv & _ & Same).
   destruct (end_branch _ _ _ _ g [] H Valid Call Active) as (Free & Hit & _).
   split; [exact Conv|]. split; [exact (proj1 (stack_kept _ _ _ _ (proj1 Conv) _ Word))|].
@@ -137,7 +140,7 @@ Proof.
     as (K' & ro' & arr & More & Data' & Dead & Shadows' & New & Meta' & Space & StackOld).
   exists K',ro',arr. split; [exact (conj More (conj Dead StackOld))|]. split.
   - constructor; try assumption; [eapply keep_metadata; eassumption|].
-    apply (held end_name v t K _ ro arrays K' ro' arr Valid Loan Call Storage Prefix Initial Held Space).
+    apply (held end_name v t K _ ro arrays K' ro' arr Valid Physical Call Storage Prefix Initial Held Space).
     + intros b Bad NewB. destruct (Hidden b Bad) as [e Fnd]. exact (StackOld b _ NewB Fnd eq_refl).
     + intros lw cap Keep Lower. eapply home_change; [exact Lower|reflexivity|exact More|exact Dead|exact Keep].
   - destruct Hit as (_ & _ & Left & Right). pose proof (payload_range _ _ _ _ _ H Provider).

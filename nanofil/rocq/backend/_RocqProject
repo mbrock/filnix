@@ -1683,6 +1683,7 @@ FileCuts.v
 ImageCore.v
 ImageAdmission.v
 ImageCold.v
+ColdOrigin.v
 ColdPath.v
 ColdViews.v
 ColdLines.v
@@ -1700,6 +1701,11 @@ LockReady.v
 LockRoots.v
 LockRequest.v
 LockReturn.v
+AdapterFiles.v
+AdapterReady.v
+AdapterRun.v
+AdapterVisit.v
+AdapterMiss.v
 ImageGetter.v
 BodyCheck.v
 OrdinaryCheck.v
