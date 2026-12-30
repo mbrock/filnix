@@ -1,0 +1,59 @@
+<block id="b-2026-12-30-label-addresses" kind="finding" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-30T07:17:19Z">
+  <title>The address model gives every label its own address, so GIMSO is silent about files with adjacent labels</title>
+  <about path="nanofil/rocq/backend/Amd64File.v" symbol="addresses"/>
+  <about path="nanofil/rocq/backend/Gimso.v" symbol="memory_safe"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <p>The GIMSO theorem holds for every layout of a file's assembly
+  lines. A layout maps each line to an address and each address back
+  to a line. The record
+  <rocq path="nanofil/rocq/backend/Amd64File.v">addresses</rocq>
+  requires the two maps to be exact inverses, so every line of the
+  file has an address of its own.</p>
+  <p>The assembler does not place lines that way. A label has no
+  bytes, so the assembler gives it the address of the next line. Two
+  labels in a row share one address. The return address of a call
+  that is followed by a label is also that label's address.</p>
+  <p>For such a file no layout agrees with the real symbol table. The
+  theorem then assumes something that the linked program cannot
+  satisfy, and it says nothing about that program. The theorem is not
+  wrong, and this is not a memory-safety counterexample. It still
+  holds for every layout that the record admits.</p>
+  <claim status="tested" check="arith thread scans: adjacent label pairs and anchors.tsv over the extracted listings of 796 corpus modules">
+    <p>We measured how often the code that nanofil emits has this
+    shape. The listings of the 796 modules in the test corpus contain
+    3,104 pairs of adjacent labels. In 2,355 pairs the code refers to
+    both labels. Those pairs lie in 1,859 functions of 136 modules.
+    The objects of GNU Hello also contain 209 calls that a label
+    follows directly.</p>
+  </claim>
+  <p>The fix is to stop asking for one address per line. The design is
+  reviewed, and a proof thread has started the change. The record will
+  state four facts that real addresses satisfy. An address that leads
+  to a line is the address of that line. Every address of the file
+  leads to some line, and only labels lie between that line and the
+  instruction at the address. A return address leads to the line after
+  its call. The address of a function entry leads to the first line of
+  the function.</p>
+  <p>The fourth fact needs a definition of an entry. Our first
+  definition used the label's name, and a corpus check refuted it in
+  six places, each a call followed by a branch label of an adapter.
+  The adopted definition reads the listing. A label is an entry when
+  the listing declares it global, types it as a function, stores its
+  address in data or takes its address with <c>lea</c>.</p>
+  <claim status="tested" check="arith thread scan entries.ml over the same 796 modules, rerun on the Hello, SQLite and Lua objects">
+    <p>A wrong definition of an entry would give one address two
+    different lines in real code. We therefore ran the adopted
+    definition over the same listings. Among 161,449 calls, none is
+    followed directly by an entry. Among 99,226 entries, no two are
+    next to each other. The proofs need 31,036 labels to be entries,
+    and each of them is one.</p>
+  </claim>
+  <p>The four facts do not yet say that the addresses are the real
+  ones. A model could still give a label an address that the assembler
+  never chose. We will therefore state separately that a label has the
+  address of the next line, and prove it from the ELF file for each
+  worked example and for each file of GNU Hello. One shape stays
+  outside the theorem, a call directly before a function entry with no
+  bytes between them. The corpus has no such listing.</p>
+</block>
