@@ -106,7 +106,8 @@ Proof.
   rewrite !andb_true_iff,!Z.eqb_eq,negb_true_iff. intros [[[[[<- <-] Long] Getter] Var] Test].
   split; [reflexivity|]. split.
   { unfold Abi.call_symbol_signature in Name. destruct (Abi.call_signature _ _) as [sg|]; [|discriminate].
-    cbn iota in Name. destruct (sg =? Abi.never_signature) eqn:E; [now apply Z.eqb_eq in E; subst|discriminate]. }
+    cbn iota in Name. destruct (sg =? Abi.never_signature) eqn:E; [|discriminate].
+    f_equal. exact (proj1 (Z.eqb_eq _ _) E). }
   split; [exact Long|]. split; [exact Test|]. split; [exact Getter|].
   unfold check_for in Test. cbn [capable] in Test. fold res in Test. rewrite Long in Test.
   destruct d; try discriminate. destruct (Abi.adapter_return _) as [adapter|]; [|discriminate].
