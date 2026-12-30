@@ -1,6 +1,7 @@
-(** For each direct call that the generator reports, we check the name
-    against the listing and compare destinations for repeated uses of
-    that name. This check cannot detect an omitted call. *)
+(** Two calls to the same symbol can occupy different lines. We normalize
+    plain and PLT calls to the same direct form and consume one observation
+    at each such line. We check its line number and name, then compare the
+    destinations of repeated calls. Indirect calls have no fixed name. *)
 From Stdlib Require Import List String ZArith Bool Lia.
 From Backend Require Import Asm Amd64File ImageLines.
 Require Import Observed.
@@ -24,7 +25,20 @@ Definition valid (code : list line) obs (t : nat * string * positive) :=
       (if String.eqb s fi then Pos.eqb a 0x594b0 && target a
        else if target a then direct l else true)
   | _,_ => false end.
-Definition check i := forallb (valid (listing i) (seen i)) (seen i).
+
+Fixpoint covers_calls (code : list line) (p : nat) (obs : list (nat * string * positive)) :=
+  match code with
+  | [] => match obs with [] => true | _ => false end
+  | l :: ls => match operand l with
+    | [] => covers_calls ls (S p) obs
+    | s :: _ => match obs with
+      | (q,t,_) :: rest => Nat.eqb p q && String.eqb s t && covers_calls ls (S p) rest
+      | [] => false end
+    end
+  end.
+
+Definition check i := let code := listing i in let obs := seen i in
+  covers_calls code 0 obs && forallb (valid code obs) obs.
 Lemma all_calls : forallb check (seq 0 38) = true.
 Proof. vm_compute. reflexivity. Qed.
 
@@ -35,7 +49,8 @@ Lemma observed i p s a : i < 38 -> In (p,s,a) (seen i) ->
 Proof.
   intros Bound Here. pose proof all_calls as All.
   apply forallb_forall with (x:=i) in All; [|apply in_seq; lia].
-  unfold check in All. apply forallb_forall with (x:=(p,s,a)) in All; [|exact Here].
+  unfold check in All. apply andb_true_iff in All as [_ All].
+  apply forallb_forall with (x:=(p,s,a)) in All; [|exact Here].
   unfold valid in All. destruct (nth_error (listing i) p) as [l|] eqn:E; [|discriminate].
   destruct (first (seen i) s) as [b|]; [|discriminate].
   rewrite !andb_true_iff in All. destruct All as [[Used Eq] Case].
@@ -47,3 +62,34 @@ Proof.
       apply String.eqb_eq in Test. split; [auto|congruence].
     + apply String.eqb_neq in Test. split; [congruence|]. intros _ T. rewrite T in Case. now exists l.
 Qed.
+
+Lemma covers_at code start obs p l s : covers_calls code start obs = true ->
+  nth_error code p = Some l -> operand l = [s] ->
+  exists a, In (start + p,s,a) obs.
+Proof.
+  revert code start obs. induction p; intros [|h ls] start obs Check Line Call; try discriminate.
+  - injection Line as E. subst h. cbn [covers_calls] in Check. rewrite Call in Check.
+    destruct obs as [|[[q t] a] rest]; [discriminate|].
+    rewrite !andb_true_iff in Check. destruct Check as [[P N] _].
+    apply Nat.eqb_eq in P. apply String.eqb_eq in N. subst q t.
+    rewrite Nat.add_0_r. exists a. now left.
+  - cbn [covers_calls] in Check. rewrite Nat.add_succ_r, <- Nat.add_succ_l.
+    destruct (operand h) as [|n ns].
+    + exact (IHp _ _ _ Check Line Call).
+    + destruct obs as [|[[q t] a] rest]; [discriminate|].
+      apply andb_true_iff in Check as [_ Tail].
+      destruct (IHp _ _ _ Tail Line Call) as [b Hit]. exists b. now right.
+Qed.
+
+Theorem observed_at i p l s : i < 38 -> nth_error (listing i) p = Some l ->
+  helper_form l = Ins "call" None [OPlt (LSym s)] ->
+  exists a, In (p,s,a) (seen i) /\ first (seen i) s = Some a.
+Proof.
+  intros Bound Line Call. pose proof all_calls as All.
+  apply forallb_forall with (x:=i) in All; [|apply in_seq; lia].
+  unfold check in All. apply andb_true_iff in All as [Cover _].
+  assert (Op : operand l = [s]) by (unfold operand; rewrite Call; reflexivity).
+  destruct (covers_at _ _ _ _ _ _ Cover Line Op) as [a Hit].
+  exists a. split; [exact Hit|]. exact (proj1 (proj2 (observed i p s a Bound Hit))).
+Qed.
+Print Assumptions observed_at.

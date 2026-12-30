@@ -7,6 +7,21 @@ From Hello Require Import HelloOffsets.
 Require Import Observed ReplayDirect LabelCheck Owners HelloFold.
 Local Open Scope string_scope.
 Local Open Scope nat_scope.
+Local Open Scope list_scope.
+
+(** Lines 27 and 69 call the same thunk. Checking each reported row in
+    isolation misses both a dropped call and a duplicate that replaces it. *)
+Example repeated_call :
+  let code := listing 0 in
+  let omitted := firstn 3 calls0 ++ skipn 4 calls0 in
+  let duplicate := firstn 3 calls0 ++ firstn 1 calls0 ++ skipn 4 calls0 in
+  option_map fst (nth_error calls0 0) = Some (27,"pizlonatedFI9___errno_location") /\
+  option_map fst (nth_error calls0 3) = Some (69,"pizlonatedFI9___errno_location") /\
+  forallb (ReplayDirect.valid code omitted) omitted = true /\
+  covers_calls code 0 omitted = false /\
+  forallb (ReplayDirect.valid code duplicate) duplicate = true /\
+  covers_calls code 0 duplicate = false.
+Proof. vm_compute. easy. Qed.
 
 Example archive_override : label_pc (listing 5) fi = Some 3359 /\
   offset (points 5) 3359 = 0xd500%Z /\ first (seen 5) fi = Some 0x594b0%positive /\
