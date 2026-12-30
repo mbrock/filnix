@@ -4687,7 +4687,7 @@ Proof.
       destruct (proj1 Outside) as (f & block & d & args & F & B & I).
       destruct (Direct n f block d args Outside F B I) as (b & sig & Row & _).
       exact (proj1 (proj2 (proj2 (proj2 (Rows n b Row))))).
-    + exact (SelectAllocRun.alloc_run w md os a ge hs Honest Valid Built Unique x c l pc u H Site Cut Machine Inv).
+    + exact (SelectAllocRun.alloc_run w md os a ge (FileRun a hs) Honest Valid Built Unique x c l pc u H Site Cut Machine Inv).
     + exact (SelectSnapshot.snapshot_run w md os a ge hs Honest Built x c l pc u H Site Cut Machine Inv).
     + exact (SelectConsume.consume_run w md os a ge hs Honest Built Unique x c l pc u H Site Cut Machine Inv).
     + exact (data_run_by (FileRun a hs) Honest x c l pc u Actual H Site Machine Inv).

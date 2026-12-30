@@ -7,7 +7,7 @@ From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Dominan
 From Backend Require Import Asm Plan Layout Emit EmitInst Regs Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64LoopAttempt
   Amd64AuditDecode Amd64File Amd64Checks Amd64AllocatedHome Amd64StaticUsesLines
-  Located LocatedAllocation LocatedNeed SelectRep SelectFile SelectRoutes SelectFragment SelectCompare
+  Located LocatedAllocation LocatedNeed SelectRep SelectFile SelectRoutes SelectFragment SelectCompare SelectRouting
   SelectMoves SelectLet SelectPointerDemand SelectDriver SelectWindows Fuse Gimso SelectRuntimePoll SelectAccessStep SelectLiveness SelectInv.
 From Backend Require SelectRuntime LocatedReplay SelectPointerWrite.
 Import ListNotations.
@@ -82,12 +82,12 @@ Qed.
 
 (** The first two instructions turn the header into a pair of equal
     payload addresses. The next two put the pair in its final homes. *)
-Theorem alloc_moves {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st
+Theorem alloc_moves {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code} (a : addresses rt code) (mode : routing a) ge cut rep c entry f pl rc st
     locals cs b lead locs rest j m fuel t d al arg n off pc :
   let lo := layout_of md in let pm := lo_place lo f in let base := get_reg S64 RAX t + 16 in
   let q := heap_req al n in let mem' := allocated m q base in
   let body_ir := lead ++ Let d P (Alloc al) [arg] :: locs ++ rest in let l := cursor f st locals cs b body_ir j m fuel in
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   program_ok md ge -> SelectRuntime.ready w md c -> reached md ge c l -> LocatedReplay.replay md ge c l ->
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   output_home pm rc entry t d -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some off ->
@@ -111,7 +111,7 @@ Proof.
   destruct (placed_cons _ _ _ _ Here) as [First Rest]. destruct (placed_cons _ _ _ _ Rest) as [Second Tail].
   assert (Range : wrap S64 base = base) by (apply wrap_small; pose proof (proj1 Grant); change (0 <= base < 2^64); lia).
   set (addr := set_reg S64 RAX (wrap S64 base) t). set (u := set_reg S64 RCX (get_reg S64 RAX addr) addr).
-  eapply line_rule; [exact First| |].
+  eapply routed_line; [exact First|apply ordinary_here; discriminate| |].
   - exists (Basic (Lea (mkAddress RAX 16) RAX)). split; [reflexivity|].
     intros p len need E. rewrite file_attempted_basic in E. discriminate.
   - intro h. change (exists next, lreachable ge lo l next /\ run (cut (S pc)) next (S pc) addr).
@@ -119,7 +119,7 @@ Proof.
     assert (Move : moves a c lo l addr [ins "mov" "q" [reg "rax";reg "rcx"]] u).
     { eapply decoded_move with (i:=IMov S64 (SReg RAX) RCX); [auto|reflexivity|intros; discriminate|reflexivity]. }
     destruct Move as (op & suf & args & Line & Permit & Step). injection Line as <- <- <-.
-    eapply line_rule; [exact Second|exact Permit|]. intro h'. rewrite Step. exists l. split; [apply rt_refl|]. rewrite More.
+    eapply routed_line; [exact Second|apply ordinary_here; discriminate|exact Permit|]. intro h'. rewrite Step. exists l. split; [apply rt_refl|]. rewrite More.
     assert (Current : body pm rc entry (after_poll st t) u) by (apply scratch_body; [apply scratch_body; auto|auto]).
     assert (X : get_reg S64 RAX addr = base) by (unfold addr; rewrite get_set_reg_same by easy; now rewrite !Range).
     assert (Y : get_reg S64 RCX u = base) by (unfold u; rewrite get_set_reg_same by easy; now rewrite X,Range).
@@ -138,7 +138,7 @@ Proof.
     { unfold output_home in *. destruct (nm_find d _); [exact Home|]. destruct Home as (e & Slt & At & Valid).
       exists e. split; [exact Slt|]. split; [exact At|destruct Valid; constructor; assumption]. }
     assert (Still : slot_ok rc entry u off) by (destruct Good; constructor; assumption).
-    refine (SelectPointerWrite.save_pair a hs ge lo cut rep c l _ u pm rc entry _ mid out d off (Obj (new_id m base))
+    refine (SelectPointerWrite.save_pair_by a mode ge lo cut rep c l _ u pm rc entry _ mid out d off (Obj (new_id m base))
       Member Lower Out Wide Slot Bounds Still Current Address _ Root Cell Tail Last _).
     + unfold u. now rewrite get_set_reg_other, X by discriminate.
     + intros v Rep Map Private Update Words. rewrite Y in Update. exists next. split; [exact Run|].

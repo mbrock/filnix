@@ -12,7 +12,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64AuditCompiler Amd64AuditEffect Amd64Survives SelectMoves SelectLoadForm SelectRoutes
   SelectWindows SelectLoad SelectLet SelectCompare SelectInv LocatedNeed SelectTyped SelectTerms
   SelectAllocate SelectAllocForm SelectAllocResult SelectLiveness SelectRuntimePoll SelectPointerFrame
-  SelectSpill SelectFlightInputs SelectAccessStep.
+  SelectSpill SelectFlightInputs SelectAccessStep SelectRouting.
 From Backend Require SelectReserved SelectLocalApart SelectLocalHeapWrite SelectLocalKeep LocatedCuts SelectRuntime SelectMapLocal SelectEndLocals.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -22,9 +22,9 @@ Local Open Scope Z_scope.
 Section CallerMode.
 Context {allow_locals : bool}.
 
-Theorem alloc_run {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem alloc_run {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routing a) :
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
-  unique_labels (output_lines os) = true -> run_family w md os a ge allow_locals hs (result:=result) fam_alloc.
+  unique_labels (output_lines os) = true -> run_family_by w md os a ge allow_locals mode (result:=result) fam_alloc.
 Proof.
   intros Honest Valid Built Labels x c l pc u Ok Site Cut Machine Inv.
   destruct (alloc_shape _ Ok) as (ord & eb & off & idx & d & al & n & src & Act & Align & Input & Dest & Loc).
@@ -84,7 +84,7 @@ Proof.
     destruct (reached_live _ _ _ _ _ Valid Plain Reads Env Ready Path) as (state & Rel & _ & History).
     destruct Roots as (K & ro & arrays & Heap & Exclude & [Live _] & Wait & Scanned & Free). rewrite Lines in Placed.
     set (curr := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
-    set (rel := rep os md (inv w md os a ge allow_locals)).
+    set (rel := rep os md (inv_by w md os a ge allow_locals mode)).
     set (i := Let d P (Alloc al) [n]).
     pose proof (local_locations ge (layout_of md) [] (fn x) st locals cs (b_label b) lead
       (i :: (trail ++ extra) ++ rest) (b_jump b) m fuel Lead) as PrefixIR.
@@ -102,13 +102,13 @@ Proof.
       (fun y k e => slots _ _ _ _ _ _ _ _ Active _ _ y k e Plan Ctx) Operands ge m (FValue n) src Input Loc
       ltac:(intros y Eq; cbn [flight_arg_val] in Eq; subst n; now left)) as [Allowed Eval].
     cbn [flight_arg_x] in Eval. rewrite <- Pm in Eval.
-    refine (alloc_setup a ge hs rel c (start os x) u w md K ro arrays entry curr (lowered x) (context x) n src d al
+    refine (alloc_setup_by a ge mode rel c (start os x) u w md K ro arrays entry curr (lowered x) (context x) n src d al
       Ready Plan Ctx Check Active Map Live Wait Heap Machine Placed Loc Allowed (Interior (S (start os x)) ltac:(lia))
       (Interior (S (S (start os x))) ltac:(lia)) Align (Interior (S (S (S (start os x)))) ltac:(lia)) _).
     intros Prepared Back Current Parents Before TLS Arg AlignedArg Reach Here.
     destruct (placed_cons _ _ _ _ Here) as [Call TailLines].
     assert (Compiled : compiles_to_amd64 md (output_lines os)) by (exists os; auto).
-    refine (allocate_call a c ge hs rel (call_at al (start os x)) _ w md K ro arrays entry (fn x) st locals cs (b_label b) ins (b_jump b)
+    refine (allocate_call_by a c ge mode rel (call_at al (start os x)) _ w md K ro arrays entry (fn x) st locals cs (b_label b) ins (b_jump b)
       m fuel (lowered x) (context x) (read_input S64 src u) al (al >=? sixteen) Valid Plain Reads Compiled Honest Ready Outside At Plan Ctx Check
       Prepared Back Before Current Parents _ _ TLS Arg AlignedArg _ Reach Call _).
     { eapply SelectMapLocal.same_words with (u:=u); [| |exact Scanned]; unfold arguments; destruct (al >=? sixteen); reflexivity. }
@@ -129,7 +129,7 @@ Proof.
       eapply (slots _ _ _ _ _ _ _ _ Frame _ _ d P e Plan Ctx); cbn [after SelectCopy.at_inst lc_frame lf_fn];
         rewrite <- Pm; [exact Member|now left]. }
     destruct Home as [Out Sep].
-    refine (alloc_moves w md a hs ge (cuts os md) rel c entry (fn x) (lowered x) (context x) st locals cs (b_label b) lead (trail ++ extra) rest (b_jump b)
+    refine (alloc_moves w md a mode ge (cuts os md) rel c entry (fn x) (lowered x) (context x) st locals cs (b_label b) lead (trail ++ extra) rest (b_jump b)
       m fuel t d al n _ dest (S (call_at al (start os x))) Program Ready Path Replay Plan Ctx Out Wide Slot Member Kind Sep LD
       (bounds_at _ _ _ _ _ _ _ _ Frame) Good Body Lead Last Eval Size Grant Fit TailLines _ _ _ _);
       [apply Interior; lia|apply Interior; lia|apply Interior; lia|].
@@ -146,7 +146,7 @@ Proof.
     destruct (pair_frame w md os a c entry (fn x) st (after_poll st t) out locals cs (b_label b) ins rest (b_jump b) mem' fuel
       t v more more flags arr dest base _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready Frame Plan Ctx Live' Wait' Lock State M Private (fun _ H => H) (fun _ _ _ _ H => H)
       Keep Root Update (or_intror (conj Heads Words)) Prior) as [Frame' Resident].
-    rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
+    rewrite End,Cut'. apply as_tree. apply SelectRun.leaf. split; [now apply Site'|]. constructor; try assumption.
     + unfold backed. rewrite M. exact Mapped.
     + apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
     + destruct Resident as (Heap' & Active' & Parents'). exists more,flags,arr. split; [exact Heap'|]. split.
