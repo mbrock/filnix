@@ -86,3 +86,22 @@ Definition pressure := [IFunc ir_fn{ "export" "pressure"(P %"p", P %"a", P %"b",
 Example spilled_pointer : validated pressure /\
   existsb (fun x => fam_dynamic pressure x && spilled x (TAtom "x")) (items pressure) = true.
 Proof. vm_compute. now split. Qed.
+
+(** The caller copies the address of [read] and passes its pointer on
+    the stack. Changing the first argument to a long preserves the six
+    words and the return window, but changes the signature. *)
+Definition copied k := [IFunc ir_fn{ "export" "copied"(P %"p") -> (RClass L) {
+  @"entry": %"fn" : P = Copy $"read"; %"q" : F = CheckFunction %"fn";
+    rawcall %"r" : L = %"q"(k #11, L #13, W #17, L #23, P %"p") => ret %"r"
+} }; IFunc read].
+
+Example copied_stack : validated (copied W) /\ SelectImport.needs_dynamic (copied W) = false /\
+  existsb (fam_fast (copied W)) (items (copied W)) = false /\
+  existsb (fam_dynamic (copied W)) (items (copied W)) = true /\
+  forallb (family (copied W)) (items (copied W)) = true.
+Proof. vm_compute. repeat split. Qed.
+
+Example copied_mismatch : validated (copied L) /\
+  existsb (fam_dynamic (copied L)) (items (copied L)) = false /\
+  forallb (family (copied L)) (items (copied L)) = false.
+Proof. vm_compute. repeat split. Qed.

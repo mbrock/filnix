@@ -3704,7 +3704,6 @@ Proof.
   pose proof (SelectDynamicForm.decode_spec _ _ _ _ _ _ _ _ _ _ Dec) as (Form & HasFast & Channel). subst op.
   set (op := SelectDynamicForm.dispatch idx d p sig args size cells need results) in *.
   destruct (nth_error _ _) as [b|] eqn:B; [|discriminate]. destruct (local_objects _) eqn:Objects; [|discriminate].
-  destruct (SelectFastSource.copied_function _ _) eqn:Unknown; [discriminate|].
   destruct (slot _ _) as [aux|] eqn:Slot; [|discriminate].
   destruct (Abi.call_signature _ _) as [actual|] eqn:Signature; [|discriminate].
   rewrite !andb_true_iff,!Z.eqb_eq,Z.leb_le,Z.ltb_lt in Ok.
@@ -3727,7 +3726,8 @@ Proof.
   pose proof Inv as [Ready Outside Origin Path Replay Back Phase Roots Program _ Spare].
   destruct Phase as [inner fr st cs fuel pc u Fr _ _ _ _|l pc u Control [s State] Start|l pc u caller dest Resume [Frame (pop & Room & Window & Pending)] _|].
   4: { contradiction. }
-  { unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
+  { unfold call_frame in Fr. destruct (_ <? List.length (fn_params (call_function inner)))%nat; [discriminate|].
+    destruct (fn_blocks (call_function inner)); [discriminate|].
     injection Fr as <-. cbn [lc_frame placed lf_at fr_at] in Match. now destruct (variadic_func _). }
   2: { left. apply (Lift []). exact (finish_pending w md os a ge hs c l pc u caller dest pop (SelectRuntime.linked_origins _ _ Honest) Inv Frame Room Window ltac:(now rewrite Fn) Pending). }
   destruct l as [[f st locals doom pt] cs m fuel]. destruct Control as (Doom & Local & Neg & _).
@@ -3772,15 +3772,52 @@ Proof.
   { rewrite (proj1 (proj2 (proj2 Align))),flat_map_app. cbn [flat_map]. rewrite Src,<- !app_assoc.
     split; apply in_or_app; right; apply in_or_app; right; cbn [app]; [now left|right; now left]. }
   pose proof (nth_error_In _ _ B) as InBlock.
-  pose proof (SelectImport.dynamic_site _ _ _ _ _ Member InBlock (proj1 Both) Unknown) as Dynamic.
   assert (Whole : forall f, In (IFunc f) md -> scope f = true).
   { intros f Here.
     exact (proj1 (forallb_forall (SelectScope.includes scope) md) (Calls _ _ InBlock (proj2 Both)) _ Here). }
   assert (Links : SelectImport.dynamic_links w md a ge).
   { eapply SelectImport.restrict_dynamic; [|exact Scoped]. intros f Here _. now apply Whole. }
   apply (SelectImport.restrict_accounts _ _ _ _ _ scope (fun _ => true) (fun f Here _ => Whole f Here)) in Account.
-  destruct (SelectDynamicTarget.classify w md a ge K m ro u lw cap addr _ _ _ Dynamic Links Account Paths Root)
-    as [[Bad Globals]|(n & tag & entry & -> & -> & Pin & GlobalOk & Row & Target)].
+  assert (Resolution :
+    (function_check_res ge (mkPtr addr cap) = Some (RTrap NotAFunction) /\
+      (forall n, cap = Fn n -> lookup n (ge_globals ge) = Some (mkPtr lw (Fn n)))) \/
+    exists n tag entry, cap = Fn n /\ addr = lw /\ SelectRuntime.function_lower w n = Some lw /\
+      lookup n (ge_globals ge) = Some (mkPtr lw (Fn n)) /\
+      (SelectRuntime.fast_object w n = Some (tag,entry) \/ (tag = 0 /\ SelectRuntime.fast_object w n = None /\
+        exists generic, SelectImport.generic_header w lw generic)) /\
+      (SelectImport.needs_dynamic md = true \/ (tag = sig /\ SelectRuntime.fast_object w n = Some (tag,entry))) /\
+      ((exists g bytes ws res, find_direct n md = Some (Semantics.Defined g) /\
+        (Abi.public_object g = Some (FastAndGeneric tag bytes ws res) \/
+          (tag = 0 /\ 0 < sig /\ Abi.public_object g = Some (GenericOnly bytes ws res))) /\
+        SelectDynamicForm.path_facts md sig args (type_of rc d) n g) \/
+       exists binding adapter, SelectImport.indirect_row w md a ge n lw binding tag adapter /\
+         SelectImport.promise OutsideStep w md a ge n lw binding tag adapter)).
+  { destruct (SelectFastSource.copied_function (fn x) p) as [n|] eqn:Copy.
+    - rewrite !andb_true_iff in Paths. destruct Paths as [[_ Callee] PathOK].
+      pose proof (SelectFastForm.copied_local _ _ _ _ _ _ _ Member Copy Callee) as Local.
+      destruct (SelectFastForm.callee_spec same_classes os md ge _ _ _ _ (proj1 Env) Built Unique Callee)
+        as (g & pl & ctx & i & Fast & _).
+      specialize (Fast Local). destruct (SelectRuntime.initial_fast _ _ _ Ready _ _ _ Fast) as [entry Row].
+      destruct Fast as (_ & Find & bytes & ws & res & Obj). rewrite Find in PathOK.
+      destruct (SelectFunctionGet.function_address md rt ge w c n u m Environment' Honest Ready Local
+        (SelectRetained.history_at _ _ _ _ _ _ _ _ Heap)) as (base & def & Pin & _ & _ & GlobalOk & _).
+      pose proof (SelectFastSource.checked_copy _ _ _ _ _ _ _ _ _ _ _ _ Valid Plain Reads Env Ready AtCheck CheckReplay
+        eq_refl eq_refl Copy GlobalOk) as Copied.
+      change (lookup p (view (lo_place lo (fn x)) st) = Some (WPtr (mkPtr base (Fn n)))) in Copied.
+      rewrite Value in Copied. injection Copied as -> ->.
+      rewrite (SelectRejected.pinned_function _ _ _ _ _ _ _ Root) in Pin. injection Pin as <-.
+      right. exists n,sig,entry. split; [reflexivity|]. split; [reflexivity|].
+      split; [now apply (SelectRejected.pinned_function _ _ _ _ _ _ _ Root)|]. split; [exact GlobalOk|].
+      split; [now left|]. split; [right; now split|]. left. exists g,bytes,ws,res.
+      split; [exact Find|]. split; [now left|]. now apply SelectDynamicForm.path_spec.
+    - pose proof (SelectImport.dynamic_site _ _ _ _ _ Member InBlock (proj1 Both) Copy) as Dynamic.
+      destruct (SelectDynamicTarget.classify w md a ge K m ro u lw cap addr _ _ _ Dynamic Links Account Paths Root)
+        as [Bad|(n & tag & entry & Cap & Addr & Pin & GlobalOk & Row & Target)]; [now left|].
+      right. exists n,tag,entry. split; [exact Cap|]. split; [exact Addr|]. split; [exact Pin|].
+      split; [exact GlobalOk|]. split; [exact Row|]. split; [now left|].
+      destruct Target as [(g & bytes & ws & res & Find & Obj)|Import]; [|now right].
+      left. exists g,bytes,ws,res. split; [exact Find|]. split; [exact Obj|]. now apply SelectDynamicForm.local_spec. }
+  destruct Resolution as [[Bad Globals]|(n & tag & entry & -> & -> & Pin & GlobalOk & Row & ModeOfCall & Target)].
   { left. pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
     pose proof (body_frame _ _ _ _ _ Body) as Frame.
     destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & _).
@@ -3866,7 +3903,7 @@ Proof.
   pose proof (SelectIndirectRun.saved_packet _ _ _ _ _ _ _ _ Supported Given) as Buffered.
   pose proof (SelectMixed.mixed_values _ _ _ _ _ _ _ _ ge Given) as ValuesIn.
   destruct (SelectAuxSlot.aux_slot_ok _ _ _ _ _ Aux (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx)) as [Safe _].
-  destruct Target as [(g & bytes & ws & res & Find & Obj)|(binding & adapter & ImportRow & Promise)].
+  destruct Target as [(g & bytes & ws & res & Find & Obj & Facts)|(binding & adapter & ImportRow & Promise)].
   2: { set (site := ExternalMachine.mkCallSite (b_label b) (binding_of rc d) n args rest (b_jump b)).
        set (here := at_inst (fn x) last [] cs (b_label b) (call::rest) (b_jump b) m fuel).
        assert (CheckedSite : SelectImport.indirect_site ge (config_of lo here) site).
@@ -3893,9 +3930,10 @@ Proof.
            split; [intros i I; apply Open; split; [unfold ret in *; lia|exact (proj2 I)]|exact Exit]. }
   assert (Found : find_fn ge n = Some (Semantics.Defined g)) by (unfold find_fn; now rewrite (proj1 Env),Find).
   unfold skip. rewrite Found.
-  destruct (SelectDynamicForm.local_spec _ _ _ _ _ _ Paths Find) as [(sz & params & out & Obj' & _ & Strong & Ok & Mode)|
+  destruct Facts as [(sz & params & out & Obj' & _ & Strong & Ok & Mode)|
     (t & sz & params & out & pl & Obj' & Lower & Spec)].
-  { destruct Obj as [Other|(Zero & Positive & _)]; [congruence|]. rewrite (proj2 (Z.eqb_neq tag sig) ltac:(lia)) in Reached |- *.
+  { destruct Obj as [Other|(Zero & Positive & _)]; [congruence|].
+    destruct ModeOfCall as [Dynamic|[Same _]]; [|lia]. rewrite (proj2 (Z.eqb_neq tag sig) ltac:(lia)) in Reached |- *.
     destruct Mode as [(Few & FitsSize & Room)|(pl & ctx & im & Lower & Alloc & Empty & Var & Enough & Sep & Types & Ret & Room & Image)].
     2: { pose proof (proj2 (proj2 (proj2 (proj2 (Links Dynamic)))) _ _ _ _ _ _ _ _ _ Find Pin Strong Var Member eq_refl InBlock
            (proj2 Both) Signature (proj1 (Z.eqb_neq _ _) HasFast) Enough) as BodyLink.
@@ -3928,7 +3966,8 @@ Proof.
     intros i I. apply Open. unfold ret. lia. }
   destruct Obj as [Obj|(_ & _ & Other)]; [|congruence].
   destruct Row as [Row|(_ & Missing & _)].
-  2: { destruct (proj1 (proj2 (Links Dynamic)) _ _ _ _ _ _ _ Find Pin Obj) as [addr Present]. congruence. }
+  2: { destruct ModeOfCall as [Dynamic|[_ Present]]; [|congruence].
+       destruct (proj1 (proj2 (Links Dynamic)) _ _ _ _ _ _ _ Find Pin Obj) as [addr Present]. congruence. }
   rewrite Obj in Obj'. injection Obj' as <- _ _ _.
   set (pop := stack_bytes (stack_words g)).
   assert (Common : exists ctx, allocated_context (Abi.module_symbols md) g pl = Some ctx /\ fixed_target g ctx = true /\
@@ -4034,7 +4073,7 @@ Proof.
     SelectCall.packet_at g ys (direct_args md g) t -> 8 <= stack (SelectGenericStack.preload md g pre') ->
     limit (call_machine c) - stack_slack <= stack t -> (0 < stack_words g -> stack t + 24 <= stack (call_machine c)) ->
     rep os md (finish_call []) c next (start os body) (push_address pre' addr')).
-  { destruct (tag =? sig).
+  { destruct (tag =? sig) eqn:TagMatch.
     - destruct Fit as (Name & Enough & ReturnType & Same & Room & ys & Conv & Match & Sent).
       refine (SelectIndirectLocal.invoke w md os a ge (SelectFileExit.local_result OutsideStep w ge) hs c s v
         (start os x + List.length guard)%nat (fn x) last (b_label b) rest (b_jump b) cs m fuel (lowered x) rc d q n base aux args xs ys zs
@@ -4058,7 +4097,8 @@ Proof.
         * clear -Sent. induction Sent; cbn; congruence.
         * intros Positive. assert (1 <= (stack_words g+1)/2) by (apply Z.div_le_lower_bound; lia).
           fold t. fold outgoing in PacketTop. unfold pop,stack_bytes,sixteen in Same. lia.
-    - assert (Reserve : (List.length (fn_params g) <= List.length args)%nat ->
+    - destruct ModeOfCall as [Dynamic|[Same _]]; [|now rewrite Same,Z.eqb_refl in TagMatch].
+      assert (Reserve : (List.length (fn_params g) <= List.length args)%nat ->
         forall plan r, Abi.lower_function sy g = Some plan -> allocated_context sy g plan = Some r ->
         pop + 32 + Z.max 0 (depth r) <= stack_slack).
       { intros Enough plan r L A. unfold sy in L,A. rewrite Lower in L. injection L as <-. rewrite Alloc in A. injection A as <-.

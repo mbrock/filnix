@@ -72,8 +72,8 @@ Definition local_path md sig args result item := match item with
     | _,_ => false end
   | _ => true end.
 
-(** Only the dynamic branch accepts a Double channel. A copied function
-    still uses the integer and pointer decoder. *)
+(** A call that passes words on the stack resumes at the instruction
+    that releases them, even when the caller copied a known function. *)
 Definition dispatch idx d p sig args size cells need results :=
   EPlain idx (PAbi [AOrigin; AReserveResult Registers;
     ADispatch (Tmp p) sig Registers (Abi.fast_args args) (channels_of d) size cells need results;
@@ -124,8 +124,8 @@ Definition admits (destination_ok : plan_item -> output -> bool)
     match decode op,nth_error (fn_blocks (fn x)) ord,local_objects (fn x) with
     | Some (idx,d,p,sig,args,size,cells,need,results),Some b,[] =>
       let rc := context x in let r := binding_of rc d in
-      match SelectFastSource.copied_function (fn x) p,slot (rc_cx rc) KAux,Abi.call_signature r args with
-      | None,Some aux,Some actual =>
+      match slot (rc_cx rc) KAux,Abi.call_signature r args with
+      | Some aux,Some actual =>
         let ws := Abi.fast_args args in
         let fast := SelectFastWindow.prefix rc (eb_label eb) idx p sig ++ SelectIndirectSetup.fast_send rc ws in
         let result := SelectReservation.release (SelectReservation.reservation ws) ++
@@ -137,13 +137,19 @@ Definition admits (destination_ok : plan_item -> output -> bool)
         (sig =? actual) && (0 <=? sig) && (sig <? size_modulus S64) && has_dispatch (pl_blocks (lowered x)) &&
         (if SelectMemoryALU.same_lines (emitted x) (fast ++ result ++ slow) then true else false) &&
         forallb (uninterrupted SelectExternal.runtime_name) slow && SelectFastWindow.single_resume fast result &&
-        forallb (local_path md sig args (type_of rc d)) md
-      | _,_,_ => false end
+        match SelectFastSource.copied_function (fn x) p with
+        | None => forallb (local_path md sig args (type_of rc d)) md
+        | Some n => Nat.ltb (List.length SelectPacket.bank) (List.length ws) &&
+          SelectFastForm.callee md n sig args (type_of rc d) &&
+          match find_direct n md with
+          | Some (Semantics.Defined g) => local_path md sig args (type_of rc d) (IFunc g)
+          | _ => false end
+        end
+      | _,_ => false end
     | _,_,_ => false end
   | _ => false end.
 
-Lemma local_spec md sig args result n g :
-  forallb (local_path md sig args result) md = true -> find_direct n md = Some (Semantics.Defined g) ->
+Definition path_facts md sig args result n g :=
   (exists need ws res, Abi.public_object g = Some (GenericOnly need ws res) /\
     0 < sig /\ Abi.weak_defined (Abi.module_symbols md) n = false /\ SelectFunctionGet.function_ok md n = true /\
     (((List.length args < List.length (fn_params g))%nat /\ need < 2147483648 /\ 40 <= stack_slack) \/
@@ -169,8 +175,12 @@ Lemma local_spec md sig args result n g :
         Layout.stack_bytes (SelectHomes.stack_words g) + 32 + Z.max 0 (depth rc) <= stack_slack /\
         private_inputs md g pl rc = true)) /\
       32 + Z.max 0 (depth rc) <= stack_slack.
+
+Lemma path_spec md sig args result n g :
+  local_path md sig args result (IFunc g) = true -> find_direct n md = Some (Semantics.Defined g) ->
+  path_facts md sig args result n g.
 Proof.
-  intros All Find. rewrite forallb_forall in All. specialize (All _ (find_direct_in _ _ _ Find)).
+  intros All Find. unfold path_facts.
   assert (Name : fn_name g = n).
   { clear All. induction md as [|item md IH]; [discriminate|]. destruct item; cbn [find_direct] in Find;
       try (now apply IH); destruct (name_eqb _ _) eqn:E; try (now apply IH); try discriminate.
@@ -203,4 +213,12 @@ Proof.
   destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate].
   exists rc. split; [reflexivity|].
   rewrite !andb_true_iff,orb_true_iff,!andb_true_iff,Nat.ltb_lt,Z.ltb_lt,Nat.leb_le,!Z.leb_le in All. tauto.
+Qed.
+
+Lemma local_spec md sig args result n g :
+  forallb (local_path md sig args result) md = true -> find_direct n md = Some (Semantics.Defined g) ->
+  path_facts md sig args result n g.
+Proof.
+  intros All Find. apply path_spec; [|exact Find].
+  now apply (proj1 (forallb_forall _ _) All _ (find_direct_in _ _ _ Find)).
 Qed.
