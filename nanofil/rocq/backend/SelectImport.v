@@ -538,8 +538,7 @@ Definition variadic_site md n g :=
 (** A direct call to a variadic definition goes through the generic
     entry. The loader puts zero in the signature word and relocates
     the two addresses that lead to the adapter and its private body. *)
-Definition variadic_links w md {rt code} (a : addresses rt code) :=
-  forall n g, variadic_site md n g ->
+Definition variadic_link w md {rt code} (a : addresses rt code) n g :=
     let generic := impl_symbol 0 (name_text n) in
     exists b body adapter, function_lower w n = Some b /\ generic_header w b adapter /\
       (forall pc, label_pc code generic = Some pc -> adapter = address_of a pc) /\
@@ -548,6 +547,9 @@ Definition variadic_links w md {rt code} (a : addresses rt code) :=
         accessible S64 body v = true /\
         forall pl pc, Abi.lower_function (Abi.module_symbols md) g = Some pl ->
           label_pc code (impl_symbol (pl_sig pl) (name_text n)) = Some pc -> word_at v body = address_of a pc.
+
+Definition variadic_links w md {rt code} (a : addresses rt code) :=
+  forall n g, variadic_site md n g -> variadic_link w md a n g.
 
 Definition links OutsideStep w table rt code (a : addresses rt code) md ge :=
   linked_imports w md a ge table /\ honest_imports OutsideStep w rt a ge table md /\
