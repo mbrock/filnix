@@ -172,7 +172,7 @@ Qed.
 Definition links_on_for s extended E w table rt code (a : addresses rt code) md ge :=
   imports_on s extended w md a ge table /\
   (honest_imports E w rt a ge table md /\ forall origin, library_imports w md a ge table E origin) /\
-  (dynamic_links w md a ge /\ accounts E w md a ge) /\
+  (dynamic_links_on s w md a ge /\ accounts E w md a ge) /\
   SelectFree.free_links w a md ge /\ variadic_links w md a /\ SelectWeak.weak_links w md ge.
 
 Definition links_for := links_on_for (fun _ => true).
@@ -187,7 +187,10 @@ Definition links_on s := links_on_for s false.
 Lemma restrict_links s extended E w table rt code (a : addresses rt code) md ge :
   links_for extended E w table rt code a md ge -> links_on_for s extended E w table rt code a md ge.
 Proof.
-  intros [[Rows Calls] Rest]. split; [split; [exact Rows|]|exact Rest].
+  intros [[Rows Calls] [Imports [[Dynamic Account] Rest]]]. split.
+  2: { split; [exact Imports|]. split; [split; [|exact Account]|exact Rest].
+       eapply restrict_dynamic; [|exact Dynamic]. reflexivity. }
+  split; [exact Rows|].
   intros n f block d args Outside Member Block Site.
   destruct (Calls n f block d args Outside Member Block Site) as (b & sig & Row & Tag & Ret & Route).
   exists b,sig. split; [exact Row|]. split; [exact Tag|]. split; [exact Ret|].
@@ -202,7 +205,7 @@ Proof. apply restrict_links. Qed.
 Definition open_links_on s extended E w table rt code (a : addresses rt code) md ge origin :=
   imports_on s extended w md a ge table /\
   (open_imports E w rt a ge table md origin /\ library_imports w md a ge table E origin) /\
-  (dynamic_links w md a ge /\ accounts E w md a ge) /\
+  (dynamic_links_on s w md a ge /\ accounts E w md a ge) /\
   SelectFree.free_links w a md ge /\ variadic_links w md a /\ SelectWeak.weak_links w md ge.
 
 Definition open_links_for := open_links_on (fun _ => true).

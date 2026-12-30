@@ -62,7 +62,7 @@ Proof.
   pose proof (suspended_floor _ _ _ (body_frame _ _ _ _ _ Body) Bounds) as Range.
   replace (frame_link rc parent::ls) with (if rc_framed rc then frame_link rc parent::ls else ls) by now rewrite Framed.
   eapply chain_cons with (before:=before) (pl:=pl) (parent:=parent); try eassumption; try lia; try solve [intros; reflexivity].
-  - right. exists outgoing,alloc,drop. replace (stack before-outgoing-8) with (stack entry) by lia.
+  - right. left. exists outgoing,alloc,drop. replace (stack before-outgoing-8) with (stack entry) by lia.
     destruct Saves as (Base & _ & A & B & C & _).
     split; [exact Out|]. split; [exact Size|]. split; [exact Room|]. split; [exact Drop|]. split; [lia|].
     split; [change (get_reg S64 RBP t = stack entry-8); congruence|]. split; [exact BX|].

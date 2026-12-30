@@ -363,6 +363,33 @@ Definition thunk_case c s f lf pd rest (prior : machine -> Prop) :=
     backed c before /\ lf_doomed lf = None /\ lf_locals lf = [] /\
     forall m fuel, frame_at (prior parent) c parent (mkLConfig lf rest m fuel) before.
 
+(** The adapter saves the caller's registers before it asks the runtime
+    to copy the arguments. The private body returns to that adapter,
+    which restores the registers before the caller reads its result. *)
+Definition promoted_case c s f lf pd rest (prior : machine -> Prop) :=
+  exists inner caller d resume parent before ls,
+    let pop := stack_bytes (Z.of_nat (List.length (Abi.fast_params (fn_params f)) - 2)) in
+    let restore := set_reg S64 RBX (get_reg S64 RBX before) (set_reg S64 R12 (get_reg S64 R12 before)
+      (set_reg S64 R13 (get_reg S64 R13 before) s)) in
+    s = call_machine inner /\ borrowed c inner /\
+    (stack (call_machine c) + 8 <= tls s \/ tls s + 24 <= stack s)%Z /\
+    variadic_func f = true /\
+    pd = converted_pending (SelectResult.result_binding caller d) (fn_ret f) /\
+    (exists pl, Abi.lower_function (Abi.module_symbols md) (lf_fn lf) = Some pl /\
+      allocated_context (Abi.module_symbols md) (lf_fn lf) pl = Some caller) /\
+    call_home (lo_place lo (lf_fn lf)) caller d /\
+    promoted_window md outputs a lf rest caller d f s resume pop /\
+    suspended md (call_machine c) rest parent before ls caller restore s /\
+    (0 <= pop <= 496)%Z /\ (pop mod 16 = 0)%Z /\ (stack s + pop + 40 = stack before)%Z /\
+    get_reg S64 RBX s = tls parent /\
+    read_at S64 (bytes s) (stack s+pop+8) = get_reg S64 R13 before /\
+    read_at S64 (bytes s) (stack s+pop+16) = get_reg S64 R12 before /\
+    read_at S64 (bytes s) (stack s+pop+24) = get_reg S64 RBX before /\
+    rc_framed caller = true /\ frame_link caller parent <> 0%Z /\ backed c before /\
+    lf_doomed lf = None /\ lf_locals lf = [] /\ local_objects (lf_fn lf) = [] /\
+    (forall name pred, lf_at lf <> Enter name pred) /\
+    forall m fuel, frame_at (prior parent) c parent (mkLConfig lf rest m fuel) before.
+
 (** The callee saves the caller's entry machine and the state just
     before the call. Its return restores this particular frame, so
     the caller can in turn use its own saved return address. *)
@@ -382,6 +409,7 @@ Fixpoint returns_to c s f cs := match cs with
         forall m fuel, frame_at (returns_to c parent (lf_fn lf) rest) c parent (mkLConfig lf rest m fuel) before)
     \/ (variadic_func f = false /\ adapter_case c s f lf pd rest (fun parent => returns_to c parent (lf_fn lf) rest))
     \/ thunk_case c s f lf pd rest (fun parent => returns_to c parent (lf_fn lf) rest)
+    \/ (local_objects f = [] /\ promoted_case c s f lf pd rest (fun parent => returns_to c parent (lf_fn lf) rest))
   end.
 
 (** Each nested entry borrows stack space from the same outer call.
@@ -391,7 +419,7 @@ Lemma nested_address c s f cs : returns_to c s f cs -> cs <> [] ->
   exists inner pc, s = call_machine inner /\ borrowed c inner /\
     pc < List.length (output_lines outputs) /\ caller_pc s = address_of a pc.
 Proof.
-  destruct cs as [|[lf pd] rest]; [contradiction|]. intros [Direct|[Adapter|Thunk]] _.
+  destruct cs as [|[lf pd] rest]; [contradiction|]. intros [Direct|[Adapter|[Thunk|Promoted]]] _.
   - destruct Direct as (inner & caller & d & pc & -> & Loan & _ & _ & _ & Saved & _).
     destruct (Saved (call_memory c) 0%Z) as (_ & _ & _ & _ & _ & Bound & PC & _).
     exists inner,pc. auto.
@@ -402,6 +430,10 @@ Proof.
   - destruct Thunk as (inner & caller & d & resume & parent & before & ls & entry & mid & outgoing & alloc & pop &
       Eq & Loan & _ & _ & _ & _ & _ & _ & Window & _).
     destruct Window as (res & srcs & done & out & ok & exc & pc & last & exit & _ & _ & _ & _ & Bound & PC & _).
+    exists inner,pc. auto.
+  - destruct Promoted as (_ & inner & caller & d & pc & parent & before & ls & Eq & Loan & _ & _ & _ & _ & _ & Window & _).
+    unfold promoted_window in Window. destruct (Abi.generic_result _) in Window.
+    destruct Window as (res & done & ok & exc & finish & last & _ & _ & _ & Bound & PC & _).
     exists inner,pc. auto.
 Qed.
 

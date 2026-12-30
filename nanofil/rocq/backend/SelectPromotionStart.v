@@ -18,7 +18,7 @@ Lemma start w md os rt (a : addresses rt (output_lines os)) c l parent before en
   retained_on w md c l before K ro arrays -> mapped_slots w s K (lc_mem l) before ->
   chain md s ((lf,pd)::cs) entry entry links -> callers_linked w s entry entry ->
   retained_on w md c l entry K ro arrays -> lock_state w (bytes entry) (tls s) = released ->
-  (forall x, stack before <= x -> bytes entry x = bytes before x) -> mapped entry = mapped before ->
+  (forall x, stack before <= x -> ~ cc s x -> bytes entry x = bytes before x) -> mapped entry = mapped before ->
   limit s - stack_slack <= stack u <= stack entry -> tls u = tls s -> mapped u = mapped entry ->
   (forall x, ~ cc s x -> x < limit s - stack_slack \/ stack entry <= x -> bytes u x = bytes entry x) ->
   backed c u /\ retained_on w md c l u K ro arrays /\ lock_state w (bytes u) (tls s) = released /\

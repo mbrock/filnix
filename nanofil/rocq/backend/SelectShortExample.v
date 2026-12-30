@@ -3,7 +3,7 @@
     missing arguments before it tries to move six words. *)
 
 From Stdlib Require Import List String Bool ZArith.
-From Nanofil Require Import Term Syntax IRNotation.
+From Nanofil Require Import Term Syntax Values Memory Semantics IRNotation.
 From Backend Require Import Regs Amd64Compiled Amd64AuditCompiler Gimso SelectRep SelectDriver SelectFamilies.
 From Backend Require SelectDynamicForm SelectDynamicExample.
 Import ListNotations.
@@ -66,9 +66,24 @@ Proof.
 Qed.
 
 Example generic_only_full : let m := Only.program Only.two in
-  validated m /\ existsb (fam_dynamic m) (items m) = false /\
+  validated m /\ existsb (fam_dynamic m) (items m) = true /\
   let args := [Arg W (Const 7); Arg W (Const 9)] in
   exists sig, Abi.call_signature CVoid args = Some sig /\
-    SelectDynamicForm.local_path m sig args RVoid (IFunc Only.variadic) = false /\
+    SelectDynamicForm.local_path m sig args RVoid (IFunc Only.variadic) = true /\
     SelectDynamicForm.local_path m sig args RVoid (IFunc Only.fixed) = true.
 Proof. intro m. split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|]. eexists. now repeat split. Qed.
+
+(** A short call reaches the argument reporter, never the private body.
+    A weak definition may resolve elsewhere. The inline packet holds
+    only 32 cells, and the reserved signature has no fast branch. *)
+Definition weak_format := ir_fn{ "weak" "format"(W %"a", W %"b") -> RVoid {
+  @"entry": %"cursor" : P = VaArgs #16 => ret void
+} }.
+
+Example refused_promotion :
+  let arg := Arg W (Const 7) in let args := [arg;arg] in
+  indirect_call_conv Only.variadic CVoid [arg] [WInt 7] = Some (ConvTrap ArgumentSize) /\
+  SelectDynamicForm.local_path [IFunc Only.two;IFunc weak_format] 1 args RVoid (IFunc weak_format) = false /\
+  SelectDynamicForm.local_path (Only.program Only.two) 1 (repeat arg 33) RVoid (IFunc Only.variadic) = false /\
+  SelectFastForm.decode (SelectFastForm.fast_op 0 (SelectResult.Plain None) (TAtom "p") Abi.never_signature args 16 [] 0 []) = None.
+Proof. vm_compute. now repeat split. Qed.

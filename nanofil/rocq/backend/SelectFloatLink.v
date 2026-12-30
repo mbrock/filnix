@@ -188,16 +188,25 @@ Proof.
       destruct Enter as (_ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & _ & Canon & _). exact Canon.
 Qed.
 
-(** We now compile the same caller and variadic function in one file.
-    The pointer can name the local function. Its object points to the
-    adapter that the compiler emitted for that definition. *)
+(** The second caller sends enough arguments to run the function.
+    Its adapter reads the address of the private body from a separate
+    word. We check both addresses in the compiled file. *)
 Module LocalAdapter.
-Definition file := [IFunc caller; IFunc variadic].
+Import IRNotation.
+Definition full := ir_fn{ "export" "full"(P %"p") -> (RClass L) {
+  @"start": %"q" : F = CheckFunction %"p"; rawcall %"r" : L = %"q"(L #6442450961, W #9) => ret %"r"
+} }.
+Definition file := [IFunc caller; IFunc variadic; IFunc full].
 Definition assembly := Eval vm_compute in match force_pieces (module_code_allocated file) with
   | Some os => os | None => [] end.
 Definition lines := Eval vm_compute in output_lines assembly.
 Definition start := Eval vm_compute in match label_pc lines variadic_entry with Some pc => pc | None => 0%nat end.
 Definition link := mkLinkage (fun s => option_map sample_address (label_pc lines s)) (fun _ _ => None) no_stops.
+Definition cell := Eval vm_compute in match linked_word link (variadic_entry ++ ".body") 0 with
+  | Some p => p | None => 0 end.
+Definition private := Eval vm_compute in match Abi.lower_function (Abi.module_symbols file) variadic with
+  | Some pl => Layout.impl_symbol (Plan.pl_sig pl) "many" | None => "" end.
+Definition body_pc := Eval vm_compute in match label_pc lines private with Some pc => pc | None => 0%nat end.
 Definition addresses_here : addresses link lines.
 Proof.
   refine (Build_addresses link lines sample_address (fun x => if (Nat.ltb (index_of x) (List.length lines) &&
@@ -213,25 +222,40 @@ Proof.
 Defined.
 
 Definition local_world := SelectRuntime.World (fun _ _ => False) (fun _ _ _ => True)
-  (fun v _ => accessible S64 144 v = true /\ word_at v 144 = 0 /\
-    accessible S64 136 v = true /\ word_at v 136 = sample_address start) (fun _ _ => released)
+  (fun v _ => (accessible S64 144 v = true /\ word_at v 144 = 0 /\
+    accessible S64 136 v = true /\ word_at v 136 = sample_address start) /\
+    accessible S64 cell v = true /\ word_at v cell = sample_address body_pc) (fun _ _ => released)
   (fun _ => (0,0)) (fun _ => None) [] 2064 (fun n => if name_eqb n many then Some 128 else None)
   (fun _ => None) (fun _ => false) [] empty_frame (0,0).
 Definition local_env := mkGenv file [(many,mkPtr 128 (Fn many))] (fun _ _ => None).
 End LocalAdapter.
 Import LocalAdapter.
 
+(** The second call reaches the link check. The first call alone would
+    leave its premise false because it supplies only one argument. *)
+Example body_required : In (IFunc full) file /\ find_direct many file = Some (Semantics.Defined variadic) /\
+  variadic_func variadic = true /\ exists block q r args sig,
+    In block (fn_blocks full) /\ In (RawCall r (Tmp q) args) (b_insts block) /\
+    Abi.call_signature r args = Some sig /\ sig <> Abi.never_signature /\
+    (List.length (fn_params variadic) <= List.length args <= 32)%nat.
+Proof.
+  split; [right; right; now left|]. split; [reflexivity|]. split; [reflexivity|].
+  do 5 eexists. split; [left; reflexivity|]. split; [right; left; reflexivity|].
+  split; [reflexivity|]. vm_compute. split; [discriminate|lia].
+Qed.
+
 Example pinned : validated file /\ compiles_to_amd64 file lines /\ needs_dynamic file = true /\
   (exists need ws res, Abi.public_object variadic = Some (Plan.GenericOnly need ws res)) /\
   Abi.weak_defined (Abi.module_symbols file) many = false /\ function_lower local_world many = Some 128 /\
-  label_pc lines variadic_entry = Some start /\ (exists v m, represents_memory local_world v m) /\
+  label_pc lines variadic_entry = Some start /\ linked_word link (variadic_entry ++ ".body") 0 = Some cell /\
+  label_pc lines private = Some body_pc /\ (exists v m, represents_memory local_world v m) /\
   dynamic_links local_world file addresses_here local_env.
 Proof.
   split; [vm_compute; reflexivity|]. split; [exists assembly; vm_compute; now repeat split|].
-  split; [reflexivity|]. split; [do 3 eexists; reflexivity|]. do 3 (split; [reflexivity|]).
+  split; [reflexivity|]. split; [do 3 eexists; reflexivity|]. do 5 (split; [reflexivity|]).
   split.
   { exists (mkMachine (fun _ => 0) (fun _ => false)
-      (write_at S64 (fun _ => 0) 136 (sample_address start)) (fun _ => true)),
+      (write_at S64 (write_at S64 (fun _ => 0) 136 (sample_address start)) cell (sample_address body_pc)) (fun _ => true)),
       (mkMem (fun _ => 0) [] (fun _ => CNone) (fun _ => None)). vm_compute. now repeat split. }
   intros _. split.
   - intros n g b _ Pin. cbn [local_world function_lower] in Pin.
@@ -240,9 +264,16 @@ Proof.
     + intros n g sig need ws res b Find Pin Obj. cbn [local_world function_lower] in Pin.
       destruct (name_eqb n many) eqn:E; [|discriminate]. apply term_eqb_eq in E. subst n.
       change (Some (Semantics.Defined variadic) = Some (Semantics.Defined g)) in Find. injection Find as <-. discriminate.
-    + split; [intros; discriminate|]. intros n g need ws res b _ _ Pin _. cbn [local_world function_lower] in Pin.
+    + split; [intros; discriminate|]. split.
+      2: { intros n g b f block q r args sig Find Pin. cbn [local_world function_lower] in Pin.
+           destruct (name_eqb n many) eqn:E; [|discriminate]. apply term_eqb_eq in E. subst n.
+           change (Some (Semantics.Defined variadic) = Some (Semantics.Defined g)) in Find. injection Find as <-.
+           intros. exists cell. split; [reflexivity|]. intros v m [_ [Access Read]]. split; [exact Access|].
+           intros pl pc Plan Label. vm_compute in Plan. injection Plan as <-.
+           change (Some body_pc = Some pc) in Label. now injection Label as <-. }
+      intros n g need ws res b _ _ Pin _. cbn [local_world function_lower] in Pin.
       destruct (name_eqb n many) eqn:E; [|discriminate]. apply term_eqb_eq in E. subst n. injection Pin as <-.
       exists (sample_address start). split; [reflexivity|]. split.
-      * split; [vm_compute; discriminate|intros v m H; exact H].
+      * split; [vm_compute; discriminate|intros v m H; exact (proj1 H)].
       * intros pc Label. change (Some start = Some pc) in Label. now injection Label as <-.
 Qed.

@@ -48,7 +48,7 @@ Lemma only_short {result : FileCall.exit_contract} (LocalExit : SelectCall.local
   let l := mkLConfig (mkLFrame f st [] None (Exec b (RawCall r (Tmp q) args::rest) j)) cs m fuel in
   let code := output_lines os in let lines := setup rc args in let last := (pc + List.length lines)%nat in
   force_pieces (module_code_allocated md) = Some os -> unique_labels code = true ->
-  SelectRuntime.honest w rt -> program_environment md ge -> SelectRuntime.ready w md c ->
+  SelectRuntime.honest w rt -> program_environment md ge -> SelectRuntime.ready w md c -> amd64_reaches a c pc u ->
   backed c u -> SelectRetained.resident w md c l u -> active_frame w md os a c s l u ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
   lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
@@ -62,11 +62,11 @@ Lemma only_short {result : FileCall.exit_contract} (LocalExit : SelectCall.local
   (forall i, (pc < i <= last)%nat -> cuts os md i = false) ->
   segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
 Proof.
-  intros sy lo pm l code lines last Built Unique Honest Env Ready Back Roots State Plan Ctx Framed Depth Q Checked Given
+  intros sy lo pm l code lines last Built Unique Honest Env Ready Machine Back Roots State Plan Ctx Framed Depth Q Checked Given
     Aux Off Word Small Pin Links Dynamic Strong Ok Find Object Len Few Fits Room Here Last Free.
   refine (setup_segment LocalExit w md os a ge hs c s u l pc pl rc off base _ R args xs zs after Ready Back Roots State Plan Ctx Framed
-    Aux Off Word Small Given Len Here Free _).
-  intros v (_ & _ & Base & Size & _ & Regs) _ Mapped Hist Line.
+    Aux Off Word Small Given Len Here Free Machine _).
+  intros v Path (_ & _ & Base & Size & _ & Regs) _ Mapped Hist Line.
   assert (SP : stack v = stack u) by (apply Regs; now left).
   destruct (adapter_room _ _ _ _ _ _ _ _ _ _ Ready Back State Plan Ctx Framed Depth) as (_ & Low & Range).
   assert (Need : need = 8 * Z.of_nat (List.length (fn_params g))).
@@ -75,8 +75,12 @@ Proof.
     - injection Object as <- _ _. now rewrite Zlength_correct,length_map.
     - destruct (Abi.signature _ _) as [sg|]; [|discriminate]. destruct (Z.eqb sg Abi.never_signature); [|discriminate].
       injection Object as <- _ _. now rewrite Zlength_correct,length_map. }
-  refine (short_jump w md os a c ge lo hs l v last g n base need ws res after Built Unique Ready Honest Pin Links Dynamic
-    Strong Ok Find Object Mapped Hist Base _ Fits _ _ Line Last _); try lia.
+  refine (only_jump w md os a c ge lo hs l v last g n base need ws res after Built Unique Ready Honest Pin Links Dynamic
+    Strong Ok Find Object Mapped Hist Base Path _ _ Line Last _); try lia.
+  intros index _ Pos Body Inside.
+  refine (SelectGenericRoute.early_stop w md os a c ge lo hs l (push_address v (address_of a (S last))) index (impl_symbol 0 (name_text n)) need ws res true after
+    Built Unique Ready Mapped _ _ Body Inside _ _ _); try lia.
+  1: change (get_reg S64 RDX v < need); lia.
   assert (Found : find_fn ge n = Some (Semantics.Defined g)) by (unfold find_fn; now rewrite (proj1 Env),Find).
   exact (short_call ge lo f st [] b rest j cs m fuel r q n base args g xs Q Checked (packed_values _ _ _ _ _ _ _ _ ge Given) Found Few).
 Qed.
@@ -93,7 +97,7 @@ Theorem local_call {result : FileCall.exit_contract} (LocalExit : SelectCall.loc
   let R := fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap in
   force_pieces (module_code_allocated md) = Some os -> unique_labels code = true ->
   validated md -> SelectRuntime.honest w rt -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  SelectRuntime.ready w md c -> reached md ge c l -> backed c u -> SelectRetained.resident w md c l u ->
+  SelectRuntime.ready w md c -> amd64_reaches a c pc u -> reached md ge c l -> backed c u -> SelectRetained.resident w md c l u ->
   active_frame w md os a c s l u -> fuel < 0 -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
   local_objects f = [] -> call_home pm rc d -> lookup q (view pm st) = Some (WPtr (mkPtr base (Fn n))) ->
@@ -122,12 +126,12 @@ Theorem local_call {result : FileCall.exit_contract} (LocalExit : SelectCall.loc
     after c next dst (push_address pre ret)) ->
   segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
 Proof.
-  intros sy lo outer pm r call l lf pd callers code target lines last tail pop R Built Unique Valid Honest Plain Reads Env Ready Path
+  intros sy lo outer pm r call l lf pd callers code target lines last tail pop R Built Unique Valid Honest Plain Reads Env Ready Machine Path
     Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Home Q Checked Given Aux Off Word Small Pin Links Dynamic Row
     Ok Find Object Blocks Types Ret Len Fit Reserve Load Label Bound Cut Here Last There Free Exit End.
   refine (setup_segment LocalExit w md os a ge hs c s u l pc pl rc off base _ R args xs zs after Ready Back Roots State Plan Ctx Framed
-    Aux Off Word Small Given Len Here ltac:(intros; apply Free; unfold last,lines; lia) _).
-  intros v Prep Packet Mapped Hist Line. pose proof Prep as (_ & Thread & Base & Size & _ & Regs).
+    Aux Off Word Small Given Len Here ltac:(intros; apply Free; unfold last,lines; lia) Machine _).
+  intros v _ Prep Packet Mapped Hist Line. pose proof Prep as (_ & Thread & Base & Size & _ & Regs).
   assert (SP : stack v = stack u) by (apply Regs; now left).
   destruct (adapter_room _ _ _ _ _ _ _ _ _ _ Ready Back State Plan Ctx Framed Depth) as (TLS & Low & Floor).
   fold outer in TLS,Low,Floor.

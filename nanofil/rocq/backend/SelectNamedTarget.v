@@ -105,7 +105,11 @@ Qed.
 Lemma target os md {rt} (a : addresses rt (output_lines os)) w n g pl rc need ws res :
   let sy := Abi.module_symbols md in let generic := impl_symbol 0 (name_text n) in
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
-  variadic_links w md a -> variadic_site md n g -> function_ok md n = true ->
+  find_direct n md = Some (Semantics.Defined g) -> function_ok md n = true ->
+  (exists body, linked_word rt (generic ++ ".body") 0 = Some body /\
+    forall v m, represents_memory w v m -> accessible S64 body v = true /\
+      forall plan pc, Abi.lower_function sy g = Some plan ->
+        label_pc (output_lines os) (impl_symbol (pl_sig plan) (name_text n)) = Some pc -> word_at v body = address_of a pc) ->
   Abi.lower_function sy g = Some pl -> allocated_context sy g pl = Some rc -> pl_object pl = GenericOnly need ws res ->
   exists i body, let y := Item i g pl rc Entry in
     In y (items md) /\ listing os i g pl rc /\ linked_word rt (generic ++ ".body") 0 = Some body /\
@@ -113,9 +117,8 @@ Lemma target os md {rt} (a : addresses rt (output_lines os)) w n g pl rc need ws
     (forall v m, represents_memory w v m -> accessible S64 body v = true /\ word_at v body = address_of a (start os y)) /\
     (start os y < List.length (output_lines os))%nat.
 Proof.
-  intros sy generic Built Unique Links Site Ok Lower Ctx Kind.
-  destruct (Links _ _ Site) as (b & body & adapter & _ & _ & _ & Link & Read).
-  destruct Site as [Find _]. unfold function_ok in Ok. rewrite Find in Ok. destruct (Abi.getter_target _ _); try discriminate.
+  intros sy generic Built Unique Find Ok (body & Link & Read) Lower Ctx Kind.
+  unfold function_ok in Ok. rewrite Find in Ok. destruct (Abi.getter_target _ _); try discriminate.
   rewrite andb_true_iff,name_eqb_true,negb_true_iff in Ok. destruct Ok as [Name Plain].
   destruct (In_nth_error _ _ (find_direct_in _ _ _ Find)) as [i At].
   destruct (emitted_listing _ _ _ _ Built At Plain) as (p & r & Plan & Alloc & Listed).

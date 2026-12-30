@@ -9,7 +9,7 @@ From Backend Require Import Asm Text Plan Layout EmitInst Regs Amd64Word Amd64Me
   Located LocatedAllocation Gimso SelectRep SelectFile SelectFragment SelectMoves SelectReturn SelectALU SelectSpill
   SelectFootprint SelectFastGuard SelectFastSetup SelectFastWindow SelectAccessStep SelectDriver SelectInv SelectFlow
   SelectLiveness SelectAuxSlot SelectCall SelectInvoke.
-From Backend Require SelectRuntime SelectRetained SelectSpanGuard SelectMismatch SelectImport.
+From Backend Require SelectRuntime SelectRetained SelectSpanGuard SelectMismatch SelectImport SelectNamedGetter.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -37,13 +37,15 @@ Lemma fast_prefix {result : FileCall.exit_contract} (LocalExit : SelectCall.loca
   (tag <> sig -> 0 <= sig < size_modulus S64 /\
     label_pc (output_lines os) (local_label (rc_cx rc) b (decimal idx) "generic") = Some dst /\ cuts os md dst = false) ->
   placed_at (output_lines os) pc lines -> (forall j, (pc < j <= last)%nat -> cuts os md j = false) ->
-  (forall v, active_frame w md os a c s next v -> backed c v -> SelectRetained.resident w md c next v ->
+  amd64_reaches a c pc u ->
+  (forall v, amd64_reaches a c (if tag =? sig then last else dst) v ->
+    active_frame w md os a c s next v -> backed c v -> SelectRetained.resident w md c next v ->
     contents s v d = base -> segment FileCall.owned result a hs ge (layout_of md) (cuts os md) after c false next
       (if tag =? sig then last else dst) v) ->
   segment FileCall.owned result a hs ge (layout_of md) (cuts os md) after c false l pc u.
 Proof.
   intros f sy pm lines last V Plain Reads Env Honest Ready Path State Back Roots Steps Mem CS Fn Locals First Last Ghost
-    Plan Ctx Body Aux Slot Alive Pair Header Link Lower Row Branch Here Inside Exit.
+    Plan Ctx Body Aux Slot Alive Pair Header Link Lower Row Branch Here Inside Reach Exit.
   pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.
   destruct (aux_slot_ok _ _ _ _ _ Aux Area) as [Safe _].
   assert (Read : forall v m, SelectRuntime.represents_memory w v m ->
@@ -88,10 +90,12 @@ Proof.
   { apply Inside. unfold last. destruct lines; [contradiction|cbn [List.length]; lia]. }
   destruct lines; [contradiction|].
   refine (placed_continuation FileCall.owned result a hs c ge (layout_of md) (cuts os md) after _ last l _ _ _ _ _
-    (rt_refl _ _ _) Here eq_refl ltac:(intros; apply Inside; lia) Outer).
-  intros dest l' t j _ (-> & -> & At & B & R & Word) To. specialize (Exit t At B R Word).
+    (rt_refl _ _ _) Here eq_refl ltac:(intros; apply Inside; lia)
+    (SelectNamedGetter.follows a c ge _ result post _ _ _ _ _ Here eq_refl Reach Outer)).
+  intros dest l' t j _ [(-> & -> & At & B & R & Word) Follow] To.
+  specialize (Follow j To).
   destruct (Z.eqb_spec tag sig) as [Same|Diff].
-  - change (j = last) in To. now rewrite To,Open.
+  - change (j = last) in To. rewrite To in Follow |- *. rewrite Open. now apply Exit.
   - change (label_pc (output_lines os) label = Some j) in To.
-    destruct (Branch Diff) as [_ [Target Interior]]. rewrite Target in To. injection To as <-. now rewrite Interior.
+    destruct (Branch Diff) as [_ [Target Interior]]. rewrite Target in To. injection To as <-. rewrite Interior. now apply Exit.
 Qed.

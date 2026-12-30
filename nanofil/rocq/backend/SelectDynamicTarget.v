@@ -32,7 +32,7 @@ Proof.
        - inversion Native as [|id]; subst. destruct (ro id); discriminate.
        - destruct (ro b); discriminate. }
   pose proof (SelectRejected.pinned_function _ _ _ _ _ _ _ Root) as Pin.
-  destruct (Links Dynamic) as (Globals & Fast & _ & Generic).
+  destruct (Links Dynamic) as (Globals & Fast & _ & Generic & _).
   destruct (Account Dynamic n lw Pin) as [[g Find]|(b & tag & adapter & Row & Promise)].
   - pose proof (Globals _ _ _ Find Pin) as Global.
     destruct (Z.eqb_spec lw addr) as [<-|Diff].

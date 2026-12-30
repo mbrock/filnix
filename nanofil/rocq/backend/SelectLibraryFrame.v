@@ -46,7 +46,7 @@ Proof.
     (SP & PC & Saves & Map' & Same & BX & TLS & Size & Packet) Initial From Active.
   pose proof Program as (V & Plain & Reads & Env).
   destruct (SelectPromotionStart.start w md os rt a c l s u entry child _ _ ls rc K ro arrays V Ready Honest Back Member
-    Frame Framed Saved Old Slots Chain Linked Heap Lock Above Map ltac:(fold base; lia) TLS Map' Same)
+    Frame Framed Saved Old Slots Chain Linked Heap Lock (fun p P _ => Above p P) Map ltac:(fold base; lia) TLS Map' Same)
     as (Back' & New & Free & Head & Lim & _ & Child & Scan & Stack).
   fold base in Head,Lim,Stack,TLS,Same. fold m in Scan.
   pose proof (chain_above _ _ _ _ _ _ child Chain Stack) as NewChain.

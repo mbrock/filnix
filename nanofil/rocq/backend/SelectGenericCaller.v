@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64StaticUsesLines Amd64LoopGuard Located LocatedAllocation Gimso SelectRep SelectStack SelectCall
   SelectReturn SelectDriver SelectInv SelectLocal SelectFragment SelectFile SelectInvoke SelectPacket
   SelectSpill SelectGenericSend SelectGenericSetup SelectAdapterCall SelectRoutes.
-From Backend Require SelectRuntime SelectRetained.
+From Backend Require SelectRuntime SelectRetained SelectNamedGetter.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
@@ -23,12 +23,13 @@ Lemma setup_segment {result : FileCall.exit_contract} (LocalExit : SelectCall.lo
   slot (rc_cx rc) KAux = Some off -> 8 <= off <= depth rc -> contents s u off = base -> wrap S64 base = base ->
   packed rc s u e R args xs zs -> (length args <= 32)%nat -> placed_at (output_lines os) pc (lines ++ [generic_line]) ->
   (forall i, (pc < i <= last)%nat -> cuts os md i = false) ->
-  (forall v, prepared s u v base args -> packet_at c R v 0 args xs -> backed c v ->
+  amd64_reaches a c pc u ->
+  (forall v, amd64_reaches a c last v -> prepared s u v base args -> packet_at c R v 0 args xs -> backed c v ->
     SelectRuntime.represents_memory w v (lc_mem l) -> nth_error (output_lines os) last = Some generic_line ->
     segment FileCall.owned result a hs ge lo (cuts os md) after c false l last v) ->
   segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
 Proof.
-  intros outer lo f sy lines last Ready Back Roots State Plan Ctx Framed Aux Range Word Small Given Size Here Inside Next.
+  intros outer lo f sy lines last Ready Back Roots State Plan Ctx Framed Aux Range Word Small Given Size Here Inside Reach Next.
   destruct (placed_split _ _ _ _ Here) as [Start Call]. destruct (placed_cons _ _ _ _ Call) as [Line _].
   pose proof State as [(p & z & P0 & A & Body) Area _ [ls [Chain Count]] _ Cont Align Limit _].
   change (Abi.lower_function sy f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
@@ -51,9 +52,11 @@ Proof.
     eapply (nested_fragment LocalExit); [exact Chain|exact Borrow|exact Local|exact Run]. }
   assert (Open : cuts os md last = false) by (apply Inside; unfold last; destruct lines; [contradiction|cbn [length]; lia]).
   destruct lines; [contradiction|].
-  refine (placed_continuation FileCall.owned result a hs c ge lo (cuts os md) after post last l _ _ _ _ _
-    (rt_refl _ _ _) Start eq_refl ltac:(intros; apply Inside; lia) Outer).
-  intros dst cfg v i _ (-> & -> & Prep & Packet) To. change (i = last) in To. rewrite To,Open.
+  refine (placed_continuation FileCall.owned result a hs c ge lo (cuts os md) after _ last l _ _ _ _ _
+    (rt_refl _ _ _) Start eq_refl ltac:(intros; apply Inside; lia)
+    (SelectNamedGetter.follows a c ge lo result post _ _ _ _ _ Start eq_refl Reach Outer)).
+  intros dst cfg v i _ [(-> & -> & Prep & Packet) Follow] To. change (i = last) in To. rewrite To,Open.
+  specialize (Follow last eq_refl).
   pose proof Prep as [Map [_ [_ [_ [Bytes _]]]]]. apply Next; try assumption.
   - unfold backed. now rewrite Map.
   - destruct Roots as (K & ro & arrays & Heap & _).

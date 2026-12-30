@@ -128,7 +128,7 @@ Proof.
       destruct Given as (Mid & PC & Saves & MapMid & Same & RBX & _). pose proof Protected as (SPT & MapT & Keep & _).
       assert (RangeT : limit base - 1072 <= stack t <= stack entry) by lia.
       destruct (SelectPromotionStart.start w md os rt a c l parent u entry t lf (mkPending r None) ls rc K ro arrays
-        (proj1 Program) Ready Honest Back Member Frame Framed Saved Old Slots Child Linked New Lock Bytes Map
+        (proj1 Program) Ready Honest Back Member Frame Framed Saved Old Slots Child Linked New Lock (fun p P _ => Bytes p P) Map
         ltac:(fold base; unfold stack_slack; lia) TLS (eq_trans MapT MapMid)
         ltac:(intros q Q Away; rewrite Keep by (fold base in Away; unfold stack_slack in Away; lia); now apply Same))
         as (BackT & Held & Free & Head & Lim & Help & Callers & ScanT & Above).
@@ -139,17 +139,22 @@ Proof.
       { eapply packet_change; [exact Passed|]. intros lw cap Root. eapply home_change; [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
       assert (AlignedT : stack t mod 16 = 0).
       { replace (stack t) with (stack entry - alloc - 56) by lia. rewrite Zminus_mod,(Zminus_mod (stack entry) alloc),Align,Aligned. reflexivity. }
-      refine (SelectNamedBody.invoke (result:=result) w md os a hs ge c at_call t K ro arrays f st label tail j cs m fuel d name args cells g xs first bs
-        rc parent u R raw pl im generic need ws res body x entry mid outgoing alloc resume ls
-        (SelectBank.refund w c [] m m Spare eq_refl) Program Ready Honest Comp External Origin Reach Replay Neg Back Frame Framed NZ Sep Plan Ctx Continue Saved SP Mid Out Alloc Total
-        Saves Protected RBX Child Parents All New BackT Held Free Head Lim Help Callers ScanT Above TLS BX RSI Payload Count Reached Call
-        (proj1 RangeT) _ _ _ Pack (SelectMixed.mixed_values _ _ _ _ _ _ _ _ _ Mixed) Find Params _ _ Small Blocks Nested
-        (proj1 (proj2 Site)) Ret Fresh Distinct X Fn Act Listing Image Lower
+      refine (SelectNamedBody.invoke (result:=result) w md os a hs ge c at_call t K ro arrays f st label tail j cs m fuel d
+        (Exec label insts j) (mkPending r None) cells g xs (firstn n xs) first bs rc parent u R raw pl im generic need ws res body x entry ls
+        (SelectBank.refund w c [] m m Spare eq_refl) Program Ready Honest Comp External Origin Reach Replay Neg Back Frame Framed NZ Sep Plan Ctx Saved (proj2 RangeT)
+        Child Parents All New BackT Held Free Head Lim Help Callers ScanT Above TLS BX RSI Payload Count Reached Call
+        (proj1 RangeT) _ _ _ Pack (or_introl (conj Params eq_refl)) _ _ Small Blocks Nested (proj1 (proj2 Site)) _ Distinct X Fn Act Listing Image Lower
         Context Installed Object Result Link Read Word Bound Unique Tail Silent _).
       * fold base. unfold stack_slack in Low. lia.
       * exact AlignedT.
       * fold base k. lia.
       * fold n. lia.
       * fold n. lia.
-      * intros t' last Addr Fits End ClearEnd. exact (Finish mid t' _ last PC Addr Fits (conj End ClearEnd)).
+      * intros b init Extent Words FreshB Load. eapply SelectVariadicStep.receipt;
+          [exact Program|exact Ready|exact Replay|exact Extent|exact (SelectMixed.mixed_values _ _ _ _ _ _ _ _ _ Mixed)|exact Find|
+           fold n; lia|exact Blocks|exact (proj1 (proj2 Site))|exact Fresh|exact Load|exact Words|exact FreshB].
+      * left. exists mid,outgoing,alloc,resume. split; [reflexivity|]. split; [exact Ret|]. split; [exact Continue|].
+        split; [exact SP|]. split; [exact Mid|]. split; [exact Out|]. split; [exact Alloc|]. split; [exact Total|].
+        split; [exact Saves|]. split; [exact Protected|]. split; [exact RBX|].
+        intros t' last Addr Fits End ClearEnd. exact (Finish mid t' _ last PC Addr Fits (conj End ClearEnd)).
 Qed.

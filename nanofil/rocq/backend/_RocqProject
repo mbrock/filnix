@@ -1764,6 +1764,8 @@ SelectNamedSpan.v
 SelectLibrary.v
 SelectNamedTarget.v
 SelectNamedRun.v
+SelectPromotedFrame.v
+SelectPromotedRun.v
 SelectLibrarySpan.v
 SelectLibraryMachine.v
 SelectLibraryFrame.v

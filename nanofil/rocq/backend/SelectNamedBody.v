@@ -9,9 +9,10 @@ From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Memor
   Amd64ProcedureLoop Amd64LoopGuard Amd64Labels Located LocatedAllocation Gimso SelectRep SelectStack
   SelectDriver SelectCall SelectPacket SelectFile SelectRoutes SelectRetained SelectHomes SelectImportLane SelectReturn
   SelectMap SelectLayout SelectWindows SelectInv SelectRuntime SelectPromotion SelectPromotionRoots
-  SelectVariadicSave SelectImportFrame SelectSnapshotLayout SelectSnapshotStage SelectSnapshotLines.
+  SelectVariadicSave SelectImportFrame SelectSnapshotLayout SelectSnapshotStage SelectSnapshotLines SelectVariadicStep.
 From Backend Require LocatedReplay SelectResult SelectSuspended SelectGenericSend SelectVariadicRoute
-  SelectSnapshotEnter SelectNamedEntry SelectNamedFrame SelectSnapshotLive SelectVariadicStep
+  SelectSnapshotEnter SelectNamedEntry SelectNamedFrame SelectSnapshotLive
+  SelectGenericWords SelectSnapshotFrame SelectAdapterFrame SelectSnapshotPredict
   SelectMapActive SelectCollect SelectTrace SelectAuxOrigin.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -19,12 +20,12 @@ Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
 Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md os {rt}
-    (a : addresses rt (output_lines os)) hs ge c pc u K ro arrays f st label tail j cs m fuel d name actual args g xs first bs
-    rc parent before R raw pl im generic need ws res body x entry mid outgoing alloc resume ls :
+    (a : addresses rt (output_lines os)) hs ge c pc u K ro arrays f st label tail j cs m fuel d pt pd args g xs ys first bs
+    rc parent before R raw pl im generic need ws res body x entry ls :
   let code := output_lines os in let s := call_machine c in let sy := Abi.module_symbols md in let lo := layout_of md in
-  let r := SelectResult.result_binding rc d in let pt := Exec label (Call r (Global name) actual::tail) j in
+  let r := SelectResult.result_binding rc d in
   let l := mkLConfig (mkLFrame f st [] None pt) cs m fuel in let lf := mkLFrame f st [] None (Exec label tail j) in
-  let pd := mkPending r None in let callers := (lf,pd)::cs in let links := frame_link rc parent::ls in
+  let callers := (lf,pd)::cs in let links := frame_link rc parent::ls in
   let k := List.length (Abi.fast_params (fn_params g)) in let n := List.length (fn_params g) in
   let target := start os x in let cut := cuts os md in let rel := rep os md (inv w md os a ge) in
   let program := SelectVariadicRoute.rest generic need ws res in
@@ -32,10 +33,7 @@ Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w
   (exists i, label_pc code (call_label c) = Some i) -> reached md ge c l -> LocatedReplay.replay md ge c l -> fuel < 0 ->
   backed c before -> active_frame w md os a c parent l before -> rc_framed rc = true -> frame_link rc parent <> 0 ->
   frame_link rc parent <> tls parent+16 -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
-  (forall m fuel, saved_continuation md os a entry outgoing lf cs m fuel rc (General d) resume) ->
-  suspended md s cs parent before ls rc entry entry -> stack entry + 8 + outgoing = stack before ->
-  stack mid + 32 + alloc = stack entry -> 0 <= outgoing -> 0 <= alloc -> outgoing + alloc + 64 <= 1072 ->
-  thunk_saves entry mid -> protected mid u -> get_reg S64 RBX mid = tls s ->
+  suspended md s cs parent before ls rc entry entry -> stack u <= stack entry ->
   chain md s callers entry entry links -> Forall2 (SelectSuspended.caller md rt entry) callers links ->
   Forall2 (waiting w md K m ro entry) callers links -> retained_on w md c l entry K ro arrays ->
   backed c u -> retained_on w md c l u K ro arrays -> lock_state w (bytes u) (tls s) = released ->
@@ -48,10 +46,15 @@ Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w
   limit s - 1072 <= stack u -> 504 <= stack u <= stack s-24 -> stack u mod 16 = 0 ->
   limit s - stack_slack + 16 + pop k + depth (context x) <= stack u ->
   packed rc parent before (view (lo_place lo f) st) R args xs raw ->
-  map_option (arg_x ge (view (lo_place lo f) st)) actual = Some xs -> find_fn ge name = Some (Semantics.Defined g) ->
-  map fst (fn_params g) = firstn n (map arg_class args) -> (n <= List.length xs)%nat -> (n <= 32)%nat -> (k <= 64)%nat ->
-  fn_blocks g = first::bs -> (local_objects g <> [] -> SelectRuntime.nested md) -> variadic_func g = true -> fn_ret g = SelectResult.result_type rc d ->
-  lookup va_snapshot (bindings g (firstn n xs)) = None ->
+  ((map fst (fn_params g) = firstn n (map arg_class args) /\ ys = firstn n xs) \/
+   (Forall (fun p => In (fst p) [W;L;P]) (fn_params g) /\ SelectGenericWords.convert (fn_params g) args xs = Some ys)) ->
+  (n <= List.length xs)%nat -> (n <= 32)%nat -> (k <= 64)%nat ->
+  fn_blocks g = first::bs -> (local_objects g <> [] -> SelectRuntime.nested md) -> variadic_func g = true ->
+  (forall b init, (xs <> [] -> b + req_extent (packet_request xs) <= 2^48) ->
+    forallb snapshot_word xs = true -> (xs <> [] -> fresh m (packet_request xs) b) ->
+    loaded (lo_place lo g) (put va_snapshot (SelectVariadicStep.hidden m xs b) (bindings g ys)) init ->
+    let next := mkLConfig (mkLFrame g init (SelectLocalStart.pending g) None (Enter (b_label first) None)) callers (promoted m xs b) fuel in
+    lreachable ge lo l next /\ LocatedReplay.replay md ge c next) ->
   (forall x k, In (k,x) (fn_params (private_body g)) -> In (P,x) (fn_params (private_body g)) -> k = P) ->
   In x (items md) -> fn x = g -> action x = Entry -> SelectLayout.listing os (index x) g (lowered x) (context x) ->
   body_image g (lowered x) (context x) = Some im ->
@@ -62,17 +65,27 @@ Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w
   (forall v m, represents_memory w v m -> accessible S64 body v = true /\ read_at S64 (bytes v) body = address_of a target) ->
   (target < List.length code)%nat -> unique_labels code = true -> placed_at code (S pc) program ->
   (forall i, (S pc <= i < S pc + List.length program)%nat -> cut i = false) ->
-  (forall t last, caller_pc t = address_of a last -> (last < List.length code)%nat ->
+  (let window := fun (W : machine -> nat -> Prop) => forall t last, caller_pc t = address_of a last -> (last < List.length code)%nat ->
     placed_at code last (finish generic res (pop k)) ->
     (forall i, (last <= i < last + List.length (finish generic res (pop k)))%nat -> cut i = false) ->
-    thunk_window md os a rc d g mid t (pop k)) ->
+    W t last in
+   (exists mid outgoing alloc resume, pd = mkPending r None /\ fn_ret g = SelectResult.result_type rc d /\
+    (forall m fuel, saved_continuation md os a entry outgoing lf cs m fuel rc (General d) resume) /\
+    stack entry + 8 + outgoing = stack before /\ stack mid + 32 + alloc = stack entry /\
+    0 <= outgoing /\ 0 <= alloc /\ outgoing + alloc + 64 <= 1072 /\
+    thunk_saves entry mid /\ protected mid u /\ get_reg S64 RBX mid = tls s /\
+    window (fun t _ => thunk_window md os a rc d g mid t (pop k))) \/
+   (pd = SelectAdapterFrame.converted_pending r (fn_ret g) /\ local_objects g = [] /\ local_objects f = [] /\
+    SelectAdapterFrame.call_home (lo_place lo f) rc d /\ stack entry + 8 = stack before /\ protected entry u /\
+    window (fun t last => read_at S64 (bytes t) (stack t + pop k + 32) = caller_pc entry ->
+      SelectAdapterFrame.promoted_window md os a lf cs rc d g t last (pop k)))) ->
   segment FileCall.owned result a hs ge lo cut rel c false l pc u.
 Proof.
-  intros code s sy lo r pt l lf pd callers links k n target cut rel program Reserve Program Ready Honest Built External Origin Reach Replay Neg
-    Back State Framed NZ Apart Plan Ctx Saved Susp Send Adapter Out Size Room Saves Protect Reg Chain Parents Wait Old
+  intros code s sy lo r l lf callers links k n target cut rel program Reserve Program Ready Honest Built External Origin Reach Replay Neg
+    Back State Framed NZ Apart Plan Ctx Susp Below Chain Parents Wait Old
     Map Heap Lock Head Limit Prefix Linked Slots Same TLS BX Length Packet Count Path Line Low Range Align Depth
-    Pack Values Find Types Enough Small Fit Blocks Locals Var ResultType Absent Unique Member F EntryAt Listed Image Lower CtxG Inputs
-    Object Ret Link Own Read Bound Labels HerePC Open Window.
+    Pack Types Enough Small Fit Blocks Locals Var Receipt Unique Member F EntryAt Listed Image Lower CtxG Inputs
+    Object Ret Link Own Read Bound Labels HerePC Open Route.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & q & P & Q & Body).
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
   change (allocated_context sy f pl = Some q) in Q. rewrite Ctx in Q. injection Q as <-.
@@ -94,7 +107,7 @@ Proof.
       [left; eapply through_shadow|right; eapply packet_edge]; eassumption. }
   pose proof (chain_above _ _ _ _ _ _ u Chain Same) as Here.
   pose proof (SelectSuspended.keep_callers _ _ _ _ _ _ _ u Chain Parents Same) as Now.
-  assert (LowE : limit s - stack_slack + 8 <= stack entry) by (pose proof (proj1 Protect); lia).
+  assert (LowE : limit s - stack_slack + 8 <= stack entry) by lia.
   assert (OriginU : saved_origin u = word_at u (top u+8)) by (unfold saved_origin; now rewrite (proj2 (Z.eqb_neq _ _) NZU)).
   assert (TopE : top u = top_link entry entry) by congruence.
   pose proof Program as (Valid & Plain & Reads & _).
@@ -127,34 +140,73 @@ Proof.
   destruct (above _ _ _ _ _ Ready Map ltac:(fold s; lia) Loan Call) as (Stack & BackV & _).
   destruct (older w md c l u v J ro arrays more mem flags Ready TLS Prefix Linked Traced ScanU Lock Loan Call Ext)
     as (Links & Scan & Top & Free). fold s in Links,Scan,Top,Free.
-  refine (SelectSnapshotEnter.enter w md a hs ge cut rel c (S pc) v more flags arr l callers m fuel (view (lo_place lo f) st) args g xs (firstn n xs) first b
-    rc parent before R raw (lowered x) (context x) im generic need ws res body target _ Ready BackV Held Fresh Empty Root
-    eq_refl Pair Words ltac:(fold s; lia) ltac:(fold s; lia) Pack (or_introl (conj Types eq_refl)) Enough Small Fit Var Unique Lower CtxG Inputs
+  refine (SelectSnapshotEnter.enter w md a hs ge cut rel c (S pc) v more flags arr l callers m fuel (view (lo_place lo f) st) args g xs ys first b
+    rc parent before R raw (lowered x) (context x) im generic need ws res body target (fun init => Receipt b init Extent Words Fresh) Ready BackV Held Fresh Empty Root
+    eq_refl Pair Words ltac:(fold s; lia) ltac:(fold s; lia) Pack Types Enough Small Fit Var Unique Lower CtxG Inputs
     Object Ret Link Own (fun h => Read h _) Bound Labels HerePC Open _).
-  { intros init Load. eapply SelectVariadicStep.receipt; [exact Program|exact Ready|exact Replay|exact Extent|
-      exact Values|exact Find|exact Enough|exact Blocks|exact Var|
-      exact Absent|exact Load|exact Words|exact Fresh]. }
   intros y last final arrays' zs h inner t init next Steps Past Grow New Typed Load Receive SP Pages Outside Keep Len Bank Last End Clear.
-  destruct (SelectNamedFrame.frame w md c parent before cs lf pd ls pl rc entry mid u v y body (address_of a last) k h _ zs outgoing alloc
-    Ready Map Loan Call TLS Limit BX Fit ltac:(fold s; lia) ltac:(fold s; lia) Align SP Pages Outside Keep Len Bank Susp Send Adapter
-    Out Size Room Saves Protect Reg Head Top Same Plan Ctx Body Framed NZ Apart)
-    as (LinkedFrame & Child & Pos & Aligned & Limit' & Head' & Older & Mapped & Change & Above).
+  destruct (SelectSnapshotFrame.pushed w md c u v y body (address_of a last) k h _ zs Ready Map Loan Call TLS Limit BX Fit
+    ltac:(fold s; lia) ltac:(fold s; lia) SP Pages Outside Keep Len Bank)
+    as (LowY & Pos & Thread & Limit' & Head' & RBXt & High & SavedBytes & Mapped & Change & Above).
   change (stack t + 8 + pop k = stack u) in Pos. change (limit t = limit s) in Limit'.
   pose proof (pop_size k Fit) as Drop.
   destruct (Receive Change ltac:(lia) ltac:(fold s k; lia)) as (Args & Incoming & Borrow & Index).
+  assert (Return : caller_pc t = address_of a last) by exact (saved_address a _ _ Last).
+  assert (Aligned : stack t mod 16 = 8).
+  { replace (stack t) with (stack u - 8 - pop k) by lia.
+    rewrite Zminus_mod,(Zminus_mod (stack u) 8),Align,(proj2 Drop). reflexivity. }
+  assert (Frames : chain md s callers t t links /\
+    (forall p, stack entry <= p < stack s+8 -> bytes t p = bytes entry p) /\
+    (stack s+8 <= tls t \/ tls t+24 <= stack t -> returns_to w md os a c t g callers)).
+  { destruct Route as [(mid & outgoing & alloc & resume & Pending & ResultType & Saved & Send & Adapter & Out & Size & Room & Saves & Protect & Reg & Window)|
+      (Pending & EmptyG & EmptyF & Home & Send & Protect & Window)].
+    - destruct (SelectNamedFrame.frame w md c parent before cs lf pd ls pl rc entry mid u v y body (address_of a last) k h _ zs outgoing alloc
+        Ready Map Loan Call TLS Limit BX Fit ltac:(fold s; lia) ltac:(fold s; lia) Align SP Pages Outside Keep Len Bank Susp Send Adapter
+        Out Size Room Saves Protect Reg Head Top Same Plan Ctx Body Framed NZ Apart)
+        as (LinkFrame & Child & _ & _ & _ & _ & Older & _).
+      split; [exact Child|]. split; [exact Older|]. intro Away. right. right. left.
+      exists inner,rc,d,resume,parent,before,ls,entry,mid,outgoing,alloc,(pop k).
+      split; [reflexivity|]. split; [exact Borrow|]. split; [exact Away|]. split; [exact Pending|].
+      split; [exact ResultType|]. split; [exact Var|]. split; [exact Saved|]. split; [exact LinkFrame|].
+      split; [exact (Window t last Return Last End Clear)|]. split; [exact Framed|]. split; [exact NZ|].
+      split; [exact Back|]. split; [reflexivity|]. split; [reflexivity|]. intros. destruct State. constructor; assumption.
+    - destruct (SelectNamedFrame.promoted_chain md s cs parent before ls rc entry u (SelectSnapshotPredict.prepared y body)
+        (address_of a last) (pop k) lf pd pl Susp Send Protect LowY Pos ltac:(lia) (proj2 Drop) Thread Limit'
+        (eq_trans Head' (eq_trans Top Head)) RBXt High (fun p P => proj1 (SavedBytes p P)) Plan Ctx Body Framed NZ Apart)
+        as ((Restore & Size & Height & BX' & OldBX & R13' & R12') & Child & Older).
+      split; [exact Child|]. split; [exact Older|]. intro Away. right. right. right.
+      split; [exact EmptyG|].
+      exists inner,rc,d,last,parent,before,ls. split; [reflexivity|]. split; [exact Borrow|]. split; [exact Away|].
+      split; [exact Var|]. split; [exact Pending|]. split; [now exists pl|]. split; [exact Home|].
+      split.
+      { apply (Window t last Return Last End Clear). pose proof (proj1 Protect).
+        replace (stack t + pop k + 32) with (stack entry) by lia.
+        pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)). apply read_at_agree.
+        intros i I. change (0 <= i < 8) in I. apply Older. lia. }
+      split; [exact Restore|]. split; [exact Size|].
+      split; [exact (proj2 Drop)|]. split; [change (stack t + pop k + 40 = stack before); pose proof (proj1 Protect); lia|].
+      split; [exact BX'|]. split; [exact R13'|].
+      split.
+      { change (read_at S64 (bytes t) (stack t + pop k + 16) = get_reg S64 R12 before).
+        replace (stack t + pop k + 16) with (stack t + pop k + 8 + 8) by lia. exact R12'. }
+      split.
+      { change (read_at S64 (bytes t) (stack t + pop k + 24) = get_reg S64 RBX before).
+        replace (stack t + pop k + 24) with (stack t + pop k + 16 + 8) by lia. exact OldBX. }
+      split; [exact Framed|]. split; [exact NZ|]. split; [exact Back|]. split; [reflexivity|]. split; [reflexivity|].
+      split; [exact EmptyF|]. split; [discriminate|]. intros. destruct State. constructor; assumption. }
+  destruct Frames as (Child & Older & Resume).
   destruct (SelectSnapshotLive.live w md rt c l entry u v t callers links g first bs init fuel mem J ro more flags arrays' final
     Ready ltac:(discriminate) Blocks Chain Parents WaitJ OldMeta Child Older Ext Grow New Incoming TLS ltac:(fold s; lia) Top Head' Links Scan Free Mapped Change Above)
     as (Roots & Stack' & All).
   assert (BackT : backed c t) by (intros p L; change (mapped t = mapped v) in Mapped; rewrite Mapped; now apply BackV).
-  assert (Return : caller_pc t = address_of a last) by exact (saved_address a _ _ Last).
   assert (Cut : cut target = true) by (apply (cut_member os md x); [exact Member|now left]).
   assert (LowStack : 0 <= limit s - stack_slack).
   { destruct (ready_at _ _ _ Ready) as [[_ (spec & world & _ & _ & _ & Init & (_ & _ & _ & LowStack & _) & _)] _].
     unfold s. now rewrite Init. }
   rewrite Cut. apply leaf.
-  exact (SelectNamedEntry.enter w md os a ge c f st label tail j cs m fuel pt parent before rc d entry mid outgoing alloc (pop k) resume ls
-    generic g first bs _ mem y body (address_of a last) im x (SelectBank.chain _ _ _ _ Reserve Space) Program Ready External Origin Reach Steps Past Neg Back State Framed NZ Saved
-    ResultType Var Blocks Locals LinkedFrame (Window t last Return Last End Clear) Member F EntryAt Listed Image Typed Load Args Borrow Index
+  exact (SelectNamedEntry.enter w md os a ge c f st label tail j cs m fuel pt parent rc pd ls
+    generic g first bs _ mem y body (address_of a last) im x (SelectBank.chain _ _ _ _ Reserve Space) Program Ready External Origin Reach Steps Past Neg
+    Var Blocks Locals Resume Member F EntryAt Listed Image Typed Load Args Borrow Index
     ltac:(change (limit t - stack_slack + 8 <= stack t); lia) Aligned
     ltac:(change (depth (context x) + 8 <= stack t); lia) BackT Child Stack' All Roots).
 Qed.

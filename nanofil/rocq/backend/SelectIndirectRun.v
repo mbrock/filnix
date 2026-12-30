@@ -237,6 +237,7 @@ Theorem send_import {result : FileCall.exit_contract} (LocalExit : SelectCall.lo
   let code := output_lines os in let lines := copy_lines rc dest exc retok finish in
   let resume := resume_frame_at call lf (lf_store lf) in
   let R := fun lw cap => forall K ro, active_demands w md c l u K ro -> home_lower w K (lc_mem l) ro u lw cap in
+  amd64_reaches a c pc u ->
   SelectRuntime.preserves w (call_memory c) (lc_mem l) ->
   program_ok md ge -> ready w md c -> honest w rt -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   returns_outside a c /\ sites_for w md c a -> (exists start, label_pc code (call_label c) = Some start) ->
@@ -262,7 +263,7 @@ Theorem send_import {result : FileCall.exit_contract} (LocalExit : SelectCall.lo
   segment FileCall.owned result a hs ge lo (cuts os md)
     (rep os md (inv_at w md os a ge (pending_names fast dest))) c false l pc u.
 Proof.
-  intros lo lf f pm args n fast code lines resume R Reserve Program Ready Honest Reach Replay Outside Origin State Back Roots Control Objects
+  intros lo lf f pm args n fast code lines resume R Machine Reserve Program Ready Honest Reach Replay Outside Origin State Back Roots Control Objects
     Member Block At Suffix Plan Ctx Framed Depth Home Res Site Pin Row Promise Sig Given Fits Room Aux Range Word Small Unique Wire.
   pose proof (fun j v => run_import (result:=result) w md os a ge hs c l call b tag adapter base sig j v block q parent u pl rc dest xs zs exc retok finish
     Reserve Program Ready Honest Reach Replay Outside Origin State Back Roots Control Objects Member Block At Suffix Plan Ctx Framed Depth Home Res
@@ -281,8 +282,8 @@ Proof.
     + rewrite End. split; [apply Packet|now split].
   - destruct Wire as (Size & Here & Bound & There & Inside & Exit).
     refine (setup_segment LocalExit w md os a ge hs c parent u l pc pl rc off base _ R args xs zs _ Ready Back Roots State Plan Ctx Framed
-      Aux Range Word Small Given Size Here ltac:(intros; apply Inside; lia) _).
-    intros v (Map & Thread & Base & Count & Bytes & Regs) Packet _ Hist Line.
+      Aux Range Word Small Given Size Here ltac:(intros; apply Inside; lia) Machine _).
+    intros v _ (Map & Thread & Base & Count & Bytes & Regs) Packet _ Hist Line.
     refine (Run _ v ltac:(unfold stack_slack; lia) Base Hist Map _ Thread Bytes _ _ Bound Line _ Unique ltac:(discriminate) _).
     + rewrite Z.add_0_r. apply Regs. now left.
     + apply Regs. right. now left.

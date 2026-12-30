@@ -122,3 +122,23 @@ Definition thunk_window md os {rt} (a : addresses rt (output_lines os)) caller d
     (forall j, (resume <= j < resume + List.length body)%nat -> cuts os md j = false) /\
     (forall j, (last <= j < last + List.length tail)%nat -> cuts os md j = false) /\
     (forall j, (exit <= j < exit + List.length SelectThunkExit.epilogue)%nat -> cuts os md j = false).
+
+(** An indirect variadic call returns through the adapter alone. The
+    adapter stores the result in the thread buffer and restores three
+    registers. The caller reads the result at its own width. *)
+Definition promoted_window md os {rt} (a : addresses rt (output_lines os)) lf cs caller d f s resume pop :=
+  let code := output_lines os in let r := SelectResult.result_binding caller d in
+  let '(need,results) := Abi.generic_result r in
+  exists res done retok exc finish last,
+    Abi.adapter_return (fn_ret f) = Some res /\ ar_return res = Registers /\
+    In (fn_ret f) [RVoid; RClass W; RClass L; RClass P] /\
+    (resume < List.length code)%nat /\ caller_pc s = address_of a resume /\
+    (last < List.length code)%nat /\ read_at S64 (bytes s) (stack s+pop+32) = address_of a last /\
+    let body := tl (generic_entry_call res pop done) ++
+      [ins "pop" "q" [reg "r13"]; ins "pop" "q" [reg "r12"]; ins "pop" "q" [reg "rbx"]; ins0 "ret" []] in
+    let tail := [ins "test" "b" [imm 1; reg "al"]; ins0 "jnz" [sym exc]] ++
+      rgeneric_results caller need results retok ++ [label finish] in
+    placed_at code resume body /\ placed_at code last tail /\
+    (forall j, (resume <= j < resume + List.length body)%nat -> cuts os md j = false) /\
+    (forall j, (last <= j < last + List.length tail)%nat -> cuts os md j = false) /\
+    channel_exit md os lf cs (last + List.length tail)%nat.

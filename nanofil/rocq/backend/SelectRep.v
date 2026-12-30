@@ -609,6 +609,17 @@ Definition thunk_registers parent before u := exists outgoing alloc pop,
   read_at S64 (bytes u) (stack u+pop) = get_reg S64 R13 before /\
   (forall r, In r [R14;R15] -> get_reg S64 r u = get_reg S64 r before).
 
+(** A variadic call through a function pointer skips the thunk. The
+    adapter keeps the frame pointer and saves three registers below
+    the caller's return address before it promotes the arguments. *)
+Definition promoted_registers parent before u := exists pop,
+  (0 <= pop <= 496 /\ pop mod 16 = 0) /\ stack u + pop + 32 = stack before /\
+  get_reg S64 RBP u = get_reg S64 RBP before /\ get_reg S64 RBX u = tls parent /\
+  read_at S64 (bytes u) (stack before - 16) = get_reg S64 RBX before /\
+  read_at S64 (bytes u) (stack before - 24) = get_reg S64 R12 before /\
+  read_at S64 (bytes u) (stack before - 32) = get_reg S64 R13 before /\
+  (forall r, In r [R14;R15] -> get_reg S64 r u = get_reg S64 r before).
+
 (** The youngest caller comes first. Only functions with a linked
     frame contribute a node to the collector's list. We compare the
     suspended stack with the bytes at the callee's entry so that a
@@ -631,7 +642,7 @@ Inductive chain md outer : list (lframe * pending) -> machine -> machine -> list
       get_reg S64 (home_register r) u = get_reg S64 (home_register r) before \/
       (r = HRbx /\ get_reg S64 RBX u = tls parent /\ stack u <= stack before - 16 /\
        read_at S64 (bytes u) (stack before - 16) = get_reg S64 RBX before))) \/
-     thunk_registers parent before u) ->
+     thunk_registers parent before u \/ promoted_registers parent before u) ->
     intact rc parent before v ->
     (forall x, stack u <= x < stack outer + 8 -> bytes v x = bytes (push_address u addr) x) ->
     (forall a, private_word rc parent a -> stack before <= a /\ a <= stack parent) ->

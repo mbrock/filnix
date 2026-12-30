@@ -214,7 +214,7 @@ Definition generic_header w base generic := base+24 <= size_modulus S64 /\
     we checked did not exercise a fixed definition over the signature
     limit or a strong export that another shared library preempts.
     The linker must still establish the address in both cases. *)
-Definition dynamic_links w md {rt code} (a : addresses rt code) ge := needs_dynamic md = true ->
+Definition dynamic_links_on (s : func -> bool) w md {rt code} (a : addresses rt code) ge := needs_dynamic md = true ->
   (forall n g b, find_direct n md = Some (Semantics.Defined g) -> function_lower w n = Some b ->
     lookup n (ge_globals ge) = Some (mkPtr b (Fn n))) /\
   (forall n g sig need ws res b, find_direct n md = Some (Semantics.Defined g) ->
@@ -229,7 +229,33 @@ Definition dynamic_links w md {rt code} (a : addresses rt code) ge := needs_dyna
     find_direct n md = Some (Semantics.Defined g) ->
     function_lower w n = Some b -> Abi.public_object g = Some (GenericOnly need ws res) ->
     exists adapter, fast_object w n = None /\ generic_header w b adapter /\
-      forall pc, label_pc code (impl_symbol 0 (name_text n)) = Some pc -> adapter = address_of a pc).
+      forall pc, label_pc code (impl_symbol 0 (name_text n)) = Some pc -> adapter = address_of a pc) /\
+  (** When a selected caller supplies enough arguments, the adapter
+      calls through the [.body] word in [.data.rel.ro]. The linker
+      must resolve that word to the implementation in this file.
+      An export that another library preempts can fail this check. *)
+  forall n g b f block q r args sig, find_direct n md = Some (Semantics.Defined g) ->
+    function_lower w n = Some b -> Abi.weak_defined (Abi.module_symbols md) n = false ->
+    variadic_func g = true -> In (IFunc f) md -> s f = true -> In block (fn_blocks f) ->
+    In (RawCall r (Tmp q) args) (b_insts block) -> Abi.call_signature r args = Some sig ->
+    sig <> Abi.never_signature -> (List.length (fn_params g) <= List.length args <= 32)%nat ->
+    exists body, linked_word rt (impl_symbol 0 (name_text n) ++ ".body") 0 = Some body /\
+      forall v m, represents_memory w v m -> accessible S64 body v = true /\
+        forall pl pc, Abi.lower_function (Abi.module_symbols md) g = Some pl ->
+          label_pc code (impl_symbol (pl_sig pl) (name_text n)) = Some pc -> word_at v body = address_of a pc.
+
+Definition dynamic_links w md {rt code} (a : addresses rt code) ge :=
+  dynamic_links_on (fun _ => true) w md a ge.
+
+Lemma restrict_dynamic s t w md {rt code} (a : addresses rt code) ge :
+  (forall f, In (IFunc f) md -> t f = true -> s f = true) ->
+  dynamic_links_on s w md a ge -> dynamic_links_on t w md a ge.
+Proof.
+  intros Sub Links Need. destruct (Links Need) as (Globals & Fast & Generic & Only & Body).
+  split; [exact Globals|]. split; [exact Fast|]. split; [exact Generic|]. split; [exact Only|].
+  intros n g b f block q r args sig Find Pin Strong Var Member Active.
+  exact (Body n g b f block q r args sig Find Pin Strong Var Member (Sub f Member Active)).
+Qed.
 
 Section Indirect.
 Context (OutsideStep : OpenIR.effect).
