@@ -1661,6 +1661,8 @@ ViewTransport.v
 FunctionImage.v
 ImageBinding.v
 ImageSightings.v
+ImageLines.v
+ImageBytes.v
 OverrideExample.v
 FoldExample.v
 BoundExample.v
