@@ -1649,6 +1649,8 @@ SelectCrossEdge.v
 SelectCrossLinks.v
 SelectCrossLeaf.v
 SelectCrossPair.v
+ImageViews.v
+ViewTransport.v
 FunctionImage.v
 OverrideExample.v
 FoldExample.v
