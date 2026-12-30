@@ -405,7 +405,10 @@ Inductive ret_type : Type :=
 
 (** A [func] record represents a compiled function in the core subset,
     giving its symbol name, linkage term, return signature, typed
-    parameter list, and basic blocks with the entry block first. *)
+    parameter list, and basic blocks with the entry block first.
+    The image checker reserves [image_private(Owner, Name)] for local
+    functions. It accepts only atoms as input symbols and adds the owner
+    so that a function pointer keeps its identity across files. *)
 Record func : Type := mkFunc {
   fn_name : name;
   fn_linkage : term; (* linkage atom such as export, local, or weak *)

@@ -41,6 +41,11 @@
 
     ## Items
 
+    The image checker reserves the atom `image_private(Owner,Name)` for a
+    file-local function. Source modules must not supply this name.
+    The checker adds the owner to distinguish function pointers across
+    files and keeps the original spelling in the runtime's origin record.
+
     | Term | Means |
     |---|---|
     | `module(Items)` | Items are `func/5`, `data/4`, `alias/3` and optional `context/2` terms |

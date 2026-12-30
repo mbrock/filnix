@@ -1918,6 +1918,8 @@ SelectReads.v
 Certified.v
 CertifiedShared.v
 ImageBuild.v
+ImagePrivate.v
+PrivateControl.v
 Ownership.v
 Placement.v
 GetterReturn.v
