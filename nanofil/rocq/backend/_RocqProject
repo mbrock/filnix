@@ -1730,6 +1730,9 @@ ImageRedirectCall.v
 ImageRedirectSetup.v
 ImageRedirect.v
 ImageOutside.v
+ImageGetterRow.v
+ImageGet.v
+LockResolution.v
 PacketFixture.v
 PacketImage.v
 PacketHeap.v

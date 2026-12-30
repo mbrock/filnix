@@ -13,13 +13,36 @@ From Backend Require Import Asm Plan Layout Regs EmitData Amd64Word Amd64Memory 
   SelectInv SelectCopy SelectRuntimePoll SelectCollect SelectPoll SelectFunctionGet SelectGetterForm SelectMap SelectMapHelper SelectMoves.
 From Backend Require SelectTrace SelectPollFrame SelectSuspended SelectAuxGetter SelectAuxKeep SelectAuxOrigin SelectMapActive SelectMapOrigin SelectMapStack.
 From Backend Require Import SelectRouting.
-From Backend Require SelectAtomicFrame SelectAlias SelectWeak SelectImportSegment.
+From Backend Require SelectAtomicFrame SelectAlias SelectWeak SelectImportSegment SelectRun OpenLocated.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
+(** A call that leaves the file must return the same pointer and
+    preserve the same roots as a call handled by the file machine. *)
+Definition getter_return w md ge c n u l K ro t :=
+  exists b cap K' ro' arr, lookup n (ge_globals ge) = Some (mkPtr b cap) /\
+    intact w c u t /\ (word_at t (top u+8) = word_at u (top u+8) \/ word_at t (top u+8) = passed u) /\
+    lock_state w (bytes t) (tls (call_machine c)) = released /\ reg64_at t RAX = b /\ reg64_at t RDX = b /\
+    growth (lc_mem l) K K' ro ro' /\ retained_on w md c l t K' ro' arr /\
+    home_lower w K' (lc_mem l) ro' t b cap.
+
+Definition crossing policy code w md ge c n := forall pc u l K ro arrays,
+  let s := call_machine c in let line := ins0 "call" [plt (getter_symbol (name_text n))] in
+  nth_error code pc = Some line -> (S pc < List.length code)%nat -> SelectRun.leaves policy line u = true ->
+  32 <= stack u <= stack s -> stack u mod 16 = 0 -> limit u = limit s -> limit s <= stack u ->
+  (stack s+8 <= tls s \/ tls s+24 <= stack u-32) ->
+  (forall off, In off [8;16;24;32] -> accessible S64 (stack u-off) u = true) ->
+  retained_on w md c l u K ro arrays -> SelectCold.entry_roots w c l K u ->
+  (forall t, kept_regs u t caller_saved -> mapped t = mapped u ->
+    (forall x, ~ (limit s - stack_slack <= x < stack u) -> bytes t x = bytes u x) -> intact w c u t) ->
+  exists accept, SelectRun.request policy c pc line u accept /\ forall t, accept t ->
+    getter_return w md ge c n u l K ro t.
+
 Theorem getter_roots_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge (mode : routing a) rep pc u
-    w md K ro arrays n (remote : bool) (Route : stays mode (ins0 "call" [get_operand remote n]) u) s f st locals cs b ins j m fuel pl rc :
+    w md K ro arrays n (remote : bool) (Route : stays mode (ins0 "call" [get_operand remote n]) u \/
+      (remote = true /\ label_pc (output_lines os) (getter_symbol (name_text n)) = None /\
+       crossing (policy_of mode) (output_lines os) w md ge c n)) s f st locals cs b ins j m fuel pl rc :
   let outer := call_machine c in let sy := Abi.module_symbols md in let pm := function_placement sy f in
   let l := at_inst f st locals cs b ins j m fuel in
   let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge (layout_of md) (cuts os md) rep c in
@@ -116,7 +139,29 @@ Proof.
     lock_state w (bytes t) (tls outer) = released -> reg64_at t RAX = x -> reg64_at t RDX = x ->
     growth m (fun i => K i /\ traced w K u (passed u) m i) K' ro ro' -> retained_on w md c l t K' ro' arr ->
     home_lower w K' m ro' t x cap -> run (cuts os md (S pc)) l (S pc) t).
-  { destruct Test as [External|[Local|(target & dst & Label & Body' & Same & Obj & Inner)]].
+  { assert (ProtectPair : forall t, kept_regs u t caller_saved -> mapped t = mapped u ->
+      (forall x, ~ (limit outer - stack_slack <= x < stack u) -> bytes t x = bytes u x) -> intact w c u t).
+    { intros t Saved Mapped Bytes. refine (SelectAtomicFrame.atomic_intact w md c s u t rc Ready
+        (links _ _ _ _ _ _ _ _ State) Frame Framed TLS Thread (proj1 Range) Low _ High Saved Mapped (fun x Away _ => Bytes x Away)).
+      rewrite (proj1 (previous _ _ _ Frame Framed TLS)); pose proof (proj1 (exit_link _ _ _ Area Framed));
+        unfold frame_link,at_slot in *; lia. }
+    assert (Access : forall off, In off [8;16;24;32] -> accessible S64 (stack u-off) u = true).
+    { intros off I. assert (8 <= off <= 32) by (destruct I as [<-|[<-|[<-|[<-|[]]]]]; lia).
+      apply (SelectTrace.stack_word w md c); auto; unfold stack_slack; lia. }
+    destruct (SelectRun.leaves (policy_of mode) (ins0 "call" [get_operand remote n]) u) eqn:Away.
+    { destruct Route as [Here|[-> [Label Cross]]]; [unfold stays in Here; congruence|].
+      destruct (Cross pc u l _ ro arrays Line Size Away Space Align LimitNow (proj1 Range) Sep Access Kept Entry ProtectPair)
+          as (accept & Request & Resume).
+        apply as_tree. eapply SelectRun.transfer; [exact Line| |exact Away|exact Request|].
+        + exists (Basic (Invoke (getter_symbol (name_text n)))). split.
+          * unfold file_decode. change (local_call _ _) with (label_pc (output_lines os) (getter_symbol (name_text n))). now rewrite Label.
+          * intros p len need Touch. rewrite file_attempted_basic in Touch. injection Touch as <- <- <-.
+            left. left. fold (stack u). rewrite wrap_small; [unfold stack_slack; lia|]. pose proof (get_reg_range S64 RSP u). unfold stack in *. lia.
+        + intros t Accepted _. destruct (Resume t Accepted) as (x & cap & K' & ro' & arr & Lookup & Keep & Word & Lock & AX & DX & Grow & After & Root).
+          exists l. split; [apply OpenLocated.lift_run,rt_refl|]. apply as_tree. exact (Continue t x cap K' ro' arr Lookup Keep Word Lock AX DX Grow After Root).
+    }
+    clear Route. assert (Route : stays mode (ins0 "call" [get_operand remote n]) u) by exact Away.
+    destruct Test as [External|[Local|(target & dst & Label & Body' & Same & Obj & Inner)]].
     3: { refine (SelectAlias.alias_run_by a c ge _ mode rep l pc u w md _ ro arrays n remote target dst Built Unique Env H Ready Out
            Label Body' Same Obj Route Inner Kept Entry Reach Line Size Space (proj1 Range) Align Sep _ _ _ _ LimitNow Continue);
            apply (SelectTrace.stack_word w md c); auto; unfold stack_slack; lia. }
@@ -125,10 +170,7 @@ Proof.
     1: left; exact (conj (proj1 External) (conj (proj1 Range) (proj2 External))).
     4: now right.
     all: try (apply (SelectTrace.stack_word w md c); auto; unfold stack_slack; lia).
-    all: intros _ t Saved Mapped Bytes; refine (SelectAtomicFrame.atomic_intact w md c s u t rc Ready
-      (links _ _ _ _ _ _ _ _ State) Frame Framed TLS Thread (proj1 Range) Low _ High Saved Mapped (fun x Away _ => Bytes x Away)).
-    all: rewrite (proj1 (previous _ _ _ Frame Framed TLS)); pose proof (proj1 (exit_link _ _ _ Area Framed));
-      unfold frame_link,at_slot in *; lia. }
+    all: intros _; exact ProtectPair. }
   intros t x cap K' ro' arr Lookup Keep Origin Lock Addr Lower Grow New Root.
   assert (Meta : metadata_kept w u t).
   { intros y Y. destruct (metadata_at _ _ _ _ _ _ _ _ Heap y Y) as [A B].
@@ -156,4 +198,4 @@ Qed.
 
 (** In a single file the processor follows the file schedule at each step. *)
 Definition getter_roots {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt os} (a : addresses rt (output_lines os)) c ge hs rep pc u w md K ro arrays n remote :=
-  @getter_roots_by OutsideStep result rt os a c ge (FileRun a hs) rep pc u w md K ro arrays n remote eq_refl.
+  @getter_roots_by OutsideStep result rt os a c ge (FileRun a hs) rep pc u w md K ro arrays n remote (or_introl eq_refl).

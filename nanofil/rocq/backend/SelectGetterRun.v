@@ -11,7 +11,8 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64Compiled Amd64StaticUsesLines Amd64Labels Amd64EmitListing SelectLayout SelectDriver
   Amd64AuditCompiler Amd64AuditEffect Amd64Survives SelectMoves SelectLoadForm SelectRoutes
   SelectWindows SelectLoad SelectLet SelectCompare SelectInv LocatedNeed SelectTyped SelectTerms
-  SelectGetterForm SelectGetterSetup SelectGetterRoots SelectGetterResult SelectLiveness SelectRuntimePoll SelectPointerFrame.
+  SelectGetterForm SelectGetterSetup SelectGetterRoots SelectGetterResult SelectLiveness SelectRuntimePoll SelectPointerFrame SelectRouting.
+From Backend Require SelectGetter SelectCold SelectRun.
 From Backend Require LocatedCuts SelectRuntime SelectAllocForm SelectMapLocal SelectWeak SelectFunctionGet.
 From Backend Require SelectLocalHeapWrite SelectLocalKeep SelectLocalState.
 Import ListNotations.
@@ -24,17 +25,38 @@ Context {allow_locals : bool}.
 Section File.
 Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
-  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
+  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv).
 Let lo := layout_of md.
 
-Theorem getter_run {result : FileCall.exit_contract} : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
+Lemma local_label n : force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
+  SelectWeak.object_value w md ge n -> exists dst, label_pc (output_lines os) (getter_symbol (name_text n)) = Some dst /\
+    (dst < List.length (output_lines os))%nat.
+Proof.
+  intros Built Unique [Data|[Test _]].
+  - destruct (SelectCold.checked_getter _ _ Data) as (lk & al & payload & tag & flags & Member & Flags & _).
+    destruct (In_nth_error _ _ Member) as [idx At].
+    destruct (SelectGetter.getter_position _ _ _ _ _ _ _ _ _ Built Unique At Flags) as (dst & Label & Lines & _).
+    exists dst. split; [exact Label|]. apply nth_error_Some. rewrite (proj1 (placed_cons _ _ _ _ Lines)). discriminate.
+  - destruct (SelectFunctionGet.function_position _ _ _ Built Unique Test) as (dst & Label & Lines & _).
+    exists dst. split; [exact Label|]. apply nth_error_Some. rewrite (proj1 (placed_cons _ _ _ _ Lines)). discriminate.
+Qed.
+
+Theorem getter_run_by {result : FileCall.exit_contract} (mode : routing a) : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> environment_of md rt ge -> SelectWeak.weak_links w md ge ->
   (forall n, SelectRuntime.outside_name md n -> copies_global md n -> forall base,
     SelectRuntime.function_lower w n = Some base -> lookup n (ge_globals ge) = Some (mkPtr base (Fn n))) ->
   (forall x, In x (items md) -> exists loc, symbol_address rt (origin_label (cx_name (rc_cx (context x))) "c") = Some loc /\
-    0 <= loc < size_modulus S64) -> run_family w md os a ge allow_locals hs (result:=result) (fam_get md).
+    0 <= loc < size_modulus S64) ->
+  (forall n dst remote u, label_pc (output_lines os) (getter_symbol (name_text n)) = Some dst ->
+    (dst < List.length (output_lines os))%nat -> stays mode (ins0 "call" [get_operand remote n]) u) ->
+  forall c, (forall n, copies_global md n -> imported_ok md n = true ->
+    crossing (policy_of mode) (output_lines os) w md ge c n) ->
+  forall x l pc u, fam_get md x = true -> site os md x l pc -> cuts os md pc = true -> reaches mode c pc u ->
+    inv_by w md os a ge allow_locals mode c l pc u ->
+    run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+      (rep os md (inv_by w md os a ge allow_locals mode)) c false l pc u.
 Proof.
-  intros Honest Valid Built Labels Environment Weak Imports Origins x c l pc u Ok Site Cut Machine Inv.
+  intros Honest Valid Built Labels Environment Weak Imports Origins LocalRoute c Cross x l pc u Ok Site Cut Machine Inv.
   destruct (getter_shape _ _ Ok) as (ord & eb & off & idx & n & d & remote & Act & Test & Dest & Source).
   apply andb_true_iff in Dest as [Dest Check]. unfold SelectAllocForm.result_ok in Dest. cbn zeta in Dest.
   destruct (slot _ _) as [dest|] eqn:Slot; [|discriminate]. rewrite !andb_true_iff,negb_true_iff in Dest.
@@ -89,33 +111,46 @@ Proof.
     destruct Roots as (K & ro & arrays & Heap & Exclude & [Live _] & Wait & Scanned & Free). destruct (Origins x X) as (loc & Symbol & Size).
     rewrite Lines in Placed.
     set (curr := cursor (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
-    set (rel := rep os md (inv w md os a ge allow_locals)).
-    refine (getter_setup a ge hs rel c (start os x) u w md K ro arrays entry curr (lowered x) (context x) loc
+    set (rel := rep os md (inv_by w md os a ge allow_locals mode)).
+    refine (getter_setup_by a ge mode rel c (start os x) u w md K ro arrays entry curr (lowered x) (context x) loc
       (get_operand remote n) d Ready Plan Ctx Check Active Map Live Wait Heap
       Symbol Size Machine Placed (Interior (S (start os x)) ltac:(lia)) (Interior (S (S (start os x))) ltac:(lia)) _).
     intros Prepared Back Current Parents Before TLS Addr Reach Here.
     destruct (placed_cons _ _ _ _ Here) as [Call TailLines].
     assert (Room : (S (S (S (start os x))) < List.length (output_lines os))%nat).
     { apply nth_error_Some. rewrite (proj1 (placed_cons _ _ _ _ TailLines)). discriminate. }
-    refine (getter_roots a c ge hs rel (S (S (start os x))) _ w md K ro arrays n remote entry (fn x) st locals cs (b_label b) ins (b_jump b) m fuel (lowered x) (context x)
+    assert (Copy : In (Let d P Copy [Global n]) (b_insts b)).
+    { rewrite (proj1 (proj2 (proj2 Aligned))). apply in_or_app. left. apply in_flat_map.
+      exists g. split; [apply in_or_app; right; now left|rewrite Code; apply in_or_app; right; now left]. }
+    assert (Copied : copies_global md n).
+    { exists (fn x),b,d. split; [exact At|]. split; [exact (nth_error_In _ _ B)|exact Copy]. }
+    assert (LocalValue : remote = false -> SelectWeak.object_value w md ge n).
+    { intros IsLocal. rewrite IsLocal in Test. destruct Test as [Data|Function]; [now left|].
+      right. split; [now apply SelectFunctionGet.local_definition|].
+      pose proof (SelectFunctionGet.local_copy _ _ _ _ _ Function At (nth_error_In _ _ B) Copy) as Local.
+      destruct (SelectFunctionGet.function_address _ _ _ _ _ _ _ _ Environment Honest Ready Local
+        (history_at _ _ _ _ _ _ _ _ Heap)) as (v & g' & Row & _ & _ & Value & _). now exists v. }
+    assert (LocalObj : forall target kind t, SelectWeak.object_value w md ge target ->
+      stays mode (ins0 "call" [get_operand kind target]) t).
+    { intros target kind t Obj. destruct (local_label _ Built Labels Obj) as (dst & Label & Bound).
+      exact (LocalRoute target dst kind t Label Bound). }
+    refine (getter_roots_by a c ge mode rel (S (S (start os x))) _ w md K ro arrays n remote _ entry (fn x) st locals cs (b_label b) ins (b_jump b) m fuel (lowered x) (context x)
       Valid Plain Reads Built Labels Environment Honest Ready Outside _ At Plan Ctx Check Prepared Back Before Current Parents
       ltac:(eapply SelectMapLocal.same_words; [| |exact Scanned]; reflexivity) Free TLS Addr Reach Call Room _).
-    { assert (Copy : In (Let d P Copy [Global n]) (b_insts b)).
-      { rewrite (proj1 (proj2 (proj2 Aligned))). apply in_or_app. left. apply in_flat_map.
-        exists g. split; [apply in_or_app; right; now left|rewrite Code; apply in_or_app; right; now left]. }
-      assert (Copied : copies_global md n).
-      { exists (fn x),b,d. split; [exact At|]. split; [exact (nth_error_In _ _ B)|exact Copy]. }
-      destruct remote.
+    { destruct remote.
+      - apply orb_true_iff in Test as [Test|Test].
+        + right. split; [reflexivity|]. split; [exact (proj2 (imported_copy _ _ _ Valid Built Test))|now apply Cross].
+        + left. destruct (SelectWeak.weak_spec _ _ _ _ _ Built Weak Copied Test) as [Obj|(target & dst & Label & Body & _)]; [now apply LocalObj|].
+          eapply LocalRoute; [exact Label|]. apply nth_error_Some. rewrite (proj1 (placed_cons _ _ _ _ (proj1 Body))). discriminate.
+      - left. apply LocalObj. now apply LocalValue. }
+    { destruct remote.
       - apply orb_true_iff in Test as [Test|Test].
         2: { right. destruct (SelectWeak.weak_spec _ _ _ _ _ Built Weak Copied Test) as [Obj|(target & dst & Label & Body & Same & Obj)]; [now left|].
-          right. exists target,dst. split; [exact Label|]. split; [exact Body|]. split; [exact Same|]. now split. }
+          right. exists target,dst. split; [exact Label|]. split; [exact Body|]. split; [exact Same|]. split; [exact Obj|]. intros t. now apply LocalObj. }
         destruct (imported_copy _ _ _ Valid Built Test) as [Value External]. left. split; [reflexivity|]. split; [|exact External].
         destruct (Value Copied) as [Data|Called]; [now left|right; exact (conj Called (Imports n Called Copied))].
-      - right. left. destruct Test as [Data|Function]; [now left|]. right. split; [now apply SelectFunctionGet.local_definition|].
-        pose proof (SelectFunctionGet.local_copy _ _ _ _ _ Function At (nth_error_In _ _ B) Copy) as Local.
-        destruct (SelectFunctionGet.function_address _ _ _ _ _ _ _ _ Environment Honest Ready Local
-          (history_at _ _ _ _ _ _ _ _ Heap)) as (v & g' & Row & _ & _ & Value & _). now exists v. }
-    intros t base cap more ro' arr after Lookup AX DX Mapped Frame Retained Live' Wait' Slots Lock Root OldStack Trace KeepWords. rewrite Interior by lia.
+      - right. left. now apply LocalValue. }
+    clear Copy. intros t base cap more ro' arr after Lookup AX DX Mapped Frame Retained Live' Wait' Slots Lock Root OldStack Trace KeepWords. rewrite Interior by lia.
     destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & rc & Plan' & Ctx' & Body).
     cbn [after SelectCopy.at_inst lc_frame lf_fn lf_store] in Plan',Ctx',Body. rewrite Plan in Plan'. injection Plan' as <-.
     rewrite Ctx in Ctx'. injection Ctx' as <-.
@@ -127,7 +162,7 @@ Proof.
       eapply (slots _ _ _ _ _ _ _ _ Frame _ _ d P e Plan Ctx); cbn [after SelectCopy.at_inst lc_frame lf_fn];
         rewrite <- Pm; [exact Member|now left]. }
     destruct Home as [Out Sep].
-    refine (helper_moves md a hs ge (cuts os md) rel c entry (fn x) (lowered x) (context x) st locals cs (b_label b) curr (trail ++ extra) rest (b_jump b)
+    refine (helper_moves_by md a mode ge (cuts os md) rel c entry (fn x) (lowered x) (context x) st locals cs (b_label b) curr (trail ++ extra) rest (b_jump b)
       m fuel t d Copy [Global n] dest (S (S (S (start os x)))) base base _ Plan Ctx Out Wide Slot Member Kind Sep LD
       (bounds_at _ _ _ _ _ _ _ _ Frame) Good Body (local_locations _ _ _ _ _ _ _ _ lead _ _ _ _ Lead) Last ltac:(discriminate) _ AX DX TailLines _ _ _); [|apply Interior; lia|apply Interior; lia|].
     { intros fr _. cbn [inst_step op_arg_classes map2_option value_x]. now rewrite Lookup. }
@@ -142,7 +177,7 @@ Proof.
       t v more more ro' arr dest base _ _ _ Valid At (SelectRuntime.linked_origins _ _ Honest) Slots Ready Frame Plan Ctx Live' Wait' Lock State M Private (fun _ H => H) (fun _ _ _ _ H => H)
       Retained Root Update (or_intror (conj (SelectAuxCut.prior_headers _ _ _ _ _ _ _ _ _ _ _ _ Active Locals
         ltac:(discriminate) Plan Ctx ltac:(intros e Safe _ _; apply KeepWords; destruct Safe; constructor; assumption)) Words)) Prior) as [Frame' Resident].
-    rewrite End,Cut'. apply leaf. split; [now apply Site'|]. constructor; try assumption.
+    rewrite End,Cut'. apply as_tree,SelectRun.leaf. split; [now apply Site'|]. constructor; try assumption.
     + exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Local).
     + unfold backed. rewrite M. exact Mapped.
     + apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
@@ -172,6 +207,22 @@ Proof.
         apply KeepWords. destruct Safe. constructor; assumption.
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
+Qed.
+
+(** A single file has no foreign calls. Its schedule still selects
+    the flags used by each local instruction. *)
+Theorem getter_run (hs : nat -> nat -> havoc) {result : FileCall.exit_contract} :
+  SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
+  unique_labels (output_lines os) = true -> environment_of md rt ge -> SelectWeak.weak_links w md ge ->
+  (forall n, SelectRuntime.outside_name md n -> copies_global md n -> forall base,
+    SelectRuntime.function_lower w n = Some base -> lookup n (ge_globals ge) = Some (mkPtr base (Fn n))) ->
+  (forall x, In x (items md) -> exists loc, symbol_address rt (origin_label (cx_name (rc_cx (context x))) "c") = Some loc /\
+    0 <= loc < size_modulus S64) -> run_family w md os a ge allow_locals hs (result:=result) (fam_get md).
+Proof.
+  intros H V B U E W I O x c l pc u.
+  refine (getter_run_by (FileRun a hs) H V B U E W I O _ c _ x l pc u).
+  - intros. reflexivity.
+  - intros n _ _ p v state K ro arr s line _ _ Impossible. discriminate.
 Qed.
 End File.
 End CallerMode.
