@@ -74,6 +74,21 @@ Example binding : ImageLocalBindings.checked mixed_caller mixed_text SelectInvok
 Proof. vm_compute. split; reflexivity. Qed.
 End Mixed.
 
+(** Both copies use the same register. The selector must reach the
+    return even when a local call elsewhere rules out the flat path. *)
+Section Silent.
+Import IRNotation.
+Definition chain := IFunc ir_fn{ "export" "chain"() -> (RClass W) {
+  @"start": %"x" : W = Copy #42; %"y" : W = Copy %"x"; %"z" : W = Copy %"y" => ret %"z"
+} }.
+Example copies : forallb (fun md => match Validate.valid md,force_pieces (Regs.module_code_allocated md) with
+  | Some true,Some os => Nat.eqb (List.length (filter SelectFamilies.fam_silent (SelectDriver.items md))) 2 &&
+      SelectScope.all_on (DirectSelect.mixed (fun _ => false) os) md (fun _ => true) &&
+      Bool.eqb (DirectFrame.flat md (fun _ => true)) (SelectScope.all_on (DirectSelect.selected (fun _ => false) os) md (fun _ => true))
+  | _,_ => false end) [[chain];chain :: mixed_caller] = true.
+Proof. vm_compute. reflexivity. Qed.
+End Silent.
+
 (** The caller takes the address of a local object without importing
     it. A hidden [[getter]] could redirect that call, so the same
     instruction must fail the check when we add a hidden directive. *)

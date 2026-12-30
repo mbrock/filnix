@@ -123,6 +123,41 @@ Let E := LinkedIR.E_link L.
 Let result := ReturnCut.result L w ge.
 Let state := inv_by w md os a ge true mode.
 Let tracked := tracking E md ge (fun _ => True) (Lift.recorded w L state).
+
+(** Several IR instructions can share a machine address. We follow
+    the copies that emit no code until we find the instruction that
+    runs there. Each copy leaves the allocation history intact. *)
+Lemma settle (Built : force_pieces (module_code_allocated md) = Some os)
+    (Typed : forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l)
+    (Valid : validated md) (Origins : SelectRuntime.origin_links w rt) c l pc u :
+  rep os md tracked c l pc u -> exists next, lreachable ge (layout_of md) l next /\
+    tracked c next pc u /\ exists y, site os md y next pc /\ fam_silent y = false.
+Proof.
+  intros [[x Site] Before].
+  assert (Advance : forall y t, site os md y t pc -> tracked c t pc u -> fam_silent y <> false ->
+    exists z last, lreachable ge (layout_of md) t last /\ site os md z last pc /\ tracked c last pc u /\
+      (remaining last < remaining t)%nat).
+  { intros y t At [[History Inv] [Allowed Actual]] Silent.
+    destruct (silent_preserving w md os a ge true Built Typed Valid (services mode w md) Origins
+      y c t pc u At Inv (Bool.not_false_is_true _ Silent)) as (z & last & Steps & End & Now & Same & Less).
+    exists z,last. split; [exact Steps|]. split; [exact End|]. split; [|exact Less].
+    split; [split; [now rewrite Same|exact Now]|]. split; [exact Allowed|].
+    eapply extend_run; [exact Actual|now apply OpenLocated.lift_run]. }
+  destruct (normalize_until os md ge (layout_of md) pc (fun t => tracked c t pc u) remaining
+    (fun y => fam_silent y = false) ltac:(intro y; destruct (Bool.bool_dec (fam_silent y) false); auto)
+    Advance x l Site Before) as (y & next & Path & At & After & Done).
+  exists next. split; [exact Path|]. split; [exact After|now exists y].
+Qed.
+
+Lemma entry c fr st fuel x pc : call_frame (call_function c) (call_arguments c) = Some fr ->
+  site os md x (mkLConfig (placed fr st) [] (call_memory c) fuel) pc -> fam_silent x = false.
+Proof.
+  intros Frame (_ & _ & _ & At). unfold call_frame in Frame.
+  destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks _); [discriminate|].
+  injection Frame as <-. unfold matches in At. cbn [lc_frame placed lf_at fr_at] in At.
+  unfold fam_silent. destruct (action x); try reflexivity. now destruct (variadic_func _).
+Qed.
+
 Theorem seeded s enabled : validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   SelectRuntime.honest w rt ->

@@ -3037,9 +3037,11 @@ Section Restart.
 Context (sites : function_call -> Prop).
 Let current := inv_with w md os a ge borrowed sites [].
 
-Lemma silent_step_by (Origins : SelectRuntime.origin_links w rt) x c l pc u : site os md x l pc -> current c l pc u -> fam_silent x = true ->
+(** The IR writes a temporary without touching memory. A linked caller
+    can therefore keep its allocation history at the same machine address. *)
+Lemma silent_preserving (Origins : SelectRuntime.origin_links w rt) x c l pc u : site os md x l pc -> current c l pc u -> fam_silent x = true ->
   exists y next, lreachable ge lo l next /\ site os md y next pc /\ current c next pc u /\
-    (remaining next < remaining l)%nat.
+    lc_mem next = lc_mem l /\ (remaining next < remaining l)%nat.
 Proof.
   intros (X & Fn & List & Match) Inv Ok.
   destruct (silent_spec x Ok) as (n & eb & k & idx & d & width & src & o & args & Act & SameOp & Test).
@@ -3117,9 +3119,17 @@ Proof.
         eapply SelectLocalJump.by_moves; [exact CurrentFrame|exact LocalState|discriminate|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| |intros off _ _; reflexivity|exact State].
         intro Once. change (SelectLocalPrefix.declarations rest = SelectLocalPrefix.declarations (locs ++ rest)).
         symmetry. now apply skip_declarations.
-    + cbn [remaining last at_inst lf_at lc_frame List.length]. rewrite length_app. lia.
+    + split; [reflexivity|]. cbn [remaining last at_inst lf_at lc_frame List.length]. rewrite length_app. lia.
   - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction.
     destruct Match as [[-> _]|[Bad _]]; [now elim (fresh_cut _ X)|rewrite No in Bad; contradiction].
+Qed.
+
+Lemma silent_step_by (Origins : SelectRuntime.origin_links w rt) x c l pc u : site os md x l pc -> current c l pc u -> fam_silent x = true ->
+  exists y next, lreachable ge lo l next /\ site os md y next pc /\ current c next pc u /\
+    (remaining next < remaining l)%nat.
+Proof.
+  intros At Inv Ok. destruct (silent_preserving Origins x c l pc u At Inv Ok) as (y & next & Path & Site & After & _ & Less).
+  exists y,next. exact (conj Path (conj Site (conj After Less))).
 Qed.
 
 (** A pointer call reaches the public label with its packet on the

@@ -288,7 +288,7 @@ Let lo := layout_of md.
     record the final memory. At an external call we require the direct
     path with no local continuation through a [[thunk]]. A [[getter]]
     can run locally or ask the library for the imported pointer. *)
-Definition selected provide os prog x := Dispatch.handles prog x ||
+Definition selected provide os prog x := fam_silent x || Dispatch.handles prog x ||
   (SelectFamilies.fam_return x && ImageLibraryLines.ordinary (emitted x)) ||
   (fam_outside prog x && match resumes os prog x with [] => true | _ => false end) ||
   DirectGetter.accepts provide os prog x.
@@ -354,22 +354,28 @@ Proof.
   set (pending := fun d => inv_at_by w md os a ge true m [d]).
   set (track := fun inv => tracking E md ge (fun _ => True) (Lift.recorded w L inv)).
   set (state := fun d l j v => track normal d l j v \/ exists dest, track (pending dest) d l j v).
+  set (settled := fun d l j v => (track normal d l j v /\ exists y, site os md y l j /\ fam_silent y = false) \/
+    exists dest, track (pending dest) d l j v).
   set (step := fun inv => run_by m (OutsideStep:=E) FileCall.owned result ge lo (cuts os md) (rep os md inv) c false).
   assert (Embed : forall inv l pc u, (forall last j v, track inv c last j v -> state c last j v) ->
-    step (track inv) l pc u -> step state l pc u).
+    step (track inv) l pc u -> step settled l pc u).
   { intros inv l pc u Into Tree. unfold step in *. eapply settle_by; [|exact Tree].
-    intros last j v _ [Y S]. exists last. split; [apply rt_refl|exact (conj Y (Into _ _ _ S))]. }
+    intros last j v _ [Y S]. destruct (Into _ _ _ S) as [N|P].
+    - destruct (DirectFrame.settle L w md os a ge m Built Typed Valid (SelectRuntime.linked_origins _ _ Honest)
+        c last j v (conj Y N)) as (next & Steps & End & y & Site & Active).
+      exists next. split; [exact Steps|]. split; [now exists y|]. left. split; [exact End|now exists y].
+    - exists last. split; [apply rt_refl|exact (conj Y (or_intror P))]. }
   assert (Carry : forall inv l pc u, (forall last j v, track inv c last j v -> state c last j v) ->
     ExitHistory.trace w L (call_memory c) (lc_mem l) -> open_reached E md ge c l ->
-    run_by m (OutsideStep:=E) FileCall.owned result ge lo (cuts os md) (region_post (lc_mem l) (rep os md inv)) c false l pc u -> step state l pc u).
+    run_by m (OutsideStep:=E) FileCall.owned result ge lo (cuts os md) (region_post (lc_mem l) (rep os md inv)) c false l pc u -> step settled l pc u).
   { intros inv l pc u Into H Actual Tree. apply (Embed inv _ _ _ Into).
     exact (track_by a m ge (fun _ => True) _ _ _ _ _ _ result result (fun _ _ _ _ _ h => h)
       (Lift.lift m E _ result ge lo _ os md inv c l pc u w L Tree H) I Actual). }
-  set (branch := SelectRun.tree a E (policy_of m) FileCall.owned result ge lo c (cuts os md) (rep os md state)).
+  set (branch := SelectRun.tree a E (policy_of m) FileCall.owned result ge lo c (cuts os md) (rep os md settled)).
   assert (Restart : forall l pc u, reaches m c pc u -> branch (cuts os md pc) l pc u -> branch false l pc u).
   { intros l pc u Prefix Tree. destruct (cuts os md pc) eqn:Cut; [|exact Tree].
-    inversion Tree as [l' p' u' [[x Site] State]| | |]; subst.
-    apply as_tree. destruct State as [State|[dest [[Trace Pend] [_ Actual]]]].
+    inversion Tree as [l' p' u' [_ State]| | |]; subst.
+    apply as_tree. destruct State as [[State [x [Site Active]]]|[dest [[Trace Pend] [_ Actual]]]].
     2: { apply (Carry normal _ _ _ (fun _ _ _ h => or_introl h) Trace Actual).
          exact (finish_pointer_by w md os a ge true m c l pc u dest (SelectRuntime.linked_origins _ _ Honest) Pend). }
     pose proof State as [[Trace Inv] [_ Actual]]. pose proof Inv as [_ _ _ Path].
@@ -402,7 +408,7 @@ Proof.
     2: { apply (Carry normal _ _ _ (fun _ _ _ h => or_introl h) Trace Actual).
          exact (call_preserving (OutsideStep:=E) w md os a ge (fun _ _ _ => false) true false Built Unique Typed Valid s Family
            (ReturnCut.local L w ge) m Honest x c l pc u Calls (local_call _ LocalCall) Site Cut Prefix Inv Stay). }
-    unfold selected in Test. rewrite !orb_true_iff,!andb_true_iff in Test.
+    unfold selected in Test. rewrite Active,orb_false_l in Test. rewrite !orb_true_iff,!andb_true_iff in Test.
     destruct Test as [[[Ok|[Ret Local]]|[Call NoneLeft]]|Get].
     - exact (Embed normal _ _ _ (fun _ _ _ h => or_introl h) (Run x c l pc u Ok Site Cut Prefix State)).
     - pose proof (return_preserving (OutsideStep:=E) w md os a ge (fun _ _ _ => false) true false Built Unique Typed m
@@ -423,11 +429,12 @@ Proof.
     - apply (Carry normal _ _ _ (fun _ _ _ h => or_introl h) Trace Actual).
       refine (DirectGetter.run files locate units relocate V i D os a m c x l pc u Linker Services
         Valid Built Listing Unique Env Honest (f_equal SelectRun.leaves Policy) Get Site Cut Prefix Inv). }
-  destruct (Seed c p (conj Ready Admit) (conj O Service) At) as (fr & st & fuel & _ & _ & _ & Cut & Init).
-  exists (cuts os md),(rep os md state), (mkLConfig (Located.placed fr st) [] (call_memory c) fuel).
+  destruct (Seed c p (conj Ready Admit) (conj O Service) At) as (fr & st & fuel & Frame & _ & _ & Cut & Init).
+  exists (cuts os md),(rep os md settled), (mkLConfig (Located.placed fr st) [] (call_memory c) fuel).
   split; [exact Restart|]. split; [exact (proj2 (proj2 (proj2 Init)))|].
   apply Restart; [unfold reaches; rewrite Policy; exact Pre|]. rewrite Cut. apply SelectRun.leaf.
-  exact (conj (proj1 Init) (or_introl (proj2 Init))).
+  split; [exact (proj1 Init)|]. left. split; [exact (proj2 Init)|].
+  destruct (proj1 Init) as [x Site]. exists x. split; [exact Site|now apply (DirectFrame.entry md os c fr st fuel x p)].
 Qed.
 Theorem start s os p : (forall j, built (files j)) -> image_linked files locate units relocate ->
   DirectPolicy.links files units V L i D c ->
