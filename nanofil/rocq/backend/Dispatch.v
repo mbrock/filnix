@@ -120,14 +120,14 @@ Proof.
   intros Ok Site Cut Reach [Before Inv]. unfold handles in Ok. rewrite !orb_true_iff in Ok.
   destruct Ok as [[Heap|Local]|Other].
   - eapply settle_by; [|refine (SelectAllocRun.alloc_run_with w md os a ge mode Honest Valid Built Unique
-      x c l pc u Heap Site Cut Reach Inv (fun m _ => ExitHistory.trace w L (call_memory c) m) _)].
+      x c l pc u Heap Site Cut Reach Inv (fun m _ => ExitHistory.trace w E (call_memory c) m) _)].
     + intros last j v _ [History [Point Next]]. exists last. split; [apply rt_refl|exact (conj Point (conj History Next))].
     + intros ord eb off idx d al n src v t p sym size base Act Loc Path At Hist Call Returned Arg Fresh.
-      rewrite <- Arg. exact (ExitHistory.grant w L _ _ rt v t (al >=? sixteen) al Before Honest Hist Call Returned).
+      rewrite <- Arg. exact (ExitHistory.grant w E _ _ rt v t (al >=? sixteen) al Before Honest Hist Call Returned).
   - refine (SelectLocalRun.run_local_with w md os a ge mode Built (SelectRuntime.linked_origins _ _ Honest)
       x c l pc u Local Site Cut Reach Inv _ _).
     intros base n r j v Bounds Size High Memory [Point Next]. split; [exact Point|]. split; [|exact Next].
-    rewrite Memory. exact (ExitHistory.local w L _ _ base n Before Bounds Size High).
+    rewrite Memory. exact (ExitHistory.local w E _ _ base n Before Bounds Size High).
   - apply existsb_exists in Other as (test & Member & Good). pose proof (rows Environment) as All.
     rewrite Forall_forall in All. apply Lift.lift; [exact (All test Member x c l pc u Good Site Cut Reach Inv)|exact Before].
 Qed.

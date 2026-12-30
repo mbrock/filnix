@@ -39,7 +39,7 @@ Theorem leave_thunk_by mode parent rc dest pop resume l call exit z initial star
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
   straight exit epilogue ->
   fragment result a c ge lo (fun ret at_ret t => ret = Some (Resume resume) /\ at_ret = l /\
-    LibraryReceipt.back_at (ExitHistory.trace w L (call_memory c)) (OutsideStep:=OutsideStep) (allow_locals:=allow_locals) (result:=result) w md os a ge c parent rc dest pop resume l call t) epilogue exit l z ->
+    LibraryReceipt.back_at (ExitHistory.trace w OutsideStep (call_memory c)) (OutsideStep:=OutsideStep) (allow_locals:=allow_locals) (result:=result) w md os a ge c parent rc dest pop resume l call t) epilogue exit l z ->
   run mode (cut exit) l exit z.
 Proof.
   intros moves last [Ready Outside Origin _ _ _ _ _ Program] Reserve [Tail Quiet] [Cut Start] Site [End Clear] Ret.

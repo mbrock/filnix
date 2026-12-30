@@ -103,9 +103,9 @@ End Routes.
 (** A library may allocate and free objects. Its effect preserves the
     caller's reservations even when the region list changes. *)
 Lemma through w (L : LinkedIR.links) ge site xs initial m o t : L ge (site_name site) = None ->
-  ExitHistory.trace w L initial m -> E_safe ge site xs m o t ->
+  ExitHistory.trace w (LinkedIR.E_link L) initial m -> E_safe ge site xs m o t ->
   LinkedIR.accepted (LinkedIR.E_link L) ge site xs m o t /\ History.paid w m t /\
-  ExitHistory.trace w L initial t /\ Ledger.account w initial t.
+  ExitHistory.trace w (LinkedIR.E_link L) initial t /\ Ledger.account w initial t.
 Proof.
   intros Miss Before Safe.
   assert (Accept : LinkedIR.accepted (LinkedIR.E_link L) ge site xs m o t).

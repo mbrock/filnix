@@ -55,7 +55,7 @@ Lemma cross l site b xs zs s u pl rc d sig symbol p v start initial :
     SelectRun.leaves (policy_of mode) (ins0 "call" [sym symbol]) v = true /\
     SelectRun.request (policy_of mode) c p (ins0 "call" [sym symbol]) v (accepts b D inner k)) ->
   SelectRuntime.honest w rt -> inv_by w md os a ge true mode c initial start u ->
-  open_reached E md ge c l -> ExitHistory.trace w L (call_memory c) (lc_mem l) ->
+  open_reached E md ge c l -> ExitHistory.trace w E (call_memory c) (lc_mem l) ->
   local_objects f = [] ->
   Forall (fun p => local_objects (lf_fn (fst p)) = [] /\ lf_locals (fst p) = []) (lc_callers l) ->
   SelectInv.balance w true c (lc_frame l) (lc_callers l) (lc_mem l) -> open_reached LinkedIR.E_boundary md ge c l ->

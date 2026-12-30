@@ -9,7 +9,7 @@ Local Open Scope Z_scope.
 
 Section Exits.
 Variable w : world.
-Variable L : links.
+Variable E : OpenIR.effect.
 
 (** A nested return must both satisfy the linked call and give back
     the space it borrowed. Both facts refer to the same memory. *)
@@ -24,7 +24,7 @@ Inductive trace (m : Memory.mem) : Memory.mem -> Prop :=
     call_helper rt helper v = Some t ->
     trace m (allocated u (heap_req al (reg64_at v RSI)) (reg64_at t RAX+16))
 | freed u x t : trace m u -> free_res x u = Some (ok,t) -> trace m t
-| returned u ge site xs o t : trace m u -> accepted (E_link L) ge site xs u o t ->
+| returned u ge site xs o t : trace m u -> accepted E ge site xs u o t ->
     History.paid w u t -> trace m t.
 
 Lemma account m t : trace m t -> Ledger.account w m t.

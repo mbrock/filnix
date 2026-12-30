@@ -430,7 +430,7 @@ Proof.
       exists next. split; [exact Steps|]. split; [now exists y|]. left. split; [exact End|now exists y].
     - exists last. split; [apply rt_refl|exact (conj Y (or_intror P))]. }
   assert (Carry : forall inv l pc u, (forall last j v, track inv c last j v -> state c last j v) ->
-    ExitHistory.trace w L (call_memory c) (lc_mem l) -> open_reached E md ge c l ->
+    ExitHistory.trace w E (call_memory c) (lc_mem l) -> open_reached E md ge c l ->
     run_by m (OutsideStep:=E) FileCall.owned result ge lo (cuts os md) (region_post (lc_mem l) (rep os md inv)) c false l pc u -> step settled l pc u).
   { intros inv l pc u Into H Actual Tree. apply (Embed inv _ _ _ Into).
     exact (track_by a m ge (fun _ => True) _ _ _ _ _ _ result result (fun _ _ _ _ _ h => h)

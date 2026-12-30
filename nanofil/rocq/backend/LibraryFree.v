@@ -67,8 +67,8 @@ Qed.
 Lemma advance w L ge lo m l next label src rest jump : ge_free ge = free_res -> find_fn ge free_name = None ->
   external_target ge free_name = true -> lf_doomed (lc_frame l) = None ->
   lf_at (lc_frame l) = Exec label (Call CVoid (Global free_name) [Arg P src] :: rest) jump ->
-  ExitHistory.trace w L m (lc_mem l) -> open_lstep (LinkedIR.E_link L) ge lo l next ->
-  ExitHistory.trace w L m (lc_mem next).
+  ExitHistory.trace w (LinkedIR.E_link L) m (lc_mem l) -> open_lstep (LinkedIR.E_link L) ge lo l next ->
+  ExitHistory.trace w (LinkedIR.E_link L) m (lc_mem next).
 Proof.
   intros Free Find Global Doom At Before Move. destruct Move as [l next Step|l site xs o t e s0 s1 s2 lf pm c _ Site].
   - destruct Step as [lf cs u fuel s0 d s1 s2 s3 f pm _ Step|lf cs u fuel s0 d caller pd st f _ Step|lf caller pd cs u fuel d s1 s2 pm Step];
@@ -88,7 +88,7 @@ Lemma receipt L w md os {rt} (a : addresses rt (output_lines os)) ge c parent rc
   ge_free ge = free_res -> find_fn ge free_name = None -> external_target ge free_name = true ->
   lf_doomed (lc_frame l) = None ->
   lf_at (lc_frame l) = Exec (site_label site) (Call CVoid (Global free_name) [Arg P src] :: site_rest site) (site_jump site) ->
-  ExitHistory.trace w L (call_memory c) (lc_mem l) ->
+  ExitHistory.trace w (LinkedIR.E_link L) (call_memory c) (lc_mem l) ->
   fragment result a c ge (layout_of md) (SelectOutsideCall.after_import (OutsideStep:=LinkedIR.E_link L)
     (allow_locals:=true) (result:=result) w md os a ge c parent rc dest 0 resume l site out exit pc) [SelectImport.fast_line] pc l v ->
   fragment result a c ge (layout_of md) (LibraryRegistered.after_import (allow_locals:=true) (result:=result)

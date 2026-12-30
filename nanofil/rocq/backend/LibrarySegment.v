@@ -67,7 +67,7 @@ Lemma thunk_segment_by mode l call sig addr start exit resume pl rc dest parent 
   let links := frame_link rc parent :: ls in
   SelectRuntime.honest w rt ->
   SelectRuntime.fast_object w n = Some (sig,addr) -> route l call sig addr dest ->
-  ExitHistory.trace w L (call_memory c) (lc_mem l) ->
+  ExitHistory.trace w OutsideStep (call_memory c) (lc_mem l) ->
   open_reached OutsideStep md ge c l ->
   stays_on mode lines -> (forall u, SelectRuntime.word_at u (get_reg S64 RSI u) = addr -> stays mode fast_line u) ->
   inv_by w md os a ge allow_locals mode c initial pc before -> balance w allow_locals c (lc_frame l) (lc_callers l) (lc_mem l) ->

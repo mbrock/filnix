@@ -30,7 +30,7 @@ Context {result : FileCall.exit_contract}.
 Definition after_import parent rc dest pop resume l site out exit pc (dst : option target) last v :=
   dst = None /\ last = l /\ fragment result a c ge lo (fun jmp here u => jmp = Some (Named out) /\ here = l /\
     fragment result a c ge lo (fun ret at_ret t => ret = Some (Resume resume) /\ at_ret = l /\
-      LibraryReceipt.back_at (ExitHistory.trace w L (call_memory c)) (allow_locals:=allow_locals) (OutsideStep:=OutsideStep) (result:=result) w md os a ge c parent rc dest pop resume l site t) epilogue exit here u) [ins0 "jmp" [sym out]] (S pc) last v.
+      LibraryReceipt.back_at (ExitHistory.trace w OutsideStep (call_memory c)) (allow_locals:=allow_locals) (OutsideStep:=OutsideStep) (result:=result) w md os a ge c parent rc dest pop resume l site t) epilogue exit here u) [ins0 "jmp" [sym out]] (S pc) last v.
 
 Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays dest xs zs out exit resume :
   let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place lo f in
@@ -40,7 +40,7 @@ Theorem outside_call_run l site b pc u entry parent before pl rc ls K ro arrays 
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   frame_ready l -> SelectLocalState.live w md c l before -> LibraryReceipt.rows allow_locals md ge l site xs ->
   external_site ge (config_of lo l) site -> LibraryOffer.contract w a ge table md c ->
-  L ge (site_name site) = None -> ExitHistory.trace w L (call_memory c) (lc_mem l) ->
+  L ge (site_name site) = None -> ExitHistory.trace w OutsideStep (call_memory c) (lc_mem l) ->
   SelectCrossMap.provenance w md c F inner ->
   LibraryOffer.identified w a ge table site b u -> nth_error (output_lines os) pc = Some fast_line ->
   nth_error (output_lines os) (S pc) = Some (ins0 "jmp" [sym out]) ->
@@ -146,7 +146,7 @@ Proof.
     Site (SelectMixed.mixed_values _ _ _ _ _ _ _ _ _ Given)
     Safe Plan Ctx Framed NZ Home Res State Map Suspended SP Room Saves TLS Top Chain Frames Heap Origins Away Valid
     eq_refl eq_refl BP Regs Head Child (or_introl Result) ltac:(intros p Eq; subst o; exact Root) New Lock' Back' Limit' Slots Held Reserve
-    (ExitHistory.trace w L (call_memory c)) After) as [Saved Done].
+    (ExitHistory.trace w OutsideStep (call_memory c)) After) as [Saved Done].
   exists l. split; [apply rt_refl|]. left. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
   apply jump_line with (last:=l); [now exists exit|apply rt_refl|]. split; [reflexivity|]. split; [reflexivity|].
   pose proof (get_reg_range S64 RSP child) as Nonneg. fold (stack child) in Nonneg.

@@ -132,7 +132,7 @@ Lemma resume mode parent rc dest pop resume l call r initial start u m :
   let moves := rfast_result rc Registers (channels_of dest) in
   let last := resume + length (release pop ++ moves) in
   inv_by w md os a ge borrow mode c initial start u -> balance w borrow c (lc_frame l) (lc_callers l) (lc_mem l) ->
-  ExitHistory.trace w L (call_memory c) m -> straight md os resume (release pop ++ moves) ->
+  ExitHistory.trace w (LinkedIR.E_link L) (call_memory c) m -> straight md os resume (release pop ++ moves) ->
   ordinary_cut os md last -> (forall m st, exists y, site os md y (resume_at l call m st) last) ->
   back_at (allow_locals:=borrow) (OutsideStep:=OutsideStep) (result:=result) w md os a ge c parent rc dest pop resume l call r m ->
   advance_by (OutsideStep:=OutsideStep) a c ge lo cut (routed mode) result mode l resume r.

@@ -39,11 +39,11 @@ Theorem through md origin inner F thread D src dst site j v o last child m :
   ready w md origin -> stack_space w origin -> SelectCrossProtect.slots_at origin v ->
   outer F = call_machine origin -> loan F = lent origin -> valid_context w F inner -> entered F w inner ->
   surviving (call_machine origin) (call_machine inner) -> registered_at w thread inner F D ->
-  ExitHistory.trace w L m (call_memory inner) -> Ledger.account w (call_memory inner) last ->
+  ExitHistory.trace w E m (call_memory inner) -> Ledger.account w (call_memory inner) last ->
   cleanup_result E (rebind w D) dst child inner (Returned j) v o last ->
   exists t, delivered_open_with E F (rebind w D) dst inner j v o t /\
     LinkedIR.accepted E src site (call_arguments inner) (call_memory inner) o t /\
-    History.paid w (call_memory inner) t /\ ExitHistory.trace w L m t.
+    History.paid w (call_memory inner) t /\ ExitHistory.trace w E m t.
 Proof.
   intros Envs Link Name Found Sig Ready Space Overflow Base Loan Context Enter Survive Reg Before Account [_ Done].
   destruct (Done j eq_refl) as (t & Given & Fit & Typed & Pop).
@@ -61,6 +61,6 @@ Proof.
     by exact (conj Effect (fun _ => Bound)).
   pose proof (refund _ _ _ _ _ Account Pop (LinkedIR.lifetimes _ _ _ _ Bound)) as Carry.
   pose proof (History.finish _ _ _ _ _ Carry Pop) as Paid.
-  exists t. exact (conj Delivery (conj Accepted (conj Paid (ExitHistory.returned w L _ _ _ _ _ _ _ Before Accepted Paid)))).
+  exists t. exact (conj Delivery (conj Accepted (conj Paid (ExitHistory.returned w E _ _ _ _ _ _ _ Before Accepted Paid)))).
 Qed.
 End Return.
