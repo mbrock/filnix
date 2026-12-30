@@ -1675,6 +1675,16 @@ ColdSteps.v
 ColdInit.v
 ColdVisit.v
 ViewCold.v
+LockHeap.v
+LockPublish.v
+LockHelpers.v
+LockPath.v
+LockSites.v
+LockLinks.v
+LockReady.v
+LockRoots.v
+LockRequest.v
+LockReturn.v
 ImageGetter.v
 BodyCheck.v
 OrdinaryCheck.v

@@ -332,6 +332,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   FunctionImage OverrideExample FoldExample \
   ViewFiles ViewHonest ViewReady ViewRun ViewSites ViewGetter \
   FileCuts ImageCore ImageAdmission ColdPath ColdViews ColdLines ColdSteps ColdInit ColdVisit ViewCold \
+  LockHeap LockPublish LockHelpers LockPath LockSites LockLinks LockReady LockRoots LockRequest LockReturn \
   ImageGetter BodyCheck OrdinaryCheck OrdinaryBound UniqueCheck StructureCheck \
   ImageAccess ImageDriver ImagePolicy ImageOpcode ImageRoutes ImageArms ImageSelection \
   PacketTransfer PacketCore PacketAdmission \

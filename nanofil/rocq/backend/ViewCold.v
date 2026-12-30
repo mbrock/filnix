@@ -1,8 +1,9 @@
 (** The caller gets the address from the other file's instructions.
-    This example shows one execution with concrete runtime helpers.
-    We have yet to prove [honest] for a runtime whose start helper
-    takes the lock and whose end helper releases it. We also have yet
-    to prove [links_at] for a pair of files with a cold crossing.
+    The start helper takes a lock and the end helper publishes the
+    pair and releases the lock. [LockHelpers.runtime] proves that
+    both helpers meet the runtime contract. [LockLinks.linked] checks
+    both files for every admitted caller and registration, and
+    [LockReady.admitted] admits this caller with an empty cache.
     A caller that receives its arguments in a packet has no proof
     for a cache miss under this contract. *)
 From Stdlib Require Import List String ZArith Bool Lia.
@@ -15,14 +16,19 @@ Import ListNotations PublishedData.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 From Backend Require ImageCold Amd64GetterCold.
-Definition start v := set_reg S64 RAX 1 (set_bytes (write_at S64 (bytes v) (top v+8) (reg64_at v RSI)) v).
-Definition finish v := set_bytes (write_at S64 (write_at S64 (bytes v) 16 64) 24 64) v.
+Definition lock : generations := fun m _ => if m 40 =? 1 then Generation [Cache 16 64] [Cache 16 64] else released.
+Definition start v := set_reg S64 RAX 1 (set_bytes (fun x => if x =? 40 then 1 else bytes v x) v).
+Definition finish v := set_bytes (fun x => if x =? 40 then 0 else if (16 <=? x) && (x <? 32) then
+  if (x =? 16) || (x =? 24) then 64 else 0 else bytes v x) v.
+Definition allowed v := (reg64_at v RDI =? 128) && (reg64_at v RDX =? 16) && (reg64_at v RCX =? 48) &&
+  (word_at v 16 =? 0) && (word_at v 24 =? 0) && (bytes v 40 =? 0) && (80 <=? stack v) &&
+  (stack v+8 <? size_modulus S64) && (80 <=? top v) && (word_at v (top v+8) =? reg64_at v RSI).
 Definition rt i := mkLinkage (symbols i) (fun name v =>
   if String.eqb name Amd64GetterCold.begin_name then
-    if (reg64_at v RDI =? 128) && (reg64_at v RDX =? 16) && (reg64_at v RCX =? 48) &&
-       (word_at v 16 =? 0) && (word_at v 24 =? 0) then Some (start v) else None
+    if allowed v then Some (start v) else None
   else if String.eqb name Amd64GetterCold.end_name && (reg64_at v RDI =? 128)
-       then Some (finish v) else call_helper (ViewFiles.rt i) name v) (helper_stop (ViewFiles.rt i)).
+       then Some (finish v) else call_helper (ViewFiles.rt i) name v)
+  (fun name v => if String.eqb name Amd64GetterCold.begin_name then Some Exhausted else helper_stop (ViewFiles.rt i) name v).
 Definition origin := mkFunctionCall (call_label (entry src)) (fn src) [] memory cold.
 Definition index j x := find (fun p => addr j p =? x) (seq 0 (List.length (listing j))).
 Definition layout j : addresses (rt j) (listing j).
@@ -100,4 +106,37 @@ Example refused : forall other, SelectCrossEdge.program (other dst) = relocated 
 Proof.
   intros other Program (lk & a & items & fs & InData & _ & _ & Empty).
   rewrite Program in InData. destruct InData as [E|[]]. injection E as L A I. subst. discriminate.
+Qed.
+
+(** The first cache word passes the test. The second sends the
+    processor to the start helper, which refuses the partial pair. *)
+Definition half := set_bytes (write_at S64 (bytes before) 16 64) before.
+Example half_stop : word_at half 16 = 64 /\ word_at half 24 = 0 /\
+  match run 11 [] src 22 half with
+  | Some ([into i p _ j q],k,r,v) => i = src /\ p = 22%nat /\ j = dst /\ q = 153%nat /\
+    k = dst /\ r = 165%nat /\ match nth_error (listing k) r with
+    | Some l => match step files locate reloc k r quiet l v with
+      | Some (done (RuntimeStop name why),_) => name = Amd64GetterCold.begin_name /\ why = Exhausted /\
+        allowed_stop (w dst) name v why
+      | _ => False end
+    | _ => False end
+  | _ => False end.
+Proof. vm_compute. repeat split. now right. Qed.
+
+Example taken : lock (bytes before) 128 = released /\
+  match run 13 [] src 22 before with
+  | Some (_,j,p,v) => j = dst /\ p = 169%nat /\ lock (bytes v) 128 = Generation [Cache 16 64] [Cache 16 64] /\
+      cache_pair v (Cache 16 64) 0 /\ lock (bytes after) 128 = released /\ published after (Cache 16 64)
+  | _ => False end.
+Proof. vm_compute. easy. Qed.
+
+Example no_request other W c line u receive : SelectCrossEdge.program (other dst) = relocated ->
+  imported W key = false -> imported_data W key = Some (Cache 16 64,false) ->
+  (word_at u 16 = 0 \/ word_at u 24 = 0) -> ~ getter_request other W c src dst key line u receive.
+Proof.
+  intros Program Function Row Miss Request.
+  destruct Request as [b [(_ & _ & Bad & _)|(g & (_ & flag & _ & Found & _) & (_ & _ & A & B) & _)]|
+    l K ro arr g flag _ _ _ Found Empty _ _ _ _]; [congruence| |]; rewrite Row in Found; injection Found as <- <-.
+  - change (word_at u 16 = 64) in A. change (word_at u 24 = 64) in B. lia.
+  - exact (refused other Program Empty).
 Qed.
