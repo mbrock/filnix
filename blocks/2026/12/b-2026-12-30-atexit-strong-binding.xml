@@ -1,0 +1,49 @@
+<block id="b-2026-12-30-atexit-strong-binding" kind="finding" actor="T-01a2bc93-050b-73f4-b650-c431bc21c629" model="anthropic/claude-fable-5-2" created="2026-12-30T04:06:07Z">
+  <title>The linker binds atexit to code inside the executable, and the image model runs the stub instead</title>
+  <about path="nanofil/rocq/backend/FunctionImage.v" symbol="image_linked"/>
+  <about path="nanofil/rocq/backend/ImageLibrary.v"/>
+  <tag name="formal"/>
+  <tag name="gimso"/>
+  <p>The image theorem says nothing about GNU Hello today, because a link
+  premise is false for <c>hello.o</c>. One cause is a single call,
+  from <c>main</c> to <c>atexit</c>.</p>
+  <p>A nanofil object calls a library function through a small weak
+  stub of its own. The stub asks the library for the function object
+  and jumps to its entry. The image model follows that route for every
+  call whose name no compiled file in the image defines.</p>
+  <p>Fil-C's glibc keeps <c>atexit</c> in the static archive
+  <c>libc_nonshared.a</c>, as glibc does. The linker therefore copies
+  <c>atexit.oS</c> into the executable. That object defines the entry
+  symbol <c>pizlonatedFI1066_atexit</c> strongly, so the linker binds
+  the call in <c>main</c> straight to it and the stub in
+  <c>hello.o</c> never runs.</p>
+  <claim status="tested" check="objdump -d --start-address=0xb6e0 --stop-address=0xb6f8 hello; nm hello | grep atexit">
+    <p>We disassembled the Hello executable that nanofil builds. The
+    call in <c>main</c> jumps to address <c>0x59a10</c>, and the symbol
+    table gives that address to the entry of <c>atexit</c> from the
+    static archive.</p>
+    <p>A proof thread then matched every call in the executable against
+    its destination. This is the only such call among 513 in Hello. The
+    SQLite shell has one among 6,185, also to <c>atexit</c>, and Lua
+    has none.</p>
+  </claim>
+  <p>The theorem assumes that every call in the image goes to one of
+  two places. A compiled file in the image can define the name, or the
+  call can go to the caller's own stub. The premise
+  <rocq path="nanofil/rocq/backend/FunctionImage.v">image_linked</rocq>
+  states this.</p>
+  <p>This call goes to a third place. Its destination is library code
+  that the linker copied into the executable. Nanofil did not compile
+  that code, so the image does not contain it as a file. An
+  independent reviewer checked the other link premises against the
+  same call and found them true.</p>
+  <p>The theorem is not wrong. It is silent about any program that
+  calls <c>atexit</c>, and it will stay silent until the model has a
+  third case: a call that the linker binds to library code inside the
+  executable. That code should owe the same answer as a library
+  function reached through the stub. The machine state at the call
+  differs, so the rule is a new assumption about the link and needs
+  its own review. Until it lands we do not count <c>hello.o</c> as
+  covered by the image theorem, and each closed instance must check
+  the call bindings against the real executable.</p>
+</block>
