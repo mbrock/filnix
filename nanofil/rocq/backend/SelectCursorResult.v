@@ -11,7 +11,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64StaticUsesLines Amd64EmitListing SelectLayout SelectDriver Amd64AuditCompiler Amd64AuditEffect
   Amd64Survives SelectMoves SelectLoadForm SelectRoutes SelectWindows SelectLoad SelectLet SelectCompare
   SelectInv LocatedNeed SelectTyped SelectTerms SelectAllocForm SelectLiveness SelectPointerFrame
-  SelectSpill SelectFlightInputs SelectALU SelectPointerDemand SelectPointerWrite SelectCarry.
+  SelectSpill SelectFlightInputs SelectALU SelectPointerDemand SelectPointerWrite SelectCarry SelectRouting.
 From Backend Require SelectRuntime LocatedCuts.
 Import ListNotations.
 Local Open Scope list_scope.
@@ -23,10 +23,10 @@ Context {allow_locals : bool}.
 Section File.
 Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
-  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
+  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (mode : routing a).
 Let lo := layout_of md.
-Let run := segment FileCall.owned result a hs ge lo (cuts os md)
-  (rep os md (inv w md os a ge allow_locals)).
+Let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+  (rep os md (inv_by w md os a ge allow_locals mode)).
 
 Lemma pair_cells pm st current d dest addr cap :
   In (d,P) (pm_temps pm) -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
@@ -112,7 +112,7 @@ Proof.
   { eapply rt_trans; [exact (local_locations ge lo [d] f st locals cs b lead _ j m fuel Lead)|].
     eapply rt_trans; [|exact (local_locations ge lo [d] f out locals cs b trail rest j next fuel Trail)].
     apply rt_step. split; [exact (Step out Write)|split; [reflexivity|split; [exact Regions|intros n _ D _ _; exact D]]]. }
-  refine (save_pair a hs ge lo (cuts os md) _ c l pc t pm rc s current mid out d dest cap
+  refine (save_pair_by a mode ge lo (cuts os md) _ c l pc t pm rc s current mid out d dest cap
     Member' LD Out Wide Slot (bounds_at _ _ _ _ _ _ _ _ Frame) (Slots dest (or_intror (conj eq_refl (eq_sym LD))))
     Current Address Word Root Cell Here Open _).
   intros z Final M Local (Written & Cap & Away & Keep) Words. exists last. split; [exact (local_run _ _ _ _ _ Reach)|].

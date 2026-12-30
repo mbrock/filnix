@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List ZArith Lia Relations String Bool.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Dominance.
-From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+From Backend Require Import SelectRouting Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64File Amd64AllocatedHome Located LocatedAllocation
   SelectRep SelectFile Gimso EmitInst SelectRetained SelectDriver SelectRoutes SelectCompare SelectInv
   LocatedNeed SelectTyped SelectTerms SelectAllocForm SelectLiveness SelectSpill SelectMoves SelectFragment
@@ -22,10 +22,10 @@ Context {allow_locals : bool}.
 Section File.
 Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
-  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
+  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (mode : routing a).
 Let lo := layout_of md.
-Let run := segment FileCall.owned result a hs ge lo (cuts os md)
-  (rep os md (inv w md os a ge allow_locals)).
+Let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+  (rep os md (inv_by w md os a ge allow_locals mode)).
 
 Lemma scalar_tail x c s st locals cs b lead trail rest j m next fuel d q p k pc t (K : oid -> Prop) ro arrays base value :
   let f := fn x in let pm := lo_place lo f in let rc := context x in let seq := Let d k VaArg [Tmp q] :: trail ++ rest in
@@ -66,8 +66,8 @@ Proof.
   change (get_reg S64 RAX u = z) in Reg.
   destruct (placed_cons _ _ _ _ Here) as [Line Save].
   destruct Move as (op & suf & args & E & Permit & Move). apply (f_equal (fun xs => hd (fetch half) xs)) in E.
-  cbn [hd] in E. rewrite E in Line.
-  eapply line_rule; [exact Line|exact Permit|]. intro h. rewrite Move. exists cur. split; [apply rt_refl|]. rewrite Open.
+  cbn [hd] in E. rewrite E in Line. assert (op = "mov"%string) by (injection E; auto). subst op.
+  eapply routed_line; [exact Line|apply ordinary_here; discriminate|exact Permit|]. intro h. rewrite Move. exists cur. split; [apply rt_refl|]. rewrite Open.
   assert (Pm : pm = allocated_placement f (lowered x) rc).
   { unfold pm,lo,layout_of,f,rc. cbn [allocated_layout lo_place]. unfold function_placement. now rewrite Plan,Ctx. }
   pose proof (temp_member _ _ _ Temp) as Class.
@@ -117,7 +117,7 @@ Proof.
       intro tick. cbn [Amd64Step.step source_value]. unfold v. rewrite <- Small, <- zero_upper.
       unfold get_reg in Reg |- *. rewrite <- Reg,wrap_narrower by (destruct half; cbn; lia). reflexivity. }
     destruct Store as (o & sf & args' & Code & Safe & Effect). injection Code as <- <- <-.
-    eapply line_rule; [exact (proj1 (placed_cons _ _ _ _ Save))|exact Safe|]. intro tick. rewrite Effect. exists last. split; [exact Reach|].
+    eapply routed_line; [exact (proj1 (placed_cons _ _ _ _ Save))|apply ordinary_here; discriminate|exact Safe|]. intro tick. rewrite Effect. exists last. split; [exact Reach|].
     apply (Exit out v PathD).
     + eapply keep_frame_local; [exact Ready|exact Frame| |reflexivity|exact Pages|reflexivity|intros y _; unfold v; cbn [set_reg bytes]; now rewrite Bytes].
       exists (lowered x),rc. split; [exact Plan|]. split; [exact Ctx|]. exact (register_write pm rc s _ u out r z Current Other Enc Saved).
@@ -128,7 +128,7 @@ Proof.
     unfold slot_store,with_slot in Save. rewrite Slot in Save.
     destruct (save_slot a c lo cur s (bounds_at _ _ _ _ _ _ _ _ Frame) rc u e "rax" RAX eq_refl
       (slot_still _ _ _ _ _ Pages Good) (eq_trans BP (proj1 Before))) as (o & sf & args' & Code & Safe & Effect).
-    injection Code as <- <- <-. eapply line_rule; [exact (proj1 (placed_cons _ _ _ _ Save))|exact Safe|].
+    injection Code as <- <- <-. eapply routed_line; [exact (proj1 (placed_cons _ _ _ _ Save))|apply ordinary_here; discriminate|exact Safe|].
     intro tick. rewrite Effect,Reg. exists last. split; [exact Reach|].
     set (v := set_bytes (write_at S64 (bytes u) (at_slot s e) z) u).
     assert (New : active_frame w md os a c s last v).

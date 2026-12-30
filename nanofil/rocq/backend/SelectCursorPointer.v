@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List ZArith Lia Relations.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics.
-From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+From Backend Require Import SelectRouting Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64File Amd64Labels Located LocatedAllocation
   SelectRep SelectFile Gimso EmitInst SelectRetained SelectDriver SelectRoutes SelectCompare SelectInv
   LocatedNeed SelectTyped SelectTerms SelectAllocForm SelectLiveness SelectPointerFrame SelectSpill
@@ -21,10 +21,10 @@ Context {allow_locals : bool}.
 Section File.
 Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
-  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
+  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (mode : routing a).
 Let lo := layout_of md.
-Let run := segment FileCall.owned result a hs ge lo (cuts os md)
-  (rep os md (inv w md os a ge allow_locals)).
+Let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+  (rep os md (inv_by w md os a ge allow_locals mode)).
 
 Lemma pointer_tail x c s st locals cs b lead trail rest j m next fuel d q p pc t (K : oid -> Prop) ro arrays base value none have :
   let f := fn x in let pm := lo_place lo f in let seq := Let d P VaArg [Tmp q] :: trail ++ rest in
@@ -67,7 +67,7 @@ Proof.
   { destruct Slot as [(_ & _ & Empty)|(NZ & _ & _ & Eq & _)]; [now left|right; now split]. }
   destruct (placed_split _ _ _ _ Here) as [First Tail]. change (placed_at (output_lines os) (pc+10)%nat ([fetch false] ++ rflight_store (context x) d)) in Tail.
   destruct (placed_split _ _ _ _ Tail) as [Load Save].
-  refine (shadow a c lo cur hs ge (cuts os md) _ pc t none have _ lw Unique First ltac:(intros; apply Open; lia) Step _ _).
+  refine (shadow a c lo cur mode ge (cuts os md) _ pc t none have _ lw Unique First ltac:(intros; apply Open; lia) Step _ _).
   - rewrite DX. destruct Slot as [(Zero & Empty & _)|(NZ & Range & Rest)].
     + rewrite Zero. now left.
     + rewrite (proj2 (Z.eqb_neq _ _) NZ). right. split; [lia|]. destruct Rest as (Access' & _ & More'). now split.
@@ -75,9 +75,10 @@ Proof.
     destruct (payload_move a c lo cur t u addr false Allowed Access Same A) as (v & Move & Stable & Value & Reg).
     assert (Trace : trace a c lo cur [fetch false] u (eq v)).
     { exact (trace_prefix a c lo cur _ _ _ [] (eq v) Move eq_refl). }
-    refine (SelectPair.run_trace a hs ge lo (cuts os md) _ c cur _ _ _ _ Trace Load ltac:(cbn [List.length]; intros; apply Open; lia) _).
+    refine (SelectPair.run_trace_by a mode ge lo (cuts os md) _ c cur _ _ _ _ _ Trace Load ltac:(cbn [List.length]; intros; apply Open; lia) _).
+    { intros line [<-|[]] state. apply ordinary_here. discriminate. }
     intros z <-.
-    refine (write_pair w md os a ge hs x c s st [Tmp q] (after_poll st t) locals cs b [] trail rest j m next fuel VaArg d _ t v
+    refine (write_pair w md os a ge mode x c s st [Tmp q] (after_poll st t) locals cs b [] trail rest j m next fuel VaArg d _ t v
       (aux_at next addr) Valid X Dest _ Stable eq_refl Trail Regions _ Save ltac:(cbn [List.length]; apply Open; lia) _).
     + destruct Frame; now constructor.
     + intros final Wrote. rewrite Value in Wrote. exact (SelectCursorStep.advanced md ge f st locals cs b d q P _ j m fuel p Word t final _ _ Get Wrote).

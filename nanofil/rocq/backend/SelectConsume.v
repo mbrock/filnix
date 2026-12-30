@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List String ZArith Bool Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Dominance.
-From Backend Require Import Text Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+From Backend Require Import SelectRouting Text Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64File Amd64AllocatedHome Located LocatedAllocation
   SelectRep SelectFile Gimso EmitInst SelectRetained SelectFragment Emit Amd64Compiled Amd64Labels
   Amd64StaticUsesLines Amd64EmitListing SelectLayout SelectDriver Amd64AuditCompiler Amd64AuditEffect
@@ -35,16 +35,16 @@ Proof.
     rewrite !andb_true_iff,Z.eqb_eq,?Bool.eqb_true_iff in Dest; tauto.
 Qed.
 
-Theorem consume_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem consume_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routing a) :
   SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
-  unique_labels (output_lines os) = true -> run_family w md os a ge allow_locals hs (result:=result) fam_consume.
+  unique_labels (output_lines os) = true -> run_family_by w md os a ge allow_locals mode (result:=result) fam_consume.
 Proof.
   intros Honest Built Labels x c l pc u Ok Site Cut Machine Inv.
   destruct (consume_shape _ Ok) as (ord & eb & pos & idx & k & q & n & d & Act & Source & Check & No & Dest).
   pose proof (proj1 Site) as X. destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
   unfold source_ok,cursor_home in Source. rewrite !andb_true_iff in Source. destruct Source as [Empty [[Kept Kind] Loc]].
   unfold SelectInvoke.no_local_objects in Empty. destruct (local_objects _) eqn:Objects; [|discriminate].
-  refine (window_at w md os a ge hs x c l pc u _ _ _ _ _ (Let d k VaArg [Tmp q]) Built Act eq_refl No Site Inv _).
+  refine (window_at w md os a ge mode x c l pc u _ _ _ _ _ (Let d k VaArg [Tmp q]) Built Act eq_refl No Site Inv _).
   intros s st locals cs b lead trail rest j m fuel Eq Lead Trail Control Frame Here Open Exit. subst l.
   destruct Inv as [Ready Outside Origin Path Replay Map Phase Roots (Valid & Plain & Reads & Env)].
   destruct Roots as (K & ro & arr & Heap & Exclude & (Live & Retained & Homes) & Parents & Scanned & Free).
@@ -86,7 +86,14 @@ Proof.
   destruct (placed_split _ _ _ _ Here) as [First Tail]. destruct (placed_cons _ _ _ _ Tail) as [Call Lines].
   assert (Lower : wrap S64 lw = lw) by (apply wrap_small,read_at_range).
   pose proof (trace_prefix a c lo l _ _ _ _ _ A (trace_prefix a c lo l _ _ _ _ _ B (pass a c lo l u addr lw n Range Lower Fit))) as Moves.
-  refine (SelectPair.run_trace_from a hs ge lo (cuts os md) _ c l pc u prefix _ Moves First ltac:(intros; apply Open; lia) _).
+  refine (SelectPair.run_trace_from_by a mode ge lo (cuts os md) _ c l pc u prefix _ _ Moves First ltac:(intros; apply Open; lia) _).
+  { intros line InLine machine0. unfold prefix in InLine. rewrite !in_app_iff in InLine.
+    destruct InLine as [Load|[LowerLine|Setup]].
+    - unfold rload in Load. destruct (nm_find q (rc_reg rc)); [|unfold with_slot in Load; destruct (slot (rc_cx rc) (KTmp q))];
+        destruct Load as [<-|[]]; apply ordinary_here; discriminate.
+    - unfold rlower_load,lower_load,slot_load,with_slot in LowerLine. destruct (slot (rc_cx rc) (KLower (KTmp q)));
+        destruct LowerLine as [<-|[]]; apply ordinary_here; discriminate.
+    - destruct Setup as [<-|[<-|[<-|[<-|[]]]]]; apply ordinary_here; discriminate. }
   intros z <- Next. set (v := arguments u addr lw n). set (g := thread_view (call_machine c) v).
   assert (After : active md s l g).
   { exists (lowered x),rc. split; [exact Plan|]. split; [exact Ctx|].
@@ -103,7 +110,7 @@ Proof.
       refine (proj1 (home_evidence w K m ro v lw cap _)). eapply home_change; [exact Root|reflexivity|auto|auto|intros; now split].
     - change (va_cell k = Some (wrap S64 (wrap S64 n),Z.max 8 (wrap S64 (wrap S64 n)))). now rewrite !Len,Al. }
   assert (Compiled : compiles_to_amd64 md (output_lines os)) by (exists os; auto).
-  refine (cursor_call a c ge hs _ _ v w md K ro arr s f st locals cs b lead (trail ++ rest) j m fuel _ _ d k q _ n
+  refine (cursor_call_by a c ge mode _ _ v w md K ro arr s f st locals cs b lead (trail ++ rest) j m fuel _ _ d k q _ n
     Valid Compiled Honest Ready Outside At Plan Ctx _ New Map _ _ _ _ Lead Word Class Size Input (Next Machine) Call _).
   - change (SelectPollFrame.check pm rc = true). rewrite Pm. exact Check.
   - exact (retained_change _ _ _ _ _ g _ _ _ Ready Heap eq_refl ltac:(intros; now split)).
@@ -121,7 +128,7 @@ Proof.
     { assert (Len : List.length tail = 13%nat).
       { change (11 + List.length (rflight_store (context x) d) = 13)%nat. now rewrite (SelectSnapshot.pair_length _ _ Dest). }
       rewrite Len in Open,Exit. rewrite Open by lia.
-      refine (pointer_tail w md os a ge hs x c s st locals cs b lead trail rest j m next fuel d q _ _ t K ro arr base value
+      refine (pointer_tail w md os a ge mode x c s st locals cs b lead trail rest j m next fuel d q _ _ t K ro arr base value
         (local_label (rc_cx rc) (eb_label eb) (decimal idx) "va_none") (local_label (rc_cx rc) (eb_label eb) (decimal idx) "va_have")
         Valid Plain Reads Env Honest Ready Path X Dest Objects Lead Trail Word Allowed Cap KeptBase AX DX Get Regions Back Active World Demands Wait Scan Unlock Labels Lines
         ltac:(intros; apply Open; lia) _).
@@ -131,7 +138,7 @@ Proof.
       (unfold tail,rva_arg_load,rstore_key,slot_store,with_slot; unfold has_location in Place; fold rc in Place;
         destruct (nm_find d (rc_reg rc)); [reflexivity|destruct (slot (rc_cx rc) (KTmp d)); [reflexivity|discriminate]]).
     all: rewrite Len in Open,Exit; rewrite Open by lia;
-      refine (scalar_tail w md os a ge hs x c s st locals cs b lead trail rest j m next fuel d q _ _ _ t K ro arr base value
+      refine (scalar_tail w md os a ge mode x c s st locals cs b lead trail rest j m next fuel d q _ _ _ t K ro arr base value
         Valid Plain Reads Env Honest Ready Path Control X ltac:(auto) Temp Keep Wide Place Objects Lead Trail Word Allowed Cap KeptBase AX Get Regions Back Active World Demands Wait Scan Unlock Lines
         ltac:(apply Open; lia) _).
     all: intros out r last Local; replace (S (S (S (pc + List.length prefix)))) with (pc + (List.length prefix + S 2))%nat by lia;

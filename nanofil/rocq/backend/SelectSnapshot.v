@@ -49,7 +49,7 @@ Proof.
   destruct (snapshot_shape _ Ok) as (ord & eb & pos & idx & off & d & Act & Source & Dest & No).
   pose proof (proj1 Site) as X. destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
   unfold cursor_home in Source. rewrite !andb_true_iff in Source. destruct Source as [[Kept Kind] Loc].
-  refine (window_at w md os a ge hs x c l pc u _ _ _ _ _ (Let d P VaArgs [Const off]) Built Act eq_refl No Site Inv _).
+  refine (window_at w md os a ge (SelectRouting.FileRun a hs) x c l pc u _ _ _ _ _ (Let d P VaArgs [Const off]) Built Act eq_refl No Site Inv _).
   intros s st locals cs b lead trail rest j m fuel Eq Lead Trail Control Frame Here Open Exit. subst l.
   destruct Inv as [Ready Outside Origin Path Replay Map Phase Roots (Valid & Plain & Reads & Env) Locals].
   destruct Roots as (K & ro & arr & Heap & Exclude & (Live & Retained & Homes) & Parents & Scanned & Free).
@@ -92,7 +92,7 @@ Proof.
   { change (wrap S64 (wrap S64 (wrap S64 (addr+off))) = wrap S64 (addr+off)). now rewrite !wrap_wrap. }
   assert (Lower : get_reg S64 RCX t = lw).
   { change (wrap S64 (wrap S64 lw) = lw). rewrite wrap_wrap. apply wrap_small,read_at_range. }
-  refine (write_pair w md os a ge hs x c s st [Const off] st locals cs b lead trail rest j m m fuel VaArgs d _ u t cap
+  refine (write_pair w md os a ge (SelectRouting.FileRun a hs) x c s st [Const off] st locals cs b lead trail rest j m m fuel VaArgs d _ u t cap
     Valid X Dest Frame Same Lead Trail eq_refl _ Tail ltac:(apply Open; lia) _).
   - intros out Write. rewrite Value in Write. exact (address md ge _ _ _ _ _ _ _ _ _ _ _ _ _ Word Write).
   - intros out v dest last LD More State M Local Update Words. rewrite Lower in Update.

@@ -93,7 +93,8 @@ Proof. exact (zero_branch_by (FileRun a hs) pc s name dst). Qed.
 (** Both the cursor and the ordinary load clear the tag and read the
     second word. The cursor uses the heap after the IR step because
     its helper has already advanced the argument list. *)
-Lemma read_box pc s r name tag lw next :
+Lemma read_box_by (mode : routing a) pc s r name tag lw next :
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   ((r = RSI /\ name = "rsi") \/ (r = RCX /\ name = "rcx")) ->
   nth_error code pc = Some (ins "and" "q" [imm (-2);reg name]) ->
   nth_error code (S pc) = Some (ins "mov" "q" [mem 8 name;reg name]) ->
@@ -103,8 +104,8 @@ Lemma read_box pc s r name tag lw next :
   (forall t, bytes t = bytes s -> mapped t = mapped s -> (forall g, g <> r -> regs t g = regs s g) ->
     get_reg S64 r t = lw -> run (cut (S (S pc))) l (S (S pc)) t) -> run false l pc s.
 Proof.
-  intros Reg Mask Load Open Step Value Odd Entry Own Done. unfold entry_lower in Entry. rewrite Odd in Entry.
-  destruct Entry as (Range & Access & ->). eapply line_rule; [exact Mask| |].
+  intros routed Reg Mask Load Open Step Value Odd Entry Own Done. unfold entry_lower in Entry. rewrite Odd in Entry.
+  destruct Entry as (Range & Access & ->). eapply routed_line; [exact Mask|apply ordinary_here; discriminate| |].
   - exists (Basic (Ordinary (IBinary BAnd S64 (SImm (-2)) r))). split; [destruct Reg as [[-> ->]|[-> ->]]; reflexivity|].
     intros p n need Touch. rewrite file_attempted_basic in Touch. discriminate.
   - intro h. set (u := set_flags h (binary_flags BAnd S64 (get_reg S64 r s) (wrap S64 (-2)))
@@ -123,18 +124,20 @@ Proof.
         Some (Ordinary (ILoad S64 (mkAddress r 8) r))) by (destruct Reg as [[-> ->]|[-> ->]]; reflexivity).
       rewrite (audit_decode_sound rt h' _ _ u Decode). cbn [audit_step Amd64Step.step]. rewrite At.
       change (accessible S64 (tag-1+8) u = true) in Access. now rewrite Access. }
-    unfold ins in Move. eapply execute; [exact Load| | | |].
+    unfold ins in Move. apply as_tree. eapply SelectRun.local_step; [exact Load| |apply (ordinary_here mode); discriminate| | |].
     + destruct Step as [<-|Step]; [left|right; exists next; split; [exact Step|]];
         exists (Basic (Ordinary (ILoad S64 (mkAddress r 8) r)));
         (split; [destruct Reg as [[-> ->]|[-> ->]]; reflexivity|]); intros p n need Touch;
         rewrite file_attempted_basic in Touch; injection Touch as <- <- <-; rewrite At; left; now apply Own.
-    + intros tick j v. rewrite Move. intros [= <- <-]. exists l. split; [apply rt_refl|].
-      apply Done; try reflexivity.
+    + intros tick j v _. rewrite Move. intros [= <- <-]. exists l. split; [apply rt_refl|].
+      apply as_tree. apply Done; try reflexivity.
       * intros g Ne. unfold t,u. now rewrite regs_set_reg_other,regs_set_flags,regs_set_reg_other.
       * unfold t. now rewrite get_set_reg_same,wrap_small by (try reflexivity; apply read_at_range).
-    + intros tick why v. rewrite Move. discriminate.
-    + intros tick. rewrite Move. eauto.
+    + intros tick why v _. rewrite Move. discriminate.
+    + intros tick _. rewrite Move. eauto.
 Qed.
+
+Definition read_box := read_box_by (FileRun a hs).
 
 (** Both paths reach the address load with the lower in RSI.
     The direct path skips the box read because the entry is even. *)

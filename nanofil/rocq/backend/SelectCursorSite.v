@@ -12,7 +12,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Machine Amd
   Amd64StaticUsesLines Amd64EmitListing SelectLayout SelectDriver Amd64AuditCompiler Amd64AuditEffect
   Amd64Survives SelectMoves SelectLoadForm SelectRoutes SelectWindows SelectLoad SelectLet SelectCompare
   SelectInv LocatedNeed SelectTyped SelectTerms SelectAllocForm SelectLiveness SelectPointerFrame
-  SelectSpill SelectFlightInputs SelectALU SelectExternal SelectCursorForm.
+  SelectSpill SelectFlightInputs SelectALU SelectExternal SelectCursorForm SelectRouting.
 From Backend Require SelectRuntime.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -25,10 +25,10 @@ Context {allow_locals : bool}.
 Section File.
 Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
-  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
+  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (mode : routing a).
 Let lo := layout_of md.
-Let rel := inv w md os a ge allow_locals.
-Let run := segment FileCall.owned result a hs ge lo (cuts os md) (rep os md rel).
+Let rel := inv_by w md os a ge allow_locals mode.
+Let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md) (rep os md rel).
 
 Lemma window_at x c l pc u ord eb off idx actions i :
   force_pieces (module_code_allocated md) = Some os ->
@@ -84,7 +84,7 @@ Proof.
     + unfold prepared_insts in *. now rewrite flat_map_app,Trail,Extra.
     + intros h Range. apply (window_interior os md x (start os x) h Built X (Nat.le_refl _)).
       unfold window. rewrite Empty,Nat.sub_diag. cbn [skipn find]. lia.
-    + intros out v next last Steps Frame Back Alive Resident. rewrite End,Cut. apply leaf. split; [now apply Site'|].
+    + intros out v next last Steps Frame Back Alive Resident. rewrite End,Cut. apply as_tree. apply SelectRun.leaf. split; [now apply Site'|].
       constructor; try assumption.
       * destruct Program as (V & Plain & Reads & Env). exact (proj1 (carry_path _ _ _ _ _ _ _ V Plain Reads Env Ready Path Steps)).
       * exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Steps).
