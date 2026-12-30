@@ -772,6 +772,7 @@ ftlc.overrideAttrs (
         if ./containers splice stale source pointer > /dev/null 2>&1; then exit 1; else test $? = 132; fi
         if ./containers read after last shared owner > /dev/null 2>&1; then exit 1; else test $? = 132; fi
         if ./containers string view exceeds its backing array > /dev/null 2>&1; then exit 1; else test $? = 132; fi
+        if ./containers stale element reference after vector storage moves > /dev/null 2>&1; then exit 1; else test $? = 132; fi
       done
       "$out/bin/ftlc" --pizlo-object -O2 -DTHREADED ${./containers.cpp} -o exceptions.o
       "$out/bin/ftlc-ptr-link" fugc exceptions.o exceptions

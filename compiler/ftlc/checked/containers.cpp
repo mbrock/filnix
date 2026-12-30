@@ -55,6 +55,18 @@ int main(int argc, char **) {
     } catch (const std::out_of_range &e) {
         if (!*e.what() || view.at(1) != '2') return 9;
     }
+    std::vector<int> numbers(1, 42);
+    try {
+        numbers.at(1);
+        return 11;
+    } catch (const std::out_of_range &e) {
+        if (!*e.what() || numbers.at(0) != 42) return 12;
+    }
+    if (argc == 8) {
+        int &first = numbers.at(0);
+        numbers.reserve(numbers.capacity() + 1);
+        return first != 42;
+    }
     std::ostringstream output;
     output << std::hex << std::uppercase << 42 << std::nouppercase << 42;
     if (output.str() != "2A2a") return 10;

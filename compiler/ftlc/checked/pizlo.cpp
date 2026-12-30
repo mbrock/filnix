@@ -55,6 +55,7 @@ static bool checked(const Function* f) {
                                f->name == "__ftl_oor_fail" || f->name == "__ftl_put_slow" ||
                                f->name == "__ftl_str_len_check" || f->name == "__ftl_str_length_fail" ||
                                f->name == "__ftl_str_range" || f->name == "__ftl_str_range_fail" ||
+                               f->name == "__ftl_check_index" || f->name == "__ftl_index_fail" ||
                                f->name == "__ftl_sv_range" ||
                                f->name == "__ftl_str_resize" || f->name == "__ftl_sv_eq" ||
                                f->name == "__ftl_str_find_of" || f->name == "__ftl_str_find_of_n" ||
