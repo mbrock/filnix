@@ -1,6 +1,7 @@
-(** The caller opens a variadic cursor and then asks the other file
-    for a global address. Four named pointers force the adapter to
-    put arguments on the stack before it calls the private body. *)
+(** Can a function that takes a variable number of arguments safely
+    read a global from another file? We give the function four pointer
+    arguments so that its entry code must put some of them on the stack
+    before it calls the function body. *)
 From Stdlib Require Import List String Bool ZArith Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.

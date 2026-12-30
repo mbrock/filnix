@@ -1,6 +1,7 @@
-(** The caller registers one byte above the adapter's return address.
-    The adapter gets four null pointers from the thread buffer, so
-    none of the stack words above that address belongs to it. *)
+(** The caller wants to keep one byte of its stack safe during the call.
+    We put that byte just above the return address, where the first
+    stack argument would normally go. Here the caller passes all four
+    pointers in a buffer, so the byte still belongs to the caller. *)
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Plan Abi Layout Regs Amd64Word Amd64Machine Amd64Memory Amd64Step

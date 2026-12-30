@@ -1,6 +1,7 @@
-(** The adapter saves three registers and calls the private body.
-    We stop at the emitted call to the [[getter]], with the caller's
-    stack map and the two return addresses still in place. *)
+(** Before a function asks another file for a global address, the
+    garbage collector must be able to find its pointers. We run the
+    generated code up to the call to the [[getter]] and check where
+    the function saved its pointers and both return addresses. *)
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow

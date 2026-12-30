@@ -1,6 +1,7 @@
-(** The two runtime helpers must respect both the logical call and
-    the smaller physical loan. We apply the general [[getter]] proof
-    to the actual crossing and use its result to recover the stack. *)
+(** A function reads a global from another file for the first time.
+    While the [[getter]] initializes the global, the caller still needs
+    the byte it saved just above the return address. We check that the
+    byte, the saved registers and both return addresses survive the call. *)
 From Stdlib Require Import List String Bool ZArith Lia.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow

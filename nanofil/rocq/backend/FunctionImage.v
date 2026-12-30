@@ -535,10 +535,11 @@ Definition links_with (view : id -> world) (getters : world -> id -> footprint -
     ((forall j, ~ defines (files j) site) /\ locate x = None /\ L (env A) (site_name site) = None /\
       SelectCrossEdge.answer (LinkedIR.E_link L) w A site b xs m p u F D').
 
-(** The caller's [image_sites] covers its own instructions. The
-    provider must authorize both helper calls in its [[getter]].
-    A packet adapter lends no stack arguments, so the second loan
-    protects even the first byte above the public return address. *)
+(** When the caller passes arguments in a buffer, it can keep private
+    data just above the return address. The file that defines the
+    global must show that both runtime calls in its [[getter]] leave
+    those bytes alone. The caller's [image_sites] covers only calls
+    in the caller's own file. *)
 Definition provider_sites W i c j q p u := let B := files j in
   forall log r name v m, depth log O ->
     reaches i c (into i p u j q :: log) j r v ->

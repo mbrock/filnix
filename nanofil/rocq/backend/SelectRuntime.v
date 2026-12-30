@@ -79,8 +79,9 @@ Definition Footprint bytes slots := RegisteredFrame bytes slots (fun _ => False)
 Definition empty_frame := Footprint (fun _ => False) (fun _ _ => False).
 Definition frame_unchanged F s v := forall x, private F x ->
   bytes v x = bytes s x /\ mapped v x = mapped s x.
-(** The caller's private bytes must also avoid the two words of each
-    atomic box. The current machine supplies the tags that locate them. *)
+(** An atomic pointer update writes two words in a box. Neither word
+    may overwrite the caller's private data. We read the tag on the
+    machine to find the box that holds the pointer. *)
 Definition separated F (K : oid -> Prop) m arrays v := forall x, private F x ->
   forall b obj, K b -> object_region b (m_regions m) = Some obj ->
     (x < addr b \/ r_end obj <= x) /\ ~ SelectHeap.in_array arrays b obj x /\
@@ -216,11 +217,11 @@ Inductive protected_word w s (K : oid -> Prop) m (arrays : oid -> Z) v (x : Z) :
     ~ (exists i r, addr i = lw /\ K i /\ object_region i (m_regions m) = Some r) -> lw-16 <= x < lw ->
     protected_word w s K m arrays v x.
 
-(** The world and the caller fix the reserved range, including the saved
-    return address and thread words, the origin metadata and the named
-    caches. The current state supplies the pending caches and the headers
-    outside the retained set that its [[aux]] arrays still name. Neither
-    kind of storage may overlap a retained header, payload or array. *)
+(** A write to a heap object must never overwrite a return address or
+    a cache entry. The caller tells us where it keeps the return address,
+    thread data, source locations and named caches. We also protect any
+    cache the runtime is filling and any header that an [[aux]] array
+    still points to after we stop tracking its object. *)
 Definition protected_apart w s (K : oid -> Prop) m arrays v := forall x, protected_word w s K m arrays v x ->
   forall b obj, K b -> object_region b (m_regions m) = Some obj ->
     (x < addr b-16 \/ Z.max (addr b) (r_end obj) <= x) /\ ~ SelectHeap.in_array arrays b obj x /\
@@ -265,9 +266,9 @@ Proof.
   destruct Inside as [A|(a & q & Q & Range)]; [contradiction|specialize (Box a q Q); lia].
 Qed.
 
-(** Private writes and scalar stores leave every retained shadow word
-    alone. Reading a shadow after a further private change gives the
-    same lower, since the array lies outside the reserved range. *)
+(** Writing an integer must not change which object a pointer names.
+    The runtime keeps that information in a separate array. Writes to
+    the caller's private storage cannot reach the array either. *)
 Lemma protected_transport w s K m m' ro arrays v t :
   protected_apart w s K m arrays v -> heap_on K m ro arrays v -> m_regions m' = m_regions m ->
   lock_state w (bytes t) (tls s) = lock_state w (bytes v) (tls s) ->
@@ -295,8 +296,9 @@ Proof.
       destruct Inside as [A|(y & q & Q & Span)]; [contradiction|specialize (Box y q Q); lia].
 Qed.
 
-(** The runtime supplies the unchanged generation. The heap supplies
-    the separation of every array from the destination payload. *)
+(** A store inside an object cannot change a pointer in a separate
+    array. We use this fact to keep the same bytes under protection
+    when the runtime leaves the initialization lock unchanged. *)
 Lemma protected_store w s K m ro arrays v t b obj a z value :
   protected_apart w s K m arrays v -> heap_on K m ro arrays v ->
   K b -> object_region b (m_regions m) = Some obj -> addr b <= a -> a + Z.of_nat (size_bytes z) <= r_end obj ->
@@ -355,27 +357,29 @@ Inductive traced (w : world) (K : oid -> Prop) v origin m : oid -> Prop :=
     (aux_at m a = Obj d \/ aux_at m a = Ro d) ->
     object_region d (m_regions m) = Some target -> r_life target = Live -> traced w K v origin m d.
 
-(** A direct frame root keeps even a freed object. The collector may
-    redirect a heap edge to the free singleton instead. We rely on
-    the runtime to scan registered globals and use a published pair
-    as evidence of registration. A region in the IR alone cannot suffice. *)
+(** How can the collector find an object after the program frees it?
+    A pointer on the stack keeps the object itself alive. For a pointer
+    in the heap, the collector may instead substitute a shared marker
+    for freed objects. We count a global as a root only when its cache
+    shows that the runtime has registered it for scanning. *)
 Definition rooted w (K : oid -> Prop) v origin m :=
   forall b obj, K b -> object_region b (m_regions m) = Some obj -> traced w K v origin m b.
 
-(** A live home with an original lower needs its object even after
-    free. A redirected shadow instead supplies [singleton_at] through
-    [lower_on]. The old home representation admits only original lowers. *)
+(** A function can still hold a pointer after it frees the object.
+    If the pointer still names that object, we must keep track of it.
+    A pointer in shadow memory can instead name the shared marker for
+    freed objects. The older representation of local variables does
+    not allow that substitution. *)
 Definition consumed (K : oid -> Prop) m c := match c with
   | Obj b | Ro b => exists obj, object_region b (m_regions m) = Some obj /\ K b
   | _ => True
   end.
 
-(** At a polling edge the store already contains the destination
-    [[phi]] values. [needed] also includes the hidden variadic snapshot.
-    Selection must connect each live lower to a traced slot, including
-    shared parameter slots. [classify_slots] and [slots_sound] control
-    sharing, but the ghost fallback in [lower_home] alone proves
-    nothing about the words the collector will see. *)
+(** When the collector runs between blocks, it must find every pointer
+    the next block will use. The function has already copied the [[phi]]
+    arguments into their new locations. It may also need a saved copy of
+    its variable arguments. Even when parameters share a slot, we must
+    show that the collector sees the right pointer in memory. *)
 Definition roots_at_exit w K lo l v origin (inputs : list cap) :=
   rooted w K v origin (lc_mem l) /\ Forall (consumed K (lc_mem l)) inputs /\
   forall fr, In fr (lc_frame l :: map fst (lc_callers l)) ->
@@ -473,8 +477,9 @@ Definition survives origin v t := forall m ro arrays,
 Definition poll_effect v t := thread_call 0 (Some (top v + 8)) v t /\
   survives (reg64_at v RSI) v t.
 
-(** Ensuring an [[aux]] array changes the header but not the logical
-    memory. The barrier runs before the caller writes either word. *)
+(** A pointer store may need a new [[aux]] array. The runtime updates
+    the header without changing the contents of the object. It runs
+    the write barrier before the caller writes either word. *)
 Definition ensure_effect v t := thread_call 0 None v t /\
   forall m ro arrays obj b, addr b = reg64_at v RSI + 16 ->
   history v m -> rooted w K v (word_at v (top v + 8)) m -> heap_on K m ro arrays v -> K b ->
@@ -560,9 +565,10 @@ Proof.
   injection Stack as _ E. subst rest. now rewrite <- Forall_forall.
 Qed.
 
-(** The slow path tests exactly the ownership bit. The branch skips
-    both the optional relocation call and the matching end. The return
-    path constructs the pair from the object even on a recursive visit. *)
+(** A global initializer can ask for the address of the very object
+    it is initializing. The [[getter]] tests one bit to see who owns
+    the work. A recursive call skips relocation and leaves the first
+    call to finish, but still returns both words of the pointer. *)
 Lemma getter_protocol n lk align items linkage flags payload size entries :
   linkage_flags lk = Some (linkage, flags) -> payload_items items 0 [] = (payload,size,entries) ->
   let name := name_text n in let obj := data_object_symbol name in
@@ -598,9 +604,10 @@ Qed.
 
 (** ## Relocations and argument packets
 
-    Selection supplies the IR history, the valid native call sites and
-    the meaning of a linked getter address. These are input obligations,
-    not existential witnesses the runtime may choose after a call. *)
+    Before the runtime follows a pointer to a [[getter]], we must show
+    which global the address names. The compiler proof must also show
+    how the program reached the call and why it may make that call.
+    The runtime cannot choose these facts after it returns. *)
 
 Definition caches_apart s g := forall a, In a (pending g) ->
   forall x, address a <= x < address a + 16 -> ~ reserved s x.
@@ -821,18 +828,19 @@ Definition return_data v t := thread_call 0 None v t /\ unchanged "filc_prepare_
 
 (** ## The runtime boundary
 
-    The old store and allocation audits supply the register discipline.
-    The local audit also admits reporters, which cannot return here.
-    Calls to user constructors and destructors need callback semantics. *)
+    A function that reports a failed check must stop the program.
+    Other runtime calls may return, so we use the register rules from
+    the store and allocation proofs. A constructor or destructor can
+    call user code and needs a separate account of that call. *)
 
 Definition reporter name := In name ["filc_optimized_stack_access_check_fail"; "filc_error";
   "filc_optimized_access_check_fail"; "filc_cc_args_check_failure"; "filc_cc_rets_check_failure";
   "filc_stack_overflow_failure"; "filc_check_function_call_fail"].
 
-(** The remaining calls have only calling-convention guarantees.
-    Atomic loads, stores and CAS need tagged boxes because [shadow_word]
-    assumes even lowers. TLS allocation needs the thread's root vector.
-    Jump buffers need saved frame identities and a second return rule. *)
+(** For these calls we know how to pass arguments and receive results.
+    We still need to describe what the calls do to memory. For example,
+    a jump back to a saved environment must identify the stack frame
+    where the program will return a second time. *)
 Definition partial_helpers := ["filc_allocate_thread_local"; "filc_allocate_thread_local_with_ptrs";
   "filc_jmp_buf_recreate"; "_setjmp"; "filc_load_ptr_atomic_with_manual_tracking_outline";
   "filc_store_ptr_atomic_outline"; "filc_strong_cas_ptr_with_manual_tracking";
@@ -914,13 +922,18 @@ Definition borrowed_storage c name v t :=
   word_at t (tls s) = word_at v (tls s) /\
   cache_effect w c name v t.
 
-(** A relocation calls getters, which can in turn begin initialization
-    or allocate space for pointers. The other rows follow the allocation,
-    check and callback paths in filc_runtime.c, lines 2275–2380, 2650–2859,
-    3106–3177, 3351–3364, 6406–6525, 6716–7157 and 8141–8215.
-    The validator caps Alloc alignment at 4096 bytes (Validate.v,
-    lines 358–359, 412 and 700), so validated Alloc cannot reach the
-    heap's alignment panic above 262144 bytes. *)
+(** A program can run out of memory even when it only asks for the
+    address of a global. To fill in a pointer, the runtime may call
+    another [[getter]] that allocates storage. We allow each call to
+    stop only for reasons its implementation admits.
+
+    The validator limits allocation alignment to 4096 bytes. A checked
+    allocation therefore cannot trigger the runtime error for alignments
+    above 262144 bytes. See Validate.v at lines 358–359, 412 and 700.
+
+    We checked how the runtime handles allocation failures, failed checks
+    and callbacks in filc_runtime.c. The relevant lines are 2275–2380,
+    2650–2859, 3106–3177, 3351–3364, 6406–6525, 6716–7157 and 8141–8215. *)
 Definition allowed_stop name v (why : stop_reason) :=
   match name with
   | "filc_allocate" | "filc_promote_args_to_heap" =>
@@ -946,8 +959,9 @@ Definition atomic_pair v a array base :=
   let tag := if array =? 0 then 0 else word_at v (array + (a-base)) in
   (if tag mod 2 =? 0 then word_at v a else word_at v (tag-1), resolved v tag).
 
-(** Ensuring the shadow array can reach a [[poll|safepoint]]. The caller
-    must publish its roots even when the comparison fails. *)
+(** The runtime may allocate an array for shadow pointers before it
+    compares the two values. The caller must expose its roots at that
+    [[poll|safepoint]] even if the comparison later fails. *)
 Definition atomic_update (rt : Amd64Flow.linkage) (cas : bool) :=
   let name := if cas then "filc_strong_cas_ptr_with_manual_tracking" else "filc_store_ptr_atomic_outline" in
   forall c v K m ro arrays b p, checked_input name v -> borrows w c name v ->
@@ -981,11 +995,15 @@ Definition atomic_update (rt : Amd64Flow.linkage) (cas : bool) :=
           (fun d => if oid_eqb d b then array else arrays_of t d)
   end.
 
-(** We assume progress for the initial setjmp return, the handshake,
-    the barrier and the release of the lock (filc_runtime.c, lines 1867,
-    2398–2445 and 6850–6857). The model does not prove that the C code
-    returns. The arena exercises a loan at an allocation, but its
-    constant function does not establish a reachable helper call. *)
+(** Can the program resume after it calls the runtime? We assume that
+    setjmp returns the first time and that the runtime completes the
+    handshake, runs the barrier and releases the lock. We do not prove
+    that the C code returns. The relevant code is in filc_runtime.c at
+    lines 1867, 2398–2445 and 6850–6857.
+
+    The arena example shows what memory an allocator may borrow. Its
+    function returns a constant, so it does not show that a running
+    program reaches the allocator. *)
 Record honest (rt : Amd64Flow.linkage) : Prop := {
   linked_data : data_links w rt;
   linked_origins : origin_links w rt;
@@ -1121,9 +1139,10 @@ End Calls.
 
 (** ## Entry from an external caller
 
-    The caller lends us an existing chain of [[frame|frames]]. Its
-    youngest frame uses its saved origin until our prologue links a
-    new frame. A null link ends the chain without an origin read. *)
+    When a function starts, the collector must still find the caller's
+    pointers. Until the function adds its own [[frame]], the collector
+    uses the location saved in the caller's frame. It stops at a null
+    link without reading another location. *)
 
 (** The compiled code writes both the first three thread words and
     the argument buffer. Neither may overlap a caller's frame link,
@@ -1187,19 +1206,21 @@ Definition site_helpers := [begin_name; end_name; poll_helper;
   "filc_thread_ensure_cc_outline_buffer_slow"; "filc_object_ensure_aux_ptr_outline";
   "filc_store_barrier_for_lower_slow"; "filc_allocate"; "filc_allocate_with_alignment"].
 
-(** A getter runs without another limit check. Its return address and
-    saved RBX put RSP two words below the limit before an initializer
-    call. An alias getter pushes RAX and calls the target's getter,
-    so its cold path reaches the same helpers sixteen bytes lower.
-    The caller lends one more word for the helper's return address.
+(** How much stack space can a function use after its last limit check?
+    A [[getter]] needs two words to save the return address and RBX.
+    If the name is an alias, the extra call and the saved RAX cost
+    another sixteen bytes. The caller also leaves room for the runtime
+    helper's return address.
 
-    A named variadic call with pointer, long and pointer arguments
-    uses 16 bytes for outgoing words, 48 for the thunk's copy and
-    64 for saved registers and return addresses. At most 32 pointers
-    need 480 + 528 + 64 = 1072 bytes. The promotion helper still
-    runs inside the runtime's 32768-byte stack reserve. Pointer CAS
-    uses 16 bytes of that slack for its outgoing argument below the
-    checked stack pointer (filc_runtime.c:419,439). *)
+    A function that takes a variable number of arguments can need more
+    space because it copies its arguments. For a pointer, a long and a
+    pointer, the caller uses 16 bytes and the copy takes 48 bytes.
+    Saved registers and return addresses take another 64 bytes.
+
+    Even the largest call with 32 pointers needs only 480 + 528 + 64 =
+    1072 bytes of the 32768 bytes the runtime reserves. An atomic pointer
+    comparison and swap uses 16 bytes of that reserve for an argument.
+    See filc_runtime.c at lines 419 and 439. *)
 Definition site s name v :=
   (if (String.eqb name begin_name || String.eqb name end_name || String.eqb name "filc_execute_constant_relocations")%bool
    then limit s - 32 else if String.eqb name "filc_strong_cas_ptr_with_manual_tracking"
@@ -1850,9 +1871,9 @@ Proof.
     [discriminate| | | |]; inversion E; subst; split; reflexivity.
 Qed.
 
-(** The caller keeps its first result at frame offset sixteen while it
-    requests the second object. We check the root and both payloads so
-    the allocation obligations cannot hold merely because a call fails. *)
+(** A second allocation must leave the first object intact. We save
+    the first pointer sixteen bytes into the caller's frame and check
+    that both calls succeed and both objects remain accessible. *)
 Definition arena_start := mkMachine
   (fun r => match r with RSP => 320 | RDI => 128 | RSI | RDX => 16 | _ => 0 end)
   (fun _ => false)
@@ -2093,9 +2114,10 @@ End Entry.
 
 (** ## A published global
 
-    The getter reads its two words at 16 and 24. Both name the
-    payload at 64, whose header at 48 records the end at 80.
-    The caller lends the runtime a disjoint stack and thread record. *)
+    Once the runtime publishes a global, a caller can read its address
+    straight from the cache. In this example both cache words point to
+    address 64. The object occupies bytes 64 through 79, clear of the
+    stack and the thread record that the runtime may use. *)
 Module PublishedData.
 Local Open Scope bool_scope.
 Definition key := TAtom "g".

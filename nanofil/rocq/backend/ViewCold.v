@@ -1,11 +1,8 @@
-(** The caller gets the address from the other file's instructions.
-    The start helper takes a lock and the end helper publishes the
-    pair and releases the lock. [LockHelpers.runtime] proves that
-    both helpers meet the runtime contract. [LockLinks.linked] checks
-    both files for every admitted caller and registration, and
-    [LockReady.admitted] admits this caller with an empty cache.
-    We replay the same getter instructions for a fixed caller and
-    for a caller that receives its arguments in a packet. *)
+(** The first time a function asks for a global address, the cache
+    is empty. The other file's [[getter]] takes a lock, fills the
+    cache and releases the lock. We run the same instructions for
+    two callers. One takes a fixed number of arguments and the other
+    receives its arguments in a buffer. *)
 From Stdlib Require Import List String ZArith Bool Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics.
@@ -117,8 +114,9 @@ Proof.
   rewrite Program in InData. destruct InData as [E|[]]. injection E as L A I. subst. discriminate.
 Qed.
 
-(** The first cache word passes the test. The second sends the
-    processor to the start helper, which refuses the partial pair. *)
+(** A caller cannot use a pointer when the cache holds only half of it.
+    In this example the first word contains the address, but the second
+    is zero. The runtime stops the program. *)
 Definition half := set_bytes (write_at S64 (bytes before) 16 64) before.
 Example half_stop : word_at half 16 = 64 /\ word_at half 24 = 0 /\
   match run 11 [] src 22 half with

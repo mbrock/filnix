@@ -402,9 +402,10 @@ Proof.
     (_ & (K & _ & _ & _ & _ & _ & _ & _ & _ & _ & Reg) & _) & _)] _]. eauto.
 Qed.
 
-(** Only private ordinary words and the elements of suspended arrays
-    survive a nested call. Their entry identities remain visible even
-    when the callee installs a different origin in its own frame. *)
+(** The collector must still find the caller's pointers while another
+    function runs. It can follow the caller's saved frame link to read
+    those pointers from private stack slots and arrays, even when the
+    new function records its own location. *)
 Lemma frozen_trace w s v B m K t origin (keep : Z -> Prop) id :
   caller_roots w B s m -> metadata_kept w s v -> surviving s v ->
   (forall x, keep x -> bytes v x = bytes s x /\ mapped v x = mapped s x) ->
