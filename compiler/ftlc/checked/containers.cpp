@@ -40,6 +40,9 @@ static void *worker(void *p) { return check((int *)p) ? p : nullptr; }
 #endif
 
 int main(int argc, char **) {
+    std::string path("a/b.c/d");
+    if (path.rfind('/') != 5 || path.find_last_of("./", 4) != 3) return 5;
+    if (argc > 2) return path.find_first_of("x", 0, 3);
     int *p = new int(73);
     if (argc > 1) delete p;
 #ifdef THREADED

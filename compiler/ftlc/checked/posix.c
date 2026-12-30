@@ -21,6 +21,7 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
+#include <sys/xattr.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -141,6 +142,16 @@ int main(int argc, char **argv, char **envp) {
     case 49: return msgrcv(-1, shortbuf, ~0UL, 0, 0);
     case 50: return gethostbyaddr(shortbuf, 4, AF_INET) != NULL;
     case 51: break;
+    case 52: return syscall(SYS_landlock_add_rule, -1, 1, shortbuf, 0);
+    case 53: return listxattr(shortbuf, NULL, 0);
+    case 54: return lgetxattr(".", "user.a", shortbuf, 2);
+    case 55: return fsetxattr(-1, "user.a", shortbuf, 2, 0);
+    case 56: return fremovexattr(-1, shortbuf);
+    case 57: shortbuf[0] = -1; return IN6_IS_ADDR_MC_LINKLOCAL((struct in6_addr *)shortbuf);
+    case 58: return initgroups(shortbuf, 0);
+    case 59: return if_nametoindex(shortbuf);
+    case 60: return if_indextoname(1, shortbuf) != NULL;
+    case 61: return sigwait((sigset_t *)shortbuf, &argc);
     }
 
     // The arena need not fill a page. Protect both ends and trace the
@@ -252,9 +263,11 @@ int main(int argc, char **argv, char **envp) {
     sigset_t mask, prior;
     siginfo_t info;
     struct timespec zero = {0};
+    int received;
     if (sigfillset(&mask) || sigdelset(&mask, SIGUSR2) || sigismember(&mask, SIGUSR2) ||
         sigemptyset(&mask) || sigaddset(&mask, SIGUSR2) || sigprocmask(SIG_BLOCK, &mask, &prior) ||
         kill(getpid(), SIGUSR2) || sigtimedwait(&mask, &info, &zero) != SIGUSR2 || info.si_signo != SIGUSR2 ||
+        kill(getpid(), SIGUSR2) || sigwait(&mask, &received) || received != SIGUSR2 ||
         sigprocmask(SIG_SETMASK, &prior, NULL)) return 25;
     struct sigaction action = {0}, previous;
     action.sa_handler = handler;

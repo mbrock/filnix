@@ -1,0 +1,126 @@
+--- a/src/front/preprocess.cpp
++++ b/src/front/preprocess.cpp
+@@ -246,2 +246,12 @@
+     {"SYS_pwritev2", 328}, {"__NR_pwritev2", 328}, {"SYS_setxattr", 188}, {"__NR_setxattr", 188},
++    {"SYS_lsetxattr", 189}, {"__NR_lsetxattr", 189},
++    {"SYS_fsetxattr", 190}, {"__NR_fsetxattr", 190},
++    {"SYS_lgetxattr", 192}, {"__NR_lgetxattr", 192},
++    {"SYS_fgetxattr", 193}, {"__NR_fgetxattr", 193},
++    {"SYS_listxattr", 194}, {"__NR_listxattr", 194},
++    {"SYS_llistxattr", 195}, {"__NR_llistxattr", 195},
++    {"SYS_flistxattr", 196}, {"__NR_flistxattr", 196},
++    {"SYS_removexattr", 197}, {"__NR_removexattr", 197},
++    {"SYS_lremovexattr", 198}, {"__NR_lremovexattr", 198},
++    {"SYS_fremovexattr", 199}, {"__NR_fremovexattr", 199},
+     {"SYS_getxattr", 191}, {"__NR_getxattr", 191}, {"SYS_capget", 125}, {"__NR_capget", 125}, {"SYS_capset", 126},
+@@ -1456,3 +1466,18 @@
+            "cap_valid(x) ((x) >= 0 && (x) <= CAP_LAST_CAP)\n");
++    if (included("sys/param.h")) {
++        fn("MIN(a,b) ((a)<(b)?(a):(b))\n");
++        fn("MAX(a,b) ((a)>(b)?(a):(b))\n");
++    }
++    if (included("paths.h")) text("_PATH_TTY \"/dev/tty\"\n_PATH_DEVNULL \"/dev/null\"\n");
++    if (included("netdb.h")) text("EAI_ADDRFAMILY -9\nEAI_NODATA -5\n");
++    if (included("netinet/in.h")) text("IP_RECVERR 11\nIPV6_RECVERR 25\nIP_ADD_SOURCE_MEMBERSHIP 39\nIP_DROP_SOURCE_MEMBERSHIP 40\n"
++                                      "MCAST_JOIN_SOURCE_GROUP 46\nMCAST_LEAVE_SOURCE_GROUP 47\n");
++    if (included("sys/ioctl.h")) text("TIOCGPTN 0x80045430U\n");
++    if (included("linux/errqueue.h")) fn("SO_EE_OFFENDER(e) ((struct sockaddr *)((e) + 1))\n");
++    if (included("ar.h")) text("ARMAG \"!<arch>\\n\"\nSARMAG 8\nARFMAG \"`\\n\"\n");
++    if (included("linux/capability.h")) text("VFS_CAP_U32 2\nVFS_CAP_REVISION_MASK 0xff000000U\nVFS_CAP_FLAGS_EFFECTIVE 1\n"
++                                            "VFS_CAP_REVISION_1 0x01000000\nVFS_CAP_REVISION_2 0x02000000\nXATTR_CAPS_SZ_1 12\nXATTR_CAPS_SZ_2 20\n");
++    if (included("limits.h")) text("NGROUPS_MAX 65536\n");
++    if (included("sys/prctl.h")) text("PR_CAPBSET_READ 23\nPR_CAPBSET_DROP 24\n");
+ #endif
+ #if defined(FTL_OS_MACOS)
+--- a/src/rt/os/linux.c
++++ b/src/rt/os/linux.c
+@@ -857,2 +857,6 @@
++struct sockaddr_ll { unsigned short sll_family, sll_protocol; int sll_ifindex; unsigned short sll_hatype; unsigned char sll_pkttype, sll_halen, sll_addr[8]; };
++struct sock_extended_err { unsigned int ee_errno; unsigned char ee_origin, ee_type, ee_code, ee_pad; unsigned int ee_info, ee_data; };
++struct ar_hdr { char ar_name[16], ar_date[12], ar_uid[6], ar_gid[6], ar_mode[8], ar_size[10], ar_fmag[2]; };
++struct vfs_cap_data { __u32 magic_etc; struct { __u32 permitted, inheritable; } data[2]; };
+ struct __user_cap_header_struct { __u32 version; int pid; };
+ typedef struct __user_cap_header_struct* cap_user_header_t;
+--- a/src/rt/runtime/posix.c
++++ b/src/rt/runtime/posix.c
+@@ -574,2 +574,4 @@
+ struct ip_mreq { struct in_addr imr_multiaddr; struct in_addr imr_interface; };
++struct ip_mreq_source { struct in_addr imr_multiaddr, imr_interface, imr_sourceaddr; };
++struct group_source_req { unsigned int gsr_interface; struct sockaddr_storage gsr_group, gsr_source; };
+ struct sockaddr_in { sa_family_t sin_family; in_port_t sin_port; struct in_addr sin_addr; unsigned char sin_zero[8]; };
+@@ -589,2 +591,3 @@
+ int IN6_IS_ADDR_MULTICAST(const struct in6_addr* a) { return a->s6_addr[0] == 0xff; }
++int IN6_IS_ADDR_MC_LINKLOCAL(const struct in6_addr* a) { return IN6_IS_ADDR_MULTICAST(a) && (a->s6_addr[1] & 15) == 2; }
+ int IN6_IS_ADDR_V4COMPAT(const struct in6_addr* a) {
+@@ -1683,2 +1686,10 @@
++long telldir(DIR* d) {
++  return d->pos ? d->entry.d_off : lseek(d->fd, 0, 1);
++}
++void seekdir(DIR* d, long cookie) {
++  if (lseek(d->fd, cookie, 0) >= 0) {
++    d->pos = d->len = 0;
++  }
++}
+ void rewinddir(DIR* d) {
+   __builtin_syscall(__FTL_NR_lseek, d->fd, 0, 0);
+--- a/src/rt/prelude/posix.hpp
++++ b/src/rt/prelude/posix.hpp
+@@ -285,4 +285,21 @@
+   return 0;
+ }
++int getgrouplist(const char* user, gid_t primary, gid_t* groups, int* count) {
++  int capacity = *count, n = 1;
++  if (capacity > 0) groups[0] = primary;
++  setgrent();
++  struct group* gr;
++  while ((gr = getgrent())) {
++    if (gr->gr_gid == primary) continue;
++    for (char** p = gr->gr_mem; *p; ++p) if (!strcmp(*p, user)) {
++      if (n < capacity) groups[n] = gr->gr_gid;
++      ++n;
++      break;
++    }
++  }
++  endgrent();
++  *count = n;
++  return n > capacity ? -1 : n;
++}
+ typedef struct {
+   unsigned long gl_pathc;
+@@ -500,3 +517,14 @@
+   }
+-  if (!(flags & 4) && found.n > 1) qsort(found.v, found.n, sizeof(char*), __ftl_glob_cmp);
++  // Keep the comparator out of the native qsort dispatcher.
++  if (!(flags & 4)) for (unsigned long gap = found.n / 2; gap; gap /= 2) {
++    for (unsigned long i = gap; i < found.n; ++i) {
++      char* path = found.v[i];
++      unsigned long j = i;
++      while (j >= gap && __ftl_glob_cmp(found.v + j - gap, &path) > 0) {
++        found.v[j] = found.v[j - gap];
++        j -= gap;
++      }
++      found.v[j] = path;
++    }
++  }
+   char** v = (char**)realloc(g->gl_pathv, (offs + old + found.n + 1) * sizeof(char*));
+--- a/src/rt/prelude/array_optional.hpp
++++ b/src/rt/prelude/array_optional.hpp
+@@ -108,6 +108,2 @@
+   if (pos < 0 || pos >= n) pos = n - 1;
+-  if (!__builtin_is_constant_evaluated()) {
+-    const char* r = (const char*)memrchr(h, (unsigned char)c, (unsigned long)(pos + 1));
+-    return r ? r - h : -1;
+-  }
+   for (long i = pos; i >= 0; i--)
+@@ -138,6 +134,2 @@
+ long __ftl_sv_find_of(const char* h, long n, const char* set, long m, long pos, bool in, bool fwd) {
+-  if ((__builtin_ftl_isa() & 256) && in && m >= 1 && m <= 4) {
+-    if (fwd) return pos < 0 || pos >= n ? -1 : __ftl_find_any32(h, pos, n, set, m);
+-    if (n >= 128 && (pos < 0 || pos >= 127)) return __ftl_rfind_any32(h, pos < 0 || pos >= n ? n - 1 : pos, set, m);
+-  }
+   if (in && !fwd && m >= 1 && m <= 4) {
+@@ -153,3 +145,3 @@
+ inline long __ftl_sv_find_char_of(const char* h, long n, char c, long pos, bool in, bool fwd) {
+-  if (in) return fwd ? pos < 0 || pos >= n ? -1 : __ftl_index_of(h, pos, n, c) : __ftl_sv_rfind_char(h, n, c, pos);
++  if (in) return __ftl_sv_find_bits(h, n, &c, 1, pos, in, fwd);
+   if (fwd) {

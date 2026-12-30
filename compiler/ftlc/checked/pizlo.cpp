@@ -15,7 +15,9 @@ static bool checked(const Function* f) {
     if (f->dispatch_arg >= 0) return f->name.starts_with("__pz_dispatch<") && !f->blocks.empty();
     return !f->blocks.empty() && !f->fnptr_thunk &&
            (!f->is_runtime || f->user_body || pizlo_callbacks(f->name) ||
-            f->name == "wcsnlen" || f->name == "mbsinit" ||
+            f->name == "wcsnlen" || f->name == "wcsstr" || f->name == "mbsinit" ||
+            f->name == "basename" || f->name == "strverscmp" ||
+            f->name.starts_with("IN6_IS_ADDR_") ||
             f->name == "wcswidth" || f->name == "wcsdup" ||
             f->name == "sigdelset" || f->name == "sigaddset" || f->name == "sigismember" ||
             f->name == "setmntent" || f->name == "endmntent" || f->name == "getmntent" || f->name == "getmntent_r" ||
@@ -27,7 +29,7 @@ static bool checked(const Function* f) {
             f->name == "getpwnam" || f->name == "getpwuid" || f->name == "getgrnam" || f->name == "getgrgid" ||
             f->name == "getpwnam_r" || f->name == "getpwuid_r" || f->name == "getgrnam_r" || f->name == "getgrgid_r" ||
             f->name == "getpwent" || f->name == "setpwent" || f->name == "endpwent" ||
-            f->name == "getgrent" || f->name == "setgrent" || f->name == "endgrent" ||
+            f->name == "getgrent" || f->name == "setgrent" || f->name == "endgrent" || f->name == "getgrouplist" ||
             // These wrappers forward directly to the corresponding checked stream calls.
             f->name == "fputs_unlocked" || f->name == "fputc_unlocked" || f->name == "putc_unlocked" ||
             f->name == "putchar_unlocked" || f->name == "fflush_unlocked" || f->name == "clearerr_unlocked" ||
@@ -50,6 +52,9 @@ static bool checked(const Function* f) {
                                f->name == "__ftl_str_len_check" || f->name == "__ftl_str_length_fail" ||
                                f->name == "__ftl_str_range" || f->name == "__ftl_str_range_fail" ||
                                f->name == "__ftl_str_resize" || f->name == "__ftl_sv_eq" ||
+                               f->name == "__ftl_str_find_of" || f->name == "__ftl_str_find_of_n" ||
+                               f->name == "__ftl_str_rfind" || f->name == "__ftl_sv_rfind" || f->name == "__ftl_sv_rfind_char" ||
+                               f->name == "__ftl_sv_find_of" || f->name == "__ftl_sv_find_char_of" || f->name == "__ftl_sv_find_bits" ||
                                f->name == "__ftl_terminate_report" || f->name == "__ftl_uncaught" || f->name == "__ftl_unf")) ||
             f->name == "__ftl_elem_copy" ||
             (f->name.starts_with("__ftl_vec_") && !f->name.starts_with("__ftl_vec_set_capacity") &&
@@ -1212,7 +1217,7 @@ struct Pass {
                 g->name == "__ftl_ld_neg" || g->name == "__ftl_ld_to_i64" || g->name == "__ftl_ld_to_u64" ||
                 g->name == "__ftl_ld_div" || g->name == "__ftl_ld_cmp" || g->name == "__ftl_ld_cmps" ||
                 g->name == "__ftl_ld_to_f64" || g->name == "__ftl_put_fmt_ld" || g->name == "__ftl_x87_put_fmt" || g->name == "nexttoward" ||
-                g->name == "__ftl_u128_from" || g->name == "__ftl_u128_mul" ||
+                g->name == "__ftl_x87_nextafterl" || g->name == "__ftl_u128_from" || g->name == "__ftl_u128_mul" ||
                 g->name == "__ftl_u128_shl" || g->name == "__ftl_u128_lshr" || g->name == "__ftl_u128_ashr" ||
                 g->name == "__ftl_u128_add" || g->name == "__ftl_u128_sub" || g->name == "__ftl_u128_neg" ||
                 g->name == "__ftl_u128_and" || g->name == "__ftl_u128_or" || g->name == "__ftl_u128_xor" ||
@@ -1401,6 +1406,7 @@ struct Pass {
                 g->name == "__ftl_put_fmt_f64" || g->name == "__ftl_put_fmt_int" || g->name == "__ftl_put_fmt_i32" ||
                 g->name == "__ftl_put_fmt_ptr" || g->name == "__ftl_put_fmt_char" || g->name == "__ftl_put_fmt_hexf" ||
                 g->name == "__ftl_pad" || g->name == "close" || g->name == "lseek" || g->name == "isatty" ||
+                g->name == "inotify_init" || g->name == "inotify_init1" || g->name == "inotify_rm_watch" ||
                 g->name == "tcflow" || g->name == "tcflush" ||
                 g->name == "setpgid" || g->name == "tcsetpgrp" || g->name == "tcgetpgrp" ||
                 g->name == "msgget" || g->name == "semget" || g->name == "endprotoent" || g->name == "endservent" ||
@@ -1463,7 +1469,7 @@ struct Pass {
                 g->name == "tcdrain" || g->name == "tcsendbreak" || g->name == "ualarm" ||
                 g->name == "fegetround" || g->name == "fesetround" || g->name == "fdim" ||
                 g->name == "ilogb" || g->name == "lgamma" || g->name == "logb" || g->name == "tgamma" ||
-                g->name == "lrint" || g->name == "lround" || g->name == "nearbyint" || g->name == "rint" ||
+                g->name == "lrint" || g->name == "lrintf" || g->name == "roundf" || g->name == "lround" || g->name == "nearbyint" || g->name == "rint" ||
                 g->name == "remainder" || g->name == "scalbn" || g->name == "isnormal" ||
                 g->name == "isgreater" || g->name == "isgreaterequal" || g->name == "isless" ||
                 g->name == "islessequal" || g->name == "islessgreater" || g->name == "isunordered" ||

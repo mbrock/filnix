@@ -140,6 +140,7 @@ ftlc.overrideAttrs (
     patches = [
       ./ptr.patch
       ./cxx.patch
+      ./libc.patch
     ];
     dontPatchELF = true;
     dontStrip = true;
@@ -496,7 +497,8 @@ ftlc.overrideAttrs (
               mode=--pizlo-stress checked ${./libc.c} old-realloc interior-realloc unterminated freed-string \
                 read-past read-only write-past compare-right compare-left short-read no-shadow \
                 strcpy-overrun memchr-overrun freed-duplicate truncated-slot unterminated-number \
-                short-endptr forged-endptr readonly-endptr errno-past stack-endptr message-write message-end unknown-write
+                short-endptr forged-endptr readonly-endptr errno-past stack-endptr message-write message-end unknown-write \
+                short-zero short-format short-aligned short-stream short-groups short-version short-basename short-wide-needle short-needle
               test "$(cat output)" = atcat
               PZ_TEST=Abc mode=--pizlo-stress checked ${./posix.c} env-before env-end env-write env-name \
                 link-target cwd-size stat-size clock-readonly pipe-size wait-size readlink-size fdopen-mode \
@@ -506,9 +508,11 @@ ftlc.overrideAttrs (
                 short-prctl short-wchar wide-overflow short-bind short-recv short-poll bad-node short-address \
                 short-entropy short-landlock short-sigfillset short-getrandom missing-random-flags short-spawn-actions \
                 missing-message-type receive-size-overflow short-reverse-address \
-                revoked-mapping
+                revoked-mapping short-rule short-path short-attribute short-value short-name short-ipv6 \
+                short-user short-interface short-interface-output short-wait-mask
               mode=--pizlo-stress checked ${./directories.c} opaque forged wrong-handle entry-write closed-entry \
-                closed-handle short-read short-write missing-mode unterminated-vector bad-element bad-env
+                closed-handle short-read short-write missing-mode unterminated-vector bad-element bad-env bad-tell closed-seek \
+                short-owner short-watch short-arg short-glob
               TZ=UTC mode=--pizlo-stress checked ${./calendar.c} short-time short-tm zone-write zone-end \
                 bad-zone short-format locale-write locale-end short-stamp short-sleep short-clock bad-locale short-ctime \
                 short-encoding unterminated-name short-wctomb short-mbtowc-src short-mbtowc-dst short-mblen \
@@ -763,6 +767,7 @@ ftlc.overrideAttrs (
         ./containers > result 2>&1
         test "$(cat result)" = 'ABC!D'
         if ./containers stale > /dev/null 2>&1; then exit 1; else test $? = 132; fi
+        if ./containers short set > /dev/null 2>&1; then exit 1; else test $? = 132; fi
       done
       "$out/bin/ftlc" --pizlo-object -O2 -DTHREADED ${./containers.cpp} -o exceptions.o
       "$out/bin/ftlc-ptr-link" fugc exceptions.o exceptions

@@ -1524,6 +1524,18 @@ long __pz_os_syscall(long nr, va_list ap, void *al) {
         __pz_input(__pz_pointer_arg_lower(first, al), attr, copy, size);
         return __ftl_sysret(__builtin_syscall(444, (long)copy, size, 0L));
     }
+    if (nr == 445) {
+        if (__pz_room(al, ap, 0) < 28) __builtin_trap();
+        int fd = va_arg(ap, int), kind = va_arg(ap, int);
+        va_list slot = ap;
+        const void *attr = va_arg(ap, const void *);
+        unsigned flags = va_arg(ap, unsigned);
+        if (kind != 1 || flags) { errno = 22; return -1; }
+        // LANDLOCK_RULE_PATH_BENEATH packs a 64-bit mask and a 32-bit fd.
+        char copy[12];
+        __pz_input(__pz_pointer_arg_lower(slot, al), attr, copy, sizeof copy);
+        return __ftl_sysret(__builtin_syscall(445, fd, kind, (long)copy, 0L));
+    }
     if (nr == 446) {
         if (__pz_room(al, ap, 0) < 12) __builtin_trap();
         int fd = va_arg(ap, int);
@@ -1803,6 +1815,20 @@ int __pz_os_fchmodat(int fd, const char *path, unsigned mode, int flags, void *d
     return status;
 }
 
+int __pz_os_inotify_add_watch(int fd, const char *path, unsigned mask, void *d) {
+    char *s = __pz_text(d, path);
+    int status = inotify_add_watch(fd, s, mask);
+    free(s);
+    return status;
+}
+
+int __pz_os_fchownat(int fd, const char *path, unsigned uid, unsigned gid, int flags, void *d) {
+    char *s = __pz_text(d, path);
+    int status = fchownat(fd, s, uid, gid, flags);
+    free(s);
+    return status;
+}
+
 int __pz_os_chown(const char *path, unsigned uid, unsigned gid, void *d) {
     char *s = __pz_text(d, path);
     int status = chown(s, uid, gid);
@@ -1888,6 +1914,19 @@ int __pz_os_dirfd(DIR *p, void *d) {
     int fd = dirfd((*__pz_find_dir(p, d))->dirp);
     __pz_hold(0);
     return fd;
+}
+
+long __pz_os_telldir(DIR *p, void *d) {
+    __pz_hold(1);
+    long cookie = telldir((*__pz_find_dir(p, d))->dirp);
+    __pz_hold(0);
+    return cookie;
+}
+
+void __pz_os_seekdir(DIR *p, long cookie, void *d) {
+    __pz_hold(1);
+    seekdir((*__pz_find_dir(p, d))->dirp, cookie);
+    __pz_hold(0);
 }
 
 void __pz_os_rewinddir(DIR *p, void *d) {
@@ -2226,6 +2265,54 @@ int __pz_os_posix_spawn(int *pid, const char *path, const posix_spawn_file_actio
     return rc;
 }
 
+// A zero-length query returns the required size without writing any bytes.
+#define PZ_XATTR(prefix, type, lower, target, release) \
+long __pz_os_##prefix##listxattr(type p, char *v, unsigned long n, lower void *vd) { \
+    if (n) __pz_output(vd, v, n); \
+    type t = target; \
+    long r = prefix##listxattr(t, v, n); \
+    release; \
+    if (n && r > 0) __pz_written(vd, v, r); \
+    return r; \
+} \
+long __pz_os_##prefix##getxattr(type p, const char *name, void *v, unsigned long n, lower void *nd, void *vd) { \
+    if (n) __pz_output(vd, v, n); \
+    type t = target; \
+    char *s = __pz_text(nd, name); \
+    long r = prefix##getxattr(t, s, v, n); \
+    free(s); release; \
+    if (n && r > 0) __pz_written(vd, v, r); \
+    return r; \
+} \
+int __pz_os_##prefix##setxattr(type p, const char *name, const void *v, unsigned long n, int flags, lower void *nd, void *vd) { \
+    if (n && __pz_room(vd, v, 0) < n) __builtin_trap(); \
+    type t = target; \
+    char *s = __pz_text(nd, name); \
+    int r = prefix##setxattr(t, s, v, n, flags); \
+    free(s); release; \
+    return r; \
+} \
+int __pz_os_##prefix##removexattr(type p, const char *name, lower void *nd) { \
+    type t = target; \
+    char *s = __pz_text(nd, name); \
+    int r = prefix##removexattr(t, s); \
+    free(s); release; \
+    return r; \
+}
+#define PZ_PATH_LOWER void *pd,
+PZ_XATTR(, char *, PZ_PATH_LOWER, __pz_text(pd, p), free(t))
+PZ_XATTR(l, char *, PZ_PATH_LOWER, __pz_text(pd, p), free(t))
+PZ_XATTR(f, int, , p, )
+#undef PZ_PATH_LOWER
+#undef PZ_XATTR
+
+int __pz_os_initgroups(const char *user, unsigned gid, void *d) {
+    char *s = __pz_text(d, user);
+    int rc = initgroups(s, gid);
+    free(s);
+    return rc;
+}
+
 int __pz_os_setgroups(unsigned long n, const unsigned *groups, void *d) {
     if (n && n > __pz_room(d, groups, 0) / sizeof *groups) __builtin_trap();
     return setgroups(n, groups);
@@ -2252,7 +2339,7 @@ int __pz_os_getloadavg(double *out, int n, void *d) {
 PZ_EXEC(execv)
 PZ_EXEC(execvp)
 
-int __pz_checked_execl(const char *path, const char *arg, va_list ap) {
+static int __pz_checked_exec_list(const char *path, const char *arg, va_list ap, int search) {
     char *args[256];
     int n = 0;
     while (arg) {
@@ -2261,7 +2348,15 @@ int __pz_checked_execl(const char *path, const char *arg, va_list ap) {
         arg = va_arg(ap, char *);
     }
     args[n] = 0;
-    return execv(path, args);
+    return search ? execvp(path, args) : execv(path, args);
+}
+
+int __pz_checked_execl(const char *path, const char *arg, va_list ap) {
+    return __pz_checked_exec_list(path, arg, ap, 0);
+}
+
+int __pz_checked_execlp(const char *path, const char *arg, va_list ap) {
+    return __pz_checked_exec_list(path, arg, ap, 1);
 }
 
 #define PZ_EXEC_ENV(fn) int __pz_os_##fn(const char *path, char *const *args, char *const *env, \
@@ -2744,6 +2839,23 @@ const char *__pz_os_inet_ntop(int af, const void *src, char *dst, unsigned n, vo
     __pz_commit(d, dst, text, strlen(text) + 1);
     *result = d;
     return dst;
+}
+
+unsigned __pz_os_if_nametoindex(const char *name, void *d) {
+    char *s = __pz_text(d, name);
+    unsigned index = if_nametoindex(s);
+    free(s);
+    return index;
+}
+
+char *__pz_os_if_indextoname(unsigned index, char *name, void *d, void **result) {
+    char tmp[16];
+    *result = 0;
+    __pz_output(d, name, sizeof tmp);
+    if (!if_indextoname(index, tmp)) return 0;
+    __pz_commit(d, name, tmp, sizeof tmp);
+    *result = d;
+    return name;
 }
 
 int __pz_os_socketpair(int domain, int type, int protocol, int *fds, void *d) {
@@ -3298,7 +3410,7 @@ static void __pz_note(int sig) {
     __atomic_store_n(&__pz_pending_any, 1, __ATOMIC_RELEASE);
 }
 
-static int __pz_install(int sig, int kind, int restart, unsigned long mask) {
+static int __pz_install(int sig, int kind, int flags, unsigned long mask) {
     // Only defer notification signals. In particular, never return from a
     // synchronous fault to the instruction that caused it.
     if (kind == 2 && sig != 1 && sig != 2 && sig != 3 && sig != 10 && sig != 12 && sig != 13 && sig != 14 &&
@@ -3309,12 +3421,12 @@ static int __pz_install(int sig, int kind, int restart, unsigned long mask) {
     __pz_hold(1);
     __sighandler_t handler = kind == 2 ? __pz_note : kind ? SIG_IGN : SIG_DFL;
     __sighandler_t old;
-    if (restart && !mask) old = signal(sig, handler);
+    if (flags == 0x10000000 && !mask) old = signal(sig, handler);
     else {
         struct sigaction action = {0}, previous;
         action.sa_handler = handler;
         action.sa_mask.__bits[0] = mask;
-        action.sa_flags = restart ? 0x10000000 : 0;
+        action.sa_flags = flags;
         old = sigaction(sig, kind < 0 ? 0 : &action, &previous) ? SIG_ERR : previous.sa_handler;
     }
     __pz_hold(0);
@@ -3339,6 +3451,16 @@ int __pz_os_sigprocmask(int how, const sigset_t *set, sigset_t *old, void *sd, v
     if (old) __pz_output(od, old, sizeof prev);
     int rc = sigprocmask(how, set ? &mask : 0, old ? &prev : 0);
     if (!rc && old) __pz_commit(od, old, &prev, sizeof prev);
+    return rc;
+}
+
+int __pz_os_sigwait(const sigset_t *set, int *sig, void *sd, void *d) {
+    sigset_t mask;
+    int value;
+    __pz_input(sd, set, &mask, sizeof mask);
+    __pz_output(d, sig, sizeof value);
+    int rc = sigwait(&mask, &value);
+    if (!rc) __pz_commit(d, sig, &value, sizeof value);
     return rc;
 }
 
@@ -3423,7 +3545,7 @@ int __pz_checked_poll(struct pollfd *fds, unsigned long n, int timeout) {
 __sighandler_t __pz_checked_signal(int sig, __sighandler_t h) {
     __pz_checked_deliver();
     if (h == SIG_ERR) { errno = 22; return SIG_ERR; }
-    int old = __pz_install(sig, h == SIG_DFL ? 0 : h == SIG_IGN ? 1 : 2, 1, 0);
+    int old = __pz_install(sig, h == SIG_DFL ? 0 : h == SIG_IGN ? 1 : 2, 0x10000000, 0);
     if (old < 0) return SIG_ERR;
     __sighandler_t prev = __pz_signals.handlers[sig];
     __pz_signals.handlers[sig] = h;
@@ -3436,7 +3558,8 @@ __sighandler_t __pz_checked_signal(int sig, __sighandler_t h) {
 int __pz_checked_sigaction(int sig, const struct sigaction *act, struct sigaction *old) {
     __pz_checked_deliver();
     int flags = act ? act->sa_flags : 0;
-    if (flags & ~0x10000000) { errno = 95; return -1; }
+    // The kernel applies SA_RESTART and SA_RESETHAND to the notification handler.
+    if (flags & ~0x90000000U) { errno = 95; return -1; }
     unsigned long mask = act ? act->sa_mask.__bits[0] : 0;
     __sighandler_t h = act ? act->sa_handler : SIG_DFL;
     if (h == SIG_ERR) { errno = 22; return -1; }
@@ -3672,6 +3795,29 @@ FILE *__pz_os_fdopen(int fd, const char *mode, void *md, void **result) {
     if (fd >= 256) errno = 24;
     else fp = fdopen(fd, m);
     free(m);
+    return fp;
+}
+
+void __pz_os_explicit_bzero(void *p, unsigned long n, void *d) {
+    if (!n) return;
+    __pz_output(d, p, n);
+    explicit_bzero(p, n);
+    __pz_written(d, p, n);
+}
+
+FILE *__pz_os_fmemopen(void *buf, unsigned long n, const char *mode, void *bd, void *md, void **result) {
+    *result = 0;
+    char *m = __pz_text(md, mode);
+    // A writable stream would retain a native alias and write through it on close.
+    if (*m != 'r' || strchr(m, '+') || !buf || n > 0x7fffffffffffffffUL) {
+        free(m);
+        errno = 95;
+        return 0;
+    }
+    if (n && __pz_room(bd, buf, 0) < n) __builtin_trap();
+    FILE *fp = fmemopen(buf, n, m);
+    free(m);
+    if (fp) __ftl_mstreams[(long)fp - 1]->buf = 0;
     return fp;
 }
 
@@ -4093,6 +4239,15 @@ void *__pz_checked_memchr(const void *p, int c, unsigned long n) {
     return 0;
 }
 
+void *__pz_checked_memmem(const void *haystack, unsigned long n, const void *needle, unsigned long m) {
+    const unsigned char *s = haystack;
+    if (!m) return (void *)s;
+    if (m > n) return 0;
+    for (unsigned long i = 0; i <= n - m; ++i)
+        if (!memcmp(s + i, needle, m)) return (void *)(s + i);
+    return 0;
+}
+
 char *__pz_checked_strchrnul(const char *s, int c) {
     while (*s && *s != (char)c) ++s;
     return (char *)s;
@@ -4323,7 +4478,7 @@ static int __pz_checked_decimal(const char **p) {
 
 void __ftl_x87_put_fmt(const char *, int, int, int, int);
 
-static void __pz_checked_render(const char *fmt, va_list ap) {
+static int __pz_checked_render(const char *fmt, va_list ap) {
     while (*fmt) {
         if (*fmt != '%') { __ftl_put_char(*fmt++); continue; }
         ++fmt;
@@ -4361,7 +4516,14 @@ static void __pz_checked_render(const char *fmt, va_list ap) {
         int c = *fmt++;
         if (c == 's' && bytes == 4) __pz_checked_text(va_arg(ap, char *), width, flags, prec);
         else if (c == 'c' && bytes == 4) __ftl_put_fmt_char(va_arg(ap, int), width, flags);
-        else if (c == 'p') __ftl_put_fmt_ptr((long)va_arg(ap, void *), width, flags);
+        else if (c == 'c' && bytes == 8) {
+            char text[16];
+            int n = wctomb(text, va_arg(ap, int));
+            if (n < 0) return -1;
+            if (!(flags & 1)) __ftl_pad(' ', width - n);
+            __ftl_put_str(text, n);
+            if (flags & 1) __ftl_pad(' ', width - n);
+        } else if (c == 'p') __ftl_put_fmt_ptr((long)va_arg(ap, void *), width, flags);
         else if (c == 'd' || c == 'i') {
             long v = va_arg(ap, long);
             if (bytes == 1) v = (signed char)v;
@@ -4384,13 +4546,15 @@ static void __pz_checked_render(const char *fmt, va_list ap) {
             __ftl_put_fmt_f64(va_arg(ap, double), width, flags | (c < 'a' ? 64 : 0), prec, c | 32);
         } else abort();
     }
+    return 0;
 }
 
 int __pz_checked_vfprintf(FILE *fp, const char *fmt, va_list ap) {
     struct __ftl_fprint_save save;
     __ftl_fprint_open(&save);
-    __pz_checked_render(fmt, ap);
-    return __ftl_fprint_close(&save, fp);
+    int rc = __pz_checked_render(fmt, ap);
+    int n = __ftl_fprint_close(&save, fp);
+    return rc ? rc : n;
 }
 
 int __pz_checked_vprintf(const char *fmt, va_list ap) {
@@ -4400,8 +4564,33 @@ int __pz_checked_vprintf(const char *fmt, va_list ap) {
 int __pz_checked_vsnprintf(char *p, unsigned long n, const char *fmt, va_list ap) {
     struct __ftl_sink_save save;
     __ftl_sink_open(&save, p, n);
-    __pz_checked_render(fmt, ap);
-    return __ftl_sink_close(&save);
+    int rc = __pz_checked_render(fmt, ap);
+    int count = __ftl_sink_close(&save);
+    return rc ? rc : count;
+}
+
+int __pz_checked_posix_memalign(void **out, unsigned long alignment, unsigned long size) {
+    if (alignment < sizeof(void *) || (alignment & (alignment - 1))) return 22;
+    void *p = aligned_alloc(alignment, size);
+    if (!p) return 12;
+    *out = p;
+    return 0;
+}
+
+int __pz_checked_vasprintf(char **out, const char *fmt, va_list ap) {
+    va_list copy;
+    va_copy(copy, ap);
+    int n = __pz_checked_vsnprintf(0, 0, fmt, copy);
+    va_end(copy);
+    if (n < 0) return -1;
+    char *p = malloc((unsigned long)n + 1);
+    if (!p) return -1;
+    if (__pz_checked_vsnprintf(p, (unsigned long)n + 1, fmt, ap) != n) {
+        free(p);
+        return -1;
+    }
+    *out = p;
+    return n;
 }
 
 int __pz_checked_vsprintf(char *p, const char *fmt, va_list ap) {
