@@ -1755,6 +1755,7 @@ ImageOutside.v
 ImageLocalBindings.v
 ImageGetterRow.v
 ImageGet.v
+ImageGetterBindings.v
 ImageOrdinary.v
 LockResolution.v
 PacketFixture.v
