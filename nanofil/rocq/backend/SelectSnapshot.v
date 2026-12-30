@@ -4,7 +4,7 @@
 
 From Stdlib Require Import List String ZArith Bool Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Dominance.
-From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+From Backend Require Import SelectRouting SelectLetRoute SelectAccessSetup Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64File Amd64AllocatedHome Located LocatedAllocation
   SelectRep SelectFile Gimso EmitInst SelectRetained SelectFragment Emit Amd64Compiled
   Amd64StaticUsesLines Amd64EmitListing SelectLayout SelectDriver Amd64AuditCompiler Amd64AuditEffect
@@ -39,17 +39,17 @@ Qed.
 Section File.
 Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
-  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
+  {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv).
 Let lo := layout_of md.
 
-Theorem snapshot_run {result : FileCall.exit_contract} : SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
-  run_family w md os a ge allow_locals hs (result:=result) fam_snapshot.
+Theorem snapshot_run_by (route : routing a) {result : FileCall.exit_contract} : SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
+  run_family_by w md os a ge allow_locals route (result:=result) fam_snapshot.
 Proof.
   intros Honest Built x c l pc u Ok Site Cut _ Inv.
   destruct (snapshot_shape _ Ok) as (ord & eb & pos & idx & off & d & Act & Source & Dest & No).
   pose proof (proj1 Site) as X. destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
   unfold cursor_home in Source. rewrite !andb_true_iff in Source. destruct Source as [[Kept Kind] Loc].
-  refine (window_at w md os a ge (SelectRouting.FileRun a hs) x c l pc u _ _ _ _ _ (Let d P VaArgs [Const off]) Built Act eq_refl No Site Inv _).
+  refine (window_at w md os a ge route x c l pc u _ _ _ _ _ (Let d P VaArgs [Const off]) Built Act eq_refl No Site Inv _).
   intros s st locals cs b lead trail rest j m fuel Eq Lead Trail Control Frame Here Open Exit. subst l.
   destruct Inv as [Ready Outside Origin Path Replay Map Phase Roots (Valid & Plain & Reads & Env) Locals].
   destruct Roots as (K & ro & arr & Heap & Exclude & (Live & Retained & Homes) & Parents & Scanned & Free).
@@ -84,7 +84,9 @@ Proof.
   rewrite Code in Here,Open,Exit. pose proof (pair_length _ _ Dest) as Len. fold rc in Len. rewrite length_app,Len in Open,Exit.
   destruct (placed_split _ _ _ _ Here) as [First Tail].
   pose proof (trace_prefix a c lo l _ _ _ _ _ A (trace_prefix a c lo l _ _ _ _ _ B (shift a c lo l rc u addr lw off Range))) as Moves.
-  refine (SelectPair.run_trace a hs ge lo (cuts os md) _ c l pc u prefix _ Moves First ltac:(intros; apply Open; lia) _).
+  refine (SelectPair.run_trace_by a route ge lo (cuts os md) _ c l pc u prefix _ _ Moves First ltac:(intros; apply Open; lia) _).
+  { unfold prefix. apply append_stays; [apply load_stays|]. apply append_stays; [apply lower_stays|].
+    apply append_stays; [apply load_stays|]. apply ins_stays; [discriminate|intros ? []]. }
   intros t [h ->]. set (t := shifted u addr lw off h).
   assert (Same : unchanged u t RAX).
   { split; [reflexivity|]. split; [reflexivity|]. intros r [->|[->|[z ->]]] _; try reflexivity. destruct z; reflexivity. }
@@ -92,7 +94,7 @@ Proof.
   { change (wrap S64 (wrap S64 (wrap S64 (addr+off))) = wrap S64 (addr+off)). now rewrite !wrap_wrap. }
   assert (Lower : get_reg S64 RCX t = lw).
   { change (wrap S64 (wrap S64 lw) = lw). rewrite wrap_wrap. apply wrap_small,read_at_range. }
-  refine (write_pair w md os a ge (SelectRouting.FileRun a hs) x c s st [Const off] st locals cs b lead trail rest j m m fuel VaArgs d _ u t cap
+  refine (write_pair w md os a ge route x c s st [Const off] st locals cs b lead trail rest j m m fuel VaArgs d _ u t cap
     Valid X Dest Frame Same Lead Trail eq_refl _ Tail ltac:(apply Open; lia) _).
   - intros out Write. rewrite Value in Write. exact (address md ge _ _ _ _ _ _ _ _ _ _ _ _ _ Word Write).
   - intros out v dest last LD More State M Local Update Words. rewrite Lower in Update.
@@ -125,5 +127,9 @@ Proof.
       exact (held_update w md K m ro s u v (fn x) st out dest lw cap rc d last
         (body_frame _ _ _ _ _ Body) State eq_refl eq_refl LD Root Update).
 Qed.
+
+Theorem snapshot_run (hs : nat -> nat -> havoc) {result : FileCall.exit_contract} : SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
+  run_family w md os a ge allow_locals hs (result:=result) fam_snapshot.
+Proof. exact (snapshot_run_by (FileRun a hs)). Qed.
 End File.
 End CallerMode.

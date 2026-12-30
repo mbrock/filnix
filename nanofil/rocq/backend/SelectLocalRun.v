@@ -3,7 +3,7 @@
     one reservation and leaves the rest for the following declarations. *)
 From Stdlib Require Import List Bool ZArith Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance.
-From Backend Require Import Text Asm Plan Layout Emit Regs Fuse EmitInst Amd64Word Amd64Memory
+From Backend Require Import SelectRouting SelectLetRoute Text Asm Plan Layout Emit Regs Fuse EmitInst Amd64Word Amd64Memory
   Amd64Machine Amd64Step Amd64AllocatedHome Amd64Procedure Amd64LoopGuard Amd64AuditCompiler
   Amd64File Amd64Compiled Amd64StaticUsesLines Amd64EmitListing Located LocatedAllocation Gimso
   SelectRep SelectFile SelectDriver SelectLayout SelectInv SelectCopy SelectFragment SelectSpill SelectWindows
@@ -37,8 +37,8 @@ Proof.
     intro Nil. apply app_eq_nil in Nil as [_ Nil]. apply app_eq_nil in Nil as [_ Nil]. discriminate.
 Qed.
 
-Theorem run_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
-  force_pieces (module_code_allocated md) = Some os -> linked_family w md os a ge allow_locals hs (result:=result) fam_local.
+Theorem run_local_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (route : routing a) :
+  force_pieces (module_code_allocated md) = Some os -> linked_family_by w md os a ge allow_locals route (result:=result) fam_local.
 Proof.
   intros Built Origins x c l pc u Ok Site Cut Machine Inv.
   destruct (lines_local os md _ Ok) as (eb & k & idx & id & Act & Check & Empty & Nonempty & Lines).
@@ -81,12 +81,18 @@ Proof.
   set (curr := at_inst (fn x) st locals cs (b_label b) ins (b_jump b) m fuel).
   set (next := at_inst (fn x) st (put id (Some (new_id m base)) locals) cs (b_label b) rest (b_jump b) (allocated m (local_req n) base) fuel).
   set (last := (start os x + length (emitted x))%nat).
-  set (done := fun v => inv w md os a ge allow_locals c next last v).
+  set (done := fun v => inv_by w md os a ge allow_locals route c next last v).
   set (exit := fun (dst : option target) l' v => dst = None /\ l' = next /\ done v).
   assert (Stop : match emitted x with [] => cuts os md (start os x) | _ => false end = false) by (destruct (emitted x); congruence).
-  rewrite <- Stop. refine (placed_segment FileCall.owned result a hs c ge (layout_of md)
-    (cuts os md) (rep os md (inv w md os a ge allow_locals)) exit last curr _ _ _ curr u (rt_refl _ _ _) Here eq_refl Inside _).
+  rewrite <- Stop. refine (segment_local route c ge (layout_of md)
+    (cuts os md) _ exit last curr _ _ _ curr u _ (rt_refl _ _ _) Here eq_refl Inside _).
   { intros dst l' v j _ [-> [-> Done]] Target. cbn [destination] in Target. subst j. split; [exact End|]. split; [now apply Next|exact Done]. }
+  { rewrite Lines. cbn [raction_lines]. destruct (nm_find _ _) as [obj|].
+    - assert (Zeros : forall count off, stays_on route (zero_words count off)).
+      { induction count; intro off; [intros ? []|apply ins_stays; [discriminate|apply IHcount]]. }
+      apply append_stays; [apply Zeros|]. apply append_stays; [apply Zeros|].
+      apply append_stays; [repeat (apply ins_stays; [discriminate|]); intros ? []|apply slot_stays].
+    - apply ins_stays; [discriminate|intros ? []]. }
   refine (trace_fragment a c (layout_of md) curr ge _ _ u done exit Nonempty _ _).
   2: { intros v Done. exists next. split; [exact Run|]. unfold exit. now auto. }
   pose proof (here _ _ _ _ _ _ _ _ State) as Active. destruct Active as (pl & rc & P & R & Image).
@@ -140,4 +146,8 @@ Proof.
     + destruct Bank as [OlderEmpty Bank]. split; [exact OlderEmpty|]. intros HighSpace Stable size Nonneg RoomAtEntry.
       apply SelectBank.install_frame; [exact (Bank HighSpace Stable size Nonneg RoomAtEntry)|exact (proj1 Pending)|exact Names].
 Qed.
+
+Theorem run_local {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+  force_pieces (module_code_allocated md) = Some os -> linked_family w md os a ge allow_locals hs (result:=result) fam_local.
+Proof. exact (run_local_by w md os a ge (FileRun a hs)). Qed.
 End CallerMode.
