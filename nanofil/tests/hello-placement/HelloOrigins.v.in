@@ -1,0 +1,88 @@
+(** When the collector walks back through another file, it needs that
+    file's [[origin]] addresses. We give every file the same sequence
+    of addresses, but only the defining file sees each private name. *)
+From Stdlib Require Import List String Bool ZArith Permutation.
+From Nanofil Require Import Term Syntax.
+From Backend Require Import Layout Amd64Machine SelectRuntime ImageViews ImageEnvironment
+  ImageRows ImageShift ImageSymbols ImageInventory Service.
+From Hello Require Import HelloOffsets.
+Require Import Bridge HelloTargets HelloOrdinary OriginCheck.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Opaque offsets units.
+
+Definition sequence := flat_map (fun im => map (fun k => (fst im,k)) (keys (snd im))) units.
+Definition address_of L i s := match symbol (relocate L offsets) i s with Some x => x | None => 0%Z end.
+Definition row_at L i (p : nat * (string * string)) :=
+  let '(j,(n,k)) := p in (if Nat.eqb i j then Some (n,k) else None,
+    address_of L j (origin_label n k),address_of L j (companion n k)).
+Definition replace L rows := LayoutAt (bias L) (library L) (library_function L) (library_fast L) (external L) rows.
+Definition install L := replace L (fun i => map (row_at L i) sequence).
+
+Lemma preserves L rows : admissible (replace L rows) offsets <-> admissible L offsets.
+Proof. reflexivity. Qed.
+Lemma fidelity L rows refs resolved selected loaded entered :
+  loader_fidelity (replace L rows) offsets refs resolved selected loaded entered <->
+  loader_fidelity L offsets refs resolved selected loaded entered.
+Proof. reflexivity. Qed.
+
+Lemma caches_checked L (Ad : admissible L offsets) i :
+  unique (map (fun p => name_text (fst p)) (caches (relocate L offsets) (idx i))) = true.
+Proof.
+  exact (checked_caches _ empty _ _ (layouts _ empty _ _ _ Ad (all_files _ _ empty (member i)))).
+Qed.
+Lemma common L i j : Permutation (records (origins (relocate (install L) offsets) (idx i)))
+  (records (origins (relocate (install L) offsets) (idx j))).
+Proof.
+  change (Permutation (records (map (row_at L (idx i)) sequence)) (records (map (row_at L (idx j)) sequence))).
+  generalize sequence. intros xs. induction xs as [|[u [n k]] xs IH]; [reflexivity|].
+  cbn [records map row_at fst snd]. now constructor.
+Qed.
+Definition views_at L (Ad : admissible L offsets) w valid loan :=
+  views_of (relocate (install L) offsets) idx w valid loan (caches_checked (install L) Ad) (common L).
+
+(** The two symbols must exist even if another file defines a function
+    with the same name. We look up both in the owner's symbol table. *)
+Lemma found L i s : present (idx i) s = true ->
+  symbol (relocate L offsets) (idx i) s = Some (address_of L (idx i) s).
+Proof.
+  unfold present. rewrite andb_true_iff. intros [Local Hit]. apply negb_true_iff in Local.
+  apply existsb_exists in Hit as ([n a] & Here & Eq). cbn [fst] in Eq. apply String.eqb_eq in Eq. subst n.
+  pose proof (proj1 (forallb_forall _ _) checked_symbols _ (member i)) as Check.
+  pose proof (symbols_move offsets L (idx i) Check) as Unique. apply andb_true_iff in Unique as [Unique _].
+  set (x := (bias L + a)%Z).
+  assert (In (s,x) (names (relocate L offsets) (idx i))) as Name.
+  { unfold names. apply in_or_app. left. cbn [relocate labels]. apply in_map_iff.
+    exists (s,a). split; [unfold place; cbn [fst snd]; now rewrite Local|exact Here]. }
+  unfold address_of,symbol. change s with (fst (s,x)) at 1 2.
+  rewrite (single _ _ (s,x) Unique Name). reflexivity.
+Qed.
+
+Lemma links L (Ad : admissible L offsets) w valid loan i H :
+  origin_links (at_file (views_at L Ad w valid loan) i) (runtime (relocate (install L) offsets) H (idx i)).
+Proof.
+  intros n k o info Here. change (In (Some (n,k),o,info) (map (row_at L (idx i)) sequence)) in Here.
+  apply in_map_iff in Here as ([j [m t]] & E & InSeq). unfold row_at in E.
+  destruct (Nat.eqb (idx i) j) eqn:Same; [|discriminate]. apply Nat.eqb_eq in Same. subst j.
+  injection E as N K O I. subst m t o info.
+  unfold sequence in InSeq. apply in_flat_map in InSeq as ([j md] & File & Key).
+  apply in_map_iff in Key as ([m t] & Eq & Key). cbn [fst snd] in *. injection Eq as J M T. subst j m t.
+  pose proof (proj1 (forallb_forall _ _) OriginCheck.checked _ File) as C.
+  unfold complete in C. apply (proj1 (forallb_forall _ _) C) in Key. cbn [fst snd] in Key.
+  apply andb_true_iff in Key as [A B]. split; [exact (found L i _ A)|exact (found L i _ B)].
+Qed.
+
+Lemma both L (Ad : admissible L offsets) w valid loan i f : In (IFunc f) (source i) ->
+  forall k, In k ["c";"n"] -> exists o info, In (Some (name_text (fn_name f),k),o,info)
+    (origin_table (at_file (views_at L Ad w valid loan) i)).
+Proof.
+  intros F k K. set (n := name_text (fn_name f)).
+  exists (address_of L (idx i) (origin_label n k)),(address_of L (idx i) (companion n k)).
+  change (origin_table (at_file (views_at L Ad w valid loan) i)) with (map (row_at L (idx i)) sequence).
+  apply in_map_iff. exists (idx i,(n,k)). split; [unfold row_at; now rewrite Nat.eqb_refl|].
+  unfold sequence. apply in_flat_map. exists (idx i,source i). split; [apply member|].
+  apply in_map_iff. exists (n,k). split; [reflexivity|]. unfold keys. apply in_flat_map.
+  exists (IFunc f). split; [exact F|]. destruct K as [<-|[<-|[]]]; [now left|right; now left].
+Qed.
+Print Assumptions links.
+Print Assumptions both.

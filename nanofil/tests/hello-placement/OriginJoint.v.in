@@ -1,0 +1,40 @@
+(** The collector needs to find records in other files without changing
+    where Hello's calls go. We add the [[origin]] records and check
+    that the same loader still sends every call to its destination. *)
+From Stdlib Require Import List String ZArith Permutation.
+From Backend Require Import ImageEnvironment ImageInventory Service FunctionImage.
+From Backend Require SelectImport.
+From Hello Require Import HelloOffsets.
+Require Import Bridge HelloFiles Owners Archive HelloLinked HelloOrigins Joint.
+Import ListNotations.
+Local Opaque offsets units.
+Section Example.
+Let L := install Joint.sample.
+Variable H : helpers.
+Variable choose : Fin.t 38 -> Z -> option string.
+Variable bindings : Fin.t 38 -> SelectImport.imports.
+Let img := files L H (archive_key L choose) Joint.good bindings.
+Let global := locate (bias L).
+Let rel i := relocation L (fallback L) (idx i).
+Theorem joint extra : admissible L offsets /\
+  loader_fidelity L offsets (referenced extra) (resolved Joint.sample Joint.other) Joint.chosen Joint.data Joint.fn /\
+  placed img global (fun _ => O) rel /\ image_linked img global (fun _ => O) rel.
+Proof.
+  split; [exact Joint.good|]. split; [exact (Joint.faithful extra)|]. split.
+  - exact (HelloLinked.placement_at L H choose Joint.good bindings Joint.other extra Joint.chosen Joint.data Joint.fn (Joint.faithful extra)).
+  - exact (HelloLinked.linked L H choose Joint.good bindings Joint.other extra Joint.chosen Joint.data Joint.fn (Joint.faithful extra)).
+Qed.
+End Example.
+
+(** A loader can give just the first file an extra record without
+    changing any symbol. This breaks agreement between the files. *)
+Definition mismatch := replace Joint.sample (fun i => if Nat.eqb i 0 then [(None,16%Z,32%Z)] else []).
+Example disagreement extra : admissible mismatch offsets /\
+  loader_fidelity mismatch offsets (referenced extra) (resolved Joint.sample Joint.other) Joint.chosen Joint.data Joint.fn /\
+  ~ Permutation (records (loaded_origins mismatch 0)) (records (loaded_origins mismatch 1)).
+Proof.
+  split; [exact Joint.good|]. split; [exact (Joint.faithful extra)|].
+  intro P. apply Permutation_length in P. discriminate.
+Qed.
+Print Assumptions joint.
+Print Assumptions disagreement.

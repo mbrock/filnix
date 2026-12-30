@@ -1,0 +1,21 @@
+(** Each compiled function names two [[origin]] records, one for calls
+    and one for other instructions. We check that the linker kept both
+    the pointer and its companion record in the defining file. *)
+From Stdlib Require Import List String Bool ZArith.
+From Nanofil Require Import Term Syntax.
+From Backend Require Import Layout ImageEnvironment.
+From Hello Require Import HelloOffsets.
+Import ListNotations.
+Local Open Scope string_scope.
+Definition keys md := flat_map (fun it => match it with
+  | IFunc f => [(name_text (fn_name f),"c");(name_text (fn_name f),"n")]
+  | _ => [] end) md.
+Definition companion n k := ".L" ++ n ++ "..forigin_" ++ k.
+Definition present i s := negb (outside offsets s) &&
+  existsb (fun p => String.eqb s (fst p)) (labels offsets i).
+Definition complete im := forallb (fun p => present (fst im) (origin_label (fst p) (snd p)) &&
+  present (fst im) (companion (fst p) (snd p))) (keys (snd im)).
+Lemma checked : forallb complete units = true.
+Proof. vm_compute. reflexivity. Qed.
+Example total : List.length (flat_map (fun im => keys (snd im)) units) = 252%nat.
+Proof. vm_compute. reflexivity. Qed.
