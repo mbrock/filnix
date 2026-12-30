@@ -47,12 +47,14 @@ Proof.
   - intros x X. rewrite Same by lia. now apply Args.
 Qed.
 
-Lemma keep_nodes w md c s u v : SelectRuntime.ready w md c ->
-  callers_linked w (call_machine c) s u -> private_change (call_machine c) u v ->
+(** The collector follows the same chain if each link keeps its two
+    words and the table describing each frame stays intact. *)
+Lemma keep_nodes_metadata w c s u v : SelectRuntime.metadata_kept w u v ->
+  callers_linked w (call_machine c) s u ->
   (forall p o x, SelectRuntime.frame_chain u (top_link s s) (SelectRuntime.word_at u (top_link s s+8)) p o ->
     p <= x < p+16 -> bytes v x = bytes u x) -> callers_linked w (call_machine c) s v.
 Proof.
-  intros Ready Old Private Same. unfold callers_linked in *. set (head := top_link s s) in *.
+  intros Metadata Old Same. unfold callers_linked in *. set (head := top_link s s) in *.
   assert (Word : forall p o, SelectRuntime.frame_chain u head (SelectRuntime.word_at u (head+8)) p o ->
     SelectRuntime.word_at v p = SelectRuntime.word_at u p /\ SelectRuntime.word_at v (p+8) = SelectRuntime.word_at u (p+8)).
   { intros p o C. split; apply read_at_agree; intros i I; cbn in I; apply (Same p o _ C); lia. }
@@ -68,7 +70,16 @@ Proof.
   replace (SelectRuntime.word_at v o) with (SelectRuntime.word_at u o); [exact Listed|].
   symmetry. apply read_at_agree. intros i I. cbn in I.
   assert (Meta : SelectRuntime.metadata w (o+i)) by (right; left; exists o,(SelectRuntime.word_at u o); split; [exact Listed|left; lia]).
-  exact (proj1 (SelectRetained.private_metadata _ _ _ _ _ Ready Private _ Meta)).
+  exact (proj1 (Metadata _ Meta)).
+Qed.
+
+Lemma keep_nodes w md c s u v : SelectRuntime.ready w md c ->
+  callers_linked w (call_machine c) s u -> private_change (call_machine c) u v ->
+  (forall p o x, SelectRuntime.frame_chain u (top_link s s) (SelectRuntime.word_at u (top_link s s+8)) p o ->
+    p <= x < p+16 -> bytes v x = bytes u x) -> callers_linked w (call_machine c) s v.
+Proof.
+  intros Ready Old Private.
+  exact (keep_nodes_metadata _ _ _ _ _ (SelectRetained.private_metadata _ _ _ _ _ Ready Private) Old).
 Qed.
 
 Lemma keep_links w md c s u v : SelectRuntime.ready w md c ->
@@ -466,12 +477,12 @@ Proof. intros [Hi Lo] Map Bytes p Away. split; [apply Bytes; lia|now rewrite Map
 (** A pointer load may introduce a new [[capability]]. Preserving the
     frame requires only that the processor leave the caller's bytes
     and the memory map alone. *)
-Lemma keep_frame_local c s l u next v : SelectRuntime.ready w md c -> active_frame c s l u ->
+Lemma keep_frame_metadata c s l u next v : SelectRuntime.metadata_kept w u v ->
+  (tls s + 24 <= limit s - stack_slack \/ stack s + 8 <= tls s)%Z -> active_frame c s l u ->
   active md s next v -> lc_callers next = lc_callers l -> mapped v = mapped u ->
   lf_fn (lc_frame next) = lf_fn (lc_frame l) -> local_bytes s u v -> active_frame c s next v.
 Proof.
-  intros Ready State Active CS Map Fn Bytes.
-  pose proof (bounds_at _ _ _ _ State) as Bounds.
+  intros Metadata Apart State Active CS Map Fn Bytes.
   destruct State as [(pl0 & rc0 & Plan & Ctx & Body) Paid Area Slots [ls [Chain Callers]] Links Cont Align Limit Origin].
   constructor; try assumption.
   - now rewrite Fn,CS.
@@ -482,11 +493,11 @@ Proof.
   - rewrite CS. exists ls. split.
     + eapply higher_chain; [exact Chain|]. intros. apply Bytes. lia.
     + eapply SelectSuspended.keep_callers; [exact Chain|exact Callers|]. intros. apply Bytes. lia.
-  - eapply keep_links; [exact Ready|exact Links|now apply (outer_change c s)|].
-    intros. apply Bytes. lia.
+  - apply (keep_nodes_metadata _ _ _ _ _ Metadata Links).
+    intros p o x Node X. destruct (Links _ _ Node) as (Hi & _). apply Bytes. lia.
   - now rewrite Fn,CS.
   - rewrite <- Limit. apply read_at_agree. intros i I. cbn in I. apply Bytes.
-    pose proof (limit_apart _ _ _ _ _ _ _ Ready Chain). lia.
+    lia.
   - rewrite Fn. intros pl rc f P C Frame. unfold f in *. rewrite Plan in P. injection P as <-.
     rewrite Ctx in C. injection C as <-. destruct (Origin _ _ Plan Ctx Frame) as (which & Kind & At).
     exists which. split; [exact Kind|]. rewrite At. f_equal. symmetry. apply read_at_agree. intros i I. cbn in I.
@@ -495,6 +506,18 @@ Proof.
     pose proof (exit_low _ _ _ Room) as Low. split; [|lia]. intro Eq.
     assert (NZ : top_link s s <> 0%Z) by (unfold frame_link,at_slot in Eq; lia).
     pose proof (proj1 (Links _ _ (SelectRuntime.current u _ _ NZ))). unfold frame_link,at_slot in Eq. lia.
+Qed.
+
+Lemma keep_frame_local c s l u next v : SelectRuntime.ready w md c -> active_frame c s l u ->
+  active md s next v -> lc_callers next = lc_callers l -> mapped v = mapped u ->
+  lf_fn (lc_frame next) = lf_fn (lc_frame l) -> local_bytes s u v -> active_frame c s next v.
+Proof.
+  intros Ready State Active CS Map Fn Bytes.
+  destruct (suspended_at _ _ _ _ State) as (ls & Chain & _).
+  apply (keep_frame_metadata c s l u next v); try assumption.
+  - apply (SelectRetained.private_metadata _ _ _ _ _ Ready).
+    exact (outer_change c s u v (bounds_at _ _ _ _ State) Map Bytes).
+  - exact (limit_apart _ _ _ _ _ _ _ Ready Chain).
 Qed.
 
 Lemma keep_frame c s l u next v : SelectRuntime.ready w md c -> active_frame c s l u ->

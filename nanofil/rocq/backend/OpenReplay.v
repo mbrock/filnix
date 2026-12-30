@@ -132,15 +132,17 @@ Proof.
   - exact (justified_entry _ _ _ _ _ _ _ Valid M Frame).
 Qed.
 
-Lemma open_replay_step E w md ge c l next : validated md -> plain_module md -> no_dropped_reads md ->
-  program_environment md ge -> SelectRuntime.ready w md c -> open_replay E md ge c l ->
+(** Once the run has started, we need only know that the function
+    that took the first step belongs to the validated module. *)
+Lemma open_replay_member E md ge c l next : validated md -> plain_module md -> no_dropped_reads md ->
+  program_environment md ge -> In (IFunc (call_function c)) md -> open_replay E md ge c l ->
   open_lstep E ge (layout_of md) l next -> persists (lc_mem l) (lc_mem next) ->
   objects_fit (m_regions (lc_mem next)) -> freed_empty (m_regions (lc_mem next)) -> open_replay E md ge c next.
 Proof.
-  intros V Plain Reads [G _] Ready (Before & _ & Old) Step Keep Fit Empty.
+  intros V Plain Reads [G _] M (Before & _ & Old) Step Keep Fit Empty.
   split; [exact Fit|]. split; [exact Empty|]. intro Valid.
   destruct (Old Valid) as (state & fuel & init & first & Start & Run & Link & Facts).
-  destruct (SelectRuntime.ready_at _ _ _ Ready) as [[M _] _]. subst md.
+  subst md.
   pose proof Start as (fr & st & Frame & _ & -> & _).
   destruct (open_simulate _ _ _ _ _ V Plain Reads
     (open_history _ _ _ _ _ _ _ _ _ V Plain eq_refl M Frame Run) Link Step) as (d & Move & New).
@@ -149,6 +151,15 @@ Proof.
   assert (A : c_mem state = lc_mem l) by (inversion Link; reflexivity).
   assert (B : c_mem d = lc_mem next) by (inversion New; reflexivity).
   eapply (justified_step _ _ _ _ _ Valid eq_refl Move); rewrite ?A,?B; assumption.
+Qed.
+
+Lemma open_replay_step E w md ge c l next : validated md -> plain_module md -> no_dropped_reads md ->
+  program_environment md ge -> SelectRuntime.ready w md c -> open_replay E md ge c l ->
+  open_lstep E ge (layout_of md) l next -> persists (lc_mem l) (lc_mem next) ->
+  objects_fit (m_regions (lc_mem next)) -> freed_empty (m_regions (lc_mem next)) -> open_replay E md ge c next.
+Proof.
+  intros V Plain Reads Env Ready. destruct (SelectRuntime.ready_at _ _ _ Ready) as [[M _] _].
+  exact (open_replay_member E md ge c l next V Plain Reads Env M).
 Qed.
 
 (** The file proof records the actual return. The invariant keeps just
