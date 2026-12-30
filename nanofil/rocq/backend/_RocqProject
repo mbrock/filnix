@@ -1155,6 +1155,7 @@ SelectLayout.v
 SelectEdges.v
 SelectSegmentsExample.v
 Amd64File.v
+SelectEntryLabels.v
 SelectFile.v
 SelectFileExample.v
 SelectFailures.v

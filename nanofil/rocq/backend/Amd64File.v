@@ -52,6 +52,75 @@ Arguments address_of {_ _} _ _.
 Arguments line_at {_ _} _ _.
 Arguments external_at {_ _} _ _.
 
+(** The assembler can give several labels the same address. A jump by
+    name still finds its own label, but an indirect call has only a word.
+    We collect the names that the listing exports or uses as addresses. *)
+Fixpoint expr_names (e : expr) : list string :=
+  match e with
+  | ELit (LSym s) => [s]
+  | ELit (LInt _) => []
+  | EAdd a b => expr_names a ++ expr_names b
+  end.
+
+Definition lit_names (a : lit) : list string :=
+  match a with LSym s => [s] | LInt _ => [] end.
+
+Definition taken (l : line) : list string :=
+  match l with
+  | Dir (DGlobl a) => lit_names a
+  | Dir (DType a (LSym "function")) => lit_names a
+  | Dir (DQuad e) => expr_names e
+  | Dir (DLong a) | Dir (DInt a) | Dir (DShort a) => lit_names a
+  | Dir (DByte a rest) => flat_map lit_names (a :: rest)
+  | Ins "lea" _ args => flat_map (fun o => match o with ORip e => expr_names e | _ => [] end) args
+  | _ => []
+  end.
+
+Definition entry_label (code : list line) (name : string) : bool :=
+  existsb (String.eqb name) (flat_map taken code).
+
+Lemma entry_in code name l : In l code -> In name (taken l) -> entry_label code name = true.
+Proof.
+  intros Line Name. apply existsb_exists. exists name. split; [|apply String.eqb_refl].
+  apply in_flat_map. now exists l.
+Qed.
+
+(** The machine can start at any label immediately before the instruction.
+    It skips only symbolic labels, just as [arrives] does. *)
+Definition skips (code : list line) (q pc : nat) := (q <= pc)%nat /\
+  forall k, (q <= k < pc)%nat -> exists n, nth_error code k = Some (Label (LSym n)).
+
+Definition executes (code : list line) pc :=
+  exists op suf args, nth_error code pc = Some (Ins op suf args).
+
+(** A label occupies no bytes in the assembled file. *)
+Definition assembled {rt code} (a : addresses rt code) :=
+  forall k n, nth_error code k = Some (Label n) -> address_of a k = address_of a (S k).
+
+Lemma located rt code (a : addresses rt code) x pc :
+  line_at a x = Some pc -> (pc < List.length code)%nat /\ address_of a pc = x.
+Proof. apply resolve. Qed.
+
+Lemma covers rt code (a : addresses rt code) pc :
+  (pc < List.length code)%nat -> exists q, line_at a (address_of a pc) = Some q /\
+    (executes code pc -> skips code q pc).
+Proof. intros Bound. exists pc. split; [apply resolve; now split|unfold skips; intros; split; lia]. Qed.
+
+Lemma returns_to rt code (a : addresses rt code) pc suf args :
+  nth_error code pc = Some (Ins "call" suf args) ->
+  (S pc < List.length code)%nat -> line_at a (address_of a (S pc)) = Some (S pc).
+Proof. intros _ Bound. apply resolve. now split. Qed.
+
+Lemma enters_at rt code (a : addresses rt code) name pc :
+  label_pc code name = Some pc -> (pc < List.length code)%nat ->
+  entry_label code name = true -> line_at a (address_of a pc) = Some pc.
+Proof. intros _ Bound _. apply resolve. now split. Qed.
+
+Lemma anchored_unique {rt code} (a : addresses rt code) i j :
+  line_at a (address_of a i) = Some i -> line_at a (address_of a j) = Some j ->
+  address_of a i = address_of a j -> i = j.
+Proof. intros I J Eq. rewrite Eq,J in I. now injection I. Qed.
+
 Inductive file_exit := Procedure (why : procedure_exit) | InvalidOpcode | DivisionFault
 | Reporter (o : Semantics.outcome) | RuntimeStop (name : string) (why : stop_reason).
 Inductive action := Go (pc : nat) | Halt (why : file_exit).
@@ -299,8 +368,8 @@ Definition extra_step h pc op s : option (action * machine) :=
       else None
   end.
 
-(** We unfold the direct transfer here so that selection proofs can
-    rewrite the stack check as soon as they unfold [file_step]. *)
+(** A direct call checks the stack before it saves the return address.
+    We expand [enter_local] here so the proof sees that check in [file_step]. *)
 Definition file_step (h : havoc) (pc : nat) (l : line) (s : machine) : option (action * machine) :=
   Eval cbv beta delta [enter_local] in
   match local_call code l with
