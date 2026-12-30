@@ -27,25 +27,24 @@ Proof.
 Qed.
 
 Theorem enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md {rt code}
-    (a : addresses rt code) hs ge cut rep c pc v K ro arrays f st label tail j cs m fuel r name args g xs first bs b
+    (a : addresses rt code) hs ge cut rep c pc v K ro arrays l callers m fuel e args g xs prefix_values first b
     rc parent before R raw pl ctx im generic need ws res body target :
   let s := call_machine c in let sy := Abi.module_symbols md in let lo := layout_of md in
-  let l := mkLConfig (mkLFrame f st [] None (Exec label (Call r (Global name) args::tail) j)) cs m fuel in
-  let saved := mkLFrame f st [] None (Exec label tail j) in let callers := (saved,mkPending r None)::cs in
   let ps := fn_params g in let n := List.length ps in let k := List.length (Abi.fast_params ps) in
-  let mem := promoted m xs b in let ys := firstn n xs ++ [SelectVariadicStep.hidden m xs b] in let fn := private_body g in
+  let mem := promoted m xs b in let ys := prefix_values ++ [SelectVariadicStep.hidden m xs b] in let fn := private_body g in
   let run := segment FileCall.owned result a hs ge lo cut rep c in
   let program := rest generic need ws res in
-  SelectInv.program_ok md ge -> LocatedReplay.replay md ge c l ->
-  (xs <> [] -> b + req_extent (packet_request xs) <= 2^48) ->
+  (forall init, loaded (lo_place lo g) (put va_snapshot (SelectVariadicStep.hidden m xs b) (bindings g prefix_values)) init ->
+    let next := mkLConfig (mkLFrame g init [] None (Enter (b_label first) None)) callers mem fuel in
+    lreachable ge lo l next /\ LocatedReplay.replay md ge c next) ->
   SelectRuntime.ready w md c -> backed c v -> (forall cfg, lc_mem cfg = mem -> retained_on w md c cfg v K ro arrays) ->
   (xs <> [] -> fresh m (packet_request xs) b) -> (xs = [] -> b = 0) -> (xs <> [] -> K (Memory.new_id m b) /\ ro (Memory.new_id m b) = true) ->
   get_reg S64 RAX v = b -> get_reg S64 RDX v = b -> forallb snapshot_word xs = true ->
   504 <= stack v <= stack s-24 -> limit s - stack_slack <= stack v - 504 ->
-  packed rc parent before (view (lo_place lo f) st) R args xs raw -> find_fn ge name = Some (Semantics.Defined g) ->
-  map fst ps = firstn n (map arg_class args) -> (n <= List.length xs)%nat -> (n <= 32)%nat -> (k <= 64)%nat ->
-  fn_blocks g = first::bs -> local_objects g = [] -> variadic_func g = true ->
-  lookup va_snapshot (bindings g (firstn n xs)) = None ->
+  packed rc parent before e R args xs raw ->
+  ((map fst ps = firstn n (map arg_class args) /\ prefix_values = firstn n xs) \/
+   (Forall (fun p => In (fst p) [W;L;P]) ps /\ convert ps args xs = Some prefix_values)) ->
+  (n <= List.length xs)%nat -> (n <= 32)%nat -> (k <= 64)%nat -> variadic_func g = true ->
   (forall x k, In (k,x) (fn_params fn) -> In (P,x) (fn_params fn) -> k = P) ->
   Abi.lower_function sy g = Some pl -> allocated_context sy g pl = Some ctx ->
   parameters im (allocated_placement g pl ctx) (body_sources g) (incoming_registers pl) = true ->
@@ -73,11 +72,10 @@ Theorem enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w 
     (forall i, (resume <= i < resume + List.length (finish generic res (pop k)))%nat -> cut i = false) ->
     run (cut target) next target t) -> exists cfg, lreachable ge lo l cfg /\ run (cut pc) cfg pc v.
 Proof.
-  intros s sy lo l saved callers ps n k mem ys fn run program Program Replay Extent Ready Back Held Fresh Empty Root A D Words
-    Range Floor Pack Find Types Enough Count Fit Blocks Locals Var Absent Unique Plan Ctx Inputs Object Ret Link Own Read Bound Labels Here Open Done.
-  set (tmp := mkLConfig (lc_frame l) cs mem fuel).
-  destruct (packet_values w md c tmp v K ro arrays m xs b _ _ _ _ _ _ _ g (firstn n xs) Pack
-    (or_introl (conj Types eq_refl)) Var Enough eq_refl Fresh Empty Root (Held tmp eq_refl))
+  intros s sy lo ps n k mem ys fn run program Receipt Ready Back Held Fresh Empty Root A D Words
+    Range Floor Pack Types Enough Count Fit Var Unique Plan Ctx Inputs Object Ret Link Own Read Bound Labels Here Open Done.
+  set (tmp := mkLConfig (lc_frame l) (lc_callers l) mem fuel).
+  destruct (packet_values w md c tmp v K ro arrays m xs b _ _ _ _ _ _ _ g _ Pack Types Var Enough eq_refl Fresh Empty Root (Held tmp eq_refl))
     as (more & arr & zs & Grow & New & Given & Fetch).
   change (Forall2 (fetch v b mem n) (params 0 ps) zs) in Fetch.
   pose proof (length_body _ _ _ _ _ Var Given) as Len. fold ps k in Len.
@@ -106,11 +104,11 @@ Proof.
     exact (packet_entry world _ fn ys zs z h body _ Given Wide Unique (filled bank ts values h Size) ltac:(lia) Extra Eq). }
   pose proof (installed rt md generic g ys mem z body _ pl ctx im Plan Ctx Inputs Packet) as Load. fold inner fn lo init in Load.
   set (next := mkLConfig (mkLFrame g init [] None (Enter (b_label first) None)) callers mem fuel).
-  assert (CountFixed : List.length (firstn n xs) = List.length (fn_params g)) by (rewrite length_firstn; fold ps n; lia).
-  assert (Both : lreachable ge lo l next /\ LocatedReplay.replay md ge c next).
-  { eapply receipt; [exact Program|exact Ready|exact Replay|exact Extent|exact (packed_values _ _ _ _ _ _ _ _ _ Pack)|exact Find|exact Enough|exact Blocks|exact Var|exact Locals|
-      exact Absent|rewrite <- converted_bindings by assumption; exact Load|exact Words|exact Fresh]. }
-  destruct Both as [Step Past].
+  pose proof (classes _ _ _ _ Given Wide) as Typed.
+  assert (CountFixed : List.length prefix_values = List.length (fn_params g)).
+  { pose proof (Forall2_length Typed) as SizeFixed. cbn [private_body fn_params] in SizeFixed.
+    unfold Abi.body_params in SizeFixed. rewrite Var,!length_app in SizeFixed. cbn in SizeFixed. lia. }
+  destruct (Receipt init ltac:(rewrite <- converted_bindings by assumption; exact Load)) as [Step Past].
   assert (Start : retained_on w md c next v more ro arr) by (destruct New; constructor; assumption).
   destruct (Read h (history_at _ _ _ _ _ _ _ _ State)) as [Map Word].
   pose proof (after_spill w md c lo next v K ro arrays m xs b (b_label first) Ready (Held next eq_refl) eq_refl Fresh
@@ -127,7 +125,7 @@ Proof.
   assert (Pair : forall world, initial world = t -> paired_at world (SelectRuntime.home_lower w more mem ro v) (fn_params fn) [] (args_of fn) (bindings fn ys)).
   { intros world Eq. exact (packet_entry world _ fn ys zs y h body _ Given Wide Unique Scratch ltac:(lia) Extra Eq). }
   specialize (Done y resume more arr values h). cbn zeta in Done. rewrite Init in Done.
-  refine (Done Step Past Grow Start (classes _ _ _ _ Given Wide) Load _ SP Pages Same Kept Size Image Last End _).
+  refine (Done Step Past Grow Start Typed Load _ SP Pages Same Kept Size Image Last End _).
   - intros Private Low High.
     pose proof (private_metadata _ _ _ _ _ Ready Private) as Meta.
     destruct (roots w md g (b_label first) init ys mem ro t more v Var Load Meta Pair) as [Args Incoming].

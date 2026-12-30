@@ -11,7 +11,8 @@ From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Memor
   SelectMap SelectLayout SelectWindows SelectInv SelectRuntime SelectPromotion SelectPromotionRoots
   SelectVariadicSave SelectImportFrame SelectSnapshotLayout SelectSnapshotStage SelectSnapshotLines.
 From Backend Require LocatedReplay SelectResult SelectSuspended SelectGenericSend SelectVariadicRoute
-  SelectSnapshotEnter SelectNamedEntry SelectNamedFrame SelectSnapshotLive SelectMapActive SelectCollect SelectTrace SelectAuxOrigin.
+  SelectSnapshotEnter SelectNamedEntry SelectNamedFrame SelectSnapshotLive SelectVariadicStep
+  SelectMapActive SelectCollect SelectTrace SelectAuxOrigin.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -125,10 +126,13 @@ Proof.
   destruct (above _ _ _ _ _ Ready Map ltac:(fold s; lia) Loan Call) as (Stack & BackV & _).
   destruct (older w md c l u v J ro arrays more mem flags Ready TLS Prefix Linked Traced ScanU Lock Loan Call Ext)
     as (Links & Scan & Top & Free). fold s in Links,Scan,Top,Free.
-  refine (SelectSnapshotEnter.enter w md a hs ge cut rel c (S pc) v more flags arr f st label tail j cs m fuel r name args g xs first bs b
-    rc parent before R raw (lowered x) (context x) im generic need ws res body target Program Replay Extent Ready BackV Held Fresh Empty Root
-    eq_refl Pair Words ltac:(fold s; lia) ltac:(fold s; lia) Pack Find Types Enough Small Fit Blocks Locals Var Absent Unique Lower CtxG Inputs
+  refine (SelectSnapshotEnter.enter w md a hs ge cut rel c (S pc) v more flags arr l callers m fuel (view (lo_place lo f) st) args g xs (firstn n xs) first b
+    rc parent before R raw (lowered x) (context x) im generic need ws res body target _ Ready BackV Held Fresh Empty Root
+    eq_refl Pair Words ltac:(fold s; lia) ltac:(fold s; lia) Pack (or_introl (conj Types eq_refl)) Enough Small Fit Var Unique Lower CtxG Inputs
     Object Ret Link Own (fun h => Read h _) Bound Labels HerePC Open _).
+  { intros init Load. eapply SelectVariadicStep.receipt; [exact Program|exact Ready|exact Replay|exact Extent|
+      exact (packed_values _ _ _ _ _ _ _ _ _ Pack)|exact Find|exact Enough|exact Blocks|exact Var|exact Locals|
+      exact Absent|exact Load|exact Words|exact Fresh]. }
   intros y last final arrays' zs h inner t init next Steps Past Grow New Typed Load Receive SP Pages Outside Keep Len Bank Last End Clear.
   destruct (SelectNamedFrame.frame w md c parent before cs lf pd ls pl rc entry mid u v y body (address_of a last) k h _ zs outgoing alloc
     Ready Map Loan Call TLS Limit BX Fit ltac:(fold s; lia) ltac:(fold s; lia) Align SP Pages Outside Keep Len Bank Susp Send Adapter
