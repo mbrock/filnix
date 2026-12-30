@@ -38,7 +38,7 @@ Proof.
       intros _ _ _ [<-|[]] InI; repeat destruct InI as [<-|InI]; try contradiction; exact I.
 Qed.
 
-Example reverse : validated (file L W) /\ existsb (fam_fast (file L W)) (items (file L W)) = false.
+Example reverse : validated (file L W) /\ existsb (fam_fast (file L W)) (items (file L W)) = true.
 Proof. vm_compute. split; reflexivity. Qed.
 
 Fixpoint evaluate (n : nat) c := match n with

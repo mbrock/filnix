@@ -19,6 +19,13 @@ Inductive destination := Plain (d : option name) | Pair (d : name).
 Definition result_slots dest := match dest with Plain d => channel d | Pair d => pointer_channel d end.
 Definition result_binding rc dest := match dest with Plain d => destination_result rc d | Pair d => CResult d P end.
 Definition result_type rc dest := match dest with Plain d => destination_type rc d | Pair _ => RClass P end.
+
+(** The signature uses one digit for both integer widths. A W caller
+    reads only the low half of RDX. A W callee writes EDX, which
+    clears the high half even if its source home contains stale bits. *)
+Definition compatible_result src dst := src = dst \/ (src = RClass L /\ dst = RClass W) \/
+  (src = RClass W /\ dst = RClass L).
+
 Definition result_regs rc dest := match dest with
   | Plain None => True
   | Plain (Some n) => exists r, nm_find n (rc_reg rc) = Some r

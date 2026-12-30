@@ -399,7 +399,7 @@ Fixpoint returns_to c s f cs := match cs with
       s = call_machine inner /\ borrowed c inner /\
       (stack (call_machine c) + 8 <= tls s \/ tls s + 24 <= stack s)%Z /\
       pd = mkPending (binding_of caller d) None /\
-      (fn_ret f = type_of caller d \/ (fn_ret f = RClass L /\ type_of caller d = RClass W)) /\
+      SelectResult.compatible_result (fn_ret f) (type_of caller d) /\
       (forall m fuel, saved_continuation (call_machine inner) (packet_bytes inner) lf rest m fuel caller d resume) /\
       variadic_func f = false /\
       exists parent before ls,

@@ -1585,7 +1585,7 @@ Proof.
          pose proof (SelectBank.refund w c [] m m Bank eq_refl) as ReturnedSpace.
          cbn [lc_frame lf_fn] in Return. subst base pd.
          destruct d as [d|p d|d e].
-         3: { left. destruct Return as [Return|[_ Bad]]; [|discriminate].
+         3: { left. destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try discriminate.
               change (fn_ret (fn x) = RTuple [L;L]) in Return.
               destruct Form as [Form|Wide].
               { destruct (exit_jump _ _ _ _ _ J Form) as [[Q _]|[(src & _ & _ & Ty & _)|(half & src & _ & _ & Ty & _)]]; try congruence.
@@ -1608,7 +1608,7 @@ Proof.
                 (body_frame _ _ _ _ _ Body0) Area Apart Return Left Right (proj2 Lines) Here Interior).
               - destruct (Saved m fuel) as (_ & _ & _ & _ & Point & _). exact (conj Normal (conj (fun _ => EmptyLocals) (conj Negative Point))).
               - exists parent,before,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old m fuel))))). }
-         2: { left. destruct Return as [Return|[_ Bad]]; [|destruct p; discriminate].
+         2: { left. destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try (destruct p; discriminate).
               change (fn_ret (fn x) = RClass (lane_class p)) in Return.
               destruct Form as [Form|Wide].
               { destruct (exit_jump _ _ _ _ _ J Form) as [[Q _]|[(src & _ & _ & Ty & _)|(half & src & _ & _ & Ty & _)]].
@@ -1633,12 +1633,12 @@ Proof.
               - destruct (Saved m fuel) as (_ & _ & _ & _ & Point & _). exact (conj Normal (conj (fun _ => EmptyLocals) (conj Negative Point))).
               - exists parent,before,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old m fuel))))). }
          cbn [type_of] in Return. destruct Form as [Form|Wide].
-         2: { unfold wide_exit in Wide. destruct Return as [Return|[Return _]]; rewrite Return in Wide;
+         2: { unfold wide_exit in Wide. destruct Return as [Return|[[Return _]|[Return _]]]; rewrite Return in Wide;
                 destruct d as [[dest|]|]; cbn [SelectResult.result_type SelectCall.destination_type] in Wide;
                 try destruct (temp_is_w _ _); destruct q; repeat match goal with
                 | Wide : match ?t with _ => _ end = true |- _ => destruct t end; discriminate. }
          destruct d as [d|d].
-         2: { right. exists d. destruct Return as [Return|[_ Bad]]; [|discriminate].
+         2: { right. exists d. destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try discriminate.
               change (fn_ret (fn x) = RClass Syntax.P) in Return.
               destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|[(src & -> & Ret & RetType & Input)|(half & src & -> & Ret & RetType & Input)]].
               - unfold exit_ok in Form. now rewrite Return in Form.
@@ -1661,10 +1661,10 @@ Proof.
          - destruct (Saved m fuel) as (_ & _ & _ & _ & Point & _). exact (conj Normal (conj (fun _ => EmptyLocals) (conj Negative Point))).
          - exists parent,before,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old m fuel))))).
          - destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|[(src & -> & Ret & RetType & Input)|(half & src & -> & Ret & RetType & Input)]].
-           + unfold exit_ok in Form. destruct Return as [Return|[Return _]]; rewrite Return in Form; destruct d; discriminate || auto.
-           + destruct Return as [Return|[Return _]]; rewrite Return in RetType; destruct d as [dest|]; cbn [SelectCall.destination_type] in RetType;
+           + unfold exit_ok in Form. destruct Return as [Return|[[Return _]|[Return _]]]; rewrite Return in Form; destruct d; discriminate || auto.
+           + destruct Return as [Return|[[Return _]|[Return _]]]; rewrite Return in RetType; destruct d as [dest|]; cbn [SelectCall.destination_type] in RetType;
                try discriminate; destruct (temp_is_w caller dest); congruence.
-           + destruct d as [dest|]; [|destruct Return as [Return|[_ Bad]]; [rewrite Return in RetType|]; discriminate].
+           + destruct d as [dest|]; [|destruct Return as [Return|[[_ Bad]|[_ Bad]]]; try discriminate; rewrite Return in RetType; discriminate].
              rewrite Ret in Skip,Path. pose proof Path as (t & init & first & Neg & Start & Reach).
              destruct (integer_at x (call_machine inner) st [] _ (b_label b) [] (JRet src) m fuel u _ src X Input Slot
                ltac:(intros v ->; now left) State (Typed _ _ Ready (ex_intro _ t (ex_intro _ init (ex_intro _ first
@@ -1841,7 +1841,7 @@ Proof.
   pose proof (continuation _ _ _ _ _ _ _ _ Active) as Cont.
   destruct cs as [|[lf pd] cs].
   2: { destruct Cont as [(inner & caller & d & resume & _ & _ & _ & _ & Ty & _)|[Adapter|[Thunk|Promoted]]].
-       - cbn [lc_frame lf_fn] in Ty. rewrite Sig in Ty. destruct Ty as [Ty|[Ty _]]; [|discriminate].
+       - cbn [lc_frame lf_fn] in Ty. rewrite Sig in Ty. destruct Ty as [Ty|[[Ty _]|[Ty _]]]; try discriminate.
          destruct d as [[[dst|]|]| |]; discriminate.
        - destruct Adapter as (_ & inner & caller & d & resume & parent & before & ls & _ & _ & _ & _ & _ & _ & Window & _).
          unfold adapter_window in Window. destruct (Abi.generic_result _) in Window.
@@ -3842,7 +3842,7 @@ Proof.
     (match fn_ret g with RVoid | RClass (W | L | P) => true | _ => false end) = true /\
     ((List.length (fn_params g) <= List.length args)%nat -> SelectDynamicForm.private_inputs md g pl ctx = true) /\
     (if tag =? sig then fn_name g = n /\ List.length (fn_params g) = List.length args /\
-      (fn_ret g = SelectResult.result_type rc d \/ (fn_ret g = RClass L /\ SelectResult.result_type rc d = RClass W)) /\
+      SelectResult.compatible_result (fn_ret g) (SelectResult.result_type rc d) /\
       pop = outgoing /\ (outgoing = 0 \/ outgoing + 16 + Z.max 0 (depth ctx) <= stack_slack) /\
       exists ys, indirect_call_conv g (SelectResult.result_binding rc d) args xs = Some (Converted ys None) /\
         SelectGenericWords.delivered (fun lw cap => forall K ro,
@@ -3864,10 +3864,11 @@ Proof.
     assert (Enough : List.length (fn_params g) = List.length args).
     { pose proof (Forall2_length (SelectIndirectWords.kinds _ _ Params)) as Size. now rewrite !length_map in Size. }
     assert (Allowed : In (fn_ret g) [RVoid; RClass W; RClass L; RClass P; RClass Syntax.Single; RClass Double]).
-    { destruct Ret as [->|[-> _]]; [destruct d as [[z|]|z]; cbn [SelectResult.result_type SelectCall.destination_type]; try destruct (temp_is_w rc z)|]; cbn; auto. }
+    { destruct Ret as [->|[[-> _]|[-> _]]]; try (cbn; tauto).
+      destruct d as [[z|]|z]; cbn [SelectResult.result_type SelectCall.destination_type]; try destruct (temp_is_w rc z); cbn; tauto. }
     assert (Compatible : SelectImport.compatible_result (fn_ret g) (Abi.result_ret (SelectResult.result_binding rc d))).
     { replace (Abi.result_ret (SelectResult.result_binding rc d)) with (SelectResult.result_type rc d).
-      - unfold SelectImport.compatible_result. tauto.
+      - exact Ret.
       - destruct d as [[z|]|z]; cbn [SelectResult.result_type SelectResult.result_binding SelectCall.destination_result SelectCall.destination_type]; try destruct (temp_is_w rc z); reflexivity. }
     destruct (SelectIndirectWords.fast_values _ _ _ _ _ _ _ _ g (SelectResult.result_binding rc d) Given Allowed Compatible Params)
       as (ys & Conv & Sent).
@@ -3875,7 +3876,8 @@ Proof.
     split.
     - unfold SelectDynamicForm.generic_inputs. clear -Sent. generalize dependent (fn_params g). intros ps D. induction D; cbn; auto.
     - split.
-      + destruct Ret as [->|[-> _]]; [destruct d as [[z|]|z]; cbn [SelectResult.result_type SelectCall.destination_type]; try destruct (temp_is_w rc z)|]; reflexivity.
+      + destruct Ret as [->|[[-> _]|[-> _]]]; try reflexivity.
+        destruct d as [[z|]|z]; cbn [SelectResult.result_type SelectCall.destination_type]; try destruct (temp_is_w rc z); reflexivity.
       + assert (More : SelectDynamicForm.private_inputs md g pl ctx = true /\
           (outgoing = 0 \/ outgoing + 16 + Z.max 0 (depth ctx) <= stack_slack)).
         { destruct Fit as [Short|(ctx' & A & Room & Check)].

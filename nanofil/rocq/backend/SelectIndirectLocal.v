@@ -60,7 +60,7 @@ Theorem invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (out
   symbol_address rt (function_object_symbol (name_text n)) = Some (base-16) ->
   (forall t, SelectRuntime.represents_memory w t m -> accessible S64 base t = true /\ line_at a (read_at S64 (bytes t) base) = Some dst) ->
   find_fn ge n = Some (Semantics.Defined g) ->
-  (fn_ret g = SelectResult.result_type rc d \/ (fn_ret g = RClass L /\ SelectResult.result_type rc d = RClass W)) ->
+  SelectResult.compatible_result (fn_ret g) (SelectResult.result_type rc d) ->
   indirect_call_conv g res args xs = Some (Converted ys None) ->
   SelectGenericWords.delivered
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)

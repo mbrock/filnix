@@ -11,7 +11,7 @@ Import ListNotations.
 
 Lemma packet_conversion rc s u e R args xs zs g d : packed rc s u e R args xs zs ->
   map fst (fn_params g) = map arg_class args ->
-  (fn_ret g = result_type rc d \/ (fn_ret g = RClass L /\ result_type rc d = RClass W)) ->
+  SelectResult.compatible_result (fn_ret g) (result_type rc d) ->
   indirect_call_conv g (result_binding rc d) args xs = Some (Converted xs None).
 Proof.
   intros Given Params Ret.
@@ -23,12 +23,12 @@ Proof.
   unfold indirect_call_conv. rewrite Params. cbv zeta. rewrite length_map, Nat.ltb_irrefl, firstn_all.
   replace (firstn (length args) xs) with xs by (rewrite <- Len; now rewrite firstn_all).
   change (map (fun a => match a with Arg k _ => k end) args) with (map arg_class args).
-  destruct Ret as [Ret|[Ret Narrow]]; rewrite Ret.
-  2: { destruct d as [[n|]|n]; try discriminate. cbn [result_type destination_type] in Narrow.
-       unfold result_binding,destination_result. destruct (temp_is_w rc n); [now rewrite Map|discriminate]. }
-  destruct d as [[n|]|n]; [unfold result_binding,result_type,destination_result,destination_type; destruct (temp_is_w rc n)| |];
-    cbn [result_binding result_type destination_type destination_result return_words result_words length Nat.ltb Nat.leb];
-    now rewrite Map.
+  destruct Ret as [Ret|[[Ret Width]|[Ret Width]]]; rewrite Ret.
+  { destruct d as [[n|]|n]; [unfold result_binding,result_type,destination_result,destination_type; destruct (temp_is_w rc n)| |];
+      cbn [result_binding result_type destination_type destination_result return_words result_words length Nat.ltb Nat.leb];
+      now rewrite Map. }
+  all: destruct d as [[n|]|n]; try discriminate; cbn [result_type destination_type] in Width;
+    unfold result_binding,destination_result; destruct (temp_is_w rc n); discriminate || now rewrite Map.
 Qed.
 
 (** The IR gives the checked pointer a new name. The machine can

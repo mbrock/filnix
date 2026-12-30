@@ -34,7 +34,7 @@ Theorem fast_invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt
   symbol_address rt (function_object_symbol (name_text n)) = Some (base-16) ->
   accessible S64 base u = true -> line_at a (read_at S64 (bytes u) base) = Some dst ->
   find_fn ge n = Some (Semantics.Defined g) ->
-  (fn_ret g = SelectResult.result_type rc d \/ (fn_ret g = RClass L /\ SelectResult.result_type rc d = RClass W)) ->
+  SelectResult.compatible_result (fn_ret g) (SelectResult.result_type rc d) ->
   map fst (fn_params g) = map arg_class args -> fn_blocks g = first::bs -> variadic_func g = false ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 24 <= limit outer) ->
   (forall entry, packet g xs entry -> loaded (lo_place lo g) (bindings g xs) (init entry)) ->

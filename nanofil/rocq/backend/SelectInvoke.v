@@ -86,8 +86,7 @@ Lemma save_caller c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume
   let pm := lo_place lo f in
   backed c u -> call_machine inner = entry -> borrowed c inner ->
   (stack outer + 8 <= tls entry \/ tls entry + 24 <= stack entry) ->
-  (fn_ret (call_function inner) = type_of rc d \/
-    (fn_ret (call_function inner) = RClass L /\ type_of rc d = RClass W)) ->
+  SelectResult.compatible_result (fn_ret (call_function inner)) (type_of rc d) ->
   active_frame w md os a c s (mkLConfig (mkLFrame f st [] None pt) cs m fuel) u ->
   suspended md outer cs s u ls rc entry entry -> rc_framed rc = true -> frame_link rc s <> 0 ->
   In (IFunc f) md -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
@@ -120,7 +119,7 @@ Lemma push_snapshot c f st b rest j cs m fuel pl rc s u ls entry d resume pt tar
   (forall p, stack s <= p -> bytes entry p = bytes u p) ->
   (stack outer + 8 <= tls entry \/ tls entry + 24 <= stack entry) ->
   limit s - stack_slack + 8 <= stack entry -> stack entry mod 16 = 8 ->
-  (fn_ret g = type_of rc d \/ (fn_ret g = RClass L /\ type_of rc d = RClass W)) ->
+  SelectResult.compatible_result (fn_ret g) (type_of rc d) ->
   List.length xs = List.length (fn_params g) ->
   borrowed c inner -> (forall i, In (LocStack i) (inputs g) -> 0 <= i) ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 8 <= stack entry) ->
@@ -197,7 +196,7 @@ Lemma pushed_call c s u f st b lead rest j cs m fuel pl rc d call args xs zs g f
   packed rc s u (view pm st)
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     args xs zs -> (List.length zs <= List.length bank)%nat ->
-  (fn_ret g = SelectResult.result_type rc d \/ (fn_ret g = RClass L /\ SelectResult.result_type rc d = RClass W)) ->
+  SelectResult.compatible_result (fn_ret g) (SelectResult.result_type rc d) ->
   map fst (fn_params g) = map arg_class args -> fn_blocks g = first::bs -> variadic_func g = false ->
   (forall n k, In (k,n) (fn_params g) -> In (P,n) (fn_params g) -> k = P) ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 24 <= limit outer) ->

@@ -20,3 +20,12 @@ func(narrow, export, l, [param(l,tmp(x))], [
 ]).
 run(widen, [-1]).
 run(narrow, [4294967303]).
+
+% The caller sends a long with dirty high bits. The callee returns
+% its W parameter directly, so the L observer must see 7.
+func(return_int, local, w, [param(w,tmp(x))], [block(s, [], [], ret(tmp(x)))]).
+func(wide_result, export, l, [param(l,tmp(x))], [
+    block(s, [], [let(tmp(f), p, copy, [global(return_int)]),
+        call(result(tmp(y),l), global(send_long), [arg(p,tmp(f)),arg(l,tmp(x))])], ret(tmp(y)))
+]).
+run(wide_result, [4294967303]).

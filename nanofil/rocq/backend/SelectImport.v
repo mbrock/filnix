@@ -10,7 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64Step Amd64Flow Amd64Procedure Amd64File Amd64AuditInterface Gimso SelectRep SelectFile
   SelectRuntime SelectHomes SelectContext SelectFramedSafety SelectPrefix SelectPacket SelectImportPacket OpenIR.
 From Backend Require Import Amd64ProcedureLoop SelectIndirectLink.
-From Backend Require SelectFastSource SelectFree SelectCrossMap SelectGenericSend.
+From Backend Require SelectFastSource SelectFree SelectCrossMap SelectGenericSend SelectResult.
 From Backend Require Import SelectFramed.
 Import ListNotations.
 Local Open Scope string_scope.
@@ -272,8 +272,7 @@ Proof.
   exists s. repeat split; assumption.
 Qed.
 
-Definition compatible_result src dst := src = dst \/ (src = RClass L /\ dst = RClass W) \/
-  (src = RClass W /\ dst = RClass L).
+Definition compatible_result := SelectResult.compatible_result.
 
 (** A fast callee returns its own value in RDX. A caller that asks
     for a 32-bit integer observes only the low half of that value. *)
