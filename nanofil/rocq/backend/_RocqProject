@@ -1666,6 +1666,15 @@ ViewReady.v
 ViewRun.v
 ViewSites.v
 ViewGetter.v
+ImageEnvironment.v
+ImageRows.v
+ImageShift.v
+ImageCalls.v
+ImageGraft.v
+Service.v
+ImageServices.v
+ImageInventory.v
+ImageSymbols.v
 FileCuts.v
 ImageCore.v
 ImageAdmission.v
