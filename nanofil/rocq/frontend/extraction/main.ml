@@ -473,63 +473,46 @@ let line_writer () =
   in
   emit_lines
 
-let emit_asm_module ~mode ~checks ~opt_enabled ~opt_level_str ~inline_str ~simplify_str ~passes items =
-  let opts = lower_opts_from_env () in
-  match c_module_opts opts items with
-  | TErr err ->
-      Printf.eprintf "lower error: %s\n" (l_tr_msg unknown_loc err);
-      exit 1
+let emit_asm mode checks lvl m =
+  let compiled =
+    match lvl with
+    | Some _ -> (
+        let m = apply_opt_term lvl m in
+        match mode with
+        | `Plain -> checked_lines_checks checks false m
+        | `Promoted -> checked_lines_checks checks true m
+        | `Allocated -> checked_lines_allocated_checks checks m)
+    | None -> (
+        match mode with
+        | `Plain -> cc_checks checks false m
+        | `Promoted -> cc_checks checks true m
+        | `Allocated -> cc_allocated_checks checks m)
+  in
+  match compiled with
+  | Refused why -> Printf.eprintf "backend refused: %s\n" why; exit 1
+  | Outside why -> Printf.eprintf "backend outside subset: %s\n" why; exit 1
+  | Pieces ps ->
+      let emit_lines = line_writer () in
+      List.iter
+        (fun piece ->
+          match piece () with
+          | None -> prerr_endline "backend failed on a piece"; exit 1
+          | Some groups when todo_in groups ->
+              prerr_endline "backend has no lowering for an instruction (todo)";
+              exit 1
+          | Some groups -> List.iter emit_lines groups)
+        ps
+
+let emit_asm_module mode checks levels items =
+  match c_module_opts (lower_opts_from_env ()) items with
+  | TErr err -> Printf.eprintf "lower error: %s\n" (l_tr_msg unknown_loc err); exit 1
   | TOk res -> (
       match c_toplevel_asm items with
-      | TErr err ->
-          Printf.eprintf "asm error: %s\n" (l_tr_msg unknown_loc err);
-          exit 1
-      | TOk asm_lines -> (
+      | TErr err -> Printf.eprintf "asm error: %s\n" (l_tr_msg unknown_loc err); exit 1
+      | TOk asm_lines ->
           let ir_items = without_symver_aliases asm_lines res.cm_items in
-          let mod_term0 = TApp ("module", [ TList ir_items ]) in
-          let lvl =
-            build_opt_level ~opt_enabled ~opt_level_str ~inline_str ~simplify_str ~passes
-              ~attrs:res.cm_attrs
-          in
-          let compiled =
-            match lvl with
-            | Some _ -> (
-                let mod_term = apply_opt_term lvl mod_term0 in
-                match mode with
-                | `Plain -> checked_lines_checks checks false mod_term
-                | `Promoted -> checked_lines_checks checks true mod_term
-                | `Allocated -> checked_lines_allocated_checks checks mod_term)
-            | None -> (
-                match mode with
-                | `Plain -> cc_checks checks false mod_term0
-                | `Promoted -> cc_checks checks true mod_term0
-                | `Allocated -> cc_allocated_checks checks mod_term0)
-          in
-          match compiled with
-          | Refused why ->
-              Printf.eprintf "backend refused: %s\n" why;
-              exit 1
-          | Outside why ->
-              Printf.eprintf "backend outside subset: %s\n" why;
-              exit 1
-          | Pieces ps ->
-              let emit_lines = line_writer () in
-              List.iter
-                (fun piece ->
-                  match piece () with
-                  | None ->
-                      prerr_endline "backend failed on a piece";
-                      exit 1
-                  | Some groups when todo_in groups ->
-                      prerr_endline "backend has no lowering for an instruction (todo)";
-                      exit 1
-                  | Some groups -> List.iter emit_lines groups)
-                ps;
-              List.iter
-                (fun line ->
-                  output_string stdout line;
-                  output_char stdout '\n')
-                asm_lines))
+          emit_asm mode checks (levels res.cm_attrs) (TApp ("module", [ TList ir_items ]));
+          List.iter print_endline asm_lines)
 
 (* Once preprocessing supplies tokens, Gallina makes the entire
    decision, including the treatment of file-scope assembly. *)
@@ -663,6 +646,7 @@ let () =
     build_opt_level ~opt_enabled:!opt_enabled ~opt_level_str:!opt_level_str
       ~inline_str:!inline_str ~simplify_str:!simplify_str ~passes ~attrs in
   let rounds = 8 in
+  let mode = Option.value !asm_mode ~default:`Plain in
   let emit_tokens phase = function
     | CErr message when audit -> Audit.fail !audit_report (1, "translation-failed", message)
     | CErr message -> Printf.eprintf "%s error: %s\n" phase message; exit 1
@@ -674,13 +658,20 @@ let () =
     | COk tokens ->
         match c_parse tokens with
         | CErr m -> Printf.eprintf "parse error: %s\n" m; exit 1
-        | COk items ->
-            emit_asm_module ~mode:(Option.value !asm_mode ~default:`Plain) ~checks
-              ~opt_enabled:!opt_enabled ~opt_level_str:!opt_level_str
-              ~inline_str:!inline_str ~simplify_str:!simplify_str ~passes items
+        | COk items -> emit_asm_module mode checks levels items
   in
   match args with
   | [ "ieee-batch" ] -> run_ieee_batch ()
+  | [ "compile"; file ] -> (
+      (* Promotion can remove the last pointer. Only a plain input uses
+         the SysV backend; no Fil-C refusal returns this dispatch code. *)
+      match read_ir_file file with
+      | TApp ("module", [ TList items ]) as m ->
+          if not (List.for_all func_named_by_atom items) then (
+            prerr_endline "a function's name is not an atom"; exit 1);
+          if not (module_filc items) then exit 3;
+          emit_asm mode checks (levels !cli_attrs) m
+      | _ -> prerr_endline "not a module"; exit 1)
   | [ "opt"; file ] ->
       let m0 = read_ir_file file in
       let lvl =

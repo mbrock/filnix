@@ -37,15 +37,20 @@ for f in "$@"; do
     if [ -z "$filcc" ]; then echo "$f: C file, set FILCC" >&2; exit 2; fi
     csrc=$f
     f="$d/c.ir"
-    (cd "$src" && "$nanofil" cc-ir "$csrc" </dev/null) >"$f"
+    (cd "$src" && NANOFIL_COMPILER=prolog "$nanofil" cc-ir "$csrc" </dev/null) >"$f"
     awk '/^\/\/ run: \$/ { sub(/^\/\/ run: \$/, ""); fn = $1; $1 = ""
          sub(/^ +/, ""); gsub(/ +/, ", "); printf "run(\x27%s\x27, [%s]).\n", fn, $0 }' \
       "$csrc" >>"$f"
   fi
-  (cd "$src" && "$nanofil" ${NANOFIL_OPT:-} difftest "$f" "$d" </dev/null)
+  # Keep the interpreter and harness independent of the compiler under test.
+  (cd "$src" && NANOFIL_COMPILER=prolog "$nanofil" ${NANOFIL_OPT:-} difftest "$f" "$d" </dev/null)
   if [ "$(cat "$d/mode")" = filc ]; then
     if [ -z "$filcc" ]; then echo "$f: Fil-C module, set FILCC" >&2; exit 2; fi
-    (cd "$src" && "$nanofil" ${NANOFIL_OPT:-} compile "$f" </dev/null) >"$d/filc.s"
+    if [[ -n $csrc && ${NANOFIL_COMPILER:-prolog} == gallina ]]; then
+      (cd "$src" && "$nanofil" ${NANOFIL_OPT:-} cc "$csrc" </dev/null) >"$d/filc.s"
+    else
+      (cd "$src" && "$nanofil" ${NANOFIL_OPT:-} compile "$f" </dev/null) >"$d/filc.s"
+    fi
     as -o "$d/filc.o" "$d/filc.s"
     "$filcc" -O1 -fno-pie -no-pie -o "$d/filc" "$d/harness.c" "$d/filc.o"
     variants=filc
@@ -73,7 +78,7 @@ for f in "$@"; do
     done
     continue
   fi
-  (cd "$src" && "$nanofil" ${NANOFIL_OPT:-} compile "$f" </dev/null) >"$d/nanofil.s"
+  (cd "$src" && NANOFIL_COMPILER=prolog "$nanofil" ${NANOFIL_OPT:-} compile "$f" </dev/null) >"$d/nanofil.s"
   "$cc" -o "$d/nanofil" "$d/harness.c" "$d/nanofil.s"
   "$d/nanofil" >"$d/nanofil.txt"
   if ! diff -u "$d/expected.txt" "$d/nanofil.txt" >"$d/nanofil.diff"; then

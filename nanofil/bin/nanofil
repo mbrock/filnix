@@ -15,50 +15,73 @@
 # or trealla (TPL or tpl on PATH). Run from nanofil/src when a goal or
 # script loads modules by name.
 #
-# NANOFIL_COMPILER=gallina runs `cc` on the compiler extracted from Rocq
+# NANOFIL_COMPILER=gallina runs `cc` and Fil-C `compile` on the compiler extracted from Rocq
 # instead, the nanofil-frontend that NANOFIL_GALLINA names (default:
 # nanofil-frontend on PATH; nix/frontend.nix builds it). The options are
-# translated: -O and --registers=stack|temps|pointers choose its
-# emission, --checks and --inline pass through, NANOFIL_STD=c23 becomes
+# translated: -O and --registers=stack|pointers choose its emission,
+# --checks, --simplify and --inline pass through, NANOFIL_STD=c23 becomes
 # --c23, and an option it does not have is refused rather than ignored.
 set -euo pipefail
+case ${NANOFIL_COMPILER:-prolog} in
+  prolog|gallina) ;;
+  *) echo 'nanofil: NANOFIL_COMPILER must be prolog or gallina' >&2; exit 2 ;;
+esac
 if [[ ${NANOFIL_COMPILER:-prolog} == gallina ]]; then
-  opt= registers= checks=${NANOFIL_CHECKS:-} inline=${NANOFIL_INLINE:-} cmd= file=
+  unsupported() { echo "nanofil: NANOFIL_COMPILER=gallina does not support $1" >&2; exit 2; }
+  for key in NANOFIL_{REGISTERS_LIMIT,OPERANDS,SLOW_CALLS,BRANCHES,BOUNDS,SHARE,LOWERS}; do
+    [[ -z ${!key-} ]] || unsupported "$key=${!key}"
+  done
+  opt= registers=${NANOFIL_REGISTERS-} checks=${NANOFIL_CHECKS-} inline=${NANOFIL_INLINE-} cmd= file=
+  simplify=${NANOFIL_SIMPLIFY-} audit=
+  original=("$@")
+  # Both extracted emitters always make the call (--memcpy=call).
+  # The planner's small-copy markers emit no instructions.
+  [[ ${NANOFIL_MEMCPY:-call} == call ]] || unsupported "NANOFIL_MEMCPY=$NANOFIL_MEMCPY"
   while [[ $# -gt 0 ]]; do
     case $1 in
       -O) opt=1 ;;
+      --*=) unsupported "$1" ;;
       --registers=*) registers=${1#--registers=} ;;
       --checks=*) checks=${1#--checks=} ;;
       --inline=*) inline=${1#--inline=} ;;
-      # The extracted compiler has no --memcpy: it always puts the
-      # small-copy test in front of a memcpy or memmove call (Abi.v's
-      # small_copy), as --memcpy=inline does, and still makes the call
-      # whenever that test fails.
-      --memcpy=*) ;;
-      cc) cmd=cc ;;
-      -*) echo "nanofil: NANOFIL_COMPILER=gallina has no option $1" >&2; exit 2 ;;
-      *) [[ -n $cmd && -z $file ]] || { echo "nanofil: NANOFIL_COMPILER=gallina runs only cc FILE" >&2; exit 2; }
+      --simplify=*) simplify=${1#--simplify=} ;;
+      --vectors|--vectors=on) export NANOFIL_VECTORS=1 ;;
+      --no-vectors|--vectors=off) export NANOFIL_VECTORS=0 ;;
+      --memcpy=call) ;;
+      --audited) audit=1 ;;
+      cc|compile) [[ -z $cmd ]] || unsupported "$1"; cmd=$1 ;;
+      -*) unsupported "$1" ;;
+      *) [[ -n $cmd && -z $file ]] || { echo "nanofil: expected cc FILE or compile FILE" >&2; exit 2; }
          file=$1 ;;
     esac
     shift
   done
-  [[ $cmd == cc && -n $file ]] || { echo "nanofil: NANOFIL_COMPILER=gallina runs only cc FILE" >&2; exit 2; }
-  registers=${registers:-${NANOFIL_REGISTERS:-}}
+  [[ -n $file ]] || { echo "nanofil: expected cc FILE or compile FILE" >&2; exit 2; }
+  case ${NANOFIL_VECTORS:-1} in 0|1) ;; *) unsupported "NANOFIL_VECTORS=$NANOFIL_VECTORS" ;; esac
+  case ${NANOFIL_STD:-c17} in c17|gnu89|c23) ;; *) unsupported "NANOFIL_STD=$NANOFIL_STD" ;; esac
   args=()
   [[ -n $opt ]] && args+=(-O)
-  case ${registers:-default} in
+  [[ -n $audit ]] && args+=(--audited)
+  case $registers in
     stack) args+=(--plain) ;;
-    default) [[ -n $opt ]] && args+=(--allocated) ;;
-    temps|pointers) args+=(--allocated) ;;
-    *) echo "nanofil: NANOFIL_COMPILER=gallina has no --registers=$registers" >&2; exit 2 ;;
+    '') [[ -n $opt ]] && args+=(--allocated) ;;
+    pointers) args+=(--allocated) ;;
+    *) unsupported "--registers=$registers" ;;
   esac
   [[ -n $checks ]] && args+=("--checks=$checks")
   [[ -n $inline ]] && args+=("--inline=$inline")
+  [[ -n $simplify ]] && args+=("--simplify=$simplify")
   [[ ${NANOFIL_STD:-} == c23 ]] && args+=(--c23)
-  # A .i file is already preprocessed (nanofil-cc, progtest's cflags);
-  # the extracted preprocessor does not read its line markers.
-  case $file in *.i) command=cc-asm ;; *) command=pp-cc-asm ;; esac
-  exec "${NANOFIL_GALLINA:-nanofil-frontend}" "${args[@]}" "$command" "$file"
+  if [[ $cmd == cc ]]; then
+    # A .i file is already preprocessed. Skip its line markers.
+    case $file in *.i) command=cc-asm ;; *) command=pp-cc-asm ;; esac
+    exec "${NANOFIL_GALLINA:-nanofil-frontend}" "${args[@]}" "$command" "$file"
+  fi
+  # Only plain SysV input (exit 3) belongs to the Prolog backend.
+  status=0
+  "${NANOFIL_GALLINA:-nanofil-frontend}" "${args[@]}" compile "$file" || status=$?
+  [[ $status == 3 ]] || exit "$status"
+  set -- "${original[@]}"
 fi
 src=$(cd "$(dirname "${BASH_SOURCE[0]}")/../src" && pwd)
 mode=main
