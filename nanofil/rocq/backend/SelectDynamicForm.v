@@ -35,7 +35,7 @@ Definition local_path md sig args result item := match item with
   | IFunc g => let n := fn_name g in let sy := Abi.module_symbols md in
     match Abi.public_object g,Abi.lower_function sy g with
     | Some (FastAndGeneric tag _ _ _),Some pl =>
-      if tag =? sig then SelectFastForm.callee md n sig args result &&
+      if tag =? sig then SelectFastForm.callee_by same_words md n sig args result &&
         (Nat.leb (List.length (Abi.fast_args args)) 4 ||
          match allocated_context sy g pl with
          | Some rc => (SelectReservation.reservation (Abi.fast_args args) + 16 + Z.max 0 (depth rc) <=? stack_slack) &&
@@ -103,7 +103,7 @@ Lemma local_spec md sig args result n g :
     (List.length args < List.length (fn_params g))%nat /\ need < 2147483648 /\ 40 <= stack_slack) \/
   exists tag need ws res pl, Abi.public_object g = Some (FastAndGeneric tag need ws res) /\
     Abi.lower_function (Abi.module_symbols md) g = Some pl /\
-    if tag =? sig then SelectFastForm.callee md n sig args result = true /\
+    if tag =? sig then SelectFastForm.callee_by same_words md n sig args result = true /\
       ((List.length (Abi.fast_args args) <= 4)%nat \/ exists rc, allocated_context (Abi.module_symbols md) g pl = Some rc /\
         SelectReservation.reservation (Abi.fast_args args) + 16 + Z.max 0 (depth rc) <= stack_slack /\
         private_inputs md g pl rc = true)

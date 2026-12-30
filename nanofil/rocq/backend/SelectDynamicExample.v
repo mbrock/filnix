@@ -17,6 +17,26 @@ Example guard : SelectImport.needs_dynamic Source.md = true /\
   existsb (fam_dynamic Source.md) (items Source.md) = true /\ existsb (fam_fast Source.md) (items Source.md) = false.
 Proof. vm_compute. now repeat split. Qed.
 
+(** A fast signature cannot distinguish a narrow integer from a wide
+    one. We hold the tag fixed so a different argument count or a
+    pointer in place of the integer must fail the parameter check. *)
+Module Width.
+Definition caller := ir_fn{ "export" "send"(P %"fn", W %"x") -> (RClass W) {
+  @"entry": %"q" : F = CheckFunction %"fn";
+    rawcall %"r" : W = %"q"(P %"fn", W %"x") => ret %"r"
+} }.
+Definition target := ir_fn{ "local" "receive"(P %"p", L %"x") -> (RClass L) {
+  @"entry": => ret %"x"
+} }.
+Definition program := [IFunc caller; IFunc target].
+Definition accepts args := SelectDynamicForm.local_path program 2529 args (RClass W) (IFunc target).
+End Width.
+
+Example matched_tag : validated Width.program /\ existsb (fam_dynamic Width.program) (items Width.program) = true /\
+  Width.accepts [Arg P (Const 0); Arg W (Const 1)] = true /\
+  Width.accepts [Arg P (Const 0); Arg P (Const 1)] = false /\ Width.accepts [Arg P (Const 0)] = false.
+Proof. vm_compute. now repeat split. Qed.
+
 (** The safety theorem covers this caller without knowing which
     function the pointer names or whether the check will succeed. *)
 Example parameter_safe : validated Source.md /\ exists lines, compiles_to_amd64 Source.md lines /\

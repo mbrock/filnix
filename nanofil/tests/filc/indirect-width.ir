@@ -1,0 +1,22 @@
+% Both callees return the integer they see as a 64-bit value.
+% The first must see 4294967295, not -1. The second must see 7, not 4294967303.
+func(read_long, local, l, [param(l,tmp(x))], [block(s, [], [], ret(tmp(x)))]).
+func(read_int, local, l, [param(w,tmp(x))], [
+    block(s, [], [let(tmp(y), l, ext(uw), [tmp(x)])], ret(tmp(y)))
+]).
+func(send_int, local, l, [param(p,tmp(f)), param(w,tmp(x))], [
+    block(s, [], [call(result(tmp(y),l), tmp(f), [arg(w,tmp(x))])], ret(tmp(y)))
+]).
+func(send_long, local, l, [param(p,tmp(f)), param(l,tmp(x))], [
+    block(s, [], [call(result(tmp(y),l), tmp(f), [arg(l,tmp(x))])], ret(tmp(y)))
+]).
+func(widen, export, l, [param(w,tmp(x))], [
+    block(s, [], [let(tmp(f), p, copy, [global(read_long)]),
+        call(result(tmp(y),l), global(send_int), [arg(p,tmp(f)),arg(w,tmp(x))])], ret(tmp(y)))
+]).
+func(narrow, export, l, [param(l,tmp(x))], [
+    block(s, [], [let(tmp(f), p, copy, [global(read_int)]),
+        call(result(tmp(y),l), global(send_long), [arg(p,tmp(f)),arg(l,tmp(x))])], ret(tmp(y)))
+]).
+run(widen, [-1]).
+run(narrow, [4294967303]).

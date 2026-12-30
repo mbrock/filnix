@@ -63,12 +63,12 @@ Proof.
     + apply LocatedLive.view_read; [exact (in_map fst _ _ Member)|]. intros k InT. rewrite Temps in InT. now rewrite (Unique k InT).
 Qed.
 
-Lemma raw_suspend ge lo f st locals b rest j cs m fuel res q n base args g xs fr init :
+Lemma raw_suspend ge lo f st locals b rest j cs m fuel res q n base args g xs ys fr init :
   let e := view (lo_place lo f) st in
   lookup q e = Some (WPtr (mkPtr base (Fn n))) ->
   function_check_res ge (mkPtr base (Fn n)) = Some ok ->
   map_option (arg_x ge e) args = Some xs -> find_fn ge n = Some (Defined g) ->
-  indirect_call_conv g res args xs = Some (Converted xs None) -> call_frame g xs = Some fr ->
+  indirect_call_conv g res args xs = Some (Converted ys None) -> packet_frame g (ys,xs) = Some fr ->
   loaded (lo_place lo (fr_fn fr)) (fr_env fr) init ->
   let saved := mkLFrame f st locals None (Exec b rest j) in
   lstep ge lo (mkLConfig (mkLFrame f st locals None (Exec b (RawCall res (Tmp q) args :: rest) j)) cs m fuel)
@@ -78,7 +78,6 @@ Proof.
   eapply lstep_call with (s0:=st) (suspended:=frame_of lo saved)
     (c':=mkConfig fr ((frame_of lo saved,mkPending res None)::callers_of lo cs) m fuel);
     [apply loses_same|apply step_next|reflexivity|exact Load].
-  change (packet_frame g (xs,xs) = Some fr) in Frame.
   cbn -[view lookup map_option find_fn function_check_res indirect_call_conv packet_frame]. rewrite Q.
   cbn -[view map_option find_fn function_check_res indirect_call_conv packet_frame]. rewrite Args,Checked.
   cbn -[find_fn indirect_call_conv packet_frame]. rewrite Find,Conv. cbn -[packet_frame]. now rewrite Frame.

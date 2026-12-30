@@ -10,23 +10,23 @@ From Backend Require Import Asm Plan Layout Emit Regs Amd64Word Amd64Memory Amd6
   SelectReturn SelectMoves SelectDriver SelectInv SelectLocal SelectFragment SelectFile SelectDirect SelectLiveness
   SelectInvoke SelectPacket SelectFastStep SelectFastCall SelectInstall SelectHomes SelectReservation SelectWire
   SelectGenericStack SelectIndirectSetup SelectRelease SelectCallRoots.
-From Backend Require SelectSuspended SelectRuntime SelectRetained SelectResult SelectMixedWire SelectIndirectWords SelectTrace.
+From Backend Require SelectSuspended SelectRuntime SelectRetained SelectResult SelectMixedWire SelectIndirectWords SelectTrace SelectGenericWords.
 Import ListNotations.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma preload_packet md g rc s u e R args xs zs t addr w :
+Lemma preload_packet md g rc s u e R args xs ys zs t addr w :
   let entry := push_address (preload md g t) addr in
-  packed rc s u e R args xs zs -> map fst (fn_params g) = map arg_class args ->
+  packed rc s u e R args xs zs -> SelectGenericWords.delivered R (fn_params g) ys zs ->
   (forall n k, In (k,n) (fn_params g) -> In (P,n) (fn_params g) -> k = P) ->
   8 <= stack t -> SelectMixedWire.packet (Abi.fast_args args) zs (push_address t addr) (stack (push_address t addr)+8) ->
-  initial w = entry -> paired_at w R (fn_params g) [] (direct_args md g) (bindings g xs).
+  initial w = entry -> paired_at w R (fn_params g) [] (direct_args md g) (bindings g ys).
 Proof.
-  intros entry Given Params Unique Low Packet Init.
+  intros entry Given Sent Unique Low Packet Init.
   set (pub := World (push_address t addr) (objects w) (read_only w) (authority w)).
   pose proof (SelectIndirectWords.packet_words pub _ _ _ _ _ _ _ _ Given Packet) as Read.
   assert (Layout : inputs g = SelectMixedWire.locations (Abi.fast_args args)).
-  { unfold inputs,SelectMixedWire.locations,typed_locations. now rewrite (packed_classes _ _ _ _ _ _ _ _ _ Given Params). }
+  { exact (proj2 (SelectIndirectWords.matching_layout _ _ _ _ _ _ _ _ _ _ Given Sent)). }
   rewrite <- Layout in Read.
   assert (Transfer : forall loc, In loc (inputs g) ->
     incoming w (direct_location (direct_mode md g) loc) = incoming pub loc).
@@ -62,7 +62,7 @@ Proof.
       + rewrite (proj2 (Z.ltb_lt 1 (stack_words g)) ltac:(lia)).
         change (Some (wrap S64 (wrap S64 (read_at S64 (bytes t) (stack t+8)))) = Some (read_at S64 (bytes t) (stack t+8))).
         now rewrite wrap_wrap,wrap_small by apply read_at_range. }
-  unfold direct_args,bindings. eapply packed_bind; [exact Given|exact Params|apply incl_refl|exact Unique| |now intros n].
+  unfold direct_args,bindings. eapply SelectGenericWords.bind_received; [exact Sent|apply incl_refl|exact Unique| |now intros n].
   clear -Read Transfer. induction Read as [|x z ls more H Read IHRead]; [constructor|].
   constructor; [exact (eq_trans (Transfer x (or_introl eq_refl)) H)|].
   apply IHRead. intros loc Hit. apply Transfer. now right.
@@ -73,7 +73,7 @@ Qed.
     its return must release exactly those bytes. *)
 Theorem invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge
     {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result)
-    hs c s u pc f st b rest j cs m fuel pl rc d q n base off args xs zs g first bs init dst target
+    hs c s u pc f st b rest j cs m fuel pl rc d q n base off args xs ys zs g first bs init dst target
     (after : function_call -> lconfig -> nat -> machine -> Prop) :
   let sy := Abi.module_symbols md in let lo := layout_of md in let outer := call_machine c in let pm := lo_place lo f in
   let res := SelectResult.result_binding rc d in let call := RawCall res (Tmp q) args in
@@ -94,22 +94,25 @@ Theorem invoke {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (out
   (forall t, SelectRuntime.represents_memory w t m -> accessible S64 base t = true /\ line_at a (read_at S64 (bytes t) base) = Some dst) ->
   find_fn ge n = Some (Semantics.Defined g) ->
   (fn_ret g = SelectResult.result_type rc d \/ (fn_ret g = RClass L /\ SelectResult.result_type rc d = RClass W)) ->
-  map fst (fn_params g) = map arg_class args -> fn_blocks g = first::bs -> variadic_func g = false ->
+  indirect_call_conv g res args xs = Some (Converted ys None) ->
+  SelectGenericWords.delivered
+    (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
+    (fn_params g) ys zs -> fn_blocks g = first::bs -> variadic_func g = false ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> pop + 16 + depth r <= limit outer) ->
-  (forall entry, packet_at g xs (direct_args md g) entry -> loaded (lo_place lo g) (bindings g xs) (init entry)) ->
+  (forall entry, packet_at g ys (direct_args md g) entry -> loaded (lo_place lo g) (bindings g ys) (init entry)) ->
   label_pc (output_lines os) target = Some dst -> cuts os md dst = true ->
   resume_suffix md os resume -> channel_window md os lf cs rc (SelectResult.result_slots d) pop resume ->
   (forall m fuel, exists x, site os md x (mkLConfig lf cs m fuel) resume) -> placed_at (output_lines os) pc lines ->
   (forall i, (pc < i < resume)%nat -> cuts os md i = false) ->
   (forall t addr, let entry := push_address (preload md g t) addr in let next := entry_state g (init entry) first callers m fuel in
     lstep ge lo l next -> backed c entry -> SelectRetained.resident w md c next entry ->
-    incoming_frame w md os a c (mkFunctionCall target g xs m entry) callers fuel -> packet_at g xs (direct_args md g) entry ->
+    incoming_frame w md os a c (mkFunctionCall target g ys m entry) callers fuel -> packet_at g ys (direct_args md g) entry ->
     8 <= stack (preload md g t) -> limit outer - stack_slack <= stack entry -> stack entry + 8 + pop <= stack outer ->
     after c next dst (push_address t addr)) ->
   segment FileCall.owned result a hs ge lo (cuts os md) after c false l pc u.
 Proof.
   intros sy lo outer pm res call l lf callers ws pop lines resume Valid Honest Plain Reads Env Ready Path Back Roots State Neg
-    Member Suffix Plan Ctx Framed Depth Objects Result Given Room Q Checked Aux Off Word Small Link Target Find Ret Params Blocks
+    Member Suffix Plan Ctx Framed Depth Objects Result Given Room Q Checked Aux Off Word Small Link Target Find Ret Conv Sent Blocks
     Fixed Reserve Load Label Cut Resume Window Site Here Inside Exit.
   refine (fast_segment LocalExit w md os a ge hs c s u l pc pl rc off base _ _ args xs zs after
     Ready Back Roots State Plan Ctx Framed Aux Off Word Given Room Here Inside _).
@@ -139,18 +142,17 @@ Proof.
   set (next := entry_state g (init entry) first callers m fuel).
   assert (Pair : forall env, initial env = entry -> paired_at env
     (fun lw cap => forall K ro, SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
-    (fn_params g) [] (direct_args md g) (bindings g xs)).
-  { intros env Init. exact (preload_packet md g _ _ _ _ _ _ _ _ t _ env Given Params Unique ltac:(change (8 <= stack v); lia) (Wire _) Init). }
-  assert (Args : packet_at g xs (direct_args md g) entry) by (intros env Init; exact (packet_pair _ _ _ _ (Pair env Init))).
-  assert (Size : List.length xs = List.length (fn_params g)).
-  { apply (f_equal (@List.length class)) in Params. rewrite !length_map in Params.
-    now rewrite (proj1 (packed_size _ _ _ _ _ _ _ _ Given)),Params. }
+    (fn_params g) [] (direct_args md g) (bindings g ys)).
+  { intros env Init. exact (preload_packet md g _ _ _ _ _ _ _ _ _ t _ env Given Sent Unique ltac:(change (8 <= stack v); lia) (Wire _) Init). }
+  assert (Args : packet_at g ys (direct_args md g) entry) by (intros env Init; exact (packet_pair _ _ _ _ (Pair env Init))).
+  pose proof (proj1 (SelectGenericWords.locations _ _ _ _ Sent)) as Size.
   assert (Step : lstep ge lo l next).
   { eapply raw_suspend with (g:=g) (xs:=xs)
-      (fr:=Semantics.mkFrame g (bindings g xs) (map (fun xs => (fst xs,None)) (local_objects g)) None
-        (Enter (b_label first) None)); [exact Q|exact Checked| |exact Find|exact (packet_conversion _ _ _ _ _ _ _ _ _ _ Given Params Ret)|
-          exact (packet_frame_at _ _ _ _ Size Blocks Fixed)|exact (Load entry Args)].
-    exact (packed_values _ _ _ _ _ _ _ _ ge Given). }
+      (fr:=Semantics.mkFrame g (bindings g ys) (map (fun xs => (fst xs,None)) (local_objects g)) None
+        (Enter (b_label first) None)); [exact Q|exact Checked| |exact Find|exact Conv|
+          |exact (Load entry Args)].
+    - exact (packed_values _ _ _ _ _ _ _ _ ge Given).
+    - unfold packet_frame. now rewrite Blocks,Fixed,<- Size,Nat.ltb_irrefl,firstn_all. }
   destruct (current_call w md os a c s f cs Cont) as (parent & Eq & Borrow).
   set (post := fun dest l' t' => dest = Some (Named target) /\ l' = next /\ t' = push_address t (address_of a resume)).
   assert (Push : accessible S64 (stack t - 8) t = true).
@@ -214,14 +216,13 @@ Proof.
   refine (Exit t _ Step Back' NextRoots _ Args ltac:(fold pre; lia) ltac:(fold pre entry; lia) ltac:(fold pre entry; lia)).
   destruct NextRoots as (K & ro & arrays & Heap & _).
   pose proof (proj1 (proj2 (proj2 (proj2 (proj2 (proj2 Saved)))))) as Thread.
-  assert (Packet : packet_bytes (mkFunctionCall target g xs m entry) = pop).
-  { change (stack_bytes (stack_words g) = pop). unfold stack_words,typed_locations.
-    now rewrite (packed_classes _ _ _ _ _ _ _ _ _ Given Params). }
+  destruct (SelectIndirectWords.matching_layout _ _ _ _ _ _ _ _ _ _ Given Sent) as [Packet Layout].
+  change (packet_bytes (mkFunctionCall target g ys m entry) = pop) in Packet.
   assert (Slots : forall i, In (LocStack i) (inputs g) -> 0 <= i /\ 8*i + 8 <= pop).
-  { unfold inputs,typed_locations. rewrite (packed_classes _ _ _ _ _ _ _ _ _ Given Params). exact Indices. }
+  { change (inputs g = SelectMixedWire.locations ws) in Layout. rewrite Layout. exact Indices. }
   pose proof (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child))) as EntryLimit. fold outer in EntryLimit.
   refine (push_snapshot w md os a Valid Honest c f st b rest j cs m fuel pl rc s u ls entry (SelectImportLane.General d) resume
-    (Exec b (call::rest) j) target g xs Ready Back Neg State
+    (Exec b (call::rest) j) target g ys Ready Back Neg State
     (SelectRetained.metadata_at _ _ _ _ _ _ _ _ Heap) Change Same ltac:(fold outer; lia) ltac:(lia) Align' Ret Size _ _ _ Args
     Chain Count Saved Child Framed NZ Member Suffix Plan Ctx Objects Result Resume _ Site (saved_address a pre resume Bound) _ _).
   - right. intros i Hit. specialize (Slots i Hit). cbn [call_machine]. fold outer. lia.
