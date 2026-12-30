@@ -64,14 +64,14 @@ Proof.
     os a mode Built Code Policy x d l pc u -> _ Ok Site Cut Machine Inv.
   rewrite Code in Unique.
   apply (SelectInv.forget_regions mode).
-  refine (getter_run_by w md os a ge mode (proj1 Entry) Valid Built Unique Env Weak
-    _
-    (fun y Y => SelectFamilies.origin_address md os a Built y "c" Y (or_introl eq_refl)) _ c _ x l pc u Ok Site Cut Machine Inv).
+  refine (getter_run_by w md os a ge mode (proj1 Entry) Valid Built Unique Env
+    (fun y Y => SelectFamilies.origin_address md os a Built y "c" Y (or_introl eq_refl)) _ c x
+    (fun _ => conj Weak (conj _ _)) l pc u Ok Site Cut Machine Inv).
+  - intros n dst remote t Label Bound. unfold stays. rewrite Policy. rewrite <- Code in Label,Bound.
+    exact (here n dst remote t Visible Linked Label Bound).
   - intros n [Value|Outside].
     + intros _ b. exact (proj2 (proj2 Weak) n b Value).
     + exact (function_lookup files locate units relocate V L i D c Links Entry n Outside).
-  - intros n dst remote t Label Bound. unfold stays. rewrite Policy. rewrite <- Code in Label,Bound.
-    exact (here n dst remote t Visible Linked Label Bound).
   - intros n Copy Test. rewrite Policy. pose proof (proj2 (imported_copy _ _ _ Valid Built Test)) as Label.
     rewrite <- Code in Label |- *. intros p v state K ro arrays s line At Bound Leaves Range Align Limit Low Sep Access.
     exact (ImageGetterRow.offer files locate units relocate V L i D c state p v K ro arrays n (Resolve n Copy Test)

@@ -14,7 +14,7 @@ Definition registers f := snd (fst (typed_locations (Abi.fast_params (fn_params 
 Definition flat f := match local_objects f with [] => true | _ => false end.
 Definition pinned w md op := match op with
   | Let _ P Copy [Global n] => match find_direct n md,find_alias n md with
-    | None,None => DirectInventory.foreign_fn w n || is_free_name n || existsb (fun it => Validate.calls_global it n) md
+    | None,None => Validate.data_named md n || DirectInventory.foreign_fn w n || is_free_name n || existsb (fun it => Validate.calls_global it n) md
     | _,_ => true end
   | _ => true end.
 Definition test w md it := match it with
@@ -23,10 +23,10 @@ Definition test w md it := match it with
 Definition check w md := forallb (test w md) md.
 Lemma no_cold w md c : check w md = true -> DirectInventory.pending w md c.
 Proof.
-  intros Ok n g flag ((f & b & d & F & B & I) & _ & Direct & Alias & _ & Free & Calls) No.
+  intros Ok n g flag ((f & b & d & F & B & I) & _ & Direct & Alias & Data & Free & Calls) No.
   pose proof (proj1 (forallb_forall _ _) Ok _ F) as H. cbn [test] in H. apply andb_true_iff in H as [_ H].
   pose proof (proj1 (forallb_forall _ _) (proj1 (forallb_forall _ _) H _ B) _ I) as Pin.
-  cbn [pinned] in Pin. rewrite Direct,Alias,No,Free,Calls in Pin. discriminate.
+  cbn [pinned] in Pin. rewrite Direct,Alias,Data,No,Free,Calls in Pin. discriminate.
 Qed.
 Lemma no_locals w md f : check w md = true -> In (IFunc f) md -> local_objects f = [].
 Proof.

@@ -8,7 +8,7 @@ From Backend Require Import Asm Amd64Compiled Amd64AuditCompiler Amd64Machine Am
   SelectTerms SelectCrossEdge SelectCrossPair SelectLinkExample OverrideExample.
 From Backend Require Regs ImageLines ResolutionControl Resolution ImageBuild Placement SelectStubExample
   SelectCrossImage ImageViews DirectSafety DirectNarrow DirectManifest DirectGrants DirectFrame
-  SelectFamilies SelectDriver ImageLocalBindings SelectInvoke.
+  SelectFamilies SelectDriver ImageLocalBindings SelectInvoke DirectSelect DirectInventory SelectScope SelectDriverExample.
 Import ListNotations.
 Local Open Scope Z_scope.
 Local Open Scope string_scope.
@@ -71,6 +71,20 @@ Example binding : ImageLocalBindings.checked mixed_caller mixed_text SelectInvok
   ImageLocalBindings.checked mixed_caller (List.app mixed_text (flat_map weaken mixed_text)) SelectInvoke.no_local_objects = false.
 Proof. vm_compute. split; reflexivity. Qed.
 End Mixed.
+
+(** The caller takes the address of a local object without importing
+    it. A hidden [[getter]] could redirect that call, so the same
+    instruction must fail the check when we add a hidden directive. *)
+Section Data.
+Import SelectDriverExample.Getter.
+Example local_data :
+  SelectScope.all_on (DirectSelect.selected outputs) program (fun _ => true) = true /\
+  DirectNarrow.check SelectCrossImage.shared program = true /\
+  DirectInventory.op_ok SelectCrossImage.shared program (Let (TAtom "p") P Copy [Global (TAtom "node")]) = true /\
+  DirectSelect.selected ([[Dir (DHidden (LSym "pizlonated_node"))]] :: outputs) program request = false /\
+  DirectInventory.op_ok SelectCrossImage.shared program (Let (TAtom "p") P Copy [Global (TAtom "missing")]) = false.
+Proof. vm_compute. repeat split. Qed.
+End Data.
 
 (** Neither file needs a loan. The caller invokes the leaf through a
     function import, and the failure reporters stop execution. *)

@@ -22,7 +22,7 @@ Definition local_fn w n g := pin w n && match public_object g with
 Definition op_ok w md op := match op with
   | Let _ P Copy [Global n] => match find_direct n md,find_alias n md with
     | Some (Semantics.Defined g),_ => local_fn w n g
-    | None,None => foreign_fn w n || match imported_data w n with Some _ => true | _ => false end
+    | None,None => Validate.data_named md n || foreign_fn w n || match imported_data w n with Some _ => true | _ => false end
     | _,_ => true end
   | Call _ (Global n) _ => match find_direct n md,find_alias n md with
     | None,None => is_free_name n || foreign_fn w n | _,_ => true end
@@ -115,8 +115,8 @@ Lemma values c K ro : cache_state w K (call_memory c) ro (call_machine c) -> pen
   forall n, value_only_import md n -> (exists g flag, imported_data w n = Some (g,flag) /\ live (call_memory c) g) \/
     (imported w n = true /\ exists b, function_lower w n = Some b).
 Proof.
-  intros Cache Cold n Value. pose proof Value as (Copy0 & _ & Direct & Alias & _).
-  pose proof (copied _ Copy0) as C. cbn [op_ok] in C. rewrite Direct,Alias in C.
+  intros Cache Cold n Value. pose proof Value as (Copy0 & _ & Direct & Alias & Data & _).
+  pose proof (copied _ Copy0) as C. cbn [op_ok] in C. rewrite Direct,Alias,Data in C.
   destruct (foreign_fn w n) eqn:Fn; [right; now apply foreign_ok|].
   destruct (imported_data w n) as [[g flag]|] eqn:G; [|discriminate]. left. exists g,flag. split; [reflexivity|].
   specialize (Cold _ _ _ Value Fn G). unfold imported_data in G. destruct (existsb _ _) in G; [|discriminate].

@@ -24,6 +24,7 @@ From Backend Require Import ImageRedirect OpenLocated SelectTrack.
 From Backend Require SelectCrossProtect LinkedRows InitialCaps Marked FileCuts.
 From Backend Require Lift ReturnCut Dispatch ExitHistory PacketRoot DirectFrame DirectMachine.
 From Backend Require DirectCall DirectPolicy ImageLocalBindings SelectLifetime SelectReserved.
+From Backend Require SelectCold SelectGetterForm SelectGetterRun ImageGet.
 Section Image.
 Context {count : nat}.
 Local Abbreviation id := (Fin.t count).
@@ -211,10 +212,12 @@ Let lo := layout_of md.
 
 (** The ordinary rules handle most instructions. At a return we also
     record the final memory. At an external call we require the direct
-    path with no local continuation through a [[thunk]]. *)
+    path with no local continuation through a [[thunk]]. For local data
+    we check that the linker cannot redirect the [[getter]] call. *)
 Definition selected os prog x := Dispatch.handles prog x ||
   (SelectFamilies.fam_return x && ImageLibraryLines.ordinary (emitted x)) ||
-  (fam_outside prog x && match resumes os prog x with [] => true | _ => false end).
+  (fam_outside prog x && match resumes os prog x with [] => true | _ => false end) ||
+  (SelectCold.getter_family prog x && SelectGetterForm.fam_get prog x && ImageGet.visible (output_lines os)).
 Definition resolved x := exists j n sig r args dst q, request x = Some (n,sig,r,args) /\
   SelectRuntime.fast_object w n = Some (sig,dst) /\ overrides files units i (SelectOutsideForm.target n sig) j q.
 (** A file may keep local objects if it never suspends a caller in
@@ -319,7 +322,7 @@ Proof.
          exact (call_preserving (OutsideStep:=E) w md os a ge (fun _ _ _ => false) true false Built Unique Typed Valid s Family
            (ReturnCut.local L w ge) m Honest x c l pc u Calls (local_call _ LocalCall) Site Cut Prefix Inv Stay). }
     unfold selected in Test. rewrite !orb_true_iff,!andb_true_iff in Test.
-    destruct Test as [[Ok|[Ret Local]]|[Call NoneLeft]].
+    destruct Test as [[[Ok|[Ret Local]]|[Call NoneLeft]]|[[Data Get] Visible]].
     - exact (Embed normal _ _ _ (fun _ _ _ h => or_introl h) (Run x c l pc u Ok Site Cut Prefix State)).
     - pose proof (return_preserving (OutsideStep:=E) w md os a ge (fun _ _ _ => false) true false Built Unique Typed m
         (SelectRuntime.linked_origins _ _ Honest) Valid Plain Reads Base x c l pc u Ret Site Cut Prefix Inv Actual
@@ -337,7 +340,13 @@ Proof.
       unfold PacketRoot.stack_space,PacketRoot.overflow_backed,PacketRoot.stack_end,PacketRoot.adapter in Space,Overflow. rewrite Fixed in Space,Overflow.
       refine (straight_row files locate units relocate V L i dst D c Envs Space Overflow
         (All i) Linker Links Honest Ready os a m Built Eq Policy x l pc u Call _ Route Site Cut Prefix Empty State).
-      change (resumes os md x = []). now destruct (resumes os md x). }
+      change (resumes os md x = []). now destruct (resumes os md x).
+    - apply (Carry normal _ _ _ (fun _ _ _ h => or_introl h) Trace Actual).
+      refine (SelectGetterRun.getter_run_by w md os a ge m Honest Valid Built Unique Env
+        (fun y Y => SelectFamilies.origin_address md os a Built y "c" Y (or_introl eq_refl)) _ c x _ l pc u Get Site Cut Prefix Inv).
+      + intros n dst remote t Label Bound. unfold stays. rewrite Policy. rewrite <- Listing in Label,Bound,Visible.
+        exact (ImageGet.here files locate units relocate i n dst remote t Visible Linker Label Bound).
+      + congruence. }
   destruct (Seed c p (conj Ready Admit) (conj O Service) At) as (fr & st & fuel & _ & _ & _ & Cut & Init).
   exists (cuts os md),(rep os md state), (mkLConfig (Located.placed fr st) [] (call_memory c) fuel).
   split; [exact Restart|]. split; [exact (proj2 (proj2 (proj2 Init)))|].
