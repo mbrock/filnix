@@ -10,6 +10,7 @@ From Backend Require Import Asm Plan Layout Emit EmitInst Regs Amd64Word Amd64Me
   Located LocatedAllocation SelectRep SelectFile SelectRoutes SelectFragment SelectCompare
   SelectMoves SelectLet SelectPointerRead SelectPointerDemand SelectDriver SelectWindows Fuse Gimso.
 From Backend Require SelectStack.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -110,9 +111,9 @@ Qed.
 (** The processor saves the address from RAX before it saves the
     lower from RCX. If the address goes to a slot, that slot now
     holds an integer, so no pointer can read it as a lower. *)
-Lemma save_pair {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) hs ge lo cut rep c l pc u pm rc entry
+Lemma save_pair_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) (mode : routing a) ge lo cut rep c l pc u pm rc entry
     st mid out d off cap :
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   let lw := get_reg S64 RCX u in
   In (d,P) (pm_temps pm) -> pm_lower pm d = HSlot off ->
   output_home pm rc entry u d -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some off ->
@@ -129,12 +130,16 @@ Proof.
     (wrap_small _ _ (get_reg_range _ _ _))) as (v & (op & suf & args & Line & Permit & Step) & Rep & Map & Private & Keep & Same).
   unfold rflight_store,slot_store,with_slot in Tail. rewrite Line,Slot in Tail. cbn [app] in Tail.
   destruct (placed_cons _ _ _ _ Tail) as [First Rest]. destruct (placed_cons _ _ _ _ Rest) as [Second _].
-  eapply line_rule; [exact First|exact Permit|]. intro h. rewrite Step. exists l. split; [apply rt_refl|]. rewrite Open.
+  eapply routed_line; [exact First| |exact Permit|].
+  { apply ordinary_here. unfold rstore_key in Line. unfold output_home in Home. destruct (nm_find d (rc_reg rc)).
+    - now injection Line as <- <- <-.
+    - destruct Home as (e & Key & _). unfold slot_store,with_slot in Line. rewrite Key in Line. now injection Line as <- <- <-. }
+  intro h. rewrite Step. exists l. split; [apply rt_refl|]. rewrite Open.
   assert (Still : slot_ok rc entry v off) by (destruct Good; constructor; try assumption; unfold accessible; now rewrite Map).
   pose proof (body_frame _ _ _ _ _ Rep) as Frame.
   pose proof (save_slot a c lo l entry Bounds rc v off "rcx" RCX eq_refl Still (proj1 Frame)) as Save.
   rewrite Keep in Save. fold lw in Save. destruct Save as (op' & suf' & args' & Line' & Permit' & Step'). injection Line' as <- <- <-.
-  eapply line_rule; [exact Second|exact Permit'|]. intro h'. rewrite Step'. apply Exit; [|exact Map| | |].
+  eapply routed_line; [exact Second|apply ordinary_here; discriminate|exact Permit'|]. intro h'. rewrite Step'. apply Exit; [|exact Map| | |].
   - refine (spill pm rc entry mid v out off lw Rep Root _ (slot_range _ _ _ _ Still)
       (slot_align _ _ _ _ Still) (slot_clear _ _ _ _ Still)). rewrite Cell. exact I.
   - intros p Outside. rewrite (SelectStack.frame_top _ _ _ (body_frame _ _ _ _ _ Body)) in Outside.
@@ -152,3 +157,6 @@ Proof.
     rewrite (spill_other entry v off lw e Ne Al (slot_align _ _ _ _ Good)).
     apply Same; [intros Eq; apply Away; now left|exact Al].
 Qed.
+
+Definition save_pair {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {rt code} (a : addresses rt code) hs :=
+  @save_pair_by OutsideStep result rt code a (FileRun a hs).

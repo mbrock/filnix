@@ -9,6 +9,7 @@ From Backend Require Import Asm Plan Layout Emit EmitInst Regs Amd64Word Amd64Me
   Amd64AuditDecode Amd64File Amd64Checks Amd64AllocatedHome Amd64StaticUsesLines
   Located LocatedAllocation SelectRep SelectFile SelectRoutes SelectFragment SelectCompare
   SelectMoves SelectLet SelectPointerWrite SelectPointerDemand SelectDriver SelectWindows Fuse Gimso SelectRuntimePoll SelectAccessStep SelectLiveness.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -47,10 +48,10 @@ Qed.
 
 (** The helper returns the lower bound in RDX. The ordinary pointer
     moves expect it in RCX, so the caller copies it there first. *)
-Theorem helper_moves {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md {rt code} (a : addresses rt code) hs ge cut rep c entry f pl rc st
+Theorem helper_moves_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md {rt code} (a : addresses rt code) (mode : routing a) ge cut rep c entry f pl rc st
     locals cs b l locs rest j m fuel t d op args off pc x lw cap :
   let lo := layout_of md in let pm := lo_place lo f in
-  let run := segment FileCall.owned result a hs ge lo cut rep c in
+  let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   Abi.lower_function (Abi.module_symbols md) f = Some pl -> allocated_context (Abi.module_symbols md) f pl = Some rc ->
   output_home pm rc entry t d -> temp_is_w rc d = false -> slot (rc_cx rc) (KLower (KTmp d)) = Some off ->
   In (d,P) (pm_temps pm) -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
@@ -75,7 +76,7 @@ Proof.
   assert (Move : moves a c lo l t [ins "mov" "q" [reg "rdx";reg "rcx"]] u).
   { eapply decoded_move with (i:=IMov S64 (SReg RDX) RCX); [auto|reflexivity|intros; discriminate|reflexivity]. }
   destruct Move as (opcode & suf & operands & Line & Permit & Step). injection Line as <- <- <-.
-  eapply line_rule; [exact First|exact Permit|]. intro h. rewrite Step. exists l. split; [apply rt_refl|]. rewrite Open.
+  eapply routed_line; [exact First|apply ordinary_here; discriminate|exact Permit|]. intro h. rewrite Step. exists l. split; [apply rt_refl|]. rewrite Open.
   assert (Current : body pm rc entry (after_poll st t) u) by (apply scratch_body; auto).
   assert (Still : slot_ok rc entry u off) by (destruct Good; constructor; assumption).
   assert (X : get_reg S64 RAX u = x) by (unfold u; rewrite get_set_reg_other by discriminate; exact Addr).
@@ -93,8 +94,11 @@ Proof.
     - exact Address.
     - now rewrite <- Lower in Root.
     - fold lo pm. unfold read_temp. now rewrite Lower,Cell,Root,Word by assumption. }
-  refine (save_pair a hs ge lo cut rep c l _ u pm rc entry _ mid out d off cap
+  refine (save_pair_by a mode ge lo cut rep c l _ u pm rc entry _ mid out d off cap
     Member Lower Out Wide Slot Bounds Still Current Address _ Root Cell Tail More _); [now rewrite X|].
   intros v Rep Map Private Update Words. rewrite Y in Update. exists next. split; [exact (local_run _ _ _ _ _ Reach)|].
   apply Exit; [exact Reach| |exact Map|exact Private|exact Update|exact Words]. exists pl,rc. auto.
 Qed.
+
+Definition helper_moves {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} md {rt code} (a : addresses rt code) hs :=
+  @helper_moves_by OutsideStep result md rt code a (FileRun a hs).
