@@ -24,6 +24,8 @@ Variable L : LinkedIR.links.
 Variable start : id.
 Variable first : function_call.
 Variable scope : id -> bool.
+Variable sites : world -> id -> function_call -> Prop.
+Let admitted := ImageAdmission.entry_with files sites.
 Let cur := DirectMachine.cursor files locate units relocate V L.
 Let actual := DirectHistory.actual files V L.
 Let W := active_world V.
@@ -33,7 +35,7 @@ Definition finish rest i D c := forall v, actual i D c v ->
   | Some (j,q) => ImagePoint.resumes rest j q v
   | None => rest = [] /\ pc c = pc first end.
 Definition holds rest i caller D c p u := caller = i /\ scope i = true /\
-  (entry files locate relocate (W i D) i c /\ DirectInventory.anchor (W i D) first c /\
+  (admitted (W i D) i c /\ DirectInventory.anchor (W i D) first c /\
    PacketRoot.stack_space (W i D) c /\ (stack (call_machine c) <= stack (call_machine first))%Z /\
    ImageEnter.called files locate units relocate V L start first i D c) /\
   ready (W i D) (program (files i)) c /\
@@ -47,7 +49,7 @@ Hypothesis Place : placed files locate units relocate.
 Hypothesis Linked : image_linked files locate units relocate.
 Hypothesis RootSpace : PacketRoot.stack_space (at_file V start) first.
 Hypothesis Links : forall i D c, ImageEnter.called files locate units relocate V L start first i D c ->
-  entry files locate relocate (W i D) i c -> ready (W i D) (program (files i)) c ->
+  admitted (W i D) i c -> ready (W i D) (program (files i)) c ->
   PacketRoot.stack_space (W i D) c -> DirectPolicy.links files units V L i D c.
 Hypothesis Table : forall i n b, table (files i) n = Some b ->
   exists sig x, fast_object (shared_world V) n = Some (sig,x) /\ symbol_name b = impl_symbol sig (name_text n).
@@ -55,11 +57,11 @@ Hypothesis InventoryOK : forall j, DirectEntry.check V first j (program (files j
 Hypothesis Dynamic : forall j D c, ImageEnter.called files locate units relocate V L start first j D c ->
   (stack (call_machine c) < stack (call_machine first))%Z ->
   DirectInventory.pending (W j D) (program (files j)) c /\ local_requirements (W j D) (program (files j)) c /\
-  honest (W j D) (rt (files j)) /\ image_sites files locate relocate (W j D) j c.
-Hypothesis Entry : entry files locate relocate (at_file V start) start first.
+  honest (W j D) (rt (files j)) /\ sites (W j D) j c.
+Hypothesis Entry : admitted (at_file V start) start first.
 Hypothesis Fixed : ready (at_file V start) (program (files start)) first.
 Hypothesis Outside : locate (pc first) = None.
-Hypothesis Select : forall i D c p, scope i = true -> entry files locate relocate (W i D) i c ->
+Hypothesis Select : forall i D c p, scope i = true -> admitted (W i D) i c ->
   ImageEnter.called files locate units relocate V L start first i D c -> ready (W i D) (program (files i)) c ->
   PacketRoot.stack_space (W i D) c -> label_pc (code (files i)) (call_label c) = Some p -> cur i D c p (call_machine c).
 
@@ -123,7 +125,7 @@ Proof.
       (InventoryOK j) (Good j There) Anchor Ask Found (Table i _ _ (proj1 Ask)) (proj1 (proj2 Push))
       Cold ltac:(destruct Locals; constructor; assumption)) as [Cross Anchor2].
     destruct (DirectPolicy.admit files locate units relocate V L i old Linked (Good i Scope) Place
-      origin site b xs m p u F thread D' name j q Start Over Ask Route Cross Runtime Sites) as (_ & Unique & _ & Child & FixedChild & _ & Pc).
+      sites origin site b xs m p u F thread D' name j q Start Over Ask Route Cross Runtime Sites) as (_ & Unique & _ & Child & FixedChild & _ & Pc).
     split; [reflexivity|]. split; [exact There|]. split; [exact (conj Child (conj Anchor2 (conj ChildSpace (conj (Z.lt_le_incl _ _ Smaller) Reached))))|]. split; [exact FixedChild|]. split.
     + intros y Actual. destruct (packet_result _ _ _ _ FixedChild Actual) as (o & before & Result).
       pose proof (proj1 Route) as Link.

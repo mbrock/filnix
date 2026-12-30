@@ -48,7 +48,7 @@ Hypothesis StackSpace : SelectCrossProtect.stack_space w c.
 Hypothesis Overflow : SelectCrossProtect.overflow_backed w c.
 Let effect := LinkedIR.E_link L.
 Theorem straight_row : built A -> image_linked files locate units relocate ->
-  DirectPolicy.links files units V L i D c -> entry files locate relocate w i c ->
+  DirectPolicy.links files units V L i D c -> SelectRuntime.honest w (rt A) ->
   SelectRuntime.ready w (program A) c ->
   forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
     force_pieces (Regs.module_code_allocated md) = Some os ->
@@ -62,11 +62,10 @@ Theorem straight_row : built A -> image_linked files locate units relocate ->
     state c l pc u -> run_by mode (OutsideStep:=effect) FileCall.owned (ReturnCut.result L w ge) ge lo
       (cuts os md) (rep os md state) c false l pc u.
 Proof.
-  intros Good Linker Links Entry Fixed os a mode Built Listing Policy x l pc u Passed NoResume
+  intros Good Linker Links Honest Fixed os a mode Built Listing Policy x l pc u Passed NoResume
     (n & number & result & actuals & dst & point & Request & Object & Route)
     (X & Fn & List & Match) Cut Machine Empty tracked [[Before Inv] [_ Actual]].
   destruct Good as (Valid & [Ordinary ReadsOk] & _ & Environment).
-  pose proof (proj1 Entry) as Honest.
   assert (Typed : forall d l, SelectRuntime.ready w md d -> reached md ge d l -> located_operands lo l).
   { intros d here Ok (fuel & init & first & Neg & Start & Reach). destruct Environment as [Env _].
     exact (SelectTyped.open_operands md ge _ _ _ _ _ _ Valid Ordinary ReadsOk (proj1 Env)
@@ -226,17 +225,17 @@ Theorem start s os p : (forall j, built (files j)) -> image_linked files locate 
   DirectPolicy.links files units V L i D c ->
   services_at files locate V i -> LinkedRows.environments L ->
   force_pieces (Regs.module_code_allocated md) = Some os -> checks s os -> s (call_function c) = true ->
-  entry files locate relocate w i c -> SelectRuntime.ready w md c -> label_pc (code A) (call_label c) = Some p ->
+  SelectRuntime.honest w (rt A) -> returns_outside (addr A) c -> ImagePolicy.selected_sites files locate relocate w i c ->
+  SelectRuntime.ready w md c -> label_pc (code A) (call_label c) = Some p ->
   DirectMachine.cursor files locate units relocate V L i D c p (call_machine c).
 Proof.
-  intros All Linker Links Services Envs Built (Flat & Family & Cases & Resolve) Admit Entry Ready At.
+  intros All Linker Links Services Envs Built (Flat & Family & Cases & Resolve) Admit Honest Outside Sites Ready At.
   pose proof (All i) as Good. fold A in Good. destruct Good as (Valid & [Plain Reads] & (out & Build & Listing & Unique) & Env).
   fold md in Build. rewrite Built in Build. injection Build as <-.
-  pose proof Entry as (Honest & _ & Outside & Sites).
   pose proof (proj1 (DirectPolicy.extends files locate units relocate V L i D) c p At) as Pre.
   split; [exact Pre|].
   set (mode := DirectPolicy.mode files locate units relocate V L i D Linker Services).
-  refine (listing_start E result A mode c p os w Listing Outside (ImagePolicy.sites files locate relocate w i c Sites) _).
+  refine (listing_start E result A mode c p os w Listing Outside Sites _).
   intros a m Eq Policy O Service. rewrite Listing in At,Unique.
   assert (Typed : forall d l, SelectRuntime.ready w md d -> reached md ge d l -> located_operands lo l).
   { intros d l Ok (fuel & init & first & Neg & Start & Reach). destruct Env as [Base _].
@@ -267,7 +266,7 @@ Proof.
       pose proof (SelectRuntime.initial_call _ _ _ Ready) as [[_ (spec & u0 & _ & _ & _ & _ & _ & Fixed)] _].
       unfold PacketRoot.stack_space,PacketRoot.overflow_backed,PacketRoot.stack_end,PacketRoot.adapter in Space,Overflow. rewrite Fixed in Space,Overflow.
       refine (straight_row files locate units relocate V L i dst D c Envs Space Overflow
-        (All i) Linker Links Entry Ready os a m Built Eq Policy x l pc u Call _ Route Site Cut Prefix Empty State).
+        (All i) Linker Links Honest Ready os a m Built Eq Policy x l pc u Call _ Route Site Cut Prefix Empty State).
       change (resumes os md x = []). now destruct (resumes os md x). }
   destruct (Seed c p (conj Ready Admit) (conj O Service) At) as (fr & st & fuel & _ & _ & _ & Cut & Init).
   exists (cuts os md),(rep os md state), (mkLConfig (Located.placed fr st) [] (call_memory c) fuel).

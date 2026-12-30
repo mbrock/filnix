@@ -49,23 +49,28 @@ Definition stays x u := SelectRun.leaves policy_of x u = false.
     same proof of the whole list for every starting state. *)
 Definition stays_on lines := forall x, In x lines -> forall u, stays x u.
 
-(** The caller needs permission to invoke a runtime helper only when
-    the call stays in its file. A [[getter]] in another file runs its
-    own instructions, even when the caller lists it as an import. *)
-Definition service_prefix c := match mode with
+(** Selection asks the runtime for a loan at a direct helper call or a
+    data [[getter]]. Reporters have their own terminal rules. Each rule
+    proves that it needs a loan before it asks for one. *)
+Definition needs (w : SelectRuntime.world) p := exists name, nth_error code p = Some (ins0 "call" [plt name]) /\
+  ~ SelectRuntime.reporter name /\ (SelectExternal.runtime_name name = true \/ SelectRuntime.data_getter w name = true).
+
+(** A getter in another file runs its own instructions. The caller needs
+    permission only when the call stays in its file. *)
+Definition service_prefix w c := match mode with
   | FileRun _ hs => amd64_reaches a c
-  | ImageRun _ r _ _ _ _ => fun p u => SelectRun.prefix r c p u /\
+  | ImageRun _ r _ _ _ _ => fun p u => needs w p /\ SelectRun.prefix r c p u /\
       forall l, nth_error code p = Some l -> SelectRun.leaves r l u = false end.
 
-Lemma service_here c p u l : reaches c p u -> nth_error code p = Some l ->
-  stays l u -> service_prefix c p u.
+Lemma service_here w c p u l : reaches c p u -> nth_error code p = Some l ->
+  stays l u -> needs w p -> service_prefix w c p u.
 Proof.
   unfold service_prefix,reaches,stays,policy_of. destruct mode; [auto|].
-  intros Run At Here. split; [exact Run|].
+  intros Run At Here Need. split; [exact Need|]. split; [exact Run|].
   intros x Eq. rewrite At in Eq. injection Eq as Same. now subst x.
 Qed.
 
-Definition services w md c := SelectRuntime.sites_for_by (service_prefix c)
+Definition services w md c := SelectRuntime.sites_for_by (service_prefix w c)
   (match mode with FileRun _ _ => fun x => line_at a x = None
    | ImageRun _ _ outside _ _ _ => outside end) w md c a.
 

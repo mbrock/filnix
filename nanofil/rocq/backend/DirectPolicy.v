@@ -60,15 +60,15 @@ Definition links (B:footprint) (origin:function_call) := let W := active_world V
     direct_ask W A origin site b xs m p u F thread D' name -> overrides files units i name j q ->
     (direct_route L A T site b q /\ find_fn (env T) (site_name site) = Some (Semantics.Defined (callee b))).
 Hypothesis Place : placed files locate units relocate.
-Lemma admit c site b xs m p u F thread D' name j q :
+Lemma admit (sites : world -> id -> function_call -> Prop) c site b xs m p u F thread D' name j q :
   let inner := invoke b xs m u (k p) in
-  entry files locate relocate w i c -> overrides files units i name j q ->
+  ImageAdmission.entry_with files sites w i c -> overrides files units i name j q ->
   direct_ask w A c site b xs m p u F thread D' name ->
   direct_route L A (files j) site b q -> cross_file_entry (active_world V j D) (program (files j)) c inner ->
-  honest (active_world V j D') (rt (files j)) -> image_sites files locate relocate (active_world V j D') j inner ->
+  honest (active_world V j D') (rt (files j)) -> sites (active_world V j D') j inner ->
   foreign files locate relocate i (ins0 "call" [sym name]) u = Some (j,q) /\
   unique_line files locate i (S p) /\ direct_route L A (files j) site b q /\
-  entry files locate relocate (active_world V j D') j inner /\
+  ImageAdmission.entry_with files sites (active_world V j D') j inner /\
   ready (active_world V j D') (program (files j)) inner /\
   stack (call_machine inner) < stack (call_machine c) /\ SelectReturn.caller_pc (call_machine inner) = k p.
 Proof.
@@ -82,7 +82,7 @@ Proof.
         (StructureCheck.structure files i) Good Share At eq_refl) as (y & Y & Miss).
       destruct (proj1 Linked i name) as [(a & z & _ & [Found _] & Rel & _)|[[No _]|(x & h & key & _ & No & _)]];
         [congruence|exact (No j q Over)|exact (No j q Over)]. }
-  pose proof (ImageAdmission.child files locate relocate V i D c j p F thread D' inner (proj1 Over) Unique
+  pose proof (ImageAdmission.child files locate V i D c sites j p F thread D' inner (proj1 Over) Unique
     (proj1 Entry) Cont Wire Context Enter Source Reg Cross Runtime Sites) as Child.
   destruct Source as (Valid & Ready & Base & Loan & Less & Links & Rows & Map & Args).
   split; [exact Away|]. split; [exact Unique|]. split; [exact Route|]. split; [exact Child|].

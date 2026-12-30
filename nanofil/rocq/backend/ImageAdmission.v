@@ -11,6 +11,14 @@ From Backend Require Import SelectCrossProtect SelectCrossRestore ImageViews.
 From Backend Require LinkedIR LinkedRows SelectCrossMap ViewTransport.
 Local Open Scope Z_scope.
 
+(** Callers can supply permissions for every reachable helper or just
+    the helpers that selection uses. Neither choice changes the argument
+    packet or the return address that the callee receives. *)
+Definition entry_with {count} (files : Fin.t count -> file)
+    (sites : world -> Fin.t count -> function_call -> Prop) w i c := let A := files i in
+  honest w (rt A) /\ (ready w (program A) c \/ PacketRoot.Generic.ready w (program A) c) /\
+  returns_outside (addr A) c /\ sites w i c.
+
 Section Calls.
 Context {count : nat}.
 Local Abbreviation id := (Fin.t count).
@@ -26,13 +34,13 @@ Variable c : function_call.
 Let A := files i.
 Let w := ImageViews.active_world V i D.
 
-Lemma child j p F thread D' inner :
+Lemma child (sites : world -> id -> function_call -> Prop) j p F thread D' inner :
   i <> j -> unique_line files locate i (S p) -> honest w (rt A) ->
   continuation F = address_of (addr A) (S p) -> wire F = args_of (call_function inner) ->
   valid_context w F inner -> entered F w inner -> SelectCrossMap.provenance w (program A) c F inner ->
   registered_at w thread inner F D' -> cross_file_entry (active_world V j D) (program (files j)) c inner ->
-  honest (active_world V j D') (rt (files j)) -> image_sites files locate relocate (active_world V j D') j inner ->
-  entry files locate relocate (active_world V j D') j inner.
+  honest (active_world V j D') (rt (files j)) -> sites (active_world V j D') j inner ->
+  entry_with files sites (active_world V j D') j inner.
 Proof.
   intros Ne [_ Apart] Honest Cont Wire Context Enter (Valid & Ready & Base & Loan & Less & Links & Rows & Mapped & Args)
     Reg Entry Runtime Sites. split; [exact Runtime|]. split.
@@ -52,7 +60,7 @@ Proof.
   split; [exact Target|]. split.
   - unfold inner, invoke. cbn [call_machine push_address]. unfold push_address.
     rewrite get_set_reg_other by discriminate. exact Zero.
-  - exact (child j p F thread D' inner (proj1 Over) Unique (proj1 Start) Cont Wire Context Enter Source Reg Entry Runtime Sites).
+  - exact (child (image_sites files locate relocate) j p F thread D' inner (proj1 Over) Unique (proj1 Start) Cont Wire Context Enter Source Reg Entry Runtime Sites).
 Qed.
 
 Theorem thunk : thunk_admission files locate unit_of relocate V L i D c.
@@ -64,7 +72,7 @@ Proof.
   rewrite Hit in Found. inversion Found; subst k r.
   destruct Ask as [(_ & _ & _ & Cont & _ & Wire & Context & Enter & Source) Reg].
   split; [exact Target|]. split; [exact Label|].
-  exact (child j p F thread D' inner Ne Unique (proj1 Start) Cont Wire Context Enter Source Reg Entry Runtime Sites).
+  exact (child (image_sites files locate relocate) j p F thread D' inner Ne Unique (proj1 Start) Cont Wire Context Enter Source Reg Entry Runtime Sites).
 Qed.
 
 (** The callee has already freed its locals. We restore the caller's

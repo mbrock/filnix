@@ -7,7 +7,7 @@ From Nanofil Require Validate IRNotation.
 From Backend Require Import Asm Amd64Compiled Amd64AuditCompiler Amd64Machine Amd64Memory Amd64Word
   SelectTerms SelectCrossEdge SelectCrossPair SelectLinkExample OverrideExample.
 From Backend Require Regs ImageLines ResolutionControl Resolution ImageBuild Placement SelectStubExample
-  SelectCrossImage ImageViews DirectSafety DirectNarrow DirectManifest.
+  SelectCrossImage ImageViews DirectSafety DirectNarrow DirectManifest DirectGrants.
 Import ListNotations.
 Local Open Scope Z_scope.
 Local Open Scope string_scope.
@@ -32,6 +32,16 @@ Example positive H :
   DirectSafety.checked (DirectManifest.image (raw H) views providers) units views = true /\
   DirectSafety.inventory (raw H) views providers call = true /\ DirectNarrow.checked (raw H) views providers = true.
 Proof. vm_compute. repeat split. Qed.
+
+(** Neither file needs a loan. The caller invokes the leaf through a
+    function import, and the failure reporters stop execution. *)
+Example empty H i : DirectGrants.names (raw H i) (ImageViews.at_file views i) = [].
+Proof. destruct (either_file i) as [->| ->]; vm_compute; reflexivity. Qed.
+Example no_grants H : DirectGrants.grants (DirectManifest.image (raw H) views providers) views call.
+Proof.
+  intros i c n v m w s Member. change (In n (DirectGrants.names (raw H i) (ImageViews.at_file views i))) in Member.
+  rewrite empty in Member. contradiction.
+Qed.
 
 (** The assembly still names the right leaf when the import table points
     back to the caller. Only the provider check sees the mismatch. *)

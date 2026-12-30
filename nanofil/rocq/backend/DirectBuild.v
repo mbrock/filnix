@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Amd64Flow Amd64File Gimso SelectTerms SelectRuntime SelectImport
   SelectCrossEdge FunctionImage ImageViews SelectCrossEntry.
 From Backend Require Resolution ImageBuild Ownership LinkedRows PacketRoot SelectReturn Placement ImageEnvironment ImageLines.
-From Backend Require DirectManifest DirectSafety DirectNarrow.
+From Backend Require DirectManifest DirectSafety DirectNarrow DirectGrants ImagePolicy.
 From Backend Require Import SelectRep.
 Section Builder.
 Variable T : ImageEnvironment.table.
@@ -49,7 +49,10 @@ Hypothesis Outside : locate (SelectReturn.caller_pc (call_machine first)) = None
     entries it must also keep stack arguments mapped. Each nested call
     needs space for local objects, live imported data and the runtime
     and site contracts in the callee's view. *)
-Theorem safe : DirectSafety.resources raw units V providers locate relocate start first ->
+Lemma safe_by (sites : world -> Fin.t count -> function_call -> Prop)
+  (use : forall w i c, sites w i c -> ImagePolicy.selected_sites files locate relocate w i c)
+  (root : sites (at_file V start) start first) :
+  DirectSafety.resources_for raw units V providers locate relocate start first sites ->
   safe_execution files locate units relocate V L start first.
 Proof.
   intro Resources.
@@ -59,8 +62,14 @@ Proof.
   { change (Amd64File.line_at (addr (files start)) (SelectReturn.caller_pc (call_machine first)) = None).
     destruct (Amd64File.line_at _ _) as [p|] eqn:At; [|reflexivity].
     destruct (proj2 Placed _ start p At) as [Hit|(j & q & Hit & _)]; unfold locate in Outside; rewrite Outside in Hit; discriminate. }
-  exact (DirectSafety.safe raw units V providers locate relocate start first Good (fun _ => eq_refl) Placed Linked
-    Services Providers Inventory Resources (conj Honest (conj (or_introl Fixed) (conj Returns RootSites))) Fixed Outside Selected).
+  exact (DirectSafety.safe raw units V providers locate relocate start first sites use Good (fun _ => eq_refl) Placed Linked
+    Services Providers Inventory Resources (conj Honest (conj (or_introl Fixed) (conj Returns root))) Fixed Outside Selected).
+Qed.
+
+Theorem safe : DirectSafety.resources raw units V providers locate relocate start first ->
+  safe_execution files locate units relocate V L start first.
+Proof.
+  exact (safe_by (image_sites files locate relocate) (ImagePolicy.sites files locate relocate) RootSites).
 Qed.
 
 (** When arguments fit in registers, no stack argument needs a mapping.
@@ -76,6 +85,29 @@ Proof.
   intros Small Space Runtime Sites. apply safe.
   exact (DirectNarrow.resources raw units V providers locate relocate start first
     (ImageBuild.sound T base source listing points count Accepted choose H (DirectManifest.imports_at raw V providers) Library)
-    Fixed Small Space Runtime Sites).
+    Fixed (image_sites files locate relocate) Small Space Runtime Sites).
+Qed.
+
+(** The runtime can instead grant loans by helper name. The proof reads
+    the names from the assembly and derives the permissions at the root
+    and at every nested entry from the same grant. *)
+Corollary finite : DirectNarrow.checked raw V providers = true ->
+  PacketRoot.stack_space (at_file V start) first ->
+  (forall i D c, below i D c -> honest (active_world V i D) (rt (files i))) ->
+  DirectGrants.grants files V first -> safe_execution files locate units relocate V L start first.
+Proof.
+  intros Small Space Runtime Law.
+  pose proof (ImageBuild.sound T base source listing points count Accepted choose H
+    (DirectManifest.imports_at raw V providers) Library) as Good.
+  refine (safe_by (ImagePolicy.selected_sites files locate relocate) (fun _ _ _ x => x) _ _).
+  - apply (DirectGrants.sites files V first locate relocate start (registered_frame (at_file V start)) first Law (or_introl eq_refl)).
+    exact (DirectGrants.registers _ _ _ (proj1 (forallb_forall _ _) Small start (Ownership.full _ start))
+      (proj1 (proj1 (initial_call _ _ _ Fixed)))).
+  - refine (DirectNarrow.resources raw units V providers locate relocate start first Good Fixed _ Small Space Runtime _).
+    intros i D c [(log & rest & p & _ & _ & Why) _].
+    apply (DirectGrants.sites files V first locate relocate i D c Law
+      (proj1 (DirectGrants.frames files locate units V L start first _ _ _ _ _ _ Why))).
+    apply (DirectGrants.registers (at_file V i) (program (files i)) c (proj1 (forallb_forall _ _) Small i (Ownership.full _ i))).
+    exact (proj1 (DirectNarrow.explained raw units V providers locate relocate start first Good Fixed _ _ _ _ _ _ Why)).
 Qed.
 End Builder.

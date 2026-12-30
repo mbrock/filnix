@@ -83,10 +83,10 @@ Proof.
   - destruct IHWhy as [_ Tail]. inversion Tail; subst; auto.
 Qed.
 Definition below i D c := called i D c /\ stack (call_machine c) < stack (call_machine first).
-Theorem resources : checked = true -> PacketRoot.stack_space (at_file V start) first ->
+Theorem resources (sites : world -> id -> function_call -> Prop) : checked = true -> PacketRoot.stack_space (at_file V start) first ->
   (forall i D c, below i D c -> honest (W i D) (rt (files i))) ->
-  (forall i D c, below i D c -> image_sites files locate relocate (W i D) i c) ->
-  DirectSafety.resources raw units V providers locate relocate start first.
+  (forall i D c, below i D c -> sites (W i D) i c) ->
+  DirectSafety.resources_for raw units V providers locate relocate start first sites.
 Proof.
   intros Check Space Runtime Sites. split; [exact Space|].
   assert (Ok : forall i D, check (W i D) (program (files i)) = true).

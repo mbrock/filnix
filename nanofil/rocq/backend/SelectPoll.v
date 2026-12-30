@@ -176,12 +176,13 @@ Proof. apply SelectRetained.lent_stack. Qed.
 Lemma call_loan_by w md c {rt code} (a : addresses rt code) (mode : routing a) pc name v m :
   honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ services mode w md c ->
   reaches mode c pc v -> nth_error code pc = Some (ins0 "call" [plt name]) ->
-  SelectExternal.runtime_name name = true -> represents_memory w v m -> SelectRuntime.site (call_machine c) name v ->
+  SelectExternal.runtime_name name = true -> ~ reporter name -> represents_memory w v m -> SelectRuntime.site (call_machine c) name v ->
   coherent v (lock_state w (bytes v) (tls (call_machine c))) -> valid_call w name v /\ borrows w c name v.
 Proof.
-  intros H Comp [Out Sites] Reach Here Runtime Hist Site Lock.
+  intros H Comp [Out Sites] Reach Here Runtime Ordinary Hist Site Lock.
   pose proof (SelectExternal.compiled_external md code name Comp Runtime) as External.
-  pose proof (service_here mode c pc v _ Reach Here (runtime_here mode pc name v Here External Runtime)) as Service.
+  pose proof (service_here mode w c pc v _ Reach Here (runtime_here mode pc name v Here External Runtime)
+    (ex_intro _ name (conj Here (conj Ordinary (or_introl Runtime))))) as Service.
   eapply Sites; try eassumption; [left; split; [exact External|reflexivity]|now left].
 Qed.
 
@@ -283,6 +284,7 @@ Proof.
   assert (Site : SelectRuntime.site s poll_helper v).
   { split; [exact Range|]. split; [exact Align|]. split; [now left|]. right. right. right. right. left. reflexivity. }
   destruct (call_loan_by _ _ _ a mode _ _ _ _ H Comp Out Reach Here eq_refl
+    ltac:(unfold reporter; simpl; intuition discriminate)
     (history_at _ _ _ _ _ _ _ _ State) Site (locks_at _ _ _ _ _ _ _ _ State)) as [Valid Loan].
   split; [exact Valid|]. split; [exact Loan|]. intros t Call u.
   assert (Prefix : helper_prefix c v).

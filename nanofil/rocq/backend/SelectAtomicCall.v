@@ -34,6 +34,7 @@ Proof.
   assert (Site : SelectRuntime.site outer atomic_name v).
   { split; [exact Range|]. split; [exact Align|]. split; [right; right; right; now left|right; left; exact atomic_partial]. }
   destruct (call_loan_by w md c a mode pc atomic_name v m H Comp Out Reach Here eq_refl
+    ltac:(unfold reporter;simpl;intuition discriminate)
     (history_at _ _ _ _ _ _ _ _ State) Site (locks_at _ _ _ _ _ _ _ _ State)) as [Valid Loan].
   destruct (read_pair _ _ _ _ _ _ _ _ _ _ _ _ _ H Ready Heap Root Pass Map Change (proj2 Range) Addr Base Valid Loan)
     as (t & more & arr & Call & Keep & Mapped & Bytes & AX & Grow & Old & Next & New).

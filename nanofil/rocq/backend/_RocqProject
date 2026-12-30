@@ -1942,5 +1942,7 @@ DirectEntry.v
 DirectPrefix.v
 DirectSafety.v
 DirectNarrow.v
+DirectGrants.v
 DirectBuild.v
 DirectControl.v
+DirectPoll.v
