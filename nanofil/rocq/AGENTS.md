@@ -1,3 +1,9 @@
+# GIMSO research principle
+
+Programs supply counterexamples and regression tests. Theorems quantify over programs. Before extending a compiler or linking proof, ask what would survive if we deleted GNU Hello tomorrow. The general argument should survive intact.
+
+When a program exposes a gap, prove the missing rule once or prove a checker sound and let it inspect each program. Keep concrete proofs for non-vacuity witnesses and demonstrations of applicability. A new program should require no handwritten proof to receive the compiler's safety guarantee.
+
 # Rocq prose
 
 - Write comments in the style of the GNU Emacs manual for a strong systems programmer who does not know Iris. Explain the concrete C or Fil-C problem before naming its Rocq definition.
