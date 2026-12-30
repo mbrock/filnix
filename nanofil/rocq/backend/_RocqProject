@@ -1994,3 +1994,7 @@ FastPair.v
 FastEntry.v
 FastFrame.v
 FastReplay.v
+OriginLimits.v
+OriginScan.v
+OriginCore.v
+OriginAdmission.v
