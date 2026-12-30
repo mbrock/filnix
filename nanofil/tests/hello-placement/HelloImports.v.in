@@ -1,0 +1,42 @@
+(** A call to a library must not accidentally pick up a private function
+    from another file. We check every direct call in Hello that lacks a
+    definition in the caller's file. *)
+From Stdlib Require Import List String Bool.
+From Nanofil Require Import Term Syntax Semantics ExternalMachine.
+From Backend Require Import SelectRuntime SelectCrossEdge SelectCrossLinks.
+Require Import Owners OwnerProof HelloTargets HelloLinks.
+Local Open Scope string_scope.
+
+Definition visible n j := forallb (fun x => match x with
+  | IFunc f => negb (name_eqb n (fn_name f)) || term_eqb (fn_linkage f) (TAtom "export")
+  | _ => true end) (source j).
+Definition imports_ok i := forallb (fun x => match x with
+  | IFunc f => forallb (fun b => forallb (fun ins => match ins with
+    | Call _ (Global n) _ => match find_direct n (source i) with
+      | None => forallb (visible n) (enumerate 38) | _ => true end
+    | _ => true end) (b_insts b)) (fn_blocks f)
+  | _ => true end) (source i).
+Lemma checked : forallb imports_ok (enumerate 38) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Local Opaque source.
+Lemma exported i n j g : outside_name (source i) n -> In (IFunc g) (source j) ->
+  fn_name g = n -> fn_linkage g = TAtom "export".
+Proof.
+  intros [(f & b & d & args & F & B & I) [Missing _]] M <-.
+  pose proof (proj1 (forallb_forall _ _) checked i (full _ i)) as C. unfold imports_ok in C.
+  apply (proj1 (forallb_forall _ _) C) in F. cbn beta iota in F.
+  apply (proj1 (forallb_forall _ _) F) in B. apply (proj1 (forallb_forall _ _) B) in I.
+  cbn beta iota in I. rewrite Missing in I.
+  pose proof (proj1 (forallb_forall _ _) I j (full _ j)) as V. unfold visible in V.
+  apply (proj1 (forallb_forall _ _) V) in M. cbn beta iota in M.
+  unfold name_eqb in M. rewrite term_eqb_refl in M. now apply term_eqb_eq.
+Qed.
+
+Theorem resolves L H choose Ad bindings ge i n j g :
+  outside_name (source i) n -> In (IFunc g) (source j) -> fn_name g = n ->
+  K L H choose Ad bindings ge n = Some (env (HelloFiles.files L H choose Ad bindings j),g).
+Proof.
+  intros Out M E. pose proof (exported _ _ _ _ Out M E) as Public.
+  subst n. exact (hit L H choose Ad bindings ge j g M Public).
+Qed.

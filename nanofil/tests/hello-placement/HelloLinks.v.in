@@ -1,0 +1,83 @@
+(** Two files in Hello define a private function with the same name.
+    We resolve calls between files by looking only at exported functions.
+    We check that each export names just one function in the image. *)
+From Stdlib Require Import List String ZArith Bool.
+From Nanofil Require Import Term Syntax Semantics ExternalMachine.
+From Backend Require Import ImageEnvironment SelectCrossEdge SelectCrossLinks Gimso.
+From Backend Require LinkedIR LinkedRows SelectImport.
+Require Import Bridge Owners OwnerProof HelloFiles HelloBuilt HelloTargets.
+Import ListNotations.
+Local Open Scope string_scope.
+
+Definition public (i : Fin.t 38) x := match x with
+  | IFunc f => if term_eqb (fn_linkage f) (TAtom "export") then [(i,f)] else []
+  | _ => [] end.
+Definition exports := flat_map (fun i => flat_map (public i) (source i)) (enumerate 38).
+Definition matches n := filter (fun p => name_eqb n (fn_name (snd p))) exports.
+Lemma unique : forallb (fun p => Nat.eqb (List.length (matches (fn_name (snd p)))) 1) exports = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Lemma member i f : In (i,f) exports <-> In (IFunc f) (source i) /\ fn_linkage f = TAtom "export".
+Proof.
+  unfold exports. split.
+  - intros Hit. apply in_flat_map in Hit as (j & _ & Hit).
+    apply in_flat_map in Hit as (x & M & Hit). destruct x; cbn [public] in Hit; try contradiction.
+    destruct (term_eqb _ _) eqn:E; [|contradiction]. apply term_eqb_eq in E.
+    destruct Hit as [Eq|[]]. now injection Eq as -> ->.
+  - intros [M E]. apply in_flat_map. exists i. split; [apply full|].
+    apply in_flat_map. exists (IFunc f). split; [exact M|]. cbn [public]. rewrite E. now left.
+Qed.
+
+Local Opaque exports.
+Section Image.
+Variable L : layout.
+Variable H : helpers.
+Variable choose : Fin.t 38 -> Z -> option string.
+Hypothesis Ad : admissible L HelloOffsets.offsets.
+Variable bindings : Fin.t 38 -> SelectImport.imports.
+Let image := files L H choose Ad bindings.
+Definition K : LinkedIR.links := fun _ n =>
+  option_map (fun p => (env (image (fst p)),snd p)) (hd_error (matches n)).
+
+Example private_copies ge :
+  K ge (TAtom "mbuiterf_next.always_inline") = None.
+Proof.
+  assert (E : matches (TAtom "mbuiterf_next.always_inline") = []) by (vm_compute; reflexivity).
+  unfold K. now rewrite E.
+Qed.
+
+Lemma hit ge i f : In (IFunc f) (program (image i)) -> fn_linkage f = TAtom "export" ->
+  K ge (fn_name f) = Some (env (image i),f).
+Proof.
+  intros M E. assert (I : In (i,f) exports) by (apply member; auto).
+  pose proof (proj1 (forallb_forall _ _) unique _ I) as U. apply Nat.eqb_eq in U.
+  assert (J : In (i,f) (matches (fn_name f))).
+  { apply filter_In. split; [exact I|apply term_eqb_refl]. }
+  cbn [snd] in U. unfold K. destruct (matches (fn_name f)) as [|p [|q t]]; try discriminate.
+  destruct J as [->|[]]. reflexivity.
+Qed.
+
+Lemma destination ge n dst f : K ge n = Some (dst,f) -> exists i,
+  dst = env (image i) /\ In (IFunc f) (program (image i)) /\ fn_name f = n /\ fn_linkage f = TAtom "export".
+Proof.
+  unfold K. destruct (matches n) as [|[i g] rest] eqn:E; [discriminate|].
+  intros [= <- <-]. assert (I : In (i,g) (matches n)) by (rewrite E; now left).
+  destruct (proj1 (filter_In _ _ _) I) as [P N]. pose proof (proj1 (member i g) P) as M.
+  apply term_eqb_eq in N.
+  exists i. split; [reflexivity|]. split; [exact (proj1 M)|]. now split; [symmetry|apply M].
+Qed.
+
+Lemma outside ge site : (forall j, ~ defines (image j) site) -> K ge (site_name site) = None.
+Proof.
+  intro Absent. destruct (K ge _) as [[dst f]|] eqn:E; [|reflexivity].
+  destruct (destination _ _ _ _ E) as (i & _ & M & N & _).
+  exact (False_rect _ (Absent i (ex_intro _ f (conj M N)))).
+Qed.
+
+Theorem environments_at : library_sound (relocate L HelloOffsets.offsets) H -> LinkedRows.environments K.
+Proof.
+  intros Sound ge n dst f E. destruct (destination _ _ _ _ E) as (i & -> & _).
+  split; [reflexivity|]. destruct (built_at L H choose Ad bindings Sound i) as (_ & _ & _ & Env).
+  exact (proj2 (environment_base _ _ _ Env)).
+Qed.
+End Image.
