@@ -3611,7 +3611,7 @@ Qed.
     the checks that the machine makes on that pointer. *)
 Theorem dynamic_run x c l pc u : environment_of md rt ge -> SelectRuntime.honest w rt ->
   SelectScope.outgoing md scope (fn x) ->
-  SelectImport.dynamic_links_on scope w md a ge -> SelectImport.accounts OutsideStep w md a ge ->
+  SelectImport.dynamic_links_on scope w md a ge -> SelectImport.accounts_on OutsideStep w md a ge scope ->
   fam_dynamic md x = true -> site os md x l pc -> cuts os md pc = true -> amd64_reaches a c pc u -> rel c l pc u ->
   segment FileCall.owned (SelectFileExit.file_result OutsideStep w ge) a hs ge lo (cuts os md)
     (rep os md (fun c l pc u => rel c l pc u \/ bridge (fun c => SelectRuntime.sites_for w md c a) c l pc u)) c false l pc u \/
@@ -3704,9 +3704,12 @@ Proof.
     split; apply in_or_app; right; apply in_or_app; right; cbn [app]; [now left|right; now left]. }
   pose proof (nth_error_In _ _ B) as InBlock.
   pose proof (SelectImport.dynamic_site _ _ _ _ _ Member InBlock (proj1 Both) Unknown) as Dynamic.
-  assert (Links : SelectImport.dynamic_links w md a ge).
-  { eapply SelectImport.restrict_dynamic; [|exact Scoped]. intros f Here _.
+  assert (Whole : forall f, In (IFunc f) md -> scope f = true).
+  { intros f Here.
     exact (proj1 (forallb_forall (SelectScope.includes scope) md) (Calls _ _ InBlock (proj2 Both)) _ Here). }
+  assert (Links : SelectImport.dynamic_links w md a ge).
+  { eapply SelectImport.restrict_dynamic; [|exact Scoped]. intros f Here _. now apply Whole. }
+  apply (SelectImport.restrict_accounts _ _ _ _ _ scope (fun _ => true) (fun f Here _ => Whole f Here)) in Account.
   destruct (SelectDynamicTarget.classify w md a ge K m ro u lw cap addr _ _ _ Dynamic Links Account Paths Root)
     as [[Bad Globals]|(n & tag & entry & -> & -> & Pin & GlobalOk & Row & Target)].
   { left. pose proof (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx) as Area.

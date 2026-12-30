@@ -67,7 +67,7 @@ Proof.
     + left. split; [reflexivity|]. split; [unfold Abi.never_signature; lia|].
       split; [do 3 eexists; reflexivity|intros v m H; exact H].
     + intros f b q r args Fn B At. destruct (C.shape _ _ _ _ _ Fn B At) as [-> ->]. intros _ _ Bad. discriminate.
-  - intros origin site cfg xs pc u F thread D sig _ _ (f & b & q & Fn & B & At) Args Sig _ _.
+  - intros origin site cfg xs pc u F thread D sig _ _ (f & b & q & Fn & _ & B & At) Args Sig _ _.
     destruct (C.shape _ _ _ _ _ Fn B At) as [Result Arg]. rewrite Arg in Args. rewrite Arg,Result in Sig.
     change (Some 135 = Some sig) in Sig. injection Sig as <-.
     change (Some [WInt 6442450961] = Some xs) in Args. injection Args as <-.

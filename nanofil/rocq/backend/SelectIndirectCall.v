@@ -93,7 +93,7 @@ Proof.
   destruct (resolved_entry site cfg b tag adapter base sig u f block q H Pin Row Hist Fn Block At Width Sig Base)
     as (Addr & Map & Target).
   specialize (Promise c site cfg xs pc u F thread D sig eq_refl Site
-    (ex_intro _ f (ex_intro _ block (ex_intro _ q (conj Fn (conj Block At))))) Args Sig Base Hist ys Conversion Offer Reg).
+    (ex_intro _ f (ex_intro _ block (ex_intro _ q (conj Fn (conj eq_refl (conj Block At)))))) Args Sig Base Hist ys Conversion Offer Reg).
   fold fast in Addr,Map,Target,Promise. fold symbol in Promise.
   assert (Entry : entry_for a (word_at u (if fast then base else base+8)) symbol).
   { unfold symbol. destruct fast; [exact Target|now apply same_entry]. }

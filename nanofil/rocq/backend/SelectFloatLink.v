@@ -160,7 +160,7 @@ Proof.
          + right. do 3 (split; [reflexivity|]). split; [do 3 eexists; reflexivity|].
            split; [unfold size_modulus; cbn; lia|intros v m (_ & _ & Words); exact Words].
          + intros f b q r args Fn B At. destruct (shape _ _ _ _ _ Fn B At) as [-> ->]. intros _ _ Bad. discriminate.
-       - intros origin site cfg xs pc u F thread D sig _ _ (f & b & q & Fn & B & At) Args Sig _ _.
+       - intros origin site cfg xs pc u F thread D sig _ _ (f & b & q & Fn & _ & B & At) Args Sig _ _.
          destruct (shape _ _ _ _ _ Fn B At) as [Result Arg]. rewrite Arg,Result in Sig.
          change (Some 135 = Some sig) in Sig. injection Sig as <-. cbn zeta. intros ys -> _ _. rewrite Arg. now repeat split. }
   apply term_eqb_eq in E. subst n. injection Pin as <-. right. exists row,4,adapter. split.
@@ -169,7 +169,7 @@ Proof.
     { left. split; [reflexivity|]. split; [unfold Abi.never_signature; lia|].
       split; [do 3 eexists; reflexivity|intros v m (_ & H & _); exact H]. }
     intros f b q r args Fn B At. destruct (shape _ _ _ _ _ Fn B At) as [-> ->]. intros _ _ Bad. discriminate.
-  - intros origin site cfg xs pc u F thread D sig _ _ (f & b & q & Fn & B & At) Args Sig _ _.
+  - intros origin site cfg xs pc u F thread D sig _ _ (f & b & q & Fn & _ & B & At) Args Sig _ _.
     destruct (shape _ _ _ _ _ Fn B At) as [Result Arg]. rewrite Arg in Args. rewrite Arg,Result in Sig.
     change (Some 135 = Some sig) in Sig. injection Sig as <-.
     change (Some [WInt 6442450961] = Some xs) in Args. injection Args as <-.

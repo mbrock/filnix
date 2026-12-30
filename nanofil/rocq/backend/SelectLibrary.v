@@ -172,14 +172,14 @@ Qed.
 Definition links_on_for s extended E w table rt code (a : addresses rt code) md ge :=
   imports_on s extended w md a ge table /\
   (honest_imports E w rt a ge table md /\ forall origin, library_imports w md a ge table E origin) /\
-  (dynamic_links_on s w md a ge /\ accounts E w md a ge) /\
+  (dynamic_links_on s w md a ge /\ accounts_on E w md a ge s) /\
   SelectFree.free_links w a md ge /\ variadic_links w md a /\ SelectWeak.weak_links w md ge.
 
 Definition links_for := links_on_for (fun _ => true).
 Definition links := links_for false.
 
-(** The caller's scope limits only the generic transfers that the
-    processor can execute. Even an unreachable call needs a provider
+(** The caller's scope limits generic transfers and the calls that
+    outside adapters must answer. Even an unreachable call needs a provider
     with the right result and fixed parameters. A [[getter]] in a
     different function can still take that provider's address. *)
 Definition links_on s := links_on_for s false.
@@ -188,8 +188,9 @@ Lemma restrict_links s extended E w table rt code (a : addresses rt code) md ge 
   links_for extended E w table rt code a md ge -> links_on_for s extended E w table rt code a md ge.
 Proof.
   intros [[Rows Calls] [Imports [[Dynamic Account] Rest]]]. split.
-  2: { split; [exact Imports|]. split; [split; [|exact Account]|exact Rest].
-       eapply restrict_dynamic; [|exact Dynamic]. reflexivity. }
+  2: { split; [exact Imports|]. split; [split|exact Rest].
+       - eapply restrict_dynamic; [|exact Dynamic]. reflexivity.
+       - eapply restrict_accounts; [|exact Account]. reflexivity. }
   split; [exact Rows|].
   intros n f block d args Outside Member Block Site.
   destruct (Calls n f block d args Outside Member Block Site) as (b & sig & Row & Tag & Ret & Route).
@@ -205,7 +206,7 @@ Proof. apply restrict_links. Qed.
 Definition open_links_on s extended E w table rt code (a : addresses rt code) md ge origin :=
   imports_on s extended w md a ge table /\
   (open_imports E w rt a ge table md origin /\ library_imports w md a ge table E origin) /\
-  (dynamic_links_on s w md a ge /\ accounts E w md a ge) /\
+  (dynamic_links_on s w md a ge /\ accounts_on E w md a ge s) /\
   SelectFree.free_links w a md ge /\ variadic_links w md a /\ SelectWeak.weak_links w md ge.
 
 Definition open_links_for := open_links_on (fun _ => true).

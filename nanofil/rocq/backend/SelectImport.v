@@ -396,13 +396,13 @@ Definition adapter_free o F D inner site u :=
       (stop = FailedFreeGlobal lw /\ free_global m u lw (ptr_addr p) why)))
   end.
 
-(** The promise covers only call shapes that occur in this file.
+(** The promise covers only calls in the selected functions.
     The adapter checks the byte count before calling the body. When
     the packet is short, the link records the argument-size failure.
     The caller observes only that the outside function ended the run. *)
-Definition promise_at n base b tag adapter o := forall site cfg xs pc u F thread D sig,
+Definition promise_at_on (s : func -> bool) n base b tag adapter o := forall site cfg xs pc u F thread D sig,
   site_name site = n -> indirect_site cfg site ->
-  (exists f block q, In (IFunc f) md /\ In block (fn_blocks f) /\
+  (exists f block q, In (IFunc f) md /\ s f = true /\ In block (fn_blocks f) /\
     In (RawCall (site_result site) (Tmp q) (site_args site)) (b_insts block)) ->
   map_option (arg_x ge (fr_env (c_frame cfg))) (site_args site) = Some xs ->
   Abi.call_signature (site_result site) (site_args site) = Some sig ->
@@ -424,11 +424,28 @@ Definition promise_at n base b tag adapter o := forall site cfg xs pc u F thread
   | None => exists why, helper_stop rt symbol u = Some why /\ runtime_exception (RuntimeStop symbol why) u
   end.
 
-Definition promise n base b tag adapter := forall o, promise_at n base b tag adapter o.
+Definition promise_on s n base b tag adapter := forall o, promise_at_on s n base b tag adapter o.
+Definition promise := promise_on (fun _ => true).
 
-Definition accounts := needs_dynamic md = true -> forall n base, function_lower w n = Some base ->
+Definition accounts_on s := needs_dynamic md = true -> forall n base, function_lower w n = Some base ->
   (exists g, find_direct n md = Some (Semantics.Defined g)) \/
-  exists b tag adapter, indirect_row n base b tag adapter /\ promise n base b tag adapter.
+  exists b tag adapter, indirect_row n base b tag adapter /\ promise_on s n base b tag adapter.
+
+Definition accounts := accounts_on (fun _ => true).
+
+(** A smaller scope needs the same function objects. Each adapter need
+    only answer calls that remain in that scope. *)
+Lemma restrict_accounts s t :
+  (forall f, In (IFunc f) md -> t f = true -> s f = true) ->
+  accounts_on s -> accounts_on t.
+Proof.
+  intros Sub Account Need n base Pin.
+  destruct (Account Need n base Pin) as [Local|(b & tag & adapter & Row & Offer)]; [now left|].
+  right. exists b,tag,adapter. split; [exact Row|].
+  intros o site cfg xs pc u F thread D sig Name Site (f & block & q & Member & Active & Block & At).
+  apply (Offer o site cfg xs pc u F thread D sig Name Site).
+  exists f,block,q. exact (conj Member (conj (Sub f Member Active) (conj Block At))).
+Qed.
 End Indirect.
 Definition variadic_site md n g :=
   find_direct n md = Some (Semantics.Defined g) /\ variadic_func g = true /\
