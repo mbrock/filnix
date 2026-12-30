@@ -366,7 +366,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   VariadicDiagnostic SelectCursorForm SelectCursorMoves SelectCursorRead \
   SelectCursorResult SelectCursorSite SelectCursorStep SelectSnapshot SelectCursorHeap SelectCursorCall \
   SelectCursorShadow SelectCursorPayload SelectCursorPointer SelectCursorScalar SelectConsume SelectLongExample \
-  InitialCaps InitialStep LocalEffect Marked Flavours SelectReads Certified
+  InitialCaps InitialStep LocalEffect Marked Flavours SelectReads Certified \
+  ImageBuild Ownership Placement Resolution ReplayControl PlacementControl ResolutionControl
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

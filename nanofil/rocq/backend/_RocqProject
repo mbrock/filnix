@@ -1913,3 +1913,10 @@ Marked.v
 Flavours.v
 SelectReads.v
 Certified.v
+ImageBuild.v
+Ownership.v
+Placement.v
+Resolution.v
+ReplayControl.v
+PlacementControl.v
+ResolutionControl.v
