@@ -1,0 +1,175 @@
+(** The processor can stop at any instruction, including one between
+    two IR steps. We keep the corresponding IR state and the proof for
+    the remaining instructions together. At a block boundary we restart
+    that proof from the state that the previous instructions reached. *)
+From Stdlib Require Import List String ZArith Lia Relations.
+From Stdlib Require Fin.
+From Nanofil Require Import Syntax Memory Semantics ExternalMachine.
+From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+  Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
+  SelectImport SelectCrossEdge FunctionImage FileCuts ImageViews SelectFile Located OpenLocated SelectTrack SelectDriver.
+From Backend Require LinkedIR ImagePolicy SelectRun SelectReturn ImageHistory ImageRoutes.
+From Backend Require ReturnCut DirectPolicy DirectHistory ImagePoint ImageAccess UniqueCheck PacketRoot.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+Section Machine.
+Context {count : nat}.
+Local Abbreviation id := (Fin.t count).
+Variable files : id -> file.
+Variable locate : Z -> option (id * nat).
+Variable units : id -> nat.
+Variable relocate : id -> string -> option Z.
+Variable V : @views count.
+Variable L : LinkedIR.links.
+Let away := foreign files locate relocate.
+Let pol := DirectPolicy.policy files locate units relocate V L.
+Let result i D := ReturnCut.result L (active_world V i D) (env (files i)).
+Let branch i D c := SelectRun.tree (addr (files i)) (LinkedIR.E_link L) (pol i D) FileCall.owned (result i D)
+  (env (files i)) (layout_of (program (files i))) c.
+Let pre := ImagePolicy.prefix files locate relocate.
+Definition cursor i D c p u := pre i c p u /\ exists cut rep l,
+  (forall l p u, pre i c p u -> branch i D c cut rep (cut p) l p u -> branch i D c cut rep false l p u) /\
+  open_reached (LinkedIR.E_link L) (program (files i)) (env (files i)) c l /\ branch i D c cut rep false l p u.
+Definition verdict i D c why v := match why with
+  | Procedure (Returned k) => exists o last, result i D c (Returned k) v o last
+  | _ => True end.
+Lemma label i D c p u n : cursor i D c p u -> nth_error (code (files i)) p = Some (Label (LSym n)) -> cursor i D c (S p) u.
+Proof.
+  intros (Prefix & cut & rep & l & Restart & Path & Tree) At.
+  inversion Tree as [|l0 m p0 u0 name Here Move Tail| |]; subst; [|rewrite At in *; discriminate|rewrite At in *; discriminate].
+  assert (Next:pre i c (S p) u) by (exact (proj1 (proj2 (DirectPolicy.extends files locate units relocate V L i D)) _ _ _ _ Prefix At)).
+  split; [exact Next|]. exists cut,rep,m. split; [exact Restart|]. split; [|now apply Restart].
+  eapply extend_run; [exact Path|now apply lift_run].
+Qed.
+Hypothesis Linked : image_linked files locate units relocate.
+Lemma inside i D c p u op suf args h act v : let x := Ins op suf args in
+  cursor i D c p u -> nth_error (code (files i)) p = Some x -> away i x u = None ->
+  file_step (addr (files i)) h p (routed_line files locate relocate i x) u = Some (act,v) ->
+  match act with Go q => cursor i D c q v | Halt why => verdict i D c why v end.
+Proof.
+  intros x (Prefix & cut & rep & l & Restart & Path & Tree) At Away Step.
+  inversion Tree as [| |l0 p0 u0 op' suf' args' y Here Access Local Next Halted Progress|
+    l0 p0 u0 op' suf' args' accept y Here Access Leave Ask Resume]; subst; [rewrite At in *; discriminate| |].
+  - unfold x,y in *. rewrite At in Here. injection Here as <- <- <-.
+    change (ImagePolicy.leaves files locate relocate i (Ins op suf args) u = false) in Local.
+    pose proof Local as Stay. unfold ImagePolicy.leaves in Stay. unfold away in Away. rewrite Away in Stay.
+    unfold routed_line in Step. destruct (outside_call files locate relocate i (Ins op suf args)); [discriminate|].
+    destruct act as [q|why].
+    + pose proof (proj2 (proj2 (DirectPolicy.extends files locate units relocate V L i D)) c p u op suf args h q v Prefix At Local Step) as P.
+      destruct (Next h q v I Step) as (m & Move & Tail). split; [exact P|]. exists cut,rep,m. split; [exact Restart|].
+      split; [eapply extend_run; eassumption|now apply Restart].
+    + specialize (Halted h why v I Step). destruct why as [[k| |]| | | |]; try exact I.
+      destruct Halted as (last & o & _ & _ & _ & Done). now exists o,(lc_mem last).
+  - unfold x,y in *. rewrite At in Here. injection Here as <- <- <-.
+    change (DirectPolicy.request files units V L i D c p (Ins op suf args) u accept) in Ask.
+    inversion Ask as [name j q site b xs m F thread D' t Over Push Direct]; subst.
+    pose proof (ImageRoutes.redirect files locate units relocate i Linked (ins0 "call" [sym name]) u name j q eq_refl Over) as Hit.
+    discriminate (eq_trans (eq_sym Hit) Away).
+Qed.
+End Machine.
+
+(** A machine step tells us whether control stays in this file, enters
+    another file or returns. We recover the corresponding case of the
+    instruction proof before advancing the execution history. *)
+Section Direct.
+Context {count : nat}.
+Local Abbreviation id := (Fin.t count).
+Variable files : id -> file.
+Variable locate : Z -> option (id * nat).
+Variable units : id -> nat.
+Variable relocate : id -> string -> option Z.
+Variable V : @views count.
+Variable L : LinkedIR.links.
+Variable i : id.
+Variable D : footprint.
+Variable c : function_call.
+Let A := files i.
+Let w := active_world V i D.
+Let cur := cursor files locate units relocate V L i D c.
+Let actual := DirectHistory.actual files V L i D c.
+Hypothesis Linked : image_linked files locate units relocate.
+Hypothesis Good : built A.
+Hypothesis Ready : ready w (program A) c.
+Lemma audit p u : cur p u -> recognised (code A) p /\ progress files locate relocate i p u /\
+  exists ir, ir_reaches (LinkedIR.E_link L) (env A) c ir /\ forall access, amd64_attempts (addr A) p u access ->
+    owns PacketRoot.image_owned (rt A) (code A) c ir u access \/ capability_permits ir access.
+Proof.
+  intros (Prefix & cut & rep & l & Restart & Path & Tree).
+  destruct Good as (Valid & Covered & _ & Env).
+  assert (Check : forall last, open_reached (LinkedIR.E_link L) (program A) (env A) c last ->
+      (forall op suf args, nth_error (code A) p = Some (Ins op suf args) ->
+       permitted FileCall.owned (addr A) (layout_of (program A)) c last u (Ins op suf args)) ->
+      recognised (code A) p /\ exists ir, ir_reaches (LinkedIR.E_link L) (env A) c ir /\ forall access,
+        amd64_attempts (addr A) p u access -> owns PacketRoot.image_owned (rt A) (code A) c ir u access \/ capability_permits ir access).
+  { intros last Path0 Perm. destruct (ImageAccess.audit _ w _ _ (addr A) c p u last Valid Covered Env Ready Path0 Perm) as (Rec & ir & Reach & Safe).
+    split; [exact Rec|]. exists ir. split; [exact Reach|]. intros a Hit. destruct (Safe _ Hit) as [[Own|Other]|Cap]; [left; left|left; now right|now right].
+    exact (proj2 (ImagePoint.fixed_owned _ _ _ _ _ _ (ImagePoint.fixed_not_adapter _ _ _ Ready)) Own). }
+  inversion Tree as [|l0 m p0 u0 name Here Move Tail|l0 p0 u0 op suf args x Here Access Local Next Halted Progress|
+    l0 p0 u0 op suf args accept x Here Access Leave Ask Resume]; subst; fold A in Here.
+  - destruct (Check l Path) as [Rec Safe]; [intros; congruence|]. split; [exact Rec|]. split; [|exact Safe].
+    intros op suf args At. fold A in At. congruence.
+  - unfold x in *. destruct (permission_at _ _ _ _ _ _ _ _ Access) as (last & Move & Permit).
+    destruct (Check last) as [Rec Safe]; [eapply extend_run; [exact Path|now apply lift_run]|intros op' suf' args' At; rewrite Here in At; injection At as <- <- <-; exact Permit|].
+    split; [exact Rec|]. split; [|exact Safe]. intros op' suf' args' At h. fold A in At. rewrite Here in At. injection At as <- <- <-.
+    change (ImagePolicy.leaves files locate relocate i (Ins op suf args) u = false) in Local.
+    unfold ImagePolicy.leaves in Local. destruct (foreign files locate relocate i (Ins op suf args) u) eqn:F; [discriminate|].
+    destruct (outside_call files locate relocate i (Ins op suf args)) eqn:O; [discriminate|].
+    unfold step,routed_line. rewrite F,O. destruct (Progress h I) as ([j|why] & v & Step); rewrite Step.
+    + eexists. eexists. reflexivity.
+    + destruct why as [[k| |]| | | |]; try (eexists; eexists; reflexivity).
+      destruct (locate k) as [[j q]|]; eexists; eexists; reflexivity.
+  - unfold x in *. destruct (Check l Path) as [Rec Safe]; [intros op' suf' args' At; rewrite Here in At; injection At as <- <- <-; exact Access|].
+    split; [exact Rec|]. split; [|exact Safe]. intros op' suf' args' At h. fold A in At. rewrite Here in At. injection At as <- <- <-.
+    inversion Ask as [name j q site b xs m F thread B t Over Push Direct]; subst.
+    exact (ImagePolicy.push files locate relocate i p u j q _
+      (ImageRoutes.redirect files locate units relocate i Linked (ins0 "call" [sym name]) u name j q eq_refl Over) Push h).
+Qed.
+Lemma choose p u op suf args h j q v : cur p u -> nth_error (code A) p = Some (Ins op suf args) ->
+  step files locate relocate i p h (Ins op suf args) u = Some (next j q (Some (into i p u j q)),v) ->
+  exists name site b xs m F thread B, Ins op suf args = ins0 "call" [sym name] /\ overrides files units i name j q /\
+    direct_ask w A c site b xs m p u F thread B name /\ pushable files i p u /\
+    forall t, DirectPolicy.answer files V L i j B b xs m u p t -> ImageHistory.replay files locate relocate i p u i (S p) t -> cur (S p) t.
+Proof.
+  intros (Prefix & cut & rep & l & Restart & Path & Tree) At Push.
+  pose proof (proj1 (UniqueCheck.away files locate relocate i _ _ _ _ _ _ _ Push)) as Away.
+  inversion Tree as [|l0 m0 p0 u0 name Here Move Tail|l0 p0 u0 op' suf' args' y Here Access Local Next Halted Progress|
+    l0 p0 u0 op' suf' args' accept y Here Access Leave Ask Resume]; subst; fold A in Here; [congruence| |].
+  - unfold y in *. rewrite At in Here. injection Here as <- <- <-.
+    change (ImagePolicy.leaves files locate relocate i (Ins op suf args) u = false) in Local.
+    unfold ImagePolicy.leaves in Local. rewrite Away in Local. discriminate.
+  - unfold y in *. rewrite At in Here. injection Here as <- <- <-.
+    change (DirectPolicy.request files units V L i D c p (Ins op suf args) u accept) in Ask.
+    inversion Ask as [name dst pc site b xs m F thread B t Over Room Direct]; subst.
+    pose proof (ImageRoutes.redirect files locate units relocate i Linked (ins0 "call" [sym name]) u name dst pc eq_refl Over) as Route.
+    injection (eq_trans (eq_sym Route) Away) as -> ->.
+    exists name,site,b,xs,m,F,thread,B. split; [reflexivity|]. split; [exact Over|]. split; [exact Direct|]. split; [exact Room|].
+    intros t Answer Replay. destruct Prefix as (log & Past & Depth).
+    pose proof (Replay _ _ _ _ Past Depth) as P. destruct (Resume t Answer P) as (m' & Move & Tail).
+    split; [exact P|]. exists cut,rep,m'. split; [exact Restart|]. split; [eapply extend_run; eassumption|now apply Restart].
+Qed.
+Lemma move p u op suf args h q v : cur p u -> nth_error (code A) p = Some (Ins op suf args) ->
+  step files locate relocate i p h (Ins op suf args) u = Some (next i q None,v) -> cur q v.
+Proof.
+  intros Current At Step. unfold step in Step. destruct (foreign _ _ _ _ _ _) as [[j r]|] eqn:F.
+  { destruct (enter_local _ _ _ _) as [[[|] t]|]; discriminate. }
+  destruct (file_step _ _ _ _ _) as [[[r|why] t]|] eqn:X; try discriminate.
+  - inversion Step; subst. exact (inside files locate units relocate V L Linked i D c p u op suf args h (Go q) v Current At F X).
+  - destruct why as [[x| |]| | | |]; try discriminate. destruct (locate x) as [[j r]|]; discriminate.
+Qed.
+Lemma exiting p u op suf args h action v : cur p u -> nth_error (code A) p = Some (Ins op suf args) ->
+  step files locate relocate i p h (Ins op suf args) u = Some (action,v) ->
+  match action with
+  | done (Procedure (Returned x)) => x = SelectReturn.caller_pc (call_machine c) /\ locate x = None /\ actual v
+  | next j q (Some (back _ _ _ _)) => locate (SelectReturn.caller_pc (call_machine c)) = Some (j,q) /\ actual v
+  | _ => True end.
+Proof.
+  intros Current At Step. unfold step in Step. destruct (foreign _ _ _ _ _ _) as [[j r]|] eqn:F.
+  { destruct (enter_local _ _ _ _) as [[[|] t]|]; inversion Step; auto. }
+  destruct (file_step _ _ _ _ _) as [[[r|[[x| |]| | | |]] t]|] eqn:X; try (inversion Step; exact I).
+  pose proof (inside files locate units relocate V L Linked i D c p u op suf args h (Halt (Procedure (Returned x))) t Current At F X) as Done.
+  pose proof Done as (o & last & ls & [Base _] & _).
+  assert (Pc:x = SelectReturn.caller_pc (call_machine c)) by exact (proj1 (proj2 Base)). subst x.
+  destruct (locate _) as [[j q]|] eqn:Hit; inversion Step; subst; auto.
+Qed.
+End Direct.

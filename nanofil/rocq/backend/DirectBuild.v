@@ -1,0 +1,81 @@
+(** A direct call can skip the local [[thunk]] and enter the body in
+    another file. We check the assembly and the provider of each imported
+    function together. The proof then follows each machine execution,
+    including calls that pass arguments on the stack. *)
+From Stdlib Require Import List String ZArith.
+From Stdlib Require Fin.
+From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
+From Backend Require Import Asm Amd64Flow Amd64File Gimso SelectTerms SelectRuntime SelectImport
+  SelectCrossEdge FunctionImage ImageViews SelectCrossEntry.
+From Backend Require Resolution ImageBuild Ownership LinkedRows PacketRoot SelectReturn Placement ImageEnvironment ImageLines.
+From Backend Require DirectManifest DirectSafety DirectNarrow.
+From Backend Require Import SelectRep.
+Section Builder.
+Variable T : ImageEnvironment.table.
+Variable base : Z.
+Variable source : nat -> Syntax.module.
+Variable listing : nat -> list line.
+Variable points : nat -> ImageLines.rows.
+Variable count : nat.
+Variable Accepted : ImageBuild.check T base source listing points count = true.
+Variable choose : Fin.t count -> Z -> option string.
+Variable H : ImageEnvironment.helpers.
+Variable unit_at : nat -> nat.
+Variable patches : nat -> list (string * Z).
+Variable pairs : list Ownership.span.
+Variable V : @views count.
+Variable providers : list (name * Fin.t count).
+Let raw := ImageBuild.files T base source listing points count Accepted choose H (fun _ _ => None).
+Let files := DirectManifest.image raw V providers.
+Let L := DirectManifest.lookup raw V providers.
+Let locate := Ownership.locate count points base.
+Let relocate i := Resolution.resolve T patches (Ownership.number count i).
+Let units i := unit_at (Ownership.number count i).
+Variable start : Fin.t count.
+Variable first : function_call.
+Hypothesis Resolve : Resolution.check T base listing points count unit_at patches choose = true.
+Hypothesis Place : Placement.check T base source listing points count unit_at (Resolution.resolve T patches) pairs = true.
+Hypothesis Providers : DirectManifest.check raw units V providers = true.
+Hypothesis Selected : DirectSafety.checked files units V = true.
+Hypothesis Inventory : DirectSafety.inventory raw V providers first = true.
+Hypothesis Library : ImageEnvironment.library_sound T H.
+Hypothesis Services : direct_services files locate V.
+Hypothesis Honest : honest (at_file V start) (rt (files start)).
+Hypothesis RootSites : image_sites files locate relocate (at_file V start) start first.
+Hypothesis Fixed : ready (at_file V start) (program (files start)) first.
+Hypothesis Outside : locate (SelectReturn.caller_pc (call_machine first)) = None.
+
+(** The loader separates the root stack from the heap. At reachable
+    entries it must also keep stack arguments mapped. Each nested call
+    needs space for local objects, live imported data and the runtime
+    and site contracts in the callee's view. *)
+Theorem safe : DirectSafety.resources raw units V providers locate relocate start first ->
+  safe_execution files locate units relocate V L start first.
+Proof.
+  intro Resources.
+  destruct (Resolution.combined T base listing points count unit_at patches choose Resolve source Accepted H
+    (DirectManifest.imports_at raw V providers) pairs Place Library) as (Good & Placed & Linked).
+  assert (Returns : returns_outside (addr (files start)) first).
+  { change (Amd64File.line_at (addr (files start)) (SelectReturn.caller_pc (call_machine first)) = None).
+    destruct (Amd64File.line_at _ _) as [p|] eqn:At; [|reflexivity].
+    destruct (proj2 Placed _ start p At) as [Hit|(j & q & Hit & _)]; unfold locate in Outside; rewrite Outside in Hit; discriminate. }
+  exact (DirectSafety.safe raw units V providers locate relocate start first Good (fun _ => eq_refl) Placed Linked
+    Services Providers Inventory Resources (conj Honest (conj (or_introl Fixed) (conj Returns RootSites))) Fixed Outside Selected).
+Qed.
+
+(** When arguments fit in registers, no stack argument needs a mapping.
+    If the files also allocate no local objects and need no unpublished
+    imports, only the runtime and site contracts remain for nested calls. *)
+Let below := DirectNarrow.below raw units V providers locate relocate start first.
+Corollary restricted : DirectNarrow.checked raw V providers = true ->
+  PacketRoot.stack_space (at_file V start) first ->
+  (forall i D c, below i D c -> honest (active_world V i D) (rt (files i))) ->
+  (forall i D c, below i D c -> image_sites files locate relocate (active_world V i D) i c) ->
+  safe_execution files locate units relocate V L start first.
+Proof.
+  intros Small Space Runtime Sites. apply safe.
+  exact (DirectNarrow.resources raw units V providers locate relocate start first
+    (ImageBuild.sound T base source listing points count Accepted choose H (DirectManifest.imports_at raw V providers) Library)
+    Fixed Small Space Runtime Sites).
+Qed.
+End Builder.

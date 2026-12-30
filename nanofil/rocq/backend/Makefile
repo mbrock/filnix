@@ -368,7 +368,9 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectCursorShadow SelectCursorPayload SelectCursorPointer SelectCursorScalar SelectConsume SelectLongExample \
   InitialCaps InitialStep LocalEffect Marked Flavours SelectReads Certified CertifiedShared \
   ImageBuild Ownership Placement Resolution ReplayControl PlacementControl ResolutionControl \
-  History Ledger ExitHistory ThroughExit Lift ReturnCut Dispatch
+  History Ledger ExitHistory ThroughExit Lift ReturnCut Dispatch \
+  DirectReturn DirectCall DirectPolicy DirectFrame DirectHistory DirectMachine DirectSelect DirectCheck \
+  DirectManifest DirectInventory DirectEntry DirectPrefix DirectSafety DirectNarrow DirectBuild DirectControl
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \

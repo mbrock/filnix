@@ -1,0 +1,95 @@
+(** A direct call saves a return address but skips the [[thunk]] that
+    would normally load the function object. We record which arguments
+    the caller sent and which result lets it resume at that address. *)
+From Stdlib Require Import List String ZArith Lia.
+From Stdlib Require Fin.
+From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
+From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
+  Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime
+  SelectContext SelectFramedSafety SelectImport SelectCrossEntry SelectCrossEdge FunctionImage FileCuts ImageViews.
+From Backend Require LinkedIR LinkedRows ImagePolicy ImageAdmission ImageRoutes ImageCore SelectRun SelectRouting
+  UniqueCheck StructureCheck ImageOpcode SelectFileExit SelectReturn PacketRoot ReturnCut.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope Z_scope.
+Section Request.
+Context {count : nat}.
+Local Abbreviation id := (Fin.t count).
+Variable files : id -> file.
+Variable locate : Z -> option (id * nat).
+Variable units : id -> nat.
+Variable relocate : id -> string -> option Z.
+Variable V : @views count.
+Variable L : LinkedIR.links.
+Variable i : id.
+Variable D : footprint.
+Let A := files i.
+Let w := active_world V i D.
+Let k p := address_of (addr A) (S p).
+Definition answer j D' b xs m u p v := exists o last,
+  ReturnCut.result L (active_world V j D') (environment b) (invoke b xs m u (k p)) (Returned (k p)) v o last.
+Inductive request (c:function_call) (p:nat) : line -> machine -> (machine -> Prop) -> Prop :=
+| public name j q site b xs m F thread D' u :
+  overrides files units i name j q -> pushable files i p u ->
+  direct_ask w A c site b xs m p u F thread D' name ->
+  request c p (ins0 "call" [sym name]) u (answer j D' b xs m u p).
+Definition policy := SelectRun.Policy (ImagePolicy.prefix files locate relocate i)
+  (ImagePolicy.leaves files locate relocate i) request (fun _ _ => True).
+Lemma extends : SelectRun.extends_here (addr A) policy.
+Proof. exact (ImagePolicy.extend files locate units relocate w L i). Qed.
+Hypothesis Linked : image_linked files locate units relocate.
+Definition mode (S : services_at files locate V i) := SelectRouting.ImageRun (addr A) policy
+  (fun x => locate x = None) extends (ImageOpcode.ordinary files locate relocate i)
+  (ImageRoutes.runtime files locate units relocate V i Linked S).
+Hypothesis Good : built A.
+Definition fast_rows W := forall n f block d args sig dst,
+  outside_name (program A) n -> In (IFunc f) (program A) -> In block (fn_blocks f) ->
+  In (Call d (Global n) args) (b_insts block) -> fast_object W n = Some (sig,dst) ->
+  exists b, table A n = Some b /\ find_fn (env A) n = None /\ external_target (env A) n = true /\
+    is_free_name n = false /\ fn_name (callee b) = n /\ fn_ret (callee b) = Abi.result_ret d /\
+    map fst (fn_params (callee b)) = map SelectPacket.arg_class args /\ symbol_name b = impl_symbol sig (name_text n).
+
+(** A program can contain calls that it never makes. We check where
+    every call would go, but require space for the callee only when
+    the machine actually calls it. *)
+Definition links (B:footprint) (origin:function_call) := let W := active_world V i B in
+  fast_rows W /\
+  PacketRoot.stack_space W origin /\ PacketRoot.overflow_backed W origin /\
+  forall site b xs m p u F thread D' name j q,
+    let T := files j in
+    direct_ask W A origin site b xs m p u F thread D' name -> overrides files units i name j q ->
+    (direct_route L A T site b q /\ find_fn (env T) (site_name site) = Some (Semantics.Defined (callee b))).
+Hypothesis Place : placed files locate units relocate.
+Lemma admit c site b xs m p u F thread D' name j q :
+  let inner := invoke b xs m u (k p) in
+  entry files locate relocate w i c -> overrides files units i name j q ->
+  direct_ask w A c site b xs m p u F thread D' name ->
+  direct_route L A (files j) site b q -> cross_file_entry (active_world V j D) (program (files j)) c inner ->
+  honest (active_world V j D') (rt (files j)) -> image_sites files locate relocate (active_world V j D') j inner ->
+  foreign files locate relocate i (ins0 "call" [sym name]) u = Some (j,q) /\
+  unique_line files locate i (S p) /\ direct_route L A (files j) site b q /\
+  entry files locate relocate (active_world V j D') j inner /\
+  ready (active_world V j D') (program (files j)) inner /\
+  stack (call_machine inner) < stack (call_machine c) /\ SelectReturn.caller_pc (call_machine inner) = k p.
+Proof.
+  intros inner Entry Over Ask Route Cross Runtime Sites.
+  pose proof (ImageRoutes.redirect files locate units relocate i Linked (ins0 "call" [sym name]) u name j q eq_refl Over) as Away.
+  pose proof Ask as (_ & _ & _ & _ & _ & _ & At & Bound & _ & Cont & Wire & _ & Context & Enter & Source & Reg).
+  assert (Unique:unique_line files locate i (S p)).
+  { apply (UniqueCheck.unshared files locate units relocate i _ Place).
+    - eapply Amd64File.returns_to; eassumption.
+    - intros t r Share. destruct (UniqueCheck.direct_out files locate units relocate i p _ name t r
+        (StructureCheck.structure files i) Good Share At eq_refl) as (y & Y & Miss).
+      destruct (proj1 Linked i name) as [(a & z & _ & [Found _] & Rel & _)|[[No _]|(x & h & key & _ & No & _)]];
+        [congruence|exact (No j q Over)|exact (No j q Over)]. }
+  pose proof (ImageAdmission.child files locate relocate V i D c j p F thread D' inner (proj1 Over) Unique
+    (proj1 Entry) Cont Wire Context Enter Source Reg Cross Runtime Sites) as Child.
+  destruct Source as (Valid & Ready & Base & Loan & Less & Links & Rows & Map & Args).
+  split; [exact Away|]. split; [exact Unique|]. split; [exact Route|]. split; [exact Child|].
+  split; [|exact (conj Less (eq_trans (proj1 Enter) Cont))].
+  destruct (proj1 (proj2 Child)) as [Fixed|Generic]; [exact Fixed|].
+  destruct (PacketRoot.Generic.initial_call _ _ _ Generic) as (_ & Adapter & _).
+  destruct Cross as (_ & _ & _ & _ & _ & _ & _ & Nonvar & _).
+  unfold PacketRoot.adapter in Adapter. fold inner in Nonvar. rewrite Nonvar in Adapter. discriminate.
+Qed.
+End Request.
