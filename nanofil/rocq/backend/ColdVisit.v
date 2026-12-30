@@ -179,7 +179,7 @@ Proof.
       rewrite Z.add_0_r,wrap_small by apply get_reg_range. rewrite Zsp. unfold stack_slack. lia.
     + intro h. exists (next i (S p) (Some (back j i (S p) out))),out. split.
       * unfold step. rewrite SelectReturn.pop_address by exact Read. change (caller_pc z = k) in Word.
-        rewrite Word,Zsp,Z.sub_add. unfold k,A. rewrite (Apart j Ne),Hit. reflexivity.
+        rewrite Word,Zsp,Z.sub_add. unfold k,A. rewrite Apart,Hit. reflexivity.
       * right. left. split; [reflexivity|]. split; [now apply ColdOrigin.intact_weaker|]. split.
         -- intros r Priv. destruct (outside_at _ _ _ _ _ _ _ _ State) as [Old _ _ _ _].
            destruct (outside_at _ _ _ _ _ _ _ _ After) as [New _ _ _ _].

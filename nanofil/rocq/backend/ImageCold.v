@@ -37,7 +37,7 @@ Definition request j q n p u l K ro arrays g flag receive :=
   foreign files locate relocate i (ins0 "call" [plt (getter_symbol (name_text n))]) u = Some (j,q) /\
   (exists log, reaches files locate relocate i c log i p u /\ depth log O) /\
   ImageOrigin.source w (program A) c /\ built (files j) /\ honest (active_world V j D) (rt (files j)) /\
-  getter_route files locate i j q n /\ unique_line files locate i (S p) /\
+  getter_route files locate i j q n /\ getter_return_pc files locate i p j /\
   pushable files i p u /\ FunctionImage.room c u /\ data_binding files w i j n g /\
   imported_data w n = Some (g,flag) /\ provider_row files w (at_file V j) i j n /\
   FunctionImage.no_relocations files j n flag /\

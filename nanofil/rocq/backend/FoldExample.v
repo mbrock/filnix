@@ -103,10 +103,10 @@ Proof.
   unfold body. repeat (apply Forall_cons; [cbn beta iota; repeat (apply Forall_cons; [|]); try apply Forall_nil|]);
     try apply Forall_nil.
   all: try exact I.
-  all: first [exists 5000; vm_compute; auto 9 |
-    match goal with |- same_operand _ _ _ _ _ (OSym (ELit (LSym ?s))) =>
+  all: first [match goal with |- same_operand _ _ _ _ _ (OSym (ELit (LSym ?s))) =>
       let t := eval vm_compute in (label_pc (listing true) s) in
-      lazymatch t with Some ?p => exists p,p; vm_compute; auto end end].
+      lazymatch t with Some ?p => exists p,p; vm_compute; auto end end |
+    exists 5000; repeat split; try (left; vm_compute; reflexivity); reflexivity].
 Qed.
 
 Lemma shared_line p : shared p = true -> folded files locate units symbols a p b p.

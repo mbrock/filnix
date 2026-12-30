@@ -69,6 +69,7 @@ Proof.
     site b xs m F thread D' sig Ask Sig Jump|site b xs m F thread D' j' q' r k Ask Route Def Hit].
   - pose proof (ImageRoutes.redirect files locate units relocate i Linked (ins0 "call" [sym name]) u name k r eq_refl Over) as Hit.
     rewrite Away in Hit. injection Hit as J Q. subst k r.
+    specialize (Unique ltac:(discriminate)).
     destruct (ImageAdmission.direct files locate units relocate V L i D c Admit _ _ _ _ _ _ _ _ _ _ _ _ Unique Ask Over)
       as [Target _].
     eexists. exists j,D'. eexists. split; [eapply FunctionImage.direct; eassumption|].
@@ -78,7 +79,8 @@ Proof.
   - rewrite Away in Route. injection Route as J Q. subst k r.
     exists (Suspend i (S p) D c receive),i,D,c. split; [eapply FunctionImage.get; eassumption|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. now split.
-  - destruct (ImageAdmission.thunk files locate units relocate V L i D c Admit _ _ _ _ _ _ _ _ _ _ _ Unique Ask
+  - specialize (Unique ltac:(discriminate)).
+    destruct (ImageAdmission.thunk files locate units relocate V L i D c Admit _ _ _ _ _ _ _ _ _ _ _ Unique Ask
       (indirect _ _ _ _ Away)) as (Target & Label & _).
     eexists. exists j,D'. eexists. split; [eapply FunctionImage.push; eassumption|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].

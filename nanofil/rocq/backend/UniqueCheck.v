@@ -1,6 +1,7 @@
-(** When a call enters another file, its return address must identify
-    the caller. We exclude both ways a linker can share that address:
-    the caller could own the copy it kept or the one it discarded. *)
+(** A call to a function body needs a unique return address. The caller
+    cannot use either copy of a shared [[thunk]] for such a call. A
+    [[getter]] uses a separate check because only its own file and the
+    linker's choice can affect its return. *)
 
 From Stdlib Require Import List String ZArith Lia.
 From Nanofil Require Import Syntax Values Memory Semantics ExternalMachine.
@@ -47,18 +48,16 @@ Proof.
   eapply nth_error_In; eassumption.
 Qed.
 
-Lemma direct_out p l s j q : weak_structure files i -> built A -> share (S p) j q ->
+Lemma direct_spelling p l s j q : weak_structure files i -> built A -> share (S p) j q ->
   nth_error (code A) p = Some l -> helper_form l = ins0 "call" [plt s] ->
-  exists x, relocate i s = Some x /\ locate x = None.
+  l = ins0 "call" [plt s].
 Proof.
   intros Shape Good Share At Call. destruct (direct_shape _ _ Call) as (args & ->).
   destruct Share as [(name & a & b & body & d & _ & _ & _ & W & _ & Eq & _ & R & _ & Plt & Args)|
                      (name & b & a & body & d & _ & _ & _ & _ & W & _ & Eq & R & _ & Plt & Args)];
     destruct (Shape Good name a body W) as (_ & _ & Together & _);
     pose proof (member_at name a body p _ W (proj2 (Together p _ _ At) ltac:(lia)) At) as Member;
-    rewrite (Plt _ _ Member Call) in Member; specialize (Args _ _ _ Member); apply Forall_inv in Args.
-  - destruct Args as (x & X & _ & Miss & _). now exists x.
-  - destruct Args as (x & _ & X & Miss & _). now exists x.
+    exact (Plt _ _ Member Call).
 Qed.
 
 Lemma away p u l h j q v : step files locate relocate i p h l u = Some (next j q (Some (into i p u j q)),v) ->
@@ -94,7 +93,7 @@ Qed.
 
 Theorem continuation_unique : weak_structure files i -> unique_continuation files locate units relocate V L i D c.
 Proof.
-  intros Shape Good Entry Link inv Direct Getter Thunk p u l h j q v Active At Step.
+  intros Shape Good Entry Link inv Direct Getter Thunk p u l h j q v Active At Step Bare.
   destruct (away _ _ _ _ _ _ _ Step) as [Away Bound].
   destruct (named_or_indirect _ _ _ _ Away) as [(a & Dec & Here)|(s & x & Call & Rel & Here)].
   - destruct (Thunk _ _ _ _ _ _ Active At Dec Away) as [_ [(Eq & site & b & xs & m & F & thread & R & sig & Ask & _)|(_ & site & b & xs & m & F & thread & R & r & Ask & GetterAt & Def & _)]].
@@ -110,6 +109,6 @@ Proof.
   - apply unshared; [exact (proj1 Entry)| |].
     { destruct (direct_shape _ _ Call) as (args & ->). eapply Amd64File.returns_to; eassumption. }
     intros k r Share.
-    destruct (direct_out _ _ _ _ _ Shape Good Share At Call) as (y & Y & Miss). congruence.
+    exact (Bare s (direct_spelling _ _ _ _ _ Shape Good Share At Call)).
 Qed.
 End Image.

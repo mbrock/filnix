@@ -42,6 +42,18 @@ Proof.
     unfold PacketRoot.stack_end,PacketRoot.adapter in Range. rewrite Fn in Range. both i;
       change (stack (call_machine c)+8 <= x < stack (call_machine c)+8+8*0) in Range; lia.
 Qed.
+Lemma local_line i x p : line_at (SelectCrossEdge.addr (files i)) x = Some p -> locate x = Some (i,p).
+Proof.
+  intro Hit. apply Amd64File.located in Hit as [Bound <-].
+  assert (All : forallb (fun q => match locate (ViewFiles.addr i q) with
+    | Some (j,r) => if Fin.eq_dec i j then Nat.eqb q r else false | None => false end)
+    (seq 0 (List.length (listing i))) = true) by (both i; vm_compute; reflexivity).
+  apply forallb_forall with (x:=p) in All; [|rewrite in_seq; split; [lia|exact Bound]].
+  change (locate (ViewFiles.addr i p) = Some (i,p)).
+  destruct (locate _) as [[j r]|]; [|discriminate]. destruct (Fin.eq_dec i j); [|discriminate].
+  apply Nat.eqb_eq in All. now subst.
+Qed.
+
 Theorem linked : image_links files locate (fun _ => 0%nat) reloc views2 (fun _ _ => None).
 Proof.
   intros i D c. cbn zeta. intros (_ & [R|G] & _).
@@ -60,7 +72,8 @@ Proof.
     + split; [exact Space|]. split; [exact Back|]. split.
       * intros site b vs t p u F thread D' n j q [Bad _]. discriminate.
       * split; [intros site b vs t p u F thread D' n x [Bad _]; discriminate|split].
-        -- intros j q n [Ne [Label _]] [(b & _ & _ & Bad & _)|(g & [Copy _] & _)]; [discriminate|].
+        -- split; [|apply separate_returns; exact local_line].
+           intros j q n [Ne [Label _]] [(b & _ & _ & Bad & _)|(g & [Copy _] & _)]; [discriminate|].
            destruct (copied _ _ Copy) as [-> ->]. destruct (cases j) as [->| ->]; [contradiction|].
            change (Some 153%nat = Some q) in Label. injection Label as <-.
            split; [exact (LockHelpers.runtime dst D DH)|]. split; [|exact (LockSites.sites D c H)].

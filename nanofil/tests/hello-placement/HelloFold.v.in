@@ -48,7 +48,8 @@ Proof.
   destruct (first (seen (idx j)) s) as [y|] eqn:B; [|discriminate].
   rewrite !andb_true_iff, Pos.eqb_eq, negb_true_iff, String.eqb_neq.
   intros [[[[<- P] Q] Ne] Out]. destruct (External i j s x A B P Q Ne Out) as (z & R & S & Miss & U & V).
-  exists z. do 5 (split; [assumption|]). rewrite !Runtime. split; reflexivity.
+  exists z. split; [exact R|]. split; [exact S|]. split; [now left|].
+  split; [exact U|]. split; [exact V|]. rewrite !Runtime. split; reflexivity.
 Qed.
 Lemma shared i a j b n name : In (idx i,a,idx j,b,n,name) pairs ->
   (forall k, k < n -> let x := address_of (addr (files i)) (a+k) in

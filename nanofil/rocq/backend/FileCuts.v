@@ -153,7 +153,7 @@ Definition getter_structure : Prop := forall j q n p x u m receive,
   cold_sites files locate relocate w (active_world V j D) i c j q n ->
   nth_error (code A) p = Some x -> foreign files locate relocate i x u = Some (j,q) ->
   (exists log, reaches files locate relocate i c log i p u /\ depth log O) ->
-  represents_memory w u m -> getter_request files w c i j n x u receive -> unique_line files locate i (S p) ->
+  represents_memory w u m -> getter_request files w c i j n x u receive -> getter_return_pc files locate i p j ->
   pushable p u -> stack u mod 16 = 0 -> limit u = limit (call_machine c) ->
   limit u - stack_slack <= stack u - 8 -> stack u <= stack (call_machine c) ->
   exists state : nat -> machine -> Prop,
@@ -171,14 +171,15 @@ Definition getter_structure : Prop := forall j q n p x u m receive,
           call_helper (rt B) name t = None /\ helper_stop (rt B) name t = Some why /\
           allowed_stop (active_world V j D) name t why.
 
-(** When the processor enters another file, the address it pushed
-    must name just one line. The same rule covers a direct call,
-    a call to a getter and a call through a function object. *)
+(** A direct call to a bare symbol and a call through a function object
+    need a unique continuation. A [[getter]] uses the linkage table
+    and checks only the two lookups that its return performs. *)
 Definition unique_continuation : Prop := built A -> admitted_here ->
   image_linked files locate unit_of relocate -> forall inv,
   direct_cut inv -> getter_cut inv -> thunk_cut inv -> forall p u l h j q v,
     active inv p u -> nth_error (code A) p = Some l ->
     step files locate relocate i p h l u = Some (next j q (Some (into i p u j q)),v) ->
+    (forall s, l <> ins0 "call" [plt s]) ->
     unique_line files locate i (S p).
 
 (** A direct call reaches the implementation with RSI still zero.

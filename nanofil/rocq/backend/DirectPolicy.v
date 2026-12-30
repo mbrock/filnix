@@ -82,10 +82,8 @@ Proof.
   assert (Unique:unique_line files locate i (S p)).
   { apply (UniqueCheck.unshared files locate units relocate i _ Place).
     - eapply Amd64File.returns_to; eassumption.
-    - intros t r Share. destruct (UniqueCheck.direct_out files locate units relocate i p _ name t r
-        (StructureCheck.structure files i) Good Share At eq_refl) as (y & Y & Miss).
-      destruct (proj1 Linked i name) as [(a & z & _ & [Found _] & Rel & _)|[[No _]|(x & h & key & _ & No & _)]];
-        [congruence|exact (No j q Over)|exact (No j q Over)]. }
+    - intros t r Share. pose proof (UniqueCheck.direct_spelling files locate units relocate i p _ name t r
+        (StructureCheck.structure files i) Good Share At eq_refl). discriminate. }
   pose proof (ImageAdmission.child files locate V i D c sites j p F thread D' inner (proj1 Over) Unique
     (proj1 Entry) Cont Wire Context Enter Source Reg Cross Runtime Sites) as Child.
   destruct Source as (Valid & Ready & Base & Loan & Less & Links & Rows & Map & Args).

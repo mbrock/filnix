@@ -57,12 +57,12 @@ Qed.
 Lemma visitor rest i D c p u l j q n receive inv : scope i = true ->
   entry files locate relocate (ImageViews.active_world V i D) i c -> cuts files locate units relocate V L i D c inv ->
   active files locate relocate i c inv p u -> nth_error (code (files i)) p = Some l ->
-  foreign files locate relocate i l u = Some (j,q) -> unique_line files locate i (S p) ->
+  foreign files locate relocate i l u = Some (j,q) ->
   getter_route files locate i j q n -> helper_form l = ins0 "call" [plt (getter_symbol (name_text n))] ->
   getter_request files (ImageViews.active_world V i D) c i j n l u receive ->
   holds (Suspend i (S p) D c receive :: rest) j i D c q (push_address u (address_of (addr (files i)) (S p))).
 Proof.
-  intros InScope Entry (_ & _ & _ & [_ Inside] & Transfer) Active At Away Unique Route Form Request.
+  intros InScope Entry (_ & _ & _ & [_ Inside] & Transfer) Active At Away Route Form Request.
   pose proof (proj2 (proj2 Closed i InScope) _ _ _ Route) as ThereIn. split; [exact ThereIn|].
   destruct (Inside _ _ Active) as (_ & _ & (ir & Reach & _) & _).
   destruct (Transfer _ _ _ _ _ Active At Away) as (Room & accept & Offer & _).
@@ -74,11 +74,15 @@ Proof.
   - assert (Bind : getter_binding files (ImageViews.active_world V i D) i j n).
     { destruct Request as [b [Function|(g & Data & _)]|loc K ro arrays g flag _ _ Data _ _ _ _ _ _];
         [left; now exists b|right; now exists g|right; now exists g]. }
-    destruct (Links i InScope D c Entry) as (_ & _ & _ & _ & _ & _ & Honest & _).
+    destruct (Links i InScope D c Entry) as (_ & _ & _ & _ & _ & _ & [Honest Returns] & _).
+    assert (Pc : getter_return_pc files locate i p j).
+    { destruct (proj2 Active) as (log & History & Depth).
+      refine (Returns log p u j q n line History Depth At Form Away Route _).
+      destruct (direct_shape _ _ Form) as [args ->]. eapply Amd64File.returns_to; [exact At|exact (proj1 Room)]. }
     destruct (Honest _ _ _ Route Bind) as (Runtime & Provider & Sites).
     pose proof (cache_clear _ _ _ (proj1 (proj2 Entry))) as Ready.
     destruct (ImageGetter.getter files locate relocate V i D c j q n p line u m receive (Good j ThereIn) Runtime
-      Ready Route Bind Provider Sites At Away (proj2 Active) Mem Request Unique Room Align Limit Low High) as (state & Here & All).
+      Ready Route Bind Provider Sites At Away (proj2 Active) Mem Request Pc Room Align Limit Low High) as (state & Here & All).
     right. split; [now exists ir|]. exists state. split; [exact Here|]. intros pc t H.
     destruct (All _ _ H) as (Rec & Prog & Own & Line & Run).
     split; [exact Rec|]. split; [exact Prog|]. split; [exact Own|]. split; [exact Line|].
@@ -113,7 +117,9 @@ Proof.
     pose proof (conj Place (conj (Links i InScope) Entry)) as Admit;
     pose proof (StructureCheck.unique files locate units relocate V L i old origin (Good i InScope) Admit Linked inv Direct Getter Thunk
       p u l h j q _ Active At Step) as Unique.
-  - destruct (ImageAdmission.direct files locate units relocate V L i old origin Admit _ _ _ _ _ _ _ _ _ _ _ _ Unique Ask Over)
+  - pose proof Ask as (_ & _ & _ & _ & _ & _ & Line & _). unfold A in Line.
+    rewrite At in Line. injection Line as Eq. subst l. specialize (Unique ltac:(discriminate)).
+    destruct (ImageAdmission.direct files locate units relocate V L i old origin Admit _ _ _ _ _ _ _ _ _ _ _ _ Unique Ask Over)
       as (_ & _ & Child).
     apply begin; [exact (proj1 (proj2 Closed i InScope) _ _ _ Over)|exact Child| | |exact (proj2 (proj2 Target))].
     { do 3 eexists. split; [exact Reach|]. split; [exact (proj2 (proj2 Target))|exact Why]. }
@@ -122,6 +128,7 @@ Proof.
       Ask Over x y o before Result) as [-> Delivery]. rewrite (proj1 Unique).
     eexists. exists tail. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|now exists o].
   - pose proof Ask as [(_ & Line & _) _]. unfold A in Line. rewrite At in Line. injection Line as Eq. subst l.
+    specialize (Unique ltac:(discriminate)).
     pose proof (ImagePush.indirect files locate relocate i u j q Away) as Hit.
     destruct (ImageAdmission.thunk files locate units relocate V L i old origin Admit _ _ _ _ _ _ _ _ _ _ _ Unique Ask Hit)
       as (_ & _ & Child).
@@ -137,13 +144,13 @@ Proof.
     eexists. exists tail. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|now exists o].
   - pose proof (proj2 (proj2 Closed i InScope) _ _ _ Route) as There.
     destruct (Links i InScope old origin Entry) as ((_ & Packets & _) & _).
-    destruct (Packets _ _ _ _ _ _ _ _ _ _ _ Ask Route Packet) as (t & Hit & (_ & _ & _ & _ & Label0) & _).
+    destruct (Packets _ _ _ _ _ _ _ _ _ _ _ Ask Route Packet) as (t & Hit & (_ & _ & _ & _ & Label0) & Pc & _).
     pose proof Target as (_ & _ & _ & _ & Label). unfold B in Label. rewrite Label in Label0. injection Label0 as <-.
     destruct (PacketAdmission.transfer files locate units relocate V L i old origin _ _ _ _ _ _ _ _ _ _ _ _
       (Good j There) (Links i InScope) Entry Envs Ask Route Packet Hit) as (_ & _ & Child & Accept).
     apply begin; [exact There|exact Child| | |exact Label].
     { do 3 eexists. split; [exact Reach|]. split; [exact Label|exact Why]. }
-    intros x y o before Pc Result. destruct (Accept _ _ _ _ Result) as [-> Delivery]. rewrite (proj1 Unique).
+    intros x y o before Ret Result. destruct (Accept _ _ _ _ Result) as [-> Delivery]. rewrite (proj1 Pc).
     eexists. exists tail. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|now exists o,before].
   - rewrite At in Here. injection Here as <-. eapply visitor; eassumption.
 Qed.

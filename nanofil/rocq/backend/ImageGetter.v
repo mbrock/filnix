@@ -90,7 +90,7 @@ Lemma warm j q n p u m b : let B := files j in built B -> honest (ImageViews.act
   getter_route files locate i j q n -> provider_row files w (ImageViews.at_file V j) i j n ->
   represents_memory w u m -> (function_binding files w i j n b \/
     exists g, data_binding files w i j n g /\ published u g /\ b = payload_base g) ->
-  unique_line files locate i (S p) -> pushable files i p u -> limit u = limit (call_machine c) ->
+  getter_return_pc files locate i p j -> pushable files i p u -> limit u = limit (call_machine c) ->
   limit u - stack_slack <= stack u - 8 -> stack u <= stack (call_machine c) ->
   exists state : nat -> machine -> Prop, state q (push_address u (address_of (addr A) (S p))) /\
     forall r t, state r t -> recognised (code B) r /\ progress files locate relocate j r t /\
@@ -145,7 +145,7 @@ Proof.
       { change (caller_pc (set_reg S64 RDX b (set_reg S64 RAX b v)) = k).
         unfold caller_pc,stack. rewrite !get_set_reg_other by discriminate. exact (SelectCall.saved_address (addr A) u (S p) Bound). }
       unfold step. rewrite pop_address by exact Read. rewrite PC. unfold y. rewrite SP,Z.sub_add.
-      unfold k,A. rewrite (Apart j Ne),Hit. reflexivity. }
+      unfold k,A. rewrite Apart,Hit. reflexivity. }
     exists (fun r s => exists z first last, (z <= 6)%nat /\ r = (q+z)%nat /\ s = state first last z).
     split; [exists 0%nat,(fun _ => false),(fun _ => false); split; [lia|split; [lia|reflexivity]]|].
     intros r s (z & first & last & Z & -> & ->).
@@ -216,7 +216,7 @@ Proof.
   assert (Ret : forall h, step files locate relocate j (S (S q)) h (ins0 "ret" []) y =
     Some (next i (S p) (Some (back j i (S p) t)),t)).
   { intro h. unfold step. rewrite pop_address by exact Read. rewrite PC,SP,Z.sub_add.
-    unfold k,A. rewrite (Apart j Ne),Hit. reflexivity. }
+    unfold k,A. rewrite Apart,Hit. reflexivity. }
   exists (fun r s => (r = q /\ s = v) \/ (r = S q /\ s = x) \/ (r = S (S q) /\ s = y)).
   split; [left; now split|]. intros r s [[-> ->]|[[-> ->]|[-> ->]]].
   all: lazymatch goal with H : nth_error _ ?pc = Some _ |- recognised _ ?pc /\ _ =>

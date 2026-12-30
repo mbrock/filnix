@@ -97,7 +97,7 @@ Proof.
       destruct (ImageBinding.reroutes _ _ _ _ _ _ _ Bad) as (key & Call & _).
       rewrite (ImageBinding.silent _ _ _ _ _ _ original_pair) in Call. discriminate. }
     split.
-    { intros j q n Route _. split; [apply honest_at|].
+    { split; [|apply separate_returns; exact local_line]. intros j q n Route _. split; [apply honest_at|].
       split; [exact (external_owner pair locate i j q n w _ (no_external_data i) Route)|].
       intros pc v g flag _ _ _ Import. discriminate. }
     rewrite (ImagePoint.fixed_not_adapter _ _ _ Ready).

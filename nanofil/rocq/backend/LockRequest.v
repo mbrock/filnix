@@ -60,7 +60,7 @@ Proof.
   split; [exists []; split; [exact arrived|constructor]|]. split; [exact admitted|]. split; [exact provider_built|].
   split; [apply LockHelpers.runtime; intros x Bad; contradiction|].
   split; [split; [discriminate|split; [vm_compute; reflexivity|exists (ViewFiles.addr dst 153); vm_compute; easy]]|].
-  split; [split; [vm_compute; reflexivity|intros j Ne; both j; [contradiction|vm_compute; reflexivity]]|].
+  split; [split; vm_compute; reflexivity|].
   split; [split; [apply Nat.ltb_lt; vm_compute; reflexivity|vm_compute; easy]|]. split.
   { do 4 (split; [vm_compute; easy|]). split; [right; vm_compute; easy|].
     intros off [<-|[<-|[<-|[<-|[]]]]]; reflexivity. }

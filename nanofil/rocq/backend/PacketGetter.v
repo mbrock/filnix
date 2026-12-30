@@ -39,7 +39,7 @@ Proof.
   { destruct Pair as [(_ & _ & _ & Lower & _)|(g & (_ & flag & _ & Row & _) & _)];
       [exact (proj1 (PacketRuntime.pin empty_frame n b Lower))|discriminate]. }
   subst n.
-  assert (Unique : unique_line pair locate src 202) by (split; [reflexivity|intros i Ne; destruct (either_file i) as [->| ->]; [contradiction|reflexivity]]).
+  assert (Unique : getter_return_pc pair locate src 201 dst) by (split; reflexivity).
   assert (Hist : represents_memory shared (get_in hs) m) by (split; [intros x X; reflexivity|split; [apply get_fixed|left; vm_compute; easy]]).
   assert (Provider : provider_row pair shared shared src dst name) by (intros g flag _ Row; discriminate).
   pose proof (ImageGetter.warm pair locate relocate (ImageViews.constant shared) src empty_frame first dst r name 201%nat (get_in hs) m b (build dst)

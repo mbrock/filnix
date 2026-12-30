@@ -127,7 +127,7 @@ Proof.
         -- intros site b vs t p u F thread D' n x _ (r & key & (_ & _ & Lab) & _ & Link & Diff & _).
            unfold relocate in Link. rewrite (@Amd64File.linked _ _ (addr (pair i)) n r Lab) in Link.
            injection Link as Eq. contradiction (Diff (eq_sym Eq)).
-        -- intros j q n _ _. split.
+        -- split; [|apply separate_returns; exact local_line]. intros j q n _ _. split.
            ++ apply runtime_ok. exact (proj1 (proj2 (PacketSpace.bounds _ _ _ R))).
            ++ split; [intros g flag _ Import|intros p u g flag _ _ _ Import]; discriminate.
         -- split.

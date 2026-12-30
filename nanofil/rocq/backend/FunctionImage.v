@@ -6,10 +6,9 @@
     Two files can share a hidden weak thunk for a library function.
     Each caller follows its own listing at the addresses of the copy
     the linker kept. If the getter itself lies in the image, its
-    return address cannot tell us which caller's listing to resume.
-    We exclude that case when two files share the thunk, even within
-    one link unit. We also require
-    identical bodies. A weak declaration can add a null test that
+    return address selects the copy that the linker kept. We check
+    that this copy belongs to the caller when it makes the call.
+    We also require identical bodies. A weak declaration can add a null test that
     the other caller's thunk lacks. *)
 
 From Stdlib Require Import List String ZArith.
@@ -81,6 +80,13 @@ Definition weak_body i name p body := exists t pre post n,
   p = (List.length pre + n)%nat /\ label_pc (code (files i)) name = Some p /\
   skipn n ls = (body ++ [Dir (DSize (LSym name))])%list.
 
+(** One caller may itself define the [[getter]]. Its local lookup must
+    agree with the image. Every other caller must leave both the name
+    and the address to the provider. *)
+Definition getter_side i k r s x :=
+  (i = k /\ line_at (addr (files i)) x = Some r /\ label_pc (code (files i)) s = Some r) \/
+  (i <> k /\ line_at (addr (files i)) x = None /\ label_pc (code (files i)) s = None).
+
 (** Branches name local labels. The getter and failure routines use
     the linkage table. Both views must resolve each operand to the
     same address and give each helper the same behavior. *)
@@ -90,7 +96,13 @@ Definition same_operand i j o :=
       label_pc (code (files i)) s = Some p /\ label_pc (code (files j)) s = Some q /\
       address_of (addr (files i)) p = address_of (addr (files j)) q
   | OPlt (LSym s) | OGotpcrel (LSym s) => exists x,
-      relocate i s = Some x /\ relocate j s = Some x /\ locate x = None /\
+      relocate i s = Some x /\ relocate j s = Some x /\
+      (locate x = None \/ exists k r n,
+        locate x = Some (k,r) /\ i <> j /\ getter_side i k r s x /\ getter_side j k r s x /\
+        s = getter_symbol (name_text n) /\ label_pc (code (files k)) s = Some r /\
+        (function_ok (program (files k)) n = true \/ exists lk a items fs,
+          In (IData n lk a items) (program (files k)) /\
+          EmitData.linkage_flags lk = Some (TAtom "export",fs))) /\
       symbol_address (rt (files i)) s = Some x /\ symbol_address (rt (files j)) s = Some x /\
       (forall u, call_helper (rt (files i)) s u = call_helper (rt (files j)) s u) /\
       (forall u, helper_stop (rt (files i)) s u = helper_stop (rt (files j)) s u)
@@ -138,6 +150,12 @@ Definition lookup i x := match line_at (addr (files i)) x with
     have its own view of a library thunk. *)
 Definition unique_line i p := let x := address_of (addr (files i)) p in
   locate x = Some (i,p) /\ forall j, i <> j -> line_at (addr (files j)) x = None.
+
+(** The getter first looks for the return address in its own file.
+    If that lookup fails, the image must select the caller's copy.
+    Other copies in files that did not provide the getter do not matter. *)
+Definition getter_return_pc i p j := let x := address_of (addr (files i)) (S p) in
+  locate x = Some (i,S p) /\ line_at (addr (files j)) x = None.
 
 (** The compiler emits a weak [[thunk]] for atexit. The linker can
     send the call straight to a library function instead. We check
@@ -480,6 +498,22 @@ Definition packet_links (view : id -> world) i w origin :=
       generic_route A B site b q /\ unique_line i (S p) /\
       generic_static W B origin c /\ honest W (rt B) /\ image_sites W j c.
 
+(** A discarded copy may have no callers. We check its return address
+    only if execution reaches the call and enters another file. *)
+Definition getter_returns i c := forall log p u j q n l,
+  reaches i c log i p u -> depth log O -> nth_error (code (files i)) p = Some l ->
+  helper_form l = ins0 "call" [plt (getter_symbol (name_text n))] ->
+  foreign i l u = Some (j,q) -> getter_route i j q n ->
+  line_at (addr (files i)) (address_of (addr (files i)) (S p)) = Some (S p) -> getter_return_pc i p j.
+
+Lemma separate_returns (local : forall i x p, line_at (addr (files i)) x = Some p -> locate x = Some (i,p))
+    i c : getter_returns i c.
+Proof.
+  intros log p u j q n l _ _ _ _ _ [Ne _] Here. apply local in Here.
+  split; [exact Here|]. destruct (line_at _ _) as [r|] eqn:Hit; [|reflexivity].
+  apply local in Hit. congruence.
+Qed.
+
 (** The linker identifies the file and the line after the entry label.
     The caller sees an external symbol there. The processor sees code.
     The runtime still supplies the registered memory and stack laws.
@@ -513,7 +547,7 @@ Definition links_with (view : id -> world) (getters : world -> id -> footprint -
     (forall j, ~ defines (files j) site) /\ L (env A) (site_name site) = None /\
     (exists sig, fast_object w (site_name site) = Some (sig,x)) /\
     SelectCrossEdge.answer (LinkedIR.E_link L) w A site b xs m p u F D') /\
-  getters w i D origin /\
+  (getters w i D origin /\ getter_returns i origin) /\
   (forall site b xs m p u F thread D', PacketRoot.adapter origin = true ->
     ImageOrigin.generic_ask w (program A) (addr A) (table A) origin site b xs m p u F thread D' ->
     (forall x, symbol_address (rt A) (getter_symbol (name_text (site_name site))) = Some x -> locate x = None) ->
@@ -583,9 +617,9 @@ Definition function_links := links_with (ImageViews.at_file V) (fun w i D _ =>
 Lemma external_links i : data_at i -> function_links i -> links_at i.
 Proof.
   intros External Old D c A w Entry.
-  destruct (Old D c Entry) as (Library & Free & Space & Overflow & Direct & Bound & Get & Thunk).
+  destruct (Old D c Entry) as (Library & Free & Space & Overflow & Direct & Bound & [Get Returns] & Thunk).
   split; [exact Library|]. split; [exact Free|]. split; [exact Space|]. split; [exact Overflow|].
-  split; [exact Direct|]. split; [exact Bound|]. split; [|exact Thunk]. intros j q n Route Binding.
+  split; [exact Direct|]. split; [exact Bound|]. split; [|exact Thunk]. split; [|exact Returns]. intros j q n Route Binding.
   split.
   2: { split; [exact (external_owner i j q n w _ External Route)|].
        intros p u g flag _ _ [Value _]. destruct Route as (_ & _ & x & Sym & Hit).
@@ -666,7 +700,7 @@ Proof.
   split; [exact Row|].
   destruct (Services _ _ Member Local Form) as [Miss|(k & r & z & Eq & Route & Bind)].
   { rewrite (Miss x Symbol) in Hit. discriminate. }
-  destruct (Links D c Entry) as (_ & _ & _ & _ & _ & _ & Providers & _).
+  destruct (Links D c Entry) as (_ & _ & _ & _ & _ & _ & [Providers _] & _).
   pose proof (proj1 (Providers k r z Route Bind)) as Honest.
   destruct Route as (_ & _ & y & Sym & There). rewrite <- Eq,Symbol in Sym. injection Sym as <-.
   rewrite Hit in There. injection There as <- <-. exact (proj1 (linked_functions _ _ Honest n b Row)).
