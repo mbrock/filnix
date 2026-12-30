@@ -130,7 +130,7 @@ Definition rt := arena_runtime (fun name => match label_pc code name with
   | Some pc => Some (addr pc) | None => sample_symbol arena_origins name end).
 Definition link : addresses rt code.
 Proof.
-  refine (Build_addresses rt code addr (fun x =>
+  refine (exact_addresses rt code addr (fun x =>
     if Nat.ltb (index_of x) (List.length code) && (addr (index_of x) =? x) then Some (index_of x) else None)
     _ _ (fun _ => None) _ _).
   - intros pc Bound. change (pc < 137)%nat in Bound. unfold addr,sample_address.

@@ -30,7 +30,7 @@ Definition origin := mkFunctionCall (call_label (entry src)) (fn src) [] memory 
 Definition index j x := find (fun p => addr j p =? x) (seq 0 (List.length (listing j))).
 Definition layout j : addresses (rt j) (listing j).
 Proof.
-  refine (Build_addresses _ _ (addr j) (index j) _ _ (fun _ => None) _ _).
+  refine (exact_addresses _ _ (addr j) (index j) _ _ (fun _ => None) _ _).
   - intros i Bound. assert (All : forallb (fun k => (0 <=? addr j k) && (addr j k <? size_modulus S64))
       (seq 0 (List.length (listing j))) = true) by (both j; vm_compute; reflexivity).
     apply forallb_forall with (x:=i) in All; [now rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in All|rewrite in_seq; lia].

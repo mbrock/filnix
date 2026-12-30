@@ -25,7 +25,7 @@ Definition callee_rt := mkLinkage labels (call_helper (runtime SelectStubExample
 Definition index x := find (fun i => addr i =? x) (seq 0 (List.length listing)).
 Definition target : addresses callee_rt listing.
 Proof.
-  refine (Build_addresses _ listing addr index _ _ (fun _ => None) _ _).
+  refine (exact_addresses _ listing addr index _ _ (fun _ => None) _ _).
   - intros i Bound. assert (All : forallb (fun j => (0 <=? addr j) && (addr j <? size_modulus S64))
       (seq 0 (List.length listing)) = true) by (vm_compute; reflexivity).
     apply forallb_forall with (x:=i) in All; [now rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in All|rewrite in_seq; lia].
@@ -76,8 +76,9 @@ Definition caller_rt := mkLinkage (fun name => match label_pc code name with
 Definition caller : addresses caller_rt code.
 Proof.
   refine (Build_addresses _ code sample_address (line_at (link dispatch)) (address_word _ _ (link dispatch))
-    (resolve _ _ (link dispatch)) (external_at (link dispatch)) _ _).
-  - intros x n. cbn [link external_at]. destruct (Z.eqb_spec x 8193); [subst x|discriminate]. intros [= <-]. now split.
+    (located _ _ (link dispatch)) (covers _ _ (link dispatch))
+    (Amd64File.returns_to _ _ (link dispatch)) (enters_at _ _ (link dispatch)) (external_at (link dispatch)) _ _).
+  - intros x n. cbn [link exact_addresses external_at]. destruct (Z.eqb_spec x 8193); [subst x|discriminate]. intros [= <-]. now split.
   - intros name i At. cbn [caller_rt symbol_address]. now rewrite At.
 Defined.
 

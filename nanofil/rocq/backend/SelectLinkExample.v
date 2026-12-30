@@ -107,7 +107,7 @@ Proof.
     apply forallb_forall with (x:=pc) in Only; [|exact (on_route _ _ Reach)].
     rewrite Here,Local,Form in Only. apply String.eqb_eq in Only. subst name.
     vm_compute in Kind. intuition discriminate.
-  - cbn [a link external_at] in Target. destruct (_ =? _); [|discriminate]. injection Target as <-.
+  - cbn [a link exact_addresses external_at] in Target. destruct (_ =? _); [|discriminate]. injection Target as <-.
     vm_compute in Kind. intuition discriminate.
 Qed.
 
@@ -189,7 +189,7 @@ Definition shifted := mkLinkage (fun name => match label_pc code name with
 
 Definition collision_link : addresses shifted code.
 Proof.
-  refine (Build_addresses shifted code (fun pc => 8125 + Z.of_nat pc)
+  refine (exact_addresses shifted code (fun pc => 8125 + Z.of_nat pc)
     (fun x => if (8125 <=? x) && (x <? 8327) then Some (Z.to_nat (x-8125)) else None)
     _ _ (fun _ => None) _ _).
   - intros pc Bound. change (pc < 202)%nat in Bound. change (0 <= 8125 + Z.of_nat pc < 18446744073709551616). lia.
@@ -218,7 +218,7 @@ Definition shared := mkLinkage (fun s => if String.eqb s first || String.eqb s s
 
 Definition targets : addresses shared [].
 Proof.
-  refine (Build_addresses shared [] Z.of_nat (fun _ => None) _ _
+  refine (exact_addresses shared [] Z.of_nat (fun _ => None) _ _
     (fun x => if x =? 6924080 then Some first else None) _ _).
   - cbn. lia.
   - cbn. split; [discriminate|lia].

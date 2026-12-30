@@ -90,7 +90,7 @@ Definition rt := mkLinkage (fun name => match label_pc code name with
   (fun name u => if String.eqb name symbol then Some (set_reg S64 RAX 0 u) else None) no_stops.
 Definition link : addresses rt code.
 Proof.
-  refine (Build_addresses rt code Z.of_nat (fun x =>
+  refine (exact_addresses rt code Z.of_nat (fun x =>
     if (0 <=? x) && Nat.ltb (Z.to_nat x) (List.length code) then Some (Z.to_nat x) else None)
     _ _ (fun x => if x =? 1024 then Some symbol else None) _ _).
   - intros pc Bound. vm_compute in Bound. change (0 <= Z.of_nat pc < 18446744073709551616). lia.

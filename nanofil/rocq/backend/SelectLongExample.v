@@ -61,7 +61,7 @@ Definition rt := mkLinkage (fun n => match label_pc code n with
 Definition index_of x := Z.to_nat ((x-4096)/256).
 Definition link : addresses rt code.
 Proof.
-  refine (Build_addresses rt code sample_address (fun x =>
+  refine (exact_addresses rt code sample_address (fun x =>
     if Nat.ltb (index_of x) (List.length code) && (sample_address (index_of x) =? x) then Some (index_of x) else None)
     _ _ (fun x => if x =? 999 then Some "shared" else None) _ _).
   - intros pc Bound. vm_compute in Bound. change (0 <= 4096 + 256 * Z.of_nat pc < 18446744073709551616). lia.

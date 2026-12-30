@@ -20,7 +20,7 @@ Definition rt := mkLinkage (fun name => option_map sample_address (label_pc code
 Definition index_of x := Z.to_nat ((x-4096)/256).
 Definition a : addresses rt code.
 Proof.
-  refine (Build_addresses rt code sample_address (fun x => if (Nat.ltb (index_of x) (List.length code) &&
+  refine (exact_addresses rt code sample_address (fun x => if (Nat.ltb (index_of x) (List.length code) &&
     (sample_address (index_of x) =? x)) then Some (index_of x) else None) _ _ (fun _ => None) _ _).
   - intros pc Bound. change (pc < 477)%nat in Bound. change (0 <= sample_address pc < 18446744073709551616).
     unfold sample_address. lia.

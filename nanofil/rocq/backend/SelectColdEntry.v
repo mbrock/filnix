@@ -512,7 +512,7 @@ Qed.
 
 Definition link : addresses runtime code.
 Proof.
-  refine (Build_addresses runtime code addr (fun x => if (Nat.ltb (index_of x) (List.length code) &&
+  refine (exact_addresses runtime code addr (fun x => if (Nat.ltb (index_of x) (List.length code) &&
     (addr (index_of x) =? x)) then Some (index_of x) else None) _ _ (fun _ => None) _ _).
   - intros pc Bound. change (pc < 173)%nat in Bound. change (0 <= addr pc < 18446744073709551616).
     unfold addr,data_base,sample_address. do 15 (destruct pc; [cbn; lia|]). lia.

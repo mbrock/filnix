@@ -186,7 +186,7 @@ Definition rt := arena_runtime (fun name => match label_pc code name with
   | Some pc => Some (sample_address pc) | None => sample_symbol arena_origins name end).
 Definition link : addresses rt code.
 Proof.
-  refine (Build_addresses rt code sample_address (fun x =>
+  refine (exact_addresses rt code sample_address (fun x =>
     if Nat.ltb (index_of x) (List.length code) && (sample_address (index_of x) =? x) then Some (index_of x) else None)
     _ _ (fun _ => None) _ _).
   - intros pc Bound. vm_compute in Bound. change (0 <= 4096 + 256 * Z.of_nat pc < 18446744073709551616). lia.

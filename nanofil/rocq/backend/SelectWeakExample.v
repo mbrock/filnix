@@ -48,7 +48,7 @@ Definition rt := mkLinkage (fun name => match label_pc code name with
   | Some pc => Some (addr pc) | None => sample_symbol [] name end) (fun _ _ => None) (fun _ _ => None).
 Definition a : addresses rt code.
 Proof.
-  refine (Build_addresses rt code addr (fun x => if (Nat.ltb (index_of x) (List.length code) &&
+  refine (exact_addresses rt code addr (fun x => if (Nat.ltb (index_of x) (List.length code) &&
     (addr (index_of x) =? x)) then Some (index_of x) else None) _ _ (fun _ => None) _ _).
   - intros pc Bound. change (pc < 787)%nat in Bound. change (0 <= addr pc < 18446744073709551616). unfold addr. lia.
   - intros x pc. split.

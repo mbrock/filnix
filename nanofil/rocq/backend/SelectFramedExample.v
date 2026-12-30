@@ -403,7 +403,7 @@ Local Abbreviation index := SelectPollExample.index_of.
 Local Abbreviation quiet := SelectPollExample.quiet.
 Definition link : addresses (runtime damage) code.
 Proof.
-  refine (Build_addresses _ code sample_address (fun x =>
+  refine (exact_addresses _ code sample_address (fun x =>
     if Nat.ltb (index x) (List.length code) && (sample_address (index x) =? x) then Some (index x) else None)
     _ _ (fun _ => None) _ _).
   - intros pc Bound. vm_compute in Bound. change (0 <= 4096 + 256 * Z.of_nat pc < 18446744073709551616). lia.

@@ -185,7 +185,7 @@ Definition index_of x := Z.to_nat ((x-4096)/256).
 Definition addresses_at code next (small : (List.length code < 200)%nat /\
     label_pc code adapter = None /\ label_pc code variadic_entry = None) : addresses (linkage_at code next) code.
 Proof.
-  refine (Build_addresses (linkage_at code next) code sample_address (fun x => if (Nat.ltb (index_of x) (List.length code) &&
+  refine (exact_addresses (linkage_at code next) code sample_address (fun x => if (Nat.ltb (index_of x) (List.length code) &&
     (sample_address (index_of x) =? x)) then Some (index_of x) else None) _ _
     (fun x => if x =? 8193 then Some adapter else if x =? 8195 then Some variadic_entry else None) _ _).
   - intros pc Bound. destruct small as [Size _]. change (0 <= sample_address pc < 18446744073709551616).
@@ -305,7 +305,7 @@ Definition private := Eval vm_compute in match Abi.lower_function (Abi.module_sy
 Definition body_pc := Eval vm_compute in match label_pc lines private with Some pc => pc | None => 0%nat end.
 Definition addresses_here : addresses link lines.
 Proof.
-  refine (Build_addresses link lines sample_address (fun x => if (Nat.ltb (index_of x) (List.length lines) &&
+  refine (exact_addresses link lines sample_address (fun x => if (Nat.ltb (index_of x) (List.length lines) &&
     (sample_address (index_of x) =? x)) then Some (index_of x) else None) _ _ (fun _ => None) _ _).
   - intros pc Bound. vm_compute in Bound. change (0 <= sample_address pc < 18446744073709551616).
     unfold sample_address. lia.

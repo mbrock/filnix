@@ -44,18 +44,22 @@ Definition runtime i := mkLinkage (symbols i) (fun _ _ => None) no_stops.
 Definition index i x := find (fun p => pc i p =? x) (seq 0 191).
 Lemma length_code i : List.length (listing (side i)) = 191%nat.
 Proof. destruct (either i) as [->| ->]; reflexivity. Qed.
+Lemma own i p : (p < 191)%nat -> index i (pc i p) = Some p.
+Proof.
+  intro Bound. assert (All : forallb (fun j => match index i (pc i j) with
+    | Some k => Nat.eqb k j | None => false end) (seq 0 191) = true)
+    by (destruct (either i) as [->| ->]; vm_compute; reflexivity).
+  apply forallb_forall with (x:=p) in All; [|rewrite in_seq; lia].
+  destruct (index _ _) as [k|]; [apply Nat.eqb_eq in All; now subst|discriminate].
+Qed.
 Definition addresses_for i : addresses (runtime i) (listing (side i)).
 Proof.
-  refine (Build_addresses _ _ (pc i) (index i) _ _ (fun _ => None) _ _).
+  refine (exact_addresses _ _ (pc i) (index i) _ _ (fun _ => None) _ _).
   - intros p. rewrite length_code. unfold pc. change (size_modulus S64) with 18446744073709551616.
     destruct (_ && _); lia.
   - intros x p. rewrite length_code. split.
     + intro H. apply find_some in H. rewrite in_seq,Z.eqb_eq in H. intuition lia.
-    + intros [Bound <-]. assert (All : forallb (fun j => match index i (pc i j) with
-        | Some k => Nat.eqb k j | None => false end) (seq 0 191) = true)
-        by (destruct (either i) as [->| ->]; vm_compute; reflexivity).
-      apply forallb_forall with (x:=p) in All; [|rewrite in_seq; lia].
-      destruct (index _ _) as [k|]; [apply Nat.eqb_eq in All; now subst|discriminate].
+    + intros [Bound <-]. now apply own.
   - discriminate.
   - intros s p At. change (symbols i s = Some (pc i p)). unfold symbols. now rewrite At.
 Defined.
@@ -89,9 +93,6 @@ Proof.
   specialize (Only _ Global). discriminate.
 Qed.
 
-Lemma own i p : (p < 191)%nat -> index i (pc i p) = Some p.
-Proof. intro H. apply (resolve _ _ (addresses_for i)). now rewrite length_code. Qed.
-
 Lemma both p : shared p = true -> pc a p = pc b p.
 Proof. intro H. unfold pc. now rewrite H. Qed.
 
@@ -115,9 +116,10 @@ Proof.
   split; [discriminate|]. split; [reflexivity|]. split; [apply library|].
   split; [apply emitted|]. split; [apply emitted|]. split; [lia|]. split; [lia|].
   change (List.length body) with 64%nat. split; [lia|]. split.
-  - intros k Bound. change (pc a (125+k)%nat = pc b (125+k)%nat /\ locate (pc a (125+k)%nat) = Some (b,(125+k)%nat)).
+  - intros k Bound. split; [apply both; unfold shared; rewrite andb_true_iff,Nat.leb_le,Nat.ltb_lt; lia|].
+    intros _. change (locate (pc a (125+k)%nat) = Some (b,(125+k)%nat)).
     rewrite both by (unfold shared; rewrite andb_true_iff,Nat.leb_le,Nat.ltb_lt; lia).
-    split; [reflexivity|]. unfold locate. now rewrite own by lia.
+    unfold locate. now rewrite own by lia.
   - split.
     + assert (No : forall l, In l body -> match l with
         | Ins "call" None [OSym _] => false | _ => true end = true).
@@ -135,7 +137,7 @@ Proof.
   - intros x i p. unfold locate. destruct (index b x) as [q|] eqn:B.
     + intro Eq. injection Eq as <- <-. exact B.
     + destruct (index a x) as [q|] eqn:A; [|discriminate]. intro Eq. injection Eq as <- <-. exact A.
-  - intros x i p At. apply resolve in At as [Bound <-].
+  - intros x i p At. apply Amd64File.located in At as [Bound <-].
     change (p < List.length (listing (side i)))%nat in Bound. rewrite length_code in Bound.
     change (address_of (addr (files i)) p) with (pc i p).
     destruct (either i) as [->| ->].

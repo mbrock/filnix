@@ -107,7 +107,8 @@ Definition folded i p j q := exists name a b body d,
   p = (a+d)%nat /\ q = (b+d)%nat /\ (d < List.length body)%nat /\
   (forall k, (k < List.length body)%nat ->
     let x := address_of (addr (files i)) (a+k)%nat in
-    x = address_of (addr (files j)) (b+k)%nat /\ locate x = Some (j,(b+k)%nat)) /\
+    x = address_of (addr (files j)) (b+k)%nat /\
+    (line_at (addr (files i)) x = Some (a+k)%nat -> locate x = Some (j,(b+k)%nat))) /\
   (forall l s, In l body -> helper_form l = ins0 "call" [plt s] -> l = ins0 "call" [plt s]) /\
   forall op suf args, In (Ins op suf args) body -> Forall (same_operand i j) args.
 
@@ -115,7 +116,7 @@ Definition folded i p j q := exists name a b body d,
     line. [EmitObject.linkage_alias] gives the export a name for its
     implementation. A relocation in another file uses that address
     without adding the implementation to that file's listing. The
-    inverse law [resolve] counts only lines in the listing.
+    lookup law [located] counts only lines in the listing.
 
     The linker supplies the addresses. The emitter alone cannot rule
     out overlaps between files. We allow two views of a line only
@@ -192,8 +193,8 @@ Definition external_free_on (s : id -> bool) := forall i, s i = true -> free_at 
     The compiler always ends the listing with a GNU stack directive,
     so every label has a line after it. The compilation clause of
     [built] guarantees this layout through [EmitModule.end_piece].
-    The address laws [linked] and [resolve] put that next line in
-    the local file before relocation. A caller keeps its own view
+    The address laws [linked] and [covers] keep the label's address
+    in the local file before relocation. A caller keeps its own view
     when the linker folds two copies of a library thunk. *)
 Definition destination i l u :=
   match file_decode (code (files i)) l with

@@ -26,7 +26,8 @@ Definition rt := mkLinkage (fun name => match label_pc C.code name with
   (fun _ _ => None) (fun name _ => if String.eqb name adapter then Some (FailedCheck 0 (Some InvalidFree)) else Some Exhausted).
 Definition a : addresses rt C.code.
 Proof.
-  refine (Build_addresses rt C.code (address_of C.a) (line_at C.a) (address_word _ _ C.a) (resolve _ _ C.a)
+  refine (Build_addresses rt C.code (address_of C.a) (line_at C.a) (address_word _ _ C.a) (located _ _ C.a) (covers _ _ C.a)
+    (Amd64File.returns_to _ _ C.a) (enters_at _ _ C.a)
     (fun x => if x =? 8193 then Some adapter else if x =? 8194 then Some implementation else None) _ _).
   - intros x n. destruct (Z.eqb_spec x 8193) as [->|_]; [|destruct (Z.eqb_spec x 8194) as [->|_]; [|discriminate]];
       intro E; injection E as <-; now split.

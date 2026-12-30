@@ -48,7 +48,7 @@ Proof.
   - destruct (caller_path _ _ _ _ Run) as [n Tail]. cbn [path] in Tail. unfold A in *. rewrite At in Tail.
     destruct l as [| |op suf args|]; try discriminate; try contradiction.
     destruct Tail as [Plain _]. unfold ordinary in Plain. rewrite Local,Form in Plain. discriminate.
-  - change (external_at caller (word_at u (effective_address a u)) = Some name) in Target. cbn [caller link external_at] in Target.
+  - change (external_at caller (word_at u (effective_address a u)) = Some name) in Target. cbn [caller link exact_addresses external_at] in Target.
     destruct (_ =? _); [|discriminate]. injection Target as <-. vm_compute in Kind. intuition discriminate.
 Qed.
 

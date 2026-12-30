@@ -329,7 +329,7 @@ Qed.
 
 Definition link : addresses rt code.
 Proof.
-  refine (Build_addresses rt code addr (fun x => if (Nat.ltb (index_of x) (List.length code) &&
+  refine (exact_addresses rt code addr (fun x => if (Nat.ltb (index_of x) (List.length code) &&
     (addr (index_of x) =? x)) then Some (index_of x) else None) _ _ (fun _ => None) _ _).
   - intros pc Bound. change (pc < 186)%nat in Bound. change (0 <= addr pc < 18446744073709551616).
     unfold addr,sample_address. destruct (Nat.eqb pc 158), (Nat.eqb pc 151); lia.

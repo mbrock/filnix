@@ -107,7 +107,7 @@ Proof.
     unfold c,w,A in *. destruct (either_file i) as [->| ->]; [|discriminate].
     change (imports (site_name site) = Some b) in Row. unfold imports in Row.
     destruct (name_eqb (site_name site) inner) eqn:Name; [|discriminate]. injection Row as <-.
-    change (external_at caller x = Some key) in Target. cbn [caller link external_at] in Target.
+    change (external_at caller x = Some key) in Target. cbn [caller link exact_addresses external_at] in Target.
     destruct (Z.eqb_spec x 8193) as [Read|Bad]; [|discriminate].
     left. exists leaf_id,5%nat. split; [discriminate|]. split; [rewrite Read; reflexivity|]. split; [reflexivity|].
     split; [exists SelectNine.Body.nine; split; [now left|symmetry; now apply term_eqb_eq]|].

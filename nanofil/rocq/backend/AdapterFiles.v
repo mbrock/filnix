@@ -32,7 +32,7 @@ Definition runtime := mkLinkage names (fun name v =>
 Definition at_addr x := find (fun p => address p =? x) (seq 0 (List.length lines)).
 Definition layout : addresses runtime lines.
 Proof.
-  refine (Build_addresses _ _ address at_addr _ _ (fun _ => None) _ _).
+  refine (exact_addresses _ _ address at_addr _ _ (fun _ => None) _ _).
   - intros i Bound. destruct i as [|i]; [vm_compute; easy|].
     assert (All : forallb (fun k => (0 <=? address k) && (address k <? size_modulus S64))
       (seq 0 (List.length lines)) = true) by (vm_compute; reflexivity).

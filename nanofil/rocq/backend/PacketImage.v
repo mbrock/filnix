@@ -52,7 +52,7 @@ Definition slots b ls (Bound : loc b (List.length ls) < size_modulus S64) (Base 
     (ext : Z -> option string) (Ext : forall x n, ext x = Some n ->
       labels b ls n = Some x /\ label_pc ls n = None) : addresses (runtime b ls) ls.
 Proof.
-  refine (Build_addresses (runtime b ls) ls (loc b) (fun x => if (Nat.ltb (index b x) (List.length ls) &&
+  refine (exact_addresses (runtime b ls) ls (loc b) (fun x => if (Nat.ltb (index b x) (List.length ls) &&
     (loc b (index b x) =? x)) then Some (index b x) else None) _ _ ext Ext _).
   - unfold loc in *. intros; lia.
   - intros x pc. split.

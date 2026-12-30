@@ -17,8 +17,9 @@ Definition rt1 := mkLinkage (fun n => match symbol_address rt0 n with
 Definition caller : addresses rt1 SelectStubExample.code.
 Proof.
   refine (Build_addresses _ _ (address_of base) (line_at base) (address_word _ _ base)
-    (resolve _ _ base) (external_at base) _ _).
-  - intros x n H. cbn [base SelectLinkExample.a SelectStubExample.link external_at] in H.
+    (located _ _ base) (covers _ _ base)
+    (Amd64File.returns_to _ _ base) (enters_at _ _ base) (external_at base) _ _).
+  - intros x n H. cbn [base SelectLinkExample.a SelectStubExample.link exact_addresses external_at] in H.
     destruct (Z.eqb_spec x 8193); [subst|discriminate]. injection H as <-. now split.
   - intros n p Label. cbn [rt1 rt0 SelectStubExample.runtime symbol_address]. now rewrite Label.
 Defined.

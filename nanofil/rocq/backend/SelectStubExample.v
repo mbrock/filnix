@@ -59,7 +59,7 @@ Definition runtime (fallback : string -> machine -> option machine) := mkLinkage
 Definition index_of x := Z.to_nat ((x-4096)/256).
 Definition link fallback : addresses (runtime fallback) code.
 Proof.
-  refine (Build_addresses (runtime fallback) code sample_address (fun x => if (Nat.ltb (index_of x) (List.length code) &&
+  refine (exact_addresses (runtime fallback) code sample_address (fun x => if (Nat.ltb (index_of x) (List.length code) &&
     (sample_address (index_of x) =? x)) then Some (index_of x) else None) _ _
     (fun x => if x =? 8193 then Some impl else None) _ _).
   - intros pc Bound. change (pc < 202)%nat in Bound. change (0 <= sample_address pc < 18446744073709551616).

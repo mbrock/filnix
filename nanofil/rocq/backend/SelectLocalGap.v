@@ -181,7 +181,7 @@ Definition rt := mkLinkage (fun name => match label_pc listing name with
   (call_helper runtime) (helper_stop runtime).
 Definition link : addresses rt listing.
 Proof.
-  refine (Build_addresses rt listing addr (fun x => if (Nat.ltb (index_of x) (List.length listing) &&
+  refine (exact_addresses rt listing addr (fun x => if (Nat.ltb (index_of x) (List.length listing) &&
     (addr (index_of x) =? x)) then Some (index_of x) else None) _ _ (fun _ => None) _ _).
   - intros pc Bound. assert (Check : forallb (fun i => (0 <=? addr i) && (addr i <? size_modulus S64))
       (seq 0 (List.length listing)) = true) by (vm_compute; reflexivity).

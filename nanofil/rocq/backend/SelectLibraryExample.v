@@ -63,7 +63,7 @@ Definition index_of x := Z.to_nat ((x-4096)/256).
 Definition link_for code helper (small : Z.of_nat (List.length code) < 2^48) (outside : label_pc code "shared" = None) :
     addresses (runtime code helper) code.
 Proof.
-  refine (Build_addresses (runtime code helper) code sample_address (fun x =>
+  refine (exact_addresses (runtime code helper) code sample_address (fun x =>
     if Nat.ltb (index_of x) (List.length code) && (sample_address (index_of x) =? x) then Some (index_of x) else None)
     _ _ (fun x => if x =? 999 then Some "shared" else None) _ _).
   - intros pc Bound. change (0 <= 4096 + 256 * Z.of_nat pc < 18446744073709551616). lia.

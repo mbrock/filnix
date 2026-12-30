@@ -180,7 +180,7 @@ Proof.
         - rewrite Here,Jump in Only. now apply Nat.eqb_eq.
         - rewrite in_seq. split; [lia|]. apply nth_error_Some. rewrite Here. discriminate. }
       change (external_at caller (word_at u (get_reg S64 RSI u)) = Some key) in Target.
-      cbn [caller link external_at] in Target.
+      cbn [caller link exact_addresses external_at] in Target.
       destruct (Z.eqb_spec (word_at u (get_reg S64 RSI u)) 8193) as [Read|Bad]; [|discriminate].
       subst pc. left. exists leaf_id. split; [discriminate|].
       split; [exists 5%nat; rewrite Read; reflexivity|].
@@ -225,7 +225,7 @@ Proof.
       | None => false end) route = true) by (vm_compute; reflexivity).
     apply forallb_forall with (x:=pc) in Only; [|exact Inside].
     rewrite Here,Local,Form in Only. apply String.eqb_eq in Only. subst name. vm_compute in Kind. intuition discriminate.
-  - cbn [caller link external_at] in Target. destruct (_ =? _); [|discriminate]. injection Target as <-.
+  - cbn [caller link exact_addresses external_at] in Target. destruct (_ =? _); [|discriminate]. injection Target as <-.
     vm_compute in Kind. intuition discriminate.
 Qed.
 

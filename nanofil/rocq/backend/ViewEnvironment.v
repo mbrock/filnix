@@ -159,7 +159,8 @@ Qed.
 Definition placement j : addresses (link j) (listing j).
 Proof.
   refine (Build_addresses _ _ (ViewFiles.addr j) (index j) (address_word _ _ (ViewRun.layout j))
-    (resolve _ _ (ViewRun.layout j)) (fun _ => None) _ _); [discriminate|].
+    (located _ _ (ViewRun.layout j)) (covers _ _ (ViewRun.layout j))
+    (Amd64File.returns_to _ _ (ViewRun.layout j)) (enters_at _ _ (ViewRun.layout j)) (fun _ => None) _ _); [discriminate|].
   intros n p At.
   assert (All : forallb (fun s => match label_pc (listing j) s, symbol_address (link j) s with
     | Some k, Some a => ViewFiles.addr j k =? a | _,_ => false end) (symbolic_labels (listing j)) = true)

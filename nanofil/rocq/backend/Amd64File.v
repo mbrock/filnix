@@ -16,42 +16,6 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-(** The linker supplies distinct word addresses for the lines in this
-    file. We use the same convention as [label_pc]: a symbol names the
-    line after its label. The inverse also rules out spurious reentry
-    on a return to the external caller. *)
-Record addresses (rt : linkage) (code : list line) := {
-  address_of : nat -> Z;
-  line_at : Z -> option nat;
-  address_word : forall pc, (pc < List.length code)%nat ->
-    0 <= address_of pc < size_modulus S64;
-  resolve : forall a pc, line_at a = Some pc <->
-    (pc < List.length code)%nat /\ address_of pc = a;
-  (** The machine selects one helper at each outside address. Two
-      imports can share it if both promise the same returns and stops. *)
-  external_at : Z -> option string;
-  (** The key names the entry in the model's link map. A library may
-      call the entry for memset by its private name __GI_memset. *)
-  external_linked : forall a name, external_at a = Some name ->
-    symbol_address rt name = Some a /\ label_pc code name = None;
-  (** We assume that every label of this file is the definition that the
-      static linker and the loader chose for its name. This matters for
-      the getters and entries that the file marks global or weak, and
-      for its hidden weak call thunks. Two ordinary links break the
-      assumption, and the theorems say nothing about them. Another
-      object can replace a weak getter with a strong definition or an
-      earlier weak one. A function defined in the same static link with
-      the call's signature exports its entry under the thunk's name, so
-      the linker binds this file's direct call to that entry and never
-      runs this file's thunk. A name defined with `.set` has no label,
-      so this field says nothing about it. *)
-  linked : forall name pc, label_pc code name = Some pc ->
-    symbol_address rt name = Some (address_of pc)
-}.
-Arguments address_of {_ _} _ _.
-Arguments line_at {_ _} _ _.
-Arguments external_at {_ _} _ _.
-
 (** The assembler can give several labels the same address. A jump by
     name still finds its own label, but an indirect call has only a word.
     We collect the names that the listing exports or uses as addresses. *)
@@ -93,28 +57,111 @@ Definition skips (code : list line) (q pc : nat) := (q <= pc)%nat /\
 Definition executes (code : list line) pc :=
   exists op suf args, nth_error code pc = Some (Ins op suf args).
 
-(** A label occupies no bytes in the assembled file. *)
+(** A layout assigns machine addresses to lines and chooses where the
+    processor resumes when it reads an address. Several labels may share
+    the address of one instruction.
+
+    If a call immediately precedes an entry label with no bytes between
+    them, the return must land on the label and the entry must land after
+    it. No assembled layout can choose both lines for the same word, so
+    the safety theorem says nothing about that binary. An example with
+    distinct line addresses does not establish that a real layout exists.
+    A witness for the binary must also prove [assembled].
+
+    The record does not say that the addresses are the assembler's.
+    A claim about a binary needs a layout that satisfies [assembled],
+    gives each instruction line its address in the binary, and gives
+    the line after each call the address that the call pushes. *)
+Record addresses (rt : linkage) (code : list line) := {
+  address_of : nat -> Z;
+  line_at : Z -> option nat;
+  address_word : forall pc, (pc < List.length code)%nat ->
+    0 <= address_of pc < size_modulus S64;
+  (** Every successful lookup names a line in this file at the requested address. *)
+  located : forall a pc, line_at a = Some pc ->
+    (pc < List.length code)%nat /\ address_of pc = a;
+  (** Every line has a destination, and only labels can separate it from the instruction it names. *)
+  covers : forall pc, (pc < List.length code)%nat ->
+    exists q, line_at (address_of pc) = Some q /\ (executes code pc -> skips code q pc);
+  (** A return resumes at the line immediately after the call. *)
+  returns_to : forall pc suf args, nth_error code pc = Some (Ins "call" suf args) ->
+    (S pc < List.length code)%nat -> line_at (address_of (S pc)) = Some (S pc);
+  (** An indirect call to an entry resumes on the line after its label. *)
+  enters_at : forall name pc, label_pc code name = Some pc -> (pc < List.length code)%nat ->
+    entry_label code name = true -> line_at (address_of pc) = Some pc;
+  (** The machine selects one helper at each outside address. Two
+      imports can share it if both promise the same returns and stops. *)
+  external_at : Z -> option string;
+  (** The key names the entry in the model's link map. A library may
+      call the entry for memset by its private name __GI_memset. *)
+  external_linked : forall a name, external_at a = Some name ->
+    symbol_address rt name = Some a /\ label_pc code name = None;
+  (** We assume that every label of this file is the definition that the
+      static linker and the loader chose for its name. This matters for
+      the getters and entries that the file marks global or weak, and
+      for its hidden weak call thunks. Two ordinary links break the
+      assumption, and the theorems say nothing about them. Another
+      object can replace a weak getter with a strong definition or an
+      earlier weak one. A function defined in the same static link with
+      the call's signature exports its entry under the thunk's name, so
+      the linker binds this file's direct call to that entry and never
+      runs this file's thunk. A name defined with `.set` has no label,
+      so this field says nothing about it. *)
+  linked : forall name pc, label_pc code name = Some pc ->
+    symbol_address rt name = Some (address_of pc)
+}.
+Arguments address_of {_ _} _ _.
+Arguments line_at {_ _} _ _.
+Arguments external_at {_ _} _ _.
+
+(** The assembler gives each label the address of the next line. *)
 Definition assembled {rt code} (a : addresses rt code) :=
   forall k n, nth_error code k = Some (Label n) -> address_of a k = address_of a (S k).
 
-Lemma located rt code (a : addresses rt code) x pc :
-  line_at a x = Some pc -> (pc < List.length code)%nat /\ address_of a pc = x.
-Proof. apply resolve. Qed.
+(** Looking up the address of any line in an exact layout returns that same line. *)
+Definition exact {rt code} (a : addresses rt code) :=
+  forall pc, (pc < List.length code)%nat -> line_at a (address_of a pc) = Some pc.
 
-Lemma covers rt code (a : addresses rt code) pc :
-  (pc < List.length code)%nat -> exists q, line_at a (address_of a pc) = Some q /\
-    (executes code pc -> skips code q pc).
-Proof. intros Bound. exists pc. split; [apply resolve; now split|unfold skips; intros; split; lia]. Qed.
+Lemma resolve {rt code} (a : addresses rt code) : exact a -> forall x pc,
+  line_at a x = Some pc <-> (pc < List.length code)%nat /\ address_of a pc = x.
+Proof. intros Inv x pc. split; [apply located|intros [Bound <-]; now apply Inv]. Qed.
 
-Lemma returns_to rt code (a : addresses rt code) pc suf args :
-  nth_error code pc = Some (Ins "call" suf args) ->
-  (S pc < List.length code)%nat -> line_at a (address_of a (S pc)) = Some (S pc).
-Proof. intros _ Bound. apply resolve. now split. Qed.
+(** The examples build a layout from a full inverse, so every line has
+    an address of its own. No assembled file with a label before its
+    last line has such a layout ([exact_not_assembled]). These examples
+    show that the premises of a theorem can hold together. They do not
+    show that the theorem applies to a binary. *)
+Definition exact_addresses rt code address_of line_at
+    (Word : forall pc, (pc < List.length code)%nat -> 0 <= address_of pc < size_modulus S64)
+    (Resolve : forall a pc, line_at a = Some pc <-> (pc < List.length code)%nat /\ address_of pc = a)
+    (external_at : Z -> option string)
+    (External : forall a name, external_at a = Some name ->
+      symbol_address rt name = Some a /\ label_pc code name = None)
+    (Linked : forall name pc, label_pc code name = Some pc ->
+      symbol_address rt name = Some (address_of pc)) : addresses rt code.
+Proof.
+  refine (Build_addresses rt code address_of line_at Word _ _ _ _ external_at External Linked).
+  - intros. now apply Resolve.
+  - intros pc Bound. exists pc. split; [apply Resolve; now split|unfold skips; intros; split; lia].
+  - intros. apply Resolve. now split.
+  - intros. apply Resolve. now split.
+Defined.
 
-Lemma enters_at rt code (a : addresses rt code) name pc :
-  label_pc code name = Some pc -> (pc < List.length code)%nat ->
-  entry_label code name = true -> line_at a (address_of a pc) = Some pc.
-Proof. intros _ Bound _. apply resolve. now split. Qed.
+(** The constructor for the examples builds an exact layout. *)
+Lemma built_exact rt code address line Word Resolve ext External Linked :
+  exact (exact_addresses rt code address line Word Resolve ext External Linked).
+Proof. intros pc Bound. cbn. apply Resolve. now split. Qed.
+
+(** An exact layout gives a label and its successor different addresses.
+    The assembler gives them the same address. *)
+Lemma exact_not_assembled {rt code} (a : addresses rt code) k n :
+  exact a -> assembled a -> nth_error code k = Some (Label n) ->
+  (S k < List.length code)%nat -> False.
+Proof.
+  intros Exact Real Here Next.
+  pose proof (Exact k ltac:(lia)) as Own. rewrite (Real k n Here), (Exact (S k) Next) in Own.
+  injection Own. lia.
+Qed.
 
 Lemma anchored_unique {rt code} (a : addresses rt code) i j :
   line_at a (address_of a i) = Some i -> line_at a (address_of a j) = Some j ->
@@ -283,16 +330,6 @@ Qed.
 
 Section File.
 Context {rt : linkage} {code : list line} (addrs : addresses rt code).
-
-(** The inverse makes the return address unambiguous. *)
-Lemma address_injective i j : (i < List.length code)%nat -> (j < List.length code)%nat ->
-  address_of addrs i = address_of addrs j -> i = j.
-Proof.
-  intros I J E.
-  assert (A : line_at addrs (address_of addrs j) = Some i) by (apply resolve; now split).
-  assert (B : line_at addrs (address_of addrs j) = Some j) by (apply resolve; now split).
-  congruence.
-Qed.
 
 (** A local call needs a line to return to and room for its address.
     Both direct and indirect calls save the same word. *)

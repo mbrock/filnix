@@ -48,7 +48,7 @@ Definition link b := mkLinkage (fun s => option_map sample_address (label_pc (li
 Definition here b : addresses (link b) (lines b).
 Proof.
   pose (index := SelectFloatLink.index_of).
-  refine (Build_addresses (link b) (lines b) sample_address (fun x => if (Nat.ltb (index x) (List.length (lines b)) &&
+  refine (exact_addresses (link b) (lines b) sample_address (fun x => if (Nat.ltb (index x) (List.length (lines b)) &&
     (sample_address (index x) =? x)) then Some (index x) else None) _ _ (fun _ => None) _ _).
   - intros pc Bound. change (0 <= sample_address pc < 18446744073709551616).
     unfold sample_address. destruct b; vm_compute in Bound; lia.
