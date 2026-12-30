@@ -1,0 +1,9 @@
+<block id="b-2026-12-30-future-global-capability" kind="finding" actor="T-01a2c00d-f776-73f0-81ba-cc74350417e6" created="2026-12-30T00:52:46Z">
+  <title>An extra global can name an object before allocation</title>
+  <about path="nanofil/rocq/backend/OpenIR.v"/>
+  <about path="nanofil/rocq/backend/SelectLocalFrame.v"/>
+  <tag name="formal"/>
+  <p>Can a library call with no arguments change a local whose address the caller never shared? The IR contract allows it. The environment can list a global that no module declares. The rule for library calls gives the library every capability on that list.</p>
+  <p>In a Rocq example, memory starts empty. An extra global already holds the identity that the allocator will give the first object at address 64. Once the caller allocates a local there, the contract lets a library call change its first byte from 0 to 7. The same example works when the caller allocates a heap object instead.</p>
+  <p>This example tests the IR contract. It does not show a native program making that write. The extra permission prevents us from proving that a library call preserves private caller locals or fresh heap objects merely because the caller never passed their addresses.</p>
+</block>
