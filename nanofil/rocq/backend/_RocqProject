@@ -1781,3 +1781,8 @@ SelectLibraryExample.v
 SelectLibraryChecks.v
 SelectScopedExample.v
 SelectLongExample.v
+InitialCaps.v
+InitialStep.v
+LocalEffect.v
+Marked.v
+Flavours.v
