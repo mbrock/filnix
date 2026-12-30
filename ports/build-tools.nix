@@ -246,9 +246,24 @@ if ported prev.stdenv.targetPlatform && !ported prev.stdenv.hostPlatform then
   {
     # Meson is not linked by native libraries, so it is patched for the whole
     # set; meson-python there propagates it to Fil-C Python builds.
-    meson = build prev prev.meson [
-      (patch ../patches/meson-gtype.patch)
-    ];
+    meson = build prev prev.meson (
+      [ (patch ../patches/meson-gtype.patch) ]
+      ++ lib.optionals (prev.stdenv.targetPlatform.isFtlcChecked or false) [
+        (patch ../patches/meson-ftlc.patch)
+        # Meson detects both machines. The checked wrapper supplies cc for
+        # the build machine too, but only the target has a prefixed ar.
+        (use {
+          setupHooks = [
+            (prev.writeText "meson-ftlc.sh" ''
+              export AR_FOR_BUILD="''${AR_FOR_BUILD:-${prev.stdenv.cc.bintools.bintools_bin}/bin/ar}"
+              if [[ " ''${mesonFlags[*]-} " == *" --cross-file="* ]]; then
+                mesonFlagsArray+=("--cross-file=${../ftlc-ports/meson.ini}")
+              fi
+            '')
+          ];
+        })
+      ]
+    );
 
     # Qt's qmake hook is spliced from this set's buildPackages. Here Qt still
     # differs from the native one without the GLib twin (qttools and so

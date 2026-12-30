@@ -157,6 +157,10 @@ mkPkgsFilc {
             a=\$1
             shift
             case "\$a" in
+              -Wl,--version)
+                # Meson queries the final linker without compiling an object.
+                exec ${buildPackages.stdenv.cc.bintools.bintools_bin}/bin/ld --version
+                ;;
               -c|-E|-S|-M|-MM|-fsyntax-only|-shared|--version|-version|-V|-dumpversion|-dumpmachine|-dumpspecs|-dumpfullversion|-print-*|--help|-help)
                 no_link=1
                 ;;

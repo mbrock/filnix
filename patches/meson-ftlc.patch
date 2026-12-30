@@ -1,0 +1,24 @@
+FTLC advertises GNU compatibility through its predefined macros. Let Meson
+read those macros for C and C++ without changing FTLC's version banner.
+
+--- a/mesonbuild/compilers/detect.py
++++ b/mesonbuild/compilers/detect.py
+@@ -352,6 +352,6 @@
+         guess_gcc_or_lcc: T.Optional[str] = None
+-        if 'Free Software Foundation' in out or out.startswith('xt-'):
++        if 'Free Software Foundation' in out or out.startswith(('xt-', 'ftlc ')):
+             guess_gcc_or_lcc = 'gcc'
+         if 'e2k' in out and 'lcc' in out:
+             guess_gcc_or_lcc = 'lcc'
+         if 'Microchip' in out:
+--- a/mesonbuild/compilers/cpp.py
++++ b/mesonbuild/compilers/cpp.py
+@@ -431,4 +431,8 @@
+ class GnuCPPCompiler(_StdCPPLibMixin, GnuCPPStds, GnuCompiler, CPPCompiler):
++    def get_cpp_permissive_args(self) -> T.List[str]:
++        # FTLC rejects -fpermissive even in preprocessor probes.
++        return [] if '__FTLC__' in self.defines else super().get_cpp_permissive_args()
++
+     def __init__(self, ccache: T.List[str], exelist: T.List[str], version: str, for_machine: MachineChoice,
+                  env: Environment, linker: T.Optional['DynamicLinker'] = None,
+                  defines: T.Optional[T.Dict[str, str]] = None,
