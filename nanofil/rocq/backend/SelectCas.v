@@ -91,7 +91,7 @@ Theorem cas_run_by (mode : routing a) {result : FileCall.exit_contract} (Failure
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family_by w md os a ge allow_locals mode (result:=result) fam_cas.
+  preserving_by w md os a ge allow_locals mode (result:=result) fam_cas.
 Proof.
   intros Honest Valid Built Labels Typed x c l pc u Ok Site Cut _ Inv.
   destruct (access_site true cas_item os md x Ok) as (ord & eb & off & e & Act & Test & Empty & Original).
@@ -209,7 +209,7 @@ Proof.
       apply slot_accessible; [exact Bounds| |exact (proj1 (body_frame _ _ _ _ _ Body))].
       eapply (slots _ _ _ _ _ _ _ _ Active _ _ d (int_class half) ofs Plan Ctx);
         cbn [lc_frame lf_fn]; rewrite <- Pm; [exact DI|now left]. }
-    refine (cas_segment_by Failure os md x a mode ge (rep os md (inv_by w md os a ge allow_locals mode)) w c st locals cs (b_label b)
+    refine (cas_segment_by Failure os md x a mode ge (region_post m (rep os md (inv_by w md os a ge allow_locals mode))) w c st locals cs (b_label b)
       lead locs (trail ++ extra) rest (b_jump b) m fuel u p baseAddr slotP cap n al (start os x)
       q d half t expected new z entry ls K ro arrays side prior Built Labels X Frame Kind Width HD Dest DI
       (fun j => U _ _ j DI) (DataOK _ Expected) (DataOK _ New)
@@ -252,7 +252,7 @@ Proof.
       (fun i Safe F _ => SavedWords i (slot_align _ _ _ _ Safe) F) Keep) as [After Resident].
     assert (Words : SelectLocalKeep.local_words (context x) (allocated_placement (fn x) (lowered x) (context x)) entry u v).
     { intros i Safe F Aux. rewrite <- (PriorWords i Safe F Aux). exact (SavedWords i (slot_align _ _ _ _ Safe) F). }
-    rewrite End, Cut'. apply local_leaf. split.
+    rewrite End, Cut'. apply local_leaf. split; [destruct hit; reflexivity|]. split.
     + now apply Site'.
     + constructor; try assumption.
       * exact (replay_local _ _ _ _ _ _ _ Program Ready (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip) More).

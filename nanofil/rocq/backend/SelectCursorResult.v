@@ -25,8 +25,8 @@ Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (mode : routing a).
 Let lo := layout_of md.
-Let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
-  (rep os md (inv_by w md os a ge allow_locals mode)).
+Let run initial := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+  (region_post initial (rep os md (inv_by w md os a ge allow_locals mode))).
 
 Lemma pair_cells pm st current d dest addr cap :
   In (d,P) (pm_temps pm) -> (forall k, In (d,k) (pm_temps pm) -> k = P) ->
@@ -89,7 +89,7 @@ Lemma write_pair x c s st src current locals cs b lead trail rest j m next fuel 
     pm_lower pm d = HSlot dest -> local_path ge lo [d] l last -> active md s last z ->
     mapped z = mapped u -> local_bytes s u z -> lower_update rc s u z current out dest (get_reg S64 RCX t) cap ->
     untouched_words pm s u z ->
-    run c (cuts os md (S (S pc))) last (S (S pc)) z) -> run c false l pc t.
+    run m c (cuts os md (S (S pc))) last (S (S pc)) z) -> run m c false l pc t.
 Proof.
   intros f rc pm i ins l physical v Valid X Dest Frame Same Lead Trail Regions Step Here Open Exit.
   destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.

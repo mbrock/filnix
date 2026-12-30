@@ -37,7 +37,7 @@ Qed.
 
 Theorem consume_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routing a) :
   SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
-  unique_labels (output_lines os) = true -> run_family_by w md os a ge allow_locals mode (result:=result) fam_consume.
+  unique_labels (output_lines os) = true -> preserving_by w md os a ge allow_locals mode (result:=result) fam_consume.
 Proof.
   intros Honest Built Labels x c l pc u Ok Site Cut Machine Inv.
   destruct (consume_shape _ Ok) as (ord & eb & pos & idx & k & q & n & d & Act & Source & Check & No & Dest).

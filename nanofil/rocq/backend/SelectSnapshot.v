@@ -43,7 +43,7 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
 Let lo := layout_of md.
 
 Theorem snapshot_run_by (route : routing a) {result : FileCall.exit_contract} : SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
-  run_family_by w md os a ge allow_locals route (result:=result) fam_snapshot.
+  preserving_by w md os a ge allow_locals route (result:=result) fam_snapshot.
 Proof.
   intros Honest Built x c l pc u Ok Site Cut _ Inv.
   destruct (snapshot_shape _ Ok) as (ord & eb & pos & idx & off & d & Act & Source & Dest & No).
@@ -129,7 +129,7 @@ Proof.
 Qed.
 
 Theorem snapshot_run (hs : nat -> nat -> havoc) {result : FileCall.exit_contract} : SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
-  run_family w md os a ge allow_locals hs (result:=result) fam_snapshot.
+  preserving w md os a ge allow_locals hs (result:=result) fam_snapshot.
 Proof. exact (snapshot_run_by (FileRun a hs)). Qed.
 End File.
 End CallerMode.

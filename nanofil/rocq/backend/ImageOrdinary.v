@@ -94,48 +94,48 @@ Proof.
   all: try exact Get.
   all: intros Occurs; try assumption.
   all: intros x d l pc u Allowed Path H Site Cut Machine Inv.
-  - exact (entry_run_by (OutsideStep:=E) w md os a ge (fun _ _ _ => false) false false Built mode Honest x d l pc u H Site Cut Machine Inv).
-  - exact (body_run_by (OutsideStep:=E) w md os a ge (fun _ _ _ => false) false false Built mode Honest x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (entry_run_by (OutsideStep:=E) w md os a ge (fun _ _ _ => false) false false Built (SelectFileExit.local_result E w ge) mode Honest x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (body_run_by (OutsideStep:=E) w md os a ge (fun _ _ _ => false) false false Built (SelectFileExit.local_result E w ge) mode Honest x d l pc u H Site Cut Machine Inv).
   - exact (flight_run_by w md os a ge false false Built Typed Valid mode Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectAdjust.run_adjust_by w md os a ge mode Valid Built Typed Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectAdjust.run_adjust_by w md os a ge mode Valid Built Typed Origins x d l pc u H Site Cut Machine Inv).
   - exact (copy_run_by w md os a ge false false Built Typed Valid mode Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectAddress.run_address_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectAddress.run_address_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
   - exact (jump_run_by w md os a ge false Built Unique Valid Plain Keep Environment mode Origins x d l pc u H Site Cut Machine Inv).
   - exact (branch_run_by w md os a ge false Built Unique Typed Valid Plain Keep Environment mode Honest x d l pc u H Site Cut Machine Inv).
   - exact (phi_run_by w md os a ge false Built Unique Valid mode Origins Plain Keep Environment x d l pc u H Site Cut Machine Inv).
   - exact (SelectConstPhi.run_goto_phi_by w md os a ge mode (jump_start_by w md os a ge false Built mode)
       (goto_local md ge) Valid Plain Keep Environment Unique Built Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectCompare.run_compare_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectPredicate.run_predicate_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectExtend.run_extend_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectWiden.run_widen_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectArith.run_add_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectALU.run_alu_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectCount.run_shift_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectMemoryALU.run_spill_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectThree.run_three_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectStaged.run_staged_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectShortcut.run_shortcut_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectDivide.run_divide_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectFloat.run_float_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectBinaryFloat.run_binary_float_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectSign.run_sign_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectParity.run_parity_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectTruncate.run_truncate_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectCompare.run_compare_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectPredicate.run_predicate_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectExtend.run_extend_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectWiden.run_widen_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectArith.run_add_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectALU.run_alu_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectCount.run_shift_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectMemoryALU.run_spill_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectThree.run_three_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectStaged.run_staged_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectShortcut.run_shortcut_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectDivide.run_divide_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectFloat.run_float_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectBinaryFloat.run_binary_float_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectSign.run_sign_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectParity.run_parity_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectTruncate.run_truncate_by w md os a ge mode Valid Plain Keep Built Typed Origins x d l pc u H Site Cut Machine Inv).
   - exact (SelectSpan.run_span_by w md os a ge mode Honest Valid Plain Keep Built Unique Typed x d l pc u H Site Cut Machine Inv).
   - exact (SelectUnsigned.run_unsigned_by w md os a ge mode Valid Plain Keep Built Unique Typed Origins x d l pc u H Site Cut Machine Inv).
   - exact (SelectRestore.run_restore_by w md os a ge mode Valid Plain Keep Built Unique Typed Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectFence.run_fence_by w md os a ge mode Built Origins x d l pc u H Site Cut Machine Inv).
-  - exact (SelectUnreachable.run_unreachable w md os a ge mode Built Unique x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectFence.run_fence_by w md os a ge mode Built Origins x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectUnreachable.run_unreachable w md os a ge mode Built Unique x d l pc u H Site Cut Machine Inv).
   - exact (fused_run_by w md os a ge false Built Unique Typed Valid Plain Keep Environment mode Honest x d l pc u H Site Cut Machine Inv).
   - exact (pair_run_by w md os a ge false Built Unique Typed Valid Plain Keep Environment mode Honest x d l pc u H Site Cut Machine Inv).
-  - exact (SelectLoad.load_run_by w md os a ge mode (SelectFileExit.failure E w ge) Honest Valid Built Unique Typed x d l pc u H Site Cut Machine Inv).
-  - exact (SelectPointerLoad.pointer_load_run_by w md os a ge (fun _ _ _ => false) mode (SelectFileExit.failure E w ge) Honest Valid Built Unique Typed
+  - apply (SelectInv.forget_regions mode). exact (SelectLoad.load_run_by w md os a ge mode (SelectFileExit.failure E w ge) Honest Valid Built Unique Typed x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectPointerLoad.pointer_load_run_by w md os a ge (fun _ _ _ => false) mode (SelectFileExit.failure E w ge) Honest Valid Built Unique Typed
       (fun y Y => origin_address md os a Built y "c"%string Y (or_introl eq_refl)) x d l pc u H Site Cut Machine Inv).
-  - exact (SelectStore.store_run_by w md os a ge mode (SelectFileExit.failure E w ge) Honest Valid Built Unique Typed x d l pc u H Site Cut Machine Inv).
-  - exact (SelectCas.cas_run_by w md os a ge mode (SelectFileExit.failure E w ge) Honest Valid Built Unique Typed x d l pc u H Site Cut Machine Inv).
-  - exact (SelectNullLoad.run_null_load_by (SelectFileExit.failure E w ge) w md os a ge mode Built Unique Typed x d l pc u H Site Cut Machine Inv).
-  - exact (SelectTouch.run_touch_by (SelectFileExit.failure E w ge) w md os a ge mode Honest Built Unique Typed x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectStore.store_run_by w md os a ge mode (SelectFileExit.failure E w ge) Honest Valid Built Unique Typed x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectCas.cas_run_by w md os a ge mode (SelectFileExit.failure E w ge) Honest Valid Built Unique Typed x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectNullLoad.run_null_load_by (SelectFileExit.failure E w ge) w md os a ge mode Built Unique Typed x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectTouch.run_touch_by (SelectFileExit.failure E w ge) w md os a ge mode Honest Built Unique Typed x d l pc u H Site Cut Machine Inv).
   - exact (SelectLocalRun.run_local_by w md os a ge mode Built Origins x d l pc u H Site Cut Machine Inv).
   - exact (SelectLocalAccessRun.run_local_access_by w md os a ge mode Built Unique Typed Origins x d l pc u H Site Cut Machine Inv).
   - exact (SelectClear.clear_run_by w md os a ge mode (SelectFileExit.failure E w ge) Honest Valid Built Unique Typed x d l pc u H Site Cut Machine Inv).
@@ -153,8 +153,8 @@ Proof.
     fold A md. now rewrite Pick,H.
   - refine (Calls x d l pc u Allowed Path _ Site Cut Machine Inv). apply orb_true_iff. now left.
   - exact (SelectAllocRun.alloc_run w md os a ge mode Honest Valid Built Unique x d l pc u H Site Cut Machine Inv).
-  - exact (SelectSnapshot.snapshot_run_by w md os a ge mode Honest Built x d l pc u H Site Cut Machine Inv).
-  - exact (SelectConsume.consume_run w md os a ge mode Honest Built Unique x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectSnapshot.snapshot_run_by w md os a ge mode Honest Built x d l pc u H Site Cut Machine Inv).
+  - apply (SelectInv.forget_regions mode). exact (SelectConsume.consume_run w md os a ge mode Honest Built Unique x d l pc u H Site Cut Machine Inv).
   - exact (data_run_by w md os a ge (fun _ _ _ => false) false false Built Unique Typed mode Honest x d l pc u Path H Site Machine Inv).
 Qed.
 End Listing.

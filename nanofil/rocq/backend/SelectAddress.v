@@ -48,7 +48,7 @@ Qed.
 Theorem run_address_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (route : routing a) :
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family_by w md os a ge allow_locals route (result:=result) fam_address.
+  linked_preserving_by w md os a ge allow_locals route (result:=result) fam_address.
 Proof.
   intros V Plain Keep Built Typed.
   assert (Sites : let_sites_by (allow_locals:=allow_locals) w md os a ge route address_ok (fun _ _ _ _ _ => False)).
@@ -108,7 +108,7 @@ Qed.
 Theorem run_address {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge allow_locals hs (result:=result) fam_address.
+  linked_preserving w md os a ge allow_locals hs (result:=result) fam_address.
 Proof. exact (run_address_by w md os a ge (FileRun a hs)). Qed.
 
 Import IRNotation.

@@ -132,7 +132,7 @@ Theorem run_three_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.eff
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family_by w md outputs a ge allow_locals route (result:=result) fam_three.
+  linked_preserving_by w md outputs a ge allow_locals route (result:=result) fam_three.
 Proof.
   apply (run_arithmetic_by w md outputs a ge route three).
   - intros rc half t x y dst p q Check. destruct (matching_line _ _ _ _ _ _ _ _ Check) as (line & E & ->).
@@ -148,7 +148,7 @@ Theorem run_three {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge allow_locals hs (result:=result) fam_three.
+  linked_preserving w md outputs a ge allow_locals hs (result:=result) fam_three.
 Proof. exact (run_three_by w md outputs a ge (FileRun a hs)). Qed.
 End CallerMode.
 

@@ -250,6 +250,26 @@ Proof.
       repeat match type of Result with context [slot ?cx ?k] => destruct (slot cx k) end;
       repeat (destruct Result as [<-|Result]; [apply ordinary_here; discriminate|]); contradiction.
 Qed.
+
+(** A store can change bytes without changing the set of objects that
+    the caller must reserve. We keep the region table at the next cut
+    so a caller can carry its reservations across the instruction. *)
+Definition region_post (m : Memory.mem) (state : function_call -> lconfig -> nat -> machine -> Prop) c l pc u :=
+  m_regions (lc_mem l) = m_regions m /\ state c l pc u.
+
+(** Ordinary dispatch needs only the state at the next cut. The same
+    projection works for runs within a file and across an image. *)
+Lemma forget_regions {rt code} {a : addresses rt code} (mode : routing a)
+    {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} {ge lo cut state c l pc u} :
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut (region_post (lc_mem l) state) c false l pc u ->
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut state c false l pc u.
+Proof.
+  intro Run. apply as_tree in Run. apply as_tree.
+  refine (SelectRun.carry_path a OutsideStep OutsideStep _ _ _ _ _ _ _ _ _ _ l _ _ _ _
+    (fun _ _ _ _ _ e => e) _ (fun _ _ _ _ _ e => e) Run (rt_refl _ _ _)).
+  intros z j v _ [_ R]. exact R.
+Qed.
+
 Section File.
 Context (w : SelectRuntime.world) (md : Syntax.module) (outputs : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines outputs)) (ge : genv).
@@ -1920,13 +1940,18 @@ Qed.
 (** Each instruction proof starts at a cut that the machine reached.
     It uses the same routing rules to reach the next cut or to pass
     control to another file. *)
-Definition run_family_by (fam : plan_item -> bool) := forall x c l pc u,
+Definition family_post_by (post : Memory.mem -> function_call -> lconfig -> nat -> machine -> Prop)
+    (fam : plan_item -> bool) := forall x c l pc u,
   fam x = true -> site outputs md x l pc -> cuts outputs md pc = true -> reaches mode c pc u -> inv_by mode c l pc u ->
-  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (rep outputs md (inv_by mode)) c false l pc u.
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (post (lc_mem l)) c false l pc u.
+
+Definition run_family_by := family_post_by (fun _ => rep outputs md (inv_by mode)).
+Definition preserving_by := family_post_by (fun m => region_post m (rep outputs md (inv_by mode))).
 
 (** A private instruction may write a frame slot. The loader tells us
     which origin describes the row that the collector scans. *)
 Definition linked_family_by fam := SelectRuntime.origin_links w rt -> run_family_by fam.
+Definition linked_preserving_by fam := SelectRuntime.origin_links w rt -> preserving_by fam.
 
 (** Each proof identifies the next instruction and its address.
     We show that the machine can reach that address without losing
@@ -1942,18 +1967,19 @@ Lemma run_position_by x c s l pc u lines successor (LocalLines : stays_on mode l
   (forall dst next j, lreachable ge lo l next -> successor dst next ->
     destination (output_lines outputs) (pc + List.length lines) dst j ->
     ordinary_cut outputs md j /\ (exists y, site outputs md y next j) /\ frame_ready next) ->
-  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (rep outputs md (inv_by mode)) c false l pc u.
+  run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md)
+    (region_post (lc_mem l) (rep outputs md (inv_by mode))) c false l pc u.
 Proof.
   intros Origins (_ & _ & Listing & _) [Ready Outside Origin Path Replay Map _ Roots Program Live Bank]
     Pos Nonempty State First Impl Interior Exit.
   pose proof Path as (fuel & initial & first & Neg & Start & Steps).
   pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Here.
   specialize (Impl (bounds_at _ _ _ _ State) (here _ _ _ _ State)). destruct lines as [|line lines]; [contradiction|].
-  refine (segment_local mode c ge lo (cuts outputs md) (rep outputs md (inv_by mode))
+  refine (segment_local mode c ge lo (cuts outputs md) (region_post (lc_mem l) (rep outputs md (inv_by mode)))
     _ _ l _ _ _ _ _ LocalLines (rt_refl _ _ _) Here eq_refl Interior (Impl pc Here)).
   intros dst next v j Reach [[Next Rep] [Effect Flow]] Dst.
   destruct (Exit dst next j Reach Next Dst) as ([Cut Begin] & Site & Frame).
-  split; [exact Cut|]. split; [exact Site|]. constructor; try assumption.
+  split; [exact Cut|]. split; [now rewrite (proj1 Effect)|]. split; [exact Site|]. constructor; try assumption.
   - exists fuel,initial,first. split; [exact Neg|]. split; [exact Start|eapply append_core; eassumption].
   - destruct Flow as (results & Local & _). exact (replay_local _ _ _ _ Program Ready Replay Local).
   - unfold backed. rewrite (proj1 (proj2 (proj2 (proj2 Effect)))). exact Map.
@@ -1986,6 +2012,8 @@ Definition finish_spilled := finish_spilled_by (FileRun a hs).
 Definition finish_pending := finish_pending_by (FileRun a hs).
 Definition run_family := run_family_by (FileRun a hs).
 Definition linked_family := linked_family_by (FileRun a hs).
+Definition preserving := preserving_by (FileRun a hs).
+Definition linked_preserving := linked_preserving_by (FileRun a hs).
 Definition run_position x c s l pc u lines successor :=
   run_position_by (FileRun a hs) x c s l pc u lines successor (file_stays a hs _).
 End Families.

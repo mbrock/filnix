@@ -165,7 +165,7 @@ Qed.
 Theorem run_adjust_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (route : routing a) :
   validated md -> force_pieces (module_code_allocated md) = Some os ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family_by w md os a ge allow_locals route (result:=result) fam_adjust.
+  linked_preserving_by w md os a ge allow_locals route (result:=result) fam_adjust.
 Proof.
   intros V Built Typed Origins item c l pc u Ok Site Cut Machine Inv.
   destruct (adjustment _ Ok) as (ord & eb & off & idx & d & t & x & y & n & Act & Check & Lines & Unary).
@@ -227,7 +227,7 @@ Qed.
 Theorem run_adjust {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   validated md -> force_pieces (module_code_allocated md) = Some os ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge allow_locals hs (result:=result) fam_adjust.
+  linked_preserving w md os a ge allow_locals hs (result:=result) fam_adjust.
 Proof. exact (run_adjust_by w md os a ge (FileRun a hs)). Qed.
 
 End CallerMode.

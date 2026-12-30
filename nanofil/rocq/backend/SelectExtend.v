@@ -117,7 +117,7 @@ Theorem run_extend_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.ef
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family_by w md outputs a ge allow_locals route (result:=result) fam_extend.
+  linked_preserving_by w md outputs a ge allow_locals route (result:=result) fam_extend.
 Proof.
   intros V Plain Keep Built Typed. apply run_let_by; [|exact (integer_sites_by w md outputs a ge route _ V Plain Keep Built Typed (extend_form md outputs))|].
   { apply let_stays. intros rc d k op args Ok.
@@ -141,6 +141,6 @@ Theorem run_extend {result : FileCall.exit_contract} {OutsideStep : OpenIR.effec
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge allow_locals hs (result:=result) fam_extend.
+  linked_preserving w md outputs a ge allow_locals hs (result:=result) fam_extend.
 Proof. exact (run_extend_by w md outputs a ge (FileRun a hs)). Qed.
 End CallerMode.

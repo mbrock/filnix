@@ -56,7 +56,7 @@ Proof.
 Qed.
 
 Theorem run_fence_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (route : routing a) :
-  force_pieces (module_code_allocated md) = Some os -> linked_family_by w md os a ge allow_locals route (result:=result) fam_fence.
+  force_pieces (module_code_allocated md) = Some os -> linked_preserving_by w md os a ge allow_locals route (result:=result) fam_fence.
 Proof.
   intros Built Origins x c l pc u Ok Site Cut Machine Inv. unfold fam_fence in Ok.
   destruct (action x) as [| |ord eb off e| |] eqn:Act; try discriminate.
@@ -126,7 +126,7 @@ Proof.
 Qed.
 
 Theorem run_fence {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
-  force_pieces (module_code_allocated md) = Some os -> linked_family w md os a ge allow_locals hs (result:=result) fam_fence.
+  force_pieces (module_code_allocated md) = Some os -> linked_preserving w md os a ge allow_locals hs (result:=result) fam_fence.
 Proof. exact (run_fence_by w md os a ge (FileRun a hs)). Qed.
 
 Import IRNotation.

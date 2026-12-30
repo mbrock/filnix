@@ -21,7 +21,9 @@ Hypothesis Honest : SelectRuntime.honest w rt.
 
 Lemma entry : task fam_entry.
 Proof.
-  intros x d l pc u _ _. exact (entry_run_by (OutsideStep:=E) w md os a ge (fun _ _ _ => false) false false Built mode Honest x d l pc u).
+  intros x d l pc u _ _ Ok Site Cut Machine Inv. apply (forget_regions mode).
+  exact (entry_run_by (OutsideStep:=E) w md os a ge (fun _ _ _ => false) false false Built
+    (SelectFileExit.local_result E w ge) mode Honest x d l pc u Ok Site Cut Machine Inv).
 Qed.
 
 Lemma jump (Only : forallb (fun x => match action x with BlockEntry _ _ => true | _ => negb (fam_jump x) end) (items md) = true) : task fam_jump.

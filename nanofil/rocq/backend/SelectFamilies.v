@@ -667,10 +667,11 @@ Proof.
 Qed.
 
 Section EntryRoute.
+Context {result : FileCall.exit_contract} (LocalExit : SelectCall.local_exit result).
 Context (route : routing a).
 Let current_entry := inv_by w md os a ge borrowed route.
-Let entry_steps := run_by route (OutsideStep:=OutsideStep) FileCall.owned
-  (SelectFileExit.file_result OutsideStep w ge) ge lo (cuts os md) (rep os md current_entry).
+Let entry_steps initial := run_by route (OutsideStep:=OutsideStep) FileCall.owned
+  result ge lo (cuts os md) (region_post initial (rep os md current_entry)).
 
 (** The entry decoder accepts moves and address calculations. It
     rejects a call before the first instruction of the function body. *)
@@ -700,16 +701,16 @@ Qed.
 Lemma entry_segment c post last start
     (exit_at : forall dst m v j, OpenLocated.open_lreachable OutsideStep ge lo start m ->
       post dst m v -> destination (output_lines os) last dst j ->
-      cuts os md j = true /\ rep os md current_entry c m j v)
+      cuts os md j = true /\ region_post (lc_mem start) (rep os md current_entry) c m j v)
     lines pc l u : Forall local_line lines -> lreachable ge lo start l ->
   placed_at (output_lines os) pc lines -> (pc + List.length lines)%nat = last ->
   (forall j, (pc < j < last)%nat -> cuts os md j = false) ->
-  fragment (SelectFileExit.file_result OutsideStep w ge) a c ge lo post lines pc l u ->
-  entry_steps c (match lines with [] => cuts os md pc | _ => false end) l pc u.
+  fragment result a c ge lo post lines pc l u ->
+  entry_steps (lc_mem start) c (match lines with [] => cuts os md pc | _ => false end) l pc u.
 Proof.
   intros Local Path Here Size Interior Run.
-  refine (placed_by route FileCall.owned (SelectFileExit.file_result OutsideStep w ge) ge lo (cuts os md)
-    (rep os md current_entry) c post last start _ lines pc l u (OpenLocated.lift_run _ _ _ _ _ Path) Here Size Interior _).
+  refine (placed_by route FileCall.owned result ge lo (cuts os md)
+    (region_post (lc_mem start) (rep os md current_entry)) c post last start _ lines pc l u (OpenLocated.lift_run _ _ _ _ _ Path) Here Size Interior _).
   - intros dst m v j Reach Out Target. destruct (exit_at dst m v j Reach Out Target) as [Cut State].
     rewrite Cut. now apply local_leaf.
   - apply SelectRun.instruction_fragment_lift; [|exact Run]. eapply Forall_impl; [|exact Local].
@@ -786,7 +787,7 @@ Lemma setup_run_by c inner i f pl rc act b bs st cs fuel v0 g start_regs actual 
   backing (limit (initial world) - stack_slack) world ->
   (limit (initial world) < Amd64AuditWorld.sp world - 8 - depth rc ->
     placed_call (SelectRuntime.function_lower w) (CallBounds (depth rc + 8 + 16) regs) world) ->
-  entry_steps c false l (start os (Item i f pl rc act)) v0.
+  entry_steps (lc_mem l) c false l (start os (Item i f pl rc act)) v0.
 Proof.
   intros s xs l Honest X List BodyEntry [Ready Outside Origin Path Replay Map Phase Roots Program StateLocals ReserveSpace]
     Blocks Phis Locals Credit TargetSize Ret Pos Fits Words Free F Setup Run Saves ActualOrigin SlotTest Checked Store Load Args
@@ -832,7 +833,7 @@ Proof.
       (linked_tail _ _ _ a _ _ _ Built Member Plain P R) Free Run Saves ActualOrigin (origin_address x "c" X (or_introl eq_refl)) Checked Setup Open).
     intros k InK. rewrite Machine. destruct (Stack k InK) as (Nonneg & Bound & Granted).
     split; [exact Nonneg|]. split; [exact Bound|]. intros p Inside. exact (proj2 (Granted p Inside)). }
-  destruct (prologue (functions:=SelectRuntime.function_lower w) (result:=(SelectFileExit.file_result OutsideStep w ge)) md inner a ge i f pl rc b bs st cs fuel (start os x) (transfers f pl rc)
+  destruct (prologue (functions:=SelectRuntime.function_lower w) (result:=result) md inner a ge i f pl rc b bs st cs fuel (start os x) (transfers f pl rc)
     bound v0 world (fun v => installed_bits mode (lo_place lo f) (call_machine inner) st v /\ agrees rt rc inner actual v) Machine Stack Extent Room
     Top Thread Mapping Place P R List Blocks eq_refl Pos Fits (proj1 Setup) Lines Moves)
     as (Label & _ & Steps). rewrite Lines in Steps.
@@ -862,7 +863,7 @@ Proof.
     change (j = S (List.length (head os i f pl rc))) in Dst. subst j.
     destruct (SelectLocal.setup_chain _ _ _ _ _ _ _ _ Ready Chain Callers Links
       ltac:(rewrite Machine; exact Room) M Safe) as (Older & Parents & Linked & Private).
-    split; [exact End|]. split; [now apply Site|]. constructor; try assumption.
+    split; [exact End|]. split; [reflexivity|]. split; [now apply Site|]. constructor; try assumption.
     + destruct Path as (ticks & init & first & Neg & Starts & Prev). exists ticks,init,first.
       split; [exact Neg|]. split; [exact Starts|eapply append_core; [exact Prev|exact (local_run _ _ _ _ _ EntrySteps)]].
     + exact (replay_local _ _ _ _ _ _ _ Program Ready Replay EntrySteps).
@@ -1005,9 +1006,9 @@ Proof.
     + unfold body. apply Forall_app. split; [repeat constructor|exact Forms].
     + intros last v [-> _]. exact (local_run _ _ _ _ _ EntrySteps).
     + destruct Local as [->|[Borrow [resume Target]]]; [exact Steps|].
-      eapply (SelectCall.nested_fragment (SelectFileExit.local_result OutsideStep w ge)); eassumption.
+      eapply (SelectCall.nested_fragment LocalExit); eassumption.
 Qed.
-Theorem entry_run_by : SelectRuntime.honest w rt -> run_family_by w md os a ge borrowed route (result:=SelectFileExit.file_result OutsideStep w ge) fam_entry.
+Theorem entry_run_by : SelectRuntime.honest w rt -> preserving_by w md os a ge borrowed route (result:=result) fam_entry.
 Proof.
   intros Honest [i f pl rc act] c l pc u Ok (X & Fn & List & Match) Cut _ Inv.
   assert (Kind : act = Entry \/ act = PrivateEntry) by (destruct act; try discriminate; auto).
@@ -1072,7 +1073,7 @@ Proof.
        2: { rewrite Only in Next,Here. specialize (Here 0%nat _ eq_refl). rewrite Nat.add_0_r in Here.
             cbn [List.length] in Next. rewrite Nat.add_1_r in Next.
             eapply routed_skip; [exact Here|]. rewrite Next,(cut_member os md y _ Y (or_introl eq_refl)).
-            apply local_leaf. split.
+            apply local_leaf. split; [reflexivity|]. split.
             - exists y. split; [exact Y|]. split; [reflexivity|]. split; [exact List|]. split; [reflexivity|now exists b,bs].
             - constructor; try assumption. apply arriving; try assumption; [now rewrite F,First|].
               exists y. split; [exact Y|]. split; [reflexivity|]. destruct cs; [contradiction|].
@@ -1082,16 +1083,16 @@ Proof.
        assert (No : resumes os md x = []) by (unfold resumes; rewrite Code; exact (shim_no_calls _ _ _ _ Shim _ _ _)).
        pose proof Shim as S0. rewrite <- F in S0 at 1.
        set (l := mkLConfig (placed (Semantics.mkFrame f (bindings f (call_arguments c)) (SelectLocalStart.pending f) None (Enter (b_label b) None)) st) [] (call_memory c) (-1)).
-       pose proof (shim_correct (result:=SelectFileExit.file_result OutsideStep w ge) rt c a ge lo l _ Original rs (start os x) (call_machine c)
+       pose proof (shim_correct (result:=result) rt c a ge lo l _ Original rs (start os x) (call_machine c)
          ltac:(rewrite Machine; exact (admitted_inputs _ _ _ Stack))
          ltac:(repeat split; reflexivity) S0) as Steps.
        pose proof (entry_segment c
          (fun dst next v => dst = None /\ next = l /\ before_setup rt c rs v) (start os y) l) as Bridge.
        assert (Exit : forall dst last v j, OpenLocated.open_lreachable OutsideStep ge lo l last -> dst = None /\ last = l /\ before_setup rt c rs v ->
-         destination (output_lines os) (start os y) dst j -> cuts os md j = true /\ rep os md current_entry c last j v).
+         destination (output_lines os) (start os y) dst j -> cuts os md j = true /\ region_post (lc_mem l) (rep os md current_entry) c last j v).
        { intros dst last v j _ [-> [-> Setup]] Dst. change (j = start os y) in Dst. subst j. split.
          { apply existsb_exists. exists y. split; [assumption|]. cbn [existsb]. now rewrite Nat.eqb_refl. }
-         split.
+         split; [reflexivity|]. split.
          + exists y. split; [exact Y|]. split; [reflexivity|]. split; [exact List|]. split; [reflexivity|now exists b,bs].
          + constructor; try assumption.
            * intros p _. now rewrite (proj1 (proj2 (proj1 Setup))).
@@ -1141,7 +1142,7 @@ Proof.
   rewrite Var,(SelectRetained.fixed_body_params _ Var). split; [reflexivity|]. split; [reflexivity|].
   split; [exact Args|]. intros K ro. apply (proj1 (SelectGenericStack.setup_roots rt inner v0 w md K _ ro _ Setup)).
 Qed.
-Theorem body_run_by : SelectRuntime.honest w rt -> run_family_by w md os a ge borrowed route (result:=SelectFileExit.file_result OutsideStep w ge) fam_body.
+Theorem body_run_by : SelectRuntime.honest w rt -> preserving_by w md os a ge borrowed route (result:=result) fam_body.
 Proof.
   intros Honest [i f pl rc act] c l pc u Ok (X & Fn & List & Match) Cut _ Inv.
   assert (Kind : act = Entry \/ act = PrivateEntry) by (destruct act; try discriminate; auto).
@@ -1203,16 +1204,16 @@ Proof.
        assert (No : resumes os md x = []) by (unfold resumes; rewrite Code; exact (shim_no_calls _ _ _ _ Shim _ _ _)).
        pose proof Shim as S0. rewrite <- F in S0 at 1.
        set (l := entry_state f st b cs (call_memory inner) fuel) in *.
-       pose proof (shim_correct (result:=SelectFileExit.file_result OutsideStep w ge) rt inner a ge lo l _ Original rs (start os x) (call_machine inner)
+       pose proof (shim_correct (result:=result) rt inner a ge lo l _ Original rs (start os x) (call_machine inner)
          Stack ltac:(repeat split; reflexivity) S0) as Local.
-       pose proof (SelectCall.nested_fragment (SelectFileExit.local_result OutsideStep w ge) _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Chain Borrow Target Local) as Steps.
+       pose proof (SelectCall.nested_fragment LocalExit _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Chain Borrow Target Local) as Steps.
        pose proof (entry_segment c
          (fun dst next v => dst = None /\ next = l /\ before_setup rt inner rs v) (start os y) l) as Bridge.
        assert (Exit : forall dst last v j, OpenLocated.open_lreachable OutsideStep ge lo l last -> dst = None /\ last = l /\ before_setup rt inner rs v ->
-         destination (output_lines os) (start os y) dst j -> cuts os md j = true /\ rep os md current_entry c last j v).
+         destination (output_lines os) (start os y) dst j -> cuts os md j = true /\ region_post (lc_mem l) (rep os md current_entry) c last j v).
        { intros dst last v j _ [-> [-> Setup]] Dst. change (j = start os y) in Dst. subst j. split.
          { apply existsb_exists. exists y. split; [assumption|]. cbn [existsb]. now rewrite Nat.eqb_refl. }
-         split.
+         split; [reflexivity|]. split.
          + exists y. split; [exact Y|]. split; [reflexivity|]. split; [exact List|]. split; [reflexivity|now exists b,bs].
          + constructor; try assumption.
            * intros p H. rewrite (proj1 (proj2 (proj1 Setup))). now apply Backed.
@@ -1250,11 +1251,11 @@ Proof.
 Qed.
 End EntryRoute.
 
-Theorem entry_run : SelectRuntime.honest w rt -> run_family w md os a ge borrowed hs (result:=SelectFileExit.file_result OutsideStep w ge) fam_entry.
-Proof. exact (entry_run_by (FileRun a hs)). Qed.
+Theorem entry_run : SelectRuntime.honest w rt -> preserving w md os a ge borrowed hs (result:=SelectFileExit.file_result OutsideStep w ge) fam_entry.
+Proof. exact (entry_run_by (SelectFileExit.local_result OutsideStep w ge) (FileRun a hs)). Qed.
 
-Theorem body_run : SelectRuntime.honest w rt -> run_family w md os a ge borrowed hs (result:=SelectFileExit.file_result OutsideStep w ge) fam_body.
-Proof. exact (body_run_by (FileRun a hs)). Qed.
+Theorem body_run : SelectRuntime.honest w rt -> preserving w md os a ge borrowed hs (result:=SelectFileExit.file_result OutsideStep w ge) fam_body.
+Proof. exact (body_run_by (SelectFileExit.local_result OutsideStep w ge) (FileRun a hs)). Qed.
 
 Lemma exit_spec x : fam_return x = true -> exists n eb p, action x = Terminator n eb /\
   eb_jump eb = EJumpPlain p /\ (exit_ok x p || wide_exit x p) = true.
@@ -2124,6 +2125,7 @@ Proof.
     set (successor := fun (dst : option target) last => dst = None /\ exists s,
       last = at_inst (fn x) s locals cs (b_label b) rest (b_jump b) m fuel).
     assert (Code : emitted x = reinst_lines (context x) (b_label b) op) by (unfold emitted; now rewrite Act,(proj1 Aligned)).
+    apply (forget_regions route).
     refine (run_position_by w md os a ge borrowed route x c s0 here _ u (emitted x) successor (Stay route) Origins Site Inv Pos Nonempty CurrentFrame ltac:(discriminate) _
       (straight _ _ X eq_refl No) _).
     + pose proof (Local s0 st locals cs (b_label b) (locs ++ rest) (b_jump b) m fuel CurrentFrame (SelectInv.here _ _ _ _ _ _ _ _ CurrentFrame) (Typed _ _ Ready Path) (bounds_at _ _ _ _ _ _ _ _ CurrentFrame) (SelectInv.here _ _ _ _ _ _ _ _ CurrentFrame)) as Impl.
@@ -4663,48 +4665,48 @@ Proof.
     intros last j v _ [At State]. exists last. split; [apply rt_refl|]. split; [exact At|now left].
   - unfold ordinary_tests. repeat apply Forall_cons; [..|apply Forall_nil].
     all: intros x c l pc u Allowed Actual H Site Cut Machine Inv.
-    + exact (entry_run Honest x c l pc u H Site Cut Machine Inv).
-    + exact (body_run Honest x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (entry_run Honest x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (body_run Honest x c l pc u H Site Cut Machine Inv).
     + exact (flight_run Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectAdjust.run_adjust w md os a ge hs Valid Built Typed Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectAdjust.run_adjust w md os a ge hs Valid Built Typed Origins x c l pc u H Site Cut Machine Inv).
     + exact (copy_run Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectAddress.run_address w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectAddress.run_address w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
     + exact (jump_run Plain Keep (environment_base _ _ _ Env) Origins x c l pc u H Site Cut Machine Inv).
     + exact (branch_run Plain Keep (environment_base _ _ _ Env) Honest x c l pc u H Site Cut Machine Inv).
     + exact (phi_run Origins Plain Keep (environment_base _ _ _ Env) x c l pc u H Site Cut Machine Inv).
     + exact (SelectConstPhi.run_goto_phi w md os a ge hs jump_start goto_local Valid Plain Keep
         (environment_base _ _ _ Env) Unique Built Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectCompare.run_compare w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectPredicate.run_predicate w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectExtend.run_extend w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectWiden.run_widen w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectArith.run_add w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectALU.run_alu w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectCount.run_shift w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectMemoryALU.run_spill w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectThree.run_three w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectStaged.run_staged w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectShortcut.run_shortcut w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectDivide.run_divide w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectFloat.run_float w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectBinaryFloat.run_binary_float w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectSign.run_sign w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectParity.run_parity w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectTruncate.run_truncate w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectCompare.run_compare w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectPredicate.run_predicate w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectExtend.run_extend w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectWiden.run_widen w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectArith.run_add w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectALU.run_alu w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectCount.run_shift w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectMemoryALU.run_spill w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectThree.run_three w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectStaged.run_staged w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectShortcut.run_shortcut w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectDivide.run_divide w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectFloat.run_float w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectBinaryFloat.run_binary_float w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectSign.run_sign w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectParity.run_parity w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectTruncate.run_truncate w md os a ge hs Valid Plain Keep Built Typed Origins x c l pc u H Site Cut Machine Inv).
     + exact (SelectSpan.run_span w md os a ge hs Honest Valid Plain Keep Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectUnsigned.run_unsigned w md os a ge hs Valid Plain Keep Built Unique Typed Origins x c l pc u H Site Cut Machine Inv).
     + exact (SelectRestore.run_restore w md os a ge hs Valid Plain Keep Built Unique Typed Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectFence.run_fence w md os a ge hs Built Origins x c l pc u H Site Cut Machine Inv).
-    + exact (SelectUnreachable.run_unreachable w md os a ge (FileRun a hs) Built Unique x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectFence.run_fence w md os a ge hs Built Origins x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectUnreachable.run_unreachable w md os a ge (FileRun a hs) Built Unique x c l pc u H Site Cut Machine Inv).
     + exact (fused_run Plain Keep (environment_base _ _ _ Env) Honest x c l pc u H Site Cut Machine Inv).
     + exact (pair_run Plain Keep (environment_base _ _ _ Env) Honest x c l pc u H Site Cut Machine Inv).
-    + exact (SelectLoad.load_run w md os a ge hs (SelectFileExit.failure OutsideStep w ge) Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
-    + exact (SelectPointerLoad.pointer_load_run w md os a ge hs (SelectFileExit.failure OutsideStep w ge) Honest Valid Built Unique Typed
+    + apply (forget_regions (FileRun a hs)). exact (SelectLoad.load_run w md os a ge hs (SelectFileExit.failure OutsideStep w ge) Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectPointerLoad.pointer_load_run w md os a ge hs (SelectFileExit.failure OutsideStep w ge) Honest Valid Built Unique Typed
         (fun y Y => origin_address y "c" Y (or_introl eq_refl)) x c l pc u H Site Cut Machine Inv).
-    + exact (SelectStore.store_run w md os a ge hs (SelectFileExit.failure OutsideStep w ge) Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
-    + exact (SelectCas.cas_run w md os a ge hs (SelectFileExit.failure OutsideStep w ge) Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
-    + exact (SelectNullLoad.run_null_load_by (SelectFileExit.failure OutsideStep w ge) w md os a ge (FileRun a hs) Built Unique Typed x c l pc u H Site Cut Machine Inv).
-    + exact (SelectTouch.run_touch (SelectFileExit.failure OutsideStep w ge) w md os a ge hs Honest Built Unique Typed x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectStore.store_run w md os a ge hs (SelectFileExit.failure OutsideStep w ge) Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectCas.cas_run w md os a ge hs (SelectFileExit.failure OutsideStep w ge) Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectNullLoad.run_null_load_by (SelectFileExit.failure OutsideStep w ge) w md os a ge (FileRun a hs) Built Unique Typed x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectTouch.run_touch (SelectFileExit.failure OutsideStep w ge) w md os a ge hs Honest Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectLocalRun.run_local w md os a ge hs Built Origins x c l pc u H Site Cut Machine Inv).
     + exact (SelectLocalAccessRun.run_local_access w md os a ge hs Built Unique Typed Origins x c l pc u H Site Cut Machine Inv).
     + exact (SelectClear.clear_run w md os a ge hs (SelectFileExit.failure OutsideStep w ge) Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
@@ -4730,8 +4732,8 @@ Proof.
       destruct (Direct n f block d args Outside F B I) as (b & sig & Row & _).
       exact (proj1 (proj2 (proj2 (proj2 (Rows n b Row))))).
     + exact (SelectAllocRun.alloc_run w md os a ge (FileRun a hs) Honest Valid Built Unique x c l pc u H Site Cut Machine Inv).
-    + exact (SelectSnapshot.snapshot_run w md os a ge hs Honest Built x c l pc u H Site Cut Machine Inv).
-    + exact (SelectConsume.consume_run w md os a ge (FileRun a hs) Honest Built Unique x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectSnapshot.snapshot_run w md os a ge hs Honest Built x c l pc u H Site Cut Machine Inv).
+    + apply (forget_regions (FileRun a hs)). exact (SelectConsume.consume_run w md os a ge (FileRun a hs) Honest Built Unique x c l pc u H Site Cut Machine Inv).
     + exact (data_run_by (FileRun a hs) Honest x c l pc u Actual H Site Machine Inv).
 Qed.
 End Simulation.

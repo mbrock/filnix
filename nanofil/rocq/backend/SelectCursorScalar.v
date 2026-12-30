@@ -24,8 +24,8 @@ Context {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (mode : routing a).
 Let lo := layout_of md.
-Let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
-  (rep os md (inv_by w md os a ge allow_locals mode)).
+Let run initial := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+  (region_post initial (rep os md (inv_by w md os a ge allow_locals mode))).
 
 Lemma scalar_tail x c s st locals cs b lead trail rest j m next fuel d q p k pc t (K : oid -> Prop) ro arrays base value :
   let f := fn x in let pm := lo_place lo f in let rc := context x in let seq := Let d k VaArg [Tmp q] :: trail ++ rest in
@@ -47,7 +47,7 @@ Lemma scalar_tail x c s st locals cs b lead trail rest j m next fuel d q p k pc 
   placed_at (output_lines os) pc (fetch half :: rstore_key rc "rax" (KTmp d)) -> cuts os md (S pc) = false ->
   (forall out v, let last := cursor f out locals cs b rest j next fuel in
     local_path ge lo [d] l last -> active_frame w md os a c s last v -> backed c v -> resident w md c last v ->
-    run c (cuts os md (S (S pc))) last (S (S pc)) v) -> run c false cur pc t.
+    run m c (cuts os md (S (S pc))) last (S (S pc)) v) -> run m c false cur pc t.
 Proof.
   intros f pm rc seq l cur after addr half n Valid Plain Reads Env Honest Ready Path Control X Kind Temp Kept Wide Place Objects
     Lead Trail Word Allowed Cap Member AX Get Regions Map Frame Heap Live Wait Scanned Free Here Open Exit.

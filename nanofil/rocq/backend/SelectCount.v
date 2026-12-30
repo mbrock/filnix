@@ -186,7 +186,7 @@ Theorem run_shift_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.eff
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family_by w md outputs a ge allow_locals route (result:=result) fam_shift.
+  linked_preserving_by w md outputs a ge allow_locals route (result:=result) fam_shift.
 Proof.
   intros V Plain Keep Built Typed. apply (run_let_homes_by w md outputs a ge route _); [|exact V|exact Plain|exact Keep|exact Built|exact Typed| |].
   { apply let_stays. intros rc d k op args Ok.
@@ -221,7 +221,7 @@ Theorem run_shift {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge allow_locals hs (result:=result) fam_shift.
+  linked_preserving w md outputs a ge allow_locals hs (result:=result) fam_shift.
 Proof. exact (run_shift_by w md outputs a ge (FileRun a hs)). Qed.
 End CallerMode.
 

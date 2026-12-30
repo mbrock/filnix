@@ -98,7 +98,7 @@ End File.
 
 Theorem run_unreachable {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (mode : routing a) :
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
-  run_family_by w md os a ge allow_locals mode (result:=result) fam_unreachable.
+  preserving_by w md os a ge allow_locals mode (result:=result) fam_unreachable.
 Proof.
   intros Built Unique x c l pc u Ok (X & Fn & Listing & Match) Cut Machine [Ready _ _ _ _ _ Phase _].
   unfold fam_unreachable in Ok. destruct (action x) as [| | |n eb|] eqn:Act; try discriminate.

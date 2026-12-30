@@ -221,7 +221,7 @@ Lemma run_arithmetic_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family_by w md outputs a ge allow_locals route (result:=result) (let_family (spill_ok check)).
+  linked_preserving_by w md outputs a ge allow_locals route (result:=result) (let_family (spill_ok check)).
 Proof.
   intros Form Run V Plain Keep Built Typed. apply (run_let_homes_by w md outputs a ge route _); [|exact V|exact Plain|exact Keep|exact Built|exact Typed| |].
   { apply let_stays. intros rc d k op args Ok.
@@ -256,7 +256,7 @@ Theorem run_spill_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.eff
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family_by w md outputs a ge allow_locals route (result:=result) fam_spill.
+  linked_preserving_by w md outputs a ge allow_locals route (result:=result) fam_spill.
 Proof.
   apply (run_arithmetic_by w md outputs a ge route direct (fun rc half t x y dst _ q =>
     spill_form _ rc half t x y dst q) (spill_trace a)).
@@ -266,7 +266,7 @@ Theorem run_spill {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge allow_locals hs (result:=result) fam_spill.
+  linked_preserving w md outputs a ge allow_locals hs (result:=result) fam_spill.
 Proof. exact (run_spill_by w md outputs a ge (FileRun a hs)). Qed.
 End CallerMode.
 

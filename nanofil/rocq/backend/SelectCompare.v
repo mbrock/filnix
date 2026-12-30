@@ -518,7 +518,7 @@ Lemma run_let_by {result : FileCall.exit_contract} (route : routing a) accept :
     let i := Let d k o args in let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
     lines <> [] /\ private_impl result md c entry a ge lo lines
       (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel)) ->
-  linked_family_by w md outputs a ge allow_locals route (result:=result) (let_family accept).
+  linked_preserving_by w md outputs a ge allow_locals route (result:=result) (let_family accept).
 Proof.
   intros Stay Sites Local Origins x c l pc u Ok Site Cut _ Inv. specialize (Stay x Ok). unfold let_family in Ok.
   destruct (action x) as [| |ord eb off ei| |] eqn:Act; try discriminate.
@@ -559,7 +559,7 @@ Lemma run_let_homes_by {result : FileCall.exit_contract} (route : routing a) acc
     let i := Let d k o args in let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
     lines <> [] /\ private_impl result md c entry a ge lo lines
       (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel)) ->
-  linked_family_by w md outputs a ge allow_locals route (result:=result) (let_family accept).
+  linked_preserving_by w md outputs a ge allow_locals route (result:=result) (let_family accept).
 Proof.
   intros Stay V Plain Keep Built Typed Form Local.
   assert (Sites : let_sites_by route accept typed_use).
@@ -608,7 +608,7 @@ Qed.
 Theorem run_compare_by {result : FileCall.exit_contract} (route : routing a) : validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family_by w md outputs a ge allow_locals route (result:=result) fam_compare.
+  linked_preserving_by w md outputs a ge allow_locals route (result:=result) fam_compare.
 Proof.
   intros V Plain Keep Built Typed. apply run_let_by; [|exact (integer_sites_by route _ V Plain Keep Built Typed compare_form)|].
   { apply let_stays. intros rc d k o args Ok. destruct k,o; try discriminate.

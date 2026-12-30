@@ -90,7 +90,7 @@ Qed.
 Theorem run_predicate_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (route : routing a) :
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family_by w md os a ge allow_locals route (result:=result) fam_predicate.
+  linked_preserving_by w md os a ge allow_locals route (result:=result) fam_predicate.
 Proof.
   intros V Plain Keep Built Typed. apply (run_let_homes_by w md os a ge route _); [|exact V|exact Plain|exact Keep|exact Built|exact Typed| |].
   { apply let_stays. intros rc d k op args Ok.
@@ -133,7 +133,7 @@ Qed.
 Theorem run_predicate {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge allow_locals hs (result:=result) fam_predicate.
+  linked_preserving w md os a ge allow_locals hs (result:=result) fam_predicate.
 Proof. exact (run_predicate_by w md os a ge (FileRun a hs)). Qed.
 
 Import IRNotation.
