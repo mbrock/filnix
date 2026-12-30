@@ -1,0 +1,20 @@
+(** If the reader reports one extra byte, a return would land inside
+    the next instruction. We change only the width of an indirect call
+    in a [[thunk]] that two files share. *)
+From Stdlib Require Import List String ZArith.
+From Backend Require Import Asm.
+From Backend Require ImageBytes.
+Require Import Observed Widths.
+Import ListNotations.
+Local Open Scope string_scope.
+Local Open Scope list_scope.
+
+Example changed_width :
+  let obs := encodings 1 in
+  nth_error (listing 1) 13363 = Some (Ins "call" (Some "q") [OInd (OMem (LInt 0) "rsi")]) /\
+  nth_error obs 13363 = Some (Some (97070,2)%positive) /\
+  ImageBytes.replay (listing 1) (points 1) obs = true /\
+  ImageBytes.replay (listing 1) (points 1)
+    (firstn 13363 obs ++ Some (97070,3)%positive :: skipn 13364 obs) = false.
+Proof. vm_compute. easy. Qed.
+Print Assumptions changed_width.

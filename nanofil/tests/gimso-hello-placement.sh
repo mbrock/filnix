@@ -29,24 +29,35 @@ compile() {
   python3 "$tests/watch.py" --label "${1##*/}" --timeout 1800 -- \
     rocq c -q -w -abstract-large-number "${paths[@]}" "$1" </dev/null
 }
-for file in "$out"/data/Offsets*.v "$out"/data/{Observed,FoldRanges}.v; do
-  compile "$file"
-done
+tables() {
+  for file; do compile "$file"; done
+}
+tables "$out"/data/Bytes*.v "$out"/data/Widths.v & widths=$!
+tables "$out"/data/Offsets*.v "$out"/data/{Observed,FoldRanges}.v
+wait "$widths"
 proofs() {
   for name; do compile "$out/proofs/$name.v"; done
 }
 proofs Owners OwnerProof & owners=$!
+proofs WidthControl & control=$!
 proofs ImageMiss ReplayDirect AllLines
 proofs LabelCheck LocalSymbols & labels=$!
 proofs Routes Bridge
 proofs HelloFold & folds=$!
 wait "$labels"
 proofs HelloFiles
+proofs HelloBytes & bytes=$!
 wait "$owners"
 wait "$folds"
+wait "$control"
 proofs Controls
 proofs HelloPlacement | tee "$out/placement.log"
+wait "$bytes"
 # An unrelated closed lemma in the same file cannot answer this query.
-printf 'Require HelloPlacement.\nPrint Assumptions HelloPlacement.placement.\n' >"$out/Closure.v"
-rocq repl -q "${paths[@]}" -batch -l "$out/Closure.v" 2>&1 | tee "$out/closure.log"
-diff -u <(echo 'Closed under the global context') "$out/closure.log"
+closed() {
+  printf 'Require %s.\nPrint Assumptions %s.%s.\n' "$1" "$1" "$2" >"$out/Closure.v"
+  rocq repl -q "${paths[@]}" -batch -l "$out/Closure.v" 2>&1 | tee "$out/$3"
+  diff -u <(echo 'Closed under the global context') "$out/$3"
+}
+closed HelloBytes continuation continuation.log
+closed HelloPlacement placement closure.log

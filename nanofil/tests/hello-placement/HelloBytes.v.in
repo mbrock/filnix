@@ -1,0 +1,39 @@
+(** A call saves the address just past its encoding. We trust the ELF
+    reader to report instruction starts and widths from the linked bytes.
+    Rocq checks those starts and each call's end against the line tables,
+    including indirect calls and calls in a shared [[thunk]]. *)
+From Stdlib Require Import List String ZArith Lia.
+From Backend Require Import Asm Amd64File SelectCrossEdge ImageEnvironment.
+From Backend Require ImageLines ImageBytes SelectImport.
+From Hello Require Import HelloOffsets.
+Require Import Observed AllLines Bridge HelloFiles Widths.
+Local Open Scope Z_scope.
+
+Lemma replayed : forallb (fun i => ImageBytes.replay (listing i) (points i) (encodings i)) ids = true.
+Proof. vm_compute. reflexivity. Qed.
+Print Assumptions replayed.
+
+Local Opaque listing points encodings offsets.
+Lemma continuation L H choose (Ad : admissible L offsets) bindings i n suf args :
+  let f := files L H choose Ad bindings i in
+  nth_error (code f) n = Some (Ins "call" suf args) ->
+  exists start width, nth_error (encodings (idx i)) n = Some (Some (start,width)) /\
+    address_of (addr f) n = bias L + Z.pos start /\
+    address_of (addr f) (S n) = address_of (addr f) n + Z.pos width /\
+    line_at (addr f) (address_of (addr f) n + Z.pos width) = Some (S n).
+Proof.
+  intros f Call. pose proof replayed as R.
+  apply forallb_forall with (x:=idx i) in R; [|unfold ids; apply in_seq; pose proof (bound i); lia].
+  assert (Addr : forall p, address_of (addr f) p = bias L + ImageLines.offset (points (idx i)) p) by reflexivity.
+  destruct (ImageBytes.continuation (addr f) (bias L) (points (idx i)) (encodings (idx i))
+    n suf args Addr R Call) as (s & w & E & Start & End).
+  exists s,w. split; [exact E|]. split; [exact Start|]. split; [exact End|].
+  rewrite <- End. eapply returns_to; [exact Call|].
+  change (S n < List.length (listing (idx i)))%nat.
+  pose proof (accepted i) as C. unfold ImageLines.checked in C.
+  rewrite (ImageLines.lengths _ _ _ _ _ _ _ C).
+  apply Nat.nle_gt. intro B. rewrite Start, Addr in End.
+  unfold ImageLines.offset in End. rewrite nth_overflow in End by exact B.
+  change (bias L + 1 = bias L + Z.pos s + Z.pos w) in End. lia.
+Qed.
+Print Assumptions continuation.

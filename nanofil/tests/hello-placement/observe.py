@@ -1,4 +1,4 @@
-"""Read the linked offsets of the lines and direct calls in the Hello listings."""
+"""Read linked line offsets, instruction widths and direct call targets for Hello."""
 import re
 import subprocess
 import sys
@@ -70,6 +70,7 @@ def observe(f):
             taken.update(re.findall(r'[.\w$]+', line.split(maxsplit=1)[1]))
     weak, anchors, ins, calls = set(), set(), set(), []
     offsets = {}
+    encodings = ['None'] * len(lines)
     shift = 0
     for p, line in enumerate(lines):
         section, off = marks[p]
@@ -96,6 +97,9 @@ def observe(f):
         if (section != '.text' or marks[p+1] != (section, off + width) or
                 linked[pc][:2] != (width, op) or linked[base+off][:2] != (width, op)):
             raise ValueError(f'{f}:{p}: instruction disagrees with linked bytes')
+        # Rocq checks the reported call ends against the line table. It
+        # trusts objdump for the width, including at the shared address.
+        encodings[p] = f'Some ({pc:#x},{linked[pc][0]})'
         if op in ('call', 'callq'):
             anchors.add(p + 1)
             operand = line.split()[1]
@@ -127,7 +131,7 @@ def observe(f):
         inverse.setdefault(offsets[p], p)
         if lines[p].startswith('call ') and offsets[p+1] != offsets[p] + linked[offsets[p]][0]:
             raise ValueError(f'{f}:{p}: invalid return address')
-    return [(offsets[p], inverse.setdefault(offsets[p], p)) for p in range(len(lines))], calls
+    return [(offsets[p], inverse.setdefault(offsets[p], p)) for p in range(len(lines))], calls, encodings
 
 
 names, observations, placed, targets = [], [], set(), set()
@@ -135,7 +139,16 @@ with (out / 'layout.tsv').open('w') as layout:
     for f in objects:
         name = f.removeprefix('libhello_a-').removesuffix('.o').replace('-', '')
         names.append(name)
-        rows, calls = observe(f)
+        rows, calls, encodings = observe(f)
+        with (out / f'Bytes{name}.v').open('w') as dst:
+            print('(** The reader reports each linked instruction start and width. Do not edit. *)', file=dst)
+            print('From Stdlib Require Import List ZArith. Import ListNotations. Local Open Scope positive_scope.', file=dst)
+            print('From Backend Require ImageBytes.', file=dst)
+            chunks = []
+            for j in range(0, len(encodings), 128):
+                chunks.append(f'chunk_{j}')
+                print(f'Definition chunk_{j} : ImageBytes.observations := [' + ';'.join(encodings[j:j+128]) + '].', file=dst)
+            print('Definition observations := concat [' + ';'.join(chunks) + '].', file=dst)
         observations.append(calls)
         targets.update(x for _, _, x in calls)
         marks = []
@@ -151,6 +164,13 @@ with (out / 'layout.tsv').open('w') as layout:
                 chunks.append(f'points_{j}')
                 print(f'Definition points_{j} := [' + ';'.join(marks[j:j+128]) + '].', file=dst)
             print('Definition points := concat [' + ';'.join(chunks) + '].', file=dst)
+
+with (out / 'Widths.v').open('w') as dst:
+    print('(** The tables follow the order of the linked units. Do not edit. *)', file=dst)
+    print('From Stdlib Require Import List. Import ListNotations. From Backend Require ImageBytes.', file=dst)
+    print('Require ' + ' '.join('Bytes'+n for n in names) + '.', file=dst)
+    print('Definition encodings (i:nat) : ImageBytes.observations := List.nth i [' +
+          ';'.join(f'Bytes{n}.observations' for n in names) + '] [].', file=dst)
 
 with (out / 'Observed.v').open('w') as dst:
     print('(** These observations record the first hop of each direct call. Do not edit. *)', file=dst)
