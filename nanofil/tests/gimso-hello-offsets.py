@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-from hello_elf import relro
+from hello_elf import library_entries, relro
 
 
 def symbols(path):
@@ -130,8 +130,19 @@ outside = [
     'filc_object_ensure_aux_ptr_outline', 'filc_optimized_access_check_fail',
     'filc_optimized_stack_access_check_fail', 'filc_pollcheck_slow',
     'filc_promote_args_to_heap', 'filc_store_barrier_for_lower_slow',
-    'pizlonatedFIP1066_atexit', 'pizlonatedFIP1065_free',
+    'pizlonatedFIP1066_atexit',
 ]
+imports = {k for _, k in calls if (None, k) in readers} - {'atexit'}
+entries = library_entries(exe, imports)
+if entries['free'][2] != 1065:
+    raise ValueError('unexpected free signature')
+observations = []
+for k, (lib, payload, tag, target) in sorted(entries.items()):
+    label = f'pizlonatedFIP{tag}_{k}'
+    if addresses[label] or label in outside:
+        raise ValueError(f'conflicting implementation: {label}')
+    outside.append(label)
+    observations.append(f'(TAtom "{k}",("{lib}",{payload:#x},{tag},{target:#x}))')
 for i, k in readers:
     if i is None:
         outside.append('pizlonated_' + k)
@@ -230,6 +241,7 @@ template = Path(__file__).with_suffix('.v.in').read_text()
 text = (template.replace('@IMPORTS@', ' '.join(names))
         .replace('@UNITS@', ';\n  '.join(f'({i}%nat,{n}.source)' for i, n in enumerate(names)))
         .replace('@ROWS@', ';\n  '.join(rows))
+        .replace('@LIBRARIES@', ';\n  '.join(observations))
         .replace('@LOCAL_DEFINITIONS@', '\n'.join(definitions))
         .replace('@LOCAL_BRANCHES@', '\n'.join(branches))
         .replace('@GETTERS@', ';'.join(f'("{n}",{x:#x})' if x else f'("{n}",0)' for n, x in getters))

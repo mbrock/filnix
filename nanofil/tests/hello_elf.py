@@ -1,5 +1,8 @@
 """Read Hello's RELRO bytes and every relocation that writes to the image."""
+from pathlib import Path
+import re
 import struct
+import subprocess
 
 
 def require(ok, message):
@@ -7,8 +10,8 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def relro(image):
-    """Return an unsigned little-endian reader and (target, type, addend) for each relocated byte."""
+def relro(image, *, library=False):
+    """Read RELRO and record each relocated byte. Libraries also expose fixed getter code."""
     def records(fmt, pos, size):
         require(pos + size <= len(image), 'truncated ELF table')
         return list(struct.iter_unpack(fmt, image[pos:pos + size]))
@@ -37,7 +40,8 @@ def relro(image):
             tags[tag] = val
     else:
         raise ValueError('unterminated PT_DYNAMIC')
-    require(tags.keys() <= {2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 20, 21, 23, 25, 26, 27, 28, 29,
+    extra = {14, 30, 0x70000000, 0x70000001, 0x70000003, 0x6ffffffc, 0x6ffffffd} if library else set()
+    require(tags.keys() <= extra | {2, 3, 5, 6, 7, 8, 9, 10, 11, 12, 13, 20, 21, 23, 25, 26, 27, 28, 29,
                             0x6ffffef5, 0x6ffffff0, 0x6ffffff9, 0x6ffffffb, 0x6ffffffe, 0x6fffffff},
             'unsupported dynamic tag')
     require(tags[9] == 24 and tags[20] == 7, 'expected ELF64 RELA records')
@@ -56,8 +60,12 @@ def relro(image):
             # RELATIVE, GLOB_DAT and JUMP_SLOT each replace eight bytes.
             expected = 7 if table else 8 if index < tags[0x6ffffff9] else 6
             symbol, typ = divmod(info, 1 << 32)
-            require(typ == expected and (symbol == 0 if typ == 8 else 0 < symbol < dynsym[5] // 24),
-                    f'unsupported relocation at {dst:#x}')
+            # The pinned libraries also write absolute addresses and TLS words.
+            if library and expected == 6 and typ in (1, 16, 17, 18):
+                valid = symbol < dynsym[5] // 24
+            else:
+                valid = typ == expected and (symbol == 0 if typ == 8 else 0 < symbol < dynsym[5] // 24)
+            require(valid, f'unsupported relocation at {dst:#x}')
             position(dst, 8)
             for byte in range(dst, dst + 8):
                 require(byte not in writes, 'overlapping relocations')
@@ -70,4 +78,53 @@ def relro(image):
         off = position(a, width)
         return int.from_bytes(image[off:off + width], 'little')
 
-    return read, writes
+    def code(a, width):
+        require(any(p[0] == 1 and p[1] & 1 and p[3] <= a and a + width <= p[3] + p[5]
+                    for p in segments), 'expected executable address')
+        require(all(b not in writes for b in range(a, a + width)), 'relocated getter code')
+        off = position(a, width)
+        return image[off:off + width]
+
+    return (read, writes, code) if library else (read, writes)
+
+
+def library_entries(exe, keys):
+    """Follow the imported getters in Hello's pinned direct dependencies."""
+    dynamic = subprocess.check_output(['readelf', '-dW', exe], text=True)
+    runpath, = re.findall(r'\(RUNPATH\).*?\[(.*?)\]', dynamic)
+    dirs = [Path(d) for d in runpath.split(':')]
+    require(all(d.is_absolute() for d in dirs), 'expected pinned search path')
+    found = {}
+    for soname in re.findall(r'\(NEEDED\).*?\[(.*?)\]', dynamic):
+        path = next(d / soname for d in dirs if (d / soname).is_file())
+        symbols = subprocess.check_output(['nm', '-D', '--defined-only', path], text=True)
+        getters = [(int(a, 16), k) for a, k in re.findall(
+            r'^([0-9a-f]+) [TW] pizlonated_([^@\s]+)(?:@@\S+)?$', symbols, re.M) if k in keys]
+        if not getters:
+            continue
+        require(soname in ('libc.so.6666', 'libpizlo.so'), f'unexpected provider: {soname}')
+        read, writes, code = relro(path.read_bytes(), library=True)
+        def relative(word):
+            read(word, 8)
+            require(word in writes, f'missing relocation at {word:#x}')
+            target = writes[word][2]
+            require(all(writes.get(b) == (word, 8, target) for b in range(word, word + 8)),
+                    f'expected a relative word at {word:#x}')
+            return target
+
+        for a, k in getters:
+            require(k not in found, f'ambiguous library getter: {k}')
+            if code(a, 1) == b'\xe9':
+                a += 5 + struct.unpack('<i', code(a + 1, 4))[0]
+            body = code(a, 11)
+            require(body[:3] == b'\x48\x8d\x05' and body[7:] == b'\x48\x89\xc2\xc3', f'unknown getter: {k}')
+            base = a + 7 + struct.unpack_from('<i', body, 3)[0]
+            require(relative(base - 16) == base and relative(base - 8) == base + (0x83 << 48),
+                    f'bad function header: {k}')
+            tag = read(base + 16, 8)
+            require(all(b not in writes for b in range(base + 16, base + 24)), f'relocated signature: {k}')
+            target = relative(base if tag else base + 8)
+            code(target, 1)
+            found[k] = soname, base, tag, target
+    require(found.keys() == keys, f'missing library getters: {keys - found.keys()}')
+    return found

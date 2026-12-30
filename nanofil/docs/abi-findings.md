@@ -183,6 +183,12 @@ The runtime defines the alignment and header layout in `filc_runtime.h`
 at lines 144, 2614–2618, 2691–2708 and 2830–2834. We checked how it uses
 those objects in `filc_runtime.c` at lines 2563–2599, 4295–4311 and 4795–4798.
 
+With `LD_BIND_NOW=1 LD_DEBUG=bindings`, the loader binds GNU Hello's
+`pizlonated_zmemmove` to the pinned `libpizlo.so`. The getter at library
+offset `0xc6430` returns the payload at `0x2cd008`. Its address fails the
+proof's 16-byte alignment requirement. Resolving the call target does not
+establish payload alignment, and we observed no runtime fault in this run.
+
 **Generic entry.** `{i1, i64 ret_size} generic(thread, callee_lower,
 args_size)`. Arguments arrive in `thread+128` (data) and `thread+384`
 (aux), and results go back the same way. An entry must check

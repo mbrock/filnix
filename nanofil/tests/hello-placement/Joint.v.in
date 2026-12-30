@@ -6,36 +6,47 @@ From Stdlib Require Import List String ZArith Bool Lia.
 From Nanofil Require Import Term Syntax Values.
 From Backend Require Import ImageEnvironment ImageRows ImageSymbols Service SelectRuntime
   Amd64ProcedureLoop FunctionImage.
-From Backend Require SelectImport.
+From Backend Require SelectImport Layout Amd64File SelectCrossEdge.
 From Hello Require Import HelloOffsets.
 Require Import Observed ReplayDirect AllLines Routes Bridge HelloPlacement LabelCheck
   LocalSymbols Archive Ordinary HelloFiles Owners HelloLinked.
-Require Controls.
+Require Controls ImageMiss.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-(** We add a synthetic load bias to each observed first hop. The archive
-    supplies the implementation of atexit. We assign free's implementation
-    0x800000 and the free singleton 0x810000. Other unobserved external
-    names share the synthetic default 0x820000. *)
+(** We give Hello and each library a synthetic load bias. A direct call
+    to a getter goes through the procedure linkage table. The indirect
+    call uses the target we read from the library's function object. *)
 Definition base := 0x400000.
+Definition libc := 0x700000000000.
+Definition pizlo := 0x710000000000.
+Definition load lib := if String.eqb lib "libc.so.6666" then libc else pizlo.
+Definition entries := map (fun p => let '(n,(lib,_,tag,x)) := p in
+  (Layout.impl_symbol tag (Layout.name_text n),load lib + x)) library_objects.
+Definition pick (_ : Fin.t 38) x := option_map fst (find (fun p => Z.eqb x (snd p)) entries).
 Definition pin := first (flat_map seen ids).
 Definition external_address s := if String.eqb s fip then base + Z.pos archive else
   match pin s with Some a => base + Z.pos a | None =>
-    if String.eqb s "pizlonatedFIP1065_free" then 0x800000 else
-    if String.eqb s "filc_free_singleton" then 0x810000 else 0x820000 end.
+    match find (fun p => String.eqb s (fst p)) entries with
+    | Some (_,x) => x
+    | None => if String.eqb s "filc_free_singleton" then 0x810000 else 0x820000 end end.
 
-(** We need aligned addresses for library objects without loading the
-    libraries. We assign each name a synthetic slot 4096 bytes from the
-    next one. Only free and atexit get fast entries in this example. *)
+(** The zmemmove getter returns a payload eight bytes short of a
+    sixteen-byte boundary. We give it a separate synthetic slot here.
+    The example below checks that the observed payload fails the contract.
+    We also use synthetic slots for library data. *)
 Fixpoint slot (n : name) (rs : list row) : Z := match rs with
   | [] => 0 | r :: tail => if name_eqb n (key r) then 0 else 4096 + slot n tail end.
+Definition payload n := match Term.lookup n library_objects with
+  | Some (lib,b,_,_) => load lib + b | None => base + 0x63d30 end.
 Definition sample := LayoutAt base
   (fun n => (Cache (0x900000 + slot n inventory0) (0x900100 + slot n inventory0),false))
-  (fun n => 0xb00000 + slot n inventory0)
-  (fun n => if name_eqb n (TAtom "free") then Some (1065,0x800000) else
-    if name_eqb n (TAtom "atexit") then Some (1066,base + Z.pos archive) else None)
+  (fun n => if name_eqb n (TAtom "zmemmove") then 0xb00000 else payload n)
+  (fun n => if name_eqb n (TAtom "atexit") then Some (1066,base + Z.pos archive) else
+    match Term.lookup n library_objects with
+    | Some (lib,_,tag,x) => if tag =? 0 then None else Some (tag,load lib + x)
+    | None => None end)
   external_address (fun _ => []).
 Definition fit r := match provider r with
   | Some _ => bias sample + ptr_addr (pointer r) <? 2^48
@@ -179,4 +190,81 @@ Proof.
   intros [Sound _]. pose proof (proj1 bypass) as E. unfold sym in E. rewrite agrees_all in E.
   assert (Ne : Some (base+0x594b0) <> Some (base+0xd500)) by discriminate.
   exact (Ne (eq_trans (eq_sym (proj2 (proj2 bypass))) (Sound _ _ _ E))).
+Qed.
+
+(** Each imported implementation must have a name in every file and
+    miss every local instruction. We check that the resolver picks the
+    implementation itself, so both its answer and its stop agree in
+    every state. An alias would require a separate proof of both facts. *)
+Definition unit5 := Fin.of_nat_lt (p:=5) (n:=38) (ltac:(repeat constructor)).
+Definition accepts (p : string * Z) := let '(s,x) := p in
+  outside offsets s && (external_address s =? x) && negb (x =? biased sample archive) &&
+  (base <? x) && negb (String.eqb s "filc_optimized_access_check_fail") &&
+  match Amd64File.reporter_reason s, pick unit5 x with
+  | None, Some k => String.eqb k s | _,_ => false end.
+Lemma accepted_entries : forallb accepts entries = true.
+Proof. vm_compute. reflexivity. Qed.
+Lemma present : forallb (fun i => forallb (fun p => existsb (fun l =>
+  String.eqb (fst p) (fst l) && (snd l =? 0)) (labels offsets i)) entries) ids = true.
+Proof. vm_compute. reflexivity. Qed.
+Definition destinations := map (fun p => Z.to_pos (snd p - base)) entries.
+Lemma disjoint : forallb (ImageMiss.misses destinations) (map points ids) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Section Imports.
+Variable H : helpers.
+Variable bindings : Fin.t 38 -> SelectImport.imports.
+Let image := files sample H (archive_key sample pick) good bindings.
+Theorem library_entry i s x : In (s,x) entries -> SelectImport.entry_for (SelectCrossEdge.addr (image i)) x s.
+Proof.
+  intro E. pose proof (proj1 (forallb_forall _ _) accepted_entries _ E) as A.
+  unfold accepts in A. rewrite !andb_true_iff,!negb_true_iff,!Z.eqb_neq,Z.eqb_eq,Z.ltb_lt,String.eqb_neq in A.
+  destruct A as [[[[[Out Addr] Ne] Big] Safe] Key].
+  destruct (Amd64File.reporter_reason s) eqn:R; [discriminate|].
+  destruct (pick unit5 x) as [k|] eqn:P; [|discriminate]. apply String.eqb_eq in Key. subst k.
+  assert (I : In (idx i) ids) by (unfold ids; apply in_seq; pose proof (bound i); lia).
+  split.
+  - unfold image. rewrite lines. eapply ImageMiss.direct_miss with (a:=Z.to_pos (x-base)); [exact disjoint|now apply in_map| |].
+    + apply in_map_iff. exists (s,x). auto.
+    + change (x = base + Z.pos (Z.to_pos (x-base))). rewrite Z2Pos.id by lia. lia.
+  - exists s. split; [|repeat split; auto].
+    pose proof (proj1 (forallb_forall _ _) present _ I) as C.
+    apply forallb_forall with (x:=(s,x)) in C; [|exact E].
+    apply existsb_exists in C as ([t y] & Hit & Eq). cbn [fst snd] in Eq.
+    rewrite andb_true_iff,String.eqb_eq,Z.eqb_eq in Eq. destruct Eq as [<- ->].
+    assert (Miss : label_pc (listing (idx i)) s = None).
+    { destruct (label_pc _ _) as [p|] eqn:L; [|reflexivity].
+      pose proof (proj1 (forallb_forall _ _) names_checked _ I) as Test.
+      pose proof (proj2 (checked_at _ _ _ _ Test L)). congruence. }
+    change (helper sample (archive_key sample pick) i x = Some s).
+    change (pick i x = Some s) in P. apply Z.eqb_neq in Ne.
+    unfold helper,archive_key. rewrite Ne,andb_false_r,P,(label_symbol sample _ _ _ (bound i) Hit),Miss.
+    unfold place. cbn [fst snd]. rewrite Out. change ((if x =? external_address s then Some s else None) = Some s).
+    now rewrite Addr,Z.eqb_refl.
+Qed.
+Example two_entries : chosen (TAtom "strlen") = Some (1066,libc+0x77fb40) /\
+  chosen (TAtom "fprintf") = None /\
+  SelectImport.entry_for (SelectCrossEdge.addr (image unit5)) (libc+0x77fb40) "pizlonatedFIP1066_strlen" /\
+  SelectImport.entry_for (SelectCrossEdge.addr (image unit5)) (libc+0x564930) "pizlonatedFIP0_fprintf".
+Proof.
+  split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|].
+  split; apply library_entry; vm_compute; repeat (first [left; reflexivity | right]).
+Qed.
+Example wrong_target : ~ SelectImport.entry_for (SelectCrossEdge.addr (image unit5))
+  (libc+0x77fb41) "pizlonatedFIP1066_strlen".
+Proof.
+  intros (_ & k & Key & _).
+  change (helper sample (archive_key sample pick) unit5 (libc+0x77fb41) = Some k) in Key.
+  vm_compute in Key. discriminate.
+Qed.
+End Imports.
+
+Definition observed_layout := LayoutAt base (library sample) payload (library_fast sample)
+  external_address (fun _ => []).
+Example unaligned : payload (TAtom "zmemmove") = pizlo + 0x2cd008 /\ ~ admissible observed_layout offsets.
+Proof.
+  split; [vm_compute; reflexivity|]. intros (_ & _ & Rows).
+  pose (r := Row (TAtom "zmemmove") None [0%nat] (Function 16)).
+  assert (Hit : In r (inventory offsets)) by (vm_compute; repeat (first [left; reflexivity | right])).
+  pose proof (proj2 (proj2 (Rows r Hit))) as Bad. vm_compute in Bad. discriminate.
 Qed.
