@@ -1412,7 +1412,8 @@ struct Pass {
                 g->name == "getpgid" || g->name == "setpgrp" ||
                 g->name == "dup" || g->name == "dup2" || g->name == "dup3" || g->name == "umask" || g->name == "S_ISDIR" ||
                 g->name == "S_ISLNK" || g->name == "alarm" || g->name == "setpriority" || g->name == "getpriority" ||
-                g->name == "major" || g->name == "minor" || g->name == "bswap_32" || g->name == "bswap_64" ||
+                g->name == "major" || g->name == "minor" ||
+                g->name == "bswap_16" || g->name == "bswap_32" || g->name == "bswap_64" ||
                 g->name == "__ftl_flush" || g->name == "__ftl_flush_synced" || g->name == "__ftl_cap_level" ||
                 g->name == "__ftl_before_stderr" ||
                 g->name == "__ftl_pure_virtual" || g->name == "__ftl_out_of_memory" || g->name == "__ftl_endl_lazy" ||

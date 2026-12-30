@@ -8,7 +8,6 @@ with ports;
     # libattr still needs raw syscall numbers and seekdir and telldir.
     attrSupport = false;
   })
-  (configure "gl_cv_header_wchar_h_correct_inline=yes")
   (configure "--disable-acl")
   # These headers exist but lack the records and variables gnulib needs.
   (configure "ac_cv_header_utmp_h=no")

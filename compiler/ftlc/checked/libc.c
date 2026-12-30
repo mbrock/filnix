@@ -1,3 +1,4 @@
+#include <byteswap.h>
 #include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -31,6 +32,7 @@ int main(int argc, char **argv) {
     if (strlen(pair[1]) != 2 || strcmp(pair[0], "cat") || memcmp(pair[1], "at", 2)) return 2;
     switch (argc) {
     case 1: {
+        if (bswap_16(0x8100 | argc) != 0x0181) return 26;
         char *name = argv[0];
         if (argv[argc] || strlen(name) < sizeof(char *)) return 7;
         save(name);

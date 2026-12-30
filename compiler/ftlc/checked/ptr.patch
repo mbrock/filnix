@@ -402,7 +402,16 @@ index 68ee827..27a9040 100644
 diff --git a/src/front/preprocess.cpp b/src/front/preprocess.cpp
 --- a/src/front/preprocess.cpp
 +++ b/src/front/preprocess.cpp
-@@ -952,6 +952,7 @@
+@@ -411,6 +411,8 @@
+         return cxx
+             && (cxx_standard_header(name) || name == "codecvt" || name == "strstream" || name == "text_encoding"
+                 || name == "debugging" || name == "contracts");
++    // Checked libc does not expose glibc's __libc_single_threaded flag.
++    if (name == "sys/single_threaded.h") return false;
+     static constexpr StringView dirs[] = {"sys/", "linux/", "asm/", "net/", "netinet/", "netpacket/", "arpa/", "bits/",
+                                        "gnu/", "ext/", "experimental/", "tr1/", "rpc/", "scsi/"};
+     if (angled && any_of(dirs, [&](StringView d) { return name.starts_with(d); })) return true;
+@@ -952,6 +954,7 @@
          {"MADV_NORMAL", 0}, {"MADV_RANDOM", 1}, {"MADV_SEQUENTIAL", 2}, {"MADV_WILLNEED", 3}, {"MADV_DONTNEED", 4},
          {"MS_ASYNC", 1}, {"MS_INVALIDATE", 2}, {"MS_SYNC", 4}, {"MADV_FREE", 8}, {"MADV_HUGEPAGE", 14},
          {"MADV_NOHUGEPAGE", 15}, {"FD_SETSIZE", 1024}, {"CPU_SETSIZE", 1024}, {"FUTEX_WAIT", 0}, {"FUTEX_WAKE", 1},
