@@ -2,7 +2,12 @@
 # Snapshot gate: compare the working tree's compiler with REV's (default
 # HEAD) on the same inputs, output for output, error messages included.
 #
-#   snapshot.sh [REV]
+#   NANOFIL_COMPILER=prolog snapshot.sh [REV]
+#   NANOFIL_COMPILER=gallina snapshot.sh [REV]
+#
+# Gallina compares assembly only, in stack and allocated modes. Nix
+# builds each revision's frontend so the two sides never share a binary
+# just because NANOFIL_GALLINA points to one.
 #
 # Inputs are the working tree's tests (cc-ir and cc of tests/c and
 # tests/filc C files, compile and print of every tests .ir) and the
@@ -23,13 +28,22 @@ cache=${SNAPSHOT_CACHE:-/tmp/nanofil-snapshot}
 export FILCC=${FILCC:?set FILCC to a filcc clang}
 # Both revisions run from their sources; a saved state is one revision.
 # The modes come from the command line only, the same for both.
-unset NANOFIL_STATE NANOFIL_REGISTERS NANOFIL_BRANCHES NANOFIL_CHECKS NANOFIL_MEMCPY NANOFIL_INLINE NANOFIL_SIMPLIFY NANOFIL_LOWERS
+export NANOFIL_COMPILER=${NANOFIL_COMPILER:-prolog}
+unset NANOFIL_{STATE,REGISTERS,REGISTERS_LIMIT,BRANCHES,CHECKS,MEMCPY,INLINE,SIMPLIFY,LOWERS,OPERANDS,SHARE,SLOW_CALLS,BOUNDS,VECTORS,STD,COMMON,MATH_ERRNO}
 # Every mode spelled out, so the -O outputs keep one mode when a
 # default changes.
 OPT="-O --registers=stack --branches=selected --checks=reference --share=none --memcpy=inline --inline=none --simplify=none"
 TMP="-O --registers=temps --branches=selected --checks=reference --share=none --memcpy=inline --inline=none --simplify=none"
 INL="-O --registers=temps --branches=selected --checks=reference --share=none --memcpy=inline --inline=small --simplify=none"
 PTR="-O --registers=pointers --branches=selected --checks=reference --share=none --memcpy=inline --inline=small --simplify=none"
+case $NANOFIL_COMPILER in
+  prolog) ;;
+  gallina)
+    OPT="-O --registers=stack --checks=reference --memcpy=call --inline=none --simplify=none"
+    PTR="-O --registers=pointers --checks=combined --memcpy=call --inline=wide --simplify=full"
+    TMP= INL= ;;
+  *) echo 'snapshot: choose prolog or gallina' >&2; exit 2 ;;
+esac
 mkdir -p "$cache"
 
 # corpus NAME: the store path of the pinned corpus NAME.
@@ -50,15 +64,26 @@ inputs() {
   local t=$root/nanofil/tests f
   for f in "$t"/c/*.c "$t"/c/prog/*.c "$t"/c/reject/*.c "$t"/filc/*.c \
            "$CPROC"/test/*.c "$CTS"/tests/single-exec/*.c; do
-    echo "cc-ir $f"; echo "cc $f"; echo "$OPT cc $f"; echo "$TMP cc $f"; echo "$INL cc $f"; echo "$PTR cc $f"
+    if [[ $NANOFIL_COMPILER == prolog ]]; then
+      echo "cc-ir $f"; echo "$TMP cc $f"; echo "$INL cc $f"
+    fi
+    echo "cc $f"; echo "$OPT cc $f"; echo "$PTR cc $f"
   done
   find "$t" -name '*.ir' | sort | while read -r f; do
-    echo "compile $f"; echo "print $f"; echo "$OPT compile $f"; echo "$TMP compile $f"; echo "$INL compile $f"; echo "$PTR compile $f"
+    if [[ $NANOFIL_COMPILER == prolog ]]; then
+      echo "compile $f"; echo "print $f"; echo "$TMP compile $f"; echo "$INL compile $f"
+    fi
+    echo "$OPT compile $f"; echo "$PTR compile $f"
   done
 }
 
 # run SRC OUT: every input's output from the nanofil in SRC, into OUT.
 run() {
+  if [[ $NANOFIL_COMPILER == gallina ]]; then
+    local compiler
+    compiler=$(nix build --no-link --print-out-paths "$1#checks.x86_64-linux.nanofil-frontend.compiler")
+    export NANOFIL_GALLINA=$compiler/bin/nanofil-frontend
+  fi
   mkdir -p "$2"
   # The output of "OPTIONS... COMMAND FILE" is named COMMAND-FILE, with
   # O. (stack), T. (temps), I. (temps with inlining) or P. (pointers)
@@ -77,7 +102,8 @@ run() {
     echo "exit=$?" >>"$OUT/$n"'
 }
 
-base=$cache/$rev.OTIP
+key=$(printf '%s\n' "$OPT" "$TMP" "$INL" "$PTR" "$root" "$CPROC" "$CTS" "$FILCC" "${NANOFIL_HOST:-swi}" | sha256sum)
+base=$cache/$rev.$NANOFIL_COMPILER.${key%% *}
 if [[ ! -d $base ]]; then
   tree=$(mktemp -d)
   git -C "$root" worktree add -q --detach "$tree" "$rev"
