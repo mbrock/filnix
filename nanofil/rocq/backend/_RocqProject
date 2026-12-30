@@ -1503,6 +1503,14 @@ SelectClearAfter.v
 SelectClearPayload.v
 SelectClearSegment.v
 SelectClear.v
+SelectAtomicUpdate.v
+SelectAtomicInvoke.v
+SelectAtomicArgs.v
+SelectAtomicStoreSetup.v
+SelectAtomicStoreFrame.v
+SelectAtomicAfter.v
+SelectAtomicPayload.v
+SelectAtomicStoreExample.v
 SelectPairWrite.v
 SelectShadowWrite.v
 SelectClearShadow.v

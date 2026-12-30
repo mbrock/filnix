@@ -118,7 +118,7 @@ Qed.
 
 Lemma scratch_store K arrays u t : SelectRuntime.ready w md c -> pending_store K arrays u ->
   bytes t = bytes u -> mapped t = mapped u ->
-  (forall r, r <> RAX -> r <> RDX -> r <> RSI -> r <> RDI -> regs t r = regs u r) ->
+  (forall r, r <> RAX -> r <> RDX -> r <> RSI -> r <> RDI -> r <> RCX -> r <> R8 -> r <> R9 -> regs t r = regs u r) ->
   pending_store K arrays t.
 Proof.
   intros Ready State Bytes Map Regs.

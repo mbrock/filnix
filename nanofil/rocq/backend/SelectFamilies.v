@@ -473,7 +473,7 @@ Definition family_for enabled (md : Syntax.module) x := fam_entry x || fam_body 
   SelectPair.fam_pair checked_edge x || SelectLoadForm.fam_load x || SelectPointerForm.fam_pointer_load x || SelectStoreForm.fam_store x ||
   SelectCasForm.fam_cas x ||
   SelectNullLoad.fam_null_load x || SelectTouch.fam_touch x || SelectLocalInit.fam_local x || SelectLocalForm.fam_local_access x ||
-  SelectClearForm.fam_clear x || SelectClearForm.fam_variable x || SelectForwardForm.fam_forward x ||
+  SelectClearForm.fam_clear x || SelectClearForm.fam_variable x || SelectClearForm.fam_atomic_store x || SelectForwardForm.fam_forward x ||
   SelectPollStep.accepts x || fam_call md x || thunk_for enabled false false md x || fam_free md x || fam_variadic md x || fam_fast md x || fam_dynamic md x ||
   SelectGetterForm.fam_get md x || SelectAllocForm.fam_alloc x ||
   SelectCursorForm.fam_snapshot x || SelectCursorForm.fam_consume x || fam_data x || fam_silent x.
@@ -3970,7 +3970,7 @@ Definition ordinary_tests : list (plan_item -> bool) :=
    fam_fused; SelectPair.fam_pair checked_edge; SelectLoadForm.fam_load;
    SelectPointerForm.fam_pointer_load; SelectStoreForm.fam_store; SelectCasForm.fam_cas;
    SelectNullLoad.fam_null_load; SelectTouch.fam_touch; SelectLocalInit.fam_local; SelectLocalForm.fam_local_access;
-   SelectClearForm.fam_clear; SelectClearForm.fam_variable;
+   SelectClearForm.fam_clear; SelectClearForm.fam_variable; SelectClearForm.fam_atomic_store;
    SelectForwardForm.fam_forward; SelectPollStep.accepts; fam_call md; thunk_for enabled false false md;
    fam_free md; fam_variadic md; fam_fast md; SelectGetterForm.fam_get md;
    SelectAllocForm.fam_alloc; SelectCursorForm.fam_snapshot;
@@ -4249,6 +4249,7 @@ Proof.
     + exact (SelectLocalAccessRun.run_local_access w md os a ge hs Built Unique Typed Origins x c l pc u H Site Cut Machine Inv).
     + exact (SelectClear.clear_run w md os a ge hs (SelectFileExit.failure OutsideStep w ge) Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectClear.variable_run w md os a ge hs (SelectFileExit.failure OutsideStep w ge) Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
+    + exact (SelectClear.atomic_store_run w md os a ge hs (SelectFileExit.failure OutsideStep w ge) Honest Valid Built Unique Typed x c l pc u H Site Cut Machine Inv).
     + exact (SelectForward.forward_run w md os a ge hs Valid Built Unique Typed Origins x c l pc u H Site Cut Machine Inv).
     + exact (polling Plain Keep (environment_base _ _ _ Env) Honest x c l pc u H Site Cut Machine Inv).
     + exact (call_run s Checks Honest x c l pc u (Calls _ _ _ _ Allowed Actual Site) H Site Cut Machine Inv).

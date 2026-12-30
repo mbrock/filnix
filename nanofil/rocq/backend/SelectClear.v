@@ -13,7 +13,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   Amd64AuditCompiler Amd64AuditEffect Amd64Survives SelectMoves SelectLoadForm
   SelectWindows SelectAccessSetup SelectAccessRun SelectAccessPath SelectAccessSource
   SelectLoad SelectLet SelectCompare SelectFootprint SelectInv SelectTerms
-  SelectClearForm SelectClearTrace SelectClearSegment SelectClearPayload.
+  SelectClearForm SelectClearTrace SelectClearSegment SelectClearPayload SelectClearStep.
 From Backend Require LocatedCuts LocatedFrameDemand SelectPollPath.
 Import ListNotations.
 Local Open Scope Z_scope.
@@ -23,15 +23,15 @@ Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list li
   {rt : linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc).
 Let lo := layout_of md.
 
-Theorem pointer_store_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) (accept : plan_item -> value -> bool) :
+Theorem pointer_store_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) atomic (accept : plan_item -> value -> bool) :
   (forall x val, accept x val = true -> stored_source x val) ->
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
-  run_family w md os a ge hs (result:=result) (fun x => pointer_store_form (accept x) x).
+  run_family w md os a ge hs (result:=result) (fun x => pointer_store_form atomic (accept x) x).
 Proof.
   intros Accept Honest Valid Built Labels Typed x c l pc u Ok Site Cut Machine Inv.
-  destruct (clear_site os md x _ Built Ok) as (ord & eb & off & e & p & n & idx & side & Act & Good & Accepted & Empty & Original & Lines & Source).
+  destruct (clear_site os md x _ _ Built Ok) as (ord & eb & off & e & p & n & idx & side & Act & Good & Accepted & Empty & Original & Lines & Source).
   destruct Site as (X & Fn & Listing & Match). unfold matches in Match. rewrite Act in Match.
   assert (Here : pc = start os x /\ instruction_at x ord eb off e (lf_at (lc_frame l))).
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
@@ -52,7 +52,7 @@ Proof.
     destruct Site as (b & pre & g & post & B & E & Aligned & Prefix & Pick & Point & _).
     destruct (original_interval true _ _ _ _ _ _ _ _ Aligned Prefix Pick (Original _ B)) as [Chunk All].
     destruct (Source _ Chunk) as (q & old & Src).
-    destruct (access_interval true _ p p None q side 8 Write 8 old (RawStorePointer 0 n (Tmp q) Validate.store_effects) All Src I)
+    destruct (access_interval true _ p p None q side 8 Write 8 old (RawStorePointer 0 n (Tmp q) (pointer_effects atomic)) All Src I)
       as (prior & lead & gap & locs & trail & Code & Lead & Gap & Skip & Trail & Count & _).
     cbn [prefix_code] in Code.
     destruct (item_facts _ _ X) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
@@ -67,7 +67,7 @@ Proof.
     destruct (suffix_site os md x X Listing ord b eb (pre ++ [g]) post B E Next)
       as ([Cut' Begin] & extra & rest & Tail & Extra & Site').
     rewrite <- app_assoc in Tail. cbn [app] in Tail. rewrite Code,Tail,<- app_assoc in Point.
-    set (raw := RawStorePointer 0 n (Tmp q) Validate.store_effects).
+    set (raw := RawStorePointer 0 n (Tmp q) (pointer_effects atomic)).
     set (check := original_guard q p side 8 Write 8 prior).
     set (ins := check :: locs ++ raw :: (trail ++ extra) ++ rest).
     assert (Pt : pt = Exec (b_label b) (lead ++ ins) (b_jump b)).
@@ -83,11 +83,12 @@ Proof.
     { intros j Range. apply (window_interior os md x (start os x) j Built X (Nat.le_refl _)).
       unfold window. rewrite Empty,Nat.sub_diag. exact Range. }
     assert (Eq : emitted x = checked_lines (context x) p None side 8 Write 8
-      (helper_lines (context x) (b_label b) idx n p ++ clear_lines (context x) (b_label b) idx n p)).
-    { unfold emitted. rewrite Act,(proj1 Aligned),Lines. unfold helper_lines,clear_lines. rewrite <- flat_map_app. reflexivity. }
+      (store_lines atomic (context x) (b_label b) idx n p)).
+    { unfold emitted. rewrite Act,(proj1 Aligned),Lines. destruct atomic; cbn [store_lines pointer_effects Validate.atomic_store_effects flat_map].
+      - now rewrite app_nil_r.
+      - unfold helper_lines,clear_lines. rewrite <- flat_map_app. reflexivity. }
     rewrite Eq in Interior,End,Placed.
     unfold clear_ok in Good. cbn zeta in Good.
-    destruct (slot (rc_cx (context x)) KAux) as [aux|] eqn:Aux; [|discriminate].
     rewrite !andb_true_iff in Good. destruct Good as [[[Saved Kind] Poll] Spare].
     pose proof Saved as Place. unfold saved_source in Place. cbn zeta in Place.
     rewrite !andb_true_iff in Place. destruct Place as [[PI PH] Place].
@@ -129,9 +130,9 @@ Proof.
     { unfold prepared_insts in *. now rewrite flat_map_app,Trail,Extra. }
     assert (HereHeap : retained_on w md c cur u K ro arrays) by (destruct H; now constructor).
     refine (clear_segment Failure w md os a hs ge (rep os md (inv w md os a ge)) x c entry st locals cs (b_label b)
-      lead locs (trail ++ extra) rest (b_jump b) m fuel u K ro arrays p addr slotP aux cap q n (b_label b) idx (start os x) side prior
+      lead locs (trail ++ extra) rest (b_jump b) m fuel u K ro arrays p addr slotP atomic cap q n (b_label b) idx (start os x) side prior
       Program Honest Built Labels X At Ready Outside Reach Machine Plan Ctx Poll Kind Active Body Map HereHeap Current Wait Scanned Free
-      Excluded Locals Aux Spare Slot Access Saved PI LP Input Lower Bits Lead Skip Last Q Ghost (fun k => U _ _ k Q)
+      Excluded Locals Spare Slot Access Saved PI LP Input Lower Bits Lead Skip Last Q Ghost (fun k => U _ _ k Q)
       (conj Count (fun _ => conj Program (conj Ready (conj Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Strip))))) Placed Interior
       (Accept _ _ Accepted) (fun z => Typed c z Ready) _).
     intros last t value tag next More Back State Resident Private.
@@ -150,7 +151,7 @@ Theorem clear_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
   run_family w md os a ge hs (result:=result) fam_clear.
 Proof.
-  apply (pointer_store_run Failure (fun _ v => match v with Const _ => true | _ => false end)).
+  apply (pointer_store_run Failure false (fun _ v => match v with Const _ => true | _ => false end)).
   intros x [| |]; easy.
 Qed.
 
@@ -159,7 +160,16 @@ Theorem variable_run {result : FileCall.exit_contract} (Failure : FileCall.accep
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
   run_family w md os a ge hs (result:=result) fam_variable.
 Proof.
-  apply (pointer_store_run Failure (fun x v => match v with Tmp n => saved_source x n | _ => false end)).
+  apply (pointer_store_run Failure false (fun x v => match v with Tmp n => saved_source x n | _ => false end)).
+  intros x [| |]; easy.
+Qed.
+
+Theorem atomic_store_run {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
+  unique_labels (output_lines os) = true ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands lo l) ->
+  run_family w md os a ge hs (result:=result) fam_atomic_store.
+Proof.
+  apply (pointer_store_run Failure true (fun x v => match v with Tmp n => saved_source x n | Const _ => true | Global _ => false end)).
   intros x [| |]; easy.
 Qed.
 End File.

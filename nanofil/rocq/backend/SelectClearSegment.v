@@ -14,7 +14,7 @@ From Backend Require Import Asm Plan Layout Regs EmitInst Fuse Amd64Word Amd64Me
   Emit SelectWindows SelectStoreBarrier SelectScalar SelectAccessPath SelectAccessRun SelectAccessSource SelectReturn SelectLet Gimso SelectMap SelectMapLocal.
 From Backend Require Import LocatedTyped SelectClearForm SelectLoad SelectLoadForm SelectStoreMoves.
 From Backend Require SelectPollFrame Amd64NativeReuseSetup SelectLocalHeapWrite SelectLocalState SelectAuxCut SelectLocalJump.
-From Backend Require Import SelectRouting.
+From Backend Require Import SelectRouting SelectClearStep SelectAtomicPayload.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -28,15 +28,30 @@ Proof.
   unfold rlower_load,lower_load,slot_load,with_slot. destruct (slot _ _); reflexivity.
 Qed.
 
+Lemma atomic_length rc block index n p : length (rpointer_store_effect rc block index n (Tmp p) AtomicWrite) = 6%nat.
+Proof.
+  cbn [rpointer_store_effect]. rewrite !length_app,thread_length.
+  destruct n; unfold rload,rlower_load,lower_load,slot_load,with_slot,load_const_reg;
+    cbn [class_half]; repeat match goal with
+    | |- context [match nm_find ?x ?y with _ => _ end] => destruct (nm_find x y)
+    | |- context [match slot ?x ?y with _ => _ end] => destruct (slot x y)
+    | |- context [if ?test then _ else _] => destruct test
+    end; reflexivity.
+Qed.
+
+Definition store_lines (atomic : bool) rc block index n p := if atomic then
+  rpointer_store_effect rc block index n (Tmp p) AtomicWrite
+  else helper_lines rc block index n p ++ clear_lines rc block index n p.
+
 Theorem clear_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} (Failure : FileCall.accepts_failure result) w md os {rt} (a : addresses rt (output_lines os)) (mode : routing a) ge rep x c s st locals cs b lead locs
-    trail rest j m fuel u K ro arrays p addr d aux cap q n block index pc side prior :
+    trail rest j m fuel u K ro arrays p addr d atomic cap q n block index pc side prior :
   let f := fn x in let rc := context x in let lo := layout_of md in let pm := lo_place lo f in
-  let raw := RawStorePointer 0 n (Tmp q) Validate.store_effects in
+  let raw := RawStorePointer 0 n (Tmp q) (pointer_effects atomic) in
   let ins := original_guard q p side 8 Write 8 prior :: locs ++ raw :: trail ++ rest in
   let first := cursor f st locals cs b (lead ++ ins) j m fuel in
   let l := cursor f st locals cs b ins j m fuel in
   let base := read_at S64 (bytes u) (get_reg S64 RBP u - d) in
-  let tail := helper_lines rc block index n p ++ clear_lines rc block index n p in
+  let tail := store_lines atomic rc block index n p in
   let lines := checked_lines rc p None side 8 Write 8 tail in let endpc := (pc + length lines)%nat in
   let cut := cuts os md in let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   program_ok md ge -> SelectRuntime.honest w rt -> force_pieces (module_code_allocated md) = Some os ->
@@ -49,7 +64,7 @@ Theorem clear_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_c
   suspended_demands w md c l u K ro -> mapped_slots w (call_machine c) K m u ->
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
   local_roots w md c l u K ro -> SelectLocalState.live w md c first u ->
-  slot (rc_cx rc) KAux = Some aux -> aux_slot rc pm aux = true ->
+  (if atomic then true else match slot (rc_cx rc) KAux with Some aux => aux_slot rc pm aux | None => false end) = true ->
   slot (rc_cx rc) (KLower (KTmp p)) = Some d -> slot_access rc c s m u d S64 Read ->
   saved_source x p = true -> In (p,P) (pm_temps pm) -> pm_lower pm p = HSlot d ->
   lookup p (view pm st) = Some (WPtr (mkPtr addr cap)) -> st (pm_lower pm p) = CCap cap ->
@@ -58,13 +73,13 @@ Theorem clear_segment_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_c
   In (q,A) (pm_temps pm) -> pm_home pm q = HGhost q false -> (forall k, In (q,k) (pm_temps pm) -> k = A) ->
   reuse_at w md ge c l side prior -> placed_at (output_lines os) pc lines -> (forall i, (pc < i < endpc)%nat -> cut i = false) ->
   stored_source x n -> (forall z, reached md ge c z -> located_operands lo z) ->
-  (forall last t value tag, let next := cursor f last locals cs b rest j (store_aux (store_bytes m addr 8 value) addr tag) fuel in
+  (forall last t value tag, let next := cursor f last locals cs b rest j (pointer_write atomic m addr value tag) fuel in
     local_path ge lo [] l next -> backed c t -> active_frame w md os a c s next t -> resident w md c next t ->
     SelectLocalState.live w md c next t ->
     run (cut endpc) next endpc t) -> run false first pc u.
 Proof.
   intros f rc lo pm raw ins first l base tail lines endpc cut run Program Honest Built Labels X Fn Ready Outside Reach Machine
-    Plan Ctx Poll Kind Active Body Back H LiveNow Parents Scanned Free Excluded Locals Aux Spare Lower Access Saved Member LP Input Low Bits
+    Plan Ctx Poll Kind Active Body Back H LiveNow Parents Scanned Free Excluded Locals Spare Lower Access Saved Member LP Input Low Bits
     Lead Skip Trail Q Ghost Class Earlier Here Inside Source Typed Exit.
   assert (Frame : rc_framed rc = true) by (unfold SelectPollFrame.check in Poll; repeat apply andb_prop in Poll as [Poll _]; exact Poll).
   assert (Inventory : pm_temps pm = function_temps f) by (unfold pm,lo,layout_of; now rewrite LocatedNeed.allocated_inventory).
@@ -88,7 +103,7 @@ Proof.
     H Root Link Move Lower Access (skip_locations _ _ _ _ _ _ _ _ _ _ _ _ Lead) Half _ Here Inside _ _).
   - unfold supported_check. intuition lia.
   - intros why Fail. exact (Path _ Fail).
-  - intros i v Pass Placed End Bytes Map Addr C Keep Advance Continue. rewrite Continue by discriminate.
+  - intros i v Pass Placed End Bytes Map Addr C Keep Advance Continue. rewrite Continue by (destruct atomic; discriminate).
     destruct (Path ok Pass) as (last & Check & Only & Word).
     cbn [SelectAccessStep.index_base] in Word.
     change (access_res m (raw_address addr 0) cap 8 Write 8 = Some ok) in Pass. rewrite Fits in Pass,Word.
@@ -129,6 +144,36 @@ Proof.
       destruct R as [[[_ [Bad|Good]]|(b' & o & F & Dead & _ & Eq & _)]|(fn & Bad & _)]; [discriminate|destruct Good as (key & G & Jk); cbn [ptr_cap] in G; unfold object_cap in G; destruct (ro key); congruence| |discriminate].
       cbn [ptr_cap] in Eq. unfold object_cap in Eq. destruct (ro b'); [discriminate|]. injection Eq as <-.
       change (object_region base (m_regions m) = Some obj) in Found. congruence. }
+    destruct atomic.
+    { unfold tail,store_lines in End,Placed. rewrite atomic_length in End. change (i + 6 = endpc)%nat in End.
+      assert (Order : (pc <= i)%nat).
+      { unfold endpc,lines,checked_lines in End. rewrite !length_app in End. unfold tail,store_lines in End. rewrite atomic_length in End. lia. }
+      assert (Pending : pending_store a w md c s l base ro K arrays v).
+      { rewrite (proj1 (body_frame _ _ _ _ _ Before)) in Current,Dest. constructor; try assumption.
+        - eapply normalize with (st:=st); [exact Ready|exact State|reflexivity].
+        - intros y Lent. rewrite Map. now apply Back.
+        - exact (same_words _ _ _ _ _ _ Bytes Map Scanned).
+        - now rewrite Bytes.
+        - split; [split; [exact (proj1 Excluded)|exact (SelectAuxCut.registers _ _ _ _ _ _ _ _ Bytes Map (proj2 Excluded))]|].
+          split; [|discriminate]. eapply SelectLocalJump.cross; [exact Active|exact Locals|discriminate|discriminate|reflexivity|reflexivity|reflexivity|reflexivity| |].
+          + intro Once. symmetry. exact (skip_declarations _ _ Lead).
+          + intros pl r g P Context e Good _ _. unfold contents. now rewrite Bytes. }
+      refine (atomic_payload_by w md os a mode ge rep x c s st last locals cs b ins trail rest j m fuel v K ro arrays p addr base obj q n block index i
+        Site (proj2 (proj2 (proj2 Program))) Reach Pending _ (eq_trans C EqBase) Found Pos RW Pass Trail Ghost Class Check Only Word Fits
+        (Advance Machine) Placed _ Source (Typed _) _).
+      - now rewrite Fits in Addr.
+      - intros k Range. apply Inside. lia.
+      - intros out value tag next More Backed After Resident Words. rewrite <- End in Exit.
+        apply (Exit _ out value tag More Backed After Resident).
+        eapply SelectLocalHeapWrite.heap_write; [exact Locals| |exact Plan|exact Ctx|exact (area _ _ _ _ _ _ _ _ Active _ _ Plan Ctx)| | |exact (proj1 Excluded)|exact Kept|exact Found|reflexivity|].
+        + intro Top. pose proof (continuation _ _ _ _ _ _ _ _ Active) as Cont. subst cs. exact Cont.
+        + intros e Good Unused Ne. assert (At : slot_ok rc s v e) by (destruct Good; constructor; try assumption; unfold accessible; now rewrite Map).
+          rewrite (Words e At Unused Ne). unfold contents. now rewrite Bytes.
+        + exact (access_declarations lead p p None [] q side 8 Write 8 prior locs raw trail rest Lead eq_refl Skip Trail I).
+        + intros y Away. cbn [pointer_write store_atomic store_bytes m_bytes m_aux].
+          destruct (Z.eqb_spec y addr); [lia|]. destruct (_ && _) eqn:Test; [|now split].
+          rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in Test. lia. }
+    cbn [store_lines] in tail. destruct (slot (rc_cx rc) KAux) as [aux|] eqn:Aux; [|discriminate].
     destruct (aux_slot_ok _ _ _ _ _ Spare (area _ _ _ _ _ _ _ _ State _ _ Plan Ctx)) as [Safe Apart].
     unfold tail in Placed,End. destruct (Amd64NativeReuseSetup.placed_split _ _ _ _ Placed) as [Helpers Payload].
     rewrite length_app,helper_length in End. rewrite helper_length in Payload.
@@ -171,7 +216,7 @@ Proof.
            { destruct Good. constructor; try assumption. unfold accessible. now rewrite Map. }
            destruct (Other e At Ne) as [Safe' Eq]. rewrite (Words e Safe' Unused Ne),Eq. unfold contents. now rewrite Bytes.
         -- exact (access_declarations lead p p None [] q side 8 Write 8 prior locs raw trail rest Lead eq_refl Skip Trail I).
-        -- intros y Away. unfold store_aux,store_bytes. cbn [m_bytes m_aux].
+        -- intros y Away. unfold pointer_write,store_aux,store_bytes. cbn [m_bytes m_aux].
            destruct (Z.eqb_spec y addr); [lia|]. destruct (_ && _) eqn:Test; [|now split].
            rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in Test. lia.
 Qed.

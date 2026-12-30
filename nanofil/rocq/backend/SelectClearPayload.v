@@ -23,15 +23,15 @@ Definition stored_source x val := match val with
 (** The collector can discard objects that the program no longer
     needs. The store still needs the pointer it is about to write,
     so we can recover both words of that pointer after the check. *)
-Lemma stored_words w md ge x s u st last b rest j locals cs m fuel val q K ro :
+Lemma stored_words w md ge x s u st last b rest j locals cs m fuel val q K ro effects :
   let f := fn x in let rc := context x in let pm := lo_place (layout_of md) f in
-  let before := cursor f last locals cs b (RawStorePointer 0 val (Tmp q) Validate.store_effects :: rest) j m fuel in
+  let before := cursor f last locals cs b (RawStorePointer 0 val (Tmp q) effects :: rest) j m fuel in
   pm = allocated_placement f (lowered x) rc -> stored_source x val ->
   located_operands (layout_of md) before -> only_ghosts st last -> body pm rc s (after_poll st u) u ->
   demands w md K m ro u (lc_frame before) (get_reg S64 RBP u) [] ->
   (forall n d, In (n,P) (pm_temps pm) -> occupies pm n P (HSlot d) -> slot_ok rc s u d) ->
   exists lw addr tag, source_at rc s u val lw addr /\ SelectRuntime.home_lower w K m ro u lw tag /\
-    0 <= addr < 2^64 /\ value_x ge (view pm (after_poll last u)) P val = Some (WPtr (mkPtr addr tag)).
+    0 <= addr < 2^64 /\ forall t, value_x ge (view pm (after_poll last t)) P val = Some (WPtr (mkPtr addr tag)).
 Proof.
   intros f rc pm before Pm Good Typed (_ & Reg & Slot) [Homes Frame] Live Slots.
   destruct val as [n|num|]; [| |contradiction].
@@ -57,7 +57,7 @@ Proof.
   assert (Physical : (match nm_find n (rc_reg rc) with
     | Some r => hreg_callee_saved r = true /\ get_reg S64 (home_register r) u = num
     | None => exists d, slot (rc_cx rc) (KTmp n) = Some d /\ slot_ok rc s u d /\ contents s u d = num end) /\
-    0 <= num < 2^64 /\ after_poll last u (pm_home pm n) = last (pm_home pm n)).
+    0 <= num < 2^64 /\ forall t, after_poll last t (pm_home pm n) = last (pm_home pm n)).
   { unfold key_pm_loc in HP. destruct (nm_find n (rc_reg rc)) as [r|] eqn:R.
     - destruct (Homes n P _ Member (or_introl (eq_sym HP))) as [_ V]. rewrite HP,Reg in Val.
       assert (A : get_reg S64 (home_register r) u = num) by (destruct r; try discriminate; cbn [after_poll] in V; now rewrite Val in V).
@@ -69,9 +69,9 @@ Proof.
       split; [rewrite <- V; apply read_at_range|now rewrite HP]. }
   destruct Physical as (Place & Range & Same). exists (contents s u off),num,tag. split.
   - exists off. split; [exact Low|]. split; [apply (Slots n off Member); now right|now split].
-  - split; [exact Root|]. split; [exact Range|]. cbn [value_x].
-    assert (L : lookup n (view pm (after_poll last u)) = lookup n (view pm last)).
-    { apply LocatedLive.view_kept. intros k I h [->|[_ ->]]; [exact Same|now rewrite LP]. }
+  - split; [exact Root|]. split; [exact Range|]. intro t. cbn [value_x].
+    assert (L : lookup n (view pm (after_poll last t)) = lookup n (view pm last)).
+    { apply LocatedLive.view_kept. intros k I h [->|[_ ->]]; [apply Same|now rewrite LP]. }
     rewrite L. change (lookup n (view pm last) = Some (WPtr (mkPtr num tag))) in Lookup. now rewrite Lookup.
 Qed.
 
@@ -160,7 +160,7 @@ Proof.
   { rewrite Pm. intros n off. exact (slots _ _ _ _ _ _ _ _ Active _ _ n P off Plan Ctx). }
   pose proof (Slots p d Member (or_intror (conj eq_refl (eq_sym LP)))) as Ok.
   destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Reach Path Live) as (_ & There & Need).
-  destruct (stored_words w md ge x s u st last b (locs ++ rest) j locals cs m fuel val q K ro Pm Good
+  destruct (stored_words w md ge x s u st last b (locs ++ rest) j locals cs m fuel val q K ro Validate.store_effects Pm Good
     (Typed There) Only Body Need Slots) as (lw & value & tag & Source & Home & Range & Eval).
   set (next := cursor f (after_poll last u) locals cs b rest j (store_aux (store_bytes m addr 8 value) addr tag) fuel).
   assert (Root : lower_on K m ro u (Values.addr base) (Obj base)).
@@ -173,7 +173,7 @@ Proof.
     H Root Pass NZ Use Input Source) as Trace.
   assert (Full : local_path ge lo [] l next).
   { eapply rt_trans; [exact Path|exact (clear_path ge md f last locals cs b locs rest j m fuel val q addr (Obj base) u value tag
-      Skip Ghost Class Word Fits Eval Pass)]. }
+      false Skip Ghost Class Word Fits (Eval u) Pass)]. }
   destruct (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Reach Full Live) as (More & _ & Roots).
   assert (AfterStore : body_demands w md next u K ro).
   { apply (at_cut w md c next u K ro).
