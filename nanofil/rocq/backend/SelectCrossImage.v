@@ -93,8 +93,7 @@ Proof.
       pose proof (metadata_span _ Meta). lia.
   - intros v t m K ro a b obj p z value [[Empty _] _] _ _ Found. rewrite Empty in Found. discriminate.
   - intros v t m K ro a b obj p ptr lw [[Empty _] _] _ _ Found. rewrite Empty in Found. discriminate.
-  - exact (local_room _ _ _ Old).
-  - intro Bad. contradiction Bad. reflexivity.
+  - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity.
   - exact (initial_cc _ _ _ Old).
   - apply empty_confined.
 Qed.
@@ -118,6 +117,7 @@ Proof.
     + intros g i [E|[]] Found. injection E as <-. vm_compute in Found. injection Found as <-. vm_compute. easy.
   - split; [intros n g sig [[Copy _] _]; contradiction (no_data _ Copy)|].
     split; [intros n H; contradiction (closed_leaf _ H)|]. split; [intros n lk a items [Bad|[]]; discriminate|].
-    split; [intros n [Copy _]; contradiction (no_data _ Copy)|]. split; [intro H; contradiction H; reflexivity|].
+    split; [intros n [Copy _]; contradiction (no_data _ Copy)|]. split.
+    { apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity. }
     split; [now left|]. split; [reflexivity|]. eexists. split; [vm_compute; reflexivity|]. split; [reflexivity|vm_compute; easy].
 Qed.

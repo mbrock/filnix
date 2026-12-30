@@ -18,7 +18,7 @@ Local Open Scope Z_scope.
 Theorem resume {E : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c l site p t k parent before u pl rc ls K ro arrays pc :
   let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place (layout_of md) f in
   let entry := push_address u k in let links := frame_link rc parent :: ls in let cs := waiting_calls l site in
-  program_ok md ge -> ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
+  SelectRuntime.preserves w (call_memory c) (lc_mem l) -> program_ok md ge -> ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   returns_outside a c /\ sites_for w md c a -> (exists start, label_pc (output_lines os) (call_label c) = Some start) ->
   frame_ready l -> local_objects f = [] -> indirect_site ge (config_of (layout_of md) l) site -> site_result site = CVoid ->
   map_option (arg_x ge (view pm (lf_store lf))) (site_args site) = Some [WPtr p] ->
@@ -37,7 +37,7 @@ Theorem resume {E : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines 
     channel_window md os (lc_frame next) (lc_callers next) rc (result_slots (Plain None)) 0 pc /\ exists x, SelectDriver.site os md x next pc) ->
   exists next, open_lstep E ge (layout_of md) l next /\ rep os md (inv_at w md os a ge []) c next pc t.
 Proof.
-  intros base lf f pm entry links cs Program Ready Reach Replay Outside Origin Control Objects Site Void Args Name External Conv Linked
+  intros base lf f pm entry links cs Reserve Program Ready Reach Replay Outside Origin Control Objects Site Void Args Name External Conv Linked
     Plan Ctx Framed State Map Saved Pos Child Old All Prior Heap Back Same SP [Pages Words] Lock Offer
     (m & Free & [Call Top] & Clear & Map' & Writes & Loan & Held & Hist & Kept) Suffix Window.
   pose proof Offer as (Range & _ & Thread & Limit & _ & _ & _ & Home & _ & Image & _).
@@ -124,6 +124,7 @@ Proof.
       * symmetry. apply read_at_agree. intros i I. cbn in I. apply Bytes. lia.
     + intros. rewrite Void. easy.
   - intro Has. exact (False_rect _ (Has Objects)).
+  - apply SelectBank.resume. exact (SelectBank.chain _ _ _ _ Reserve (SelectBank.freeing _ _ _ (Runtime.free_res_lifetime _ _ _ _ Free))).
 Qed.
 
 Local Open Scope string_scope.

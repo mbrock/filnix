@@ -166,8 +166,7 @@ Proof.
     + rewrite B,M. exact (Keep x Fix).
   - intros v t m K ro arr b obj a z value [Region _] _ _ Found. rewrite Region in Found. discriminate.
   - intros v t m K ro arr b obj a p lw [Region _] _ _ Found. rewrite Region in Found. discriminate.
-  - intros Bad. contradiction Bad. reflexivity.
-  - intros Bad. contradiction Bad. reflexivity.
+  - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity.
   - apply sample_inline; reflexivity.
   - apply empty_confined.
 Qed.

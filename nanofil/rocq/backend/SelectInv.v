@@ -16,6 +16,7 @@ From Backend Require Export SelectLiveness SelectFlow SelectAdapterFrame.
 From Backend Require SelectForwardWindow SelectForwardTrace SelectLocalState SelectLocalKeep SelectLocalHomes LocatedMemory.
 From Backend Require Import SelectRouting Amd64Procedure Amd64LoopGuard.
 From Backend Require SelectRun OpenLocated.
+From Backend Require SelectBank.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -611,7 +612,8 @@ Record inv_with (sites : function_call -> Prop) skip c l pc u : Prop := {
   state_with : phase_at skip c l pc u;
   roots_with : SelectRetained.resident_with skip w md c l u;
   checked_program_with : program_ok;
-  local_state_with : SelectLocalState.live w md c l u
+  local_state_with : SelectLocalState.live w md c l u;
+  bank_with : SelectBank.spare w c (lf_locals (lc_frame l)) (lc_mem l)
 }.
 
 (** For a single file the runtime answers each call whose target
@@ -841,6 +843,7 @@ Proof.
       unfold call_frame in Frame. destruct (_ <? _)%nat; [discriminate|].
       destruct (fn_blocks (call_function c)); [discriminate|]. rewrite NV in Frame.
       injection Frame as <-. intros _. repeat split.
+    + apply SelectBank.start.
 Qed.
 
 End Starting.
@@ -1000,6 +1003,7 @@ Lemma resume_segment_by c pc u line tail resume fr lf pd cs m fuel caller d s pa
   program_ok -> SelectRuntime.ready w md c -> returns_outside a c /\ services mode w md c ->
   (exists entry, label_pc (output_lines outputs) (call_label c) = Some entry) ->
   reached md ge c l -> LocatedReplay.replay md ge c ret -> lc_mem ret = m -> backed c u ->
+  SelectRuntime.preserves w (call_memory c) m ->
   (forall st v, let next := mkLConfig (with_store lf st) cs m fuel in
     lstep ge lo ret next -> mapped v = mapped u -> private_change (call_machine c) u v ->
     (forall p, (p < tls s + 16 \/ tls s + 24 <= p)%Z -> bytes v p = bytes u p) ->
@@ -1021,7 +1025,7 @@ Lemma resume_segment_by c pc u line tail resume fr lf pd cs m fuel caller d s pa
     (line :: tail) pc l u ->
   run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (rep outputs md (inv_by mode)) c false l pc u.
 Proof.
-  intros l Program Ready External Origin (n & init & first & Neg & Start & Path) Replay Mem Map Roots Objects Suffix
+  intros l Program Ready External Origin (n & init & first & Neg & Start & Path) Replay Mem Map Bank Roots Objects Suffix
     Room Window Control Restore Point' (x & Site) Here Interior Run.
   refine (segment_local mode c ge lo (cuts outputs md) (rep outputs md (inv_by mode))
     _ _ l _ _ _ _ _ LocalLines (rt_refl _ _ _) Here eq_refl Interior Run).
@@ -1044,6 +1048,7 @@ Proof.
         intros p L; change (mapped v p = mapped (call_machine c) p); rewrite Same; now apply Map.
     + exact (Roots st' v Step Same Private Bytes Pending).
     + intro H. exact (False_rect _ (H Objects)).
+    + now apply SelectBank.resume.
 Qed.
 
 (** The callee pops the numeric address and takes the IR return step
@@ -1057,6 +1062,7 @@ Theorem nested_return_by (LocalExit : SelectCall.local_exit result) c inner pc u
   let lines := rejump_lines rc b None (EJumpPlain op) in
   stays_on mode lines -> validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
   local_path ge lo [] l ret ->
+  SelectRuntime.preserves w (call_memory c) m ->
   SelectRuntime.ready w md c -> returns_outside a c /\ services mode w md c ->
   (exists entry, label_pc (output_lines outputs) (call_label c) = Some entry) ->
   reached md ge c l -> LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
@@ -1079,7 +1085,7 @@ Theorem nested_return_by (LocalExit : SelectCall.local_exit result) c inner pc u
   (forall j, pc < j < pc + List.length lines -> cuts outputs md j = false) ->
   run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (rep outputs md (inv_by mode)) c false l pc u.
 Proof.
-  intros s pd fr l ret lines LocalLines Valid Plain Keep Env Local Ready External Origin Path Replay Map Roots Parents Slots Free
+  intros s pd fr l ret lines LocalLines Valid Plain Keep Env Local Bank Ready External Origin Path Replay Map Roots Parents Slots Free
     (Objects & Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & Result)
     Control (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Borrow Frame Area Apart Input Nonempty Here Interior.
   destruct (here _ _ _ _ Old) as (p & q & P & Q & Body). cbn [lc_frame lf_fn] in P,Q.
@@ -1141,7 +1147,7 @@ Proof.
   destruct lines; [contradiction|].
   refine (resume_segment_by c pc u _ _ resume fr lf pd cs m fuel caller d s parent ret (packet_bytes inner) LocalLines (conj Valid (conj Plain (conj Keep Env))) Ready External Origin Path
     (replay_local _ _ _ _ (conj Valid (conj Plain (conj Keep Env))) Ready Replay Local) eq_refl
-    Map _ Objects Suffix Room Window Control _ Point Site Here Interior Whole).
+    Map Bank _ Objects Suffix Room Window Control _ Point Site Here Interior Whole).
   - intros st' v next Step. pose proof Suspended as (Tail & _ & _ & _ & _ & TLS & Top & _).
     assert (Head : top_link s s = frame_link caller parent).
     { unfold top_link at 1. rewrite TLS. rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed in Top. exact Top. }
@@ -1177,6 +1183,7 @@ Theorem nested_pair_by (LocalExit : SelectCall.local_exit result) c inner pc u r
   let ret := mkLConfig (mkLFrame f st [] None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel in
   let lines := rejump_lines rc b None (EJumpPlain (PReturnValue (RClass P) src Plan.Registers)) in
   stays_on mode lines -> program_ok -> local_path ge lo [] l ret -> SelectRuntime.ready w md c -> returns_outside a c /\ services mode w md c ->
+  SelectRuntime.preserves w (call_memory c) m ->
   (exists entry, label_pc (output_lines outputs) (call_label c) = Some entry) ->
   reached md ge c l -> LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
   Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
@@ -1197,7 +1204,7 @@ Theorem nested_pair_by (LocalExit : SelectCall.local_exit result) c inner pc u r
   (forall j, pc < j < pc + List.length lines -> cuts outputs md j = false) ->
   run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (rep outputs md (inv_at_by mode [d])) c false l pc u.
 Proof.
-  intros s pd fr l ret lines LocalLines Program Local Ready External Origin Path Replay Map Roots Parents Slots Free
+  intros s pd fr l ret lines LocalLines Program Local Ready External Bank Origin Path Replay Map Roots Parents Slots Free
     (Objects & Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & off & Wide & Low & Lower & Member & Only & Place)
     Control (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Borrow Frame Area Apart Ret Input Value Root Nonempty Here Interior.
   pose proof (local_run _ _ _ _ _ Local) as Skip.
@@ -1289,7 +1296,8 @@ Proof.
         (ex_intro _ t0 (conj Restored (conj (released_bytes _ _ _) (released_reg _ _ _ S64 RBP ltac:(discriminate))))) _).
       intros Meta Active. split; [exact Active|]. eexists. split; [exact Read|]. rewrite C.
       eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|exact Meta].
-    - intro H. exact (False_rect _ (H Objects)). }
+    - intro H. exact (False_rect _ (H Objects)).
+    - now apply SelectBank.resume. }
   pose proof (nested_fragment LocalExit md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow
     ltac:(apply (resolve _ _ a); auto) Run) as Whole.
   destruct lines; [contradiction|]. refine (segment_local mode c ge lo (cuts outputs md)
@@ -1716,7 +1724,7 @@ Lemma run_position_by x c s l pc u lines successor (LocalLines : stays_on mode l
     ordinary_cut outputs md j /\ (exists y, site outputs md y next j) /\ frame_ready next) ->
   run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts outputs md) (rep outputs md (inv_by mode)) c false l pc u.
 Proof.
-  intros Origins (_ & _ & Listing & _) [Ready Outside Origin Path Replay Map _ Roots Program Live]
+  intros Origins (_ & _ & Listing & _) [Ready Outside Origin Path Replay Map _ Roots Program Live Bank]
     Pos Nonempty State First Impl Interior Exit.
   pose proof Path as (fuel & initial & first & Neg & Start & Steps).
   pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Here.
@@ -1741,6 +1749,7 @@ Proof.
       exact (here _ _ _ _ State)|exact Rep|exact Meta|exact (proj1 Effect)|exact Old].
   - destruct Flow as (results & Local & Keep & Slots).
     eapply keep_locals; [exact State|exact Live|exact First|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact Effect|exact Keep].
+  - destruct Flow as (results & Local & [Same _] & _). now rewrite Same,(proj1 Effect).
 Qed.
 End Routed.
 

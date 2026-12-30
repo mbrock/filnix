@@ -35,6 +35,7 @@ Let run := segment FileCall.owned result a hs ge lo cut
   (rep os md (inv w md os a ge)) c.
 
 Theorem finish_adapter K ro arrays resume v x cap lw :
+  SelectRuntime.preserves w (call_memory c) m ->
   unique_labels code = true -> program_ok md ge -> SelectRuntime.ready w md c ->
   returns_outside a c /\ SelectRuntime.sites_for w md c a ->
   (exists entry, label_pc code (call_label c) = Some entry) -> reached md ge c l ->
@@ -59,7 +60,7 @@ Theorem finish_adapter K ro arrays resume v x cap lw :
   (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
   run (cut resume) l resume v.
 Proof.
-  intros Unique Program Ready Outside Origin Path Replay Map Roots Waiting Origins (OldPages & TLS0 & Slots & Arrays) Free Chain Child Limit Apart Plan Ctx Objects Home
+  intros Bank Unique Program Ready Outside Origin Path Replay Map Roots Waiting Origins (OldPages & TLS0 & Slots & Arrays) Free Chain Child Limit Apart Plan Ctx Objects Home
     Window Link Framed NZ Back Control Old Low Value Root Bytes Same Clear Data Shadow SP BP Top Regs.
   pose proof Program as (Valid & Plain & Keep & Env).
   pose proof (here w md rt _ _ _ _ _ Old) as (p & q & P0 & Q0 & Body).
@@ -160,5 +161,6 @@ Proof.
       change (tls s = tls parent) in TLS. unfold top_link at 1. rewrite TLS.
       rewrite (frame_top _ _ _ Frame),Framed in Head. exact Head.
     + intros HasLocals. exact (False_rect _ (HasLocals Objects)).
+    + now apply SelectBank.resume.
 Qed.
 End Finish.

@@ -89,11 +89,17 @@ Qed.
     The original [[capability|capabilities]] come from the arguments and
     globals, including pointers loaded through readable slots. *)
 
+(** Linux on x86-64 places new user mappings below 2^47 by default,
+    even with five-level paging. A program can request a wider range
+    by passing a high address hint to mmap. We assume that outside code
+    and the runtime do not do this. This platform assumption goes beyond
+    the pinned source. See https://docs.kernel.org/arch/x86/x86_64/5level-paging.html.
+    Even a zero-byte grant needs a base below the boundary. *)
 Inductive grows : Memory.mem -> list oid -> Memory.mem -> Prop :=
 | grow_none m : grows m [] m
 | grow_heap m align size b bs m' :
     let q := heap_req align size in
-    0 <= size <= max_allocation_size -> fresh m q b -> b + req_extent q <= 2^48 ->
+    0 <= size <= max_allocation_size -> fresh m q b -> (b < 2^47 /\ b + req_extent q <= 2^47) ->
     grows (allocated m q b) bs m' -> grows m (new_id m b :: bs) m'.
 
 (** A caller that expects a 32-bit integer reads only the low 32 bits.
@@ -157,10 +163,8 @@ Proof.
   intro G. induction G as [m|m align size base bs m' q Size Fresh End More IH]; intro Ok.
   - split; [exact Ok|]. split; [auto|]. split; [apply persists_refl|]. simpl. intuition.
   - pose proof (proj1 Fresh) as Range.
-    assert (Bound : base <= 2^48).
-    { unfold q, heap_req in End. cbn [req_extent] in End.
-      assert (0 <= (size + 15) / 16) by (apply Z.div_pos; lia). lia. }
-    destruct (IH (grant_bounds _ _ _ Ok Fresh Bound End)) as (Final & Bases & P & Keep & New).
+    assert (Bound : base <= 2^48) by lia.
+    destruct (IH (grant_bounds _ _ _ Ok Fresh Bound ltac:(lia))) as (Final & Bases & P & Keep & New).
     split; [exact Final|]. split.
     { intro Old. apply Bases. intros b r. cbn [allocated m_regions object_region r_id].
       destruct (oid_eqb (new_id m base) b) eqn:B; [apply oid_eqb_eq in B; subst b; exact (fun _ => Bound)|].

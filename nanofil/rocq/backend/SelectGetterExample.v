@@ -290,6 +290,7 @@ Proof.
   - intros v t m K ro arrays b r a p lw (_ & Regions & _ & Array & _) Heap Keep Found _ _ NZ.
     exfalso. apply NZ. rewrite <- (proj2 (array_on _ _ _ _ _ Heap b r Keep Found)).
     rewrite Regions in Found. destruct (only_object _ _ Found) as [-> ->]. exact Array.
+  - apply flat_locals; [reflexivity|]. intros g [E|[E|[]]]; [|discriminate]. injection E as <-. reflexivity.
   - apply sample_inline; reflexivity.
   - apply empty_confined.
   - intros rt listing a pc l name v m H (out & Build & Eq & _) Outside Reach Here Actual _ _ _.

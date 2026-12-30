@@ -11,7 +11,7 @@
     checks how the runtime copies unnamed arguments. Its [common_grant]
     proof starts promotion and allocation from the same state. *)
 From Stdlib Require Import List String ZArith Bool Lia.
-From Nanofil Require Import Term Syntax Values Memory Semantics.
+From Nanofil Require Import Term Syntax Values Memory Runtime Semantics.
 From Backend Require Import Asm Amd64Word Amd64Memory Amd64Machine Amd64Flow Amd64Step
   Amd64Checks Amd64Aux Amd64NativeHeap Amd64Published Amd64Procedure SelectTerms
   Layout Amd64Poll Amd64AuditTransfer SelectFootprint SelectRep SelectRuntime.
@@ -21,10 +21,29 @@ Local Open Scope Z_scope.
 Local Open Scope bool_scope.
 
 Definition history v m := (forall x, 32 <= x < 112 -> mapped v x = true) /\
-  forall i r, object_region i (m_regions m) = Some r -> slot_base (addr i) /\ r_kind r = Heap.
+  forall i r, object_region i (m_regions m) = Some r ->
+    (slot_base (addr i) /\ r_kind r = Heap) \/ (16 <= addr i < 32 /\ r_end r <= 32 /\ r_kind r = Stack).
 Definition model := World arena_valid (fun c _ _ => above_arena (call_machine c)) history
   (fun _ _ => released) (fun _ => (0,0)) (fun _ => None) arena_origins 2064
   (fun _ => None) (fun _ => None) (fun _ => false) [] empty_frame (16,32).
+
+(** We put local variables below both heap cells. Creating a local or
+    freeing it therefore leaves both cells available to the allocator. *)
+Lemma reusing_stable : stable model.
+Proof.
+  intros v m t [Map Rows] Change. split; [exact Map|].
+  change (SelectLocalSpace.local_change (16,32) m t) in Change.
+  destruct Change as [b n Lo Hi Pos End Fresh|b e t Lo Hi At Same Outside|b e rs Lo Hi Pos End At Repl];
+    cbn [fst snd] in *; intros i r F.
+  - cbn [allocated m_regions object_region r_id] in F. destruct (oid_eqb (new_id m b) i) eqn:E.
+    + apply oid_eqb_eq in E. subst i. injection F as <-. right. split; [now split|now split].
+    + rewrite lookup_retire in F. destruct (object_region i _) as [s|] eqn:Old; [|discriminate].
+      injection F as <-. exact (Rows _ _ Old).
+  - rewrite Same in F. exact (Rows _ _ F).
+  - cbn [m_regions] in F. rewrite (object_region_replace _ _ _ _ i Repl eq_refl) in F.
+    destruct (oid_eqb i b) eqn:E; [|exact (Rows _ _ F)]. apply oid_eqb_eq in E. subst i.
+    injection F as <-. right. split; [now split|split; [cbn; lia|reflexivity]].
+Qed.
 
 Definition clear_packet v := (word_at v (packet v (reg64_at v RDI) 0 true) =? 0) &&
   (word_at v (packet v (reg64_at v RDI) 8 true) =? 0).
@@ -58,7 +77,7 @@ Proof.
   unfold clear_packet. rewrite andb_true_iff,!Z.eqb_eq. intros [A B] [_ Rows] Size H.
   induction H; [|intros r F; eapply IHcarried; eassumption]. intros r F.
   assert (Bound : (n < 2)%nat) by (rewrite <- Size; apply nth_error_Some; congruence).
-  pose proof (Rows _ _ F) as [[L|L] _].
+  pose proof (Rows _ _ F) as [[[L|L] _]|[L _]].
   all: destruct n as [|[|n]]; try lia; change (8 * Z.of_nat 0) with 0 in *;
     change (8 * Z.of_nat 1) with 8 in *; lia.
 Qed.
@@ -105,14 +124,19 @@ Proof.
   { intros i r H F. exact (unlinked _ _ _ _ _ Top (Roots _ _ H F)). }
   split; [vm_compute; easy|]. split.
   { do 3 (split; [destruct Slot as [->| ->]; vm_compute; easy|]).
-    intros i r F L C. unfold victim. rewrite (proj2 (proj2 Hist _ _ F)),L. exact C. }
+    intros i r F L C. destruct (proj2 Hist _ _ F) as [[_ Kind]|[Low [End _]]].
+    - unfold victim. now rewrite Kind,L.
+    - unfold collision,r_base in C. rewrite (proj1 (lookup_id _ _ _ F)),orb_true_iff,andb_true_iff,Z.eqb_eq,!Z.ltb_lt in C.
+      destruct Slot; lia. }
   split; [destruct Slot as [->| ->]; vm_compute; easy|].
   split; [intros i r F _ H; exact (Miss i r H F)|]. split.
   { split; [exact (proj1 Hist)|]. intros i r. cbn [allocated m_regions object_region r_id].
     destruct (oid_eqb (new_id m (cell v)) i) eqn:E.
-    - apply oid_eqb_eq in E. subst i. intros [= <-]. split; [exact Slot|reflexivity].
+    - apply oid_eqb_eq in E. subst i. intros [= <-]. left. split; [exact Slot|reflexivity].
     - rewrite lookup_retire. destruct (object_region i (m_regions m)) as [s|] eqn:F; [|discriminate].
-      intros [= <-]. destruct (proj2 Hist _ _ F) as [S H]. split; [exact S|]. unfold retire. destruct (victim _ _ _); auto. }
+      intros [= <-]. destruct (proj2 Hist _ _ F) as [[S H]|[Low [End Kind]]].
+      + left. split; [exact S|]. unfold retire. destruct (victim _ _ _); auto.
+      + right. unfold retire,victim. rewrite Kind. auto. }
   set (b := cell v). set (j := new_id m b). set (next := allocated m q b).
   set (J := fun x => K x \/ x = j). set (A := fun x => if oid_eqb x j then 0 else arrays x).
   set (R := fun x => if oid_eqb x j then false else ro x).
@@ -268,7 +292,7 @@ Proof.
   split; [reflexivity|]. split; [constructor; vm_compute; easy|].
   assert (H : step marked freed 96).
   { apply take; try reflexivity. split; [reflexivity|]. intros i r F.
-    destruct (lookup_id _ _ _ F) as [Eq [<-|[]]]. subst i. split; [now left|reflexivity]. }
+    destruct (lookup_id _ _ _ F) as [Eq [<-|[]]]. subst i. left. split; [now left|reflexivity]. }
   split; [exact H|]. split; [apply take; [exact (proj1 (proj2 (proj2 (proj2 H))))|reflexivity|reflexivity|reflexivity]|].
   repeat split; reflexivity.
 Qed.

@@ -435,6 +435,7 @@ Proof.
         -- intros x Range. rewrite Write. transitivity (write_at S64 (m_bytes m) data_base (ptr_addr p) x); [|reflexivity].
            unfold write_at,write_bytes. destruct (Z.leb_spec data_base x); [|lia].
            destruct (Z.ltb_spec x (data_base + Z.of_nat (size_bytes S64))); [reflexivity|cbn in *; lia].
+  - apply flat_locals; [reflexivity|]. intros g [E|[E|[]]]; [discriminate|]. injection E as <-. reflexivity.
   - apply sample_inline; reflexivity.
   - apply empty_confined.
   - intros rt listing a pc l name v m H (out & Build & Eq & _) _ Reach Here Actual _ _ _.

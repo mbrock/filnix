@@ -18,6 +18,7 @@ Theorem resume_fast {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt
     ls K ro arrays dest k pc pop :
   let lo := layout_of md in let base := call_machine c in let lf := lc_frame l in let f := lf_fn lf in let pm := lo_place lo f in
   let fresh := mkLConfig (with_store lf (refresh (lf_store lf) v)) (lc_callers l) (lc_mem l) (lc_fuel l) in
+  SelectRuntime.preserves w (call_memory c) m ->
   program_ok md ge -> SelectRuntime.ready w md c -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   returns_outside a c /\ SelectRuntime.sites_for w md c a -> (exists start, label_pc (output_lines os) (call_label c) = Some start) ->
   frame_ready l -> local_objects f = [] -> open_site ge (config_of lo l) call ->
@@ -37,7 +38,7 @@ Theorem resume_fast {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt
   exists next, open_lstep OutsideStep ge lo l next /\ rep os md (inv_at w md os a ge
     (match dest with Plain _ => [] | Pair d => [d] end)) c next pc v.
 Proof.
-  intros lo base lf f pm fresh Program Ready Reach Replay Outside Origin Control Objects Site Args Safe Plan Ctx Framed Home Res
+  intros lo base lf f pm fresh Reserved Program Ready Reach Replay Outside Origin Control Objects Site Args Safe Plan Ctx Framed Home Res
     Room States Back Chain Size Saved Heap Scan Lock Regs Root Suffix Window.
   rename v into raw. set (v := released pop (fun _ => false) raw).
   pose proof (States (fun _ => false)) as State. fold v in State.
@@ -142,4 +143,5 @@ Proof.
       * intros n Class Other. rewrite Res. exact Other.
       * intro Active. split; [exact Active|]. eexists. split; [exact Read|exact (Root _ Ret)].
   - intro Has. exact (False_rect _ (Has Objects)).
+  - now apply SelectBank.resume.
 Qed.

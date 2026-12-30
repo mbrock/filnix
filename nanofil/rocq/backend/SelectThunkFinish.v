@@ -30,6 +30,7 @@ Let run := segment FileCall.owned result a hs ge lo (cuts os md)
   (rep os md (inv_at w md os a ge (pending_names d))) c.
 
 Theorem finish_thunk K ro arrays resume v x cap lw :
+  SelectRuntime.preserves w (call_memory c) m ->
   program_ok md ge -> SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
   (exists i, label_pc (output_lines os) (call_label c) = Some i) -> reached md ge c l ->
   LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
@@ -50,7 +51,7 @@ Theorem finish_thunk K ro arrays resume v x cap lw :
   (forall n, d = SelectResult.Pair n -> get_reg S64 RCX v = lw) ->
   exists next, lreachable ge lo l next /\ run (cuts os md resume) next resume v.
 Proof.
-  intros Program Ready Outside Origin Reach Replay Map Roots Waiting (Pages & TLS0 & Slots & Arrays) Free Chain Child Limit Apart Low
+  intros Bank Program Ready Outside Origin Reach Replay Map Roots Waiting (Pages & TLS0 & Slots & Arrays) Free Chain Child Limit Apart Low
     Saved (Susp & Head & Mem & Out & Alloc & Drop & Amount & Pos & Nonneg & _) Framed NZ Back Control Old Ret Value Root
     Agree Same Top BP SP Regs Clear Data Shadow.
   pose proof Program as (Valid & Plain & Reads & Env).
@@ -116,5 +117,6 @@ Proof.
       * split; [exact Active|]. eexists. split; [exact Read|]. rewrite (Shadow n eq_refl).
         eapply SelectRetained.home_change; [exact Root|reflexivity|auto|auto|exact Meta].
   - intro Has. exact (False_rect _ (Has Objects)).
+  - now apply SelectBank.resume.
 Qed.
 End Finish.

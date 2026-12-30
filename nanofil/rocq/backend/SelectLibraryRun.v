@@ -95,7 +95,7 @@ Proof.
     Global Free Ret Sig Object Pin Header Entry Getter Ok Span Len Here Inside Tail Cut Next.
   destruct (SelectLibrarySpan.checked _ _ _ _ _ _ _ Ok Span)
     as (dest & start & send & exit & adapter & srcs & -> & Result & Copies & Label & [Prefix Clear] & Send & [Transfer Quiet] & Bound & Return & Exit & End).
-  pose proof Inv as [Ready External Origin _ _ Back _ _ Program].
+  pose proof Inv as [Ready External Origin _ _ Back _ _ Program _ Spare].
   destruct (packet _ _ _ _ _ _ _ _ _ _ Sig Ok Mixed) as (Fits & Count & Pack).
   assert (Cells : (List.length (SelectLibrary.buffer_args args) <= 32)%nat)
     by (unfold SelectLibrary.buffer_args; now rewrite length_map).
@@ -177,7 +177,7 @@ Proof.
     specialize (Library _ _ _ _ _ _ _ _ _ Ask). unfold SelectLibrary.library_answer in Library. cbn zeta in Library.
     rewrite <- Index in Library. destruct (call_helper rt (symbol_name b) t) as [v'|]; [|exact Library].
     destruct Library as (o & m' & (K' & ro' & arrays' & _ & (_ & _ & BP & Regs & Top) & Parents' & ClearBit & Payload &
-      NewHeap & Lock' & Back' & Limit' & Slots' & Held) & Safe).
+      NewHeap & Lock' & Back' & Limit' & Slots' & Held & Reserve) & Safe).
     assert (Kind : fn_ret (call_function inner) = result_type rc dest).
     { change (fn_ret (callee b) = result_type rc dest). rewrite Ret. unfold res. destruct dest as [[x|]|x]; reflexivity. }
     assert (RBX : get_reg S64 RBX v' = tls base) by (exact (eq_trans (Regs HRbx ltac:(simpl; auto)) BX)).
@@ -193,8 +193,8 @@ Proof.
       Safe Plan Ctx Framed NZ Home eq_refl Frame Back Saved (eq_trans SP Base) ltac:(change (0 <= pop <= stack_slack - 16); unfold stack_slack; lia)
       Saves ThreadMid Head Chain CountLs Heap (linked_origins _ _ Honest) Away Valid BY MY (eq_trans BPY BP)
       ltac:(intros r In; rewrite RegY; [now apply Regs|destruct r; simpl in In |- *; intuition discriminate]) Top Parents' Words Root
-      NewHeap Lock' Back' Limit' Slots' Held) as [SavedWords Done].
-    refine (leave_thunk w md os a ge hs c s rc (General dest) pop resume l call exit y initial pc u Inv Objects Tail Cut Next End _).
+      NewHeap Lock' Back' Limit' Slots' Held Reserve) as [SavedWords Done].
+    refine (leave_thunk w md os a ge hs c s rc (General dest) pop resume l call exit y initial pc u Inv (SelectBank.refund w c [] m m Spare eq_refl) Objects Tail Cut Next End _).
       eapply conclude; [exact (return_to_caller a c ge lo l exit resume entry y ltac:(lia) ltac:(fold base; lia) SavedWords SizePC Address)|].
       intros dst last' z (-> & -> & ->). split; [reflexivity|]. split; [reflexivity|exact Done].
 Qed.

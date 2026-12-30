@@ -78,8 +78,9 @@ Theorem allocate_call_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_c
       exists J, SelectLocalHomes.local_homes w md c l u J ro /\
         forall lw cap, home_lower w J m ro u lw cap -> home_lower w K' mem' flags u lw cap) ->
     (forall d, 8 <= d <= depth rc -> contents s t d = contents s u d) ->
-    (local_objects (call_function c) <> [] -> forall low n, fst (local_space w) <= low ->
-      SelectLocalSpace.room (low,snd (local_space w)) m n -> SelectLocalSpace.room (low,snd (local_space w)) mem' n) ->
+    (stable w -> forall low n alt, fst (local_space w) <= low -> represents_memory w u alt ->
+      SelectLocalSpace.room (low,snd (local_space w)) alt n ->
+      SelectLocalSpace.room (low,snd (local_space w)) (allocated alt q base) n) ->
     retained_on w md c next t K' flags arr -> demands w md K' mem' flags t (lc_frame l) (get_reg S64 RBP t) [] ->
     suspended_demands w md c next t K' flags -> mapped_slots w outer K' mem' t -> lock_state w (bytes t) (tls outer) = released ->
     home_lower w K' mem' flags t base (Obj (new_id m base)) -> run (cuts os md (S pc)) l (S pc) t) -> run false l pc u.
@@ -125,9 +126,9 @@ Proof.
       pose proof (exit_limit _ _ _ Area). pose proof (proj1 (proj2 (body_frame _ _ _ _ _ Body))). unfold at_slot in *.
       apply Stack; [apply lent_stack; unfold stack_slack; lia|lia|].
       destruct aligned; change (stack u + 0 <= stack s - 8 - d + i /\ True /\ True); intuition lia.
-    + intros Has low n Start Room.
-      pose proof (SelectLocalReserve.allocator_avoids_locals w md c rt u t m low _ n aligned H Ready Has Start eq_refl Room
-        (history_at _ _ _ _ _ _ _ _ Heap) ValidCall Call) as Kept.
+    + intros Local low n alt Start History Room.
+      pose proof (SelectLocalReserve.allocator_avoids_locals w rt u t alt low _ n aligned H Local Start eq_refl Room
+        History ValidCall Call) as Kept.
       cbn zeta in Kept. now rewrite Arg,Request in Kept.
     + constructor; try assumption.
       * exact (Stable c Loan Private).

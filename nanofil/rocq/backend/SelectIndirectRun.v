@@ -38,6 +38,7 @@ Theorem run_import {result : FileCall.exit_contract} {OutsideStep : OpenIR.effec
   let symbol := if fast then symbol_name b else adapter in let lines := copy_lines rc dest exc retok finish in
   let last := (S pc + length lines)%nat in let resume := resume_frame_at call lf (lf_store lf) in
   let R := fun lw cap => forall K ro, active_demands w md c l u K ro -> home_lower w K (lc_mem l) ro u lw cap in
+  SelectRuntime.preserves w (call_memory c) (lc_mem l) ->
   program_ok md ge -> ready w md c -> honest w rt -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   returns_outside a c /\ sites_for w md c a -> (exists start, label_pc code (call_label c) = Some start) ->
   active_frame w md os a c parent l u -> backed c u -> resident w md c l u -> frame_ready l -> local_objects f = [] ->
@@ -64,7 +65,7 @@ Theorem run_import {result : FileCall.exit_contract} {OutsideStep : OpenIR.effec
   segment FileCall.owned result a hs ge lo (cuts os md)
     (rep os md (inv_at w md os a ge (pending_names fast dest))) c false l pc v.
 Proof.
-  intros lo outer lf f pm args n fast code k entry symbol lines last resume R Program Ready Honest Reach Replay Outside Origin
+  intros lo outer lf f pm args n fast code k entry symbol lines last resume R Reserve Program Ready Honest Reach Replay Outside Origin
     State Back (K & ro & arrays & Heap & _ & [Active _] & Older & Slots & Lock) Control Objects Member Block At Suffix Plan Ctx
     Framed Depth Home Res Site Pin Row Promise Sig Given pop Width Room Base Hist Map SP Thread Bytes BP Regs Bound Line Open Unique Same Wire.
   destruct (suspended_at _ _ _ _ _ _ _ _ State) as (ls & Chain & Count).
@@ -140,7 +141,7 @@ Proof.
     - intros dst here t i (-> & -> & Done) To. change (i = pc + 1)%nat in To. rewrite Nat.add_1_r in To. subst i.
       destruct Library as (_ & External & Linked & _).
       destruct (SelectFreeFast.resume (E:=OutsideStep) w md os a ge c l call p t k parent u v pl rc ls K ro arrays (S pc)
-        Program Ready Reach Replay Outside Origin Control Objects Site Void Args Name ltac:(fold n; now rewrite Eq) Conv (Linked p _)
+        Reserve Program Ready Reach Replay Outside Origin Control Objects Site Void Args Name ltac:(fold n; now rewrite Eq) Conv (Linked p _)
         Plan Ctx Framed State Back Saved Pos Child (proj1 Context) All Prior HeapV ltac:(unfold backed; now rewrite Map) Same SP
         (SelectMapLocal.same_words _ _ _ _ _ _ Same Map Slots) ltac:(now rewrite Same) Offer Done Return Window) as (next & Step & End).
       exists next. split; [now apply rt_step|]. destruct Return as (j & Y & InR & _).
@@ -185,7 +186,8 @@ Proof.
   - intros i I. cbn in I. replace i with pc by lia. exact Open.
   - intros dst here t i (-> & -> & o & m & Delivery & Safe) To. change (i = pc + 1)%nat in To. rewrite Nat.add_1_r in To. subst i.
     destruct (restore w md os a c l call b ys o m parent u pl rc ls K ro arrays k entry symbol t fast Ready Plan Ctx Framed
-      State Back Saved Pos Child Prior Away Context Delivery) as (Current & Map' & Old & K' & ro' & arrays' & Trace & World & Scan & Free' & Words).
+      State Back Saved Pos Child Prior Away Context Delivery) as (Current & Map' & Old & K' & ro' & arrays' & Trace & World & Scan & Free' & Space & Words).
+    pose proof (SelectBank.chain _ _ _ _ Reserve Space) as RestoredSpace.
     unfold after. fold fast n in Safe. destruct fast.
     + rewrite (Ordinary eq_refl) in Safe.
       assert (OpenSite : open_site ge (config_of lo l) call).
@@ -204,7 +206,7 @@ Proof.
           destruct o as [[x| |]| | | | | | | |]; exact E || discriminate. }
         subst o. exact Root. }
       fold inner in Current. rewrite Amount in Current.
-      destruct (resume_fast w md os a ge c l call xs (observed (site_result call) o) m t entry parent pl rc ls K' ro' arrays' dest k (S pc) pop Program Ready
+      destruct (resume_fast w md os a ge c l call xs (observed (site_result call) o) m t entry parent pl rc ls K' ro' arrays' dest k (S pc) pop RestoredSpace Program Ready
         Reach Replay Outside Origin Control Objects OpenSite Args Safe Plan Ctx Framed Home Res Room Current Map' Old (Forall2_length Count)
         Trace World Scan Free' Read Keep Return (fun st => Window st m)) as (next & Step & Done).
       exists next. split; [now apply rt_step|]. destruct Return as (y & Y & InR & _).
@@ -219,6 +221,7 @@ Proof.
       * exact (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Child))).
       * intros st z next Path History Frame Mapped Active' Resumed. apply finish_channel; [exact Exit|].
         intros j Start. constructor; try assumption. apply running; eauto. intro Has. exact (False_rect _ (Has Objects)).
+        now apply SelectBank.resume.
 Qed.
 
 From Backend Require Import SelectGenericSetup SelectGenericCaller SelectIndirectSetup SelectFastCall.
@@ -234,6 +237,7 @@ Theorem send_import {result : FileCall.exit_contract} (LocalExit : SelectCall.lo
   let code := output_lines os in let lines := copy_lines rc dest exc retok finish in
   let resume := resume_frame_at call lf (lf_store lf) in
   let R := fun lw cap => forall K ro, active_demands w md c l u K ro -> home_lower w K (lc_mem l) ro u lw cap in
+  SelectRuntime.preserves w (call_memory c) (lc_mem l) ->
   program_ok md ge -> ready w md c -> honest w rt -> open_reached LinkedIR.E_boundary md ge c l -> open_replay LinkedIR.E_boundary md ge c l ->
   returns_outside a c /\ sites_for w md c a -> (exists start, label_pc code (call_label c) = Some start) ->
   active_frame w md os a c parent l u -> backed c u -> resident w md c l u -> frame_ready l -> local_objects f = [] ->
@@ -258,10 +262,10 @@ Theorem send_import {result : FileCall.exit_contract} (LocalExit : SelectCall.lo
   segment FileCall.owned result a hs ge lo (cuts os md)
     (rep os md (inv_at w md os a ge (pending_names fast dest))) c false l pc u.
 Proof.
-  intros lo lf f pm args n fast code lines resume R Program Ready Honest Reach Replay Outside Origin State Back Roots Control Objects
+  intros lo lf f pm args n fast code lines resume R Reserve Program Ready Honest Reach Replay Outside Origin State Back Roots Control Objects
     Member Block At Suffix Plan Ctx Framed Depth Home Res Site Pin Row Promise Sig Given Fits Room Aux Range Word Small Unique Wire.
   pose proof (fun j v => run_import (result:=result) w md os a ge hs c l call b tag adapter base sig j v block q parent u pl rc dest xs zs exc retok finish
-    Program Ready Honest Reach Replay Outside Origin State Back Roots Control Objects Member Block At Suffix Plan Ctx Framed Depth Home Res
+    Reserve Program Ready Honest Reach Replay Outside Origin State Back Roots Control Objects Member Block At Suffix Plan Ctx Framed Depth Home Res
     Site Pin Row Promise Sig Given Fits) as Run.
   fold fast in Run. destruct fast.
   - destruct Wire as (Here & Inside & Bound & Return & Window).

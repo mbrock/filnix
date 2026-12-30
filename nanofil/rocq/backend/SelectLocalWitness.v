@@ -94,9 +94,13 @@ Proof.
     split; [exact (arena_store _ _ _ _ _ _ _ _ Old Slot Found Lo Hi Map Write)|reflexivity].
   - intros v t mem K ro arrays b obj a p lw Old Heap Keep Found _ _ NZ.
     contradiction (NZ (arena_no_array _ _ _ _ _ _ _ Old Heap Keep Found)).
-  - intros _. split; [vm_compute; easy|]. split; [reflexivity|]. split; [vm_compute; easy|]. split; [vm_compute; easy|].
-    intros x _ i r Bad. discriminate.
-  - intros _ v m t. apply local_history.
+  - assert (Flat : ~ nested program).
+    { intros (f & b & g & d & args & [E|[]] & B & _ & _ & [(n & I & _)|[(p & I)|(p & I)]]);
+        injection E as <-; destruct B as [<-|[<-|[]]]; try contradiction; destruct I as [Bad|[Bad|[]]]; discriminate. }
+    constructor; [|tauto|tauto|].
+    + intros _. split; [vm_compute; easy|]. split; [reflexivity|]. split; [vm_compute; easy|]. split; [vm_compute; easy|].
+      intros x _ i r Bad. discriminate.
+    + intros _ v m t. apply local_history.
   - apply sample_inline; reflexivity.
   - apply empty_confined.
   - intros rt listing a pc l name v mem H (out & Build & Eq & _) Outside Reach Here Actual _ _ _.

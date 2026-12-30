@@ -13,7 +13,7 @@ From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Memory Amd6
   SelectWindows SelectLoad SelectLet SelectCompare SelectInv LocatedNeed SelectTyped SelectTerms
   SelectGetterForm SelectAllocate SelectAllocForm SelectAllocResult SelectLiveness SelectRuntimePoll SelectPointerFrame
   SelectSpill SelectFlightInputs SelectAccessStep.
-From Backend Require SelectLocalApart SelectLocalHeapWrite SelectLocalKeep LocatedCuts SelectRuntime SelectMapLocal.
+From Backend Require SelectLocalApart SelectLocalHeapWrite SelectLocalKeep LocatedCuts SelectRuntime SelectMapLocal SelectEndLocals.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -34,7 +34,7 @@ Proof.
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
-  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program Locals].
+  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program Locals Spare].
   destruct Phase as [inner fr st cs fuel pc u Frame Load Seed Incoming Before|l pc u Control [entry Active] _|l pc u r' z Resume _ _|].
   4: { destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _). discriminate. }
   - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
@@ -184,7 +184,8 @@ Proof.
       cbn [SelectLocalState.remaining lc_frame lf_at] in Future,All. rewrite Decl in Future,All.
       split.
       * intros Pending. destruct (Future Pending) as (low & Start & Space). exists low. split; [exact Start|].
-        apply Room; [rewrite <- Caller; exact Has|exact Start|exact Space].
+        apply Room; [apply (SelectRuntime.local_stable _ _ _ (SelectRuntime.initial_locals _ _ _ Ready)); left; now rewrite <- Caller|
+          exact Start|exact (history_at _ _ _ _ _ _ _ _ Before)|exact Space].
       * intros pl rc Lower Context y k MemberY. cbn [next cursor lc_frame lf_fn] in Lower,Context.
         rewrite Plan in Lower. injection Lower as <-. rewrite Ctx in Context. injection Context as <-.
         destruct (All _ _ Plan Ctx y k MemberY) as [Layout Value]. split; [exact Layout|].
@@ -198,6 +199,12 @@ Proof.
         destruct Value as (old & LookupOld & Installed). exists old. split; [exact LookupOld|].
         eapply SelectLocalApart.allocated_local; [exact Grant|].
         exact (proj2 Both old Installed).
+    + intros High Stable count Nonnegative Initial.
+      destruct (proj2 (SelectEndLocals.end_locals w md ge c (fn x) st locals cs (b_label b) ins (b_jump b) m fuel u _ _ K
+        Program Ready Path Plan Ctx Objects Locals (proj1 Exclude)) _ (history_at _ _ _ _ _ _ _ _ Before)) as (alt & Pop & Hist & _).
+      pose proof (Spare High Stable count Nonnegative Initial) as Slice.
+      pose proof (Room Stable _ count alt (Z.le_refl _) Hist (SelectBank.restore _ _ _ _ _ _ Slice Pop)) as Clear.
+      eapply SelectBank.after_grant; [exact Slice|exact Clear].
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.

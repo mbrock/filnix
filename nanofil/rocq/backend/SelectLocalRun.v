@@ -10,6 +10,7 @@ From Backend Require Import Text Asm Plan Layout Emit Regs Fuse EmitInst Amd64Wo
   SelectLocalWindow SelectLocalPrefix SelectLocalInit SelectLocalState SelectLocalSpace SelectLocalGrant
   SelectLocalZero SelectLocalPublish SelectLocalPrivate SelectLocalRoots SelectLocalSource SelectLocalAdvance SelectAuxLayout SelectLocalFresh.
 From Backend Require SelectRuntime SelectRetained SelectALU SelectLocalApart SelectMap SelectAuxCut SelectAuxPrivate.
+From Backend Require SelectLifetime.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -46,7 +47,7 @@ Proof.
   assert (Source : source g ++ extra ++ rest = ins) by (unfold ins,tail; rewrite Code,<- !app_assoc; reflexivity).
   rewrite Source in State,Body,Inv |- *.
   destruct (item_facts _ _ (proj1 Site)) as (At & _ & Plan & Ctx & _). apply nth_error_In in At.
-  destruct Inv as [Ready Outside Origin Path Replay Back _ Roots Program Live].
+  destruct Inv as [Ready Outside Origin Path Replay Back _ Roots Program Live Bank].
   pose proof Program as (Valid & _). apply andb_true_iff in Check as [Once All].
   destruct (fn_blocks (fn x)) as [|first bs] eqn:Blocks; [discriminate|]. injection B as ->.
   pose proof (proj1 (entry_only _ _ _ Once Blocks)) as Decl.
@@ -115,4 +116,7 @@ Proof.
   unfold done. constructor; try assumption.
   - unfold backed. now rewrite Map.
   - apply running; [|now exists (call_machine c)|exact Begin]. split; [reflexivity|]. split; [intro No; now elim (Has No)|]. split; [exact Neg|intros; discriminate].
+  - intros HighSpace Stable size Nonneg RoomAtEntry. apply SelectBank.install_frame; [exact (Bank HighSpace Stable size Nonneg RoomAtEntry)|exact (proj1 Pending)|].
+    destruct Program as (_ & Plain & Reads & Env). intros y i MemberY.
+    destruct (proj1 (SelectLifetime.reached_names _ _ _ _ _ Valid Plain Reads Env Ready Path) y (Some i) MemberY) as (sz & _ & Found). exact Found.
 Qed.

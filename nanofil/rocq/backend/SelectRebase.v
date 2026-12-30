@@ -166,6 +166,7 @@ Proof.
     + rewrite Map. exact (proj1 (all_mapped_spec _ _ _) M i I).
   - intros v t mem K ro arrays b obj addr z value [-> _] _ _ Found. destruct (Only _ _ Found) as [_ ->]. discriminate.
   - intros v t mem K ro arrays b obj addr p lw [-> _] _ _ Found. destruct (Only _ _ Found) as [_ ->]. discriminate.
+  - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity.
   - apply sample_inline; reflexivity.
   - apply empty_confined.
   - intros rt' code' link pc l name v mem _ (out & Build & Eq & _) Outside Reach Here Actual _ _ _.

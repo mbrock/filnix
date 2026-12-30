@@ -74,7 +74,7 @@ Proof.
       + intros; now split.
       + intros b obj Keep At. split; [exact Keep|now exists obj].
       + exact (Words _ _ (Lift _ _ Path) j J). }
-  constructor.
+  split; [|intros _ _ count _ Space; exact Space]. constructor.
   - intros; now split.
   - intros p cap Root. exact (SelectRetained.home_change w _ _ _ _ _ _ s (answer s) _ _ (Roots p cap Root)
       eq_refl (fun _ H => conj H eq_refl) (fun _ _ _ _ => eq_refl) (fun _ _ => conj eq_refl eq_refl)).

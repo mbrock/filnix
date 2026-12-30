@@ -87,7 +87,8 @@ Definition delivery (run : genv -> config -> config -> Prop) (scan : (oid -> Pro
   retained w (outer F) m v K ro arrays /\ lock_state w (bytes v) (tls (outer F)) = released /\
   (forall x, loan F x -> mapped v x = mapped (outer F) x) /\ word_at v (tls (outer F)) = limit (outer F) /\
   scan K /\
-  SelectRetained.holds (registered_frame w) w c m v K ro arrays.
+  SelectRetained.holds (registered_frame w) w c m v K ro arrays /\
+  SelectRuntime.preserves w (call_memory c) m.
 
 Definition delivered_by run F w ge c pc v o m :=
   delivery run (fun K => returned_slots w F c v K m) F w ge c pc v o m.

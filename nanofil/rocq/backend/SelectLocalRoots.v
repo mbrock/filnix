@@ -139,7 +139,7 @@ Lemma retain_local w md c l next v K ro arrays base n :
 Proof.
   intros Ready Locals Change Eq Free Fresh Empty [History Lock Cache Heap Data Apart Shadows Meta Outside].
   constructor; try assumption.
-  - exact (local_stable _ _ _ Ready Locals v _ _ History Change).
+  - exact (local_stable _ _ _ (initial_locals _ _ _ Ready) (or_introl Locals) v _ _ History Change).
   - rewrite Eq. intros t Map Private. eapply old_heap; [exact Free|exact Fresh|exact Empty|now apply Heap].
   - rewrite Eq. now apply old_cache.
   - rewrite Eq. now apply old_protected.
@@ -171,7 +171,7 @@ Proof.
   { intros b obj x B Found Inside. apply Same. intro I. unfold pointer_position in Inside.
     destruct (Own (x-addr base) ltac:(lia)) as [_ Only]. apply Out. rewrite <- (Only b obj Found ltac:(lia)). exact B. }
   constructor; try assumption; rewrite Eq.
-  - apply (local_stable _ _ _ Ready Locals v _ _ History).
+  - apply (local_stable _ _ _ (initial_locals _ _ _ Ready) (or_introl Locals) v _ _ History).
     eapply local_write; [exact Low|exact High|exact At|reflexivity|].
     intros x Away. split; [|exact (Same x Away)]. cbn [store_bytes m_bytes].
     destruct (_ && _) eqn:E; [rewrite andb_true_iff,Z.leb_le,Z.ltb_lt in E; lia|reflexivity].

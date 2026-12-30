@@ -29,6 +29,7 @@ Theorem nested_adapter (LocalExit : SelectCall.local_exit result) c s pc u f st 
   let ret := mkLConfig (mkLFrame f st [] None (Exec b [] j)) ((lf,pd)::cs) m fuel in
   let lines := rejump_lines rc b None (EJumpPlain q) in
   unique_labels code = true -> program_ok md ge -> local_path ge lo [] l ret ->
+  SelectRuntime.preserves w (call_memory c) m ->
   SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
   (exists entry, label_pc code (call_label c) = Some entry) -> reached md ge c l ->
   LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
@@ -49,7 +50,7 @@ Theorem nested_adapter (LocalExit : SelectCall.local_exit result) c s pc u f st 
   lines <> [] -> placed_at code pc lines -> (forall i, (pc < i < pc + List.length lines)%nat -> cut i = false) ->
   run [] c false l pc u \/ exists n, run [n] c false l pc u.
 Proof.
-  intros l ret lines Unique Program Local Ready Outside Origin Path Replay Map Roots Waiting Origins Slots Free Chain Child Limit Negative Frame Area
+  intros l ret lines Unique Program Local Bank Ready Outside Origin Path Replay Map Roots Waiting Origins Slots Free Chain Child Limit Negative Frame Area
     Cases Input Nonempty Here Interior.
   pose proof (local_run _ _ _ _ _ Local) as Skip.
   assert (Reach : reached md ge c ret).
@@ -74,7 +75,7 @@ Proof.
       destruct Wnd as (_ & _ & res & done & retok & exc & finish & last & _ & _ & _ & Bound & Address & _).
       exists inner,resume,[]. refine (conj Eq (conj Borrow (conj Bound (conj Address (conj (or_introl eq_refl) _))))).
       intros v x cap lw. refine (finish_adapter w md os a ge hs c s parent before u caller pl lf cs m fuel f st b j d links ls K ro arrays resume v x cap lw
-      Unique Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Origins Slots Free Chain Child Limit Apart Plan Ctx
+      Bank Unique Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Origins Slots Free Chain Child Limit Apart Plan Ctx
       Objects Home Window Link Framed NZ Back (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old m fuel) Low).
       destruct Roots; constructor; assumption.
     - destruct Thunk as (inner & caller & d & last & parent & before & ls & entry & mid & outgoing & alloc & drop & Eq & Borrow & Apart & Pending & TypeF & _ & Saved & Link & Window & Framed & NZ & Back & Normal & Empty & Old).
@@ -90,7 +91,7 @@ Proof.
         { intro sh. unfold result_half. destruct (clear_half (fn_ret f) sh); [reflexivity|apply wrap_small,get_reg_range]. }
         destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & Thread).
         refine (finish_thunk w md os a ge hs c s parent before u entry mid caller lf cs m fuel f st b j d outgoing alloc drop links ls K ro arrays last y x cap lw
-          Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Slots Free Chain Child Limit Apart Low Saved Link Framed NZ Back
+          Bank Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Slots Free Chain Child Limit Apart Low Saved Link Framed NZ Back
           (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old m fuel) TypeF Value Root _ (eq_trans Pages Same) _ FrameBP Stack Registers Zero _ _).
         * destruct Roots; constructor; assumption.
         * intros p Away N. rewrite Agree by exact N. now apply Bytes.

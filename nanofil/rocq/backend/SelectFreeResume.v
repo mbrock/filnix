@@ -31,7 +31,9 @@ Proof.
   pose proof Program as (V & Normal & Reads & Env).
   pose proof (continued _ _ _ _ _ _ t m Site Free) as Step. fold lf st next in Step.
   pose proof (located_core LinkedIR.E_boundary _ _ _ _ Step) as Open.
-  split; [reflexivity|]. split; [reflexivity|]. exists m,st. split; [now apply located_core|]. split.
+  split; [reflexivity|]. split; [reflexivity|]. exists m. split.
+  { exact (SelectBank.freeing _ _ _ (free_res_lifetime _ _ _ _ Free)). }
+  exists st. split; [now apply located_core|]. split.
   { destruct Reach as (fuel & init & first & Neg & Start & Path). exists fuel,init,first. split; [exact Neg|].
     split; [exact Start|eapply rt_trans; [exact Path|now apply rt_step]]. }
   split.

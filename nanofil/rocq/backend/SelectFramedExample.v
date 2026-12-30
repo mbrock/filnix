@@ -361,6 +361,7 @@ Proof.
     + rewrite Map. exact (proj1 (all_mapped_spec _ _ _) M i I).
   - intros v t m K ro arrays b obj addr z value [-> _] _ _ Bad. discriminate.
   - intros v t m K ro arrays b obj addr p lw [-> _] _ _ Bad. discriminate.
+  - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity.
   - apply sample_inline; reflexivity.
   - exists (set_reg S64 RSP 131488 s). split; [vm_compute; easy|].
     intros x X. change (131472 <= x <= 131480) in X. split.

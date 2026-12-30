@@ -76,7 +76,7 @@ Proof.
   destruct (Sites x c l pc u _ _ _ _ _ _ _ _ Act Ok Site Cut Inv) as
     (entry & st & locals & cs & locs & rest & j & m & fuel & -> & Skip & State & Plan & Ctx & Member & Unique & Home & _ & Pos & Interior & Exit).
   destruct Site as (X & _ & Listing & _). pose proof (position_lines _ _ _ _ _ Listing _ _ _ Pos) as Here.
-  destruct Inv as [Ready Outside Origin Path Replay Map _ Roots Program Local].
+  destruct Inv as [Ready Outside Origin Path Replay Map _ Roots Program Local Bank].
   set (f := fn x) in *. set (rc := context x) in *. set (b := eb_label eb) in *.
   set (i := Let d W (SpanTest low high) [Tmp p]) in *.
   set (cur := cursor f st locals cs b (i::locs ++ rest) j m fuel) in *.
@@ -129,6 +129,7 @@ Proof.
     eapply local_demands; [exact Valid|exact Plain|exact Keep|exact Env|exact Ready|exact Path|exact Steps|exact Flow|
       exact Rep|exact Active|exact Meta|exact (proj1 Effect)|exact Old].
   - eapply keep_locals; [exact State|exact Local|discriminate|exact (fun b => proj2 (proj2 (proj2 Frame)) b None)|exact Effect|exact Preserved].
+  - now rewrite (proj1 Preserved),(proj1 Effect).
 Qed.
 
 Import IRNotation.

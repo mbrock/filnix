@@ -84,7 +84,7 @@ Proof.
     Local Honest Comp Built Unique Links Site Ok Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth
     Objects Home Pack Count Sig Enough Budget Spans Len Here Inside Resume Window Next Find Params Fixed Small Blocks
     Empty Ret Fresh Distinct X Fn Act Listing Image Lower Context Installed Object Result Link Read Word Bound.
-  pose proof Inv as [Ready External Origin _ _ Back _ _ Program].
+  pose proof Inv as [Ready External Origin _ _ Back _ _ Program _ Spare].
   destruct (general_words _ _ _ _ _ _ _ _ Pack) as [Mixed _].
   destruct (packed_size _ _ _ _ _ _ _ _ Pack) as [Size Width].
   destruct (mixed_depth args Count) as (Out & Alloc & Total). unfold promotion_depth in Total,Budget.
@@ -145,7 +145,7 @@ Proof.
       { replace (stack t) with (stack entry - alloc - 56) by lia. rewrite Zminus_mod,(Zminus_mod (stack entry) alloc),Align,Aligned. reflexivity. }
       refine (SelectNamedBody.invoke (result:=result) w md os a hs ge c at_call t K ro arrays f st label tail j cs m fuel d name args g xs first bs
         rc parent u R raw pl im generic need ws res body x entry mid outgoing alloc resume ls
-        Program Ready Honest Comp External Origin Reach Replay Neg Back Frame Framed NZ Sep Plan Ctx Continue Saved SP Mid Out Alloc Total
+        (SelectBank.refund w c [] m m Spare eq_refl) Program Ready Honest Comp External Origin Reach Replay Neg Back Frame Framed NZ Sep Plan Ctx Continue Saved SP Mid Out Alloc Total
         Saves Protected RBX Child Parents All New BackT Held Free Head Lim Help Callers ScanT Above TLS BX RSI Payload Count Reached Call
         (proj1 RangeT) _ _ _ Pack Find Params _ _ Small Blocks Empty (proj1 (proj2 Site)) Ret Fresh Distinct X Fn Act Listing Image Lower
         Context Installed Object Result Link Read Word Bound Unique Tail Silent _).

@@ -51,7 +51,7 @@ Theorem ready_rebind md c : ready w md c ->
     registration D w c K ro) ->
   ready next md c.
 Proof.
-  intros R Bound Reg. destruct R as [Init Hist Space Bytes Regions Gen Data Fn Fast Imports Values Stable Store Pointer Room Local Inline _].
+  intros R Bound Reg. destruct R as [Init Hist Space Bytes Regions Gen Data Fn Fast Imports Values Stable Store Pointer Locals Inline _].
   constructor; try assumption.
   - destruct Init as [(Member & spec & u & Spec & Label & Mem & State &
       (Place & (K & Heap & Apart & Stack & (Links & Frames & Roots & Slots) & Packet & Cache & Tables & Rules & Protect & Before) & Rest) & Args) Typed].
@@ -61,6 +61,7 @@ Proof.
     refine (conj Heap (conj Apart (conj Stack (conj _ (conj Packet (conj Cache (conj Tables _))))))).
     + refine (conj Links (conj Frames (conj _ Slots))). now apply roots_same.
     + split; [now apply rules_same|]. split; [now apply apart_same|]. exact (Reg _ _ Packet Before).
+  - destruct Locals. constructor; assumption.
 Qed.
 
 (** A runtime helper must leave the caller's bytes alone. It must

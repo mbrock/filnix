@@ -77,6 +77,7 @@ Proof.
   - exact (private_stable _ _ _ Old).
   - exact (payload_stable _ _ _ Old).
   - exact (pointer_stable _ _ _ Old).
+  - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity.
   - apply sample_inline; reflexivity.
   - apply empty_confined.
   - intros rt code a pc l name v m _ (outputs & Build & Eq & _) Outside Reach Here Actual _ _ _.

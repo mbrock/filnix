@@ -278,6 +278,7 @@ Proof.
     split; [|reflexivity]. split; [exact Region|]. intros x Fix. rewrite Write,Map,Aux. cbv [Values.addr].
     unfold write_at. rewrite !write_bytes_outside by (change (Z.of_nat (size_bytes S64)) with 8; unfold fixed in Fix; lia).
     exact (Keep x Fix).
+  - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity.
   - apply sample_inline; reflexivity.
   - apply empty_confined.
   - intros rt code addrs pc l name v mem _ (outputs & Build & Eq & _) Outside Reach Here Actual _ _ _.

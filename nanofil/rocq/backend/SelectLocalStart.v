@@ -41,7 +41,7 @@ Proof.
   { intros x n y k base Member _ Eq. rewrite (undeclared _ _ _ Member) in Eq. discriminate. }
   split.
   - intros _. rewrite Fn in Nonempty |- *. exists (fst (SelectRuntime.local_space w)).
-    split; [lia|]. rewrite <- surjective_pairing. exact (SelectRuntime.local_room _ _ _ Ready Nonempty).
+    split; [lia|]. rewrite <- surjective_pairing. exact (SelectRuntime.local_room _ _ _ (SelectRuntime.initial_locals _ _ _ Ready) Nonempty).
   - intros pl rc Plan Ctx x n Member. assert (Seen : existsb (fun p => name_eqb x (fst p)) (local_objects f) = true).
     { apply existsb_exists. exists (x,n). split; [exact Member|apply Walk.name_eqb_refl]. }
     destruct (Layout pl rc Plan Ctx) as [Check Zero].

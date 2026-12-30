@@ -51,7 +51,7 @@ Lemma arrive D origin xs m u k D' : let w := rebind shared D in let c := invoke 
   cross_file_entry w dst origin c /\ honest (rebind w D') callee_rt /\
   image_sites pair locate relocate (rebind w D') leaf_id c.
 Proof.
-  intros w c Ready Low. split; [exact (leaf_entry D origin xs m u Ready Low)|].
+  intros w c Ready Low. split; [exact (leaf_entry D origin xs m u k Ready Low)|].
   split; [apply honest_rebind; [constructor; intros; contradiction|exact (honest_at D leaf_id)]|].
   apply child_sites; [reflexivity|lia].
 Qed.

@@ -8,21 +8,21 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-Lemma allocator_avoids_locals w md c rt v t m lo hi n (aligned : bool) :
+Lemma allocator_avoids_locals w rt v t m lo hi n (aligned : bool) :
   let name := if aligned then "filc_allocate_with_alignment" else "filc_allocate" in
   let q := heap_req (if aligned then reg64_at v RDX else 8) (reg64_at v RSI) in
   let base := reg64_at t RAX + 16 in
-  honest w rt -> SelectRuntime.ready w md c -> local_objects (call_function c) <> [] ->
+  honest w rt -> stable w ->
   fst (local_space w) <= lo -> snd (local_space w) = hi ->
   room (lo,hi) m n -> represents_memory w v m -> valid_call w name v ->
   call_helper rt name v = Some t -> room (lo,hi) (allocated m q base) n.
 Proof.
-  intros name q base H Ready Has Start End Room Hist Valid Call.
+  intros name q base H Stable Start End Room Hist Valid Call.
   destruct (Z_lt_dec 0 n) as [Pos|Empty].
   2: { destruct Room as (A & B & C & D & _). repeat split; try assumption; intros; lia. }
   pose proof (clean_fresh lo hi m n n Room Pos ltac:(lia)) as Fresh.
   destruct Room as (A & B & C & D & Clean).
-  pose proof (local_stable _ _ _ Ready Has v m _ Hist
+  pose proof (Stable v m _ Hist
     (local_begin _ _ lo n Start ltac:(lia) ltac:(lia) ltac:(lia) Fresh)) as Alt.
   assert (Effect : allocation_effect w (fun _ => False) (represents_memory w) (loans w name v) aligned v t).
   { destruct aligned; [exact (aligned_ok _ _ H _ v t Valid Call)|exact (allocate_ok _ _ H _ v t Valid Call)]. }

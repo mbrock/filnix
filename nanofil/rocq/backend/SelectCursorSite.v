@@ -5,6 +5,7 @@
 
 From Stdlib Require Import List String ZArith Bool Relations Lia.
 From Nanofil Require Import Term Maps Syntax Values Memory Ops Semantics Dominance.
+From Backend Require SelectForwardKeep.
 From Backend Require Import Asm Plan Layout Regs Fuse Amd64Word Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64File Amd64AllocatedHome Located LocatedAllocation
   SelectRep SelectFile Gimso EmitInst SelectRetained SelectFragment Emit Amd64Compiled
@@ -51,7 +52,7 @@ Proof.
   { destruct (lf_at _) as [|name [pred|]|]; try contradiction. destruct Match as [Here|[R _]]; [exact Here|].
     rewrite Empty in R. contradiction. }
   clear Match. destruct Here as [Start Site].
-  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program].
+  pose proof Inv as [Ready Outside Origin Path Replay Map Phase Roots Program _ Reserved].
   destruct Phase as [inner fr st cs fuel pc u Frame Load Seed Incoming Before|l pc u Control [entry Active] _|l pc u r' z Resume _ _|].
   4: { destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _). discriminate. }
   - destruct Site as (b & pre & g & post & _ & _ & _ & _ & _ & Point & _).
@@ -85,6 +86,7 @@ Proof.
       * destruct Program as (V & Plain & Reads & Env). exact (proj1 (carry_path _ _ _ _ _ _ _ V Plain Reads Env Ready Path Steps)).
       * exact (replay_local _ _ _ _ _ _ _ Program Ready Replay Steps).
       * apply running; [|now exists entry|exact Begin]. split; [reflexivity|]. split; [exact Objects|]. split; [exact Neg|discriminate].
+      * eapply SelectBank.change; [exact Reserved|exact (SelectForwardKeep.regions _ _ _ _ _ Steps)].
   - subst pc. destruct Resume as (y & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x y Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.

@@ -144,7 +144,8 @@ Proof.
     apply (storage _ _ _ _ _ _ _ Old); [reflexivity|intros; now split].
   - exists (match site_result site with CVoid => RetVoid | CResult _ k => Ret (receive k 0 CNone) | _ => RetVoid end).
     exists (kept F),(readonly F),(arrays F). split; [exact Rest|]. split; [exact Links|].
-    split; [|exact (conj Heap (conj Lock (conj Back (conj Limit (conj Slots Held)))))].
+    pose proof (SelectBank.freeing W _ _ (free_res_lifetime _ _ _ _ Free)) as Reserve.
+    split; [|exact (conj Heap (conj Lock (conj Back (conj Limit (conj Slots (conj Held Reserve))))))].
     exists RetVoid. split; [exact Clear|]. split; [exact Size|]. exists 0,0,CNone.
     split; [exact Cell|]. split; [apply null_home; reflexivity|]. rewrite Void. split; [now repeat split|].
     destruct (site_result site) as [|d k|ds]; try reflexivity. exfalso. now apply (Scalar ds).

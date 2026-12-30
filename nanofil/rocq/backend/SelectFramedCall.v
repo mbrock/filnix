@@ -79,9 +79,10 @@ Lemma reenter c inner fr st cs fuel pc x :
   | Entry => has_private_entry (entry_plan (fn x) (lowered x)) = false
   | PrivateEntry => SelectInstall.before_setup rt inner SelectInstall.Original s
   | _ => False end ->
-  local_objects (fr_fn fr) = [] -> packet c inner l -> rep os md (settled w md os a ge) c l pc s.
+  local_objects (fr_fn fr) = [] -> SelectRuntime.preserves w (call_memory c) (call_memory inner) ->
+  packet c inner l -> rep os md (settled w md os a ge) c l pc s.
 Proof.
-  intros l s Ready Outside Start Path Replay Program Frame Load Seed Site [b Entered] Kind Empty
+  intros l s Ready Outside Start Path Replay Program Frame Load Seed Site [b Entered] Kind Empty Reserved
     (_ & Nonempty & Bound & Align & Back & Args & PC & Ret & Neg & Loan & Links & Space & Size &
       (ls & Chain & Saves) & K & ro & arrays & Heap & Active & Parents & Slots & Lock).
   assert (Here : pc = start os x).
@@ -110,6 +111,7 @@ Proof.
         destruct cs; [now elim Nonempty|exact Active].
     + split; [exact Parents|]. split; [exact Slots|]. now rewrite <- (proj2 (proj2 (chain_bounds _ _ _ _ _ _ Chain))).
   - intros Has. now elim (Has Empty).
+  - now apply SelectBank.resume.
 Qed.
 
 (** We can start inside a nested call and follow the machine back to
@@ -236,13 +238,13 @@ Theorem resume_void c inner lf cs m fuel rc resume parent before rest links f st
   active_frame w md os a c parent (mkLConfig lf cs m fuel) before ->
   frame_ready (mkLConfig lf cs m fuel) -> chain md (call_machine c) ((lf,pd)::cs) s s links ->
   (stack (call_machine c) + 8 <= tls s \/ tls s + 24 <= stack s) ->
-  returned_void c inner l links v ->
+  SelectRuntime.preserves w (call_memory c) m -> returned_void c inner l links v ->
   lstep ge lo l next /\ segment FileCall.owned (FileCall.result (SelectRuntime.function_lower w))
     a hs ge lo (cuts os md) (rep os md (inv w md os a ge)) c false next resume v.
 Proof.
   intros s pd l next [Valid [Plain [Reads Env]]] Ready Outside Start Path Replay Ret
     (Empty & Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & _)
-    Suspended Framed NZ Back Old Control Chain Apart
+    Suspended Framed NZ Back Old Control Chain Apart Reserved
     ([_ [SP [BP [Regs Top]]]] & Map & Limit & Links & Same & Clear & K & ro & arrays & Heap & Waiting & Slots & Free).
   pose proof Old as [(p & q & P & Q & Body) _ _ _ _ _ _ _ _].
   cbn [lc_frame lf_fn] in P,Q. rewrite Plan in P. injection P as <-. rewrite Ctx in Q. injection Q as <-.
@@ -287,6 +289,7 @@ Proof.
       * exact (SelectForwardTrace.caller_cut _ _ _ _ _ _ _ _ _ _ Valid Plain Reads Env Ready Path).
       * apply (proj1 (in_body w md c next v K ro (fun n => Point n None))). exact Active.
   - intros Has. now elim (Has Empty).
+  - now apply SelectBank.resume.
 Qed.
 
 End Nested.

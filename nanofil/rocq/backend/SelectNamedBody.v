@@ -28,7 +28,7 @@ Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w
   let k := List.length (Abi.fast_params (fn_params g)) in let n := List.length (fn_params g) in
   let target := start os x in let cut := cuts os md in let rel := rep os md (inv w md os a ge) in
   let program := SelectVariadicRoute.rest generic need ws res in
-  program_ok md ge -> ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
+  SelectRuntime.preserves w (call_memory c) m -> program_ok md ge -> ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
   (exists i, label_pc code (call_label c) = Some i) -> reached md ge c l -> LocatedReplay.replay md ge c l -> fuel < 0 ->
   backed c before -> active_frame w md os a c parent l before -> rc_framed rc = true -> frame_link rc parent <> 0 ->
   frame_link rc parent <> tls parent+16 -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
@@ -67,7 +67,7 @@ Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w
     thunk_window md os a rc d g mid t (pop k)) ->
   segment FileCall.owned result a hs ge lo cut rel c false l pc u.
 Proof.
-  intros code s sy lo r pt l lf pd callers links k n target cut rel program Program Ready Honest Built External Origin Reach Replay Neg
+  intros code s sy lo r pt l lf pd callers links k n target cut rel program Reserve Program Ready Honest Built External Origin Reach Replay Neg
     Back State Framed NZ Apart Plan Ctx Saved Susp Send Adapter Out Size Room Saves Protect Reg Chain Parents Wait Old
     Map Heap Lock Head Limit Prefix Linked Slots Same TLS BX Length Packet Count Path Line Low Range Align Depth
     Pack Find Types Enough Small Fit Blocks Locals Var ResultType Absent Unique Member F EntryAt Listed Image Lower CtxG Inputs
@@ -121,8 +121,8 @@ Proof.
   { eapply waiting_change; [exact Here|exact WaitU|reflexivity| |intros; symmetry; apply Same; lia].
     intros z Z. destruct (MetaU z Z). split; congruence. }
   refine (SelectPromotion.call w md a hs ge lo cut rel c l pc u args xs K ro arrays Ready Honest Built External Path Line
-    ltac:(fold s; lia) Align TLS Length Count Packet Reduced Prefix _).
-  intros v more flags arr b mem Loan Call Pair Words Fresh Extent Empty Root Ext Held At.
+    ltac:(fold s; lia) Align TLS Length Count Packet Reduced Prefix (proj1 (proj2 Replay)) _).
+  intros v more flags arr b mem Space Loan Call Pair Words Fresh Extent Empty Root Ext Held At.
   destruct (above _ _ _ _ _ Ready Map ltac:(fold s; lia) Loan Call) as (Stack & BackV & _).
   destruct (older w md c l u v J ro arrays more mem flags Ready TLS Prefix Linked Traced ScanU Lock Loan Call Ext)
     as (Links & Scan & Top & Free). fold s in Links,Scan,Top,Free.
@@ -152,7 +152,7 @@ Proof.
     unfold s. now rewrite Init. }
   rewrite Cut. apply leaf.
   exact (SelectNamedEntry.enter w md os a ge c f st label tail j cs m fuel pt parent before rc d entry mid outgoing alloc (pop k) resume ls
-    generic g first bs _ mem y body (address_of a last) im x Program Ready External Origin Reach Steps Past Neg Back State Framed NZ Saved
+    generic g first bs _ mem y body (address_of a last) im x (SelectBank.chain _ _ _ _ Reserve Space) Program Ready External Origin Reach Steps Past Neg Back State Framed NZ Saved
     ResultType Var Blocks Locals LinkedFrame (Window t last Return Last End Clear) Member F EntryAt Listed Image Typed Load Args Borrow Index
     ltac:(change (limit t - stack_slack + 8 <= stack t); lia) Aligned
     ltac:(change (depth (context x) + 8 <= stack t); lia) BackT Child Stack' All Roots).

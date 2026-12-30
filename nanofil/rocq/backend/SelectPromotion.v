@@ -7,7 +7,7 @@ From Nanofil Require Import Syntax Values Memory Semantics Identity.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Flow Amd64File Amd64NativeHeap
   Amd64Procedure Amd64ProcedureLoop Amd64Checks Located Gimso SelectFile SelectGetter SelectHelper
   SelectRep SelectHeap SelectFootprint SelectRuntime SelectRetained SelectInline SelectGenericSend.
-From Backend Require SelectVariadicStep.
+From Backend Require SelectVariadicStep SelectBankGrow.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -166,9 +166,9 @@ Theorem call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w m
   limit s - 1072 <= stack v <= stack s -> stack v mod 16 = 0 ->
   reg64_at v RDI = tls s -> reg64_at v RSI = 8 * Z.of_nat (List.length args) ->
   (List.length args <= 32)%nat -> packet_at c (home_lower w K m ro v) v 0 args xs ->
-  retained_on w md c l v (small w K v m xs) ro arrays -> helper_prefix c v ->
+  retained_on w md c l v (small w K v m xs) ro arrays -> helper_prefix c v -> Runtime.freed_empty (m_regions m) ->
   (forall t more flags arr, let b := reg64_at t RAX in let next := SelectVariadicStep.promoted m xs b in
-    borrowed_storage w c helper v t -> thread_call 0 None v t -> reg64_at t RDX = b ->
+    SelectRuntime.preserves w m next -> borrowed_storage w c helper v t -> thread_call 0 None v t -> reg64_at t RDX = b ->
     forallb snapshot_word xs = true -> (xs <> [] -> fresh m (SelectVariadicStep.packet_request xs) b) ->
     (xs <> [] -> b + req_extent (SelectVariadicStep.packet_request xs) <= 2^48) ->
     (xs = [] -> b = 0) -> (xs <> [] -> more (new_id m b) /\ flags (new_id m b) = true) ->
@@ -177,7 +177,7 @@ Theorem call {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w m
     amd64_reaches a c (S pc) t -> exists cfg, lreachable ge lo l cfg /\ run (cut (S pc)) cfg (S pc) t) ->
   run false l pc v.
 Proof.
-  intros s m run R H Built Sites Reach Line Range Align Thread Size Count Packet State Prefix Next.
+  intros s m run R H Built Sites Reach Line Range Align Thread Size Count Packet State Prefix Empty Next.
   pose proof (history_at _ _ _ _ _ _ _ _ State) as History. pose proof (locks_at _ _ _ _ _ _ _ _ State) as Lock.
   pose proof (retained_heap _ _ _ _ _ _ _ _ State) as Heap.
   eapply (helper_line w md a hs ge lo cut rep c l pc v helper);
@@ -190,12 +190,15 @@ Proof.
     destruct (packet_cut w _ _ _ _ _ Cells) as [Roots Narrow]. rewrite <- Len in Size.
     set (J := small w K v m xs) in *.
     assert (Sub : forall d, K d /\ traced w K v (saved_origin v) m d -> J d) by (intros d [I T]; split; [exact I|now left]).
+    assert (Space : SelectRuntime.preserves w m (SelectVariadicStep.promoted m xs (reg64_at t RAX))).
+    { intros _ Stable n _ Room. rewrite (surjective_pairing (local_space w)) in Room |- *.
+      exact (SelectBankGrow.promote_room w J m ro arrays v t xs _ _ n Stable (Z.le_refl _) eq_refl Room Empty Size W Narrow Roots History Heap (promote_ok _ _ H _ _ Valid Run)). }
     destruct (promote_packet w J m ro arrays v t xs Size W Narrow Roots History Heap (promote_ok _ _ H _ _ Valid Run))
       as (Call & Pair & Words & Fresh & End & Safe & Hist & array & Kept).
     pose proof (retain w md rt c l v t J ro arrays) as Keep.
     destruct xs as [|x xs].
     + destruct Kept as [Zero Same]. assert (Ext : extends J m ro J m ro) by (split; auto).
-      exact (Next t J ro arrays Storage Call Pair Words Fresh End (fun _ => Zero) ltac:(contradiction) (conj Sub (fun _ _ F _ => conj F eq_refl))
+      exact (Next t J ro arrays Space Storage Call Pair Words Fresh End (fun _ => Zero) ltac:(contradiction) (conj Sub (fun _ _ F _ => conj F eq_refl))
         (Keep _ _ _ _ R H State Prefix Valid Loan Run Storage Hist Ext Same) At).
     + set (b := reg64_at t RAX) in *. set (more := fun d => J d \/ d = new_id m b).
       set (flags := fun d => if oid_eqb d (new_id m b) then true else ro d). set (arr := fun d => if oid_eqb d (new_id m b) then array else arrays d).
@@ -203,7 +206,7 @@ Proof.
       { split; [intros; now left|]. intros d obj Found Protected.
         destruct (spared_region _ _ _ _ _ _ (Safe ltac:(discriminate)) Found Protected) as [At' Diff].
         unfold SelectVariadicStep.promoted,flags. rewrite snapshot_values_regions, Diff. auto. }
-      refine (Next t more flags arr Storage Call Pair Words Fresh End ltac:(discriminate) _ _
+      refine (Next t more flags arr Space Storage Call Pair Words Fresh End ltac:(discriminate) _ _
         (Keep _ _ _ _ R H State Prefix Valid Loan Run Storage Hist Ext Kept) At).
       * intro. split; [now right|unfold flags; now rewrite oid_eqb_refl].
       * split; [intros; apply (proj1 Ext),Sub; assumption|]. intros i obj At' [Kt|F]; apply (proj2 Ext _ _ At'); auto.

@@ -21,7 +21,7 @@ Definition returned_at F w inner k v site o m (fast : bool) :=
     retained w base m v K ro arrays /\ lock_state w (bytes v) (tls base) = released /\
     (forall x, loan F x -> mapped v x = mapped base x) /\ word_at v (tls base) = limit base /\
     returned_slots w F inner v K m /\
-    holds (registered_frame w) w inner m v K ro arrays.
+    holds (registered_frame w) w inner m v K ro arrays /\ SelectRuntime.preserves w (call_memory inner) m.
 
 Lemma ordinary_return F w ge inner k v site o m (fast : bool) :
   (if fast then delivered_with F w ge inner k v o m else delivered_generic F w ge inner k v site o m) ->
@@ -55,11 +55,11 @@ Theorem restore w md os {rt} (a : addresses rt (output_lines os)) c l site b xs 
   backed c v /\ chain md base (lc_callers l) parent v ls /\
   exists K' ro' arrays', typed (projection md cs links base entry) w K' m ro' v /\
     retained_world w md c m v K' ro' arrays' /\ SelectMap.mapped_slots w base K' m v /\
-    lock_state w (bytes v) (tls base) = released /\
+    lock_state w (bytes v) (tls base) = released /\ SelectRuntime.preserves w (lc_mem l) m /\
     if fast then words_on w K' m ro' inner k v o else exists body, buffer_result w K' m ro' inner v (site_result site) body o.
 Proof.
   intros base lf f inner links cs F pop loan D fresh Ready Plan Ctx Framed State Map Saved SP Chain Prior Away Context Return.
-  destruct Return as (K' & ro' & arrays' & (_ & Stack & BP & Regs & Top) & Child & Words & Heap & Lock & Back & Limit & [[Shape Slots] More] & Held).
+  destruct Return as (K' & ro' & arrays' & (_ & Stack & BP & Regs & Top) & Child & Words & Heap & Lock & Back & Limit & [[Shape Slots] More] & Held & Reserve).
   change (call_machine inner) with entry in Stack,BP,Regs,Top.
   change (outer F) with base in Limit,Shape,Slots. change (call_machine inner) with entry in Child.
   pose proof Saved as (Tail & _ & Bound & _ & _ & Thread & Head & Base & _).
@@ -104,7 +104,7 @@ Proof.
   split; [exact Back|].
   split; [eapply chain_above; [exact Tail|intros; apply Bytes; lia]|].
   exists K',ro',arrays'. split; [intros x cap Slot; exact (Typed x cap (or_intror Slot))|].
-  split; [|exact (conj Scan (conj Lock Words))].
+  split; [|exact (conj Scan (conj Lock (conj Reserve Words)))].
   exists (mkLConfig lf (lc_callers l) m (lc_fuel l)). split; [reflexivity|].
   destruct Heap as [Hist Locks Caches Storage Data Apart Shadows Info].
   constructor; [exact Hist|exact Locks|exact Caches|exact Storage|exact Data| | |exact Info|exact Old].

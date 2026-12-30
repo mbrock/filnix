@@ -100,8 +100,7 @@ Proof.
     change (above_arena short_stack). vm_compute. easy.
   - exact (payload_stable _ _ _ Old).
   - exact (pointer_stable _ _ _ Old).
-  - exact (local_room _ _ _ Old).
-  - exact (local_stable _ _ _ Old).
+  - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity.
   - apply sample_inline; reflexivity.
   - apply empty_confined.
   - intros rt code a pc l name v mem _ (outputs & Build & Eq & _) _ Reach Here Actual _ _ _.

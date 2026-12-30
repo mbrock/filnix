@@ -27,6 +27,25 @@ Definition site := mkCallSite (TAtom "entry") (CResult (TAtom "r") P) (TAtom "bo
 Example accepted : checked_module (ge_module ge).
 Proof. vm_compute. split; reflexivity. Qed.
 
+(** An outside call can return a new [[capability]] for the last
+    sixteen bytes below the address range we reserve for locals. *)
+Example last_grant :
+  let b := 2^47 - 16 in let m := heap Live in
+  let y := WPtr (mkPtr b (Obj (new_id m b))) in
+  E_safe ge site [WPtr p] m (Ret y) (allocated m (heap_req 16 16) b).
+Proof.
+  intros b m y. exists [new_id m b], (allocated m (heap_req 16 16) b), [], [], [], [y].
+  split.
+  - apply grow_heap with (align:=16) (size:=16); [vm_compute; easy| |vm_compute; easy|constructor].
+    unfold fresh. split; [vm_compute; easy|]. split; [reflexivity|]. split; [vm_compute; easy|].
+    intros i r. cbn [m heap m_regions object_region r_id].
+    destruct (oid_eqb (Oid 64 O) i); [intros [= <-] _; discriminate|discriminate].
+  - split; [intros s []|]. split; [intros i []|]. split; [apply local_effect_refl|].
+    split; [intro a; cbn [allocated m heap m_bytes]; repeat match goal with |- context [if ?e then _ else _] => destruct e end; lia|].
+    split; [repeat split; vm_compute; easy|]. constructor; [|constructor].
+    right. right. right. exists (new_id m b). split; now left.
+Qed.
+
 (** A release changes only the upper bound and the lifetime. The
     argument supplies the [[capability]] for both the release and the
     result, even when the result points into freed storage. *)

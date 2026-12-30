@@ -97,8 +97,8 @@ Proof.
   apply at_entry. reflexivity.
 Qed.
 
-Lemma leaf_entry D origin xs m u :
-  let c := invoke binding xs m u resume in
+Lemma leaf_entry D origin xs m u k :
+  let c := invoke binding xs m u k in
   ready (rebind shared D) md origin -> 64 <= stack (call_machine c) ->
   cross_file_entry (rebind shared D) dst origin c.
 Proof.
@@ -124,7 +124,8 @@ Proof.
       change (72 <= limit (call_machine origin)). lia.
   - split; [intros n g sig [[Copy _] _]; contradiction (no_data _ Copy)|].
     split; [intros n H; contradiction (closed_leaf _ H)|]. split; [intros n lk a items [Bad|[]]; discriminate|].
-    split; [intros n [Copy _]; contradiction (no_data _ Copy)|]. split; [intro H; contradiction H; reflexivity|].
+    split; [intros n [Copy _]; contradiction (no_data _ Copy)|]. split.
+    { apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity. }
     split; [now left|]. split; [reflexivity|].
     destruct image_link as (_ & _ & _ & _ & _ & _ & _ & _ & abi & Plan & Label & _).
     exists abi. split; [exact Plan|]. split; [exact Label|].
@@ -193,7 +194,7 @@ Proof.
           rewrite Base in Same. rewrite Same in Room.
           destruct (site_args site) as [|[cl val] [|arg rest]]; try discriminate. injection Args as Eq. subst cl.
           change (limit (call_machine origin) <= stack (push_address u resume) + 2 * 0 + 16 + 40) in Room. lia. }
-        split; [exact (leaf_entry D origin xs m u Ready Low)|]. split.
+        split; [exact (leaf_entry D origin xs m u resume Ready Low)|]. split.
         -- apply honest_rebind; [constructor; intros; contradiction|].
            apply honest_rebind; [constructor; intros; contradiction|apply runtime_ok; now right].
         -- split; [apply SelectCrossLeaf.any_sites; [reflexivity|exact (Z.le_trans 8 64 _ ltac:(lia) Low)]|].

@@ -113,11 +113,9 @@ Record world := World {
       through a stack auxiliary slot, including its header and padding. *)
   registered_frame : footprint;
   (** The IR assigns named locals addresses in this half-open interval.
-      A runtime can choose a range that its heap never uses, such as
-      the upper half of the 48-bit address space. Each successful heap
-      allocation must be fresh in every history the world represents.
-      [allocator_avoids_locals] applies this promise to a history in
-      which a stack object occupies the remaining clean interval. *)
+      A file that calls a function with locals reserves a range above
+      the addresses that outside code can allocate. Machine locals use
+      stack slots, so their addresses need not match the IR addresses. *)
   local_space : Z * Z
 }.
 
@@ -1273,6 +1271,47 @@ Definition outside_name (md : Syntax.module) n :=
 
 From Backend Require Import SelectLocalSpace.
 
+(** We check the whole file. An entry that cannot reach a function
+    with locals still pays for nesting elsewhere in the file. A direct
+    call must name the definition itself. An indirect call may reach
+    any definition in the file. *)
+Definition nested md := exists f b g d args,
+  In (IFunc f) md /\ In b (fn_blocks f) /\ In (IFunc g) md /\ local_objects g <> [] /\
+  ((exists n, In (Call d (Global n) args) (b_insts b) /\ find_direct n md = Some (Semantics.Defined g)) \/
+   (exists p, In (Call d (Tmp p) args) (b_insts b)) \/
+   (exists p, In (RawCall d p args) (b_insts b))).
+
+Definition local_target g rc := match local_objects g with
+  | [] => true
+  | ls => budget ls <=? depth rc
+  end.
+
+(** The outer call reserves its own locals separately. Each younger
+    frame can use at most the bytes it takes from the machine stack. *)
+Definition local_credit c := budget (local_objects (call_function c)) +
+  Z.max 0 (stack (call_machine c) - (limit (call_machine c) - stack_slack)).
+
+Definition stable w := forall v m t, represents_memory w v m ->
+  local_change (local_space w) m t -> represents_memory w v t.
+
+Definition preserves w m t := 2^47 <= fst (local_space w) -> stable w ->
+  forall n, 0 <= n -> room (local_space w) m n -> room (local_space w) t n.
+
+Record local_requirements w md c : Prop := {
+  local_room : local_objects (call_function c) <> [] ->
+    room (local_space w) (call_memory c) (budget (local_objects (call_function c)));
+  nested_room : nested md -> room (local_space w) (call_memory c) (local_credit c);
+  local_high : nested md -> 2^47 <= fst (local_space w);
+  local_stable : local_objects (call_function c) <> [] \/ nested md -> stable w
+}.
+
+Lemma flat_locals w md c : local_objects (call_function c) = [] ->
+  (forall g, In (IFunc g) md -> local_objects g = []) -> local_requirements w md c.
+Proof.
+  intros Empty All. assert (~ nested md) by (intros (f & b & g & d & args & _ & _ & I & N & _); exact (N (All g I))).
+  constructor; tauto.
+Qed.
+
 (** The caller retains its arguments and published globals. An
     untouched global can already have a region in the IR without
     occupying any of the retained machine storage. For a function
@@ -1327,10 +1366,7 @@ Record ready (w : world) md c : Prop := {
     (forall x, bytes t x = write_at S64 (write_at S64 (bytes v) (arrays b + (a-addr b)) lw) a (ptr_addr p) x) ->
     represents_memory w t (store_aux (store_bytes m a 8 (ptr_addr p)) a (ptr_cap p)) /\
     lock_state w (bytes t) (tls (call_machine c)) = lock_state w (bytes v) (tls (call_machine c));
-  local_room : local_objects (call_function c) <> [] ->
-    room (local_space w) (call_memory c) (budget (local_objects (call_function c)));
-  local_stable : local_objects (call_function c) <> [] -> forall v m t,
-    represents_memory w v m -> local_change (local_space w) m t -> represents_memory w v t;
+  initial_locals : local_requirements w md c;
   initial_cc : inline_space c;
   registered_confined : exists thread, stack (call_machine c) <= stack thread /\ confined thread c (registered_frame w)
 }.
@@ -1985,6 +2021,7 @@ Proof.
     split; [exact (arena_store _ _ _ _ _ _ _ _ Old Slot Found Lo Hi Map Write)|reflexivity].
   - intros v t mem K ro arrays b obj a p lw Old Heap Keep Found _ _ NZ.
     contradiction (NZ (arena_no_array _ _ _ _ _ _ _ Old Heap Keep Found)).
+  - apply flat_locals; [reflexivity|]. intros g [E|[]]. injection E as <-. reflexivity.
   - apply sample_inline; reflexivity.
   - apply empty_confined.
 Qed.

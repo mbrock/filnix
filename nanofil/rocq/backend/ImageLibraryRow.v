@@ -83,7 +83,7 @@ Proof.
   { unfold emitted. rewrite Act. unfold rc in Lines. rewrite Lines. unfold named_op.
     cbn [reinst_lines rpinst_lines flat_map raction_lines app]. now rewrite app_nil_r. }
   unfold matches in Match. rewrite Act in Match.
-  pose proof Inv as [Ready Outside Origin Path Replay Back Phase Roots Program].
+  pose proof Inv as [Ready Outside Origin Path Replay Back Phase Roots Program _ Bank].
   destruct Phase as [inner fr st cs fuel pc u Fr _ _ _ _|l pc u Control [s State] Start|l pc u caller dest Resume [Frame (pop & Size & Window & Pending)] _|].
   4: { contradiction. }
   { unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
@@ -164,7 +164,8 @@ Proof.
     (mkLConfig (mkLFrame (fn x) st [] None (Exec (b_label b) (call::rest) (b_jump b))) cs m fuel)
     (mkCallSite (b_label b) res name args rest (b_jump b)) sig dst entry exit
     (SelectCall.continuation false (start os x + List.length (SelectMixedCaller.setup rc (Abi.fast_args args)))%nat) (lowered x) rc d s u ls child xs zs K ro arrays _ _
-    Honest _ Imports Free LocalSetup LocalFast Inv Reach History _ Objects eq_refl Route Sig Object NoGetter Setup Fast Out End _ _ _
+    Honest _ Imports Free LocalSetup LocalFast Inv (SelectBank.refund w c [] m m Bank eq_refl)
+    Reach History _ Objects eq_refl Route Sig Object NoGetter Setup Fast Out End _ _ _
     Bound Address Plan Ctx Linked NZ Home eq_refl State' Saved (eq_trans SP Base) _ Aligned Room _ _ eq_refl Active _ Packet Heap' New Scan Lock Child Parents Connected All).
   - intros b' R. change (only files i name name = Some b') in R. unfold only in R. rewrite term_eqb_refl in R.
     destruct (Lookup name b' R) as (Ext & Find & Global & _ & NotFree & Named & Reporter & CheckKey & Dispatch).

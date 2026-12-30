@@ -21,6 +21,7 @@ Lemma enter w md os {rt} (a : addresses rt (output_lines os)) ge c f st label re
   let fn' := private_body g in let bindings' := bindings fn' ys in
   let init := seed rt inner im (lo_place lo g) (SelectRetained.body_sources g) bindings' in
   let next := mkLConfig (mkLFrame g init [] None (Enter (b_label first) None)) callers mem fuel in
+  SelectRuntime.preserves w (call_memory c) mem ->
   program_ok md ge -> SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
   (exists i, label_pc (output_lines os) (call_label c) = Some i) -> reached md ge c l ->
   lreachable ge lo l next -> LocatedReplay.replay md ge c next -> fuel < 0 ->
@@ -38,7 +39,7 @@ Lemma enter w md os {rt} (a : addresses rt (output_lines os)) ge c f st label re
   Forall2 (SelectSuspended.caller md rt t) callers (frame_link rc parent::ls) -> callers_linked w s t t ->
   SelectRetained.resident w md c next t -> rep os md (inv w md os a ge) c next pc t.
 Proof.
-  intros s lo pc lf l callers inner t fn' bindings' init next Program Ready External Origin Reach Path Replay Neg Back State
+  intros s lo pc lf l callers inner t fn' bindings' init next Reserved Program Ready External Origin Reach Path Replay Neg Back State
     Framed NZ Saved Ret Var Blocks Empty Link Window Member F EntryAt List Image Typed Load Packet Borrow Index Floor Align Depth
     Map Chain Parents Links Roots.
   split.
@@ -66,4 +67,5 @@ Proof.
         split; [exact Member|]. split; [exact F|]. split; [reflexivity|]. split; [exact Depth|].
         split; [exact Image|]. split; [reflexivity|now left].
     + intro Has. exact (False_rect _ (Has Empty)).
+    + now apply SelectBank.resume.
 Qed.

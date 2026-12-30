@@ -60,6 +60,7 @@ Qed.
 Theorem poll_run_by x c s u pc p tag dst st locals cs point m fuel :
   let f := fn x in let rc := context x in let pl := lowered x in
   let curr := mkLConfig (mkLFrame f st locals None point) cs m fuel in
+  SelectBank.spare w c locals m ->
   program_ok md ge -> honest w rt ->
   force_pieces (module_code_allocated md) = Some os -> unique_labels (output_lines os) = true ->
   In x (items md) -> listing os (index x) f pl rc -> accepts_edge x p dst tag = true ->
@@ -76,7 +77,7 @@ Theorem poll_run_by x c s u pc p tag dst st locals cs point m fuel :
   resident w md c curr u -> SelectLocalState.live w md c curr u -> pending_locals curr = [] ->
   SelectLocalJump.clear f dst -> run c false curr pc u.
 Proof.
-  intros f rc pl curr Program Honest Built Unique X Listed Check Window Origins Neg Locals Point Jump Ready Outside Origin Path Replay Machine Map State Roots.
+  intros f rc pl curr Reserved Program Honest Built Unique X Listed Check Window Origins Neg Locals Point Jump Ready Outside Origin Path Replay Machine Map State Roots.
   intros LocalState Pending Clear. pose proof Program as (Valid & Plain & Reads & Env).
   unfold accepts_edge in Check. fold f rc pl in Check.
   destruct (find_block dst (fn_blocks f)) as [target|] eqn:Found; [|discriminate].

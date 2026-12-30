@@ -1127,6 +1127,7 @@ SelectFootprint.v
 SelectLocalSpace.v
 SelectRuntime.v
 Recycle.v
+SelectNestedExample.v
 BoxWitness.v
 BoxCalls.v
 BoxUpdates.v
@@ -1283,6 +1284,8 @@ SelectForwardKeep.v
 LocatedEvidence.v
 SelectFlow.v
 SelectResult.v
+SelectBank.v
+SelectBankGrow.v
 SelectInv.v
 SelectLocal.v
 SelectImportLane.v

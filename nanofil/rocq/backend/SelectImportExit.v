@@ -19,7 +19,7 @@ Local Open Scope Z_scope.
     result still describes the same IR step. *)
 Definition back_at {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge c parent rc dest pop resume l site t :=
   let lo := layout_of md in
-  fragment result a c ge lo (fun dst here v => dst = None /\ here = l /\ exists m st, let next := resume_at l site m st in
+  fragment result a c ge lo (fun dst here v => dst = None /\ here = l /\ exists m, SelectRuntime.preserves w (lc_mem l) m /\ exists st, let next := resume_at l site m st in
     open_lstep OutsideStep ge lo l next /\ open_reached LinkedIR.E_boundary md ge c next /\ open_replay LinkedIR.E_boundary md ge c next /\
     frame_ready next /\ fragment result a c ge lo (resumed w md os a c parent next)
       (rfast_result rc Registers (channels_of dest)) (resume + length (release pop))%nat next v)
@@ -88,11 +88,12 @@ Theorem resume_delivery {result : FileCall.exit_contract} {OutsideStep : OpenIR.
   SelectContext.retained W base m v K' ro' arrays' -> SelectRuntime.lock_state W (bytes v) (tls base) = SelectRuntime.released ->
   backed c v -> SelectRuntime.word_at v (tls base) = limit base ->
   SelectFramedSafety.returned_slots W F inner v K' m -> holds D W inner m v K' ro' arrays' ->
+  SelectRuntime.preserves w (lc_mem l) m ->
   saved_words entry y /\ back_at (result:=result) w md os a ge c parent rc dest pop pc l site (unwind entry y).
 Proof.
   intros base lf f pm inner child links F pop D W Program Ready Reach Replay Control Objects Site Args Safe Plan Ctx Framed NZ Home Res
     State Map Suspended SP Room Saves TLS Head Chain Size Prior Origins Away Context BY MY BP Regs Top
-    Child Words Root Heap Lock Back Limit [[Shape Slots] More] Held.
+    Child Words Root Heap Lock Back Limit [[Shape Slots] More] Held Reserve.
   pose proof (chain_links _ _ _ _ _ _ Chain) as Prefix. rewrite <- Head in Prefix.
   replace (top_link base child) with (top_link child child) in Prefix by (unfold top_link; now rewrite TLS).
   pose proof Saves as (_ & Low & _). pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)) as Hi.
@@ -148,7 +149,7 @@ Proof.
     ltac:(unfold top_link in Head,Link |- *; rewrite Thread,Thread' in Head; rewrite Thread' in Link |- *; congruence)
     ltac:(unfold SelectRuntime.word_at; rewrite B; exact Limit)) as Restored.
   assert (Older : chain md base (lc_callers l) parent t ls) by (eapply chain_above; [exact Tail|intros; apply Bytes; lia]).
-  exists m.
+  exists m. split; [exact Reserve|].
   refine (resume_import w md os a ge c l site xs o m t child parent pl rc ls K' ro' arrays' dest k _ Program Ready Reach Replay
     Control Objects (or_introl Site) Args Safe Plan Ctx Framed Home Res Restored Mapped Older Size _ _ Origins
     (SelectMapLocal.same_words _ _ _ _ _ _ B M Scan) ltac:(rewrite B; exact Lock) _ _).

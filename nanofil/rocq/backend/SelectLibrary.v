@@ -143,7 +143,8 @@ Definition library_delivery F W c k v site o t := exists K ro arrays,
   Z.land (get_reg S8 RAX v) 1 = 0 /\ (exists body, buffer_payload W K t ro c v (site_result site) body o) /\
   retained W (outer F) t v K ro arrays /\ lock_state W (bytes v) (tls (outer F)) = released /\
   (forall x, loan F x -> mapped v x = mapped (outer F) x) /\ word_at v (tls (outer F)) = limit (outer F) /\
-  returned_slots W F c v K t /\ SelectRetained.holds (registered_frame W) W c t v K ro arrays.
+  returned_slots W F c v K t /\ SelectRetained.holds (registered_frame W) W c t v K ro arrays /\
+  SelectRuntime.preserves W (call_memory c) t.
 
 Definition library_answer E site b xs m p u F D :=
   let k := address_of a (S p) in let child := SelectImport.invoke b xs m u k in let logical := symbol_name b in
@@ -254,4 +255,31 @@ Lemma no_imports E w rt code (a : addresses rt code) md ge :
   (forall n g, ~ variadic_site md n g) /\ ordinary_copies md = true -> links E w (fun _ => None) rt code a md ge.
 Proof.
   intros (No & Static & Free & Var & Ordinary). apply fast_links; [apply SelectImport.no_imports; auto|now apply ordinary_links].
+Qed.
+From Stdlib Require Import List ZArith Lia.
+From Nanofil Require Import Values Memory Runtime ExternalCalls.
+From Backend Require Import SelectLocalSpace SelectRuntime OpenIR.
+Local Open Scope Z_scope.
+
+Lemma grows_room lo hi n m born u : grows m born u -> 2^47 <= lo ->
+  room (lo,hi) m n -> room (lo,hi) u n.
+Proof.
+  intros Grow High. induction Grow as [m|m al size b bs t q Size Fresh [Base End] More IH]; [auto|].
+  intros (P & A & Bound & Limit & Clear). apply IH. repeat split; try assumption.
+  intros x Range i r Found Life. cbn [allocated m_regions object_region r_id] in Found.
+  destruct (oid_eqb (new_id m b) i) eqn:E.
+  - apply oid_eqb_eq in E. subst i. injection Found as <-. right.
+    change (b < x /\ b + req_extent q <= x). lia.
+  - rewrite lookup_retire in Found. destruct (object_region i _) as [s|] eqn:At; [|discriminate].
+    injection Found as <-. unfold retire in *. destruct (victim q b s); [discriminate|exact (Clear x Range i s At Life)].
+Qed.
+
+Theorem library_preserves w ge site xs m o t : E_safe ge site xs m o t -> SelectRuntime.preserves w m t.
+Proof.
+  intros (born & u & sources & writes & releases & ys & Grow & _ & _ & Effect & _) High _ n _ Room.
+  destruct (local_space w) as [lo hi].
+  destruct (grows_room _ _ _ _ _ _ Grow High Room) as (P & A & Bound & Limit & Clear).
+  repeat split; try assumption. intros x Range i r Found Life.
+  destruct (proj1 (local_effect_kept _ _ _ _ _ _ Effect) _ _ Found) as (old & At & [->|[_ ->]]);
+    [exact (Clear x Range i old At Life)|discriminate].
 Qed.

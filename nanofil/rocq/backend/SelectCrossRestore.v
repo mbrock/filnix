@@ -42,7 +42,7 @@ Theorem restore E w md origin c F thread D ge pc v o m :
 Proof.
   intros a s Ready Space Overflow Base Loan Valid Entry Links (_ & Complete & _ & Pins)
     (fr & fuel & ir & K & ro & arr & Start & Neg & Run & Empty & Done & Exit & Free & Out & _ &
-      Restore & Parents & Words & Small & Lock & Back & End & Slots & Held).
+      Restore & Parents & Words & Small & Lock & Back & End & Slots & Held & Reserve).
   pose proof Entry as (Addr & _ & _ & _ & _ & Limit & Thread & High & _).
   assert (State : retained w s m v K ro arr) by (apply (proj2 (retained_rebind w D _ _ _ _ _ _)); exact Small).
   exists fr,fuel,ir,K,ro,arr. split; [exact Start|]. split; [exact Neg|]. split; [exact Run|].
@@ -54,7 +54,7 @@ Proof.
     + split; [rewrite <- Thread; exact Lock|]. split.
       * rewrite Loan,Base. refine (wide_backed w origin c F Base Entry v m K ro arr State D Overflow Loan Back _ (bytes_held _ _ _ _ _ _ _ _ Held)).
         intros x Range Miss. apply Complete. right. rewrite Base. now split.
-      * split; [rewrite <- Thread,<- Limit; exact End|]. split; [|exact Held].
+      * split; [rewrite <- Thread,<- Limit; exact End|]. split; [|exact (conj Held Reserve)].
         exact (compiled_entries w D (outer F) s v (SelectContext.kept F) (call_memory c) K m
           Thread Slots Pins (pins_held _ _ _ _ _ _ _ _ Held)).
 Qed.

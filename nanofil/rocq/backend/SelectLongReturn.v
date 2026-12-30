@@ -27,6 +27,7 @@ Theorem nested_longs hs (LocalExit : SelectCall.local_exit result) c inner pc u 
   let ret := mkLConfig (mkLFrame f st [] None (Exec b [] (JRets [src;arg]))) ((lf,pd)::cs) m fuel in
   let lines := rejump_lines rc b None (EJumpPlain (PReturnTyped [L;L] [src;arg])) in
   program_ok md ge -> local_path ge lo [] l ret ->
+  SelectRuntime.preserves w (call_memory c) m ->
   SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
   (exists entry, label_pc (output_lines os) (call_label c) = Some entry) ->
   reached md ge c l -> LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
@@ -46,7 +47,7 @@ Theorem nested_longs hs (LocalExit : SelectCall.local_exit result) c inner pc u 
   (forall j, (pc < j < pc + List.length lines)%nat -> cuts os md j = false) ->
   segment FileCall.owned result a hs ge lo (cuts os md) (rep os md (inv w md os a ge)) c false l pc u.
 Proof.
-  intros s pd fr l ret lines Program Local Ready External Origin Path Replay Map Roots Parents Origins Slots Free
+  intros s pd fr l ret lines Program Local Bank Ready External Origin Path Replay Map Roots Parents Origins Slots Free
     (Objects & Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & Dst & Dst' & Ne)
     Control (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Borrow Frame Area Apart Ret Word Word' Nonempty Here Interior.
   pose proof Program as (Valid & Plain & Keep & Env).
@@ -127,7 +128,8 @@ Proof.
       + unfold released. destruct (packet_bytes inner >? 0); exact Other.
       + rewrite released_reg by discriminate. exact Cell.
       + rewrite released_reg by discriminate. exact Cell'.
-    - intro H. contradiction. }
+    - intro H. contradiction.
+    - now apply SelectBank.resume. }
   pose proof (nested_fragment LocalExit md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow
     ltac:(apply (resolve _ _ a); auto) Run) as Whole.
   destruct lines; [contradiction|].

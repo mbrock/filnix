@@ -86,8 +86,7 @@ Proof.
   - exact (private_rebased _ _ _ _ _ _ Outer Base Entry).
   - unfold v in Thread. rewrite Thread. exact (scalar_writes _ _ _ _ Outer).
   - unfold v in Thread. rewrite Thread. exact (pointer_writes _ _ _ _ Outer).
-  - intro Need. exact (proj1 (Locals Need)).
-  - intro Need. exact (proj2 (Locals Need)).
+  - destruct Locals. constructor; assumption.
   - destruct Inline as [Size Buffer]. unfold inline_space,cc. cbn zeta. fold v. rewrite Thread.
     split; [exact Size|]. intros x X. destruct (Buffer x X) as [Read ApartStack].
     split; [exact (eq_trans (Back x (or_intror (or_intror X))) Read)|].

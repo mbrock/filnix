@@ -73,6 +73,7 @@ Hypothesis Links : SelectInv.callers_linked w s s u.
 Hypothesis Limit : word_at u (tls s) = limit s.
 Hypothesis Lock : lock_state w (bytes u) (tls s) = released.
 Hypothesis Back : backed c u.
+Hypothesis Bank : SelectBank.spare w c ls m.
 
 Lemma returned_map v : mapped v = mapped u ->
   (forall x, x < tls s+16 \/ tls s+24 <= x -> bytes v x = bytes u x) ->
@@ -137,6 +138,7 @@ Proof.
       split; [exact Good|]. split; [exact Away|]. cbn zeta. intros NZ j J.
       eapply classified_more with (v:=v); [intros; now split| |exact (Items NZ j J)].
       intros b obj B O. split; [exact B|]. exists obj. now rewrite (kept_region _ _ _ Gone b B). }
-    exact (held_after Gone _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Kept)).
+    split; [exact (held_after Gone _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ Kept))|].
+    exact (SelectBank.refund _ _ _ _ _ Bank End).
 Qed.
 End Exit.

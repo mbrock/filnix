@@ -80,7 +80,7 @@ Proof.
   split.
   { destruct (scan _ (or_intror eq_refl)) as (Shape & Words & _). split; [now split|].
     intros b Word key obj Eq Live At. split; [exact Live|now exists obj]. }
-  constructor.
+  split; [|intros _ _ n _ Room; exact Room]. constructor.
   - exact preserved_bytes.
   - intros p cap Bad. contradiction.
   - intros x X b obj Bad. contradiction.

@@ -32,7 +32,7 @@ Lemma resume st z u v : current call (before st z) 30 u ->
   map_option (arg_x ge (view (lo_place lo f) st)) (site_args edge) = Some [WInt 0] ->
   accepted -> prefix 37 v -> exists m, open_lreachable E ge lo (before st z) m /\ tree (cuts os md 37) m 37 v.
 Proof.
-  intros [Ready Outside Origin Path Replay Back Phase Roots Program Live] Args Accept (log & Run & _).
+  intros [Ready Outside Origin Path Replay Back Phase Roots Program Live Spare] Args Accept (log & Run & _).
   destruct (OverrideReplay.checkpoint _ _ _ Run eq_refl) as (hs & Eq & _).
   assert (State : OverrideRequest.result hs = v) by exact (f_equal (@snd _ machine) Eq). subst v.
   set (v := OverrideRequest.result hs). set (l := before st z). set (m := after st z v).
@@ -41,7 +41,7 @@ Proof.
     V P R Env Ready Replay (OverrideDelivery.bind st z hs Accept Args) Accept) as (Move & Step & After).
   exists m. split; [now apply rt_step|]. change (tree true m 37 v). apply SelectRun.leaf.
   pose proof (at_return st z v) as Site. split; [now exists terminator|].
-  constructor; [exact Ready|exact Outside|exact Origin| |exact After| | | |exact Program|].
+  constructor; [exact Ready|exact Outside|exact Origin| |exact After| | | |exact Program| |exact Spare].
   - destruct Path as (fuel & init & first & Neg & Start & Past). exists fuel,init,first.
     split; [exact Neg|]. split; [exact Start|]. eapply rt_trans; [exact Past|now apply rt_step].
   - intros x X. reflexivity.

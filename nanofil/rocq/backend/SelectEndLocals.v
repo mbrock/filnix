@@ -10,8 +10,8 @@ From Backend Require SelectInv.
 Import ListNotations.
 Local Open Scope Z_scope.
 
-Lemma end_locals w md ge c f st ls b xs j m fuel u pl rc K :
-  let l := at_inst f st ls [] b xs j m fuel in
+Lemma end_locals w md ge c f st ls cs b xs j m fuel u pl rc K :
+  let l := at_inst f st ls cs b xs j m fuel in
   SelectInv.program_ok md ge -> ready w md c -> reached md ge c l ->
   lower_function (module_symbols md) f = Some pl -> allocated_context (module_symbols md) f pl = Some rc ->
   (local_objects f = [] -> ls = []) ->
@@ -41,7 +41,7 @@ Proof.
       unfold layout_ok in Layout. destruct (storage _ _) as [[obj root]|]; [|discriminate].
       repeat rewrite andb_true_iff in Layout. assert ((0 <=? n) = true) by tauto. apply Z.leb_le in H0. lia. }
     split; [exact Away|]. intros v Rep. refine (release_all w v K ls m Rep _ _ _).
-    + exact (local_stable _ _ _ Ready ltac:(rewrite <- Entry; exact Nonempty) v).
+    + rewrite Entry in Nonempty. exact (local_stable _ _ _ (initial_locals _ _ _ Ready) (or_introl Nonempty) v).
     + refine (installed_distinct f ls _ Bindings Unique _). intros x a H.
       destruct (Objects _ _ H) as (_ & e & _ & At). eexists. split; [exact At|now split].
     + intros x a H. exact (conj (Away _ _ H) (Objects _ _ H)).

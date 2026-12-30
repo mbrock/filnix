@@ -56,7 +56,8 @@ Lemma thunk_segment_by mode l call sig addr start exit resume pl rc dest parent 
     variadic_func (callee b) = false /\ symbol_name b = impl_symbol sig (name_text n) /\ SelectImport.entry_for a addr (symbol_name b)) ->
   open_imports OutsideStep w rt a ge table md c -> SelectFree.free_links w a md ge ->
   stays_on mode lines -> (forall u, SelectRuntime.word_at u (get_reg S64 RSI u) = addr -> stays mode fast_line u) ->
-  inv_by w md os a ge mode c initial pc before -> reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l -> frame_ready l ->
+  inv_by w md os a ge mode c initial pc before -> SelectRuntime.preserves w (call_memory c) (lc_mem l) ->
+  reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l -> frame_ready l ->
   local_objects f = [] ->
   call_at l call -> dispatch n args dest (site_result call) -> Abi.call_signature (site_result call) args = Some sig ->
   SelectRuntime.fast_object w n = Some (sig,addr) -> label_pc (output_lines os) (getter_symbol (name_text n)) = None ->
@@ -80,7 +81,7 @@ Lemma thunk_segment_by mode l call sig addr start exit resume pl rc dest parent 
   Forall2 (SelectSuspended.caller md rt entry) (waiting_calls l call) links -> callers_linked w base entry entry ->
   Forall2 (waiting w md K (lc_mem l) ro entry) (waiting_calls l call) links -> via mode (cut start) l start entry.
 Proof.
-  intros n args f pop lines fast moves last links Honest Lookup Imports Library LocalSetup LocalFast Inv Reach Replay Control Objects At Route Sig Object
+  intros n args f pop lines fast moves last links Honest Lookup Imports Library LocalSetup LocalFast Inv Reserve Reach Replay Control Objects At Route Sig Object
     Getter [Setup Clear] Pair Label End Tail Cut Next Bound Addr Plan Ctx Framed NZ Home Res State Suspended SP Floor Align Room Map
     Given Initial Demands Pack Input Old Heap Slots Lock Chain Saved Linked All.
   pose proof Inv as [Ready _ _ _ _ Back _ _ Program]. pose proof Program as (V & Plain & Reads & Env).
@@ -147,7 +148,7 @@ Proof.
         Program Ready Reach Replay Control Objects At Res Site Honest Access Word Local External Label Bound Addr Plan Ctx Framed NZ State Back
         Suspended ltac:(lia) SavedU ThreadU Top ChainU Links BackU AllU HeapU Classified FreeU Offer (Lib _ _ _ _ _ _ _ Offer)) as Transfer.
       unfold last,moves in Cut,Next. unfold moves in Tail. rewrite Pop in Tail,Cut,Next.
-      exact (import_return_by w md os a ge c mode parent rc (General (SelectResult.Plain None)) 0 resume l call _ exit fast u initial pc before LocalFast Inv Objects Tail Cut Next End Label Pair Transfer). }
+      exact (import_return_by w md os a ge c mode parent rc (General (SelectResult.Plain None)) 0 resume l call _ exit fast u initial pc before LocalFast Inv Reserve Objects Tail Cut Next End Label Pair Transfer). }
     destruct (Lookup b Row) as (_ & Find & Global & Free & Name & Reporter & Check & Found & Fixed & Sym & EntryFor).
     assert (Site : external_site ge (config_of lo l) call).
     { split; [exact (proj1 Control)|]. split; [exact At|]. split; [exact Find|now split]. }
@@ -214,7 +215,7 @@ Proof.
       Program Ready Reach Replay Control Objects Site Imports Origin Link Here Jump Label Bound Addr (proj1 Floor) Plan Ctx Framed NZ Home Res State Back
       Suspended SP Saves Size Room Packed Passed Al Back' Lim TLS Heap' Free' Chain' Top All' Links Registered
       (SelectRuntime.linked_origins _ _ Honest) Scan) as (_ & _ & Transfer).
-    exact (import_return_by w md os a ge c mode parent rc dest pop resume l call _ exit fast u initial pc before LocalFast Inv Objects Tail Cut Next End Label Pair Transfer). }
+    exact (import_return_by w md os a ge c mode parent rc dest pop resume l call _ exit fast u initial pc before LocalFast Inv Reserve Objects Tail Cut Next End Label Pair Transfer). }
   rewrite Clear by lia. unfold via.
   refine (placed_local mode c ge lo cut (routed mode) _ fast l _ lines start l entry
     LocalSetup (rt_refl _ _ _) Setup eq_refl ltac:(intros; apply Clear; unfold fast in *; lia) Run).
@@ -227,7 +228,8 @@ Lemma thunk_segment {scope extended} l call sig addr start exit resume pl rc des
   let moves := (release pop ++ rfast_result rc Registers (channels_of dest))%list in let last := (resume + List.length moves)%nat in
   let links := frame_link rc parent :: ls in
   SelectRuntime.honest w rt -> SelectLibrary.open_links_on scope extended OutsideStep w table rt _ a md ge c ->
-  inv w md os a ge c initial pc before -> reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l -> frame_ready l ->
+  inv w md os a ge c initial pc before -> SelectRuntime.preserves w (call_memory c) (lc_mem l) ->
+  reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l -> frame_ready l ->
   local_objects f = [] ->
   call_at l call -> dispatch n args dest (site_result call) -> Abi.call_signature (site_result call) args = Some sig ->
   SelectRuntime.fast_object w n = Some (sig,addr) -> label_pc (output_lines os) (getter_symbol (name_text n)) = None ->
@@ -251,9 +253,9 @@ Lemma thunk_segment {scope extended} l call sig addr start exit resume pl rc des
   Forall2 (SelectSuspended.caller md rt entry) (waiting_calls l call) links -> callers_linked w base entry entry ->
   Forall2 (waiting w md K (lc_mem l) ro entry) (waiting_calls l call) links -> run (cut start) l start entry.
 Proof.
-  intros n args f pop lines fast moves last links Honest [[Lookup _] [[Imports _] [_ [Library _]]]] Inv Reach Replay Control Objects At Route Sig Object.
+  intros n args f pop lines fast moves last links Honest [[Lookup _] [[Imports _] [_ [Library _]]]] Inv Reserve Reach Replay Control Objects At Route Sig Object.
   refine (thunk_segment_by (FileRun a hs) l call sig addr start exit resume pl rc dest parent before ls entry xs zs K ro arrays initial pc
-    Honest _ Imports Library (file_stays _ _ _) ltac:(intros; reflexivity) Inv Reach Replay Control Objects At Route Sig Object).
+    Honest _ Imports Library (file_stays _ _ _) ltac:(intros; reflexivity) Inv Reserve Reach Replay Control Objects At Route Sig Object).
   intros b Row. destruct (Lookup n b Row) as (Outside & Find & Global & _ & Free & Name & Reporter & Check & Fast).
   rewrite Object in Fast. exact (conj Outside (conj Find (conj Global (conj Free (conj Name (conj Reporter (conj Check Fast))))))).
 Qed.
@@ -444,8 +446,8 @@ Proof.
   refine (transmit_segment LocalExit s u pc f st label lead rest j cs m fuel pl rc d n (target n sig) args xs zs start
     Honest Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Given Label Len Here Inside (proj1 Tail) _).
   intros ls entry K ro arrays links _ Reach Replay Bound Address NZ Sep State' Saved SP Base Range Aligned' Map Bytes Active Packet Heap' New Slots Scan Lock Child Parents Linked All.
-  pose proof Inv as [_ _ _ _ _ Back _ _ _].
-  refine (thunk_segment l call sig addr start exit resume pl rc d s u ls entry xs zs K ro arrays initial pc Honest Link Inv Reach
+  pose proof Inv as [_ _ _ _ _ Back _ _ _ _ Spare].
+  refine (thunk_segment l call sig addr start exit resume pl rc d s u ls entry xs zs K ro arrays initial pc Honest Link Inv (SelectBank.refund w c [] m m Spare eq_refl) Reach
     Replay _ Objects eq_refl Route Sig Object Getter Setup Pair Out End Tail Cut Next
     Bound Address Plan Ctx Framed NZ Home eq_refl State' Saved (eq_trans SP Base) _ Aligned' Room _ _ eq_refl Active _ Packet Heap' New Scan Lock Child Parents Linked All).
   - split; [reflexivity|]. split; [reflexivity|]. split; [exact Neg|intros; discriminate].

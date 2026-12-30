@@ -97,8 +97,9 @@ Definition cross_file_entry w md o c := let s := call_machine o in let f := call
   (forall n lk a items, In (IData n lk a items) md -> existsb (name_eqb n) (imported_data_names w) = false) /\
   (forall n, value_only_import md n -> exists g flag obj, imported_data w n = Some (g,flag) /\
     object_region (global_id (payload_base g)) (m_regions (call_memory c)) = Some obj /\ r_kind obj = GlobalData /\ r_life obj = Live) /\
-  (local_objects f <> nil -> room (local_space w) (call_memory c) (budget (local_objects f)) /\
-    forall v m t, represents_memory w v m -> local_change (local_space w) m t -> represents_memory w v t) /\
+  (** A function in another file starts placing its locals at the beginning
+      of the same range. The caller cannot leave live objects there. *)
+  local_requirements w md c /\
   In (IFunc f) md /\ variadic_func f = false /\
   exists spec, function_interface (module_symbols md) f = Some spec /\
     call_label c = symbol spec /\ 8 <= stack_depth (bounds spec) <= stack (call_machine c) + 16.
@@ -176,8 +177,7 @@ Proof.
   - exact (private_rebased _ _ _ _ _ _ Outer Base Entry).
   - unfold v in Thread. rewrite Thread. exact (scalar_writes _ _ _ _ Outer).
   - unfold v in Thread. rewrite Thread. exact (pointer_writes _ _ _ _ Outer).
-  - intro Need. exact (proj1 (Locals Need)).
-  - intro Need. exact (proj2 (Locals Need)).
+  - destruct Locals. constructor; assumption.
   - destruct Inline as [Size Buffer]. unfold inline_space,cc. cbn zeta. fold v. rewrite Thread.
     split; [exact Size|]. intros x X. destruct (Buffer x X) as [Read ApartStack].
     split; [exact (eq_trans (Back x (or_intror (or_intror X))) Read)|].

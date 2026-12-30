@@ -133,6 +133,7 @@ Theorem nested_lane hs (LocalExit : SelectCall.local_exit result) c inner pc u r
   let ret := mkLConfig (mkLFrame f st [] None (Exec b [] (JRet src))) ((lf,pd)::cs) m fuel in
   let lines := rejump_lines rc b None (EJumpPlain (PReturnValue (RClass (lane_class p)) src Plan.Registers)) in
   program_ok md ge -> local_path ge lo [] l ret ->
+  SelectRuntime.preserves w (call_memory c) m ->
   SelectRuntime.ready w md c -> returns_outside a c /\ SelectRuntime.sites_for w md c a ->
   (exists entry, label_pc (output_lines os) (call_label c) = Some entry) ->
   reached md ge c l -> LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
@@ -151,7 +152,7 @@ Theorem nested_lane hs (LocalExit : SelectCall.local_exit result) c inner pc u r
   (forall j, (pc < j < pc + List.length lines)%nat -> cuts os md j = false) ->
   segment FileCall.owned result a hs ge lo (cuts os md) (rep os md (inv w md os a ge)) c false l pc u.
 Proof.
-  intros s pd fr l ret lines Program Local Ready External Origin Path Replay Map Roots Parents Origins Slots Free
+  intros s pd fr l ret lines Program Local Bank Ready External Origin Path Replay Map Roots Parents Origins Slots Free
     (Objects & Suffix & Window & Site & Point & Bound & Address & Room & Stack & pl & Plan & Ctx & Wide & Class & Only & Home)
     Control (parent & before & rest & Suspended & Framed & NZ & Back & Old) Child Limit Chain Borrow Frame Area Apart Ret Word Nonempty Here Interior.
   pose proof Program as (Valid & Plain & Keep & Env).
@@ -217,7 +218,8 @@ Proof.
       + unfold backed. now rewrite released_map,Same.
       + unfold released. destruct (packet_bytes inner >? 0); exact Other.
       + unfold released. destruct (packet_bytes inner >? 0); exact Cell.
-    - intro H. contradiction. }
+    - intro H. contradiction.
+    - now apply SelectBank.resume. }
   pose proof (nested_fragment LocalExit md c inner _ _ _ a ge lo _ lines pc l u resume Chain Borrow
     ltac:(apply (resolve _ _ a); auto) Run) as Whole.
   destruct lines; [contradiction|].
