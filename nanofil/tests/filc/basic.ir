@@ -329,3 +329,23 @@ func(unreachable_arm, export, w, [param(w, tmp(k))], [
     block(bad, [], [], unreachable),
     block(ok, [], [], ret(const(7)))
 ]).
+
+% The doubles differ only in the high half. A 32-bit packet copy
+% would return 37 for both calls.
+run(double_bits, [4607182418800017445]).
+run(double_bits, [4611686018427387941]).
+func(double_bits, export, l, [param(l, tmp(bits))], [
+    block(start, [], [
+        let(tmp(list), p, alloc(8), [const(24)]),
+        let(tmp(value), d, cast, [tmp(bits)]),
+        call(result(tmp(r), l), global(read_double), [arg(p, tmp(list)), arg(d, tmp(value))])
+    ], ret(tmp(r)))
+]).
+func(read_double, local, l, [param(p, tmp(list))], [
+    block(start, [], [
+        let(tmp(cursor), p, va_args, [const(8)]),
+        store(p, tmp(cursor), tmp(list)),
+        let(tmp(value), d, va_arg, [tmp(list)]),
+        let(tmp(bits), l, cast, [tmp(value)])
+    ], ret(tmp(bits)))
+]).

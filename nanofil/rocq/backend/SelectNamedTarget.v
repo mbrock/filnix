@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Emit EmitObject Amd64Word Amd64
   Amd64EmitListing Amd64Labels Amd64LoopGuard SelectLayout SelectDriver SelectWindows SelectRep SelectRuntime
   SelectFunctionGet SelectInvoke SelectCallee SelectHomes SelectImport SelectTerms SelectNamedSpan
   SelectVariadicObject SelectVariadicDepth.
-From Backend Require SelectPollStep Amd64WordFile SelectPacket SelectResult SelectSnapshotLayout SelectOutsideForm.
+From Backend Require SelectPollStep Amd64WordFile SelectPacket SelectResult SelectSnapshotLayout SelectOutsideForm SelectLibrary.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -36,13 +36,21 @@ Proof.
     cbn [fst snd] in Types. rewrite Walk.name_eqb_refl in Types. now destruct k.
 Qed.
 
+(** The thunk saves each double as a long. The fixed parameters must
+    agree with both descriptions, so only the variadic tail can carry
+    doubles. The callee reads those bits from its [[snapshot]]. *)
+Definition arguments ps args :=
+  forallb (fun arg => match arg with Arg (W | L | P | Double) _ => true | _ => false end) args &&
+  same_classes ps (firstn (List.length ps) (map SelectPacket.arg_class args)) &&
+  same_classes ps (firstn (List.length ps) (map SelectPacket.arg_class (SelectLibrary.buffer_args args))).
+
 Definition accepts md n sig args caller d := let sy := Abi.module_symbols md in
   match find_direct n md with
   | Some (Semantics.Defined g) =>
     let count := List.length (fn_params g) in let k := List.length (Abi.fast_params (fn_params g)) in
     variadic_func g && Nat.leb count (List.length args) && Nat.leb (List.length args) 32 &&
     (0 <? sig) && (sig <? size_modulus S64) && function_ok md n && separate g &&
-    same_classes (map fst (fn_params g)) (firstn count (map SelectPacket.arg_class args)) &&
+    arguments (map fst (fn_params g)) args &&
     same_return (fn_ret g) (SelectResult.result_type caller d) &&
     match fn_ret g with RVoid | RClass (W | L | P) => true | _ => false end &&
     match Abi.lower_function sy g with
@@ -63,7 +71,8 @@ Lemma accepted md os n sig args caller d : let sy := Abi.module_symbols md in
     find_direct n md = Some (Semantics.Defined g) /\ variadic_func g = true /\
     (count <= List.length args)%nat /\ (List.length args <= 32)%nat /\ (k <= 64)%nat /\
     0 < sig < size_modulus S64 /\ function_ok md n = true /\ separate g = true /\
-    map fst (fn_params g) = firstn count (map SelectPacket.arg_class args) /\
+    forallb (fun arg => match arg with Arg (W | L | P | Double) _ => true | _ => false end) args = true /\
+    map fst (fn_params g) = firstn count (map SelectPacket.arg_class (SelectLibrary.buffer_args args)) /\
     fn_ret g = SelectResult.result_type caller d /\ In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] /\
     Abi.lower_function sy g = Some pl /\ allocated_context sy g pl = Some rc /\
     pl_object pl = GenericOnly need ws res /\ Abi.public_object g = Some (GenericOnly need ws res) /\
@@ -81,7 +90,8 @@ Proof.
   { enough (forall ps, (List.length (Abi.fast_params ps) <= 2 * List.length ps)%nat) by
       (specialize (H (fn_params g)); lia).
     unfold Abi.fast_params. induction ps as [|[k id] ps IH]; [easy|]. destruct k; cbn; lia. }
-  apply same_classes_eq in Params. apply same_return_eq in Ret.
+  unfold arguments in Params. rewrite !andb_true_iff,length_map in Params.
+  destruct Params as [[Classes _] Params]. apply same_classes_eq in Params. apply same_return_eq in Ret.
   assert (Result : In (fn_ret g) [RVoid;RClass W;RClass L;RClass P]) by (destruct (fn_ret g) as [[]| |ks|]; cbn; intuition discriminate).
   pose proof (proj2 (Amd64WordFile.lowered_public _ _ _ Lower)) as Obj.
   replace (pl_object (entry_plan g pl)) with (pl_object pl) in Obj by (unfold entry_plan,share_param_lowers; destruct (shared_flights g); reflexivity).

@@ -74,6 +74,33 @@ Example nested_local : let md := [IFunc ir_fn{ "export" "send"(L %"x") -> (RClas
   } }] in validated md /\ all_in_family family md = true.
 Proof. vm_compute. now split. Qed.
 
+(** The caller passes a double in an XMM register. The callee reads
+    its bits from the [[snapshot]] and returns them as an integer. *)
+Definition readback := [IFunc ir_fn{ "export" "pass_bits"(P %"list", Double %"x") -> (RClass L) {
+  @"entry": call %"z" : L = $"read_bits"(P %"list", Double %"x") => ret %"z"
+} }; IFunc ir_fn{ "local" "read_bits"(P %"list") -> (RClass L) {
+  @"entry": %"cursor" : P = VaArgs #8;
+    %"q" : A = (Check 0 8 Write 8) %"list";
+    (RawStorePointer 0 (Tmp (TAtom "cursor")) (Tmp (TAtom "q")) Validate.store_effects);
+    %"value" : Double = VaArg %"list";
+    %"bits" : L = Cast %"value" => ret %"bits"
+} }].
+
+Example readback_selected : Validate.valid readback = Some true /\
+  match force_pieces (module_code_allocated readback) with Some _ => True | None => False end /\
+  List.length (filter (fam_variadic readback) (items readback)) = 1%nat /\
+  forallb (family readback) (items readback) = true.
+Proof. vm_compute. repeat split. Qed.
+
+(** Neither a single nor an extended argument fits this rule. A double
+    cannot replace a fixed long even though both occupy one cell. *)
+Example refused_arguments v :
+  SelectNamedTarget.arguments [P] [Arg P v; Arg Single v] = false /\
+  SelectNamedTarget.arguments [P] [Arg P v; Arg Extended v] = false /\
+  SelectNamedTarget.arguments [L] [Arg Double v] = false /\
+  SelectNamedTarget.arguments [Double] [Arg Double v] = false.
+Proof. repeat split. Qed.
+
 (** The adapter rejects an empty packet when it needs the list pointer.
     The proof covers only calls that reach the promotion helper. *)
 Definition short := [IFunc ir_fn{ "export" "pass"() -> (RClass P) {

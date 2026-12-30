@@ -12,21 +12,11 @@ From Backend Require Import Asm Plan Layout Regs EmitObject Amd64Word Amd64Memor
   SelectMap SelectLayout SelectWindows SelectInv SelectRuntime SelectImport SelectImportPacket SelectOutsideForm
   SelectSnapshotLayout SelectVariadicDepth SelectNamedSpan SelectInvoke SelectImportRun.
 From Backend Require SelectResult SelectSuspended SelectGenericSend SelectVariadicRoute SelectNamedGetter
-  SelectNamedBody SelectPromotionStart SelectMixed SelectMixedCaller SelectTrace.
+  SelectNamedBody SelectPromotionStart SelectMixed SelectMixedCaller SelectTrace SelectNamedSend.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
-
-Lemma general_words rc s u e R args xs zs : packed rc s u e R args xs zs ->
-  SelectMixed.mixed rc s u e R args xs zs /\
-  Forall (fun w => float_class (word_class w) = false) (Abi.fast_args args).
-Proof.
-  intro Pack. induction Pack as [|half src x args xs zs Word Pack [Given Types]|src x lw cap args xs zs A B C D Pack [Given Types]].
-  - split; constructor.
-  - destruct half; split; [eapply SelectMixed.scalar|constructor|eapply SelectMixed.scalar|constructor]; eauto.
-  - split; [now apply SelectMixed.pointer|]. constructor; [reflexivity|]. now constructor.
-Qed.
 
 (** The packet holds the same lower words when the adapter has saved
     its registers. Each lower word still denotes the same capability. *)
@@ -39,8 +29,11 @@ Proof.
   exists a,b. split; [exact Cell|]. destruct k,x; try exact Data. destruct Data as [Eq Root]. split; [exact Eq|now apply Change].
 Qed.
 
+(** The caller uses the original classes to choose registers. After the
+    thunk saves them, the packet description must give the same values
+    and the same instructions for sending them to the adapter. *)
 Theorem named_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md os {rt}
-    (a : addresses rt (output_lines os)) hs ge c pc u f st label lead tail j cs m fuel d name sig args g xs first bs
+    (a : addresses rt (output_lines os)) hs ge c pc u f st label lead tail j cs m fuel d name sig args cells g xs first bs
     rc parent raw pl im need ws res body x :
   let code := output_lines os in let base := call_machine c in let sy := Abi.module_symbols md in let lo := layout_of md in
   let r := SelectResult.result_binding rc d in let insts := Call r (Global name) args::tail in
@@ -59,14 +52,16 @@ Theorem named_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract
   fuel < 0 -> Fuse.prepared_insts lead = [] -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
   local_objects f = [] -> home_of (lo_place lo f) rc (General d) ->
-  packed rc parent u (view (lo_place lo f) st) R args xs raw -> (List.length args <= 32)%nat ->
+  SelectMixed.mixed rc parent u (view (lo_place lo f) st) R args xs raw ->
+  packed rc parent u (view (lo_place lo f) st) R cells xs raw ->
+  SelectNamedSend.lines cells = SelectNamedSend.lines args -> (List.length args <= 32)%nat ->
   0 < sig < size_modulus S64 -> 0 <= need <= 8 * Z.of_nat (List.length args) ->
   promotion_depth args + pop k + 16 + Z.max 0 (depth (context x)) <= stack_slack ->
   spans os md name sig args rc d res = true -> resume = (pc + List.length lines)%nat -> placed_at code pc lines ->
   (forall i, (pc < i < resume)%nat -> cut i = false) -> resume_suffix md os resume ->
   channel_window md os lf cs rc (channels_of (General d)) outgoing resume ->
   (forall m fuel, exists y, SelectDriver.site os md y (mkLConfig lf cs m fuel) resume) ->
-  find_fn ge name = Some (Semantics.Defined g) -> map fst (fn_params g) = firstn n (map arg_class args) ->
+  find_fn ge name = Some (Semantics.Defined g) -> map fst (fn_params g) = firstn n (map arg_class cells) ->
   (n <= List.length args)%nat -> (k <= 64)%nat -> fn_blocks g = first::bs -> (local_objects g <> [] -> SelectRuntime.nested md) ->
   fn_ret g = SelectResult.result_type rc d -> lookup va_snapshot (bindings g (firstn n xs)) = None ->
   (forall x k, In (k,x) (fn_params (private_body g)) -> In (P,x) (fn_params (private_body g)) -> k = P) ->
@@ -82,11 +77,11 @@ Theorem named_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract
 Proof.
   intros code base sy lo r insts initial lf cut k n generic target_pc words outgoing alloc lines resume R
     Local Honest Comp Built Unique Links Site Ok Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth
-    Objects Home Pack Count Sig Enough Budget Spans Len Here Inside Resume Window Next Find Params Fixed Small Blocks
+    Objects Home Mixed Pack Lines Count Sig Enough Budget Spans Len Here Inside Resume Window Next Find Params Fixed Small Blocks
     Nested Ret Fresh Distinct X Fn Act Listing Image Lower Context Installed Object Result Link Read Word Bound.
   pose proof Inv as [Ready External Origin _ _ Back _ _ Program _ Spare].
-  destruct (general_words _ _ _ _ _ _ _ _ Pack) as [Mixed _].
-  destruct (packed_size _ _ _ _ _ _ _ _ Pack) as [Size Width].
+  destruct (SelectMixed.mixed_size _ _ _ _ _ _ _ _ Mixed) as [Size Width].
+  pose proof (proj1 (packed_size _ _ _ _ _ _ _ _ Pack)) as Cells.
   destruct (mixed_depth args Count) as (Out & Alloc & Total). unfold promotion_depth in Total,Budget.
   fold outgoing alloc in Total,Budget,Out,Alloc. fold words in Width.
   destruct (round16_bounds (8 + 8 * Zlength words)) as [Fit Align].
@@ -122,7 +117,8 @@ Proof.
   - intros q A B. fold base in B. apply (SelectTrace.stack_word _ _ _ _ _ Ready MapEntry); fold base; lia.
   - intros q [A B]. apply Clear. split; [lia|exact B].
   - intros v Path Guard.
-    refine (SelectVariadicRoute.route (result:=result) w md os a c ge lo hs rel l send entry alloc rc parent u _ R args xs raw
+    rewrite <- Lines in Transfer,Quiet,Last,Finish. rewrite <- Size,Cells in Count,Enough.
+    refine (SelectVariadicRoute.route (result:=result) w md os a c ge lo hs rel l send entry alloc rc parent u _ R cells xs raw
       name g v need ws res Built Unique Honest Ready Links Site Ok Object Guard MapEntry _ _ _ _ Pack Count Enough Path Transfer Last Quiet _).
     + unfold stack_slack. lia.
     + lia.
@@ -139,15 +135,16 @@ Proof.
       assert (Meta : metadata_kept w u t).
       { intros q Q. destruct (metadata_at _ _ _ _ _ _ _ _ Held q Q) as [A B], (metadata_at _ _ _ _ _ _ _ _ Old q Q) as [C D].
         now rewrite A,B,C,D. }
-      assert (Payload : SelectGenericSend.packet_at c (home_lower w K m ro t) t 0 args xs).
+      assert (Payload : SelectGenericSend.packet_at c (home_lower w K m ro t) t 0 cells xs).
       { eapply packet_change; [exact Passed|]. intros lw cap Root. eapply home_change; [exact (Root K ro Active)|reflexivity|auto|auto|exact Meta]. }
       assert (AlignedT : stack t mod 16 = 0).
       { replace (stack t) with (stack entry - alloc - 56) by lia. rewrite Zminus_mod,(Zminus_mod (stack entry) alloc),Align,Aligned. reflexivity. }
-      refine (SelectNamedBody.invoke (result:=result) w md os a hs ge c at_call t K ro arrays f st label tail j cs m fuel d name args g xs first bs
+      refine (SelectNamedBody.invoke (result:=result) w md os a hs ge c at_call t K ro arrays f st label tail j cs m fuel d name args cells g xs first bs
         rc parent u R raw pl im generic need ws res body x entry mid outgoing alloc resume ls
         (SelectBank.refund w c [] m m Spare eq_refl) Program Ready Honest Comp External Origin Reach Replay Neg Back Frame Framed NZ Sep Plan Ctx Continue Saved SP Mid Out Alloc Total
         Saves Protected RBX Child Parents All New BackT Held Free Head Lim Help Callers ScanT Above TLS BX RSI Payload Count Reached Call
-        (proj1 RangeT) _ _ _ Pack Find Params _ _ Small Blocks Nested (proj1 (proj2 Site)) Ret Fresh Distinct X Fn Act Listing Image Lower
+        (proj1 RangeT) _ _ _ Pack (SelectMixed.mixed_values _ _ _ _ _ _ _ _ _ Mixed) Find Params _ _ Small Blocks Nested
+        (proj1 (proj2 Site)) Ret Fresh Distinct X Fn Act Listing Image Lower
         Context Installed Object Result Link Read Word Bound Unique Tail Silent _).
       * fold base. unfold stack_slack in Low. lia.
       * exact AlignedT.

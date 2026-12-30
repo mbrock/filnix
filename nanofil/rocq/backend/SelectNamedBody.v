@@ -19,10 +19,10 @@ Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
 Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md os {rt}
-    (a : addresses rt (output_lines os)) hs ge c pc u K ro arrays f st label tail j cs m fuel d name args g xs first bs
+    (a : addresses rt (output_lines os)) hs ge c pc u K ro arrays f st label tail j cs m fuel d name actual args g xs first bs
     rc parent before R raw pl im generic need ws res body x entry mid outgoing alloc resume ls :
   let code := output_lines os in let s := call_machine c in let sy := Abi.module_symbols md in let lo := layout_of md in
-  let r := SelectResult.result_binding rc d in let pt := Exec label (Call r (Global name) args::tail) j in
+  let r := SelectResult.result_binding rc d in let pt := Exec label (Call r (Global name) actual::tail) j in
   let l := mkLConfig (mkLFrame f st [] None pt) cs m fuel in let lf := mkLFrame f st [] None (Exec label tail j) in
   let pd := mkPending r None in let callers := (lf,pd)::cs in let links := frame_link rc parent::ls in
   let k := List.length (Abi.fast_params (fn_params g)) in let n := List.length (fn_params g) in
@@ -47,7 +47,8 @@ Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w
   amd64_reaches a c pc u -> nth_error code pc = Some SelectVariadicRoute.helper ->
   limit s - 1072 <= stack u -> 504 <= stack u <= stack s-24 -> stack u mod 16 = 0 ->
   limit s - stack_slack + 16 + pop k + depth (context x) <= stack u ->
-  packed rc parent before (view (lo_place lo f) st) R args xs raw -> find_fn ge name = Some (Semantics.Defined g) ->
+  packed rc parent before (view (lo_place lo f) st) R args xs raw ->
+  map_option (arg_x ge (view (lo_place lo f) st)) actual = Some xs -> find_fn ge name = Some (Semantics.Defined g) ->
   map fst (fn_params g) = firstn n (map arg_class args) -> (n <= List.length xs)%nat -> (n <= 32)%nat -> (k <= 64)%nat ->
   fn_blocks g = first::bs -> (local_objects g <> [] -> SelectRuntime.nested md) -> variadic_func g = true -> fn_ret g = SelectResult.result_type rc d ->
   lookup va_snapshot (bindings g (firstn n xs)) = None ->
@@ -70,7 +71,7 @@ Proof.
   intros code s sy lo r pt l lf pd callers links k n target cut rel program Reserve Program Ready Honest Built External Origin Reach Replay Neg
     Back State Framed NZ Apart Plan Ctx Saved Susp Send Adapter Out Size Room Saves Protect Reg Chain Parents Wait Old
     Map Heap Lock Head Limit Prefix Linked Slots Same TLS BX Length Packet Count Path Line Low Range Align Depth
-    Pack Find Types Enough Small Fit Blocks Locals Var ResultType Absent Unique Member F EntryAt Listed Image Lower CtxG Inputs
+    Pack Values Find Types Enough Small Fit Blocks Locals Var ResultType Absent Unique Member F EntryAt Listed Image Lower CtxG Inputs
     Object Ret Link Own Read Bound Labels HerePC Open Window.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & q & P & Q & Body).
   change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
@@ -131,7 +132,7 @@ Proof.
     eq_refl Pair Words ltac:(fold s; lia) ltac:(fold s; lia) Pack (or_introl (conj Types eq_refl)) Enough Small Fit Var Unique Lower CtxG Inputs
     Object Ret Link Own (fun h => Read h _) Bound Labels HerePC Open _).
   { intros init Load. eapply SelectVariadicStep.receipt; [exact Program|exact Ready|exact Replay|exact Extent|
-      exact (packed_values _ _ _ _ _ _ _ _ _ Pack)|exact Find|exact Enough|exact Blocks|exact Var|
+      exact Values|exact Find|exact Enough|exact Blocks|exact Var|
       exact Absent|exact Load|exact Words|exact Fresh]. }
   intros y last final arrays' zs h inner t init next Steps Past Grow New Typed Load Receive SP Pages Outside Keep Len Bank Last End Clear.
   destruct (SelectNamedFrame.frame w md c parent before cs lf pd ls pl rc entry mid u v y body (address_of a last) k h _ zs outgoing alloc

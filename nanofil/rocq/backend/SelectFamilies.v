@@ -410,7 +410,7 @@ Definition thunk_for (extended builtin variadic : bool) md x := match action x w
        | General (SelectResult.Plain None),[Arg P src] => name_eqb name free_name && SelectFree.argument src
        | _,_ => false end else negb (is_free_name name)) &&
       rc_framed rc && (depth rc mod 16 =? 0) && import_destination x d &&
-      forallb (if variadic then argument_ok x else mixed_argument x) args &&
+      forallb (mixed_argument x) args &&
       source_ok (SelectDirect.call_suffix b eb off) result name args && SelectImportPacket.import_room args &&
       match tag with
       | SigNever r k => extended && negb builtin && negb variadic &&
@@ -3089,8 +3089,7 @@ Proof.
   set (call := Call res (Global name) args) in *.
   pose proof (local_locations ge lo [] (fn x) st [] cs (b_label b) lead (call::rest) (b_jump b) m fuel Skip) as Loc.
   destruct (carry_path _ _ _ _ _ _ _ Valid Plain Reads Env Ready Path Loc) as [AtCall _].
-  assert (Input' : forallb (if negb variadic then mixed_argument x else argument_ok x) args = true) by (now destruct variadic).
-  destruct (packet_at_call x c s st cs b lead call rest m fuel u args (negb variadic) X Ready State AtCall Input' (incl_refl _)
+  destruct (packet_at_call x c s st cs b lead call rest m fuel u args true X Ready State AtCall Input (incl_refl _)
     ltac:(intros K ro Active; exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Loc Active)))))
     as (xs & zs & Given).
   assert (InBlock : In b (fn_blocks (fn x))) by now apply nth_error_In in B.
@@ -3150,7 +3149,7 @@ Proof.
   destruct variadic.
   { destruct d as [d|p dst| ]; [|discriminate|discriminate].
     destruct (SelectNamedTarget.accepted _ _ _ _ _ _ _ Built Check) as
-      (g & pl & ctx & need & ws & out & Find & Var & Fixed & Limit & Width & Sig & Get & Sep & Params & Ret & Result & Lower & Alloc & KindOf & Obj & Enough & Budget & Thunk & Spans).
+      (g & pl & ctx & need & ws & out & Find & Var & Fixed & Limit & Width & Sig & Get & Sep & Classes & Params & Ret & Result & Lower & Alloc & KindOf & Obj & Enough & Budget & Thunk & Spans).
     destruct (SelectNamedSpan.spans_spec os md a name sig args rc d g need ws out Obj Result Spans) as (entry & send & Target & _).
     destruct (scalar_resume os md x rc false target _ (General d) q (Abi.fast_args args) _ (mixed_free rc (Abi.fast_args args) _) Slot Target Code) as [Len Returns].
     fold target in Thunk. rewrite Thunk,orb_true_r in Returns.
@@ -3175,10 +3174,11 @@ Proof.
       split; [exact (nth_error_In _ _ (proj1 (item_facts _ _ Y)))|]. split; [exact Has|]. left. now exists name. }
     destruct (SelectNamedTarget.separate_spec _ Sep) as [Fresh Distinct].
     assert (Found : find_fn ge name = Some (Semantics.Defined g)) by (unfold find_fn; now rewrite (proj1 Env),Find).
-    exact (SelectNamedRun.named_run w md os a hs ge c (start os x) u (fn x) st (b_label b) lead rest (b_jump b) cs m fuel d name sig args g xs first bs
+    exact (SelectNamedRun.named_run w md os a hs ge c (start os x) u (fn x) st (b_label b) lead rest (b_jump b) cs m fuel d name sig args (SelectLibrary.buffer_args args) g xs first bs
       rc s zs (lowered x) im need ws out body (Item i g pl ctx Entry) (SelectFileExit.local_result OutsideStep w ge) Honest
       (ex_intro _ os (conj Built (conj eq_refl Unique))) Built Unique Links Direct Get Machine Inv State Neg Skip Member Older Plan Ctx Linked Depth
-      Objects Home Given Limit Sig Enough Budget Spans Len Here Inside Suffix Window (fun m fuel => ex_intro _ x (Site m fuel))
+      Objects Home Given (SelectLibraryRun.buffered _ _ _ _ _ _ _ _ Classes Given) (SelectLibraryRun.same_lines args)
+      Limit Sig Enough Budget Spans Len Here Inside Suffix Window (fun m fuel => ex_intro _ x (Site m fuel))
       Found Params Fixed Width Blocks Nested Ret (Fresh _) Distinct Y eq_refl eq_refl Listed Image Lower Alloc Installed Obj Result Body Permit Read InCode). }
   destruct (Abi.call_signature _ _) as [actual|] eqn:Sig; [|discriminate]. rewrite Built,!andb_true_iff,Z.eqb_eq in Check.
   destruct Check as [[[Safe Eq] Thunk] Generic]. subst actual.
