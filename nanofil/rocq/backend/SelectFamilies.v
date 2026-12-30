@@ -434,9 +434,8 @@ Definition thunk_with (borrowed extended builtin variadic : bool) md x := match 
       let rc := context x in let result := binding_of rc d in
       (match local_objects (fn x) with
        | [] => true
-       | _ => borrowed && negb builtin && negb variadic &&
-           match SelectLocalPrefix.declarations (SelectDirect.call_suffix b eb off) with
-           | [] => true | _ => SelectLibraryRoom.nesting md end end) &&
+       | _ => borrowed && negb builtin &&
+           (done_call b eb off || (negb variadic && SelectLibraryRoom.nesting md)) end) &&
       ((if builtin then match d,args with
        | General (SelectResult.Plain None),[Arg P src] => name_eqb name free_name && SelectFree.argument src
        | _,_ => false end else negb (is_free_name name)) &&
@@ -470,6 +469,9 @@ Definition fam_long md x := match action x with
   | _ => false end.
 Definition fam_free := thunk_family true false.
 Definition fam_variadic := thunk_family false true.
+
+Lemma ordinary_variadic md x : thunk_with false false false true md x = fam_variadic md x.
+Proof. reflexivity. Qed.
 
 Definition fast_at md x (choose : name -> Z -> option name) := match action x with
   | Instruction ord eb off op =>
@@ -507,7 +509,7 @@ Definition family_with borrowed enabled (md : Syntax.module) x := fam_entry x ||
   SelectCasForm.fam_cas x ||
   SelectNullLoad.fam_null_load x || SelectTouch.fam_touch x || SelectLocalInit.fam_local x || SelectLocalForm.fam_local_access x ||
   SelectClearForm.fam_clear x || SelectClearForm.fam_variable x || SelectClearForm.fam_atomic_store x || SelectForwardForm.fam_forward x ||
-  SelectPollStep.accepts x || fam_call_for borrowed md x || thunk_with borrowed enabled false false md x || fam_free md x || fam_variadic md x || fam_fast md x || fam_dynamic md x ||
+  SelectPollStep.accepts x || fam_call_for borrowed md x || thunk_with borrowed enabled false false md x || fam_free md x || thunk_with borrowed false false true md x || fam_fast md x || fam_dynamic md x ||
   SelectGetterForm.fam_get md x || SelectAllocForm.fam_alloc x ||
   SelectCursorForm.fam_snapshot x || SelectCursorForm.fam_consume x || fam_data x || fam_silent x.
 
@@ -3200,7 +3202,7 @@ Theorem thunk_run table extended builtin variadic : (extended = true -> SelectLi
   scope (fn x) = true -> SelectScope.outgoing md scope (fn x) ->
   SelectLibrary.open_links_on scope extended OutsideStep w table rt _ a md ge c ->
   (builtin = false -> variadic = false -> borrowed = true -> OutsideStep = Flavours.flagged /\ SelectLibrarySite.initial ge c /\ OpenLocated.open_reached OutsideStep md ge c l) ->
-  thunk_with (if builtin || variadic then false else borrowed) (if builtin || variadic then false else extended) builtin variadic md x = true -> site os md x l pc -> cuts os md pc = true -> amd64_reaches a c pc u ->
+  thunk_with (if builtin then false else borrowed) (if builtin || variadic then false else extended) builtin variadic md x = true -> site os md x l pc -> cuts os md pc = true -> amd64_reaches a c pc u ->
   inv w md os a ge borrowed c l pc u -> segment FileCall.owned (SelectFileExit.file_result OutsideStep w ge) a hs ge lo
     (cuts os md) (rep os md (inv w md os a ge borrowed)) c false l pc u.
 Proof.
@@ -3217,14 +3219,14 @@ Proof.
   assert (Code : emitted x = invoke ++ rfast_result rc Plan.Registers (channels_of d)).
   { unfold emitted. rewrite Act. unfold rc in Lines. rewrite Lines. unfold named_op.
     cbn [reinst_lines rpinst_lines flat_map raction_lines app]. now rewrite app_nil_r. }
-  assert (OutsideOnly : local_objects (fn x) <> [] -> borrowed = true /\ builtin = false /\ variadic = false /\
-      (SelectLocalPrefix.declarations (SelectDirect.call_suffix b eb off) <> [] -> SelectLibraryRoom.nesting md = true)).
-  { intro Has. destruct (local_objects (fn x)) eqn:Decl; [contradiction|].
-    rewrite !andb_true_iff,!negb_true_iff in PermitLocals. destruct PermitLocals as [[[A Builtin] Var] Test]. subst builtin variadic.
-    split; [exact A|]. split; [reflexivity|]. split; [reflexivity|].
-    intro Pending. destruct (SelectLocalPrefix.declarations _); [contradiction|exact Test]. }
+  assert (Permission : local_objects (fn x) <> [] -> borrowed = true /\ builtin = false /\
+      (SelectLocalPrefix.declarations (SelectDirect.call_suffix b eb off) <> [] -> variadic = false /\ SelectLibraryRoom.nesting md = true)).
+  { intro Has. destruct (local_objects (fn x)); [contradiction|].
+    rewrite !andb_true_iff,negb_true_iff in PermitLocals. destruct PermitLocals as [[A Builtin] Test]. subst builtin.
+    split; [exact A|]. split; [reflexivity|]. intro Pending. unfold done_call in Test.
+    destruct (SelectLocalPrefix.declarations _); [contradiction|]. cbn in Test. now rewrite andb_true_iff,negb_true_iff in Test. }
   unfold matches in Match. rewrite Act in Match.
-  pose proof Inv as [Ready Outside Origin Path Replay Back Phase Roots Program _ Bank].
+  pose proof Inv as [Ready Outside Origin Path Replay Back Phase Roots Program LiveState Bank].
   destruct Phase as [inner fr st cs fuel pc u Fr _ _ _ _|l pc u Control [s State] Start|l pc u caller dest Resume [Frame (pop & Size & Window & Pending)] NotEnter|].
   4: { contradiction. }
   { unfold call_frame in Fr. destruct (_ <? _)%nat; [discriminate|]. destruct (fn_blocks (call_function inner)); [discriminate|].
@@ -3263,8 +3265,8 @@ Proof.
   { intro Fixed. split.
     { intros i0 SavedRow. destruct borrowed; [reflexivity|]. exact (False_rect _ (SelectProjection.no_saved _ (proj1 Bank) i0 SavedRow)). }
     split.
-    { intro Has. destruct (OutsideOnly Has) as (Allow & Builtin & _ & Test). rewrite Builtin in Kind. apply negb_true_iff in Kind.
-      split; [exact Allow|]. split; [change (name <> free_name); intros ->; discriminate|]. now rewrite Orig in Test. }
+    { intro Has. destruct (Permission Has) as (Allow & Builtin & Test). rewrite Builtin in Kind. apply negb_true_iff in Kind.
+      split; [exact Allow|]. split; [change (name <> free_name); intros ->; discriminate|]. rewrite Orig in Test. intro Pending. exact (proj2 (Test Pending)). }
     intros Allow External. assert (Ordinary : builtin = false).
     { destruct builtin; [|reflexivity].
       destruct d as [[[dst|]|dst]|p dst| ],args as [|[cls src] tail]; try discriminate.
@@ -3321,16 +3323,26 @@ Proof.
   change target with (SelectOutsideForm.target name sig) in *. clear target.
   set (target := SelectOutsideForm.target name sig) in *.
   destruct variadic.
-  { assert (Objects : local_objects (fn x) = []).
-    { destruct (local_objects (fn x)); [reflexivity|]. destruct (OutsideOnly ltac:(discriminate)) as (_ & _ & Bad & _). discriminate. }
-    specialize (Local Objects). subst locals. destruct d as [d|p dst| ]; [|discriminate|discriminate].
+  { set (saved := mkLFrame (fn x) st locals None (Exec (b_label b) rest (b_jump b))).
+    assert (SavedLocal : saved_locals md c saved cs).
+    { split.
+      - destruct (local_objects (fn x)) eqn:Decl.
+        + exact (SelectCallRoots.empty_done saved Decl (Local eq_refl) Older).
+        + split; [change (local_objects (fn x) = [] -> locals = []); now rewrite Decl|]. change (SelectLocalPrefix.declarations rest = []).
+          destruct (Permission ltac:(discriminate)) as (_ & _ & Test). rewrite Orig in Test.
+          change (SelectLocalPrefix.declarations rest <> [] -> true = false /\ SelectLibraryRoom.nesting md = true) in Test.
+          destruct (SelectLocalPrefix.declarations rest); [reflexivity|]. discriminate (proj1 (Test ltac:(discriminate))).
+      - intro Has. destruct (LiveState Has) as (Kind0 & Outer & _). now split. }
+    assert (Objects : borrowed = false -> local_objects (fn x) = []).
+    { intro No. destruct (local_objects (fn x)); [reflexivity|]. pose proof (proj1 (Permission ltac:(discriminate))). congruence. }
+    destruct d as [d|p dst| ]; [|discriminate|discriminate].
     destruct (SelectNamedTarget.accepted _ _ _ _ _ _ _ Built Check) as
       (g & pl & ctx & need & ws & out & Find & Var & Fixed & Limit & Width & Sig & Get & Sep & Classes & Params & Ret & Result & Lower & Alloc & KindOf & Obj & Enough & Budget & Thunk & Spans).
     destruct (SelectNamedSpan.spans_spec os md a name sig args rc d g need ws out Obj Result Spans) as (entry & send & Target & _).
     destruct (scalar_resume os md x rc false target _ (General d) q (Abi.fast_args args) _ (mixed_free rc (Abi.fast_args args) _) Slot Target Code) as [Len Returns].
     fold target in Thunk. rewrite Thunk,orb_true_r in Returns.
     fold (SelectMixedCaller.invoke rc (Abi.fast_args args) target) invoke in Len. rewrite Len in Returns.
-    destruct (call_window os md x ord eb b pre group post off op (General d) invoke [] st [] cs (reservation (Abi.fast_args args))
+    destruct (call_window os md x ord eb b pre group post off op (General d) invoke [] st locals cs (reservation (Abi.fast_args args))
       Built X List Act B E Align Prefix Pick Real ltac:(now rewrite app_nil_r) (or_introl eq_refl)
       ltac:(rewrite Returns; now left) ltac:(rewrite Returns; intros j' [<-|[]]; now left) Placed)
       as (Here & Inside & Suffix & Window & Site).
@@ -3352,10 +3364,10 @@ Proof.
       split; [exact (nth_error_In _ _ (proj1 (item_facts _ _ Y)))|]. split; [exact Has|]. left. now exists name. }
     destruct (SelectNamedTarget.separate_spec _ Sep) as [Fresh Distinct].
     assert (Found : find_fn ge name = Some (Semantics.Defined g)) by (unfold find_fn; now rewrite (proj1 Env),Find).
-    exact (SelectNamedRun.named_run w md os a hs ge c (start os x) u (fn x) st (b_label b) lead rest (b_jump b) cs m fuel d name sig args (SelectLibrary.buffer_args args) g xs first bs
+    exact (SelectNamedRun.named_run w md os a hs ge c (start os x) u (fn x) st locals (b_label b) lead rest (b_jump b) cs m fuel d name sig args (SelectLibrary.buffer_args args) g xs first bs
       rc s zs (lowered x) im need ws out body (Item i g pl ctx Entry) (SelectFileExit.local_result OutsideStep w ge) Honest
       (ex_intro _ os (conj Built (conj eq_refl Unique))) Built Unique Links Direct Get Machine Inv State Neg Skip Member Older Plan Ctx Linked Depth
-      Objects Home Given (SelectLibraryRun.buffered _ _ _ _ _ _ _ _ Classes Given) (SelectLibraryRun.same_lines args)
+      SavedLocal Objects Home Given (SelectLibraryRun.buffered _ _ _ _ _ _ _ _ Classes Given) (SelectLibraryRun.same_lines args)
       Limit Sig Enough Budget Spans Len Here Inside Suffix Window (fun m fuel => ex_intro _ x (Site m fuel))
       Found Params Fixed Width Blocks Nested Paid Ret (Fresh _) Distinct Y eq_refl eq_refl Listed Image Lower Alloc Installed Obj Result Body Permit Read InCode). }
   destruct (Abi.call_signature _ _) as [actual|] eqn:Sig; [|discriminate]. rewrite Built,!andb_true_iff,Z.eqb_eq in Check.
@@ -4306,7 +4318,7 @@ Definition ordinary_tests : list (plan_item -> bool) :=
    SelectNullLoad.fam_null_load; SelectTouch.fam_touch; SelectLocalInit.fam_local; SelectLocalForm.fam_local_access;
    SelectClearForm.fam_clear; SelectClearForm.fam_variable; SelectClearForm.fam_atomic_store;
    SelectForwardForm.fam_forward; SelectPollStep.accepts; fam_call_for borrowed md; thunk_with borrowed enabled false false md;
-   fam_free md; fam_variadic md; fam_fast md; SelectGetterForm.fam_get md;
+   fam_free md; thunk_with borrowed false false true md; fam_fast md; SelectGetterForm.fam_get md;
    SelectAllocForm.fam_alloc; SelectCursorForm.fam_snapshot;
    SelectCursorForm.fam_consume; fam_data].
 

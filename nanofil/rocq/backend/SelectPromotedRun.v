@@ -115,10 +115,10 @@ Proof.
   destruct (separate_spec _ Sep) as [Fresh Distinct]. pose proof (proj1 Protected) as T.
   pose proof (proj1 (packed_size _ _ _ _ _ _ _ _ Given)) as Length.
   assert (Found : find_fn ge n = Some (Semantics.Defined g)) by (unfold find_fn; now rewrite (proj1 (proj2 (proj2 (proj2 Program)))),Find).
-  refine (SelectNamedBody.invoke (result:=result) w md os a hs ge c at_call t K ro arrays f st b rest j cs m fuel d
+  refine (SelectNamedBody.invoke (result:=result) w md os a hs ge c at_call t K ro arrays f st [] b rest j cs m fuel d
     (Exec b (call::rest) j) pd saved g xs ys first bs rc s u R zs pl im generic need ws res body x entry ls
-    Reserve Objects Paid Program Ready Honest (ex_intro _ os (conj Built (conj eq_refl Unique))) External Origin Path Replay Neg Back State Framed NZ Apart Plan Ctx Saved _
-    Child Parents (SelectNamedRun.waiting_on_entry w md c l s u entry ls pl rc K ro arrays lf pd Objects eq_refl Suffix Plan Ctx (here _ _ _ _ _ _ _ _ State) Saved Frames New Wait) New Map Heap FreeT Head Lim Help Linked Scan Above TLS' BX RSI Payload Len Reached Call
+    Reserve (conj (SelectCallRoots.empty_done lf Objects eq_refl Suffix) (fun H => False_rect _ (H Objects))) (fun _ => Objects) Paid Program Ready Honest (ex_intro _ os (conj Built (conj eq_refl Unique))) External Origin Path Replay Neg Back State Framed NZ Apart Plan Ctx Saved _
+    Child Parents (SelectNamedRun.waiting_on_entry w md c l s u entry ls pl rc K ro arrays lf pd (fun Temps => conj Temps (conj (SelectCallRoots.empty_done lf Objects eq_refl Suffix) (fun H => False_rect _ (H Objects)))) Plan Ctx (here _ _ _ _ _ _ _ _ State) Saved Frames New Wait) New Map Heap FreeT Head Lim Help Linked Scan Above TLS' BX RSI Payload Len Reached Call
     _ _ Align _ Given (or_intror (conj Types Conv)) _ _ Width Blocks Nested Var _ Distinct X Fn Act Listing Image Lower
     Context Inputs Object Ret Link Own Read Bound Unique Tail Silent _); try (fold outer k; lia).
   - intros base' init Extent Words FreshB Load.

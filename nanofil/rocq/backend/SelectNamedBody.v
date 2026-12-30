@@ -23,16 +23,16 @@ Section CallerMode.
 Context {allow_locals : bool}.
 
 Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md os {rt}
-    (a : addresses rt (output_lines os)) hs ge c pc u K ro arrays f st label tail j cs m fuel d pt pd args g xs ys first bs
+    (a : addresses rt (output_lines os)) hs ge c pc u K ro arrays f st locals label tail j cs m fuel d pt pd args g xs ys first bs
     rc parent before R raw pl im generic need ws res body x entry ls :
   let code := output_lines os in let s := call_machine c in let sy := Abi.module_symbols md in let lo := layout_of md in
   let r := binding_of rc d in
-  let l := mkLConfig (mkLFrame f st [] None pt) cs m fuel in let lf := mkLFrame f st [] None (Exec label tail j) in
+  let l := mkLConfig (mkLFrame f st locals None pt) cs m fuel in let lf := mkLFrame f st locals None (Exec label tail j) in
   let callers := (lf,pd)::cs in let links := frame_link rc parent::ls in
   let k := List.length (Abi.fast_params (fn_params g)) in let n := List.length (fn_params g) in
   let target := start os x in let cut := cuts os md in let rel := rep os md (inv w md os a ge allow_locals) in
   let program := SelectVariadicRoute.rest generic need ws res in
-  balance w allow_locals c lf cs m -> local_objects f = [] -> local_target g (context x) = true ->
+  balance w allow_locals c lf cs m -> saved_locals md c lf cs -> (allow_locals = false -> local_objects f = []) -> local_target g (context x) = true ->
   program_ok md ge -> ready w md c -> honest w rt -> compiles_to_amd64 md code -> returns_outside a c /\ sites_for w md c a ->
   (exists i, label_pc code (call_label c) = Some i) -> reached md ge c l -> LocatedReplay.replay md ge c l -> fuel < 0 ->
   backed c before -> active_frame w md os a c parent l before -> rc_framed rc = true -> frame_link rc parent <> 0 ->
@@ -85,7 +85,7 @@ Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w
       SelectAdapterFrame.promoted_window md os a lf cs rc r g t last (pop k)))) ->
   segment FileCall.owned result a hs ge lo cut rel c false l pc u.
 Proof.
-  intros code s sy lo r l lf callers links k n target cut rel program Reserve Objects BudgetOK Program Ready Honest Built External Origin Reach Replay Neg
+  intros code s sy lo r l lf callers links k n target cut rel program Reserve SavedLocal Objects BudgetOK Program Ready Honest Built External Origin Reach Replay Neg
     Back State Framed NZ Apart Plan Ctx Susp Below Chain Parents Wait Old
     Map Heap Lock Head Limit Prefix Linked Slots Same TLS BX Length Packet Count Path Line Low Range Align Depth
     Pack Types Enough Small Fit Blocks Locals Var Receipt Unique Member F EntryAt Listed Image Lower CtxG Inputs
@@ -186,7 +186,7 @@ Proof.
       split; [reflexivity|]. split; [exact Borrow|]. split; [exact Away|]. split; [exact Pending|].
       split; [exact ResultType|]. split; [exact Var|]. split; [exact Saved|]. split; [exact LinkFrame|].
       split; [exact (Window t last Return Last End Clear)|]. split; [exact Framed|]. split; [exact NZ|].
-      split; [exact Back|]. split; [reflexivity|]. split; [reflexivity|]. split; [exact Objects|]. intros. destruct State. constructor; assumption.
+      split; [exact Back|]. split; [reflexivity|]. split; [exact SavedLocal|]. intros. destruct State. constructor; assumption.
     - destruct (SelectNamedFrame.promoted_chain md s cs parent before ls rc entry u (SelectSnapshotPredict.prepared y body)
         (address_of a last) (pop k) lf pd pl Susp Send Protect LowY Pos ltac:(lia) (proj2 Drop) Thread Limit'
         (eq_trans Head' (eq_trans Top Head)) RBXt High (fun p P => proj1 (SavedBytes p P)) Plan Ctx Body Framed NZ Apart)
@@ -208,7 +208,7 @@ Proof.
       split.
       { change (read_at S64 (bytes t) (stack t + pop k + 24) = get_reg S64 RBX before).
         replace (stack t + pop k + 24) with (stack t + pop k + 16 + 8) by lia. exact OldBX. }
-      split; [exact Framed|]. split; [exact NZ|]. split; [exact Back|]. split; [reflexivity|]. split; [reflexivity|].
+      split; [exact Framed|]. split; [exact NZ|]. split; [exact Back|]. split; [reflexivity|]. split; [exact (proj1 (proj1 SavedLocal) EmptyF)|].
       split; [exact EmptyF|]. split; [discriminate|]. intros. destruct State. constructor; assumption. }
   destruct Frames as (Child & Older & Resume).
   assert (NoNew : forall i e, object_region i (m_regions m) = Some (mkRegion i e Memory.Stack Live) -> final i -> PacketKeep i).
@@ -228,17 +228,20 @@ Proof.
       destruct Route as [(dest & mid & outgoing & alloc & resume & _ & _ & _ & _ & Send & _ & Out & _)|(_ & _ & _ & Send & _)]; lia.
     - rewrite Limit'. exact (eq_sym (proj1 (proj2 (chain_bounds _ _ _ _ _ _ (proj1 Susp))))).
     - intros gp gc A C. fold sy in A,C. rewrite Lower in A. injection A as <-. rewrite CtxG in C. injection C as <-. exact BudgetOK. }
+  assert (NextReach : reached md ge c next).
+  { destruct Reach as (ticks & initial & start & Negative & First & Run). exists ticks,initial,start.
+    split; [exact Negative|]. split; [exact First|exact (append_core _ _ _ _ _ Run Steps)]. }
   assert (Credit : balance w allow_locals c (lc_frame next) callers mem).
   { unfold balance in Reserve |- *. destruct allow_locals.
     - apply SelectReserved.extend. refine (SelectReserved.promote_spare _ _ _ _ _ _ _ Reserve Fresh Space).
-      exact (SelectReserved.waiting_rows _ _ _ _ _ _ _ _ _ _ _ (proj1 Susp) (proj2 Wait)
-        (SelectReserved.older_names _ _ _ _ _ Valid Plain Reads (proj2 (proj2 (proj2 Program))) Ready Reach)).
-    - destruct Reserve as [NoLocals Before]. split; [constructor; [now split|exact NoLocals]|].
+      exact (SelectReserved.waiting_rows _ _ _ _ _ _ _ _ _ _ _ Chain Wait
+        (SelectReserved.older_names _ _ _ _ _ Valid Plain Reads (proj2 (proj2 (proj2 Program))) Ready NextReach)).
+    - assert (NoneHere := Objects eq_refl). assert (EmptyHere : locals = []) by exact (proj1 (proj1 SavedLocal) NoneHere). subst locals. destruct Reserve as [NoLocals Before]. split; [constructor; [now split|exact NoLocals]|].
       apply SelectBank.resume. eapply SelectBank.chain; [exact (SelectBank.refund w c [] m m Before eq_refl)|].
       intros _ Stable count _ FreeSpace. rewrite (surjective_pairing (local_space w)) in FreeSpace |- *.
       exact (Space Stable _ _ (Z.le_refl _) FreeSpace). }
   rewrite Cut. apply leaf.
-  exact (SelectNamedEntry.enter w md os a ge c f st label tail j cs m fuel pt parent rc pd ls
+  exact (SelectNamedEntry.enter w md os a ge c f st locals label tail j cs m fuel pt parent rc pd ls
     generic g first bs _ mem y body (address_of a last) im x Paid Credit Program Ready External Origin Reach Steps Past Neg
     Var Blocks Locals Resume Member F EntryAt Listed Image Typed Load Args Borrow Index
     ltac:(change (limit t - stack_slack + 8 <= stack t); lia) Aligned

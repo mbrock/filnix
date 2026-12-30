@@ -34,17 +34,17 @@ Qed.
 
 Lemma waiting_on_entry w md c l parent u entry ls pl rc K ro arrays lf pd :
   let sy := Abi.module_symbols md in let f := lf_fn (lc_frame l) in
-  local_objects (lf_fn lf) = [] -> lf_locals lf = [] -> SelectSuspended.call_suffix lf ->
+  (waiting w md K (lc_mem l) ro entry (lf,pd) (frame_link rc parent) ->
+   resting w md K (lc_mem l) ro entry (SelectLocalState.local_cursor (fst (local_space w)) (lc_callers l)) (lf,pd) (frame_link rc parent)) ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
   SelectRep.active md parent l u -> suspended md (call_machine c) (lc_callers l) parent u ls rc entry entry ->
   SelectLibraryLocals.prior_frames w md c l parent u ls K ro -> retained_on w md c l entry K ro arrays ->
   Forall2 (waiting w md K (lc_mem l) ro entry) ((lf,pd)::lc_callers l) (frame_link rc parent::ls) ->
   waiting_all w md K (lc_mem l) ro entry ((lf,pd)::lc_callers l) (frame_link rc parent::ls).
 Proof.
-  intros sy f Objects Empty Suffix Plan Ctx (p & z & P0 & A & Body) Saved (Chain & Older & Images) New All.
+  intros sy f Head Plan Ctx (p & z & P0 & A & Body) Saved (Chain & Older & Images) New All.
   split.
-  - split; [inversion All; assumption|]. split; [exact (SelectCallRoots.empty_done lf Objects Empty Suffix)|].
-    intro Has. exact (False_rect _ (Has Objects)).
+  - apply Head. inversion All; assumption.
   - refine (waiting_change _ _ _ _ _ _ _ _ _ _ entry _ Chain Older eq_refl (same_rows _ _) _ _).
     + intros q Q. destruct (metadata_at _ _ _ _ _ _ _ _ New q Q) as [B D], (Images q Q) as [E G]. now rewrite B,D,E,G.
     + change (Abi.lower_function sy f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
@@ -57,12 +57,12 @@ Qed.
     thunk saves them, the packet description must give the same values
     and the same instructions for sending them to the adapter. *)
 Theorem named_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w md os {rt}
-    (a : addresses rt (output_lines os)) hs ge c pc u f st label lead tail j cs m fuel d name sig args cells g xs first bs
+    (a : addresses rt (output_lines os)) hs ge c pc u f st locals label lead tail j cs m fuel d name sig args cells g xs first bs
     rc parent raw pl im need ws res body x :
   let code := output_lines os in let base := call_machine c in let sy := Abi.module_symbols md in let lo := layout_of md in
   let r := SelectResult.result_binding rc d in let insts := Call r (Global name) args::tail in
-  let initial := mkLConfig (mkLFrame f st [] None (Exec label (lead ++ insts) j)) cs m fuel in
-  let lf := mkLFrame f st [] None (Exec label tail j) in let cut := cuts os md in
+  let initial := mkLConfig (mkLFrame f st locals None (Exec label (lead ++ insts) j)) cs m fuel in
+  let lf := mkLFrame f st locals None (Exec label tail j) in let cut := cuts os md in
   let k := List.length (Abi.fast_params (fn_params g)) in let n := List.length (fn_params g) in
   let generic := impl_symbol 0 (name_text name) in let target_pc := start os x in
   let words := Abi.fast_args args in let outgoing := import_pop args in let alloc := import_alloc args in
@@ -75,7 +75,7 @@ Theorem named_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract
   amd64_reaches a c pc u -> inv w md os a ge allow_locals c initial pc u -> active_frame w md os a c parent initial u ->
   fuel < 0 -> Fuse.prepared_insts lead = [] -> In (IFunc f) md -> SelectSuspended.call_suffix lf ->
   Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc -> rc_framed rc = true -> depth rc mod 16 = 0 ->
-  local_objects f = [] -> home_of (lo_place lo f) rc (General d) ->
+  saved_locals md c lf cs -> (allow_locals = false -> local_objects f = []) -> home_of (lo_place lo f) rc (General d) ->
   SelectMixed.mixed rc parent u (view (lo_place lo f) st) R args xs raw ->
   packed rc parent u (view (lo_place lo f) st) R cells xs raw ->
   SelectNamedSend.lines cells = SelectNamedSend.lines args -> (List.length args <= 32)%nat ->
@@ -101,7 +101,7 @@ Theorem named_run {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract
 Proof.
   intros code base sy lo r insts initial lf cut k n generic target_pc words outgoing alloc lines resume R
     Local Honest Comp Built Unique Links Site Ok Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth
-    Objects Home Mixed Pack Lines Count Sig Enough Budget Spans Len Here Inside Resume Window Next Find Params Fixed Small Blocks
+    SavedLocal Objects Home Mixed Pack Lines Count Sig Enough Budget Spans Len Here Inside Resume Window Next Find Params Fixed Small Blocks
     Nested Paid Ret Fresh Distinct X Fn Act Listing Image Lower Context Installed Object Result Link Read Word Bound.
   pose proof Inv as [Ready External Origin _ _ Back _ _ Program _ Spare].
   destruct (SelectMixed.mixed_size _ _ _ _ _ _ _ _ Mixed) as [Size Width].
@@ -115,11 +115,11 @@ Proof.
   { unfold import_room,stack_slack. apply Z.leb_le. fold outgoing alloc. lia. }
   destruct (spans_spec os md a name sig args rc d g need ws res Object Result Spans)
     as (entry_pc & send & Label & [Prefix Clear] & Send & [Transfer Quiet] & Last & Finish).
-  refine (transmit_segment w md os a ge hs c Local parent u pc f st [] label lead tail j cs m fuel pl rc (General d) name (SelectOutsideForm.target name sig) args xs raw entry_pc
+  refine (transmit_segment w md os a ge hs c Local parent u pc f st locals label lead tail j cs m fuel pl rc (General d) name (SelectOutsideForm.target name sig) args xs raw entry_pc
     Honest Machine Inv State Neg Skip Member Suffix Plan Ctx Framed Depth Room Mixed Label Len Here Inside (proj1 Window) _).
   intros ls entry K ro arrays links Route Reach Replay SizePC Address NZ Sep Frame Saved SP Base Range Aligned Map Bytes Live Homes Active Packet Old New Slots Scan Lock Child Parents Linked Frames All.
   fold outgoing in SP. fold base in Range.
-  pose proof (save_resume md os a (proj1 Program) outgoing f st [] label tail j cs pl rc entry (General d) resume Member Plan Ctx (SelectCallRoots.empty_done lf Objects eq_refl Suffix) Home
+  pose proof (save_resume md os a (proj1 Program) outgoing f st locals label tail j cs pl rc entry (General d) resume Member Plan Ctx (proj1 SavedLocal) Home
     Resume Window Next Address ltac:(unfold stack_slack; lia) (eq_trans SP Base)) as Continue.
   destruct (chain_bounds _ _ _ _ _ _ Child) as (High & Limit & Thread).
   pose proof (limit_apart _ _ _ _ _ _ _ Ready (chain_nil md base base)) as Apart.
@@ -127,7 +127,7 @@ Proof.
   { destruct (ready_at _ _ _ Ready) as [[_ (spec & world & _ & _ & _ & Init & (_ & _ & _ & Low & _) & _)] _].
     unfold base. now rewrite Init. }
   assert (MapEntry : backed c entry) by (unfold backed; now rewrite Map).
-  set (l := mkLConfig (mkLFrame f st [] None (Exec label insts j)) cs m fuel).
+  set (l := mkLConfig (mkLFrame f st locals None (Exec label insts j)) cs m fuel).
   set (rel := rep os md (inv w md os a ge allow_locals)). set (p := prefix_name name sig).
   assert (Floor : limit base - stack_slack <= stack entry-24-alloc-32) by (unfold stack_slack; lia).
   rewrite (Clear entry_pc) by (split; [lia|apply Nat.lt_add_pos_r; apply Nat.lt_0_succ]).
@@ -164,11 +164,18 @@ Proof.
       assert (AlignedT : stack t mod 16 = 0).
       { replace (stack t) with (stack entry - alloc - 56) by lia. rewrite Zminus_mod,(Zminus_mod (stack entry) alloc),Align,Aligned. reflexivity. }
       assert (Waiting : waiting_all w md K m ro entry ((lf,mkPending r None)::cs) links).
-      { exact (waiting_on_entry w md c l parent u entry ls pl rc K ro arrays lf (mkPending r None)
-          Objects eq_refl Suffix Plan Ctx (here _ _ _ _ _ _ _ _ Frame) Saved Frames New All). }
-      refine (SelectNamedBody.invoke (result:=result) w md os a hs ge c at_call t K ro arrays f st label tail j cs m fuel (General d)
+      { refine (waiting_on_entry w md c l parent u entry ls pl rc K ro arrays lf (mkPending r None)
+          _ Plan Ctx (here _ _ _ _ _ _ _ _ Frame) Saved Frames New All).
+        destruct (here _ _ _ _ _ _ _ _ Frame) as (p0 & r0 & P0 & C0 & Body).
+        change (Abi.lower_function sy f = Some p0) in P0. rewrite Plan in P0. injection P0 as <-.
+        change (allocated_context sy f pl = Some r0) in C0. rewrite Ctx in C0. injection C0 as <-.
+        refine (SelectCallRoots.suspend_cells w md c f st locals label insts tail j cs m fuel pl rc parent u ls entry K ro _
+          (proj1 SavedLocal) Framed (fun _ => conj Live (conj (proj1 (proj1 SavedLocal)) (proj2 (proj1 SavedLocal))))
+          Homes Plan Ctx Body (proj1 Frames) _ (proj1 (proj2 (proj2 (proj2 Saved))))).
+        intros q Q. destruct (metadata_at _ _ _ _ _ _ _ _ New q Q) as [A B], (metadata_at _ _ _ _ _ _ _ _ Old q Q) as [C D]. now rewrite A,B,C,D. }
+      refine (SelectNamedBody.invoke (result:=result) w md os a hs ge c at_call t K ro arrays f st locals label tail j cs m fuel (General d)
         (Exec label insts j) (mkPending r None) cells g xs (firstn n xs) first bs rc parent u R raw pl im generic need ws res body x entry ls
-        Spare Objects Paid Program Ready Honest Comp External Origin Reach Replay Neg Back Frame Framed NZ Sep Plan Ctx Saved (proj2 RangeT)
+        Spare SavedLocal Objects Paid Program Ready Honest Comp External Origin Reach Replay Neg Back Frame Framed NZ Sep Plan Ctx Saved (proj2 RangeT)
         Child Parents Waiting New BackT Held Free Head Lim Help Callers ScanT Above TLS BX RSI Payload Count Reached Call
         (proj1 RangeT) _ _ _ Pack (or_introl (conj Params eq_refl)) _ _ Small Blocks Nested (proj1 (proj2 Site)) _ Distinct X Fn Act Listing Image Lower
         Context Installed Object Result Link Read Word Bound Unique Tail Silent _).

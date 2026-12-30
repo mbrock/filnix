@@ -91,7 +91,7 @@ Proof.
       + rewrite Pair. exists res,done,retok,exc,finish,last. cbn [save_size]. rewrite Z.add_0_r. exact (conj Res (conj Kind Tail)).
       + destruct Link as (Susp & Drop & _ & Gap & BX & Save). unfold saved_link. cbn [save_size]. rewrite Z.add_0_r.
         refine (conj Susp (conj _ (conj Gap (conj BX (conj Save I))))). lia.
-    - destruct Thunk as (inner & caller & d & last & parent & before & ls & entry & mid & outgoing & alloc & drop & Eq & Borrow & Apart & Pending & TypeF & _ & Saved & Link & Window & Framed & NZ & Back & Normal & Empty & Objects & Old).
+    - destruct Thunk as (inner & caller & d & last & parent & before & ls & entry & mid & outgoing & alloc & drop & Eq & Borrow & Apart & Pending & TypeF & _ & Saved & Link & Window & Framed & NZ & Back & Normal & Objects & Old).
       subst pd. specialize (Saved after fuel). pose proof Saved as (_ & _ & _ & _ & Point & Last & PC & _).
       pose proof Window as (res & srcs & done & out & retok & exc & resume & retpc & exit & _ & _ & _ & _ & Bound & Address & _).
       exists inner,resume,(pending_names d). refine (conj Eq (conj Borrow (conj Bound (conj Address (conj _ _))))).
@@ -108,7 +108,7 @@ Proof.
         destruct (chain_bounds _ _ _ _ _ _ Chain) as (_ & _ & Thread).
         refine (finish_thunk w md os a ge route c s parent before u entry mid caller lf cs m after locals fuel f st b j d outgoing alloc drop links ls K ro arrays last y x cap lw
           Pop Gone Rows History Bank Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Slots Free Chain Child Limit Apart Low Objects Saved Link Framed NZ Back
-          (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old after fuel) TypeF Value Root _ (eq_trans Pages Same) _ FrameBP Stack Registers Zero _ _).
+          (conj Normal (conj (proj1 (proj1 Objects)) (conj Negative Point))) (Old after fuel) TypeF Value Root _ (eq_trans Pages Same) _ FrameBP Stack Registers Zero _ _).
         * destruct Roots; constructor; assumption.
         * intros p Away N. rewrite Agree by exact N. now apply Bytes.
         * rewrite <- Top. apply read_at_agree. intros i I. cbn in I. apply Agree. unfold cc,cc_at. lia.

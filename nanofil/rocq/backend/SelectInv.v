@@ -375,7 +375,7 @@ Definition thunk_case c s f lf pd rest (prior : machine -> Prop) :=
     thunk_link md (call_machine c) rest parent before ls caller entry mid s outgoing alloc pop /\
     thunk_window md outputs a caller d f mid s pop /\
     rc_framed caller = true /\ frame_link caller parent <> 0%Z /\
-    backed c before /\ lf_doomed lf = None /\ lf_locals lf = [] /\ local_objects (lf_fn lf) = [] /\
+    backed c before /\ lf_doomed lf = None /\ saved_locals c lf rest /\
     forall m fuel, frame_at (prior parent) c parent (mkLConfig lf rest m fuel) before.
 
 (** The adapter saves the caller's registers before it asks the runtime

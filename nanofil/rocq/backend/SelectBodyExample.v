@@ -125,3 +125,52 @@ Example no_allocation : validated EmptyPacket.program /\
         inr (Run.Finished (Ret (WPtr (mkPtr 0 CNone))))
   | _ => False end.
 Proof. vm_compute. now repeat split. Qed.
+
+(** Can the caller still read its pointer after the callee polls the
+    collector? The callee reads 93 through the [[snapshot]]. The caller
+    reloads the pointer from its local and adds its address, 256.
+
+    The caller cannot pass the address of the local itself. The
+    validator requires a load or store right after the address check. *)
+Module LocalPacket.
+Import IRNotation.
+Definition send := ir_fn{ "export" "send"(P %"p") -> (RClass L) {
+  @"start": alloca "cell" 8;
+    %"w" : A = (CheckLocal (TAtom "cell") 0 8 Write 8);
+    (RawStorePointer 0 (Tmp (TAtom "p")) (Tmp (TAtom "w")) Validate.local_store_effects);
+    %"r" : A = (CheckLocal (TAtom "cell") 0 8 Read 8);
+    %"q" : P = (RawLoadPointer 0 local_load_effects) %"r";
+    call %"x" : L = $"extra"(W #7, P %"q");
+    %"again" : A = (CheckLocal (TAtom "cell") 0 8 Read 8);
+    %"saved" : P = (RawLoadPointer 0 local_load_effects) %"again";
+    %"addr" : L = Ptoi %"saved";
+    %"sum" : L = Add %"x", %"addr" => ret %"sum"
+} }.
+Definition program := [IFunc send; IFunc ExtraPointer.read_extra].
+Definition literal := ir_fn{ "export" "literal"() -> (RClass L) {
+  @"start": alloca "cell" 8;
+    %"r" : A = (CheckLocal (TAtom "cell") 0 8 Read 8);
+    call %"x" : L = $"extra"(W #7, P %"r") => ret %"x"
+} }.
+Definition late := ir_fn{ "export" "late"(P %"p") -> (RClass L) {
+  @"start": call %"x" : L = $"extra"(W #7, P %"p"); alloca "cell" 8 => ret %"x"
+} }.
+End LocalPacket.
+
+Import SelectFamilies LocalPacket.
+Example accepted : validated program /\ all_in_family plain_caller_family program = true /\
+  all_in_family family program = false.
+Proof. vm_compute. easy. Qed.
+Example rejected : ~ validated [IFunc literal; IFunc ExtraPointer.read_extra] /\
+  validated [IFunc late; IFunc ExtraPointer.read_extra] /\
+  all_in_family plain_caller_family [IFunc late; IFunc ExtraPointer.read_extra] = false.
+Proof. vm_compute. easy. Qed.
+Example saved_pointer :
+  let id := Oid 256 O in
+  let heap := mkMem (fun _ => 0) [mkRegion id 264 Heap Live] (fun _ => CNone) (fun _ => None) in
+  let ge := mkGenv program [] Runtime.InterpRuntime.free in
+  match call_frame send [WPtr (mkPtr 256 (Obj id))] with
+  | Some fr => ExtraPointer.Execute.run_steps ge 64%positive (mkConfig fr [] (store_bytes heap 256 8 93) (-1),512) =
+      inr (Run.Finished (Ret (WInt 349)))
+  | _ => False end.
+Proof. vm_compute. reflexivity. Qed.

@@ -25,6 +25,43 @@ Proof.
   now rewrite Objects in Bad.
 Qed.
 
+Lemma suspend_cells w md c f st locals b ins rest j cs m fuel pl rc s u ls entry K ro pd :
+  let sy := Abi.module_symbols md in
+  let l := mkLConfig (mkLFrame f st locals None (Exec b ins j)) cs m fuel in
+  let lf := mkLFrame f st locals None (Exec b rest j) in
+  SelectLocalState.done_at lf -> rc_framed rc = true ->
+  (local_objects f <> [] -> SelectLocalState.live w md c l u /\ SelectLocalState.done_at (lc_frame l)) ->
+  local_roots w md c l u K ro ->
+  Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
+  body (function_placement sy f) rc s st u -> chain md (call_machine c) cs s u ls ->
+  metadata_kept w u entry -> (forall p, stack u <= p < stack (call_machine c)+8 -> bytes entry p = bytes u p) ->
+  waiting w md K m ro entry (lf,pd) (frame_link rc s) ->
+  resting w md K m ro entry (SelectLocalState.local_cursor (fst (local_space w)) cs) (lf,pd) (frame_link rc s).
+Proof.
+  intros sy l lf Done Framed Local [Excluded Homes] Plan Ctx Body Chain Meta Same Temps. split; [exact Temps|].
+  split; [exact Done|]. intro Has. destruct (Local Has) as [Alive Complete].
+  assert (Base : SelectRest.linked_bp md f u (frame_link rc s)).
+  { intros p r P R. fold sy in P,R. rewrite Plan in P. injection P as <-. rewrite Ctx in R. injection R as <-.
+    split; [exact Framed|rewrite (proj1 (body_frame _ _ _ _ _ Body)); unfold frame_link,at_slot; lia]. }
+  destruct (Alive Has) as (_ & _ & Once & Unique & Low & Span & High & _ & Layout).
+  split; [exact Once|]. split; [exact Unique|]. split; [exact Excluded|]. split; [exact Low|]. split; [exact High|].
+  intros p r P R bp x n Member. change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
+  change (allocated_context sy f pl = Some r) in R. rewrite Ctx in R. injection R as <-.
+  destruct (Layout pl rc Plan Ctx x n Member) as [Test Known]. rewrite (proj2 Complete) in Known.
+  destruct Known as (id & At & Installed).
+  rewrite (SelectRest.full_cursor w l _ _ _ eq_refl Complete),(proj2 (Base pl rc Plan Ctx)) in Installed.
+  destruct (SelectLocalInit.storage rc x) as [[obj root]|] eqn:Store;
+    [|unfold SelectLocalInit.layout_ok in Test; now rewrite Store in Test].
+  split; [exact Test|]. exists id,obj,root. split; [exact At|].
+  assert (Aux := Homes pl rc Plan Ctx Framed x n id obj root Member At Test Store).
+  rewrite (proj2 (Base pl rc Plan Ctx)) in Aux.
+  assert (Preserve : forall a, frame_link rc s + cx_base (rc_cx rc) - depth rc <= a < frame_link rc s + cx_base (rc_cx rc) -> bytes entry a = bytes u a).
+  { intros a' A. apply Same. pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)).
+    pose proof (proj1 (proj2 (body_frame _ _ _ _ _ Body))). unfold at_slot,frame_link in *. unfold at_slot in *. lia. }
+  destruct (saved_cell w K m ro u K m ro entry _ _ _ _ _ _ _ _ _ _ Test Store (Excluded x n id Member At)
+    (same_rows _ _) ltac:(intros; eapply home_change; eauto) Preserve Installed Aux) as [NewCell Roots]. auto.
+Qed.
+
 Theorem push_live w md ge c f st locals b lead rest j cs m fuel res conv call g first bs init pl rc s u ls snapshot entry :
   let outer := call_machine c in let sy := Abi.module_symbols md in
   let l := mkLConfig (mkLFrame f st locals None (Exec b (lead ++ call :: rest) j)) cs m fuel in
@@ -75,28 +112,7 @@ Proof.
   2: { assert (State : SelectRep.active md s l u) by (exists pl,rc; auto).
        pose proof (waiting_at w md c l u K ro s ls Chain State Count Older) as Prev.
        eapply waiting_change; [exact Chain|exact Prev|reflexivity|apply same_rows|exact Meta|intros; apply Same; lia]. }
-  split.
-  2: { split; [exact Done|]. intro Has. destruct (Local Has) as [Alive Complete].
-       assert (Base : SelectRest.linked_bp md f u (frame_link rc s)).
-       { intros p r P R. fold sy in P,R. rewrite Plan in P. injection P as <-. rewrite Ctx in R. injection R as <-.
-         split; [exact Framed|rewrite (proj1 (body_frame _ _ _ _ _ Body)); unfold frame_link,at_slot; lia]. }
-       destruct (Alive Has) as (_ & _ & Once & Unique & Low & Span & High & _ & Layout).
-       split; [exact Once|]. split; [exact Unique|]. split; [exact Excluded|]. split; [exact Low|]. split; [exact High|].
-       intros p r P R bp x n Member. change (Abi.lower_function sy f = Some p) in P. rewrite Plan in P. injection P as <-.
-       change (allocated_context sy f pl = Some r) in R. rewrite Ctx in R. injection R as <-.
-       destruct (Layout pl rc Plan Ctx x n Member) as [Test Known]. rewrite (proj2 Complete) in Known.
-       destruct Known as (id & At & Installed).
-       rewrite (SelectRest.full_cursor w l _ _ _ eq_refl Complete),(proj2 (Base pl rc Plan Ctx)) in Installed.
-       destruct (SelectLocalInit.storage rc x) as [[obj root]|] eqn:Store;
-         [|unfold SelectLocalInit.layout_ok in Test; now rewrite Store in Test].
-       split; [exact Test|]. exists id,obj,root. split; [exact At|].
-       assert (Aux := Homes pl rc Plan Ctx Framed x n id obj root Member At Test Store).
-       rewrite (proj2 (Base pl rc Plan Ctx)) in Aux.
-       assert (Preserve : forall a, frame_link rc s + cx_base (rc_cx rc) - depth rc <= a < frame_link rc s + cx_base (rc_cx rc) -> bytes entry a = bytes u a).
-       { intros a' A. apply Same. pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)).
-         pose proof (proj1 (proj2 (body_frame _ _ _ _ _ Body))). unfold at_slot,frame_link in *. unfold at_slot in *. lia. }
-       destruct (saved_cell w K m ro u K m ro entry _ _ _ _ _ _ _ _ _ _ Test Store (Excluded x n id Member At)
-         (same_rows _ _) ltac:(intros; eapply home_change; eauto) Preserve Installed Aux) as [NewCell Roots]. auto. }
+  refine (suspend_cells w md c f st locals b (lead ++ call::rest) rest j cs m fuel pl rc s u ls entry K ro (mkPending res conv) Done Framed Local (conj Excluded Homes) Plan Ctx Body Chain Meta Same _).
   intros plan ctx Lower Alloc n p Class Need SkipResult Read off Low.
   change (Abi.lower_function sy f = Some plan) in Lower. rewrite Plan in Lower. injection Lower as <-.
   change (allocated_context sy f pl = Some ctx) in Alloc. rewrite Ctx in Alloc. injection Alloc as <-.

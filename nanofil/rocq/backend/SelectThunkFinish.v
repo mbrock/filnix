@@ -91,7 +91,7 @@ Theorem finish_thunk K ro arrays resume v x cap lw :
   SelectMapLocal.return_map w K prior outer s u -> SelectRuntime.lock_state w (bytes u) (tls outer) = SelectRuntime.released ->
   chain md outer ((lf,pd)::cs) s u links -> callers_linked w outer s u -> SelectRuntime.word_at u (tls s) = limit s ->
   stack outer + 8 <= tls s \/ tls s + 24 <= stack s -> limit outer - stack_slack <= stack s + 8 ->
-  local_objects (lf_fn lf) = [] -> saved_continuation md os a entry outgoing lf cs m fuel rc (SelectImportLane.General d) resume ->
+  saved_locals md c lf cs -> saved_continuation md os a entry outgoing lf cs m fuel rc (SelectImportLane.General d) resume ->
   thunk_link md outer cs parent before ls rc entry mid s outgoing alloc drop ->
   rc_framed rc = true -> frame_link rc parent <> 0 -> backed c before -> frame_ready (mkLConfig lf cs m fuel) ->
   active_frame w md os a c parent (mkLConfig lf cs m fuel) before -> fn_ret f = SelectResult.result_type rc d ->
@@ -150,14 +150,16 @@ Proof.
   assert (Cut : cuts os md resume = true).
   { destruct Suffix as (y & Y & InR & _). apply existsb_exists. exists y. split; [exact Y|].
     apply existsb_exists. exists resume. split; [now right|apply Nat.eqb_refl]. }
-  rewrite Cut. apply as_tree, SelectRun.leaf. split; [exact Site|]. constructor; try assumption.
-  - destruct Reach as (n & init & first & Neg & Start & Path). exists n,init,first. split; [exact Neg|].
-    split; [exact Start|eapply append_core; [exact Path|now apply rt_step]].
-  - exact (replay_pop _ _ _ _ _ _ _ _ Program Ready Replay Step Pop Gone).
-  - unfold backed. now rewrite Same.
-  - refine (proj1 (return_roots w md ge c s parent u v rc pl pd (pending_names d) lf cs m fuel out fr K ro arrays links
-      Valid Plain Reads Env Ready Reach Step Chain Older Held _ Free (conj Done (fun H => False_rect _ (H Objects))) Plan Ctx Framed _ Point _ Parent Apart Same Private Stack
-      (ex_intro _ t (conj (body_frame _ _ _ _ _ Fresh) (conj (released_bytes _ _ _) (released_reg _ _ _ S64 RBP ltac:(discriminate))))) _)).
+  rewrite Cut. apply as_tree, SelectRun.leaf. split; [exact Site|].
+  enough (Both : SelectRetained.resident_with (pending_names d) w md c next v /\ SelectLocalState.live w md c next v).
+  { destruct Both. constructor; try assumption.
+    - destruct Reach as (n & init & first & Neg & Start & Path). exists n,init,first. split; [exact Neg|].
+      split; [exact Start|eapply append_core; [exact Path|now apply rt_step]].
+    - exact (replay_pop _ _ _ _ _ _ _ _ Program Ready Replay Step Pop Gone).
+    - unfold backed. now rewrite Same. }
+  refine (return_roots w md ge c s parent u v rc pl pd (pending_names d) lf cs m fuel out fr K ro arrays links
+      Valid Plain Reads Env Ready Reach Step Chain Older Held _ Free Objects Plan Ctx Framed _ Point _ Parent Apart Same Private Stack
+      (ex_intro _ t (conj (body_frame _ _ _ _ _ Fresh) (conj (released_bytes _ _ _) (released_reg _ _ _ S64 RBP ltac:(discriminate))))) _).
     + intros New Meta. apply Grow. split; [unfold SelectMap.outer_mapped; now rewrite Same|]. rewrite New. split.
       2: { eapply SelectMapLocal.private_aux with (base:=outer) (low:=stack s+8); [|rewrite <- Thread; exact (proj1 Slots)|exact Arrays|exact Meta|exact Same|].
            - pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)). unfold outer in *. lia.
@@ -171,7 +173,6 @@ Proof.
       * apply SelectRetained.at_cut; [exact Empty|]. apply (in_body w md c next v K ro (fun n => Point n None)). exact Active.
       * split; [exact Active|]. eexists. split; [exact Read|]. rewrite (Shadow n eq_refl).
         eapply SelectRetained.home_change; [exact (SelectReleaseLocals.home Gone _ _ _ _ _ Root)|reflexivity|auto|auto|exact Meta].
-  - intro Has. exact (False_rect _ (Has Objects)).
 Qed.
 End Finish.
 End CallerMode.

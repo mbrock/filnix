@@ -15,11 +15,11 @@ Local Open Scope Z_scope.
 Section CallerMode.
 Context {allow_locals : bool}.
 
-Lemma enter w md os {rt} (a : addresses rt (output_lines os)) ge c f st label rest j cs m fuel pt parent
+Lemma enter w md os {rt} (a : addresses rt (output_lines os)) ge c f st locals label rest j cs m fuel pt parent
     rc pd ls generic g first bs ys mem y body addr im x :
   let s := call_machine c in let lo := layout_of md in let pc := start os x in
-  let lf := mkLFrame f st [] None (Exec label rest j) in
-  let l := mkLConfig (mkLFrame f st [] None pt) cs m fuel in
+  let lf := mkLFrame f st locals None (Exec label rest j) in
+  let l := mkLConfig (mkLFrame f st locals None pt) cs m fuel in
   let callers := (lf,pd)::cs in
   let inner := child generic g ys mem y body addr in let t := call_machine inner in
   let fn' := private_body g in let bindings' := bindings fn' ys in
