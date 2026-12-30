@@ -3,12 +3,12 @@
     registered call through the local thunk can use a library grant. *)
 From Stdlib Require Import List String Bool ZArith.
 From Stdlib Require Fin.
-From Nanofil Require Import Term Syntax Semantics ExternalMachine.
+From Nanofil Require Import Term Syntax Memory Semantics ExternalMachine.
 From Backend Require Import SelectTerms SelectCrossEdge FunctionImage ImageRedirect Amd64Compiled
   Amd64ProcedureLoop Amd64File Gimso SelectRep SelectDriver SelectInvoke SelectFamilies.
 From Backend Require ImageViews SelectRuntime SelectScope ImagePolicy LinkedRows PacketRoot
   DirectFrame DirectMachine DirectSelect DirectManifest ImageLocalBindings Regs.
-From Backend Require LibraryMixed LibraryOffer LibrarySegment DirectCheck.
+From Backend Require LibraryMixed LibraryOffer LibrarySegment LibraryFree DirectCheck.
 Import ListNotations.
 Local Open Scope Z_scope.
 Section Image.
@@ -40,8 +40,14 @@ Definition grant x := forall n sig d args, request x = Some (n,sig,d,args) ->
   DirectManifest.owner providers n = None ->
   LibraryMixed.runtime raw V providers locate relocate library i n sig d args = true ->
   LibraryOffer.contract w (addr A) ge (named n) md c.
+(** Free has its own runtime contract. We ask for it only when a
+    selected function uses the registered implementation. *)
+Definition enabled := match library i free_name, DirectManifest.owner providers free_name with
+  | Some r,None => LibraryFree.check files locate relocate i (ImageViews.shared_world V) r
+  | _,_ => false end.
 Definition grants (s : func -> bool) := forall x, In x (items md) -> s (fn x) = true ->
-  fam_outside md x = true -> grant x.
+  (fam_outside md x = true -> grant x) /\
+  (enabled = true -> fam_free md x = true -> SelectFree.free_links w (addr A) md ge).
 
 (** A compiled provider takes precedence even if the runtime also
     lists the name. We ask for the helper's contract only when the
@@ -72,22 +78,22 @@ Let provide := DirectGetter.library files V i.
 Definition checks s os :=
   let t := fun f => s f && no_local_objects f in
   ((DirectFrame.flat md s && SelectScope.all_on (family_with true false) md s &&
-    SelectScope.all_on (DirectSelect.selected provide os) md s) ||
+    SelectScope.all_on (DirectSelect.selected_by enabled provide os) md s) ||
    (forallb (SelectScope.includes (fun f => negb (s f) || no_local_objects f)) md &&
     SelectScope.closed_calls md t && ImageLocalBindings.checked md (code A) t &&
-    SelectScope.all_on (family_with true false) md t && SelectScope.all_on (DirectSelect.mixed provide os) md t)) &&
+    SelectScope.all_on (family_with true false) md t && SelectScope.all_on (DirectSelect.mixed_by enabled provide os) md t)) &&
   SelectScope.all_on (fun prog x => negb (fam_outside prog x) || check x) md s.
 Theorem start s os p : (forall j, built (files j)) -> image_linked files locate units relocate ->
-  DirectManifest.providers_ok raw units V providers = true -> PacketRoot.stack_space w c -> PacketRoot.overflow_backed w c -> grants s ->
+  DirectManifest.providers_ok raw units V providers = true -> ge_free ge = free_res -> PacketRoot.stack_space w c -> PacketRoot.overflow_backed w c -> grants s ->
   services_at files locate V i -> LinkedRows.environments L ->
   force_pieces (Regs.module_code_allocated md) = Some os -> checks s os = true -> s (call_function c) = true ->
   SelectRuntime.honest w (rt A) -> returns_outside (addr A) c -> ImagePolicy.selected_sites files locate relocate w i c ->
   SelectRuntime.ready w md c -> label_pc (code A) (call_label c) = Some p ->
   DirectMachine.cursor files locate units relocate V L i D c p (call_machine c).
 Proof.
-  intros All Linker Ok Space Overflow Grants Services Envs Built Checks Admit Honest Outside Sites Ready At.
+  intros All Linker Ok Free Space Overflow Grants Services Envs Built Checks Admit Honest Outside Sites Ready At.
   unfold checks in Checks. apply andb_true_iff in Checks as [Cases Resolve].
-  assert (Scope : exists sc, (SelectScope.all_on (family_with true false) md sc = true /\ DirectSelect.cases files V i sc os) /\ sc (call_function c) = true /\
+  assert (Scope : exists sc, (SelectScope.all_on (family_with true false) md sc = true /\ DirectSelect.cases_by files V i enabled sc os) /\ sc (call_function c) = true /\
     (forall f, sc f = true -> s f = true)).
   { apply orb_true_iff in Cases as [Flat|Nested].
     - rewrite !andb_true_iff in Flat. destruct Flat as [[F Fam] Sel].
@@ -101,12 +107,16 @@ Proof.
         change (negb (s (call_function c)) || no_local_objects (call_function c) = true) in N.
         now rewrite Admit in N |- *. }
   destruct Scope as (sc & [Family Good] & Entry & Sub).
-  refine (DirectSelect.start_by files locate units relocate V L i D c sc os p All Linker Space Overflow
+  refine (DirectSelect.start_by files locate units relocate V L i D c enabled sc os p All Linker Space Overflow
     (DirectManifest.owned_route raw units V providers locate relocate Linker Ok i D c)
-    Services Envs Built Family Good _ Entry Honest Outside Sites Ready At).
+    Services Envs Built Family Good _ _ Entry Honest Outside Sites Ready At).
+  { intros x X Here On Call. split; [|exact (conj Free (proj2 (Grants x X (Sub _ Here)) On Call))].
+    unfold enabled in On. destruct (library i free_name) as [r|]; [|discriminate].
+    destruct (DirectManifest.owner providers free_name); [discriminate|].
+    exact (LibraryFree.routing files locate relocate i w units r On). }
   intros x X Here Call.
   apply Sub in Here. pose proof (SelectScope.checked_on _ _ _ _ Resolve X Here) as Route.
   cbn beta in Route. change (fam_outside md x = true) in Call. rewrite Call in Route.
-  exact (choose x Ok Route (Grants x X Here Call)).
+  exact (choose x Ok Route (proj1 (Grants x X Here) Call)).
 Qed.
 End Image.

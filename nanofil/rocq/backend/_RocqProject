@@ -1940,6 +1940,7 @@ LibraryOffer.v
 LibraryReceipt.v
 LibraryRegistered.v
 LibraryCut.v
+LibraryFree.v
 LibrarySegment.v
 LibraryTransmit.v
 DirectGetter.v

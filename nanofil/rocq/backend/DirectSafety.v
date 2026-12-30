@@ -45,7 +45,8 @@ Qed.
 Lemma empty_grants sites : LibrarySafety.grants raw units V providers locate relocate start first sites
   LibraryEmpty.empty (fun _ _ => true).
 Proof.
-  intros i D c _ _ _. split; [reflexivity|]. intros x _ _ _ n sig d args _ _ Test. discriminate.
+  intros i D c _ _ _. split; [reflexivity|]. intros x _ _. split; [|discriminate].
+  intros _ n sig d args _ _ Test. discriminate.
 Qed.
 
 Theorem safe (sites : world -> id -> function_call -> Prop) :

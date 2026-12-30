@@ -33,7 +33,8 @@ Proof. exact OverrideExample.linked_pair. Qed.
 Example no_library_grant D c : LibraryChoice.grants pair OverrideExample.locate OverrideExample.relocate
   two providers (fun _ => manifest 8193) source_id D c everything.
 Proof.
-  intros x X Scope Outside n sig d args Req Miss Test. unfold LibraryMixed.runtime,manifest in Test.
+  intros x X Scope. split; [|discriminate].
+  intros Outside n sig d args Req Miss Test. unfold LibraryMixed.runtime,manifest in Test.
   destruct (term_eqb n inner) eqn:Eq; [|discriminate]. apply term_eqb_eq in Eq. subst n. discriminate.
 Qed.
 

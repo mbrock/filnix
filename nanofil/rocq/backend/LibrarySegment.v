@@ -16,7 +16,7 @@ From Backend Require SelectRuntime SelectSuspended SelectStubRun SelectThunkExit
   SelectCrossCaller SelectCrossMap SelectImportEntry SelectMapOrigin SelectMap.
 From Backend Require Import SelectImportRun SelectTrack SelectTerms.
 From Backend Require ReturnCut Lift ExitHistory FunctionImage ImageViews DirectManifest.
-From Backend Require LibraryOffer LibraryReceipt LibraryRegistered LibraryCut LibraryMixed.
+From Backend Require LibraryOffer LibraryReceipt LibraryRegistered LibraryCut LibraryMixed LibraryFree.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -54,14 +54,20 @@ Let cut := cuts os md.
 Let routed mode := rep os md (tracking OutsideStep md ge (fun _ => True) (Lift.recorded w L (inv_by w md os a ge true mode))).
 Let via mode := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut (routed mode) c.
 
+Definition route l call sig addr dest :=
+  (SelectRuntime.outside_name md (site_name call) /\ row w a ge table call sig addr /\
+    LibraryOffer.contract w a ge table md c /\ L ge (site_name call) = None) \/
+  (site_name call = free_name /\ dest = General (SelectResult.Plain None) /\ (exists src, site_args call = [Arg P src]) /\
+    local_objects (lf_fn (lc_frame l)) = [] /\ ge_free ge = free_res /\ SelectFree.free_library w a ge).
+
 Lemma thunk_segment_by mode l call sig addr start exit resume pl rc dest parent before ls entry xs zs K ro arrays initial pc :
   let n := site_name call in let args := site_args call in let f := lf_fn (lc_frame l) in
   let pop := import_pop args in let lines := setup n sig args in let fast := (start + List.length lines)%nat in
   let moves := (release pop ++ rfast_result rc Registers (channels_of dest))%list in let last := (resume + List.length moves)%nat in
   let links := frame_link rc parent :: ls in
   SelectRuntime.honest w rt ->
-  SelectRuntime.outside_name md n -> row w a ge table call sig addr ->
-  LibraryOffer.contract w a ge table md c -> L ge n = None -> ExitHistory.trace w L (call_memory c) (lc_mem l) ->
+  SelectRuntime.fast_object w n = Some (sig,addr) -> route l call sig addr dest ->
+  ExitHistory.trace w L (call_memory c) (lc_mem l) ->
   open_reached OutsideStep md ge c l ->
   stays_on mode lines -> (forall u, SelectRuntime.word_at u (get_reg S64 RSI u) = addr -> stays mode fast_line u) ->
   inv_by w md os a ge allow_locals mode c initial pc before -> balance w allow_locals c (lc_frame l) (lc_callers l) (lc_mem l) ->
@@ -89,16 +95,14 @@ Lemma thunk_segment_by mode l call sig addr start exit resume pl rc dest parent 
   Forall2 (SelectSuspended.caller md rt entry) (waiting_calls l call) links -> callers_linked w base entry entry ->
   SelectLibraryLocals.prior_frames w md c l parent before ls K ro -> Forall2 (waiting w md K (lc_mem l) ro entry) (waiting_calls l call) links -> via mode (cut start) l start entry.
 Proof.
-  intros n args f pop lines fast moves last links Honest OutsideName (r & Row & Tag & Target & Classes & Return & Find & Global & Free & Object & Get & Key & EntryFor) Imports Miss Paid Actual LocalSetup LocalFast Inv Reserve Reach Replay Control LocalState Homes Effects At Sig
+  intros n args f pop lines fast moves last links Honest Object Route Paid Actual LocalSetup LocalFast Inv Reserve Reach Replay Control LocalState Homes Effects At Sig
     Getter [Setup Clear] Pair Label End Tail Cut Next Addr Plan Ctx Framed NZ Home Res State Suspended SP Floor Align Room Map
     Given Initial Demands Pack Input Old Heap Slots Lock Chain Saved Linked Frames All.
   pose proof Inv as [Ready _ _ _ _ Back _ _ Program]. pose proof Program as (V & Plain & Reads & Env).
   assert (Outside : SelectRuntime.imported w n = true /\ exists b, SelectRuntime.function_lower w n = Some b).
-  { exact (SelectRuntime.initial_import _ _ _ Ready n OutsideName). }
-  set (b := Binding (LibraryMixed.key n r) (mkFunc n n (Abi.result_ret (site_result call))
-    (map (fun k => (k,n)) (map arg_class args)) []) ge).
-  assert (Params : map fst (fn_params (callee b)) = map arg_class args).
-  { unfold b. cbn [callee fn_params]. rewrite map_map. apply map_id. }
+  { destruct Route as [[OutsideName _]|(Name & _ & _ & _ & _ & _ & _ & _ & Imported & Lower & _)].
+    - exact (SelectRuntime.initial_import _ _ _ Ready n OutsideName).
+    - unfold n. now rewrite Name. }
   destruct (chain_bounds _ _ _ _ _ _ Chain) as (High & Limit & Thread).
   pose proof (limit_apart _ _ _ _ _ _ _ Ready (chain_nil md base base)) as Apart.
   assert (Low : 0 <= limit base - stack_slack).
@@ -117,6 +121,55 @@ Proof.
     specialize (LocalFast u Word).
     set (k := address_of a (S fast)). set (child := push_address u k).
     destruct (Packet k) as (Saves & Size & Al & Map' & Same & TLS & Lim & Passed). fold child in Saves,Size,Al,Map',Same,TLS,Lim,Passed.
+    unfold route in Route. fold n args f in Route.
+    destruct Route as [(_ & (r & Row & Tag & Target & Classes & Return & Find & Global & Free & _ & Get & Key & EntryFor) & Imports & Miss)|
+      (Name & -> & [src Args] & Objects & FreeOp & Find & Global & Free & _ & _ & (target' & Obj & Local & External) & Lib)].
+    2: {
+      rewrite Name,Obj in Object. injection Object as _ <-.
+      rewrite Name in Lower. change (site_result call = CVoid) in Res.
+      assert (Pop : pop = 0) by (unfold pop; rewrite Args; reflexivity).
+      rewrite Pop in SP,Floor. rewrite Args in Size. change (stack child + 8 + 0 + 32 + 24 = stack entry) in Size.
+      assert (SPU : stack child = stack u - 8) by now apply pushed_stack.
+      pose proof (before_push entry u k Space ltac:(lia) Saves) as SavedU.
+      assert (Range : limit base - stack_slack + 8 <= stack u <= stack entry) by (unfold stack_slack; lia).
+      assert (ThreadU : tls u = tls base) by exact TLS.
+      destruct (thunk_roots w md rt c l entry u _ _ K ro arrays V Plain Reads Ready Honest Chain Saved Linked Map Heap Slots Lock All
+        Range ThreadU MapU SameU) as (ChainU & Top & Links & BackU & HeapU & FreeU & AllU & _ & ScanU).
+      assert (Meta : SelectRuntime.metadata_kept w before u).
+      { intros x X. destruct (metadata_at _ _ _ _ _ _ _ _ HeapU x X) as [A B], (metadata_at _ _ _ _ _ _ _ _ Old x X) as [C D].
+        now rewrite A,B,C,D. }
+      rewrite Args in Given,Passed.
+      assert (Packed : mixed rc parent before (view (lo_place lo f) (lf_store (lc_frame l)))
+        (SelectRuntime.home_lower w K (lc_mem l) ro u) [Arg P src] xs zs).
+      { eapply transfer_mixed; [exact Given|]. intros lw cap Root.
+        eapply home_change; [eassumption|reflexivity|auto|auto|exact Meta]. }
+      destruct (free_packet _ _ _ _ _ _ _ _ _ _ _ _ ge k Packed Passed) as (p & Values & Data & Cap).
+      assert (Site : SelectFreeStep.invocation md ge l call src p).
+      { split; [exact (proj1 Control)|]. split; [unfold call_at in At; fold n args in At; now rewrite Name,Args,Res in At|]. auto 6. }
+      assert (Offer : SelectFree.offered w c K (lc_mem l) ro arrays u p).
+      { split; [fold base; lia|]. split; [replace (stack u) with (stack entry - 56) by lia; rewrite Zminus_mod,Align; reflexivity|].
+        split; [exact ThreadU|]. split.
+        - transitivity (limit entry); [|exact Limit]. unfold limit. rewrite ThreadU,Thread. apply read_at_agree.
+          intros i I. change (0 <= i < 8) in I. apply SameU. fold base in Apart |- *. lia.
+        - split; [unfold SelectRuntime.reg64_at; rewrite (proj1 (proj1 SavedU)); fold base; lia|].
+          split; [exact Lower|]. split; [exact Data|]. split; [exact Cap|]. split; [exact Hist|].
+          split; [apply (objects_at _ _ _ _ _ _ _ _ HeapU u eq_refl); intros; now split|].
+          split; [exact (protected_at _ _ _ _ _ _ _ _ HeapU)|]. split.
+          + exact (space_held _ _ _ _ _ _ _ _ (outside_at _ _ _ _ _ _ _ _ HeapU)).
+          + destruct (registered_entry _ _ _ Ready) as (_ & _ & Away & _). intros x X. exact (proj1 (Away x X)). }
+      assert (Classified : SelectMap.mapped_slots w base K (lc_mem l) u).
+      { split; [unfold SelectMap.outer_mapped; rewrite MapU; exact (proj1 Slots)|exact (proj2 ScanU)]. }
+      pose proof (free_call_run (OutsideStep:=OutsideStep) (allow_locals:=allow_locals) (result:=result) w md os a ge c l call src p fast u entry parent before pl rc ls K ro arrays (out n sig) exit resume target'
+        Program Ready Reach Replay Control Objects At Res Site Honest Access Word Local External Label Addr Plan Ctx Framed NZ State Back
+        Suspended ltac:(lia) SavedU ThreadU Top ChainU Links BackU Frames AllU HeapU Classified FreeU Offer (Lib _ _ _ _ _ _ _ Offer)) as Transfer.
+      unfold last,moves in Cut,Next. unfold moves in Tail. rewrite Pop in Tail,Cut,Next.
+      pose proof (LibraryFree.receipt L w md os a ge c parent rc resume l call _ exit fast u src result
+        FreeOp Find Global (proj1 Control) (proj1 (proj2 Site)) Paid Transfer) as Returned.
+      exact (LibraryCut.import_return_by L w md os a ge c mode parent rc (General (SelectResult.Plain None)) 0 resume l call _ exit fast u initial pc before LocalFast Inv Reserve Tail Cut Next End Label Pair Returned Actual). }
+    set (b := Binding (LibraryMixed.key n r) (mkFunc n n (Abi.result_ret (site_result call))
+      (map (fun k => (k,n)) (map arg_class args)) []) ge).
+    assert (Params : map fst (fn_params (callee b)) = map arg_class args).
+    { unfold b. cbn [callee fn_params]. rewrite map_map. apply map_id. }
     assert (Site : external_site ge (config_of lo l) call).
     { split; [exact (proj1 Control)|]. split; [exact At|]. split; [exact Find|now split]. }
     assert (Link : LibraryOffer.identified w a ge table call b u).

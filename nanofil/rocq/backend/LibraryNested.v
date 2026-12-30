@@ -2,11 +2,12 @@
     to return. We check that the linker can send that call through a
     library [[thunk]] or directly to a function in another file. *)
 From Stdlib Require Import List String ZArith.
-From Nanofil Require Import Term.
+From Nanofil Require Import Term Syntax Semantics.
 From Backend Require Import Asm DirectControl Layout SelectCrossPair OverrideExample.
 From Backend Require Ownership Resolution ResolutionControl ImageBuild ImageEnvironment
   DirectFrame SelectStubExample Placement SelectDriverExample Amd64AuditCompiler SelectRuntime.
 From Backend Require LibrarySafety LibraryPolarity DirectManifest ImageLines.
+From Backend Require SelectFree SelectFreeExample LibraryMixed ImageViews.
 Import ListNotations.
 Local Open Scope Z_scope.
 
@@ -55,4 +56,27 @@ Definition linked H lib := LibrarySafety.checked (reader H) (fun _ => O) Library
 Example library H : DirectManifest.providers_ok (reader H) (fun _ => O) LibraryPolarity.one [] = true /\
   linked H (LibraryPolarity.manifest 8193) = true /\ linked H (fun _ => None) = false /\
   linked H (LibraryPolarity.manifest 8194) = false.
+Proof. vm_compute. repeat split. Qed.
+
+(** The first file calls free directly. In the second file a local
+    function calls the same code. Both need the library registration,
+    and each must reach its own [[thunk]]. *)
+Definition free_body i := if Nat.eqb i 0 then SelectFreeExample.md else IFunc root :: SelectFreeExample.md.
+Definition free_text i := Amd64AuditCompiler.output_lines (SelectDriverExample.build (free_body i)).
+Definition free_points := ResolutionControl.points free_text.
+Definition free_table := ImageEnvironment.Table (fun i => (getter_symbol "free",8194) :: (SelectFree.implementation,8193) ::
+  ResolutionControl.names free_text i) [] (fun _ _ n => n) (fun _ => None) (fun _ => false) (fun _ => []) 16.
+Lemma free_built : ImageBuild.check free_table 0 free_body free_text free_points 2 = true.
+Proof. vm_compute. reflexivity. Qed.
+Definition free_files := ImageBuild.files free_table 0 free_body free_text free_points 2 free_built
+  (fun _ x => if Z.eqb x 8193 then Some SelectFree.implementation else None) ImageBuild.inert (fun _ _ => None).
+Definition free_check owners entry rel := LibrarySafety.checked free_files (Ownership.number 2)
+  (ImageViews.constant SelectFreeExample.model) owners (Ownership.locate 2 free_points 0)
+  (fun i => rel (Ownership.number 2 i)) (fun _ n => if term_eqb n free_name then entry else None) (fun _ _ => true).
+Definition free_spec dst := Some (LibraryMixed.Spec 1065 8194 dst RVoid [P]).
+Example registered : let rel := ImageEnvironment.symbol free_table in
+  DirectFrame.flat (free_body 0%nat) (fun _ => true) = true /\ DirectFrame.flat (free_body 1%nat) (fun _ => true) = false /\
+  free_check [] (free_spec 8193) rel = true /\ free_check [] None rel = false /\
+  free_check [(free_name,source_id)] (free_spec 8193) rel = false /\
+  free_check [] (free_spec 8194) rel = false /\ free_check [] (free_spec 8193) (fun _ _ => Some 8193) = false.
 Proof. vm_compute. repeat split. Qed.

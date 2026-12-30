@@ -2,9 +2,9 @@
     found space. At each cut we retain the helper call that supplied
     the address, or the frame bounds that justified a local allocation. *)
 From Stdlib Require Import ZArith.
-From Nanofil Require Import Memory Semantics.
+From Nanofil Require Import Values Memory Semantics Runtime Identity.
 From Backend Require Import Amd64Word Amd64Machine Amd64Flow SelectRuntime SelectLocalSpace LinkedIR.
-From Backend Require SelectAllocate History Ledger.
+From Backend Require SelectAllocate SelectBank History Ledger.
 Local Open Scope Z_scope.
 
 Section Exits.
@@ -23,6 +23,7 @@ Inductive trace (m : Memory.mem) : Memory.mem -> Prop :=
     trace m u -> honest w rt -> represents_memory w v u -> valid_call w helper v ->
     call_helper rt helper v = Some t ->
     trace m (allocated u (heap_req al (reg64_at v RSI)) (reg64_at t RAX+16))
+| freed u x t : trace m u -> free_res x u = Some (ok,t) -> trace m t
 | returned u ge site xs o t : trace m u -> accepted (E_link L) ge site xs u o t ->
     History.paid w u t -> trace m t.
 
@@ -33,6 +34,10 @@ Proof.
   - eapply Ledger.advance; [exact IHtrace|now apply History.same].
   - now apply Ledger.local.
   - eapply Ledger.advance; [exact IHtrace|]. exact (History.grant w rt v t u aligned H0 H1 H2 H3).
+  - eapply Ledger.advance; [exact IHtrace|]. pose proof (free_res_lifetime _ _ _ _ H0) as Life.
+    split; [apply lifetime_ids_persists; [exact Life|]|intros c ls _ Bank; exact (SelectBank.free_spare _ _ _ _ _ Bank Life)].
+    intros b r At. pose proof (free_res_keeps_ids _ _ _ _ H0 b ltac:(congruence)).
+    destruct (object_region b (m_regions t)); [eauto|contradiction].
   - eapply Ledger.advance; eassumption.
 Qed.
 End Exits.

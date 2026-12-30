@@ -89,7 +89,7 @@ Proof.
   pose proof (proj1 (forallb_forall _ _) Check i (Ownership.full _ i)) as Test. unfold accepts in Test.
   destruct (force_pieces _) as [os|] eqn:Build; [|discriminate].
   exact (LibraryChoice.start raw locate units relocate V providers library i D c (scope i) os p Good Linked
-    Ok Stack Overflow Grant (Services i) Envs Build Test Selected
+    Ok (Free i) Stack Overflow Grant (Services i) Envs Build Test Selected
     (proj1 Here) (proj1 (proj2 (proj2 Here))) (Use _ _ _ (proj2 (proj2 (proj2 Here)))) Ready Label).
 Qed.
 End Direct.
