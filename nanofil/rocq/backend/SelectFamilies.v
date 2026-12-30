@@ -1450,16 +1450,16 @@ Proof.
     specialize (Root Exact off Low). rewrite (proj1 (body_frame _ _ _ _ _ Body)) in Root. exact Root.
 Qed.
 
-Lemma stop_segment_by (route : routing a) c l u x : stays_on route (emitted x) -> In x (items md) -> resumes os md x = [] -> emitted x <> [] ->
+Lemma stop_segment_by {result : FileCall.exit_contract} (route : routing a) c l u x : stays_on route (emitted x) -> In x (items md) -> resumes os md x = [] -> emitted x <> [] ->
   placed_at (output_lines os) (start os x) (emitted x) -> backed c u -> represents md (call_machine c) l u ->
-  implements (SelectFileExit.file_result OutsideStep w ge) md c a ge lo (emitted x) l u (fun _ _ => False) ->
-  run_by route (OutsideStep:=OutsideStep) FileCall.owned (SelectFileExit.file_result OutsideStep w ge) ge lo (cuts os md)
+  implements result md c a ge lo (emitted x) l u (fun _ _ => False) ->
+  run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
     (rep os md (inv_by w md os a ge borrowed route)) c false l (start os x) u.
 Proof.
   intros Stay X NoCall Nonempty Here Map State Impl. specialize (Impl Map State).
   pose proof (straight _ _ X eq_refl NoCall) as Interior.
   destruct (emitted x) as [|line lines]; [contradiction|].
-  refine (segment_local (OutsideStep:=OutsideStep) (result:=SelectFileExit.file_result OutsideStep w ge) route c ge lo (cuts os md) (rep os md (inv_by w md os a ge borrowed route))
+  refine (segment_local (OutsideStep:=OutsideStep) (result:=result) route c ge lo (cuts os md) (rep os md (inv_by w md os a ge borrowed route))
     (fun _ last v => False /\ represents md (call_machine c) last v)
     (start os x + List.length (line :: lines))%nat l _ (line :: lines) (start os x) l u Stay (rt_refl _ _ _) Here eq_refl
     Interior (Impl _ Here)). intros dst last v j Reach [Bad _]. contradiction.
@@ -1468,7 +1468,7 @@ Qed.
 Lemma stop_segment c l u x : In x (items md) -> resumes os md x = [] -> emitted x <> [] ->
   placed_at (output_lines os) (start os x) (emitted x) -> backed c u -> represents md (call_machine c) l u ->
   implements (SelectFileExit.file_result OutsideStep w ge) md c a ge lo (emitted x) l u (fun _ _ => False) -> run c false l (start os x) u.
-Proof. exact (stop_segment_by (FileRun a hs) c l u x (file_stays a hs _)). Qed.
+Proof. exact (stop_segment_by (result:=SelectFileExit.file_result OutsideStep w ge) (FileRun a hs) c l u x (file_stays a hs _)). Qed.
 
 (** Restoring registers adds instructions to the epilogue. None of
     them calls a function, so none creates a return address. *)
@@ -1531,17 +1531,18 @@ Qed.
     them before it returns. If a caller is waiting on the stack, its
     saved return address identifies the next instructions in this file.
     The caller may still have to copy the result to its destination. *)
-Theorem return_run_by (route : routing a) (Origins : SelectRuntime.origin_links w rt) (V : validated md) (Plain : plain_module md) (Keep : no_dropped_reads md)
+Theorem return_run_for (route : routing a) (Origins : SelectRuntime.origin_links w rt) (V : validated md) (Plain : plain_module md) (Keep : no_dropped_reads md)
     (Env : program_environment md ge) : forall x c l pc u, fam_return x = true -> site os md x l pc ->
   cuts os md pc = true -> reaches route c pc u -> (inv_by w md os a ge borrowed route) c l pc u ->
   OpenLocated.open_reached OutsideStep md ge c l ->
-  stays_on route (emitted x) ->
-  run_by route (OutsideStep:=OutsideStep) FileCall.owned (SelectFileExit.file_result OutsideStep w ge) ge lo (cuts os md)
+  stays_on route (emitted x) -> forall result : FileCall.exit_contract, SelectCall.local_exit result ->
+  (forall why v o m, SelectFileExit.cleanup_result OutsideStep w ge (lf_locals (lc_frame l)) c why v o m -> result c why v o m) ->
+  run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
     (rep os md (inv_by w md os a ge borrowed route)) c false l pc u \/
-  exists d, run_by route (OutsideStep:=OutsideStep) FileCall.owned (SelectFileExit.file_result OutsideStep w ge) ge lo (cuts os md)
+  exists d, run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
     (rep os md (inv_at_by w md os a ge borrowed route [d])) c false l pc u.
 Proof.
-  intros x c l pc u Ok (X & Fn & List & Match) Cut _ [Ready Outside [entry At] Path Replay Map Phase Roots Program LiveState Bank] Actual Stay.
+  intros x c l pc u Ok (X & Fn & List & Match) Cut _ [Ready Outside [entry At] Path Replay Map Phase Roots Program LiveState Bank] Actual Stay result LocalExit Project.
   destruct (exit_spec x Ok) as (n & eb & q & Act & Jump & Form).
   unfold matches in Match. rewrite Act in Match.
   destruct Phase as [inner fr st cs fuel pc u Fr _ _ _ _|l pc u Control State _|l pc u r d Resume _ _|].
@@ -1664,7 +1665,7 @@ Proof.
               destruct (end_locals w md ge c (fn x) st locals ((lf,pd)::cs) (b_label b) xs (b_jump b) m fuel u _ _ K
                 Program Ready Path P R Locals LiveState Out) as [[_ HiddenRows] Release].
               destruct (Release u (SelectRetained.history_at _ _ _ _ _ _ _ _ Kept)) as (after & Pop & History & Gone).
-              refine (SelectAdapterReturn.nested_adapter_by w md os a ge route (SelectFileExit.local_result OutsideStep w ge) c base _ u (fn x) st locals after (b_label b) (b_jump b) xs lf pd cs m fuel
+              refine (SelectAdapterReturn.nested_adapter_by w md os a ge route LocalExit c base _ u (fn x) st locals after (b_label b) (b_jump b) xs lf pd cs m fuel
                 (context x) ls q K ro arrays Stay Unique (conj V (conj Plain (conj Keep Env))) ReturnPath Pop Gone (HiddenRows after Pop) History (Refund after Pop) Ready Outside (ex_intro _ entry At)
                 Path Replay Map Kept Waiting Origins SavedMap Released Chain Links Limit Negative (body_frame _ _ _ _ _ Body0) Area _ _ (proj2 Lines) Here Interior).
               { destruct Adapter as [[_ Adapter]|Other]; [now left|now right]. }
@@ -1714,7 +1715,7 @@ Proof.
                 eq_refl X A (fun n off _ => Slot n L off) ltac:(intros nm ->; now left) State Reads) as [y Left].
               destruct (scalar_at x (call_machine inner) st [] _ (b_label b) [] (JRets [v;z]) m fuel u false L z
                 eq_refl X B0 (fun n off _ => Slot n L off) ltac:(intros nm ->; destruct v; cbn; auto) State Reads) as [y' Right].
-              refine (SelectLongReturn.nested_longs_by w md os a ge route (SelectFileExit.local_result OutsideStep w ge) c inner _ u resume (fn x) st (b_label b) v z xs lf cs m fuel caller d e
+              refine (SelectLongReturn.nested_longs_by w md os a ge route LocalExit c inner _ u resume (fn x) st (b_label b) v z xs lf cs m fuel caller d e
                 (context x) ls K ro arrays y y' Stay (conj V (conj Plain (conj Keep Env))) ReturnPath ReturnedSpace EmptyLocals Ready Outside (ex_intro _ entry At)
                 Path Replay Map Kept Waiting Origins SavedMap Released (Saved m fuel) _ _ Links Limit Chain Borrow
                 (body_frame _ _ _ _ _ Body0) Area Apart Return Left Right (proj2 Lines) Here Interior).
@@ -1740,7 +1741,7 @@ Proof.
                 (Typed _ _ Ready (ex_intro _ t (ex_intro _ init (ex_intro _ first
                   (conj Neg (conj Start (append_core _ _ _ _ _ Reach Skip)))))))) as [y Value].
               replace (if SelectLanes.short p then Single else Double) with (lane_class p) in Here,Interior,Lines,Stay by (destruct p; reflexivity).
-              refine (SelectLaneReturn.nested_lane_by w md os a ge route (SelectFileExit.local_result OutsideStep w ge) c inner _ u resume (fn x) st (b_label b) src xs lf cs m fuel caller p d
+              refine (SelectLaneReturn.nested_lane_by w md os a ge route LocalExit c inner _ u resume (fn x) st (b_label b) src xs lf cs m fuel caller p d
                 (context x) ls K ro arrays y Stay (conj V (conj Plain (conj Keep Env))) ReturnPath ReturnedSpace EmptyLocals Ready Outside (ex_intro _ entry At)
                 Path Replay Map Kept Waiting Origins SavedMap Released (Saved m fuel) _ _ Links Limit Chain Borrow
                 (body_frame _ _ _ _ _ Body0) Area Apart Return Value (proj2 Lines) Here Interior).
@@ -1763,7 +1764,7 @@ Proof.
                   as (_ & Live & Current).
                 destruct (pair_at x (call_machine inner) st [] _ (b_label b) [] (JRet src) m fuel u src X Input State
                   (Typed _ _ Ready Live) ltac:(intros nm ->; now left)) as (addr & lw & cap & Pair & Value & _ & Root).
-                refine (nested_pair_by w md os a ge borrowed (fun _ _ _ => false) route (SelectFileExit.local_result OutsideStep w ge) c inner _ u resume (fn x) st (b_label b) src xs lf cs m fuel caller d
+                refine (nested_pair_by w md os a ge borrowed (fun _ _ _ => false) route LocalExit c inner _ u resume (fn x) st (b_label b) src xs lf cs m fuel caller d
                   (context x) ls K ro arrays addr lw cap Stay (conj V (conj Plain (conj Keep Env))) ReturnPath Ready Outside ReturnedSpace EmptyLocals
                   (ex_intro _ entry At) Path Replay Map Kept Waiting SavedMap Released (Saved m fuel) _ _ Links Limit Chain Borrow
                   (body_frame _ _ _ _ _ Body0) Area Apart Return Pair (Value ge) (Root K ro Current) (proj2 Lines) Here Interior).
@@ -1776,7 +1777,7 @@ Proof.
          destruct (Release u (SelectRetained.history_at _ _ _ _ _ _ _ _ Kept)) as (after & Pop & History & Gone).
          destruct (SelectThunkFinish.pop_roots w md c _ _ m after fuel u K ro arrays ls Gone (HiddenRows after Pop) History Kept Waiting)
            as (Older & Held & Grow).
-         refine (nested_return_by w md os a ge borrowed (fun _ _ _ => false) route (SelectFileExit.local_result OutsideStep w ge) c inner _ u resume (fn x) st locals (b_label b) (b_jump b) xs lf cs m after fuel caller d
+         refine (nested_return_by w md os a ge borrowed (fun _ _ _ => false) route LocalExit c inner _ u resume (fn x) st locals (b_label b) (b_jump b) xs lf cs m after fuel caller d
            (context x) ls q K ro arrays Stay V Plain Keep Env ReturnPath Pop Gone Grow (Refund after Pop) EmptyLocals Ready Outside (ex_intro _ entry At) Path Replay Map Held Older SavedMap Released
            (Saved after fuel) _ _ Links Limit Chain Borrow (body_frame _ _ _ _ _ Body0) Area Apart _ (proj2 Lines) Here Interior).
          - destruct (Saved after fuel) as (_ & _ & _ & _ & Point & _). exact (conj Normal (conj Names (conj Negative Point))).
@@ -1807,9 +1808,9 @@ Proof.
            split; [exact Neg|]. split; [exact Start|eapply append_core; [exact Reach|exact Skip]]. }
     assert (Report : forall o lw, SelectFileExit.packet (fn_ret (fn x)) o ->
       (match FileCall.returned_pointer o with Some p => SelectRuntime.home_lower w K m ro u lw (ptr_cap p) | _ => True end) ->
-      reports (SelectRuntime.function_lower w) (SelectFileExit.file_result OutsideStep w ge) ge lo c (at_inst (fn x) st locals [] (b_label b) [] (b_jump b) m fuel) u K ro o lw).
+      reports (SelectRuntime.function_lower w) result ge lo c (at_inst (fn x) st locals [] (b_label b) [] (b_jump b) m fuel) u K ro o lw).
     { intros o lw Packet Root v Final Exit M Same Old Regs Low.
-      rewrite <- Entry in Packet.
+      rewrite <- Entry in Packet. apply Project.
       refine (SelectFileExit.finish OutsideStep w md ge c (context x) _ u K ro arrays Ready Program (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ Skip)) eq_refl _ Release Away Frame Area Pages Links Limit Released Map (outer_bank _ _ _ Bank) o v (proj1 Replay) Packet Final Exit M Same Old _).
       - destruct Kept. constructor; assumption.
       - split; [exact Regs|]. destruct (FileCall.returned_pointer o); [|exact I]. rewrite Low.
@@ -1898,6 +1899,23 @@ Proof.
         (ex_intro _ _ (conj P R)) Area Entry RetType (proj1 Outside) Value Skip _). exists K,ro,arrays. split; [exact Heap|apply Report; [|exact I]].
       rewrite RetType. apply SelectFileExit.single. split; [destruct half; [exact (wrap_range S32 z)|exact (wrap_range S64 z)]|split; exact I].
   - destruct (lf_at (lc_frame l)) as [|name [pred|]|]; try contradiction. destruct Match as [-> _]. now elim (fresh_cut _ X).
+Qed.
+
+(** A caller that needs only the returned words and heap can forget
+    which locals the callee freed. *)
+Corollary return_run_by (route : routing a) (Origins : SelectRuntime.origin_links w rt) (V : validated md) (Plain : plain_module md) (Keep : no_dropped_reads md)
+    (Env : program_environment md ge) : forall x c l pc u, fam_return x = true -> site os md x l pc ->
+  cuts os md pc = true -> reaches route c pc u -> (inv_by w md os a ge borrowed route) c l pc u ->
+  OpenLocated.open_reached OutsideStep md ge c l ->
+  stays_on route (emitted x) ->
+  run_by route (OutsideStep:=OutsideStep) FileCall.owned (SelectFileExit.file_result OutsideStep w ge) ge lo (cuts os md)
+    (rep os md (inv_by w md os a ge borrowed route)) c false l pc u \/
+  exists d, run_by route (OutsideStep:=OutsideStep) FileCall.owned (SelectFileExit.file_result OutsideStep w ge) ge lo (cuts os md)
+    (rep os md (inv_at_by w md os a ge borrowed route [d])) c false l pc u.
+Proof.
+  intros x c l pc u Ok Site Cut Machine Inv Actual Stay.
+  exact (return_run_for route Origins V Plain Keep Env x c l pc u Ok Site Cut Machine Inv Actual Stay _
+    (SelectFileExit.local_result OutsideStep w ge) (SelectFileExit.forget_cleanup OutsideStep w ge _ c)).
 Qed.
 
 Theorem return_run (Origins : SelectRuntime.origin_links w rt) (V : validated md) (Plain : plain_module md) (Keep : no_dropped_reads md)
@@ -2008,6 +2026,7 @@ Proof.
     (eq_trans (f_equal fn_ret Entry) Sig) _ first _ u src addr lw cap (b_label b) (ex_intro _ os (conj Built (conj eq_refl Unique)))
     H Framed (proj1 Replay) New _ _ Pair Fits Root (fun ys => Answer (inl ys)) _ Skip Here Inside Machine).
   - intros t ys [Heap Back Exit Scanned Links Limit Released Mapping] v Final ExitType M Same Old Words _.
+    apply (SelectFileExit.forget_cleanup _ _ _ (lf_locals (lc_frame last))).
     refine (SelectFileExit.finish OutsideStep w md ge c (context x) last t K ro arr Ready Program
       (extend_run _ _ _ _ _ _ Actual (OpenLocated.lift_run _ _ _ _ _ Skip)) eq_refl Heap Release Away Back Exit Scanned Links Limit
       Released Mapping (outer_bank _ _ _ Bank) _ v (proj1 Replay) _ Final ExitType M Same Old (conj Words I)).

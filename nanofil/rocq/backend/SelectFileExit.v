@@ -41,6 +41,28 @@ Definition file_result E w ge c why v o m := FileCall.result (function_lower w) 
   forall j, why = Returned j -> exists t, compiled_delivery E w ge c j v o t /\
     objects_fit (m_regions t) /\ packet (fn_ret (call_function c)) o.
 
+(** A caller that tracks allocations needs to know how the callee changed
+    memory on return. The callee frees its own locals and delivers the
+    resulting memory to the caller. *)
+Definition cleanup_result E w ge ls c why v o m := FileCall.result (function_lower w) c why v o m /\
+  forall j, why = Returned j -> exists t, compiled_delivery E w ge c j v o t /\
+    objects_fit (m_regions t) /\ packet (fn_ret (call_function c)) o /\ invalidate_locals ls m = Some t.
+
+Lemma forget_cleanup E w ge ls c why v o m :
+  cleanup_result E w ge ls c why v o m -> file_result E w ge c why v o m.
+Proof.
+  intros [Old Done]. split; [exact Old|]. intros j Eq.
+  destruct (Done j Eq) as (t & Delivery & Fit & Packet & _).
+  exists t. exact (conj Delivery (conj Fit Packet)).
+Qed.
+
+Lemma local_cleanup E w ge ls : SelectCall.local_exit (cleanup_result E w ge ls).
+Proof.
+  split.
+  - intros c j v o m [Old _]. exact (proj1 (proj2 Old)).
+  - intros c d v o m [Old _]. split; [exact Old|discriminate].
+Qed.
+
 Lemma local_result E w ge : SelectCall.local_exit (file_result E w ge).
 Proof.
   split.
@@ -105,7 +127,7 @@ Theorem finish o v : objects_fit (m_regions m) -> packet (fn_ret (call_function 
   lfinal ge (layout_of md) l o -> same_exit (Returned (caller_pc s)) o ->
   mapped v = mapped u -> (forall x, x < tls s+16 \/ tls s+24 <= x -> bytes v x = bytes u x) ->
   FileCall.result (function_lower w) c (Returned (caller_pc s)) v o m ->
-  words_on w K m ro c (caller_pc s) v o -> file_result E w ge c (Returned (caller_pc s)) v o m.
+  words_on w K m ro c (caller_pc s) v o -> cleanup_result E w ge ls c (Returned (caller_pc s)) v o m.
 Proof.
   intros Fit Packet Final Exit Map Same Old Words. split; [exact Old|]. intros j Eq. injection Eq as <-.
   assert (Restore : restored c (caller_pc s) v).
@@ -120,7 +142,7 @@ Proof.
   destruct (open_allocated_sound E _ V Plain Reads _ _ _ _ _ _ _ (proj1 Env)
     (proj1 (proj1 (initial_call _ _ _ Ready))) Start l Run) as (ir & Steps & [[_ [Locals _]] [Parents [Memory _]]] & Done).
   rewrite Empty in Parents. inversion Parents. destruct Start as (fr & st & Start & Load & -> & _).
-  exists t. split; [|exact (conj (fit_after _ _ _ Gone Fit) Packet)].
+  exists t. split; [|exact (conj (fit_after _ _ _ Gone Fit) (conj Packet End))].
   exists fr,fuel,ir,K,ro,arr. split; [exact Start|]. split; [exact Neg|]. split; [exact Steps|].
   split; [congruence|]. split; [now apply Done|]. split; [exact Exit|]. rewrite Locals,Memory.
   split; [exact End|]. split; [exact Out|]. split; [reflexivity|]. split; [exact Restore|].
