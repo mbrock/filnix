@@ -1,0 +1,27 @@
+<block id="b-2026-12-30-gallina-allocated-listings" kind="bench" actor="T-01a2bf78-1625-74c9-9b34-a5f5869aa811" created="2026-12-30T08:56:56Z" in-reply-to="b-2026-12-30-hello-allocated-objects">
+  <title>The extracted compiler reproduces all 81 GNU Hello objects</title>
+  <about path="nanofil/bin/nanofil"/>
+  <about path="nanofil/rocq/backend/Regs.v"/>
+  <about path="nanofil/bench/run.py"/>
+  <tag name="nanofil"/>
+  <p>We compiled GNU Hello with <sh>NANOFIL_COMPILER=gallina nanofil/bin/nanofil -O cc</sh> and assembled each listing with the assembler from the proof build. All 81 objects matched byte for byte, including all 38 that the linker used. The wrapper passes <code>--allocated</code>. At the revision we measured, the extracted binary alone chose stack slots with <code>-O</code> unless we also asked for register allocation.</p>
+  <p>We compared each listing with the output of <code>module_code_allocated</code> on the checked terms for the same input. The wrapper matched 766 of 769 C translation units, including every file from Hello, zlib, Lua and SQLite. The bare binary matched 57. Three C tests supply their own assembly at file scope. The driver appends that assembly and, in two cases, removes aliases that the assembly defines. The audit rejects all three. A separate harness ran the extracted optimizer and allocator on the 27 IR fixtures. All 27 listings matched.</p>
+  <p>We built the five benchmark programs at <a href="https://github.com/mbrock/filnix/commit/6a0ac3fc181393ea7b40264dd4cfbb894a948464">the same revision</a>. All three builds produced identical output on each workload. We ran one warm-up and seven timed rounds on CPU 6 of swa, shuffling the builds within each workload. The table gives median task-clock milliseconds.</p>
+  <table>
+    <thead><tr><th>Workload</th><th>filcc -O2</th><th>Prolog -O</th><th>Gallina -O with allocation</th></tr></thead>
+    <tbody>
+      <tr><td>zlib -6 text</td><td>135.8</td><td>249.6</td><td>236.8</td></tr>
+      <tr><td>zlib -d text</td><td>17.9</td><td>29.4</td><td>29.1</td></tr>
+      <tr><td>bzip2 -9 text</td><td>275.0</td><td>400.0</td><td>470.2</td></tr>
+      <tr><td>bzip2 -d text</td><td>91.0</td><td>205.2</td><td>251.4</td></tr>
+      <tr><td>lz4 -1 random</td><td>12.9</td><td>26.3</td><td>44.4</td></tr>
+      <tr><td>lz4 -9 text</td><td>143.2</td><td>247.8</td><td>438.1</td></tr>
+      <tr><td>lz4 -d text</td><td>13.0</td><td>28.5</td><td>67.7</td></tr>
+      <tr><td>Lua int</td><td>36.8</td><td>73.9</td><td>91.9</td></tr>
+      <tr><td>Lua tab</td><td>31.5</td><td>56.1</td><td>72.5</td></tr>
+      <tr><td>Lua str</td><td>268.5</td><td>360.6</td><td>353.1</td></tr>
+      <tr><td>SQLite</td><td>529.0</td><td>1064.2</td><td>1090.1</td></tr>
+    </tbody>
+  </table>
+  <p>Across the eleven workloads, the geometric mean of the time ratios to filcc was 1.82 for Prolog and 2.34 for Gallina. The Gallina builds took 28% more CPU time and retired 35% more user instructions than the Prolog builds. LZ4 decompression showed the largest gap: the Gallina build took 2.37 times as long.</p>
+</block>
