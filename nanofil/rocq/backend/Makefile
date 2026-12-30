@@ -330,6 +330,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectCrossEdge SelectCrossLinks SelectCrossLeaf SelectCrossPair \
   ImageViews ViewTransport \
   FunctionImage OverrideExample FoldExample \
+  ViewFiles ViewHonest ViewReady ViewRun ViewGetter \
   FileCuts ImageCore ImageAdmission ImageGetter BodyCheck OrdinaryCheck OrdinaryBound UniqueCheck StructureCheck \
   ImageAccess ImageDriver ImagePolicy ImageOpcode ImageRoutes ImageArms ImageSelection \
   ImageHistory ImagePoint ImagePush ImageEnter ImageSafety \

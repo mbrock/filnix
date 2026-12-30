@@ -1654,6 +1654,11 @@ ViewTransport.v
 FunctionImage.v
 OverrideExample.v
 FoldExample.v
+ViewFiles.v
+ViewHonest.v
+ViewReady.v
+ViewRun.v
+ViewGetter.v
 FileCuts.v
 ImageCore.v
 ImageAdmission.v
