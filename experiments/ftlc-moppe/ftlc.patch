@@ -1,0 +1,70 @@
+--- a/src/driver/main.cpp
++++ b/src/driver/main.cpp
+@@ -1114,6 +1114,7 @@
+         else if (a == "--pizlo-stack") o.pizlo_stack = true;
+         else if (a == "--pizlo-stress") o.pizlo_stack = o.pizlo_stress = true;
+         else if (a == "--pizlo-object") o.pizlo_stack = o.pizlo_object = o.link.pie = true;
++        else if (a == "--native-object") o.pizlo_object = o.link.pie = true;
+         else if (a.starts_with("-I") && (a.size() > 2 || i + 1 < argc))
+             o.include_dirs.push_back(a.size() > 2 ? a.substr(2) : String(argv[++i]));
+         else if (a.starts_with("--embed-dir=") || a.starts_with("--embed-directory=")
+@@ -3519,7 +3520,7 @@
+     if (inline_notes) IR::collect_inline_notes(true);
+     bool facts = !opt.facts.empty() && !opt.emit_ir;
+     static Backend::FuncMemo memo;
+-    if (Ftl::target_is_x64 && !opt.pizlo_stack && !opt.emit_ir && !inline_notes && !facts && opt.pgo == Options::Pgo::None && !co.debug
++    if (Ftl::target_is_x64 && !opt.pizlo_stack && !opt.pizlo_object && !opt.emit_ir && !inline_notes && !facts && opt.pgo == Options::Pgo::None && !co.debug
+         && !co.symbols && !debug_env().syms) {
+ #if defined(FTL_ARCH_X64)
+         exe.copies = true;
+@@ -3545,7 +3546,7 @@
+     if (diag_errors()) diag_finish();
+     if (!undefined_uses.empty()) {
+         erase_if(undefined_uses, [](const IR::UndefinedUse& u) { return !u.irf->undefined_called; });
+-        if (!undefined_uses.empty() && !opt.assembly) {
++        if (!undefined_uses.empty() && !opt.assembly && (!opt.pizlo_object || opt.pizlo_stack)) {
+             link_again(prog, undefined_uses);
+             IR::report_undefined(prog, undefined_uses, lo.units);
+         }
+@@ -3736,7 +3737,7 @@
+
+ bool cache_key(const Options& opt, int argc, char** argv, const Ftl::BuildCache::Config& cfg, Ftl::Hash128& key,
+                Ftl::Hash128& pack) {
+-    if (opt.emit_ir || opt.pizlo_stack || opt.syntax_only || opt.preprocess || opt.assembly || opt.time_phases
++    if (opt.emit_ir || opt.pizlo_stack || opt.pizlo_object || opt.syntax_only || opt.preprocess || opt.assembly || opt.time_phases
+         || opt.time_json || opt.plugin_trace || !opt.facts.empty()
+         || opt.pgo != Options::Pgo::None || !opt.pgo_train.empty()
+         || opt.fix != Ftl::FixMode::Off)
+--- a/src/front/sema_classes.cpp
++++ b/src/front/sema_classes.cpp
+@@ -3073,6 +3073,7 @@
+                     if (friend_ns >= 0) cur_ns_ = u32(friend_ns);
+                     usize known = prog_.funcs.size();
+                     Func* f = declare_func(fname, ft, dloc, params);
++                    if (f && !in_runtime() && (is_consteval || ds.is_consteval)) f->constexpr_kind = 3;
+                     if (last_contracts_) [[unlikely]] declare_contracts(f, last_contracts_, params, redeclares(f, dloc));
+                     if (deferred_rp && f) f->req_pos = u32(deferred_rp), deferred_constraints_[f] = {deferred_rp, params, 0, st};
+                     declaration_attrs(f, member_from);
+--- a/src/front/sema_templates.cpp
++++ b/src/front/sema_templates.cpp
+@@ -441,7 +441,9 @@
+             if (const ConceptDef* cd = constraint_concept_at(p.constraint_pos, c); cd && n > cd->td->params.size()
+                 && none_of(cd->td->params, &TParamDef::is_pack))
+                 fatal(toks_[c].loc(), "wrong number of template arguments (%zu, should be %zu)", n, cd->td->params.size());
+-            p.is_type = true;
++            // A concept followed by auto constrains the deduced value type.
++            p.is_type = !is(Tok::KwAuto);
++            if (!p.is_type) p.type_pos = pos_++;
+             if (accept(Tok::Ellipsis)) p.is_pack = pack_types_ = true;
+         } else {
+             p.type_pos = pos_;
+@@ -452,7 +454,8 @@
+                     if (e && toks_[e].kind == Tok::KwAuto) p.constraint_pos = pos_, p.type_pos = e;
+                 }
+             }
+-            if (is(Tok::Ident) && any_of(td->params, [&](const TParamDef& q) {
++            if (p.constraint_pos) pos_ = p.type_pos + 1;
++            else if (is(Tok::Ident) && any_of(td->params, [&](const TParamDef& q) {
+                     return q.is_type && q.sym == peek().sym;
+                 }))
+                 next();

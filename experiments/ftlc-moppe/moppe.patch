@@ -1,0 +1,65 @@
+--- a/moppe/gfx/vector.hh
++++ b/moppe/gfx/vector.hh
+@@ -81,8 +81,8 @@
+                      linear_interpolate (from[2], to[2], alpha));
+   }
+
+-  // Clang's three-lane float vector, which Apple's simd names simd_float3.
+-  using Float3 = float __attribute__ ((ext_vector_type (3)));
++  // FTLC uses the fourth lane for padding. Vec3 reads only lanes 0 to 2.
++  using Float3 = float __attribute__ ((vector_size (16)));
+
+   // mp-units deliberately accepts user-owned linear-algebra representations.
+   // Keep the general Vec3T available for non-float component types while the
+--- a/moppe/nhal/vulkan/vulkan_device.cc
++++ b/moppe/nhal/vulkan/vulkan_device.cc
+@@ -47,6 +47,10 @@
+ #include <vector>
+
+ #include <time.h>
++extern "C" void push_descriptors (PFN_vkCmdPushDescriptorSetKHR,
++                                  VkCommandBuffer, VkPipelineBindPoint,
++                                  VkPipelineLayout, uint32_t, uint32_t,
++                                  const VkWriteDescriptorSet*);
+
+ namespace moppe::nhal {
+   namespace {
+@@ -1367,26 +1371,8 @@
+         std::vector<const char*> layers;
+         const char* validation = moppe::environment ("MOPPE_VULKAN_VALIDATION");
+         m_validation = validation && *validation && *validation != '0';
+-        std::uint32_t count = 0;
+-        vkEnumerateInstanceExtensionProperties (nullptr, &count, nullptr);
+-        std::vector<VkExtensionProperties> available (count);
+-        vkEnumerateInstanceExtensionProperties (
+-          nullptr, &count, available.data ());
+-        for (const auto& e : available)
+-          if (!std::strcmp (e.extensionName, VK_EXT_DEBUG_UTILS_EXTENSION_NAME))
+-            m_debug_utils = true;
+-        if (m_debug_utils)
+-          extensions.push_back (VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+-        // Present timing asks the surface through its second capabilities
+-        // query.
+-        for (const auto& e : available)
+-          if (surface.create &&
+-              !std::strcmp (e.extensionName,
+-                            VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)) {
+-            m_surface_capabilities_2 = true;
+-            extensions.push_back (
+-              VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+-          }
++        // Debug utilities and present timing call native extension pointers.
++        // FTLC can call the loader directly, but cannot dispatch those yet.
+         const VkValidationFeatureEnableEXT sync =
+           VK_VALIDATION_FEATURE_ENABLE_SYNCHRONIZATION_VALIDATION_EXT;
+         VkValidationFeaturesEXT features {
+@@ -2613,8 +2599,8 @@
+           w.pBufferInfo = &buffers[buffer_count];
+         }
+         if (count)
+-          m_push_descriptors (
++          push_descriptors (m_push_descriptors,
+             m_cb, point, layout.pipeline, 0, count, writes.data ());
+       }
+
+       // The view a binding reads through, after noting its layout. In a

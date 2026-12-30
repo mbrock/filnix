@@ -72,6 +72,9 @@ in
         inherit (self.packages.${system}) ftlc;
         inherit filcc-staging;
       };
+      ftlc-moppe = pkgs.callPackage ../experiments/ftlc-moppe {
+        inherit (self.packages.${system}) ftlc-ptr;
+      };
       ftlc-demo-lua = self.packages.${system}.ftlc-ptr.lua;
       ftlc-demo-sqlite = self.packages.${system}.ftlc-ptr.sqlite;
       ftlc-demo-bzip2 = self.packages.${system}.ftlc-ptr.bzip2;
