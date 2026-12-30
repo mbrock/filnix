@@ -17,8 +17,8 @@ Local Open Scope string_scope.
 Local Open Scope list_scope.
 Local Open Scope Z_scope.
 
-Lemma length_body m g xs b R zs : variadic_func g = true ->
-  SelectGenericWords.delivered R (fn_params (private_body g)) (actuals m g xs b) (zs ++ [b;b]) ->
+Lemma length_body g ys b R zs : variadic_func g = true ->
+  SelectGenericWords.delivered R (fn_params (private_body g)) ys (zs ++ [b;b]) ->
   List.length zs = List.length (Abi.fast_params (fn_params g)).
 Proof.
   intros Var Given. pose proof (proj1 (expanded _ _ _ _ Given)) as Len.
@@ -33,7 +33,7 @@ Theorem enter {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w 
   let l := mkLConfig (mkLFrame f st [] None (Exec label (Call r (Global name) args::tail) j)) cs m fuel in
   let saved := mkLFrame f st [] None (Exec label tail j) in let callers := (saved,mkPending r None)::cs in
   let ps := fn_params g in let n := List.length ps in let k := List.length (Abi.fast_params ps) in
-  let mem := promoted m xs b in let ys := actuals m g xs b in let fn := private_body g in
+  let mem := promoted m xs b in let ys := firstn n xs ++ [SelectVariadicStep.hidden m xs b] in let fn := private_body g in
   let run := segment FileCall.owned result a hs ge lo cut rep c in
   let program := rest generic need ws res in
   SelectInv.program_ok md ge -> LocatedReplay.replay md ge c l ->
@@ -76,10 +76,11 @@ Proof.
   intros s sy lo l saved callers ps n k mem ys fn run program Program Replay Extent Ready Back Held Fresh Empty Root A D Words
     Range Floor Pack Find Types Enough Count Fit Blocks Locals Var Absent Unique Plan Ctx Inputs Object Ret Link Own Read Bound Labels Here Open Done.
   set (tmp := mkLConfig (lc_frame l) cs mem fuel).
-  destruct (SelectSnapshotPacket.packet w md c tmp v K ro arrays m xs b _ _ _ _ _ _ _ g Pack Types Var Enough eq_refl Fresh Empty Root (Held tmp eq_refl))
+  destruct (packet_values w md c tmp v K ro arrays m xs b _ _ _ _ _ _ _ g (firstn n xs) Pack
+    (or_introl (conj Types eq_refl)) Var Enough eq_refl Fresh Empty Root (Held tmp eq_refl))
     as (more & arr & zs & Grow & New & Given & Fetch).
   change (Forall2 (fetch v b mem n) (params 0 ps) zs) in Fetch.
-  pose proof (length_body _ _ _ _ _ _ Var Given) as Len. fold ps k in Len.
+  pose proof (length_body _ _ _ _ _ Var Given) as Len. fold ps k in Len.
   destruct (split_body generic g need ws res _ _ _ _ Var Object Ret Fetch) as (Return & Reg & Form & Split).
   fold program in Split. rewrite Len in Split. rewrite Split in Here,Open. rewrite !length_app in Open.
   destruct (packet_layout _ _ _ _ _ _ generic Fetch) as (_ & _ & _ & Bank & Stack & Slots).
@@ -105,14 +106,15 @@ Proof.
     exact (packet_entry world _ fn ys zs z h body _ Given Wide Unique (filled bank ts values h Size) ltac:(lia) Extra Eq). }
   pose proof (installed rt md generic g ys mem z body _ pl ctx im Plan Ctx Inputs Packet) as Load. fold inner fn lo init in Load.
   set (next := mkLConfig (mkLFrame g init [] None (Enter (b_label first) None)) callers mem fuel).
+  assert (CountFixed : List.length (firstn n xs) = List.length (fn_params g)) by (rewrite length_firstn; fold ps n; lia).
   assert (Both : lreachable ge lo l next /\ LocatedReplay.replay md ge c next).
   { eapply receipt; [exact Program|exact Ready|exact Replay|exact Extent|exact (packed_values _ _ _ _ _ _ _ _ _ Pack)|exact Find|exact Enough|exact Blocks|exact Var|exact Locals|
-      exact Absent|rewrite <- body_bindings by assumption; exact Load|exact Words|exact Fresh]. }
+      exact Absent|rewrite <- converted_bindings by assumption; exact Load|exact Words|exact Fresh]. }
   destruct Both as [Step Past].
   assert (Start : retained_on w md c next v more ro arr) by (destruct New; constructor; assumption).
   destruct (Read h (history_at _ _ _ _ _ _ _ _ State)) as [Map Word].
   pose proof (after_spill w md c lo next v K ro arrays m xs b (b_label first) Ready (Held next eq_refl) eq_refl Fresh
-    Root Enough Var eq_refl (snapshot m md g xs b init Var Enough Load)) as Reads.
+    Root Enough Var eq_refl (snapshot m md g xs b init _ Var CountFixed Load)) as Reads.
   exists next. split; [exact Step|]. rewrite Open by (unfold finish; rewrite !length_app; cbn [List.length]; lia).
   refine (execute w md a hs ge lo cut rep c next pc v K ro arrays m xs b generic k ts values ops vals n body target
     Ready (Held next eq_refl) Back eq_refl Fresh Empty Root A D Fit ltac:(fold s; lia) ltac:(fold s; lia) Enough Count
