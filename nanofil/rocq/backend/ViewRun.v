@@ -112,6 +112,6 @@ Proof.
   eapply advance with (j:=src) (q:=23%nat) (ch:=Some (back dst src 23 after)) (v:=after); [|reflexivity].
   change (step files locate reloc dst 159 quiet (Ins "ret" None []) last = Some (next src 23 (Some (back dst src 23 after)),after)).
   unfold step. change (foreign files locate reloc dst (Ins "ret" None []) last) with (@None (Fin.t 2 * nat)).
-  cbn [file_step local_call helper_form extra_decode is_ret procedure_step].
+  cbn [routed_line outside_call file_step local_call helper_form extra_decode is_ret procedure_step].
   change (get_reg S64 RSP last) with 131336. rewrite Page,Return. reflexivity.
 Qed.

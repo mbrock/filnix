@@ -6,7 +6,7 @@ From Stdlib Require Fin.
 From Backend Require Import Asm Amd64Flow Amd64Machine Amd64ProcedureLoop Amd64File
   SelectStubExample SelectLinkExample SelectCrossRun SelectCrossImage SelectCrossExample
   SelectCrossPair FunctionImage OverrideExample Gimso.
-From Backend Require SelectCrossEdge SelectDriver.
+From Backend Require SelectCrossEdge SelectDriver ImageBinding.
 Import ListNotations.
 
 Fixpoint replay (n : nat) (hs : list havoc) : Fin.t 2 * nat * machine := match n with
@@ -65,6 +65,7 @@ Proof.
     { destruct (enter_local _ _ _ _) as [[[|] t]|]; discriminate. }
     destruct (file_step _ _ _ _ _) as [[[z|[[y| |]| | | |]] t]|] eqn:Go; try discriminate.
     + injection Step as <- <- <-. split; [reflexivity|].
+      rewrite (ImageBinding.conservative _ _ _ _ _ _ original_pair) in Go.
       exact (SelectDriver.reaches_step caller call p u op suf args h z t Reach At Go).
     + destruct (locate y) as [[a b]|]; discriminate.
 Qed.

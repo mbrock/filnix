@@ -8,7 +8,7 @@ From Backend Require Import Asm Plan Abi Layout Regs Amd64Flow Amd64Step Amd64Fi
   Amd64Word Amd64Memory Amd64Procedure Amd64Compiled Amd64AuditCompiler Amd64AuditInterface Amd64ProcedureLoop
   Gimso SelectTerms SelectRuntime SelectRep SelectContext SelectImport SelectCrossEdge SelectCrossLinks
   FunctionImage PacketFixture PacketImage PacketHeap PacketRuntime.
-From Backend Require SelectFree SelectLibrary.
+From Backend Require SelectFree SelectLibrary ImageBinding.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -67,7 +67,7 @@ Proof.
 Qed.
 Lemma linked : image_linked pair locate units relocate.
 Proof.
-  split; [intros i name; right; split; [apply no_override|reflexivity]|].
+  apply ImageBinding.preserve; [intros i name; right; split; [apply no_override|reflexivity]|].
   intros i j name p q _ P Q. destruct (weak _ _ _ P) as [-> [_ ->]], (weak _ _ _ Q) as [-> [_ ->]]. reflexivity.
 Qed.
 Lemma unique : unique_line pair locate src 297.

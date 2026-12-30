@@ -59,7 +59,7 @@ Proof.
       apply member in Member. subst f. both i; destruct Block as [<-|[]]; [destruct Inst as [Bad|[]]; discriminate|contradiction].
     + split; [exact Space|]. split; [exact Back|]. split.
       * intros site b vs t p u F thread D' n j q [Bad _]. discriminate.
-      * split.
+      * split; [intros site b vs t p u F thread D' n x [Bad _]; discriminate|split].
         -- intros j q n [Ne [Label _]] [(b & _ & _ & Bad & _)|(g & [Copy _] & _)]; [discriminate|].
            destruct (copied _ _ Copy) as [-> ->]. destruct (cases j) as [->| ->]; [contradiction|].
            change (Some 153%nat = Some q) in Label. injection Label as <-.

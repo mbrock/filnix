@@ -137,18 +137,40 @@ Definition lookup i x := match line_at (addr (files i)) x with
 Definition unique_line i p := let x := address_of (addr (files i)) p in
   locate x = Some (i,p) /\ forall j, i <> j -> line_at (addr (files j)) x = None.
 
-(** A strong definition wins within a link unit. Otherwise the linker
-    chooses one copy of each hidden weak thunk. Every file that names
-    it must place its entry at the address of that copy. *)
+(** The compiler emits a weak [[thunk]] for atexit. The linker can
+    send the call straight to a library function instead. We check
+    that its address lies outside every file we model.
+
+    When a program passes a function pointer to atexit, the library
+    answer describes the return or stop of that call. It says nothing
+    about an argument that the library keeps.
+
+    The image theorem covers the getter call and the call that passes
+    the pointer. It makes no claim about the registered function's own
+    run, whether the library starts it after main returns or inside exit. *)
+Definition bound_outside i name x := exists p key,
+  weak_entry i name p /\ (forall j q, ~ overrides i name j q) /\
+  relocate i name = Some x /\ x <> address_of (addr (files i)) p /\
+  locate x = None /\ (forall k, line_at (addr (files k)) x = None) /\
+  external_at (addr (files i)) x = Some key.
+
+(** The theorem cannot read the executable. The proof for each program
+    must check where each direct call goes and which file supplies the
+    target. If several callers use the same weak thunk, they must agree
+    on the address of the copy that the linker kept. *)
 Definition image_linked :=
   (forall i name,
     (exists j q, overrides i name j q /\ unique_line j q /\
        relocate i name = Some (address_of (addr (files j)) q) /\
        forall k r, overrides i name k r -> k = j /\ r = q) \/
-    ((forall j q, ~ overrides i name j q) /\ relocate i name = symbol_address (rt (files i)) name)) /\
-  forall i j name p q, unit_of i = unit_of j -> weak_entry i name p -> weak_entry j name q ->
+    ((forall j q, ~ overrides i name j q) /\ relocate i name = symbol_address (rt (files i)) name) \/
+    exists x, bound_outside i name x) /\
+  (forall i j name p q, unit_of i = unit_of j -> weak_entry i name p -> weak_entry j name q ->
     (forall k r, ~ overrides i name k r) -> (forall k r, ~ overrides j name k r) ->
-    address_of (addr (files i)) p = address_of (addr (files j)) q.
+    (forall x, ~ bound_outside i name x) -> (forall x, ~ bound_outside j name x) ->
+    address_of (addr (files i)) p = address_of (addr (files j)) q) /\
+  forall i j name x q, unit_of i = unit_of j -> bound_outside i name x ->
+    weak_entry j name q -> bound_outside j name x.
 
 (** The library implements [free]. Neither its getter nor the entry
     that the function object supplies can run in a compiled file.
@@ -156,7 +178,8 @@ Definition image_linked :=
 Definition free_at i := let A := files i in SelectFree.required (program A) ->
   (exists x, symbol_address (rt A) (getter_symbol "free") = Some x /\ locate x = None) /\
   (exists y, symbol_address (rt A) SelectFree.implementation = Some y /\ locate y = None) /\
-  forall j q, ~ overrides i (entry_symbol (Plan.SigNumber 1065) "free") j q.
+  (forall j q, ~ overrides i (entry_symbol (Plan.SigNumber 1065) "free") j q) /\
+  forall x, ~ bound_outside i (entry_symbol (Plan.SigNumber 1065) "free") x.
 Definition external_free := forall i, free_at i.
 Definition external_free_on (s : id -> bool) := forall i, s i = true -> free_at i.
 
@@ -195,6 +218,21 @@ Definition getter_route i j q n := let name := getter_symbol (name_text n) in
   i <> j /\ label_pc (code (files j)) name = Some q /\
   exists x, symbol_address (rt (files i)) name = Some x /\ locate x = Some (j,q).
 
+(** A direct call can bypass its local label. A missing image destination
+    alone does not identify a helper. The caller's address map must also
+    name the service at the relocated address. *)
+Definition outside_call i l := match helper_form l with
+  | Ins "call" None [OPlt (LSym name)] =>
+      match label_pc (code (files i)) name, relocate i name with
+      | Some p, Some x => if Z.eqb x (address_of (addr (files i)) p) then None else
+          match lookup i x with Some _ => None | None => external_at (addr (files i)) x end
+      | _,_ => None end
+  | _ => None end.
+
+Definition routed_line i l := match outside_call i l with
+  | Some key => ins0 "call" [plt key]
+  | None => l end.
+
 Definition step i p h l u : option (action * machine) :=
   let A := files i in
   match foreign i l u with
@@ -204,7 +242,7 @@ Definition step i p h l u : option (action * machine) :=
       | _ => None
       end
   | None =>
-      match file_step (addr A) h p l u with
+      match file_step (addr A) h p (routed_line i l) u with
       | Some (Go q,v) => Some (next i q None,v)
       | Some (Halt (Procedure (Returned x)),v) =>
           match locate x with
@@ -446,6 +484,11 @@ Definition links_with (view : id -> world) (getters : world -> id -> footprint -
       find_fn (env B) (site_name site) = Some (Semantics.Defined (callee b))) /\
     cross_file_entry (rebind (view j) D) (program B) origin c /\
     honest (rebind (view j) D') (rt B) /\ image_sites (rebind (view j) D') j c) /\
+  (forall site b xs m p u F thread D' name x,
+    direct_ask w A origin site b xs m p u F thread D' name -> bound_outside i name x ->
+    (forall j, ~ defines (files j) site) /\ L (env A) (site_name site) = None /\
+    (exists sig, fast_object w (site_name site) = Some (sig,x)) /\
+    SelectCrossEdge.answer (LinkedIR.E_link L) w A site b xs m p u F D') /\
   getters w i D origin /\
   forall site b xs m p u F thread D',
     let c := invoke b xs m u (address_of (addr A) (S p)) in
@@ -503,9 +546,9 @@ Definition function_links := links_with (ImageViews.at_file V) (fun w i D _ =>
 Lemma external_links i : data_at i -> function_links i -> links_at i.
 Proof.
   intros External Old D c A w Entry.
-  destruct (Old D c Entry) as (Library & Free & Space & Overflow & Direct & Get & Thunk).
+  destruct (Old D c Entry) as (Library & Free & Space & Overflow & Direct & Bound & Get & Thunk).
   split; [exact Library|]. split; [exact Free|]. split; [exact Space|]. split; [exact Overflow|].
-  split; [exact Direct|]. split; [|exact Thunk]. intros j q n Route Binding.
+  split; [exact Direct|]. split; [exact Bound|]. split; [|exact Thunk]. intros j q n Route Binding.
   split.
   2: { split; [exact (external_owner i j q n w _ External Route)|].
        intros p u g flag _ _ [Value _]. destruct Route as (_ & _ & x & Sym & Hit).
@@ -588,7 +631,7 @@ Proof.
   split; [exact Row|].
   destruct (Services _ _ Member Local Form) as [Miss|(k & r & z & Eq & Route & Bind)].
   { rewrite (Miss x Symbol) in Hit. discriminate. }
-  destruct (Links D c Entry) as (_ & _ & _ & _ & _ & Providers & _).
+  destruct (Links D c Entry) as (_ & _ & _ & _ & _ & _ & Providers & _).
   pose proof (proj1 (Providers k r z Route Bind)) as Honest.
   destruct Route as (_ & _ & y & Sym & There). rewrite <- Eq,Symbol in Sym. injection Sym as <-.
   rewrite Hit in There. injection There as <- <-. exact (proj1 (linked_functions _ _ Honest n b Row)).

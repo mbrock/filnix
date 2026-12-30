@@ -52,7 +52,7 @@ Let effect := LinkedIR.E_link L.
     as a global. The IR traps in that case, so the library cannot
     satisfy the agreement that [SelectFree.free_links] requires. *)
 Theorem free_row : built A -> image_linked files locate units relocate ->
-  free_at files locate units i -> links_at files locate units relocate V L i ->
+  free_at files locate units relocate i -> links_at files locate units relocate V L i ->
   entry files locate relocate w i c ->
   forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
     force_pieces (Regs.module_code_allocated (program A)) = Some os ->
@@ -143,7 +143,7 @@ Proof.
     split; [reflexivity|]. split; [reflexivity|]. split; [exact Required|].
     right; split; [reflexivity|]; split; [reflexivity|]; split; [now exists src|exact Required]. }
   destruct Builtin as (Name & Tag & Required & Route). subst name sig.
-  destruct (OutsideFree Required) as ((g & Symbol & OutsideGetter) & (y & AddressOf & Away) & NoOverride).
+  destruct (OutsideFree Required) as ((g & Symbol & OutsideGetter) & (y & AddressOf & Away) & NoOverride & NoBound).
   destruct (Links D c Entry) as [_ [Free _]]. fold A in Free. rewrite Listing in Free.
   cbn [SelectCrossEdge.program SelectCrossEdge.addr SelectCrossEdge.env] in Free.
   destruct (Free Required) as (_ & _ & _ & _ & _ & (dst & Object & _ & Key) & _).
@@ -153,7 +153,7 @@ Proof.
   { pose proof (proj1 Setup O _ eq_refl) as At. rewrite Nat.add_0_r in At. apply nth_error_Some. congruence. }
   assert (LocalCall : stays_on mode invoke).
   { apply ImageLibraryLines.caller. intro v. unfold stays. rewrite Policy.
-    refine (direct_here files locate i units relocate target entry v Linker NoOverride _ _); fold A; rewrite Listing; [exact Target|exact InRange]. }
+    refine (direct_here files locate i units relocate target entry v Linker NoOverride NoBound _ _); fold A; rewrite Listing; [exact Target|exact InRange]. }
   assert (LocalSetup : stays_on mode (SelectOutsideForm.setup free_name 1065 args)).
   { apply ImageLibraryLines.setup_here. intro v. unfold stays. rewrite Policy.
     refine (getter_here files locate i units relocate free_name g v Linker _ Symbol OutsideGetter). fold A; rewrite Listing; exact NoGetter. }

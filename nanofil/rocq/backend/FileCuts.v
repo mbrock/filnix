@@ -111,8 +111,9 @@ Definition inside_cut inv :=
     (forall name, nth_error (code A) p = Some (Label (LSym name)) -> inv (S p) u) /\
     forall op suf args h, let l := Ins op suf args in nth_error (code A) p = Some l ->
       foreign files locate relocate i l u = None ->
-      (forall q v, file_step (addr A) h p l u = Some (Go q,v) -> inv q v) /\
-      forall k v, file_step (addr A) h p l u = Some (Halt (Procedure (Returned k)),v) ->
+      let run := file_step (addr A) h p (routed_line files locate relocate i l) u in
+      (forall q v, run = Some (Go q,v) -> inv q v) /\
+      forall k v, run = Some (Halt (Procedure (Returned k)),v) ->
         k = SelectReturn.caller_pc (call_machine c) /\
         exists o m, PacketRoot.result E w (env A) c (Returned k) v o m.
 

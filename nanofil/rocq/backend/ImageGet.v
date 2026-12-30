@@ -39,13 +39,15 @@ Lemma here n p remote u : visible (code A) = true -> image_linked files locate u
   ImagePolicy.leaves files locate relocate i (ins0 "call" [get_operand remote n]) u = false.
 Proof.
   intros Visible Linked Label Bound. set (s := getter_symbol (name_text n)) in *.
-  destruct (proj1 Linked i s) as [(j & q & (_ & _ & [a [_ [Hidden _]]] & _) & _)|[_ Link]].
-  { unfold visible in Visible. rewrite forallb_forall in Visible. specialize (Visible _ Hidden).
+  assert (Public : forall a, ~ weak_entry files i s a).
+  { intros a [_ [Hidden _]]. unfold visible in Visible. rewrite forallb_forall in Visible. specialize (Visible _ Hidden).
     unfold s,getter_symbol in Visible. destruct (name_text n); discriminate. }
+  destruct (proj1 Linked i s) as [(j & q & (_ & _ & [a Weak] & _) & _)|[[_ Link]|(x & a & key & Weak & _)]];
+    [exact (False_rect _ (Public a Weak))| |exact (False_rect _ (Public a Weak))].
   pose proof (@Amd64File.linked _ _ (addr A) s p Label) as Address.
   pose proof (proj2 (@Amd64File.resolve _ _ (addr A) (address_of (addr A) p) p) (conj Bound eq_refl)) as Line.
-  unfold ImagePolicy.leaves,foreign,destination,file_decode,local_call. destruct remote; cbn [get_operand helper_form ins0 sym plt]; fold s.
-  all: unfold A in Label,Address,Line; rewrite Label,Link,Address; unfold FunctionImage.lookup; rewrite Line;
+  unfold ImagePolicy.leaves,foreign,destination,file_decode,local_call,outside_call. destruct remote; cbn [get_operand helper_form ins0 sym plt]; fold s.
+  all: unfold A in Label,Address,Line; rewrite Label,Link,Address,Z.eqb_refl; unfold FunctionImage.lookup; rewrite Line;
     destruct (Fin.eq_dec i i); [reflexivity|contradiction].
 Qed.
 

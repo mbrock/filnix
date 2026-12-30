@@ -28,7 +28,8 @@ Hypothesis Linked : image_linked files locate unit_of relocate.
 Lemma redirect l u name j q : helper_form l = ins0 "call" [plt name] ->
   overrides files unit_of i name j q -> foreign files locate relocate i l u = Some (j,q).
 Proof.
-  intros Form Over. destruct (proj1 Linked i name) as [(k & p & _ & Unique & Link & Only)|[None _]].
+  intros Form Over. destruct (proj1 Linked i name) as [(k & p & _ & Unique & Link & Only)|[[None _]|(x & a & key & _ & None & _)]].
+  3: { exact (False_rect _ (None j q Over)). }
   2: { exact (False_rect _ (None j q Over)). }
   destruct (Only _ _ Over) as [-> ->]. destruct Over as (Diff & _ & [a [_ [_ Label]]] & _).
   destruct Unique as [Found Alone]. unfold foreign,destination,file_decode,local_call. rewrite Form.
@@ -41,11 +42,13 @@ Lemma runtime : services_at files locate V i -> forall p name u,
   SelectExternal.runtime_name name = true -> leaves files locate relocate i (ins0 "call" [plt name]) u = false.
 Proof.
   intros Services p name u At NoLabel Runtime.
-  destruct (proj1 Linked i name) as [(j & q & (_ & _ & [a [_ [_ Label]]] & _) & _)|[_ Link]].
+  destruct (proj1 Linked i name) as [(j & q & (_ & _ & [a [_ [_ Label]]] & _) & _)|[[_ Link]|(x & a & key & (_ & _ & Label) & _)]].
+  3: { unfold A in NoLabel. congruence. }
   { unfold A in NoLabel. congruence. }
   destruct (Services _ name (nth_error_In _ _ At) NoLabel eq_refl) as [Outside|(j & q & n & Eq & _)].
   2: { subst name. discriminate Runtime. }
-  unfold leaves,foreign,destination,file_decode. fold A.
+  unfold leaves,foreign,destination,file_decode,outside_call. fold A.
+  cbn [helper_form ins0 plt]. rewrite NoLabel.
   change (local_call (code A) (ins0 "call" [plt name]) = None) in NoLabel. rewrite NoLabel.
   cbn [extra_decode helper_form ins0 plt].
   destruct (reporter_reason name); cbn [option_map].

@@ -36,7 +36,7 @@ Let cut := cuts os md.
 Let rel := rep os md (inv_by w md os a ge false mode).
 Let E := LinkedIR.E_link L.
 
-Lemma cross l site b xs zs s u pl rc d sig symbol j q p v start initial :
+Lemma cross l site b xs zs s u pl rc d sig symbol p v start initial :
   let f := lf_fn (lc_frame l) in let args := site_args site in let n := site_name site in
   let k := address_of a (S p) in let child := push_address v k in
   let inner := SelectImport.invoke b xs (lc_mem l) v k in let pop := import_pop args in
@@ -44,7 +44,10 @@ Lemma cross l site b xs zs s u pl rc d sig symbol j q p v start initial :
   let last := (S p + List.length moves)%nat in
   files i = SelectCrossEdge.File md (output_lines os) rt a ge table ->
   policy_of mode = ImagePolicy.policy files locate units relocate w L i ->
-  FunctionImage.image_linked files locate units relocate -> FunctionImage.overrides files units i symbol j q ->
+  (forall F thread D, FunctionImage.direct_ask w (files i) c site b xs (lc_mem l) p v F thread D symbol ->
+    ImagePolicy.leaves files locate relocate i (ins0 "call" [sym symbol]) v = true /\
+    ImagePolicy.offer files locate units relocate w L i c p v (ins0 "call" [sym symbol])
+      (ImagePolicy.delivery files w L i p v site b xs (lc_mem l) F D)) ->
   SelectRuntime.honest w rt -> inv_by w md os a ge false mode c initial start u ->
   SelectInv.balance w false c (lc_frame l) (lc_callers l) (lc_mem l) -> open_reached LinkedIR.E_boundary md ge c l ->
   open_replay LinkedIR.E_boundary md ge c l -> frame_ready l -> local_objects f = [] ->
@@ -68,7 +71,7 @@ Lemma cross l site b xs zs s u pl rc d sig symbol j q p v start initial :
   (forall m st, exists y, SelectDriver.site os md y (resume_at l site m st) last) ->
   run_by mode (OutsideStep:=E) FileCall.owned result ge lo cut rel c (cut p) l p v.
 Proof.
-  intros f args n k child inner pop moves last Listing Policy Link Over Honest Inv Reserve Reach Replay Control Objects State At Member
+  intros f args n k child inner pop moves last Listing Policy Transfer Honest Inv Reserve Reach Replay Control Objects State At Member
     Suffix Plan Ctx Framed Depth Home Res Site Row Outside Name Ret Params Sig Entry Impl Given Keep Mem Range Phase
     Room (Map & SP & Thread & Bytes & BP & Regs & Zero & Floor & Low & Access & Packet) Bound Line Label Open Tail Done Next.
   pose proof Inv as [Ready _ _ _ _ Back _ (K & ro & arrays & Heap & _ & [Active _] & Older & Slots & Lock) Program].
@@ -121,6 +124,7 @@ Proof.
     split; [exact Params|]. split; [exists sig; auto|]. split; [exact Line|]. split; [exact Bound|].
     split; [exact Zero|]. split; [reflexivity|]. split; [reflexivity|]. split; [exact Floor|].
     split; [exact Context|]. split; [exact Enter|]. split; [exact Origin|exact Reg]. }
+  destruct (Transfer F thread D Ask) as [Leave Offer].
   rewrite Open. apply as_tree. rewrite Policy.
   eapply SelectRun.transfer with (accept:=ImagePolicy.delivery files w L i p v site b xs (lc_mem l) F D); [exact Line| | | |].
   - destruct (label_pc (output_lines os) symbol) as [dst|] eqn:Found; [|contradiction].
@@ -131,10 +135,9 @@ Proof.
     pose proof (get_reg_range S64 RSP v) as Span. fold (stack v) in Span. rewrite wrap_small in Touch by lia.
     injection Touch as <- <- <-. left. left. fold base in Safe,High' |- *.
     unfold child in Safe,High'. rewrite pushed_stack in Safe,High' by lia. intuition lia.
-  - change (ImagePolicy.leaves files locate relocate i (ins0 "call" [sym symbol]) v = true).
-    unfold ImagePolicy.leaves. rewrite (ImageRoutes.redirect files locate units relocate i Link (ins0 "call" [sym symbol]) v symbol j q eq_refl Over). reflexivity.
+  - exact Leave.
   - split; [unfold FileCuts.pushable; rewrite Listing; exact (conj Bound (conj Low Access))|].
-    exact (ImagePolicy.public_call files locate units relocate w L i c p v symbol j q site b xs (lc_mem l) F thread D Over Ask).
+    exact Offer.
   - intros t Delivery _. unfold ImagePolicy.delivery in Delivery. rewrite Listing in Delivery.
     destruct Delivery as (o & m & Delivered & Accepted).
     pose proof (ImageRedirectReturn.delivered (result:=result) w md os a ge c l site b xs o m v s u pl rc ls K ro arrays d k (S p) t

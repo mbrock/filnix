@@ -1658,8 +1658,11 @@ ImageViews.v
 PacketRoot.v
 ViewTransport.v
 FunctionImage.v
+ImageBinding.v
+ImageSightings.v
 OverrideExample.v
 FoldExample.v
+BoundExample.v
 ViewFiles.v
 ViewHonest.v
 ViewReady.v
@@ -1740,6 +1743,7 @@ ImageRedirectReturn.v
 ImageRedirectCall.v
 ImageRedirectSetup.v
 ImageRedirect.v
+ImageBound.v
 ImageOutside.v
 ImageGetterRow.v
 ImageGet.v

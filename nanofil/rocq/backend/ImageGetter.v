@@ -59,7 +59,9 @@ Proof.
   pose proof (Amd64GetterLeaf.cache_advance _ _ _ _ _ first last h _ _ Warm Bound At) as Run.
   assert (Here : foreign files locate relocate j l (state first last k) = None).
   { destruct k as [|[|[|[|[|[|k]]]]]]; try lia; injection At as <-; reflexivity. }
-  unfold step. rewrite Here. fold B.
+  assert (Plain : routed_line files locate relocate j l = l).
+  { destruct k as [|[|[|[|[|[|k]]]]]]; try lia; injection At as <-; reflexivity. }
+  unfold step. rewrite Here,Plain. fold B.
   destruct k as [|[|k]].
   - injection At as <-. destruct Warm as [Sym _ Range _ Map _ Read _].
     change (file_step _ _ _ _ _) with (extra_step (addr B) h r (LoadLinked (local_cache d) 0 RAX) v).

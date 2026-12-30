@@ -21,7 +21,7 @@ Local Open Scope Z_scope.
 Theorem pair_safe : safe_execution pair locate units relocate (ImageViews.constant shared) SelectCrossPair.lookup source_id call.
 Proof.
   pose proof (OverrideEntries.rows OverrideBranch.branch OverrideOutside.outside) as Rows.
-  assert (Free : external_free pair locate units) by (intros j Need; contradiction (no_free j Need)).
+  assert (Free : external_free pair locate units relocate) by (intros j Need; contradiction (no_free j Need)).
   assert (Static : forall j, needs_dynamic (program (pair j)) = false) by
     (intro j; destruct (either_file j) as [->| ->]; reflexivity).
   refine (ImageSafety.safe_on pair locate units relocate (ImageViews.constant shared) SelectCrossPair.lookup source_id call (fun _ => true)

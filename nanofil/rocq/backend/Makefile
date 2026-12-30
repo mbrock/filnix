@@ -329,7 +329,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectCrossHeap SelectCrossStack SelectCrossMap SelectCrossCaller SelectCrossEntry SelectCrossProtect SelectCrossArena SelectCrossRestore SelectCrossExit SelectCrossRun SelectCrossImage SelectCrossCut SelectCrossExample SelectCrossGap \
   SelectCrossEdge SelectCrossLinks SelectCrossLeaf SelectCrossPair \
   ImageViews ViewTransport \
-  FunctionImage OverrideExample FoldExample \
+  FunctionImage ImageBinding ImageSightings OverrideExample FoldExample BoundExample \
   ViewFiles ViewHonest ViewReady ViewRun ViewSites ViewGetter \
   ImageEnvironment ImageRows ImageShift ImageCalls ImageGraft Service ImageServices ImageInventory ImageSymbols ViewEnvironment \
   FileCuts ImageCore ImageAdmission ColdPath ColdViews ColdLines ColdSteps ColdInit ColdVisit ViewCold \
@@ -341,7 +341,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   OverrideReplay OverrideSites OverrideLinks OverrideRows OverrideSupply OverrideEntries \
   OverrideBranch OverrideArgument OverrideRequest OverrideDelivery OverrideFrame OverrideOutside OverridePair \
   ImageLibrary ImageLibraryLines ImageLibraryRow ImageFreeRow \
-  ImageRedirectPacket ImageRedirectReturn ImageRedirectCall ImageRedirectSetup ImageRedirect ImageOutside \
+  ImageRedirectPacket ImageRedirectReturn ImageRedirectCall ImageRedirectSetup ImageRedirect ImageBound ImageOutside \
   ImageGetterRow ImageGet LockResolution \
   PacketImage PacketHeap PacketRuntime PacketPlacement PacketSpace PacketLinks PacketFirst PacketFacts PacketStates \
   PacketScan PacketEntry PacketAsk PacketTrace PacketIR PacketSeed PacketEnter PacketFrame PacketHeld PacketResident \

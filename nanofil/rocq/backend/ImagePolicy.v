@@ -26,7 +26,9 @@ Variable i : id.
 Let A := files i.
 
 Definition prefix c p u := exists log, reaches files locate relocate i c log i p u /\ depth log O.
-Definition leaves l u := match foreign files locate relocate i l u with Some _ => true | None => false end.
+Definition leaves l u := match foreign files locate relocate i l u, outside_call files locate relocate i l with
+  | None, None => false
+  | _, _ => true end.
 
 Definition delivery p u site b xs m F D' v :=
   let k := address_of (addr A) (S p) in let child := invoke b xs m u k in let E := LinkedIR.E_link L in
@@ -36,6 +38,12 @@ Definition delivery p u site b xs m F D' v :=
 Inductive offer (c : function_call) (p : nat) (u : machine) : line -> (machine -> Prop) -> Prop :=
 | public_call name j q site b xs m F thread D' :
     overrides files unit_of i name j q -> direct_ask w A c site b xs m p u F thread D' name ->
+    offer c p u (ins0 "call" [sym name]) (delivery p u site b xs m F D')
+| outside_entry name x site b xs m F thread D' :
+    bound_outside files locate unit_of relocate i name x ->
+    direct_ask w A c site b xs m p u F thread D' name ->
+    SelectImport.entry_for (addr A) x (symbol_name b) ->
+    SelectCrossEdge.answer (LinkedIR.E_link L) w A site b xs m p u F D' ->
     offer c p u (ins0 "call" [sym name]) (delivery p u site b xs m F D')
 | getter_call l n j q m receive :
     local_call (code A) l = None -> helper_form l = ins0 "call" [plt (getter_symbol (name_text n))] ->
@@ -69,9 +77,10 @@ Proof.
     + intros c p u op suf args h j v l (log & Run & Depth) At Here Step.
       change (leaves l u = false) in Here. unfold leaves in Here.
       destruct (foreign files locate relocate i l u) eqn:Route; [discriminate|].
+      destruct (outside_call files locate relocate i l) eqn:Local; [discriminate|].
       exists log. split; [|exact Depth].
       apply (execute files locate relocate i c log i p u op suf args h i j None v Run At).
-      unfold step. fold l A. now rewrite Route,Step.
+      unfold step,routed_line. fold l A. now rewrite Route,Local,Step.
 Qed.
 
 (** The runtime contract concerns only calls that this invocation

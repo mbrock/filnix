@@ -84,7 +84,7 @@ Qed.
 Definition rows_on := closed_scope files locate units start scope ->
   forall (Linked : image_linked files locate units relocate) (Services : direct_services_on files locate V scope),
   (forall i, scope i = true -> built (files i)) -> (forall i, scope i = true -> needs_dynamic (program (files i)) = false) ->
-  LinkedRows.environments L -> placed files locate units relocate -> external_free_on files locate units scope ->
+  LinkedRows.environments L -> placed files locate units relocate -> external_free_on files locate units relocate scope ->
   value_links_on files locate V scope -> image_links_on files locate units relocate V L scope ->
   forall i D c (InScope : scope i = true), let A := files i in let w := ImageViews.active_world V i D in entry files locate relocate w i c ->
     ImageEnter.called files locate units relocate V L start first i D c ->
@@ -97,7 +97,7 @@ Definition rows_on := closed_scope files locate units start scope ->
 Definition fixed_rows_on := closed_scope files locate units start scope ->
   forall (Linked : image_linked files locate units relocate) (Services : direct_services_on files locate V scope),
   (forall i, scope i = true -> built (files i)) -> (forall i, scope i = true -> needs_dynamic (program (files i)) = false) ->
-  LinkedRows.environments L -> placed files locate units relocate -> external_free_on files locate units scope ->
+  LinkedRows.environments L -> placed files locate units relocate -> external_free_on files locate units relocate scope ->
   value_links_on files locate V scope -> image_links_on files locate units relocate V L scope ->
   forall i D c (InScope : scope i = true), let A := files i in let w := ImageViews.active_world V i D in entry files locate relocate w i c ->
     ImageEnter.called files locate units relocate V L start first i D c ->
@@ -112,7 +112,7 @@ Definition fixed_rows_on := closed_scope files locate units start scope ->
 Definition packet_rows_on := closed_scope files locate units start scope ->
   image_linked files locate units relocate -> direct_services_on files locate V scope ->
   (forall i, scope i = true -> built (files i)) -> (forall i, scope i = true -> needs_dynamic (program (files i)) = false) ->
-  LinkedRows.environments L -> placed files locate units relocate -> external_free_on files locate units scope ->
+  LinkedRows.environments L -> placed files locate units relocate -> external_free_on files locate units relocate scope ->
   value_links_on files locate V scope -> image_links_on files locate units relocate V L scope ->
   forall i D c, scope i = true -> let w := ImageViews.active_world V i D in entry files locate relocate w i c ->
     ImageEnter.called files locate units relocate V L start first i D c ->
@@ -134,7 +134,7 @@ Proof.
     exists (ImageArms.inv files locate units relocate V L j D c cut state). split.
     - apply ImageArms.direct; [exact Restart|exact (ImageRoutes.redirect files locate units relocate j Linked)].
     - split; [now apply ImageArms.thunk|]. split; [now apply ImageArms.getter|]. split.
-      + apply ImageArms.inside; [exact Restart|exact (Good j InScope)|exact Ready|exact Seed].
+      + apply ImageArms.inside; [exact Restart|exact Linked|exact (Good j InScope)|exact Ready|exact Seed].
       + now apply ImageArms.transfer. }
   pose proof (execution Closed Good Envs Place Linked Services Links Entry Outside Select _ _ _ _ Run) as Stack.
   inversion Stack as [???? Seen Cover _]; subst. pose proof Seen as (r & a & d & f & Why).
@@ -160,7 +160,7 @@ End Scope.
     needs no separate proof that the set is closed. *)
 Definition rows := forall (Linked : image_linked files locate units relocate) (Services : direct_services files locate V),
   (forall i, built (files i)) -> (forall i, needs_dynamic (program (files i)) = false) ->
-  LinkedRows.environments L -> placed files locate units relocate -> external_free files locate units ->
+  LinkedRows.environments L -> placed files locate units relocate -> external_free files locate units relocate ->
   value_links files locate V -> image_links files locate units relocate V L ->
   forall i D c, let A := files i in let w := ImageViews.active_world V i D in entry files locate relocate w i c ->
     ImageEnter.called files locate units relocate V L start first i D c ->
@@ -207,7 +207,7 @@ Corollary safe_on_shared scope :
   (closed_scope files locate units start scope ->
    forall (Linked : image_linked files locate units relocate) (Services : direct_services_on files locate V scope),
    (forall i, scope i = true -> built (files i)) -> (forall i, scope i = true -> needs_dynamic (program (files i)) = false) ->
-   LinkedRows.environments L -> placed files locate units relocate -> external_free_on files locate units scope ->
+   LinkedRows.environments L -> placed files locate units relocate -> external_free_on files locate units relocate scope ->
    value_links_on files locate V scope -> image_links_on files locate units relocate V L scope ->
    forall i D c (InScope : scope i = true), let A := files i in let w := rebind base D in entry files locate relocate w i c ->
      ImageEnter.called files locate units relocate V L start first i D c ->
@@ -216,7 +216,7 @@ Corollary safe_on_shared scope :
   closed_scope files locate units start scope ->
   (forall i, scope i = true -> built (files i)) -> (forall i, scope i = true -> needs_dynamic (program (files i)) = false) ->
   LinkedRows.environments L -> placed files locate units relocate -> image_linked files locate units relocate ->
-  external_free_on files locate units scope -> value_links_on files locate V scope ->
+  external_free_on files locate units relocate scope -> value_links_on files locate V scope ->
   direct_services_on files locate V scope -> image_links_on files locate units relocate V L scope ->
   entry files locate relocate base start first -> locate (SelectReturn.caller_pc (call_machine first)) = None ->
   safe_execution files locate units relocate V L start first.
@@ -229,7 +229,7 @@ Corollary safe_shared :
   (forall i, fixed_file (files i)) ->
   (forall (Linked : image_linked files locate units relocate) (Services : direct_services files locate V),
    (forall i, built (files i)) -> (forall i, needs_dynamic (program (files i)) = false) ->
-   LinkedRows.environments L -> placed files locate units relocate -> external_free files locate units ->
+   LinkedRows.environments L -> placed files locate units relocate -> external_free files locate units relocate ->
    value_links files locate V -> image_links files locate units relocate V L ->
    forall i D c, let A := files i in let w := rebind base D in entry files locate relocate w i c ->
      ImageEnter.called files locate units relocate V L start first i D c ->
@@ -237,7 +237,7 @@ Corollary safe_shared :
        (mode files locate units relocate V L i D Linked (Services i))) ->
   (forall i, built (files i)) -> (forall i, needs_dynamic (program (files i)) = false) ->
   LinkedRows.environments L -> placed files locate units relocate -> image_linked files locate units relocate ->
-  external_free files locate units -> value_links files locate V -> direct_services files locate V ->
+  external_free files locate units relocate -> value_links files locate V -> direct_services files locate V ->
   image_links files locate units relocate V L -> entry files locate relocate base start first ->
   locate (SelectReturn.caller_pc (call_machine first)) = None -> safe_execution files locate units relocate V L start first.
 Proof.

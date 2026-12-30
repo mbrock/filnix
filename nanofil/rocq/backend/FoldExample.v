@@ -6,6 +6,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics.
 From Nanofil Require IRNotation.
 From Backend Require Import Asm Plan Layout Regs Amd64Flow Amd64File Amd64Word Amd64Machine
   Amd64ProcedureLoop Amd64Compiled Amd64AuditCompiler Gimso SelectCrossEdge FunctionImage.
+From Backend Require ImageBinding.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -153,7 +154,7 @@ Example two_callers : placed files locate units symbols /\ image_linked files lo
   forall i, validated (program (files i)) /\ compiles_to_amd64 (program (files i)) (code (files i)).
 Proof.
   split; [exact layout|]. split.
-  - split.
+  - apply ImageBinding.preserve.
     + intros i s. right. split; [apply library|reflexivity].
     + intros i j s p q _ I J _ _. destruct (weak _ _ _ I) as [_ ->]. destruct (weak _ _ _ J) as [_ ->].
       change (pc i 125 = pc j 125). unfold pc. change (shared 125) with true.

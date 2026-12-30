@@ -8,7 +8,7 @@ From Backend Require ImageViews.
 From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Flow
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime SelectImport
   SelectCrossEdge FunctionImage FileCuts ImagePolicy ImageHistory ImagePoint.
-From Backend Require ImageRoutes UniqueCheck StructureCheck ImageAdmission LinkedIR.
+From Backend Require ImageRoutes UniqueCheck StructureCheck ImageAdmission LinkedIR ImageBinding.
 Import ListNotations.
 Local Open Scope string_scope.
 
@@ -64,6 +64,7 @@ Proof.
     exists inv. split; [exact Cuts|]. split; [now apply Resume|].
     destruct Active as [_ (history & Run & Depth)]. exact (Replay _ _ _ _ Run Depth). }
   clear Resume. destruct Offer as [name k r site b xs m F thread D' Over Ask|
+    name x site b xs m F thread D' Bound Ask Key Answer|
     line n k r m receive Local Form Route Target Align Limit Low High Mem Request|
     site b xs m F thread D' sig Ask Sig Jump|site b xs m F thread D' j' q' r k Ask Route Def Hit].
   - pose proof (ImageRoutes.redirect files locate units relocate i Linked (ins0 "call" [sym name]) u name k r eq_refl Over) as Hit.
@@ -73,6 +74,7 @@ Proof.
     eexists. exists j,D'. eexists. split; [eapply FunctionImage.direct; eassumption|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|].
     destruct Target as [_ [Env _]]. unfold delivery in Continue. rewrite Env in Continue. exact Continue.
+  - rewrite (ImageBinding.missed _ _ _ _ _ _ _ _ Bound) in Away. discriminate.
   - rewrite Away in Route. injection Route as J Q. subst k r.
     exists (Suspend i (S p) D c receive),i,D,c. split; [eapply FunctionImage.get; eassumption|].
     split; [reflexivity|]. split; [reflexivity|]. split; [reflexivity|]. now split.

@@ -58,7 +58,7 @@ Qed.
 Theorem thunk : thunk_admission files locate unit_of relocate V L i D c.
 Proof.
   intros (_ & Links & Start) site b xs m p u F thread D' j q inner Unique Ask Hit.
-  destruct (Links D c Start) as (_ & _ & _ & _ & _ & _ & Route).
+  destruct (Links D c Start) as (_ & _ & _ & _ & _ & _ & _ & Route).
   destruct (Route _ _ _ _ _ _ _ _ _ Ask) as [(k & r & Ne & Found & Label & _ & Target & Entry & Runtime & Sites & _)|(_ & Miss & _)];
     [|rewrite Hit in Miss; discriminate].
   rewrite Hit in Found. inversion Found; subst k r.
@@ -114,7 +114,7 @@ Qed.
 Theorem thunk_return : thunk_acceptance files locate unit_of relocate V L i D c.
 Proof.
   intros Envs (_ & Links & Start) site b xs m p u F thread D' j q Ask Hit.
-  destruct (Links D c Start) as (_ & _ & Space & Overflow & _ & _ & Route).
+  destruct (Links D c Start) as (_ & _ & Space & Overflow & _ & _ & _ & Route).
   destruct (Route _ _ _ _ _ _ _ _ _ Ask) as [(k & r & _ & Found & _ & _ & [Link [Env _]] & Entry & _)|(_ & Miss & _)];
     [|rewrite Hit in Miss; discriminate].
   rewrite Hit in Found. inversion Found; subst k r.

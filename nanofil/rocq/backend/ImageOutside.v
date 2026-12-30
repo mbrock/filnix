@@ -33,7 +33,7 @@ Let w := ImageViews.active_world V i D.
 Variable pick : id -> plan_item -> bool.
 Variable others : list (plan_item -> bool).
 Let redirect := ImageRedirect.redirected files i pick.
-Let rest x := fam_outside md x && negb (ImageLibrary.fast_library files locate i w x).
+Let rest x := fam_outside md x && negb (ImageLibrary.fast_library files locate i relocate w x).
 
 (** Two files can define the same name. A proof about the wrong file
     tells us nothing about the call, so we check the linker's choice.
@@ -66,7 +66,8 @@ Qed.
     override a weak definition. We check the binding only at the sites
     that use the local proof. *)
 Definition local_binding name := exists p, label_pc (code A) name = Some p /\
-  (p < List.length (code A))%nat /\ forall j q, ~ overrides files units i name j q.
+  (p < List.length (code A))%nat /\ (forall j q, ~ overrides files units i name j q) /\
+  forall x, ~ bound_outside files locate units relocate i name x.
 
 Definition direct_binding x := forall line, In line (emitted x) ->
   (exists op suf args, line = Ins op suf args /\ op <> "call"%string) \/
@@ -102,9 +103,9 @@ Proof.
   apply andb_true_iff in Direct as [Call Pick]. rewrite <- fam_call_false in Call.
   refine (call_run_by (OutsideStep:=E) w md os a (env A) (fun _ _ _ => false) false false Built Unique Typed Valid s All mode Honest x c l pc u Calls Call Site Cut Machine Inv _).
   intros line Member v. destruct (Bind x (proj1 Site) Pick line Member) as [(op & suf & args & -> & Other)|
-      (name & -> & p & Label & Size & Local)].
+      (name & -> & p & Label & Size & Local & Inside)].
     + now apply ordinary_here.
-    + unfold stays. rewrite Policy. exact (ImageLibrary.direct_here files locate i units relocate name p v Linked Local Label Size).
+    + unfold stays. rewrite Policy. exact (ImageLibrary.direct_here files locate i units relocate name p v Linked Local Inside Label Size).
 Qed.
 
 (** The runtime describes the two words before a function object.
@@ -141,15 +142,15 @@ Proof.
     (SelectScope.outgoing_at _ _ _ Closed (proj1 Site) Scope) ltac:(discriminate) _ ltac:(discriminate) Pass Site Cut Machine Inv).
   intros _ ord eb off op idx dest name sig args g Act Decode Direct.
   destruct (Bind x (proj1 Site) Pick _ _ _ _ _ _ _ _ _ _ Act Decode Direct) as
-    ((p & Label & Size & Local) & (q & Get & Last & Here) & Link).
+    ((p & Label & Size & Local & Inside) & (q & Get & Last & Here & Getter) & Link).
   split; [rewrite Listing in Link; exact Link|]. split.
   - apply ImageLibraryLines.caller. intro v. unfold stays. rewrite Policy.
-    exact (ImageLibrary.direct_here files locate i units relocate _ p v Linked Local Label Size).
+    exact (ImageLibrary.direct_here files locate i units relocate _ p v Linked Local Inside Label Size).
   - split.
     + intro v. unfold stays. rewrite Policy.
       change (ImagePolicy.leaves files locate relocate i (ins0 "call" [plt (getter_symbol (name_text name))]) v = false).
-      pose proof (ImageLibrary.direct_here files locate i units relocate _ q v Linked Here Get Last) as At.
-      unfold ImagePolicy.leaves,foreign,destination,file_decode,local_call in At |- *. cbn [helper_form ins0 plt sym] in At |- *.
+      pose proof (ImageLibrary.direct_here files locate i units relocate _ q v Linked Here Getter Get Last) as At.
+      unfold ImagePolicy.leaves,foreign,destination,file_decode,local_call,outside_call in At |- *. cbn [helper_form ins0 plt sym] in At |- *.
       unfold A in Get. now rewrite Get in At |- *.
     + split; intros v dst At; unfold stays; rewrite Policy; unfold ImagePolicy.policy; cbn [SelectRun.leaves];
         unfold ImagePolicy.leaves,foreign,destination; fold A; rewrite Listing; cbn [code].
@@ -226,7 +227,7 @@ End Caller.
     caller that receives a buffer still needs a separate proof. *)
 Lemma file_rows :
   forall (Linked : image_linked files locate units relocate) (Services : services_at files locate V i),
-  built A -> free_at files locate units i -> links_at files locate units relocate V L i ->
+  built A -> free_at files locate units relocate i -> links_at files locate units relocate V L i ->
   forall D c, let w := ImageViews.active_world V i D in
     entry files locate relocate w i c -> SelectRuntime.ready w md c ->
     (exists pick others s, fixed_inputs D c pick others s) ->
@@ -259,7 +260,7 @@ Definition scope_inputs := forall i D c, scope i = true ->
 
 Theorem assemble : scope_inputs ->
   forall (Linked : image_linked files locate units relocate) (Services : direct_services_on files locate V scope),
-  (forall i, scope i = true -> built (files i)) -> external_free_on files locate units scope ->
+  (forall i, scope i = true -> built (files i)) -> external_free_on files locate units relocate scope ->
   image_links_on files locate units relocate V L scope ->
   forall i D c (InScope : scope i = true), let A := files i in let w := ImageViews.active_world V i D in
     entry files locate relocate w i c -> ImageEnter.called files locate units relocate V L start first i D c ->

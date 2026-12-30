@@ -67,12 +67,14 @@ Proof.
   destruct (Inside _ _ Active) as (_ & _ & (ir & Reach & _) & _).
   destruct (Transfer _ _ _ _ _ Active At Away) as (Room & accept & Offer & _).
   destruct Offer as [s k r site b xs m F thread D' Over Ask|
-    line name k r m answer Local Getter Actual Target Align Limit Low High Mem Chosen| |]; [| |discriminate|discriminate].
+    s x site b xs m F thread D' Bound Ask Key Answer|
+    line name k r m answer Local Getter Actual Target Align Limit Low High Mem Chosen| |]; [| | |discriminate|discriminate].
   - destruct Ask as (_ & _ & _ & _ & _ & sig & _). destruct sig as [sig [_ [-> _]]]. discriminate.
+  - rewrite (ImageBinding.missed _ _ _ _ _ _ _ _ Bound) in Away. discriminate.
   - assert (Bind : getter_binding files (ImageViews.active_world V i D) i j n).
     { destruct Request as [b [Function|(g & Data & _)]|loc K ro arrays g flag _ _ Data _ _ _ _ _ _];
         [left; now exists b|right; now exists g|right; now exists g]. }
-    destruct (Links i InScope D c Entry) as (_ & _ & _ & _ & _ & Honest & _).
+    destruct (Links i InScope D c Entry) as (_ & _ & _ & _ & _ & _ & Honest & _).
     destruct (Honest _ _ _ Route Bind) as (Runtime & Provider & Sites).
     pose proof (cache_clear _ _ _ (proj1 (proj2 Entry))) as Ready.
     destruct (ImageGetter.getter files locate relocate V i D c j q n p line u m receive (Good j ThereIn) Runtime
@@ -124,7 +126,7 @@ Proof.
     destruct (ImageAdmission.thunk files locate units relocate V L i old origin Admit _ _ _ _ _ _ _ _ _ _ _ Unique Ask Hit)
       as (_ & _ & Child).
     apply begin; [|exact Child| | |exact Label].
-    { destruct (Links i InScope old origin Entry) as (_ & _ & _ & _ & _ & _ & Route).
+    { destruct (Links i InScope old origin Entry) as (_ & _ & _ & _ & _ & _ & _ & Route).
       destruct (Route _ _ _ _ _ _ _ _ _ Ask) as [(k & r & _ & Found & _ & _ & _ & _ & _ & _ & _ & t & GetterAt)|(_ & Miss & _)];
         [|rewrite Hit in Miss; discriminate].
       rewrite Hit in Found. inversion Found; subst k r. exact (proj2 (proj2 Closed i InScope) _ _ _ GetterAt). }

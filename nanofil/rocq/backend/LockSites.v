@@ -7,6 +7,7 @@ From Backend Require Import Asm Layout Amd64Word Amd64Memory Amd64Machine Amd64S
   Amd64Procedure Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectRep SelectRuntime SelectCrossEdge
   Amd64GetterCache Amd64GetterCold Amd64AuditRegisters Amd64AuditTransfer SelectCold SelectReturn
   FunctionImage ViewFiles ViewReady ViewCold LockHeap LockPublish LockHelpers LockPath.
+From Backend Require ImageBinding.
 Import ListNotations PublishedData.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -28,6 +29,7 @@ Proof.
       * injection Step as J Q Event T. subst j q e v. destruct (IH _ _ E) as [-> Path]. split; [reflexivity|].
         change (nth_error (listing dst) p = Some (Ins op suf args)) in At.
         destruct Path as [p u n Lab _|p u _ _ Next]; [congruence|].
+        rewrite ImageBinding.symbolic in Local by reflexivity.
         apply (Next h). unfold at_line. rewrite (@nth_error_nth _ _ _ _ _ At). exact Local.
       * destruct (locate z) as [[a b]|]; [|discriminate]. injection Step as J Q Event T. subst e. discriminate.
 Qed.

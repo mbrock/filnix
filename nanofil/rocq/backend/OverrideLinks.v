@@ -93,6 +93,10 @@ Proof.
       destruct (site_args site) as [|[cl val] [|arg rest]]; try discriminate. injection Args as Eq. subst cl.
       change (limit u <= stack u + 0) in Room. lia. }
     split.
+    { intros site b xs m p u F thread D' n x _ Bad.
+      destruct (ImageBinding.reroutes _ _ _ _ _ _ _ Bad) as (key & Call & _).
+      rewrite (ImageBinding.silent _ _ _ _ _ _ original_pair) in Call. discriminate. }
+    split.
     { intros j q n Route _. split; [apply honest_at|].
       split; [exact (external_owner pair locate i j q n w _ (no_external_data i) Route)|].
       intros pc v g flag _ _ _ Import. discriminate. }

@@ -58,7 +58,7 @@ Theorem fast_row os (a : addresses rt (output_lines os)) (mode : routing a) :
   A = SelectCrossEdge.File md (output_lines os) rt a ge table ->
   SelectRun.leaves (policy_of mode) = ImagePolicy.leaves files locate relocate i ->
   row (OutsideStep:=effect) w md os a ge false mode (fun d => d = c)
-    (fun x => fam_outside md x && fast_library files locate i w x).
+    (fun x => fam_outside md x && fast_library files locate i relocate w x).
 Proof.
   intros Built Listing Policy x d l pc u -> _ Pass (X & Fn & List & Match) Cut Machine Inv.
   destruct Good as (Valid & [Ordinary ReadsOk] & _ & Environment).
@@ -132,6 +132,10 @@ Proof.
   pose proof (SelectFamilies.straight md os Built _ _ X Code Returns) as Quiet. rewrite length_app in Quiet.
   destruct (call_successor os md x ord eb b pre group post off op X List Act B E Align Prefix Pick Real) as [Done Next].
   rewrite <- Rest in Next. unfold finish in Done,Next. rewrite Code,length_app,Nat.add_assoc in Done,Next.
+  apply andb_true_iff in Guard as [Guard Local].
+  assert (NoBound : forall z, ~ FunctionImage.bound_outside files locate units relocate i target z).
+  { intros z (p & key & (_ & _ & Lab) & _ & Link & Diff & _).
+    unfold local_entry in Local. rewrite Lab,Link in Local. apply Z.eqb_eq in Local. contradiction. }
   destruct (routes files locate i w name sig units Guard) as
     ((dst & Object & OutOfImage) & (g & Symbol & OutsideGetter) & NoOverride & Absent).
   pose proof (answers files locate i units relocate V L D c name Links Entry Absent) as Imports.
@@ -150,7 +154,7 @@ Proof.
   { pose proof (proj1 Setup O _ eq_refl) as At. rewrite Nat.add_0_r in At. apply nth_error_Some. congruence. }
   assert (LocalCall : stays_on mode invoke).
   { apply ImageLibraryLines.caller. intro v. unfold stays. rewrite Policy.
-    refine (direct_here files locate i units relocate target entry v Linker NoOverride _ _); fold A; rewrite Listing; [exact Target|exact InRange]. }
+    refine (direct_here files locate i units relocate target entry v Linker NoOverride NoBound _ _); fold A; rewrite Listing; [exact Target|exact InRange]. }
   assert (LocalSetup : stays_on mode (SelectOutsideForm.setup name sig args)).
   { apply ImageLibraryLines.setup_here. intro v. unfold stays. rewrite Policy.
     refine (getter_here files locate i units relocate name g v Linker _ Symbol OutsideGetter). fold A; rewrite Listing; exact NoGetter. }
@@ -197,7 +201,7 @@ Lemma supply_scope (Services : FunctionImage.services_at files locate V i) s :
     policy_of mode = ImagePolicy.policy files locate units relocate w L i ->
     let task := row (OutsideStep:=effect) w md os a ge false mode (fun d => d = c) in
     channel_on (OutsideStep:=effect) w md os a ge false mode (fun d => d = c) s /\
-    task (fun x => fam_outside md x && negb (fast_library files locate i w x)) /\
+    task (fun x => fam_outside md x && negb (fast_library files locate i relocate w x)) /\
     (task (fam_outside md) -> Forall task (present_for md false false s))) ->
   ImageSelection.supplied effect w md ge rt c (SelectCrossEdge.addr A)
     (ImageSelection.mode files locate units relocate V L i D Linker Services).
@@ -212,7 +216,7 @@ Proof.
     destruct (Other os a mode Built File Route) as (Channels & Rest & Rows).
     refine (ImageSelection.supply effect w md ge rt c os a mode s Built Active Covered Channels (Rows _)).
     intros x d l pc u Allowed Path Pass.
-    destruct (fast_library files locate i w x) eqn:Fast.
+    destruct (fast_library files locate i relocate w x) eqn:Fast.
     - refine (fast_row os a mode Built File _ x d l pc u Allowed Path _); [now rewrite Route|now rewrite Pass,Fast].
     - refine (Rest x d l pc u Allowed Path _). now rewrite Pass,Fast. }
   apply Lift; [exact Listing|destruct A; reflexivity|reflexivity].

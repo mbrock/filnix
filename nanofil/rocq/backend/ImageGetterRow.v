@@ -76,7 +76,9 @@ Theorem offer c l pc u K ro arrays n :
 Proof.
   intros s line policy Resolve Copy Links Entry Ready Label Leaves Bound Room State Roots Preserve.
   change (ImagePolicy.leaves files locate relocate i line u = true) in Leaves.
-  unfold ImagePolicy.leaves in Leaves. destruct (foreign _ _ _ _ _ _) as [[j q]|] eqn:Foreign; [|discriminate].
+  unfold ImagePolicy.leaves in Leaves. destruct (foreign _ _ _ _ _ _) as [[j q]|] eqn:Foreign.
+  2: { unfold outside_call in Leaves. cbn [line helper_form ins0 plt] in Leaves.
+       unfold A in Label. rewrite Label in Leaves. discriminate. }
   destruct (Resolve u j q Foreign) as [Route Binding].
   pose proof Room as (Range & Align & Limit & Low & Sep & Access). fold s in Range,Limit,Low,Sep.
   assert (Ask : forall accept, getter_request files w c i j n line u accept ->

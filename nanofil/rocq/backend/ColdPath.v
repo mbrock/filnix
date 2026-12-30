@@ -14,7 +14,7 @@ Import ListNotations.
 Local Open Scope string_scope.
 From Stdlib Require Fin.
 From Backend Require Import SelectCold SelectCrossEdge ImageViews FunctionImage FileCuts ImageCold.
-From Backend Require ImagePoint.
+From Backend Require ImagePoint ImageOpcode.
 Section Cold.
 Context {count : nat}.
 Local Abbreviation id := (Fin.t count).
@@ -84,7 +84,9 @@ Proof.
   eapply line_path; [exact At|exact Decode|exact Own|intros n E; injection E as Eq; contradiction|].
   intro h. destruct (Go h) as (k & t & Step & Tail).
   assert (Run : step files locate relocate j r h x v = Some (next j k None,t)).
-  { unfold step. fold B. rewrite Local,Step. reflexivity. }
+  { pose proof (ImageOpcode.ordinary files locate relocate j op suf args v Other) as Silent.
+    unfold ImagePolicy.leaves in Silent. fold x in Silent. rewrite Local in Silent.
+    unfold step,routed_line. fold B. rewrite Local. destruct (outside_call _ _ _ _ _) ; [discriminate|]. now rewrite Step. }
   do 2 eexists. split; [exact Run|]. left. exists k. split; [reflexivity|]. apply Tail.
   exists log. split; [exact Depth|]. exact (FunctionImage.execute _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Reach At Run).
 Qed.

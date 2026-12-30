@@ -24,7 +24,10 @@ Proof.
   assert (Plain : helper_form (Ins op suf args) = Ins op suf args).
   { unfold helper_form. repeat first [reflexivity | contradiction Other; reflexivity |
       match goal with |- (match ?x with _ => _ end) = _ => destruct x end]. }
-  rewrite Plain.
+  assert (Silent : outside_call files locate relocate i (Ins op suf args) = None).
+  { unfold outside_call. rewrite Plain. repeat first [reflexivity | contradiction Other; reflexivity |
+      match goal with |- (match ?x with _ => _ end) = _ => destruct x end]. }
+  rewrite Silent,Plain.
   assert (No : (match Ins op suf args with
     | Ins "call" None [OPlt (LSym name)] =>
         match relocate i name with Some x => lookup files locate i x | None => None end

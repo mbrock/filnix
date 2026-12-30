@@ -52,9 +52,15 @@ Definition external_fast w n sig :=
       | _,_ => false end
   | _,_ => false end.
 
-Definition fast_library w x := match SelectDriver.action x with
+Definition local_entry (relocate : id -> string -> option Z) name :=
+  match label_pc (code A) name, relocate i name with
+  | Some p, Some x => Z.eqb x (address_of (addr A) p)
+  | _,_ => false end.
+
+Definition fast_library relocate w x := match SelectDriver.action x with
   | Instruction _ _ _ op => match SelectInvoke.decode_named (SelectFamilies.unmark op) with
-    | Some (_,_,TEntry n (SigNumber sig),_) => external_fast w n sig
+    | Some (_,_,TEntry n (SigNumber sig),_) =>
+        external_fast w n sig && local_entry relocate (SelectOutsideForm.target n sig)
     | _ => false end
   | _ => false end.
 
@@ -90,7 +96,7 @@ Proof.
   intros Links Start Absent site b xs m p u F thread R [[Row Rest] Offer] k inner Registered.
   unfold only in Row. destruct (term_eqb (site_name site) n) eqn:Name; [|discriminate].
   apply term_eqb_eq in Name.
-  destruct (Links D c Start) as (_ & _ & _ & _ & _ & _ & Calls).
+  destruct (Links D c Start) as (_ & _ & _ & _ & _ & _ & _ & Calls).
   destruct (Calls site b xs m p u F thread R (conj (conj (conj Row Rest) Offer) Registered))
     as [(j & q & _ & _ & _ & Defined & _)|(_ & _ & _ & Answer)].
   - exact (False_rect _ (Absent j site Name Defined)).
@@ -110,9 +116,11 @@ Lemma getter_here units relocate n g u : image_linked files locate units relocat
   ImagePolicy.leaves files locate relocate i (ins0 "call" [plt (getter_symbol (name_text n))]) u = false.
 Proof.
   intros Linked Miss Symbol Out. set (s := getter_symbol (name_text n)) in *.
-  destruct (proj1 Linked i s) as [(j & q & (_ & _ & [a [_ [_ Label]]] & _) & _)|[_ Link]].
+  destruct (proj1 Linked i s) as [(j & q & (_ & _ & [a [_ [_ Label]]] & _) & _)|[[_ Link]|(x & a & key & (_ & _ & Label) & _)]].
+  3: { unfold A in Miss. congruence. }
   { unfold A in Miss. congruence. }
-  unfold ImagePolicy.leaves,foreign,destination,file_decode. fold A.
+  unfold ImagePolicy.leaves,foreign,destination,file_decode,outside_call. fold A.
+  cbn [helper_form ins0 plt]. rewrite Miss.
   change (local_call (code A) (ins0 "call" [plt s]) = None) in Miss. rewrite Miss.
   cbn [extra_decode helper_form ins0 plt].
   destruct (reporter_reason s); cbn [option_map].
@@ -125,16 +133,18 @@ Qed.
     The image looks there first, even if another file shares the
     same machine address. *)
 Lemma direct_here units relocate s p u : image_linked files locate units relocate ->
-  (forall j q, ~ overrides files units i s j q) -> label_pc (code A) s = Some p ->
+  (forall j q, ~ overrides files units i s j q) -> (forall x, ~ bound_outside files locate units relocate i s x) ->
+  label_pc (code A) s = Some p ->
   (p < List.length (code A))%nat ->
   ImagePolicy.leaves files locate relocate i (ins0 "call" [sym s]) u = false.
 Proof.
-  intros Linked No Label Bound. destruct (proj1 Linked i s) as [(j & q & Over & _)|[_ Link]].
+  intros Linked No Local Label Bound. destruct (proj1 Linked i s) as [(j & q & Over & _)|[[_ Link]|[x Outside]]].
+  3: { contradiction (Local x Outside). }
   { exact (False_rect _ (No j q Over)). }
   pose proof (@Amd64File.linked _ _ (addr A) s p Label) as Address.
   pose proof (proj2 (@Amd64File.resolve _ _ (addr A) (address_of (addr A) p) p) (conj Bound eq_refl)) as Line.
-  unfold ImagePolicy.leaves,foreign,destination,file_decode,local_call. cbn [helper_form ins0 sym plt].
-  unfold A in Label,Address,Line. rewrite Label,Link,Address. unfold lookup. rewrite Line.
+  unfold ImagePolicy.leaves,foreign,destination,file_decode,local_call,outside_call. cbn [helper_form ins0 sym plt].
+  unfold A in Label,Address,Line. rewrite Label,Link,Address,Z.eqb_refl. unfold lookup. rewrite Line.
   destruct (Fin.eq_dec i i); [reflexivity|contradiction].
 Qed.
 

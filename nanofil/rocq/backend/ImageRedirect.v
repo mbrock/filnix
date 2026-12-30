@@ -6,7 +6,7 @@ From Stdlib Require Fin.
 From Nanofil Require Import Term Maps Syntax Values Memory Semantics Dominance ExternalMachine.
 From Backend Require Import SelectTerms SelectCrossEdge FunctionImage.
 From Backend Require Abi Amd64AuditInterface Amd64AuditWorld SelectPacket SelectImportPacket
-  ImageViews ImageRedirectCall ImageRedirectSetup.
+  ImageViews ImageRedirectCall ImageRedirectSetup ImageRoutes ImageBinding.
 From Backend Require Import Asm Plan Layout Emit Regs Fuse Amd64Word Amd64Memory Amd64Machine Amd64AllocatedHome
   Amd64Step Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64Labels Amd64AuditCompiler
   Amd64Compiled Amd64File Located LocatedAllocation LocatedTyped Gimso SelectRep SelectFile SelectLayout
@@ -88,10 +88,9 @@ Definition resolution x := exists n sig r args g q dest,
 Definition redirected (pick : id -> plan_item -> bool) x :=
   existsb (fun j => candidate (program A) (program (files j)) x && pick j x) (all_ids count).
 
-(** The image policy sends the caller's request directly to the
-    overriding file. The fixed entry lets the caller restore its
-    own frame when that file returns. *)
-Theorem fast_row : built A -> image_linked files locate units relocate ->
+(** Both strong targets receive the original packet. The caller restores
+    the same frame regardless of which target answered the request. *)
+Theorem straight_row : built A -> image_linked files locate units relocate ->
   links_at files locate units relocate V L i -> entry files locate relocate w i c ->
   SelectRuntime.ready w (program A) c ->
   forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
@@ -99,9 +98,12 @@ Theorem fast_row : built A -> image_linked files locate units relocate ->
     A = File (program A) (output_lines os) (rt A) a (env A) (table A) ->
     policy_of mode = ImagePolicy.policy files locate units relocate w L i ->
     forall pick : plan_item -> bool,
-      (forall x, In x (items (program A)) -> pick x = true -> resolution x) ->
+      (forall x, In x (items (program A)) -> pick x = true -> exists n sig r args dest,
+        request x = Some (n,sig,r,args) /\ SelectRuntime.fast_object w n = Some (sig,dest) /\
+        ((exists j q, overrides files units i (SelectOutsideForm.target n sig) j q) \/
+          bound_outside files locate units relocate i (SelectOutsideForm.target n sig) dest)) ->
       SelectFamilies.row (OutsideStep:=LinkedIR.E_link L) w (program A) os a (env A) false mode (fun d => d = c)
-        (fun x => candidate (program A) (program B) x && pick x).
+        (fun x => fam_outside (program A) x && pick x).
 Proof.
   intros Good Linker Links Entry Fixed os a mode Built Listing Policy pick Resolve.
   fold md ge effect. fold md in Built,Resolve. intros x d l pc u -> _ Pass (X & Fn & List & Match) Cut Machine Inv.
@@ -112,8 +114,8 @@ Proof.
     exact (SelectTyped.open_operands md ge _ _ _ _ _ _ Valid Ordinary ReadsOk (proj1 Env)
       (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ok))) Start
       (SelectTyped.typed_call w md Valid ge d fuel init first Env Ok Neg Start) here Reach). }
-  unfold candidate in Pass. rewrite !andb_true_iff in Pass. destruct Pass as [[Ok _] Chosen].
-  destruct (Resolve x X Chosen) as (n & number & result & actuals & g & point & dst & Request & Over & Object & Table).
+  apply andb_true_iff in Pass as [Ok Chosen].
+  destruct (Resolve x X Chosen) as (n & number & result & actuals & dst & Request & Object & Route).
   unfold request in Request. unfold fam_outside,thunk_family,thunk_for,thunk_with in Ok.
   destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
   destruct (decode_named (unmark op)) as [[[[idx d] [|name tag]] args]|] eqn:Dec; try discriminate.
@@ -181,7 +183,7 @@ Proof.
   pose proof (SelectFamilies.straight md os Built _ _ X Code Returns) as Quiet. rewrite length_app in Quiet.
   destruct (call_successor os md x ord eb b pre group post off op X List Act Index E Align Prefix Pick Real) as [Done Next].
   rewrite <- Rest in Next. unfold finish in Done,Next. rewrite Code,length_app,Nat.add_assoc in Done,Next.
-  destruct (Links D c Entry) as [[Rows _] _].
+  destruct (Links D c Entry) as ([Rows _] & _ & _ & _ & _ & Answer & _).
   fold (ImageViews.active_world V i D) in Rows.
   fold A in Rows. rewrite Listing in Rows.
   cbn [SelectCrossEdge.program SelectCrossEdge.rt SelectCrossEdge.addr SelectCrossEdge.env SelectCrossEdge.table] in Rows.
@@ -190,9 +192,8 @@ Proof.
   { split; [exists (fn x),b,res,args; auto|]. auto 6. }
   destruct (Call name _ _ res args External Member InBlock InCall) as (binding & tag & Row & Signature & Ret & Dispatch).
   fold w in Dispatch. rewrite Object in Dispatch. destruct Dispatch as (_ & Params & _).
-  destruct (Lookup name binding Row) as (_ & Find & Global & _ & NotFree & Named & _).
-  assert (Impl : SelectImport.symbol_name binding = impl_symbol sig (name_text name)).
-  { rewrite Table in Row. now injection Row as <-. }
+  destruct (Lookup name binding Row) as (_ & Find & Global & _ & NotFree & Named & _ & _ & FastEntry).
+  fold w in FastEntry. rewrite Object in FastEntry. destruct FastEntry as (_ & _ & Impl & Address).
   refine (ImageRedirectSetup.setup w md os a ge c mode (SelectFileExit.local_result effect w ge)
     s u (start os x) (fn x) st (b_label b) lead rest (b_jump b) cs m fuel (lowered x) rc d name target args xs zs
     Inv State Skip Member Plan Ctx Linked Depth Room Given Len Here _ _ _).
@@ -200,10 +201,20 @@ Proof.
   { now rewrite Len. }
   intros p v Resume Range Space Packet Bound Line Open.
   refine (ImageRedirectCall.cross files locate units relocate i L w md os a ge (table A) c mode atcall
-    (mkCallSite (b_label b) res name args rest (b_jump b)) binding xs zs s u (lowered x) rc d sig target j point p v _ _
-    Listing Policy Linker Over Honest Inv Bank AtCall
+    (mkCallSite (b_label b) res name args rest (b_jump b)) binding xs zs s u (lowered x) rc d sig target p v _ _
+    Listing Policy _ Honest Inv Bank AtCall
     (replay_local w md ge c _ _ [] Program Ready Replay Loc) _ Objects State' eq_refl Member Older Plan Ctx Linked Depth Home eq_refl
     _ Row External Named Ret Params Sig eq_refl Impl Given _ eq_refl Range (fun _ _ H => H) Space Packet Bound Line _ Open _ _ _).
+  - intros F thread D' Ask. destruct Route as [(j' & point & Over)|ExternalTarget].
+    + split.
+      * unfold ImagePolicy.leaves. rewrite (ImageRoutes.redirect files locate units relocate i Linker (ins0 "call" [sym target]) v target j' point eq_refl Over). reflexivity.
+      * eapply ImagePolicy.public_call; eassumption.
+    + destruct (ImageBinding.reroutes _ _ _ _ _ _ _ ExternalTarget) as (key & OutCall & _).
+      split.
+      * unfold ImagePolicy.leaves. rewrite OutCall. now destruct (foreign _ _ _ _ _ _).
+      * eapply ImagePolicy.outside_entry; [exact ExternalTarget|exact Ask| |].
+        -- fold A. rewrite Listing. exact Address.
+        -- exact (proj2 (proj2 (proj2 (Answer _ _ _ _ _ _ _ _ _ _ _ Ask ExternalTarget)))).
   - split; [reflexivity|]. split; [reflexivity|]. split; [exact Neg|intros; discriminate].
   - repeat split; assumption.
   - intros K ro Active. exact (proj2 (proj2 (SelectPollPath.follow _ _ _ _ _ _ K m ro u Valid Plain Reads Env Ready Path Loc Active))).
@@ -212,6 +223,26 @@ Proof.
     unfold SelectImportPacket.import_pop in H. unfold SelectCall.continuation in Len. lia.
   - rewrite <- Resume,Len; exact Done.
   - rewrite <- Resume,Len. intros; apply Next; reflexivity.
+Qed.
+
+Theorem fast_row : built A -> image_linked files locate units relocate ->
+  links_at files locate units relocate V L i -> entry files locate relocate w i c ->
+  SelectRuntime.ready w (program A) c ->
+  forall os (a : addresses (rt A) (output_lines os)) (mode : routing a),
+    force_pieces (Regs.module_code_allocated (program A)) = Some os ->
+    A = File (program A) (output_lines os) (rt A) a (env A) (table A) ->
+    policy_of mode = ImagePolicy.policy files locate units relocate w L i ->
+    forall pick : plan_item -> bool,
+      (forall x, In x (items (program A)) -> pick x = true -> resolution x) ->
+      SelectFamilies.row (OutsideStep:=LinkedIR.E_link L) w (program A) os a (env A) false mode (fun d => d = c)
+        (fun x => candidate (program A) (program B) x && pick x).
+Proof.
+  intros Good Linker Links Entry Ready os a mode Built Listing Policy pick Resolve x d l pc u Allowed Path Pass.
+  apply andb_true_iff in Pass as [Test Chosen]. apply andb_true_iff in Test as [Ok _].
+  refine (straight_row Good Linker Links Entry Ready os a mode Built Listing Policy pick _
+    x d l pc u Allowed Path (proj2 (andb_true_iff _ _) (conj Ok Chosen))).
+  intros y Y Pick. destruct (Resolve y Y Pick) as (n & sig & r & args & g & q & dest & Req & Over & Obj & _).
+  exists n,sig,r,args,dest. split; [exact Req|]. split; [exact Obj|]. left. now exists j,q.
 Qed.
 End Image.
 

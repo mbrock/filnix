@@ -40,10 +40,13 @@ Proof.
   assert (List.filter (fam_variadic together) (items together) = chosen) as Eq by (vm_compute; reflexivity).
   rewrite <- Eq. exact (proj2 (filter_In (fam_variadic together) x (items together)) (conj Member Pass)).
 Qed.
-Lemma here name p : label_pc listing name = Some p -> (p < List.length listing)%nat -> local_binding files unit src name.
+Lemma here name p : label_pc listing name = Some p -> (p < List.length listing)%nat ->
+  local_binding files where_at unit bind src name.
 Proof.
   intros Label Range. exists p. split; [exact Label|]. split; [exact Range|].
-  intros j q [Ne [Same _]]. destruct (either_file j) as [->| ->]; [contradiction|discriminate].
+  split.
+  - intros j q [Ne [Same _]]. destruct (either_file j) as [->| ->]; [contradiction|discriminate].
+  - intros x (q & key & _ & _ & _ & _ & _ & _ & External). discriminate.
 Qed.
 Lemma binding D : SelectImport.variadic_link (rebind shared D) together map0 (TAtom "leaf") leaf.
 Proof.
@@ -55,7 +58,7 @@ Proof.
 Qed.
 Example selected D : validated together /\ List.length chosen = 1%nat /\
   forall x, In x (items together) -> fam_variadic together x = true ->
-    named_binding files unit (ImageViews.constant shared) src D x.
+    named_binding files where_at unit bind (ImageViews.constant shared) src D x.
 Proof.
   split; [vm_compute; reflexivity|]. split; [vm_compute; reflexivity|].
   intros x Member Pass. destruct (pick x Member Pass) as [<-|[]].

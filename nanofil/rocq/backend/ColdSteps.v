@@ -121,16 +121,18 @@ Proof.
   - intros n E. injection E as <-. split; [exact Local|]. split; [exact Foreign|]. unfold helper. fold W s. tauto.
   - intro h. pose proof (external_plt (addr B) h pc name v Local ltac:(destruct Names as [<-|[<-|[]]]; discriminate)) as Step.
     assert (No : reporter_reason name = None) by (destruct Names as [<-|[<-|[]]]; reflexivity).
+    assert (Silent : routed_line files locate relocate j (ins0 "call" [plt name]) = ins0 "call" [plt name]).
+    { unfold routed_line,outside_call. cbn [helper_form ins0 plt]. fold B. now rewrite Local. }
     rewrite No in Step. unfold helper_result in Step. destruct (call_helper (rt B) name v) as [t|] eqn:Call.
     + assert (Run : step files locate relocate j pc h (ins0 "call" [plt name]) v = Some (next j (S pc) None,t)).
-      { unfold step. fold B. rewrite Foreign,Step. reflexivity. }
+      { unfold step. fold B. rewrite Foreign,Silent,Step. reflexivity. }
       do 2 eexists. split; [exact Run|]. left. exists (S pc). split; [reflexivity|].
       apply (Next t Valid Loan eq_refl (borrowed_ok _ _ H _ _ _ _ Input Loan Call)).
       exists log. split; [exact Depth|]. exact (FunctionImage.execute _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Reach At Run).
     + assert (Ordinary : ~ reporter name) by (destruct Names as [<-|[<-|[]]]; unfold reporter; simpl; intuition discriminate).
       destruct (total _ _ H name v Input Ordinary Call) as [why Halt]. unfold runtime_stop in Step. rewrite Halt in Step.
       exists (done (RuntimeStop name why)),v. split.
-      * unfold step. fold B. unfold ins0 in *. rewrite Foreign,Step. reflexivity.
+      * unfold step. fold B. unfold ins0 in *. rewrite Foreign,Silent,Step. reflexivity.
       * right; right. exists name,why. split; [reflexivity|]. split; [reflexivity|]. split; [exact Call|].
         split; [exact Halt|exact (stop_ok _ _ H _ _ _ Input Call Halt)].
 Qed.

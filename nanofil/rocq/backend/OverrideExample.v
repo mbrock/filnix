@@ -8,6 +8,7 @@ From Nanofil Require Import Syntax Semantics.
 From Backend Require Import Asm Amd64Word Amd64Machine Amd64Step Amd64Flow Amd64Procedure
   Amd64ProcedureLoop Amd64File Gimso SelectTerms SelectStubExample SelectLinkExample
   SelectCrossRun SelectCrossEdge SelectCrossLinks SelectCrossPair FunctionImage.
+From Backend Require ImageBinding.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -70,10 +71,9 @@ Proof.
   apply String.eqb_eq in Only. subst dst. vm_compute in At. now injection At as <-.
 Qed.
 
-Lemma linked_pair : image_linked pair locate units relocate.
+Lemma original_pair : ImageBinding.old_linked pair locate units relocate.
 Proof.
-  split.
-  - intros i name. unfold relocate. destruct (Fin.eq_dec i source_id) as [->|Ne].
+  intros i name. unfold ImageBinding.original,relocate. destruct (Fin.eq_dec i source_id) as [->|Ne].
     + destruct (String.eqb_spec name symbol) as [->|Diff].
       * left. exists leaf_id,5%nat. split; [exact redirects|]. split.
         -- split; [reflexivity|]. intros j Other. apply (disjoint leaf_id j Other _ 5%nat). reflexivity.
@@ -81,7 +81,12 @@ Proof.
       * right. split; [|reflexivity]. intros j q H. exact (Diff (proj1 (proj2 (only_override _ _ _ _ H)))).
     + right. split; [intros j q H; exact (Ne (proj1 (only_override _ _ _ _ H)))|].
       destruct (either_file i) as [->| ->]; [contradiction|reflexivity].
-  - intros i j name p q _ W _ No. destruct (weak _ _ _ W) as [-> [-> _]].
+Qed.
+
+Lemma linked_pair : image_linked pair locate units relocate.
+Proof.
+  apply ImageBinding.preserve; [exact original_pair|].
+  intros i j name p q _ W _ No. destruct (weak _ _ _ W) as [-> [-> _]].
     elim (No _ _ redirects).
 Qed.
 

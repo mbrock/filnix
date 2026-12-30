@@ -68,7 +68,7 @@ Proof.
   - apply ImageArms.direct; [exact Restart|exact (redirect files locate unit_of relocate i Linked)].
   - split; [now apply ImageArms.thunk|]. split.
     + now apply ImageArms.getter.
-    + apply ImageArms.inside; [exact Restart| |exact Ready|exact Seed].
+    + apply ImageArms.inside; [exact Restart|exact Linked| |exact Ready|exact Seed].
       exact (conj Valid (conj Covered (conj Built Env))).
 Qed.
 End Image.

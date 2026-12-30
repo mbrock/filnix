@@ -119,6 +119,7 @@ Proof.
       change (nth_error listing p = Some (Ins op suf args)) in At. rewrite At in All. intros ->. discriminate. }
     pose proof (ImageOpcode.ordinary pair locate relocate leaf_id op suf args u No) as Local.
     unfold ImagePolicy.leaves in Local. unfold step in Step. destruct (foreign _ _ _ _ _ _) as [[k r]|]; [discriminate|].
+    unfold routed_line in Step. destruct (outside_call _ _ _ _ _) eqn:Silent; [discriminate|].
     destruct (file_step _ _ _ _ _) as [[[z|[[y| |]| | | |]] t]|] eqn:Go; try discriminate.
     + inversion Step; subst. destruct (IH n Level) as [-> _]. split; [reflexivity|]. split; [reflexivity|].
       exact (SelectDriver.reaches_step target c p u op suf args h q v Reach At Go).
