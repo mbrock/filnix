@@ -3030,13 +3030,13 @@ Context (scope : func -> bool).
 Hypothesis Checks : SelectScope.all_on family md scope = true.
 
 Theorem thunk_run table extended builtin variadic : (extended = true -> SelectLibrary.long_generic w) -> SelectRuntime.honest w rt -> forall x c l pc u,
-  SelectScope.outgoing md scope (fn x) ->
-  SelectLibrary.open_links_for extended OutsideStep w table rt _ a md ge c ->
+  scope (fn x) = true -> SelectScope.outgoing md scope (fn x) ->
+  SelectLibrary.open_links_on scope extended OutsideStep w table rt _ a md ge c ->
   thunk_for (if builtin || variadic then false else extended) builtin variadic md x = true -> site os md x l pc -> cuts os md pc = true -> amd64_reaches a c pc u ->
   inv w md os a ge c l pc u -> segment FileCall.owned (SelectFileExit.file_result OutsideStep w ge) a hs ge lo
     (cuts os md) (rep os md (inv w md os a ge)) c false l pc u.
 Proof.
-  intros Long Honest x c l pc u Calls Link Ok (X & Fn & List & Match) Cut Machine Inv.
+  intros Long Honest x c l pc u InScope Calls Link Ok (X & Fn & List & Match) Cut Machine Inv.
   unfold thunk_for in Ok. destruct (action x) as [| |ord eb off op| |] eqn:Act; try discriminate.
   destruct (decode_named (unmark op)) as [[[[idx d] [|name tag]] args]|] eqn:Dec; try discriminate.
   apply named_spec in Dec. destruct (unmark_spec op (context x) (eb_label eb)) as [Lines Count].
@@ -3183,7 +3183,7 @@ Proof.
       destruct (SelectRuntime.fast_object w name) as [[tag addr]|] eqn:Object.
       + destruct Route as (<- & Params & _). left. split; [left; now exists binding|now exists addr].
       + right. split; [exact External|]. split; [reflexivity|]. split; [exact Generic|]. split; [|now exists binding].
-        destruct extended; [|exact (proj2 Route)]. destruct (proj2 Route) as [Ok|Bad]; [exact Ok|].
+        rewrite InScope in Route. destruct extended; [|exact (proj2 Route)]. destruct (proj2 Route) as [Ok|Bad]; [exact Ok|].
         unfold SelectLibrary.long_capable,Abi.call_symbol_signature in Bad. rewrite Sig in Bad.
         cbn in Safe. apply negb_true_iff in Safe. cbn iota in Bad. now rewrite Safe in Bad. }
   destruct (scalar_resume os md x rc false target _ d q (Abi.fast_args args) _ (mixed_free rc (Abi.fast_args args) _) Slot Target Code) as [Len Returns].
@@ -4180,19 +4180,23 @@ Theorem simulation_for table s (admit : Syntax.module -> function_call -> Prop) 
   SelectScope.closed_calls md s = true -> SelectScope.all_on family md s = true ->
   SelectScope.confined OutsideStep md ge (admit md) s ->
   (forall c why v o m, SelectFileExit.file_result OutsideStep w ge c why v o m -> target c why v o m) -> plain_module md -> no_dropped_reads md -> environment_of md rt ge -> SelectRuntime.honest w rt ->
-  (forall c, admit md c -> SelectRuntime.ready w md c /\ s (call_function c) = true /\ SelectLibrary.open_links_for enabled OutsideStep w table rt _ a md ge c) ->
+  (forall c, admit md c -> SelectRuntime.ready w md c /\ s (call_function c) = true /\ SelectLibrary.open_links_on s enabled OutsideStep w table rt _ a md ge c) ->
   family_sound (OutsideStep:=OutsideStep) family admit FileCall.owned target
     (fun _ _ addr program c => SelectRuntime.sites_for w program c addr) md os a hs ge (tracking OutsideStep md ge (admit md) settled).
 Proof.
   intros Long Closed Checks Bound Project Plain Keep Env Honest Policy.
   pose proof (SelectRuntime.linked_origins _ _ Honest) as Origins.
+  assert (Active : forall x c l pc, admit md c -> OpenLocated.open_reached OutsideStep md ge c l ->
+    site os md x l pc -> s (fn x) = true).
+  { intros x c l pc Allowed Actual Site.
+    rewrite <- (proj1 (proj2 Site)). exact (proj1 (Bound c l Allowed Actual)). }
   assert (Calls : forall x c l pc, admit md c -> OpenLocated.open_reached OutsideStep md ge c l ->
     site os md x l pc -> SelectScope.outgoing md s (fn x)).
   { intros x c l pc Allowed Actual Site. apply (SelectScope.outgoing_at _ _ _ Closed (proj1 Site)).
-    rewrite <- (proj1 (proj2 Site)). exact (proj1 (Bound c l Allowed Actual)). }
+    exact (Active _ _ _ _ Allowed Actual Site). }
   apply file_family.
   refine (simulation_on_for (FileRun a hs) (admit md) s admit target Checks Bound Project Plain Keep Env Honest _ _ _).
-  - intros c Allowed. destruct (Policy c Allowed) as (Ready & Active & _). auto.
+  - intros c Allowed. destruct (Policy c Allowed) as (Ready & Entry & _). auto.
   - intros x c l pc u Allowed Actual Channel Site Cut Machine Inv.
     apply orb_true_iff in Channel as [Return|Dynamic].
     2: { destruct (Policy c Allowed) as (_ & _ & _ & _ & [Local Account] & _).
@@ -4253,11 +4257,11 @@ Proof.
     + exact (SelectForward.forward_run w md os a ge hs Valid Built Unique Typed Origins x c l pc u H Site Cut Machine Inv).
     + exact (polling Plain Keep (environment_base _ _ _ Env) Honest x c l pc u H Site Cut Machine Inv).
     + exact (call_run s Checks Honest x c l pc u (Calls _ _ _ _ Allowed Actual Site) H Site Cut Machine Inv).
-    + exact (thunk_run s Checks table enabled false false Long Honest x c l pc u (Calls _ _ _ _ Allowed Actual Site)
+    + exact (thunk_run s Checks table enabled false false Long Honest x c l pc u (Active _ _ _ _ Allowed Actual Site) (Calls _ _ _ _ Allowed Actual Site)
         (proj2 (proj2 (Policy c Allowed))) H Site Cut Machine Inv).
-    + exact (thunk_run s Checks table enabled true false Long Honest x c l pc u (Calls _ _ _ _ Allowed Actual Site)
+    + exact (thunk_run s Checks table enabled true false Long Honest x c l pc u (Active _ _ _ _ Allowed Actual Site) (Calls _ _ _ _ Allowed Actual Site)
         (proj2 (proj2 (Policy c Allowed))) H Site Cut Machine Inv).
-    + exact (thunk_run s Checks table enabled false true Long Honest x c l pc u (Calls _ _ _ _ Allowed Actual Site)
+    + exact (thunk_run s Checks table enabled false true Long Honest x c l pc u (Active _ _ _ _ Allowed Actual Site) (Calls _ _ _ _ Allowed Actual Site)
         (proj2 (proj2 (Policy c Allowed))) H Site Cut Machine Inv).
     + exact (fast_run s Checks Env Honest x c l pc u (Calls _ _ _ _ Allowed Actual Site) H Site Cut Machine Inv).
     + destruct (Policy c Allowed) as (_ & _ & [Rows Direct] & _ & _ & _ & _ & Weak).
@@ -4382,14 +4386,14 @@ Definition covered_at := covered_at_for false.
 Lemma entry_allocates md f : covered_at md f -> plain_module md /\ no_dropped_reads md.
 Proof. intros (s & _ & Plain & Reads & _). now split. Qed.
 
-Lemma selection_entry_for enabled w table (Long : enabled = true -> SelectLibrary.long_generic w) md code rt (a : line_addresses rt code) hs ge f :
-  validated md -> In (IFunc f) md -> covered_at_for enabled md f -> compiles_to_amd64 md code ->
-  environment_of md rt ge -> SelectRuntime.honest w rt -> SelectLibrary.links_for enabled OutsideStep w table rt code a md ge ->
+Lemma selection_entry_on (s : func -> bool) enabled w table (Long : enabled = true -> SelectLibrary.long_generic w) md code rt (a : line_addresses rt code) hs ge f :
+  validated md -> In (IFunc f) md -> s f = true /\ SelectScope.covered_on (family_for enabled) md s -> compiles_to_amd64 md code ->
+  environment_of md rt ge -> SelectRuntime.honest w rt -> SelectLibrary.links_on_for s enabled OutsideStep w table rt code a md ge ->
   inhabited (SelectFile.selected (OutsideStep:=OutsideStep) (fun c => from_entry (SelectRuntime.ready w) f md c /\
     returns_outside a c /\ sites w rt code a md c) FileCall.owned (FileCall.result (SelectRuntime.function_lower w))
     a hs ge (layout_of md)).
 Proof.
-  intros Valid Member (s & Active & Plain & Reads & Closed & Checks) (os & Built & -> & Unique) Env Honest Link.
+  intros Valid Member (Active & Plain & Reads & Closed & Checks) (os & Built & -> & Unique) Env Honest Link.
   set (admit := from_entry (SelectRuntime.ready w) f).
   assert (Bound : SelectScope.confined OutsideStep md ge (admit md) s).
   { apply SelectScope.reached_inside; [exact (proj1 (environment_base _ _ _ Env))|exact Closed|].
@@ -4402,8 +4406,36 @@ Proof.
         (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Start
         (SelectTyped.typed_call w md Valid ge c fuel init first Base Ready Neg Start) l Reach).
     + intros c why v o m [Result _]. exact Result.
-    + intros c [Ready Eq]. split; [exact Ready|]. split; [now rewrite Eq|now apply SelectLibrary.open_closed_for].
+    + intros c [Ready Eq]. split; [exact Ready|]. split; [now rewrite Eq|now apply SelectLibrary.open_closed_on].
   - intros x c l pc u Site [_ [Allowed Path]]. exact (checked_site_for _ _ _ enabled _ _ _ _ _ _ Checks Bound Allowed Path Site).
+Qed.
+
+(** The same set of functions governs instruction selection and the
+    transfers through generic entries. A call through an unknown
+    pointer brings every local definition into that set. *)
+Theorem safe_scoped_entry w table md code f (s : func -> bool) :
+  validated md -> In (IFunc f) md -> s f = true -> SelectScope.covered_on family md s ->
+  compiles_to_amd64 md code -> memory_safe OutsideStep (SelectRuntime.honest w)
+    (from_entry (SelectRuntime.ready w) f) FileCall.owned (SelectLibrary.links_on s OutsideStep w table) (sites w) md code.
+Proof.
+  intros Valid Member Active Checks.
+  refine (GIMSO_entry OutsideStep (fun program g => s g = true /\ SelectScope.covered_on family program s)
+    (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned (FileCall.result (SelectRuntime.function_lower w))
+    (SelectLibrary.links_on s OutsideStep w table) (sites w) _
+    (selection_entry_on s false w table ltac:(discriminate)) md code f Valid Member (conj Active Checks)).
+  intros program g (_ & Plain & Reads & _). now split.
+Qed.
+
+Lemma selection_entry_for enabled w table (Long : enabled = true -> SelectLibrary.long_generic w) md code rt (a : line_addresses rt code) hs ge f :
+  validated md -> In (IFunc f) md -> covered_at_for enabled md f -> compiles_to_amd64 md code ->
+  environment_of md rt ge -> SelectRuntime.honest w rt -> SelectLibrary.links_for enabled OutsideStep w table rt code a md ge ->
+  inhabited (SelectFile.selected (OutsideStep:=OutsideStep) (fun c => from_entry (SelectRuntime.ready w) f md c /\
+    returns_outside a c /\ sites w rt code a md c) FileCall.owned (FileCall.result (SelectRuntime.function_lower w))
+    a hs ge (layout_of md)).
+Proof.
+  intros Valid Member [s Active] Built Env Honest Link.
+  exact (selection_entry_on s enabled w table Long md code rt a hs ge f Valid Member Active Built Env Honest
+    (SelectLibrary.restrict_links s enabled _ _ _ _ _ _ _ _ Link)).
 Qed.
 
 Lemma selection_entry w table md code rt (a : line_addresses rt code) hs ge f :
@@ -4437,9 +4469,9 @@ Theorem safe_entry w table md code f : validated md -> In (IFunc f) md -> covere
   compiles_to_amd64 md code -> memory_safe OutsideStep (SelectRuntime.honest w)
     (from_entry (SelectRuntime.ready w) f) FileCall.owned (SelectLibrary.links OutsideStep w table) (sites w) md code.
 Proof.
-  exact (GIMSO_entry OutsideStep covered_at (SelectRuntime.honest w) (SelectRuntime.ready w) FileCall.owned
-    (FileCall.result (SelectRuntime.function_lower w)) (SelectLibrary.links OutsideStep w table) (sites w)
-    entry_allocates (selection_entry w table) md code f).
+  intros Valid Member (s & Active & Checks) Built rt a ge c pc v Honest Env Link.
+  exact (safe_scoped_entry w table md code f s Valid Member Active Checks Built rt a ge c pc v Honest Env
+    (SelectLibrary.links_imply_links_on s _ _ _ _ _ _ _ _ Link)).
 Qed.
 
 Theorem outcomes_entry w table md code f : validated md -> In (IFunc f) md -> covered_at md f ->

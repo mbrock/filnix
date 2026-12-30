@@ -221,12 +221,12 @@ Proof.
   intros dst here u j _ (-> & -> & Done) To. change (j = fast) in To. now subst j.
 Qed.
 
-Lemma thunk_segment {extended} l call sig addr start exit resume pl rc dest parent before ls entry xs zs K ro arrays initial pc :
+Lemma thunk_segment {scope extended} l call sig addr start exit resume pl rc dest parent before ls entry xs zs K ro arrays initial pc :
   let n := site_name call in let args := site_args call in let f := lf_fn (lc_frame l) in
   let pop := import_pop args in let lines := setup n sig args in let fast := (start + List.length lines)%nat in
   let moves := (release pop ++ rfast_result rc Registers (channels_of dest))%list in let last := (resume + List.length moves)%nat in
   let links := frame_link rc parent :: ls in
-  SelectRuntime.honest w rt -> SelectLibrary.open_links_for extended OutsideStep w table rt _ a md ge c ->
+  SelectRuntime.honest w rt -> SelectLibrary.open_links_on scope extended OutsideStep w table rt _ a md ge c ->
   inv w md os a ge c initial pc before -> reached md ge c l -> open_replay LinkedIR.E_boundary md ge c l -> frame_ready l ->
   local_objects f = [] ->
   call_at l call -> dispatch n args dest (site_result call) -> Abi.call_signature (site_result call) args = Some sig ->
@@ -414,7 +414,7 @@ Qed.
 
 (** An imported function and the builtin free both use the fast
     branch of the thunk. The local variadic case uses its other branch. *)
-Theorem import_segment {extended} (LocalExit : SelectCall.local_exit result) s u pc f st label lead rest j cs m fuel pl rc d n sig args xs zs addr start exit :
+Theorem import_segment {scope extended} (LocalExit : SelectCall.local_exit result) s u pc f st label lead rest j cs m fuel pl rc d n sig args xs zs addr start exit :
   let res := binding_of rc d in let call := mkCallSite label res n args rest j in
   let body := Call res (Global n) args :: rest in
   let initial := mkLConfig (mkLFrame f st [] None (Exec label (lead ++ body) j)) cs m fuel in
@@ -423,7 +423,7 @@ Theorem import_segment {extended} (LocalExit : SelectCall.local_exit result) s u
   let pop := import_pop args in let lines := SelectMixedCaller.invoke rc ws (target n sig) in
   let resume := SelectCall.continuation false (pc + List.length (SelectMixedCaller.setup rc ws))%nat in
   let moves := (release pop ++ rfast_result rc Registers (channels_of d))%list in let last := (resume + List.length moves)%nat in
-  SelectRuntime.honest w rt -> SelectLibrary.open_links_for extended OutsideStep w table rt _ a md ge c ->
+  SelectRuntime.honest w rt -> SelectLibrary.open_links_on scope extended OutsideStep w table rt _ a md ge c ->
   amd64_reaches a c pc u ->
   inv w md os a ge c initial pc u -> active_frame w md os a c s initial u -> fuel < 0 -> Fuse.prepared_insts lead = [] ->
   In (IFunc f) md -> SelectSuspended.call_suffix lf -> Abi.lower_function (Abi.module_symbols md) f = Some pl ->

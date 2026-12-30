@@ -61,7 +61,7 @@ Definition prefix_ok f args := let n := List.length (fn_params f) in
     A direct call needs only the function's name. If the caller also
     copies its address, the IR must give that name the same address
     that the linked [[getter]] returns. *)
-Definition linked_imports_for extended w md {rt code} (a : addresses rt code) ge (table : imports) :=
+Definition imports_on (s : func -> bool) extended w md {rt code} (a : addresses rt code) ge (table : imports) :=
   (forall n b, table n = Some b -> let g := callee b in
     outside_name md n /\ find_fn ge n = None /\ external_target ge n = true /\
     (copies_global md n -> forall base, function_lower w n = Some base -> lookup n (ge_globals ge) = Some (mkPtr base (Fn n))) /\
@@ -82,9 +82,11 @@ Definition linked_imports_for extended w md {rt code} (a : addresses rt code) ge
         In (IFunc g) dst /\ exists spec, function_interface (Abi.module_symbols dst) g = Some spec /\
         symbol spec = symbol_name b /\ 2 * SelectImportPacket.import_pop args +
         SelectImportPacket.import_alloc args + 24 + Amd64AuditWorld.stack_depth (bounds spec) <= stack_slack
-    | None => prefix_ok g args /\ eligible extended d args
+    | None => prefix_ok g args /\ (if s f then eligible extended d args else True)
     end.
 
+Definition linked_imports_for extended w md {rt code} (a : addresses rt code) :=
+  imports_on (fun _ => true) extended w md a.
 Definition linked_imports w md {rt code} (a : addresses rt code) := linked_imports_for false w md a.
 
 Lemma fast_table w md {rt code} (a : addresses rt code) ge table :
@@ -160,20 +162,43 @@ Qed.
 (** The same file may call one library through a fast entry and
     another through a generic entry. The object chooses the route
     for each name before either promise applies. *)
-Definition links_for extended E w table rt code (a : addresses rt code) md ge :=
-  linked_imports_for extended w md a ge table /\
+Definition links_on_for s extended E w table rt code (a : addresses rt code) md ge :=
+  imports_on s extended w md a ge table /\
   (honest_imports E w rt a ge table md /\ forall origin, library_imports w md a ge table E origin) /\
   (dynamic_links w md a ge /\ accounts E w md a ge) /\
   SelectFree.free_links w a md ge /\ variadic_links w md a /\ SelectWeak.weak_links w md ge.
 
+Definition links_for := links_on_for (fun _ => true).
 Definition links := links_for false.
 
-Definition open_links_for extended E w table rt code (a : addresses rt code) md ge origin :=
-  linked_imports_for extended w md a ge table /\
+(** The caller's scope limits only the generic transfers that the
+    processor can execute. Even an unreachable call needs a provider
+    with the right result and fixed parameters. A [[getter]] in a
+    different function can still take that provider's address. *)
+Definition links_on s := links_on_for s false.
+
+Lemma restrict_links s extended E w table rt code (a : addresses rt code) md ge :
+  links_for extended E w table rt code a md ge -> links_on_for s extended E w table rt code a md ge.
+Proof.
+  intros [[Rows Calls] Rest]. split; [split; [exact Rows|]|exact Rest].
+  intros n f block d args Outside Member Block Site.
+  destruct (Calls n f block d args Outside Member Block Site) as (b & sig & Row & Tag & Ret & Route).
+  exists b,sig. split; [exact Row|]. split; [exact Tag|]. split; [exact Ret|].
+  destruct (fast_object w n); [exact Route|]. split; [exact (proj1 Route)|].
+  destruct (s f); [exact (proj2 Route)|exact I].
+Qed.
+
+Lemma links_imply_links_on s E w table rt code (a : addresses rt code) md ge :
+  links E w table rt code a md ge -> links_on s E w table rt code a md ge.
+Proof. apply restrict_links. Qed.
+
+Definition open_links_on s extended E w table rt code (a : addresses rt code) md ge origin :=
+  imports_on s extended w md a ge table /\
   (open_imports E w rt a ge table md origin /\ library_imports w md a ge table E origin) /\
   (dynamic_links w md a ge /\ accounts E w md a ge) /\
   SelectFree.free_links w a md ge /\ variadic_links w md a /\ SelectWeak.weak_links w md ge.
 
+Definition open_links_for := open_links_on (fun _ => true).
 Definition open_links := open_links_for false.
 
 Lemma fast_links E w table rt code (a : addresses rt code) md ge :
@@ -183,8 +208,8 @@ Proof.
   split; [exact Calls|intro; now apply fast_library].
 Qed.
 
-Lemma open_closed_for extended E w table rt code (a : addresses rt code) md ge origin :
-  links_for extended E w table rt code a md ge -> open_links_for extended E w table rt code a md ge origin.
+Lemma open_closed_on s extended E w table rt code (a : addresses rt code) md ge origin :
+  links_on_for s extended E w table rt code a md ge -> open_links_on s extended E w table rt code a md ge origin.
 Proof.
   intros (Rows & [Calls Lib] & Rest). split; [exact Rows|]. split; [|exact Rest]. split; [|apply Lib].
   intros site b xs m pc u F thread D Offer. cbn zeta. intro Registered.
@@ -196,7 +221,7 @@ Proof.
   clear -Run. unfold ir_runs,OpenIR.open_reachable. induction Run; eauto using rt_step, rt_trans, rt_refl, OpenIR.open_core.
 Qed.
 
-Definition open_closed := open_closed_for false.
+Definition open_closed := open_closed_on (fun _ => true) false.
 
 (** A closed example needs no link facts for a name that no instruction
     copies. We check just the copies, including those in unused functions. *)
