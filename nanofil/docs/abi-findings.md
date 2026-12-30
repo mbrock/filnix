@@ -745,6 +745,17 @@ Verified in staging `35faf87`, not inferred from libc conventions:
   once, reusing its identity thereafter. Every execution overwrites its
   saved lowers with barriers and updates its native destination. All
   user buffers from that site alias its latest execution (#335).
+- `setjmp` copies the lower of each live pointer into a jump buffer, and
+  `longjmp` later reads the lowers back. To check such a read we need the size
+  of the buffer. Its object header does not help, because the header
+  describes every jump buffer as empty so that C code cannot access it.
+  We take the size from the structure in the runtime instead. In 0.687
+  on AMD64 with glibc, the saved frame pointer starts at byte 344, the
+  number of saved lowers at byte 376, and the lowers at byte 384. A
+  buffer for n lowers therefore needs 384 + 8 × n bytes. The structure
+  is at `filc_runtime.h:1521–1535` and its allocation at
+  `filc_runtime.c:8176–8183`. The compiled `libpizlo.so` uses the same
+  three offsets.
 - `filc_native_zlongjmp` (8066–8139) searches the highest `num_setjmps`
   lowers for the exact jmpbuf, rejects expired destinations with
   `cannot longjmp unless the setjmp destination is on the stack.`,
