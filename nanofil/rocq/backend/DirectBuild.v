@@ -8,7 +8,7 @@ From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
 From Backend Require Import Asm Amd64Flow Amd64File Gimso SelectTerms SelectRuntime SelectImport
   SelectCrossEdge FunctionImage ImageViews SelectCrossEntry.
 From Backend Require Resolution ImageBuild Ownership LinkedRows PacketRoot SelectReturn Placement ImageEnvironment ImageLines.
-From Backend Require DirectManifest DirectSafety DirectNarrow DirectGrants ImagePolicy.
+From Backend Require DirectManifest DirectSafety DirectNarrow DirectGrants ImagePolicy LibraryOffer LibrarySafety LibraryEmpty.
 From Backend Require Import SelectRep.
 Section Builder.
 Variable T : ImageEnvironment.table.
@@ -44,45 +44,53 @@ Hypothesis Honest : honest (at_file V start) (rt (files start)).
 Hypothesis RootSites : image_sites files locate relocate (at_file V start) start first.
 Hypothesis Fixed : ready (at_file V start) (program (files start)) first.
 Hypothesis Outside : locate (SelectReturn.caller_pc (call_machine first)) = None.
+Let below := DirectNarrow.below raw units V providers locate relocate start first.
+
+Section Registered.
+Variable library : Fin.t count -> LibraryOffer.manifest.
+Variable scope : Fin.t count -> func -> bool.
+Hypothesis Owned : DirectManifest.providers_ok raw units V providers = true.
+Hypothesis Checked : LibrarySafety.checked raw units V providers locate relocate library scope = true.
+Let grants sites := LibrarySafety.grants raw units V providers locate relocate start first sites library scope.
 
 (** The loader separates the root stack from the heap. At reachable
     entries it must also keep stack arguments mapped. Each nested call
     needs space for local objects, live imported data and the runtime
     and site contracts in the callee's view. *)
-Lemma safe_by (sites : world -> Fin.t count -> function_call -> Prop)
+Lemma library_safe_by (sites : world -> Fin.t count -> function_call -> Prop)
   (use : forall w i c, sites w i c -> ImagePolicy.selected_sites files locate relocate w i c)
   (root : sites (at_file V start) start first) :
-  DirectSafety.resources_for raw units V providers locate relocate start first sites ->
+  grants sites -> DirectSafety.resources_for raw units V providers locate relocate start first sites ->
   safe_execution files locate units relocate V L start first.
 Proof.
-  intro Resources.
+  intros Offers Resources.
   destruct (Resolution.combined T base listing points count unit_at patches choose Resolve source Accepted H
     (DirectManifest.imports_at raw V providers) pairs Place Library) as (Good & Placed & Linked).
   assert (Returns : returns_outside (addr (files start)) first).
   { change (Amd64File.line_at (addr (files start)) (SelectReturn.caller_pc (call_machine first)) = None).
     destruct (Amd64File.line_at _ _) as [p|] eqn:At; [|reflexivity].
     destruct (proj2 Placed _ start p At) as [Hit|(j & q & Hit & _)]; unfold locate in Outside; rewrite Outside in Hit; discriminate. }
-  exact (DirectSafety.safe raw units V providers locate relocate start first sites use Good (fun _ => eq_refl) Placed Linked
-    Services Providers Inventory Resources (conj Honest (conj (or_introl Fixed) (conj Returns root))) Fixed Outside Selected).
+  exact (LibrarySafety.safe raw units V providers locate relocate start first sites library scope use Good (fun _ => eq_refl)
+    Placed Linked Services Owned Inventory Resources Offers (conj Honest (conj (or_introl Fixed) (conj Returns root))) Fixed Outside Checked).
 Qed.
 
-Theorem safe : DirectSafety.resources raw units V providers locate relocate start first ->
+Theorem library_safe : grants (image_sites files locate relocate) ->
+  DirectSafety.resources raw units V providers locate relocate start first ->
   safe_execution files locate units relocate V L start first.
 Proof.
-  exact (safe_by (image_sites files locate relocate) (ImagePolicy.sites files locate relocate) RootSites).
+  exact (library_safe_by (image_sites files locate relocate) (ImagePolicy.sites files locate relocate) RootSites).
 Qed.
 
 (** When arguments fit in registers, no stack argument needs a mapping.
     If the files also allocate no local objects and need no unpublished
     imports, only the runtime and site contracts remain for nested calls. *)
-Let below := DirectNarrow.below raw units V providers locate relocate start first.
-Corollary restricted : DirectNarrow.checked raw V providers = true ->
+Corollary library_restricted : grants (image_sites files locate relocate) -> DirectNarrow.checked raw V providers = true ->
   PacketRoot.stack_space (at_file V start) first ->
   (forall i D c, below i D c -> honest (active_world V i D) (rt (files i))) ->
   (forall i D c, below i D c -> image_sites files locate relocate (active_world V i D) i c) ->
   safe_execution files locate units relocate V L start first.
 Proof.
-  intros Small Space Runtime Sites. apply safe.
+  intros Offers Small Space Runtime Sites. apply (library_safe Offers).
   exact (DirectNarrow.resources raw units V providers locate relocate start first
     (ImageBuild.sound T base source listing points count Accepted choose H (DirectManifest.imports_at raw V providers) Library)
     Fixed (image_sites files locate relocate) Small Space Runtime Sites).
@@ -91,15 +99,15 @@ Qed.
 (** The runtime can instead grant loans by helper name. The proof reads
     the names from the assembly and derives the permissions at the root
     and at every nested entry from the same grant. *)
-Corollary finite : DirectNarrow.checked raw V providers = true ->
+Corollary library_finite : grants (ImagePolicy.selected_sites files locate relocate) -> DirectNarrow.checked raw V providers = true ->
   PacketRoot.stack_space (at_file V start) first ->
   (forall i D c, below i D c -> honest (active_world V i D) (rt (files i))) ->
   DirectGrants.grants files V first -> safe_execution files locate units relocate V L start first.
 Proof.
-  intros Small Space Runtime Law.
+  intros Offers Small Space Runtime Law.
   pose proof (ImageBuild.sound T base source listing points count Accepted choose H
     (DirectManifest.imports_at raw V providers) Library) as Good.
-  refine (safe_by (ImagePolicy.selected_sites files locate relocate) (fun _ _ _ x => x) _ _).
+  refine (library_safe_by (ImagePolicy.selected_sites files locate relocate) (fun _ _ _ x => x) _ Offers _).
   - apply (DirectGrants.sites files V first locate relocate start (registered_frame (at_file V start)) first Law (or_introl eq_refl)).
     exact (DirectGrants.registers _ _ _ (proj1 (forallb_forall _ _) Small start (Ownership.full _ start))
       (proj1 (proj1 (initial_call _ _ _ Fixed)))).
@@ -110,4 +118,35 @@ Proof.
     apply (DirectGrants.registers (at_file V i) (program (files i)) c (proj1 (forallb_forall _ _) Small i (Ownership.full _ i))).
     exact (proj1 (DirectNarrow.explained raw units V providers locate relocate start first Good Fixed _ _ _ _ _ _ Why)).
 Qed.
+End Registered.
+
+(** If another file supplies every imported function, no call needs
+    a library routine. We can leave the library table empty and use
+    the checks that the caller already made. *)
+Let owned := LibraryEmpty.providers_ok raw units V providers Providers.
+Let selected := DirectSafety.empty_checked raw units V providers locate relocate Providers Selected.
+Let empty := DirectSafety.empty_grants raw units V providers locate relocate start first.
+Lemma safe_by (sites : world -> Fin.t count -> function_call -> Prop)
+  (use : forall w i c, sites w i c -> ImagePolicy.selected_sites files locate relocate w i c)
+  (root : sites (at_file V start) start first) :
+  DirectSafety.resources_for raw units V providers locate relocate start first sites ->
+  safe_execution files locate units relocate V L start first.
+Proof. exact (library_safe_by _ _ owned selected sites use root (empty sites)). Qed.
+
+Theorem safe : DirectSafety.resources raw units V providers locate relocate start first ->
+  safe_execution files locate units relocate V L start first.
+Proof. exact (library_safe _ _ owned selected (empty _)). Qed.
+
+Corollary restricted : DirectNarrow.checked raw V providers = true ->
+  PacketRoot.stack_space (at_file V start) first ->
+  (forall i D c, below i D c -> honest (active_world V i D) (rt (files i))) ->
+  (forall i D c, below i D c -> image_sites files locate relocate (active_world V i D) i c) ->
+  safe_execution files locate units relocate V L start first.
+Proof. exact (library_restricted _ _ owned selected (empty _)). Qed.
+
+Corollary finite : DirectNarrow.checked raw V providers = true ->
+  PacketRoot.stack_space (at_file V start) first ->
+  (forall i D c, below i D c -> honest (active_world V i D) (rt (files i))) ->
+  DirectGrants.grants files V first -> safe_execution files locate units relocate V L start first.
+Proof. exact (library_finite _ _ owned selected (empty _)). Qed.
 End Builder.

@@ -1947,13 +1947,15 @@ DirectCheck.v
 DirectInventory.v
 DirectEntry.v
 DirectPrefix.v
+DirectResources.v
+LibraryChoice.v
+LibraryEmpty.v
+LibrarySafety.v
 DirectSafety.v
 DirectNarrow.v
 DirectGrants.v
 DirectBuild.v
 DirectControl.v
 DirectPoll.v
-LibraryChoice.v
-LibrarySafety.v
 LibraryPolarity.v
 LibraryNested.v

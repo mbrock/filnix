@@ -371,8 +371,8 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   History Ledger ExitHistory ThroughExit Lift ReturnCut Dispatch \
   DirectReturn DirectCall DirectPolicy DirectFrame DirectHistory DirectMachine DirectManifest \
   LibraryMixed LibraryOffer LibraryReceipt LibraryRegistered LibraryCut LibrarySegment LibraryTransmit \
-  DirectSelect DirectCheck DirectInventory DirectEntry DirectPrefix DirectSafety DirectNarrow DirectGrants DirectBuild DirectControl DirectPoll \
-  LibraryChoice LibrarySafety LibraryPolarity LibraryNested
+  DirectSelect DirectCheck DirectInventory DirectEntry DirectPrefix DirectResources LibraryChoice LibraryEmpty LibrarySafety \
+  DirectSafety DirectNarrow DirectGrants DirectBuild DirectControl DirectPoll LibraryPolarity LibraryNested
 
 REGS = OrderProof RegsProof LivenessRounds LivenessSweep LivenessCells RegsLiveSets \
   RegsLiveTotal RegsGenKill RegsLiveFixed RegsLivePaths RegsColorChoice RegsColorSafe \
