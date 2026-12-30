@@ -1675,6 +1675,7 @@ Service.v
 ImageServices.v
 ImageInventory.v
 ImageSymbols.v
+ViewEnvironment.v
 FileCuts.v
 ImageCore.v
 ImageAdmission.v
