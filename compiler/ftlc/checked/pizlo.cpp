@@ -62,6 +62,7 @@ static bool checked(const Function* f) {
             f->name == "__ftl_str_set_cstr" ||
             f->name == "__ftl_str_cstr" || f->name == "__ftl_str_append_cstr" || f->name == "__ftl_str_cmp_sub" ||
             f->name == "__ftl_str_cmp_cstr" || f->name == "__ftl_str_cmp_raw" || f->name == "__ftl_str_eq_raw" ||
+            f->name == "__ftl_str_splice" || f->name == "__ftl_str_append_sub" ||
             f->name == "__ftl_str_fill" || f->name == "__ftl_str_resize_zeroed" || f->name == "__ftl_str_reserve" ||
             // The scanner permutes argv and saves interior pointers in optarg and cluster.
             f->name == "getopt" || f->name == "getopt_long" || f->name == "getopt_long_only" ||
@@ -1216,8 +1217,11 @@ struct Pass {
                 g->name == "__ftl_ld_add" || g->name == "__ftl_ld_sub" || g->name == "__ftl_ld_mul" ||
                 g->name == "__ftl_ld_neg" || g->name == "__ftl_ld_to_i64" || g->name == "__ftl_ld_to_u64" ||
                 g->name == "__ftl_ld_div" || g->name == "__ftl_ld_cmp" || g->name == "__ftl_ld_cmps" ||
+                g->name == "__ftl_ld_to_f32" || g->name == "__ftl_x87_isfinite" ||
+                g->name == "__ftl_x87_signbit" || g->name == "__ftl_x87_isnan" ||
                 g->name == "__ftl_ld_to_f64" || g->name == "__ftl_put_fmt_ld" || g->name == "__ftl_x87_put_fmt" || g->name == "nexttoward" ||
                 g->name == "__ftl_x87_nextafterl" || g->name == "__ftl_u128_from" || g->name == "__ftl_u128_mul" ||
+                g->name == "__ftl_u128_udiv" || g->name == "__ftl_u128_urem" ||
                 g->name == "__ftl_u128_shl" || g->name == "__ftl_u128_lshr" || g->name == "__ftl_u128_ashr" ||
                 g->name == "__ftl_u128_add" || g->name == "__ftl_u128_sub" || g->name == "__ftl_u128_neg" ||
                 g->name == "__ftl_u128_and" || g->name == "__ftl_u128_or" || g->name == "__ftl_u128_xor" ||

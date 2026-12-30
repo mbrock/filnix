@@ -58,6 +58,9 @@ int main(int argc, char **argv) {
         if ((uint64_t)z != UINT64_MAX - 2 || (uint64_t)(z >> 64) != 2) return 11;
         if (z <= y || ((z | x) ^ z) != 2 || ~z != -z - 1) return 12;
         if ((__int128)-z >= 0 || ((__int128)-z >> 64) != -3) return 13;
+        if (z / y != 1 || z % y != y - 3) return 14;
+        long double n = -1.25L * argc;
+        if (!__builtin_isfinite(n) || !__builtin_signbit(n) || __builtin_isnan(n) || (float)n != -1.25f) return 15;
         unsigned char bytes[17] = {0};
         _mm_storeu_si128(bytes + 1, _mm_set1_epi8(37));
         if (bytes[0] || bytes[1] != 37 || bytes[16] != 37) return 8;
@@ -110,6 +113,8 @@ int main(int argc, char **argv) {
     }
     case 22: return _mm_movemask_epi8(_mm_loadu_si128((char *)v + sizeof v - 15));
     case 23: _mm_storeu_si128((char *)v + sizeof v - 15, _mm_set1_epi8(0)); return 0;
+    case 24: return __builtin_isfinite(*(long double *)((char *)v + sizeof v - 15));
+    case 25: return *(unsigned __int128 *)((char *)v + sizeof v - 15) % argc;
     default: {
         // Writing the same bytes must still clear the last partially covered slot.
         char *p = (char *)v + 1;

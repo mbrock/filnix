@@ -488,7 +488,7 @@ ftlc.overrideAttrs (
               checked ${./objects.c} returned-end returned-before global-end string-end readonly \
                 escaped-return escaped-store escaped-copy byte-store partial-copy source-end \
                 destination-end cast-store global-escape unaligned overlap argv-end argument-end shadowless-copy inline-escape \
-                vector-read-end vector-write-end vector-shadow
+                vector-read-end vector-write-end long-double-end remainder-end vector-shadow
               for flag in --pizlo-stack --pizlo-stress; do
                 mode=$flag checked ${./heap.c} overrun interior-free double-free stack-free forged-free \
                   stack-escape empty freed-alias reused-address loop-end loop-short loop-readonly loop-free loop-cast \
@@ -768,6 +768,8 @@ ftlc.overrideAttrs (
         test "$(cat result)" = 'ABC!D'
         if ./containers stale > /dev/null 2>&1; then exit 1; else test $? = 132; fi
         if ./containers short set > /dev/null 2>&1; then exit 1; else test $? = 132; fi
+        if ./containers replace short source > /dev/null 2>&1; then exit 1; else test $? = 132; fi
+        if ./containers splice stale source pointer > /dev/null 2>&1; then exit 1; else test $? = 132; fi
       done
       "$out/bin/ftlc" --pizlo-object -O2 -DTHREADED ${./containers.cpp} -o exceptions.o
       "$out/bin/ftlc-ptr-link" fugc exceptions.o exceptions

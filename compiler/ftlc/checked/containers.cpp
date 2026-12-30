@@ -42,9 +42,20 @@ static void *worker(void *p) { return check((int *)p) ? p : nullptr; }
 int main(int argc, char **) {
     std::string path("a/b.c/d");
     if (path.rfind('/') != 5 || path.find_last_of("./", 4) != 3) return 5;
-    if (argc > 2) return path.find_first_of("x", 0, 3);
+    if (argc == 3) return path.find_first_of("x", 0, 3);
+    std::string dst("ab"), src("wxyz");
+    dst.append(src, 1, 2);
+    char bytes[] = {'4', '2'};
+    dst.replace(1, 1, bytes, argc == 4 ? 3 : 2);
+    if (dst != "a42xy") return 6;
+    // Splicing a string into itself must copy the source before growth frees it.
+    std::string text("abcdefghijklmnopqrstuvwxyz");
+    const char *old = text.data();
+    text.replace(1, 1, text);
+    if (text != "aabcdefghijklmnopqrstuvwxyzcdefghijklmnopqrstuvwxyz") return 7;
+    if (argc == 5) return old[1];
     int *p = new int(73);
-    if (argc > 1) delete p;
+    if (argc == 2) delete p;
 #ifdef THREADED
     pthread_t t;
     void *result;
