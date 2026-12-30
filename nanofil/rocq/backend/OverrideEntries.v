@@ -35,7 +35,7 @@ Proof.
   pose proof (ImagePoint.fixed_ready _ _ _ (OverrideLinks.fixed_files i) Either) as Ready.
   unfold w,A in *. destruct (either_file i) as [->| ->].
   - destruct (root _ _ Ready Called) as [-> ->].
-    exact (source E (routed Linked (Services _ Active)) (fun _ _ => eq_refl) (Branch _ _) (Outside _ _)).
+    exact (source E (routed Linked (Services _ Active)) (Branch _ _) (Outside _ _)).
   - exact (leaf E (rebind shared D) c (mode pair locate units relocate (ImageViews.constant shared) SelectCrossPair.lookup leaf_id D
-      Linked (Services _ Active)) Honest (fun _ _ => eq_refl)).
+      Linked (Services _ Active)) Honest).
 Qed.

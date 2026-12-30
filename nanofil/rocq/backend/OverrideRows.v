@@ -10,11 +10,6 @@ From Backend Require SelectRuntime SelectRun SelectFileExit SelectTyped OpenIR R
   SelectScope.
 Import ListNotations.
 
-Definition local_item md x :=
-  negb (fam_dynamic md x) &&
-  (negb (match action x with Entry | PrivateEntry => true | _ => fam_return x end) ||
-    forallb (fun l => match l with Ins op _ _ => negb (String.eqb op "call") | _ => false end) (emitted x)).
-
 Section Rows.
 Context (E : OpenIR.effect) (w : SelectRuntime.world) (md : Syntax.module)
   (ge : genv) {rt : linkage} (os : list (list (list line))) (a : addresses rt (output_lines os))
@@ -23,23 +18,10 @@ Let allowed := fun d => d = c.
 Let task := row (OutsideStep:=E) w md os a ge false mode allowed.
 Hypothesis Built : force_pieces (Regs.module_code_allocated md) = Some os.
 Hypothesis Honest : SelectRuntime.honest w rt.
-Hypothesis Checks : forallb (local_item md) (items md) = true.
 
-Lemma stays_here x : In x (items md) -> (action x = Entry \/ action x = PrivateEntry \/ fam_return x = true) ->
-  stays_on mode (emitted x).
+Lemma entry : task fam_entry.
 Proof.
-  intros X Kind l Member u. pose proof (proj1 (forallb_forall _ _) Checks x X) as Check.
-  unfold local_item in Check. apply andb_true_iff in Check as [_ Test].
-  assert (Head : match action x with Entry | PrivateEntry => true | _ => fam_return x end = true).
-  { destruct (action x); intuition congruence. }
-  rewrite Head in Test. cbn [negb orb] in Test. apply forallb_forall with (x:=l) in Test; [|exact Member].
-  destruct l; try discriminate. apply ordinary_here. now apply negb_true_iff, String.eqb_neq in Test.
-Qed.
-
-Lemma entry (Labels : forall name u, stays mode (label name) u) : task fam_entry.
-Proof.
-  intros x d l pc u _ _. refine (entry_run_by (OutsideStep:=E) w md os a ge (fun _ _ _ => false) false false Built mode _ Labels Honest x d l pc u).
-  intros y Y Kind. apply stays_here; [exact Y|tauto].
+  intros x d l pc u _ _. exact (entry_run_by (OutsideStep:=E) w md os a ge (fun _ _ _ => false) false false Built mode Honest x d l pc u).
 Qed.
 
 Lemma jump (Only : forallb (fun x => match action x with BlockEntry _ _ => true | _ => negb (fam_jump x) end) (items md) = true) : task fam_jump.

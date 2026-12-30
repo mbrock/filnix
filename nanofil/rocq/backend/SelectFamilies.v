@@ -666,9 +666,50 @@ Context (route : routing a).
 Let current_entry := inv_by w md os a ge borrowed route.
 Let entry_steps := run_by route (OutsideStep:=OutsideStep) FileCall.owned
   (SelectFileExit.file_result OutsideStep w ge) ge lo (cuts os md) (rep os md current_entry).
-Hypothesis LocalEntry : forall x, In x (items md) -> action x = Entry \/ action x = PrivateEntry ->
-  stays_on route (emitted x).
-Hypothesis LocalLabel : forall name v, stays route (label name) v.
+
+(** The entry decoder accepts moves and address calculations. It
+    rejects a call before the first instruction of the function body. *)
+Let local_line x := match x with Ins op _ _ => op <> "call" | _ => True end.
+
+Lemma local_transfers rc f names im ls last : compute rc f names im ls = Some last -> Forall local_line ls.
+Proof.
+  revert im. induction ls as [|x xs IH]; intros im Run; [constructor|].
+  cbn [compute] in Run. destruct (transfer _ _ _ _ _) eqn:Step; [|discriminate].
+  constructor; [|eapply IH; exact Run]. destruct x as [| |op suf args|]; try exact I.
+  intro Eq. subst op. destruct suf; discriminate.
+Qed.
+
+Lemma local_shim f rs lines last : shim_regs f rs lines = Some last -> Forall local_line lines.
+Proof.
+  revert rs. induction lines as [|x xs IH]; intros rs Run; [constructor|].
+  destruct x as [[|n]| |op [suf|] args|]; try discriminate.
+  - constructor; [exact I|exact (IH rs Run)].
+  - cbn [shim_regs] in Run. destruct (_ && _) eqn:Move; [|discriminate].
+    destruct (shim_load _) as [[d r]|]; [|discriminate]. destruct (movable r && stack_arg f (d+8)); [|discriminate].
+    constructor; [|eapply IH; exact Run]. apply andb_true_iff in Move as [Eq _].
+    apply String.eqb_eq in Eq. subst op. discriminate.
+Qed.
+
+(** Both the public argument moves and the private prologue end at
+    a label. Only the instructions before that label consult the router. *)
+Lemma entry_segment c post last start
+    (exit_at : forall dst m v j, OpenLocated.open_lreachable OutsideStep ge lo start m ->
+      post dst m v -> destination (output_lines os) last dst j ->
+      cuts os md j = true /\ rep os md current_entry c m j v)
+    lines pc l u : Forall local_line lines -> lreachable ge lo start l ->
+  placed_at (output_lines os) pc lines -> (pc + List.length lines)%nat = last ->
+  (forall j, (pc < j < last)%nat -> cuts os md j = false) ->
+  fragment (SelectFileExit.file_result OutsideStep w ge) a c ge lo post lines pc l u ->
+  entry_steps c (match lines with [] => cuts os md pc | _ => false end) l pc u.
+Proof.
+  intros Local Path Here Size Interior Run.
+  refine (placed_by route FileCall.owned (SelectFileExit.file_result OutsideStep w ge) ge lo (cuts os md)
+    (rep os md current_entry) c post last start _ lines pc l u (OpenLocated.lift_run _ _ _ _ _ Path) Here Size Interior _).
+  - intros dst m v j Reach Out Target. destruct (exit_at dst m v j Reach Out Target) as [Cut State].
+    rewrite Cut. now apply local_leaf.
+  - apply SelectRun.instruction_fragment_lift; [|exact Run]. eapply Forall_impl; [|exact Local].
+    intros [| |op suf args|] HereLine; try exact I. intro state. now apply (ordinary_here route).
+Qed.
 
 Lemma nested_space c s f cs st b m fuel pl rc u ls :
   let l := entry_state f st b cs m fuel in
@@ -809,7 +850,7 @@ Proof.
     untouched (call_machine inner) v /\ origin_set rt f rc (call_machine inner) v /\ active md (call_machine inner) l v /\
     (installed_bits mode (lo_place lo f) (call_machine inner) st v /\ agrees rt rc inner actual v) /\ frame_space (SelectRuntime.function_lower w) bound world).
   pose proof (enter ge lo f st b bs cs fuel (call_memory inner) locs rest Negative Blocks Phis Insts Empty) as EntrySteps.
-  refine (segment_local (OutsideStep:=OutsideStep) (result:=SelectFileExit.file_result OutsideStep w ge) route c ge lo (cuts os md) (rep os md current_entry)
+  refine (entry_segment c
     (fun dst last v => dst = None /\ last = next /\ exists prev, post prev v) (S (List.length (head os i f pl rc))) l _ lines
     (start os x) l v0 _ (rt_refl _ _ _) Here _ _ _).
   - intros dst last v j Reach [-> [-> (prev & _ & M & Safe & Installed & Active & [Bits Agrees] & Space)]] Dst.
@@ -818,7 +859,7 @@ Proof.
       ltac:(rewrite Machine; exact Room) M Safe) as (Older & Parents & Linked & Private).
     split; [exact End|]. split; [now apply Site|]. constructor; try assumption.
     + destruct Path as (ticks & init & first & Neg & Starts & Prev). exists ticks,init,first.
-      split; [exact Neg|]. split; [exact Starts|eapply append_core; eassumption].
+      split; [exact Neg|]. split; [exact Starts|eapply append_core; [exact Prev|exact (local_run _ _ _ _ _ EntrySteps)]].
     + exact (replay_local _ _ _ _ _ _ _ Program Ready Replay EntrySteps).
     + intros p H. rewrite M. now apply Backed.
     + apply running; [| |exact Begin].
@@ -949,9 +990,8 @@ Proof.
       intros plan ctx Plan Context. unfold sy in P,R. rewrite P in Plan. injection Plan as <-.
       rewrite R in Context. injection Context as <-. split; [exact Layout|].
       intros id n Decl. eapply SelectAuxEntry.fresh_name; eassumption || exact (proj1 Program).
-  - intros z InZ v. apply in_app_iff in InZ as [InZ|[<-|[]]].
-    + apply (LocalEntry x X); [unfold x; cbn [action]; rewrite BodyEntry; destruct (has_private_entry _); auto|now rewrite Code].
-    + apply LocalLabel.
+  - unfold lines,body. apply Forall_app. split; [|repeat constructor].
+    apply Forall_app. split; [repeat constructor; discriminate|eapply local_transfers; exact Run].
   - unfold lines. rewrite length_app. cbn [List.length]. lia.
   - intros j Range. destruct (Nat.eq_dec j (List.length (head os i f pl rc))) as [->|Ne].
     + eapply prologue_label; [exact Built|exact PublicItem|exact Blocks|rewrite <- BodyEntry; exact NoCall].
@@ -1040,9 +1080,9 @@ Proof.
        pose proof (shim_correct (result:=SelectFileExit.file_result OutsideStep w ge) rt c a ge lo l _ Original rs (start os x) (call_machine c)
          ltac:(rewrite Machine; exact (admitted_inputs _ _ _ Stack))
          ltac:(repeat split; reflexivity) S0) as Steps.
-       pose proof (segment_local (OutsideStep:=OutsideStep) (result:=SelectFileExit.file_result OutsideStep w ge) route c ge lo (cuts os md) (rep os md current_entry)
+       pose proof (entry_segment c
          (fun dst next v => dst = None /\ next = l /\ before_setup rt c rs v) (start os y) l) as Bridge.
-       assert (Exit : forall dst last v j, lreachable ge lo l last -> dst = None /\ last = l /\ before_setup rt c rs v ->
+       assert (Exit : forall dst last v j, OpenLocated.open_lreachable OutsideStep ge lo l last -> dst = None /\ last = l /\ before_setup rt c rs v ->
          destination (output_lines os) (start os y) dst j -> cuts os md j = true /\ rep os md current_entry c last j v).
        { intros dst last v j _ [-> [-> Setup]] Dst. change (j = start os y) in Dst. subst j. split.
          { apply existsb_exists. exists y. split; [assumption|]. cbn [existsb]. now rewrite Nat.eqb_refl. }
@@ -1053,7 +1093,7 @@ Proof.
            * apply arriving; try assumption; [now rewrite F,(call_start _ _ _ _ _ FileReady F Blocks Var)|].
              exists y. split; [exact Y|]. split; [reflexivity|]. now exists rs.
            * destruct Setup as [(Bytes & M & _ & BP & _) _]. eapply register_roots; try eassumption. intros; now left. }
-       specialize (Bridge Exit (shim f pl rc) _ _ _ ltac:(rewrite <- Code; apply (LocalEntry x X); now left) (rt_refl _ _ _) Here Next ltac:(rewrite <- Next; exact (straight _ _ X Code No)) Steps).
+       specialize (Bridge Exit (shim f pl rc) _ _ _ (local_shim _ _ _ _ Shim) (rt_refl _ _ _) Here Next ltac:(rewrite <- Next; exact (straight _ _ X Code No)) Steps).
        pose proof (entry_nonempty x (or_introl eq_refl)) as NE. rewrite Code in NE.
        destruct (shim f pl rc); [inversion NE|exact Bridge]. }
   set (start_regs := match cs with [] => rs | _::_ => Original end).
@@ -1096,52 +1136,7 @@ Proof.
   rewrite Var,(SelectRetained.fixed_body_params _ Var). split; [reflexivity|]. split; [reflexivity|].
   split; [exact Args|]. intros K ro. apply (proj1 (SelectGenericStack.setup_roots rt inner v0 w md K _ ro _ Setup)).
 Qed.
-End EntryRoute.
-
-Lemma setup_run c inner i f pl rc act b bs st cs fuel v0 g start_regs actual world regs ls srcs checked :
-  let s := call_machine inner in let xs := call_arguments inner in
-  let l := entry_state f st b cs (call_memory inner) fuel in
-  SelectRuntime.honest w rt -> In (Item i f pl rc act) (items md) -> listing os i f pl rc ->
-  act = (if has_private_entry (entry_plan f pl) then PrivateEntry else Entry) ->
-  rel c l (start os (Item i f pl rc act)) v0 ->
-  fn_blocks f = b::bs -> b_phis b = [] -> (no_local_objects f || SelectLocalInit.locals_ok f pl rc) = true ->
-  SelectLocalState.entry_credit w md c s f cs -> (cs <> [] -> local_objects f <> [] -> SelectRuntime.nested md) ->
-  pl_return pl = Plan.Registers -> 0 <= depth rc -> fits_signed S32 (depth rc) = true -> 0 <= stack_words g ->
-  free_homes rc (allocated_placement f pl rc) = true ->
-  call_function inner = g -> before_setup rt inner start_regs v0 ->
-  compute rc g (symbolic_labels (Amd64EmitListing.allocated_tail f pl rc)) (start_image start_regs) (transfers f pl rc) = Some actual ->
-  saved_image rc actual = true -> origin_image f rc actual = true ->
-  SelectMapEntry.check_entry_slots rc pl actual srcs = true ->
-  parameters actual (allocated_placement f pl rc) srcs (root_registers checked) = true ->
-  st = seed rt inner actual (allocated_placement f pl rc) srcs (bindings g xs) ->
-  loaded (lo_place lo f) (bindings g xs) st ->
-  (match cs with
-   | [] => inner = c /\ g = f /\ srcs = args_of f /\ checked = bounds (from_plan pl (rc_cx rc))
-   | _::_ => fn_params g = Abi.body_params f /\
-       (if variadic_func f then SelectRetained.body_sources f else direct_args md f) = srcs /\
-       SelectCall.packet_at g xs srcs s /\
-       forall K ro, SelectRetained.incoming_roots w md K (call_memory inner) ro v0 (lc_frame l) ->
-         SelectRetained.incoming_roots w md K (call_memory inner) ro s (lc_frame l)
-   end) ->
-  fuel < 0 -> (inner = c \/ SelectStack.borrowed c inner /\ exists pc, line_at a (caller_pc s) = Some pc) ->
-  chain md (call_machine c) cs s s ls -> Forall2 (SelectSuspended.caller md rt s) cs ls ->
-  callers_linked w (call_machine c) s s -> returns_to w md os a c s f cs -> stack s mod 16 = 8 ->
-  s = initial world -> entry_inputs (call_function inner) (initial world) ->
-  depth rc + 8 <= Amd64AuditWorld.sp world -> limit (initial world) - stack_slack + 8 <= Amd64AuditWorld.sp world ->
-  Amd64AuditWorld.sp world + 8 <= size_modulus S64 -> Amd64AuditWorld.thread world + 24 <= size_modulus S64 ->
-  backing (limit (initial world) - stack_slack) world ->
-  (limit (initial world) < Amd64AuditWorld.sp world - 8 - depth rc ->
-    placed_call (SelectRuntime.function_lower w) (CallBounds (depth rc + 8 + 16) regs) world) ->
-  run c false l (start os (Item i f pl rc act)) v0.
-Proof.
-  exact (setup_run_by (FileRun a hs) (fun _ _ _ => file_stays a hs _) (fun _ _ => eq_refl)
-    c inner i f pl rc act b bs st cs fuel v0 g start_regs actual world regs ls srcs checked).
-Qed.
-Theorem entry_run : SelectRuntime.honest w rt -> run_family w md os a ge borrowed hs (result:=SelectFileExit.file_result OutsideStep w ge) fam_entry.
-Proof.
-  exact (entry_run_by (FileRun a hs) (fun _ _ _ => file_stays a hs _) (fun _ _ => eq_refl)).
-Qed.
-Theorem body_run : SelectRuntime.honest w rt -> run_family w md os a ge borrowed hs (result:=SelectFileExit.file_result OutsideStep w ge) fam_body.
+Theorem body_run_by : SelectRuntime.honest w rt -> run_family_by w md os a ge borrowed route (result:=SelectFileExit.file_result OutsideStep w ge) fam_body.
 Proof.
   intros Honest [i f pl rc act] c l pc u Ok (X & Fn & List & Match) Cut _ Inv.
   assert (Kind : act = Entry \/ act = PrivateEntry) by (destruct act; try discriminate; auto).
@@ -1206,10 +1201,10 @@ Proof.
        pose proof (shim_correct (result:=SelectFileExit.file_result OutsideStep w ge) rt inner a ge lo l _ Original rs (start os x) (call_machine inner)
          Stack ltac:(repeat split; reflexivity) S0) as Local.
        pose proof (SelectCall.nested_fragment (SelectFileExit.local_result OutsideStep w ge) _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ Chain Borrow Target Local) as Steps.
-       pose proof (placed_segment FileCall.owned (SelectFileExit.file_result OutsideStep w ge) a hs c ge lo (cuts os md) (rep os md rel)
+       pose proof (entry_segment c
          (fun dst next v => dst = None /\ next = l /\ before_setup rt inner rs v) (start os y) l) as Bridge.
-       assert (Exit : forall dst last v j, lreachable ge lo l last -> dst = None /\ last = l /\ before_setup rt inner rs v ->
-         destination (output_lines os) (start os y) dst j -> cuts os md j = true /\ rep os md rel c last j v).
+       assert (Exit : forall dst last v j, OpenLocated.open_lreachable OutsideStep ge lo l last -> dst = None /\ last = l /\ before_setup rt inner rs v ->
+         destination (output_lines os) (start os y) dst j -> cuts os md j = true /\ rep os md current_entry c last j v).
        { intros dst last v j _ [-> [-> Setup]] Dst. change (j = start os y) in Dst. subst j. split.
          { apply existsb_exists. exists y. split; [assumption|]. cbn [existsb]. now rewrite Nat.eqb_refl. }
          split.
@@ -1226,7 +1221,7 @@ Proof.
            * pose proof Setup as [(Bytes & M & _ & BP & _) _]. eapply register_roots; try eassumption.
              intros label _. right. unfold l,entry_state. cbn [lc_frame lc_mem].
              intros K ro. exact (SelectBodyShim.preserve _ _ _ _ _ _ _ _ _ _ _ _ Var Setup Stable). }
-       specialize (Bridge Exit _ _ _ _ (rt_refl _ _ _) Here Next ltac:(rewrite <- Next; exact (straight _ _ X Code No)) Steps).
+       specialize (Bridge Exit _ _ _ _ (local_shim _ _ _ _ Shim) (rt_refl _ _ _) Here Next ltac:(rewrite <- Next; exact (straight _ _ X Code No)) Steps).
        pose proof (entry_nonempty x (or_introl eq_refl)) as NE. rewrite Code in NE.
        destruct (shim f pl rc); [inversion NE|exact Bridge]. }
   assert (Setup : before_setup rt inner rs v0).
@@ -1241,13 +1236,20 @@ Proof.
   assert (Pm : lo_place lo f = allocated_placement f pl rc).
   { change (function_placement (Abi.module_symbols md) f = allocated_placement f pl rc). unfold function_placement. now rewrite P,R. }
   fold lo in Store. rewrite Pm in Store.
-  refine (setup_run c inner i f pl rc act b bs st cs fuel v0 (private_body f) rs im world [] ls (SelectRetained.body_sources f)
+  refine (setup_run_by c inner i f pl rc act b bs st cs fuel v0 (private_body f) rs im world [] ls (SelectRetained.body_sources f)
     (CallBounds (depth rc + 24) (incoming_registers pl)) Honest X List BodyEntry Inv Blocks Phis Layout Credit _ Ret Pos Fits Words Free F Setup Image Saved OriginTest Slots Params
     Store Load _ Negative (or_intror (conj Borrow (ex_intro _ resume Target))) Chain Callers Links Cont Align eq_refl Stack Size Space Top Thread Mapping Place).
   - intros _ Has. now apply Nested.
   - destruct cs; [contradiction|]. rewrite Var. split; [reflexivity|]. split; [reflexivity|]. split; [exact Packet|].
     unfold entry_state. cbn [lc_frame]. intros K ro. eapply SelectBodyShim.recover; eassumption.
 Qed.
+End EntryRoute.
+
+Theorem entry_run : SelectRuntime.honest w rt -> run_family w md os a ge borrowed hs (result:=SelectFileExit.file_result OutsideStep w ge) fam_entry.
+Proof. exact (entry_run_by (FileRun a hs)). Qed.
+
+Theorem body_run : SelectRuntime.honest w rt -> run_family w md os a ge borrowed hs (result:=SelectFileExit.file_result OutsideStep w ge) fam_body.
+Proof. exact (body_run_by (FileRun a hs)). Qed.
 
 Lemma exit_spec x : fam_return x = true -> exists n eb p, action x = Terminator n eb /\
   eb_jump eb = EJumpPlain p /\ (exit_ok x p || wide_exit x p) = true.
