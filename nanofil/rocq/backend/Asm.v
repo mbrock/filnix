@@ -169,11 +169,18 @@ Definition ascii_char_text (c : ascii) : string :=
   else if ((32 <=? n) && (n <=? 126))%nat then String c EmptyString
   else "\" ++ octal n.
 
-Fixpoint ascii_parts (cs : list ascii) (k : parts) : parts :=
-  match cs with
-  | [] => k
-  | c :: cs' => ascii_char_text c :: ascii_parts cs' k
-  end.
+(** A single .ascii directive can hold a whole static table. We visit
+    the bytes in reverse order so the printer can prepend each escape
+    without keeping a stack frame for every byte. *)
+Definition ascii_parts (cs : list ascii) (k : parts) : parts :=
+  fold_left (fun acc c => ascii_char_text c :: acc) (rev' cs) k.
+
+Lemma ascii_parts_map cs k : ascii_parts cs k = (map ascii_char_text cs ++ k)%list.
+Proof.
+  unfold ascii_parts, rev'. rewrite <- rev_alt.
+  induction cs as [|c cs IH]; [reflexivity|].
+  cbn [rev map]. rewrite fold_left_app, IH. reflexivity.
+Qed.
 
 Definition section_parts (s : section) (k : parts) : parts :=
   match s with

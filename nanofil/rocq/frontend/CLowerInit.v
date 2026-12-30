@@ -204,10 +204,13 @@ Definition str_elems (ini : c_init) (elem : c_type) : option (list Z) :=
 Definition table_type (ty : c_type) : bool :=
   negb (c_type_eqb ty TBool) && match int_info ty with Some _ => true | None => false end.
 
+(** A single table can hold hundreds of thousands of integers. We use
+    [rev'] for initializer lists because [rev] copies the growing tail
+    at each step, both for the integers and for their bytes. *)
 Fixpoint int_entries (es : list init_entry_i) (ty : c_type) (acc : list Z)
   : option (list Z) :=
   match es with
-  | [] => Some (rev acc)
+  | [] => Some (rev' acc)
   | ([], InitExpr (ENum v0 _ _)) :: rest | ([], InitExpr (EChr v0)) :: rest =>
       match convert_int v0 ty with
       | Some v => int_entries rest ty (v :: acc)
@@ -425,8 +428,8 @@ Definition designated_slot (d : init_desig) (ty : c_type) (env : c_type_env)
 Fixpoint split_undesignated (es : list init_entry_i) (pre : list init_entry_i)
   : list init_entry_i * list init_entry_i :=
   match es with
-  | [] => (rev pre, [])
-  | ((_ :: _, _) :: _) as post => (rev pre, post)
+  | [] => (rev' pre, [])
+  | ((_ :: _, _) :: _) as post => (rev' pre, post)
   | e :: rest => split_undesignated rest (e :: pre)
   end.
 
@@ -675,7 +678,7 @@ Definition init_leaves (ty : c_type) (ini : c_init) (env : c_type_env)
   (whole : bool) (loc : c_loc) : c_tr (list init_leaf) :=
   match object_init_f (init_fuel ini) (STType ty) 0 ini env whole loc [] with
   | TErr err => TErr err
-  | TOk rev_lvs => TOk (rev rev_lvs)
+  | TOk rev_lvs => TOk (rev' rev_lvs)
   end.
 
 Definition complete_array (ty0 : c_type) (oini : option c_init) (loc : c_loc)
@@ -980,7 +983,7 @@ Fixpoint le_bytes_acc (k : nat) (u : Z) (acc : list Z) : list Z :=
 
 Definition vals_bytes (vs : list Z) (ty : c_type) (sz : Z) : list Z :=
   let k := Z.to_nat sz in
-  rev (fold_left
+  rev' (fold_left
          (fun acc v =>
             let u := match convert_int v ty with Some x => x | None => 0 end in
             le_bytes_acc k u acc)
@@ -1176,7 +1179,7 @@ Fixpoint fill_items_aux (chs : list data_chunk) (pos sz : Z) (loc : c_loc)
   match chs with
   | [] =>
       let acc1 := if pos <? sz then ir_zero (sz - pos) :: acc else acc in
-      TOk (rev acc1)
+      TOk (rev' acc1)
   | ch :: rest =>
       let o := dc_off ch in
       if o <? pos then sema_err loc "overlapping initializers"

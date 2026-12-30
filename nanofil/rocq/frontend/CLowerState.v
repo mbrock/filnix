@@ -153,8 +153,10 @@ Definition ir_byte_atom (b : Z) : term :=
   if (n <? 128)%nat then TAtom (string_of_rev [byte n])
   else TAtom (string_of_rev [byte (128 + n mod 64)%nat; byte (192 + n / 64)%nat]).
 
+(** A large table needs one atom per byte. A tail call keeps the garbage
+    collector from scanning a stack frame for every remaining byte. *)
 Definition ir_str (bytes : list Z) : term :=
-  TApp "str" [TList (map ir_byte_atom bytes)].
+  TApp "str" [TList (fold_left (fun acc b => ir_byte_atom b :: acc) (rev' bytes) [])].
 Definition ir_block (lbl : string) (phis insts : list term) (jmp : term) : term :=
   TApp "block" [TAtom lbl; TList phis; TList insts; jmp].
 Definition ir_func (sym linkage : string) (ret : term) (params blocks : list term) : term :=

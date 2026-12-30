@@ -276,6 +276,10 @@ pkgs.runCommandCC
     # run directory.
     step bigblob env COMPILE_TIMEOUT=300 NANOFIL_STACK_LIMIT=1610612736 \
       tests/par.sh tests/progtest.sh bigblob-string.c bigblob-braces.c bigblob-shorts.c
+    # The extracted frontend builds both an integer list and a byte list.
+    # Reversing either by repeated append made Python's tables take minutes.
+    step "Gallina bigblob" env NANOFIL_COMPILER=gallina NANOFIL_OPT=-O \
+      tests/progtest.sh bigblob-shorts.c
     # One basic block of 3000 statements (tor's keccak-tiny-unrolled.c):
     # block liveness was quadratic in its length (docs/perf.md, item 15).
     step longblock env COMPILE_TIMEOUT=60 tests/progtest.sh longblock.c
