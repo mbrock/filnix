@@ -180,6 +180,19 @@ with (out / 'Widths.v').open('w') as dst:
     print('Definition encodings (i:nat) : ImageBytes.observations := List.nth i [' +
           ';'.join(f'Bytes{n}.observations' for n in names) + '] [].', file=dst)
 
+with (out / 'Certificates.v').open('w') as dst:
+    print('(** These certificates follow the order of the linked units. Do not edit. *)', file=dst)
+    print('From Stdlib Require Import List Lia.', file=dst)
+    print('From Backend Require Import LocatedAllocation Amd64Compiled Gimso.', file=dst)
+    print('From Hello Require Import HelloOffsets. Require Import Observed.', file=dst)
+    print('From Hello Require ' + ' '.join('In'+n for n in names) + '.', file=dst)
+    print(f'Lemma certified i : i < {len(names)} -> let md := snd (nth i units (O,nil)) in', file=dst)
+    print(r'  validated md /\ (plain_module md /\ no_dropped_reads md) /\ compiles_to_amd64 md (listing i).', file=dst)
+    print('Proof. intro B.', file=dst)
+    for n in names:
+        print(f'  destruct i as [|i]; [exact (conj In{n}.valid (conj In{n}.plain In{n}.compiled))|].', file=dst)
+    print('  lia. Qed.', file=dst)
+
 with (out / 'Observed.v').open('w') as dst:
     print('(** These observations record the first hop of each direct call. Do not edit. *)', file=dst)
     print('From Stdlib Require Import List String ZArith. Import ListNotations. Local Open Scope string_scope.', file=dst)

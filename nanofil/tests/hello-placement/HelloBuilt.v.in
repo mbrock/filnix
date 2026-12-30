@@ -1,0 +1,36 @@
+(** The loader moves Hello's global variables when it loads the program.
+    We show that each compiled file still finds the right variables at
+    their new addresses. For a variable in a library, we rely on the
+    library's [[getter]] to report its address and read-only bit correctly. *)
+From Stdlib Require Import List ZArith String Bool Lia.
+From Nanofil Require Import Syntax Values Memory Semantics.
+From Backend Require Import ImageEnvironment ImageRows ImageGraft ImageShift FunctionImage SelectCrossEdge Gimso.
+From Hello Require Import HelloOffsets.
+Require Import Observed Bridge HelloFiles Certificates.
+
+Lemma environment T H i md : candidate T H i md <> None -> library_sound T H ->
+  environment_of md (runtime T (graft T H) i) (mkGenv md (globals T i) free_res).
+Proof.
+  unfold candidate. destruct (_ && _)%bool eqn:E; [|contradiction]. intros _ Sound.
+  assert (C : coherent T = true) by (rewrite !andb_true_iff in E; tauto).
+  apply (ImageRows.claim T _ i _ _ _ (graft_sound T H C Sound)).
+  unfold candidate. now rewrite E.
+Qed.
+
+Local Open Scope nat_scope.
+Lemma unit_at i : i < 38 -> In (i,snd (List.nth i units (O,nil))) units.
+Proof.
+  intro B. pose proof (nth_In units (O,nil) (n:=i) B) as Hit.
+  assert (E : fst (List.nth i units (O,nil)) = i).
+  { rewrite <- map_nth. change (List.nth i (seq 0 38) O = i). now rewrite seq_nth. }
+  rewrite <- E at 1. now rewrite <- surjective_pairing.
+Qed.
+
+Theorem built_at L H choose (Ad : admissible L offsets) bindings :
+  library_sound (relocate L offsets) H -> forall i, built (files L H choose Ad bindings i).
+Proof.
+  intros Sound i. destruct (certified _ (bound i)) as (V & P & C).
+  split; [exact V|]. split; [exact P|]. split; [exact C|].
+  exact (environment _ H _ _ (layouts _ H _ _ _ Ad (all_files _ _ H (unit_at _ (bound i)))) Sound).
+Qed.
+Check built_at.

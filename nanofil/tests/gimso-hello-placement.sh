@@ -33,7 +33,7 @@ tables() {
   for file; do compile "$file"; done
 }
 tables "$out"/data/Bytes*.v "$out"/data/Widths.v & widths=$!
-tables "$out"/data/Offsets*.v "$out"/data/{Observed,FoldRanges,GetterData}.v
+tables "$out"/data/Offsets*.v "$out"/data/{Observed,Certificates,FoldRanges,GetterData}.v
 wait "$widths"
 proofs() {
   for name; do compile "$out/proofs/$name.v"; done
@@ -46,7 +46,7 @@ proofs Routes Bridge
 proofs GetterAgreement & getters=$!
 proofs HelloFold & folds=$!
 wait "$labels"
-proofs HelloFiles
+proofs HelloFiles HelloBuilt
 proofs HelloBytes & bytes=$!
 wait "$owners"
 proofs Decisions Declarations & declarations=$!
@@ -69,6 +69,7 @@ closed() {
   diff -u <(echo 'Closed under the global context') "$out/$3"
 }
 closed HelloBytes continuation continuation.log
+closed HelloBuilt built_at built.log
 closed HelloPlacement placement closure.log
 closed HelloTargets targets_at targets.log
 closed RouteChecks checked_at checked.log
