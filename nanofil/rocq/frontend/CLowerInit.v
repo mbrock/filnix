@@ -16,7 +16,7 @@ Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
 
-(** String equality, matching Prolog's `==`. *)
+(** We compare strings as Prolog compares atoms with `==`. *)
 Local Notation "a == b" := (String.eqb a b) (at level 70).
 
 (** ## Ordered integer map for static initializer chunks
@@ -701,9 +701,10 @@ Definition complete_array (ty0 : c_type) (oini : option c_init) (loc : c_loc)
 
 (** ## Static initializers, address constants, and global declarations
 
-    Static initializers turn initializer leaves into non-overlapping IR data
-    chunks (`item/2` and `zero/1`), merging bit-fields byte by byte and
-    evaluating C11 address constants with string and compound literal creation. *)
+    Each byte in a static object needs one initial value. The compiler
+    merges bit-fields that share a byte and fills gaps with zeros. When
+    an initializer takes the address of a string or compound literal,
+    the compiler also emits the object that holds the literal. *)
 
 Inductive addr_const : Type :=
 | ACSym (sym : string) (off : Z)
@@ -1025,11 +1026,25 @@ Definition bitfield_byte_zm (start w v : Z) (cm0 : zmap data_chunk) (byte_off : 
   let nw := Z.lor (Z.land old (z_not_mask mask 8)) bits in
   zm_add byte_off (mkDataChunk byte_off 1 (ir_item "b" (ir_const nw)) None) cm0.
 
+(** Constant folding returns no value for both an invalid expression and
+    a valid expression that needs a run-time value. Ask the type checker
+    for the original diagnostic before reporting the latter case. *)
+Definition init_constant (e : c_expr) (env : c_type_env) (loc : c_loc)
+  : c_tr (Z * c_type) :=
+  match constant_value e env with
+  | TOk v => TOk v
+  | TErr _ =>
+      match elaborate_loc e env loc with
+      | TErr err => TErr err
+      | TOk _ => sema_err loc "initializer is not a constant"
+      end
+  end.
+
 Definition expr_chunk (ty : c_type) (off : Z) (e : c_expr) (loc : c_loc)
   (env0 : c_type_env) (lg0 : c_lower_globals)
   : c_tr (data_chunk * c_type_env * c_lower_globals) :=
   if arithmetic_type ty then
-    match constant_value e env0 with
+    match init_constant e env0 loc with
     | TOk (v0, from_t) =>
         match const_convert (CVInt v0) from_t ty with
         | Some (CVInt v) =>
@@ -1046,7 +1061,7 @@ Definition expr_chunk (ty : c_type) (off : Z) (e : c_expr) (loc : c_loc)
               end
         | _ => sema_err loc "initializer is not a constant"
         end
-    | TErr _ => sema_err loc "initializer is not a constant"
+    | TErr err => TErr err
     end
   else
     match ty with
@@ -1125,7 +1140,7 @@ Definition static_leaf_step (loc : c_loc)
             TOk (env1, lg1, zm_add o ch cm1, Z.max end0 (o + dc_bytes ch))
         end
     | ILBits o ty pos w e =>
-        match constant_value e env0 with
+        match init_constant e env0 loc with
         | TOk (v0, from_t) =>
             match const_convert (CVInt v0) from_t ty with
             | Some (CVInt v) =>
@@ -1136,7 +1151,7 @@ Definition static_leaf_step (loc : c_loc)
                 TOk (env0, lg0, cm2, Z.max end0 (last + 1))
             | _ => sema_err loc "initializer is not a constant"
             end
-        | TErr _ => sema_err loc "initializer is not a constant"
+        | TErr err => TErr err
         end
     end in
   match res with
