@@ -75,7 +75,7 @@ Theorem invoke {OutsideStep : OpenIR.effect} {result : FileCall.exit_contract} w
     0 <= outgoing /\ 0 <= alloc /\ outgoing + alloc + 64 <= 1072 /\
     thunk_saves entry mid /\ protected mid u /\ get_reg S64 RBX mid = tls s /\
     window (fun t _ => thunk_window md os a rc d g mid t (pop k))) \/
-   (pd = SelectAdapterFrame.converted_pending r (fn_ret g) /\ local_objects g = [] /\ local_objects f = [] /\
+   (pd = SelectAdapterFrame.converted_pending r (fn_ret g) /\ local_objects f = [] /\
     SelectAdapterFrame.call_home (lo_place lo f) rc d /\ stack entry + 8 = stack before /\ protected entry u /\
     window (fun t last => read_at S64 (bytes t) (stack t + pop k + 32) = caller_pc entry ->
       SelectAdapterFrame.promoted_window md os a lf cs rc d g t last (pop k)))) ->
@@ -159,7 +159,7 @@ Proof.
     (forall p, stack entry <= p < stack s+8 -> bytes t p = bytes entry p) /\
     (stack s+8 <= tls t \/ tls t+24 <= stack t -> returns_to w md os a c t g callers)).
   { destruct Route as [(mid & outgoing & alloc & resume & Pending & ResultType & Saved & Send & Adapter & Out & Size & Room & Saves & Protect & Reg & Window)|
-      (Pending & EmptyG & EmptyF & Home & Send & Protect & Window)].
+      (Pending & EmptyF & Home & Send & Protect & Window)].
     - destruct (SelectNamedFrame.frame w md c parent before cs lf pd ls pl rc entry mid u v y body (address_of a last) k h _ zs outgoing alloc
         Ready Map Loan Call TLS Limit BX Fit ltac:(fold s; lia) ltac:(fold s; lia) Align SP Pages Outside Keep Len Bank Susp Send Adapter
         Out Size Room Saves Protect Reg Head Top Same Plan Ctx Body Framed NZ Apart)
@@ -175,7 +175,6 @@ Proof.
         (eq_trans Head' (eq_trans Top Head)) RBXt High (fun p P => proj1 (SavedBytes p P)) Plan Ctx Body Framed NZ Apart)
         as ((Restore & Size & Height & BX' & OldBX & R13' & R12') & Child & Older).
       split; [exact Child|]. split; [exact Older|]. intro Away. right. right. right.
-      split; [exact EmptyG|].
       exists inner,rc,d,last,parent,before,ls. split; [reflexivity|]. split; [exact Borrow|]. split; [exact Away|].
       split; [exact Var|]. split; [exact Pending|]. split; [now exists pl|]. split; [exact Home|].
       split.

@@ -10,7 +10,7 @@ From Backend Require Import Asm Text Plan Layout Regs Emit Fuse Amd64Word Amd64M
   SelectInvoke.
 From Backend Require SelectImport SelectResult SelectMemoryALU SelectFastSource SelectFastWindow SelectFastForm
   SelectAuxSlot SelectFunctionGet SelectDirect SelectGenericSetup SelectAdapterCall SelectExternal SelectHomes SelectWire.
-From Backend Require SelectIndirectSetup SelectReservation SelectNamedTarget SelectSnapshotLayout.
+From Backend Require SelectIndirectSetup SelectReservation SelectNamedTarget SelectSnapshotLayout SelectRuntime.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -46,8 +46,8 @@ Definition local_path md sig args result item := match item with
          | Some rc => (SelectReservation.reservation (Abi.fast_args args) + 16 + Z.max 0 (depth rc) <=? stack_slack) &&
            private_inputs md g pl rc
          | None => false end)
-      else match allocated_context sy g pl,local_objects g with
-      | Some rc,[] => SelectFunctionGet.function_ok md n &&
+      else match allocated_context sy g pl with
+      | Some rc => fixed_target g rc && SelectFunctionGet.function_ok md n &&
         generic_inputs g &&
         match fn_ret g with RVoid | RClass (W | L | P | Double) => true | _ => false end &&
         ((Nat.ltb (List.length args) (List.length (fn_params g)) &&
@@ -56,7 +56,7 @@ Definition local_path md sig args result item := match item with
           (Layout.stack_bytes (SelectHomes.stack_words g) + 32 + Z.max 0 (depth rc) <=? stack_slack) &&
           private_inputs md g pl rc)) &&
         (32 + Z.max 0 (depth rc) <=? stack_slack)
-      | _,_ => false end
+      | None => false end
     | Some (GenericOnly need _ _),Some pl =>
       (0 <? sig) && negb (Abi.weak_defined sy n) && SelectFunctionGet.function_ok md n &&
       (let k := List.length (Abi.fast_params (fn_params g)) in
@@ -65,10 +65,10 @@ Definition local_path md sig args result item := match item with
        else variadic_func g && Nat.leb (List.length args) 32 && SelectNamedTarget.separate g &&
          forallb (fun p => match fst p with W | L | P => true | _ => false end) (fn_params g) &&
          match fn_ret g with RVoid | RClass (W | L | P) => true | _ => false end &&
-         match allocated_context sy g pl,local_objects g with
-         | Some rc,[] => (SelectSnapshotLayout.pop k + 48 + Z.max 0 (depth rc) <=? stack_slack) &&
+         match allocated_context sy g pl with
+         | Some rc => SelectRuntime.local_target g rc && (SelectSnapshotLayout.pop k + 48 + Z.max 0 (depth rc) <=? stack_slack) &&
            match SelectHomes.body_image g pl rc with Some _ => true | None => false end
-         | _,_ => false end)
+         | None => false end)
     | _,_ => false end
   | _ => true end.
 
@@ -115,7 +115,7 @@ Lemma local_spec md sig args result n g :
     0 < sig /\ Abi.weak_defined (Abi.module_symbols md) n = false /\ SelectFunctionGet.function_ok md n = true /\
     (((List.length args < List.length (fn_params g))%nat /\ need < 2147483648 /\ 40 <= stack_slack) \/
      (exists pl rc im, Abi.lower_function (Abi.module_symbols md) g = Some pl /\
-       allocated_context (Abi.module_symbols md) g pl = Some rc /\ local_objects g = [] /\
+       allocated_context (Abi.module_symbols md) g pl = Some rc /\ SelectRuntime.local_target g rc = true /\
        variadic_func g = true /\ (List.length (fn_params g) <= List.length args <= 32)%nat /\
        SelectNamedTarget.separate g = true /\ Forall (fun p => In (fst p) [W;L;P]) (fn_params g) /\
        In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] /\
@@ -127,7 +127,7 @@ Lemma local_spec md sig args result n g :
       ((List.length (Abi.fast_args args) <= 4)%nat \/ exists rc, allocated_context (Abi.module_symbols md) g pl = Some rc /\
         SelectReservation.reservation (Abi.fast_args args) + 16 + Z.max 0 (depth rc) <= stack_slack /\
         private_inputs md g pl rc = true)
-    else exists rc, allocated_context (Abi.module_symbols md) g pl = Some rc /\ local_objects g = [] /\
+    else exists rc, allocated_context (Abi.module_symbols md) g pl = Some rc /\ fixed_target g rc = true /\
       SelectFunctionGet.function_ok md n = true /\
       generic_inputs g = true /\
       (match fn_ret g with RVoid | RClass (W | L | P | Double) => true | _ => false end) = true /\
@@ -152,10 +152,10 @@ Proof.
        - left. apply Nat.ltb_lt in Few. rewrite andb_true_iff,Z.ltb_lt,Z.leb_le in Test. auto.
        - right. apply Nat.ltb_ge in Few. rewrite !andb_true_iff,Nat.leb_le in Test.
          destruct Test as [[[[[Var Len] Sep] Types] Ret] Body].
-         destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate]. destruct (local_objects _) eqn:Empty; [|discriminate].
-         rewrite andb_true_iff,Z.leb_le in Body. destruct Body as [Room Image].
+         destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate].
+         rewrite !andb_true_iff,Z.leb_le in Body. destruct Body as [[Target Room] Image].
          destruct (SelectHomes.body_image _ _ _) as [im|] eqn:I; [|discriminate].
-         exists pl,rc,im. split; [reflexivity|]. split; [exact Ctx|]. split; [reflexivity|]. split; [exact Var|].
+         exists pl,rc,im. split; [reflexivity|]. split; [exact Ctx|]. split; [exact Target|]. split; [exact Var|].
          split; [now split|]. split; [exact Sep|]. split.
          + apply Forall_forall. intros p P. apply forallb_forall with (x:=p) in Types; [|exact P].
            destruct (fst p); discriminate || cbn; auto.
@@ -168,6 +168,6 @@ Proof.
     destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate]. rewrite andb_true_iff,Z.leb_le in More.
     split; [exact C|]. right. now exists rc. }
   destruct (allocated_context _ _ _) as [rc|] eqn:Ctx; [|discriminate].
-  destruct (local_objects _) eqn:Local; [|discriminate]. exists rc. split; [reflexivity|]. split; [reflexivity|].
+  exists rc. split; [reflexivity|].
   rewrite !andb_true_iff,orb_true_iff,!andb_true_iff,Nat.ltb_lt,Z.ltb_lt,Nat.leb_le,!Z.leb_le in All. tauto.
 Qed.

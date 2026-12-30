@@ -35,7 +35,7 @@ Theorem enter_body c s u f st b lead rest j cs m fuel pl rc d q args g first bs 
   (forall world, initial world = entry -> paired_at world (fun lw cap => forall K ro,
     SelectRetained.active_demands w md c l u K ro -> SelectRuntime.home_lower w K m ro u lw cap)
     (fn_params g) [] (SelectWire.direct_args md g) (bindings g ys)) ->
-  fn_blocks g = first::bs -> variadic_func g = false -> local_objects g = [] ->
+  fn_blocks g = first::bs -> variadic_func g = false ->
   (forall p r, Abi.lower_function sy g = Some p -> allocated_context sy g p = Some r -> depth r + 8 <= stack entry) ->
   (packet_at g ys (SelectWire.direct_args md g) entry -> loaded (lo_place lo g) (bindings g ys) init) ->
   chain md outer cs s u ls -> Forall2 (SelectSuspended.caller md rt u) cs ls ->
@@ -49,7 +49,7 @@ Theorem enter_body c s u f st b lead rest j cs m fuel pl rc d q args g first bs 
   incoming_frame w md os a c inner callers fuel /\ packet_at g ys (SelectWire.direct_args md g) entry.
 Proof.
   intros outer pm res pt l lf pd callers next inner Valid Plain Reads Env Honest Ready Path Back Roots State Neg Skip
-    Member Suffix Plan Ctx Framed NZ Objects Home Len Pair Blocks Fixed EmptyChild Depth Load Chain Count Link Child Window
+    Member Suffix Plan Ctx Framed NZ Objects Home Len Pair Blocks Fixed Depth Load Chain Count Link Child Window
     Apart HighStack Floor Align Map Change Same.
   destruct (here _ _ _ _ _ _ _ _ State) as (p & r & P0 & C & Body).
   change (Abi.lower_function sy f = Some p) in P0. rewrite Plan in P0. injection P0 as <-.
@@ -99,7 +99,7 @@ Proof.
     destruct Window as (_ & _ & res' & done & retok & exc & finish & last & _ & _ & _ & Bound & Addr & _). split; [exact Bound|now symmetry].
   - split; [eexists; split; [exact Child|exact Parents]|]. split; [exact Links|]. split.
     + exact (save_adapter w md os a c inner f st pt b rest j cs m fuel pl rc s u ls entry d resume
-        Back eq_refl Borrow Apart State Link Framed NZ Plan Ctx Home Objects Window Fixed EmptyChild).
+        Back eq_refl Borrow Apart State Link Framed NZ Plan Ctx Home Objects Window Fixed).
     + split; [change (limit entry - stack_slack + 8 <= stack entry); now rewrite (proj1 (proj2 (chain_bounds _ _ _ _ _ _ Child)))|].
       split; [exact Align|]. split; [split; [intros i At; exact (proj1 (Slots i At))|exact Depth]|]. split.
       * exact Args.

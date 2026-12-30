@@ -9,7 +9,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   Amd64AllocatedHome Amd64Flow Amd64ProcedureLoop Amd64StaticUsesLines Amd64File Amd64AuditCompiler
   Located LocatedAllocation Gimso SelectRep SelectStack SelectCall SelectReturn SelectDriver SelectInv
   SelectFile SelectFragment SelectMoves SelectRelease SelectAdapterStep SelectThunkBind.
-From Nanofil Require Machine Identity.
+From Nanofil Require Machine.
 From Backend Require SelectReleaseLocals SelectContext SelectPromotionRoots SelectAuxCut.
 From Backend Require SelectRuntime SelectResult SelectForwardTrace SelectRetained LocatedReplay.
 Import ListNotations.
@@ -35,6 +35,30 @@ Proof.
   match goal with H : step_rel _ _ _ |- _ => inversion H; subst end.
   - apply step_next. now rewrite Eq.
   - exfalso. match goal with H : Semantics.step _ _ = Fresh _ _ |- _ => exact (Machine.jump_step_not_fresh _ _ _ _ _ _ H) end.
+Qed.
+
+(** Releasing the callee's locals leaves the caller's saved pointers
+    intact. Both the named thunk and the indirect adapter must show
+    this before they copy the result. *)
+Lemma pop_roots w md c fr cs prior m fuel u K ro arrays links :
+  SelectReleaseLocals.released_locals K prior m -> SelectRuntime.represents_memory w u m ->
+  SelectRetained.retained_on w md c (mkLConfig fr cs prior fuel) u K ro arrays ->
+  Forall2 (SelectRetained.waiting w md K prior ro u) cs links ->
+  Forall2 (SelectRetained.waiting w md K m ro u) cs links /\
+  SelectRetained.retained_on w md c (mkLConfig fr cs m fuel) u K ro arrays /\
+  forall v, SelectMap.mapped_slots w (call_machine c) K prior v -> SelectMap.mapped_slots w (call_machine c) K m v.
+Proof.
+  intros Gone History Roots Waiting. split.
+  { eapply SelectPromotionRoots.waiting_more; [|exact Waiting]. split; [auto|].
+    intros i obj At [Kept|Dead]; split; try reflexivity.
+    - now rewrite (SelectReleaseLocals.kept_region _ _ _ Gone i Kept).
+    - exact (SelectReleaseLocals.dead_region _ _ _ Gone i obj At Dead). }
+  split.
+  { pose proof (SelectReleaseLocals.retained_after Gone w (call_machine c) u ro arrays History (SelectContext.project_heap _ _ _ _ _ _ _ _ Roots)) as Kept.
+    pose proof (SelectReleaseLocals.held_after Gone _ _ _ _ _ _ (SelectRetained.outside_at _ _ _ _ _ _ _ _ Roots)).
+    destruct Kept. constructor; assumption. }
+  intros v Slots. eapply SelectAuxCut.grow; [exact Slots|]. intros i r Kept Found.
+  split; [exact Kept|]. exists r. now rewrite (SelectReleaseLocals.kept_region _ _ _ Gone i Kept).
 Qed.
 
 Section Finish.
@@ -117,15 +141,7 @@ Proof.
     Ready Saved Control Empty Current Ret Value Clear Data) as (out & BoundStep & Phase & Read).
   set (next := mkLConfig (with_store lf out) cs m fuel).
   pose proof (pop_step ge lo f st locals b j lf pd cs prior m fuel out x cap Pop Value BoundStep) as Step.
-  assert (Older : Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links).
-  { eapply SelectPromotionRoots.waiting_more; [|exact Waiting]. split; [auto|].
-    intros i obj At [Kept|Dead]; split; try reflexivity.
-    - now rewrite (SelectReleaseLocals.kept_region _ _ _ Gone i Kept).
-    - exact (SelectReleaseLocals.dead_region _ _ _ Gone i obj At Dead). }
-  assert (Held : SelectRetained.retained_on w md c (mkLConfig fr ((lf,pd)::cs) m fuel) u K ro arrays).
-  { pose proof (SelectReleaseLocals.retained_after Gone w outer u ro arrays History (SelectContext.project_heap _ _ _ _ _ _ _ _ Roots)) as Kept.
-    pose proof (SelectReleaseLocals.held_after Gone _ _ _ _ _ _ (SelectRetained.outside_at _ _ _ _ _ _ _ _ Roots)).
-    destruct Kept. constructor; assumption. }
+  destruct (pop_roots w md c fr _ prior m fuel u K ro arrays links Gone History Roots Waiting) as (Older & Held & Grow).
   exists next. split; [now apply rt_step|].
   assert (Cut : cuts os md resume = true).
   { destruct Suffix as (y & Y & InR & _). apply existsb_exists. exists y. split; [exact Y|].
@@ -133,17 +149,12 @@ Proof.
   rewrite Cut. apply leaf. split; [exact Site|]. constructor; try assumption.
   - destruct Reach as (n & init & first & Neg & Start & Path). exists n,init,first. split; [exact Neg|].
     split; [exact Start|eapply append_core; [exact Path|now apply rt_step]].
-  - eapply LocatedReplay.replay_step; [exact Valid|exact Plain|exact Reads|exact Env|exact Ready|exact Replay|exact Step| | |].
-    + exact (Identity.region_ids_persists _ _ (proj1 (Machine.invalidate_locals_kept _ _ _ Pop)) (Identity.invalidate_locals_ids _ _ _ Pop)).
-    + exact (SelectReleaseLocals.fit_after _ _ _ Gone (proj1 Replay)).
-    + intros i r Found. destruct (proj1 (Machine.invalidate_locals_kept _ _ _ Pop) _ _ Found) as (o & Was & [->|[_ ->]]);
-        [exact (proj1 (proj2 Replay) _ _ Was)|reflexivity].
-
+  - exact (replay_pop _ _ _ _ _ _ _ _ Program Ready Replay Step Pop Gone).
   - unfold backed. now rewrite Same.
   - refine (return_roots w md ge c s parent u v rc pl pd (pending_names d) lf cs m fuel out fr K ro arrays links
       Valid Plain Reads Env Ready Reach Step Chain Older Held _ Free Objects Plan Ctx Framed _ Point _ Parent Apart Same Private Stack
       (ex_intro _ t (conj (body_frame _ _ _ _ _ Fresh) (conj (released_bytes _ _ _) (released_reg _ _ _ S64 RBP ltac:(discriminate))))) _).
-    + intros New Meta. eapply SelectAuxCut.grow with (K:=K) (m:=prior). 2: { intros i r Kept Found. split; [exact Kept|]. exists r. now rewrite (SelectReleaseLocals.kept_region _ _ _ Gone i Kept). } split; [unfold SelectMap.outer_mapped; now rewrite Same|]. rewrite New. split.
+    + intros New Meta. apply Grow. split; [unfold SelectMap.outer_mapped; now rewrite Same|]. rewrite New. split.
       2: { eapply SelectMapLocal.private_aux with (base:=outer) (low:=stack s+8); [|rewrite <- Thread; exact (proj1 Slots)|exact Arrays|exact Meta|exact Same|].
            - pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)). unfold outer in *. lia.
            - intros p _ Away Buffer. apply Agree; [now rewrite Thread|exact Buffer]. }

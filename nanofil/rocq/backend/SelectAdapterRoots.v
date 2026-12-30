@@ -49,10 +49,10 @@ Proof.
   eapply SelectRetained.home_change; [exact Old|reflexivity|auto|auto|exact Meta].
 Qed.
 
-Lemma installed_roots K ro arrays x cap lw out t :
+Lemma installed_roots prior K ro arrays x cap lw out t :
   let next := mkLConfig (with_store lf out) cs m fuel in
   validated md -> plain_module md -> no_dropped_reads md -> program_environment md ge ->
-  SelectRuntime.ready w md c -> reached md ge c l -> lstep ge lo l next ->
+  SelectRuntime.ready w md c -> reached md ge c (mkLConfig fr ((lf,pd)::cs) prior fuel) -> lstep ge lo (mkLConfig fr ((lf,pd)::cs) prior fuel) next ->
   chain md (call_machine c) ((lf,pd)::cs) s u links ->
   Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
   SelectRetained.retained_on w md c l u K ro arrays ->

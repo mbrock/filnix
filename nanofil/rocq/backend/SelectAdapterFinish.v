@@ -10,6 +10,7 @@ From Backend Require Import Asm Plan Layout Regs Amd64Word Amd64Memory Amd64Mach
   SelectStack SelectCall SelectReturn SelectDriver SelectInv SelectFile SelectFragment SelectWindows SelectInline SelectMoves
   SelectAdapterStep SelectAdapterExit SelectAdapterResume SelectAdapterCopy SelectAdapterRoots SelectRelease.
 From Backend Require SelectResult SelectRetained SelectRuntime LocatedReplay.
+From Backend Require SelectThunkFinish SelectReleaseLocals.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -21,13 +22,13 @@ Context {OutsideStep : OpenIR.effect}.
 Context (w : SelectRuntime.world) (md : Syntax.module) (os : list (list (list line)))
   {rt : Amd64Flow.linkage} (a : addresses rt (output_lines os)) (ge : genv) (hs : nat -> nat -> havoc)
   (c : function_call) (s parent before u : machine) (caller : rctx) (pl : plan)
-  (lf : lframe) (cs : list (lframe * pending)) (m : Memory.mem) (fuel : Z)
+  (lf : lframe) (cs : list (lframe * pending)) (prior m : Memory.mem) (locals : list (name * option oid)) (fuel : Z)
   (f : func) (st : store) (b : name) (j : jump) (dest : SelectResult.destination) (links ls : list Z).
 Let lo := layout_of md.
 Let pm := lo_place lo (lf_fn lf).
 Let pd := converted_pending (SelectResult.result_binding caller dest) (fn_ret f).
-Let fr := mkLFrame f st [] None (Exec b [] j).
-Let l := mkLConfig fr ((lf,pd)::cs) m fuel.
+Let fr := mkLFrame f st locals None (Exec b [] j).
+Let l := mkLConfig fr ((lf,pd)::cs) prior fuel.
 Let outer := call_machine c.
 Let code := output_lines os.
 Let cut := cuts os md.
@@ -35,13 +36,14 @@ Let run := segment FileCall.owned result a hs ge lo cut
   (rep os md (inv w md os a ge)) c.
 
 Theorem finish_adapter K ro arrays resume v x cap lw drop extra :
+  invalidate_locals locals prior = Some m -> SelectReleaseLocals.released_locals K prior m -> SelectRuntime.represents_memory w u m ->
   SelectRuntime.preserves w (call_memory c) m ->
   unique_labels code = true -> program_ok md ge -> SelectRuntime.ready w md c ->
   returns_outside a c /\ SelectRuntime.sites_for w md c a ->
   (exists entry, label_pc code (call_label c) = Some entry) -> reached md ge c l ->
   LocatedReplay.replay md ge c l -> backed c u -> SelectRetained.retained_on w md c l u K ro arrays ->
-  Forall2 (SelectRetained.waiting w md K m ro u) ((lf,pd)::cs) links ->
-  SelectRuntime.origin_links w rt -> SelectMapLocal.return_map w K m outer s u ->
+  Forall2 (SelectRetained.waiting w md K prior ro u) ((lf,pd)::cs) links ->
+  SelectRuntime.origin_links w rt -> SelectMapLocal.return_map w K prior outer s u ->
   SelectRuntime.lock_state w (bytes u) (tls outer) = SelectRuntime.released ->
   chain md outer ((lf,pd)::cs) s u links -> callers_linked w outer s u -> SelectRuntime.word_at u (tls s) = limit s ->
   stack outer + 8 <= tls s \/ tls s + 24 <= stack s ->
@@ -63,7 +65,7 @@ Theorem finish_adapter K ro arrays resume v x cap lw drop extra :
   frame_link caller parent <> 0 -> backed c before -> frame_ready (mkLConfig lf cs m fuel) ->
   active_frame w md os a c parent (mkLConfig lf cs m fuel) before ->
   limit outer - stack_slack <= stack s + 8 ->
-  body_value ge (view (lo_place lo f) st) f j x cap -> SelectRuntime.home_lower w K m ro u lw cap ->
+  body_value ge (view (lo_place lo f) st) f j x cap -> SelectRuntime.home_lower w K prior ro u lw cap ->
   (forall p, p < tls s + 16 \/ tls s + 24 <= p -> bytes v p = bytes u p) ->
   mapped v = mapped u -> get_reg S64 RAX v = 0 ->
   result_half false (clear_half (fn_ret f) false) (staged (fn_ret f) v) = x ->
@@ -72,7 +74,7 @@ Theorem finish_adapter K ro arrays resume v x cap lw drop extra :
   (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
   run (cut resume) l resume v.
 Proof.
-  intros Bank Unique Program Ready Outside Origin Path Replay Map Roots Waiting Origins (OldPages & TLS0 & Slots & Arrays) Free Chain Child Limit Apart Plan Ctx Objects Home
+  intros Pop Gone History Bank Unique Program Ready Outside Origin Path Replay Map Roots Waiting Origins (OldPages & TLS0 & Slots & Arrays) Free Chain Child Limit Apart Plan Ctx Objects Home
     Window Link Framed NZ Back Control Old Low Value Root Bytes Same Clear Data Shadow SP BP Top Regs.
   pose proof Program as (Valid & Plain & Keep & Env).
   pose proof (here w md rt _ _ _ _ _ Old) as (p & q & P0 & Q0 & Body).
@@ -142,7 +144,8 @@ Proof.
   - intros out t Copy Writes. pose proof Writes as (New & Local & Map' & _).
     set (next := mkLConfig (with_store lf out) cs m fuel).
     assert (Step : lstep ge lo l next).
-    { unfold l,pd. destruct (SelectResult.result_binding caller dest) as [|d k|ds]; try contradiction.
+    { apply (SelectThunkFinish.pop_step ge lo f st locals b j lf pd cs prior m fuel out x cap Pop Value).
+      unfold pd. destruct (SelectResult.result_binding caller dest) as [|d k|ds]; try contradiction.
       - change (out = refresh (lf_store lf) z) in Copy. unfold next. rewrite Copy.
         exact (discard_converted ge _ f st b j lf cs m fuel x cap z Value).
       - destruct Copy as (Kind' & Temp & Only & Read & Other).
@@ -151,15 +154,18 @@ Proof.
     assert (State : active_frame w md os a c parent next t).
     { refine (keep_frame_local w md os a _ _ _ _ next t Ready Current _ eq_refl Map' eq_refl Local).
       exists pl,caller. exact (conj Plan (conj Ctx New)). }
-    apply finish_channel; [unfold copy_lines; rewrite <- Pair; exact Exit|]. intros i StartAt. constructor; try assumption.
+    apply finish_channel; [unfold copy_lines; rewrite <- Pair; exact Exit|]. intros pc StartAt. constructor; try assumption.
     + destruct Path as (n & init & first & Neg & Init & Reach). exists n,init,first. split; [exact Neg|].
       split; [exact Init|eapply append_core; [exact Reach|now apply rt_step]].
-    + exact (replay_one _ _ _ _ _ _ Program Ready Replay Step eq_refl).
+    + exact (replay_pop _ _ _ _ _ _ _ _ Program Ready Replay Step Pop Gone).
     + unfold backed. rewrite Map'. exact BackZ.
     + apply running; [exact Control|now exists parent|exact StartAt].
-    + refine (installed_roots w md os a ge c s parent u z caller pl lf cs m fuel fr dest links K ro arrays x cap lw out t
-        Valid Plain Keep Env Ready Path Step Chain Waiting Roots Origins _ Free Member Objects Home Plan Ctx Framed Control _ Parent Apart Pages Private Stack Before State Root LW Writes).
-      { intros Head' Meta. split; [unfold SelectMap.outer_mapped; rewrite Pages; exact OldPages|].
+    + destruct (SelectThunkFinish.pop_roots w md c fr _ prior m fuel u K ro arrays links Gone History Roots Waiting)
+        as (Older & Held & Grow).
+      refine (installed_roots w md os a ge c s parent u z caller pl lf cs m fuel fr dest links prior K ro arrays x cap lw out t
+        Valid Plain Keep Env Ready Path Step Chain Older Held Origins _ Free Member Objects Home Plan Ctx Framed Control _ Parent Apart Pages Private Stack Before State (SelectReleaseLocals.home Gone _ _ _ _ _ Root) LW Writes).
+      { intros Head' Meta. apply Grow.
+        split; [unfold SelectMap.outer_mapped; rewrite Pages; exact OldPages|].
         rewrite Head'. split.
         2: { eapply SelectMapLocal.private_aux with (base:=outer) (low:=stack s+8); [|rewrite <- Thread; exact (proj1 Slots)|exact Arrays|exact Meta|exact Pages|].
              - pose proof (proj1 (chain_bounds _ _ _ _ _ _ Chain)). unfold outer in *. lia.

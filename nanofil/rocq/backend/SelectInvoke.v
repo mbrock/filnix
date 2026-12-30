@@ -459,6 +459,20 @@ Qed.
 
 Definition no_local_objects g := match local_objects g with [] => true | _ => false end.
 
+Definition fixed_target g rc := no_local_objects g ||
+  (SelectRuntime.local_target g rc && SelectLocalState.local_return (fn_ret g)).
+
+Lemma fixed_nested md g pl rc :
+  Abi.lower_function (Abi.module_symbols md) g = Some pl ->
+  allocated_context (Abi.module_symbols md) g pl = Some rc -> fixed_target g rc = true ->
+  local_objects g <> [] -> SelectRuntime.nested md -> SelectLocalState.nested_kind md g.
+Proof.
+  intros Lower Alloc Test Has Nested. apply orb_true_iff in Test as [NoneHere|Both].
+  - unfold no_local_objects in NoneHere. destruct (local_objects g); congruence.
+  - apply andb_true_iff in Both as [Paid Kind]. right. split; [exact Kind|]. split; [exact Nested|].
+    intros p r P0 R0. rewrite Lower in P0. injection P0 as <-. rewrite Alloc in R0. now injection R0 as <-.
+Qed.
+
 Definition scalar_target md private target name args result :=
   let sy := Abi.module_symbols md in
   match find_direct name md with
@@ -466,7 +480,7 @@ Definition scalar_target md private target name args result :=
     match Abi.lower_function sy g with
     | Some pl => match allocated_context sy g pl with
       | Some rc =>
-          (no_local_objects g || (SelectRuntime.local_target g rc && SelectLocalState.local_return (fn_ret g))) && negb (setjmp_func g) && negb (variadic_func g) &&
+          fixed_target g rc && negb (setjmp_func g) && negb (variadic_func g) &&
           same_classes (map fst (fn_params g)) (map arg_class args) && same_return (fn_ret g) result &&
           String.eqb (body_label g pl rc) target &&
           packet_target md private g pl rc (Abi.fast_args args)
@@ -476,7 +490,7 @@ Definition scalar_target md private target name args result :=
 
 Lemma target_spec md private target name args result : scalar_target md private target name args result = true ->
   exists g pl rc, find_direct name md = Some (Semantics.Defined g) /\ setjmp_func g = false /\ variadic_func g = false /\
-    (local_objects g <> [] -> SelectLocalState.local_return (fn_ret g) = true /\ SelectRuntime.local_target g rc = true) /\
+    fixed_target g rc = true /\
     Abi.lower_function (Abi.module_symbols md) g = Some pl /\
     allocated_context (Abi.module_symbols md) g pl = Some rc /\
     map fst (fn_params g) = map arg_class args /\ fn_ret g = result /\
@@ -488,9 +502,7 @@ Proof.
   rewrite !andb_true_iff,!negb_true_iff,String.eqb_eq. intros [[[[[[Empty Plain] Fixed] Arg] Result] Label] Shim].
   apply same_classes_eq in Arg. apply same_return_eq in Result. subst. exists g,pl,rc.
   split; [reflexivity|]. split; [exact Plain|]. split; [exact Fixed|]. split; [|repeat split; assumption].
-  intro Has. apply orb_true_iff in Empty as [NoneHere|Both].
-  - unfold no_local_objects in NoneHere. destruct (local_objects g); congruence.
-  - apply andb_true_iff in Both as [Paid Kind]. now split.
+  exact Empty.
 Qed.
 
 Definition named_op idx d target args :=

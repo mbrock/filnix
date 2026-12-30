@@ -99,14 +99,14 @@ End Writer.
 
 Example writer_targets : validated (Writer.program Writer.number) /\ Writer.accepts Writer.number = true /\
   Writer.accepts Writer.swapped = true /\ Writer.accepts Writer.status = true /\
-  Writer.accepts Writer.single = false /\ Writer.accepts Writer.extended = false /\ Writer.accepts Writer.reserved = false.
+  Writer.accepts Writer.single = false /\ Writer.accepts Writer.extended = false /\ Writer.accepts Writer.reserved = true.
 Proof. vm_compute. now repeat split. Qed.
 
-(** Eight doubles and four integers fill both banks. The next two
-    doubles occupy the slots that a private entry copies into RSI
-    and RAX. A final integer stays on the stack. The home checker
-    accepts those doubles on the public stack but cannot yet trace
-    them from the two integer registers into their assigned slots. *)
+(** Why does the checker accept the public call but reject the private
+    one? The caller runs out of argument registers and puts two doubles
+    and an integer on the stack. The private entry moves the doubles
+    into RSI and RAX. The checker cannot yet follow them from those
+    registers to their assigned slots. *)
 Module Banks.
 Definition full := ir_fn{ "local" "full"(Double %"a", Double %"b", L %"c", Double %"d", Double %"e", L %"f",
     Double %"g", Double %"h", L %"i", Double %"j", Double %"k", L %"l") -> (RClass L) {

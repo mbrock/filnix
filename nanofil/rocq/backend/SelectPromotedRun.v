@@ -45,7 +45,7 @@ Theorem invoke {result : FileCall.exit_contract} (LocalExit : SelectCall.local_e
   Abi.weak_defined sy n = false -> SelectFunctionGet.function_ok md n = true ->
   find_direct n md = Some (Semantics.Defined g) -> Abi.public_object g = Some (GenericOnly need ws res) ->
   fn_blocks g = first::bs -> Forall (fun p => In (fst p) [W;L;P]) (fn_params g) -> In (fn_ret g) [RVoid;RClass W;RClass L;RClass P] ->
-  local_objects g = [] -> variadic_func g = true -> separate g = true ->
+  (local_objects g <> [] -> SelectRuntime.nested md) -> variadic_func g = true -> separate g = true ->
   (List.length (fn_params g) <= List.length args <= 32)%nat -> pop k + 48 + Z.max 0 (depth (context x)) <= stack_slack ->
   In x (items md) -> fn x = g -> action x = Entry -> listing os (index x) g (lowered x) (context x) ->
   body_image g (lowered x) (context x) = Some im ->
@@ -60,7 +60,7 @@ Theorem invoke {result : FileCall.exit_contract} (LocalExit : SelectCall.local_e
 Proof.
   intros sy lo outer pm r call l lf pd code generic lines last tail k after R Built Unique Reserve Program Honest Ready External Origin
     Machine Path Replay Back Roots State Neg Member Suffix Plan Ctx Framed Depth Objects Home Q Global Given Aux Off Word Small
-    Pin Links Dynamic Strong Ok Find Object Blocks Types Ret Empty Var Sep [Enough Len] Room X Fn Act Listing Image Lower Context
+    Pin Links Dynamic Strong Ok Find Object Blocks Types Ret Nested Var Sep [Enough Len] Room X Fn Act Listing Image Lower Context
     Inputs Link Own Read Bound Here Last There Free Exit.
   refine (setup_segment LocalExit w md os a ge hs c s u l pc pl rc off base _ R args xs zs after Ready Back Roots State Plan Ctx Framed
     Aux Off Word Small Given Len Here ltac:(intros; apply Free; unfold last,lines; lia) Machine _).
@@ -112,14 +112,14 @@ Proof.
     (Exec b (call::rest) j) pd args g xs ys first bs rc s u R zs pl im generic need ws res body x entry ls
     Reserve Program Ready Honest (ex_intro _ os (conj Built (conj eq_refl Unique))) External Origin Path Replay Neg Back State Framed NZ Apart Plan Ctx Saved _
     Child Parents Wait New Map Heap FreeT Head Lim Help Linked Scan Above TLS' BX RSI Payload Len Reached Call
-    _ _ Align _ Given (or_intror (conj Types Conv)) _ _ Width Blocks (fun H => False_rect _ (H Empty)) Var _ Distinct X Fn Act Listing Image Lower
+    _ _ Align _ Given (or_intror (conj Types Conv)) _ _ Width Blocks Nested Var _ Distinct X Fn Act Listing Image Lower
     Context Inputs Object Ret Link Own Read Bound Unique Tail Silent _); try (fold outer k; lia).
   - intros base' init Extent Words FreshB Load.
     destruct (SelectVariadicStep.indirect_receipt w md c ge f st [] b rest j cs m fuel r q args n base g xs ys (pd_conv pd) first bs init base'
       Program Ready Replay Extent ltac:(unfold value_x; fold lo pm; now rewrite Q) Global (packed_values _ _ _ _ _ _ _ _ ge Given) Found
       (conversion _ _ _ _ _ Enough ltac:(cbn in Ret |- *; tauto) Conv) Blocks Var (Fresh ys) Load Words FreshB) as (One & Two & Past).
     split; [eapply rt_trans; [apply rt_step; exact One|apply rt_step; exact Two]|exact Past].
-  - right. split; [reflexivity|]. split; [exact Empty|]. split; [exact Objects|]. split; [exact Home|]. split; [exact Send|]. split; [exact Protected|].
+  - right. split; [reflexivity|]. split; [exact Objects|]. split; [exact Home|]. split; [exact Send|]. split; [exact Protected|].
     intros t' resume Addr Fits End Clear SavedPC. unfold promoted_window,tail,return_lines in *.
     destruct (Abi.generic_result (SelectResult.result_binding rc d)).
     exists res,(generic ++ ".done")%string,(local_label (rc_cx rc) block (decimal idx) "retok"),

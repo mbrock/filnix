@@ -413,9 +413,9 @@ Fixpoint returns_to c s f cs := match cs with
         rc_framed caller = true /\ frame_link caller parent <> 0%Z /\
         backed c before /\ lf_doomed lf = None /\ done_at lf /\
         forall m fuel, frame_at (returns_to c parent (lf_fn lf) rest) c parent (mkLConfig lf rest m fuel) before)
-    \/ ((variadic_func f = false /\ local_objects f = []) /\ adapter_case c s f lf pd rest (fun parent => returns_to c parent (lf_fn lf) rest))
+    \/ (variadic_func f = false /\ adapter_case c s f lf pd rest (fun parent => returns_to c parent (lf_fn lf) rest))
     \/ thunk_case c s f lf pd rest (fun parent => returns_to c parent (lf_fn lf) rest)
-    \/ (local_objects f = [] /\ promoted_case c s f lf pd rest (fun parent => returns_to c parent (lf_fn lf) rest))
+    \/ promoted_case c s f lf pd rest (fun parent => returns_to c parent (lf_fn lf) rest)
   end.
 
 (** Each nested entry borrows stack space from the same outer call.
@@ -437,7 +437,7 @@ Proof.
       Eq & Loan & _ & _ & _ & _ & _ & _ & Window & _).
     destruct Window as (res & srcs & done & out & ok & exc & pc & last & exit & _ & _ & _ & _ & Bound & PC & _).
     exists inner,pc. auto.
-  - destruct Promoted as (_ & inner & caller & d & pc & parent & before & ls & Eq & Loan & _ & _ & _ & _ & _ & Window & _).
+  - destruct Promoted as (inner & caller & d & pc & parent & before & ls & Eq & Loan & _ & _ & _ & _ & _ & Window & _).
     unfold promoted_window in Window. destruct (Abi.generic_result _) in Window.
     destruct Window as (res & done & ok & exc & finish & last & _ & _ & _ & Bound & PC & _).
     exists inner,pc. auto.
@@ -680,6 +680,18 @@ Lemma replay_one c l next : program_ok -> SelectRuntime.ready w md c -> LocatedR
 Proof.
   intros (V & Plain & Reads & Env) Ready Replay Step Same.
   exact (proj1 (LocatedReplay.replay_same _ _ _ _ _ _ V Plain Reads Env Ready Replay Step Same)).
+Qed.
+
+Lemma replay_pop c l next K locals : program_ok -> SelectRuntime.ready w md c -> LocatedReplay.replay md ge c l ->
+  lstep ge lo l next -> invalidate_locals locals (lc_mem l) = Some (lc_mem next) ->
+  SelectReleaseLocals.released_locals K (lc_mem l) (lc_mem next) -> LocatedReplay.replay md ge c next.
+Proof.
+  intros (Valid & Plain & Keep & Env) Ready Before Step Pop Gone.
+  eapply LocatedReplay.replay_step; [exact Valid|exact Plain|exact Keep|exact Env|exact Ready|exact Before|exact Step| | |].
+  - exact (Identity.region_ids_persists _ _ (proj1 (Machine.invalidate_locals_kept _ _ _ Pop)) (Identity.invalidate_locals_ids _ _ _ Pop)).
+  - exact (SelectReleaseLocals.fit_after _ _ _ Gone (proj1 Before)).
+  - intros i r Found. destruct (proj1 (Machine.invalidate_locals_kept _ _ _ Pop) _ _ Found) as (o & Was & [->|[_ ->]]);
+      [exact (proj1 (proj2 Before) _ _ Was)|reflexivity].
 Qed.
 
 Lemma replay_local c l next results : program_ok -> SelectRuntime.ready w md c -> LocatedReplay.replay md ge c l ->
@@ -1188,11 +1200,7 @@ Proof.
   refine (resume_segment_by c pc u _ _ resume fr lf pd cs prior m fuel caller d s parent ret (packet_bytes inner) LocalLines (conj Valid (conj Plain (conj Keep Env))) Ready External Origin Path _
     Map Bank _ Objects Suffix Room Window Control _ Point Site Here Interior Whole).
   - intros out next Step. pose proof (replay_local _ _ _ _ (conj Valid (conj Plain (conj Keep Env))) Ready Replay Local) as Before.
-    eapply LocatedReplay.replay_step; [exact Valid|exact Plain|exact Keep|exact Env|exact Ready|exact Before|exact Step| | |].
-    + exact (Identity.region_ids_persists _ _ (proj1 (Machine.invalidate_locals_kept _ _ _ Pop)) (Identity.invalidate_locals_ids _ _ _ Pop)).
-    + exact (SelectReleaseLocals.fit_after _ _ _ Gone (proj1 Before)).
-    + intros i r Found. destruct (proj1 (Machine.invalidate_locals_kept _ _ _ Pop) _ _ Found) as (o & Was & [->|[_ ->]]);
-        [exact (proj1 (proj2 Before) _ _ Was)|reflexivity].
+    exact (replay_pop _ _ _ _ _ (conj Valid (conj Plain (conj Keep Env))) Ready Before Step Pop Gone).
   - intros st' v next Step. pose proof Suspended as (Tail & _ & _ & _ & _ & TLS & Top & _).
     assert (Head : top_link s s = frame_link caller parent).
     { unfold top_link at 1. rewrite TLS. rewrite (frame_top _ _ _ (body_frame _ _ _ _ _ Body)),Framed in Top. exact Top. }

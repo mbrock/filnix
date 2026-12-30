@@ -35,7 +35,7 @@ From Backend Require SelectLaneReturn SelectLongReturn.
 From Backend Require SelectDataFrame SelectDataExit SelectDataRun SelectExternal SelectPanic.
 From Backend Require Import SelectInvoke SelectCallee SelectDirect SelectReservation SelectImportLane.
 From Backend Require SelectTransmit SelectMixed SelectMixedCaller SelectDirectPacket SelectDirectSend SelectMixedWire.
-From Backend Require SelectAdapterReturn SelectReleaseLocals SelectContext SelectPromotionRoots SelectAuxCut.
+From Backend Require SelectAdapterReturn SelectThunkFinish.
 From Backend Require SelectResult SelectImport SelectImportPacket SelectOutsideForm SelectStubGetter SelectImportRun SelectFree.
 From Backend Require Import Amd64Checks Text.
 From Backend Require SelectFastSource SelectFastForm SelectFastWindow SelectFastTarget SelectFastPrefix SelectFastInvoke
@@ -1550,7 +1550,7 @@ Proof.
                           | Wide : match ?t with _ => _ end = true |- _ => destruct t end; discriminate. }
                    1: destruct Adapter as (_ & inner & caller & d & resume & parent & before & ls' & _ & _ & _ & _ & _ & _ & Window & _);
                       unfold adapter_window in Window.
-                   2: destruct Promoted as (_ & inner & caller & d & resume & parent & before & ls' & _ & _ & _ & _ & _ & _ & _ & Window & _);
+                   2: destruct Promoted as (inner & caller & d & resume & parent & before & ls' & _ & _ & _ & _ & _ & _ & _ & Window & _);
                       unfold promoted_window in Window.
                    all: destruct (Abi.generic_result _) in Window.
                    1: { destruct Window as (_ & _ & res & done & retok & exc & finish & last & _ & _ & Kind & _).
@@ -1568,10 +1568,7 @@ Proof.
               refine (SelectAdapterReturn.nested_adapter w md os a ge schedule (SelectFileExit.local_result OutsideStep w ge) c base _ u (fn x) st locals after (b_label b) (b_jump b) xs lf pd cs m fuel
                 (context x) ls q K ro arrays Unique (conj V (conj Plain (conj Keep Env))) ReturnPath Pop Gone History (SelectBank.refund w c locals m after Bank Pop) Ready Outside (ex_intro _ entry At)
                 Path Replay Map Kept Waiting Origins SavedMap Released Chain Links Limit Negative (body_frame _ _ _ _ _ Body0) Area _ _ (proj2 Lines) Here Interior).
-              { destruct Adapter as [[[Fixed NoObjects] Adapter]|[Thunk|[EmptyG Promoted]]].
-                - left. exact (conj (Locals NoObjects) Adapter).
-                - right. now left.
-                - right. right. exact (conj (Locals EmptyG) Promoted). }
+              { destruct Adapter as [[_ Adapter]|Other]; [now left|now right]. }
               destruct Form as [Form|Wide].
               2: { specialize (Only Wide).
                    destruct (wide_jump _ _ _ _ _ J Wide) as [(half & src & Q & Ret & Sig & Input)|[(v & z & k & h & _ & _ & Sig & _)|(front & half & src & z & _ & _ & Sig & _)]]; try congruence.
@@ -1678,17 +1675,11 @@ Proof.
          destruct (end_locals w md ge c (fn x) st locals _ (b_label b) xs (b_jump b) m fuel u _ _ K
            Program Ready Path P R Locals LiveState Out) as [_ Release].
          destruct (Release u (SelectRetained.history_at _ _ _ _ _ _ _ _ Kept)) as (after & Pop & History & Gone).
+         destruct (SelectThunkFinish.pop_roots w md c _ _ m after fuel u K ro arrays ls Gone History Kept Waiting)
+           as (Older & Held & Grow).
          refine (nested_return w md os a ge schedule (SelectFileExit.local_result OutsideStep w ge) c inner _ u resume (fn x) st locals (b_label b) (b_jump b) xs lf cs m after fuel caller d
-           (context x) ls q K ro arrays V Plain Keep Env ReturnPath Pop Gone _ (SelectBank.refund w c locals m after Bank Pop) Ready Outside (ex_intro _ entry At) Path Replay Map _ _ SavedMap Released
+           (context x) ls q K ro arrays V Plain Keep Env ReturnPath Pop Gone Grow (SelectBank.refund w c locals m after Bank Pop) Ready Outside (ex_intro _ entry At) Path Replay Map Held Older SavedMap Released
            (Saved after fuel) _ _ Links Limit Chain Borrow (body_frame _ _ _ _ _ Body0) Area Apart _ (proj2 Lines) Here Interior).
-         - intros v Slots0. eapply SelectAuxCut.grow; [exact Slots0|]. intros i r KeptI Found. split; [exact KeptI|]. exists r. now rewrite (SelectReleaseLocals.kept_region _ _ _ Gone i KeptI).
-         - pose proof (SelectReleaseLocals.retained_after Gone w (call_machine c) u ro arrays History (SelectContext.project_heap _ _ _ _ _ _ _ _ Kept)) as NewHeap.
-           pose proof (SelectReleaseLocals.held_after Gone _ _ _ _ _ _ (SelectRetained.outside_at _ _ _ _ _ _ _ _ Kept)).
-           destruct NewHeap. constructor; assumption.
-         - eapply SelectPromotionRoots.waiting_more; [|exact Waiting]. split; [auto|].
-           intros i obj Found [KeptI|Dead]; split; try reflexivity.
-           + now rewrite (SelectReleaseLocals.kept_region _ _ _ Gone i KeptI).
-           + exact (SelectReleaseLocals.dead_region _ _ _ Gone i obj Found Dead).
          - destruct (Saved after fuel) as (_ & _ & _ & _ & Point & _). exact (conj Normal (conj EmptyLocals (conj Negative Point))).
          - exists parent,before,rest. exact (conj Suspended (conj Framed (conj NZ (conj Back (Old after fuel))))).
          - destruct (exit_jump _ _ _ _ _ J Form) as [[-> Void]|[(src & -> & Ret & RetType & Input)|(half & src & -> & Ret & RetType & Input)]].
@@ -1880,7 +1871,7 @@ Proof.
          cbn [lc_frame lf_fn] in Ty. rewrite Sig in Ty. simpl in Ty. intuition discriminate.
        - destruct Thunk as (inner & caller & d & resume & parent & before & ls & entry & mid & outgoing & alloc & pop & _ & _ & _ & _ & Ty & _).
          cbn [lc_frame lf_fn] in Ty. rewrite Sig in Ty. destruct d as [[dst|]|]; discriminate.
-       - destruct Promoted as (_ & inner & caller & d & resume & parent & before & ls & _ & _ & _ & _ & _ & _ & _ & Window & _).
+       - destruct Promoted as (inner & caller & d & resume & parent & before & ls & _ & _ & _ & _ & _ & _ & _ & Window & _).
          unfold promoted_window in Window. destruct (Abi.generic_result _) in Window.
          destruct Window as (res & done & retok & exc & finish & last & _ & _ & Ty & _).
          cbn [lc_frame lf_fn] in Ty. rewrite Sig in Ty. simpl in Ty. intuition discriminate. }
@@ -3413,14 +3404,12 @@ Proof.
            ++ unfold before_setup,same_base. repeat split; reflexivity.
            ++ split; [reflexivity|]. cbn [fn lowered]. congruence.
       * exact (conj Valid (conj Plain (conj Reads Env))).
-      * intro Has. destruct (Empty Has) as [Kind Paid].
+      * intro Has.
         assert (Nested : SelectRuntime.nested md).
         { exists (fn x),b,g,(binding_of rc d),args. split; [exact Member|]. split; [exact (nth_error_In _ _ B)|].
           split; [exact (Steps.find_direct_in _ _ _ Find)|]. split; [exact Has|]. left. now exists name. }
         split; [|split; [now right|exact (SelectBank.refund w c [] m m ReserveSpace eq_refl)]].
-        intros _. right. split; [exact Kind|]. split; [exact Nested|]. intros p r P0 R0.
-        change (Abi.lower_function (Abi.module_symbols md) g = Some p) in P0. rewrite Lower in P0. injection P0 as <-.
-        change (allocated_context (Abi.module_symbols md) g pl = Some r) in R0. rewrite Alloc in R0. now injection R0 as <-.
+        intros _. exact (fixed_nested md g pl ctx Lower Alloc Empty Has Nested).
       * exact (SelectBank.resume w c m _ (SelectBank.refund w c [] m m ReserveSpace eq_refl)).
 Qed.
 
@@ -3612,13 +3601,17 @@ Proof.
     + destruct AtCall as (ticks & start & initial & Negative & First & Path'). exists ticks,start,initial.
       split; [exact Negative|]. split; [exact First|eapply append_core; [exact Path'|now apply rt_step]].
     + exact (replay_one _ _ _ _ _ next Program Ready CallReplay Step eq_refl).
-    + set (fr := Semantics.mkFrame g (bindings g xs) [] None (Enter (b_label first) None)).
-      unfold next,entry_state. rewrite Empty. refine (arriving w md os a c (inner t) fr (init t) _ _ _ _ _ (Load t Args) _ Incoming _).
-      * change (call_frame g xs = Some fr). now rewrite (SelectCall.packet_frame_at _ _ _ _ Size Blocks Fixed),Empty.
+    + set (fr := Semantics.mkFrame g (bindings g xs) (SelectLocalStart.pending g) None (Enter (b_label first) None)).
+      unfold next,entry_state. refine (arriving w md os a c (inner t) fr (init t) _ _ _ _ _ (Load t Args) _ Incoming _).
+      * exact (SelectCall.packet_frame_at _ _ _ _ Size Blocks Fixed).
       * exact (register_direct rt md (inner t) (bindings g xs) pl ctx im Fixed NoStack Lower Alloc Shim Image Saves TargetOrigin TargetSlots Inputs).
       * exists body. split; [exact Y|]. split; [reflexivity|]. split; [reflexivity|]. intros H. right.
         split; [discriminate|exact (register_shim _ _ _ _ Fixed NoStack Lower H)].
-    + intros Has. exact (False_rect _ (Has Empty)).
+    + intro Has. assert (Nested : SelectRuntime.nested md).
+      { exists (fn x),b,g,(SelectResult.result_binding rc d),args. split; [exact Member|]. split; [exact (nth_error_In _ _ B)|].
+        split; [exact InFile|]. split; [exact Has|]. right. right. now exists (Tmp q). }
+      split; [intros _; exact (fixed_nested md g pl ctx Lower Alloc Empty Has Nested)|].
+      split; [now right|exact (SelectBank.refund w c [] m m ReserveSpace eq_refl)].
     + exact (SelectBank.resume w c m _ (SelectBank.refund w c [] m m ReserveSpace eq_refl)).
 Qed.
 
@@ -3859,12 +3852,15 @@ Proof.
          { destruct (entry_spec _ _ _ Ordinary) as (_ & _ & _ & _ & _ & _ & _ & _ & NonVar & _). congruence. }
          destruct (SelectBodyEntry.body_spec _ _ _ CheckBody) as
            (first & bs & im' & rs & Blocks & _ & _ & _ & Image' & _ & _ & _ & _ & _ & _ & _ & _ & _ & Installed & _).
+         assert (Nested : local_objects g <> [] -> SelectRuntime.nested md).
+         { intro Has. exists (fn x),b,g,(SelectResult.result_binding rc d),args. split; [exact Member|]. split; [exact InBlock|].
+           split; [exact (Steps.find_direct_in _ _ _ Find)|]. split; [exact Has|]. right. right. exists (Tmp q). exact (proj2 Both). }
          apply (Lift []). refine (SelectPromotedRun.invoke (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c s v dst
            (fn x) last (b_label b) rest (b_jump b) cs m fuel (lowered x) rc d q n base aux args xs zs g first bs sz params out
            (eb_label eb) idx (Item i g pl ctx Entry) im' body Built Unique (SelectBank.refund w c [] m m Spare eq_refl)
            Program Honest Ready Outside Origin Reached AtCall CallReplay Back' Live
            At Neg Member Older Plan Ctx Linked Depth Objects Home Q GlobalOk Given Slot (slot_range _ _ _ _ Safe) Word Small Pin Links Dynamic
-           Strong Ok Find Obj' Blocks Types Ret Empty Var Sep Enough Room Y eq_refl eq_refl Listed Image' Lower Alloc Installed Cell Permit ReadBody
+           Strong Ok Find Obj' Blocks Types Ret Nested Var Sep Enough Room Y eq_refl eq_refl Listed Image' Lower Alloc Installed Cell Permit ReadBody
            InCode Setup Bound TailAt _ Exit).
          intros i' I. apply Open. split; [unfold ret in *; lia|exact (proj2 I)]. }
     refine (SelectGenericLocal.only_short (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c s v dst (fn x) last (b_label b) rest (b_jump b) cs m fuel (lowered x)
@@ -3877,7 +3873,7 @@ Proof.
   2: { destruct (proj1 (proj2 (Links Dynamic)) _ _ _ _ _ _ _ Find Pin Obj) as [addr Present]. congruence. }
   rewrite Obj in Obj'. injection Obj' as <- _ _ _.
   set (pop := stack_bytes (stack_words g)).
-  assert (Common : exists ctx, allocated_context (Abi.module_symbols md) g pl = Some ctx /\ local_objects g = [] /\
+  assert (Common : exists ctx, allocated_context (Abi.module_symbols md) g pl = Some ctx /\ fixed_target g ctx = true /\
     SelectFunctionGet.function_ok md n = true /\
     SelectDynamicForm.generic_inputs g = true /\
     (match fn_ret g with RVoid | RClass (W | L | P | Double) => true | _ => false end) = true /\
@@ -3931,7 +3927,7 @@ Proof.
           - rewrite Alloc in A. injection A as <-. split; [exact Check|now right]. }
         split; [intros; exact (proj1 More)|]. refine (conj Name (conj Enough (conj Ret (conj Same (conj (proj2 More) _))))).
         now exists ys. }
-  destruct Common as (ctx & Alloc & Empty & Ok & Kinds & Result & CheckInputs & Fit).
+  destruct Common as (ctx & Alloc & Paid & Ok & Kinds & Result & CheckInputs & Fit).
   destruct (SelectDynamicEntry.body_target os md _ _ _ _ _ _ _ _ Built Unique Find Ok Obj Lower Alloc Kinds Result)
     as (Types & Ret & NoStack & i & Y & Listed & TargetLabel & Boundary).
   set (body := Item i g pl ctx SelectDriver.Entry) in *.
@@ -4010,7 +4006,7 @@ Proof.
       refine (SelectGenericLocal.local_call (SelectFileExit.local_result OutsideStep w ge) w md os a ge hs c s v dst (fn x) last (b_label b) rest (b_jump b) cs m fuel (lowered x)
     rc d q n base aux args xs zs g first bs init (start os body) tag entry bytes ws res (eb_label eb) idx (rep os md (finish_call []))
     Built Unique Valid Honest Plain Reads Env Ready Reached AtCall Back' Live At Neg Member Older Plan Ctx Linked Depth Objects Home
-    Q Checked Given Slot (slot_range _ _ _ _ Safe) Word Small Pin Links Dynamic Row Ok Find Obj Blocks Empty Types Ret Len _ Reserve Load
+    Q Checked Given Slot (slot_range _ _ _ _ Safe) Word Small Pin Links Dynamic Row Ok Find Obj Blocks Types Ret Len _ Reserve Load
     TargetLabel InCode Boundary Setup Bound TailAt Open Exit _).
       + destruct Fit as [Short|[CountG Room]]; [now left|right; split; [exact CountG|lia]].
       + intros Enough ys pre' addr' t next Size Step Back'' Roots' Incoming Args PushLow PacketLow PacketTop.
@@ -4028,15 +4024,19 @@ Proof.
       split; [exact Negative|]. split; [exact First|eapply append_core; [exact Path'|now apply rt_step]].
     - exact (replay_one _ _ _ _ _ next Program Ready CallReplay Step eq_refl).
     - intros p' L. rewrite (proj1 (proj2 (proj1 Agree))). now apply Back''.
-    - set (fr := Semantics.mkFrame g (bindings g ys) [] None (Enter (b_label first) None)).
-      unfold next,entry_state. rewrite Empty. refine (arriving w md os a c (inner ys t) fr (init ys t) _ _ _ _ _ (Load Enough ys t Args) _ Incoming _).
-      * change (call_frame g ys = Some fr). now rewrite (SelectCall.packet_frame_at _ _ _ _ Size Blocks Fixed),Empty.
+    - set (fr := Semantics.mkFrame g (bindings g ys) (SelectLocalStart.pending g) None (Enter (b_label first) None)).
+      unfold next,entry_state. refine (arriving w md os a c (inner ys t) fr (init ys t) _ _ _ _ _ (Load Enough ys t Args) _ Incoming _).
+      * exact (SelectCall.packet_frame_at _ _ _ _ Size Blocks Fixed).
       * destruct (CheckedImage Enough) as [Direct Check]. exists pl,ctx,image. split; [exact Lower|]. split; [exact Alloc|]. split; [exact Direct|now split].
       * exists y. split; [exact MemberY|]. split; [reflexivity|]. unfold y. destruct Kind as [->|[-> [-> Tiny]]]; [exact Agree|].
         split; [reflexivity|]. intros H. right. split; [discriminate|exact (register_shim _ _ _ _ Fixed (NoStack (Tiny H)) Lower H)].
     - pose proof Agree as [(B0 & M0 & _ & BP & _) _]. eapply register_roots; [exact Ready|exact Roots'| |exact B0|exact M0|exact BP].
       intros _ _; right. intros K' ro' _. apply (proj2 (SelectGenericStack.setup_roots rt (inner ys t) z w md K' _ ro' _ Agree)).
-    - intros Has. exact (False_rect _ (Has Empty)).
+    - intro Has. assert (Nested : SelectRuntime.nested md).
+      { exists (fn x),b,g,(SelectResult.result_binding rc d),args. split; [exact Member|]. split; [exact InBlock|].
+        split; [exact (Steps.find_direct_in _ _ _ Find)|]. split; [exact Has|]. right. right. exists (Tmp q). exact (proj2 Both). }
+      split; [intros _; exact (fixed_nested md g pl ctx Lower Alloc Paid Has Nested)|].
+      split; [now right|exact (SelectBank.refund w c [] m m Spare eq_refl)].
     - exact (SelectBank.resume w c m _ (SelectBank.refund w c [] m m Spare eq_refl)). }
   destruct ((0 <? stack_words g) && direct_mode md g) eqn:Loads.
   2: { left. assert (Eq : push_address pre' addr' = t) by (unfold t,SelectGenericStack.preload; now rewrite Loads).

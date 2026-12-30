@@ -39,9 +39,9 @@ Theorem nested_adapter (LocalExit : SelectCall.local_exit result) c s pc u f st 
   SelectRuntime.lock_state w (bytes u) (tls (call_machine c)) = SelectRuntime.released ->
   chain md (call_machine c) ((lf,pd)::cs) s u links -> callers_linked w (call_machine c) s u ->
   SelectRuntime.word_at u (tls s) = limit s -> fuel < 0 -> frame rc s u -> exit_area rc s u ->
-  (locals = [] /\ adapter_case w md os a c s f lf pd cs (fun parent => returns_to w md os a c parent (lf_fn lf) cs)) \/
+  adapter_case w md os a c s f lf pd cs (fun parent => returns_to w md os a c parent (lf_fn lf) cs) \/
   thunk_case w md os a c s f lf pd cs (fun parent => returns_to w md os a c parent (lf_fn lf) cs) \/
-  (locals = [] /\ promoted_case w md os a c s f lf pd cs (fun parent => returns_to w md os a c parent (lf_fn lf) cs)) ->
+  promoted_case w md os a c s f lf pd cs (fun parent => returns_to w md os a c parent (lf_fn lf) cs) ->
   ((q = PReturnVoid Registers /\ j = JRetVoid /\ fn_ret f = RVoid) \/
    (exists src x lw cap, q = PReturnValue (RClass P) src Registers /\ j = JRet src /\ fn_ret f = RClass P /\
      pair_input rc s u src x lw /\ value_x ge (view (lo_place lo f) st) P src = Some (WPtr (mkPtr (wrap S64 x) cap)) /\
@@ -74,16 +74,15 @@ Proof.
     (forall r, In r callee_saved_hregs -> get_reg S64 (home_register r) v = get_reg S64 (home_register r) s) ->
     run skip c (cut resume) ret resume v).
   { destruct Cases as [Adapter|[Thunk|Promoted]].
-    - destruct Adapter as [NoLocals Adapter]. subst locals. change (Some m = Some after) in Pop. injection Pop as <-.
-      destruct Adapter as (inner & caller & d & resume & parent & before & ls & Eq & Borrow & Apart & Pending & (pl & Plan & Ctx) & Home & Window & Link &
+    - destruct Adapter as (inner & caller & d & resume & parent & before & ls & Eq & Borrow & Apart & Pending & (pl & Plan & Ctx) & Home & Window & Link &
         Framed & NZ & Back & Normal & Empty & Objects & Point & Old). subst pd.
       unfold adapter_window in Window. destruct (Abi.generic_result _) as [need cells] eqn:Pair in Window.
       destruct Window as (_ & _ & res & done & retok & exc & finish & last & Res & _ & Kind & Bound & Address & Tail).
       exists inner,resume,[]. refine (conj Eq (conj Borrow (conj Bound (conj Address (conj (or_introl eq_refl) _))))).
-      intros v x cap lw. refine (finish_adapter w md os a ge hs c s parent before u caller pl lf cs m fuel f st b j d links ls K ro arrays resume v x cap lw
-      (stack_bytes (SelectHomes.stack_words f)) false Bank
+      intros v x cap lw. refine (finish_adapter w md os a ge hs c s parent before u caller pl lf cs m after locals fuel f st b j d links ls K ro arrays resume v x cap lw
+      (stack_bytes (SelectHomes.stack_words f)) false Pop Gone History Bank
       Unique Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Origins Slots Free Chain Child Limit Apart Plan Ctx
-      Objects Home _ _ Framed NZ Back (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old m fuel) Low).
+      Objects Home _ _ Framed NZ Back (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old after fuel) Low).
       + destruct Roots; constructor; assumption.
       + rewrite Pair. exists res,done,retok,exc,finish,last. cbn [save_size]. rewrite Z.add_0_r. exact (conj Res (conj Kind Tail)).
       + destruct Link as (Susp & Drop & _ & Gap & BX & Save). unfold saved_link. cbn [save_size]. rewrite Z.add_0_r.
@@ -111,17 +110,16 @@ Proof.
         * rewrite <- Top. apply read_at_agree. intros i I. cbn in I. apply Agree. unfold cc,cc_at. lia.
         * intro Nonvoid. rewrite <- Data, <- (Size false),Data. destruct d as [[n|]|n]; tauto.
         * intros n ->. rewrite <- Shadow, <- (Size true),Shadow. exact (proj2 Words).
-    - destruct Promoted as [NoLocals Promoted]. subst locals. change (Some m = Some after) in Pop. injection Pop as <-.
-      destruct Promoted as (inner & caller & d & resume & parent & before & ls & Eq & Borrow & Apart & Variadic & Pending &
+    - destruct Promoted as (inner & caller & d & resume & parent & before & ls & Eq & Borrow & Apart & Variadic & Pending &
         (pl & Plan & Ctx) & Home & Window & Susp & Drop & Align & Gap & BX & Save13 & Save12 & SaveBX &
         Framed & NZ & Back & Normal & Empty & Objects & Point & Old). subst pd.
       set (pop := stack_bytes (Z.of_nat (List.length (Abi.fast_params (fn_params f)) - 2))) in *.
       unfold promoted_window in Window. destruct (Abi.generic_result _) as [need cells] eqn:Pair in Window.
       destruct Window as (res & done & retok & exc & finish & last & Res & _ & Kind & Bound & Address & Tail).
       exists inner,resume,[]. refine (conj Eq (conj Borrow (conj Bound (conj Address (conj (or_introl eq_refl) _))))).
-      intros v x cap lw. refine (finish_adapter w md os a ge hs c s parent before u caller pl lf cs m fuel f st b j d links ls K ro arrays resume v x cap lw pop true
-        Bank Unique Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Origins Slots Free Chain Child Limit Apart Plan Ctx
-        Objects Home _ _ Framed NZ Back (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old m fuel) Low).
+      intros v x cap lw. refine (finish_adapter w md os a ge hs c s parent before u caller pl lf cs m after locals fuel f st b j d links ls K ro arrays resume v x cap lw pop true
+        Pop Gone History Bank Unique Program Ready Outside Origin Reach (replay_local _ _ _ _ _ _ _ Program Ready Replay Local) Map _ Waiting Origins Slots Free Chain Child Limit Apart Plan Ctx
+        Objects Home _ _ Framed NZ Back (conj Normal (conj (fun _ => Empty) (conj Negative Point))) (Old after fuel) Low).
       + destruct Roots; constructor; assumption.
       + rewrite Pair. exists res,done,retok,exc,finish,last. cbn [save_size].
         replace (stack s+pop+16+16) with (stack s+pop+32) by lia. refine (conj Res (conj _ Tail)). cbn in Kind |- *. tauto.

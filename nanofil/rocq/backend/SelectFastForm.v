@@ -71,7 +71,7 @@ Definition callee_by (matches : list class -> list class -> bool) md n sig args 
   function_ok md n && match find_direct n md with
   | Some (Defined g) => match Abi.public_object g,Abi.lower_function sy g with
     | Some (FastAndGeneric tag _ _ _),Some pl => match allocated_context sy g pl with
-      | Some rc => no_local_objects g && Z.eqb tag sig && matches (map fst (fn_params g)) (map arg_class args) &&
+      | Some rc => fixed_target g rc && Z.eqb tag sig && matches (map fst (fn_params g)) (map arg_class args) &&
           (same_return (fn_ret g) result || (same_return (fn_ret g) (RClass L) && same_return result (RClass W)) ||
            (same_return (fn_ret g) (RClass W) && same_return result (RClass L))) &&
           String.eqb (impl_symbol (pl_sig pl) (cx_name (rc_cx rc))) (impl_symbol sig (name_text n))
@@ -96,7 +96,7 @@ Lemma callee_spec matches os md ge n sig args result :
   callee_by matches md n sig args result = true ->
   exists g pl rc i, let x := Item i g pl rc Entry in
     (Gimso.local_value md n -> SelectRuntime.local_fast md n g sig) /\
-    fn_name g = n /\ find_fn ge n = Some (Defined g) /\ setjmp_func g = false /\ variadic_func g = false /\ local_objects g = [] /\
+    fn_name g = n /\ find_fn ge n = Some (Defined g) /\ setjmp_func g = false /\ variadic_func g = false /\ fixed_target g rc = true /\
     Abi.lower_function (Abi.module_symbols md) g = Some pl /\ allocated_context (Abi.module_symbols md) g pl = Some rc /\
     matches (map fst (fn_params g)) (map arg_class args) = true /\ SelectResult.compatible_result (fn_ret g) result /\
     In x (items md) /\ listing os i g pl rc /\
@@ -117,7 +117,7 @@ Proof.
   split; [exact Name|]. split; [unfold find_fn; now rewrite Env,Find|]. split; [exact Simple|]. split.
   { unfold Abi.public_object in Object. destruct (Abi.adapter_return _) in Object; [|discriminate].
     destruct (variadic_func g); [discriminate|reflexivity]. }
-  split; [unfold no_local_objects in Empty; now destruct (local_objects g)|].
+  split; [exact Empty|].
   split; [exact Lower|]. split; [exact Alloc|]. split; [exact Params|]. split.
   { rewrite !orb_true_iff,!andb_true_iff in Ret. destruct Ret as [[Eq|[Src Dst]]|[Src Dst]].
     - left. now apply same_return_eq.

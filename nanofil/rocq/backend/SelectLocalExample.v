@@ -196,14 +196,15 @@ Definition word_caller := ir_fn{ "export" "parent"(W %"x") -> (RClass W) {
     %"answer" : W = Add %"r", #1 => ret %"answer"
 } }.
 
-Definition direct_word := [IFunc word_caller; IFunc ir_fn{ "export" "child"(W %"arg") -> (RClass W) {
+Definition word_child := ir_fn{ "export" "child"(W %"arg") -> (RClass W) {
   @"entry": alloca "cell" 4;
     %"write" : A = (CheckLocal (TAtom "cell") 0 4 Write 4);
     store Ww [%"write" + 0] <- %"arg";
     %"read" : A = (CheckLocal (TAtom "cell") 0 4 Read 4);
     %"out" : W = (RawLoad (LdNarrow Sw) 0) %"read" => ret %"out"
-} }].
+} }.
 
+Definition direct_word := [IFunc word_caller; IFunc word_child].
 Definition word_output := Eval vm_compute in
   match force_pieces (module_code_allocated direct_word) with Some os => os | None => [] end.
 
@@ -225,3 +226,45 @@ Definition void_output := Eval vm_compute in
 
 Example child_void w : direct_safe w void_caller direct_void void_output.
 Proof. check_direct void_output. Qed.
+
+(** The first caller names the function before it checks the pointer.
+    The next two callers receive a pointer as an argument. The extra
+    word forces the last call through the generic adapter. *)
+Definition known := ir_fn{ "export" "parent"(W %"x") -> (RClass W) {
+  @"entry": %"fn" : P = Copy $"child"; %"q" : F = CheckFunction %"fn";
+    rawcall %"r" : W = %"q"(W %"x") => ret %"r"
+} }.
+Definition matched := ir_fn{ "export" "parent"(P %"fn", W %"x") -> (RClass W) {
+  @"entry": %"q" : F = CheckFunction %"fn";
+    rawcall %"r" : W = %"q"(W %"x") => ret %"r"
+} }.
+Definition extra := ir_fn{ "export" "parent"(P %"fn", W %"x") -> (RClass W) {
+  @"entry": %"q" : F = CheckFunction %"fn";
+    rawcall %"r" : W = %"q"(W %"x", W #9) => ret %"r"
+} }.
+
+(** The variadic child receives a [[snapshot]] of the arguments.
+    It stores the named argument in its own local before returning it. *)
+Definition variadic_child := ir_fn{ "local" "child"(W %"arg") -> (RClass W) {
+  @"entry": alloca "cell" 4;
+    %"cursor" : P = VaArgs #8;
+    %"write" : A = (CheckLocal (TAtom "cell") 0 4 Write 4);
+    store Ww [%"write" + 0] <- %"arg";
+    %"read" : A = (CheckLocal (TAtom "cell") 0 4 Read 4);
+    %"out" : W = (RawLoad (LdNarrow Sw) 0) %"read" => ret %"out"
+} }.
+
+Definition indirect_safe w f g := let md := [IFunc f; IFunc g] in
+  direct_safe w f md (match force_pieces (module_code_allocated md) with Some os => os | None => [] end).
+
+Local Ltac check_indirect :=
+  unfold indirect_safe; cbv zeta; match goal with |- direct_safe _ _ _ ?os => check_direct os end.
+
+Example known_child w : indirect_safe w known word_child.
+Proof. check_indirect. Qed.
+Example matching_child w : indirect_safe w matched word_child.
+Proof. check_indirect. Qed.
+Example adapted_child w : indirect_safe w extra word_child.
+Proof. check_indirect. Qed.
+Example promoted_child w : indirect_safe w extra variadic_child.
+Proof. check_indirect. Qed.
