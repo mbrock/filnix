@@ -10,6 +10,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mac
   Amd64AllocatedHome Amd64StaticUsesLines Amd64AuditDecode Amd64AuditCompiler Amd64File Located
   Gimso SelectRep SelectFile SelectFragment SelectMoves SelectDriver SelectInv SelectCompare
   Fuse Amd64Compiled LocatedAllocation LocatedTyped SelectLet SelectALU SelectSpill SelectScratch SelectExtend.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -96,12 +97,15 @@ Proof.
   destruct (nm_find d _); [rewrite app_nil_r|]; destruct half; reflexivity.
 Qed.
 
-Theorem run_widen {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_widen_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (route : routing a) :
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge allow_locals hs (result:=result) fam_widen.
+  linked_family_by w md os a ge allow_locals route (result:=result) fam_widen.
 Proof.
-  intros V Plain Keep Built Typed. apply (run_let_homes w md os a ge hs _ V Plain Keep Built Typed).
+  intros V Plain Keep Built Typed. apply (run_let_homes_by w md os a ge route _); [|exact V|exact Plain|exact Keep|exact Built|exact Typed| |].
+  { apply let_stays. intros rc d k o args Ok.
+    destruct (widen_shape _ _ _ _ _ Ok) as (half & t & n & src & op & suf & to_a & -> & -> & -> & _).
+    destruct half; reflexivity. }
   - intros x ord eb off idx d k o args Act Ok.
     destruct (widen_shape _ _ _ _ _ Ok) as (half & t & n & src & op & suf & to_a & -> & -> & -> & Form & _).
     split; [left; destruct half; auto|]. apply no_resumes. unfold emitted. rewrite Act,widen_code,Forall_app. split.
@@ -121,6 +125,12 @@ Proof.
     + destruct half; apply wrap_wrap.
     + unfold pm,lo in Value. destruct half; cbn -[value_x view lo_place read_input] in Value |- *; rewrite Value; reflexivity.
 Qed.
+
+Theorem run_widen {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+  validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  linked_family w md os a ge allow_locals hs (result:=result) fam_widen.
+Proof. exact (run_widen_by w md os a ge (FileRun a hs)). Qed.
 
 Import IRNotation.
 

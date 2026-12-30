@@ -10,6 +10,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mem
   Amd64StaticUsesLines Amd64File Located LocatedAllocation LocatedTyped LocatedFloat Gimso SelectRep SelectFile
   SelectFragment SelectMoves SelectDriver SelectInv SelectLet SelectCompare SelectALU SelectSpill
   SelectScratch SelectLanes SelectLanePair Fuse Amd64Compiled Amd64AuditCompiler.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -83,13 +84,16 @@ Proof.
     exists o,x,y,s,t; repeat split; assumption.
 Qed.
 
-Theorem run_binary_float {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Theorem run_binary_float_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge allow_locals hs (result:=result) fam_binary_float.
+  linked_family_by w md outputs a ge allow_locals route (result:=result) fam_binary_float.
 Proof.
-  intros V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
+  intros V Plain Keep Built Typed. apply (run_let_homes_by w md outputs a ge route _); [|exact V|exact Plain|exact Keep|exact Built|exact Typed| |].
+  { apply let_stays. intros rc d k op args Ok.
+    destruct (binary_shape _ _ _ _ _ Ok) as (p & o & x & y & s & t & -> & -> & -> & _).
+    destruct p,o; reflexivity. }
   - intros item ord eb off idx d k op args Act Ok.
     destruct (binary_shape _ _ _ _ _ Ok) as (p & o & x & y & s & t & -> & -> & -> & Dest & _).
     split; [right; destruct p; auto|]. apply no_resumes. unfold emitted.
@@ -115,6 +119,12 @@ Proof.
     + rewrite Dest. apply binary_trace; assumption.
 Qed.
 
+Theorem run_binary_float {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+  validated md -> plain_module md -> no_dropped_reads md ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_binary_float.
+Proof. exact (run_binary_float_by w md outputs a ge (FileRun a hs)). Qed.
 End CallerMode.
 
 Module BinaryFloatExample.

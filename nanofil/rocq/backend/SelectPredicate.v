@@ -10,6 +10,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mem
   Amd64File Located LocatedAllocation LocatedTyped Gimso SelectRep SelectFile SelectFragment SelectMoves
   SelectDriver SelectInv SelectLet SelectCompare SelectALU SelectSpill SelectScratch SelectFlags
   Fuse Amd64Compiled Amd64AuditCompiler.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -86,12 +87,15 @@ Proof.
     try apply Right; apply Forall_app; split; auto.
 Qed.
 
-Theorem run_predicate {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_predicate_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (route : routing a) :
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge allow_locals hs (result:=result) fam_predicate.
+  linked_family_by w md os a ge allow_locals route (result:=result) fam_predicate.
 Proof.
-  intros V Plain Keep Built Typed. apply (run_let_homes w md os a ge hs _ V Plain Keep Built Typed).
+  intros V Plain Keep Built Typed. apply (run_let_homes_by w md os a ge route _); [|exact V|exact Plain|exact Keep|exact Built|exact Typed| |].
+  { apply let_stays. intros rc d k op args Ok.
+    destruct (predicate_shape _ _ _ _ _ Ok) as (half & cc & suffix & x & y & p & q & -> & -> & -> & _).
+    destruct half; reflexivity. }
   - intros item ord eb off idx d k o args Act Ok.
     destruct (predicate_shape _ _ _ _ _ Ok) as (half & cc & suffix & x & y & p & q & -> & -> & -> & Code & _).
     split; [left; now left|]. apply no_resumes. unfold emitted. rewrite Act,(predicate_code _ _ _ _ _ _ _ _ _ Code).
@@ -125,6 +129,12 @@ Proof.
       intros v [Same Value]. unfold z in Bit. rewrite Bit in Value. injection Value as ->. apply trace_register.
       exact (bit_sequence a cc suffix _ u v Code Same).
 Qed.
+
+Theorem run_predicate {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+  validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  linked_family w md os a ge allow_locals hs (result:=result) fam_predicate.
+Proof. exact (run_predicate_by w md os a ge (FileRun a hs)). Qed.
 
 Import IRNotation.
 

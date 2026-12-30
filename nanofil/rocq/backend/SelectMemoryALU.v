@@ -12,6 +12,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mem
   LocatedTyped Gimso SelectRep SelectFile SelectFragment SelectMoves SelectDriver SelectInv
   SelectLet SelectCompare SelectALU SelectSpill Fuse Amd64Compiled Amd64AuditCompiler.
 From Backend Require RegsProof.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -209,7 +210,7 @@ Proof.
     end; repeat constructor.
 Qed.
 
-Lemma run_arithmetic {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs check :
+Lemma run_arithmetic_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) check :
   (forall rc half t x y dst p q, check rc half t x y dst p q = true ->
     core rc half t x y dst <> [] /\ Forall (fun line => uninterrupted (outside_code (output_lines outputs)) line = true) (core rc half t x y dst)) ->
   (forall c lo l rc half t x y dst p q u, locate rc x = Some p -> locate rc y = Some q ->
@@ -220,9 +221,12 @@ Lemma run_arithmetic {result : FileCall.exit_contract} {OutsideStep : OpenIR.eff
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge allow_locals hs (result:=result) (let_family (spill_ok check)).
+  linked_family_by w md outputs a ge allow_locals route (result:=result) (let_family (spill_ok check)).
 Proof.
-  intros Form Run V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
+  intros Form Run V Plain Keep Built Typed. apply (run_let_homes_by w md outputs a ge route _); [|exact V|exact Plain|exact Keep|exact Built|exact Typed| |].
+  { apply let_stays. intros rc d k op args Ok.
+    destruct (spill_shape check _ _ _ _ _ Ok) as (half & t & x & y & p & q & -> & -> & -> & _).
+    destruct half,t as [|[]]; reflexivity. }
   - intros item ord eb off idx d k o args Act Ok.
     destruct (spill_shape check _ _ _ _ _ Ok) as (half & t & x & y & p & q & -> & -> & -> & _ & _ & _ & _ & Check).
     split; [left; destruct half; auto|]. apply no_resumes. unfold emitted. rewrite Act,spill_lines. apply Forall_app. split.
@@ -248,16 +252,22 @@ Proof.
         cbn -[value_x view lo_place read_input] in A,B |- *; rewrite A,?B; reflexivity.
 Qed.
 
+Theorem run_spill_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
+  validated md -> plain_module md -> no_dropped_reads md ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  linked_family_by w md outputs a ge allow_locals route (result:=result) fam_spill.
+Proof.
+  apply (run_arithmetic_by w md outputs a ge route direct (fun rc half t x y dst _ q =>
+    spill_form _ rc half t x y dst q) (spill_trace a)).
+Qed.
+
 Theorem run_spill {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
   linked_family w md outputs a ge allow_locals hs (result:=result) fam_spill.
-Proof.
-  apply (run_arithmetic w md outputs a ge hs direct (fun rc half t x y dst _ q =>
-    spill_form _ rc half t x y dst q) (spill_trace a)).
-Qed.
-
+Proof. exact (run_spill_by w md outputs a ge (FileRun a hs)). Qed.
 End CallerMode.
 
 Module SpillExample.

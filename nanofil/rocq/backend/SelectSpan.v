@@ -10,7 +10,7 @@ From Backend Require Import Text Asm Plan Layout EmitInst Emit Regs Fuse Amd64Wo
   Amd64AuditEffect Amd64File Amd64Labels Amd64AllocatedHome Amd64StaticUsesLines Amd64Compiled
   Amd64AuditCompiler Amd64NativeHeap Located LocatedAllocation LocatedTyped Gimso SelectRep SelectFile
   SelectFragment SelectALU SelectSpanBounds SelectSpanRun SelectFootprint SelectRetained SelectScalar
-  SelectLayout SelectDriver SelectInv SelectLet SelectCompare SelectMoves SelectSpill SelectLoadForm SelectLoad.
+  SelectLayout SelectDriver SelectInv SelectLet SelectRouting SelectCompare SelectMoves SelectSpill SelectLoadForm SelectLoad.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -63,8 +63,8 @@ Theorem run_span {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect}
   run_family w md os a ge allow_locals hs (result:=result) fam_span.
 Proof.
   intros Honest Valid Plain Keep Built Labels Typed x c l pc u Ok Site Cut _ Inv.
-  assert (Sites : let_sites (allow_locals:=allow_locals) w md os a ge (span_ok x) (fun _ _ _ _ _ => False)).
-  { apply (home_sites _ _ _ _ _ _ _ Valid Plain Keep Built Typed).
+  assert (Sites : let_sites_by (allow_locals:=allow_locals) w md os a ge (FileRun a hs) (span_ok x) (fun _ _ _ _ _ => False)).
+  { apply (home_sites_by _ _ _ _ _ (FileRun a hs) _ _ Valid Plain Keep Built Typed).
     intros y ord eb off idx d k o args Act Test.
     destruct (span_shape _ _ _ _ _ _ Test) as (low & high & p & src & dst & delta & -> & -> & -> & R & D & S & _).
     split; [exact (or_introl (or_introl eq_refl))|]. split; [intros; contradiction|]. apply no_resumes. unfold emitted. rewrite Act.

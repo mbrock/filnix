@@ -11,6 +11,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mem
   SelectFragment SelectMoves SelectDriver SelectInv SelectLet SelectCompare SelectALU SelectSpill
   SelectArith SelectMemoryALU Fuse Amd64Compiled Amd64AuditCompiler Amd64EmitEffective.
 From Backend Require RegsProof.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -127,13 +128,13 @@ Proof.
   - rewrite Z.mul_comm. apply (multiply a c lo l half dst (FromSlot off') _ _ u Imm Fit). intros i H. injection H as <-. now exists rc.
 Qed.
 
-Theorem run_three {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Theorem run_three_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge allow_locals hs (result:=result) fam_three.
+  linked_family_by w md outputs a ge allow_locals route (result:=result) fam_three.
 Proof.
-  apply (run_arithmetic w md outputs a ge hs three).
+  apply (run_arithmetic_by w md outputs a ge route three).
   - intros rc half t x y dst p q Check. destruct (matching_line _ _ _ _ _ _ _ _ Check) as (line & E & ->).
     split; [discriminate|]. destruct t as [|[]],p,q; cbn [triple] in E; try discriminate;
       repeat match type of E with
@@ -143,6 +144,12 @@ Proof.
   - intros c lo l rc half t x y dst p q u _ _ _. exact (three_trace a c lo l rc half t x y dst p q u).
 Qed.
 
+Theorem run_three {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+  validated md -> plain_module md -> no_dropped_reads md ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_three.
+Proof. exact (run_three_by w md outputs a ge (FileRun a hs)). Qed.
 End CallerMode.
 
 Module ThreeExample.

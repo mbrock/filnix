@@ -294,7 +294,7 @@ AMD64 = Amd64Word Amd64Memory Amd64Machine Amd64Step Amd64Asm Amd64Xmm Amd64Tota
   SelectStoreRetained SelectStoreSegment SelectStoreLinks SelectStore \
   SelectCasForm SelectCasLine SelectCasValue SelectCasFrame SelectCasTrace SelectCasResult SelectCasSegment SelectCas \
   SelectForwardUse SelectForwardAddress SelectForwardForm SelectForwardSite SelectForward \
-  SelectLet SelectCompare SelectExtend SelectArith SelectALU SelectSpill SelectScratch SelectCount SelectIdentity SelectDivide SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectLanes SelectFloat SelectTruncate \
+  SelectLet SelectLetRoute SelectCompare SelectExtend SelectArith SelectALU SelectSpill SelectScratch SelectCount SelectIdentity SelectDivide SelectMemoryALU SelectThree SelectStaged SelectShortcut SelectLanes SelectFloat SelectTruncate \
   SelectLanePair SelectBinaryFloat SelectSign SelectParity \
   SelectSticky SelectSplit SelectSplitLet SelectUnsigned SelectSubtract SelectLimit SelectRestore \
   SelectOffset SelectCarry SelectFlightInputs SelectNoLower SelectAdjust SelectAddress SelectWiden SelectFlags SelectPredicate \

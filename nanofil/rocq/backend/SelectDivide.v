@@ -12,6 +12,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mem
   LocatedTyped Gimso SelectRep SelectFile SelectFragment SelectMoves SelectDriver SelectInv
   SelectLet SelectCompare SelectALU SelectSpill SelectScratch Fuse Amd64Compiled Amd64AuditCompiler
   Amd64Total Amd64DivisionCode Amd64Division Amd64DivisionStep.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -168,13 +169,16 @@ Proof.
   - exists false,sg,rem,x,y,p,q. repeat split; assumption.
 Qed.
 
-Theorem run_divide {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Theorem run_divide_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge allow_locals hs (result:=result) fam_divide.
+  linked_family_by w md outputs a ge allow_locals route (result:=result) fam_divide.
 Proof.
-  intros V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
+  intros V Plain Keep Built Typed. apply (run_let_homes_by w md outputs a ge route _); [|exact V|exact Plain|exact Keep|exact Built|exact Typed| |].
+  { apply let_stays. intros rc d k op args Ok.
+    destruct (divide_shape _ _ _ _ _ Ok) as (half & sg & rem & x & y & p & q & -> & -> & -> & _).
+    destruct half,sg,rem; reflexivity. }
   - intros item ord eb off idx d k o args Act Ok.
     destruct (divide_shape _ _ _ _ _ Ok) as (half & sg & rem & x & y & p & q & -> & -> & -> & _).
     split; [left; destruct half; auto|]. apply no_resumes. unfold emitted. rewrite Act,divide_lines.
@@ -203,6 +207,12 @@ Proof.
         cbn -[value_x view lo_place read_input Ops.alu] in A,B,Eval |- *; rewrite A,B,Eval; reflexivity.
 Qed.
 
+Theorem run_divide {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+  validated md -> plain_module md -> no_dropped_reads md ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_divide.
+Proof. exact (run_divide_by w md outputs a ge (FileRun a hs)). Qed.
 End CallerMode.
 
 Module DivideExample.

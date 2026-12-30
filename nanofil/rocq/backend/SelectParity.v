@@ -12,6 +12,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mem
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64AuditDecode Amd64AllocatedHome Amd64Xmm
   Amd64StaticUsesLines Amd64File Located SelectRep SelectFile SelectFragment SelectMoves SelectLet
   SelectCompare SelectALU SelectSpill SelectScratch SelectLanes SelectLanePair SelectDivide.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -137,13 +138,16 @@ Lemma parity_step ge f e locals b rest j m d p fc x y i h :
     Some (IContinue (put d (WInt (ieee_compare (format_of p) fc i h)) e) locals m).
 Proof. intros X Y. destruct p; cbn -[value_x Ops.op_res ieee_compare] in X,Y |- *; rewrite X,Y; destruct fc; reflexivity. Qed.
 
-Theorem run_parity {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Theorem run_parity_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge allow_locals hs (result:=result) fam_parity.
+  linked_family_by w md outputs a ge allow_locals route (result:=result) fam_parity.
 Proof.
-  intros V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
+  intros V Plain Keep Built Typed. apply (run_let_homes_by w md outputs a ge route _); [|exact V|exact Plain|exact Keep|exact Built|exact Typed| |].
+  { apply let_stays. intros rc d k op args Ok.
+    destruct (parity_shape _ _ _ _ _ Ok) as (p & fc & x & y & s & t & -> & -> & -> & _).
+    destruct p; reflexivity. }
   - intros item ord eb off idx d k op args Act Ok.
     destruct (parity_shape _ _ _ _ _ Ok) as (p & fc & x & y & s & t & -> & -> & -> & Width & _).
     split; [left; auto|]. apply no_resumes. unfold emitted. rewrite Act,parity_emit by exact Width.
@@ -173,6 +177,12 @@ Proof.
     + apply parity_trace; assumption.
 Qed.
 
+Theorem run_parity {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+  validated md -> plain_module md -> no_dropped_reads md ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_parity.
+Proof. exact (run_parity_by w md outputs a ge (FileRun a hs)). Qed.
 End CallerMode.
 
 Module ParityExample.

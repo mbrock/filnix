@@ -10,6 +10,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mem
   Amd64StaticUsesLines Amd64File Located LocatedAllocation LocatedTyped Gimso SelectRep SelectFile
   SelectFragment SelectMoves SelectDriver SelectInv SelectLet SelectCompare SelectALU SelectSpill
   SelectScratch SelectMemoryALU Fuse Amd64Compiled Amd64AuditCompiler.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -106,13 +107,13 @@ Proof.
         -- now rewrite get_set_reg_same,input_range by (destruct half; cbn; lia).
 Qed.
 
-Theorem run_staged {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Theorem run_staged_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge allow_locals hs (result:=result) fam_staged.
+  linked_family_by w md outputs a ge allow_locals route (result:=result) fam_staged.
 Proof.
-  apply (run_arithmetic w md outputs a ge hs staged).
+  apply (run_arithmetic_by w md outputs a ge route staged).
   - intros rc half t x y dst p q Check.
     destruct (staged_cases _ _ _ _ _ _ _ _ Check) as [(_ & Swap & ->)|(_ & early & _ & ->)].
     + exact (spill_form _ _ _ _ _ _ _ _ Swap).
@@ -127,6 +128,12 @@ Proof.
   - intros c lo l rc half t x y dst p q u X Y _. exact (staged_trace a c lo l rc half t x y dst p q u X Y).
 Qed.
 
+Theorem run_staged {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+  validated md -> plain_module md -> no_dropped_reads md ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_staged.
+Proof. exact (run_staged_by w md outputs a ge (FileRun a hs)). Qed.
 End CallerMode.
 
 Module StagedExample.

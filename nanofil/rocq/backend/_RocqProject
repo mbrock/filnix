@@ -1422,6 +1422,7 @@ SelectForward.v
 SelectBranch.v
 SelectOperands.v
 SelectLet.v
+SelectLetRoute.v
 SelectCompare.v
 SelectExtend.v
 SelectArith.v

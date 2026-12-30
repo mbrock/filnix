@@ -12,6 +12,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mac
   SelectFragment SelectMoves SelectFlight SelectDriver SelectInv SelectCompare
   Fuse Amd64Compiled LocatedAllocation LocatedTyped SelectLet Amd64EmitEffective Amd64EmitStack.
 From Backend Require RegsProof Amd64EmitOperand.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -401,14 +402,17 @@ Proof.
   rewrite (uninterrupted_line _ md _ H). apply IH.
 Qed.
 
-Theorem run_alu {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Theorem run_alu_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge allow_locals hs (result:=result) fam_alu.
+  linked_family_by w md outputs a ge allow_locals route (result:=result) fam_alu.
 Proof.
-  intros V Plain Keep Built Typed. apply run_let.
-  - apply (integer_sites w md outputs a ge _ V Plain Keep Built Typed).
+  intros V Plain Keep Built Typed. apply run_let_by.
+  { apply let_stays. intros rc d k op args Ok.
+    destruct (alu_shape _ _ _ _ _ Ok) as (half & t & n & y & x & dst & arg & src & -> & -> & -> & _).
+    destruct half,t; reflexivity. }
+  - apply (integer_sites_by w md outputs a ge route _ V Plain Keep Built Typed).
     intros item ord eb off idx d k o args Act Ok.
     destruct (alu_shape _ _ _ _ _ Ok) as (half & t & n & y & x & dst & arg & src & -> & -> & -> & _ & X & D & Y & Case).
     split; [destruct half; auto|]. split; [apply calc_args|]. apply no_resumes.
@@ -432,6 +436,12 @@ Proof.
         cbn -[value_x view lo_place get_reg source_value] in Left,Right |- *; rewrite Left,?Right; reflexivity.
 Qed.
 
+Theorem run_alu {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+  validated md -> plain_module md -> no_dropped_reads md ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_alu.
+Proof. exact (run_alu_by w md outputs a ge (FileRun a hs)). Qed.
 End CallerMode.
 
 Module AluExample.

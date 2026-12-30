@@ -12,6 +12,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mac
   SelectFragment SelectMoves SelectFlight SelectDriver SelectInv SelectCompare
   Fuse Amd64Compiled LocatedAllocation LocatedTyped SelectLet Amd64EmitEffective Amd64EmitStack SelectSpill.
 From Backend Require RegsProof Amd64EmitOperand.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -165,14 +166,17 @@ Proof.
 Qed.
 End Lines.
 
-Theorem run_add {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Theorem run_add_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge allow_locals hs (result:=result) fam_add.
+  linked_family_by w md outputs a ge allow_locals route (result:=result) fam_add.
 Proof.
-  intros V Plain Keep Built Typed. apply run_let.
-  - apply (integer_sites w md outputs a ge _ V Plain Keep Built Typed).
+  intros V Plain Keep Built Typed. apply run_let_by.
+  { apply let_stays. intros rc d k op args Ok.
+    destruct (add_shape _ _ _ _ _ Ok) as (half & n & y & x & dst & arg & src & -> & -> & -> & _).
+    destruct half; reflexivity. }
+  - apply (integer_sites_by w md outputs a ge route _ V Plain Keep Built Typed).
     intros item ord eb off idx d k o args Act Ok.
     destruct (add_shape _ _ _ _ _ Ok) as (half & n & y & x & dst & arg & src & -> & -> & -> & X & D & Y & Nz).
     split; [destruct half; auto|]. split.
@@ -213,6 +217,12 @@ Proof.
       exists next. split; [exact Path|]. left. split; [reflexivity|exact End].
 Qed.
 
+Theorem run_add {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+  validated md -> plain_module md -> no_dropped_reads md ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_add.
+Proof. exact (run_add_by w md outputs a ge (FileRun a hs)). Qed.
 End CallerMode.
 
 Module AddExample.

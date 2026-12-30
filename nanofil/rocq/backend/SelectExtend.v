@@ -9,6 +9,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mac
   Gimso SelectRep SelectFile SelectFragment SelectMoves SelectDriver SelectInv SelectCompare
   Fuse Amd64Compiled LocatedAllocation LocatedTyped SelectLet.
 From Nanofil Require Validate.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -112,14 +113,15 @@ Proof.
     destruct how; discriminate || reflexivity.
 Qed.
 
-Theorem run_extend {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Theorem run_extend_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge allow_locals hs (result:=result) fam_extend.
+  linked_family_by w md outputs a ge allow_locals route (result:=result) fam_extend.
 Proof.
-  intros V Plain Keep Built Typed. apply run_let;
-    [exact (integer_sites w md outputs a ge _ V Plain Keep Built Typed (extend_form md outputs))|].
+  intros V Plain Keep Built Typed. apply run_let_by; [|exact (integer_sites_by w md outputs a ge route _ V Plain Keep Built Typed (extend_form md outputs))|].
+  { apply let_stays. intros rc d k op args Ok.
+    destruct op; try discriminate. destruct args as [|[n| |] [|]]; try discriminate. destruct k; discriminate || reflexivity. }
   intros c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
   unfold extend_ok in Ok. destruct o; try discriminate. destruct args as [|[n| |] [|]]; try discriminate.
   match goal with |- context [Ext ?t] => rename t into narrow_type end.
@@ -134,4 +136,11 @@ Proof.
   - exact (extend_register md c entry a ge pl rc idx f st locals cs b locs rest j m fuel d false narrow_type n u src dst op suf to_a
       Plan Context Skip Form Src Dst Member Unique Place Saved Input).
 Qed.
+
+Theorem run_extend {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+  validated md -> plain_module md -> no_dropped_reads md ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_extend.
+Proof. exact (run_extend_by w md outputs a ge (FileRun a hs)). Qed.
 End CallerMode.

@@ -10,6 +10,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mac
   Amd64AllocatedHome Amd64StaticUsesLines Amd64ProcedureLoop Amd64File Located
   LocatedAllocation Gimso SelectRep SelectFile SelectFragment SelectMoves SelectFlight SelectDriver
   Amd64AuditCompiler Amd64Compiled SelectLayout SelectInv SelectLet SelectWindows Fuse LocatedTyped LocatedNeed Amd64Survives.
+From Backend Require Import SelectRouting SelectLetRoute.
 From Backend Require RegsProof LocatedCuts LocatedLive Amd64EmitFusion.
 From Nanofil Require Validate.
 Import ListNotations.
@@ -373,10 +374,10 @@ Definition boundaries x l pc lines successor :=
     destination (output_lines outputs) (pc + List.length lines)%nat dst j ->
     ordinary_cut outputs md j /\ (exists y, site outputs md y next j) /\ frame_ready next).
 
-Definition let_sites accept (use : op -> class -> list value -> name -> class -> Prop) := forall x c l pc u ord eb off idx d k o args,
+Definition let_sites_by (route : routing a) accept (use : op -> class -> list value -> name -> class -> Prop) := forall x c l pc u ord eb off idx d k o args,
   action x = Instruction ord eb off (EPlain idx (PInst (FPlain (Let d k o args)))) ->
   accept (context x) d k o args = true -> site outputs md x l pc -> cuts outputs md pc = true ->
-  inv w md outputs a ge allow_locals c l pc u ->
+  inv_by w md outputs a ge allow_locals route c l pc u ->
   let f := fn x in let rc := context x in let pm := lo_place (layout_of md) f in
   exists entry, exists st locals cs locs rest j m fuel,
     l = cursor f st locals cs (eb_label eb) (Let d k o args::locs ++ rest) j m fuel /\ prepared_insts locs = [] /\
@@ -392,7 +393,7 @@ Definition let_sites accept (use : op -> class -> list value -> name -> class ->
 (** When the compiler omits an instruction, the processor has no work
     to do for it. After writing the result we skip these instructions
     to find where the next group starts. *)
-Lemma home_sites accept use : validated md -> plain_module md -> no_dropped_reads md ->
+Lemma home_sites_by (route : routing a) accept use : validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
   (forall x ord eb off idx d k o args,
@@ -400,7 +401,7 @@ Lemma home_sites accept use : validated md -> plain_module md -> no_dropped_read
     accept (context x) d k o args = true ->
     scalar_class k /\ (forall f, Validate.valid_inst md (Validate.temp_defs f) (Let d k o args) = true ->
       forall n j, use o k args n j -> In (Tmp n) args /\ exists t, In (n,t) (function_temps f) /\ readable_as t j) /\
-      resumes outputs md x = []) -> let_sites accept use.
+      resumes outputs md x = []) -> let_sites_by route accept use.
 Proof.
   intros V Plain Keep Built Typed Form x c l pc u ord eb off idx d k o args Act Ok (X & Fn & List & Match) Cut
     [Ready Outside Origin Path Replay Map Phase _] f rc pm.
@@ -479,20 +480,33 @@ Qed.
 
 Definition uniform_use o k args n t := In (Tmp n) args /\ t = operand_class o k.
 
-Lemma integer_sites accept : validated md -> plain_module md -> no_dropped_reads md ->
+Lemma integer_sites_by (route : routing a) accept : validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
   (forall x ord eb off idx d k o args,
     action x = Instruction ord eb off (EPlain idx (PInst (FPlain (Let d k o args)))) ->
     accept (context x) d k o args = true ->
-    (k = W \/ k = L) /\ integer_args md d k o args /\ resumes outputs md x = []) -> let_sites accept uniform_use.
+    (k = W \/ k = L) /\ integer_args md d k o args /\ resumes outputs md x = []) -> let_sites_by route accept uniform_use.
 Proof.
-  intros V Plain Keep Built Typed Form. apply (home_sites _ _ V Plain Keep Built Typed).
+  intros V Plain Keep Built Typed Form. apply (home_sites_by route _ _ V Plain Keep Built Typed).
   intros x ord eb off idx d k o args Act Ok. destruct (Form _ _ _ _ _ _ _ _ _ Act Ok) as (Kind & Args & Empty).
   split; [now left|]. split; [|exact Empty]. intros f Valid n j [Use ->]. split; [exact Use|now apply (Args f Valid)].
 Qed.
 
-Lemma run_let {result : FileCall.exit_contract} hs accept : let_sites accept uniform_use ->
+Lemma let_stays (route : routing a) accept :
+  (forall rc d k o args, accept rc d k o args = true -> straight_assignment k o = true) ->
+  forall x, let_family accept x = true -> stays_on route (emitted x).
+Proof.
+  intros Form x. unfold let_family,emitted.
+  destruct (action x) as [| |ord eb off ei| |]; try discriminate.
+  destruct ei as [idx pi|]; try discriminate. destruct pi as [fi|]; try discriminate.
+  destruct fi as [i| | |]; try discriminate. destruct i; try discriminate.
+  intro Ok. apply assignment_stays. exact (Form _ _ _ _ _ Ok).
+Qed.
+
+Lemma run_let_by {result : FileCall.exit_contract} (route : routing a) accept :
+  (forall x, let_family accept x = true -> stays_on route (emitted x)) ->
+  let_sites_by route accept uniform_use ->
   (forall c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u,
     let sy := Abi.module_symbols md in let lo := layout_of md in let pm := lo_place lo f in
     prepared_insts locs = [] -> accept rc d k o args = true -> Abi.lower_function sy f = Some pl -> allocated_context sy f pl = Some rc ->
@@ -504,27 +518,32 @@ Lemma run_let {result : FileCall.exit_contract} hs accept : let_sites accept uni
     let i := Let d k o args in let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
     lines <> [] /\ private_impl result md c entry a ge lo lines
       (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel)) ->
-  linked_family w md outputs a ge allow_locals hs (result:=result) (let_family accept).
+  linked_family_by w md outputs a ge allow_locals route (result:=result) (let_family accept).
 Proof.
-  intros Sites Local Origins x c l pc u Ok Site Cut _ Inv. unfold let_family in Ok.
+  intros Stay Sites Local Origins x c l pc u Ok Site Cut _ Inv. specialize (Stay x Ok). unfold let_family in Ok.
   destruct (action x) as [| |ord eb off ei| |] eqn:Act; try discriminate.
   destruct ei as [idx pi|]; try discriminate. destruct pi as [fi|]; try discriminate.
   destruct fi as [i| | |]; try discriminate. destruct i as [d k o args| | | | | | | | | |]; try discriminate.
   destruct (Sites x c l pc u _ _ _ _ _ _ _ _ Act Ok Site Cut Inv) as
     (entry & st & locals & cs & locs & rest & j & m & fuel & -> & Skip & Rep & Plan & Context & Member & Unique & Home & Input & Pos & Interior & Exit).
-  unfold emitted in Pos,Interior,Exit. rewrite Act in Pos,Interior,Exit.
+  unfold emitted in Stay,Pos,Interior,Exit. rewrite Act in Stay,Pos,Interior,Exit.
   destruct (Local c entry _ _ idx _ st locals cs (eb_label eb) locs rest j m fuel _ _ _ _ u Skip Ok Plan Context Member Unique
     ltac:(intros r Reg; unfold has_location,integer_destination in Home; rewrite Reg in Home; apply Home; reflexivity)
     ltac:(intros n Use r Reg; specialize (Input n _ (conj Use eq_refl)); unfold has_location,integer_input in Input;
       rewrite Reg in Input; apply Input; reflexivity))
     as (Nonempty & Impl).
-  exact (run_position w md outputs a ge allow_locals hs x c entry _ pc u _ _ Origins Site Inv Pos Nonempty Rep ltac:(discriminate) Impl Interior Exit).
+  exact (run_position_by w md outputs a ge allow_locals route x c entry _ pc u _ _ Stay Origins Site Inv Pos Nonempty Rep ltac:(discriminate) Impl Interior Exit).
 Qed.
+
+Definition run_let {result : FileCall.exit_contract} hs accept :=
+  run_let_by (result:=result) (FileRun a hs) accept (fun _ _ => file_stays a hs _).
 
 (** Several instructions can use the same proof that the stack frame
     has enough space. For each instruction we check where the compiler
     put its operands and how many bytes each one occupies. *)
-Lemma run_let_homes {result : FileCall.exit_contract} hs accept : validated md -> plain_module md -> no_dropped_reads md ->
+Lemma run_let_homes_by {result : FileCall.exit_contract} (route : routing a) accept :
+  (forall x, let_family accept x = true -> stays_on route (emitted x)) ->
+  validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
   (forall x ord eb off idx d k o args,
@@ -540,26 +559,29 @@ Lemma run_let_homes {result : FileCall.exit_contract} hs accept : validated md -
     let i := Let d k o args in let lines := reinst_lines rc b (EPlain idx (PInst (FPlain i))) in
     lines <> [] /\ private_impl result md c entry a ge lo lines
       (cursor f st locals cs b (i::locs ++ rest) j m fuel) u (after_let f locals cs b rest j m fuel)) ->
-  linked_family w md outputs a ge allow_locals hs (result:=result) (let_family accept).
+  linked_family_by w md outputs a ge allow_locals route (result:=result) (let_family accept).
 Proof.
-  intros V Plain Keep Built Typed Form Local.
-  assert (Sites : let_sites accept typed_use).
-  { apply (home_sites _ _ V Plain Keep Built Typed). intros x ord eb off idx d k o args Act Ok.
+  intros Stay V Plain Keep Built Typed Form Local.
+  assert (Sites : let_sites_by route accept typed_use).
+  { apply (home_sites_by route _ _ V Plain Keep Built Typed). intros x ord eb off idx d k o args Act Ok.
     destruct (Form _ _ _ _ _ _ _ _ _ Act Ok) as [Kind Empty]. split; [exact Kind|]. split; [|exact Empty].
     intros f Valid n t. exact (typed_arg _ _ _ _ _ _ _ _ Kind Valid). }
-  intros Origins x c l pc u Ok Site Cut _ Inv. unfold let_family in Ok.
+  intros Origins x c l pc u Ok Site Cut _ Inv. specialize (Stay x Ok). unfold let_family in Ok.
   destruct (action x) as [| |ord eb off ei| |] eqn:Act; try discriminate.
   destruct ei as [idx pi|]; try discriminate. destruct pi as [fi|]; try discriminate.
   destruct fi as [i| | |]; try discriminate. destruct i as [d k o args| | | | | | | | | |]; try discriminate.
   destruct (Sites x c l pc u _ _ _ _ _ _ _ _ Act Ok Site Cut Inv) as
     (entry & st & locals & cs & locs & rest & j & m & fuel & -> & Skip & Rep & Plan & Context & Member & Unique & Home & Input & Pos & Interior & Exit).
-  unfold emitted in Pos,Interior,Exit. rewrite Act in Pos,Interior,Exit.
+  unfold emitted in Stay,Pos,Interior,Exit. rewrite Act in Stay,Pos,Interior,Exit.
   destruct (Local c entry _ _ idx _ st locals cs (eb_label eb) locs rest j m fuel _ _ _ _ u Skip Ok Plan Context Member Unique
     (fun Loc => Home Loc)
     (fun classes n t Classes Pair Kind Loc => Input n t (ex_intro _ classes (conj Classes (conj Pair Kind))) Loc))
     as (Nonempty & Impl).
-  exact (run_position w md outputs a ge allow_locals hs x c entry _ pc u _ _ Origins Site Inv Pos Nonempty Rep ltac:(discriminate) Impl Interior Exit).
+  exact (run_position_by w md outputs a ge allow_locals route x c entry _ pc u _ _ Stay Origins Site Inv Pos Nonempty Rep ltac:(discriminate) Impl Interior Exit).
 Qed.
+
+Definition run_let_homes {result : FileCall.exit_contract} hs accept :=
+  run_let_homes_by (result:=result) (FileRun a hs) accept (fun _ _ => file_stays a hs _).
 
 Lemma compare_form x ord eb off idx d k o args :
   action x = Instruction ord eb off (EPlain idx (PInst (FPlain (Let d k o args)))) ->
@@ -583,12 +605,15 @@ Proof.
     match type of Ok with context [option_map _ ?v] => destruct v end; discriminate || reflexivity.
 Qed.
 
-Theorem run_compare {result : FileCall.exit_contract} hs : validated md -> plain_module md -> no_dropped_reads md ->
+Theorem run_compare_by {result : FileCall.exit_contract} (route : routing a) : validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge allow_locals hs (result:=result) fam_compare.
+  linked_family_by w md outputs a ge allow_locals route (result:=result) fam_compare.
 Proof.
-  intros V Plain Keep Built Typed. apply run_let; [exact (integer_sites _ V Plain Keep Built Typed compare_form)|].
+  intros V Plain Keep Built Typed. apply run_let_by; [|exact (integer_sites_by route _ V Plain Keep Built Typed compare_form)|].
+  { apply let_stays. intros rc d k o args Ok. destruct k,o; try discriminate.
+    destruct args as [|[n| |] [|y [|]]]; try discriminate.
+    match goal with |- context [Cmp _ ?kind] => destruct kind end; discriminate || reflexivity. }
   intros c entry pl rc idx f st locals cs b locs rest j m fuel d k o args u sy lo pm Skip Ok Plan Context Member Unique Home Input.
   unfold compare_ok in Ok. destruct k; try discriminate. destruct o; try discriminate.
   destruct args as [|[n| |] [|y [|]]]; try discriminate.
@@ -603,5 +628,6 @@ Proof.
       exact (compare_register md c entry a ge pl rc idx f st locals cs b locs rest j m fuel d half comparison suffix n y u
         left dest op src Plan Context Skip Code Left Right Dest Member Unique Place Saved Input) end.
 Qed.
+Definition run_compare {result : FileCall.exit_contract} hs := run_compare_by (result:=result) (FileRun a hs).
 End Sites.
 End CallerMode.

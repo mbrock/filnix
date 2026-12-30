@@ -11,6 +11,7 @@ From Backend Require Import Asm Plan Layout Emit EmitOps Regs Amd64Word Amd64Mem
   Amd64StaticUsesLines Amd64File Located LocatedAllocation LocatedTyped Gimso SelectRep SelectFile
   SelectFragment SelectMoves SelectDriver SelectInv SelectLet SelectCompare SelectALU SelectSpill
   SelectScratch SelectDivide SelectLanes Fuse Amd64Compiled Amd64AuditCompiler.
+From Backend Require Import SelectRouting.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -141,13 +142,16 @@ Proof.
     try discriminate; injection C as <- <-; now split.
 Qed.
 
-Theorem run_truncate {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+Theorem run_truncate_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge (route : routing a) :
   validated md -> plain_module md -> no_dropped_reads md ->
   force_pieces (module_code_allocated md) = Some outputs ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md outputs a ge allow_locals hs (result:=result) fam_truncate.
+  linked_family_by w md outputs a ge allow_locals route (result:=result) fam_truncate.
 Proof.
-  intros V Plain Keep Built Typed. apply (run_let_homes w md outputs a ge hs _ V Plain Keep Built Typed).
+  intros V Plain Keep Built Typed. apply (run_let_homes_by w md outputs a ge route _); [|exact V|exact Plain|exact Keep|exact Built|exact Typed| |].
+  { apply let_stays. intros rc d k op args Ok.
+    destruct (trunc_shape _ _ _ _ _ Ok) as (kind & p & arg & src & -> & -> & -> & _).
+    destruct p,kind as [[]| |]; reflexivity. }
   - intros item ord eb off idx d k o args Act Ok.
     destruct (trunc_shape _ _ _ _ _ Ok) as (kind & p & arg & src & -> & -> & -> & Width & _).
     split; [left; destruct (narrow kind p); auto|]. apply no_resumes. unfold emitted.
@@ -177,6 +181,12 @@ Proof.
     + exact (trunc_step ge f _ locals b (locs ++ rest) j m d kind p arg _ Value).
 Qed.
 
+Theorem run_truncate {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md outputs {rt} (a : addresses rt (output_lines outputs)) ge hs :
+  validated md -> plain_module md -> no_dropped_reads md ->
+  force_pieces (module_code_allocated md) = Some outputs ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  linked_family w md outputs a ge allow_locals hs (result:=result) fam_truncate.
+Proof. exact (run_truncate_by w md outputs a ge (FileRun a hs)). Qed.
 End CallerMode.
 
 Module TruncateExample.

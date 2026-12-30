@@ -9,7 +9,7 @@ From Nanofil Require Validate IRNotation.
 From Backend Require Import Asm Plan Layout Emit EmitInst Regs Fuse Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Flow Amd64Procedure Amd64AllocatedHome Amd64StaticUsesLines Amd64File Amd64Compiled
   Amd64AuditCompiler Amd64Survives Located LocatedAllocation LocatedTyped LocatedNeed Gimso SelectRep
-  SelectFile SelectFragment SelectMoves SelectDriver SelectInv SelectLet SelectCompare SelectALU SelectSpill
+  SelectFile SelectFragment SelectMoves SelectDriver SelectInv SelectLet SelectRouting SelectCompare SelectALU SelectSpill
   SelectOffset SelectLoadForm SelectLoad SelectFlightInputs.
 Import ListNotations.
 Local Open Scope list_scope.
@@ -51,8 +51,8 @@ Theorem run_address {result : FileCall.exit_contract} {OutsideStep : OpenIR.effe
   linked_family w md os a ge allow_locals hs (result:=result) fam_address.
 Proof.
   intros V Plain Keep Built Typed.
-  assert (Sites : let_sites (allow_locals:=allow_locals) w md os a ge address_ok (fun _ _ _ _ _ => False)).
-  { apply (home_sites _ _ _ _ _ _ _ V Plain Keep Built Typed).
+  assert (Sites : let_sites_by (allow_locals:=allow_locals) w md os a ge (FileRun a hs) address_ok (fun _ _ _ _ _ => False)).
+  { apply (home_sites_by _ _ _ _ _ (FileRun a hs) _ _ V Plain Keep Built Typed).
     intros x ord eb off idx d k o args Act Ok.
     destruct (address_shape _ _ _ _ _ Ok) as (arg & -> & -> & -> & _).
     split; [left; now right|]. split; [contradiction|]. apply no_resumes. unfold emitted.

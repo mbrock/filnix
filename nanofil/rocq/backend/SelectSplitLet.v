@@ -9,7 +9,7 @@ From Backend Require Import Text Asm Plan Layout EmitInst Emit Regs Fuse Amd64Wo
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64LoopGuard Amd64AuditDecode
   Amd64File Amd64Labels Amd64AllocatedHome Amd64StaticUsesLines Amd64Compiled SelectRoutes
   Amd64AuditCompiler Located LocatedAllocation LocatedTyped Gimso SelectRep SelectFile
-  SelectFragment SelectALU SelectLayout SelectDriver SelectInv SelectLet SelectCompare SelectMoves SelectSpill.
+  SelectFragment SelectALU SelectLayout SelectDriver SelectInv SelectLet SelectRouting SelectCompare SelectMoves SelectSpill.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -48,8 +48,8 @@ Lemma run_split_let accept : validated md -> plain_module md -> no_dropped_reads
   linked_family w md os a ge allow_locals hs (result:=result) (let_family accept).
 Proof.
   intros V Plain Keep Built Typed Form Local.
-  assert (Sites : let_sites (allow_locals:=allow_locals) w md os a ge accept typed_use).
-  { apply (home_sites _ _ _ _ _ _ _ V Plain Keep Built Typed). intros x ord eb off idx d k o args Act Ok.
+  assert (Sites : let_sites_by (allow_locals:=allow_locals) w md os a ge (FileRun a hs) accept typed_use).
+  { apply (home_sites_by _ _ _ _ _ (FileRun a hs) _ _ V Plain Keep Built Typed). intros x ord eb off idx d k o args Act Ok.
     destruct (Form _ _ _ _ _ _ _ _ _ Act Ok) as [Kind Empty]. split; [exact Kind|]. split; [|exact Empty].
     intros f Valid n t. exact (typed_arg _ _ _ _ _ _ _ _ Kind Valid). }
   intros Origins x c l pc u Ok Site Cut _ Inv. unfold let_family in Ok.
