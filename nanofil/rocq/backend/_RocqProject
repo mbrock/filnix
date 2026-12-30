@@ -1774,6 +1774,11 @@ PacketSafety.v
 PacketNonleaf.v
 ImageOrigin.v
 ImageOriginBody.v
+ImageEntering.v
+ImageTwoCalls.v
+ImageReplay.v
+ImageOuterChain.v
+ImageEnteringTest.v
 SelectFree.v
 SelectFreeHeap.v
 SelectFreeStep.v
