@@ -33,7 +33,7 @@ tables() {
   for file; do compile "$file"; done
 }
 tables "$out"/data/Bytes*.v "$out"/data/Widths.v & widths=$!
-tables "$out"/data/Offsets*.v "$out"/data/{Observed,FoldRanges}.v
+tables "$out"/data/Offsets*.v "$out"/data/{Observed,FoldRanges,GetterData}.v
 wait "$widths"
 proofs() {
   for name; do compile "$out/proofs/$name.v"; done
@@ -43,6 +43,7 @@ proofs WidthControl & control=$!
 proofs ImageMiss ReplayDirect AllLines
 proofs LabelCheck LocalSymbols & labels=$!
 proofs Routes Bridge
+proofs GetterAgreement & getters=$!
 proofs HelloFold & folds=$!
 wait "$labels"
 proofs HelloFiles
@@ -52,6 +53,8 @@ wait "$folds"
 wait "$control"
 proofs Controls
 proofs HelloPlacement | tee "$out/placement.log"
+wait "$getters"
+proofs HelloTargets RouteChecks
 wait "$bytes"
 # An unrelated closed lemma in the same file cannot answer this query.
 closed() {
@@ -61,3 +64,5 @@ closed() {
 }
 closed HelloBytes continuation continuation.log
 closed HelloPlacement placement closure.log
+closed HelloTargets targets_at targets.log
+closed RouteChecks checked_at checked.log

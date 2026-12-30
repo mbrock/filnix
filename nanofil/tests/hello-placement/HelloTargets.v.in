@@ -1,0 +1,77 @@
+(** A list of linked calls can omit an imported getter. We start with
+    the copies in each IR file and check that each external copy has
+    either a provider in the image or a recorded call outside it. *)
+From Stdlib Require Import List String Bool ZArith Lia.
+From Nanofil Require Import Term Syntax.
+From Backend Require Import Layout Gimso ImageEnvironment Service.
+From Backend Require Abi Plan SelectGetterForm SelectImport ImageLines ImageGetterBindings.
+From Hello Require Import HelloOffsets.
+Require Import Observed ReplayDirect Bridge Owners OwnerProof HelloFiles HelloPlacement GetterData GetterAgreement.
+Import ListNotations.
+Local Open Scope string_scope.
+
+Definition source i := snd (List.nth (idx i) units (O,[])).
+Definition lines i := listing (idx i).
+Definition row_for i s := find (fun '(k,_,t,_,_,_) => Nat.eqb (idx i) k && String.eqb s t) getters.
+
+(** The checker runs before the loader picks a base address. It looks
+    up the provider's offset with the image based at zero. *)
+Definition route i s := match row_for i s with
+  | Some (_,_,_,_,j,q) => locate 0 (ImageLines.offset (points j) q)
+  | None => None end.
+Definition accounted i s := match row_for i s with
+  | Some _ => true
+  | None => match first (seen (idx i)) s with Some a => target a | None => false end end.
+Definition covered i := let sy := Abi.module_symbols (source i) in
+  forallb (fun it => match it with
+  | IFunc f => forallb (fun b => forallb (fun ins => match ins with
+    | Let _ P Copy [Global n] => match Abi.getter_target sy n with
+      | Plan.GetExternal _ => accounted i (getter_symbol (name_text n)) | _ => true end
+    | _ => true end) (b_insts b)) (fn_blocks f)
+  | _ => true end) (source i).
+Lemma coverage : forallb covered (enumerate 38) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Local Opaque listing points offsets units seen getters all.
+Lemma imported i n : copies_global (source i) n -> SelectGetterForm.imported_ok (source i) n = true ->
+  accounted i (getter_symbol (name_text n)) = true.
+Proof.
+  intros (f & b & d & F & B & I) Ok. pose proof coverage as C.
+  apply forallb_forall with (x:=i) in C; [|apply full]. unfold covered in C.
+  apply forallb_forall with (x:=IFunc f) in C; [|exact F]. cbn beta iota in C.
+  apply (proj1 (forallb_forall _ _) C) in B. apply (proj1 (forallb_forall _ _) B) in I.
+  cbn beta iota in I. unfold SelectGetterForm.imported_ok in Ok.
+  destruct (Abi.getter_target _ _) eqn:E; try discriminate; exact I.
+Qed.
+
+Section Hello.
+Variable L : layout.
+Variable H : helpers.
+Variable choose : Fin.t 38 -> Z -> option string.
+Hypothesis Ad : admissible L offsets.
+Variable bindings : Fin.t 38 -> SelectImport.imports.
+Variable other : nat -> string -> option Z.
+Variable extra : nat -> list string.
+Variables (chosen : Term.name -> option (Z * Z)) (loaded : Term.name -> option (SelectRuntime.cache * bool))
+  (entered : Term.name -> option Z).
+Hypothesis Fidelity : loader_fidelity L offsets (referenced extra) (resolved L other) chosen loaded entered.
+
+(** Loading the image adds the same bias that address lookup subtracts.
+    If a copy has no provider row, its recorded destination must lie
+    outside every listing, so it cannot lead to another file. *)
+Theorem targets_at i : ImageGetterBindings.getter_targets source i (route i)
+  (files L H choose Ad bindings) (locate (bias L)) (fun k => relocation L other (idx k)).
+Proof.
+  intros n Copy Ok s x j q Rel Hit _.
+  pose proof (imported i n Copy Ok) as C. fold s in C.
+  unfold accounted in C. unfold route. destruct (row_for i s) as [[[[[[k p] t] a] h] r]|] eqn:E.
+  - unfold row_for in E. apply find_some in E as [Member Eq]. cbn beta iota in Eq.
+    apply andb_true_iff in Eq as [K S]. apply Nat.eqb_eq in K. apply String.eqb_eq in S. subst k t.
+    destruct (GetterAgreement.getter _ _ _ _ _ _ _ _ _ _ _ _ _ Fidelity Member) as (Sym & Addr & _).
+    rewrite Addr in Rel. injection Rel as <-. split; [exact Sym|].
+    unfold locate in Hit |- *. rewrite Z.add_comm,Z.add_simpl_r in Hit. rewrite Z.sub_0_r. exact Hit.
+  - unfold relocation in Rel. destruct (first (seen (idx i)) s) as [a|] eqn:First; [|discriminate].
+    injection Rel as <-. rewrite (HelloPlacement.miss L a C) in Hit. discriminate.
+Qed.
+End Hello.
+Print Assumptions targets_at.

@@ -1,0 +1,52 @@
+(** Each cross-file getter call must reach the label in the provider's
+    listing. We check the caller's operand and the provider's offset
+    before using the loader's symbol equation. *)
+From Stdlib Require Import List String ZArith Bool Lia.
+From Backend Require Import Amd64ProcedureLoop ImageEnvironment ImageLines Service.
+Require Import GetterData Observed ReplayDirect Routes Bridge AllLines.
+Import ListNotations.
+Local Open Scope string_scope.
+Definition listed i p s a := existsb (fun '(q,t,b) =>
+  String.eqb s t && Pos.eqb a b && Nat.eqb p q) (seen i).
+Definition matches (ls : list (list Asm.line)) (names : list (list string))
+    (g : nat * nat * string * positive * nat * nat) :=
+  let '(i,p,s,a,j,q) := g in
+  (Nat.ltb i 38 && listed i p s a) &&
+  (existsb (String.eqb s) (List.nth i names []) && negb (String.eqb s fi)) &&
+  (match label_pc (List.nth j ls []) s with Some k => Nat.eqb k q | _ => false end &&
+   Z.eqb (offset (points j) q) (Z.pos a)).
+Lemma replay : forallb (matches (map listing ids) (map plt_names ids)) getters = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Lemma get {A} (f : nat -> list A) i : i < 38 -> List.nth i (map f ids) [] = f i.
+Proof.
+  intro B. rewrite (nth_indep _ _ (f 0)) by (rewrite length_map; unfold ids; rewrite length_seq; lia).
+  rewrite map_nth. unfold ids. rewrite seq_nth by lia. reflexivity.
+Qed.
+Lemma in_range : forallb (fun g => Nat.ltb (snd (fst g)) 38) getters = true.
+Proof. vm_compute. reflexivity. Qed.
+
+(** The loader must give the caller the address of the same line
+    that the processor reaches through the linked call. *)
+Theorem getter L other T extra selected loaded entered i p s a j q :
+  loader_fidelity L T (referenced extra) (resolved L other) selected loaded entered ->
+  In (i,p,s,a,j,q) getters ->
+  symbol (relocate L T) i s = Some (bias L + offset (points j) q)%Z /\
+  relocation L other i s = Some (bias L + offset (points j) q)%Z /\
+  label_pc (listing j) s = Some q.
+Proof.
+  intros F Hit. pose proof replay as C. pose proof in_range as R.
+  apply forallb_forall with (x:=(i,p,s,a,j,q)) in C,R; try exact Hit.
+  cbn [fst snd] in R. apply Nat.ltb_lt in R. unfold matches in C.
+  rewrite !andb_true_iff in C. destruct C as [[[B Here] [Plt Ne]] [Lab Addr]].
+  apply Nat.ltb_lt in B. rewrite get in Plt by exact B. rewrite get in Lab by exact R.
+  destruct (label_pc _ _) as [k|] eqn:E in Lab; [|discriminate].
+  apply Nat.eqb_eq in Lab. subst k. apply Z.eqb_eq in Addr. rewrite Addr.
+  apply negb_true_iff in Ne. apply String.eqb_neq in Ne.
+  apply existsb_exists in Here as ([[u t] b] & H & Test). cbn in Test.
+  rewrite !andb_true_iff in Test. destruct Test as [[N A] P].
+  apply String.eqb_eq in N. apply Pos.eqb_eq in A. apply Nat.eqb_eq in P. subst t b u.
+  destruct (plt_agrees _ _ _ _ _ _ _ F i p s a B H Plt Ne) as [S D].
+  exact (conj S (conj D E)).
+Qed.
+Print Assumptions getter.

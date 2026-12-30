@@ -1,0 +1,27 @@
+(** The ordinary getter proof must accept the same routes that the
+    linked image uses. In particular, a missing row for an imported
+    function cannot turn its destination into a library call. *)
+From Stdlib Require Import List String ZArith.
+From Backend Require ImageGetterBindings.
+From Hello Require Import HelloOffsets.
+Require Import Bridge Owners OwnerProof HelloTargets.
+Local Open Scope string_scope.
+Definition accepts i := ImageGetterBindings.checked offsets idx source lines i (route i).
+Lemma accepted : forallb accepts (enumerate 38) = true.
+Proof. vm_compute. reflexivity. Qed.
+Theorem checked_at i : ImageGetterBindings.checked offsets idx source lines i (route i) = true.
+Proof. exact (proj1 (forallb_forall _ _) accepted i (full _ i)). Qed.
+
+(** Hello passes the address of close_stdout to atexit and reads
+    program_name when it prints help. The checker rejects both a
+    missing function and a data getter that starts one line late. *)
+Definition main := Fin.of_nat_lt (p:=5) (n:=38) (ltac:(repeat constructor)).
+Example lost : ImageGetterBindings.checked offsets idx source lines main
+  (fun s => if String.eqb s "pizlonated_close_stdout" then None else route main s) = false.
+Proof. vm_compute. reflexivity. Qed.
+Example shifted : ImageGetterBindings.checked offsets idx source lines main
+  (fun s => if String.eqb s "pizlonated_program_name" then option_map (fun jq => (fst jq,S (snd jq))) (route main s)
+            else route main s) = false.
+Proof. vm_compute. reflexivity. Qed.
+Check targets_at.
+Print Assumptions checked_at.

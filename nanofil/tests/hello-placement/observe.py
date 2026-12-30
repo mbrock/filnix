@@ -121,9 +121,12 @@ def observe(f):
     for p, line in enumerate(lines):
         if not line.endswith(':'):
             last = offsets.setdefault(p, last)
+    labels = []
     for p in reversed(range(len(lines))):
         if lines[p].endswith(':'):
             offsets[p] = offsets[p+1]
+            if lines[p].startswith('pizlonated_'):
+                labels.append((lines[p][:-1], offsets[p], p + 1))
     inverse = {offsets[p]: p for p in anchors}
     if len(inverse) != len(anchors):
         raise ValueError(f'{f}: two required entries share an address')
@@ -131,15 +134,20 @@ def observe(f):
         inverse.setdefault(offsets[p], p)
         if lines[p].startswith('call ') and offsets[p+1] != offsets[p] + linked[offsets[p]][0]:
             raise ValueError(f'{f}:{p}: invalid return address')
-    return [(offsets[p], inverse.setdefault(offsets[p], p)) for p in range(len(lines))], calls, encodings
+    return [(offsets[p], inverse.setdefault(offsets[p], p)) for p in range(len(lines))], calls, encodings, labels
 
 
 names, observations, placed, targets = [], [], set(), set()
+providers = {}
 with (out / 'layout.tsv').open('w') as layout:
-    for f in objects:
+    for i, f in enumerate(objects):
         name = f.removeprefix('libhello_a-').removesuffix('.o').replace('-', '')
         names.append(name)
-        rows, calls, encodings = observe(f)
+        rows, calls, encodings, labels = observe(f)
+        for s, x, q in labels:
+            if (s, x) in providers:
+                raise ValueError(f'{f}:{q}: ambiguous getter {s} at {x:#x}')
+            providers[s, x] = (i, q)
         with (out / f'Bytes{name}.v').open('w') as dst:
             print('(** The reader reports each linked instruction start and width. Do not edit. *)', file=dst)
             print('From Stdlib Require Import List ZArith. Import ListNotations. Local Open Scope positive_scope.', file=dst)
@@ -188,3 +196,18 @@ with (out / 'Observed.v').open('w') as dst:
     print('Definition targets : list positive := [' + ';'.join(f'{x:#x}%positive' for x in sorted(targets - placed)) + '].', file=dst)
 print(len(objects), 'files,', len(placed), 'distinct offsets,', sum(map(len, observations)),
       'direct calls,', len(targets - placed), 'outside destinations')
+
+# A getter call names its provider only when the linked address agrees
+# with the label. HelloTargets checks coverage against the original IR.
+getters = []
+for i, calls in enumerate(observations):
+    for p, s, x in calls:
+        if (s, x) in providers:
+            j, q = providers[s, x]
+            if i != j:
+                getters.append(f'({i},{p},"{s}",{x}%positive,{j},{q})')
+with (out / 'GetterData.v').open('w') as dst:
+    print('(** These observations join getter calls to the labels of their providers. Do not edit. *)', file=dst)
+    print('From Stdlib Require Import List String ZArith. Import ListNotations. Local Open Scope string_scope.', file=dst)
+    print('Definition getters : list (nat * nat * string * positive * nat * nat) := [\n' + ';\n'.join(getters) + '].', file=dst)
+print(len(getters), 'cross-file getter calls')
