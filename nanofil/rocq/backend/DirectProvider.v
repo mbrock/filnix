@@ -1,15 +1,14 @@
-(** A compiled [[getter]] reads its own cache. The caller must name the
-    same two words and the same payload. The read-only bit determines
-    which [[capability]] the caller receives. Either bit is valid when
-    both files agree. We exclude initializer relocations because a cache
-    miss would need to resolve the embedded addresses too. *)
+(** A caller can take the address of a function or a data object in
+    another file. The function [[getter]] returns the address just past
+    the object's header. A data getter reads a cache, so both files
+    must agree on its two words, the payload and the read-only bit. *)
 From Stdlib Require Import List String Bool ZArith.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Semantics.
 From Nanofil Require Validate.
 From Backend Require Import Asm Layout Amd64Machine Amd64Flow Amd64File Amd64ProcedureLoop Amd64Checks
   Gimso SelectRuntime SelectCrossEdge FunctionImage ImageViews.
-From Backend Require ImageGetterBindings EmitData GetterReturn.
+From Backend Require ImageGetterBindings EmitData GetterReturn SelectFunctionGet.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope Z_scope.
@@ -45,13 +44,32 @@ Definition row j q n g flag := let B := files j in
     located_at (symbol_address (rt B) (data_object_symbol (name_text n))) (payload_base g-16) &&
     cache_ok (at_file V j) n g flag && GetterReturn.checked files locate i n j
   | None => false end.
-Definition check n := match relocate i (sym_of n),imported_data W n with
-  | Some x,Some (g,flag) => match locate x with
+
+(** A private definition can emit the same getter instructions as an
+    export. We check the definition's linkage and compare the provider's
+    object address with the caller's function [[capability]]. *)
+Definition function_row j q n := let B := files j in
+  match label_pc (code B) (sym_of n), find_direct n (program B),
+        function_lower W n, Term.lookup n (ge_globals (env A)) with
+  | Some r,Some (Semantics.Defined f),Some b,Some (mkPtr x (Fn k)) =>
+    Nat.eqb q r && name_eqb (fn_linkage f) (TAtom "export") &&
+    SelectFunctionGet.function_ok (program B) n && imported W n &&
+    Z.eqb b x && name_eqb n k &&
+    located_at (symbol_address (rt B) (function_object_symbol (name_text n))) (b-16) &&
+    GetterReturn.checked files locate i n j
+  | _,_,_,_ => false end.
+
+(** A direct call rules out a data object. It does not prevent the
+    caller from passing the same function's address to another routine. *)
+Definition check n := match relocate i (sym_of n) with
+  | Some x => match locate x with
     | Some (j,q) => if Fin.eq_dec i j then false else
       located_at (symbol_address (rt A) (sym_of n)) x && unambiguous md n &&
-      negb (existsb (fun it => Validate.calls_global it n) md) && row j q n g flag
+      match imported_data W n with
+      | Some (g,flag) => negb (existsb (fun it => Validate.calls_global it n) md) && row j q n g flag
+      | None => function_row j q n end
     | None => false end
-  | _,_ => false end.
+  | None => false end.
 Variable D : footprint.
 Let w := active_world V i D.
 Definition contract c := forall n j q, check n = true -> getter_route files locate i j q n ->
@@ -93,13 +111,31 @@ Proof.
     apply Bool.eqb_prop in R. destruct a,g. cbn in X,Y. subst. now split.
 Qed.
 
+Lemma function_row_ok n j q : function_row j q n = true ->
+  (value_only_import md n \/ outside_name md n) ->
+  GetterReturn.checked files locate i n j = true /\ label_pc (code (files j)) (sym_of n) = Some q /\
+  exists b, function_binding files w i j n b.
+Proof.
+  unfold function_row. cbv zeta. destruct (label_pc _ _) as [r|]; [|discriminate].
+  destruct (find_direct _ _) as [[f|]|]; try discriminate.
+  destruct (function_lower _ _) as [b|] eqn:Base; [|discriminate].
+  destruct (Term.lookup _ _) as [[x cap]|] eqn:Ptr; [|discriminate]. destruct cap; try discriminate.
+  rewrite !andb_true_iff,Nat.eqb_eq,Z.eqb_eq. intros [[[[[[[-> _] Local] Import] Eq] Name] Addr] PC] Kind.
+  apply term_eqb_eq in Name. unfold located_at in Addr.
+  destruct (symbol_address _ _) eqn:Obj in Addr; [|discriminate]. apply Z.eqb_eq in Addr. subst.
+  split; [exact PC|]. split; [reflexivity|]. eexists. split.
+  - destruct Kind as [Value|Outside]; [right; split; [exact Value|exact Ptr]|now left].
+  - split; [exact Local|]. split; [exact Import|]. now split.
+Qed.
+
 Lemma resolved n u j q : check n = true -> environment_of md (rt A) (env A) -> honest w (rt A) ->
   (value_only_import md n \/ outside_name md n) ->
   foreign files locate relocate i (ins0 "call" [plt (sym_of n)]) u = Some (j,q) ->
   getter_route files locate i j q n /\ provider_row files w (at_file V j) i j n /\
   (forall p, nth_error (code A) p = Some (ins0 "call" [plt (sym_of n)]) -> getter_return_pc files locate i p j) /\
   (forall k, sym_of n = sym_of k -> getter_binding files w i j k -> n = k) /\
-  exists g flag, data_binding files w i j n g /\ imported_data w n = Some (g,flag) /\ no_relocations files j n flag.
+  ((exists b, function_binding files w i j n b) \/
+   exists g flag, data_binding files w i j n g /\ imported_data w n = Some (g,flag) /\ no_relocations files j n flag).
 Proof.
   intros Test Env Honest Kind Hit. unfold check in Test. unfold foreign in Hit.
   set (s := sym_of n) in *.
@@ -111,9 +147,15 @@ Proof.
   destruct (line_at _ _) in Hit; [destruct (Fin.eq_dec i i); congruence|].
   destruct (locate x) as [[k p]|] eqn:Found; [|discriminate].
   destruct (Fin.eq_dec i k) as [|Ne]; [discriminate|]. injection Hit as -> ->.
-  destruct (imported_data W n) as [[g flag]|] eqn:Import; [|discriminate].
-  rewrite !andb_true_iff,negb_true_iff in Test. destruct Test as [[[Addr Unique] NoCall] Row].
+  rewrite !andb_true_iff in Test. destruct Test as [[Addr Unique] Test].
   unfold located_at in Addr. destruct (symbol_address _ _) eqn:Symbol in Addr; [|discriminate]. apply Z.eqb_eq in Addr. subst.
+  destruct (imported_data W n) as [[g flag]|] eqn:Import.
+  2: { destruct (function_row_ok _ _ _ Test Kind) as (PC & Label & Bind).
+       split; [exact (conj Ne (conj Label (ex_intro _ x (conj Symbol Found))))|].
+       split; [intros g bit _ Data; change (imported_data W n = Some (g,bit)) in Data; congruence|].
+       split; [exact (GetterReturn.sound files locate i n j PC)|].
+       split; [intros k; exact (same n j k Unique)|now left]. }
+  rewrite andb_true_iff,negb_true_iff in Test. destruct Test as [NoCall Row].
   destruct Kind as [Value|[(f & b & d & args & F & B & Op) _]].
   2: { exfalso. apply Bool.diff_true_false. rewrite <- NoCall. symmetry. apply existsb_exists. exists (IFunc f). split; [exact F|].
        apply existsb_exists. exists b. split; [exact B|]. apply existsb_exists. exists (Call d (Global n) args).
@@ -125,6 +167,6 @@ Proof.
   destruct (row_ok _ _ _ _ _ Row Import Value Ptr) as (PC & Label & Bind & Plain & Provider).
   split; [exact (conj Ne (conj Label (ex_intro _ x (conj Symbol Found))))|]. split; [exact Provider|].
   split; [exact (GetterReturn.sound files locate i n j PC)|].
-  split; [intros k; exact (same n j k Unique)|]. exists g,flag. auto.
+  split; [intros k; exact (same n j k Unique)|]. right. exists g,flag. auto.
 Qed.
 End Image.

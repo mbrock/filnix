@@ -1961,6 +1961,7 @@ LibraryTransmit.v
 LibraryPacket.v
 LibraryBuffer.v
 DirectGetter.v
+DirectFunctionExample.v
 DirectSelect.v
 DirectCheck.v
 DirectPrefix.v

@@ -2,7 +2,8 @@
     A local label lets us follow the emitted instructions. For a library
     import we check that no compiled file supplies that label and that
     the runtime and IR agree on the pointer. When another file supplies
-    the data, we check its cache and follow the call into that file. *)
+    the address, we follow the call into that file and check the pointer
+    that the getter returns. *)
 From Stdlib Require Import List String Bool ZArith Lia.
 From Stdlib Require Fin.
 From Nanofil Require Import Term Syntax Values Memory Semantics ExternalMachine.
@@ -111,9 +112,13 @@ Proof.
     destruct (foreign files locate relocate i line v) as [[j q]|] eqn:Hit.
     2: { unfold outside_call in Leaves. cbn [line helper_form ins0 plt] in Leaves. unfold A in Missing. rewrite Missing in Leaves. discriminate. }
     destruct (DirectProvider.resolved files locate relocate V i D n v j q Check Env Honest Kind Hit)
-      as (Route & _ & _ & _ & g & flag & Data & Row & Plain).
+      as (Route & _ & _ & _ & Binding).
+    assert (Receive : (exists b, function_binding files w i j n b) \/
+      exists g flag, data_binding files w i j n g /\ SelectRuntime.imported_data w n = Some (g,flag) /\
+        (SelectHelper.miss v g -> no_relocations files j n flag)).
+    { destruct Binding as [Fn|(g & flag & Data & Row & Plain)]; [now left|]. right. exists g,flag. auto. }
     destruct (ImageGetterRow.receive files units relocate V i D c state v K ro arr n j
-      (or_intror (ex_intro _ g (ex_intro _ flag (conj Data (conj Row (fun _ => Plain))))))
+      Receive
       (fun _ => Function) Honest Ready (conj Range (conj Align (conj Limit (conj Low (conj Sep Access))))) State Roots Keep)
       as (accept & Request & Resume).
     exists accept. split; [|exact Resume]. eapply DirectPolicy.getter with (j:=j) (q:=q) (n:=n).
