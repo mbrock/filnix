@@ -9,7 +9,7 @@ From Nanofil Require Validate IRNotation.
 From Backend Require Import Asm Plan Layout Emit EmitInst Regs Fuse Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Flow Amd64Procedure Amd64AllocatedHome Amd64StaticUsesLines Amd64File Amd64Compiled
   Amd64AuditCompiler Amd64Survives Located LocatedAllocation LocatedTyped LocatedNeed Gimso SelectRep
-  SelectFile SelectFragment SelectMoves SelectDriver SelectInv SelectLet SelectRouting SelectCompare SelectALU SelectSpill
+  SelectFile SelectFragment SelectMoves SelectDriver SelectRouting SelectLetRoute SelectInv SelectLet SelectCompare SelectALU SelectSpill
   SelectOffset SelectLoadForm SelectLoad SelectFlightInputs.
 Import ListNotations.
 Local Open Scope list_scope.
@@ -45,14 +45,14 @@ Proof.
   intro E. now rewrite E in Lines.
 Qed.
 
-Theorem run_address {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_address_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (route : routing a) :
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge allow_locals hs (result:=result) fam_address.
+  linked_family_by w md os a ge allow_locals route (result:=result) fam_address.
 Proof.
   intros V Plain Keep Built Typed.
-  assert (Sites : let_sites_by (allow_locals:=allow_locals) w md os a ge (FileRun a hs) address_ok (fun _ _ _ _ _ => False)).
-  { apply (home_sites_by _ _ _ _ _ (FileRun a hs) _ _ V Plain Keep Built Typed).
+  assert (Sites : let_sites_by (allow_locals:=allow_locals) w md os a ge route address_ok (fun _ _ _ _ _ => False)).
+  { apply (home_sites_by _ _ _ _ _ route _ _ V Plain Keep Built Typed).
     intros x ord eb off idx d k o args Act Ok.
     destruct (address_shape _ _ _ _ _ Ok) as (arg & -> & -> & -> & _).
     split; [left; now right|]. split; [contradiction|]. apply no_resumes. unfold emitted.
@@ -72,7 +72,8 @@ Proof.
   destruct (Sites x c l pc u _ _ _ _ _ _ _ _ Act Ok Site Cut Inv) as
     (entry & st & locals & cs & locs & rest & j & m & fuel & -> & Skip & State & Plan & Ctx & Member & Unique & Home & _ & Pos & Interior & Exit).
   unfold emitted in Pos,Interior,Exit. rewrite Act,address_code in Pos,Interior,Exit.
-  refine (run_position w md os a ge allow_locals hs x c entry _ pc u _ _ Origins Site Inv Pos _ State ltac:(discriminate) _ Interior Exit).
+  refine (run_position_by w md os a ge allow_locals route x c entry _ pc u _ _ _ Origins Site Inv Pos _ State ltac:(discriminate) _ Interior Exit).
+  - rewrite <- (address_code (context x) (eb_label eb) idx d arg). apply assignment_stays. reflexivity.
   - intro E. apply app_eq_nil in E. exact (NE (proj1 E)).
   - pose proof (bounds_at _ _ _ _ _ _ _ _ State) as Bounds.
     destruct (here _ _ _ _ _ _ _ _ State) as (pl & rc & P0 & C0 & Body).
@@ -103,6 +104,12 @@ Proof.
     + cbn -[value_x view lo_place]. unfold pm in Value. now rewrite Value.
     + unfold address_lines. eapply move_address; [exact X|exact Access].
 Qed.
+
+Theorem run_address {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+  validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  linked_family w md os a ge allow_locals hs (result:=result) fam_address.
+Proof. exact (run_address_by w md os a ge (FileRun a hs)). Qed.
 
 Import IRNotation.
 

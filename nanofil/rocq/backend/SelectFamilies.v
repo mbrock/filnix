@@ -2028,33 +2028,29 @@ Qed.
     The next source instruction can have location annotations in
     front of it. The last machine instruction takes these extra
     located steps before handing control to the next cut. *)
-Lemma plain_facts x c : plain_lines x = true -> emitted x <> [] /\ resumes os md x = [] /\
-  keeps a (backed c) (emitted x).
+Lemma plain_facts x : plain_lines x = true -> emitted x <> [] /\ resumes os md x = [] /\
+  forall route : routing a, stays_on route (emitted x).
 Proof.
   unfold plain_lines,resumes. generalize (start os x). destruct (emitted x) as [|line lines]; [discriminate|].
   intros base Test. split; [discriminate|].
   assert (Facts : forall l, In l (line :: lines) -> uninterrupted (outside_code (output_lines os)) l = true /\
-    forall op u, file_decode (output_lines os) l = Some op -> internal_step a op u).
+    forall (route : routing a) u, stays route l u).
   { intros l Here. apply forallb_forall with (x:=l) in Test; [|exact Here].
     destruct l as [| |op suf args|]; try discriminate. cbn [plain_line] in Test.
-    apply andb_true_iff in Test as [Names Check]. rewrite !orb_true_iff,!String.eqb_eq in Names.
-    assert (No : forall code, local_call code (Ins op suf args) = None) by
-      (destruct Names as [[[[[[[->| ->]| ->]| ->]| ->]| ->]| ->]| ->]; reflexivity).
-    split; [destruct Names as [[[[[[[->| ->]| ->]| ->]| ->]| ->]| ->]| ->]; reflexivity|].
-    intros decoded u Decode. unfold file_decode in Decode,Check. rewrite No in Decode,Check.
-    destruct (extra_decode _); [discriminate|]. destruct (audit_decode _) as [o|]; [|discriminate].
-    injection Decode as <-. destruct o; discriminate || exact I. }
+    apply andb_true_iff in Test as [Names _]. rewrite !orb_true_iff,!String.eqb_eq in Names.
+    destruct Names as [[[[[[[->| ->]| ->]| ->]| ->]| ->]| ->]| ->];
+      (split; [reflexivity|intros route u; apply ordinary_here; discriminate]). }
   split.
   - clear Test. revert Facts base. generalize (line :: lines) as ls.
     induction ls as [|first rest IH]; intros Facts base; [reflexivity|]. cbn [numbered].
     rewrite (uninterrupted_line _ md _ (proj1 (Facts first (or_introl eq_refl)))). apply IH. intros; apply Facts; now right.
-  - apply SelectCall.keeps_backing. intros l H h pc op u j v Back Decode Step Bad. exact (False_rect _ (Bad (proj2 (Facts _ H) op u Decode))).
+  - intros route l H. exact (proj2 (Facts l H) route).
 Qed.
 
-Lemma settle c lines pc l u (post done : option target -> lconfig -> machine -> Prop) :
+Lemma settle {result : FileCall.exit_contract} c lines pc l u (post done : option target -> lconfig -> machine -> Prop) :
   forallb plain_line lines = true -> lines <> [] ->
   (forall dst last v, lreachable ge lo l last -> post dst last v -> exists next, lreachable ge lo last next /\ done dst next v) ->
-  fragment (SelectFileExit.file_result OutsideStep w ge) a c ge lo post lines pc l u -> fragment (SelectFileExit.file_result OutsideStep w ge) a c ge lo done lines pc l u.
+  fragment result a c ge lo post lines pc l u -> fragment result a c ge lo done lines pc l u.
 Proof.
   revert pc l u. induction lines as [|line tail IH]; intros pc l u Test Nonempty End Run; [contradiction|].
   cbn [forallb] in Test. apply andb_true_iff in Test as [Form More]. destruct line; try discriminate.
@@ -2071,17 +2067,18 @@ Proof.
     split; [eapply rt_trans; eassumption|right; now exists dst].
 Qed.
 
-Lemma fallthrough (Origins : SelectRuntime.origin_links w rt) x c l pc u n eb k op i : action x = Instruction n eb k op -> plain_lines x = true ->
+Lemma fallthrough_by {result : FileCall.exit_contract} (route : routing a) (Origins : SelectRuntime.origin_links w rt) x c l pc u n eb k op i : action x = Instruction n eb k op -> plain_lines x = true ->
   (forall xs, source_shape op xs -> xs = [i]) ->
-  site os md x l pc -> rel c l pc u ->
+  site os md x l pc -> inv_by w md os a ge borrowed route c l pc u ->
   (forall s0 st locals cs b rest j m fuel, let curr := at_inst (fn x) st locals cs b (i::rest) j m fuel in
     active_frame w md os a c s0 curr u -> active md s0 curr u -> located_operands lo curr ->
-    private_impl (SelectFileExit.file_result OutsideStep w ge) md c s0 a ge lo (reinst_lines (context x) b op) curr u
+    private_impl result md c s0 a ge lo (reinst_lines (context x) b op) curr u
       (fun dst next => dst = None /\ exists last, next = at_inst (fn x) last locals cs b rest j m fuel)) ->
-  run c false l pc u.
+  run_by route (OutsideStep:=OutsideStep) FileCall.owned result ge lo (cuts os md)
+    (rep os md (inv_by w md os a ge borrowed route)) c false l pc u.
 Proof.
   intros Act Plain Shape Site Inv Local. pose proof Site as (X & Fn & List & Match).
-  destruct (plain_facts x c Plain) as (Nonempty & No & Keep).
+  destruct (plain_facts x Plain) as (Nonempty & No & Stay).
   unfold matches in Match. rewrite Act in Match. pose proof Inv as [Ready Outside Origin Path Replay Back Phase].
   destruct Phase as [inner fr st cs fuel pc u Fr _ _ _ _|l pc u Control [s0 CurrentFrame] _|l pc u r d Resume _ _|].
   4: { contradiction. }
@@ -2103,7 +2100,7 @@ Proof.
     set (successor := fun (dst : option target) last => dst = None /\ exists s,
       last = at_inst (fn x) s locals cs (b_label b) rest (b_jump b) m fuel).
     assert (Code : emitted x = reinst_lines (context x) (b_label b) op) by (unfold emitted; now rewrite Act,(proj1 Aligned)).
-    refine (run_position w md os a ge borrowed hs x c s0 here _ u (emitted x) successor Origins Site Inv Pos Nonempty CurrentFrame ltac:(discriminate) _
+    refine (run_position_by w md os a ge borrowed route x c s0 here _ u (emitted x) successor (Stay route) Origins Site Inv Pos Nonempty CurrentFrame ltac:(discriminate) _
       (straight _ _ X eq_refl No) _).
     + pose proof (Local s0 st locals cs (b_label b) (locs ++ rest) (b_jump b) m fuel CurrentFrame (SelectInv.here _ _ _ _ _ _ _ _ CurrentFrame) (Typed _ _ Ready Path) (bounds_at _ _ _ _ _ _ _ _ CurrentFrame) (SelectInv.here _ _ _ _ _ _ _ _ CurrentFrame)) as Impl.
       rewrite <- Code in Impl. intros _ _ end_at. unfold plain_lines in Plain.
@@ -2166,14 +2163,14 @@ Qed.
 
 (** Both pointer words have physical homes. Only a change of root
     slot needs a memory transfer before the address calculation. *)
-Theorem flight_run (Origins : SelectRuntime.origin_links w rt) : run_family w md os a ge borrowed hs (result:=(SelectFileExit.file_result OutsideStep w ge)) fam_flight.
+Theorem flight_run_by {result : FileCall.exit_contract} (route : routing a) (Origins : SelectRuntime.origin_links w rt) : run_family_by w md os a ge borrowed route (result:=result) fam_flight.
 Proof.
   intros x c l pc u Ok Site Cut Machine Inv. pose proof (proj1 Site) as X.
   destruct (flight_spec x Ok) as (n & eb & k & idx & p & d & delta & Act & Test).
   unfold flight_ok in Test. destruct (integer_immediate _ _) as [iv|] eqn:Imm; [|discriminate].
   rewrite !andb_true_iff,negb_true_iff in Test.
   destruct Test as [[[[[[NZ Input] Dest] Write] From] To] Plain].
-  refine (fallthrough Origins x c l pc u _ _ _ _ (flight_add p d delta) Act Plain (fun _ H => H) Site Inv _).
+  refine (fallthrough_by route Origins x c l pc u _ _ _ _ (flight_add p d delta) Act Plain (fun _ H => H) Site Inv _).
   intros s0 st locals cs b rest j m fuel curr CurrentFrame State Reads.
   destruct (item_facts _ _ X) as (_ & _ & Plan & Ctx & _).
   assert (Pm : lo_place lo (fn x) = placement_of x).
@@ -2208,12 +2205,12 @@ Qed.
 (** A coalesced copy emits no instruction, so it cannot take a
     machine step here. The nonempty listing rules out that case
     when both operands occupy registers. *)
-Theorem copy_run (Origins : SelectRuntime.origin_links w rt) : run_family w md os a ge borrowed hs (result:=(SelectFileExit.file_result OutsideStep w ge)) fam_copy.
+Theorem copy_run_by {result : FileCall.exit_contract} (route : routing a) (Origins : SelectRuntime.origin_links w rt) : run_family_by w md os a ge borrowed route (result:=result) fam_copy.
 Proof.
   intros x c l pc u Ok Site Cut Machine Inv. pose proof (proj1 Site) as X.
   destruct (copy_spec x Ok) as (n & eb & k & idx & d & half & src & Act & Test).
   unfold copy_ok in Test. rewrite !andb_true_iff in Test. destruct Test as [[[Dest Write] Input] Plain].
-  refine (fallthrough Origins x c l pc u _ _ _ _ (Let d (if half then W else L) Copy [src]) Act Plain _ Site Inv _).
+  refine (fallthrough_by route Origins x c l pc u _ _ _ _ (Let d (if half then W else L) Copy [src]) Act Plain _ Site Inv _).
   { destruct half; auto. }
   intros s0 st locals cs b rest j m fuel curr CurrentFrame State Reads.
   destruct (item_facts _ _ X) as (_ & _ & Plan & Ctx & _).
@@ -2230,7 +2227,7 @@ Proof.
       destruct (spill_at _ _ _ Home) as [No Place]. unfold output_home. rewrite No. exists off.
       split; [exact Place|]. split; [exact Home|]. exact (free_slot _ _ _ _ _ _ _ _ X CurrentFrame eq_refl DI (or_introl (eq_sym Home))). }
   rewrite <- Pm in DI,DK,Out.
-  pose proof (memory_copy (result:=(SelectFileExit.file_result OutsideStep w ge)) md c s0 a ge _ _ idx _ st locals cs b rest j m fuel d half src u z Plan Ctx DI DK Value Out) as Move.
+  pose proof (memory_copy (result:=result) md c s0 a ge _ _ idx _ st locals cs b rest j m fuel d half src u z Plan Ctx DI DK Value Out) as Move.
   destruct src as [t| |]; [|apply Move; discriminate|contradiction].
   destruct (nm_find d (rc_reg (context x))) as [r|] eqn:Dst; [|apply Move; congruence].
   destruct (nm_find t (rc_reg (context x))) as [s|] eqn:Src; [|apply Move; congruence].
@@ -2242,6 +2239,9 @@ Proof.
   destruct half; unfold reinst_lines,rpinst_lines,rlet_lines in Plain; rewrite Dst in Plain;
     unfold rint_op_into,rload_into in Plain; rewrite Src in Plain; cbn [class_half] in Plain; rewrite Erased in Plain; discriminate.
 Qed.
+
+Definition flight_run := flight_run_by (result:=SelectFileExit.file_result OutsideStep w ge) (FileRun a hs).
+Definition copy_run := copy_run_by (result:=SelectFileExit.file_result OutsideStep w ge) (FileRun a hs).
 
 (** ## Passing control to another block
 
@@ -2809,7 +2809,7 @@ Proof.
   match type of Jump with context [PJump ?j] => destruct j as [[dst|]| | | | |] end; try discriminate.
   destruct (find_block _ _) as [target|] eqn:Found; [|discriminate].
   apply andb_true_iff in Ok as [Ok Lines]. apply andb_true_iff in Ok as [Complete Check].
-  destruct (plain_facts x c Lines) as (Nonempty & No & _).
+  destruct (plain_facts x Lines) as (Nonempty & No & _).
   destruct (jump_start x c l pc u n eb (JGoto (To dst)) Act Jump I Site Inv)
     as (s0 & st & locals & cs & xs & m & fuel & b & gs & -> & -> & Neg & Locals & CurrentFrame & Empty & E & Aligned & Here).
   pose proof (here _ _ _ _ _ _ _ _ CurrentFrame) as State. pose proof (bounds_at _ _ _ _ _ _ _ _ CurrentFrame) as Bounds.

@@ -7,7 +7,7 @@ From Nanofil Require Import Syntax Semantics.
 From Nanofil Require Validate IRNotation.
 From Backend Require Import Asm Plan Layout Emit EmitInst Regs Fuse Amd64Machine Amd64Flow Amd64Procedure
   Amd64ProcedureLoop Amd64File Amd64Compiled Amd64AuditCompiler Amd64Survives Located LocatedAllocation
-  Gimso SelectRep SelectFile SelectFragment SelectDriver SelectInv SelectCompare SelectALU SelectLayout SelectWindows.
+  Gimso SelectRep SelectFile SelectFragment SelectDriver SelectRouting SelectInv SelectCompare SelectALU SelectLayout SelectWindows.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -55,20 +55,20 @@ Proof.
     try apply loses_same; try reflexivity; [apply step_next; reflexivity|apply writes_same].
 Qed.
 
-Theorem run_fence {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
-  force_pieces (module_code_allocated md) = Some os -> linked_family w md os a ge allow_locals hs (result:=result) fam_fence.
+Theorem run_fence_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (route : routing a) :
+  force_pieces (module_code_allocated md) = Some os -> linked_family_by w md os a ge allow_locals route (result:=result) fam_fence.
 Proof.
   intros Built Origins x c l pc u Ok Site Cut Machine Inv. unfold fam_fence in Ok.
   destruct (action x) as [| |ord eb off e| |] eqn:Act; try discriminate.
   destruct e as [idx pi|]; try discriminate. destruct pi as [fi|]; try discriminate.
   destruct fi as [i| | |]; try discriminate.
-  assert (Line : exists op, emitted x = [ins0 op []] /\
+  assert (Line : exists op, emitted x = [ins0 op []] /\ op <> "call"%string /\
     uninterrupted (outside_code (output_lines os)) (ins0 op []) = true /\
     file_decode (output_lines os) (ins0 op []) = Some (Extra Mfence)).
   { unfold emitted. rewrite Act. unfold fence in Ok.
     repeat match type of Ok with (match ?v with _ => _ end) = _ => destruct v end; try discriminate.
-    all: eexists; split; [reflexivity|split; reflexivity]. }
-  destruct Line as (op & Lines & Straight & Decode).
+    all: eexists; split; [reflexivity|split; [discriminate|split; reflexivity]]. }
+  destruct Line as (op & Lines & NotCall & Straight & Decode).
   assert (Empty : resumes os md x = []) by (apply no_resumes; rewrite Lines; now constructor).
   pose proof Site as (X & Fn & Listing & Match). pose proof Inv as [_ _ _ _ _ _ Phase _].
   unfold matches in Match. rewrite Act in Match.
@@ -96,8 +96,9 @@ Proof.
        List.length (flat_map (reinst_lines (context x) (eb_label eb)) (flat_map chosen (pre ++ [g])))).
     { unfold start,emitted. rewrite Act,flat_map_app,Prefix,flat_map_app,length_app.
       cbn [flat_map]. rewrite Pick,app_nil_r. cbn [flat_map]. rewrite app_nil_r. lia. }
-    refine (run_position w md os a ge allow_locals hs x c entry _ _ u (emitted x)
-      (after_let (fn x) locals cs (eb_label eb) rest (b_jump b) m fuel) Origins Site Inv Pos _ State ltac:(discriminate) _ _ _).
+    refine (run_position_by w md os a ge allow_locals route x c entry _ _ u (emitted x)
+      (after_let (fn x) locals cs (eb_label eb) rest (b_jump b) m fuel) _ Origins Site Inv Pos _ State ltac:(discriminate) _ _ _).
+    + rewrite Lines. intros line [<-|[]] v. now apply ordinary_here.
     + rewrite Lines. discriminate.
     + rewrite Lines. intros _ Active postcondition j Placed. cbn [fragment_with].
       split; [eexists; split; [exact Decode|intros; discriminate]|]. intro h.
@@ -123,6 +124,10 @@ Proof.
   - subst pc. destruct Resume as (other & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md x other Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
+
+Theorem run_fence {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+  force_pieces (module_code_allocated md) = Some os -> linked_family w md os a ge allow_locals hs (result:=result) fam_fence.
+Proof. exact (run_fence_by w md os a ge (FileRun a hs)). Qed.
 
 Import IRNotation.
 Local Open Scope Z_scope.

@@ -9,9 +9,9 @@ From Nanofil Require Validate IRNotation.
 From Backend Require Import Asm Plan Layout Emit EmitInst Regs Fuse Amd64Word Amd64Memory Amd64Machine
   Amd64Step Amd64Asm Amd64Flow Amd64Procedure Amd64ProcedureLoop Amd64AllocatedHome Amd64StaticUsesLines
   Amd64File Amd64Compiled Amd64AuditCompiler Amd64Survives Located LocatedAllocation LocatedTyped LocatedNeed
-  Gimso SelectRep SelectFile SelectFragment SelectMoves SelectDriver SelectInv SelectLet SelectCompare
+  Gimso SelectRep SelectFile SelectFragment SelectMoves SelectDriver SelectRouting SelectLetRoute SelectInv SelectLet SelectCompare
   SelectALU SelectSpill SelectOffset SelectCarry SelectLoadForm SelectLoad SelectFlightInputs SelectNoLower SelectLayout SelectWindows.
-From Backend Require Amd64EmitFusion LocatedCuts SelectFused.
+From Backend Require Amd64EmitFusion LocatedCuts SelectFused SelectAccessSetup.
 Import ListNotations.
 Local Open Scope string_scope.
 Local Open Scope list_scope.
@@ -162,10 +162,10 @@ Qed.
 (** No instruction in the address calculation calls a helper. The
     next cut therefore follows the last move, even when the source
     contains location markers between the two instructions. *)
-Theorem run_adjust {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+Theorem run_adjust_by {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge (route : routing a) :
   validated md -> force_pieces (module_code_allocated md) = Some os ->
   (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
-  linked_family w md os a ge allow_locals hs (result:=result) fam_adjust.
+  linked_family_by w md os a ge allow_locals route (result:=result) fam_adjust.
 Proof.
   intros V Built Typed Origins item c l pc u Ok Site Cut Machine Inv.
   destruct (adjustment _ Ok) as (ord & eb & off & idx & d & t & x & y & n & Act & Check & Lines & Unary).
@@ -197,8 +197,14 @@ Proof.
        List.length (flat_map (reinst_lines (context item) (eb_label eb)) (flat_map chosen (pre ++ [g]))))%nat).
     { unfold start,emitted. rewrite Act,flat_map_app,Prefix,flat_map_app,length_app.
       cbn [flat_map]. rewrite Pick,app_nil_r. cbn [flat_map]. rewrite app_nil_r. lia. }
-    refine (run_position w md os a ge allow_locals hs item c entry _ _ u (emitted item)
-      (after_let (fn item) locals cs (eb_label eb) rest (b_jump b) m fuel) Origins Site Inv Pos NE State ltac:(discriminate) _ _ _).
+    refine (run_position_by w md os a ge allow_locals route item c entry _ _ u (emitted item)
+      (after_let (fn item) locals cs (eb_label eb) rest (b_jump b) m fuel) _ Origins Site Inv Pos NE State ltac:(discriminate) _ _ _).
+    + unfold emitted. rewrite Act. cbn [reinst_lines rpinst_lines adjust].
+      unfold rflight_lines. cbn zeta. destruct (nm_find d _), (shared_lower _ _ _), t, n;
+        cbn [adjust_op adjust_args rflight_addr_into];
+        repeat first [apply append_stays | apply add_stays | apply sub_stays | apply into_stays
+          | apply slot_stays | apply SelectAccessSetup.lower_stays
+          | apply ins_stays; [discriminate|] | solve [intros line []]].
     + unfold emitted in NE |- *. rewrite Act in NE |- *.
       refine (adjust_impl md a ge item c entry st locals cs (eb_label eb) locs rest (b_jump b) m fuel d t x y n u
         Plan Ctx Skip _ Check Unary NE _ (Typed _ _ Ready Path)).
@@ -217,6 +223,12 @@ Proof.
   - subst pc. destruct Resume as (other & Y & R & Bound). pose proof (resume_bound os md _ _ R).
     destruct (file_apart os md item other Built X Y) as [->|[A|A]]; unfold finish in *; lia.
 Qed.
+
+Theorem run_adjust {result : FileCall.exit_contract} {OutsideStep : OpenIR.effect} w md os {rt} (a : addresses rt (output_lines os)) ge hs :
+  validated md -> force_pieces (module_code_allocated md) = Some os ->
+  (forall c l, SelectRuntime.ready w md c -> reached md ge c l -> located_operands (layout_of md) l) ->
+  linked_family w md os a ge allow_locals hs (result:=result) fam_adjust.
+Proof. exact (run_adjust_by w md os a ge (FileRun a hs)). Qed.
 
 End CallerMode.
 
