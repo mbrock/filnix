@@ -20,6 +20,13 @@ with ports;
       substituteInPlace CMakeLists.txt --replace-fail 'if(UNIX)
           add_test(NAME bmpsizetest-' 'if(HAVE_FMEMOPEN)
           add_test(NAME bmpsizetest-'
+      # Checked fmemopen only supports reads. The writer tests check the
+      # dimensions without reading back the headers, so use temporary files.
+      substituteInPlace src/bmpsizetest.c \
+        --replace-fail 'fmemopen((void *)&bh, 54, "w")' 'tmpfile()' \
+        --replace-fail 'fmemopen((void *)&gh, 30, "w")' 'tmpfile()' \
+        --replace-fail 'fmemopen((void *)&ph, 80, "w")' 'tmpfile()' \
+        --replace-fail 'fmemopen((void *)&th, 18, "w")' 'tmpfile()'
     '';
   }))
 ]
