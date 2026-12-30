@@ -104,7 +104,7 @@ Proof.
   - intros n Bad. contradiction (local_none _ _ Bad).
   - intros n f sig [Bad _]. contradiction (local_none _ _ Bad).
   - intros n ((g & b & d & args & E & B & I) & _). apply member in E. subst g. both j; destruct B as [<-|[]]; [destruct I as [Bad|[]]; discriminate|contradiction].
-  - intros n [Copy _]. destruct (copied _ _ Copy) as [-> ->]. exists (Cache 16 64),false,obj. repeat split.
+  - intros n [Copy _]. destruct (copied _ _ Copy) as [-> ->]. left. exists (Cache 16 64),false,obj. repeat split.
   - intros v t m (Mark & Regions & Aux & Array & Data) Change. split; [|reflexivity]. split.
     { unfold accessible in *. rewrite all_mapped_spec in Mark |- *. intros i I. cbn in I.
       rewrite (proj2 (Change (32+i) ltac:(change (~ (98304 <= 32+i < 131400 \/ 128+16 <= 32+i < 128+24 \/ 256 <= 32+i < 768)); lia))). now apply Mark. }

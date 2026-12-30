@@ -179,13 +179,14 @@ Qed.
 
 Lemma values : weak_links model md env.
 Proof.
-  split.
+  split; [|split].
   - intros n _ Copy g Find. destruct (copied _ Copy) as [E|[E|[E|[E|[E|[]]]]]]; subst n;
       vm_compute in Find; try discriminate Find. exists base. split; reflexivity.
   - intros n x Alias Copy _. destruct (copied _ Copy) as [E|[E|[E|[E|[E|[]]]]]]; subst n;
       vm_compute in Alias; try discriminate Alias.
     + injection Alias as <-. split; [intros g Find; exists base; split|]; reflexivity.
     + injection Alias as <-. split; [intros g Find; discriminate Find|reflexivity].
+  - intros n b Value. contradiction (no_value n).
 Qed.
 
 Lemma linked_table : SelectLibrary.links OpenIR.E_safe model (fun _ => None) rt code a md env.
@@ -358,7 +359,7 @@ Proof. split; apply wrong_value; vm_compute; discriminate. Qed.
 Example separate_alias : ~ weak_links model md
   (changed [(target,fnptr);(TAtom "af",mkPtr 99999 (Fn target))]).
 Proof.
-  intros [_ Alias]. assert (Copy : copies_global md (TAtom "af")).
+  intros [_ [Alias _]]. assert (Copy : copies_global md (TAtom "af")).
   { exists Body.alias_fn. do 2 eexists. split; [do 4 right; now left|]. split; [left; reflexivity|left; reflexivity]. }
   assert (Ord : ordinary_target md target) by (split; [reflexivity|left; now exists Body.weak_fn]).
   pose proof (proj2 (Alias (TAtom "af") target eq_refl Copy Ord)) as Same. vm_compute in Same. discriminate.
@@ -384,4 +385,7 @@ End Neighbours.
 Example refused_calls w ge : forall f, In f [Body.weak_fn;Neighbours.different;Neighbours.variable] ->
   let file := [IFunc Neighbours.caller;IFunc f] in
   weak_links w file ge /\ all_in_family family file = false.
-Proof. intros f [<-|[<-|[<-|[]]]] file; split; try apply SelectLibrary.ordinary_links; vm_compute; reflexivity. Qed.
+Proof.
+  intros f [<-|[<-|[<-|[]]]] file.
+  all: split; [apply SelectLibrary.ordinary_links; [reflexivity|closed_values]|vm_compute; reflexivity].
+Qed.

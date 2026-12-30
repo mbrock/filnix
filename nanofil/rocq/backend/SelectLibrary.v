@@ -237,22 +237,29 @@ Definition ordinary_copies md := forallb (fun item => match item with
     | _ => true end) (b_insts b)) (fn_blocks f)
   | _ => true end) md.
 
-Lemma ordinary_links w md ge : ordinary_copies md = true -> SelectWeak.weak_links w md ge.
+(** The link gives no function object to a name this file only copies as data. *)
+Definition data_only w md := forall n, value_only_import md n -> function_lower w n = None.
+
+Lemma ordinary_links w md ge : ordinary_copies md = true -> data_only w md -> SelectWeak.weak_links w md ge.
 Proof.
-  unfold ordinary_copies. rewrite forallb_forall. intro Check.
+  unfold ordinary_copies. rewrite forallb_forall. intros Check Data.
   assert (Good : forall n, copies_global md n -> Abi.weak_defined (Abi.module_symbols md) n = false /\ find_alias n md = None).
   { intros n (f & b & d & F & B & I). specialize (Check _ F). cbn beta iota in Check.
     apply (proj1 (forallb_forall _ _) Check) in B. apply (proj1 (forallb_forall _ _) B) in I.
     cbn beta iota in I. apply andb_true_iff in I as [Weak Alias]. split; [now apply negb_true_iff|].
     destruct (find_alias n md); [discriminate|reflexivity]. }
-  split; [intros n Weak Copy|intros n target Alias Copy]; destruct (Good n Copy); congruence.
+  split; [|split].
+  - intros n Weak Copy. destruct (Good n Copy). congruence.
+  - intros n target Alias Copy. destruct (Good n Copy). congruence.
+  - intros n b Value Row. rewrite (Data n Value) in Row. discriminate.
 Qed.
 
 Lemma no_imports E w rt code (a : addresses rt code) md ge :
   (forall n, ~ outside_name md n) /\ needs_dynamic md = false /\ ~ SelectFree.required md /\
-  (forall n g, ~ variadic_site md n g) /\ ordinary_copies md = true -> links E w (fun _ => None) rt code a md ge.
+  (forall n g, ~ variadic_site md n g) /\ ordinary_copies md = true /\ data_only w md ->
+  links E w (fun _ => None) rt code a md ge.
 Proof.
-  intros (No & Static & Free & Var & Ordinary). apply fast_links; [apply SelectImport.no_imports; auto|now apply ordinary_links].
+  intros (No & Static & Free & Var & Ordinary & Data). apply fast_links; [apply SelectImport.no_imports; auto|now apply ordinary_links].
 Qed.
 From Stdlib Require Import List ZArith Lia.
 From Nanofil Require Import Values Memory Runtime ExternalCalls.

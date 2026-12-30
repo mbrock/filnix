@@ -95,8 +95,11 @@ Definition cross_file_entry w md o c := let s := call_machine o in let f := call
   (forall n g sig, local_fast md n g sig -> exists entry, fast_object w n = Some (sig,entry)) /\
   (forall n, outside_name md n -> imported w n = true /\ exists b, function_lower w n = Some b) /\
   (forall n lk a items, In (IData n lk a items) md -> existsb (name_eqb n) (imported_data_names w) = false) /\
-  (forall n, value_only_import md n -> exists g flag obj, imported_data w n = Some (g,flag) /\
-    object_region (global_id (payload_base g)) (m_regions (call_memory c)) = Some obj /\ r_kind obj = GlobalData /\ r_life obj = Live) /\
+  (forall n, value_only_import md n ->
+    (exists g flag obj, imported_data w n = Some (g,flag) /\
+      object_region (global_id (payload_base g)) (m_regions (call_memory c)) = Some obj /\
+      r_kind obj = GlobalData /\ r_life obj = Live) \/
+    (imported w n = true /\ exists b, function_lower w n = Some b)) /\
   (** A function in another file starts placing its locals at the beginning
       of the same range. The caller cannot leave live objects there. *)
   local_requirements w md c /\

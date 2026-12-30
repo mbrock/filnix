@@ -64,8 +64,11 @@ Proof.
     os a mode Built Code Policy x d l pc u -> _.
   rewrite Code in Unique.
   refine (getter_run_by w md os a ge mode (proj1 Entry) Valid Built Unique Env Weak
-    (function_lookup files locate units relocate V L i D c Links Entry)
+    _
     (fun y Y => SelectFamilies.origin_address md os a Built y "c" Y (or_introl eq_refl)) _ c _ x l pc u).
+  - intros n [Value|Outside].
+    + intros _ b. exact (proj2 (proj2 Weak) n b Value).
+    + exact (function_lookup files locate units relocate V L i D c Links Entry n Outside).
   - intros n dst remote t Label Bound. unfold stays. rewrite Policy. rewrite <- Code in Label,Bound.
     exact (here n dst remote t Visible Linked Label Bound).
   - intros n Copy Test. rewrite Policy. pose proof (proj2 (imported_copy _ _ _ Valid Built Test)) as Label.

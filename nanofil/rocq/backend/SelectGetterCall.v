@@ -57,8 +57,8 @@ Theorem getter_call_run_by {OutsideStep : OpenIR.effect} {result : FileCall.exit
   let run := run_by mode (OutsideStep:=OutsideStep) FileCall.owned result ge lo cut rep c in
   force_pieces (Regs.module_code_allocated md) = Some outputs -> unique_labels code = true ->
   environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c -> returns_outside a c /\ services mode w md c ->
-  ((remote = true /\ limit s <= stack u /\ (value_only_import md n \/ (outside_name md n /\
-      forall b, function_lower w n = Some b -> lookup n (ge_globals ge) = Some (mkPtr b (Fn n)))) /\
+  ((remote = true /\ limit s <= stack u /\ (value_only_import md n \/ outside_name md n) /\
+      (forall b, function_lower w n = Some b -> lookup n (ge_globals ge) = Some (mkPtr b (Fn n))) /\
       label_pc code (getter_symbol (name_text n)) = None) \/ SelectWeak.object_value w md ge n) ->
   retained_on w md c l u K ro arrays -> entry_roots w c l K u ->
   reaches mode c pc u -> nth_error code pc = Some (ins0 "call" [get_operand remote n]) ->
@@ -77,9 +77,15 @@ Theorem getter_call_run_by {OutsideStep : OpenIR.effect} {result : FileCall.exit
 Proof.
   intros code cut s run Built Unique Env H Ready Out Test State Roots Reach Here Bound Range Low Align Sep Map Scratch Limit Preserve Next.
   destruct Test as [[-> [Above Test]]|Test].
-  { destruct Test as [[Value|[Called Lookup]] External].
+  { destruct Test as (Kind & Lookup & External).
+    assert (Class : (value_only_import md n /\ exists g flag, imported_data w n = Some (g,flag)) \/
+      (imported w n = true /\ exists b, function_lower w n = Some b)).
+    { destruct Kind as [Value|Called]; [|right; exact (initial_import _ _ _ Ready n Called)].
+      destruct (initial_imported_value _ _ _ Ready n Value) as [(g & flag & obj & Row & _)|Fn]; [|now right].
+      left. split; [exact Value|now exists g,flag]. }
+    destruct Class as [(Value & g & flag & Row)|FnRow].
     2: { destruct (SelectStubGetter.resolve_getter w md a c lo l n u (lc_mem l) H Ready
-           (initial_import _ _ _ Ready n Called) External (history_at _ _ _ _ _ _ _ _ State)
+           FnRow External (history_at _ _ _ _ _ _ _ _ State)
            Align ltac:(lia) Map Limit ltac:(rewrite Limit; unfold stack_slack; lia) (proj2 Range)) as [Safe Step].
       eapply routed_line; [exact Here|exact Route|exact Safe|]. intro h.
       destruct (Step h pc) as (t & Go & Mapped & Bytes & Saved & Hist & b & Row & AX & DX).
@@ -93,7 +99,6 @@ Proof.
       - split; auto.
       - exact (retained_change _ _ _ _ _ _ _ _ _ Ready State Mapped Private).
       - right. exists n. split; [reflexivity|]. split; [exact Row|exact (proj2 (linked_functions _ _ H _ _ Row) _ _ Hist)]. }
-    destruct (initial_imported_value _ _ _ Ready n Value) as (g & flag & obj & Row & _).
     assert (Global : lookup n (ge_globals ge) = Some (mkPtr (payload_base g) (object_cap (global_id (payload_base g)) flag))).
     { apply (linked_imported_value _ _ _ Env n _ _ Value). unfold imported_data in Row.
       destruct (existsb _ _) eqn:Listed; [|discriminate]. pose proof (linked_data _ _ H _ _ _ Row) as Link.

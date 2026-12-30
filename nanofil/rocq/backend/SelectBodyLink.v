@@ -64,7 +64,7 @@ Proof.
   { split; [reflexivity|]. split; [reflexivity|]. do 4 eexists. split; [now left|].
     split; [now left|]. now left. }
   split; [|exact (pass_safe model (fun _ => None))].
-  apply SelectLibrary.fast_links; [|apply SelectLibrary.ordinary_links; reflexivity].
+  apply SelectLibrary.fast_links; [|apply SelectLibrary.ordinary_links; [reflexivity|closed_values]].
   split; [split; [discriminate|]|].
   - intros n f b d args [_ [Missing _]] F B At. rewrite (named _ _ _ _ _ F B At) in Missing. discriminate.
   - split; [apply unresolved; reflexivity|]. split; [split; intro Bad; discriminate|]. split.

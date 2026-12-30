@@ -43,7 +43,7 @@ Qed.
 
 Theorem getter_run_by {result : FileCall.exit_contract} (mode : routing a) : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> environment_of md rt ge -> SelectWeak.weak_links w md ge ->
-  (forall n, SelectRuntime.outside_name md n -> copies_global md n -> forall base,
+  (forall n, value_only_import md n \/ SelectRuntime.outside_name md n -> copies_global md n -> forall base,
     SelectRuntime.function_lower w n = Some base -> lookup n (ge_globals ge) = Some (mkPtr base (Fn n))) ->
   (forall x, In x (items md) -> exists loc, symbol_address rt (origin_label (cx_name (rc_cx (context x))) "c") = Some loc /\
     0 <= loc < size_modulus S64) ->
@@ -147,8 +147,8 @@ Proof.
       - apply orb_true_iff in Test as [Test|Test].
         2: { right. destruct (SelectWeak.weak_spec _ _ _ _ _ Built Weak Copied Test) as [Obj|(target & dst & Label & Body & Same & Obj)]; [now left|].
           right. exists target,dst. split; [exact Label|]. split; [exact Body|]. split; [exact Same|]. split; [exact Obj|]. intros t. now apply LocalObj. }
-        destruct (imported_copy _ _ _ Valid Built Test) as [Value External]. left. split; [reflexivity|]. split; [|exact External].
-        destruct (Value Copied) as [Data|Called]; [now left|right; exact (conj Called (Imports n Called Copied))].
+        destruct (imported_copy _ _ _ Valid Built Test) as [Value External]. left. split; [reflexivity|].
+        exact (conj (Value Copied) (conj (Imports n (Value Copied) Copied) External)).
       - right. left. now apply LocalValue. }
     clear Copy. intros t base cap more ro' arr after Lookup AX DX Mapped Frame Retained Live' Wait' Slots Lock Root OldStack Trace KeepWords. rewrite Interior by lia.
     destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & rc & Plan' & Ctx' & Body).
@@ -214,7 +214,7 @@ Qed.
 Theorem getter_run (hs : nat -> nat -> havoc) {result : FileCall.exit_contract} :
   SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> environment_of md rt ge -> SelectWeak.weak_links w md ge ->
-  (forall n, SelectRuntime.outside_name md n -> copies_global md n -> forall base,
+  (forall n, value_only_import md n \/ SelectRuntime.outside_name md n -> copies_global md n -> forall base,
     SelectRuntime.function_lower w n = Some base -> lookup n (ge_globals ge) = Some (mkPtr base (Fn n))) ->
   (forall x, In x (items md) -> exists loc, symbol_address rt (origin_label (cx_name (rc_cx (context x))) "c") = Some loc /\
     0 <= loc < size_modulus S64) -> run_family w md os a ge allow_locals hs (result:=result) (fam_get md).

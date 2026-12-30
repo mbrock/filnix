@@ -4705,7 +4705,8 @@ Proof.
     + destruct (Policy c Allowed) as (_ & _ & [Rows Direct] & _ & _ & _ & _ & Weak).
       refine (SelectGetterRun.getter_run w md os a ge hs Honest Valid Built Unique Env Weak _
         (fun y Y => origin_address y "c" Y (or_introl eq_refl)) x c l pc u H Site Cut Machine Inv).
-      intros n Outside.
+      intros n [Value|Outside].
+      { intros _ b. exact (proj2 (proj2 Weak) n b Value). }
       destruct (proj1 Outside) as (f & block & d & args & F & B & I).
       destruct (Direct n f block d args Outside F B I) as (b & sig & Row & _).
       exact (proj1 (proj2 (proj2 (proj2 (Rows n b Row))))).
@@ -5078,7 +5079,7 @@ Definition closed_outcomes w := preserves_outcomes OpenIR.E_safe (SelectRuntime.
   (FileCall.result (SelectRuntime.function_lower w)) (fun _ _ _ _ _ => True) (fun _ _ _ _ _ => True).
 
 Corollary safe_all w md code : (forall n, ~ SelectRuntime.outside_name md n) /\ SelectImport.needs_dynamic md = false /\ ~ SelectFree.required md /\
-  (forall n g, ~ SelectImport.variadic_site md n g) /\ SelectLibrary.ordinary_copies md = true ->
+  (forall n g, ~ SelectImport.variadic_site md n g) /\ SelectLibrary.ordinary_copies md = true /\ SelectLibrary.data_only w md ->
   validated md -> covered family md -> compiles_to_amd64 md code -> closed_safe w md code.
 Proof.
   intros Closed V C B rt a ge c pc u Honest Env _ (Member & [Ready All] & Outside) _.
@@ -5087,7 +5088,7 @@ Proof.
 Qed.
 
 Corollary outcomes_all w md code : (forall n, ~ SelectRuntime.outside_name md n) /\ SelectImport.needs_dynamic md = false /\ ~ SelectFree.required md /\
-  (forall n g, ~ SelectImport.variadic_site md n g) /\ SelectLibrary.ordinary_copies md = true ->
+  (forall n g, ~ SelectImport.variadic_site md n g) /\ SelectLibrary.ordinary_copies md = true /\ SelectLibrary.data_only w md ->
   validated md -> covered family md -> compiles_to_amd64 md code -> closed_outcomes w md code.
 Proof.
   intros Closed V C B rt a ge c why u Honest Env _ (Member & [Ready All] & Outside) _.
@@ -5310,8 +5311,14 @@ Qed.
 Definition chain_output := Eval vm_compute in
   match force_pieces (module_code_allocated chain_calls) with Some os => os | None => [] end.
 
+Ltac closed_values :=
+  intros n ((f & b & d & Member & Block & Inst) & Target & _);
+  repeat (destruct Member as [Member|Member]; [first [discriminate Member | injection Member as <-]|]); try contradiction;
+  repeat (destruct Block as [<-|Block]; [|]); try contradiction;
+  repeat (destruct Inst as [Eq|Inst]; [try discriminate Eq; injection Eq as _ <-; discriminate Target|]); contradiction.
+
 Ltac closed_calls :=
-  split; [|split; [reflexivity|split; [|split; [|reflexivity]]]];
+  split; [|split; [reflexivity|split; [|split; [|split; [reflexivity|closed_values]]]]];
   first [intros n ((f & b & d & args & Member & Block & Inst) & Missing & _)
         |intros (_ & _ & _ & _ & f & b & src & Member & Block & Inst & _)
         |intros n g (Find & Var & f & b & d & args & Member & Block & Inst)];

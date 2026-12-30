@@ -49,8 +49,8 @@ Theorem getter_roots_by {OutsideStep : OpenIR.effect} {result : FileCall.exit_co
   validated md -> plain_module md -> no_dropped_reads md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> environment_of md rt ge -> honest w rt -> SelectRuntime.ready w md c ->
   returns_outside a c /\ services mode w md c ->
-  ((remote = true /\ (value_only_import md n \/ (outside_name md n /\
-      forall x, function_lower w n = Some x -> lookup n (ge_globals ge) = Some (mkPtr x (Fn n)))) /\
+  ((remote = true /\ (value_only_import md n \/ outside_name md n) /\
+      (forall x, function_lower w n = Some x -> lookup n (ge_globals ge) = Some (mkPtr x (Fn n))) /\
       label_pc (output_lines os) (getter_symbol (name_text n)) = None) \/
     SelectWeak.object_value w md ge n \/ exists target dst,
       label_pc (output_lines os) (getter_symbol (name_text n)) = Some dst /\

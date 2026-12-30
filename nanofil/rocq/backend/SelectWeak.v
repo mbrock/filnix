@@ -26,7 +26,11 @@ Definition function_value w md ge n := forall g, find_direct n md = Some (Semant
 Definition weak_links w md ge :=
   (forall n, Abi.weak_defined (Abi.module_symbols md) n = true -> copies_global md n -> function_value w md ge n) /\
   (forall n target, find_alias n md = Some target -> copies_global md n -> ordinary_target md target ->
-    function_value w md ge target /\ lookup n (ge_globals ge) = lookup target (ge_globals ge)).
+    function_value w md ge target /\ lookup n (ge_globals ge) = lookup target (ge_globals ge)) /\
+  (** A file may pass an imported function's address without calling it.
+      The IR must then give that name the pointer the getter returns. *)
+  (forall n b, Gimso.value_only_import md n -> function_lower w n = Some b ->
+    lookup n (ge_globals ge) = Some (mkPtr b (Fn n))).
 
 Definition object_ok md n := getter_ok md n || defined_here md n.
 
@@ -64,7 +68,7 @@ Lemma weak_spec w md os ge n : force_pieces (module_code_allocated md) = Some os
     straight md os dst (alias_body md target) /\
     lookup n (ge_globals ge) = lookup target (ge_globals ge) /\ object_value w md ge target.
 Proof.
-  intros Built [Direct Alias] Copy. unfold weak_ok. destruct (find_alias n md) as [target|] eqn:Find.
+  intros Built [Direct [Alias _]] Copy. unfold weak_ok. destruct (find_alias n md) as [target|] eqn:Find.
   2: { rewrite andb_true_iff. intros [Weak Obj]. left. exact (object_spec _ _ _ _ Obj (Direct _ Weak Copy)). }
   rewrite Built,andb_true_iff. intros [_ Test]. destruct (find_alias target md) eqn:End; [discriminate|].
   apply andb_true_iff in Test as [Obj Span]. destruct (label_pc _ _) as [dst|] eqn:Label; [|discriminate].
