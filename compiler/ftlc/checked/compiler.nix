@@ -764,8 +764,9 @@ ftlc.overrideAttrs (
         "$out/bin/ftlc-ptr-link" "$collector" callback.o callback
         ./callback
         "$out/bin/ftlc-ptr-link" "$collector" containers.o containers
-        ./containers > result 2>&1
+        ./containers <<< '42x42!' > result 2>&1
         test "$(cat result)" = 'ABC!D'
+        if ./containers read three bytes into two bytes of storage <<< '42x42!' > /dev/null 2>&1; then exit 1; else test $? = 132; fi
         if ./containers stale > /dev/null 2>&1; then exit 1; else test $? = 132; fi
         if ./containers short set > /dev/null 2>&1; then exit 1; else test $? = 132; fi
         if ./containers replace short source > /dev/null 2>&1; then exit 1; else test $? = 132; fi

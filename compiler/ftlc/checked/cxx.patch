@@ -292,6 +292,44 @@
  }
  long __ftl_write_fd(long fd, const char* p, long n);
  void __ftl_flush_synced();
+@@ -2062,4 +2068,34 @@
+-inline __ftl_stdinbuf* __ftl_inbuf() {
+-  static __ftl_stdinbuf b;
+-  return &b;
++// Keep native stdin pointers out of checked streambuf objects. A peek
++// returns its byte to stdio so a subsequent C read sees it too.
++struct __ftl_checked_stdinbuf : streambuf {
++  int last = -1;
++  int underflow() override {
++    flockfile(stdin);
++    int c = getchar();
++    if (c != -1) c = ungetc(c, stdin);
++    funlockfile(stdin);
++    return c;
++  }
++  int uflow() override {
++    flockfile(stdin);
++    int c = last = getchar();
++    funlockfile(stdin);
++    return c;
++  }
++  int pbackfail(int c) override {
++    flockfile(stdin);
++    int r = ungetc(c == -1 ? last : c, stdin);
++    if (r != -1) last = -1;
++    funlockfile(stdin);
++    return r;
++  }
++};
++inline streambuf* __ftl_inbuf() {
++  if constexpr (__builtin_ftl_checked()) {
++    static __ftl_checked_stdinbuf b;
++    return &b;
++  } else {
++    static __ftl_stdinbuf b;
++    return &b;
++  }
+ }
 --- a/src/rt/prelude/memory.hpp
 +++ b/src/rt/prelude/memory.hpp
 @@ -250,7 +250,12 @@

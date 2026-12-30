@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <cstdio>
 #include <iostream>
+#include <iomanip>
 #include <memory>
 #include <sstream>
 #ifdef THREADED
@@ -62,14 +63,23 @@ int main(int argc, char **) {
     } catch (const std::out_of_range &e) {
         if (!*e.what() || numbers.at(0) != 42) return 12;
     }
-    if (argc == 8) {
-        int &first = numbers.at(0);
-        numbers.reserve(numbers.capacity() + 1);
-        return first != 42;
-    }
+    int &first = numbers.at(0);
+    numbers.reserve(numbers.capacity() + 1);
+    if (numbers.at(0) != 42) return 13;
+    if (argc == 8) return first != 42;
     std::ostringstream output;
-    output << std::hex << std::uppercase << 42 << std::nouppercase << 42;
-    if (output.str() != "2A2a") return 10;
+    output << std::setw(4) << std::hex << std::uppercase << 42 << std::nouppercase << 42;
+    if (output.str() != "  2A2a") return 10;
+#ifndef THREADED
+    if (argc == 1 || argc == 9) {
+        int n = 0;
+        std::cin >> n;
+        if (n != 42 || std::cin.peek() != 'x' || getchar() != 'x') return 14;
+        bytes[0] = bytes[1] = 0;
+        std::cin.read(bytes, argc == 9 ? 3 : 2);
+        if (std::cin.gcount() != 2 || bytes[0] != '4' || bytes[1] != '2') return 15;
+    }
+#endif
     dst.replace(1, 1, bytes, argc == 4 ? 3 : 2);
     if (dst != "a42xy") return 6;
     // Splicing a string into itself must copy the source before growth frees it.
