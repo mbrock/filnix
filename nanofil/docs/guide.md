@@ -1,8 +1,9 @@
 # A guide to the nanofil reference compiler
 
 [The main nanofil compiler](gallina-backend.md) is written in Gallina
-and extracted from Rocq. This guide follows the Prolog implementation
-that we use to test it. Both emit x86-64 assembly for
+and extracted from Rocq. The wrapper uses it for `-O cc` and for
+`-O compile` on Fil-C IR. This guide follows the deprecated Prolog
+compiler that we use to test it. Both emit x86-64 assembly for
 [Fil-C](https://github.com/pizlonator/fil-c)'s memory-safe ABI.
 They make each check explicit in the intermediate representation (IR).
 An interpreter gives the IR a meaning, and a validator decides whether
@@ -68,11 +69,12 @@ The commands below run from `nanofil/docs/guide`, with the tools from
 
 ```sh
 export SWIPL=/tmp/swipl/bin/swipl FILCC=/tmp/filcc/bin/clang
+export NANOFIL_COMPILER=prolog
 cd nanofil/docs/guide
 ../../bin/nanofil cc-ir list.c </dev/null
 ```
 
-`bin/nanofil` runs [src/main.pl](../src/main.pl) on SWI-Prolog. `FILCC`
+With this setting, `bin/nanofil` runs [src/main.pl](../src/main.pl) on SWI-Prolog. `FILCC`
 names Fil-C's clang. nanofil uses it to learn the target's predefined
 macros and include paths and, in the build harnesses, to assemble and
 link, but never to compile the program.

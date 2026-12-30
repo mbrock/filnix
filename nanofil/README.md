@@ -16,10 +16,10 @@ as a native program extracted to OCaml. In the
 to see the backend run in WebAssembly. [Ruby's SJIT](docs/jit.md) uses
 another build of that backend, `libnanofil`, to compile methods in process.
 
-We keep [the Prolog implementation](src) as a reference. The frontend and
-backend checks compare the extracted compiler's output with it byte for
-byte on test fixtures. The `bin/nanofil` wrapper still defaults to Prolog.
-[Trying it](#trying-it) explains how to select the Gallina compiler.
+With `-O`, `bin/nanofil` uses the extracted compiler for C and Fil-C IR.
+We keep [the deprecated Prolog compiler](src) for comparison. The frontend
+and backend checks compare their output byte for byte in shared modes.
+[Trying it](#trying-it) explains how to run either compiler.
 
 The Rocq development proves that the checking is safe. It does not
 prove that compilation preserves behavior. The theorem
@@ -145,12 +145,16 @@ On x86-64 Linux, run the extracted compiler from a Filnix checkout.
 ```sh
 compiler=$(nix build --no-link --print-out-paths .#checks.x86_64-linux.nanofil-frontend.compiler)
 export NANOFIL_GALLINA="$compiler/bin/nanofil-frontend"
-NANOFIL_COMPILER=gallina nanofil/bin/nanofil -O cc nanofil/web/play/examples/sum.c
+nanofil/bin/nanofil -O cc nanofil/web/play/examples/sum.c
 ```
 
-The selector applies to `cc`, including calls through `nanofil-cc` and
-`tests/progtest.sh`. The interpreter and other wrapper commands still
-use the reference implementation.
+Both `-O cc` and `-O compile` use register allocation by default. The
+extracted compiler keeps calls to `memcpy` and `memmove`, even for small
+copies. Use `--audited` with `cc` to require the backend's coverage check.
+The audit rejects assembly at file scope. A missing binary or a refusal
+stops compilation. Plain SysV IR, the interpreter and commands without
+`-O` still use Prolog. Set `NANOFIL_COMPILER=gallina` to select the
+extracted compiler without `-O`.
 
 ### The Prolog reference compiler
 
@@ -161,7 +165,7 @@ from the repository root.
 nix build -o /tmp/filcc .#filcc-staging
 export FILCC=/tmp/filcc/bin/clang          # used to preprocess and link
 cd nanofil/src
-../bin/nanofil -O cc ../tests/c/prog/hello.c </dev/null > hello.s
+NANOFIL_COMPILER=prolog ../bin/nanofil -O cc ../tests/c/prog/hello.c </dev/null > hello.s
 as -o hello.o hello.s && $FILCC -o hello hello.o && ./hello
 ```
 
@@ -171,17 +175,15 @@ as -o hello.o hello.s && $FILCC -o hello hello.o && ./hello
 (interpret), and `difftest`. See the top of
 [src/main.pl](src/main.pl).
 
-`--registers=stack|temps` before `cc` or `compile` chooses the emission,
-independently of `-O`: `stack` is the reference and the default without
-`-O`; `temps`, the `-O` default, gives scalar temporaries validated
-whole-function register homes with register operands and forwarded
-frame-word loads ([docs/perf.md](docs/perf.md)). Build/test harnesses
-accept the same choice as `NANOFIL_REGISTERS`. This does not change
-pointer/root placement, and setjmp functions retain their original code.
+Both compilers take `--registers=stack` for stack slots and
+`--registers=pointers` for register homes for scalars and pointer
+addresses. The latter is the `-O` default. Only Prolog supports
+`--registers=temps`, which allocates registers for scalars alone.
+Build and test scripts accept the same choice as `NANOFIL_REGISTERS`.
 The earlier modes `local` ([docs/archive/m6.md](docs/archive/m6.md)), `function`,
 `operands`, `cells` and `flow` were retired and are refused.
 
-`-O` also copies small constant `memcpy` and `memmove` inline (1 to 16
+Prolog with `-O` also copies small constant `memcpy` and `memmove` inline (1 to 16
 bytes) when the runtime's checks would pass and neither object has aux,
 and calls the runtime otherwise. `--memcpy=call` (or `NANOFIL_MEMCPY=call`)
 keeps every call, the reference; nanofil-cc passes it for `-fno-builtin`

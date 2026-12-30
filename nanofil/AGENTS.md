@@ -1,12 +1,12 @@
 # nanofil
 
-A C compiler that emits Fil-C ABI assembly. The reference compiler is
-written in Prolog under `src/`. A port of it to Gallina under `rocq/frontend`,
-`rocq/opt` and `rocq/backend` is extracted to OCaml, and the
-`nanofil-frontend` and `nanofil-backend` checks hold it byte for byte
-to the Prolog output. A change to
-the compiler's output must be made in both, or those checks fail. Start with
-[docs/guide.md](docs/guide.md): one C function through every stage, a
+nanofil is a C compiler that emits Fil-C ABI assembly.
+
+- Develop optimized code generation in `rocq/frontend`, `rocq/opt` and `rocq/backend`. With `-O`, `bin/nanofil cc` and Fil-C `compile` use the register allocator extracted from Gallina. Check coverage separately: successful compilation alone does not establish the safety theorem's premises.
+- Use `NANOFIL_COMPILER=prolog` for the deprecated compiler's differential tests and Prolog-only options. Keep the Prolog interpreter, plain SysV backend and unoptimized reference path. Never retry a Gallina refusal with Prolog.
+- Compare outputs in the modes the two compilers share. Run `tests/snapshot.sh` separately with `NANOFIL_COMPILER=prolog` and `NANOFIL_COMPILER=gallina` when changing those outputs.
+
+Start with [docs/guide.md](docs/guide.md): one C function through every stage, a
 map of the modules, the concepts and where to start a change. Read
 [PLAN.md](PLAN.md) for milestones and decisions, then the `docs/mN.md`
 for the area you touch. ABI facts are in
@@ -23,6 +23,8 @@ Build these once per orb (all cached):
 
 ```sh
 nix build -o /tmp/filcc .#filcc-staging                          # /tmp/filcc/bin/clang
+nix build -o /tmp/nanofil .#checks.x86_64-linux.nanofil-frontend.compiler
+export NANOFIL_GALLINA=/tmp/nanofil/bin/nanofil-frontend
 nix build -o /tmp/swipl --impure --expr \
   '(import (builtins.getFlake (toString ./.)).inputs.nixpkgs { system = "x86_64-linux"; }).swi-prolog'
 nix build -o /tmp/tpl-native --impure --expr \
@@ -43,7 +45,7 @@ export SWIPL=/tmp/swipl/bin/swipl FILCC=/tmp/filcc/bin/clang
 nanofil/tests/difftest.sh FILE.ir|FILE.c...    # interpreter vs native (and clang for .c)
 nanofil/tests/progtest.sh                      # whole programs vs filcc
 nanofil/tests/reject.sh                        # unsupported C is refused
-NANOFIL_COMPILER=gallina NANOFIL_GALLINA=nanofil/rocq/frontend/nanofil-frontend nanofil/tests/progtest.sh  # the same, on the compiler extracted from Rocq (make -C nanofil/rocq/frontend)
+NANOFIL_OPT=-O nanofil/tests/progtest.sh       # optimized Gallina output vs filcc
 nanofil/tests/arith.sh slice|complete|random SEED COUNT DEPTH  # const_eval vs IR vs clang (docs/arith.md)
 nanofil/tests/snapshot.sh [REV]                # every output identical to REV's (default HEAD)
 nanofil/tests/guide.sh [--check]               # regenerate (or check) the outputs in docs/guide.md and README.md
@@ -193,7 +195,7 @@ For many runs, `bin/nanofil --save-state /tmp/nanofil.state` and
 `export NANOFIL_STATE=/tmp/nanofil.state` skip compiling `src/` each time
 (0.26 s to 0.05 s); rebuild the state after editing `src/`, or unset it.
 
-`bin/nanofil` runs on SWI-Prolog by default; `NANOFIL_HOST=trealla` (with
+Prolog commands run on SWI-Prolog by default; `NANOFIL_HOST=trealla` (with
 `TPL=/tmp/tpl-native/bin/tpl`) runs the same commands on Trealla. Under
 SWI, `swipl ... -g 'profile(Goal)'` shows where time goes.
 
