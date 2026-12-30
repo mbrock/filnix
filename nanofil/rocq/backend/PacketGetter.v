@@ -34,12 +34,16 @@ Proof. intros Hit Step. unfold step in Step. rewrite Hit in Step. unfold enter_l
 Lemma begin_get hs n receive h l s : getter_route pair locate src dst r n -> getter_request pair shared src dst n (get_in hs) receive ->
   nth_error (code A) 201 = Some l -> step pair locate relocate src 201 h l (get_in hs) = Some (next dst r (Some (into src 201 (get_in hs) dst r)),s) -> get_state r s receive.
 Proof.
-  intros Route Request At Step. assert (N : n = name) by (destruct Request as [b Out Ok Row]; exact (proj2 (external src n Out))). subst n.
+  intros Route Request At Step. assert (N : n = name).
+  { destruct Request as [b [(Out & _)|(g & (_ & flag & _ & Row & _) & _)]]; [exact (proj2 (external src n Out))|discriminate]. }
+  subst n.
   assert (Unique : unique_line pair locate src 202) by (split; [reflexivity|intros i Ne; destruct (either_file i) as [->| ->]; [contradiction|reflexivity]]).
   assert (Hist : represents_memory shared (get_in hs) m) by (split; [intros x X; reflexivity|split; [apply get_fixed|left; vm_compute; easy]]).
-  assert (Bind : getter_binding pair shared src dst name) by (split; [exact PacketLinks.outside|split; [reflexivity|split; [reflexivity|now exists 41168]]]).
+  assert (Bind : getter_binding pair shared src dst name).
+  { left. exists 41168. split; [exact PacketLinks.outside|]. repeat split. }
+  assert (Provider : provider_row pair shared shared src dst name) by (intros g flag _ Row; discriminate).
   pose proof (ImageGetter.getter pair locate relocate (ImageViews.constant shared) src empty_frame first dst r name 201%nat (get_in hs) m receive (build dst)
-    (runtime_ok empty_frame dst ltac:(intros x Bad; contradiction)) first_ready Route Bind Hist Request Unique
+    (runtime_ok empty_frame dst ltac:(intros x Bad; contradiction)) first_ready Route Bind Provider Hist Request Unique
     ltac:(split; [vm_compute; lia|split; [vm_compute; easy|vm_compute; reflexivity]]) ltac:(vm_compute;reflexivity)
     ltac:(vm_compute;reflexivity) ltac:(vm_compute;easy) ltac:(vm_compute;easy)) as (State & Init & More).
   assert (Hit : foreign pair locate relocate src l (get_in hs) = Some (dst,r)).

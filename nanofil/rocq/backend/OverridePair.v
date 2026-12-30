@@ -26,7 +26,7 @@ Proof.
     (intro j; destruct (either_file j) as [->| ->]; reflexivity).
   refine (ImageSafety.safe_on pair locate units relocate (ImageViews.constant shared) SelectCrossPair.lookup source_id call (fun _ => true)
     (fun i _ => fixed_files i) Rows
-    _ _ (fun i _ => Static i) environments layout linked_pair (fun i _ => Free i) (fun i _ => no_external_data i)
+    _ _ (fun i _ => Static i) environments layout linked_pair (fun i _ => Free i) (fun i _ => external_value pair locate _ i (no_external_data i))
     (fun i _ => services i) (fun i _ => linked i) OverrideSites.initial eq_refl).
   - repeat split; reflexivity.
   - intros i _. destruct (files_good i) as (V & [P [R _]] & C & E). exact (conj V (conj (conj P R) (conj C E))).

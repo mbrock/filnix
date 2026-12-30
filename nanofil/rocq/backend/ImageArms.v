@@ -72,7 +72,7 @@ Proof.
   intros Route p u l name j q Active At Form Override.
   destruct (transfer _ _ _ _ _ Active At (Route _ u _ _ _ Form Override)) as [Room [accept [Ask Resume]]].
   split; [exact Room|]. destruct Ask as [s j' q' site b xs m F thread D' Over Args|
-    l n j' q' b m receive Local Getter Rest|]; [| |discriminate Form].
+    l n j' q' m receive Local Getter Rest|]; [| |discriminate Form].
   - injection Form as Eq. subst s. exists site,b,xs,m,F,thread,D'. now split.
   - destruct Override as (_ & _ & [a [_ [_ Label]]] & _). unfold local_call in Local.
     rewrite Form in Local. change (label_pc (code (files i)) name = None) in Local. congruence.
@@ -83,14 +83,13 @@ Proof.
   intros p u l name j q Active At Local Form Away.
   destruct (transfer _ _ _ _ _ Active At Away) as [Room [accept [Ask Resume]]].
   split; [exact Room|]. destruct Ask as [s j' q' site b xs m F thread D' Over Args|
-    l n j' q' b m receive NoLabel Getter Route Target Align Limit Low High Import Lower Mem Request|].
+    l n j' q' m receive NoLabel Getter Route Target Align Limit Low High Mem Request|].
   - destruct Over as (_ & _ & [a [_ [_ Label]]] & _).
     change (label_pc (code (files i)) s = None) in Local. congruence.
   - rewrite Away in Route. injection Route as J Q. subst j' q'.
     rewrite Getter in Form. injection Form as Name. subst name.
     split; [exact Align|]. split; [exact Limit|]. split; [exact Low|]. split; [exact High|].
-    exists n,b,m,receive. split; [reflexivity|]. split; [exact Target|]. split; [exact Import|].
-    split; [exact Lower|]. split; [exact Mem|]. now split.
+    exists n,m,receive. split; [reflexivity|]. split; [exact Target|]. split; [exact Mem|]. now split.
   - discriminate Form.
 Qed.
 
@@ -105,7 +104,7 @@ Proof.
   destruct (extra_decode l) eqn:Extra; [|destruct (Amd64AuditDecode.audit_decode _); discriminate].
   injection Decode as Eq. subst.
   destruct Ask as [s j' q' site b xs m F thread D' Over Args|
-    l n j' q' b m receive NoLabel Getter Rest|site b xs m F thread D' sig Request Sig Jump].
+    l n j' q' m receive NoLabel Getter Rest|site b xs m F thread D' sig Request Sig Jump].
   - change (option_map Report (reporter_reason s) = Some (Indirect a)) in Extra.
     destruct (reporter_reason s); discriminate.
   - destruct (FileCuts.direct_shape _ _ Getter) as [args ->].

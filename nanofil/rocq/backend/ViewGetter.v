@@ -22,45 +22,30 @@ Proof.
   split; [apply hit_ready|]. split; [apply environment|]. apply reserve. now left.
 Qed.
 
-(** These clauses test the proposed data case alongside the function
-    case. The image machine still runs the original [FunctionImage.step]. *)
-Definition defines_data i n tag flag := exists lk a items fs,
-  In (IData n lk a items) (SelectCrossEdge.program (files i)) /\
-  EmitData.linkage_flags lk = Some (TAtom tag,fs) /\ flag = EmitData.has_readonly fs.
-Definition function_binding w i j n b := let A := files i in let B := files j in
-  outside_name (SelectCrossEdge.program A) n /\ function_ok (SelectCrossEdge.program B) n = true /\
-  imported w n = true /\ function_lower w n = Some b /\
-  symbol_address (rt B) (function_object_symbol (name_text n)) = Some (b-16).
-Definition data_binding w i j n g := let A := files i in let B := files j in
-  let b := payload_base g in value_only_import (SelectCrossEdge.program A) n /\ exists flag,
-    defines_data j n "export" flag /\ imported_data w n = Some (g,flag) /\
-    symbol_address (rt B) (".LpizlonatedGP_" ++ name_text n) = Some (address g) /\
-    symbol_address (rt B) (data_object_symbol (name_text n)) = Some (b-16) /\
-    Term.lookup n (ge_globals (env A)) = Some (mkPtr b (Amd64Checks.object_cap (global_id b) flag)).
-Inductive getter_request (w : world) i j n u : (machine -> Prop) -> Prop :=
-| getter_pair_request b : (function_binding w i j n b \/
-    exists g, data_binding w i j n g /\ SelectRuntime.published u g /\ b = payload_base g) ->
-    getter_request w i j n u (fun t => mapped t = mapped u /\
-      (forall x, ~ (limit u - stack_slack <= x < stack u) -> bytes t x = bytes u x) /\
-      kept_regs u t caller_saved /\ reg64_at t RAX = b /\ reg64_at t RDX = b).
-
+(** The call at line 22 enters the provider at line 153. Its request
+    must explain both words that the provider reads there. *)
 Definition explains_get D u receive := exists n l,
   getter_route files locate src dst 153 n /\ nth_error (listing src) 22 = Some l /\
   helper_form l = ins0 "call" [plt (getter_symbol (name_text n))] /\
-  getter_request (active_world V src D) src dst n u receive.
+  FunctionImage.getter_request files (active_world V src D) src dst n u receive.
 Lemma zero_excludes D u receive : word_at u 16 = 0 \/ word_at u 24 = 0 -> ~ explains_get D u receive.
 Proof.
   intros Zero (n & l & _ & _ & _ & Request). destruct Request as [b [(_ & _ & Bad & _)|(g & ([Copy _] & flag & _ & Cache & _) & (_ & _ & A & B) & _)]]; [discriminate|].
   destruct (copied src n Copy) as [_ ->]. change (Some (SelectRuntime.Cache 16 64,false) = Some (g,flag)) in Cache.
   injection Cache as <- <-. change (word_at u 16 = 64) in A. change (word_at u 24 = 64) in B. lia.
 Qed.
-Lemma binding D : data_binding (active_world V src D) src dst key (Cache 16 64).
+Lemma binding D : data_binding files (active_world V src D) src dst key (Cache 16 64).
 Proof.
   split.
   - split; [|repeat split]. exists address_of_g. eexists. eexists. split; [now left|]. split; [now left|now left].
   - exists false. split.
     + exists LExport,16,[Zero 16]. eexists. split; [right; right; now left|]. split; reflexivity.
     + split; [reflexivity|]. vm_compute. easy.
+Qed.
+Lemma provider D : provider_row files (active_world V src D) (at_file V dst) src dst key.
+Proof.
+  intros g flag _ Row. change (Some (Cache 16 64,false) = Some (g,flag)) in Row.
+  injection Row as <- <-. split; reflexivity.
 Qed.
 Lemma post : mapped after = mapped before /\
   (forall x, ~ (limit before - stack_slack <= x < stack before) -> bytes after x = bytes before x) /\

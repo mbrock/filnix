@@ -60,7 +60,7 @@ Proof.
     exists inv. split; [exact Cuts|]. split; [now apply Resume|].
     destruct Active as [_ (history & Run & Depth)]. exact (Replay _ _ _ _ Run Depth). }
   clear Resume. destruct Offer as [name k r site b xs m F thread D' Over Ask|
-    line n k r b m receive Local Form Route Target Align Limit Low High Import Lower Mem Request|
+    line n k r m receive Local Form Route Target Align Limit Low High Mem Request|
     site b xs m F thread D' sig Ask Sig Jump].
   - pose proof (ImageRoutes.redirect files locate units relocate i Linked (ins0 "call" [sym name]) u name k r eq_refl Over) as Hit.
     rewrite Away in Hit. injection Hit as J Q. subst k r.

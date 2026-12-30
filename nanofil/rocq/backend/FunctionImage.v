@@ -273,20 +273,52 @@ Variable L : LinkedIR.links.
 
 (** The caller knows the payload address. The defining file locates
     the function object's header sixteen bytes below that address. *)
-Definition getter_binding w i j n := let A := files i in let B := files j in
+Definition function_binding w i j n b := let A := files i in let B := files j in
   outside_name (program A) n /\ function_ok (program B) n = true /\ imported w n = true /\
-    exists b, function_lower w n = Some b /\
-      symbol_address (rt B) (function_object_symbol (name_text n)) = Some (b-16).
+  function_lower w n = Some b /\ symbol_address (rt B) (function_object_symbol (name_text n)) = Some (b-16).
+
+(** Only a definition can identify the provider's pair. A spare row
+    may protect the same words under a different name. *)
+Definition defines_data i n tag flag := exists lk a items fs,
+  In (IData n lk a items) (program (files i)) /\
+  EmitData.linkage_flags lk = Some (TAtom tag,fs) /\ flag = EmitData.has_readonly fs.
+Definition data_binding w i j n g := let A := files i in let B := files j in
+  let b := payload_base g in value_only_import (program A) n /\ exists flag,
+    defines_data j n "export" flag /\ imported_data w n = Some (g,flag) /\
+    symbol_address (rt B) (".LpizlonatedGP_" ++ name_text n) = Some (address g) /\
+    symbol_address (rt B) (data_object_symbol (name_text n)) = Some (b-16) /\
+    Term.lookup n (ge_globals (env A)) = Some (mkPtr b (Amd64Checks.object_cap (global_id b) flag)).
+Definition getter_binding w i j n := (exists b, function_binding w i j n b) \/
+  (exists g, data_binding w i j n g).
+Definition provider_row w provider i j n := forall g flag,
+  data_binding w i j n g -> imported_data w n = Some (g,flag) ->
+  data_cache provider n = Some (g,flag) /\ existsb (name_eqb n) (imported_data_names provider) = false.
 
 (** This premise excludes data imports between compiled files. It also
     excludes taking another file's function address without calling it.
     A library can still supply either address, even if an unrelated
-    file has a private label with the same name. The next step is to
-    handle data getters that run inside the image. *)
+    file has a private label with the same name. [value_at] also
+    allows a compiled file to supply a data getter. *)
 Definition data_at i := forall n, value_only_import (program (files i)) n ->
   forall x, symbol_address (rt (files i)) (getter_symbol (name_text n)) = Some x -> locate x = None.
 Definition external_data := forall i, data_at i.
 Definition external_data_on (s : id -> bool) := forall i, s i = true -> data_at i.
+
+Definition value_at i := forall n, value_only_import (program (files i)) n ->
+  forall x, symbol_address (rt (files i)) (getter_symbol (name_text n)) = Some x ->
+    locate x = None \/ exists j q g, locate x = Some (j,q) /\ getter_route i j q n /\
+      data_binding (ImageViews.at_file V i) i j n g.
+Definition value_links_on (s : id -> bool) := forall i, s i = true -> value_at i.
+Definition value_links := forall i, value_at i.
+
+Lemma external_value i : data_at i -> value_at i.
+Proof. intros External n Value x Symbol. left. exact (External n Value x Symbol). Qed.
+
+Lemma external_owner i j q n w provider : data_at i -> getter_route i j q n -> provider_row w provider i j n.
+Proof.
+  intros External (_ & _ & x & Symbol & Hit) g flag [Value _] _.
+  rewrite (External n Value x Symbol) in Hit. discriminate.
+Qed.
 
 (** A name without a local label cannot lead back into the caller's
     file. A library address misses the image, and [getter_route]
@@ -400,7 +432,7 @@ Definition packet_links (view : id -> world) i w origin :=
 
     A shared thunk leaves two possible owners for the continuation.
     Neither caller can then establish [unique_line]. *)
-Definition links_under (view : id -> world) i := forall D origin,
+Definition links_with (view : id -> world) (getters : world -> id -> footprint -> Prop) i := forall D origin,
   let A := files i in let w := rebind (view i) D in entry w i origin ->
   (SelectLibrary.linked_imports w (program A) (addr A) (env A) (table A) /\
    packet_links view i w origin /\
@@ -419,7 +451,7 @@ Definition links_under (view : id -> world) i := forall D origin,
       find_fn (env B) (site_name site) = Some (Semantics.Defined (callee b))) /\
     cross_file_entry (rebind (view j) D) (program B) origin c /\
     honest (rebind (view j) D') (rt B) /\ image_sites (rebind (view j) D') j c) /\
-  (forall j q n, getter_route i j q n -> getter_binding w i j n -> honest (rebind (view j) D) (rt (files j))) /\
+  getters w i D /\
   forall site b xs m p u F thread D',
     let c := invoke b xs m u (address_of (addr A) (S p)) in
     let x := word_at u (get_reg S64 RSI u) in
@@ -431,9 +463,34 @@ Definition links_under (view : id -> world) i := forall D origin,
       (exists r, getter_route i j r (site_name site))) \/
     ((forall j, ~ defines (files j) site) /\ locate x = None /\ L (env A) (site_name site) = None /\
       SelectCrossEdge.answer (LinkedIR.E_link L) w A site b xs m p u F D').
+Definition links_under (view : id -> world) := links_with view (fun w i D =>
+  forall j q n, getter_route i j q n -> getter_binding w i j n ->
+    honest (rebind (view j) D) (rt (files j)) /\ provider_row w (view j) i j n).
 Definition links_at i := links_under (ImageViews.at_file V) i.
 Definition image_links := forall i, links_at i.
 Definition image_links_on (s : id -> bool) := forall i, s i = true -> links_at i.
+
+(** If all value imports resolve outside the image, only the original
+    function clause can apply. No ownership fact about a private row
+    in an unentered file is needed. *)
+Definition function_links := links_with (ImageViews.at_file V) (fun w i D =>
+  forall j q n, getter_route i j q n ->
+    (outside_name (program (files i)) n /\ function_ok (program (files j)) n = true /\ imported w n = true /\
+      exists b, function_lower w n = Some b /\
+        symbol_address (rt (files j)) (function_object_symbol (name_text n)) = Some (b-16)) ->
+    honest (ImageViews.active_world V j D) (rt (files j))).
+
+Lemma external_links i : data_at i -> function_links i -> links_at i.
+Proof.
+  intros External Old D c A w Entry.
+  destruct (Old D c Entry) as (Library & Free & Space & Overflow & Direct & Get & Thunk).
+  split; [exact Library|]. split; [exact Free|]. split; [exact Space|]. split; [exact Overflow|].
+  split; [exact Direct|]. split; [|exact Thunk]. intros j q n Route Binding.
+  split; [|exact (external_owner i j q n w _ External Route)].
+  destruct Binding as [(b & Outside & Ok & Import & Row & Symbol)|(g & Value & _)].
+  - apply (Get j q n Route). split; [exact Outside|]. split; [exact Ok|]. split; [exact Import|]. now exists b.
+  - destruct Route as (_ & _ & x & Sym & Hit). rewrite (External n Value x Sym) in Hit. discriminate.
+Qed.
 
 (** Each pending call records what its caller must recover. We check
     the exact machine state produced by the return instruction. The
@@ -444,15 +501,50 @@ Record suspended := Suspend {
   accepts : machine -> Prop
 }.
 
-(** The getter returns the payload in both result registers. The caller
-    checks the actual return against the machine state before the call. *)
+(** The data case needs both words to hold the payload just before
+    the call. Neither [ready], [honest] nor the invariant of a row
+    supplies that fact, because [cache_state] allows a zero word.
+    A proof can supply it for a concrete run, as [ViewRun.facts] does.
+    Otherwise it must carry the pair in its own invariant from an entry
+    state or an outermost end that published it. A publishing helper or
+    a direct or thunk call into another file loses the fact, because
+    the runtime contract does not keep a published pair. *)
 Inductive getter_request (w : world) (i j : id) (n : name) (u : machine)
     : (machine -> Prop) -> Prop :=
-| function_request b : outside_name (program (files i)) n -> function_ok (program (files j)) n = true ->
-    function_lower w n = Some b ->
+| getter_pair_request b : (function_binding w i j n b \/
+    exists g, data_binding w i j n g /\ SelectRuntime.published u g /\ b = payload_base g) ->
     getter_request w i j n u (fun t => mapped t = mapped u /\
       (forall x, ~ (limit u - stack_slack <= x < stack u) -> bytes t x = bytes u x) /\
       kept_regs u t caller_saved /\ reg64_at t RAX = b /\ reg64_at t RDX = b).
+
+(** At a real crossing the service table identifies the provider even
+    if the same symbol has several IR spellings. The caller's import
+    and the provider's link map then give the old function request. *)
+Lemma function_request_at i j q n D c u b l :
+  let w := ImageViews.active_world V i D in
+  services_at i -> links_at i -> entry w i c ->
+  In l (code (files i)) -> local_call (code (files i)) l = None ->
+  helper_form l = ins0 "call" [plt (getter_symbol (name_text n))] -> getter_route i j q n ->
+  outside_name (program (files i)) n -> function_ok (program (files j)) n = true ->
+  function_lower w n = Some b ->
+  getter_request w i j n u (fun t => mapped t = mapped u /\
+    (forall x, ~ (limit u - stack_slack <= x < stack u) -> bytes t x = bytes u x) /\
+    kept_regs u t caller_saved /\ reg64_at t RAX = b /\ reg64_at t RDX = b).
+Proof.
+  intros w Services Links Entry Member Local Form (_ & _ & x & Symbol & Hit) Outside Ok Row.
+  apply getter_pair_request. left. split; [exact Outside|]. split; [exact Ok|].
+  split.
+  { destruct (proj1 (proj2 Entry)) as [Fixed|Generic].
+    - exact (proj1 (initial_import _ _ _ Fixed n Outside)).
+    - exact (proj1 (PacketRoot.Generic.initial_import _ _ _ Generic n Outside)). }
+  split; [exact Row|].
+  destruct (Services _ _ Member Local Form) as [Miss|(k & r & z & Eq & Route & Bind)].
+  { rewrite (Miss x Symbol) in Hit. discriminate. }
+  destruct (Links D c Entry) as (_ & _ & _ & _ & _ & Providers & _).
+  pose proof (proj1 (Providers k r z Route Bind)) as Honest.
+  destruct Route as (_ & _ & y & Sym & There). rewrite <- Eq,Symbol in Sym. injection Sym as <-.
+  rewrite Hit in There. injection There as <- <-. exact (proj1 (linked_functions _ _ Honest n b Row)).
+Qed.
 
 Variable start : id.
 Variable first : function_call.
@@ -519,11 +611,10 @@ Definition closed_scope (s : id -> bool) := s start = true /\ forall i, s i = tr
     For each account, one reachable IR state must justify all accesses
     at the current instruction.
 
-    The getter computes an address with [lea] and copies a register
-    with [mov]. Neither instruction reads memory. Only [ret] reads the
-    eight bytes that the call pushed below the caller's stack pointer.
-    The first arm of [FileCall.owned] covers that stack read under the
-    caller's invocation, regardless of which file supplies the code. *)
+    A function getter computes an address with [lea] and copies a
+    register with [mov]. A warm data getter reads the two words that
+    the provider reserved in its assembly. In either file [ret] reads
+    the eight bytes that the caller pushed on its own stack. *)
 Definition safe_execution : Prop :=
   forall log i p u, reaches start first log i p u -> let A := files i in
     recognised (code A) p /\ progress i p u /\
@@ -541,15 +632,49 @@ Definition safe_execution : Prop :=
 
 Definition image_safety_on s : Prop := closed_scope s ->
   (forall i, s i = true -> built (files i)) -> (forall i, s i = true -> needs_dynamic (program (files i)) = false) ->
-  LinkedRows.environments L -> placed -> image_linked -> external_free_on s -> external_data_on s ->
+  LinkedRows.environments L -> placed -> image_linked -> external_free_on s -> value_links_on s ->
   direct_services_on s -> image_links_on s -> entry (ImageViews.at_file V start) start first ->
   locate (SelectReturn.caller_pc (call_machine first)) = None ->
   safe_execution.
 
 Definition image_safety : Prop :=
   (forall i, built (files i)) -> (forall i, needs_dynamic (program (files i)) = false) ->
-  LinkedRows.environments L -> placed -> image_linked -> external_free -> external_data -> direct_services -> image_links ->
+  LinkedRows.environments L -> placed -> image_linked -> external_free -> value_links -> direct_services -> image_links ->
   entry (ImageViews.at_file V start) start first ->
   locate (SelectReturn.caller_pc (call_machine first)) = None ->
   safe_execution.
+
+(** An image that excludes foreign data getters satisfies the new
+    premises when its views list no function getter of another file
+    as imported data. For such a view the link clauses are asked of
+    the same origins as before. The rows of [ImageSafety.safe_on]
+    must still be proved for the new service table. *)
+Definition function_services i := forall l name, let A := files i in let w := ImageViews.at_file V i in
+  In l (code A) -> local_call (code A) l = None -> helper_form l = ins0 "call" [plt name] ->
+  (forall x, symbol_address (rt A) name = Some x -> locate x = None) \/
+  (exists j q n, name = getter_symbol (name_text n) /\ getter_route i j q n /\
+    outside_name (program A) n /\ function_ok (program (files j)) n = true /\ imported w n = true /\
+    exists b, function_lower w n = Some b /\
+      symbol_address (rt (files j)) (function_object_symbol (name_text n)) = Some (b-16)).
+
+Lemma function_services_at i : function_services i -> services_at i.
+Proof.
+  intros Old l name A Member Local Form.
+  destruct (Old _ _ Member Local Form) as [External|(j & q & n & Eq & Route & Outside & Ok & Import & b & Row)].
+  - now left.
+  - right. exists j,q,n. split; [exact Eq|]. split; [exact Route|]. left. exists b.
+    split; [exact Outside|]. split; [exact Ok|]. now split.
+Qed.
+
+Corollary external_safety_on s : image_safety_on s -> closed_scope s ->
+  (forall i, s i = true -> built (files i)) -> (forall i, s i = true -> needs_dynamic (program (files i)) = false) ->
+  LinkedRows.environments L -> placed -> image_linked -> external_free_on s -> external_data_on s ->
+  (forall i, s i = true -> function_services i) -> (forall i, s i = true -> function_links i) ->
+  entry (ImageViews.at_file V start) start first ->
+  locate (SelectReturn.caller_pc (call_machine first)) = None -> safe_execution.
+Proof.
+  intros Safe Closed Good Static Envs Place Linked Free Data Services Links.
+  exact (Safe Closed Good Static Envs Place Linked Free (fun i H => external_value i (Data i H))
+    (fun i H => function_services_at i (Services i H)) (fun i H => external_links i (Data i H) (Links i H))).
+Qed.
 End Image.

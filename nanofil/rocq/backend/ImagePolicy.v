@@ -37,12 +37,12 @@ Inductive offer (c : function_call) (p : nat) (u : machine) : line -> (machine -
 | public_call name j q site b xs m F thread D' :
     overrides files unit_of i name j q -> direct_ask w A c site b xs m p u F thread D' name ->
     offer c p u (ins0 "call" [sym name]) (delivery p u site b xs m F D')
-| getter_call l n j q b m receive :
+| getter_call l n j q m receive :
     local_call (code A) l = None -> helper_form l = ins0 "call" [plt (getter_symbol (name_text n))] ->
     foreign files locate relocate i l u = Some (j,q) -> getter_route files locate i j q n ->
     stack u mod 16 = 0 -> limit u = limit (call_machine c) ->
     limit u - stack_slack <= stack u - 8 -> stack u <= stack (call_machine c) ->
-    imported w n = true -> function_lower w n = Some b -> represents_memory w u m ->
+    represents_memory w u m ->
     getter_request files w i j n u receive -> offer c p u l receive
 | fast_call site b xs m F thread D' sig :
     ask w A c site b xs m p u F thread D' ->

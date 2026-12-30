@@ -89,8 +89,8 @@ Definition getter_cut inv := forall p u l name j q,
   helper_form l = ins0 "call" [plt name] -> foreign files locate relocate i l u = Some (j,q) ->
   pushable p u /\ stack u mod 16 = 0 /\ limit u = limit (call_machine c) /\
   limit u - stack_slack <= stack u - 8 /\ stack u <= stack (call_machine c) /\
-  exists n b m receive, name = getter_symbol (name_text n) /\ getter_route files locate i j q n /\
-    imported w n = true /\ function_lower w n = Some b /\ represents_memory w u m /\
+  exists n m receive, name = getter_symbol (name_text n) /\ getter_route files locate i j q n /\
+    represents_memory w u m /\
     getter_request files w i j n u receive /\ forall v, receive v -> inv (S p) v.
 
 (** A caller needs the result of the current instruction. It should
@@ -133,13 +133,14 @@ Definition weak_structure : Prop := built A -> forall name a body,
     nth_error (code A) (S p) = Some (ins0 "jmp" [sym (".L" ++ name ++ ".out")]) /\
     exists s n, name = entry_symbol s n /\ In (ins0 "call" [plt (getter_symbol n)]) body.
 
-(** A getter runs three instructions in the other file without
-    starting another IR call. We charge its stack read to the
-    original caller. Every step either stays in the getter or
-    returns the requested address to that caller. *)
+(** A getter runs in the other file without starting another IR call.
+    We charge its stack read to the original caller and its cache
+    reads to the defining file. Every step either stays in the getter
+    or returns the requested address to that caller. *)
 Definition getter_structure : Prop := forall j q n p u m receive,
   let B := files j in built B -> honest (active_world V j D) (rt B) -> ready w (program A) c ->
   getter_route files locate i j q n -> getter_binding files w i j n ->
+  provider_row files w (at_file V j) i j n ->
   represents_memory w u m -> getter_request files w i j n u receive -> unique_line files locate i (S p) ->
   pushable p u -> stack u mod 16 = 0 -> limit u = limit (call_machine c) ->
   limit u - stack_slack <= stack u - 8 -> stack u <= stack (call_machine c) ->
