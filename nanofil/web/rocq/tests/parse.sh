@@ -106,7 +106,7 @@ check() {
   rm -rf "$dir"
   case $(cat "$tmp/verdict-$n") in
     ok*) cat "$tmp/verdict-$n" ;;
-    *) cat "$tmp/verdict-$n" "$tmp/verdict-$n.log" >&2 ;;
+    *) cat "$tmp/verdict-$n" "$tmp/verdict-$n.log" >&2; return 1 ;;
   esac
 }
 
@@ -124,7 +124,7 @@ pool() {
 if [ "${1-}" = --check ]; then
   tmp=$PARSE_TMP
   check "$2" "$3"
-  exit 0
+  exit
 fi
 
 # build ORIG PROJ: compile a project without a makefile one file at a
@@ -534,7 +534,7 @@ for proj in "${projects[@]}"; do
     } >"$orig/Makefile.reprint"
     echo "build and reprint $proj with -j$jobs"
     (cd "$orig" && PARSE_TMP=$tmp make -k -j"$jobs" -f Makefile.parse -f Makefile.reprint parse-all) ||
-      echo "make: an original of $proj does not compile; the reprints of its importers are not checked" >&2
+      echo "make: an original or reprint failed in $proj" >&2
   else
     sequential+=("$proj")
   fi
