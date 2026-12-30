@@ -26,7 +26,7 @@ Proof.
   destruct (locate y) as [[j q]|] eqn:Found; [|left; congruence].
   destruct (Fin.eq_dec i src) as [->|]; [|discriminate]. apply String.eqb_eq in Check. subst nm.
   right. exists dst,PacketStates.r,name. split; [reflexivity|]. split; [exact (proj1 (proj2 PacketAsk.packet_entry))|].
-  left. exists 41040%Z. split; [exact PacketLinks.outside|]. repeat split.
+  left. exists 41040%Z. split; [left; exact PacketLinks.outside|]. repeat split.
 Qed.
 
 Theorem pair_safe : safe_execution pair locate units relocate (ImageViews.constant shared) lookup src first.

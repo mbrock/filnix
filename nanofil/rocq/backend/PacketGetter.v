@@ -36,7 +36,8 @@ Lemma begin_get hs n receive h l s line : getter_route pair locate src dst r n -
 Proof.
   intros Route Request At Step. destruct Request as [b Pair|loc K ro arr g flag _ _ _ Bad _ _ _ _ _]; [|discriminate].
   assert (N : n = name).
-  { destruct Pair as [(Out & _)|(g & (_ & flag & _ & Row & _) & _)]; [exact (proj2 (external src n Out))|discriminate]. }
+  { destruct Pair as [(_ & _ & _ & Lower & _)|(g & (_ & flag & _ & Row & _) & _)];
+      [exact (proj1 (PacketRuntime.pin empty_frame n b Lower))|discriminate]. }
   subst n.
   assert (Unique : unique_line pair locate src 202) by (split; [reflexivity|intros i Ne; destruct (either_file i) as [->| ->]; [contradiction|reflexivity]]).
   assert (Hist : represents_memory shared (get_in hs) m) by (split; [intros x X; reflexivity|split; [apply get_fixed|left; vm_compute; easy]]).

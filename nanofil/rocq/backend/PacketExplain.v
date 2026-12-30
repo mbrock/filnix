@@ -56,7 +56,7 @@ Proof.
   intros J At Step. split; [reflexivity|]. split.
   - do 4 eexists. eapply FunctionImage.get with (n:=name) (l:=ins0 "call" [plt "pizlonated_leaf"]);
       [exact (host _ _ _ J)|exact (proj1 (proj2 PacketAsk.packet_entry))|reflexivity|reflexivity|].
-    eapply getter_pair_request with (b:=41040). left. split; [exact PacketLinks.outside|]. repeat split.
+    eapply getter_pair_request with (b:=41040). left. split; [left; exact PacketLinks.outside|]. repeat split.
   - intros rest j D c Why. destruct (inspect _ _ _ _ _ _ Why) as (R & D0 & origin & Prev & Cases).
     destruct (proj2 (proj2 J) _ _ _ _ Prev) as (-> & _ & -> & ->).
     destruct Cases as [(n & Bad)|[Bad|[(si & b & vs & m0 & C & th & Ask & _)|(n & acc & line & Route & _ & _ & Request & -> & -> & ->)]]].

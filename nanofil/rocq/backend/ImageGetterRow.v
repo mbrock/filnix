@@ -104,8 +104,10 @@ Proof.
       eapply home_change; [exact Root|reflexivity|auto|auto|].
       exact (intact_meta _ _ _ _ (Preserve t Saved Mapped Bytes)). }
   destruct Binding as [(b & Bind)|(g & flag & Bind & Row & Cold)].
-  - pose proof Bind as (Outside & _ & _ & Lower & _).
-    apply (Pair b (Fn n) (function_lookup c Links Entry n Outside Copy b Lower) (or_introl Bind)).
+  - pose proof Bind as (Kind & _ & _ & Lower & _).
+    assert (Lookup : Term.lookup n (ge_globals ge) = Some (mkPtr b (Fn n))).
+    { destruct Kind as [Outside|[_ Value]]; [exact (function_lookup c Links Entry n Outside Copy b Lower)|exact Value]. }
+    apply (Pair b (Fn n) Lookup (or_introl Bind)).
     right. exists n. split; [reflexivity|]. split; [exact Lower|].
     exact (proj2 (linked_functions _ _ Honest n b Lower) _ _ (history_at _ _ _ _ _ _ _ _ State)).
   - pose proof Bind as (_ & flag' & _ & Other & _ & _ & Lookup). rewrite Row in Other. injection Other as <-.

@@ -322,10 +322,21 @@ Definition image_sites w i c := forall log j p l name u m, let A := files j in
 Variable V : @ImageViews.views count.
 Variable L : LinkedIR.links.
 
-(** The caller knows the payload address. The defining file locates
-    the function object's header sixteen bytes below that address. *)
+(** The caller copies the address and makes no direct call to n. An
+    indirect call through the copy has no proof row, so a file that
+    makes one is not covered. *)
+Definition copied_import i n b := let A := files i in
+  value_only_import (program A) n /\ Term.lookup n (ge_globals (env A)) = Some (mkPtr b (Fn n)).
+
+(** The provider returns the function object's payload address in
+    both registers. The caller keeps the function [[capability]] even
+    when it only passes that pointer to a library such as atexit.
+    The image theorem covers the getter call and the call that passes
+    the pointer. It makes no claim about the registered function's own
+    run, whether the library starts it after main returns or inside exit. *)
 Definition function_binding w i j n b := let A := files i in let B := files j in
-  outside_name (program A) n /\ function_ok (program B) n = true /\ imported w n = true /\
+  (outside_name (program A) n \/ copied_import i n b) /\
+  function_ok (program B) n = true /\ imported w n = true /\
   function_lower w n = Some b /\ symbol_address (rt B) (function_object_symbol (name_text n)) = Some (b-16).
 
 (** Only a definition can identify the provider's pair. A spare row
@@ -349,7 +360,7 @@ Definition provider_row w provider i j n := forall g flag,
     excludes taking another file's function address without calling it.
     A library can still supply either address, even if an unrelated
     file has a private label with the same name. [value_at] also
-    allows a compiled file to supply a data getter. *)
+    allows a compiled file to supply a data or function getter. *)
 Definition data_at i := forall n, value_only_import (program (files i)) n ->
   forall x, symbol_address (rt (files i)) (getter_symbol (name_text n)) = Some x -> locate x = None.
 Definition external_data := forall i, data_at i.
@@ -357,8 +368,8 @@ Definition external_data_on (s : id -> bool) := forall i, s i = true -> data_at 
 
 Definition value_at i := forall n, value_only_import (program (files i)) n ->
   forall x, symbol_address (rt (files i)) (getter_symbol (name_text n)) = Some x ->
-    locate x = None \/ exists j q g, locate x = Some (j,q) /\ getter_route i j q n /\
-      data_binding (ImageViews.at_file V i) i j n g.
+    locate x = None \/ exists j q, locate x = Some (j,q) /\ getter_route i j q n /\
+      getter_binding (ImageViews.at_file V i) i j n.
 Definition value_links_on (s : id -> bool) := forall i, s i = true -> value_at i.
 Definition value_links := forall i, value_at i.
 
@@ -575,9 +586,9 @@ Proof.
   2: { split; [exact (external_owner i j q n w _ External Route)|].
        intros p u g flag _ _ [Value _]. destruct Route as (_ & _ & x & Sym & Hit).
        rewrite (External n Value x Sym) in Hit. discriminate. }
-  destruct Binding as [(b & Outside & Ok & Import & Row & Symbol)|(g & Value & _)].
-  - apply (Get j q n Route). split; [exact Outside|]. split; [exact Ok|]. split; [exact Import|]. now exists b.
-  - destruct Route as (_ & _ & x & Sym & Hit). rewrite (External n Value x Sym) in Hit. discriminate.
+  destruct Binding as [(b & [Outside|[Value _]] & Ok & Import & Row & Symbol)|(g & Value & _)].
+  { apply (Get j q n Route). split; [exact Outside|]. split; [exact Ok|]. split; [exact Import|]. now exists b. }
+  all: destruct Route as (_ & _ & x & Sym & Hit); rewrite (External n Value x Sym) in Hit; discriminate.
 Qed.
 
 (** Each pending call records what its caller must recover. We check
@@ -645,7 +656,7 @@ Lemma function_request_at i j q n D c u b l :
     kept_regs u t caller_saved /\ reg64_at t RAX = b /\ reg64_at t RDX = b).
 Proof.
   intros w Services Links Entry Member Local Form (_ & _ & x & Symbol & Hit) Outside Ok Row.
-  apply getter_pair_request. left. split; [exact Outside|]. split; [exact Ok|].
+  apply getter_pair_request. left. split; [now left|]. split; [exact Ok|].
   split.
   { destruct (proj1 (proj2 Entry)) as [Fixed|Generic].
     - exact (proj1 (initial_import _ _ _ Fixed n Outside)).
@@ -775,7 +786,7 @@ Proof.
   destruct (Old _ _ Member Local Form) as [External|(j & q & n & Eq & Route & Outside & Ok & Import & b & Row)].
   - now left.
   - right. exists j,q,n. split; [exact Eq|]. split; [exact Route|]. left. exists b.
-    split; [exact Outside|]. split; [exact Ok|]. now split.
+    split; [now left|]. split; [exact Ok|]. now split.
 Qed.
 
 Corollary external_safety_on s : image_safety_on s -> closed_scope s ->

@@ -84,7 +84,7 @@ Proof.
   right. exists leaf_id,q,inner. split; [reflexivity|]. split.
   - vm_compute in Sym. injection Sym as <-. vm_compute in Found. injection Found as <- <-.
     split; [discriminate|]. split; [reflexivity|]. eexists. now split.
-  - left. exists 4096. split; [exact (proj1 (proj1 linked_table inner row eq_refl))|].
+  - left. exists 4096. split; [left; exact (proj1 (proj1 linked_table inner row eq_refl))|].
     split; [reflexivity|]. split; [reflexivity|]. now split.
 Qed.
 
