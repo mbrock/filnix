@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 720">
+  <title>Flipping bit two moves the pointer from 42 to 17.</title>
+  <rect width="720" height="720" fill="#ece7dc"/>
+  <g font-family="DM Mono, monospace" text-anchor="middle" fill="#192529">
+    <text x="360" y="128" font-size="63">*byte ^= 4;</text>
+    <path d="M80 272H640V448H80Z M360 272V448" fill="#fffefa" stroke="#192529" stroke-width="5"/>
+    <g font-size="96"><text x="220" y="392">17</text><text x="500" y="392">42</text></g>
+    <path d="M500 466V566H220V470M182 508L220 470L258 508" fill="none" stroke="#106566" stroke-width="13"/>
+    <text x="360" y="650" font-size="42" fill="#106566">0x74 ^ 4 = 0x70</text>
+  </g>
+</svg>

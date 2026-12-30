@@ -1006,3 +1006,26 @@ code.cx .arg { white-space: nowrap; }
 code.cx .c-kw { font-weight: 600; }
 /* f(): an empty parameter list keeps its bows. */
 :is(.dterm-c, code.cx) .c-noparams { padding: 0 0.12em; }
+
+/* AMD64 labels span both columns. A wrapped operand stays under its peers. */
+.clause.dterm-amd64 {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 1em;
+  margin: 0;
+  font-family: var(--display-font);
+  overflow-wrap: anywhere;
+  hyphens: none;
+}
+.dterm-amd64 .asm-insn { display: contents; }
+.dterm-amd64 .asm-op { padding-left: .75em; font-weight: 700; }
+.dterm-amd64 .asm-label { grid-column: 1 / -1; font-weight: 650; }
+.dterm-amd64 .asm-label:not(:first-child) { margin-top: .45em; }
+.dterm-amd64 :is(.asm-label, .asm-target) { color: var(--accent); }
+.dterm-amd64 .asm-plt { color: var(--muted); font-size: .85em; }
+.dterm-amd64 .asm-mem { display: inline-block; max-width: 100%; vertical-align: top; }
+.dterm-amd64 :is(.asm-index, .asm-scale) { margin-left: .16em; }
+@container (max-width: 26em) {
+  .drawing .clause.dterm-amd64 { font-size: 14px; column-gap: .6em; }
+  .dterm-amd64 .asm-op { padding-left: .3em; }
+}

@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What if I change one byte of a pointer? · Filnix</title>
+<meta name="description" content="Follow two C functions through nanofil’s certified compiler to the AMD64 instructions that check a pointer and read four bytes.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&amp;family=Public+Sans:ital,wght@0,100..900;1,100..900&amp;display=swap">
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<header class="library"></header>
+<div class="status"><div class="page-frame status-frame">
+  <nav class="crumbs" aria-label="Breadcrumb"><a class="crumb" href="../explainers/">Explainers</a><span class="crumb-sep">›</span><span class="crumb current">Certified C</span></nav>
+  <span class="status-right"><a href="../nanofil/rocq/rocq-backend-Certified.html#copied_safe">Proof</a></span>
+</div></div>
+<main class="page-frame reading">
+<h1>What if I change one byte of a pointer?</h1>
+<p>Suppose I have a pointer to the second integer in an array. I cast the address of the pointer to <code>unsigned char *</code> and flip one bit. Can I still use the pointer?</p>
+<p>We tried it twice. The first time we got the first integer in the array. The second time Fil-C stopped the program. Nanofil’s certified compiler accepted the whole program, including the part that failed.</p>
+<p>To see why, let’s move the pointer back one integer the usual way first. Well, almost the usual way.</p>
+<h2>Which side of the brackets gets the pointer?</h2>
+<pre data-draw="c">int last(int *end) {
+    return (-1)[end];
+}</pre>
+<p>C defines <code>x[y]</code> as <code>*(x + y)</code>. Either operand can be the pointer. So this says exactly what <code>end[-1]</code> says. Pass a pointer just past the array and you get the last element. Pass the beginning and you’ve asked for four bytes before the array.</p>
+<p>How do we tell those two cases apart? Nanofil splits the expression into three instructions: move the pointer, check it, then read. Here’s the optimized intermediate representation (IR) in Rocq notation. The input <code>v0</code> is <code>end</code>.</p>
+<pre data-draw="rocq">Definition last_body :=
+  ir[ %"v6" = %"v0" +p #18446744073709551612;
+      %"chk0" : A = (Check 0 4 Read 1) %"v6";
+      %"v7" : W = (RawLoad (LdNarrow Sw) 0) %"chk0" ].</pre>
+<p>Moving a pointer doesn’t give us permission to read a different object. The addition changes the address by −4 (that enormous number in a 64-bit word) and keeps the original permission, or capability. The check asks whether we can read four bytes starting right there. Only then does the load get its address.</p>
+<p>We need two numbers to tell whether we’ve gone too far back: the address we want to read and the start of the object. Here’s how nanofil uses them in <code>last</code>. The register <code>%r10</code> holds the address we passed in. The start of the object, which Fil-C calls the <a href="https://fil-c.org/how">lower</a>, is on the stack.</p>
+<pre data-draw="amd64">.Llast.start:
+    leaq -4(%r10), %rax
+    movq -40(%rbp), %rcx
+    testq %rcx, %rcx
+    jz .Llast..fail.4.0.1
+    cmpq %rcx, %rax
+    jb .Llast..fail.4.0.1
+    movq -16(%rcx), %rdx
+    subq $4, %rdx
+    jb .Llast..fail.4.0.1
+    cmpq %rdx, %rax
+    ja .Llast..fail.4.0.1
+    movl (%rax), %r10d</pre>
+<p>The parentheses in <code>leaq</code> are a little misleading. The processor computes an address and puts it in <code>%rax</code>. It hasn’t read the integer yet.</p>
+<p>First we need to know where the object starts. The processor fetches the lower from the stack into <code>%rcx</code>. Zero means we have no object to read. Otherwise, if the proposed address falls below the start, the first <code>jb</code> takes us to the error handler. This is where <code>last(a)</code> stops.</p>
+<p>What if the address is inside the object but there are only three bytes left? The compiler reads the exclusive upper bound from the object header, subtracts four and checks for unsigned underflow. The result is the last legal starting address. The <code>ja</code> rejects anything higher. Equality is fine.</p>
+<p>Only the final <code>movl</code> reads the integer. By then the processor has already read memory twice. We’ll come back to who gave it permission to do that.</p>
+<h2>What survives a byte store?</h2>
+<pre data-draw="c">int flip(int **slot, unsigned mask) {
+    unsigned char *byte = (unsigned char *)slot;
+    *byte ^= mask;
+    return **slot;
+}</pre>
+<p>There are two objects here. One holds the pointer. The other holds the integers. On AMD64 the first byte of the pointer contains the low bits of its address. Here’s the part of the listing that changes them, starting just after the one-byte read check.</p>
+<pre data-draw="amd64">    movzbl (%rax), %r11d
+    xorl %ebx, %r11d
+    movzbl %r11b, %r11d</pre>
+<p>After checking that the slot is writable, the processor stores the low byte. Now it needs to read the whole pointer from the same place. Watch which comparison is missing.</p>
+<pre data-draw="amd64">    movb %r11b, (%rax)
+    movq %r10, %rax
+    movq -40(%rbp), %rcx
+    movq -16(%rcx), %rdx
+    subq $8, %rdx
+    jb .Lflip..fail.8.0.8
+    cmpq %rdx, %rax
+    ja .Lflip..fail.8.0.8
+    testb $4, -2(%rcx)
+    jnz .Lflip..fail.8.0.8
+    testb $7, %al
+    jnz .Lflip..fail.8.0.8</pre>
+<p>If the first byte fits, do all eight fit? We’re starting at exactly the same address, so there’s no reason to check the beginning again. We still have to check the other end. This time we subtract eight. The last two tests reject a freed object and a misaligned pointer slot.</p>
+<p>Why didn’t we just change which object we can read? The bytes we can edit hold only the address. Fil-C saves the lower separately, in what it calls shadow memory. Here’s how the processor finds the matching entry. It subtracts the start of the object containing the slot from the address of the slot, then uses the same offset in the shadow.</p>
+<pre data-draw="amd64">    movq %rax, %rsi
+    subq %rcx, %rsi
+    movq (%rdx,%rsi), %rsi</pre>
+<p>After handling entries that need another lookup, the code brings the two halves back together:</p>
+<pre data-draw="amd64">.Lflip.start..4.have:
+    movq (%rax), %rax
+    movq %rsi, %rcx</pre>
+<p>Does permission to read a pointer give us permission to follow it? Watch <code>%rax</code> in the first instruction. It starts out pointing at the slot and ends up holding whatever address we cooked up.</p>
+<p>It doesn’t. The compiler starts over with the four-byte check we saw in <code>last</code>. It compares the edited address with the bounds of the original array object, even if the new address happens to point into some other object.</p>
+<h2>What happened on the four runs?</h2>
+<p>Here’s the rest of the program. Save the three C examples in order as <code>bits.c</code>. The arguments just select a call.</p>
+<pre data-draw="c">int main(int argc, char **argv) {
+    int a[] = {17, 42};
+    int *p = a + 1;
+    if (argc == 1) return last(a + 2);
+    if (argc == 2) return last(a);
+    if (argc == 3) return flip(&amp;p, 4);
+    return flip(&amp;p, 32);
+}</pre>
+<p>We used GNU <code>as</code> and the staging Fil-C compiler to assemble and link the listing. Here <code>FILCC</code> names that compiler.</p>
+<pre data-draw="bash">nanofil --certified -O cc bits.c &gt; bits.s
+as bits.s -o bits.o
+"$FILCC" bits.o -o bits</pre>
+<p>With no arguments, <code>./bits</code> exited with status 42. With one argument, Fil-C reported a read below the lower bound. With two arguments, <code>./bits x y</code> exited with status 17.</p>
+<p>With three arguments we got a particularly nice diagnostic. The runtime printed three addresses. Here are their last four hex digits: the proposed address was <code>e254</code>, the lower was <code>e270</code> and the upper was <code>e280</code>.</p>
+<p>So the pointer started at <code>e274</code>. Flipping bit two would have taken us to <code>e270</code>, right on the first integer. Flipping bit five took us to <code>e254</code>, 28 bytes before the object. On another run the same bit flip can move the address forward instead.</p>
+<p>Also, count the bytes from <code>e270</code> to <code>e280</code>. We asked for eight and the runtime gave us sixteen. Fil-C checks the bounds of the allocation. You can’t use this check to enforce every C array bound, or to make this trick portable C.</p>
+<h2>Who checks the reads in the check?</h2>
+<p>Go back to <code>movq -16(%rcx), %rdx</code>. The header is outside the range that the C pointer lets us read. If the compiler had used the address we edited as the base of that instruction, the check itself could read somebody else’s memory.</p>
+<p>The <a href="../nanofil/rocq/rocq-backend-Gimso.html#memory_safe">safety theorem</a> asks about each memory access the modeled processor attempts, including the ones in the check. The proof accounts for the stack slot as part of the call frame and the header as metadata for a genuine lower. The integer read needs permission from a capability in a reachable IR state.</p>
+<p>Suppose we made a mistake and checked just three bytes. How would the proof catch it? First we <a href="../nanofil/rocq/rocq-backend-SelectLoadLine.html#load_decode">decode the instruction</a> to find out what the processor will try to do. Our <code>movl</code> attempts to read four bytes at <code>%rax</code>. We can tell that much even if the read would fail.</p>
+<p>Then we <a href="../nanofil/rocq/rocq-backend-SelectLoadSegment.html#load_segment_by">put the check and the load together</a>. We have to show that the address we checked is the one we use, and that the number of bytes we read is at most the number we checked. With our hypothetical mistake we’d have to prove that four is at most three.</p>
+<p>Rocq proves this once for a whole family of loads. When you pass <code>--certified</code>, nanofil checks that the final IR validates, that the proof covers the whole file and that the assembly labels are unique. If a check fails, you get no listing. If it succeeds, the <a href="../nanofil/rocq/rocq-backend-Certified.html#copied_safe">compiler theorem</a> applies to the same listing the ordinary optimized compiler produces.</p>
+<p>The theorem assumes a properly prepared call, correct linking and a runtime that keeps its promises. It concerns the AMD64 listing in the model. It doesn’t verify our assembler or linker, or prove that the frontend understood the C. The numbers 17 and 42 came from running the program. The guarantee we wanted also applies to the two runs that never returned an integer.</p>
+</main>
+</body>
+</html>

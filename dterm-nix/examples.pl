@@ -5,6 +5,7 @@
 */
 :- use_module(library(sgml), [load_xml/3]).
 :- use_module(library(filesex), [directory_member/3]).
+:- use_module('../nanofil/web/amd64_draw', [amd64_fence//1]).
 :- use_module('../nanofil/web/bash_draw', [bash_fence//1]).
 :- use_module('../nanofil/web/c/c_draw', [c_fence//2]).
 :- use_module('../nanofil/web/rocq/rocq_draw', [rocq_fence//1]).
@@ -49,7 +50,7 @@ examples(Page, N) -->
       sub_string(Rest, 0, _, After, Markup), sub_string(Rest, _, After, 0, Tail),
       load_xml(string(Markup), [element(pre, ['data-draw'=Lang], [Source])], []),
       atom_string(Source, Text),
-      memberchk(Lang-Label, [bash-'Bash', c-'C', nix-'Nix', rocq-'Rocq']),
+      memberchk(Lang-Label, [amd64-'AMD64', bash-'Bash', c-'C', nix-'Nix', rocq-'Rocq']),
       ( once(phrase(example(Lang, N, Text), Drawing)) -> true
       ; format(user_error, "Cannot draw ~w example ~d: ~s~n", [Lang, N, Text]), halt(1) ),
       Next is N + 1 },
@@ -60,6 +61,7 @@ examples(Page, N) -->
     examples(Tail, Next).
 examples(Page, _) --> raw(Page).
 
+example(amd64, _, Text) --> amd64_fence([Text]).
 example(bash, _, Text) --> bash_fence([Text]).
 example(rocq, _, Text) -->
     { split_string(Text, "\n", "", Lines) }, rocq_fence(Lines).
