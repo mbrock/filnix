@@ -71,8 +71,9 @@ Proof.
   pose proof (SelectScope.checked_on _ _ _ _ Routes X Here) as H. cbn beta in H. rewrite Call in H. now apply sound.
 Qed.
 
+Let provide := DirectGetter.library files V i.
 Definition check s os := DirectFrame.flat md s && SelectScope.all_on (family_with true false) md s &&
-  SelectScope.all_on (DirectSelect.selected os) md s && routes s.
+  SelectScope.all_on (DirectSelect.selected provide os) md s && routes s.
 Lemma checked s os : check s os = true -> DirectSelect.checks files units V i D s os.
 Proof.
   unfold check. rewrite !andb_true_iff. intros [[[Flat Family] Cases] Routes].
@@ -85,7 +86,7 @@ Qed.
 Let scope := SelectInvoke.no_local_objects.
 Definition mixed os := forallb (SelectScope.includes scope) md && SelectScope.closed_calls md scope &&
   ImageLocalBindings.checked md (code A) scope && SelectScope.all_on (family_with true false) md scope &&
-  SelectScope.all_on (DirectSelect.mixed os) md scope && routes scope.
+  SelectScope.all_on (DirectSelect.mixed provide os) md scope && routes scope.
 
 Lemma admitted os f : In (IFunc f) md -> check (fun _ => true) os || mixed os = true ->
   exists s, DirectSelect.checks files units V i D s os /\ s f = true.

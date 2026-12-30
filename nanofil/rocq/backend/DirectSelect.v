@@ -24,7 +24,7 @@ From Backend Require Import ImageRedirect OpenLocated SelectTrack.
 From Backend Require SelectCrossProtect LinkedRows InitialCaps Marked FileCuts.
 From Backend Require Lift ReturnCut Dispatch ExitHistory PacketRoot DirectFrame DirectMachine.
 From Backend Require DirectCall DirectPolicy ImageLocalBindings SelectLifetime SelectReserved.
-From Backend Require SelectCold SelectGetterForm SelectGetterRun ImageGet.
+From Backend Require DirectGetter.
 From Backend Require LibraryOffer LibraryReceipt LibrarySegment LibraryTransmit SelectProjection.
 Section Image.
 Context {count : nat}.
@@ -286,18 +286,18 @@ Let lo := layout_of md.
 
 (** The ordinary rules handle most instructions. At a return we also
     record the final memory. At an external call we require the direct
-    path with no local continuation through a [[thunk]]. For local data
-    we check that the linker cannot redirect the [[getter]] call. *)
-Definition selected os prog x := Dispatch.handles prog x ||
+    path with no local continuation through a [[thunk]]. A [[getter]]
+    can run locally or ask the library for the imported pointer. *)
+Definition selected provide os prog x := Dispatch.handles prog x ||
   (SelectFamilies.fam_return x && ImageLibraryLines.ordinary (emitted x)) ||
   (fam_outside prog x && match resumes os prog x with [] => true | _ => false end) ||
-  (SelectCold.getter_family prog x && SelectGetterForm.fam_get prog x && ImageGet.visible (output_lines os)).
+  DirectGetter.accepts provide os prog x.
 Definition resolved x := exists j n sig r args dst q, request x = Some (n,sig,r,args) /\
   SelectRuntime.fast_object w n = Some (sig,dst) /\ overrides files units i (SelectOutsideForm.target n sig) j q.
 (** A file may keep local objects if it never suspends a caller in
     that file. Otherwise we check that each local call stays in the
     file and that no suspended function can own local objects. *)
-Definition mixed os prog x := selected os prog x || fam_call prog x.
+Definition mixed provide os prog x := selected provide os prog x || fam_call prog x.
 
 Lemma empty_names f ls : local_objects f = [] -> SelectLifetime.named f ls -> ls = [].
 Proof.
@@ -313,9 +313,10 @@ Proof.
   destruct (local_objects (fn x)); [auto|discriminate].
 Qed.
 
-Definition cases s os := (DirectFrame.flat md s = true /\ SelectScope.all_on (selected os) md s = true) \/
+Let provide := DirectGetter.library files V i.
+Definition cases s os := (DirectFrame.flat md s = true /\ SelectScope.all_on (selected provide os) md s = true) \/
    (SelectScope.closed_calls md s = true /\ (forall f, s f = true -> local_objects f = []) /\
-    ImageLocalBindings.checked md (code A) s = true /\ SelectScope.all_on (mixed os) md s = true).
+    ImageLocalBindings.checked md (code A) s = true /\ SelectScope.all_on (mixed provide os) md s = true).
 Definition checks s os := SelectScope.all_on (family_with true false) md s = true /\ cases s os /\
   forall x, In x (items md) -> s (fn x) = true -> fam_outside md x = true -> resolved x.
 Let E := LinkedIR.E_link L.
@@ -376,7 +377,7 @@ Proof.
     { intros d ->. exact (conj (proj1 (proj1 (SelectRuntime.ready_at _ _ _ Ready))) Admit). }
     assert (Class : s (fn x) = true /\ (lc_callers l = [] \/ lf_locals (lc_frame l) = []) /\
       Forall (fun p => local_objects (lf_fn (fst p)) = [] /\ lf_locals (fst p) = []) (lc_callers l) /\
-      (selected os md x = true \/ (fam_call md x = true /\ SelectScope.outgoing md s (fn x) /\ stays_on m (emitted x)))).
+      (selected provide os md x = true \/ (fam_call md x = true /\ SelectScope.outgoing md s (fn x) /\ stays_on m (emitted x)))).
     { destruct Cases as [[Flat Rows]|(Closed & Nil & Bind & Rows)].
       - destruct (DirectFrame.reached_inside E md ge _ s (proj1 Base) Flat Entry c l eq_refl Actual) as [Here Empty].
         rewrite (proj1 (proj2 Site)) in Here. rewrite Empty. split; [exact Here|]. split; [now left|].
@@ -402,7 +403,7 @@ Proof.
          exact (call_preserving (OutsideStep:=E) w md os a ge (fun _ _ _ => false) true false Built Unique Typed Valid s Family
            (ReturnCut.local L w ge) m Honest x c l pc u Calls (local_call _ LocalCall) Site Cut Prefix Inv Stay). }
     unfold selected in Test. rewrite !orb_true_iff,!andb_true_iff in Test.
-    destruct Test as [[[Ok|[Ret Local]]|[Call NoneLeft]]|[[Data Get] Visible]].
+    destruct Test as [[[Ok|[Ret Local]]|[Call NoneLeft]]|Get].
     - exact (Embed normal _ _ _ (fun _ _ _ h => or_introl h) (Run x c l pc u Ok Site Cut Prefix State)).
     - pose proof (return_preserving (OutsideStep:=E) w md os a ge (fun _ _ _ => false) true false Built Unique Typed m
         (SelectRuntime.linked_origins _ _ Honest) Valid Plain Reads Base x c l pc u Ret Site Cut Prefix Inv Actual
@@ -420,11 +421,8 @@ Proof.
         (All i) Linker Routes Honest Ready os a m Built Eq Policy x l pc u Call _ (Resolve x (proj1 Site) Here Call) Site Cut Prefix Empty State).
       change (resumes os md x = []). now destruct (resumes os md x).
     - apply (Carry normal _ _ _ (fun _ _ _ h => or_introl h) Trace Actual).
-      refine (SelectGetterRun.getter_run_by w md os a ge m Honest Valid Built Unique Env
-        (fun y Y => SelectFamilies.origin_address md os a Built y "c" Y (or_introl eq_refl)) _ c x _ l pc u Get Site Cut Prefix Inv).
-      + intros n dst remote t Label Bound. unfold stays. rewrite Policy. rewrite <- Listing in Label,Bound,Visible.
-        exact (ImageGet.here files locate units relocate i n dst remote t Visible Linker Label Bound).
-      + congruence. }
+      refine (DirectGetter.run files locate units relocate V i D os a m c x l pc u Linker Services
+        Valid Built Listing Unique Env Honest (f_equal SelectRun.leaves Policy) Get Site Cut Prefix Inv). }
   destruct (Seed c p (conj Ready Admit) (conj O Service) At) as (fr & st & fuel & _ & _ & _ & Cut & Init).
   exists (cuts os md),(rep os md state), (mkLConfig (Located.placed fr st) [] (call_memory c) fuel).
   split; [exact Restart|]. split; [exact (proj2 (proj2 (proj2 Init)))|].

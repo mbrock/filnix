@@ -3,6 +3,8 @@
     defines the function, then check that naming the wrong file fails. *)
 From Stdlib Require Import List String ZArith Bool.
 From Nanofil Require Import Term Syntax.
+From Nanofil Require Values Semantics.
+From Backend Require DirectGetter SelectImportedExample SelectFunctionGetExample.
 From Nanofil Require Validate IRNotation.
 From Backend Require Import Asm Amd64Compiled Amd64AuditCompiler Amd64Machine Amd64Memory Amd64Word
   SelectTerms SelectCrossEdge SelectCrossPair SelectLinkExample OverrideExample.
@@ -78,13 +80,29 @@ End Mixed.
 Section Data.
 Import SelectDriverExample.Getter.
 Example local_data :
-  SelectScope.all_on (DirectSelect.selected outputs) program (fun _ => true) = true /\
+  SelectScope.all_on (DirectSelect.selected (fun _ => false) outputs) program (fun _ => true) = true /\
   DirectNarrow.check SelectCrossImage.shared program = true /\
   DirectInventory.op_ok SelectCrossImage.shared program (Let (TAtom "p") P Copy [Global (TAtom "node")]) = true /\
-  DirectSelect.selected ([[Dir (DHidden (LSym "pizlonated_node"))]] :: outputs) program request = false /\
+  DirectSelect.selected (fun _ => false) ([[Dir (DHidden (LSym "pizlonated_node"))]] :: outputs) program request = false /\
   DirectInventory.op_ok SelectCrossImage.shared program (Let (TAtom "p") P Copy [Global (TAtom "missing")]) = false.
 Proof. vm_compute. repeat split. Qed.
 End Data.
+
+(** A local function supplies its own address. The library data example
+    instead needs the payload address, not the address of its cache. *)
+Example local_function : let md := SelectFunctionGetExample.md in
+  SelectScope.all_on (DirectSelect.selected (fun _ => false) (SelectDriverExample.build md)) md (fun _ => true) = true.
+Proof. vm_compute. reflexivity. Qed.
+
+Example library_data : let md := [IFunc SelectImportedExample.address_of_g] in
+  let n := TAtom "g" in let os := SelectDriverExample.build md in
+  let provide := fun b => DirectGetter.agrees SelectImportedExample.imports
+    (Semantics.mkGenv md [(n,Values.mkPtr b (Values.Obj (Values.global_id b)))] (fun _ _ => None)) in
+  SelectScope.all_on (DirectSelect.selected (provide 64) os) md (fun _ => true) = true /\
+  SelectScope.all_on (DirectSelect.selected (provide 16) os) md (fun _ => true) = false /\
+  DirectGetter.absent (output_lines os) n = true /\
+  DirectGetter.absent [Label (LSym "pizlonated_g"); Layout.ins0 "ret" []] n = false.
+Proof. vm_compute. repeat split. Qed.
 
 (** Neither file needs a loan. The caller invokes the leaf through a
     function import, and the failure reporters stop execution. *)

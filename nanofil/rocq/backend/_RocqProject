@@ -1942,6 +1942,7 @@ LibraryRegistered.v
 LibraryCut.v
 LibrarySegment.v
 LibraryTransmit.v
+DirectGetter.v
 DirectSelect.v
 DirectCheck.v
 DirectInventory.v

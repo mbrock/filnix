@@ -68,13 +68,14 @@ Proof.
     unfold LibrarySegment.row,named. cbn [site_name]. rewrite term_eqb_refl. exact Row.
 Qed.
 
+Let provide := DirectGetter.library files V i.
 Definition checks s os :=
   let t := fun f => s f && no_local_objects f in
   ((DirectFrame.flat md s && SelectScope.all_on (family_with true false) md s &&
-    SelectScope.all_on (DirectSelect.selected os) md s) ||
+    SelectScope.all_on (DirectSelect.selected provide os) md s) ||
    (forallb (SelectScope.includes (fun f => negb (s f) || no_local_objects f)) md &&
     SelectScope.closed_calls md t && ImageLocalBindings.checked md (code A) t &&
-    SelectScope.all_on (family_with true false) md t && SelectScope.all_on (DirectSelect.mixed os) md t)) &&
+    SelectScope.all_on (family_with true false) md t && SelectScope.all_on (DirectSelect.mixed provide os) md t)) &&
   SelectScope.all_on (fun prog x => negb (fam_outside prog x) || check x) md s.
 Theorem start s os p : (forall j, built (files j)) -> image_linked files locate units relocate ->
   DirectManifest.providers_ok raw units V providers = true -> PacketRoot.stack_space w c -> PacketRoot.overflow_backed w c -> grants s ->
@@ -86,7 +87,7 @@ Theorem start s os p : (forall j, built (files j)) -> image_linked files locate 
 Proof.
   intros All Linker Ok Space Overflow Grants Services Envs Built Checks Admit Honest Outside Sites Ready At.
   unfold checks in Checks. apply andb_true_iff in Checks as [Cases Resolve].
-  assert (Scope : exists sc, (SelectScope.all_on (family_with true false) md sc = true /\ DirectSelect.cases files i sc os) /\ sc (call_function c) = true /\
+  assert (Scope : exists sc, (SelectScope.all_on (family_with true false) md sc = true /\ DirectSelect.cases files V i sc os) /\ sc (call_function c) = true /\
     (forall f, sc f = true -> s f = true)).
   { apply orb_true_iff in Cases as [Flat|Nested].
     - rewrite !andb_true_iff in Flat. destruct Flat as [[F Fam] Sel].

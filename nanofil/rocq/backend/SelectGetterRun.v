@@ -41,19 +41,23 @@ Proof.
     exists dst. split; [exact Label|]. apply nth_error_Some. rewrite (proj1 (placed_cons _ _ _ _ Lines)). discriminate.
 Qed.
 
-(** Only a call through the procedure linkage table can need a weak
-    binding or an answer from another file. A local data copy can use
-    this rule even if the file has other, unresolved imports. *)
+(** A local [[getter]] needs no evidence about the file's imports.
+    For a call through the procedure linkage table we ask about the
+    symbol that this instruction names. *)
+Definition external_name x := match action x with
+  | Instruction _ _ _ (EPlain _ (PAbi [AOrigin; AGetter (GetExternal n) _])) => Some n
+  | _ => None end.
+
 Theorem getter_run_by {result : FileCall.exit_contract} (mode : routing a) : SelectRuntime.honest w rt -> validated md -> force_pieces (module_code_allocated md) = Some os ->
   unique_labels (output_lines os) = true -> environment_of md rt ge ->
   (forall x, In x (items md) -> exists loc, symbol_address rt (origin_label (cx_name (rc_cx (context x))) "c") = Some loc /\
     0 <= loc < size_modulus S64) ->
   (forall n dst remote u, label_pc (output_lines os) (getter_symbol (name_text n)) = Some dst ->
     (dst < List.length (output_lines os))%nat -> stays mode (ins0 "call" [get_operand remote n]) u) ->
-  forall c x, (SelectCold.getter_family md x = false -> SelectWeak.weak_links w md ge /\
-    (forall n, value_only_import md n \/ SelectRuntime.outside_name md n -> copies_global md n -> forall base,
-      SelectRuntime.function_lower w n = Some base -> lookup n (ge_globals ge) = Some (mkPtr base (Fn n))) /\
-    (forall n, copies_global md n -> imported_ok md n = true ->
+  forall c x, (forall n, external_name x = Some n -> copies_global md n ->
+    (imported_ok md n = false -> SelectWeak.weak_links w md ge) /\
+    (imported_ok md n = true ->
+      (forall base, SelectRuntime.function_lower w n = Some base -> lookup n (ge_globals ge) = Some (mkPtr base (Fn n))) /\
       crossing (policy_of mode) (output_lines os) w md ge c n)) ->
   forall l pc u, fam_get md x = true -> site os md x l pc -> cuts os md pc = true -> reaches mode c pc u ->
     inv_by w md os a ge allow_locals mode c l pc u ->
@@ -142,19 +146,19 @@ Proof.
       Valid Plain Reads Built Labels Environment Honest Ready Outside _ At Plan Ctx Check Prepared Back Before Current Parents
       ltac:(eapply SelectMapLocal.same_words; [| |exact Scanned]; reflexivity) Free TLS Addr Reach Call Room _).
     { destruct remote.
-      - destruct (Remote ltac:(unfold SelectCold.getter_family; now rewrite Act)) as (Weak & _ & Cross).
-        apply orb_true_iff in Test as [Test|Test].
-        + right. split; [reflexivity|]. split; [exact (proj2 (imported_copy _ _ _ Valid Built Test))|now apply Cross].
-        + left. destruct (SelectWeak.weak_spec _ _ _ _ _ Built Weak Copied Test) as [Obj|(target & dst & Label & Body & _)]; [now apply LocalObj|].
+      - destruct (Remote n ltac:(unfold external_name; now rewrite Act) Copied) as [Weak Import].
+        unfold plt_ok in Test. destruct (imported_ok md n) eqn:CheckImport.
+        + right. split; [reflexivity|]. split; [exact (proj2 (imported_copy _ _ _ Valid Built CheckImport))|exact (proj2 (Import eq_refl))].
+        + left. destruct (SelectWeak.weak_spec _ _ _ _ _ Built (Weak eq_refl) Copied Test) as [Obj|(target & dst & Label & Body & _)]; [now apply LocalObj|].
           eapply LocalRoute; [exact Label|]. apply nth_error_Some. rewrite (proj1 (placed_cons _ _ _ _ (proj1 Body))). discriminate.
       - left. apply LocalObj. now apply LocalValue. }
     { destruct remote.
-      - destruct (Remote ltac:(unfold SelectCold.getter_family; now rewrite Act)) as (Weak & Imports & _).
-        apply orb_true_iff in Test as [Test|Test].
-        2: { right. destruct (SelectWeak.weak_spec _ _ _ _ _ Built Weak Copied Test) as [Obj|(target & dst & Label & Body & Same & Obj)]; [now left|].
+      - destruct (Remote n ltac:(unfold external_name; now rewrite Act) Copied) as [Weak Import].
+        unfold plt_ok in Test. destruct (imported_ok md n) eqn:CheckImport.
+        2: { right. destruct (SelectWeak.weak_spec _ _ _ _ _ Built (Weak eq_refl) Copied Test) as [Obj|(target & dst & Label & Body & Same & Obj)]; [now left|].
           right. exists target,dst. split; [exact Label|]. split; [exact Body|]. split; [exact Same|]. split; [exact Obj|]. intros t. now apply LocalObj. }
-        destruct (imported_copy _ _ _ Valid Built Test) as [Value External]. left. split; [reflexivity|].
-        exact (conj (Value Copied) (conj (Imports n (Value Copied) Copied) External)).
+        destruct (imported_copy _ _ _ Valid Built CheckImport) as [Value External]. left. split; [reflexivity|].
+        exact (conj (Value Copied) (conj (proj1 (Import eq_refl)) External)).
       - right. left. now apply LocalValue. }
     clear Copy. intros t base cap more ro' arr after Lookup AX DX Mapped Frame Retained Live' Wait' Slots Lock Root OldStack Trace KeepWords. rewrite Interior by lia.
     destruct (here _ _ _ _ _ _ _ _ Frame) as (pl & rc & Plan' & Ctx' & Body).
@@ -226,9 +230,11 @@ Theorem getter_run (hs : nat -> nat -> havoc) {result : FileCall.exit_contract} 
     0 <= loc < size_modulus S64) -> preserving w md os a ge allow_locals hs (result:=result) (fam_get md).
 Proof.
   intros H V B U E W I O x c l pc u.
-  refine (getter_run_by (FileRun a hs) H V B U E O _ c x (fun _ => conj W (conj I _)) l pc u).
+  refine (getter_run_by (FileRun a hs) H V B U E O _ c x _ l pc u).
   - intros. reflexivity.
-  - intros n _ _ p v state K ro arr s line _ _ Impossible. discriminate.
+  - intros n _ Copy. split; [intros; exact W|]. intros Test. split.
+    + exact (I n (proj1 (imported_copy _ _ _ V B Test) Copy) Copy).
+    + intros p v state K ro arr s line _ _ Impossible. discriminate.
 Qed.
 End File.
 End CallerMode.
