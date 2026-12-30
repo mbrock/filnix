@@ -766,6 +766,12 @@ ftlc.overrideAttrs (
         "$out/bin/ftlc-ptr-link" "$collector" containers.o containers
         ./containers <<< '42x42!' > result 2>&1
         test "$(cat result)" = 'ABC!D'
+        faultArgs=()
+        for fault in parse sort count readonly moved; do
+          # Each extra argument selects the next fault in containers.cpp.
+          faultArgs+=("$fault")
+          if ./containers one two three four five six seven eight "''${faultArgs[@]}" > /dev/null 2>&1; then exit 1; else test $? = 132; fi
+        done
         if ./containers read three bytes into two bytes of storage <<< '42x42!' > /dev/null 2>&1; then exit 1; else test $? = 132; fi
         if ./containers stale > /dev/null 2>&1; then exit 1; else test $? = 132; fi
         if ./containers short set > /dev/null 2>&1; then exit 1; else test $? = 132; fi

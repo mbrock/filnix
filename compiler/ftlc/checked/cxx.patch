@@ -20,7 +20,7 @@
      auto it = fp_dispatchers_.find(key);
 --- a/src/front/parser.cpp
 +++ b/src/front/parser.cpp
-@@ -115,7 +115,17 @@
+@@ -115,7 +115,18 @@
                                "__pz_read", "__pz_checked_format", "__pz_slow_store", "__pz_target"})
              prog_.roots.push_back(rt(f));
          drain_lazy();
@@ -28,6 +28,7 @@
 +        if (prog_.cxx) {
 +            for (const char* name : {"sdata", "slen", "ssetlen", "str_free", "str_copy", "str_append_raw", "str_push",
 +                    "str_substr", "cmp_bytes", "str_lt", "str_eq", "memeq", "str_find_raw", "str_find_char", "hash_str",
++                    "index_of", "str_from_u64", "str_from_i64", "parse_u64",
 +                    "str_hash", "vec_set_capacity", "vec_alloc", "reverse", "node_free", "free_later", "scap", "fmt_u64", "str_set", "str_cat",
 +                    "u64_dec_fast", "msg_put", "terminate_msg", "guard_acquire", "guard_release", "guard_abort"})
 +                prog_.roots.push_back(rt(String("__pz_checked___ftl_") + name));
@@ -98,6 +99,15 @@
              seq = comma(
                  seq, assign(member(deref(var_ref(ps, loc), loc), off, long_type), int_lit(0, long_type, loc))
              );
+@@ -2124,7 +2131,7 @@
+         descending = is_hook(ct->name, HookId::lib_greater);
+         comparator_is_less = is_hook(ct->name, HookId::lib_less);
+     }
+-    bool fast = !et->is_enum
++    bool fast = !parse_setup.pizlo_stack && !et->is_enum
+         && (et->kind == TypeKind::Int || et->kind == TypeKind::Long || et->kind == TypeKind::UInt || et->kind == TypeKind::ULong
+             || (et->kind == TypeKind::Double && !lex_options.strict_std) || et->is_string());
+     bool stable = name == "stable_sort";
 @@ -4352,7 +4357,9 @@
          expect(Tok::RParen);
          return vec_convert(v, to, loc);
@@ -238,6 +248,22 @@
          Var* topv = new_temp(ptr(void_type), loc);
          Expr* set_top = assign(var_ref(topv, loc), cast(rt_top, ptr(void_type)));
          Expr* rel = release(var_ref(topv, loc));
+--- a/src/rt/prelude/algorithm.hpp
++++ b/src/rt/prelude/algorithm.hpp
+@@ -351,5 +351,5 @@
+ template <class It, class T> It find(It first, It last, const T& v) {
+   if constexpr (__ftl_seg_v<It>) return __ftl_seg_find(first, last, v);
+-  if constexpr (__ftl_scalar_ptr_v<It> && is_integral_v<T> && sizeof(*first) == 4
++  if constexpr (!__builtin_ftl_checked() && __ftl_scalar_ptr_v<It> && is_integral_v<T> && sizeof(*first) == 4
+                 && !is_volatile_v<remove_reference_t<decltype(*first)>>) {
+     if ((__builtin_ftl_isa() & 256) && last - first >= 64) {
+@@ -383,5 +383,5 @@
+   if constexpr (__ftl_seg_v<It>) return __ftl_seg_count(first, last, v);
+-  if constexpr (__ftl_scalar_ptr_v<It> && is_integral_v<T> && sizeof(*first) == 1
++  if constexpr (!__builtin_ftl_checked() && __ftl_scalar_ptr_v<It> && is_integral_v<T> && sizeof(*first) == 1
+                 && !is_volatile_v<remove_reference_t<decltype(*first)>>) {
+     auto e = (remove_cvref_t<decltype(*first)>)v;
+     if (!__builtin_is_constant_evaluated())
 --- a/src/rt/prelude/iostream.hpp
 +++ b/src/rt/prelude/iostream.hpp
 @@ -793,3 +793,7 @@

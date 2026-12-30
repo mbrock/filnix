@@ -7,6 +7,9 @@
 #include <iomanip>
 #include <memory>
 #include <sstream>
+#include <algorithm>
+#include <charconv>
+#include <numbers>
 #ifdef THREADED
 #include <pthread.h>
 static int caught;
@@ -44,6 +47,32 @@ static void *worker(void *p) { return check((int *)p) ? p : nullptr; }
 #endif
 
 int main(int argc, char **) {
+    char hex[] = {'a', 'F'};
+    unsigned long parsedValue = 0;
+    auto parsed = std::from_chars(hex, hex + (argc == 10 ? 3 : 2), parsedValue, 16);
+    if (parsed.ptr != hex + 2 || parsedValue != 175) return 16;
+    const char large[] = "184467440737095516160!";
+    auto overflow = std::from_chars(large, large + 22, parsedValue);
+    if (overflow.ptr != large + 21 || overflow.ec != std::errc::result_out_of_range || parsedValue != 175) return 17;
+    char digits[] = {'1', '2', '3', '4', '5'};
+    unsigned small = 0;
+    if (std::from_chars(digits, digits + 5, small).ptr != digits + 5 || small != 12345) return 22;
+    if (std::to_string(~0UL) != "18446744073709551615" ||
+        std::to_string(-9223372036854775807L - 1) != "-9223372036854775808") return 18;
+    double a[] = {4, -2, 3};
+    std::sort(a, a + (argc == 11 ? 4 : 3));
+    if (a[0] != -2 || a[1] != 3 || a[2] != 4) return 19;
+    if (std::count(hex, hex + (argc == 12 ? 3 : 2), 'F') != 1) return 20;
+    int ids[64] = {};
+    ids[63] = 5;
+    if (std::find(ids, ids + 64, 5) != ids + 63) return 21;
+    if (argc == 13) *const_cast<volatile double *>(&std::numbers::pi) = 0;
+    std::vector<std::string> words;
+    words.emplace_back("first string with heap storage");
+    auto &stale = words[0];
+    words.emplace_back("second");
+    if (words[0] != "first string with heap storage" || words[1] != "second") return 23;
+    if (argc == 14) return stale.size();
     std::string path("a/b.c/d");
     if (path.rfind('/') != 5 || path.find_last_of("./", 4) != 3) return 5;
     if (argc == 3) return path.find_first_of("x", 0, 3);

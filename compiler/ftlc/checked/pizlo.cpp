@@ -45,6 +45,7 @@ static bool checked(const Function* f) {
                                f->name == "ws" || f->name == "noskipws" || f->name == "skipws" ||
                                f->name == "uppercase" || f->name == "nouppercase" ||
                                f->name == "__ftl_inbuf" || f->name == "__ftl_put_pad" || f->name == "setw" ||
+                               f->name == "stoi" || f->name == "__ftl_sto_fail" || f->name == "__ftl_dec_prefix8" ||
                                f->name == "hex" || f->name == "oct" || f->name == "dec" || f->name == "__ftl_space" ||
                                f->name == "__ftl_throw_bad_cast" || f->name.starts_with("__ftl_cb_") ||
                                f->name == "__ftl_tie_flush" || f->name == "__ftl_tie_flush_slow" || f->name == "__ftl_errbuf" ||
@@ -66,7 +67,8 @@ static bool checked(const Function* f) {
             f->name == "__ftl_elem_copy" ||
             (f->name.starts_with("__ftl_vec_") && !f->name.starts_with("__ftl_vec_set_capacity") &&
              !f->name.starts_with("__ftl_vec_alloc") && f->name != "__ftl_vec_reservation") ||
-            f->name == "__ftl_str_set_cstr" ||
+            f->name == "__ftl_vecx_slot" || f->name == "__ftl_vecx_finish" ||
+            f->name == "__ftl_str_set_char" || f->name == "__ftl_str_set_cstr" ||
             f->name == "__ftl_str_cstr" || f->name == "__ftl_str_append_cstr" || f->name == "__ftl_str_cmp_sub" ||
             f->name == "__ftl_str_cmp_cstr" || f->name == "__ftl_str_cmp_raw" || f->name == "__ftl_str_eq_raw" ||
             f->name == "__ftl_str_splice" || f->name == "__ftl_str_append_sub" ||
@@ -364,6 +366,12 @@ struct Images {
             // Do it before creating the relocation to its four-byte cell.
             if (errno_cell(g) || cxx_tls(g) >= 0) g.tls = false;
             else if (g.runtime_data && g.name == "environ") environment = true;
+            // These constexpr objects have no native pointers. Give each
+            // its own read-only bounds, including the empty range adapters.
+            else if (g.runtime_data && !g.tls && g.relocs.empty() &&
+                     ((g.size == 8 && g.name == "pi") ||
+                      (g.size == 1 && (g.name == "nullopt" || g.name.starts_with("__ranges_obj_") ||
+                                       g.name.starts_with("__views_"))))) {}
             else if (g.tls || (g.runtime_data && !writable(g) && g.name != "__ftl_olen" && g.name != "__ftl_oflushed" &&
                 g.name != "__ftl_osynced" && g.name != "__ftl_vec_floor" && g.name != "stdin" && g.name != "stdout" && g.name != "stderr"))
                 fatal("--pizlo-stack: unsupported static address %s", g.name.c_str());

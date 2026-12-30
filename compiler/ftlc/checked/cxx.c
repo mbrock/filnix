@@ -92,6 +92,12 @@ long __pz_checked___ftl_str_find_char(struct __ftl_string *s, int c, long from) 
     char ch = c;
     return __pz_checked___ftl_str_find_raw(s, &ch, 1, from);
 }
+long __pz_checked___ftl_index_of(const char *p, long from, long n, int c) {
+    if (from < 0) return -1;
+    for (long i = from; i < n; ++i)
+        if ((unsigned char)p[i] == (unsigned char)c) return i;
+    return -1;
+}
 unsigned long __pz_checked___ftl_hash_str(const char *p, long n) {
     unsigned long h = 14695981039346656037UL;
     for (long i = 0; i < n; ++i) h = (h ^ (unsigned char)p[i]) * 1099511628211UL;
@@ -141,6 +147,27 @@ int __pz_checked___ftl_fmt_u64(char *b, unsigned long v) {
     do { b[--i] = '0' + v % 10; v /= 10; } while (v);
     return i;
 }
+// from_chars must consume the rest of the digits even after overflow.
+long __pz_checked___ftl_parse_u64(const char *first, const char *end, int base, unsigned long *out, int *overflow) {
+    unsigned long v = 0;
+    const char *p = first;
+    *overflow = 0;
+    if (base < 2 || base > 36) __builtin_trap();
+    for (; p < end; ++p) {
+        unsigned c = (unsigned char)*p;
+        unsigned d = c - '0';
+        if (d >= 10) {
+            unsigned letter = (c | 32) - 'a';
+            if (letter >= 26) break;
+            d = letter + 10;
+        }
+        if (d >= (unsigned)base) break;
+        if (v > (~0UL - d) / base) *overflow = 1;
+        v = v * base + d;
+    }
+    *out = v;
+    return p - first;
+}
 int __pz_checked___ftl_u64_dec_fast(unsigned long v, char *p) {
     char b[24];
     int i = __pz_checked___ftl_fmt_u64(b, v);
@@ -155,6 +182,17 @@ char *__pz_checked___ftl_msg_put(char *p, const char *s, unsigned long v, int nu
     }
     *p = 0;
     return p;
+}
+// Decimal integers always fit in a fresh inline string, including the sign.
+void __pz_checked___ftl_str_from_i64(struct __ftl_string *s, long v) {
+    memset(s, 0, sizeof *s);
+    char *end = __pz_checked___ftl_msg_put((char *)s, "", v, 2);
+    __ftl_ssetlen(s, end - (char *)s);
+}
+void __pz_checked___ftl_str_from_u64(struct __ftl_string *s, unsigned long v) {
+    memset(s, 0, sizeof *s);
+    char *end = __pz_checked___ftl_msg_put((char *)s, "", v, 1);
+    __ftl_ssetlen(s, end - (char *)s);
 }
 void __pz_checked___ftl_terminate_msg(const char *name, const char *what) {
     fputs("terminate called", stderr);
